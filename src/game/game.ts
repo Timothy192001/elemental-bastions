@@ -32,6 +32,7 @@ import { enterPlayMode } from './mobile.ts'
 import { Minimap, type MapStructure } from './minimap.ts'
 import { MusicBus } from './music.ts'
 import { PerfGovernor } from './perf.ts'
+import { PostFX } from './post.ts'
 import { openProgress, recordEvent } from './progress.ts'
 import {
   addSettingsButton,
@@ -383,6 +384,7 @@ export class Game {
   private hitPoint = new THREE.Vector3()
   private groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
   private sun!: THREE.DirectionalLight
+  private post!: PostFX
   private sky!: THREE.Mesh
   private skyUniforms!: { uSun: { value: THREE.Vector3 }; uTime: { value: number } }
   private slash!: THREE.Mesh
@@ -595,7 +597,12 @@ export class Game {
     this.perf = new PerfGovernor(this.renderer, {
       light: this.sun,
       scene: this.scene,
+      // Post effects follow the quality tier (high: AO + MSAA + bloom, medium: bloom + SMAA, low: none).
+      onTier: (tier) => this.post?.setTier(tier),
     })
+    this.post = new PostFX(this.renderer, this.scene, this.camera)
+    this.post.setSize(window.innerWidth, window.innerHeight)
+    this.post.setTier(this.perf.tier)
     this.applySettings(getSettings())
     onSettingsChange((s) => this.applySettings(s))
     this.bindUi()
@@ -674,6 +681,7 @@ export class Game {
     const w = window.innerWidth
     const h = window.innerHeight
     this.renderer.setSize(w, h, false)
+    this.post?.setSize(w, h)
     this.camera.aspect = w / Math.max(1, h)
     this.camera.updateProjectionMatrix()
   }
@@ -731,7 +739,7 @@ export class Game {
     this.camera.updateMatrixWorld()
     this.combat.update(raw)
     this.updateRadar()
-    this.renderer.render(this.scene, this.camera)
+    this.post.render()
     this.perf.frame(elapsed)
   }
 
