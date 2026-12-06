@@ -74,6 +74,23 @@ function detailTexture(size: number, seed: number, paint: (n: number, fine: numb
   return tex
 }
 
+// Photo-scanned ground (Poly Haven, CC0; public/textures/LICENSE.txt): colour + surface-bump (normal)
+// maps for grass, dirt and rock. The procedural textures above stand in until the photos load (and
+// if they ever fail to), so the ground is never blank.
+const PHOTO = {
+  grass: 'sparse_grass',
+  dirt: 'forest_ground_04',
+  rock: 'rock_face',
+  // How strongly the bump maps tilt the lighting (0 = flat).
+  bump: 0.9,
+}
+
+function flatNormal(): THREE.DataTexture {
+  const t = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1)
+  t.needsUpdate = true
+  return t
+}
+
 /**
  * Turn the painted ground material into a detailed one. The painted map stays as the big colour
  * pattern (base zones, paths, lava cracks); grass, dirt and rock detail is laid over it by world
@@ -87,10 +104,39 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
     const c = 92 + 70 * n + 50 * f * f
     return [c, c * 0.96, c * 0.9]
   })
+  // Large soft patches (where dirt shows through the grass): a low-frequency noise of its own.
+  const patches = detailTexture(128, 53, (n) => [255 * n, 255 * n, 255 * n])
+  patches.colorSpace = THREE.NoColorSpace
+  const flat = flatNormal()
+  const u = {
+    tGrass: { value: grass as THREE.Texture },
+    tDirt: { value: dirt as THREE.Texture },
+    tRock: { value: rock as THREE.Texture },
+    tPatch: { value: patches as THREE.Texture },
+    nGrass: { value: flat as THREE.Texture },
+    nDirt: { value: flat as THREE.Texture },
+    nRock: { value: flat as THREE.Texture },
+    uBump: { value: PHOTO.bump },
+  }
+  // Load the photos; each swaps in when ready.
+  const loader = new THREE.TextureLoader()
+  const load = (file: string, color: boolean, slot: { value: THREE.Texture }) => {
+    loader.load(`./textures/${file}.jpg`, (t) => {
+      t.wrapS = t.wrapT = THREE.RepeatWrapping
+      t.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace
+      t.anisotropy = coarse ? 4 : 8
+      slot.value = t
+    })
+  }
+  load(`${PHOTO.grass}_col`, true, u.tGrass)
+  load(`${PHOTO.dirt}_col`, true, u.tDirt)
+  load(`${PHOTO.rock}_col`, true, u.tRock)
+  load(`${PHOTO.grass}_nor`, false, u.nGrass)
+  load(`${PHOTO.dirt}_nor`, false, u.nDirt)
+  load(`${PHOTO.rock}_nor`, false, u.nRock)
+
   mat.onBeforeCompile = (shader) => {
-    shader.uniforms.tGrass = { value: grass }
-    shader.uniforms.tDirt = { value: dirt }
-    shader.uniforms.tRock = { value: rock }
+    Object.assign(shader.uniforms, u)
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWorldPos;\nvarying vec3 vWorldNormal;')
       .replace(
@@ -100,7 +146,19 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nvarying vec3 vWorldPos;\nvarying vec3 vWorldNormal;\nuniform sampler2D tGrass;\nuniform sampler2D tDirt;\nuniform sampler2D tRock;',
+        `#include <common>
+        varying vec3 vWorldPos;
+        varying vec3 vWorldNormal;
+        uniform sampler2D tGrass;
+        uniform sampler2D tDirt;
+        uniform sampler2D tRock;
+        uniform sampler2D tPatch;
+        uniform sampler2D nGrass;
+        uniform sampler2D nDirt;
+        uniform sampler2D nRock;
+        uniform float uBump;
+        float gDirtW;
+        float gRockW;`,
       )
       .replace(
         '#include <map_fragment>',
@@ -108,18 +166,37 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
         {
           vec2 w = vWorldPos.xz;
           // Two scales of each texture hide the tiling.
-          vec3 g = mix(texture2D(tGrass, w * 0.23).rgb, texture2D(tGrass, w * 0.041).rgb, 0.45);
-          vec3 d = mix(texture2D(tDirt, w * 0.19).rgb, texture2D(tDirt, w * 0.037).rgb, 0.45);
-          vec3 r = mix(texture2D(tRock, w * 0.15).rgb, texture2D(tRock, w * 0.031).rgb, 0.4);
+          vec3 g = mix(texture2D(tGrass, w * 0.31).rgb, texture2D(tGrass, w * 0.053).rgb, 0.28);
+          vec3 d = mix(texture2D(tDirt, w * 0.27).rgb, texture2D(tDirt, w * 0.047).rgb, 0.28);
+          vec3 r = mix(texture2D(tRock, w * 0.17).rgb, texture2D(tRock, w * 0.035).rgb, 0.4);
           float slope = 1.0 - clamp(vWorldNormal.y, 0.0, 1.0);
-          float patchy = texture2D(tDirt, w * 0.007).r;
-          float dirtW = smoothstep(0.45, 0.62, patchy);
-          float rockW = smoothstep(0.12, 0.28, slope);
-          vec3 detail = mix(mix(g, d, dirtW), r, rockW);
+          float patchy = texture2D(tPatch, w * 0.011).r;
+          gDirtW = smoothstep(0.5, 0.66, patchy);
+          gRockW = smoothstep(0.12, 0.28, slope);
+          vec3 detail = mix(mix(g, d, gDirtW), r, gRockW);
           // The painted map keeps the big colours (base zones, lava, ice); detail adds the texture.
           float paintLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
           vec3 tinted = detail * (diffuseColor.rgb / max(paintLum, 0.05)) * 0.55 + detail * 0.45;
-          diffuseColor.rgb = mix(diffuseColor.rgb, tinted, 0.8);
+          diffuseColor.rgb = mix(diffuseColor.rgb, tinted, 0.88);
+        }`,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        {
+          // Bump from the photo normal maps, laid flat on the ground (x -> u, z -> v), then tilted
+          // onto the terrain's own surface.
+          vec2 w = vWorldPos.xz;
+          vec3 ng = texture2D(nGrass, w * 0.31).xyz * 2.0 - 1.0;
+          vec3 nd = texture2D(nDirt, w * 0.27).xyz * 2.0 - 1.0;
+          vec3 nr = texture2D(nRock, w * 0.17).xyz * 2.0 - 1.0;
+          vec3 tn = mix(mix(ng, nd, gDirtW), nr, gRockW);
+          tn.xy *= uBump;
+          vec3 N = normalize(vWorldNormal);
+          vec3 T = normalize(vec3(1.0, 0.0, 0.0) - N * N.x);
+          vec3 B = normalize(cross(N, T));
+          vec3 nw = normalize(T * tn.x - B * tn.y + N * tn.z);
+          normal = normalize((viewMatrix * vec4(nw, 0.0)).xyz);
         }`,
       )
   }

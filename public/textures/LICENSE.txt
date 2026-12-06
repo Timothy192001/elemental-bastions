@@ -1,0 +1,2 @@
+Textures from Poly Haven (https://polyhaven.com), CC0 public domain:
+sparse_grass, forest_ground_04, rock_face. Re-saved as smaller JPEGs.
