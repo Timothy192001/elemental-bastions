@@ -11,7 +11,9 @@ python3 arms.py . /tmp/fire_r1.glb /tmp/fire_r2.glb
 python3 torso.py . /tmp/fire_r2.glb /tmp/fire_r3.glb
 # Face and hair from Quaternius Universal Base Characters (CC0); set UBC to the unzipped folder.
 UBC="${UBC:-$HOME/Downloads/Universal Base Characters[Standard]}"
-python3 head.py . /tmp/fire_r3.glb /tmp/fire_r3h.glb "$UBC" Hair_Long 0 light
+python3 head.py . /tmp/fire_r3.glb /tmp/fire_r3h0.glb "$UBC" Hair_Buzzed 0 light
+# Round 5 (face.py): expression, skin detail, black tied-back topknot hair with loose face strands.
+python3 face.py . /tmp/fire_r3h0.glb /tmp/fire_r3h.glb
 python3 legs.py . /tmp/fire_r3h.glb /tmp/fire_r4.glb
 # fewer draw calls: merge same-looking parts, then drop unused data
 python3 merge.py . /tmp/fire_r4.glb /tmp/fire_merged.glb

@@ -515,7 +515,8 @@ export async function loadCaptain(id: ElementId): Promise<Captain | null> {
     own.emissive = new THREE.Color(0x000000)
     m.material = own
     const verts = m.geometry.getAttribute('position').count
-    if (verts > biggest) {
+    // hair cards (round 5) are not the body, even though they have many vertices
+    if (verts > biggest && !own.name.includes('hair')) {
       biggest = verts
       material = own
     }

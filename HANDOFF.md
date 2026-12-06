@@ -14,6 +14,17 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-06 — Fire Samurai Round 5: head, face and hair** (awaiting Tim's approval).
+  - New `tools/rigging/face.py`, run right after `head.py` in `build_fire.sh`; `head.py` is now called with `Hair_Buzzed`, which becomes the scalp layer under the new hair. Only the head parts change: body, armour, weapons, skeleton and weights are untouched. The face has no facial rig (the free UBC head never had one), so there is nothing to preserve or break there.
+  - **Expression and structure**: small smooth reshapes of the UBC face: inner brows lowered and drawn together, upper lids lowered (a focused squint), lower lids raised a touch, fuller cheekbones, wider jaw angle, chin slightly forward, slight left/right asymmetry. Brows move with the face.
+  - **Skin**: pores added to the face normal map, varied roughness, red-tinted sheen (looks like light under the skin), vertex-colour variation (warmer cheeks, nose and ears; faint stubble shadow on jaw, chin and upper lip; lips left clear).
+  - **Hair**: black. About 400 alpha-cut strand cards (painted strand texture, MASK cutoff 0.35, soft roots) from a smoothed real hairline swept back over the skull to a topknot, a short tail, a crimson cord at the tie (uses `fire_torso_cloth`), and thin wisps at each temple. Scalp layer border tucked under the skin so the hairline is smooth. Everything on the Head bone.
+  - `captain.ts`: the hit-flash material is the part with the most vertices; the hair now has more vertices than the armour, so parts named `*hair*` are skipped for that choice.
+  - Fixed while testing: strand texture alpha was saved 0..1 (cards invisible); zig-zag hairline from the coarse UBC border; volume cards starting on the forehead; temple strands that looked like flat bars.
+  - Cost: hair ~7.6k triangles, +1 draw call (18 per Fire captain / soldier); Fire.glb 6.5 -> 6.9 MB.
+  - Checked in the browser (close-up front and side via a canvas crop at 2400x1800): clean hairline, topknot and cord visible, no console errors; walking and attacking still work. Not checked: phone frame rate.
+  - Limits: the base face is the CC0 UBC face reshaped, not a new sculpt; hair is cards, not individual strands (normal for real-time games).
+
 - **2026-12-06 — Fixes Tim reported: torso spinning, black flashing, graphics looking worse.**
   - **Torso spinning**: the head / upper-body look (`captain.ts applyLook`) aims at the camera direction; running toward the camera puts that at +-180 degrees, where its sign flipped every frame and the torso whipped left and right. The look now fades out from ~60 to ~100 degrees off the body's front.
   - **Black flashes**: every auto-quality change rebuilt the post-effects pipeline (new render targets) and recompiled all materials. `post.ts` now keeps one pipeline per tier and only switches between them.
