@@ -18,3 +18,4 @@ tools/rigging/kata_*.png
 tools/rigging/__pycache__/
 tools/assets-raw/
 tools/rigging/hands_*.png
+tools/rigging/arms_*.png

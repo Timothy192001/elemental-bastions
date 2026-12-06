@@ -1,0 +1,77 @@
+# Render the Fire Samurai's upper body in the game's own animation frames (front and side) to check
+# the arms and shoulders: hanging, extended, block, punch, two sword attacks, two bending stances.
+# usage: arms_test.py <toolsdir> <Fire.glb> <captain_anims.glb> <out.png>
+import sys, io, numpy as np
+import kata
+from kata import Skel, qnorm, quat_mat
+from gltf import GLB
+import matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt
+from matplotlib.collections import PolyCollection
+from PIL import Image
+
+model, anims_path, out = sys.argv[2], sys.argv[3], sys.argv[4]
+ga = GLB(anims_path); sk = Skel(ga)
+m = GLB(model); mj = m.json; mn = mj['nodes']
+skin = mj['skins'][0]; joints = skin['joints']; IBM = m.acc(skin['inverseBindMatrices']).reshape(-1, 4, 4).transpose(0, 2, 1)
+names = [mn[j]['name'] for j in joints]
+def tex_of(mat):
+    bi = mat.get('pbrMetallicRoughness', {}).get('baseColorTexture')
+    if not bi: return None
+    v = mj['bufferViews'][mj['images'][mj['textures'][bi['index']]['source']]['bufferView']]
+    return np.asarray(Image.open(io.BytesIO(m.bin[v.get('byteOffset', 0):v.get('byteOffset', 0) + v['byteLength']])).convert('RGB')) / 255
+prims = []
+for p in mj['meshes'][0]['primitives']:
+    mat = mj['materials'][p['material']]; a = p['attributes']
+    fac = np.array(mat.get('pbrMetallicRoughness', {}).get('baseColorFactor', [1, 1, 1, 1])[:3]) ** (1 / 2.2)
+    prims.append(dict(P=m.acc(a['POSITION']).astype(float), J=m.acc(a['JOINTS_0']).astype(int), W=m.acc(a['WEIGHTS_0']).astype(float),
+                      T=m.acc(p['indices']).astype(int).reshape(-1, 3), UV=m.acc(a['TEXCOORD_0']).astype(float) if 'TEXCOORD_0' in a else None,
+                      C=m.acc(a['COLOR_0']).astype(float) if 'COLOR_0' in a else None, tex=tex_of(mat), fac=fac,
+                      metal=mat.get('pbrMetallicRoughness', {}).get('metallicFactor', 0)))
+def sample(clip, t):
+    a = {x['name']: x for x in ga.json['animations']}[clip]
+    for ch in a['channels']:
+        sp = a['samplers'][ch['sampler']]; T = ga.acc(sp['input'])[:, 0]; O = ga.acc(sp['output'])
+        i = int(np.searchsorted(T, t)); i = min(max(i, 0), len(T) - 1); nd = ch['target']['node']
+        if ch['target']['path'] == 'rotation': sk.R[nd] = qnorm(O[i].astype(float))
+        elif ch['target']['path'] == 'translation': sk.T[nd] = O[i].astype(float)
+    sk.update()
+POSES = [('hanging', 'Idle_Loop', 0.0), ('extended', 'Kata_Palm', 0.3), ('block', 'Sword_Block', 0.45), ('punch', 'Kata_Punch', 0.25),
+         ('sword A', 'Sword_Regular_A', 0.22), ('sword heavy', 'Sword_Heavy_Combo', 2.7), ('horse stance', 'Kata_Horse_Loop', 0.0), ('fire jets', 'Kata_Fly_Jet_Loop', 0.1)]
+fig, axes = plt.subplots(2, len(POSES), figsize=(2.6 * len(POSES), 6.4))
+light = np.array([0.35, 0.7, 0.6]); light /= np.linalg.norm(light)
+for col, (pname, clip, t) in enumerate(POSES):
+    sk.reset(); sample(clip, t)
+    M = []
+    for k, nm in enumerate(names):
+        i = sk.i(nm); X = np.eye(4); X[:3, :3] = quat_mat(sk.Q[i]) * sk.SW[i]; X[:3, 3] = sk.P[i]; M.append(X @ IBM[k])
+    M = np.stack(M)
+    for view in (0, 1):
+        polys, cols, deps = [], [], []
+        for pr in prims:
+            Vh = np.c_[pr['P'], np.ones(len(pr['P']))]; Q = np.zeros_like(pr['P'])
+            for c in range(4): Q += pr['W'][:, c:c + 1] * np.einsum('nij,nj->ni', M[pr['J'][:, c]], Vh)[:, :3]
+            T = pr['T']
+            X = Q.copy() if view == 0 else Q[:, [2, 1, 0]] * [1, 1, -1]
+            if view == 0: X[:, 0] *= -1
+            a, b, c = X[T[:, 0]], X[T[:, 1]], X[T[:, 2]]; nrm = np.cross(b - a, c - a); nrm /= np.linalg.norm(nrm, axis=1, keepdims=True) + 1e-12
+            sh = 0.3 + 0.7 * np.clip(np.abs(nrm @ light), 0, 1)
+            if pr['tex'] is not None and pr['UV'] is not None:
+                uv = pr['UV'][T].mean(1) % 1.0; px = (np.clip(uv, 0, 0.999) * [pr['tex'].shape[1], pr['tex'].shape[0]]).astype(int); base = pr['tex'][px[:, 1], px[:, 0]]
+            else: base = np.tile(pr['fac'], (len(T), 1))
+            if pr['C'] is not None: base = base * pr['C'][T].mean(1)
+            if pr['metal'] and pr['tex'] is None: sh = 0.5 + 0.8 * np.clip(np.abs(nrm @ light), 0, 1) ** 4
+            polys.append(X[T][:, :, :2]); cols.append(np.clip(base * sh[:, None], 0, 1)); deps.append(X[T].mean(1)[:, 2])
+        Pp = np.concatenate(polys); Cc = np.concatenate(cols); Dd = np.concatenate(deps); o = np.argsort(Dd)
+        ax = axes[view, col]; ax.add_collection(PolyCollection(Pp[o], facecolors=Cc[o], edgecolors='none'))
+        ZS = sys.argv[5] if len(sys.argv) > 5 else ''
+        if ZS:
+            cpt = (sk.pos(f'upperarm_{ZS}') + sk.pos(f'lowerarm_{ZS}')) / 2
+            cx = -cpt[0] if view == 0 else cpt[2]
+            ax.set_xlim(cx - 0.3, cx + 0.3); ax.set_ylim(cpt[1] - 0.33, cpt[1] + 0.33)
+        else:
+            cy = sk.pos('spine_03')[1]
+            ax.set_xlim(-0.62, 0.62); ax.set_ylim(cy - 0.75, cy + 0.55)
+        ax.set_aspect('equal'); ax.axis('off')
+        ax.set_title(f'{pname} ({"front" if view == 0 else "side"})', fontsize=9)
+plt.tight_layout(); plt.savefig(out, dpi=110 if len(sys.argv) > 5 else 85)
+print('wrote', out)
