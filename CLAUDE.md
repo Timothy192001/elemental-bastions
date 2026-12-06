@@ -23,7 +23,7 @@ npm run build        # static site in dist/
 npm start            # optional: node server.mjs serves dist/ on 47321
 ```
 
-`npm test` runs, in order: `sim.test.ts`, `rig.test.ts`, `brain.test.ts`, `combat-text.test.ts`, `minimap.test.ts`, each as:
+`npm test` runs, in order: `sim.test.ts`, `rig.test.ts`, `brain.test.ts`, `combat-text.test.ts`, `minimap.test.ts`, `posts.test.ts`, each as:
 
 `node --experimental-strip-types --disable-warning=ExperimentalWarning src/game/<file>.ts`
 
@@ -44,6 +44,8 @@ Add new `*.test.ts` files to the `test` script in `package.json`. Tests import w
 | `src/game/sim.test.ts` | Tests for `sim.ts` |
 | `src/game/brain.ts` | Pure bot decisions: target scoring, retreat, slot rings, gather-then-push. Tuning lives in `BRAIN`. |
 | `src/game/brain.test.ts` | Tests for `brain.ts` |
+| `src/game/posts.ts` | Pure command-post and ticket rules (capture, contest, drain, drift, bleed, spawn points, victory). Tuning in `POSTS`. Two teams, `PostView`-shaped `views`. |
+| `src/game/posts.test.ts` | Tests for `posts.ts` |
 | `src/game/world.ts` | Map, terrain, cores, props, walls/towers meshes |
 | `src/game/elements.ts` | The four bastions, `LAYOUTS`, `STAT`, `COST`, `ART`, `ORDER`, colors |
 | `src/game/input.ts` | Keyboard, mouse, touch stick / look pad; `lookSensitivity` and `invertY` scale `takeLook()` |

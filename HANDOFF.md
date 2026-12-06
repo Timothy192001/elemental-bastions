@@ -12,6 +12,16 @@ This repo is a clean baseline of the source that is live on Netlify, plus the ne
 
 The game today is still “break the three rival cores.” The work from here is to grow it toward a Battlefront (2004)-style single-player game **on one map**.
 
+## Progress log (newest first)
+
+- **2026-12-05 — Step 1, part 1 of 2: pure post rules.** `src/game/posts.ts` + `src/game/posts.test.ts` are done and in `npm test`. Not wired into the game yet.
+  - Rules follow this file's spec: 8 s for one unit, 1 + (n-1) speed capped at 3x, contested holds progress, owned posts drain to neutral before the other team can take them, empty owned posts drift back to fully owned (30 s), partly taken unowned posts fall back to neutral (12 s), 150 tickets, a death costs 1, the team owning fewer posts bleeds 1 ticket per 4 s (ties bleed no one), tickets at 0 = defeat (both at 0 = draw). Every number is in the `POSTS` constant.
+  - `views` match Gemini's `PostView` (progress -1..1, positive = team 0) and are updated in place, so `PostVisuals.sync(posts.views, dt)` can take them directly.
+  - Victory rule chosen: **tickets only** ("can no longer spawn" is not used; a team with no posts just bleeds).
+  - Checked: `npm test` green (all six files); `posts.ts` and `posts.test.ts` also passed `tsc --strict` with the project's flags in a separate sandbox; three deliberate rule breaks were each caught by the tests.
+  - **NOT checked:** full-project `npx tsc --noEmit` and `npm run build` were not run. The sandbox that did this work could not reach the npm registry, so `node_modules` could not be installed. Run `npm install && npx tsc --noEmit && npm run build` before trusting the baseline after this commit.
+  - **Next:** part 2 = thin `game.ts` hook: place posts on the current map, call `posts.update(dt, units)` each sim tick, `posts.onDeath(team)` in `fell()`, respawn via `nearestSpawn` (fallback: home core), ticket bar HUD (`ebk-` prefix, top-center), `victory`/`draw` ends the match. Decide and write down: teams (player's faction vs the other three is the simplest mapping), and whether core-break stays a win condition. Needs a full type check and build, so do it with the install working.
+
 ## Roadmap
 
 Do this in order. Ship a stable, playable step before starting the next. Keep it a static site.
