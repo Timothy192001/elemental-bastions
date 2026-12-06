@@ -25,6 +25,8 @@ export interface FigureRoll {
 
 // Height above the feet that a roll or flip turns around (about the middle of a tucked body).
 const ROLL_PIVOT = 0.72
+// How far the toes reach in front of the body's pivot, in world units.
+const TOE_REACH = 0.18
 const rollAxis = new THREE.Vector3()
 // Whole-body part of a combo strike (twist into the cut, spin, lean), filled by applyMotion.
 const strikeBody = makeStrikeBody()
@@ -399,6 +401,8 @@ function applyRoll(fig: Figure, motion: MotionPose | null, roll: FigureRoll | nu
   // Combo strike: shoulders turn into the cut, a spin turns the whole body, thrusts lean in.
   fig.twist.rotation.y += strikeBody.twist + strikeBody.spin
   fig.twist.rotation.x += strikeBody.lean
+  // Leaning tips the body about the feet, which would push the toes into the ground: lift by that.
+  fig.twist.position.y += Math.abs(Math.sin(strikeBody.lean)) * TOE_REACH
   if (motion && motion.dash > 0) fig.twist.rotation.x += 0.45 * motion.dash
   // Tailored soldiers have no legs to bend, so a landing just sinks the body a touch.
   if (motion && motion.land > 0 && !fig.rig) fig.twist.position.y -= 0.12 * motion.land

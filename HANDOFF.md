@@ -14,6 +14,11 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-05 (night) — Character, step 5: poses checked on the real model; feet kept on the ground.** New dev tool `tools/pose-preview/` skins the Fire captain GLB with the game's own `rig.ts` maths and draws every pose from the side and front (no browser needed).
+  - What it showed: jump tuck, run, block, air-dash lean, roll and flip, and all ten combo cuts bend the right way (overhead goes up then down, horizontal sweeps out then across, backhand mirrors it, the roll leads with the head).
+  - **Bug found and fixed:** poses that lower the hips (heavy landing, Earth's slam, Water's sweep, thrusts) sank the feet into the ground by up to 31 cm. New `plantFeet` in `rig.ts` bends hips and knees to exactly match the drop with the shins kept upright (feet flat), and the body is lifted a little while leaning (`TOE_REACH` in `samurai.ts`). Slam / sweep / thrust crouch and lean were also made a bit shallower. Worst case now about 4 cm, briefly, at the end of a finisher. New tests in `rig.test.ts` lock this in.
+  - Seen in the preview: with only 7 bones, the arms smear (stretch) at big swings. That is the "fuller skeleton" item (elbows, spine, head) still to do; it needs the same preview tool to tune the skin weights.
+
 - **2026-12-05 (night) — Character, step 4: the four element combos.** Keep pressing (or hold) strike for a 4-hit combo; each element is different, as Tim asked:
   - **Earth** (slowest, heaviest, wide): overhead chop → wide horizontal → rising cut → **ground slam** that hits all around (1.9x damage, big knockback, shake, ground ring).
   - **Fire** (quick, aggressive, lunging): diagonal → reverse diagonal → long thrust → **full spin** that hits all around and burns 1.5x longer.

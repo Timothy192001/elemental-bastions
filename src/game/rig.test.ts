@@ -150,3 +150,25 @@ console.log('rig motion tests passed')
   assert(Math.abs(body.spin - Math.PI * 2) < 0.2, 'spin turns a full circle by the follow-through')
   console.log('rig strike tests passed')
 }
+{
+  // Lowering the hips bends the knees to match: shins stay upright, so the feet stay flat and planted.
+  const p = makePose()
+  walkPose(0, 0, 0, p)
+  applyMotion({ ...makeMotion(), land: 1 }, p)
+  const thigh = p.rot[THIGH_P]
+  const shinAbs = thigh + p.rot[SHIN_P]
+  assert(Math.abs(shinAbs) < 1e-9, 'landing keeps the shins upright')
+  const drop = 0.32 * (1 - Math.cos(thigh))
+  assert(Math.abs(drop - p.dip) < 1e-6, 'the knee bend lowers the hips exactly as far as the dip')
+  // Same for a crouching strike and the guard stance.
+  const s = makePose()
+  walkPose(0, 0, 0, s)
+  applyMotion({ ...makeMotion(), strike: 'sweep', strike01: 0.6, strikeImpact: 0.45 }, s)
+  assert(s.dip > 0.05 && Math.abs(0.32 * (1 - Math.cos(s.rot[THIGH_N])) - s.dip) < 1e-6, 'a low sweep crouches on bent knees')
+  // In the air nothing is planted.
+  const a = makePose()
+  walkPose(0, 0, 0, a)
+  applyMotion({ ...makeMotion(), tuck: 1, land: 0 }, a)
+  assert(a.rot[THIGH_P] + a.rot[SHIN_P] > 0.3, 'a jump tuck still folds the feet up behind')
+  console.log('rig planting tests passed')
+}

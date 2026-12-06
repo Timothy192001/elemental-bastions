@@ -74,6 +74,7 @@ Add new `*.test.ts` files to the `test` script in `package.json`. Tests import w
 | `src/game/node-assert.d.ts` | Typing shim for test `assert` imports |
 | `public/models/` | Captain GLBs (~2.6 MB each). Soldiers stay on the light figures. |
 | `public/sw.js` | Offline cache. **Bump `VERSION` whenever a build ships** so phones drop old files. |
+| `tools/pose-preview/` | Dev tool: skins a captain GLB with `rig.ts` and draws side / front views of poses (node + python/matplotlib). Use it after changing poses; no browser needed. |
 | `ai-team/` | Past AI answers, hook notes, and `merge-notes.md`. Reference only; do not copy over live `src/` blindly. |
 
 ## Key systems

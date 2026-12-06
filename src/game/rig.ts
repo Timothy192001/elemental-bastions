@@ -26,6 +26,8 @@ export interface JointDef {
 
 const HIP_Y = -0.3
 const KNEE_Y = -0.62
+// Hip joint to knee joint.
+const THIGH_LENGTH = HIP_Y - KNEE_Y
 const LEG_X = 0.18
 const SHOULDER_X = 0.27
 const SHOULDER_Y = 0.42
@@ -244,11 +246,11 @@ export const STRIKE_SHAPES: Record<StrikeKind, StrikeShape> = {
   reverse: shape([-0.7, -0.85, -0.3], [-2.0, 0.7, -0.6], [-0.4, 0.4], 0.03, 0.06),
   horizontal: shape([-1.35, 1.0, -0.4], [-1.35, -1.05, -0.5], [0.6, -0.7], 0.05, 0.05),
   backhand: shape([-1.3, -1.0, -0.5], [-1.3, 1.0, -0.3], [-0.6, 0.7], 0.05, 0.05),
-  thrust: shape([0.35, 0.15, -0.8], [-1.55, 0, 0.3], [0.3, -0.1], 0.08, 0.25),
+  thrust: shape([0.35, 0.15, -0.8], [-1.55, 0, 0.3], [0.3, -0.1], 0.08, 0.14),
   rising: shape([0.3, -0.35, -0.3], [-2.7, 0.3, -0.9], [-0.3, 0.3], 0, -0.1),
-  slam: shape([-2.9, 0, -2.6], [-0.05, 0, -0.4], [0, 0], 0.28, 0.3),
+  slam: shape([-2.9, 0, -2.6], [-0.05, 0, -0.4], [0, 0], 0.17, 0.16),
   spin: shape([-1.2, 1.0, 0.6], [-1.3, -0.9, 0.6], [0.5, -0.5], 0.05, 0.05, true),
-  sweep: shape([-0.5, 1.1, -0.2], [-0.4, -1.15, 0.5], [0.9, -0.9], 0.22, 0.2),
+  sweep: shape([-0.5, 1.1, -0.2], [-0.4, -1.15, 0.5], [0.9, -0.9], 0.15, 0.12),
 }
 
 function lerp(a: number, b: number, t: number): number {
@@ -315,6 +317,8 @@ export function applyMotion(m: MotionPose, out: RigPose, body?: StrikeBody): Rig
     // Feet come up toward the body rather than the body dropping.
     out.dip = out.dip * keep
   }
+  // Everything below lowers the hips; the knees then bend to match, so the feet stay planted.
+  const dipBefore = out.dip
   const guard = clamp01(m.guard)
   if (guard > 0) {
     // Blade up and across in front of the chest, off hand braced on it, knees a touch soft.
@@ -325,15 +329,26 @@ export function applyMotion(m: MotionPose, out: RigPose, body?: StrikeBody): Rig
     out.dip += 0.04 * guard
   }
   if (m.strike) strikePose(m.strike, m.strike01, m.strikeImpact, out, body ?? scratchBody)
-  if (land > 0) {
-    // Knees bend, hips drop, thighs come forward a little: the body takes the weight.
-    rot[THIGH_P] += -0.55 * land
-    rot[THIGH_N] += -0.55 * land
-    rot[SHIN_P] += 1.0 * land
-    rot[SHIN_N] += 1.0 * land
-    out.dip += 0.16 * land
-  }
+  // Landing: the hips drop and the knees take the weight.
+  if (land > 0) out.dip += 0.12 * land
+  if (air <= 0) plantFeet(out, out.dip - dipBefore)
   return out
+}
+
+/**
+ * Bend the legs so the hips can drop by `crouch` (model units) with the feet still on the ground:
+ * thighs swing forward by a and the knees fold back by the same a, so the shins stay upright and
+ * the feet stay flat (there is no ankle joint to tilt them). Deep enough crouches run out of thigh;
+ * past about 80° the rest is not absorbed.
+ */
+export function plantFeet(out: RigPose, crouch: number): void {
+  if (crouch <= 0) return
+  const a = Math.min(1.4, Math.acos(Math.max(-1, 1 - crouch / THIGH_LENGTH)))
+  const rot = out.rot
+  rot[THIGH_P] -= a
+  rot[THIGH_N] -= a
+  rot[SHIN_P] += a
+  rot[SHIN_N] += a
 }
 
 /**
