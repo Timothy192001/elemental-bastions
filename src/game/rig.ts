@@ -184,14 +184,118 @@ export interface MotionPose {
   dash: number
   // 0..1: sword held across the body to block.
   guard: number
+  // A combo hit in progress (null = none): its kind, progress 0..1, and when in it the blade lands.
+  strike: StrikeKind | null
+  strike01: number
+  strikeImpact: number
+}
+
+// Whole-body parts of a strike, applied by samurai.ts to the figure's body group (radians).
+export interface StrikeBody {
+  // Turn about the vertical axis (shoulders into the cut), a full spin, and a forward lean.
+  twist: number
+  spin: number
+  lean: number
+}
+
+export function makeStrikeBody(): StrikeBody {
+  return { twist: 0, spin: 0, lean: 0 }
+}
+
+export type StrikeKind =
+  | 'overhead'
+  | 'diagonal'
+  | 'reverse'
+  | 'horizontal'
+  | 'backhand'
+  | 'thrust'
+  | 'rising'
+  | 'slam'
+  | 'spin'
+  | 'sweep'
+
+interface StrikeShape {
+  // Sword arm (x rotation, across rotation) and off arm, at the top of the wind-up and at the end of
+  // the follow-through.
+  wind: readonly [number, number, number]
+  follow: readonly [number, number, number]
+  twist: readonly [number, number]
+  dip: number
+  lean: number
+  spin: boolean
+}
+
+function shape(
+  wind: readonly [number, number, number],
+  follow: readonly [number, number, number],
+  twist: readonly [number, number],
+  dip: number,
+  lean: number,
+  spin = false,
+): StrikeShape {
+  return { wind, follow, twist, dip, lean, spin }
+}
+
+// Arm x: negative raises the arm forward and up (-2.3 is overhead). Across: positive swings out to
+// the sword side, negative across the body.
+export const STRIKE_SHAPES: Record<StrikeKind, StrikeShape> = {
+  overhead: shape([-2.5, 0.1, -0.6], [-0.15, -0.35, -0.5], [0.1, 0.25], 0.06, 0.1),
+  diagonal: shape([-2.1, 0.75, -0.5], [-0.35, -0.75, -0.3], [0.35, -0.45], 0.04, 0.08),
+  reverse: shape([-0.7, -0.85, -0.3], [-2.0, 0.7, -0.6], [-0.4, 0.4], 0.03, 0.06),
+  horizontal: shape([-1.35, 1.0, -0.4], [-1.35, -1.05, -0.5], [0.6, -0.7], 0.05, 0.05),
+  backhand: shape([-1.3, -1.0, -0.5], [-1.3, 1.0, -0.3], [-0.6, 0.7], 0.05, 0.05),
+  thrust: shape([0.35, 0.15, -0.8], [-1.55, 0, 0.3], [0.3, -0.1], 0.08, 0.25),
+  rising: shape([0.3, -0.35, -0.3], [-2.7, 0.3, -0.9], [-0.3, 0.3], 0, -0.1),
+  slam: shape([-2.9, 0, -2.6], [-0.05, 0, -0.4], [0, 0], 0.28, 0.3),
+  spin: shape([-1.2, 1.0, 0.6], [-1.3, -0.9, 0.6], [0.5, -0.5], 0.05, 0.05, true),
+  sweep: shape([-0.5, 1.1, -0.2], [-0.4, -1.15, 0.5], [0.9, -0.9], 0.22, 0.2),
+}
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t
+}
+
+// rest -> wind-up -> follow-through -> back to rest.
+function arc(rest: number, wind: number, follow: number, a: number, b: number, r: number): number {
+  return lerp(lerp(lerp(rest, wind, a), follow, b), rest, r)
+}
+
+/**
+ * Pose a combo hit over the current pose. u: 0..1 through the hit; impact: 0..1, when the blade
+ * lands. The arms start and end on whatever the walk pose had, so a hit blends in and out.
+ */
+export function strikePose(kind: StrikeKind, u: number, impact: number, out: RigPose, body: StrikeBody): void {
+  const sh = STRIKE_SHAPES[kind]
+  const t = clamp01(u)
+  const windEnd = impact * 0.7
+  const a = smooth(0, windEnd, t)
+  const b = smooth(windEnd, Math.min(1, impact + 0.12), t)
+  const r = smooth(0.72, 1, t)
+  const rot = out.rot
+  rot[ARM_P] = arc(rot[ARM_P], sh.wind[0], sh.follow[0], a, b, r)
+  out.armPZ = arc(out.armPZ, sh.wind[1], sh.follow[1], a, b, r)
+  rot[ARM_N] = arc(rot[ARM_N], sh.wind[2], sh.follow[2], a, b, r)
+  const bell = b * (1 - r)
+  out.dip += sh.dip * bell
+  body.twist = arc(0, sh.twist[0], sh.twist[1], a, b, r)
+  body.lean = sh.lean * bell
+  body.spin = sh.spin ? Math.PI * 2 * b : 0
 }
 
 export function makeMotion(): MotionPose {
-  return { tuck: 0, land: 0, dash: 0, guard: 0 }
+  return { tuck: 0, land: 0, dash: 0, guard: 0, strike: null, strike01: 0, strikeImpact: 0.5 }
 }
 
-/** Layer air and landing shapes over a walk pose (call after walkPose). */
-export function applyMotion(m: MotionPose, out: RigPose): RigPose {
+/**
+ * Layer air, landing, guard and combo-strike shapes over a walk pose (call after walkPose). If body
+ * is given it receives the strike's whole-body twist / spin / lean (zero when not striking).
+ */
+export function applyMotion(m: MotionPose, out: RigPose, body?: StrikeBody): RigPose {
+  if (body) {
+    body.twist = 0
+    body.spin = 0
+    body.lean = 0
+  }
   const rot = out.rot
   const tuck = clamp01(m.tuck)
   const land = clamp01(m.land)
@@ -220,6 +324,7 @@ export function applyMotion(m: MotionPose, out: RigPose): RigPose {
     rot[ARM_N] = rot[ARM_N] * keep + -1.1 * guard
     out.dip += 0.04 * guard
   }
+  if (m.strike) strikePose(m.strike, m.strike01, m.strikeImpact, out, body ?? scratchBody)
   if (land > 0) {
     // Knees bend, hips drop, thighs come forward a little: the body takes the weight.
     rot[THIGH_P] += -0.55 * land
@@ -254,3 +359,6 @@ export function rollOffset(
   out.y = pivotY * (1 - c)
   out.z = -ax * pivotY * s
 }
+
+// Throwaway target for strike body parts when the caller does not want them.
+const scratchBody = makeStrikeBody()

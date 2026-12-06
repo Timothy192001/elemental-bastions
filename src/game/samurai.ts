@@ -9,6 +9,7 @@ import {
   applyMotion,
   computeSkin,
   makePose,
+  makeStrikeBody,
   rollOffset,
   walkPose,
   type MotionPose,
@@ -25,6 +26,10 @@ export interface FigureRoll {
 // Height above the feet that a roll or flip turns around (about the middle of a tucked body).
 const ROLL_PIVOT = 0.72
 const rollAxis = new THREE.Vector3()
+// Whole-body part of a combo strike (twist into the cut, spin, lean), filled by applyMotion.
+const strikeBody = makeStrikeBody()
+// Tailored figures have no rig; their strike body still comes from the same maths.
+const scratchPose = makePose()
 const rollOut = { axisX: 0, axisZ: 0, x: 0, y: 0, z: 0 }
 
 export interface Figure {
@@ -341,7 +346,8 @@ export function poseFigure(
     // A rigged captain runs on its own legs, so the body only gets a light lean and a small twist.
     const { bones, pose } = fig.rig
     walkPose(bob, stride, swing01, pose)
-    if (motion) applyMotion(motion, pose)
+    if (motion) applyMotion(motion, pose, strikeBody)
+    else strikeBody.twist = strikeBody.spin = strikeBody.lean = 0
     for (let i = 1; i < bones.length; i++) bones[i].rotation.x = pose.rot[i]
     bones[ARM_P].rotation.z = pose.armPZ
     bones[HIPS].position.y = JOINTS[HIPS].pos[1] - pose.dip
@@ -370,6 +376,12 @@ export function poseFigure(
     ribbon.rotation.x = 0.4 + Math.sin(time * 3 + i) * 0.18 + stride * 0.3
     ribbon.rotation.z = Math.sin(time * 2.2 + i * 2) * 0.14
   })
+  if (motion && motion.strike) {
+    walkPose(0, 0, 0, scratchPose)
+    applyMotion(motion, scratchPose, strikeBody)
+    // No arm to swing: the blade follows the arm the rig would have used.
+    fig.sword.rotation.z = -scratchPose.armPZ * 1.2 + scratchPose.rot[ARM_P] * 0.6
+  } else strikeBody.twist = strikeBody.spin = strikeBody.lean = 0
   fig.twist.position.x = 0
   fig.twist.position.z = 0
   applyRoll(fig, motion, roll)
@@ -384,6 +396,9 @@ function applyRoll(fig: Figure, motion: MotionPose | null, roll: FigureRoll | nu
     fig.twist.position.set(rollOut.x, rollOut.y, rollOut.z)
     return
   }
+  // Combo strike: shoulders turn into the cut, a spin turns the whole body, thrusts lean in.
+  fig.twist.rotation.y += strikeBody.twist + strikeBody.spin
+  fig.twist.rotation.x += strikeBody.lean
   if (motion && motion.dash > 0) fig.twist.rotation.x += 0.45 * motion.dash
   // Tailored soldiers have no legs to bend, so a landing just sinks the body a touch.
   if (motion && motion.land > 0 && !fig.rig) fig.twist.position.y -= 0.12 * motion.land

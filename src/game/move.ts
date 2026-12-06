@@ -277,3 +277,15 @@ export function leaveGround(s: MoveState, groundGap: number): void {
   s.y = groundGap
   s.coyoteT = MOVE.coyote
 }
+
+/**
+ * Throw the fighter upward (Air's rising finisher). Keeps the double jump and air dash available,
+ * so the finisher can lead into them. Does nothing if already rising faster.
+ */
+export function launchUp(s: MoveState, speed: number): void {
+  if (s.vy >= speed) return
+  s.vy = speed
+  s.grounded = false
+  s.coyoteT = 0
+  s.landT = 0
+}

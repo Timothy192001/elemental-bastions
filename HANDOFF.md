@@ -14,6 +14,15 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-05 (night) — Character, step 4: the four element combos.** Keep pressing (or hold) strike for a 4-hit combo; each element is different, as Tim asked:
+  - **Earth** (slowest, heaviest, wide): overhead chop → wide horizontal → rising cut → **ground slam** that hits all around (1.9x damage, big knockback, shake, ground ring).
+  - **Fire** (quick, aggressive, lunging): diagonal → reverse diagonal → long thrust → **full spin** that hits all around and burns 1.5x longer.
+  - **Air** (fastest, lightest): quick cut → quick cut back → lunging thrust → **rising cut that throws you ~1 m into the air** (you keep your double jump and air dash).
+  - **Water** (curved, flowing): horizontal → backhand → crescent overhead → **low sweep** about 130° wide that slows 1.6x longer.
+  - Rules in `src/game/combo.ts` + `combo.test.ts`: presses only queue once the current hit has landed (mashing early does not skip hits); a 0.28 s grace window to continue after a hit; 0.32 s rest after a finisher; a dodge cancels the combo. Each hit faces where the camera looks and lunges forward. A test keeps each element's combo damage-per-second near its old single swing, so balance stays roughly where it was.
+  - Animation: `rig.ts` `strikePose` with ten cut shapes (wind-up → follow-through, shoulders twist into the cut, spin, lean), blended in and out of the walk; the slash trail is angled per cut and widens for finishers. Bots still use the old single chop.
+  - Checked: `npm test` green (9 files); stand-in type check clean. Not checked: build, browser. **Most likely to need tuning on first play:** the arm angles in `STRIKE_SHAPES` (guessed blind, never seen on the model), the `SLASH_LOOK` angles, lunge strength, and whether the Air launch feels good.
+
 - **2026-12-05 (night) — Character, step 3: block and timed parry.** Hold **K** (phone: hold **Block**) to block. Press it just before a hit lands to parry.
   - Rules in `src/game/guard.ts` + `guard.test.ts` (in `npm test`): blocks hits from the front 130° only; blocked hits do 20% damage and 35% knockback, with no burn or slow; the parry window is 0.18 s from the press; a new press only opens a window 0.45 s after the last one (mashing only blocks); holding block slows you to half speed; you cannot block while rolling, swinging or staggered. All numbers are in `GUARD`.
   - Parry: no damage, a bright ring sound, a short hit-stop and shake, your next swing's cooldown is halved, and a melee attacker is staggered for 0.75 s (cannot move or swing, knees buckle, pushed back). A parried tower shot is simply cancelled.

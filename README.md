@@ -38,7 +38,7 @@ Desktop
 - Click a bastion, or press 1–4
 - Click the field to look (Esc releases the mouse)
 - WASD or arrows to run, Shift to sprint
-- Click or J to strike
+- Click or J to strike. Keep striking (or hold it) for a four-hit combo that is different for each element: Earth is slow and heavy and ends by slamming the ground all around you; Fire is quick and ends in a full spin that burns longer; Air is fastest and ends in a rising cut that throws you into the air (double jump or dash from there); Water flows in curved cuts and ends in a low, very wide sweep that slows longer. A dodge cuts the combo short.
 - Space to jump; press it again in the air to double jump (a front flip)
 - Hold K to block (most of a hit from the front is soaked; you move slower). Press K just before a hit lands to parry: no damage, the attacker staggers, and your next strike comes sooner
 - C to dodge: a roll on the ground (you cannot be hit early in it), a short dash in the air. With no direction held you roll backwards.

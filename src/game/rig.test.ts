@@ -8,9 +8,12 @@ import {
   THIGH_P,
   applyMotion,
   computeSkin,
+  STRIKE_SHAPES,
   makeMotion,
   makePose,
+  makeStrikeBody,
   rollOffset,
+  strikePose,
   walkPose,
 } from './rig.ts'
 
@@ -80,13 +83,13 @@ console.log('rig tests passed')
 
   const tucked = makePose()
   walkPose(0.7, 1, 0, tucked)
-  applyMotion({ tuck: 1, land: 0, dash: 0, guard: 0 }, tucked)
+  applyMotion({ ...makeMotion(), tuck: 1 }, tucked)
   assert(tucked.rot[THIGH_P] < -1 && tucked.rot[THIGH_N] < -0.6, 'a tuck pulls both thighs forward')
   assert(tucked.rot[SHIN_P] > 1 && tucked.rot[SHIN_N] > 1, 'a tuck folds both knees')
 
   const landing = makePose()
   walkPose(0, 0, 0, landing)
-  applyMotion({ tuck: 0, land: 1, dash: 0, guard: 0 }, landing)
+  applyMotion({ ...makeMotion(), land: 1 }, landing)
   assert(landing.dip > 0.1, 'landing drops the hips')
   assert(landing.rot[SHIN_P] > 0.5, 'landing bends the knees')
 
@@ -94,7 +97,7 @@ console.log('rig tests passed')
   const swingAir = makePose()
   walkPose(0, 0, 0.3, swingAir)
   const armBefore = swingAir.rot[ARM_P]
-  applyMotion({ tuck: 1, land: 0, dash: 0, guard: 0 }, swingAir)
+  applyMotion({ ...makeMotion(), tuck: 1 }, swingAir)
   assert(swingAir.rot[ARM_P] === armBefore, 'jumping does not drop the sword mid-swing')
 
   // Rolling forward (+z) tips the head forward and keeps the pivot in place.
@@ -111,11 +114,39 @@ console.log('rig motion tests passed')
 {
   const p = makePose()
   walkPose(0, 0, 0, p)
-  applyMotion({ tuck: 0, land: 0, dash: 0, guard: 1 }, p)
+  applyMotion({ ...makeMotion(), guard: 1 }, p)
   assert(p.rot[ARM_P] < -1 && p.armPZ < 0, 'guard raises the sword arm across the body')
   const q = makePose()
   walkPose(0, 0, 0, q)
   applyMotion(makeMotion(), q)
   assert(q.rot[ARM_P] === 0 && q.armPZ === 0, 'no guard, arms at rest')
   console.log('rig guard tests passed')
+}
+{
+  // Every strike starts and ends on the walk pose, and is in its follow-through just after impact.
+  const kinds = Object.keys(STRIKE_SHAPES) as (keyof typeof STRIKE_SHAPES)[]
+  const body = makeStrikeBody()
+  for (const kind of kinds) {
+    const at = (u: number) => {
+      const p = makePose()
+      walkPose(0, 0, 0, p)
+      strikePose(kind, u, 0.45, p, body)
+      return p
+    }
+    const start = at(0)
+    const end = at(1)
+    assert(Math.abs(start.rot[ARM_P]) < 1e-9 && Math.abs(start.armPZ) < 1e-9, `${kind}: starts at rest`)
+    assert(Math.abs(end.rot[ARM_P]) < 1e-9 && Math.abs(end.armPZ) < 1e-9, `${kind}: ends at rest`)
+    assert(Math.abs(body.twist) < 1e-9 && Math.abs(body.lean) < 1e-9, `${kind}: body back to rest`)
+    const wound = at(0.3)
+    const sh = STRIKE_SHAPES[kind]
+    assert(Math.abs(wound.rot[ARM_P] - sh.wind[0]) < Math.abs(sh.wind[0] - sh.follow[0]) * 0.6 + 0.05, `${kind}: winds up first`)
+    const after = at(0.6)
+    assert(Math.abs(after.rot[ARM_P] - sh.follow[0]) < 0.25, `${kind}: follows through after impact`)
+  }
+  const sp = makePose()
+  walkPose(0, 0, 0, sp)
+  strikePose('spin', 0.6, 0.45, sp, body)
+  assert(Math.abs(body.spin - Math.PI * 2) < 0.2, 'spin turns a full circle by the follow-through')
+  console.log('rig strike tests passed')
 }

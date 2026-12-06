@@ -5,6 +5,7 @@ import {
   type MoveState,
   isDodging,
   isInvulnerable,
+  launchUp,
   leaveGround,
   makeMoveState,
   resetMove,
@@ -252,6 +253,18 @@ function rollDistance(dt: number, over: Partial<MoveIntent>): { x: number; z: nu
   assert.ok(!s.dodged && !isDodging(s), 'only one air dash per jump')
   flight(s)
   assert.ok(s.grounded && !s.airDashUsed, 'landing gives the air dash back')
+}
+
+// --- Launch (Air finisher) ---
+{
+  const s = makeMoveState()
+  launchUp(s, 7.5)
+  assert.ok(!s.grounded && s.vy === 7.5, 'launch throws you up')
+  while (s.vy > 0) stepMove(s, intent(), DT)
+  stepMove(s, intent({ jump: true }), DT)
+  assert.ok(s.doubleJumped, 'double jump still available at the top of a launch')
+  const { peak } = flight(s)
+  assert.ok(peak > 1.5, 'launch then double jump goes high')
 }
 
 // --- Reset ---

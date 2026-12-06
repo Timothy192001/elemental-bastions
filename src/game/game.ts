@@ -55,6 +55,7 @@ import {
   MOVE,
   isDodging,
   isInvulnerable,
+  launchUp,
   makeMoveState,
   resetMove,
   stepMove,
@@ -62,6 +63,16 @@ import {
   type MoveState,
 } from './move.ts'
 import { makeMotion, type MotionPose } from './rig.ts'
+import {
+  COMBOS,
+  cancelCombo,
+  comboActive,
+  makeCombo,
+  resetCombo,
+  stepCombo,
+  type ComboHit,
+  type ComboState,
+} from './combo.ts'
 import { GUARD, dropGuard, makeGuard, resetGuard, resolveGuard, stepGuard, type GuardState } from './guard.ts'
 import {
   approachAngle,
@@ -134,6 +145,8 @@ interface Fighter {
   // Block / parry state (guard.ts), and seconds left staggered by a parry (cannot move or swing).
   grd: GuardState
   stunT: number
+  // The player's 4-hit combo (combo.ts). Bots still use the single swing (swing / cooldown).
+  combo: ComboState
 }
 
 interface Structure {
@@ -204,6 +217,20 @@ type Phase = 'menu' | 'intro' | 'play' | 'ending' | 'ended'
 const SWING = 0.46
 // A double jump is a front flip that takes this long.
 const FLIP_TIME = 0.42
+
+// How the slash trail sits for each kind of cut: tilt about x, roll about z, mirror, height.
+const SLASH_LOOK: Record<ComboHit['kind'], { tilt: number; roll: number; flip: number; y: number }> = {
+  overhead: { tilt: 0.35, roll: -1.2, flip: 1, y: 1.25 },
+  diagonal: { tilt: 0.35, roll: -0.6, flip: 1, y: 1.2 },
+  reverse: { tilt: 0.35, roll: -0.6, flip: -1, y: 1.2 },
+  horizontal: { tilt: 1.2, roll: 0, flip: 1, y: 1.1 },
+  backhand: { tilt: 1.2, roll: 0, flip: -1, y: 1.1 },
+  thrust: { tilt: 0.1, roll: -1.5, flip: 1, y: 1.15 },
+  rising: { tilt: 0.35, roll: 1.2, flip: 1, y: 1.3 },
+  slam: { tilt: 1.45, roll: 0, flip: 1, y: 0.25 },
+  spin: { tilt: 1.45, roll: 0, flip: 1, y: 1.0 },
+  sweep: { tilt: 1.45, roll: 0, flip: 1, y: 0.45 },
+}
 
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id)
@@ -902,6 +929,7 @@ export class Game {
       flipT: -1,
       grd: makeGuard(),
       stunT: 0,
+      combo: makeCombo(),
     }
     fig.root.position.set(fighter.x, 0, fighter.z)
     fig.root.rotation.y = yaw
@@ -999,7 +1027,9 @@ export class Game {
 
       let speed = f.speed
       if (f.slowT > 0) speed *= 0.58
-      if (f.swing >= 0) speed *= f.role === 'player' ? 0.74 : 0.42
+      if (f.role === 'player') {
+        if (comboActive(f.combo)) speed *= COMBOS[f.faction][f.combo.step].move
+      } else if (f.swing >= 0) speed *= 0.42
       const stunned = f.stunT > 0
       if (stunned) speed = 0
 
@@ -1036,7 +1066,8 @@ export class Game {
         f.bob += dt * (3 + mag * 9)
         if (this.regenWait > 0) this.regenWait -= dt
         else if (f.hp < f.maxHp) f.hp = Math.min(f.maxHp, f.hp + STAT.regenPerSec * dt)
-        if (this.input.attack && !isDodging(f.mv) && !f.grd.holding && !stunned) this.trySwing(f, true)
+        const canAttack = !isDodging(f.mv) && !f.grd.holding && !stunned
+        this.stepPlayerCombo(f, this.input.attack && canAttack, dt)
       } else {
         if (f.command && f.commandT > 0 && !this.focusPoint(f.command)) f.commandT = 0
         const focus = this.pickFocus(f)
@@ -1083,7 +1114,7 @@ export class Game {
 
       f.kx *= Math.exp(-3.2 * dt)
       f.kz *= Math.exp(-3.2 * dt)
-      if (f.swing >= 0) {
+      if (f.swing >= 0 && f.role !== 'player') {
         const prev = f.swing
         f.swing += dt
         if (prev < 0.18 && f.swing >= 0.18) this.connectSwing(f)
@@ -1121,8 +1152,9 @@ export class Game {
     stepMove(mv, this.moveIntent, dt)
     if (mv.dodged) {
       dropGuard(f.grd)
-      // A dodge cancels a swing that has not landed yet.
-      if (f.swing >= 0 && f.swing < 0.18) f.swing = -1
+      // A dodge cuts the combo short (a hit that has not landed is lost) and starts it over.
+      cancelCombo(f.combo)
+      f.swing = -1
       f.flipT = -1
       this.audio.dodge()
     }
@@ -1145,6 +1177,32 @@ export class Game {
     }
   }
 
+  // The player's element combo: start / connect events, lunge, finisher extras.
+  private stepPlayerCombo(f: Fighter, pressed: boolean, dt: number): void {
+    const c = f.combo
+    const hits = COMBOS[f.faction]
+    stepCombo(c, hits, pressed, dt)
+    if (c.started >= 0) {
+      const h = hits[c.started]
+      // Cut where you are looking, stepping into it.
+      f.yaw = this.camYaw
+      const push = h.lunge * 3.2
+      f.kx += Math.sin(f.yaw) * push
+      f.kz += Math.cos(f.yaw) * push
+      f.hits.length = 0
+      this.audio.swing()
+    }
+    if (c.connected >= 0) {
+      const h = hits[c.connected]
+      this.connectSwing(f, h)
+      if (h.launch > 0) launchUp(f.mv, h.launch)
+      if (h.shake > 0) this.feel.addTrauma(h.shake)
+      if (h.minDot < 0) this.spawnPulse(f.x, f.z, f.faction, 3 + h.reach * 2, 0.45)
+    }
+    // Keep f.swing meaning "a swing is animating" for the code that checks it.
+    f.swing = comboActive(c) ? c.t : -1
+  }
+
   // Air / landing shapes and roll angle for one fighter's figure this frame.
   private motionFor(f: Fighter): FigureRoll | null {
     const mv = f.mv
@@ -1153,7 +1211,14 @@ export class Game {
     m.land = 0
     m.dash = 0
     m.guard = f.grd.holding ? 1 : 0
+    m.strike = null
     if (!f.alive) return null
+    if (comboActive(f.combo)) {
+      const h = COMBOS[f.faction][f.combo.step]
+      m.strike = h.kind
+      m.strike01 = f.combo.t / h.dur
+      m.strikeImpact = h.hitAt / h.dur
+    }
     // Staggered by a parry: knees buckle.
     if (f.stunT > 0) m.land = Math.max(m.land, 0.6 * Math.min(1, f.stunT / 0.3))
     if (!mv.grounded && !isDodging(mv)) {
@@ -1210,6 +1275,7 @@ export class Game {
     f.flipT = -1
     resetGuard(f.grd)
     f.stunT = 0
+    resetCombo(f.combo)
     this.camYaw = f.yaw
     this.hint('You are back at the core.')
     this.hintT = 2.5
@@ -1448,18 +1514,28 @@ export class Game {
     return Math.hypot(point.x - f.x, point.z - f.z) <= f.reach + extra
   }
 
-  private connectSwing(f: Fighter): void {
-    const minDot = f.role === 'player' ? 0.32 : 0.0
+  private connectSwing(f: Fighter, combo: ComboHit | null = null): void {
+    const minDot = combo ? combo.minDot : f.role === 'player' ? 0.32 : 0.0
+    const reach = f.reach + (combo?.reach ?? 0)
+    // Structures and cores read the attacker's damage, so scale it for this one hit.
+    const baseDamage = f.damage
+    if (combo) f.damage = baseDamage * combo.damage
     type Hit = { d: number; apply: () => void }
     const hits: Hit[] = []
     for (const other of this.fighters) {
       if (!other.alive || other.faction === f.faction) continue
       const d = Math.hypot(other.x - f.x, other.z - f.z)
-      if (!inMeleeArc(f.x, f.z, f.yaw, other.x, other.z, f.reach + other.radius, minDot)) continue
+      if (!inMeleeArc(f.x, f.z, f.yaw, other.x, other.z, reach + other.radius, minDot)) continue
       hits.push({
         d,
         apply: () => {
-          const strike = resist(other.faction, strikeFor(f.faction, f.damage, false))
+          const raw = strikeFor(f.faction, f.damage, false)
+          if (combo) {
+            raw.knock *= combo.knock
+            raw.burn *= combo.burn
+            raw.slow *= combo.slow
+          }
+          const strike = resist(other.faction, raw)
           this.hurtFighter(other, f, strike)
           if (f.role === 'player') this.commandAllies({ kind: 'unit', id: other.id })
         },
@@ -1469,7 +1545,7 @@ export class Game {
       if (!s.alive) continue
       if (s.faction === f.faction && f.role !== 'player') continue
       const d = Math.hypot(s.x - f.x, s.z - f.z)
-      if (!inMeleeArc(f.x, f.z, f.yaw, s.x, s.z, f.reach + s.radius, minDot)) continue
+      if (!inMeleeArc(f.x, f.z, f.yaw, s.x, s.z, reach + s.radius, minDot)) continue
       hits.push({
         d,
         apply: () => this.hurtStructure(s, f),
@@ -1479,14 +1555,17 @@ export class Game {
       if (id === f.faction || !this.coreState[id].alive) continue
       const c = LAYOUTS[id]
       const d = Math.hypot(c.x - f.x, c.z - f.z)
-      if (!inMeleeArc(f.x, f.z, f.yaw, c.x, c.z, f.reach + 1.7, minDot)) continue
+      if (!inMeleeArc(f.x, f.z, f.yaw, c.x, c.z, reach + 1.7, minDot)) continue
       hits.push({
         d,
         apply: () => this.hurtCore(id, f),
       })
     }
     hits.sort((a, b) => a.d - b.d)
-    for (const hit of hits.slice(0, STAT.cleave)) hit.apply()
+    // Wide finishers (slam, spin, sweep) can catch more people at once.
+    const cleave = combo && combo.minDot < 0 ? STAT.cleave + 2 : STAT.cleave
+    for (const hit of hits.slice(0, cleave)) hit.apply()
+    f.damage = baseDamage
   }
 
   private hurtFighter(
@@ -1550,11 +1629,13 @@ export class Game {
       this.feel.hitStop(0.09)
       this.feel.addTrauma(0.28)
     }
-    // Riposte: the defender's next swing comes sooner.
+    // Riposte: the defender's next swing comes sooner (for the player, the combo is ready at once).
     victim.cooldown *= 1 - GUARD.parryRiposte
+    victim.combo.recoverT = 0
     if (!attacker || !melee || !attacker.alive) return
     attacker.stunT = GUARD.parryStagger
     attacker.swing = -1
+    cancelCombo(attacker.combo)
     attacker.cooldown = Math.max(attacker.cooldown, GUARD.parryStagger)
     dropGuard(attacker.grd)
     const dx = attacker.x - victim.x
@@ -2140,7 +2221,7 @@ export class Game {
         f.moving,
         f.bob,
         f.lean,
-        f.alive ? f.swing : -1,
+        f.alive && f.role !== 'player' ? f.swing : -1,
         f.alive ? 0 : f.deadT,
         f.motion,
         roll,
@@ -2161,17 +2242,23 @@ export class Game {
       if (fig.ring) fig.ring.rotation.z = time * 0.6
     }
 
-    if (player && player.alive && player.swing >= 0.12 && player.swing <= 0.42) {
+    const slashHit = player && player.alive && comboActive(player.combo) ? COMBOS[player.faction][player.combo.step] : null
+    const slashAge = slashHit && player ? player.combo.t - (slashHit.hitAt - 0.06) : -1
+    if (player && slashHit && slashAge >= 0 && slashAge <= 0.26) {
+      const look = SLASH_LOOK[slashHit.kind]
+      const wide = slashHit.minDot < 0
       this.slash.visible = true
+      const out = wide ? 0.2 : 1.15
       this.slash.position.set(
-        player.x + Math.sin(player.yaw) * 1.15,
-        1.15,
-        player.z + Math.cos(player.yaw) * 1.15,
+        player.x + Math.sin(player.yaw) * out,
+        player.mv.y + look.y,
+        player.z + Math.cos(player.yaw) * out,
       )
-      this.slash.rotation.set(0.35, player.yaw, -0.2)
+      this.slash.rotation.set(look.tilt, player.yaw, look.roll)
+      this.slash.scale.set(look.flip * (wide ? 1.6 : 1), wide ? 1.6 : 1, 1)
       const mat = this.slash.material as THREE.MeshBasicMaterial
       mat.color.setHex(ELEMENTS[player.faction].accent)
-      mat.opacity = 0.9 * (1 - (player.swing - 0.12) / 0.32)
+      mat.opacity = 0.9 * (1 - slashAge / 0.26)
     } else this.slash.visible = false
 
     for (const id of ORDER) {
