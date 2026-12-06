@@ -22,6 +22,28 @@ The game today is still “break the three rival cores.” The work from here is
   - **NOT checked:** full-project `npx tsc --noEmit` and `npm run build` were not run. The sandbox that did this work could not reach the npm registry, so `node_modules` could not be installed. Run `npm install && npx tsc --noEmit && npm run build` before trusting the baseline after this commit.
   - **Next:** part 2 = thin `game.ts` hook: place posts on the current map, call `posts.update(dt, units)` each sim tick, `posts.onDeath(team)` in `fell()`, respawn via `nearestSpawn` (fallback: home core), ticket bar HUD (`ebk-` prefix, top-center), `victory`/`draw` ends the match. Decide and write down: teams (player's faction vs the other three is the simplest mapping), and whether core-break stays a win condition. Needs a full type check and build, so do it with the install working.
 
+## CURRENT FOCUS (set by Tim, Sat 2026-12-05): the playable character
+
+Tim paused the Battlefront roadmap to work on ONE thing: the player character. Posts/tickets part 2, classes, post visuals, bigger map and vehicles are parked until the character is good.
+
+### Decisions Tim made
+- Round 1 moves: jump + double jump, dodge roll/dash, block + timed parry, sword combo.
+- Combo: 4 hits per element, each element different (Earth slow/heavy/wide ending in a ground slam; Fire aggressive with a spinning finisher; Air fast/light with an aerial finisher; Water curved flowing cuts ending in a sweep). Tim said "4 bending combos each different for different elements".
+- Look: realistic proportions and motion (fuller skeleton: spine, head, elbows, hands; landing weight, idle breathing, cloth/hair motion).
+- Types: round 1 = the four elemental fighters; round 2 = Battlefront-style classes (soldier, heavy, scout, officer).
+- Build checks: Tim chose "allow package installs in network settings". Start a NEW chat after he enables it; this sandbox could not run npm install, full tsc or npm run build.
+
+### Where the character is today
+- rig.ts: 7 bones only (hips, 2 thighs, 2 shins, 2 arms), walkPose + one overhead strike. No jump, spine, head, elbows, hands.
+- samurai.ts: static GLB captains skinned at runtime via computeSkin; soldiers are simple tailored figures.
+- game.ts updateFighters: walk/strafe/sprint 1.32x, slideVelocity, trySwing (SWING 0.46, hit connects at 0.18). No jump.
+
+### Plan for the next session
+1. First check `npm install`, `npx tsc --noEmit`, tests and `npm run build` all work; report before changing anything.
+2. Pure, Node-tested modules first (no three imports): movement/jump physics (gravity, coyote time, double jump), dodge/parry timing, combo state machine with per-element 4-hit tables, extended rig poses.
+3. Then wire into game.ts and samurai.ts, add touch buttons (jump, dodge, block) to phone controls, and extend the skeleton.
+4. One step at a time; commit after each; tell Tim what to try on his phone; do not deploy (Jarvis deploys).
+
 ## Roadmap
 
 Do this in order. Ship a stable, playable step before starting the next. Keep it a static site.
