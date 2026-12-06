@@ -52,22 +52,43 @@ const CUTS: Record<ElementId, Cut[]> = {
 
 // Speeds (m/s) at which each locomotion clip looks right at normal playback.
 // Standing still is a karate fighting stance (Kata_Kamae_Loop), if the file has it.
-const LOCO: { clip: string; speed: number }[] = [
-  { clip: 'Kata_Kamae_Loop', speed: 0 },
-  { clip: 'Walk_Loop', speed: 1.7 },
-  { clip: 'Jog_Fwd_Loop', speed: 4.6 },
-  { clip: 'Sprint_Loop', speed: 7.6 },
+// phase: where in each loop the left foot is furthest forward (measured from the clips), so walk,
+// jog and sprint can share one stride clock and blend without the legs scissoring.
+const LOCO: { clip: string; speed: number; phase: number }[] = [
+  { clip: 'Kata_Kamae_Loop', speed: 0, phase: 0 },
+  { clip: 'Walk_Loop', speed: 1.7, phase: 0 },
+  { clip: 'Jog_Fwd_Loop', speed: 4.6, phase: 0 },
+  { clip: 'Sprint_Loop', speed: 7.6, phase: 0.875 },
 ]
 
+// Head and upper body turn toward where the player looks; shares of the turn per bone.
+const LOOK_BONES: [string, number][] = [
+  ['spine_02', 0.15],
+  ['spine_03', 0.25],
+  ['neck_01', 0.25],
+  ['Head', 0.35],
+]
+const LOOK_MAX = 1.25 // radians either way
+const UP = new THREE.Vector3(0, 1, 0)
+const _q = new THREE.Quaternion()
+const _q2 = new THREE.Quaternion()
+const _v = new THREE.Vector3()
+const _a = new THREE.Vector3()
+const _b = new THREE.Vector3()
+const _c = new THREE.Vector3()
+const _d = new THREE.Vector3()
+const _e = new THREE.Vector3()
+
 // Karate kata (baked by tools/rigging/kata.py): seconds into each clip where the strike lands, so the
-// clip can be sped up to land exactly when the bend fires.
+// clip can be sped up to land exactly when the bend fires. Arm strikes land a little after the hips
+// turn (the kata have follow-through: arms trail the body).
 const KATA_HIT: Record<string, number> = {
-  Kata_Punch: 0.18,
-  Kata_Palm: 0.22,
+  Kata_Punch: 0.23,
+  Kata_Palm: 0.27,
   Kata_FrontKick: 0.22,
   Kata_SpinKick: 0.3,
   Kata_FlyKick: 0.12,
-  Kata_StompPunch: 0.5,
+  Kata_StompPunch: 0.55,
 }
 const FLY_CLIP: Record<FlightKind, string> = {
   jet: 'Kata_Fly_Jet_Loop',
@@ -97,6 +118,11 @@ export interface CaptainState {
   landed: boolean
   heavyLanding: boolean
   dodged: boolean
+  // Where the player looks relative to the body (radians, + = to the figure's left), and terrain
+  // height under a world point for planting the feet (both optional: bots skip them).
+  lookYaw: number
+  groundAt: ((x: number, z: number) => number) | null
+  baseY: number
   // Bending: holding a charge, a one-tick cast (a kata clip name, '' = none) and the seconds until
   // the bend fires (the kata's strike is timed to land then).
   charging: boolean
@@ -130,6 +156,9 @@ export function makeCaptainState(): CaptainState {
     cast: '',
     castLead: 0.1,
     flying: '',
+    lookYaw: 0,
+    groundAt: null,
+    baseY: 0,
   }
 }
 
@@ -151,15 +180,31 @@ export class CaptainAnimator {
   private hurtT = 0
   private lastStep = -1
   private swordT = 0
+  private gait = 0
+  private look = 0
+  private plantW = 0
+  private hipDrop = 0
+  private lookBones: { bone: THREE.Object3D; share: number }[] = []
+  private legs: { thigh: THREE.Object3D; calf: THREE.Object3D; foot: THREE.Object3D }[] = []
   /** The drawn katana (hidden when sheathed); set by loadCaptain. */
   sword: THREE.Object3D | null = null
 
   constructor(
-    root: THREE.Object3D,
+    private root: THREE.Object3D,
     clips: THREE.AnimationClip[],
     private element: ElementId,
   ) {
     this.mixer = new THREE.AnimationMixer(root)
+    for (const [name, share] of LOOK_BONES) {
+      const bone = root.getObjectByName(name)
+      if (bone) this.lookBones.push({ bone, share })
+    }
+    for (const side of ['l', 'r']) {
+      const thigh = root.getObjectByName(`thigh_${side}`)
+      const calf = root.getObjectByName(`calf_${side}`)
+      const foot = root.getObjectByName(`foot_${side}`)
+      if (thigh && calf && foot) this.legs.push({ thigh, calf, foot })
+    }
     for (const c of clips) this.clips.set(c.name, c)
     for (const l of LOCO) {
       // Older animation files have no kata: stand with the plain idle instead.
@@ -284,26 +329,131 @@ export class CaptainAnimator {
       if (s.cast || s.charging || s.flying) this.swordT = 0
     }
 
-    // ---- speed-blended locomotion underneath ----
+    // ---- speed-blended locomotion underneath, on one shared stride clock ----
     const v = s.grounded ? s.speed : 0
-    const w = new Array(LOCO.length).fill(0)
-    if (v <= LOCO[1].speed * 0.15) w[0] = 1
-    else {
+    const w = [0, 0, 0, 0]
+    let lo = 0
+    let u = 0
+    if (v > LOCO[1].speed * 0.15) {
       let i = 1
       while (i < LOCO.length - 1 && v > LOCO[i].speed) i++
-      const lo = LOCO[i - 1].speed
-      const hi = LOCO[i].speed
-      const u = Math.min(1, Math.max(0, (v - lo) / (hi - lo)))
-      w[i - 1] = 1 - u
+      lo = i - 1
+      u = Math.min(1, Math.max(0, (v - LOCO[lo].speed) / (LOCO[i].speed - LOCO[lo].speed)))
+      w[lo] = 1 - u
       w[i] = u
+    } else w[0] = 1
+    // Stride length grows with speed, so the clock runs at speed / (blended clip speed) per (blended
+    // clip length): feet stay planted instead of skating at in-between speeds.
+    const a0 = this.base[Math.max(1, lo)]
+    const a1 = this.base[Math.max(1, lo + 1)] ?? a0
+    if (v > 0.05 && a0 && a1) {
+      const m0 = Math.max(1, lo)
+      const m1 = Math.min(LOCO.length - 1, Math.max(1, lo + 1))
+      const uu = lo === 0 ? 1 : u
+      const ref = LOCO[m0].speed * (1 - uu) + LOCO[m1].speed * uu
+      const len = a0.getClip().duration * (1 - uu) + a1.getClip().duration * uu
+      const rate = Math.min(1.6, Math.max(0.55, v / ref))
+      this.gait = (this.gait + (dt * rate) / len) % 1
     }
     const baseW = 1 - this.overW
     this.base.forEach((a, i) => {
       a.setEffectiveWeight(w[i] * baseW)
-      const ref = LOCO[i].speed
-      a.timeScale = ref > 0 ? Math.min(1.5, Math.max(0.6, v / ref)) : 1
+      if (i === 0) a.timeScale = 1
+      else {
+        a.timeScale = 0
+        a.time = ((this.gait + LOCO[i].phase) % 1) * a.getClip().duration
+      }
     })
     this.mixer.update(dt)
+    this.applyLook(dt, s)
+    this.plantFeet(dt, s)
+  }
+
+  // Head and upper body turn toward where the player is looking (eased, limited), less during actions.
+  private applyLook(dt: number, s: CaptainState): void {
+    const busy = !s.alive || s.dodging || !!s.flying || !!s.cast || this.overKey.startsWith('cast-')
+    const want = busy ? 0 : Math.max(-LOOK_MAX, Math.min(LOOK_MAX, s.lookYaw)) * (1 - 0.6 * this.overW)
+    this.look += (want - this.look) * (1 - Math.exp(-7 * dt))
+    if (Math.abs(this.look) < 0.002 || this.lookBones.length === 0) return
+    this.root.updateMatrixWorld(true)
+    // Turning about the world's up axis: in each bone's parent space that axis is parent^-1 * up.
+    // Turning about up leaves up unchanged, so every parent's (pre-turn) rotation still gives it.
+    for (const { bone, share } of this.lookBones) {
+      if (!bone.parent) continue
+      bone.parent.getWorldQuaternion(_q).invert()
+      _v.copy(UP).applyQuaternion(_q).normalize()
+      _q2.setFromAxisAngle(_v, this.look * share)
+      bone.quaternion.premultiply(_q2)
+    }
+  }
+
+  // Feet on uneven ground: drop the hips to let the downhill foot reach, bend the uphill leg so its
+  // foot sits on the slope. Only while standing or running on the ground.
+  private plantFeet(dt: number, s: CaptainState): void {
+    const want = s.groundAt && s.alive && s.grounded && !s.dodging && !s.flying ? 1 : 0
+    this.plantW += (want - this.plantW) * (1 - Math.exp(-10 * dt))
+    if (this.plantW < 0.01 || !s.groundAt || this.legs.length < 2) {
+      this.hipDrop = 0
+      this.root.position.y = 0
+      return
+    }
+    this.root.position.y = 0
+    this.root.updateMatrixWorld(true)
+    const deltas = this.legs.map((l) => {
+      l.foot.getWorldPosition(_a)
+      return Math.max(-0.35, Math.min(0.35, s.groundAt!(_a.x, _a.z) - s.baseY))
+    })
+    const drop = Math.min(0, ...deltas) * this.plantW
+    this.hipDrop += (drop - this.hipDrop) * (1 - Math.exp(-14 * dt))
+    // The captain's root is in the figure's space (no scale between them along y for our use).
+    this.root.position.y = this.hipDrop / (this.root.parent ? this.root.parent.getWorldScale(_e).y : 1)
+    this.root.updateMatrixWorld(true)
+    this.legs.forEach((l, i) => {
+      const lift = (deltas[i] * this.plantW - this.hipDrop)
+      if (Math.abs(lift) < 0.004) return
+      l.foot.getWorldPosition(_a)
+      _a.y += lift
+      this.legIK(l, _a)
+    })
+  }
+
+  // Two-bone leg IK: put the ankle at `target`, knee bending in the leg's current plane, foot kept flat.
+  private legIK(l: { thigh: THREE.Object3D; calf: THREE.Object3D; foot: THREE.Object3D }, target: THREE.Vector3): void {
+    const footQ = l.foot.getWorldQuaternion(new THREE.Quaternion())
+    const H = l.thigh.getWorldPosition(_b)
+    const K = l.calf.getWorldPosition(_c)
+    const F = l.foot.getWorldPosition(_d)
+    const a = H.distanceTo(K)
+    const b = K.distanceTo(F)
+    const toT = _e.copy(target).sub(H)
+    const dist = Math.min(a + b - 1e-3, Math.max(Math.abs(a - b) + 1e-3, toT.length()))
+    const dir = toT.normalize()
+    // Pole: where the knee already points, away from the hip-ankle line.
+    const pole = _v.copy(K).sub(H)
+    pole.addScaledVector(dir, -pole.dot(dir))
+    if (pole.lengthSq() < 1e-8) pole.set(0, 0, 1)
+    pole.normalize()
+    const x = (a * a - b * b + dist * dist) / (2 * dist)
+    const h = Math.sqrt(Math.max(0, a * a - x * x))
+    const knee = new THREE.Vector3().copy(H).addScaledVector(dir, x).addScaledVector(pole, h)
+    this.aimBone(l.thigh, K.clone().sub(H), knee.clone().sub(H))
+    const K2 = l.calf.getWorldPosition(new THREE.Vector3())
+    const F2 = l.foot.getWorldPosition(new THREE.Vector3())
+    const T2 = new THREE.Vector3().copy(H).addScaledVector(dir, dist)
+    this.aimBone(l.calf, F2.sub(K2), T2.sub(K2))
+    // Keep the foot's world rotation from before (flat).
+    l.foot.parent!.getWorldQuaternion(_q).invert()
+    l.foot.quaternion.copy(_q.multiply(footQ))
+    l.foot.updateMatrixWorld(true)
+  }
+
+  // Turn a bone (in world terms) so the direction `from` becomes `to`.
+  private aimBone(bone: THREE.Object3D, from: THREE.Vector3, to: THREE.Vector3): void {
+    _q2.setFromUnitVectors(from.normalize(), to.normalize())
+    const parentQ = bone.parent!.getWorldQuaternion(new THREE.Quaternion())
+    const worldQ = bone.getWorldQuaternion(new THREE.Quaternion())
+    bone.quaternion.copy(parentQ.invert().multiply(_q2.multiply(worldQ)))
+    bone.updateMatrixWorld(true)
   }
 }
 

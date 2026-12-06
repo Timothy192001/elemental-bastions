@@ -14,6 +14,17 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-06 — Human-like motion pass** (Tim: "look like a real human doing real moves, not robotic").
+  - **Momentum** (`move.ts`): ground speed builds over ~0.25 s (`groundAccel` 30) and stops / cuts quicker (`groundDecel` 44), as one vector (no diagonal snapping). Was 70 both ways (full speed in 0.08 s). Bots use the same curve.
+  - **Facing** (`game.ts` `turnToward`): you face where you run, turning with an eased finish (no more sliding the forward run sideways, since there are no strafe clips). You face the camera only while fighting: combo, charging, blocking, stagger, and 0.45 s after a bend. Bots face where they run until near the target, then square up to it.
+  - **Charging is rooted**: 20% speed on the ground (horse stance), 60% in the air.
+  - **One stride clock** (`captain.ts`): walk / jog / sprint share one phase (offsets measured from the clips: sprint's left-foot-forward is at 0.875), and the clock runs at speed / blended clip speed, so blends never scissor the legs and the feet don't skate.
+  - **Head and upper body look** where the camera looks (spine_02 / spine_03 / neck / head, up to ~70°, eased, less during actions, off in dodges / flight / casts). Player only.
+  - **Feet on slopes**: hips drop for the downhill foot, two-bone IK lifts the uphill foot onto the terrain, feet kept flat. Player only, grounded only, blended in and out.
+  - **Kata follow-through** (`kata.py` `lag`): hips and legs lead, chest, arms and head trail by 15 to 60 ms, so strikes start from the ground up and the hands whip through. `KATA_HIT` moved later to match (punch 0.23, palm 0.27, stomp-punch 0.55).
+  - Checked: tsc clean, `npm test` green, browser: sideways run turns the body in ~0.3 s, a strike snaps to the aim then turns back, no console errors. **Not checked closely:** foot IK on steep slopes (look for knee pops or feet hovering), bots' look in big fights, phone frame rate.
+  - **Next ideas:** start / stop / turn-in-place clips (none in the pack; procedural lean-in for starts and a plant-and-pivot for 180s), weight shift in idle, hand IK on the katana, foot IK for nearby bots.
+
 - **2026-12-05 (late night) — Avatar-style bend-flight and karate bending.** Tim asked for Avatar-like bending, "almost flying", very smooth and karate focused.
   - **Bend-flight** (`move.ts` `FLIGHT`, tests in `move.test.ts`): hold Jump in the air (0.2 s), or press it with the double jump spent, to fly while the Flight meter lasts; let go, run dry, dodge or land to drop. Meter refills on the ground (~2 s). One vertical rule for all four (`vy` toward `min(climb, max(sink, (ceiling - y) * 3))`): **Fire** jets (climbs to ~7 m, fast, 2.2 s), **Air** glide (updraft then slow sink, fastest, 5 s), **Water** spout (hovers ~4.5 m, 3.2 s), **Earth** stone pillar launch then surfs a rock slab ~1.1 m up (3 s). An air slam dives out of flight; a parry stagger knocks you out. Player only; bots do not fly yet.
   - **Karate kata** (`tools/rigging/kata.py`): a small posing tool (aim bones, two-bone leg IK with planted flat feet) bakes 13 clips into `captain_anims.glb` (+0.6 MB): fighting stance idle (Kamae, replaces Idle_Loop), horse-stance charge, air charge, reverse punch, double palm strike, front kick, spinning kick, flying kick, stomp-and-punch, and four flight poses. `kata.py ... render` draws any frame on the real model for checking (`tools/rigging/kata_*.png`, git-ignored).

@@ -263,18 +263,40 @@ CLIPS = {
 def ease(u): return u * u * u * (u * (u * 6 - 15) + 10)
 
 
-def bake(sk, keys):
+# Overlapping action: the hips and legs lead, the chest follows, the arms and head trail a moment
+# behind, so a strike starts from the ground up and the hands whip through instead of everything
+# moving at once like a puppet. Seconds of lag per bone (by name).
+def lag(name):
+    if not name: return 0.0
+    for key, d in (('thumb', 0.06), ('index', 0.06), ('middle', 0.06), ('ring', 0.06), ('pinky', 0.06),
+                   ('hand', 0.055), ('lowerarm', 0.045), ('upperarm', 0.03), ('clavicle', 0.02),
+                   ('Head', 0.045), ('neck', 0.03), ('spine_03', 0.015), ('spine_02', 0.008)):
+        if key in name: return d
+    return 0.0
+
+
+def bake(sk, keys, loop=False):
     snaps = []
     for t, fn in keys:
         sk.reset(); fn(sk); snaps.append((t, sk.snapshot()))
     dur = keys[-1][0]; frames = int(round(dur * FPS)) + 1
     times = np.linspace(0, dur, frames)
+    kt = [k[0] for k in snaps]
+    lags = [lag(n.get('name', '')) for n in sk.nodes]
+    def at(t, b):
+        if loop: t = t % dur
+        else: t = min(max(t, 0), dur)
+        j = max(0, min(len(snaps) - 2, int(np.searchsorted(kt, t, side='right')) - 1))
+        (t0, (R0, _)), (t1, (R1, _)) = snaps[j], snaps[j + 1]
+        u = ease(min(1, max(0, (t - t0) / max(1e-6, t1 - t0))))
+        return slerp(R0[b], R1[b], u)
     out = []
     for t in times:
-        j = max(0, min(len(snaps) - 2, int(np.searchsorted([k[0] for k in snaps], t, side='right')) - 1))
+        j = max(0, min(len(snaps) - 2, int(np.searchsorted(kt, t, side='right')) - 1))
         (t0, (R0, T0)), (t1, (R1, T1)) = snaps[j], snaps[j + 1]
         u = ease(min(1, max(0, (t - t0) / max(1e-6, t1 - t0))))
-        out.append(([slerp(a, b, u) for a, b in zip(R0, R1)], [a + (b - a) * u for a, b in zip(T0, T1)]))
+        rots = [at(t - lags[b], b) if lags[b] else slerp(R0[b], R1[b], u) for b in range(len(R0))]
+        out.append((rots, [a + (b - a) * u for a, b in zip(T0, T1)]))
     return times, out
 
 
@@ -299,7 +321,7 @@ def write(g, sk, path):
         if mn: acc['min'] = [float(arr.min())]; acc['max'] = [float(arr.max())]
         j['accessors'].append(acc); return len(j['accessors']) - 1
     for name, (loop, keys) in CLIPS.items():
-        times, fr = bake(sk, keys)
+        times, fr = bake(sk, keys, loop)
         ti = add(times.reshape(-1, 1), 'SCALAR', True)
         samplers, channels = [], []
         for b in bones:
@@ -338,7 +360,7 @@ def render(sk, model_path, out, items):
     fig, axes = plt.subplots(rows, cols, figsize=(cols * 1.9, rows * 2.2)); axes = np.atleast_2d(axes).ravel()
     for ax in axes: ax.axis('off')
     for n, (clip, t) in enumerate(items):
-        loop, keys = CLIPS[clip]; times, fr = bake(sk, keys)
+        loop, keys = CLIPS[clip]; times, fr = bake(sk, keys, loop)
         f = fr[int(np.argmin(abs(times - float(t))))]
         sk.R = [r.copy() for r in f[0]]; sk.T = [x.copy() for x in f[1]]; sk.update()
         M = mats(); Vh = np.c_[V, np.ones(len(V))]; P = np.zeros_like(V)

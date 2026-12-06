@@ -161,10 +161,23 @@ function flight(s: MoveState, dt = DT, extra?: (t: number) => Partial<MoveIntent
   stepMove(s, intent({ wantX: 7 }), DT)
   assert.ok(s.vx > 0 && s.vx < 1, 'turning in the air is gradual')
   const g = makeMoveState()
-  stepMove(g, intent({ wantX: 7 }), DT)
-  assert.ok(g.vx > 1, 'on the ground it responds fast')
-  for (let i = 0; i < 10; i++) stepMove(g, intent({ wantX: 7 }), DT)
-  assert.equal(g.vx, 7, 'reaches the wanted speed')
+  for (let i = 0; i < 3; i++) stepMove(g, intent({ wantX: 7 }), DT)
+  assert.ok(g.vx > 1.4, 'on the ground it responds much faster than in the air')
+  for (let i = 0; i < 9; i++) stepMove(g, intent({ wantX: 7 }), DT)
+  assert.ok(g.vx > 5.5 && g.vx < 7, `builds up to a run like a person, not instantly (got ${g.vx.toFixed(2)})`)
+  for (let i = 0; i < 8; i++) stepMove(g, intent({ wantX: 7 }), DT)
+  assert.equal(g.vx, 7, 'reaches the wanted speed in about a quarter second')
+  // Stopping and cutting are quicker than starting.
+  let stopT = 0
+  while (g.vx > 0 && stopT < 1) {
+    stepMove(g, intent(), DT)
+    stopT += DT
+  }
+  assert.ok(stopT > 0.1 && stopT < 0.2, `stops in a few steps (${stopT.toFixed(2)} s)`)
+  const c = makeMoveState()
+  for (let i = 0; i < 30; i++) stepMove(c, intent({ wantX: 7 }), DT)
+  for (let i = 0; i < 6; i++) stepMove(c, intent({ wantZ: 7 }), DT)
+  assert.ok(c.vz > 2 && c.vx < 6, 'cutting to the side redirects quickly')
 }
 
 // --- Dodge roll ---

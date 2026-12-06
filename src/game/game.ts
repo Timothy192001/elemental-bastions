@@ -95,7 +95,6 @@ import {
 } from './combo.ts'
 import { GUARD, dropGuard, makeGuard, resetGuard, resolveGuard, stepGuard, type GuardState } from './guard.ts'
 import {
-  approachAngle,
   cameraPull,
   clamp,
   coreDamageTaken,
@@ -179,6 +178,8 @@ interface Fighter {
   // Animation only: banking into turns (radians), and last frame's facing to measure the turn.
   bank: number
   prevYaw: number
+  // Seconds left facing the camera after a bend (the body turns back to running after).
+  castFaceT: number
 }
 
 interface BendShot {
@@ -267,6 +268,14 @@ type Phase = 'menu' | 'intro' | 'play' | 'ending' | 'ended'
 const SWING = 0.46
 // A double jump is a front flip that takes this long.
 const FLIP_TIME = 0.42
+
+// Turn toward an angle with an eased finish: k = how quickly it closes the gap (1/s), maxRate = rad/s.
+function turnToward(cur: number, target: number, dt: number, k: number, maxRate: number): number {
+  const d = Math.atan2(Math.sin(target - cur), Math.cos(target - cur))
+  const step = d * (1 - Math.exp(-k * dt))
+  const lim = maxRate * dt
+  return cur + Math.max(-lim, Math.min(lim, step))
+}
 
 // Bending is karate: which kata (tools/rigging/kata.py) throws each element's bend.
 const KATA: Record<ElementId, Record<BendDir, string>> = {
@@ -1024,6 +1033,7 @@ export class Game {
       castLead: 0.1,
       bank: 0,
       prevYaw: yaw,
+      castFaceT: 0,
     }
     fig.root.position.set(fighter.x, heightAt(fighter.x, fighter.z), fighter.z)
     fig.root.rotation.y = yaw
@@ -1140,7 +1150,8 @@ export class Game {
         const wantBlock = this.input.block && !isDodging(f.mv) && f.swing < 0 && !stunned
         stepGuard(f.grd, wantBlock, dt)
         if (f.grd.holding) speed *= GUARD.blockMoveSlow
-        if (f.strike.charging) speed *= 0.6
+        // Charging is a rooted horse stance: you can only shuffle.
+        if (f.strike.charging) speed *= f.mv.grounded ? 0.2 : 0.6
         let forward = this.input.forward
         let strafe = this.input.strafe
         const mag = Math.hypot(forward, strafe)
@@ -1171,7 +1182,13 @@ export class Game {
         f.z += slid.vz * dt
         f.moving = mag
         f.lean = -strafe // lean into the sideways step (screen-right is the figure's -x)
-        f.yaw = approachAngle(f.yaw, this.camYaw, dt * 14)
+        // Face where you are going, like a person running; face where the camera looks only while
+        // fighting (sword, charge, block, just after a bend) so attacks still go where you aim.
+        f.castFaceT = Math.max(0, f.castFaceT - dt)
+        const fighting = comboActive(f.combo) || f.strike.charging || f.grd.holding || f.castFaceT > 0 || stunned
+        const sp = Math.hypot(f.mv.vx, f.mv.vz)
+        if (fighting) f.yaw = turnToward(f.yaw, this.camYaw, dt, 16, 14)
+        else if (sp > 0.5) f.yaw = turnToward(f.yaw, Math.atan2(f.mv.vx, f.mv.vz), dt, f.mv.flying ? 5 : 11, f.mv.grounded ? 11 : 7)
         f.bob += dt * (3 + mag * 9)
         if (this.regenWait > 0) this.regenWait -= dt
         else if (f.hp < f.maxHp) f.hp = Math.min(f.maxHp, f.hp + STAT.regenPerSec * dt)
@@ -1202,8 +1219,20 @@ export class Game {
         const extra = focus.kind === 'core' ? 1.55 : focus.kind === 'struct' ? 1.05 : 0.45
         if (point && Math.hypot(point.x - f.x, point.z - f.z) < f.reach + extra) speed = 0
         const vel = desiredVelocity(f.x, f.z, dest.x, dest.z, speed, f.radius, this.circles)
-        let vx = vel.vx
-        let vz = vel.vz
+        // Bots speed up and slow down like people too (no instant starts and stops).
+        const bdx = vel.vx - f.mv.vx
+        const bdz = vel.vz - f.mv.vz
+        const bd = Math.hypot(bdx, bdz)
+        const bstep = (vel.vx * vel.vx + vel.vz * vel.vz > f.mv.vx * f.mv.vx + f.mv.vz * f.mv.vz ? MOVE.groundAccel : MOVE.groundDecel) * dt
+        if (bd <= bstep) {
+          f.mv.vx = vel.vx
+          f.mv.vz = vel.vz
+        } else {
+          f.mv.vx += (bdx / bd) * bstep
+          f.mv.vz += (bdz / bd) * bstep
+        }
+        let vx = f.mv.vx
+        let vz = f.mv.vz
         if (f.stuckT > 0.5 && f.role !== 'defend') {
           const side = Math.sin(this.matchTime * 2.2 + f.id) > 0 ? 1 : -1
           vx += -vel.vz * side * 0.85
@@ -1213,9 +1242,12 @@ export class Game {
         f.x += slid.vx * dt
         f.z += slid.vz * dt
         const aim = point ?? dest
-        const face = Math.atan2(aim.x - f.x, aim.z - f.z)
-        f.yaw = approachAngle(f.yaw, face, dt * 6)
-        f.moving = speed > 0.2 ? Math.min(1, Math.hypot(vx, vz) / Math.max(0.1, f.speed)) : 0
+        // Look where you run until the target is close, then square up to it.
+        const bsp = Math.hypot(vx, vz)
+        const near = point ? Math.hypot(point.x - f.x, point.z - f.z) < f.reach + 3 : false
+        const face = !near && bsp > 0.8 ? Math.atan2(vx, vz) : Math.atan2(aim.x - f.x, aim.z - f.z)
+        f.yaw = turnToward(f.yaw, face, dt, 7, 8)
+        f.moving = Math.min(1, Math.hypot(vx, vz) / Math.max(0.1, f.speed))
         f.lean = 0
         f.bob += dt * (2 + f.moving * 8)
         f.sampleT += dt
@@ -1385,6 +1417,7 @@ export class Game {
     const hero = f.role === 'player'
     f.bendCd = m.cooldown * (hero ? 1 : 2.5)
     f.cast = KATA[f.faction][dir]
+    f.castFaceT = 0.45
     f.castLead = m.kind === 'projectile' ? m.windup : 0.05
     if (hero || Math.random() < 0.4) {
       if (f.faction === 'fire') this.audio.cinderBurst()
@@ -1801,7 +1834,7 @@ export class Game {
     const s = this.capState
     const mv = f.mv
     s.alive = f.alive
-    s.speed = hero ? Math.hypot(mv.vx, mv.vz) : f.moving * f.speed
+    s.speed = Math.hypot(mv.vx, mv.vz)
     s.grounded = mv.grounded
     s.vy = mv.vy
     s.dodging = isDodging(mv)
@@ -1829,6 +1862,10 @@ export class Game {
     s.cast = f.cast
     s.castLead = f.castLead
     s.flying = mv.flying ? FLIGHT[f.faction].kind : ''
+    // The player's head follows the camera; feet settle onto the slope (player only, for cost).
+    s.lookYaw = hero ? Math.atan2(Math.sin(this.camYaw - f.yaw), Math.cos(this.camYaw - f.yaw)) : 0
+    s.groundAt = hero ? heightAt : null
+    s.baseY = heightAt(f.x, f.z)
     anim.animator.update(dt, s)
     f.cast = ''
   }

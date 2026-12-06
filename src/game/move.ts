@@ -22,7 +22,10 @@ export const MOVE = {
   coyote: 0.1,
   buffer: 0.12,
   // How fast the fighter's own horizontal velocity moves toward what the stick asks for (m/s²).
-  groundAccel: 70,
+  // A person needs about a quarter second to reach a run and stops (or cuts) a little quicker than
+  // that: groundAccel when speeding up, groundDecel when slowing down or changing direction.
+  groundAccel: 30,
+  groundDecel: 44,
   airAccel: 16,
   // Landing: any landing slows you briefly; falling faster than hardLandSpeed is a heavy landing.
   landTime: 0.1,
@@ -176,6 +179,23 @@ export function resetMove(s: MoveState): void {
 function dodgeEase(u: number): number {
   const t = u < 0 ? 0 : u > 1 ? 1 : u
   return t * (1.6 - 0.6 * t)
+}
+
+// Move (vx, vz) toward (wx, wz) as one vector: speeding up uses `up`, slowing or turning uses `down`.
+function approachVel(s: MoveState, wx: number, wz: number, up: number, down: number, dt: number): void {
+  const dx = wx - s.vx
+  const dz = wz - s.vz
+  const d = Math.hypot(dx, dz)
+  if (d < 1e-9) return
+  const speeding = wx * wx + wz * wz > s.vx * s.vx + s.vz * s.vz + 1e-6 && dx * s.vx + dz * s.vz >= 0
+  const step = (speeding ? up : down) * dt
+  if (d <= step) {
+    s.vx = wx
+    s.vz = wz
+  } else {
+    s.vx += (dx / d) * step
+    s.vz += (dz / d) * step
+  }
 }
 
 function approach(cur: number, want: number, maxStep: number): number {
@@ -339,9 +359,8 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
     if (t1 >= dur) endDodge(s)
   } else {
     const slow = landingSlow(s)
-    const accel = (s.grounded ? MOVE.groundAccel : MOVE.airAccel) * dt
-    s.vx = approach(s.vx, it.wantX * slow, accel)
-    s.vz = approach(s.vz, it.wantZ * slow, accel)
+    if (s.grounded) approachVel(s, it.wantX * slow, it.wantZ * slow, MOVE.groundAccel, MOVE.groundDecel, dt)
+    else approachVel(s, it.wantX * slow, it.wantZ * slow, MOVE.airAccel, MOVE.airAccel, dt)
   }
 
   // Vertical motion.
