@@ -232,7 +232,8 @@ export function launchShot(m: BendMove, x: number, y: number, z: number, yaw: nu
   }
 }
 
-export function stepShot(s: Shot, dt: number): void {
+/** groundAt: terrain height under a point (terrain.ts heightAt in the game; flat 0 by default). */
+export function stepShot(s: Shot, dt: number, groundAt: (x: number, z: number) => number = () => 0): void {
   s.landed = false
   if (!s.alive) return
   s.vy -= s.gravity * dt
@@ -240,9 +241,10 @@ export function stepShot(s: Shot, dt: number): void {
   s.z += s.vz * dt
   s.y += s.vy * dt
   s.travelled += Math.hypot(s.vx, s.vz) * dt
-  if (s.ground) s.y = 0.5
-  else if (s.y <= 0.05) {
-    s.y = 0.05
+  const g = groundAt(s.x, s.z)
+  if (s.ground) s.y = g + 0.5
+  else if (s.y <= g + 0.05) {
+    s.y = g + 0.05
     s.landed = true
     s.alive = false
   }

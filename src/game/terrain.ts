@@ -1,0 +1,164 @@
+// The ground's shape: rolling hills, rocky ridges, and raised flat ground for the four bases.
+//
+// Pure (no three.js, no DOM, no randomness): heightAt(x, z) is the same everywhere it is asked,
+// so the ground mesh, fighters, shots, buildings and the camera all agree. World units are metres.
+
+import { BASE_POS, FIELD_LIMIT, ORDER_IDS, type ElementId } from './elements.ts'
+
+export const TERRAIN = {
+  // Rolling hills: three layers of smooth noise (height in m, wavelength in m).
+  hills: [
+    { amp: 3.4, wave: 74 },
+    { amp: 1.3, wave: 29 },
+    { amp: 0.35, wave: 11 },
+  ],
+  // Each base sits on flat raised ground, with a ramp down to the hills.
+  plateauHeight: 2.6,
+  plateauRadius: 36,
+  plateauRamp: 20,
+  // Hills climb into a rim past the edge of the playable field.
+  rimHeight: 9,
+  rimStart: FIELD_LIMIT - 6,
+  rimWidth: 26,
+  // Ridge collider spacing along a ridge (m).
+  ridgeStep: 3,
+} as const
+
+export interface Ridge {
+  ax: number
+  az: number
+  bx: number
+  bz: number
+  // Crest height (m) and half width at the base (m).
+  height: number
+  width: number
+}
+
+// Rocky ridges in the open ground between bases. They leave the straight march lines between
+// neighbouring bases and the middle open, so armies still meet, but they split the flanks.
+export const RIDGES: Ridge[] = [
+  { ax: -28, az: -66, bx: -8, bz: -40, height: 6, width: 6 },
+  { ax: 30, az: 62, bx: 12, bz: 38, height: 6.5, width: 6 },
+  { ax: 66, az: -30, bx: 40, bz: -10, height: 5.5, width: 5.5 },
+  { ax: -64, az: 26, bx: -40, bz: 8, height: 6, width: 6 },
+  { ax: -120, az: 10, bx: -96, bz: -14, height: 7, width: 7 },
+  { ax: 118, az: -8, bx: 96, bz: 16, height: 7, width: 7 },
+]
+
+export interface FlatZone {
+  x: number
+  z: number
+  r: number
+}
+
+// Fire lava pools and Water ice discs (moved here from world.ts so the ground can lie flat under them).
+export const HAZARDS: (FlatZone & { kind: 'lava' | 'ice' })[] = [
+  { x: 136, z: -140, r: 4.5, kind: 'lava' },
+  { x: 144, z: -68, r: 3.6, kind: 'lava' },
+  { x: 64, z: -144, r: 3.4, kind: 'lava' },
+  { x: 136, z: 140, r: 4.6, kind: 'ice' },
+  { x: 144, z: 68, r: 3.8, kind: 'ice' },
+  { x: 64, z: 144, r: 3.5, kind: 'ice' },
+]
+
+/** The shallow lagoon Tidecrest sits in. Flat at plateau height so the water disc lies on it. */
+export const LAGOON = { x: 132, z: 132, r: 50 }
+
+function hash2(ix: number, iz: number): number {
+  let h = (ix * 374761393 + iz * 668265263) | 0
+  h = Math.imul(h ^ (h >>> 13), 1274126177)
+  h ^= h >>> 16
+  return (h >>> 0) / 4294967295
+}
+
+function smooth01(t: number): number {
+  return t * t * (3 - 2 * t)
+}
+
+/** Smooth value noise in -1..1. */
+export function valueNoise(x: number, z: number): number {
+  const ix = Math.floor(x)
+  const iz = Math.floor(z)
+  const fx = smooth01(x - ix)
+  const fz = smooth01(z - iz)
+  const a = hash2(ix, iz)
+  const b = hash2(ix + 1, iz)
+  const c = hash2(ix, iz + 1)
+  const d = hash2(ix + 1, iz + 1)
+  return (a + (b - a) * fx + (c - a) * fz + (a - b - c + d) * fx * fz) * 2 - 1
+}
+
+function segDist(x: number, z: number, r: Ridge): number {
+  const abx = r.bx - r.ax
+  const abz = r.bz - r.az
+  const t = Math.max(0, Math.min(1, ((x - r.ax) * abx + (z - r.az) * abz) / (abx * abx + abz * abz)))
+  return Math.hypot(x - (r.ax + abx * t), z - (r.az + abz * t))
+}
+
+/** Hills and ridges only (no flattening). */
+export function naturalHeight(x: number, z: number): number {
+  let h = 0
+  for (const l of TERRAIN.hills) h += l.amp * valueNoise(x / l.wave + 17.3, z / l.wave - 4.1)
+  for (const r of RIDGES) {
+    const d = segDist(x, z, r)
+    if (d < r.width) {
+      const u = 1 - d / r.width
+      // Steep rocky sides, a rough crest.
+      h += r.height * Math.pow(u, 0.7) * (0.85 + 0.15 * valueNoise(x * 0.4, z * 0.4))
+    }
+  }
+  const edge = Math.max(Math.abs(x), Math.abs(z)) - TERRAIN.rimStart
+  if (edge > 0) h += TERRAIN.rimHeight * smooth01(Math.min(1, edge / TERRAIN.rimWidth))
+  return h
+}
+
+// 0 inside r, 1 beyond r + ramp, smooth in between.
+function blendOut(d: number, r: number, ramp: number): number {
+  if (d <= r) return 0
+  if (d >= r + ramp) return 1
+  return smooth01((d - r) / ramp)
+}
+
+/** Ground height at (x, z), in metres. */
+export function heightAt(x: number, z: number): number {
+  let h = naturalHeight(x, z)
+  // Base plateaus (and the lagoon around the Water base) are flat at plateau height.
+  for (const id of ORDER_IDS) {
+    const p = BASE_POS[id as ElementId]
+    const t = blendOut(Math.hypot(x - p.x, z - p.z), TERRAIN.plateauRadius, TERRAIN.plateauRamp)
+    h = TERRAIN.plateauHeight + (h - TERRAIN.plateauHeight) * t
+  }
+  const lt = blendOut(Math.hypot(x - LAGOON.x, z - LAGOON.z), LAGOON.r, 12)
+  h = TERRAIN.plateauHeight + (h - TERRAIN.plateauHeight) * lt
+  // Hazard pools lie flat at the height of their centre.
+  for (const hz of HAZARDS) {
+    const d = Math.hypot(x - hz.x, z - hz.z)
+    if (d < hz.r + 4) {
+      const t = blendOut(d, hz.r + 0.5, 3.5)
+      const c = naturalHeight(hz.x, hz.z)
+      h = c + (h - c) * t
+    }
+  }
+  return h
+}
+
+/** Colliders that keep fighters off the ridge crests (circles along each ridge). */
+export function ridgeColliders(): { x: number; z: number; r: number }[] {
+  const out: { x: number; z: number; r: number }[] = []
+  for (const r of RIDGES) {
+    const len = Math.hypot(r.bx - r.ax, r.bz - r.az)
+    const n = Math.max(2, Math.ceil(len / TERRAIN.ridgeStep))
+    for (let i = 0; i <= n; i++) {
+      const t = i / n
+      out.push({ x: r.ax + (r.bx - r.ax) * t, z: r.az + (r.bz - r.az) * t, r: r.width * 0.55 })
+    }
+  }
+  return out
+}
+
+/** Steepest rise per metre around (x, z): a quick slope check for tests and placement. */
+export function slopeAt(x: number, z: number, step = 0.5): number {
+  const dx = (heightAt(x + step, z) - heightAt(x - step, z)) / (2 * step)
+  const dz = (heightAt(x, z + step) - heightAt(x, z - step)) / (2 * step)
+  return Math.hypot(dx, dz)
+}

@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { heightAt } from './terrain.ts'
 import type { ElementId } from './elements.ts'
 
 const POOL_SIZE = 400
@@ -40,6 +41,9 @@ function createSoftSpriteTexture(): THREE.CanvasTexture {
 
 export class FxBus {
   private readonly points: THREE.Points
+  // Terrain height added to particle heights: set by the ground-level effects (cast, core hits),
+  // zero for hit(), whose height is already a world height.
+  private groundY = 0
   private readonly material: THREE.ShaderMaterial
   private readonly texture: THREE.CanvasTexture
 
@@ -194,7 +198,7 @@ export class FxBus {
 
     this.scratchColor.setHex(hex)
     this.positions[i3] = x
-    this.positions[i3 + 1] = y
+    this.positions[i3 + 1] = y + this.groundY
     this.positions[i3 + 2] = z
 
     this.colors[i3] = this.scratchColor.r
@@ -217,6 +221,8 @@ export class FxBus {
   }
 
   cast(kind: ElementId, x: number, z: number, yaw: number): void {
+    // Ground-level effect: everything below is relative to the terrain here.
+    this.groundY = heightAt(x, z)
     const fx = Math.sin(yaw)
     const fz = Math.cos(yaw)
     const rx = Math.cos(yaw)
@@ -368,6 +374,7 @@ export class FxBus {
   }
 
   hit(x: number, y: number, z: number, color: number): void {
+    this.groundY = 0
     const count = 9
     for (let i = 0; i < count; i++) {
       const a = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.5
@@ -390,6 +397,8 @@ export class FxBus {
   }
 
   coreHit(x: number, z: number, color: number): void {
+    // Ground-level effect: everything below is relative to the terrain here.
+    this.groundY = heightAt(x, z)
     const count = 14
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2
@@ -411,6 +420,8 @@ export class FxBus {
   }
 
   coreShatter(x: number, z: number, color: number): void {
+    // Ground-level effect: everything below is relative to the terrain here.
+    this.groundY = heightAt(x, z)
     const count = 42
     for (let i = 0; i < count; i++) {
       const a = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.25

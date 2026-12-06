@@ -8,6 +8,7 @@ import {
   WORLD_HALF,
   type ElementId,
 } from './elements.ts'
+import { HAZARDS as TERRAIN_HAZARDS, LAGOON, heightAt, ridgeColliders, RIDGES } from './terrain.ts'
 import { distToSegment } from './sim.ts'
 
 export interface Hazard {
@@ -36,17 +37,8 @@ export interface World {
   update(time: number): void
 }
 
-const HAZARDS: Hazard[] = [
-  { x: 68, z: -70, r: 3.5, kind: 'lava' },
-  { x: 72, z: -34, r: 2.8, kind: 'lava' },
-  { x: 32, z: -72, r: 2.6, kind: 'lava' },
-  { x: 68, z: 70, r: 3.6, kind: 'ice' },
-  { x: 72, z: 34, r: 2.9, kind: 'ice' },
-  { x: 32, z: 72, r: 2.7, kind: 'ice' },
-]
-
-/** The shallow lagoon Tidecrest sits in. The water disc and the ground paint share it. */
-const LAGOON = { x: 66, z: 66, r: 32 }
+// Hazards and the lagoon now live in terrain.ts (the ground lies flat under them).
+const HAZARDS: Hazard[] = TERRAIN_HAZARDS
 
 function mulberry32(seed: number): () => number {
   let a = seed
@@ -895,25 +887,69 @@ const PAD_TINT: Record<ElementId, number> = {
 }
 const PAD_ROUGH: Record<ElementId, number> = { earth: 0.95, fire: 0.85, air: 0.6, water: 0.72 }
 
+// Grey-brown boulders heaped along each ridge crest (already at terrain height).
+function addRidgeRocks(scene: THREE.Scene): void {
+  const rand = mulberry32(4242)
+  const geo = new THREE.DodecahedronGeometry(1, 0)
+  const mat = new THREE.MeshStandardMaterial({ color: 0x6f675c, roughness: 0.95, flatShading: true })
+  const spots: THREE.Matrix4[] = []
+  const q = new THREE.Quaternion()
+  const e = new THREE.Euler()
+  for (const r of RIDGES) {
+    const len = Math.hypot(r.bx - r.ax, r.bz - r.az)
+    const n = Math.ceil(len / 2.2)
+    for (let i = 0; i <= n; i++) {
+      const t = i / n
+      for (let k = 0; k < 2; k++) {
+        const side = (rand() * 2 - 1) * r.width * 0.45
+        const nx = -(r.bz - r.az) / len
+        const nz = (r.bx - r.ax) / len
+        const x = r.ax + (r.bx - r.ax) * t + nx * side
+        const z = r.az + (r.bz - r.az) * t + nz * side
+        const size = (1.2 + rand() * 1.8) * (r.width / 6)
+        e.set(rand() * 3, rand() * 3, rand() * 3)
+        q.setFromEuler(e)
+        const m = new THREE.Matrix4().compose(
+          new THREE.Vector3(x, heightAt(x, z) - size * 0.35, z),
+          q,
+          new THREE.Vector3(size * (0.8 + rand() * 0.6), size * (0.6 + rand() * 0.5), size * (0.8 + rand() * 0.6)),
+        )
+        spots.push(m)
+      }
+    }
+  }
+  const mesh = new THREE.InstancedMesh(geo, mat, spots.length)
+  spots.forEach((m, i) => mesh.setMatrixAt(i, m))
+  mesh.castShadow = true
+  mesh.receiveShadow = true
+  mesh.userData.onTerrain = true
+  // Mark so the lift pass skips it (instances are already at terrain height).
+  mesh.name = 'ridge-rocks'
+  scene.add(mesh)
+}
+
 export function buildWorld(scene: THREE.Scene): World {
   const colliders: { x: number; z: number; r: number }[] = []
   const banners: { pivot: THREE.Object3D; phase: number }[] = []
 
+  const before = new Set(scene.children)
+  // The ground follows terrain.ts: about 2 m between vertices, shaped by heightAt.
+  const segs = Math.round(WORLD_HALF)
+  const groundGeo = new THREE.PlaneGeometry(WORLD_HALF * 2, WORLD_HALF * 2, segs, segs)
+  const gp = groundGeo.getAttribute('position') as THREE.BufferAttribute
+  for (let i = 0; i < gp.count; i++) {
+    // The plane is laid flat by rotating -90° about x, so local (x, y) is world (x, -y).
+    gp.setZ(i, heightAt(gp.getX(i), -gp.getY(i)))
+  }
+  groundGeo.computeVertexNormals()
   const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(WORLD_HALF * 2, WORLD_HALF * 2),
+    groundGeo,
     new THREE.MeshStandardMaterial({ map: paintGround(), roughness: 0.94, metalness: 0.02 }),
   )
   ground.rotation.x = -Math.PI / 2
   ground.receiveShadow = true
   scene.add(ground)
-
-  const rim = new THREE.Mesh(
-    new THREE.RingGeometry(FIELD_LIMIT - 0.35, FIELD_LIMIT + 0.45, 72),
-    new THREE.MeshBasicMaterial({ color: 0x2c261e, side: THREE.DoubleSide }),
-  )
-  rim.rotation.x = -Math.PI / 2
-  rim.position.y = 0.04
-  scene.add(rim)
+  // (The old flat boundary ring is gone: the ground now climbs into a rim past the field edge.)
 
   const cores = {} as Record<ElementId, CoreNodes>
   const waters: THREE.MeshStandardMaterial[] = []
@@ -1214,6 +1250,30 @@ export function buildWorld(scene: THREE.Scene): World {
   addInstanced(scene, iceGeo, iceMat, iceProps)
 
   const crystals: THREE.Mesh[] = ORDER.map((id) => cores[id].crystal)
+
+  // Ridges: rocky outcrops along each crest, and colliders so fighters go around them.
+  addRidgeRocks(scene)
+  for (const c of ridgeColliders()) colliders.push(c)
+
+  // Everything above was placed on flat ground at y = 0: lift it onto the terrain.
+  for (const child of scene.children) {
+    if (before.has(child) || child === ground || child.userData.onTerrain) continue
+    const inst = child as THREE.InstancedMesh
+    if (inst.isInstancedMesh) {
+      const m = new THREE.Matrix4()
+      const p = new THREE.Vector3()
+      for (let i = 0; i < inst.count; i++) {
+        inst.getMatrixAt(i, m)
+        p.setFromMatrixPosition(m)
+        m.setPosition(p.x, p.y + heightAt(p.x, p.z), p.z)
+        inst.setMatrixAt(i, m)
+      }
+      inst.instanceMatrix.needsUpdate = true
+      inst.computeBoundingSphere()
+    } else {
+      child.position.y += heightAt(child.position.x, child.position.z)
+    }
+  }
 
   return {
     colliders,

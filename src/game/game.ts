@@ -64,6 +64,7 @@ import {
 } from './move.ts'
 import { makeMotion, type MotionPose } from './rig.ts'
 import { makeCaptainState } from './captain.ts'
+import { heightAt } from './terrain.ts'
 import {
   BENDS,
   BEND_TUNING,
@@ -405,7 +406,7 @@ export class Game {
     this.renderer.toneMappingExposure = 1.08
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
-    this.camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.12, 420)
+    this.camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.12, 700)
     this.feel = new GameFeel(this.camera)
     this.input = new Input(canvas, () => this.phase === 'play' && !this.buildMode)
     const accents = {} as Record<ElementId, string>
@@ -428,7 +429,7 @@ export class Game {
   init(): void {
     preloadFigures()
     this.scene.background = new THREE.Color(0xc9d7e4)
-    this.scene.fog = new THREE.Fog(0xe4d5b6, 42, 155)
+    this.scene.fog = new THREE.Fog(0xe4d5b6, 60, 260)
     this.scene.add(new THREE.HemisphereLight(0xc5d7ea, 0x7a6246, 0.95))
     this.scene.add(new THREE.AmbientLight(0xfff4e4, 0.22))
     this.sun = new THREE.DirectionalLight(0xfff0d4, 3.1)
@@ -770,7 +771,7 @@ export class Game {
     this.lastCorePing = -10
     if (!this.minimap || this.minimapFaction !== id) {
       this.minimap?.dispose()
-      this.minimap = new Minimap(el('hud'), { playerFaction: id, colors: this.accents, range: 50 })
+      this.minimap = new Minimap(el('hud'), { playerFaction: id, colors: this.accents, range: 70 })
       this.minimapFaction = id
     }
     this.minimap.setVisible(false)
@@ -989,7 +990,7 @@ export class Game {
       bendThinkT: Math.random() * 0.6,
       cast: '',
     }
-    fig.root.position.set(fighter.x, 0, fighter.z)
+    fig.root.position.set(fighter.x, heightAt(fighter.x, fighter.z), fighter.z)
     fig.root.rotation.y = yaw
     this.scene.add(fig.root)
     // Everyone wears the rigged, motion-captured samurai of their element (the player's is loaded in
@@ -1260,7 +1261,7 @@ export class Game {
       this.audio.land(heavy)
       if (heavy) {
         this.feel.addTrauma(0.22)
-        this.fx.hit(f.x, 0.15, f.z, ELEMENTS[f.faction].accent)
+        this.fx.hit(f.x, heightAt(f.x, f.z) + 0.15, f.z, ELEMENTS[f.faction].accent)
       }
     }
   }
@@ -1363,9 +1364,9 @@ export class Game {
           this.bendMat('rock', () => new THREE.MeshStandardMaterial({ color: 0x6e5a44, roughness: 0.95, flatShading: true })),
         )
         rock.castShadow = true
-        rock.position.set(f.x + fx * 1.2, -m.radius, f.z + fz * 1.2)
+        rock.position.set(f.x + fx * 1.2, heightAt(f.x + fx * 1.2, f.z + fz * 1.2) - m.radius, f.z + fz * 1.2)
         this.scene.add(rock)
-        this.fx.hit(f.x + fx * 1.2, 0.1, f.z + fz * 1.2, 0x8a6f52)
+        this.fx.hit(f.x + fx * 1.2, heightAt(f.x + fx * 1.2, f.z + fz * 1.2) + 0.1, f.z + fz * 1.2, 0x8a6f52)
       }
       this.pendingBends.push({ f, move: m, dir, t: m.windup, yaw, rock })
     } else if (m.kind === 'ring') {
@@ -1400,7 +1401,7 @@ export class Game {
       const fan = (i - (m.count - 1) / 2) * m.spread
       const sx = p.rock && i === 0 ? p.rock.position.x : f.x + fx * 0.8
       const sz = p.rock && i === 0 ? p.rock.position.z : f.z + fz * 0.8
-      const sy = p.rock && i === 0 ? p.rock.position.y : f.mv.y + 1.35 + high
+      const sy = p.rock && i === 0 ? p.rock.position.y : heightAt(f.x, f.z) + f.mv.y + 1.35 + high
       const shot = launchShot(m, sx, sy, sz, p.yaw, fan)
       // Thrown rocks fly with a little lift so they arc.
       if (f.faction === 'earth' && m.gravity > 0 && p.dir !== 'air') shot.vy = 3
@@ -1419,7 +1420,7 @@ export class Game {
       if (p.rock) {
         // The rock rises to chest height during the wind-up.
         const u = 1 - Math.max(0, p.t) / Math.max(0.01, p.move.windup)
-        p.rock.position.y = -p.move.radius + (1.4 + p.move.radius) * u * (2 - u)
+        p.rock.position.y = heightAt(p.rock.position.x, p.rock.position.z) - p.move.radius + (1.4 + p.move.radius) * u * (2 - u)
         p.rock.rotation.x += dt * 3
       }
       if (p.t <= 0) {
@@ -1430,7 +1431,7 @@ export class Game {
     for (let i = this.bendShots.length - 1; i >= 0; i--) {
       const b = this.bendShots[i]
       const s = b.shot
-      stepShot(s, dt)
+      stepShot(s, dt, heightAt)
       b.spin += dt
       b.mesh.position.set(s.x, s.y, s.z)
       if (b.owner.faction === 'earth') b.mesh.rotation.x += dt * (b.move.ground ? 9 : 5)
@@ -1456,7 +1457,7 @@ export class Game {
     for (const other of this.fighters) {
       if (!other.alive || other.faction === owner.faction || b.hit.has(other.id)) continue
       const d = Math.hypot(other.x - s.x, other.z - s.z)
-      if (d > m.radius + other.radius || Math.abs(s.y - (other.mv.y + 1)) > 1.1 + m.radius) continue
+      if (d > m.radius + other.radius || Math.abs(s.y - (heightAt(other.x, other.z) + other.mv.y + 1)) > 1.1 + m.radius) continue
       b.hit.add(other.id)
       this.bendHurt(owner, other, m, s)
       if (!m.pierce) {
@@ -1466,7 +1467,7 @@ export class Game {
       }
     }
     for (const st of this.structures) {
-      if (!st.alive || st.faction === owner.faction || s.y > 2.8) continue
+      if (!st.alive || st.faction === owner.faction || s.y - heightAt(st.x, st.z) > 2.8) continue
       if (Math.hypot(st.x - s.x, st.z - s.z) > m.radius + st.radius) continue
       this.withDamage(owner, m.damage, () => this.hurtStructure(st, owner))
       s.alive = false
@@ -1487,7 +1488,7 @@ export class Game {
   // Explosions on impact (fireball, meteor, rock, ice spear), plus the hit flash.
   private bendImpact(b: BendShot, x: number, z: number, direct: Fighter | null): void {
     const m = b.move
-    this.fx.hit(x, Math.max(0.3, b.shot.y), z, ELEMENTS[b.owner.faction].accent)
+    this.fx.hit(x, Math.max(heightAt(x, z) + 0.3, b.shot.y), z, ELEMENTS[b.owner.faction].accent)
     if (m.blast <= 0) return
     this.spawnPulse(x, z, b.owner.faction, 2 + m.blast * 1.5, 0.4)
     for (const other of this.fighters) {
@@ -1567,7 +1568,7 @@ export class Game {
     orb.visible = true
     ;(orb.material as THREE.MeshBasicMaterial).color.setHex(ELEMENTS[p.faction].accent)
     orb.scale.setScalar(0.6 + 1.4 * u + Math.sin(performance.now() / 60) * 0.06 * (1 + u))
-    orb.position.set(p.x + Math.sin(p.yaw) * 0.55, p.mv.y + 1.25, p.z + Math.cos(p.yaw) * 0.55)
+    orb.position.set(p.x + Math.sin(p.yaw) * 0.55, heightAt(p.x, p.z) + p.mv.y + 1.25, p.z + Math.cos(p.yaw) * 0.55)
   }
 
   private clearBends(): void {
@@ -2031,10 +2032,10 @@ export class Game {
     const d = Math.hypot(dx, dz) || 1
     victim.kx += (dx / d) * knock
     victim.kz += (dz / d) * knock
-    this.popup(victim.x, 1.8, victim.z, damage, attacker?.faction ?? victim.faction, victim.role === 'player')
+    this.popup(victim.x, heightAt(victim.x, victim.z) + 1.8, victim.z, damage, attacker?.faction ?? victim.faction, victim.role === 'player')
     if (blocked) this.audio.block()
     else this.audio.hit()
-    this.fx.hit(victim.x, 1.2, victim.z, ELEMENTS[attacker?.faction ?? victim.faction].accent)
+    this.fx.hit(victim.x, heightAt(victim.x, victim.z) + 1.2, victim.z, ELEMENTS[attacker?.faction ?? victim.faction].accent)
     if (victim.role === 'player') {
       this.regenWait = STAT.regenDelay
       if (blocked) this.feel.addTrauma(0.12)
@@ -2052,7 +2053,7 @@ export class Game {
   private onParry(victim: Fighter, attacker: Fighter | null, melee: boolean): void {
     this.audio.parry()
     const color = ELEMENTS[victim.faction].accent
-    this.fx.hit(victim.x + Math.sin(victim.yaw) * 0.7, 1.3, victim.z + Math.cos(victim.yaw) * 0.7, color)
+    this.fx.hit(victim.x + Math.sin(victim.yaw) * 0.7, heightAt(victim.x, victim.z) + 1.3, victim.z + Math.cos(victim.yaw) * 0.7, color)
     if (victim.role === 'player') {
       this.feel.hitStop(0.09)
       this.feel.addTrauma(0.28)
@@ -2112,7 +2113,7 @@ export class Game {
     const strike = strikeFor(attacker.faction, attacker.damage, true)
     s.hp -= strike.damage
     s.flash = 0.15
-    this.popup(s.x, 1.6, s.z, strike.damage, attacker.faction)
+    this.popup(s.x, heightAt(s.x, s.z) + 1.6, s.z, strike.damage, attacker.faction)
     this.audio.hit()
     if (s.hp <= 0) {
       s.hp = 0
@@ -2134,7 +2135,7 @@ export class Game {
     if (!core.alive) return
     const amount = coreDamageTaken(id, strikeFor(attacker.faction, attacker.damage, true).damage)
     core.hp -= amount
-    this.popup(LAYOUTS[id].x, 2.6, LAYOUTS[id].z, amount, attacker.faction)
+    this.popup(LAYOUTS[id].x, heightAt(LAYOUTS[id].x, LAYOUTS[id].z) + 2.6, LAYOUTS[id].z, amount, attacker.faction)
     this.audio.core()
     if (id === this.element && this.matchTime - this.lastCorePing > 0.8) {
       this.lastCorePing = this.matchTime
@@ -2331,7 +2332,7 @@ export class Game {
     if (!spot) return
     const ghost = arm === 'wall' ? this.wallGhost : this.towerGhost
     const yaw = Math.atan2(spot.x - LAYOUTS[this.element].x, spot.z - LAYOUTS[this.element].z)
-    ghost.position.set(spot.x, 0, spot.z)
+    ghost.position.set(spot.x, heightAt(spot.x, spot.z), spot.z)
     ghost.rotation.y = yaw
     const issue = this.placeIssue(spot.x, spot.z, arm)
     if (!this.edge.place && !this.edge.primary) {
@@ -2364,7 +2365,7 @@ export class Game {
   ): void {
     const mesh = kind === 'wall' ? createWall(faction) : createTower(faction)
     const yaw = yawOverride ?? Math.atan2(x - LAYOUTS[faction].x, z - LAYOUTS[faction].z)
-    mesh.position.set(x, 0, z)
+    mesh.position.set(x, heightAt(x, z), z)
     mesh.rotation.y = yaw
     this.scene.add(mesh)
     const maxHp = art
@@ -2482,7 +2483,7 @@ export class Game {
     pulse.max = max
     pulse.grow = grow
     pulse.mesh.visible = true
-    pulse.mesh.position.set(x, 0.12, z)
+    pulse.mesh.position.set(x, heightAt(x, z) + 0.12, z)
     pulse.mesh.scale.setScalar(0.4)
     const mat = pulse.mesh.material as THREE.MeshBasicMaterial
     mat.color.setHex(ELEMENTS[faction].accent)
@@ -2533,11 +2534,11 @@ export class Game {
     shot.faction = tower.faction
     shot.targetId = target.id
     shot.x = tower.x
-    shot.y = 3
+    shot.y = heightAt(tower.x, tower.z) + 3
     shot.z = tower.z
     shot.life = 1.6
     const dx = target.x - shot.x
-    const dy = 1.1 - shot.y
+    const dy = heightAt(target.x, target.z) + target.mv.y + 1.1 - shot.y
     const dz = target.z - shot.z
     const len = Math.hypot(dx, dy, dz) || 1
     shot.vx = (dx / len) * STAT.shotSpeed
@@ -2555,7 +2556,7 @@ export class Game {
       const target = this.fighters.find((f) => f.id === shot.targetId && f.alive)
       if (target) {
         const dx = target.x - shot.x
-        const dy = 1.05 - shot.y
+        const dy = heightAt(target.x, target.z) + target.mv.y + 1.05 - shot.y
         const dz = target.z - shot.z
         const len = Math.hypot(dx, dy, dz) || 1
         const steer = 1 - Math.exp(-7 * dt)
@@ -2612,7 +2613,7 @@ export class Game {
     const px = p?.x ?? 0
     const pz = p?.z ?? 0
     // Follow about half of a jump, so it stays in frame without the view bouncing.
-    const py = (p?.mv.y ?? 0) * 0.5
+    const py = (p ? heightAt(p.x, p.z) : 0) + (p?.mv.y ?? 0) * 0.5
     const yaw = this.camYaw
     const pitch = this.camPitch
     const dist = this.camDist
@@ -2625,7 +2626,8 @@ export class Game {
     const scale = Math.max(2.1, Math.min(full, pulled)) / full
     cx = px + (cx - px) * scale
     cz = pz + (cz - pz) * scale
-    this.desiredPos.set(cx, py + Math.max(0.85, 1.45 + Math.sin(pitch) * dist * scale), cz)
+    // Keep the camera above the hills behind the player.
+    this.desiredPos.set(cx, Math.max(heightAt(cx, cz) + 0.9, py + Math.max(0.85, 1.45 + Math.sin(pitch) * dist * scale)), cz)
     this.lookTarget.set(px + Math.sin(yaw) * 0.8, py + 1.25, pz + Math.cos(yaw) * 0.8)
     return { pos: this.desiredPos, look: this.lookTarget }
   }
@@ -2643,7 +2645,7 @@ export class Game {
     const player = this.player()
     for (const f of this.fighters) {
       const fig = f.figure
-      fig.root.position.set(f.x, f.mv.y, f.z)
+      fig.root.position.set(f.x, heightAt(f.x, f.z) + f.mv.y, f.z)
       fig.root.rotation.y = f.yaw
       const roll = this.motionFor(f)
       poseFigure(
@@ -2684,7 +2686,7 @@ export class Game {
       const out = wide ? 0.2 : 1.15
       this.slash.position.set(
         player.x + Math.sin(player.yaw) * out,
-        player.mv.y + look.y,
+        heightAt(player.x, player.z) + player.mv.y + look.y,
         player.z + Math.cos(player.yaw) * out,
       )
       this.slash.rotation.set(look.tilt, player.yaw, look.roll)
@@ -2775,7 +2777,7 @@ export class Game {
     const x = focus?.x ?? 0
     const z = focus?.z ?? 0
     this.sun.position.set(x + 34, 62, z + 16)
-    this.sun.target.position.set(x, 0, z)
+    this.sun.target.position.set(x, heightAt(x, z), z)
     const cam = this.sun.shadow.camera as THREE.OrthographicCamera
     cam.left = -span
     cam.right = span

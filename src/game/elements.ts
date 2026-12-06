@@ -114,9 +114,13 @@ export const RIVAL: Record<ElementId, ElementId> = {
   air: 'earth',
 }
 
-export const WORLD_HALF = 90
-export const FIELD_LIMIT = 78
-export const BASE_DIST = 52
+// The map doubled in size in December 2026 (it was 90 / 78 / 52).
+export const WORLD_HALF = 180
+export const FIELD_LIMIT = 156
+export const BASE_DIST = 104
+
+// Plain list of the four ids (terrain.ts uses it; ORDER in this file may be declared later).
+export const ORDER_IDS = ['earth', 'fire', 'air', 'water'] as const
 
 export const BASE_POS: Record<ElementId, { x: number; z: number }> = {
   earth: { x: -BASE_DIST, z: -BASE_DIST },
