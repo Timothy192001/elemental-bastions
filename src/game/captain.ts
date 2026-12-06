@@ -496,17 +496,24 @@ export async function loadCaptain(id: ElementId): Promise<Captain | null> {
   if (!proto || clips.length === 0) return null
   const root = cloneSkinned(proto) as THREE.Group
   let material: THREE.MeshStandardMaterial | null = null
+  let biggest = -1
   root.traverse((o: THREE.Object3D) => {
     const m = o as THREE.SkinnedMesh
     if (!m.isSkinnedMesh) return
     m.castShadow = true
     m.receiveShadow = true
     m.frustumCulled = false
-    // Own material per captain so hit / burn flashes only touch this one.
-    const mat = (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.MeshStandardMaterial
-    material = mat.clone()
-    material.emissive = new THREE.Color(0x000000)
-    m.material = material
+    // Own material per captain so hit / burn flashes only touch this one. A model can have extra
+    // parts on the same skeleton (the Fire captain's hands and gauntlets, tools/rigging/hands.py):
+    // the body (the part with the most vertices) is the one that flashes.
+    const own = ((Array.isArray(m.material) ? m.material[0] : m.material) as THREE.MeshStandardMaterial).clone()
+    own.emissive = new THREE.Color(0x000000)
+    m.material = own
+    const verts = m.geometry.getAttribute('position').count
+    if (verts > biggest) {
+      biggest = verts
+      material = own
+    }
   })
   if (!material) return null
   const sword = attachKatana(root)
