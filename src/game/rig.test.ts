@@ -6,8 +6,11 @@ import {
   SHIN_P,
   THIGH_N,
   THIGH_P,
+  applyMotion,
   computeSkin,
+  makeMotion,
   makePose,
+  rollOffset,
   walkPose,
 } from './rig.ts'
 
@@ -64,3 +67,44 @@ walkPose(0, 0, 1, pose)
 assert(Math.abs(pose.rot[ARM_P]) < 0.3, 'sword arm settles after the swing')
 
 console.log('rig tests passed')
+
+// --- Air, landing and roll shapes ---
+{
+  const base = makePose()
+  walkPose(0.7, 1, 0, base)
+  const same = makePose()
+  walkPose(0.7, 1, 0, same)
+  applyMotion(makeMotion(), same)
+  for (let i = 0; i < BONE_COUNT; i++) assert(same.rot[i] === base.rot[i], 'no motion leaves the walk alone')
+  assert(same.dip === base.dip, 'no motion, same dip')
+
+  const tucked = makePose()
+  walkPose(0.7, 1, 0, tucked)
+  applyMotion({ tuck: 1, land: 0, dash: 0 }, tucked)
+  assert(tucked.rot[THIGH_P] < -1 && tucked.rot[THIGH_N] < -0.6, 'a tuck pulls both thighs forward')
+  assert(tucked.rot[SHIN_P] > 1 && tucked.rot[SHIN_N] > 1, 'a tuck folds both knees')
+
+  const landing = makePose()
+  walkPose(0, 0, 0, landing)
+  applyMotion({ tuck: 0, land: 1, dash: 0 }, landing)
+  assert(landing.dip > 0.1, 'landing drops the hips')
+  assert(landing.rot[SHIN_P] > 0.5, 'landing bends the knees')
+
+  // A swing in the air keeps the sword arm.
+  const swingAir = makePose()
+  walkPose(0, 0, 0.3, swingAir)
+  const armBefore = swingAir.rot[ARM_P]
+  applyMotion({ tuck: 1, land: 0, dash: 0 }, swingAir)
+  assert(swingAir.rot[ARM_P] === armBefore, 'jumping does not drop the sword mid-swing')
+
+  // Rolling forward (+z) tips the head forward and keeps the pivot in place.
+  const o = { axisX: 0, axisZ: 0, x: 0, y: 0, z: 0 }
+  rollOffset(0, 1, 0, 0.6, o)
+  assert(Math.abs(o.x) + Math.abs(o.y) + Math.abs(o.z) < 1e-9, 'no turn, no offset')
+  assert(o.axisX === 1 && o.axisZ === -0, 'forward roll spins about +x')
+  rollOffset(0, 1, Math.PI, 0.6, o)
+  assert(Math.abs(o.y - 1.2) < 1e-9, 'upside down, the feet are lifted by twice the pivot height')
+  rollOffset(1, 0, Math.PI / 2, 0.6, o)
+  assert(Math.abs(o.axisZ + 1) < 1e-9, 'sideways roll spins about -z')
+}
+console.log('rig motion tests passed')

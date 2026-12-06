@@ -284,18 +284,32 @@ h1 { font-size: 46px; line-height: 0.95; }
   right: max(12px, env(safe-area-inset-right));
   bottom: max(12px, env(safe-area-inset-bottom));
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  /* Three wide so the pad stays short and clears the kill feed under the radar. The most used
+     buttons (Dodge, Jump, Strike) sit on the bottom row, Strike in the thumb corner. */
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-areas:
+    ". . place"
+    "summon build art"
+    "dodge jump attack";
   gap: 8px;
-  width: 210px;
+  width: 252px;
   pointer-events: auto;
   z-index: 3;
 }
+#btn-place { grid-area: place; }
+#btn-summon { grid-area: summon; }
+#btn-build { grid-area: build; }
+#btn-art { grid-area: art; }
+#btn-dodge { grid-area: dodge; }
+#btn-jump { grid-area: jump; }
+#btn-attack { grid-area: attack; }
 #pad button {
   min-height: 52px;
+  padding-inline: 4px;
   background: rgba(20, 17, 14, 0.72);
   border-color: var(--gold);
 }
-#btn-attack, #btn-art {
+#btn-attack, #btn-jump, #btn-dodge {
   min-height: 64px;
   font-family: var(--serif);
   font-size: 18px;

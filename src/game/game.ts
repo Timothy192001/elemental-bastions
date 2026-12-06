@@ -42,7 +42,26 @@ import {
   type Settings,
 } from './settings.ts'
 import { addHelpButton, showTutorial } from './tutorial.ts'
-import { disposeFigure, makeFigure, poseFigure, preloadFigures, tryWearGlb, type Figure } from './samurai.ts'
+import {
+  disposeFigure,
+  makeFigure,
+  poseFigure,
+  preloadFigures,
+  tryWearGlb,
+  type Figure,
+  type FigureRoll,
+} from './samurai.ts'
+import {
+  MOVE,
+  isDodging,
+  isInvulnerable,
+  makeMoveState,
+  resetMove,
+  stepMove,
+  type MoveIntent,
+  type MoveState,
+} from './move.ts'
+import { makeMotion, type MotionPose } from './rig.ts'
 import {
   approachAngle,
   cameraPull,
@@ -106,6 +125,11 @@ interface Fighter {
   lane: number
   homeX: number
   homeZ: number
+  // Jump / dodge state (move.ts). Bots carry one too but stay on the ground for now.
+  mv: MoveState
+  // Animation only: air and landing shapes, and seconds into a double-jump flip (-1 = none).
+  motion: MotionPose
+  flipT: number
 }
 
 interface Structure {
@@ -174,6 +198,8 @@ interface BotMind {
 type Phase = 'menu' | 'intro' | 'play' | 'ending' | 'ended'
 
 const SWING = 0.46
+// A double jump is a front flip that takes this long.
+const FLIP_TIME = 0.42
 
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id)
@@ -258,7 +284,19 @@ export class Game {
   private wallGhost!: THREE.Group
   private towerGhost!: THREE.Group
   private reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  private edge = { summon: false, build: false, place: false, primary: false, arm: false, art: false }
+  private edge = {
+    summon: false,
+    build: false,
+    place: false,
+    primary: false,
+    arm: false,
+    art: false,
+    jump: false,
+    dodge: false,
+  }
+  private moveIntent: MoveIntent = { wantX: 0, wantZ: 0, jump: false, dodge: false, faceX: 0, faceZ: 1 }
+  private figRoll: FigureRoll = { dirX: 0, dirZ: 1, angle: 0 }
+  private idleIntent: MoveIntent = { wantX: 0, wantZ: 0, jump: false, dodge: false, faceX: 0, faceZ: 1 }
 
   private menu = el<HTMLElement>('menu')
   private hud = el<HTMLElement>('hud')
@@ -529,6 +567,8 @@ export class Game {
     this.edge.primary = this.input.primaryEdge
     this.edge.arm = this.input.armEdge
     this.edge.art = this.input.abilityEdge
+    this.edge.jump = this.input.jumpEdge
+    this.edge.dodge = this.input.dodgeEdge
     this.input.clearEdges()
 
     const time = now / 1000
@@ -853,6 +893,9 @@ export class Game {
       lane,
       homeX: LAYOUTS[faction].spawn.x + (role === 'defend' ? lane : 0),
       homeZ: LAYOUTS[faction].spawn.z + (role === 'defend' ? 1.2 : 0),
+      mv: makeMoveState(),
+      motion: makeMotion(),
+      flipT: -1,
     }
     fig.root.position.set(fighter.x, 0, fighter.z)
     fig.root.rotation.y = yaw
@@ -924,6 +967,8 @@ export class Game {
     for (const f of this.fighters) {
       if (!f.alive) {
         f.deadT += dt
+        // Killed in the air: the body still falls to the ground.
+        if (!f.mv.grounded) stepMove(f.mv, this.idleIntent, dt)
         if (f.role === 'player' && this.phase === 'play') this.maybeRespawn(f)
         continue
       }
@@ -958,14 +1003,18 @@ export class Game {
         const fz = Math.cos(this.camYaw)
         const rx = Math.cos(this.camYaw)
         const rz = -Math.sin(this.camYaw)
-        const slid = slideVelocity(
-          f.x,
-          f.z,
-          (fx * forward + rx * strafe) * speed + f.kx,
-          (fz * forward + rz * strafe) * speed + f.kz,
-          f.radius,
-          this.circles,
-        )
+        const it = this.moveIntent
+        it.wantX = (fx * forward + rx * strafe) * speed
+        it.wantZ = (fz * forward + rz * strafe) * speed
+        it.jump = this.edge.jump
+        it.dodge = this.edge.dodge
+        it.faceX = Math.sin(f.yaw)
+        it.faceZ = Math.cos(f.yaw)
+        // Edges are one press each; the sim can tick more than once per frame.
+        this.edge.jump = false
+        this.edge.dodge = false
+        this.stepPlayerMove(f, dt)
+        const slid = slideVelocity(f.x, f.z, f.mv.vx + f.kx, f.mv.vz + f.kz, f.radius, this.circles)
         f.x += slid.vx * dt
         f.z += slid.vz * dt
         f.moving = mag
@@ -974,7 +1023,7 @@ export class Game {
         f.bob += dt * (3 + mag * 9)
         if (this.regenWait > 0) this.regenWait -= dt
         else if (f.hp < f.maxHp) f.hp = Math.min(f.maxHp, f.hp + STAT.regenPerSec * dt)
-        if (this.input.attack) this.trySwing(f, true)
+        if (this.input.attack && !isDodging(f.mv)) this.trySwing(f, true)
       } else {
         if (f.command && f.commandT > 0 && !this.focusPoint(f.command)) f.commandT = 0
         const focus = this.pickFocus(f)
@@ -1039,7 +1088,8 @@ export class Game {
   }
 
   private applyHazard(f: Fighter, dt: number): void {
-    if (f.guard > 0) return
+    // Spawn guard, or jumping clear of the ground.
+    if (f.guard > 0 || f.mv.y > 0.25) return
     for (const h of this.world.hazards) {
       if (Math.hypot(f.x - h.x, f.z - h.z) > h.r) continue
       if (h.kind === 'lava' && f.faction !== 'fire') {
@@ -1050,6 +1100,77 @@ export class Game {
       }
       if (h.kind === 'ice' && f.faction !== 'water') f.slowT = Math.max(f.slowT, 0.2)
     }
+  }
+
+  // Jump, double jump, dodge for the player (rules in move.ts), plus their sounds and shake.
+  private stepPlayerMove(f: Fighter, dt: number): void {
+    const mv = f.mv
+    stepMove(mv, this.moveIntent, dt)
+    if (mv.dodged) {
+      // A dodge cancels a swing that has not landed yet.
+      if (f.swing >= 0 && f.swing < 0.18) f.swing = -1
+      f.flipT = -1
+      this.audio.dodge()
+    }
+    if (mv.jumped) this.audio.jump()
+    if (mv.doubleJumped) {
+      this.audio.jump()
+      f.flipT = 0
+    }
+    if (f.flipT >= 0) {
+      f.flipT += dt
+      if (f.flipT >= FLIP_TIME || mv.grounded) f.flipT = -1
+    }
+    if (mv.landed) {
+      const heavy = mv.landImpact >= 1
+      this.audio.land(heavy)
+      if (heavy) {
+        this.feel.addTrauma(0.22)
+        this.fx.hit(f.x, 0.15, f.z, ELEMENTS[f.faction].accent)
+      }
+    }
+  }
+
+  // Air / landing shapes and roll angle for one fighter's figure this frame.
+  private motionFor(f: Fighter): FigureRoll | null {
+    const mv = f.mv
+    const m = f.motion
+    m.tuck = 0
+    m.land = 0
+    m.dash = 0
+    if (!f.alive) return null
+    if (!mv.grounded && !isDodging(mv)) {
+      m.tuck = Math.min(1, Math.max(0.2, 0.3 + 0.7 * (mv.vy / MOVE.jumpSpeed)))
+    }
+    if (mv.landT > 0) {
+      const total = mv.landImpact >= 1 ? MOVE.heavyLandTime : MOVE.landTime * mv.landImpact
+      if (total > 0) m.land = mv.landImpact * Math.min(1, mv.landT / total)
+    }
+    const roll = this.figRoll
+    if (isDodging(mv)) {
+      if (mv.dodgeAir) {
+        m.dash = Math.sin(Math.PI * Math.min(1, mv.dodgeT / MOVE.airDashTime))
+        return null
+      }
+      // Ground roll: one full somersault the way you are rolling, body tucked.
+      const u = Math.min(1, mv.dodgeT / MOVE.dodgeTime)
+      m.tuck = 1
+      const c = Math.cos(f.yaw)
+      const s = Math.sin(f.yaw)
+      roll.dirX = mv.dodgeDirX * c - mv.dodgeDirZ * s
+      roll.dirZ = mv.dodgeDirX * s + mv.dodgeDirZ * c
+      roll.angle = Math.PI * 2 * (u * (2 - u))
+      return roll
+    }
+    if (f.flipT >= 0) {
+      const u = Math.min(1, f.flipT / FLIP_TIME)
+      m.tuck = 1
+      roll.dirX = 0
+      roll.dirZ = 1
+      roll.angle = Math.PI * 2 * (u * u * (3 - 2 * u))
+      return roll
+    }
+    return null
   }
 
   private maybeRespawn(f: Fighter): void {
@@ -1068,6 +1189,8 @@ export class Game {
     f.kx = 0
     f.kz = 0
     f.swing = -1
+    resetMove(f.mv)
+    f.flipT = -1
     this.camYaw = f.yaw
     this.hint('You are back at the core.')
     this.hintT = 2.5
@@ -1352,7 +1475,7 @@ export class Game {
     attacker: Fighter | null,
     strike: { damage: number; burn: number; burnDps: number; slow: number; knock: number },
   ): void {
-    if (!victim.alive || victim.guard > 0) return
+    if (!victim.alive || victim.guard > 0 || isInvulnerable(victim.mv)) return
     victim.hp -= strike.damage
     victim.hurt = 0.14
     if (strike.burn > victim.burnT) {
@@ -1917,6 +2040,8 @@ export class Game {
     const p = this.player()
     const px = p?.x ?? 0
     const pz = p?.z ?? 0
+    // Follow about half of a jump, so it stays in frame without the view bouncing.
+    const py = (p?.mv.y ?? 0) * 0.5
     const yaw = this.camYaw
     const pitch = this.camPitch
     const dist = this.camDist
@@ -1929,8 +2054,8 @@ export class Game {
     const scale = Math.max(2.1, Math.min(full, pulled)) / full
     cx = px + (cx - px) * scale
     cz = pz + (cz - pz) * scale
-    this.desiredPos.set(cx, Math.max(0.85, 1.45 + Math.sin(pitch) * dist * scale), cz)
-    this.lookTarget.set(px + Math.sin(yaw) * 0.8, 1.25, pz + Math.cos(yaw) * 0.8)
+    this.desiredPos.set(cx, py + Math.max(0.85, 1.45 + Math.sin(pitch) * dist * scale), cz)
+    this.lookTarget.set(px + Math.sin(yaw) * 0.8, py + 1.25, pz + Math.cos(yaw) * 0.8)
     return { pos: this.desiredPos, look: this.lookTarget }
   }
 
@@ -1945,9 +2070,20 @@ export class Game {
     const player = this.player()
     for (const f of this.fighters) {
       const fig = f.figure
-      fig.root.position.set(f.x, 0, f.z)
+      fig.root.position.set(f.x, f.mv.y, f.z)
       fig.root.rotation.y = f.yaw
-      poseFigure(fig, time, f.moving, f.bob, f.lean, f.alive ? f.swing : -1, f.alive ? 0 : f.deadT)
+      const roll = this.motionFor(f)
+      poseFigure(
+        fig,
+        time,
+        f.moving,
+        f.bob,
+        f.lean,
+        f.alive ? f.swing : -1,
+        f.alive ? 0 : f.deadT,
+        f.motion,
+        roll,
+      )
       if (f.guard > 0 && f.alive) fig.root.visible = Math.sin(time * 26) > 0
       else fig.root.visible = true
       const ratio = clamp(f.hp / f.maxHp, 0, 1)
@@ -2197,7 +2333,9 @@ export class Game {
         release() {
           self.input.script = null
         },
-        act(name: 'summon' | 'build' | 'place' | 'wall' | 'tower' | 'art') {
+        act(name: 'summon' | 'build' | 'place' | 'wall' | 'tower' | 'art' | 'jump' | 'dodge') {
+          if (name === 'jump') self.input.jumpEdge = true
+          if (name === 'dodge') self.input.dodgeEdge = true
           if (name === 'summon') self.input.summonEdge = true
           if (name === 'build') self.input.buildEdge = true
           if (name === 'place') self.input.placeEdge = true
@@ -2374,7 +2512,16 @@ export class Game {
             ore: self.ore,
             build: self.buildMode,
             player: player
-              ? { x: player.x, z: player.z, hp: player.hp, alive: player.alive, yaw: player.yaw }
+              ? {
+                  x: player.x,
+                  z: player.z,
+                  hp: player.hp,
+                  alive: player.alive,
+                  yaw: player.yaw,
+                  y: player.mv.y,
+                  grounded: player.mv.grounded,
+                  dodging: isDodging(player.mv),
+                }
               : null,
             cores: ORDER.map((id) => ({ faction: id, ...self.coreState[id] })),
             structures: self.structures

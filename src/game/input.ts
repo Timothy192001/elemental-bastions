@@ -7,6 +7,9 @@ export class Input {
   buildEdge = false
   placeEdge = false
   abilityEdge = false
+  /** Jump and dodge presses (one tick each). */
+  jumpEdge = false
+  dodgeEdge = false
   arm: 'wall' | 'tower' | null = null
   armEdge = false
   lookDx = 0
@@ -69,6 +72,13 @@ export class Input {
     this.bindTap('btn-art', () => {
       this.abilityEdge = true
     })
+    // Jump and dodge fire on touch-down, not on release, so they feel instant.
+    this.bindHold('btn-jump', (down) => {
+      if (down) this.jumpEdge = true
+    })
+    this.bindHold('btn-dodge', (down) => {
+      if (down) this.dodgeEdge = true
+    })
     document.querySelectorAll<HTMLButtonElement>('[data-arm]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const arm = btn.dataset.arm
@@ -123,7 +133,7 @@ export class Input {
     this.forward = f
     this.strafe = s
     this.sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || mag > 0.92
-    this.attack = this.attackHold || this.keys.has('Space') || this.keys.has('KeyJ')
+    this.attack = this.attackHold || this.keys.has('KeyJ')
     this.pointerLocked = document.pointerLockElement === this.canvas
     if (this.script) {
       this.forward = this.script.forward
@@ -139,6 +149,8 @@ export class Input {
     this.primaryEdge = false
     this.abilityEdge = false
     this.armEdge = false
+    this.jumpEdge = false
+    this.dodgeEdge = false
   }
 
   takeLook(): { dx: number; dy: number; wheel: number } {
@@ -157,6 +169,8 @@ export class Input {
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
       e.preventDefault()
     }
+    if (e.code === 'Space') this.jumpEdge = true
+    if (e.code === 'KeyC') this.dodgeEdge = true
     if (e.code === 'KeyQ') this.summonEdge = true
     if (e.code === 'KeyB') this.buildEdge = true
     if (e.code === 'KeyF') this.placeEdge = true

@@ -205,12 +205,12 @@ export function showTutorial(opts: {
   if (opts.touch) {
     addLine(
       'Touch:',
-      'Left stick moves; drag the right side to look. Use Strike, Art, Summon, Build, and Place.',
+      'Left stick moves; drag the right side to look. Jump (tap twice to double jump), Dodge, Strike, Art, Summon, Build, and Place.',
     )
   } else {
     addLine(
       'Keyboard:',
-      `WASD/arrows move; mouse looks (click the field first); Shift sprints; Space/J strikes; E uses ${opts.art}; Q summons; B builds; 1 wall; 2 tower; F places.`,
+      `WASD/arrows move; mouse looks (click the field first); Shift sprints; Space jumps (twice to double jump); C dodges; J or click strikes; E uses ${opts.art}; Q summons; B builds; 1 wall; 2 tower; F places.`,
     )
   }
 

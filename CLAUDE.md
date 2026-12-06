@@ -48,7 +48,7 @@ Add new `*.test.ts` files to the `test` script in `package.json`. Tests import w
 | `src/game/posts.test.ts` | Tests for `posts.ts` |
 | `src/game/world.ts` | Map, terrain, cores, props, walls/towers meshes |
 | `src/game/elements.ts` | The four bastions, `LAYOUTS`, `STAT`, `COST`, `ART`, `ORDER`, colors |
-| `src/game/input.ts` | Keyboard, mouse, touch stick / look pad; `lookSensitivity` and `invertY` scale `takeLook()` |
+| `src/game/input.ts` | Keyboard, mouse, touch stick / look pad; `lookSensitivity` and `invertY` scale `takeLook()`. Space = jump, C = dodge, J / click = strike, Shift = sprint; `jumpEdge` / `dodgeEdge` (touch buttons `#btn-jump` / `#btn-dodge` fire on touch-down) |
 | `src/game/settings.ts` | Settings panel + `localStorage` key `eb_settings` |
 | `src/game/perf.ts` | Auto quality governor: pixel ratio, shadows, FPS readout. Owns DPR; `Game.resize()` must not set it. |
 | `src/game/feel.ts` | Camera trauma shake, hit-stop (`timeScale()`), vibration |
@@ -64,7 +64,7 @@ Add new `*.test.ts` files to the `test` script in `package.json`. Tests import w
 | `src/game/move.ts` | Pure character movement: jump, double jump, coyote/buffer, landing weight, dodge roll, air dash. Tuning in `MOVE`. |
 | `src/game/move.test.ts` | Tests for `move.ts` |
 | `src/game/samurai.ts` | Low-poly figures, GLB load, runtime skinning hookup |
-| `src/game/rig.ts` | Invented 7-joint skeleton and poses (no Three imports; node-testable) |
+| `src/game/rig.ts` | Invented 7-joint skeleton and poses (no Three imports; node-testable). `applyMotion` layers jump tuck / landing / air-dash shapes on the walk pose; `rollOffset` keeps a roll or flip turning about the body's middle. |
 | `src/game/rig.test.ts` | Rig checks |
 | `src/game/mobile.ts` | Fullscreen, landscape lock, wake lock (touch only, on match start) |
 | `src/game/node-assert.d.ts` | Typing shim for test `assert` imports |
@@ -79,6 +79,8 @@ Add new `*.test.ts` files to the `test` script in `package.json`. Tests import w
 **`game.ts`** — owns runtime state: fighters, structures, cores, `matchTime`, the frame loop, camera, and wiring. `window.__bastions` is the in-page test hook (`skipIntro`, `hold`, `snapshot`, `advanceSim`, `forceEnd`, `openSettings`, `perfInfo`, …). Do **not** leave a temporary `window.__ebGame` (or similar) in a shippable build.
 
 Frame loop (play): `feel.remove()` → sim with `dt * feel.timeScale()` (camera lerp uses unscaled dt) → place camera → `feel.apply(raw)` → `camera.updateMatrixWorld()` → `combat.update(raw)` → `updateRadar()` → render → `perf.frame(elapsed)` with **unclamped** elapsed (sim itself still clamps to 0.05 s).
+
+**Movement** — the player's `Fighter.mv` (`MoveState` from `move.ts`) is stepped in `stepPlayerMove()` from `updateFighters`; `s.vx/s.vz` + knockback go through `slideVelocity`, `s.y` lifts `fig.root`. `motionFor()` turns the state into `Fighter.motion` (tuck / land / dash) and a `FigureRoll` for `poseFigure` (ground roll = somersault along the dodge direction; double jump = front flip, `FLIP_TIME`). `hurtFighter` skips a victim in a roll's invulnerable window; `applyHazard` skips fighters more than 0.25 above the ground. The camera follows half the jump height. Bots carry an `mv` but never jump yet. Test hook: `act('jump' | 'dodge')`; `snapshot().player` has `y`, `grounded`, `dodging`.
 
 **Brain** — `pickFocus` / `think` / `approachPoint` / `aiWantsSwing` in `game.ts` call pure helpers in `brain.ts`. Bot mind state is a `WeakMap` reset in `start()` so retreat/push timers do not leak across matches. `nearestFighter` was removed; `nearestFighterNear` and `nearestStruct` remain.
 

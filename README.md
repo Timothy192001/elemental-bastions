@@ -38,7 +38,9 @@ Desktop
 - Click a bastion, or press 1–4
 - Click the field to look (Esc releases the mouse)
 - WASD or arrows to run, Shift to sprint
-- Click or Space to strike
+- Click or J to strike
+- Space to jump; press it again in the air to double jump (a front flip)
+- C to dodge: a roll on the ground (you cannot be hit early in it), a short dash in the air. With no direction held you roll backwards.
 - E, or the right mouse button, uses your element: Earth raises a short wall (Bulwark), Fire bursts and burns (Cinder Burst), Air shoves (Gale), Water slows (Undertow)
 - Q summons a soldier (35 ore)
 - B builds. 1 is a wall (25), 2 is a tower (50). Click the ground or press F to place
@@ -47,7 +49,7 @@ Desktop
 Phone
 
 - The left stick runs. Drag the right side of the screen to look. The stick appears under your thumb
-- Strike, the element button, Summon, Build, and Place sit at the lower right
+- Dodge, Jump, and Strike sit along the bottom right, with Summon, Build, and the element button above them, and Place above those while building
 - Build, pick Wall or Tower, then Place. The ghost sits in front of your captain
 
 Ore ticks up during the match and jumps when your strikes fell a rival.

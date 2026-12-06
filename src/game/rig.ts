@@ -172,3 +172,74 @@ export function walkPose(phase: number, stride: number, swing01: number, out: Ri
   }
   return out
 }
+
+// How the body is moving through the air, from game.ts / move.ts. All zero means "on the ground,
+// nothing special", and applyMotion then leaves the walk pose alone.
+export interface MotionPose {
+  // 0..1: knees pulled up (jumping, flipping, rolling).
+  tuck: number
+  // 0..1: knees bending to soak up a landing.
+  land: number
+  // 0..1: leaning into an air dash, arms swept back.
+  dash: number
+}
+
+export function makeMotion(): MotionPose {
+  return { tuck: 0, land: 0, dash: 0 }
+}
+
+/** Layer air and landing shapes over a walk pose (call after walkPose). */
+export function applyMotion(m: MotionPose, out: RigPose): RigPose {
+  const rot = out.rot
+  const tuck = clamp01(m.tuck)
+  const land = clamp01(m.land)
+  const dash = clamp01(m.dash)
+  // Air legs replace the stride; the arms keep whatever the swing asked for.
+  const air = Math.max(tuck, dash)
+  if (air > 0) {
+    const keep = 1 - air
+    // Slightly uneven knees read as a real jump rather than a seated pose.
+    rot[THIGH_P] = rot[THIGH_P] * keep + (-1.25 * tuck - 0.35 * dash) * air
+    rot[THIGH_N] = rot[THIGH_N] * keep + (-0.85 * tuck + 0.55 * dash) * air
+    rot[SHIN_P] = rot[SHIN_P] * keep + (1.7 * tuck + 0.9 * dash) * air
+    rot[SHIN_N] = rot[SHIN_N] * keep + (1.25 * tuck + 0.6 * dash) * air
+    // Off arm out for balance; swept back in a dash.
+    rot[ARM_N] = rot[ARM_N] * keep + (-0.45 * tuck + 0.9 * dash) * air
+    if (out.armPZ === 0) rot[ARM_P] = rot[ARM_P] * keep + (-0.3 * tuck + 0.9 * dash) * air
+    // Feet come up toward the body rather than the body dropping.
+    out.dip = out.dip * keep
+  }
+  if (land > 0) {
+    // Knees bend, hips drop, thighs come forward a little: the body takes the weight.
+    rot[THIGH_P] += -0.55 * land
+    rot[THIGH_N] += -0.55 * land
+    rot[SHIN_P] += 1.0 * land
+    rot[SHIN_N] += 1.0 * land
+    out.dip += 0.16 * land
+  }
+  return out
+}
+
+/**
+ * Turn for a roll or flip about a level axis through the body's middle, in the figure's own
+ * (unrotated) frame. dirX/dirZ: the way the body travels (unit, local). angle: radians.
+ * Writes the offset that keeps the pivot at `pivotY` above the feet.
+ */
+export function rollOffset(
+  dirX: number,
+  dirZ: number,
+  angle: number,
+  pivotY: number,
+  out: { axisX: number; axisZ: number; x: number; y: number; z: number },
+): void {
+  // Spin axis is level and square to the travel direction, so the head goes the way you move.
+  const ax = dirZ
+  const az = -dirX
+  const s = Math.sin(angle)
+  const c = Math.cos(angle)
+  out.axisX = ax
+  out.axisZ = az
+  out.x = az * pivotY * s
+  out.y = pivotY * (1 - c)
+  out.z = -ax * pivotY * s
+}

@@ -2,7 +2,30 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { ELEMENTS, GLB_FILE, type ElementId } from './elements.ts'
-import { ARM_P, HIPS, JOINTS, computeSkin, makePose, walkPose, type RigPose } from './rig.ts'
+import {
+  ARM_P,
+  HIPS,
+  JOINTS,
+  applyMotion,
+  computeSkin,
+  makePose,
+  rollOffset,
+  walkPose,
+  type MotionPose,
+  type RigPose,
+} from './rig.ts'
+
+/** A roll or flip in progress: travel direction in the figure's own frame, and the turn so far. */
+export interface FigureRoll {
+  dirX: number
+  dirZ: number
+  angle: number
+}
+
+// Height above the feet that a roll or flip turns around (about the middle of a tucked body).
+const ROLL_PIVOT = 0.72
+const rollAxis = new THREE.Vector3()
+const rollOut = { axisX: 0, axisZ: 0, x: 0, y: 0, z: 0 }
 
 export interface Figure {
   root: THREE.Group
@@ -300,11 +323,13 @@ export function poseFigure(
   lean: number,
   swing: number,
   deadT: number,
+  motion: MotionPose | null = null,
+  roll: FigureRoll | null = null,
 ): void {
   const swing01 = swing < 0 ? 0 : Math.min(1, swing / 0.46)
   if (deadT > 0) {
     fig.root.rotation.x = Math.min(1.2, deadT * 2)
-    fig.twist.position.y = 0
+    fig.twist.position.set(0, 0, 0)
     fig.twist.rotation.set(0, 0, 0)
     fig.barGroup.visible = false
     return
@@ -316,6 +341,7 @@ export function poseFigure(
     // A rigged captain runs on its own legs, so the body only gets a light lean and a small twist.
     const { bones, pose } = fig.rig
     walkPose(bob, stride, swing01, pose)
+    if (motion) applyMotion(motion, pose)
     for (let i = 1; i < bones.length; i++) bones[i].rotation.x = pose.rot[i]
     bones[ARM_P].rotation.z = pose.armPZ
     bones[HIPS].position.y = JOINTS[HIPS].pos[1] - pose.dip
@@ -323,6 +349,9 @@ export function poseFigure(
     fig.twist.rotation.x = stride * 0.08
     fig.twist.rotation.z = lean * -0.07
     fig.twist.rotation.y = Math.sin(swing01 * Math.PI) * 0.3
+    fig.twist.position.x = 0
+    fig.twist.position.z = 0
+    applyRoll(fig, motion, roll)
     return
   }
   fig.twist.position.y = Math.sin(bob) * 0.055 * stride + Math.sin(time * 1.6) * 0.012
@@ -341,6 +370,23 @@ export function poseFigure(
     ribbon.rotation.x = 0.4 + Math.sin(time * 3 + i) * 0.18 + stride * 0.3
     ribbon.rotation.z = Math.sin(time * 2.2 + i * 2) * 0.14
   })
+  fig.twist.position.x = 0
+  fig.twist.position.z = 0
+  applyRoll(fig, motion, roll)
+}
+
+// Body-level motion on top of the limb pose: a dash lean, and a full-body roll or flip.
+function applyRoll(fig: Figure, motion: MotionPose | null, roll: FigureRoll | null): void {
+  if (roll) {
+    rollOffset(roll.dirX, roll.dirZ, roll.angle, ROLL_PIVOT, rollOut)
+    rollAxis.set(rollOut.axisX, 0, rollOut.axisZ)
+    fig.twist.quaternion.setFromAxisAngle(rollAxis, roll.angle)
+    fig.twist.position.set(rollOut.x, rollOut.y, rollOut.z)
+    return
+  }
+  if (motion && motion.dash > 0) fig.twist.rotation.x += 0.45 * motion.dash
+  // Tailored soldiers have no legs to bend, so a landing just sinks the body a touch.
+  if (motion && motion.land > 0 && !fig.rig) fig.twist.position.y -= 0.12 * motion.land
 }
 
 export function disposeFigure(fig: Figure): void {

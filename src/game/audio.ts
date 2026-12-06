@@ -151,6 +151,18 @@ export class AudioBus {
     this.burst(0.12, 0.05, 900)
   }
 
+  jump(): void {
+    this.burst(0.08, 0.03, 1500)
+  }
+
+  dodge(): void {
+    this.burst(0.2, 0.045, 520)
+  }
+
+  land(heavy: boolean): void {
+    this.tone(heavy ? 70 : 110, heavy ? 0.16 : 0.08, 'sine', heavy ? 0.07 : 0.035, -40)
+  }
+
   hit(): void {
     this.tone(160, 0.09, 'square', 0.03, -80)
   }
