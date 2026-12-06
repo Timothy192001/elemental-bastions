@@ -14,6 +14,12 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-05 (night) — Graphics: realistic ground, trees and vegetation; taller hills.**
+  - Hills roughly doubled (`TERRAIN.hills` amps 6.5 / 1.9 / 0.4 at 96 / 34 / 11 m): the field now spans about -7 m to +12 m. Terrain tests still pass (open ground walkable, bases flat).
+  - `src/game/nature.ts`: `detailGround` patches the ground material: three procedural tileable textures (grass, dirt, rock) sampled at two scales by world position, rock on slopes, dirt in large worn patches, tinted by the painted map so the base colours, lava and ice still show. `buildNature`: Japanese black pines (layered needle clouds) and autumn maples (red / orange / gold crowns) in groves and dense on the rim hills, wind-swept golden-green grass drifts (crossed blade cards with a wind shader), bushes and rocks. All instanced (about 6 draw calls); trunks are colliders inside the field. Desktop: 320 pines, 210 maples, 11k grass clumps; phones get roughly a third to a half of that.
+  - Checked: tsc clean, `npm test` green, browser: ground texture, grass, rocks, bushes and tree groves visible; 53 fps on Tim's Mac with everything on (was 60). Not checked: phone frame rate (the perf governor will drop pixel ratio and shadows if needed; grass and tree counts are not yet tied to the quality setting).
+  - **Next:** tie plant counts to the Low / Medium / High setting; golden-hour lighting, mist and colour grading; then fortresses and towers (steps 2 and 3).
+
 - **2026-12-05 (night) — Map step 1 of 4: uneven terrain and a map twice the size.** Tim's choices: map ~2x, rolling hills + rocky ridges, element towers + archer towers + gate cannons / ballista, fortresses with walls, gates and 4 towers.
   - `src/game/terrain.ts` + `terrain.test.ts`: `heightAt(x, z)` = three layers of smooth noise (up to ~5 m of hills), six rocky ridges (5.5 to 7 m, with colliders) on the flanks between bases, every base on a flat plateau at 2.6 m (radius 36 m, 20 m ramp), the Water lagoon flat at plateau height, lava / ice pools flat, and a 9 m rim climbing past the field edge. Tests check flat bases / spawns / pools, real height range, walkable open ground (< 2% steep samples), ridges standing out and staying off the bases.
   - Map doubled: `WORLD_HALF` 180, `FIELD_LIMIT` 156, `BASE_DIST` 104 (were 90 / 78 / 52); hazards and lagoon moved and scaled. Camera far plane 700, fog 60 to 260, radar range 70.

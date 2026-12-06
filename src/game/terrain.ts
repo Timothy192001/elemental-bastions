@@ -8,9 +8,9 @@ import { BASE_POS, FIELD_LIMIT, ORDER_IDS, type ElementId } from './elements.ts'
 export const TERRAIN = {
   // Rolling hills: three layers of smooth noise (height in m, wavelength in m).
   hills: [
-    { amp: 3.4, wave: 74 },
-    { amp: 1.3, wave: 29 },
-    { amp: 0.35, wave: 11 },
+    { amp: 6.5, wave: 96 },
+    { amp: 1.9, wave: 34 },
+    { amp: 0.4, wave: 11 },
   ],
   // Each base sits on flat raised ground, with a ramp down to the hills.
   plateauHeight: 2.6,

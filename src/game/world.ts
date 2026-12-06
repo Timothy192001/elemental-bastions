@@ -8,6 +8,7 @@ import {
   WORLD_HALF,
   type ElementId,
 } from './elements.ts'
+import { buildNature, detailGround } from './nature.ts'
 import { HAZARDS as TERRAIN_HAZARDS, LAGOON, heightAt, ridgeColliders, RIDGES } from './terrain.ts'
 import { distToSegment } from './sim.ts'
 
@@ -942,10 +943,9 @@ export function buildWorld(scene: THREE.Scene): World {
     gp.setZ(i, heightAt(gp.getX(i), -gp.getY(i)))
   }
   groundGeo.computeVertexNormals()
-  const ground = new THREE.Mesh(
-    groundGeo,
-    new THREE.MeshStandardMaterial({ map: paintGround(), roughness: 0.94, metalness: 0.02 }),
-  )
+  const groundMat = new THREE.MeshStandardMaterial({ map: paintGround(), roughness: 0.94, metalness: 0.02 })
+  detailGround(groundMat)
+  const ground = new THREE.Mesh(groundGeo, groundMat)
   ground.rotation.x = -Math.PI / 2
   ground.receiveShadow = true
   scene.add(ground)
@@ -1254,6 +1254,9 @@ export function buildWorld(scene: THREE.Scene): World {
   // Ridges: rocky outcrops along each crest, and colliders so fighters go around them.
   addRidgeRocks(scene)
   for (const c of ridgeColliders()) colliders.push(c)
+  // Trees, grass, bushes and rocks (already at terrain height); tree trunks block movement.
+  const nature = buildNature(scene)
+  for (const c of nature.colliders) colliders.push(c)
 
   // Everything above was placed on flat ground at y = 0: lift it onto the terrain.
   for (const child of scene.children) {
@@ -1281,6 +1284,7 @@ export function buildWorld(scene: THREE.Scene): World {
     cores,
     banners,
     update(time: number) {
+      nature.update(time)
       for (const mat of waters) mat.opacity = 0.38 + Math.sin(time * 1.4) * 0.05
       for (let i = 0; i < lavas.length; i++) {
         lavas[i].color.setScalar(0.82 + Math.sin(time * 3.2 + i * 1.7) * 0.2)
