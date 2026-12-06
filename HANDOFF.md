@@ -14,6 +14,14 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-05 (night) — Character, step 3: block and timed parry.** Hold **K** (phone: hold **Block**) to block. Press it just before a hit lands to parry.
+  - Rules in `src/game/guard.ts` + `guard.test.ts` (in `npm test`): blocks hits from the front 130° only; blocked hits do 20% damage and 35% knockback, with no burn or slow; the parry window is 0.18 s from the press; a new press only opens a window 0.45 s after the last one (mashing only blocks); holding block slows you to half speed; you cannot block while rolling, swinging or staggered. All numbers are in `GUARD`.
+  - Parry: no damage, a bright ring sound, a short hit-stop and shake, your next swing's cooldown is halved, and a melee attacker is staggered for 0.75 s (cannot move or swing, knees buckle, pushed back). A parried tower shot is simply cancelled.
+  - Tower shots now push you away from the shot, not from the tower's owner (a small fix that came with blocking, since block needs the true direction).
+  - Visual: sword arm raised across the chest while blocking (`applyMotion` `guard`).
+  - Phone pad is now **4 wide x 2 rows**: Summon / Build / Art / (Place) on top, Dodge / Jump / Block / Strike on the bottom. A layout render at 844x390, 667x375 and 390x844 clears the radar, Sound and the kill feed with room to spare (63 px at 844x390).
+  - Checked: `npm test` green (8 files); stand-in type check clean (no new errors). Same gaps as step 2: no `npm run build`, not run in a browser yet.
+
 - **2026-12-05 (evening) — Character, step 2: jump and dodge in the game.** Tim approved the keys: **Space = jump, C = dodge, J / click = strike** (Space no longer strikes), Shift still sprints.
   - `game.ts`: player movement now runs through `move.ts` (`stepPlayerMove`); figure lifted by `mv.y`; a dodge cancels a swing that has not connected yet and blocks new swings while it runs; damage skips you in the roll's invulnerable window; lava/ice skip you while you are in the air; dying mid-air still falls; respawn resets movement; the camera follows half the jump height. Sounds: `audio.jump/dodge/land`; heavy landing adds a small shake and a dust burst.
   - Animation: `rig.ts` `applyMotion` (knee tuck in the air, knees bend on landing, lean in an air dash) and `rollOffset`; `samurai.ts` `poseFigure` takes optional `motion` and `roll`. Ground dodge = full somersault along the roll direction; double jump = front flip (0.42 s). Tailored soldiers only sink on landing (no legs to bend).

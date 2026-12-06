@@ -62,6 +62,7 @@ import {
   type MoveState,
 } from './move.ts'
 import { makeMotion, type MotionPose } from './rig.ts'
+import { GUARD, dropGuard, makeGuard, resetGuard, resolveGuard, stepGuard, type GuardState } from './guard.ts'
 import {
   approachAngle,
   cameraPull,
@@ -130,6 +131,9 @@ interface Fighter {
   // Animation only: air and landing shapes, and seconds into a double-jump flip (-1 = none).
   motion: MotionPose
   flipT: number
+  // Block / parry state (guard.ts), and seconds left staggered by a parry (cannot move or swing).
+  grd: GuardState
+  stunT: number
 }
 
 interface Structure {
@@ -896,6 +900,8 @@ export class Game {
       mv: makeMoveState(),
       motion: makeMotion(),
       flipT: -1,
+      grd: makeGuard(),
+      stunT: 0,
     }
     fig.root.position.set(fighter.x, 0, fighter.z)
     fig.root.rotation.y = yaw
@@ -977,6 +983,7 @@ export class Game {
       f.guard = Math.max(0, f.guard - dt)
       f.hurt = Math.max(0, f.hurt - dt)
       f.commandT = Math.max(0, f.commandT - dt)
+      f.stunT = Math.max(0, f.stunT - dt)
       if (f.cooldown > 0) f.cooldown -= dt
       if (f.burnT > 0) {
         f.burnAcc += dt
@@ -993,8 +1000,14 @@ export class Game {
       let speed = f.speed
       if (f.slowT > 0) speed *= 0.58
       if (f.swing >= 0) speed *= f.role === 'player' ? 0.74 : 0.42
+      const stunned = f.stunT > 0
+      if (stunned) speed = 0
 
       if (f.role === 'player') {
+        // Block: not while rolling, swinging or staggered. Holding it slows you down.
+        const wantBlock = this.input.block && !isDodging(f.mv) && f.swing < 0 && !stunned
+        stepGuard(f.grd, wantBlock, dt)
+        if (f.grd.holding) speed *= GUARD.blockMoveSlow
         let forward = this.input.forward
         let strafe = this.input.strafe
         const mag = Math.hypot(forward, strafe)
@@ -1006,8 +1019,8 @@ export class Game {
         const it = this.moveIntent
         it.wantX = (fx * forward + rx * strafe) * speed
         it.wantZ = (fz * forward + rz * strafe) * speed
-        it.jump = this.edge.jump
-        it.dodge = this.edge.dodge
+        it.jump = this.edge.jump && !stunned
+        it.dodge = this.edge.dodge && !stunned
         it.faceX = Math.sin(f.yaw)
         it.faceZ = Math.cos(f.yaw)
         // Edges are one press each; the sim can tick more than once per frame.
@@ -1023,7 +1036,7 @@ export class Game {
         f.bob += dt * (3 + mag * 9)
         if (this.regenWait > 0) this.regenWait -= dt
         else if (f.hp < f.maxHp) f.hp = Math.min(f.maxHp, f.hp + STAT.regenPerSec * dt)
-        if (this.input.attack && !isDodging(f.mv)) this.trySwing(f, true)
+        if (this.input.attack && !isDodging(f.mv) && !f.grd.holding && !stunned) this.trySwing(f, true)
       } else {
         if (f.command && f.commandT > 0 && !this.focusPoint(f.command)) f.commandT = 0
         const focus = this.pickFocus(f)
@@ -1065,7 +1078,7 @@ export class Game {
           f.sampleZ = f.z
           f.sampleT = 0
         }
-        this.trySwing(f, false)
+        if (!stunned) this.trySwing(f, false)
       }
 
       f.kx *= Math.exp(-3.2 * dt)
@@ -1107,6 +1120,7 @@ export class Game {
     const mv = f.mv
     stepMove(mv, this.moveIntent, dt)
     if (mv.dodged) {
+      dropGuard(f.grd)
       // A dodge cancels a swing that has not landed yet.
       if (f.swing >= 0 && f.swing < 0.18) f.swing = -1
       f.flipT = -1
@@ -1138,7 +1152,10 @@ export class Game {
     m.tuck = 0
     m.land = 0
     m.dash = 0
+    m.guard = f.grd.holding ? 1 : 0
     if (!f.alive) return null
+    // Staggered by a parry: knees buckle.
+    if (f.stunT > 0) m.land = Math.max(m.land, 0.6 * Math.min(1, f.stunT / 0.3))
     if (!mv.grounded && !isDodging(mv)) {
       m.tuck = Math.min(1, Math.max(0.2, 0.3 + 0.7 * (mv.vy / MOVE.jumpSpeed)))
     }
@@ -1191,6 +1208,8 @@ export class Game {
     f.swing = -1
     resetMove(f.mv)
     f.flipT = -1
+    resetGuard(f.grd)
+    f.stunT = 0
     this.camYaw = f.yaw
     this.hint('You are back at the core.')
     this.hintT = 2.5
@@ -1474,33 +1493,75 @@ export class Game {
     victim: Fighter,
     attacker: Fighter | null,
     strike: { damage: number; burn: number; burnDps: number; slow: number; knock: number },
+    // Where the hit came from, if not the attacker's own spot (a tower shot).
+    from: { x: number; z: number } | null = null,
   ): void {
     if (!victim.alive || victim.guard > 0 || isInvulnerable(victim.mv)) return
-    victim.hp -= strike.damage
-    victim.hurt = 0.14
-    if (strike.burn > victim.burnT) {
-      victim.burnT = strike.burn
-      victim.burnDps = strike.burnDps
+    const src = from ?? attacker
+    const guard = src
+      ? resolveGuard(victim.grd, Math.sin(victim.yaw), Math.cos(victim.yaw), src.x - victim.x, src.z - victim.z)
+      : 'hit'
+    if (guard === 'parried') {
+      this.onParry(victim, attacker, from === null)
+      return
     }
-    if (strike.slow > victim.slowT) victim.slowT = strike.slow
-    const ax = attacker?.x ?? victim.x
-    const az = attacker?.z ?? victim.z + 0.001
+    const blocked = guard === 'blocked'
+    const damage = blocked ? strike.damage * GUARD.blockDamage : strike.damage
+    const knock = blocked ? strike.knock * GUARD.blockKnock : strike.knock
+    victim.hp -= damage
+    victim.hurt = blocked ? 0.05 : 0.14
+    if (!blocked) {
+      if (strike.burn > victim.burnT) {
+        victim.burnT = strike.burn
+        victim.burnDps = strike.burnDps
+      }
+      if (strike.slow > victim.slowT) victim.slowT = strike.slow
+    }
+    const ax = src?.x ?? victim.x
+    const az = src?.z ?? victim.z + 0.001
     const dx = victim.x - ax
     const dz = victim.z - az
     const d = Math.hypot(dx, dz) || 1
-    victim.kx += (dx / d) * strike.knock
-    victim.kz += (dz / d) * strike.knock
-    this.popup(victim.x, 1.8, victim.z, strike.damage, attacker?.faction ?? victim.faction, victim.role === 'player')
-    this.audio.hit()
+    victim.kx += (dx / d) * knock
+    victim.kz += (dz / d) * knock
+    this.popup(victim.x, 1.8, victim.z, damage, attacker?.faction ?? victim.faction, victim.role === 'player')
+    if (blocked) this.audio.block()
+    else this.audio.hit()
     this.fx.hit(victim.x, 1.2, victim.z, ELEMENTS[attacker?.faction ?? victim.faction].accent)
     if (victim.role === 'player') {
-      this.hurtAmp = 0.8
       this.regenWait = STAT.regenDelay
-      this.feel.onPlayerHurt()
+      if (blocked) this.feel.addTrauma(0.12)
+      else {
+        this.hurtAmp = 0.8
+        this.feel.onPlayerHurt()
+      }
     } else if (attacker?.role === 'player') {
       this.feel.onHit(victim.hp <= 0)
     }
     if (victim.hp <= 0) this.fell(victim, attacker)
+  }
+
+  // A hit landed inside the defender's parry window: no damage; a melee attacker is staggered.
+  private onParry(victim: Fighter, attacker: Fighter | null, melee: boolean): void {
+    this.audio.parry()
+    const color = ELEMENTS[victim.faction].accent
+    this.fx.hit(victim.x + Math.sin(victim.yaw) * 0.7, 1.3, victim.z + Math.cos(victim.yaw) * 0.7, color)
+    if (victim.role === 'player') {
+      this.feel.hitStop(0.09)
+      this.feel.addTrauma(0.28)
+    }
+    // Riposte: the defender's next swing comes sooner.
+    victim.cooldown *= 1 - GUARD.parryRiposte
+    if (!attacker || !melee || !attacker.alive) return
+    attacker.stunT = GUARD.parryStagger
+    attacker.swing = -1
+    attacker.cooldown = Math.max(attacker.cooldown, GUARD.parryStagger)
+    dropGuard(attacker.grd)
+    const dx = attacker.x - victim.x
+    const dz = attacker.z - victim.z
+    const d = Math.hypot(dx, dz) || 1
+    attacker.kx += (dx / d) * 5
+    attacker.kz += (dz / d) * 5
   }
 
   private fell(victim: Fighter, attacker: Fighter | null): void {
@@ -1999,7 +2060,7 @@ export class Game {
           strike.knock *= 0.4
           const dealt = resist(target.faction, strike)
           const owner = this.fighters.find((f) => f.role === 'player' && f.faction === shot.faction) ?? null
-          this.hurtFighter(target, owner, dealt)
+          this.hurtFighter(target, owner, dealt, shot)
           shot.alive = false
           shot.mesh.visible = false
           continue
@@ -2322,11 +2383,12 @@ export class Game {
         skipIntro() {
           self.introT = 100
         },
-        hold(opts: { forward?: number; strafe?: number; attack?: boolean; yaw?: number }) {
+        hold(opts: { forward?: number; strafe?: number; attack?: boolean; block?: boolean; yaw?: number }) {
           self.input.script = {
             forward: opts.forward ?? 0,
             strafe: opts.strafe ?? 0,
             attack: !!opts.attack,
+            block: !!opts.block,
           }
           if (typeof opts.yaw === 'number') self.camYaw = opts.yaw
         },
@@ -2521,6 +2583,8 @@ export class Game {
                   y: player.mv.y,
                   grounded: player.mv.grounded,
                   dodging: isDodging(player.mv),
+                  blocking: player.grd.holding,
+                  stunned: player.stunT > 0,
                 }
               : null,
             cores: ORDER.map((id) => ({ faction: id, ...self.coreState[id] })),

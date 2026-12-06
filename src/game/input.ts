@@ -2,6 +2,8 @@ export class Input {
   forward = 0
   strafe = 0
   attack = false
+  /** Block is held (K, or the Block button). */
+  block = false
   sprint = false
   summonEdge = false
   buildEdge = false
@@ -22,7 +24,7 @@ export class Input {
   primaryEdge = false
   pointerLocked = false
   /** Set by the in-page test hook. Overrides the stick and keys while it is set. */
-  script: { forward: number; strafe: number; attack: boolean } | null = null
+  script: { forward: number; strafe: number; attack: boolean; block?: boolean } | null = null
 
   private keys = new Set<string>()
   private stickId: number | null = null
@@ -31,6 +33,7 @@ export class Input {
   private lookId: number | null = null
   private lastLook = { x: 0, y: 0 }
   private attackHold = false
+  private blockHold = false
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -73,6 +76,9 @@ export class Input {
       this.abilityEdge = true
     })
     // Jump and dodge fire on touch-down, not on release, so they feel instant.
+    this.bindHold('btn-block', (down) => {
+      this.blockHold = down
+    })
     this.bindHold('btn-jump', (down) => {
       if (down) this.jumpEdge = true
     })
@@ -134,11 +140,13 @@ export class Input {
     this.strafe = s
     this.sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || mag > 0.92
     this.attack = this.attackHold || this.keys.has('KeyJ')
+    this.block = this.blockHold || this.keys.has('KeyK')
     this.pointerLocked = document.pointerLockElement === this.canvas
     if (this.script) {
       this.forward = this.script.forward
       this.strafe = this.script.strafe
       this.attack = this.script.attack
+      this.block = !!this.script.block
     }
   }
 
@@ -187,6 +195,7 @@ export class Input {
   private onBlur = (): void => {
     this.keys.clear()
     this.attackHold = false
+    this.blockHold = false
     this.stickVec.x = 0
     this.stickVec.y = 0
     this.stickId = null
@@ -211,6 +220,7 @@ export class Input {
   private onMouseUp = (e: MouseEvent): void => {
     if (e.button !== 0) return
     this.attackHold = false
+    this.blockHold = false
   }
 
   private onMouseMove = (e: MouseEvent): void => {

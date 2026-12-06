@@ -182,10 +182,12 @@ export interface MotionPose {
   land: number
   // 0..1: leaning into an air dash, arms swept back.
   dash: number
+  // 0..1: sword held across the body to block.
+  guard: number
 }
 
 export function makeMotion(): MotionPose {
-  return { tuck: 0, land: 0, dash: 0 }
+  return { tuck: 0, land: 0, dash: 0, guard: 0 }
 }
 
 /** Layer air and landing shapes over a walk pose (call after walkPose). */
@@ -208,6 +210,15 @@ export function applyMotion(m: MotionPose, out: RigPose): RigPose {
     if (out.armPZ === 0) rot[ARM_P] = rot[ARM_P] * keep + (-0.3 * tuck + 0.9 * dash) * air
     // Feet come up toward the body rather than the body dropping.
     out.dip = out.dip * keep
+  }
+  const guard = clamp01(m.guard)
+  if (guard > 0) {
+    // Blade up and across in front of the chest, off hand braced on it, knees a touch soft.
+    const keep = 1 - guard
+    rot[ARM_P] = rot[ARM_P] * keep + -1.35 * guard
+    out.armPZ = out.armPZ * keep + -0.55 * guard
+    rot[ARM_N] = rot[ARM_N] * keep + -1.1 * guard
+    out.dip += 0.04 * guard
   }
   if (land > 0) {
     // Knees bend, hips drop, thighs come forward a little: the body takes the weight.

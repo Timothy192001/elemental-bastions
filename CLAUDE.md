@@ -23,7 +23,7 @@ npm run build        # static site in dist/
 npm start            # optional: node server.mjs serves dist/ on 47321
 ```
 
-`npm test` runs, in order: `sim.test.ts`, `rig.test.ts`, `brain.test.ts`, `combat-text.test.ts`, `minimap.test.ts`, `posts.test.ts`, `move.test.ts`, each as:
+`npm test` runs, in order: `sim.test.ts`, `rig.test.ts`, `brain.test.ts`, `combat-text.test.ts`, `minimap.test.ts`, `posts.test.ts`, `move.test.ts`, `guard.test.ts`, each as:
 
 `node --experimental-strip-types --disable-warning=ExperimentalWarning src/game/<file>.ts`
 
@@ -48,7 +48,7 @@ Add new `*.test.ts` files to the `test` script in `package.json`. Tests import w
 | `src/game/posts.test.ts` | Tests for `posts.ts` |
 | `src/game/world.ts` | Map, terrain, cores, props, walls/towers meshes |
 | `src/game/elements.ts` | The four bastions, `LAYOUTS`, `STAT`, `COST`, `ART`, `ORDER`, colors |
-| `src/game/input.ts` | Keyboard, mouse, touch stick / look pad; `lookSensitivity` and `invertY` scale `takeLook()`. Space = jump, C = dodge, J / click = strike, Shift = sprint; `jumpEdge` / `dodgeEdge` (touch buttons `#btn-jump` / `#btn-dodge` fire on touch-down) |
+| `src/game/input.ts` | Keyboard, mouse, touch stick / look pad; `lookSensitivity` and `invertY` scale `takeLook()`. Space = jump, C = dodge, J / click = strike, K (hold) = block, Shift = sprint; `block` (touch `#btn-block`, held); `jumpEdge` / `dodgeEdge` (touch buttons `#btn-jump` / `#btn-dodge` fire on touch-down) |
 | `src/game/settings.ts` | Settings panel + `localStorage` key `eb_settings` |
 | `src/game/perf.ts` | Auto quality governor: pixel ratio, shadows, FPS readout. Owns DPR; `Game.resize()` must not set it. |
 | `src/game/feel.ts` | Camera trauma shake, hit-stop (`timeScale()`), vibration |
@@ -63,6 +63,8 @@ Add new `*.test.ts` files to the `test` script in `package.json`. Tests import w
 | `src/game/tutorial.ts` | First-time “How to play” card (`eb_tutorial_seen`) |
 | `src/game/move.ts` | Pure character movement: jump, double jump, coyote/buffer, landing weight, dodge roll, air dash. Tuning in `MOVE`. |
 | `src/game/move.test.ts` | Tests for `move.ts` |
+| `src/game/guard.ts` | Pure block / timed parry rules: front arc, parry window, anti-mash retry, stagger. Tuning in `GUARD`. |
+| `src/game/guard.test.ts` | Tests for `guard.ts` |
 | `src/game/samurai.ts` | Low-poly figures, GLB load, runtime skinning hookup |
 | `src/game/rig.ts` | Invented 7-joint skeleton and poses (no Three imports; node-testable). `applyMotion` layers jump tuck / landing / air-dash shapes on the walk pose; `rollOffset` keeps a roll or flip turning about the body's middle. |
 | `src/game/rig.test.ts` | Rig checks |
@@ -81,6 +83,8 @@ Add new `*.test.ts` files to the `test` script in `package.json`. Tests import w
 Frame loop (play): `feel.remove()` → sim with `dt * feel.timeScale()` (camera lerp uses unscaled dt) → place camera → `feel.apply(raw)` → `camera.updateMatrixWorld()` → `combat.update(raw)` → `updateRadar()` → render → `perf.frame(elapsed)` with **unclamped** elapsed (sim itself still clamps to 0.05 s).
 
 **Movement** — the player's `Fighter.mv` (`MoveState` from `move.ts`) is stepped in `stepPlayerMove()` from `updateFighters`; `s.vx/s.vz` + knockback go through `slideVelocity`, `s.y` lifts `fig.root`. `motionFor()` turns the state into `Fighter.motion` (tuck / land / dash) and a `FigureRoll` for `poseFigure` (ground roll = somersault along the dodge direction; double jump = front flip, `FLIP_TIME`). `hurtFighter` skips a victim in a roll's invulnerable window; `applyHazard` skips fighters more than 0.25 above the ground. The camera follows half the jump height. Bots carry an `mv` but never jump yet. Test hook: `act('jump' | 'dodge')`; `snapshot().player` has `y`, `grounded`, `dodging`.
+
+**Block / parry** — `Fighter.grd` (`GuardState`) is stepped for the player only (no blocking while rolling, swinging or staggered; holding slows you by `GUARD.blockMoveSlow`). `hurtFighter(victim, attacker, strike, from?)` asks `resolveGuard` with the direction to the hit's source (`from` = the tower shot; otherwise the attacker): `blocked` scales damage / knockback and skips burn and slow; `parried` calls `onParry` (no damage, hit-stop, riposte cooldown cut; a melee attacker gets `stunT = GUARD.parryStagger`). `Fighter.stunT` stops movement and swings for bots and the player. Hazards have no source, so they cannot be blocked. Bots do not block yet. Test hook: `hold({ block: true })`; snapshot has `blocking`, `stunned`.
 
 **Brain** — `pickFocus` / `think` / `approachPoint` / `aiWantsSwing` in `game.ts` call pure helpers in `brain.ts`. Bot mind state is a `WeakMap` reset in `start()` so retreat/push timers do not leak across matches. `nearestFighter` was removed; `nearestFighterNear` and `nearestStruct` remain.
 
