@@ -1,2 +1,4 @@
 Textures from Poly Haven (https://polyhaven.com), CC0 public domain:
-sparse_grass, forest_ground_04, rock_face. Re-saved as smaller JPEGs.
+sparse_grass, forest_ground_04, rock_face, japanese_stone_wall. Re-saved as smaller JPEGs.
+
+Models in public/models/nature (rock_07, rock_09): Poly Haven, CC0, simplified by tools/rigging/rock_lod.py.

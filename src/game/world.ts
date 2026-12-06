@@ -8,7 +8,7 @@ import {
   WORLD_HALF,
   type ElementId,
 } from './elements.ts'
-import { buildNature, detailGround } from './nature.ts'
+import { buildNature, detailGround, useScannedRock } from './nature.ts'
 import { HAZARDS as TERRAIN_HAZARDS, LAGOON, heightAt, ridgeColliders, RIDGES } from './terrain.ts'
 import { distToSegment } from './sim.ts'
 
@@ -800,13 +800,32 @@ function bannerTexture(color: string): THREE.CanvasTexture {
   return tex
 }
 
+// Japanese dry-stone masonry (Poly Haven, CC0) for walls and tower bases, tinted toward the element.
+let stoneTex: { map: THREE.Texture; normal: THREE.Texture } | null = null
+function stoneMaterial(faction: ElementId, repeatX: number, repeatY: number): THREE.MeshStandardMaterial {
+  if (!stoneTex) {
+    const loader = new THREE.TextureLoader()
+    const map = loader.load('./textures/japanese_stone_wall_col.jpg')
+    map.colorSpace = THREE.SRGBColorSpace
+    const normal = loader.load('./textures/japanese_stone_wall_nor.jpg')
+    for (const t of [map, normal]) t.wrapS = t.wrapT = THREE.RepeatWrapping
+    stoneTex = { map, normal }
+  }
+  const map = stoneTex.map.clone()
+  const normal = stoneTex.normal.clone()
+  for (const t of [map, normal]) t.repeat.set(repeatX, repeatY)
+  return new THREE.MeshStandardMaterial({
+    color: new THREE.Color(0xffffff).lerp(new THREE.Color(ELEMENTS[faction].armorDark), 0.45),
+    map,
+    normalMap: normal,
+    roughness: 0.9,
+    metalness: 0,
+  })
+}
+
 export function createWall(faction: ElementId): THREE.Group {
   const group = new THREE.Group()
-  const mat = new THREE.MeshStandardMaterial({
-    color: ELEMENTS[faction].armorDark,
-    roughness: 0.78,
-    metalness: 0.14,
-  })
+  const mat = stoneMaterial(faction, 2.2, 0.85)
   const plank = new THREE.Mesh(new THREE.BoxGeometry(3.15, 1.18, 0.46), mat)
   plank.position.y = 0.6
   plank.castShadow = true
@@ -825,11 +844,7 @@ export function createWall(faction: ElementId): THREE.Group {
 export function createTower(faction: ElementId): THREE.Group {
   const el = ELEMENTS[faction]
   const group = new THREE.Group()
-  const stone = new THREE.MeshStandardMaterial({
-    color: el.armorDark,
-    roughness: 0.72,
-    metalness: 0.2,
-  })
+  const stone = stoneMaterial(faction, 2.5, 0.75)
   const base = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.95, 1.25, 7), stone)
   base.position.y = 0.62
   base.castShadow = true
@@ -926,6 +941,8 @@ function addRidgeRocks(scene: THREE.Scene): void {
   mesh.userData.onTerrain = true
   // Mark so the lift pass skips it (instances are already at terrain height).
   mesh.name = 'ridge-rocks'
+  mesh.computeBoundingSphere()
+  useScannedRock(mesh, 'rock_07', 1, 0xffffff)
   scene.add(mesh)
 }
 

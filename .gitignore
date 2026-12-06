@@ -16,3 +16,4 @@ pw-browsers
 check-log.txt
 tools/rigging/kata_*.png
 tools/rigging/__pycache__/
+tools/assets-raw/

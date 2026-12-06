@@ -270,6 +270,9 @@ const SWING = 0.46
 // A double jump is a front flip that takes this long.
 const FLIP_TIME = 0.42
 
+// With the sky lighting everything (environment map), the flat fill lights are turned down.
+const ENV_LIGHT = { env: 0.75, hemi: 0.5, ambient: 0.06 }
+
 // Turn toward an angle with an eased finish: k = how quickly it closes the gap (1/s), maxRate = rad/s.
 function turnToward(cur: number, target: number, dt: number, k: number, maxRate: number): number {
   const d = Math.atan2(Math.sin(target - cur), Math.cos(target - cur))
@@ -496,7 +499,9 @@ export class Game {
       uniforms: this.skyUniforms,
       defines: { OCT: coarseSky ? 2 : 3 },
       vertexShader: `varying vec3 vP; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vP = position; gl_Position = projectionMatrix * viewMatrix * w; }`,
-      // Colors are written as display values (no tone mapping), matching the fog color.
+      // Colours are authored as display values, then turned linear so three's output step (tone
+      // mapping + sRGB, in the shader or in the post pass) treats the sky like everything else.
+      // ENV: the copy used for reflections also darkens below the horizon (the ground).
       fragmentShader: `
         uniform vec3 uSun;
         uniform float uTime;
@@ -530,11 +535,17 @@ export class Game {
             col = mix(col, cloud, cover * 0.75);
           }
           col = mix(col, vec3(1.0, 0.97, 0.88), smoothstep(0.9995, 0.9999, sd));
-          gl_FragColor = vec4(col, 1.0);
+          #ifdef ENV
+          col = mix(col, vec3(0.36, 0.33, 0.26), smoothstep(0.0, -0.12, h));
+          #endif
+          gl_FragColor = vec4(pow(col, vec3(2.2)) * 1.12, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
         }`,
     })
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(360, 20, 12), skyMat)
     this.scene.add(this.sky)
+    this.buildSkyEnvironment(skyMat)
 
     this.world = buildWorld(this.scene)
     this.slash = new THREE.Mesh(
@@ -741,6 +752,28 @@ export class Game {
     this.updateRadar()
     this.post.render()
     this.perf.frame(elapsed)
+  }
+
+  // Image-based light from our own sky: armour, steel and water reflect it, and shadowed sides pick
+  // up its soft colour. Built once (the sky barely changes); the plain lights are turned down to match.
+  private buildSkyEnvironment(skyMat: THREE.ShaderMaterial): void {
+    const envMat = skyMat.clone()
+    envMat.uniforms = this.skyUniforms
+    envMat.defines = { ...envMat.defines, ENV: 1 }
+    envMat.toneMapped = false
+    const envScene = new THREE.Scene()
+    envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 24, 16), envMat))
+    const pmrem = new THREE.PMREMGenerator(this.renderer)
+    const env = pmrem.fromScene(envScene, 0.02, 0.1, 200)
+    pmrem.dispose()
+    envMat.dispose()
+    this.scene.environment = env.texture
+    this.scene.environmentIntensity = ENV_LIGHT.env
+    this.scene.traverse((o) => {
+      const l = o as THREE.HemisphereLight & THREE.AmbientLight
+      if ((l as THREE.HemisphereLight).isHemisphereLight) l.intensity = ENV_LIGHT.hemi
+      else if ((l as THREE.AmbientLight).isAmbientLight) l.intensity = ENV_LIGHT.ambient
+    })
   }
 
   private updateMenuCamera(time: number): void {

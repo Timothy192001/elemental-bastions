@@ -3,6 +3,7 @@
 // bushes and scattered rocks. Everything is instanced (a handful of draw calls) and placed with a
 // fixed seed, so the map looks the same every match. Phones get fewer plants.
 import * as THREE from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { BASE_POS, FIELD_LIMIT, ORDER } from './elements.ts'
 import { HAZARDS, LAGOON, RIDGES, TERRAIN, heightAt, slopeAt, valueNoise } from './terrain.ts'
 
@@ -201,6 +202,59 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
       )
   }
   mat.needsUpdate = true
+}
+
+// ---------------- scanned rocks ----------------
+
+// Photo-scanned rocks (Poly Haven, CC0), simplified to ~1,000 triangles by tools/rigging/rock_lod.py.
+// Each file is 1 m across, resting on y = 0. The faceted stand-in shows until the file loads.
+const rockCache = new Map<string, Promise<{ geo: THREE.BufferGeometry; mat: THREE.MeshStandardMaterial } | null>>()
+function loadRock(file: string): Promise<{ geo: THREE.BufferGeometry; mat: THREE.MeshStandardMaterial } | null> {
+  let p = rockCache.get(file)
+  if (!p) {
+    p = new GLTFLoader()
+      .loadAsync(`./models/nature/${file}.glb`)
+      .then((g) => {
+        let mesh: THREE.Mesh | null = null
+        g.scene.traverse((o) => {
+          if ((o as THREE.Mesh).isMesh && !mesh) mesh = o as THREE.Mesh
+        })
+        if (!mesh) return null
+        const m = mesh as THREE.Mesh
+        return { geo: m.geometry, mat: m.material as THREE.MeshStandardMaterial }
+      })
+      .catch(() => null)
+    rockCache.set(file, p)
+  }
+  return p
+}
+
+/**
+ * Swap an instanced stand-in rock (a radius-1 dodecahedron) for a scanned one once it loads, sized to
+ * cover the same space: 2 m across, sunk a little into the ground. `tall` stretches it upward.
+ */
+export function useScannedRock(mesh: THREE.InstancedMesh, file: string, tall = 1, tint = 0xffffff): void {
+  void loadRock(file).then((r) => {
+    if (!r) return
+    const geo = r.geo.clone()
+    geo.scale(2, 2 * tall, 2)
+    geo.computeBoundingBox()
+    const h = geo.boundingBox ? geo.boundingBox.max.y : 1
+    geo.translate(0, -h * 0.42, 0)
+    geo.computeBoundingSphere()
+    const mat = r.mat.clone()
+    mat.color.setHex(tint)
+    // Stone, not metal; keep the scanned crevice shading but softer.
+    mat.metalnessMap = null
+    mat.metalness = 0
+    mat.aoMapIntensity = 0.6
+    mesh.geometry.dispose()
+    mesh.geometry = geo
+    ;(mesh.material as THREE.Material).dispose()
+    mesh.material = mat
+    // Instanced meshes need a fresh bound after the geometry changes, or they cull wrongly.
+    mesh.computeBoundingSphere()
+  })
 }
 
 // ---------------- placement ----------------
@@ -436,6 +490,8 @@ export function buildNature(scene: THREE.Scene): Nature {
   })
   const rockMesh = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), rockMat, rocks.length)
   rocks.forEach((m, i) => rockMesh.setMatrixAt(i, m))
+  rockMesh.computeBoundingSphere()
+  useScannedRock(rockMesh, 'rock_09', 1.7, 0xffffff)
   for (const m of [bushMesh, rockMesh]) {
     m.castShadow = !coarse
     m.receiveShadow = true
