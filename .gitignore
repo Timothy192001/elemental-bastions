@@ -13,3 +13,4 @@ test-results
 pw-browsers
 .playwright
 *.pem
+check-log.txt
