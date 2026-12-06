@@ -1,0 +1,279 @@
+// Character movement rules: jump, double jump, dodge roll and air dash.
+//
+// Pure, like sim.ts and posts.ts: no DOM, no three.js, no randomness, so it runs in plain node.
+// game.ts owns one MoveState per fighter, fills a MoveIntent from input (or the bot brain) each
+// sim tick, calls stepMove, then uses s.vx / s.vz as the fighter's own horizontal velocity (adding
+// knockback and sliding against obstacles as it does today) and s.y as height above the ground.
+//
+// World units are metres (a captain is about 1.9 tall). The ground is flat at y = 0.
+
+export const MOVE = {
+  // Gravity on the way up, and a heavier pull on the way down so jumps land with weight.
+  gravity: 26,
+  fallGravity: 40,
+  maxFall: 24,
+  // Launch speeds. 8.2 up at gravity 26 gives about a 1.3 m jump; the second jump adds about 0.95 m.
+  jumpSpeed: 8.2,
+  doubleJumpSpeed: 7.0,
+  // Extra jumps allowed in the air (1 = double jump).
+  airJumps: 1,
+  // Grace windows: jump still counts as a ground jump just after running off an edge, and a press
+  // just before landing is remembered and fires on touchdown.
+  coyote: 0.1,
+  buffer: 0.12,
+  // How fast the fighter's own horizontal velocity moves toward what the stick asks for (m/s²).
+  groundAccel: 70,
+  airAccel: 16,
+  // Landing: any landing slows you briefly; falling faster than hardLandSpeed is a heavy landing.
+  landTime: 0.1,
+  heavyLandTime: 0.26,
+  landSlow: 0.6,
+  heavyLandSlow: 0.3,
+  hardLandSpeed: 12,
+  // Ground dodge roll.
+  dodgeTime: 0.38,
+  dodgeDistance: 4.2,
+  // Invulnerable from..to seconds into a roll.
+  dodgeIFrom: 0,
+  dodgeITo: 0.26,
+  // A roll can be cancelled into a jump after this long.
+  dodgeJumpCancel: 0.26,
+  // Air dash: one per time in the air, gravity paused while it runs.
+  airDashTime: 0.24,
+  airDashDistance: 3.4,
+  // Time after a dodge or air dash ends before the next one.
+  dodgeCooldown: 0.45,
+} as const
+
+export interface MoveState {
+  // Height above the ground and vertical speed (positive is up).
+  y: number
+  vy: number
+  grounded: boolean
+  // The fighter's own horizontal velocity (no knockback), m/s.
+  vx: number
+  vz: number
+  airJumpsUsed: number
+  coyoteT: number
+  bufferT: number
+  // Seconds of landing recovery left, and how heavy that landing was (0 light .. 1 heavy).
+  landT: number
+  landImpact: number
+  // Seconds into the current dodge, or -1 when not dodging.
+  dodgeT: number
+  dodgeAir: boolean
+  dodgeDirX: number
+  dodgeDirZ: number
+  dodgeCd: number
+  airDashUsed: boolean
+  // One-tick events for sound, effects and animation. Cleared at the start of every stepMove.
+  jumped: boolean
+  doubleJumped: boolean
+  landed: boolean
+  dodged: boolean
+}
+
+export interface MoveIntent {
+  // Horizontal velocity the stick asks for, m/s, already scaled by speed, sprint and swing slow.
+  wantX: number
+  wantZ: number
+  // True only on the tick the button went down.
+  jump: boolean
+  dodge: boolean
+  // Facing direction, used for a backstep when dodging with the stick centred.
+  faceX: number
+  faceZ: number
+}
+
+export function makeMoveState(): MoveState {
+  return {
+    y: 0,
+    vy: 0,
+    grounded: true,
+    vx: 0,
+    vz: 0,
+    airJumpsUsed: 0,
+    coyoteT: 0,
+    bufferT: 0,
+    landT: 0,
+    landImpact: 0,
+    dodgeT: -1,
+    dodgeAir: false,
+    dodgeDirX: 0,
+    dodgeDirZ: 1,
+    dodgeCd: 0,
+    airDashUsed: false,
+    jumped: false,
+    doubleJumped: false,
+    landed: false,
+    dodged: false,
+  }
+}
+
+/** Back to standing still on the ground (respawn, match start). */
+export function resetMove(s: MoveState): void {
+  Object.assign(s, makeMoveState())
+}
+
+// Fraction of the dodge distance covered by fraction u of its time. Fast out, slow finish.
+function dodgeEase(u: number): number {
+  const t = u < 0 ? 0 : u > 1 ? 1 : u
+  return t * (1.6 - 0.6 * t)
+}
+
+function approach(cur: number, want: number, maxStep: number): number {
+  if (cur < want) return Math.min(want, cur + maxStep)
+  return Math.max(want, cur - maxStep)
+}
+
+function launch(s: MoveState, speed: number): void {
+  s.vy = speed
+  s.grounded = false
+  s.coyoteT = 0
+  s.bufferT = 0
+  s.landT = 0
+}
+
+/** Is the fighter in a roll's invulnerable window right now? */
+export function isInvulnerable(s: MoveState): boolean {
+  if (s.dodgeT < 0) return false
+  if (s.dodgeAir) return s.dodgeT < MOVE.airDashTime * 0.6
+  return s.dodgeT >= MOVE.dodgeIFrom && s.dodgeT <= MOVE.dodgeITo
+}
+
+/** Is a dodge or air dash running (the game should not start a swing during one)? */
+export function isDodging(s: MoveState): boolean {
+  return s.dodgeT >= 0
+}
+
+/** Speed multiplier from landing recovery, for the game's own use (e.g. bots). */
+export function landingSlow(s: MoveState): number {
+  if (s.landT <= 0) return 1
+  return MOVE.landSlow + (MOVE.heavyLandSlow - MOVE.landSlow) * s.landImpact
+}
+
+function startDodge(s: MoveState, it: MoveIntent): void {
+  let dx = it.wantX
+  let dz = it.wantZ
+  let len = Math.hypot(dx, dz)
+  if (len < 0.5) {
+    // Stick centred: step back away from where you face.
+    dx = -it.faceX
+    dz = -it.faceZ
+    len = Math.hypot(dx, dz)
+  }
+  if (len < 1e-6) {
+    dx = 0
+    dz = -1
+    len = 1
+  }
+  s.dodgeDirX = dx / len
+  s.dodgeDirZ = dz / len
+  s.dodgeT = 0
+  s.dodgeAir = !s.grounded
+  s.dodged = true
+  s.landT = 0
+  if (s.dodgeAir) {
+    s.airDashUsed = true
+    s.vy = 0
+  }
+}
+
+function endDodge(s: MoveState): void {
+  const dur = s.dodgeAir ? MOVE.airDashTime : MOVE.dodgeTime
+  const dist = s.dodgeAir ? MOVE.airDashDistance : MOVE.dodgeDistance
+  // Carry a little of the exit speed so it does not stop dead.
+  const exit = (dist / dur) * 0.4
+  s.vx = s.dodgeDirX * exit
+  s.vz = s.dodgeDirZ * exit
+  s.dodgeT = -1
+  s.dodgeCd = MOVE.dodgeCooldown
+}
+
+export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
+  s.jumped = false
+  s.doubleJumped = false
+  s.landed = false
+  s.dodged = false
+  if (dt <= 0) return
+
+  s.dodgeCd = Math.max(0, s.dodgeCd - dt)
+  s.coyoteT = Math.max(0, s.coyoteT - dt)
+  s.bufferT = Math.max(0, s.bufferT - dt)
+  s.landT = Math.max(0, s.landT - dt)
+  if (it.jump) s.bufferT = MOVE.buffer
+
+  // Start a dodge.
+  if (it.dodge && s.dodgeT < 0 && s.dodgeCd <= 0 && (s.grounded || !s.airDashUsed)) startDodge(s, it)
+
+  // Jumps. During a ground roll, only after the cancel point (which ends the roll).
+  const rolling = s.dodgeT >= 0
+  const canCancel = rolling && !s.dodgeAir && s.dodgeT >= MOVE.dodgeJumpCancel
+  if (s.bufferT > 0 && (!rolling || canCancel)) {
+    if (s.grounded || s.coyoteT > 0) {
+      if (canCancel) endDodge(s)
+      launch(s, MOVE.jumpSpeed)
+      s.jumped = true
+    } else if (!rolling && s.airJumpsUsed < MOVE.airJumps) {
+      s.airJumpsUsed++
+      launch(s, MOVE.doubleJumpSpeed)
+      s.doubleJumped = true
+    }
+  }
+
+  // Horizontal motion.
+  if (s.dodgeT >= 0) {
+    const dur = s.dodgeAir ? MOVE.airDashTime : MOVE.dodgeTime
+    const dist = s.dodgeAir ? MOVE.airDashDistance : MOVE.dodgeDistance
+    const t0 = s.dodgeT
+    const t1 = Math.min(dur, t0 + dt)
+    // Exact distance this tick, whatever the frame rate.
+    const speed = (dist * (dodgeEase(t1 / dur) - dodgeEase(t0 / dur))) / dt
+    s.vx = s.dodgeDirX * speed
+    s.vz = s.dodgeDirZ * speed
+    s.dodgeT = t1
+    if (s.dodgeAir) s.vy = 0
+    if (t1 >= dur) endDodge(s)
+  } else {
+    const slow = landingSlow(s)
+    const accel = (s.grounded ? MOVE.groundAccel : MOVE.airAccel) * dt
+    s.vx = approach(s.vx, it.wantX * slow, accel)
+    s.vz = approach(s.vz, it.wantZ * slow, accel)
+  }
+
+  // Vertical motion.
+  const airDashing = s.dodgeT >= 0 && s.dodgeAir
+  if (!s.grounded && !airDashing) {
+    const g = s.vy > 0 ? MOVE.gravity : MOVE.fallGravity
+    s.vy = Math.max(-MOVE.maxFall, s.vy - g * dt)
+    s.y += s.vy * dt
+    if (s.y <= 0) {
+      const fall = -s.vy
+      s.y = 0
+      s.vy = 0
+      s.grounded = true
+      s.airJumpsUsed = 0
+      s.airDashUsed = false
+      s.landed = true
+      const impact = Math.min(1, Math.max(0, fall / MOVE.hardLandSpeed))
+      s.landImpact = impact
+      s.landT = impact >= 1 ? MOVE.heavyLandTime : MOVE.landTime * impact
+      // A jump pressed just before touchdown fires now.
+      if (s.bufferT > 0 && s.dodgeT < 0) {
+        launch(s, MOVE.jumpSpeed)
+        s.jumped = true
+      }
+    }
+  }
+}
+
+/**
+ * The ground dropped away under a grounded fighter (walked off a ledge). Starts the fall with the
+ * coyote window open. Not needed on today's flat map; here for when the map gets height.
+ */
+export function leaveGround(s: MoveState, groundGap: number): void {
+  if (!s.grounded || s.vy > 0) return
+  s.grounded = false
+  s.y = groundGap
+  s.coyoteT = MOVE.coyote
+}

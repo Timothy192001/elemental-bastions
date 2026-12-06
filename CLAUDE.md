@@ -23,7 +23,7 @@ npm run build        # static site in dist/
 npm start            # optional: node server.mjs serves dist/ on 47321
 ```
 
-`npm test` runs, in order: `sim.test.ts`, `rig.test.ts`, `brain.test.ts`, `combat-text.test.ts`, `minimap.test.ts`, `posts.test.ts`, each as:
+`npm test` runs, in order: `sim.test.ts`, `rig.test.ts`, `brain.test.ts`, `combat-text.test.ts`, `minimap.test.ts`, `posts.test.ts`, `move.test.ts`, each as:
 
 `node --experimental-strip-types --disable-warning=ExperimentalWarning src/game/<file>.ts`
 
@@ -61,6 +61,8 @@ Add new `*.test.ts` files to the `test` script in `package.json`. Tests import w
 | `src/game/minimap.test.ts` | `worldToRadar` tests (ahead = up, right, rim clamp) |
 | `src/game/progress.ts` | Lifetime stats and achievements (`eb_progress`); trophy overlay |
 | `src/game/tutorial.ts` | First-time “How to play” card (`eb_tutorial_seen`) |
+| `src/game/move.ts` | Pure character movement: jump, double jump, coyote/buffer, landing weight, dodge roll, air dash. Tuning in `MOVE`. |
+| `src/game/move.test.ts` | Tests for `move.ts` |
 | `src/game/samurai.ts` | Low-poly figures, GLB load, runtime skinning hookup |
 | `src/game/rig.ts` | Invented 7-joint skeleton and poses (no Three imports; node-testable) |
 | `src/game/rig.test.ts` | Rig checks |
