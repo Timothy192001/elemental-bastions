@@ -76,6 +76,9 @@ export interface CaptainState {
   landed: boolean
   heavyLanding: boolean
   dodged: boolean
+  // Bending: holding a charge, and a one-tick cast ('' = none).
+  charging: boolean
+  cast: '' | 'shoot' | 'throw' | 'push'
 }
 
 export function makeCaptainState(): CaptainState {
@@ -98,6 +101,8 @@ export function makeCaptainState(): CaptainState {
     landed: false,
     heavyLanding: false,
     dodged: false,
+    charging: false,
+    cast: '',
   }
 }
 
@@ -177,6 +182,13 @@ export class CaptainAnimator {
         // The roll clip includes getting back up; squeeze the tumble into the dodge, let the rise run on.
         this.start('roll', roll, s.dodgeDur + 0.22, roll ? (roll.getClip().duration * 0.75) / (s.dodgeDur + 0.22) : 1)
       }
+    } else if (s.cast) {
+      // Release a bend: a hand thrust for shots, an overhand throw for rocks, a shove for walls.
+      if (s.cast === 'throw') this.start('throw', this.action('throw', 'OverhandThrow', 0.3, 1.1), 0.45, 1.6)
+      else if (s.cast === 'push') this.start('push', this.action('push', 'Punch_Cross', 0.1, 0.7), 0.4, 1.4)
+      else this.start('shoot', this.action('shoot', 'Spell_Simple_Shoot'), 0.42, 1.2)
+    } else if (s.charging && s.comboStep < 0) {
+      if (this.overKey !== 'charge') this.start('charge', this.action('charge', 'Spell_Simple_Idle_Loop', 0, -1, true), Infinity)
     } else if (s.comboStep >= 0 && s.comboStep !== this.lastStep) {
       const cut = CUTS[this.element][s.comboStep]
       const key = `${this.element}-${s.comboStep}`
@@ -202,6 +214,7 @@ export class CaptainAnimator {
 
     // Held actions end when their state ends.
     if (this.overKey === 'block' && (!s.blocking || s.comboStep >= 0)) this.overUntil = 0
+    if (this.overKey === 'charge' && !s.charging) this.overUntil = 0
     if (this.overKey === 'air' && s.grounded) this.overUntil = 0
     if (this.overKey === 'death' && s.alive) this.overUntil = 0
     const overActive = this.over !== null && this.overUntil > 0

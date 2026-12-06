@@ -69,6 +69,7 @@ Add new `*.test.ts` files to the `test` script in `package.json`. Tests import w
 | `src/game/combo.test.ts` | Tests for `combo.ts` (incl. a dps-balance check per element) |
 | `src/game/captain.ts` | Rigged, motion-captured captains: loads `public/models/rigged/<Element>.glb` + shared `captain_anims.glb`, `CaptainAnimator` maps move / guard / combo state to clips (speed-blended locomotion + one full-body action), adds a katana to `hand_r`. Per-element combo cuts in `CUTS`. |
 | `public/models/rigged/` | Captains rigged on the Quaternius UAL 65-bone skeleton (CC0) and 27 clips. Rebuild with `tools/rigging/rig_samurai.py` (see its header). |
+| `src/game/bend.ts` | Pure bending rules: Strike tap vs hold-to-charge (`stepStrikeButton`), per-element moves for neutral / forward / back / air (`BENDS`), charge scaling, shot flight, bot choice. Tests in `bend.test.ts`. Game side: `castBend` / `updateBends` / `bendHits` in `game.ts`. |
 | `src/game/samurai.ts` | Low-poly figures, GLB load, runtime skinning hookup |
 | `src/game/rig.ts` | Invented 7-joint skeleton and poses (no Three imports; node-testable). `applyMotion` layers jump tuck / landing / air-dash shapes on the walk pose; `rollOffset` keeps a roll or flip turning about the body's middle. |
 | `src/game/rig.test.ts` | Rig checks |

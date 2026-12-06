@@ -40,6 +40,12 @@ Desktop
 - WASD or arrows to run, Shift to sprint
 - Click or J to strike. Keep striking (or hold it) for a four-hit combo that is different for each element: Earth is slow and heavy and ends by slamming the ground all around you; Fire is quick and ends in a full spin that burns longer; Air is fastest and ends in a rising cut that throws you into the air (double jump or dash from there); Water flows in curved cuts and ends in a low, very wide sweep that slows longer. A dodge cuts the combo short.
 - Space to jump; press it again in the air to double jump (a front flip)
+- Hold Strike to charge your element and let go to bend it (longer charge = bigger). What you hold when you let go picks the move:
+  - Fire: fireball / forward: a fan of three / back: ring of flame / in the air: meteor
+  - Water: water blast / forward: piercing jet / back: tidal wave / in the air: ice spear
+  - Earth: rips a rock from the ground and throws it / forward: rolling boulder / back: stone wall / in the air: rock drop
+  - Air: air blast / forward: wind blade / back: escape gust / in the air: air slam
+  Soldiers on every side bend too, weaker and less often.
 - Hold K to block (most of a hit from the front is soaked; you move slower). Press K just before a hit lands to parry: no damage, the attacker staggers, and your next strike comes sooner
 - C to dodge: a roll on the ground (you cannot be hit early in it), a short dash in the air. With no direction held you roll backwards.
 - E, or the right mouse button, uses your element: Earth raises a short wall (Bulwark), Fire bursts and burns (Cinder Burst), Air shoves (Gale), Water slows (Undertow)

@@ -65,6 +65,22 @@ import {
 import { makeMotion, type MotionPose } from './rig.ts'
 import { makeCaptainState } from './captain.ts'
 import {
+  BENDS,
+  BEND_TUNING,
+  botBendChoice,
+  cancelCharge,
+  charged,
+  launchShot,
+  makeStrikeButton,
+  pickDir,
+  stepShot,
+  stepStrikeButton,
+  type BendDir,
+  type BendMove,
+  type Shot as BendFlight,
+  type StrikeButton,
+} from './bend.ts'
+import {
   COMBOS,
   cancelCombo,
   comboActive,
@@ -148,6 +164,31 @@ interface Fighter {
   stunT: number
   // The player's 4-hit combo (combo.ts). Bots still use the single swing (swing / cooldown).
   combo: ComboState
+  // Bending (bend.ts): the Strike button's tap / hold state, cooldown, a pending air slam, the bot's
+  // next think time, and a one-tick cast for the animator.
+  strike: StrikeButton
+  bendCd: number
+  slam: BendMove | null
+  bendThinkT: number
+  cast: '' | 'shoot' | 'throw' | 'push'
+}
+
+interface BendShot {
+  shot: BendFlight
+  move: BendMove
+  owner: Fighter
+  mesh: THREE.Object3D
+  hit: Set<number>
+  spin: number
+}
+
+interface PendingBend {
+  f: Fighter
+  move: BendMove
+  dir: BendDir
+  t: number
+  yaw: number
+  rock: THREE.Mesh | null
 }
 
 interface Structure {
@@ -332,6 +373,12 @@ export class Game {
   private visTime = -1
   private capState = makeCaptainState()
   private animAcc = new WeakMap<Fighter, number>()
+  // Bending: live shots, moves waiting on their wind-up, the tap buffer, and the charge glow.
+  private bendShots: BendShot[] = []
+  private pendingBends: PendingBend[] = []
+  private tapBuf = 0
+  private chargeOrb: THREE.Mesh | null = null
+  private bendMats = new Map<string, THREE.Material>()
   private idleIntent: MoveIntent = { wantX: 0, wantZ: 0, jump: false, dodge: false, faceX: 0, faceZ: 1 }
 
   private menu = el<HTMLElement>('menu')
@@ -796,6 +843,7 @@ export class Game {
   }
 
   private clearDynamics(): void {
+    this.clearBends()
     for (const f of this.fighters) disposeFigure(f.figure)
     this.fighters.length = 0
     for (let i = this.structures.length - 1; i >= 0; i--) {
@@ -935,6 +983,11 @@ export class Game {
       grd: makeGuard(),
       stunT: 0,
       combo: makeCombo(),
+      strike: makeStrikeButton(),
+      bendCd: 0,
+      slam: null,
+      bendThinkT: Math.random() * 0.6,
+      cast: '',
     }
     fig.root.position.set(fighter.x, 0, fighter.z)
     fig.root.rotation.y = yaw
@@ -978,6 +1031,7 @@ export class Game {
     }
     this.fillCircles()
     this.updateFighters(dt)
+    this.updateBends(dt)
     this.fx.syncScale(this.renderer, this.camera)
     this.fx.update(dt)
     this.pulseMusic(dt)
@@ -1023,6 +1077,7 @@ export class Game {
       f.hurt = Math.max(0, f.hurt - dt)
       f.commandT = Math.max(0, f.commandT - dt)
       f.stunT = Math.max(0, f.stunT - dt)
+      f.bendCd = Math.max(0, f.bendCd - dt)
       if (f.cooldown > 0) f.cooldown -= dt
       if (f.burnT > 0) {
         f.burnAcc += dt
@@ -1049,6 +1104,7 @@ export class Game {
         const wantBlock = this.input.block && !isDodging(f.mv) && f.swing < 0 && !stunned
         stepGuard(f.grd, wantBlock, dt)
         if (f.grd.holding) speed *= GUARD.blockMoveSlow
+        if (f.strike.charging) speed *= 0.6
         let forward = this.input.forward
         let strafe = this.input.strafe
         const mag = Math.hypot(forward, strafe)
@@ -1080,7 +1136,15 @@ export class Game {
         if (this.regenWait > 0) this.regenWait -= dt
         else if (f.hp < f.maxHp) f.hp = Math.min(f.maxHp, f.hp + STAT.regenPerSec * dt)
         const canAttack = !isDodging(f.mv) && !f.grd.holding && !stunned
-        this.stepPlayerCombo(f, this.input.attack && canAttack, dt)
+        // Strike: a tap is a sword hit (buffered briefly so an early tap still chains); holding charges
+        // a bend, and letting go throws it (direction held picks the move).
+        if (!canAttack) cancelCharge(f.strike)
+        stepStrikeButton(f.strike, this.input.attack && canAttack, f.bendCd <= 0, dt)
+        if (f.strike.tapped) this.tapBuf = 0.3
+        this.tapBuf = Math.max(0, this.tapBuf - dt)
+        this.stepPlayerCombo(f, this.tapBuf > 0 && !f.strike.charging, dt)
+        if (f.combo.started >= 0 || f.combo.queued) this.tapBuf = 0
+        if (f.strike.released) this.castBend(f, pickDir(this.input.forward, f.mv.grounded), f.strike.power)
       } else {
         if (f.command && f.commandT > 0 && !this.focusPoint(f.command)) f.commandT = 0
         const focus = this.pickFocus(f)
@@ -1122,7 +1186,10 @@ export class Game {
           f.sampleZ = f.z
           f.sampleT = 0
         }
-        if (!stunned) this.trySwing(f, false)
+        if (!stunned) {
+          this.trySwing(f, false)
+          this.botBend(f, dt)
+        }
       }
 
       f.kx *= Math.exp(-3.2 * dt)
@@ -1163,8 +1230,16 @@ export class Game {
   private stepPlayerMove(f: Fighter, dt: number): void {
     const mv = f.mv
     stepMove(mv, this.moveIntent, dt)
+    if (mv.landed && f.slam) {
+      // Air slam lands: the hit comes down with you.
+      this.areaBend(f, f.x, f.z, f.slam)
+      this.spawnPulse(f.x, f.z, f.faction, 3 + f.slam.area, 0.5)
+      this.feel.addTrauma(0.35)
+      f.slam = null
+    }
     if (mv.dodged) {
       dropGuard(f.grd)
+      cancelCharge(f.strike)
       // A dodge cuts the combo short (a hit that has not landed is lost) and starts it over.
       cancelCombo(f.combo)
       f.swing = -1
@@ -1216,6 +1291,293 @@ export class Game {
     f.swing = comboActive(c) ? c.t : -1
   }
 
+  // ---------------- Bending ----------------
+
+  private bendMat(key: string, make: () => THREE.Material): THREE.Material {
+    let m = this.bendMats.get(key)
+    if (!m) {
+      m = make()
+      this.bendMats.set(key, m)
+    }
+    return m
+  }
+
+  // What a shot looks like, per element and move. Sizes follow the (charged) hit radius.
+  private bendLook(f: Fighter, m: BendMove): THREE.Object3D {
+    const r = m.radius
+    const add = (color: number, opacity: number) =>
+      this.bendMat(`b${color}-${opacity}`, () =>
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending }),
+      )
+    const g = new THREE.Group()
+    if (f.faction === 'fire') {
+      g.add(new THREE.Mesh(new THREE.SphereGeometry(r * 0.55, 12, 8), add(0xfff0b0, 1)))
+      g.add(new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), add(0xff5a14, 0.7)))
+      g.add(new THREE.Mesh(new THREE.SphereGeometry(r * 1.45, 12, 8), add(0xff2a00, 0.25)))
+    } else if (f.faction === 'water') {
+      const body = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), add(0x48b4ff, 0.75))
+      const core = new THREE.Mesh(new THREE.SphereGeometry(r * 0.5, 10, 8), add(0xe8f8ff, 0.9))
+      const stretch = m.pierce ? 5 : 2.2
+      body.scale.set(1, 1, stretch)
+      core.scale.set(1, 1, stretch)
+      g.add(body, core)
+    } else if (f.faction === 'earth') {
+      const rock = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(r, 0),
+        this.bendMat('rock', () => new THREE.MeshStandardMaterial({ color: 0x6e5a44, roughness: 0.95, flatShading: true })),
+      )
+      rock.castShadow = true
+      rock.scale.set(1, 0.85, 1.1)
+      g.add(rock)
+    } else {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(r, r * (m.pierce ? 0.06 : 0.14), 6, 22), add(0xeaf6ff, 0.55))
+      if (m.pierce) ring.scale.set(1.6, 0.25, 1)
+      g.add(ring)
+      g.add(new THREE.Mesh(new THREE.TorusGeometry(r * 0.65, r * 0.08, 6, 18), add(0xffffff, 0.35)))
+    }
+    return g
+  }
+
+  private castBend(f: Fighter, dir: BendDir, power: number): void {
+    const base = BENDS[f.faction][dir]
+    const m = charged(base, power)
+    const hero = f.role === 'player'
+    f.bendCd = m.cooldown * (hero ? 1 : 2.5)
+    f.cast = m.kind === 'wall' ? 'push' : f.faction === 'earth' && m.kind === 'projectile' ? 'throw' : 'shoot'
+    if (hero || Math.random() < 0.4) {
+      if (f.faction === 'fire') this.audio.cinderBurst()
+      else if (f.faction === 'water') this.audio.undertow()
+      else if (f.faction === 'earth') this.audio.bulwark()
+      else this.audio.gale()
+    }
+    const yaw = hero ? this.camYaw : f.yaw
+    if (hero) f.yaw = yaw
+    const fx = Math.sin(yaw)
+    const fz = Math.cos(yaw)
+    if (m.kind === 'projectile') {
+      let rock: THREE.Mesh | null = null
+      if (f.faction === 'earth' && m.windup > 0.2 && !m.ground) {
+        // Earth bending: a rock tears up out of the ground in front of you, then you throw it.
+        rock = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(m.radius, 0),
+          this.bendMat('rock', () => new THREE.MeshStandardMaterial({ color: 0x6e5a44, roughness: 0.95, flatShading: true })),
+        )
+        rock.castShadow = true
+        rock.position.set(f.x + fx * 1.2, -m.radius, f.z + fz * 1.2)
+        this.scene.add(rock)
+        this.fx.hit(f.x + fx * 1.2, 0.1, f.z + fz * 1.2, 0x8a6f52)
+      }
+      this.pendingBends.push({ f, move: m, dir, t: m.windup, yaw, rock })
+    } else if (m.kind === 'ring') {
+      this.areaBend(f, f.x, f.z, m)
+      this.spawnPulse(f.x, f.z, f.faction, 2 + m.area * 1.5, 0.45)
+      this.fx.cast(f.faction, f.x, f.z, yaw)
+      if (hero) this.feel.addTrauma(0.2)
+    } else if (m.kind === 'wall') {
+      this.castBulwark(f, fx, fz)
+    } else if (m.kind === 'escape') {
+      f.kx -= fx * m.launchBack
+      f.kz -= fz * m.launchBack
+      launchUp(f.mv, m.launchUp)
+      this.areaBend(f, f.x, f.z, m)
+      this.spawnPulse(f.x, f.z, f.faction, 3, 0.35)
+    } else if (m.kind === 'slam') {
+      f.mv.vy = -BEND_TUNING.slamSpeed
+      f.slam = m
+    }
+  }
+
+  private fireBend(p: PendingBend): void {
+    const { f, move: m } = p
+    if (!f.alive) {
+      p.rock?.removeFromParent()
+      return
+    }
+    const fx = Math.sin(p.yaw)
+    const fz = Math.cos(p.yaw)
+    const high = p.dir === 'air' && f.faction === 'earth' ? 2.5 : 0
+    for (let i = 0; i < m.count; i++) {
+      const fan = (i - (m.count - 1) / 2) * m.spread
+      const sx = p.rock && i === 0 ? p.rock.position.x : f.x + fx * 0.8
+      const sz = p.rock && i === 0 ? p.rock.position.z : f.z + fz * 0.8
+      const sy = p.rock && i === 0 ? p.rock.position.y : f.mv.y + 1.35 + high
+      const shot = launchShot(m, sx, sy, sz, p.yaw, fan)
+      // Thrown rocks fly with a little lift so they arc.
+      if (f.faction === 'earth' && m.gravity > 0 && p.dir !== 'air') shot.vy = 3
+      const mesh: THREE.Object3D = p.rock && i === 0 ? p.rock : this.bendLook(f, m)
+      if (!(p.rock && i === 0)) this.scene.add(mesh)
+      mesh.position.set(shot.x, shot.y, shot.z)
+      mesh.rotation.y = Math.atan2(shot.vx, shot.vz)
+      this.bendShots.push({ shot, move: m, owner: f, mesh, hit: new Set(), spin: 0 })
+    }
+  }
+
+  private updateBends(dt: number): void {
+    for (let i = this.pendingBends.length - 1; i >= 0; i--) {
+      const p = this.pendingBends[i]
+      p.t -= dt
+      if (p.rock) {
+        // The rock rises to chest height during the wind-up.
+        const u = 1 - Math.max(0, p.t) / Math.max(0.01, p.move.windup)
+        p.rock.position.y = -p.move.radius + (1.4 + p.move.radius) * u * (2 - u)
+        p.rock.rotation.x += dt * 3
+      }
+      if (p.t <= 0) {
+        this.pendingBends.splice(i, 1)
+        this.fireBend(p)
+      }
+    }
+    for (let i = this.bendShots.length - 1; i >= 0; i--) {
+      const b = this.bendShots[i]
+      const s = b.shot
+      stepShot(s, dt)
+      b.spin += dt
+      b.mesh.position.set(s.x, s.y, s.z)
+      if (b.owner.faction === 'earth') b.mesh.rotation.x += dt * (b.move.ground ? 9 : 5)
+      else if (b.owner.faction === 'air') b.mesh.rotation.z += dt * 14
+      else if (b.owner.faction === 'fire') b.mesh.scale.setScalar(1 + Math.sin(b.spin * 30) * 0.08)
+      if (s.alive) this.bendHits(b)
+      if (s.landed) this.bendImpact(b, s.x, s.z, null)
+      if (!s.alive) {
+        b.mesh.removeFromParent()
+        b.mesh.traverse((o: THREE.Object3D) => {
+          const mesh = o as THREE.Mesh
+          if (mesh.isMesh) mesh.geometry.dispose()
+        })
+        this.bendShots.splice(i, 1)
+      }
+    }
+  }
+
+  private bendHits(b: BendShot): void {
+    const s = b.shot
+    const m = b.move
+    const owner = b.owner
+    for (const other of this.fighters) {
+      if (!other.alive || other.faction === owner.faction || b.hit.has(other.id)) continue
+      const d = Math.hypot(other.x - s.x, other.z - s.z)
+      if (d > m.radius + other.radius || Math.abs(s.y - (other.mv.y + 1)) > 1.1 + m.radius) continue
+      b.hit.add(other.id)
+      this.bendHurt(owner, other, m, s)
+      if (!m.pierce) {
+        s.alive = false
+        this.bendImpact(b, s.x, s.z, other)
+        return
+      }
+    }
+    for (const st of this.structures) {
+      if (!st.alive || st.faction === owner.faction || s.y > 2.8) continue
+      if (Math.hypot(st.x - s.x, st.z - s.z) > m.radius + st.radius) continue
+      this.withDamage(owner, m.damage, () => this.hurtStructure(st, owner))
+      s.alive = false
+      this.bendImpact(b, s.x, s.z, null)
+      return
+    }
+    for (const id of ORDER) {
+      if (id === owner.faction || !this.coreState[id].alive) continue
+      const c = LAYOUTS[id]
+      if (Math.hypot(c.x - s.x, c.z - s.z) > m.radius + 1.7) continue
+      this.withDamage(owner, m.damage, () => this.hurtCore(id, owner))
+      s.alive = false
+      this.bendImpact(b, s.x, s.z, null)
+      return
+    }
+  }
+
+  // Explosions on impact (fireball, meteor, rock, ice spear), plus the hit flash.
+  private bendImpact(b: BendShot, x: number, z: number, direct: Fighter | null): void {
+    const m = b.move
+    this.fx.hit(x, Math.max(0.3, b.shot.y), z, ELEMENTS[b.owner.faction].accent)
+    if (m.blast <= 0) return
+    this.spawnPulse(x, z, b.owner.faction, 2 + m.blast * 1.5, 0.4)
+    for (const other of this.fighters) {
+      if (!other.alive || other === direct || other.faction === b.owner.faction) continue
+      if (Math.hypot(other.x - x, other.z - z) > m.blast + other.radius) continue
+      this.bendHurt(b.owner, other, { ...m, damage: m.damage * 0.6 }, { x, z })
+    }
+    if (b.owner.role === 'player') this.feel.addTrauma(0.15)
+  }
+
+  // Everyone of another side within the move's area around (x, z).
+  private areaBend(f: Fighter, x: number, z: number, m: BendMove): void {
+    for (const other of this.fighters) {
+      if (!other.alive || other.faction === f.faction) continue
+      if (Math.hypot(other.x - x, other.z - z) > m.area + other.radius) continue
+      this.bendHurt(f, other, m, { x, z })
+    }
+  }
+
+  private bendHurt(owner: Fighter, victim: Fighter, m: BendMove, from: { x: number; z: number }): void {
+    const strike = strikeFor(owner.faction, owner.damage * m.damage, false)
+    strike.knock = m.knock
+    strike.burn = m.burn > 0 ? strike.burn * m.burn : 0
+    strike.slow = m.slow > 0 ? Math.max(strike.slow, 2.3) * m.slow : 0
+    if (m.damage <= 0) return
+    this.hurtFighter(victim, owner, resist(victim.faction, strike), from)
+    if (owner.role === 'player') this.commandAllies({ kind: 'unit', id: victim.id })
+  }
+
+  // Structures and cores read the attacker's damage; scale it for one bending hit.
+  private withDamage(f: Fighter, mult: number, fn: () => void): void {
+    const base = f.damage
+    f.damage = base * mult
+    fn()
+    f.damage = base
+  }
+
+  private botBend(f: Fighter, dt: number): void {
+    f.bendThinkT -= dt
+    if (f.bendThinkT > 0 || f.bendCd > 0 || !f.mv.grounded) return
+    f.bendThinkT = 0.6
+    let target: Fighter | null = null
+    let best = 15
+    for (const other of this.fighters) {
+      if (!other.alive || other.faction === f.faction) continue
+      const d = Math.hypot(other.x - f.x, other.z - f.z)
+      if (d < best) {
+        best = d
+        target = other
+      }
+    }
+    if (!target) return
+    const choice = botBendChoice(best, Math.random(), false)
+    if (!choice) return
+    // Earth soldiers do not raise walls; they throw instead.
+    const dir = f.faction === 'earth' && choice.dir === 'back' ? 'neutral' : choice.dir
+    f.yaw = Math.atan2(target.x - f.x, target.z - f.z)
+    this.castBend(f, dir, choice.power)
+  }
+
+  private updateChargeOrb(player: Fighter | undefined): void {
+    const on = !!player && player.alive && player.strike.charging
+    if (!on) {
+      if (this.chargeOrb) this.chargeOrb.visible = false
+      return
+    }
+    if (!this.chargeOrb) {
+      this.chargeOrb = new THREE.Mesh(
+        new THREE.SphereGeometry(0.2, 14, 10),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending }),
+      )
+      this.scene.add(this.chargeOrb)
+    }
+    const p = player!
+    const u = Math.min(1, Math.max(0, (p.strike.heldT - BEND_TUNING.tapMax) / BEND_TUNING.chargeFull))
+    const orb = this.chargeOrb
+    orb.visible = true
+    ;(orb.material as THREE.MeshBasicMaterial).color.setHex(ELEMENTS[p.faction].accent)
+    orb.scale.setScalar(0.6 + 1.4 * u + Math.sin(performance.now() / 60) * 0.06 * (1 + u))
+    orb.position.set(p.x + Math.sin(p.yaw) * 0.55, p.mv.y + 1.25, p.z + Math.cos(p.yaw) * 0.55)
+  }
+
+  private clearBends(): void {
+    for (const b of this.bendShots) b.mesh.removeFromParent()
+    for (const p of this.pendingBends) p.rock?.removeFromParent()
+    this.bendShots = []
+    this.pendingBends = []
+    if (this.chargeOrb) this.chargeOrb.visible = false
+  }
+
   // Feed a motion-captured captain the game's own state; captain.ts picks the animation.
   private animateCaptain(f: Fighter, dt: number): void {
     const anim = f.figure.anim
@@ -1260,7 +1622,10 @@ export class Game {
     s.landed = mv.landed
     s.heavyLanding = mv.landImpact >= 1
     s.dodged = mv.dodged
+    s.charging = f.strike.charging
+    s.cast = f.cast
     anim.animator.update(dt, s)
+    f.cast = ''
   }
 
   // Air / landing shapes and roll angle for one fighter's figure this frame.
@@ -1336,6 +1701,9 @@ export class Game {
     resetGuard(f.grd)
     f.stunT = 0
     resetCombo(f.combo)
+    f.strike = makeStrikeButton()
+    f.bendCd = 0
+    f.slam = null
     this.camYaw = f.yaw
     this.hint('You are back at the core.')
     this.hintT = 2.5
@@ -2306,6 +2674,7 @@ export class Game {
       if (fig.ring) fig.ring.rotation.z = time * 0.6
     }
 
+    this.updateChargeOrb(player)
     const slashHit = player && player.alive && comboActive(player.combo) ? COMBOS[player.faction][player.combo.step] : null
     const slashAge = slashHit && player ? player.combo.t - (slashHit.hitAt - 0.06) : -1
     if (player && slashHit && slashAge >= 0 && slashAge <= 0.26) {
@@ -2530,6 +2899,17 @@ export class Game {
         },
         get ore() {
           return self.ore
+        },
+        bendInfo() {
+          const p = self.player()
+          return {
+            shots: self.bendShots.map((b) => ({ name: b.move.name, x: b.shot.x, y: b.shot.y, z: b.shot.z })),
+            pending: self.pendingBends.map((b) => ({ name: b.move.name, t: b.t, rockY: b.rock?.position.y ?? null })),
+            charging: p?.strike.charging ?? false,
+            heldT: p?.strike.heldT ?? 0,
+            cd: p?.bendCd ?? 0,
+            player: p ? { x: p.x, z: p.z, yaw: p.yaw } : null,
+          }
         },
         skipIntro() {
           self.introT = 100

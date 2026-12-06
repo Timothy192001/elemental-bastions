@@ -5,10 +5,11 @@ import sys, json, struct, numpy as np
 sys.path.insert(0, sys.argv[1]); from gltf import GLB, world_mats, quat_mat
 SAM, U1, U2, OUT, REPORT = sys.argv[2:7]
 CLIPS1 = ['Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop', 'Jump_Start', 'Jump_Loop', 'Jump_Land', 'Roll',
-          'Sword_Idle', 'Sword_Attack', 'Hit_Chest', 'Hit_Head', 'Death01']
+          'Sword_Idle', 'Sword_Attack', 'Hit_Chest', 'Hit_Head', 'Death01',
+          'Spell_Simple_Enter', 'Spell_Simple_Idle_Loop', 'Spell_Simple_Shoot', 'Punch_Cross']
 CLIPS2 = ['Sword_Block', 'Sword_Dash', 'Sword_Regular_A', 'Sword_Regular_A_Rec', 'Sword_Regular_B', 'Sword_Regular_B_Rec',
           'Sword_Regular_C', 'Sword_Regular_Combo', 'Sword_Heavy_Combo', 'Hit_Knockback', 'NinjaJump_Start',
-          'NinjaJump_Idle_Loop', 'NinjaJump_Land', 'Melee_Hook']
+          'NinjaJump_Idle_Loop', 'NinjaJump_Land', 'Melee_Hook', 'OverhandThrow']
 report = {}
 
 def mat_quat(m):

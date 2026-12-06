@@ -14,6 +14,15 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-05 (night) — Everyone on the new bodies; element bending.**
+  - All soldiers now wear their element's rigged, motion-captured samurai (0.94 scale); animation updates at full rate near the camera, 30 Hz mid-range and 12 Hz far. Bot sword swings play their element's first cut. 60 fps on Tim's Mac (high tier).
+  - **Bending** (Tim's design): tap Strike = sword combo as before (taps now; a tap is buffered 0.3 s so early taps still chain); **hold Strike to charge** (0.6x to 1.6x power over 1 s, a glowing orb in the hand, 40% move speed slow), **let go to bend**. Direction held on release picks the move; in the air gives the air move. Moves per element are in `BENDS` (`src/game/bend.ts`): Fire fireball / fan of 3 / ring of flame / meteor; Water blast / piercing jet / tidal wave / ice spear; Earth rock torn from the ground and thrown / rolling boulder / stone wall (reuses `castBulwark`) / rock drop; Air blast / wind blade / escape gust / air slam. The existing Arts (E / right-click) are unchanged.
+  - Hits go through `hurtFighter` with the shot as the source, so block and parry work against bending too. Shots also damage enemy structures and cores. Blasts (fireball, meteor, rock, ice spear) splash 60% damage around the impact.
+  - Bots bend (`botBendChoice`): soldiers check every 0.6 s, bend at 5 to 14 m (back move when closer than 3.2 m), with 2.5x the player's cooldown. Earth soldiers throw instead of raising walls.
+  - Animation: new clips in `captain_anims.glb` (Spell_Simple_*, OverhandThrow, Punch_Cross): charging holds a spell stance, release plays a thrust, Earth throws overhand, the wall is a shove.
+  - Test hook: `bendInfo()` (live shots, pending wind-ups, charge state).
+  - Checked: real `npx tsc --noEmit` clean, `npm test` green (10 files), and in the browser: fireball, Earth rock lift and throw, Water jet and tidal wave, Air blast and escape gust; no errors. Not checked yet: the other moves in motion, phone frame rate with everyone rigged, `npm run build`.
+
 - **2026-12-05 (late) — Realism, phase 1 prototype: real skeleton + motion capture for the player's captain.** Tim chose: stay in the browser (not Unity), Ghost of Tsushima-style look, no Adobe account (so no Mixamo).
   - **Also fixed:** strafing and mouse/finger look were mirrored (moving right went left). Checked in the browser.
   - Animations: Quaternius Universal Animation Library 1 + 2 (CC0; downloaded with Tim's OK, zips in his Downloads). 27 clips in `public/models/rigged/captain_anims.glb` (4.1 MB, ~1.5 MB gzipped), shared by all four captains.
