@@ -373,6 +373,25 @@ export class FxBus {
     }
   }
 
+  /** One bend-flight trail particle at a world position: jet flame, wind wake, spray or dust. */
+  trail(kind: ElementId, x: number, y: number, z: number, vx: number, vy: number, vz: number): void {
+    this.groundY = 0
+    const r = () => Math.random() - 0.5
+    const ph = Math.random() * 6.28
+    if (kind === 'fire') {
+      const flash = Math.random() < 0.7
+      this.spawnOne(flash ? MODE_FIRE_FLASH : MODE_FIRE_EMBER, x, y, z, vx + r(), vy + r(), vz + r(),
+        flash ? 0.14 + Math.random() * 0.12 : 0.4, flash ? 18 + Math.random() * 14 : 9, Math.random() < 0.35 ? 0xfff0b0 : 0xff6418, ph)
+    } else if (kind === 'air') {
+      const l = Math.hypot(vx, vz) || 1
+      this.spawnOne(MODE_AIR_STREAK, x, y, z, vx, vy, vz, 0.32 + Math.random() * 0.2, 9 + Math.random() * 6, 0xeef8ff, ph, vx / l, vz / l)
+    } else if (kind === 'water') {
+      this.spawnOne(MODE_WATER_UP, x, y, z, vx + r() * 2, vy, vz + r() * 2, 0.5, 9 + Math.random() * 6, Math.random() < 0.5 ? 0xd8f2ff : 0x58b8ff, ph)
+    } else {
+      this.spawnOne(MODE_EARTH_DUST, x, y, z, vx + r(), vy, vz + r(), 0.6 + Math.random() * 0.3, 22 + Math.random() * 12, 0x9a8064, ph)
+    }
+  }
+
   hit(x: number, y: number, z: number, color: number): void {
     this.groundY = 0
     const count = 9

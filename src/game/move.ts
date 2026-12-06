@@ -43,7 +43,48 @@ export const MOVE = {
   airDashDistance: 3.4,
   // Time after a dodge or air dash ends before the next one.
   dodgeCooldown: 0.45,
+  // Bend-flight: hold Jump this long while in the air to start flying; the meter must have at
+  // least flightMin left to start; it refills at flightRegen per second while on the ground.
+  flightHold: 0.2,
+  flightMin: 0.2,
+  flightRegen: 0.55,
 } as const
+
+// ---- Bend-flight (Avatar style): each element "flies" its own way ----
+//
+// Hold Jump in the air (or press it with no double jump left) to fly while the meter lasts.
+// Let go, run dry, dodge or land, and you fall normally. Vertical control is one rule for all:
+// vy moves toward min(climb, max(sink, (ceiling - y) * 3)), so a high ceiling climbs, a ceiling of 0
+// glides down at `sink`, and a low ceiling skims the ground.
+export type FlightKind = 'jet' | 'glide' | 'spout' | 'surf'
+
+export interface FlightProfile {
+  kind: FlightKind
+  // Seconds of flight on a full meter.
+  duration: number
+  // Horizontal top speed (m/s) and how fast you reach it (m/s²).
+  speed: number
+  accel: number
+  // Upward kick when flight starts (vy is raised to at least this).
+  lift: number
+  // Highest climb speed, lowest sink speed (negative), target height above the ground, and how
+  // fast vy follows its target (m/s²).
+  climb: number
+  sink: number
+  ceiling: number
+  vyAccel: number
+}
+
+export const FLIGHT: Record<'fire' | 'water' | 'earth' | 'air', FlightProfile> = {
+  // Fire: jets from hands and feet. Climbs hard and fast, short fuel.
+  fire: { kind: 'jet', duration: 2.2, speed: 12, accel: 28, lift: 6, climb: 6.5, sink: -3, ceiling: 7, vyAccel: 30 },
+  // Air: glider. An updraft throws you up as it opens, then it barely sinks; fastest and longest.
+  air: { kind: 'glide', duration: 5, speed: 13, accel: 18, lift: 9, climb: 0, sink: -1.2, ceiling: 0, vyAccel: 14 },
+  // Water: a water spout rises under you and carries you at hover height.
+  water: { kind: 'spout', duration: 3.2, speed: 8.5, accel: 20, lift: 5, climb: 5, sink: -3, ceiling: 4.5, vyAccel: 16 },
+  // Earth: rides a floating slab of rock, skimming the ground; the start throws you up off a pillar.
+  earth: { kind: 'surf', duration: 3, speed: 10.5, accel: 22, lift: 9, climb: 3, sink: -5, ceiling: 1.1, vyAccel: 12 },
+}
 
 export interface MoveState {
   // Height above the ground and vertical speed (positive is up).
@@ -66,11 +107,18 @@ export interface MoveState {
   dodgeDirZ: number
   dodgeCd: number
   airDashUsed: boolean
+  // Bend-flight: flying now, the meter (0..1), seconds flying, seconds Jump has been held in the air.
+  flying: boolean
+  flightMeter: number
+  flightT: number
+  jumpHoldT: number
   // One-tick events for sound, effects and animation. Cleared at the start of every stepMove.
   jumped: boolean
   doubleJumped: boolean
   landed: boolean
   dodged: boolean
+  flightStarted: boolean
+  flightEnded: boolean
 }
 
 export interface MoveIntent {
@@ -83,6 +131,9 @@ export interface MoveIntent {
   // Facing direction, used for a backstep when dodging with the stick centred.
   faceX: number
   faceZ: number
+  // Jump is held down right now (for bend-flight), and this fighter's flight (none = cannot fly).
+  jumpHeld?: boolean
+  flight?: FlightProfile | null
 }
 
 export function makeMoveState(): MoveState {
@@ -103,10 +154,16 @@ export function makeMoveState(): MoveState {
     dodgeDirZ: 1,
     dodgeCd: 0,
     airDashUsed: false,
+    flying: false,
+    flightMeter: 1,
+    flightT: 0,
+    jumpHoldT: 0,
     jumped: false,
     doubleJumped: false,
     landed: false,
     dodged: false,
+    flightStarted: false,
+    flightEnded: false,
   }
 }
 
@@ -173,6 +230,7 @@ function startDodge(s: MoveState, it: MoveIntent): void {
   s.dodgeAir = !s.grounded
   s.dodged = true
   s.landT = 0
+  if (s.flying) endFlight(s)
   if (s.dodgeAir) {
     s.airDashUsed = true
     s.vy = 0
@@ -190,12 +248,31 @@ function endDodge(s: MoveState): void {
   s.dodgeCd = MOVE.dodgeCooldown
 }
 
+function endFlight(s: MoveState): void {
+  s.flying = false
+  s.flightEnded = true
+  s.jumpHoldT = 0
+}
+
+/** Stop flying now (an air slam dives out of flight, a stagger knocks you out of it). */
+export function stopFlight(s: MoveState): void {
+  if (s.flying) endFlight(s)
+}
+
+/** Seconds of flight left on the meter (0 if this fighter cannot fly). */
+export function flightLeft(s: MoveState, f: FlightProfile | null | undefined): number {
+  return f ? s.flightMeter * f.duration : 0
+}
+
 export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
   s.jumped = false
   s.doubleJumped = false
   s.landed = false
   s.dodged = false
+  s.flightStarted = false
+  s.flightEnded = false
   if (dt <= 0) return
+  const fl = it.flight ?? null
 
   s.dodgeCd = Math.max(0, s.dodgeCd - dt)
   s.coyoteT = Math.max(0, s.coyoteT - dt)
@@ -221,8 +298,34 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
     }
   }
 
+  // Bend-flight: start on a long hold in the air, or a press with no double jump left.
+  const held = !!it.jumpHeld
+  if (fl && !s.grounded && held) s.jumpHoldT += dt
+  else s.jumpHoldT = 0
+  if (s.flying) {
+    s.flightT += dt
+    s.flightMeter = Math.max(0, s.flightMeter - dt / fl!.duration)
+    if (!fl || !held || s.flightMeter <= 0 || s.grounded) endFlight(s)
+  } else if (fl && !s.grounded && s.dodgeT < 0 && s.flightMeter >= MOVE.flightMin) {
+    const pressedSpent = it.jump && !s.jumped && !s.doubleJumped && s.airJumpsUsed >= MOVE.airJumps
+    if (s.jumpHoldT >= MOVE.flightHold || pressedSpent) {
+      s.flying = true
+      s.flightStarted = true
+      s.flightT = 0
+      s.bufferT = 0
+      s.vy = Math.max(s.vy, fl.lift)
+    }
+  }
+  if (s.grounded && !s.flying) s.flightMeter = Math.min(1, s.flightMeter + MOVE.flightRegen * dt)
+
   // Horizontal motion.
-  if (s.dodgeT >= 0) {
+  if (s.flying && fl) {
+    const len = Math.hypot(it.wantX, it.wantZ)
+    const k = len > 0.1 ? (fl.speed * Math.min(1, len / 3)) / len : 0
+    const a = fl.accel * dt
+    s.vx = approach(s.vx, it.wantX * k, a)
+    s.vz = approach(s.vz, it.wantZ * k, a)
+  } else if (s.dodgeT >= 0) {
     const dur = s.dodgeAir ? MOVE.airDashTime : MOVE.dodgeTime
     const dist = s.dodgeAir ? MOVE.airDashDistance : MOVE.dodgeDistance
     const t0 = s.dodgeT
@@ -244,8 +347,13 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
   // Vertical motion.
   const airDashing = s.dodgeT >= 0 && s.dodgeAir
   if (!s.grounded && !airDashing) {
-    const g = s.vy > 0 ? MOVE.gravity : MOVE.fallGravity
-    s.vy = Math.max(-MOVE.maxFall, s.vy - g * dt)
+    if (s.flying && fl) {
+      const target = Math.min(fl.climb, Math.max(fl.sink, (fl.ceiling - s.y) * 3))
+      s.vy = approach(s.vy, target, fl.vyAccel * dt)
+    } else {
+      const g = s.vy > 0 ? MOVE.gravity : MOVE.fallGravity
+      s.vy = Math.max(-MOVE.maxFall, s.vy - g * dt)
+    }
     s.y += s.vy * dt
     if (s.y <= 0) {
       const fall = -s.vy
@@ -255,6 +363,7 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
       s.airJumpsUsed = 0
       s.airDashUsed = false
       s.landed = true
+      if (s.flying) endFlight(s)
       const impact = Math.min(1, Math.max(0, fall / MOVE.hardLandSpeed))
       s.landImpact = impact
       s.landT = impact >= 1 ? MOVE.heavyLandTime : MOVE.landTime * impact

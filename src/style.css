@@ -219,6 +219,8 @@ h1 { font-size: 46px; line-height: 0.95; }
 .vigor span, .ore span, .art span { width: 42px; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--gold); }
 .art span { width: 92px; letter-spacing: 0.04em; text-transform: none; }
 #artfill { display: block; height: 100%; width: 100%; background: #f0d48a; }
+#flightfill { display: block; height: 100%; width: 100%; background: #8fd0ff; transition: width 0.08s linear; }
+#flightfill.flying { background: #e8f6ff; box-shadow: 0 0 8px #8fd0ff; }
 #hptext, #ore { font-variant-numeric: tabular-nums; }
 #trait { margin: 0; font-size: 13px; color: #ead9b4; }
 #buildbar {

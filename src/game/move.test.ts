@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import {
+  FLIGHT,
   MOVE,
+  flightLeft,
   type MoveIntent,
   type MoveState,
   isDodging,
@@ -273,6 +275,86 @@ function rollDistance(dt: number, over: Partial<MoveIntent>): { x: number; z: nu
   stepMove(s, intent({ jump: true, wantX: 5 }), DT)
   resetMove(s)
   assert.deepEqual(s, makeMoveState(), 'reset returns to standing')
+}
+
+// --- Bend-flight ---
+// Jump, hold, and fly with the given element; returns the state after `secs` of holding.
+function fly(el: keyof typeof FLIGHT, secs: number, want = { wantX: 0, wantZ: 0 }): { s: MoveState; peak: number } {
+  const s = makeMoveState()
+  const f = FLIGHT[el]
+  stepMove(s, intent({ jump: true, jumpHeld: true, flight: f, ...want }), DT)
+  let peak = 0
+  for (let t = 0; t < secs; t += DT) {
+    stepMove(s, intent({ jumpHeld: true, flight: f, ...want }), DT)
+    peak = Math.max(peak, s.y)
+  }
+  return { s, peak }
+}
+
+{
+  // A tap is still a normal jump: no flight without holding.
+  const s = makeMoveState()
+  stepMove(s, intent({ jump: true, jumpHeld: true, flight: FLIGHT.fire }), DT)
+  const { peak } = flight(s, DT, () => ({ flight: FLIGHT.fire }))
+  assert.ok(peak < 1.5, 'tap jump does not fly')
+  // No flight profile (bots): holding does nothing extra.
+  const b = makeMoveState()
+  stepMove(b, intent({ jump: true, jumpHeld: true }), DT)
+  for (let i = 0; i < 60; i++) stepMove(b, intent({ jumpHeld: true }), DT)
+  assert.ok(!b.flying, 'no profile, no flight')
+}
+
+{
+  const { s, peak } = fly('fire', 1.6)
+  assert.ok(s.flying, 'fire is still flying after 1.6 s')
+  assert.ok(peak > 5 && peak < 7.5, `fire jets climb toward ~7 m (got ${peak.toFixed(2)})`)
+  const { s: s2 } = fly('fire', 3)
+  assert.ok(!s2.flying && s2.flightMeter < 0.1, 'fire fuel runs out (~2.2 s)')
+}
+
+{
+  const { s, peak } = fly('air', 2.5, { wantX: 0, wantZ: 6 })
+  assert.ok(s.flying, 'air glide lasts')
+  assert.ok(peak > 2 && peak < 4.5, `glide rides an updraft but does not keep climbing (got ${peak.toFixed(2)})`)
+  assert.ok(s.vz > 11, `glide is fast (got ${s.vz.toFixed(1)})`)
+  assert.ok(s.vy < 0 && s.vy > -2, `glide sinks slowly (vy ${s.vy.toFixed(2)})`)
+}
+
+{
+  const { s } = fly('water', 2.4)
+  assert.ok(s.flying && Math.abs(s.y - FLIGHT.water.ceiling) < 0.6, `water spout hovers near ${FLIGHT.water.ceiling} m (got ${s.y.toFixed(2)})`)
+  const { s: e } = fly('earth', 2.2, { wantX: 6, wantZ: 0 })
+  assert.ok(e.flying && Math.abs(e.y - FLIGHT.earth.ceiling) < 0.5, `earth surfs low (got ${e.y.toFixed(2)})`)
+  assert.ok(e.vx > 9, 'earth surf is quick')
+}
+
+{
+  // Letting go drops you; landing refills the meter over time; a press with no double jump left re-flies.
+  const { s } = fly('water', 1)
+  const used = s.flightMeter
+  stepMove(s, intent({ flight: FLIGHT.water }), DT)
+  assert.ok(!s.flying && s.flightEnded, 'release ends flight')
+  flight(s, DT, () => ({ flight: FLIGHT.water }))
+  assert.ok(s.grounded, 'falls back to the ground')
+  for (let i = 0; i < 30; i++) stepMove(s, intent({ flight: FLIGHT.water }), DT)
+  assert.ok(s.flightMeter > used, 'meter refills on the ground')
+  for (let i = 0; i < 240; i++) stepMove(s, intent({ flight: FLIGHT.water }), DT)
+  assert.equal(s.flightMeter, 1, 'meter refills fully')
+  assert.ok(Math.abs(flightLeft(s, FLIGHT.water) - FLIGHT.water.duration) < 1e-9, 'flightLeft in seconds')
+
+  // Jump, double jump, then a third press flies straight away.
+  const t = makeMoveState()
+  const f = FLIGHT.air
+  stepMove(t, intent({ jump: true, jumpHeld: true, flight: f }), DT)
+  stepMove(t, intent({ flight: f }), DT)
+  stepMove(t, intent({ jump: true, jumpHeld: true, flight: f }), DT)
+  assert.ok(t.doubleJumped && !t.flying, 'second press is the double jump')
+  stepMove(t, intent({ flight: f }), DT)
+  stepMove(t, intent({ jump: true, jumpHeld: true, flight: f }), DT)
+  assert.ok(t.flying && t.flightStarted, 'third press flies')
+  // A dodge in flight ends it (air dash).
+  stepMove(t, intent({ dodge: true, jumpHeld: true, flight: f, wantX: 5 }), DT)
+  assert.ok(!t.flying && t.dodged, 'air dash cancels flight')
 }
 
 console.log('move tests passed')

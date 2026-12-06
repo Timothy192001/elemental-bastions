@@ -52,6 +52,7 @@ import {
   type FigureRoll,
 } from './samurai.ts'
 import {
+  FLIGHT,
   MOVE,
   isDodging,
   isInvulnerable,
@@ -59,6 +60,7 @@ import {
   makeMoveState,
   resetMove,
   stepMove,
+  stopFlight,
   type MoveIntent,
   type MoveState,
 } from './move.ts'
@@ -171,7 +173,12 @@ interface Fighter {
   bendCd: number
   slam: BendMove | null
   bendThinkT: number
-  cast: '' | 'shoot' | 'throw' | 'push'
+  // One-tick karate kata for the animator ('' = none) and seconds until its bend fires.
+  cast: string
+  castLead: number
+  // Animation only: banking into turns (radians), and last frame's facing to measure the turn.
+  bank: number
+  prevYaw: number
 }
 
 interface BendShot {
@@ -260,6 +267,21 @@ type Phase = 'menu' | 'intro' | 'play' | 'ending' | 'ended'
 const SWING = 0.46
 // A double jump is a front flip that takes this long.
 const FLIP_TIME = 0.42
+
+// Bending is karate: which kata (tools/rigging/kata.py) throws each element's bend.
+const KATA: Record<ElementId, Record<BendDir, string>> = {
+  fire: { neutral: 'Kata_Punch', forward: 'Kata_FrontKick', back: 'Kata_SpinKick', air: 'Kata_FlyKick' },
+  water: { neutral: 'Kata_Palm', forward: 'Kata_Punch', back: 'Kata_SpinKick', air: 'Kata_FlyKick' },
+  earth: { neutral: 'Kata_StompPunch', forward: 'Kata_FrontKick', back: 'Kata_Palm', air: 'Kata_FlyKick' },
+  air: { neutral: 'Kata_Palm', forward: 'Kata_FrontKick', back: 'Kata_SpinKick', air: 'Kata_FlyKick' },
+}
+
+// Bend-flight look: per-frame trail particles per emitter, and the earth launch pillar's life.
+const TRAIL_RATE = 38
+const FLIGHT_NAME: Record<ElementId, string> = { fire: 'Fire jets', water: 'Water spout', earth: 'Rock ride', air: 'Glide' }
+// The rock slab tilts with the rider's bank.
+const bankRock = (bank: number): number => -bank * 0.8
+const PILLAR_LIFE = 1.4
 
 // How the slash trail sits for each kind of cut: tilt about x, roll about z, mirror, height.
 const SLASH_LOOK: Record<ComboHit['kind'], { tilt: number; roll: number; flip: number; y: number }> = {
@@ -379,6 +401,16 @@ export class Game {
   private pendingBends: PendingBend[] = []
   private tapBuf = 0
   private chargeOrb: THREE.Mesh | null = null
+  // Bend-flight props for the player: fire jet flames, water spout, earth slab, launch pillars.
+  private flyProps: {
+    flames: THREE.Mesh[]
+    spout: THREE.Mesh
+    slab: THREE.Mesh
+    bones: THREE.Object3D[]
+    owner: Fighter | null
+  } | null = null
+  private pillars: { mesh: THREE.Mesh; t: number; h: number }[] = []
+  private trailAcc = 0
   private bendMats = new Map<string, THREE.Material>()
   private idleIntent: MoveIntent = { wantX: 0, wantZ: 0, jump: false, dodge: false, faceX: 0, faceZ: 1 }
 
@@ -989,6 +1021,9 @@ export class Game {
       slam: null,
       bendThinkT: Math.random() * 0.6,
       cast: '',
+      castLead: 0.1,
+      bank: 0,
+      prevYaw: yaw,
     }
     fig.root.position.set(fighter.x, heightAt(fighter.x, fighter.z), fighter.z)
     fig.root.rotation.y = yaw
@@ -1121,6 +1156,10 @@ export class Game {
         it.wantZ = (fz * forward + rz * strafe) * speed
         it.jump = this.edge.jump && !stunned
         it.dodge = this.edge.dodge && !stunned
+        // Hold Jump in the air to bend-fly (each element its own way, move.ts FLIGHT).
+        it.jumpHeld = this.input.jumpHeld && !stunned
+        it.flight = FLIGHT[f.faction]
+        if (stunned) stopFlight(f.mv)
         it.faceX = Math.sin(f.yaw)
         it.faceZ = Math.cos(f.yaw)
         // Edges are one press each; the sim can tick more than once per frame.
@@ -1247,6 +1286,7 @@ export class Game {
       f.flipT = -1
       this.audio.dodge()
     }
+    if (mv.flightStarted) this.startFlightFx(f)
     if (mv.jumped) this.audio.jump()
     if (mv.doubleJumped) {
       this.audio.jump()
@@ -1344,7 +1384,8 @@ export class Game {
     const m = charged(base, power)
     const hero = f.role === 'player'
     f.bendCd = m.cooldown * (hero ? 1 : 2.5)
-    f.cast = m.kind === 'wall' ? 'push' : f.faction === 'earth' && m.kind === 'projectile' ? 'throw' : 'shoot'
+    f.cast = KATA[f.faction][dir]
+    f.castLead = m.kind === 'projectile' ? m.windup : 0.05
     if (hero || Math.random() < 0.4) {
       if (f.faction === 'fire') this.audio.cinderBurst()
       else if (f.faction === 'water') this.audio.undertow()
@@ -1383,6 +1424,7 @@ export class Game {
       this.areaBend(f, f.x, f.z, m)
       this.spawnPulse(f.x, f.z, f.faction, 3, 0.35)
     } else if (m.kind === 'slam') {
+      stopFlight(f.mv)
       f.mv.vy = -BEND_TUNING.slamSpeed
       f.slam = m
     }
@@ -1577,6 +1619,166 @@ export class Game {
     this.bendShots = []
     this.pendingBends = []
     if (this.chargeOrb) this.chargeOrb.visible = false
+    for (const p of this.pillars) p.mesh.removeFromParent()
+    this.pillars = []
+  }
+
+  // ---------------- Bend-flight look ----------------
+
+  private ensureFlyProps(f: Fighter): NonNullable<typeof this.flyProps> {
+    if (this.flyProps && this.flyProps.owner === f) return this.flyProps
+    if (this.flyProps) {
+      for (const m of [...this.flyProps.flames, this.flyProps.spout, this.flyProps.slab]) m.removeFromParent()
+    }
+    const add = (color: number, opacity: number) =>
+      this.bendMat(`b${color}-${opacity}`, () =>
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending }),
+      )
+    // Fire: a cone of flame per hand and foot, tip pointing away along the thrust.
+    const flameGeo = new THREE.ConeGeometry(0.11, 0.75, 10, 1, true)
+    flameGeo.translate(0, 0.375, 0) // wide base at the hand / foot, tip along +y (then turned to the thrust)
+    const flames: THREE.Mesh[] = []
+    for (let i = 0; i < 4; i++) {
+      const outer = new THREE.Mesh(flameGeo, add(0xff5a14, 0.75))
+      const inner = new THREE.Mesh(flameGeo, add(0xfff0b0, 0.9))
+      inner.scale.set(0.5, 0.6, 0.5)
+      outer.add(inner)
+      outer.visible = false
+      this.scene.add(outer)
+      flames.push(outer)
+    }
+    // Water: a column of water from the ground up to the feet (unit height, scaled each frame).
+    const spoutGeo = new THREE.CylinderGeometry(0.42, 0.85, 1, 18, 6, true)
+    spoutGeo.translate(0, 0.5, 0)
+    const spout = new THREE.Mesh(
+      spoutGeo,
+      this.bendMat('spout', () =>
+        new THREE.MeshStandardMaterial({
+          color: 0x2f8fd8,
+          emissive: 0x0a3a66,
+          transparent: true,
+          opacity: 0.72,
+          roughness: 0.08,
+          metalness: 0.1,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      ),
+    )
+    spout.visible = false
+    this.scene.add(spout)
+    // Earth: a slab of rock to ride, long along the direction of travel.
+    const slab = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(0.7, 0),
+      this.bendMat('rock', () => new THREE.MeshStandardMaterial({ color: 0x6e5a44, roughness: 0.95, flatShading: true })),
+    )
+    slab.scale.set(0.75, 0.28, 1.35)
+    slab.castShadow = true
+    slab.visible = false
+    this.scene.add(slab)
+    const bones: THREE.Object3D[] = []
+    const root = f.figure.anim?.root
+    for (const n of ['hand_l', 'hand_r', 'foot_l', 'foot_r']) {
+      const b = root?.getObjectByName(n)
+      if (b) bones.push(b)
+    }
+    this.flyProps = { flames, spout, slab, bones, owner: f }
+    return this.flyProps
+  }
+
+  private startFlightFx(f: Fighter): void {
+    const kind = FLIGHT[f.faction].kind
+    const g = heightAt(f.x, f.z)
+    if (kind === 'jet') this.audio.cinderBurst()
+    else if (kind === 'glide') this.audio.gale()
+    else if (kind === 'spout') this.audio.undertow()
+    else this.audio.bulwark()
+    this.fx.cast(f.faction, f.x, f.z, f.yaw)
+    this.feel.addTrauma(kind === 'surf' ? 0.25 : 0.12)
+    if (kind === 'surf') {
+      // Earth launch: a stone pillar punches up under your feet and throws you into the air.
+      const mesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.55, 0.75, 1, 6),
+        this.bendMat('rock', () => new THREE.MeshStandardMaterial({ color: 0x6e5a44, roughness: 0.95, flatShading: true })),
+      )
+      mesh.castShadow = true
+      mesh.position.set(f.x, g, f.z)
+      mesh.scale.y = 0.01
+      this.scene.add(mesh)
+      this.pillars.push({ mesh, t: 0, h: Math.max(1.2, f.mv.y + 0.9) })
+    }
+  }
+
+  private updateFlightFx(p: Fighter | undefined, dt: number): void {
+    // Launch pillars: shoot up fast, stand, then sink back into the ground.
+    for (let i = this.pillars.length - 1; i >= 0; i--) {
+      const pl = this.pillars[i]
+      pl.t += dt
+      const up = Math.min(1, pl.t / 0.12)
+      const down = Math.max(0, (pl.t - PILLAR_LIFE + 0.4) / 0.4)
+      const h = pl.h * Math.max(0.01, up * (1 - down))
+      pl.mesh.scale.y = h
+      pl.mesh.position.y = heightAt(pl.mesh.position.x, pl.mesh.position.z) - 0.05 + h / 2
+      if (pl.t >= PILLAR_LIFE) {
+        pl.mesh.removeFromParent()
+        this.pillars.splice(i, 1)
+      }
+    }
+    if (!p || !p.figure.anim) return
+    const props = this.ensureFlyProps(p)
+    const kind = p.alive && p.mv.flying ? FLIGHT[p.faction].kind : ''
+    const g = heightAt(p.x, p.z)
+    const footY = g + p.mv.y
+    const t = performance.now() / 1000
+    for (const fl of props.flames) fl.visible = kind === 'jet'
+    props.spout.visible = kind === 'spout'
+    props.slab.visible = kind === 'surf'
+    if (!kind || dt <= 0) return
+    this.trailAcc += dt * TRAIL_RATE
+    const n = Math.floor(this.trailAcc)
+    this.trailAcc -= n
+    const vx = p.mv.vx
+    const vz = p.mv.vz
+    const tmp = new THREE.Vector3()
+    if (kind === 'jet') {
+      // Thrust goes down and back: flames point that way from each hand and foot.
+      const dir = new THREE.Vector3(-vx * 0.06, -1, -vz * 0.06).normalize()
+      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir)
+      props.bones.forEach((b, i) => {
+        const fl = props.flames[i]
+        b.getWorldPosition(tmp)
+        fl.position.copy(tmp)
+        fl.quaternion.copy(q)
+        const flick = 0.8 + 0.35 * Math.sin(t * 40 + i * 1.7) + Math.random() * 0.15
+        fl.scale.set(1, flick * (i >= 2 ? 1.25 : 0.95), 1)
+        for (let k = 0; k < n; k++) if (Math.random() < 0.45) this.fx.trail('fire', tmp.x, tmp.y, tmp.z, dir.x * 7 + vx * 0.3, dir.y * 7, dir.z * 7 + vz * 0.3)
+      })
+    } else if (kind === 'glide') {
+      // Wind pours off the hands like wingtips, and a swirl wraps the body.
+      props.bones.slice(0, 2).forEach((b) => {
+        b.getWorldPosition(tmp)
+        for (let k = 0; k < n; k++) if (Math.random() < 0.6) this.fx.trail('air', tmp.x, tmp.y, tmp.z, -vx * 0.4, 0, -vz * 0.4)
+      })
+      if (Math.random() < 0.5) this.fx.trail('air', p.x, footY + 0.6, p.z, -vx * 0.2, 0.4, -vz * 0.2)
+    } else if (kind === 'spout') {
+      const h = Math.max(0.05, p.mv.y + 0.1)
+      const sp = props.spout
+      sp.position.set(p.x, g - 0.1, p.z)
+      const pulse = 1 + 0.08 * Math.sin(t * 9)
+      sp.scale.set(pulse, h, pulse)
+      sp.rotation.y = t * 4
+      for (let k = 0; k < n; k++) {
+        const a = Math.random() * Math.PI * 2
+        // Spray off the top under the feet, and a churning splash at the base.
+        this.fx.trail('water', p.x + Math.cos(a) * 0.45, footY, p.z + Math.sin(a) * 0.45, Math.cos(a) * 2.2, 2.5, Math.sin(a) * 2.2)
+        if (Math.random() < 0.5) this.fx.trail('water', p.x + Math.cos(a) * 0.9, g + 0.1, p.z + Math.sin(a) * 0.9, Math.cos(a) * 3, 3.5, Math.sin(a) * 3)
+      }
+    } else if (kind === 'surf') {
+      const sl = props.slab
+      sl.position.set(p.x, footY - 0.17, p.z)
+      sl.rotation.set(Math.sin(t * 5) * 0.04, p.yaw, bankRock(p.bank))
+      for (let k = 0; k < n; k++) if (Math.random() < 0.5) this.fx.trail('earth', p.x - Math.sin(p.yaw) * 0.9, footY - 0.3, p.z - Math.cos(p.yaw) * 0.9, -vx * 0.2, 0.3, -vz * 0.2)
+    }
   }
 
   // Feed a motion-captured captain the game's own state; captain.ts picks the animation.
@@ -1625,6 +1827,8 @@ export class Game {
     s.dodged = mv.dodged
     s.charging = f.strike.charging
     s.cast = f.cast
+    s.castLead = f.castLead
+    s.flying = mv.flying ? FLIGHT[f.faction].kind : ''
     anim.animator.update(dt, s)
     f.cast = ''
   }
@@ -2612,8 +2816,10 @@ export class Game {
     const p = this.player()
     const px = p?.x ?? 0
     const pz = p?.z ?? 0
-    // Follow about half of a jump, so it stays in frame without the view bouncing.
-    const py = (p ? heightAt(p.x, p.z) : 0) + (p?.mv.y ?? 0) * 0.5
+    // Follow about half of a jump, so it stays in frame without the view bouncing; above 1.5 m
+    // (bend-flight) follow all of the extra height so a flyer never leaves the frame.
+    const ly = p?.mv.y ?? 0
+    const py = (p ? heightAt(p.x, p.z) : 0) + (ly < 1.5 ? ly * 0.5 : 0.75 + (ly - 1.5))
     const yaw = this.camYaw
     const pitch = this.camPitch
     const dist = this.camDist
@@ -2659,7 +2865,20 @@ export class Game {
         f.motion,
         roll,
       )
-      if (fig.anim) this.animateCaptain(f, animDt)
+      if (fig.anim) {
+        this.animateCaptain(f, animDt)
+        // Bank into turns: hard while flying, a touch while running.
+        if (animDt > 0) {
+          let turn = f.yaw - f.prevYaw
+          turn = Math.atan2(Math.sin(turn), Math.cos(turn)) / animDt
+          const k = f.mv.flying ? 0.13 : 0.035
+          const lim = f.mv.flying ? 0.5 : 0.12
+          const want = f.alive ? clamp(-turn * k * Math.min(1, Math.hypot(f.mv.vx, f.mv.vz) / 4), -lim, lim) : 0
+          f.bank += (want - f.bank) * (1 - Math.exp(-8 * animDt))
+        }
+        f.prevYaw = f.yaw
+        fig.twist.rotation.z = f.bank
+      }
       if (f.guard > 0 && f.alive) fig.root.visible = Math.sin(time * 26) > 0
       else fig.root.visible = true
       const ratio = clamp(f.hp / f.maxHp, 0, 1)
@@ -2677,6 +2896,7 @@ export class Game {
     }
 
     this.updateChargeOrb(player)
+    this.updateFlightFx(player, animDt)
     const slashHit = player && player.alive && comboActive(player.combo) ? COMBOS[player.faction][player.combo.step] : null
     const slashAge = slashHit && player ? player.combo.t - (slashHit.hitAt - 0.06) : -1
     if (player && slashHit && slashAge >= 0 && slashAge <= 0.26) {
@@ -2737,6 +2957,13 @@ export class Game {
     el('artname').textContent = ART[this.element].name
     const artReady = this.artMax <= 0 || this.artCd <= 0
     el<HTMLElement>('artfill').style.width = artReady ? '100%' : `${(1 - this.artCd / this.artMax) * 100}%`
+    const flightFill = document.getElementById('flightfill')
+    if (flightFill) {
+      flightFill.style.width = `${(player?.mv.flightMeter ?? 1) * 100}%`
+      flightFill.classList.toggle('flying', !!player?.mv.flying)
+      const name = document.getElementById('flightname')
+      if (name) name.textContent = FLIGHT_NAME[this.element]
+    }
     for (const id of ORDER) {
       const chip = document.querySelector<HTMLElement>(`.chip[data-faction="${id}"]`)
       if (!chip) continue
@@ -2916,12 +3143,13 @@ export class Game {
         skipIntro() {
           self.introT = 100
         },
-        hold(opts: { forward?: number; strafe?: number; attack?: boolean; block?: boolean; yaw?: number }) {
+        hold(opts: { forward?: number; strafe?: number; attack?: boolean; block?: boolean; jump?: boolean; yaw?: number }) {
           self.input.script = {
             forward: opts.forward ?? 0,
             strafe: opts.strafe ?? 0,
             attack: !!opts.attack,
             block: !!opts.block,
+            jump: !!opts.jump,
           }
           if (typeof opts.yaw === 'number') self.camYaw = opts.yaw
         },
@@ -3116,6 +3344,8 @@ export class Game {
                   y: player.mv.y,
                   grounded: player.mv.grounded,
                   dodging: isDodging(player.mv),
+                  flying: player.mv.flying,
+                  flightMeter: player.mv.flightMeter,
                   blocking: player.grd.holding,
                   stunned: player.stunT > 0,
                 }

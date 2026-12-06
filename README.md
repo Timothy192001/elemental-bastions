@@ -40,6 +40,7 @@ Desktop
 - WASD or arrows to run, Shift to sprint
 - Click or J to strike. Keep striking (or hold it) for a four-hit combo that is different for each element: Earth is slow and heavy and ends by slamming the ground all around you; Fire is quick and ends in a full spin that burns longer; Air is fastest and ends in a rising cut that throws you into the air (double jump or dash from there); Water flows in curved cuts and ends in a low, very wide sweep that slows longer. A dodge cuts the combo short.
 - Space to jump; press it again in the air to double jump (a front flip)
+- Hold Space in the air to bend-fly: Fire rides jets, Air glides, Water rides a water spout, Earth launches off a pillar and surfs a rock slab (the Flight bar shows what is left; it refills on the ground)
 - Hold Strike to charge your element and let go to bend it (longer charge = bigger). What you hold when you let go picks the move:
   - Fire: fireball / forward: a fan of three / back: ring of flame / in the air: meteor
   - Water: water blast / forward: piercing jet / back: tidal wave / in the air: ice spear

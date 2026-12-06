@@ -12,6 +12,8 @@ export class Input {
   /** Jump and dodge presses (one tick each). */
   jumpEdge = false
   dodgeEdge = false
+  /** Jump is held down (hold in the air to bend-fly). */
+  jumpHeld = false
   arm: 'wall' | 'tower' | null = null
   armEdge = false
   lookDx = 0
@@ -24,7 +26,7 @@ export class Input {
   primaryEdge = false
   pointerLocked = false
   /** Set by the in-page test hook. Overrides the stick and keys while it is set. */
-  script: { forward: number; strafe: number; attack: boolean; block?: boolean } | null = null
+  script: { forward: number; strafe: number; attack: boolean; block?: boolean; jump?: boolean } | null = null
 
   private keys = new Set<string>()
   private stickId: number | null = null
@@ -34,6 +36,7 @@ export class Input {
   private lastLook = { x: 0, y: 0 }
   private attackHold = false
   private blockHold = false
+  private jumpHold = false
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -81,6 +84,7 @@ export class Input {
     })
     this.bindHold('btn-jump', (down) => {
       if (down) this.jumpEdge = true
+      this.jumpHold = down
     })
     this.bindHold('btn-dodge', (down) => {
       if (down) this.dodgeEdge = true
@@ -141,12 +145,14 @@ export class Input {
     this.sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || mag > 0.92
     this.attack = this.attackHold || this.keys.has('KeyJ')
     this.block = this.blockHold || this.keys.has('KeyK')
+    this.jumpHeld = this.jumpHold || this.keys.has('Space')
     this.pointerLocked = document.pointerLockElement === this.canvas
     if (this.script) {
       this.forward = this.script.forward
       this.strafe = this.script.strafe
       this.attack = this.script.attack
       this.block = !!this.script.block
+      if (this.script.jump !== undefined) this.jumpHeld = this.script.jump
     }
   }
 
@@ -196,6 +202,7 @@ export class Input {
     this.keys.clear()
     this.attackHold = false
     this.blockHold = false
+    this.jumpHold = false
     this.stickVec.x = 0
     this.stickVec.y = 0
     this.stickId = null

@@ -14,3 +14,5 @@ pw-browsers
 .playwright
 *.pem
 check-log.txt
+tools/rigging/kata_*.png
+tools/rigging/__pycache__/

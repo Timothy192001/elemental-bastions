@@ -13,6 +13,7 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import type { ElementId } from './elements.ts'
+import type { FlightKind } from './move.ts'
 
 const FILE: Record<ElementId, string> = { fire: 'Fire', water: 'Water', earth: 'Earth', air: 'Wind' }
 
@@ -50,12 +51,32 @@ const CUTS: Record<ElementId, Cut[]> = {
 }
 
 // Speeds (m/s) at which each locomotion clip looks right at normal playback.
+// Standing still is a karate fighting stance (Kata_Kamae_Loop), if the file has it.
 const LOCO: { clip: string; speed: number }[] = [
-  { clip: 'Idle_Loop', speed: 0 },
+  { clip: 'Kata_Kamae_Loop', speed: 0 },
   { clip: 'Walk_Loop', speed: 1.7 },
   { clip: 'Jog_Fwd_Loop', speed: 4.6 },
   { clip: 'Sprint_Loop', speed: 7.6 },
 ]
+
+// Karate kata (baked by tools/rigging/kata.py): seconds into each clip where the strike lands, so the
+// clip can be sped up to land exactly when the bend fires.
+const KATA_HIT: Record<string, number> = {
+  Kata_Punch: 0.18,
+  Kata_Palm: 0.22,
+  Kata_FrontKick: 0.22,
+  Kata_SpinKick: 0.3,
+  Kata_FlyKick: 0.12,
+  Kata_StompPunch: 0.5,
+}
+const FLY_CLIP: Record<FlightKind, string> = {
+  jet: 'Kata_Fly_Jet_Loop',
+  glide: 'Kata_Fly_Glide_Loop',
+  spout: 'Kata_Fly_Spout_Loop',
+  surf: 'Kata_Fly_Surf_Loop',
+}
+// How long the drawn katana stays in hand after the last sword move (then it is sheathed).
+const SWORD_HOLD = 2.5
 
 export interface CaptainState {
   alive: boolean
@@ -76,9 +97,13 @@ export interface CaptainState {
   landed: boolean
   heavyLanding: boolean
   dodged: boolean
-  // Bending: holding a charge, and a one-tick cast ('' = none).
+  // Bending: holding a charge, a one-tick cast (a kata clip name, '' = none) and the seconds until
+  // the bend fires (the kata's strike is timed to land then).
   charging: boolean
-  cast: '' | 'shoot' | 'throw' | 'push'
+  cast: string
+  castLead: number
+  // Bend-flight: flying now, and how ('' = not flying).
+  flying: FlightKind | ''
 }
 
 export function makeCaptainState(): CaptainState {
@@ -103,11 +128,15 @@ export function makeCaptainState(): CaptainState {
     dodged: false,
     charging: false,
     cast: '',
+    castLead: 0.1,
+    flying: '',
   }
 }
 
-const FADE_IN = 10 // per second
-const FADE_OUT = 7
+const FADE_IN = 12 // per second
+const FADE_OUT = 6
+// Seconds for one full-body action to cross-fade into the next.
+const CROSS = 0.16
 
 export class CaptainAnimator {
   readonly mixer: THREE.AnimationMixer
@@ -121,6 +150,9 @@ export class CaptainAnimator {
   private landT = 0
   private hurtT = 0
   private lastStep = -1
+  private swordT = 0
+  /** The drawn katana (hidden when sheathed); set by loadCaptain. */
+  sword: THREE.Object3D | null = null
 
   constructor(
     root: THREE.Object3D,
@@ -130,7 +162,8 @@ export class CaptainAnimator {
     this.mixer = new THREE.AnimationMixer(root)
     for (const c of clips) this.clips.set(c.name, c)
     for (const l of LOCO) {
-      const clip = this.clips.get(l.clip)
+      // Older animation files have no kata: stand with the plain idle instead.
+      const clip = this.clips.get(l.clip) ?? (l.speed === 0 ? this.clips.get('Idle_Loop') : undefined)
       if (!clip) continue
       const a = this.mixer.clipAction(clip)
       a.play()
@@ -155,12 +188,13 @@ export class CaptainAnimator {
 
   private start(key: string, a: THREE.AnimationAction | null, seconds: number, timeScale = 1): void {
     if (!a) return
-    if (this.over && this.over !== a) this.over.fadeOut(0.08)
+    // Cross-fade: the old action fades out on its own while the new one takes its weight, so one
+    // move flows into the next instead of snapping through the base pose.
+    if (this.over && this.over !== a) this.over.fadeOut(CROSS)
     a.reset()
     a.timeScale = timeScale
     a.setEffectiveWeight(1)
     a.play()
-    if (this.over !== a) this.overW = Math.min(this.overW, 0.35)
     this.over = a
     this.overKey = key
     this.overUntil = seconds
@@ -183,12 +217,21 @@ export class CaptainAnimator {
         this.start('roll', roll, s.dodgeDur + 0.22, roll ? (roll.getClip().duration * 0.75) / (s.dodgeDur + 0.22) : 1)
       }
     } else if (s.cast) {
-      // Release a bend: a hand thrust for shots, an overhand throw for rocks, a shove for walls.
-      if (s.cast === 'throw') this.start('throw', this.action('throw', 'OverhandThrow', 0.3, 1.1), 0.45, 1.6)
-      else if (s.cast === 'push') this.start('push', this.action('push', 'Punch_Cross', 0.1, 0.7), 0.4, 1.4)
-      else this.start('shoot', this.action('shoot', 'Spell_Simple_Shoot'), 0.42, 1.2)
+      // Release a bend as a karate strike: punch, palm, front kick, spinning kick, flying kick, stomp.
+      // Sped up so the strike lands as the bend fires.
+      const a = this.action(s.cast, s.cast) ?? this.action('shoot', 'Spell_Simple_Shoot')
+      if (a) {
+        const hit = KATA_HIT[s.cast] ?? 0.2
+        const scale = Math.min(2.4, Math.max(1, hit / Math.max(0.05, s.castLead)))
+        this.start(`cast-${s.cast}`, a, a.getClip().duration / scale - 0.05, scale)
+      }
     } else if (s.charging && s.comboStep < 0) {
-      if (this.overKey !== 'charge') this.start('charge', this.action('charge', 'Spell_Simple_Idle_Loop', 0, -1, true), Infinity)
+      // Gathering power: a low horse stance on the ground, a tucked circle of the hands in the air.
+      const key = s.grounded ? 'Kata_Horse_Loop' : 'Kata_Charge_Air_Loop'
+      if (this.overKey !== key) {
+        const a = this.action(key, key, 0, -1, true) ?? this.action('charge', 'Spell_Simple_Idle_Loop', 0, -1, true)
+        this.start(key, a, Infinity)
+      }
     } else if (s.comboStep >= 0 && s.comboStep !== this.lastStep) {
       const cut = CUTS[this.element][s.comboStep]
       const key = `${this.element}-${s.comboStep}`
@@ -199,6 +242,9 @@ export class CaptainAnimator {
         const a = this.action('block', 'Sword_Block', 0, 0.5)
         this.start('block', a, Infinity, 1.6)
       }
+    } else if (s.comboStep < 0 && s.flying && !s.dodging) {
+      const key = FLY_CLIP[s.flying]
+      if (this.overKey !== key && this.overUntil <= 0.05) this.start(key, this.action(key, key, 0, -1, true), Infinity)
     } else if (s.comboStep < 0 && !s.grounded && !s.dodging) {
       if (s.doubleJumped) this.start('flip', this.action('flip', 'NinjaJump_Start', 0.2, 0.97), 0.5, 1.4)
       else if (s.jumped) this.start('jump', this.action('jump', 'Jump_Start', 0.35, 1.0), 0.3, 1.6)
@@ -214,7 +260,9 @@ export class CaptainAnimator {
 
     // Held actions end when their state ends.
     if (this.overKey === 'block' && (!s.blocking || s.comboStep >= 0)) this.overUntil = 0
-    if (this.overKey === 'charge' && !s.charging) this.overUntil = 0
+    if ((this.overKey === 'charge' || this.overKey.startsWith('Kata_Horse') || this.overKey.startsWith('Kata_Charge')) && !s.charging)
+      this.overUntil = 0
+    if (this.overKey.startsWith('Kata_Fly') && (!s.flying || FLY_CLIP[s.flying] !== this.overKey)) this.overUntil = 0
     if (this.overKey === 'air' && s.grounded) this.overUntil = 0
     if (this.overKey === 'death' && s.alive) this.overUntil = 0
     const overActive = this.over !== null && this.overUntil > 0
@@ -225,6 +273,16 @@ export class CaptainAnimator {
       this.overKey = ''
     }
     if (this.over) this.over.setEffectiveWeight(this.overW)
+
+    // Katana: drawn for sword moves and blocking, sheathed a little after (bending is bare-handed).
+    if (s.comboStep >= 0 || s.blocking) this.swordT = SWORD_HOLD
+    else this.swordT = Math.max(0, this.swordT - dt)
+    if (this.sword) {
+      const k = s.cast || s.charging || s.flying ? 0 : Math.min(1, this.swordT * 8)
+      this.sword.visible = k > 0.01
+      this.sword.scale.setScalar((this.sword.userData.baseScale ?? 1) * (0.6 + 0.4 * k))
+      if (s.cast || s.charging || s.flying) this.swordT = 0
+    }
 
     // ---- speed-blended locomotion underneath ----
     const v = s.grounded ? s.speed : 0
@@ -301,17 +359,19 @@ export async function loadCaptain(id: ElementId): Promise<Captain | null> {
     m.material = material
   })
   if (!material) return null
-  attachKatana(root)
-  return { root, animator: new CaptainAnimator(root, clips, id), material }
+  const sword = attachKatana(root)
+  const animator = new CaptainAnimator(root, clips, id)
+  animator.sword = sword
+  return { root, animator, material }
 }
 
 // A drawn katana in the right hand: handle across the fist, blade out past the thumb side.
-function attachKatana(root: THREE.Object3D): void {
+function attachKatana(root: THREE.Object3D): THREE.Object3D | null {
   const hand = root.getObjectByName('hand_r')
   const index = root.getObjectByName('index_01_r')
   const pinky = root.getObjectByName('pinky_01_r')
   const middle = root.getObjectByName('middle_01_r')
-  if (!hand || !index || !pinky || !middle) return
+  if (!hand || !index || !pinky || !middle) return null
   root.updateMatrixWorld(true)
   const inv = new THREE.Matrix4().copy(hand.matrixWorld).invert()
   const p = (o: THREE.Object3D) => new THREE.Vector3().setFromMatrixPosition(o.matrixWorld).applyMatrix4(inv)
@@ -335,5 +395,7 @@ function attachKatana(root: THREE.Object3D): void {
   sword.position.copy(grip)
   sword.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), across)
   sword.scale.setScalar(1 / handScale)
+  sword.userData.baseScale = 1 / handScale
   hand.add(sword)
+  return sword
 }
