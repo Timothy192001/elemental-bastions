@@ -331,6 +331,7 @@ export class Game {
   // Motion-captured captains: last visual time (for the animation clock) and a reused state object.
   private visTime = -1
   private capState = makeCaptainState()
+  private animAcc = new WeakMap<Fighter, number>()
   private idleIntent: MoveIntent = { wantX: 0, wantZ: 0, jump: false, dodge: false, faceX: 0, faceZ: 1 }
 
   private menu = el<HTMLElement>('menu')
@@ -938,6 +939,12 @@ export class Game {
     fig.root.position.set(fighter.x, 0, fighter.z)
     fig.root.rotation.y = yaw
     this.scene.add(fig.root)
+    // Everyone wears the rigged, motion-captured samurai of their element (the player's is loaded in
+    // start() as before). Soldiers stand a touch smaller than captains.
+    if (!hero) {
+      fig.root.scale.setScalar(0.94)
+      void tryWearGlb(fig, faction)
+    }
     this.fighters.push(fighter)
     return fighter
   }
@@ -1213,10 +1220,23 @@ export class Game {
   private animateCaptain(f: Fighter, dt: number): void {
     const anim = f.figure.anim
     if (!anim) return
+    // Level of detail: fighters far from the camera update their animation less often.
+    const hero = f.role === 'player'
+    if (!hero) {
+      const d = Math.hypot(f.x - this.camera.position.x, f.z - this.camera.position.z)
+      const every = d < 18 ? 0 : d < 38 ? 1 / 30 : 1 / 12
+      const acc = (this.animAcc.get(f) ?? 0) + dt
+      if (acc < every) {
+        this.animAcc.set(f, acc)
+        return
+      }
+      this.animAcc.set(f, 0)
+      dt = acc
+    }
     const s = this.capState
     const mv = f.mv
     s.alive = f.alive
-    s.speed = Math.hypot(mv.vx, mv.vz)
+    s.speed = hero ? Math.hypot(mv.vx, mv.vz) : f.moving * f.speed
     s.grounded = mv.grounded
     s.vy = mv.vy
     s.dodging = isDodging(mv)
@@ -1225,9 +1245,16 @@ export class Game {
     s.blocking = f.grd.holding
     s.stunned = f.stunT > 0
     s.hurt = f.hurt > 0.1
-    s.comboStep = f.combo.step
-    s.comboT = f.combo.t
-    s.comboDur = f.combo.step >= 0 ? COMBOS[f.faction][f.combo.step].dur : 0.5
+    if (hero) {
+      s.comboStep = f.combo.step
+      s.comboT = f.combo.t
+      s.comboDur = f.combo.step >= 0 ? COMBOS[f.faction][f.combo.step].dur : 0.5
+    } else {
+      // Bots still use the single swing: show it as their element's first cut.
+      s.comboStep = f.swing >= 0 ? 0 : -1
+      s.comboT = Math.max(0, f.swing)
+      s.comboDur = SWING
+    }
     s.jumped = mv.jumped
     s.doubleJumped = mv.doubleJumped
     s.landed = mv.landed
