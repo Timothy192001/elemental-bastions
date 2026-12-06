@@ -1,0 +1,577 @@
+=== index.html ===
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#14110e" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Bastions" />
+    <title>Elemental Bastions</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect fill='%2314110e' width='32' height='32'/%3E%3Cpath fill='%23e2b84a' d='M16 3l4 9h9l-7 6 3 9-9-6-9 6 3-9-7-6h9z'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="vignette"></div>
+    <div id="hurt"></div>
+
+    <div id="boot">Raising the bastions…</div>
+
+    <div id="menu" hidden>
+      <section class="panel">
+        <p class="kicker">A field divided</p>
+        <h1>Elemental Bastions</h1>
+        <p class="lead">Four captains. Four cores. Hold your bastion and break the other three.</p>
+        <div id="choices"></div>
+        <p class="help">
+          <span class="kb">Keys 1–4 choose a bastion. WASD runs, the mouse looks, click strikes, E is your element.</span>
+          <span class="touch">Tap a bastion. On the field, the stick runs and the buttons strike.</span>
+        </p>
+      </section>
+      <p id="fieldnote">Earth, Fire, Air, and Water. The center is unclaimed.</p>
+    </div>
+
+    <div id="hud" hidden>
+      <header id="topbar">
+        <p id="objective">Break the rival cores.</p>
+        <div id="corestrip"></div>
+        <p id="clock">0:00</p>
+      </header>
+      <p id="lookmsg" hidden>Click the field to look around</p>
+      <div id="crosshair"></div>
+      <div id="minimap"><canvas id="mapc" width="168" height="168"></canvas></div>
+      <footer id="vitals">
+        <div class="vigor">
+          <span>Vigor</span>
+          <div class="bar"><div id="hpfill"></div></div>
+          <em id="hptext">0</em>
+        </div>
+        <div class="ore">
+          <span>Ore</span>
+          <strong id="ore">0</strong>
+        </div>
+        <div class="art">
+          <span id="artname">Art</span>
+          <div class="bar"><div id="artfill"></div></div>
+        </div>
+        <p id="trait"></p>
+      </footer>
+      <div id="buildbar" hidden>
+        <button type="button" data-arm="wall">Wall</button>
+        <button type="button" data-arm="tower">Tower</button>
+        <p id="buildmsg">Choose a defense, then set it near your core.</p>
+      </div>
+      <p id="hint"></p>
+      <button id="mute" type="button">Sound</button>
+    </div>
+
+    <div id="touch">
+      <div id="stick" aria-hidden="true"><div id="stick-base"></div><div id="nub"></div></div>
+      <div id="lookpad"></div>
+      <div id="pad">
+        <button type="button" id="btn-attack">Strike</button>
+        <button type="button" id="btn-art">Art</button>
+        <button type="button" id="btn-summon">Summon</button>
+        <button type="button" id="btn-build">Build</button>
+        <button type="button" id="btn-place" hidden>Place</button>
+      </div>
+    </div>
+
+    <div id="end" hidden>
+      <div class="sheet">
+        <p id="endkicker"></p>
+        <h2 id="endtitle"></h2>
+        <p id="endbody"></p>
+        <div class="row">
+          <button type="button" id="rematch">Rematch</button>
+          <button type="button" id="rechoose">Another bastion</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
+
+=== src/style.css ===
+:root {
+  --ink: #14110e;
+  --ink-2: rgba(20, 17, 14, 0.86);
+  --parchment: #f3e6c8;
+  --gold: #e2b84a;
+  --line: rgba(226, 184, 74, 0.55);
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --sans: "Avenir Next", "Segoe UI", sans-serif;
+  color: var(--parchment);
+  background: var(--ink);
+  font-family: var(--sans);
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--ink);
+  touch-action: none;
+}
+button, canvas { font: inherit; color: inherit; }
+button {
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 14px;
+  cursor: pointer;
+}
+button:hover { border-color: var(--gold); }
+button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+#vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(10, 8, 6, 0.38) 100%);
+}
+#hurt {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(circle, transparent 42%, rgba(120, 16, 8, 0.55) 100%);
+}
+#boot {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--ink);
+  font-family: var(--serif);
+  letter-spacing: 0.08em;
+  z-index: 5;
+}
+#boot[hidden], #menu[hidden], #hud[hidden], #end[hidden], #buildbar[hidden], #lookmsg[hidden], #btn-place[hidden] {
+  display: none !important;
+}
+
+#menu {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-columns: minmax(300px, 440px) 1fr;
+  z-index: 3;
+  pointer-events: none;
+}
+.panel {
+  pointer-events: auto;
+  height: 100%;
+  overflow: auto;
+  padding: max(28px, env(safe-area-inset-top)) 32px 28px 28px;
+  background: linear-gradient(90deg, rgba(16, 13, 10, 0.94) 0%, rgba(16, 13, 10, 0.82) 72%, rgba(16, 13, 10, 0.05) 100%);
+}
+.kicker, #endkicker {
+  margin: 0 0 6px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  font-size: 12px;
+  color: var(--gold);
+}
+h1, h2 {
+  font-family: var(--serif);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  margin: 0 0 8px;
+}
+h1 { font-size: 46px; line-height: 0.95; }
+.lead, #endbody { margin: 0 0 18px; max-width: 36ch; line-height: 1.45; color: #efe2c4; }
+#choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.choice {
+  text-align: left;
+  padding: 12px 12px 14px;
+  background: rgba(255, 244, 220, 0.04);
+  border-color: color-mix(in srgb, var(--c) 70%, transparent);
+  display: grid;
+  gap: 2px;
+  min-height: 112px;
+}
+.choice:hover, .choice:focus-visible {
+  background: color-mix(in srgb, var(--c) 22%, rgba(20, 17, 14, 0.4));
+  transform: translateY(-1px);
+}
+.choice .mark {
+  width: 14px;
+  height: 14px;
+  background: var(--c);
+  transform: rotate(45deg);
+  margin-bottom: 4px;
+  box-shadow: 0 0 12px var(--c);
+}
+.choice .en { font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--c); }
+.choice strong { font-family: var(--serif); font-size: 22px; }
+.choice em { font-style: normal; font-size: 13px; line-height: 1.35; color: #e7d7b4; }
+.help { margin: 16px 0 0; font-size: 13px; color: #d9c7a2; max-width: 42ch; line-height: 1.4; }
+#fieldnote {
+  align-self: end;
+  justify-self: end;
+  margin: 0 22px 18px 0;
+  font-family: var(--serif);
+  letter-spacing: 0.04em;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+}
+
+#hud { position: fixed; inset: 0; z-index: 4; pointer-events: none; }
+#topbar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: max(10px, env(safe-area-inset-top)) 12px 0;
+}
+#objective, #clock, #trait, #hint, #lookmsg {
+  margin: 0;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7);
+}
+#objective { font-family: var(--serif); font-size: 18px; }
+#clock { font-variant-numeric: tabular-nums; letter-spacing: 0.08em; color: var(--gold); }
+#corestrip { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 148px;
+  padding: 6px 8px;
+  background: var(--ink-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.chip.mine { box-shadow: inset 0 0 0 1px var(--gold); }
+.chip.fallen { opacity: 0.45; }
+.swatch { width: 10px; height: 28px; border-radius: 2px; }
+.chip-name { display: flex; flex-direction: column; min-width: 72px; }
+.chip-name b { font-size: 13px; }
+.chip-name small { color: #e7d3a4; font-size: 11px; }
+.chip .bar, .vigor .bar, .art .bar {
+  position: relative;
+  height: 8px;
+  flex: 1;
+  background: #2a2118;
+  border-radius: 99px;
+  overflow: hidden;
+  min-width: 36px;
+}
+.chip .bar i, #hpfill {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: var(--gold);
+}
+#lookmsg {
+  position: absolute;
+  left: 50%;
+  top: 108px;
+  transform: translateX(-50%);
+  background: var(--ink-2);
+  border: 1px solid var(--line);
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+}
+#crosshair {
+  position: absolute;
+  left: 50%;
+  top: 48%;
+  width: 14px;
+  height: 14px;
+  transform: translate(-50%, -50%) rotate(45deg);
+  border: 1px solid rgba(243, 230, 200, 0.8);
+  pointer-events: none;
+}
+#minimap {
+  position: absolute;
+  right: max(14px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  width: 168px;
+  height: 168px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+#mapc { width: 100%; height: 100%; display: block; }
+#vitals {
+  position: absolute;
+  left: max(14px, env(safe-area-inset-left));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: min(280px, 46vw);
+  padding: 10px 12px;
+  background: var(--ink-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.vigor, .ore, .art { display: flex; align-items: center; gap: 8px; }
+.vigor span, .ore span, .art span { width: 42px; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--gold); }
+.art span { width: 92px; letter-spacing: 0.04em; text-transform: none; }
+#artfill { display: block; height: 100%; width: 100%; background: #f0d48a; }
+#hptext, #ore { font-variant-numeric: tabular-nums; }
+#trait { margin: 0; font-size: 13px; color: #ead9b4; }
+#buildbar {
+  position: absolute;
+  left: 50%;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px;
+  background: var(--ink-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  pointer-events: auto;
+}
+#buildbar button.armed { background: rgba(226, 184, 74, 0.2); border-color: var(--gold); }
+#buildmsg { margin: 0; max-width: 28ch; font-size: 13px; }
+#hint {
+  position: absolute;
+  left: 50%;
+  bottom: 108px;
+  transform: translateX(-50%);
+  max-width: min(560px, 92vw);
+  text-align: center;
+  font-size: 14px;
+}
+#mute {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  pointer-events: auto;
+  background: var(--ink-2);
+  font-size: 13px;
+}
+
+#touch { display: none; }
+#stick, #lookpad { position: absolute; top: 0; bottom: 0; pointer-events: auto; }
+#stick { left: 0; width: 46%; }
+#lookpad { right: 0; width: 54%; }
+#stick-base, #nub {
+  position: fixed;
+  display: none;
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 4;
+}
+#stick-base {
+  border: 2px solid rgba(243, 230, 200, 0.35);
+  background: rgba(20, 17, 14, 0.28);
+}
+#nub {
+  width: 58px;
+  height: 58px;
+  background: rgba(226, 184, 74, 0.82);
+  border: 2px solid #f3e6c8;
+}
+#pad {
+  position: absolute;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  width: 210px;
+  pointer-events: auto;
+  z-index: 3;
+}
+#pad button {
+  min-height: 52px;
+  background: rgba(20, 17, 14, 0.72);
+  border-color: var(--gold);
+}
+#btn-attack, #btn-art {
+  min-height: 64px;
+  font-family: var(--serif);
+  font-size: 18px;
+}
+
+#end {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(10, 8, 6, 0.45);
+  z-index: 5;
+}
+.sheet {
+  width: min(460px, calc(100% - 28px));
+  padding: 22px;
+  background: rgba(16, 13, 10, 0.94);
+  border: 1px solid var(--gold);
+  border-radius: 12px;
+}
+.row { display: flex; gap: 8px; }
+.row button { flex: 1; background: rgba(226, 184, 74, 0.08); }
+
+.touch { display: none; }
+@media (pointer: coarse), (max-width: 760px) {
+  #touch { display: block; position: fixed; inset: 0; z-index: 3; pointer-events: none; }
+  /* The stick and buttons sit above the menu (same z-index, later in the page) and swallow taps on the cards. */
+  body[data-state='menu'] #touch { display: none; }
+  .kb { display: none; }
+  .touch { display: inline; }
+  #menu { grid-template-columns: 1fr; align-items: end; }
+  .panel {
+    height: auto;
+    max-height: 68vh;
+    background: rgba(16, 13, 10, 0.94);
+    border-radius: 16px 16px 0 0;
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+  }
+  h1 { font-size: 36px; }
+  #choices { grid-template-columns: 1fr 1fr; }
+  #fieldnote { display: none; }
+  #minimap { width: 96px; height: 96px; top: 168px; bottom: auto; left: max(10px, env(safe-area-inset-left)); right: auto; }
+  #vitals { left: max(10px, env(safe-area-inset-left)); right: auto; max-width: 52vw; bottom: 148px; }
+  #crosshair { display: none; }
+  #hint { display: none; }
+  #buildbar { bottom: 168px; width: min(440px, calc(100% - 20px)); flex-wrap: wrap; }
+  #objective { font-size: 13px; text-align: left; padding-right: 72px; }
+  #corestrip { display: grid; grid-template-columns: 1fr 1fr; width: 100%; gap: 4px; }
+  #mute { padding: 4px 8px; font-size: 12px; }
+  .chip { min-width: 0; padding: 4px 6px; }
+  .chip-name small { display: none; }
+}
+
+@media (max-width: 520px) {
+  #choices { grid-template-columns: 1fr; }
+  .choice { min-height: 0; }
+}
+
+/* Compact layout for short landscape phones. */
+@media (orientation: landscape) and (max-height: 500px) {
+  #menu {
+    grid-template-columns: minmax(300px, 380px) 1fr;
+    align-items: stretch;
+  }
+  .panel {
+    height: 100%;
+    max-height: none;
+    overflow: hidden;
+    padding: max(10px, env(safe-area-inset-top)) 18px max(10px, env(safe-area-inset-bottom));
+    border-radius: 0;
+  }
+  .kicker { margin-bottom: 3px; font-size: 10px; }
+  h1 { margin-bottom: 4px; font-size: 30px; }
+  .lead { margin-bottom: 8px; font-size: 12px; line-height: 1.25; }
+  #choices { gap: 6px; }
+  .choice { min-height: 0; padding: 6px 8px; gap: 1px; }
+  .choice .mark { width: 10px; height: 10px; margin-bottom: 2px; }
+  .choice .en { font-size: 9px; }
+  .choice strong { font-size: 17px; }
+  .choice em { font-size: 11px; line-height: 1.15; }
+  .help { margin-top: 7px; font-size: 11px; line-height: 1.2; }
+
+  #topbar {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 4px 10px;
+    /* Leave room for #mute, which is position:absolute at the top-right. */
+    padding: max(6px, env(safe-area-inset-top)) max(72px, calc(env(safe-area-inset-right) + 64px)) 0 10px;
+  }
+  #objective { font-size: 13px; }
+  #clock { grid-column: 2; grid-row: 1; }
+  #corestrip {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 4px;
+    width: 100%;
+  }
+  .chip { flex: 1 1 0; min-width: 0; gap: 5px; padding: 3px 5px; }
+  .swatch { width: 7px; height: 20px; }
+  .chip-name { min-width: 0; }
+  .chip-name b { font-size: 11px; }
+  .chip-name small { display: none; }
+  .chip .bar { min-width: 18px; height: 6px; }
+
+  #minimap {
+    top: max(84px, calc(env(safe-area-inset-top) + 76px));
+    bottom: auto;
+    left: max(8px, env(safe-area-inset-left));
+    right: auto;
+    width: 72px;
+    height: 72px;
+  }
+  #vitals {
+    left: max(8px, env(safe-area-inset-left));
+    right: auto;
+    bottom: max(8px, env(safe-area-inset-bottom));
+    max-width: min(250px, 38vw);
+    min-width: 0;
+    gap: 4px;
+    padding: 6px 8px;
+  }
+  #buildbar { bottom: max(8px, env(safe-area-inset-bottom)); }
+}
+
+=== src/game/game.ts (EXCERPT, read-only: end-of-match code) ===
+--- lines 1180-1215 ---
+    if (this.phase !== 'play') return
+    const status = matchStatus(
+      ORDER.map((id) => ({
+        faction: id,
+        hp: this.coreState[id].hp,
+        player: id === this.element,
+      })),
+    )
+    if (status !== 'play') this.beginEnding(status)
+  }
+
+  private beginEnding(kind: 'win' | 'lose'): void {
+    if (this.phase === 'ending' || this.phase === 'ended') return
+    this.phase = 'ending'
+    this.endKind = kind
+    this.endTimer = 1.3
+    document.body.dataset.state = 'ending'
+  }
+
+  private showEnd(): void {
+    this.phase = 'ended'
+    document.body.dataset.state = 'ended'
+    if (document.pointerLockElement) document.exitPointerLock()
+    const def = ELEMENTS[this.element]
+    const win = this.endKind === 'win'
+    this.end.hidden = false
+    el('endkicker').textContent = win ? 'The field is yours' : 'Core lost'
+    el('endtitle').textContent = win ? def.bastion : 'The bastion falls'
+    el('endbody').textContent = win
+      ? `Every rival core is dark. ${def.bastion} still burns.`
+      : `${def.bastion}'s crystal is shattered. The march is over.`
+    if (win) this.audio.victory()
+    else this.audio.defeat()
+  }
+
+  private commandAllies(command: Command): void {
+--- rematch/rechoose handlers ---
+165:  private endTimer = 0
+166:  private endKind: 'win' | 'lose' = 'lose'
+408:    el<HTMLButtonElement>('rematch').addEventListener('click', () => {
+412:    el<HTMLButtonElement>('rechoose').addEventListener('click', () => this.showMenu())
+778:      this.endTimer -= raw
+779:      if (this.endTimer <= 0) this.showEnd()
+1194:    this.endKind = kind
+1195:    this.endTimer = 1.3
+1204:    const win = this.endKind === 'win'

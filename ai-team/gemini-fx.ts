@@ -1,0 +1,564 @@
+import * as THREE from 'three'
+import type { ElementId } from './elements.ts'
+
+const POOL_SIZE = 400
+const DEFAULT_SIZE = 28
+
+const MODE_OFF = 0
+const MODE_EARTH_DUST = 1
+const MODE_EARTH_CHIP = 2
+const MODE_FIRE_EMBER = 3
+const MODE_FIRE_FLASH = 4
+const MODE_AIR_STREAK = 5
+const MODE_WATER_UP = 6
+const MODE_WATER_DOWN = 7
+const MODE_HIT_SPARK = 8
+const MODE_CRYSTAL_CHIP = 9
+
+function createSoftSpriteTexture(): THREE.CanvasTexture {
+  const size = 32
+  const canvas = document.createElement('canvas')
+  canvas.width = size
+  canvas.height = size
+  const ctx = canvas.getContext('2d')
+  if (ctx) {
+    const half = size * 0.5
+    const grad = ctx.createRadialGradient(half, half, 0, half, half, half)
+    grad.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)')
+    grad.addColorStop(0.45, 'rgba(255, 255, 255, 0.72)')
+    grad.addColorStop(0.8, 'rgba(255, 255, 255, 0.18)')
+    grad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)')
+    ctx.fillStyle = grad
+    ctx.fillRect(0, 0, size, size)
+  }
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.minFilter = THREE.LinearFilter
+  tex.magFilter = THREE.LinearFilter
+  tex.needsUpdate = true
+  return tex
+}
+
+export class FxBus {
+  private readonly points: THREE.Points
+  private readonly material: THREE.ShaderMaterial
+  private readonly texture: THREE.CanvasTexture
+
+  private readonly positions: Float32Array
+  private readonly colors: Float32Array
+  private readonly sizes: Float32Array
+  private readonly alphas: Float32Array
+
+  private readonly posAttr: THREE.BufferAttribute
+  private readonly colAttr: THREE.BufferAttribute
+  private readonly sizeAttr: THREE.BufferAttribute
+  private readonly alphaAttr: THREE.BufferAttribute
+
+  private readonly vx: Float32Array
+  private readonly vy: Float32Array
+  private readonly vz: Float32Array
+  private readonly life: Float32Array
+  private readonly maxLife: Float32Array
+  private readonly baseSize: Float32Array
+  private readonly mode: Uint8Array
+  private readonly phase: Float32Array
+  private readonly dirX: Float32Array
+  private readonly dirZ: Float32Array
+
+  private readonly scratchColor = new THREE.Color()
+  private cursor = 0
+
+  constructor(scene: THREE.Scene) {
+    this.positions = new Float32Array(POOL_SIZE * 3)
+    this.colors = new Float32Array(POOL_SIZE * 3)
+    this.sizes = new Float32Array(POOL_SIZE)
+    this.alphas = new Float32Array(POOL_SIZE)
+
+    this.vx = new Float32Array(POOL_SIZE)
+    this.vy = new Float32Array(POOL_SIZE)
+    this.vz = new Float32Array(POOL_SIZE)
+    this.life = new Float32Array(POOL_SIZE)
+    this.maxLife = new Float32Array(POOL_SIZE).fill(1)
+    this.baseSize = new Float32Array(POOL_SIZE).fill(DEFAULT_SIZE)
+    this.mode = new Uint8Array(POOL_SIZE)
+    this.phase = new Float32Array(POOL_SIZE)
+    this.dirX = new Float32Array(POOL_SIZE)
+    this.dirZ = new Float32Array(POOL_SIZE)
+
+    for (let i = 0; i < POOL_SIZE; i++) {
+      this.positions[i * 3 + 1] = -9999
+      this.colors[i * 3] = 1
+      this.colors[i * 3 + 1] = 1
+      this.colors[i * 3 + 2] = 1
+      this.sizes[i] = 0
+      this.alphas[i] = 0
+    }
+
+    const geometry = new THREE.BufferGeometry()
+    this.posAttr = new THREE.BufferAttribute(this.positions, 3)
+    this.posAttr.setUsage(THREE.DynamicDrawUsage)
+
+    this.colAttr = new THREE.BufferAttribute(this.colors, 3)
+    this.colAttr.setUsage(THREE.DynamicDrawUsage)
+
+    this.sizeAttr = new THREE.BufferAttribute(this.sizes, 1)
+    this.sizeAttr.setUsage(THREE.DynamicDrawUsage)
+
+    this.alphaAttr = new THREE.BufferAttribute(this.alphas, 1)
+    this.alphaAttr.setUsage(THREE.DynamicDrawUsage)
+
+    geometry.setAttribute('position', this.posAttr)
+    geometry.setAttribute('aColor', this.colAttr)
+    geometry.setAttribute('aSize', this.sizeAttr)
+    geometry.setAttribute('aAlpha', this.alphaAttr)
+    geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 2, 0), 140)
+
+    this.texture = createSoftSpriteTexture()
+
+    this.material = new THREE.ShaderMaterial({
+      uniforms: {
+        uMap: { value: this.texture },
+        uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
+      },
+      vertexShader: /* glsl */ `
+        attribute vec3 aColor;
+        attribute float aSize;
+        attribute float aAlpha;
+        uniform float uPixelRatio;
+        varying vec3 vColor;
+        varying float vAlpha;
+        void main() {
+          vColor = aColor;
+          vAlpha = aAlpha;
+          vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+          float dist = max(1.0, -mvPosition.z);
+          gl_PointSize = clamp((aSize * uPixelRatio) / dist, 1.0, 96.0);
+          gl_Position = projectionMatrix * mvPosition;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D uMap;
+        varying vec3 vColor;
+        varying float vAlpha;
+        void main() {
+          vec4 tex = texture2D(uMap, gl_PointCoord);
+          float a = tex.a * vAlpha;
+          if (a <= 0.004) discard;
+          gl_FragColor = vec4(vColor * a, a);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      blending: THREE.AdditiveBlending,
+    })
+
+    this.points = new THREE.Points(geometry, this.material)
+    this.points.frustumCulled = false
+    this.points.renderOrder = 4
+    scene.add(this.points)
+  }
+
+  private allocIndex(): number {
+    const idx = this.cursor
+    this.cursor = (this.cursor + 1) % POOL_SIZE
+    return idx
+  }
+
+  private spawnOne(
+    pMode: number,
+    x: number,
+    y: number,
+    z: number,
+    vx: number,
+    vy: number,
+    vz: number,
+    maxLife: number,
+    size: number,
+    hex: number,
+    phase = 0,
+    dirX = 0,
+    dirZ = 1,
+  ): void {
+    const idx = this.allocIndex()
+    const i3 = idx * 3
+
+    this.scratchColor.setHex(hex)
+    this.positions[i3] = x
+    this.positions[i3 + 1] = y
+    this.positions[i3 + 2] = z
+
+    this.colors[i3] = this.scratchColor.r
+    this.colors[i3 + 1] = this.scratchColor.g
+    this.colors[i3 + 2] = this.scratchColor.b
+
+    this.vx[idx] = vx
+    this.vy[idx] = vy
+    this.vz[idx] = vz
+    this.life[idx] = maxLife
+    this.maxLife[idx] = Math.max(0.01, maxLife)
+    this.baseSize[idx] = size
+    this.mode[idx] = pMode
+    this.phase[idx] = phase
+    this.dirX[idx] = dirX
+    this.dirZ[idx] = dirZ
+
+    this.sizes[idx] = size
+    this.alphas[idx] = 0.85
+  }
+
+  cast(kind: ElementId, x: number, z: number, yaw: number): void {
+    const fx = Math.sin(yaw)
+    const fz = Math.cos(yaw)
+    const rx = Math.cos(yaw)
+    const rz = -Math.sin(yaw)
+
+    if (kind === 'earth') {
+      const cx = x + fx * 2.2
+      const cz = z + fz * 2.2
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2 + (Math.random() - 0.5) * 0.35
+        const spd = 1.4 + Math.random() * 2.8
+        this.spawnOne(
+          MODE_EARTH_DUST,
+          cx + Math.cos(a) * 0.6,
+          0.35 + Math.random() * 0.5,
+          cz + Math.sin(a) * 0.6,
+          Math.cos(a) * spd,
+          1.2 + Math.random() * 2.2,
+          Math.sin(a) * spd,
+          0.42 + Math.random() * 0.22,
+          34 + Math.random() * 18,
+          i % 2 === 0 ? 0x9c8b68 : 0x6f7d4b,
+          Math.random() * 6.28,
+          fx,
+          fz,
+        )
+      }
+      for (let i = 0; i < 8; i++) {
+        const spread = (Math.random() - 0.5) * 1.9
+        const spd = 3.2 + Math.random() * 3.8
+        const dx = fx + rx * spread
+        const dz = fz + rz * spread
+        const len = Math.hypot(dx, dz) || 1
+        this.spawnOne(
+          MODE_EARTH_CHIP,
+          cx + rx * (Math.random() - 0.5) * 1.4,
+          0.5 + Math.random() * 0.6,
+          cz + rz * (Math.random() - 0.5) * 1.4,
+          (dx / len) * spd,
+          4.2 + Math.random() * 3.6,
+          (dz / len) * spd,
+          0.48 + Math.random() * 0.24,
+          16 + Math.random() * 10,
+          i % 2 === 0 ? 0x8dff78 : 0x6b5d45,
+          Math.random() * 12,
+          fx,
+          fz,
+        )
+      }
+      return
+    }
+
+    if (kind === 'fire') {
+      for (let i = 0; i < 5; i++) {
+        this.spawnOne(
+          MODE_FIRE_FLASH,
+          x + (Math.random() - 0.5) * 0.6,
+          1.0 + Math.random() * 0.6,
+          z + (Math.random() - 0.5) * 0.6,
+          (Math.random() - 0.5) * 0.8,
+          0.8 + Math.random() * 0.9,
+          (Math.random() - 0.5) * 0.8,
+          0.18 + Math.random() * 0.08,
+          56 + Math.random() * 22,
+          i === 0 ? 0xfff0b8 : 0xff7a3c,
+          Math.random() * 6.28,
+          fx,
+          fz,
+        )
+      }
+      for (let i = 0; i < 22; i++) {
+        const a = Math.random() * Math.PI * 2
+        const r = Math.random() * 2.2
+        const spd = 1.1 + Math.random() * 2.4
+        this.spawnOne(
+          MODE_FIRE_EMBER,
+          x + Math.cos(a) * r,
+          0.3 + Math.random() * 1.1,
+          z + Math.sin(a) * r,
+          Math.cos(a) * spd,
+          3.2 + Math.random() * 4.2,
+          Math.sin(a) * spd,
+          0.5 + Math.random() * 0.35,
+          14 + Math.random() * 12,
+          i % 3 === 0 ? 0xffc857 : i % 2 === 0 ? 0xff7a3c : 0xff4518,
+          Math.random() * 6.28,
+          fx,
+          fz,
+        )
+      }
+      return
+    }
+
+    if (kind === 'air') {
+      const count = 24
+      for (let i = 0; i < count; i++) {
+        const t = i / count
+        const angle = t * Math.PI * 4.5
+        const radius = 0.45 + t * 1.35
+        const forwardSpeed = 10.5 + Math.random() * 5.0
+        const swirlSpeed = 4.2 + t * 2.5
+        const sx = x + fx * (0.6 + t * 2.6) + rx * Math.cos(angle) * radius
+        const sy = 0.65 + Math.sin(angle) * radius * 0.65 + 0.55
+        const sz = z + fz * (0.6 + t * 2.6) + rz * Math.cos(angle) * radius
+        const tangX = -rx * Math.sin(angle) * swirlSpeed
+        const tangY = Math.cos(angle) * swirlSpeed * 0.6
+        const tangZ = -rz * Math.sin(angle) * swirlSpeed
+
+        this.spawnOne(
+          MODE_AIR_STREAK,
+          sx,
+          sy,
+          sz,
+          fx * forwardSpeed + tangX,
+          tangY + 0.8,
+          fz * forwardSpeed + tangZ,
+          0.34 + Math.random() * 0.16,
+          18 + Math.random() * 10,
+          i % 2 === 0 ? 0xf3f7fb : 0xbbe6ff,
+          angle,
+          fx,
+          fz,
+        )
+      }
+      return
+    }
+
+    for (let i = 0; i < 24; i++) {
+      const a = Math.random() * Math.PI * 2
+      const radial = 0.6 + Math.random() * 2.6
+      const upSpeed = 6.5 + Math.random() * 4.2
+      const outSpeed = radial * 1.35
+      this.spawnOne(
+        MODE_WATER_UP,
+        x + Math.cos(a) * 0.7,
+        0.35 + Math.random() * 0.4,
+        z + Math.sin(a) * 0.7,
+        Math.cos(a) * outSpeed,
+        upSpeed,
+        Math.sin(a) * outSpeed,
+        0.65 + Math.random() * 0.25,
+        16 + Math.random() * 11,
+        i % 3 === 0 ? 0xd8f7ff : i % 2 === 0 ? 0x8ee7ff : 0x2b95e8,
+        Math.random() * 6.28,
+        fx,
+        fz,
+      )
+    }
+  }
+
+  hit(x: number, y: number, z: number, color: number): void {
+    const count = 9
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.5
+      const pitch = (Math.random() - 0.25) * 1.2
+      const spd = 2.8 + Math.random() * 3.6
+      this.spawnOne(
+        MODE_HIT_SPARK,
+        x,
+        y,
+        z,
+        Math.cos(a) * Math.cos(pitch) * spd,
+        Math.abs(Math.sin(pitch)) * spd + 1.4,
+        Math.sin(a) * Math.cos(pitch) * spd,
+        0.18 + Math.random() * 0.1,
+        14 + Math.random() * 8,
+        i === 0 ? 0xffffff : color,
+        Math.random() * 6.28,
+      )
+    }
+  }
+
+  coreHit(x: number, z: number, color: number): void {
+    const count = 14
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2
+      const spd = 2.4 + Math.random() * 4.2
+      this.spawnOne(
+        MODE_CRYSTAL_CHIP,
+        x + (Math.random() - 0.5) * 0.8,
+        1.6 + Math.random() * 1.4,
+        z + (Math.random() - 0.5) * 0.8,
+        Math.cos(a) * spd,
+        3.2 + Math.random() * 3.8,
+        Math.sin(a) * spd,
+        0.38 + Math.random() * 0.18,
+        18 + Math.random() * 10,
+        i % 3 === 0 ? 0xffffff : color,
+        Math.random() * 6.28,
+      )
+    }
+  }
+
+  coreShatter(x: number, z: number, color: number): void {
+    const count = 42
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.25
+      const spd = 3.5 + Math.random() * 7.5
+      this.spawnOne(
+        MODE_CRYSTAL_CHIP,
+        x + (Math.random() - 0.5) * 1.4,
+        1.0 + Math.random() * 2.6,
+        z + (Math.random() - 0.5) * 1.4,
+        Math.cos(a) * spd,
+        4.5 + Math.random() * 6.5,
+        Math.sin(a) * spd,
+        0.65 + Math.random() * 0.4,
+        24 + Math.random() * 18,
+        i % 4 === 0 ? 0xffffff : i % 2 === 0 ? color : 0xdff8ff,
+        Math.random() * 6.28,
+      )
+    }
+  }
+
+  update(dt: number): void {
+    if (dt <= 0) return
+    const step = Math.min(dt, 0.05)
+    let anyActive = false
+
+    for (let i = 0; i < POOL_SIZE; i++) {
+      const m = this.mode[i]
+      if (m === MODE_OFF) continue
+      anyActive = true
+
+      const rem = this.life[i] - step
+      this.life[i] = rem
+      const i3 = i * 3
+
+      if (rem <= 0) {
+        this.mode[i] = MODE_OFF
+        this.life[i] = 0
+        this.positions[i3 + 1] = -9999
+        this.sizes[i] = 0
+        this.alphas[i] = 0
+        continue
+      }
+
+      const maxL = this.maxLife[i]
+      const ageNorm = 1 - rem / maxL
+      const fade = Math.min(1, rem / (maxL * 0.35))
+      const baseSz = this.baseSize[i]
+
+      let px = this.positions[i3]
+      let py = this.positions[i3 + 1]
+      let pz = this.positions[i3 + 2]
+
+      if (m === MODE_EARTH_DUST) {
+        this.vx[i] *= 0.92
+        this.vz[i] *= 0.92
+        this.vy[i] = Math.max(0.2, this.vy[i] * 0.94)
+        px += this.vx[i] * step
+        py += this.vy[i] * step
+        pz += this.vz[i] * step
+        this.sizes[i] = baseSz * (0.75 + ageNorm * 0.9)
+        this.alphas[i] = fade * 0.52
+      } else if (m === MODE_EARTH_CHIP) {
+        this.vy[i] -= 14.5 * step
+        px += this.vx[i] * step
+        py += this.vy[i] * step
+        pz += this.vz[i] * step
+        if (py < 0.1) {
+          py = 0.1
+          this.vy[i] = Math.abs(this.vy[i]) * 0.35
+          this.vx[i] *= 0.65
+          this.vz[i] *= 0.65
+        }
+        this.phase[i] += step * 18
+        this.sizes[i] = baseSz * (0.78 + 0.22 * Math.cos(this.phase[i]))
+        this.alphas[i] = fade * 0.85
+      } else if (m === MODE_FIRE_EMBER) {
+        this.phase[i] += step * 9
+        px += (this.vx[i] + Math.cos(this.phase[i]) * 1.1) * step
+        py += this.vy[i] * step
+        pz += (this.vz[i] + Math.sin(this.phase[i]) * 1.1) * step
+        this.sizes[i] = baseSz * (1.0 - ageNorm * 0.55)
+        this.alphas[i] = fade * 0.9
+      } else if (m === MODE_FIRE_FLASH) {
+        px += this.vx[i] * step
+        py += this.vy[i] * step
+        pz += this.vz[i] * step
+        const pulse = ageNorm < 0.25 ? ageNorm / 0.25 : 1 - (ageNorm - 0.25) / 0.75
+        this.sizes[i] = baseSz * (0.6 + pulse * 0.8)
+        this.alphas[i] = Math.max(0, pulse) * 0.95
+      } else if (m === MODE_AIR_STREAK) {
+        this.phase[i] += step * 14
+        const swirl = Math.cos(this.phase[i]) * 2.6
+        const perpX = -this.dirZ[i] * swirl
+        const perpZ = this.dirX[i] * swirl
+        px += (this.vx[i] + perpX) * step
+        py += (this.vy[i] + Math.sin(this.phase[i]) * 1.4) * step
+        pz += (this.vz[i] + perpZ) * step
+        this.sizes[i] = baseSz * (1.05 - ageNorm * 0.35)
+        this.alphas[i] = fade * 0.75
+      } else if (m === MODE_WATER_UP) {
+        this.vy[i] -= 18.0 * step
+        px += this.vx[i] * step
+        py += this.vy[i] * step
+        pz += this.vz[i] * step
+        this.sizes[i] = baseSz * (0.9 + ageNorm * 0.25)
+        this.alphas[i] = Math.min(1, fade * 0.9)
+        if (this.vy[i] <= 0) {
+          this.mode[i] = MODE_WATER_DOWN
+          this.vx[i] *= 0.45
+          this.vz[i] *= 0.45
+        }
+      } else if (m === MODE_WATER_DOWN) {
+        this.vy[i] = Math.max(-16.0, this.vy[i] - 22.0 * step)
+        px += this.vx[i] * step
+        py += this.vy[i] * step
+        pz += this.vz[i] * step
+        if (py <= 0.06) {
+          py = 0.06
+          this.vy[i] = 0
+          this.vx[i] *= 0.5
+          this.vz[i] *= 0.5
+          this.life[i] = Math.min(this.life[i], step * 2)
+        }
+        this.sizes[i] = baseSz * 0.85
+        this.alphas[i] = fade * 0.85
+      } else if (m === MODE_HIT_SPARK) {
+        this.vy[i] -= 11.0 * step
+        px += this.vx[i] * step
+        py += this.vy[i] * step
+        pz += this.vz[i] * step
+        this.sizes[i] = baseSz * (1.0 - ageNorm * 0.5)
+        this.alphas[i] = fade * 0.95
+      } else if (m === MODE_CRYSTAL_CHIP) {
+        this.vy[i] -= 15.5 * step
+        px += this.vx[i] * step
+        py += this.vy[i] * step
+        pz += this.vz[i] * step
+        if (py < 0.12) {
+          py = 0.12
+          this.vy[i] = Math.abs(this.vy[i]) * 0.3
+          this.vx[i] *= 0.6
+          this.vz[i] *= 0.6
+        }
+        this.phase[i] += step * 22
+        this.sizes[i] = baseSz * (0.7 + 0.3 * Math.abs(Math.sin(this.phase[i])))
+        this.alphas[i] = fade * 0.92
+      }
+
+      this.positions[i3] = px
+      this.positions[i3 + 1] = py
+      this.positions[i3 + 2] = pz
+    }
+
+    if (anyActive) {
+      this.posAttr.needsUpdate = true
+      this.sizeAttr.needsUpdate = true
+      this.alphaAttr.needsUpdate = true
+      this.colAttr.needsUpdate = true
+    }
+  }
+}

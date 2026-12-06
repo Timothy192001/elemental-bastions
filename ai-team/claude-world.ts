@@ -1,0 +1,1237 @@
+import * as THREE from 'three'
+import {
+  ELEMENTS,
+  FIELD_LIMIT,
+  LAYOUTS,
+  ORDER,
+  ROAD_LIST,
+  WORLD_HALF,
+  type ElementId,
+} from './elements.ts'
+import { distToSegment } from './sim.ts'
+
+export interface Hazard {
+  x: number
+  z: number
+  r: number
+  kind: 'lava' | 'ice'
+}
+
+export interface CoreNodes {
+  faction: ElementId
+  root: THREE.Group
+  crystal: THREE.Mesh
+  beam: THREE.Mesh
+  light: THREE.PointLight
+  fill: THREE.Mesh
+  rubble: THREE.Group
+  label: THREE.Sprite
+}
+
+export interface World {
+  colliders: { x: number; z: number; r: number }[]
+  hazards: Hazard[]
+  cores: Record<ElementId, CoreNodes>
+  banners: { pivot: THREE.Object3D; phase: number }[]
+  update(time: number): void
+}
+
+const HAZARDS: Hazard[] = [
+  { x: 68, z: -70, r: 3.5, kind: 'lava' },
+  { x: 72, z: -34, r: 2.8, kind: 'lava' },
+  { x: 32, z: -72, r: 2.6, kind: 'lava' },
+  { x: 68, z: 70, r: 3.6, kind: 'ice' },
+  { x: 72, z: 34, r: 2.9, kind: 'ice' },
+  { x: 32, z: 72, r: 2.7, kind: 'ice' },
+]
+
+/** The shallow lagoon Tidecrest sits in. The water disc and the ground paint share it. */
+const LAGOON = { x: 66, z: 66, r: 32 }
+
+function mulberry32(seed: number): () => number {
+  let a = seed
+  return () => {
+    a |= 0
+    a = (a + 0x6d2b79f5) | 0
+    let t = Math.imul(a ^ (a >>> 15), 1 | a)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+function hash2(ix: number, iy: number): number {
+  let n = Math.imul(ix, 374761393) + Math.imul(iy, 668265263)
+  n = (n ^ (n >>> 13)) >>> 0
+  n = Math.imul(n, 1274126177)
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296
+}
+
+function noise(x: number, y: number): number {
+  const x0 = Math.floor(x)
+  const y0 = Math.floor(y)
+  const fx = x - x0
+  const fy = y - y0
+  const sx = fx * fx * (3 - 2 * fx)
+  const sy = fy * fy * (3 - 2 * fy)
+  const a = hash2(x0, y0)
+  const b = hash2(x0 + 1, y0)
+  const c = hash2(x0, y0 + 1)
+  const d = hash2(x0 + 1, y0 + 1)
+  return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy
+}
+
+function clamp01(v: number): number {
+  return v < 0 ? 0 : v > 1 ? 1 : v
+}
+
+/** Smoothstep. Works for reversed ranges (a > b) too. */
+function smooth(a: number, b: number, v: number): number {
+  const t = clamp01((v - a) / (b - a))
+  return t * t * (3 - 2 * t)
+}
+
+function rgbOf(hex: number): [number, number, number] {
+  return [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255]
+}
+
+// ---------------------------------------------------------------------------
+// Ground painting. Everything below runs once at init, on the CPU, into the one
+// 1024 canvas. The painters write into the scratch colour (pr, pg, pb) so the
+// per-pixel loop allocates nothing.
+// ---------------------------------------------------------------------------
+
+let pr = 0
+let pg = 0
+let pb = 0
+/** Per-pixel speckle hash, set once per pixel and read by the painters. */
+let gFine = 0
+
+function mixTo(r: number, g: number, b: number, k: number): void {
+  pr += (r - pr) * k
+  pg += (g - pg) * k
+  pb += (b - pb) * k
+}
+
+let vF1 = 0
+let vF2 = 0
+let vId = 0
+
+/** Jittered-cell Voronoi. Leaves nearest/second distance and the nearest cell's hash in vF1/vF2/vId. */
+function voronoi(x: number, y: number): void {
+  const xi = Math.floor(x)
+  const yi = Math.floor(y)
+  const fx = x - xi
+  const fy = y - yi
+  let d1 = 8
+  let d2 = 8
+  let id = 0
+  for (let j = -1; j <= 1; j++) {
+    for (let i = -1; i <= 1; i++) {
+      const h = hash2(xi + i, yi + j)
+      const dx = i + 0.12 + 0.76 * h - fx
+      const dy = j + 0.12 + 0.76 * ((h * 131.7) % 1) - fy
+      const d = dx * dx + dy * dy
+      if (d < d1) {
+        d2 = d1
+        d1 = d
+        id = h
+      } else if (d < d2) {
+        d2 = d
+      }
+    }
+  }
+  vF1 = Math.sqrt(d1)
+  vF2 = Math.sqrt(d2)
+  vId = id
+}
+
+let fS = 1
+let fM = 0
+let fId = 0
+
+/** Staggered flagstone pattern. Leaves stone shade, mortar amount (0..1) and stone id. */
+function flags(x: number, z: number, size: number, rot: number): void {
+  const c = Math.cos(rot)
+  const s = Math.sin(rot)
+  const u = (x * c - z * s) / size
+  const w = (x * s + z * c) / size
+  const row = Math.floor(w)
+  const uu = u + (row & 1) * 0.5
+  const col = Math.floor(uu)
+  const fu = uu - col
+  const fw = w - row
+  fId = hash2(col + 31, row - 17)
+  fS = 0.86 + fId * 0.22
+  const edge = Math.min(fu, 1 - fu, fw, 1 - fw)
+  fM = 1 - smooth(0.025, 0.075, edge)
+}
+
+function paintEarth(x: number, z: number, nl: number, nm: number): void {
+  const g = ELEMENTS.earth.ground
+  const a = ELEMENTS.earth.groundAlt
+  const body = nl * 0.4
+  pr = g[0] + (a[0] - g[0]) * body
+  pg = g[1] + (a[1] - g[1]) * body
+  pb = g[2] + (a[2] - g[2]) * body
+  // grass tufts
+  const tuft = noise(x * 0.8 + 3.1, z * 0.8 - 1.7)
+  const sh = 0.84 + tuft * 0.32
+  pr *= sh
+  pg *= sh
+  pb *= sh
+  if (gFine > 0.9) {
+    pr += 14
+    pg += 24
+    pb += 2
+  } else if (gFine < 0.07) {
+    pr *= 0.8
+    pg *= 0.82
+    pb *= 0.85
+  }
+  // bare earth patches with pebbles
+  const dirt = smooth(0.54, 0.6, nm)
+  if (dirt > 0) {
+    mixTo(120, 96, 66, dirt * 0.85)
+    if (gFine > 0.86) mixTo(150, 142, 126, dirt * 0.8)
+    else if (gFine < 0.12) mixTo(70, 56, 40, dirt * 0.7)
+  }
+  // stratified rock outcrops
+  const rock = smooth(0.68, 0.73, nm)
+  if (rock > 0) {
+    const strata = 0.9 + 0.1 * Math.sin(z * 1.3 + x * 0.7 + tuft * 6)
+    mixTo(116 * strata, 112 * strata, 100 * strata, rock * 0.9)
+  }
+}
+
+function paintFire(x: number, z: number, nl: number, nm: number): void {
+  const g = ELEMENTS.fire.ground
+  const a = ELEMENTS.fire.groundAlt
+  voronoi(x * 0.3 + 7.7, z * 0.3 - 3.3)
+  const edge = vF2 - vF1
+  const ox = clamp01(nl * 1.3 - 0.15)
+  pr = a[0] + (g[0] - a[0]) * ox * 0.8
+  pg = a[1] + (g[1] - a[1]) * ox * 0.8
+  pb = a[2] + (g[2] - a[2]) * ox * 0.8
+  // basalt plates: per-plate tone, darker bevel toward the seams
+  const k = (0.78 + vId * 0.4) * (0.72 + 0.28 * smooth(0, 0.34, edge))
+  pr *= k
+  pg *= k
+  pb *= k
+  const ash = smooth(0.56, 0.7, nm)
+  mixTo(112, 102, 98, ash * 0.4 * (0.6 + 0.4 * gFine))
+  // seams: dark fissures everywhere, molten where the rock is bare
+  const glow = smooth(0.48, 0.3, nm)
+  const crack = 1 - smooth(0.02, 0.12, edge)
+  if (crack > 0) {
+    mixTo(16, 9, 9, crack * 0.85 * (1 - ash * 0.6))
+    if (glow > 0) {
+      const core = 1 - smooth(0, 0.06, edge)
+      mixTo(255, 118, 30, crack * glow * 0.95)
+      mixTo(255, 214, 120, core * glow * 0.7)
+    }
+  }
+  const halo = (1 - smooth(0.04, 0.36, edge)) * glow * 0.3
+  pr += 60 * halo
+  pg += 22 * halo
+  pb += 4 * halo
+  if (gFine > 0.992) mixTo(255, 150, 50, 0.9)
+}
+
+function paintAir(x: number, z: number, nl: number, nm: number): void {
+  const g = ELEMENTS.air.ground
+  const a = ELEMENTS.air.groundAlt
+  pr = g[0] + (a[0] - g[0]) * nl * 0.55
+  pg = g[1] + (a[1] - g[1]) * nl * 0.55
+  pb = g[2] + (a[2] - g[2]) * nl * 0.55
+  // wind-combed streaks, long along the wind and narrow across it
+  const s = x * 0.6 - z * 0.8
+  const w = x * 0.8 + z * 0.6
+  const st = noise(s * 0.85 + nm * 5, w * 0.05)
+  mixTo(224, 231, 232, smooth(0.5, 0.78, st) * 0.65)
+  mixTo(a[0] - 14, a[1] - 12, a[2] - 6, smooth(0.4, 0.18, st) * 0.5)
+  const rip = 0.975 + 0.035 * Math.sin(s * 4.4 + nm * 11)
+  pr *= rip
+  pg *= rip
+  pb *= rip
+  // terrace contours: a dark ledge line with a lit lip under it
+  const band = nl * 5.5
+  const fr = band - Math.floor(band)
+  const ledge = 1 - smooth(0, 0.07, fr)
+  const lit = smooth(0.07, 0.11, fr) * (1 - smooth(0.11, 0.2, fr))
+  const m = 1 - 0.13 * ledge + 0.05 * lit
+  pr *= m
+  pg *= m
+  pb *= m
+  mixTo(238, 244, 246, smooth(0.72, 0.8, nm) * 0.55)
+  if (gFine > 0.95) {
+    pr += 20
+    pg += 20
+    pb += 18
+  } else if (gFine < 0.04) {
+    pr *= 0.9
+    pg *= 0.9
+    pb *= 0.92
+  }
+}
+
+function paintWater(x: number, z: number, nl: number, nm: number): void {
+  const g = ELEMENTS.water.ground
+  const a = ELEMENTS.water.groundAlt
+  const R = LAGOON.r
+  const dx = x - LAGOON.x
+  const dz = z - LAGOON.z
+  const de = Math.sqrt(dx * dx + dz * dz) + (nm - 0.5) * 3.4 + (nl - 0.5) * 1.5
+  if (de < R) {
+    // lagoon bed: shallow turquoise to deep blue, with sandbars and caustics
+    const depth = clamp01((R - de) / 22)
+    pr = 92 - 62 * depth
+    pg = 172 - 86 * depth
+    pb = 176 - 58 * depth
+    mixTo(172, 170, 140, smooth(0.58, 0.7, nm) * (1 - smooth(0.25, 0.6, depth)) * 0.7)
+    const c1 = 1 - Math.abs(noise(x * 0.45 + 2, z * 0.45 - 4) * 2 - 1)
+    const c2 = 1 - Math.abs(noise(x * 0.7 - 8, z * 0.62 + 3) * 2 - 1)
+    const caustic = Math.pow(c1, 5) * 0.6 + Math.pow(c2, 5) * 0.4
+    pr += 34 * caustic
+    pg += 62 * caustic
+    pb += 58 * caustic
+  } else {
+    const land = nl * 0.6
+    pr = g[0] + (a[0] - g[0]) * land
+    pg = g[1] + (a[1] - g[1]) * land
+    pb = g[2] + (a[2] - g[2]) * land
+    if (gFine > 0.92) mixTo(150, 190, 200, 0.55)
+    else if (gFine < 0.05) mixTo(14, 50, 76, 0.5)
+    // frozen sheets: cracked plates with frosted seams
+    const ice = smooth(0.54, 0.64, nm) * smooth(R + 2.5, R + 6, de)
+    if (ice > 0) {
+      voronoi(x * 0.23 + 1.3, z * 0.23 - 8.1)
+      const edge = vF2 - vF1
+      const tone = 0.92 + (0.5 - vF1) * 0.14
+      mixTo((134 + vId * 44) * tone, (194 + vId * 28) * tone, (216 + vId * 18) * tone, ice * 0.92)
+      mixTo(38, 82, 130, (1 - smooth(0.02, 0.07, edge)) * ice * 0.85)
+      mixTo(236, 248, 252, smooth(0.07, 0.12, edge) * (1 - smooth(0.12, 0.26, edge)) * ice * 0.35)
+    }
+    // wet sand where the lagoon laps the shore
+    const sand = 1 - smooth(1.2, 4.5, de - R)
+    if (sand > 0) {
+      const tone = 0.78 + 0.22 * smooth(0, 3, de - R)
+      mixTo(168 * tone, 166 * tone, 138 * tone, sand * 0.9)
+      if (gFine > 0.9) mixTo(110, 124, 128, sand * 0.7)
+    }
+  }
+  // foam line on the waterline, lacy
+  const foam = 1 - smooth(0, 0.8, Math.abs(de - (R - 0.6)))
+  if (foam > 0) mixTo(236, 248, 250, foam * 0.9 * (0.55 + 0.45 * noise(x * 1.2, z * 1.2)))
+  const swell = 1 - smooth(0, 0.45, Math.abs(de - (R - 3.6)))
+  if (swell > 0) mixTo(214, 238, 244, swell * 0.3 * noise(x * 0.9 + 4, z * 0.9))
+}
+
+const BIOME_PAINTERS = [paintEarth, paintFire, paintAir, paintWater]
+
+const ROAD_COLORS: [number, number, number][] = [
+  [152, 128, 88],
+  [112, 88, 74],
+  [206, 208, 202],
+  [150, 160, 150],
+]
+const STONE_COLORS: [number, number, number][] = [
+  [118, 114, 96],
+  [74, 62, 58],
+  [200, 206, 208],
+  [112, 140, 156],
+]
+const MORTAR_COLORS: [number, number, number][] = [
+  [62, 80, 48],
+  [84, 38, 24],
+  [150, 160, 168],
+  [60, 96, 124],
+]
+function paintGround(): THREE.CanvasTexture {
+  const size = 1024
+  const canvas = document.createElement('canvas')
+  canvas.width = size
+  canvas.height = size
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('Could not paint the field')
+  const img = ctx.createImageData(size, size)
+  const data = img.data
+  const world = WORLD_HALF * 2
+  const anchors = ORDER.map((id) => ({ x: LAYOUTS[id].x, z: LAYOUTS[id].z }))
+  const accents = ORDER.map((id) => rgbOf(ELEMENTS[id].armor))
+
+  // Smooth fields (biome weights, road distance, low-frequency noise, base distance)
+  // are evaluated on a 257x257 grid and interpolated, instead of per pixel.
+  const C = 256
+  const CS = size / C
+  const CN = C + 1
+  const CH = 8
+  const field = new Float32Array(CN * CN * CH)
+  for (let cy = 0; cy < CN; cy++) {
+    for (let cx = 0; cx < CN; cx++) {
+      const x = ((cx * CS) / (size - 1) - 0.5) * world
+      const z = ((cy * CS) / (size - 1) - 0.5) * world
+      const o = (cy * CN + cx) * CH
+      let wsum = 0
+      let baseD = 999
+      for (let i = 0; i < 4; i++) {
+        const dx = x - anchors[i].x
+        const dz = z - anchors[i].z
+        const d2 = dx * dx + dz * dz
+        const w = 1 / (d2 * 0.0009 + 0.18)
+        const w3 = w * w * w
+        field[o + i] = w3
+        wsum += w3
+        baseD = Math.min(baseD, Math.sqrt(d2))
+      }
+      for (let i = 0; i < 4; i++) field[o + i] /= wsum
+      let road = 12
+      for (const seg of ROAD_LIST) {
+        road = Math.min(road, distToSegment(x, z, seg.x1, seg.z1, seg.x2, seg.z2))
+      }
+      field[o + 4] = road
+      field[o + 5] = noise(x * 0.045, z * 0.045) * 0.7 + noise(x * 0.11, z * 0.11) * 0.3
+      field[o + 6] =
+        noise(x * 0.07 + 13.7, z * 0.07 - 7.3) * 0.65 + noise(x * 0.17 - 3.1, z * 0.17 + 9.4) * 0.35
+      field[o + 7] = baseD
+    }
+  }
+
+  const S = new Float32Array(CH)
+  for (let py = 0; py < size; py++) {
+    const fy = py / CS
+    const iy = Math.min(C - 1, fy | 0)
+    const ty = fy - iy
+    for (let px = 0; px < size; px++) {
+      const fx = px / CS
+      const ix = Math.min(C - 1, fx | 0)
+      const tx = fx - ix
+      const o00 = (iy * CN + ix) * CH
+      const o10 = o00 + CH
+      const o01 = o00 + CN * CH
+      const o11 = o01 + CH
+      const w00 = (1 - tx) * (1 - ty)
+      const w10 = tx * (1 - ty)
+      const w01 = (1 - tx) * ty
+      const w11 = tx * ty
+      for (let k = 0; k < CH; k++) {
+        S[k] = field[o00 + k] * w00 + field[o10 + k] * w10 + field[o01 + k] * w01 + field[o11 + k] * w11
+      }
+      const x = (px / (size - 1) - 0.5) * world
+      const z = (py / (size - 1) - 0.5) * world
+      const nl = S[5]
+      const nm = S[6]
+      gFine = hash2(Math.floor(x * 3.3), Math.floor(z * 3.3))
+
+      // biomes, cross-faded by weight
+      let r = 0
+      let g = 0
+      let b = 0
+      let wsum = 0
+      let best = 0
+      let bestW = -1
+      for (let i = 0; i < 4; i++) {
+        const w = S[i]
+        if (w > bestW) {
+          bestW = w
+          best = i
+        }
+        if (w < 0.05) continue
+        BIOME_PAINTERS[i](x, z, nl, nm)
+        r += pr * w
+        g += pg * w
+        b += pb * w
+        wsum += w
+      }
+      pr = r / wsum
+      pg = g / wsum
+      pb = b / wsum
+
+      // roads, tinted by the land they cross, with ragged shoulders and ruts
+      const rd = S[4]
+      if (rd < 7.2) {
+        const rag = noise(x * 0.55 + 5, z * 0.55 + 2)
+        const k = clamp01(1 - (rd + (rag - 0.5) * 1.6) / 6.3)
+        if (k > 0) {
+          let rr = 0
+          let rg = 0
+          let rb = 0
+          for (let i = 0; i < 4; i++) {
+            rr += ROAD_COLORS[i][0] * S[i]
+            rg += ROAD_COLORS[i][1] * S[i]
+            rb += ROAD_COLORS[i][2] * S[i]
+          }
+          const rut = 1 - smooth(0, 0.5, Math.abs(rd - 1.15))
+          const tone = 0.94 + gFine * 0.12 - rut * 0.08
+          mixTo(rr * tone, rg * tone, rb * tone, 0.55 * smooth(0, 0.75, k))
+        }
+      }
+
+      // central plaza: flagstones with an element-coloured inlay ring
+      const cd = Math.sqrt(x * x + z * z)
+      if (cd < 17) {
+        const k = 1 - smooth(11.5, 16.5, cd + (noise(x * 0.4, z * 0.4) - 0.5) * 3)
+        if (k > 0) {
+          flags(x, z, 1.5, 0.3)
+          let r2 = (158 + (fId - 0.5) * 18) * fS
+          let g2 = (140 + (fId - 0.5) * 16) * fS
+          let b2 = (106 + (fId - 0.5) * 14) * fS
+          const m = fM * 0.7
+          r2 += (92 - r2) * m
+          g2 += (80 - g2) * m
+          b2 += (64 - b2) * m
+          pr += (r2 - pr) * k
+          pg += (g2 - pg) * k
+          pb += (b2 - pb) * k
+          const quad = (x < 0 ? 0 : 1) + (z < 0 ? 0 : 2)
+          const ring = 1 - smooth(0.2, 0.6, Math.abs(cd - 8.8))
+          if (ring > 0) mixTo(accents[quad][0], accents[quad][1], accents[quad][2], ring * 0.85)
+          const thin = 1 - smooth(0.08, 0.22, Math.abs(cd - 6.2))
+          if (thin > 0) mixTo(60, 50, 40, thin * 0.6)
+          const hub = 1 - smooth(0.1, 0.3, Math.abs(cd - 2.4))
+          if (hub > 0) mixTo(214, 174, 74, hub * 0.9)
+        }
+      }
+
+      // bastion courtyards: element-tinted paving that frays into the land
+      const bd = S[7]
+      if (bd < 18.5) {
+        const k = 1 - smooth(13, 17.4, bd + (noise(x * 0.5 + 9, z * 0.5 - 5) - 0.5) * 3.2)
+        if (k > 0) {
+          flags(x, z, 1.7, 0)
+          const st = STONE_COLORS[best]
+          const mo = MORTAR_COLORS[best]
+          let r2 = st[0] * fS
+          let g2 = st[1] * fS
+          let b2 = st[2] * fS
+          const m = fM * 0.8
+          r2 += (mo[0] - r2) * m
+          g2 += (mo[1] - g2) * m
+          b2 += (mo[2] - b2) * m
+          if (best === 0 && nm > 0.55) {
+            const moss = smooth(0.55, 0.65, nm) * (0.4 + 0.6 * fId)
+            r2 += (70 - r2) * moss * 0.6
+            g2 += (104 - g2) * moss * 0.6
+            b2 += (56 - b2) * moss * 0.6
+          } else if (best === 1 && gFine > 0.985) {
+            r2 = 255
+            g2 = 140
+            b2 = 40
+          } else if (best === 3) {
+            const frost = fM * smooth(0.4, 0.7, nm)
+            r2 += (230 - r2) * frost * 0.5
+            g2 += (244 - g2) * frost * 0.5
+            b2 += (250 - b2) * frost * 0.5
+          }
+          pr += (r2 - pr) * k * 0.92
+          pg += (g2 - pg) * k * 0.92
+          pb += (b2 - pb) * k * 0.92
+        }
+      }
+
+      // hazards: lava gets a crust and glow around its pool, ice is a crisp glassy disc
+      for (const h of HAZARDS) {
+        const dx = x - h.x
+        const dz = z - h.z
+        const lim = h.r * 2.1
+        const d2 = dx * dx + dz * dz
+        if (d2 > lim * lim) continue
+        const d = Math.sqrt(d2)
+        const e = d - h.r + (noise(x * 0.9 + h.x, z * 0.9 + h.z) - 0.5) * 0.9
+        if (h.kind === 'lava') {
+          if (e < 0) {
+            mixTo(255, 100, 22, 1)
+          } else {
+            mixTo(26, 14, 12, (1 - smooth(0, h.r * 0.7, e)) * 0.8)
+            mixTo(255, 96, 24, (1 - smooth(0, 0.7, e)) * 0.55)
+            const heat = (1 - smooth(0, h.r * 1.1, e)) * 0.2
+            pr += 50 * heat
+            pg += 14 * heat
+          }
+        } else if (e < 0) {
+          const centre = 1 - d / h.r
+          mixTo(206 + centre * 24, 236 + centre * 12, 244 + centre * 8, 1)
+          voronoi(x * 1.1 + h.x, z * 1.1 + h.z)
+          mixTo(108, 168, 200, (1 - smooth(0.03, 0.09, vF2 - vF1)) * 0.8)
+          mixTo(86, 148, 192, smooth(-0.5, 0, e) * 0.85)
+        } else {
+          mixTo(226, 242, 248, (1 - smooth(0, h.r * 0.5, e)) * 0.5)
+          if (gFine > 0.9) mixTo(250, 253, 255, (1 - smooth(0, h.r * 0.5, e)) * 0.8)
+        }
+      }
+
+      const edge = Math.max(Math.abs(x), Math.abs(z)) / WORLD_HALF
+      const shade = 1 - Math.max(0, edge - 0.72) * 0.8
+      const grain = (0.94 + nl * 0.12) * shade
+      const i = (py * size + px) * 4
+      data[i] = pr * grain
+      data[i + 1] = pg * grain
+      data[i + 2] = pb * grain
+      data[i + 3] = 255
+    }
+  }
+  ctx.putImageData(img, 0, 0)
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.anisotropy = 4
+  return tex
+}
+
+/** 128x128 greyscale flagstone tile, shared by the four bastion pads (tinted per element by material colour). */
+function padTileTexture(): THREE.DataTexture {
+  const n = 128
+  const px = new Uint8Array(n * n * 4)
+  for (let y = 0; y < n; y++) {
+    const row = Math.floor(y / 32)
+    const ly = y % 32
+    for (let x = 0; x < n; x++) {
+      const xo = (x + (row & 1) * 16) % n
+      const col = Math.floor(xo / 32)
+      const lx = xo % 32
+      const id = hash2(col + 5, row + 9)
+      let v = 188 + id * 50 + (hash2(x, y) - 0.5) * 16
+      if (lx < 2 || ly < 2) v *= 0.55
+      else if (lx === 2 || ly === 2) v *= 1.06
+      else if (lx > 29 || ly > 29) v *= 0.9
+      const i = (y * n + x) * 4
+      px[i] = v
+      px[i + 1] = v
+      px[i + 2] = v
+      px[i + 3] = 255
+    }
+  }
+  const tex = new THREE.DataTexture(px, n, n)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.wrapS = THREE.RepeatWrapping
+  tex.wrapT = THREE.RepeatWrapping
+  tex.repeat.set(3, 3)
+  tex.magFilter = THREE.LinearFilter
+  tex.minFilter = THREE.LinearMipmapLinearFilter
+  tex.generateMipmaps = true
+  tex.anisotropy = 4
+  tex.needsUpdate = true
+  return tex
+}
+
+// ---------------------------------------------------------------------------
+// Terrain props: vertex-coloured, slightly irregular geometry, drawn as one
+// InstancedMesh per kind.
+// ---------------------------------------------------------------------------
+
+/** Nudge vertices by a hash of their position, so shared and seam vertices move together. */
+function roughen(geo: THREE.BufferGeometry, xz: number, y: number, salt: number): void {
+  const pos = geo.getAttribute('position')
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i)
+    const yy = pos.getY(i)
+    const z = pos.getZ(i)
+    const kx = Math.round(x * 64)
+    const ky = Math.round(yy * 64)
+    const kz = Math.round(z * 64)
+    const h1 = hash2(kx * 7 + salt, ky * 13 + kz)
+    const h2 = hash2(ky * 5 + salt, kz * 11 + kx)
+    const h3 = hash2(kz * 3 + salt, kx * 17 + ky)
+    pos.setXYZ(i, x + (h1 - 0.5) * xz, yy + (h2 - 0.5) * y, z + (h3 - 0.5) * xz)
+  }
+  pos.needsUpdate = true
+}
+
+/** Height gradient through the given colour stops, with per-vertex jitter and optional ring banding. */
+function paintVertices(
+  geo: THREE.BufferGeometry,
+  stops: number[],
+  jitter: number,
+  salt: number,
+  bands = 0,
+  bandAmt = 0,
+): void {
+  geo.computeBoundingBox()
+  const bb = geo.boundingBox
+  if (!bb) return
+  const pos = geo.getAttribute('position')
+  const cols = stops.map((h) => new THREE.Color(h))
+  const out = new Float32Array(pos.count * 3)
+  const c = new THREE.Color()
+  const span = Math.max(1e-6, bb.max.y - bb.min.y)
+  for (let i = 0; i < pos.count; i++) {
+    const t = clamp01((pos.getY(i) - bb.min.y) / span)
+    const seg = Math.min(cols.length - 1.001, t * (cols.length - 1))
+    const s0 = Math.floor(seg)
+    c.copy(cols[s0]).lerp(cols[s0 + 1], seg - s0)
+    const jit = (hash2(i * 7 + salt, i * 13) - 0.5) * jitter
+    const band = bands > 0 ? (Math.round(t * bands) % 2 === 0 ? 1 : -1) * bandAmt : 0
+    c.multiplyScalar(1 + jit + band)
+    out[i * 3] = c.r
+    out[i * 3 + 1] = c.g
+    out[i * 3 + 2] = c.b
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(out, 3))
+}
+
+interface Prop {
+  x: number
+  y: number
+  z: number
+  sx: number
+  sy: number
+  sz: number
+  rx: number
+  ry: number
+  rz: number
+  tone: number
+}
+
+function prop(
+  x: number,
+  y: number,
+  z: number,
+  sx: number,
+  sy: number,
+  sz: number,
+  tone: number,
+  rx = 0,
+  ry = 0,
+  rz = 0,
+): Prop {
+  return { x, y, z, sx, sy, sz, rx, ry, rz, tone }
+}
+
+function addInstanced(
+  scene: THREE.Scene,
+  geo: THREE.BufferGeometry,
+  mat: THREE.Material,
+  props: Prop[],
+): void {
+  if (props.length === 0) return
+  const mesh = new THREE.InstancedMesh(geo, mat, props.length)
+  const o = new THREE.Object3D()
+  const c = new THREE.Color()
+  for (let i = 0; i < props.length; i++) {
+    const p = props[i]
+    o.position.set(p.x, p.y, p.z)
+    o.rotation.set(p.rx, p.ry, p.rz)
+    o.scale.set(p.sx, p.sy, p.sz)
+    o.updateMatrix()
+    mesh.setMatrixAt(i, o.matrix)
+    c.setScalar(p.tone)
+    mesh.setColorAt(i, c)
+  }
+  mesh.instanceMatrix.needsUpdate = true
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+  mesh.castShadow = true
+  mesh.frustumCulled = false
+  scene.add(mesh)
+}
+
+const LAVA_STOPS = [0xffe27a, 0xff7a1c, 0xc0310d, 0x3b130b]
+
+/** Flat disc in the XY plane (rotate it onto the ground) with a hot core and a dark crust rim in vertex colours. */
+function lavaPoolGeometry(r: number, seed: number): THREE.BufferGeometry {
+  const rings = 4
+  const segs = 20
+  const count = 1 + rings * segs
+  const pos = new Float32Array(count * 3)
+  const col = new Float32Array(count * 3)
+  const stops = LAVA_STOPS.map((h) => new THREE.Color(h))
+  const c = new THREE.Color()
+  const put = (idx: number, x: number, y: number, t: number): void => {
+    pos[idx * 3] = x
+    pos[idx * 3 + 1] = y
+    const tt = clamp01(t + (t > 0 && t < 1 ? (hash2(idx * 3 + seed, idx * 7) - 0.5) * 0.26 : 0))
+    const seg = Math.min(stops.length - 1.001, tt * (stops.length - 1))
+    const s0 = Math.floor(seg)
+    c.copy(stops[s0]).lerp(stops[s0 + 1], seg - s0)
+    col[idx * 3] = c.r
+    col[idx * 3 + 1] = c.g
+    col[idx * 3 + 2] = c.b
+  }
+  put(0, 0, 0, 0)
+  for (let ring = 1; ring <= rings; ring++) {
+    const t = ring / rings
+    for (let s = 0; s < segs; s++) {
+      const a = (s / segs) * Math.PI * 2
+      put(1 + (ring - 1) * segs + s, Math.cos(a) * r * t, Math.sin(a) * r * t, t)
+    }
+  }
+  const idx: number[] = []
+  for (let s = 0; s < segs; s++) idx.push(0, 1 + s, 1 + ((s + 1) % segs))
+  for (let ring = 1; ring < rings; ring++) {
+    const inner = 1 + (ring - 1) * segs
+    const outer = 1 + ring * segs
+    for (let s = 0; s < segs; s++) {
+      const n = (s + 1) % segs
+      idx.push(inner + s, outer + s, outer + n, inner + s, outer + n, inner + n)
+    }
+  }
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3))
+  geo.setIndex(idx)
+  return geo
+}
+function makeLabel(text: string, color: string): THREE.Sprite {
+  const canvas = document.createElement('canvas')
+  canvas.width = 512
+  canvas.height = 128
+  const g = canvas.getContext('2d')
+  if (!g) throw new Error('label')
+  g.clearRect(0, 0, 512, 128)
+  g.font = '600 72px Palatino, Georgia, serif'
+  g.textAlign = 'center'
+  g.textBaseline = 'middle'
+  g.fillStyle = color
+  g.fillText(text, 256, 64)
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.colorSpace = THREE.SRGBColorSpace
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false })
+  const sprite = new THREE.Sprite(mat)
+  sprite.scale.set(7.2, 1.8, 1)
+  return sprite
+}
+
+function bannerTexture(color: string): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas')
+  canvas.width = 64
+  canvas.height = 128
+  const g = canvas.getContext('2d')
+  if (!g) throw new Error('banner')
+  g.fillStyle = color
+  g.fillRect(0, 0, 64, 128)
+  g.strokeStyle = '#e2b84a'
+  g.lineWidth = 4
+  g.strokeRect(6, 6, 52, 116)
+  g.beginPath()
+  g.arc(32, 48, 12, 0, Math.PI * 2)
+  g.stroke()
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.colorSpace = THREE.SRGBColorSpace
+  return tex
+}
+
+export function createWall(faction: ElementId): THREE.Group {
+  const group = new THREE.Group()
+  const mat = new THREE.MeshStandardMaterial({
+    color: ELEMENTS[faction].armorDark,
+    roughness: 0.78,
+    metalness: 0.14,
+  })
+  const plank = new THREE.Mesh(new THREE.BoxGeometry(3.15, 1.18, 0.46), mat)
+  plank.position.y = 0.6
+  plank.castShadow = true
+  plank.receiveShadow = true
+  const postGeo = new THREE.BoxGeometry(0.34, 1.55, 0.52)
+  const left = new THREE.Mesh(postGeo, mat)
+  left.position.set(-1.45, 0.78, 0)
+  left.castShadow = true
+  const right = new THREE.Mesh(postGeo, mat)
+  right.position.set(1.45, 0.78, 0)
+  right.castShadow = true
+  group.add(plank, left, right)
+  return group
+}
+
+export function createTower(faction: ElementId): THREE.Group {
+  const el = ELEMENTS[faction]
+  const group = new THREE.Group()
+  const stone = new THREE.MeshStandardMaterial({
+    color: el.armorDark,
+    roughness: 0.72,
+    metalness: 0.2,
+  })
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.95, 1.25, 7), stone)
+  base.position.y = 0.62
+  base.castShadow = true
+  base.receiveShadow = true
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.52, 1.7, 6), stone)
+  shaft.position.y = 1.95
+  shaft.castShadow = true
+  const crystalMat = new THREE.MeshStandardMaterial({
+    color: el.accent,
+    emissive: el.accent,
+    emissiveIntensity: 0.55,
+    roughness: 0.25,
+    metalness: 0.1,
+    flatShading: true,
+  })
+  const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.4, 0), crystalMat)
+  crystal.position.y = 3.05
+  crystal.name = 'crystal'
+  crystal.castShadow = true
+  group.add(base, shaft, crystal)
+  return group
+}
+
+export function ghostify(group: THREE.Group): void {
+  group.traverse((obj) => {
+    const mesh = obj as THREE.Mesh
+    if (!mesh.isMesh) return
+    const src = mesh.material as THREE.MeshStandardMaterial
+    const mat = src.clone()
+    mat.transparent = true
+    mat.opacity = 0.42
+    mat.depthWrite = false
+    mesh.material = mat
+    mesh.castShadow = false
+    mesh.receiveShadow = false
+  })
+}
+
+function clearOfRoads(x: number, z: number, pad: number): boolean {
+  if (Math.hypot(x, z) < 14) return false
+  for (const id of ORDER) {
+    if (Math.hypot(x - LAYOUTS[id].x, z - LAYOUTS[id].z) < 16) return false
+  }
+  for (const seg of ROAD_LIST) {
+    if (distToSegment(x, z, seg.x1, seg.z1, seg.x2, seg.z2) < pad) return false
+  }
+  if (Math.abs(x) > FIELD_LIMIT - 2 || Math.abs(z) > FIELD_LIMIT - 2) return false
+  return true
+}
+
+const PAD_TINT: Record<ElementId, number> = {
+  earth: 0x8a8c74,
+  fire: 0x5c4a46,
+  air: 0xd2d8da,
+  water: 0x7c9db0,
+}
+const PAD_ROUGH: Record<ElementId, number> = { earth: 0.95, fire: 0.85, air: 0.6, water: 0.72 }
+
+export function buildWorld(scene: THREE.Scene): World {
+  const colliders: { x: number; z: number; r: number }[] = []
+  const banners: { pivot: THREE.Object3D; phase: number }[] = []
+
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(WORLD_HALF * 2, WORLD_HALF * 2),
+    new THREE.MeshStandardMaterial({ map: paintGround(), roughness: 0.94, metalness: 0.02 }),
+  )
+  ground.rotation.x = -Math.PI / 2
+  ground.receiveShadow = true
+  scene.add(ground)
+
+  const rim = new THREE.Mesh(
+    new THREE.RingGeometry(FIELD_LIMIT - 0.35, FIELD_LIMIT + 0.45, 72),
+    new THREE.MeshBasicMaterial({ color: 0x2c261e, side: THREE.DoubleSide }),
+  )
+  rim.rotation.x = -Math.PI / 2
+  rim.position.y = 0.04
+  scene.add(rim)
+
+  const cores = {} as Record<ElementId, CoreNodes>
+  const waters: THREE.MeshStandardMaterial[] = []
+  const lavas: THREE.MeshBasicMaterial[] = []
+  const padTile = padTileTexture()
+
+  for (const id of ORDER) {
+    const el = ELEMENTS[id]
+    const lay = LAYOUTS[id]
+    const root = new THREE.Group()
+    root.position.set(lay.x, 0, lay.z)
+    scene.add(root)
+
+    const padMat = new THREE.MeshStandardMaterial({
+      color: PAD_TINT[id],
+      map: padTile,
+      roughness: PAD_ROUGH[id],
+    })
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(12.4, 13, 0.28, 24), padMat)
+    pad.position.y = -0.08
+    pad.receiveShadow = true
+    root.add(pad)
+
+    const steps = 18
+    for (let i = 0; i < steps; i++) {
+      const a = (i / steps) * Math.PI * 2
+      const diff = Math.atan2(Math.sin(a - lay.yaw), Math.cos(a - lay.yaw))
+      if (Math.abs(diff) < 0.62) continue
+      const x = lay.x + Math.sin(a) * 11
+      const z = lay.z + Math.cos(a) * 11
+      colliders.push({ x, z, r: 1.65 })
+      const tall = Math.abs(diff) < 0.9
+      const block = new THREE.Mesh(
+        new THREE.BoxGeometry(tall ? 1.15 : 3.05, tall ? 2.15 : 1.25, tall ? 1.15 : 0.7),
+        new THREE.MeshStandardMaterial({ color: el.armorDark, roughness: 0.8 }),
+      )
+      block.position.set(x, tall ? 1.05 : 0.62, z)
+      block.rotation.y = a
+      block.castShadow = true
+      block.receiveShadow = true
+      scene.add(block)
+    }
+
+    colliders.push({ x: lay.x, z: lay.z, r: 1.55 })
+    const pedestal = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.15, 1.55, 0.7, 8),
+      new THREE.MeshStandardMaterial({ color: 0x4e4942, roughness: 0.7 }),
+    )
+    pedestal.position.y = 0.35
+    pedestal.castShadow = true
+    root.add(pedestal)
+    const cap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.7, 1.05, 0.28, 8),
+      new THREE.MeshStandardMaterial({ color: 0x6a645c, roughness: 0.55 }),
+    )
+    cap.position.y = 0.78
+    root.add(cap)
+
+    const crystalMat = new THREE.MeshStandardMaterial({
+      color: el.accent,
+      emissive: el.accent,
+      emissiveIntensity: 0.9,
+      roughness: 0.18,
+      metalness: 0.12,
+      flatShading: true,
+    })
+    const crystalGeo = new THREE.OctahedronGeometry(0.72, 0)
+    crystalGeo.scale(0.85, 1.85, 0.85)
+    const crystal = new THREE.Mesh(crystalGeo, crystalMat)
+    crystal.position.y = 2.15
+    crystal.castShadow = true
+    root.add(crystal)
+
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.28, 0.85, 18, 8, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: el.accent,
+        transparent: true,
+        opacity: 0.14,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    )
+    beam.position.y = 11
+    root.add(beam)
+
+    const light = new THREE.PointLight(el.accent, 16, 22, 2)
+    light.position.y = 2.4
+    root.add(light)
+
+    const bar = new THREE.Group()
+    bar.position.y = 4.15
+    const bg = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.4, 0.18),
+      new THREE.MeshBasicMaterial({ color: 0x1a120e }),
+    )
+    const fill = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.3, 0.1),
+      new THREE.MeshBasicMaterial({ color: el.accent }),
+    )
+    fill.position.z = 0.02
+    bar.add(bg, fill)
+    root.add(bar)
+
+    const label = makeLabel(el.bastion, '#f3e6c8')
+    label.position.y = 4.7
+    root.add(label)
+
+    const rubble = new THREE.Group()
+    rubble.visible = false
+    for (let i = 0; i < 5; i++) {
+      const rock = new THREE.Mesh(
+        new THREE.IcosahedronGeometry(0.28 + (i % 3) * 0.08, 0),
+        new THREE.MeshStandardMaterial({ color: el.armorDark, flatShading: true, roughness: 0.8 }),
+      )
+      rock.position.set(Math.cos(i) * 0.7, 0.2, Math.sin(i * 1.7) * 0.7)
+      rubble.add(rock)
+    }
+    root.add(rubble)
+
+    const fx = Math.sin(lay.yaw)
+    const fz = Math.cos(lay.yaw)
+    const rx = Math.cos(lay.yaw)
+    const rz = -Math.sin(lay.yaw)
+    for (const side of [-1, 1]) {
+      const pole = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.06, 0.08, 3.2, 5),
+        new THREE.MeshStandardMaterial({ color: 0x3a332c, roughness: 0.8 }),
+      )
+      const px = lay.x + fx * 12.5 + rx * side * 3.2
+      const pz = lay.z + fz * 12.5 + rz * side * 3.2
+      pole.position.set(px, 1.6, pz)
+      pole.castShadow = true
+      scene.add(pole)
+      const cloth = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.7, 1.15),
+        new THREE.MeshStandardMaterial({
+          map: bannerTexture(ELEMENTS[id] ? `#${el.armor.toString(16).padStart(6, '0')}` : '#fff'),
+          roughness: 0.7,
+          side: THREE.DoubleSide,
+        }),
+      )
+      const pivot = new THREE.Group()
+      pivot.position.set(px, 2.7, pz)
+      pivot.rotation.y = lay.yaw
+      cloth.position.set(side * 0.35, -0.4, 0)
+      pivot.add(cloth)
+      scene.add(pivot)
+      banners.push({ pivot, phase: side })
+    }
+
+    cores[id] = { faction: id, root, crystal, beam, light, fill, rubble, label }
+  }
+
+  const waterMat = new THREE.MeshStandardMaterial({
+    color: 0x1a7898,
+    transparent: true,
+    opacity: 0.42,
+    roughness: 0.15,
+    metalness: 0.05,
+    depthWrite: false,
+  })
+  const water = new THREE.Mesh(new THREE.CircleGeometry(LAGOON.r, 28), waterMat)
+  water.rotation.x = -Math.PI / 2
+  water.position.set(LAGOON.x, 0.05, LAGOON.z)
+  scene.add(water)
+  waters.push(waterMat)
+
+  let lavaSeed = 3
+  for (const h of HAZARDS) {
+    if (h.kind !== 'lava') continue
+    const mat = new THREE.MeshBasicMaterial({ vertexColors: true })
+    const pool = new THREE.Mesh(lavaPoolGeometry(h.r, (lavaSeed += 17)), mat)
+    pool.rotation.x = -Math.PI / 2
+    pool.position.set(h.x, 0.06, h.z)
+    scene.add(pool)
+    lavas.push(mat)
+  }
+
+  const rand = mulberry32(11)
+  const scatter = (
+    pred: (x: number, z: number) => boolean,
+    count: number,
+    build: (x: number, z: number, n: number) => void,
+  ) => {
+    let placed = 0
+    let guard = 0
+    while (placed < count && guard < count * 30) {
+      guard++
+      const x = (rand() * 2 - 1) * (FIELD_LIMIT - 4)
+      const z = (rand() * 2 - 1) * (FIELD_LIMIT - 4)
+      if (!pred(x, z) || !clearOfRoads(x, z, 7)) continue
+      build(x, z, rand())
+      placed++
+    }
+  }
+  // Visual variation uses its own hash, so the seeded stream above (and with it every
+  // prop position and collider) is exactly what it was before.
+  const tone = (x: number, z: number): number => 0.86 + hash2(Math.floor(x * 10), Math.floor(z * 10)) * 0.28
+
+  const rockGeo = new THREE.DodecahedronGeometry(1, 0)
+  roughen(rockGeo, 0.22, 0.16, 5)
+  paintVertices(rockGeo, [0x4a4034, 0x6d634f, 0x7f8a5e], 0.18, 1)
+  const trunkGeo = new THREE.CylinderGeometry(0.12, 0.16, 0.8, 5)
+  paintVertices(trunkGeo, [0x2b2018, 0x4a3a2a], 0.12, 2)
+  const crownGeo = new THREE.ConeGeometry(0.7, 1.5, 6, 2)
+  roughen(crownGeo, 0.12, 0.05, 6)
+  paintVertices(crownGeo, [0x1f4e27, 0x2f6a32, 0x5a9a44], 0.2, 3)
+  const shardGeo = new THREE.ConeGeometry(1, 1, 5, 3)
+  roughen(shardGeo, 0.16, 0.08, 7)
+  paintVertices(shardGeo, [0x8a3414, 0x2a1d1c, 0x15100f], 0.22, 4)
+  const spireGeo = new THREE.ConeGeometry(1, 1, 6, 5)
+  roughen(spireGeo, 0.1, 0, 8)
+  paintVertices(spireGeo, [0x8c98a3, 0xc9d3d6, 0xf4f8f8], 0.1, 5, 5, 0.06)
+  const iceGeo = new THREE.ConeGeometry(1, 1, 5, 3)
+  roughen(iceGeo, 0.1, 0.05, 9)
+  paintVertices(iceGeo, [0x4a9cc2, 0xaee6f2, 0xf2ffff], 0.1, 6)
+
+  const white = (m: THREE.MeshStandardMaterialParameters) =>
+    new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, flatShading: true, ...m })
+  const rockMat = white({ roughness: 0.9 })
+  const barkMat = white({ roughness: 0.9 })
+  const leafMat = white({ roughness: 0.85 })
+  const shardMat = white({ roughness: 0.45, metalness: 0.12 })
+  const paleMat = white({ roughness: 0.62 })
+  const iceMat = white({
+    emissive: 0x8fd0dd,
+    emissiveIntensity: 0.15,
+    roughness: 0.2,
+    transparent: true,
+    opacity: 0.88,
+  })
+
+  const rocks: Prop[] = []
+  const trunks: Prop[] = []
+  const crowns: Prop[] = []
+  scatter(
+    (x, z) => x < -8 && z < -8,
+    16,
+    (x, z, n) => {
+      const s = 0.7 + n * 1.1
+      rocks.push(prop(x, 0.4 + n * 0.3, z, s, s * 0.85, s, tone(x, z), n * 3, n * 2, n))
+      if (n > 0.4) colliders.push({ x, z, r: 0.7 + n })
+      if (n > 0.55) {
+        const k = 0.85 + n * 0.4
+        trunks.push(prop(x + 1.4, 0.4, z + 0.4, 1, 1, 1, tone(z, x)))
+        crowns.push(prop(x + 1.4, 0.65 + 0.75 * k, z + 0.4, k, k, k, tone(x + 3, z)))
+      }
+    },
+  )
+  addInstanced(scene, rockGeo, rockMat, rocks)
+  addInstanced(scene, trunkGeo, barkMat, trunks)
+  addInstanced(scene, crownGeo, leafMat, crowns)
+
+  const shards: Prop[] = []
+  scatter(
+    (x, z) => x > 8 && z < -8,
+    12,
+    (x, z, n) => {
+      const r = 0.45 + n * 0.5
+      shards.push(prop(x, 0.7 + n, z, r, 1.4 + n * 2.4, r, tone(x, z), 0, n * 6))
+      if (n > 0.45) colliders.push({ x, z, r: 0.6 + n * 0.4 })
+    },
+  )
+  addInstanced(scene, shardGeo, shardMat, shards)
+
+  const spires: [number, number, number, number][] = [
+    [-78, 74, 13, 2.1],
+    [-70, 82, 10, 1.5],
+    [-84, 62, 8, 1.3],
+    [-62, 80, 7.5, 1.6],
+  ]
+  const spireProps: Prop[] = []
+  for (const [x, z, h, r] of spires) {
+    spireProps.push(prop(x, h / 2, z, r, h, r, tone(x, z), 0, x))
+    colliders.push({ x, z, r: r * 0.85 })
+  }
+
+  scatter(
+    (x, z) => x < -8 && z > 8,
+    8,
+    (x, z, n) => {
+      const r = 0.35 + n * 0.4
+      spireProps.push(prop(x, 1 + n, z, r, 2 + n * 3, r, tone(x, z), 0, n * 6))
+    },
+  )
+  addInstanced(scene, spireGeo, paleMat, spireProps)
+
+  const iceProps: Prop[] = []
+  scatter(
+    (x, z) => x > 8 && z > 8,
+    12,
+    (x, z, n) => {
+      const r = 0.28 + n * 0.35
+      iceProps.push(prop(x, 0.6 + n * 0.5, z, r, 1.2 + n * 1.8, r, tone(x, z), 0, n * 6, (n - 0.5) * 0.4))
+    },
+  )
+  addInstanced(scene, iceGeo, iceMat, iceProps)
+
+  const crystals: THREE.Mesh[] = ORDER.map((id) => cores[id].crystal)
+
+  return {
+    colliders,
+    hazards: HAZARDS,
+    cores,
+    banners,
+    update(time: number) {
+      for (const mat of waters) mat.opacity = 0.38 + Math.sin(time * 1.4) * 0.05
+      for (let i = 0; i < lavas.length; i++) {
+        lavas[i].color.setScalar(0.82 + Math.sin(time * 3.2 + i * 1.7) * 0.2)
+      }
+      for (const crystal of crystals) {
+        crystal.rotation.y = time * 0.6
+        crystal.position.y = 2.15 + Math.sin(time * 2) * 0.06
+      }
+      for (const banner of banners) {
+        banner.pivot.rotation.z = Math.sin(time * 2.2 + banner.phase) * 0.12
+      }
+    },
+  }
+}

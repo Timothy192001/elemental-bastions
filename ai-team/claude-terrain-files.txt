@@ -1,0 +1,896 @@
+Elemental Bastions — terrain packet for Claude.
+Read src/game/elements.ts for ground/groundAlt colors and LAYOUTS (do not change it).
+You own and may edit only src/game/world.ts.
+Each file starts with a line '=== path ==='.
+
+=== src/game/elements.ts ===
+export type ElementId = 'earth' | 'fire' | 'air' | 'water'
+
+export interface ElementDef {
+  id: ElementId
+  name: string
+  bastion: string
+  blurb: string
+  trait: string
+  armor: number
+  armorDark: number
+  accent: number
+  ground: [number, number, number]
+  groundAlt: [number, number, number]
+  playerHp: number
+  soldierHp: number
+  playerSpeed: number
+  soldierSpeed: number
+  playerDamage: number
+  soldierDamage: number
+  attackPeriod: number
+  soldierPeriod: number
+}
+
+export const ORDER: ElementId[] = ['earth', 'fire', 'air', 'water']
+
+export const ELEMENTS: Record<ElementId, ElementDef> = {
+  earth: {
+    id: 'earth',
+    name: 'Earth',
+    bastion: 'Stoneward',
+    blurb: 'Thicker armor, and walls that take longer to break.',
+    trait: 'Strikes stagger. Your core and walls soak more.',
+    armor: 0x3d9a34,
+    armorDark: 0x1d5620,
+    accent: 0x8dff78,
+    ground: [92, 112, 58],
+    groundAlt: [124, 108, 74],
+    playerHp: 150,
+    soldierHp: 108,
+    playerSpeed: 6.5,
+    soldierSpeed: 4.7,
+    playerDamage: 23,
+    soldierDamage: 13,
+    attackPeriod: 0.66,
+    soldierPeriod: 1.15,
+  },
+  fire: {
+    id: 'fire',
+    name: 'Fire',
+    bastion: 'Ashmark',
+    blurb: 'Strikes that keep burning after the blade has passed.',
+    trait: 'Your strikes burn. Lava does not touch you.',
+    armor: 0xd0272c,
+    armorDark: 0x6e1418,
+    accent: 0xff7a3c,
+    ground: [96, 48, 34],
+    groundAlt: [52, 30, 26],
+    playerHp: 112,
+    soldierHp: 72,
+    playerSpeed: 7.5,
+    soldierSpeed: 5.5,
+    playerDamage: 24,
+    soldierDamage: 12,
+    attackPeriod: 0.56,
+    soldierPeriod: 1.05,
+  },
+  air: {
+    id: 'air',
+    name: 'Air',
+    bastion: 'Galehorn',
+    blurb: 'The quickest march. Hits shove a line backward.',
+    trait: 'Fastest feet. Your strikes knock foes back.',
+    armor: 0xb7c3cc,
+    armorDark: 0x667480,
+    accent: 0xf3f7fb,
+    ground: [178, 188, 186],
+    groundAlt: [148, 158, 166],
+    playerHp: 100,
+    soldierHp: 64,
+    playerSpeed: 8.6,
+    soldierSpeed: 6.3,
+    playerDamage: 20,
+    soldierDamage: 11,
+    attackPeriod: 0.48,
+    soldierPeriod: 0.95,
+  },
+  water: {
+    id: 'water',
+    name: 'Water',
+    bastion: 'Tidecrest',
+    blurb: 'Cuts that drag an enemy’s steps down to a crawl.',
+    trait: 'Your strikes slow. Ice does not slow you.',
+    armor: 0x1d78c4,
+    armorDark: 0x0c3e72,
+    accent: 0x8ee7ff,
+    ground: [38, 108, 132],
+    groundAlt: [22, 72, 104],
+    playerHp: 116,
+    soldierHp: 76,
+    playerSpeed: 7.3,
+    soldierSpeed: 5.3,
+    playerDamage: 21,
+    soldierDamage: 12,
+    attackPeriod: 0.58,
+    soldierPeriod: 1.05,
+  },
+}
+
+/** Clockwise rival. Each captain marches on the next bastion. */
+export const RIVAL: Record<ElementId, ElementId> = {
+  earth: 'fire',
+  fire: 'water',
+  water: 'air',
+  air: 'earth',
+}
+
+export const WORLD_HALF = 90
+export const FIELD_LIMIT = 78
+export const BASE_DIST = 52
+
+export const BASE_POS: Record<ElementId, { x: number; z: number }> = {
+  earth: { x: -BASE_DIST, z: -BASE_DIST },
+  fire: { x: BASE_DIST, z: -BASE_DIST },
+  air: { x: -BASE_DIST, z: BASE_DIST },
+  water: { x: BASE_DIST, z: BASE_DIST },
+}
+
+export interface BaseLayout {
+  id: ElementId
+  x: number
+  z: number
+  /** Facing the center of the field. */
+  yaw: number
+  spawn: { x: number; z: number }
+  tower: { x: number; z: number }
+}
+
+export function layoutOf(id: ElementId): BaseLayout {
+  const p = BASE_POS[id]
+  const yaw = Math.atan2(-p.x, -p.z)
+  const fx = Math.sin(yaw)
+  const fz = Math.cos(yaw)
+  const rx = Math.cos(yaw)
+  const rz = -Math.sin(yaw)
+  return {
+    id,
+    x: p.x,
+    z: p.z,
+    yaw,
+    spawn: { x: p.x + fx * 15, z: p.z + fz * 15 },
+    tower: { x: p.x + fx * 13.5 + rx * 5, z: p.z + fz * 13.5 + rz * 5 },
+  }
+}
+
+export const LAYOUTS: Record<ElementId, BaseLayout> = {
+  earth: layoutOf('earth'),
+  fire: layoutOf('fire'),
+  air: layoutOf('air'),
+  water: layoutOf('water'),
+}
+
+export interface Segment {
+  x1: number
+  z1: number
+  x2: number
+  z2: number
+}
+
+export function roads(): Segment[] {
+  const segs: Segment[] = []
+  for (const id of ORDER) {
+    const p = BASE_POS[id]
+    segs.push({ x1: p.x, z1: p.z, x2: 0, z2: 0 })
+  }
+  const ring: [ElementId, ElementId][] = [
+    ['earth', 'fire'],
+    ['fire', 'water'],
+    ['water', 'air'],
+    ['air', 'earth'],
+  ]
+  for (const [a, b] of ring) {
+    segs.push({
+      x1: BASE_POS[a].x,
+      z1: BASE_POS[a].z,
+      x2: BASE_POS[b].x,
+      z2: BASE_POS[b].z,
+    })
+  }
+  return segs
+}
+
+export const ROAD_LIST = roads()
+
+export const ART: Record<ElementId, { name: string; button: string; cooldown: number }> = {
+  earth: { name: 'Bulwark', button: 'Wall', cooldown: 8 },
+  fire: { name: 'Cinder Burst', button: 'Burst', cooldown: 6.5 },
+  air: { name: 'Gale', button: 'Gale', cooldown: 5.5 },
+  water: { name: 'Undertow', button: 'Tide', cooldown: 6 },
+}
+
+export const COST = { wall: 25, tower: 50, summon: 35 }
+export const CAP = { wall: 8, tower: 4, soldiers: 5 }
+
+export const STAT = {
+  oreStart: 70,
+  orePerSec: 1.15,
+  orePerKill: 18,
+  orePerAllyKill: 6,
+  wallHp: 320,
+  wallHpEarth: 500,
+  towerHp: 250,
+  towerHpEarth: 360,
+  towerRange: 17.5,
+  towerDamage: 13,
+  towerPeriod: 1.2,
+  shotSpeed: 26,
+  coreHp: 1800,
+  playerRadius: 0.55,
+  soldierRadius: 0.48,
+  attackReach: 2.35,
+  soldierReach: 2.05,
+  respawn: 4.2,
+  intro: 4.6,
+  buildRadius: 30,
+  buildInner: 6.2,
+  cleave: 3,
+  regenDelay: 6,
+  regenPerSec: 6,
+}
+
+export const GLB_FILE: Record<ElementId, string> = {
+  fire: 'Fire_Male_01_samurai.glb',
+  water: 'Water_Male_01_samurai.glb',
+  earth: 'Earth_Male_01_samurai.glb',
+  air: 'Wind_Male_01_samurai.glb',
+}
+
+export function hexCss(color: number): string {
+  return `#${color.toString(16).padStart(6, '0')}`
+}
+
+=== src/game/world.ts ===
+import * as THREE from 'three'
+import {
+  ELEMENTS,
+  FIELD_LIMIT,
+  LAYOUTS,
+  ORDER,
+  ROAD_LIST,
+  WORLD_HALF,
+  type ElementId,
+} from './elements.ts'
+import { distToSegment } from './sim.ts'
+
+export interface Hazard {
+  x: number
+  z: number
+  r: number
+  kind: 'lava' | 'ice'
+}
+
+export interface CoreNodes {
+  faction: ElementId
+  root: THREE.Group
+  crystal: THREE.Mesh
+  beam: THREE.Mesh
+  light: THREE.PointLight
+  fill: THREE.Mesh
+  rubble: THREE.Group
+  label: THREE.Sprite
+}
+
+export interface World {
+  colliders: { x: number; z: number; r: number }[]
+  hazards: Hazard[]
+  cores: Record<ElementId, CoreNodes>
+  banners: { pivot: THREE.Object3D; phase: number }[]
+  update(time: number): void
+}
+
+const HAZARDS: Hazard[] = [
+  { x: 68, z: -70, r: 3.5, kind: 'lava' },
+  { x: 72, z: -34, r: 2.8, kind: 'lava' },
+  { x: 32, z: -72, r: 2.6, kind: 'lava' },
+  { x: 68, z: 70, r: 3.6, kind: 'ice' },
+  { x: 72, z: 34, r: 2.9, kind: 'ice' },
+  { x: 32, z: 72, r: 2.7, kind: 'ice' },
+]
+
+function mulberry32(seed: number): () => number {
+  let a = seed
+  return () => {
+    a |= 0
+    a = (a + 0x6d2b79f5) | 0
+    let t = Math.imul(a ^ (a >>> 15), 1 | a)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+function hash2(ix: number, iy: number): number {
+  let n = Math.imul(ix, 374761393) + Math.imul(iy, 668265263)
+  n = (n ^ (n >>> 13)) >>> 0
+  n = Math.imul(n, 1274126177)
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296
+}
+
+function noise(x: number, y: number): number {
+  const x0 = Math.floor(x)
+  const y0 = Math.floor(y)
+  const fx = x - x0
+  const fy = y - y0
+  const sx = fx * fx * (3 - 2 * fx)
+  const sy = fy * fy * (3 - 2 * fy)
+  const a = hash2(x0, y0)
+  const b = hash2(x0 + 1, y0)
+  const c = hash2(x0, y0 + 1)
+  const d = hash2(x0 + 1, y0 + 1)
+  return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy
+}
+
+function paintGround(): THREE.CanvasTexture {
+  const size = 1024
+  const canvas = document.createElement('canvas')
+  canvas.width = size
+  canvas.height = size
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('Could not paint the field')
+  const img = ctx.createImageData(size, size)
+  const data = img.data
+  const world = WORLD_HALF * 2
+  const anchors = ORDER.map((id) => ({
+    x: LAYOUTS[id].x,
+    z: LAYOUTS[id].z,
+    col: ELEMENTS[id].ground,
+    alt: ELEMENTS[id].groundAlt,
+  }))
+  const road = [164, 146, 108]
+  const plaza = [158, 140, 106]
+  const stone = [92, 84, 74]
+
+  for (let py = 0; py < size; py++) {
+    for (let px = 0; px < size; px++) {
+      const u = px / (size - 1)
+      const v = 1 - py / (size - 1)
+      const x = (u - 0.5) * world
+      const z = -((v - 0.5) * world)
+      let wr = 0
+      let wg = 0
+      let wb = 0
+      let wsum = 0
+      let best = 0
+      let bestW = -1
+      for (let i = 0; i < anchors.length; i++) {
+        const a = anchors[i]
+        const d = Math.hypot(x - a.x, z - a.z)
+        const w = 1 / (d * d * 0.0009 + 0.18)
+        wr += a.col[0] * w
+        wg += a.col[1] * w
+        wb += a.col[2] * w
+        wsum += w
+        if (w > bestW) {
+          bestW = w
+          best = i
+        }
+      }
+      let r = wr / wsum
+      let g = wg / wsum
+      let b = wb / wsum
+      const n =
+        noise(x * 0.045, z * 0.045) * 0.65 +
+        noise(x * 0.11, z * 0.11) * 0.25 +
+        noise(x * 0.28, z * 0.28) * 0.1
+      const alt = anchors[best].alt
+      const mix = n * 0.55
+      r = r * (1 - mix) + alt[0] * mix
+      g = g * (1 - mix) + alt[1] * mix
+      b = b * (1 - mix) + alt[2] * mix
+
+      const center = Math.hypot(x, z)
+      if (center < 16) {
+        const k = 1 - center / 16
+        r = r * (1 - k) + plaza[0] * k
+        g = g * (1 - k) + plaza[1] * k
+        b = b * (1 - k) + plaza[2] * k
+      }
+
+      let roadNear = 99
+      for (const seg of ROAD_LIST) {
+        roadNear = Math.min(roadNear, distToSegment(x, z, seg.x1, seg.z1, seg.x2, seg.z2))
+      }
+      if (roadNear < 6.2) {
+        const k = (1 - roadNear / 6.2) * 0.42
+        r = r * (1 - k) + road[0] * k
+        g = g * (1 - k) + road[1] * k
+        b = b * (1 - k) + road[2] * k
+      }
+
+      for (const id of ORDER) {
+        const d = Math.hypot(x - LAYOUTS[id].x, z - LAYOUTS[id].z)
+        if (d < 13.5) {
+          const k = (1 - d / 13.5) * 0.85
+          r = r * (1 - k) + stone[0] * k
+          g = g * (1 - k) + stone[1] * k
+          b = b * (1 - k) + stone[2] * k
+        }
+      }
+
+      if (best === 1 && n > 0.72) {
+        r = 210
+        g = 92
+        b = 28
+      }
+      if (best === 3 && n > 0.84) {
+        r = r * 0.65 + 210 * 0.35
+        g = g * 0.65 + 232 * 0.35
+        b = b * 0.65 + 236 * 0.35
+      }
+
+      for (const h of HAZARDS) {
+        const d = Math.hypot(x - h.x, z - h.z)
+        if (d < h.r) {
+          const k = 1 - d / h.r
+          if (h.kind === 'lava') {
+            r = r * (1 - k) + 255 * k
+            g = g * (1 - k) + 86 * k
+            b = b * (1 - k) + 18 * k
+          } else {
+            r = r * (1 - k) + 186 * k
+            g = g * (1 - k) + 214 * k
+            b = b * (1 - k) + 222 * k
+          }
+        }
+      }
+
+      const edge = Math.max(Math.abs(x), Math.abs(z)) / WORLD_HALF
+      const shade = 1 - Math.max(0, edge - 0.72) * 0.8
+      const grain = 0.9 + n * 0.16
+      const i = (py * size + px) * 4
+      data[i] = Math.max(0, Math.min(255, r * shade * grain))
+      data[i + 1] = Math.max(0, Math.min(255, g * shade * grain))
+      data[i + 2] = Math.max(0, Math.min(255, b * shade * grain))
+      data[i + 3] = 255
+    }
+  }
+  ctx.putImageData(img, 0, 0)
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.anisotropy = 4
+  return tex
+}
+
+function makeLabel(text: string, color: string): THREE.Sprite {
+  const canvas = document.createElement('canvas')
+  canvas.width = 512
+  canvas.height = 128
+  const g = canvas.getContext('2d')
+  if (!g) throw new Error('label')
+  g.clearRect(0, 0, 512, 128)
+  g.font = '600 72px Palatino, Georgia, serif'
+  g.textAlign = 'center'
+  g.textBaseline = 'middle'
+  g.fillStyle = color
+  g.fillText(text, 256, 64)
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.colorSpace = THREE.SRGBColorSpace
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false })
+  const sprite = new THREE.Sprite(mat)
+  sprite.scale.set(7.2, 1.8, 1)
+  return sprite
+}
+
+function bannerTexture(color: string): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas')
+  canvas.width = 64
+  canvas.height = 128
+  const g = canvas.getContext('2d')
+  if (!g) throw new Error('banner')
+  g.fillStyle = color
+  g.fillRect(0, 0, 64, 128)
+  g.strokeStyle = '#e2b84a'
+  g.lineWidth = 4
+  g.strokeRect(6, 6, 52, 116)
+  g.beginPath()
+  g.arc(32, 48, 12, 0, Math.PI * 2)
+  g.stroke()
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.colorSpace = THREE.SRGBColorSpace
+  return tex
+}
+
+export function createWall(faction: ElementId): THREE.Group {
+  const group = new THREE.Group()
+  const mat = new THREE.MeshStandardMaterial({
+    color: ELEMENTS[faction].armorDark,
+    roughness: 0.78,
+    metalness: 0.14,
+  })
+  const plank = new THREE.Mesh(new THREE.BoxGeometry(3.15, 1.18, 0.46), mat)
+  plank.position.y = 0.6
+  plank.castShadow = true
+  plank.receiveShadow = true
+  const postGeo = new THREE.BoxGeometry(0.34, 1.55, 0.52)
+  const left = new THREE.Mesh(postGeo, mat)
+  left.position.set(-1.45, 0.78, 0)
+  left.castShadow = true
+  const right = new THREE.Mesh(postGeo, mat)
+  right.position.set(1.45, 0.78, 0)
+  right.castShadow = true
+  group.add(plank, left, right)
+  return group
+}
+
+export function createTower(faction: ElementId): THREE.Group {
+  const el = ELEMENTS[faction]
+  const group = new THREE.Group()
+  const stone = new THREE.MeshStandardMaterial({
+    color: el.armorDark,
+    roughness: 0.72,
+    metalness: 0.2,
+  })
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.95, 1.25, 7), stone)
+  base.position.y = 0.62
+  base.castShadow = true
+  base.receiveShadow = true
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.52, 1.7, 6), stone)
+  shaft.position.y = 1.95
+  shaft.castShadow = true
+  const crystalMat = new THREE.MeshStandardMaterial({
+    color: el.accent,
+    emissive: el.accent,
+    emissiveIntensity: 0.55,
+    roughness: 0.25,
+    metalness: 0.1,
+    flatShading: true,
+  })
+  const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.4, 0), crystalMat)
+  crystal.position.y = 3.05
+  crystal.name = 'crystal'
+  crystal.castShadow = true
+  group.add(base, shaft, crystal)
+  return group
+}
+
+export function ghostify(group: THREE.Group): void {
+  group.traverse((obj) => {
+    const mesh = obj as THREE.Mesh
+    if (!mesh.isMesh) return
+    const src = mesh.material as THREE.MeshStandardMaterial
+    const mat = src.clone()
+    mat.transparent = true
+    mat.opacity = 0.42
+    mat.depthWrite = false
+    mesh.material = mat
+    mesh.castShadow = false
+    mesh.receiveShadow = false
+  })
+}
+
+function clearOfRoads(x: number, z: number, pad: number): boolean {
+  if (Math.hypot(x, z) < 14) return false
+  for (const id of ORDER) {
+    if (Math.hypot(x - LAYOUTS[id].x, z - LAYOUTS[id].z) < 16) return false
+  }
+  for (const seg of ROAD_LIST) {
+    if (distToSegment(x, z, seg.x1, seg.z1, seg.x2, seg.z2) < pad) return false
+  }
+  if (Math.abs(x) > FIELD_LIMIT - 2 || Math.abs(z) > FIELD_LIMIT - 2) return false
+  return true
+}
+
+export function buildWorld(scene: THREE.Scene): World {
+  const colliders: { x: number; z: number; r: number }[] = []
+  const banners: { pivot: THREE.Object3D; phase: number }[] = []
+
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(WORLD_HALF * 2, WORLD_HALF * 2),
+    new THREE.MeshStandardMaterial({ map: paintGround(), roughness: 0.94, metalness: 0.02 }),
+  )
+  ground.rotation.x = -Math.PI / 2
+  ground.receiveShadow = true
+  scene.add(ground)
+
+  const rim = new THREE.Mesh(
+    new THREE.RingGeometry(FIELD_LIMIT - 0.35, FIELD_LIMIT + 0.45, 72),
+    new THREE.MeshBasicMaterial({ color: 0x2c261e, side: THREE.DoubleSide }),
+  )
+  rim.rotation.x = -Math.PI / 2
+  rim.position.y = 0.04
+  scene.add(rim)
+
+  const cores = {} as Record<ElementId, CoreNodes>
+  const waters: THREE.MeshStandardMaterial[] = []
+  const lavas: THREE.MeshStandardMaterial[] = []
+
+  for (const id of ORDER) {
+    const el = ELEMENTS[id]
+    const lay = LAYOUTS[id]
+    const root = new THREE.Group()
+    root.position.set(lay.x, 0, lay.z)
+    scene.add(root)
+
+    const padMat = new THREE.MeshStandardMaterial({ color: 0x6e655b, roughness: 0.9 })
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(12.4, 13, 0.28, 24), padMat)
+    pad.position.y = -0.08
+    pad.receiveShadow = true
+    root.add(pad)
+
+    const steps = 18
+    for (let i = 0; i < steps; i++) {
+      const a = (i / steps) * Math.PI * 2
+      const diff = Math.atan2(Math.sin(a - lay.yaw), Math.cos(a - lay.yaw))
+      if (Math.abs(diff) < 0.62) continue
+      const x = lay.x + Math.sin(a) * 11
+      const z = lay.z + Math.cos(a) * 11
+      colliders.push({ x, z, r: 1.65 })
+      const tall = Math.abs(diff) < 0.9
+      const block = new THREE.Mesh(
+        new THREE.BoxGeometry(tall ? 1.15 : 3.05, tall ? 2.15 : 1.25, tall ? 1.15 : 0.7),
+        new THREE.MeshStandardMaterial({ color: el.armorDark, roughness: 0.8 }),
+      )
+      block.position.set(x, tall ? 1.05 : 0.62, z)
+      block.rotation.y = a
+      block.castShadow = true
+      block.receiveShadow = true
+      scene.add(block)
+    }
+
+    colliders.push({ x: lay.x, z: lay.z, r: 1.55 })
+    const pedestal = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.15, 1.55, 0.7, 8),
+      new THREE.MeshStandardMaterial({ color: 0x4e4942, roughness: 0.7 }),
+    )
+    pedestal.position.y = 0.35
+    pedestal.castShadow = true
+    root.add(pedestal)
+    const cap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.7, 1.05, 0.28, 8),
+      new THREE.MeshStandardMaterial({ color: 0x6a645c, roughness: 0.55 }),
+    )
+    cap.position.y = 0.78
+    root.add(cap)
+
+    const crystalMat = new THREE.MeshStandardMaterial({
+      color: el.accent,
+      emissive: el.accent,
+      emissiveIntensity: 0.9,
+      roughness: 0.18,
+      metalness: 0.12,
+      flatShading: true,
+    })
+    const crystalGeo = new THREE.OctahedronGeometry(0.72, 0)
+    crystalGeo.scale(0.85, 1.85, 0.85)
+    const crystal = new THREE.Mesh(crystalGeo, crystalMat)
+    crystal.position.y = 2.15
+    crystal.castShadow = true
+    root.add(crystal)
+
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.28, 0.85, 18, 8, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: el.accent,
+        transparent: true,
+        opacity: 0.14,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    )
+    beam.position.y = 11
+    root.add(beam)
+
+    const light = new THREE.PointLight(el.accent, 16, 22, 2)
+    light.position.y = 2.4
+    root.add(light)
+
+    const bar = new THREE.Group()
+    bar.position.y = 4.15
+    const bg = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.4, 0.18),
+      new THREE.MeshBasicMaterial({ color: 0x1a120e }),
+    )
+    const fill = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.3, 0.1),
+      new THREE.MeshBasicMaterial({ color: el.accent }),
+    )
+    fill.position.z = 0.02
+    bar.add(bg, fill)
+    root.add(bar)
+
+    const label = makeLabel(el.bastion, '#f3e6c8')
+    label.position.y = 4.7
+    root.add(label)
+
+    const rubble = new THREE.Group()
+    rubble.visible = false
+    for (let i = 0; i < 5; i++) {
+      const rock = new THREE.Mesh(
+        new THREE.IcosahedronGeometry(0.28 + (i % 3) * 0.08, 0),
+        new THREE.MeshStandardMaterial({ color: el.armorDark, flatShading: true, roughness: 0.8 }),
+      )
+      rock.position.set(Math.cos(i) * 0.7, 0.2, Math.sin(i * 1.7) * 0.7)
+      rubble.add(rock)
+    }
+    root.add(rubble)
+
+    const fx = Math.sin(lay.yaw)
+    const fz = Math.cos(lay.yaw)
+    const rx = Math.cos(lay.yaw)
+    const rz = -Math.sin(lay.yaw)
+    for (const side of [-1, 1]) {
+      const pole = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.06, 0.08, 3.2, 5),
+        new THREE.MeshStandardMaterial({ color: 0x3a332c, roughness: 0.8 }),
+      )
+      const px = lay.x + fx * 12.5 + rx * side * 3.2
+      const pz = lay.z + fz * 12.5 + rz * side * 3.2
+      pole.position.set(px, 1.6, pz)
+      pole.castShadow = true
+      scene.add(pole)
+      const cloth = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.7, 1.15),
+        new THREE.MeshStandardMaterial({
+          map: bannerTexture(ELEMENTS[id] ? `#${el.armor.toString(16).padStart(6, '0')}` : '#fff'),
+          roughness: 0.7,
+          side: THREE.DoubleSide,
+        }),
+      )
+      const pivot = new THREE.Group()
+      pivot.position.set(px, 2.7, pz)
+      pivot.rotation.y = lay.yaw
+      cloth.position.set(side * 0.35, -0.4, 0)
+      pivot.add(cloth)
+      scene.add(pivot)
+      banners.push({ pivot, phase: side })
+    }
+
+    cores[id] = { faction: id, root, crystal, beam, light, fill, rubble, label }
+  }
+
+  const waterMat = new THREE.MeshStandardMaterial({
+    color: 0x1a7898,
+    transparent: true,
+    opacity: 0.42,
+    roughness: 0.15,
+    metalness: 0.05,
+    depthWrite: false,
+  })
+  const water = new THREE.Mesh(new THREE.CircleGeometry(32, 28), waterMat)
+  water.rotation.x = -Math.PI / 2
+  water.position.set(66, 0.05, 66)
+  scene.add(water)
+  waters.push(waterMat)
+
+  for (const h of HAZARDS) {
+    if (h.kind !== 'lava') continue
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0xff5a1a,
+      emissive: 0xff4a10,
+      emissiveIntensity: 0.9,
+      roughness: 0.4,
+    })
+    const pool = new THREE.Mesh(new THREE.CircleGeometry(h.r, 16), mat)
+    pool.rotation.x = -Math.PI / 2
+    pool.position.set(h.x, 0.06, h.z)
+    scene.add(pool)
+    lavas.push(mat)
+  }
+
+  const rand = mulberry32(11)
+  const scatter = (
+    pred: (x: number, z: number) => boolean,
+    count: number,
+    build: (x: number, z: number, n: number) => void,
+  ) => {
+    let placed = 0
+    let guard = 0
+    while (placed < count && guard < count * 30) {
+      guard++
+      const x = (rand() * 2 - 1) * (FIELD_LIMIT - 4)
+      const z = (rand() * 2 - 1) * (FIELD_LIMIT - 4)
+      if (!pred(x, z) || !clearOfRoads(x, z, 7)) continue
+      build(x, z, rand())
+      placed++
+    }
+  }
+
+  const rockMat = new THREE.MeshStandardMaterial({ color: 0x6d624f, flatShading: true, roughness: 0.9 })
+  const mossMat = new THREE.MeshStandardMaterial({ color: 0x2f6a32, flatShading: true, roughness: 0.85 })
+  const ashMat = new THREE.MeshStandardMaterial({ color: 0x2c2422, flatShading: true, roughness: 0.7 })
+  const paleMat = new THREE.MeshStandardMaterial({ color: 0xd5ddd8, flatShading: true, roughness: 0.62 })
+  const iceMat = new THREE.MeshStandardMaterial({
+    color: 0xd5f2f6,
+    emissive: 0x8fd0dd,
+    emissiveIntensity: 0.15,
+    flatShading: true,
+    roughness: 0.2,
+    transparent: true,
+    opacity: 0.88,
+  })
+
+  scatter(
+    (x, z) => x < -8 && z < -8,
+    16,
+    (x, z, n) => {
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.7 + n * 1.1, 0), rockMat)
+      rock.position.set(x, 0.4 + n * 0.3, z)
+      rock.rotation.set(n * 3, n * 2, n)
+      rock.castShadow = true
+      scene.add(rock)
+      if (n > 0.4) colliders.push({ x, z, r: 0.7 + n })
+      if (n > 0.55) {
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.8, 5), ashMat)
+        trunk.position.set(x + 1.4, 0.4, z + 0.4)
+        const crown = new THREE.Mesh(new THREE.ConeGeometry(0.7, 1.5, 6), mossMat)
+        crown.position.set(x + 1.4, 1.4, z + 0.4)
+        crown.castShadow = true
+        scene.add(trunk, crown)
+      }
+    },
+  )
+
+  scatter(
+    (x, z) => x > 8 && z < -8,
+    12,
+    (x, z, n) => {
+      const shard = new THREE.Mesh(new THREE.ConeGeometry(0.45 + n * 0.5, 1.4 + n * 2.4, 5), ashMat)
+      shard.position.set(x, 0.7 + n, z)
+      shard.castShadow = true
+      scene.add(shard)
+      if (n > 0.45) colliders.push({ x, z, r: 0.6 + n * 0.4 })
+    },
+  )
+
+  const spires: [number, number, number, number][] = [
+    [-78, 74, 13, 2.1],
+    [-70, 82, 10, 1.5],
+    [-84, 62, 8, 1.3],
+    [-62, 80, 7.5, 1.6],
+  ]
+  for (const [x, z, h, r] of spires) {
+    const spire = new THREE.Mesh(new THREE.ConeGeometry(r, h, 6), paleMat)
+    spire.position.set(x, h / 2, z)
+    spire.castShadow = true
+    scene.add(spire)
+    colliders.push({ x, z, r: r * 0.85 })
+  }
+
+  scatter(
+    (x, z) => x < -8 && z > 8,
+    8,
+    (x, z, n) => {
+      const stoneSpire = new THREE.Mesh(new THREE.ConeGeometry(0.35 + n * 0.4, 2 + n * 3, 5), paleMat)
+      stoneSpire.position.set(x, 1 + n, z)
+      stoneSpire.castShadow = true
+      scene.add(stoneSpire)
+    },
+  )
+
+  scatter(
+    (x, z) => x > 8 && z > 8,
+    12,
+    (x, z, n) => {
+      const ice = new THREE.Mesh(new THREE.ConeGeometry(0.28 + n * 0.35, 1.2 + n * 1.8, 5), iceMat)
+      ice.position.set(x, 0.6 + n * 0.5, z)
+      ice.rotation.z = (n - 0.5) * 0.4
+      ice.castShadow = true
+      scene.add(ice)
+    },
+  )
+
+  const crystals: THREE.Mesh[] = ORDER.map((id) => cores[id].crystal)
+
+  return {
+    colliders,
+    hazards: HAZARDS,
+    cores,
+    banners,
+    update(time: number) {
+      for (const mat of waters) mat.opacity = 0.38 + Math.sin(time * 1.4) * 0.05
+      for (const mat of lavas) mat.emissiveIntensity = 0.75 + Math.sin(time * 3.2) * 0.25
+      for (const crystal of crystals) {
+        crystal.rotation.y = time * 0.6
+        crystal.position.y = 2.15 + Math.sin(time * 2) * 0.06
+      }
+      for (const banner of banners) {
+        banner.pivot.rotation.z = Math.sin(time * 2.2 + banner.phase) * 0.12
+      }
+    },
+  }
+}

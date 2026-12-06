@@ -1,0 +1,21 @@
+You're helping on Elemental Bastions, a phone-first 3D browser game (Vite + TypeScript + Three.js, static site). Four factions (Earth, Fire, Air, Water) each defend a core and try to break the rival cores. Sound effects already exist and are made with the Web Audio API (no audio files). You don't need any of my files for this job.
+
+Your job: write ONE new file, src/game/music.ts, with light procedural background music and ambience made with Web Audio only. No audio files, no samples, no npm packages.
+
+Export exactly:
+`export class MusicBus` with:
+- `constructor(getCtx: () => AudioContext | null)`. My sound code creates the AudioContext after the first tap and passes it through this getter. Do nothing until it returns a context.
+- `start(element: 'earth' | 'fire' | 'air' | 'water')`: begin a calm loop flavored for the player's element. Earth is low, steady drums and a drone. Fire is a faster pulse and warm brassy tones. Air is airy pads and a soft wind noise. Water is slow arpeggios and a filtered wave swell. Keep the four loops in the same key so they all feel like one game.
+- `setIntensity(level: number)`: 0 to 1. Raise tempo feel and layers a little as the match heats up (I'll pass 1 when a core is under attack or a fighter is close to losing).
+- `stinger(kind: 'win' | 'lose' | 'coreLost')`: a short phrase of 1 to 3 seconds.
+- `stop()`: fade out over about 1 second and free the nodes.
+- `setMuted(muted: boolean)`: fade to silence or back.
+
+Rules:
+- Phone performance comes first. Use at most about 10 live oscillators or sources at once. Schedule notes ahead with a lookahead timer, using setInterval about every 100 ms and scheduling against ctx.currentTime. Don't use requestAnimationFrame. Reuse one noise buffer.
+- Route everything through one master GainNode at a low level, about 0.08, so it sits under the sound effects. Nothing should clip.
+- Calling start() again must stop the previous loop first. No leaks. Disconnect stopped nodes.
+- Strict TypeScript, no `any`.
+- State the cost: the maximum number of nodes alive, and the timer frequency.
+
+Answer format: the complete file in one code block that starts with `=== src/game/music.ts ===`. Then the exact calls I should add (when the match starts, when it ends, and when mute is toggled). Then a short list of what you couldn't verify.

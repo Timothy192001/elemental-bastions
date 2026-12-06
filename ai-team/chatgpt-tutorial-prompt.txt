@@ -1,0 +1,25 @@
+You're helping on Elemental Bastions, a phone-first 3D browser game (Vite + TypeScript + Three.js, static site). Four factions (Earth, Fire, Air, Water) each defend a core and try to break the rival cores. You don't need any of my files for this job.
+
+Your job: write ONE new file, src/game/tutorial.ts, that shows a short "How to play" card the first time someone starts a match.
+
+Export exactly:
+- `export function showTutorial(opts: { touch: boolean; art: string; accent: string; force?: boolean }): void`
+  - Show it only if localStorage key 'eb_tutorial_seen' isn't '1', unless force is true. Wrap localStorage in try/catch.
+  - `touch` says which controls to show. `art` is the player's special move name (e.g. "Cinder Burst"). `accent` is a CSS color for the faction.
+- `export function addHelpButton(): void`: adds a small round "?" button at the top-left that reopens the card with force true. Only add it once.
+
+Content for the card (keep it short, 4 to 5 lines max):
+- Goal: break the rival cores and protect your own.
+- Keyboard: WASD or arrows to move, mouse to look (click the field first), Shift to sprint, Space or J to strike, E for your art, Q to summon soldiers, B to build, 1 for a wall, 2 for a tower, F to place.
+- Touch: left stick moves, drag the right side to look, plus the Strike, Art, Summon, Build and Place buttons.
+- Tip: you earn ore by defeating foes, and you spend it on summons and defenses.
+- One "Got it" button that closes the card and sets the localStorage key.
+
+Rules:
+- Build the DOM yourself and inject your own CSS in one <style> tag whose id is 'eb-tutorial-css'. Prefix every class with 'ebt-' so nothing clashes with my CSS. No other files changed, no new npm dependencies, and no images.
+- It has to fit a phone in landscape at 844x390 with no scrolling, and respect env(safe-area-inset-*). Use z-index 20. Use a dark translucent panel with the accent color on the border and button.
+- The card must not block input after it closes. Remove it from the DOM, don't just hide it. It also must not steal key presses while it's closed.
+- Escape or Enter also closes it.
+- Keep it light: no animation loops, just one CSS fade-in at most.
+
+Answer format: the complete file inside one code block that starts with `=== src/game/tutorial.ts ===`. Then the 2 lines I should add to game.ts, as plain calls (I'll put them where the match starts). Then a short list of what you couldn't verify.

@@ -1,0 +1,579 @@
+export type Quality = 'auto' | 'low' | 'medium' | 'high'
+
+export interface Settings {
+  lookSensitivity: number
+  invertY: boolean
+  musicVolume: number
+  sfxVolume: number
+  quality: Quality
+  showFps: boolean
+  screenShake: boolean
+  vibration: boolean
+  shakeIntensity: number
+  damageNumbers: boolean
+}
+
+const STORAGE_KEY = 'eb_settings'
+
+const DEFAULTS: Settings = {
+  lookSensitivity: 1,
+  invertY: false,
+  musicVolume: 0.7,
+  sfxVolume: 1,
+  quality: 'auto',
+  showFps: false,
+  screenShake: true,
+  vibration: true,
+  shakeIntensity: 1,
+  damageNumbers: true,
+}
+
+const listeners = new Set<(settings: Settings) => void>()
+
+let settingsCache: Settings | undefined
+let currentAccent = '#e2b84a'
+let settingsButtonObserver: MutationObserver | undefined
+let settingsKeyHandler: ((event: KeyboardEvent) => void) | undefined
+
+export function setSettingsAccent(accent: string): void {
+  currentAccent = accent || '#e2b84a'
+}
+
+function copySettings(settings: Settings): Settings {
+  return { ...settings }
+}
+
+function boundedNumber(value: unknown, min: number, max: number, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
+  return Math.min(max, Math.max(min, value))
+}
+
+function isQuality(value: unknown): value is Quality {
+  return value === 'auto' || value === 'low' || value === 'medium' || value === 'high'
+}
+
+function readSettings(): Settings {
+  try {
+    const stored = window.localStorage.getItem(STORAGE_KEY)
+    if (!stored) return copySettings(DEFAULTS)
+    const parsed: unknown = JSON.parse(stored)
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      return copySettings(DEFAULTS)
+    }
+    const values = parsed as Record<string, unknown>
+    return {
+      lookSensitivity: boundedNumber(values.lookSensitivity, 0.3, 2, DEFAULTS.lookSensitivity),
+      invertY: typeof values.invertY === 'boolean' ? values.invertY : DEFAULTS.invertY,
+      musicVolume: boundedNumber(values.musicVolume, 0, 1, DEFAULTS.musicVolume),
+      sfxVolume: boundedNumber(values.sfxVolume, 0, 1, DEFAULTS.sfxVolume),
+      quality: isQuality(values.quality) ? values.quality : DEFAULTS.quality,
+      showFps: typeof values.showFps === 'boolean' ? values.showFps : DEFAULTS.showFps,
+      screenShake:
+        typeof values.screenShake === 'boolean' ? values.screenShake : DEFAULTS.screenShake,
+      vibration: typeof values.vibration === 'boolean' ? values.vibration : DEFAULTS.vibration,
+      shakeIntensity: boundedNumber(values.shakeIntensity, 0, 1, DEFAULTS.shakeIntensity),
+      damageNumbers:
+        typeof values.damageNumbers === 'boolean' ? values.damageNumbers : DEFAULTS.damageNumbers,
+    }
+  } catch {
+    return copySettings(DEFAULTS)
+  }
+}
+
+function currentSettings(): Settings {
+  if (!settingsCache) settingsCache = readSettings()
+  return settingsCache
+}
+
+function persistAndNotify(next: Settings): void {
+  settingsCache = copySettings(next)
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(settingsCache))
+  } catch {
+    // Settings remain available for this visit when storage is unavailable.
+  }
+  const snapshot = copySettings(settingsCache)
+  for (const listener of listeners) listener(copySettings(snapshot))
+}
+
+function syncSettingsButton(): void {
+  const button = document.getElementById('ebs-settings-button')
+  if (!(button instanceof HTMLButtonElement)) return
+  const state = document.body.dataset.state
+  if (document.getElementById('ebs-settings-overlay')) {
+    button.hidden = true
+    return
+  }
+  button.hidden = state !== 'menu' && state !== 'play'
+}
+
+function ensureStyles(): void {
+  if (document.getElementById('eb-settings-css')) return
+  const style = document.createElement('style')
+  style.id = 'eb-settings-css'
+  style.textContent = `
+    .ebs-settings-button {
+      position: fixed;
+      top: max(12px, env(safe-area-inset-top));
+      left: max(12px, env(safe-area-inset-left));
+      z-index: 21;
+      display: grid;
+      place-items: center;
+      width: 44px;
+      height: 44px;
+      padding: 0;
+      border: 1px solid rgba(243, 230, 200, 0.55);
+      border-radius: 50%;
+      background: rgba(20, 17, 14, 0.88);
+      color: #f3e6c8;
+      font: 20px/1 sans-serif;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .ebs-settings-button[hidden] { display: none !important; }
+    .ebs-settings-button:focus-visible,
+    .ebs-settings-panel button:focus-visible,
+    .ebs-settings-panel input:focus-visible {
+      outline: 2px solid var(--ebs-accent, #e2b84a);
+      outline-offset: 2px;
+    }
+    .ebs-settings-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 21;
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+      padding:
+        max(12px, env(safe-area-inset-top))
+        max(14px, env(safe-area-inset-right))
+        max(12px, env(safe-area-inset-bottom))
+        max(14px, env(safe-area-inset-left));
+      background: rgba(8, 7, 6, 0.72);
+      color: #f3e6c8;
+      font-family: "Avenir Next", "Segoe UI", sans-serif;
+      touch-action: none;
+    }
+    .ebs-settings-panel {
+      width: min(680px, 100%);
+      max-height: 100%;
+      overflow: auto;
+      padding: 20px;
+      border: 1px solid var(--ebs-accent, #e2b84a);
+      border-radius: 16px;
+      background: rgba(20, 17, 14, 0.97);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+    }
+    .ebs-settings-title {
+      margin: 0 0 14px;
+      color: var(--ebs-accent, #e2b84a);
+      font: 600 28px/1.05 "Iowan Old Style", Georgia, serif;
+    }
+    .ebs-settings-fields {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px 16px;
+    }
+    .ebs-setting {
+      display: grid;
+      align-content: center;
+      min-width: 0;
+      min-height: 56px;
+      padding: 8px 10px;
+      border: 1px solid rgba(243, 230, 200, 0.13);
+      border-radius: 10px;
+      background: rgba(255, 244, 220, 0.035);
+    }
+    .ebs-setting-heading {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      color: #e8dcc3;
+      font-size: 13px;
+      line-height: 1.2;
+    }
+    .ebs-setting-value {
+      color: var(--ebs-accent, #e2b84a);
+      font-variant-numeric: tabular-nums;
+    }
+    .ebs-range {
+      width: 100%;
+      height: 44px;
+      margin: 0;
+      accent-color: var(--ebs-accent, #e2b84a);
+      cursor: pointer;
+      touch-action: none;
+    }
+    .ebs-toggle {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 44px;
+      color: #e8dcc3;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .ebs-toggle input {
+      width: 22px;
+      height: 22px;
+      margin: 0;
+      accent-color: var(--ebs-accent, #e2b84a);
+      cursor: pointer;
+    }
+    .ebs-quality {
+      grid-column: 1 / -1;
+      display: grid;
+      gap: 7px;
+      margin-top: 2px;
+    }
+    .ebs-quality-title {
+      color: #e8dcc3;
+      font-size: 13px;
+    }
+    .ebs-quality-options {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .ebs-quality-choice,
+    .ebs-action {
+      min-width: 0;
+      min-height: 44px;
+      padding: 8px 10px;
+      border: 1px solid rgba(243, 230, 200, 0.28);
+      border-radius: 9px;
+      background: rgba(255, 244, 220, 0.04);
+      color: #f3e6c8;
+      font: 600 13px/1.2 "Avenir Next", "Segoe UI", sans-serif;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .ebs-quality-choice[aria-pressed="true"] {
+      border-color: var(--ebs-accent, #e2b84a);
+      background: color-mix(in srgb, var(--ebs-accent, #e2b84a) 22%, #14110e);
+      color: #fff4dc;
+    }
+    .ebs-settings-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .ebs-action-primary {
+      border-color: var(--ebs-accent, #e2b84a);
+      background: color-mix(in srgb, var(--ebs-accent, #e2b84a) 20%, #14110e);
+    }
+    .ebs-settings-overlay[hidden] { display: none !important; }
+    body:has(#ebt-tutorial) .ebs-settings-button {
+      display: none !important;
+    }
+    @media (pointer: coarse), (max-width: 760px) {
+      .ebs-settings-button {
+        top: max(168px, calc(env(safe-area-inset-top) + 160px));
+        left: max(114px, calc(env(safe-area-inset-left) + 106px));
+      }
+    }
+    @media (orientation: landscape) and (max-height: 500px) {
+      .ebs-settings-button {
+        top: max(84px, calc(env(safe-area-inset-top) + 76px));
+        left: max(88px, calc(env(safe-area-inset-left) + 84px));
+      }
+      .ebs-settings-panel { width: min(760px, 100%); padding: 8px 14px; }
+      .ebs-settings-title { margin-bottom: 4px; font-size: 22px; }
+      .ebs-settings-fields { gap: 4px 10px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .ebs-setting { min-height: 40px; padding: 2px 8px; }
+      .ebs-range { height: 32px; }
+      .ebs-toggle { min-height: 36px; }
+      .ebs-quality { gap: 3px; }
+      .ebs-quality-choice, .ebs-action { min-height: 36px; padding: 6px 8px; }
+      .ebs-settings-actions { margin-top: 6px; }
+    }
+    @media (max-width: 520px) and (orientation: portrait) {
+      .ebs-settings-panel { padding: 16px; }
+      .ebs-settings-fields { grid-template-columns: 1fr; gap: 8px; }
+      .ebs-quality { grid-column: auto; }
+    }
+  `
+  document.head.append(style)
+}
+
+function makeSlider(
+  key: 'lookSensitivity' | 'musicVolume' | 'sfxVolume' | 'shakeIntensity',
+  labelText: string,
+  min: number,
+  max: number,
+  step: number,
+  format: (value: number) => string,
+): HTMLElement {
+  const wrapper = document.createElement('label')
+  wrapper.className = 'ebs-setting'
+  const heading = document.createElement('span')
+  heading.className = 'ebs-setting-heading'
+  const label = document.createElement('span')
+  label.textContent = labelText
+  const valueText = document.createElement('output')
+  valueText.className = 'ebs-setting-value'
+  const input = document.createElement('input')
+  input.className = 'ebs-range'
+  input.type = 'range'
+  input.min = String(min)
+  input.max = String(max)
+  input.step = String(step)
+  input.setAttribute('aria-label', labelText)
+
+  const renderValue = (): void => {
+    const value = Number(input.value)
+    valueText.value = format(value)
+    valueText.textContent = format(value)
+  }
+
+  input.addEventListener('input', () => {
+    const value = Number(input.value)
+    if (!Number.isFinite(value)) return
+    persistAndNotify({ ...currentSettings(), [key]: value })
+    renderValue()
+  })
+
+  heading.append(label, valueText)
+  wrapper.append(heading, input)
+  wrapper.dataset.setting = key
+
+  const render = (settings: Settings): void => {
+    input.value = String(settings[key])
+    renderValue()
+  }
+
+  wrapper.addEventListener('ebs-render-setting', ((event: Event) => {
+    const custom = event as CustomEvent<Settings>
+    render(custom.detail)
+  }) as EventListener)
+
+  render(currentSettings())
+  return wrapper
+}
+
+function makeToggle(key: 'invertY' | 'showFps' | 'screenShake' | 'vibration' | 'damageNumbers', labelText: string): HTMLElement {
+  const wrapper = document.createElement('label')
+  wrapper.className = 'ebs-setting ebs-toggle'
+  const label = document.createElement('span')
+  label.textContent = labelText
+  const input = document.createElement('input')
+  input.type = 'checkbox'
+  input.setAttribute('aria-label', labelText)
+  input.addEventListener('change', () => {
+    persistAndNotify({ ...currentSettings(), [key]: input.checked })
+  })
+  wrapper.append(label, input)
+  wrapper.dataset.setting = key
+  const render = (settings: Settings): void => {
+    input.checked = settings[key]
+  }
+  wrapper.addEventListener('ebs-render-setting', ((event: Event) => {
+    const custom = event as CustomEvent<Settings>
+    render(custom.detail)
+  }) as EventListener)
+  render(currentSettings())
+  return wrapper
+}
+
+function renderPanel(panel: HTMLElement): void {
+  const settings = currentSettings()
+  const controls = panel.querySelectorAll<HTMLElement>('[data-setting]')
+  for (const control of controls) {
+    control.dispatchEvent(new CustomEvent<Settings>('ebs-render-setting', { detail: settings }))
+  }
+  const qualityChoices = panel.querySelectorAll<HTMLButtonElement>('.ebs-quality-choice')
+  for (const button of qualityChoices) {
+    button.setAttribute('aria-pressed', String(button.dataset.quality === settings.quality))
+  }
+}
+
+function setQuality(quality: Quality): void {
+  persistAndNotify({ ...currentSettings(), quality })
+  const panel = document.getElementById('ebs-settings-panel')
+  if (panel) renderPanel(panel)
+}
+
+function detachSettingsKeys(): void {
+  if (!settingsKeyHandler) return
+  document.removeEventListener('keydown', settingsKeyHandler, true)
+  settingsKeyHandler = undefined
+}
+
+function closeSettings(onClose?: () => void): void {
+  const overlay = document.getElementById('ebs-settings-overlay')
+  if (!overlay) return
+  detachSettingsKeys()
+  overlay.remove()
+  syncSettingsButton()
+  onClose?.()
+}
+
+export function getSettings(): Settings {
+  return copySettings(currentSettings())
+}
+
+export function onSettingsChange(fn: (s: Settings) => void): () => void {
+  listeners.add(fn)
+  return () => {
+    listeners.delete(fn)
+  }
+}
+
+export function openSettings(opts: { accent: string; onClose?: () => void }): void {
+  ensureStyles()
+  if (document.getElementById('ebs-settings-overlay')) return
+  currentAccent = opts.accent || '#e2b84a'
+
+  const overlay = document.createElement('div')
+  overlay.id = 'ebs-settings-overlay'
+  overlay.className = 'ebs-settings-overlay'
+  overlay.style.setProperty('--ebs-accent', currentAccent)
+
+  const panel = document.createElement('section')
+  panel.id = 'ebs-settings-panel'
+  panel.className = 'ebs-settings-panel'
+  panel.setAttribute('role', 'dialog')
+  panel.setAttribute('aria-modal', 'true')
+  panel.setAttribute('aria-labelledby', 'ebs-settings-title')
+  panel.tabIndex = -1
+
+  const title = document.createElement('h2')
+  title.id = 'ebs-settings-title'
+  title.className = 'ebs-settings-title'
+  title.textContent = 'Settings'
+
+  const fields = document.createElement('div')
+  fields.className = 'ebs-settings-fields'
+
+  const sensitivity = makeSlider('lookSensitivity', 'Look sensitivity', 0.3, 2, 0.1, (value) => value.toFixed(1))
+  const music = makeSlider('musicVolume', 'Music volume', 0, 1, 0.01, (value) => `${Math.round(value * 100)}%`)
+  const sfx = makeSlider('sfxVolume', 'Sound effects volume', 0, 1, 0.01, (value) => `${Math.round(value * 100)}%`)
+  const invert = makeToggle('invertY', 'Invert look')
+  const fps = makeToggle('showFps', 'Show FPS')
+  const shake = makeToggle('screenShake', 'Screen shake')
+  const buzz = makeToggle('vibration', 'Vibration')
+  const shakeAmount = makeSlider('shakeIntensity', 'Shake intensity', 0, 1, 0.05, (value) => `${Math.round(value * 100)}%`)
+  const numbers = makeToggle('damageNumbers', 'Damage numbers')
+  fields.append(sensitivity, music, sfx, shakeAmount, invert, fps, shake, buzz, numbers)
+
+  const quality = document.createElement('div')
+  quality.className = 'ebs-quality'
+  const qualityTitle = document.createElement('span')
+  qualityTitle.className = 'ebs-quality-title'
+  qualityTitle.textContent = 'Quality'
+  quality.append(qualityTitle)
+
+  const qualityOptions = document.createElement('div')
+  qualityOptions.className = 'ebs-quality-options'
+  qualityOptions.setAttribute('role', 'group')
+  qualityOptions.setAttribute('aria-label', 'Graphics quality')
+
+  const qualityLabels: Array<{ value: Quality; label: string }> = [
+    { value: 'auto', label: 'Auto' },
+    { value: 'low', label: 'Low' },
+    { value: 'medium', label: 'Medium' },
+    { value: 'high', label: 'High' },
+  ]
+
+  for (const option of qualityLabels) {
+    const button = document.createElement('button')
+    button.className = 'ebs-quality-choice'
+    button.type = 'button'
+    button.textContent = option.label
+    button.dataset.quality = option.value
+    button.setAttribute('aria-pressed', 'false')
+    button.addEventListener('click', () => setQuality(option.value))
+    qualityOptions.append(button)
+  }
+  quality.append(qualityOptions)
+
+  const actions = document.createElement('div')
+  actions.className = 'ebs-settings-actions'
+
+  const reset = document.createElement('button')
+  reset.className = 'ebs-action'
+  reset.type = 'button'
+  reset.textContent = 'Reset to defaults'
+  reset.addEventListener('click', () => {
+    persistAndNotify(copySettings(DEFAULTS))
+    renderPanel(panel)
+  })
+
+  const done = document.createElement('button')
+  done.className = 'ebs-action ebs-action-primary'
+  done.type = 'button'
+  done.textContent = 'Done'
+  done.addEventListener('click', () => closeSettings(opts.onClose))
+
+  actions.append(reset, done)
+  panel.append(title, fields, quality, actions)
+  overlay.append(panel)
+
+  const stopGameEvent = (event: Event): void => {
+    event.stopPropagation()
+  }
+
+  for (const eventName of [
+    'pointerdown', 'pointerup', 'pointermove', 'pointercancel',
+    'touchstart', 'touchend', 'touchmove', 'touchcancel',
+    'click', 'dblclick', 'contextmenu',
+  ]) {
+    overlay.addEventListener(eventName, stopGameEvent)
+  }
+
+  overlay.addEventListener(
+    'wheel',
+    (event: WheelEvent) => {
+      event.preventDefault()
+      event.stopPropagation()
+    },
+    { passive: false },
+  )
+
+  const onKeyDown = (event: KeyboardEvent): void => {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      closeSettings(opts.onClose)
+      return
+    }
+    event.stopImmediatePropagation()
+    if (event.key !== 'Tab') event.preventDefault()
+  }
+
+  detachSettingsKeys()
+  settingsKeyHandler = onKeyDown
+  document.addEventListener('keydown', onKeyDown, true)
+
+  document.body.append(overlay)
+  if (document.pointerLockElement) document.exitPointerLock()
+
+  renderPanel(panel)
+  syncSettingsButton()
+  done.focus({ preventScroll: true })
+}
+
+export function addSettingsButton(): void {
+  ensureStyles()
+  if (!document.getElementById('ebs-settings-button')) {
+    const button = document.createElement('button')
+    button.id = 'ebs-settings-button'
+    button.className = 'ebs-settings-button'
+    button.type = 'button'
+    button.textContent = '⚙'
+    button.setAttribute('aria-label', 'Open settings')
+    button.title = 'Settings'
+    button.addEventListener('click', () => {
+      openSettings({ accent: currentAccent })
+    })
+    document.body.append(button)
+  }
+  if (!settingsButtonObserver) {
+    settingsButtonObserver = new MutationObserver(syncSettingsButton)
+    settingsButtonObserver.observe(document.body, { attributes: true, attributeFilter: ['data-state'] })
+  }
+  syncSettingsButton()
+}

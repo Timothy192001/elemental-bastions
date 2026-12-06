@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#14110e" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Bastions" />
+    <title>Elemental Bastions</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect fill='%2314110e' width='32' height='32'/%3E%3Cpath fill='%23e2b84a' d='M16 3l4 9h9l-7 6 3 9-9-6-9 6 3-9-7-6h9z'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="vignette"></div>
+    <div id="hurt"></div>
+
+    <div id="boot">Raising the bastions…</div>
+
+    <div id="menu" hidden>
+      <section class="panel">
+        <p class="kicker">A field divided</p>
+        <h1>Elemental Bastions</h1>
+        <p class="lead">Four captains. Four cores. Hold your bastion and break the other three.</p>
+        <div id="choices"></div>
+        <p class="help">
+          <span class="kb">Keys 1–4 choose a bastion. WASD runs, the mouse looks, click strikes, E is your element.</span>
+          <span class="touch">Tap a bastion. On the field, the stick runs and the buttons strike.</span>
+        </p>
+      </section>
+      <p id="fieldnote">Earth, Fire, Air, and Water. The center is unclaimed.</p>
+    </div>
+
+    <div id="hud" hidden>
+      <header id="topbar">
+        <p id="objective">Break the rival cores.</p>
+        <div id="corestrip"></div>
+        <p id="clock">0:00</p>
+      </header>
+      <p id="lookmsg" hidden>Click the field to look around</p>
+      <div id="crosshair"></div>
+      <footer id="vitals">
+        <div class="vigor">
+          <span>Vigor</span>
+          <div class="bar"><div id="hpfill"></div></div>
+          <em id="hptext">0</em>
+        </div>
+        <div class="ore">
+          <span>Ore</span>
+          <strong id="ore">0</strong>
+        </div>
+        <div class="art">
+          <span id="artname">Art</span>
+          <div class="bar"><div id="artfill"></div></div>
+        </div>
+        <p id="trait"></p>
+      </footer>
+      <div id="buildbar" hidden>
+        <button type="button" data-arm="wall">Wall</button>
+        <button type="button" data-arm="tower">Tower</button>
+        <p id="buildmsg">Choose a defense, then set it near your core.</p>
+      </div>
+      <p id="hint"></p>
+      <button id="mute" type="button">Sound</button>
+    </div>
+
+    <div id="touch">
+      <div id="stick" aria-hidden="true"><div id="stick-base"></div><div id="nub"></div></div>
+      <div id="lookpad"></div>
+      <div id="pad">
+        <button type="button" id="btn-attack">Strike</button>
+        <button type="button" id="btn-art">Art</button>
+        <button type="button" id="btn-summon">Summon</button>
+        <button type="button" id="btn-build">Build</button>
+        <button type="button" id="btn-place" hidden>Place</button>
+      </div>
+    </div>
+
+    <div id="end" hidden>
+      <section class="sheet" aria-labelledby="endtitle">
+        <p id="endkicker"></p>
+        <h2 id="endtitle"></h2>
+        <p id="endbody"></p>
+        <section id="endstats" aria-label="Match stats">
+          <h3>Match record</h3>
+          <dl>
+            <div class="stat"><dt>Time</dt><dd id="stat-time">0:00</dd></div>
+            <div class="stat"><dt>Foes defeated</dt><dd id="stat-kills">0</dd></div>
+            <div class="stat"><dt>Cores broken</dt><dd id="stat-cores">0</dd></div>
+            <div class="stat"><dt>Ore earned</dt><dd id="stat-ore">0</dd></div>
+            <div class="stat"><dt>Times fallen</dt><dd id="stat-deaths">0</dd></div>
+          </dl>
+        </section>
+        <div class="row">
+          <button type="button" id="rematch">Rematch</button>
+          <button type="button" id="rechoose">Another bastion</button>
+        </div>
+      </section>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

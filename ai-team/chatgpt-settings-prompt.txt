@@ -1,0 +1,21 @@
+You're helping on Elemental Bastions, a phone-first 3D browser game (Vite + TypeScript + Three.js, static site). You don't need any of my files for this job.
+
+Your job: write ONE new file, src/game/settings.ts, with a small Settings panel and a saved-settings store.
+
+Export exactly:
+- `export type Quality = 'auto' | 'low' | 'medium' | 'high'`
+- `export interface Settings { lookSensitivity: number; invertY: boolean; musicVolume: number; sfxVolume: number; quality: Quality; showFps: boolean }`. Sensitivity is 0.3 to 2.0 (default 1), volumes are 0 to 1 (defaults: music 0.7, sfx 1), quality defaults to 'auto', and showFps defaults to false.
+- `export function getSettings(): Settings`: loads from localStorage key 'eb_settings' (wrapped in try/catch), fills in any missing fields with defaults, and clamps bad values.
+- `export function onSettingsChange(fn: (s: Settings) => void): () => void`: subscribes and returns an unsubscribe function.
+- `export function openSettings(opts: { accent: string; onClose?: () => void }): void`: shows the panel.
+- `export function addSettingsButton(): void`: adds a small round gear button (use the ⚙ character, no images). Only add it once. Show it only when body[data-state] is 'menu' or 'play', and hide it while the panel is open.
+
+Panel: a title, then sliders for look sensitivity, music volume and sound effects volume, toggles for invert look and show FPS, a 4-way Quality choice (Auto, Low, Medium, High), and Reset to defaults and Done buttons. Changes save right away and notify listeners right away, so the game can preview them live.
+
+Rules:
+- Build the DOM yourself and inject CSS in one <style> tag with the id 'eb-settings-css'. Prefix every class with 'ebs-'. No other files, no npm packages, no images.
+- It must fit a phone in landscape at 844x390 with no page scroll. Use two columns there if needed, and respect env(safe-area-inset-*). Touch targets must be at least 40px. Use z-index 21, with a dark translucent panel and the accent color for the border, the slider thumbs and the active choice.
+- While it's open, exit pointer lock and stop pointer, touch, wheel and key events from reaching the game. Escape closes it. On close, remove it from the DOM.
+- Strict TypeScript, no `any`. No animation loops.
+
+Answer format: the complete file in one code block that starts with `=== src/game/settings.ts ===`. Then a short list of what the game should do with each setting. Then what you couldn't verify.

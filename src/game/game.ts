@@ -1,0 +1,2405 @@
+import * as THREE from 'three'
+import { AudioBus } from './audio.ts'
+import {
+  BRAIN,
+  assess,
+  closeIn,
+  gatherDecision,
+  hash01,
+  retreatDecision,
+  retreatPoint,
+  slotBase,
+  slotOffset,
+  type Attacker,
+} from './brain.ts'
+import { GameFeel } from './feel.ts'
+import { CombatText } from './combat-text.ts'
+import { FxBus } from './fx.ts'
+import {
+  ART,
+  CAP,
+  COST,
+  ELEMENTS,
+  FIELD_LIMIT,
+  LAYOUTS,
+  ORDER,
+  STAT,
+  hexCss,
+  type ElementId,
+} from './elements.ts'
+import { Input } from './input.ts'
+import { enterPlayMode } from './mobile.ts'
+import { Minimap, type MapStructure } from './minimap.ts'
+import { MusicBus } from './music.ts'
+import { PerfGovernor } from './perf.ts'
+import { openProgress, recordEvent } from './progress.ts'
+import {
+  addSettingsButton,
+  getSettings,
+  onSettingsChange,
+  openSettings,
+  setSettingsAccent,
+  type Settings,
+} from './settings.ts'
+import { addHelpButton, showTutorial } from './tutorial.ts'
+import { disposeFigure, makeFigure, poseFigure, preloadFigures, tryWearGlb, type Figure } from './samurai.ts'
+import {
+  approachAngle,
+  cameraPull,
+  clamp,
+  coreDamageTaken,
+  desiredVelocity,
+  inMeleeArc,
+  matchStatus,
+  placementIssue,
+  resist,
+  resolveCircle,
+  rivalTarget,
+  separatePairs,
+  slideVelocity,
+  smoothstep,
+  strikeFor,
+  type Circle,
+} from './sim.ts'
+import { buildWorld, createTower, createWall, ghostify, type CoreNodes, type World } from './world.ts'
+
+type Role = 'player' | 'defend' | 'march' | 'skirmish'
+type Command = { kind: 'core'; faction: ElementId } | { kind: 'unit'; id: number }
+
+interface Fighter {
+  id: number
+  faction: ElementId
+  role: Role
+  x: number
+  z: number
+  yaw: number
+  hp: number
+  maxHp: number
+  radius: number
+  speed: number
+  damage: number
+  period: number
+  reach: number
+  alive: boolean
+  figure: Figure
+  swing: number
+  cooldown: number
+  hits: number[]
+  burnT: number
+  burnDps: number
+  burnAcc: number
+  slowT: number
+  kx: number
+  kz: number
+  hurt: number
+  guard: number
+  deadT: number
+  bob: number
+  moving: number
+  lean: number
+  stuckT: number
+  sampleT: number
+  sampleX: number
+  sampleZ: number
+  commandT: number
+  command: Command | null
+  lane: number
+  homeX: number
+  homeZ: number
+}
+
+interface Structure {
+  id: number
+  faction: ElementId
+  kind: 'wall' | 'tower'
+  x: number
+  z: number
+  yaw: number
+  hp: number
+  maxHp: number
+  radius: number
+  mesh: THREE.Group
+  alive: boolean
+  cooldown: number
+  starter: boolean
+  art: boolean
+  ttl: number
+  flash: number
+}
+
+interface Pulse {
+  mesh: THREE.Mesh
+  life: number
+  max: number
+  grow: number
+}
+
+interface Shot {
+  mesh: THREE.Mesh
+  alive: boolean
+  x: number
+  y: number
+  z: number
+  vx: number
+  vy: number
+  vz: number
+  faction: ElementId
+  targetId: number
+  life: number
+}
+
+type Focus =
+  | { kind: 'core'; faction: ElementId }
+  | { kind: 'unit'; id: number }
+  | { kind: 'struct'; id: number }
+  | { kind: 'point'; x: number; z: number }
+
+interface BotMind {
+  focus: Focus | null
+  target: Fighter | null
+  lastThink: number
+  nextThink: number
+  retreatUntil: number
+  retreatCoolUntil: number
+  retreatX: number
+  retreatZ: number
+  pushUntil: number
+  waitT: number
+  slot: { x: number; z: number } | null
+  slotBase: number
+  closing: boolean
+  dest: { x: number; z: number }
+}
+
+type Phase = 'menu' | 'intro' | 'play' | 'ending' | 'ended'
+
+const SWING = 0.46
+
+function el<T extends HTMLElement>(id: string): T {
+  const node = document.getElementById(id)
+  if (!node) throw new Error(`Missing #${id}`)
+  return node as T
+}
+
+export class Game {
+  private renderer: THREE.WebGLRenderer
+  private scene = new THREE.Scene()
+  private fx = new FxBus(this.scene)
+  private camera: THREE.PerspectiveCamera
+  private world!: World
+  private input: Input
+  private audio = new AudioBus()
+  private music = new MusicBus(() => this.audio.getContext())
+  private musicWanted = false
+  private musicStarted = false
+  private musicIntensity = 0
+  private musicPulseT = 0
+  private coreThreatT = 0
+  private perf!: PerfGovernor
+  private feel!: GameFeel
+  private combat!: CombatText
+  private accents!: Record<ElementId, string>
+  private projVec = new THREE.Vector3()
+  private projOut = { sx: 0, sy: 0, visible: false }
+  private minimap: Minimap | null = null
+  private minimapFaction: ElementId | null = null
+  private radarShown = false
+  private lastCorePing = -10
+  private radarPlayer = { x: 0, z: 0, yaw: 0 }
+  private radarStructs: MapStructure[] = ORDER.map((id, i) => ({
+    id: -1 - i,
+    faction: id,
+    kind: 'core' as const,
+    x: LAYOUTS[id].x,
+    z: LAYOUTS[id].z,
+    alive: true,
+  }))
+  private minds = new WeakMap<Fighter, BotMind>()
+  private attackers: ReadonlyMap<number, readonly Attacker[]> = new Map()
+  private attackersAt = -1
+  private fighters: Fighter[] = []
+  private structures: Structure[] = []
+  private shots: Shot[] = []
+  private pulses: Pulse[] = []
+  private circles: Circle[] = []
+  private phase: Phase = 'menu'
+  private element: ElementId = 'earth'
+  private ore = STAT.oreStart
+  private matchTime = 0
+  private introT = 0
+  private endTimer = 0
+  private endKind: 'win' | 'lose' = 'lose'
+  private stats = { time: 0, kills: 0, cores: 0, ore: 0, deaths: 0 }
+  private buildMode = false
+  private placeCd = 0
+  private artCd = 0
+  private artMax = 6
+  private regenWait = 0
+  private hurtAmp = 0
+  private hintT = 0
+  private nextId = 1
+  private startersMade = false
+  private last = performance.now()
+  private spawnCd: Record<ElementId, number> = { earth: 11, fire: 11, air: 11, water: 11 }
+  private camYaw = 0.4
+  private camPitch = 0.4
+  private camDist = 6.7
+  private camPos = new THREE.Vector3(40, 50, 40)
+  private desiredPos = new THREE.Vector3()
+  private lookTarget = new THREE.Vector3()
+  private raycaster = new THREE.Raycaster()
+  private ndc = new THREE.Vector2()
+  private hitPoint = new THREE.Vector3()
+  private groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
+  private sun!: THREE.DirectionalLight
+  private sky!: THREE.Mesh
+  private skyUniforms!: { uSun: { value: THREE.Vector3 }; uTime: { value: number } }
+  private slash!: THREE.Mesh
+  private wallGhost!: THREE.Group
+  private towerGhost!: THREE.Group
+  private reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  private edge = { summon: false, build: false, place: false, primary: false, arm: false, art: false }
+
+  private menu = el<HTMLElement>('menu')
+  private hud = el<HTMLElement>('hud')
+  private end = el<HTMLElement>('end')
+  private fieldnote = el<HTMLElement>('fieldnote')
+  private buildbar = el<HTMLElement>('buildbar')
+  private buildMsg = el<HTMLElement>('buildmsg')
+  private hintEl = el<HTMLElement>('hint')
+  private lookmsg = el<HTMLElement>('lookmsg')
+  private hurtEl = el<HTMLElement>('hurt')
+
+  constructor(private canvas: HTMLCanvasElement) {
+    const coarse = window.matchMedia('(pointer: coarse)').matches
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: !coarse,
+      powerPreference: 'high-performance',
+    })
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, coarse ? 1.25 : 1.6))
+    this.renderer.setSize(window.innerWidth, window.innerHeight, false)
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping
+    this.renderer.toneMappingExposure = 1.08
+    this.renderer.shadowMap.enabled = true
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    this.camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.12, 420)
+    this.feel = new GameFeel(this.camera)
+    this.input = new Input(canvas, () => this.phase === 'play' && !this.buildMode)
+    const accents = {} as Record<ElementId, string>
+    for (const id of ORDER) accents[id] = hexCss(ELEMENTS[id].accent)
+    this.accents = accents
+    this.combat = new CombatText(
+      el('hud'),
+      (x, y, z) => {
+        const v = this.projVec.set(x, y, z).project(this.camera)
+        const out = this.projOut
+        out.sx = (v.x * 0.5 + 0.5) * window.innerWidth
+        out.sy = (-v.y * 0.5 + 0.5) * window.innerHeight
+        out.visible = v.z >= -1 && v.z <= 1
+        return out
+      },
+      { maxNumbers: 24, maxFeed: window.innerHeight <= 500 ? 3 : 4, colors: accents },
+    )
+  }
+
+  init(): void {
+    preloadFigures()
+    this.scene.background = new THREE.Color(0xc9d7e4)
+    this.scene.fog = new THREE.Fog(0xe4d5b6, 42, 155)
+    this.scene.add(new THREE.HemisphereLight(0xc5d7ea, 0x7a6246, 0.95))
+    this.scene.add(new THREE.AmbientLight(0xfff4e4, 0.22))
+    this.sun = new THREE.DirectionalLight(0xfff0d4, 3.1)
+    this.sun.castShadow = true
+    this.sun.shadow.mapSize.set(window.matchMedia('(pointer: coarse)').matches ? 1024 : 2048, 2048)
+    this.sun.shadow.camera.near = 1
+    this.sun.shadow.camera.far = 160
+    this.sun.shadow.bias = -0.00035
+    this.sun.shadow.normalBias = 0.04
+    this.scene.add(this.sun)
+    this.scene.add(this.sun.target)
+
+    const coarseSky = window.matchMedia('(pointer: coarse)').matches
+    this.skyUniforms = {
+      uSun: { value: new THREE.Vector3(34, 62, 16).normalize() },
+      uTime: { value: 0 },
+    }
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: this.skyUniforms,
+      defines: { OCT: coarseSky ? 2 : 3 },
+      vertexShader: `varying vec3 vP; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vP = position; gl_Position = projectionMatrix * viewMatrix * w; }`,
+      // Colors are written as display values (no tone mapping), matching the fog color.
+      fragmentShader: `
+        uniform vec3 uSun;
+        uniform float uTime;
+        varying vec3 vP;
+        float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+        float noise(vec2 p){
+          vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+        }
+        float fbm(vec2 p){
+          float a = 0.5; float s = 0.0;
+          for (int i = 0; i < OCT; i++) { s += a * noise(p); p *= 2.03; a *= 0.5; }
+          return s;
+        }
+        void main(){
+          vec3 d = normalize(vP);
+          float h = d.y;
+          vec3 horizon = vec3(0.91, 0.84, 0.71);
+          vec3 mid = vec3(0.68, 0.78, 0.88);
+          vec3 zenith = vec3(0.42, 0.60, 0.82);
+          vec3 col = mix(horizon, mid, smoothstep(-0.02, 0.25, h));
+          col = mix(col, zenith, smoothstep(0.2, 0.9, h));
+          float sd = max(dot(d, normalize(uSun)), 0.0);
+          col += vec3(1.0, 0.82, 0.55) * pow(sd, 6.0) * 0.28;
+          col += vec3(1.0, 0.9, 0.7) * pow(sd, 64.0) * 0.5;
+          if (h > 0.03) {
+            vec2 uv = d.xz / (h + 0.22) * 1.6 + vec2(uTime * 0.006, uTime * 0.002);
+            float c = fbm(uv);
+            float cover = smoothstep(0.5, 0.78, c) * smoothstep(0.03, 0.2, h);
+            vec3 cloud = mix(vec3(0.78, 0.80, 0.86), vec3(1.0, 0.97, 0.9), clamp(smoothstep(0.45, 0.8, c) * 0.8 + sd * 0.3, 0.0, 1.0));
+            col = mix(col, cloud, cover * 0.75);
+          }
+          col = mix(col, vec3(1.0, 0.97, 0.88), smoothstep(0.9995, 0.9999, sd));
+          gl_FragColor = vec4(col, 1.0);
+        }`,
+    })
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(360, 20, 12), skyMat)
+    this.scene.add(this.sky)
+
+    this.world = buildWorld(this.scene)
+    this.slash = new THREE.Mesh(
+      new THREE.TorusGeometry(1.05, 0.05, 4, 14, 1.4),
+      new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
+    )
+    this.slash.visible = false
+    this.scene.add(this.slash)
+    const ring = new THREE.RingGeometry(0.85, 1.15, 28)
+    for (let i = 0; i < 6; i++) {
+      const mesh = new THREE.Mesh(
+        ring,
+        new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.5,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        }),
+      )
+      mesh.rotation.x = -Math.PI / 2
+      mesh.visible = false
+      this.scene.add(mesh)
+      this.pulses.push({ mesh, life: 0, max: 1, grow: 4 })
+    }
+
+    const shotGeo = new THREE.SphereGeometry(0.16, 6, 5)
+    for (let i = 0; i < 18; i++) {
+      const mesh = new THREE.Mesh(
+        shotGeo,
+        new THREE.MeshBasicMaterial({ color: 0xffffff }),
+      )
+      mesh.visible = false
+      this.scene.add(mesh)
+      this.shots.push({
+        mesh,
+        alive: false,
+        x: 0,
+        y: 0,
+        z: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        faction: 'earth',
+        targetId: -1,
+        life: 0,
+      })
+    }
+
+    this.wallGhost = new THREE.Group()
+    this.towerGhost = new THREE.Group()
+    this.scene.add(this.wallGhost, this.towerGhost)
+
+    this.perf = new PerfGovernor(this.renderer, {
+      light: this.sun,
+      scene: this.scene,
+    })
+    this.applySettings(getSettings())
+    onSettingsChange((s) => this.applySettings(s))
+    this.bindUi()
+    this.resize()
+    window.addEventListener('resize', () => this.resize())
+    this.expose()
+    this.menu.hidden = false
+    document.body.dataset.state = 'menu'
+    addSettingsButton()
+    addHelpButton()
+    requestAnimationFrame(this.frame)
+  }
+
+  private bindUi(): void {
+    const choices = el<HTMLElement>('choices')
+    for (const id of ORDER) {
+      const def = ELEMENTS[id]
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'choice'
+      btn.style.setProperty('--c', hexCss(def.armor))
+      btn.innerHTML = `<span class="mark"></span><span class="en">${def.name}</span><strong>${def.bastion}</strong><em>${def.blurb}</em>`
+      btn.addEventListener('click', () => this.start(id))
+      choices.append(btn)
+    }
+    const statsBtn = document.createElement('button')
+    statsBtn.type = 'button'
+    statsBtn.id = 'btn-stats'
+    statsBtn.className = 'stats-btn'
+    statsBtn.textContent = '🏆'
+    statsBtn.title = 'Stats and trophies'
+    statsBtn.setAttribute('aria-label', 'Stats and trophies')
+    statsBtn.addEventListener('click', () => openProgress({ accent: '#e2b84a' }))
+    el('menu').append(statsBtn)
+    const strip = el<HTMLElement>('corestrip')
+    for (const id of ORDER) {
+      const def = ELEMENTS[id]
+      const chip = document.createElement('div')
+      chip.className = 'chip'
+      chip.dataset.faction = id
+      chip.innerHTML = `<span class="swatch" style="background:${hexCss(def.armor)}"></span><span class="chip-name"><b>${def.name}</b><small>${def.bastion}</small></span><span class="bar"><i></i></span>`
+      strip.append(chip)
+    }
+    this.audio.bindFirstTapUnlock()
+    el('mute').textContent = this.audio.muted ? 'Sound off' : 'Sound'
+    el<HTMLButtonElement>('mute').addEventListener('click', () => {
+      this.audio.unlock()
+      const muted = this.audio.toggle()
+      el('mute').textContent = muted ? 'Sound off' : 'Sound'
+      this.music.setMuted(muted)
+    })
+    el<HTMLButtonElement>('rematch').addEventListener('click', () => {
+      this.phase = 'ended'
+      this.start(this.element)
+    })
+    el<HTMLButtonElement>('rechoose').addEventListener('click', () => this.showMenu())
+    window.addEventListener('keydown', (e) => {
+      if (this.phase !== 'menu') return
+      const map: Record<string, ElementId> = {
+        Digit1: 'earth',
+        Digit2: 'fire',
+        Digit3: 'air',
+        Digit4: 'water',
+      }
+      const id = map[e.code]
+      if (id) this.start(id)
+    })
+    el('btn-summon').innerHTML = `Summon <b>${COST.summon}</b>`
+    const wallBtn = document.querySelector<HTMLButtonElement>('[data-arm="wall"]')
+    const towerBtn = document.querySelector<HTMLButtonElement>('[data-arm="tower"]')
+    if (wallBtn) wallBtn.innerHTML = `Wall <b>${COST.wall}</b>`
+    if (towerBtn) towerBtn.innerHTML = `Tower <b>${COST.tower}</b>`
+  }
+
+  private resize(): void {
+    const w = window.innerWidth
+    const h = window.innerHeight
+    this.renderer.setSize(w, h, false)
+    this.camera.aspect = w / Math.max(1, h)
+    this.camera.updateProjectionMatrix()
+  }
+
+  private frame = (now: number): void => {
+    requestAnimationFrame(this.frame)
+    this.feel.remove()
+    const elapsed = (now - this.last) / 1000
+    this.last = now
+    const raw = Math.min(0.05, Math.max(0, elapsed))
+    this.input.sample()
+    const look = this.input.takeLook()
+    this.edge.summon = this.input.summonEdge
+    this.edge.build = this.input.buildEdge
+    this.edge.place = this.input.placeEdge
+    this.edge.primary = this.input.primaryEdge
+    this.edge.arm = this.input.armEdge
+    this.edge.art = this.input.abilityEdge
+    this.input.clearEdges()
+
+    const time = now / 1000
+    if (this.phase === 'menu') this.updateMenuCamera(time)
+    else if (this.phase === 'intro') {
+      this.updateIntro(raw)
+      this.updateVisuals(time)
+      this.updateHud()
+    } else if (this.phase === 'play' || this.phase === 'ending') {
+      const dt = this.phase === 'ending' ? raw * 0.35 : raw
+      this.updateSim(dt * this.feel.timeScale(), raw)
+      this.updateCamera(dt, look)
+      this.updateVisuals(time)
+      this.updateHud()
+    } else {
+      this.updateCamera(raw, look)
+      this.updateVisuals(time)
+      this.updateHud()
+    }
+
+    this.world.update(time)
+    this.sky.position.x = this.camera.position.x
+    this.sky.position.z = this.camera.position.z
+    this.skyUniforms.uTime.value = time
+    this.followSun()
+    this.skyUniforms.uSun.value.copy(this.sun.position).sub(this.sun.target.position).normalize()
+    this.hurtEl.style.opacity = this.hurtAmp.toFixed(3)
+    this.hurtAmp = Math.max(0, this.hurtAmp - raw * 1.5)
+    if (this.hintT > 0) {
+      this.hintT -= raw
+      if (this.hintT <= 0) this.hintEl.textContent = ''
+    }
+    this.tryStartMusic()
+    this.feel.apply(raw)
+    this.camera.updateMatrixWorld()
+    this.combat.update(raw)
+    this.updateRadar()
+    this.renderer.render(this.scene, this.camera)
+    this.perf.frame(elapsed)
+  }
+
+  private updateMenuCamera(time: number): void {
+    const a = time * 0.07
+    this.camera.position.set(Math.sin(a) * 76, 50, Math.cos(a) * 76)
+    this.camera.lookAt(0, 0, 0)
+    this.camPos.copy(this.camera.position)
+  }
+
+  private wantsSkip(): boolean {
+    return (
+      this.edge.primary ||
+      this.edge.summon ||
+      this.edge.build ||
+      this.input.attack ||
+      Math.abs(this.input.forward) > 0.2 ||
+      Math.abs(this.input.strafe) > 0.2
+    )
+  }
+
+  private updateIntro(dt: number): void {
+    const player = this.player()
+    if (!player) return
+    if (this.wantsSkip()) {
+      this.finishIntro(player)
+      return
+    }
+    this.introT += dt
+    const u = clamp(this.introT / STAT.intro, 0, 1)
+    const a0 = -0.55
+    const a1 = 1.15
+    if (u < 0.55) {
+      const k = smoothstep(u / 0.55)
+      const a = a0 + (a1 - a0) * k
+      this.camera.position.set(Math.sin(a) * 80, 60 - 12 * k, Math.cos(a) * 80)
+      this.camera.lookAt(0, 1, 0)
+      this.camPos.copy(this.camera.position)
+    } else {
+      const k = smoothstep((u - 0.55) / 0.45)
+      const from = new THREE.Vector3(Math.sin(a1) * 80, 48, Math.cos(a1) * 80)
+      this.camYaw = player.yaw
+      this.fillCircles()
+      const dest = this.desiredCamera()
+      this.camera.position.lerpVectors(from, dest.pos, k)
+      this.camera.lookAt(this.lookTarget.x * k, 1 + (this.lookTarget.y - 1) * k, this.lookTarget.z * k)
+      this.camPos.copy(this.camera.position)
+      if (u >= 1) this.finishIntro(player)
+    }
+  }
+
+  private finishIntro(player: Fighter): void {
+    this.phase = 'play'
+    this.camYaw = player.yaw
+    document.body.dataset.state = 'play'
+    this.fillCircles()
+    this.snapCamera()
+    const accent = hexCss(ELEMENTS[this.element].accent)
+    setSettingsAccent(accent)
+    showTutorial({
+      touch: this.coarse(),
+      art: ART[this.element].name,
+      accent,
+    })
+  }
+
+  start(id: ElementId): void {
+    if (this.phase === 'play' || this.phase === 'intro' || this.phase === 'ending') return
+    this.element = id
+    this.clearDynamics()
+    this.resetCores()
+    this.ensureStarters()
+    this.refreshGhosts()
+    this.ore = STAT.oreStart
+    this.matchTime = 0
+    this.minds = new WeakMap()
+    this.combat.clear()
+    this.lastCorePing = -10
+    if (!this.minimap || this.minimapFaction !== id) {
+      this.minimap?.dispose()
+      this.minimap = new Minimap(el('hud'), { playerFaction: id, colors: this.accents, range: 50 })
+      this.minimapFaction = id
+    }
+    this.minimap.setVisible(false)
+    this.radarShown = false
+    this.attackers = new Map()
+    this.attackersAt = -1
+    this.stats = { time: 0, kills: 0, cores: 0, ore: 0, deaths: 0 }
+    this.buildMode = false
+    this.input.arm = null
+    this.placeCd = 0
+    this.artCd = 0
+    this.artMax = ART[id].cooldown
+    this.regenWait = 0
+    this.hurtAmp = 0
+    this.introT = 0
+    this.spawnCd = { earth: 11, fire: 11, air: 11, water: 11 }
+    const lay = LAYOUTS[id]
+    const player = this.spawnFighter(id, 'player', lay.spawn.x, lay.spawn.z, lay.yaw)
+    this.camYaw = lay.yaw
+    this.camPitch = 0.4
+    this.camDist = 6.7
+    el('btn-art').textContent = ART[id].button
+    el('artname').textContent = ART[id].name
+    for (const faction of ORDER) this.seedArmy(faction)
+    recordEvent({ type: 'match_start', element: id })
+    this.phase = this.reduceMotion ? 'play' : 'intro'
+    document.body.dataset.state = this.phase
+    this.menu.hidden = true
+    this.fieldnote.hidden = true
+    this.hud.hidden = false
+    this.end.hidden = true
+    if (this.phase === 'play') {
+      this.finishIntro(player)
+    }
+    const touch = this.coarse()
+    this.hint(
+      touch
+        ? 'Stick to run. Drag the right side to look. Strike, the element button, summon, and build.'
+        : 'WASD runs. Mouse looks. Click strikes. E or right-click is your element. Q summons. B builds.',
+    )
+    this.hintT = 10
+    this.audio.unlock()
+    this.audio.ui()
+    this.music.stop()
+    this.musicStarted = false
+    this.musicWanted = true
+    this.music.setMuted(this.audio.muted)
+    this.tryStartMusic()
+    void tryWearGlb(player.figure, id)
+    if (touch) enterPlayMode()
+  }
+
+  private showMenu(): void {
+    this.clearDynamics()
+    this.resetCores()
+    for (const s of this.structures) {
+      if (!s.starter) continue
+      s.mesh.visible = false
+    }
+    this.phase = 'menu'
+    this.buildMode = false
+    this.menu.hidden = false
+    this.fieldnote.hidden = false
+    this.hud.hidden = true
+    this.end.hidden = true
+    document.body.dataset.state = 'menu'
+    if (document.pointerLockElement) document.exitPointerLock()
+    setSettingsAccent('#e2b84a')
+    this.haltMusic()
+  }
+
+  private clearDynamics(): void {
+    for (const f of this.fighters) disposeFigure(f.figure)
+    this.fighters.length = 0
+    for (let i = this.structures.length - 1; i >= 0; i--) {
+      const s = this.structures[i]
+      if (s.starter) continue
+      this.disposeObject(s.mesh)
+      this.structures.splice(i, 1)
+    }
+    for (const shot of this.shots) {
+      shot.alive = false
+      shot.mesh.visible = false
+    }
+  }
+
+  private resetCores(): void {
+    if (!this.world) return
+    for (const id of ORDER) {
+      const core = this.world.cores[id]
+      const nodes = core
+      nodes.crystal.visible = true
+      nodes.beam.visible = true
+      nodes.rubble.visible = false
+      nodes.light.intensity = 16
+    }
+  }
+
+  private coreState: Record<ElementId, { hp: number; alive: boolean }> = {
+    earth: { hp: STAT.coreHp, alive: true },
+    fire: { hp: STAT.coreHp, alive: true },
+    air: { hp: STAT.coreHp, alive: true },
+    water: { hp: STAT.coreHp, alive: true },
+  }
+
+  private coreNodes(id: ElementId): CoreNodes {
+    return this.world.cores[id]
+  }
+
+  private ensureStarters(): void {
+    for (const id of ORDER) {
+      this.coreState[id] = { hp: STAT.coreHp, alive: true }
+    }
+    if (this.startersMade) {
+      for (const s of this.structures) {
+        if (!s.starter) continue
+        s.hp = s.maxHp
+        s.alive = true
+        s.mesh.visible = true
+        s.mesh.scale.set(1, 1, 1)
+        s.cooldown = 0.4
+      }
+      return
+    }
+    for (const id of ORDER) {
+      const lay = LAYOUTS[id]
+      this.addStructure(id, 'tower', lay.tower.x, lay.tower.z, true)
+    }
+    this.startersMade = true
+  }
+
+  private refreshGhosts(): void {
+    this.disposeObject(this.wallGhost)
+    this.disposeObject(this.towerGhost)
+    this.wallGhost = createWall(this.element)
+    this.towerGhost = createTower(this.element)
+    ghostify(this.wallGhost)
+    ghostify(this.towerGhost)
+    this.wallGhost.visible = false
+    this.towerGhost.visible = false
+    this.scene.add(this.wallGhost, this.towerGhost)
+  }
+
+  private seedArmy(faction: ElementId): void {
+    const lay = LAYOUTS[faction]
+    const rival = rivalTarget(faction, { earth: true, fire: true, air: true, water: true })
+    const goal = rival ? LAYOUTS[rival] : lay
+    this.spawnFighter(faction, 'defend', lay.spawn.x + 2.2, lay.spawn.z - 0.6, lay.yaw)
+    const march = (t: number, side: number) => {
+      const x = lay.spawn.x + (goal.x - lay.spawn.x) * t + side
+      const z = lay.spawn.z + (goal.z - lay.spawn.z) * t
+      this.spawnFighter(faction, 'march', x, z, lay.yaw)
+    }
+    march(0.36, 2.4)
+    march(0.24, -2.4)
+    this.spawnFighter(faction, 'skirmish', lay.x * 0.52, lay.z * 0.52, lay.yaw)
+  }
+
+  private spawnFighter(faction: ElementId, role: Role, x: number, z: number, yaw: number): Fighter {
+    const def = ELEMENTS[faction]
+    const hero = role === 'player'
+    const fig = makeFigure(faction, hero)
+    const radius = hero ? STAT.playerRadius : STAT.soldierRadius
+    const spot = resolveCircle(x, z, radius, this.world.colliders)
+    const lane = ((this.nextId % 5) - 2) * 0.8
+    const fighter: Fighter = {
+      id: this.nextId++,
+      faction,
+      role,
+      x: spot.x,
+      z: spot.z,
+      yaw,
+      hp: hero ? def.playerHp : def.soldierHp,
+      maxHp: hero ? def.playerHp : def.soldierHp,
+      radius,
+      speed: hero ? def.playerSpeed : def.soldierSpeed,
+      damage: hero ? def.playerDamage : def.soldierDamage,
+      period: hero ? def.attackPeriod : def.soldierPeriod,
+      reach: hero ? STAT.attackReach : STAT.soldierReach,
+      alive: true,
+      figure: fig,
+      swing: -1,
+      cooldown: role === 'march' ? 0.3 : 0,
+      hits: [],
+      burnT: 0,
+      burnDps: 0,
+      burnAcc: 0,
+      slowT: 0,
+      kx: 0,
+      kz: 0,
+      hurt: 0,
+      guard: 0,
+      deadT: 0,
+      bob: Math.random() * 5,
+      moving: 0,
+      lean: 0,
+      stuckT: 0,
+      sampleT: 0,
+      sampleX: spot.x,
+      sampleZ: spot.z,
+      commandT: 0,
+      command: null,
+      lane,
+      homeX: LAYOUTS[faction].spawn.x + (role === 'defend' ? lane : 0),
+      homeZ: LAYOUTS[faction].spawn.z + (role === 'defend' ? 1.2 : 0),
+    }
+    fig.root.position.set(fighter.x, 0, fighter.z)
+    fig.root.rotation.y = yaw
+    this.scene.add(fig.root)
+    this.fighters.push(fighter)
+    return fighter
+  }
+
+  private player(): Fighter | undefined {
+    return this.fighters.find((f) => f.role === 'player')
+  }
+
+  private updateSim(dt: number, raw: number): void {
+    if (this.phase === 'play') {
+      if (this.edge.build) this.buildMode = !this.buildMode
+      if (this.edge.arm) this.buildMode = true
+      if (this.buildMode && !this.input.arm) this.input.arm = 'wall'
+      if (this.buildMode && document.pointerLockElement) document.exitPointerLock()
+      if (this.edge.summon) this.trySummon()
+      if (this.edge.place || (this.buildMode && this.edge.primary)) this.tryPlace()
+      if (this.edge.art) this.castArt()
+      this.matchTime += dt
+      this.stats.time += dt
+      this.ore += STAT.orePerSec * dt
+      this.stats.ore += STAT.orePerSec * dt
+      this.placeCd = Math.max(0, this.placeCd - dt)
+      this.artCd = Math.max(0, this.artCd - dt)
+      this.expireArt(dt)
+      this.updatePulses(dt)
+      this.tickSpawns(dt)
+    }
+    if (this.phase === 'ending') {
+      this.endTimer -= raw
+      if (this.endTimer <= 0) this.showEnd()
+    }
+    this.fillCircles()
+    this.updateFighters(dt)
+    this.fx.syncScale(this.renderer, this.camera)
+    this.fx.update(dt)
+    this.pulseMusic(dt)
+    this.updateTowers(dt)
+    this.updateShots(dt)
+    this.updateGhost()
+    for (let i = this.fighters.length - 1; i >= 0; i--) {
+      const f = this.fighters[i]
+      if (f.role !== 'player' && !f.alive && f.deadT > 1.25) {
+        disposeFigure(f.figure)
+        this.fighters.splice(i, 1)
+      }
+    }
+  }
+
+  private tickSpawns(dt: number): void {
+    for (const id of ORDER) {
+      if (!this.coreState[id].alive) continue
+      this.spawnCd[id] -= dt
+      if (this.spawnCd[id] > 0) continue
+      this.spawnCd[id] = id === this.element ? 14 : 10
+      const alive = this.fighters.filter((f) => f.alive && f.faction === id && f.role !== 'player')
+      if (alive.length >= CAP.soldiers) continue
+      const defenders = alive.filter((f) => f.role === 'defend').length
+      const role: Role = defenders < 2 ? 'defend' : alive.length % 4 === 0 ? 'skirmish' : 'march'
+      const lay = LAYOUTS[id]
+      this.spawnFighter(id, role, lay.spawn.x, lay.spawn.z, lay.yaw)
+    }
+  }
+
+  private updateFighters(dt: number): void {
+    for (const f of this.fighters) {
+      if (!f.alive) {
+        f.deadT += dt
+        if (f.role === 'player' && this.phase === 'play') this.maybeRespawn(f)
+        continue
+      }
+      f.burnT = Math.max(0, f.burnT - dt)
+      f.slowT = Math.max(0, f.slowT - dt)
+      f.guard = Math.max(0, f.guard - dt)
+      f.hurt = Math.max(0, f.hurt - dt)
+      f.commandT = Math.max(0, f.commandT - dt)
+      if (f.cooldown > 0) f.cooldown -= dt
+      if (f.burnT > 0) {
+        f.burnAcc += dt
+        if (f.burnAcc >= 0.25) {
+          f.hp -= f.burnDps * f.burnAcc
+          f.burnAcc = 0
+          if (f.hp <= 0) this.fell(f, null)
+        }
+      }
+      if (!f.alive) continue
+      this.applyHazard(f, dt)
+      if (!f.alive) continue
+
+      let speed = f.speed
+      if (f.slowT > 0) speed *= 0.58
+      if (f.swing >= 0) speed *= f.role === 'player' ? 0.74 : 0.42
+
+      if (f.role === 'player') {
+        let forward = this.input.forward
+        let strafe = this.input.strafe
+        const mag = Math.hypot(forward, strafe)
+        if (this.input.sprint && mag > 0.2) speed *= 1.32
+        const fx = Math.sin(this.camYaw)
+        const fz = Math.cos(this.camYaw)
+        const rx = Math.cos(this.camYaw)
+        const rz = -Math.sin(this.camYaw)
+        const slid = slideVelocity(
+          f.x,
+          f.z,
+          (fx * forward + rx * strafe) * speed + f.kx,
+          (fz * forward + rz * strafe) * speed + f.kz,
+          f.radius,
+          this.circles,
+        )
+        f.x += slid.vx * dt
+        f.z += slid.vz * dt
+        f.moving = mag
+        f.lean = strafe
+        f.yaw = approachAngle(f.yaw, this.camYaw, dt * 14)
+        f.bob += dt * (3 + mag * 9)
+        if (this.regenWait > 0) this.regenWait -= dt
+        else if (f.hp < f.maxHp) f.hp = Math.min(f.maxHp, f.hp + STAT.regenPerSec * dt)
+        if (this.input.attack) this.trySwing(f, true)
+      } else {
+        if (f.command && f.commandT > 0 && !this.focusPoint(f.command)) f.commandT = 0
+        const focus = this.pickFocus(f)
+        const point = this.focusPoint(focus)
+        let dest = point ? this.approachPoint(f, focus, point) : { x: f.homeX, z: f.homeZ }
+        const dx = dest.x - f.x
+        const dz = dest.z - f.z
+        const dist = Math.hypot(dx, dz) || 0.0001
+        if ((focus.kind === 'core' || focus.kind === 'point') && dist > 6) {
+          dest = {
+            x: dest.x + (-dz / dist) * f.lane * 1.7,
+            z: dest.z + (dx / dist) * f.lane * 1.7,
+          }
+        }
+        const extra = focus.kind === 'core' ? 1.55 : focus.kind === 'struct' ? 1.05 : 0.45
+        if (point && Math.hypot(point.x - f.x, point.z - f.z) < f.reach + extra) speed = 0
+        const vel = desiredVelocity(f.x, f.z, dest.x, dest.z, speed, f.radius, this.circles)
+        let vx = vel.vx
+        let vz = vel.vz
+        if (f.stuckT > 0.5 && f.role !== 'defend') {
+          const side = Math.sin(this.matchTime * 2.2 + f.id) > 0 ? 1 : -1
+          vx += -vel.vz * side * 0.85
+          vz += vel.vx * side * 0.85
+        }
+        const slid = slideVelocity(f.x, f.z, vx + f.kx, vz + f.kz, f.radius, this.circles)
+        f.x += slid.vx * dt
+        f.z += slid.vz * dt
+        const aim = point ?? dest
+        const face = Math.atan2(aim.x - f.x, aim.z - f.z)
+        f.yaw = approachAngle(f.yaw, face, dt * 6)
+        f.moving = speed > 0.2 ? Math.min(1, Math.hypot(vx, vz) / Math.max(0.1, f.speed)) : 0
+        f.lean = 0
+        f.bob += dt * (2 + f.moving * 8)
+        f.sampleT += dt
+        if (f.sampleT > 0.7 && f.role !== 'defend') {
+          const moved = Math.hypot(f.x - f.sampleX, f.z - f.sampleZ)
+          f.stuckT = moved < 0.45 ? f.stuckT + 0.7 : 0
+          f.sampleX = f.x
+          f.sampleZ = f.z
+          f.sampleT = 0
+        }
+        this.trySwing(f, false)
+      }
+
+      f.kx *= Math.exp(-3.2 * dt)
+      f.kz *= Math.exp(-3.2 * dt)
+      if (f.swing >= 0) {
+        const prev = f.swing
+        f.swing += dt
+        if (prev < 0.18 && f.swing >= 0.18) this.connectSwing(f)
+        if (f.swing >= SWING) f.swing = -1
+      }
+    }
+
+    const alive = this.fighters.filter((f) => f.alive)
+    separatePairs(alive)
+    for (const f of alive) {
+      const next = resolveCircle(f.x, f.z, f.radius, this.circles, FIELD_LIMIT)
+      f.x = next.x
+      f.z = next.z
+    }
+  }
+
+  private applyHazard(f: Fighter, dt: number): void {
+    if (f.guard > 0) return
+    for (const h of this.world.hazards) {
+      if (Math.hypot(f.x - h.x, f.z - h.z) > h.r) continue
+      if (h.kind === 'lava' && f.faction !== 'fire') {
+        f.hp -= 12 * dt
+        f.hurt = 0.08
+        if (f.role === 'player') this.hurtAmp = Math.max(this.hurtAmp, 0.45)
+        if (f.hp <= 0) this.fell(f, null)
+      }
+      if (h.kind === 'ice' && f.faction !== 'water') f.slowT = Math.max(f.slowT, 0.2)
+    }
+  }
+
+  private maybeRespawn(f: Fighter): void {
+    if (f.deadT < STAT.respawn || !this.coreState[f.faction].alive) return
+    const lay = LAYOUTS[f.faction]
+    const spot = resolveCircle(lay.spawn.x, lay.spawn.z, f.radius, this.world.colliders)
+    f.x = spot.x
+    f.z = spot.z
+    f.yaw = lay.yaw
+    f.hp = f.maxHp * 0.65
+    f.alive = true
+    f.deadT = 0
+    f.guard = 1.8
+    f.burnT = 0
+    f.slowT = 0
+    f.kx = 0
+    f.kz = 0
+    f.swing = -1
+    this.camYaw = f.yaw
+    this.hint('You are back at the core.')
+    this.hintT = 2.5
+  }
+
+// ---- NEW helper ----
+  private mindOf(f: Fighter): BotMind {
+    let mind = this.minds.get(f)
+    if (!mind) {
+      mind = {
+        focus: null,
+        target: null,
+        lastThink: -1,
+        nextThink: 0,
+        retreatUntil: 0,
+        retreatCoolUntil: 0,
+        retreatX: 0,
+        retreatZ: 0,
+        pushUntil: 0,
+        waitT: 0,
+        slot: null,
+        slotBase: 0,
+        closing: false,
+        dest: { x: 0, z: 0 },
+      }
+      this.minds.set(f, mind)
+    }
+    return mind
+  }
+
+  // ---- NEW helper: target id -> attackers, rebuilt ~10x/s ----
+  private refreshAttackers(now: number): void {
+    if (now >= this.attackersAt - 0.1 && now < this.attackersAt) return
+    this.attackersAt = now + 0.1
+    const map = new Map<number, Attacker[]>()
+    for (const o of this.fighters) {
+      if (!o.alive || o.role === 'player') continue
+      const mind = this.minds.get(o)
+      const tgt = mind?.target
+      if (!mind || !tgt || !tgt.alive) continue
+      const entry = { id: o.id, base: mind.slotBase }
+      const list = map.get(tgt.id)
+      if (list) list.push(entry)
+      else map.set(tgt.id, [entry])
+    }
+    this.attackers = map
+  }
+
+  // ---- REPLACES pickFocus(f: Fighter): Focus ----
+  private pickFocus(f: Fighter): Focus {
+    if (f.command && f.commandT > 0) {
+      const held = this.minds.get(f)
+      if (held) held.target = null
+      return f.command
+    }
+    const mind = this.mindOf(f)
+    const now = this.matchTime
+    if (
+      mind.focus &&
+      now >= mind.lastThink &&
+      now < mind.nextThink &&
+      (!mind.target || mind.target.alive)
+    ) {
+      return mind.focus
+    }
+    const dt = clamp(now - mind.lastThink, 0, 0.5)
+    mind.lastThink = now
+    mind.nextThink = now + BRAIN.thinkEvery * (0.8 + 0.4 * hash01(f.id, Math.floor(now * 10)))
+    mind.focus = this.think(f, mind, now, dt)
+    return mind.focus
+  }
+
+  // ---- NEW helper: the decision itself ----
+  private think(f: Fighter, mind: BotMind, now: number, dt: number): Focus {
+    const home = LAYOUTS[f.faction]
+    const woundedCore = this.coreState[f.faction].hp < STAT.coreHp * 0.55
+    mind.slot = null
+    this.refreshAttackers(now)
+    const seen = assess(f, this.fighters, {
+      currentId: mind.target && mind.target.alive ? mind.target.id : -1,
+      attackers: this.attackers,
+      seed: Math.floor(now),
+    })
+
+    // 1. Retreat
+    if (now >= mind.retreatUntil) {
+      const defending =
+        f.role === 'defend' || (woundedCore && Math.hypot(f.x - home.x, f.z - home.z) < 24)
+      const verdict = retreatDecision({
+        hpFrac: f.hp / f.maxHp,
+        defending,
+        nearestEnemy: seen.nearestDist,
+        cooling: now < mind.retreatCoolUntil,
+        seed: f.id * 7 + Math.floor(now),
+      })
+      if (verdict.retreat) {
+        const towers = this.structures.filter(
+          (s) => s.alive && s.faction === f.faction && s.kind === 'tower',
+        )
+        const spot = retreatPoint(f, home.spawn, towers)
+        mind.retreatUntil = now + verdict.duration
+        mind.retreatCoolUntil = mind.retreatUntil + BRAIN.retreatCooldown
+        mind.retreatX = spot.x
+        mind.retreatZ = spot.z
+      }
+    }
+    if (now < mind.retreatUntil) {
+      mind.target = null
+      return { kind: 'point', x: mind.retreatX, z: mind.retreatZ }
+    }
+
+    // 2. Scored target with a slot on a ring around it
+    if (seen.target) {
+      const t = seen.target
+      if (mind.target !== t) {
+        mind.slotBase = slotBase(f, t)
+        mind.closing = false
+      }
+      mind.target = t
+      mind.slot = slotOffset(f.id, mind.slotBase, this.attackers.get(t.id) ?? [])
+      return { kind: 'unit', id: t.id }
+    }
+    mind.target = null
+
+    // 3. Same fallbacks as before
+    if (f.stuckT > 0.55) {
+      const wall = this.nearestStruct(f, 3.2)
+      if (wall) return { kind: 'struct', id: wall.id }
+    }
+    const intruder = this.nearestFighterNear(f.faction, home.x, home.z, 16)
+    if (intruder && (f.role === 'defend' || woundedCore)) return { kind: 'unit', id: intruder.id }
+    if (f.role === 'defend') return { kind: 'point', x: f.homeX, z: f.homeZ }
+    if (f.role === 'skirmish' && Math.hypot(f.x, f.z) > 16) return { kind: 'point', x: 0, z: 0 }
+    const rival = rivalTarget(f.faction, this.livingMap())
+    if (!rival) return { kind: 'point', x: f.homeX, z: f.homeZ }
+
+    // 4. Gather 2-3 allies at the staging point before pushing a rival bastion
+    const gather = gatherDecision(
+      f,
+      this.fighters,
+      LAYOUTS[rival],
+      home,
+      { committed: now < mind.pushUntil, waited: mind.waitT, seed: f.id },
+    )
+    if (gather.push) {
+      if (gather.commit) mind.pushUntil = now + BRAIN.pushHold
+      mind.waitT = 0
+      return { kind: 'core', faction: rival }
+    }
+    mind.waitT += dt
+    f.stuckT = 0
+    return { kind: 'point', x: gather.x, z: gather.z }
+  }
+
+  // ---- NEW helper: walk to slot, then straight in ----
+  private approachPoint(
+    f: Fighter,
+    focus: Focus,
+    point: { x: number; z: number },
+  ): { x: number; z: number } {
+    if (focus.kind !== 'unit') return point
+    const mind = this.minds.get(f)
+    if (!mind || !mind.slot || !mind.target || mind.target.id !== focus.id) return point
+    const sx = point.x + mind.slot.x
+    const sz = point.z + mind.slot.z
+    mind.closing = closeIn(
+      mind.closing,
+      Math.hypot(sx - f.x, sz - f.z),
+      Math.hypot(point.x - f.x, point.z - f.z),
+    )
+    if (mind.closing) return point
+    mind.dest.x = sx
+    mind.dest.z = sz
+    return mind.dest
+  }
+
+  private focusPoint(focus: Focus): { x: number; z: number } | null {
+    if (focus.kind === 'point') return { x: focus.x, z: focus.z }
+    if (focus.kind === 'core') {
+      if (!this.coreState[focus.faction].alive) return null
+      return { x: LAYOUTS[focus.faction].x, z: LAYOUTS[focus.faction].z }
+    }
+    if (focus.kind === 'unit') {
+      const t = this.fighters.find((u) => u.id === focus.id && u.alive)
+      return t ? { x: t.x, z: t.z } : null
+    }
+    const s = this.structures.find((st) => st.id === focus.id && st.alive)
+    return s ? { x: s.x, z: s.z } : null
+  }
+
+  private nearestFighterNear(faction: ElementId, x: number, z: number, range: number): Fighter | null {
+    let best: Fighter | null = null
+    let bestD = range
+    for (const other of this.fighters) {
+      if (!other.alive || other.faction === faction) continue
+      const d = Math.hypot(other.x - x, other.z - z)
+      if (d < bestD) {
+        bestD = d
+        best = other
+      }
+    }
+    return best
+  }
+
+  private nearestStruct(from: Fighter, range: number): Structure | null {
+    let best: Structure | null = null
+    let bestD = range
+    for (const s of this.structures) {
+      if (!s.alive || s.faction === from.faction) continue
+      const d = Math.hypot(s.x - from.x, s.z - from.z)
+      if (d < bestD) {
+        bestD = d
+        best = s
+      }
+    }
+    return best
+  }
+
+  private trySwing(f: Fighter, forced: boolean): void {
+    if (!f.alive || f.swing >= 0 || f.cooldown > 0) return
+    if (!forced && !this.aiWantsSwing(f)) return
+    f.swing = 0
+    f.cooldown = f.period
+    f.hits.length = 0
+    if (f.role === 'player' || Math.random() < 0.25) this.audio.swing()
+  }
+
+  private aiWantsSwing(f: Fighter): boolean {
+    const mind = this.minds.get(f)
+    if (mind && this.matchTime < mind.retreatUntil) return false
+    const focus = this.pickFocus(f)
+    if (focus.kind === 'point') return false
+    const point = this.focusPoint(focus)
+    if (!point) return false
+    const extra = focus.kind === 'core' ? 1.7 : focus.kind === 'struct' ? 1.15 : 0.5
+    return Math.hypot(point.x - f.x, point.z - f.z) <= f.reach + extra
+  }
+
+  private connectSwing(f: Fighter): void {
+    const minDot = f.role === 'player' ? 0.32 : 0.0
+    type Hit = { d: number; apply: () => void }
+    const hits: Hit[] = []
+    for (const other of this.fighters) {
+      if (!other.alive || other.faction === f.faction) continue
+      const d = Math.hypot(other.x - f.x, other.z - f.z)
+      if (!inMeleeArc(f.x, f.z, f.yaw, other.x, other.z, f.reach + other.radius, minDot)) continue
+      hits.push({
+        d,
+        apply: () => {
+          const strike = resist(other.faction, strikeFor(f.faction, f.damage, false))
+          this.hurtFighter(other, f, strike)
+          if (f.role === 'player') this.commandAllies({ kind: 'unit', id: other.id })
+        },
+      })
+    }
+    for (const s of this.structures) {
+      if (!s.alive) continue
+      if (s.faction === f.faction && f.role !== 'player') continue
+      const d = Math.hypot(s.x - f.x, s.z - f.z)
+      if (!inMeleeArc(f.x, f.z, f.yaw, s.x, s.z, f.reach + s.radius, minDot)) continue
+      hits.push({
+        d,
+        apply: () => this.hurtStructure(s, f),
+      })
+    }
+    for (const id of ORDER) {
+      if (id === f.faction || !this.coreState[id].alive) continue
+      const c = LAYOUTS[id]
+      const d = Math.hypot(c.x - f.x, c.z - f.z)
+      if (!inMeleeArc(f.x, f.z, f.yaw, c.x, c.z, f.reach + 1.7, minDot)) continue
+      hits.push({
+        d,
+        apply: () => this.hurtCore(id, f),
+      })
+    }
+    hits.sort((a, b) => a.d - b.d)
+    for (const hit of hits.slice(0, STAT.cleave)) hit.apply()
+  }
+
+  private hurtFighter(
+    victim: Fighter,
+    attacker: Fighter | null,
+    strike: { damage: number; burn: number; burnDps: number; slow: number; knock: number },
+  ): void {
+    if (!victim.alive || victim.guard > 0) return
+    victim.hp -= strike.damage
+    victim.hurt = 0.14
+    if (strike.burn > victim.burnT) {
+      victim.burnT = strike.burn
+      victim.burnDps = strike.burnDps
+    }
+    if (strike.slow > victim.slowT) victim.slowT = strike.slow
+    const ax = attacker?.x ?? victim.x
+    const az = attacker?.z ?? victim.z + 0.001
+    const dx = victim.x - ax
+    const dz = victim.z - az
+    const d = Math.hypot(dx, dz) || 1
+    victim.kx += (dx / d) * strike.knock
+    victim.kz += (dz / d) * strike.knock
+    this.popup(victim.x, 1.8, victim.z, strike.damage, attacker?.faction ?? victim.faction, victim.role === 'player')
+    this.audio.hit()
+    this.fx.hit(victim.x, 1.2, victim.z, ELEMENTS[attacker?.faction ?? victim.faction].accent)
+    if (victim.role === 'player') {
+      this.hurtAmp = 0.8
+      this.regenWait = STAT.regenDelay
+      this.feel.onPlayerHurt()
+    } else if (attacker?.role === 'player') {
+      this.feel.onHit(victim.hp <= 0)
+    }
+    if (victim.hp <= 0) this.fell(victim, attacker)
+  }
+
+  private fell(victim: Fighter, attacker: Fighter | null): void {
+    if (!victim.alive) return
+    victim.hp = 0
+    victim.alive = false
+    victim.deadT = 0.001
+    victim.figure.barGroup.visible = false
+    if (attacker?.role === 'player') {
+      this.ore += STAT.orePerKill
+      this.stats.kills += 1
+      this.stats.ore += STAT.orePerKill
+      recordEvent({ type: 'kill', element: this.element })
+    } else if (attacker && attacker.faction === this.element && victim.faction !== this.element) {
+      this.ore += STAT.orePerAllyKill
+      this.stats.ore += STAT.orePerAllyKill
+    }
+    if (
+      victim.role === 'player' ||
+      attacker?.role === 'player' ||
+      victim.faction === this.element ||
+      attacker?.faction === this.element
+    ) {
+      const who = (f: Fighter) => (f.role === 'player' ? 'You' : `${ELEMENTS[f.faction].name} soldier`)
+      this.combat.kill(
+        attacker ? { name: who(attacker), faction: attacker.faction } : null,
+        { name: who(victim), faction: victim.faction },
+        { byPlayer: attacker?.role === 'player', playerDied: victim.role === 'player' },
+      )
+    }
+    if (victim.role === 'player') {
+      this.stats.deaths += 1
+      this.hint('You fell. The core calls you back.')
+      this.hintT = 3
+    }
+  }
+
+  private hurtStructure(s: Structure, attacker: Fighter): void {
+    const strike = strikeFor(attacker.faction, attacker.damage, true)
+    s.hp -= strike.damage
+    s.flash = 0.15
+    this.popup(s.x, 1.6, s.z, strike.damage, attacker.faction)
+    this.audio.hit()
+    if (s.hp <= 0) {
+      s.hp = 0
+      s.alive = false
+      s.mesh.visible = false
+      const pl = this.player()
+      if (attacker.role === 'player' || s.faction === this.element || (pl && Math.hypot(s.x - pl.x, s.z - pl.z) < 22)) {
+        this.feel.onStructureDestroyed()
+      }
+      if (attacker.role === 'player') {
+        this.ore += 8
+        this.stats.ore += 8
+      }
+    }
+  }
+
+  private hurtCore(id: ElementId, attacker: Fighter): void {
+    const core = this.coreState[id]
+    if (!core.alive) return
+    const amount = coreDamageTaken(id, strikeFor(attacker.faction, attacker.damage, true).damage)
+    core.hp -= amount
+    this.popup(LAYOUTS[id].x, 2.6, LAYOUTS[id].z, amount, attacker.faction)
+    this.audio.core()
+    if (id === this.element && this.matchTime - this.lastCorePing > 0.8) {
+      this.lastCorePing = this.matchTime
+      this.minimap?.ping(LAYOUTS[id].x, LAYOUTS[id].z, '#ff5a36')
+    }
+    this.fx.coreHit(LAYOUTS[id].x, LAYOUTS[id].z, ELEMENTS[id].accent)
+    if (id === this.element) this.coreThreatT = 2.5
+    if (attacker.role === 'player') this.commandAllies({ kind: 'core', faction: id })
+    if (core.hp <= 0) {
+      core.hp = 0
+      core.alive = false
+      if (attacker.role === 'player' && id !== this.element) {
+        this.stats.cores += 1
+        recordEvent({ type: 'core_destroyed', element: this.element })
+      }
+      this.shatter(id)
+      this.checkEnd()
+    }
+  }
+
+  private shatter(id: ElementId): void {
+    const nodes = this.coreNodes(id)
+    nodes.crystal.visible = false
+    nodes.beam.visible = false
+    nodes.light.intensity = 0
+    nodes.rubble.visible = true
+    this.audio.shatter()
+    this.feel.onCoreDestroyed()
+    this.fx.coreShatter(LAYOUTS[id].x, LAYOUTS[id].z, ELEMENTS[id].accent)
+    if (id === this.element) this.music.stinger('coreLost')
+  }
+
+  private checkEnd(): void {
+    if (this.phase !== 'play') return
+    const status = matchStatus(
+      ORDER.map((id) => ({
+        faction: id,
+        hp: this.coreState[id].hp,
+        player: id === this.element,
+      })),
+    )
+    if (status !== 'play') this.beginEnding(status)
+  }
+
+  private beginEnding(kind: 'win' | 'lose'): void {
+    if (this.phase === 'ending' || this.phase === 'ended') return
+    this.phase = 'ending'
+    this.endKind = kind
+    this.endTimer = 1.3
+    recordEvent({ type: 'match_end', element: this.element, won: kind === 'win', seconds: Math.floor(this.stats.time) })
+    document.body.dataset.state = 'ending'
+  }
+
+  private showEnd(): void {
+    this.combat.clear()
+    this.phase = 'ended'
+    document.body.dataset.state = 'ended'
+    if (document.pointerLockElement) document.exitPointerLock()
+
+    const def = ELEMENTS[this.element]
+    const win = this.endKind === 'win'
+    const swatch = document.querySelector<HTMLElement>(
+      `#corestrip .chip[data-faction="${this.element}"] .swatch`,
+    )
+    const accent = swatch ? getComputedStyle(swatch).backgroundColor : '#e2b84a'
+    const whole = (value: number) => Math.max(0, Math.floor(value || 0))
+    const seconds = whole(this.stats.time)
+
+    if (win && this.stats.cores === 0) {
+      this.stats.cores = ORDER.filter((id) => id !== this.element && !this.coreState[id].alive).length
+    }
+
+    this.end.style.setProperty('--accent', accent)
+    this.end.dataset.result = win ? 'win' : 'lose'
+    this.end.hidden = false
+
+    el('endkicker').textContent = win ? 'The field is yours' : 'Core lost'
+    el('endtitle').textContent = win ? def.bastion : 'The bastion falls'
+    el('endbody').textContent = win
+      ? `Every rival core is dark. ${def.bastion} still burns.`
+      : `${def.bastion}'s crystal is shattered. The march is over.`
+
+    el('stat-time').textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+    el('stat-kills').textContent = String(whole(this.stats.kills))
+    el('stat-cores').textContent = String(whole(this.stats.cores))
+    el('stat-ore').textContent = String(whole(this.stats.ore))
+    el('stat-deaths').textContent = String(whole(this.stats.deaths))
+
+    if (win) this.audio.victory()
+    else this.audio.defeat()
+    this.music.stinger(win ? 'win' : 'lose')
+    this.haltMusic()
+  }
+
+  private commandAllies(command: Command): void {
+    const p = this.player()
+    if (!p) return
+    for (const f of this.fighters) {
+      if (f.role === 'player' || !f.alive || f.faction !== p.faction) continue
+      if (Math.hypot(f.x - p.x, f.z - p.z) > 18) continue
+      f.command = command
+      f.commandT = 7
+    }
+  }
+
+  private trySummon(): void {
+    if (!this.coreState[this.element].alive) return
+    const n = this.fighters.filter((f) => f.alive && f.faction === this.element && f.role !== 'player').length
+    if (n >= CAP.soldiers) {
+      this.hint('Your company is already full.')
+      this.hintT = 1.6
+      this.audio.deny()
+      return
+    }
+    if (this.ore < COST.summon) {
+      this.hint('Not enough ore to summon.')
+      this.hintT = 1.6
+      this.audio.deny()
+      return
+    }
+    this.ore -= COST.summon
+    const lay = LAYOUTS[this.element]
+    this.spawnFighter(this.element, 'march', lay.spawn.x, lay.spawn.z, lay.yaw)
+    this.audio.summon()
+    recordEvent({ type: 'summon', element: this.element })
+  }
+
+  private tryPlace(): void {
+    if (!this.buildMode || !this.input.arm || this.placeCd > 0) return
+    const spot = this.placePoint()
+    if (!spot) return
+    const issue = this.placeIssue(spot.x, spot.z, this.input.arm)
+    this.buildMsg.textContent = issue ?? (this.input.arm === 'wall' ? 'Wall placed on the line.' : 'Tower raised.')
+    if (issue) {
+      this.audio.deny()
+      return
+    }
+    this.ore -= this.input.arm === 'wall' ? COST.wall : COST.tower
+    this.addStructure(this.element, this.input.arm, spot.x, spot.z, false)
+    recordEvent({ type: this.input.arm === 'wall' ? 'wall_built' : 'tower_built', element: this.element })
+    this.placeCd = 0.32
+    this.audio.place()
+  }
+
+  private placeIssue(x: number, z: number, kind: 'wall' | 'tower'): string | null {
+    let walls = 0
+    let towers = 0
+    for (const s of this.structures) {
+      if (!s.alive || s.faction !== this.element || s.art) continue
+      if (s.kind === 'wall') walls++
+      else towers++
+    }
+    return placementIssue({
+      kind,
+      x,
+      z,
+      faction: this.element,
+      ore: this.ore,
+      wallCount: walls,
+      towerCount: towers,
+      circles: this.circles,
+      hazards: this.world.hazards,
+    })
+  }
+
+  private placePoint(): { x: number; z: number } | null {
+    const player = this.player()
+    if (!player) return null
+    if (!this.coarse() && !this.input.pointerLocked) {
+      const rect = this.canvas.getBoundingClientRect()
+      this.ndc.set(
+        ((this.input.clientX - rect.left) / rect.width) * 2 - 1,
+        -((this.input.clientY - rect.top) / rect.height) * 2 + 1,
+      )
+      this.raycaster.setFromCamera(this.ndc, this.camera)
+      if (this.raycaster.ray.intersectPlane(this.groundPlane, this.hitPoint)) {
+        return { x: this.hitPoint.x, z: this.hitPoint.z }
+      }
+    }
+    return {
+      x: player.x + Math.sin(this.camYaw) * 6.5,
+      z: player.z + Math.cos(this.camYaw) * 6.5,
+    }
+  }
+
+  private updateGhost(): void {
+    const arm = this.buildMode && this.phase === 'play' ? this.input.arm : null
+    this.wallGhost.visible = arm === 'wall'
+    this.towerGhost.visible = arm === 'tower'
+    const placeBtn = el<HTMLButtonElement>('btn-place')
+    placeBtn.hidden = !(this.buildMode && this.phase === 'play')
+    if (!arm) return
+    const spot = this.placePoint()
+    if (!spot) return
+    const ghost = arm === 'wall' ? this.wallGhost : this.towerGhost
+    const yaw = Math.atan2(spot.x - LAYOUTS[this.element].x, spot.z - LAYOUTS[this.element].z)
+    ghost.position.set(spot.x, 0, spot.z)
+    ghost.rotation.y = yaw
+    const issue = this.placeIssue(spot.x, spot.z, arm)
+    if (!this.edge.place && !this.edge.primary) {
+      this.buildMsg.textContent = issue ?? 'Click the ground, or press F.'
+    }
+    const tint = issue ? 0xff6d6d : 0xb6ffb0
+    ghost.traverse((obj) => {
+      const mesh = obj as THREE.Mesh
+      if (!mesh.isMesh) return
+      const mat = mesh.material as THREE.MeshStandardMaterial
+      mat.color.setHex(tint)
+    })
+  }
+
+  private fillCircles(): Circle[] {
+    this.circles.length = 0
+    for (const c of this.world.colliders) this.circles.push(c)
+    for (const s of this.structures) if (s.alive) this.circles.push({ x: s.x, z: s.z, r: s.radius })
+    return this.circles
+  }
+
+  private addStructure(
+    faction: ElementId,
+    kind: 'wall' | 'tower',
+    x: number,
+    z: number,
+    starter: boolean,
+    art = false,
+    yawOverride?: number,
+  ): void {
+    const mesh = kind === 'wall' ? createWall(faction) : createTower(faction)
+    const yaw = yawOverride ?? Math.atan2(x - LAYOUTS[faction].x, z - LAYOUTS[faction].z)
+    mesh.position.set(x, 0, z)
+    mesh.rotation.y = yaw
+    this.scene.add(mesh)
+    const maxHp = art
+      ? 260
+      : kind === 'wall'
+        ? faction === 'earth'
+          ? STAT.wallHpEarth
+          : STAT.wallHp
+        : faction === 'earth'
+          ? STAT.towerHpEarth
+          : STAT.towerHp
+    this.structures.push({
+      id: this.nextId++,
+      faction,
+      kind,
+      x,
+      z,
+      yaw,
+      hp: maxHp,
+      maxHp,
+      radius: kind === 'wall' ? 1.4 : 1,
+      mesh,
+      alive: true,
+      cooldown: 0.35,
+      starter,
+      art,
+      ttl: art ? 12 : 0,
+      flash: 0,
+    })
+  }
+
+  private castArt(): void {
+    const player = this.player()
+    if (!player?.alive || this.phase !== 'play') return
+    if (this.artCd > 0) {
+      this.audio.deny()
+      return
+    }
+    const art = ART[player.faction]
+    this.artCd = art.cooldown
+    this.artMax = art.cooldown
+    recordEvent({ type: 'art_used', element: this.element })
+    const fx = Math.sin(player.yaw)
+    const fz = Math.cos(player.yaw)
+    if (player.faction === 'earth') {
+      this.castBulwark(player, fx, fz)
+      this.audio.bulwark()
+    } else if (player.faction === 'fire') {
+      this.castBurst(player, 4.6, 32, true)
+      this.audio.cinderBurst()
+    } else if (player.faction === 'air') {
+      this.castGale(player, fx, fz)
+      this.audio.gale()
+    } else {
+      this.castTide(player)
+      this.audio.undertow()
+    }
+  }
+
+  private castBulwark(player: Fighter, fx: number, fz: number): void {
+    const standing = this.structures.filter((s) => s.art && s.alive && s.faction === player.faction)
+    if (standing.length >= 2) standing[0].ttl = 0
+    const x = player.x + fx * 2.5
+    const z = player.z + fz * 2.5
+    this.addStructure(player.faction, 'wall', x, z, false, true, player.yaw)
+    this.spawnPulse(x, z, player.faction, 2.2, 0.35)
+    this.fx.cast('earth', x, z, player.yaw)
+  }
+
+  private castBurst(player: Fighter, radius: number, damage: number, burn: boolean): void {
+    this.spawnPulse(player.x, player.z, player.faction, radius, 0.45)
+    this.fx.cast('fire', player.x, player.z, player.yaw)
+    for (const other of this.fighters) {
+      if (!other.alive || other.faction === player.faction) continue
+      if (Math.hypot(other.x - player.x, other.z - player.z) > radius + other.radius) continue
+      const strike = resist(other.faction, strikeFor('fire', damage, false))
+      if (!burn) strike.burn = 0
+      this.hurtFighter(other, player, strike)
+    }
+    if (burn) this.audio.burn()
+  }
+
+  private castGale(player: Fighter, fx: number, fz: number): void {
+    this.spawnPulse(player.x + fx * 2, player.z + fz * 2, player.faction, 6.5, 0.35)
+    this.fx.cast('air', player.x, player.z, player.yaw)
+    for (const other of this.fighters) {
+      if (!other.alive || other.faction === player.faction) continue
+      const dx = other.x - player.x
+      const dz = other.z - player.z
+      const dist = Math.hypot(dx, dz)
+      if (dist > 7.2 || dist < 0.15) continue
+      if ((dx * fx + dz * fz) / dist < 0.3) continue
+      const strike = resist(other.faction, strikeFor('air', 12, false))
+      strike.knock = 26
+      this.hurtFighter(other, player, strike)
+    }
+  }
+
+  private castTide(player: Fighter): void {
+    this.spawnPulse(player.x, player.z, player.faction, 5.4, 0.5)
+    this.fx.cast('water', player.x, player.z, player.yaw)
+    for (const other of this.fighters) {
+      if (!other.alive || other.faction === player.faction) continue
+      if (Math.hypot(other.x - player.x, other.z - player.z) > 5.6 + other.radius) continue
+      const strike = resist(other.faction, strikeFor('water', 10, false))
+      strike.slow = Math.max(strike.slow, 3.4)
+      this.hurtFighter(other, player, strike)
+    }
+  }
+
+  private spawnPulse(x: number, z: number, faction: ElementId, grow: number, max: number): void {
+    const pulse = this.pulses.find((item) => item.life <= 0)
+    if (!pulse) return
+    pulse.life = max
+    pulse.max = max
+    pulse.grow = grow
+    pulse.mesh.visible = true
+    pulse.mesh.position.set(x, 0.12, z)
+    pulse.mesh.scale.setScalar(0.4)
+    const mat = pulse.mesh.material as THREE.MeshBasicMaterial
+    mat.color.setHex(ELEMENTS[faction].accent)
+    mat.opacity = 0.55
+  }
+
+  private updatePulses(dt: number): void {
+    for (const pulse of this.pulses) {
+      if (pulse.life <= 0) continue
+      pulse.life -= dt
+      const k = 1 - Math.max(0, pulse.life) / pulse.max
+      pulse.mesh.scale.setScalar(0.35 + k * pulse.grow)
+      const mat = pulse.mesh.material as THREE.MeshBasicMaterial
+      mat.opacity = Math.max(0, pulse.life / pulse.max) * 0.6
+      if (pulse.life <= 0) pulse.mesh.visible = false
+    }
+  }
+
+  private expireArt(dt: number): void {
+    for (let i = this.structures.length - 1; i >= 0; i--) {
+      const structure = this.structures[i]
+      if (!structure.art) continue
+      if (structure.alive) structure.ttl -= dt
+      if (structure.alive && structure.ttl > 0) continue
+      this.disposeObject(structure.mesh)
+      this.structures.splice(i, 1)
+    }
+  }
+
+  private updateTowers(dt: number): void {
+    for (const s of this.structures) {
+      if (!s.alive || s.kind !== 'tower') continue
+      s.flash = Math.max(0, s.flash - dt)
+      s.cooldown -= dt
+      if (s.cooldown > 0) continue
+      const target = this.nearestFighterNear(s.faction, s.x, s.z, STAT.towerRange)
+      if (!target) continue
+      s.cooldown = STAT.towerPeriod
+      s.flash = 0.12
+      this.fireShot(s, target)
+    }
+  }
+
+  private fireShot(tower: Structure, target: Fighter): void {
+    const shot = this.shots.find((s) => !s.alive)
+    if (!shot) return
+    shot.alive = true
+    shot.faction = tower.faction
+    shot.targetId = target.id
+    shot.x = tower.x
+    shot.y = 3
+    shot.z = tower.z
+    shot.life = 1.6
+    const dx = target.x - shot.x
+    const dy = 1.1 - shot.y
+    const dz = target.z - shot.z
+    const len = Math.hypot(dx, dy, dz) || 1
+    shot.vx = (dx / len) * STAT.shotSpeed
+    shot.vy = (dy / len) * STAT.shotSpeed
+    shot.vz = (dz / len) * STAT.shotSpeed
+    shot.mesh.visible = true
+    const mat = shot.mesh.material as THREE.MeshBasicMaterial
+    mat.color.setHex(ELEMENTS[tower.faction].accent)
+    shot.mesh.position.set(shot.x, shot.y, shot.z)
+  }
+
+  private updateShots(dt: number): void {
+    for (const shot of this.shots) {
+      if (!shot.alive) continue
+      const target = this.fighters.find((f) => f.id === shot.targetId && f.alive)
+      if (target) {
+        const dx = target.x - shot.x
+        const dy = 1.05 - shot.y
+        const dz = target.z - shot.z
+        const len = Math.hypot(dx, dy, dz) || 1
+        const steer = 1 - Math.exp(-7 * dt)
+        shot.vx += ((dx / len) * STAT.shotSpeed - shot.vx) * steer
+        shot.vy += ((dy / len) * STAT.shotSpeed - shot.vy) * steer
+        shot.vz += ((dz / len) * STAT.shotSpeed - shot.vz) * steer
+        if (Math.hypot(target.x - shot.x, target.z - shot.z) < target.radius + 0.55 && Math.abs(shot.y - 1.05) < 1.3) {
+          const strike = strikeFor(shot.faction, STAT.towerDamage, false)
+          strike.burn *= 0.55
+          strike.slow *= 0.65
+          strike.knock *= 0.4
+          const dealt = resist(target.faction, strike)
+          const owner = this.fighters.find((f) => f.role === 'player' && f.faction === shot.faction) ?? null
+          this.hurtFighter(target, owner, dealt)
+          shot.alive = false
+          shot.mesh.visible = false
+          continue
+        }
+      }
+      shot.x += shot.vx * dt
+      shot.y += shot.vy * dt
+      shot.z += shot.vz * dt
+      shot.life -= dt
+      shot.mesh.position.set(shot.x, shot.y, shot.z)
+      if (shot.life <= 0 || shot.y < 0) {
+        shot.alive = false
+        shot.mesh.visible = false
+      }
+    }
+  }
+
+  private popup(x: number, y: number, z: number, amount: number, faction: ElementId, toPlayer = false): void {
+    const p = this.player()
+    if (!toPlayer && p && Math.hypot(x - p.x, z - p.z) > 24) return
+    this.combat.damage(x, y, z, Math.max(1, Math.round(amount)), faction, { toPlayer })
+  }
+
+  private updateCamera(dt: number, look: { dx: number; dy: number; wheel: number }): void {
+    if (this.phase === 'play' || this.phase === 'ending') {
+      this.camYaw += look.dx * 0.0026
+      this.camPitch = clamp(this.camPitch - look.dy * 0.0022, 0.22, 1.05)
+      this.camDist = clamp(this.camDist + look.wheel * 0.006, 5.2, 12.5)
+    }
+    const dest = this.desiredCamera()
+    const k = 1 - Math.exp(-14 * Math.max(0.001, dt))
+    this.camPos.lerp(dest.pos, k)
+    this.camera.position.copy(this.camPos)
+    this.camera.lookAt(dest.look)
+  }
+
+  private desiredCamera(): { pos: THREE.Vector3; look: THREE.Vector3 } {
+    const p = this.player()
+    const px = p?.x ?? 0
+    const pz = p?.z ?? 0
+    const yaw = this.camYaw
+    const pitch = this.camPitch
+    const dist = this.camDist
+    const horiz = Math.cos(pitch) * dist
+    let cx = px - Math.sin(yaw) * horiz + Math.cos(yaw) * 0.72
+    let cz = pz - Math.cos(yaw) * horiz - Math.sin(yaw) * 0.72
+    const blockers = this.circles.length ? this.circles : this.world.colliders
+    const pulled = cameraPull(px, pz, cx, cz, blockers)
+    const full = Math.hypot(cx - px, cz - pz) || 1
+    const scale = Math.max(2.1, Math.min(full, pulled)) / full
+    cx = px + (cx - px) * scale
+    cz = pz + (cz - pz) * scale
+    this.desiredPos.set(cx, Math.max(0.85, 1.45 + Math.sin(pitch) * dist * scale), cz)
+    this.lookTarget.set(px + Math.sin(yaw) * 0.8, 1.25, pz + Math.cos(yaw) * 0.8)
+    return { pos: this.desiredPos, look: this.lookTarget }
+  }
+
+  private snapCamera(): void {
+    const dest = this.desiredCamera()
+    this.camPos.copy(dest.pos)
+    this.camera.position.copy(dest.pos)
+    this.camera.lookAt(dest.look)
+  }
+
+  private updateVisuals(time: number): void {
+    const player = this.player()
+    for (const f of this.fighters) {
+      const fig = f.figure
+      fig.root.position.set(f.x, 0, f.z)
+      fig.root.rotation.y = f.yaw
+      poseFigure(fig, time, f.moving, f.bob, f.lean, f.alive ? f.swing : -1, f.alive ? 0 : f.deadT)
+      if (f.guard > 0 && f.alive) fig.root.visible = Math.sin(time * 26) > 0
+      else fig.root.visible = true
+      const ratio = clamp(f.hp / f.maxHp, 0, 1)
+      fig.bar.scale.x = Math.max(0.001, ratio)
+      fig.bar.position.x = -0.4 * (1 - ratio)
+      fig.barGroup.lookAt(this.camera.position)
+      if (f.hurt > 0) {
+        fig.bodyMat.emissive.setHex(0xffb080)
+        fig.bodyMat.emissiveIntensity = 0.28
+      } else if (f.burnT > 0) {
+        fig.bodyMat.emissive.setHex(0xff5a18)
+        fig.bodyMat.emissiveIntensity = 0.5
+      } else fig.bodyMat.emissiveIntensity = 0
+      if (fig.ring) fig.ring.rotation.z = time * 0.6
+    }
+
+    if (player && player.alive && player.swing >= 0.12 && player.swing <= 0.42) {
+      this.slash.visible = true
+      this.slash.position.set(
+        player.x + Math.sin(player.yaw) * 1.15,
+        1.15,
+        player.z + Math.cos(player.yaw) * 1.15,
+      )
+      this.slash.rotation.set(0.35, player.yaw, -0.2)
+      const mat = this.slash.material as THREE.MeshBasicMaterial
+      mat.color.setHex(ELEMENTS[player.faction].accent)
+      mat.opacity = 0.9 * (1 - (player.swing - 0.12) / 0.32)
+    } else this.slash.visible = false
+
+    for (const id of ORDER) {
+      const nodes = this.coreNodes(id)
+      const state = this.coreState[id]
+      const ratio = clamp(state.hp / STAT.coreHp, 0, 1)
+      nodes.crystal.visible = state.alive
+      nodes.beam.visible = state.alive
+      nodes.rubble.visible = !state.alive
+      nodes.light.intensity = state.alive ? 8 + ratio * 14 : 0
+      nodes.fill.scale.x = Math.max(0.001, ratio)
+      nodes.fill.position.x = -1.15 * (1 - ratio)
+      const bar = nodes.fill.parent
+      if (bar) bar.lookAt(this.camera.position)
+      const crystalMat = nodes.crystal.material as THREE.MeshStandardMaterial
+      crystalMat.emissiveIntensity = 0.45 + ratio * 0.7
+    }
+
+    for (const s of this.structures) {
+      if (!s.alive) continue
+      s.mesh.scale.y = 0.45 + 0.55 * clamp(s.hp / s.maxHp, 0, 1)
+      const crystal = s.mesh.getObjectByName('crystal') as THREE.Mesh | undefined
+      if (crystal) {
+        const mat = crystal.material as THREE.MeshStandardMaterial
+        mat.emissiveIntensity = 0.45 + s.flash * 4
+      }
+    }
+  }
+
+  private updateHud(): void {
+    const player = this.player()
+    const def = ELEMENTS[this.element]
+    el('objective').textContent = this.objectiveText()
+    const secs = Math.floor(this.matchTime)
+    el('clock').textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`
+    const hpRatio = player ? clamp(player.hp / player.maxHp, 0, 1) : 0
+    el<HTMLElement>('hpfill').style.width = `${hpRatio * 100}%`
+    el('hptext').textContent = player ? `${Math.ceil(Math.max(0, player.hp))}` : '0'
+    el('ore').textContent = String(Math.floor(this.ore))
+    el('trait').textContent = def.trait
+    el('artname').textContent = ART[this.element].name
+    const artReady = this.artMax <= 0 || this.artCd <= 0
+    el<HTMLElement>('artfill').style.width = artReady ? '100%' : `${(1 - this.artCd / this.artMax) * 100}%`
+    for (const id of ORDER) {
+      const chip = document.querySelector<HTMLElement>(`.chip[data-faction="${id}"]`)
+      if (!chip) continue
+      const state = this.coreState[id]
+      const bar = chip.querySelector('i') as HTMLElement
+      bar.style.width = `${clamp(state.hp / STAT.coreHp, 0, 1) * 100}%`
+      chip.classList.toggle('fallen', !state.alive)
+      chip.classList.toggle('mine', id === this.element)
+      const small = chip.querySelector('small')
+      if (small) small.textContent = state.alive ? ELEMENTS[id].bastion : 'Fallen'
+    }
+    this.buildbar.hidden = !(this.buildMode && (this.phase === 'play' || this.phase === 'ending'))
+    document.querySelectorAll<HTMLButtonElement>('[data-arm]').forEach((btn) => {
+      btn.classList.toggle('armed', this.buildMode && btn.dataset.arm === this.input.arm)
+    })
+    const fine = !this.coarse()
+    this.lookmsg.hidden = !(this.phase === 'play' && fine && !this.input.pointerLocked && !this.buildMode)
+  }
+
+  private objectiveText(): string {
+    const mine = ELEMENTS[this.element]
+    const left = ORDER.filter((id) => id !== this.element && this.coreState[id].alive)
+    const fallen = ORDER.filter((id) => id !== this.element && !this.coreState[id].alive)
+    if (!this.coreState[this.element].alive) return `${mine.bastion} has fallen.`
+    if (left.length === 3) return `Break the rival cores. ${mine.bastion} must stand.`
+    if (left.length === 0) return `${mine.bastion} holds the field.`
+    return `${fallen.map((id) => ELEMENTS[id].bastion).join(' and ')} fallen. ${left.length} still stand.`
+  }
+
+  private hint(text: string): void {
+    this.hintEl.textContent = text
+  }
+
+  private followSun(): void {
+    const wide = this.phase === 'menu' || this.phase === 'intro'
+    const span = wide ? 110 : 42
+    const focus = wide ? null : this.player()
+    const x = focus?.x ?? 0
+    const z = focus?.z ?? 0
+    this.sun.position.set(x + 34, 62, z + 16)
+    this.sun.target.position.set(x, 0, z)
+    const cam = this.sun.shadow.camera as THREE.OrthographicCamera
+    cam.left = -span
+    cam.right = span
+    cam.top = span
+    cam.bottom = -span
+    cam.updateProjectionMatrix()
+  }
+
+  private coarse(): boolean {
+    return window.matchMedia('(pointer: coarse), (max-width: 760px)').matches
+  }
+
+  private livingMap(): Record<ElementId, boolean> {
+    return {
+      earth: this.coreState.earth.alive,
+      fire: this.coreState.fire.alive,
+      air: this.coreState.air.alive,
+      water: this.coreState.water.alive,
+    }
+  }
+
+  private disposeObject(obj: THREE.Object3D): void {
+    const geos = new Set<THREE.BufferGeometry>()
+    const mats = new Set<THREE.Material>()
+    obj.traverse((child) => {
+      const mesh = child as THREE.Mesh
+      if (!mesh.isMesh) return
+      geos.add(mesh.geometry)
+      const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+      for (const mat of list) mats.add(mat)
+    })
+    for (const geo of geos) geo.dispose()
+    for (const mat of mats) mat.dispose()
+    obj.removeFromParent()
+  }
+
+  private tryStartMusic(): void {
+    if (!this.musicWanted || this.musicStarted) return
+    if (!this.audio.getContext()) return
+    this.music.start(this.element)
+    this.musicStarted = true
+  }
+
+  private haltMusic(): void {
+    this.musicWanted = false
+    this.musicStarted = false
+    this.musicIntensity = 0
+    this.musicPulseT = 0
+    this.coreThreatT = 0
+    this.music.stop()
+  }
+
+  private pulseMusic(dt: number): void {
+    this.coreThreatT = Math.max(0, this.coreThreatT - dt)
+    const player = this.player()
+    const maxHp = ELEMENTS[this.element].playerHp
+    const lowHp = !!player && player.alive && player.hp <= maxHp * 0.35
+    const target = this.coreThreatT > 0 || lowHp ? 1 : 0
+    const rate = target > this.musicIntensity ? 5 : 0.8
+    this.musicIntensity += (target - this.musicIntensity) * Math.min(1, dt * rate)
+    this.musicPulseT += dt
+    if (this.musicPulseT >= 0.25) {
+      this.musicPulseT = 0
+      this.music.setIntensity(this.musicIntensity)
+    }
+  }
+
+  private updateRadar(): void {
+    const mm = this.minimap
+    if (!mm) return
+    const show = this.phase === 'play' || this.phase === 'ending'
+    if (show !== this.radarShown) {
+      this.radarShown = show
+      mm.setVisible(show)
+    }
+    if (!show) return
+    const p = this.player()
+    if (!p) return
+    const rp = this.radarPlayer
+    rp.x = p.x
+    rp.z = p.z
+    rp.yaw = this.camYaw
+    const list = this.radarStructs
+    for (let i = 0; i < ORDER.length; i++) list[i].alive = this.coreState[ORDER[i]].alive
+    const st = this.structures
+    list.length = ORDER.length + st.length
+    for (let i = 0; i < st.length; i++) list[ORDER.length + i] = st[i]
+    mm.update(rp, this.fighters, list)
+  }
+
+  private applySettings(s: Settings): void {
+    this.input.lookSensitivity = s.lookSensitivity
+    this.input.invertY = s.invertY
+    this.audio.setVolume(s.sfxVolume)
+    this.music.setVolume(s.musicVolume)
+    this.music.setMuted(this.audio.muted)
+    this.perf.setMode(s.quality)
+    this.feel.shakeEnabled = s.screenShake
+    this.feel.vibrationEnabled = s.vibration
+    this.feel.intensity = s.shakeIntensity
+    this.combat.setEnabled(s.damageNumbers)
+    this.syncFpsHud(s.showFps)
+  }
+
+  private syncFpsHud(show: boolean): void {
+    const hud = this.perf.fpsElement()
+    if (show) {
+      if (!hud.parentElement) document.body.append(hud)
+    } else if (hud.parentElement) {
+      hud.remove()
+    }
+  }
+
+  private expose(): void {
+    const self = this
+    Object.defineProperty(window, '__bastions', {
+      configurable: true,
+      value: {
+        get state() {
+          return self.phase
+        },
+        get ore() {
+          return self.ore
+        },
+        skipIntro() {
+          self.introT = 100
+        },
+        hold(opts: { forward?: number; strafe?: number; attack?: boolean; yaw?: number }) {
+          self.input.script = {
+            forward: opts.forward ?? 0,
+            strafe: opts.strafe ?? 0,
+            attack: !!opts.attack,
+          }
+          if (typeof opts.yaw === 'number') self.camYaw = opts.yaw
+        },
+        release() {
+          self.input.script = null
+        },
+        act(name: 'summon' | 'build' | 'place' | 'wall' | 'tower' | 'art') {
+          if (name === 'summon') self.input.summonEdge = true
+          if (name === 'build') self.input.buildEdge = true
+          if (name === 'place') self.input.placeEdge = true
+          if (name === 'art') self.input.abilityEdge = true
+          if (name === 'wall' || name === 'tower') {
+            self.input.arm = name
+            self.input.armEdge = true
+          }
+        },
+        advanceSim(seconds: number, step = 1 / 30) {
+          let t = 0
+          while (t < seconds && self.phase === 'play') {
+            self.updateSim(step, step)
+            t += step
+          }
+          return t
+        },
+        camYaw() {
+          return self.camYaw
+        },
+        screenX(x: number, z: number) {
+          return new THREE.Vector3(x, 1.2, z).project(self.camera).x
+        },
+        combatDemo() {
+          const p = self.player()
+          if (!p) return
+          self.popup(p.x + 1, 1.8, p.z + 2, 37, 'fire')
+          self.popup(p.x - 1, 1.8, p.z + 2, 12, 'water')
+          self.combat.kill({ name: 'You', faction: p.faction }, { name: 'Fire soldier', faction: 'fire' }, { byPlayer: true })
+          self.combat.kill(null, { name: 'Water soldier', faction: 'water' })
+          self.minimap?.ping(LAYOUTS[self.element].x, LAYOUTS[self.element].z, '#ff5a36')
+        },
+        feelKick() {
+          self.feel.onCoreDestroyed()
+        },
+        camOffset() {
+          return self.camera.position.distanceTo(self.camPos)
+        },
+        botInfo() {
+          const bots = self.fighters.filter((f) => f.alive && f.role !== 'player')
+          let thinking = 0
+          let retreating = 0
+          let targeting = 0
+          for (const b of bots) {
+            const m = self.minds.get(b)
+            if (!m) continue
+            thinking++
+            if (self.matchTime < m.retreatUntil) retreating++
+            if (m.target) targeting++
+          }
+          const foci: Record<string, number> = {}
+          let minCore = Infinity
+          for (const bt of bots) {
+            const m = self.minds.get(bt)
+            const k = m?.focus ? m.focus.kind : 'none'
+            foci[k] = (foci[k] ?? 0) + 1
+            for (const id of ORDER) {
+              if (id === bt.faction) continue
+              minCore = Math.min(minCore, Math.hypot(bt.x - LAYOUTS[id].x, bt.z - LAYOUTS[id].z))
+            }
+          }
+          return { bots: bots.length, thinking, retreating, targeting, foci, minCore, matchTime: self.matchTime }
+        },
+        musicInfo() {
+          const m = self.music as unknown as {
+            playing: boolean
+            muted: boolean
+            intervalId: ReturnType<typeof setInterval> | null
+            voices: unknown[]
+            master: GainNode | null
+            loopBus: GainNode | null
+            stingerBus: GainNode | null
+            droneOsc: OscillatorNode | null
+            droneFilter: BiquadFilterNode | null
+            droneGain: GainNode | null
+            ambSrc: AudioBufferSourceNode | null
+            ambFilter: BiquadFilterNode | null
+            ambGain: GainNode | null
+            intensity: number
+          }
+          const nodes = [
+            m.master,
+            m.loopBus,
+            m.stingerBus,
+            m.droneOsc,
+            m.droneFilter,
+            m.droneGain,
+            m.ambSrc,
+            m.ambFilter,
+            m.ambGain,
+          ].filter(Boolean).length
+          return {
+            wanted: self.musicWanted,
+            started: self.musicStarted,
+            playing: m.playing,
+            muted: m.muted,
+            interval: m.intervalId !== null,
+            voices: m.voices.length,
+            nodes: nodes + m.voices.length,
+            intensity: m.intensity,
+            masterGain: m.master ? m.master.gain.value : null,
+            ctx: self.audio.getContext()?.state ?? null,
+          }
+        },
+        forceEnd(kind: 'win' | 'lose' = 'win') {
+          self.beginEnding(kind)
+          self.endTimer = 0
+          self.showEnd()
+        },
+        openSettings() {
+          openSettings({
+            accent: self.phase === 'play' || self.phase === 'intro'
+              ? hexCss(ELEMENTS[self.element].accent)
+              : '#e2b84a',
+          })
+        },
+        closeSettings() {
+          document.getElementById('ebs-settings-overlay')?.querySelector<HTMLButtonElement>('.ebs-action-primary')?.click()
+        },
+        audioDebug() {
+          const a = self.audio as unknown as {
+            volume: number
+            master: GainNode | null
+            ctx: AudioContext | null
+          }
+          return {
+            volume: self.audio.getVolume(),
+            muted: self.audio.muted,
+            hasCtx: !!self.audio.getContext(),
+            ctxState: self.audio.getContext()?.state ?? null,
+            hasMaster: !!a.master,
+            gain: a.master ? a.master.gain.value : null,
+            currentTime: a.ctx ? a.ctx.currentTime : null,
+          }
+        },
+        perfInfo() {
+          return {
+            mode: self.perf.getMode(),
+            tier: self.perf.tier,
+            pixelRatio: self.renderer.getPixelRatio(),
+            shadows: self.renderer.shadowMap.enabled,
+            shadowSize: self.sun.shadow.mapSize.width,
+            fps: self.perf.fps,
+            showFps: !!self.perf.fpsElement().parentElement,
+            lookSensitivity: self.input.lookSensitivity,
+            invertY: self.input.invertY,
+            musicVolume: self.music.getVolume(),
+            sfxVolume: self.audio.getVolume(),
+            musicGain: (self.music as unknown as { master: GainNode | null }).master?.gain.value ?? null,
+            sfxGain: (self.audio as unknown as { master: GainNode | null }).master?.gain.value ?? null,
+            muted: self.audio.muted,
+            tierLog: self.perf.tierHistory(),
+            auto: self.perf.autoDebug(),
+          }
+        },
+        clearTierLog() {
+          self.perf.clearTierHistory()
+        },
+        advancePerf(seconds: number, fps = 20) {
+          const dt = 1 / Math.max(1, fps)
+          const steps = Math.max(1, Math.round(seconds * fps))
+          for (let i = 0; i < steps; i++) self.perf.frame(dt)
+        },
+        sampleLook(dx: number, dy: number) {
+          self.input.lookDx += dx
+          self.input.lookDy += dy
+          return self.input.takeLook()
+        },
+        snapshot() {
+          const player = self.player()
+          return {
+            state: self.phase,
+            element: self.element,
+            ore: self.ore,
+            build: self.buildMode,
+            player: player
+              ? { x: player.x, z: player.z, hp: player.hp, alive: player.alive, yaw: player.yaw }
+              : null,
+            cores: ORDER.map((id) => ({ faction: id, ...self.coreState[id] })),
+            structures: self.structures
+              .filter((s) => s.alive)
+              .map((s) => ({
+                faction: s.faction,
+                kind: s.kind,
+                starter: s.starter,
+                x: s.x,
+                z: s.z,
+                hp: s.hp,
+              })),
+            soldiers: self.fighters
+              .filter((f) => f.role !== 'player')
+              .map((f) => ({
+                faction: f.faction,
+                role: f.role,
+                x: f.x,
+                z: f.z,
+                hp: f.hp,
+                alive: f.alive,
+              })),
+          }
+        },
+      },
+    })
+  }
+}

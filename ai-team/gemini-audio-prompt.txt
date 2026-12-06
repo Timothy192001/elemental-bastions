@@ -1,0 +1,7 @@
+I'm building Elemental Bastions, a phone-first static browser game (Vite + TypeScript + Three.js 0.170, no backend). Element arts: Earth Bulwark, Fire Cinder Burst, Air Gale, Water Undertow. The attached file has the existing sound code and hook sites. Each file starts with a line `=== path ===`.
+
+Your job: finish lightweight procedural SFX with the Web Audio API (no audio files). src/game/audio.ts already exists (class AudioBus) and game.ts already calls swing, hit, burn, core, shatter, place, deny, summon, ui, victory, defeat, plus unlock() on match start and on #mute. Upgrade that file; do not add a second sound system. Give distinct sounds for strike hit and each element art, core damaged vs destroyed, summon, build, and win/lose. Persist mute in localStorage (try/catch). Unlock audio on the first user tap for iOS, including menu taps. You own src/game/audio.ts. Hooks in game.ts or main.ts must be minimal and clearly marked. Do not rewrite game.ts, and do not return a full game.ts — list each hook as: function name, nearby existing line, and the exact new or changed line(s).
+
+Rules: static site only; keep src/game/sim.ts pure; no new npm dependencies; phone frame rate first — keep voices short and capped, and say what each change costs.
+
+Required answer format: return every changed or new file in full (audio.ts, and main.ts only if you change it), each starting with a line `=== path/from/project/root ===` and the complete file inside one code block. Then the hook list, then what you could not verify.

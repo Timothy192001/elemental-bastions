@@ -1,0 +1,15 @@
+node_modules
+dist
+.DS_Store
+*.local
+.vite
+.cache
+.env
+.env.*
+.netlify
+.npmrc
+playwright-report
+test-results
+pw-browsers
+.playwright
+*.pem

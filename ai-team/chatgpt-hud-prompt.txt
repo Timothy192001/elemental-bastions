@@ -1,0 +1,7 @@
+I'm building Elemental Bastions, a phone-first static browser game (Vite + TypeScript + Three.js 0.170, no backend). The attached file is the HUD source. Each file starts with a line `=== path ===`.
+
+Your only job: fix phone layout on a ~844×390 landscape phone. Today the vitals/ORE panel overlaps the minimap (both on the left: minimap is 96px at top:168px; vitals sit at bottom:148px), the #corestrip 2×2 chip grid takes too much vertical space, and the start-menu .panel (max-height: 68vh, overflow auto) scrolls. Keep every HUD function. You own src/style.css and HUD markup in index.html. Prefer CSS. Do not change JS unless a markup tweak is required; if it is, return only that tiny, clearly marked change. Core-strip chips are built in JS — their markup is in the attachment header. You MUST keep this exact rule: `body[data-state='menu'] #touch { display: none; }`.
+
+Rules: static site only; do not touch src/game/sim.ts or any file outside your list; phone frame rate first — say what each change costs; no new npm dependencies.
+
+Required answer format: return every changed or new file in full, each starting with a line `=== path/from/project/root ===` and the complete file inside one code block. Then a short list of what you could not verify, including real-device testing.

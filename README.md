@@ -1,0 +1,93 @@
+Developer notes for Claude Code are in `CLAUDE.md`. The current roadmap and next step are in `HANDOFF.md`.
+
+# Elemental Bastions
+
+A single-player field battle. Four bastions stand on one map — Earth, Fire, Air, and Water. You take one captain. The other three are held by rival captains. Break their cores. If yours falls, the march is over.
+
+The fight is a third-person skirmish: run, strike, use your element, summon soldiers, and raise walls and towers near your own core. Soldiers from every bastion march, brawl, and siege. Earth soaks damage and builds tougher walls. Fire leaves a burn. Air knocks people back and moves fastest. Water slows a foe’s steps.
+
+There is no server, no accounts, and no online multiplayer. The game is a static Three.js page.
+
+## Run
+
+```bash
+npm install
+npm run dev
+```
+
+Open http://127.0.0.1:47321
+
+Build the static site into `dist/`:
+
+```bash
+npm run build
+```
+
+`vite.config.ts` sets `base: './'`, so script and style URLs in the built `index.html` are relative. Drop the contents of `dist/` on any static host root (Netlify drag-and-drop, GitHub Pages, or a plain file server) and the page loads. To serve that folder locally:
+
+```bash
+npm start
+```
+
+That runs `server.mjs` and serves `dist/` on port 47321. `npm test` checks the combat rules in `src/game/sim.test.ts` and the rig maths in `src/game/rig.test.ts`.
+
+## Controls
+
+Desktop
+
+- Click a bastion, or press 1–4
+- Click the field to look (Esc releases the mouse)
+- WASD or arrows to run, Shift to sprint
+- Click or Space to strike
+- E, or the right mouse button, uses your element: Earth raises a short wall (Bulwark), Fire bursts and burns (Cinder Burst), Air shoves (Gale), Water slows (Undertow)
+- Q summons a soldier (35 ore)
+- B builds. 1 is a wall (25), 2 is a tower (50). Click the ground or press F to place
+- Scroll the wheel to step the camera in or out
+
+Phone
+
+- The left stick runs. Drag the right side of the screen to look. The stick appears under your thumb
+- Strike, the element button, Summon, Build, and Place sit at the lower right
+- Build, pick Wall or Tower, then Place. The ghost sits in front of your captain
+
+Ore ticks up during the match and jumps when your strikes fell a rival.
+
+## What a match is
+
+Each corner is a different ground: rocky earth, volcanic fire, high pale air, and icy water, with roads into an open center. Every bastion has a core. Cores and soldiers fight in a four-way battle, so the computer captains fight each other as well as you. Destroy the three rival cores to win. If your core is destroyed, you lose. If you fall, you return to your core after a few seconds. Your core does not.
+
+You can lead. Strike a rival or a core and nearby soldiers of your bastion take up that target. Towers you raise shoot anyone who is not yours. Walls block the path. Earth walls and the Earth core are harder to break. Lava burns anyone who is not Fire. Ice slows anyone who is not Water.
+
+## Folder layout
+
+```
+index.html              Page shell and HUD
+package.json            Scripts and dependencies
+package-lock.json       Locked install
+vite.config.ts          Dev server, port 47321, relative build base
+tsconfig.json           Typecheck settings
+server.mjs              Optional static server for dist/
+public/models/          Optional captain models (see below)
+src/main.ts             Boots the game
+src/style.css           Menu, HUD, and phone controls
+src/game/game.ts        Match loop, camera, combat, building
+src/game/world.ts       Map, bases, cores, props
+src/game/samurai.ts     Low-poly figures, the GLB loader, and the GLB rig hookup
+src/game/rig.ts         Invented skeleton, skin weights, and walk/strike poses for the GLBs
+src/game/rig.test.ts    Rig checks (plain node, no three.js)
+src/game/elements.ts    The four bastions, stats, and costs
+src/game/input.ts       Keyboard, mouse, and the on-screen stick
+src/game/sim.ts         Damage, steering, and placement rules
+src/game/sim.test.ts    Rule checks
+src/game/audio.ts       Small synthesized sounds
+```
+
+`npm run dev` and `npm run build` do not need a `.git` directory. `node_modules/` and `dist/` are generated and are not part of the source.
+
+## Captain models
+
+Soldiers are original low-poly samurai: crescent helm, mask, paired swords, colored by element. They are not rigged. While they run they bob and lean, and a strike twists the body and the blade.
+
+The four captain GLBs in `public/models/` are static meshes with no skeleton. When the player's GLB loads, `samurai.ts` gives it one at runtime. `rig.ts` places seven joints (hips, two thighs, two shins, two arms) and works out skin weights for every vertex from where it sits, then `samurai.ts` builds a `SkinnedMesh` from that. The captain gets a real leg-swing walk cycle, counter-swinging arms, and an overhead chop with the sword arm. The katana is part of the mesh and stays on the hip. If a GLB is missing or fails to load, the low-poly figure stays.
+
+The loader requests `./models/<file>` from the page, so a built site looks for those files next to `index.html` in `models/`. Vite copies `public/models/` into `dist/models/` on build. `Wind_Male_01_samurai.glb` is the Air captain. Soldiers stay on the light figures so a phone does not have to download four large models. The hit and burn flash tints the GLB too, since each worn model has its own material.

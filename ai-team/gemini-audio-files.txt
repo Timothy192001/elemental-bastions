@@ -1,0 +1,196 @@
+Elemental Bastions — audio packet for Gemini.
+src/game/audio.ts already exists (class AudioBus) and is already wired from game.ts.
+Upgrade it; do not create a second sound system. You own audio.ts.
+src/main.ts may take a first-tap unlock hook. HOOKS.md lists current game.ts call sites.
+Each file starts with a line '=== path ==='.
+
+=== src/game/audio.ts ===
+export class AudioBus {
+  private ctx: AudioContext | null = null
+  private noise: AudioBuffer | null = null
+  muted = false
+
+  unlock(): void {
+    if (this.ctx) return
+    const AC = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    if (!AC) return
+    const ctx = new AC()
+    this.ctx = ctx
+    const samples = ctx.sampleRate * 0.4
+    const buffer = ctx.createBuffer(1, samples, ctx.sampleRate)
+    const data = buffer.getChannelData(0)
+    for (let i = 0; i < samples; i++) data[i] = Math.random() * 2 - 1
+    this.noise = buffer
+    if (ctx.state === 'suspended') void ctx.resume()
+  }
+
+  toggle(): boolean {
+    this.muted = !this.muted
+    return this.muted
+  }
+
+  private tone(freq: number, dur: number, type: OscillatorType, gain: number, slide = 0): void {
+    if (!this.ctx || this.muted) return
+    const t = this.ctx.currentTime
+    const osc = this.ctx.createOscillator()
+    const amp = this.ctx.createGain()
+    osc.type = type
+    osc.frequency.setValueAtTime(freq, t)
+    if (slide) osc.frequency.exponentialRampToValueAtTime(Math.max(40, freq + slide), t + dur)
+    amp.gain.setValueAtTime(gain, t)
+    amp.gain.exponentialRampToValueAtTime(0.0008, t + dur)
+    osc.connect(amp)
+    amp.connect(this.ctx.destination)
+    osc.start(t)
+    osc.stop(t + dur + 0.02)
+  }
+
+  private burst(dur: number, gain: number, freq: number): void {
+    if (!this.ctx || !this.noise || this.muted) return
+    const t = this.ctx.currentTime
+    const src = this.ctx.createBufferSource()
+    src.buffer = this.noise
+    const filter = this.ctx.createBiquadFilter()
+    filter.type = 'bandpass'
+    filter.frequency.value = freq
+    filter.Q.value = 0.7
+    const amp = this.ctx.createGain()
+    amp.gain.setValueAtTime(gain, t)
+    amp.gain.exponentialRampToValueAtTime(0.0008, t + dur)
+    src.connect(filter)
+    filter.connect(amp)
+    amp.connect(this.ctx.destination)
+    src.start(t)
+    src.stop(t + dur)
+  }
+
+  swing(): void {
+    this.burst(0.12, 0.05, 900)
+  }
+
+  hit(): void {
+    this.tone(160, 0.09, 'square', 0.03, -80)
+  }
+
+  burn(): void {
+    this.burst(0.08, 0.02, 1800)
+  }
+
+  core(): void {
+    this.tone(240, 0.18, 'sine', 0.04, -60)
+  }
+
+  shatter(): void {
+    this.tone(180, 0.4, 'sawtooth', 0.04, -120)
+    this.burst(0.3, 0.05, 400)
+  }
+
+  place(): void {
+    this.tone(320, 0.08, 'triangle', 0.03, 80)
+  }
+
+  deny(): void {
+    this.tone(140, 0.12, 'square', 0.02)
+  }
+
+  summon(): void {
+    this.tone(420, 0.1, 'triangle', 0.03, 140)
+  }
+
+  ui(): void {
+    this.tone(560, 0.06, 'sine', 0.025, 80)
+  }
+
+  victory(): void {
+    this.tone(392, 0.16, 'triangle', 0.04)
+    this.tone(494, 0.16, 'triangle', 0.04)
+    this.tone(587, 0.28, 'triangle', 0.045)
+  }
+
+  defeat(): void {
+    this.tone(220, 0.3, 'sine', 0.04, -80)
+    this.tone(146, 0.4, 'sine', 0.035, -40)
+  }
+}
+
+=== src/main.ts ===
+import './style.css'
+import { Game } from './game/game.ts'
+
+const canvas = document.querySelector<HTMLCanvasElement>('#view')
+const boot = document.querySelector<HTMLElement>('#boot')
+
+if (!canvas || !boot) {
+  throw new Error('The page is missing its canvas.')
+}
+
+try {
+  const game = new Game(canvas)
+  game.init()
+  boot.hidden = true
+} catch (err) {
+  boot.hidden = false
+  boot.textContent = err instanceof Error ? err.message : 'The field could not be raised.'
+}
+
+if ('serviceWorker' in navigator && location.protocol !== 'file:' && !import.meta.env.DEV) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {})
+  })
+}
+
+=== HOOKS.md ===
+Current hook sites in src/game/game.ts (excerpts only — do not rewrite this file).
+Return hook edits as a list: function name, nearby existing line, exact new/changed line(s).
+
+--- field and import (already present) ---
+import { AudioBus } from './audio.ts'
+  private audio = new AudioBus()
+
+--- bindUi(): mute button (no localStorage yet; label not restored on load) ---
+    el<HTMLButtonElement>('mute').addEventListener('click', () => {
+      this.audio.unlock()
+      const muted = this.audio.toggle()
+      el('mute').textContent = muted ? 'Sound off' : 'Sound'
+    })
+
+--- start(): unlocks only when a match begins, not on first menu tap ---
+    this.audio.unlock()
+    this.audio.ui()
+
+--- trySwing() ---
+    if (f.role === 'player' || Math.random() < 0.25) this.audio.swing()
+
+--- hurtFighter() / hurtStructure() ---
+    this.audio.hit()
+
+--- hurtCore() ---
+    this.audio.core()
+
+--- shatter() ---
+    this.audio.shatter()
+
+--- showEnd() ---
+    if (win) this.audio.victory()
+    else this.audio.defeat()
+
+--- trySummon() ---
+    this.audio.deny()   // can't afford / cap
+    this.audio.summon() // success
+
+--- tryPlace() / confirm place ---
+    this.audio.deny()
+    this.audio.place()
+
+--- castArt(): all four arts then play a generic swing; only Bulwark also place(), Cinder Burst also burn() ---
+    if (player.faction === 'earth') this.castBulwark(player, fx, fz)
+    else if (player.faction === 'fire') this.castBurst(player, 4.6, 32, true)
+    else if (player.faction === 'air') this.castGale(player, fx, fz)
+    else this.castTide(player)
+    this.audio.swing()
+  // earth also: this.audio.place() inside castBulwark
+  // fire also: this.audio.burn() inside castBurst
+  // air (Gale) and water (Undertow / castTide) have no unique sound
+
+Element arts: earth=Bulwark, fire=Cinder Burst, air=Gale, water=Undertow.
+Mute button in the HUD is #mute (index.html). Put localStorage try/catch inside AudioBus if you can.

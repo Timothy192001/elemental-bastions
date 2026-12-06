@@ -1,0 +1,142 @@
+# Elemental Bastions — notes for Claude Code
+
+You are continuing development of **Elemental Bastions**, a phone-first single-player browser game. Read `HANDOFF.md` for the current live state, the Battlefront-style roadmap, and the immediate next step. Read `README.md` for player-facing controls and the match pitch. Keep this file accurate when you change architecture.
+
+Timothy (MacBook Air, user `timothycampbell`) will work with you in this repo. Jarvis (another assistant) handles testing against the live Netlify site and deploys. Do not deploy yourself.
+
+## Stack
+
+- Vite 6, TypeScript 5.7 **strict** (`noUnusedLocals`, `noUnusedParameters`, `noEmit`, `moduleResolution: "bundler"`, `types: []`)
+- Three.js **0.170** plus `@types/three`
+- Static site only: no backend, no accounts, no multiplayer. `vite.config.ts` sets `base: './'` so `dist/` can sit on any static host.
+- Phone-first PWA (`public/manifest.webmanifest`, `public/sw.js`, icons). Service worker registers only in production builds, not `npm run dev`.
+- Target layouts: desktop ~1280×800 and phone landscape **844×390**. Safe-area insets matter.
+
+## Commands
+
+```bash
+npm install
+npm run dev          # http://127.0.0.1:47321  (strict port; Vite --host 0.0.0.0)
+npx tsc --noEmit     # typecheck; must stay clean
+npm test             # plain node tests, no vitest (see package.json)
+npm run build        # static site in dist/
+npm start            # optional: node server.mjs serves dist/ on 47321
+```
+
+`npm test` runs, in order: `sim.test.ts`, `rig.test.ts`, `brain.test.ts`, `combat-text.test.ts`, `minimap.test.ts`, each as:
+
+`node --experimental-strip-types --disable-warning=ExperimentalWarning src/game/<file>.ts`
+
+Add new `*.test.ts` files to the `test` script in `package.json`. Tests import with `.ts` extensions. `tsconfig` has `"types": []`, so Node builtins are not typed; there is a tiny shim at `src/game/node-assert.d.ts` for `node:assert/strict`. Extend that shim if a test needs more assert methods. Do not add Vitest unless Timothy asks.
+
+**Keep `npx tsc --noEmit`, `npm test`, and `npm run build` green on every batch.** If a merge would break the game and you cannot fix it simply, stop and say so.
+
+## File map
+
+| Path | Purpose |
+| --- | --- |
+| `index.html` | Page shell, menu, HUD markup, touch controls, end screen |
+| `src/main.ts` | Boots `Game`, hides the boot splash, registers the service worker in production |
+| `src/style.css` | Menu, HUD, phone controls, and placement overrides for radar / mute / kill feed |
+| `src/vite-env.d.ts` | Vite client types |
+| `src/game/game.ts` | Match loop, camera, combat, building, AI wiring, HUD updates (~2400 lines) |
+| `src/game/sim.ts` | Pure rules: damage, resist, steering, placement, `rivalTarget`, `matchStatus`. **Keep this file pure** (no DOM, no Three, no I/O). Add a test for any rule you change. |
+| `src/game/sim.test.ts` | Tests for `sim.ts` |
+| `src/game/brain.ts` | Pure bot decisions: target scoring, retreat, slot rings, gather-then-push. Tuning lives in `BRAIN`. |
+| `src/game/brain.test.ts` | Tests for `brain.ts` |
+| `src/game/world.ts` | Map, terrain, cores, props, walls/towers meshes |
+| `src/game/elements.ts` | The four bastions, `LAYOUTS`, `STAT`, `COST`, `ART`, `ORDER`, colors |
+| `src/game/input.ts` | Keyboard, mouse, touch stick / look pad; `lookSensitivity` and `invertY` scale `takeLook()` |
+| `src/game/settings.ts` | Settings panel + `localStorage` key `eb_settings` |
+| `src/game/perf.ts` | Auto quality governor: pixel ratio, shadows, FPS readout. Owns DPR; `Game.resize()` must not set it. |
+| `src/game/feel.ts` | Camera trauma shake, hit-stop (`timeScale()`), vibration |
+| `src/game/audio.ts` | Synthesized SFX; master gain; mute wins over `sfxVolume` |
+| `src/game/music.ts` | Procedural music; master gain is `0.08 * musicVolume`; mute still wins |
+| `src/game/fx.ts` | Pooled particle bursts. Size uses `uScale` from `drawingBufferHeight` (do not also multiply DPR). |
+| `src/game/combat-text.ts` | Floating damage numbers + kill feed |
+| `src/game/combat-text.test.ts` | Motion / format / merge-key tests |
+| `src/game/minimap.ts` | Round radar; `worldToRadar` is the yaw-correct projection |
+| `src/game/minimap.test.ts` | `worldToRadar` tests (ahead = up, right, rim clamp) |
+| `src/game/progress.ts` | Lifetime stats and achievements (`eb_progress`); trophy overlay |
+| `src/game/tutorial.ts` | First-time “How to play” card (`eb_tutorial_seen`) |
+| `src/game/samurai.ts` | Low-poly figures, GLB load, runtime skinning hookup |
+| `src/game/rig.ts` | Invented 7-joint skeleton and poses (no Three imports; node-testable) |
+| `src/game/rig.test.ts` | Rig checks |
+| `src/game/mobile.ts` | Fullscreen, landscape lock, wake lock (touch only, on match start) |
+| `src/game/node-assert.d.ts` | Typing shim for test `assert` imports |
+| `public/models/` | Captain GLBs (~2.6 MB each). Soldiers stay on the light figures. |
+| `public/sw.js` | Offline cache. **Bump `VERSION` whenever a build ships** so phones drop old files. |
+| `ai-team/` | Past AI answers, hook notes, and `merge-notes.md`. Reference only; do not copy over live `src/` blindly. |
+
+## Key systems
+
+**`sim.ts`** — the rules engine. Game code calls it; it never calls the game. Keep new capture / ticket math in a similarly pure module (e.g. `src/game/posts.ts`) with tests.
+
+**`game.ts`** — owns runtime state: fighters, structures, cores, `matchTime`, the frame loop, camera, and wiring. `window.__bastions` is the in-page test hook (`skipIntro`, `hold`, `snapshot`, `advanceSim`, `forceEnd`, `openSettings`, `perfInfo`, …). Do **not** leave a temporary `window.__ebGame` (or similar) in a shippable build.
+
+Frame loop (play): `feel.remove()` → sim with `dt * feel.timeScale()` (camera lerp uses unscaled dt) → place camera → `feel.apply(raw)` → `camera.updateMatrixWorld()` → `combat.update(raw)` → `updateRadar()` → render → `perf.frame(elapsed)` with **unclamped** elapsed (sim itself still clamps to 0.05 s).
+
+**Brain** — `pickFocus` / `think` / `approachPoint` / `aiWantsSwing` in `game.ts` call pure helpers in `brain.ts`. Bot mind state is a `WeakMap` reset in `start()` so retreat/push timers do not leak across matches. `nearestFighter` was removed; `nearestFighterNear` and `nearestStruct` remain.
+
+**Combat text** — construct once on `#hud`. The project callback must reuse **one** `THREE.Vector3` and one output object: `vec.set(x,y,z).project(camera)`, `sx = (x*0.5+0.5)*width`, `sy = (-y*0.5+0.5)*height`, `visible = z>=-1 && z<=1`. Call `damage()` from hit code (currently `popup()`), `kill()` from death code (`fell()`, only for the player or their faction so bot-vs-bot elsewhere does not spam). `clear()` on match start and end. `setEnabled()` hides **both** numbers and the kill feed (the settings toggle “Damage numbers” drives this).
+
+**Minimap** — construct in `start()` after the faction is chosen (rebuild only if the faction changes). `update(player {x,z,yaw: camYaw}, units, structures)` every frame; it self-throttles to 15 Hz. Reuse arrays: fighters can be passed through, cores are four reused `MapStructure` objects. `ping()` when the player’s core is hit (already throttled ~0.8 s). `setVisible(false)` in menus. Yaw: `camYaw` 0 faces **+Z**, `atan2(x, z)`. Camera forward is `(sin yaw, cos yaw)`; screen-right is `(-cos yaw, sin yaw)`. `worldToRadar` already matches that — do not “fix” it back to the ChatGPT original, which was mirrored left/right.
+
+**Progress** — `recordEvent` for `match_start`, `kill`, `wall_built`, `tower_built`, `summon`, `art_used`, `core_destroyed`, `match_end {won, seconds}`. Trophy button `#btn-stats` is on the menu only (there is no pause screen).
+
+**Feel** — `onHit` / `onPlayerHurt` / `onStructureDestroyed` / `onCoreDestroyed`. Settings: Screen shake, Vibration, Shake intensity. Mute still wins over both volume sliders (`music` target = muted ? ~0 : `0.08 * volume`).
+
+**Settings** — `getSettings()`, `onSettingsChange`, `openSettings`, `addSettingsButton`. Quality type (`'auto' | 'low' | 'medium' | 'high'`) is exported only from `settings.ts`; `perf.ts` imports it. The document keydown listener must be **capture-phase**, use `stopImmediatePropagation`, and be **removed in `closeSettings`** — a past bug left it attached and blocked WASD after the first open.
+
+**Perf** — Low / Medium / High / Auto. Perf owns `pixelRatio` and shadows. When shadows toggle, traverse the scene once and set `material.needsUpdate`. Do not reintroduce a `slowFrames` path that fights the governor.
+
+## Conventions
+
+CSS prefixes (keep new UI on its own prefix):
+
+- `ebc-` combat text / kill feed
+- `ebm-` minimap / radar
+- `ebp-` progress (stats / trophies). Gemini’s ticket HUD draft also used `ebp-` — **give tickets their own `ebk-` prefix** when you merge them, and rename that CSS, so the two systems do not collide.
+- `ebs-` settings
+- `ebt-` tutorial
+- `eb-fps` FPS readout
+- `ebk-` reserved for the ticket HUD
+
+**HUD corners (target Battlefront layout):** kill feed **top-left**, radar **top-right**, tickets **top-center**.
+
+**Current live layout differs slightly**, because the feed collided with the gear and “?” on the left: radar is top-right; `#mute` and the kill feed stack **under the radar** on the right; gear and “?” stay left (desktop top-left; on 844×390 they sit just right of the old minimap slot). The top bar has extra right padding so the objective / core strip clear the radar. FPS sits left of the radar on desktop, and under the left stack on the phone landscape layout. When you add tickets at top-center, you may move the kill feed back to top-left **only if** it does not overlap the gear, “?”, or the top bar. Re-check 1280×800 and 844×390.
+
+**z-index (do not invent a higher one without a reason):**
+
+| Layer | z-index |
+| --- | --- |
+| Sky / world canvas | below HUD |
+| `#touch` pad layer | 3 |
+| `#hud` | 4 |
+| Radar / kill feed (inside `#hud`, overrides) | 6 |
+| FPS readout | 19 |
+| Tutorial card / help | 20 |
+| Settings button and overlay, menu trophy button | 21 |
+| Combat-text default (overridden to 6 inside `#hud`) | 30 in module CSS |
+| Progress overlay | 40 |
+| Achievement toasts | 60 |
+
+Overlays (settings, tutorial, progress) must stop pointer events from reaching the game, use capture-phase Escape, restore input after close, and hide the gear / “?” while they are open.
+
+## Tests, smoke, and gotchas
+
+- After a batch: `npx tsc --noEmit && npm test && npm run build`.
+- Headless Chrome often **does not run `requestAnimationFrame` during `waitForTimeout`**. Pump rAF or use `window.__bastions.advanceSim(seconds)` / `advancePerf`. A frozen clock is not proof that sim or input is broken.
+- On close of the settings (or progress) panel, WASD and look must work again. That is a regression check, not optional.
+- Auto quality should not oscillate; if you change `perf.ts`, log tier changes on a 20 s run.
+- Pointer lock is exited when a modal opens.
+- `localStorage` keys: `eb_settings`, `eb_progress`, `eb_tutorial_seen`, `eb_muted`. Always wrap storage in try/catch.
+- Do not set renderer pixel ratio from `Game.resize()`.
+- Do not touch `sim.ts` unless the change is a pure rule with a test.
+- Incoming AI-team files are often written against excerpts. Verify every assumed name against the real `game.ts` (see `ai-team/merge-notes.md` and the `*-hooks.md` files).
+- Next-up hook bugs already found: Gemini `PostVisuals` — `rig.ringGeo` does not exist (tsc error); the ring geometry is shared, so a per-post draw range needs a **cloned** ring geometry, disposed when the rig is removed. ChatGPT classes — tests import `'./classes'` (need `.ts`); `CLASS_TUNING.attackRange` is ~28–44 vs the game’s `STAT.attackReach` 2.35 / `soldierReach` 2.05, so rescale ranges, radii, and knockback to world units. Move speed and HP are already in the same ballpark as `STAT`. The class picker has no Escape / back button.
+
+## Secrets and deploy
+
+- Never commit `.env`, `.netlify`, tokens, credentials, or API keys. They are in `.gitignore`.
+- **Do not run `netlify deploy`, the Netlify MCP deploy tool, or any production publish.** When a batch is done (tsc, tests, and build green; short smoke if you can), tell Timothy it is ready. He will ask Jarvis to deploy to site `c29afa8d-a88e-40da-9d83-4a2214de1a06` (https://elemental-bastions.netlify.app).

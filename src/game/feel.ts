@@ -1,0 +1,169 @@
+import * as THREE from 'three'
+
+const TRAUMA_DECAY_PER_SEC = 1.5
+const MAX_TRAUMA = 1.0
+const MAX_HIT_STOP_SEC = 0.12
+const HIT_STOP_TIME_SCALE = 0.05
+const MAX_SHAKE_OFFSET = 0.35
+const MAX_SHAKE_ROLL_DEG = 3.0
+const REDUCED_MOTION_SHAKE_SCALE = 0.3
+const BUZZ_MIN_INTERVAL_MS = 80
+const NOISE_TABLE_SIZE = 256
+
+function clamp01(value: number): number {
+  if (!Number.isFinite(value)) return 0
+  if (value <= 0) return 0
+  if (value >= 1) return 1
+  return value
+}
+
+function smoothstep(t: number): number {
+  return t * t * (3 - 2 * t)
+}
+
+function hash1D(n: number): number {
+  const x = Math.sin(n * 127.1 + 311.7) * 43758.5453123
+  return x - Math.floor(x)
+}
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+  try {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  } catch {
+    return false
+  }
+}
+
+export class GameFeel {
+  private readonly camera: THREE.PerspectiveCamera
+  private readonly noiseTable: Float64Array
+  private readonly offsetLocal = new THREE.Vector3()
+  private readonly appliedWorldOffset = new THREE.Vector3()
+
+  public shakeEnabled = true
+  public vibrationEnabled = true
+  public intensity = 1.0
+
+  private trauma = 0
+  private hitStopRemaining = 0
+  private noiseCursor = 0
+  private lastBuzzMs = -Infinity
+  private appliedRollRad = 0
+  private isApplied = false
+
+  constructor(camera: THREE.PerspectiveCamera) {
+    this.camera = camera
+    this.noiseTable = new Float64Array(NOISE_TABLE_SIZE)
+    for (let i = 0; i < NOISE_TABLE_SIZE; i++) this.noiseTable[i] = hash1D(i) * 2 - 1
+  }
+
+  public addTrauma(amount: number): void {
+    if (!Number.isFinite(amount) || amount <= 0) return
+    this.trauma = Math.min(MAX_TRAUMA, this.trauma + amount)
+  }
+
+  public hitStop(seconds: number): void {
+    if (!Number.isFinite(seconds) || seconds <= 0) return
+    const capped = Math.min(MAX_HIT_STOP_SEC, seconds)
+    if (capped > this.hitStopRemaining) this.hitStopRemaining = capped
+  }
+
+  public timeScale(): number {
+    return this.hitStopRemaining > 0 ? HIT_STOP_TIME_SCALE : 1
+  }
+
+  public buzz(pattern: number | number[]): void {
+    if (!this.vibrationEnabled) return
+    if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    if (now - this.lastBuzzMs < BUZZ_MIN_INTERVAL_MS) return
+    try {
+      const ok = navigator.vibrate(pattern)
+      if (ok !== false) this.lastBuzzMs = now
+    } catch {
+      // Ignore restricted/unsupported vibration calls
+    }
+  }
+
+  public onHit(heavy: boolean): void {
+    if (heavy) {
+      this.addTrauma(0.45)
+      this.hitStop(0.055)
+      this.buzz([18, 12, 26])
+    } else {
+      this.addTrauma(0.2)
+      this.hitStop(0.025)
+      this.buzz(14)
+    }
+  }
+
+  public onPlayerHurt(): void {
+    this.addTrauma(0.55)
+    this.hitStop(0.06)
+    this.buzz([35, 20, 45])
+  }
+
+  public onStructureDestroyed(): void {
+    this.addTrauma(0.62)
+    this.hitStop(0.07)
+    this.buzz([25, 15, 35, 15, 50])
+  }
+
+  public onCoreDestroyed(): void {
+    this.addTrauma(0.95)
+    this.hitStop(0.12)
+    this.buzz([60, 30, 80, 30, 120])
+  }
+
+  public remove(): void {
+    if (!this.isApplied) return
+    this.camera.position.sub(this.appliedWorldOffset)
+    this.appliedWorldOffset.set(0, 0, 0)
+    if (this.appliedRollRad !== 0) {
+      this.camera.rotateZ(-this.appliedRollRad)
+      this.appliedRollRad = 0
+    }
+    this.isApplied = false
+  }
+
+  public apply(dt: number): void {
+    if (this.isApplied) this.remove()
+    const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.25) : 0
+    if (this.hitStopRemaining > 0) this.hitStopRemaining = Math.max(0, this.hitStopRemaining - safeDt)
+    if (this.trauma > 0 && safeDt > 0) this.trauma = Math.max(0, this.trauma - TRAUMA_DECAY_PER_SEC * safeDt)
+    if (safeDt > 0) this.noiseCursor += safeDt * (11.5 + this.trauma * 10.0)
+    if (!this.shakeEnabled || this.trauma <= 0) return
+
+    const motionScale = prefersReducedMotion() ? REDUCED_MOTION_SHAKE_SCALE : 1.0
+    const shakeAmount = this.trauma * this.trauma * clamp01(this.intensity) * motionScale
+    if (shakeAmount <= 0.00001) return
+
+    const nx = this.sampleValueNoise(this.noiseCursor)
+    const ny = this.sampleValueNoise(this.noiseCursor + 37.7)
+    const nRoll = this.sampleValueNoise(this.noiseCursor + 89.3)
+    const maxRollRad = THREE.MathUtils.degToRad(MAX_SHAKE_ROLL_DEG)
+
+    this.offsetLocal.set(nx * MAX_SHAKE_OFFSET * shakeAmount, ny * MAX_SHAKE_OFFSET * shakeAmount, 0)
+    const bx = this.camera.position.x, by = this.camera.position.y, bz = this.camera.position.z
+    this.camera.translateX(this.offsetLocal.x)
+    this.camera.translateY(this.offsetLocal.y)
+    this.appliedWorldOffset.set(this.camera.position.x - bx, this.camera.position.y - by, this.camera.position.z - bz)
+    const rollRad = nRoll * maxRollRad * shakeAmount
+    this.camera.rotateZ(rollRad)
+    this.appliedRollRad = rollRad
+    this.isApplied = true
+  }
+
+  private sampleValueNoise(coord: number): number {
+    const wrapped = ((coord % NOISE_TABLE_SIZE) + NOISE_TABLE_SIZE) % NOISE_TABLE_SIZE
+    const i0 = Math.floor(wrapped) % NOISE_TABLE_SIZE
+    const i1 = (i0 + 1) % NOISE_TABLE_SIZE
+    const frac = smoothstep(wrapped - Math.floor(wrapped))
+    const a = this.noiseTable[i0]
+    const b = this.noiseTable[i1]
+    return a + (b - a) * frac
+  }
+}
+// Gemini loop guidance: feel.remove() before the game positions the camera; simDt = rawDt * feel.timeScale(); feel.apply(rawDt) after camera placement.
+// Unverified by Gemini: rotateZ/remove ordering if camera quaternion is overwritten each frame; device vibration; preset tuning.

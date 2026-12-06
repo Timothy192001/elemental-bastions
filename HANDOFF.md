@@ -1,0 +1,77 @@
+# Handoff — Elemental Bastions, 5 December 2026 (America/New_York)
+
+This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
+
+## Current live state
+
+- Site: https://elemental-bastions.netlify.app
+- Deploy id: `6b14aa03ac66345e93c22856` (build `6b14aa03ac66345e93c22854`)
+- Assets: `assets/index-D_494nLj.js` (747.32 kB, gzip 204.78 kB), `assets/index-BIfSuSv5.css` (13.93 kB)
+- What is in that build: the four-bastion skirmish, Claude terrain, ChatGPT end screen + tutorial + settings + stats/achievements, Gemini FX + music + perf governor + feel (shake / hit-stop / vibration) + combat text, Claude bot brain, and the round radar. `sim.ts` has stayed pure.
+- History of those merges, including fixes, is in `ai-team/merge-notes.md`.
+
+The game today is still “break the three rival cores.” The work from here is to grow it toward a Battlefront (2004)-style single-player game **on one map**.
+
+## Roadmap
+
+Do this in order. Ship a stable, playable step before starting the next. Keep it a static site.
+
+1. **Command posts** — capture logic, contested state, drain-to-neutral, drift, tickets, bleed, victory, and spawn points (`spawnPoints` / `nearestSpawn`). This is the next step; see below.
+2. **Classes + post visuals + ticket HUD** — integrate ChatGPT’s five classes (and the class picker) and Gemini’s post visuals / ticket HUD, after fixing the known bugs in the hook files. Rescale class units to the game.
+3. **Bigger bot battles** — more soldiers, using the existing brain (slots, gather-then-push, retreat) without tanking phone frame rate. The perf governor should stay in charge of pixel ratio and shadows.
+4. **A bigger map** — stretch or rewrite the field around the posts, still one map, still four elements as flavour or teams as you design it. Keep phone frame rate first.
+5. **Vehicles** — only after posts, classes, and the larger field feel solid.
+
+## Immediate next step: command posts
+
+Write the capture / ticket rules as a **pure** module (suggested: `src/game/posts.ts` + `src/game/posts.test.ts`). Do not put the rules only inside `game.ts`. Then wire a first integration: posts on the current map, ticket HUD, spawn at the nearest owned post, and a tickets victory (you can keep cores in the world for now, or stop using core-break as the win condition once tickets work — say which you chose).
+
+Spec (keep it deterministic — no `Math.random` in the rules; if you need variation, pass a seed or a `hash01` from `brain.ts`):
+
+- Teams are `0 | 1`. Owner is `0 | 1 | -1` (neutral).
+- About **8 seconds** for one unit standing alone to take a post from neutral to captured.
+- More allied units speed capture, **capped at 3×**.
+- If both teams are present, the post is **contested** (progress holds).
+- If the occupiers leave mid-capture, progress **drains back to neutral**.
+- After a team owns a post, empty ownership may **drift** toward locked-in ownership (define the rate in one obvious constant and test it).
+- Each team starts with **150 tickets**.
+- **Majority-hold bleed:** the team that owns fewer posts loses **1 ticket every 4 seconds**. Ties bleed no one.
+- Victory when the other team’s tickets reach 0 (and/or when they can no longer spawn — pick a clear rule and test it).
+- Export `spawnPoints` and `nearestSpawn` so fighters (player and bots) respawn at a sensible owned post, with a fallback (main base / core) if they own none.
+
+Match Gemini’s `PostView` shape where you can (`id`, `name`, `x`, `z`, `radius`, `owner`, `progress` in `-1..1`, `contested`) so `PostVisuals.sync(posts, dt)` can be dropped in during step 2 without a rewrite.
+
+After the pure module and its tests are green, a thin `game.ts` hook is enough: place a handful of posts, call the update each sim tick, show tickets, respawn via `nearestSpawn`, and end the match on ticket victory. Leave classes and Gemini visuals for the following batch if this one is already large.
+
+## Next batch after posts: classes + post visuals
+
+Files (not in `src/` yet):
+
+- `ai-team/chatgpt-classes.ts`, `chatgpt-classes.test.ts`, `chatgpt-classes-hooks.md`
+- `ai-team/gemini-post-visuals.ts`, `gemini-post-visuals.test.ts`, `gemini-post-visuals-hooks.md`
+
+Known bugs to fix on merge (from the hook files):
+
+- **Classes tests** import `'./classes'`. This repo’s tests use `'./classes.ts'`. Rename or fix the import.
+- **Class scale.** Hook ChatGPT’s `CLASS_DEFS` / `CLASS_TUNING` when spawning the player or a bot, and keep one `AbilityState` per soldier. Call `tryUse(now)` before activating; `createAbilityRequest(id, position)` gives effect parameters (including the engineer wall). `showClassPicker(root, currentClass, onPick)` returns a close function. **Rescale to the game:** `attackRange` is 28–44 in the draft vs `STAT.attackReach` 2.35 and `soldierReach` 2.05; ability `radius` (10–12) and heavy `knockback` (18) are also in a different unit. Move speed (4.2–7.8) and HP (105–190) are already close to current `STAT` player/soldier values. The picker has no Escape / back button — add one, and stop game keys the same way settings does.
+- **Gemini post visuals.** `new PostVisuals(scene)` once, `sync(posts, dt)` each frame, `dispose()` on teardown. `new TicketHud(hudRoot)`, `update([blue, red], startTickets, posts)` on state change, `flash('Command post captured')` on captures. **`sync()` calls `rig.ringGeo.setDrawRange`, but `PostRig` has no `ringGeo`** (tsc error). The ring geometry is **shared** across posts, so a per-post draw range must use a **per-rig clone** of the ring geometry, and you must dispose that clone when the rig is removed. The fill index count `segments * 6` is correct only per rig. The test imports `'./post-visuals'` (needs `.ts`). Gemini did not check WebGL, phone overlap with the kill feed and radar, or a live ticket HUD. Give the ticket HUD the `ebk-` CSS prefix (the draft uses `ebp-`, which is already progress).
+
+## Unverified (as of this baseline)
+
+Treat these as open, not as proven broken:
+
+- Real-device vibration, and how shake intensity feels on a phone.
+- Bot quality over a **full natural match** with a human player pushing (headless 60 s idle-player sims rarely dent cores; a 700 s A/B did show both the new and old AI landing some core hits, one seed only).
+- `recordEvent` hooks for `kill`, `wall_built`, `tower_built`, and `core_destroyed` were read through and wired, but not driven in the last smoke (summon, art, match start/end were).
+- iOS Safari layout of the radar / mute / kill-feed stack, and audio unlock on a real device.
+- Auto quality under a live 60 fps or thermal-throttle session (headless SwiftShader is a poor stand-in).
+- Pointer-lock look after closing the settings panel (scale was checked via `takeLook()`; lock is exited when the panel opens).
+- The “Damage numbers” setting also hides the kill feed, because `CombatText.setEnabled` switches both off. That may or may not be what you want once tickets land.
+- Real-phone frame rate with the current soldier count, let alone bigger battles.
+
+## Rules of the road
+
+- Stay a static site. Keep `sim.ts` (and new rules modules) pure and tested.
+- Phone frame rate first.
+- Do not commit secrets.
+- Do not run Netlify deploys. When tsc, tests, and the build are green, tell Timothy the batch is ready for Jarvis to deploy.

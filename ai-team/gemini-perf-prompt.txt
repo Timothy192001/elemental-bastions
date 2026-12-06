@@ -1,0 +1,26 @@
+You're helping on Elemental Bastions, a phone-first 3D browser game (Vite + TypeScript + Three.js 0.170, static site). It has a WebGLRenderer, one directional light with shadows, and fog. Phone frame rate matters most. You don't need any of my files for this job.
+
+Your job: write ONE new file, src/game/perf.ts, an automatic quality governor that keeps the game smooth on weak phones.
+
+Export exactly:
+- `export type Quality = 'auto' | 'low' | 'medium' | 'high'`
+- `export class PerfGovernor` with:
+  - `constructor(renderer: THREE.WebGLRenderer, opts: { light?: THREE.DirectionalLight; onTier?: (tier: 'low' | 'medium' | 'high') => void })`
+  - `setMode(mode: Quality)`: 'auto' adapts, and anything else pins that tier.
+  - `frame(dtSeconds: number)`: called once per frame. Keeps a rolling frame-time average, about 2 seconds of frames, in a preallocated ring buffer with no allocations.
+  - `get tier()` and `get fps()`.
+  - `fpsElement(): HTMLElement`: a tiny fixed FPS readout (top-right, under 60px wide, z-index 19). Update its text at most 4 times a second. I'll show or hide it myself.
+- Tiers:
+  - High: pixelRatio min(devicePixelRatio, 2), shadows on, 2048 shadow map.
+  - Medium: pixelRatio min(dpr, 1.5), shadows on, 1024 shadow map.
+  - Low: pixelRatio 1, shadows off.
+- Auto rules:
+  - Start at medium on touch devices and high on desktop.
+  - Drop one tier if the average is under 50 fps for 3 seconds. Rise one tier only if it's over 58 fps for 8 seconds.
+  - After any change, wait 5 seconds before another, and never bounce more than 3 times a minute (if it does, lock at the lower tier).
+  - Ignore huge single frames over 250 ms, which happen when the tab was in the background.
+- Changing the shadow map size must dispose the old shadow map (light.shadow.map?.dispose(); light.shadow.map = null) and set mapSize. Turning shadows off sets renderer.shadowMap.enabled = false and light.castShadow = false. Call renderer.setPixelRatio, then renderer.setSize with the canvas's current client size, using updateStyle false.
+- Strict TypeScript, no `any`. Import THREE as `import * as THREE from 'three'`. No other files and no npm packages.
+- State the cost per frame.
+
+Answer format: the complete file in one code block that starts with `=== src/game/perf.ts ===`. Then the exact calls I should add (construct after the renderer, call frame(dt) in the loop, setMode when the setting changes). Then what you couldn't verify.

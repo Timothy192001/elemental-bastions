@@ -1,0 +1,17 @@
+I'm building Elemental Bastions, a phone-first static browser game (Vite + TypeScript + Three.js 0.170, no backend). Four element factions (earth, fire, air, water) fight over crystal cores. The attached file has elements.ts plus read-only excerpts of game.ts. Each section starts with a line `=== path ===`.
+
+Your only job: add pooled, phone-light visual effects in ONE new file, src/game/fx.ts. Today the only effect is a flat colored ring (spawnPulse).
+
+Build `export class FxBus` with:
+- `constructor(scene: THREE.Scene)`: preallocate everything here. No allocation per frame or per effect.
+- `cast(kind: ElementId, x: number, z: number, yaw: number)`: one signature burst per element. Earth: dust puff plus a few tumbling rock chips. Fire: rising embers plus a bright flash. Air: a spiral of swirling streaks pushed forward along yaw. Water: an upward spray plus droplets falling back down.
+- `hit(x: number, y: number, z: number, color: number)`: a small spark burst for a fighter hit.
+- `coreHit(x: number, z: number, color: number)` and `coreShatter(x: number, z: number, color: number)`: crystal chips, with a bigger burst for a shatter.
+- `update(dt: number)`.
+Use a single THREE.Points (or at most 2 draw calls total) with a fixed pool of about 400 particles, additive blending, depthWrite false, and per-particle color, size and life. Use a tiny generated texture or none. No shadows. Particles must never leak if the pool is full: reuse the oldest one.
+
+Then give me the exact hook lines for game.ts (I'll paste them in myself): where to construct it, where to call update(dt) in the main loop, the line to add in each castX function, in hurtFighter, and at the core hit and shatter spots. Quote the surrounding existing line so I can find each spot.
+
+Rules: static site only. Don't touch sim.ts or any other file. No new npm dependencies. Phone frame rate comes first, so state the per-frame cost (draw calls, vertices, CPU loop size).
+
+Answer format: the complete src/game/fx.ts inside one code block starting with `=== src/game/fx.ts ===`, then the hook list, then a short list of what you couldn't verify.

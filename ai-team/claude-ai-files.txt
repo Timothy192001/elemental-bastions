@@ -1,0 +1,1120 @@
+=== src/game/sim.ts ===
+import {
+  BASE_POS,
+  CAP,
+  COST,
+  FIELD_LIMIT,
+  ORDER,
+  RIVAL,
+  type ElementId,
+} from './elements.ts'
+
+export interface Circle {
+  x: number
+  z: number
+  r: number
+}
+
+export interface Strike {
+  damage: number
+  burn: number
+  burnDps: number
+  slow: number
+  knock: number
+}
+
+export function clamp(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v))
+}
+
+export function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t
+}
+
+export function smoothstep(t: number): number {
+  const x = clamp(t, 0, 1)
+  return x * x * (3 - 2 * x)
+}
+
+export function approachAngle(current: number, target: number, maxStep: number): number {
+  const d = Math.atan2(Math.sin(target - current), Math.cos(target - current))
+  return current + clamp(d, -maxStep, maxStep)
+}
+
+export function distToSegment(
+  px: number,
+  pz: number,
+  x1: number,
+  z1: number,
+  x2: number,
+  z2: number,
+): number {
+  const vx = x2 - x1
+  const vz = z2 - z1
+  const l2 = vx * vx + vz * vz
+  if (l2 < 1e-6) return Math.hypot(px - x1, pz - z1)
+  const t = clamp(((px - x1) * vx + (pz - z1) * vz) / l2, 0, 1)
+  return Math.hypot(px - (x1 + vx * t), pz - (z1 + vz * t))
+}
+
+export function strikeFor(el: ElementId, baseDamage: number, structure: boolean): Strike {
+  const damage = structure && el === 'earth' ? baseDamage * 1.4 : baseDamage
+  if (el === 'fire') return { damage, burn: 3.2, burnDps: baseDamage * 0.2, slow: 0, knock: 0 }
+  if (el === 'air') return { damage, burn: 0, burnDps: 0, slow: 0, knock: 14 }
+  if (el === 'water') return { damage, burn: 0, burnDps: 0, slow: 2.3, knock: 1 }
+  return { damage, burn: 0, burnDps: 0, slow: 0, knock: 2.2 }
+}
+
+export function resist(defender: ElementId, strike: Strike): Strike {
+  const damage = defender === 'earth' ? strike.damage * 0.78 : strike.damage
+  let { burn, slow, knock } = strike
+  if (defender === 'fire') burn = 0
+  if (defender === 'water') slow = 0
+  if (defender === 'earth') knock *= 0.4
+  if (defender === 'air') knock *= 1.1
+  return { damage, burn, burnDps: strike.burnDps, slow, knock }
+}
+
+export function coreDamageTaken(faction: ElementId, amount: number): number {
+  return faction === 'earth' ? amount * 0.82 : amount
+}
+
+export function inMeleeArc(
+  ax: number,
+  az: number,
+  yaw: number,
+  tx: number,
+  tz: number,
+  reach: number,
+  minDot = 0.34,
+): boolean {
+  const dx = tx - ax
+  const dz = tz - az
+  const d = Math.hypot(dx, dz)
+  if (d > reach || d < 0.001) return false
+  const dot = (dx * Math.sin(yaw) + dz * Math.cos(yaw)) / d
+  return dot > minDot
+}
+
+export type MatchPhase = 'play' | 'win' | 'lose'
+
+export function matchStatus(
+  cores: { faction: ElementId; hp: number; player: boolean }[],
+): MatchPhase {
+  const mine = cores.find((c) => c.player)
+  if (!mine || mine.hp <= 0) return 'lose'
+  if (cores.every((c) => c.player || c.hp <= 0)) return 'win'
+  return 'play'
+}
+
+export function rivalTarget(
+  faction: ElementId,
+  living: Record<ElementId, boolean>,
+): ElementId | null {
+  const primary = RIVAL[faction]
+  if (living[primary]) return primary
+  let best: ElementId | null = null
+  let bestD = Infinity
+  const home = BASE_POS[faction]
+  for (const id of ORDER) {
+    if (id === faction || !living[id]) continue
+    const d = Math.hypot(BASE_POS[id].x - home.x, BASE_POS[id].z - home.z)
+    if (d < bestD) {
+      bestD = d
+      best = id
+    }
+  }
+  return best
+}
+
+export function resolveCircle(
+  x: number,
+  z: number,
+  radius: number,
+  circles: readonly Circle[],
+  limit = FIELD_LIMIT,
+): { x: number; z: number } {
+  let px = x
+  let pz = z
+  for (let pass = 0; pass < 2; pass++) {
+    for (const c of circles) {
+      let ox = px - c.x
+      let oz = pz - c.z
+      let d = Math.hypot(ox, oz)
+      const min = c.r + radius
+      if (d < min) {
+        if (d < 1e-5) {
+          ox = 1
+          oz = 0
+          d = 1
+        }
+        const push = min - d
+        px += (ox / d) * push
+        pz += (oz / d) * push
+      }
+    }
+  }
+  const m = limit - radius
+  return { x: clamp(px, -m, m), z: clamp(pz, -m, m) }
+}
+
+export function separatePairs(bodies: { x: number; z: number; radius: number }[]): void {
+  for (let i = 0; i < bodies.length; i++) {
+    for (let j = i + 1; j < bodies.length; j++) {
+      const a = bodies[i]
+      const b = bodies[j]
+      let ox = b.x - a.x
+      let oz = b.z - a.z
+      let d = Math.hypot(ox, oz)
+      const min = (a.radius + b.radius) * 0.92
+      if (d < min) {
+        if (d < 1e-5) {
+          ox = 1
+          oz = 0
+          d = 1
+        }
+        const push = (min - d) * 0.5
+        const nx = ox / d
+        const nz = oz / d
+        a.x -= nx * push
+        a.z -= nz * push
+        b.x += nx * push
+        b.z += nz * push
+      }
+    }
+  }
+}
+
+/** Drop the part of a velocity that is pushing into a nearby circle so units slide along walls. */
+export function slideVelocity(
+  x: number,
+  z: number,
+  vx: number,
+  vz: number,
+  radius: number,
+  circles: readonly Circle[],
+): { vx: number; vz: number } {
+  let ox = vx
+  let oz = vz
+  for (const c of circles) {
+    const dx = x - c.x
+    const dz = z - c.z
+    const d = Math.hypot(dx, dz) || 1
+    if (d > c.r + radius + 0.45) continue
+    const nx = dx / d
+    const nz = dz / d
+    const into = ox * nx + oz * nz
+    if (into < 0) {
+      ox -= nx * into
+      oz -= nz * into
+    }
+  }
+  return { vx: ox, vz: oz }
+}
+
+export function desiredVelocity(
+  x: number,
+  z: number,
+  tx: number,
+  tz: number,
+  speed: number,
+  radius: number,
+  circles: readonly Circle[],
+): { vx: number; vz: number } {
+  let dx = tx - x
+  let dz = tz - z
+  const len = Math.hypot(dx, dz) || 1
+  dx /= len
+  dz /= len
+  let ax = dx
+  let az = dz
+  for (const c of circles) {
+    const ox = x - c.x
+    const oz = z - c.z
+    const d = Math.hypot(ox, oz) || 0.0001
+    const influence = c.r + radius + 2.6
+    if (d < influence) {
+      const push = (influence - d) / influence
+      ax += (ox / d) * push * 1.85
+      az += (oz / d) * push * 1.85
+    }
+  }
+  const mag = Math.hypot(ax, az) || 1
+  return { vx: (ax / mag) * speed, vz: (az / mag) * speed }
+}
+
+export function placementIssue(o: {
+  kind: 'wall' | 'tower'
+  x: number
+  z: number
+  faction: ElementId
+  ore: number
+  wallCount: number
+  towerCount: number
+  circles: readonly Circle[]
+  hazards: readonly Circle[]
+}): string | null {
+  const cost = o.kind === 'wall' ? COST.wall : COST.tower
+  if (o.ore < cost) return 'Not enough ore'
+  if (o.kind === 'wall' && o.wallCount >= CAP.wall) return 'No room for another wall'
+  if (o.kind === 'tower' && o.towerCount >= CAP.tower) return 'No room for another tower'
+  const home = BASE_POS[o.faction]
+  const dCore = Math.hypot(o.x - home.x, o.z - home.z)
+  if (dCore > 30) return 'Too far from your core'
+  if (dCore < 6.2) return 'Too close to the core'
+  if (Math.abs(o.x) > FIELD_LIMIT - 1.6 || Math.abs(o.z) > FIELD_LIMIT - 1.6) {
+    return 'Outside the field'
+  }
+  const radius = o.kind === 'wall' ? 1.25 : 0.95
+  for (const c of o.circles) {
+    if (Math.hypot(o.x - c.x, o.z - c.z) < c.r + radius + 0.35) return 'Blocked'
+  }
+  for (const h of o.hazards) {
+    if (Math.hypot(o.x - h.x, o.z - h.z) < h.r + 1.1) return 'Unstable ground'
+  }
+  return null
+}
+
+export function cameraPull(
+  px: number,
+  pz: number,
+  cx: number,
+  cz: number,
+  circles: readonly Circle[],
+): number {
+  const dx = cx - px
+  const dz = cz - pz
+  const targetLen = Math.hypot(dx, dz)
+  if (targetLen < 0.001) return targetLen
+  const dirx = dx / targetLen
+  const dirz = dz / targetLen
+  let allowed = targetLen
+  for (const c of circles) {
+    const ox = c.x - px
+    const oz = c.z - pz
+    const proj = ox * dirx + oz * dirz
+    if (proj <= 0.4 || proj >= allowed) continue
+    const perp = Math.hypot(ox - dirx * proj, oz - dirz * proj)
+    const pad = c.r + 0.35
+    if (perp < pad) {
+      const back = Math.sqrt(Math.max(0, pad * pad - perp * perp))
+      const hit = proj - back
+      if (hit > 0.8 && hit < allowed) allowed = hit
+    }
+  }
+  return allowed
+}
+
+=== src/game/elements.ts ===
+export type ElementId = 'earth' | 'fire' | 'air' | 'water'
+
+export interface ElementDef {
+  id: ElementId
+  name: string
+  bastion: string
+  blurb: string
+  trait: string
+  armor: number
+  armorDark: number
+  accent: number
+  ground: [number, number, number]
+  groundAlt: [number, number, number]
+  playerHp: number
+  soldierHp: number
+  playerSpeed: number
+  soldierSpeed: number
+  playerDamage: number
+  soldierDamage: number
+  attackPeriod: number
+  soldierPeriod: number
+}
+
+export const ORDER: ElementId[] = ['earth', 'fire', 'air', 'water']
+
+export const ELEMENTS: Record<ElementId, ElementDef> = {
+  earth: {
+    id: 'earth',
+    name: 'Earth',
+    bastion: 'Stoneward',
+    blurb: 'Thicker armor, and walls that take longer to break.',
+    trait: 'Strikes stagger. Your core and walls soak more.',
+    armor: 0x3d9a34,
+    armorDark: 0x1d5620,
+    accent: 0x8dff78,
+    ground: [92, 112, 58],
+    groundAlt: [124, 108, 74],
+    playerHp: 150,
+    soldierHp: 108,
+    playerSpeed: 6.5,
+    soldierSpeed: 4.7,
+    playerDamage: 23,
+    soldierDamage: 13,
+    attackPeriod: 0.66,
+    soldierPeriod: 1.15,
+  },
+  fire: {
+    id: 'fire',
+    name: 'Fire',
+    bastion: 'Ashmark',
+    blurb: 'Strikes that keep burning after the blade has passed.',
+    trait: 'Your strikes burn. Lava does not touch you.',
+    armor: 0xd0272c,
+    armorDark: 0x6e1418,
+    accent: 0xff7a3c,
+    ground: [96, 48, 34],
+    groundAlt: [52, 30, 26],
+    playerHp: 112,
+    soldierHp: 72,
+    playerSpeed: 7.5,
+    soldierSpeed: 5.5,
+    playerDamage: 24,
+    soldierDamage: 12,
+    attackPeriod: 0.56,
+    soldierPeriod: 1.05,
+  },
+  air: {
+    id: 'air',
+    name: 'Air',
+    bastion: 'Galehorn',
+    blurb: 'The quickest march. Hits shove a line backward.',
+    trait: 'Fastest feet. Your strikes knock foes back.',
+    armor: 0xb7c3cc,
+    armorDark: 0x667480,
+    accent: 0xf3f7fb,
+    ground: [178, 188, 186],
+    groundAlt: [148, 158, 166],
+    playerHp: 100,
+    soldierHp: 64,
+    playerSpeed: 8.6,
+    soldierSpeed: 6.3,
+    playerDamage: 20,
+    soldierDamage: 11,
+    attackPeriod: 0.48,
+    soldierPeriod: 0.95,
+  },
+  water: {
+    id: 'water',
+    name: 'Water',
+    bastion: 'Tidecrest',
+    blurb: 'Cuts that drag an enemy’s steps down to a crawl.',
+    trait: 'Your strikes slow. Ice does not slow you.',
+    armor: 0x1d78c4,
+    armorDark: 0x0c3e72,
+    accent: 0x8ee7ff,
+    ground: [38, 108, 132],
+    groundAlt: [22, 72, 104],
+    playerHp: 116,
+    soldierHp: 76,
+    playerSpeed: 7.3,
+    soldierSpeed: 5.3,
+    playerDamage: 21,
+    soldierDamage: 12,
+    attackPeriod: 0.58,
+    soldierPeriod: 1.05,
+  },
+}
+
+/** Clockwise rival. Each captain marches on the next bastion. */
+export const RIVAL: Record<ElementId, ElementId> = {
+  earth: 'fire',
+  fire: 'water',
+  water: 'air',
+  air: 'earth',
+}
+
+export const WORLD_HALF = 90
+export const FIELD_LIMIT = 78
+export const BASE_DIST = 52
+
+export const BASE_POS: Record<ElementId, { x: number; z: number }> = {
+  earth: { x: -BASE_DIST, z: -BASE_DIST },
+  fire: { x: BASE_DIST, z: -BASE_DIST },
+  air: { x: -BASE_DIST, z: BASE_DIST },
+  water: { x: BASE_DIST, z: BASE_DIST },
+}
+
+export interface BaseLayout {
+  id: ElementId
+  x: number
+  z: number
+  /** Facing the center of the field. */
+  yaw: number
+  spawn: { x: number; z: number }
+  tower: { x: number; z: number }
+}
+
+export function layoutOf(id: ElementId): BaseLayout {
+  const p = BASE_POS[id]
+  const yaw = Math.atan2(-p.x, -p.z)
+  const fx = Math.sin(yaw)
+  const fz = Math.cos(yaw)
+  const rx = Math.cos(yaw)
+  const rz = -Math.sin(yaw)
+  return {
+    id,
+    x: p.x,
+    z: p.z,
+    yaw,
+    spawn: { x: p.x + fx * 15, z: p.z + fz * 15 },
+    tower: { x: p.x + fx * 13.5 + rx * 5, z: p.z + fz * 13.5 + rz * 5 },
+  }
+}
+
+export const LAYOUTS: Record<ElementId, BaseLayout> = {
+  earth: layoutOf('earth'),
+  fire: layoutOf('fire'),
+  air: layoutOf('air'),
+  water: layoutOf('water'),
+}
+
+export interface Segment {
+  x1: number
+  z1: number
+  x2: number
+  z2: number
+}
+
+export function roads(): Segment[] {
+  const segs: Segment[] = []
+  for (const id of ORDER) {
+    const p = BASE_POS[id]
+    segs.push({ x1: p.x, z1: p.z, x2: 0, z2: 0 })
+  }
+  const ring: [ElementId, ElementId][] = [
+    ['earth', 'fire'],
+    ['fire', 'water'],
+    ['water', 'air'],
+    ['air', 'earth'],
+  ]
+  for (const [a, b] of ring) {
+    segs.push({
+      x1: BASE_POS[a].x,
+      z1: BASE_POS[a].z,
+      x2: BASE_POS[b].x,
+      z2: BASE_POS[b].z,
+    })
+  }
+  return segs
+}
+
+export const ROAD_LIST = roads()
+
+export const ART: Record<ElementId, { name: string; button: string; cooldown: number }> = {
+  earth: { name: 'Bulwark', button: 'Wall', cooldown: 8 },
+  fire: { name: 'Cinder Burst', button: 'Burst', cooldown: 6.5 },
+  air: { name: 'Gale', button: 'Gale', cooldown: 5.5 },
+  water: { name: 'Undertow', button: 'Tide', cooldown: 6 },
+}
+
+export const COST = { wall: 25, tower: 50, summon: 35 }
+export const CAP = { wall: 8, tower: 4, soldiers: 5 }
+
+export const STAT = {
+  oreStart: 70,
+  orePerSec: 1.15,
+  orePerKill: 18,
+  orePerAllyKill: 6,
+  wallHp: 320,
+  wallHpEarth: 500,
+  towerHp: 250,
+  towerHpEarth: 360,
+  towerRange: 17.5,
+  towerDamage: 13,
+  towerPeriod: 1.2,
+  shotSpeed: 26,
+  coreHp: 1800,
+  playerRadius: 0.55,
+  soldierRadius: 0.48,
+  attackReach: 2.35,
+  soldierReach: 2.05,
+  respawn: 4.2,
+  intro: 4.6,
+  buildRadius: 30,
+  buildInner: 6.2,
+  cleave: 3,
+  regenDelay: 6,
+  regenPerSec: 6,
+}
+
+export const GLB_FILE: Record<ElementId, string> = {
+  fire: 'Fire_Male_01_samurai.glb',
+  water: 'Water_Male_01_samurai.glb',
+  earth: 'Earth_Male_01_samurai.glb',
+  air: 'Wind_Male_01_samurai.glb',
+}
+
+export function hexCss(color: number): string {
+  return `#${color.toString(16).padStart(6, '0')}`
+}
+
+=== src/game/sim.test.ts (test style reference) ===
+import { BASE_POS } from './elements.ts'
+import {
+  cameraPull,
+  coreDamageTaken,
+  desiredVelocity,
+  distToSegment,
+  inMeleeArc,
+  matchStatus,
+  placementIssue,
+  resist,
+  resolveCircle,
+  rivalTarget,
+  separatePairs,
+  slideVelocity,
+  strikeFor,
+} from './sim.ts'
+
+function assert(cond: unknown, msg?: string): asserts cond {
+  if (!cond) throw new Error(msg || 'assertion failed')
+}
+function equal<T>(actual: T, expected: T, msg?: string): void {
+  if (actual !== expected) {
+    throw new Error(msg || `expected ${String(expected)} but got ${String(actual)}`)
+  }
+}
+
+const fireHit = strikeFor('fire', 24, false)
+assert(fireHit.burn > 0 && fireHit.burnDps > 0, 'fire burns')
+equal(resist('fire', fireHit).burn, 0, 'fire is immune to burn')
+
+const airHit = strikeFor('air', 20, false)
+assert(resist('earth', airHit).knock < resist('air', airHit).knock, 'earth resists knockback')
+assert(resist('earth', airHit).damage < airHit.damage, 'earth takes less damage')
+
+const waterHit = strikeFor('water', 21, false)
+equal(resist('water', waterHit).slow, 0, 'water is immune to slow')
+assert(waterHit.slow > 0, 'water applies slow')
+
+const earthStruct = strikeFor('earth', 20, true)
+assert(earthStruct.damage > 20, 'earth hits structures harder')
+
+=== src/game/game.ts (EXCERPTS ONLY: types, spawning, fighter update and AI) ===
+--- lines 1-140 ---
+import * as THREE from 'three'
+import { AudioBus } from './audio.ts'
+import {
+  ART,
+  CAP,
+  COST,
+  ELEMENTS,
+  FIELD_LIMIT,
+  LAYOUTS,
+  ORDER,
+  STAT,
+  WORLD_HALF,
+  hexCss,
+  type ElementId,
+} from './elements.ts'
+import { Input } from './input.ts'
+import { enterPlayMode } from './mobile.ts'
+import { disposeFigure, makeFigure, poseFigure, preloadFigures, tryWearGlb, type Figure } from './samurai.ts'
+import {
+  approachAngle,
+  cameraPull,
+  clamp,
+  coreDamageTaken,
+  desiredVelocity,
+  inMeleeArc,
+  matchStatus,
+  placementIssue,
+  resist,
+  resolveCircle,
+  rivalTarget,
+  separatePairs,
+  slideVelocity,
+  smoothstep,
+  strikeFor,
+  type Circle,
+} from './sim.ts'
+import { buildWorld, createTower, createWall, ghostify, type CoreNodes, type World } from './world.ts'
+
+type Role = 'player' | 'defend' | 'march' | 'skirmish'
+type Command = { kind: 'core'; faction: ElementId } | { kind: 'unit'; id: number }
+
+interface Fighter {
+  id: number
+  faction: ElementId
+  role: Role
+  x: number
+  z: number
+  yaw: number
+  hp: number
+  maxHp: number
+  radius: number
+  speed: number
+  damage: number
+  period: number
+  reach: number
+  alive: boolean
+  figure: Figure
+  swing: number
+  cooldown: number
+  hits: number[]
+  burnT: number
+  burnDps: number
+  burnAcc: number
+  slowT: number
+  kx: number
+  kz: number
+  hurt: number
+  guard: number
+  deadT: number
+  bob: number
+  moving: number
+  lean: number
+  stuckT: number
+  sampleT: number
+  sampleX: number
+  sampleZ: number
+  commandT: number
+  command: Command | null
+  lane: number
+  homeX: number
+  homeZ: number
+}
+
+interface Structure {
+  id: number
+  faction: ElementId
+  kind: 'wall' | 'tower'
+  x: number
+  z: number
+  yaw: number
+  hp: number
+  maxHp: number
+  radius: number
+  mesh: THREE.Group
+  alive: boolean
+  cooldown: number
+  starter: boolean
+  art: boolean
+  ttl: number
+  flash: number
+}
+
+interface Pulse {
+  mesh: THREE.Mesh
+  life: number
+  max: number
+  grow: number
+}
+
+interface Shot {
+  mesh: THREE.Mesh
+  alive: boolean
+  x: number
+  y: number
+  z: number
+  vx: number
+  vy: number
+  vz: number
+  faction: ElementId
+  targetId: number
+  life: number
+}
+
+interface Popup {
+  mesh: THREE.Sprite
+  tex: THREE.CanvasTexture
+  ctx: CanvasRenderingContext2D
+  life: number
+}
+
+type Focus =
+  | { kind: 'core'; faction: ElementId }
+  | { kind: 'unit'; id: number }
+  | { kind: 'struct'; id: number }
+  | { kind: 'point'; x: number; z: number }
+
+type Phase = 'menu' | 'intro' | 'play' | 'ending' | 'ended'
+
+const SWING = 0.46
+
+--- lines 690-1075 ---
+    this.spawnFighter(faction, 'defend', lay.spawn.x + 2.2, lay.spawn.z - 0.6, lay.yaw)
+    const march = (t: number, side: number) => {
+      const x = lay.spawn.x + (goal.x - lay.spawn.x) * t + side
+      const z = lay.spawn.z + (goal.z - lay.spawn.z) * t
+      this.spawnFighter(faction, 'march', x, z, lay.yaw)
+    }
+    march(0.36, 2.4)
+    march(0.24, -2.4)
+    this.spawnFighter(faction, 'skirmish', lay.x * 0.52, lay.z * 0.52, lay.yaw)
+  }
+
+  private spawnFighter(faction: ElementId, role: Role, x: number, z: number, yaw: number): Fighter {
+    const def = ELEMENTS[faction]
+    const hero = role === 'player'
+    const fig = makeFigure(faction, hero)
+    const radius = hero ? STAT.playerRadius : STAT.soldierRadius
+    const spot = resolveCircle(x, z, radius, this.world.colliders)
+    const lane = ((this.nextId % 5) - 2) * 0.8
+    const fighter: Fighter = {
+      id: this.nextId++,
+      faction,
+      role,
+      x: spot.x,
+      z: spot.z,
+      yaw,
+      hp: hero ? def.playerHp : def.soldierHp,
+      maxHp: hero ? def.playerHp : def.soldierHp,
+      radius,
+      speed: hero ? def.playerSpeed : def.soldierSpeed,
+      damage: hero ? def.playerDamage : def.soldierDamage,
+      period: hero ? def.attackPeriod : def.soldierPeriod,
+      reach: hero ? STAT.attackReach : STAT.soldierReach,
+      alive: true,
+      figure: fig,
+      swing: -1,
+      cooldown: role === 'march' ? 0.3 : 0,
+      hits: [],
+      burnT: 0,
+      burnDps: 0,
+      burnAcc: 0,
+      slowT: 0,
+      kx: 0,
+      kz: 0,
+      hurt: 0,
+      guard: 0,
+      deadT: 0,
+      bob: Math.random() * 5,
+      moving: 0,
+      lean: 0,
+      stuckT: 0,
+      sampleT: 0,
+      sampleX: spot.x,
+      sampleZ: spot.z,
+      commandT: 0,
+      command: null,
+      lane,
+      homeX: LAYOUTS[faction].spawn.x + (role === 'defend' ? lane : 0),
+      homeZ: LAYOUTS[faction].spawn.z + (role === 'defend' ? 1.2 : 0),
+    }
+    fig.root.position.set(fighter.x, 0, fighter.z)
+    fig.root.rotation.y = yaw
+    this.scene.add(fig.root)
+    this.fighters.push(fighter)
+    return fighter
+  }
+
+  private player(): Fighter | undefined {
+    return this.fighters.find((f) => f.role === 'player')
+  }
+
+  private updateSim(dt: number, raw: number): void {
+    if (this.phase === 'play') {
+      if (this.edge.build) this.buildMode = !this.buildMode
+      if (this.edge.arm) this.buildMode = true
+      if (this.buildMode && !this.input.arm) this.input.arm = 'wall'
+      if (this.buildMode && document.pointerLockElement) document.exitPointerLock()
+      if (this.edge.summon) this.trySummon()
+      if (this.edge.place || (this.buildMode && this.edge.primary)) this.tryPlace()
+      if (this.edge.art) this.castArt()
+      this.matchTime += dt
+      this.ore += STAT.orePerSec * dt
+      this.placeCd = Math.max(0, this.placeCd - dt)
+      this.artCd = Math.max(0, this.artCd - dt)
+      this.expireArt(dt)
+      this.updatePulses(dt)
+      this.tickSpawns(dt)
+    }
+    if (this.phase === 'ending') {
+      this.endTimer -= raw
+      if (this.endTimer <= 0) this.showEnd()
+    }
+    this.fillCircles()
+    this.updateFighters(dt)
+    this.updateTowers(dt)
+    this.updateShots(dt)
+    this.updateGhost()
+    for (let i = this.fighters.length - 1; i >= 0; i--) {
+      const f = this.fighters[i]
+      if (f.role !== 'player' && !f.alive && f.deadT > 1.25) {
+        disposeFigure(f.figure)
+        this.fighters.splice(i, 1)
+      }
+    }
+  }
+
+  private tickSpawns(dt: number): void {
+    for (const id of ORDER) {
+      if (!this.coreState[id].alive) continue
+      this.spawnCd[id] -= dt
+      if (this.spawnCd[id] > 0) continue
+      this.spawnCd[id] = id === this.element ? 14 : 10
+      const alive = this.fighters.filter((f) => f.alive && f.faction === id && f.role !== 'player')
+      if (alive.length >= CAP.soldiers) continue
+      const defenders = alive.filter((f) => f.role === 'defend').length
+      const role: Role = defenders < 2 ? 'defend' : alive.length % 4 === 0 ? 'skirmish' : 'march'
+      const lay = LAYOUTS[id]
+      this.spawnFighter(id, role, lay.spawn.x, lay.spawn.z, lay.yaw)
+    }
+  }
+
+  private updateFighters(dt: number): void {
+    for (const f of this.fighters) {
+      if (!f.alive) {
+        f.deadT += dt
+        if (f.role === 'player' && this.phase === 'play') this.maybeRespawn(f)
+        continue
+      }
+      f.burnT = Math.max(0, f.burnT - dt)
+      f.slowT = Math.max(0, f.slowT - dt)
+      f.guard = Math.max(0, f.guard - dt)
+      f.hurt = Math.max(0, f.hurt - dt)
+      f.commandT = Math.max(0, f.commandT - dt)
+      if (f.cooldown > 0) f.cooldown -= dt
+      if (f.burnT > 0) {
+        f.burnAcc += dt
+        if (f.burnAcc >= 0.25) {
+          f.hp -= f.burnDps * f.burnAcc
+          f.burnAcc = 0
+          if (f.hp <= 0) this.fell(f, null)
+        }
+      }
+      if (!f.alive) continue
+      this.applyHazard(f, dt)
+      if (!f.alive) continue
+
+      let speed = f.speed
+      if (f.slowT > 0) speed *= 0.58
+      if (f.swing >= 0) speed *= f.role === 'player' ? 0.74 : 0.42
+
+      if (f.role === 'player') {
+        let forward = this.input.forward
+        let strafe = this.input.strafe
+        const mag = Math.hypot(forward, strafe)
+        if (this.input.sprint && mag > 0.2) speed *= 1.32
+        const fx = Math.sin(this.camYaw)
+        const fz = Math.cos(this.camYaw)
+        const rx = Math.cos(this.camYaw)
+        const rz = -Math.sin(this.camYaw)
+        const slid = slideVelocity(
+          f.x,
+          f.z,
+          (fx * forward + rx * strafe) * speed + f.kx,
+          (fz * forward + rz * strafe) * speed + f.kz,
+          f.radius,
+          this.circles,
+        )
+        f.x += slid.vx * dt
+        f.z += slid.vz * dt
+        f.moving = mag
+        f.lean = strafe
+        f.yaw = approachAngle(f.yaw, this.camYaw, dt * 14)
+        f.bob += dt * (3 + mag * 9)
+        if (this.regenWait > 0) this.regenWait -= dt
+        else if (f.hp < f.maxHp) f.hp = Math.min(f.maxHp, f.hp + STAT.regenPerSec * dt)
+        if (this.input.attack) this.trySwing(f, true)
+      } else {
+        if (f.command && f.commandT > 0 && !this.focusPoint(f.command)) f.commandT = 0
+        const focus = this.pickFocus(f)
+        const point = this.focusPoint(focus)
+        let dest = point ?? { x: f.homeX, z: f.homeZ }
+        const dx = dest.x - f.x
+        const dz = dest.z - f.z
+        const dist = Math.hypot(dx, dz) || 0.0001
+        if ((focus.kind === 'core' || focus.kind === 'point') && dist > 6) {
+          dest = {
+            x: dest.x + (-dz / dist) * f.lane * 1.7,
+            z: dest.z + (dx / dist) * f.lane * 1.7,
+          }
+        }
+        const extra = focus.kind === 'core' ? 1.55 : focus.kind === 'struct' ? 1.05 : 0.45
+        if (point && dist < f.reach + extra) speed = 0
+        const vel = desiredVelocity(f.x, f.z, dest.x, dest.z, speed, f.radius, this.circles)
+        let vx = vel.vx
+        let vz = vel.vz
+        if (f.stuckT > 0.5 && f.role !== 'defend') {
+          const side = Math.sin(this.matchTime * 2.2 + f.id) > 0 ? 1 : -1
+          vx += -vel.vz * side * 0.85
+          vz += vel.vx * side * 0.85
+        }
+        const slid = slideVelocity(f.x, f.z, vx + f.kx, vz + f.kz, f.radius, this.circles)
+        f.x += slid.vx * dt
+        f.z += slid.vz * dt
+        const face = Math.atan2(dest.x - f.x, dest.z - f.z)
+        f.yaw = approachAngle(f.yaw, face, dt * 6)
+        f.moving = speed > 0.2 ? Math.min(1, Math.hypot(vx, vz) / Math.max(0.1, f.speed)) : 0
+        f.lean = 0
+        f.bob += dt * (2 + f.moving * 8)
+        f.sampleT += dt
+        if (f.sampleT > 0.7 && f.role !== 'defend') {
+          const moved = Math.hypot(f.x - f.sampleX, f.z - f.sampleZ)
+          f.stuckT = moved < 0.45 ? f.stuckT + 0.7 : 0
+          f.sampleX = f.x
+          f.sampleZ = f.z
+          f.sampleT = 0
+        }
+        this.trySwing(f, false)
+      }
+
+      f.kx *= Math.exp(-3.2 * dt)
+      f.kz *= Math.exp(-3.2 * dt)
+      if (f.swing >= 0) {
+        const prev = f.swing
+        f.swing += dt
+        if (prev < 0.18 && f.swing >= 0.18) this.connectSwing(f)
+        if (f.swing >= SWING) f.swing = -1
+      }
+    }
+
+    const alive = this.fighters.filter((f) => f.alive)
+    separatePairs(alive)
+    for (const f of alive) {
+      const next = resolveCircle(f.x, f.z, f.radius, this.circles, FIELD_LIMIT)
+      f.x = next.x
+      f.z = next.z
+    }
+  }
+
+  private applyHazard(f: Fighter, dt: number): void {
+    if (f.guard > 0) return
+    for (const h of this.world.hazards) {
+      if (Math.hypot(f.x - h.x, f.z - h.z) > h.r) continue
+      if (h.kind === 'lava' && f.faction !== 'fire') {
+        f.hp -= 12 * dt
+        f.hurt = 0.08
+        if (f.role === 'player') this.hurtAmp = Math.max(this.hurtAmp, 0.45)
+        if (f.hp <= 0) this.fell(f, null)
+      }
+      if (h.kind === 'ice' && f.faction !== 'water') f.slowT = Math.max(f.slowT, 0.2)
+    }
+  }
+
+  private maybeRespawn(f: Fighter): void {
+    if (f.deadT < STAT.respawn || !this.coreState[f.faction].alive) return
+    const lay = LAYOUTS[f.faction]
+    const spot = resolveCircle(lay.spawn.x, lay.spawn.z, f.radius, this.world.colliders)
+    f.x = spot.x
+    f.z = spot.z
+    f.yaw = lay.yaw
+    f.hp = f.maxHp * 0.65
+    f.alive = true
+    f.deadT = 0
+    f.guard = 1.8
+    f.burnT = 0
+    f.slowT = 0
+    f.kx = 0
+    f.kz = 0
+    f.swing = -1
+    this.camYaw = f.yaw
+    this.hint('You are back at the core.')
+    this.hintT = 2.5
+  }
+
+  private pickFocus(f: Fighter): Focus {
+    if (f.command && f.commandT > 0) return f.command
+    const near = this.nearestFighter(f, 11)
+    if (near) return { kind: 'unit', id: near.id }
+    if (f.stuckT > 0.55) {
+      const wall = this.nearestStruct(f, 3.2)
+      if (wall) return { kind: 'struct', id: wall.id }
+    }
+    const home = LAYOUTS[f.faction]
+    const wounded = this.coreState[f.faction].hp < STAT.coreHp * 0.55
+    const intruder = this.nearestFighterNear(f.faction, home.x, home.z, 16)
+    if (intruder && (f.role === 'defend' || wounded)) return { kind: 'unit', id: intruder.id }
+    if (f.role === 'defend') return { kind: 'point', x: f.homeX, z: f.homeZ }
+    if (f.role === 'skirmish' && Math.hypot(f.x, f.z) > 16) return { kind: 'point', x: 0, z: 0 }
+    const rival = rivalTarget(f.faction, this.livingMap())
+    if (rival) return { kind: 'core', faction: rival }
+    return { kind: 'point', x: f.homeX, z: f.homeZ }
+  }
+
+  private focusPoint(focus: Focus): { x: number; z: number } | null {
+    if (focus.kind === 'point') return { x: focus.x, z: focus.z }
+    if (focus.kind === 'core') {
+      if (!this.coreState[focus.faction].alive) return null
+      return { x: LAYOUTS[focus.faction].x, z: LAYOUTS[focus.faction].z }
+    }
+    if (focus.kind === 'unit') {
+      const t = this.fighters.find((u) => u.id === focus.id && u.alive)
+      return t ? { x: t.x, z: t.z } : null
+    }
+    const s = this.structures.find((st) => st.id === focus.id && st.alive)
+    return s ? { x: s.x, z: s.z } : null
+  }
+
+  private nearestFighter(from: Fighter, range: number): Fighter | null {
+    let best: Fighter | null = null
+    let bestD = range
+    for (const other of this.fighters) {
+      if (!other.alive || other.faction === from.faction) continue
+      const d = Math.hypot(other.x - from.x, other.z - from.z)
+      if (d < bestD) {
+        bestD = d
+        best = other
+      }
+    }
+    return best
+  }
+
+  private nearestFighterNear(faction: ElementId, x: number, z: number, range: number): Fighter | null {
+    let best: Fighter | null = null
+    let bestD = range
+    for (const other of this.fighters) {
+      if (!other.alive || other.faction === faction) continue
+      const d = Math.hypot(other.x - x, other.z - z)
+      if (d < bestD) {
+        bestD = d
+        best = other
+      }
+    }
+    return best
+  }
+
+  private nearestStruct(from: Fighter, range: number): Structure | null {
+    let best: Structure | null = null
+    let bestD = range
+    for (const s of this.structures) {
+      if (!s.alive || s.faction === from.faction) continue
+      const d = Math.hypot(s.x - from.x, s.z - from.z)
+      if (d < bestD) {
+        bestD = d
+        best = s
+      }
+    }
+    return best
+  }
+
+  private trySwing(f: Fighter, forced: boolean): void {
+    if (!f.alive || f.swing >= 0 || f.cooldown > 0) return
+    if (!forced && !this.aiWantsSwing(f)) return
+    f.swing = 0
+    f.cooldown = f.period
+    f.hits.length = 0
+    if (f.role === 'player' || Math.random() < 0.25) this.audio.swing()
+  }
+
+  private aiWantsSwing(f: Fighter): boolean {
+    const focus = this.pickFocus(f)
+    const point = this.focusPoint(focus)
+    if (!point) return false
+    const extra = focus.kind === 'core' ? 1.7 : focus.kind === 'struct' ? 1.15 : 0.5
+    return Math.hypot(point.x - f.x, point.z - f.z) <= f.reach + extra
+  }
+
+  private connectSwing(f: Fighter): void {
+    const minDot = f.role === 'player' ? 0.32 : 0.0
+    type Hit = { d: number; apply: () => void }
+    const hits: Hit[] = []
+    for (const other of this.fighters) {
+      if (!other.alive || other.faction === f.faction) continue
+      const d = Math.hypot(other.x - f.x, other.z - f.z)
+      if (!inMeleeArc(f.x, f.z, f.yaw, other.x, other.z, f.reach + other.radius, minDot)) continue
+      hits.push({
+        d,
+        apply: () => {
+          const strike = resist(other.faction, strikeFor(f.faction, f.damage, false))
+          this.hurtFighter(other, f, strike)
+          if (f.role === 'player') this.commandAllies({ kind: 'unit', id: other.id })
+        },
+      })
+    }
+    for (const s of this.structures) {
+      if (!s.alive) continue
+      if (s.faction === f.faction && f.role !== 'player') continue
+      const d = Math.hypot(s.x - f.x, s.z - f.z)
+      if (!inMeleeArc(f.x, f.z, f.yaw, s.x, s.z, f.reach + s.radius, minDot)) continue

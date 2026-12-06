@@ -1,0 +1,12 @@
+I'm building Elemental Bastions, a phone-first static browser game (Vite + TypeScript + Three.js 0.170, no backend). The attached file has index.html, src/style.css, and a read-only excerpt of game.ts (the end-of-match code). Each section starts with a line `=== path ===`.
+
+Your only job: make the end-of-match screen (#end) feel like a real victory or defeat screen, and add match stats.
+- Victory and defeat get different looks (colors, a glow or banner, a short CSS-only entrance animation). Use the player's element accent color through a CSS variable `--accent` that JS will set on #end.
+- Add a stats block with these fields: Time, Foes defeated, Cores broken, Ore earned, Times fallen. Give each field its own element id (for example stat-time) so JS can fill it.
+- Keep the Rematch and Another bastion buttons and their ids exactly.
+- It must fit with no scrolling on an 844×390 landscape phone and still look good on desktop.
+- Also give me a replacement for showEnd() that sets --accent and fills the stats from an object `this.stats = { time: number (seconds), kills: number, cores: number, ore: number, deaths: number }`. I'll add the counters myself. Format time as m:ss.
+
+Rules: static site only. Change only index.html (the #end markup), src/style.css, and the showEnd() method. Keep every existing rule that isn't about #end, especially `body[data-state='menu'] #touch { display: none; }` and the existing landscape phone media block. No new npm dependencies. Animations use only transform and opacity, and you should say what they cost.
+
+Answer format: return index.html and src/style.css in full, each starting with a line `=== path ===` inside one code block, then the new showEnd() in its own code block, then a short list of what you couldn't verify.

@@ -1,0 +1,16 @@
+Thanks, your terrain is merged and live, and it built clean with no changes. Lava pools render correctly, and init came out +18% in the browser.
+
+Next job: smarter soldier AI. The attached file has sim.ts, elements.ts, a test-style sample, and read-only excerpts of game.ts (types, spawning, updateFighters, pickFocus, aiWantsSwing). Each section starts with a line `=== path ===`.
+
+Today pickFocus() just grabs the nearest enemy within 11 units, then falls back to defending or marching on the rival core. I want fights that feel tactical:
+- Target scoring instead of nearest: weigh distance, the target's HP (finish off wounded), element advantage (RIVAL / resist), whether the target is the player, and a small stickiness bonus so bots don't flip targets every frame.
+- Retreat: a badly wounded bot backs off toward its core or a friendly tower for a few seconds, unless it's defending its own core.
+- Grouping: marchers wait to gather 2–3 allies before pushing into a rival bastion, instead of trickling in one by one.
+- Spacing: melee bots spread around a target (slot angles) rather than stacking on one side.
+- Keep player commands (f.command / commandT) as the top priority, and keep the existing defend, skirmish and march roles.
+
+Put the decision logic in a NEW pure module, src/game/brain.ts: no three.js, no DOM, no Math.random (pass in a seeded random or a hash), and plain data in and out, so it can be unit tested. Add src/game/brain.test.ts in the same style as sim.test.ts. Then give me replacement versions of only the game.ts methods that need to change (pickFocus, aiWantsSwing, and any small new helper or Fighter field), each in full, and say exactly which existing method each one replaces.
+
+Rules: static site only. Keep sim.ts pure and unchanged unless a tiny pure helper truly belongs there (say so). Don't touch world.ts, style.css, audio.ts or index.html. No new npm dependencies. Phone frame rate first: there can be about 40 fighters, so keep each AI tick O(n) or call it at most about 10 times a second per bot, and state the cost.
+
+Answer format: full files, each starting with a line `=== path ===` inside one code block (brain.ts, brain.test.ts), then the game.ts replacement methods, then a short list of what you couldn't verify.

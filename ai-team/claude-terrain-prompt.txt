@@ -1,0 +1,7 @@
+I'm building Elemental Bastions, a phone-first static browser game (Vite + TypeScript + Three.js 0.170, no backend). Four corner bastions share one map: rocky Earth (Stoneward), volcanic Fire (Ashmark), pale high-ground Air (Galehorn), and an icy Water shore (Tidecrest). The attached file is the source you need. Each file starts with a line `=== path ===`.
+
+Your only job: upgrade ground and terrain materials in src/game/world.ts so each corner looks distinct and richer. Prefer procedural or vertex-color detail. No downloaded textures and no extra large canvases — paintGround() already builds one 1024 canvas at init; improve or replace it, but do not grow that size. Keep the World, buildWorld, createWall, createTower, and ghostify APIs, and the existing collider and hazard layout. You may read src/game/elements.ts (ground colors, LAYOUTS) but do not change it. Do not change any other file except a small, named addition if unavoidable, and say so.
+
+Rules: static site only; keep src/game/sim.ts pure and untouched; phone frame rate first — say what each change costs (GPU, draw calls, memory, init time); no new npm dependencies.
+
+Required answer format: return every changed or new file in full, each starting with a line `=== path/from/project/root ===` and the complete file inside one code block. Then a short list of what you could not verify.

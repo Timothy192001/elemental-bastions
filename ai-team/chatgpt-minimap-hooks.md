@@ -1,0 +1,3 @@
+ChatGPT minimap hookup: construct one Minimap after the player's faction is chosen (parent = HUD/game root, playerFaction). Call update(player{x,z,yaw}, units, structures) every frame (self-throttles to 15/s) - avoid allocating new arrays per frame when mapping game data (reuse arrays or make game objects satisfy MapUnit/MapStructure). ping(x,z,color) e.g. core under attack. setVisible(false) when hidden (menus), dispose() on teardown.
+ChatGPT did NOT write minimap.test.ts - write a small one for worldToRadar (ahead = up when rotating, +X right at yaw 0 unrotated, rim clamp).
+Check yaw convention matches game camYaw (atan2(x,z), yaw 0 faces +Z). Top-right placement: check it doesn't collide with existing HUD (pause/settings buttons); move if needed.

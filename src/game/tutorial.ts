@@ -1,0 +1,288 @@
+type TutorialOptions = {
+  touch: boolean
+  art: string
+  accent: string
+  force?: boolean
+}
+
+let lastOptions: TutorialOptions = {
+  touch: false,
+  art: 'your art',
+  accent: '#e2b84a',
+}
+
+function ensureStyles(): void {
+  if (document.getElementById('eb-tutorial-css')) return
+
+  const style = document.createElement('style')
+  style.id = 'eb-tutorial-css'
+  style.textContent = `
+    .ebt-help {
+      position: fixed;
+      top: max(12px, env(safe-area-inset-top));
+      left: max(64px, calc(env(safe-area-inset-left) + 56px));
+      z-index: 20;
+      width: 38px;
+      height: 38px;
+      padding: 0;
+      display: grid;
+      place-items: center;
+      border: 1px solid rgba(243, 230, 200, 0.65);
+      border-radius: 50%;
+      background: rgba(20, 17, 14, 0.82);
+      color: #f3e6c8;
+      font: 700 18px/1 "Avenir Next", "Segoe UI", sans-serif;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .ebt-help:focus-visible,
+    .ebt-card button:focus-visible {
+      outline: 2px solid var(--ebt-accent, #e2b84a);
+      outline-offset: 3px;
+    }
+    .ebt-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+      padding:
+        max(12px, env(safe-area-inset-top))
+        max(14px, env(safe-area-inset-right))
+        max(12px, env(safe-area-inset-bottom))
+        max(14px, env(safe-area-inset-left));
+      background: rgba(8, 7, 6, 0.72);
+      font-family: "Avenir Next", "Segoe UI", sans-serif;
+      color: #f3e6c8;
+    }
+    .ebt-card {
+      width: min(700px, 100%);
+      max-height: 100%;
+      overflow: auto;
+      padding: clamp(16px, 3vw, 24px);
+      border: 1px solid var(--ebt-accent, #e2b84a);
+      border-radius: 16px;
+      background: rgba(20, 17, 14, 0.97);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.42);
+      animation: ebt-fade-in 180ms ease-out both;
+    }
+    .ebt-title {
+      margin: 0 0 12px;
+      color: var(--ebt-accent, #e2b84a);
+      font: 600 clamp(24px, 4vw, 32px)/1.05 "Iowan Old Style", Georgia, serif;
+    }
+    .ebt-lines {
+      display: grid;
+      gap: 8px;
+      margin: 0 0 16px;
+    }
+    .ebt-line {
+      margin: 0;
+      color: #e8dcc3;
+      font-size: 13px;
+      line-height: 1.35;
+    }
+    .ebt-label {
+      color: var(--ebt-accent, #e2b84a);
+      font-weight: 700;
+    }
+    .ebt-card button {
+      min-height: 42px;
+      padding: 9px 18px;
+      border: 1px solid var(--ebt-accent, #e2b84a);
+      border-radius: 9px;
+      background: color-mix(in srgb, var(--ebt-accent, #e2b84a) 18%, #14110e);
+      color: #fff4dc;
+      font: 700 14px/1 "Avenir Next", "Segoe UI", sans-serif;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .ebt-card button:hover {
+      background: color-mix(in srgb, var(--ebt-accent, #e2b84a) 30%, #14110e);
+    }
+    @keyframes ebt-fade-in {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .ebt-card { animation: none; }
+    }
+    body:not([data-state='play']) .ebt-help,
+    body:has(#ebt-tutorial) .ebt-help,
+    body:has(#ebs-settings-overlay) .ebt-help {
+      display: none;
+    }
+    .ebt-overlay,
+    .ebt-help {
+      pointer-events: auto;
+    }
+    @media (pointer: coarse), (max-width: 760px) {
+      /* Sit to the right of the 96px left minimap, under the topbar. */
+      .ebt-help {
+        top: max(168px, calc(env(safe-area-inset-top) + 160px));
+        left: max(166px, calc(env(safe-area-inset-left) + 158px));
+      }
+    }
+    @media (orientation: landscape) and (max-height: 500px) {
+      /* Sit to the right of the 72px landscape minimap, under the compact topbar. */
+      .ebt-help {
+        top: max(84px, calc(env(safe-area-inset-top) + 76px));
+        left: max(140px, calc(env(safe-area-inset-left) + 136px));
+      }
+      .ebt-card { padding: 12px 14px; }
+      .ebt-title { margin-bottom: 8px; font-size: 22px; }
+      .ebt-lines { gap: 5px; margin-bottom: 10px; }
+      .ebt-line { font-size: 12px; line-height: 1.3; }
+      .ebt-card button { min-height: 38px; }
+    }
+  `
+  document.head.append(style)
+}
+
+function markTutorialSeen(): void {
+  try {
+    window.localStorage.setItem('eb_tutorial_seen', '1')
+  } catch {
+    // Storage may be unavailable; the card still closes for this visit.
+  }
+}
+
+export function showTutorial(opts: {
+  touch: boolean
+  art: string
+  accent: string
+  force?: boolean
+}): void {
+  ensureStyles()
+  lastOptions = { ...opts }
+
+  if (!opts.force) {
+    try {
+      if (window.localStorage.getItem('eb_tutorial_seen') === '1') return
+    } catch {
+      // If storage is unavailable, show the tutorial for this visit.
+    }
+  }
+
+  document.getElementById('ebt-tutorial')?.remove()
+
+  const overlay = document.createElement('div')
+  overlay.id = 'ebt-tutorial'
+  overlay.className = 'ebt-overlay'
+  overlay.setAttribute('role', 'presentation')
+  overlay.style.setProperty('--ebt-accent', opts.accent || '#e2b84a')
+
+  const card = document.createElement('section')
+  card.className = 'ebt-card'
+  card.setAttribute('role', 'dialog')
+  card.setAttribute('aria-modal', 'true')
+  card.setAttribute('aria-labelledby', 'ebt-title')
+  card.tabIndex = -1
+
+  const title = document.createElement('h2')
+  title.id = 'ebt-title'
+  title.className = 'ebt-title'
+  title.textContent = 'How to play'
+
+  const lines = document.createElement('div')
+  lines.className = 'ebt-lines'
+
+  const addLine = (label: string, text: string): void => {
+    const line = document.createElement('p')
+    line.className = 'ebt-line'
+
+    const heading = document.createElement('span')
+    heading.className = 'ebt-label'
+    heading.textContent = `${label} `
+
+    line.append(heading, document.createTextNode(text))
+    lines.append(line)
+  }
+
+  addLine('Goal:', 'Break the rival cores and protect your own.')
+
+  if (opts.touch) {
+    addLine(
+      'Touch:',
+      'Left stick moves; drag the right side to look. Use Strike, Art, Summon, Build, and Place.',
+    )
+  } else {
+    addLine(
+      'Keyboard:',
+      `WASD/arrows move; mouse looks (click the field first); Shift sprints; Space/J strikes; E uses ${opts.art}; Q summons; B builds; 1 wall; 2 tower; F places.`,
+    )
+  }
+
+  addLine('Tip:', 'Defeating foes earns ore; spend it on summons and defenses.')
+
+  const gotIt = document.createElement('button')
+  gotIt.type = 'button'
+  gotIt.textContent = 'Got it'
+  gotIt.setAttribute('aria-label', 'Got it, close How to play')
+
+  const close = (): void => {
+    document.removeEventListener('keydown', onKeyDown, true)
+    overlay.remove()
+    markTutorialSeen()
+  }
+
+  const onKeyDown = (event: KeyboardEvent): void => {
+    if (event.key === 'Escape' || event.key === 'Enter') {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      close()
+      return
+    }
+
+    // Keep gameplay keys from reaching the game while the card is open.
+    event.stopImmediatePropagation()
+    if (event.key !== 'Tab') event.preventDefault()
+  }
+
+  gotIt.addEventListener('click', close)
+  card.append(title, lines, gotIt)
+  overlay.append(card)
+  document.body.append(overlay)
+  if (document.pointerLockElement) document.exitPointerLock()
+  const stop = (event: Event): void => {
+    event.stopPropagation()
+  }
+  overlay.addEventListener('pointerdown', stop)
+  overlay.addEventListener('pointermove', stop)
+  overlay.addEventListener('pointerup', stop)
+  overlay.addEventListener('mousedown', stop)
+  overlay.addEventListener('mouseup', stop)
+  overlay.addEventListener('click', stop)
+  overlay.addEventListener(
+    'wheel',
+    (event) => {
+      event.preventDefault()
+      event.stopPropagation()
+    },
+    { passive: false },
+  )
+  overlay.addEventListener('touchstart', stop)
+  overlay.addEventListener('touchmove', stop)
+  overlay.addEventListener('touchend', stop)
+  document.addEventListener('keydown', onKeyDown, true)
+  gotIt.focus({ preventScroll: true })
+}
+
+export function addHelpButton(): void {
+  ensureStyles()
+  if (document.getElementById('ebt-help')) return
+
+  const button = document.createElement('button')
+  button.id = 'ebt-help'
+  button.className = 'ebt-help'
+  button.type = 'button'
+  button.textContent = '?'
+  button.setAttribute('aria-label', 'Show How to play')
+  button.title = 'How to play'
+  button.addEventListener('click', () => {
+    showTutorial({ ...lastOptions, force: true })
+  })
+
+  document.body.append(button)
+}
