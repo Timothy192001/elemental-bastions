@@ -10,3 +10,5 @@ Consider supporting me on Patreon!
 
 https://www.patreon.com/quaternius
 
+Fire.glb face, eyes, eyebrows and hair: Quaternius "Universal Base Characters" (CC0, https://quaternius.itch.io/universal-base-characters).
+Animations: Quaternius Universal Animation Library 1 + 2 (CC0).

@@ -35,7 +35,8 @@ def sample(clip, t):
         if ch['target']['path'] == 'rotation': sk.R[nd] = qnorm(O[i].astype(float))
         elif ch['target']['path'] == 'translation': sk.T[nd] = O[i].astype(float)
     sk.update()
-TORSO = len(sys.argv) > 5 and sys.argv[5] == 'torso'
+TORSO = len(sys.argv) > 5 and sys.argv[5] in ('torso', 'head')
+HEAD = len(sys.argv) > 5 and sys.argv[5] == 'head'
 if TORSO:
     POSES_T = [('idle', 'Kata_Kamae_Loop', 0.0), ('walk', 'Walk_Loop', 0.35), ('run', 'Sprint_Loop', 0.2), ('jump', 'NinjaJump_Start', 0.55),
                ('sword A', 'Sword_Regular_A', 0.22), ('sword heavy', 'Sword_Heavy_Combo', 2.7), ('torso twist', 'Kata_SpinKick', 0.18), ('combat (block)', 'Sword_Block', 0.45)]
@@ -71,7 +72,12 @@ for col, (pname, clip, t) in enumerate(POSES):
         Pp = np.concatenate(polys); Cc = np.concatenate(cols); Dd = np.concatenate(deps); o = np.argsort(Dd)
         ax = axes[view, col]; ax.add_collection(PolyCollection(Pp[o], facecolors=Cc[o], edgecolors='none'))
         cy = sk.pos('spine_03')[1]
-        ax.set_xlim(-0.62, 0.62); ax.set_ylim(cy - 0.75, cy + 0.55); ax.set_aspect('equal'); ax.axis('off')
+        if HEAD:
+            hp = sk.pos('Head'); hx = -hp[0] if view == 0 else (hp[2] if view == 1 else hp[0])
+            ax.set_xlim(hx - 0.2, hx + 0.2); ax.set_ylim(hp[1] - 0.17, hp[1] + 0.25)
+        elif TORSO: ax.set_xlim(-0.55, 0.55); ax.set_ylim(cy - 0.75, cy + 0.42)
+        else: ax.set_xlim(-0.62, 0.62); ax.set_ylim(cy - 0.75, cy + 0.55)
+        ax.set_aspect('equal'); ax.axis('off')
         ax.set_title(f'{pname} ({["front", "side", "back"][view]})', fontsize=9)
 plt.tight_layout(); plt.savefig(out, dpi=85)
 print('wrote', out)
