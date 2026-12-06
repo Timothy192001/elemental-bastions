@@ -35,9 +35,15 @@ def sample(clip, t):
         if ch['target']['path'] == 'rotation': sk.R[nd] = qnorm(O[i].astype(float))
         elif ch['target']['path'] == 'translation': sk.T[nd] = O[i].astype(float)
     sk.update()
+TORSO = len(sys.argv) > 5 and sys.argv[5] == 'torso'
+if TORSO:
+    POSES_T = [('idle', 'Kata_Kamae_Loop', 0.0), ('walk', 'Walk_Loop', 0.35), ('run', 'Sprint_Loop', 0.2), ('jump', 'NinjaJump_Start', 0.55),
+               ('sword A', 'Sword_Regular_A', 0.22), ('sword heavy', 'Sword_Heavy_Combo', 2.7), ('torso twist', 'Kata_SpinKick', 0.18), ('combat (block)', 'Sword_Block', 0.45)]
 POSES = [('hanging', 'Idle_Loop', 0.0), ('extended', 'Kata_Palm', 0.3), ('block', 'Sword_Block', 0.45), ('punch', 'Kata_Punch', 0.25),
          ('sword A', 'Sword_Regular_A', 0.22), ('sword heavy', 'Sword_Heavy_Combo', 2.7), ('horse stance', 'Kata_Horse_Loop', 0.0), ('fire jets', 'Kata_Fly_Jet_Loop', 0.1)]
-fig, axes = plt.subplots(2, len(POSES), figsize=(2.6 * len(POSES), 6.4))
+if TORSO: POSES = POSES_T[:int(sys.argv[6])] if len(sys.argv) > 6 else POSES_T
+NV = 3 if TORSO else 2
+fig, axes = plt.subplots(NV, len(POSES), figsize=(2.6 * len(POSES) * (2 if len(POSES) == 1 else 1), 3.3 * NV * (2 if len(POSES) == 1 else 1)), squeeze=False)
 light = np.array([0.35, 0.7, 0.6]); light /= np.linalg.norm(light)
 for col, (pname, clip, t) in enumerate(POSES):
     sk.reset(); sample(clip, t)
@@ -45,14 +51,15 @@ for col, (pname, clip, t) in enumerate(POSES):
     for k, nm in enumerate(names):
         i = sk.i(nm); X = np.eye(4); X[:3, :3] = quat_mat(sk.Q[i]) * sk.SW[i]; X[:3, 3] = sk.P[i]; M.append(X @ IBM[k])
     M = np.stack(M)
-    for view in (0, 1):
+    for view in range(NV):
         polys, cols, deps = [], [], []
         for pr in prims:
             Vh = np.c_[pr['P'], np.ones(len(pr['P']))]; Q = np.zeros_like(pr['P'])
             for c in range(4): Q += pr['W'][:, c:c + 1] * np.einsum('nij,nj->ni', M[pr['J'][:, c]], Vh)[:, :3]
             T = pr['T']
-            X = Q.copy() if view == 0 else Q[:, [2, 1, 0]] * [1, 1, -1]
-            if view == 0: X[:, 0] *= -1
+            if view == 0: X = Q.copy(); X[:, 0] *= -1
+            elif view == 1: X = Q[:, [2, 1, 0]] * [1, 1, -1]
+            else: X = Q.copy(); X[:, 2] *= -1
             a, b, c = X[T[:, 0]], X[T[:, 1]], X[T[:, 2]]; nrm = np.cross(b - a, c - a); nrm /= np.linalg.norm(nrm, axis=1, keepdims=True) + 1e-12
             sh = 0.3 + 0.7 * np.clip(np.abs(nrm @ light), 0, 1)
             if pr['tex'] is not None and pr['UV'] is not None:
@@ -63,15 +70,8 @@ for col, (pname, clip, t) in enumerate(POSES):
             polys.append(X[T][:, :, :2]); cols.append(np.clip(base * sh[:, None], 0, 1)); deps.append(X[T].mean(1)[:, 2])
         Pp = np.concatenate(polys); Cc = np.concatenate(cols); Dd = np.concatenate(deps); o = np.argsort(Dd)
         ax = axes[view, col]; ax.add_collection(PolyCollection(Pp[o], facecolors=Cc[o], edgecolors='none'))
-        ZS = sys.argv[5] if len(sys.argv) > 5 else ''
-        if ZS:
-            cpt = (sk.pos(f'upperarm_{ZS}') + sk.pos(f'lowerarm_{ZS}')) / 2
-            cx = -cpt[0] if view == 0 else cpt[2]
-            ax.set_xlim(cx - 0.3, cx + 0.3); ax.set_ylim(cpt[1] - 0.33, cpt[1] + 0.33)
-        else:
-            cy = sk.pos('spine_03')[1]
-            ax.set_xlim(-0.62, 0.62); ax.set_ylim(cy - 0.75, cy + 0.55)
-        ax.set_aspect('equal'); ax.axis('off')
-        ax.set_title(f'{pname} ({"front" if view == 0 else "side"})', fontsize=9)
-plt.tight_layout(); plt.savefig(out, dpi=110 if len(sys.argv) > 5 else 85)
+        cy = sk.pos('spine_03')[1]
+        ax.set_xlim(-0.62, 0.62); ax.set_ylim(cy - 0.75, cy + 0.55); ax.set_aspect('equal'); ax.axis('off')
+        ax.set_title(f'{pname} ({["front", "side", "back"][view]})', fontsize=9)
+plt.tight_layout(); plt.savefig(out, dpi=85)
 print('wrote', out)

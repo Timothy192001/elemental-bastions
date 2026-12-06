@@ -379,6 +379,8 @@ export class Game {
   private camYaw = 0.4
   private camPitch = 0.4
   private camDist = 6.7
+  // Closest the camera may zoom (the camClose test hook lowers it for close-up screenshots).
+  private camMin = 5.2
   private camPos = new THREE.Vector3(40, 50, 40)
   private desiredPos = new THREE.Vector3()
   private lookTarget = new THREE.Vector3()
@@ -2881,7 +2883,7 @@ export class Game {
       // Moving the mouse / finger right turns the view right (yaw decreases toward screen-right).
       this.camYaw -= look.dx * 0.0026
       this.camPitch = clamp(this.camPitch - look.dy * 0.0022, 0.22, 1.05)
-      this.camDist = clamp(this.camDist + look.wheel * 0.006, 5.2, 12.5)
+      this.camDist = clamp(this.camDist + look.wheel * 0.006, this.camMin, 12.5)
     }
     const dest = this.desiredCamera()
     const k = 1 - Math.exp(-14 * Math.max(0.001, dt))
@@ -3274,6 +3276,12 @@ export class Game {
         },
         camOffset() {
           return self.camera.position.distanceTo(self.camPos)
+        },
+        // Test hook: move the camera closer than the player can (close-up screenshots of characters).
+        camClose(dist: number, pitch?: number) {
+          self.camMin = Math.min(5.2, dist)
+          self.camDist = dist
+          if (typeof pitch === 'number') self.camPitch = pitch
         },
         botInfo() {
           const bots = self.fighters.filter((f) => f.alive && f.role !== 'player')
