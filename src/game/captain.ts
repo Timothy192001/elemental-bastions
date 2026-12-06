@@ -1,0 +1,326 @@
+// Rigged captains: the four samurai with a real 65-bone skeleton and motion-captured animation.
+//
+// Models: public/models/rigged/<Element>.glb (made by tools/rigging/rig_samurai.py from the original
+// GLBs by weight transfer onto the Quaternius Universal Animation Library skeleton). Clips: one shared
+// public/models/rigged/captain_anims.glb (CC0, Quaternius UAL 1 + 2). Every model is 1.85 tall, feet at
+// y = 0, facing +z, so it drops straight into a Figure's body group.
+//
+// CaptainAnimator turns the game's own state (move.ts, guard.ts, combo.ts) into animation: a
+// speed-blended idle / walk / jog / sprint base, and one full-body action on top (jump, roll, block,
+// combo hit, hit reaction, death) that fades in and out. The rules stay where they are; this only
+// decides what the body looks like doing them.
+import * as THREE from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
+import type { ElementId } from './elements.ts'
+
+const FILE: Record<ElementId, string> = { fire: 'Fire', water: 'Water', earth: 'Earth', air: 'Wind' }
+
+// One combo hit's look: a clip, the part of it to play (seconds), all squeezed into the hit's time.
+interface Cut {
+  clip: string
+  from: number
+  to: number
+}
+const CUTS: Record<ElementId, Cut[]> = {
+  earth: [
+    { clip: 'Sword_Regular_A', from: 0, to: 0.43 },
+    { clip: 'Sword_Regular_B', from: 0, to: 0.53 },
+    { clip: 'Sword_Attack', from: 0.1, to: 1.2 },
+    { clip: 'Sword_Heavy_Combo', from: 2.2, to: 3.4 },
+  ],
+  fire: [
+    { clip: 'Sword_Regular_A', from: 0, to: 0.43 },
+    { clip: 'Sword_Regular_B', from: 0, to: 0.53 },
+    { clip: 'Sword_Dash', from: 0.2, to: 1.0 },
+    { clip: 'Sword_Regular_Combo', from: 0.9, to: 2.0 },
+  ],
+  air: [
+    { clip: 'Sword_Regular_A', from: 0, to: 0.43 },
+    { clip: 'Sword_Regular_B', from: 0, to: 0.53 },
+    { clip: 'Melee_Hook', from: 0, to: 0.47 },
+    { clip: 'Sword_Regular_C', from: 0, to: 1.4 },
+  ],
+  water: [
+    { clip: 'Sword_Regular_B', from: 0, to: 0.53 },
+    { clip: 'Sword_Regular_A', from: 0, to: 0.43 },
+    { clip: 'Sword_Regular_Combo', from: 0, to: 0.9 },
+    { clip: 'Sword_Heavy_Combo', from: 1.3, to: 2.3 },
+  ],
+}
+
+// Speeds (m/s) at which each locomotion clip looks right at normal playback.
+const LOCO: { clip: string; speed: number }[] = [
+  { clip: 'Idle_Loop', speed: 0 },
+  { clip: 'Walk_Loop', speed: 1.7 },
+  { clip: 'Jog_Fwd_Loop', speed: 4.6 },
+  { clip: 'Sprint_Loop', speed: 7.6 },
+]
+
+export interface CaptainState {
+  alive: boolean
+  speed: number
+  grounded: boolean
+  vy: number
+  dodging: boolean
+  dodgeAir: boolean
+  dodgeDur: number
+  blocking: boolean
+  stunned: boolean
+  hurt: boolean
+  comboStep: number
+  comboT: number
+  comboDur: number
+  jumped: boolean
+  doubleJumped: boolean
+  landed: boolean
+  heavyLanding: boolean
+  dodged: boolean
+}
+
+export function makeCaptainState(): CaptainState {
+  return {
+    alive: true,
+    speed: 0,
+    grounded: true,
+    vy: 0,
+    dodging: false,
+    dodgeAir: false,
+    dodgeDur: 0.38,
+    blocking: false,
+    stunned: false,
+    hurt: false,
+    comboStep: -1,
+    comboT: 0,
+    comboDur: 0.5,
+    jumped: false,
+    doubleJumped: false,
+    landed: false,
+    heavyLanding: false,
+    dodged: false,
+  }
+}
+
+const FADE_IN = 10 // per second
+const FADE_OUT = 7
+
+export class CaptainAnimator {
+  readonly mixer: THREE.AnimationMixer
+  private clips = new Map<string, THREE.AnimationClip>()
+  private base: THREE.AnimationAction[] = []
+  private cache = new Map<string, THREE.AnimationAction>()
+  private over: THREE.AnimationAction | null = null
+  private overKey = ''
+  private overW = 0
+  private overUntil = 0 // seconds of the current one-shot left (Infinity = until state changes)
+  private landT = 0
+  private hurtT = 0
+  private lastStep = -1
+
+  constructor(
+    root: THREE.Object3D,
+    clips: THREE.AnimationClip[],
+    private element: ElementId,
+  ) {
+    this.mixer = new THREE.AnimationMixer(root)
+    for (const c of clips) this.clips.set(c.name, c)
+    for (const l of LOCO) {
+      const clip = this.clips.get(l.clip)
+      if (!clip) continue
+      const a = this.mixer.clipAction(clip)
+      a.play()
+      a.setEffectiveWeight(l.speed === 0 ? 1 : 0)
+      this.base.push(a)
+    }
+  }
+
+  // A one-shot or held action, cached by key (clips can be cut into parts).
+  private action(key: string, clipName: string, from = 0, to = -1, loop = false): THREE.AnimationAction | null {
+    const hit = this.cache.get(key)
+    if (hit) return hit
+    const src = this.clips.get(clipName)
+    if (!src) return null
+    const clip = to > 0 ? THREE.AnimationUtils.subclip(src, key, Math.round(from * 30), Math.round(to * 30), 30) : src
+    const a = this.mixer.clipAction(clip)
+    a.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1)
+    a.clampWhenFinished = !loop
+    this.cache.set(key, a)
+    return a
+  }
+
+  private start(key: string, a: THREE.AnimationAction | null, seconds: number, timeScale = 1): void {
+    if (!a) return
+    if (this.over && this.over !== a) this.over.fadeOut(0.08)
+    a.reset()
+    a.timeScale = timeScale
+    a.setEffectiveWeight(1)
+    a.play()
+    if (this.over !== a) this.overW = Math.min(this.overW, 0.35)
+    this.over = a
+    this.overKey = key
+    this.overUntil = seconds
+  }
+
+  update(dt: number, s: CaptainState): void {
+    if (dt <= 0) return
+    this.landT = Math.max(0, this.landT - dt)
+    this.hurtT = Math.max(0, this.hurtT - dt)
+    if (this.overUntil !== Infinity) this.overUntil -= dt
+
+    // ---- pick the full-body action ----
+    if (!s.alive) {
+      if (this.overKey !== 'death') this.start('death', this.action('death', 'Death01'), Infinity)
+    } else if (s.dodged || (s.dodging && !this.overKey.startsWith('roll') && !this.overKey.startsWith('dash'))) {
+      if (s.dodgeAir) this.start('dash', this.action('dash', 'Sword_Dash', 0.25, 0.95), 0.35, 0.7 / 0.3)
+      else {
+        const roll = this.action('roll', 'Roll')
+        // The roll clip includes getting back up; squeeze the tumble into the dodge, let the rise run on.
+        this.start('roll', roll, s.dodgeDur + 0.22, roll ? (roll.getClip().duration * 0.75) / (s.dodgeDur + 0.22) : 1)
+      }
+    } else if (s.comboStep >= 0 && s.comboStep !== this.lastStep) {
+      const cut = CUTS[this.element][s.comboStep]
+      const key = `${this.element}-${s.comboStep}`
+      const a = this.action(key, cut.clip, cut.from, cut.to)
+      this.start(key, a, s.comboDur, (cut.to - cut.from) / Math.max(0.1, s.comboDur))
+    } else if (s.comboStep < 0 && s.blocking) {
+      if (this.overKey !== 'block') {
+        const a = this.action('block', 'Sword_Block', 0, 0.5)
+        this.start('block', a, Infinity, 1.6)
+      }
+    } else if (s.comboStep < 0 && !s.grounded && !s.dodging) {
+      if (s.doubleJumped) this.start('flip', this.action('flip', 'NinjaJump_Start', 0.2, 0.97), 0.5, 1.4)
+      else if (s.jumped) this.start('jump', this.action('jump', 'Jump_Start', 0.35, 1.0), 0.3, 1.6)
+      else if (this.overUntil <= 0 && this.overKey !== 'air') this.start('air', this.action('air', 'Jump_Loop', 0, -1, true), Infinity)
+    } else if (s.landed && s.comboStep < 0) {
+      this.landT = s.heavyLanding ? 0.35 : 0.18
+      this.start('land', this.action('land', 'Jump_Land', 0, 0.6), this.landT, s.heavyLanding ? 1.6 : 2.6)
+    } else if ((s.hurt || s.stunned) && s.comboStep < 0 && !s.blocking && this.hurtT <= 0 && this.overUntil <= 0) {
+      this.hurtT = 0.5
+      this.start('hurt', this.action('hurt', s.stunned ? 'Hit_Knockback' : 'Hit_Chest'), s.stunned ? 0.6 : 0.3, 1.2)
+    }
+    this.lastStep = s.comboStep
+
+    // Held actions end when their state ends.
+    if (this.overKey === 'block' && (!s.blocking || s.comboStep >= 0)) this.overUntil = 0
+    if (this.overKey === 'air' && s.grounded) this.overUntil = 0
+    if (this.overKey === 'death' && s.alive) this.overUntil = 0
+    const overActive = this.over !== null && this.overUntil > 0
+    this.overW += ((overActive ? 1 : 0) - this.overW) * Math.min(1, dt * (overActive ? FADE_IN : FADE_OUT))
+    if (!overActive && this.overW < 0.02 && this.over) {
+      this.over.stop()
+      this.over = null
+      this.overKey = ''
+    }
+    if (this.over) this.over.setEffectiveWeight(this.overW)
+
+    // ---- speed-blended locomotion underneath ----
+    const v = s.grounded ? s.speed : 0
+    const w = new Array(LOCO.length).fill(0)
+    if (v <= LOCO[1].speed * 0.15) w[0] = 1
+    else {
+      let i = 1
+      while (i < LOCO.length - 1 && v > LOCO[i].speed) i++
+      const lo = LOCO[i - 1].speed
+      const hi = LOCO[i].speed
+      const u = Math.min(1, Math.max(0, (v - lo) / (hi - lo)))
+      w[i - 1] = 1 - u
+      w[i] = u
+    }
+    const baseW = 1 - this.overW
+    this.base.forEach((a, i) => {
+      a.setEffectiveWeight(w[i] * baseW)
+      const ref = LOCO[i].speed
+      a.timeScale = ref > 0 ? Math.min(1.5, Math.max(0.6, v / ref)) : 1
+    })
+    this.mixer.update(dt)
+  }
+}
+
+// ---- loading (cached; each captain gets its own skeleton clone) ----
+const loader = new GLTFLoader()
+let animPromise: Promise<THREE.AnimationClip[]> | null = null
+const modelPromise = new Map<ElementId, Promise<THREE.Group | null>>()
+
+function loadAnims(): Promise<THREE.AnimationClip[]> {
+  if (!animPromise) {
+    animPromise = loader
+      .loadAsync('./models/rigged/captain_anims.glb')
+      .then((g) => g.animations)
+      .catch(() => [])
+  }
+  return animPromise
+}
+
+function loadModel(id: ElementId): Promise<THREE.Group | null> {
+  let p = modelPromise.get(id)
+  if (!p) {
+    p = loader
+      .loadAsync(`./models/rigged/${FILE[id]}.glb`)
+      .then((g) => g.scene as THREE.Group)
+      .catch(() => null)
+    modelPromise.set(id, p)
+  }
+  return p
+}
+
+export interface Captain {
+  root: THREE.Group
+  animator: CaptainAnimator
+  material: THREE.MeshStandardMaterial
+}
+
+/** Load (or reuse) a rigged captain. Null if the files are missing, so the caller can fall back. */
+export async function loadCaptain(id: ElementId): Promise<Captain | null> {
+  const [proto, clips] = await Promise.all([loadModel(id), loadAnims()])
+  if (!proto || clips.length === 0) return null
+  const root = cloneSkinned(proto) as THREE.Group
+  let material: THREE.MeshStandardMaterial | null = null
+  root.traverse((o: THREE.Object3D) => {
+    const m = o as THREE.SkinnedMesh
+    if (!m.isSkinnedMesh) return
+    m.castShadow = true
+    m.receiveShadow = true
+    m.frustumCulled = false
+    // Own material per captain so hit / burn flashes only touch this one.
+    const mat = (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.MeshStandardMaterial
+    material = mat.clone()
+    material.emissive = new THREE.Color(0x000000)
+    m.material = material
+  })
+  if (!material) return null
+  attachKatana(root)
+  return { root, animator: new CaptainAnimator(root, clips, id), material }
+}
+
+// A drawn katana in the right hand: handle across the fist, blade out past the thumb side.
+function attachKatana(root: THREE.Object3D): void {
+  const hand = root.getObjectByName('hand_r')
+  const index = root.getObjectByName('index_01_r')
+  const pinky = root.getObjectByName('pinky_01_r')
+  const middle = root.getObjectByName('middle_01_r')
+  if (!hand || !index || !pinky || !middle) return
+  root.updateMatrixWorld(true)
+  const inv = new THREE.Matrix4().copy(hand.matrixWorld).invert()
+  const p = (o: THREE.Object3D) => new THREE.Vector3().setFromMatrixPosition(o.matrixWorld).applyMatrix4(inv)
+  const across = p(index).sub(p(pinky)).normalize()
+  const grip = p(index).add(p(pinky)).multiplyScalar(0.5).lerp(new THREE.Vector3(), 0.35)
+  const handScale = new THREE.Vector3().setFromMatrixScale(hand.matrixWorld).x || 1
+  const sword = new THREE.Group()
+  const steel = new THREE.MeshStandardMaterial({ color: 0xd8dde3, metalness: 0.9, roughness: 0.22 })
+  const wrap = new THREE.MeshStandardMaterial({ color: 0x1a1412, roughness: 0.8 })
+  const gold = new THREE.MeshStandardMaterial({ color: 0xb08a3a, metalness: 0.8, roughness: 0.35 })
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.74, 0.032), steel)
+  blade.position.y = 0.46
+  const tsuba = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.012, 14), gold)
+  tsuba.position.y = 0.085
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.24, 8), wrap)
+  handle.position.y = -0.02
+  for (const m of [blade, tsuba, handle]) {
+    m.castShadow = true
+    sword.add(m)
+  }
+  sword.position.copy(grip)
+  sword.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), across)
+  sword.scale.setScalar(1 / handScale)
+  hand.add(sword)
+}

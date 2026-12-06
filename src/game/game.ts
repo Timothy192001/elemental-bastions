@@ -63,6 +63,7 @@ import {
   type MoveState,
 } from './move.ts'
 import { makeMotion, type MotionPose } from './rig.ts'
+import { makeCaptainState } from './captain.ts'
 import {
   COMBOS,
   cancelCombo,
@@ -327,6 +328,9 @@ export class Game {
   }
   private moveIntent: MoveIntent = { wantX: 0, wantZ: 0, jump: false, dodge: false, faceX: 0, faceZ: 1 }
   private figRoll: FigureRoll = { dirX: 0, dirZ: 1, angle: 0 }
+  // Motion-captured captains: last visual time (for the animation clock) and a reused state object.
+  private visTime = -1
+  private capState = makeCaptainState()
   private idleIntent: MoveIntent = { wantX: 0, wantZ: 0, jump: false, dodge: false, faceX: 0, faceZ: 1 }
 
   private menu = el<HTMLElement>('menu')
@@ -1203,6 +1207,33 @@ export class Game {
     }
     // Keep f.swing meaning "a swing is animating" for the code that checks it.
     f.swing = comboActive(c) ? c.t : -1
+  }
+
+  // Feed a motion-captured captain the game's own state; captain.ts picks the animation.
+  private animateCaptain(f: Fighter, dt: number): void {
+    const anim = f.figure.anim
+    if (!anim) return
+    const s = this.capState
+    const mv = f.mv
+    s.alive = f.alive
+    s.speed = Math.hypot(mv.vx, mv.vz)
+    s.grounded = mv.grounded
+    s.vy = mv.vy
+    s.dodging = isDodging(mv)
+    s.dodgeAir = mv.dodgeAir
+    s.dodgeDur = MOVE.dodgeTime
+    s.blocking = f.grd.holding
+    s.stunned = f.stunT > 0
+    s.hurt = f.hurt > 0.1
+    s.comboStep = f.combo.step
+    s.comboT = f.combo.t
+    s.comboDur = f.combo.step >= 0 ? COMBOS[f.faction][f.combo.step].dur : 0.5
+    s.jumped = mv.jumped
+    s.doubleJumped = mv.doubleJumped
+    s.landed = mv.landed
+    s.heavyLanding = mv.landImpact >= 1
+    s.dodged = mv.dodged
+    anim.animator.update(dt, s)
   }
 
   // Air / landing shapes and roll angle for one fighter's figure this frame.
@@ -2212,6 +2243,8 @@ export class Game {
   }
 
   private updateVisuals(time: number): void {
+    const animDt = this.visTime < 0 ? 0 : Math.min(0.1, Math.max(0, time - this.visTime))
+    this.visTime = time
     const player = this.player()
     for (const f of this.fighters) {
       const fig = f.figure
@@ -2229,6 +2262,7 @@ export class Game {
         f.motion,
         roll,
       )
+      if (fig.anim) this.animateCaptain(f, animDt)
       if (f.guard > 0 && f.alive) fig.root.visible = Math.sin(time * 26) > 0
       else fig.root.visible = true
       const ratio = clamp(f.hp / f.maxHp, 0, 1)

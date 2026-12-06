@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { ELEMENTS, GLB_FILE, type ElementId } from './elements.ts'
+import { loadCaptain, type Captain } from './captain.ts'
 import {
   ARM_P,
   HIPS,
@@ -49,6 +50,8 @@ export interface Figure {
   hasGlb: boolean
   // Set once a GLB captain is worn: the invented skeleton that gives it a walk cycle and a chop.
   rig: FigureRig | null
+  // Set once a rigged, motion-captured captain is worn (captain.ts); then the pose code here stands aside.
+  anim: Captain | null
 }
 
 interface FigureRig {
@@ -319,7 +322,7 @@ export function makeFigure(id: ElementId, hero: boolean): Figure {
 
   if (!hero) root.scale.setScalar(0.96)
 
-  return { root, twist, sword, ribbons, body, gold, bodyMat, bar, barGroup, ring, owned, hasGlb: false, rig: null }
+  return { root, twist, sword, ribbons, body, gold, bodyMat, bar, barGroup, ring, owned, hasGlb: false, rig: null, anim: null }
 }
 
 export function poseFigure(
@@ -333,6 +336,14 @@ export function poseFigure(
   motion: MotionPose | null = null,
   roll: FigureRoll | null = null,
 ): void {
+  if (fig.anim) {
+    // Motion-captured captain: the animator drives the whole body (including death and rolls).
+    fig.root.rotation.x = 0
+    fig.twist.position.set(0, 0, 0)
+    fig.twist.rotation.set(0, 0, 0)
+    fig.barGroup.visible = deadT <= 0
+    return
+  }
   const swing01 = swing < 0 ? 0 : Math.min(1, swing / 0.46)
   if (deadT > 0) {
     fig.root.rotation.x = Math.min(1.2, deadT * 2)
@@ -477,6 +488,21 @@ function buildRig(): FigureRig {
 }
 
 export async function tryWearGlb(fig: Figure, id: ElementId): Promise<boolean> {
+  // Prefer the rigged, animated captain; fall back to the static GLB with the invented rig.
+  try {
+    const cap = await loadCaptain(id)
+    if (cap && fig.root.parent) {
+      fig.twist.add(cap.root)
+      fig.owned.push(cap.material)
+      fig.bodyMat = cap.material
+      fig.anim = cap
+      fig.hasGlb = true
+      hideTailored(fig)
+      return true
+    }
+  } catch {
+    // fall through to the static model
+  }
   try {
     const proto = await loadGlb(id)
     if (!proto) return false
