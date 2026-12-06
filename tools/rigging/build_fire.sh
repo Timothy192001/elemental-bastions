@@ -15,6 +15,7 @@ python3 head.py . /tmp/fire_r3.glb /tmp/fire_r3h0.glb "$UBC" Hair_Buzzed 0 light
 # Round 5 (face.py): expression, skin detail, black tied-back topknot hair with loose face strands.
 python3 face.py . /tmp/fire_r3h0.glb /tmp/fire_r3h.glb
 python3 legs.py . /tmp/fire_r3h.glb /tmp/fire_r4.glb
-# fewer draw calls: merge same-looking parts, then drop unused data
-python3 merge.py . /tmp/fire_r4.glb /tmp/fire_merged.glb
+# Muscular build, thicker neck, collar guard over the back of the neck (physique.py).
+python3 physique.py . /tmp/fire_r4.glb /tmp/fire_r6.glb
+python3 merge.py . /tmp/fire_r6.glb /tmp/fire_merged.glb
 python3 compact.py . /tmp/fire_merged.glb ../../public/models/rigged/Fire.glb

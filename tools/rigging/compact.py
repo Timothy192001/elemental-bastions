@@ -2,6 +2,31 @@
 import sys, json, struct
 sys.path.insert(0, sys.argv[1]); from gltf import GLB
 g = GLB(sys.argv[2]); j = g.json
+# Safety: no zero-length normals. One lights to NaN ("not a number"), and the bloom effect smears that
+# pixel into big black boxes. Rebuild each from its neighbouring triangles (or point it up).
+import numpy as np
+g.bin = bytearray(g.bin); fixed = 0
+for m in j.get('meshes', []):
+    for p in m['primitives']:
+        if 'NORMAL' not in p['attributes'] or 'indices' not in p: continue
+        na = j['accessors'][p['attributes']['NORMAL']]; nv = j['bufferViews'][na['bufferView']]
+        if na.get('componentType') != 5126 or nv.get('byteStride', 12) != 12: continue
+        noff = nv.get('byteOffset', 0) + na.get('byteOffset', 0)
+        N = np.frombuffer(g.bin, np.float32, na['count'] * 3, noff).reshape(-1, 3).copy()
+        bad = np.where(~(np.linalg.norm(N, axis=1) > 0.5))[0]
+        if len(bad) == 0: continue
+        P = np.asarray(g.acc(p['attributes']['POSITION']), float); T = np.asarray(g.acc(p['indices']), np.int64).reshape(-1, 3)
+        fn = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]])
+        acc = np.zeros_like(P)
+        for k in range(3): np.add.at(acc, T[:, k], fn)
+        for i in bad:
+            v = acc[i]
+            if not np.linalg.norm(v) > 1e-12:   # isolated: borrow the nearest good vertex's normal
+                good = np.where(np.linalg.norm(N, axis=1) > 0.5)[0]
+                v = N[good[np.argmin(np.linalg.norm(P[good] - P[i], axis=1))]] if len(good) else np.array([0, 1.0, 0])
+            N[i] = v / np.linalg.norm(v)
+        g.bin[noff:noff + N.nbytes] = N.astype(np.float32).tobytes(); fixed += len(bad)
+if fixed: print('fixed', fixed, 'zero normals')
 used_acc = set()
 def walk(o):
     if isinstance(o, dict):

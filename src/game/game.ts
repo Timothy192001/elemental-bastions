@@ -3277,6 +3277,10 @@ export class Game {
         camOffset() {
           return self.camera.position.distanceTo(self.camPos)
         },
+        // Test hook: the scene, renderer and camera, for finding rendering problems from the console.
+        debug() {
+          return { scene: self.scene, renderer: self.renderer, camera: self.camera, post: self.post }
+        },
         // Test hook: move the camera closer than the player can (close-up screenshots of characters).
         camClose(dist: number, pitch?: number) {
           self.camMin = Math.min(5.2, dist)

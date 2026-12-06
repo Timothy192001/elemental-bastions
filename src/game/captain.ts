@@ -185,6 +185,12 @@ export class CaptainAnimator {
   private plantW = 0
   private hipDrop = 0
   private lookBones: { bone: THREE.Object3D; share: number }[] = []
+  // Bones we turn by hand after the animation (look, foot planting). three.js only rewrites a bone when
+  // its animated value changes, so in a held pose (the standing stance) our turns would pile up frame
+  // after frame and the torso would spin. Each frame we put these bones back to the animated pose first.
+  private procBones: THREE.Object3D[] = []
+  private procSaved: THREE.Quaternion[] = []
+  private procDirty = false
   private legs: { thigh: THREE.Object3D; calf: THREE.Object3D; foot: THREE.Object3D }[] = []
   /** The drawn katana (hidden when sheathed); set by loadCaptain. */
   sword: THREE.Object3D | null = null
@@ -204,6 +210,11 @@ export class CaptainAnimator {
       const calf = root.getObjectByName(`calf_${side}`)
       const foot = root.getObjectByName(`foot_${side}`)
       if (thigh && calf && foot) this.legs.push({ thigh, calf, foot })
+    }
+    for (const bone of [...this.lookBones.map((l) => l.bone), ...this.legs.flatMap((l) => [l.thigh, l.calf, l.foot])]) {
+      if (this.procBones.includes(bone)) continue
+      this.procBones.push(bone)
+      this.procSaved.push(bone.quaternion.clone())
     }
     for (const c of clips) this.clips.set(c.name, c)
     for (const l of LOCO) {
@@ -364,7 +375,10 @@ export class CaptainAnimator {
         a.time = ((this.gait + LOCO[i].phase) % 1) * a.getClip().duration
       }
     })
+    if (this.procDirty) this.procBones.forEach((b, i) => b.quaternion.copy(this.procSaved[i]))
     this.mixer.update(dt)
+    this.procBones.forEach((b, i) => this.procSaved[i].copy(b.quaternion))
+    this.procDirty = true
     this.applyLook(dt, s)
     this.plantFeet(dt, s)
   }

@@ -71,6 +71,11 @@ _, pinv = np.unique(pk, return_inverse=True)
 acc_n = np.zeros((pinv.max() + 1, 3))
 for k in range(3): np.add.at(acc_n, pinv[T[:, k]], fn)
 NN = acc_n[pinv]; NN /= np.linalg.norm(NN, axis=1, keepdims=True) + 1e-12
+# no zero-area triangles or zero normals (a zero normal lights to NaN, which bloom turns into black boxes)
+_ar = np.linalg.norm(np.cross(NP[T[:, 1]] - NP[T[:, 0]], NP[T[:, 2]] - NP[T[:, 0]]), axis=1)
+T = T[_ar > 1e-9]
+_bad = np.linalg.norm(NN, axis=1) < 0.5
+NN[_bad] = (NP[_bad] - NP.mean(0)) / (np.linalg.norm(NP[_bad] - NP.mean(0), axis=1, keepdims=True) + 1e-12)
 print(f'{rid}: {len(I)} -> {len(T)} triangles (grid {grid}), {len(NP)} vertices')
 
 # ---- textures ----
