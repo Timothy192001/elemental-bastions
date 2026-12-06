@@ -88,6 +88,9 @@ class SceneAO extends GTAOPass {
 
 export class PostFX {
   private composer: EffectComposer | null = null
+  // One pipeline per tier, built the first time it is needed and kept: switching tiers just picks
+  // one (rebuilding render targets mid-game caused black frames).
+  private cache = new Map<ConcreteTier, EffectComposer>()
   private tier: ConcreteTier = 'low'
   private w = 1
   private h = 1
@@ -105,9 +108,14 @@ export class PostFX {
   setTier(tier: ConcreteTier): void {
     if (tier === this.tier && (this.composer || tier === 'low')) return
     this.tier = tier
-    this.composer?.dispose()
     this.composer = null
     if (tier === 'low') return
+    const cached = this.cache.get(tier)
+    if (cached) {
+      this.composer = cached
+      this.setSize(this.w, this.h)
+      return
+    }
     const size = this.renderer.getDrawingBufferSize(new THREE.Vector2())
     // Half-float so bloom sees real brightness above 1; MSAA inside the composer on high.
     const target = new THREE.WebGLRenderTarget(size.x, size.y, {
@@ -128,6 +136,7 @@ export class PostFX {
     c.addPass(new ShaderPass(GradeShader))
     if (tier === 'medium') c.addPass(new SMAAPass(size.x, size.y))
     this.composer = c
+    this.cache.set(tier, c)
     this.setSize(this.w, this.h)
   }
 

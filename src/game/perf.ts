@@ -12,9 +12,13 @@ export interface PerfGovernorOpts {
 const RING_CAPACITY = 240
 const WINDOW_SEC = 2.0
 const BACKGROUND_FRAME_SEC = 0.25
-const DROP_FPS_THRESHOLD = 50
-const DROP_HOLD_SEC = 3.0
-const RISE_FPS_THRESHOLD = 58
+// Drop quality only when the game is clearly struggling (below ~42 fps for 4 s); every drop costs
+// the player shadows or effects, and rebuilding them caused visible hitches.
+const DROP_FPS_THRESHOLD = 42
+const DROP_HOLD_SEC = 4.0
+const RISE_FPS_THRESHOLD = 55
+// medium -> low only below this
+const LOW_FPS_THRESHOLD = 28
 const RISE_HOLD_SEC = 8.0
 const COOLDOWN_SEC = 5.0
 const BOUNCE_WINDOW_SEC = 60.0
@@ -158,7 +162,12 @@ export class PerfGovernor {
 
   private evaluateAuto(dt: number): void {
     const avgFps = this.fps
-    if (avgFps < DROP_FPS_THRESHOLD) {
+    // Going all the way down to low (no shadows, no effects) needs a much worse frame rate.
+    const dropAt = this.currentTier === 'medium' ? LOW_FPS_THRESHOLD : DROP_FPS_THRESHOLD
+    // A hidden or background tab is throttled by the browser: its frame rate says nothing about
+    // the game, so never lower quality because of it.
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+    if (avgFps < dropAt) {
       this.belowThresholdSec += dt
       this.aboveThresholdSec = 0
     } else if (avgFps > RISE_FPS_THRESHOLD) {

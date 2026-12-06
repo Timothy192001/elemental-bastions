@@ -372,7 +372,12 @@ export class CaptainAnimator {
   // Head and upper body turn toward where the player is looking (eased, limited), less during actions.
   private applyLook(dt: number, s: CaptainState): void {
     const busy = !s.alive || s.dodging || !!s.flying || !!s.cast || this.overKey.startsWith('cast-')
-    const want = busy ? 0 : Math.max(-LOOK_MAX, Math.min(LOOK_MAX, s.lookYaw)) * (1 - 0.6 * this.overW)
+    // A look target behind the body (running toward the camera) sits at +-180 degrees, where its sign
+    // flips frame to frame and the upper body would whip left-right. Fade the look out well before
+    // that: full look up to ~60 degrees, none past ~100.
+    const ay = Math.abs(s.lookYaw)
+    const behind = ay <= 1.05 ? 1 : ay >= 1.75 ? 0 : 1 - (ay - 1.05) / 0.7
+    const want = busy ? 0 : Math.max(-LOOK_MAX, Math.min(LOOK_MAX, s.lookYaw)) * behind * (1 - 0.6 * this.overW)
     this.look += (want - this.look) * (1 - Math.exp(-7 * dt))
     if (Math.abs(this.look) < 0.002 || this.lookBones.length === 0) return
     this.root.updateMatrixWorld(true)
