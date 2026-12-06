@@ -1044,8 +1044,10 @@ export class Game {
         if (this.input.sprint && mag > 0.2) speed *= 1.32
         const fx = Math.sin(this.camYaw)
         const fz = Math.cos(this.camYaw)
-        const rx = Math.cos(this.camYaw)
-        const rz = -Math.sin(this.camYaw)
+        // Screen-right for this camera is (-cos yaw, sin yaw) (see CLAUDE.md); it used to be the
+        // other way round, which made strafing mirrored.
+        const rx = -Math.cos(this.camYaw)
+        const rz = Math.sin(this.camYaw)
         const it = this.moveIntent
         it.wantX = (fx * forward + rx * strafe) * speed
         it.wantZ = (fz * forward + rz * strafe) * speed
@@ -1061,7 +1063,7 @@ export class Game {
         f.x += slid.vx * dt
         f.z += slid.vz * dt
         f.moving = mag
-        f.lean = strafe
+        f.lean = -strafe // lean into the sideways step (screen-right is the figure's -x)
         f.yaw = approachAngle(f.yaw, this.camYaw, dt * 14)
         f.bob += dt * (3 + mag * 9)
         if (this.regenWait > 0) this.regenWait -= dt
@@ -2167,7 +2169,8 @@ export class Game {
 
   private updateCamera(dt: number, look: { dx: number; dy: number; wheel: number }): void {
     if (this.phase === 'play' || this.phase === 'ending') {
-      this.camYaw += look.dx * 0.0026
+      // Moving the mouse / finger right turns the view right (yaw decreases toward screen-right).
+      this.camYaw -= look.dx * 0.0026
       this.camPitch = clamp(this.camPitch - look.dy * 0.0022, 0.22, 1.05)
       this.camDist = clamp(this.camDist + look.wheel * 0.006, 5.2, 12.5)
     }
