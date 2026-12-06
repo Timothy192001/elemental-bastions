@@ -35,13 +35,17 @@ def sample(clip, t):
         if ch['target']['path'] == 'rotation': sk.R[nd] = qnorm(O[i].astype(float))
         elif ch['target']['path'] == 'translation': sk.T[nd] = O[i].astype(float)
     sk.update()
-TORSO = len(sys.argv) > 5 and sys.argv[5] in ('torso', 'head')
+TORSO = len(sys.argv) > 5 and sys.argv[5] in ('torso', 'head', 'legs')
+LEGS = len(sys.argv) > 5 and sys.argv[5] == 'legs'
 HEAD = len(sys.argv) > 5 and sys.argv[5] == 'head'
 if TORSO:
     POSES_T = [('idle', 'Kata_Kamae_Loop', 0.0), ('walk', 'Walk_Loop', 0.35), ('run', 'Sprint_Loop', 0.2), ('jump', 'NinjaJump_Start', 0.55),
                ('sword A', 'Sword_Regular_A', 0.22), ('sword heavy', 'Sword_Heavy_Combo', 2.7), ('torso twist', 'Kata_SpinKick', 0.18), ('combat (block)', 'Sword_Block', 0.45)]
 POSES = [('hanging', 'Idle_Loop', 0.0), ('extended', 'Kata_Palm', 0.3), ('block', 'Sword_Block', 0.45), ('punch', 'Kata_Punch', 0.25),
          ('sword A', 'Sword_Regular_A', 0.22), ('sword heavy', 'Sword_Heavy_Combo', 2.7), ('horse stance', 'Kata_Horse_Loop', 0.0), ('fire jets', 'Kata_Fly_Jet_Loop', 0.1)]
+if LEGS:
+    POSES_T = [('walk', 'Walk_Loop', 0.35), ('run', 'Jog_Fwd_Loop', 0.25), ('sprint', 'Sprint_Loop', 0.2), ('jump', 'Jump_Start', 0.55),
+               ('crouch (horse stance)', 'Kata_Horse_Loop', 0.0), ('landing', 'Jump_Land', 0.12), ('combat dash', 'Sword_Dash', 0.6), ('front kick', 'Kata_FrontKick', 0.24)]
 if TORSO: POSES = POSES_T[:int(sys.argv[6])] if len(sys.argv) > 6 else POSES_T
 NV = 3 if TORSO else 2
 fig, axes = plt.subplots(NV, len(POSES), figsize=(2.6 * len(POSES) * (2 if len(POSES) == 1 else 1), 3.3 * NV * (2 if len(POSES) == 1 else 1)), squeeze=False)
@@ -75,6 +79,7 @@ for col, (pname, clip, t) in enumerate(POSES):
         if HEAD:
             hp = sk.pos('Head'); hx = -hp[0] if view == 0 else (hp[2] if view == 1 else hp[0])
             ax.set_xlim(hx - 0.2, hx + 0.2); ax.set_ylim(hp[1] - 0.17, hp[1] + 0.25)
+        elif LEGS: ax.set_xlim(-0.6, 0.6); ax.set_ylim(-0.05, 1.15)
         elif TORSO: ax.set_xlim(-0.55, 0.55); ax.set_ylim(cy - 0.75, cy + 0.42)
         else: ax.set_xlim(-0.62, 0.62); ax.set_ylim(cy - 0.75, cy + 0.55)
         ax.set_aspect('equal'); ax.axis('off')
