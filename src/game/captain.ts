@@ -15,6 +15,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import type { ElementId } from './elements.ts'
 import type { FlightKind } from './move.ts'
+import { EXPRESSIONS, pickExpression, type ExprShape, type FaceExpr } from './face-expr.ts'
 import { FINGERS, SHAPES, blendCurls, copyCurls, pickHandShapes, type HandCurls, type HandShape } from './hand-pose.ts'
 
 const FILE: Record<ElementId, string> = { fire: 'Fire', water: 'Water', earth: 'Earth', air: 'Wind' }
@@ -202,6 +203,7 @@ export class CaptainAnimator {
   /** Finger posing for both hands (grip / fist / open palm ...); set by loadCaptain. */
   hands: HandRig[] = []
   private hang: HangSpring[] = []
+  private face: FaceRig | null = null
   // The clan medallion on the belt: its engraving glows while gathering a bend.
   private emblems: THREE.MeshStandardMaterial[] = []
   private glow = 0
@@ -229,6 +231,7 @@ export class CaptainAnimator {
       this.procSaved.push(bone.quaternion.clone())
     }
     this.hang = HangSpring.all(root)
+    this.face = FaceRig.find(root)
     root.traverse((o) => {
       const m = o as THREE.Mesh
       if (!m.isMesh) return
@@ -410,6 +413,10 @@ export class CaptainAnimator {
       for (const sp of this.hang) sp.update(dt)
     }
     this.glowEmblem(dt, s)
+    if (this.face) {
+      const casting = this.overKey.startsWith('cast-') && this.overUntil > 0
+      this.face.update(dt, s, this.look, casting)
+    }
   }
 
   // Ember glow in the medallion's engraving while charging, a flare as the bend is released.
@@ -612,6 +619,17 @@ export async function loadCaptain(id: ElementId): Promise<Captain | null> {
   }
   tintHands(root, hands)
   dustLacing(root)
+  addLidShells(root, id)
+  warmFace(root)
+  root.traverse((o) => {
+    // dark-brown hair: warm up the near-black hair colour (multiply, never replace: the base colour darkens the texture)
+    const m = o as THREE.Mesh
+    const mat = m.isMesh ? (m.material as THREE.MeshStandardMaterial) : null
+    if (mat && /hair/.test(mat.name) && !mat.userData.brown) {
+      mat.color.multiply(new THREE.Color(HAIR_BROWN[0], HAIR_BROWN[1], HAIR_BROWN[2]))
+      mat.userData.brown = true
+    }
+  })
   const right = hands.find((h) => h.side === 'r')
   const sword = attachKatana(root, right)
   const animator = new CaptainAnimator(root, clips, id)
@@ -1105,6 +1123,7 @@ interface HangSpec {
   up: number[] // world up in the anchor's rest frame
   sample: number[] // a point on the part (this bone's frame) that must stay clear of the limbs
   limbs: [string, string, number][] // limb segments (from bone, to bone) and the clearance to keep
+  wind?: number // radians of gentle sway (hair in the breeze)
 }
 
 interface Pick {
@@ -1290,6 +1309,172 @@ function addHangBones(scene: THREE.Object3D): void {
       for (const b of bones) if (b) made.push({ bone: b, from, picks: shares.get(b) ?? [] })
     }
   }
+
+  // ---- face (1.4): eyes, lids, brows; the topknot's tail ----
+  const head = scene.getObjectByName('Head')
+  const hp = W('Head')
+  if (head && hp) {
+    const headQ = head.getWorldQuaternion(new THREE.Quaternion())
+    const byMat = (k: string) => meshes.filter((m) => meshMat(m).includes(k))
+    const smooth = (e0: number, e1: number, x: number) => {
+      const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)))
+      return t * t * (3 - 2 * t)
+    }
+    const plain = (name: string, pos: THREE.Vector3, face: Record<string, unknown>) => {
+      const b = new THREE.Bone()
+      b.name = name
+      head.add(b)
+      b.position.copy(head.worldToLocal(pos.clone()))
+      b.quaternion.identity() // same frame as the head
+      b.updateMatrixWorld(true)
+      // the face's sideways / up / forward axes in this bone's (the head's) frame
+      const inv = headQ.clone().invert()
+      b.userData.face = {
+        ...face,
+        x: new THREE.Vector3(1, 0, 0).applyQuaternion(inv).toArray(),
+        y: new THREE.Vector3(0, 1, 0).applyQuaternion(inv).toArray(),
+        z: new THREE.Vector3(0, 0, 1).applyQuaternion(inv).toArray(),
+      }
+      return b
+    }
+    const eyesM = byMat('eyes')
+    const skinM = byMat('face_skin')
+    const browM = byMat('brows')
+    for (const side of [1, -1]) {
+      const tag = side > 0 ? 'l' : 'r'
+      // eyeball: every eye vertex on this side of the face
+      const eyePicks: { m: THREE.SkinnedMesh; i: number; p: THREE.Vector3 }[] = []
+      for (const m of eyesM)
+        for (let i = 0; i < m.geometry.getAttribute('position').count; i++) {
+          m.getVertexPosition(i, v)
+          m.localToWorld(v)
+          if (Math.sign(v.x - hp.x) === side) eyePicks.push({ m, i, p: v.clone() })
+        }
+      if (eyePicks.length < 20) continue
+      const C = mean(eyePicks.map((q) => q.p))
+      // the eyeball's radius: the median distance (a few cornea vertices stand further out)
+      const ds = eyePicks.map((q) => q.p.distanceTo(C)).sort((a, b) => a - b)
+      const eyeR = ds[Math.floor(ds.length / 2)]
+      const eye = plain(`eye_${tag}`, C, { kind: 'eye' })
+      made.push({ bone: eye, from: ['Head'], picks: eyePicks.map((q) => ({ m: q.m, i: q.i, share: 1 })) })
+      // lids: face skin around the eye, rolled about the eye's centre so it slides over the eyeball
+      const up: { m: THREE.SkinnedMesh; i: number; share: number; e: number; r: number }[] = []
+      const lo: typeof up = []
+      for (const m of skinM)
+        for (let i = 0; i < m.geometry.getAttribute('position').count; i++) {
+          m.getVertexPosition(i, v)
+          m.localToWorld(v)
+          // the model stands upright facing +z at rest: world axes are the face's axes
+          const d = v.clone().sub(C)
+          const r = d.length()
+          if (r < eyeR * 0.9 || r > eyeR * 2.1 || d.z < -eyeR * 0.3 || Math.abs(d.x) > eyeR * 1.45) continue
+          const ring = 1 - smooth(eyeR * 1.3, eyeR * 2.0, r)
+          const front = smooth(-eyeR * 0.3, eyeR * 0.1, d.z)
+          const e = Math.atan2(d.y, d.z)
+          const wu = ring * front * smooth(-eyeR * 0.1, eyeR * 0.25, d.y)
+          const wl = ring * front * smooth(eyeR * 0.1, -eyeR * 0.3, d.y) * 0.9
+          if (wu > 0.02) up.push({ m, i, share: wu, e, r })
+          if (wl > 0.02) lo.push({ m, i, share: wl, e, r })
+        }
+      // the lid margins: the lowest point of the upper lid, the highest of the lower, near the eyeball
+      const near = (l: typeof up) => l.filter((q) => q.r < eyeR * 1.25 && q.share > 0.5)
+      const nu = near(up)
+      const nl = near(lo)
+      const eUp = nu.length ? Math.min(...nu.map((q) => q.e)) : 0.35
+      const eLo = nl.length ? Math.max(...nl.map((q) => q.e)) : -0.35
+      const meet = eLo + (eUp - eLo) * 0.3 // lids meet a third of the way up, like real ones
+      // The face mesh has too few vertices around the eye to roll the lid skin, so blinking uses lid
+      // shells (thin skin-coloured caps just outside the eyeball, made in loadCaptain): tucked under
+      // the skin when open, rolled down over the eye to blink. The skin itself stays.
+      // the shells borrow the skin texture at the skin vertex nearest each lid's edge
+      const skinAt = (e: number) => {
+        const target = C.clone().add(new THREE.Vector3(0, Math.sin(e), Math.cos(e)).multiplyScalar(eyeR * 1.3))
+        let best: { uv: number[]; col: number[] } = { uv: [0.5, 0.5], col: [1, 1, 1] }
+        let bd = Infinity
+        for (const m of skinM) {
+          const uv = m.geometry.getAttribute('uv')
+          const col = m.geometry.getAttribute('color')
+          for (let i = 0; i < m.geometry.getAttribute('position').count; i++) {
+            m.getVertexPosition(i, v)
+            m.localToWorld(v)
+            const d = v.distanceTo(target)
+            if (d < bd && uv) {
+              bd = d
+              best = { uv: [uv.getX(i), uv.getY(i)], col: col ? [col.getX(i), col.getY(i), col.getZ(i)] : [1, 1, 1] }
+            }
+          }
+        }
+        return best
+      }
+      plain(`lid_up_${tag}`, C, { kind: 'lidUp', close: eUp - meet, edge: eUp, eyeR, ...skinAt(eUp + 0.5) })
+      plain(`lid_lo_${tag}`, C, { kind: 'lidLo', close: meet - eLo, edge: eLo, eyeR, ...skinAt(eLo - 0.4) })
+      void up
+      void lo
+      // brow: the brow hairs, and the skin of the brow ridge with a soft edge
+      const bPicks: { m: THREE.SkinnedMesh; i: number; share: number }[] = []
+      const bPts: THREE.Vector3[] = []
+      for (const m of browM)
+        for (let i = 0; i < m.geometry.getAttribute('position').count; i++) {
+          m.getVertexPosition(i, v)
+          m.localToWorld(v)
+          if (Math.sign(v.x - hp.x) !== side) continue
+          bPicks.push({ m, i, share: 1 })
+          bPts.push(v.clone())
+        }
+      if (bPts.length > 10) {
+        const B = mean(bPts)
+        const inner = bPts.reduce((a, q) => (Math.abs(q.x - hp.x) < Math.abs(a.x - hp.x) ? q : a))
+        for (const m of skinM)
+          for (let i = 0; i < m.geometry.getAttribute('position').count; i++) {
+            m.getVertexPosition(i, v)
+            m.localToWorld(v)
+            if (Math.sign(v.x - hp.x) !== side || v.y < C.y + eyeR * 0.9) continue
+            const dist = Math.min(...bPts.filter((_, k) => k % 6 === 0).map((q) => q.distanceTo(v)))
+            const w = (1 - smooth(eyeR * 0.6, eyeR * 2.4, dist)) * smooth(C.y + eyeR * 0.8, C.y + eyeR * 1.3, v.y)
+            if (w > 0.02) bPicks.push({ m, i, share: Math.min(1, w * 1.1) })
+          }
+        // pivot near the brow's outer end, so a turn lowers / lifts the inner end most
+        const outer = B.clone().multiplyScalar(2).sub(inner)
+        const brow = plain(`brow_${tag}`, outer, { kind: 'brow', side })
+        made.push({ bone: brow, from: ['Head'], picks: bPicks })
+      }
+    }
+    // topknot tail: hair beyond the cord that ties it, swaying on a spring
+    const cord = meshes.filter((m) => meshMat(m).includes('torso_cloth'))
+    const cordPts: THREE.Vector3[] = []
+    for (const m of cord)
+      for (let i = 0; i < m.geometry.getAttribute('position').count; i++) {
+        if (weightOn(m, i, ['Head']) < 0.5) continue
+        m.getVertexPosition(i, v)
+        m.localToWorld(v)
+        cordPts.push(v.clone())
+      }
+    if (cordPts.length > 8) {
+      const tie = mean(cordPts)
+      const skull = hp.clone().add(new THREE.Vector3(0, 0.11, 0))
+      const out = tie.clone().sub(skull).normalize()
+      const tail: { m: THREE.SkinnedMesh; i: number; share: number; p: THREE.Vector3 }[] = []
+      for (const m of meshes.filter((mm) => meshMat(mm).includes('hair')))
+        for (let i = 0; i < m.geometry.getAttribute('position').count; i++) {
+          m.getVertexPosition(i, v)
+          m.localToWorld(v)
+          const w = smooth(-0.004, 0.02, v.clone().sub(tie).dot(out))
+          if (w > 0.02) tail.push({ m, i, share: w, p: v.clone() })
+        }
+      if (tail.length > 20) {
+        const bone = makeBone(
+          'hair_tail',
+          head,
+          tie,
+          headQ,
+          { follow: 'Head', followShare: 1, gravity: 0.35, k: 90, damp: 0.35, max: 0.5, wind: 0.06 },
+          mean(tail.map((q) => q.p)),
+          [],
+        )
+        made.push({ bone, from: ['Head'], picks: tail.map(({ m, i, share }) => ({ m, i, share })) })
+      }
+    }
+  }
   if (made.length === 0) return
 
   // every mesh gets the new bones at the end of its skeleton (same order everywhere)
@@ -1313,19 +1498,28 @@ function addHangBones(scene: THREE.Object3D): void {
     const si = m.geometry.getAttribute('skinIndex') as THREE.BufferAttribute
     const sw = m.geometry.getAttribute('skinWeight') as THREE.BufferAttribute
     let free = 0
-    const slots: number[] = []
+    let fromIdx = -1
+    let fromW = 0
     const keep: [number, number][] = []
     for (let k = 0; k < 4; k++) {
       const b = m.skeleton.bones[si.getComponent(i, k)]
       const w = sw.getComponent(i, k)
       if (w > 0 && b && !from.includes(b.name)) keep.push([si.getComponent(i, k), w])
-      else free += w
-      slots.push(k)
+      else {
+        free += w
+        if (b && w > fromW) {
+          fromW = w
+          fromIdx = si.getComponent(i, k)
+        }
+      }
     }
+    // Shares adding up to 1 or more take all the weight; less than 1 (a lid's soft edge) leaves
+    // the rest on the bone it came from.
     const total = to.reduce((s2, [, w]) => s2 + w, 0) || 1
-    const out: [number, number][] = [...keep, ...to.map(([b, w]) => [b, (free * w) / total] as [number, number])]
-      .sort((x, y) => y[1] - x[1])
-      .slice(0, 4)
+    const norm = Math.max(1, total)
+    const out: [number, number][] = [...keep, ...to.map(([b, w]) => [b, (free * w) / norm] as [number, number])]
+    if (total < 1 && fromIdx >= 0) out.push([fromIdx, free * (1 - total)])
+    out.sort((x, y) => y[1] - x[1]).splice(4)
     const sum = out.reduce((s2, [, w]) => s2 + w, 0) || 1
     for (let k = 0; k < 4; k++) {
       si.setComponent(i, k, out[k]?.[0] ?? 0)
@@ -1361,6 +1555,8 @@ class HangSpring {
   private v3 = new THREE.Vector3()
   private v4 = new THREE.Vector3()
   private v5 = new THREE.Vector3()
+  private t = 0
+  private phase = Math.random() * 6.28
 
   private constructor(
     private bone: THREE.Object3D,
@@ -1403,6 +1599,13 @@ class HangSpring {
       this.e.setFromUnitVectors(u, WORLD_UP)
       this.tq.copy(this.e).multiply(this.tq2)
       this.tq2.slerp(this.tq, sp.gravity)
+    }
+    if (sp.wind) {
+      // a gentle, uneven breeze (two slow waves), on top of the swing
+      this.t += dt
+      const a = sp.wind * (Math.sin(this.t * 1.7 + this.phase) * 0.7 + Math.sin(this.t * 3.1 + this.phase * 2) * 0.3)
+      this.e.setFromAxisAngle(this.v.set(1, 0, 0.4).normalize(), a)
+      this.tq2.premultiply(this.e)
     }
     const target = this.tq2
     if (!this.started) {
@@ -1499,6 +1702,297 @@ function dustLacing(root: THREE.Object3D): void {
       const patch = 0.6 + 0.4 * Math.abs(Math.sin(v.x * 91.7 + v.z * 57.3 + v.y * 33.1))
       const k = Math.min(0.55, up * (0.25 + 0.3 * low) * patch)
       col.setXYZ(i, col.getX(i) + (DUST[0] - col.getX(i)) * k, col.getY(i) + (DUST[1] - col.getY(i)) * k, col.getZ(i) + (DUST[2] - col.getZ(i)) * k)
+    }
+    col.needsUpdate = true
+  })
+}
+
+// ---- face: blinking, eyes, brows (MASTER_PLAN 1.4) ----
+//
+// The model's head has no face rig, so addHangBones adds one at load: an eye bone per eyeball, upper and
+// lower lid bones (the lid skin rolls about the eye's centre, sliding over the eyeball), and a brow bone
+// per side (pivot at the outer end: turning it lowers or lifts the inner end). FaceRig drives them:
+// blinks every 3-6 s (sometimes twice), eyes that lead the head's look with small darts, and four
+// expressions picked from the captain's state.
+
+interface FaceBone {
+  bone: THREE.Object3D
+  rest: THREE.Quaternion
+  pos: THREE.Vector3
+  x: THREE.Vector3
+  y: THREE.Vector3
+  z: THREE.Vector3
+  close: number
+  side: number
+  scale: number
+}
+
+class FaceRig {
+  private eyes: FaceBone[] = []
+  private lidsUp: FaceBone[] = []
+  private lidsLo: FaceBone[] = []
+  private brows: FaceBone[] = []
+  private cur: ExprShape = { ...EXPRESSIONS.neutral }
+  private hold = 0 // seconds the wince is held after a hit
+  private held: FaceExpr = 'neutral'
+  private blinkT = 0
+  private nextBlink = 1 + Math.random() * 3
+  private blinks = 0
+  private eyeYaw = 0
+  private eyePitch = 0
+  private dartYaw = 0
+  private dartPitch = 0
+  private nextDart = 0.5
+  private q = new THREE.Quaternion()
+  private q2 = new THREE.Quaternion()
+
+  static find(root: THREE.Object3D): FaceRig | null {
+    const f = new FaceRig()
+    root.traverse((o) => {
+      const d = o.userData.face as { kind: string; x: number[]; y: number[]; z: number[]; close?: number; side?: number } | undefined
+      if (!d) return
+      const fb: FaceBone = {
+        bone: o,
+        rest: o.quaternion.clone(),
+        pos: o.position.clone(),
+        x: new THREE.Vector3().fromArray(d.x),
+        y: new THREE.Vector3().fromArray(d.y),
+        z: new THREE.Vector3().fromArray(d.z),
+        close: d.close ?? 0,
+        side: d.side ?? 1,
+        scale: o.parent ? 1 / (o.parent.getWorldScale(new THREE.Vector3()).x || 1) : 1,
+      }
+      if (d.kind === 'eye') f.eyes.push(fb)
+      if (d.kind === 'lidUp') f.lidsUp.push(fb)
+      if (d.kind === 'lidLo') f.lidsLo.push(fb)
+      if (d.kind === 'brow') f.brows.push(fb)
+    })
+    return f.eyes.length || f.lidsUp.length || f.brows.length ? f : null
+  }
+
+  update(dt: number, s: CaptainState, headLook: number, casting: boolean): void {
+    // expression (a wince is held a moment after the hit)
+    let want = pickExpression(s, casting)
+    this.hold = Math.max(0, this.hold - dt)
+    if (want === 'wince' && this.held !== 'wince') this.hold = 0.45
+    if (this.hold > 0 && want !== 'dead') want = 'wince'
+    this.held = want
+    const to = EXPRESSIONS[want]
+    const k = 1 - Math.exp(-14 * dt)
+    this.cur.knit += (to.knit - this.cur.knit) * k
+    this.cur.lift += (to.lift - this.cur.lift) * k
+    this.cur.narrow += (to.narrow - this.cur.narrow) * k
+
+    // blink: 0.06 s down, 0.1 s up; every 3-6 s, one in six a double blink
+    this.blinkT += dt
+    let blink = 0
+    if (this.blinkT > this.nextBlink) {
+      const t = this.blinkT - this.nextBlink
+      blink = t < 0.06 ? t / 0.06 : t < 0.16 ? 1 - (t - 0.06) / 0.1 : 0
+      if (t >= 0.16) {
+        this.blinkT = 0
+        this.blinks++
+        this.nextBlink = Math.random() < 0.17 && this.blinks % 2 === 1 ? 0.12 : 3 + Math.random() * 3
+      }
+    }
+    blink = blink * blink * (3 - 2 * blink)
+
+    // eyes: lead where the player looks (the head is still catching up), plus small darts
+    this.nextDart -= dt
+    if (this.nextDart <= 0) {
+      this.nextDart = 0.6 + Math.random() * 1.9
+      this.dartYaw = (Math.random() - 0.5) * 0.16
+      this.dartPitch = (Math.random() - 0.5) * 0.08
+    }
+    const lead = Math.max(-0.45, Math.min(0.45, (s.lookYaw - headLook) * 0.8 + s.lookYaw * 0.12))
+    const ke = 1 - Math.exp(-28 * dt)
+    const busy = s.alive ? 1 : 0
+    this.eyeYaw += ((lead + this.dartYaw) * busy - this.eyeYaw) * ke
+    this.eyePitch += ((this.dartPitch - (want === 'effort' ? 0.05 : 0)) * busy - this.eyePitch) * ke
+    for (const e of this.eyes) {
+      this.q.setFromAxisAngle(e.y, this.eyeYaw)
+      this.q2.setFromAxisAngle(e.x, -this.eyePitch)
+      e.bone.quaternion.copy(e.rest).premultiply(this.q.multiply(this.q2))
+    }
+    // lids: narrowed by the expression, closed by a blink, following the eyes up and down a little
+    const shut = Math.max(-0.3, Math.min(1, this.cur.narrow + (1 - Math.max(0, this.cur.narrow)) * blink))
+    for (const l of this.lidsUp) {
+      this.q.setFromAxisAngle(l.x, l.close * shut - this.eyePitch * 0.5)
+      l.bone.quaternion.copy(l.rest).premultiply(this.q)
+    }
+    for (const l of this.lidsLo) {
+      this.q.setFromAxisAngle(l.x, -l.close * Math.max(0, shut) - this.eyePitch * 0.25)
+      l.bone.quaternion.copy(l.rest).premultiply(this.q)
+    }
+    for (const b of this.brows) {
+      this.q.setFromAxisAngle(b.z, b.side * this.cur.knit)
+      b.bone.quaternion.copy(b.rest).premultiply(this.q)
+      // lowered brows also come forward a little (over the brow ridge, not into it)
+      b.bone.position
+        .copy(b.pos)
+        .addScaledVector(b.y, this.cur.lift * b.scale)
+        .addScaledVector(b.z, Math.max(0, -this.cur.lift) * 0.6 * b.scale)
+    }
+  }
+}
+
+// Lid shells: per model, one cap per lid (bone-local geometry, shared by clones), skin-coloured from the
+// face texture, with a darker lash line along the edge.
+const lidCache = new Map<ElementId, THREE.BufferGeometry>()
+function lidShellGeometry(lid: THREE.Object3D): THREE.BufferGeometry {
+  const f = lid.userData.face as { kind: string; edge: number; eyeR: number; x: number[]; y: number[]; z: number[]; uv: number[]; col: number[] }
+  const X = new THREE.Vector3().fromArray(f.x)
+  const Y = new THREE.Vector3().fromArray(f.y)
+  const Z = new THREE.Vector3().fromArray(f.z)
+  const scale = 1 / (lid.parent?.getWorldScale(new THREE.Vector3()).x || 1)
+  const r = f.eyeR * 1.06 * scale
+  const up = f.kind === 'lidUp'
+  // elevation band: from the lid's edge away from the eye's middle (into the socket)
+  const e0 = f.edge
+  const e1 = up ? f.edge + 1.2 : f.edge - 0.9
+  const AZ = 1.25 // half-width around the eye (radians)
+  const NA = 14
+  const NE = 6
+  const pos: number[] = []
+  const nor: number[] = []
+  const col: number[] = []
+  const uvs: number[] = []
+  const idx: number[] = []
+  const p = new THREE.Vector3()
+  for (let j = 0; j <= NE; j++) {
+    const t = j / NE
+    const el = e0 + (e1 - e0) * t
+    const shade = t < 0.15 ? 0.35 + t * 4 : 1 // lash line: darker along the edge
+    for (let i = 0; i <= NA; i++) {
+      const az = -AZ + (2 * AZ * i) / NA
+      // the edge curves: down toward the corners for the upper lid, up for the lower
+      const e = el + (up ? -1 : 1) * 0.35 * (az / AZ) * (az / AZ) * (1 - t)
+      p.set(0, 0, 0)
+        .addScaledVector(X, Math.sin(az) * Math.cos(e))
+        .addScaledVector(Y, Math.sin(e))
+        .addScaledVector(Z, Math.cos(az) * Math.cos(e))
+      nor.push(p.x, p.y, p.z)
+      pos.push(p.x * r, p.y * r, p.z * r)
+      col.push(f.col[0] * shade, f.col[1] * shade, f.col[2] * shade)
+      uvs.push(f.uv[0], f.uv[1])
+    }
+  }
+  for (let j = 0; j < NE; j++)
+    for (let i = 0; i < NA; i++) {
+      const a = j * (NA + 1) + i
+      const b = a + NA + 1
+      idx.push(a, b, a + 1, a + 1, b, b + 1)
+    }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3))
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+  g.setIndex(idx)
+  return g
+}
+
+/** All four lid shells as one skinned mesh on the lid bones (one draw call per captain). */
+function addLidShells(root: THREE.Object3D, id: ElementId): void {
+  const lids: THREE.Bone[] = []
+  root.traverse((o) => {
+    const k = (o.userData.face as { kind?: string } | undefined)?.kind
+    if (k === 'lidUp' || k === 'lidLo') lids.push(o as THREE.Bone)
+  })
+  if (lids.length === 0) return
+  root.updateMatrixWorld(true)
+  const toRoot = root.matrixWorld.clone().invert()
+  let g = lidCache.get(id)
+  if (!g) {
+    const pos: number[] = []
+    const nor: number[] = []
+    const col: number[] = []
+    const uvs: number[] = []
+    const si: number[] = []
+    const sw: number[] = []
+    const idx: number[] = []
+    const p = new THREE.Vector3()
+    lids.forEach((lid, b) => {
+      const part = lidShellGeometry(lid)
+      const m = toRoot.clone().multiply(lid.matrixWorld)
+      const nm = new THREE.Matrix3().getNormalMatrix(m)
+      const base = pos.length / 3
+      const P = part.getAttribute('position')
+      const N = part.getAttribute('normal')
+      const Cl = part.getAttribute('color')
+      for (let i = 0; i < P.count; i++) {
+        p.fromBufferAttribute(P, i).applyMatrix4(m)
+        pos.push(p.x, p.y, p.z)
+        p.fromBufferAttribute(N, i).applyMatrix3(nm).normalize()
+        nor.push(p.x, p.y, p.z)
+        col.push(Cl.getX(i), Cl.getY(i), Cl.getZ(i))
+        uvs.push(part.getAttribute('uv').getX(i), part.getAttribute('uv').getY(i))
+        si.push(b, 0, 0, 0)
+        sw.push(1, 0, 0, 0)
+      }
+      for (const k of Array.from(part.getIndex()!.array as ArrayLike<number>)) idx.push(base + k)
+      part.dispose()
+    })
+    g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3))
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4))
+    g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4))
+    g.setIndex(idx)
+    lidCache.set(id, g)
+  }
+  // the captain's own face skin material (same texture, sheen and lighting), seen from both sides
+  let skin: THREE.Material | null = null
+  root.traverse((o) => {
+    const m = o as THREE.Mesh
+    if (m.isMesh && !skin && (m.material as THREE.Material).name?.includes('face_skin')) skin = m.material as THREE.Material
+  })
+  const mat = skin ? (skin as THREE.Material).clone() : new THREE.MeshStandardMaterial({ color: 0xc89a7c, roughness: 0.55 })
+  ;(mat as THREE.MeshStandardMaterial).vertexColors = true
+  mat.side = THREE.DoubleSide
+  mat.name = `${id}_lid`
+  const mesh = new THREE.SkinnedMesh(g, mat)
+  mesh.name = 'lid_shells'
+  mesh.frustumCulled = false
+  root.add(mesh)
+  mesh.updateMatrixWorld(true)
+  // like glTF meshes: bind at the mesh's own world matrix, bones at their current (rest) pose
+  mesh.bind(new THREE.Skeleton(lids, lids.map((l) => l.matrixWorld.clone().invert())), mesh.matrixWorld.clone())
+}
+
+// Multiplies the near-black hair texture into a dark warm brown.
+const HAIR_BROWN = [1.7, 1.2, 0.85]
+
+/** Blood under thin skin: warmer ears, cheeks and nose tip, baked into the face's vertex colours. */
+function warmFace(root: THREE.Object3D): void {
+  root.updateMatrixWorld(true)
+  const head = root.getObjectByName('Head')
+  const eye = root.getObjectByName('eye_l')
+  if (!head || !eye) return
+  const hp = head.getWorldPosition(new THREE.Vector3())
+  const ey = eye.getWorldPosition(new THREE.Vector3())
+  const v = new THREE.Vector3()
+  const bump = (x: number, c: number, w: number) => Math.max(0, 1 - Math.abs(x - c) / w)
+  root.traverse((o) => {
+    const m = o as THREE.SkinnedMesh
+    if (!m.isSkinnedMesh || !meshMat(m).includes('face_skin')) return
+    const g = m.geometry
+    const col = g.getAttribute('color') as THREE.BufferAttribute | undefined
+    if (!col || g.userData.warm) return
+    g.userData.warm = true
+    for (let i = 0; i < col.count; i++) {
+      m.getVertexPosition(i, v)
+      m.localToWorld(v)
+      const ax = Math.abs(v.x - hp.x)
+      const dy = v.y - ey.y
+      const ear = ax > 0.068 && dy > -0.05 && dy < 0.02 ? 1 : 0
+      const cheek = bump(ax, 0.045, 0.02) * bump(dy, -0.03, 0.02) * (v.z > ey.z - 0.01 ? 1 : 0)
+      const nose = bump(ax, 0, 0.012) * bump(dy, -0.04, 0.012) * (v.z > ey.z + 0.025 ? 1 : 0)
+      const k = Math.min(1, ear * 1 + cheek * 0.7 + nose * 0.6)
+      if (k <= 0) continue
+      col.setXYZ(i, col.getX(i) * (1 + 0.07 * k), col.getY(i) * (1 - 0.03 * k), col.getZ(i) * (1 - 0.05 * k))
     }
     col.needsUpdate = true
   })

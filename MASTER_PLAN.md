@@ -76,7 +76,7 @@ The four captains share the Fire Samurai design, recoloured per element: **Fire*
 - [x] **1.3 Torso, armour and cloth** (7 Dec 2026, HANDOFF "Master plan 1.3: waist guards, medallion, lacing dust"; lacquer scratches and crease grime left for the Mac texture bake)
   > Polish the breastplate, back plate, waist guards and cloth panels. Waist guards and cloth panels must swing with the hips and settle after a stop (spring bones), and must not stretch in wide stances or high kicks; split them into more hanging pieces if needed. Add fine wear: scratches on the lacquer that catch the light, dust in the lacing, darker grime in the creases. The Fire Clan medallion gets a subtle ember glow in the engraving when the captain is charging.
 
-- [ ] **1.4 Head, face, eyes and hair**
+- [x] **1.4 Head, face, eyes and hair** (done 7 Dec 2026: eyes that lead the look and dart, blinks, lid shells, moving brows, four expressions, swaying topknot tail, warmer face, dark-brown hair. Texture work (pores, stubble, oil sheen, wet eyes, iris) and a moving mouth are Mac / Forge leftovers in HANDOFF.)
   > Make the face believable up close, State of Decay 3 level. Skin with pores, oil sheen on the nose and forehead, and subsurface warmth on the ears and cheeks. Eyes with a wet highlight, a visible iris pattern, and slightly darker lids; eyes that blink every 3–6 seconds and look toward the current target. Eyebrows and a light stubble shadow. Long dark-brown hair that moves with head turns and wind (a few spring-bone strands), tied so it never covers the face in combat. Facial poses: a calm neutral, an effort grimace on heavy strikes and charging, a pained wince on being hit, and a battle shout on finishers. ASK TIM to pick between two hair ties (high topknot or low tie) with renders.
 
 - [ ] **1.5 Legs and feet**
@@ -236,6 +236,8 @@ Tick the boxes above and add the date and the HANDOFF.md entry name here when a 
 ## Decisions Tim can change
 
 (Claude adds each ASK TIM choice here: the step, what was chosen, the other options, and where their screenshots are.)
+
+- **1.4 Hair tie: kept the high topknot.** Why: it is the samurai look the captains already have, it can never fall over the face in a fight, and its tail now sways on a spring. Pictures: `docs/master-plan/1.4-face-day.jpg` (side and back views). **Other option: a low tie** (hair gathered at the nape, longer tail down the back). That means new hair in the model, so it is a Character Forge rebuild on the Mac; the game side (the `hair_tail` spring bone) finds the tie by itself and will work with either. I could not render the low tie here because the hair would need to be modelled first. To switch: say "use the low tie" in a Mac session.
 
 ## Ideas for later
 
