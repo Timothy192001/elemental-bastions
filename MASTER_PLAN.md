@@ -1,0 +1,242 @@
+# Elemental Bastions — Master Plan
+
+Owner: Tim. Written 7 December 2026.
+This file is the step-by-step plan for making Elemental Bastions look and play like a finished, premium game.
+Claude Code sessions (phone or Mac) work through it in order and tick the boxes.
+
+---
+
+## INSTRUCTIONS FOR CLAUDE CODE (read this first)
+
+**If this plan was pasted into the chat and `MASTER_PLAN.md` is not in the repo yet:** save this whole text as `MASTER_PLAN.md` in the repo root, commit it ("Add master plan") and push it before doing anything else.
+
+**Then run in AUTONOMOUS MODE:**
+- Read `CLAUDE.md`, `HANDOFF.md` and this file. Work through the unticked steps in order, one at a time, without waiting for Tim.
+- After each step: test, screenshot, commit, push, tick its box here, and add a HANDOFF.md entry. Then start the next step straight away.
+- Where a step says **ASK TIM**, do not stop: pick the option you recommend as a master game designer, build it, and record the choice and the other options under "Decisions Tim can change" at the bottom of this file.
+- Use your own design judgement to fill gaps and improve on any step, as long as the Rules for every step and the performance budgets are kept.
+- Only stop if something is broken that you cannot fix after three different attempts, or if the work would need money, an account, a password or a deploy. Then write in HANDOFF.md exactly where you stopped and why.
+- When the session is about to end or you run low on room, push everything, write a "Where I stopped" note at the top of HANDOFF.md, and tell Tim to say **"continue the master plan"** to carry on in a new session.
+
+**Later sessions:** Tim only needs to say: `Continue the master plan.`
+
+Tim may attach his own screenshots of the reference trailers when a graphics step starts (Phase 1 and Phase 3). Use them to judge the look; never add them to the repo.
+
+---
+
+## The look (art direction for every step)
+
+**Goal:** Ghost of Tsushima's beauty and atmosphere + State of Decay 3's close-up realism, running smoothly on a phone.
+
+References (Claude cannot watch video; this is what to aim for):
+- **Ghost of Tsushima** (launch trailer, youtube.com/watch?v=Vt-8RG1jxzg): wind-blown golden grass and autumn trees that move in waves, golden-hour light, soft mist and depth haze, floating leaves and petals, strong readable silhouettes, cinematic colour grading, weighty and precise swordplay, wind as a guide.
+- **State of Decay 3** (2026 Xbox showcase gameplay trailer): grounded, photo-real detail up close. Realistic skin with pores and sheen, worn scratched materials, dirt and grime in the creases, believable faces and eyes, natural body weight in every movement, moody realistic light and shadow.
+
+Rules of the look:
+1. **Real materials first.** Every surface reads as what it is: lacquer is glossy with a clear coat, gold is worn at the edges, leather creases, cloth has weave, skin has pores and subsurface warmth, stone is cold and rough.
+2. **Wear tells a story.** Chips, scratches, dust, ash, mud and water marks, strongest on edges and lower parts.
+3. **Light is the hero.** Golden-hour sun, soft sky light, warm bounce from the ground, long shadows, atmospheric haze that turns distant things blue-grey.
+4. **Motion has weight.** Hips lead, arms follow, feet plant, cloth and hair lag behind, nothing snaps.
+5. **Elements look physical, not cartoon.** Fire burns, water splashes and wets, earth breaks and dusts, air moves the world around it.
+6. **Phone budget is a hard limit.** See the budgets below.
+
+### Performance budgets (never break these)
+- Target **60 fps on a mid-range phone at Medium**, never below 30 in a full 12-fighter fight.
+- Per captain: **≤ 16 draw calls**, **≤ 40k triangles** (LOD 1 ≤ 15k, LOD 2 ≤ 5k), textures **≤ 2048** (1024 on phone).
+- Particles: **≤ 400 live per element effect**, **≤ 2,500 on screen** (Medium), half that on Low.
+- Each new feature has a Low / Medium / High setting and is tied to the existing quality setting in `settings.ts` / `perf.ts`.
+- Measure a busy fight **before and after** each step and write both numbers into HANDOFF.md.
+
+---
+
+## Rules for every step
+
+1. Read `CLAUDE.md` and `HANDOFF.md` first. Build on what is already there; never throw away working systems.
+2. **One small, testable step at a time.** A step is done only when: type check passes, `npm test` passes, the game runs with no console errors, and you have before / after screenshots.
+3. After each step: commit with a clear message, push, tick the box here, and add a dated entry to HANDOFF.md (what changed, numbers, what to tune next).
+4. **Big choices** (marked ASK TIM): in autonomous mode, choose the option you recommend, build it, and log it under "Decisions Tim can change" with pictures of the other options, so Tim can swap later.
+5. Explain everything in plain English. Tim is not a coder.
+6. **Do not deploy.** Jarvis deploys to Netlify when Tim says a step is ready.
+7. Never commit secrets (`.env`, `.netlify`, keys, tokens) or trailer screenshots.
+8. Only use free assets with licences that allow this (CC0 preferred: Poly Haven, Quaternius, ambientCG, Kenney, freesound CC0). Record each one in `public/LICENSE.txt` or next to the asset. No Adobe / Mixamo.
+9. **Character model note:** the captain models are built by the separate `character-forge` repo, which uses the Quaternius "Universal Base Characters" pack in Tim's Downloads (not on GitHub). If a character step needs a model rebuild and those files are not available in this session, do the code / shader / material parts here and write exactly what still needs rebuilding on the Mac into HANDOFF.md.
+
+---
+
+## Phase 1 — Characters (part by part)
+
+The four captains share the Fire Samurai design, recoloured per element: **Fire** deep crimson + charcoal + antique gold, **Earth** moss / jade green + bronze, **Air** white / pale silver + pale gold, **Water** deep indigo / sea blue + silver. Keep the existing skeleton, animations and weapon grip. Each step: render the part close up from front, side and back, in daylight and at dusk, before and after.
+
+- [ ] **1.1 Hands and fingers**
+  > Make the hands look real at close range. Bare fingers with natural knuckle creases, tendons on the back of the hand, short clean nails with a pale moon and slight gloss, skin with pores, warm subsurface tint at the fingertips and palm, and slightly darker skin on the knuckles. Gauntlet armour on the back of the hand and wrist: lacquer plates with worn gold edges and leather straps that crease. The fingers must curl fully around the katana grip with no gaps or clipping, and relax into a natural half-curl when idle. Add a fist pose for punches and an open-palm pose for palm strikes and bending casts. Check the hands in all 13 kata clips and the 4-hit combos.
+
+- [ ] **1.2 Arms and shoulders**
+  > Arms must deform like real muscle. The deltoid rounds the shoulder, the biceps bunches when the elbow bends, the forearm twists without candy-wrapper pinching (add twist correction if needed), and the elbow keeps its point. Sleeve cloth folds at the inside of the elbow. Sode shoulder guards hang and swing slightly behind the arm's motion (simple spring bones, no physics engine). Check full overhead swings, the spin finisher and a T-pose for stretching or clipping, and fix any armour poking through.
+
+- [ ] **1.3 Torso, armour and cloth**
+  > Polish the breastplate, back plate, waist guards and cloth panels. Waist guards and cloth panels must swing with the hips and settle after a stop (spring bones), and must not stretch in wide stances or high kicks; split them into more hanging pieces if needed. Add fine wear: scratches on the lacquer that catch the light, dust in the lacing, darker grime in the creases. The Fire Clan medallion gets a subtle ember glow in the engraving when the captain is charging.
+
+- [ ] **1.4 Head, face, eyes and hair**
+  > Make the face believable up close, State of Decay 3 level. Skin with pores, oil sheen on the nose and forehead, and subsurface warmth on the ears and cheeks. Eyes with a wet highlight, a visible iris pattern, and slightly darker lids; eyes that blink every 3–6 seconds and look toward the current target. Eyebrows and a light stubble shadow. Long dark-brown hair that moves with head turns and wind (a few spring-bone strands), tied so it never covers the face in combat. Facial poses: a calm neutral, an effort grimace on heavy strikes and charging, a pained wince on being hit, and a battle shout on finishers. ASK TIM to pick between two hair ties (high topknot or low tie) with renders.
+
+- [ ] **1.5 Legs and feet**
+  > Legs and feet must look planted and powerful. The hakama cloth folds at the knee and swings with each step, and the knee guards stay on the knee in deep stances. The boot soles sit flat on the ground with no floating and no sinking (check slopes with the existing foot IK). The ankle flexes without the boot collapsing. Check horse stance, kicks, landing and the dodge roll.
+
+- [ ] **1.6 Materials and the four element looks**
+  > Finish all four captains. Each element keeps the same armour design with its own colours (above) and its own small details: **Fire** ember-orange enamel in the engraved flames and ash on the lower armour; **Earth** jade inlay, dried mud on the boots and stone dust in the creases; **Air** pale silver trims, clean cloth and a light blue-white sheen; **Water** silver and mother-of-pearl inlay, and damp darkening on the hakama hem. Same lighting test for all four, side by side in one screenshot.
+
+- [ ] **1.7 Character LODs and phone check**
+  > Make 3 levels of detail for each captain and soldier (full / 15k / 5k triangles), swapping by distance with no visible pop (fade or dither). Check the budgets at the top of this file. Measure the 12-captain bench before and after.
+
+---
+
+## Phase 2 — Movement (smooth, realistic, karate)
+
+Feel: grounded karate — low centre of weight, hips drive every move, feet grip the ground, clean stops. In flight: almost flying, Avatar-style bending, with every element moving differently. Each step: record a short clip (GIF or frames) of before and after.
+
+- [ ] **2.1 Walk, run and sprint**
+  > Make locomotion smooth and weighty. Blend walk → run → sprint by speed, with no foot sliding (match the step length to the speed). Lean into acceleration and turns (body tilt up to about 8°), let the head stabilise while the body moves, and add a slight bob that matches each footstep. Stride gets longer and arms pump harder at sprint.
+
+- [ ] **2.2 Starts, stops and turns**
+  > Add a start (a lean-in and push-off step), a stop (a plant step with the body settling forward then back), and a plant-and-pivot for a 180° turn, done procedurally since there are no clips. Turning in place shuffles the feet instead of spinning on the spot. Nothing should slide or snap.
+
+- [ ] **2.3 Idle and fighting stance**
+  > Idle is a living kamae stance: breathing (chest and shoulders rise), a weight shift between feet every few seconds, the sword tip drifting slightly, and an occasional glance around. Out of combat for 8 seconds or more, relax into a lower guard. Re-enter the stance fast when an enemy comes within 15 m.
+
+- [ ] **2.4 Jump, double jump and landing**
+  > The jump crouches for 0.08 s, then pushes off from the legs with the arms swinging up. The double jump is a tucked flip or a twist, chosen per element (ASK TIM with 2 options). Landing scales with fall height: a soft knee bend, a hard crouch with dust, or a roll for big falls. Landing in grass bends the grass; landing in water splashes.
+
+- [ ] **2.5 Dodge, dash and roll**
+  > The dodge reads as a martial-arts evade: a short low sidestep for quick taps and a full roll for held or long dodges. Show a brief element trail on the dodge (Fire embers, Water spray, Earth dust, Air wind streak). Keep the existing invulnerable window. The camera must not whip around.
+
+- [ ] **2.6 Block and parry feel**
+  > Block: a tight guard with the blade angled, the body squared, and a small skid back on each hit. Parry: a sharp deflection where the blade flicks the enemy weapon aside, a bright spark burst, a 0.06 s hit-stop and the attacker stumbling. Make a perfect parry feel amazing to land.
+
+- [ ] **2.7 Element flight (bend-flight)**
+  > Make flight look and feel like Avatar bending. **Fire:** jet propulsion from the palms and feet, a roaring flame core, heat haze, embers falling below, and the body tilting forward into the thrust. **Air:** a glider pose with arms wide and robes streaming; the grass below parts in a moving wave and leaves are carried in the wake. **Water:** standing on a spinning water spout, spray around the column, droplets falling and rain-like splashes on the ground below. **Earth:** launched by a stone pillar bursting up, then surfing a floating rock slab with pebbles crumbling off its underside and a dust trail. Add bank turns, a smooth takeoff and a smooth drop-out. Keep the flight meter rules in `move.ts`.
+
+- [ ] **2.8 Camera feel**
+  > A third-person camera that frames the action like a film: a small lag behind the player, slight zoom-out at sprint and in flight, a gentle shoulder offset, a shake only on big hits (scaled down when Reduce Motion is on), and auto-framing of the target in fights. Never clip into terrain or walls.
+
+---
+
+## Phase 3 — Map, graphics and lighting
+
+Each step: screenshots from the same 5 camera spots before and after (a wide shot of the whole field, a close-up of a captain in grass, a base gate, a forest edge, and the lava or ice area).
+
+- [ ] **3.1 Sky, sun and time of day**
+  > Golden-hour sky with a physically based sun and sky (warm low sun, blue-to-amber gradient, soft clouds). Use a sky-made environment map so the armour reflects the sky. Shadows: soft-edged, long and warm. ASK TIM to pick a default time of day (late afternoon gold, dawn mist or overcast dusk) with 3 screenshots.
+
+- [ ] **3.2 Atmosphere, fog and colour grading**
+  > Add height fog that pools in valleys, distance haze that turns far hills blue-grey, sun shafts through the trees (Medium and up), and a cinematic colour grade (warm highlights, cool shadows, gentle contrast). Add ambient occlusion so objects sit in the world (n8ao or equivalent). Add a "Cinematic" toggle in settings for a film-grain and letterbox look.
+
+- [ ] **3.3 Grass, trees and wind**
+  > Ghost of Tsushima wind. Grass moves in big rolling waves driven by one world wind direction, with gusts travelling across the field, and the player bends grass when walking through it. Maple leaves and pine needles flutter, falling leaves drift across the screen, and petals blow from flowering trees near the bases. Tie plant counts to Low / Medium / High.
+
+- [ ] **3.4 Ground detail**
+  > The ground up close must look photo-real: blend grass, dirt, rock and mud by slope and wetness; add footprint and drag decals from fights that fade after 20 s; add small stones and twigs near the camera. Fix any softness from the low-resolution ground canvas.
+
+- [ ] **3.5 The four bases**
+  > Each bastion reflects its element in its stone, colours and props. **Fire:** dark basalt walls, glowing lava channels, braziers, and banners with embers. **Earth:** massive mossy granite, terraces, and bamboo and pine. **Air:** pale stone on high ground, wind chimes, prayer flags snapping in the wind, and a tall pagoda. **Water:** a moat and lagoon, wet stone, waterfalls, and lanterns reflected in the water. Keep collision and gameplay layouts the same unless Tim approves a change.
+
+- [ ] **3.6 Water, lava and ice surfaces**
+  > Water: reflective with a fresnel edge, depth colour, foam at the shores, ripples from fighters and hits, and refraction where it is shallow. Lava: a dark crust cracking over a glowing core, heat haze above, and drifting embers. Ice: translucent blue with white frost edges, sharp specular highlights, and cracks.
+
+- [ ] **3.7 Weather (optional)**
+  > Add rain (wet materials, puddle reflections, splashes, darker sky), wind gusts and falling ash near the Fire base. Weather is a match setting (Clear / Rain / Random). ASK TIM before starting.
+
+---
+
+## Phase 4 — Sound (pitch, frequency, volume)
+
+Mix rules: dialogue and UI on top, hits and parries next, then bending, then footsteps and ambience. Nothing clips. Pitch varies ±5% on repeated sounds so they never repeat exactly. Sounds are 3D (louder when near, muffled when behind walls).
+
+- [ ] **4.1 Mixer and settings**
+  > Set up sound groups (Master, Music, Effects, Ambience, Voice) with sliders in settings, a limiter on the master so loud fights never distort, ducking (music and ambience drop about 4 dB during big hits and finishers), and distance falloff with a low-pass filter for far sounds.
+
+- [ ] **4.2 Footsteps, cloth and armour**
+  > Footsteps by surface (grass, dirt, stone, wood, water and lava rock) and by speed (walk, run, sprint, land). Add armour rattle and cloth swish on movement, louder on rolls and landings.
+
+- [ ] **4.3 Sword and combat**
+  > Sword draw ring, whooshes whose pitch rises with swing speed, flesh and armour hits (different for blocked, parried and clean hits), a bright metallic parry ring with a short reverb tail, and a heavy low thud for finishers. Hit-stop and sound land on the same frame.
+
+- [ ] **4.4 Element sounds**
+  > **Fire:** an ignition whoomp, a crackling flame body, a roaring jet for flight, a sizzle on water, and a deep boom for the meteor. **Water:** a rushing pull, a splash that scales with size, a high pressure hiss for the jet, a crashing tidal wave, and an ice crack-and-shatter for the spear. **Earth:** a deep stone groan as rock tears from the ground, a heavy grind for the rolling boulder, crumbling debris, and a sub-bass impact. **Air:** a whoosh with pitch rising for wind blades, a pressure thump for blasts, a whistle for gliding, and leaves rustling in the wake.
+
+- [ ] **4.5 Ambience and music**
+  > Ambience layers per area: wind in the grass, birds, cicadas, the creek and lagoon, lava bubbling, and banner flaps. Music stays calm while exploring and builds into drums and shakuhachi in fights, reacting to the match state (winning, losing, last core). ASK TIM to approve the music direction with 2 short samples.
+
+---
+
+## Phase 5 — Strategy and gameplay
+
+- [ ] **5.1 Bot brains**
+  > Bots fight like players: they block and parry (with a reaction time set by difficulty), dodge bending shots, use combos and bends, fly (bots do not fly yet), retreat to heal, and focus on the weakest core or post. Difficulty levels Recruit / Samurai / Shogun change the reaction time and decision quality, not damage numbers.
+
+- [ ] **5.2 Conquest finish (Stage 2b)**
+  > Finish Conquest as already planned in HANDOFF.md: posts, tickets, owned doorstep posts, respawn at owned posts, the ticket HUD and post visuals.
+
+- [ ] **5.3 Troops, towers and bases**
+  > Make troops march in formations, flank and hold posts. Towers fire element shots with telegraphs (a glow or wind-up before firing) so players can dodge. The base core is defended by its element's tower types.
+
+- [ ] **5.4 Classes**
+  > Add Battlefront-style classes as planned (soldier, heavy, scout, officer), each with its own role, scaled to the game's units. ASK TIM to approve the class list and numbers.
+
+- [ ] **5.5 Match flow**
+  > A countdown before the match, per-mode victory and defeat screens with stats, Play again, a pause menu, and the complete settings (the 7 Modes & Settings stages in HANDOFF.md).
+
+- [ ] **5.6 Online and offline**
+  > Offline vs bots works with no internet. Plan online play (who hosts, how fights sync). ASK TIM before building anything online.
+
+---
+
+## Phase 6 — Attacks and moves (the full move list)
+
+Every move needs, in this order: an animation with anticipation → strike → follow-through → recovery; a hitbox that matches what you see; sound (Phase 4); realistic effects; hit reactions on the target; and a balance check (keep the combo damage-per-second test passing). Each step below covers one element, done as one step per element.
+
+### Realistic element effects (use for every move)
+- **Fire:** layered flame — a white-yellow core, an orange body and dark-red tips that break into grey smoke; heat-haze distortion; embers with gravity and drift; a real light that flickers onto nearby armour and ground; sparks on impact; scorch marks that fade after 8 s; grass catches small flames briefly.
+- **Water:** clear blue-green water with a bright fresnel edge and white foam where it moves fastest; fine spray and mist; droplets that fall and splash; the ground darkens where it lands (a wet decal fading over 10 s); targets drip after being hit. **Ice:** translucent with white frost edges; shatters into shards that tumble and glint.
+- **Earth:** real rock chunks with scanned rock textures, torn out of the actual ground leaving a crater decal; brown-grey dust clouds that roll and settle; pebbles that bounce; ground cracks; heavy camera shake scaled by distance.
+- **Air:** mostly invisible — shown through what it moves: distortion ripples, dust and leaves swept along, grass flattened in a moving wave, cloth and hair blown, and faint white streak lines on the fastest moves only.
+
+### Move list (keep the current controls: tap Strike = combo; hold Strike to charge, release to bend, with the held direction choosing the move as in `bend.ts`; E / right-click = Art; hold Jump in the air = flight)
+
+- [ ] **6.1 Fire — quick, aggressive, lunging**
+  > 1. **Combo 1, diagonal cut:** a fast lunge with the blade leaving a thin ember trail. 2. **Combo 2, reverse diagonal:** the hips snap back and the blade sparks at the edge. 3. **Combo 3, long thrust:** a forward step with the blade glowing orange on the tip. 4. **Finisher, full spin:** a 360° cut releasing a ring of flame at waist height that scorches the grass. **Bends:** **Fireball:** a punch that throws a roaring fireball with heat haze and a smoke trail, exploding with a light flash, embers and a scorch mark. **Fan of 3:** a sweeping arm that sends three smaller fire bolts in a fan. **Ring of flame:** a stomp and both fists down, a flame ring rolling outward along the ground. **Meteor (air):** a dive with a burning fist, the impact crater glowing, a shockwave of embers. **Flight:** jets (Phase 2.7). **Hit reaction:** the target's armour glows hot for a moment and they flinch back from the heat.
+
+- [ ] **6.2 Water — curved, flowing**
+  > 1. **Combo 1, horizontal:** a flowing cut with a thin water ribbon following the blade. 2. **Combo 2, backhand:** the body turns through, the ribbon curling. 3. **Combo 3, crescent overhead:** a high arc with droplets flung off the blade. 4. **Finisher, low sweep:** a 130° sweep sending a low wave along the ground that slows targets, with wet ground left behind. **Bends:** **Water blast:** water pulled from the ground or air into a sphere and pushed out, splashing hard with spray and a wet decal. **Piercing jet:** a thin high-pressure jet with mist and a hiss, cutting a wet line along the ground. **Tidal wave:** both arms lift a curling wave that rolls forward, foaming at the crest and leaving everything wet. **Ice spear (air):** water freezes mid-air into a spear that shatters into shards on impact. **Flight:** water spout (Phase 2.7). **Hit reaction:** the target is soaked (dripping, darker cloth) and slowed, with frost on armour edges when hit by ice.
+
+- [ ] **6.3 Earth — slow, heavy, wide**
+  > 1. **Combo 1, overhead chop:** a slow, heavy swing that cracks the ground on contact. 2. **Combo 2, wide horizontal:** a full-body swing with dust kicked up. 3. **Combo 3, rising cut:** an upward cut that flicks pebbles into the air. 4. **Finisher, ground slam:** both hands bring the sword down; a ring of rock spikes bursts up around the player, with a big dust cloud and camera shake. **Bends:** **Rock throw:** a stomp tears a boulder from the ground (leaving a crater) and a punch throws it, breaking into chunks on impact. **Rolling boulder:** a forward push sends a boulder rolling, crushing grass and bouncing over hills. **Stone wall:** both fists up raise a wall that rises in segments with dust and stays for its time, then crumbles. **Rock drop (air):** a dive hammering rocks down, with a crater and debris. **Flight:** pillar launch + rock slab surf (Phase 2.7). **Hit reaction:** a heavy stagger, dust bursting off the target, a knockback skid with drag marks.
+
+- [ ] **6.4 Air — fastest, lightest**
+  > 1. **Combo 1, quick cut:** almost no wind-up, a faint wind streak along the blade. 2. **Combo 2, quick cut back:** an instant return with a puff of grass and dust. 3. **Combo 3, lunging thrust:** a long dash forward with a wind trail. 4. **Finisher, rising cut:** launches the player about 1 m up in a spiral of leaves; the player keeps the double jump and air dash. **Bends:** **Air blast:** an open palm pushes a ball of pressure that ripples the air, flattens grass and knocks back. **Wind blade:** a slicing arm throws a crescent of compressed air, shown by distortion and cut grass along its path. **Escape gust:** a burst behind the player with a dust ring, launching them away. **Air slam (air):** a dive with a shockwave ring that flattens the grass in a circle. **Flight:** glider (Phase 2.7). **Hit reaction:** the target is knocked off balance, cloth and hair whipping, and lifted slightly off the ground on strong hits.
+
+- [ ] **6.5 Arts (E / right-click) and ultimates**
+  > Review each element's existing Art and make it a showpiece with realistic effects, a 1-second cinematic camera moment the first time each match (skippable), and clear counterplay. ASK TIM whether to add a separate ultimate move per element; if yes, propose one each with sketches.
+
+- [ ] **6.6 Hit reactions and finishers polish**
+  > Directional hit reactions (from the front, back, left and right), knockdowns with a get-up, a blocked-hit recoil, and a brief slow-motion close-up on the last-core kill or the match-winning blow (respecting Reduce Motion).
+
+---
+
+## Done log
+
+Tick the boxes above and add the date and the HANDOFF.md entry name here when a phase is finished.
+
+- Phase 1:
+- Phase 2:
+- Phase 3:
+- Phase 4:
+- Phase 5:
+- Phase 6:
+
+## Decisions Tim can change
+
+(Claude adds each ASK TIM choice here: the step, what was chosen, the other options, and where their screenshots are.)
+
+## Ideas for later
+
+(Tim or Claude add new features here. When the six phases are done, turn these into Phase 7 steps in the same format and keep going.)
