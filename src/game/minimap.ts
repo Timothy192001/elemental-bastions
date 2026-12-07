@@ -112,6 +112,8 @@ export class Minimap {
   private readonly context: CanvasRenderingContext2D
   private readonly colors: Record<ElementId, string>
   private readonly playerFaction: ElementId
+  /** Allied bastions (team modes): drawn like the player's own soldiers. */
+  private allies = new Set<ElementId>()
   private readonly rotateWithCamera: boolean
   private readonly onResize: () => void
 
@@ -130,6 +132,11 @@ export class Minimap {
   private projectedX = 0
   private projectedY = 0
   private projectedClamped = false
+
+  /** Bastions on the player's side (empty in a free-for-all). */
+  setAllies(factions: readonly ElementId[]): void {
+    this.allies = new Set(factions)
+  }
 
   constructor(parent: HTMLElement, opts: MinimapOptions) {
     acquireStyle()
@@ -227,7 +234,7 @@ export class Minimap {
       if (this.projectedClamped) continue
       const x = center + this.projectedX
       const y = center + this.projectedY
-      const ally = unit.faction === this.playerFaction
+      const ally = unit.faction === this.playerFaction || this.allies.has(unit.faction)
       ctx.beginPath()
       ctx.arc(x, y, ally ? 2.2 : 1.5, 0, Math.PI * 2)
       ctx.fillStyle = this.colors[unit.faction]

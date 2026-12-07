@@ -1,0 +1,176 @@
+// Pre-match setup panel on the menu: after a bastion is picked, choose the mode, the team setup
+// and (in 2 v 2) the allied bastion, then Start or go Back. DOM only; the rules (which setups a
+// mode allows, who can be an ally) come from modes.ts. CSS prefix `ebq-`.
+
+import { ELEMENTS, type ElementId } from './elements.ts'
+import {
+  MODES,
+  MODE_ORDER,
+  TEAM_ORDER,
+  TEAM_SETUPS,
+  getMode,
+  neighbours,
+  normalizeSetup,
+  type MatchSetup,
+  type TeamSetup,
+} from './modes.ts'
+
+/** Modes shown in the picker that are not playable yet. */
+const COMING: { name: string; note: string }[] = [{ name: 'Conquest', note: 'Coming next' }]
+
+export interface SetupPanelOptions {
+  /** Swatch colour per bastion (CSS). */
+  colors: Record<ElementId, string>
+  onStart: (id: ElementId, setup: MatchSetup) => void
+  onBack: () => void
+}
+
+export class SetupPanel {
+  readonly root: HTMLElement
+  private id: ElementId = 'earth'
+  private setup: MatchSetup = normalizeSetup(null, 'earth')
+  private readonly title: HTMLElement
+  private readonly modeRow: HTMLElement
+  private readonly teamRow: HTMLElement
+  private readonly allyWrap: HTMLElement
+  private readonly allyRow: HTMLElement
+  private readonly blurb: HTMLElement
+  private readonly startBtn: HTMLButtonElement
+  private readonly onKey = (e: KeyboardEvent) => this.key(e)
+
+  constructor(parent: HTMLElement, private readonly opts: SetupPanelOptions) {
+    this.root = document.createElement('section')
+    this.root.className = 'ebq-setup'
+    this.root.hidden = true
+    this.root.setAttribute('aria-label', 'Match setup')
+    this.root.innerHTML = `
+      <p class="ebq-for"><span class="ebq-mark"></span><span class="ebq-title"></span></p>
+      <p class="ebq-label">Mode</p>
+      <div class="ebq-row" role="radiogroup" aria-label="Mode" data-row="mode"></div>
+      <p class="ebq-label">Teams</p>
+      <div class="ebq-row" role="radiogroup" aria-label="Teams" data-row="teams"></div>
+      <div class="ebq-ally">
+        <p class="ebq-label">Your ally</p>
+        <div class="ebq-row" role="radiogroup" aria-label="Ally" data-row="ally"></div>
+      </div>
+      <p class="ebq-blurb"></p>
+      <div class="ebq-actions">
+        <button type="button" class="ebq-back">Back</button>
+        <button type="button" class="ebq-start">Start match</button>
+      </div>`
+    this.title = this.root.querySelector('.ebq-title') as HTMLElement
+    this.modeRow = this.root.querySelector('[data-row="mode"]') as HTMLElement
+    this.teamRow = this.root.querySelector('[data-row="teams"]') as HTMLElement
+    this.allyWrap = this.root.querySelector('.ebq-ally') as HTMLElement
+    this.allyRow = this.root.querySelector('[data-row="ally"]') as HTMLElement
+    this.blurb = this.root.querySelector('.ebq-blurb') as HTMLElement
+    this.startBtn = this.root.querySelector('.ebq-start') as HTMLButtonElement
+    this.startBtn.addEventListener('click', () => this.start())
+    ;(this.root.querySelector('.ebq-back') as HTMLButtonElement).addEventListener('click', () => this.back())
+    parent.append(this.root)
+  }
+
+  get isOpen(): boolean {
+    return !this.root.hidden
+  }
+
+  /** Show the panel for bastion `id`, starting from the last choices. */
+  open(id: ElementId, last: unknown): void {
+    this.id = id
+    this.setup = normalizeSetup(last, id)
+    this.root.style.setProperty('--c', this.opts.colors[id])
+    this.title.textContent = `${ELEMENTS[id].bastion} · ${ELEMENTS[id].name}`
+    this.render()
+    if (!this.isOpen) {
+      this.root.hidden = false
+      document.addEventListener('keydown', this.onKey)
+    }
+    this.startBtn.focus({ preventScroll: true })
+  }
+
+  close(): void {
+    if (!this.isOpen) return
+    this.root.hidden = true
+    document.removeEventListener('keydown', this.onKey)
+  }
+
+  private start(): void {
+    const setup = { ...this.setup }
+    this.close()
+    this.opts.onStart(this.id, setup)
+  }
+
+  private back(): void {
+    this.close()
+    this.opts.onBack()
+  }
+
+  private key(e: KeyboardEvent): void {
+    if (!this.isOpen) return
+    // Ignore keys meant for another overlay (settings, help, trophies) or typed into a field.
+    const active = document.activeElement
+    if (active && active !== document.body && !this.root.contains(active)) return
+    if (e.key === 'Escape' || e.key === 'Backspace') {
+      e.preventDefault()
+      this.back()
+    } else if (e.key === 'Enter' && !(active instanceof HTMLButtonElement && this.root.contains(active))) {
+      e.preventDefault()
+      this.start()
+    }
+  }
+
+  private pick(change: Partial<MatchSetup>): void {
+    const focusKey = (document.activeElement as HTMLElement | null)?.dataset?.key
+    this.setup = normalizeSetup({ ...this.setup, ...change }, this.id)
+    this.render()
+    // Keep keyboard focus on the option that was just chosen.
+    if (focusKey) this.root.querySelector<HTMLElement>(`[data-key="${focusKey}"]`)?.focus({ preventScroll: true })
+  }
+
+  private render(): void {
+    const mode = getMode(this.setup.mode)
+    this.modeRow.replaceChildren(
+      ...MODE_ORDER.map((m) =>
+        this.option(`mode:${m}`, MODES[m].name, null, m === this.setup.mode, () => this.pick({ mode: m })),
+      ),
+      ...COMING.map((c) => {
+        const b = this.option(`soon:${c.name}`, c.name, c.note, false, () => undefined)
+        b.disabled = true
+        return b
+      }),
+    )
+    this.teamRow.replaceChildren(
+      ...TEAM_ORDER.filter((t) => mode.teams.includes(t)).map((t: TeamSetup) =>
+        this.option(`teams:${t}`, TEAM_SETUPS[t].name, null, t === this.setup.teams, () => this.pick({ teams: t })),
+      ),
+    )
+    const duo = this.setup.teams === 'duo'
+    this.allyWrap.hidden = !duo
+    if (duo) {
+      this.allyRow.replaceChildren(
+        ...neighbours(this.id).map((a) => {
+          const b = this.option(`ally:${a}`, ELEMENTS[a].bastion, ELEMENTS[a].name, a === this.setup.ally, () =>
+            this.pick({ ally: a }),
+          )
+          b.style.setProperty('--a', this.opts.colors[a])
+          b.classList.add('ebq-swatched')
+          return b
+        }),
+      )
+    }
+    this.blurb.textContent = `${mode.blurb} ${TEAM_SETUPS[this.setup.teams].blurb}`
+  }
+
+  private option(key: string, label: string, note: string | null, on: boolean, act: () => void): HTMLButtonElement {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.className = 'ebq-opt'
+    b.dataset.key = key
+    b.setAttribute('role', 'radio')
+    b.setAttribute('aria-checked', String(on))
+    b.classList.toggle('on', on)
+    b.innerHTML = `<span>${label}</span>${note ? `<small>${note}</small>` : ''}`
+    b.addEventListener('click', act)
+    return b
+  }
+}

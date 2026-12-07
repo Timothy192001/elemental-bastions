@@ -96,16 +96,22 @@ import {
 import {
   DEFAULT_MODE,
   MODES,
+  bastionOut,
   canReinforce,
   canRespawn,
+  enemyBastion,
+  freshView,
   getMode,
+  hostile,
   modeStatus,
+  normalizeSetup,
   objectiveLine,
   reinforceEvery,
+  type MatchSetup,
   type MatchView,
   type ModeDef,
-  type ModeId,
 } from './modes.ts'
+import { SetupPanel } from './setup-panel.ts'
 import { GUARD, dropGuard, makeGuard, resetGuard, resolveGuard, stepGuard, type GuardState } from './guard.ts'
 import {
   cameraPull,
@@ -116,7 +122,6 @@ import {
   placementIssue,
   resist,
   resolveCircle,
-  rivalTarget,
   separatePairs,
   slideVelocity,
   smoothstep,
@@ -372,7 +377,12 @@ export class Game {
   private element: ElementId = 'earth'
   /** The mode being played (modes.ts). */
   private mode: ModeDef = MODES[DEFAULT_MODE]
-  private view: MatchView = { player: 'earth', cores: {} as MatchView['cores'] } // filled by matchView()
+  private setupPanel: SetupPanel | null = null
+  private setupFor: ElementId = 'earth'
+  /** What the player picked before the match (mode, teams, ally); remembered in `eb_match`. */
+  private setup: MatchSetup = normalizeSetup(loadMatchSetup(), 'earth')
+  /** The match as modes.ts sees it; `cores` is `coreState`, `fielded` is recounted each tick. */
+  private view: MatchView = freshView(MODES[DEFAULT_MODE], this.setup, 'earth')
   private ore = STAT.oreStart
   private matchTime = 0
   private introT = 0
@@ -651,10 +661,23 @@ export class Game {
       btn.type = 'button'
       btn.className = 'choice'
       btn.style.setProperty('--c', hexCss(def.armor))
+      btn.dataset.faction = id
       btn.innerHTML = `<span class="mark"></span><span class="en">${def.name}</span><strong>${def.bastion}</strong><em>${def.blurb}</em>`
-      btn.addEventListener('click', () => this.start(id))
+      btn.addEventListener('click', () => this.openSetup(id))
       choices.append(btn)
     }
+    const swatches = Object.fromEntries(ORDER.map((o) => [o, hexCss(ELEMENTS[o].armor)])) as Record<ElementId, string>
+    this.setupPanel = new SetupPanel(choices.parentElement as HTMLElement, {
+      colors: swatches,
+      onStart: (id, setup) => {
+        this.menu.classList.remove('ebq-open')
+        this.start(id, setup)
+      },
+      onBack: () => {
+        this.menu.classList.remove('ebq-open')
+        document.querySelector<HTMLButtonElement>(`#choices .choice[data-faction="${this.setupFor}"]`)?.focus({ preventScroll: true })
+      },
+    })
     const statsBtn = document.createElement('button')
     statsBtn.type = 'button'
     statsBtn.id = 'btn-stats'
@@ -683,7 +706,7 @@ export class Game {
     })
     el<HTMLButtonElement>('rematch').addEventListener('click', () => {
       this.phase = 'ended'
-      this.start(this.element, this.mode.id)
+      this.start(this.element, this.setup)
     })
     el<HTMLButtonElement>('rechoose').addEventListener('click', () => this.showMenu())
     window.addEventListener('keydown', (e) => {
@@ -695,7 +718,7 @@ export class Game {
         Digit4: 'water',
       }
       const id = map[e.code]
-      if (id) this.start(id)
+      if (id) this.openSetup(id)
     })
     el('btn-summon').innerHTML = `Summon <b>${COST.summon}</b>`
     const wallBtn = document.querySelector<HTMLButtonElement>('[data-arm="wall"]')
@@ -855,13 +878,18 @@ export class Game {
     })
   }
 
-  start(id: ElementId, modeId: ModeId = this.mode.id): void {
+  start(id: ElementId, setup: unknown = this.setup): void {
     if (this.phase === 'play' || this.phase === 'intro' || this.phase === 'ending') return
     this.element = id
-    this.mode = getMode(modeId)
+    this.setup = normalizeSetup(setup, id)
+    saveMatchSetup(this.setup)
+    this.mode = getMode(this.setup.mode)
     this.clearDynamics()
     this.resetCores()
     this.ensureStarters()
+    this.view = freshView(this.mode, this.setup, id)
+    this.view.cores = this.coreState
+    this.hitCounts = { enemy: 0, allied: 0 }
     this.refreshGhosts()
     this.ore = STAT.oreStart
     this.matchTime = 0
@@ -873,6 +901,7 @@ export class Game {
       this.minimap = new Minimap(el('hud'), { playerFaction: id, colors: this.accents, range: 70 })
       this.minimapFaction = id
     }
+    this.minimap.setAllies(ORDER.filter((o) => o !== id && !this.foe(o, id)))
     this.minimap.setVisible(false)
     this.radarShown = false
     this.attackers = new Map()
@@ -924,7 +953,18 @@ export class Game {
     if (touch) enterPlayMode()
   }
 
+  /** After a bastion is picked on the menu: choose mode, teams and ally before the match. */
+  private openSetup(id: ElementId): void {
+    if (this.phase !== 'menu') return
+    this.setupFor = id
+    this.menu.classList.add('ebq-open')
+    this.setupPanel?.open(id, this.setup)
+    this.audio.ui()
+  }
+
   private showMenu(): void {
+    this.setupPanel?.close()
+    this.menu.classList.remove('ebq-open')
     this.clearDynamics()
     this.resetCores()
     for (const s of this.structures) {
@@ -1018,7 +1058,7 @@ export class Game {
 
   private seedArmy(faction: ElementId): void {
     const lay = LAYOUTS[faction]
-    const rival = rivalTarget(faction, { earth: true, fire: true, air: true, water: true })
+    const rival = enemyBastion(faction, this.matchView())
     const goal = rival ? LAYOUTS[rival] : lay
     const march = (t: number, side: number) => {
       const x = lay.spawn.x + (goal.x - lay.spawn.x) * t + side
@@ -1133,6 +1173,8 @@ export class Game {
       this.expireArt(dt)
       this.updatePulses(dt)
       this.tickSpawns(dt)
+      this.countFielded()
+      this.checkEnd()
     }
     if (this.phase === 'ending') {
       this.endTimer -= raw
@@ -1169,6 +1211,7 @@ export class Game {
       const role: Role = defenders < 2 ? 'defend' : alive.length % 4 === 0 ? 'skirmish' : 'march'
       const lay = LAYOUTS[id]
       this.spawnFighter(id, role, lay.spawn.x, lay.spawn.z, lay.yaw)
+      this.view.troops[id] -= 1
     }
   }
 
@@ -1594,7 +1637,7 @@ export class Game {
     const m = b.move
     const owner = b.owner
     for (const other of this.fighters) {
-      if (!other.alive || other.faction === owner.faction || b.hit.has(other.id)) continue
+      if (!other.alive || !this.foe(other.faction, owner.faction) || b.hit.has(other.id)) continue
       const d = Math.hypot(other.x - s.x, other.z - s.z)
       if (d > m.radius + other.radius || Math.abs(s.y - (heightAt(other.x, other.z) + other.mv.y + 1)) > 1.1 + m.radius) continue
       b.hit.add(other.id)
@@ -1606,7 +1649,7 @@ export class Game {
       }
     }
     for (const st of this.structures) {
-      if (!st.alive || st.faction === owner.faction || s.y - heightAt(st.x, st.z) > 2.8) continue
+      if (!st.alive || !this.foe(st.faction, owner.faction) || s.y - heightAt(st.x, st.z) > 2.8) continue
       if (Math.hypot(st.x - s.x, st.z - s.z) > m.radius + st.radius) continue
       this.withDamage(owner, m.damage, () => this.hurtStructure(st, owner))
       s.alive = false
@@ -1614,7 +1657,7 @@ export class Game {
       return
     }
     for (const id of ORDER) {
-      if (id === owner.faction || !this.coreState[id].alive) continue
+      if (!this.foe(id, owner.faction) || !this.coreState[id].alive) continue
       const c = LAYOUTS[id]
       if (Math.hypot(c.x - s.x, c.z - s.z) > m.radius + 1.7) continue
       this.withDamage(owner, m.damage, () => this.hurtCore(id, owner))
@@ -1631,7 +1674,7 @@ export class Game {
     if (m.blast <= 0) return
     this.spawnPulse(x, z, b.owner.faction, 2 + m.blast * 1.5, 0.4)
     for (const other of this.fighters) {
-      if (!other.alive || other === direct || other.faction === b.owner.faction) continue
+      if (!other.alive || other === direct || !this.foe(other.faction, b.owner.faction)) continue
       if (Math.hypot(other.x - x, other.z - z) > m.blast + other.radius) continue
       this.bendHurt(b.owner, other, { ...m, damage: m.damage * 0.6 }, { x, z })
     }
@@ -1641,7 +1684,7 @@ export class Game {
   // Everyone of another side within the move's area around (x, z).
   private areaBend(f: Fighter, x: number, z: number, m: BendMove): void {
     for (const other of this.fighters) {
-      if (!other.alive || other.faction === f.faction) continue
+      if (!other.alive || !this.foe(other.faction, f.faction)) continue
       if (Math.hypot(other.x - x, other.z - z) > m.area + other.radius) continue
       this.bendHurt(f, other, m, { x, z })
     }
@@ -1672,7 +1715,7 @@ export class Game {
     let target: Fighter | null = null
     let best = 15
     for (const other of this.fighters) {
-      if (!other.alive || other.faction === f.faction) continue
+      if (!other.alive || !this.foe(other.faction, f.faction)) continue
       const d = Math.hypot(other.x - f.x, other.z - f.z)
       if (d < best) {
         best = d
@@ -2092,6 +2135,7 @@ export class Game {
       currentId: mind.target && mind.target.alive ? mind.target.id : -1,
       attackers: this.attackers,
       seed: Math.floor(now),
+      friendly: this.friendlyFn,
     })
 
     // 1. Retreat
@@ -2143,7 +2187,7 @@ export class Game {
     if (intruder && (f.role === 'defend' || woundedCore)) return { kind: 'unit', id: intruder.id }
     if (f.role === 'defend') return { kind: 'point', x: f.homeX, z: f.homeZ }
     if (f.role === 'skirmish' && Math.hypot(f.x, f.z) > 16) return { kind: 'point', x: 0, z: 0 }
-    const rival = rivalTarget(f.faction, this.livingMap())
+    const rival = enemyBastion(f.faction, this.matchView())
     if (!rival) return { kind: 'point', x: f.homeX, z: f.homeZ }
 
     // 4. Gather 2-3 allies at the staging point before pushing a rival bastion
@@ -2204,7 +2248,7 @@ export class Game {
     let best: Fighter | null = null
     let bestD = range
     for (const other of this.fighters) {
-      if (!other.alive || other.faction === faction) continue
+      if (!other.alive || !this.foe(other.faction, faction)) continue
       const d = Math.hypot(other.x - x, other.z - z)
       if (d < bestD) {
         bestD = d
@@ -2218,7 +2262,7 @@ export class Game {
     let best: Structure | null = null
     let bestD = range
     for (const s of this.structures) {
-      if (!s.alive || s.faction === from.faction) continue
+      if (!s.alive || !this.foe(s.faction, from.faction)) continue
       const d = Math.hypot(s.x - from.x, s.z - from.z)
       if (d < bestD) {
         bestD = d
@@ -2257,7 +2301,7 @@ export class Game {
     type Hit = { d: number; apply: () => void }
     const hits: Hit[] = []
     for (const other of this.fighters) {
-      if (!other.alive || other.faction === f.faction) continue
+      if (!other.alive || !this.foe(other.faction, f.faction)) continue
       const d = Math.hypot(other.x - f.x, other.z - f.z)
       if (!inMeleeArc(f.x, f.z, f.yaw, other.x, other.z, reach + other.radius, minDot)) continue
       hits.push({
@@ -2277,6 +2321,7 @@ export class Game {
     }
     for (const s of this.structures) {
       if (!s.alive) continue
+      if (s.faction !== f.faction && !this.foe(s.faction, f.faction)) continue
       if (s.faction === f.faction && f.role !== 'player') continue
       const d = Math.hypot(s.x - f.x, s.z - f.z)
       if (!inMeleeArc(f.x, f.z, f.yaw, s.x, s.z, reach + s.radius, minDot)) continue
@@ -2286,7 +2331,7 @@ export class Game {
       })
     }
     for (const id of ORDER) {
-      if (id === f.faction || !this.coreState[id].alive) continue
+      if (!this.foe(id, f.faction) || !this.coreState[id].alive) continue
       const c = LAYOUTS[id]
       const d = Math.hypot(c.x - f.x, c.z - f.z)
       if (!inMeleeArc(f.x, f.z, f.yaw, c.x, c.z, reach + 1.7, minDot)) continue
@@ -2309,6 +2354,7 @@ export class Game {
     // Where the hit came from, if not the attacker's own spot (a tower shot).
     from: { x: number; z: number } | null = null,
   ): void {
+    if (attacker) this.tallyHit(attacker.faction, victim.faction)
     if (!victim.alive || victim.guard > 0 || isInvulnerable(victim.mv)) return
     const src = from ?? attacker
     const guard = src
@@ -2390,7 +2436,7 @@ export class Game {
       this.stats.kills += 1
       this.stats.ore += STAT.orePerKill
       recordEvent({ type: 'kill', element: this.element })
-    } else if (attacker && attacker.faction === this.element && victim.faction !== this.element) {
+    } else if (attacker && attacker.faction === this.element && this.foe(victim.faction, this.element)) {
       this.ore += STAT.orePerAllyKill
       this.stats.ore += STAT.orePerAllyKill
     }
@@ -2415,6 +2461,7 @@ export class Game {
   }
 
   private hurtStructure(s: Structure, attacker: Fighter): void {
+    this.tallyHit(attacker.faction, s.faction)
     const strike = strikeFor(attacker.faction, attacker.damage, true)
     s.hp -= strike.damage
     s.flash = 0.15
@@ -2438,6 +2485,7 @@ export class Game {
   private hurtCore(id: ElementId, attacker: Fighter): void {
     const core = this.coreState[id]
     if (!core.alive) return
+    this.tallyHit(attacker.faction, id)
     const amount = coreDamageTaken(id, strikeFor(attacker.faction, attacker.damage, true).damage)
     core.hp -= amount
     this.popup(LAYOUTS[id].x, heightAt(LAYOUTS[id].x, LAYOUTS[id].z) + 2.6, LAYOUTS[id].z, amount, attacker.faction)
@@ -2504,7 +2552,7 @@ export class Game {
     const seconds = whole(this.stats.time)
 
     if (win && this.stats.cores === 0) {
-      this.stats.cores = ORDER.filter((id) => id !== this.element && !this.coreState[id].alive).length
+      this.stats.cores = ORDER.filter((id) => this.foe(id, this.element) && !this.coreState[id].alive).length
     }
 
     this.end.style.setProperty('--accent', accent)
@@ -2513,9 +2561,7 @@ export class Game {
 
     el('endkicker').textContent = win ? 'The field is yours' : 'Core lost'
     el('endtitle').textContent = win ? def.bastion : 'The bastion falls'
-    el('endbody').textContent = win
-      ? `Every rival core is dark. ${def.bastion} still burns.`
-      : `${def.bastion}'s crystal is shattered. The march is over.`
+    el('endbody').textContent = win ? this.winLine() : `${def.bastion}'s crystal is shattered. The march is over.`
 
     el('stat-time').textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
     el('stat-kills').textContent = String(whole(this.stats.kills))
@@ -2527,6 +2573,18 @@ export class Game {
     else this.audio.defeat()
     this.music.stinger(win ? 'win' : 'lose')
     this.haltMusic()
+  }
+
+  /** The victory line: how the enemy fell (cores, troops, or both). */
+  private winLine(): string {
+    const def = ELEMENTS[this.element]
+    const enemies = ORDER.filter((id) => this.foe(id, this.element))
+    const broken = enemies.filter((id) => !this.coreState[id].alive)
+    if (broken.length === enemies.length) {
+      return enemies.length === 3 ? `Every rival core is dark. ${def.bastion} still burns.` : `Every enemy core is dark. ${def.bastion} still burns.`
+    }
+    if (broken.length === 0) return `The enemy ranks are spent. ${def.bastion} still burns.`
+    return `Their cores broken or their ranks spent. ${def.bastion} still burns.`
   }
 
   private commandAllies(command: Command): void {
@@ -2541,7 +2599,8 @@ export class Game {
   }
 
   private trySummon(): void {
-    if (!this.mode.systems.summon || !canReinforce(this.mode, this.matchView(), this.element)) return
+    // Summoned soldiers are paid with ore, so they do not come out of the troop pool.
+    if (!this.mode.systems.summon || !this.coreState[this.element].alive) return
     const n = this.fighters.filter((f) => f.alive && f.faction === this.element && f.role !== 'player').length
     if (n >= this.mode.bots.cap) {
       this.hint('Your company is already full.')
@@ -2738,7 +2797,7 @@ export class Game {
     this.spawnPulse(player.x, player.z, player.faction, radius, 0.45)
     this.fx.cast('fire', player.x, player.z, player.yaw)
     for (const other of this.fighters) {
-      if (!other.alive || other.faction === player.faction) continue
+      if (!other.alive || !this.foe(other.faction, player.faction)) continue
       if (Math.hypot(other.x - player.x, other.z - player.z) > radius + other.radius) continue
       const strike = resist(other.faction, strikeFor('fire', damage, false))
       if (!burn) strike.burn = 0
@@ -2751,7 +2810,7 @@ export class Game {
     this.spawnPulse(player.x + fx * 2, player.z + fz * 2, player.faction, 6.5, 0.35)
     this.fx.cast('air', player.x, player.z, player.yaw)
     for (const other of this.fighters) {
-      if (!other.alive || other.faction === player.faction) continue
+      if (!other.alive || !this.foe(other.faction, player.faction)) continue
       const dx = other.x - player.x
       const dz = other.z - player.z
       const dist = Math.hypot(dx, dz)
@@ -2767,7 +2826,7 @@ export class Game {
     this.spawnPulse(player.x, player.z, player.faction, 5.4, 0.5)
     this.fx.cast('water', player.x, player.z, player.yaw)
     for (const other of this.fighters) {
-      if (!other.alive || other.faction === player.faction) continue
+      if (!other.alive || !this.foe(other.faction, player.faction)) continue
       if (Math.hypot(other.x - player.x, other.z - player.z) > 5.6 + other.radius) continue
       const strike = resist(other.faction, strikeFor('water', 10, false))
       strike.slow = Math.max(strike.slow, 3.4)
@@ -3065,10 +3124,18 @@ export class Game {
       const state = this.coreState[id]
       const bar = chip.querySelector('i') as HTMLElement
       bar.style.width = `${clamp(state.hp / STAT.coreHp, 0, 1) * 100}%`
-      chip.classList.toggle('fallen', !state.alive)
+      const out = bastionOut(this.view, id)
+      const ally = id !== this.element && !this.foe(id, this.element)
+      chip.classList.toggle('fallen', out)
       chip.classList.toggle('mine', id === this.element)
+      chip.classList.toggle('ally', ally)
       const small = chip.querySelector('small')
-      if (small) small.textContent = state.alive ? ELEMENTS[id].bastion : 'Fallen'
+      if (small) {
+        // Troops left = reinforcements still to come + soldiers on the field.
+        const troops = this.view.troops[id] + this.view.fielded[id]
+        const text = !state.alive ? 'Fallen' : out ? 'Ranks spent' : `${ally ? 'Ally · ' : ''}${troops} troops`
+        if (small.textContent !== text) small.textContent = text
+      }
     }
     this.buildbar.hidden = !(this.buildMode && (this.phase === 'play' || this.phase === 'ending'))
     document.querySelectorAll<HTMLButtonElement>('[data-arm]').forEach((btn) => {
@@ -3084,9 +3151,31 @@ export class Game {
 
   /** The match as modes.ts sees it (one reused object). */
   private matchView(): MatchView {
-    this.view.player = this.element
     this.view.cores = this.coreState
     return this.view
+  }
+
+  /** Test counters (`__bastions.hitTally()`): hits on enemies vs. hits between allied bastions. */
+  private hitCounts = { enemy: 0, allied: 0 }
+
+  private tallyHit(from: ElementId, to: ElementId): void {
+    if (from === to) return
+    if (this.foe(from, to)) this.hitCounts.enemy += 1
+    else this.hitCounts.allied += 1
+  }
+
+  /** Are two bastions on opposite sides in this match? */
+  private foe(a: ElementId, b: ElementId): boolean {
+    return hostile(this.view.teams, a, b)
+  }
+
+  private readonly friendlyFn = (a: ElementId, b: ElementId): boolean => !this.foe(a, b)
+
+  /** Recount each bastion's soldiers on the field (for the troops-spent rule). */
+  private countFielded(): void {
+    const n = this.view.fielded
+    for (const id of ORDER) n[id] = 0
+    for (const f of this.fighters) if (f.alive && f.role !== 'player') n[f.faction] += 1
   }
 
   private hint(text: string): void {
@@ -3111,15 +3200,6 @@ export class Game {
 
   private coarse(): boolean {
     return window.matchMedia('(pointer: coarse), (max-width: 760px)').matches
-  }
-
-  private livingMap(): Record<ElementId, boolean> {
-    return {
-      earth: this.coreState.earth.alive,
-      fire: this.coreState.fire.alive,
-      air: this.coreState.air.alive,
-      water: this.coreState.water.alive,
-    }
   }
 
   private disposeObject(obj: THREE.Object3D): void {
@@ -3369,6 +3449,10 @@ export class Game {
             ctx: self.audio.getContext()?.state ?? null,
           }
         },
+        /** Test: hits on enemy bastions vs. hits between allied bastions since the match started. */
+        hitTally() {
+          return { ...self.hitCounts }
+        },
         /** Test: the player strikes a core through the real hit path until it breaks (or `hits` run out). */
         strikeCore(id: ElementId, hits = 500) {
           const p = self.player()
@@ -3450,6 +3534,10 @@ export class Game {
             state: self.phase,
             element: self.element,
             mode: self.mode.id,
+            setup: { ...self.setup },
+            teams: { ...self.view.teams },
+            troops: { ...self.view.troops },
+            fielded: { ...self.view.fielded },
             ore: self.ore,
             build: self.buildMode,
             player: player
@@ -3493,5 +3581,25 @@ export class Game {
         },
       },
     })
+  }
+}
+
+const MATCH_KEY = 'eb_match'
+
+/** The last pre-match choices (mode, teams, ally), or null. Validated by `normalizeSetup`. */
+function loadMatchSetup(): unknown {
+  try {
+    const raw = localStorage.getItem(MATCH_KEY)
+    return raw ? JSON.parse(raw) : null
+  } catch {
+    return null
+  }
+}
+
+function saveMatchSetup(setup: MatchSetup): void {
+  try {
+    localStorage.setItem(MATCH_KEY, JSON.stringify(setup))
+  } catch {
+    // storage full or blocked: the choice just is not remembered
   }
 }

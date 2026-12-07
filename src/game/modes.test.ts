@@ -1,17 +1,29 @@
 import { CAP, ORDER, STAT, type ElementId } from './elements.ts'
-import { matchStatus } from './sim.ts'
+import { matchStatus, rivalTarget } from './sim.ts'
 import {
   DEFAULT_MODE,
   MODES,
   MODE_ORDER,
+  TEAM_ORDER,
+  TEAM_SETUPS,
+  bastionOut,
   canReinforce,
   canRespawn,
+  enemiesOf,
+  enemyBastion,
+  freshView,
   getMode,
+  hostile,
   isModeId,
   modeStatus,
+  neighbours,
+  normalizeSetup,
   objectiveLine,
   reinforceEvery,
+  teamsFor,
+  type MatchSetup,
   type MatchView,
+  type TeamSetup,
 } from './modes.ts'
 
 function assert(cond: unknown, msg?: string): asserts cond {
@@ -21,22 +33,21 @@ function equal<T>(actual: T, expected: T, msg?: string): void {
   if (actual !== expected) throw new Error(`${msg ?? 'equal'}: expected ${String(expected)} but got ${String(actual)}`)
 }
 
-const full = (): MatchView['cores'] => ({
-  earth: { hp: STAT.coreHp, alive: true },
-  fire: { hp: STAT.coreHp, alive: true },
-  air: { hp: STAT.coreHp, alive: true },
-  water: { hp: STAT.coreHp, alive: true },
-})
-const view = (player: ElementId, broken: ElementId[] = []): MatchView => {
-  const cores = full()
-  for (const id of broken) cores[id] = { hp: 0, alive: false }
-  return { player, cores }
-}
 const siege = MODES.siege
+const setup = (teams: TeamSetup, ally: ElementId = 'earth'): MatchSetup => ({ mode: 'siege', teams, ally })
+/** A view with some cores broken and (optionally) some bastions' troops wiped out. */
+const view = (player: ElementId, broken: ElementId[] = [], s: MatchSetup = setup('ffa'), wiped: ElementId[] = []): MatchView => {
+  const v = freshView(siege, normalizeSetup(s, player), player)
+  for (const id of broken) v.cores[id] = { hp: 0, alive: false }
+  for (const id of wiped) {
+    v.troops[id] = 0
+    v.fielded[id] = 0
+  }
+  return v
+}
 
-// every listed mode exists, ids match their keys, names are unique
+// every listed mode exists, ids match their keys, names are unique, each allows some team setup
 {
-  assert(MODE_ORDER.length >= 1, 'at least one mode')
   assert(MODE_ORDER.includes(DEFAULT_MODE), 'default mode is listed')
   const names = new Set<string>()
   for (const id of MODE_ORDER) {
@@ -44,8 +55,10 @@ const siege = MODES.siege
     assert(MODES[id].name.length > 0 && MODES[id].blurb.length > 0, `${id} has a name and blurb`)
     assert(!names.has(MODES[id].name), `${id} name is unique`)
     names.add(MODES[id].name)
+    assert(MODES[id].teams.length > 0, `${id} allows a team setup`)
   }
   equal(Object.keys(MODES).length, MODE_ORDER.length, 'every mode is in the picker order')
+  equal(TEAM_ORDER.length, Object.keys(TEAM_SETUPS).length, 'every team setup is in the picker order')
 }
 
 // unknown or old saved ids fall back to the default mode
@@ -57,24 +70,60 @@ const siege = MODES.siege
   assert(!isModeId('toString'), 'prototype keys are not modes')
 }
 
-// Bastion Siege runs on exactly the numbers the game used before modes existed
+// Bastion Siege numbers: the pre-modes game, plus a 40-troop pool per bastion
 {
   equal(siege.name, 'Bastion Siege', 'name')
-  equal(siege.win, 'cores', 'win rule')
-  equal(siege.respawn, 'core', 'respawn rule')
   equal(siege.respawnDelay, STAT.respawn, 'respawn delay')
   equal(siege.timeLimit, null, 'no time limit')
   equal(siege.bots.cap, CAP.soldiers, 'soldier cap')
   equal(siege.bots.start, 4, 'starting soldiers')
+  equal(siege.bots.pool, 40, 'troop pool')
   equal(siege.bots.firstWave, 11, 'first wave')
   equal(siege.bots.playerEvery, 14, 'player reinforcements')
   equal(siege.bots.rivalEvery, 10, 'rival reinforcements')
   const s = siege.systems
   assert(s.cores && s.building && s.summon && s.ore, 'siege keeps cores, building, summon, ore')
   assert(!s.posts && !s.tickets, 'siege has no posts or tickets')
+  equal(siege.teams.join(), 'ffa,duo,solo', 'siege offers every team setup')
 }
 
-// siege win / lose agrees with sim.matchStatus in every core combination, for every bastion
+// neighbours: the two bastions beside you, never the one across the middle
+{
+  equal(neighbours('earth').join(), 'fire,air', 'earth')
+  equal(neighbours('fire').join(), 'earth,water', 'fire')
+  equal(neighbours('air').join(), 'earth,water', 'air')
+  equal(neighbours('water').join(), 'fire,air', 'water')
+}
+
+// setups: saved junk becomes a valid setup; an ally that is not a neighbour becomes the first neighbour
+{
+  const d = normalizeSetup(null, 'earth')
+  equal(d.mode, 'siege', 'default mode')
+  equal(d.teams, 'ffa', 'default teams')
+  equal(d.ally, 'fire', 'default ally')
+  equal(normalizeSetup({ teams: 'duo', ally: 'air' }, 'earth').ally, 'air', 'neighbour ally kept')
+  equal(normalizeSetup({ teams: 'duo', ally: 'water' }, 'earth').ally, 'fire', 'far ally replaced')
+  equal(normalizeSetup({ teams: 'duo', ally: 'earth' }, 'earth').ally, 'fire', 'self ally replaced')
+  equal(normalizeSetup({ teams: 'teams-of-3' }, 'earth').teams, 'ffa', 'unknown teams')
+  equal(normalizeSetup({ mode: 'gone', teams: 'solo' }, 'fire').teams, 'solo', 'teams kept when mode falls back')
+}
+
+// teams: who is on whose side
+{
+  const ffa = teamsFor(setup('ffa'), 'fire')
+  equal(new Set(ORDER.map((id) => ffa[id])).size, 4, 'ffa: four teams')
+  equal(ffa.fire, 0, 'player team is 0')
+  const duo = teamsFor(setup('duo', 'water'), 'fire')
+  assert(!hostile(duo, 'fire', 'water'), 'duo: ally')
+  assert(hostile(duo, 'fire', 'earth') && hostile(duo, 'fire', 'air'), 'duo: enemies')
+  assert(!hostile(duo, 'earth', 'air'), 'duo: the enemies are allies of each other')
+  const solo = teamsFor(setup('solo'), 'fire')
+  for (const id of ORDER) if (id !== 'fire') assert(hostile(solo, 'fire', id), `solo: ${id} is an enemy`)
+  assert(!hostile(solo, 'earth', 'water') && !hostile(solo, 'air', 'water'), 'solo: the three are allied')
+  equal(enemiesOf(view('fire', [], setup('duo', 'water'))).join(), 'earth,air', 'enemiesOf duo')
+}
+
+// free-for-all win / lose agrees with sim.matchStatus in every core combination while troops last
 {
   for (const player of ORDER) {
     for (let mask = 0; mask < 16; mask++) {
@@ -84,19 +133,67 @@ const siege = MODES.siege
       equal(modeStatus(siege, v), expected, `${player} with ${broken.join(',') || 'none'} broken`)
     }
   }
-  equal(modeStatus(siege, view('fire')), 'play', 'fresh match is on')
-  equal(modeStatus(siege, view('fire', ['earth', 'air', 'water'])), 'win', 'all rivals broken')
-  equal(modeStatus(siege, view('fire', ['fire'])), 'lose', 'own core broken')
-  equal(modeStatus(siege, view('fire', ['fire', 'earth', 'air', 'water'])), 'lose', 'own core broken wins over rivals')
 }
 
-// objective line reads the same as before
+// troops: a bastion is out once its troops are spent AND its last soldier is down
 {
-  equal(objectiveLine(siege, view('fire')), 'Break the rival cores. Ashmark must stand.', 'start')
-  equal(objectiveLine(siege, view('fire', ['earth'])), 'Stoneward fallen. 2 still stand.', 'one down')
-  equal(objectiveLine(siege, view('fire', ['earth', 'water'])), 'Stoneward and Tidecrest fallen. 1 still stand.', 'two down')
+  const v = view('fire')
+  v.troops.earth = 0
+  assert(!bastionOut(v, 'earth'), 'troops spent but soldiers still standing')
+  v.fielded.earth = 0
+  assert(bastionOut(v, 'earth'), 'troops spent and nobody standing')
+  equal(modeStatus(siege, view('fire', ['earth'], setup('ffa'), ['air', 'water'])), 'win', 'mix of broken cores and wiped troops wins')
+  equal(modeStatus(siege, view('fire', [], setup('ffa'), ['fire'])), 'play', 'your own troops running out never loses')
+  equal(modeStatus(siege, view('fire', ['fire'], setup('ffa'), ['earth', 'air', 'water'])), 'lose', 'your core falling loses')
+}
+
+// team setups: only enemies need to be knocked out; an ally falling does not lose you the match
+{
+  const duo = setup('duo', 'water')
+  equal(modeStatus(siege, view('fire', ['earth', 'air'], duo)), 'win', 'duo: both enemies broken')
+  equal(modeStatus(siege, view('fire', ['earth'], duo, ['air'])), 'win', 'duo: one broken, one wiped')
+  equal(modeStatus(siege, view('fire', ['water'], duo)), 'play', 'duo: ally down, match goes on')
+  equal(modeStatus(siege, view('fire', ['earth', 'water'], duo)), 'play', 'duo: one enemy left')
+  const solo = setup('solo')
+  equal(modeStatus(siege, view('fire', ['earth', 'air'], solo)), 'play', 'solo: one enemy left')
+  equal(modeStatus(siege, view('fire', ['earth', 'air', 'water'], solo)), 'win', 'solo: all three out')
+}
+
+// objective line
+{
+  equal(objectiveLine(siege, view('fire')), 'Break the rival cores. Ashmark must stand.', 'ffa start (unchanged)')
+  equal(objectiveLine(siege, view('fire', ['earth'])), 'Stoneward fallen. 2 still stand.', 'ffa one down (unchanged)')
+  equal(objectiveLine(siege, view('fire', ['earth', 'water'])), 'Stoneward and Tidecrest fallen. 1 still stands.', 'ffa two down')
+  equal(objectiveLine(siege, view('fire', [], setup('ffa'), ['air'])), 'Galehorn fallen. 2 still stand.', 'wiped troops count as fallen')
   equal(objectiveLine(siege, view('fire', ['earth', 'air', 'water'])), 'Ashmark holds the field.', 'all down')
   equal(objectiveLine(siege, view('fire', ['fire'])), 'Ashmark has fallen.', 'own core')
+  equal(objectiveLine(siege, view('fire', [], setup('duo', 'water'))), 'With Tidecrest, break Stoneward and Galehorn. Ashmark must stand.', 'duo start')
+  equal(objectiveLine(siege, view('fire', [], setup('solo'))), 'Alone against three. Break the rival cores. Ashmark must stand.', 'solo start')
+  equal(objectiveLine(siege, view('fire', ['water'], setup('duo', 'water'))), 'With Tidecrest, break Stoneward and Galehorn. Ashmark must stand.', 'duo ally down')
+}
+
+// enemyBastion: matches sim.rivalTarget in a free-for-all; never picks an ally
+{
+  for (const f of ORDER) {
+    for (let mask = 0; mask < 16; mask++) {
+      const broken = ORDER.filter((_, i) => mask & (1 << i))
+      const v = view('earth', broken)
+      const living = Object.fromEntries(ORDER.map((id) => [id, v.cores[id].alive])) as Record<ElementId, boolean>
+      equal(enemyBastion(f, v), rivalTarget(f, living), `ffa ${f} with ${broken.join(',') || 'none'} broken`)
+    }
+  }
+  for (const player of ORDER) {
+    for (const ally of neighbours(player)) {
+      const v = view(player, [], setup('duo', ally))
+      for (const f of ORDER) {
+        const t = enemyBastion(f, v)
+        assert(t !== null && hostile(v.teams, f, t), `duo ${player}+${ally}: ${f} marches on an enemy`)
+      }
+    }
+  }
+  const solo = view('fire', [], setup('solo'))
+  for (const f of ORDER) if (f !== 'fire') equal(enemyBastion(f, solo), 'fire', `solo: ${f} marches on the player`)
+  equal(enemyBastion('fire', view('fire', ['earth', 'air', 'water'], setup('solo'))), null, 'nobody left')
 }
 
 // respawn: after the delay, only while the home core stands
@@ -104,15 +201,19 @@ const siege = MODES.siege
   equal(canRespawn(siege, view('air'), 'air', STAT.respawn - 0.01), false, 'too early')
   equal(canRespawn(siege, view('air'), 'air', STAT.respawn), true, 'on time')
   equal(canRespawn(siege, view('air', ['air']), 'air', 99), false, 'core gone')
-  equal(canRespawn(siege, view('air', ['fire']), 'air', 99), true, 'another core gone')
+  equal(canRespawn(siege, view('air', [], setup('ffa'), ['air']), 'air', 99), true, 'troops spent: the captain still comes back')
 }
 
-// reinforcements: player's bastion every 14 s, rivals every 10 s, none once a core is broken
+// reinforcements: player's bastion every 14 s, others every 10 s; none once the core breaks or troops run out
 {
   equal(reinforceEvery(siege, 'water', 'water'), 14, 'player bastion')
-  equal(reinforceEvery(siege, 'earth', 'water'), 10, 'rival bastion')
+  equal(reinforceEvery(siege, 'earth', 'water'), 10, 'other bastion')
   equal(canReinforce(siege, view('water'), 'earth'), true, 'standing core')
   equal(canReinforce(siege, view('water', ['earth']), 'earth'), false, 'broken core')
+  const v = view('water')
+  equal(v.troops.earth, 36, 'starting army comes out of the pool')
+  v.troops.earth = 0
+  equal(canReinforce(siege, v, 'earth'), false, 'troops spent')
 }
 
 console.log('modes tests passed')

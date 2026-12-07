@@ -114,6 +114,38 @@ h1 { font-size: 46px; line-height: 0.95; }
 .choice strong { font-family: var(--serif); font-size: 22px; }
 .choice em { font-style: normal; font-size: 13px; line-height: 1.35; color: #e7d7b4; }
 .help { margin: 16px 0 0; font-size: 13px; color: #d9c7a2; max-width: 42ch; line-height: 1.4; }
+
+/* Match setup panel (setup-panel.ts): replaces the bastion cards once one is picked. */
+#menu.ebq-open #choices, #menu.ebq-open .lead, #menu.ebq-open .help { display: none; }
+.ebq-setup[hidden], .ebq-ally[hidden] { display: none !important; }
+.ebq-setup { display: grid; gap: 6px; max-width: 400px; }
+.ebq-for { display: flex; align-items: center; gap: 10px; margin: 0 0 4px; font-family: var(--serif); font-size: 22px; }
+.ebq-mark { width: 14px; height: 14px; background: var(--c); transform: rotate(45deg); box-shadow: 0 0 12px var(--c); flex: none; }
+.ebq-label { margin: 4px 0 0; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--gold); }
+.ebq-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.ebq-opt {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  display: grid;
+  align-content: center;
+  gap: 1px;
+  text-align: center;
+  background: rgba(255, 244, 220, 0.04);
+}
+.ebq-opt span { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ebq-opt small { font-size: 11px; color: #cdbb93; }
+.ebq-opt.on { background: color-mix(in srgb, var(--gold) 22%, rgba(20, 17, 14, 0.4)); border-color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold); }
+.ebq-opt:disabled { opacity: 0.45; cursor: default; border-style: dashed; }
+.ebq-opt:disabled:hover { border-color: var(--line); }
+.ebq-swatched { border-left: 4px solid var(--a); }
+.ebq-blurb { margin: 6px 0 2px; font-size: 13px; line-height: 1.4; color: #e7d7b4; min-height: 2.8em; }
+.ebq-actions { display: flex; gap: 8px; margin-top: 4px; }
+.ebq-actions button { min-height: 44px; }
+.ebq-back { flex: 0 0 auto; }
+.ebq-start { flex: 1 1 auto; font-weight: 700; background: color-mix(in srgb, var(--c) 35%, rgba(20, 17, 14, 0.6)); border-color: var(--c); }
+.ebq-start:hover, .ebq-start:focus-visible { background: color-mix(in srgb, var(--c) 55%, rgba(20, 17, 14, 0.5)); }
 #fieldnote {
   align-self: end;
   justify-self: end;
@@ -150,6 +182,7 @@ h1 { font-size: 46px; line-height: 0.95; }
 }
 .chip.mine { box-shadow: inset 0 0 0 1px var(--gold); }
 .chip.fallen { opacity: 0.45; }
+.chip.ally { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.75); }
 .swatch { width: 10px; height: 28px; border-radius: 2px; }
 .chip-name { display: flex; flex-direction: column; min-width: 72px; }
 .chip-name b { font-size: 13px; }
@@ -495,6 +528,14 @@ h1 { font-size: 46px; line-height: 0.95; }
   .choice strong { font-size: 17px; }
   .choice em { font-size: 11px; line-height: 1.15; }
   .help { margin-top: 7px; font-size: 11px; line-height: 1.2; }
+  .ebq-setup { gap: 3px; }
+  .ebq-for { font-size: 17px; margin-bottom: 0; }
+  .ebq-label { margin-top: 2px; font-size: 9px; }
+  .ebq-opt { min-height: 36px; padding: 4px 6px; font-size: 13px; }
+  .ebq-opt small { font-size: 9px; }
+  .ebq-blurb { margin: 3px 0 0; font-size: 11px; line-height: 1.25; min-height: 0; }
+  .ebq-actions { margin-top: 2px; }
+  .ebq-actions button { min-height: 38px; padding: 6px 12px; }
 
   #topbar {
     display: grid;
@@ -585,4 +626,12 @@ h1 { font-size: 46px; line-height: 0.95; }
   #topbar { padding-right: max(112px, calc(env(safe-area-inset-right) + 108px)); }
   #hud #mute { top: calc(max(8px, env(safe-area-inset-top)) + 98px); }
   #hud .ebc-feed { top: calc(max(8px, env(safe-area-inset-top)) + 130px); font-size: 11px; gap: 3px; }
+}
+
+/* On the menu the gear sits top-right beside the trophy button, clear of the menu panel
+   (its in-match spots overlap the panel's title and options). */
+body[data-state='menu'] .ebs-settings-button {
+  top: max(12px, env(safe-area-inset-top));
+  left: auto;
+  right: calc(max(12px, env(safe-area-inset-right)) + 54px);
 }

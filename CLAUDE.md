@@ -46,7 +46,8 @@ Add new `*.test.ts` files to the `test` script in `package.json`. Tests import w
 | `src/game/brain.test.ts` | Tests for `brain.ts` |
 | `src/game/posts.ts` | Pure command-post and ticket rules (capture, contest, drain, drift, bleed, spawn points, victory). Tuning in `POSTS`. Two teams, `PostView`-shaped `views`. |
 | `src/game/posts.test.ts` | Tests for `posts.ts` |
-| `src/game/modes.ts` | Pure match modes: `MODES` (win rule, respawn rule, time limit, systems on / off, bot numbers), `getMode`, `modeStatus`, `objectiveLine`, `canRespawn`, `reinforceEvery`, `canReinforce`. `game.ts` keeps the current mode in `this.mode`; `start(id, modeId)`. Only `siege` (Bastion Siege, the core-break match) so far. |
+| `src/game/modes.ts` | Pure match modes: `MODES` (win rule, respawn rule, time limit, systems on / off, bot numbers), `getMode`, `modeStatus`, `objectiveLine`, `canRespawn`, `reinforceEvery`, `canReinforce`. `game.ts` keeps the current mode in `this.mode`; `start(id, modeId)`. Only `siege` (Bastion Siege) so far. Team setups (`ffa` / `duo` / `solo`), `MatchSetup`, `normalizeSetup`, `teamsFor`, `hostile`, `bastionOut` (core broken or troops spent), `enemyBastion` (team-aware rival), troop pools (`bots.pool`). |
+| `src/game/setup-panel.ts` | Pre-match panel on the menu (mode, teams, ally, Back / Start), `ebq-` CSS. Remembers the last setup via `game.ts` (`localStorage` `eb_match`). |
 | `src/game/modes.test.ts` | Tests for `modes.ts` (Siege numbers pinned to the pre-modes game; win / lose agrees with `sim.matchStatus` for every core combination) |
 | `src/game/world.ts` | Map, terrain, cores, props, walls/towers meshes |
 | `src/game/elements.ts` | The four bastions, `LAYOUTS`, `STAT`, `COST`, `ART`, `ORDER`, colors |
@@ -88,11 +89,11 @@ Add new `*.test.ts` files to the `test` script in `package.json`. Tests import w
 
 **`sim.ts`** — the rules engine. Game code calls it; it never calls the game. Keep new capture / ticket math in a similarly pure module (e.g. `src/game/posts.ts`) with tests.
 
-**`game.ts`** — owns runtime state: fighters, structures, cores, `matchTime`, the frame loop, camera, and wiring. `window.__bastions` is the in-page test hook (`skipIntro`, `hold`, `snapshot` (incl. `mode`), `advanceSim`, `forceEnd`, `strikeCore`, `openSettings`, `perfInfo`, …). Do **not** leave a temporary `window.__ebGame` (or similar) in a shippable build.
+**`game.ts`** — owns runtime state: fighters, structures, cores, `matchTime`, the frame loop, camera, and wiring. `window.__bastions` is the in-page test hook (`skipIntro`, `hold`, `snapshot` (incl. `mode`), `advanceSim`, `forceEnd`, `strikeCore`, `hitTally`, `openSettings`, `perfInfo`, …). Do **not** leave a temporary `window.__ebGame` (or similar) in a shippable build.
 
 Frame loop (play): `feel.remove()` → sim with `dt * feel.timeScale()` (camera lerp uses unscaled dt) → place camera → `feel.apply(raw)` → `camera.updateMatrixWorld()` → `combat.update(raw)` → `updateRadar()` → render → `perf.frame(elapsed)` with **unclamped** elapsed (sim itself still clamps to 0.05 s).
 
-**Modes** — anything that differs between modes (how a match is won, respawn, reinforcement timing and cap, which systems are on) is read from `this.mode` (`modes.ts`), not hard-coded. `checkEnd` → `modeStatus`, `objectiveText` → `objectiveLine`, `tickSpawns` / `trySummon` → `canReinforce` + `mode.bots`, `maybeRespawn` → `canRespawn`. `matchView()` returns one reused `MatchView`. Add a new mode by adding a `ModeId`, a `MODES` entry and its branch in each `switch` in `modes.ts` (TypeScript flags any missing branch).
+**Modes** — anything that differs between modes (how a match is won, respawn, reinforcement timing and cap, which systems are on) is read from `this.mode` (`modes.ts`), not hard-coded. `checkEnd` → `modeStatus`, `objectiveText` → `objectiveLine`, `tickSpawns` / `trySummon` → `canReinforce` + `mode.bots`, `maybeRespawn` → `canRespawn`. `matchView()` returns the match's `MatchView` (`this.view`; `cores` is `coreState`, `troops` drop on each reinforcement, `fielded` recounted every tick). **Sides:** never test `a.faction === b.faction` to mean "same side"; use `this.foe(a, b)` (team-aware). Same-faction checks are only for things that really are per-bastion (own walls, own soldiers to command, element hazards). Add a new mode by adding a `ModeId`, a `MODES` entry and its branch in each `switch` in `modes.ts` (TypeScript flags any missing branch).
 
 **Movement** — the player's `Fighter.mv` (`MoveState` from `move.ts`) is stepped in `stepPlayerMove()` from `updateFighters`; `s.vx/s.vz` + knockback go through `slideVelocity`, `s.y` lifts `fig.root`. `motionFor()` turns the state into `Fighter.motion` (tuck / land / dash) and a `FigureRoll` for `poseFigure` (ground roll = somersault along the dodge direction; double jump = front flip, `FLIP_TIME`). `hurtFighter` skips a victim in a roll's invulnerable window; `applyHazard` skips fighters more than 0.25 above the ground. The camera follows half the jump height. Bots carry an `mv` but never jump yet. Test hook: `act('jump' | 'dodge')`; `snapshot().player` has `y`, `grounded`, `dodging`.
 
@@ -106,7 +107,7 @@ Frame loop (play): `feel.remove()` → sim with `dt * feel.timeScale()` (camera 
 
 **Minimap** — construct in `start()` after the faction is chosen (rebuild only if the faction changes). `update(player {x,z,yaw: camYaw}, units, structures)` every frame; it self-throttles to 15 Hz. Reuse arrays: fighters can be passed through, cores are four reused `MapStructure` objects. `ping()` when the player’s core is hit (already throttled ~0.8 s). `setVisible(false)` in menus. Yaw: `camYaw` 0 faces **+Z**, `atan2(x, z)`. Camera forward is `(sin yaw, cos yaw)`; screen-right is `(-cos yaw, sin yaw)`. `worldToRadar` already matches that — do not “fix” it back to the ChatGPT original, which was mirrored left/right.
 
-**Progress** — `recordEvent` for `match_start`, `kill`, `wall_built`, `tower_built`, `summon`, `art_used`, `core_destroyed`, `match_end {won, seconds}`. Trophy button `#btn-stats` is on the menu only (there is no pause screen).
+**Progress** — `recordEvent` for `match_start`, `kill`, `wall_built`, `tower_built`, `summon`, `art_used`, `core_destroyed`, `match_end {won, seconds}`. Trophy button `#btn-stats` is on the menu only (there is no pause screen). On the menu the settings gear sits just left of it (`style.css`, `body[data-state='menu']`).
 
 **Feel** — `onHit` / `onPlayerHurt` / `onStructureDestroyed` / `onCoreDestroyed`. Settings: Screen shake, Vibration, Shake intensity. Mute still wins over both volume sliders (`music` target = muted ? ~0 : `0.08 * volume`).
 
@@ -123,6 +124,7 @@ CSS prefixes (keep new UI on its own prefix):
 - `ebp-` progress (stats / trophies). Gemini’s ticket HUD draft also used `ebp-` — **give tickets their own `ebk-` prefix** when you merge them, and rename that CSS, so the two systems do not collide.
 - `ebs-` settings
 - `ebt-` tutorial
+- `ebq-` match setup panel
 - `eb-fps` FPS readout
 - `ebk-` reserved for the ticket HUD
 
@@ -154,7 +156,7 @@ Overlays (settings, tutorial, progress) must stop pointer events from reaching t
 - On close of the settings (or progress) panel, WASD and look must work again. That is a regression check, not optional.
 - Auto quality should not oscillate; if you change `perf.ts`, log tier changes on a 20 s run.
 - Pointer lock is exited when a modal opens.
-- `localStorage` keys: `eb_settings`, `eb_progress`, `eb_tutorial_seen`, `eb_muted`. Always wrap storage in try/catch.
+- `localStorage` keys: `eb_settings`, `eb_progress`, `eb_tutorial_seen`, `eb_muted`, `eb_match` (last match setup). Always wrap storage in try/catch.
 - Do not set renderer pixel ratio from `Game.resize()`.
 - Do not touch `sim.ts` unless the change is a pure rule with a test.
 - Incoming AI-team files are often written against excerpts. Verify every assumed name against the real `game.ts` (see `ai-team/merge-notes.md` and the `*-hooks.md` files).

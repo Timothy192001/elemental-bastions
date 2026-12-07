@@ -101,6 +101,8 @@ export interface AssessOptions {
   currentId: number
   attackers?: ReadonlyMap<number, readonly Attacker[]>
   seed: number
+  /** Are two factions on the same side? Default: only the same faction. */
+  friendly?: (a: ElementId, b: ElementId) => boolean
 }
 
 export interface Assessment<T extends BrainUnit> {
@@ -124,7 +126,7 @@ export function assess<T extends BrainUnit>(
   const engage2 = t.engageRange * t.engageRange
   const leash2 = t.leashRange * t.leashRange
   for (const u of units) {
-    if (!u.alive || u.id === self.id || u.faction === self.faction) continue
+    if (!u.alive || u.id === self.id || u.faction === self.faction || opt.friendly?.(u.faction, self.faction)) continue
     const dx = u.x - self.x
     const dz = u.z - self.z
     const d2 = dx * dx + dz * dz

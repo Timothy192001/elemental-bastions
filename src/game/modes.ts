@@ -1,13 +1,14 @@
 // Pure match-mode rules: what each mode is, which systems it switches on, how it is won or lost,
-// and the numbers it runs on. No DOM, no Three, no I/O. game.ts reads the current mode from here
-// instead of hard-coding "break the cores". Tests in modes.test.ts.
+// who is on whose side, and the numbers it runs on. No DOM, no Three, no I/O. game.ts reads the
+// current mode and team setup from here instead of hard-coding "four-way, break the cores".
+// Tests in modes.test.ts.
 
-import { CAP, ELEMENTS, ORDER, STAT, type ElementId } from './elements.ts'
-import { matchStatus, type MatchPhase } from './sim.ts'
+import { BASE_POS, CAP, ELEMENTS, ORDER, RIVAL, STAT, type ElementId } from './elements.ts'
+import type { MatchPhase } from './sim.ts'
 
 export type ModeId = 'siege'
 
-/** How a match is decided. `cores`: break every rival core; lose if yours falls. */
+/** How a match is decided. `cores`: knock every enemy bastion out (core broken, or troops spent). */
 export type WinRule = 'cores'
 
 /** Where a fallen player comes back. `core`: at home, and only while the home core stands. */
@@ -35,11 +36,17 @@ export interface ModeBots {
   cap: number
   /** Soldiers each bastion starts with (one defender, two marching, one skirmisher). */
   start: number
+  /**
+   * Troops per bastion for the whole match, starting soldiers included. Each reinforcement uses
+   * one; soldiers the player summons with ore do not. A bastion whose troops are spent and whose
+   * last soldier has fallen is out, as if its core had broken.
+   */
+  pool: number
   /** Seconds before the first reinforcement. */
   firstWave: number
   /** Seconds between reinforcements for the player's bastion. */
   playerEvery: number
-  /** Seconds between reinforcements for the rival bastions. */
+  /** Seconds between reinforcements for the other bastions. */
   rivalEvery: number
 }
 
@@ -56,19 +63,38 @@ export interface ModeDef {
   timeLimit: number | null
   systems: ModeSystems
   bots: ModeBots
+  /** Team setups this mode can be played with. */
+  teams: readonly TeamSetup[]
 }
+
+// ---- Team setups ----------------------------------------------------------------------------
+
+/** `ffa`: every bastion for itself. `duo`: you and an ally against the other two. `solo`: you against all three. */
+export type TeamSetup = 'ffa' | 'duo' | 'solo'
+
+export const TEAM_SETUPS: Record<TeamSetup, { name: string; short: string; blurb: string }> = {
+  ffa: { name: 'Free-for-all', short: 'FFA', blurb: 'Every bastion for itself. The other three fight each other too.' },
+  duo: { name: '2 v 2', short: '2v2', blurb: 'You and an allied bastion against the other two.' },
+  solo: { name: '1 v 3', short: '1v3', blurb: 'You alone. The other three fight together against you.' },
+}
+
+/** Team setups in the order the picker shows them. */
+export const TEAM_ORDER: readonly TeamSetup[] = ['ffa', 'duo', 'solo']
+
+// ---- Modes ----------------------------------------------------------------------------------
 
 export const MODES: Record<ModeId, ModeDef> = {
   siege: {
     id: 'siege',
     name: 'Bastion Siege',
-    blurb: 'Break the three rival cores. If yours falls, the march is over.',
+    blurb: 'Break the enemy cores or wipe out their troops. If your core falls, the march is over.',
     win: 'cores',
     respawn: 'core',
     respawnDelay: STAT.respawn,
     timeLimit: null,
     systems: { cores: true, building: true, summon: true, ore: true, posts: false, tickets: false },
-    bots: { cap: CAP.soldiers, start: 4, firstWave: 11, playerEvery: 14, rivalEvery: 10 },
+    bots: { cap: CAP.soldiers, start: 4, pool: 40, firstWave: 11, playerEvery: 14, rivalEvery: 10 },
+    teams: ['ffa', 'duo', 'solo'],
   },
 }
 
@@ -86,34 +112,112 @@ export function getMode(id: unknown): ModeDef {
   return MODES[isModeId(id) ? id : DEFAULT_MODE]
 }
 
-/** What the rules need to know about a match in progress. */
+// ---- Match setup (what the player picks before a match) ----------------------------------
+
+export interface MatchSetup {
+  mode: ModeId
+  teams: TeamSetup
+  /** The allied bastion in `duo`; one of the player's two neighbours. Ignored otherwise. */
+  ally: ElementId
+}
+
+/** The two bastions next to `id` around the map (not the one across the middle). */
+export function neighbours(id: ElementId): [ElementId, ElementId] {
+  const far = ORDER.reduce((best, o) =>
+    o !== id && dist(o, id) > dist(best, id) ? o : best, ORDER.find((o) => o !== id) as ElementId)
+  const [a, b] = ORDER.filter((o) => o !== id && o !== far)
+  return [a, b]
+}
+
+function dist(a: ElementId, b: ElementId): number {
+  return Math.hypot(BASE_POS[a].x - BASE_POS[b].x, BASE_POS[a].z - BASE_POS[b].z)
+}
+
+/** A valid setup for `player` from anything (a saved object, partial input); fills in defaults. */
+export function normalizeSetup(raw: unknown, player: ElementId): MatchSetup {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const mode = getMode(r.mode)
+  const teams = mode.teams.includes(r.teams as TeamSetup) ? (r.teams as TeamSetup) : mode.teams[0]
+  const near = neighbours(player)
+  const ally = near.includes(r.ally as ElementId) ? (r.ally as ElementId) : near[0]
+  return { mode: mode.id, teams, ally }
+}
+
+/** Team number per bastion. Bastions with the same number are allies. The player's team is 0. */
+export function teamsFor(setup: MatchSetup, player: ElementId): Record<ElementId, number> {
+  const out = {} as Record<ElementId, number>
+  let next = 1
+  for (const id of ORDER) {
+    if (id === player) out[id] = 0
+    else if (setup.teams === 'duo') out[id] = id === setup.ally ? 0 : 1
+    else if (setup.teams === 'solo') out[id] = 1
+    else out[id] = next++
+  }
+  return out
+}
+
+/** Are two bastions on opposite sides? */
+export function hostile(teams: Record<ElementId, number>, a: ElementId, b: ElementId): boolean {
+  return teams[a] !== teams[b]
+}
+
+// ---- Match state as the rules see it --------------------------------------------------------
+
 export interface MatchView {
   /** The player's bastion. */
   player: ElementId
+  /** Team number per bastion (`teamsFor`). */
+  teams: Record<ElementId, number>
   /** Core health per bastion. */
   cores: Record<ElementId, { hp: number; alive: boolean }>
+  /** Reinforcements each bastion has left. */
+  troops: Record<ElementId, number>
+  /** Soldiers of each bastion alive on the field (the player not counted). */
+  fielded: Record<ElementId, number>
+}
+
+/** Is a bastion out of the match: core broken, or troops spent with nobody left standing? */
+export function bastionOut(view: MatchView, id: ElementId): boolean {
+  return !view.cores[id].alive || (view.troops[id] <= 0 && view.fielded[id] <= 0)
+}
+
+/** Bastions against the player, in map order. */
+export function enemiesOf(view: MatchView): ElementId[] {
+  return ORDER.filter((id) => hostile(view.teams, id, view.player))
 }
 
 /** Is the match still on, won or lost? */
 export function modeStatus(mode: ModeDef, view: MatchView): MatchPhase {
   switch (mode.win) {
     case 'cores':
-      return matchStatus(ORDER.map((id) => ({ faction: id, hp: view.cores[id].hp, player: id === view.player })))
+      // Your core is the only way you lose: your captain keeps coming back while it stands.
+      if (!view.cores[view.player].alive) return 'lose'
+      return enemiesOf(view).every((id) => bastionOut(view, id)) ? 'win' : 'play'
   }
 }
+
+const names = (ids: ElementId[]) =>
+  ids.map((id) => ELEMENTS[id].bastion).join(ids.length > 2 ? ', ' : ' and ').replace(/, ([^,]*)$/, ' and $1')
 
 /** The objective line at the top of the HUD. */
 export function objectiveLine(mode: ModeDef, view: MatchView): string {
   switch (mode.win) {
     case 'cores': {
-      const mine = ELEMENTS[view.player]
-      const rivals = ORDER.filter((id) => id !== view.player)
-      const left = rivals.filter((id) => view.cores[id].alive)
-      const fallen = rivals.filter((id) => !view.cores[id].alive)
-      if (!view.cores[view.player].alive) return `${mine.bastion} has fallen.`
-      if (left.length === rivals.length) return `Break the rival cores. ${mine.bastion} must stand.`
-      if (left.length === 0) return `${mine.bastion} holds the field.`
-      return `${fallen.map((id) => ELEMENTS[id].bastion).join(' and ')} fallen. ${left.length} still stand.`
+      const mine = ELEMENTS[view.player].bastion
+      const enemies = enemiesOf(view)
+      const left = enemies.filter((id) => !bastionOut(view, id))
+      const fallen = enemies.filter((id) => bastionOut(view, id))
+      if (!view.cores[view.player].alive) return `${mine} has fallen.`
+      if (left.length === 0) return `${mine} holds the field.`
+      if (fallen.length === 0) {
+        const allies = ORDER.filter((id) => id !== view.player && !hostile(view.teams, id, view.player))
+        if (allies.length > 0) return `With ${names(allies)}, break ${names(enemies)}. ${mine} must stand.`
+        if (enemies.length === 3 && new Set(enemies.map((id) => view.teams[id])).size === 1) {
+          return `Alone against three. Break the rival cores. ${mine} must stand.`
+        }
+        return `Break the rival cores. ${mine} must stand.`
+      }
+      return `${names(fallen)} fallen. ${left.length} still stand${left.length === 1 ? 's' : ''}.`
     }
   }
 }
@@ -134,5 +238,40 @@ export function reinforceEvery(mode: ModeDef, faction: ElementId, player: Elemen
 
 /** Can a bastion still send reinforcements? */
 export function canReinforce(mode: ModeDef, view: MatchView, faction: ElementId): boolean {
+  if (view.troops[faction] <= 0) return false
   return mode.systems.cores ? view.cores[faction].alive : true
+}
+
+/**
+ * Which enemy bastion a marching soldier of `faction` attacks: its usual rival if that one is an
+ * enemy and still in, otherwise the nearest enemy bastion still in. Null if none is left.
+ * In a free-for-all with every core standing this is exactly `sim.rivalTarget`.
+ */
+export function enemyBastion(faction: ElementId, view: MatchView): ElementId | null {
+  const live = (id: ElementId) => id !== faction && hostile(view.teams, id, faction) && !bastionOut(view, id)
+  if (live(RIVAL[faction])) return RIVAL[faction]
+  let best: ElementId | null = null
+  let bestD = Infinity
+  for (const id of ORDER) {
+    if (!live(id)) continue
+    const d = dist(id, faction)
+    if (d < bestD) {
+      bestD = d
+      best = id
+    }
+  }
+  return best
+}
+
+/** A fresh view for a new match: every core whole, troops full minus the starting army. */
+export function freshView(mode: ModeDef, setup: MatchSetup, player: ElementId): MatchView {
+  const per = <T>(f: (id: ElementId) => T) =>
+    Object.fromEntries(ORDER.map((id) => [id, f(id)])) as Record<ElementId, T>
+  return {
+    player,
+    teams: teamsFor(setup, player),
+    cores: per(() => ({ hp: STAT.coreHp, alive: true })),
+    troops: per(() => Math.max(0, mode.bots.pool - mode.bots.start)),
+    fielded: per(() => mode.bots.start),
+  }
 }

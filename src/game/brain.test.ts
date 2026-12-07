@@ -46,6 +46,18 @@ for (let i = 0; i < 200; i++) {
   equal(assess(me, [], opts).nearestDist, Infinity, 'no enemies means infinite distance')
 }
 
+// team modes: bastions on the same side are not targets either
+{
+  const me = unit({ faction: 'earth' })
+  const allyAir = unit({ faction: 'air', x: 2 })
+  const foe = unit({ faction: 'fire', x: 5 })
+  const friendly = (a: string, b: string) => (a === 'earth' || a === 'air') === (b === 'earth' || b === 'air')
+  equal(assess(me, [allyAir, foe], { ...opts, friendly }).target, foe, 'allied bastion skipped for a farther enemy')
+  equal(assess(me, [allyAir], { ...opts, friendly }).target, null, 'only allies: no target')
+  equal(assess(me, [allyAir], { ...opts, friendly }).nearestDist, Infinity, 'allies do not count as nearby enemies')
+  equal(assess(me, [allyAir, foe], opts).target, allyAir, 'without the option every other bastion is an enemy')
+}
+
 {
   const me = unit({ faction: 'earth' })
   const healthy = unit({ faction: 'air', x: 4 })
