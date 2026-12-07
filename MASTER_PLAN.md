@@ -70,7 +70,7 @@ The four captains share the Fire Samurai design, recoloured per element: **Fire*
 - [x] **1.1 Hands and fingers** (7 Dec 2026, HANDOFF "Master plan 1.1: hands"; model-side leftovers listed there)
   > Make the hands look real at close range. Bare fingers with natural knuckle creases, tendons on the back of the hand, short clean nails with a pale moon and slight gloss, skin with pores, warm subsurface tint at the fingertips and palm, and slightly darker skin on the knuckles. Gauntlet armour on the back of the hand and wrist: lacquer plates with worn gold edges and leather straps that crease. The fingers must curl fully around the katana grip with no gaps or clipping, and relax into a natural half-curl when idle. Add a fist pose for punches and an open-palm pose for palm strikes and bending casts. Check the hands in all 13 kata clips and the 4-hit combos.
 
-- [ ] **1.2 Arms and shoulders**
+- [x] **1.2 Arms and shoulders** (7 Dec 2026, HANDOFF "Master plan 1.2: arms and shoulder guards"; muscle shapes left for the Mac, see there)
   > Arms must deform like real muscle. The deltoid rounds the shoulder, the biceps bunches when the elbow bends, the forearm twists without candy-wrapper pinching (add twist correction if needed), and the elbow keeps its point. Sleeve cloth folds at the inside of the elbow. Sode shoulder guards hang and swing slightly behind the arm's motion (simple spring bones, no physics engine). Check full overhead swings, the spin finisher and a T-pose for stretching or clipping, and fix any armour poking through.
 
 - [ ] **1.3 Torso, armour and cloth**

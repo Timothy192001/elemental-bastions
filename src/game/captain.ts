@@ -198,6 +198,7 @@ export class CaptainAnimator {
   sword: THREE.Object3D | null = null
   /** Finger posing for both hands (grip / fist / open palm ...); set by loadCaptain. */
   hands: HandRig[] = []
+  private sode: SodeSpring[] = []
 
   constructor(
     private root: THREE.Object3D,
@@ -219,6 +220,10 @@ export class CaptainAnimator {
       if (this.procBones.includes(bone)) continue
       this.procBones.push(bone)
       this.procSaved.push(bone.quaternion.clone())
+    }
+    for (const side of ['l', 'r'] as const) {
+      const sp = SodeSpring.find(root, side)
+      if (sp) this.sode.push(sp)
     }
     for (const c of clips) this.clips.set(c.name, c)
     for (const l of LOCO) {
@@ -386,6 +391,7 @@ export class CaptainAnimator {
     this.applyLook(dt, s)
     this.plantFeet(dt, s)
     this.poseHands(dt, s)
+    for (const sp of this.sode) sp.update(dt)
   }
 
   // Fingers: grip the katana, make a fist for punches, open the palm for palm strikes and bending.
@@ -521,7 +527,11 @@ function loadModel(id: ElementId): Promise<THREE.Group | null> {
   if (!p) {
     p = loader
       .loadAsync(`./models/rigged/${FILE[id]}.glb`)
-      .then((g) => g.scene as THREE.Group)
+      .then((g) => {
+        const scene = g.scene as THREE.Group
+        addSodeBones(scene)
+        return scene
+      })
       .catch(() => null)
     modelPromise.set(id, p)
   }
@@ -1027,4 +1037,214 @@ function tintHands(root: THREE.Object3D, rigs: HandRig[]): void {
     }
     col.needsUpdate = true
   })
+}
+
+// ---- shoulder guards (sode): their own bones, hanging from the shoulder on a spring (MASTER_PLAN 1.2) ----
+//
+// The models weight the sode rigidly to the upper arm, so they stuck out like wings whenever the arm
+// lifted. Real sode hang from cords at the shoulder. At load each model gets one extra bone per side
+// (child of the clavicle, pivot at the top edge of the guard) and the guard's vertices move onto it.
+// Every frame the bone follows the arm only part of the way, lags behind it on a damped spring, and is
+// pushed out if the arm swings into it.
+
+// Which parts are the guard: lacquer plates, gold trim and leather lacing at least this far (m) out
+// from the upper arm's bone, between these fractions of the upper arm's length (top = 0).
+const SODE_MATS = ['limb_lacquer', 'gold', 'leather']
+const SODE_MIN_R = 0.095
+const SODE_T: [number, number] = [-0.35, 0.75]
+// Follow the arm this much (the rest hangs from the shoulder); spring stiffness and damping.
+const SODE_FOLLOW = 0.7
+const SODE_K = 170
+const SODE_DAMP = 0.6 // share of critical damping: a little overshoot, settles in ~0.3 s
+const SODE_MAX = 0.55 // radians it may lag behind its target
+
+function addSodeBones(scene: THREE.Object3D): void {
+  if (scene.userData.sode) return
+  scene.userData.sode = true
+  scene.updateMatrixWorld(true)
+  const meshes: THREE.SkinnedMesh[] = []
+  scene.traverse((o) => {
+    if ((o as THREE.SkinnedMesh).isSkinnedMesh) meshes.push(o as THREE.SkinnedMesh)
+  })
+  if (meshes.length === 0) return
+  const added: THREE.Bone[] = []
+  const v = new THREE.Vector3()
+  for (const side of ['l', 'r']) {
+    const ua = scene.getObjectByName(`upperarm_${side}`)
+    const la = scene.getObjectByName(`lowerarm_${side}`)
+    const cl = scene.getObjectByName(`clavicle_${side}`)
+    if (!ua || !la || !cl) continue
+    const a = ua.getWorldPosition(new THREE.Vector3())
+    const ax = la.getWorldPosition(new THREE.Vector3()).sub(a)
+    const len = ax.length()
+    ax.normalize()
+    // pass 1: find the guard's vertices
+    const picks: { m: THREE.SkinnedMesh; i: number; t: number; p: THREE.Vector3 }[] = []
+    for (const m of meshes) {
+      const name = ((Array.isArray(m.material) ? m.material[0] : m.material) as THREE.Material).name
+      if (!SODE_MATS.some((k) => name.includes(k))) continue
+      const si = m.geometry.getAttribute('skinIndex')
+      const sw = m.geometry.getAttribute('skinWeight')
+      const bones = m.skeleton.bones
+      for (let i = 0; i < si.count; i++) {
+        let w = 0
+        for (let k = 0; k < 4; k++) {
+          const b = bones[si.getComponent(i, k)]
+          if (b === ua || b === cl) w += sw.getComponent(i, k)
+        }
+        if (w < 0.3) continue
+        m.getVertexPosition(i, v)
+        m.localToWorld(v)
+        const rel = v.clone().sub(a)
+        const t = rel.dot(ax) / len
+        const r = rel.addScaledVector(ax, -rel.dot(ax)).length()
+        if (r < SODE_MIN_R || t < SODE_T[0] || t > SODE_T[1]) continue
+        picks.push({ m, i, t, p: v.clone() })
+      }
+    }
+    if (picks.length < 50) continue
+    // pivot: the middle of the guard's top edge
+    const tMin = Math.min(...picks.map((q) => q.t))
+    const top = picks.filter((q) => q.t < tMin + 0.08)
+    const pivot = new THREE.Vector3()
+    for (const q of top) pivot.add(q.p)
+    pivot.multiplyScalar(1 / top.length)
+    const centre = new THREE.Vector3()
+    for (const q of picks) centre.add(q.p)
+    centre.multiplyScalar(1 / picks.length)
+    // the bone: child of the clavicle, at the pivot, facing like the upper arm at rest
+    const bone = new THREE.Bone()
+    bone.name = `sode_${side}`
+    cl.add(bone)
+    bone.position.copy(cl.worldToLocal(pivot.clone()))
+    bone.quaternion.copy(cl.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(ua.getWorldQuaternion(new THREE.Quaternion())))
+    bone.updateMatrixWorld(true)
+    bone.userData.centre = bone.worldToLocal(centre.clone())
+    // how far the guard's middle sits from the arm's axis at rest (the arm may not come closer)
+    const rc = centre.clone().sub(a)
+    bone.userData.clear = rc.addScaledVector(ax, -rc.dot(ax)).length()
+    bone.userData.picks = picks
+    added.push(bone)
+  }
+  if (added.length === 0) return
+  // every mesh gets the new bones at the end of its skeleton (same order everywhere)
+  for (const m of meshes) {
+    const sk = m.skeleton
+    const bones = [...sk.bones, ...added]
+    const inverses = [...sk.boneInverses, ...added.map((b) => b.matrixWorld.clone().invert())]
+    m.bind(new THREE.Skeleton(bones, inverses), m.bindMatrix)
+  }
+  // pass 2: move the guard's weight from the upper arm / clavicle to its bone
+  for (const bone of added) {
+    const side = bone.name.slice(-1)
+    for (const { m, i } of bone.userData.picks as { m: THREE.SkinnedMesh; i: number }[]) {
+      const si = m.geometry.getAttribute('skinIndex') as THREE.BufferAttribute
+      const bones = m.skeleton.bones
+      const idx = bones.indexOf(bone)
+      for (let k = 0; k < 4; k++) {
+        const b = bones[si.getComponent(i, k)]
+        if (b && (b.name === `upperarm_${side}` || b.name === `clavicle_${side}`)) si.setComponent(i, k, idx)
+      }
+      si.needsUpdate = true
+    }
+    delete bone.userData.picks
+  }
+}
+
+class SodeSpring {
+  private q = new THREE.Quaternion()
+  private w = new THREE.Vector3()
+  private started = false
+  private offCl: THREE.Quaternion
+  private tq = new THREE.Quaternion()
+  private tq2 = new THREE.Quaternion()
+  private e = new THREE.Quaternion()
+  private v = new THREE.Vector3()
+  private v2 = new THREE.Vector3()
+  private v3 = new THREE.Vector3()
+  private inv = new THREE.Quaternion()
+  private ax = new THREE.Vector3()
+  private rel = new THREE.Vector3()
+  private near = new THREE.Vector3()
+
+  private constructor(
+    private bone: THREE.Object3D,
+    private ua: THREE.Object3D,
+    private la: THREE.Object3D,
+    private cl: THREE.Object3D,
+  ) {
+    // the guard's rest turn relative to the clavicle (its local rest rotation)
+    this.offCl = bone.quaternion.clone()
+  }
+
+  static find(root: THREE.Object3D, side: 'l' | 'r'): SodeSpring | null {
+    const bone = root.getObjectByName(`sode_${side}`)
+    const ua = root.getObjectByName(`upperarm_${side}`)
+    const la = root.getObjectByName(`lowerarm_${side}`)
+    const cl = root.getObjectByName(`clavicle_${side}`)
+    return bone && ua && la && cl ? new SodeSpring(bone, ua, la, cl) : null
+  }
+
+  update(dt: number): void {
+    this.cl.updateMatrixWorld(true)
+    // target: most of the way with the arm, the rest hanging from the shoulder
+    this.ua.getWorldQuaternion(this.tq)
+    this.cl.getWorldQuaternion(this.tq2).multiply(this.offCl)
+    this.tq2.slerp(this.tq, SODE_FOLLOW)
+    const target = this.tq2
+    if (!this.started) {
+      this.q.copy(target)
+      this.w.set(0, 0, 0)
+      this.started = true
+    }
+    // damped angular spring toward the target, in small steps
+    const steps = Math.min(4, Math.max(1, Math.ceil(dt * 120)))
+    const h = Math.min(dt, 0.1) / steps
+    const damp = 2 * Math.sqrt(SODE_K) * SODE_DAMP
+    for (let i = 0; i < steps; i++) {
+      // error as a rotation vector
+      this.e.copy(target).multiply(this.inv.copy(this.q).invert())
+      if (this.e.w < 0) this.e.set(-this.e.x, -this.e.y, -this.e.z, -this.e.w)
+      const s = Math.sqrt(Math.max(0, 1 - this.e.w * this.e.w))
+      const ang = 2 * Math.acos(Math.min(1, this.e.w))
+      if (s > 1e-6) this.v.set(this.e.x / s, this.e.y / s, this.e.z / s).multiplyScalar(ang)
+      else this.v.set(0, 0, 0)
+      this.w.addScaledVector(this.v, SODE_K * h).multiplyScalar(Math.max(0, 1 - damp * h))
+      const wl = this.w.length()
+      if (wl > 1e-6) {
+        this.e.setFromAxisAngle(this.v2.copy(this.w).multiplyScalar(1 / wl), wl * h)
+        this.q.premultiply(this.e).normalize()
+      }
+    }
+    // never lag too far
+    const off = this.q.angleTo(target)
+    if (off > SODE_MAX) this.q.slerp(target, 1 - SODE_MAX / off)
+    // keep the guard's middle off the upper arm: if the arm swings into it, push it out about the pivot
+    const parent = this.bone.parent!
+    parent.getWorldQuaternion(this.tq).invert()
+    this.bone.quaternion.copy(this.tq).multiply(this.q)
+    this.bone.updateMatrixWorld(true)
+    const pivot = this.bone.getWorldPosition(this.v)
+    const c = this.v2.copy(this.bone.userData.centre as THREE.Vector3).applyMatrix4(this.bone.matrixWorld)
+    const a = this.ua.getWorldPosition(this.v3)
+    const ax = this.la.getWorldPosition(this.ax).sub(a)
+    const len = ax.length()
+    ax.multiplyScalar(1 / Math.max(1e-6, len))
+    const t = Math.min(len, Math.max(0, this.rel.copy(c).sub(a).dot(ax)))
+    const closest = this.near.copy(a).addScaledVector(ax, t)
+    const out = this.rel.copy(c).sub(closest)
+    const d = out.length()
+    const clear = (this.bone.userData.clear as number) * 0.92
+    if (d < clear && d > 1e-5) {
+      const fixed = closest.addScaledVector(out, clear / d)
+      const from = c.sub(pivot).normalize()
+      const to = fixed.sub(pivot).normalize()
+      this.e.setFromUnitVectors(from, to)
+      this.q.premultiply(this.e)
+      // the push takes the swing's speed with it (no bounce back into the arm)
+      this.w.multiplyScalar(0.5)
+      this.bone.quaternion.copy(this.tq).multiply(this.q)
+      this.bone.updateMatrixWorld(true)
+    }
+  }
 }
