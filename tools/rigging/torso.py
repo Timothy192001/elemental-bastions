@@ -135,6 +135,26 @@ def build(src, out):
     for b in range(NT): R[:, b] = np.interp(YS, YS[good], R[good, b])
     for _ in range(3): R = (np.roll(R, 1, 1) + 2 * R + np.roll(R, -1, 1)) / 4
     R = np.clip(R, 0.09, 0.24)
+    # athletic waist: the old cuirass fit is barrel-shaped and shifted forward at the belly, so below the
+    # chest the shape is replaced by a clean, slimmer cross-section (front / back / side half-depths in
+    # metres, centred near the spine) that blends into the fitted chest between y 1.20 and 1.30
+    WAIST = [(0.96, 0.006, 0.135, 0.120, 0.170), (1.05, 0.010, 0.130, 0.112, 0.152),
+             (1.15, 0.014, 0.135, 0.110, 0.150), (1.25, 0.030, 0.155, 0.118, 0.165)]
+    wy = [w[0] for w in WAIST]
+    for a, y in enumerate(YS):
+        k = 1 - smooth(1.20, 1.30, y)
+        if k <= 0: continue
+        c0, af, ab, aS = (float(np.interp(y, wy, [w[q] for w in WAIST])) for q in (1, 2, 3, 4))
+        aa = np.where(np.cos(TH) > 0, af, ab)
+        cz[a] = cz[a] * (1 - k) + c0 * k
+        tgt = 1 / np.sqrt((np.cos(TH) / aa) ** 2 + (np.sin(TH) / aS) ** 2)
+        # the fitted row is around cz[a]; express the target around the same centre line
+        tz = c0 + tgt * np.cos(TH) - cz[a]; tx = tgt * np.sin(TH)
+        th2 = np.arctan2(tx, tz); r2 = np.hypot(tx, tz)
+        order = np.argsort(th2)
+        tr = np.interp(TH, np.r_[th2[order] - 2 * math.pi, th2[order], th2[order] + 2 * math.pi], np.r_[r2[order], r2[order], r2[order]])
+        R[a] = R[a] * (1 - k) + tr * k
+    R = np.clip(R, 0.02, 0.26)
     def base_r(y, th):
         a = np.clip((y - YS[0]) / (YS[1] - YS[0]), 0, len(YS) - 1.001); a0 = int(a); fa = a - a0
         b = ((th + math.pi) / (2 * math.pi) * NT) % NT; b0 = int(b) % NT; fb = b - int(b); b1 = (b0 + 1) % NT

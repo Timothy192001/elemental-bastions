@@ -23,18 +23,18 @@ from hands import Part, unit, smooth
 from arms import write_glb
 
 SPINE = {   # bone: (width x, depth front, depth back)
-    'pelvis': (1.04, 1.03, 1.06),
-    'spine_01': (1.05, 1.05, 1.06),
-    'spine_02': (1.12, 1.10, 1.12),
+    'pelvis': (0.97, 0.94, 1.0),
+    'spine_01': (0.95, 0.90, 0.98),
+    'spine_02': (1.06, 1.02, 1.08),
     'spine_03': (1.15, 1.17, 1.15),
     'neck_01': (1.32, 1.22, 1.32),
 }
 LIMB = {    # bone: (child bone, factor at start, middle, end, inner-side share)
-    'clavicle': ('upperarm', 1.16, 1.18, 1.22, 0.4),
-    'upperarm': ('lowerarm', 1.26, 1.36, 1.12, 0.35),
-    'lowerarm': ('hand', 1.16, 1.24, 1.03, 0.45),
-    'thigh': ('calf', 1.15, 1.24, 1.07, 0.25),
-    'calf': ('foot', 1.10, 1.20, 1.0, 0.35),
+    'clavicle': ('upperarm', 1.20, 1.24, 1.30, 0.4),
+    'upperarm': ('lowerarm', 1.42, 1.58, 1.20, 0.35),
+    'lowerarm': ('hand', 1.28, 1.36, 1.05, 0.45),
+    'thigh': ('calf', 1.22, 1.34, 1.10, 0.25),
+    'calf': ('foot', 1.14, 1.30, 1.0, 0.35),
 }
 SPINE_CHILD = {'pelvis': 'spine_01', 'spine_01': 'spine_02', 'spine_02': 'spine_03', 'spine_03': 'neck_01', 'neck_01': 'Head'}
 SKIP = {'', 'fire_hand_skin', 'fire_hand_nail', 'fire_brows', 'fire_eyes', 'fire_hair', 'fire_hair_strands'}

@@ -11,6 +11,7 @@
 // decides what the body looks like doing them.
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import type { ElementId } from './elements.ts'
 import type { FlightKind } from './move.ts'
@@ -477,7 +478,8 @@ export class CaptainAnimator {
 }
 
 // ---- loading (cached; each captain gets its own skeleton clone) ----
-const loader = new GLTFLoader()
+// Character Forge models are meshopt-compressed (a third of the size), so the loader needs the decoder.
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
 let animPromise: Promise<THREE.AnimationClip[]> | null = null
 const modelPromise = new Map<ElementId, Promise<THREE.Group | null>>()
 
