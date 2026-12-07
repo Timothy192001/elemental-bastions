@@ -164,6 +164,9 @@ export function makeCaptainState(): CaptainState {
   }
 }
 
+// Medallion glow colour per element (ember, sea-light, jade, sky).
+const EMBLEM_GLOW: Record<ElementId, number> = { fire: 0xff5a14, water: 0x3cc8ff, earth: 0x8fe05a, air: 0xdff2ff }
+
 const FADE_IN = 12 // per second
 const FADE_OUT = 6
 // Seconds for one full-body action to cross-fade into the next.
@@ -198,7 +201,11 @@ export class CaptainAnimator {
   sword: THREE.Object3D | null = null
   /** Finger posing for both hands (grip / fist / open palm ...); set by loadCaptain. */
   hands: HandRig[] = []
-  private sode: SodeSpring[] = []
+  private hang: HangSpring[] = []
+  // The clan medallion on the belt: its engraving glows while gathering a bend.
+  private emblems: THREE.MeshStandardMaterial[] = []
+  private glow = 0
+  private glowT = 0
 
   constructor(
     private root: THREE.Object3D,
@@ -221,10 +228,17 @@ export class CaptainAnimator {
       this.procBones.push(bone)
       this.procSaved.push(bone.quaternion.clone())
     }
-    for (const side of ['l', 'r'] as const) {
-      const sp = SodeSpring.find(root, side)
-      if (sp) this.sode.push(sp)
-    }
+    this.hang = HangSpring.all(root)
+    root.traverse((o) => {
+      const m = o as THREE.Mesh
+      if (!m.isMesh) return
+      const mat = m.material as THREE.MeshStandardMaterial
+      if (!mat.name?.includes('emblem')) return
+      // glow follows the engraving's light parts
+      if (mat.map && !mat.emissiveMap) mat.emissiveMap = mat.map
+      mat.needsUpdate = true
+      this.emblems.push(mat)
+    })
     for (const c of clips) this.clips.set(c.name, c)
     for (const l of LOCO) {
       // Older animation files have no kata: stand with the plain idle instead.
@@ -391,7 +405,27 @@ export class CaptainAnimator {
     this.applyLook(dt, s)
     this.plantFeet(dt, s)
     this.poseHands(dt, s)
-    for (const sp of this.sode) sp.update(dt)
+    if (this.hang.length > 0) {
+      this.root.updateMatrixWorld(true)
+      for (const sp of this.hang) sp.update(dt)
+    }
+    this.glowEmblem(dt, s)
+  }
+
+  // Ember glow in the medallion's engraving while charging, a flare as the bend is released.
+  private glowEmblem(dt: number, s: CaptainState): void {
+    if (this.emblems.length === 0) return
+    const want = s.charging ? 1 : this.overKey.startsWith('cast-') && this.overUntil > 0 ? 1.6 : 0
+    this.glow += (want - this.glow) * (1 - Math.exp(-(want > this.glow ? 8 : 3) * dt))
+    this.glowT += dt
+    if (this.glow < 0.005 && this.emblems[0].emissiveIntensity === 0) return
+    // a slow breathing pulse, with a little flicker for fire
+    const flick = this.element === 'fire' ? 0.12 * Math.sin(this.glowT * 23) * Math.sin(this.glowT * 7.3) : 0
+    const k = this.glow * (0.8 + 0.2 * Math.sin(this.glowT * 4.2) + flick)
+    for (const m of this.emblems) {
+      m.emissive.setHex(EMBLEM_GLOW[this.element])
+      m.emissiveIntensity = this.glow < 0.005 ? 0 : 1.8 * k
+    }
   }
 
   // Fingers: grip the katana, make a fist for punches, open the palm for palm strikes and bending.
@@ -529,7 +563,7 @@ function loadModel(id: ElementId): Promise<THREE.Group | null> {
       .loadAsync(`./models/rigged/${FILE[id]}.glb`)
       .then((g) => {
         const scene = g.scene as THREE.Group
-        addSodeBones(scene)
+        addHangBones(scene)
         return scene
       })
       .catch(() => null)
@@ -577,6 +611,7 @@ export async function loadCaptain(id: ElementId): Promise<Captain | null> {
     if (h) hands.push(h)
   }
   tintHands(root, hands)
+  dustLacing(root)
   const right = hands.find((h) => h.side === 'r')
   const sword = attachKatana(root, right)
   const animator = new CaptainAnimator(root, clips, id)
@@ -1039,60 +1074,122 @@ function tintHands(root: THREE.Object3D, rigs: HandRig[]): void {
   })
 }
 
-// ---- shoulder guards (sode): their own bones, hanging from the shoulder on a spring (MASTER_PLAN 1.2) ----
+// ---- hanging armour: shoulder guards (sode, 1.2) and waist guards (kusazuri, 1.3) ----
 //
-// The models weight the sode rigidly to the upper arm, so they stuck out like wings whenever the arm
-// lifted. Real sode hang from cords at the shoulder. At load each model gets one extra bone per side
-// (child of the clavicle, pivot at the top edge of the guard) and the guard's vertices move onto it.
-// Every frame the bone follows the arm only part of the way, lags behind it on a damped spring, and is
-// pushed out if the arm swings into it.
+// The models weight the sode rigidly to the upper arms and the kusazuri rigidly to the pelvis, so the
+// sode stuck out like wings when the arm lifted and the thighs went straight through the kusazuri in
+// kicks and wide stances. Real ones hang from cords. At load each model gets extra bones for them (the
+// skeleton, clips and every other part are unchanged) and their vertices move onto those bones. Every
+// frame each bone (HangSpring) follows its body part some of the way, hangs a little toward gravity,
+// swings behind on a damped spring, and is pushed out of the limbs it would otherwise cut through.
 
-// Which parts are the guard: lacquer plates, gold trim and leather lacing at least this far (m) out
-// from the upper arm's bone, between these fractions of the upper arm's length (top = 0).
+// Shoulder guards: lacquer, gold trim and lacing at least SODE_MIN_R (m) out from the upper arm's
+// bone, between these fractions of the upper arm's length (top = 0).
 const SODE_MATS = ['limb_lacquer', 'gold', 'leather']
 const SODE_MIN_R = 0.095
 const SODE_T: [number, number] = [-0.35, 0.75]
-// Follow the arm this much (the rest hangs from the shoulder); spring stiffness and damping.
-const SODE_FOLLOW = 0.7
-const SODE_K = 170
-const SODE_DAMP = 0.6 // share of critical damping: a little overshoot, settles in ~0.3 s
-const SODE_MAX = 0.55 // radians it may lag behind its target
+// Waist guards: lacquer, gold, lacing and cloth panels below the belt, at least PANEL_MIN_R out from
+// the body's middle, split into PANELS soft sectors around the waist (blended by angle: no seams).
+const PANEL_MATS = ['torso_lacquer', 'gold', 'leather', 'torso_cloth']
+const PANEL_MIN_R = 0.19
+const PANELS = 6
 
-function addSodeBones(scene: THREE.Object3D): void {
-  if (scene.userData.sode) return
-  scene.userData.sode = true
+interface HangSpec {
+  follow: string // the body part it follows (the bone's parent is its anchor)
+  followShare: number // 0 = hangs from the anchor only, 1 = moves fully with `follow`
+  gravity: number // 0..1: how much it keeps hanging down when the anchor tilts
+  k: number // spring stiffness
+  damp: number // share of critical damping (below 1: a little overshoot)
+  max: number // radians it may lag behind its target
+  offset: number[] // follow-bone rest world rotation^-1 * this bone's rest world rotation
+  up: number[] // world up in the anchor's rest frame
+  sample: number[] // a point on the part (this bone's frame) that must stay clear of the limbs
+  limbs: [string, string, number][] // limb segments (from bone, to bone) and the clearance to keep
+}
+
+interface Pick {
+  m: THREE.SkinnedMesh
+  i: number
+  p: THREE.Vector3
+}
+
+function meshMat(m: THREE.SkinnedMesh): string {
+  return ((Array.isArray(m.material) ? m.material[0] : m.material) as THREE.Material).name
+}
+
+function segDist(p: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3): number {
+  const ab = b.clone().sub(a)
+  const t = Math.min(1, Math.max(0, p.clone().sub(a).dot(ab) / Math.max(1e-9, ab.lengthSq())))
+  return a.clone().addScaledVector(ab, t).distanceTo(p)
+}
+
+function addHangBones(scene: THREE.Object3D): void {
+  if (scene.userData.hang) return
+  scene.userData.hang = true
   scene.updateMatrixWorld(true)
   const meshes: THREE.SkinnedMesh[] = []
   scene.traverse((o) => {
     if ((o as THREE.SkinnedMesh).isSkinnedMesh) meshes.push(o as THREE.SkinnedMesh)
   })
   if (meshes.length === 0) return
-  const added: THREE.Bone[] = []
+  const W = (n: string) => scene.getObjectByName(n)?.getWorldPosition(new THREE.Vector3()) ?? null
   const v = new THREE.Vector3()
+  const weightOn = (m: THREE.SkinnedMesh, i: number, names: string[]) => {
+    const si = m.geometry.getAttribute('skinIndex')
+    const sw = m.geometry.getAttribute('skinWeight')
+    let w = 0
+    for (let k = 0; k < 4; k++) {
+      const b = m.skeleton.bones[si.getComponent(i, k)]
+      if (b && names.includes(b.name)) w += sw.getComponent(i, k)
+    }
+    return w
+  }
+  // Each new bone: its spec, and the vertices (with a share each) it takes over from `from` bones.
+  const made: { bone: THREE.Bone; from: string[]; picks: { m: THREE.SkinnedMesh; i: number; share: number }[] }[] = []
+  const makeBone = (
+    name: string,
+    parent: THREE.Object3D,
+    pivot: THREE.Vector3,
+    restWorldQ: THREE.Quaternion,
+    spec: Omit<HangSpec, 'offset' | 'up' | 'sample' | 'limbs'>,
+    sampleWorld: THREE.Vector3,
+    limbs: [string, string][],
+  ) => {
+    const bone = new THREE.Bone()
+    bone.name = name
+    parent.add(bone)
+    bone.position.copy(parent.worldToLocal(pivot.clone()))
+    bone.quaternion.copy(parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(restWorldQ))
+    bone.updateMatrixWorld(true)
+    const followQ = scene.getObjectByName(spec.follow)!.getWorldQuaternion(new THREE.Quaternion())
+    const offset = followQ.invert().multiply(restWorldQ)
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(parent.getWorldQuaternion(new THREE.Quaternion()).invert())
+    const full: HangSpec = {
+      ...spec,
+      offset: offset.toArray() as number[],
+      up: up.toArray(),
+      sample: bone.worldToLocal(sampleWorld.clone()).toArray(),
+      limbs: limbs.map(([f, t]) => [f, t, segDist(sampleWorld, W(f)!, W(t)!) * 0.92] as [string, string, number]),
+    }
+    bone.userData.hang = full
+    return bone
+  }
+
+  // ---- shoulder guards ----
   for (const side of ['l', 'r']) {
     const ua = scene.getObjectByName(`upperarm_${side}`)
-    const la = scene.getObjectByName(`lowerarm_${side}`)
     const cl = scene.getObjectByName(`clavicle_${side}`)
-    if (!ua || !la || !cl) continue
-    const a = ua.getWorldPosition(new THREE.Vector3())
-    const ax = la.getWorldPosition(new THREE.Vector3()).sub(a)
+    const a = W(`upperarm_${side}`)
+    const e = W(`lowerarm_${side}`)
+    if (!ua || !cl || !a || !e) continue
+    const ax = e.clone().sub(a)
     const len = ax.length()
     ax.normalize()
-    // pass 1: find the guard's vertices
-    const picks: { m: THREE.SkinnedMesh; i: number; t: number; p: THREE.Vector3 }[] = []
+    const picks: (Pick & { t: number })[] = []
     for (const m of meshes) {
-      const name = ((Array.isArray(m.material) ? m.material[0] : m.material) as THREE.Material).name
-      if (!SODE_MATS.some((k) => name.includes(k))) continue
-      const si = m.geometry.getAttribute('skinIndex')
-      const sw = m.geometry.getAttribute('skinWeight')
-      const bones = m.skeleton.bones
-      for (let i = 0; i < si.count; i++) {
-        let w = 0
-        for (let k = 0; k < 4; k++) {
-          const b = bones[si.getComponent(i, k)]
-          if (b === ua || b === cl) w += sw.getComponent(i, k)
-        }
-        if (w < 0.3) continue
+      if (!SODE_MATS.some((k) => meshMat(m).includes(k))) continue
+      for (let i = 0; i < m.geometry.getAttribute('position').count; i++) {
+        if (weightOn(m, i, [ua.name, cl.name]) < 0.3) continue
         m.getVertexPosition(i, v)
         m.localToWorld(v)
         const rel = v.clone().sub(a)
@@ -1103,94 +1200,210 @@ function addSodeBones(scene: THREE.Object3D): void {
       }
     }
     if (picks.length < 50) continue
-    // pivot: the middle of the guard's top edge
     const tMin = Math.min(...picks.map((q) => q.t))
-    const top = picks.filter((q) => q.t < tMin + 0.08)
-    const pivot = new THREE.Vector3()
-    for (const q of top) pivot.add(q.p)
-    pivot.multiplyScalar(1 / top.length)
-    const centre = new THREE.Vector3()
-    for (const q of picks) centre.add(q.p)
-    centre.multiplyScalar(1 / picks.length)
-    // the bone: child of the clavicle, at the pivot, facing like the upper arm at rest
-    const bone = new THREE.Bone()
-    bone.name = `sode_${side}`
-    cl.add(bone)
-    bone.position.copy(cl.worldToLocal(pivot.clone()))
-    bone.quaternion.copy(cl.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(ua.getWorldQuaternion(new THREE.Quaternion())))
-    bone.updateMatrixWorld(true)
-    bone.userData.centre = bone.worldToLocal(centre.clone())
-    // how far the guard's middle sits from the arm's axis at rest (the arm may not come closer)
-    const rc = centre.clone().sub(a)
-    bone.userData.clear = rc.addScaledVector(ax, -rc.dot(ax)).length()
-    bone.userData.picks = picks
-    added.push(bone)
+    const pivot = mean(picks.filter((q) => q.t < tMin + 0.08).map((q) => q.p))
+    const centre = mean(picks.map((q) => q.p))
+    const bone = makeBone(
+      `sode_${side}`,
+      cl,
+      pivot,
+      ua.getWorldQuaternion(new THREE.Quaternion()),
+      { follow: ua.name, followShare: 0.7, gravity: 0, k: 170, damp: 0.6, max: 0.55 },
+      centre,
+      [[`upperarm_${side}`, `lowerarm_${side}`]],
+    )
+    made.push({ bone, from: [ua.name, cl.name], picks: picks.map((q) => ({ m: q.m, i: q.i, share: 1 })) })
   }
-  if (added.length === 0) return
+
+  // ---- waist guards ----
+  const pelvis = scene.getObjectByName('pelvis')
+  const pel = W('pelvis')
+  const knee = W('calf_l')
+  if (pelvis && pel && knee) {
+    const from = ['pelvis', 'spine_01', 'thigh_l', 'thigh_r']
+    const picks: (Pick & { ang: number })[] = []
+    for (const m of meshes) {
+      if (!PANEL_MATS.some((k) => meshMat(m).includes(k))) continue
+      for (let i = 0; i < m.geometry.getAttribute('position').count; i++) {
+        m.getVertexPosition(i, v)
+        m.localToWorld(v)
+        if (v.y > pel.y || v.y < knee.y + 0.05) continue
+        const r = Math.hypot(v.x - pel.x, v.z - pel.z)
+        if (r < PANEL_MIN_R) continue
+        if (weightOn(m, i, from) < 0.6 || weightOn(m, i, ['pelvis']) < 0.3) continue
+        picks.push({ m, i, p: v.clone(), ang: Math.atan2(v.x - pel.x, v.z - pel.z) })
+      }
+    }
+    if (picks.length > 100) {
+      const step = (Math.PI * 2) / PANELS
+      const pelQ = pelvis.getWorldQuaternion(new THREE.Quaternion())
+      const sectorOf = (ang: number) => (((ang / step) % PANELS) + PANELS) % PANELS
+      const bones: (THREE.Bone | null)[] = []
+      for (let k = 0; k < PANELS; k++) {
+        const inSector = picks.filter((q) => {
+          const d = Math.abs(((q.ang - k * step + Math.PI * 3) % (Math.PI * 2)) - Math.PI)
+          return d < step * 0.5
+        })
+        if (inSector.length < 12) {
+          bones.push(null)
+          continue
+        }
+        const yMax = Math.max(...inSector.map((q) => q.p.y))
+        const yMin = Math.min(...inSector.map((q) => q.p.y))
+        const top = inSector.filter((q) => q.p.y > yMax - 0.04).map((q) => q.p)
+        const rTop = top.reduce((s2, q) => s2 + Math.hypot(q.x - pel.x, q.z - pel.z), 0) / top.length
+        const pivot = new THREE.Vector3(pel.x + Math.sin(k * step) * rTop, yMax, pel.z + Math.cos(k * step) * rTop)
+        const hem = mean(inSector.filter((q) => q.p.y < yMin + 0.06).map((q) => q.p))
+        bones.push(
+          makeBone(
+            `kusazuri_${k}`,
+            pelvis,
+            pivot,
+            pelQ,
+            { follow: 'pelvis', followShare: 1, gravity: 0.5, k: 140, damp: 0.5, max: 0.6 },
+            hem,
+            [
+              ['thigh_l', 'calf_l'],
+              ['thigh_r', 'calf_r'],
+            ],
+          ),
+        )
+      }
+      // soft sectors: each vertex shared between the two nearest panel bones by angle
+      const shares = new Map<THREE.Bone, { m: THREE.SkinnedMesh; i: number; share: number }[]>()
+      for (const q of picks) {
+        const s2 = sectorOf(q.ang)
+        const a0 = Math.floor(s2) % PANELS
+        const a1 = (a0 + 1) % PANELS
+        const f = s2 - Math.floor(s2)
+        for (const [k, w] of [
+          [a0, 1 - f],
+          [a1, f],
+        ] as [number, number][]) {
+          const b = bones[k] ?? bones[k === a0 ? a1 : a0]
+          if (!b || w < 0.01) continue
+          let list = shares.get(b)
+          if (!list) shares.set(b, (list = []))
+          list.push({ m: q.m, i: q.i, share: w })
+        }
+      }
+      for (const b of bones) if (b) made.push({ bone: b, from, picks: shares.get(b) ?? [] })
+    }
+  }
+  if (made.length === 0) return
+
   // every mesh gets the new bones at the end of its skeleton (same order everywhere)
+  const added = made.map((x) => x.bone)
   for (const m of meshes) {
     const sk = m.skeleton
-    const bones = [...sk.bones, ...added]
-    const inverses = [...sk.boneInverses, ...added.map((b) => b.matrixWorld.clone().invert())]
-    m.bind(new THREE.Skeleton(bones, inverses), m.bindMatrix)
+    m.bind(new THREE.Skeleton([...sk.bones, ...added], [...sk.boneInverses, ...added.map((b) => b.matrixWorld.clone().invert())]), m.bindMatrix)
   }
-  // pass 2: move the guard's weight from the upper arm / clavicle to its bone
-  for (const bone of added) {
-    const side = bone.name.slice(-1)
-    for (const { m, i } of bone.userData.picks as { m: THREE.SkinnedMesh; i: number }[]) {
-      const si = m.geometry.getAttribute('skinIndex') as THREE.BufferAttribute
-      const bones = m.skeleton.bones
-      const idx = bones.indexOf(bone)
-      for (let k = 0; k < 4; k++) {
-        const b = bones[si.getComponent(i, k)]
-        if (b && (b.name === `upperarm_${side}` || b.name === `clavicle_${side}`)) si.setComponent(i, k, idx)
-      }
-      si.needsUpdate = true
+  // move the parts' weight onto their new bones: the weight a vertex had on the `from` bones is
+  // shared out between its new bones; weight on other bones stays.
+  const moved = new Map<string, { m: THREE.SkinnedMesh; i: number; from: string[]; to: [number, number][] }>()
+  for (const { bone, from, picks } of made) {
+    for (const q of picks) {
+      const key = `${q.m.uuid}:${q.i}`
+      let e = moved.get(key)
+      if (!e) moved.set(key, (e = { m: q.m, i: q.i, from, to: [] }))
+      e.to.push([q.m.skeleton.bones.indexOf(bone), q.share])
     }
-    delete bone.userData.picks
+  }
+  for (const { m, i, from, to } of moved.values()) {
+    const si = m.geometry.getAttribute('skinIndex') as THREE.BufferAttribute
+    const sw = m.geometry.getAttribute('skinWeight') as THREE.BufferAttribute
+    let free = 0
+    const slots: number[] = []
+    const keep: [number, number][] = []
+    for (let k = 0; k < 4; k++) {
+      const b = m.skeleton.bones[si.getComponent(i, k)]
+      const w = sw.getComponent(i, k)
+      if (w > 0 && b && !from.includes(b.name)) keep.push([si.getComponent(i, k), w])
+      else free += w
+      slots.push(k)
+    }
+    const total = to.reduce((s2, [, w]) => s2 + w, 0) || 1
+    const out: [number, number][] = [...keep, ...to.map(([b, w]) => [b, (free * w) / total] as [number, number])]
+      .sort((x, y) => y[1] - x[1])
+      .slice(0, 4)
+    const sum = out.reduce((s2, [, w]) => s2 + w, 0) || 1
+    for (let k = 0; k < 4; k++) {
+      si.setComponent(i, k, out[k]?.[0] ?? 0)
+      sw.setComponent(i, k, out[k] ? out[k][1] / sum : 0)
+    }
+    si.needsUpdate = true
+    sw.needsUpdate = true
   }
 }
 
-class SodeSpring {
+function mean(ps: THREE.Vector3[]): THREE.Vector3 {
+  const c = new THREE.Vector3()
+  for (const p of ps) c.add(p)
+  return c.multiplyScalar(1 / Math.max(1, ps.length))
+}
+
+const WORLD_UP = new THREE.Vector3(0, 1, 0)
+
+class HangSpring {
   private q = new THREE.Quaternion()
   private w = new THREE.Vector3()
   private started = false
-  private offCl: THREE.Quaternion
+  private rest: THREE.Quaternion
+  private offset: THREE.Quaternion
+  private up: THREE.Vector3
+  private sample: THREE.Vector3
   private tq = new THREE.Quaternion()
   private tq2 = new THREE.Quaternion()
   private e = new THREE.Quaternion()
+  private inv = new THREE.Quaternion()
   private v = new THREE.Vector3()
   private v2 = new THREE.Vector3()
   private v3 = new THREE.Vector3()
-  private inv = new THREE.Quaternion()
-  private ax = new THREE.Vector3()
-  private rel = new THREE.Vector3()
-  private near = new THREE.Vector3()
+  private v4 = new THREE.Vector3()
+  private v5 = new THREE.Vector3()
 
   private constructor(
     private bone: THREE.Object3D,
-    private ua: THREE.Object3D,
-    private la: THREE.Object3D,
-    private cl: THREE.Object3D,
+    private spec: HangSpec,
+    private follow: THREE.Object3D,
+    private limbs: [THREE.Object3D, THREE.Object3D, number][],
   ) {
-    // the guard's rest turn relative to the clavicle (its local rest rotation)
-    this.offCl = bone.quaternion.clone()
+    this.rest = bone.quaternion.clone()
+    this.offset = new THREE.Quaternion().fromArray(spec.offset)
+    this.up = new THREE.Vector3().fromArray(spec.up)
+    this.sample = new THREE.Vector3().fromArray(spec.sample)
   }
 
-  static find(root: THREE.Object3D, side: 'l' | 'r'): SodeSpring | null {
-    const bone = root.getObjectByName(`sode_${side}`)
-    const ua = root.getObjectByName(`upperarm_${side}`)
-    const la = root.getObjectByName(`lowerarm_${side}`)
-    const cl = root.getObjectByName(`clavicle_${side}`)
-    return bone && ua && la && cl ? new SodeSpring(bone, ua, la, cl) : null
+  /** Every hanging part in a captain (bones made by addHangBones carry their spec). */
+  static all(root: THREE.Object3D): HangSpring[] {
+    const out: HangSpring[] = []
+    root.traverse((o) => {
+      const spec = o.userData.hang as HangSpec | undefined
+      if (!spec || !(o as THREE.Bone).isBone) return
+      const follow = root.getObjectByName(spec.follow)
+      const limbs = spec.limbs
+        .map(([f, t, c]) => [root.getObjectByName(f), root.getObjectByName(t), c] as [THREE.Object3D | undefined, THREE.Object3D | undefined, number])
+        .filter((l): l is [THREE.Object3D, THREE.Object3D, number] => !!l[0] && !!l[1])
+      if (follow) out.push(new HangSpring(o, spec, follow, limbs))
+    })
+    return out
   }
 
+  /** Step the spring. The captain's matrices must be current (one root update before all springs). */
   update(dt: number): void {
-    this.cl.updateMatrixWorld(true)
-    // target: most of the way with the arm, the rest hanging from the shoulder
-    this.ua.getWorldQuaternion(this.tq)
-    this.cl.getWorldQuaternion(this.tq2).multiply(this.offCl)
-    this.tq2.slerp(this.tq, SODE_FOLLOW)
+    const parent = this.bone.parent!
+    const sp = this.spec
+    // target: between hanging from the anchor and moving with the followed part ...
+    wq(parent, this.tq2).multiply(this.rest)
+    if (sp.followShare > 0) this.tq2.slerp(wq(this.follow, this.tq).multiply(this.offset), sp.followShare)
+    // ... and partly kept hanging down when the anchor tilts
+    if (sp.gravity > 0) {
+      wq(parent, this.tq)
+      const u = this.v.copy(this.up).applyQuaternion(this.tq)
+      this.e.setFromUnitVectors(u, WORLD_UP)
+      this.tq.copy(this.e).multiply(this.tq2)
+      this.tq2.slerp(this.tq, sp.gravity)
+    }
     const target = this.tq2
     if (!this.started) {
       this.q.copy(target)
@@ -1200,51 +1413,93 @@ class SodeSpring {
     // damped angular spring toward the target, in small steps
     const steps = Math.min(4, Math.max(1, Math.ceil(dt * 120)))
     const h = Math.min(dt, 0.1) / steps
-    const damp = 2 * Math.sqrt(SODE_K) * SODE_DAMP
+    const damp = 2 * Math.sqrt(sp.k) * sp.damp
     for (let i = 0; i < steps; i++) {
-      // error as a rotation vector
       this.e.copy(target).multiply(this.inv.copy(this.q).invert())
       if (this.e.w < 0) this.e.set(-this.e.x, -this.e.y, -this.e.z, -this.e.w)
       const s = Math.sqrt(Math.max(0, 1 - this.e.w * this.e.w))
       const ang = 2 * Math.acos(Math.min(1, this.e.w))
       if (s > 1e-6) this.v.set(this.e.x / s, this.e.y / s, this.e.z / s).multiplyScalar(ang)
       else this.v.set(0, 0, 0)
-      this.w.addScaledVector(this.v, SODE_K * h).multiplyScalar(Math.max(0, 1 - damp * h))
+      this.w.addScaledVector(this.v, sp.k * h).multiplyScalar(Math.max(0, 1 - damp * h))
       const wl = this.w.length()
       if (wl > 1e-6) {
         this.e.setFromAxisAngle(this.v2.copy(this.w).multiplyScalar(1 / wl), wl * h)
         this.q.premultiply(this.e).normalize()
       }
     }
-    // never lag too far
     const off = this.q.angleTo(target)
-    if (off > SODE_MAX) this.q.slerp(target, 1 - SODE_MAX / off)
-    // keep the guard's middle off the upper arm: if the arm swings into it, push it out about the pivot
-    const parent = this.bone.parent!
-    parent.getWorldQuaternion(this.tq).invert()
-    this.bone.quaternion.copy(this.tq).multiply(this.q)
-    this.bone.updateMatrixWorld(true)
-    const pivot = this.bone.getWorldPosition(this.v)
-    const c = this.v2.copy(this.bone.userData.centre as THREE.Vector3).applyMatrix4(this.bone.matrixWorld)
-    const a = this.ua.getWorldPosition(this.v3)
-    const ax = this.la.getWorldPosition(this.ax).sub(a)
-    const len = ax.length()
-    ax.multiplyScalar(1 / Math.max(1e-6, len))
-    const t = Math.min(len, Math.max(0, this.rel.copy(c).sub(a).dot(ax)))
-    const closest = this.near.copy(a).addScaledVector(ax, t)
-    const out = this.rel.copy(c).sub(closest)
-    const d = out.length()
-    const clear = (this.bone.userData.clear as number) * 0.92
-    if (d < clear && d > 1e-5) {
+    if (off > sp.max) this.q.slerp(target, 1 - sp.max / off)
+    this.place()
+    // keep clear of the limbs: if one swings into the part, push the part out about its pivot
+    for (const [from, to, clear] of this.limbs) {
+      const pivot = this.v.setFromMatrixPosition(this.bone.matrixWorld)
+      const c = this.v2.copy(this.sample).applyMatrix4(this.bone.matrixWorld)
+      const a = this.v3.setFromMatrixPosition(from.matrixWorld)
+      const ab = this.v4.setFromMatrixPosition(to.matrixWorld).sub(a)
+      const t = Math.min(1, Math.max(0, this.v5.copy(c).sub(a).dot(ab) / Math.max(1e-9, ab.lengthSq())))
+      const closest = a.addScaledVector(ab, t)
+      const out = this.v5.copy(c).sub(closest)
+      const d = out.length()
+      if (d >= clear || d < 1e-5) continue
       const fixed = closest.addScaledVector(out, clear / d)
-      const from = c.sub(pivot).normalize()
-      const to = fixed.sub(pivot).normalize()
-      this.e.setFromUnitVectors(from, to)
+      this.e.setFromUnitVectors(c.sub(pivot).normalize(), fixed.sub(pivot).normalize())
       this.q.premultiply(this.e)
-      // the push takes the swing's speed with it (no bounce back into the arm)
-      this.w.multiplyScalar(0.5)
-      this.bone.quaternion.copy(this.tq).multiply(this.q)
-      this.bone.updateMatrixWorld(true)
+      this.w.multiplyScalar(0.5) // the push takes the swing's speed with it (no bounce back in)
+      this.place()
     }
   }
+
+  private place(): void {
+    wq(this.bone.parent!, this.tq).invert()
+    this.bone.quaternion.copy(this.tq).multiply(this.q)
+    // the bone has no children: only its own matrices change
+    this.bone.updateMatrix()
+    this.bone.matrixWorld.multiplyMatrices(this.bone.parent!.matrixWorld, this.bone.matrix)
+  }
+}
+
+const _wp = new THREE.Vector3()
+const _ws = new THREE.Vector3()
+/** World rotation from an object's current matrixWorld (no walk up the parents, unlike getWorldQuaternion). */
+function wq(o: THREE.Object3D, out: THREE.Quaternion): THREE.Quaternion {
+  o.matrixWorld.decompose(_wp, out, _ws)
+  return out
+}
+
+/**
+ * Dust settled in the leather lacing (MASTER_PLAN 1.3): upward-facing parts of the lacing and cords
+ * take on a pale, dry dust colour, a little more on the lower body. Baked into vertex colours once per
+ * model (no frame cost). Grime in the lacquer's creases and fine scratches belong in the model's
+ * textures (Character Forge), where they cost nothing at run time.
+ */
+function dustLacing(root: THREE.Object3D): void {
+  root.updateMatrixWorld(true)
+  const n = new THREE.Vector3()
+  const v = new THREE.Vector3()
+  const DUST = [0.78, 0.72, 0.62]
+  root.traverse((o) => {
+    const m = o as THREE.SkinnedMesh
+    if (!m.isSkinnedMesh) return
+    if (!meshMat(m).includes('leather')) return
+    const g = m.geometry
+    if (g.userData.dust) return
+    const col = g.getAttribute('color') as THREE.BufferAttribute | undefined
+    const nor = g.getAttribute('normal') as THREE.BufferAttribute | undefined
+    if (!col || !nor) return
+    g.userData.dust = true
+    const nm = new THREE.Matrix3().getNormalMatrix(m.matrixWorld)
+    for (let i = 0; i < col.count; i++) {
+      n.fromBufferAttribute(nor, i).applyMatrix3(nm).normalize()
+      m.getVertexPosition(i, v)
+      m.localToWorld(v)
+      const up = Math.max(0, Math.min(1, (n.y - 0.2) / 0.6))
+      const low = Math.max(0, Math.min(1, (1.3 - v.y) / 0.8))
+      // a little noise so it settles in patches, not evenly
+      const patch = 0.6 + 0.4 * Math.abs(Math.sin(v.x * 91.7 + v.z * 57.3 + v.y * 33.1))
+      const k = Math.min(0.55, up * (0.25 + 0.3 * low) * patch)
+      col.setXYZ(i, col.getX(i) + (DUST[0] - col.getX(i)) * k, col.getY(i) + (DUST[1] - col.getY(i)) * k, col.getZ(i) + (DUST[2] - col.getZ(i)) * k)
+    }
+    col.needsUpdate = true
+  })
 }

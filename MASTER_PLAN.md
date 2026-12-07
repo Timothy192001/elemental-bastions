@@ -73,7 +73,7 @@ The four captains share the Fire Samurai design, recoloured per element: **Fire*
 - [x] **1.2 Arms and shoulders** (7 Dec 2026, HANDOFF "Master plan 1.2: arms and shoulder guards"; muscle shapes left for the Mac, see there)
   > Arms must deform like real muscle. The deltoid rounds the shoulder, the biceps bunches when the elbow bends, the forearm twists without candy-wrapper pinching (add twist correction if needed), and the elbow keeps its point. Sleeve cloth folds at the inside of the elbow. Sode shoulder guards hang and swing slightly behind the arm's motion (simple spring bones, no physics engine). Check full overhead swings, the spin finisher and a T-pose for stretching or clipping, and fix any armour poking through.
 
-- [ ] **1.3 Torso, armour and cloth**
+- [x] **1.3 Torso, armour and cloth** (7 Dec 2026, HANDOFF "Master plan 1.3: waist guards, medallion, lacing dust"; lacquer scratches and crease grime left for the Mac texture bake)
   > Polish the breastplate, back plate, waist guards and cloth panels. Waist guards and cloth panels must swing with the hips and settle after a stop (spring bones), and must not stretch in wide stances or high kicks; split them into more hanging pieces if needed. Add fine wear: scratches on the lacquer that catch the light, dust in the lacing, darker grime in the creases. The Fire Clan medallion gets a subtle ember glow in the engraving when the captain is charging.
 
 - [ ] **1.4 Head, face, eyes and hair**
