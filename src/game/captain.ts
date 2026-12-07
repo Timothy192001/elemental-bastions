@@ -198,6 +198,7 @@ export class CaptainAnimator {
   private procSaved: THREE.Quaternion[] = []
   private procDirty = false
   private legs: { thigh: THREE.Object3D; calf: THREE.Object3D; foot: THREE.Object3D }[] = []
+  private soles: SolePoint[][] = []
   /** The drawn katana (hidden when sheathed); set by loadCaptain. */
   sword: THREE.Object3D | null = null
   /** Finger posing for both hands (grip / fist / open palm ...); set by loadCaptain. */
@@ -230,6 +231,7 @@ export class CaptainAnimator {
       this.procBones.push(bone)
       this.procSaved.push(bone.quaternion.clone())
     }
+    this.soles = solePoints(root)
     this.hang = HangSpring.all(root)
     this.face = FaceRig.find(root)
     root.traverse((o) => {
@@ -479,30 +481,65 @@ export class CaptainAnimator {
 
   // Feet on uneven ground: drop the hips to let the downhill foot reach, bend the uphill leg so its
   // foot sits on the slope. Only while standing or running on the ground.
+  // Feet on the ground. With a height function (the player), the hips drop and each foot is lifted
+  // onto the slope under it. For everyone standing, each boot is then tilted to the slope it stands
+  // on, lifted out if the clip pushes the sole into the ground, and settled down if it hovers just
+  // above it. Six points under each sole (heel, toe, edges; `solePoints`) are what touch the ground.
   private plantFeet(dt: number, s: CaptainState): void {
-    const want = s.groundAt && s.alive && s.grounded && !s.dodging && !s.flying ? 1 : 0
+    const want = s.alive && s.grounded && !s.dodging && !s.flying ? 1 : 0
     this.plantW += (want - this.plantW) * (1 - Math.exp(-10 * dt))
-    if (this.plantW < 0.01 || !s.groundAt || this.legs.length < 2) {
+    this.root.position.y = 0
+    if (this.plantW < 0.01 || this.legs.length < 2) {
       this.hipDrop = 0
-      this.root.position.y = 0
       return
     }
-    this.root.position.y = 0
+    const ground = s.groundAt
+    const gy = ground ?? (() => s.baseY)
     this.root.updateMatrixWorld(true)
-    const deltas = this.legs.map((l) => {
-      l.foot.getWorldPosition(_a)
-      return Math.max(-0.35, Math.min(0.35, s.groundAt!(_a.x, _a.z) - s.baseY))
-    })
-    const drop = Math.min(0, ...deltas) * this.plantW
-    this.hipDrop += (drop - this.hipDrop) * (1 - Math.exp(-14 * dt))
-    // The captain's root is in the figure's space (no scale between them along y for our use).
-    this.root.position.y = this.hipDrop / (this.root.parent ? this.root.parent.getWorldScale(_e).y : 1)
-    this.root.updateMatrixWorld(true)
+    let deltas = [0, 0]
+    if (ground) {
+      deltas = this.legs.map((l) => {
+        l.foot.getWorldPosition(_a)
+        return Math.max(-0.35, Math.min(0.35, ground(_a.x, _a.z) - s.baseY))
+      })
+      const drop = Math.min(0, ...deltas) * this.plantW
+      this.hipDrop += (drop - this.hipDrop) * (1 - Math.exp(-14 * dt))
+      // The captain's root is in the figure's space (no scale between them along y for our use).
+      this.root.position.y = this.hipDrop / (this.root.parent ? this.root.parent.getWorldScale(_e).y : 1)
+      this.root.updateMatrixWorld(true)
+    } else this.hipDrop = 0
     this.legs.forEach((l, i) => {
-      const lift = (deltas[i] * this.plantW - this.hipDrop)
-      if (Math.abs(lift) < 0.004) return
+      const lift = ground ? deltas[i] * this.plantW - this.hipDrop : 0
+      if (Math.abs(lift) >= 0.004) {
+        l.foot.getWorldPosition(_a)
+        _a.y += lift
+        this.legIK(l, _a)
+      }
+      const pts = this.soles[i]
+      if (!pts || pts.length === 0) return
+      // tilt a planted boot to the slope (on flat ground there is nothing to do)
+      if (ground) {
+        l.foot.getWorldPosition(_a)
+        const e = 0.15
+        _b.set(-(ground(_a.x + e, _a.z) - ground(_a.x - e, _a.z)) / (2 * e), 1, -(ground(_a.x, _a.z + e) - ground(_a.x, _a.z - e)) / (2 * e)).normalize()
+        const contact = 1 - smoothstep(0.02, 0.1, soleLow(pts, gy))
+        const k = contact * this.plantW
+        if (_b.y < 0.9999 && k > 0.01) {
+          _q2.setFromUnitVectors(_up, _b)
+          _q.identity().slerp(_q2, k)
+          l.foot.getWorldQuaternion(_q2)
+          _q2.premultiply(_q)
+          l.foot.parent!.getWorldQuaternion(_q).invert()
+          l.foot.quaternion.copy(_q.multiply(_q2))
+          l.foot.updateMatrixWorld(true)
+        }
+      }
+      // never into the ground; settle onto it from just above
+      const h = soleLow(pts, gy)
+      const fix = (h < 0 ? -h : h < SOLE_SETTLE ? -h * (1 - h / SOLE_SETTLE) : 0) * this.plantW
+      if (Math.abs(fix) < 0.002) return
       l.foot.getWorldPosition(_a)
-      _a.y += lift
+      _a.y += Math.max(-0.05, Math.min(0.15, fix))
       this.legIK(l, _a)
     })
   }
@@ -545,6 +582,79 @@ export class CaptainAnimator {
     bone.quaternion.copy(parentQ.invert().multiply(_q2.multiply(worldQ)))
     bone.updateMatrixWorld(true)
   }
+}
+
+// ---- boot soles ----
+// A sole point: a spot under the boot, fixed in its bone's frame (foot or toe ball).
+interface SolePoint {
+  bone: THREE.Object3D
+  local: THREE.Vector3
+}
+const _up = new THREE.Vector3(0, 1, 0)
+const SOLE_SETTLE = 0.025 // a boot this close above the ground is settled onto it
+
+function smoothstep(a: number, b: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)))
+  return t * t * (3 - 2 * t)
+}
+
+/** Lowest sole point's height above the ground (m; negative = in the ground). */
+function soleLow(pts: SolePoint[], gy: (x: number, z: number) => number): number {
+  let low = Infinity
+  for (const p of pts) {
+    _v.copy(p.local).applyMatrix4(p.bone.matrixWorld)
+    low = Math.min(low, _v.y - gy(_v.x, _v.z))
+  }
+  return low
+}
+
+/** Six points under each boot (left, right), found once per captain from the sole mesh's bind pose:
+ * heel, toe, and the inner and outer edges at the heel and the ball. Each is kept in the frame of the
+ * bone that carries it, so it follows the toe bending. */
+function solePoints(root: THREE.Object3D): SolePoint[][] {
+  let sole: THREE.SkinnedMesh | null = null
+  root.traverse((o) => {
+    const m = o as THREE.SkinnedMesh
+    if (m.isSkinnedMesh && meshMat(m).includes('leg_sole')) sole = m
+  })
+  if (!sole) return []
+  const m = sole as THREE.SkinnedMesh
+  const pos = m.geometry.getAttribute('position')
+  const si = m.geometry.getAttribute('skinIndex')
+  const sw = m.geometry.getAttribute('skinWeight')
+  const bones = m.skeleton.bones
+  const out: SolePoint[][] = []
+  for (const side of ['l', 'r']) {
+    const pts: { bone: number; p: THREE.Vector3 }[] = []
+    for (let i = 0; i < pos.count; i++) {
+      let best = -1, bw = 0
+      for (let k = 0; k < 4; k++) {
+        const j = si.getComponent(i, k), w = sw.getComponent(i, k)
+        const n = bones[j]?.name ?? ''
+        if (w > bw && (n === `foot_${side}` || n === `ball_${side}`)) { best = j; bw = w }
+      }
+      if (best < 0 || bw < 0.3) continue
+      pts.push({ bone: best, p: new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(m.bindMatrix) })
+    }
+    if (pts.length < 6) { out.push([]); continue }
+    const lowY = Math.min(...pts.map((q) => q.p.y))
+    const under = pts.filter((q) => q.p.y - lowY < 0.012)
+    const zs = under.map((q) => q.p.z)
+    const z0 = Math.min(...zs), z1 = Math.max(...zs)
+    const back = under.filter((q) => q.p.z < z0 + (z1 - z0) * 0.3)
+    const front = under.filter((q) => q.p.z > z0 + (z1 - z0) * 0.55)
+    const by = <T>(arr: T[], f: (t: T) => number) => arr.reduce((a, b) => (f(b) < f(a) ? b : a))
+    const picks = [
+      by(under, (q) => q.p.z), by(under, (q) => -q.p.z),
+      by(back, (q) => q.p.x), by(back, (q) => -q.p.x),
+      by(front, (q) => q.p.x), by(front, (q) => -q.p.x),
+    ]
+    out.push(picks.map((q) => ({
+      bone: bones[q.bone],
+      local: q.p.clone().applyMatrix4(m.skeleton.boneInverses[q.bone]),
+    })))
+  }
+  return out
 }
 
 // ---- loading (cached; each captain gets its own skeleton clone) ----

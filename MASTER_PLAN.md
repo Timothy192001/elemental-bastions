@@ -79,7 +79,7 @@ The four captains share the Fire Samurai design, recoloured per element: **Fire*
 - [x] **1.4 Head, face, eyes and hair** (done 7 Dec 2026: eyes that lead the look and dart, blinks, lid shells, moving brows, four expressions, swaying topknot tail, warmer face, dark-brown hair. Texture work (pores, stubble, oil sheen, wet eyes, iris) and a moving mouth are Mac / Forge leftovers in HANDOFF.)
   > Make the face believable up close, State of Decay 3 level. Skin with pores, oil sheen on the nose and forehead, and subsurface warmth on the ears and cheeks. Eyes with a wet highlight, a visible iris pattern, and slightly darker lids; eyes that blink every 3–6 seconds and look toward the current target. Eyebrows and a light stubble shadow. Long dark-brown hair that moves with head turns and wind (a few spring-bone strands), tied so it never covers the face in combat. Facial poses: a calm neutral, an effort grimace on heavy strikes and charging, a pained wince on being hit, and a battle shout on finishers. ASK TIM to pick between two hair ties (high topknot or low tie) with renders.
 
-- [ ] **1.5 Legs and feet**
+- [x] **1.5 Legs and feet** (done 7 Dec 2026: boots tilt to slopes, never sink, settle when hovering; all captains. Hakama cloth needs new trousers in the model: Mac / Forge leftover in HANDOFF.)
   > Legs and feet must look planted and powerful. The hakama cloth folds at the knee and swings with each step, and the knee guards stay on the knee in deep stances. The boot soles sit flat on the ground with no floating and no sinking (check slopes with the existing foot IK). The ankle flexes without the boot collapsing. Check horse stance, kicks, landing and the dodge roll.
 
 - [ ] **1.6 Materials and the four element looks**

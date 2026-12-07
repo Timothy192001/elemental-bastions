@@ -25,6 +25,11 @@ const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.01, 5
 let cap: Captain | null = null
 const state = makeCaptainState()
 
+// Ground for leg / foot checks: a plane tilted by `slope` (radians, rising toward +x), shown on demand.
+let groundMesh: THREE.Mesh | null = null
+let groundSlope = 0
+const groundY = (x: number, _z: number) => Math.tan(groundSlope) * x
+
 function light(kind: 'day' | 'dusk'): void {
   if (kind === 'day') {
     sun.color.set(0xfff0dc); sun.intensity = 2.8; sun.position.set(2, 4, 2); hemi.intensity = 0.7
@@ -65,6 +70,64 @@ const lab = {
     camera.lookAt(p)
   },
   light,
+  /** Show a ground plane (slope in degrees, rising toward +x) and plant the feet on it. */
+  ground(slopeDeg = 0, show = true) {
+    groundSlope = (slopeDeg * Math.PI) / 180
+    if (!groundMesh) {
+      groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(6, 6, 24, 24), new THREE.MeshStandardMaterial({ color: 0x7d7360, roughness: 0.95 }))
+      groundMesh.receiveShadow = true
+      const grid = new THREE.GridHelper(6, 30, 0x000000, 0x000000)
+      ;(grid.material as THREE.Material).opacity = 0.18
+      ;(grid.material as THREE.Material).transparent = true
+      grid.rotation.x = Math.PI / 2
+      grid.position.z = 0.002
+      groundMesh.add(grid)
+      scene.add(groundMesh)
+    }
+    groundMesh.quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, 1), groundSlope).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2))
+    groundMesh.visible = show
+    state.groundAt = show ? groundY : null
+    state.baseY = 0
+    cap?.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true })
+  },
+  /** Boot soles against the ground: per foot, lowest point (m above ground, - = sunk), how much of
+   * the sole's underside sits within 1.5 cm of the ground (flatness), and the sole's tilt off the ground (deg). */
+  soles() {
+    const out: Record<string, { low: number; flat: number; tilt: number }> = {}
+    const v = new THREE.Vector3()
+    cap!.root.updateMatrixWorld(true)
+    cap!.root.traverse((o) => {
+      const m = o as THREE.SkinnedMesh
+      if (!m.isSkinnedMesh || !(m.material as THREE.Material).name.includes('leg_sole')) return
+      const pts: Record<string, THREE.Vector3[]> = { l: [], r: [] }
+      const fl = cap!.root.getObjectByName('foot_l')!.getWorldPosition(new THREE.Vector3())
+      const fr = cap!.root.getObjectByName('foot_r')!.getWorldPosition(new THREE.Vector3())
+      for (let i = 0; i < m.geometry.getAttribute('position').count; i++) {
+        m.getVertexPosition(i, v)
+        m.localToWorld(v)
+        pts[v.distanceTo(fl) < v.distanceTo(fr) ? 'l' : 'r'].push(v.clone())
+      }
+      for (const side of ['l', 'r']) {
+        const h = pts[side].map((p) => p.y - groundY(p.x, p.z))
+        const low = Math.min(...h)
+        // underside: the lowest third of the sole's points
+        const sorted = [...h].sort((a, b) => a - b)
+        const under = sorted.slice(0, Math.max(3, Math.floor(sorted.length / 3)))
+        const flat = under.filter((x) => x - low < 0.015).length / under.length
+        // tilt: plane fit of the underside heights vs. position (least squares on x, z)
+        const U = pts[side].filter((_, i) => h[i] - low < 0.03)
+        let sx = 0, sz = 0, sy = 0, sxx = 0, szz = 0, sxz = 0, sxy = 0, szy = 0
+        for (const p of U) { const y = p.y - groundY(p.x, p.z); sx += p.x; sz += p.z; sy += y; sxx += p.x * p.x; szz += p.z * p.z; sxz += p.x * p.z; sxy += p.x * y; szy += p.z * y }
+        const n = U.length, mx = sx / n, mz = sz / n, my = sy / n
+        const a11 = sxx / n - mx * mx, a22 = szz / n - mz * mz, a12 = sxz / n - mx * mz
+        const b1 = sxy / n - mx * my, b2 = szy / n - mz * my
+        const det = a11 * a22 - a12 * a12 || 1e-9
+        const gx = (b1 * a22 - b2 * a12) / det, gz = (a11 * b2 - a12 * b1) / det
+        out[side] = { low: +low.toFixed(3), flat: +flat.toFixed(2), tilt: +((Math.atan(Math.hypot(gx, gz)) * 180) / Math.PI).toFixed(1) }
+      }
+    })
+    return out
+  },
   /** Camera on one hand in the hand's own frame: 'back', 'palm', 'thumb', 'pinky'. */
   handView(side: 'l' | 'r', view: 'back' | 'palm' | 'thumb' | 'pinky', dist = 0.3) {
     const h = cap!.animator.hands.find((x) => x.side === side)!

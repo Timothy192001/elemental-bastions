@@ -2,7 +2,7 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Where I stopped (7 Dec 2026, cloud session):** MASTER_PLAN steps 1.1-1.4 are done and pushed. **Next: step 1.5 (legs and feet).** Tools: `tools/hand-lab/` (close-ups, day / dusk light, `lab.bench()`); my render scripts are in the session scratchpad, not the repo, so rebuild them from the `lab` API. Tim: say **"continue the master plan"** to carry on.
+> **Where I stopped (7 Dec 2026, cloud session):** MASTER_PLAN steps 1.1-1.5 are done and pushed. **Next: step 1.6 (materials and the four element looks).** Note for it: captains are about 20 draw calls each (over the plan's 16); merging materials there is the chance to get back under. Tools: `tools/hand-lab/` (close-ups, day / dusk light, `lab.ground()`, `lab.soles()`, `lab.bench()`); my render scripts are in the session scratchpad, not the repo, so rebuild them from the `lab` API. Tim: say **"continue the master plan"** to carry on.
 
 ## Current live state
 
@@ -15,6 +15,14 @@ This repo is a clean baseline of the source that is live on Netlify, plus the ne
 The game today is still “break the three rival cores.” The work from here is to grow it toward a Battlefront (2004)-style single-player game **on one map**.
 
 ## Progress log (newest first)
+
+- **2026-12-07 — Master plan 1.5: legs and feet.** Pictures: `docs/master-plan/1.5-legs-day.jpg` (on a 12-degree slope: stance, horse stance, walk, heavy landing; before and after) and `1.5-legs-dusk.jpg` (flat ground at dusk: walk, front kick, landing, dodge roll).
+  - **What changed, in plain words:** the boots now really stand on the ground. Before, the boots were kept level whatever the ground did, so on a slope the toe or heel dug in about 1.5 cm; and on flat ground the walk clip pushed the back boot 3 cm into the ground and a heavy landing 2 cm. Now each standing boot tilts to match the slope it is on, is lifted out if the animation pushes it into the ground, and is settled down if it hovers just above it (less than 2.5 cm). This now runs for every captain, bots included (before, only the player's feet followed the ground).
+  - **Measured** (lowest point of the sole; minus = in the ground): 12-degree slope, standing: -1.6 cm before, 0.0 cm after, with the sole flat to the ground (tilt 7 degrees before, under 1 degree after). Flat ground, walking: -3.1 cm before, -0.1 cm after. Heavy landing: -2.3 cm before, -0.6 cm after.
+  - **How (`captain.ts`):** `solePoints` finds six points under each boot once per captain (heel, toe, the inner and outer edges at the heel and the ball), kept in the foot or toe bone's frame. `plantFeet` uses them after the old hip-drop and foot lift: slope tilt, lift out, settle down, all through the existing two-bone leg IK. The dev viewer has a ground now: `lab.ground(slopeDeg)` and `lab.soles()` (sole height, flatness and tilt per foot).
+  - **Checked by eye:** the knee guards stay on the knees in the horse stance and the landing crouch; the ankle bends in the walk without the boot folding. Kicks and the dodge roll are in the air, so nothing changes there.
+  - **Numbers:** 12-captain animation bench 0.97 to 1.11 ms per frame. Busy fight 10 s simulation 154 ms (144 after 1.4; noisy). No new draw calls or triangles. Real game: no console errors. tsc, `npm test`, `npm run build` green.
+  - **Still to do on the Mac (Character Forge):** the plan asks for **hakama** cloth that folds at the knee and swings with each step. The captains wear slim leggings under the waist guards, so there is no hakama to move: it needs new trousers in the model (wide pleated cloth, weighted to the thighs with a few cloth bones like the waist guards, which the game side would then swing the same way). Also a knee crease corrective shape for deep stances.
 
 - **2026-12-07 — Master plan 1.4: head, face, eyes, hair.** Pictures: `docs/master-plan/1.4-face-day.jpg`, `1.4-face-dusk.jpg` (front, three-quarter, side, back, eye close-up; top row before, bottom row after) and `1.4-face-expressions.jpg` (neutral, blink, effort, wince, shout).
   - **What changed, in plain words:** the face used to be a mask: the eyes never moved or blinked, and the brows never moved. Now:
