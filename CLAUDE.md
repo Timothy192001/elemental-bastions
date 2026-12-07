@@ -23,7 +23,7 @@ npm run build        # static site in dist/
 npm start            # optional: node server.mjs serves dist/ on 47321
 ```
 
-`npm test` runs, in order: `sim.test.ts`, `rig.test.ts`, `brain.test.ts`, `combat-text.test.ts`, `minimap.test.ts`, `posts.test.ts`, `move.test.ts`, `guard.test.ts`, `combo.test.ts`, `bend.test.ts`, `terrain.test.ts`, `modes.test.ts`, each as:
+`npm test` runs, in order: `sim.test.ts`, `rig.test.ts`, `brain.test.ts`, `combat-text.test.ts`, `minimap.test.ts`, `posts.test.ts`, `move.test.ts`, `guard.test.ts`, `combo.test.ts`, `bend.test.ts`, `terrain.test.ts`, `modes.test.ts`, `hand-pose.test.ts`, each as:
 
 `node --experimental-strip-types --disable-warning=ExperimentalWarning src/game/<file>.ts`
 
@@ -71,6 +71,9 @@ Add new `*.test.ts` files to the `test` script in `package.json`. Tests import w
 | `src/game/combo.ts` | Pure per-element 4-hit combo tables (`COMBOS`) and chaining state machine. Hits are multipliers on the fighter's `damage` / `reach`. |
 | `src/game/combo.test.ts` | Tests for `combo.ts` (incl. a dps-balance check per element) |
 | `src/game/captain.ts` | Rigged, motion-captured captains: loads `public/models/rigged/<Element>.glb` + shared `captain_anims.glb`, `CaptainAnimator` maps move / guard / combo state to clips (speed-blended locomotion + one full-body action), adds a katana to `hand_r`. Per-element combo cuts in `CUTS`. |
+| `src/game/hand-pose.ts` | Pure hand shapes (`SHAPES`: relaxed / loose / grip / fist / palm, curls per finger joint) and `pickHandShapes` (which shape each hand takes from the captain's state). Tests in `hand-pose.test.ts`. Game side: `HandRig` in `captain.ts` (curl axes read from the bind pose, katana grip and thumb fitted per model, eased every frame after the mixer) and `tintHands` (skin detail in the hand vertex colours). |
+| `tools/hand-lab/` | Dev-only close-up viewer for captains (`npm run dev`, then `/tools/hand-lab/`): `window.lab` loads a captain, steps its animator with any state, aims the camera at a hand, switches day / dusk light, and benchmarks 12 captains (`lab.bench()`). Not in the build. |
+| `docs/master-plan/` | Before / after pictures for each MASTER_PLAN step. |
 | `public/models/rigged/` | Captains rigged on the Quaternius UAL 65-bone skeleton (CC0) and 27 clips. Rebuild with `tools/rigging/rig_samurai.py` (see its header). |
 | `src/game/bend.ts` | Pure bending rules: Strike tap vs hold-to-charge (`stepStrikeButton`), per-element moves for neutral / forward / back / air (`BENDS`), charge scaling, shot flight, bot choice. Tests in `bend.test.ts`. Game side: `castBend` / `updateBends` / `bendHits` in `game.ts`. |
 | `src/game/terrain.ts` | Pure ground shape: `heightAt(x, z)` (rolling hills, rocky `RIDGES`, flat raised base plateaus, flat lagoon and hazard pools, a rim past the field edge), `ridgeColliders`. Hazards and the lagoon live here. Everything that sits on the ground adds `heightAt`; fighters' `mv.y` is height above the ground. Tests in `terrain.test.ts`. |

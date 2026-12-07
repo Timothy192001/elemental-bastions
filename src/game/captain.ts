@@ -15,6 +15,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import type { ElementId } from './elements.ts'
 import type { FlightKind } from './move.ts'
+import { FINGERS, SHAPES, blendCurls, copyCurls, pickHandShapes, type HandCurls, type HandShape } from './hand-pose.ts'
 
 const FILE: Record<ElementId, string> = { fire: 'Fire', water: 'Water', earth: 'Earth', air: 'Wind' }
 
@@ -195,6 +196,8 @@ export class CaptainAnimator {
   private legs: { thigh: THREE.Object3D; calf: THREE.Object3D; foot: THREE.Object3D }[] = []
   /** The drawn katana (hidden when sheathed); set by loadCaptain. */
   sword: THREE.Object3D | null = null
+  /** Finger posing for both hands (grip / fist / open palm ...); set by loadCaptain. */
+  hands: HandRig[] = []
 
   constructor(
     private root: THREE.Object3D,
@@ -382,6 +385,26 @@ export class CaptainAnimator {
     this.procDirty = true
     this.applyLook(dt, s)
     this.plantFeet(dt, s)
+    this.poseHands(dt, s)
+  }
+
+  // Fingers: grip the katana, make a fist for punches, open the palm for palm strikes and bending.
+  private poseHands(dt: number, s: CaptainState): void {
+    if (this.hands.length === 0) return
+    const kata = this.overKey.startsWith('cast-') && this.overUntil > 0 ? this.overKey.slice(5) : ''
+    const pick = pickHandShapes({
+      alive: s.alive,
+      swordDrawn: !!this.sword?.visible,
+      kata,
+      charging: s.charging,
+      grounded: s.grounded,
+      flying: s.flying,
+      speed: s.speed,
+      blocking: s.blocking,
+    })
+    // Fingers close fast (a fist forms in ~0.06 s) and open a little slower.
+    const k = 1 - Math.exp(-22 * dt)
+    for (const h of this.hands) h.update(h.side === 'r' ? pick.right : pick.left, k)
   }
 
   // Head and upper body turn toward where the player is looking (eased, limited), less during actions.
@@ -538,14 +561,26 @@ export async function loadCaptain(id: ElementId): Promise<Captain | null> {
     }
   })
   if (!material) return null
-  const sword = attachKatana(root)
+  const hands: HandRig[] = []
+  for (const side of ['l', 'r'] as const) {
+    const h = HandRig.build(root, side)
+    if (h) hands.push(h)
+  }
+  tintHands(root, hands)
+  const right = hands.find((h) => h.side === 'r')
+  const sword = attachKatana(root, right)
   const animator = new CaptainAnimator(root, clips, id)
   animator.sword = sword
+  animator.hands = hands
+  for (const h of hands) h.fit(h.side === 'r' ? sword : null, fitCache.get(`${id}-${h.side}`))
+  for (const h of hands) fitCache.set(`${id}-${h.side}`, h.fitted())
   return { root, animator, material }
 }
 
-// A drawn katana in the right hand: handle across the fist, blade out past the thumb side.
-function attachKatana(root: THREE.Object3D): THREE.Object3D | null {
+// A drawn katana in the right hand: the handle lies across the palm in the crease at the base of the
+// fingers (so the fingers can wrap it), the guard just past the index finger, the blade out past the
+// thumb side.
+function attachKatana(root: THREE.Object3D, rig: HandRig | undefined): THREE.Object3D | null {
   const hand = root.getObjectByName('hand_r')
   const index = root.getObjectByName('index_01_r')
   const pinky = root.getObjectByName('pinky_01_r')
@@ -554,9 +589,20 @@ function attachKatana(root: THREE.Object3D): THREE.Object3D | null {
   root.updateMatrixWorld(true)
   const inv = new THREE.Matrix4().copy(hand.matrixWorld).invert()
   const p = (o: THREE.Object3D) => new THREE.Vector3().setFromMatrixPosition(o.matrixWorld).applyMatrix4(inv)
-  const across = p(index).sub(p(pinky)).normalize()
-  const grip = p(index).add(p(pinky)).multiplyScalar(0.5).lerp(new THREE.Vector3(), 0.35)
   const handScale = new THREE.Vector3().setFromMatrixScale(hand.matrixWorld).x || 1
+  let across = p(index).sub(p(pinky)).normalize()
+  let grip = p(index).add(p(pinky)).multiplyScalar(0.5).lerp(new THREE.Vector3(), 0.35)
+  if (rig) {
+    // In hand space (unscaled directions; distances divided by the hand's scale).
+    across = rig.across.clone()
+    const centre = p(index).add(p(pinky)).add(p(middle)).multiplyScalar(1 / 3)
+    const reach = p(index).distanceTo(p(pinky)) * 0.5 + FINGER_R / handScale
+    grip = centre
+      .addScaledVector(rig.palm, (FINGER_R + HANDLE_R + 0.004) / handScale)
+      .addScaledVector(rig.along, -0.006 / handScale)
+      // guard (0.085 up the handle) sits 1.5 cm past the index finger's edge
+      .addScaledVector(across, reach + 0.015 / handScale - 0.085 / handScale)
+  }
   const sword = new THREE.Group()
   const steel = new THREE.MeshStandardMaterial({ color: 0xd8dde3, metalness: 0.9, roughness: 0.22 })
   const wrap = new THREE.MeshStandardMaterial({ color: 0x1a1412, roughness: 0.8 })
@@ -565,7 +611,7 @@ function attachKatana(root: THREE.Object3D): THREE.Object3D | null {
   blade.position.y = 0.46
   const tsuba = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.012, 14), gold)
   tsuba.position.y = 0.085
-  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.24, 8), wrap)
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(HANDLE_R, HANDLE_R, 0.24, 10), wrap)
   handle.position.y = -0.02
   for (const m of [blade, tsuba, handle]) {
     m.castShadow = true
@@ -573,8 +619,412 @@ function attachKatana(root: THREE.Object3D): THREE.Object3D | null {
   }
   sword.position.copy(grip)
   sword.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), across)
+  if (rig) {
+    // Cutting edge toward the knuckles (forward of the fist), flats facing the palm and the back of the hand.
+    const edge = new THREE.Vector3(0, 0, 1).applyQuaternion(sword.quaternion)
+    const want = rig.along.clone().addScaledVector(across, -rig.along.dot(across)).normalize()
+    const ang = Math.atan2(new THREE.Vector3().crossVectors(edge, want).dot(across), edge.dot(want))
+    sword.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(across, ang))
+  }
   sword.scale.setScalar(1 / handScale)
   sword.userData.baseScale = 1 / handScale
   hand.add(sword)
   return sword
+}
+
+// ---- hands: finger posing on the UAL skeleton (MASTER_PLAN 1.1) ----
+
+// The katana handle's radius (m) and the finger thickness used to wrap it.
+const HANDLE_R = 0.017
+const FINGER_R = 0.0095
+// Per model and hand, the fitted grip and fist (fitting is a small search; clones share the result).
+interface Fitted {
+  grip: HandCurls
+  fist: HandCurls
+}
+const fitCache = new Map<string, Fitted>()
+
+interface Joint {
+  bone: THREE.Object3D
+  rest: THREE.Quaternion
+  curl: THREE.Vector3 // bend toward the palm, in the bone's own frame
+  side: THREE.Vector3 // fan sideways (knuckle only) / swing across the palm (thumb base)
+}
+
+/**
+ * One hand's fingers. Built from the bind pose: for every finger joint, the axis that bends it toward
+ * the palm (so it works on any model rigged to this skeleton, whatever the bones' local axes are).
+ * Each frame the finger bones are set from rest + curl, eased toward the wanted shape, after the
+ * animation mixer (the clips' own finger keys are mostly flat hands, so they are replaced).
+ */
+export class HandRig {
+  readonly fingers = new Map<string, Joint[]>()
+  grip: HandCurls = copyCurls(SHAPES.grip)
+  fist: HandCurls = copyCurls(SHAPES.fist)
+  cur: HandCurls = copyCurls(SHAPES.relaxed)
+  /** Thumb tip of the flesh (which sits off the thumb bones, see build), in thumb_03's frame. */
+  thumbTip = new THREE.Vector3()
+  thumbMid = new THREE.Vector3() // middle of the flesh's last segment, in thumb_02's frame
+  private q = new THREE.Quaternion()
+  private q2 = new THREE.Quaternion()
+
+  private constructor(
+    readonly side: 'l' | 'r',
+    readonly hand: THREE.Object3D,
+    /** Palm-side normal, thumb side and finger direction, in the hand bone's frame. */
+    readonly palm: THREE.Vector3,
+    readonly across: THREE.Vector3,
+    readonly along: THREE.Vector3,
+  ) {}
+
+  static build(root: THREE.Object3D, side: 'l' | 'r'): HandRig | null {
+    const get = (n: string) => root.getObjectByName(`${n}_${side}`)
+    const hand = get('hand')
+    if (!hand) return null
+    root.updateMatrixWorld(true)
+    const P = (o: THREE.Object3D) => o.getWorldPosition(new THREE.Vector3())
+    const k1: Record<string, THREE.Vector3> = {}
+    for (const f of FINGERS) {
+      const b = get(`${f}_01`)
+      if (!b) return null
+      k1[f] = P(b)
+    }
+    const thumb3 = get('thumb_03')
+    if (!thumb3) return null
+    const H = P(hand)
+    const knuckles = new THREE.Vector3()
+    for (const f of FINGERS) knuckles.add(k1[f])
+    knuckles.multiplyScalar(1 / FINGERS.length)
+    const along = knuckles.clone().sub(H).normalize()
+    const across = k1.index.clone().sub(k1.pinky)
+    across.addScaledVector(along, -across.dot(along)).normalize()
+    const palm = new THREE.Vector3().crossVectors(along, across).normalize()
+    if (palm.dot(P(thumb3).sub(H)) < 0) palm.negate()
+
+    const toLocal = (o: THREE.Object3D, v: THREE.Vector3) =>
+      v.clone().applyQuaternion(o.getWorldQuaternion(new THREE.Quaternion()).invert()).normalize()
+    const handQ = hand.getWorldQuaternion(new THREE.Quaternion()).invert()
+    const rig = new HandRig(side, hand, palm.clone().applyQuaternion(handQ), across.clone().applyQuaternion(handQ), along.clone().applyQuaternion(handQ))
+
+    // The skeleton's thumb is splayed far out in front of the palm; the model's thumb flesh was swung
+    // in toward the palm and fingers about thumb_01 (tools/rigging/hands.py, same formula). Bend and
+    // measure the thumb along its flesh, not its bones.
+    const tb = [1, 2, 3].map((i) => get(`thumb_0${i}`))
+    const tLeaf = get('thumb_04_leaf')
+    if (tb.some((b) => !b) || !tLeaf) return null
+    const tp = [...tb.map((b) => P(b!)), P(tLeaf)]
+    const td = tp[3].clone().sub(tp[0]).normalize()
+    const want = td.clone().addScaledVector(palm, -td.dot(palm) * 0.55).addScaledVector(along, 0.25).normalize()
+    const swing = new THREE.Quaternion().setFromUnitVectors(td, want)
+    const flesh = tp.map((q) => q.clone().sub(tp[0]).applyQuaternion(swing).add(tp[0]))
+    rig.thumbTip.copy(tb[2]!.worldToLocal(flesh[3].clone()))
+    rig.thumbMid.copy(tb[1]!.worldToLocal(flesh[2].clone().lerp(flesh[3], 0.5)))
+
+    for (const f of [...FINGERS, 'thumb']) {
+      const chain: Joint[] = []
+      for (let i = 1; i <= 3; i++) {
+        const bone = get(`${f}_0${i}`)
+        const next = get(`${f}_0${i + 1}`) ?? get(`${f}_0${i + 1}_leaf`) ?? get(`${f}_04_leaf`)
+        if (!bone || !next) return null
+        const d = f === 'thumb' ? flesh[i].clone().sub(flesh[i - 1]).normalize() : P(next).sub(P(bone)).normalize()
+        let bendTo = palm
+        let sideAxis: THREE.Vector3
+        if (f === 'thumb') {
+          // The thumb folds across the palm toward the little finger, and swings in about the hand's
+          // long axis (opposition), turning its pad to face the fingers.
+          bendTo = palm.clone().multiplyScalar(0.55).addScaledVector(across, -1).normalize()
+          sideAxis = along.clone()
+          // sign: a positive swing must move the tip toward the palm side
+          const t = new THREE.Vector3().crossVectors(sideAxis, d)
+          if (t.dot(palm) < 0) sideAxis.negate()
+        } else {
+          // Fanning: a positive spread moves the finger toward the thumb side.
+          sideAxis = palm.clone()
+          const t = new THREE.Vector3().crossVectors(sideAxis, d)
+          if (t.dot(across) < 0) sideAxis.negate()
+        }
+        // Turning about a = d x n moves d toward n.
+        const curl = new THREE.Vector3().crossVectors(d, bendTo)
+        if (curl.lengthSq() < 1e-8) return null
+        chain.push({ bone, rest: bone.quaternion.clone(), curl: toLocal(bone, curl), side: toLocal(bone, sideAxis) })
+      }
+      rig.fingers.set(f, chain)
+    }
+    return rig
+  }
+
+  private setChain(chain: Joint[], c1: number, c2: number, c3: number, side: number): void {
+    const cs = [c1, c2, c3]
+    for (let i = 0; i < 3; i++) {
+      const j = chain[i]
+      this.q.setFromAxisAngle(j.curl, cs[i])
+      j.bone.quaternion.copy(j.rest).multiply(this.q)
+      if (i === 0 && side !== 0) {
+        this.q2.setFromAxisAngle(j.side, side)
+        j.bone.quaternion.multiply(this.q2)
+      }
+    }
+  }
+
+  /** Apply an exact set of curls (no easing). */
+  apply(c: HandCurls): void {
+    for (const f of FINGERS) {
+      const v = c.fingers[f]
+      this.setChain(this.fingers.get(f)!, v.c1, v.c2, v.c3, v.spread)
+    }
+    const t = c.thumb
+    this.setChain(this.fingers.get('thumb')!, t.c1, t.c2, t.c3, t.oppose)
+  }
+
+  /** Ease toward `shape` (k = share of the way this frame) and pose the bones. */
+  update(shape: HandShape, k: number): void {
+    blendCurls(this.cur, shape === 'grip' ? this.grip : shape === 'fist' ? this.fist : SHAPES[shape], k)
+    this.apply(this.cur)
+  }
+
+  fitted(): Fitted {
+    return { grip: copyCurls(this.grip), fist: copyCurls(this.fist) }
+  }
+
+  /**
+   * Fit this model's hand: the fingers wrap the katana handle (right hand), and the thumb closes over
+   * the index finger in the fist and over the fingers on the handle. Done once per model, in the bind
+   * pose (finger shapes are relative to the hand, so they hold in every animation).
+   */
+  fit(sword: THREE.Object3D | null, cached?: Fitted): void {
+    if (cached) {
+      this.grip = copyCurls(cached.grip)
+      this.fist = copyCurls(cached.fist)
+      return
+    }
+    const W = (o: THREE.Object3D) => o.getWorldPosition(new THREE.Vector3())
+    const leafOf = (chain: Joint[]) => chain[2].bone.children[0] ?? chain[2].bone
+    const handQ = this.hand.getWorldQuaternion(new THREE.Quaternion())
+    const across = this.across.clone().applyQuaternion(handQ)
+    const palm = this.palm.clone().applyQuaternion(handQ)
+
+    // ---- fingers around the handle ----
+    if (sword) {
+      const axisP = W(sword)
+      const axisD = new THREE.Vector3(0, 1, 0).applyQuaternion(sword.getWorldQuaternion(new THREE.Quaternion())).normalize()
+      const dist = (p: THREE.Vector3) => {
+        const v = p.sub(axisP)
+        return v.addScaledVector(axisD, -v.dot(axisD)).length()
+      }
+      const touch = HANDLE_R + FINGER_R
+      for (const f of FINGERS) {
+        const chain = this.fingers.get(f)!
+        const base = SHAPES.grip.fingers[f]
+        let best = 1
+        let bestErr = Infinity
+        for (let s = 0.4; s <= 1.5; s += 0.02) {
+          this.setChain(chain, base.c1 * s, base.c2 * s, base.c3 * s, 0)
+          this.hand.updateMatrixWorld(true)
+          const m = dist(W(chain[1].bone))
+          const e = dist(W(chain[2].bone))
+          const t = dist(W(leafOf(chain)))
+          // sinking into the handle costs a lot; floating off it costs a little
+          const sink = Math.max(0, touch - m) + Math.max(0, touch - e) + Math.max(0, touch - t)
+          const err = sink * 6 + Math.abs(e - touch) + Math.abs(t - touch) * 0.6
+          if (err < bestErr) {
+            bestErr = err
+            best = s
+          }
+        }
+        this.grip.fingers[f] = { c1: base.c1 * best, c2: base.c2 * best, c3: base.c3 * best, spread: 0 }
+      }
+    }
+
+    // ---- thumb: search swing (opposition) and curl so the tip lands on its target ----
+    const thumb = this.fingers.get('thumb')!
+    const fitThumb = (shape: HandCurls, target: () => THREE.Vector3, avoid: (p: THREE.Vector3) => number) => {
+      this.apply(shape)
+      this.hand.updateMatrixWorld(true)
+      const goal = target()
+      const tip = new THREE.Vector3()
+      const mid = new THREE.Vector3()
+      // Three numbers: swing across the palm (o), bend at the base (b), bend of the two end joints (k).
+      const score = (o: number, b: number, k: number) => {
+        this.setChain(thumb, b, 0.75 * k, 0.55 * k, o)
+        thumb[0].bone.updateMatrixWorld(true)
+        tip.copy(this.thumbTip)
+        thumb[2].bone.localToWorld(tip)
+        mid.copy(this.thumbMid)
+        thumb[1].bone.localToWorld(mid)
+        return tip.distanceTo(goal) + avoid(mid) + avoid(tip)
+      }
+      let best = { o: 0, b: 0, k: 0 }
+      let bestErr = Infinity
+      // coarse, then twice finer around the best
+      for (const [span, step] of [[0, 0.2], [0.2, 0.05], [0.05, 0.0125]]) {
+        const c = { ...best }
+        const range = (v: number, lo: number, hi: number) => (span === 0 ? [lo, hi] : [Math.max(lo, v - span), Math.min(hi, v + span)])
+        const [o0, o1] = range(c.o, -1.6, 1.8)
+        const [b0, b1] = range(c.b, -0.8, 1.2)
+        const [k0, k1] = range(c.k, -0.2, 1.6)
+        for (let o = o0; o <= o1 + 1e-6; o += step)
+          for (let b = b0; b <= b1 + 1e-6; b += step)
+            for (let k = k0; k <= k1 + 1e-6; k += step) {
+              const e = score(o, b, k)
+              if (e < bestErr) {
+                bestErr = e
+                best = { o, b, k }
+              }
+            }
+      }
+      shape.thumb = { c1: best.b, c2: 0.75 * best.k, c3: 0.55 * best.k, oppose: best.o }
+    }
+    const index = this.fingers.get('index')!
+    const middle = this.fingers.get('middle')!
+    // Fist: the thumb pad lies across the middle segments of the index and middle fingers.
+    const fingerAt = (chain: Joint[]) => W(chain[1].bone).lerp(W(chain[2].bone), 0.5)
+    fitThumb(
+      this.fist,
+      () => fingerAt(index).lerp(fingerAt(middle), 0.45).addScaledVector(palm, FINGER_R * 1.7),
+      (p) => {
+        // keep the thumb out of the curled fingers
+        const near = Math.min(fingerAt(index).distanceTo(p), fingerAt(middle).distanceTo(p))
+        return Math.max(0, FINGER_R * 1.6 - near) * 4
+      },
+    )
+    // Grip: the thumb wraps the far side of the handle and rests on the index finger's end segment.
+    if (sword) {
+      const axisP = W(sword)
+      const axisD = new THREE.Vector3(0, 1, 0).applyQuaternion(sword.getWorldQuaternion(new THREE.Quaternion())).normalize()
+      const sink = (p: THREE.Vector3) => {
+        const v = p.sub(axisP)
+        const d = v.addScaledVector(axisD, -v.dot(axisD)).length()
+        return Math.max(0, HANDLE_R + FINGER_R * 1.1 - d) * 8
+      }
+      this.apply(this.grip)
+      this.hand.updateMatrixWorld(true)
+      fitThumb(this.grip, () => W(index[2].bone).lerp(W(leafOf(index)), 0.4).addScaledVector(across, FINGER_R * 1.2), sink)
+    }
+    this.apply(this.cur)
+    this.hand.updateMatrixWorld(true)
+  }
+}
+
+/**
+ * Skin detail baked into the hand's vertex colours (once per model; clones share the geometry):
+ * warm, slightly red fingertips and palm (light passing through skin), darker skin over the knuckles,
+ * faint creases at the finger joints on the palm side, and a pale moon at the base of each nail.
+ * Needs the bind pose (call before any finger posing).
+ */
+function tintHands(root: THREE.Object3D, rigs: HandRig[]): void {
+  if (rigs.length === 0) return
+  root.updateMatrixWorld(true)
+  // Per hand: palm normal (world) and the finger joints.
+  const joints: { p: THREE.Vector3; palm: THREE.Vector3; knuckle: boolean }[] = []
+  const palms = new Map<string, THREE.Vector3>()
+  for (const r of rigs) {
+    const palm = r.palm.clone().applyQuaternion(r.hand.getWorldQuaternion(new THREE.Quaternion()))
+    palms.set(r.side, palm)
+    for (const f of FINGERS) {
+      const chain = r.fingers.get(f)!
+      chain.forEach((j, i) => joints.push({ p: j.bone.getWorldPosition(new THREE.Vector3()), palm, knuckle: i < 2 }))
+    }
+  }
+  const v = new THREE.Vector3()
+  const n = new THREE.Vector3()
+  const smooth = (e0: number, e1: number, x: number) => {
+    const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)))
+    return t * t * (3 - 2 * t)
+  }
+  root.traverse((o) => {
+    const m = o as THREE.SkinnedMesh
+    if (!m.isSkinnedMesh) return
+    const name = ((Array.isArray(m.material) ? m.material[0] : m.material) as THREE.Material).name
+    const isSkin = name.includes('hand_skin')
+    const isNail = name.includes('hand_nail')
+    if (!isSkin && !isNail) return
+    const g = m.geometry
+    if (g.userData.handTint) return
+    const col = g.getAttribute('color') as THREE.BufferAttribute | undefined
+    const nor = g.getAttribute('normal') as THREE.BufferAttribute | undefined
+    const si = g.getAttribute('skinIndex') as THREE.BufferAttribute
+    const sw = g.getAttribute('skinWeight') as THREE.BufferAttribute
+    if (!col || !nor || !si || !sw) return
+    g.userData.handTint = true
+    const bones = m.skeleton.bones
+    const normalM = new THREE.Matrix3().getNormalMatrix(m.matrixWorld)
+    // nail base: the lowest end of each nail along its finger, per distal bone
+    const nailRange = new Map<THREE.Object3D, [number, number]>()
+    const along = (i: number, b: THREE.Object3D) => {
+      m.getVertexPosition(i, v)
+      m.localToWorld(v)
+      const child = b.children[0]
+      if (!child) return 0
+      const a = b.getWorldPosition(new THREE.Vector3())
+      const d = child.getWorldPosition(new THREE.Vector3()).sub(a)
+      return v.clone().sub(a).dot(d) / Math.max(1e-6, d.lengthSq())
+    }
+    const domBone = (i: number) => {
+      let best = 0
+      for (let k = 1; k < 4; k++) if (sw.getComponent(i, k) > sw.getComponent(i, best)) best = k
+      return bones[si.getComponent(i, best)]
+    }
+    if (isNail) {
+      for (let i = 0; i < col.count; i++) {
+        const b = domBone(i)
+        if (!b) continue
+        const t = along(i, b)
+        const r = nailRange.get(b) ?? [Infinity, -Infinity]
+        nailRange.set(b, [Math.min(r[0], t), Math.max(r[1], t)])
+      }
+    }
+    for (let i = 0; i < col.count; i++) {
+      let r = 1
+      let gg = 1
+      let bb = 1
+      const b = domBone(i)
+      if (isNail) {
+        const range = b ? nailRange.get(b) : undefined
+        if (b && range) {
+          const u = (along(i, b) - range[0]) / Math.max(1e-6, range[1] - range[0])
+          // lunula (pale moon) at the base, a slightly whiter free edge at the tip
+          const moon = 1 - smooth(0.12, 0.3, u)
+          const edge = smooth(0.85, 1, u)
+          const k = Math.max(moon * 0.9, edge * 0.6)
+          r += 0.16 * k
+          gg += 0.2 * k
+          bb += 0.22 * k
+        }
+      } else {
+        m.getVertexPosition(i, v)
+        m.localToWorld(v)
+        n.fromBufferAttribute(nor, i).applyMatrix3(normalM).normalize()
+        const side = b && b.name.endsWith('_l') ? 'l' : 'r'
+        const palm = palms.get(side)!
+        const palmSide = smooth(-0.1, 0.5, n.dot(palm))
+        // fingertips: weight on the end segment bones
+        let tip = 0
+        for (let k = 0; k < 4; k++) {
+          const bn = bones[si.getComponent(i, k)]
+          if (bn && /_03_[lr]$/.test(bn.name)) tip += sw.getComponent(i, k)
+        }
+        // knuckles (back of the hand side) and creases (palm side), by distance to the joints
+        let knuck = 0
+        let crease = 0
+        for (const j of joints) {
+          if (j.palm !== palm) continue
+          const d = v.distanceTo(j.p)
+          if (d > 0.02) continue
+          const near = 1 - smooth(0.006, 0.016, d)
+          if (j.knuckle) knuck = Math.max(knuck, near * (1 - palmSide))
+          crease = Math.max(crease, (1 - smooth(0.003, 0.009, d)) * palmSide)
+        }
+        const warm = Math.max(tip * 0.9, palmSide * 0.5)
+        r *= 1 + 0.07 * warm
+        gg *= 1 - 0.035 * warm
+        bb *= 1 - 0.06 * warm
+        const dark = 0.16 * knuck + 0.1 * crease
+        r *= 1 - dark
+        gg *= 1 - dark * 1.15
+        bb *= 1 - dark * 1.15
+      }
+      col.setXYZ(i, Math.min(1.3, col.getX(i) * r), Math.min(1.3, col.getY(i) * gg), Math.min(1.3, col.getZ(i) * bb))
+    }
+    col.needsUpdate = true
+  })
 }

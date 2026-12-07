@@ -67,7 +67,7 @@ Rules of the look:
 
 The four captains share the Fire Samurai design, recoloured per element: **Fire** deep crimson + charcoal + antique gold, **Earth** moss / jade green + bronze, **Air** white / pale silver + pale gold, **Water** deep indigo / sea blue + silver. Keep the existing skeleton, animations and weapon grip. Each step: render the part close up from front, side and back, in daylight and at dusk, before and after.
 
-- [ ] **1.1 Hands and fingers**
+- [x] **1.1 Hands and fingers** (7 Dec 2026, HANDOFF "Master plan 1.1: hands"; model-side leftovers listed there)
   > Make the hands look real at close range. Bare fingers with natural knuckle creases, tendons on the back of the hand, short clean nails with a pale moon and slight gloss, skin with pores, warm subsurface tint at the fingertips and palm, and slightly darker skin on the knuckles. Gauntlet armour on the back of the hand and wrist: lacquer plates with worn gold edges and leather straps that crease. The fingers must curl fully around the katana grip with no gaps or clipping, and relax into a natural half-curl when idle. Add a fist pose for punches and an open-palm pose for palm strikes and bending casts. Check the hands in all 13 kata clips and the 4-hit combos.
 
 - [ ] **1.2 Arms and shoulders**
