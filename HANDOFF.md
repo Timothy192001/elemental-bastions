@@ -2,6 +2,8 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
+> **Where I stopped (7 Dec 2026, cloud session):** MASTER_PLAN steps 1.1 (hands), 1.2 (shoulder guards) and 1.3 (waist guards, medallion, dust) are done and pushed. **Next: step 1.4 (head, face, eyes, hair).** Notes for it: the head has no face bones or blend shapes, so blinking, eye look and the four expressions need either new bones added at load the way `addHangBones` does (eyelids and jaw as extra bones, eyes as separate meshes if the model has them), or a Character Forge rebuild with blend shapes on the Mac. Check what `fire_eyes` / `fire_face_skin` contain first. The hair is about 400 strand cards on the Head bone: a few spring strands can reuse `HangSpring`. The plan's hair-tie choice (high topknot or low tie) is a model change: build the default in Forge and log it under "Decisions Tim can change". Tools: `tools/hand-lab/` (close-ups, day / dusk light, `lab.bench()`); my render scripts were in the session scratchpad and are not in the repo, so rebuild them from the `lab` API. Tim: say **"continue the master plan"** to carry on.
+
 ## Current live state
 
 - Site: https://elemental-bastions.netlify.app
