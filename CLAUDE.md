@@ -23,7 +23,7 @@ npm run build        # static site in dist/
 npm start            # optional: node server.mjs serves dist/ on 47321
 ```
 
-`npm test` runs, in order: `sim.test.ts`, `rig.test.ts`, `brain.test.ts`, `combat-text.test.ts`, `minimap.test.ts`, `posts.test.ts`, `move.test.ts`, `guard.test.ts`, `combo.test.ts`, each as:
+`npm test` runs, in order: `sim.test.ts`, `rig.test.ts`, `brain.test.ts`, `combat-text.test.ts`, `minimap.test.ts`, `posts.test.ts`, `move.test.ts`, `guard.test.ts`, `combo.test.ts`, `bend.test.ts`, `terrain.test.ts`, `modes.test.ts`, each as:
 
 `node --experimental-strip-types --disable-warning=ExperimentalWarning src/game/<file>.ts`
 
@@ -46,6 +46,8 @@ Add new `*.test.ts` files to the `test` script in `package.json`. Tests import w
 | `src/game/brain.test.ts` | Tests for `brain.ts` |
 | `src/game/posts.ts` | Pure command-post and ticket rules (capture, contest, drain, drift, bleed, spawn points, victory). Tuning in `POSTS`. Two teams, `PostView`-shaped `views`. |
 | `src/game/posts.test.ts` | Tests for `posts.ts` |
+| `src/game/modes.ts` | Pure match modes: `MODES` (win rule, respawn rule, time limit, systems on / off, bot numbers), `getMode`, `modeStatus`, `objectiveLine`, `canRespawn`, `reinforceEvery`, `canReinforce`. `game.ts` keeps the current mode in `this.mode`; `start(id, modeId)`. Only `siege` (Bastion Siege, the core-break match) so far. |
+| `src/game/modes.test.ts` | Tests for `modes.ts` (Siege numbers pinned to the pre-modes game; win / lose agrees with `sim.matchStatus` for every core combination) |
 | `src/game/world.ts` | Map, terrain, cores, props, walls/towers meshes |
 | `src/game/elements.ts` | The four bastions, `LAYOUTS`, `STAT`, `COST`, `ART`, `ORDER`, colors |
 | `src/game/input.ts` | Keyboard, mouse, touch stick / look pad; `lookSensitivity` and `invertY` scale `takeLook()`. Space = jump, C = dodge, J / click = strike, K (hold) = block, Shift = sprint; `block` (touch `#btn-block`, held); `jumpEdge` / `dodgeEdge` (touch buttons `#btn-jump` / `#btn-dodge` fire on touch-down) |
@@ -86,9 +88,11 @@ Add new `*.test.ts` files to the `test` script in `package.json`. Tests import w
 
 **`sim.ts`** — the rules engine. Game code calls it; it never calls the game. Keep new capture / ticket math in a similarly pure module (e.g. `src/game/posts.ts`) with tests.
 
-**`game.ts`** — owns runtime state: fighters, structures, cores, `matchTime`, the frame loop, camera, and wiring. `window.__bastions` is the in-page test hook (`skipIntro`, `hold`, `snapshot`, `advanceSim`, `forceEnd`, `openSettings`, `perfInfo`, …). Do **not** leave a temporary `window.__ebGame` (or similar) in a shippable build.
+**`game.ts`** — owns runtime state: fighters, structures, cores, `matchTime`, the frame loop, camera, and wiring. `window.__bastions` is the in-page test hook (`skipIntro`, `hold`, `snapshot` (incl. `mode`), `advanceSim`, `forceEnd`, `strikeCore`, `openSettings`, `perfInfo`, …). Do **not** leave a temporary `window.__ebGame` (or similar) in a shippable build.
 
 Frame loop (play): `feel.remove()` → sim with `dt * feel.timeScale()` (camera lerp uses unscaled dt) → place camera → `feel.apply(raw)` → `camera.updateMatrixWorld()` → `combat.update(raw)` → `updateRadar()` → render → `perf.frame(elapsed)` with **unclamped** elapsed (sim itself still clamps to 0.05 s).
+
+**Modes** — anything that differs between modes (how a match is won, respawn, reinforcement timing and cap, which systems are on) is read from `this.mode` (`modes.ts`), not hard-coded. `checkEnd` → `modeStatus`, `objectiveText` → `objectiveLine`, `tickSpawns` / `trySummon` → `canReinforce` + `mode.bots`, `maybeRespawn` → `canRespawn`. `matchView()` returns one reused `MatchView`. Add a new mode by adding a `ModeId`, a `MODES` entry and its branch in each `switch` in `modes.ts` (TypeScript flags any missing branch).
 
 **Movement** — the player's `Fighter.mv` (`MoveState` from `move.ts`) is stepped in `stepPlayerMove()` from `updateFighters`; `s.vx/s.vz` + knockback go through `slideVelocity`, `s.y` lifts `fig.root`. `motionFor()` turns the state into `Fighter.motion` (tuck / land / dash) and a `FigureRoll` for `poseFigure` (ground roll = somersault along the dodge direction; double jump = front flip, `FLIP_TIME`). `hurtFighter` skips a victim in a roll's invulnerable window; `applyHazard` skips fighters more than 0.25 above the ground. The camera follows half the jump height. Bots carry an `mv` but never jump yet. Test hook: `act('jump' | 'dodge')`; `snapshot().player` has `y`, `grounded`, `dodging`.
 

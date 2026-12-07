@@ -17,7 +17,6 @@ import { CombatText } from './combat-text.ts'
 import { FxBus } from './fx.ts'
 import {
   ART,
-  CAP,
   COST,
   ELEMENTS,
   FIELD_LIMIT,
@@ -94,6 +93,19 @@ import {
   type ComboHit,
   type ComboState,
 } from './combo.ts'
+import {
+  DEFAULT_MODE,
+  MODES,
+  canReinforce,
+  canRespawn,
+  getMode,
+  modeStatus,
+  objectiveLine,
+  reinforceEvery,
+  type MatchView,
+  type ModeDef,
+  type ModeId,
+} from './modes.ts'
 import { GUARD, dropGuard, makeGuard, resetGuard, resolveGuard, stepGuard, type GuardState } from './guard.ts'
 import {
   cameraPull,
@@ -101,7 +113,6 @@ import {
   coreDamageTaken,
   desiredVelocity,
   inMeleeArc,
-  matchStatus,
   placementIssue,
   resist,
   resolveCircle,
@@ -359,6 +370,9 @@ export class Game {
   private circles: Circle[] = []
   private phase: Phase = 'menu'
   private element: ElementId = 'earth'
+  /** The mode being played (modes.ts). */
+  private mode: ModeDef = MODES[DEFAULT_MODE]
+  private view: MatchView = { player: 'earth', cores: {} as MatchView['cores'] } // filled by matchView()
   private ore = STAT.oreStart
   private matchTime = 0
   private introT = 0
@@ -669,7 +683,7 @@ export class Game {
     })
     el<HTMLButtonElement>('rematch').addEventListener('click', () => {
       this.phase = 'ended'
-      this.start(this.element)
+      this.start(this.element, this.mode.id)
     })
     el<HTMLButtonElement>('rechoose').addEventListener('click', () => this.showMenu())
     window.addEventListener('keydown', (e) => {
@@ -841,9 +855,10 @@ export class Game {
     })
   }
 
-  start(id: ElementId): void {
+  start(id: ElementId, modeId: ModeId = this.mode.id): void {
     if (this.phase === 'play' || this.phase === 'intro' || this.phase === 'ending') return
     this.element = id
+    this.mode = getMode(modeId)
     this.clearDynamics()
     this.resetCores()
     this.ensureStarters()
@@ -871,7 +886,8 @@ export class Game {
     this.regenWait = 0
     this.hurtAmp = 0
     this.introT = 0
-    this.spawnCd = { earth: 11, fire: 11, air: 11, water: 11 }
+    const wave = this.mode.bots.firstWave
+    this.spawnCd = { earth: wave, fire: wave, air: wave, water: wave }
     const lay = LAYOUTS[id]
     const player = this.spawnFighter(id, 'player', lay.spawn.x, lay.spawn.z, lay.yaw)
     this.camYaw = lay.yaw
@@ -1004,15 +1020,19 @@ export class Game {
     const lay = LAYOUTS[faction]
     const rival = rivalTarget(faction, { earth: true, fire: true, air: true, water: true })
     const goal = rival ? LAYOUTS[rival] : lay
-    this.spawnFighter(faction, 'defend', lay.spawn.x + 2.2, lay.spawn.z - 0.6, lay.yaw)
     const march = (t: number, side: number) => {
       const x = lay.spawn.x + (goal.x - lay.spawn.x) * t + side
       const z = lay.spawn.z + (goal.z - lay.spawn.z) * t
       this.spawnFighter(faction, 'march', x, z, lay.yaw)
     }
-    march(0.36, 2.4)
-    march(0.24, -2.4)
-    this.spawnFighter(faction, 'skirmish', lay.x * 0.52, lay.z * 0.52, lay.yaw)
+    // The opening army, in this order; a mode can start with fewer.
+    const army = [
+      () => this.spawnFighter(faction, 'defend', lay.spawn.x + 2.2, lay.spawn.z - 0.6, lay.yaw),
+      () => march(0.36, 2.4),
+      () => march(0.24, -2.4),
+      () => this.spawnFighter(faction, 'skirmish', lay.x * 0.52, lay.z * 0.52, lay.yaw),
+    ]
+    for (const spawn of army.slice(0, this.mode.bots.start)) spawn()
   }
 
   private spawnFighter(faction: ElementId, role: Role, x: number, z: number, yaw: number): Fighter {
@@ -1137,13 +1157,14 @@ export class Game {
   }
 
   private tickSpawns(dt: number): void {
+    const view = this.matchView()
     for (const id of ORDER) {
-      if (!this.coreState[id].alive) continue
+      if (!canReinforce(this.mode, view, id)) continue
       this.spawnCd[id] -= dt
       if (this.spawnCd[id] > 0) continue
-      this.spawnCd[id] = id === this.element ? 14 : 10
+      this.spawnCd[id] = reinforceEvery(this.mode, id, this.element)
       const alive = this.fighters.filter((f) => f.alive && f.faction === id && f.role !== 'player')
-      if (alive.length >= CAP.soldiers) continue
+      if (alive.length >= this.mode.bots.cap) continue
       const defenders = alive.filter((f) => f.role === 'defend').length
       const role: Role = defenders < 2 ? 'defend' : alive.length % 4 === 0 ? 'skirmish' : 'march'
       const lay = LAYOUTS[id]
@@ -1966,7 +1987,7 @@ export class Game {
   }
 
   private maybeRespawn(f: Fighter): void {
-    if (f.deadT < STAT.respawn || !this.coreState[f.faction].alive) return
+    if (!canRespawn(this.mode, this.matchView(), f.faction, f.deadT)) return
     const lay = LAYOUTS[f.faction]
     const spot = resolveCircle(lay.spawn.x, lay.spawn.z, f.radius, this.world.colliders)
     f.x = spot.x
@@ -2454,13 +2475,7 @@ export class Game {
 
   private checkEnd(): void {
     if (this.phase !== 'play') return
-    const status = matchStatus(
-      ORDER.map((id) => ({
-        faction: id,
-        hp: this.coreState[id].hp,
-        player: id === this.element,
-      })),
-    )
+    const status = modeStatus(this.mode, this.matchView())
     if (status !== 'play') this.beginEnding(status)
   }
 
@@ -2526,9 +2541,9 @@ export class Game {
   }
 
   private trySummon(): void {
-    if (!this.coreState[this.element].alive) return
+    if (!this.mode.systems.summon || !canReinforce(this.mode, this.matchView(), this.element)) return
     const n = this.fighters.filter((f) => f.alive && f.faction === this.element && f.role !== 'player').length
-    if (n >= CAP.soldiers) {
+    if (n >= this.mode.bots.cap) {
       this.hint('Your company is already full.')
       this.hintT = 1.6
       this.audio.deny()
@@ -3064,13 +3079,14 @@ export class Game {
   }
 
   private objectiveText(): string {
-    const mine = ELEMENTS[this.element]
-    const left = ORDER.filter((id) => id !== this.element && this.coreState[id].alive)
-    const fallen = ORDER.filter((id) => id !== this.element && !this.coreState[id].alive)
-    if (!this.coreState[this.element].alive) return `${mine.bastion} has fallen.`
-    if (left.length === 3) return `Break the rival cores. ${mine.bastion} must stand.`
-    if (left.length === 0) return `${mine.bastion} holds the field.`
-    return `${fallen.map((id) => ELEMENTS[id].bastion).join(' and ')} fallen. ${left.length} still stand.`
+    return objectiveLine(this.mode, this.matchView())
+  }
+
+  /** The match as modes.ts sees it (one reused object). */
+  private matchView(): MatchView {
+    this.view.player = this.element
+    this.view.cores = this.coreState
+    return this.view
   }
 
   private hint(text: string): void {
@@ -3353,6 +3369,17 @@ export class Game {
             ctx: self.audio.getContext()?.state ?? null,
           }
         },
+        /** Test: the player strikes a core through the real hit path until it breaks (or `hits` run out). */
+        strikeCore(id: ElementId, hits = 500) {
+          const p = self.player()
+          if (!p || self.phase !== 'play') return 0
+          let n = 0
+          while (n < hits && self.coreState[id].alive && self.phase === 'play') {
+            self.hurtCore(id, p)
+            n++
+          }
+          return n
+        },
         forceEnd(kind: 'win' | 'lose' = 'win') {
           self.beginEnding(kind)
           self.endTimer = 0
@@ -3422,6 +3449,7 @@ export class Game {
           return {
             state: self.phase,
             element: self.element,
+            mode: self.mode.id,
             ore: self.ore,
             build: self.buildMode,
             player: player
