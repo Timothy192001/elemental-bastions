@@ -2,7 +2,7 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Where I stopped (7 Dec 2026, cloud session):** MASTER_PLAN steps 1.1-1.5 are done and pushed. **Next: step 1.6 (materials and the four element looks).** Note for it: captains are about 20 draw calls each (over the plan's 16); merging materials there is the chance to get back under. Tools: `tools/hand-lab/` (close-ups, day / dusk light, `lab.ground()`, `lab.soles()`, `lab.bench()`); my render scripts are in the session scratchpad, not the repo, so rebuild them from the `lab` API. Tim: say **"continue the master plan"** to carry on.
+> **Where I stopped (7 Dec 2026, cloud session):** MASTER_PLAN steps 1.1-1.6 are done and pushed. **Next: step 1.7 (character LODs and phone check).** Notes: captains are about 63k triangles and 21 draw calls each (budget 40k / 16). three.js ships the meshoptimizer simplifier (`three/addons/libs/meshopt_simplifier.module.js`), which could build LOD meshes at load; the full-detail budget needs a Forge decimation and texture atlas on the Mac. Tools: `tools/hand-lab/` (`lab.ground()`, `lab.soles()`, `lab.bench()`); my render scripts are in the session scratchpad, not the repo. Tim: say **"continue the master plan"** to carry on.
 
 ## Current live state
 
@@ -15,6 +15,18 @@ This repo is a clean baseline of the source that is live on Netlify, plus the ne
 The game today is still “break the three rival cores.” The work from here is to grow it toward a Battlefront (2004)-style single-player game **on one map**.
 
 ## Progress log (newest first)
+
+- **2026-12-07 — Master plan 1.6: materials and the four element looks.** Pictures: `docs/master-plan/1.6-elements-day.jpg` and `1.6-elements-dusk.jpg` (all four captains side by side, same light: before, after, legs close-up, back close-up).
+  - **What changed, in plain words:** the four captains were the same armour in four bright paint colours. Now each has its own palette and small details from the plan:
+    - **Fire:** the engraved flames glow faintly ember-orange (you see it most at dusk), and soot-dark ash builds up on the lower armour.
+    - **Earth:** the bright green is now a deep moss / jade; bronze trims; a jade medallion; dried mud on the boots and lower shins; pale stone dust in patches on the lacquer.
+    - **Air:** pale silver trims; clean cloth (no dust); a light blue-white sheen on the lacquer's edges.
+    - **Water:** the bright blue is now deep indigo / sea blue; silver trims and medallion with a mother-of-pearl shimmer that changes with the viewing angle; the cloth hems are darker, as if damp.
+  - **How (`captain.ts`, `finishElement`):** once per model at load. Colour shifts multiply the material colours (`LACQUER_TINT`). Wear is baked into vertex colours (`bakeWear`, aimed at each texture's average colour), so it costs nothing per frame. Silver, pearl, sheen and ember are a few lines added to the materials' shaders (`patchShader`), one shared program per element.
+  - **Fixed on the way:** the 1.3 lacing dust never showed, because the leather had no vertex-colour channel to hold it. It now gets one, so the dust shows.
+  - **Draw calls:** parts that share a material are now joined at load (`mergeSameMaterial`): 23 to 21 per captain (17 body parts, the lid shells and the 3 katana parts). Still over the plan's 16. Getting under needs a texture atlas (gauntlet + limb lacquer, sole + leather, hand skin + nails) built in Character Forge. The triangle count (about 63k per captain, budget 40k) needs decimation there too; step 1.7 (LODs) is next and will tackle triangles.
+  - **Numbers:** 12-captain animation bench 1.14 ms per frame (1.11 before: the same). Busy fight 10 s simulation 138 ms. Real game: no console errors. tsc, `npm test`, `npm run build` green.
+  - **Still to do on the Mac (Character Forge):** real texture detail for the element looks (painted jade and mother-of-pearl inlay in the engraving; ash and mud in the crevices from a curvature bake, which looks better than vertex colours); a texture atlas to get to 16 draw calls.
 
 - **2026-12-07 — Master plan 1.5: legs and feet.** Pictures: `docs/master-plan/1.5-legs-day.jpg` (on a 12-degree slope: stance, horse stance, walk, heavy landing; before and after) and `1.5-legs-dusk.jpg` (flat ground at dusk: walk, front kick, landing, dodge roll).
   - **What changed, in plain words:** the boots now really stand on the ground. Before, the boots were kept level whatever the ground did, so on a slope the toe or heel dug in about 1.5 cm; and on flat ground the walk clip pushed the back boot 3 cm into the ground and a heavy landing 2 cm. Now each standing boot tilts to match the slope it is on, is lifted out if the animation pushes it into the ground, and is settled down if it hovers just above it (less than 2.5 cm). This now runs for every captain, bots included (before, only the player's feet followed the ground).

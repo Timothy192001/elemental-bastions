@@ -82,7 +82,7 @@ The four captains share the Fire Samurai design, recoloured per element: **Fire*
 - [x] **1.5 Legs and feet** (done 7 Dec 2026: boots tilt to slopes, never sink, settle when hovering; all captains. Hakama cloth needs new trousers in the model: Mac / Forge leftover in HANDOFF.)
   > Legs and feet must look planted and powerful. The hakama cloth folds at the knee and swings with each step, and the knee guards stay on the knee in deep stances. The boot soles sit flat on the ground with no floating and no sinking (check slopes with the existing foot IK). The ankle flexes without the boot collapsing. Check horse stance, kicks, landing and the dodge roll.
 
-- [ ] **1.6 Materials and the four element looks**
+- [x] **1.6 Materials and the four element looks** (done 7 Dec 2026: element palettes, trims, ash / mud / stone dust / damp hems, ember glow, pearl shimmer, blue-white sheen; draw calls 23 to 21. Atlas and painted inlays are Forge leftovers in HANDOFF.)
   > Finish all four captains. Each element keeps the same armour design with its own colours (above) and its own small details: **Fire** ember-orange enamel in the engraved flames and ash on the lower armour; **Earth** jade inlay, dried mud on the boots and stone dust in the creases; **Air** pale silver trims, clean cloth and a light blue-white sheen; **Water** silver and mother-of-pearl inlay, and damp darkening on the hakama hem. Same lighting test for all four, side by side in one screenshot.
 
 - [ ] **1.7 Character LODs and phone check**
