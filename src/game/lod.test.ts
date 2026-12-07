@@ -1,0 +1,105 @@
+import assert from 'node:assert/strict'
+import { clusterSimplify, pickLod, simplifyTo } from './lod.ts'
+
+// A grid of n x n quads in the xz plane (1 m square), all facing up.
+function grid(n: number) {
+  const positions: number[] = []
+  const normals: number[] = []
+  const uvs: number[] = []
+  for (let j = 0; j <= n; j++)
+    for (let i = 0; i <= n; i++) {
+      positions.push(i / n, 0, j / n)
+      normals.push(0, 1, 0)
+      uvs.push(i / n, j / n)
+    }
+  const index: number[] = []
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) {
+      const a = j * (n + 1) + i, b = a + 1, c = a + n + 1, d = c + 1
+      index.push(a, c, b, b, c, d)
+    }
+  return { positions, normals, uvs, index }
+}
+
+const g = grid(40) // 3,200 triangles
+// a tiny cube changes nothing
+assert.equal(clusterSimplify(g, 0.001).length, g.index.length)
+// bigger cubes, fewer triangles, never more
+let last = Infinity
+for (const cell of [0.03, 0.06, 0.12, 0.25]) {
+  const n = clusterSimplify(g, cell).length / 3
+  assert.ok(n <= last, `monotone at ${cell}`)
+  assert.ok(n > 0, 'something left')
+  last = n
+}
+// every index points at a real vertex, and no triangle is degenerate
+const idx = clusterSimplify(g, 0.1)
+for (let t = 0; t < idx.length; t += 3) {
+  assert.ok(idx[t] !== idx[t + 1] && idx[t + 1] !== idx[t + 2] && idx[t] !== idx[t + 2])
+  for (let k = 0; k < 3; k++) assert.ok(idx[t + k] < g.positions.length / 3)
+}
+
+// the two faces of a thin plate stay apart (normals face opposite ways)
+{
+  const p = grid(10)
+  const n = p.positions.length / 3
+  const both = {
+    positions: [...p.positions, ...p.positions.map((v, i) => (i % 3 === 1 ? v + 0.001 : v))],
+    normals: [...p.normals, ...p.normals.map((v) => -v)],
+    index: [...p.index, ...p.index.map((v) => v + n)],
+  }
+  const out = clusterSimplify(both, 0.25)
+  const usesTop = [...out].some((v) => v < n)
+  const usesBottom = [...out].some((v) => v >= n)
+  assert.ok(usesTop && usesBottom, 'both faces kept')
+}
+
+// vertices of different groups (bones) never share a cluster: with one huge cube everything collapses,
+// unless the vertices follow three different bones (three clusters can still make triangles)
+{
+  const p = grid(10)
+  const flat = { positions: p.positions, index: p.index }
+  assert.equal(clusterSimplify(flat, 5).length, 0)
+  const n = p.positions.length / 3
+  const groups = Array.from({ length: n }, (_, i) => ((i % 11) + 2 * Math.floor(i / 11)) % 3) // corners of each triangle differ
+  assert.ok(clusterSimplify({ ...flat, groups }, 5).length > 0)
+}
+
+// simplifyTo reaches the target and reports the cube size
+{
+  const r = simplifyTo(g, 800)
+  assert.ok(r.index.length / 3 <= 800)
+  assert.ok(r.index.length / 3 > 200, 'not far below the target')
+  assert.ok(r.cell > 0 && r.cell < 0.5)
+  const same = simplifyTo(g, 99999)
+  assert.equal(same.cell, 0)
+  assert.equal(same.index.length, g.index.length)
+}
+
+// pickLod: near shows full detail; farther, coarser levels once their error is under ~1.5 px
+{
+  const cells = [0, 0.02, 0.08]
+  const px = 800 // pixels per metre at 1 m
+  assert.equal(pickLod(cells, 2, px, 0), 0)
+  assert.equal(pickLod(cells, 12, px, 0), 1) // 0.02 m * 800 / 12 = 1.3 px
+  assert.equal(pickLod(cells, 50, px, 1), 2) // 0.08 * 800 / 50 = 1.3 px
+  // hysteresis: just inside the switch point it keeps the coarser level
+  const sw = (0.02 * px) / 1.5
+  assert.equal(pickLod(cells, sw * 0.97, px, 1), 1)
+  assert.equal(pickLod(cells, sw * 0.8, px, 1), 0)
+}
+
+// the cap: never coarser than maxCell, even if the target is not met
+{
+  const r = simplifyTo(g, 10, 0.05)
+  assert.equal(r.cell, 0.05)
+  assert.ok(r.index.length / 3 > 10)
+}
+// tiled UVs (past 0-1) do not block clustering
+{
+  const t = grid(20)
+  const tiled = { ...t, uvs: t.uvs.map((u) => u * 30) }
+  assert.ok(clusterSimplify(tiled, 0.2).length < t.index.length / 4)
+}
+
+console.log('lod tests passed')

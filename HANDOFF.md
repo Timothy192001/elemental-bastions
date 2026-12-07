@@ -2,7 +2,7 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Where I stopped (7 Dec 2026, cloud session):** MASTER_PLAN steps 1.1-1.6 are done and pushed. **Next: step 1.7 (character LODs and phone check).** Notes: captains are about 63k triangles and 21 draw calls each (budget 40k / 16). three.js ships the meshoptimizer simplifier (`three/addons/libs/meshopt_simplifier.module.js`), which could build LOD meshes at load; the full-detail budget needs a Forge decimation and texture atlas on the Mac. Tools: `tools/hand-lab/` (`lab.ground()`, `lab.soles()`, `lab.bench()`); my render scripts are in the session scratchpad, not the repo. Tim: say **"continue the master plan"** to carry on.
+> **Where I stopped (7 Dec 2026, cloud session):** MASTER_PLAN Phase 1 (steps 1.1-1.7) is done and pushed. **Next: Phase 2, step 2.1 (walk, run and sprint).** Phase 1 leftovers for the Mac (Character Forge) are listed in each step's entry below: the biggest are decimated 40k / 15k / 5k captain meshes plus a texture atlas (to meet the triangle and draw-call budgets), hakama trousers, and face / eye textures. Tools: `tools/hand-lab/` (`lab.ground()`, `lab.soles()`, `lab.lod()`, `lab.bench()`); test hooks `__bastions.forceLod`, `perfInfo().captainTris`. My render scripts are in the session scratchpad, not the repo. Tim: say **"continue the master plan"** to carry on.
 
 ## Current live state
 
@@ -15,6 +15,25 @@ This repo is a clean baseline of the source that is live on Netlify, plus the ne
 The game today is still “break the three rival cores.” The work from here is to grow it toward a Battlefront (2004)-style single-player game **on one map**.
 
 ## Progress log (newest first)
+
+- **2026-12-07 — Master plan 1.7: character levels of detail and phone check.** Pictures: `docs/master-plan/1.7-lod-day.jpg` and `1.7-lod-dusk.jpg` (each level side by side, whole body and close-up face; the close-ups show the coarse levels far nearer than the game ever would).
+  - **What changed, in plain words:** every captain now has four versions and the game picks one by distance from the camera. Far captains draw with far fewer triangles. In a busy fight the captains' triangles drop by about two thirds: 1.06 million to 352k on a desktop screen, 998k to 295k on a phone screen.
+  - **No visible pop:** instead of a fade, a level is only used from the distance where its largest change is under about 1.5 pixels on the actual screen (worked out from the screen height and the camera's field of view), so the switch is too small to see. On a phone (390 px tall) the levels start at 4.7 m, 9.4 m and 35 m; on a desktop (800 px), at 9.6, 19 and 72 m. Phones never draw the full 62k-triangle version, even up close: their nearest level differs by 2 cm at most.
+  - **The levels (fire captain; the others are within a few percent):**
+
+    | Level | Used for | Largest change | Triangles | Draw calls |
+    |---|---|---|---|---|
+    | 0 | desktop, near | none | 62.4k | 18 |
+    | 1 | phone near; desktop from 9.6 m | 2 cm | 48.4k | 18 |
+    | 2 | middle | 4 cm | 31.6k | 18 |
+    | 3 | far: hair strands, nails and eyelid shells dropped | 15 cm | 12.6k | 15 |
+
+    (Draw calls are the body. The katana adds 3.)
+  - **Budget check (honest):** the plan's limits are 40k / 15k / 5k triangles and 16 draw calls. The full model (62k) is over before any level is chosen, and the in-game simplifier cannot reach 15k and 5k without visible damage, because it may only merge points that follow the same bone and sit on the same part of the texture. So: phones are under budget at middle distance and beyond, not up close; draw calls are 18 near and 15 far. **Getting fully under needs the Mac:** a proper decimation in Character Forge (Blender's quality decimate: 40k / 15k / 5k meshes written into the GLB) plus the texture atlas from 1.6. The game side (`CaptainLod`) would use those meshes as they are.
+  - **How:** `src/game/lod.ts` (pure, tested in `lod.test.ts`) merges points on a grid without crossing bones, facing or texture seams, and only rewrites the triangle list. So skinning, textures, face, hands, springs and bakes all work unchanged at every level. `buildLods` in `captain.ts` makes the levels once per model at load (about half a second per element on a desktop; watch this on phones). `CaptainLod` swaps them per captain; `game.ts` calls it every frame. Test hooks: `__bastions.forceLod(level | null)`, and `perfInfo()` now reports `captainTris`, `captainCalls` and `captainLods`. Dev viewer: `lab.lod(level)`, `lab.lodDistances(heightPx)`.
+  - **Tried first:** adding the `meshoptimizer` simplifier package was blocked by this session's permission check, so I wrote the small clustering simplifier instead (no new dependency). If Tim wants the better simplifier, it is `npm i meshoptimizer` (MIT licence), approved on the Mac.
+  - **Soldiers:** they are the light low-poly figures (`samurai.ts`), not the captain models, so they got no levels; I did not measure their triangles in this step.
+  - **Numbers:** 12-captain animation bench 1.10 ms per frame (unchanged: levels cost nothing there). Busy fight 10 s simulation 162 ms (138-154 before; noisy runs). The software renderer drew a busy-fight frame in 1.09 s instead of 1.29 s (15% faster). Real game on desktop and phone screens: no console errors. tsc, `npm test`, `npm run build` green.
 
 - **2026-12-07 — Master plan 1.6: materials and the four element looks.** Pictures: `docs/master-plan/1.6-elements-day.jpg` and `1.6-elements-dusk.jpg` (all four captains side by side, same light: before, after, legs close-up, back close-up).
   - **What changed, in plain words:** the four captains were the same armour in four bright paint colours. Now each has its own palette and small details from the plan:

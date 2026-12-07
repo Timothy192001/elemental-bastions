@@ -85,7 +85,7 @@ The four captains share the Fire Samurai design, recoloured per element: **Fire*
 - [x] **1.6 Materials and the four element looks** (done 7 Dec 2026: element palettes, trims, ash / mud / stone dust / damp hems, ember glow, pearl shimmer, blue-white sheen; draw calls 23 to 21. Atlas and painted inlays are Forge leftovers in HANDOFF.)
   > Finish all four captains. Each element keeps the same armour design with its own colours (above) and its own small details: **Fire** ember-orange enamel in the engraved flames and ash on the lower armour; **Earth** jade inlay, dried mud on the boots and stone dust in the creases; **Air** pale silver trims, clean cloth and a light blue-white sheen; **Water** silver and mother-of-pearl inlay, and damp darkening on the hakama hem. Same lighting test for all four, side by side in one screenshot.
 
-- [ ] **1.7 Character LODs and phone check**
+- [x] **1.7 Character LODs and phone check** (done 7 Dec 2026: four levels per captain made at load, switched where the change is under 1.5 px; busy-fight captain triangles cut by two thirds. Budgets 40k / 15k / 5k and 16 draw calls still need a Forge decimation and atlas: see HANDOFF.)
   > Make 3 levels of detail for each captain and soldier (full / 15k / 5k triangles), swapping by distance with no visible pop (fade or dither). Check the budgets at the top of this file. Measure the 12-captain bench before and after.
 
 ---

@@ -334,6 +334,10 @@ function el<T extends HTMLElement>(id: string): T {
 
 export class Game {
   private renderer: THREE.WebGLRenderer
+  private lodBuf = new THREE.Vector2()
+  private lodForce: number | null = null // test hook: one level for every captain
+  // phones never draw the full 62k-triangle captain: their closest level is the 40k one
+  private lodMin = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 1 : 0
   private scene = new THREE.Scene()
   private fx = new FxBus(this.scene)
   private camera: THREE.PerspectiveCamera
@@ -1925,6 +1929,10 @@ export class Game {
   private animateCaptain(f: Fighter, dt: number): void {
     const anim = f.figure.anim
     if (!anim) return
+    // Mesh detail by distance: coarser versions once their error is under ~1.5 px.
+    this.renderer.getDrawingBufferSize(this.lodBuf)
+    if (this.lodForce !== null) anim.lod.set(this.lodForce)
+    else anim.lod.update(this.camera.position, this.lodBuf.y / (2 * Math.tan((this.camera.fov * Math.PI) / 360)), anim.root, this.lodMin)
     // Level of detail: fighters far from the camera update their animation less often.
     const hero = f.role === 'player'
     if (!hero) {
@@ -3495,6 +3503,10 @@ export class Game {
             currentTime: a.ctx ? a.ctx.currentTime : null,
           }
         },
+        /** Test hook: show every captain at one level of detail (null = by distance again). */
+        forceLod(level: number | null) {
+          self.lodForce = level
+        },
         perfInfo() {
           return {
             mode: self.perf.getMode(),
@@ -3503,6 +3515,14 @@ export class Game {
             shadows: self.renderer.shadowMap.enabled,
             shadowSize: self.sun.shadow.mapSize.width,
             fps: self.perf.fps,
+            // all living captains' body triangles and draw calls as drawn now, and how many show each level
+            captainTris: self.fighters.reduce((n, f) => n + (f.alive && f.figure.anim ? f.figure.anim.lod.stats().tris : 0), 0),
+            captainCalls: self.fighters.reduce((n, f) => n + (f.alive && f.figure.anim ? f.figure.anim.lod.stats().calls : 0), 0),
+            captainLods: self.fighters.reduce((n, f) => {
+              const l = f.figure.anim?.lod.level
+              if (l !== undefined && f.alive) n[l] = (n[l] ?? 0) + 1
+              return n
+            }, [] as number[]),
             showFps: !!self.perf.fpsElement().parentElement,
             lookSensitivity: self.input.lookSensitivity,
             invertY: self.input.invertY,

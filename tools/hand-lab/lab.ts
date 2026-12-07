@@ -70,6 +70,17 @@ const lab = {
     camera.lookAt(p)
   },
   light,
+  /** Force a level of detail (0 full, 1, 2) and report its triangles and draw calls. */
+  lod(level: number) {
+    cap!.lod.set(level)
+    return { ...cap!.lod.stats(level), level }
+  },
+  /** Distances (m) where levels 1 and 2 start on a screen `heightPx` tall with a `fovDeg` camera. */
+  lodDistances(heightPx = 390, fovDeg = 58) {
+    const px = heightPx / (2 * Math.tan((fovDeg * Math.PI) / 360))
+    const cells = (cap!.lod as unknown as { cells: number[] }).cells
+    return cells.map((c) => +((c * px) / 1.5).toFixed(1))
+  },
   /** Show a ground plane (slope in degrees, rising toward +x) and plant the feet on it. */
   ground(slopeDeg = 0, show = true) {
     groundSlope = (slopeDeg * Math.PI) / 180

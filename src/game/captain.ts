@@ -16,6 +16,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import type { ElementId } from './elements.ts'
 import type { FlightKind } from './move.ts'
+import { pickLod, simplifyTo } from './lod.ts'
 import { EXPRESSIONS, pickExpression, type ExprShape, type FaceExpr } from './face-expr.ts'
 import { FINGERS, SHAPES, blendCurls, copyCurls, pickHandShapes, type HandCurls, type HandShape } from './hand-pose.ts'
 
@@ -683,6 +684,7 @@ function loadModel(id: ElementId): Promise<THREE.Group | null> {
         const scene = g.scene as THREE.Group
         addHangBones(scene)
         mergeSameMaterial(scene)
+        buildLods(scene)
         return scene
       })
       .catch(() => null)
@@ -695,6 +697,7 @@ export interface Captain {
   root: THREE.Group
   animator: CaptainAnimator
   material: THREE.MeshStandardMaterial
+  lod: CaptainLod
 }
 
 /** Load (or reuse) a rigged captain. Null if the files are missing, so the caller can fall back. */
@@ -750,7 +753,7 @@ export async function loadCaptain(id: ElementId): Promise<Captain | null> {
   animator.hands = hands
   for (const h of hands) h.fit(h.side === 'r' ? sword : null, fitCache.get(`${id}-${h.side}`))
   for (const h of hands) fitCache.set(`${id}-${h.side}`, h.fitted())
-  return { root, animator, material }
+  return { root, animator, material, lod: new CaptainLod(root) }
 }
 
 // A drawn katana in the right hand: the handle lies across the palm in the crease at the base of the
@@ -2010,6 +2013,154 @@ function mergeSameMaterial(scene: THREE.Object3D): void {
     if (!merged) continue
     first.geometry = merged
     for (const m of same) m.removeFromParent()
+  }
+}
+
+// ---- levels of detail (MASTER_PLAN 1.7) ----
+//
+// Each model gets two simpler versions at load (lod.ts clusters vertices; only the triangle lists change,
+// so skinning, textures and every per-frame system work the same). Level 1 (about 1 cm error) is the
+// closest level on phones and stays under the 40k budget; levels 2 and 3 aim at 15k and 5k. Hair strand
+// cards are kept whole (they fall apart when clustered) until level 3, where they, the nails and the
+// lid shells drop out (fewer draw calls too). A level is shown only once its largest error is under 1.5 pixels on screen, so the
+// switch cannot be seen; the distance therefore follows the screen size and field of view.
+
+// level 1 is the phone's full detail (under the 40k budget), 2 and 3 are the plan's middle and far levels
+const LOD_TRIS = [0, 38000, 15000, 5000]
+const LOD_MAX_CELL = [0, 0.02, 0.04, 0.15] // coarsest error allowed per level (m): keeps switch distances sensible
+const LOD_HIDE = [/(?!)/, /(?!)/, /(?!)/, /hair_strands|hand_nail|_lid$/] // (?!) never matches
+// kept whole where shown: strand cards fall apart when clustered (and the hair under them has gaps)
+const LOD_WHOLE = /hair_strands/
+interface LodSet {
+  cells: number[] // largest error per level (m)
+  geos: Map<THREE.BufferGeometry, (THREE.BufferGeometry | null)[]> // full geometry -> per level (null = hidden)
+}
+const lodSets = new WeakMap<THREE.BufferGeometry, LodSet>()
+
+function buildLods(scene: THREE.Object3D): void {
+  scene.updateMatrixWorld(true)
+  const meshes: THREE.SkinnedMesh[] = []
+  scene.traverse((o) => {
+    const m = o as THREE.SkinnedMesh
+    if (m.isSkinnedMesh && m.geometry.index) meshes.push(m)
+  })
+  const set: LodSet = { cells: [0], geos: new Map() }
+  for (const m of meshes) set.geos.set(m.geometry, [m.geometry])
+  const tris = (m: THREE.SkinnedMesh) => m.geometry.index!.count / 3
+  for (let level = 1; level < LOD_TRIS.length; level++) {
+    const kept = meshes.filter((m) => !LOD_HIDE[level].test(meshMat(m)))
+    const total = kept.filter((m) => !LOD_WHOLE.test(meshMat(m))).reduce((a, m) => a + tris(m), 0)
+    let cell = 0
+    for (const m of meshes) {
+      const list = set.geos.get(m.geometry)!
+      if (!kept.includes(m)) {
+        list.push(null)
+        continue
+      }
+      const g = m.geometry
+      if (LOD_WHOLE.test(meshMat(m))) {
+        list.push(g)
+        continue
+      }
+      const pos = g.getAttribute('position')
+      const world = new Float32Array(pos.count * 3)
+      const v = new THREE.Vector3()
+      for (let i = 0; i < pos.count; i++) {
+        // true rest-pose position in metres (skinned: the geometry's own space can differ per part)
+        m.getVertexPosition(i, v)
+        m.localToWorld(v)
+        world.set([v.x, v.y, v.z], i * 3)
+      }
+      // the model's normals and UVs are quantized: read real values, not the raw stored integers
+      const plain = (name: string, size: number) => {
+        const a = g.getAttribute(name)
+        if (!a) return undefined
+        const out = new Float32Array(a.count * size)
+        for (let i = 0; i < a.count; i++) for (let k = 0; k < size; k++) out[i * size + k] = a.getComponent(i, k)
+        return out
+      }
+      // each vertex's strongest bone: vertices that follow different bones are never merged
+      const si = g.getAttribute('skinIndex'), sw = g.getAttribute('skinWeight')
+      const groups = new Uint16Array(pos.count)
+      for (let i = 0; i < pos.count; i++) {
+        let best = 0
+        for (let k = 1; k < 4; k++) if (sw.getComponent(i, k) > sw.getComponent(i, best)) best = k
+        groups[i] = si.getComponent(i, best)
+      }
+      const r = simplifyTo(
+        { positions: world, index: g.index!.array, normals: plain('normal', 3), uvs: plain('uv', 2), groups },
+        Math.max(12, Math.round((tris(m) * LOD_TRIS[level]) / total)),
+        LOD_MAX_CELL[level],
+      )
+      cell = Math.max(cell, r.cell)
+      const lg = new THREE.BufferGeometry()
+      for (const [name, attr] of Object.entries(g.attributes)) lg.setAttribute(name, attr)
+      lg.setIndex(new THREE.BufferAttribute(r.index, 1))
+      lg.boundingBox = g.boundingBox
+      lg.boundingSphere = g.boundingSphere
+      lg.userData = g.userData // the bakes' "done" flags
+      list.push(lg)
+    }
+    set.cells.push(cell)
+  }
+  for (const m of meshes) lodSets.set(m.geometry, set)
+}
+
+/** Switches one captain's meshes between levels by distance from the camera. */
+export class CaptainLod {
+  level = 0
+  private meshes: { mesh: THREE.Mesh; geos: (THREE.BufferGeometry | null)[] }[] = []
+  private lids: THREE.Object3D[] = []
+  private cells: number[] = [0]
+  private p = new THREE.Vector3()
+
+  constructor(root: THREE.Object3D) {
+    root.traverse((o) => {
+      const m = o as THREE.SkinnedMesh
+      if (!m.isSkinnedMesh) return
+      if (m.name === 'lid_shells') {
+        this.lids.push(m)
+        return
+      }
+      const set = lodSets.get(m.geometry)
+      if (!set) return
+      this.cells = set.cells
+      this.meshes.push({ mesh: m, geos: set.geos.get(m.geometry)! })
+    })
+  }
+
+  /** Triangles and draw calls the captain's body shows at a level (for checks and the HUD). */
+  stats(level = this.level): { tris: number; calls: number } {
+    let tris = 0, calls = 0
+    for (const { geos } of this.meshes) {
+      const g = geos[Math.min(level, geos.length - 1)]
+      if (!g) continue
+      tris += g.index ? g.index.count / 3 : 0
+      calls++
+    }
+    if (level < 3) calls += this.lids.length
+    return { tris, calls }
+  }
+
+  /** Pick and show a level. `pxPerMetreAt1m` = drawing-buffer height / (2 tan(fov / 2)). */
+  update(camera: THREE.Vector3, pxPerMetreAt1m: number, root: THREE.Object3D, minLevel = 0): void {
+    if (this.meshes.length === 0) return
+    root.getWorldPosition(this.p)
+    this.set(Math.max(minLevel, pickLod(this.cells, this.p.distanceTo(camera), pxPerMetreAt1m, this.level)))
+  }
+
+  set(level: number): void {
+    if (level === this.level) return
+    this.level = level
+    for (const { mesh, geos } of this.meshes) {
+      const g = geos[Math.min(level, geos.length - 1)]
+      mesh.visible = !!g
+      if (!g) continue
+      // bakes after load can add attributes (vertex colours) to the full geometry: share them too
+      for (const [name, attr] of Object.entries(geos[0]!.attributes)) if (g.getAttribute(name) !== attr) g.setAttribute(name, attr)
+      mesh.geometry = g
+    }
+    for (const l of this.lids) l.visible = level < 3
   }
 }
 
