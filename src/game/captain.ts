@@ -12,6 +12,7 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import type { ElementId } from './elements.ts'
 import type { FlightKind } from './move.ts'
@@ -681,6 +682,7 @@ function loadModel(id: ElementId): Promise<THREE.Group | null> {
       .then((g) => {
         const scene = g.scene as THREE.Group
         addHangBones(scene)
+        mergeSameMaterial(scene)
         return scene
       })
       .catch(() => null)
@@ -729,6 +731,7 @@ export async function loadCaptain(id: ElementId): Promise<Captain | null> {
   }
   tintHands(root, hands)
   dustLacing(root)
+  finishElement(root, id)
   addLidShells(root, id)
   warmFace(root)
   root.traverse((o) => {
@@ -1797,9 +1800,9 @@ function dustLacing(root: THREE.Object3D): void {
     if (!meshMat(m).includes('leather')) return
     const g = m.geometry
     if (g.userData.dust) return
-    const col = g.getAttribute('color') as THREE.BufferAttribute | undefined
+    const col = colorAttr(m)
     const nor = g.getAttribute('normal') as THREE.BufferAttribute | undefined
-    if (!col || !nor) return
+    if (!nor) return
     g.userData.dust = true
     const nm = new THREE.Matrix3().getNormalMatrix(m.matrixWorld)
     for (let i = 0; i < col.count; i++) {
@@ -1815,6 +1818,199 @@ function dustLacing(root: THREE.Object3D): void {
     }
     col.needsUpdate = true
   })
+}
+
+// ---- element finishes (MASTER_PLAN 1.6) ----
+//
+// The four captains share one armour design. Each element gets its own colour shift, trims and
+// wear, all done once at load: vertex-colour bakes (no frame cost) and small material tweaks.
+//   fire  : soot-dark ash on the lower armour, ember-orange enamel glowing faintly in the engraving
+//   earth : moss / jade lacquer, bronze trims, jade medallion, dried mud on the boots, stone dust
+//   air   : pale silver trims, clean cloth (no dust), a light blue-white sheen on the lacquer
+//   water : deep indigo lacquer, silver trims with a mother-of-pearl shimmer, damp darker hems
+
+/** The mesh's vertex colour attribute, made (all white) if the model has none, and turned on. */
+function colorAttr(m: THREE.Mesh): THREE.BufferAttribute {
+  const g = m.geometry
+  let col = g.getAttribute('color') as THREE.BufferAttribute | undefined
+  if (!col) {
+    col = new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count * 3).fill(1), 3)
+    g.setAttribute('color', col)
+  }
+  const mat = m.material as THREE.MeshStandardMaterial
+  if (!mat.vertexColors) {
+    mat.vertexColors = true
+    mat.needsUpdate = true
+  }
+  return col
+}
+
+/** Average colour of a material (its texture times its colour), for aiming vertex-colour bakes. */
+function meanColor(mat: THREE.MeshStandardMaterial): THREE.Color {
+  const out = mat.color.clone()
+  const img = mat.map?.image as CanvasImageSource | undefined
+  if (!img || typeof document === 'undefined') return out
+  try {
+    const c = document.createElement('canvas')
+    c.width = c.height = 8
+    const ctx = c.getContext('2d')!
+    ctx.drawImage(img, 0, 0, 8, 8)
+    const d = ctx.getImageData(0, 0, 8, 8).data
+    const sum = [0, 0, 0]
+    for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) sum[k] += d[i + k]
+    // texture bytes are sRGB; work in linear like the renderer
+    const lin = (x: number) => Math.pow(x / 64 / 255, 2.2)
+    out.multiply(new THREE.Color(lin(sum[0]), lin(sum[1]), lin(sum[2])))
+  } catch {
+    /* unreadable image: use the plain colour */
+  }
+  return out
+}
+
+const patchNoise = (v: THREE.Vector3) =>
+  0.5 + 0.25 * Math.sin(v.x * 41.3 + v.z * 23.7) * Math.sin(v.y * 37.1 - v.x * 17.9) + 0.25 * Math.abs(Math.sin(v.x * 131.7 + v.y * 97.3 + v.z * 71.1))
+
+/**
+ * Bake wear into vertex colours: for each vertex of the meshes whose material matches `mats`, `fn`
+ * gives a target colour (linear) and how far toward it to go (0-1), from the vertex's rest position,
+ * normal and its mesh's lowest point. Runs once per model (geometry is shared by every captain).
+ */
+function bakeWear(
+  root: THREE.Object3D,
+  mats: RegExp,
+  flag: string,
+  fn: (p: THREE.Vector3, n: THREE.Vector3, mean: THREE.Color, minY: number) => { c: THREE.Color; k: number } | null,
+): void {
+  root.updateMatrixWorld(true)
+  const v = new THREE.Vector3()
+  const n = new THREE.Vector3()
+  root.traverse((o) => {
+    const m = o as THREE.SkinnedMesh
+    if (!m.isSkinnedMesh || !mats.test(meshMat(m))) return
+    const g = m.geometry
+    if (g.userData[flag]) return
+    g.userData[flag] = true
+    const col = colorAttr(m)
+    const nor = g.getAttribute('normal') as THREE.BufferAttribute
+    const mean = meanColor(m.material as THREE.MeshStandardMaterial)
+    const nm = new THREE.Matrix3().getNormalMatrix(m.matrixWorld)
+    const pts: THREE.Vector3[] = []
+    for (let i = 0; i < col.count; i++) {
+      m.getVertexPosition(i, v)
+      pts.push(m.localToWorld(v).clone())
+    }
+    const minY = Math.min(...pts.map((q) => q.y))
+    for (let i = 0; i < col.count; i++) {
+      n.fromBufferAttribute(nor, i).applyMatrix3(nm).normalize()
+      const r = fn(pts[i], n, mean, minY)
+      if (!r || r.k <= 0) continue
+      const k = Math.min(1, r.k)
+      // a vertex colour multiplies the texture: aim the texture's average at the target colour
+      const f = [r.c.r / Math.max(0.02, mean.r), r.c.g / Math.max(0.02, mean.g), r.c.b / Math.max(0.02, mean.b)].map((x) => Math.min(4, x))
+      col.setXYZ(i, col.getX(i) * (1 + (f[0] - 1) * k), col.getY(i) * (1 + (f[1] - 1) * k), col.getZ(i) * (1 + (f[2] - 1) * k))
+    }
+    col.needsUpdate = true
+  })
+}
+
+const smooth01 = (a: number, b: number, x: number) => smoothstep(Math.min(a, b), Math.max(a, b), x) * (a > b ? -1 : 1) + (a > b ? 1 : 0)
+
+/** Small shader additions, one per look; cached by key so every captain of an element shares one program. */
+function patchShader(mat: THREE.MeshStandardMaterial, key: string, afterMap: string, afterEmissive: string): void {
+  if (mat.userData.patch) return
+  mat.userData.patch = key
+  mat.onBeforeCompile = (sh) => {
+    if (afterMap) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + afterMap)
+    if (afterEmissive) sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + afterEmissive)
+  }
+  mat.customProgramCacheKey = () => key
+  mat.needsUpdate = true
+}
+
+const VIEW_NV = 'float ebNv = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);'
+const SILVER = 'float ebL = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(ebL) * vec3(0.96, 0.99, 1.04) * 1.25, 0.85);'
+const PEARL = VIEW_NV + ' diffuseColor.rgb *= 0.86 + 0.22 * cos(6.2832 * (vec3(0.0, 0.33, 0.67) + (1.0 - ebNv) * 1.4 + 0.15));'
+const AIR_SHEEN = VIEW_NV + ' totalEmissiveRadiance += vec3(0.75, 0.86, 1.0) * pow(1.0 - ebNv, 3.0) * 0.14;'
+// orange (red high, green about half of red) glows; red lacquer and yellow gold do not
+const EMBER = 'float ebR = max(diffuseColor.r, 0.001); float ebG = diffuseColor.g / ebR; totalEmissiveRadiance += vec3(1.0, 0.36, 0.06) * smoothstep(0.12, 0.3, diffuseColor.r) * smoothstep(0.2, 0.32, ebG) * (1.0 - smoothstep(0.5, 0.62, ebG)) * 0.45;'
+
+/** Lacquer colour shifts toward each element's palette in MASTER_PLAN (multiplies the texture). */
+const LACQUER_TINT: Partial<Record<ElementId, [number, number, number]>> = {
+  earth: [0.36, 0.3, 0.15], // bright green to moss / jade (linear: about 0.7 / 0.6 / 0.5 on screen)
+  water: [0.17, 0.22, 0.36], // bright blue to deep indigo / sea blue
+}
+
+function finishElement(root: THREE.Object3D, id: ElementId): void {
+  const mats = new Set<THREE.MeshStandardMaterial>()
+  root.traverse((o) => {
+    const m = o as THREE.Mesh
+    if (m.isMesh && m.material) mats.add(m.material as THREE.MeshStandardMaterial)
+  })
+  for (const mat of mats) {
+    if (mat.userData.finish) continue
+    mat.userData.finish = true
+    const name = mat.name ?? ''
+    const tint = LACQUER_TINT[id]
+    if (tint && /lacquer/.test(name)) mat.color.multiply(new THREE.Color(...tint))
+    // the sash and cloth follow the lacquer, a little less
+    if (tint && /torso_cloth|fabric/.test(name)) mat.color.multiply(new THREE.Color(...tint.map((x) => 0.35 + 0.65 * x)))
+    if (/_gold$/.test(name)) {
+      if (id === 'earth') mat.color.multiply(new THREE.Color(0.95, 0.66, 0.46)) // bronze
+      if (id === 'air') patchShader(mat, 'eb-trim-silver', SILVER, '')
+      if (id === 'water') patchShader(mat, 'eb-trim-pearl', SILVER + ' ' + PEARL, '')
+    }
+    if (/emblem/.test(name) && id === 'earth') mat.color.multiply(new THREE.Color(0.55, 1.0, 0.7)) // jade
+    if (/emblem/.test(name) && id === 'water') patchShader(mat, 'eb-emblem-pearl', SILVER + ' ' + PEARL, '')
+    if (/(torso|limb)_lacquer/.test(name)) {
+      if (id === 'air') patchShader(mat, 'eb-lacquer-air', '', AIR_SHEEN)
+      if (id === 'fire') patchShader(mat, 'eb-lacquer-fire', '', EMBER)
+    }
+  }
+  const ASH = new THREE.Color(0.075, 0.07, 0.068)
+  const MUD = new THREE.Color(0.075, 0.048, 0.024)
+  const STONE = new THREE.Color(0.32, 0.3, 0.26)
+  if (id === 'fire')
+    bakeWear(root, /(torso|limb)_lacquer|fabric/, 'ash', (p, n) => {
+      const up = 0.35 + 0.65 * Math.max(0, n.y)
+      return { c: ASH, k: smooth01(0.85, 0.15, p.y) * up * (0.4 + 0.6 * patchNoise(p)) }
+    })
+  if (id === 'earth') {
+    bakeWear(root, /leather|leg_sole|limb_lacquer|fabric/, 'mud', (p) => ({ c: MUD, k: smooth01(0.4, 0.1, p.y) * (0.5 + 0.5 * patchNoise(p)) * 0.9 }))
+    bakeWear(root, /lacquer/, 'stone', (p, n) => {
+      // dust settles where it is sheltered: on faces turned up or sideways, in patches
+      const shelter = Math.max(0, 1 - Math.abs(n.y - 0.3) * 1.4)
+      return { c: STONE, k: shelter * Math.max(0, patchNoise(p) - 0.45) * 0.9 }
+    })
+  }
+  if (id === 'water')
+    bakeWear(root, /fabric|torso_cloth/, 'damp', (p, _n, mean, minY) => ({
+      c: mean.clone().multiplyScalar(0.45),
+      k: smooth01(minY + 0.14, minY + 0.02, p.y) * 0.85,
+    }))
+}
+
+/** Join meshes that share one material (fewer draw calls; nothing looks different). Once per model. */
+function mergeSameMaterial(scene: THREE.Object3D): void {
+  const by = new Map<THREE.Material, THREE.SkinnedMesh[]>()
+  scene.traverse((o) => {
+    const m = o as THREE.SkinnedMesh
+    if (!m.isSkinnedMesh || Array.isArray(m.material)) return
+    const list = by.get(m.material) ?? []
+    list.push(m)
+    by.set(m.material, list)
+  })
+  for (const list of by.values()) {
+    if (list.length < 2) continue
+    const [first, ...rest] = list
+    const sameBones = (m: THREE.SkinnedMesh) => m.skeleton.bones.length === first.skeleton.bones.length && m.skeleton.bones.every((b, i) => b === first.skeleton.bones[i])
+    const same = rest.filter((m) => sameBones(m) && m.bindMatrix.equals(first.bindMatrix) && m.parent === first.parent
+      && m.matrix.equals(first.matrix) && Object.keys(m.geometry.attributes).sort().join() === Object.keys(first.geometry.attributes).sort().join())
+    if (same.length === 0) continue
+    const merged = mergeGeometries([first.geometry, ...same.map((m) => m.geometry)])
+    if (!merged) continue
+    first.geometry = merged
+    for (const m of same) m.removeFromParent()
+  }
 }
 
 // ---- face: blinking, eyes, brows (MASTER_PLAN 1.4) ----
