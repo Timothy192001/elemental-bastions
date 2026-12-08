@@ -15,7 +15,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import type { ElementId } from './elements.ts'
-import type { FlightKind } from './move.ts'
+import { MOVE, type FlightKind } from './move.ts'
 import { pickLod, simplifyTo } from './lod.ts'
 import { EXPRESSIONS, pickExpression, type ExprShape, type FaceExpr } from './face-expr.ts'
 import { makeIdle, stepIdle, glanceLead } from './idle.ts'
@@ -135,6 +135,11 @@ export interface CaptainState {
   dodging: boolean
   dodgeAir: boolean
   dodgeDur: number
+  // MASTER_PLAN 2.5: a ground dodge is a roll (or a short sidestep), and a sidestep just became a roll.
+  dodgeRoll: boolean
+  dodgeRolled: boolean
+  dodgeX: number // the dodge's direction in the world (unit)
+  dodgeZ: number
   blocking: boolean
   stunned: boolean
   hurt: boolean
@@ -174,6 +179,10 @@ export function makeCaptainState(): CaptainState {
     dodging: false,
     dodgeAir: false,
     dodgeDur: 0.38,
+    dodgeRoll: true,
+    dodgeRolled: false,
+    dodgeX: 0,
+    dodgeZ: 1,
     blocking: false,
     stunned: false,
     hurt: false,
@@ -263,6 +272,11 @@ export class CaptainAnimator {
     pelvis: null, spine_01: null, spine_03: null, clavicle_l: null, clavicle_r: null, neck_01: null, Head: null, hand_l: null, hand_r: null,
   }
   private pelvisSaved = new THREE.Vector3()
+  // 2.5 sidestep
+  private sideT = -1 // seconds into a sidestep, -1 = none
+  private sideInit = [false, false]
+  private sideDir = new THREE.Vector3()
+  private sideFrom = [new THREE.Vector3(), new THREE.Vector3()] // where each boot was when it began
   // 2.4 jumps and landings
   private crouchK = 0
   private dip = 0
@@ -412,12 +426,23 @@ export class CaptainAnimator {
     // ---- pick the full-body action ----
     if (!s.alive) {
       if (this.overKey !== 'death') this.start('death', this.action('death', 'Death01'), Infinity)
-    } else if (s.dodged || (s.dodging && !this.overKey.startsWith('roll') && !this.overKey.startsWith('dash'))) {
+    } else if (
+      s.dodged ||
+      s.dodgeRolled ||
+      (s.dodging && (s.dodgeAir || s.dodgeRoll) && !this.overKey.startsWith('roll') && !this.overKey.startsWith('dash'))
+    ) {
       if (s.dodgeAir) this.start('dash', this.action('dash', 'Sword_Dash', 0.25, 0.95), 0.35, 0.7 / 0.3)
-      else {
+      else if (s.dodgeRoll) {
         const roll = this.action('roll', 'Roll')
         // The roll clip includes getting back up; squeeze the tumble into the dodge, let the rise run on.
-        this.start('roll', roll, s.dodgeDur + 0.22, roll ? (roll.getClip().duration * 0.75) / (s.dodgeDur + 0.22) : 1)
+        // (A sidestep that became a roll has a sidestep's worth less time left.)
+        const left = s.dodgeDur - (s.dodgeRolled ? MOVE.stepDecide : 0)
+        this.start('roll', roll, left + 0.22, roll ? (roll.getClip().duration * 0.75) / (left + 0.22) : 1)
+      } else {
+        // a sidestep: the stance stays on, the hips drop and the feet step quickly, lead foot first
+        this.sideT = 0
+        this.sideInit[0] = this.sideInit[1] = false
+        this.sideDir.set(s.dodgeX, 0, s.dodgeZ)
       }
     } else if (s.cast) {
       // Release a bend as a karate strike: punch, palm, front kick, spinning kick, flying kick, stomp.
@@ -500,7 +525,13 @@ export class CaptainAnimator {
     }
 
     // ---- speed-blended locomotion underneath, on one shared stride clock ----
-    const v = s.grounded ? s.speed : 0
+    // sidestep: still in its stance on the ground (no run cycle)
+    if (this.sideT >= 0) {
+      this.sideT += dt
+      // (held until the leftover speed is gone, so no run cycle flickers in)
+      if ((!s.dodging && s.speed <= STAND_SPEED) || this.sideT > 0.6 || s.dodgeRoll || s.dodgeAir || !s.grounded || !s.alive) this.sideT = -1
+    }
+    const v = s.grounded && this.sideT < 0 ? s.speed : 0
     const w = [0, 0, 0, 0]
     let lo = 0
     let u = 0
@@ -726,7 +757,8 @@ export class CaptainAnimator {
       this.dipV += (-DIP_K * this.dip - DIP_C * this.dipV) * dt
       this.dip += this.dipV * dt
     }
-    const drop = Math.max(-0.02, Math.min(0.2, this.dip)) + CROUCH_DEPTH * this.crouchK
+    const side = this.sideT >= 0 ? SIDESTEP_DIP * Math.sin(Math.PI * Math.min(1, this.sideT / MOVE.stepTime)) : 0
+    const drop = Math.max(-0.02, Math.min(0.2, this.dip)) + CROUCH_DEPTH * this.crouchK + side
     // arms: back in the crouch, then a swing forward and up (peaks 0.12 s after push-off)
     const t = this.armT
     const up = t < 0 ? 0 : t < 0.12 ? Math.sin((t / 0.12) * Math.PI * 0.5) : Math.max(0, 1 - (t - 0.12) / 0.45)
@@ -903,7 +935,7 @@ export class CaptainAnimator {
       // When the body has turned too far from it, or the stance wants it elsewhere, it takes a small
       // lifted step there (one foot at a time): turning in place becomes a shuffle, a stop ends in a
       // planted step into the stance.
-      this.footLock(i, l, pts, gy, dt, s.speed <= STAND_SPEED)
+      this.footLock(i, l, pts, gy, dt, s.speed <= STAND_SPEED || this.sideT >= 0)
     })
   }
 
@@ -925,6 +957,27 @@ export class CaptainAnimator {
     if (this.plantW <= 0.5) {
       lock.on = false
       lock.stepT = -1
+    }
+
+    // ---- a sidestep: each boot is carried the dodge's length along its direction, the boot on the
+    // side it moves to first, the other just after; they are planted again when it ends ----
+    if (this.sideT >= 0) {
+      const from = this.sideFrom[i]
+      if (!this.sideInit[i]) {
+        from.copy(lock.on && lock.standing ? lock.ankle : ankle)
+        this.sideInit[i] = true
+        lock.stepT = -1
+      }
+      if (!this.sideInit[1 - i]) return // (both boots are known from the second frame on)
+      const dx = this.sideDir.x
+      const dz = this.sideDir.z
+      const lead = (from.x - this.sideFrom[1 - i].x) * dx + (from.z - this.sideFrom[1 - i].z) * dz >= 0
+      const u = Math.max(0, Math.min(1, (this.sideT - (lead ? 0 : SIDESTEP_TRAIL)) / SIDESTEP_FOOT))
+      const e = u * u * (3 - 2 * u)
+      const t = this.lockTarget.set(from.x + dx * MOVE.stepDistance * e, ankle.y + STEP_LIFT * Math.sin(Math.PI * u), from.z + dz * MOVE.stepDistance * e)
+      this.legIK(l, t)
+      lock.on = false
+      return
     }
 
     // ---- a step in progress (standing only): lift, carry, put down where the clip wants the foot ----
@@ -1115,6 +1168,11 @@ const STAND_SPEED = 0.3 // below this a captain counts as standing: feet keep pl
 const STEP_TURN = 0.45 // a standing boot steps once the body has turned this far from it (rad, ~26 deg)
 const STEP_REACH = 0.1 // ... or once the stance wants it this far away (m)
 const STEP_TIME = 0.2 // one shuffle step (s)
+// sidestep (MASTER_PLAN 2.5; its time and length are move.ts stepTime / stepDistance): the hips' drop
+// (m) and how long each boot's quick step takes (s)
+const SIDESTEP_DIP = 0.09
+const SIDESTEP_FOOT = 0.14
+const SIDESTEP_TRAIL = 0.07 // the trailing boot starts this much later
 const STEP_LIFT = 0.06 // how high the boot lifts in a shuffle step (m)
 
 interface FootLock {

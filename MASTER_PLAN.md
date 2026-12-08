@@ -106,7 +106,7 @@ Feel: grounded karate — low centre of weight, hips drive every move, feet grip
 - [x] **2.4 Jump, double jump and landing** (done 8 Dec 2026: 0.08 s crouch and arm swing, flip or twist per element, soft / hard / roll landings, dust, grass pressed flat, lagoon splash.)
   > The jump crouches for 0.08 s, then pushes off from the legs with the arms swinging up. The double jump is a tucked flip or a twist, chosen per element (ASK TIM with 2 options). Landing scales with fall height: a soft knee bend, a hard crouch with dust, or a roll for big falls. Landing in grass bends the grass; landing in water splashes.
 
-- [ ] **2.5 Dodge, dash and roll**
+- [x] **2.5 Dodge, dash and roll** (done 8 Dec 2026: tap = low 1.6 m sidestep, hold = roll with a smooth speed-up, same invulnerable window, element trails, camera never turns.)
   > The dodge reads as a martial-arts evade: a short low sidestep for quick taps and a full roll for held or long dodges. Show a brief element trail on the dodge (Fire embers, Water spray, Earth dust, Air wind streak). Keep the existing invulnerable window. The camera must not whip around.
 
 - [ ] **2.6 Block and parry feel**

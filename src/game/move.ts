@@ -43,6 +43,12 @@ export const MOVE = {
   // Ground dodge roll.
   dodgeTime: 0.38,
   dodgeDistance: 4.2,
+  // A quick tap is a short low sidestep instead (MASTER_PLAN 2.5); holding the button past stepDecide
+  // (or dodging at sprint speed) turns it into the full roll. Same invulnerable window from the start.
+  stepTime: 0.22,
+  stepDistance: 1.6,
+  stepDecide: 0.1,
+  rollSpeed: 7,
   // Invulnerable from..to seconds into a roll.
   dodgeIFrom: 0,
   dodgeITo: 0.26,
@@ -117,6 +123,13 @@ export interface MoveState {
   dodgeAir: boolean
   // The current roll is a landing roll from a big fall (no invulnerable window).
   dodgeLand: boolean
+  // A ground dodge is a full roll (true) or a sidestep (false); the button is still held (may become a roll).
+  dodgeRoll: boolean
+  dodgeHold: boolean
+  // When a sidestep becomes a roll its speed ramps from the step's into the roll's (no jolt):
+  // the roll's speed is scaled by dodgeKick at dodgeSwitchT, rising to full over 0.08 s.
+  dodgeKick: number
+  dodgeSwitchT: number
   dodgeDirX: number
   dodgeDirZ: number
   dodgeCd: number
@@ -133,6 +146,7 @@ export interface MoveState {
   landed: boolean
   landRolled: boolean // this landing turned into a roll
   dodged: boolean
+  dodgeRolled: boolean // a sidestep turned into a roll this tick
   flightStarted: boolean
   flightEnded: boolean
 }
@@ -149,6 +163,8 @@ export interface MoveIntent {
   faceZ: number
   // Jump is held down right now (for bend-flight), and this fighter's flight (none = cannot fly).
   jumpHeld?: boolean
+  // Dodge is held down right now (a held dodge rolls, a tap sidesteps). Left out = always roll (bots).
+  dodgeHeld?: boolean
   flight?: FlightProfile | null
 }
 
@@ -168,6 +184,10 @@ export function makeMoveState(): MoveState {
     dodgeT: -1,
     dodgeAir: false,
     dodgeLand: false,
+    dodgeRoll: true,
+    dodgeHold: false,
+    dodgeKick: 1,
+    dodgeSwitchT: 0,
     dodgeDirX: 0,
     dodgeDirZ: 1,
     dodgeCd: 0,
@@ -182,6 +202,7 @@ export function makeMoveState(): MoveState {
     landed: false,
     landRolled: false,
     dodged: false,
+    dodgeRolled: false,
     flightStarted: false,
     flightEnded: false,
   }
@@ -266,6 +287,9 @@ function startDodge(s: MoveState, it: MoveIntent): void {
   s.dodgeT = 0
   s.dodgeAir = !s.grounded
   s.dodgeLand = false
+  s.dodgeHold = it.dodgeHeld ?? true
+  s.dodgeKick = 1
+  s.dodgeRoll = it.dodgeHeld === undefined || Math.hypot(s.vx, s.vz) >= MOVE.rollSpeed
   s.crouchT = -1
   s.dodged = true
   s.landT = 0
@@ -276,11 +300,20 @@ function startDodge(s: MoveState, it: MoveIntent): void {
   }
 }
 
+/** How long the current dodge lasts (air dash, roll or sidestep). */
+export function dodgeDuration(s: MoveState): number {
+  return s.dodgeAir ? MOVE.airDashTime : s.dodgeRoll ? MOVE.dodgeTime : MOVE.stepTime
+}
+
+function dodgeLength(s: MoveState): number {
+  return s.dodgeAir ? MOVE.airDashDistance : s.dodgeRoll ? MOVE.dodgeDistance : MOVE.stepDistance
+}
+
 function endDodge(s: MoveState): void {
-  const dur = s.dodgeAir ? MOVE.airDashTime : MOVE.dodgeTime
-  const dist = s.dodgeAir ? MOVE.airDashDistance : MOVE.dodgeDistance
-  // Carry a little of the exit speed so it does not stop dead.
-  const exit = (dist / dur) * 0.4
+  const dur = dodgeDuration(s)
+  const dist = dodgeLength(s)
+  // Carry a little of the exit speed so it does not stop dead (a sidestep stops almost at once).
+  const exit = (dist / dur) * (s.dodgeAir || s.dodgeRoll ? 0.4 : 0.08)
   s.vx = s.dodgeDirX * exit
   s.vz = s.dodgeDirZ * exit
   s.dodgeT = -1
@@ -317,6 +350,7 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
   s.landed = false
   s.landRolled = false
   s.dodged = false
+  s.dodgeRolled = false
   s.flightStarted = false
   s.flightEnded = false
   if (dt <= 0) return
@@ -385,12 +419,25 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
     s.vx = approach(s.vx, it.wantX * k, a)
     s.vz = approach(s.vz, it.wantZ * k, a)
   } else if (s.dodgeT >= 0) {
-    const dur = s.dodgeAir ? MOVE.airDashTime : MOVE.dodgeTime
-    const dist = s.dodgeAir ? MOVE.airDashDistance : MOVE.dodgeDistance
+    // a sidestep whose button is still held at stepDecide becomes the full roll
+    if (!s.dodgeRoll && !s.dodgeAir) {
+      if (s.dodgeT < MOVE.stepDecide) s.dodgeHold = s.dodgeHold && (it.dodgeHeld ?? true)
+      else if (s.dodgeHold) {
+        s.dodgeRoll = true
+        s.dodgeRolled = true
+        const u = s.dodgeT / MOVE.dodgeTime
+        const rollV = (MOVE.dodgeDistance / MOVE.dodgeTime) * (1.6 - 1.2 * u)
+        s.dodgeKick = Math.min(1, Math.hypot(s.vx, s.vz) / rollV)
+        s.dodgeSwitchT = s.dodgeT
+      }
+    }
+    const dur = dodgeDuration(s)
+    const dist = dodgeLength(s)
     const t0 = s.dodgeT
     const t1 = Math.min(dur, t0 + dt)
     // Exact distance this tick, whatever the frame rate.
-    const speed = (dist * (dodgeEase(t1 / dur) - dodgeEase(t0 / dur))) / dt
+    const ramp = s.dodgeKick + (1 - s.dodgeKick) * Math.min(1, (t0 + dt * 0.5 - s.dodgeSwitchT) / 0.08)
+    const speed = ((dist * (dodgeEase(t1 / dur) - dodgeEase(t0 / dur))) / dt) * ramp
     s.vx = s.dodgeDirX * speed
     s.vz = s.dodgeDirZ * speed
     s.dodgeT = t1
@@ -433,6 +480,7 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
         s.dodgeT = 0
         s.dodgeAir = false
         s.dodgeLand = true
+        s.dodgeRoll = true
         s.dodged = true
         s.landRolled = true
         s.landT = 0

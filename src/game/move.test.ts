@@ -431,4 +431,49 @@ function fly(el: keyof typeof FLIGHT, secs: number, want = { wantX: 0, wantZ: 0 
   assert.ok(!j.landRolled, 'a double jump lands on its feet')
 }
 
+// --- Tap = sidestep, hold = roll (MASTER_PLAN 2.5) ---
+{
+  const travel = (held: (t: number) => boolean, vx0 = 0) => {
+    const s = makeMoveState()
+    s.vx = vx0
+    let t = 0
+    let x = 0
+    stepMove(s, intent({ dodge: true, wantX: vx0 || 1, dodgeHeld: held(0) }), DT)
+    x += s.vx * DT
+    let maxDv = 0
+    let prev = s.vx
+    let rolled = 0
+    while (isDodging(s) && t < 1) {
+      t += DT
+      stepMove(s, intent({ wantX: vx0, dodgeHeld: held(t) }), DT)
+      x += s.vx * DT
+      if (s.dodgeRolled) rolled++
+      if (isDodging(s)) maxDv = Math.max(maxDv, Math.abs(s.vx - prev))
+      prev = s.vx
+    }
+    return { s, t, x, rolled, maxDv }
+  }
+  const tap = travel((t) => t < 0.04)
+  assert.ok(!tap.s.dodgeRoll && tap.rolled === 0, 'a tap stays a sidestep')
+  assert.ok(Math.abs(tap.t - MOVE.stepTime) < 2 * DT, `the sidestep is short (${tap.t.toFixed(2)} s)`)
+  assert.ok(Math.abs(tap.x - MOVE.stepDistance) < 0.35, `and covers about ${MOVE.stepDistance} m (${tap.x.toFixed(2)})`)
+  const hold = travel(() => true)
+  assert.ok(hold.s.dodgeRoll && hold.rolled === 1, 'holding turns it into the roll')
+  assert.ok(Math.abs(hold.t - MOVE.dodgeTime) < 2 * DT, `full roll time (${hold.t.toFixed(2)} s)`)
+  assert.ok(hold.x > MOVE.dodgeDistance - 1.0, `nearly the full roll distance (${hold.x.toFixed(2)})`)
+  assert.ok(hold.maxDv < 4, `no jolt when the sidestep becomes a roll (${hold.maxDv.toFixed(2)} m/s)`)
+  // invulnerable through the whole sidestep, as for the roll's start
+  const s = makeMoveState()
+  stepMove(s, intent({ dodge: true, wantX: 1, dodgeHeld: false }), DT)
+  while (isDodging(s)) {
+    assert.ok(isInvulnerable(s), 'sidestep keeps the invulnerable window')
+    stepMove(s, intent({ dodgeHeld: false }), DT)
+  }
+  // at a sprint a dodge is always the roll
+  const sprint = makeMoveState()
+  sprint.vx = 9
+  stepMove(sprint, intent({ dodge: true, wantX: 9, dodgeHeld: false }), DT)
+  assert.ok(sprint.dodgeRoll)
+}
+
 console.log('move tests passed')

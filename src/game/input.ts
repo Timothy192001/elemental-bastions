@@ -12,6 +12,9 @@ export class Input {
   /** Jump and dodge presses (one tick each). */
   jumpEdge = false
   dodgeEdge = false
+  /** Dodge held down (a held dodge rolls, a tap sidesteps). */
+  dodgeHeld = false
+  private dodgeHold = false
   /** Jump is held down (hold in the air to bend-fly). */
   jumpHeld = false
   arm: 'wall' | 'tower' | null = null
@@ -26,7 +29,7 @@ export class Input {
   primaryEdge = false
   pointerLocked = false
   /** Set by the in-page test hook. Overrides the stick and keys while it is set. */
-  script: { forward: number; strafe: number; attack: boolean; block?: boolean; jump?: boolean } | null = null
+  script: { forward: number; strafe: number; attack: boolean; block?: boolean; jump?: boolean; dodge?: boolean } | null = null
 
   private keys = new Set<string>()
   private stickId: number | null = null
@@ -88,6 +91,7 @@ export class Input {
     })
     this.bindHold('btn-dodge', (down) => {
       if (down) this.dodgeEdge = true
+      this.dodgeHold = down
     })
     document.querySelectorAll<HTMLButtonElement>('[data-arm]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -146,6 +150,7 @@ export class Input {
     this.attack = this.attackHold || this.keys.has('KeyJ')
     this.block = this.blockHold || this.keys.has('KeyK')
     this.jumpHeld = this.jumpHold || this.keys.has('Space')
+    this.dodgeHeld = this.dodgeHold || this.keys.has('KeyC')
     this.pointerLocked = document.pointerLockElement === this.canvas
     if (this.script) {
       this.forward = this.script.forward
@@ -153,6 +158,7 @@ export class Input {
       this.attack = this.script.attack
       this.block = !!this.script.block
       if (this.script.jump !== undefined) this.jumpHeld = this.script.jump
+      if (this.script.dodge !== undefined) this.dodgeHeld = this.script.dodge
     }
   }
 

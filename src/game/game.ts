@@ -55,6 +55,7 @@ import {
   FLIGHT,
   MOVE,
   isDodging,
+  dodgeDuration,
   isInvulnerable,
   launchUp,
   makeMoveState,
@@ -1278,6 +1279,7 @@ export class Game {
         it.wantZ = (fz * forward + rz * strafe) * speed
         it.jump = this.edge.jump && !stunned
         it.dodge = this.edge.dodge && !stunned
+        it.dodgeHeld = this.input.dodgeHeld
         // Hold Jump in the air to bend-fly (each element its own way, move.ts FLIGHT).
         it.jumpHeld = this.input.jumpHeld && !stunned
         it.flight = FLIGHT[f.faction]
@@ -1299,7 +1301,8 @@ export class Game {
         const fighting = comboActive(f.combo) || f.strike.charging || f.grd.holding || f.castFaceT > 0 || stunned
         const sp = Math.hypot(f.mv.vx, f.mv.vz)
         if (fighting) f.yaw = turnToward(f.yaw, this.camYaw, dt, 16, 14)
-        else if (sp > 0.5) f.yaw = turnToward(f.yaw, Math.atan2(f.mv.vx, f.mv.vz), dt, f.mv.flying ? 5 : 11, f.mv.grounded ? 11 : 7)
+        // (a sidestep keeps the facing: it is a step aside, not a turn)
+        else if (sp > 0.5 && !(isDodging(f.mv) && !f.mv.dodgeRoll && !f.mv.dodgeAir)) f.yaw = turnToward(f.yaw, Math.atan2(f.mv.vx, f.mv.vz), dt, f.mv.flying ? 5 : 11, f.mv.grounded ? 11 : 7)
         f.bob += dt * (3 + mag * 9)
         if (this.regenWait > 0) this.regenWait -= dt
         else if (f.hp < f.maxHp) f.hp = Math.min(f.maxHp, f.hp + STAT.regenPerSec * dt)
@@ -1430,6 +1433,7 @@ export class Game {
       this.audio.dodge()
     }
     if (mv.flightStarted) this.startFlightFx(f)
+    if (isDodging(mv)) this.dodgeTrail(f)
     if (mv.jumped) this.audio.jump()
     if (mv.doubleJumped) {
       this.audio.jump()
@@ -1452,6 +1456,22 @@ export class Game {
       if (water && mv.landImpact > 0.15) this.fx.land(f.x, f.z, mv.landImpact, true)
       else if (!water && (mv.landImpact >= 0.9 || mv.landRolled)) this.fx.land(f.x, f.z, mv.landImpact, false)
       if (!water) this.world.pressGrass(f.x, f.z, 0.35 + 0.65 * mv.landImpact)
+    }
+  }
+
+  // A brief element trail behind a dodge (MASTER_PLAN 2.5): Fire embers, Water spray, Earth dust,
+  // Air wind streaks, for the first 0.25 s of a sidestep, roll or air dash.
+  private dodgeTrail(f: Fighter): void {
+    const mv = f.mv
+    if (mv.dodgeT > 0.25) return
+    const g = heightAt(f.x, f.z) + mv.y
+    const kind = f.faction
+    const h = kind === 'earth' ? 0.15 : kind === 'water' ? 0.35 : kind === 'fire' ? 0.7 : 0.9
+    const n = kind === 'air' ? 1 : 2
+    for (let i = 0; i < n; i++) {
+      const jx = (Math.random() - 0.5) * 0.5
+      const jz = (Math.random() - 0.5) * 0.5
+      this.fx.trail(kind, f.x + jx, g + h + Math.random() * 0.4, f.z + jz, -mv.vx * 0.25, kind === 'earth' ? 0.6 : 0.3, -mv.vz * 0.25)
     }
   }
 
@@ -1960,7 +1980,11 @@ export class Game {
     s.vy = mv.vy
     s.dodging = isDodging(mv)
     s.dodgeAir = mv.dodgeAir
-    s.dodgeDur = MOVE.dodgeTime
+    s.dodgeDur = dodgeDuration(mv)
+    s.dodgeRoll = mv.dodgeRoll
+    s.dodgeRolled = mv.dodgeRolled
+    s.dodgeX = mv.dodgeDirX
+    s.dodgeZ = mv.dodgeDirZ
     s.blocking = f.grd.holding
     s.stunned = f.stunT > 0
     s.hurt = f.hurt > 0.1
@@ -2025,6 +2049,11 @@ export class Game {
     if (isDodging(mv)) {
       if (mv.dodgeAir) {
         m.dash = Math.sin(Math.PI * Math.min(1, mv.dodgeT / MOVE.airDashTime))
+        return null
+      }
+      // A sidestep: a quick low crouch, no somersault.
+      if (!mv.dodgeRoll) {
+        m.land = 0.5 * Math.sin(Math.PI * Math.min(1, mv.dodgeT / MOVE.stepTime))
         return null
       }
       // Ground roll: one full somersault the way you are rolling, body tucked.
@@ -3338,13 +3367,14 @@ export class Game {
         skipIntro() {
           self.introT = 100
         },
-        hold(opts: { forward?: number; strafe?: number; attack?: boolean; block?: boolean; jump?: boolean; yaw?: number }) {
+        hold(opts: { forward?: number; strafe?: number; attack?: boolean; block?: boolean; jump?: boolean; dodge?: boolean; yaw?: number }) {
           self.input.script = {
             forward: opts.forward ?? 0,
             strafe: opts.strafe ?? 0,
             attack: !!opts.attack,
             block: !!opts.block,
             jump: !!opts.jump,
+            dodge: !!opts.dodge,
           }
           if (typeof opts.yaw === 'number') self.camYaw = opts.yaw
         },

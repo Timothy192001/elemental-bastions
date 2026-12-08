@@ -54,6 +54,9 @@ const lab = {
   },
   state,
   holder,
+  scene,
+  renderer,
+  camera,
   /** Animator time step used by `step`. */
   dt: 1 / 60,
   /** Drive the captain over the ground in `step` (on), turning at `turn` rad/s. */

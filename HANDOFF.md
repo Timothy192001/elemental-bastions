@@ -2,7 +2,7 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Where I stopped (8 Dec 2026, cloud session):** MASTER_PLAN Phase 1 and steps 2.1-2.4 are done and pushed. **Next: step 2.5 (dodge, dash and roll).** Notes: `lab.drive` and `lab.holder` in `tools/hand-lab/` move and lift the captain like the game; the scratchpad script approach (step `move.ts` inside the page with `import("/src/game/move.ts")`) works for any movement check. Phase 1 Mac leftovers are in each step entry below. My render scripts are in the session scratchpad, not the repo. Tim: say **"continue the master plan"** to carry on.
+> **Where I stopped (8 Dec 2026, cloud session):** MASTER_PLAN Phase 1 and steps 2.1-2.5 are done and pushed. **Next: step 2.6 (block and parry feel).** Notes: `lab.drive` and `lab.holder` in `tools/hand-lab/` move and lift the captain like the game; the scratchpad script approach (step `move.ts` inside the page with `import("/src/game/move.ts")`) works for any movement check. Phase 1 Mac leftovers are in each step entry below. My render scripts are in the session scratchpad, not the repo. Tim: say **"continue the master plan"** to carry on.
 
 ## Current live state
 
@@ -15,6 +15,17 @@ This repo is a clean baseline of the source that is live on Netlify, plus the ne
 The game today is still “break the three rival cores.” The work from here is to grow it toward a Battlefront (2004)-style single-player game **on one map**.
 
 ## Progress log (newest first)
+
+- **2026-12-08 — Master plan 2.5: dodge, dash and roll.** Pictures: `docs/master-plan/2.5-dodge.jpg` (a tapped sidestep, a held dodge that becomes a roll, a water sidestep, frames 1/15 s apart; then the four element trails).
+  - **What changed, in plain words:**
+    - **Tap = sidestep:** a quick tap of Dodge (C, or the touch button) is now a short, low martial-arts step: 1.6 m in 0.22 s, the hips drop, the foot on the side you move to steps out first and the other follows, then the captain is straight back in the stance. It keeps the way you were facing (a step aside, not a turn) and stops crisply.
+    - **Hold = roll:** keep the button down past 0.1 s and the step turns into the full roll, speeding up smoothly into it (no jolt). A dodge at sprint speed is always a roll. Bots always roll, as before.
+    - **Invulnerability:** unchanged: invulnerable from the start of a dodge for 0.26 s, so the whole sidestep is covered.
+    - **Element trails:** for the first quarter second of a sidestep, roll or air dash: Fire embers, Water spray, Earth dust (low), Air wind streaks.
+    - **Camera:** the dodge never turns the camera (measured: 0 degrees of camera turn during a tapped and a held dodge).
+  - **Measured:** tap: 0.22 s, 1.64 m, speed changes at most 0.66 m/s per frame. Hold: 0.37 s, 3.24 m, at most 0.88 m/s per frame at the switch into the roll. **Trade-off:** a held roll from the player now covers 3.2 m instead of the old 4.2 m, because it starts as a step; making it reach 4.2 m would need a hard 6 m/s kick at the switch. Tunable in `move.ts` (`stepDistance`, `stepTime`, `stepDecide`, `dodgeDistance`).
+  - **How:** `move.ts`: `stepTime`, `stepDistance`, `stepDecide`, `rollSpeed`; `dodgeRoll`, `dodgeHold`, `dodgeKick` (the speed ramp), event `dodgeRolled`; `dodgeDuration()`; `MoveIntent.dodgeHeld` (left out = roll). Tests added. `input.ts` `dodgeHeld`. `captain.ts`: the sidestep keeps the stance clip, dips the hips (`SIDESTEP_DIP`) and carries each boot along the dodge (`SIDESTEP_FOOT`, `SIDESTEP_TRAIL`) inside `footLock`; a sidestep that becomes a roll starts the roll clip. `game.ts` `dodgeTrail`. Test hook `hold({ dodge })`. The hand-lab also exposes `scene`, `renderer` and `camera` (for effects checks).
+  - **Numbers:** 12-captain animation bench about 1.5 ms per frame (1.43 before; within run-to-run noise). Busy fight 10 s simulation 144 ms. Real game: no console errors. tsc, `npm test`, `npm run build` green.
 
 - **2026-12-08 — Master plan 2.4: jump, double jump and landing.** Pictures: `docs/master-plan/2.4-jumps.jpg` (one row each: fire flip, water twist, earth flip, air twist, a single jump with a soft landing, a big fall that rolls; frames 1/15 s apart) and `docs/master-plan/2.4-landing-grass-water.jpg` (grass pressed flat by a landing, then the lagoon splash).
   - **What changed, in plain words:**
