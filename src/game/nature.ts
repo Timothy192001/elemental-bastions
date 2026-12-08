@@ -210,7 +210,7 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
       )
       .replace(
         '#include <roughnessmap_fragment>',
-        '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.52, gWetW * (1.0 - gRockW));\nroughnessFactor = mix(roughnessFactor, roughnessFactor * 0.62, uWet);\nroughnessFactor = mix(roughnessFactor, 0.04, gPuddle);',
+        '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.52, gWetW * (1.0 - gRockW));\nroughnessFactor = mix(roughnessFactor, roughnessFactor * 0.62, uWet);\nroughnessFactor = mix(roughnessFactor, 0.12, gPuddle);',
       )
       .replace(
         '#include <normal_fragment_maps>',

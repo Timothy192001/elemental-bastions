@@ -98,7 +98,9 @@ export class WeatherFX {
           vec3 side = normalize(cross(v, normalize(p - cameraPosition)));
           p += v * position.y * (0.55 + aSeed.w * 0.3) + side * position.x * 0.02;
           float edge = 1.0 - smoothstep(B * 0.3, B * 0.5, length(p.xz - uCam.xz));
-          vA = 0.32 * (0.5 + g * 0.9) * edge;
+          // drops right at the lens would be huge streaks: fade them out
+          float nearCam = smoothstep(1.5, 4.0, distance(p, cameraPosition));
+          vA = 0.32 * (0.5 + g * 0.9) * edge * nearCam;
           vUv = uv;
           gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
         }`,
@@ -140,7 +142,7 @@ export class WeatherFX {
           float age = aSplash.w;
           float s = 0.06 + age * 0.32;
           vec3 p = aSplash.xyz + vec3(position.x, 0.0, -position.y) * s;
-          vA = (1.0 - age) * step(age, 0.999) * 0.55;
+          vA = (1.0 - age) * step(age, 0.999) * 0.38;
           vUv = uv;
           gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
         }`,
