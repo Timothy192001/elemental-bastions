@@ -18,6 +18,7 @@ import type { ElementId } from './elements.ts'
 import type { FlightKind } from './move.ts'
 import { pickLod, simplifyTo } from './lod.ts'
 import { EXPRESSIONS, pickExpression, type ExprShape, type FaceExpr } from './face-expr.ts'
+import { makeIdle, stepIdle, glanceLead } from './idle.ts'
 import { FINGERS, SHAPES, blendCurls, copyCurls, pickHandShapes, type HandCurls, type HandShape } from './hand-pose.ts'
 
 const FILE: Record<ElementId, string> = { fire: 'Fire', water: 'Water', earth: 'Earth', air: 'Wind' }
@@ -74,6 +75,12 @@ const LEAN_MAX = 0.14 // body tilt into acceleration and turns (about 8 degrees)
 const SETTLE_K = 70
 const SETTLE_C = 7
 const SETTLE_GAIN = 0.45
+// Idle (MASTER_PLAN 2.3): how far the relaxed guard goes toward the plain standing clip, breathing
+// (chest lift, shoulder rise, radians) and the hip roll over the loaded foot (radians per metre).
+const RELAX_DEPTH = 0.65
+const BREATH_CHEST = 0.03
+const BREATH_SHOULDER = 0.06
+const SHIFT_ROLL = 1.2
 const LEAN_BONES: [string, number][] = [
   ['spine_01', 0.4],
   ['spine_02', 0.3],
@@ -151,6 +158,8 @@ export interface CaptainState {
   castLead: number
   // Bend-flight: flying now, and how ('' = not flying).
   flying: FlightKind | ''
+  // Metres to the nearest enemy (Infinity = none near): keeps the idle guard up (MASTER_PLAN 2.3).
+  foeDist: number
 }
 
 export function makeCaptainState(): CaptainState {
@@ -178,6 +187,7 @@ export function makeCaptainState(): CaptainState {
     castLead: 0.1,
     flying: '',
     lookYaw: 0,
+    foeDist: Infinity,
     groundAt: null,
     baseY: 0,
   }
@@ -231,6 +241,14 @@ export class CaptainAnimator {
   private clipAnkle = new THREE.Vector3()
   private stepGap = 0 // seconds until the other foot may start a step
   private lockTarget = new THREE.Vector3()
+  // 2.3 idle: breathing, weight shift, hand drift, glances, relaxed guard (rules in idle.ts)
+  readonly idle = makeIdle()
+  private relaxAct: THREE.AnimationAction | null = null
+  private standW = 0
+  private idleBones: Record<'pelvis' | 'spine_01' | 'spine_03' | 'clavicle_l' | 'clavicle_r' | 'neck_01' | 'Head' | 'hand_l' | 'hand_r', THREE.Object3D | null> = {
+    pelvis: null, spine_01: null, spine_03: null, clavicle_l: null, clavicle_r: null, neck_01: null, Head: null, hand_l: null, hand_r: null,
+  }
+  private pelvisSaved = new THREE.Vector3()
   private lookBones: { bone: THREE.Object3D; share: number }[] = []
   // Bones we turn by hand after the animation (look, foot planting). three.js only rewrites a bone when
   // its animated value changes, so in a held pose (the standing stance) our turns would pile up frame
@@ -281,6 +299,7 @@ export class CaptainAnimator {
       ...this.legs.flatMap((l) => [l.thigh, l.calf, l.foot]),
       ...this.leanBones.map((l) => l.bone),
       ...this.arms.map((a) => a.bone),
+      ...this.findIdleBones(root),
     ]) {
       if (this.procBones.includes(bone)) continue
       this.procBones.push(bone)
@@ -308,6 +327,13 @@ export class CaptainAnimator {
       a.play()
       a.setEffectiveWeight(l.speed === 0 ? 1 : 0)
       this.base.push(a)
+    }
+    // the relaxed guard: the stance blended toward the plain standing clip
+    const plain = this.clips.get('Idle_Loop')
+    if (plain && this.clips.has(LOCO[0].clip)) {
+      this.relaxAct = this.mixer.clipAction(plain)
+      this.relaxAct.play()
+      this.relaxAct.setEffectiveWeight(0)
     }
   }
 
@@ -450,21 +476,33 @@ export class CaptainAnimator {
       this.gait = (this.gait + (dt * rate) / len) % 1
     }
     const baseW = 1 - this.overW
+    // idle rules (2.3): the guard relaxes after a calm spell; breathing, weight shift, glances
+    const standing = s.alive && s.grounded && s.speed <= STAND_SPEED && !s.dodging && !s.flying && this.overW < 0.5
+    const busy = s.comboStep >= 0 || s.blocking || s.hurt || s.stunned || s.charging || !!s.cast || this.overW >= 0.5
+    stepIdle(this.idle, dt, { standing, busy, foeDist: s.foeDist })
+    const relax = this.relaxAct ? this.idle.relax * RELAX_DEPTH : 0
+    this.relaxAct?.setEffectiveWeight(w[0] * baseW * relax)
     this.base.forEach((a, i) => {
-      a.setEffectiveWeight(w[i] * baseW)
+      a.setEffectiveWeight(w[i] * baseW * (i === 0 ? 1 - relax : 1))
       if (i === 0) a.timeScale = 1
       else {
         a.timeScale = 0
         a.time = ((this.gait + LOCO[i].phase) % 1) * a.getClip().duration
       }
     })
-    if (this.procDirty) this.procBones.forEach((b, i) => b.quaternion.copy(this.procSaved[i]))
+    const pelvis = this.idleBones.pelvis
+    if (this.procDirty) {
+      this.procBones.forEach((b, i) => b.quaternion.copy(this.procSaved[i]))
+      pelvis?.position.copy(this.pelvisSaved)
+    }
     this.mixer.update(dt)
     this.procBones.forEach((b, i) => this.procSaved[i].copy(b.quaternion))
+    if (pelvis) this.pelvisSaved.copy(pelvis.position)
     this.procDirty = true
     this.applyLook(dt, s)
     this.pumpArms(dt, s)
     this.applyLean(dt, s)
+    this.applyIdle(dt, standing)
     this.plantFeet(dt, s)
     this.steadyHead(dt, s)
     this.poseHands(dt, s)
@@ -475,7 +513,7 @@ export class CaptainAnimator {
     this.glowEmblem(dt, s)
     if (this.face) {
       const casting = this.overKey.startsWith('cast-') && this.overUntil > 0
-      this.face.update(dt, s, this.look, casting)
+      this.face.update(dt, s, this.look, casting, glanceLead(this.idle) * this.standW)
     }
   }
 
@@ -560,6 +598,66 @@ export class CaptainAnimator {
       bone.quaternion.premultiply(_e2q.setFromAxisAngle(_c, fwdLean * share))
       bone.quaternion.premultiply(_e2q.setFromAxisAngle(_d, -this.leanS * share))
       bone.updateMatrixWorld(true)
+    }
+  }
+
+  private findIdleBones(root: THREE.Object3D): THREE.Object3D[] {
+    const out: THREE.Object3D[] = []
+    for (const name of Object.keys(this.idleBones) as (keyof typeof this.idleBones)[]) {
+      const b = root.getObjectByName(name) ?? null
+      this.idleBones[name] = b
+      if (b) out.push(b)
+    }
+    return out
+  }
+
+  // Turn a bone about a world axis (through its own joint).
+  private turnWorld(bone: THREE.Object3D | null, axis: THREE.Vector3, angle: number): void {
+    if (!bone?.parent || Math.abs(angle) < 1e-5) return
+    bone.parent.getWorldQuaternion(_q2).invert()
+    _c.copy(axis).applyQuaternion(_q2)
+    bone.quaternion.premultiply(_e2q.setFromAxisAngle(_c, angle))
+    // no matrix update here: getWorldQuaternion refreshes the parents on demand, and plantFeet
+    // refreshes the whole skeleton once
+  }
+
+  // A living stance (MASTER_PLAN 2.3), on top of the stance clip while standing still: the chest lifts
+  // and the shoulders rise with each breath, the hips move over one foot then the other (the planted
+  // feet stay put, the legs bend to follow), the guard hands and sword tip wander a little and the head
+  // now and then glances around. Rules and timing in idle.ts.
+  private applyIdle(dt: number, standing: boolean): void {
+    this.standW += ((standing ? 1 - this.overW : 0) - this.standW) * (1 - Math.exp(-5 * dt))
+    const k = this.standW
+    if (k < 0.01) return
+    const st = this.idle
+    const b = this.idleBones
+    this.root.updateMatrixWorld(true)
+    this.root.getWorldQuaternion(_q)
+    const left = _a.set(1, 0, 0).applyQuaternion(_q)
+    const fwd = _b.set(0, 0, 1).applyQuaternion(_q)
+    // weight shift: hips toward the loaded foot, the free hip dropping a little, the spine upright
+    if (b.pelvis?.parent) {
+      b.pelvis.getWorldPosition(_d).addScaledVector(left, st.shift * k)
+      b.pelvis.position.copy(b.pelvis.parent.worldToLocal(_d))
+      const roll = st.shift * SHIFT_ROLL * k
+      this.turnWorld(b.pelvis, fwd, roll)
+      this.turnWorld(b.spine_01, fwd, -roll)
+    }
+    // breathing (deeper in the fighting stance)
+    const br = st.breath * k * (1 - 0.25 * st.relax)
+    this.turnWorld(b.spine_03, left, -BREATH_CHEST * br)
+    this.turnWorld(b.clavicle_l, fwd, BREATH_SHOULDER * br)
+    this.turnWorld(b.clavicle_r, fwd, -BREATH_SHOULDER * br)
+    // guard hands and sword tip wander
+    this.turnWorld(b.hand_r, UP, st.tipYaw * k)
+    this.turnWorld(b.hand_r, left, st.tipPitch * k)
+    this.turnWorld(b.hand_l, UP, -st.tipPitch * 0.7 * k)
+    this.turnWorld(b.hand_l, left, st.tipYaw * 0.7 * k)
+    // a glance: the neck takes a third, the head the rest
+    if (st.glanceYaw !== 0 || st.glancePitch !== 0) {
+      this.turnWorld(b.neck_01, UP, st.glanceYaw * 0.35 * k)
+      this.turnWorld(b.Head, UP, st.glanceYaw * 0.65 * k)
+      this.turnWorld(b.Head, left, -st.glancePitch * k)
     }
   }
 
@@ -2580,7 +2678,7 @@ class FaceRig {
     return f.eyes.length || f.lidsUp.length || f.brows.length ? f : null
   }
 
-  update(dt: number, s: CaptainState, headLook: number, casting: boolean): void {
+  update(dt: number, s: CaptainState, headLook: number, casting: boolean, glance = 0): void {
     // expression (a wince is held a moment after the hit)
     let want = pickExpression(s, casting)
     this.hold = Math.max(0, this.hold - dt)
@@ -2614,7 +2712,7 @@ class FaceRig {
       this.dartYaw = (Math.random() - 0.5) * 0.16
       this.dartPitch = (Math.random() - 0.5) * 0.08
     }
-    const lead = Math.max(-0.45, Math.min(0.45, (s.lookYaw - headLook) * 0.8 + s.lookYaw * 0.12))
+    const lead = Math.max(-0.45, Math.min(0.45, (s.lookYaw - headLook) * 0.8 + s.lookYaw * 0.12 + glance))
     const ke = 1 - Math.exp(-28 * dt)
     const busy = s.alive ? 1 : 0
     this.eyeYaw += ((lead + this.dartYaw) * busy - this.eyeYaw) * ke

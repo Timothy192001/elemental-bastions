@@ -2,7 +2,7 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Where I stopped (8 Dec 2026, cloud session):** MASTER_PLAN Phase 1 and steps 2.1-2.2 are done and pushed. **Next: step 2.3 (idle and fighting stance).** Notes: `lab.drive` in `tools/hand-lab/` moves the captain like the game; standing foot locks (2.2) keep the feet planted while idle, so weight shifts can move the hips over them. Phase 1 Mac leftovers are in each step's entry below. My render scripts are in the session scratchpad, not the repo. Tim: say **"continue the master plan"** to carry on.
+> **Where I stopped (8 Dec 2026, cloud session):** MASTER_PLAN Phase 1 and steps 2.1-2.3 are done and pushed. **Next: step 2.4 (jump, double jump and landing; it has an ASK TIM choice, flip or twist per element).** Notes: `lab.drive` in `tools/hand-lab/` moves the captain like the game. Phase 1 Mac leftovers are in each step entry below. My render scripts are in the session scratchpad, not the repo. Tim: say **"continue the master plan"** to carry on.
 
 ## Current live state
 
@@ -15,6 +15,17 @@ This repo is a clean baseline of the source that is live on Netlify, plus the ne
 The game today is still “break the three rival cores.” The work from here is to grow it toward a Battlefront (2004)-style single-player game **on one map**.
 
 ## Progress log (newest first)
+
+- **2026-12-08 — Master plan 2.3: idle and fighting stance.** Pictures: `docs/master-plan/2.3-idle-stance.jpg` (20 seconds of standing still, before and after: the stance, the relaxed guard from 9 s, an enemy coming within 10 m at 14 s).
+  - **What changed, in plain words:** a captain standing still is no longer a frozen pose.
+    - **Breathing:** the chest lifts and the shoulders rise with each breath (one breath every 3.2 s in the stance, slower when relaxed).
+    - **Weight shift:** every 3 to 6 seconds the hips move about 3.5 cm over the other foot, and the free hip drops a little. The boots stay planted; the legs bend to follow.
+    - **Hands and sword tip** wander slowly by a few centimetres.
+    - **Glances:** every 5 to 11 seconds the head turns 20 to 40 degrees to one side for about a second, the eyes leading. Not while an enemy is near.
+    - **Relaxed guard:** after 8 seconds with no fighting and no enemy within 15 m, the captain eases (over about 2 seconds) into a lower guard, fists down by the belt. When an enemy comes within 15 m, or it fights, it is back in the full stance in about 0.15 s.
+  - **Measured** (hand-lab, before then after): hips side to side 0 then 7 cm; head turning range 0 then 31-42 degrees; hand wander 0 then 6 cm; right hand height 1.31 m in the stance, 1.00 m relaxed; back in the stance 0.15 s after an enemy appears at 10 m. Boots standing still: 0.015 then 0.018 m/s (both are measuring noise; no steps taken).
+  - **How:** the rules are in a new pure file `src/game/idle.ts` (`IDLE` tuning, `stepIdle`, `glanceLead`) with tests in `idle.test.ts`. `captain.ts` `applyIdle` turns them into bone turns and blends the plain standing clip under the stance for the relaxed guard (`RELAX_DEPTH`). The game passes each captain the distance to its nearest enemy (`foeDist`).
+  - **Numbers:** 12-captain animation bench 1.34 to about 1.45 ms per frame. Busy fight 10 s simulation 115 to 143 ms (one run; includes finding each captain's nearest enemy). Real game: no console errors. tsc, `npm test`, `npm run build` green.
 
 - **2026-12-08 — Master plan 2.2: starts, stops and turns.** Pictures: `docs/master-plan/2.2-starts-stops-turns.jpg` (turning on the spot, stopping from a run and starting from standing; ten frames 1/15 s apart each, before and after).
   - **What changed, in plain words:**

@@ -100,7 +100,7 @@ Feel: grounded karate — low centre of weight, hips drive every move, feet grip
 - [x] **2.2 Starts, stops and turns** (done 8 Dec 2026: boots stay planted and step when turning on the spot, lean-in on starts, a forward-then-back settle on stops; turning slide down from 1.3-3.5 m/s to about 0.)
   > Add a start (a lean-in and push-off step), a stop (a plant step with the body settling forward then back), and a plant-and-pivot for a 180° turn, done procedurally since there are no clips. Turning in place shuffles the feet instead of spinning on the spot. Nothing should slide or snap.
 
-- [ ] **2.3 Idle and fighting stance**
+- [x] **2.3 Idle and fighting stance** (done 8 Dec 2026: breathing, weight shifts with planted feet, hand and sword-tip wander, glances; relaxed lower guard after 8 s calm, back in the stance in 0.15 s when an enemy is within 15 m.)
   > Idle is a living kamae stance: breathing (chest and shoulders rise), a weight shift between feet every few seconds, the sword tip drifting slightly, and an occasional glance around. Out of combat for 8 seconds or more, relax into a lower guard. Re-enter the stance fast when an enemy comes within 15 m.
 
 - [ ] **2.4 Jump, double jump and landing**

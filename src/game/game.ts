@@ -1981,6 +1981,9 @@ export class Game {
     s.lookYaw = hero ? Math.atan2(Math.sin(this.camYaw - f.yaw), Math.cos(this.camYaw - f.yaw)) : 0
     s.groundAt = hero ? heightAt : null
     s.baseY = heightAt(f.x, f.z)
+    // an enemy within 15 m keeps the idle guard up (MASTER_PLAN 2.3)
+    const foe = this.nearestFighterNear(f.faction, f.x, f.z, 15)
+    s.foeDist = foe ? Math.hypot(foe.x - f.x, foe.z - f.z) : Infinity
     anim.animator.update(dt, s)
     f.cast = ''
   }
