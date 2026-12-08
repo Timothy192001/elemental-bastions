@@ -2,7 +2,7 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Where I stopped (8 Dec 2026, cloud session):** MASTER_PLAN Phase 1 and steps 2.1-2.5 are done and pushed. **Next: step 2.6 (block and parry feel).** Notes: `lab.drive` and `lab.holder` in `tools/hand-lab/` move and lift the captain like the game; the scratchpad script approach (step `move.ts` inside the page with `import("/src/game/move.ts")`) works for any movement check. Phase 1 Mac leftovers are in each step entry below. My render scripts are in the session scratchpad, not the repo. Tim: say **"continue the master plan"** to carry on.
+> **Where I stopped (8 Dec 2026, cloud session):** MASTER_PLAN Phase 1 and steps 2.1-2.6 are done and pushed. **Next: step 2.7 (element flight / bend-flight).** Notes: `lab.drive` and `lab.holder` in `tools/hand-lab/` move and lift the captain like the game; the scratchpad script approach (step `move.ts` inside the page with `import("/src/game/move.ts")`, or `fx.ts` for effects) works for any movement or effect check. Phase 1 Mac leftovers are in each step entry below. My render scripts are in the session scratchpad, not the repo. Tim: say **"continue the master plan"** to carry on.
 
 ## Current live state
 
@@ -15,6 +15,14 @@ This repo is a clean baseline of the source that is live on Netlify, plus the ne
 The game today is still “break the three rival cores.” The work from here is to grow it toward a Battlefront (2004)-style single-player game **on one map**.
 
 ## Progress log (newest first)
+
+- **2026-12-08 — Master plan 2.6: block and parry feel.** Pictures: `docs/master-plan/2.6-block-parry.jpg` (rows: a blocked hit before / after, then a parry before / after; frames 1/30 s apart, fixed camera).
+  - **What changed, in plain words:**
+    - **Blocked hit:** the guard is still the tight, squared stance with the blade angled. Each blocked hit now rocks the chest back on a quick spring (about 4°, settled in under a quarter second), knocks the sword arm back with it, and pushes you back at least 2.2 m/s so the boots really skid (0.23 m on the ground instead of the boots staying put while the body slid). A small puff of dust comes off the boots.
+    - **Parry:** the blade flicks out sideways and back in 0.06 s (the "knock the weapon aside" move), then eases back over 0.22 s. A new bright burst: four white flashes, 26 fast sparks in your element's colour and 8 slow embers that drift down. Hit-stop is now exactly 0.06 s (was 0.09). The attacker staggers as before (`GUARD.parryStagger`).
+  - **Numbers:** body back 0.29 m, boots back 0.23 m (they stay where they stopped), chest recoil peak 4.4°; animator bench 1.43 ms per frame for 12 captains (was about 1.5); game sim 122 ms per 10 s (was 144); no errors.
+  - **How:** `game.ts` counts blocked hits and parries per fighter (`guardHits`, `parries`; counters, so the animator never misses one) and passes them in the captain state. `CaptainAnimator.applyGuard` (after `applyJump`) runs the recoil spring and the parry flick; while the skid lasts (`GUARD_SKID_TIME`) `footLock` lets the boots move with the body. `fx.parry` is the new burst. I tried tucking the left arm in too, but every version looked wrong, so it is left out.
+  - **Check on the Mac:** hold K near a bot and time a parry: the flash and the short freeze should feel like a "ting". If the skid feels too long, lower `GUARD_SKID` in `game.ts`.
 
 - **2026-12-08 — Master plan 2.5: dodge, dash and roll.** Pictures: `docs/master-plan/2.5-dodge.jpg` (a tapped sidestep, a held dodge that becomes a roll, a water sidestep, frames 1/15 s apart; then the four element trails).
   - **What changed, in plain words:**

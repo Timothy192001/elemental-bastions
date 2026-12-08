@@ -392,6 +392,26 @@ export class FxBus {
     }
   }
 
+  /** A parry (MASTER_PLAN 2.6): a bright burst of sparks where the blades meet, a white flash at the
+   *  centre and a few slower embers in the element's colour. */
+  parry(x: number, y: number, z: number, color: number): void {
+    this.groundY = 0
+    for (let i = 0; i < 4; i++) {
+      this.spawnOne(MODE_HIT_SPARK, x, y, z, (Math.random() - 0.5) * 0.6, 0.4, (Math.random() - 0.5) * 0.6, 0.1 + i * 0.03, 46 - i * 6, 0xffffff, Math.random() * 6.28)
+    }
+    for (let i = 0; i < 26; i++) {
+      const a = Math.random() * Math.PI * 2
+      const pitch = (Math.random() - 0.3) * 1.4
+      const spd = 5 + Math.random() * 7
+      this.spawnOne(MODE_HIT_SPARK, x, y, z, Math.cos(a) * Math.cos(pitch) * spd, Math.sin(pitch) * spd + 1.5, Math.sin(a) * Math.cos(pitch) * spd,
+        0.16 + Math.random() * 0.14, 10 + Math.random() * 8, i % 3 === 0 ? 0xffffff : i % 3 === 1 ? 0xffe08a : color, Math.random() * 6.28)
+    }
+    for (let i = 0; i < 8; i++) {
+      const a = Math.random() * Math.PI * 2
+      this.spawnOne(MODE_HIT_SPARK, x, y, z, Math.cos(a) * 2, 1 + Math.random() * 2, Math.sin(a) * 2, 0.45 + Math.random() * 0.2, 9 + Math.random() * 5, color, Math.random() * 6.28)
+    }
+  }
+
   /** A landing (MASTER_PLAN 2.4): a low ring of dust kicked out from the feet, or a splash in water.
    *  strength 0..1 (how hard the landing was). */
   land(x: number, z: number, strength: number, water: boolean): void {

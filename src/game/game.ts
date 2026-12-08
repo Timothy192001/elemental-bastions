@@ -182,6 +182,9 @@ interface Fighter {
   // Block / parry state (guard.ts), and seconds left staggered by a parry (cannot move or swing).
   grd: GuardState
   stunT: number
+  // MASTER_PLAN 2.6: hits taken on the guard and parries made (counters; the animator reacts to changes)
+  guardHits: number
+  parries: number
   // The player's 4-hit combo (combo.ts). Bots still use the single swing (swing / cooldown).
   combo: ComboState
   // Bending (bend.ts): the Strike button's tap / hold state, cooldown, a pending air slam, the bot's
@@ -286,6 +289,9 @@ type Phase = 'menu' | 'intro' | 'play' | 'ending' | 'ended'
 const SWING = 0.46
 // A double jump is a front flip that takes this long.
 const FLIP_TIME = 0.42
+// MASTER_PLAN 2.6: the smallest skid back (m/s of knockback) on a blocked hit, and a parry's hit-stop (s)
+const GUARD_SKID = 2.2
+const PARRY_HIT_STOP = 0.06
 
 // With the sky lighting everything (environment map), the flat fill lights are turned down.
 const ENV_LIGHT = { env: 0.75, hemi: 0.5, ambient: 0.06 }
@@ -1132,6 +1138,8 @@ export class Game {
       flipT: -1,
       grd: makeGuard(),
       stunT: 0,
+      guardHits: 0,
+      parries: 0,
       combo: makeCombo(),
       strike: makeStrikeButton(),
       bendCd: 0,
@@ -1987,6 +1995,8 @@ export class Game {
     s.dodgeZ = mv.dodgeDirZ
     s.blocking = f.grd.holding
     s.stunned = f.stunT > 0
+    s.guardHits = f.guardHits
+    s.parries = f.parries
     s.hurt = f.hurt > 0.1
     if (hero) {
       s.comboStep = f.combo.step
@@ -2429,8 +2439,14 @@ export class Game {
     const dx = victim.x - ax
     const dz = victim.z - az
     const d = Math.hypot(dx, dz) || 1
-    victim.kx += (dx / d) * knock
-    victim.kz += (dz / d) * knock
+    // a blocked hit always skids the defender back a little (MASTER_PLAN 2.6)
+    const push = blocked ? Math.max(knock, GUARD_SKID) : knock
+    victim.kx += (dx / d) * push
+    victim.kz += (dz / d) * push
+    if (blocked) {
+      victim.guardHits++
+      this.fx.land(victim.x, victim.z, 0.12, false)
+    }
     this.popup(victim.x, heightAt(victim.x, victim.z) + 1.8, victim.z, damage, attacker?.faction ?? victim.faction, victim.role === 'player')
     if (blocked) this.audio.block()
     else this.audio.hit()
@@ -2451,10 +2467,12 @@ export class Game {
   // A hit landed inside the defender's parry window: no damage; a melee attacker is staggered.
   private onParry(victim: Fighter, attacker: Fighter | null, melee: boolean): void {
     this.audio.parry()
+    victim.parries++
+    // where the blades meet: in front of the defender at chest height; a bright burst of sparks and a flash
     const color = ELEMENTS[victim.faction].accent
-    this.fx.hit(victim.x + Math.sin(victim.yaw) * 0.7, heightAt(victim.x, victim.z) + 1.3, victim.z + Math.cos(victim.yaw) * 0.7, color)
+    this.fx.parry(victim.x + Math.sin(victim.yaw) * 0.7, heightAt(victim.x, victim.z) + 1.3, victim.z + Math.cos(victim.yaw) * 0.7, color)
     if (victim.role === 'player') {
-      this.feel.hitStop(0.09)
+      this.feel.hitStop(PARRY_HIT_STOP)
       this.feel.addTrauma(0.28)
     }
     // Riposte: the defender's next swing comes sooner (for the player, the combo is ready at once).

@@ -109,7 +109,7 @@ Feel: grounded karate — low centre of weight, hips drive every move, feet grip
 - [x] **2.5 Dodge, dash and roll** (done 8 Dec 2026: tap = low 1.6 m sidestep, hold = roll with a smooth speed-up, same invulnerable window, element trails, camera never turns.)
   > The dodge reads as a martial-arts evade: a short low sidestep for quick taps and a full roll for held or long dodges. Show a brief element trail on the dodge (Fire embers, Water spray, Earth dust, Air wind streak). Keep the existing invulnerable window. The camera must not whip around.
 
-- [ ] **2.6 Block and parry feel**
+- [x] **2.6 Block and parry feel** (done 8 Dec 2026: blocked hits rock the body back and skid the boots 0.23 m; a parry flicks the blade aside with a big white spark burst, a 0.06 s hit-stop and the attacker staggered.)
   > Block: a tight guard with the blade angled, the body squared, and a small skid back on each hit. Parry: a sharp deflection where the blade flicks the enemy weapon aside, a bright spark burst, a 0.06 s hit-stop and the attacker stumbling. Make a perfect parry feel amazing to land.
 
 - [ ] **2.7 Element flight (bend-flight)**

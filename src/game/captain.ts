@@ -138,6 +138,9 @@ export interface CaptainState {
   // MASTER_PLAN 2.5: a ground dodge is a roll (or a short sidestep), and a sidestep just became a roll.
   dodgeRoll: boolean
   dodgeRolled: boolean
+  // MASTER_PLAN 2.6: counters of hits taken on the guard and of parries made
+  guardHits: number
+  parries: number
   dodgeX: number // the dodge's direction in the world (unit)
   dodgeZ: number
   blocking: boolean
@@ -183,6 +186,8 @@ export function makeCaptainState(): CaptainState {
     dodgeRolled: false,
     dodgeX: 0,
     dodgeZ: 1,
+    guardHits: 0,
+    parries: 0,
     blocking: false,
     stunned: false,
     hurt: false,
@@ -274,6 +279,13 @@ export class CaptainAnimator {
   private pelvisSaved = new THREE.Vector3()
   // 2.5 sidestep
   private sideT = -1 // seconds into a sidestep, -1 = none
+  // 2.6 guard: recoil spring on blocked hits, skid time (the boots slide with the body), parry flick
+  private lastGuardHits = 0
+  private lastParries = 0
+  private recoil = 0
+  private recoilV = 0
+  private skidT = 0
+  private parryT = -1
   private sideInit = [false, false]
   private sideDir = new THREE.Vector3()
   private sideFrom = [new THREE.Vector3(), new THREE.Vector3()] // where each boot was when it began
@@ -585,6 +597,7 @@ export class CaptainAnimator {
     this.applyLean(dt, s)
     this.applyIdle(dt, standing)
     this.applyJump(dt, s)
+    this.applyGuard(dt, s)
     this.plantFeet(dt, s)
     this.applySpin(dt, s)
     this.steadyHead(dt, s)
@@ -775,6 +788,44 @@ export class CaptainAnimator {
       this.turnWorld(b.spine_01, left, drop * 1.8)
     }
     for (const a of this.arms) if (a.bone.name.startsWith('upperarm')) this.turnWorld(a.bone, left, arm)
+  }
+
+  // Block and parry (MASTER_PLAN 2.6). Blocking is the block clip's low guard. A hit on the guard: the body rocks back on a spring and the boots skid
+  // back with it for a moment. A parry: the sword arm flicks out and back, knocking the blade aside.
+  private applyGuard(dt: number, s: CaptainState): void {
+    if (s.guardHits !== this.lastGuardHits) {
+      if (s.guardHits > this.lastGuardHits) {
+        this.recoilV += GUARD_RECOIL
+        this.skidT = GUARD_SKID_TIME
+      }
+      this.lastGuardHits = s.guardHits
+    }
+    if (s.parries !== this.lastParries) {
+      if (s.parries > this.lastParries) this.parryT = 0
+      this.lastParries = s.parries
+    }
+    this.skidT = Math.max(0, this.skidT - dt)
+    this.recoilV += (-140 * this.recoil - 15 * this.recoilV) * dt
+    this.recoil += this.recoilV * dt
+    if (this.parryT >= 0) {
+      this.parryT += dt
+      if (this.parryT > PARRY_FLICK + PARRY_BACK) this.parryT = -1
+    }
+    const t = this.parryT
+    const flick = t < 0 ? 0 : t < PARRY_FLICK ? Math.sin((t / PARRY_FLICK) * Math.PI * 0.5) : 1 - smoothstep(0, 1, (t - PARRY_FLICK) / PARRY_BACK)
+    if (Math.abs(this.recoil) < 0.002 && flick === 0) return
+    const b = this.idleBones
+    this.root.updateMatrixWorld(true)
+    this.root.getWorldQuaternion(_q)
+    const left = _a.set(1, 0, 0).applyQuaternion(_q)
+    const upR = this.arms.find((a) => a.bone.name === 'upperarm_r')?.bone ?? null
+    // recoil: the chest rocks back, the arms are pushed in
+    this.turnWorld(b.spine_03, left, -this.recoil)
+    this.turnWorld(upR, left, this.recoil * 0.8)
+    // parry flick: the sword arm sweeps out to the right and up, the wrist snaps
+    this.turnWorld(upR, UP, -0.65 * flick)
+    this.turnWorld(upR, left, -0.25 * flick)
+    this.turnWorld(b.hand_r, UP, -0.5 * flick)
   }
 
   // The double jump's flip or twist turns the whole model about the hips.
@@ -1014,6 +1065,11 @@ export class CaptainAnimator {
         lock.yawOff = 0
         lock.ankle.copy(this.shownAnkle(lock, l, pts, ankle))
       }
+      // a hit on the guard skids the boots back with the body for a moment (no step)
+      if (this.skidT > 0) {
+        lock.ankle.x = ankle.x
+        lock.ankle.z = ankle.z
+      }
       const yawOff = wrapAngle(lock.yaw - clipYaw)
       const far = Math.hypot(ankle.x - lock.ankle.x, ankle.z - lock.ankle.z)
       if ((Math.abs(yawOff) > STEP_TURN || far > STEP_REACH) && other.stepT < 0 && this.stepGap <= 0) {
@@ -1170,6 +1226,12 @@ const STEP_REACH = 0.1 // ... or once the stance wants it this far away (m)
 const STEP_TIME = 0.2 // one shuffle step (s)
 // sidestep (MASTER_PLAN 2.5; its time and length are move.ts stepTime / stepDistance): the hips' drop
 // (m) and how long each boot's quick step takes (s)
+// block and parry (MASTER_PLAN 2.6): recoil kick (rad/s), how long the boots skid (s), the parry
+// flick out (s) and back (s)
+const GUARD_RECOIL = 2.4
+const GUARD_SKID_TIME = 0.16
+const PARRY_FLICK = 0.06
+const PARRY_BACK = 0.22
 const SIDESTEP_DIP = 0.09
 const SIDESTEP_FOOT = 0.14
 const SIDESTEP_TRAIL = 0.07 // the trailing boot starts this much later
