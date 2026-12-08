@@ -70,6 +70,8 @@ import { makeMotion, type MotionPose } from './rig.ts'
 import { makeCaptainState } from './captain.ts'
 import { CAMERA, cameraFloor, makeCamFeel, stepCamFeel } from './camera.ts'
 import { DEFAULT_TIME, SKIES, sunDirection, type TimeOfDay } from './sky.ts'
+import './atmosphere.ts'
+import { setCinematic } from './cinematic.ts'
 import { LAGOON, heightAt } from './terrain.ts'
 import {
   BENDS,
@@ -597,8 +599,8 @@ export class Game {
           vec3 col = mix(horizon, uMid, smoothstep(-0.02, 0.28 + 0.12 * toward, h));
           col = mix(col, uZenith, smoothstep(0.22, 0.95, h));
           // the glow around a low sun, wide and soft, then the bright halo
-          col += uGlow * pow(sd, 5.0) * 0.32;
-          col += uGlow * pow(sd, 48.0) * 0.6;
+          col += uGlow * pow(sd, 6.0) * 0.12;
+          col += uGlow * pow(sd, 350.0) * 0.9;
           if (h > 0.02) {
             vec2 uv = d.xz / (h + 0.22) * 1.5 + vec2(uTime * 0.006, uTime * 0.002);
             float c = fbm(uv);
@@ -840,6 +842,7 @@ export class Game {
     this.camera.updateMatrixWorld()
     this.combat.update(raw)
     this.updateRadar()
+    this.post.setSun(this.sunDir, this.sun.color)
     this.post.render()
     this.perf.frame(elapsed)
   }
@@ -3520,6 +3523,7 @@ export class Game {
     this.feel.reduceMotion = s.reduceMotion
     this.reduceMotion = s.reduceMotion
     if (s.timeOfDay !== this.timeOfDay && this.skyMat) this.applyTimeOfDay(s.timeOfDay)
+    setCinematic(s.cinematic)
     this.combat.setEnabled(s.damageNumbers)
     this.syncFpsHud(s.showFps)
   }

@@ -17,6 +17,8 @@ export interface Settings {
   reduceMotion: boolean
   // Sky, sun and light (MASTER_PLAN 3.1).
   timeOfDay: TimeOfDay
+  // Film look: letterbox bars and film grain (MASTER_PLAN 3.2).
+  cinematic: boolean
 }
 
 const STORAGE_KEY = 'eb_settings'
@@ -34,6 +36,7 @@ const DEFAULTS: Settings = {
   damageNumbers: true,
   reduceMotion: deviceReducesMotion(),
   timeOfDay: DEFAULT_TIME,
+  cinematic: false,
 }
 
 function deviceReducesMotion(): boolean {
@@ -92,6 +95,7 @@ function readSettings(): Settings {
         typeof values.damageNumbers === 'boolean' ? values.damageNumbers : DEFAULTS.damageNumbers,
       reduceMotion: typeof values.reduceMotion === 'boolean' ? values.reduceMotion : DEFAULTS.reduceMotion,
       timeOfDay: isTimeOfDay(values.timeOfDay) ? values.timeOfDay : DEFAULTS.timeOfDay,
+      cinematic: typeof values.cinematic === 'boolean' ? values.cinematic : DEFAULTS.cinematic,
     }
   } catch {
     return copySettings(DEFAULTS)
@@ -372,7 +376,7 @@ function makeSlider(
   return wrapper
 }
 
-function makeToggle(key: 'invertY' | 'showFps' | 'screenShake' | 'vibration' | 'damageNumbers' | 'reduceMotion', labelText: string): HTMLElement {
+function makeToggle(key: 'invertY' | 'showFps' | 'screenShake' | 'vibration' | 'damageNumbers' | 'reduceMotion' | 'cinematic', labelText: string): HTMLElement {
   const wrapper = document.createElement('label')
   wrapper.className = 'ebs-setting ebs-toggle'
   const label = document.createElement('span')
@@ -479,7 +483,8 @@ export function openSettings(opts: { accent: string; onClose?: () => void }): vo
   const shakeAmount = makeSlider('shakeIntensity', 'Shake intensity', 0, 1, 0.05, (value) => `${Math.round(value * 100)}%`)
   const numbers = makeToggle('damageNumbers', 'Damage numbers')
   const calm = makeToggle('reduceMotion', 'Reduce motion')
-  fields.append(sensitivity, music, sfx, shakeAmount, invert, fps, shake, buzz, numbers, calm)
+  const cine = makeToggle('cinematic', 'Cinematic')
+  fields.append(sensitivity, music, sfx, shakeAmount, invert, fps, shake, buzz, numbers, calm, cine)
 
   const quality = document.createElement('div')
   quality.className = 'ebs-quality'

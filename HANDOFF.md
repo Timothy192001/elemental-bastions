@@ -2,7 +2,7 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Where I stopped (8 Dec 2026, cloud session):** MASTER_PLAN Phase 1 and Phase 2 and step 3.1 are done and pushed. **Next: step 3.2 (atmosphere, fog and colour grading).** For the Phase 3 before / after pictures use `pinCamera` and the five spots in this entry's notes (3.1). Notes: `lab.drive` and `lab.holder` in `tools/hand-lab/` move and lift the captain like the game; the scratchpad script approach (step `move.ts` inside the page with `import("/src/game/move.ts")`, or `fx.ts` for effects) works for any movement or effect check. Phase 1 Mac leftovers are in each step entry below. My render scripts are in the session scratchpad, not the repo. Tim: say **"continue the master plan"** to carry on.
+> **Where I stopped (8 Dec 2026, cloud session):** MASTER_PLAN Phase 1 and Phase 2 and steps 3.1-3.2 are done and pushed. **Next: step 3.3 (grass, trees and wind).** For the Phase 3 before / after pictures use `pinCamera` and the five spots in this entry's notes (3.1). Notes: `lab.drive` and `lab.holder` in `tools/hand-lab/` move and lift the captain like the game; the scratchpad script approach (step `move.ts` inside the page with `import("/src/game/move.ts")`, or `fx.ts` for effects) works for any movement or effect check. Phase 1 Mac leftovers are in each step entry below. My render scripts are in the session scratchpad, not the repo. Tim: say **"continue the master plan"** to carry on.
 
 ## Current live state
 
@@ -15,6 +15,19 @@ This repo is a clean baseline of the source that is live on Netlify, plus the ne
 The game today is still “break the three rival cores.” The work from here is to grow it toward a Battlefront (2004)-style single-player game **on one map**.
 
 ## Progress log (newest first)
+
+- **2026-12-08 — Master plan 3.2: atmosphere, fog and colour grading.** Pictures: `docs/master-plan/3.2-atmosphere.jpg` (top: before, bottom: after, the five Phase 3 camera spots, High quality) and `docs/master-plan/3.2-sun-shafts-cinematic.jpg` (left: four views into the low sun through trees; right: the Cinematic setting).
+  - **What changed, in plain words:**
+    - **Valley mist:** a low mist now lies in the dips of the field and thins out quickly with height. It is thickest about 2.5 m below the usual ground level, so the low meadows and hollows fill with it while hilltops, bases and nearby fighters stay clear.
+    - **Blue-grey distance:** far hills fade toward a soft blue-grey instead of only the warm fog colour, which gives the field depth.
+    - **Sun shafts (Medium and High):** light streams from the sun past trees, hills and rocks when you look toward it. Phones on Low do not pay for it.
+    - **The sun itself:** in 3.1 the glow around the sun was so wide that it bloomed into a big flat white disc when you looked toward it. Now there is a proper bright sun with a soft halo, and the trees in front of it stay readable.
+    - **Colour grade:** shadows lean slightly cool and highlights slightly warm, on top of the gentle contrast that was already there (Medium and High).
+    - **Ambient occlusion:** already in the game on High (the contact shadows added earlier, three.js's GTAO, an equivalent of n8ao); unchanged.
+    - **Cinematic (new setting):** black bars to a 2.39:1 film frame and a fine moving film grain. It is drawn by the page, not the 3D view, so it costs almost nothing and works on every quality level. Off by default; the bars only show during a match.
+  - **Numbers:** game sim 152 ms per 10 s (earlier 122-170); no errors on High and Medium; tests, typecheck and build green. New tests: `atmosphere.test.ts` (mist thick in valleys, thin on hills, barely touching nearby fighters; letterbox sizes for 844×390 and 1280×800). Graphics cost: the fog adds a few sums per pixel on every level; the sun shafts read 24 (High) / 16 (Medium) samples per pixel, and do nothing when the sun is off screen.
+  - **How:** new `src/game/atmosphere.ts` (replaces three.js's fog shader code for every fogged material: `ATMOSPHERE` tuning, `heightFog`; and the `SunShaftShader` with `SHAFTS` tuning), imported once from `game.ts`; `post.ts` adds the shaft pass on Medium / High (`setSun` each frame) and the split tone in the grade (`shadowTint`, `highlightTint`); new `src/game/cinematic.ts` (`setCinematic`, CSS prefix `ebn-`); setting `cinematic`. The sky shader's wide sun glow was cut (0.3 to 0.12) and its halo made tight.
+  - **Check on the Mac:** look toward the low sun through the maples for the shafts; look across a hollow for the mist. If the mist is too much, lower `ATMOSPHERE.density` in `atmosphere.ts`. On a real phone check that Medium still holds its frame rate (auto quality steps down if not).
 
 - **2026-12-08 — Master plan 3.1: sky, sun and time of day.** Pictures: `docs/master-plan/3.1-sky-before-after.jpg` (top: before, bottom: golden hour) and `docs/master-plan/3.1-time-of-day-options.jpg` (golden hour, dawn mist, overcast dusk). The same five camera spots for every Phase 3 step: wide field `[-150, 45, -150] → [-40, 0, -40]`, captain in grass `[-93.6, 1.6, -75.4] → [-96, 1.1, -78]` (player warped to -96, -78), base gate `[-78, 7, -78] → [-102, 3, -102]`, forest edge `[-110, 3, -95] → [-80, 4, -55]`, lava `[122, 7, -124] → [136, 0, -140]` (heights above the ground; `__bastions.pinCamera(from, to)`).
   - **What changed, in plain words:**

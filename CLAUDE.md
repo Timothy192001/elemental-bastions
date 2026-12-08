@@ -23,7 +23,7 @@ npm run build        # static site in dist/
 npm start            # optional: node server.mjs serves dist/ on 47321
 ```
 
-`npm test` runs, in order: `sim.test.ts`, `rig.test.ts`, `brain.test.ts`, `combat-text.test.ts`, `minimap.test.ts`, `posts.test.ts`, `move.test.ts`, `guard.test.ts`, `combo.test.ts`, `bend.test.ts`, `terrain.test.ts`, `modes.test.ts`, `hand-pose.test.ts`, `face-expr.test.ts`, `lod.test.ts`, `idle.test.ts`, `camera.test.ts`, `sky.test.ts`, each as:
+`npm test` runs, in order: `sim.test.ts`, `rig.test.ts`, `brain.test.ts`, `combat-text.test.ts`, `minimap.test.ts`, `posts.test.ts`, `move.test.ts`, `guard.test.ts`, `combo.test.ts`, `bend.test.ts`, `terrain.test.ts`, `modes.test.ts`, `hand-pose.test.ts`, `face-expr.test.ts`, `lod.test.ts`, `idle.test.ts`, `camera.test.ts`, `sky.test.ts`, `atmosphere.test.ts`, each as:
 
 `node --experimental-strip-types --disable-warning=ExperimentalWarning src/game/<file>.ts`
 
@@ -75,6 +75,8 @@ Add new `*.test.ts` files to the `test` script in `package.json`. Tests import w
 | `src/game/face-expr.ts` | Pure face expressions (`EXPRESSIONS`: brow knit / lift and lid narrowing) and `pickExpression` (neutral / effort / wince / shout / dead from the captain's state). Tests in `face-expr.test.ts`. |
 | `src/game/camera.ts` | Pure camera feel (MASTER_PLAN 2.8): `CAMERA` tuning (lag, shoulder, sprint / flight zoom and field of view, fight framing, ground clearance, `shakeMin`), `stepCamFeel`, `cameraFloor` (camera and sight line clear of hills), `shakes`. Tests in `camera.test.ts`. |
 | `src/game/sky.ts` | Pure time-of-day looks (MASTER_PLAN 3.1): `SKIES` (gold / dawn / dusk: sun height and direction, sun / fill / fog colours, exposure, sky shader colours, clouds, haze), `DEFAULT_TIME`, `sunDirection`, `shadowLength`. Game side: `applyTimeOfDay` in `game.ts` (also rebuilds the sky-made environment map). Setting `timeOfDay`. Tests in `sky.test.ts`. |
+| `src/game/atmosphere.ts` | Atmosphere (MASTER_PLAN 3.2): replaces three.js's fog shader chunks for every fogged material with valley height fog plus blue-grey far haze (`ATMOSPHERE`, `heightFog`); must be imported before materials compile (game.ts imports it). `SunShaftShader` / `SHAFTS`: the screen-space sun-shaft pass used by `post.ts` on Medium / High. Tests in `atmosphere.test.ts`. |
+| `src/game/cinematic.ts` | The Cinematic setting: letterbox bars (2.39:1) and film grain as a page overlay (`ebn-` CSS, z-index 2, only while `body[data-state='play']`); `setCinematic`, `letterbox`. |
 | `src/game/idle.ts` | Pure idle-stance rules (`IDLE`, `stepIdle`, `glanceLead`): calm timer and relaxed guard, breathing, weight shifts, glances, hand drift. Tests in `idle.test.ts`. |
 | `src/game/lod.ts` | Pure mesh simplification (vertex clustering that never merges across bones, facing or texture seams; rewrites only the triangle list) and `pickLod` (a level is used once its error is under ~1.5 px). Tests in `lod.test.ts`. |
 | `tools/hand-lab/` | Dev-only close-up viewer for captains (`npm run dev`, then `/tools/hand-lab/`): `window.lab` loads a captain, steps its animator with any state, aims the camera at a hand, switches day / dusk light, and benchmarks 12 captains (`lab.bench()`). `lab.ground(slopeDeg)` shows a ground plane and plants the feet on it; `lab.soles()` measures each boot sole against it. `lab.drive` ({on, turn}) moves the captain over the ground like the game; `lab.holder` is the group it hangs from (raise it for jumps); `lab.view(from, to)` fixes the camera; `lab.scene` / `renderer` / `camera` for effect checks; `lab.dt` is the step size. Not in the build. |
@@ -135,6 +137,7 @@ CSS prefixes (keep new UI on its own prefix):
 - `ebs-` settings
 - `ebt-` tutorial
 - `ebq-` match setup panel
+- `ebn-` cinematic letterbox and grain
 - `eb-fps` FPS readout
 - `ebk-` reserved for the ticket HUD
 
@@ -147,6 +150,7 @@ CSS prefixes (keep new UI on its own prefix):
 | Layer | z-index |
 | --- | --- |
 | Sky / world canvas | below HUD |
+| Cinematic bars and grain (`ebn-`) | 2 |
 | `#touch` pad layer | 3 |
 | `#hud` | 4 |
 | Radar / kill feed (inside `#hud`, overrides) | 6 |

@@ -15,6 +15,7 @@ import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
 import type { ConcreteTier } from './perf.ts'
+import { SunShaftShader } from './atmosphere.ts'
 
 // Tuning in one place.
 export const POST = {
@@ -30,6 +31,9 @@ export const POST = {
   contrast: 1.06,
   tint: [1.03, 1.0, 0.95] as [number, number, number],
   vignette: 0.32,
+  // Split tone (MASTER_PLAN 3.2): shadows lean cool, highlights lean warm, by this much.
+  shadowTint: [0.95, 0.99, 1.06] as [number, number, number],
+  highlightTint: [1.05, 1.0, 0.92] as [number, number, number],
 }
 
 const GradeShader = {
@@ -39,6 +43,8 @@ const GradeShader = {
     uContrast: { value: POST.contrast },
     uTint: { value: new THREE.Vector3(...POST.tint) },
     uVig: { value: POST.vignette },
+    uShadow: { value: new THREE.Vector3(...POST.shadowTint) },
+    uHigh: { value: new THREE.Vector3(...POST.highlightTint) },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -52,6 +58,8 @@ const GradeShader = {
     uniform float uContrast;
     uniform vec3 uTint;
     uniform float uVig;
+    uniform vec3 uShadow;
+    uniform vec3 uHigh;
     varying vec2 vUv;
     void main() {
       vec4 c = texture2D(tDiffuse, vUv);
@@ -60,6 +68,9 @@ const GradeShader = {
       col = mix(vec3(l), col, uSat);
       col = (col - 0.5) * uContrast + 0.5;
       col *= uTint;
+      // cool shadows, warm highlights (weights from the brightness before the grade)
+      float hi = smoothstep(0.25, 0.85, l);
+      col *= mix(uShadow, uHigh, hi);
       vec2 d = vUv - 0.5;
       col *= 1.0 - uVig * dot(d, d) * 2.4;
       gl_FragColor = vec4(clamp(col, 0.0, 1.0), c.a);
@@ -92,6 +103,9 @@ export class PostFX {
   // one (rebuilding render targets mid-game caused black frames).
   private cache = new Map<ConcreteTier, EffectComposer>()
   private tier: ConcreteTier = 'low'
+  // sun shafts: one pass per pipeline, all fed the same sun position
+  private shafts: ShaderPass[] = []
+  private sunNdc = new THREE.Vector3()
   private w = 1
   private h = 1
 
@@ -131,6 +145,11 @@ export class PostFX {
       ao.blendIntensity = POST.aoStrength
       c.addPass(ao)
     }
+    // sun shafts through the trees (linear image, before bloom and tone mapping)
+    const shafts = new ShaderPass(SunShaftShader)
+    if (tier === 'medium') shafts.material.defines = { SAMPLES: 16 }
+    this.shafts.push(shafts)
+    c.addPass(shafts)
     c.addPass(new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), POST.bloomStrength, POST.bloomRadius, POST.bloomThreshold))
     c.addPass(new OutputPass())
     c.addPass(new ShaderPass(GradeShader))
@@ -146,6 +165,22 @@ export class PostFX {
     if (!this.composer) return
     this.composer.setPixelRatio(this.renderer.getPixelRatio())
     this.composer.setSize(w, h)
+  }
+
+  /** Where the sun is (a direction from the camera's position): drives the sun shafts. */
+  setSun(dir: THREE.Vector3, tint: THREE.Color): void {
+    const cam = this.camera
+    const p = this.sunNdc.copy(dir).multiplyScalar(500).add(cam.position).project(cam)
+    // in front of the camera, and fading out as it leaves the screen
+    const fwd = cam.getWorldDirection(new THREE.Vector3()).dot(dir)
+    const edge = Math.max(Math.abs(p.x), Math.abs(p.y))
+    const on = fwd > 0 ? Math.max(0, Math.min(1, (1.6 - edge) / 0.6)) * Math.min(1, fwd * 3) : 0
+    for (const s of this.shafts) {
+      s.uniforms.uSun.value.set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5)
+      s.uniforms.uOn.value = on
+      s.uniforms.uTint.value.set(tint.r, tint.g, tint.b)
+      s.uniforms.uAspect.value = this.w / Math.max(1, this.h)
+    }
   }
 
   render(): void {

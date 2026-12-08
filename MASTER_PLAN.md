@@ -127,7 +127,7 @@ Each step: screenshots from the same 5 camera spots before and after (a wide sho
 - [x] **3.1 Sky, sun and time of day** (done 8 Dec 2026: three looks (golden hour, dawn mist, overcast dusk) with a low sun, long shadows and a sky-made reflection map; golden hour is the default; switch in Settings.)
   > Golden-hour sky with a physically based sun and sky (warm low sun, blue-to-amber gradient, soft clouds). Use a sky-made environment map so the armour reflects the sky. Shadows: soft-edged, long and warm. ASK TIM to pick a default time of day (late afternoon gold, dawn mist or overcast dusk) with 3 screenshots.
 
-- [ ] **3.2 Atmosphere, fog and colour grading**
+- [x] **3.2 Atmosphere, fog and colour grading** (done 8 Dec 2026: valley mist, blue-grey far haze, sun shafts on Medium / High, warm-highlight / cool-shadow grade, the existing contact shadows (AO) on High, a Cinematic setting with letterbox and film grain.)
   > Add height fog that pools in valleys, distance haze that turns far hills blue-grey, sun shafts through the trees (Medium and up), and a cinematic colour grade (warm highlights, cool shadows, gentle contrast). Add ambient occlusion so objects sit in the world (n8ao or equivalent). Add a "Cinematic" toggle in settings for a film-grain and letterbox look.
 
 - [ ] **3.3 Grass, trees and wind**
