@@ -2,7 +2,7 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Where I stopped (8 Dec 2026, cloud session):** MASTER_PLAN Phase 1 and step 2.1 are done and pushed. **Next: step 2.2 (starts, stops and turns).** Notes: the foot locks from 2.1 (`plantFeet`) already keep planted feet still, so starts, stops and pivots can be built on top. `lab.drive` in `tools/hand-lab/` moves the captain like the game. Phase 1 Mac leftovers are in each step's entry below. My render scripts are in the session scratchpad, not the repo. Tim: say **"continue the master plan"** to carry on.
+> **Where I stopped (8 Dec 2026, cloud session):** MASTER_PLAN Phase 1 and steps 2.1-2.2 are done and pushed. **Next: step 2.3 (idle and fighting stance).** Notes: `lab.drive` in `tools/hand-lab/` moves the captain like the game; standing foot locks (2.2) keep the feet planted while idle, so weight shifts can move the hips over them. Phase 1 Mac leftovers are in each step's entry below. My render scripts are in the session scratchpad, not the repo. Tim: say **"continue the master plan"** to carry on.
 
 ## Current live state
 
@@ -15,6 +15,16 @@ This repo is a clean baseline of the source that is live on Netlify, plus the ne
 The game today is still “break the three rival cores.” The work from here is to grow it toward a Battlefront (2004)-style single-player game **on one map**.
 
 ## Progress log (newest first)
+
+- **2026-12-08 — Master plan 2.2: starts, stops and turns.** Pictures: `docs/master-plan/2.2-starts-stops-turns.jpg` (turning on the spot, stopping from a run and starting from standing; ten frames 1/15 s apart each, before and after).
+  - **What changed, in plain words:**
+    - **Turning on the spot:** before, the captain spun on the spot and both boots twisted on the ground. Now each boot stays planted while the body turns; when a boot has twisted about 25 degrees, or the body has moved away from it, the captain lifts it and puts it down in its new place in a quick, low step (0.2 s, 6 cm high). The feet take turns, so a turn becomes a little shuffle (7 steps for a slow full turn).
+    - **Stopping:** the body tips forward when the captain brakes, then springs back past upright and settles (a damped spring: about 8 degrees forward, then a little back). The planted boots stay put.
+    - **Starting:** the body leans into the start (6 degrees measured), and the first steps start from where the boots really are, so they no longer jump to the animation's spot.
+    - **180-degree pivot:** the planted boot is kept and the body turns over it; the slide was already low and stays low.
+  - **Measured** (before then after): turning on the spot, boot slide 1.3 then 0.02 m/s and boot spin 172 then 2.8 degrees/s; fast turn, slide 3.45 then 0.05 m/s and spin 458 then 6.2 degrees/s; stop, slide 0.58 then 0.04 m/s; start, slide 1.01 then 0.04 m/s; pivot 0.08 then 0.08 m/s. The 2.1 numbers for walk, run and sprint are unchanged.
+  - **How (`captain.ts`):** foot locks are now a `FootLock` per boot with a standing mode (holds the boot's spot and heading; `footLock` starts a step when `STEP_TURN` or `STEP_REACH` is passed, one boot at a time) and a moving mode (as in 2.1). Moving from one mode to the other keeps the boot where it is drawn, so nothing snaps. Stop settle: a spring (`SETTLE_K`, `SETTLE_C`, `SETTLE_GAIN`) on braking, added to the forward lean; `leanTotal` shows it.
+  - **Numbers:** 12-captain animation bench 1.30 to 1.34 ms per frame. Busy fight 10 s simulation 115 ms. Real game: no console errors. tsc, `npm test`, `npm run build` green.
 
 - **2026-12-08 — Master plan 2.1: walk, run and sprint.** Pictures: `docs/master-plan/2.1-gait-frames.jpg` (walk, run, sprint and a sprinting turn, eight frames 1/30 s apart each, before and after).
   - **What changed, in plain words:** the feet no longer skate. Before, a planted boot slid over the ground at 1-4 metres per second while running (the animations were played at speeds they were not made for, e.g. the walk clip is really a 0.8 m/s stroll but was used at 1.7). Now:

@@ -97,7 +97,7 @@ Feel: grounded karate — low centre of weight, hips drive every move, feet grip
 - [x] **2.1 Walk, run and sprint** (done 8 Dec 2026: foot locks that pivot heel to toe, stride clock from measured clip speeds, lean into acceleration and turns, steadier head, arm pump at sprint; foot slide down from 1-4 m/s to about 0.)
   > Make locomotion smooth and weighty. Blend walk → run → sprint by speed, with no foot sliding (match the step length to the speed). Lean into acceleration and turns (body tilt up to about 8°), let the head stabilise while the body moves, and add a slight bob that matches each footstep. Stride gets longer and arms pump harder at sprint.
 
-- [ ] **2.2 Starts, stops and turns**
+- [x] **2.2 Starts, stops and turns** (done 8 Dec 2026: boots stay planted and step when turning on the spot, lean-in on starts, a forward-then-back settle on stops; turning slide down from 1.3-3.5 m/s to about 0.)
   > Add a start (a lean-in and push-off step), a stop (a plant step with the body settling forward then back), and a plant-and-pivot for a 180° turn, done procedurally since there are no clips. Turning in place shuffles the feet instead of spinning on the spot. Nothing should slide or snap.
 
 - [ ] **2.3 Idle and fighting stance**

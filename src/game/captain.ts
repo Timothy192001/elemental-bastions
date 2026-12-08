@@ -70,6 +70,10 @@ const LOCO: { clip: string; speed: number; ground: number; phase: number }[] = [
 ]
 const GAIT_RATE = [0.6, 1.85] // slowest and fastest the clips may play
 const LEAN_MAX = 0.14 // body tilt into acceleration and turns (about 8 degrees)
+// the stop: spring stiffness, damping (under-damped: forward, then a little back) and push per m/s2 of braking
+const SETTLE_K = 70
+const SETTLE_C = 7
+const SETTLE_GAIN = 0.45
 const LEAN_BONES: [string, number][] = [
   ['spine_01', 0.4],
   ['spine_02', 0.3],
@@ -210,6 +214,9 @@ export class CaptainAnimator {
   private prevSpeed = -1
   private prevYaw: number | null = null
   private accel = 0
+  private settle = 0
+  leanTotal = 0 // forward lean shown this frame (rad), read by the dev viewer
+  private settleV = 0
   private turnRate = 0
   private leanBones: { bone: THREE.Object3D; share: number }[] = []
   private head: THREE.Object3D | null = null
@@ -217,7 +224,12 @@ export class CaptainAnimator {
   private headInit = false
   private arms: { bone: THREE.Object3D; mean: THREE.Quaternion }[] = []
   private armsInit = false
-  private locks = [0, 1].map(() => ({ on: false, w: 0, j: 0, p: new THREE.Vector3() }))
+  private locks: FootLock[] = [0, 1].map(() => ({
+    on: false, standing: false, w: 0, j: 0, p: new THREE.Vector3(), ankle: new THREE.Vector3(),
+    yaw: 0, yawOff: 0, stepT: -1, from: new THREE.Vector3(),
+  }))
+  private clipAnkle = new THREE.Vector3()
+  private stepGap = 0 // seconds until the other foot may start a step
   private lockTarget = new THREE.Vector3()
   private lookBones: { bone: THREE.Object3D; share: number }[] = []
   // Bones we turn by hand after the animation (look, foot planting). three.js only rewrites a bone when
@@ -520,13 +532,21 @@ export class CaptainAnimator {
     this.turnRate += (Math.max(-8, Math.min(8, rawTurn)) - this.turnRate) * (1 - Math.exp(-8 * dt))
     this.accel += (Math.max(-40, Math.min(40, rawAcc)) - this.accel) * (1 - Math.exp(-8 * dt))
     const on = s.alive && s.grounded && !s.dodging && !s.flying ? 1 - this.overW : 0
-    // forward: about 7 degrees at 12 m/s2; braking leans back, less far
-    const f = on * LEAN_MAX * Math.tanh(this.accel / 12) * (this.accel < 0 ? 0.6 : 1)
+    // forward: leaning in to start, about 7 degrees at 12 m/s2
+    // stopping: the body's momentum pitches it forward over the planted feet, then it settles back a
+    // little past upright (a damped spring driven by the braking)
+    const brake = on * Math.max(0, -this.accel)
+    this.settleV += (-SETTLE_K * this.settle - SETTLE_C * this.settleV + brake * SETTLE_GAIN) * dt
+    this.settle += this.settleV * dt
+    const f = on * LEAN_MAX * Math.tanh(Math.max(0, this.accel) / 12)
     // into the turn: the sideways (centripetal) acceleration is turn rate x speed
     const side = on * LEAN_MAX * Math.tanh((this.turnRate * s.speed) / 15)
     this.leanF += (f - this.leanF) * (1 - Math.exp(-6 * dt))
     this.leanS += (side - this.leanS) * (1 - Math.exp(-6 * dt))
-    if (Math.abs(this.leanF) + Math.abs(this.leanS) < 0.002) return
+    // the stop spring is added after the smoothing, so its forward-then-back stays crisp
+    const fwdLean = this.leanF + Math.max(-LEAN_MAX * 0.5, Math.min(LEAN_MAX, this.settle))
+    this.leanTotal = fwdLean
+    if (Math.abs(fwdLean) + Math.abs(this.leanS) < 0.002) return
     this.root.updateMatrixWorld(true)
     // body axes in the world: left (+x of a figure facing +z) tips the head forward, forward tips it sideways
     const left = _a.set(1, 0, 0).applyQuaternion(_q)
@@ -537,7 +557,7 @@ export class CaptainAnimator {
       _c.copy(left).applyQuaternion(_q2)
       _d.copy(fwd).applyQuaternion(_q2)
       // turning left (+turn) leans left: about forward by a negative angle
-      bone.quaternion.premultiply(_e2q.setFromAxisAngle(_c, this.leanF * share))
+      bone.quaternion.premultiply(_e2q.setFromAxisAngle(_c, fwdLean * share))
       bone.quaternion.premultiply(_e2q.setFromAxisAngle(_d, -this.leanS * share))
       bone.updateMatrixWorld(true)
     }
@@ -609,9 +629,14 @@ export class CaptainAnimator {
   private plantFeet(dt: number, s: CaptainState): void {
     const want = s.alive && s.grounded && !s.dodging && !s.flying ? 1 : 0
     this.plantW += (want - this.plantW) * (1 - Math.exp(-10 * dt))
+    this.stepGap = Math.max(0, this.stepGap - dt)
     this.root.position.y = 0
     if (this.plantW < 0.01 || this.legs.length < 2) {
       this.hipDrop = 0
+      for (const lock of this.locks) {
+        lock.on = false
+        lock.stepT = -1
+      }
       return
     }
     const ground = s.groundAt
@@ -663,34 +688,170 @@ export class CaptainAnimator {
         _a.y += Math.max(-0.05, Math.min(0.15, fix))
         this.legIK(l, _a)
       }
-      // Foot lock: the point of the boot that touches down while moving stays where it landed until the
-      // clip lifts the boot (or the leg would have to reach too far), so the boot cannot skate. As the
-      // boot rolls from heel to toe, the lock passes to whichever point is now lowest, so it pivots.
-      const lock = this.locks[i]
-      const j = soleLowest(pts, gy, _a)
-      const touching = _a.y - gy(_a.x, _a.z) < FOOT_LOCK_H && s.speed > 0.3 && this.plantW > 0.5
-      if (touching && !lock.on) {
-        lock.on = true
-        lock.j = j
-        lock.p.copy(_a)
-        lock.w = 1 // planted where it is now: full strength at once, nothing jumps
-      }
-      const cur = _c.copy(pts[lock.j].local).applyMatrix4(pts[lock.j].bone.matrixWorld)
-      if (lock.on && (!touching || Math.hypot(cur.x - lock.p.x, cur.z - lock.p.z) > FOOT_LOCK_REACH)) lock.on = false
-      lock.w += ((lock.on ? 1 : 0) - lock.w) * (1 - Math.exp(-(lock.on ? 40 : 22) * dt))
-      if (lock.w < 0.01) return
-      // move the ankle by however far the locked point has drifted (its own vector: legIK uses the scratch ones)
-      l.foot.getWorldPosition(_a)
-      const t = this.lockTarget.set(_a.x + (lock.p.x - cur.x) * lock.w, _a.y, _a.z + (lock.p.z - cur.z) * lock.w)
-      if (t.distanceToSquared(_a) > 1e-6) this.legIK(l, t)
-      if (lock.on) {
-        const nj = soleLowest(pts, gy, _a)
-        if (nj !== lock.j) {
-          lock.j = nj
-          lock.p.copy(_a)
-        }
-      }
+      // Foot locks (MASTER_PLAN 2.1 / 2.2).
+      // Moving: the point of the boot that touches down stays where it landed until the clip lifts the
+      // boot (or the leg would have to reach too far). As the boot rolls from heel to toe the lock passes
+      // to whichever point is lowest, so it pivots; a sharp turn pivots on the planted foot the same way.
+      // Standing: the boot keeps both its place and its heading, so turning on the spot cannot spin it.
+      // When the body has turned too far from it, or the stance wants it elsewhere, it takes a small
+      // lifted step there (one foot at a time): turning in place becomes a shuffle, a stop ends in a
+      // planted step into the stance.
+      this.footLock(i, l, pts, gy, dt, s.speed <= STAND_SPEED)
     })
+  }
+
+  private footLock(
+    i: number,
+    l: { thigh: THREE.Object3D; calf: THREE.Object3D; foot: THREE.Object3D },
+    pts: SolePoint[],
+    gy: (x: number, z: number) => number,
+    dt: number,
+    standing: boolean,
+  ): void {
+    const lock = this.locks[i]
+    const other = this.locks[1 - i]
+    // the clip's own foot this frame (after the slope and settle fixes)
+    const clipYaw = soleYaw(pts)
+    const ankle = l.foot.getWorldPosition(this.clipAnkle)
+    const j = soleLowest(pts, gy, _a)
+    const touching = _a.y - gy(_a.x, _a.z) < FOOT_LOCK_H && this.plantW > 0.5
+    if (this.plantW <= 0.5) {
+      lock.on = false
+      lock.stepT = -1
+    }
+
+    // ---- a step in progress (standing only): lift, carry, put down where the clip wants the foot ----
+    if (lock.stepT >= 0) {
+      if (this.plantW <= 0.5) lock.stepT = -1
+      else {
+        lock.stepT = Math.min(1, lock.stepT + dt / (standing ? STEP_TIME : STEP_TIME * 0.6))
+        const u = lock.stepT * lock.stepT * (3 - 2 * lock.stepT)
+        const t = this.lockTarget.copy(lock.from).lerp(ankle, u)
+        t.y = ankle.y + (lock.from.y - ankle.y) * (1 - u) + STEP_LIFT * Math.sin(Math.PI * lock.stepT)
+        this.legIK(l, t)
+        this.turnFoot(l.foot, lock.yawOff * (1 - u))
+        if (lock.stepT >= 1) {
+          lock.stepT = -1
+          if (standing) this.plantStanding(lock, l, pts)
+          else {
+            lock.on = false
+            lock.w = 0
+            lock.yawOff = 0
+          }
+        }
+        return
+      }
+    }
+
+    if (standing) {
+      if (!lock.on) {
+        if (touching) this.plantStanding(lock, l, pts)
+        else return
+      }
+      if (!lock.standing) {
+        // a moving lock carries over: keep the boot where it is drawn now
+        lock.standing = true
+        lock.yawOff = 0
+        lock.ankle.copy(this.shownAnkle(lock, l, pts, ankle))
+      }
+      const yawOff = wrapAngle(lock.yaw - clipYaw)
+      const far = Math.hypot(ankle.x - lock.ankle.x, ankle.z - lock.ankle.z)
+      if ((Math.abs(yawOff) > STEP_TURN || far > STEP_REACH) && other.stepT < 0 && this.stepGap <= 0) {
+        // step: from where the boot is now to where the clip wants it
+        lock.stepT = 0
+        lock.from.copy(lock.ankle)
+        lock.from.y = ankle.y
+        lock.yawOff = yawOff
+        this.stepGap = STEP_TIME * 0.6
+        this.footLock(i, l, pts, gy, 0, standing) // start drawing the step this frame
+        return
+      }
+      this.lockTarget.set(lock.ankle.x, ankle.y, lock.ankle.z)
+      if (this.lockTarget.distanceToSquared(ankle) > 1e-6) this.legIK(l, this.lockTarget)
+      this.turnFoot(l.foot, yawOff)
+      return
+    }
+
+    // ---- moving ----
+    if (lock.standing && lock.on) {
+      // starting off: the standing boot stays planted until the run lifts it (the push-off). Its contact
+      // point is where the boot is drawn (the clip's point moved by the standing lock's offset)
+      lock.standing = false
+      lock.j = j
+      lock.yawOff = wrapAngle(lock.yaw - clipYaw)
+      // (the boot is also turned by yawOff about its ankle)
+      _b.subVectors(_a, ankle).applyAxisAngle(UP, lock.yawOff)
+      lock.p.set(lock.ankle.x + _b.x, _a.y, lock.ankle.z + _b.z)
+    }
+    if (touching && !lock.on) {
+      // planted where it is drawn now: full strength at once, nothing jumps. A lock still fading out
+      // moves the boot by its leftover offset, so the new one keeps that offset.
+      _c.copy(pts[lock.j].local).applyMatrix4(pts[lock.j].bone.matrixWorld)
+      const kx = (lock.p.x - _c.x) * lock.w, kz = (lock.p.z - _c.z) * lock.w
+      lock.on = true
+      lock.standing = false
+      lock.j = j
+      lock.p.set(_a.x + kx, _a.y, _a.z + kz)
+      lock.w = 1
+    }
+    const cur = _c.copy(pts[lock.j].local).applyMatrix4(pts[lock.j].bone.matrixWorld)
+    if (lock.on && touching && Math.hypot(cur.x - lock.p.x, cur.z - lock.p.z) > FOOT_LOCK_REACH) {
+      // the leg would stretch too far but the clip keeps the foot down: a quick lifted catch-up step
+      // from where the boot is drawn, instead of letting it slide
+      this.lockTarget.set(lock.p.x - cur.x, 0, lock.p.z - cur.z)
+      lock.from.copy(ankle).add(this.lockTarget)
+      lock.on = false
+      lock.stepT = 0
+      this.footLock(i, l, pts, gy, 0, standing) // start drawing the step this frame
+      return
+    }
+    if (lock.on && !touching) lock.on = false
+    lock.w += ((lock.on ? 1 : 0) - lock.w) * (1 - Math.exp(-(lock.on ? 40 : 22) * dt))
+    // a heading held over from standing eases out
+    lock.yawOff *= Math.exp(-12 * dt)
+    if (Math.abs(lock.yawOff) > 0.002) this.turnFoot(l.foot, lock.yawOff)
+    if (lock.w < 0.01) return
+    // move the ankle by however far the locked point has drifted (its own vector: legIK uses the scratch ones)
+    l.foot.getWorldPosition(_a)
+    if (Math.abs(lock.yawOff) > 0.002) _c.copy(pts[lock.j].local).applyMatrix4(pts[lock.j].bone.matrixWorld)
+    const t = this.lockTarget.set(_a.x + (lock.p.x - _c.x) * lock.w, _a.y, _a.z + (lock.p.z - _c.z) * lock.w)
+    if (t.distanceToSquared(_a) > 1e-6) this.legIK(l, t)
+    if (lock.on) {
+      const nj = soleLowest(pts, gy, _a)
+      if (nj !== lock.j) {
+        lock.j = nj
+        lock.p.copy(_a)
+      }
+    }
+  }
+
+  // Plant a standing boot where it is drawn now, heading and all.
+  private plantStanding(lock: FootLock, l: { foot: THREE.Object3D }, pts: SolePoint[]): void {
+    lock.on = true
+    lock.standing = true
+    lock.w = 1
+    l.foot.getWorldPosition(lock.ankle)
+    lock.yaw = soleYaw(pts)
+    lock.yawOff = 0
+  }
+
+  // Where a moving lock currently draws the ankle (used when it turns into a standing lock).
+  private shownAnkle(lock: FootLock, l: { foot: THREE.Object3D }, pts: SolePoint[], ankle: THREE.Vector3): THREE.Vector3 {
+    lock.yaw = soleYaw(pts)
+    if (!lock.on || lock.w < 0.01) return ankle
+    const cur = _c.copy(pts[lock.j].local).applyMatrix4(pts[lock.j].bone.matrixWorld)
+    l.foot.getWorldPosition(_a)
+    return _a.set(_a.x + (lock.p.x - cur.x) * lock.w, _a.y, _a.z + (lock.p.z - cur.z) * lock.w)
+  }
+
+  // Turn a foot about the world's up axis (in place at the ankle).
+  private turnFoot(foot: THREE.Object3D, angle: number): void {
+    if (Math.abs(angle) < 1e-4 || !foot.parent) return
+    foot.getWorldQuaternion(_q)
+    _q.premultiply(_e2q.setFromAxisAngle(UP, angle))
+    foot.parent.getWorldQuaternion(_q2).invert()
+    foot.quaternion.copy(_q2.multiply(_q))
+    foot.updateMatrixWorld(true)
   }
 
   // Two-bone leg IK: put the ankle at `target`, knee bending in the leg's current plane, foot kept flat.
@@ -742,7 +903,35 @@ interface SolePoint {
 const _up = new THREE.Vector3(0, 1, 0)
 const SOLE_SETTLE = 0.025 // a boot this close above the ground is settled onto it
 const FOOT_LOCK_H = 0.02 // a moving boot this close to the ground is planted (locked)
-const FOOT_LOCK_REACH = 0.32 // released if the clip's foot gets this far from where it was planted
+const FOOT_LOCK_REACH = 0.32
+const STAND_SPEED = 0.3 // below this a captain counts as standing: feet keep place and heading
+const STEP_TURN = 0.45 // a standing boot steps once the body has turned this far from it (rad, ~26 deg)
+const STEP_REACH = 0.1 // ... or once the stance wants it this far away (m)
+const STEP_TIME = 0.2 // one shuffle step (s)
+const STEP_LIFT = 0.06 // how high the boot lifts in a shuffle step (m)
+
+interface FootLock {
+  on: boolean
+  standing: boolean
+  w: number
+  j: number // locked sole point (moving)
+  p: THREE.Vector3 // its place on the ground (moving)
+  ankle: THREE.Vector3 // the ankle's place (standing)
+  yaw: number // the boot's heading when planted (standing)
+  yawOff: number // heading still held over (eases out when moving; carried through a step)
+  stepT: number // 0-1 through a shuffle step, -1 = none
+  from: THREE.Vector3 // where the step started
+}
+
+const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+
+/** A boot's heading on the ground: from its heel point to its toe point (solePoints order). */
+function soleYaw(pts: SolePoint[]): number {
+  _v.copy(pts[0].local).applyMatrix4(pts[0].bone.matrixWorld)
+  const hx = _v.x, hz = _v.z
+  _v.copy(pts[1].local).applyMatrix4(pts[1].bone.matrixWorld)
+  return Math.atan2(_v.x - hx, _v.z - hz)
+} // released if the clip's foot gets this far from where it was planted
 
 function smoothstep(a: number, b: number, x: number): number {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)))
