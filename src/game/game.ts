@@ -30,6 +30,8 @@ import { Input } from './input.ts'
 import { enterPlayMode } from './mobile.ts'
 import { Minimap, type MapStructure } from './minimap.ts'
 import { MusicBus } from './music.ts'
+import { SCORE, easeTension, moodTarget } from './score.ts'
+import { Soundscape } from './soundscape.ts'
 import { PerfGovernor } from './perf.ts'
 import { PostFX } from './post.ts'
 import { openProgress, recordEvent } from './progress.ts'
@@ -378,6 +380,7 @@ export class Game {
     () => this.audio.getContext(),
     (group) => this.audio.output(group),
   )
+  private ambience = new Soundscape()
   private musicWanted = false
   private musicStarted = false
   private musicIntensity = 0
@@ -3601,6 +3604,9 @@ export class Game {
     if (!this.musicWanted || this.musicStarted) return
     if (!this.audio.getContext()) return
     this.music.start(this.element)
+    const ctx = this.audio.getContext()
+    const amb = this.audio.output('ambience')
+    if (ctx && amb) this.ambience.start(ctx, amb)
     this.musicStarted = true
   }
 
@@ -3611,22 +3617,49 @@ export class Game {
     this.musicPulseT = 0
     this.coreThreatT = 0
     this.music.stop()
+    this.ambience.stop()
     this.audio.flightLoop(null)
   }
 
+  // Music follows the fight around the player and the state of the match (score.ts); the ambience follows
+  // where the player stands (ambience.ts).
   private pulseMusic(dt: number): void {
     this.coreThreatT = Math.max(0, this.coreThreatT - dt)
     const player = this.player()
     const maxHp = ELEMENTS[this.element].playerHp
     const lowHp = !!player && player.alive && player.hp <= maxHp * 0.35
-    const target = this.coreThreatT > 0 || lowHp ? 1 : 0
-    const rate = target > this.musicIntensity ? 5 : 0.8
-    this.musicIntensity += (target - this.musicIntensity) * Math.min(1, dt * rate)
+    let foesNear = 0
+    if (player && player.alive) {
+      for (const f of this.fighters) {
+        if (!f.alive || !this.foe(this.element, f.faction)) continue
+        if (Math.hypot(f.x - player.x, f.z - player.z) < SCORE.near) foesNear++
+      }
+    }
+    let rivals = 0
+    let rivalsLeft = 0
+    for (const id of ORDER) {
+      if (!this.foe(this.element, id)) continue
+      rivals++
+      if (this.coreState[id].alive) rivalsLeft++
+    }
+    const own = this.coreState[this.element]
+    const target = moodTarget({
+      foesNear,
+      threat: this.coreThreatT > 0 || lowHp,
+      ownCore: own.alive ? own.hp / STAT.coreHp : 0,
+      rivalCoresLeft: rivalsLeft,
+      rivalCores: rivals,
+    })
+    this.musicIntensity = easeTension(this.musicIntensity, target.tension, dt)
     this.musicPulseT += dt
     if (this.musicPulseT >= 0.25) {
       this.musicPulseT = 0
-      this.music.setIntensity(this.musicIntensity)
+      this.music.setMood({ tension: this.musicIntensity, state: target.state })
     }
+    const ear = player ?? null
+    const ex = ear ? ear.x : this.camera.position.x
+    const ez = ear ? ear.z : this.camera.position.z
+    this.ambience.update(dt, { x: ex, z: ez, lift: ear ? ear.mv.y : 0, time: this.timeOfDay, rain: this.weather === 'rain' })
   }
 
   private updateRadar(): void {
@@ -3838,44 +3871,22 @@ export class Game {
           return { bots: bots.length, thinking, retreating, targeting, foci, minCore, matchTime: self.matchTime }
         },
         musicInfo() {
-          const m = self.music as unknown as {
-            playing: boolean
-            muted: boolean
-            intervalId: ReturnType<typeof setInterval> | null
-            voices: unknown[]
-            master: GainNode | null
-            loopBus: GainNode | null
-            stingerBus: GainNode | null
-            droneOsc: OscillatorNode | null
-            droneFilter: BiquadFilterNode | null
-            droneGain: GainNode | null
-            ambSrc: AudioBufferSourceNode | null
-            ambFilter: BiquadFilterNode | null
-            ambGain: GainNode | null
-            intensity: number
-          }
-          const nodes = [
-            m.master,
-            m.loopBus,
-            m.stingerBus,
-            m.droneOsc,
-            m.droneFilter,
-            m.droneGain,
-            m.ambSrc,
-            m.ambFilter,
-            m.ambGain,
-          ].filter(Boolean).length
+          const m = self.music as unknown as { playing: boolean; muted: boolean; intervalId: unknown; master: GainNode | null }
           return {
             wanted: self.musicWanted,
             started: self.musicStarted,
             playing: m.playing,
             muted: m.muted,
             interval: m.intervalId !== null,
-            voices: m.voices.length,
-            nodes: nodes + m.voices.length,
-            intensity: m.intensity,
+            voices: self.music.voiceCount(),
             masterGain: m.master ? m.master.gain.value : null,
             ctx: self.audio.getContext()?.state ?? null,
+            // MASTER_PLAN 4.5: the mood, notes played per instrument, and the ambience layers
+            intensity: self.musicIntensity,
+            mood: self.music.getMood(),
+            played: { ...self.music.played },
+            ambience: self.ambience.getLevels(),
+            oneShots: { ...self.ambience.played },
           }
         },
         /** Test: hits on enemy bastions vs. hits between allied bastions since the match started. */

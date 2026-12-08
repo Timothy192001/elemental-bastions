@@ -142,7 +142,7 @@ export class Mixer {
 }
 
 // A stereo impulse response: decaying noise, a little darker as it fades (a small stone courtyard).
-function makeTail(ctx: BaseAudioContext, seconds: number, decay: number): AudioBuffer {
+export function makeTail(ctx: BaseAudioContext, seconds: number, decay: number): AudioBuffer {
   const len = Math.max(1, Math.floor(ctx.sampleRate * seconds))
   const buf = ctx.createBuffer(2, len, ctx.sampleRate)
   for (let c = 0; c < 2; c++) {
