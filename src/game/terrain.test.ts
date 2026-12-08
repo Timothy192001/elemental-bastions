@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { BASE_POS, FIELD_LIMIT, LAYOUTS } from './elements.ts'
-import { HAZARDS, LAGOON, RIDGES, TERRAIN, heightAt, ridgeColliders, slopeAt, valueNoise } from './terrain.ts'
+import { GROUND_CELL, HAZARDS, LAGOON, RIDGES, TERRAIN, heightAt, ridgeColliders, slopeAt, surfaceAt, valueNoise } from './terrain.ts'
 
 // Deterministic.
 assert.equal(heightAt(12.3, -45.6), heightAt(12.3, -45.6), 'same answer every time')
@@ -75,3 +75,18 @@ for (const id of Object.keys(BASE_POS) as (keyof typeof BASE_POS)[]) {
 assert.ok(heightAt(FIELD_LIMIT + 18, 0) > heightAt(FIELD_LIMIT - 30, 0) + 3, 'the field is ringed by higher ground')
 
 console.log('terrain tests passed')
+
+// surfaceAt: the drawn ground matches heightAt at every mesh vertex and stays close between them.
+{
+  for (let i = 0; i < 200; i++) {
+    const x = (i * 7) % 300 - 150
+    const z = ((i * 13) % 300) - 150
+    const vx = Math.round(x / GROUND_CELL) * GROUND_CELL
+    const vz = Math.round(z / GROUND_CELL) * GROUND_CELL
+    assert.ok(Math.abs(surfaceAt(vx, vz) - heightAt(vx, vz)) < 1e-9, 'vertex')
+    const px = x + 0.37
+    const pz = z + 1.21
+    assert.ok(Math.abs(surfaceAt(px, pz) - heightAt(px, pz)) < 0.6, 'between vertices')
+  }
+}
+console.log('surfaceAt ok')

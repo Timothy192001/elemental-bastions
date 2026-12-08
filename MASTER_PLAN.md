@@ -133,7 +133,7 @@ Each step: screenshots from the same 5 camera spots before and after (a wide sho
 - [x] **3.3 Grass, trees and wind** (done 8 Dec 2026: one world wind with rolling waves and travelling gust bands, grass parts around the player, crowns lean and flutter, falling leaves around the camera, cherry trees with blowing petals behind each base, grass / bush / rock / leaf counts follow Low / Medium / High.)
   > Ghost of Tsushima wind. Grass moves in big rolling waves driven by one world wind direction, with gusts travelling across the field, and the player bends grass when walking through it. Maple leaves and pine needles flutter, falling leaves drift across the screen, and petals blow from flowering trees near the bases. Tie plant counts to Low / Medium / High.
 
-- [ ] **3.4 Ground detail**
+- [x] **3.4 Ground detail** (done 8 Dec 2026: mud in wet dips, dirt on slopes, a sharp close-up texture layer, footprints and drag marks that fade by 20 s, small stones and twigs near the camera.)
   > The ground up close must look photo-real: blend grass, dirt, rock and mud by slope and wetness; add footprint and drag decals from fights that fade after 20 s; add small stones and twigs near the camera. Fix any softness from the low-resolution ground canvas.
 
 - [ ] **3.5 The four bases**

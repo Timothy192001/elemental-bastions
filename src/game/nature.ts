@@ -4,8 +4,8 @@
 // fixed seed, so the map looks the same every match. Phones get fewer plants.
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { BASE_POS, FIELD_LIMIT, ORDER } from './elements.ts'
-import { HAZARDS, LAGOON, RIDGES, TERRAIN, heightAt, slopeAt, valueNoise } from './terrain.ts'
+import { BASE_POS, FIELD_LIMIT, LAYOUTS, ORDER } from './elements.ts'
+import { HAZARDS, LAGOON, RIDGES, TERRAIN, heightAt, slopeAt, surfaceAt, valueNoise } from './terrain.ts'
 import { PLANT_SHARE, WIND_GLSL } from './wind.ts'
 import type { ConcreteTier } from './perf.ts'
 
@@ -163,27 +163,45 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
         uniform sampler2D nRock;
         uniform float uBump;
         float gDirtW;
-        float gRockW;`,
+        float gRockW;
+        float gWetW;
+        float gNear;`,
       )
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
         {
           vec2 w = vWorldPos.xz;
-          // Two scales of each texture hide the tiling.
+          // Two scales of each texture hide the tiling; within a few metres of the camera a third,
+          // finer one (about 1 m across) keeps the ground sharp instead of soft (MASTER_PLAN 3.4).
+          gNear = 1.0 - smoothstep(5.0, 16.0, distance(vWorldPos, cameraPosition));
           vec3 g = mix(texture2D(tGrass, w * 0.31).rgb, texture2D(tGrass, w * 0.053).rgb, 0.28);
           vec3 d = mix(texture2D(tDirt, w * 0.27).rgb, texture2D(tDirt, w * 0.047).rgb, 0.28);
           vec3 r = mix(texture2D(tRock, w * 0.17).rgb, texture2D(tRock, w * 0.035).rgb, 0.4);
+          if (gNear > 0.0) {
+            g = mix(g, g * (texture2D(tGrass, w * 0.93 + 0.37).rgb * 1.6 + 0.2), 0.45 * gNear);
+            d = mix(d, d * (texture2D(tDirt, w * 0.87 + 0.21).rgb * 1.6 + 0.2), 0.45 * gNear);
+          }
           float slope = 1.0 - clamp(vWorldNormal.y, 0.0, 1.0);
           float patchy = texture2D(tPatch, w * 0.011).r;
-          gDirtW = smoothstep(0.5, 0.66, patchy);
+          float patch2 = texture2D(tPatch, w * 0.023 + 0.5).r;
+          // dirt in worn patches and where the ground starts to tilt (soil slips, grass thins)
+          gDirtW = max(smoothstep(0.5, 0.66, patchy), smoothstep(0.07, 0.16, slope) * 0.75);
           gRockW = smoothstep(0.12, 0.28, slope);
-          vec3 detail = mix(mix(g, d, gDirtW), r, gRockW);
+          // mud: wet ground in the low dips and on flat soggy patches; water runs off slopes
+          float low = smoothstep(-1.4, -3.8, vWorldPos.y);
+          gWetW = clamp(low * smoothstep(0.38, 0.62, patch2) * 1.25 + smoothstep(0.78, 0.9, patch2) * 0.5, 0.0, 1.0) * (1.0 - smoothstep(0.04, 0.12, slope));
+          vec3 mud = d * vec3(0.52, 0.44, 0.36);
+          vec3 detail = mix(mix(mix(g, d, gDirtW), mud, gWetW), r, gRockW);
           // The painted map keeps the big colours (base zones, lava, ice); detail adds the texture.
           float paintLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
           vec3 tinted = detail * (diffuseColor.rgb / max(paintLum, 0.05)) * 0.55 + detail * 0.45;
           diffuseColor.rgb = mix(diffuseColor.rgb, tinted, 0.88);
         }`,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.52, gWetW * (1.0 - gRockW));',
       )
       .replace(
         '#include <normal_fragment_maps>',
@@ -195,7 +213,12 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
           vec3 ng = texture2D(nGrass, w * 0.31).xyz * 2.0 - 1.0;
           vec3 nd = texture2D(nDirt, w * 0.27).xyz * 2.0 - 1.0;
           vec3 nr = texture2D(nRock, w * 0.17).xyz * 2.0 - 1.0;
-          vec3 tn = mix(mix(ng, nd, gDirtW), nr, gRockW);
+          if (gNear > 0.0) {
+            vec3 nf = mix(texture2D(nGrass, w * 0.93 + 0.37).xyz, texture2D(nDirt, w * 0.87 + 0.21).xyz, gDirtW) * 2.0 - 1.0;
+            ng = normalize(ng + vec3(nf.xy * 0.6 * gNear, 0.0));
+            nd = normalize(nd + vec3(nf.xy * 0.6 * gNear, 0.0));
+          }
+          vec3 tn = mix(mix(mix(ng, nd, gDirtW), vec3(0.0, 0.0, 1.0), gWetW * 0.7), nr, gRockW);
           tn.xy *= uBump;
           vec3 N = normalize(vWorldNormal);
           vec3 T = normalize(vec3(1.0, 0.0, 0.0) - N * N.x);
@@ -614,12 +637,15 @@ export function buildNature(scene: THREE.Scene): Nature {
   const leafTex = new THREE.CanvasTexture(leafCanvas)
   leafTex.colorSpace = THREE.SRGBColorSpace
   const driftMax = PLANT_SHARE.high
-  const makeDrift = (n: number, colors: number[], body: string, extra: Record<string, { value: unknown }>, extraDecl: string) => {
+  const makeDrift = (key: string, n: number, colors: number[], body: string, extra: Record<string, { value: unknown }>, extraDecl: string) => {
     const geo = new THREE.PlaneGeometry(1, 1)
     const seeds = new Float32Array(n * 4)
     for (let i = 0; i < n * 4; i++) seeds[i] = bloomRand()
     geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 4))
     const mat = new THREE.MeshStandardMaterial({ map: leafTex, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8 })
+    // three.js reuses a compiled shader for materials whose onBeforeCompile reads the same; leaves and
+    // petals share this one, so give each its own key
+    mat.customProgramCacheKey = () => `eb-drift-${key}`
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uWind = wind
       shader.uniforms.uCam = camU
@@ -647,6 +673,7 @@ export function buildNature(scene: THREE.Scene): Nature {
     return mesh
   }
   const leaves = makeDrift(
+    'leaves',
     driftMax.leaves,
     [0xb8321f, 0xd9822b, 0xc94a1e, 0xe0a83a, 0x8a3a18, 0xa82a1c],
     `
@@ -679,6 +706,7 @@ export function buildNature(scene: THREE.Scene): Nature {
     }),
   }
   const petals = makeDrift(
+    'petals',
     driftMax.petals,
     [0xf7d6de, 0xf2c4d0, 0xffeef2, 0xe8aebf],
     `
@@ -702,6 +730,88 @@ export function buildNature(scene: THREE.Scene): Nature {
   )
   if (!blooms.length) petals.visible = false
 
+  // ---- small stones and twigs near the camera (MASTER_PLAN 3.4) ----
+  // The ground is cut into 2 m cells; each cell's stones and twig come from a hash of the cell, so
+  // they stay put in the world. Only the cells around the camera are filled, refilled when the camera
+  // moves into a new cell. Off on Low.
+  const CELL = 2
+  const LITTER_R = { low: 0, medium: 5, high: 7 }
+  const maxSide = 2 * LITTER_R.high + 1
+  const stoneMesh = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ roughness: 0.92, flatShading: true }), maxSide * maxSide * 3)
+  const twigGeo = new THREE.CylinderGeometry(0.6, 1, 1, 4, 1)
+  twigGeo.rotateX(Math.PI / 2)
+  const twigMesh = new THREE.InstancedMesh(twigGeo, new THREE.MeshStandardMaterial({ color: 0x5a4330, roughness: 0.95 }), maxSide * maxSide)
+  for (const m of [stoneMesh, twigMesh]) {
+    m.count = 0
+    m.receiveShadow = true
+    m.frustumCulled = false
+    scene.add(m)
+  }
+  const cellHash = (ix: number, iz: number, k: number) => {
+    let h = (ix * 374761393 + iz * 668265263 + k * 2246822519) | 0
+    h = Math.imul(h ^ (h >>> 13), 1274126177)
+    h ^= h >>> 16
+    return (h >>> 0) / 4294967295
+  }
+  const bare = (x: number, z: number) => {
+    if (Math.hypot(x - LAGOON.x, z - LAGOON.z) < LAGOON.r * 0.8) return true
+    for (const h of HAZARDS) if (Math.hypot(x - h.x, z - h.z) < h.r + 0.6) return true
+    for (const id of ORDER) if (Math.hypot(x - LAYOUTS[id].x, z - LAYOUTS[id].z) < 13.5) return true
+    return false
+  }
+  const stoneCols = [0x5e574e, 0x6a6258, 0x4f4943, 0x746a5c, 0x57504a]
+  const lm = new THREE.Matrix4()
+  const lq = new THREE.Quaternion()
+  const le = new THREE.Euler()
+  const lp = new THREE.Vector3()
+  const ls = new THREE.Vector3()
+  const lc = new THREE.Color()
+  let litterR: number = LITTER_R.high
+  let lcx = Number.NaN
+  let lcz = Number.NaN
+  const fillLitter = (cx: number, cz: number) => {
+    lcx = cx
+    lcz = cz
+    let ns = 0
+    let nt = 0
+    for (let ix = cx - litterR; ix <= cx + litterR && litterR > 0; ix++) {
+      for (let iz = cz - litterR; iz <= cz + litterR; iz++) {
+        const stones = Math.floor(cellHash(ix, iz, 1) * 3.4)
+        for (let k = 0; k < stones; k++) {
+          const x = (ix + cellHash(ix, iz, 10 + k)) * CELL
+          const z = (iz + cellHash(ix, iz, 20 + k)) * CELL
+          if (bare(x, z)) continue
+          const sz = 0.03 + Math.pow(cellHash(ix, iz, 30 + k), 2.5) * 0.1
+          le.set(cellHash(ix, iz, 40 + k) * 6.28, cellHash(ix, iz, 50 + k) * 6.28, 0)
+          lq.setFromEuler(le)
+          lp.set(x, surfaceAt(x, z) + sz * 0.15, z)
+          ls.set(sz * 1.2, sz * 0.6, sz)
+          stoneMesh.setMatrixAt(ns, lm.compose(lp, lq, ls))
+          stoneMesh.setColorAt(ns, lc.setHex(stoneCols[Math.floor(cellHash(ix, iz, 60 + k) * stoneCols.length)]))
+          ns++
+        }
+        if (cellHash(ix, iz, 2) < 0.45) {
+          const x = (ix + cellHash(ix, iz, 70)) * CELL
+          const z = (iz + cellHash(ix, iz, 71)) * CELL
+          if (bare(x, z)) continue
+          const len = 0.25 + cellHash(ix, iz, 72) * 0.45
+          const th = 0.012 + cellHash(ix, iz, 73) * 0.012
+          le.set(0.05 + cellHash(ix, iz, 74) * 0.12, cellHash(ix, iz, 75) * 6.28, 0, 'YXZ')
+          lq.setFromEuler(le)
+          lp.set(x, surfaceAt(x, z) + th * 0.6, z)
+          ls.set(th, th, len)
+          twigMesh.setMatrixAt(nt, lm.compose(lp, lq, ls))
+          nt++
+        }
+      }
+    }
+    stoneMesh.count = ns
+    twigMesh.count = nt
+    stoneMesh.instanceMatrix.needsUpdate = true
+    if (stoneMesh.instanceColor) stoneMesh.instanceColor.needsUpdate = true
+    twigMesh.instanceMatrix.needsUpdate = true
+  }
+
   const full = { grass: grassMesh.count, bush: bushMesh.count, rock: rockMesh.count }
   const setDetail = (tier: ConcreteTier) => {
     const sh = PLANT_SHARE[tier]
@@ -710,6 +820,8 @@ export function buildNature(scene: THREE.Scene): Nature {
     rockMesh.count = Math.round(full.rock * sh.small)
     leaves.count = sh.leaves
     petals.count = sh.petals
+    litterR = LITTER_R[tier]
+    lcx = Number.NaN
   }
   setDetail(coarse ? 'medium' : 'high')
 
@@ -718,6 +830,9 @@ export function buildNature(scene: THREE.Scene): Nature {
     update(time: number, cam: { x: number; y: number; z: number }) {
       wind.value = time
       camU.value.set(cam.x, cam.y, cam.z)
+      const cx = Math.floor(cam.x / CELL)
+      const cz = Math.floor(cam.z / CELL)
+      if (cx !== lcx || cz !== lcz) fillLitter(cx, cz)
     },
     tread(x: number, z: number, strength: number) {
       treadU.value.set(x, z, 1.3, Math.max(0, Math.min(1, strength)))

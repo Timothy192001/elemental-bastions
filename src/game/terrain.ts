@@ -3,7 +3,7 @@
 // Pure (no three.js, no DOM, no randomness): heightAt(x, z) is the same everywhere it is asked,
 // so the ground mesh, fighters, shots, buildings and the camera all agree. World units are metres.
 
-import { BASE_POS, FIELD_LIMIT, ORDER_IDS, type ElementId } from './elements.ts'
+import { BASE_POS, FIELD_LIMIT, ORDER_IDS, WORLD_HALF, type ElementId } from './elements.ts'
 
 export const TERRAIN = {
   // Rolling hills: three layers of smooth noise (height in m, wavelength in m).
@@ -161,4 +161,33 @@ export function slopeAt(x: number, z: number, step = 0.5): number {
   const dx = (heightAt(x + step, z) - heightAt(x - step, z)) / (2 * step)
   const dz = (heightAt(x, z + step) - heightAt(x, z - step)) / (2 * step)
   return Math.hypot(dx, dz)
+}
+
+/** Metres between the drawn ground mesh's vertices (world.ts builds the mesh from heightAt at this spacing). */
+export const GROUND_CELL = 2
+
+/**
+ * Height of the ground as it is drawn: the mesh's flat triangles between the heightAt samples, which
+ * can sit a few centimetres off heightAt itself. Things laid flat on the ground (footprints, twigs)
+ * use this so they neither float nor sink under it. Matches three.js PlaneGeometry's triangle split.
+ */
+export function surfaceAt(x: number, z: number): number {
+  const gx = (x + WORLD_HALF) / GROUND_CELL
+  const gz = (z + WORLD_HALF) / GROUND_CELL
+  const ix = Math.floor(gx)
+  const iz = Math.floor(gz)
+  const fx = gx - ix
+  const fz = gz - iz
+  const x0 = -WORLD_HALF + ix * GROUND_CELL
+  const z0 = -WORLD_HALF + iz * GROUND_CELL
+  const x1 = x0 + GROUND_CELL
+  const z1 = z0 + GROUND_CELL
+  const hb = heightAt(x0, z1)
+  const hd = heightAt(x1, z0)
+  if (fx + fz <= 1) {
+    const ha = heightAt(x0, z0)
+    return ha + (hd - ha) * fx + (hb - ha) * fz
+  }
+  const hc = heightAt(x1, z1)
+  return hc + (hb - hc) * (1 - fx) + (hd - hc) * (1 - fz)
 }

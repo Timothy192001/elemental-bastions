@@ -66,6 +66,8 @@ import {
   type MoveIntent,
   type MoveState,
 } from './move.ts'
+import { GroundMarks } from './ground-marks.ts'
+import { TRACKS, makeTrackState, stepTracks, type Mark, type TrackState } from './tracks.ts'
 import { makeMotion, type MotionPose } from './rig.ts'
 import { makeCaptainState } from './captain.ts'
 import { CAMERA, cameraFloor, makeCamFeel, stepCamFeel } from './camera.ts'
@@ -355,6 +357,10 @@ export class Game {
   private camera: THREE.PerspectiveCamera
   private world!: World
   private treadK = 0
+  // Footprints and drag marks (MASTER_PLAN 3.4)
+  private marks!: GroundMarks
+  private tracks = new WeakMap<Fighter, TrackState>()
+  private readonly newMarks: Mark[] = []
   private input: Input
   private audio = new AudioBus()
   private music = new MusicBus(() => this.audio.getContext())
@@ -629,6 +635,7 @@ export class Game {
     this.applyTimeOfDay(DEFAULT_TIME)
 
     this.world = buildWorld(this.scene)
+    this.marks = new GroundMarks(this.scene)
     this.slash = new THREE.Mesh(
       new THREE.TorusGeometry(1.05, 0.05, 4, 14, 1.4),
       new THREE.MeshBasicMaterial({
@@ -832,6 +839,8 @@ export class Game {
     }
 
     this.world.update(time, this.camera.position)
+    // marks age with the match clock (stops in hit-stop and menus)
+    this.updateTracks(this.matchTime)
     this.sky.position.x = this.camera.position.x
     this.sky.position.z = this.camera.position.z
     this.skyUniforms.uTime.value = time
@@ -975,6 +984,8 @@ export class Game {
     saveMatchSetup(this.setup)
     this.mode = getMode(this.setup.mode)
     this.clearDynamics()
+    this.marks.clear()
+    this.tracks = new WeakMap()
     this.resetCores()
     this.ensureStarters()
     this.view = freshView(this.mode, this.setup, id)
@@ -1964,6 +1975,32 @@ export class Game {
       this.scene.add(mesh)
       this.pillars.push({ mesh, t: 0, h: Math.max(1.2, f.mv.y + 0.9) })
     }
+  }
+
+  /** Footprints while walking and drag marks while sliding, for fighters near the camera (MASTER_PLAN 3.4). */
+  private updateTracks(time: number): void {
+    this.marks.update(time)
+    const cam = this.camera.position
+    const near2 = TRACKS.near * TRACKS.near
+    for (const f of this.fighters) {
+      if (!f.alive) continue
+      const dx = f.x - cam.x
+      const dz = f.z - cam.z
+      if (dx * dx + dz * dz > near2) {
+        this.tracks.delete(f)
+        continue
+      }
+      let s = this.tracks.get(f)
+      if (!s) {
+        s = makeTrackState()
+        this.tracks.set(f, s)
+      }
+      const grounded = f.mv.y < 0.05 && !f.mv.flying
+      const skidding = isDodging(f.mv) || Math.hypot(f.kx, f.kz) > 2.5
+      stepTracks(s, f.x, f.z, grounded, skidding, this.newMarks)
+    }
+    for (const m of this.newMarks) this.marks.add(m, time)
+    this.newMarks.length = 0
   }
 
   private updateFlightFx(p: Fighter | undefined, dt: number): void {
@@ -3662,6 +3699,10 @@ export class Game {
             from: new THREE.Vector3(from[0], from[1] + heightAt(from[0], from[2]), from[2]),
             to: new THREE.Vector3(to[0], to[1] + heightAt(to[0], to[2]), to[2]),
           }
+        },
+        /** Footprints / drag marks laid since the match began (MASTER_PLAN 3.4). */
+        groundMarks() {
+          return self.marks.laid
         },
         nearestFoe() {
           const p = self.player()

@@ -10,7 +10,7 @@ import {
 } from './elements.ts'
 import type { ConcreteTier } from './perf.ts'
 import { buildNature, detailGround, useScannedRock } from './nature.ts'
-import { HAZARDS as TERRAIN_HAZARDS, LAGOON, heightAt, ridgeColliders, RIDGES } from './terrain.ts'
+import { GROUND_CELL, HAZARDS as TERRAIN_HAZARDS, LAGOON, heightAt, ridgeColliders, RIDGES } from './terrain.ts'
 import { distToSegment } from './sim.ts'
 
 export interface Hazard {
@@ -960,7 +960,7 @@ export function buildWorld(scene: THREE.Scene): World {
 
   const before = new Set(scene.children)
   // The ground follows terrain.ts: about 2 m between vertices, shaped by heightAt.
-  const segs = Math.round(WORLD_HALF)
+  const segs = Math.round((WORLD_HALF * 2) / GROUND_CELL)
   const groundGeo = new THREE.PlaneGeometry(WORLD_HALF * 2, WORLD_HALF * 2, segs, segs)
   const gp = groundGeo.getAttribute('position') as THREE.BufferAttribute
   for (let i = 0; i < gp.count; i++) {
