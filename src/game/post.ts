@@ -14,6 +14,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
+import { HEAT, HeatHazeShader } from './surfaces.ts'
 import type { ConcreteTier } from './perf.ts'
 import { SunShaftShader } from './atmosphere.ts'
 
@@ -105,6 +106,8 @@ export class PostFX {
   private tier: ConcreteTier = 'low'
   // sun shafts: one pass per pipeline, all fed the same sun position
   private shafts: ShaderPass[] = []
+  private hazes: ShaderPass[] = []
+  private heatP = new THREE.Vector3()
   private sunNdc = new THREE.Vector3()
   private w = 1
   private h = 1
@@ -145,6 +148,10 @@ export class PostFX {
       ao.blendIntensity = POST.aoStrength
       c.addPass(ao)
     }
+    // heat shimmer over the lava pools (MASTER_PLAN 3.6)
+    const haze = new ShaderPass(HeatHazeShader)
+    this.hazes.push(haze)
+    c.addPass(haze)
     // sun shafts through the trees (linear image, before bloom and tone mapping)
     const shafts = new ShaderPass(SunShaftShader)
     if (tier === 'medium') shafts.material.defines = { SAMPLES: 16 }
@@ -180,6 +187,34 @@ export class PostFX {
       s.uniforms.uOn.value = on
       s.uniforms.uTint.value.set(tint.r, tint.g, tint.b)
       s.uniforms.uAspect.value = this.w / Math.max(1, this.h)
+    }
+  }
+
+  /** The lava pools (world middle and radius): a column of shimmer above each one near the camera. */
+  setHeat(pools: { x: number; y: number; z: number; r: number }[], time: number): void {
+    if (!this.composer) return
+    const cam = this.camera
+    for (const s of this.hazes) {
+      s.uniforms.uTime.value = time
+      for (let i = 0; i < HEAT.pools; i++) {
+        const on = s.uniforms.uOn.value as number[]
+        const h = pools[i]
+        on[i] = 0
+        if (!h) continue
+        const dist = cam.position.distanceTo(this.heatP.set(h.x, h.y, h.z))
+        if (dist > HEAT.far) continue
+        const base = this.heatP.set(h.x, h.y, h.z).project(cam)
+        if (base.z > 1 || base.z < -1) continue
+        const bx = base.x
+        const by = base.y
+        const top = this.heatP.set(h.x, h.y + HEAT.height, h.z).project(cam)
+        // half width: the pool's radius seen from here, in screen units (0..1)
+        const side = this.heatP.set(h.x, h.y, h.z).addScaledVector(new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0), h.r).project(cam)
+        const hw = Math.abs(side.x - bx) * 0.5
+        if (Math.abs(bx) - hw * 2 > 1 || by > 1.2 || top.y < -1.2) continue
+        ;(s.uniforms.uHeat.value as THREE.Vector4[])[i].set(bx * 0.5 + 0.5, by * 0.5 + 0.5, top.y * 0.5 + 0.5, hw)
+        on[i] = 1 - Math.max(0, (dist - HEAT.far * 0.6) / (HEAT.far * 0.4))
+      }
     }
   }
 

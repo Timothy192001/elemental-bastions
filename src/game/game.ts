@@ -68,6 +68,7 @@ import {
 } from './move.ts'
 import { GroundMarks } from './ground-marks.ts'
 import { TRACKS, makeTrackState, stepTracks, type Mark, type TrackState } from './tracks.ts'
+import { RIPPLES, makeWade, stepWade, type WadeState } from './ripples.ts'
 import { makeMotion, type MotionPose } from './rig.ts'
 import { makeCaptainState } from './captain.ts'
 import { CAMERA, cameraFloor, makeCamFeel, stepCamFeel } from './camera.ts'
@@ -360,6 +361,8 @@ export class Game {
   // Footprints and drag marks (MASTER_PLAN 3.4)
   private marks!: GroundMarks
   private tracks = new WeakMap<Fighter, TrackState>()
+  // lagoon ripples from wading fighters (MASTER_PLAN 3.6)
+  private wades = new WeakMap<Fighter, WadeState>()
   private readonly newMarks: Mark[] = []
   private input: Input
   private audio = new AudioBus()
@@ -857,6 +860,7 @@ export class Game {
     this.combat.update(raw)
     this.updateRadar()
     this.post.setSun(this.sunDir, this.sun.color)
+    this.post.setHeat(this.world.heat, time)
     this.post.render()
     this.perf.frame(elapsed)
   }
@@ -986,6 +990,7 @@ export class Game {
     this.clearDynamics()
     this.marks.clear()
     this.tracks = new WeakMap()
+    this.wades = new WeakMap()
     this.resetCores()
     this.ensureStarters()
     this.view = freshView(this.mode, this.setup, id)
@@ -1799,6 +1804,7 @@ export class Game {
   private bendImpact(b: BendShot, x: number, z: number, direct: Fighter | null): void {
     const m = b.move
     this.fx.hit(x, Math.max(heightAt(x, z) + 0.3, b.shot.y), z, ELEMENTS[b.owner.faction].accent)
+    this.world.ripple(x, z, RIPPLES.shot)
     if (m.blast <= 0) return
     this.spawnPulse(x, z, b.owner.faction, 2 + m.blast * 1.5, 0.4)
     for (const other of this.fighters) {
@@ -1998,6 +2004,13 @@ export class Game {
       const grounded = f.mv.y < 0.05 && !f.mv.flying
       const skidding = isDodging(f.mv) || Math.hypot(f.kx, f.kz) > 2.5
       stepTracks(s, f.x, f.z, grounded, skidding, this.newMarks)
+      let w = this.wades.get(f)
+      if (!w) {
+        w = makeWade()
+        this.wades.set(f, w)
+      }
+      const ring = stepWade(w, f.x, f.z, time, grounded && this.world.wetAt(f.x, f.z))
+      if (ring > 0) this.world.ripple(f.x, f.z, ring)
     }
     for (const m of this.newMarks) this.marks.add(m, time)
     this.newMarks.length = 0
@@ -2631,6 +2644,7 @@ export class Game {
     if (blocked) this.audio.block()
     else this.audio.hit()
     this.fx.hit(victim.x, heightAt(victim.x, victim.z) + 1.2, victim.z, ELEMENTS[attacker?.faction ?? victim.faction].accent)
+    if (victim.mv.y < 0.3) this.world.ripple(victim.x, victim.z, RIPPLES.hit)
     if (victim.role === 'player') {
       this.regenWait = STAT.regenDelay
       if (blocked) this.feel.addTrauma(0.12)
@@ -3670,6 +3684,10 @@ export class Game {
           return { scene: self.scene, renderer: self.renderer, camera: self.camera, post: self.post }
         },
         // Test hook: put the player at a map point (landing checks on grass or in the lagoon).
+        // start a lagoon ripple ring (MASTER_PLAN 3.6 pictures)
+        ripple(x: number, z: number, strength = 1) {
+          self.world.ripple(x, z, strength)
+        },
         warp(x: number, z: number) {
           const p = self.player()
           if (!p) return

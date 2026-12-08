@@ -139,7 +139,7 @@ Each step: screenshots from the same 5 camera spots before and after (a wide sho
 - [x] **3.5 The four bases** (done 8 Dec 2026: each base's wall ring in its own stone with props: lava channels, braziers and embers and a forge at Fire; mossy granite, terraces and bamboo at Earth; pale stone, a five-storey pagoda, prayer flags and chimes at Air; wet stone, lanterns reflected in the lagoon and a waterfall at Water. Wall colliders unchanged.)
   > Each bastion reflects its element in its stone, colours and props. **Fire:** dark basalt walls, glowing lava channels, braziers, and banners with embers. **Earth:** massive mossy granite, terraces, and bamboo and pine. **Air:** pale stone on high ground, wind chimes, prayer flags snapping in the wind, and a tall pagoda. **Water:** a moat and lagoon, wet stone, waterfalls, and lanterns reflected in the water. Keep collision and gameplay layouts the same unless Tim approves a change.
 
-- [ ] **3.6 Water, lava and ice surfaces**
+- [x] **3.6 Water, lava and ice surfaces** (done 8 Dec 2026: lagoon with sky reflection, fresnel edge, depth colour, waves, shore foam, caustics and ripple rings; lava with drifting, cracking crust, embers and heat shimmer; ice with frost rim, surface and deep cracks and sharp glints.)
   > Water: reflective with a fresnel edge, depth colour, foam at the shores, ripples from fighters and hits, and refraction where it is shallow. Lava: a dark crust cracking over a glowing core, heat haze above, and drifting embers. Ice: translucent blue with white frost edges, sharp specular highlights, and cracks.
 
 - [ ] **3.7 Weather (optional)**

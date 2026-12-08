@@ -198,7 +198,7 @@ function roof(r: number, h: number, lip = 0.18): THREE.BufferGeometry {
 
 // ---------- particles that rise from points (embers, spray) ----------
 
-function risers(
+export function risers(
   key: string,
   sources: THREE.Vector3[],
   count: number,

@@ -14,6 +14,7 @@ import { GROUND_CELL, HAZARDS as TERRAIN_HAZARDS, LAGOON, heightAt, ridgeCollide
 import { distToSegment } from './sim.ts'
 import { RING, STONE_LOOK, ringBlocks } from './base-plan.ts'
 import { buildBases } from './bases.ts'
+import { buildSurfaces } from './surfaces.ts'
 
 export interface Hazard {
   x: number
@@ -44,6 +45,12 @@ export interface World {
   pressGrass(x: number, z: number, strength: number): void
   /** The player standing in the grass: blades part around them (strength 0..1). */
   treadGrass(x: number, z: number, strength: number): void
+  /** Something touched the lagoon at (x, z): a ripple ring if it is open water (MASTER_PLAN 3.6). */
+  ripple(x: number, z: number, strength: number): void
+  /** True when (x, z) is open lagoon water. */
+  wetAt(x: number, z: number): boolean
+  /** The lava pools, for the heat shimmer pass. */
+  heat: { x: number; y: number; z: number; r: number }[]
   /** Plant and leaf counts for the quality tier (MASTER_PLAN 3.3). */
   setPlantDetail(tier: ConcreteTier): void
 }
@@ -725,52 +732,6 @@ function addInstanced(
   scene.add(mesh)
 }
 
-const LAVA_STOPS = [0xffe27a, 0xff7a1c, 0xc0310d, 0x3b130b]
-
-/** Flat disc in the XY plane (rotate it onto the ground) with a hot core and a dark crust rim in vertex colours. */
-function lavaPoolGeometry(r: number, seed: number): THREE.BufferGeometry {
-  const rings = 4
-  const segs = 20
-  const count = 1 + rings * segs
-  const pos = new Float32Array(count * 3)
-  const col = new Float32Array(count * 3)
-  const stops = LAVA_STOPS.map((h) => new THREE.Color(h))
-  const c = new THREE.Color()
-  const put = (idx: number, x: number, y: number, t: number): void => {
-    pos[idx * 3] = x
-    pos[idx * 3 + 1] = y
-    const tt = clamp01(t + (t > 0 && t < 1 ? (hash2(idx * 3 + seed, idx * 7) - 0.5) * 0.26 : 0))
-    const seg = Math.min(stops.length - 1.001, tt * (stops.length - 1))
-    const s0 = Math.floor(seg)
-    c.copy(stops[s0]).lerp(stops[s0 + 1], seg - s0)
-    col[idx * 3] = c.r
-    col[idx * 3 + 1] = c.g
-    col[idx * 3 + 2] = c.b
-  }
-  put(0, 0, 0, 0)
-  for (let ring = 1; ring <= rings; ring++) {
-    const t = ring / rings
-    for (let s = 0; s < segs; s++) {
-      const a = (s / segs) * Math.PI * 2
-      put(1 + (ring - 1) * segs + s, Math.cos(a) * r * t, Math.sin(a) * r * t, t)
-    }
-  }
-  const idx: number[] = []
-  for (let s = 0; s < segs; s++) idx.push(0, 1 + s, 1 + ((s + 1) % segs))
-  for (let ring = 1; ring < rings; ring++) {
-    const inner = 1 + (ring - 1) * segs
-    const outer = 1 + ring * segs
-    for (let s = 0; s < segs; s++) {
-      const n = (s + 1) % segs
-      idx.push(inner + s, outer + s, outer + n, inner + s, outer + n, inner + n)
-    }
-  }
-  const geo = new THREE.BufferGeometry()
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
-  geo.setAttribute('color', new THREE.BufferAttribute(col, 3))
-  geo.setIndex(idx)
-  return geo
-}
 function makeLabel(text: string, color: string): THREE.Sprite {
   const canvas = document.createElement('canvas')
   canvas.width = 512
@@ -979,8 +940,6 @@ export function buildWorld(scene: THREE.Scene): World {
   // (The old flat boundary ring is gone: the ground now climbs into a rim past the field edge.)
 
   const cores = {} as Record<ElementId, CoreNodes>
-  const waters: THREE.MeshStandardMaterial[] = []
-  const lavas: THREE.MeshBasicMaterial[] = []
   const padTile = padTileTexture()
 
   for (const id of ORDER) {
@@ -1116,30 +1075,8 @@ export function buildWorld(scene: THREE.Scene): World {
     cores[id] = { faction: id, root, crystal, beam, light, fill, rubble, label }
   }
 
-  const waterMat = new THREE.MeshStandardMaterial({
-    color: 0x1a7898,
-    transparent: true,
-    opacity: 0.42,
-    roughness: 0.15,
-    metalness: 0.05,
-    depthWrite: false,
-  })
-  const water = new THREE.Mesh(new THREE.CircleGeometry(LAGOON.r, 28), waterMat)
-  water.rotation.x = -Math.PI / 2
-  water.position.set(LAGOON.x, 0.05, LAGOON.z)
-  scene.add(water)
-  waters.push(waterMat)
-
-  let lavaSeed = 3
-  for (const h of HAZARDS) {
-    if (h.kind !== 'lava') continue
-    const mat = new THREE.MeshBasicMaterial({ vertexColors: true })
-    const pool = new THREE.Mesh(lavaPoolGeometry(h.r, (lavaSeed += 17)), mat)
-    pool.rotation.x = -Math.PI / 2
-    pool.position.set(h.x, 0.06, h.z)
-    scene.add(pool)
-    lavas.push(mat)
-  }
+  // The lagoon, lava pools and ice pools (surfaces.ts).
+  const surfaces = buildSurfaces(scene, LAGOON, { x: LAYOUTS.water.x, z: LAYOUTS.water.z, r: 13 }, HAZARDS)
 
   const rand = mulberry32(11)
   const scatter = (
@@ -1304,16 +1241,20 @@ export function buildWorld(scene: THREE.Scene): World {
     treadGrass(x: number, z: number, strength: number) {
       nature.tread(x, z, strength)
     },
+    ripple(x: number, z: number, strength: number) {
+      surfaces.ripple(x, z, strength)
+    },
+    wetAt(x: number, z: number) {
+      return surfaces.wet(x, z)
+    },
+    heat: surfaces.heat,
     setPlantDetail(tier: ConcreteTier) {
       nature.setDetail(tier)
     },
     update(time: number, cam: { x: number; y: number; z: number }) {
       nature.update(time, cam)
       bases.update(time, cam)
-      for (const mat of waters) mat.opacity = 0.38 + Math.sin(time * 1.4) * 0.05
-      for (let i = 0; i < lavas.length; i++) {
-        lavas[i].color.setScalar(0.82 + Math.sin(time * 3.2 + i * 1.7) * 0.2)
-      }
+      surfaces.update(time)
       for (const crystal of crystals) {
         crystal.rotation.y = time * 0.6
         crystal.position.y = 2.15 + Math.sin(time * 2) * 0.06
