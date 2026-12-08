@@ -112,7 +112,7 @@ Feel: grounded karate — low centre of weight, hips drive every move, feet grip
 - [x] **2.6 Block and parry feel** (done 8 Dec 2026: blocked hits rock the body back and skid the boots 0.23 m; a parry flicks the blade aside with a big white spark burst, a 0.06 s hit-stop and the attacker staggered.)
   > Block: a tight guard with the blade angled, the body squared, and a small skid back on each hit. Parry: a sharp deflection where the blade flicks the enemy weapon aside, a bright spark burst, a 0.06 s hit-stop and the attacker stumbling. Make a perfect parry feel amazing to land.
 
-- [ ] **2.7 Element flight (bend-flight)**
+- [x] **2.7 Element flight (bend-flight)** (done 8 Dec 2026: the body leans into each flight, robes and hair stream back, falling embers and heat shimmer, grass wave and leaves, drops and splashes, crumbling pebbles; props grow in at take-off and fade, sink or fall away at the drop-out.)
   > Make flight look and feel like Avatar bending. **Fire:** jet propulsion from the palms and feet, a roaring flame core, heat haze, embers falling below, and the body tilting forward into the thrust. **Air:** a glider pose with arms wide and robes streaming; the grass below parts in a moving wave and leaves are carried in the wake. **Water:** standing on a spinning water spout, spray around the column, droplets falling and rain-like splashes on the ground below. **Earth:** launched by a stone pillar bursting up, then surfing a floating rock slab with pebbles crumbling off its underside and a dust trail. Add bank turns, a smooth takeoff and a smooth drop-out. Keep the flight meter rules in `move.ts`.
 
 - [ ] **2.8 Camera feel**

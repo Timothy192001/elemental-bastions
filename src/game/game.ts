@@ -62,6 +62,7 @@ import {
   resetMove,
   stepMove,
   stopFlight,
+  type FlightKind,
   type MoveIntent,
   type MoveState,
 } from './move.ts'
@@ -462,6 +463,12 @@ export class Game {
   } | null = null
   private pillars: { mesh: THREE.Mesh; t: number; h: number }[] = []
   private trailAcc = 0
+  // Flight props ease in at take-off and out at the drop-out (MASTER_PLAN 2.7).
+  private flyK = 0
+  private flyLast: FlightKind = 'jet'
+  private spoutTop = 0
+  private grassT = 0
+  private slabFall: { x: number; y: number; z: number; vy: number; yaw: number; roll: number } | null = null
   private bendMats = new Map<string, THREE.Material>()
   private idleIntent: MoveIntent = { wantX: 0, wantZ: 0, jump: false, dodge: false, faceX: 0, faceZ: 1 }
 
@@ -1904,20 +1911,27 @@ export class Game {
     }
     if (!p || !p.figure.anim) return
     const props = this.ensureFlyProps(p)
-    const kind = p.alive && p.mv.flying ? FLIGHT[p.faction].kind : ''
+    const flying = p.alive && p.mv.flying
+    if (flying) this.flyLast = FLIGHT[p.faction].kind
+    // take-off eases the props in fast; the drop-out lets them go a little slower
+    if (dt > 0) this.flyK += ((flying ? 1 : 0) - this.flyK) * (1 - Math.exp(-(flying ? 9 : 2.5) * dt))
+    const k = this.flyK > 0.02 ? this.flyK : 0
+    const kind = k > 0 ? this.flyLast : ''
     const g = heightAt(p.x, p.z)
     const footY = g + p.mv.y
     const t = performance.now() / 1000
     for (const fl of props.flames) fl.visible = kind === 'jet'
     props.spout.visible = kind === 'spout'
-    props.slab.visible = kind === 'surf'
+    this.updateSlabFall(props.slab, dt)
+    if (!this.slabFall) props.slab.visible = kind === 'surf' && flying
     if (!kind || dt <= 0) return
-    this.trailAcc += dt * TRAIL_RATE
+    this.trailAcc += dt * TRAIL_RATE * k
     const n = Math.floor(this.trailAcc)
     this.trailAcc -= n
     const vx = p.mv.vx
     const vz = p.mv.vz
     const tmp = new THREE.Vector3()
+    const chance = (perSec: number) => Math.random() < perSec * dt * k
     if (kind === 'jet') {
       // Thrust goes down and back: flames point that way from each hand and foot.
       const dir = new THREE.Vector3(-vx * 0.06, -1, -vz * 0.06).normalize()
@@ -1928,34 +1942,91 @@ export class Game {
         fl.position.copy(tmp)
         fl.quaternion.copy(q)
         const flick = 0.8 + 0.35 * Math.sin(t * 40 + i * 1.7) + Math.random() * 0.15
-        fl.scale.set(1, flick * (i >= 2 ? 1.25 : 0.95), 1)
-        for (let k = 0; k < n; k++) if (Math.random() < 0.45) this.fx.trail('fire', tmp.x, tmp.y, tmp.z, dir.x * 7 + vx * 0.3, dir.y * 7, dir.z * 7 + vz * 0.3)
+        fl.scale.set(k, k * flick * (i >= 2 ? 1.25 : 0.95), k)
+        for (let j = 0; j < n; j++) if (Math.random() < 0.45) this.fx.trail('fire', tmp.x, tmp.y, tmp.z, dir.x * 7 + vx * 0.3, dir.y * 7, dir.z * 7 + vz * 0.3)
+        // embers dropping away below, and a heat shimmer behind the feet
+        if (chance(i >= 2 ? 14 : 6)) this.fx.ember(tmp.x + dir.x * 0.6, tmp.y + dir.y * 0.6, tmp.z + dir.z * 0.6, g, vx * 0.25, vz * 0.25)
+        if (i >= 2 && chance(9)) this.fx.haze(tmp.x + dir.x * 0.9, tmp.y + dir.y * 0.9, tmp.z + dir.z * 0.9, dir.x * 1.5, dir.y * 1.5 + 0.6, dir.z * 1.5)
       })
     } else if (kind === 'glide') {
       // Wind pours off the hands like wingtips, and a swirl wraps the body.
       props.bones.slice(0, 2).forEach((b) => {
         b.getWorldPosition(tmp)
-        for (let k = 0; k < n; k++) if (Math.random() < 0.6) this.fx.trail('air', tmp.x, tmp.y, tmp.z, -vx * 0.4, 0, -vz * 0.4)
+        for (let j = 0; j < n; j++) if (Math.random() < 0.6) this.fx.trail('air', tmp.x, tmp.y, tmp.z, -vx * 0.4, 0, -vz * 0.4)
       })
-      if (Math.random() < 0.5) this.fx.trail('air', p.x, footY + 0.6, p.z, -vx * 0.2, 0.4, -vz * 0.2)
+      if (Math.random() < 0.5 * k) this.fx.trail('air', p.x, footY + 0.6, p.z, -vx * 0.2, 0.4, -vz * 0.2)
+      // Low over the ground the grass parts in a wave under you and leaves are carried in the wake.
+      const low = clamp(1 - p.mv.y / 5, 0, 1) * k * clamp(Math.hypot(vx, vz) / 6, 0.3, 1)
+      this.grassT -= dt
+      if (low > 0.05 && this.grassT <= 0) {
+        this.grassT = 0.1
+        this.world.pressGrass(p.x, p.z, low)
+      }
+      if (low > 0.05 && chance(26 * low)) {
+        const a = Math.random() * Math.PI * 2
+        const r = 0.6 + Math.random() * 1.4
+        this.fx.leaf(p.x + Math.cos(a) * r - vx * 0.08, g + 0.15, p.z + Math.sin(a) * r - vz * 0.08, vx * 0.45, 1.6 + Math.random() * 2, vz * 0.45)
+      }
     } else if (kind === 'spout') {
-      const h = Math.max(0.05, p.mv.y + 0.1)
+      // The column grows up from the ground at take-off and falls back into it at the drop-out.
+      if (flying) this.spoutTop = Math.max(0.05, p.mv.y + 0.1)
+      const h = Math.max(0.05, this.spoutTop * k)
       const sp = props.spout
       sp.position.set(p.x, g - 0.1, p.z)
       const pulse = 1 + 0.08 * Math.sin(t * 9)
-      sp.scale.set(pulse, h, pulse)
+      sp.scale.set(pulse * (0.6 + 0.4 * k), h, pulse * (0.6 + 0.4 * k))
       sp.rotation.y = t * 4
-      for (let k = 0; k < n; k++) {
+      const topY = g - 0.1 + h
+      for (let j = 0; j < n; j++) {
         const a = Math.random() * Math.PI * 2
-        // Spray off the top under the feet, and a churning splash at the base.
-        this.fx.trail('water', p.x + Math.cos(a) * 0.45, footY, p.z + Math.sin(a) * 0.45, Math.cos(a) * 2.2, 2.5, Math.sin(a) * 2.2)
+        // Spray off the top, and a churning splash at the base.
+        if (flying) this.fx.trail('water', p.x + Math.cos(a) * 0.45, footY, p.z + Math.sin(a) * 0.45, Math.cos(a) * 2.2, 2.5, Math.sin(a) * 2.2)
         if (Math.random() < 0.5) this.fx.trail('water', p.x + Math.cos(a) * 0.9, g + 0.1, p.z + Math.sin(a) * 0.9, Math.cos(a) * 3, 3.5, Math.sin(a) * 3)
+      }
+      // Drops fall from the top of the column and off the rider, and patter on the ground around it.
+      if (chance(30)) {
+        const a = Math.random() * Math.PI * 2
+        this.fx.drop(p.x + Math.cos(a) * 0.5, topY, p.z + Math.sin(a) * 0.5, g, Math.cos(a) * 1.6 + vx * 0.3, Math.sin(a) * 1.6 + vz * 0.3)
+      }
+      if (flying && chance(10)) this.fx.drop(p.x + (Math.random() - 0.5) * 0.5, footY + 0.6 + Math.random() * 0.8, p.z + (Math.random() - 0.5) * 0.5, g, vx * 0.6, vz * 0.6)
+      if (chance(flying ? 18 : 40)) {
+        const a = Math.random() * Math.PI * 2
+        const r = 0.8 + Math.random() * 1.8
+        this.fx.splash(p.x + Math.cos(a) * r, p.z + Math.sin(a) * r, heightAt(p.x + Math.cos(a) * r, p.z + Math.sin(a) * r))
       }
     } else if (kind === 'surf') {
       const sl = props.slab
-      sl.position.set(p.x, footY - 0.17, p.z)
-      sl.rotation.set(Math.sin(t * 5) * 0.04, p.yaw, bankRock(p.bank))
-      for (let k = 0; k < n; k++) if (Math.random() < 0.5) this.fx.trail('earth', p.x - Math.sin(p.yaw) * 0.9, footY - 0.3, p.z - Math.cos(p.yaw) * 0.9, -vx * 0.2, 0.3, -vz * 0.2)
+      if (flying) {
+        // the slab rises into place under the feet at take-off
+        sl.position.set(p.x, footY - 0.17 - 0.5 * (1 - k), p.z)
+        sl.rotation.set(Math.sin(t * 5) * 0.04, p.yaw, bankRock(p.bank))
+        sl.scale.set(0.75 * (0.4 + 0.6 * k), 0.28 * (0.4 + 0.6 * k), 1.35 * (0.4 + 0.6 * k))
+        for (let j = 0; j < n; j++) if (Math.random() < 0.5) this.fx.trail('earth', p.x - Math.sin(p.yaw) * 0.9, footY - 0.3, p.z - Math.cos(p.yaw) * 0.9, -vx * 0.2, 0.3, -vz * 0.2)
+        // pebbles crumble off its underside
+        if (chance(16)) this.fx.pebble(p.x + (Math.random() - 0.5) * 0.9, footY - 0.35, p.z + (Math.random() - 0.5) * 0.9, g, vx * 0.5, vz * 0.5)
+      } else if (!this.slabFall && sl.visible) {
+        // drop-out: the slab falls away under you and breaks up when it hits the ground
+        this.slabFall = { x: sl.position.x, y: sl.position.y, z: sl.position.z, vy: Math.min(0, p.mv.vy), yaw: sl.rotation.y, roll: sl.rotation.z }
+      }
+    }
+  }
+
+  // The earth slab after a rock ride ends: falls, tumbles a little, then crumbles on the ground.
+  private updateSlabFall(sl: THREE.Mesh, dt: number): void {
+    const f = this.slabFall
+    if (!f || dt <= 0) return
+    f.vy -= 20 * dt
+    f.y += f.vy * dt
+    f.roll += dt * 1.2
+    sl.visible = true
+    sl.position.set(f.x, f.y, f.z)
+    sl.rotation.set(f.roll * 0.4, f.yaw, f.roll)
+    const g = heightAt(f.x, f.z)
+    if (f.y <= g + 0.1) {
+      this.fx.crumble(f.x, g + 0.2, f.z, g)
+      this.world.pressGrass(f.x, f.z, 0.5)
+      sl.visible = false
+      this.slabFall = null
     }
   }
 

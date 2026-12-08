@@ -291,8 +291,8 @@ export interface Nature {
   press(x: number, z: number, strength: number): void
 }
 
-// Grass pushes (MASTER_PLAN 2.4): the last few landings, each x, z, start time, strength.
-const PUSHES = 4
+// Grass pushes (MASTER_PLAN 2.4, 2.7): the last few landings and the glider wake, each x, z, start time, strength.
+const PUSHES = 8
 
 export function buildNature(scene: THREE.Scene): Nature {
   const rand = mulberry32(90210)

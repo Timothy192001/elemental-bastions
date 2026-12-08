@@ -2,7 +2,7 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Where I stopped (8 Dec 2026, cloud session):** MASTER_PLAN Phase 1 and steps 2.1-2.6 are done and pushed. **Next: step 2.7 (element flight / bend-flight).** Notes: `lab.drive` and `lab.holder` in `tools/hand-lab/` move and lift the captain like the game; the scratchpad script approach (step `move.ts` inside the page with `import("/src/game/move.ts")`, or `fx.ts` for effects) works for any movement or effect check. Phase 1 Mac leftovers are in each step entry below. My render scripts are in the session scratchpad, not the repo. Tim: say **"continue the master plan"** to carry on.
+> **Where I stopped (8 Dec 2026, cloud session):** MASTER_PLAN Phase 1 and steps 2.1-2.7 are done and pushed. **Next: step 2.8 (camera feel).** Notes: `lab.drive` and `lab.holder` in `tools/hand-lab/` move and lift the captain like the game; the scratchpad script approach (step `move.ts` inside the page with `import("/src/game/move.ts")`, or `fx.ts` for effects) works for any movement or effect check. Phase 1 Mac leftovers are in each step entry below. My render scripts are in the session scratchpad, not the repo. Tim: say **"continue the master plan"** to carry on.
 
 ## Current live state
 
@@ -15,6 +15,19 @@ This repo is a clean baseline of the source that is live on Netlify, plus the ne
 The game today is still “break the three rival cores.” The work from here is to grow it toward a Battlefront (2004)-style single-player game **on one map**.
 
 ## Progress log (newest first)
+
+- **2026-12-08 — Master plan 2.7: element flight (bend-flight).** Pictures: `docs/master-plan/2.7-element-flight.jpg` (for each element a "before" row and an "after" row: four frames flying sideways past the camera, then four after letting go of Jump).
+  - **What changed, in plain words:**
+    - **The body leans into the flight:** the faster you fly, the further forward you tilt. Fire leans into its jets (65° from upright, was 33°), Air lies flat like a glider (91°, was 67°), the water-spout rider and the rock surfer lean a little. A hard climb stands you up a bit. It eases in at take-off and out at the drop-out, so it never snaps.
+    - **Robes and hair stream back:** while flying, the waist guards, shoulder guards and hair tail trail back in the airflow with a fast flutter (for example the Air captain's hair swings 71° back, was 10°). On the ground they hang as before.
+    - **Fire:** embers drop away below the jets, and a faint warm shimmer follows the feet (a cheap stand-in for heat haze; real screen warping would cost too much on phones). The flames grow in at take-off and shrink away when you stop.
+    - **Air:** flying low (under 5 m) the grass parts in a wave under you and autumn leaves are lifted into your wake. The grass now remembers 8 pushes instead of 4 so the wave is smooth.
+    - **Water:** the column grows up out of the ground at take-off and sinks back into it when you let go. Drops fall from the top of the column and off the rider, with small rain-like splashes on the ground around it.
+    - **Earth:** the slab rises into place under your feet, pebbles crumble off its underside as you go, and when the ride ends the slab drops away and breaks up in a burst of chips and dust.
+    - **Effects:** the particle pool grew from 400 to 640 so the flight effects do not steal from fights. Falling drops and chips now land on the real ground height (before, on hills they fell through to height 0).
+  - **Numbers:** animator bench 1.40 ms per frame for 12 captains (was 1.37-1.43); game sim 170 ms per 10 s (earlier runs 122-144; this varies run to run, and none of the new code runs unless you fly); no errors. The flight meter rules in `move.ts` are unchanged.
+  - **How:** `captain.ts`: `FLY_TILT` and the tilt in `applySpin` (turns the root about the hips with the double-jump spin); `airflow` gives `HangSpring.update` the air going past, which swings each hanging part toward it. `game.ts` `updateFlightFx`: `flyK` eases the props in and out; `updateSlabFall` drops and breaks the slab. `fx.ts`: `ember`, `haze`, `drop`, `splash`, `pebble`, `leaf`, `crumble`, and a per-particle `floor`.
+  - **Check on the Mac:** fly each element low over the grass. If the Fire lean feels too much, lower `FLY_TILT.jet` in `captain.ts`. The Earth flight still uses the old running-crouch clip, so it reads less like surfing than the others; a proper surf pose would need a new animation.
 
 - **2026-12-08 — Master plan 2.6: block and parry feel.** Pictures: `docs/master-plan/2.6-block-parry.jpg` (rows: a blocked hit before / after, then a parry before / after; frames 1/30 s apart, fixed camera).
   - **What changed, in plain words:**

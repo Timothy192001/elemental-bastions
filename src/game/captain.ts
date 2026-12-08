@@ -118,6 +118,14 @@ const KATA_HIT: Record<string, number> = {
   Kata_FlyKick: 0.12,
   Kata_StompPunch: 0.55,
 }
+// Bend-flight body (MASTER_PLAN 2.7): how far the body pitches forward into the flight at full
+// speed (radians), and how much the hanging armour, hair and robes stream back in the airflow.
+export const FLY_TILT: Record<FlightKind, number> = { jet: 0.55, glide: 0.42, spout: 0.12, surf: 0.2 }
+const FLY_TILT_SPEED = 10 // m/s at which the tilt is full
+const FLY_EASE_IN = 5 // per second: how fast the flight body comes in ...
+const FLY_EASE_OUT = 3 // ... and goes when the flight ends (a smooth drop-out)
+const STREAM_PER_MS = 0.075 // radians of trailing per m/s of airflow ...
+const STREAM_MAX = 1.05 // ... up to this
 const FLY_CLIP: Record<FlightKind, string> = {
   jet: 'Kata_Fly_Jet_Loop',
   glide: 'Kata_Fly_Glide_Loop',
@@ -296,6 +304,10 @@ export class CaptainAnimator {
   private armT = -1 // seconds since push-off (arms swing up), -1 = none
   private spinT = -1 // seconds into a double jump's flip or twist, -1 = none
   private spinStyle: 'flip' | 'twist' = 'flip'
+  private flyW = 0 // 0..1: eased in when a flight starts, out when it ends
+  private flyTilt = 0 // current forward pitch from flying (radians)
+  private flyKind: FlightKind = 'jet'
+  private air = new THREE.Vector3() // airflow past the body in the world (m/s), for the hanging parts
   private spun = false // the flip / twist turned the root last frame (undone at the start of the next)
   private rootQ0 = new THREE.Quaternion()
   private rootP0 = new THREE.Vector3()
@@ -604,7 +616,8 @@ export class CaptainAnimator {
     this.poseHands(dt, s)
     if (this.hang.length > 0) {
       this.root.updateMatrixWorld(true)
-      for (const sp of this.hang) sp.update(dt)
+      this.airflow(s)
+      for (const sp of this.hang) sp.update(dt, this.air)
     }
     this.glowEmblem(dt, s)
     if (this.face) {
@@ -831,18 +844,36 @@ export class CaptainAnimator {
   // The double jump's flip or twist turns the whole model about the hips.
   private applySpin(dt: number, s: CaptainState): void {
     this.spinAngle = 0
-    if (this.spinT < 0) return
-    // a late double jump that lands mid-turn finishes the turn quickly instead of snapping upright
-    this.spinT += s.grounded ? dt * 3 : dt
-    const u = Math.min(1, this.spinT / SPIN_TIME)
-    if (u >= 1 || !s.alive) {
-      this.spinT = -1
-      return
+    // bend-flight (2.7): the body pitches forward into the flight, more the faster it goes; eased in
+    // at take-off and out at the drop-out, so it never snaps
+    if (s.flying) this.flyKind = s.flying
+    const flyOn = s.alive && !!s.flying && !s.dodging
+    this.flyW += ((flyOn ? 1 : 0) - this.flyW) * (1 - Math.exp(-(flyOn ? FLY_EASE_IN : FLY_EASE_OUT) * dt))
+    const fast = Math.min(1, s.speed / FLY_TILT_SPEED)
+    // climbing hard (a jet take-off) stands the body up a little; falling out leans it on
+    const want = FLY_TILT[this.flyKind] * fast * (1 - 0.35 * Math.max(0, Math.min(1, s.vy / 6)))
+    this.flyTilt += (want * this.flyW - this.flyTilt) * (1 - Math.exp(-6 * dt))
+    let turn = false
+    _e2q.identity()
+    if (this.spinT >= 0) {
+      // a late double jump that lands mid-turn finishes the turn quickly instead of snapping upright
+      this.spinT += s.grounded ? dt * 3 : dt
+      const u = Math.min(1, this.spinT / SPIN_TIME)
+      if (u >= 1 || !s.alive) this.spinT = -1
+      else {
+        const ang = Math.PI * 2 * u * u * (3 - 2 * u)
+        this.spinAngle = ang
+        // flip: forward about the body's left (+x) axis, head first; twist: about the up axis
+        _e2q.setFromAxisAngle(this.spinStyle === 'flip' ? _a.set(1, 0, 0) : _a.set(0, 1, 0), ang)
+        turn = true
+      }
     }
-    const ang = Math.PI * 2 * u * u * (3 - 2 * u)
-    this.spinAngle = ang
-    // flip: forward about the body's left (+x) axis, head first; twist: about the up axis
-    _e2q.setFromAxisAngle(this.spinStyle === 'flip' ? _a.set(1, 0, 0) : _a.set(0, 1, 0), ang)
+    if (Math.abs(this.flyTilt) > 0.002) {
+      _q.setFromAxisAngle(_a.set(1, 0, 0), this.flyTilt)
+      _e2q.multiply(_q)
+      turn = true
+    }
+    if (!turn) return
     // turn about the hips: new position = pivot + R (old position - pivot), all in the parent's space
     this.rootQ0.copy(this.root.quaternion)
     this.rootP0.copy(this.root.position)
@@ -851,6 +882,19 @@ export class CaptainAnimator {
     const pp = _c.copy(this.pivot).multiply(this.root.scale).applyQuaternion(this.rootQ0).add(p0)
     this.root.position.copy(pp).add(_d.subVectors(p0, pp).applyQuaternion(_e2q))
     this.root.quaternion.premultiply(_e2q)
+  }
+
+  // The air streaming past a flyer: straight back from where the body faces, at its speed, plus the
+  // rush of a climb or a fall. Zero on the ground, so the springs hang as before.
+  private airflow(s: CaptainState): void {
+    if (this.flyW < 0.01) {
+      this.air.set(0, 0, 0)
+      return
+    }
+    const p = this.root.parent ?? this.root
+    const e = p.matrixWorld.elements
+    const fl = Math.hypot(e[8], e[10]) || 1
+    this.air.set((-e[8] / fl) * s.speed, -s.vy, (-e[10] / fl) * s.speed).multiplyScalar(this.flyW)
   }
 
   // Arms swing wider and faster at a sprint: each arm bone is pushed further from its average swing.
@@ -2382,7 +2426,7 @@ class HangSpring {
   }
 
   /** Step the spring. The captain's matrices must be current (one root update before all springs). */
-  update(dt: number): void {
+  update(dt: number, air?: THREE.Vector3): void {
     const parent = this.bone.parent!
     const sp = this.spec
     // target: between hanging from the anchor and moving with the followed part ...
@@ -2402,6 +2446,19 @@ class HangSpring {
       const a = sp.wind * (Math.sin(this.t * 1.7 + this.phase) * 0.7 + Math.sin(this.t * 3.1 + this.phase * 2) * 0.3)
       this.e.setFromAxisAngle(this.v.set(1, 0, 0.4).normalize(), a)
       this.tq2.premultiply(this.e)
+    }
+    // flying (2.7): the airflow swings the part back toward where the air goes, with a fast flutter
+    const al = air ? air.length() : 0
+    if (air && al > 0.5) {
+      const a = Math.min(STREAM_MAX, al * STREAM_PER_MS) * (1 + 0.12 * Math.sin(this.t * 17 + this.phase * 3))
+      // about the axis that turns "hanging down" toward the airflow
+      this.v.set(0, -1, 0).cross(this.v2.copy(air).multiplyScalar(1 / al))
+      const sl = this.v.length()
+      if (sl > 1e-4) {
+        this.e.setFromAxisAngle(this.v.multiplyScalar(1 / sl), a)
+        this.tq2.premultiply(this.e)
+      }
+      if (!sp.wind) this.t += dt
     }
     const target = this.tq2
     if (!this.started) {

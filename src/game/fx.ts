@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { heightAt } from './terrain.ts'
 import type { ElementId } from './elements.ts'
 
-const POOL_SIZE = 400
+const POOL_SIZE = 640
 const DEFAULT_SIZE = 28
 
 const MODE_OFF = 0
@@ -67,6 +67,9 @@ export class FxBus {
   private readonly phase: Float32Array
   private readonly dirX: Float32Array
   private readonly dirZ: Float32Array
+  // Height each particle lands on (drops, chips): the ground under it when it was made.
+  private readonly floor: Float32Array
+  private nextFloor: number | null = null
 
   private readonly scratchColor = new THREE.Color()
   private readonly sizeScratch = new THREE.Vector2()
@@ -88,6 +91,7 @@ export class FxBus {
     this.phase = new Float32Array(POOL_SIZE)
     this.dirX = new Float32Array(POOL_SIZE)
     this.dirZ = new Float32Array(POOL_SIZE)
+    this.floor = new Float32Array(POOL_SIZE)
 
     for (let i = 0; i < POOL_SIZE; i++) {
       this.positions[i * 3 + 1] = -9999
@@ -213,6 +217,7 @@ export class FxBus {
     this.baseSize[idx] = size
     this.mode[idx] = pMode
     this.phase[idx] = phase
+    this.floor[idx] = this.nextFloor ?? this.groundY
     this.dirX[idx] = dirX
     this.dirZ[idx] = dirZ
 
@@ -392,6 +397,78 @@ export class FxBus {
     }
   }
 
+  // ---- Bend-flight extras (MASTER_PLAN 2.7). Positions are world positions; `ground` is the
+  // terrain height under the particle, where drops and chips land. ----
+
+  /** A fire ember dropping away below a jet. */
+  ember(x: number, y: number, z: number, ground: number, vx: number, vz: number): void {
+    this.groundY = 0
+    this.nextFloor = ground
+    this.spawnOne(MODE_FIRE_EMBER, x, y, z, vx, -1.6 - Math.random() * 1.6, vz, 0.7 + Math.random() * 0.5, 5 + Math.random() * 4,
+      Math.random() < 0.4 ? 0xffc060 : 0xff5a14, Math.random() * 6.28)
+    this.nextFloor = null
+  }
+
+  /** Heat haze behind a jet: a large, very dim warm glow that swells and fades (a soft shimmer, not a flame). */
+  haze(x: number, y: number, z: number, vx: number, vy: number, vz: number): void {
+    this.groundY = 0
+    this.spawnOne(MODE_FIRE_FLASH, x, y, z, vx, vy, vz, 0.35 + Math.random() * 0.2, 46 + Math.random() * 24, 0x3a1c08, Math.random() * 6.28)
+  }
+
+  /** A water drop falling from a spout or a flyer; it lands on `ground`. */
+  drop(x: number, y: number, z: number, ground: number, vx: number, vz: number): void {
+    this.groundY = 0
+    this.nextFloor = ground
+    this.spawnOne(MODE_WATER_UP, x, y, z, vx, 0.2 + Math.random() * 0.8, vz, 1.4, 5 + Math.random() * 4, Math.random() < 0.5 ? 0xd8f2ff : 0x6cc4ff, Math.random() * 6.28)
+    this.nextFloor = null
+  }
+
+  /** A small rain-like splash on the ground. */
+  splash(x: number, z: number, ground: number): void {
+    this.groundY = 0
+    this.nextFloor = ground
+    for (let i = 0; i < 4; i++) {
+      const a = Math.random() * Math.PI * 2
+      const out = 0.5 + Math.random() * 0.8
+      this.spawnOne(MODE_WATER_UP, x, ground + 0.05, z, Math.cos(a) * out, 1.2 + Math.random() * 1.4, Math.sin(a) * out, 0.35, 4 + Math.random() * 3, i % 2 ? 0xe8faff : 0x8fd8ff, Math.random() * 6.28)
+    }
+    this.nextFloor = null
+  }
+
+  /** A pebble crumbling off the bottom of a flying rock slab; it bounces on `ground`. */
+  pebble(x: number, y: number, z: number, ground: number, vx: number, vz: number): void {
+    this.groundY = 0
+    this.nextFloor = ground
+    this.spawnOne(MODE_EARTH_CHIP, x, y, z, vx + (Math.random() - 0.5), -0.3 - Math.random(), vz + (Math.random() - 0.5), 0.9 + Math.random() * 0.5, 5 + Math.random() * 4,
+      Math.random() < 0.5 ? 0x6e5a44 : 0x8a7458, Math.random() * 6.28)
+    this.nextFloor = null
+  }
+
+  /** A leaf caught in a glider's wake: tumbles along with the swirl of the air. */
+  leaf(x: number, y: number, z: number, vx: number, vy: number, vz: number): void {
+    this.groundY = 0
+    const l = Math.hypot(vx, vz) || 1
+    const c = [0xb8481c, 0xd88a2a, 0xc9a24e, 0x8a3a18][Math.floor(Math.random() * 4)]
+    this.spawnOne(MODE_AIR_STREAK, x, y, z, vx, vy, vz, 0.8 + Math.random() * 0.5, 7 + Math.random() * 4, c, Math.random() * 6.28, vx / l, vz / l)
+  }
+
+  /** A rock slab breaking up when a rock ride ends: chips and a puff of dust. */
+  crumble(x: number, y: number, z: number, ground: number): void {
+    this.groundY = 0
+    this.nextFloor = ground
+    for (let i = 0; i < 14; i++) {
+      const a = Math.random() * Math.PI * 2
+      const out = 1 + Math.random() * 2.5
+      this.spawnOne(MODE_EARTH_CHIP, x, y, z, Math.cos(a) * out, 1 + Math.random() * 3, Math.sin(a) * out, 0.8 + Math.random() * 0.5, 7 + Math.random() * 6,
+        i % 2 ? 0x6e5a44 : 0x8a7458, Math.random() * 6.28)
+    }
+    for (let i = 0; i < 8; i++) {
+      const a = Math.random() * Math.PI * 2
+      this.spawnOne(MODE_EARTH_DUST, x, y, z, Math.cos(a) * 1.5, 0.4, Math.sin(a) * 1.5, 0.7 + Math.random() * 0.3, 24 + Math.random() * 12, 0x9a8064, Math.random() * 6.28, Math.cos(a), Math.sin(a))
+    }
+    this.nextFloor = null
+  }
+
   /** A parry (MASTER_PLAN 2.6): a bright burst of sparks where the blades meet, a white flash at the
    *  centre and a few slower embers in the element's colour. */
   parry(x: number, y: number, z: number, color: number): void {
@@ -551,8 +628,8 @@ export class FxBus {
         px += this.vx[i] * step
         py += this.vy[i] * step
         pz += this.vz[i] * step
-        if (py < 0.1) {
-          py = 0.1
+        if (py < this.floor[i] + 0.1) {
+          py = this.floor[i] + 0.1
           this.vy[i] = Math.abs(this.vy[i]) * 0.35
           this.vx[i] *= 0.65
           this.vz[i] *= 0.65
@@ -601,8 +678,8 @@ export class FxBus {
         px += this.vx[i] * step
         py += this.vy[i] * step
         pz += this.vz[i] * step
-        if (py <= 0.06) {
-          py = 0.06
+        if (py <= this.floor[i] + 0.06) {
+          py = this.floor[i] + 0.06
           this.vy[i] = 0
           this.vx[i] *= 0.5
           this.vz[i] *= 0.5
@@ -622,8 +699,8 @@ export class FxBus {
         px += this.vx[i] * step
         py += this.vy[i] * step
         pz += this.vz[i] * step
-        if (py < 0.12) {
-          py = 0.12
+        if (py < this.floor[i] + 0.12) {
+          py = this.floor[i] + 0.12
           this.vy[i] = Math.abs(this.vy[i]) * 0.3
           this.vx[i] *= 0.6
           this.vz[i] *= 0.6
