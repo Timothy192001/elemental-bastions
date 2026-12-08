@@ -2,7 +2,7 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Where I stopped (7 Dec 2026, cloud session):** MASTER_PLAN Phase 1 (steps 1.1-1.7) is done and pushed. **Next: Phase 2, step 2.1 (walk, run and sprint).** Phase 1 leftovers for the Mac (Character Forge) are listed in each step's entry below: the biggest are decimated 40k / 15k / 5k captain meshes plus a texture atlas (to meet the triangle and draw-call budgets), hakama trousers, and face / eye textures. Tools: `tools/hand-lab/` (`lab.ground()`, `lab.soles()`, `lab.lod()`, `lab.bench()`); test hooks `__bastions.forceLod`, `perfInfo().captainTris`. My render scripts are in the session scratchpad, not the repo. Tim: say **"continue the master plan"** to carry on.
+> **Where I stopped (8 Dec 2026, cloud session):** MASTER_PLAN Phase 1 and step 2.1 are done and pushed. **Next: step 2.2 (starts, stops and turns).** Notes: the foot locks from 2.1 (`plantFeet`) already keep planted feet still, so starts, stops and pivots can be built on top. `lab.drive` in `tools/hand-lab/` moves the captain like the game. Phase 1 Mac leftovers are in each step's entry below. My render scripts are in the session scratchpad, not the repo. Tim: say **"continue the master plan"** to carry on.
 
 ## Current live state
 
@@ -15,6 +15,18 @@ This repo is a clean baseline of the source that is live on Netlify, plus the ne
 The game today is still “break the three rival cores.” The work from here is to grow it toward a Battlefront (2004)-style single-player game **on one map**.
 
 ## Progress log (newest first)
+
+- **2026-12-08 — Master plan 2.1: walk, run and sprint.** Pictures: `docs/master-plan/2.1-gait-frames.jpg` (walk, run, sprint and a sprinting turn, eight frames 1/30 s apart each, before and after).
+  - **What changed, in plain words:** the feet no longer skate. Before, a planted boot slid over the ground at 1-4 metres per second while running (the animations were played at speeds they were not made for, e.g. the walk clip is really a 0.8 m/s stroll but was used at 1.7). Now:
+    - **Foot lock:** when a boot touches down while moving, the point that touches stays exactly where it landed until the animation lifts it; as the boot rolls from heel to toe the lock passes to the toe, so the boot pivots instead of sliding.
+    - **Stride clock from real numbers:** I measured how fast each clip's planted foot really moves (walk 0.8, jog 5.5, sprint 5.8 m/s) and the stride clock now runs from those, so steps match the speed.
+    - **Lean:** the upper body tips forward when speeding up (back when braking) and into turns, up to about 8 degrees (6 degrees measured in a hard sprinting turn and a standing-start sprint).
+    - **Steady head:** the head follows a smoothed version of its own motion, so it bobs and rolls less than the body.
+    - **Arm pump:** from 6 m/s up, the arms swing up to 35% wider.
+  - **Measured** (average slide of the touching point while on the ground, m/s; before then after): walk 1.4 m/s: 0.85 then 0.00; 3 m/s: 1.35 then 0.53; jog 4.6: 1.65 then 0.00; run 6.5: 1.75 then 0.04; 8.6: 3.30 then 0.00; sprint 11.4: 4.32 then 0.01; sprinting turn: 3.25 then 0.00. Head turning speed while running (degrees/s): 8.6 m/s: 43 then 28; 11.4 m/s: 57 then 32. **One trade-off:** at a slow walk the head moves a bit more than before (8 then 13 deg/s), because the walk clip now plays faster to keep pace.
+  - **Bob:** the clips already rise and fall with each step (hips move about 14 cm in a sprint), so I added none.
+  - **How (`captain.ts`):** `LOCO` has each clip's measured `ground` speed and `GAIT_RATE` limits; `applyLean` (`LEAN_MAX`, `LEAN_BONES`), `pumpArms`, `steadyHead`; foot locks inside `plantFeet` (`FOOT_LOCK_H`, `FOOT_LOCK_REACH`, `soleLowest`). Works for every captain, bots included, because it uses world positions. Dev viewer: `lab.drive` moves and turns the captain over the ground like the game; `lab.dt` sets the step size.
+  - **Numbers:** 12-captain animation bench 1.10 to 1.30 ms per frame (the leg solver now runs for planted feet). Busy fight 10 s simulation 118 ms. Real game: no console errors. tsc, `npm test`, `npm run build` green.
 
 - **2026-12-07 — Master plan 1.7: character levels of detail and phone check.** Pictures: `docs/master-plan/1.7-lod-day.jpg` and `1.7-lod-dusk.jpg` (each level side by side, whole body and close-up face; the close-ups show the coarse levels far nearer than the game ever would).
   - **What changed, in plain words:** every captain now has four versions and the game picks one by distance from the camera. Far captains draw with far fewer triangles. In a busy fight the captains' triangles drop by about two thirds: 1.06 million to 352k on a desktop screen, 998k to 295k on a phone screen.

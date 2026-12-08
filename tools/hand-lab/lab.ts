@@ -50,11 +50,22 @@ const lab = {
     lab.ready = true
   },
   state,
+  /** Animator time step used by `step`. */
+  dt: 1 / 60,
+  /** Drive the captain over the ground in `step` (on), turning at `turn` rad/s. */
+  drive: { on: false, turn: 0 },
   /** Step the animator `seconds` in small steps with the given state changes. */
   step(seconds: number, patch: Partial<typeof state> = {}) {
     Object.assign(state, patch)
-    const dt = 1 / 60
+    const dt = lab.dt
     for (let t = 0; t < seconds; t += dt) {
+      if (lab.drive.on) {
+        // move like the game: the captain travels at its speed along its facing, turning at drive.turn rad/s
+        const r = cap!.root
+        r.rotation.y += lab.drive.turn * dt
+        r.position.x += Math.sin(r.rotation.y) * state.speed * dt
+        r.position.z += Math.cos(r.rotation.y) * state.speed * dt
+      }
       cap!.animator.update(dt, state)
       state.cast = ''
       state.dodged = false

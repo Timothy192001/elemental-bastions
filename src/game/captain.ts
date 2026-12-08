@@ -59,12 +59,23 @@ const CUTS: Record<ElementId, Cut[]> = {
 // Standing still is a karate fighting stance (Kata_Kamae_Loop), if the file has it.
 // phase: where in each loop the left foot is furthest forward (measured from the clips), so walk,
 // jog and sprint can share one stride clock and blend without the legs scissoring.
-const LOCO: { clip: string; speed: number; phase: number }[] = [
-  { clip: 'Kata_Kamae_Loop', speed: 0, phase: 0 },
-  { clip: 'Walk_Loop', speed: 1.7, phase: 0 },
-  { clip: 'Jog_Fwd_Loop', speed: 4.6, phase: 0 },
-  { clip: 'Sprint_Loop', speed: 7.6, phase: 0.875 },
+// `speed`: where each clip has full weight in the blend. `ground`: how fast the planted foot moves back in
+// the clip itself (measured in the hand-lab, MASTER_PLAN 2.1): the stride clock runs at
+// speed / ground, so the feet keep pace with the body. The walk clip is a slow walk (0.8 m/s).
+const LOCO: { clip: string; speed: number; ground: number; phase: number }[] = [
+  { clip: 'Kata_Kamae_Loop', speed: 0, ground: 1, phase: 0 },
+  { clip: 'Walk_Loop', speed: 1.4, ground: 0.8, phase: 0 },
+  { clip: 'Jog_Fwd_Loop', speed: 4.6, ground: 5.5, phase: 0 },
+  { clip: 'Sprint_Loop', speed: 7.6, ground: 5.8, phase: 0.875 },
 ]
+const GAIT_RATE = [0.6, 1.85] // slowest and fastest the clips may play
+const LEAN_MAX = 0.14 // body tilt into acceleration and turns (about 8 degrees)
+const LEAN_BONES: [string, number][] = [
+  ['spine_01', 0.4],
+  ['spine_02', 0.3],
+  ['spine_03', 0.3],
+]
+const ARM_BONES = ['upperarm_l', 'upperarm_r', 'lowerarm_l', 'lowerarm_r']
 
 // Head and upper body turn toward where the player looks; shares of the turn per bone.
 const LOOK_BONES: [string, number][] = [
@@ -83,6 +94,7 @@ const _b = new THREE.Vector3()
 const _c = new THREE.Vector3()
 const _d = new THREE.Vector3()
 const _e = new THREE.Vector3()
+const _e2q = new THREE.Quaternion()
 
 // Karate kata (baked by tools/rigging/kata.py): seconds into each clip where the strike lands, so the
 // clip can be sped up to land exactly when the bend fires. Arm strikes land a little after the hips
@@ -192,6 +204,21 @@ export class CaptainAnimator {
   private look = 0
   private plantW = 0
   private hipDrop = 0
+  // 2.1 locomotion layer: lean, steady head, arm pump, foot locks
+  private leanF = 0
+  private leanS = 0
+  private prevSpeed = -1
+  private prevYaw: number | null = null
+  private accel = 0
+  private turnRate = 0
+  private leanBones: { bone: THREE.Object3D; share: number }[] = []
+  private head: THREE.Object3D | null = null
+  private headSmooth = new THREE.Quaternion()
+  private headInit = false
+  private arms: { bone: THREE.Object3D; mean: THREE.Quaternion }[] = []
+  private armsInit = false
+  private locks = [0, 1].map(() => ({ on: false, w: 0, j: 0, p: new THREE.Vector3() }))
+  private lockTarget = new THREE.Vector3()
   private lookBones: { bone: THREE.Object3D; share: number }[] = []
   // Bones we turn by hand after the animation (look, foot planting). three.js only rewrites a bone when
   // its animated value changes, so in a held pose (the standing stance) our turns would pile up frame
@@ -228,7 +255,21 @@ export class CaptainAnimator {
       const foot = root.getObjectByName(`foot_${side}`)
       if (thigh && calf && foot) this.legs.push({ thigh, calf, foot })
     }
-    for (const bone of [...this.lookBones.map((l) => l.bone), ...this.legs.flatMap((l) => [l.thigh, l.calf, l.foot])]) {
+    for (const [name, share] of LEAN_BONES) {
+      const bone = root.getObjectByName(name)
+      if (bone) this.leanBones.push({ bone, share })
+    }
+    this.head = root.getObjectByName('Head') ?? null
+    for (const name of ARM_BONES) {
+      const bone = root.getObjectByName(name)
+      if (bone) this.arms.push({ bone, mean: new THREE.Quaternion() })
+    }
+    for (const bone of [
+      ...this.lookBones.map((l) => l.bone),
+      ...this.legs.flatMap((l) => [l.thigh, l.calf, l.foot]),
+      ...this.leanBones.map((l) => l.bone),
+      ...this.arms.map((a) => a.bone),
+    ]) {
       if (this.procBones.includes(bone)) continue
       this.procBones.push(bone)
       this.procSaved.push(bone.quaternion.clone())
@@ -391,9 +432,9 @@ export class CaptainAnimator {
       const m0 = Math.max(1, lo)
       const m1 = Math.min(LOCO.length - 1, Math.max(1, lo + 1))
       const uu = lo === 0 ? 1 : u
-      const ref = LOCO[m0].speed * (1 - uu) + LOCO[m1].speed * uu
+      const ref = LOCO[m0].ground * (1 - uu) + LOCO[m1].ground * uu
       const len = a0.getClip().duration * (1 - uu) + a1.getClip().duration * uu
-      const rate = Math.min(1.6, Math.max(0.55, v / ref))
+      const rate = Math.min(GAIT_RATE[1], Math.max(GAIT_RATE[0], v / ref))
       this.gait = (this.gait + (dt * rate) / len) % 1
     }
     const baseW = 1 - this.overW
@@ -410,7 +451,10 @@ export class CaptainAnimator {
     this.procBones.forEach((b, i) => this.procSaved[i].copy(b.quaternion))
     this.procDirty = true
     this.applyLook(dt, s)
+    this.pumpArms(dt, s)
+    this.applyLean(dt, s)
     this.plantFeet(dt, s)
+    this.steadyHead(dt, s)
     this.poseHands(dt, s)
     if (this.hang.length > 0) {
       this.root.updateMatrixWorld(true)
@@ -459,6 +503,81 @@ export class CaptainAnimator {
   }
 
   // Head and upper body turn toward where the player is looking (eased, limited), less during actions.
+  // ---- locomotion layer (MASTER_PLAN 2.1) ----
+
+  // Upper body leans into speeding up (back when braking) and into turns, like a runner: up to about
+  // 8 degrees. Acceleration comes from the speed's change, the turn from the root's facing.
+  private applyLean(dt: number, s: CaptainState): void {
+    if (this.leanBones.length === 0 || dt <= 0) return
+    this.root.getWorldQuaternion(_q)
+    _v.set(0, 0, 1).applyQuaternion(_q)
+    const yaw = Math.atan2(_v.x, _v.z)
+    const rawTurn = this.prevYaw === null ? 0 : Math.atan2(Math.sin(yaw - this.prevYaw), Math.cos(yaw - this.prevYaw)) / dt
+    const rawAcc = this.prevSpeed < 0 ? 0 : (s.speed - this.prevSpeed) / dt
+    this.prevYaw = yaw
+    this.prevSpeed = s.speed
+    // smooth the raw signals (they arrive in steps from the game's own steering)
+    this.turnRate += (Math.max(-8, Math.min(8, rawTurn)) - this.turnRate) * (1 - Math.exp(-8 * dt))
+    this.accel += (Math.max(-40, Math.min(40, rawAcc)) - this.accel) * (1 - Math.exp(-8 * dt))
+    const on = s.alive && s.grounded && !s.dodging && !s.flying ? 1 - this.overW : 0
+    // forward: about 7 degrees at 12 m/s2; braking leans back, less far
+    const f = on * LEAN_MAX * Math.tanh(this.accel / 12) * (this.accel < 0 ? 0.6 : 1)
+    // into the turn: the sideways (centripetal) acceleration is turn rate x speed
+    const side = on * LEAN_MAX * Math.tanh((this.turnRate * s.speed) / 15)
+    this.leanF += (f - this.leanF) * (1 - Math.exp(-6 * dt))
+    this.leanS += (side - this.leanS) * (1 - Math.exp(-6 * dt))
+    if (Math.abs(this.leanF) + Math.abs(this.leanS) < 0.002) return
+    this.root.updateMatrixWorld(true)
+    // body axes in the world: left (+x of a figure facing +z) tips the head forward, forward tips it sideways
+    const left = _a.set(1, 0, 0).applyQuaternion(_q)
+    const fwd = _b.set(0, 0, 1).applyQuaternion(_q)
+    for (const { bone, share } of this.leanBones) {
+      if (!bone.parent) continue
+      bone.parent.getWorldQuaternion(_q2).invert()
+      _c.copy(left).applyQuaternion(_q2)
+      _d.copy(fwd).applyQuaternion(_q2)
+      // turning left (+turn) leans left: about forward by a negative angle
+      bone.quaternion.premultiply(_e2q.setFromAxisAngle(_c, this.leanF * share))
+      bone.quaternion.premultiply(_e2q.setFromAxisAngle(_d, -this.leanS * share))
+      bone.updateMatrixWorld(true)
+    }
+  }
+
+  // Arms swing wider and faster at a sprint: each arm bone is pushed further from its average swing.
+  private pumpArms(dt: number, s: CaptainState): void {
+    if (this.arms.length === 0) return
+    if (!this.armsInit) {
+      for (const a of this.arms) a.mean.copy(a.bone.quaternion)
+      this.armsInit = true
+    }
+    const k = 1 + 0.35 * Math.max(0, Math.min(1, (s.speed - 6) / 3)) * (s.grounded && !s.flying ? 1 - this.overW : 0)
+    for (const a of this.arms) {
+      // the average follows the clip slowly (over about a stride), so a pose change is not amplified
+      a.mean.slerp(a.bone.quaternion, 1 - Math.exp(-3 * dt))
+      if (k > 1.001) a.bone.quaternion.copy(_e2q.copy(a.mean).slerp(a.bone.quaternion, k))
+    }
+  }
+
+  // The head stays steadier than the body: it follows a smoothed copy of its own turning, half way
+  // while moving (the eyes of a runner stay level).
+  private steadyHead(dt: number, s: CaptainState): void {
+    const h = this.head
+    if (!h?.parent) return
+    this.root.updateMatrixWorld(true)
+    h.getWorldQuaternion(_q)
+    if (!this.headInit) {
+      this.headSmooth.copy(_q)
+      this.headInit = true
+    }
+    this.headSmooth.slerp(_q, 1 - Math.exp(-9 * dt))
+    const k = 0.6 * Math.max(0, Math.min(1, s.speed / 1.2)) * (s.alive && s.grounded && !s.flying && !s.dodging ? 1 - this.overW : 0)
+    if (k < 0.01) return
+    _q.slerp(this.headSmooth, k)
+    h.parent.getWorldQuaternion(_q2).invert()
+    h.quaternion.copy(_q2.multiply(_q))
+    h.updateMatrixWorld(true)
+  }
+
   private applyLook(dt: number, s: CaptainState): void {
     const busy = !s.alive || s.dodging || !!s.flying || !!s.cast || this.overKey.startsWith('cast-')
     // A look target behind the body (running toward the camera) sits at +-180 degrees, where its sign
@@ -539,10 +658,38 @@ export class CaptainAnimator {
       // never into the ground; settle onto it from just above
       const h = soleLow(pts, gy)
       const fix = (h < 0 ? -h : h < SOLE_SETTLE ? -h * (1 - h / SOLE_SETTLE) : 0) * this.plantW
-      if (Math.abs(fix) < 0.002) return
+      if (Math.abs(fix) >= 0.002) {
+        l.foot.getWorldPosition(_a)
+        _a.y += Math.max(-0.05, Math.min(0.15, fix))
+        this.legIK(l, _a)
+      }
+      // Foot lock: the point of the boot that touches down while moving stays where it landed until the
+      // clip lifts the boot (or the leg would have to reach too far), so the boot cannot skate. As the
+      // boot rolls from heel to toe, the lock passes to whichever point is now lowest, so it pivots.
+      const lock = this.locks[i]
+      const j = soleLowest(pts, gy, _a)
+      const touching = _a.y - gy(_a.x, _a.z) < FOOT_LOCK_H && s.speed > 0.3 && this.plantW > 0.5
+      if (touching && !lock.on) {
+        lock.on = true
+        lock.j = j
+        lock.p.copy(_a)
+        lock.w = 1 // planted where it is now: full strength at once, nothing jumps
+      }
+      const cur = _c.copy(pts[lock.j].local).applyMatrix4(pts[lock.j].bone.matrixWorld)
+      if (lock.on && (!touching || Math.hypot(cur.x - lock.p.x, cur.z - lock.p.z) > FOOT_LOCK_REACH)) lock.on = false
+      lock.w += ((lock.on ? 1 : 0) - lock.w) * (1 - Math.exp(-(lock.on ? 40 : 22) * dt))
+      if (lock.w < 0.01) return
+      // move the ankle by however far the locked point has drifted (its own vector: legIK uses the scratch ones)
       l.foot.getWorldPosition(_a)
-      _a.y += Math.max(-0.05, Math.min(0.15, fix))
-      this.legIK(l, _a)
+      const t = this.lockTarget.set(_a.x + (lock.p.x - cur.x) * lock.w, _a.y, _a.z + (lock.p.z - cur.z) * lock.w)
+      if (t.distanceToSquared(_a) > 1e-6) this.legIK(l, t)
+      if (lock.on) {
+        const nj = soleLowest(pts, gy, _a)
+        if (nj !== lock.j) {
+          lock.j = nj
+          lock.p.copy(_a)
+        }
+      }
     })
   }
 
@@ -594,6 +741,8 @@ interface SolePoint {
 }
 const _up = new THREE.Vector3(0, 1, 0)
 const SOLE_SETTLE = 0.025 // a boot this close above the ground is settled onto it
+const FOOT_LOCK_H = 0.02 // a moving boot this close to the ground is planted (locked)
+const FOOT_LOCK_REACH = 0.32 // released if the clip's foot gets this far from where it was planted
 
 function smoothstep(a: number, b: number, x: number): number {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)))
@@ -608,6 +757,21 @@ function soleLow(pts: SolePoint[], gy: (x: number, z: number) => number): number
     low = Math.min(low, _v.y - gy(_v.x, _v.z))
   }
   return low
+}
+
+/** Which sole point is lowest above the ground (its index); its world position goes in `out`. */
+function soleLowest(pts: SolePoint[], gy: (x: number, z: number) => number, out: THREE.Vector3): number {
+  let best = 0, low = Infinity
+  for (let i = 0; i < pts.length; i++) {
+    _v.copy(pts[i].local).applyMatrix4(pts[i].bone.matrixWorld)
+    const h = _v.y - gy(_v.x, _v.z)
+    if (h < low) {
+      low = h
+      best = i
+      out.copy(_v)
+    }
+  }
+  return best
 }
 
 /** Six points under each boot (left, right), found once per captain from the sole mesh's bind pose:

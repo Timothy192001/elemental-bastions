@@ -94,7 +94,7 @@ The four captains share the Fire Samurai design, recoloured per element: **Fire*
 
 Feel: grounded karate — low centre of weight, hips drive every move, feet grip the ground, clean stops. In flight: almost flying, Avatar-style bending, with every element moving differently. Each step: record a short clip (GIF or frames) of before and after.
 
-- [ ] **2.1 Walk, run and sprint**
+- [x] **2.1 Walk, run and sprint** (done 8 Dec 2026: foot locks that pivot heel to toe, stride clock from measured clip speeds, lean into acceleration and turns, steadier head, arm pump at sprint; foot slide down from 1-4 m/s to about 0.)
   > Make locomotion smooth and weighty. Blend walk → run → sprint by speed, with no foot sliding (match the step length to the speed). Lean into acceleration and turns (body tilt up to about 8°), let the head stabilise while the body moves, and add a slight bob that matches each footstep. Stride gets longer and arms pump harder at sprint.
 
 - [ ] **2.2 Starts, stops and turns**
