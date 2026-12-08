@@ -69,6 +69,7 @@ import {
 import { makeMotion, type MotionPose } from './rig.ts'
 import { makeCaptainState } from './captain.ts'
 import { CAMERA, cameraFloor, makeCamFeel, stepCamFeel } from './camera.ts'
+import { DEFAULT_TIME, SKIES, sunDirection, type TimeOfDay } from './sky.ts'
 import { LAGOON, heightAt } from './terrain.ts'
 import {
   BENDS,
@@ -296,7 +297,7 @@ const GUARD_SKID = 2.2
 const PARRY_HIT_STOP = 0.06
 
 // With the sky lighting everything (environment map), the flat fill lights are turned down.
-const ENV_LIGHT = { env: 0.75, hemi: 0.5, ambient: 0.06 }
+const ENV_LIGHT = { ambient: 0.06 }
 
 // Turn toward an angle with an eased finish: k = how quickly it closes the gap (1/s), maxRate = rad/s.
 function turnToward(cur: number, target: number, dt: number, k: number, maxRate: number): number {
@@ -419,6 +420,8 @@ export class Game {
   // Closest the camera may zoom (the camClose test hook lowers it for close-up screenshots).
   private camMin = 5.2
   private camFeel = makeCamFeel()
+  // Test hook pinCamera: a fixed camera for before / after screenshots (null = normal camera).
+  private camPin: { from: THREE.Vector3; to: THREE.Vector3 } | null = null
   private camPos = new THREE.Vector3(40, 50, 40)
   private desiredPos = new THREE.Vector3()
   private lookTarget = new THREE.Vector3()
@@ -429,7 +432,14 @@ export class Game {
   private sun!: THREE.DirectionalLight
   private post!: PostFX
   private sky!: THREE.Mesh
-  private skyUniforms!: { uSun: { value: THREE.Vector3 }; uTime: { value: number } }
+  private skyUniforms!: Record<'uSun' | 'uHorizon' | 'uMid' | 'uZenith' | 'uGlow' | 'uCloudLit' | 'uCloudShade', { value: THREE.Vector3 }> &
+    Record<'uTime' | 'uCover' | 'uHaze', { value: number }>
+  private skyMat!: THREE.ShaderMaterial
+  private hemi!: THREE.HemisphereLight
+  private ambient!: THREE.AmbientLight
+  // Time of day (3.1): the current look and the direction toward the sun.
+  private timeOfDay: TimeOfDay = DEFAULT_TIME
+  private sunDir = new THREE.Vector3(34, 62, 16).normalize()
   private slash!: THREE.Mesh
   private wallGhost!: THREE.Group
   private towerGhost!: THREE.Group
@@ -522,22 +532,33 @@ export class Game {
     preloadFigures()
     this.scene.background = new THREE.Color(0xc9d7e4)
     this.scene.fog = new THREE.Fog(0xe4d5b6, 60, 260)
-    this.scene.add(new THREE.HemisphereLight(0xc5d7ea, 0x7a6246, 0.95))
-    this.scene.add(new THREE.AmbientLight(0xfff4e4, 0.22))
+    this.hemi = new THREE.HemisphereLight(0xc5d7ea, 0x7a6246, 0.95)
+    this.scene.add(this.hemi)
+    this.ambient = new THREE.AmbientLight(0xfff4e4, 0.22)
+    this.scene.add(this.ambient)
     this.sun = new THREE.DirectionalLight(0xfff0d4, 3.1)
     this.sun.castShadow = true
     this.sun.shadow.mapSize.set(window.matchMedia('(pointer: coarse)').matches ? 1024 : 2048, 2048)
     this.sun.shadow.camera.near = 1
-    this.sun.shadow.camera.far = 160
-    this.sun.shadow.bias = -0.00035
-    this.sun.shadow.normalBias = 0.04
+    this.sun.shadow.camera.far = 260
+    this.sun.shadow.bias = -0.0004
+    this.sun.shadow.normalBias = 0.06
     this.scene.add(this.sun)
     this.scene.add(this.sun.target)
 
     const coarseSky = window.matchMedia('(pointer: coarse)').matches
+    const v3 = () => ({ value: new THREE.Vector3() })
     this.skyUniforms = {
-      uSun: { value: new THREE.Vector3(34, 62, 16).normalize() },
+      uSun: { value: this.sunDir.clone() },
       uTime: { value: 0 },
+      uHorizon: v3(),
+      uMid: v3(),
+      uZenith: v3(),
+      uGlow: v3(),
+      uCloudLit: v3(),
+      uCloudShade: v3(),
+      uCover: { value: 0.45 },
+      uHaze: { value: 0.25 },
     }
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
@@ -545,12 +566,15 @@ export class Game {
       uniforms: this.skyUniforms,
       defines: { OCT: coarseSky ? 2 : 3 },
       vertexShader: `varying vec3 vP; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vP = position; gl_Position = projectionMatrix * viewMatrix * w; }`,
-      // Colours are authored as display values, then turned linear so three's output step (tone
-      // mapping + sRGB, in the shader or in the post pass) treats the sky like everything else.
+      // Colours come from the time of day (sky.ts) as display values, then are turned linear so
+      // three's output step (tone mapping + sRGB) treats the sky like everything else.
       // ENV: the copy used for reflections also darkens below the horizon (the ground).
       fragmentShader: `
         uniform vec3 uSun;
         uniform float uTime;
+        uniform vec3 uHorizon; uniform vec3 uMid; uniform vec3 uZenith; uniform vec3 uGlow;
+        uniform vec3 uCloudLit; uniform vec3 uCloudShade;
+        uniform float uCover; uniform float uHaze;
         varying vec3 vP;
         float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float noise(vec2 p){
@@ -564,34 +588,42 @@ export class Game {
         }
         void main(){
           vec3 d = normalize(vP);
+          vec3 sunD = normalize(uSun);
           float h = d.y;
-          vec3 horizon = vec3(0.91, 0.84, 0.71);
-          vec3 mid = vec3(0.68, 0.78, 0.88);
-          vec3 zenith = vec3(0.42, 0.60, 0.82);
-          vec3 col = mix(horizon, mid, smoothstep(-0.02, 0.25, h));
-          col = mix(col, zenith, smoothstep(0.2, 0.9, h));
-          float sd = max(dot(d, normalize(uSun)), 0.0);
-          col += vec3(1.0, 0.82, 0.55) * pow(sd, 6.0) * 0.28;
-          col += vec3(1.0, 0.9, 0.7) * pow(sd, 64.0) * 0.5;
-          if (h > 0.03) {
-            vec2 uv = d.xz / (h + 0.22) * 1.6 + vec2(uTime * 0.006, uTime * 0.002);
+          float sd = max(dot(d, sunD), 0.0);
+          // toward the sun the horizon band is warmer and deeper; away from it, cooler
+          float toward = 0.5 + 0.5 * dot(normalize(vec2(d.x, d.z) + 1e-5), normalize(vec2(sunD.x, sunD.z) + 1e-5));
+          vec3 horizon = mix(mix(uHorizon, uMid, 0.35), uHorizon, toward);
+          vec3 col = mix(horizon, uMid, smoothstep(-0.02, 0.28 + 0.12 * toward, h));
+          col = mix(col, uZenith, smoothstep(0.22, 0.95, h));
+          // the glow around a low sun, wide and soft, then the bright halo
+          col += uGlow * pow(sd, 5.0) * 0.32;
+          col += uGlow * pow(sd, 48.0) * 0.6;
+          if (h > 0.02) {
+            vec2 uv = d.xz / (h + 0.22) * 1.5 + vec2(uTime * 0.006, uTime * 0.002);
             float c = fbm(uv);
-            float cover = smoothstep(0.5, 0.78, c) * smoothstep(0.03, 0.2, h);
-            vec3 cloud = mix(vec3(0.78, 0.80, 0.86), vec3(1.0, 0.97, 0.9), clamp(smoothstep(0.45, 0.8, c) * 0.8 + sd * 0.3, 0.0, 1.0));
-            col = mix(col, cloud, cover * 0.75);
+            float lo = mix(0.72, 0.3, uCover);
+            float cover = smoothstep(lo, lo + 0.3, c) * smoothstep(0.02, 0.22, h);
+            // clouds: soft, lit warm on the side facing the sun, cool and grey away from it
+            float lit = clamp(smoothstep(0.4, 0.85, c) * 0.5 + pow(sd, 3.0) * 0.8 + toward * 0.2, 0.0, 1.0);
+            vec3 cloud = mix(uCloudShade, uCloudLit, lit);
+            col = mix(col, cloud, cover * 0.8);
           }
-          col = mix(col, vec3(1.0, 0.97, 0.88), smoothstep(0.9995, 0.9999, sd));
+          // low mist on the horizon
+          col = mix(col, mix(uHorizon, vec3(0.92), 0.4), uHaze * smoothstep(0.16, 0.0, abs(h)));
+          col = mix(col, vec3(1.0, 0.95, 0.85), smoothstep(0.9993, 0.9998, sd));
           #ifdef ENV
-          col = mix(col, vec3(0.36, 0.33, 0.26), smoothstep(0.0, -0.12, h));
+          col = mix(col, uHorizon * vec3(0.4, 0.36, 0.3), smoothstep(0.0, -0.12, h));
           #endif
           gl_FragColor = vec4(pow(col, vec3(2.2)) * 1.12, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
     })
+    this.skyMat = skyMat
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(360, 20, 12), skyMat)
     this.scene.add(this.sky)
-    this.buildSkyEnvironment(skyMat)
+    this.applyTimeOfDay(DEFAULT_TIME)
 
     this.world = buildWorld(this.scene)
     this.slash = new THREE.Mesh(
@@ -797,7 +829,6 @@ export class Game {
     this.sky.position.z = this.camera.position.z
     this.skyUniforms.uTime.value = time
     this.followSun()
-    this.skyUniforms.uSun.value.copy(this.sun.position).sub(this.sun.target.position).normalize()
     this.hurtEl.style.opacity = this.hurtAmp.toFixed(3)
     this.hurtAmp = Math.max(0, this.hurtAmp - raw * 1.5)
     if (this.hintT > 0) {
@@ -813,10 +844,41 @@ export class Game {
     this.perf.frame(elapsed)
   }
 
+  // Time of day (3.1): sky colours, sun, fill light, fog and exposure from one preset (sky.ts),
+  // then the sky-made environment map is rebuilt so armour and water reflect the new sky.
+  private applyTimeOfDay(id: TimeOfDay): void {
+    const look = SKIES[id]
+    this.timeOfDay = id
+    const [dx, dy, dz] = sunDirection(look)
+    this.sunDir.set(dx, dy, dz)
+    this.skyUniforms.uSun.value.copy(this.sunDir)
+    this.skyUniforms.uHorizon.value.fromArray(look.horizon)
+    this.skyUniforms.uMid.value.fromArray(look.mid)
+    this.skyUniforms.uZenith.value.fromArray(look.zenith)
+    this.skyUniforms.uGlow.value.fromArray(look.glow)
+    this.skyUniforms.uCloudLit.value.fromArray(look.cloudLit)
+    this.skyUniforms.uCloudShade.value.fromArray(look.cloudShade)
+    this.skyUniforms.uCover.value = look.cloudCover
+    this.skyUniforms.uHaze.value = look.haze
+    this.sun.color.setHex(look.sunColor)
+    this.sun.intensity = look.sunIntensity
+    this.hemi.color.setHex(look.hemiSky)
+    this.hemi.groundColor.setHex(look.hemiGround)
+    this.hemi.intensity = look.hemiIntensity
+    this.ambient.intensity = ENV_LIGHT.ambient
+    const fog = this.scene.fog as THREE.Fog
+    fog.color.setHex(look.fogColor)
+    fog.near = look.fogNear
+    fog.far = look.fogFar
+    ;(this.scene.background as THREE.Color).setHex(look.fogColor)
+    this.renderer.toneMappingExposure = look.exposure
+    this.buildSkyEnvironment(look.envIntensity)
+  }
+
   // Image-based light from our own sky: armour, steel and water reflect it, and shadowed sides pick
-  // up its soft colour. Built once (the sky barely changes); the plain lights are turned down to match.
-  private buildSkyEnvironment(skyMat: THREE.ShaderMaterial): void {
-    const envMat = skyMat.clone()
+  // up its soft colour. Built when the time of day is set (the sky barely changes otherwise).
+  private buildSkyEnvironment(intensity: number): void {
+    const envMat = this.skyMat.clone()
     envMat.uniforms = this.skyUniforms
     envMat.defines = { ...envMat.defines, ENV: 1 }
     envMat.toneMapped = false
@@ -826,13 +888,10 @@ export class Game {
     const env = pmrem.fromScene(envScene, 0.02, 0.1, 200)
     pmrem.dispose()
     envMat.dispose()
+    const old = this.scene.environment
     this.scene.environment = env.texture
-    this.scene.environmentIntensity = ENV_LIGHT.env
-    this.scene.traverse((o) => {
-      const l = o as THREE.HemisphereLight & THREE.AmbientLight
-      if ((l as THREE.HemisphereLight).isHemisphereLight) l.intensity = ENV_LIGHT.hemi
-      else if ((l as THREE.AmbientLight).isAmbientLight) l.intensity = ENV_LIGHT.ambient
-    })
+    if (old) old.dispose()
+    this.scene.environmentIntensity = intensity
   }
 
   private updateMenuCamera(time: number): void {
@@ -3131,6 +3190,10 @@ export class Game {
     this.camPos.y = Math.max(this.camPos.y, cameraFloor(aim.x, aim.y, aim.z, this.camPos.x, this.camPos.z, heightAt))
     this.camera.position.copy(this.camPos)
     this.camera.lookAt(aim)
+    if (this.camPin) {
+      this.camera.position.copy(this.camPin.from)
+      this.camera.lookAt(this.camPin.to)
+    }
   }
 
   private desiredCamera(): { pos: THREE.Vector3; look: THREE.Vector3 } {
@@ -3359,8 +3422,10 @@ export class Game {
     const focus = wide ? null : this.player()
     const x = focus?.x ?? 0
     const z = focus?.z ?? 0
-    this.sun.position.set(x + 34, 62, z + 16)
-    this.sun.target.position.set(x, heightAt(x, z), z)
+    // the sun sits far along its direction so long, low-sun shadows still fit the shadow box
+    const gy = heightAt(x, z)
+    this.sun.position.set(x + this.sunDir.x * 120, gy + this.sunDir.y * 120, z + this.sunDir.z * 120)
+    this.sun.target.position.set(x, gy, z)
     const cam = this.sun.shadow.camera as THREE.OrthographicCamera
     cam.left = -span
     cam.right = span
@@ -3454,6 +3519,7 @@ export class Game {
     this.feel.intensity = s.shakeIntensity
     this.feel.reduceMotion = s.reduceMotion
     this.reduceMotion = s.reduceMotion
+    if (s.timeOfDay !== this.timeOfDay && this.skyMat) this.applyTimeOfDay(s.timeOfDay)
     this.combat.setEnabled(s.damageNumbers)
     this.syncFpsHud(s.showFps)
   }
@@ -3565,6 +3631,23 @@ export class Game {
           if (typeof pitch === 'number') self.camPitch = pitch
         },
         // Test hook: the nearest living foe of the player (for camera framing checks).
+        // Test hook: switch the time of day ('gold' | 'dawn' | 'dusk') for screenshots.
+        timeOfDay(id: TimeOfDay) {
+          if (SKIES[id]) self.applyTimeOfDay(id)
+          return self.timeOfDay
+        },
+        // Test hook: pin the camera at `from` looking at `to` (heights are above the ground there);
+        // pass null to release it.
+        pinCamera(from: [number, number, number] | null, to?: [number, number, number]) {
+          if (!from || !to) {
+            self.camPin = null
+            return
+          }
+          self.camPin = {
+            from: new THREE.Vector3(from[0], from[1] + heightAt(from[0], from[2]), from[2]),
+            to: new THREE.Vector3(to[0], to[1] + heightAt(to[0], to[2]), to[2]),
+          }
+        },
         nearestFoe() {
           const p = self.player()
           const f = p ? self.nearestFighterNear(p.faction, p.x, p.z, 400) : null

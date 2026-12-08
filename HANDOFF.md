@@ -2,7 +2,7 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Where I stopped (8 Dec 2026, cloud session):** MASTER_PLAN Phase 1 and Phase 2 (steps 2.1-2.8) are done and pushed. **Next: Phase 3, step 3.1 (sky, sun and time of day; it has an ASK TIM choice: pick the recommended option and log it).** Notes: `lab.drive` and `lab.holder` in `tools/hand-lab/` move and lift the captain like the game; the scratchpad script approach (step `move.ts` inside the page with `import("/src/game/move.ts")`, or `fx.ts` for effects) works for any movement or effect check. Phase 1 Mac leftovers are in each step entry below. My render scripts are in the session scratchpad, not the repo. Tim: say **"continue the master plan"** to carry on.
+> **Where I stopped (8 Dec 2026, cloud session):** MASTER_PLAN Phase 1 and Phase 2 and step 3.1 are done and pushed. **Next: step 3.2 (atmosphere, fog and colour grading).** For the Phase 3 before / after pictures use `pinCamera` and the five spots in this entry's notes (3.1). Notes: `lab.drive` and `lab.holder` in `tools/hand-lab/` move and lift the captain like the game; the scratchpad script approach (step `move.ts` inside the page with `import("/src/game/move.ts")`, or `fx.ts` for effects) works for any movement or effect check. Phase 1 Mac leftovers are in each step entry below. My render scripts are in the session scratchpad, not the repo. Tim: say **"continue the master plan"** to carry on.
 
 ## Current live state
 
@@ -15,6 +15,17 @@ This repo is a clean baseline of the source that is live on Netlify, plus the ne
 The game today is still “break the three rival cores.” The work from here is to grow it toward a Battlefront (2004)-style single-player game **on one map**.
 
 ## Progress log (newest first)
+
+- **2026-12-08 — Master plan 3.1: sky, sun and time of day.** Pictures: `docs/master-plan/3.1-sky-before-after.jpg` (top: before, bottom: golden hour) and `docs/master-plan/3.1-time-of-day-options.jpg` (golden hour, dawn mist, overcast dusk). The same five camera spots for every Phase 3 step: wide field `[-150, 45, -150] → [-40, 0, -40]`, captain in grass `[-93.6, 1.6, -75.4] → [-96, 1.1, -78]` (player warped to -96, -78), base gate `[-78, 7, -78] → [-102, 3, -102]`, forest edge `[-110, 3, -95] → [-80, 4, -55]`, lava `[122, 7, -124] → [136, 0, -140]` (heights above the ground; `__bastions.pinCamera(from, to)`).
+  - **What changed, in plain words:**
+    - **Golden hour by default:** the sun is now low (17° above the horizon instead of about 58°) and warm orange-gold, so every shadow is about three times as long as the thing casting it. The sky runs from deep blue overhead to amber at the horizon, with a wide soft glow around the sun, and the clouds are softer and lit gold on the sun side, grey-blue away from it. The fog and the haze in the distance turned warm amber.
+    - **Reflections follow the sky:** the armour, steel and water reflect the new sky (the reflection map is made from the sky itself and rebuilt when the time of day changes).
+    - **Shadows:** long and soft-edged. The sun's shadow box now follows the sun's direction, so the long shadows are not cut off near the player.
+    - **Three looks, chosen in Settings ("Time of day"):** Golden hour (default), Dawn mist (pale sun on the other side, pink horizon, low mist), Overcast dusk (heavy clouds, red last light). The choice is saved.
+  - **Decision for Tim:** golden hour as the default. See "Decisions Tim can change" in MASTER_PLAN.md for the other two and how to switch.
+  - **Numbers:** game sim 139 ms per 10 s (earlier 122-170); no errors; tests, typecheck and build green. New tests: `sky.test.ts` (every look has the sun above the horizon and shadows at least 3× long, blue-to-amber sky, warm gold sun, fog and colours in range). The sky shader costs a little more per sky pixel (a few extra mixes); no new draw calls.
+  - **How:** new pure `src/game/sky.ts` (`SKIES`, `DEFAULT_TIME`, `sunDirection`, `shadowLength`); `game.ts` `applyTimeOfDay` sets the sky shader colours, sun, hemisphere fill, fog, background, exposure and rebuilds the environment map (`buildSkyEnvironment`); `followSun` places the sun along `sunDir`. Settings: `timeOfDay`. Test hooks: `timeOfDay(id)`, `pinCamera(from, to)`.
+  - **Check on the Mac:** look at a captain against the low sun (the rim light) and at long shadows from trees across the grass. The dawn mist washes a little white close to the camera on High quality (the bright sky's bloom); if that bothers you, pick another look. Atmosphere and colour grading come next (3.2).
 
 - **2026-12-08 — Master plan 2.8: camera feel.** Pictures: `docs/master-plan/2.8-camera.jpg` (before on top, after below: standing, sprinting, flying, a foe 4 m ahead).
   - **What changed, in plain words:**

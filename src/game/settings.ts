@@ -1,3 +1,5 @@
+import { DEFAULT_TIME, isTimeOfDay, type TimeOfDay } from './sky.ts'
+
 export type Quality = 'auto' | 'low' | 'medium' | 'high'
 
 export interface Settings {
@@ -13,6 +15,8 @@ export interface Settings {
   damageNumbers: boolean
   // Less camera motion: weaker shake, no field-of-view changes, no intro fly-in. Starts from the device setting.
   reduceMotion: boolean
+  // Sky, sun and light (MASTER_PLAN 3.1).
+  timeOfDay: TimeOfDay
 }
 
 const STORAGE_KEY = 'eb_settings'
@@ -29,6 +33,7 @@ const DEFAULTS: Settings = {
   shakeIntensity: 1,
   damageNumbers: true,
   reduceMotion: deviceReducesMotion(),
+  timeOfDay: DEFAULT_TIME,
 }
 
 function deviceReducesMotion(): boolean {
@@ -86,6 +91,7 @@ function readSettings(): Settings {
       damageNumbers:
         typeof values.damageNumbers === 'boolean' ? values.damageNumbers : DEFAULTS.damageNumbers,
       reduceMotion: typeof values.reduceMotion === 'boolean' ? values.reduceMotion : DEFAULTS.reduceMotion,
+      timeOfDay: isTimeOfDay(values.timeOfDay) ? values.timeOfDay : DEFAULTS.timeOfDay,
     }
   } catch {
     return copySettings(DEFAULTS)
@@ -400,6 +406,9 @@ function renderPanel(panel: HTMLElement): void {
   for (const button of qualityChoices) {
     button.setAttribute('aria-pressed', String(button.dataset.quality === settings.quality))
   }
+  for (const button of panel.querySelectorAll<HTMLButtonElement>('.ebs-tod-choice')) {
+    button.setAttribute('aria-pressed', String(button.dataset.tod === settings.timeOfDay))
+  }
 }
 
 function setQuality(quality: Quality): void {
@@ -503,6 +512,36 @@ export function openSettings(opts: { accent: string; onClose?: () => void }): vo
   }
   quality.append(qualityOptions)
 
+  // Time of day: three looks for the sky and light (sky.ts).
+  const tod = document.createElement('div')
+  tod.className = 'ebs-quality'
+  const todTitle = document.createElement('span')
+  todTitle.className = 'ebs-quality-title'
+  todTitle.textContent = 'Time of day'
+  const todOptions = document.createElement('div')
+  todOptions.className = 'ebs-quality-options'
+  todOptions.setAttribute('role', 'group')
+  todOptions.setAttribute('aria-label', 'Time of day')
+  const todLabels: Array<{ value: TimeOfDay; label: string }> = [
+    { value: 'gold', label: 'Golden hour' },
+    { value: 'dawn', label: 'Dawn mist' },
+    { value: 'dusk', label: 'Overcast dusk' },
+  ]
+  for (const option of todLabels) {
+    const button = document.createElement('button')
+    button.className = 'ebs-quality-choice ebs-tod-choice'
+    button.type = 'button'
+    button.textContent = option.label
+    button.dataset.tod = option.value
+    button.setAttribute('aria-pressed', 'false')
+    button.addEventListener('click', () => {
+      persistAndNotify({ ...currentSettings(), timeOfDay: option.value })
+      renderPanel(panel)
+    })
+    todOptions.append(button)
+  }
+  tod.append(todTitle, todOptions)
+
   const actions = document.createElement('div')
   actions.className = 'ebs-settings-actions'
 
@@ -522,7 +561,7 @@ export function openSettings(opts: { accent: string; onClose?: () => void }): vo
   done.addEventListener('click', () => closeSettings(opts.onClose))
 
   actions.append(reset, done)
-  panel.append(title, fields, quality, actions)
+  panel.append(title, fields, quality, tod, actions)
   overlay.append(panel)
 
   const stopGameEvent = (event: Event): void => {

@@ -23,7 +23,7 @@ npm run build        # static site in dist/
 npm start            # optional: node server.mjs serves dist/ on 47321
 ```
 
-`npm test` runs, in order: `sim.test.ts`, `rig.test.ts`, `brain.test.ts`, `combat-text.test.ts`, `minimap.test.ts`, `posts.test.ts`, `move.test.ts`, `guard.test.ts`, `combo.test.ts`, `bend.test.ts`, `terrain.test.ts`, `modes.test.ts`, `hand-pose.test.ts`, `face-expr.test.ts`, `lod.test.ts`, `idle.test.ts`, `camera.test.ts`, each as:
+`npm test` runs, in order: `sim.test.ts`, `rig.test.ts`, `brain.test.ts`, `combat-text.test.ts`, `minimap.test.ts`, `posts.test.ts`, `move.test.ts`, `guard.test.ts`, `combo.test.ts`, `bend.test.ts`, `terrain.test.ts`, `modes.test.ts`, `hand-pose.test.ts`, `face-expr.test.ts`, `lod.test.ts`, `idle.test.ts`, `camera.test.ts`, `sky.test.ts`, each as:
 
 `node --experimental-strip-types --disable-warning=ExperimentalWarning src/game/<file>.ts`
 
@@ -74,6 +74,7 @@ Add new `*.test.ts` files to the `test` script in `package.json`. Tests import w
 | `src/game/hand-pose.ts` | Pure hand shapes (`SHAPES`: relaxed / loose / grip / fist / palm, curls per finger joint) and `pickHandShapes` (which shape each hand takes from the captain's state). Tests in `hand-pose.test.ts`. Game side: `HandRig` in `captain.ts` (curl axes read from the bind pose, katana grip and thumb fitted per model, eased every frame after the mixer) and `tintHands` (skin detail in the hand vertex colours). |
 | `src/game/face-expr.ts` | Pure face expressions (`EXPRESSIONS`: brow knit / lift and lid narrowing) and `pickExpression` (neutral / effort / wince / shout / dead from the captain's state). Tests in `face-expr.test.ts`. |
 | `src/game/camera.ts` | Pure camera feel (MASTER_PLAN 2.8): `CAMERA` tuning (lag, shoulder, sprint / flight zoom and field of view, fight framing, ground clearance, `shakeMin`), `stepCamFeel`, `cameraFloor` (camera and sight line clear of hills), `shakes`. Tests in `camera.test.ts`. |
+| `src/game/sky.ts` | Pure time-of-day looks (MASTER_PLAN 3.1): `SKIES` (gold / dawn / dusk: sun height and direction, sun / fill / fog colours, exposure, sky shader colours, clouds, haze), `DEFAULT_TIME`, `sunDirection`, `shadowLength`. Game side: `applyTimeOfDay` in `game.ts` (also rebuilds the sky-made environment map). Setting `timeOfDay`. Tests in `sky.test.ts`. |
 | `src/game/idle.ts` | Pure idle-stance rules (`IDLE`, `stepIdle`, `glanceLead`): calm timer and relaxed guard, breathing, weight shifts, glances, hand drift. Tests in `idle.test.ts`. |
 | `src/game/lod.ts` | Pure mesh simplification (vertex clustering that never merges across bones, facing or texture seams; rewrites only the triangle list) and `pickLod` (a level is used once its error is under ~1.5 px). Tests in `lod.test.ts`. |
 | `tools/hand-lab/` | Dev-only close-up viewer for captains (`npm run dev`, then `/tools/hand-lab/`): `window.lab` loads a captain, steps its animator with any state, aims the camera at a hand, switches day / dusk light, and benchmarks 12 captains (`lab.bench()`). `lab.ground(slopeDeg)` shows a ground plane and plants the feet on it; `lab.soles()` measures each boot sole against it. `lab.drive` ({on, turn}) moves the captain over the ground like the game; `lab.holder` is the group it hangs from (raise it for jumps); `lab.view(from, to)` fixes the camera; `lab.scene` / `renderer` / `camera` for effect checks; `lab.dt` is the step size. Not in the build. |
@@ -96,7 +97,7 @@ Add new `*.test.ts` files to the `test` script in `package.json`. Tests import w
 
 **`sim.ts`** — the rules engine. Game code calls it; it never calls the game. Keep new capture / ticket math in a similarly pure module (e.g. `src/game/posts.ts`) with tests.
 
-**`game.ts`** — owns runtime state: fighters, structures, cores, `matchTime`, the frame loop, camera, and wiring. `window.__bastions` is the in-page test hook (`skipIntro`, `hold`, `snapshot` (incl. `mode`), `advanceSim`, `forceEnd`, `strikeCore`, `hitTally`, `openSettings`, `perfInfo` (incl. `captainTris` / `captainCalls` / `captainLods`), `forceLod`, `warp(x, z)`, …). Do **not** leave a temporary `window.__ebGame` (or similar) in a shippable build.
+**`game.ts`** — owns runtime state: fighters, structures, cores, `matchTime`, the frame loop, camera, and wiring. `window.__bastions` is the in-page test hook (`skipIntro`, `hold`, `snapshot` (incl. `mode`), `advanceSim`, `forceEnd`, `strikeCore`, `hitTally`, `openSettings`, `perfInfo` (incl. `captainTris` / `captainCalls` / `captainLods`), `forceLod`, `warp(x, z)`, `pinCamera(from, to)` (fixed camera for before / after pictures), `timeOfDay(id)`, `nearestFoe()`, …). Do **not** leave a temporary `window.__ebGame` (or similar) in a shippable build.
 
 Frame loop (play): `feel.remove()` → sim with `dt * feel.timeScale()` (camera lerp uses unscaled dt) → place camera → `feel.apply(raw)` → `camera.updateMatrixWorld()` → `combat.update(raw)` → `updateRadar()` → render → `perf.frame(elapsed)` with **unclamped** elapsed (sim itself still clamps to 0.05 s).
 

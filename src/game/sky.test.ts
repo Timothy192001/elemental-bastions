@@ -1,0 +1,29 @@
+import assert from 'node:assert/strict'
+import { DEFAULT_TIME, SKIES, isTimeOfDay, shadowLength, sunDirection } from './sky.ts'
+
+// the default is golden hour (MASTER_PLAN 3.1)
+assert.equal(DEFAULT_TIME, 'gold')
+for (const [id, look] of Object.entries(SKIES)) {
+  assert.ok(isTimeOfDay(id))
+  // the sun direction is a unit vector above the horizon
+  const [x, y, z] = sunDirection(look)
+  assert.ok(Math.abs(Math.hypot(x, y, z) - 1) < 1e-9, id)
+  assert.ok(y > 0, `${id}: sun above the horizon`)
+  // every preset is a low sun: shadows at least three times as long as what casts them
+  assert.ok(shadowLength(look) >= 3, `${id}: long shadows`)
+  // fog starts before it ends, colours are 0..1
+  assert.ok(look.fogNear < look.fogFar)
+  for (const c of [look.horizon, look.mid, look.zenith, look.glow, look.cloudLit, look.cloudShade]) for (const v of c) assert.ok(v >= 0 && v <= 1, id)
+  // sky gets bluer (less red relative to blue) from the horizon to the top
+  assert.ok(look.zenith[0] / look.zenith[2] < look.horizon[0] / look.horizon[2], `${id}: blue-to-amber gradient`)
+}
+// golden hour: warm sun (more red than blue), sun in the +x, +z quarter as before
+{
+  const g = SKIES.gold
+  assert.ok(((g.sunColor >> 16) & 255) > (g.sunColor & 255) + 60)
+  const [x, , z] = sunDirection(g)
+  assert.ok(x > 0 && z > 0)
+  assert.ok(g.sunElevation >= 10 && g.sunElevation <= 25)
+}
+assert.ok(!isTimeOfDay('noon'))
+console.log('sky tests passed')

@@ -124,7 +124,7 @@ Feel: grounded karate — low centre of weight, hips drive every move, feet grip
 
 Each step: screenshots from the same 5 camera spots before and after (a wide shot of the whole field, a close-up of a captain in grass, a base gate, a forest edge, and the lava or ice area).
 
-- [ ] **3.1 Sky, sun and time of day**
+- [x] **3.1 Sky, sun and time of day** (done 8 Dec 2026: three looks (golden hour, dawn mist, overcast dusk) with a low sun, long shadows and a sky-made reflection map; golden hour is the default; switch in Settings.)
   > Golden-hour sky with a physically based sun and sky (warm low sun, blue-to-amber gradient, soft clouds). Use a sky-made environment map so the armour reflects the sky. Shadows: soft-edged, long and warm. ASK TIM to pick a default time of day (late afternoon gold, dawn mist or overcast dusk) with 3 screenshots.
 
 - [ ] **3.2 Atmosphere, fog and colour grading**
@@ -240,6 +240,8 @@ Tick the boxes above and add the date and the HANDOFF.md entry name here when a 
 - **1.4 Hair tie: kept the high topknot.** Why: it is the samurai look the captains already have, it can never fall over the face in a fight, and its tail now sways on a spring. Pictures: `docs/master-plan/1.4-face-day.jpg` (side and back views). **Other option: a low tie** (hair gathered at the nape, longer tail down the back). That means new hair in the model, so it is a Character Forge rebuild on the Mac; the game side (the `hair_tail` spring bone) finds the tie by itself and will work with either. I could not render the low tie here because the hair would need to be modelled first. To switch: say "use the low tie" in a Mac session.
 
 - **2.4 Double jump: Fire and Earth flip, Water and Air twist.** Why: a tucked forward flip is explosive and powerful (Fire's burst, Earth's weight driving forward), a twist turns about the body like a whirlpool or a whirlwind (Water, Air), so each element moves the way it fights. Pictures: `docs/master-plan/2.4-jumps.jpg` (rows 1-4 show all four). **Other options:** everyone flips, everyone twists, or any other mix. To switch: change `DOUBLE_JUMP` at the top of `src/game/captain.ts` (one word per element), or say e.g. "make Earth twist".
+
+- **3.1 Time of day: late afternoon gold.** Why: a warm low sun gives long shadows, warm rim light on the armour and a blue-to-amber sky, which matches the samurai-film look best. It keeps colours readable for play, and the autumn maples glow in it. Pictures: `docs/master-plan/3.1-time-of-day-options.jpg` (the three options from the same five camera spots: wide field, captain in grass, base gate, forest edge, lava pool). **Other options:** Dawn mist (a pale sun on the other side, a pink horizon, thick low mist: very atmospheric, but it hides the far field) and Overcast dusk (a heavy cloud deck with the last red light: moody but darker). **To switch:** any player can pick one in Settings, "Time of day". To change the default, change `DEFAULT_TIME` in `src/game/sky.ts`, or say e.g. "make dusk the default".
 
 ## Ideas for later
 
