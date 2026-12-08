@@ -5,8 +5,12 @@ export type Quality = 'auto' | 'low' | 'medium' | 'high'
 export interface Settings {
   lookSensitivity: number
   invertY: boolean
+  // Sound mixer groups (MASTER_PLAN 4.1). Master scales all of them; mute wins over every slider.
+  masterVolume: number
   musicVolume: number
   sfxVolume: number
+  ambienceVolume: number
+  voiceVolume: number
   quality: Quality
   showFps: boolean
   screenShake: boolean
@@ -26,8 +30,11 @@ const STORAGE_KEY = 'eb_settings'
 const DEFAULTS: Settings = {
   lookSensitivity: 1,
   invertY: false,
+  masterVolume: 1,
   musicVolume: 0.7,
   sfxVolume: 1,
+  ambienceVolume: 0.8,
+  voiceVolume: 1,
   quality: 'auto',
   showFps: false,
   screenShake: true,
@@ -83,8 +90,11 @@ function readSettings(): Settings {
     return {
       lookSensitivity: boundedNumber(values.lookSensitivity, 0.3, 2, DEFAULTS.lookSensitivity),
       invertY: typeof values.invertY === 'boolean' ? values.invertY : DEFAULTS.invertY,
+      masterVolume: boundedNumber(values.masterVolume, 0, 1, DEFAULTS.masterVolume),
       musicVolume: boundedNumber(values.musicVolume, 0, 1, DEFAULTS.musicVolume),
       sfxVolume: boundedNumber(values.sfxVolume, 0, 1, DEFAULTS.sfxVolume),
+      ambienceVolume: boundedNumber(values.ambienceVolume, 0, 1, DEFAULTS.ambienceVolume),
+      voiceVolume: boundedNumber(values.voiceVolume, 0, 1, DEFAULTS.voiceVolume),
       quality: isQuality(values.quality) ? values.quality : DEFAULTS.quality,
       showFps: typeof values.showFps === 'boolean' ? values.showFps : DEFAULTS.showFps,
       screenShake:
@@ -322,7 +332,7 @@ function ensureStyles(): void {
 }
 
 function makeSlider(
-  key: 'lookSensitivity' | 'musicVolume' | 'sfxVolume' | 'shakeIntensity',
+  key: 'lookSensitivity' | 'masterVolume' | 'musicVolume' | 'sfxVolume' | 'ambienceVolume' | 'voiceVolume' | 'shakeIntensity',
   labelText: string,
   min: number,
   max: number,
@@ -474,8 +484,12 @@ export function openSettings(opts: { accent: string; onClose?: () => void }): vo
   fields.className = 'ebs-settings-fields'
 
   const sensitivity = makeSlider('lookSensitivity', 'Look sensitivity', 0.3, 2, 0.1, (value) => value.toFixed(1))
-  const music = makeSlider('musicVolume', 'Music volume', 0, 1, 0.01, (value) => `${Math.round(value * 100)}%`)
-  const sfx = makeSlider('sfxVolume', 'Sound effects volume', 0, 1, 0.01, (value) => `${Math.round(value * 100)}%`)
+  const pct = (value: number): string => `${Math.round(value * 100)}%`
+  const master = makeSlider('masterVolume', 'Master volume', 0, 1, 0.01, pct)
+  const music = makeSlider('musicVolume', 'Music', 0, 1, 0.01, pct)
+  const sfx = makeSlider('sfxVolume', 'Effects', 0, 1, 0.01, pct)
+  const ambience = makeSlider('ambienceVolume', 'Ambience', 0, 1, 0.01, pct)
+  const voice = makeSlider('voiceVolume', 'Voices', 0, 1, 0.01, pct)
   const invert = makeToggle('invertY', 'Invert look')
   const fps = makeToggle('showFps', 'Show FPS')
   const shake = makeToggle('screenShake', 'Screen shake')
@@ -484,7 +498,7 @@ export function openSettings(opts: { accent: string; onClose?: () => void }): vo
   const numbers = makeToggle('damageNumbers', 'Damage numbers')
   const calm = makeToggle('reduceMotion', 'Reduce motion')
   const cine = makeToggle('cinematic', 'Cinematic')
-  fields.append(sensitivity, music, sfx, shakeAmount, invert, fps, shake, buzz, numbers, calm, cine)
+  fields.append(sensitivity, master, music, sfx, ambience, voice, shakeAmount, invert, fps, shake, buzz, numbers, calm, cine)
 
   const quality = document.createElement('div')
   quality.className = 'ebs-quality'

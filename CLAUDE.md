@@ -23,7 +23,7 @@ npm run build        # static site in dist/
 npm start            # optional: node server.mjs serves dist/ on 47321
 ```
 
-`npm test` runs, in order: `sim.test.ts`, `rig.test.ts`, `brain.test.ts`, `combat-text.test.ts`, `minimap.test.ts`, `posts.test.ts`, `move.test.ts`, `guard.test.ts`, `combo.test.ts`, `bend.test.ts`, `terrain.test.ts`, `modes.test.ts`, `hand-pose.test.ts`, `face-expr.test.ts`, `lod.test.ts`, `idle.test.ts`, `camera.test.ts`, `sky.test.ts`, `atmosphere.test.ts`, `wind.test.ts`, `tracks.test.ts`, `base-plan.test.ts`, `ripples.test.ts`, `weather.test.ts`, each as:
+`npm test` runs, in order: `sim.test.ts`, `rig.test.ts`, `brain.test.ts`, `combat-text.test.ts`, `minimap.test.ts`, `posts.test.ts`, `move.test.ts`, `guard.test.ts`, `combo.test.ts`, `bend.test.ts`, `terrain.test.ts`, `modes.test.ts`, `hand-pose.test.ts`, `face-expr.test.ts`, `lod.test.ts`, `idle.test.ts`, `camera.test.ts`, `sky.test.ts`, `atmosphere.test.ts`, `wind.test.ts`, `tracks.test.ts`, `base-plan.test.ts`, `ripples.test.ts`, `weather.test.ts`, `mix.test.ts`, each as:
 
 `node --experimental-strip-types --disable-warning=ExperimentalWarning src/game/<file>.ts`
 
@@ -55,8 +55,10 @@ Add new `*.test.ts` files to the `test` script in `package.json`. Tests import w
 | `src/game/settings.ts` | Settings panel + `localStorage` key `eb_settings` |
 | `src/game/perf.ts` | Auto quality governor: pixel ratio, shadows, FPS readout. Owns DPR; `Game.resize()` must not set it. |
 | `src/game/feel.ts` | Camera trauma shake, hit-stop (`timeScale()`), vibration |
-| `src/game/audio.ts` | Synthesized SFX; master gain; mute wins over `sfxVolume` |
-| `src/game/music.ts` | Procedural music; master gain is `0.08 * musicVolume`; mute still wins |
+| `src/game/audio.ts` | Synthesized SFX. Builds the `Mixer` on first tap. Every sound goes through `play(at, group, body)`: `at` (a `SoundSpot`, optional) gives distance gain, low-pass, stereo pan and hill muffle; omit it for the player's own sounds and UI. `setListener` (every frame from `updateCamera`: ear at the player's head, camera yaw), `setGround(heightAt)`, `setLevels(settings)`, `duck(strength)`, `output(group)`. Tones and bursts vary ±5% in pitch. Mute wins over every slider. |
+| `src/game/mix.ts` | Pure mix rules (MASTER_PLAN 4.1): groups `music` / `effects` / `ambience` / `voice` / `ui` (ui follows the Effects slider), `MIX` (trims, limiter, ceiling, duck 4 dB, falloff 5-70 m, muffle, pitch jitter), `groupLevel`, `duckGain`, `falloff`, `hillBetween`, `muffled`, `softClip`, `pitchVary`. Tests in `mix.test.ts`. |
+| `src/game/mixer.ts` | `Mixer`: Web Audio graph group buses -> duck (music, ambience) -> headroom -> `DynamicsCompressor` limiter -> soft-clip ceiling (`WaveShaper`, curve over -1..1) -> meter -> speakers. `peak()`, `reduction()`, `duckLevel()`. Headless timers stall, so test it with an `OfflineAudioContext` (HANDOFF 4.1). |
+| `src/game/music.ts` | Procedural music. With the mixer (`getOut`): music to the Music bus at a fixed `0.08`, the wind / water bed to the Ambience bus (its own fade bus `ambBus`); the sliders live in the mixer. Mute still wins. |
 | `src/game/fx.ts` | Pooled particle bursts (640). Size uses `uScale` from `drawingBufferHeight` (do not also multiply DPR). Drops and chips land on a per-particle `floor` (ground height when made). Flight extras: `ember`, `haze`, `drop`, `splash`, `pebble`, `leaf`, `crumble`. |
 | `src/game/combat-text.ts` | Floating damage numbers + kill feed |
 | `src/game/combat-text.test.ts` | Motion / format / merge-key tests |
@@ -109,7 +111,7 @@ Add new `*.test.ts` files to the `test` script in `package.json`. Tests import w
 
 **`sim.ts`** — the rules engine. Game code calls it; it never calls the game. Keep new capture / ticket math in a similarly pure module (e.g. `src/game/posts.ts`) with tests.
 
-**`game.ts`** — owns runtime state: fighters, structures, cores, `matchTime`, the frame loop, camera, and wiring. `window.__bastions` is the in-page test hook (`skipIntro`, `hold`, `snapshot` (incl. `mode`), `advanceSim`, `forceEnd`, `strikeCore`, `hitTally`, `openSettings`, `perfInfo` (incl. `captainTris` / `captainCalls` / `captainLods`), `forceLod`, `warp(x, z)`, `ripple(x, z, s)`, `weather(w)`, `pinCamera(from, to)` (fixed camera for before / after pictures), `timeOfDay(id)`, `nearestFoe()`, …). Do **not** leave a temporary `window.__ebGame` (or similar) in a shippable build.
+**`game.ts`** — owns runtime state: fighters, structures, cores, `matchTime`, the frame loop, camera, and wiring. `window.__bastions` is the in-page test hook (`skipIntro`, `hold`, `snapshot` (incl. `mode`), `advanceSim`, `forceEnd`, `strikeCore`, `hitTally`, `openSettings`, `mixInfo`, `loudTest`, `perfInfo` (incl. `captainTris` / `captainCalls` / `captainLods`), `forceLod`, `warp(x, z)`, `ripple(x, z, s)`, `weather(w)`, `pinCamera(from, to)` (fixed camera for before / after pictures), `timeOfDay(id)`, `nearestFoe()`, …). Do **not** leave a temporary `window.__ebGame` (or similar) in a shippable build.
 
 Frame loop (play): `feel.remove()` → sim with `dt * feel.timeScale()` (camera lerp uses unscaled dt) → place camera → `feel.apply(raw)` → `camera.updateMatrixWorld()` → `combat.update(raw)` → `updateRadar()` → render → `perf.frame(elapsed)` with **unclamped** elapsed (sim itself still clamps to 0.05 s).
 
@@ -131,7 +133,7 @@ Frame loop (play): `feel.remove()` → sim with `dt * feel.timeScale()` (camera 
 
 **Camera** — `updateCamera` steps `camFeel` (`camera.ts`) each frame: zoom and field of view at a sprint / in flight, framing of the nearest foe (`frameW`, `shiftX/Z`), lag `CAMERA.lag`; after the lag the camera is pushed out of `circles` and kept above `cameraFloor`. Nothing turns the yaw for the player.
 
-**Feel** — `addTrauma` ignores anything under `CAMERA.shakeMin` (shake only on big hits); `reduceMotion` comes from settings (`Reduce motion`, default = device setting) and also stops the field-of-view change and the intro. `onHit` / `onPlayerHurt` / `onStructureDestroyed` / `onCoreDestroyed`. Settings: Screen shake, Vibration, Shake intensity. Mute still wins over both volume sliders (`music` target = muted ? ~0 : `0.08 * volume`).
+**Feel** — `addTrauma` ignores anything under `CAMERA.shakeMin` (shake only on big hits); `reduceMotion` comes from settings (`Reduce motion`, default = device setting) and also stops the field-of-view change and the intro. `onHit` / `onPlayerHurt` / `onStructureDestroyed` / `onCoreDestroyed`. Settings: Screen shake, Vibration, Shake intensity. Mute still wins over every volume slider (Master, Music, Effects, Ambience, Voices; `mix.ts` `groupLevel`).
 
 **Settings** — `getSettings()`, `onSettingsChange`, `openSettings`, `addSettingsButton`. Quality type (`'auto' | 'low' | 'medium' | 'high'`) is exported only from `settings.ts`; `perf.ts` imports it. The document keydown listener must be **capture-phase**, use `stopImmediatePropagation`, and be **removed in `closeSettings`** — a past bug left it attached and blocked WASD after the first open.
 

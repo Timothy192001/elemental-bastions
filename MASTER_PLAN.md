@@ -151,7 +151,7 @@ Each step: screenshots from the same 5 camera spots before and after (a wide sho
 
 Mix rules: dialogue and UI on top, hits and parries next, then bending, then footsteps and ambience. Nothing clips. Pitch varies ±5% on repeated sounds so they never repeat exactly. Sounds are 3D (louder when near, muffled when behind walls).
 
-- [ ] **4.1 Mixer and settings**
+- [x] **4.1 Mixer and settings** (done 8 Dec 2026: Master / Music / Effects / Ambience / Voices sliders, a limiter on the master, music and ambience dip 4 dB under finishers, kills, parries and broken cores, far sounds quieter, duller and panned left / right, sounds behind a hill muffled, every sound varies ±5% in pitch.)
   > Set up sound groups (Master, Music, Effects, Ambience, Voice) with sliders in settings, a limiter on the master so loud fights never distort, ducking (music and ambience drop about 4 dB during big hits and finishers), and distance falloff with a low-pass filter for far sounds.
 
 - [ ] **4.2 Footsteps, cloth and armour**

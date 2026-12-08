@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { AudioBus } from './audio.ts'
+import { AudioBus, type SoundSpot } from './audio.ts'
 import {
   BRAIN,
   assess,
@@ -368,7 +368,10 @@ export class Game {
   private readonly newMarks: Mark[] = []
   private input: Input
   private audio = new AudioBus()
-  private music = new MusicBus(() => this.audio.getContext())
+  private music = new MusicBus(
+    () => this.audio.getContext(),
+    (group) => this.audio.output(group),
+  )
   private musicWanted = false
   private musicStarted = false
   private musicIntensity = 0
@@ -782,6 +785,7 @@ export class Game {
       strip.append(chip)
     }
     this.audio.bindFirstTapUnlock()
+    this.audio.setGround(heightAt)
     el('mute').textContent = this.audio.muted ? 'Sound off' : 'Sound'
     el<HTMLButtonElement>('mute').addEventListener('click', () => {
       this.audio.unlock()
@@ -1543,6 +1547,7 @@ export class Game {
       this.areaBend(f, f.x, f.z, f.slam)
       this.spawnPulse(f.x, f.z, f.faction, 3 + f.slam.area, 0.5)
       this.feel.addTrauma(0.35)
+      this.audio.duck(0.9)
       f.slam = null
     }
     if (mv.dodged) {
@@ -1616,7 +1621,11 @@ export class Game {
       const h = hits[c.connected]
       this.connectSwing(f, h)
       if (h.launch > 0) launchUp(f.mv, h.launch)
-      if (h.shake > 0) this.feel.addTrauma(h.shake)
+      if (h.shake > 0) {
+        this.feel.addTrauma(h.shake)
+        // a finisher: music and ambience dip under it (MASTER_PLAN 4.1)
+        this.audio.duck(Math.min(1, 0.5 + h.shake))
+      }
       if (h.minDot < 0) this.spawnPulse(f.x, f.z, f.faction, 3 + h.reach * 2, 0.45)
     }
     // Keep f.swing meaning "a swing is animating" for the code that checks it.
@@ -1679,10 +1688,11 @@ export class Game {
     f.castFaceT = 0.45
     f.castLead = m.kind === 'projectile' ? m.windup : 0.05
     if (hero || Math.random() < 0.4) {
-      if (f.faction === 'fire') this.audio.cinderBurst()
-      else if (f.faction === 'water') this.audio.undertow()
-      else if (f.faction === 'earth') this.audio.bulwark()
-      else this.audio.gale()
+      const at = hero ? undefined : this.soundAt(f)
+      if (f.faction === 'fire') this.audio.cinderBurst(at)
+      else if (f.faction === 'water') this.audio.undertow(at)
+      else if (f.faction === 'earth') this.audio.bulwark(at)
+      else this.audio.gale(at)
     }
     const yaw = hero ? this.camYaw : f.yaw
     if (hero) f.yaw = yaw
@@ -2542,13 +2552,24 @@ export class Game {
     return best
   }
 
+  // Where a fighter's sound comes from (chest height), for the mixer's distance and pan.
+  private soundAt(f: Fighter): SoundSpot {
+    return { x: f.x, y: heightAt(f.x, f.z) + f.mv.y + 1.1, z: f.z }
+  }
+
+  private coreSpot(id: ElementId): SoundSpot {
+    const l = LAYOUTS[id]
+    return { x: l.x, y: heightAt(l.x, l.z) + 2, z: l.z }
+  }
+
   private trySwing(f: Fighter, forced: boolean): void {
     if (!f.alive || f.swing >= 0 || f.cooldown > 0) return
     if (!forced && !this.aiWantsSwing(f)) return
     f.swing = 0
     f.cooldown = f.period
     f.hits.length = 0
-    if (f.role === 'player' || Math.random() < 0.25) this.audio.swing()
+    if (f.role === 'player') this.audio.swing()
+    else if (Math.random() < 0.25) this.audio.swing(this.soundAt(f))
   }
 
   private aiWantsSwing(f: Fighter): boolean {
@@ -2660,8 +2681,9 @@ export class Game {
       this.fx.land(victim.x, victim.z, 0.12, false)
     }
     this.popup(victim.x, heightAt(victim.x, victim.z) + 1.8, victim.z, damage, attacker?.faction ?? victim.faction, victim.role === 'player')
-    if (blocked) this.audio.block()
-    else this.audio.hit()
+    const heard = victim.role === 'player' || attacker?.role === 'player' ? undefined : this.soundAt(victim)
+    if (blocked) this.audio.block(heard)
+    else this.audio.hit(heard)
     this.fx.hit(victim.x, heightAt(victim.x, victim.z) + 1.2, victim.z, ELEMENTS[attacker?.faction ?? victim.faction].accent)
     if (victim.mv.y < 0.3) this.world.ripple(victim.x, victim.z, RIPPLES.hit)
     if (victim.role === 'player') {
@@ -2673,13 +2695,16 @@ export class Game {
       }
     } else if (attacker?.role === 'player') {
       this.feel.onHit(victim.hp <= 0)
+      if (victim.hp <= 0) this.audio.duck(0.6)
     }
     if (victim.hp <= 0) this.fell(victim, attacker)
   }
 
   // A hit landed inside the defender's parry window: no damage; a melee attacker is staggered.
   private onParry(victim: Fighter, attacker: Fighter | null, melee: boolean): void {
-    this.audio.parry()
+    const mine = victim.role === 'player' || attacker?.role === 'player'
+    this.audio.parry(mine ? undefined : this.soundAt(victim))
+    if (mine) this.audio.duck(0.7)
     victim.parries++
     // where the blades meet: in front of the defender at chest height; a bright burst of sparks and a flash
     const color = ELEMENTS[victim.faction].accent
@@ -2745,7 +2770,7 @@ export class Game {
     s.hp -= strike.damage
     s.flash = 0.15
     this.popup(s.x, heightAt(s.x, s.z) + 1.6, s.z, strike.damage, attacker.faction)
-    this.audio.hit()
+    this.audio.hit(attacker.role === 'player' ? undefined : { x: s.x, z: s.z, y: heightAt(s.x, s.z) + 1.2 })
     if (s.hp <= 0) {
       s.hp = 0
       s.alive = false
@@ -2768,7 +2793,7 @@ export class Game {
     const amount = coreDamageTaken(id, strikeFor(attacker.faction, attacker.damage, true).damage)
     core.hp -= amount
     this.popup(LAYOUTS[id].x, heightAt(LAYOUTS[id].x, LAYOUTS[id].z) + 2.6, LAYOUTS[id].z, amount, attacker.faction)
-    this.audio.core()
+    this.audio.core(attacker.role === 'player' ? undefined : this.coreSpot(id))
     if (id === this.element && this.matchTime - this.lastCorePing > 0.8) {
       this.lastCorePing = this.matchTime
       this.minimap?.ping(LAYOUTS[id].x, LAYOUTS[id].z, '#ff5a36')
@@ -2794,7 +2819,8 @@ export class Game {
     nodes.beam.visible = false
     nodes.light.intensity = 0
     nodes.rubble.visible = true
-    this.audio.shatter()
+    this.audio.shatter(this.coreSpot(id))
+    this.audio.duck(1)
     this.feel.onCoreDestroyed()
     this.fx.coreShatter(LAYOUTS[id].x, LAYOUTS[id].z, ELEMENTS[id].accent)
     if (id === this.element) this.music.stinger('coreLost')
@@ -3047,6 +3073,7 @@ export class Game {
     recordEvent({ type: 'art_used', element: this.element })
     const fx = Math.sin(player.yaw)
     const fz = Math.cos(player.yaw)
+    this.audio.duck(0.6)
     if (player.faction === 'earth') {
       this.castBulwark(player, fx, fz)
       this.audio.bulwark()
@@ -3272,6 +3299,10 @@ export class Game {
       this.camera.position.copy(this.camPin.from)
       this.camera.lookAt(this.camPin.to)
     }
+    // The ear: the player's head for distance (so your own sounds are full), the camera's facing for left / right.
+    const ear = this.player()
+    if (ear) this.audio.setListener(ear.x, heightAt(ear.x, ear.z) + ear.mv.y + 1.6, ear.z, this.camYaw)
+    else this.audio.setListener(this.camera.position.x, this.camera.position.y, this.camera.position.z, this.camYaw)
   }
 
   private desiredCamera(): { pos: THREE.Vector3; look: THREE.Vector3 } {
@@ -3594,7 +3625,7 @@ export class Game {
   private applySettings(s: Settings): void {
     this.input.lookSensitivity = s.lookSensitivity
     this.input.invertY = s.invertY
-    this.audio.setVolume(s.sfxVolume)
+    this.audio.setLevels(s)
     this.music.setVolume(s.musicVolume)
     this.music.setMuted(this.audio.muted)
     this.perf.setMode(s.quality)
@@ -3848,20 +3879,33 @@ export class Game {
           document.getElementById('ebs-settings-overlay')?.querySelector<HTMLButtonElement>('.ebs-action-primary')?.click()
         },
         audioDebug() {
-          const a = self.audio as unknown as {
-            volume: number
-            master: GainNode | null
-            ctx: AudioContext | null
-          }
+          const mx = self.audio.getMixer()
           return {
             volume: self.audio.getVolume(),
             muted: self.audio.muted,
             hasCtx: !!self.audio.getContext(),
             ctxState: self.audio.getContext()?.state ?? null,
-            hasMaster: !!a.master,
-            gain: a.master ? a.master.gain.value : null,
-            currentTime: a.ctx ? a.ctx.currentTime : null,
+            hasMaster: !!mx,
+            gain: mx ? self.audio.getLevels().masterVolume : null,
+            currentTime: self.audio.getContext()?.currentTime ?? null,
           }
+        },
+        // Sound mixer state (MASTER_PLAN 4.1): slider levels, output peak (over 1 = clipping), limiter work in dB, duck.
+        mixInfo() {
+          const mx = self.audio.getMixer()
+          return {
+            levels: self.audio.getLevels(),
+            hasMixer: !!mx,
+            peak: mx ? mx.peak() : 0,
+            reduction: mx ? mx.reduction() : 0,
+            duck: mx ? mx.duckLevel() : 1,
+          }
+        },
+        // Plays many loud tones at once (the limiter must keep the output under clipping) and ducks the music.
+        loudTest(count = 24) {
+          self.audio.unlock()
+          self.audio.testBlast(count)
+          self.audio.duck(1)
         },
         /** Test hook: show every captain at one level of detail (null = by distance again). */
         forceLod(level: number | null) {

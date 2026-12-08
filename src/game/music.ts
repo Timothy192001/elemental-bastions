@@ -19,6 +19,10 @@ export class MusicBus {
   private ctx: AudioContext | null = null
   private master: GainNode | null = null
   private loopBus: GainNode | null = null
+  // Ambience bed (wind / water noise) has its own fade bus and output, so the mixer's Ambience slider drives it.
+  private ambBus: GainNode | null = null
+  private ambMaster: GainNode | null = null
+  private readonly getOut: ((group: 'music' | 'ambience') => AudioNode | null) | null
   private stingerBus: GainNode | null = null
   private noise: AudioBuffer | null = null
 
@@ -42,8 +46,10 @@ export class MusicBus {
   private nextStepTime = 0
   private step = 0
 
-  constructor(getCtx: () => AudioContext | null) {
+  // getOut: the mixer bus for music / ambience (mixer.ts). Without it everything plays straight out, as before.
+  constructor(getCtx: () => AudioContext | null, getOut?: (group: 'music' | 'ambience') => AudioNode | null) {
     this.getCtx = getCtx
+    this.getOut = getOut ?? null
   }
 
   start(element: ElementKind): void {
@@ -60,9 +66,12 @@ export class MusicBus {
     const now = ctx.currentTime
     this.nextStepTime = now + 0.04
 
-    this.loopBus.gain.cancelScheduledValues(now)
-    this.loopBus.gain.setValueAtTime(0.0001, now)
-    this.loopBus.gain.exponentialRampToValueAtTime(1.0, now + 0.7)
+    for (const bus of [this.loopBus, this.ambBus]) {
+      if (!bus) continue
+      bus.gain.cancelScheduledValues(now)
+      bus.gain.setValueAtTime(0.0001, now)
+      bus.gain.exponentialRampToValueAtTime(1.0, now + 0.7)
+    }
 
     this.applyMasterGain(now, 0.2)
     this.buildElementBed(ctx, now, element)
@@ -146,9 +155,13 @@ export class MusicBus {
 
     const now = ctx.currentTime
     const fadeSec = 1.0
-    loopBus.gain.cancelScheduledValues(now)
-    loopBus.gain.setValueAtTime(Math.max(0.0001, loopBus.gain.value), now)
-    loopBus.gain.exponentialRampToValueAtTime(0.0001, now + fadeSec)
+    const ambBus = this.ambBus
+    for (const bus of [loopBus, ambBus]) {
+      if (!bus) continue
+      bus.gain.cancelScheduledValues(now)
+      bus.gain.setValueAtTime(Math.max(0.0001, bus.gain.value), now)
+      bus.gain.exponentialRampToValueAtTime(0.0001, now + fadeSec)
+    }
 
     const pendingVoices = this.voices.splice(0, this.voices.length)
     const droneOsc = this.droneOsc
@@ -165,6 +178,7 @@ export class MusicBus {
     this.ambFilter = null
     this.ambGain = null
     this.loopBus = null
+    this.ambBus = null
 
     this.fadeTimerId = setTimeout(() => {
       this.fadeTimerId = null
@@ -172,6 +186,7 @@ export class MusicBus {
       this.disposeChain(droneOsc, droneFilter, droneGain)
       this.disposeChain(ambSrc, ambFilter, ambGain)
       this.disconnectNode(loopBus)
+      this.disconnectNode(ambBus)
     }, Math.ceil(fadeSec * 1000) + 50)
   }
 
@@ -205,9 +220,23 @@ export class MusicBus {
 
     if (!this.master) {
       const m = ctx.createGain()
-      m.gain.setValueAtTime(this.muted ? 0.0001 : MASTER_GAIN * this.volume, now)
-      m.connect(ctx.destination)
+      m.gain.setValueAtTime(this.muted ? 0.0001 : this.masterTarget(), now)
+      m.connect(this.getOut?.('music') ?? ctx.destination)
       this.master = m
+    }
+
+    if (!this.ambMaster) {
+      const am = ctx.createGain()
+      am.gain.setValueAtTime(this.muted ? 0.0001 : this.masterTarget(), now)
+      am.connect(this.getOut?.('ambience') ?? ctx.destination)
+      this.ambMaster = am
+    }
+
+    if (!this.ambBus && this.ambMaster) {
+      const ab = ctx.createGain()
+      ab.gain.setValueAtTime(1.0, now)
+      ab.connect(this.ambMaster)
+      this.ambBus = ab
     }
 
     if (!this.loopBus && this.master) {
@@ -246,8 +275,14 @@ export class MusicBus {
 
   private applyMasterGain(now: number, timeConstant: number): void {
     if (!this.master) return
-    const target = this.muted ? 0.0001 : MASTER_GAIN * this.volume
+    const target = this.muted ? 0.0001 : this.masterTarget()
     this.master.gain.setTargetAtTime(target, now, timeConstant)
+    this.ambMaster?.gain.setTargetAtTime(target, now, timeConstant)
+  }
+
+  // With the mixer the sliders live there; this bus only keeps the music's base level.
+  private masterTarget(): number {
+    return this.getOut ? MASTER_GAIN : MASTER_GAIN * this.volume
   }
 
   private buildElementBed(ctx: AudioContext, now: number, element: ElementKind): void {
@@ -323,7 +358,7 @@ export class MusicBus {
 
       src.connect(aFilter)
       aFilter.connect(aGain)
-      aGain.connect(this.loopBus)
+      aGain.connect(this.ambBus ?? this.loopBus)
       src.start(now)
 
       this.ambSrc = src
@@ -559,6 +594,8 @@ export class MusicBus {
 
     this.disconnectNode(this.loopBus)
     this.loopBus = null
+    this.disconnectNode(this.ambBus)
+    this.ambBus = null
   }
 
   private resetAll(ctx: AudioContext): void {
@@ -568,6 +605,8 @@ export class MusicBus {
     this.stingerBus = null
     this.disconnectNode(this.master)
     this.master = null
+    this.disconnectNode(this.ambMaster)
+    this.ambMaster = null
     this.noise = null
     this.ctx = ctx
   }
