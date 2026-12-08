@@ -354,6 +354,7 @@ export class Game {
   private fx = new FxBus(this.scene)
   private camera: THREE.PerspectiveCamera
   private world!: World
+  private treadK = 0
   private input: Input
   private audio = new AudioBus()
   private music = new MusicBus(() => this.audio.getContext())
@@ -689,11 +690,15 @@ export class Game {
       light: this.sun,
       scene: this.scene,
       // Post effects follow the quality tier (high: AO + MSAA + bloom, medium: bloom + SMAA, low: none).
-      onTier: (tier) => this.post?.setTier(tier),
+      onTier: (tier) => {
+        this.post?.setTier(tier)
+        this.world?.setPlantDetail(tier)
+      },
     })
     this.post = new PostFX(this.renderer, this.scene, this.camera)
     this.post.setSize(window.innerWidth, window.innerHeight)
     this.post.setTier(this.perf.tier)
+    this.world.setPlantDetail(this.perf.tier)
     this.applySettings(getSettings())
     onSettingsChange((s) => this.applySettings(s))
     this.bindUi()
@@ -826,7 +831,7 @@ export class Game {
       this.updateHud()
     }
 
-    this.world.update(time)
+    this.world.update(time, this.camera.position)
     this.sky.position.x = this.camera.position.x
     this.sky.position.z = this.camera.position.z
     this.skyUniforms.uTime.value = time
@@ -3288,6 +3293,12 @@ export class Game {
 
     this.updateChargeOrb(player)
     this.updateFlightFx(player, animDt)
+    // the grass parts around the player's legs (MASTER_PLAN 3.3); it closes again as they rise off it
+    if (player) {
+      const want = player.alive && player.mv.y < 0.6 ? 1 : 0
+      if (animDt > 0) this.treadK += (want - this.treadK) * (1 - Math.exp(-6 * animDt))
+      this.world.treadGrass(player.x, player.z, this.treadK)
+    } else this.world.treadGrass(0, 0, 0)
     const slashHit = player && player.alive && comboActive(player.combo) ? COMBOS[player.faction][player.combo.step] : null
     const slashAge = slashHit && player ? player.combo.t - (slashHit.hitAt - 0.06) : -1
     if (player && slashHit && slashAge >= 0 && slashAge <= 0.26) {

@@ -8,6 +8,7 @@ import {
   WORLD_HALF,
   type ElementId,
 } from './elements.ts'
+import type { ConcreteTier } from './perf.ts'
 import { buildNature, detailGround, useScannedRock } from './nature.ts'
 import { HAZARDS as TERRAIN_HAZARDS, LAGOON, heightAt, ridgeColliders, RIDGES } from './terrain.ts'
 import { distToSegment } from './sim.ts'
@@ -35,9 +36,14 @@ export interface World {
   hazards: Hazard[]
   cores: Record<ElementId, CoreNodes>
   banners: { pivot: THREE.Object3D; phase: number }[]
-  update(time: number): void
+  /** cam = camera position (falling leaves drift around it). */
+  update(time: number, cam: { x: number; y: number; z: number }): void
   /** Press the grass flat around a landing (strength 0..1). */
   pressGrass(x: number, z: number, strength: number): void
+  /** The player standing in the grass: blades part around them (strength 0..1). */
+  treadGrass(x: number, z: number, strength: number): void
+  /** Plant and leaf counts for the quality tier (MASTER_PLAN 3.3). */
+  setPlantDetail(tier: ConcreteTier): void
 }
 
 // Hazards and the lagoon now live in terrain.ts (the ground lies flat under them).
@@ -1305,8 +1311,14 @@ export function buildWorld(scene: THREE.Scene): World {
     pressGrass(x: number, z: number, strength: number) {
       nature.press(x, z, strength)
     },
-    update(time: number) {
-      nature.update(time)
+    treadGrass(x: number, z: number, strength: number) {
+      nature.tread(x, z, strength)
+    },
+    setPlantDetail(tier: ConcreteTier) {
+      nature.setDetail(tier)
+    },
+    update(time: number, cam: { x: number; y: number; z: number }) {
+      nature.update(time, cam)
       for (const mat of waters) mat.opacity = 0.38 + Math.sin(time * 1.4) * 0.05
       for (let i = 0; i < lavas.length; i++) {
         lavas[i].color.setScalar(0.82 + Math.sin(time * 3.2 + i * 1.7) * 0.2)

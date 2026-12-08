@@ -130,7 +130,7 @@ Each step: screenshots from the same 5 camera spots before and after (a wide sho
 - [x] **3.2 Atmosphere, fog and colour grading** (done 8 Dec 2026: valley mist, blue-grey far haze, sun shafts on Medium / High, warm-highlight / cool-shadow grade, the existing contact shadows (AO) on High, a Cinematic setting with letterbox and film grain.)
   > Add height fog that pools in valleys, distance haze that turns far hills blue-grey, sun shafts through the trees (Medium and up), and a cinematic colour grade (warm highlights, cool shadows, gentle contrast). Add ambient occlusion so objects sit in the world (n8ao or equivalent). Add a "Cinematic" toggle in settings for a film-grain and letterbox look.
 
-- [ ] **3.3 Grass, trees and wind**
+- [x] **3.3 Grass, trees and wind** (done 8 Dec 2026: one world wind with rolling waves and travelling gust bands, grass parts around the player, crowns lean and flutter, falling leaves around the camera, cherry trees with blowing petals behind each base, grass / bush / rock / leaf counts follow Low / Medium / High.)
   > Ghost of Tsushima wind. Grass moves in big rolling waves driven by one world wind direction, with gusts travelling across the field, and the player bends grass when walking through it. Maple leaves and pine needles flutter, falling leaves drift across the screen, and petals blow from flowering trees near the bases. Tie plant counts to Low / Medium / High.
 
 - [ ] **3.4 Ground detail**

@@ -6,6 +6,8 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { BASE_POS, FIELD_LIMIT, ORDER } from './elements.ts'
 import { HAZARDS, LAGOON, RIDGES, TERRAIN, heightAt, slopeAt, valueNoise } from './terrain.ts'
+import { PLANT_SHARE, WIND_GLSL } from './wind.ts'
+import type { ConcreteTier } from './perf.ts'
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0
@@ -20,8 +22,10 @@ function mulberry32(seed: number): () => number {
 
 const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
 // Plant counts: desktop / phone.
+// Grass, bushes and rocks are built at the most a device ever shows; the quality tier shows a share
+// of them (`PLANT_SHARE` in wind.ts, `setDetail`). Trees stay (they are things you bump into).
 const COUNT = coarse
-  ? { pines: 170, maples: 110, grass: 4200, bushes: 160, rocks: 120 }
+  ? { pines: 170, maples: 110, grass: 8000, bushes: 200, rocks: 150 }
   : { pines: 320, maples: 210, grass: 11000, bushes: 320, rocks: 220 }
 
 // ---------------- tileable detail textures ----------------
@@ -286,7 +290,12 @@ function grove(x: number, z: number): number {
 
 export interface Nature {
   colliders: { x: number; z: number; r: number }[]
-  update(time: number): void
+  /** time in seconds; cam = camera position (falling leaves gather around it). */
+  update(time: number, cam: { x: number; y: number; z: number }): void
+  /** Where the player stands in the grass: blades part around them (strength 0..1, 0 = off). */
+  tread(x: number, z: number, strength: number): void
+  /** Plant and leaf counts for the quality tier. */
+  setDetail(tier: ConcreteTier): void
   /** Flatten the grass around a point (a landing): blades lean away from it and spring back. */
   press(x: number, z: number, strength: number): void
 }
@@ -298,12 +307,13 @@ export function buildNature(scene: THREE.Scene): Nature {
   const rand = mulberry32(90210)
   const colliders: { x: number; z: number; r: number }[] = []
   const wind = { value: 0 }
+  const treadU = { value: new THREE.Vector4(0, 0, 1.3, 0) }
   const pushes = { value: Array.from({ length: PUSHES }, () => new THREE.Vector4(0, 0, -100, 0)) }
   let pushNext = 0
   const reach = FIELD_LIMIT + 22
 
   // ---- trees: one instanced trunk mesh and one instanced canopy mesh for every tree ----
-  type Tree = { x: number; z: number; s: number; kind: 'pine' | 'maple'; rot: number }
+  type Tree = { x: number; z: number; s: number; kind: 'pine' | 'maple' | 'sakura'; rot: number }
   const trees: Tree[] = []
   const tryTree = (kind: 'pine' | 'maple', n: number) => {
     let placed = 0
@@ -323,6 +333,29 @@ export function buildNature(scene: THREE.Scene): Nature {
   }
   tryTree('pine', COUNT.pines)
   tryTree('maple', COUNT.maples)
+  // Flowering cherries just outside each base (MASTER_PLAN 3.3): behind and to the sides, away from
+  // the field so they never stand in the way of a gate. Petals blow from them (see `petals` below).
+  // (own random stream, so adding them leaves every other plant where it was)
+  const bloomRand = mulberry32(31337)
+  const blooms: Tree[] = []
+  for (const id of ORDER) {
+    const b = BASE_POS[id]
+    const face = Math.atan2(-b.z, -b.x)
+    for (const da of [Math.PI, Math.PI - 1.25, Math.PI + 1.25]) {
+      for (const r of [42, 46, 50]) {
+        const x = b.x + Math.cos(face + da) * r
+        const z = b.z + Math.sin(face + da) * r
+        if (Math.hypot(x - LAGOON.x, z - LAGOON.z) < LAGOON.r + 4) continue
+        if (HAZARDS.some((h) => Math.hypot(x - h.x, z - h.z) < h.r + 5) || onRidge(x, z) || slopeAt(x, z) > 0.6) continue
+        if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < 3.5)) continue
+        const t: Tree = { x, z, s: 1.05 + bloomRand() * 0.25, kind: 'sakura', rot: bloomRand() * Math.PI * 2 }
+        trees.push(t)
+        blooms.push(t)
+        colliders.push({ x, z, r: 0.55 })
+        break
+      }
+    }
+  }
 
   const trunkGeo = new THREE.CylinderGeometry(0.16, 0.32, 1, 7)
   trunkGeo.translate(0, 0.5, 0)
@@ -335,29 +368,32 @@ export function buildNature(scene: THREE.Scene): Nature {
   const up = new THREE.Vector3(0, 1, 0)
   const pineGreens = [0x2f4a2a, 0x36522d, 0x2a4227]
   const mapleColors = [0xb8321f, 0xc94a1e, 0xd9822b, 0xe0a83a, 0xa82a1c]
+  const sakuraColors = [0xe89ab4, 0xf0b0c4, 0xdc88a6]
   for (const t of trees) {
+    const tr = t.kind === 'sakura' ? bloomRand : rand
     const y = heightAt(t.x, t.z) - 0.15
-    const h = (t.kind === 'pine' ? 6.5 : 4.6) * t.s
+    const h = (t.kind === 'pine' ? 6.5 : t.kind === 'sakura' ? 4.2 : 4.6) * t.s
     q.setFromAxisAngle(up, t.rot)
     trunkMs.push(new THREE.Matrix4().compose(new THREE.Vector3(t.x, y, t.z), q, new THREE.Vector3(t.s, h, t.s)))
     if (t.kind === 'pine') {
       // Japanese black pine: flat, layered clouds of needles, offset like a bonsai.
       for (let k = 0; k < 4; k++) {
         const ly = y + h * (0.55 + k * 0.15)
-        const ox = (rand() - 0.5) * 2.2 * t.s
-        const oz = (rand() - 0.5) * 2.2 * t.s
+        const ox = (tr() - 0.5) * 2.2 * t.s
+        const oz = (tr() - 0.5) * 2.2 * t.s
         const w = (2.4 - k * 0.42) * t.s
-        const c = new THREE.Color(pineGreens[Math.floor(rand() * pineGreens.length)]).offsetHSL(0, 0, (rand() - 0.5) * 0.05)
+        const c = new THREE.Color(pineGreens[Math.floor(tr() * pineGreens.length)]).offsetHSL(0, 0, (tr() - 0.5) * 0.05)
         canopy.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(t.x + ox, ly, t.z + oz), q, new THREE.Vector3(w, w * 0.32, w * 0.9)), c })
       }
     } else {
-      // Autumn maple: a round crown of red, orange and gold.
-      const base = mapleColors[Math.floor(rand() * mapleColors.length)]
+      // Autumn maple: a round crown of red, orange and gold. Cherry: a wide pale-pink crown.
+      const cols = t.kind === 'sakura' ? sakuraColors : mapleColors
+      const base = cols[Math.floor(tr() * cols.length)]
       for (let k = 0; k < 5; k++) {
-        const a = (k / 5) * Math.PI * 2 + rand()
+        const a = (k / 5) * Math.PI * 2 + tr()
         const rr = k === 0 ? 0 : 1.2 * t.s
         const w = (k === 0 ? 2.3 : 1.7) * t.s
-        const c = new THREE.Color(base).offsetHSL((rand() - 0.5) * 0.03, 0, (rand() - 0.5) * 0.08)
+        const c = new THREE.Color(base).offsetHSL((tr() - 0.5) * 0.03, 0, (tr() - 0.5) * 0.08)
         canopy.push({
           m: new THREE.Matrix4().compose(
             new THREE.Vector3(t.x + Math.cos(a) * rr, y + h * (k === 0 ? 0.95 : 0.78), t.z + Math.sin(a) * rr),
@@ -382,14 +418,30 @@ export function buildNature(scene: THREE.Scene): Nature {
     m.userData.onTerrain = true
     scene.add(m)
   }
-  // Canopies sway a little in the wind.
+  // Crowns lean with the world wind (more in a gust) and their leaves flutter: maple and cherry
+  // crowns (red / pink: red channel well above green) flutter more than the stiff pine needles.
   canopyMat.onBeforeCompile = (shader) => {
     shader.uniforms.uWind = wind
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uWind;')
+      .replace('#include <common>', `#include <common>\nuniform float uWind;\n${WIND_GLSL}`)
       .replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\nvec4 iw = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);\ntransformed.x += sin(uWind * 0.9 + iw.x * 0.11 + iw.z * 0.07) * 0.06;',
+        `#include <begin_vertex>
+        vec4 iw = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+        vec3 wv = (instanceMatrix * vec4(transformed, 1.0)).xyz;
+        float cg = ebGust(iw.xz, uWind);
+        float leafy = 1.0;
+        #ifdef USE_INSTANCING_COLOR
+          leafy = smoothstep(1.05, 1.5, instanceColor.r / max(0.05, instanceColor.g));
+        #endif
+        // sway: the crown top moves most; a slow rock plus the gust push
+        float up = clamp(transformed.y * 0.5 + 0.5, 0.0, 1.0);
+        float sway = (0.05 + cg * 0.22) * (0.6 + 0.4 * sin(uWind * 1.3 + iw.x * 0.11 + iw.z * 0.07));
+        vec3 push = vec3(EB_WIND_DIR.x, 0.0, EB_WIND_DIR.y) * sway * up;
+        // flutter: each little patch of leaves shivers, faster and stronger in a gust
+        float fl = sin(uWind * (7.0 + cg * 5.0) + dot(wv, vec3(1.9, 2.7, 1.3))) * (0.025 + cg * 0.05) * (0.35 + 0.65 * leafy);
+        vec3 wOff = push + vec3(0.0, fl, 0.0) + vec3(EB_WIND_DIR.x, 0.0, EB_WIND_DIR.y) * fl * 0.6;
+        transformed += inverse(mat3(instanceMatrix)) * wOff;`,
       )
   }
 
@@ -437,17 +489,28 @@ export function buildNature(scene: THREE.Scene): Nature {
   grassMat.onBeforeCompile = (shader) => {
     shader.uniforms.uWind = wind
     shader.uniforms.uPush = pushes
+    shader.uniforms.uTread = treadU
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nuniform float uWind;\nuniform vec4 uPush[${PUSHES}];`)
+      .replace('#include <common>', `#include <common>\nuniform float uWind;\nuniform vec4 uPush[${PUSHES}];\nuniform vec4 uTread;\nvarying float vGust;\n${WIND_GLSL}`)
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
         vec4 gw = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-        float sway = sin(uWind * 1.8 + gw.x * 0.21 + gw.z * 0.17) * 0.5 + sin(uWind * 3.1 + gw.x * 0.6) * 0.2;
-        transformed.x += sway * 0.28 * uv.y * uv.y;
-        transformed.z += sway * 0.12 * uv.y * uv.y;
+        // One world wind (wind.ts): every blade leans the same way, rolling waves run through the
+        // meadow and gust bands sweep across it; a little per-blade flutter on top.
+        float gg = ebGust(gw.xz, uWind);
+        float bend = ebWindBend(gw.xz, uWind, gg);
+        float flut = sin(uWind * 6.5 + gw.x * 1.7 + gw.z * 1.3) * (0.07 + gg * 0.1);
+        vGust = gg * uv.y;
+        vec2 lean = EB_WIND_DIR * (bend * 0.55 + flut) + vec2(-EB_WIND_DIR.y, EB_WIND_DIR.x) * flut * 0.6;
+        // the player parts the grass where they stand (uTread: x, z, radius, strength)
+        {
+          vec2 d = gw.xz - uTread.xy;
+          float r = length(d);
+          float k = uTread.w * smoothstep(uTread.z, uTread.z * 0.25, r);
+          lean += (r > 0.001 ? d / r : vec2(0.0)) * k * 1.1;
+        }
         // landings press the blades flat away from the feet; they spring back over about a second
-        vec2 lean = vec2(0.0);
         for (int i = 0; i < ${PUSHES}; i++) {
           vec4 p = uPush[i];
           float age = uWind - p.z;
@@ -456,15 +519,22 @@ export function buildNature(scene: THREE.Scene): Nature {
           float k = p.w * smoothstep(1.9, 0.3, r) * step(0.0, age) * exp(-age * 2.2) * (1.0 + 0.25 * sin(age * 14.0) * exp(-age * 3.0));
           lean += (r > 0.001 ? d / r : vec2(0.0)) * k;
         }
-        float lk = min(1.0, length(lean));
-        if (lk > 0.001) {
-          // into the blade's own space (it is turned and scaled per instance)
+        float ll = length(lean);
+        float lk = min(1.2, ll);
+        if (ll > 0.001) {
+          lean *= lk / ll;
+          // into the blade's own space (it is turned and scaled per instance); the tip moves on an
+          // arc, so it drops as it leans
           vec3 ld = inverse(mat3(instanceMatrix)) * vec3(lean.x, 0.0, lean.y);
           float h = uv.y * uv.y;
           transformed.xz += ld.xz * 0.9 * h;
-          transformed.y -= transformed.y * 0.55 * lk * uv.y;
+          transformed.y -= transformed.y * 0.42 * lk * lk * uv.y;
         }`,
       )
+    // a gust turns the blades so their pale undersides catch the light: the band shows as a silver wave
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vGust;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.25 + vec3(0.05, 0.05, 0.03), vGust * 0.55);')
   }
   const grassMs: { m: THREE.Matrix4; c: THREE.Color }[] = []
   const gold = new THREE.Color(0xc9a24e)
@@ -525,11 +595,134 @@ export function buildNature(scene: THREE.Scene): Nature {
     scene.add(m)
   }
 
+  // ---- drifting leaves and cherry petals (MASTER_PLAN 3.3) ----
+  // Both are moved entirely on the GPU from the time, a per-leaf seed and the world wind, so they
+  // cost no work per frame: one draw call each. Leaves fall through a box that follows the camera
+  // (wrapping round its edges, shrinking to nothing where they wrap); petals blow off the cherry
+  // crowns downwind and settle on the ground.
+  const camU = { value: new THREE.Vector3() }
+  const leafCanvas = document.createElement('canvas')
+  leafCanvas.width = 32
+  leafCanvas.height = 32
+  const lctx = leafCanvas.getContext('2d') as CanvasRenderingContext2D
+  lctx.fillStyle = '#ffffff'
+  lctx.beginPath()
+  lctx.moveTo(16, 2)
+  lctx.quadraticCurveTo(30, 14, 16, 30)
+  lctx.quadraticCurveTo(2, 14, 16, 2)
+  lctx.fill()
+  const leafTex = new THREE.CanvasTexture(leafCanvas)
+  leafTex.colorSpace = THREE.SRGBColorSpace
+  const driftMax = PLANT_SHARE.high
+  const makeDrift = (n: number, colors: number[], body: string, extra: Record<string, { value: unknown }>, extraDecl: string) => {
+    const geo = new THREE.PlaneGeometry(1, 1)
+    const seeds = new Float32Array(n * 4)
+    for (let i = 0; i < n * 4; i++) seeds[i] = bloomRand()
+    geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 4))
+    const mat = new THREE.MeshStandardMaterial({ map: leafTex, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8 })
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uWind = wind
+      shader.uniforms.uCam = camU
+      Object.assign(shader.uniforms, extra)
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\nuniform float uWind;\nuniform vec3 uCam;\nattribute vec4 aSeed;\n${extraDecl}\n${WIND_GLSL}`)
+        .replace('#include <beginnormal_vertex>', `${body}
+          // tumble: a turn about the up axis, then a flip about the leaf's own axis
+          float ca = cos(tumbleA), sa = sin(tumbleA), cb = cos(tumbleB), sb = sin(tumbleB);
+          mat3 rot = mat3(ca, 0.0, -sa, 0.0, 1.0, 0.0, sa, 0.0, ca) * mat3(1.0, 0.0, 0.0, 0.0, cb, sb, 0.0, -sb, cb);
+          vec3 objectNormal = rot * vec3(0.0, 0.0, 1.0);
+          #ifdef USE_TANGENT
+            vec3 objectTangent = vec3(tangent.xyz);
+          #endif`)
+        .replace('#include <begin_vertex>', 'vec3 transformed = dpos + rot * (position * dsize);')
+    }
+    const mesh = new THREE.InstancedMesh(geo, mat, n)
+    const c = new THREE.Color()
+    for (let i = 0; i < n; i++) {
+      mesh.setMatrixAt(i, new THREE.Matrix4())
+      mesh.setColorAt(i, c.set(colors[i % colors.length]).offsetHSL(0, 0, (bloomRand() - 0.5) * 0.08))
+    }
+    mesh.frustumCulled = false
+    scene.add(mesh)
+    return mesh
+  }
+  const leaves = makeDrift(
+    driftMax.leaves,
+    [0xb8321f, 0xd9822b, 0xc94a1e, 0xe0a83a, 0x8a3a18, 0xa82a1c],
+    `
+    const float BOX = 36.0;
+    const float FALL_H = 13.0;
+    float tt = uWind + aSeed.x * 50.0;
+    float g = ebGust(uCam.xz, uWind);
+    // drift downwind, with a sideways swing
+    vec2 base = vec2(aSeed.x, aSeed.z) * BOX + EB_WIND_DIR * tt * (1.4 + aSeed.y * 1.4)
+      + vec2(-EB_WIND_DIR.y, EB_WIND_DIR.x) * sin(tt * (0.9 + aSeed.w) + aSeed.y * 6.0) * 1.2;
+    vec2 rel = mod(base - uCam.xz, BOX) - BOX * 0.5;
+    float fallPh = mod(tt * (0.55 + aSeed.y * 0.5) + aSeed.w * FALL_H, FALL_H);
+    vec3 dpos = vec3(uCam.x + rel.x, uCam.y + 5.5 - fallPh + sin(tt * 1.7 + aSeed.z * 6.0) * 0.25, uCam.z + rel.y);
+    float edge = 1.0 - smoothstep(BOX * 0.38, BOX * 0.5, max(abs(rel.x), abs(rel.y)));
+    float vfade = smoothstep(0.0, 1.0, fallPh) * (1.0 - smoothstep(FALL_H - 1.0, FALL_H, fallPh));
+    float nearFade = smoothstep(0.7, 2.2, length(dpos - uCam));
+    float dsize = 0.16 * (0.75 + aSeed.z * 0.5) * edge * vfade * nearFade;
+    float tumbleA = tt * (0.8 + aSeed.w) + aSeed.x * 6.28;
+    float tumbleB = tt * (2.0 + aSeed.z * 3.0 + g * 2.0);`,
+    {},
+    '',
+  )
+  const K = Math.max(1, blooms.length)
+  const bloomU = {
+    value: Array.from({ length: K }, (_, i) => {
+      const t = blooms[i]
+      if (!t) return new THREE.Vector4(0, 0, -100, -100)
+      const y = heightAt(t.x, t.z)
+      return new THREE.Vector4(t.x, t.z, y + 4.2 * t.s * 0.85, y)
+    }),
+  }
+  const petals = makeDrift(
+    driftMax.petals,
+    [0xf7d6de, 0xf2c4d0, 0xffeef2, 0xe8aebf],
+    `
+    int ti = int(mod(float(gl_InstanceID), float(${K})));
+    vec4 tree = uBloom[ti];
+    float life = 6.0 + aSeed.w * 4.0;
+    float ph = fract(uWind / life + aSeed.x);
+    float tt = uWind + aSeed.x * 30.0;
+    float g = ebGust(tree.xy, uWind - ph * life);
+    vec2 start = tree.xy + (vec2(aSeed.y, aSeed.z) * 2.0 - 1.0) * 2.2;
+    float run = ph * (7.0 + aSeed.z * 8.0) * (0.8 + g * 0.9);
+    vec2 side = vec2(-EB_WIND_DIR.y, EB_WIND_DIR.x) * sin(ph * 9.0 + aSeed.x * 6.28) * 0.9 * ph;
+    float sy = tree.z - aSeed.y * 1.6;
+    float land = smoothstep(0.0, 0.8, ph);
+    vec3 dpos = vec3(start + EB_WIND_DIR * run + side, mix(sy, tree.w + 0.06, land) + sin(ph * 14.0 + aSeed.w * 6.0) * 0.15 * (1.0 - land)).xzy;
+    float dsize = 0.1 * smoothstep(0.0, 0.05, ph) * (1.0 - smoothstep(0.9, 1.0, ph));
+    float tumbleA = tt * (1.0 + aSeed.w) + aSeed.y * 6.28;
+    float tumbleB = mix(tt * (3.0 + aSeed.z * 3.0), 1.5708, step(0.8, ph));`,
+    { uBloom: bloomU },
+    `uniform vec4 uBloom[${K}];`,
+  )
+  if (!blooms.length) petals.visible = false
+
+  const full = { grass: grassMesh.count, bush: bushMesh.count, rock: rockMesh.count }
+  const setDetail = (tier: ConcreteTier) => {
+    const sh = PLANT_SHARE[tier]
+    grassMesh.count = Math.round(full.grass * sh.grass)
+    bushMesh.count = Math.round(full.bush * sh.small)
+    rockMesh.count = Math.round(full.rock * sh.small)
+    leaves.count = sh.leaves
+    petals.count = sh.petals
+  }
+  setDetail(coarse ? 'medium' : 'high')
+
   return {
     colliders,
-    update(time: number) {
+    update(time: number, cam: { x: number; y: number; z: number }) {
       wind.value = time
+      camU.value.set(cam.x, cam.y, cam.z)
     },
+    tread(x: number, z: number, strength: number) {
+      treadU.value.set(x, z, 1.3, Math.max(0, Math.min(1, strength)))
+    },
+    setDetail,
     press(x: number, z: number, strength: number) {
       pushes.value[pushNext].set(x, z, wind.value, Math.max(0, Math.min(1, strength)))
       pushNext = (pushNext + 1) % PUSHES
