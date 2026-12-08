@@ -67,6 +67,7 @@ import {
   type MoveState,
 } from './move.ts'
 import { GroundMarks } from './ground-marks.ts'
+import { footSound, paceFor, surfaceAt as footSurface, type Pace } from './footsteps.ts'
 import { TRACKS, makeTrackState, stepTracks, type Mark, type TrackState } from './tracks.ts'
 import { RIPPLES, makeWade, stepWade, type WadeState } from './ripples.ts'
 import { normalizeWeather, pickWeather, weatherLook, type Weather } from './weather.ts'
@@ -366,6 +367,7 @@ export class Game {
   // lagoon ripples from wading fighters (MASTER_PLAN 3.6)
   private wades = new WeakMap<Fighter, WadeState>()
   private readonly newMarks: Mark[] = []
+  private trackTime = 0
   private input: Input
   private audio = new AudioBus()
   private music = new MusicBus(
@@ -1558,6 +1560,7 @@ export class Game {
       f.swing = -1
       f.flipT = -1
       this.audio.dodge()
+      this.footstep(f, 'roll')
     }
     if (mv.flightStarted) this.startFlightFx(f)
     if (isDodging(mv)) this.dodgeTrail(f)
@@ -1573,6 +1576,7 @@ export class Game {
     if (mv.landed) {
       const heavy = mv.landImpact >= 1
       this.audio.land(heavy)
+      this.footstep(f, 'land')
       if (heavy) {
         this.feel.addTrauma(0.22)
         this.fx.hit(f.x, heightAt(f.x, f.z) + 0.15, f.z, ELEMENTS[f.faction].accent)
@@ -2013,7 +2017,17 @@ export class Game {
   }
 
   /** Footprints while walking and drag marks while sliding, for fighters near the camera (MASTER_PLAN 3.4). */
+  // One footstep / landing / roll sound for a fighter on the ground under them (MASTER_PLAN 4.2).
+  private footstep(f: Fighter, pace: Pace, x = f.x, z = f.z): void {
+    const mine = f.role === 'player'
+    const surface = footSurface(x, z, (px, pz) => this.world.wetAt(px, pz))
+    const fs = footSound(surface, pace, mine, this.weather === 'rain')
+    this.audio.footstep(fs, mine ? undefined : { x, y: heightAt(x, z) + 0.1, z })
+  }
+
   private updateTracks(time: number): void {
+    const trackDt = time - this.trackTime
+    this.trackTime = time
     this.marks.update(time)
     const cam = this.camera.position
     const near2 = TRACKS.near * TRACKS.near
@@ -2032,7 +2046,14 @@ export class Game {
       }
       const grounded = f.mv.y < 0.05 && !f.mv.flying
       const skidding = isDodging(f.mv) || Math.hypot(f.kx, f.kz) > 2.5
+      const speed = trackDt > 0 && s.started ? Math.hypot(f.x - s.x, f.z - s.z) / trackDt : 0
+      const before = this.newMarks.length
       stepTracks(s, f.x, f.z, grounded, skidding, this.newMarks)
+      // every new footprint is a footstep you hear
+      for (let i = before; i < this.newMarks.length; i++) {
+        const m = this.newMarks[i]
+        if (m.kind === 'foot') this.footstep(f, paceFor(speed, f.speed), m.x, m.z)
+      }
       let w = this.wades.get(f)
       if (!w) {
         w = makeWade()
@@ -3899,6 +3920,7 @@ export class Game {
             peak: mx ? mx.peak() : 0,
             reduction: mx ? mx.reduction() : 0,
             duck: mx ? mx.duckLevel() : 1,
+            sounds: { ...self.audio.tally },
           }
         },
         // Plays many loud tones at once (the limiter must keep the output under clipping) and ducks the music.

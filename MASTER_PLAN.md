@@ -154,7 +154,7 @@ Mix rules: dialogue and UI on top, hits and parries next, then bending, then foo
 - [x] **4.1 Mixer and settings** (done 8 Dec 2026: Master / Music / Effects / Ambience / Voices sliders, a limiter on the master, music and ambience dip 4 dB under finishers, kills, parries and broken cores, far sounds quieter, duller and panned left / right, sounds behind a hill muffled, every sound varies ±5% in pitch.)
   > Set up sound groups (Master, Music, Effects, Ambience, Voice) with sliders in settings, a limiter on the master so loud fights never distort, ducking (music and ambience drop about 4 dB during big hits and finishers), and distance falloff with a low-pass filter for far sounds.
 
-- [ ] **4.2 Footsteps, cloth and armour**
+- [x] **4.2 Footsteps, cloth and armour** (done 8 Dec 2026: a step sound on every footprint for grass, dirt, stone, wood, water and lava rock, louder from walk to run to sprint to landing; armour chinks and robe swish on top, loudest on rolls and landings; wet squelch in the rain; other fighters' steps quieter, panned and fading with distance.)
   > Footsteps by surface (grass, dirt, stone, wood, water and lava rock) and by speed (walk, run, sprint, land). Add armour rattle and cloth swish on movement, louder on rolls and landings.
 
 - [ ] **4.3 Sword and combat**
@@ -250,3 +250,4 @@ Tick the boxes above and add the date and the HANDOFF.md entry name here when a 
 ## Ideas for later
 
 (Tim or Claude add new features here. When the six phases are done, turn these into Phase 7 steps in the same format and keep going.)
+- **4.2 Footsteps: which ground sounds like what.** Inside each base's wall ring the floor has the base's own sound: lava rock at Fire, stone at Earth and Water, **wooden decks at Air** (the pagoda base; nowhere else on the map is wood). Roads and steep slopes are dirt, steep ridge sides are stone, the ring round each lava pool is crunchy lava rock, ice sounds like stone, the lagoon splashes, everything else is grass. Sound sample: `docs/master-plan/4.2-footsteps.mp3` (boosted for listening). **Other options:** stone at Air too, or wood on the Earth terraces. **To switch:** `FOOT.baseFloor` in `src/game/footsteps.ts`.
