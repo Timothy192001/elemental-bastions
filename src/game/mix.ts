@@ -22,6 +22,8 @@ export const MIX = {
   limiter: { threshold: -6, knee: 2, ratio: 20, attack: 0.002, release: 0.2 },
   // Safety ceiling after the limiter: straight up to `knee`, then bends smoothly to `ceiling` (never above).
   clip: { knee: 0.7, ceiling: 0.98 },
+  // Short room tail for parries and blocks (a send; 0.7 s, falling off fast).
+  reverb: { seconds: 0.7, decay: 3, level: 0.6 },
   // A little headroom before the limiter so many sounds at once rarely reach it.
   preGain: 0.85,
   // Ducking: music and ambience drop about 4 dB under big hits and finishers.

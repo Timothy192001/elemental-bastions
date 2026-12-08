@@ -157,7 +157,7 @@ Mix rules: dialogue and UI on top, hits and parries next, then bending, then foo
 - [x] **4.2 Footsteps, cloth and armour** (done 8 Dec 2026: a step sound on every footprint for grass, dirt, stone, wood, water and lava rock, louder from walk to run to sprint to landing; armour chinks and robe swish on top, loudest on rolls and landings; wet squelch in the rain; other fighters' steps quieter, panned and fading with distance.)
   > Footsteps by surface (grass, dirt, stone, wood, water and lava rock) and by speed (walk, run, sprint, land). Add armour rattle and cloth swish on movement, louder on rolls and landings.
 
-- [ ] **4.3 Sword and combat**
+- [x] **4.3 Sword and combat** (done 8 Dec 2026: sword-draw scrape and ring at the start and on respawn; a whoosh per cut whose pitch rises with blade speed; clean hits thump on cloth and clank on armour, blocks clang, parries ring bright with a short reverb tail; finishers land a deep thud; sound and hit-stop on the same frame.)
   > Sword draw ring, whooshes whose pitch rises with swing speed, flesh and armour hits (different for blocked, parried and clean hits), a bright metallic parry ring with a short reverb tail, and a heavy low thud for finishers. Hit-stop and sound land on the same frame.
 
 - [ ] **4.4 Element sounds**

@@ -10,7 +10,7 @@
 import { MIX, MIX_GROUPS, dbToGain, groupLevel, softClip, type MixGroup, type MixVolumes } from './mix.ts'
 
 export class Mixer {
-  readonly ctx: AudioContext
+  readonly ctx: BaseAudioContext
   private readonly groups = new Map<MixGroup, GainNode>()
   private readonly ducks = new Map<MixGroup, GainNode>()
   private readonly pre: GainNode
@@ -18,12 +18,15 @@ export class Mixer {
   private readonly ceiling: WaveShaperNode
   private readonly out: GainNode
   private readonly meter: AnalyserNode
+  // A short, bright room tail (MASTER_PLAN 4.3: the parry ring). Sounds send into it; it returns before the limiter.
+  private readonly reverb: ConvolverNode
+  private readonly reverbIn: GainNode
   private readonly meterData: Float32Array
   private peakHold = 0
   private duckDepth = 1 // the lowest duck level currently scheduled (1 = none)
   private duckUntil = 0
 
-  constructor(ctx: AudioContext) {
+  constructor(ctx: BaseAudioContext) {
     this.ctx = ctx
     const now = ctx.currentTime
     this.pre = ctx.createGain()
@@ -54,6 +57,15 @@ export class Mixer {
     this.out.connect(this.meter)
     this.meter.connect(ctx.destination)
 
+    this.reverbIn = ctx.createGain()
+    this.reverb = ctx.createConvolver()
+    this.reverb.buffer = makeTail(ctx, MIX.reverb.seconds, MIX.reverb.decay)
+    const ret = ctx.createGain()
+    ret.gain.setValueAtTime(MIX.reverb.level, now)
+    this.reverbIn.connect(this.reverb)
+    this.reverb.connect(ret)
+    ret.connect(this.pre)
+
     for (const g of MIX_GROUPS) {
       const bus = ctx.createGain()
       bus.gain.setValueAtTime(0, now)
@@ -73,6 +85,11 @@ export class Mixer {
   // Where a sound of this group plugs in.
   input(group: MixGroup): AudioNode {
     return this.groups.get(group)!
+  }
+
+  // Where a sound sends some of itself for the reverb tail.
+  reverbInput(): AudioNode {
+    return this.reverbIn
   }
 
   // Sets every group's level from the settings sliders (smoothly, so dragging a slider never clicks).
@@ -122,4 +139,21 @@ export class Mixer {
   reduction(): number {
     return this.limiter.reduction
   }
+}
+
+// A stereo impulse response: decaying noise, a little darker as it fades (a small stone courtyard).
+function makeTail(ctx: BaseAudioContext, seconds: number, decay: number): AudioBuffer {
+  const len = Math.max(1, Math.floor(ctx.sampleRate * seconds))
+  const buf = ctx.createBuffer(2, len, ctx.sampleRate)
+  for (let c = 0; c < 2; c++) {
+    const d = buf.getChannelData(c)
+    let lp = 0
+    for (let i = 0; i < len; i++) {
+      const t = i / len
+      const k = 0.5 + 0.45 * t // more smoothing (darker) later in the tail
+      lp = lp * k + (Math.random() * 2 - 1) * (1 - k)
+      d[i] = lp * Math.pow(1 - t, decay) * 2
+    }
+  }
+  return buf
 }

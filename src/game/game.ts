@@ -989,6 +989,7 @@ export class Game {
 
   private finishIntro(player: Fighter): void {
     this.phase = 'play'
+    this.audio.drawSword()
     this.camYaw = player.yaw
     document.body.dataset.state = 'play'
     this.fillCircles()
@@ -1619,7 +1620,7 @@ export class Game {
       f.kx += Math.sin(f.yaw) * push
       f.kz += Math.cos(f.yaw) * push
       f.hits.length = 0
-      this.audio.swing()
+      this.audio.cut(h.kind, h.hitAt)
     }
     if (c.connected >= 0) {
       const h = hits[c.connected]
@@ -1629,6 +1630,7 @@ export class Game {
         this.feel.addTrauma(h.shake)
         // a finisher: music and ambience dip under it (MASTER_PLAN 4.1)
         this.audio.duck(Math.min(1, 0.5 + h.shake))
+        this.audio.finisher(h.shake / 0.3)
       }
       if (h.minDot < 0) this.spawnPulse(f.x, f.z, f.faction, 3 + h.reach * 2, 0.45)
     }
@@ -2341,6 +2343,7 @@ export class Game {
     f.alive = true
     f.deadT = 0
     f.guard = 1.8
+    if (f.role === 'player') this.audio.drawSword()
     f.burnT = 0
     f.slowT = 0
     f.kx = 0
@@ -2703,8 +2706,8 @@ export class Game {
     }
     this.popup(victim.x, heightAt(victim.x, victim.z) + 1.8, victim.z, damage, attacker?.faction ?? victim.faction, victim.role === 'player')
     const heard = victim.role === 'player' || attacker?.role === 'player' ? undefined : this.soundAt(victim)
-    if (blocked) this.audio.block(heard)
-    else this.audio.hit(heard)
+    // sword sounds (MASTER_PLAN 4.3): a clang on a block; a thump, plus a clank on an armoured captain, on a clean hit
+    this.audio.impact(blocked ? 'blocked' : 'clean', !!victim.figure.anim, knock >= 2, heard)
     this.fx.hit(victim.x, heightAt(victim.x, victim.z) + 1.2, victim.z, ELEMENTS[attacker?.faction ?? victim.faction].accent)
     if (victim.mv.y < 0.3) this.world.ripple(victim.x, victim.z, RIPPLES.hit)
     if (victim.role === 'player') {
@@ -2724,7 +2727,7 @@ export class Game {
   // A hit landed inside the defender's parry window: no damage; a melee attacker is staggered.
   private onParry(victim: Fighter, attacker: Fighter | null, melee: boolean): void {
     const mine = victim.role === 'player' || attacker?.role === 'player'
-    this.audio.parry(mine ? undefined : this.soundAt(victim))
+    this.audio.impact('parried', true, false, mine ? undefined : this.soundAt(victim))
     if (mine) this.audio.duck(0.7)
     victim.parries++
     // where the blades meet: in front of the defender at chest height; a bright burst of sparks and a flash

@@ -1,9 +1,11 @@
+import { SWORD, impactLayers, whooshFor, type Impact } from './combat-sfx.ts'
 import { FOOT, type FootSound, type Surface } from './footsteps.ts'
+import type { StrikeKind } from './rig.ts'
 import { MIX, falloff, hillBetween, muffled, pitchVary, type Ear, type Falloff, type MixGroup, type MixVolumes } from './mix.ts'
 import { Mixer } from './mixer.ts'
 
 const MUTE_KEY = 'eb_muted'
-const MAX_VOICES = 14
+const MAX_VOICES = 24
 
 // Noise-burst options: filter shape, start delay (s) and fade-in (s).
 interface BurstOpts {
@@ -11,6 +13,7 @@ interface BurstOpts {
   q?: number
   delay?: number
   attack?: number
+  sweep?: number // the filter's pitch at the end, as a multiple of the start (a rising or falling swish)
 }
 
 // Where a sound happens in the world (metres). Sounds without one play centred at full level.
@@ -53,6 +56,8 @@ export class AudioBus {
   // The place and group of the sound being played right now (set by `play`, read by tone / burst).
   private spot: Falloff | null = null
   private group: MixGroup = 'effects'
+  // Share of the next voices sent to the mixer's reverb tail (MASTER_PLAN 4.3).
+  private wet = 0
   muted = false
 
   constructor() {
@@ -140,6 +145,7 @@ export class AudioBus {
     if (!f) {
       node.connect(amp)
       amp.connect(bus)
+      this.sendWet(amp, t)
       return
     }
     let tail: AudioNode = node
@@ -152,6 +158,7 @@ export class AudioBus {
       tail = lp
     }
     tail.connect(amp)
+    this.sendWet(amp, t)
     if (Math.abs(f.pan) > 0.02 && typeof ctx.createStereoPanner === 'function') {
       const pan = ctx.createStereoPanner()
       pan.pan.setValueAtTime(f.pan, t)
@@ -204,6 +211,14 @@ export class AudioBus {
     return this.muted
   }
 
+  private sendWet(amp: GainNode, t: number): void {
+    if (this.wet <= 0 || !this.mixer || !this.ctx) return
+    const send = this.ctx.createGain()
+    send.gain.setValueAtTime(this.wet, t)
+    amp.connect(send)
+    send.connect(this.mixer.reverbInput())
+  }
+
   private acquire(): boolean {
     if (this.voices >= MAX_VOICES) return false
     if (this.footMode && this.footVoices >= FOOT.maxVoices) return false
@@ -246,7 +261,9 @@ export class AudioBus {
     src.buffer = this.noise
     const filter = this.ctx.createBiquadFilter()
     filter.type = o.type ?? 'bandpass'
-    filter.frequency.value = freq * pitchVary(Math.random())
+    const f0 = freq * pitchVary(Math.random())
+    filter.frequency.setValueAtTime(f0, t)
+    if (o.sweep) filter.frequency.exponentialRampToValueAtTime(Math.max(30, f0 * o.sweep), t + attack + dur)
     filter.Q.value = o.q ?? 0.7
     src.playbackRate.value = pitchVary(Math.random())
     const amp = this.ctx.createGain()
@@ -257,6 +274,10 @@ export class AudioBus {
     src.start(t, Math.random() * 0.2)
     src.stop(t + attack + dur)
     this.release(delay + attack + dur)
+  }
+
+  private count(key: string): void {
+    this.tally[key] = (this.tally[key] ?? 0) + 1
   }
 
   // --- Footsteps, armour and cloth (MASTER_PLAN 4.2) ---
@@ -308,8 +329,7 @@ export class AudioBus {
 
   // One footstep, landing or roll (footsteps.ts footSound says how loud each layer is).
   footstep(fs: FootSound, at?: SoundSpot): void {
-    const key = `step:${fs.surface}/${fs.pace}${at ? '' : '/me'}`
-    this.tally[key] = (this.tally[key] ?? 0) + 1
+    this.count(`step:${fs.surface}/${fs.pace}${at ? '' : '/me'}`)
     this.footMode = true
     this.play(at, 'effects', () => {
       if (fs.step > 0) this.ground(fs.surface, fs.step, fs.wet)
@@ -321,8 +341,76 @@ export class AudioBus {
 
   // World sounds: pass where it happened (`at`) for distance, pan and hill muffling; omit for "right here".
 
+  // A plain swing (bots): a mid-speed diagonal cut.
   swing(at?: SoundSpot): void {
-    this.play(at, 'effects', () => this.burst(0.12, 0.05, 900))
+    this.cut('diagonal', 0.22, at)
+  }
+
+  // --- Sword and combat (MASTER_PLAN 4.3) ---
+
+  // The swish of one cut: pitch rises with blade speed and sweeps up into the strike (combat-sfx.ts).
+  cut(kind: StrikeKind, hitAt: number, at?: SoundSpot): void {
+    this.count(`cut:${kind}${at ? '' : '/me'}`)
+    const w = whooshFor(kind, hitAt)
+    this.play(at, 'effects', () => {
+      const swell = w.dur * 0.55
+      this.burst(w.dur - swell, w.gain, w.freq, { q: 1.4, attack: swell, sweep: w.sweep })
+      // the edge: a thin high hiss riding on top
+      this.burst(w.dur * 0.6, w.gain * 0.35, w.freq * 3.2, { q: 2.5, attack: swell * 0.9, sweep: w.sweep })
+      if (w.heavy) this.burst(w.dur * 0.9, w.gain * 0.9, 260, { type: 'lowpass', q: 0.7, attack: swell })
+    })
+  }
+
+  // A sword hit on a fighter. clean: thump (plus a clank on an armoured captain); blocked: a clang;
+  // parried: a bright ring with a short reverb tail. Plays at once, on the same frame as the hit-stop.
+  impact(kind: Impact, armoured: boolean, heavy: boolean, at?: SoundSpot): void {
+    this.count(`hit:${kind}${kind === 'clean' ? (armoured ? '/armour' : '/cloth') : ''}${at ? '' : '/me'}`)
+    const L = impactLayers(kind, armoured, heavy)
+    this.play(at, 'effects', () => {
+      if (L.body > 0) {
+        this.tone(heavy ? 92 : 115, heavy ? 0.13 : 0.09, 'sine', 0.06 * L.body, -55)
+        this.burst(0.06, 0.06 * L.body, 900, { type: 'lowpass', q: 0.8 })
+      }
+      this.wet = L.reverb
+      if (L.metal > 0) {
+        this.burst(0.03, 0.055 * L.metal, 2600, { type: 'highpass', q: 0.7 })
+        this.tone(1240, 0.12, 'triangle', 0.014 * L.metal, -40)
+        this.tone(1870, 0.1, 'triangle', 0.011 * L.metal, -60)
+        this.tone(2710, 0.08, 'sine', 0.009 * L.metal)
+      }
+      if (L.ring > 0) {
+        const p = SWORD.ringPartials
+        for (let i = 0; i < p.length; i++) {
+          this.tone(p[i], SWORD.ringDecay * (1 - i * 0.18), 'sine', (0.022 / (1 + i * 0.6)) * L.ring)
+        }
+      }
+      this.wet = 0
+    })
+  }
+
+  // A finisher landing: a heavy, very low thud you feel more than hear.
+  finisher(strength = 1, at?: SoundSpot): void {
+    this.count('finisher')
+    const k = Math.min(1.3, Math.max(0.4, strength))
+    this.play(at, 'effects', () => {
+      this.tone(SWORD.thudHz, 0.38, 'sine', 0.06 * k, -SWORD.thudDrop)
+      this.tone(SWORD.thudHz * 0.66, 0.45, 'sine', 0.035 * k, -12)
+      this.burst(0.3, 0.045 * k, 220, { type: 'lowpass', q: 0.7 })
+      this.burst(0.12, 0.03 * k, 1200, { q: 0.8, delay: 0.01 })
+    })
+  }
+
+  // Drawing the katana: a rising scrape along the scabbard mouth, then the blade rings free.
+  drawSword(at?: SoundSpot): void {
+    this.count('draw')
+    this.play(at, 'effects', () => {
+      this.burst(0.22, 0.022, 3200, { type: 'highpass', q: 0.8, attack: 0.12, sweep: 1.7 })
+      this.burst(0.25, 0.012, 6000, { q: 3, attack: 0.1, sweep: 1.3 })
+      this.wet = 0.3
+      const p = SWORD.ringPartials
+      for (let i = 0; i < p.length; i++) this.tone(p[i] * 0.8, 0.8 * (1 - i * 0.15), 'sine', 0.012 / (1 + i * 0.5), 0, 0.31)
+      this.wet = 0
+    })
   }
 
   jump(at?: SoundSpot): void {
@@ -333,19 +421,7 @@ export class AudioBus {
     this.play(at, 'effects', () => this.burst(0.2, 0.045, 520))
   }
 
-  block(at?: SoundSpot): void {
-    this.play(at, 'effects', () => {
-      this.tone(340, 0.07, 'square', 0.03, -140)
-      this.burst(0.05, 0.03, 2400)
-    })
-  }
 
-  parry(at?: SoundSpot): void {
-    this.play(at, 'effects', () => {
-      this.tone(1250, 0.22, 'triangle', 0.05, -380)
-      this.tone(1880, 0.12, 'sine', 0.025, -200)
-    })
-  }
 
   land(heavy: boolean, at?: SoundSpot): void {
     this.play(at, 'effects', () => this.tone(heavy ? 70 : 110, heavy ? 0.16 : 0.08, 'sine', heavy ? 0.07 : 0.035, -40))
