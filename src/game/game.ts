@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { AudioBus, type SoundSpot } from './audio.ts'
 import {
   BRAIN,
+  type BrainTuning,
   assess,
   closeIn,
   gatherDecision,
@@ -32,6 +33,7 @@ import { Minimap, type MapStructure } from './minimap.ts'
 import { MusicBus } from './music.ts'
 import { SCORE, easeTension, moodTarget } from './score.ts'
 import { Soundscape } from './soundscape.ts'
+import { SKILL, comboLength, dodgeShot, guardPlan, normalizeDifficulty, pickRivalCore, wantsFlight, type Skill } from './bot-skill.ts'
 import { PerfGovernor } from './perf.ts'
 import { PostFX } from './post.ts'
 import { openProgress, recordEvent } from './progress.ts'
@@ -284,6 +286,21 @@ type Focus =
   | { kind: 'struct'; id: number }
   | { kind: 'point'; x: number; z: number }
 
+// What a bot is doing with its skills (MASTER_PLAN 5.1): a planned guard, its chain of hits, a dodge, a flight.
+interface BotAct {
+  pressAt: number
+  releaseAt: number
+  comboLeft: number
+  comboLen: number
+  dodgeX: number
+  dodgeZ: number
+  dodgeAt: number
+  scanT: number
+  flyThinkT: number
+  flyUntil: number
+  flyJumpT: number
+}
+
 interface BotMind {
   focus: Focus | null
   target: Fighter | null
@@ -304,6 +321,8 @@ interface BotMind {
 type Phase = 'menu' | 'intro' | 'play' | 'ending' | 'ended'
 
 const SWING = 0.46
+// A bot's follow-up hits in a chain come this share of its swing period apart (MASTER_PLAN 5.1).
+const BOT_CHAIN_GAP = 0.5
 // A double jump is a front flip that takes this long.
 const FLIP_TIME = 0.42
 // MASTER_PLAN 2.6: the smallest skid back (m/s of knockback) on a blocked hit, and a parry's hit-stop (s)
@@ -381,6 +400,13 @@ export class Game {
     (group) => this.audio.output(group),
   )
   private ambience = new Soundscape()
+  // bot skill for this match (MASTER_PLAN 5.1) and each bot's planned moves
+  private skill: Skill = SKILL.samurai
+  private retreatTuning: BrainTuning = { ...BRAIN, retreatBelow: SKILL.samurai.retreatBelow }
+  private acts = new WeakMap<Fighter, BotAct>()
+  /** Counts for the test hook `botSkill()`. */
+  private botStats = { guards: 0, blocks: 0, parries: 0, dodges: 0, flights: 0, chains: 0, swings: 0, heals: 0 }
+  private botIntent: MoveIntent = { wantX: 0, wantZ: 0, jump: false, dodge: false, faceX: 0, faceZ: 1 }
   private musicWanted = false
   private musicStarted = false
   private musicIntensity = 0
@@ -1019,6 +1045,10 @@ export class Game {
     this.setup = normalizeSetup(setup, id)
     saveMatchSetup(this.setup)
     this.mode = getMode(this.setup.mode)
+    this.skill = SKILL[normalizeDifficulty(this.setup.difficulty)]
+    this.retreatTuning = { ...BRAIN, retreatBelow: this.skill.retreatBelow }
+    this.acts = new WeakMap()
+    for (const k of Object.keys(this.botStats) as (keyof typeof this.botStats)[]) this.botStats[k] = 0
     this.setWeather(pickWeather(normalizeWeather(this.setup.weather), Math.random()))
     this.clearDynamics()
     this.marks.clear()
@@ -1361,7 +1391,8 @@ export class Game {
     for (const f of this.fighters) {
       if (!f.alive) {
         f.deadT += dt
-        // Killed in the air: the body still falls to the ground.
+        // Killed in the air: the body still falls to the ground (a flight ends at once).
+        if (f.mv.flying) stopFlight(f.mv)
         if (!f.mv.grounded) stepMove(f.mv, this.idleIntent, dt)
         if (f.role === 'player' && this.phase === 'play') this.maybeRespawn(f)
         continue
@@ -1469,19 +1500,26 @@ export class Game {
         }
         const extra = focus.kind === 'core' ? 1.55 : focus.kind === 'struct' ? 1.05 : 0.45
         if (point && Math.hypot(point.x - f.x, point.z - f.z) < f.reach + extra) speed = 0
+        const act = this.botAct(f)
+        // Guard: hold block from the planned press until the planned release (not while swinging or rolling).
+        const wantBlock = this.matchTime >= act.pressAt && this.matchTime < act.releaseAt && f.swing < 0 && !stunned && !isDodging(f.mv)
+        stepGuard(f.grd, wantBlock, dt)
+        if (f.grd.holding) speed *= GUARD.blockMoveSlow
         const vel = desiredVelocity(f.x, f.z, dest.x, dest.z, speed, f.radius, this.circles)
-        // Bots speed up and slow down like people too (no instant starts and stops).
-        const bdx = vel.vx - f.mv.vx
-        const bdz = vel.vz - f.mv.vz
-        const bd = Math.hypot(bdx, bdz)
-        const bstep = (vel.vx * vel.vx + vel.vz * vel.vz > f.mv.vx * f.mv.vx + f.mv.vz * f.mv.vz ? MOVE.groundAccel : MOVE.groundDecel) * dt
-        if (bd <= bstep) {
-          f.mv.vx = vel.vx
-          f.mv.vz = vel.vz
-        } else {
-          f.mv.vx += (bdx / bd) * bstep
-          f.mv.vz += (bdz / bd) * bstep
-        }
+        // Bots move with the same movement rules as the player (move.ts): acceleration, rolls, jumps, flight.
+        const it = this.botIntent
+        it.wantX = vel.vx
+        it.wantZ = vel.vz
+        it.jump = false
+        it.dodge = false
+        it.jumpHeld = false
+        it.flight = f.figure.anim ? FLIGHT[f.faction] : null
+        it.faceX = Math.sin(f.yaw)
+        it.faceZ = Math.cos(f.yaw)
+        if (!stunned) this.botMoves(f, act, it, point ?? dest, dt)
+        else stopFlight(f.mv)
+        stepMove(f.mv, it, dt)
+        if (f.mv.flightStarted || f.mv.flying) this.botFlightFx(f, dt)
         let vx = f.mv.vx
         let vz = f.mv.vz
         if (f.stuckT > 0.5 && f.role !== 'defend') {
@@ -1509,9 +1547,15 @@ export class Game {
           f.sampleZ = f.z
           f.sampleT = 0
         }
-        if (!stunned) {
+        if (!stunned && !f.grd.holding && !isDodging(f.mv)) {
           this.trySwing(f, false)
           this.botBend(f, dt)
+        }
+        // Retreating bots heal once no foe is close (MASTER_PLAN 5.1).
+        const mind = this.minds.get(f)
+        if (mind && this.matchTime < mind.retreatUntil && f.hp < f.maxHp && this.calmAround(f, 9)) {
+          f.hp = Math.min(f.maxHp, f.hp + STAT.regenPerSec * dt)
+          this.botStats.heals += dt
         }
       }
 
@@ -1630,6 +1674,7 @@ export class Game {
       f.kz += Math.cos(f.yaw) * push
       f.hits.length = 0
       this.audio.cut(h.kind, h.hitAt)
+      this.warnSwing(f, h.hitAt)
     }
     if (c.connected >= 0) {
       const h = hits[c.connected]
@@ -1892,9 +1937,9 @@ export class Game {
   private botBend(f: Fighter, dt: number): void {
     f.bendThinkT -= dt
     if (f.bendThinkT > 0 || f.bendCd > 0 || !f.mv.grounded) return
-    f.bendThinkT = 0.6
+    f.bendThinkT = this.skill.bendThink * (0.8 + Math.random() * 0.4)
     let target: Fighter | null = null
-    let best = 15
+    let best = this.skill.bendRange
     for (const other of this.fighters) {
       if (!other.alive || !this.foe(other.faction, f.faction)) continue
       const d = Math.hypot(other.x - f.x, other.z - f.z)
@@ -1904,7 +1949,7 @@ export class Game {
       }
     }
     if (!target) return
-    const choice = botBendChoice(best, Math.random(), false)
+    const choice = botBendChoice(best, Math.random(), !!f.figure.anim)
     if (!choice) return
     // Earth soldiers do not raise walls; they throw instead.
     const dir = f.faction === 'earth' && choice.dir === 'back' ? 'neutral' : choice.dir
@@ -2463,7 +2508,7 @@ export class Game {
         nearestEnemy: seen.nearestDist,
         cooling: now < mind.retreatCoolUntil,
         seed: f.id * 7 + Math.floor(now),
-      })
+      }, this.retreatTuning)
       if (verdict.retreat) {
         const towers = this.structures.filter(
           (s) => s.alive && s.faction === f.faction && s.kind === 'tower',
@@ -2502,7 +2547,7 @@ export class Game {
     if (intruder && (f.role === 'defend' || woundedCore)) return { kind: 'unit', id: intruder.id }
     if (f.role === 'defend') return { kind: 'point', x: f.homeX, z: f.homeZ }
     if (f.role === 'skirmish' && Math.hypot(f.x, f.z) > 16) return { kind: 'point', x: 0, z: 0 }
-    const rival = enemyBastion(f.faction, this.matchView())
+    const rival = this.rivalFor(f)
     if (!rival) return { kind: 'point', x: f.homeX, z: f.homeZ }
 
     // 4. Gather 2-3 allies at the staging point before pushing a rival bastion
@@ -2604,7 +2649,146 @@ export class Game {
     f.cooldown = f.period
     f.hits.length = 0
     if (f.role === 'player') this.audio.swing()
-    else if (Math.random() < 0.25) this.audio.swing(this.soundAt(f))
+    else {
+      if (Math.random() < 0.25) this.audio.swing(this.soundAt(f))
+      // Bots chain hits (MASTER_PLAN 5.1): quick follow-ups, then a longer rest, so the average pace (and
+      // damage) is the same as single swings at every difficulty.
+      const act = this.botAct(f)
+      if (act.comboLeft <= 0) {
+        act.comboLen = comboLength(this.skill, Math.random())
+        act.comboLeft = act.comboLen
+        if (act.comboLen > 1) this.botStats.chains++
+      }
+      this.botStats.swings++
+      act.comboLeft--
+      const gap = f.period * BOT_CHAIN_GAP
+      f.cooldown = act.comboLeft > 0 ? gap : f.period * act.comboLen - gap * (act.comboLen - 1)
+    }
+    this.warnSwing(f, 0.18)
+  }
+
+  // The rival bastion a bot marches on: the nearest, or (Samurai and Shogun) a clearly weaker core.
+  private rivalFor(f: Fighter): ElementId | null {
+    const view = this.matchView()
+    const nearest = enemyBastion(f.faction, view)
+    if (!nearest) return null
+    const cores: { id: ElementId; hp: number }[] = []
+    for (const id of ORDER) {
+      if (id === f.faction || !this.foe(id, f.faction) || bastionOut(view, id)) continue
+      cores.push({ id, hp: this.coreState[id].hp / STAT.coreHp })
+    }
+    return pickRivalCore(this.skill, nearest, cores, hash01(f.id, 51))
+  }
+
+  private botAct(f: Fighter): BotAct {
+    let a = this.acts.get(f)
+    if (!a) {
+      a = { pressAt: -1, releaseAt: -1, comboLeft: 0, comboLen: 1, dodgeX: 0, dodgeZ: 0, dodgeAt: -1, scanT: Math.random() * 0.1, flyThinkT: 1 + Math.random(), flyUntil: -1, flyJumpT: -1 }
+      this.acts.set(f, a)
+    }
+    return a
+  }
+
+  // A sword is coming down in `hitIn` seconds: bots in front of it in reach may plan a guard.
+  private warnSwing(att: Fighter, hitIn: number): void {
+    const fx = Math.sin(att.yaw)
+    const fz = Math.cos(att.yaw)
+    for (const v of this.fighters) {
+      if (v === att || !v.alive || v.role === 'player' || !this.foe(v.faction, att.faction)) continue
+      const dx = v.x - att.x
+      const dz = v.z - att.z
+      const d = Math.hypot(dx, dz)
+      if (d > att.reach + 2.5 || (d > 0.5 && (dx * fx + dz * fz) / d < 0.2)) continue
+      const act = this.botAct(v)
+      if (this.matchTime < act.releaseAt) continue
+      const plan = guardPlan(this.skill, hitIn, [Math.random(), Math.random(), Math.random()])
+      if (!plan) continue
+      this.botStats.guards++
+      act.pressAt = this.matchTime + plan.pressIn
+      act.releaseAt = this.matchTime + plan.releaseIn
+    }
+  }
+
+  // A flying bot: the launch burst and sound, then a light trail of its element (the full flight props,
+  // jets, spout, slab and glider, are only built for the player).
+  private botFlightFx(f: Fighter, dt: number): void {
+    const kind = FLIGHT[f.faction].kind
+    const g = heightAt(f.x, f.z)
+    const y = g + f.mv.y
+    if (f.mv.flightStarted) {
+      this.audio.elementCues(FLIGHT_SFX[kind].start, 0.8, this.soundAt(f))
+      this.fx.cast(f.faction, f.x, f.z, f.yaw)
+      return
+    }
+    if (Math.random() > dt * 24) return
+    const vx = f.mv.vx * 0.3
+    const vz = f.mv.vz * 0.3
+    const jx = (Math.random() - 0.5) * 0.5
+    const jz = (Math.random() - 0.5) * 0.5
+    if (kind === 'jet') this.fx.ember(f.x + jx, y + 0.1, f.z + jz, g, -vx, -vz)
+    else if (kind === 'spout') this.fx.drop(f.x + jx, y + 0.2, f.z + jz, g, -vx, -vz)
+    else if (kind === 'surf') this.fx.pebble(f.x + jx, y - 0.2, f.z + jz, g, -vx, -vz)
+    else this.fx.leaf(f.x + jx, y + 0.4, f.z + jz, -vx, 0.8, -vz)
+  }
+
+  // No foe within r metres.
+  private calmAround(f: Fighter, r: number): boolean {
+    for (const o of this.fighters) {
+      if (o.alive && this.foe(o.faction, f.faction) && Math.hypot(o.x - f.x, o.z - f.z) < r) return false
+    }
+    return true
+  }
+
+  // Dodging bending shots and flying to far targets (MASTER_PLAN 5.1). Writes into the move intent.
+  private botMoves(f: Fighter, act: BotAct, it: MoveIntent, aim: { x: number; z: number }, dt: number): void {
+    // a dodge seen earlier, once the reaction time has passed
+    if (act.dodgeAt >= 0 && this.matchTime >= act.dodgeAt) {
+      act.dodgeAt = -1
+      this.botStats.dodges++
+      it.dodge = true
+      it.wantX = act.dodgeX * f.speed
+      it.wantZ = act.dodgeZ * f.speed
+    }
+    act.scanT -= dt
+    if (act.scanT <= 0 && act.dodgeAt < 0 && !isDodging(f.mv) && f.mv.dodgeCd <= 0) {
+      act.scanT = 0.1
+      for (const b of this.bendShots) {
+        const sh = b.shot
+        if (!sh.alive || !this.foe(b.owner.faction, f.faction)) continue
+        const dy = sh.y - (heightAt(f.x, f.z) + f.mv.y + 1)
+        if (Math.abs(dy) > 1.1 + b.move.radius + 1) continue
+        const view = { rx: sh.x - f.x, rz: sh.z - f.z, vx: sh.vx, vz: sh.vz, reach: b.move.radius + f.radius + 0.4 }
+        const dir = dodgeShot(this.skill, view, [Math.random(), Math.random()])
+        if (dir) {
+          // it reacts after its reaction time; the roll itself is what dodgeShot checked there is time for
+          act.dodgeAt = this.matchTime + this.skill.react * 0.5
+          act.dodgeX = dir.x
+          act.dodgeZ = dir.z
+          break
+        }
+      }
+    }
+    // flight: captains only, toward something far away
+    if (!it.flight) return
+    const far = Math.hypot(aim.x - f.x, aim.z - f.z)
+    act.flyThinkT -= dt
+    if (act.flyThinkT <= 0 && act.flyUntil < this.matchTime) {
+      act.flyThinkT = 3
+      if (wantsFlight(this.skill, far, f.mv.grounded, Math.random())) {
+        act.flyUntil = this.matchTime + it.flight.duration
+        act.flyJumpT = 0
+        this.botStats.flights++
+      }
+    }
+    if (act.flyUntil > this.matchTime) {
+      if (far < 10 && f.mv.flying) {
+        act.flyUntil = -1
+        return
+      }
+      if (act.flyJumpT === 0) it.jump = true
+      act.flyJumpT += dt
+      it.jumpHeld = true
+    }
   }
 
   private aiWantsSwing(f: Fighter): boolean {
@@ -2686,6 +2870,7 @@ export class Game {
     const guard = src
       ? resolveGuard(victim.grd, Math.sin(victim.yaw), Math.cos(victim.yaw), src.x - victim.x, src.z - victim.z)
       : 'hit'
+    if (victim.role !== 'player' && guard !== 'hit') this.botStats[guard === 'parried' ? 'parries' : 'blocks']++
     if (guard === 'parried') {
       this.onParry(victim, attacker, from === null)
       return
@@ -3869,6 +4054,18 @@ export class Game {
             }
           }
           return { bots: bots.length, thinking, retreating, targeting, foci, minCore, matchTime: self.matchTime }
+        },
+        /** MASTER_PLAN 5.1: the difficulty and what the bots did with their skills this match. */
+        botSkill() {
+          const bots = self.fighters.filter((f) => f.alive && f.role !== 'player')
+          const at = (f: Fighter) => ({ x: f.x, y: heightAt(f.x, f.z) + f.mv.y, z: f.z, faction: f.faction })
+          return {
+            difficulty: self.setup.difficulty,
+            ...self.botStats,
+            heals: +self.botStats.heals.toFixed(1),
+            flying: bots.filter((f) => f.mv.flying).map(at),
+            guarding: bots.filter((f) => f.grd.holding).map(at),
+          }
         },
         musicInfo() {
           const m = self.music as unknown as { playing: boolean; muted: boolean; intervalId: unknown; master: GainNode | null }

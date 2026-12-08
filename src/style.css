@@ -123,6 +123,8 @@ h1 { font-size: 46px; line-height: 0.95; }
 .ebq-mark { width: 14px; height: 14px; background: var(--c); transform: rotate(45deg); box-shadow: 0 0 12px var(--c); flex: none; }
 .ebq-label { margin: 4px 0 0; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--gold); }
 .ebq-row { display: flex; flex-wrap: wrap; gap: 6px; }
+/* Weather and Enemy skill: stacked, side by side on short (phone landscape) screens */
+.ebq-pair { display: grid; gap: 6px; }
 .ebq-opt {
   flex: 1 1 0;
   min-width: 0;
@@ -536,6 +538,9 @@ h1 { font-size: 46px; line-height: 0.95; }
   .ebq-blurb { margin: 3px 0 0; font-size: 11px; line-height: 1.25; min-height: 0; }
   .ebq-actions { margin-top: 2px; }
   .ebq-actions button { min-height: 38px; padding: 6px 12px; }
+  .ebq-pair { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .ebq-pair .ebq-row { flex-wrap: nowrap; gap: 4px; }
+  .ebq-pair .ebq-opt { min-width: 0; padding: 4px 1px; font-size: 11px; letter-spacing: -0.01em; }
 
   #topbar {
     display: grid;
