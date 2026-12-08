@@ -635,7 +635,8 @@ export class Game {
           }
           // low mist on the horizon
           col = mix(col, mix(uHorizon, vec3(0.92), 0.4), uHaze * smoothstep(0.16, 0.0, abs(h)));
-          col = mix(col, vec3(1.0, 0.95, 0.85), smoothstep(0.9993, 0.9998, sd));
+          // the sun's disc, hidden behind a full overcast (rain)
+          col = mix(col, vec3(1.0, 0.95, 0.85), smoothstep(0.9993, 0.9998, sd) * (1.0 - smoothstep(0.85, 0.96, uCover)));
           #ifdef ENV
           col = mix(col, uHorizon * vec3(0.4, 0.36, 0.3), smoothstep(0.0, -0.12, h));
           #endif

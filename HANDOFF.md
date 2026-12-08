@@ -16,13 +16,14 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
-- **2026-12-08 — Master plan 3.7: weather.** Pictures: `docs/master-plan/3.7-weather.jpg` (rows: wide field, captain, base gate, Fire base, lagoon, open field; columns: before this step, clear now, rain now) and `docs/master-plan/3.7-rain-low.jpg` (rain on Low quality).
+- **2026-12-08 — Master plan 3.7: weather.** Pictures: `docs/master-plan/3.7-weather.jpg` (rows: wide field, captain, base gate, Fire base, lagoon, open field; columns: before this step, clear now, rain now) and `docs/master-plan/3.7-rain-low.jpg` (rain on Low quality: wide field, captain, Fire base).
   - **What changed, in plain words:**
     - **A Weather choice** in the match setup panel, under Teams: Clear, Rain or Random (Random rains 40% of the time). It is remembered with the rest of the setup. Clear is the default, so nothing changes unless you pick it (logged under "Decisions Tim can change").
     - **Rain:** the sky turns to a grey overcast deck that hides the sun, the fog comes in, and thin streaks fall all around the camera, slanted by the wind and thicker where a gust sweeps through. Small splash rings open on the ground near you.
     - **A wet world:** the ground goes darker and glossier, the low flat spots fill with puddles that reflect the sky, stone, walls, wood and armour go darker and shinier, and the lagoon is dimpled by raindrops.
     - **Wind:** gusts are about twice as strong in the rain, so the grass, trees, bamboo, prayer flags, leaves and embers all whip harder.
     - **Ash:** grey flakes and a few glowing specks drift and tumble down around the Fire base (thick within about 28 m, gone by 75 m), in any weather.
+    - The sun disc is hidden behind the rain clouds (it used to show through a full overcast).
     - **Not done:** rain sound (it belongs with the ambience in step 4.5) and lightning.
   - **Numbers:** rain is two draw calls (streaks and splashes) and ash one; 1,200 / 2,600 / 4,200 streaks and 50 / 110 / 180 splashes on Low / Medium / High; ash 120 / 240 / 380 flakes. No errors on High or Low in the rain. The game simulation is not touched. New test `weather.test.ts` (settings, Random, clear leaves the sky alone, rain darkens it, greys it and brings the fog in; ash thickest at the Fire base and never thicker further away) and weather checks in `modes.test.ts`.
   - **How:** new `src/game/weather.ts` (rules: settings, `weatherLook`, `RAIN`, `ASH`, shared `WET`) and `src/game/weather-fx.ts` (`WeatherFX`: rain, splashes, ash, wet materials). `STORM` in `wind.ts` (every wind shader reads it as `uStorm`; one that does not just sees 0). Ground puddles in `nature.ts`, lagoon raindrops in `surfaces.ts`, the Weather row in `setup-panel.ts`, `weather` in `MatchSetup` (`modes.ts`), `setWeather` in `game.ts` (picked at match start). Test hook `weather('clear' | 'rain')`.
