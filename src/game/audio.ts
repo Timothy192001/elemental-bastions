@@ -1,4 +1,5 @@
 import { SWORD, impactLayers, whooshFor, type Impact } from './combat-sfx.ts'
+import type { Cue, CueAt, FlightLoop } from './element-sfx.ts'
 import { FOOT, type FootSound, type Surface } from './footsteps.ts'
 import type { StrikeKind } from './rig.ts'
 import { MIX, falloff, hillBetween, muffled, pitchVary, type Ear, type Falloff, type MixGroup, type MixVolumes } from './mix.ts'
@@ -58,6 +59,8 @@ export class AudioBus {
   private group: MixGroup = 'effects'
   // Share of the next voices sent to the mixer's reverb tail (MASTER_PLAN 4.3).
   private wet = 0
+  // The player's flight sound, looping while the flight lasts (MASTER_PLAN 4.4).
+  private loop: { kind: FlightLoop; nodes: AudioNode[]; src: AudioScheduledSourceNode[]; gain: GainNode } | null = null
   muted = false
 
   constructor() {
@@ -446,32 +449,206 @@ export class AudioBus {
     })
   }
 
-  bulwark(at?: SoundSpot): void {
+
+
+
+
+  // --- Element sounds (MASTER_PLAN 4.4; which cue plays when is in element-sfx.ts) ---
+
+  // A list of cues (cast / fly / land) at one place.
+  elementCues(list: readonly CueAt[], scale = 1, at?: SoundSpot): void {
+    for (const x of list) this.element(x.cue, x.size * scale, at, x.delay ?? 0)
+  }
+
+  // One element cue. size 1 = normal; bigger is louder, longer and lower.
+  element(cue: Cue, size = 1, at?: SoundSpot, delay = 0): void {
+    this.count(`el:${cue}${at ? '' : '/me'}`)
+    const k = Math.min(2, Math.max(0.3, size))
+    const g = Math.sqrt(k) // loudness
+    const low = 1 / (0.75 + 0.25 * k) // bigger is lower
+    const d = delay
     this.play(at, 'effects', () => {
-      this.tone(90, 0.16, 'square', 0.035, -30)
-      this.burst(0.14, 0.04, 220)
+      switch (cue) {
+        case 'ignite': // whoomp: air sucked in, then the flame catching
+          this.burst(0.22 * k, 0.07 * g, 260 * low, { type: 'lowpass', q: 1.2, attack: 0.08, sweep: 3.5, delay: d })
+          this.tone(95 * low, 0.25, 'sine', 0.05 * g, -45, d + 0.05)
+          this.burst(0.18, 0.025 * g, 2400, { q: 0.7, delay: d + 0.07, attack: 0.03 })
+          break
+        case 'flame': // crackling flame body: a soft roar with pops in it
+          this.burst(0.45 * k, 0.035 * g, 520 * low, { type: 'lowpass', q: 0.8, attack: 0.08, delay: d })
+          for (let i = 0; i < 5; i++) this.burst(0.012, 0.03 * g, 2800 + Math.random() * 3200, { type: 'highpass', q: 0.7, delay: d + Math.random() * 0.45 * k })
+          break
+        case 'fireHit': // a fireball bursting
+          this.burst(0.3 * k, 0.07 * g, 420 * low, { type: 'lowpass', q: 0.9, sweep: 0.5, delay: d })
+          this.tone(70 * low, 0.22, 'sine', 0.05 * g, -30, d)
+          for (let i = 0; i < 4; i++) this.burst(0.012, 0.025 * g, 3500 + Math.random() * 2500, { type: 'highpass', delay: d + 0.04 + Math.random() * 0.3 })
+          break
+        case 'boom': // the meteor: a deep blast that rolls on
+          this.tone(48 * low, 0.7 * k, 'sine', 0.09 * g, -22, d)
+          this.burst(0.8 * k, 0.08 * g, 180 * low, { type: 'lowpass', q: 0.7, sweep: 0.6, delay: d })
+          this.burst(0.12, 0.05 * g, 1600, { q: 0.6, delay: d })
+          for (let i = 0; i < 4; i++) this.burst(0.015, 0.02 * g, 3000 + Math.random() * 3000, { type: 'highpass', delay: d + 0.1 + Math.random() * 0.6 })
+          break
+        case 'sizzle': // fire hitting water: a hissing steam that dies away
+          this.burst(0.55 * k, 0.04 * g, 5200, { type: 'highpass', q: 0.6, attack: 0.02, delay: d })
+          this.burst(0.35 * k, 0.025 * g, 2600, { q: 4, attack: 0.03, sweep: 0.7, delay: d })
+          break
+        case 'pull': // rushing water drawn up: a falling wash
+          this.burst(0.32 * k, 0.085 * g, 1600 * low, { q: 0.8, attack: 0.12, sweep: 0.35, delay: d })
+          this.burst(0.25 * k, 0.02 * g, 4200, { q: 1, attack: 0.1, delay: d })
+          break
+        case 'splash': // scales with size: a wash, a slap and a spray falling back
+          this.burst(0.08, 0.05 * g, 450 * low, { type: 'lowpass', q: 0.8, delay: d })
+          this.burst(0.22 * k, 0.06 * g, 1000 * low, { q: 0.8, attack: 0.015, delay: d })
+          this.burst(0.18 * k, 0.03 * g, 4200, { q: 1, attack: 0.02, delay: d + 0.05 })
+          break
+        case 'hiss': // the high-pressure jet: a narrow, hard hiss
+          this.burst(0.5 * k, 0.035 * g, 4800, { type: 'highpass', q: 0.8, attack: 0.03, delay: d })
+          this.burst(0.5 * k, 0.025 * g, 2500, { q: 5, attack: 0.03, delay: d })
+          break
+        case 'wave': // a tidal wave: rising roar, then the crash
+          this.burst(0.5 * k, 0.06 * g, 380 * low, { type: 'lowpass', q: 0.8, attack: 0.35 * k, sweep: 2.4, delay: d })
+          this.burst(0.6 * k, 0.07 * g, 900 * low, { q: 0.6, delay: d + 0.38 * k })
+          this.burst(0.45 * k, 0.035 * g, 4000, { q: 0.8, delay: d + 0.42 * k })
+          this.tone(60 * low, 0.4, 'sine', 0.05 * g, -20, d + 0.38 * k)
+          break
+        case 'crack': // ice forming: sharp cracks with a cold ring
+          this.burst(0.02, 0.06 * g, 3600, { type: 'highpass', delay: d })
+          this.burst(0.02, 0.045 * g, 2600, { type: 'highpass', delay: d + 0.05 })
+          this.tone(3100, 0.15, 'sine', 0.012 * g, -900, d)
+          break
+        case 'shatter': // ice breaking: a crack, then a spray of glassy tinkles
+          this.burst(0.03, 0.07 * g, 3000, { type: 'highpass', delay: d })
+          this.burst(0.2, 0.03 * g, 6500, { type: 'highpass', q: 0.6, delay: d + 0.01 })
+          for (let i = 0; i < 6; i++) this.tone(4200 + Math.random() * 4000, 0.06 + Math.random() * 0.1, 'sine', 0.012 * g, 0, d + 0.02 + Math.random() * 0.25)
+          break
+        case 'groan': // rock tearing out of the ground: a low grinding groan
+          this.tone(44 * low, 0.45 * k, 'sawtooth', 0.035 * g, 18, d)
+          this.burst(0.4 * k, 0.11 * g, 240 * low, { type: 'lowpass', q: 1.5, attack: 0.15, sweep: 1.6, delay: d })
+          this.burst(0.15, 0.05 * g, 900, { q: 1.5, delay: d + 0.2 * k })
+          break
+        case 'grind': // the rolling boulder: a long rumbling grind that comes in waves
+          for (let i = 0; i < 4; i++) this.burst(0.35 * k, 0.09 * g, 170 * low + i * 30, { type: 'lowpass', q: 1.2, attack: 0.1, delay: d + i * 0.3 * k })
+          for (let i = 0; i < 4; i++) this.burst(0.03, 0.035 * g, 900 + Math.random() * 700, { q: 2, delay: d + Math.random() * 1.2 * k })
+          break
+        case 'crumble': // debris: stones and grit falling and settling
+          for (let i = 0; i < 6; i++) {
+            const t = d + Math.random() * 0.45 * k
+            this.burst(0.03 + Math.random() * 0.04, (0.035 + Math.random() * 0.04) * g, 500 + Math.random() * 1500, { q: 1.6, delay: t })
+          }
+          break
+        case 'quake': // sub-bass impact
+          this.tone(40 * low, 0.5 * k, 'sine', 0.1 * g, -14, d)
+          this.burst(0.25, 0.08 * g, 160, { type: 'lowpass', q: 0.8, delay: d })
+          this.burst(0.06, 0.04 * g, 1100, { q: 0.8, delay: d })
+          break
+        case 'blade': // wind blade: a whoosh rising in pitch as it cuts away
+          this.burst(0.28 * k, 0.12 * g, 600, { q: 2.2, attack: 0.06, sweep: 4, delay: d })
+          this.burst(0.2 * k, 0.05 * g, 2400, { q: 3, attack: 0.05, sweep: 2.5, delay: d })
+          break
+        case 'thump': // a pressure blast: a hard push of air
+          this.tone(68 * low, 0.14, 'sine', 0.08 * g, -30, d)
+          this.burst(0.09, 0.07 * g, 300 * low, { type: 'lowpass', q: 0.8, delay: d })
+          this.burst(0.3 * k, 0.03 * g, 900, { q: 0.6, attack: 0.02, sweep: 1.8, delay: d + 0.02 })
+          break
+        case 'rustle': // leaves and grass rustling in the wake
+          for (let i = 0; i < 5; i++) this.burst(0.06 + Math.random() * 0.06, 0.018 * g, 3500 + Math.random() * 3500, { q: 1.2, attack: 0.02, delay: d + Math.random() * 0.5 * k })
+          break
+      }
     })
   }
 
-  cinderBurst(at?: SoundSpot): void {
-    this.play(at, 'effects', () => {
-      this.tone(280, 0.14, 'sawtooth', 0.03, 220)
-      this.burst(0.18, 0.045, 1400)
-    })
-  }
-
-  gale(at?: SoundSpot): void {
-    this.play(at, 'effects', () => {
-      this.burst(0.22, 0.04, 1600)
-      this.tone(740, 0.18, 'sine', 0.02, -400)
-    })
-  }
-
-  undertow(at?: SoundSpot): void {
-    this.play(at, 'effects', () => {
-      this.tone(110, 0.28, 'sine', 0.035, -40)
-      this.burst(0.2, 0.03, 280)
-    })
+  // The player's flight sound: one loop at a time, faded in and out (null stops it).
+  flightLoop(kind: FlightLoop | null): void {
+    if ((this.loop?.kind ?? null) === kind) return
+    const ctx = this.ctx
+    if (this.loop && ctx) {
+      const old = this.loop
+      const now = ctx.currentTime
+      old.gain.gain.cancelScheduledValues(now)
+      old.gain.gain.setValueAtTime(old.gain.gain.value, now)
+      old.gain.gain.linearRampToValueAtTime(0.0001, now + 0.3)
+      window.setTimeout(() => {
+        for (const s of old.src) {
+          try {
+            s.stop()
+          } catch {
+            /* already stopped */
+          }
+        }
+        for (const n of old.nodes) n.disconnect()
+      }, 400)
+    }
+    this.loop = null
+    if (!kind || !ctx || !this.noise || !this.mixer || this.muted) return
+    this.count(`loop:${kind}`)
+    const now = ctx.currentTime
+    const nodes: AudioNode[] = []
+    const src: AudioScheduledSourceNode[] = []
+    const out = ctx.createGain()
+    out.gain.setValueAtTime(0.0001, now)
+    out.gain.linearRampToValueAtTime(1, now + 0.18)
+    out.connect(this.mixer.input('effects'))
+    nodes.push(out)
+    // one looping noise layer through a filter, with an LFO on the filter or the level
+    const layer = (type: BiquadFilterType, freq: number, q: number, gain: number, lfoHz: number, lfoOnFreq: number, lfoOnGain: number): void => {
+      const n = ctx.createBufferSource()
+      n.buffer = this.noise
+      n.loop = true
+      n.playbackRate.value = 0.9 + Math.random() * 0.2
+      const f = ctx.createBiquadFilter()
+      f.type = type
+      f.frequency.value = freq
+      f.Q.value = q
+      const a = ctx.createGain()
+      a.gain.value = gain
+      n.connect(f)
+      f.connect(a)
+      a.connect(out)
+      if (lfoHz > 0) {
+        const lfo = ctx.createOscillator()
+        lfo.frequency.value = lfoHz
+        if (lfoOnFreq > 0) {
+          const depth = ctx.createGain()
+          depth.gain.value = lfoOnFreq
+          lfo.connect(depth)
+          depth.connect(f.frequency)
+          nodes.push(depth)
+        }
+        if (lfoOnGain > 0) {
+          const depth = ctx.createGain()
+          depth.gain.value = gain * lfoOnGain
+          lfo.connect(depth)
+          depth.connect(a.gain)
+          nodes.push(depth)
+        }
+        lfo.start(now)
+        src.push(lfo)
+        nodes.push(lfo)
+      }
+      n.start(now, Math.random() * 0.3)
+      src.push(n)
+      nodes.push(n, f, a)
+    }
+    switch (kind) {
+      case 'jet': // a roaring flame jet: low roar, flickering, with a hissing top
+        layer('lowpass', 700, 1, 0.06, 11, 0, 0.35)
+        layer('highpass', 3500, 0.7, 0.015, 17, 0, 0.5)
+        break
+      case 'spout': // a column of rushing water
+        layer('bandpass', 750, 0.7, 0.05, 0.8, 220, 0)
+        layer('highpass', 4000, 0.7, 0.012, 3, 0, 0.4)
+        break
+      case 'surf': // riding a stone slab: a grinding rumble
+        layer('lowpass', 240, 1.2, 0.07, 7, 0, 0.45)
+        layer('bandpass', 900, 2, 0.012, 5, 300, 0.5)
+        break
+      case 'glide': // gliding: a wind whistle that wavers, over a soft rush
+        layer('bandpass', 1800, 16, 0.09, 0.45, 280, 0)
+        layer('bandpass', 700, 0.8, 0.02, 0.3, 0, 0.3)
+        break
+    }
+    this.loop = { kind, nodes, src, gain: out }
   }
 
   // Interface sounds: always centred, on the ui bus (above the fight in the mix).

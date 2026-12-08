@@ -67,6 +67,7 @@ import {
   type MoveState,
 } from './move.ts'
 import { GroundMarks } from './ground-marks.ts'
+import { ART_SFX, ELEMENT_SFX, FLIGHT_SFX, landCues, shotSize } from './element-sfx.ts'
 import { footSound, paceFor, surfaceAt as footSurface, type Pace } from './footsteps.ts'
 import { TRACKS, makeTrackState, stepTracks, type Mark, type TrackState } from './tracks.ts'
 import { RIPPLES, makeWade, stepWade, type WadeState } from './ripples.ts'
@@ -221,6 +222,9 @@ interface BendShot {
   mesh: THREE.Object3D
   hit: Set<number>
   spin: number
+  dir: BendDir
+  // how big it sounds (element-sfx.ts shotSize: a charged shot is bigger)
+  size: number
 }
 
 interface PendingBend {
@@ -1077,6 +1081,7 @@ export class Game {
     this.audio.unlock()
     this.audio.ui()
     this.music.stop()
+    this.audio.flightLoop(null)
     this.musicStarted = false
     this.musicWanted = true
     this.music.setMuted(this.audio.muted)
@@ -1548,6 +1553,7 @@ export class Game {
     if (mv.landed && f.slam) {
       // Air slam lands: the hit comes down with you.
       this.areaBend(f, f.x, f.z, f.slam)
+      this.audio.elementCues(ELEMENT_SFX[f.faction].air.land ?? [])
       this.spawnPulse(f.x, f.z, f.faction, 3 + f.slam.area, 0.5)
       this.feel.addTrauma(0.35)
       this.audio.duck(0.9)
@@ -1694,11 +1700,8 @@ export class Game {
     f.castFaceT = 0.45
     f.castLead = m.kind === 'projectile' ? m.windup : 0.05
     if (hero || Math.random() < 0.4) {
-      const at = hero ? undefined : this.soundAt(f)
-      if (f.faction === 'fire') this.audio.cinderBurst(at)
-      else if (f.faction === 'water') this.audio.undertow(at)
-      else if (f.faction === 'earth') this.audio.bulwark(at)
-      else this.audio.gale(at)
+      // element sounds (MASTER_PLAN 4.4): the cast; the flight and landing follow in fireBend / bendImpact
+      this.audio.elementCues(ELEMENT_SFX[f.faction][dir].cast, shotSize(m.radius, m.blast, base), hero ? undefined : this.soundAt(f))
     }
     const yaw = hero ? this.camYaw : f.yaw
     if (hero) f.yaw = yaw
@@ -1747,6 +1750,10 @@ export class Game {
     const fx = Math.sin(p.yaw)
     const fz = Math.cos(p.yaw)
     const high = p.dir === 'air' && f.faction === 'earth' ? 2.5 : 0
+    const base = BENDS[f.faction][p.dir]
+    const size = shotSize(m.radius, m.blast, base)
+    const fly = ELEMENT_SFX[f.faction][p.dir].fly
+    if (fly && (f.role === 'player' || Math.random() < 0.4)) this.audio.elementCues(fly, size, f.role === 'player' ? undefined : this.soundAt(f))
     for (let i = 0; i < m.count; i++) {
       const fan = (i - (m.count - 1) / 2) * m.spread
       const sx = p.rock && i === 0 ? p.rock.position.x : f.x + fx * 0.8
@@ -1759,7 +1766,7 @@ export class Game {
       if (!(p.rock && i === 0)) this.scene.add(mesh)
       mesh.position.set(shot.x, shot.y, shot.z)
       mesh.rotation.y = Math.atan2(shot.vx, shot.vz)
-      this.bendShots.push({ shot, move: m, owner: f, mesh, hit: new Set(), spin: 0 })
+      this.bendShots.push({ shot, move: m, owner: f, mesh, hit: new Set(), spin: 0, dir: p.dir, size })
     }
   }
 
@@ -1838,7 +1845,9 @@ export class Game {
   // Explosions on impact (fireball, meteor, rock, ice spear), plus the hit flash.
   private bendImpact(b: BendShot, x: number, z: number, direct: Fighter | null): void {
     const m = b.move
-    this.fx.hit(x, Math.max(heightAt(x, z) + 0.3, b.shot.y), z, ELEMENTS[b.owner.faction].accent)
+    const y = Math.max(heightAt(x, z) + 0.3, b.shot.y)
+    this.audio.elementCues(landCues(b.owner.faction, b.dir, this.world.wetAt(x, z)), b.size, { x, y, z })
+    this.fx.hit(x, y, z, ELEMENTS[b.owner.faction].accent)
     this.world.ripple(x, z, RIPPLES.shot)
     if (m.blast <= 0) return
     this.spawnPulse(x, z, b.owner.faction, 2 + m.blast * 1.5, 0.4)
@@ -1998,10 +2007,7 @@ export class Game {
   private startFlightFx(f: Fighter): void {
     const kind = FLIGHT[f.faction].kind
     const g = heightAt(f.x, f.z)
-    if (kind === 'jet') this.audio.cinderBurst()
-    else if (kind === 'glide') this.audio.gale()
-    else if (kind === 'spout') this.audio.undertow()
-    else this.audio.bulwark()
+    this.audio.elementCues(FLIGHT_SFX[kind].start)
     this.fx.cast(f.faction, f.x, f.z, f.yaw)
     this.feel.addTrauma(kind === 'surf' ? 0.25 : 0.12)
     if (kind === 'surf') {
@@ -2087,6 +2093,8 @@ export class Game {
     const props = this.ensureFlyProps(p)
     const flying = p.alive && p.mv.flying
     if (flying) this.flyLast = FLIGHT[p.faction].kind
+    // the flight's own looping sound (MASTER_PLAN 4.4), only while actually in the air
+    this.audio.flightLoop(flying && this.phase === 'play' ? FLIGHT[p.faction].kind : null)
     // take-off eases the props in fast; the drop-out lets them go a little slower
     if (dt > 0) this.flyK += ((flying ? 1 : 0) - this.flyK) * (1 - Math.exp(-(flying ? 9 : 2.5) * dt))
     const k = this.flyK > 0.02 ? this.flyK : 0
@@ -3098,18 +3106,15 @@ export class Game {
     const fx = Math.sin(player.yaw)
     const fz = Math.cos(player.yaw)
     this.audio.duck(0.6)
+    this.audio.elementCues(ART_SFX[player.faction])
     if (player.faction === 'earth') {
       this.castBulwark(player, fx, fz)
-      this.audio.bulwark()
     } else if (player.faction === 'fire') {
       this.castBurst(player, 4.6, 32, true)
-      this.audio.cinderBurst()
     } else if (player.faction === 'air') {
       this.castGale(player, fx, fz)
-      this.audio.gale()
     } else {
       this.castTide(player)
-      this.audio.undertow()
     }
   }
 
@@ -3606,6 +3611,7 @@ export class Game {
     this.musicPulseT = 0
     this.coreThreatT = 0
     this.music.stop()
+    this.audio.flightLoop(null)
   }
 
   private pulseMusic(dt: number): void {
