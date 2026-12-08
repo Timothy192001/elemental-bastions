@@ -145,6 +145,9 @@ export interface CaptainState {
   doubleJumped: boolean
   landed: boolean
   heavyLanding: boolean
+  // MASTER_PLAN 2.4: in a ground jump's crouch, and how hard the last landing was (0..1).
+  crouching: boolean
+  landImpact: number
   dodged: boolean
   // Where the player looks relative to the body (radians, + = to the figure's left), and terrain
   // height under a world point for planting the feet (both optional: bots skip them).
@@ -181,6 +184,8 @@ export function makeCaptainState(): CaptainState {
     doubleJumped: false,
     landed: false,
     heavyLanding: false,
+    crouching: false,
+    landImpact: 0,
     dodged: false,
     charging: false,
     cast: '',
@@ -196,6 +201,15 @@ export function makeCaptainState(): CaptainState {
 // Medallion glow colour per element (ember, sea-light, jade, sky).
 const EMBLEM_GLOW: Record<ElementId, number> = { fire: 0xff5a14, water: 0x3cc8ff, earth: 0x8fe05a, air: 0xdff2ff }
 
+// Double jump per element (MASTER_PLAN 2.4, a choice Tim can change): a tucked forward flip or a
+// standing twist (a full turn about the body's long axis).
+export const DOUBLE_JUMP: Record<ElementId, 'flip' | 'twist'> = { fire: 'flip', earth: 'flip', water: 'twist', air: 'twist' }
+const SPIN_TIME = 0.5 // seconds for the flip or twist
+const CROUCH_DEPTH = 0.13 // metres the hips drop in the jump's crouch
+const HARD_LANDING = 0.9 // landImpact from which a landing is a hard crouch (a double jump's fall)
+// the soft landing's knee bend: a spring on the hips' drop, kicked by the landing
+const DIP_K = 130
+const DIP_C = 17
 const FADE_IN = 12 // per second
 const FADE_OUT = 6
 // Seconds for one full-body action to cross-fade into the next.
@@ -249,6 +263,18 @@ export class CaptainAnimator {
     pelvis: null, spine_01: null, spine_03: null, clavicle_l: null, clavicle_r: null, neck_01: null, Head: null, hand_l: null, hand_r: null,
   }
   private pelvisSaved = new THREE.Vector3()
+  // 2.4 jumps and landings
+  private crouchK = 0
+  private dip = 0
+  private dipV = 0
+  private armT = -1 // seconds since push-off (arms swing up), -1 = none
+  private spinT = -1 // seconds into a double jump's flip or twist, -1 = none
+  private spinStyle: 'flip' | 'twist' = 'flip'
+  private spun = false // the flip / twist turned the root last frame (undone at the start of the next)
+  private rootQ0 = new THREE.Quaternion()
+  private rootP0 = new THREE.Vector3()
+  private pivot = new THREE.Vector3() // the hips in the root's own space: flips and twists turn about it
+  spinAngle = 0 // read by the dev viewer
   private lookBones: { bone: THREE.Object3D; share: number }[] = []
   // Bones we turn by hand after the animation (look, foot planting). three.js only rewrites a bone when
   // its animated value changes, so in a held pose (the standing stance) our turns would pile up frame
@@ -306,6 +332,11 @@ export class CaptainAnimator {
       this.procSaved.push(bone.quaternion.clone())
     }
     this.soles = solePoints(root)
+    const pelvisBone = root.getObjectByName('pelvis')
+    if (pelvisBone) {
+      root.updateMatrixWorld(true)
+      root.worldToLocal(pelvisBone.getWorldPosition(this.pivot))
+    } else this.pivot.set(0, 0.95, 0)
     this.hang = HangSpring.all(root)
     this.face = FaceRig.find(root)
     root.traverse((o) => {
@@ -367,6 +398,13 @@ export class CaptainAnimator {
 
   update(dt: number, s: CaptainState): void {
     if (dt <= 0) return
+    // the flip / twist turned the whole model last frame: put it back first
+    if (this.spun) {
+      this.root.quaternion.copy(this.rootQ0)
+      this.root.position.x = this.rootP0.x
+      this.root.position.z = this.rootP0.z
+      this.spun = false
+    }
     this.landT = Math.max(0, this.landT - dt)
     this.hurtT = Math.max(0, this.hurtT - dt)
     if (this.overUntil !== Infinity) this.overUntil -= dt
@@ -411,12 +449,24 @@ export class CaptainAnimator {
       const key = FLY_CLIP[s.flying]
       if (this.overKey !== key && this.overUntil <= 0.05) this.start(key, this.action(key, key, 0, -1, true), Infinity)
     } else if (s.comboStep < 0 && !s.grounded && !s.dodging) {
-      if (s.doubleJumped) this.start('flip', this.action('flip', 'NinjaJump_Start', 0.2, 0.97), 0.5, 1.4)
-      else if (s.jumped) this.start('jump', this.action('jump', 'Jump_Start', 0.35, 1.0), 0.3, 1.6)
+      if (s.doubleJumped) {
+        // a tucked forward flip, or a twist with the legs together
+        this.spinStyle = DOUBLE_JUMP[this.element]
+        this.spinT = 0
+        if (this.spinStyle === 'flip') this.start('flip', this.action('flip', 'NinjaJump_Start', 0.2, 0.97), SPIN_TIME, 1.4)
+        else this.start('twist', this.action('twist', 'Jump_Start', 0.55, 1.0), SPIN_TIME, 0.9)
+      } else if (s.jumped) this.start('jump', this.action('jump', 'Jump_Start', 0.35, 1.0), 0.3, 1.6)
       else if (this.overUntil <= 0 && this.overKey !== 'air') this.start('air', this.action('air', 'Jump_Loop', 0, -1, true), Infinity)
     } else if (s.landed && s.comboStep < 0) {
-      this.landT = s.heavyLanding ? 0.35 : 0.18
-      this.start('land', this.action('land', 'Jump_Land', 0, 0.6), this.landT, s.heavyLanding ? 1.6 : 2.6)
+      // A hard landing (a double jump's fall or more) drops into the clip's deep crouch; a soft one is
+      // a knee bend (the hips dip on a spring, the legs bend over the planted feet).
+      if (s.landImpact >= HARD_LANDING) {
+        this.landT = 0.35
+        this.start('land', this.action('land', 'Jump_Land', 0, 0.6), this.landT, 1.6)
+      } else {
+        this.dipV += 0.7 + 1.6 * s.landImpact
+        if (this.overKey === 'jump' || this.overKey === 'air' || this.overKey === 'flip' || this.overKey === 'twist') this.overUntil = 0
+      }
     } else if ((s.hurt || s.stunned) && s.comboStep < 0 && !s.blocking && this.hurtT <= 0 && this.overUntil <= 0) {
       this.hurtT = 0.5
       this.start('hurt', this.action('hurt', s.stunned ? 'Hit_Knockback' : 'Hit_Chest'), s.stunned ? 0.6 : 0.3, 1.2)
@@ -503,7 +553,9 @@ export class CaptainAnimator {
     this.pumpArms(dt, s)
     this.applyLean(dt, s)
     this.applyIdle(dt, standing)
+    this.applyJump(dt, s)
     this.plantFeet(dt, s)
+    this.applySpin(dt, s)
     this.steadyHead(dt, s)
     this.poseHands(dt, s)
     if (this.hang.length > 0) {
@@ -659,6 +711,63 @@ export class CaptainAnimator {
       this.turnWorld(b.Head, UP, st.glanceYaw * 0.65 * k)
       this.turnWorld(b.Head, left, -st.glancePitch * k)
     }
+  }
+
+  // Jumps (MASTER_PLAN 2.4). The crouch: hips drop, the body folds forward a little and the arms go
+  // back; at push-off the arms swing forward and up. A soft landing dips the hips on a spring. The legs
+  // bend by themselves: plantFeet keeps the feet on the ground under the lowered hips.
+  private applyJump(dt: number, s: CaptainState): void {
+    if (s.jumped) this.armT = 0
+    else if (this.armT >= 0) this.armT += dt
+    if (this.armT > 0.6 || !s.alive) this.armT = -1
+    this.crouchK += ((s.crouching && s.alive ? 1 : 0) - this.crouchK) * (1 - Math.exp(-(s.crouching ? 45 : 25) * dt))
+    if (!s.grounded) this.dip = this.dipV = 0
+    else {
+      this.dipV += (-DIP_K * this.dip - DIP_C * this.dipV) * dt
+      this.dip += this.dipV * dt
+    }
+    const drop = Math.max(-0.02, Math.min(0.2, this.dip)) + CROUCH_DEPTH * this.crouchK
+    // arms: back in the crouch, then a swing forward and up (peaks 0.12 s after push-off)
+    const t = this.armT
+    const up = t < 0 ? 0 : t < 0.12 ? Math.sin((t / 0.12) * Math.PI * 0.5) : Math.max(0, 1 - (t - 0.12) / 0.45)
+    const arm = 0.55 * this.crouchK - 1.25 * up * up * (3 - 2 * up)
+    if (Math.abs(drop) < 0.002 && Math.abs(arm) < 0.005) return
+    const b = this.idleBones
+    this.root.updateMatrixWorld(true)
+    this.root.getWorldQuaternion(_q)
+    const left = _a.set(1, 0, 0).applyQuaternion(_q)
+    if (Math.abs(drop) >= 0.002 && b.pelvis?.parent && s.grounded) {
+      b.pelvis.getWorldPosition(_d)
+      _d.y -= drop
+      b.pelvis.position.copy(b.pelvis.parent.worldToLocal(_d))
+      this.turnWorld(b.spine_01, left, drop * 1.8)
+    }
+    for (const a of this.arms) if (a.bone.name.startsWith('upperarm')) this.turnWorld(a.bone, left, arm)
+  }
+
+  // The double jump's flip or twist turns the whole model about the hips.
+  private applySpin(dt: number, s: CaptainState): void {
+    this.spinAngle = 0
+    if (this.spinT < 0) return
+    // a late double jump that lands mid-turn finishes the turn quickly instead of snapping upright
+    this.spinT += s.grounded ? dt * 3 : dt
+    const u = Math.min(1, this.spinT / SPIN_TIME)
+    if (u >= 1 || !s.alive) {
+      this.spinT = -1
+      return
+    }
+    const ang = Math.PI * 2 * u * u * (3 - 2 * u)
+    this.spinAngle = ang
+    // flip: forward about the body's left (+x) axis, head first; twist: about the up axis
+    _e2q.setFromAxisAngle(this.spinStyle === 'flip' ? _a.set(1, 0, 0) : _a.set(0, 1, 0), ang)
+    // turn about the hips: new position = pivot + R (old position - pivot), all in the parent's space
+    this.rootQ0.copy(this.root.quaternion)
+    this.rootP0.copy(this.root.position)
+    this.spun = true
+    const p0 = _b.copy(this.rootP0)
+    const pp = _c.copy(this.pivot).multiply(this.root.scale).applyQuaternion(this.rootQ0).add(p0)
+    this.root.position.copy(pp).add(_d.subVectors(p0, pp).applyQuaternion(_e2q))
+    this.root.quaternion.premultiply(_e2q)
   }
 
   // Arms swing wider and faster at a sprint: each arm bone is pushed further from its average swing.

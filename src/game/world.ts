@@ -36,6 +36,8 @@ export interface World {
   cores: Record<ElementId, CoreNodes>
   banners: { pivot: THREE.Object3D; phase: number }[]
   update(time: number): void
+  /** Press the grass flat around a landing (strength 0..1). */
+  pressGrass(x: number, z: number, strength: number): void
 }
 
 // Hazards and the lagoon now live in terrain.ts (the ground lies flat under them).
@@ -1300,6 +1302,9 @@ export function buildWorld(scene: THREE.Scene): World {
     hazards: HAZARDS,
     cores,
     banners,
+    pressGrass(x: number, z: number, strength: number) {
+      nature.press(x, z, strength)
+    },
     update(time: number) {
       nature.update(time)
       for (const mat of waters) mat.opacity = 0.38 + Math.sin(time * 1.4) * 0.05

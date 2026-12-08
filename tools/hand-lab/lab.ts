@@ -23,6 +23,9 @@ scene.add(hemi)
 const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.01, 50)
 
 let cap: Captain | null = null
+// The captain hangs from this group, like the game's figure: set holder.position.y for jumps.
+const holder = new THREE.Group()
+scene.add(holder)
 const state = makeCaptainState()
 
 // Ground for leg / foot checks: a plane tilted by `slope` (radians, rising toward +x), shown on demand.
@@ -43,13 +46,14 @@ function light(kind: 'day' | 'dusk'): void {
 const lab = {
   ready: false,
   async load(id: ElementId) {
-    if (cap) scene.remove(cap.root)
+    if (cap) holder.remove(cap.root)
     cap = await loadCaptain(id)
     if (!cap) throw new Error('no captain')
-    scene.add(cap.root)
+    holder.add(cap.root)
     lab.ready = true
   },
   state,
+  holder,
   /** Animator time step used by `step`. */
   dt: 1 / 60,
   /** Drive the captain over the ground in `step` (on), turning at `turn` rad/s. */
@@ -79,6 +83,11 @@ const lab = {
     const p = b.getWorldPosition(new THREE.Vector3())
     camera.position.copy(p).add(new THREE.Vector3(...dir).normalize().multiplyScalar(dist))
     camera.lookAt(p)
+  },
+  /** Fixed camera: from a world point toward another. */
+  view(from: [number, number, number], to: [number, number, number]) {
+    camera.position.set(...from)
+    camera.lookAt(...to)
   },
   light,
   /** Force a level of detail (0 full, 1, 2) and report its triangles and draw calls. */

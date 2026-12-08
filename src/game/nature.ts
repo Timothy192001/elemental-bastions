@@ -287,12 +287,19 @@ function grove(x: number, z: number): number {
 export interface Nature {
   colliders: { x: number; z: number; r: number }[]
   update(time: number): void
+  /** Flatten the grass around a point (a landing): blades lean away from it and spring back. */
+  press(x: number, z: number, strength: number): void
 }
+
+// Grass pushes (MASTER_PLAN 2.4): the last few landings, each x, z, start time, strength.
+const PUSHES = 4
 
 export function buildNature(scene: THREE.Scene): Nature {
   const rand = mulberry32(90210)
   const colliders: { x: number; z: number; r: number }[] = []
   const wind = { value: 0 }
+  const pushes = { value: Array.from({ length: PUSHES }, () => new THREE.Vector4(0, 0, -100, 0)) }
+  let pushNext = 0
   const reach = FIELD_LIMIT + 22
 
   // ---- trees: one instanced trunk mesh and one instanced canopy mesh for every tree ----
@@ -429,15 +436,34 @@ export function buildNature(scene: THREE.Scene): Nature {
   })
   grassMat.onBeforeCompile = (shader) => {
     shader.uniforms.uWind = wind
+    shader.uniforms.uPush = pushes
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uWind;')
+      .replace('#include <common>', `#include <common>\nuniform float uWind;\nuniform vec4 uPush[${PUSHES}];`)
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
         vec4 gw = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
         float sway = sin(uWind * 1.8 + gw.x * 0.21 + gw.z * 0.17) * 0.5 + sin(uWind * 3.1 + gw.x * 0.6) * 0.2;
         transformed.x += sway * 0.28 * uv.y * uv.y;
-        transformed.z += sway * 0.12 * uv.y * uv.y;`,
+        transformed.z += sway * 0.12 * uv.y * uv.y;
+        // landings press the blades flat away from the feet; they spring back over about a second
+        vec2 lean = vec2(0.0);
+        for (int i = 0; i < ${PUSHES}; i++) {
+          vec4 p = uPush[i];
+          float age = uWind - p.z;
+          vec2 d = gw.xz - p.xy;
+          float r = length(d);
+          float k = p.w * smoothstep(1.9, 0.3, r) * step(0.0, age) * exp(-age * 2.2) * (1.0 + 0.25 * sin(age * 14.0) * exp(-age * 3.0));
+          lean += (r > 0.001 ? d / r : vec2(0.0)) * k;
+        }
+        float lk = min(1.0, length(lean));
+        if (lk > 0.001) {
+          // into the blade's own space (it is turned and scaled per instance)
+          vec3 ld = inverse(mat3(instanceMatrix)) * vec3(lean.x, 0.0, lean.y);
+          float h = uv.y * uv.y;
+          transformed.xz += ld.xz * 0.9 * h;
+          transformed.y -= transformed.y * 0.55 * lk * uv.y;
+        }`,
       )
   }
   const grassMs: { m: THREE.Matrix4; c: THREE.Color }[] = []
@@ -503,6 +529,10 @@ export function buildNature(scene: THREE.Scene): Nature {
     colliders,
     update(time: number) {
       wind.value = time
+    },
+    press(x: number, z: number, strength: number) {
+      pushes.value[pushNext].set(x, z, wind.value, Math.max(0, Math.min(1, strength)))
+      pushNext = (pushNext + 1) % PUSHES
     },
   }
 }

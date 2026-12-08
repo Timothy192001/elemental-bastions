@@ -392,6 +392,30 @@ export class FxBus {
     }
   }
 
+  /** A landing (MASTER_PLAN 2.4): a low ring of dust kicked out from the feet, or a splash in water.
+   *  strength 0..1 (how hard the landing was). */
+  land(x: number, z: number, strength: number, water: boolean): void {
+    this.groundY = heightAt(x, z)
+    const k = Math.max(0, Math.min(1, strength))
+    if (water) {
+      const n = Math.round(14 + 22 * k)
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2 + (Math.random() - 0.5) * 0.4
+        const out = 1.2 + Math.random() * 1.8 * (0.5 + k)
+        this.spawnOne(MODE_WATER_UP, x + Math.cos(a) * 0.35, 0.08, z + Math.sin(a) * 0.35, Math.cos(a) * out, 2.8 + Math.random() * 3.8 * (0.4 + k), Math.sin(a) * out,
+          0.5 + Math.random() * 0.3, 15 + Math.random() * 12, i % 3 === 0 ? 0xe8faff : i % 2 === 0 ? 0x9fe6ff : 0x3aa0e8, Math.random() * 6.28)
+      }
+      return
+    }
+    const n = Math.round(6 + 14 * k)
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + (Math.random() - 0.5) * 0.5
+      const out = 1.0 + Math.random() * 1.6 * (0.4 + k)
+      this.spawnOne(MODE_EARTH_DUST, x + Math.cos(a) * 0.3, 0.06 + Math.random() * 0.1, z + Math.sin(a) * 0.3, Math.cos(a) * out, 0.3 + Math.random() * 0.8 * k, Math.sin(a) * out,
+        0.5 + Math.random() * 0.35, 18 + Math.random() * 14 * (0.5 + k), i % 2 === 0 ? 0xa08a6c : 0x857256, Math.random() * 6.28, Math.cos(a), Math.sin(a))
+    }
+  }
+
   hit(x: number, y: number, z: number, color: number): void {
     this.groundY = 0
     const count = 9

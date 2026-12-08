@@ -103,7 +103,7 @@ Feel: grounded karate — low centre of weight, hips drive every move, feet grip
 - [x] **2.3 Idle and fighting stance** (done 8 Dec 2026: breathing, weight shifts with planted feet, hand and sword-tip wander, glances; relaxed lower guard after 8 s calm, back in the stance in 0.15 s when an enemy is within 15 m.)
   > Idle is a living kamae stance: breathing (chest and shoulders rise), a weight shift between feet every few seconds, the sword tip drifting slightly, and an occasional glance around. Out of combat for 8 seconds or more, relax into a lower guard. Re-enter the stance fast when an enemy comes within 15 m.
 
-- [ ] **2.4 Jump, double jump and landing**
+- [x] **2.4 Jump, double jump and landing** (done 8 Dec 2026: 0.08 s crouch and arm swing, flip or twist per element, soft / hard / roll landings, dust, grass pressed flat, lagoon splash.)
   > The jump crouches for 0.08 s, then pushes off from the legs with the arms swinging up. The double jump is a tucked flip or a twist, chosen per element (ASK TIM with 2 options). Landing scales with fall height: a soft knee bend, a hard crouch with dust, or a roll for big falls. Landing in grass bends the grass; landing in water splashes.
 
 - [ ] **2.5 Dodge, dash and roll**
@@ -238,6 +238,8 @@ Tick the boxes above and add the date and the HANDOFF.md entry name here when a 
 (Claude adds each ASK TIM choice here: the step, what was chosen, the other options, and where their screenshots are.)
 
 - **1.4 Hair tie: kept the high topknot.** Why: it is the samurai look the captains already have, it can never fall over the face in a fight, and its tail now sways on a spring. Pictures: `docs/master-plan/1.4-face-day.jpg` (side and back views). **Other option: a low tie** (hair gathered at the nape, longer tail down the back). That means new hair in the model, so it is a Character Forge rebuild on the Mac; the game side (the `hair_tail` spring bone) finds the tie by itself and will work with either. I could not render the low tie here because the hair would need to be modelled first. To switch: say "use the low tie" in a Mac session.
+
+- **2.4 Double jump: Fire and Earth flip, Water and Air twist.** Why: a tucked forward flip is explosive and powerful (Fire's burst, Earth's weight driving forward), a twist turns about the body like a whirlpool or a whirlwind (Water, Air), so each element moves the way it fights. Pictures: `docs/master-plan/2.4-jumps.jpg` (rows 1-4 show all four). **Other options:** everyone flips, everyone twists, or any other mix. To switch: change `DOUBLE_JUMP` at the top of `src/game/captain.ts` (one word per element), or say e.g. "make Earth twist".
 
 ## Ideas for later
 

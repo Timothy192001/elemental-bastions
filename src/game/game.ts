@@ -66,7 +66,7 @@ import {
 } from './move.ts'
 import { makeMotion, type MotionPose } from './rig.ts'
 import { makeCaptainState } from './captain.ts'
-import { heightAt } from './terrain.ts'
+import { LAGOON, heightAt } from './terrain.ts'
 import {
   BENDS,
   BEND_TUNING,
@@ -1446,6 +1446,12 @@ export class Game {
         this.feel.addTrauma(0.22)
         this.fx.hit(f.x, heightAt(f.x, f.z) + 0.15, f.z, ELEMENTS[f.faction].accent)
       }
+      // MASTER_PLAN 2.4: water splashes on any landing in the lagoon; on land a hard landing (or a
+      // landing roll) kicks up dust; the grass around the feet is pressed flat and springs back.
+      const water = Math.hypot(f.x - LAGOON.x, f.z - LAGOON.z) < LAGOON.r - 1.5
+      if (water && mv.landImpact > 0.15) this.fx.land(f.x, f.z, mv.landImpact, true)
+      else if (!water && (mv.landImpact >= 0.9 || mv.landRolled)) this.fx.land(f.x, f.z, mv.landImpact, false)
+      if (!water) this.world.pressGrass(f.x, f.z, 0.35 + 0.65 * mv.landImpact)
     }
   }
 
@@ -1972,6 +1978,8 @@ export class Game {
     s.doubleJumped = mv.doubleJumped
     s.landed = mv.landed
     s.heavyLanding = mv.landImpact >= 1
+    s.crouching = mv.crouchT >= 0
+    s.landImpact = mv.landImpact
     s.dodged = mv.dodged
     s.charging = f.strike.charging
     s.cast = f.cast
@@ -3387,6 +3395,13 @@ export class Game {
         // Test hook: the scene, renderer and camera, for finding rendering problems from the console.
         debug() {
           return { scene: self.scene, renderer: self.renderer, camera: self.camera, post: self.post }
+        },
+        // Test hook: put the player at a map point (landing checks on grass or in the lagoon).
+        warp(x: number, z: number) {
+          const p = self.player()
+          if (!p) return
+          p.x = x
+          p.z = z
         },
         // Test hook: move the camera closer than the player can (close-up screenshots of characters).
         camClose(dist: number, pitch?: number) {

@@ -14,6 +14,9 @@ export const MOVE = {
   maxFall: 24,
   // Launch speeds. 8.2 up at gravity 26 gives about a 1.3 m jump; the second jump adds about 0.95 m.
   jumpSpeed: 8.2,
+  // A ground jump crouches this long first, then pushes off (MASTER_PLAN 2.4). A jump from a roll or
+  // just off a ledge (coyote time) pushes off at once.
+  jumpCrouch: 0.08,
   doubleJumpSpeed: 7.0,
   // Extra jumps allowed in the air (1 = double jump).
   airJumps: 1,
@@ -33,6 +36,10 @@ export const MOVE = {
   landSlow: 0.6,
   heavyLandSlow: 0.3,
   hardLandSpeed: 12,
+  // Landing from a big fall (about 3.5 m or more) while moving turns into a forward roll that carries
+  // the speed on (no invulnerability: it is a recovery, not a dodge). Standing still, it is a hard landing.
+  rollLandSpeed: 17,
+  rollLandMin: 2,
   // Ground dodge roll.
   dodgeTime: 0.38,
   dodgeDistance: 4.2,
@@ -103,9 +110,13 @@ export interface MoveState {
   // Seconds of landing recovery left, and how heavy that landing was (0 light .. 1 heavy).
   landT: number
   landImpact: number
+  // Seconds into the jump's crouch (-1 = not crouching).
+  crouchT: number
   // Seconds into the current dodge, or -1 when not dodging.
   dodgeT: number
   dodgeAir: boolean
+  // The current roll is a landing roll from a big fall (no invulnerable window).
+  dodgeLand: boolean
   dodgeDirX: number
   dodgeDirZ: number
   dodgeCd: number
@@ -118,7 +129,9 @@ export interface MoveState {
   // One-tick events for sound, effects and animation. Cleared at the start of every stepMove.
   jumped: boolean
   doubleJumped: boolean
+  crouched: boolean // a ground jump's crouch started
   landed: boolean
+  landRolled: boolean // this landing turned into a roll
   dodged: boolean
   flightStarted: boolean
   flightEnded: boolean
@@ -151,8 +164,10 @@ export function makeMoveState(): MoveState {
     bufferT: 0,
     landT: 0,
     landImpact: 0,
+    crouchT: -1,
     dodgeT: -1,
     dodgeAir: false,
+    dodgeLand: false,
     dodgeDirX: 0,
     dodgeDirZ: 1,
     dodgeCd: 0,
@@ -163,7 +178,9 @@ export function makeMoveState(): MoveState {
     jumpHoldT: 0,
     jumped: false,
     doubleJumped: false,
+    crouched: false,
     landed: false,
+    landRolled: false,
     dodged: false,
     flightStarted: false,
     flightEnded: false,
@@ -213,7 +230,7 @@ function launch(s: MoveState, speed: number): void {
 
 /** Is the fighter in a roll's invulnerable window right now? */
 export function isInvulnerable(s: MoveState): boolean {
-  if (s.dodgeT < 0) return false
+  if (s.dodgeT < 0 || s.dodgeLand) return false
   if (s.dodgeAir) return s.dodgeT < MOVE.airDashTime * 0.6
   return s.dodgeT >= MOVE.dodgeIFrom && s.dodgeT <= MOVE.dodgeITo
 }
@@ -248,6 +265,8 @@ function startDodge(s: MoveState, it: MoveIntent): void {
   s.dodgeDirZ = dz / len
   s.dodgeT = 0
   s.dodgeAir = !s.grounded
+  s.dodgeLand = false
+  s.crouchT = -1
   s.dodged = true
   s.landT = 0
   if (s.flying) endFlight(s)
@@ -265,7 +284,14 @@ function endDodge(s: MoveState): void {
   s.vx = s.dodgeDirX * exit
   s.vz = s.dodgeDirZ * exit
   s.dodgeT = -1
+  s.dodgeLand = false
   s.dodgeCd = MOVE.dodgeCooldown
+}
+
+function startCrouch(s: MoveState): void {
+  s.crouchT = 0
+  s.bufferT = 0
+  s.crouched = true
 }
 
 function endFlight(s: MoveState): void {
@@ -287,7 +313,9 @@ export function flightLeft(s: MoveState, f: FlightProfile | null | undefined): n
 export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
   s.jumped = false
   s.doubleJumped = false
+  s.crouched = false
   s.landed = false
+  s.landRolled = false
   s.dodged = false
   s.flightStarted = false
   s.flightEnded = false
@@ -303,11 +331,22 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
   // Start a dodge.
   if (it.dodge && s.dodgeT < 0 && s.dodgeCd <= 0 && (s.grounded || !s.airDashUsed)) startDodge(s, it)
 
+  // The jump's crouch: push off when it is done (or at once if the ground went away).
+  if (s.crouchT >= 0) {
+    s.crouchT += dt
+    if (s.crouchT >= MOVE.jumpCrouch || !s.grounded) {
+      s.crouchT = -1
+      launch(s, MOVE.jumpSpeed)
+      s.jumped = true
+    }
+  }
+
   // Jumps. During a ground roll, only after the cancel point (which ends the roll).
   const rolling = s.dodgeT >= 0
   const canCancel = rolling && !s.dodgeAir && s.dodgeT >= MOVE.dodgeJumpCancel
-  if (s.bufferT > 0 && (!rolling || canCancel)) {
-    if (s.grounded || s.coyoteT > 0) {
+  if (s.bufferT > 0 && s.crouchT < 0 && !s.jumped && (!rolling || canCancel)) {
+    if (s.grounded && !canCancel) startCrouch(s)
+    else if (s.grounded || s.coyoteT > 0) {
       if (canCancel) endDodge(s)
       launch(s, MOVE.jumpSpeed)
       s.jumped = true
@@ -386,10 +425,21 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
       const impact = Math.min(1, Math.max(0, fall / MOVE.hardLandSpeed))
       s.landImpact = impact
       s.landT = impact >= 1 ? MOVE.heavyLandTime : MOVE.landTime * impact
-      // A jump pressed just before touchdown fires now.
-      if (s.bufferT > 0 && s.dodgeT < 0) {
-        launch(s, MOVE.jumpSpeed)
-        s.jumped = true
+      const hs = Math.hypot(s.vx, s.vz)
+      if (fall >= MOVE.rollLandSpeed && hs >= MOVE.rollLandMin && s.dodgeT < 0) {
+        // a big fall while moving: roll out of it the way you were going
+        s.dodgeDirX = s.vx / hs
+        s.dodgeDirZ = s.vz / hs
+        s.dodgeT = 0
+        s.dodgeAir = false
+        s.dodgeLand = true
+        s.dodged = true
+        s.landRolled = true
+        s.landT = 0
+        s.bufferT = 0
+      } else if (s.bufferT > 0 && s.dodgeT < 0) {
+        // A jump pressed just before touchdown: the landing's bend becomes the jump's crouch.
+        startCrouch(s)
       }
     }
   }

@@ -2,7 +2,7 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Where I stopped (8 Dec 2026, cloud session):** MASTER_PLAN Phase 1 and steps 2.1-2.3 are done and pushed. **Next: step 2.4 (jump, double jump and landing; it has an ASK TIM choice, flip or twist per element).** Notes: `lab.drive` in `tools/hand-lab/` moves the captain like the game. Phase 1 Mac leftovers are in each step entry below. My render scripts are in the session scratchpad, not the repo. Tim: say **"continue the master plan"** to carry on.
+> **Where I stopped (8 Dec 2026, cloud session):** MASTER_PLAN Phase 1 and steps 2.1-2.4 are done and pushed. **Next: step 2.5 (dodge, dash and roll).** Notes: `lab.drive` and `lab.holder` in `tools/hand-lab/` move and lift the captain like the game; the scratchpad script approach (step `move.ts` inside the page with `import("/src/game/move.ts")`) works for any movement check. Phase 1 Mac leftovers are in each step entry below. My render scripts are in the session scratchpad, not the repo. Tim: say **"continue the master plan"** to carry on.
 
 ## Current live state
 
@@ -15,6 +15,16 @@ This repo is a clean baseline of the source that is live on Netlify, plus the ne
 The game today is still “break the three rival cores.” The work from here is to grow it toward a Battlefront (2004)-style single-player game **on one map**.
 
 ## Progress log (newest first)
+
+- **2026-12-08 — Master plan 2.4: jump, double jump and landing.** Pictures: `docs/master-plan/2.4-jumps.jpg` (one row each: fire flip, water twist, earth flip, air twist, a single jump with a soft landing, a big fall that rolls; frames 1/15 s apart) and `docs/master-plan/2.4-landing-grass-water.jpg` (grass pressed flat by a landing, then the lagoon splash).
+  - **What changed, in plain words:**
+    - **Crouch and push-off:** a jump from the ground now crouches for 0.08 s first (the hips drop about 9 cm, the arms go back), then pushes off with the arms swinging forward and up. This is a real 0.08 s wait before leaving the ground. A jump out of a roll or just off a ledge still goes at once.
+    - **Double jump:** Fire and Earth do a tucked forward flip; Water and Air do a full twist (see the decision below). The turn takes half a second and is always finished before landing; a late double jump that lands mid-turn finishes the turn quickly instead of snapping upright.
+    - **Landings by height:** a single jump lands with a soft knee bend (the hips dip on a spring, the legs bend over the planted feet). A double jump's fall (or more) lands in the clip's deep crouch with a ring of dust. A big fall (about 3.5 m or more, e.g. after bend-flight) while moving turns into a forward roll that carries the speed on; it gives no invulnerability. The same fall standing still is a hard crouch.
+    - **Grass and water:** a landing presses the grass flat around the feet; it springs back over about a second (the last four landings are remembered). Landing in the lagoon splashes instead of raising dust.
+  - **Measured** (hand-lab): hips drop 9 cm in the crouch; push-off 0.083 s after the press at 60 fps; the flip and twist reach 360 degrees 0.1 s before landing; hard landing crouch takes the hips from 0.88 to 0.48 m; soft landing dips about 4 cm below standing.
+  - **How:** `move.ts` has `MOVE.jumpCrouch`, `crouchT` and the `crouched` event, and the landing roll (`rollLandSpeed`, `rollLandMin`, `dodgeLand`, `landRolled`); tests updated (a `press` helper steps through the crouch) and new ones added. `captain.ts`: `applyJump` (crouch, arm swing, landing dip spring `DIP_K` / `DIP_C`), `applySpin` (turns the model about its hips, undone at the start of the next frame), `DOUBLE_JUMP` per element, `HARD_LANDING`. `fx.ts` `land()` (dust or splash); `nature.ts` grass shader `uPush` (via `world.pressGrass`). Test hook `__bastions.warp(x, z)`. The hand-lab now holds the captain in `lab.holder` (raise it for jumps) and has `lab.view(from, to)`.
+  - **Numbers:** 12-captain animation bench about 1.43 ms per frame (unchanged; jumps only cost while jumping). Busy fight 10 s simulation 133 ms. Real game: no console errors. tsc, `npm test`, `npm run build` green.
 
 - **2026-12-08 — Master plan 2.3: idle and fighting stance.** Pictures: `docs/master-plan/2.3-idle-stance.jpg` (20 seconds of standing still, before and after: the stance, the relaxed guard from 9 s, an enemy coming within 10 m at 14 s).
   - **What changed, in plain words:** a captain standing still is no longer a frozen pose.
