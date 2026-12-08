@@ -12,6 +12,8 @@ import type { ConcreteTier } from './perf.ts'
 import { buildNature, detailGround, useScannedRock } from './nature.ts'
 import { GROUND_CELL, HAZARDS as TERRAIN_HAZARDS, LAGOON, heightAt, ridgeColliders, RIDGES } from './terrain.ts'
 import { distToSegment } from './sim.ts'
+import { RING, STONE_LOOK, ringBlocks } from './base-plan.ts'
+import { buildBases } from './bases.ts'
 
 export interface Hazard {
   x: number
@@ -808,7 +810,7 @@ function bannerTexture(color: string): THREE.CanvasTexture {
   return tex
 }
 
-// Japanese dry-stone masonry (Poly Haven, CC0) for walls and tower bases, tinted toward the element.
+// Japanese dry-stone masonry (Poly Haven, CC0) for walls and tower bases, in the element's stone (base-plan.ts).
 let stoneTex: { map: THREE.Texture; normal: THREE.Texture } | null = null
 function stoneMaterial(faction: ElementId, repeatX: number, repeatY: number): THREE.MeshStandardMaterial {
   if (!stoneTex) {
@@ -823,10 +825,10 @@ function stoneMaterial(faction: ElementId, repeatX: number, repeatY: number): TH
   const normal = stoneTex.normal.clone()
   for (const t of [map, normal]) t.repeat.set(repeatX, repeatY)
   return new THREE.MeshStandardMaterial({
-    color: new THREE.Color(0xffffff).lerp(new THREE.Color(ELEMENTS[faction].armorDark), 0.45),
+    color: STONE_LOOK[faction].color,
     map,
     normalMap: normal,
-    roughness: 0.9,
+    roughness: STONE_LOOK[faction].rough,
     metalness: 0,
   })
 }
@@ -998,24 +1000,9 @@ export function buildWorld(scene: THREE.Scene): World {
     pad.receiveShadow = true
     root.add(pad)
 
-    const steps = 18
-    for (let i = 0; i < steps; i++) {
-      const a = (i / steps) * Math.PI * 2
-      const diff = Math.atan2(Math.sin(a - lay.yaw), Math.cos(a - lay.yaw))
-      if (Math.abs(diff) < 0.62) continue
-      const x = lay.x + Math.sin(a) * 11
-      const z = lay.z + Math.cos(a) * 11
-      colliders.push({ x, z, r: 1.65 })
-      const tall = Math.abs(diff) < 0.9
-      const block = new THREE.Mesh(
-        new THREE.BoxGeometry(tall ? 1.15 : 3.05, tall ? 2.15 : 1.25, tall ? 1.15 : 0.7),
-        new THREE.MeshStandardMaterial({ color: el.armorDark, roughness: 0.8 }),
-      )
-      block.position.set(x, tall ? 1.05 : 0.62, z)
-      block.rotation.y = a
-      block.castShadow = true
-      block.receiveShadow = true
-      scene.add(block)
+    // The wall ring (drawn by bases.ts in the element's stone); colliders stay where they always were.
+    for (const b of ringBlocks(lay.yaw)) {
+      colliders.push({ x: lay.x + Math.sin(b.a) * RING.radius, z: lay.z + Math.cos(b.a) * RING.radius, r: RING.colliderR })
     }
 
     colliders.push({ x: lay.x, z: lay.z, r: 1.55 })
@@ -1282,6 +1269,9 @@ export function buildWorld(scene: THREE.Scene): World {
   // Trees, grass, bushes and rocks (already at terrain height); tree trunks block movement.
   const nature = buildNature(scene)
   for (const c of nature.colliders) colliders.push(c)
+  // The bastions' walls, landmarks and props (bases.ts).
+  const bases = buildBases(scene)
+  for (const c of bases.colliders) colliders.push(c)
 
   // Everything above was placed on flat ground at y = 0: lift it onto the terrain.
   for (const child of scene.children) {
@@ -1319,6 +1309,7 @@ export function buildWorld(scene: THREE.Scene): World {
     },
     update(time: number, cam: { x: number; y: number; z: number }) {
       nature.update(time, cam)
+      bases.update(time, cam)
       for (const mat of waters) mat.opacity = 0.38 + Math.sin(time * 1.4) * 0.05
       for (let i = 0; i < lavas.length; i++) {
         lavas[i].color.setScalar(0.82 + Math.sin(time * 3.2 + i * 1.7) * 0.2)
