@@ -1,5 +1,5 @@
 // Pre-match setup panel on the menu: after a bastion is picked, choose the mode, the team setup
-// and (in 2 v 2) the allied bastion, then Start or go Back. DOM only; the rules (which setups a
+// (in 2 v 2) the allied bastion and the weather, then Start or go Back. DOM only; the rules (which setups a
 // mode allows, who can be an ally) come from modes.ts. CSS prefix `ebq-`.
 
 import { ELEMENTS, type ElementId } from './elements.ts'
@@ -14,6 +14,7 @@ import {
   type MatchSetup,
   type TeamSetup,
 } from './modes.ts'
+import { WEATHER_NAMES, WEATHER_ORDER, normalizeWeather } from './weather.ts'
 
 /** Modes shown in the picker that are not playable yet. */
 const COMING: { name: string; note: string }[] = [{ name: 'Conquest', note: 'Coming next' }]
@@ -34,6 +35,7 @@ export class SetupPanel {
   private readonly teamRow: HTMLElement
   private readonly allyWrap: HTMLElement
   private readonly allyRow: HTMLElement
+  private readonly weatherRow: HTMLElement
   private readonly blurb: HTMLElement
   private readonly startBtn: HTMLButtonElement
   private readonly onKey = (e: KeyboardEvent) => this.key(e)
@@ -53,6 +55,8 @@ export class SetupPanel {
         <p class="ebq-label">Your ally</p>
         <div class="ebq-row" role="radiogroup" aria-label="Ally" data-row="ally"></div>
       </div>
+      <p class="ebq-label">Weather</p>
+      <div class="ebq-row" role="radiogroup" aria-label="Weather" data-row="weather"></div>
       <p class="ebq-blurb"></p>
       <div class="ebq-actions">
         <button type="button" class="ebq-back">Back</button>
@@ -63,6 +67,7 @@ export class SetupPanel {
     this.teamRow = this.root.querySelector('[data-row="teams"]') as HTMLElement
     this.allyWrap = this.root.querySelector('.ebq-ally') as HTMLElement
     this.allyRow = this.root.querySelector('[data-row="ally"]') as HTMLElement
+    this.weatherRow = this.root.querySelector('[data-row="weather"]') as HTMLElement
     this.blurb = this.root.querySelector('.ebq-blurb') as HTMLElement
     this.startBtn = this.root.querySelector('.ebq-start') as HTMLButtonElement
     this.startBtn.addEventListener('click', () => this.start())
@@ -158,6 +163,12 @@ export class SetupPanel {
         }),
       )
     }
+    const weather = normalizeWeather(this.setup.weather)
+    this.weatherRow.replaceChildren(
+      ...WEATHER_ORDER.map((w) =>
+        this.option(`weather:${w}`, WEATHER_NAMES[w], null, w === weather, () => this.pick({ weather: w })),
+      ),
+    )
     this.blurb.textContent = `${mode.blurb} ${TEAM_SETUPS[this.setup.teams].blurb}`
   }
 

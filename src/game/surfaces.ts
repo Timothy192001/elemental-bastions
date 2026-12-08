@@ -14,6 +14,7 @@ import * as THREE from 'three'
 import { RIPPLES, addRipple, inWater, makeRipples, type Circle } from './ripples.ts'
 import { heightAt, surfaceAt } from './terrain.ts'
 import { risers } from './bases.ts'
+import { WET } from './weather.ts'
 
 /** Tileable noise: normal in RGB, height in A (a data texture, so alpha does not darken the rest). */
 function noiseTexture(size = 128): THREE.DataTexture {
@@ -115,6 +116,7 @@ function waterMaterial(noise: THREE.Texture, clock: { value: number }, ripples: 
     sh.uniforms.uTime = clock
     sh.uniforms.uNoise = { value: noise }
     sh.uniforms.uRip = ripples
+    sh.uniforms.uWet = WET
     sh.uniforms.uLagoon = { value: new THREE.Vector3(lagoon.x, lagoon.z, lagoon.r) }
     sh.uniforms.uPad = { value: new THREE.Vector3(pad.x, pad.z, pad.r) }
     sh.vertexShader = withWorldPos(sh.vertexShader)
@@ -127,7 +129,9 @@ function waterMaterial(noise: THREE.Texture, clock: { value: number }, ripples: 
         uniform sampler2D uNoise;
         uniform vec4 uRip[${RIPPLES.max}];
         uniform vec3 uLagoon;
-        uniform vec3 uPad;`,
+        uniform vec3 uPad;
+        uniform float uWet;
+        vec2 wHash(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }`,
       )
       .replace(
         '#include <color_fragment>',
@@ -150,6 +154,19 @@ function waterMaterial(noise: THREE.Texture, clock: { value: number }, ripples: 
           float env = exp(-dd * dd * 2.6) * (1.0 - age / ${RIPPLES.life.toFixed(2)}) * r.w;
           wSlope += (d / L) * cos(dd * 9.0) * env * 0.75;
           wCrest += max(0.0, sin(dd * 9.0)) * env;
+        }
+        // raindrops: a small ring opening in each cell of a 0.75 m grid, each on its own beat
+        if (uWet > 0.0) {
+          for (int k = 0; k < 2; k++) {
+            vec2 rc = vWPos.xz * (1.3 + float(k) * 0.55) + float(k) * 7.31;
+            vec2 rh = wHash(floor(rc));
+            float ph = fract(uTime * (1.2 + rh.y * 0.6) + rh.x);
+            vec2 dd = fract(rc) - 0.5 - (rh - 0.5) * 0.45;
+            float L = length(dd) + 0.001;
+            float ring = L - ph * 0.42;
+            float env = exp(-ring * ring * 700.0) * (1.0 - ph) * uWet;
+            wSlope += (dd / L) * env * 0.9;
+          }
         }
         // foam: the shore and round the pad, lacy and breathing
         float shore = 1.0 - smoothstep(0.0, 2.6, uLagoon.z - wDist);

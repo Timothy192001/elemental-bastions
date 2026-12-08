@@ -6,7 +6,8 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { BASE_POS, FIELD_LIMIT, LAYOUTS, ORDER } from './elements.ts'
 import { HAZARDS, LAGOON, RIDGES, TERRAIN, heightAt, slopeAt, surfaceAt, valueNoise } from './terrain.ts'
-import { PLANT_SHARE, WIND_GLSL } from './wind.ts'
+import { PLANT_SHARE, STORM, WIND_GLSL } from './wind.ts'
+import { WET } from './weather.ts'
 import type { ConcreteTier } from './perf.ts'
 
 function mulberry32(seed: number): () => number {
@@ -142,6 +143,7 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
 
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, u)
+    shader.uniforms.uWet = WET
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWorldPos;\nvarying vec3 vWorldNormal;')
       .replace(
@@ -162,6 +164,8 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
         uniform sampler2D nDirt;
         uniform sampler2D nRock;
         uniform float uBump;
+        uniform float uWet;
+        float gPuddle;
         float gDirtW;
         float gRockW;
         float gWetW;
@@ -191,17 +195,22 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
           // mud: wet ground in the low dips and on flat soggy patches; water runs off slopes
           float low = smoothstep(-1.4, -3.8, vWorldPos.y);
           gWetW = clamp(low * smoothstep(0.38, 0.62, patch2) * 1.25 + smoothstep(0.78, 0.9, patch2) * 0.5, 0.0, 1.0) * (1.0 - smoothstep(0.04, 0.12, slope));
+          // rain (MASTER_PLAN 3.7): the dips turn to mud, standing puddles in the flattest low spots
+          gWetW = max(gWetW, uWet * clamp(low * 1.4 + smoothstep(0.62, 0.8, patch2) * 0.8, 0.0, 1.0) * (1.0 - smoothstep(0.03, 0.09, slope)));
+          gPuddle = uWet * smoothstep(0.72, 0.86, patch2 + low * 0.45) * (1.0 - smoothstep(0.012, 0.045, slope));
           vec3 mud = d * vec3(0.52, 0.44, 0.36);
           vec3 detail = mix(mix(mix(g, d, gDirtW), mud, gWetW), r, gRockW);
           // The painted map keeps the big colours (base zones, lava, ice); detail adds the texture.
           float paintLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
           vec3 tinted = detail * (diffuseColor.rgb / max(paintLum, 0.05)) * 0.55 + detail * 0.45;
           diffuseColor.rgb = mix(diffuseColor.rgb, tinted, 0.88);
+          // soaked ground is darker; a puddle is darker still (it shows the sky instead)
+          diffuseColor.rgb *= mix(1.0, 0.68, uWet * (1.0 - gRockW * 0.3)) * mix(1.0, 0.4, gPuddle);
         }`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
-        '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.52, gWetW * (1.0 - gRockW));',
+        '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.52, gWetW * (1.0 - gRockW));\nroughnessFactor = mix(roughnessFactor, roughnessFactor * 0.62, uWet);\nroughnessFactor = mix(roughnessFactor, 0.04, gPuddle);',
       )
       .replace(
         '#include <normal_fragment_maps>',
@@ -218,7 +227,7 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
             ng = normalize(ng + vec3(nf.xy * 0.6 * gNear, 0.0));
             nd = normalize(nd + vec3(nf.xy * 0.6 * gNear, 0.0));
           }
-          vec3 tn = mix(mix(mix(ng, nd, gDirtW), vec3(0.0, 0.0, 1.0), gWetW * 0.7), nr, gRockW);
+          vec3 tn = mix(mix(mix(mix(ng, nd, gDirtW), vec3(0.0, 0.0, 1.0), gWetW * 0.7), nr, gRockW), vec3(0.0, 0.0, 1.0), gPuddle);
           tn.xy *= uBump;
           vec3 N = normalize(vWorldNormal);
           vec3 T = normalize(vec3(1.0, 0.0, 0.0) - N * N.x);
@@ -445,6 +454,7 @@ export function buildNature(scene: THREE.Scene): Nature {
   // crowns (red / pink: red channel well above green) flutter more than the stiff pine needles.
   canopyMat.onBeforeCompile = (shader) => {
     shader.uniforms.uWind = wind
+    shader.uniforms.uStorm = STORM
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\nuniform float uWind;\n${WIND_GLSL}`)
       .replace(
@@ -511,6 +521,7 @@ export function buildNature(scene: THREE.Scene): Nature {
   })
   grassMat.onBeforeCompile = (shader) => {
     shader.uniforms.uWind = wind
+    shader.uniforms.uStorm = STORM
     shader.uniforms.uPush = pushes
     shader.uniforms.uTread = treadU
     shader.vertexShader = shader.vertexShader
@@ -648,6 +659,7 @@ export function buildNature(scene: THREE.Scene): Nature {
     mat.customProgramCacheKey = () => `eb-drift-${key}`
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uWind = wind
+      shader.uniforms.uStorm = STORM
       shader.uniforms.uCam = camU
       Object.assign(shader.uniforms, extra)
       shader.vertexShader = shader.vertexShader

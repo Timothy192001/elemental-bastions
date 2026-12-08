@@ -106,6 +106,9 @@ const view = (player: ElementId, broken: ElementId[] = [], s: MatchSetup = setup
   equal(normalizeSetup({ teams: 'duo', ally: 'earth' }, 'earth').ally, 'fire', 'self ally replaced')
   equal(normalizeSetup({ teams: 'teams-of-3' }, 'earth').teams, 'ffa', 'unknown teams')
   equal(normalizeSetup({ mode: 'gone', teams: 'solo' }, 'fire').teams, 'solo', 'teams kept when mode falls back')
+  equal(d.weather, 'clear', 'default weather')
+  equal(normalizeSetup({ weather: 'rain' }, 'earth').weather, 'rain', 'weather kept')
+  equal(normalizeSetup({ weather: 'snow' }, 'earth').weather, 'clear', 'unknown weather')
 }
 
 // teams: who is on whose side

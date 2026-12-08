@@ -5,6 +5,7 @@
 
 import { BASE_POS, CAP, ELEMENTS, ORDER, RIVAL, STAT, type ElementId } from './elements.ts'
 import type { MatchPhase } from './sim.ts'
+import { normalizeWeather, type WeatherSetting } from './weather.ts'
 
 export type ModeId = 'siege'
 
@@ -119,6 +120,8 @@ export interface MatchSetup {
   teams: TeamSetup
   /** The allied bastion in `duo`; one of the player's two neighbours. Ignored otherwise. */
   ally: ElementId
+  /** Weather for the match (MASTER_PLAN 3.7); missing means Clear. */
+  weather?: WeatherSetting
 }
 
 /** The two bastions next to `id` around the map (not the one across the middle). */
@@ -140,7 +143,7 @@ export function normalizeSetup(raw: unknown, player: ElementId): MatchSetup {
   const teams = mode.teams.includes(r.teams as TeamSetup) ? (r.teams as TeamSetup) : mode.teams[0]
   const near = neighbours(player)
   const ally = near.includes(r.ally as ElementId) ? (r.ally as ElementId) : near[0]
-  return { mode: mode.id, teams, ally }
+  return { mode: mode.id, teams, ally, weather: normalizeWeather(r.weather) }
 }
 
 /** Team number per bastion. Bastions with the same number are allies. The player's team is 0. */

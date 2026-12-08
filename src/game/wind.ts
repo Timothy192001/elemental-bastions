@@ -53,13 +53,18 @@ export function windBend(x: number, z: number, t: number): number {
 const f = (n: number) => (Number.isInteger(n) ? n.toFixed(1) : String(n))
 
 /** The same functions in GLSL. Needs `uniform float uWind;` (time in seconds) declared before it. */
+/** Shared shader value: 0 in clear weather, 1 in a storm (stronger gusts; MASTER_PLAN 3.7). Every
+ *  material that uses WIND_GLSL passes it as the uStorm uniform; one that does not just sees 0. */
+export const STORM = { value: 0 }
+
 export const WIND_GLSL = `
+uniform float uStorm;
 const vec2 EB_WIND_DIR = vec2(${f(WIND.dirX)}, ${f(WIND.dirZ)});
 float ebGust(vec2 p, float t) {
   float along = dot(p, EB_WIND_DIR);
   float across = dot(p, vec2(-EB_WIND_DIR.y, EB_WIND_DIR.x));
   float ph = along / ${f(WIND.gustLength)} * 6.2831853 - t * ${f(WIND.gustSpeed / WIND.gustLength)} * 6.2831853 + sin(across * 0.035) * ${f(WIND.gustCurve)};
-  return pow(0.5 + 0.5 * sin(ph), ${f(WIND.gustSharp)});
+  return pow(0.5 + 0.5 * sin(ph), ${f(WIND.gustSharp)}) * (1.0 + uStorm * 0.8);
 }
 float ebWave(vec2 p, float t) {
   float along = dot(p, EB_WIND_DIR);
@@ -67,7 +72,7 @@ float ebWave(vec2 p, float t) {
   return sin(along / ${f(WIND.waveLength)} * 6.2831853 - t * ${f(WIND.waveSpeed / WIND.waveLength)} * 6.2831853 + sin(across * 0.13));
 }
 float ebWindBend(vec2 p, float t, float g) {
-  return ${f(WIND.base)} + ebWave(p, t) * ${f(WIND.waveAmp)} * (0.5 + g) + g * ${f(WIND.gustAmp)};
+  return ${f(WIND.base)} + uStorm * 0.18 + ebWave(p, t) * ${f(WIND.waveAmp)} * (0.5 + g) + g * ${f(WIND.gustAmp)};
 }
 `
 

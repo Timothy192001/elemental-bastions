@@ -16,7 +16,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { LAYOUTS, type ElementId } from './elements.ts'
 import { RING, STONE_LOOK, at, hugSpots, landmarks, ringBlocks } from './base-plan.ts'
 import { heightAt } from './terrain.ts'
-import { WIND_GLSL } from './wind.ts'
+import { STORM, WIND_GLSL } from './wind.ts'
 
 // ---------- shared textures ----------
 
@@ -224,7 +224,7 @@ export function risers(
   inst.setAttribute('aSrc', new THREE.InstancedBufferAttribute(src, 3))
   inst.instanceCount = count
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uTime: wind, uMap: { value: glowTexture() }, uColor: { value: new THREE.Color(color) } },
+    uniforms: { uTime: wind, uStorm: STORM, uMap: { value: glowTexture() }, uColor: { value: new THREE.Color(color) } },
     vertexShader: `
       uniform float uTime;
       attribute vec4 aSeed;
@@ -459,6 +459,7 @@ export function buildBases(scene: THREE.Scene): BaseDecor {
       const bamMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, flatShading: true })
       bamMat.onBeforeCompile = (sh) => {
         sh.uniforms.uWind = wind
+        sh.uniforms.uStorm = STORM
         sh.vertexShader = sh.vertexShader
           .replace('#include <common>', `#include <common>\nuniform float uWind;\n${WIND_GLSL}`)
           .replace(
@@ -525,6 +526,7 @@ export function buildBases(scene: THREE.Scene): BaseDecor {
         const flagMat = new THREE.MeshStandardMaterial({ vertexColors: false, side: THREE.DoubleSide, roughness: 0.8 })
         flagMat.onBeforeCompile = (sh) => {
           sh.uniforms.uWind = wind
+          sh.uniforms.uStorm = STORM
           sh.vertexShader = sh.vertexShader
             .replace('#include <common>', `#include <common>\nuniform float uWind;\n${WIND_GLSL}`)
             .replace(

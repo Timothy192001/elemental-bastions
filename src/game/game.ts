@@ -69,6 +69,8 @@ import {
 import { GroundMarks } from './ground-marks.ts'
 import { TRACKS, makeTrackState, stepTracks, type Mark, type TrackState } from './tracks.ts'
 import { RIPPLES, makeWade, stepWade, type WadeState } from './ripples.ts'
+import { normalizeWeather, pickWeather, weatherLook, type Weather } from './weather.ts'
+import { WeatherFX } from './weather-fx.ts'
 import { makeMotion, type MotionPose } from './rig.ts'
 import { makeCaptainState } from './captain.ts'
 import { CAMERA, cameraFloor, makeCamFeel, stepCamFeel } from './camera.ts'
@@ -449,8 +451,18 @@ export class Game {
   private skyMat!: THREE.ShaderMaterial
   private hemi!: THREE.HemisphereLight
   private ambient!: THREE.AmbientLight
+  /** Weather (3.7): rain, splashes, wet materials, stronger gusts and a grey sky. */
+  private setWeather(w: Weather): void {
+    this.weather = w
+    this.wfx.setWeather(w)
+    if (this.skyMat) this.applyTimeOfDay(this.timeOfDay)
+  }
+
   // Time of day (3.1): the current look and the direction toward the sun.
   private timeOfDay: TimeOfDay = DEFAULT_TIME
+  // this match's weather (MASTER_PLAN 3.7): picked from the match setup at start
+  private weather: Weather = 'clear'
+  private wfx!: WeatherFX
   private sunDir = new THREE.Vector3(34, 62, 16).normalize()
   private slash!: THREE.Mesh
   private wallGhost!: THREE.Group
@@ -639,6 +651,7 @@ export class Game {
 
     this.world = buildWorld(this.scene)
     this.marks = new GroundMarks(this.scene)
+    this.wfx = new WeatherFX(this.scene, (x, z) => this.world.wetAt(x, z))
     this.slash = new THREE.Mesh(
       new THREE.TorusGeometry(1.05, 0.05, 4, 14, 1.4),
       new THREE.MeshBasicMaterial({
@@ -703,12 +716,14 @@ export class Game {
       onTier: (tier) => {
         this.post?.setTier(tier)
         this.world?.setPlantDetail(tier)
+        this.wfx?.setTier(tier)
       },
     })
     this.post = new PostFX(this.renderer, this.scene, this.camera)
     this.post.setSize(window.innerWidth, window.innerHeight)
     this.post.setTier(this.perf.tier)
     this.world.setPlantDetail(this.perf.tier)
+    this.wfx.setTier(this.perf.tier)
     this.applySettings(getSettings())
     onSettingsChange((s) => this.applySettings(s))
     this.bindUi()
@@ -842,6 +857,7 @@ export class Game {
     }
 
     this.world.update(time, this.camera.position)
+    this.wfx.update(time, this.camera.position)
     // marks age with the match clock (stops in hit-stop and menus)
     this.updateTracks(this.matchTime)
     this.sky.position.x = this.camera.position.x
@@ -868,7 +884,8 @@ export class Game {
   // Time of day (3.1): sky colours, sun, fill light, fog and exposure from one preset (sky.ts),
   // then the sky-made environment map is rebuilt so armour and water reflect the new sky.
   private applyTimeOfDay(id: TimeOfDay): void {
-    const look = SKIES[id]
+    // rain greys the chosen sky (weather.ts)
+    const look = weatherLook(SKIES[id], this.weather)
     this.timeOfDay = id
     const [dx, dy, dz] = sunDirection(look)
     this.sunDir.set(dx, dy, dz)
@@ -987,6 +1004,7 @@ export class Game {
     this.setup = normalizeSetup(setup, id)
     saveMatchSetup(this.setup)
     this.mode = getMode(this.setup.mode)
+    this.setWeather(pickWeather(normalizeWeather(this.setup.weather), Math.random()))
     this.clearDynamics()
     this.marks.clear()
     this.tracks = new WeakMap()
@@ -3701,6 +3719,11 @@ export class Game {
           if (typeof pitch === 'number') self.camPitch = pitch
         },
         // Test hook: the nearest living foe of the player (for camera framing checks).
+        // Test hook: switch the weather ('clear' | 'rain') for screenshots.
+        weather(w: Weather) {
+          if (w === 'clear' || w === 'rain') self.setWeather(w)
+          return self.weather
+        },
         // Test hook: switch the time of day ('gold' | 'dawn' | 'dusk') for screenshots.
         timeOfDay(id: TimeOfDay) {
           if (SKIES[id]) self.applyTimeOfDay(id)
