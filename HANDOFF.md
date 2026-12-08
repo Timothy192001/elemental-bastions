@@ -2,7 +2,7 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Where I stopped (8 Dec 2026, cloud session):** MASTER_PLAN Phase 1 and steps 2.1-2.7 are done and pushed. **Next: step 2.8 (camera feel).** Notes: `lab.drive` and `lab.holder` in `tools/hand-lab/` move and lift the captain like the game; the scratchpad script approach (step `move.ts` inside the page with `import("/src/game/move.ts")`, or `fx.ts` for effects) works for any movement or effect check. Phase 1 Mac leftovers are in each step entry below. My render scripts are in the session scratchpad, not the repo. Tim: say **"continue the master plan"** to carry on.
+> **Where I stopped (8 Dec 2026, cloud session):** MASTER_PLAN Phase 1 and Phase 2 (steps 2.1-2.8) are done and pushed. **Next: Phase 3, step 3.1 (sky, sun and time of day; it has an ASK TIM choice: pick the recommended option and log it).** Notes: `lab.drive` and `lab.holder` in `tools/hand-lab/` move and lift the captain like the game; the scratchpad script approach (step `move.ts` inside the page with `import("/src/game/move.ts")`, or `fx.ts` for effects) works for any movement or effect check. Phase 1 Mac leftovers are in each step entry below. My render scripts are in the session scratchpad, not the repo. Tim: say **"continue the master plan"** to carry on.
 
 ## Current live state
 
@@ -15,6 +15,19 @@ This repo is a clean baseline of the source that is live on Netlify, plus the ne
 The game today is still “break the three rival cores.” The work from here is to grow it toward a Battlefront (2004)-style single-player game **on one map**.
 
 ## Progress log (newest first)
+
+- **2026-12-08 — Master plan 2.8: camera feel.** Pictures: `docs/master-plan/2.8-camera.jpg` (before on top, after below: standing, sprinting, flying, a foe 4 m ahead).
+  - **What changed, in plain words:**
+    - **Follows like a film camera:** the camera trails the player a little more softly (it used to snap after you almost at once).
+    - **Pulls back for speed:** at a sprint it eases back and the view widens a touch (6.7 m behind → 7.9 m, view 58° → 61°); in flight it pulls further back (6.8 m → 9.2 m, view 64°). It eases in and out over about a second, never a jump.
+    - **Over the shoulder:** unchanged (0.72 m to the right), now one tuning value.
+    - **Fights:** when a foe is within 8 m and not behind the camera, the aim slides about a third of the way toward it (at most 2.2 m) and the camera backs off slightly, so you see both of you. It never turns the camera for you.
+    - **Shake only on big hits:** any knock smaller than a heavy hit no longer shakes the screen (light hits, blocked hits, casting, small landings). Getting hurt, heavy hits, buildings and cores falling, slams and big landings still shake.
+    - **Reduce motion (new setting):** shake is cut to 30%, the view never widens, and the opening fly-in is skipped. It starts switched on if the phone or computer is set to reduce motion.
+    - **Never in the ground or walls:** besides the old pull-in in front of walls and trees, the camera now keeps 0.7 m above the ground under and around it, raises itself so the line from it to the player clears any hill in between, and is pushed out of a wall or trunk if its lag would carry it through one.
+  - **Numbers:** game sim 147 ms per 10 s (earlier 122-170); no errors; tests, typecheck and build green. New tests: `camera.test.ts` (no zoom standing or jogging, zoom at a sprint and more in flight, eases in, Reduce motion keeps the view fixed, framing, clears a hill, shake only for big hits).
+  - **How:** new pure `src/game/camera.ts` (`CAMERA` tuning, `stepCamFeel`, `cameraFloor`, `shakes`); `game.ts` `updateCamera` / `desiredCamera` use it; `feel.ts` `addTrauma` ignores knocks under `CAMERA.shakeMin` and reads `reduceMotion` from settings; `settings.ts` has `reduceMotion`. Test hooks: `snapshot().camera` (distance, view angle, framing, height above ground) and `nearestFoe()`.
+  - **Check on the Mac:** sprint, fly, and fight a bot. If the lag feels floaty, raise `CAMERA.lag` (was 14, now 9). If the fight framing pulls the view around too much, lower `CAMERA.frameShare`. Trees' leafy tops and bushes are not solid to the camera (only trunks are), so in a thicket they can still block the view.
 
 - **2026-12-08 — Master plan 2.7: element flight (bend-flight).** Pictures: `docs/master-plan/2.7-element-flight.jpg` (for each element a "before" row and an "after" row: four frames flying sideways past the camera, then four after letting go of Jump).
   - **What changed, in plain words:**

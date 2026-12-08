@@ -11,6 +11,8 @@ export interface Settings {
   vibration: boolean
   shakeIntensity: number
   damageNumbers: boolean
+  // Less camera motion: weaker shake, no field-of-view changes, no intro fly-in. Starts from the device setting.
+  reduceMotion: boolean
 }
 
 const STORAGE_KEY = 'eb_settings'
@@ -26,6 +28,15 @@ const DEFAULTS: Settings = {
   vibration: true,
   shakeIntensity: 1,
   damageNumbers: true,
+  reduceMotion: deviceReducesMotion(),
+}
+
+function deviceReducesMotion(): boolean {
+  try {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  } catch {
+    return false
+  }
 }
 
 const listeners = new Set<(settings: Settings) => void>()
@@ -74,6 +85,7 @@ function readSettings(): Settings {
       shakeIntensity: boundedNumber(values.shakeIntensity, 0, 1, DEFAULTS.shakeIntensity),
       damageNumbers:
         typeof values.damageNumbers === 'boolean' ? values.damageNumbers : DEFAULTS.damageNumbers,
+      reduceMotion: typeof values.reduceMotion === 'boolean' ? values.reduceMotion : DEFAULTS.reduceMotion,
     }
   } catch {
     return copySettings(DEFAULTS)
@@ -354,7 +366,7 @@ function makeSlider(
   return wrapper
 }
 
-function makeToggle(key: 'invertY' | 'showFps' | 'screenShake' | 'vibration' | 'damageNumbers', labelText: string): HTMLElement {
+function makeToggle(key: 'invertY' | 'showFps' | 'screenShake' | 'vibration' | 'damageNumbers' | 'reduceMotion', labelText: string): HTMLElement {
   const wrapper = document.createElement('label')
   wrapper.className = 'ebs-setting ebs-toggle'
   const label = document.createElement('span')
@@ -457,7 +469,8 @@ export function openSettings(opts: { accent: string; onClose?: () => void }): vo
   const buzz = makeToggle('vibration', 'Vibration')
   const shakeAmount = makeSlider('shakeIntensity', 'Shake intensity', 0, 1, 0.05, (value) => `${Math.round(value * 100)}%`)
   const numbers = makeToggle('damageNumbers', 'Damage numbers')
-  fields.append(sensitivity, music, sfx, shakeAmount, invert, fps, shake, buzz, numbers)
+  const calm = makeToggle('reduceMotion', 'Reduce motion')
+  fields.append(sensitivity, music, sfx, shakeAmount, invert, fps, shake, buzz, numbers, calm)
 
   const quality = document.createElement('div')
   quality.className = 'ebs-quality'

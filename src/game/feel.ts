@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { shakes } from './camera.ts'
 
 const TRAUMA_DECAY_PER_SEC = 1.5
 const MAX_TRAUMA = 1.0
@@ -44,6 +45,8 @@ export class GameFeel {
   public shakeEnabled = true
   public vibrationEnabled = true
   public intensity = 1.0
+  // Reduce Motion (settings): shake is scaled down.
+  public reduceMotion = prefersReducedMotion()
 
   private trauma = 0
   private hitStopRemaining = 0
@@ -59,7 +62,8 @@ export class GameFeel {
   }
 
   public addTrauma(amount: number): void {
-    if (!Number.isFinite(amount) || amount <= 0) return
+    // camera shake is only for big hits (MASTER_PLAN 2.8): small knocks do not shake at all
+    if (!Number.isFinite(amount) || !shakes(amount)) return
     this.trauma = Math.min(MAX_TRAUMA, this.trauma + amount)
   }
 
@@ -135,7 +139,7 @@ export class GameFeel {
     if (safeDt > 0) this.noiseCursor += safeDt * (11.5 + this.trauma * 10.0)
     if (!this.shakeEnabled || this.trauma <= 0) return
 
-    const motionScale = prefersReducedMotion() ? REDUCED_MOTION_SHAKE_SCALE : 1.0
+    const motionScale = this.reduceMotion ? REDUCED_MOTION_SHAKE_SCALE : 1.0
     const shakeAmount = this.trauma * this.trauma * clamp01(this.intensity) * motionScale
     if (shakeAmount <= 0.00001) return
 

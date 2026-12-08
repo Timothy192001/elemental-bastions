@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict'
+import { CAMERA, cameraFloor, frames, makeCamFeel, shakes, stepCamFeel, type CamInput } from './camera.ts'
+
+const base: CamInput = { speed: 0, flying: false, foeX: null, foeZ: null, fwdX: 0, fwdZ: 1, reduceMotion: false }
+const run = (it: CamInput, seconds: number) => {
+  const st = makeCamFeel()
+  for (let t = 0; t < seconds; t += 1 / 60) stepCamFeel(st, 1 / 60, it)
+  return st
+}
+
+// standing still: no zoom, base field of view
+{
+  const st = run(base, 3)
+  assert.ok(Math.abs(st.zoom) < 1e-6)
+  assert.ok(Math.abs(st.fov - CAMERA.fov) < 1e-6)
+}
+// a jog does not zoom; a sprint zooms out a little and widens; flight zooms out more
+{
+  assert.ok(run({ ...base, speed: 5 }, 3).zoom < 1e-6)
+  const sprint = run({ ...base, speed: 9 }, 4)
+  assert.ok(sprint.zoom > CAMERA.sprintZoom * 0.95 && sprint.zoom <= CAMERA.sprintZoom + 1e-9)
+  assert.ok(sprint.fov > CAMERA.fov + 2)
+  const fly = run({ ...base, speed: 9, flying: true }, 4)
+  assert.ok(fly.zoom > sprint.zoom + 1)
+  assert.ok(fly.fov > sprint.fov)
+}
+// the zoom eases in: well under half of it after 0.1 s (no snap)
+{
+  const st = run({ ...base, flying: true }, 0.1)
+  assert.ok(st.zoom > 0 && st.zoom < CAMERA.flyZoom * 0.4)
+}
+// Reduce Motion: the field of view never changes, the zoom still does
+{
+  const st = run({ ...base, speed: 9, flying: true, reduceMotion: true }, 4)
+  assert.ok(Math.abs(st.fov - CAMERA.fov) < 1e-6)
+  assert.ok(st.zoom > 1)
+}
+// fights: a foe 4 m ahead is framed (aim shifts toward it, camera backs off); one behind is not
+{
+  assert.ok(frames(0, 4, 0, 1))
+  assert.ok(!frames(0, -4, 0, 1))
+  assert.ok(!frames(0, CAMERA.frameRange + 1, 0, 1))
+  const st = run({ ...base, foeX: 0, foeZ: 4 }, 3)
+  assert.ok(st.frameW > 0.99)
+  assert.ok(Math.abs(st.shiftZ - 4 * CAMERA.frameShare) < 1e-9 && Math.abs(st.shiftX) < 1e-9)
+  assert.ok(st.zoom > 0.5)
+  // the shift is capped for a far foe
+  const far = run({ ...base, foeX: 7.5, foeZ: 0, fwdX: 1, fwdZ: 0 }, 3)
+  assert.ok(Math.hypot(far.shiftX, far.shiftZ) <= CAMERA.frameMaxShift + 1e-9)
+  // when the foe goes, the framing eases out without the aim jumping
+  const after = { ...st }
+  stepCamFeel(after, 1 / 60, base)
+  assert.ok(after.frameW < st.frameW && after.frameW > 0.9)
+  assert.equal(after.shiftZ, st.shiftZ)
+}
+// ground: flat ground keeps the camera groundClear above it; a hill between player and camera raises it
+{
+  const flat = () => 0
+  assert.ok(Math.abs(cameraFloor(0, 1.25, 0, 0, -5, flat) - CAMERA.groundClear) < 1e-9)
+  const hill = (x: number, z: number) => (z < -2 && z > -4 ? 3 : 0) + x * 0
+  const f = cameraFloor(0, 1.25, 0, 0, -5, hill)
+  assert.ok(f > 3, `camera must clear the hill, got ${f}`)
+  // the line at the hill (t = 0.55, z = -2.75) clears it
+  assert.ok(1.25 + (f - 1.25) * 0.55 >= 3 + CAMERA.lineClear - 1e-9)
+}
+// shake only for big hits
+{
+  assert.ok(!shakes(0.12))
+  assert.ok(!shakes(0.2))
+  assert.ok(shakes(0.45))
+}
+console.log('camera tests passed')

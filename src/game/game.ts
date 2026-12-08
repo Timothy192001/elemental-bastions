@@ -68,6 +68,7 @@ import {
 } from './move.ts'
 import { makeMotion, type MotionPose } from './rig.ts'
 import { makeCaptainState } from './captain.ts'
+import { CAMERA, cameraFloor, makeCamFeel, stepCamFeel } from './camera.ts'
 import { LAGOON, heightAt } from './terrain.ts'
 import {
   BENDS,
@@ -417,6 +418,7 @@ export class Game {
   private camDist = 6.7
   // Closest the camera may zoom (the camClose test hook lowers it for close-up screenshots).
   private camMin = 5.2
+  private camFeel = makeCamFeel()
   private camPos = new THREE.Vector3(40, 50, 40)
   private desiredPos = new THREE.Vector3()
   private lookTarget = new THREE.Vector3()
@@ -886,6 +888,9 @@ export class Game {
     this.camYaw = player.yaw
     document.body.dataset.state = 'play'
     this.fillCircles()
+    this.camFeel = makeCamFeel()
+    this.camera.fov = CAMERA.fov
+    this.camera.updateProjectionMatrix()
     this.snapCamera()
     const accent = hexCss(ELEMENTS[this.element].accent)
     setSettingsAccent(accent)
@@ -3096,11 +3101,36 @@ export class Game {
       this.camPitch = clamp(this.camPitch - look.dy * 0.0022, 0.22, 1.05)
       this.camDist = clamp(this.camDist + look.wheel * 0.006, this.camMin, 12.5)
     }
+    // Camera feel (2.8): ease back at a sprint and in flight, frame a nearby foe in a fight.
+    const p = this.player()
+    const fwdX = Math.sin(this.camYaw)
+    const fwdZ = Math.cos(this.camYaw)
+    const foe = p && p.alive ? this.nearestFighterNear(p.faction, p.x, p.z, CAMERA.frameRange) : null
+    stepCamFeel(this.camFeel, dt, {
+      speed: p && p.alive ? Math.hypot(p.mv.vx, p.mv.vz) : 0,
+      flying: !!p?.mv.flying,
+      foeX: foe && p ? foe.x - p.x : null,
+      foeZ: foe && p ? foe.z - p.z : null,
+      fwdX,
+      fwdZ,
+      reduceMotion: this.reduceMotion,
+    })
+    if (Math.abs(this.camera.fov - this.camFeel.fov) > 0.01) {
+      this.camera.fov = this.camFeel.fov
+      this.camera.updateProjectionMatrix()
+    }
     const dest = this.desiredCamera()
-    const k = 1 - Math.exp(-14 * Math.max(0.001, dt))
-    this.camPos.lerp(dest.pos, k)
+    // a small lag behind the player, like a camera operator following
+    this.camPos.lerp(dest.pos, 1 - Math.exp(-CAMERA.lag * Math.max(0.001, dt)))
+    // ... but never into a wall, a tree or the ground on the way (no lag on these)
+    const blockers = this.circles.length ? this.circles : this.world.colliders
+    const out = resolveCircle(this.camPos.x, this.camPos.z, 0.35, blockers, 1e6)
+    this.camPos.x = out.x
+    this.camPos.z = out.z
+    const aim = dest.look
+    this.camPos.y = Math.max(this.camPos.y, cameraFloor(aim.x, aim.y, aim.z, this.camPos.x, this.camPos.z, heightAt))
     this.camera.position.copy(this.camPos)
-    this.camera.lookAt(dest.look)
+    this.camera.lookAt(aim)
   }
 
   private desiredCamera(): { pos: THREE.Vector3; look: THREE.Vector3 } {
@@ -3113,19 +3143,23 @@ export class Game {
     const py = (p ? heightAt(p.x, p.z) : 0) + (ly < 1.5 ? ly * 0.5 : 0.75 + (ly - 1.5))
     const yaw = this.camYaw
     const pitch = this.camPitch
-    const dist = this.camDist
+    const dist = this.camDist + this.camFeel.zoom
     const horiz = Math.cos(pitch) * dist
-    let cx = px - Math.sin(yaw) * horiz + Math.cos(yaw) * 0.72
-    let cz = pz - Math.cos(yaw) * horiz - Math.sin(yaw) * 0.72
+    // over the right shoulder
+    let cx = px - Math.sin(yaw) * horiz + Math.cos(yaw) * CAMERA.shoulder
+    let cz = pz - Math.cos(yaw) * horiz - Math.sin(yaw) * CAMERA.shoulder
     const blockers = this.circles.length ? this.circles : this.world.colliders
     const pulled = cameraPull(px, pz, cx, cz, blockers)
     const full = Math.hypot(cx - px, cz - pz) || 1
     const scale = Math.max(2.1, Math.min(full, pulled)) / full
     cx = px + (cx - px) * scale
     cz = pz + (cz - pz) * scale
-    // Keep the camera above the hills behind the player.
-    this.desiredPos.set(cx, Math.max(heightAt(cx, cz) + 0.9, py + Math.max(0.85, 1.45 + Math.sin(pitch) * dist * scale)), cz)
-    this.lookTarget.set(px + Math.sin(yaw) * 0.8, py + 1.25, pz + Math.cos(yaw) * 0.8)
+    // aim a little ahead of the player, and part of the way toward a foe in a fight
+    const fw = this.camFeel.frameW
+    this.lookTarget.set(px + Math.sin(yaw) * 0.8 + this.camFeel.shiftX * fw, py + 1.25, pz + Math.cos(yaw) * 0.8 + this.camFeel.shiftZ * fw)
+    // Keep the camera above the hills behind the player and the line of sight clear of them.
+    const floor = cameraFloor(this.lookTarget.x, this.lookTarget.y, this.lookTarget.z, cx, cz, heightAt)
+    this.desiredPos.set(cx, Math.max(floor, py + Math.max(0.85, 1.45 + Math.sin(pitch) * dist * scale)), cz)
     return { pos: this.desiredPos, look: this.lookTarget }
   }
 
@@ -3418,6 +3452,8 @@ export class Game {
     this.feel.shakeEnabled = s.screenShake
     this.feel.vibrationEnabled = s.vibration
     this.feel.intensity = s.shakeIntensity
+    this.feel.reduceMotion = s.reduceMotion
+    this.reduceMotion = s.reduceMotion
     this.combat.setEnabled(s.damageNumbers)
     this.syncFpsHud(s.showFps)
   }
@@ -3527,6 +3563,12 @@ export class Game {
           self.camMin = Math.min(5.2, dist)
           self.camDist = dist
           if (typeof pitch === 'number') self.camPitch = pitch
+        },
+        // Test hook: the nearest living foe of the player (for camera framing checks).
+        nearestFoe() {
+          const p = self.player()
+          const f = p ? self.nearestFighterNear(p.faction, p.x, p.z, 400) : null
+          return f ? { x: f.x, z: f.z } : null
         },
         botInfo() {
           const bots = self.fighters.filter((f) => f.alive && f.role !== 'player')
@@ -3689,6 +3731,12 @@ export class Game {
           const player = self.player()
           return {
             state: self.phase,
+            camera: {
+              dist: player ? +Math.hypot(self.camera.position.x - player.x, self.camera.position.z - player.z).toFixed(2) : 0,
+              fov: +self.camera.fov.toFixed(1),
+              frame: +self.camFeel.frameW.toFixed(2),
+              aboveGround: +(self.camera.position.y - heightAt(self.camera.position.x, self.camera.position.z)).toFixed(2),
+            },
             element: self.element,
             mode: self.mode.id,
             setup: { ...self.setup },

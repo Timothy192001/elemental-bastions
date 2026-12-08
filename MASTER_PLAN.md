@@ -115,7 +115,7 @@ Feel: grounded karate — low centre of weight, hips drive every move, feet grip
 - [x] **2.7 Element flight (bend-flight)** (done 8 Dec 2026: the body leans into each flight, robes and hair stream back, falling embers and heat shimmer, grass wave and leaves, drops and splashes, crumbling pebbles; props grow in at take-off and fade, sink or fall away at the drop-out.)
   > Make flight look and feel like Avatar bending. **Fire:** jet propulsion from the palms and feet, a roaring flame core, heat haze, embers falling below, and the body tilting forward into the thrust. **Air:** a glider pose with arms wide and robes streaming; the grass below parts in a moving wave and leaves are carried in the wake. **Water:** standing on a spinning water spout, spray around the column, droplets falling and rain-like splashes on the ground below. **Earth:** launched by a stone pillar bursting up, then surfing a floating rock slab with pebbles crumbling off its underside and a dust trail. Add bank turns, a smooth takeoff and a smooth drop-out. Keep the flight meter rules in `move.ts`.
 
-- [ ] **2.8 Camera feel**
+- [x] **2.8 Camera feel** (done 8 Dec 2026: softer lag, eases back and widens at a sprint and in flight, over-the-shoulder, frames a foe within 8 m, shake only on big hits, a Reduce motion setting, the camera and its line of sight kept clear of hills, walls and trees.)
   > A third-person camera that frames the action like a film: a small lag behind the player, slight zoom-out at sprint and in flight, a gentle shoulder offset, a shake only on big hits (scaled down when Reduce Motion is on), and auto-framing of the target in fights. Never clip into terrain or walls.
 
 ---
