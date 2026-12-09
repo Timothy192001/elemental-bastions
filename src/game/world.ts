@@ -2,6 +2,8 @@ import * as THREE from 'three'
 import {
   ELEMENTS,
   FIELD_LIMIT,
+  inLand,
+  landIndex,
   LAYOUTS,
   ORDER,
   ROAD_LIST,
@@ -55,6 +57,21 @@ export interface World {
   heat: { x: number; y: number; z: number; r: number }[]
   /** Plant and leaf counts for the quality tier (MASTER_PLAN 3.3). */
   setPlantDetail(tier: ConcreteTier): void
+  /** Take everything this world added out of the scene and free its GPU memory (a map switch, MASTER_PLAN 8.7). */
+  dispose(): void
+}
+
+/** Free a removed object's geometries, materials and their textures (three.js uploads them again if reused). */
+function freeObject(root: THREE.Object3D): void {
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh
+    mesh.geometry?.dispose()
+    const mats = mesh.material ? (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) : []
+    for (const m of mats) {
+      for (const v of Object.values(m)) if (v instanceof THREE.Texture) v.dispose()
+      m.dispose()
+    }
+  })
 }
 
 // Hazards and the lagoon now live in terrain.ts (the ground lies flat under them).
@@ -496,7 +513,7 @@ function paintGround(): THREE.CanvasTexture {
           pr += (r2 - pr) * k
           pg += (g2 - pg) * k
           pb += (b2 - pb) * k
-          const quad = (x < 0 ? 0 : 1) + (z < 0 ? 0 : 2)
+          const quad = landIndex(x, z)
           const ring = 1 - smooth(0.2, 0.6, Math.abs(cd - 8.8))
           if (ring > 0) mixTo(accents[quad][0], accents[quad][1], accents[quad][2], ring * 0.85)
           const thin = 1 - smooth(0.08, 0.22, Math.abs(cd - 6.2))
@@ -1184,7 +1201,7 @@ export function buildWorld(scene: THREE.Scene): World {
   const trunks: Prop[] = []
   const crowns: Prop[] = []
   scatter(
-    (x, z) => x < -8 && z < -8,
+    (x, z) => inLand('earth', x, z, 8),
     16,
     (x, z, n) => {
       const s = 0.7 + n * 1.1
@@ -1203,7 +1220,7 @@ export function buildWorld(scene: THREE.Scene): World {
 
   const shards: Prop[] = []
   scatter(
-    (x, z) => x > 8 && z < -8,
+    (x, z) => inLand('fire', x, z, 8),
     12,
     (x, z, n) => {
       const r = 0.45 + n * 0.5
@@ -1227,7 +1244,7 @@ export function buildWorld(scene: THREE.Scene): World {
   }
 
   scatter(
-    (x, z) => x < -8 && z > 8,
+    (x, z) => inLand('air', x, z, 8),
     8,
     (x, z, n) => {
       const r = 0.35 + n * 0.4
@@ -1238,7 +1255,7 @@ export function buildWorld(scene: THREE.Scene): World {
 
   const iceProps: Prop[] = []
   scatter(
-    (x, z) => x > 8 && z > 8,
+    (x, z) => inLand('water', x, z, 8),
     12,
     (x, z, n) => {
       const r = 0.28 + n * 0.35
@@ -1279,7 +1296,16 @@ export function buildWorld(scene: THREE.Scene): World {
     }
   }
 
+  const added = scene.children.filter((c) => !before.has(c))
+
   return {
+    dispose() {
+      for (const o of added) {
+        scene.remove(o)
+        freeObject(o)
+      }
+      added.length = 0
+    },
     colliders,
     hazards: HAZARDS,
     cores,

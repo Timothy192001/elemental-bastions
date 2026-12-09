@@ -7,6 +7,7 @@ import { normalizeClass, type ClassId } from './classes.ts'
 import { BASE_POS, CAP, ELEMENTS, ORDER, RIVAL, STAT, type ElementId } from './elements.ts'
 import type { MatchPhase } from './sim.ts'
 import { normalizeWeather, type WeatherSetting } from './weather.ts'
+import { normalizeMap } from './map-defs.ts'
 import { normalizeDifficulty, type Difficulty } from './bot-skill.ts'
 
 export type ModeId = 'siege' | 'conquest'
@@ -146,6 +147,8 @@ export interface MatchSetup {
   fighterClass?: ClassId
   /** Army size (step 3): fighters per side, or 'standard' (5 soldiers per bastion); missing means standard. */
   army?: ArmySize
+  /** The map (MASTER_PLAN 8.7, map-defs.ts id); missing or unknown means the first map. */
+  map?: string
 }
 
 // ---- Army size (step 3 of Tim's list: how many fighters per team) ------------------------------
@@ -251,7 +254,7 @@ export function normalizeSetup(raw: unknown, player: ElementId): MatchSetup {
   const teams = mode.teams.includes(r.teams as TeamSetup) ? (r.teams as TeamSetup) : mode.teams[0]
   const near = neighbours(player)
   const ally = near.includes(r.ally as ElementId) ? (r.ally as ElementId) : near[0]
-  return { mode: mode.id, teams, ally, weather: normalizeWeather(r.weather), difficulty: normalizeDifficulty(r.difficulty), fighterClass: normalizeClass(r.fighterClass), army: normalizeArmy(r.army, teams) }
+  return { mode: mode.id, teams, ally, weather: normalizeWeather(r.weather), difficulty: normalizeDifficulty(r.difficulty), fighterClass: normalizeClass(r.fighterClass), army: normalizeArmy(r.army, teams), map: normalizeMap(r.map) }
 }
 
 /** Team number per bastion. Bastions with the same number are allies. The player's team is 0. */

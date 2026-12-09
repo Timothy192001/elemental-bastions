@@ -26,7 +26,7 @@ import { AIR, bladeFx as airBladeFx, hitLift, pressesAlong, streakStrength } fro
 import { AirVisuals, airShotLook } from './air-visuals.ts'
 import { HurtOverlay } from './hurt-overlay.ts'
 import { arcAngle, hitWeight, hurtTier, staggerTime, staggers } from './hurt.ts'
-import { BOT_TECH, TECH, botTechWait, botTechnique, nextMoveSlot, techFor, type MoveSlot, type TechId } from './techniques.ts'
+import { BOT_TECH, TECH, botTechWait, botTechnique, nextMoveSlot, prevMoveSlot, techFor, type MoveSlot, type TechId } from './techniques.ts'
 import { TechniqueRunner, type TechUnit } from './techniques-run.ts'
 import { REACT, downTilt, downTime, finishBlend, flinch, finishScale, hitSide, knocksDown, type HitSide } from './react.ts'
 import {
@@ -179,6 +179,7 @@ import {
   strikeFor,
   type Circle,
 } from './sim.ts'
+import { DEFAULT_MAP, currentMap, mapList, registerMap, useMap, type MapDef } from './maps.ts'
 import { buildWorld, createTower, createWall, type CoreNodes, type World } from './world.ts'
 import { CITY, doorBetween, doorOpen, gateSpot, routeTo, type CitySpot } from './base-plan.ts'
 import { createGate } from './cities.ts'
@@ -596,10 +597,10 @@ export class Game {
   private pulses: Pulse[] = []
   private circles: Circle[] = []
   /** the cities on the map, for routing through their gates, and each gate's shut circles (world frame) */
-  private citySpots: CitySpot[] = ORDER.map((id) => ({ x: LAYOUTS[id].x, z: LAYOUTS[id].z, yaw: LAYOUTS[id].yaw }))
-  private gateShut = Object.fromEntries(
-    ORDER.map((id) => [id, gateSpot(LAYOUTS[id].yaw).shut.map((c) => ({ x: LAYOUTS[id].x + c.x, z: LAYOUTS[id].z + c.z, r: c.r }))]),
-  ) as Record<ElementId, Circle[]>
+  private citySpots: CitySpot[] = citySpotsNow()
+  /** worlds built after the first (map switches), for the test hook */
+  private mapsBuilt = 0
+  private gateShut = gateShutNow()
   private phase: Phase = 'menu'
   private element: ElementId = 'earth'
   /** The mode being played (modes.ts). */
@@ -680,6 +681,22 @@ export class Game {
   private hemi!: THREE.HemisphereLight
   private ambient!: THREE.AmbientLight
   /** Weather (3.7): rain, splashes, wet materials, stronger gusts and a grey sky. */
+  /**
+   * Switch to a map (MASTER_PLAN 8.7): point the rules at it (maps.ts `useMap`), take the old drawn world
+   * out and build the new one. Nothing happens when it is the map already standing, so a match on the
+   * same map starts as fast as before. Call before the match's structures and fighters are placed.
+   */
+  private loadMap(id: string): void {
+    if (!useMap(id)) return
+    this.world.dispose()
+    this.world = buildWorld(this.scene)
+    this.world.setPlantDetail(this.perf.tier)
+    this.citySpots = citySpotsNow()
+    this.gateShut = gateShutNow()
+    this.marks.clear()
+    this.mapsBuilt++
+  }
+
   private setWeather(w: Weather): void {
     this.weather = w
     this.wfx.setWeather(w)
@@ -698,8 +715,10 @@ export class Game {
     primary: false,
     art: false,
     swap: false,
+    swapBack: false,
     jump: false,
     dodge: false,
+    dodgeSide: 0,
     dash: false,
   }
   private moveIntent: MoveIntent = { wantX: 0, wantZ: 0, jump: false, dodge: false, faceX: 0, faceZ: 1 }
@@ -1320,6 +1339,8 @@ export class Game {
     this.element = id
     this.setup = normalizeSetup(setup, id)
     saveMatchSetup(this.setup)
+    // the map (MASTER_PLAN 8.7): rebuilt only when it differs from the one standing
+    this.loadMap(this.setup.map ?? DEFAULT_MAP)
     // army size (step 3): soldiers per bastion from the side's size; the mode's numbers scale with it
     const baseMode = getMode(this.setup.mode)
     this.armyCap = armyCaps(baseMode, this.setup, id)
@@ -1748,6 +1769,7 @@ export class Game {
   private updateSim(dt: number, raw: number): void {
     if (this.phase === 'play') {
       if (this.edge.swap) this.swapSlot()
+      if (this.edge.swapBack) this.swapSlot(true)
       if (this.edge.art) {
         if (this.slot === 'sig') this.startSignature()
         else if (this.slot === 'art') this.castArt()
@@ -1893,6 +1915,11 @@ export class Game {
         it.wantZ = (fz * forward + rz * strafe) * speed
         it.jump = this.edge.jump && !stunned
         it.dodge = this.edge.dodge && !stunned
+        // Simple phone controls: a dodge swiped left / right on Jump goes to that side of the screen.
+        if (it.dodge && this.edge.dodgeSide !== 0) {
+          it.wantX = rx * this.edge.dodgeSide * Math.max(speed, 1)
+          it.wantZ = rz * this.edge.dodgeSide * Math.max(speed, 1)
+        }
         it.dodgeHeld = this.input.dodgeHeld
         // Hold Jump in the air to bend-fly (each element its own way, move.ts FLIGHT).
         it.jumpHeld = this.input.jumpHeld && !stunned
@@ -1911,6 +1938,7 @@ export class Game {
         // Edges are one press each; the sim can tick more than once per frame.
         this.edge.jump = false
         this.edge.dodge = false
+        this.edge.dodgeSide = 0
         this.edge.dash = false
         this.stepPlayerMove(f, dt)
         const slid = slideVelocity(f.x, f.z, f.mv.vx + f.kx, f.mv.vz + f.kz, f.radius, this.nearCircles(f.x, f.z))
@@ -2178,8 +2206,10 @@ export class Game {
     this.edge.primary = this.input.primaryEdge
     this.edge.art = this.input.abilityEdge
     this.edge.swap = this.input.swapEdge
+    this.edge.swapBack = this.input.swapBackEdge
     this.edge.jump = this.input.jumpEdge
     this.edge.dodge = this.input.dodgeEdge
+    this.edge.dodgeSide = this.input.dodgeSide
     this.edge.dash = this.input.dashEdge
     this.input.clearEdges()
   }
@@ -5372,8 +5402,8 @@ export class Game {
   // ---------------- Signature moves (MASTER_PLAN 7.1) ----------------
 
   /** Swap: the Art button steps through the Art, the signature move and the two techniques (8.5). */
-  private swapSlot(): void {
-    this.slot = nextMoveSlot(this.slot)
+  private swapSlot(back = false): void {
+    this.slot = back ? prevMoveSlot(this.slot) : nextMoveSlot(this.slot)
     this.flameOn = false
     const btn = el('btn-art')
     btn.textContent = this.slotButton()
@@ -6685,6 +6715,9 @@ export class Game {
   private applySettings(s: Settings): void {
     this.input.lookSensitivity = s.lookSensitivity
     this.input.invertY = s.invertY
+    if (this.input.simple !== s.simpleControls) this.input.dropGestures()
+    this.input.simple = s.simpleControls
+    document.body.classList.toggle('eb-simple', s.simpleControls)
     this.audio.setLevels(s)
     this.music.setVolume(s.musicVolume)
     this.music.setMuted(this.audio.muted)
@@ -6894,6 +6927,14 @@ export class Game {
             action: p?.figure.anim?.animator.actionKey ?? '',
             particles: self.fx.live + self.smokeFx.live,
           }
+        },
+        /** MASTER_PLAN 8.7: the map being played, every map's id, and how many worlds were rebuilt. */
+        mapInfo() {
+          return { map: currentMap().id, maps: mapList().map((m) => m.id), built: self.mapsBuilt, scene: self.scene.children.length, colliders: self.world.colliders.length }
+        },
+        /** Add (or replace) a map from plain data, for trying a new map before it is in map-defs.ts. */
+        addMap(def: MapDef) {
+          registerMap(def)
         },
         sigInfo() {
           return {
@@ -7344,6 +7385,18 @@ function loadMatchSetup(): unknown {
   } catch {
     return null
   }
+}
+
+/** The cities on the map being played, for routing through their gates. */
+function citySpotsNow(): CitySpot[] {
+  return ORDER.map((id) => ({ x: LAYOUTS[id].x, z: LAYOUTS[id].z, yaw: LAYOUTS[id].yaw }))
+}
+
+/** Each city gate's shut circles (world frame) on the map being played. */
+function gateShutNow(): Record<ElementId, Circle[]> {
+  return Object.fromEntries(
+    ORDER.map((id) => [id, gateSpot(LAYOUTS[id].yaw).shut.map((c) => ({ x: LAYOUTS[id].x + c.x, z: LAYOUTS[id].z + c.z, r: c.r }))]),
+  ) as Record<ElementId, Circle[]>
 }
 
 function saveMatchSetup(setup: MatchSetup): void {

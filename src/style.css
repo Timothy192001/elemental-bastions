@@ -353,6 +353,38 @@ h1 { font-size: 46px; line-height: 0.95; }
   font-size: 18px;
 }
 
+/* Simple phone controls (setting simpleControls, body.eb-simple; touch-gesture.ts): three buttons.
+   Punch as before; the element button swipes up / down to change move; Jump swipes left / right to
+   dodge, up to dash, down to block. The small arrows say so. */
+body.eb-simple #btn-block, body.eb-simple #btn-dodge, body.eb-simple #btn-dash, body.eb-simple #btn-swap { display: none; }
+body.eb-simple #pad {
+  grid-template-columns: repeat(2, 96px);
+  grid-template-areas:
+    ". art"
+    "jump attack";
+  gap: 12px;
+  width: auto;
+}
+body.eb-simple #pad button { position: relative; touch-action: none; }
+body.eb-simple #btn-attack, body.eb-simple #btn-jump { min-height: 88px; font-size: 19px; }
+body.eb-simple #btn-art { min-height: 68px; }
+body.eb-simple #btn-jump::before, body.eb-simple #btn-jump::after,
+body.eb-simple #btn-art::before, body.eb-simple #btn-art::after {
+  position: absolute;
+  left: 0;
+  right: 0;
+  font-family: var(--sans, sans-serif);
+  font-size: 9.5px;
+  line-height: 1;
+  letter-spacing: 0;
+  color: rgba(243, 230, 200, 0.72);
+  pointer-events: none;
+}
+body.eb-simple #btn-jump::before { content: '\25B4  Dash'; top: 6px; }
+body.eb-simple #btn-jump::after { content: '\25C2  Dodge \25B8   \25BE  Block'; bottom: 6px; white-space: pre; }
+body.eb-simple #btn-art::before { content: '\25B4'; top: 4px; }
+body.eb-simple #btn-art::after { content: '\25BE'; bottom: 4px; }
+
 #end {
   --accent: var(--gold);
   position: fixed;

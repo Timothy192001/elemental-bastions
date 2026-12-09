@@ -1,3 +1,4 @@
+import { GESTURE, elementAct, jumpAct, readGesture, type Gesture } from './touch-gesture.ts'
 import { BUTTON, PAD, actionDown, actionPressed, deadzone, isDown, lookCurve, navDir, navPick, navRepeat, type NavDir } from './gamepad.ts'
 
 /** What the controller drives right now: the fight, or menus and dialogs. */
@@ -16,6 +17,12 @@ export class Input {
   private abilityHold = false
   /** Swap (R, the Swap button): step the Art button through the Art, the signature move and the two techniques. */
   swapEdge = false
+  /** Simple phone controls: swipe down on the element button steps back to the previous move. */
+  swapBackEdge = false
+  /** Simple phone controls: a dodge swiped on the Jump button goes to this screen side (-1 left, 1 right, 0 = by the stick). */
+  dodgeSide = 0
+  /** Simple phone controls (setting): Punch, the element button and Jump; the rest are swipes (touch-gesture.ts). */
+  simple = false
   /** Jump and dodge presses (one tick each). */
   jumpEdge = false
   dodgeEdge = false
@@ -101,6 +108,7 @@ export class Input {
       this.attackHold = down
     })
     this.bindHold('btn-art', (down) => {
+      if (this.simple) return
       if (down) this.abilityEdge = true
       this.abilityHold = down
     })
@@ -112,6 +120,7 @@ export class Input {
       this.blockHold = down
     })
     this.bindHold('btn-jump', (down) => {
+      if (this.simple) return
       if (down) this.jumpEdge = true
       this.jumpHold = down
     })
@@ -122,6 +131,90 @@ export class Input {
     this.bindHold('btn-dash', (down) => {
       if (down) this.dashEdge = true
     })
+    // Simple phone controls: the element button and Jump read taps, holds and swipes.
+    this.bindGesture('btn-art', (g, down) => {
+      const act = elementAct(g)
+      if (act === 'fire') {
+        if (down) this.abilityEdge = true
+        this.abilityHold = down
+      } else if (act === 'next' && down) this.swapEdge = true
+      else if (act === 'prev' && down) this.swapBackEdge = true
+    })
+    this.bindGesture('btn-jump', (g, down) => {
+      const act = jumpAct(g)
+      if (act === 'jump') {
+        if (down) this.jumpEdge = true
+        this.jumpHold = down
+      } else if (act === 'dodgeLeft' || act === 'dodgeRight') {
+        if (down) {
+          this.dodgeEdge = true
+          this.dodgeSide = act === 'dodgeLeft' ? -1 : 1
+        }
+        this.dodgeHold = down
+      } else if (act === 'dash') {
+        if (down) this.dashEdge = true
+      } else if (act === 'block') this.blockHold = down
+    })
+  }
+
+  /** Presses being read as gestures (simple controls), by button id. */
+  private gestures = new Map<string, { pointer: number; x0: number; y0: number; t0: number; g: Gesture; fn: (g: Gesture, down: boolean) => void }>()
+
+  /**
+   * Simple controls: read a press on a button as a tap, hold or swipe (touch-gesture.ts). fn(g, true) once
+   * the press is decided, fn(g, false) when the finger lifts. A tap is decided on the lift, so it gets both
+   * calls at once; a still finger becomes a hold after GESTURE.hold (checked in sample()).
+   */
+  private bindGesture(id: string, fn: (g: Gesture, down: boolean) => void): void {
+    const el = document.getElementById(id)
+    if (!el) return
+    el.addEventListener('pointerdown', (e) => {
+      if (!this.simple || this.gestures.has(id)) return
+      e.preventDefault()
+      try {
+        el.setPointerCapture(e.pointerId)
+      } catch {
+        // a synthetic pointer cannot always be captured; moves still arrive while it stays on the button
+      }
+      this.gestures.set(id, { pointer: e.pointerId, x0: e.clientX, y0: e.clientY, t0: performance.now(), g: 'wait', fn })
+    })
+    el.addEventListener('pointermove', (e) => {
+      const s = this.gestures.get(id)
+      if (!s || s.pointer !== e.pointerId || s.g !== 'wait') return
+      s.g = readGesture(e.clientX - s.x0, e.clientY - s.y0, (performance.now() - s.t0) / 1000, false)
+      if (s.g !== 'wait') fn(s.g, true)
+    })
+    const up = (e: PointerEvent) => {
+      const s = this.gestures.get(id)
+      if (!s || s.pointer !== e.pointerId) return
+      this.gestures.delete(id)
+      if (s.g === 'wait') {
+        s.g = e.type === 'pointercancel' ? 'hold' : readGesture(e.clientX - s.x0, e.clientY - s.y0, (performance.now() - s.t0) / 1000, true)
+        if (e.type === 'pointercancel') return
+        fn(s.g, true)
+      }
+      fn(s.g, false)
+    }
+    el.addEventListener('pointerup', up)
+    el.addEventListener('pointercancel', up)
+  }
+
+  /** A still finger held long enough becomes a hold. */
+  private stepGestures(): void {
+    if (this.gestures.size === 0) return
+    const now = performance.now()
+    for (const s of this.gestures.values()) {
+      if (s.g === 'wait' && (now - s.t0) / 1000 >= GESTURE.hold) {
+        s.g = 'hold'
+        s.fn('hold', true)
+      }
+    }
+  }
+
+  /** Let go of every gesture press (the setting was turned off, or the window lost focus). */
+  dropGestures(): void {
+    for (const s of this.gestures.values()) if (s.g !== 'wait') s.fn(s.g, false)
+    this.gestures.clear()
   }
 
   private bindHold(id: string, fn: (down: boolean) => void): void {
@@ -155,6 +248,7 @@ export class Input {
   /** Sample axes once per frame and clear one-shot edges after the caller reads them. */
   sample(): void {
     this.pollPad()
+    this.stepGestures()
     let f = -this.padMove.y
     let s = this.padMove.x
     if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) f += 1
@@ -193,8 +287,10 @@ export class Input {
     this.primaryEdge = false
     this.abilityEdge = false
     this.swapEdge = false
+    this.swapBackEdge = false
     this.jumpEdge = false
     this.dodgeEdge = false
+    this.dodgeSide = 0
     this.dashEdge = false
   }
 
@@ -383,7 +479,9 @@ export class Input {
   }
 
   private onBlur = (): void => {
+    this.dropGestures()
     this.keys.clear()
+    this.dodgeHold = false
     this.attackHold = false
     this.blockHold = false
     this.jumpHold = false
