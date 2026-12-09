@@ -188,6 +188,17 @@ export class Crowd {
     return out
   }
 
+  /** Compile every crowd shader now (menu warm-up) instead of when soldiers first appear. */
+  warm(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): void {
+    const meshes = this.bandList().flatMap((b) => b.meshes)
+    for (const m of meshes) m.visible = true
+    try {
+      renderer.compile(scene, camera)
+    } finally {
+      for (const m of meshes) m.visible = m.count > 0
+    }
+  }
+
   clear(): void {
     for (const b of this.bandList()) {
       b.count = 0

@@ -1,12 +1,5 @@
 import assert from 'node:assert/strict'
-import { ARMY, ARMY_SIZES, bakeFrames, cellKey, cellsAround, crowdPose, frameAt, normalizeArmy, pickFull, strideStep, thinkInterval, type CrowdLook } from './army.ts'
-
-// sizes
-assert.deepEqual([...ARMY_SIZES], [5, 25, 50, 100])
-assert.equal(normalizeArmy(50), 50)
-assert.equal(normalizeArmy('100'), 100)
-assert.equal(normalizeArmy(7), 5)
-assert.equal(normalizeArmy(undefined), 5)
+import { ARMY, armySpot, bakeFrames, cellKey, cellsAround, crowdPose, frameAt, pickFull, strideStep, thinkInterval, type CrowdLook } from './army.ts'
 
 // baked frames: a loop does not repeat its first frame; a one-shot keeps its last
 assert.equal(bakeFrames(1, true, 20), 20)
@@ -104,6 +97,13 @@ assert.notEqual(cellKey(-0.1, 0, 10), cellKey(0.1, 0, 10))
   const wide = cellsAround(0, 0, 12, 10)
   assert.equal(wide.length, 9 + 7) // -2..1 by -2..1 = 16 cells
   for (const [x, z] of [[11, 11], [-11, 5], [0, -11.9]]) assert.ok(wide.includes(cellKey(x, z, 10)))
+}
+
+// the opening army's spiral: spread out, never on top of each other
+{
+  const pts = Array.from({ length: 60 }, (_, k) => armySpot(k, 10, -5))
+  for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) assert.ok(Math.hypot(pts[i].x - pts[j].x, pts[i].z - pts[j].z) > 0.9)
+  assert.ok(Math.hypot(pts[0].x - 10, pts[0].z + 5) >= 2)
 }
 
 console.log('army tests passed')

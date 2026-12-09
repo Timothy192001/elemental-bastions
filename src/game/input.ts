@@ -14,7 +14,7 @@ export class Input {
   /** The Art button held down (E, right mouse, the Art button): the flamethrower burns while held. */
   ability = false
   private abilityHold = false
-  /** Swap (R, the Swap button): switch the Art button between the Art and the signature move. */
+  /** Swap (R, the Swap button): step the Art button through the Art, the signature move and the two techniques. */
   swapEdge = false
   /** Jump and dodge presses (one tick each). */
   jumpEdge = false

@@ -1,0 +1,54 @@
+// usage: [T=0.15,0.3,0.45,0.6] node poses.cjs <moves>   -- MASTER_PLAN 8.5: the caster's karate clip for each
+// technique, pictured at fixed times after the press (shots/pose-<move>-<n>.png). A fixed page clock makes every
+// real frame exactly 1/60 s of game and animation time and stops while a picture is taken, so the poses land
+// at the asked times however slow headless Chrome is (the normal loop runs the animation on wall time).
+const { chromium } = require('playwright')
+const moves = { wheel: ['fire', 2], boulder: ['earth', 2], quake: ['earth', 3], blade: ['air', 2], cannon: ['air', 3], daggers: ['water', 2], geyser: ['water', 3], volley: ['fire', 3] }
+const want = (process.argv[2] || 'wheel,boulder').split(',')
+;(async () => {
+  const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
+  for (const mv of want) {
+    const [el, swaps] = moves[mv]
+    const p = await b.newPage({ viewport: { width: 700, height: 500 } })
+    p.on('pageerror', (e) => console.log('ERR', e.message))
+    // a fixed clock: every real frame is exactly 1/60 s of game and animation time, however slow
+    await p.addInitScript(() => {
+      const raf = window.requestAnimationFrame.bind(window)
+      let fake = 0
+      let last = -1
+      window.requestAnimationFrame = (cb) => raf((ts) => { if (ts !== last) { last = ts; if (!window.__still) fake += 1000 / 60 } cb(fake) })
+    })
+    await p.addInitScript(() => { localStorage.setItem('eb_tutorial_seen', '1'); localStorage.setItem('eb_settings', JSON.stringify({ quality: 'medium', damageNumbers: false })) })
+    await p.goto('http://127.0.0.1:47321/', { timeout: 180000 })
+    await p.waitForFunction(() => window.__bastions, null, { timeout: 180000 })
+    await p.click(`#choices .choice[data-faction="${el}"]`, { timeout: 180000 })
+    await p.click('.ebq-start', { timeout: 180000 })
+    await p.evaluate(() => window.__bastions.skipIntro())
+    await p.addStyleTag({ content: '#hud, .ebc-feed, .ebm-radar, #eb-fps, #touch, #ebf-count, #btn-pause { visibility: hidden !important }' })
+    const frames = (n) => p.evaluate((n) => new Promise((res) => { let i = 0; const f = () => { if (++i >= n) res(); else requestAnimationFrame(f) }; requestAnimationFrame(f) }), n)
+    await frames(10)
+    const yaw = 0.9
+    await p.evaluate((yaw) => { const B = window.__bastions; B.warpFoe(24, 12); B.warp(24 - Math.sin(yaw) * 9, 12 - Math.cos(yaw) * 9); B.hold({ yaw }); B.stillFoes(20) }, yaw)
+    const sx = 24 - Math.sin(yaw) * 9, sz = 12 - Math.cos(yaw) * 9
+    const fx = Math.sin(yaw), fz = Math.cos(yaw), rx = -Math.cos(yaw), rz = Math.sin(yaw)
+    // a three-quarter view from the front right
+    await p.evaluate((a) => window.__bastions.pinCamera(a[0], a[1]), [[sx + fx * 3.4 + rx * 2.6, 1.7, sz + fz * 3.4 + rz * 2.6], [sx, 1.0, sz]])
+    await frames(6)
+    for (let i = 0; i < swaps; i++) { await p.evaluate(() => window.__bastions.act('swap')); await frames(1) }
+    await p.evaluate(() => window.__bastions.act('art'))
+    const T = (process.env.T || '0.15,0.3,0.45,0.6').split(',').map(Number)
+    let at = 0
+    for (let i = 0; i < T.length; i++) {
+      await frames(Math.max(1, Math.round((T[i] - at) * 60)))
+      at = T[i]
+      await p.evaluate(() => { window.__still = true })
+      const a = await p.evaluate(() => window.__bastions.sigInfo().action)
+      await p.evaluate(() => { window.__still = true })
+      await p.screenshot({ path: `shots/pose-${mv}-${i}.png` })
+      await p.evaluate(() => { window.__still = false })
+      process.stdout.write(`${mv} ${i} ${a}\n`)
+    }
+    await p.close()
+  }
+  await b.close()
+})()

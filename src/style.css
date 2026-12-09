@@ -116,13 +116,12 @@ h1 { font-size: 46px; line-height: 0.95; }
 .help { margin: 16px 0 0; font-size: 13px; color: #d9c7a2; max-width: 42ch; line-height: 1.4; }
 
 /* Match setup panel (setup-panel.ts): replaces the bastion cards once one is picked. */
-#menu.ebq-open #choices, #menu.ebq-open .lead, #menu.ebq-open .help { display: none; }
+#menu.ebq-open #choices, #menu.ebq-open .lead, #menu.ebq-open .help, #menu.ebq-open .eba-card { display: none; }
 .ebq-setup[hidden], .ebq-ally[hidden] { display: none !important; }
 .ebq-setup { display: grid; gap: 6px; max-width: 400px; }
 .ebq-for { display: flex; align-items: center; gap: 10px; margin: 0 0 4px; font-family: var(--serif); font-size: 22px; }
 .ebq-mark { width: 14px; height: 14px; background: var(--c); transform: rotate(45deg); box-shadow: 0 0 12px var(--c); flex: none; }
 .ebq-label { margin: 4px 0 0; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--gold); }
-.ebq-note { margin-left: 6px; letter-spacing: 0.04em; text-transform: none; color: #c9bfa8; opacity: 0.8; }
 .ebq-row { display: flex; flex-wrap: wrap; gap: 6px; }
 /* Weather and Enemy skill: stacked, side by side on short (phone landscape) screens */
 .ebq-pair { display: grid; gap: 6px; }
@@ -144,6 +143,12 @@ h1 { font-size: 46px; line-height: 0.95; }
 .ebq-opt:disabled { opacity: 0.45; cursor: default; border-style: dashed; }
 .ebq-opt:disabled:hover { border-color: var(--line); }
 .ebq-swatched { border-left: 4px solid var(--a); }
+/* Army row: "Standard" carries the longest name and note, so it gets a little more room */
+[data-row="army"] .ebq-opt:first-child { flex-grow: 1.5; }
+/* with the Army row (step 3) and the ally row the setup outgrew 800 px tall screens: the big title gives way while it is open */
+@media (max-height: 920px) {
+  .panel:has(.ebq-setup:not([hidden])) :is(.kicker, h1) { display: none; }
+}
 .ebq-blurb { margin: 6px 0 2px; font-size: 13px; line-height: 1.4; color: #e7d7b4; min-height: 2.8em; }
 .ebq-actions { display: flex; gap: 8px; margin-top: 4px; }
 .ebq-actions button { min-height: 44px; }
@@ -547,7 +552,13 @@ h1 { font-size: 46px; line-height: 0.95; }
   /* with the class row (MASTER_PLAN 5.4) the setup needs the whole height: the title gives way while it is open */
   .panel:has(.ebq-setup:not([hidden])) :is(.kicker, h1) { display: none; }
   .ebq-opt { min-height: 32px; }
-  .ebq-blurb { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+  /* the Army row (step 3) took the last of the height: the blurb keeps two lines so Start stays on screen */
+  .ebq-blurb { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+  /* on a short phone the Army and Ally notes ("a side", the element) drop: the numbers and the ally colour say it, and the row stays one line */
+  :is([data-row="army"], [data-row="ally"]) .ebq-opt small { display: none; }
+  :is([data-row="army"], [data-row="ally"]) .ebq-opt { min-height: 28px; }
+  /* with the ally row (2 v 2) the blurb keeps one line */
+  .ebq-setup:has(.ebq-ally:not([hidden])) .ebq-blurb { -webkit-line-clamp: 1; line-clamp: 1; min-height: 0; margin: 1px 0 0; }
 
   #topbar {
     display: grid;

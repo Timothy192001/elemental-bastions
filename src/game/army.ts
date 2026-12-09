@@ -1,17 +1,11 @@
 // Armies of benders (MASTER_PLAN 8.3): pure rules for big battles. No DOM, no three.js.
 //
-// A battle can now field 5 (classic), 25, 50 or 100 benders a team. Nobody is a captain any more: every
-// soldier is one of the four classes. Drawing hundreds of full captains is far too slow (each is ~18 draw
-// calls and its own skeleton), so only the few nearest the camera are full captains; everyone else is
+// A battle can field up to 100 benders a side (the Army row of the match setup; sizes and caps in
+// modes.ts). Nobody is a captain any more: every soldier is one of the four classes. Drawing hundreds
+// of full captains is far too slow (each is ~18 draw calls and its own skeleton), so only the few nearest the camera are full captains; everyone else is
 // drawn by the crowd (crowd.ts): the same model, simplified, with its animation baked into a texture and
 // one instanced draw per part per element. This file decides who is drawn which way, which baked clip a
 // crowd soldier shows and which frame of it, and how often a far bot thinks.
-
-import type { ModeBots } from './modes.ts'
-
-export type ArmySize = 5 | 25 | 50 | 100
-export const ARMY_SIZES: readonly ArmySize[] = [5, 25, 50, 100]
-export const DEFAULT_ARMY: ArmySize = 5
 
 export const ARMY = {
   /** full captains besides the player, by quality tier (low, medium, high) */
@@ -37,45 +31,13 @@ export const ARMY = {
   bigFrom: 60,
   /** spatial grid cell (m) for finding the nearest foe among hundreds */
   cell: 10,
-  /** troops in the pool per bastion for each army size (Siege): two waves' worth */
-  poolPer: 2.4,
 } as const
-
-export const ARMY_NAMES: Record<ArmySize, string> = { 5: 'Classic 5', 25: '25', 50: '50', 100: '100' }
-
-/**
- * A mode's soldier numbers for an army size (per bastion): the classic 5 keeps the mode's own; bigger
- * armies scale the cap, the opening army (60% of the cap), the troop pool and the pace of reinforcements
- * by size / 5, so a team refills at the same share of its army per second.
- */
-export function armyBots(bots: ModeBots, size: ArmySize): ModeBots {
-  if (size === 5) return bots
-  const k = size / 5
-  return {
-    ...bots,
-    cap: size,
-    start: Math.round(size * 0.6),
-    pool: Math.round(bots.pool * k),
-    playerEvery: Math.max(0.2, bots.playerEvery / k),
-    rivalEvery: Math.max(0.2, bots.rivalEvery / k),
-  }
-}
-
-/** Conquest tickets for an army size: a ticket goes per death, and there are size / 5 times the deaths. */
-export function armyTickets(tickets: number, size: ArmySize): number {
-  return Math.round(tickets * (size / 5))
-}
 
 /** Where the `k`th soldier of a big opening army stands: a sunflower spiral round the spawn point. */
 export function armySpot(k: number, x: number, z: number): { x: number; z: number } {
   const a = k * 2.39996
   const r = 2 + Math.sqrt(k) * 1.6
   return { x: x + Math.cos(a) * r, z: z + Math.sin(a) * r }
-}
-
-export function normalizeArmy(v: unknown): ArmySize {
-  const n = Number(v)
-  return (ARMY_SIZES as readonly number[]).includes(n) ? (n as ArmySize) : DEFAULT_ARMY
 }
 
 // ---- baked clips ----

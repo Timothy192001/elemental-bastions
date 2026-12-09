@@ -111,3 +111,11 @@ Built in MASTER_PLAN 8.4 (`hurt.ts`, `hurt-overlay.ts`), from how other games do
 - **An older reaction took over mid-stagger**: the old "hurt" branch played the falling clip for anything stunned once the new clip ended. → Pass a `staggered` flag to the animator and keep the old branch off while it is set; an action name that clears when the clip ends is not a reliable flag.
 - **The stagger line was set by guessing** and caught ordinary punches. → Log real fights first.
 - **Removing a whole feature (building, summoning, ore) left dead code** that `noUnusedLocals` caught: imports, fields, HUD rows, CSS, tutorial text, README, end-screen stats and test scripts that read the old buttons. → grep every name of the feature across `src`, `index.html`, CSS, `tools/shots` and docs.
+
+## More moves on one button (learned in 8.5)
+
+- Players asked for more element attacks without more buttons: put them on the Swap cycle (Art → signature → technique 1 → technique 2) on one shared Energy bar, and show the move's name on the button and the HUD row.
+- Give each move its own short karate clip whose strike time equals the move's wind-up (`lead`), so the move goes off as the blow lands and the clip plays at its own speed.
+- Fast shots (30+ m/s) move more than a body width a frame: test hits along the step (segment against circle), not at the end point.
+- Keep the move code outside the 7000-line game file: a runner class with a tiny host interface (units, foe test, hit, structures, launch, shake) for the game to fill in.
+- Additive flame shaders on big meshes plus bloom turn into a white sun: show only the hotter noise streaks, keep the colour under ~1, and drop filled discs.

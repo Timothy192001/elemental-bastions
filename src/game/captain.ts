@@ -17,7 +17,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import type { ElementId } from './elements.ts'
 import { MOVE, type FlightKind } from './move.ts'
-import { pickLod, simplifyTo } from './lod.ts'
+import { pickLod, simplifyTo, wantsCrowd, type ClusterInput } from './lod.ts'
 import { dashLean } from './punch-fx.ts'
 import { EXPRESSIONS, pickExpression, type ExprShape, type FaceExpr } from './face-expr.ts'
 import { makeIdle, stepIdle, glanceLead } from './idle.ts'
@@ -132,6 +132,15 @@ const KATA_HIT: Record<string, number> = {
   Kata_SpinKick: 0.3,
   Kata_FlyKick: 0.12,
   Kata_StompPunch: 0.55,
+  // element techniques (MASTER_PLAN 8.5): the same as TECH.lead, so they play at their own pace
+  Kata_AxeKick: 0.34,
+  Kata_Barrage: 0.1,
+  Kata_Sweep: 0.24,
+  Kata_Rise: 0.44,
+  Kata_LiftThrow: 0.62,
+  Kata_GroundWave: 0.3,
+  Kata_Chop: 0.2,
+  Kata_Cannon: 0.4,
 }
 // Bend-flight body (MASTER_PLAN 2.7): how far the body pitches forward into the flight at full
 // speed (radians), and how much the hanging armour, hair and robes stream back in the airflow.
@@ -297,6 +306,10 @@ export class CaptainAnimator {
   /** The full-body action playing (for test hooks). */
   get actionKey(): string {
     return this.overKey
+  }
+  /** The full-body action playing now (test hook: which kata a technique started). */
+  get playing(): string {
+    return this.overUntil > 0 ? this.overKey : ''
   }
   private overW = 0
   private overUntil = 0 // seconds of the current one-shot left (Infinity = until state changes)
@@ -495,6 +508,9 @@ export class CaptainAnimator {
     this.overKey = key
     this.overUntil = seconds
   }
+
+  /** Drawn at the crowd level (set each frame by game.ts): skip feet, hands, face and hanging-armour springs. */
+  lite = false
 
   update(dt: number, s: CaptainState): void {
     if (dt <= 0) return
@@ -729,8 +745,10 @@ export class CaptainAnimator {
     this.applyIdle(dt, standing)
     this.applyJump(dt, s)
     this.applyGuard(dt, s)
-    this.plantFeet(dt, s)
+    // drawn at the crowd level (step 3): the touches too small to see that far off are skipped
+    if (!this.lite) this.plantFeet(dt, s)
     this.applySpin(dt, s)
+    if (this.lite) return
     this.steadyHead(dt, s)
     this.poseHands(dt, s)
     if (this.hang.length > 0) {
@@ -1597,6 +1615,12 @@ function loadModel(id: ElementId): Promise<THREE.Group | null> {
   return p
 }
 
+/** Load a model and its animations ahead of time and wait for its levels of detail (menu warm-up). */
+export async function preloadCaptain(id: ElementId): Promise<void> {
+  const [proto] = await Promise.all([loadModel(id), loadAnims()])
+  if (proto) await lodsReady(proto)
+}
+
 export interface Captain {
   root: THREE.Group
   animator: CaptainAnimator
@@ -1687,7 +1711,7 @@ export async function loadCaptain(id: ElementId): Promise<Captain | null> {
   animator.hands = hands
   for (const h of hands) h.fit(h.side === 'r' ? sword : null, fitCache.get(`${id}-${h.side}`))
   for (const h of hands) fitCache.set(`${id}-${h.side}`, h.fitted())
-  return { root, animator, material, lod: new CaptainLod(root), clips, id }
+  return { root, animator, material, lod: new CaptainLod(root, material), clips, id }
 }
 
 // A drawn katana in the right hand: the handle lies across the palm in the crease at the base of the
@@ -2993,10 +3017,55 @@ const LOD_HIDE = [/(?!)/, /(?!)/, /(?!)/, /hair_strands|hand_nail|_lid$/] // (?!
 // kept whole where shown: strand cards fall apart when clustered (and the hair under them has gaps)
 const LOD_WHOLE = /hair_strands/
 interface LodSet {
+  /** The simplified levels have arrived (they are built on background threads). */
+  ready: boolean
   cells: number[] // largest error per level (m)
   geos: Map<THREE.BufferGeometry, (THREE.BufferGeometry | null)[]> // full geometry -> per level (null = hidden)
 }
 const lodSets = new WeakMap<THREE.BufferGeometry, LodSet>()
+
+// The simplification runs on background threads (lod-worker.ts) so a match starts without a freeze; until
+// a model's levels arrive its captains show full detail. Levels are added all at once when every job is done.
+type LodJob = { input: ClusterInput; target: number; maxCell: number }
+type LodResult = { index: Uint32Array; cell: number }
+let lodPool: { workers: Worker[]; next: number; waiting: Map<number, (r: LodResult) => void>; id: number } | null | undefined
+
+function lodWorkers(): typeof lodPool {
+  if (lodPool !== undefined) return lodPool
+  lodPool = null
+  try {
+    if (typeof Worker === 'undefined') return lodPool
+    const n = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1))
+    const pool = { workers: [] as Worker[], next: 0, waiting: new Map<number, (r: LodResult) => void>(), id: 0 }
+    for (let k = 0; k < n; k++) {
+      const w = new Worker(new URL('./lod-worker.ts', import.meta.url), { type: 'module' })
+      w.onmessage = (e: MessageEvent<{ id: number } & LodResult>) => {
+        const done = pool.waiting.get(e.data.id)
+        pool.waiting.delete(e.data.id)
+        done?.({ index: e.data.index, cell: e.data.cell })
+      }
+      pool.workers.push(w)
+    }
+    lodPool = pool
+  } catch {
+    lodPool = null
+  }
+  return lodPool
+}
+
+function runLodJob(job: LodJob): Promise<LodResult> {
+  const pool = lodWorkers()
+  if (!pool) {
+    // no workers: one job per task, so the page still gets frames in between
+    return new Promise((res) => setTimeout(() => res(simplifyTo(job.input, job.target, job.maxCell)), 0))
+  }
+  return new Promise((res) => {
+    const id = ++pool.id
+    pool.waiting.set(id, res)
+    const w = pool.workers[pool.next++ % pool.workers.length]
+    w.postMessage({ id, ...job })
+  })
+}
 
 function buildLods(scene: THREE.Object3D): void {
   scene.updateMatrixWorld(true)
@@ -3005,77 +3074,270 @@ function buildLods(scene: THREE.Object3D): void {
     const m = o as THREE.SkinnedMesh
     if (m.isSkinnedMesh && m.geometry.index) meshes.push(m)
   })
-  const set: LodSet = { cells: [0], geos: new Map() }
+  const set: LodSet = { cells: [0], geos: new Map(), ready: false }
   for (const m of meshes) set.geos.set(m.geometry, [m.geometry])
+  for (const m of meshes) lodSets.set(m.geometry, set)
   const tris = (m: THREE.SkinnedMesh) => m.geometry.index!.count / 3
+  // each mesh's input, worked out once for every level
+  const inputs = new Map<THREE.SkinnedMesh, ClusterInput>()
+  const inputFor = (m: THREE.SkinnedMesh): ClusterInput => {
+    const have = inputs.get(m)
+    if (have) return have
+    const g = m.geometry
+    const pos = g.getAttribute('position')
+    const world = new Float32Array(pos.count * 3)
+    const v = new THREE.Vector3()
+    for (let i = 0; i < pos.count; i++) {
+      // true rest-pose position in metres (skinned: the geometry's own space can differ per part)
+      m.getVertexPosition(i, v)
+      m.localToWorld(v)
+      world[i * 3] = v.x
+      world[i * 3 + 1] = v.y
+      world[i * 3 + 2] = v.z
+    }
+    // the model's normals and UVs are quantized: read real values, not the raw stored integers
+    const plain = (name: string, size: number) => {
+      const a = g.getAttribute(name)
+      if (!a) return undefined
+      const out = new Float32Array(a.count * size)
+      for (let i = 0; i < a.count; i++) for (let k = 0; k < size; k++) out[i * size + k] = a.getComponent(i, k)
+      return out
+    }
+    // each vertex's strongest bone: vertices that follow different bones are never merged
+    const si = g.getAttribute('skinIndex'), sw = g.getAttribute('skinWeight')
+    const groups = new Uint16Array(pos.count)
+    for (let i = 0; i < pos.count; i++) {
+      let best = 0
+      for (let k = 1; k < 4; k++) if (sw.getComponent(i, k) > sw.getComponent(i, best)) best = k
+      groups[i] = si.getComponent(i, best)
+    }
+    const input: ClusterInput = { positions: world, index: Uint32Array.from(g.index!.array), normals: plain('normal', 3), uvs: plain('uv', 2), groups }
+    inputs.set(m, input)
+    return input
+  }
+  // per level, per mesh: null (hidden), the full geometry (kept whole) or a pending simplified index
+  const levels: { cell: Promise<number>; parts: (THREE.BufferGeometry | null | Promise<LodResult>)[] }[] = []
   for (let level = 1; level < LOD_TRIS.length; level++) {
     const kept = meshes.filter((m) => !LOD_HIDE[level].test(meshMat(m)))
     const total = kept.filter((m) => !LOD_WHOLE.test(meshMat(m))).reduce((a, m) => a + tris(m), 0)
-    let cell = 0
-    for (const m of meshes) {
-      const list = set.geos.get(m.geometry)!
-      if (!kept.includes(m)) {
-        list.push(null)
-        continue
-      }
-      const g = m.geometry
-      if (LOD_WHOLE.test(meshMat(m))) {
-        list.push(g)
-        continue
-      }
-      const pos = g.getAttribute('position')
-      const world = new Float32Array(pos.count * 3)
-      const v = new THREE.Vector3()
-      for (let i = 0; i < pos.count; i++) {
-        // true rest-pose position in metres (skinned: the geometry's own space can differ per part)
-        m.getVertexPosition(i, v)
-        m.localToWorld(v)
-        world.set([v.x, v.y, v.z], i * 3)
-      }
-      // the model's normals and UVs are quantized: read real values, not the raw stored integers
-      const plain = (name: string, size: number) => {
-        const a = g.getAttribute(name)
-        if (!a) return undefined
-        const out = new Float32Array(a.count * size)
-        for (let i = 0; i < a.count; i++) for (let k = 0; k < size; k++) out[i * size + k] = a.getComponent(i, k)
-        return out
-      }
-      // each vertex's strongest bone: vertices that follow different bones are never merged
-      const si = g.getAttribute('skinIndex'), sw = g.getAttribute('skinWeight')
-      const groups = new Uint16Array(pos.count)
-      for (let i = 0; i < pos.count; i++) {
-        let best = 0
-        for (let k = 1; k < 4; k++) if (sw.getComponent(i, k) > sw.getComponent(i, best)) best = k
-        groups[i] = si.getComponent(i, best)
-      }
-      const r = simplifyTo(
-        { positions: world, index: g.index!.array, normals: plain('normal', 3), uvs: plain('uv', 2), groups },
-        Math.max(12, Math.round((tris(m) * LOD_TRIS[level]) / total)),
-        LOD_MAX_CELL[level],
-      )
-      cell = Math.max(cell, r.cell)
-      const lg = new THREE.BufferGeometry()
-      for (const [name, attr] of Object.entries(g.attributes)) lg.setAttribute(name, attr)
-      lg.setIndex(new THREE.BufferAttribute(r.index, 1))
-      lg.boundingBox = g.boundingBox
-      lg.boundingSphere = g.boundingSphere
-      lg.userData = g.userData // the bakes' "done" flags
-      list.push(lg)
-    }
-    set.cells.push(cell)
+    const parts = meshes.map((m) => {
+      if (!kept.includes(m)) return null
+      if (LOD_WHOLE.test(meshMat(m))) return m.geometry
+      return runLodJob({ input: inputFor(m), target: Math.max(12, Math.round((tris(m) * LOD_TRIS[level]) / total)), maxCell: LOD_MAX_CELL[level] })
+    })
+    const cell = Promise.all(parts.map((p) => (p instanceof Promise ? p.then((r) => r.cell) : 0))).then((c) => Math.max(0, ...c))
+    levels.push({ cell, parts })
   }
-  for (const m of meshes) lodSets.set(m.geometry, set)
+  inputs.clear()
+  void (async () => {
+    const done: { cell: number; geos: (THREE.BufferGeometry | null)[] }[] = []
+    for (const lv of levels) {
+      const geos: (THREE.BufferGeometry | null)[] = []
+      for (let k = 0; k < meshes.length; k++) {
+        const p = lv.parts[k]
+        if (!(p instanceof Promise)) {
+          geos.push(p)
+          continue
+        }
+        const r = await p
+        const g = meshes[k].geometry
+        const lg = new THREE.BufferGeometry()
+        for (const [name, attr] of Object.entries(g.attributes)) lg.setAttribute(name, attr)
+        lg.setIndex(new THREE.BufferAttribute(r.index, 1))
+        lg.boundingBox = g.boundingBox
+        lg.boundingSphere = g.boundingSphere
+        lg.userData = g.userData // the bakes' "done" flags
+        geos.push(lg)
+      }
+      done.push({ cell: await lv.cell, geos })
+    }
+    // every level at once, so all of a model's meshes always have the same levels
+    for (const d of done) {
+      meshes.forEach((m, k) => set.geos.get(m.geometry)!.push(d.geos[k]))
+      set.cells.push(d.cell)
+    }
+    set.ready = true
+  })()
+}
+
+/** Wait until a loaded model's levels of detail are built (used by the menu warm-up). */
+export function lodsReady(scene: THREE.Object3D): Promise<void> {
+  let set: LodSet | undefined
+  scene.traverse((o) => {
+    const m = o as THREE.SkinnedMesh
+    if (!set && m.isSkinnedMesh) set = lodSets.get(m.geometry)
+  })
+  return new Promise((res) => {
+    const check = () => (!set || set.ready ? res() : setTimeout(check, 50))
+    check()
+  })
+}
+
+// ---- crowd level (big armies) ----
+//
+// Level CROWD_LEVEL is the whole captain as one skinned mesh: every part's level-3 triangles merged onto
+// one skeleton, the textures sampled into vertex colours (with each material's colour and any baked vertex
+// colours), one material. One draw call (and one shadow call) instead of about fifteen. It is built once per
+// model from the first captain that loads (after the bakes) and shared; each captain gets its own skeleton
+// over its own bones and its own material (the hit / burn flash is copied from the body material).
+
+export const CROWD_LEVEL = 4
+interface CrowdGeo {
+  geo: THREE.BufferGeometry
+  /** Which of a captain's LOD meshes (in traversal order) went in; the rest are skipped. */
+  used: boolean[]
+  roughness: number
+  metalness: number
+}
+const crowdGeos = new WeakMap<object, CrowdGeo | null>()
+const texCache = new WeakMap<object, { w: number; h: number; px: Uint8ClampedArray } | null>()
+
+function texPixels(t: THREE.Texture | null): { w: number; h: number; px: Uint8ClampedArray } | null {
+  const img = t?.image as CanvasImageSource & { width?: number; height?: number } | undefined
+  if (!t || !img || !img.width || !img.height || typeof document === 'undefined') return null
+  if (texCache.has(img)) return texCache.get(img)!
+  let out: { w: number; h: number; px: Uint8ClampedArray } | null = null
+  try {
+    const w = 64, h = 64
+    const c = document.createElement('canvas')
+    c.width = w
+    c.height = h
+    const g = c.getContext('2d', { willReadFrequently: true })
+    if (g) {
+      g.drawImage(img, 0, 0, w, h)
+      out = { w, h, px: g.getImageData(0, 0, w, h).data }
+    }
+  } catch {
+    out = null
+  }
+  texCache.set(img, out)
+  return out
+}
+
+function buildCrowd(meshes: { mesh: THREE.SkinnedMesh; geos: (THREE.BufferGeometry | null)[] }[]): CrowdGeo | null {
+  const far = (e: { geos: (THREE.BufferGeometry | null)[] }) => e.geos[Math.min(3, e.geos.length - 1)]
+  const body = meshes.filter((e) => far(e)).sort((a, b) => b.mesh.geometry.getAttribute('position').count - a.mesh.geometry.getAttribute('position').count)[0]
+  if (!body) return null
+  body.mesh.updateMatrixWorld(true)
+  const K0 = body.mesh.matrixWorld.clone().multiply(body.mesh.bindMatrixInverse)
+  const bones = [...body.mesh.skeleton.bones]
+  const inv = [...body.mesh.skeleton.boneInverses]
+  const used: boolean[] = []
+  const pos: number[] = [], nor: number[] = [], col: number[] = [], si: number[] = [], sw: number[] = [], idx: number[] = []
+  let rough = 0, metal = 0, wsum = 0
+  const v = new THREE.Vector3(), n = new THREE.Vector3(), uv = new THREE.Vector2(), c = new THREE.Color(), tc = new THREE.Color()
+  const nm = new THREE.Matrix3()
+  for (const e of meshes) {
+    const m = e.mesh
+    const lg = far(e)
+    const g = e.geos[0]!
+    const mat = (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.MeshStandardMaterial
+    m.updateMatrixWorld(true)
+    const K = m.matrixWorld.clone().multiply(m.bindMatrixInverse)
+    const sameK = K.elements.every((x, k) => Math.abs(x - K0.elements[k]) < 1e-4)
+    // bones of this part in the shared list; a bone already there must have the same inverse
+    const map: number[] = []
+    let ok = !!lg && sameK && !!g.getAttribute('skinIndex') && !!g.getAttribute('skinWeight')
+    if (ok) {
+      for (let b = 0; b < m.skeleton.bones.length; b++) {
+        const at = bones.indexOf(m.skeleton.bones[b])
+        if (at < 0) {
+          bones.push(m.skeleton.bones[b])
+          inv.push(m.skeleton.boneInverses[b])
+          map.push(bones.length - 1)
+        } else {
+          if (!inv[at].elements.every((x, k) => Math.abs(x - m.skeleton.boneInverses[b].elements[k]) < 1e-3)) ok = false
+          map.push(at)
+        }
+      }
+    }
+    used.push(ok)
+    if (!ok || !lg) continue
+    // this part's rest positions in the body's bind space: B0^-1 * Bi * p
+    const toBody = body.mesh.bindMatrixInverse.clone().multiply(m.bindMatrix)
+    nm.getNormalMatrix(toBody)
+    const P = g.getAttribute('position'), N = g.getAttribute('normal'), U = g.getAttribute('uv')
+    const SI = g.getAttribute('skinIndex'), SW = g.getAttribute('skinWeight'), VC = g.getAttribute('color')
+    const tex = texPixels(mat.map)
+    if (mat.map) mat.map.updateMatrix()
+    const base = pos.length / 3
+    for (let i = 0; i < P.count; i++) {
+      v.set(P.getX(i), P.getY(i), P.getZ(i)).applyMatrix4(toBody)
+      pos.push(v.x, v.y, v.z)
+      if (N) n.set(N.getX(i), N.getY(i), N.getZ(i)).applyMatrix3(nm).normalize()
+      else n.set(0, 1, 0)
+      nor.push(n.x, n.y, n.z)
+      c.copy(mat.color)
+      if (tex && U) {
+        uv.set(U.getX(i), U.getY(i))
+        if (mat.map) uv.applyMatrix3(mat.map.matrix)
+        const fx = ((uv.x % 1) + 1) % 1, fy = ((uv.y % 1) + 1) % 1
+        const py = mat.map && mat.map.flipY ? 1 - fy : fy
+        const k = (Math.min(tex.h - 1, Math.floor(py * tex.h)) * tex.w + Math.min(tex.w - 1, Math.floor(fx * tex.w))) * 4
+        tc.setRGB(tex.px[k] / 255, tex.px[k + 1] / 255, tex.px[k + 2] / 255, THREE.SRGBColorSpace)
+        c.multiply(tc)
+      }
+      if (VC && mat.vertexColors) c.multiply(tc.setRGB(VC.getX(i), VC.getY(i), VC.getZ(i)))
+      col.push(c.r, c.g, c.b)
+      for (let k = 0; k < 4; k++) {
+        si.push(map[SI.getComponent(i, k)] ?? 0)
+        sw.push(SW.getComponent(i, k))
+      }
+    }
+    const L = lg.index!
+    for (let k = 0; k < L.count; k++) idx.push(base + L.getX(k))
+    const tri = L.count / 3
+    rough += (mat.roughness ?? 0.7) * tri
+    metal += (mat.metalness ?? 0) * tri
+    wsum += tri
+  }
+  if (idx.length === 0) return null
+  // drop vertices no level-3 triangle uses
+  const keep = new Int32Array(pos.length / 3).fill(-1)
+  let nv = 0
+  for (const i of idx) if (keep[i] < 0) keep[i] = nv++
+  const P2 = new Float32Array(nv * 3), N2 = new Float32Array(nv * 3), C2 = new Float32Array(nv * 3), I2 = new Uint16Array(nv * 4), W2 = new Float32Array(nv * 4)
+  for (let i = 0; i < keep.length; i++) {
+    const j = keep[i]
+    if (j < 0) continue
+    for (let k = 0; k < 3; k++) {
+      P2[j * 3 + k] = pos[i * 3 + k]
+      N2[j * 3 + k] = nor[i * 3 + k]
+      C2[j * 3 + k] = col[i * 3 + k]
+    }
+    for (let k = 0; k < 4; k++) {
+      I2[j * 4 + k] = si[i * 4 + k]
+      W2[j * 4 + k] = sw[i * 4 + k]
+    }
+  }
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.BufferAttribute(P2, 3))
+  geo.setAttribute('normal', new THREE.BufferAttribute(N2, 3))
+  geo.setAttribute('color', new THREE.BufferAttribute(C2, 3))
+  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(I2, 4))
+  geo.setAttribute('skinWeight', new THREE.BufferAttribute(W2, 4))
+  geo.setIndex(nv > 65535 ? new THREE.Uint32BufferAttribute(Uint32Array.from(idx, (i) => keep[i]), 1) : new THREE.Uint16BufferAttribute(Uint16Array.from(idx, (i) => keep[i]), 1))
+  geo.computeBoundingSphere()
+  geo.userData.crowdBones = bones.length
+  return { geo, used, roughness: wsum ? rough / wsum : 0.7, metalness: wsum ? metal / wsum : 0 }
 }
 
 /** Switches one captain's meshes between levels by distance from the camera. */
 export class CaptainLod {
   level = 0
-  private meshes: { mesh: THREE.Mesh; geos: (THREE.BufferGeometry | null)[] }[] = []
+  private meshes: { mesh: THREE.SkinnedMesh; geos: (THREE.BufferGeometry | null)[] }[] = []
   private lids: THREE.Object3D[] = []
   private cells: number[] = [0]
   private p = new THREE.Vector3()
+  private crowd: THREE.SkinnedMesh | null = null
+  private crowdMat: THREE.MeshStandardMaterial | null = null
+  private body: THREE.MeshStandardMaterial | null = null
+  private extras: THREE.Object3D[] = []
+  private lodSet: LodSet | null = null
+  private crowdTried = false
 
-  constructor(root: THREE.Object3D) {
+  constructor(root: THREE.Object3D, body?: THREE.MeshStandardMaterial) {
+    let set: LodSet | undefined
     root.traverse((o) => {
       const m = o as THREE.SkinnedMesh
       if (!m.isSkinnedMesh) return
@@ -3083,16 +3345,76 @@ export class CaptainLod {
         this.lids.push(m)
         return
       }
-      const set = lodSets.get(m.geometry)
-      if (!set) return
-      this.cells = set.cells
-      this.meshes.push({ mesh: m, geos: set.geos.get(m.geometry)! })
+      const s = lodSets.get(m.geometry)
+      if (!s) return
+      set = s
+      this.cells = s.cells
+      this.meshes.push({ mesh: m, geos: s.geos.get(m.geometry)! })
+    })
+    this.body = body ?? null
+    this.lodSet = set ?? null
+    this.tryCrowd()
+  }
+
+  /** The crowd mesh is made from level 3, so it waits until the model's levels have arrived. */
+  private tryCrowd(): void {
+    if (this.crowdTried || !this.lodSet?.ready) return
+    this.crowdTried = true
+    this.makeCrowd(this.lodSet)
+  }
+
+  private makeCrowd(set: LodSet): void {
+    if (!crowdGeos.has(set)) crowdGeos.set(set, buildCrowd(this.meshes))
+    const cg = crowdGeos.get(set)
+    if (!cg) return
+    const used = this.meshes.filter((_, i) => cg.used[i])
+    const first = used.sort((a, b) => b.mesh.geometry.getAttribute('position').count - a.mesh.geometry.getAttribute('position').count)[0]
+    // the same bone list buildCrowd made, over this captain's own bones (same traversal order)
+    const bones = [...first.mesh.skeleton.bones]
+    const inv = [...first.mesh.skeleton.boneInverses]
+    this.meshes.forEach((e, i) => {
+      if (!cg.used[i]) return
+      e.mesh.skeleton.bones.forEach((b, k) => {
+        if (!bones.includes(b)) {
+          bones.push(b)
+          inv.push(e.mesh.skeleton.boneInverses[k])
+        }
+      })
+    })
+    if (bones.length !== cg.geo.userData.crowdBones) return
+    this.crowdMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: cg.roughness, metalness: cg.metalness, name: 'crowd' })
+    const mesh = new THREE.SkinnedMesh(cg.geo, this.crowdMat)
+    mesh.name = 'crowd'
+    mesh.castShadow = true
+    mesh.receiveShadow = true
+    mesh.frustumCulled = false
+    mesh.visible = false
+    const src = first.mesh
+    mesh.position.copy(src.position)
+    mesh.quaternion.copy(src.quaternion)
+    mesh.scale.copy(src.scale)
+    src.parent!.add(mesh)
+    mesh.bind(new THREE.Skeleton(bones, inv), src.bindMatrix)
+    this.crowd = mesh
+    // meshes that did not go into the crowd mesh keep showing at its level (level-3 geometry)
+    this.meshes.forEach((e, i) => {
+      if (!cg.used[i]) this.extras.push(e.mesh)
     })
   }
 
   /** Triangles and draw calls the captain's body shows at a level (for checks and the HUD). */
   stats(level = this.level): { tris: number; calls: number } {
     let tris = 0, calls = 0
+    if (level === CROWD_LEVEL && this.crowd) {
+      tris += this.crowd.geometry.index!.count / 3
+      calls++
+      for (const x of this.extras) {
+        const g = (x as THREE.Mesh).geometry
+        tris += g.index ? g.index.count / 3 : 0
+        calls++
+      }
+      return { tris, calls }
+    }
     for (const { geos } of this.meshes) {
       const g = geos[Math.min(level, geos.length - 1)]
       if (!g) continue
@@ -3103,25 +3425,34 @@ export class CaptainLod {
     return { tris, calls }
   }
 
-  /** Pick and show a level. `pxPerMetreAt1m` = drawing-buffer height / (2 tan(fov / 2)). */
-  update(camera: THREE.Vector3, pxPerMetreAt1m: number, root: THREE.Object3D, minLevel = 0): void {
+  /** Pick and show a level. `pxPerMetreAt1m` = drawing-buffer height / (2 tan(fov / 2)). Far captains
+   * go to the crowd level unless `crowd` is false (the player). */
+  update(camera: THREE.Vector3, pxPerMetreAt1m: number, root: THREE.Object3D, minLevel = 0, crowd = true): void {
     if (this.meshes.length === 0) return
+    this.tryCrowd()
     root.getWorldPosition(this.p)
-    this.set(Math.max(minLevel, pickLod(this.cells, this.p.distanceTo(camera), pxPerMetreAt1m, this.level)))
+    const d = this.p.distanceTo(camera)
+    if (crowd && this.crowd && wantsCrowd(d, pxPerMetreAt1m, this.level === CROWD_LEVEL)) this.set(CROWD_LEVEL)
+    else this.set(Math.max(minLevel, pickLod(this.cells, d, pxPerMetreAt1m, Math.min(3, this.level))))
+    if (this.level === CROWD_LEVEL && this.crowdMat && this.body) this.crowdMat.emissive.copy(this.body.emissive)
   }
 
   set(level: number): void {
+    if (level === CROWD_LEVEL && !this.crowd) level = 3
     if (level === this.level) return
     this.level = level
+    const crowd = level === CROWD_LEVEL
+    const geoLevel = crowd ? 3 : level
     for (const { mesh, geos } of this.meshes) {
-      const g = geos[Math.min(level, geos.length - 1)]
-      mesh.visible = !!g
+      const g = geos[Math.min(geoLevel, geos.length - 1)]
+      mesh.visible = !!g && (!crowd || this.extras.includes(mesh))
       if (!g) continue
       // bakes after load can add attributes (vertex colours) to the full geometry: share them too
       for (const [name, attr] of Object.entries(geos[0]!.attributes)) if (g.getAttribute(name) !== attr) g.setAttribute(name, attr)
       mesh.geometry = g
     }
-    for (const l of this.lids) l.visible = level < 3
+    if (this.crowd) this.crowd.visible = crowd
+    for (const l of this.lids) l.visible = geoLevel < 3
   }
 }
 

@@ -26,10 +26,12 @@ import { AIR, bladeFx as airBladeFx, hitLift, pressesAlong, streakStrength } fro
 import { AirVisuals, airShotLook } from './air-visuals.ts'
 import { HurtOverlay } from './hurt-overlay.ts'
 import { arcAngle, hitWeight, hurtTier, staggerTime, staggers } from './hurt.ts'
+import { BOT_TECH, TECH, botTechWait, botTechnique, nextMoveSlot, techFor, type MoveSlot, type TechId } from './techniques.ts'
+import { TechniqueRunner, type TechUnit } from './techniques-run.ts'
 import { REACT, downTilt, downTime, finishBlend, flinch, finishScale, hitSide, knocksDown, type HitSide } from './react.ts'
 import {
-  SIGNATURE, angleDiff, fissureAim, flameTicks, inFlame, nextSlot, sigCost, stepEnergy, tornadoLevel, tornadoPull, turnToward as steerTo,
-  whipAngle, type SigSlot,
+  SIGNATURE, angleDiff, fissureAim, flameTicks, inFlame, sigCost, stepEnergy, tornadoLevel, tornadoPull, turnToward as steerTo,
+  whipAngle,
 } from './signature.ts'
 import { SignatureVisuals, type Twister } from './signature-visuals.ts'
 import { FistVisuals } from './fist-visuals.ts'
@@ -58,6 +60,9 @@ import { SKILL, comboLength, dodgeShot, guardPlan, normalizeDifficulty, pickRiva
 import { PerfGovernor } from './perf.ts'
 import { PostFX } from './post.ts'
 import { openProgress, recordEvent } from './progress.ts'
+import { sphereSeen } from './lod.ts'
+import { makeAccountCard, recordMatch } from './account-panel.ts'
+import { levelFor } from './account.ts'
 import {
   addSettingsButton,
   getSettings,
@@ -101,9 +106,9 @@ import { RIPPLES, makeWade, stepWade, type WadeState } from './ripples.ts'
 import { normalizeWeather, pickWeather, weatherLook, type Weather } from './weather.ts'
 import { WeatherFX } from './weather-fx.ts'
 import { makeMotion, type MotionPose } from './rig.ts'
-import { loadCaptain, makeCaptainState, restartCaptain, type Captain } from './captain.ts'
+import { CROWD_LEVEL, loadCaptain, makeCaptainState, preloadCaptain, restartCaptain, type Captain } from './captain.ts'
 import { Crowd } from './crowd.ts'
-import { ARMY, armyBots, armySpot, armyTickets, normalizeArmy, cellKey, cellsAround, crowdPose, pickFull, strideStep, thinkInterval, type CrowdLook } from './army.ts'
+import { ARMY as CROWD_ARMY, armySpot, cellKey, cellsAround, crowdPose, pickFull, strideStep, thinkInterval, type CrowdLook } from './army.ts'
 import { CAMERA, cameraFloor, makeCamFeel, stepCamFeel } from './camera.ts'
 import { DEFAULT_TIME, SKIES, sunDirection, type TimeOfDay } from './sky.ts'
 import './atmosphere.ts'
@@ -149,6 +154,9 @@ import {
   enemyBastion,
   freshView,
   getMode,
+  armyCaps,
+  armyScale,
+  scaledBots,
   hostile,
   modeStatus,
   normalizeSetup,
@@ -261,6 +269,8 @@ interface Fighter {
   // next think time, and a one-tick cast for the animator.
   strike: StrikeButton
   bendCd: number
+  /** a bot's seconds until its next element technique (MASTER_PLAN 8.5) */
+  techCd: number
   slam: BendMove | null
   bendThinkT: number
   // One-tick karate kata for the animator ('' = none) and seconds until its bend fires.
@@ -486,7 +496,12 @@ export class Game {
   private air!: AirVisuals
   // signature moves (MASTER_PLAN 7.1): which move the Art button uses, the energy bar, and what is running
   private sig!: SignatureVisuals
-  private slot: SigSlot = 'art'
+  private slot: MoveSlot = 'art'
+  // element techniques (MASTER_PLAN 8.5): two more moves per element on the Swap cycle
+  private tech!: TechniqueRunner
+  private techBusy = 0
+  /** techniques bots have used this match (test hook) */
+  private botTechs = 0
   private energy: number = SIGNATURE.energy.max
   private energyIdle = 99
   private flameOn = false
@@ -592,6 +607,9 @@ export class Game {
   private element: ElementId = 'earth'
   /** The mode being played (modes.ts). */
   private mode: ModeDef = MODES[DEFAULT_MODE]
+  /** Soldiers each bastion keeps on the field (army size, step 3), and how much bigger than standard. */
+  private armyCap = Object.fromEntries(ORDER.map((id) => [id, MODES[DEFAULT_MODE].bots.cap])) as Record<ElementId, number>
+  private armyK = 1
   private setupPanel: SetupPanel | null = null
   private setupFor: ElementId = 'earth'
   /** What the player picked before the match (mode, teams, ally); remembered in `eb_match`. */
@@ -634,7 +652,6 @@ export class Game {
   // getting hit (MASTER_PLAN 8.4): the hit being dealt is a combo finisher; the player's damage graphics
   private blowFinisher = false
   // army size per team (MASTER_PLAN 8.3; null = the mode's cap)
-  private armyCap: number | null = null
   private lastDamage = 0
   private hitLog: { w: number; dmg: number; maxHp: number; knock: number; fin: boolean; player: boolean; by: boolean }[] = []
   private hurtFx!: HurtOverlay
@@ -786,6 +803,7 @@ export class Game {
 
   init(): void {
     preloadFigures()
+    void this.warmCaptains()
     this.scene.background = new THREE.Color(0xc9d7e4)
     this.scene.fog = new THREE.Fog(0xe4d5b6, 60, 260)
     this.hemi = new THREE.HemisphereLight(0xc5d7ea, 0x7a6246, 0.95)
@@ -897,6 +915,9 @@ export class Game {
     this.sig = new SignatureVisuals(this.scene)
     this.fists = new FistVisuals(this.scene, this.water)
     this.air = new AirVisuals(this.scene, this.smokeFx, (x, z, k) => this.world.waveGrass(x, z, k))
+    this.tech = new TechniqueRunner(this.scene, this.techHost(), {
+      fx: this.fx, smoke: this.smokeFx, fire: this.fire, water: this.water, earth: this.earth, air: this.air, audio: this.audio,
+    })
     this.slash = new THREE.Mesh(
       new THREE.TorusGeometry(1.05, 0.05, 4, 14, 1.4),
       new THREE.MeshBasicMaterial({
@@ -1037,6 +1058,8 @@ export class Game {
     statsBtn.setAttribute('aria-label', 'Stats and trophies')
     statsBtn.addEventListener('click', () => openProgress({ accent: '#e2b84a' }))
     el('menu').append(statsBtn)
+    // the player account card sits above the bastion choices (account-panel.ts)
+    choices.before(makeAccountCard())
     const strip = el<HTMLElement>('corestrip')
     for (const id of ORDER) {
       const def = ELEMENTS[id]
@@ -1318,10 +1341,11 @@ export class Game {
     this.element = id
     this.setup = normalizeSetup(setup, id)
     saveMatchSetup(this.setup)
-    // the army size (8.3) scales the mode's soldier numbers
-    const mode = getMode(this.setup.mode)
-    this.mode = { ...mode, bots: armyBots(mode.bots, normalizeArmy(this.setup.armySize)) }
-    this.armyCap = null
+    // army size (step 3): soldiers per bastion from the side's size; the mode's numbers scale with it
+    const baseMode = getMode(this.setup.mode)
+    this.armyCap = armyCaps(baseMode, this.setup, id)
+    this.armyK = armyScale(this.armyCap, baseMode)
+    this.mode = { ...baseMode, bots: scaledBots(baseMode, this.armyK) }
     this.skill = SKILL[normalizeDifficulty(this.setup.difficulty)]
     this.retreatTuning = { ...BRAIN, retreatBelow: this.skill.retreatBelow }
     this.acts = new WeakMap()
@@ -1334,6 +1358,9 @@ export class Game {
     this.earth.clear()
     this.air.clear()
     this.sig.clear()
+    this.tech.clear()
+    this.techBusy = 0
+    this.botTechs = 0
     this.fissures = []
     this.whipRun = null
     this.flameOn = false
@@ -1439,7 +1466,7 @@ export class Game {
 
   /** Is a settings panel or help card open over the match? (The world holds still under it.) */
   private overlayOpen(): boolean {
-    return !!document.getElementById('ebs-settings-overlay') || !!document.getElementById('ebt-tutorial')
+    return !!document.getElementById('ebs-settings-overlay') || !!document.getElementById('ebt-tutorial') || !!document.getElementById('eba-overlay')
   }
 
   private showCount(label: string): void {
@@ -1620,12 +1647,16 @@ export class Game {
       () => march(0.24, -2.4),
       () => this.spawnFighter(faction, 'skirmish', lay.x * 0.52, lay.z * 0.52, lay.yaw),
     ]
-    for (const spawn of army.slice(0, this.mode.bots.start)) spawn()
-    // a big army (8.3): the rest of the opening army round the spawn point
-    this.fillArmy(faction, this.mode.bots.start)
+    const start = Math.min(this.mode.bots.start, this.armyCap[faction])
+    for (const spawn of army.slice(0, start)) spawn()
+    // bigger armies (step 3): the rest of the opening marches out in ranks of three behind them
+    for (let i = army.length; i < start; i++) {
+      const rank = Math.floor((i - army.length) / 3)
+      march(Math.max(0.04, 0.3 - rank * 0.045), (((i - army.length) % 3) - 1) * 2.2)
+    }
   }
 
-  /** Spawns soldiers round a bastion's spawn point until it has `n` (MASTER_PLAN 8.3). */
+  /** Spawns soldiers round a bastion's spawn point until it has `n` (test hook `army`, MASTER_PLAN 8.3). */
   private fillArmy(faction: ElementId, n: number): void {
     const lay = LAYOUTS[faction]
     let have = 0
@@ -1723,6 +1754,7 @@ export class Game {
       combo: makeCombo(),
       strike: makeStrikeButton(),
       bendCd: 0,
+      techCd: BOT_TECH.first[0] + Math.random() * (BOT_TECH.first[1] - BOT_TECH.first[0]),
       slam: null,
       bendThinkT: Math.random() * 0.6,
       cast: '',
@@ -1762,7 +1794,8 @@ export class Game {
       if (this.edge.swap) this.swapSlot()
       if (this.edge.art) {
         if (this.slot === 'sig') this.startSignature()
-        else this.castArt()
+        else if (this.slot === 'art') this.castArt()
+        else this.startTechnique()
       }
       this.matchTime += dt
       this.stats.time += dt
@@ -1820,7 +1853,7 @@ export class Game {
       if (this.spawnCd[id] > 0) continue
       this.spawnCd[id] = reinforceEvery(this.mode, id, this.element)
       const alive = this.fighters.filter((f) => f.alive && f.faction === id && f.role !== 'player')
-      if (alive.length >= (this.armyCap ?? this.mode.bots.cap)) continue
+      if (alive.length >= this.armyCap[id]) continue
       const defenders = alive.filter((f) => f.role === 'defend').length
       // Conquest: the gate post is the defence, so one defender is enough (MASTER_PLAN 5.3)
       const role: Role = defenders < (this.posts ? 1 : 2) ? 'defend' : alive.length % 4 === 0 ? 'skirmish' : 'march'
@@ -1874,6 +1907,7 @@ export class Game {
       f.commandT = Math.max(0, f.commandT - dt)
       f.stunT = Math.max(0, f.stunT - dt)
       f.bendCd = Math.max(0, f.bendCd - dt)
+      f.techCd = Math.max(0, f.techCd - dt)
       if (f.cooldown > 0) f.cooldown -= dt
       if (f.burnT > 0) {
         f.burnAcc += dt
@@ -3429,12 +3463,34 @@ export class Game {
       }
     }
     if (!target) return
+    // an element technique when one is ready and suits the distance (MASTER_PLAN 8.5)
+    if (f.techCd <= 0 && this.tech.live() < BOT_TECH.live) {
+      const id = botTechnique(f.faction, best, Math.random())
+      if (id) {
+        this.botTechnique(f, target, id)
+        return
+      }
+    }
     const choice = botBendChoice(best, Math.random(), !!f.figure.anim)
     if (!choice) return
     // Earth soldiers do not raise walls; they throw instead.
     const dir = f.faction === 'earth' && choice.dir === 'back' ? 'neutral' : choice.dir
     f.yaw = Math.atan2(target.x - f.x, target.z - f.z)
     this.castBend(f, dir, choice.power)
+  }
+
+  /** A bot's element technique: faces its target, plays the karate clip, and the runner times the move. */
+  private botTechnique(f: Fighter, target: Fighter, id: TechId): void {
+    f.yaw = Math.atan2(target.x - f.x, target.z - f.z)
+    f.cast = TECH.clip[id]
+    f.castLead = TECH.lead[id]
+    f.castFaceT = TECH.busy[id] + 0.15
+    f.bendCd = Math.max(f.bendCd, TECH.busy[id])
+    // the enemy skill sets the pace: slower for Recruit, quicker for Shogun
+    const pace = this.skill.bendThink / SKILL.samurai.bendThink
+    f.techCd = botTechWait(!!f.figure.anim, pace, Math.random())
+    this.botTechs++
+    this.tech.start(f as TechUnit, id, f.yaw)
   }
 
   private updateChargeOrb(player: Fighter | undefined): void {
@@ -3757,7 +3813,7 @@ export class Game {
       dist.push(f.alive ? Math.hypot(f.x - cx, f.z - cz) : has ? -1 : Infinity)
     }
     const tier = this.perf.tier === 'high' ? 2 : this.perf.tier === 'medium' ? 1 : 0
-    const pick = pickFull(dist, was, this.fullForce ?? ARMY.full[tier], this.fullForce !== null ? Infinity : ARMY.fullRange, ARMY.keep)
+    const pick = pickFull(dist, was, this.fullForce ?? CROWD_ARMY.full[tier], this.fullForce !== null ? Infinity : CROWD_ARMY.fullRange, CROWD_ARMY.keep)
     const want = new Set<number>(pick)
     for (let i = 0; i < list.length; i++) if (was[i] && !want.has(i)) this.returnCaptain(list[i])
     for (const i of pick) {
@@ -3846,18 +3902,51 @@ export class Game {
     this.soakLook(f, dt)
   }
 
+  /** Big-army savings on (crowd level and culling); the test hook bigArmy(false) turns them off to compare. */
+  private crowdOn = true
+  /** Test hook lodScale: pick detail levels as if the screen had this many times the pixels (a phone at 2x). */
+  private lodScale = 1
+  // The view's planes for culling captains, worked out once per frame (viewFrame).
+  private viewFrustum = new THREE.Frustum()
+  private viewPlanes: [number, number, number, number][] = []
+  private viewFrame = -1
+  private viewMat = new THREE.Matrix4()
+
+  /** Is this fighter's body, or the far end of its shadow, inside the camera's view? */
+  private inView(f: Fighter): boolean {
+    if (this.viewFrame !== this.visFrame) {
+      this.viewFrame = this.visFrame
+      this.camera.updateMatrixWorld()
+      this.viewMat.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse)
+      this.viewFrustum.setFromProjectionMatrix(this.viewMat)
+      this.viewPlanes = this.viewFrustum.planes.map((p) => [p.normal.x, p.normal.y, p.normal.z, p.constant])
+    }
+    const y = heightAt(f.x, f.z) + f.mv.y + 0.9
+    if (sphereSeen(this.viewPlanes, f.x, y, f.z, 1.6)) return true
+    // the shadow falls away from the sun; a low sun throws it far (kept to 14 m)
+    const h = Math.hypot(this.sunDir.x, this.sunDir.z)
+    if (h < 1e-3) return false
+    const len = Math.min(14, (1.8 * h) / Math.max(0.05, this.sunDir.y))
+    return sphereSeen(this.viewPlanes, f.x - (this.sunDir.x / h) * len, y - 0.9, f.z - (this.sunDir.z / h) * len, 1.6)
+  }
+
   private animateCaptain(f: Fighter, dt: number): void {
     const anim = f.figure.anim
     if (!anim) return
     // Mesh detail by distance: coarser versions once their error is under ~1.5 px.
     this.renderer.getDrawingBufferSize(this.lodBuf)
     if (this.lodForce !== null) anim.lod.set(this.lodForce)
-    else anim.lod.update(this.camera.position, this.lodBuf.y / (2 * Math.tan((this.camera.fov * Math.PI) / 360)), anim.root, this.lodMin)
+    else anim.lod.update(this.camera.position, (this.lodScale * this.lodBuf.y) / (2 * Math.tan((this.camera.fov * Math.PI) / 360)), anim.root, this.lodMin, this.crowdOn && f.role !== 'player')
     // Level of detail: fighters far from the camera update their animation less often.
     const hero = f.role === 'player'
+    // Big armies: a captain out of view (body and shadow) is not drawn at all (the meshes skip
+    // three.js's own culling because skinned bounds do not follow the animation).
+    const seen = hero || !this.crowdOn || this.inView(f)
+    anim.root.visible = seen
+    anim.animator.lite = !hero && this.crowdOn && (anim.lod.level === CROWD_LEVEL || !seen)
     if (!hero) {
       const d = Math.hypot(f.x - this.camera.position.x, f.z - this.camera.position.z)
-      const every = d < 18 ? 0 : d < 38 ? 1 / 30 : 1 / 12
+      const every = !seen ? 1 / 6 : d < 18 ? 0 : d < 38 ? 1 / 30 : 1 / 12
       const acc = (this.animAcc.get(f) ?? 0) + dt
       if (acc < every) {
         this.animAcc.set(f, acc)
@@ -4387,7 +4476,7 @@ export class Game {
     let bestD = range
     // near: only the grid cells the range touches (8.3: hundreds of fighters made this the sim's top cost)
     if (range <= 60 && this.fgrid.size > 0) {
-      for (const k of cellsAround(x, z, range, ARMY.cell, this.fcells)) {
+      for (const k of cellsAround(x, z, range, CROWD_ARMY.cell, this.fcells)) {
         const list = this.fgrid.get(k)
         if (!list) continue
         for (const other of list) {
@@ -4510,8 +4599,7 @@ export class Game {
     if (row) row.hidden = !this.mode.systems.posts
     if (!this.mode.systems.posts) return
     const teams = this.view.teams
-    const size = normalizeArmy(this.setup.armySize)
-    this.posts = new Posts(CONQUEST_POSTS, startOwners(teams), startTickets(teams).map((t) => armyTickets(t, size)))
+    this.posts = new Posts(CONQUEST_POSTS, startOwners(teams), startTickets(teams).map((t) => Math.round(t * this.armyK)))
     this.view.tickets = this.posts.tickets
     if (!this.postVis) this.postVis = new PostVisuals(this.scene)
     this.postVis.build(this.posts.views, (t) => this.teamColor(t))
@@ -5157,6 +5245,17 @@ export class Game {
         return d
       }),
     )
+    // the player account (account.ts): experience for the match, shown under the record
+    const got = recordMatch({ won: win, kills: this.stats.kills, seconds, cores: this.stats.cores, posts: this.stats.posts })
+    const lv = levelFor(got.account.xp)
+    let xpLine = this.end.querySelector<HTMLElement>('#eba-end')
+    if (!xpLine) {
+      xpLine = document.createElement('p')
+      xpLine.id = 'eba-end'
+      xpLine.className = 'eba-end'
+      dl.parentElement!.after(xpLine)
+    }
+    xpLine.textContent = `${got.account.name}: +${got.gained} XP · ${lv.rank}, level ${lv.level}${got.levelUp ? ' — level up!' : ''}`
     el<HTMLButtonElement>('rematch').focus({ preventScroll: true })
 
     if (win) this.audio.victory()
@@ -5458,13 +5557,80 @@ export class Game {
 
   // ---------------- Signature moves (MASTER_PLAN 7.1) ----------------
 
-  /** Swap: the Art button switches between the element's Art and its signature move. */
+  /** Swap: the Art button steps through the Art, the signature move and the two techniques (8.5). */
   private swapSlot(): void {
-    this.slot = nextSlot(this.slot)
+    this.slot = nextMoveSlot(this.slot)
     this.flameOn = false
     const btn = el('btn-art')
-    btn.textContent = this.slot === 'sig' ? SIGNATURE.button[this.element] : ART[this.element].button
-    btn.classList.toggle('sig', this.slot === 'sig')
+    btn.textContent = this.slotButton()
+    btn.classList.toggle('sig', this.slot !== 'art')
+  }
+
+  private slotButton(): string {
+    const t = techFor(this.element, this.slot)
+    if (t) return TECH.button[t]
+    return this.slot === 'sig' ? SIGNATURE.button[this.element] : ART[this.element].button
+  }
+
+  private slotName(): string {
+    const t = techFor(this.element, this.slot)
+    if (t) return TECH.name[t]
+    return this.slot === 'sig' ? SIGNATURE.name[this.element] : ART[this.element].name
+  }
+
+  // ---------------- Element techniques (MASTER_PLAN 8.5) ----------------
+
+  /** The game side of the techniques: who is there, who is a foe, and how a blow lands. */
+  private techHost(): ConstructorParameters<typeof TechniqueRunner>[1] {
+    return {
+      units: () => this.fighters,
+      foe: (a, b) => this.foe(a, b),
+      hit: (victim, caster, damage, o) => {
+        const v = victim as Fighter
+        const c = caster as Fighter
+        const strike = resist(v.faction, strikeFor(c.faction, damage, false))
+        if (o.knock !== undefined) strike.knock = o.knock
+        strike.burn = Math.max(c.faction === 'fire' ? strike.burn : 0, o.burn ?? 0)
+        if (o.slow !== undefined) strike.slow = Math.max(v.faction === 'water' ? 0 : o.slow, 0)
+        this.hurtFighter(v, c, strike, o.from ?? null, !!o.unblockable)
+      },
+      hitStructures: (caster, x, z, r, damage) => {
+        const c = caster as Fighter
+        let any = false
+        for (const st of this.structures) {
+          if (!st.alive || !this.foe(st.faction, c.faction)) continue
+          if (Math.hypot(st.x - x, st.z - z) > st.radius + r) continue
+          this.withDamage(c, damage / Math.max(1, c.damage), () => this.hurtStructure(st, c))
+          any = true
+        }
+        return any
+      },
+      launch: (victim, speed) => launchUp((victim as Fighter).mv, speed),
+      shake: (x, z, k) => this.earthShake(x, z, k),
+      far: (x, z) => this.airFar(x, z),
+      pressGrass: (x, z, k) => this.world.pressGrass(x, z, k),
+    }
+  }
+
+  private startTechnique(): void {
+    const p = this.player()
+    const id: TechId | null = techFor(this.element, this.slot)
+    if (!id || !p?.alive || this.phase !== 'play' || this.pendingArt || p.stunT > 0 || p.downT >= 0) return
+    if (this.techBusy > 0 || this.energy < TECH.cost[id]) {
+      this.audio.deny()
+      return
+    }
+    this.spendEnergy(TECH.cost[id])
+    this.techBusy = TECH.busy[id]
+    const yaw = this.camYaw
+    p.yaw = yaw
+    // the karate clip plays at its own pace, so the move goes off as the blow lands
+    p.cast = TECH.clip[id]
+    p.castLead = TECH.lead[id]
+    p.castFaceT = TECH.busy[id] + 0.15
+    recordEvent({ type: 'art_used', element: this.element })
+    this.tech.start(p as TechUnit, id, yaw)
+    this.warnSwing(p, TECH.lead[id] + 0.15, 14, 0.5)
   }
 
   private spendEnergy(n: number): void {
@@ -5529,6 +5695,8 @@ export class Game {
     this.stepWhip(p, dt)
     this.stepFissures(dt)
     this.stepTornadoes(dt)
+    this.techBusy = Math.max(0, this.techBusy - dt)
+    this.tech.update(dt)
   }
 
   // Fire: a roaring cone of flame from both hands while the button is held.
@@ -6270,7 +6438,68 @@ export class Game {
     this.camera.lookAt(dest.look)
   }
 
+  private visFrame = 0
+
+  // Startup fix: a match used to freeze for a long time on iPhones while the captains were prepared and
+  // their shaders compiled. On the menu, load every captain model (levels of detail build on background
+  // threads), then draw one of each, full and at the crowd level, far below the map for a few frames so
+  // the phone compiles those shaders before the match. Stops if a match starts first.
+  private async warmCaptains(): Promise<void> {
+    const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+    const frames = (n: number) => new Promise<void>((r) => {
+      let k = 0
+      const f = () => (++k >= n ? r() : requestAnimationFrame(f))
+      requestAnimationFrame(f)
+    })
+    try {
+      await wait(800)
+      for (const id of ORDER) {
+        if (this.phase !== 'menu') return
+        await preloadCaptain(id)
+        await wait(60)
+      }
+      const group = new THREE.Group()
+      group.position.set(0, -400, 0)
+      const caps: { lod: { set(level: number): void } }[] = []
+      for (const id of ORDER) {
+        if (this.phase !== 'menu') return
+        const c = await loadCaptain(id)
+        if (c) {
+          group.add(c.root)
+          caps.push(c)
+        }
+        await frames(1)
+      }
+      if (this.phase !== 'menu') return
+      this.scene.add(group)
+      try {
+        for (const c of caps) c.lod.set(this.lodMin)
+        await frames(2)
+        for (const c of caps) c.lod.set(CROWD_LEVEL)
+        await frames(2)
+      } finally {
+        this.scene.remove(group)
+      }
+      // the crowd (8.3): each element's soldier baked and its shaders compiled before Start
+      for (const id of ORDER) {
+        if (this.phase !== 'menu') return
+        await this.crowd.prepare(id)
+        await frames(1)
+      }
+      if (this.phase === 'menu') this.crowd.warm(this.renderer, this.scene, this.camera)
+      // the element techniques' shapes (8.5): compiled now rather than on each move's first use
+      if (this.phase === 'menu') await this.tech.vis.warm(this.renderer, this.scene, this.camera)
+      this.warmed = true
+    } catch {
+      /* warming is only a head start */
+    }
+  }
+
+  /** Test hook flag: the menu warm-up finished. */
+  private warmed = false
+
   private updateVisuals(time: number): void {
+    this.visFrame++
     const animDt = this.visTime < 0 ? 0 : Math.min(0.1, Math.max(0, time - this.visTime))
     this.visTime = time
     if (this.posts && this.postVis) this.postVis.sync(this.posts.views, animDt)
@@ -6426,8 +6655,8 @@ export class Game {
     const cls = CLASSES[normalizeClass(this.setup.fighterClass)]
     el('trait').textContent = `${def.trait} ${cls.name}: ${cls.passive}`
     // the Art row shows the Art and its cooldown, or the signature move and the energy bar (7.1)
-    if (this.slot === 'sig') {
-      el('artname').textContent = `${SIGNATURE.name[this.element]} · Energy`
+    if (this.slot !== 'art') {
+      el('artname').textContent = `${this.slotName()} · Energy`
       el<HTMLElement>('artfill').style.width = `${(this.energy / SIGNATURE.energy.max) * 100}%`
     } else {
       el('artname').textContent = ART[this.element].name
@@ -6875,6 +7104,8 @@ export class Game {
             whipT: self.whipRun ? self.whipRun.t : null,
             fissures: self.fissures.length,
             ...self.sig.info(),
+            tech: { ...self.tech.info(), made: { ...self.tech.made }, busy: self.techBusy, bots: self.botTechs, live: self.tech.live() },
+            action: self.player()?.figure.anim?.animator.playing ?? null,
             button: el('btn-art').textContent,
           }
         },
@@ -6985,8 +7216,10 @@ export class Game {
         },
         /** Test hook (MASTER_PLAN 8.3): fill every team to `perTeam` bots now, spread round its spawn. */
         army(perTeam: number) {
-          self.armyCap = perTeam
-          for (const id of ORDER) self.fillArmy(id, perTeam)
+          for (const id of ORDER) {
+            self.armyCap[id] = perTeam
+            self.fillArmy(id, perTeam)
+          }
           return self.fighters.filter((f) => f.alive).length
         },
         /** 8.3: draw `n` soldiers as full captains whatever their distance (null: back to normal); for pictures */
@@ -7244,6 +7477,37 @@ export class Game {
           self.audio.unlock()
           self.audio.testBlast(count)
           self.audio.duck(1)
+        },
+        /** Test hook: fill every army to n soldiers at once (stress test for big teams). */
+        crowd(n: number) {
+          for (const id of ORDER) {
+            const lay = LAYOUTS[id]
+            let alive = self.fighters.filter((f) => f.alive && f.faction === id && f.role !== 'player').length
+            for (; alive < n; alive++) {
+              const a = alive * 2.399
+              const r = 3 + Math.sqrt(alive) * 1.6
+              const at = resolveCircle(lay.x * 0.7 + Math.cos(a) * r, lay.z * 0.7 + Math.sin(a) * r, 0.5, self.world.colliders)
+              self.spawnFighter(id, alive % 4 === 0 ? 'skirmish' : 'march', at.x, at.z, lay.yaw)
+            }
+          }
+          return self.fighters.filter((f) => f.alive).length
+        },
+        /** Test hook: has the menu warm-up (models, levels of detail, shaders) finished? */
+        warmed() {
+          return self.warmed
+        },
+        /** Test hook: switch the big-army savings (crowd level, culling) off and on, to compare. */
+        bigArmy(on: boolean) {
+          self.crowdOn = on
+        },
+        /** Test hook: choose detail levels as if the screen had k times the pixels (benchmarks at phone sharpness). */
+        lodScale(k: number) {
+          self.lodScale = k
+        },
+        /** Test hook: renderer counts for the last frame. */
+        drawInfo() {
+          const r = self.renderer.info.render
+          return { calls: r.calls, triangles: r.triangles, programs: self.renderer.info.programs?.length ?? 0, geometries: self.renderer.info.memory.geometries }
         },
         /** Test hook: show every captain at one level of detail (null = by distance again). */
         forceLod(level: number | null) {

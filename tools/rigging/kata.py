@@ -241,6 +241,98 @@ def P_charge_air(s, w=0.0):
     arm(s, L, (0.4, -0.6, 0.6), (-0.6, 0.2 + 0.2 * w, 0.6)); arm(s, R, (-0.4, -0.6, 0.6), (0.6, 0.2 - 0.2 * w, 0.6))
 
 
+# ---------------- element techniques (more moves: two per element) ----------------
+# Fire Wheel: an axe kick; the right leg swings up past the head and chops down, the wheel of fire
+# leaves the heel as it lands.
+def P_axe_chamber(s):
+    s.move('pelvis', (0, -0.02, -0.02)); plant(s, L, 0.1, 0.0); lean(s, -6)
+    leg(s, R, (-0.06, 0.55, 0.8), (-0.03, -0.75, 0.6)); guard(s, L, lead=True); guard(s, R)
+def P_axe_up(s):
+    s.move('pelvis', (0, 0.0, -0.06)); plant(s, L, 0.1, -0.02); lean(s, -18)
+    leg(s, R, (-0.05, 0.92, 0.38), (-0.04, 0.95, 0.25))
+    arm(s, L, (0.8, -0.2, 0.5), (0.5, 0.4, 0.75)); arm(s, R, (-0.7, -0.5, -0.4), (-0.3, 0.2, 0.9))
+def P_axe_down(s):
+    s.move('pelvis', (0, -0.2, 0.1)); plant(s, R, -0.14, 0.36, pole=(-0.3, 0, 1)); plant(s, L, 0.17, -0.32, pole=(0.1, 0, 1))
+    lean(s, 16); arm(s, L, (0.35, -0.6, 0.7), (0.1, -0.3, 1)); arm(s, R, (-0.35, -0.6, 0.7), (-0.1, -0.3, 1))
+
+# Fire Volley: a fast one-two-one-two-one of punches, a fireball off every fist.
+def P_jab(s, side, k=1.0):
+    other = R if side == L else L
+    sgn = 1 if side == R else -1
+    stance_front(s, L, low=0.16, turn=12 * sgn * k); twist(s, 14 * sgn * k); lean(s, 5)
+    punch(s, side, 0.05); chamber(s, other)
+
+# Ice Daggers: both arms wound back to the right, then swept round to the left, flinging a fan of ice.
+def P_sweep_load(s):
+    stance_front(s, L, low=0.16, turn=-34); twist(s, -30); lean(s, -3)
+    arm(s, L, (-0.35, -0.4, 0.85), (-0.85, -0.05, 0.5)); arm(s, R, (-0.9, -0.3, -0.3), (-0.8, 0.0, -0.4))
+def P_sweep_mid(s):
+    stance_front(s, L, low=0.2, turn=4, length=0.62); twist(s, 2); lean(s, 7)
+    arm(s, L, (0.15, -0.05, 1), (0.05, 0.0, 1)); arm(s, R, (-0.15, -0.05, 1), (-0.05, 0.0, 1))
+def P_sweep_end(s):
+    stance_front(s, L, low=0.2, turn=30, length=0.62); twist(s, 30); lean(s, 5)
+    arm(s, L, (0.95, -0.1, 0.25), (0.9, -0.05, 0.3)); arm(s, R, (0.55, -0.1, 0.85), (0.8, -0.05, 0.6))
+
+# Geyser: crouched low with the palms pressing at the ground, then a heave with both arms to the sky.
+def P_rise_low(s):
+    stance_horse(s, low=0.32, width=0.42); lean(s, 18)
+    arm(s, L, (0.3, -0.85, 0.45), (0.15, -0.8, 0.6)); arm(s, R, (-0.3, -0.85, 0.45), (-0.15, -0.8, 0.6))
+def P_rise_up(s):
+    stance_horse(s, low=0.04, width=0.34); lean(s, -7)
+    arm(s, L, (0.4, 0.85, 0.35), (0.18, 0.95, 0.3)); arm(s, R, (-0.4, 0.85, 0.35), (-0.18, 0.95, 0.3))
+
+# Boulder Toss: squat and grip under the ground, haul the rock up to the chest, wind back, then a
+# two-handed heave forward from a long stance.
+def P_lift_grip(s):
+    stance_horse(s, low=0.36, width=0.42); lean(s, 24)
+    arm(s, L, (0.2, -0.9, 0.35), (0.05, -0.95, 0.3)); arm(s, R, (-0.2, -0.9, 0.35), (-0.05, -0.95, 0.3))
+def P_lift_chest(s):
+    stance_horse(s, low=0.12, width=0.38); lean(s, -2)
+    arm(s, L, (0.35, -0.6, 0.6), (-0.2, 0.55, 0.8)); arm(s, R, (-0.35, -0.6, 0.6), (0.2, 0.55, 0.8))
+def P_lift_back(s):
+    stance_front(s, L, low=0.14, turn=-24, length=0.55); twist(s, -22); lean(s, -12)
+    arm(s, L, (0.2, 0.55, -0.3), (-0.1, 0.8, 0.5)); arm(s, R, (-0.55, 0.45, -0.6), (0.1, 0.7, 0.6))
+def P_lift_heave(s):
+    stance_front(s, L, low=0.22, turn=10, length=0.7); twist(s, 8); lean(s, 14)
+    palm(s, L, -0.06, 0.25); palm(s, R, -0.06, 0.25)
+
+# Earth Wave: a knee lifts, then a deep stance with both fists driven into the ground; the ground rolls
+# away from the fists.
+def P_wave_lift(s):
+    plant(s, L, 0.12, -0.02); lean(s, -4)
+    leg(s, R, (-0.1, 0.6, 0.78), (-0.05, -1, 0.1))
+    arm(s, L, (0.5, 0.3, 0.6), (0.2, 0.8, 0.4)); arm(s, R, (-0.5, 0.3, 0.6), (-0.2, 0.8, 0.4))
+def P_wave_down(s):
+    s.move('pelvis', (0, -0.3, 0.08)); plant(s, R, -0.2, 0.42, pole=(-0.3, 0, 1)); plant(s, L, 0.24, -0.3, pole=(0.3, 0, 1))
+    lean(s, 32); arm(s, L, (0.2, -0.7, 0.7), (0.06, -0.85, 0.5)); arm(s, R, (-0.2, -0.7, 0.7), (-0.06, -0.85, 0.5))
+def P_wave_push(s):
+    s.move('pelvis', (0, -0.24, 0.12)); plant(s, R, -0.2, 0.42, pole=(-0.3, 0, 1)); plant(s, L, 0.24, -0.3, pole=(0.3, 0, 1))
+    lean(s, 20); palm(s, L, -0.05, -0.35); palm(s, R, -0.05, -0.35)
+
+# Wind Blade: the right hand cocked high by the left ear, then a flat knife-hand slash out to the right.
+def P_chop_load(s):
+    stance_front(s, L, low=0.14, turn=-30); twist(s, -26)
+    arm(s, R, (0.55, 0.15, 0.35), (0.55, 0.75, -0.3)); guard(s, L, lead=True)
+def P_chop_hit(s):
+    stance_front(s, L, low=0.18, turn=14, length=0.6); twist(s, 12); lean(s, 6)
+    arm(s, R, (-0.25, 0.1, 1), (-0.2, 0.08, 1)); chamber(s, L)
+def P_chop_end(s):
+    stance_front(s, L, low=0.18, turn=34, length=0.6); twist(s, 32); lean(s, 4)
+    arm(s, R, (-1, 0.05, 0.25), (-0.95, 0.02, -0.1)); chamber(s, L)
+
+# Air Cannon: the hands cup a ball of air at the right hip, draw it to the chest, then a double palm
+# thrust drives it out.
+def P_cannon_cup(s):
+    stance_front(s, L, low=0.16, turn=-30); twist(s, -28); lean(s, -2)
+    arm(s, L, (-0.3, -0.85, 0.3), (-0.6, -0.1, 0.75)); arm(s, R, (-0.45, -0.85, -0.2), (0.1, 0.2, 0.95))
+def P_cannon_draw(s):
+    stance_horse(s, low=0.18, width=0.38); lean(s, -6)
+    arm(s, L, (0.4, -0.75, -0.3), (-0.35, 0.3, 0.85)); arm(s, R, (-0.4, -0.75, -0.3), (0.35, 0.3, 0.85))
+def P_cannon_hit(s):
+    stance_front(s, L, low=0.22, turn=0, length=0.72); lean(s, 12)
+    palm(s, L, -0.12, 0.08); palm(s, R, -0.12, 0.08)
+
+
 CLIPS = {
     # name: (loop, [(t, pose), ...])
     'Kata_Kamae_Loop': (True, [(0, lambda s: P_kamae(s, 0)), (0.42, lambda s: P_kamae(s, 0.03)), (0.84, lambda s: P_kamae(s, 0))]),
@@ -257,6 +349,17 @@ CLIPS = {
     'Kata_Fly_Glide_Loop': (True, [(0, P_glide), (1.1, P_glide_b), (2.2, P_glide)]),
     'Kata_Fly_Spout_Loop': (True, [(0, P_spout), (1.0, P_spout_b), (2.0, P_spout)]),
     'Kata_Fly_Surf_Loop': (True, [(0, P_surf), (0.8, P_surf_b), (1.6, P_surf)]),
+    # element techniques: they start from the fighting stance the captain stands in, so the blend into them
+    # is smooth (a clip starting in the wide horse stance swung a leg out while blending from Kamae)
+    'Kata_AxeKick': (False, [(0, P_kamae), (0.12, P_axe_chamber), (0.24, P_axe_up), (0.34, P_axe_down), (0.5, P_axe_down), (0.74, P_kamae)]),
+    'Kata_Barrage': (False, [(0, P_punch_load), (0.1, lambda s: P_jab(s, R)), (0.2, lambda s: P_jab(s, L)), (0.3, lambda s: P_jab(s, R)),
+                             (0.4, lambda s: P_jab(s, L)), (0.5, lambda s: P_jab(s, R)), (0.64, lambda s: P_jab(s, R, 0.8)), (0.88, P_kamae)]),
+    'Kata_Sweep': (False, [(0, P_kamae), (0.14, P_sweep_load), (0.24, P_sweep_mid), (0.34, P_sweep_end), (0.48, P_sweep_end), (0.72, P_kamae)]),
+    'Kata_Rise': (False, [(0, P_kamae), (0.22, P_rise_low), (0.32, P_rise_low), (0.44, P_rise_up), (0.66, P_rise_up), (0.92, P_kamae)]),
+    'Kata_LiftThrow': (False, [(0, P_kamae), (0.16, P_lift_grip), (0.4, P_lift_chest), (0.52, P_lift_back), (0.62, P_lift_heave), (0.78, P_lift_heave), (1.02, P_kamae)]),
+    'Kata_GroundWave': (False, [(0, P_kamae), (0.14, P_wave_lift), (0.3, P_wave_down), (0.42, P_wave_down), (0.54, P_wave_push), (0.8, P_kamae)]),
+    'Kata_Chop': (False, [(0, P_kamae), (0.12, P_chop_load), (0.2, P_chop_hit), (0.3, P_chop_end), (0.42, P_chop_end), (0.64, P_kamae)]),
+    'Kata_Cannon': (False, [(0, P_kamae), (0.16, P_cannon_cup), (0.3, P_cannon_draw), (0.4, P_cannon_hit), (0.56, P_cannon_hit), (0.82, P_kamae)]),
 }
 
 
@@ -375,7 +478,7 @@ def render(sk, model_path, out, items):
             ax.add_collection(PolyCollection(v[o], facecolors=np.stack([sh * .95, sh * .75, sh * .6, np.ones_like(sh)], 1)[o], edgecolors='none'))
             ax.axhline(0, color='#888', lw=.6); ax.set_xlim(-1.3, 1.3); ax.set_ylim(-.1, 2.4); ax.set_aspect('equal'); ax.axis('off')
             ax.set_title(f'{clip[5:]} {t} {mode}', fontsize=7)
-    plt.tight_layout(); plt.savefig(out, dpi=70)
+    plt.tight_layout(); plt.savefig(out, dpi=int(__import__('os').environ.get('DPI', '70')))
 
 
 if __name__ == '__main__':

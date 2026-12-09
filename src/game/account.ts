@@ -1,0 +1,207 @@
+// Pure player-account rules: the profile you play as (name, crest element), experience and rank from
+// matches, and a transfer code to carry the account to another device. No DOM, no Three, no I/O; the
+// panel (account-panel.ts) stores it in localStorage `eb_account`. Tests in account.test.ts.
+//
+// The game is a static site, so the account lives on the device. `id` is made once and never changes:
+// it is the key a server would use if online play is added later (docs/online-plan.md).
+
+import type { ElementId } from './elements.ts'
+
+export const ACCOUNT_VERSION = 1
+
+export interface Account {
+  version: number
+  /** Made once, never shown or changed. */
+  id: string
+  /** What you are called on the menu and the end screen. */
+  name: string
+  /** Your crest: the element on your account card (and the bastion picked first on the menu). */
+  crest: ElementId
+  /** ISO date the account was made. */
+  created: string
+  xp: number
+  matches: number
+  wins: number
+  kills: number
+}
+
+export const ACCOUNT = {
+  name: { min: 3, max: 16 },
+  /** Experience for one match. */
+  xp: { played: 40, win: 100, kill: 8, killCap: 40, core: 35, post: 12, minute: 6, minuteCap: 20 },
+  /** Experience for level n+1 is `step * n` more than for level n. */
+  step: 120,
+}
+
+/** Ranks by level, lowest first. */
+export const RANKS: readonly { from: number; title: string }[] = [
+  { from: 1, title: 'Ashigaru' },
+  { from: 5, title: 'Samurai' },
+  { from: 10, title: 'Hatamoto' },
+  { from: 15, title: 'Daimyō' },
+  { from: 20, title: 'Shōgun' },
+]
+
+const CRESTS: readonly ElementId[] = ['earth', 'fire', 'air', 'water']
+
+function isCrest(v: unknown): v is ElementId {
+  return typeof v === 'string' && (CRESTS as readonly string[]).includes(v)
+}
+
+function count(v: unknown): number {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0
+}
+
+/** A fresh account. `rand` (0..1) picks the id and the default name; pass Math.random. */
+export function newAccount(rand: () => number, crest: ElementId = 'fire', now = new Date()): Account {
+  let id = 'eb-'
+  for (let i = 0; i < 12; i++) id += '0123456789abcdefghjkmnpqrstvwxyz'[Math.floor(rand() * 32) % 32]
+  return {
+    version: ACCOUNT_VERSION,
+    id,
+    name: `Ronin ${String(1000 + Math.floor(rand() * 9000))}`,
+    crest,
+    created: now.toISOString().slice(0, 10),
+    xp: 0,
+    matches: 0,
+    wins: 0,
+    kills: 0,
+  }
+}
+
+/** Tidy a typed name: spaces collapsed and trimmed. */
+export function tidyName(raw: string): string {
+  return raw.replace(/\s+/g, ' ').trim()
+}
+
+/** Why a name cannot be used, or null if it is fine. Letters (any language), digits, spaces, - _ . ' */
+export function nameProblem(raw: string): string | null {
+  const name = tidyName(raw)
+  if (name.length < ACCOUNT.name.min) return `At least ${ACCOUNT.name.min} characters.`
+  if (name.length > ACCOUNT.name.max) return `At most ${ACCOUNT.name.max} characters.`
+  if (!/^[\p{L}\p{N} _.'-]+$/u.test(name)) return 'Letters, numbers, spaces and - _ . \' only.'
+  if (!/[\p{L}\p{N}]/u.test(name)) return 'Use at least one letter or number.'
+  return null
+}
+
+/** A stored or imported account made safe; null if it is not an account at all. */
+export function normalizeAccount(value: unknown): Account | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  const v = value as Record<string, unknown>
+  if (typeof v.id !== 'string' || !/^eb-[0-9a-z]{8,24}$/.test(v.id)) return null
+  const name = typeof v.name === 'string' && nameProblem(v.name) === null ? tidyName(v.name) : 'Ronin'
+  const created = typeof v.created === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v.created) ? v.created : '2026-01-01'
+  const matches = count(v.matches)
+  return {
+    version: ACCOUNT_VERSION,
+    id: v.id,
+    name,
+    crest: isCrest(v.crest) ? v.crest : 'fire',
+    created,
+    xp: count(v.xp),
+    matches,
+    wins: Math.min(matches, count(v.wins)),
+    kills: count(v.kills),
+  }
+}
+
+/** Total experience needed to reach a level (level 1 needs 0). */
+export function xpForLevel(level: number): number {
+  const n = Math.max(1, Math.floor(level)) - 1
+  return (ACCOUNT.step * n * (n + 1)) / 2
+}
+
+/** Level, rank and progress to the next level for an amount of experience. */
+export function levelFor(xp: number): { level: number; rank: string; into: number; need: number } {
+  let level = 1
+  while (xpForLevel(level + 1) <= xp) level++
+  let rank = RANKS[0].title
+  for (const r of RANKS) if (level >= r.from) rank = r.title
+  const into = xp - xpForLevel(level)
+  return { level, rank, into, need: xpForLevel(level + 1) - xpForLevel(level) }
+}
+
+export interface MatchResult {
+  won: boolean
+  kills: number
+  seconds: number
+  /** Enemy cores broken (Siege). */
+  cores: number
+  /** Posts taken (Conquest). */
+  posts: number
+}
+
+/** Experience for one finished match. Playing always earns something; time counts only up to a cap. */
+export function xpForMatch(r: MatchResult): number {
+  const x = ACCOUNT.xp
+  return (
+    x.played +
+    (r.won ? x.win : 0) +
+    Math.min(count(r.kills), x.killCap) * x.kill +
+    count(r.cores) * x.core +
+    count(r.posts) * x.post +
+    Math.min(Math.floor(count(r.seconds) / 60), x.minuteCap) * x.minute
+  )
+}
+
+/** The account after a match, and what changed (for the end screen). */
+export function afterMatch(a: Account, r: MatchResult): { account: Account; gained: number; levelUp: boolean } {
+  const gained = xpForMatch(r)
+  const before = levelFor(a.xp).level
+  const account: Account = {
+    ...a,
+    xp: a.xp + gained,
+    matches: a.matches + 1,
+    wins: a.wins + (r.won ? 1 : 0),
+    kills: a.kills + count(r.kills),
+  }
+  return { account, gained, levelUp: levelFor(account.xp).level > before }
+}
+
+// ---- transfer code: the whole account as one line of text, with a check so typos are caught ----
+
+const CODE_PREFIX = 'EB1-'
+
+function checksum(s: string): string {
+  let h = 2166136261
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i)
+    h = Math.imul(h, 16777619) >>> 0
+  }
+  return (h % 1679616).toString(36).padStart(4, '0')
+}
+
+function toBase64Url(text: string): string {
+  const bytes = new TextEncoder().encode(text)
+  let bin = ''
+  for (const b of bytes) bin += String.fromCharCode(b)
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+function fromBase64Url(code: string): string {
+  const b64 = code.replace(/-/g, '+').replace(/_/g, '/')
+  const bin = atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4))
+  return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)))
+}
+
+/** A code that carries the account to another device. */
+export function encodeAccount(a: Account): string {
+  const body = toBase64Url(JSON.stringify(a))
+  return `${CODE_PREFIX}${body}.${checksum(body)}`
+}
+
+/** The account in a transfer code, or why it cannot be read. */
+export function decodeAccount(raw: string): { account: Account } | { error: string } {
+  const code = raw.replace(/\s+/g, '')
+  if (!code.startsWith(CODE_PREFIX)) return { error: 'That is not an Elemental Bastions account code.' }
+  const dot = code.lastIndexOf('.')
+  if (dot < 0) return { error: 'The code is cut short. Copy all of it.' }
+  const body = code.slice(CODE_PREFIX.length, dot)
+  if (checksum(body) !== code.slice(dot + 1)) return { error: 'The code has a typo or is cut short. Copy all of it.' }
+  try {
+    const account = normalizeAccount(JSON.parse(fromBase64Url(body)))
+    return account ? { account } : { error: 'The code does not hold an account.' }
+  } catch {
+    return { error: 'The code could not be read.' }
+  }
+}

@@ -1,4 +1,4 @@
-// usage: node tools/shots/battle.cjs <armySize> [seconds] [mode]  -- MASTER_PLAN 8.3: a real match with the
+// usage: node tools/shots/battle.cjs <armySize> [seconds] [mode]   (TEAMS=ffa|duo|solo; 5 = Standard)  -- MASTER_PLAN 8.3: a real match with the
 // "Army size" setup (5 / 25 / 50 / 100 a team), played for `seconds` of game time. Prints, every 10 s, the
 // fighters alive, crowd / full counts and the sim ms per game second; pictures (SHOT=1) from the player's
 // camera and from above the middle of the field: shots/battle-<size>-<t>.png and -air-<t>.png.
@@ -11,11 +11,11 @@ const mode = process.argv[4] || 'siege'
   const p = await b.newPage({ viewport: { width: 844, height: 390 }, deviceScaleFactor: Number(process.env.DPR || 1) })
   const errors = []
   p.on('pageerror', (e) => errors.push(e.message))
-  await p.addInitScript(([size, mode, q]) => {
+  await p.addInitScript(([size, mode, q, process_teams]) => {
     localStorage.setItem('eb_tutorial_seen', '1')
     localStorage.setItem('eb_settings', JSON.stringify({ quality: q }))
-    localStorage.setItem('eb_match', JSON.stringify({ mode, teams: 'ffa', armySize: size }))
-  }, [size, mode, process.env.Q || 'medium'])
+    localStorage.setItem('eb_match', JSON.stringify({ mode, teams: process_teams, army: size === 5 ? 'standard' : size }))
+  }, [size, mode, process.env.Q || 'medium', process.env.TEAMS || 'ffa'])
   await p.goto(`http://127.0.0.1:${process.env.PORT || 47321}/`)
   await p.waitForFunction(() => window.__bastions)
   await p.click('#choices .choice[data-faction="fire"]', { timeout: 180000 })

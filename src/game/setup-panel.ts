@@ -8,6 +8,9 @@ import {
   MODE_ORDER,
   TEAM_ORDER,
   TEAM_SETUPS,
+  armySizesFor,
+  normalizeArmy,
+  type ArmySize,
   getMode,
   neighbours,
   normalizeSetup,
@@ -16,7 +19,6 @@ import {
 } from './modes.ts'
 import { WEATHER_NAMES, WEATHER_ORDER, normalizeWeather } from './weather.ts'
 import { CLASSES, CLASS_ORDER, normalizeClass } from './classes.ts'
-import { ARMY_NAMES, ARMY_SIZES, normalizeArmy } from './army.ts'
 import { DIFFICULTY_NAMES, DIFFICULTY_ORDER, normalizeDifficulty } from './bot-skill.ts'
 
 /** Modes shown in the picker that are not playable yet. */
@@ -36,11 +38,11 @@ export class SetupPanel {
   private readonly title: HTMLElement
   private readonly modeRow: HTMLElement
   private readonly teamRow: HTMLElement
+  private readonly armyRow: HTMLElement
   private readonly allyWrap: HTMLElement
   private readonly allyRow: HTMLElement
   private readonly weatherRow: HTMLElement
   private readonly skillRow: HTMLElement
-  private readonly armyRow: HTMLElement
   private readonly classRow: HTMLElement
   private readonly blurb: HTMLElement
   private readonly startBtn: HTMLButtonElement
@@ -57,6 +59,8 @@ export class SetupPanel {
       <div class="ebq-row" role="radiogroup" aria-label="Mode" data-row="mode"></div>
       <p class="ebq-label">Teams</p>
       <div class="ebq-row" role="radiogroup" aria-label="Teams" data-row="teams"></div>
+      <p class="ebq-label">Army</p>
+      <div class="ebq-row" role="radiogroup" aria-label="Army size" data-row="army"></div>
       <p class="ebq-label">Your class</p>
       <div class="ebq-row ebq-classes" role="radiogroup" aria-label="Your class" data-row="class"></div>
       <div class="ebq-ally">
@@ -73,8 +77,6 @@ export class SetupPanel {
           <div class="ebq-row" role="radiogroup" aria-label="Enemy skill" data-row="skill"></div>
         </div>
       </div>
-      <p class="ebq-label">Army size <span class="ebq-note">soldiers per team</span></p>
-      <div class="ebq-row" role="radiogroup" aria-label="Army size" data-row="army"></div>
       <p class="ebq-blurb"></p>
       <div class="ebq-actions">
         <button type="button" class="ebq-back">Back</button>
@@ -83,11 +85,11 @@ export class SetupPanel {
     this.title = this.root.querySelector('.ebq-title') as HTMLElement
     this.modeRow = this.root.querySelector('[data-row="mode"]') as HTMLElement
     this.teamRow = this.root.querySelector('[data-row="teams"]') as HTMLElement
+    this.armyRow = this.root.querySelector('[data-row="army"]') as HTMLElement
     this.allyWrap = this.root.querySelector('.ebq-ally') as HTMLElement
     this.allyRow = this.root.querySelector('[data-row="ally"]') as HTMLElement
     this.weatherRow = this.root.querySelector('[data-row="weather"]') as HTMLElement
     this.skillRow = this.root.querySelector('[data-row="skill"]') as HTMLElement
-    this.armyRow = this.root.querySelector('[data-row="army"]') as HTMLElement
     this.classRow = this.root.querySelector('[data-row="class"]') as HTMLElement
     this.blurb = this.root.querySelector('.ebq-blurb') as HTMLElement
     this.startBtn = this.root.querySelector('.ebq-start') as HTMLButtonElement
@@ -170,6 +172,13 @@ export class SetupPanel {
         this.option(`teams:${t}`, TEAM_SETUPS[t].name, null, t === this.setup.teams, () => this.pick({ teams: t })),
       ),
     )
+    // army size (step 3): only the sizes this team setup can field without slowing the game
+    const army = normalizeArmy(this.setup.army, this.setup.teams)
+    this.armyRow.replaceChildren(
+      ...armySizesFor(this.setup.teams).map((a: ArmySize) =>
+        this.option(`army:${a}`, a === 'standard' ? 'Standard' : String(a), a === 'standard' ? '5 soldiers a bastion' : 'a side', a === army, () => this.pick({ army: a })),
+      ),
+    )
     const duo = this.setup.teams === 'duo'
     this.allyWrap.hidden = !duo
     if (duo) {
@@ -195,10 +204,6 @@ export class SetupPanel {
       ...DIFFICULTY_ORDER.map((d) =>
         this.option(`skill:${d}`, DIFFICULTY_NAMES[d], null, d === skill, () => this.pick({ difficulty: d })),
       ),
-    )
-    const size = normalizeArmy(this.setup.armySize)
-    this.armyRow.replaceChildren(
-      ...ARMY_SIZES.map((n) => this.option(`army:${n}`, ARMY_NAMES[n], null, n === size, () => this.pick({ armySize: n }))),
     )
     const cls = normalizeClass(this.setup.fighterClass)
     this.classRow.replaceChildren(
