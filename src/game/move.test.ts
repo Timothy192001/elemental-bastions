@@ -5,6 +5,7 @@ import {
   flightLeft,
   type MoveIntent,
   type MoveState,
+  isDashing,
   isDodging,
   isInvulnerable,
   launchUp,
@@ -474,6 +475,70 @@ function fly(el: keyof typeof FLIGHT, secs: number, want = { wantX: 0, wantZ: 0 
   sprint.vx = 9
   stepMove(sprint, intent({ dodge: true, wantX: 9, dodgeHeld: false }), DT)
   assert.ok(sprint.dodgeRoll)
+}
+
+// --- Bending dash (MASTER_PLAN 8.1) ---
+{
+  // Run a dash to its end; returns the distance along +z and the time.
+  const dash = (back: boolean, dt = DT) => {
+    const s = makeMoveState()
+    stepMove(s, intent({ dash: true, dashBack: back, faceX: 0, faceZ: 1 }), dt)
+    assert.ok(s.dashed && isDashing(s), 'the press starts the dash')
+    let z = s.vz * dt
+    let t = dt
+    while (isDashing(s) && t < 2) {
+      stepMove(s, intent(), dt)
+      z += s.vz * dt
+      t += dt
+    }
+    return { s, z, t }
+  }
+  const fwd = dash(false)
+  assert.ok(Math.abs(fwd.t - MOVE.dashTime) < 2 * DT, `dash time (${fwd.t.toFixed(2)})`)
+  assert.ok(Math.abs(fwd.z - MOVE.dashDistance) < 0.4, `forward dash covers its distance (${fwd.z.toFixed(2)})`)
+  const back = dash(true)
+  assert.ok(Math.abs(back.z + MOVE.dashBackDistance) < 0.4, `backward dash goes the other way (${back.z.toFixed(2)})`)
+  assert.ok(back.s.dashEnded || !isDashing(back.s))
+  // the same distance at 30 and 120 frames a second
+  for (const dt of [1 / 30, 1 / 120]) assert.ok(Math.abs(dash(false, dt).z - fwd.z) < 0.35, `frame-rate independent at ${dt}`)
+  // glides out (keeps some speed), then the cool-down stops a second dash at once
+  const s = fwd.s
+  assert.ok(Math.hypot(s.vx, s.vz) > 3, 'keeps some speed after the dash')
+  stepMove(s, intent({ dash: true }), DT)
+  assert.ok(!isDashing(s), 'cool-down blocks an instant second dash')
+  for (let i = 0; i < 40; i++) stepMove(s, intent(), DT)
+  stepMove(s, intent({ dash: true }), DT)
+  assert.ok(isDashing(s), 'dash again after the cool-down')
+  // in the air: holds the height, once per time in the air
+  const air = makeMoveState()
+  press(air)
+  for (let i = 0; i < 10; i++) stepMove(air, intent(), DT)
+  const y0 = air.y
+  stepMove(air, intent({ dash: true }), DT)
+  assert.ok(isDashing(air), 'air dash starts')
+  while (isDashing(air)) stepMove(air, intent(), DT)
+  assert.ok(Math.abs(air.y - y0) < 0.05, `height held through the air dash (${(air.y - y0).toFixed(3)})`)
+  for (let i = 0; i < 40; i++) stepMove(air, intent(), DT)
+  if (!air.grounded) {
+    stepMove(air, intent({ dash: true }), DT)
+    assert.ok(!isDashing(air), 'only one dash per time in the air')
+  }
+  // no dash during a dodge; no dodge during a dash
+  const d = makeMoveState()
+  stepMove(d, intent({ dodge: true, wantX: 1 }), DT)
+  stepMove(d, intent({ dash: true }), DT)
+  assert.ok(!isDashing(d), 'no dash while dodging')
+  const e = makeMoveState()
+  stepMove(e, intent({ dash: true }), DT)
+  stepMove(e, intent({ dodge: true, wantX: 1 }), DT)
+  assert.ok(!isDodging(e), 'no dodge while dashing')
+  // a jump late in the dash ends it and keeps the speed
+  const j = makeMoveState()
+  stepMove(j, intent({ dash: true }), DT)
+  while (j.dashT < MOVE.dashJumpCancel) stepMove(j, intent(), DT)
+  stepMove(j, intent({ jump: true }), DT)
+  for (let i = 0; i < 10; i++) stepMove(j, intent(), DT)
+  assert.ok(!isDashing(j) && !j.grounded && Math.hypot(j.vx, j.vz) > 4, 'dash-jump carries the speed')
 }
 
 console.log('move tests passed')

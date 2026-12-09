@@ -36,7 +36,6 @@ export interface MatchRecord {
   seconds: number
   kills: number
   deaths: number
-  ore: number
   damage: number
   cores: number
   postsTaken: number
@@ -98,7 +97,6 @@ export function endScreen(r: MatchRecord, winLine: string): EndScreen {
     rows: [
       ...common,
       { label: 'Cores broken', value: whole(r.cores) },
-      { label: 'Ore earned', value: whole(r.ore) },
       ...tail,
     ],
   }

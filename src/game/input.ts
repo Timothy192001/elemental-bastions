@@ -1,7 +1,7 @@
 import { BUTTON, PAD, actionDown, actionPressed, deadzone, isDown, lookCurve, navDir, navPick, navRepeat, type NavDir } from './gamepad.ts'
 
-/** What the controller drives right now: the fight, build placement, or menus and dialogs. */
-export type PadMode = 'play' | 'build' | 'menu'
+/** What the controller drives right now: the fight, or menus and dialogs. */
+export type PadMode = 'play' | 'menu'
 
 export class Input {
   forward = 0
@@ -10,9 +10,6 @@ export class Input {
   /** Block is held (K, or the Block button). */
   block = false
   sprint = false
-  summonEdge = false
-  buildEdge = false
-  placeEdge = false
   abilityEdge = false
   /** The Art button held down (E, right mouse, the Art button): the flamethrower burns while held. */
   ability = false
@@ -22,13 +19,13 @@ export class Input {
   /** Jump and dodge presses (one tick each). */
   jumpEdge = false
   dodgeEdge = false
+  /** Dash (Q, the Dash button, RB): a burst forward, or backward when the stick is pulled back. */
+  dashEdge = false
   /** Dodge held down (a held dodge rolls, a tap sidesteps). */
   dodgeHeld = false
   private dodgeHold = false
   /** Jump is held down (hold in the air to bend-fly). */
   jumpHeld = false
-  arm: 'wall' | 'tower' | null = null
-  armEdge = false
   lookDx = 0
   lookDy = 0
   lookSensitivity = 1
@@ -103,15 +100,6 @@ export class Input {
     this.bindHold('btn-attack', (down) => {
       this.attackHold = down
     })
-    this.bindTap('btn-summon', () => {
-      this.summonEdge = true
-    })
-    this.bindTap('btn-build', () => {
-      this.buildEdge = true
-    })
-    this.bindTap('btn-place', () => {
-      this.placeEdge = true
-    })
     this.bindHold('btn-art', (down) => {
       if (down) this.abilityEdge = true
       this.abilityHold = down
@@ -131,11 +119,8 @@ export class Input {
       if (down) this.dodgeEdge = true
       this.dodgeHold = down
     })
-    document.querySelectorAll<HTMLButtonElement>('[data-arm]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const arm = btn.dataset.arm
-        if (arm === 'wall' || arm === 'tower') this.chooseArm(arm)
-      })
+    this.bindHold('btn-dash', (down) => {
+      if (down) this.dashEdge = true
     })
   }
 
@@ -205,15 +190,12 @@ export class Input {
   }
 
   clearEdges(): void {
-    this.summonEdge = false
-    this.buildEdge = false
-    this.placeEdge = false
     this.primaryEdge = false
     this.abilityEdge = false
     this.swapEdge = false
-    this.armEdge = false
     this.jumpEdge = false
     this.dodgeEdge = false
+    this.dashEdge = false
   }
 
   takeLook(): { dx: number; dy: number; wheel: number } {
@@ -287,11 +269,7 @@ export class Input {
       if (Math.hypot(lx, ly) < PAD.sprintKeep) this.padSprint = false
       this.lookDx += lookCurve(rx) * PAD.lookYaw * dt
       this.lookDy += lookCurve(ry) * PAD.lookPitch * dt
-      const building = mode === 'build'
-      // while building, the strike buttons place instead of striking (like a click)
-      if (building) {
-        if (actionPressed(down, prev, 'strike')) this.placeEdge = true
-      } else held.attack = actionDown(down, 'strike')
+      held.attack = actionDown(down, 'strike')
       held.block = actionDown(down, 'block')
       held.ability = actionDown(down, 'element')
       held.jump = actionDown(down, 'jump')
@@ -300,10 +278,7 @@ export class Input {
       if (actionPressed(down, prev, 'dodge')) this.dodgeEdge = true
       if (actionPressed(down, prev, 'element')) this.abilityEdge = true
       if (actionPressed(down, prev, 'swap')) this.swapEdge = true
-      if (actionPressed(down, prev, 'summon')) this.summonEdge = true
-      if (actionPressed(down, prev, 'build')) this.buildEdge = true
-      if (actionPressed(down, prev, 'wall')) this.chooseArm('wall')
-      if (actionPressed(down, prev, 'tower')) this.chooseArm('tower')
+      if (actionPressed(down, prev, 'dash')) this.dashEdge = true
       if (actionPressed(down, prev, 'pause')) this.sendKey('KeyP', 'p')
     }
     this.padPrev = down
@@ -397,13 +372,9 @@ export class Input {
     }
     if (e.code === 'Space') this.jumpEdge = true
     if (e.code === 'KeyC') this.dodgeEdge = true
-    if (e.code === 'KeyQ') this.summonEdge = true
-    if (e.code === 'KeyB') this.buildEdge = true
-    if (e.code === 'KeyF') this.placeEdge = true
+    if (e.code === 'KeyQ') this.dashEdge = true
     if (e.code === 'KeyE') this.abilityEdge = true
     if (e.code === 'KeyR') this.swapEdge = true
-    if (e.code === 'Digit1') this.chooseArm('wall')
-    if (e.code === 'Digit2') this.chooseArm('tower')
     if (e.code === 'Escape' && document.pointerLockElement) document.exitPointerLock()
   }
 
@@ -491,11 +462,6 @@ export class Input {
     this.stickVec.x = Math.abs(x) < dead ? 0 : x
     this.stickVec.y = Math.abs(y) < dead ? 0 : y
     this.placeStick(this.stickVec.x * radius, this.stickVec.y * radius)
-  }
-
-  private chooseArm(arm: 'wall' | 'tower'): void {
-    this.arm = arm
-    this.armEdge = true
   }
 
   private onStickEnd = (e: TouchEvent): void => {

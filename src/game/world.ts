@@ -10,9 +10,9 @@ import {
 } from './elements.ts'
 import type { ConcreteTier } from './perf.ts'
 import { buildNature, detailGround, useScannedRock } from './nature.ts'
-import { GROUND_CELL, HAZARDS as TERRAIN_HAZARDS, LAGOON, heightAt, ridgeColliders, RIDGES } from './terrain.ts'
+import { GROUND_CELL, HAZARDS as TERRAIN_HAZARDS, LAGOON, LAGOON_DRY, heightAt, ridgeColliders, RIDGES } from './terrain.ts'
 import { distToSegment } from './sim.ts'
-import { RING, STONE_LOOK, ringBlocks } from './base-plan.ts'
+import { CITY, STONE_LOOK } from './base-plan.ts'
 import { buildBases } from './bases.ts'
 import { buildSurfaces } from './surfaces.ts'
 
@@ -293,9 +293,11 @@ function paintWater(x: number, z: number, nl: number, nm: number): void {
   const dx = x - LAGOON.x
   const dz = z - LAGOON.z
   const de = Math.sqrt(dx * dx + dz * dz) + (nm - 0.5) * 3.4 + (nl - 0.5) * 1.5
-  if (de < R) {
+  // the lagoon is a moat round the city (MASTER_PLAN 8.2): the city floor inside it stays dry
+  const inner = de - LAGOON_DRY.r
+  if (de < R && inner > 0) {
     // lagoon bed: shallow turquoise to deep blue, with sandbars and caustics
-    const depth = clamp01((R - de) / 22)
+    const depth = clamp01(Math.min(R - de, inner) / 7)
     pr = 92 - 62 * depth
     pg = 172 - 86 * depth
     pb = 176 - 58 * depth
@@ -506,8 +508,9 @@ function paintGround(): THREE.CanvasTexture {
 
       // bastion courtyards: element-tinted paving that frays into the land
       const bd = S[7]
-      if (bd < 18.5) {
-        const k = 1 - smooth(13, 17.4, bd + (noise(x * 0.5 + 9, z * 0.5 - 5) - 0.5) * 3.2)
+      // the paving fills the whole walled city (MASTER_PLAN 8.2) and frays out past the wall
+      if (bd < CITY.wallR + 6.5) {
+        const k = 1 - smooth(CITY.wallR + 0.5, CITY.wallR + 4.9, bd + (noise(x * 0.5 + 9, z * 0.5 - 5) - 0.5) * 3.2)
         if (k > 0) {
           flags(x, z, 1.7, 0)
           const st = STONE_COLORS[best]
@@ -905,7 +908,7 @@ export function ghostify(group: THREE.Group): void {
 function clearOfRoads(x: number, z: number, pad: number): boolean {
   if (Math.hypot(x, z) < 14) return false
   for (const id of ORDER) {
-    if (Math.hypot(x - LAYOUTS[id].x, z - LAYOUTS[id].z) < 16) return false
+    if (Math.hypot(x - LAYOUTS[id].x, z - LAYOUTS[id].z) < CITY.wallR + 8) return false
   }
   for (const seg of ROAD_LIST) {
     if (distToSegment(x, z, seg.x1, seg.z1, seg.x2, seg.z2) < pad) return false
@@ -1007,10 +1010,7 @@ export function buildWorld(scene: THREE.Scene): World {
     pad.receiveShadow = true
     root.add(pad)
 
-    // The wall ring (drawn by bases.ts in the element's stone); colliders stay where they always were.
-    for (const b of ringBlocks(lay.yaw)) {
-      colliders.push({ x: lay.x + Math.sin(b.a) * RING.radius, z: lay.z + Math.cos(b.a) * RING.radius, r: RING.colliderR })
-    }
+    // The city walls, towers, houses and their colliders come from bases.ts (MASTER_PLAN 8.2).
 
     colliders.push({ x: lay.x, z: lay.z, r: 1.55 })
     const pedestal = new THREE.Mesh(
@@ -1124,7 +1124,7 @@ export function buildWorld(scene: THREE.Scene): World {
   }
 
   // The lagoon, lava pools and ice pools (surfaces.ts).
-  const surfaces = buildSurfaces(scene, LAGOON, { x: LAYOUTS.water.x, z: LAYOUTS.water.z, r: 13 }, HAZARDS)
+  const surfaces = buildSurfaces(scene, LAGOON, LAGOON_DRY, HAZARDS)
 
   const rand = mulberry32(11)
   const scatter = (
@@ -1214,10 +1214,11 @@ export function buildWorld(scene: THREE.Scene): World {
   addInstanced(scene, shardGeo, shardMat, shards)
 
   const spires: [number, number, number, number][] = [
-    [-78, 74, 13, 2.1],
-    [-70, 82, 10, 1.5],
-    [-84, 62, 8, 1.3],
-    [-62, 80, 7.5, 1.6],
+    // outside Galehorn's walls, either side of the city (MASTER_PLAN 8.2)
+    [-122, 38, 13, 2.1],
+    [-134, 36, 10, 1.5],
+    [-36, 122, 8, 1.3],
+    [-45, 134, 7.5, 1.6],
   ]
   const spireProps: Prop[] = []
   for (const [x, z, h, r] of spires) {

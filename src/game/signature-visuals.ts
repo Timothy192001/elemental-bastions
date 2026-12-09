@@ -98,7 +98,7 @@ export class SignatureVisuals {
   private readonly whipMat: THREE.ShaderMaterial
   private readonly pts: THREE.Vector3[] = Array.from({ length: WHIP_SEGS + 1 }, () => new THREE.Vector3())
   // ---- fissure spikes ----
-  private readonly spikes: { mesh: THREE.Mesh; t: number; x: number; z: number; g: number; tilt: number }[] = []
+  private readonly spikes: { mesh: THREE.Mesh; t: number; x: number; z: number; g: number; tilt: number; size: number }[] = []
   // ---- tornadoes ----
   private readonly funnels: { outer: THREE.Mesh; inner: THREE.Mesh; tw: Twister | null; px: number; pz: number }[] = []
   private readonly debris: THREE.InstancedMesh
@@ -141,7 +141,7 @@ export class SignatureVisuals {
       mesh.castShadow = true
       mesh.visible = false
       scene.add(mesh)
-      this.spikes.push({ mesh, t: -1, x: 0, z: 0, g: 0, tilt: 0 })
+      this.spikes.push({ mesh, t: -1, x: 0, z: 0, g: 0, tilt: 0, size: 1 })
     }
 
     const fg = funnelGeometry()
@@ -237,10 +237,12 @@ export class SignatureVisuals {
   // ---------------- fissure spike ----------------
 
   /** A rock spike bursting up at (x, z). */
-  spike(x: number, z: number): void {
+  /** A rock spike bursting up at (x, z); `size` scales it (the Earth dash's slab is a small one, 8.1). */
+  spike(x: number, z: number, size = 1): void {
     let s = this.spikes.find((k) => k.t < 0)
     if (!s) s = this.spikes.reduce((a, b) => (a.t > b.t ? a : b))
     s.t = 0
+    s.size = size
     s.x = x
     s.z = z
     s.g = surfaceAt(x, z)
@@ -275,8 +277,9 @@ export class SignatureVisuals {
       }
       // a fat, tall spike, buried a little so its foot sits in the ground; it shakes as it bursts out
       const shake = s.t < f.rise + 0.1 ? Math.sin(s.t * 90) * 0.05 : 0
-      s.mesh.position.set(s.x + shake, s.g - 0.4 - (1 - k) * f.height, s.z)
-      s.mesh.scale.set(0.95, f.height + 0.4, 0.95)
+      const sz = s.size
+      s.mesh.position.set(s.x + shake * sz, s.g - 0.4 * sz - (1 - k) * f.height * sz, s.z)
+      s.mesh.scale.set(0.95 * sz, (f.height + 0.4) * sz, 0.95 * sz)
     }
     // tornadoes: each funnel follows its twister
     let d = 0

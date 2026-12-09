@@ -5,6 +5,7 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { BASE_POS, FIELD_LIMIT, LAYOUTS, ORDER } from './elements.ts'
+import { CITY } from './base-plan.ts'
 import { HAZARDS, LAGOON, RIDGES, TERRAIN, heightAt, slopeAt, surfaceAt, valueNoise } from './terrain.ts'
 import { PLANT_SHARE, STORM, WIND_GLSL } from './wind.ts'
 import { AIR } from './air-fx.ts'
@@ -381,7 +382,7 @@ export function buildNature(scene: THREE.Scene): Nature {
     const b = BASE_POS[id]
     const face = Math.atan2(-b.z, -b.x)
     for (const da of [Math.PI, Math.PI - 1.25, Math.PI + 1.25]) {
-      for (const r of [42, 46, 50]) {
+      for (const r of [58, 62, 66]) {
         const x = b.x + Math.cos(face + da) * r
         const z = b.z + Math.sin(face + da) * r
         if (Math.hypot(x - LAGOON.x, z - LAGOON.z) < LAGOON.r + 4) continue
@@ -790,7 +791,7 @@ export function buildNature(scene: THREE.Scene): Nature {
   const bare = (x: number, z: number) => {
     if (Math.hypot(x - LAGOON.x, z - LAGOON.z) < LAGOON.r * 0.8) return true
     for (const h of HAZARDS) if (Math.hypot(x - h.x, z - h.z) < h.r + 0.6) return true
-    for (const id of ORDER) if (Math.hypot(x - LAYOUTS[id].x, z - LAYOUTS[id].z) < 13.5) return true
+    for (const id of ORDER) if (Math.hypot(x - LAYOUTS[id].x, z - LAYOUTS[id].z) < CITY.wallR + 2) return true
     return false
   }
   const stoneCols = [0x5e574e, 0x6a6258, 0x4f4943, 0x746a5c, 0x57504a]

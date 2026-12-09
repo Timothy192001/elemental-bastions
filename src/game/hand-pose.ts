@@ -90,6 +90,8 @@ export function pickHandShapes(c: HandContext): { left: HandShape; right: HandSh
     return c.flying === 'surf' ? { left: 'loose', right: 'loose' } : { left: 'palm', right: 'palm' }
   }
   if (c.swordDrawn) return { left: c.blocking ? 'fist' : 'loose', right: 'grip' }
+  // Bare-handed guard (8.1): both fists up.
+  if (c.blocking) return { left: 'fist', right: 'fist' }
   // Kamae (karate stance, standing still on the ground): fists up. Moving: relaxed, tighter at a sprint.
   if (c.grounded && c.speed < 0.3) return { left: 'fist', right: 'fist' }
   if (c.speed > 6) return { left: 'loose', right: 'loose' }

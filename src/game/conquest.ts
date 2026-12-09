@@ -6,7 +6,7 @@ import { POSTS, type Owner, type PostDef, type PostView } from './posts.ts'
 
 export const CONQUEST = {
   /** how far out from the centre a doorstep post stands, as a share of the base distance */
-  doorstep: 0.72,
+  doorstep: 0.52,
   /** capture radius (m) */
   radius: 7,
   centreRadius: 8,

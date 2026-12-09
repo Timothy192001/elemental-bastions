@@ -1,4 +1,4 @@
-// Character movement rules: jump, double jump, dodge roll and air dash.
+// Character movement rules: jump, double jump, dodge roll, air dash and the bending dash.
 //
 // Pure, like sim.ts and posts.ts: no DOM, no three.js, no randomness, so it runs in plain node.
 // game.ts owns one MoveState per fighter, fills a MoveIntent from input (or the bot brain) each
@@ -64,6 +64,17 @@ export const MOVE = {
   flightHold: 0.2,
   flightMin: 0.2,
   flightRegen: 0.55,
+  // Bending dash (MASTER_PLAN 8.1): a straight burst forward, or backward while still facing
+  // forward, pushed by the fighter's element. Not a dodge: no invulnerable window. In the air it
+  // holds your height while it runs (one per time in the air).
+  dashTime: 0.28,
+  dashDistance: 5.6,
+  dashBackDistance: 4.4,
+  dashCooldown: 0.5,
+  // Share of the dash speed kept when it ends, so it glides out instead of stopping dead.
+  dashExit: 0.35,
+  // A dash can be jumped out of after this long (dash-jumps carry the speed).
+  dashJumpCancel: 0.14,
 } as const
 
 // ---- Bend-flight (Avatar style): each element "flies" its own way ----
@@ -134,6 +145,14 @@ export interface MoveState {
   dodgeDirZ: number
   dodgeCd: number
   airDashUsed: boolean
+  // The bending dash: seconds in (-1 = not dashing), its world direction, backward or forward,
+  // cool-down left, and whether the one dash allowed in the air has been used.
+  dashT: number
+  dashDirX: number
+  dashDirZ: number
+  dashBack: boolean
+  dashCd: number
+  dashAirUsed: boolean
   // Bend-flight: flying now, the meter (0..1), seconds flying, seconds Jump has been held in the air.
   flying: boolean
   flightMeter: number
@@ -147,6 +166,8 @@ export interface MoveState {
   landRolled: boolean // this landing turned into a roll
   dodged: boolean
   dodgeRolled: boolean // a sidestep turned into a roll this tick
+  dashed: boolean // a dash started this tick
+  dashEnded: boolean
   flightStarted: boolean
   flightEnded: boolean
 }
@@ -166,6 +187,10 @@ export interface MoveIntent {
   // Dodge is held down right now (a held dodge rolls, a tap sidesteps). Left out = always roll (bots).
   dodgeHeld?: boolean
   flight?: FlightProfile | null
+  // The dash button went down this tick, which way the body faces (the dash goes along it), and
+  // whether it is the backward dash.
+  dash?: boolean
+  dashBack?: boolean
 }
 
 export function makeMoveState(): MoveState {
@@ -192,6 +217,12 @@ export function makeMoveState(): MoveState {
     dodgeDirZ: 1,
     dodgeCd: 0,
     airDashUsed: false,
+    dashT: -1,
+    dashDirX: 0,
+    dashDirZ: 1,
+    dashBack: false,
+    dashCd: 0,
+    dashAirUsed: false,
     flying: false,
     flightMeter: 1,
     flightT: 0,
@@ -203,6 +234,8 @@ export function makeMoveState(): MoveState {
     landRolled: false,
     dodged: false,
     dodgeRolled: false,
+    dashed: false,
+    dashEnded: false,
     flightStarted: false,
     flightEnded: false,
   }
@@ -321,6 +354,45 @@ function endDodge(s: MoveState): void {
   s.dodgeCd = MOVE.dodgeCooldown
 }
 
+/** Is the bending dash running? */
+export function isDashing(s: MoveState): boolean {
+  return s.dashT >= 0
+}
+
+/** Fraction of the dash distance covered by fraction u of its time: a hard burst that eases out. */
+export function dashEase(u: number): number {
+  const v = Math.min(1, Math.max(0, u))
+  return 1 - (1 - v) * (1 - v) * (1 - v)
+}
+
+function dashLength(s: MoveState): number {
+  return s.dashBack ? MOVE.dashBackDistance : MOVE.dashDistance
+}
+
+function startDash(s: MoveState, it: MoveIntent): void {
+  const len = Math.hypot(it.faceX, it.faceZ) || 1
+  const back = !!it.dashBack
+  s.dashDirX = ((back ? -1 : 1) * it.faceX) / len
+  s.dashDirZ = ((back ? -1 : 1) * it.faceZ) / len
+  s.dashBack = back
+  s.dashT = 0
+  s.dashed = true
+  s.crouchT = -1
+  if (!s.grounded) {
+    s.dashAirUsed = true
+    s.vy = 0
+  }
+}
+
+function endDash(s: MoveState): void {
+  const exit = (dashLength(s) / MOVE.dashTime) * MOVE.dashExit
+  s.vx = s.dashDirX * exit
+  s.vz = s.dashDirZ * exit
+  s.dashT = -1
+  s.dashCd = MOVE.dashCooldown
+  s.dashEnded = true
+}
+
 function startCrouch(s: MoveState): void {
   s.crouchT = 0
   s.bufferT = 0
@@ -351,19 +423,24 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
   s.landRolled = false
   s.dodged = false
   s.dodgeRolled = false
+  s.dashed = false
+  s.dashEnded = false
   s.flightStarted = false
   s.flightEnded = false
   if (dt <= 0) return
   const fl = it.flight ?? null
 
   s.dodgeCd = Math.max(0, s.dodgeCd - dt)
+  s.dashCd = Math.max(0, s.dashCd - dt)
   s.coyoteT = Math.max(0, s.coyoteT - dt)
   s.bufferT = Math.max(0, s.bufferT - dt)
   s.landT = Math.max(0, s.landT - dt)
   if (it.jump) s.bufferT = MOVE.buffer
 
   // Start a dodge.
-  if (it.dodge && s.dodgeT < 0 && s.dodgeCd <= 0 && (s.grounded || !s.airDashUsed)) startDodge(s, it)
+  if (it.dodge && s.dodgeT < 0 && s.dashT < 0 && s.dodgeCd <= 0 && (s.grounded || !s.airDashUsed)) startDodge(s, it)
+  // Start a dash (not while dodging or flying).
+  if (it.dash && s.dashT < 0 && s.dodgeT < 0 && !s.flying && s.dashCd <= 0 && (s.grounded || !s.dashAirUsed)) startDash(s, it)
 
   // The jump's crouch: push off when it is done (or at once if the ground went away).
   if (s.crouchT >= 0) {
@@ -376,8 +453,18 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
   }
 
   // Jumps. During a ground roll, only after the cancel point (which ends the roll).
-  const rolling = s.dodgeT >= 0
-  const canCancel = rolling && !s.dodgeAir && s.dodgeT >= MOVE.dodgeJumpCancel
+  // A dash can be jumped out of once it is under way: the jump keeps the dash's speed.
+  // (no crouch: it leaves the ground at once, or the crouch would brake the dash)
+  if (s.dashT >= MOVE.dashJumpCancel && s.bufferT > 0 && s.grounded) {
+    endDash(s)
+    s.vx = s.dashDirX * (dashLength(s) / MOVE.dashTime) * 0.6
+    s.vz = s.dashDirZ * (dashLength(s) / MOVE.dashTime) * 0.6
+    s.bufferT = 0
+    launch(s, MOVE.jumpSpeed)
+    s.jumped = true
+  }
+  const rolling = s.dodgeT >= 0 || s.dashT >= 0
+  const canCancel = s.dodgeT >= 0 && !s.dodgeAir && s.dodgeT >= MOVE.dodgeJumpCancel
   if (s.bufferT > 0 && s.crouchT < 0 && !s.jumped && (!rolling || canCancel)) {
     if (s.grounded && !canCancel) startCrouch(s)
     else if (s.grounded || s.coyoteT > 0) {
@@ -399,7 +486,7 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
     s.flightT += dt
     s.flightMeter = Math.max(0, s.flightMeter - dt / fl!.duration)
     if (!fl || !held || s.flightMeter <= 0 || s.grounded) endFlight(s)
-  } else if (fl && !s.grounded && s.dodgeT < 0 && s.flightMeter >= MOVE.flightMin) {
+  } else if (fl && !s.grounded && s.dodgeT < 0 && s.dashT < 0 && s.flightMeter >= MOVE.flightMin) {
     const pressedSpent = it.jump && !s.jumped && !s.doubleJumped && s.airJumpsUsed >= MOVE.airJumps
     if (s.jumpHoldT >= MOVE.flightHold || pressedSpent) {
       s.flying = true
@@ -418,6 +505,16 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
     const a = fl.accel * dt
     s.vx = approach(s.vx, it.wantX * k, a)
     s.vz = approach(s.vz, it.wantZ * k, a)
+  } else if (s.dashT >= 0) {
+    // Exact distance this tick, whatever the frame rate (like the dodge).
+    const t0 = s.dashT
+    const t1 = Math.min(MOVE.dashTime, t0 + dt)
+    const speed = (dashLength(s) * (dashEase(t1 / MOVE.dashTime) - dashEase(t0 / MOVE.dashTime))) / dt
+    s.vx = s.dashDirX * speed
+    s.vz = s.dashDirZ * speed
+    s.dashT = t1
+    if (!s.grounded) s.vy = 0
+    if (t1 >= MOVE.dashTime) endDash(s)
   } else if (s.dodgeT >= 0) {
     // a sidestep whose button is still held at stepDecide becomes the full roll
     if (!s.dodgeRoll && !s.dodgeAir) {
@@ -450,7 +547,7 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
   }
 
   // Vertical motion.
-  const airDashing = s.dodgeT >= 0 && s.dodgeAir
+  const airDashing = (s.dodgeT >= 0 && s.dodgeAir) || s.dashT >= 0
   if (!s.grounded && !airDashing) {
     if (s.flying && fl) {
       const target = Math.min(fl.climb, Math.max(fl.sink, (fl.ceiling - s.y) * 3))
@@ -467,6 +564,7 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
       s.grounded = true
       s.airJumpsUsed = 0
       s.airDashUsed = false
+      s.dashAirUsed = false
       s.landed = true
       if (s.flying) endFlight(s)
       const impact = Math.min(1, Math.max(0, fall / MOVE.hardLandSpeed))

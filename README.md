@@ -4,7 +4,7 @@ Developer notes for Claude Code are in `CLAUDE.md`. The current roadmap and next
 
 A single-player field battle. Four bastions stand on one map — Earth, Fire, Air, and Water. You take one captain. The other three are held by rival captains. Break their cores. If yours falls, the march is over.
 
-The fight is a third-person skirmish: run, strike, use your element, summon soldiers, and raise walls and towers near your own core. Soldiers from every bastion march, brawl, and siege. Earth soaks damage and builds tougher walls. Fire leaves a burn. Air knocks people back and moves fastest. Water slows a foe’s steps.
+The fight is a third-person skirmish between benders: run, dash, punch with your element, and bend it. Soldiers from every bastion march, brawl, and siege. Earth soaks damage and builds tougher walls. Fire leaves a burn. Air knocks people back and moves fastest. Water slows a foe’s steps.
 
 There is no server, no accounts, and no online multiplayer. The game is a static Three.js page.
 
@@ -38,10 +38,11 @@ Desktop
 - Click a bastion, or press 1–4
 - Click the field to look (Esc releases the mouse)
 - WASD or arrows to run, Shift to sprint
-- Click or J to strike. Keep striking (or hold it) for a four-hit combo that is different for each element: Earth is slow and heavy and ends by slamming the ground all around you; Fire is quick and ends in a full spin that burns longer; Air is fastest and ends in a rising cut that throws you into the air (double jump or dash from there); Water flows in curved cuts and ends in a low, very wide sweep that slows longer. A dodge cuts the combo short.
+- Click or J to punch. There are no swords: everyone fights bare-handed and bends. Keep punching for a four-hit combo that is different for each element, with the element on your fists: Earth grows a rock shell over each fist (jab, cross, hook, then a stomp-punch that slams the ground all around you); Fire's fists burn and each punch throws a cone of flame (jab, cross, front kick, then a spinning kick that burns longer); Air's forearms swirl with wind and each punch is a gust (jab, cross, open palm, then a flying kick that throws you into the air); Water wraps each fist in water and each punch flings a splash (palm, hook, cross, then a low spinning sweep that sends a wave and slows longer). A dodge or a dash cuts the combo short.
+- Q to dash: a burst forward, or backward if you hold S (or the stick back). You keep facing forward either way. Your element pushes you: it bursts out behind you on a forward dash and in front of you on a backward one (Fire jets of flame, Water a jet of water, Earth a slab of rock bursting out of the ground, Air a gust). One dash in the air, then wait for it to come back. Jump during a dash to carry the speed.
 - Space to jump; press it again in the air to double jump (a front flip)
 - Hold Space in the air to bend-fly: Fire rides jets, Air glides, Water rides a water spout, Earth launches off a pillar and surfs a rock slab (the Flight bar shows what is left; it refills on the ground)
-- Hold Strike to charge your element and let go to bend it (longer charge = bigger). What you hold when you let go picks the move:
+- Hold Punch to charge your element and let go to bend it (longer charge = bigger). What you hold when you let go picks the move:
   - Fire: fireball / forward: a fan of three / back: ring of flame / in the air: meteor
   - Water: water blast / forward: piercing jet / back: tidal wave / in the air: ice spear
   - Earth: rips a rock from the ground and throws it / forward: rolling boulder / back: stone wall / in the air: rock drop
@@ -56,26 +57,21 @@ Desktop
   - Water: **Water Whip**: a long whip of water lashes from right to left in front of you, pulling anyone it catches toward you and slowing them
   - Earth: **Fissure**: you stomp, a crack races along the ground after the nearest foe in front, and a rock spike bursts up under them and throws them into the air
   - Air: **Tornado**: a twister sets off ahead of you and follows the nearest foe for 4.5 s, pulling in, lifting and battering anyone it catches
-- Q summons a soldier (35 ore)
-- B builds. 1 is a wall (25), 2 is a tower (50). Click the ground or press F to place
 - Scroll the wheel to step the camera in or out
 
 Controller (Xbox, PlayStation or any standard pad; plug it in or pair it, then press a button)
 
 - Left stick runs (push it all the way, or click it, to sprint). Right stick looks
-- A jumps (hold in the air to fly). B dodges (hold to roll). X or RT strikes (hold to charge a bend)
-- Y or RB is your element (hold Y for the flamethrower). LB swaps your Art and signature move. LT blocks (tap it just before a hit to parry)
-- D-pad up summons, D-pad down builds (left wall, right tower, then X places it in front of you). The Menu / Options button pauses
+- A jumps (hold in the air to fly). B dodges (hold to roll). X or RT punches (hold to charge a bend)
+- Y is your element (hold it for the flamethrower). RB dashes (pull the stick back to dash backward). LB swaps your Art and signature move. LT blocks (tap it just before a hit to parry)
+- The Menu / Options button pauses
 - In menus the D-pad or left stick moves between buttons, A presses, B goes back. The controller rumbles on big hits (turn it off with Vibration in Settings)
 - PlayStation names: A = Cross, B = Circle, X = Square, Y = Triangle, LB / RB = L1 / R1, LT / RT = L2 / R2
 
 Phone
 
 - The left stick runs. Drag the right side of the screen to look. The stick appears under your thumb
-- Dodge, Jump, Block (hold), and Strike sit along the bottom right, with Summon, Build, and the element button above them; Place appears top right of that group while building, and Swap sits there the rest of the time
-- Build, pick Wall or Tower, then Place. The ghost sits in front of your captain
-
-Ore ticks up during the match and jumps when your strikes fell a rival.
+- Dodge, Jump, Block (hold), and Punch sit along the bottom right, with Swap, Dash and the element button above them (Dash above Block, the element button above Punch). Pull the stick back while pressing Dash to dash backward
 
 ## What a match is
 
@@ -85,7 +81,11 @@ After you pick a bastion you choose the match: the mode (Bastion Siege; Conquest
 
 Knock every enemy bastion out to win: break its core, or wear down its troops until none are left. If your core is destroyed, you lose. If you fall, you return to your core after a few seconds while it stands. Your core does not.
 
-You can lead. Strike a rival or a core and nearby soldiers of your bastion take up that target. Towers you raise shoot anyone who is not yours. Walls block the path. Earth walls and the Earth core are harder to break. Lava burns anyone who is not Fire. Ice slows anyone who is not Water.
+You can lead. Punch a rival or a core and nearby soldiers of your bastion take up that target. Each base's gate towers shoot anyone who is not theirs. Walls block the path. Earth walls and the Earth core are harder to break. Lava burns anyone who is not Fire. Ice slows anyone who is not Water.
+
+### Getting hit
+
+Ordinary punches make you flinch. A big hit (a combo's last hit, a charged bend, a huge shove) **staggers** you: you flinch and stand stopped for about a second, then cannot be staggered again for 1.6 s. The screen edge flashes red, a red arc points to where the hit came from, and the health bar holds the chunk you lost for a moment before it drains. Under 35% health the edge pulses red like a heartbeat, faster as you get lower, and the world loses its colour. The same stagger works on your foes.
 
 ## Folder layout
 

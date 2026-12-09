@@ -356,11 +356,12 @@ export class AudioBus {
     this.count(`cut:${kind}${at ? '' : '/me'}`)
     const w = whooshFor(kind, hitAt)
     this.play(at, 'effects', () => {
-      const swell = w.dur * 0.55
-      this.burst(w.dur - swell, w.gain, w.freq, { q: 1.4, attack: swell, sweep: w.sweep })
-      // the edge: a thin high hiss riding on top
-      this.burst(w.dur * 0.6, w.gain * 0.35, w.freq * 3.2, { q: 2.5, attack: swell * 0.9, sweep: w.sweep })
-      if (w.heavy) this.burst(w.dur * 0.9, w.gain * 0.9, 260, { type: 'lowpass', q: 0.7, attack: swell })
+      // bare-handed bending (MASTER_PLAN 8.1): a fist or a kick moves air lower and rounder than a
+      // blade, with no thin edge hiss; a short low push of air under it
+      const swell = w.dur * 0.5
+      this.burst(w.dur - swell, w.gain * 1.1, w.freq * 0.55, { q: 1.1, attack: swell, sweep: w.sweep })
+      this.burst(w.dur * 0.7, w.gain * 0.6, 320, { type: 'lowpass', q: 0.7, attack: swell * 0.8 })
+      if (w.heavy) this.burst(w.dur * 0.9, w.gain * 0.9, 200, { type: 'lowpass', q: 0.7, attack: swell })
     })
   }
 
@@ -376,10 +377,11 @@ export class AudioBus {
       }
       this.wet = L.reverb
       if (L.metal > 0) {
-        this.burst(0.03, 0.055 * L.metal, 2600, { type: 'highpass', q: 0.7 })
-        this.tone(1240, 0.12, 'triangle', 0.014 * L.metal, -40)
-        this.tone(1870, 0.1, 'triangle', 0.011 * L.metal, -60)
-        this.tone(2710, 0.08, 'sine', 0.009 * L.metal)
+        // a fist on lacquered armour or a guarding forearm (8.1): a dull clack, not a sword's clang
+        const m = L.metal * 0.45
+        this.burst(0.03, 0.05 * m, 1900, { type: 'bandpass', q: 1.2 })
+        this.tone(520, 0.06, 'triangle', 0.016 * m, -30)
+        this.tone(780, 0.05, 'triangle', 0.01 * m, -40)
       }
       if (L.ring > 0) {
         const p = SWORD.ringPartials
@@ -403,16 +405,29 @@ export class AudioBus {
     })
   }
 
-  // Drawing the katana: a rising scrape along the scabbard mouth, then the blade rings free.
+  // Into the bending stance (MASTER_PLAN 8.1; the sword draw is gone): a deep breath of air pulled
+  // in, then both fists closing with a soft leather creak and a low settle.
   drawSword(at?: SoundSpot): void {
     this.count('draw')
     this.play(at, 'effects', () => {
-      this.burst(0.22, 0.022, 3200, { type: 'highpass', q: 0.8, attack: 0.12, sweep: 1.7 })
-      this.burst(0.25, 0.012, 6000, { q: 3, attack: 0.1, sweep: 1.3 })
-      this.wet = 0.3
-      const p = SWORD.ringPartials
-      for (let i = 0; i < p.length; i++) this.tone(p[i] * 0.8, 0.8 * (1 - i * 0.15), 'sine', 0.012 / (1 + i * 0.5), 0, 0.31)
+      this.burst(0.3, 0.03, 700, { q: 0.9, attack: 0.22, sweep: 1.5 })
+      this.burst(0.06, 0.02, 2400, { type: 'bandpass', q: 2, delay: 0.3 })
+      this.burst(0.06, 0.016, 2100, { type: 'bandpass', q: 2, delay: 0.36 })
+      this.wet = 0.2
+      this.tone(98, 0.35, 'sine', 0.04, -20, 0.32)
       this.wet = 0
+    })
+  }
+
+  // Staggered by a big hit (MASTER_PLAN 8.4): a body-blow thump in the chest, the breath knocked out in
+  // a short rough gasp, and a dull ring in the ears.
+  staggered(at?: SoundSpot): void {
+    this.count('staggered')
+    this.play(at, 'effects', () => {
+      this.tone(62, 0.3, 'sine', 0.075, -30)
+      this.burst(0.09, 0.04, 380, { type: 'lowpass', q: 0.8 })
+      this.burst(0.16, 0.03, 900, { type: 'bandpass', q: 1.4, delay: 0.04, sweep: 0.6 })
+      this.tone(2900, 0.6, 'sine', 0.006, -0.5, 0.05)
     })
   }
 

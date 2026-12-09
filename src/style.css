@@ -42,7 +42,7 @@ button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
   inset: 0;
   pointer-events: none;
   opacity: 0;
-  background: radial-gradient(circle, transparent 42%, rgba(120, 16, 8, 0.55) 100%);
+  background: radial-gradient(ellipse at center, transparent 36%, rgba(150, 18, 8, 0.5) 72%, rgba(170, 14, 6, 0.85) 100%);
 }
 #boot {
   position: fixed;
@@ -54,7 +54,7 @@ button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
   letter-spacing: 0.08em;
   z-index: 5;
 }
-#boot[hidden], #menu[hidden], #hud[hidden], #end[hidden], #buildbar[hidden], #lookmsg[hidden], #btn-place[hidden] {
+#boot[hidden], #menu[hidden], #hud[hidden], #end[hidden], #lookmsg[hidden] {
   display: none !important;
 }
 
@@ -264,30 +264,14 @@ h1 { font-size: 46px; line-height: 0.95; }
   border: 1px solid var(--line);
   border-radius: 10px;
 }
-.vigor, .ore, .art { display: flex; align-items: center; gap: 8px; }
-.vigor span, .ore span, .art span { width: 42px; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--gold); }
+.vigor, .art { display: flex; align-items: center; gap: 8px; }
+.vigor span, .art span { width: 42px; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--gold); }
 .art span { width: 92px; letter-spacing: 0.04em; text-transform: none; }
 #artfill { display: block; height: 100%; width: 100%; background: #f0d48a; }
 #flightfill { display: block; height: 100%; width: 100%; background: #8fd0ff; transition: width 0.08s linear; }
 #flightfill.flying { background: #e8f6ff; box-shadow: 0 0 8px #8fd0ff; }
-#hptext, #ore { font-variant-numeric: tabular-nums; }
+#hptext { font-variant-numeric: tabular-nums; }
 #trait { margin: 0; font-size: 13px; color: #ead9b4; }
-#buildbar {
-  position: absolute;
-  left: 50%;
-  bottom: max(16px, env(safe-area-inset-bottom));
-  transform: translateX(-50%);
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  padding: 8px;
-  background: var(--ink-2);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  pointer-events: auto;
-}
-#buildbar button.armed { background: rgba(226, 184, 74, 0.2); border-color: var(--gold); }
-#buildmsg { margin: 0; max-width: 28ch; font-size: 13px; }
 #hint {
   position: absolute;
   left: 50%;
@@ -336,25 +320,22 @@ h1 { font-size: 46px; line-height: 0.95; }
   bottom: max(12px, env(safe-area-inset-bottom));
   display: grid;
   /* Four wide and two rows, so the pad stays short and clears the kill feed under the radar.
-     Combat buttons sit on the bottom row under the thumb: Block right next to Strike (corner).
-     Place takes the empty top-right slot while building. */
+     Combat buttons sit on the bottom row under the thumb: Block right next to Punch (corner).
+     The top row: Swap, Dash (above Block) and the element button (above Punch). */
   grid-template-columns: repeat(4, minmax(0, 1fr));
   grid-template-areas:
-    "summon build art place"
+    ". swap dash art"
     "dodge jump block attack";
   gap: 8px;
   width: 322px;
   pointer-events: auto;
   z-index: 3;
 }
-#btn-place { grid-area: place; }
 #btn-block { grid-area: block; }
-#btn-summon { grid-area: summon; }
-#btn-build { grid-area: build; }
 #btn-art { grid-area: art; }
-/* Swap (MASTER_PLAN 7.1) shares the empty top-right slot with Place, which only shows while building */
-#btn-swap { grid-area: place; font-size: 13px; }
-#btn-place:not([hidden]) ~ #btn-swap { display: none; }
+/* Swap (MASTER_PLAN 7.1) and Dash (8.1) */
+#btn-swap { grid-area: swap; font-size: 13px; }
+#btn-dash { grid-area: dash; font-family: var(--serif); font-size: 16px; }
 /* the Art button glows in the element colour while it is set to the signature move */
 #btn-art.sig { border-color: #f3e6c8; box-shadow: inset 0 0 0 2px rgba(243, 230, 200, 0.35); }
 #btn-dodge { grid-area: dodge; }
@@ -516,7 +497,6 @@ h1 { font-size: 46px; line-height: 0.95; }
   #vitals { left: max(10px, env(safe-area-inset-left)); right: auto; max-width: 52vw; bottom: 148px; }
   #crosshair { display: none; }
   #hint { display: none; }
-  #buildbar { bottom: 168px; width: min(440px, calc(100% - 20px)); flex-wrap: wrap; }
   #objective { font-size: 13px; text-align: left; padding-right: 72px; }
   #corestrip { display: grid; grid-template-columns: 1fr 1fr; width: 100%; gap: 4px; }
   #mute { padding: 4px 8px; font-size: 12px; }
@@ -608,7 +588,6 @@ h1 { font-size: 46px; line-height: 0.95; }
     gap: 4px;
     padding: 6px 8px;
   }
-  #buildbar { bottom: max(8px, env(safe-area-inset-bottom)); }
 }
 
 /* Stats / trophy button (menu only) */

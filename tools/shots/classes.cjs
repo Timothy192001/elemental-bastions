@@ -19,7 +19,7 @@ const { chromium } = require('playwright')
     for (let k = 0; k < 12; k++) {
       aura += await p.evaluate(() => { for (let i = 0; i < 100; i++) window.__bastions.advanceSim(0.05); return window.__bastions.classes().inAura })
     }
-    const c = await p.evaluate(() => ({ c: window.__bastions.classes(), trait: document.querySelector('#trait').textContent, summon: document.querySelector('#btn-summon').textContent }))
+    const c = await p.evaluate(() => ({ c: window.__bastions.classes(), trait: document.querySelector('#trait').textContent }))
     const pl = c.c.player
     console.log(cls, `hp ${pl.hp} speed ${pl.speed.toFixed(2)} dmg ${pl.damage.toFixed(1)} period ${pl.period.toFixed(2)} reach ${pl.reach.toFixed(2)}`, '| bots', JSON.stringify(c.c.bots), '| avg in aura', (aura / 12).toFixed(1), '|', c.summon, '|', c.trait, '| errors', errors.slice(0, 2))
     await p.close()

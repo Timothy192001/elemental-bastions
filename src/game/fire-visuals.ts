@@ -10,7 +10,7 @@ import {
   FIRE, craterGlow, discPoint, flashLevel, flicker, grassFlames, perFrame, ringCount, ringFlame, ringRadius, scorchAlpha, share,
   type FireTier,
 } from './fire-fx.ts'
-import { HAZARDS, LAGOON, surfaceAt } from './terrain.ts'
+import { HAZARDS, inMoat, surfaceAt } from './terrain.ts'
 import { GroundDecals } from './ground-decals.ts'
 
 export interface HeatSource {
@@ -247,7 +247,7 @@ export class FireVisuals {
   }
 
   private open(x: number, z: number): boolean {
-    if (this.wet(x, z) || Math.hypot(x - LAGOON.x, z - LAGOON.z) < LAGOON.r * 0.75) return false
+    if (this.wet(x, z) || inMoat(x, z, 3)) return false
     return !HAZARDS.some((h) => Math.hypot(x - h.x, z - h.z) < h.r + 0.3)
   }
 
