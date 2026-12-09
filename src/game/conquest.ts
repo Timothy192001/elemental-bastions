@@ -25,14 +25,14 @@ export interface ConquestPost extends PostDef {
 export const CONQUEST_POSTS: ConquestPost[] = []
 
 /** Lay the posts out for this map: a gate post in front of each city, and one in the centre. */
-export function applyMapPosts(centreName = 'Crossroads Shrine'): void {
+export function applyMapPosts(centreName = 'Crossroads Shrine', share: number = CONQUEST.doorstep): void {
   CONQUEST_POSTS.length = 0
   for (const id of ORDER) {
     CONQUEST_POSTS.push({
       id: `door-${id}`,
       name: `${ELEMENTS[id].bastion} Gate`,
-      x: BASE_POS[id].x * CONQUEST.doorstep,
-      z: BASE_POS[id].z * CONQUEST.doorstep,
+      x: BASE_POS[id].x * share,
+      z: BASE_POS[id].z * share,
       radius: CONQUEST.radius,
       home: id,
     })

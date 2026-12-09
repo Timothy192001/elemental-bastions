@@ -7,6 +7,7 @@ import { applyMapAmbience } from './ambience.ts'
 import { applyMapPosts } from './conquest.ts'
 import { applyMapLayout } from './elements.ts'
 import { BASTIONS, MAP_DEFS, type MapDef } from './map-defs.ts'
+import { applyMapRuins } from './ruins.ts'
 import { applyMapTerrain } from './terrain.ts'
 import { applyMapAsh } from './weather.ts'
 
@@ -53,7 +54,8 @@ export function useMap(id: string): boolean {
   current = def
   applyMapLayout(def)
   applyMapTerrain(def)
-  applyMapPosts(def.centrePost)
+  applyMapPosts(def.centrePost, def.postShare)
+  applyMapRuins(def)
   applyMapAmbience()
   applyMapAsh()
   return true

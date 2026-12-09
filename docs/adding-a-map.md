@@ -19,6 +19,11 @@ Open `src/game/map-defs.ts`, copy `BASTIONS`, and give the copy a new `id` and `
 | `hazards` | Lava pools and ice discs: `x`, `z`, radius `r` and `kind`. Keep them outside the city walls and off the roads. |
 | `lagoon` | The moat round the Water city (`r` is the outer shore and `dry` the dry city floor), or `null` for no moat. |
 | `centrePost` | The name of the Conquest post in the centre. |
+| `postShare` (optional) | Where the gate posts stand, as a share of the way from the centre to each city (default 0.42). |
+| `ruins` (optional) | `{ sites, seed }`: fallen buildings scattered over the open ground, kept off roads, cities, posts and pools (`ruins.ts`, drawn by `ruin-visuals.ts`). They block movement like walls. |
+| `backdrop` (optional) | `{ kind: 'earth-capital', x, z }`: land and mountains out to the horizon and a great walled city at (x, z), past the rim (`backdrop.ts`). Scenery only. The camera sees out to 1500 m on such a map. |
+| `plants` (optional) | `{ trees }`: share of the usual number of trees (1 = all). |
+| `ground` (optional) | `{ dry }`: 0..1, bleaches the grass and dries the mud for a dusty plain; grass tufts get shorter, fewer and paler. |
 
 Add the new map to `MAP_DEFS`. The match setup's **Map** row lists every map in that order.
 
@@ -39,4 +44,4 @@ The roads (each city to the centre, and round the ring of cities), the Conquest 
 
 ## Not per map yet
 
-These are good next fields when a map needs them: the sky and time of day, the ground colours of each city's land, which trees grow, and the number of cities (always four, one per element).
+These are good next fields when a map needs them: the sky and time of day, the ground colours of each city's land, which trees grow, and the number of cities (always four, one per element). The second map, `RUINED_PLAIN` in `map-defs.ts`, is a worked example of the optional fields.

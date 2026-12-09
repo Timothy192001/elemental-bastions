@@ -58,6 +58,16 @@ export interface MapDef {
   lagoon: { r: number; dry: number } | null
   /** Name of the Conquest post in the centre. */
   centrePost: string
+  /** How far out a city's Conquest gate post stands, as a share of its distance from the centre (default 0.52). */
+  postShare?: number
+  /** Demolished buildings scattered over the open ground (ruins.ts): how many sites, and the layout seed. */
+  ruins?: { sites: number; seed: number }
+  /** Scenery past the edge of the field: far land, and a great city on it at (x, z) facing the centre (backdrop.ts). */
+  backdrop?: { kind: 'earth-capital'; x: number; z: number }
+  /** Share of the usual trees (1 = as on the first map). */
+  plants?: { trees: number }
+  /** Ground look: `dry` 0..1 bleaches the grass and dries the mud (a grassland in late summer). */
+  ground?: { dry: number }
 }
 
 /** Distance from the centre to each city in the first map (it doubled in December 2026; it was 52). */
@@ -111,8 +121,63 @@ export const BASTIONS: MapDef = {
   centrePost: 'Crossroads Shrine',
 }
 
+/** Distance from the centre to each city on the Ruined Plain (each axis). */
+const P = 80
+
+/**
+ * The Ruined Plain: a smaller, flatter field of fallen Earth Kingdom towns between the four cities,
+ * under the walls of a great earth city on the northern horizon.
+ */
+export const RUINED_PLAIN: MapDef = {
+  id: 'ruined-plain',
+  name: 'The Ruined Plain',
+  blurb: 'An open plain of fallen Earth Kingdom towns, under the walls of a great earth city on the horizon.',
+  worldHalf: 152,
+  fieldLimit: 130,
+  bases: {
+    earth: { x: -P, z: -P },
+    fire: { x: P, z: -P },
+    air: { x: -P, z: P },
+    water: { x: P, z: P },
+  },
+  terrain: {
+    // an open plain: long low swells, little roughness
+    hills: [
+      { amp: 2.4, wave: 120 },
+      { amp: 0.8, wave: 42 },
+      { amp: 0.22, wave: 12 },
+    ],
+    seed: { x: -61.7, z: 23.4 },
+    plateauHeight: 1.4,
+    plateauRadius: 54,
+    plateauRamp: 22,
+    rimHeight: 13,
+    rimInset: 4,
+    rimWidth: 22,
+  },
+  // low rocky spines out by the east and west edges and the south; the north stays open toward the great city
+  ridges: [
+    { ax: -124, az: -18, bx: -115, bz: 20, height: 4.5, width: 6 },
+    { ax: 124, az: 18, bx: 115, bz: -20, height: 4.5, width: 6 },
+    { ax: -18, az: -125, bx: 20, bz: -116, height: 4, width: 5.5 },
+  ],
+  hazards: [
+    { x: 118, z: -30, r: 3.6, kind: 'lava' },
+    { x: 30, z: -119, r: 3.0, kind: 'lava' },
+    { x: 30, z: 118, r: 3.4, kind: 'ice' },
+    { x: 119, z: 30, r: 3.0, kind: 'ice' },
+  ],
+  lagoon: { r: 52, dry: 46.5 },
+  centrePost: 'Fallen Shrine',
+  postShare: 0.42,
+  ruins: { sites: 48, seed: 7 },
+  backdrop: { kind: 'earth-capital', x: 0, z: 390 },
+  plants: { trees: 0.3 },
+  ground: { dry: 0.75 },
+}
+
 /** Every map, in the order the match setup lists them. */
-export const MAP_DEFS: MapDef[] = [BASTIONS]
+export const MAP_DEFS: MapDef[] = [BASTIONS, RUINED_PLAIN]
 
 /** A saved map id that still exists, or the first map's id. */
 export function normalizeMap(id: unknown): string {

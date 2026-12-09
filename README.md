@@ -87,7 +87,7 @@ Phone
 
 Each corner is a different ground: rocky earth, volcanic fire, high pale air, and icy water, with roads into an open center. Every bastion has a core and 40 troops for the whole match.
 
-After you pick a bastion you choose the match: the map (only The Four Bastions so far; new maps are added in `src/game/map-defs.ts`, see `docs/adding-a-map.md`), the mode (Bastion Siege; Conquest is coming) and the teams. **Free-for-all**: all four bastions fight each other. **2 v 2**: you and an ally you choose from your two neighbours against the other two. **1 v 3**: you alone against the other three, who fight together. Your last choices are remembered.
+After you pick a bastion you choose the match: the map (The Four Bastions, or The Ruined Plain: a dusty open plain scattered with fallen Earth Kingdom buildings, a great Earth city on the hills to the north; new maps are added in `src/game/map-defs.ts`, see `docs/adding-a-map.md`), the mode (Bastion Siege; Conquest is coming) and the teams. **Free-for-all**: all four bastions fight each other. **2 v 2**: you and an ally you choose from your two neighbours against the other two. **1 v 3**: you alone against the other three, who fight together. Your last choices are remembered.
 
 Knock every enemy bastion out to win: break its core, or wear down its troops until none are left. If your core is destroyed, you lose. If you fall, you return to your core after a few seconds while it stands. Your core does not.
 

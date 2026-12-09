@@ -180,6 +180,7 @@ import {
   type Circle,
 } from './sim.ts'
 import { DEFAULT_MAP, currentMap, mapList, registerMap, useMap, type MapDef } from './maps.ts'
+import { BACKDROP_FAR } from './backdrop.ts'
 import { buildWorld, createTower, createWall, type CoreNodes, type World } from './world.ts'
 import { CITY, doorBetween, doorOpen, gateSpot, routeTo, type CitySpot } from './base-plan.ts'
 import { createGate } from './cities.ts'
@@ -695,6 +696,9 @@ export class Game {
     this.gateShut = gateShutNow()
     this.marks.clear()
     this.mapsBuilt++
+    // a backdrop on the horizon needs a longer view
+    this.camera.far = currentMap().backdrop ? BACKDROP_FAR : 700
+    this.camera.updateProjectionMatrix()
   }
 
   private setWeather(w: Weather): void {
