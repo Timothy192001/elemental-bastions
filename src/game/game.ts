@@ -26,10 +26,12 @@ import { AIR, bladeFx as airBladeFx, hitLift, pressesAlong, streakStrength } fro
 import { AirVisuals, airShotLook } from './air-visuals.ts'
 import { HurtOverlay } from './hurt-overlay.ts'
 import { arcAngle, hitWeight, hurtTier, staggerTime, staggers } from './hurt.ts'
+import { BOT_TECH, TECH, botTechWait, botTechnique, nextMoveSlot, techFor, type MoveSlot, type TechId } from './techniques.ts'
+import { TechniqueRunner, type TechUnit } from './techniques-run.ts'
 import { REACT, downTilt, downTime, finishBlend, flinch, finishScale, hitSide, knocksDown, type HitSide } from './react.ts'
 import {
-  SIGNATURE, angleDiff, fissureAim, flameTicks, inFlame, nextSlot, sigCost, stepEnergy, tornadoLevel, tornadoPull, turnToward as steerTo,
-  whipAngle, type SigSlot,
+  SIGNATURE, angleDiff, fissureAim, flameTicks, inFlame, sigCost, stepEnergy, tornadoLevel, tornadoPull, turnToward as steerTo,
+  whipAngle,
 } from './signature.ts'
 import { SignatureVisuals, type Twister } from './signature-visuals.ts'
 import { FistVisuals } from './fist-visuals.ts'
@@ -264,6 +266,8 @@ interface Fighter {
   // next think time, and a one-tick cast for the animator.
   strike: StrikeButton
   bendCd: number
+  /** a bot's seconds until its next element technique (MASTER_PLAN 8.5) */
+  techCd: number
   slam: BendMove | null
   bendThinkT: number
   // One-tick karate kata for the animator ('' = none) and seconds until its bend fires.
@@ -489,7 +493,12 @@ export class Game {
   private air!: AirVisuals
   // signature moves (MASTER_PLAN 7.1): which move the Art button uses, the energy bar, and what is running
   private sig!: SignatureVisuals
-  private slot: SigSlot = 'art'
+  private slot: MoveSlot = 'art'
+  // element techniques (MASTER_PLAN 8.5): two more moves per element on the Swap cycle
+  private tech!: TechniqueRunner
+  private techBusy = 0
+  /** techniques bots have used this match (test hook) */
+  private botTechs = 0
   private energy: number = SIGNATURE.energy.max
   private energyIdle = 99
   private flameOn = false
@@ -885,6 +894,9 @@ export class Game {
     this.sig = new SignatureVisuals(this.scene)
     this.fists = new FistVisuals(this.scene, this.water)
     this.air = new AirVisuals(this.scene, this.smokeFx, (x, z, k) => this.world.waveGrass(x, z, k))
+    this.tech = new TechniqueRunner(this.scene, this.techHost(), {
+      fx: this.fx, smoke: this.smokeFx, fire: this.fire, water: this.water, earth: this.earth, air: this.air, audio: this.audio,
+    })
     this.slash = new THREE.Mesh(
       new THREE.TorusGeometry(1.05, 0.05, 4, 14, 1.4),
       new THREE.MeshBasicMaterial({
@@ -1325,6 +1337,9 @@ export class Game {
     this.earth.clear()
     this.air.clear()
     this.sig.clear()
+    this.tech.clear()
+    this.techBusy = 0
+    this.botTechs = 0
     this.fissures = []
     this.whipRun = null
     this.flameOn = false
@@ -1701,6 +1716,7 @@ export class Game {
       combo: makeCombo(),
       strike: makeStrikeButton(),
       bendCd: 0,
+      techCd: BOT_TECH.first[0] + Math.random() * (BOT_TECH.first[1] - BOT_TECH.first[0]),
       slam: null,
       bendThinkT: Math.random() * 0.6,
       cast: '',
@@ -1734,7 +1750,8 @@ export class Game {
       if (this.edge.swap) this.swapSlot()
       if (this.edge.art) {
         if (this.slot === 'sig') this.startSignature()
-        else this.castArt()
+        else if (this.slot === 'art') this.castArt()
+        else this.startTechnique()
       }
       this.matchTime += dt
       this.stats.time += dt
@@ -1832,6 +1849,7 @@ export class Game {
       f.commandT = Math.max(0, f.commandT - dt)
       f.stunT = Math.max(0, f.stunT - dt)
       f.bendCd = Math.max(0, f.bendCd - dt)
+      f.techCd = Math.max(0, f.techCd - dt)
       if (f.cooldown > 0) f.cooldown -= dt
       if (f.burnT > 0) {
         f.burnAcc += dt
@@ -3387,12 +3405,34 @@ export class Game {
       }
     }
     if (!target) return
+    // an element technique when one is ready and suits the distance (MASTER_PLAN 8.5)
+    if (f.techCd <= 0 && this.tech.live() < BOT_TECH.live) {
+      const id = botTechnique(f.faction, best, Math.random())
+      if (id) {
+        this.botTechnique(f, target, id)
+        return
+      }
+    }
     const choice = botBendChoice(best, Math.random(), !!f.figure.anim)
     if (!choice) return
     // Earth soldiers do not raise walls; they throw instead.
     const dir = f.faction === 'earth' && choice.dir === 'back' ? 'neutral' : choice.dir
     f.yaw = Math.atan2(target.x - f.x, target.z - f.z)
     this.castBend(f, dir, choice.power)
+  }
+
+  /** A bot's element technique: faces its target, plays the karate clip, and the runner times the move. */
+  private botTechnique(f: Fighter, target: Fighter, id: TechId): void {
+    f.yaw = Math.atan2(target.x - f.x, target.z - f.z)
+    f.cast = TECH.clip[id]
+    f.castLead = TECH.lead[id]
+    f.castFaceT = TECH.busy[id] + 0.15
+    f.bendCd = Math.max(f.bendCd, TECH.busy[id])
+    // the enemy skill sets the pace: slower for Recruit, quicker for Shogun
+    const pace = this.skill.bendThink / SKILL.samurai.bendThink
+    f.techCd = botTechWait(!!f.figure.anim, pace, Math.random())
+    this.botTechs++
+    this.tech.start(f as TechUnit, id, f.yaw)
   }
 
   private updateChargeOrb(player: Fighter | undefined): void {
@@ -5331,13 +5371,80 @@ export class Game {
 
   // ---------------- Signature moves (MASTER_PLAN 7.1) ----------------
 
-  /** Swap: the Art button switches between the element's Art and its signature move. */
+  /** Swap: the Art button steps through the Art, the signature move and the two techniques (8.5). */
   private swapSlot(): void {
-    this.slot = nextSlot(this.slot)
+    this.slot = nextMoveSlot(this.slot)
     this.flameOn = false
     const btn = el('btn-art')
-    btn.textContent = this.slot === 'sig' ? SIGNATURE.button[this.element] : ART[this.element].button
-    btn.classList.toggle('sig', this.slot === 'sig')
+    btn.textContent = this.slotButton()
+    btn.classList.toggle('sig', this.slot !== 'art')
+  }
+
+  private slotButton(): string {
+    const t = techFor(this.element, this.slot)
+    if (t) return TECH.button[t]
+    return this.slot === 'sig' ? SIGNATURE.button[this.element] : ART[this.element].button
+  }
+
+  private slotName(): string {
+    const t = techFor(this.element, this.slot)
+    if (t) return TECH.name[t]
+    return this.slot === 'sig' ? SIGNATURE.name[this.element] : ART[this.element].name
+  }
+
+  // ---------------- Element techniques (MASTER_PLAN 8.5) ----------------
+
+  /** The game side of the techniques: who is there, who is a foe, and how a blow lands. */
+  private techHost(): ConstructorParameters<typeof TechniqueRunner>[1] {
+    return {
+      units: () => this.fighters,
+      foe: (a, b) => this.foe(a, b),
+      hit: (victim, caster, damage, o) => {
+        const v = victim as Fighter
+        const c = caster as Fighter
+        const strike = resist(v.faction, strikeFor(c.faction, damage, false))
+        if (o.knock !== undefined) strike.knock = o.knock
+        strike.burn = Math.max(c.faction === 'fire' ? strike.burn : 0, o.burn ?? 0)
+        if (o.slow !== undefined) strike.slow = Math.max(v.faction === 'water' ? 0 : o.slow, 0)
+        this.hurtFighter(v, c, strike, o.from ?? null, !!o.unblockable)
+      },
+      hitStructures: (caster, x, z, r, damage) => {
+        const c = caster as Fighter
+        let any = false
+        for (const st of this.structures) {
+          if (!st.alive || !this.foe(st.faction, c.faction)) continue
+          if (Math.hypot(st.x - x, st.z - z) > st.radius + r) continue
+          this.withDamage(c, damage / Math.max(1, c.damage), () => this.hurtStructure(st, c))
+          any = true
+        }
+        return any
+      },
+      launch: (victim, speed) => launchUp((victim as Fighter).mv, speed),
+      shake: (x, z, k) => this.earthShake(x, z, k),
+      far: (x, z) => this.airFar(x, z),
+      pressGrass: (x, z, k) => this.world.pressGrass(x, z, k),
+    }
+  }
+
+  private startTechnique(): void {
+    const p = this.player()
+    const id: TechId | null = techFor(this.element, this.slot)
+    if (!id || !p?.alive || this.phase !== 'play' || this.pendingArt || p.stunT > 0 || p.downT >= 0) return
+    if (this.techBusy > 0 || this.energy < TECH.cost[id]) {
+      this.audio.deny()
+      return
+    }
+    this.spendEnergy(TECH.cost[id])
+    this.techBusy = TECH.busy[id]
+    const yaw = this.camYaw
+    p.yaw = yaw
+    // the karate clip plays at its own pace, so the move goes off as the blow lands
+    p.cast = TECH.clip[id]
+    p.castLead = TECH.lead[id]
+    p.castFaceT = TECH.busy[id] + 0.15
+    recordEvent({ type: 'art_used', element: this.element })
+    this.tech.start(p as TechUnit, id, yaw)
+    this.warnSwing(p, TECH.lead[id] + 0.15, 14, 0.5)
   }
 
   private spendEnergy(n: number): void {
@@ -5402,6 +5509,8 @@ export class Game {
     this.stepWhip(p, dt)
     this.stepFissures(dt)
     this.stepTornadoes(dt)
+    this.techBusy = Math.max(0, this.techBusy - dt)
+    this.tech.update(dt)
   }
 
   // Fire: a roaring cone of flame from both hands while the button is held.
@@ -6185,6 +6294,8 @@ export class Game {
       } finally {
         this.scene.remove(group)
       }
+      // the element techniques' shapes (8.5): compiled now rather than on each move's first use
+      if (this.phase === 'menu') await this.tech.vis.warm(this.renderer, this.scene, this.camera)
       this.warmed = true
     } catch {
       /* warming is only a head start */
@@ -6343,8 +6454,8 @@ export class Game {
     const cls = CLASSES[normalizeClass(this.setup.fighterClass)]
     el('trait').textContent = `${def.trait} ${cls.name}: ${cls.passive}`
     // the Art row shows the Art and its cooldown, or the signature move and the energy bar (7.1)
-    if (this.slot === 'sig') {
-      el('artname').textContent = `${SIGNATURE.name[this.element]} · Energy`
+    if (this.slot !== 'art') {
+      el('artname').textContent = `${this.slotName()} · Energy`
       el<HTMLElement>('artfill').style.width = `${(this.energy / SIGNATURE.energy.max) * 100}%`
     } else {
       el('artname').textContent = ART[this.element].name
@@ -6792,6 +6903,8 @@ export class Game {
             whipT: self.whipRun ? self.whipRun.t : null,
             fissures: self.fissures.length,
             ...self.sig.info(),
+            tech: { ...self.tech.info(), made: { ...self.tech.made }, busy: self.techBusy, bots: self.botTechs, live: self.tech.live() },
+            action: self.player()?.figure.anim?.animator.playing ?? null,
             button: el('btn-art').textContent,
           }
         },

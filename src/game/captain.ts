@@ -132,6 +132,15 @@ const KATA_HIT: Record<string, number> = {
   Kata_SpinKick: 0.3,
   Kata_FlyKick: 0.12,
   Kata_StompPunch: 0.55,
+  // element techniques (MASTER_PLAN 8.5): the same as TECH.lead, so they play at their own pace
+  Kata_AxeKick: 0.34,
+  Kata_Barrage: 0.1,
+  Kata_Sweep: 0.24,
+  Kata_Rise: 0.44,
+  Kata_LiftThrow: 0.62,
+  Kata_GroundWave: 0.3,
+  Kata_Chop: 0.2,
+  Kata_Cannon: 0.4,
 }
 // Bend-flight body (MASTER_PLAN 2.7): how far the body pitches forward into the flight at full
 // speed (radians), and how much the hanging armour, hair and robes stream back in the airflow.
@@ -289,6 +298,10 @@ export class CaptainAnimator {
   /** The full-body action playing (for test hooks). */
   get actionKey(): string {
     return this.overKey
+  }
+  /** The full-body action playing now (test hook: which kata a technique started). */
+  get playing(): string {
+    return this.overUntil > 0 ? this.overKey : ''
   }
   private overW = 0
   private overUntil = 0 // seconds of the current one-shot left (Infinity = until state changes)
