@@ -182,10 +182,10 @@ Mix rules: dialogue and UI on top, hits and parries next, then bending, then foo
 - [x] **5.4 Classes** (done 9 Dec 2026: ASK TIM built as recommended, logged under "Decisions Tim can change". A "Your class" row in the match setup: Samurai (soldier), Vanguard (heavy), Shinobi (scout), Taishō (officer). A class changes health, speed, sword damage, tempo and reach, plus one passive; no new buttons. Bot soldiers come in a mix of all four. Pictures `docs/master-plan/5.4-setup-*.jpg`.)
   > Add Battlefront-style classes as planned (soldier, heavy, scout, officer), each with its own role, scaled to the game's units. ASK TIM to approve the class list and numbers.
 
-- [ ] **5.5 Match flow**
+- [x] **5.5 Match flow** (done 9 Dec 2026: a 3-2-1 "Hajime!" countdown before each match (camera free, fight frozen); a pause menu (P or Esc, or the II button; Resume / Restart / Change setup / Settings / Quit), which also comes up by itself when you switch tabs or the mouse lock is lost; end screens per mode with a match record (Conquest: posts taken and tickets left; Siege: cores broken and ore) and Play again / Change setup / Main menu; settings in four tabs (Sound / Controls / Display / Access) with new camera distance, field of view, HUD size and colour-blind-safe team colours. Key rebinding, touch layout and gamepad are left for Phase 6, which is changing the controls. Pictures `docs/master-plan/5.5-*.jpg`.)
   > A countdown before the match, per-mode victory and defeat screens with stats, Play again, a pause menu, and the complete settings (the 7 Modes & Settings stages in HANDOFF.md).
 
-- [ ] **5.6 Online and offline**
+- [x] **5.6 Online and offline** (done 9 Dec 2026: offline vs bots checked with no internet (after one online visit, a full match runs from the saved files; `tools/shots/offline.cjs`, picture `docs/master-plan/5.6-offline.jpg`). The online plan is in `docs/online-plan.md`. ASK TIM: nothing online built; the recommendation is logged under "Decisions Tim can change".)
   > Offline vs bots works with no internet. Plan online play (who hosts, how fights sync). ASK TIM before building anything online.
 
 ---
@@ -268,3 +268,7 @@ Tick the boxes above and add the date and the HANDOFF.md entry name here when a 
 ## Ideas for later
 
 (Tim or Claude add new features here. When the six phases are done, turn these into Phase 7 steps in the same format and keep going.)
+
+- **5.5 Colour-blind team colours: a choice in Settings, not the default.** Settings → Access → "Team colours": **Element colours** (default, as before) or **Colour-blind safe** (the Okabe-Ito set: Fire vermillion, Water blue, Earth yellow, Air pink-purple). The safe set changes the HUD chips, the post diamonds, the radar and the post banners; armour and bases keep their element look. A test checks that under red-green colour blindness every pair of teams is further apart in the safe set than in the element set (Air and Water were the closest pair). Picture: `docs/master-plan/5.5-settings.jpg` (bottom row). **Other options:** make the safe set the default; also recolour armour (needs new armour tints, a bigger job); add shapes (each team's mark a different shape) on the radar. **To switch:** the colours are `SAFE` in `src/game/palette.ts`; the default is `teamColors` in `DEFAULTS` in `src/game/settings.ts`.
+
+- **5.6 Online play: nothing built; recommended plan is co-op with one phone hosting, after Phase 6.** The full plan, with a table of the options, is in `docs/online-plan.md`. Why: the fight code still runs mixed with the drawing, Phase 6 is changing the moves, and every online option needs at least one account (matchmaking and a relay server) that only Tim can make. The recommended later plan: friends together vs bots (2-4 players), one player's phone runs the fight, the others join with a room code (WebRTC), the host decides every hit. **Other options:** a game server (fairer and bigger matches, but a monthly bill and upkeep); a ready-made service such as Photon (quick to start, tied to that company, paid past a small free tier); stay offline for good. **To choose:** say e.g. "plan co-op online", "use a server" or "stay offline".
