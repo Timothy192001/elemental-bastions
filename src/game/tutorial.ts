@@ -205,12 +205,12 @@ export function showTutorial(opts: {
   if (opts.touch) {
     addLine(
       'Touch:',
-      'Left stick moves; drag the right side to look. Jump (twice to double jump; hold it in the air to bend-fly), Dodge, hold Block (tap it just before a hit to parry), Strike, Art, Summon, Build, and Place.',
+      'Left stick moves; drag the right side to look. Jump (twice to double jump; hold it in the air to bend-fly), Dodge, hold Block (tap it just before a hit to parry), Strike, Art (Swap switches it to your signature move: flamethrower, water whip, fissure or tornado), Summon, Build, and Place.',
     )
   } else {
     addLine(
       'Keyboard:',
-      `WASD/arrows move; mouse looks (click the field first); Shift sprints; Space jumps (twice to double jump; hold it in the air to bend-fly); C dodges; J or click strikes; hold K to block (press it just before a hit to parry); E uses ${opts.art}; Q summons; B builds; 1 wall; 2 tower; F places.`,
+      `WASD/arrows move; mouse looks (click the field first); Shift sprints; Space jumps (twice to double jump; hold it in the air to bend-fly); C dodges; J or click strikes; hold K to block (press it just before a hit to parry); E uses ${opts.art}; R swaps E to your signature move (hold E for the flamethrower); Q summons; B builds; 1 wall; 2 tower; F places.`,
     )
   }
 

@@ -416,7 +416,7 @@ export class EarthVisuals {
 }
 
 // A rough rock spike: a five-sided cone with its base at y = 0 and point at y = 1, corners pushed about.
-function spikeGeometry(): THREE.BufferGeometry {
+export function spikeGeometry(): THREE.BufferGeometry {
   const geo = new THREE.ConeGeometry(1, 1, 6, 5)
   geo.translate(0, 0.5, 0)
   const pos = geo.attributes.position as THREE.BufferAttribute

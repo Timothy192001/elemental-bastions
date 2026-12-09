@@ -2,7 +2,7 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Where I stopped (9 Dec 2026, cloud session):** **The whole MASTER_PLAN is done** (Phases 1-6, all on `main`). There are no ideas waiting under "Ideas for later", so there is no Phase 7 yet. Tim: try the build on the phone (notes below for 6.3-6.6), ask Jarvis to deploy when happy (bump `VERSION` in `public/sw.js` first), and add ideas to MASTER_PLAN.md to start Phase 7.
+> **Where I stopped (9 Dec 2026, cloud session):** **Phase 7 step 7.1 (element signature moves) is done and on `main`:** Fire Flamethrower, Water Whip, Earth Fissure, Air Tornado, switched to with R / the Swap button and paid for with a new Energy bar. Phases 1-6 were already done. Tim: try it on the phone (notes in the 7.1 entry below), ask Jarvis to deploy when happy (bump `VERSION` in `public/sw.js` first), and add more ideas to MASTER_PLAN.md "Ideas for later".
 
 ## Current live state
 
@@ -16,6 +16,20 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-09 — Master plan 7.1: element signature moves.** Tim's idea: a special move for each element that you cycle to with a button. Picture: `docs/master-plan/7.1-signatures.jpg` (four moments of each move).
+  - **What changed, in plain words:**
+    - **Swap:** R on a keyboard, or the new **Swap** button on the phone (top right of the button group; Place takes that spot while building), switches the element button (E / right mouse / the element button) between your **Art** and your element's **signature move**. The Art row of the HUD then reads e.g. "Flamethrower · Energy".
+    - **Energy:** a new bar for signature moves: 100, refills 16 a second once you have not used it for 0.8 s. The Whip costs 30, the Fissure 45, the Tornado 60; the Flamethrower burns 28 a second while held.
+    - **Fire, Flamethrower:** hold the button and a stream of flame pours from your hands, about 8.5 m long: white-yellow at the hands, orange and red further out, with smoke and falling embers at its end, a flickering light, heat shimmer and scorched grass. It burns anyone in front (30 a second plus the burn) until you let go or the Energy runs out. A block from the front stops it.
+    - **Water, Water Whip:** a long tube of real water (the 6.2 water look, foam and all) lashes from your right to your left, about 9 m, throwing drops and spray and leaving the ground wet. Anyone it catches takes 24, is pulled toward you and slowed.
+    - **Earth, Fissure:** you stomp (a crater, dust and a shake), a crack races along the ground toward the nearest foe in front of you, splitting the ground and throwing up dust and chips, **and bends after them if they move**; a rock spike bursts up under them with rock chunks and a dust cloud (38 damage and thrown in the air). With nobody in front it runs straight on.
+    - **Air, Tornado:** a dusty, spinning funnel with rocks whirling round it sets off ahead of you and follows the nearest foe for 4.5 s, bending the air, flattening the grass and whirling up dust and leaves. Anyone near is pulled in and swung round; anyone inside is lifted and battered (20 a second).
+    - The spike and the tornado cannot be blocked (they come from below and from all round). Bots do not use signature moves (yet).
+    - I read "for earthquake tornado" in your message as Air's move being the tornado (Earth got the stomp-and-crack). Say if you meant something else for Air.
+  - **Fixes on the way:** a blocked flame used to count as a blocked sword cut and stagger you, which stopped the flamethrower after a quarter of a second; only real sword cuts recoil now. The flame stops only if you are knocked down.
+  - **Numbers:** `sig.cjs`: all four moves play, no errors; a live check (`warpFoe`) found every move now hits a moving foe (Flamethrower 26 in 1.5 s, Whip 24, Fissure 38, Tornado 25 in 3 s). Busy fight (`game.cjs`): 264 ms per 10 s (6.6: 209; runs here spread from 140 to 313; bots do not use these moves, so no clear cost). Tests: `signature.test.ts` (energy, swap, the flame cone and ticks, the whip's sweep, the fissure's aim, the spike's rise, the tornado's pull, funnel and fade).
+  - **Check on the phone:** the size of the flame stream and its cost on a phone (up to about 160 flame particles while held; Low quality halves them); whether the Energy costs feel right (`SIGNATURE` in `src/game/signature.ts`); whether the Swap button is easy to reach.
+  - **How:** new `src/game/signature.ts` (pure) and `src/game/signature-visuals.ts` (whip tube, rock spikes, tornado funnels and debris). `fx.ts` `jet` (flame with little drag). `input.ts`: `ability` (E / right mouse held), `swapEdge` (R / `#btn-swap`). `game.ts`: `slot`, `energy`, `swapSlot`, `startSignature`, `stepSignature` and the four step functions; `hurtFighter` takes `unblockable`; hooks `sigInfo()`, `warpFoe(x, z)`; `nearestFoe()` returns hp. Script `tools/shots/sig.cjs`. MASTER_PLAN: new Phase 7 with 7.1 ticked.
 - **2026-12-09 — Master plan 6.6: hit reactions and finishers.** The last step of the plan. Picture: `docs/master-plan/6.6-reactions.jpg` (a foe knocked down by Air's Gale: falling, lying, getting up; flinches from sword cuts; the winning blow in slow motion and the end screen).
   - **What changed, in plain words:**
     - **Flinches by side:** a clean hit makes the body tip away from where it came from: a hit from the front rocks them back, from behind pitches them forward, from the left or right tips and twists them the other way, then they spring back. Captains and soldiers both do it.

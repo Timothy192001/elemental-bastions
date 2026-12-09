@@ -1,0 +1,343 @@
+// Signature move shapes in the world (MASTER_PLAN 7.1): the Water Whip's tube of water, the Fissure's
+// rock spike, and the Tornado's spinning funnel with debris whirling round it. The flamethrower is all
+// particles and light, so it has no shape here. Rules and numbers are in signature.ts; game.ts says when
+// and makes the particles.
+import * as THREE from 'three'
+import { SIGNATURE, funnelRadius, spikeRise, tornadoLevel, whipPoint } from './signature.ts'
+import { waterMaterial } from './water-visuals.ts'
+import { rockGeometry, rockMaterial, spikeGeometry } from './earth-visuals.ts'
+import { surfaceAt } from './terrain.ts'
+
+const WHIP_SEGS = 30
+const WHIP_SIDES = 8
+const SPIKES = 3
+const TWISTERS = 2
+const DEBRIS = 26
+
+export interface Twister {
+  x: number
+  z: number
+  heading: number
+  age: number
+  /** for game.ts: damage tick carry and the foe it chases */
+  acc: number
+  target: number
+}
+
+const _v = new THREE.Vector3()
+const _n = new THREE.Vector3()
+const _b = new THREE.Vector3()
+const _m = new THREE.Matrix4()
+const _q = new THREE.Quaternion()
+const _s = new THREE.Vector3()
+
+// The tornado funnel: an open, flaring tube whose dusty streaks spin round it and run upward. It sways
+// (the top lags the foot) and fades in at the foot and out at the top.
+function funnelMaterial(inner: boolean): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uLevel: { value: 1 }, uSway: { value: new THREE.Vector2() }, uSeed: { value: 0 } },
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      uniform vec2 uSway;
+      uniform float uSeed;
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        vec3 p = position;
+        float h = uv.y;
+        // the top swings round and lags behind where the foot is going
+        p.x += sin(h * 3.0 + uTime * 2.3 + uSeed) * 0.35 * h + uSway.x * h * h;
+        p.z += cos(h * 2.6 + uTime * 1.9 + uSeed) * 0.35 * h + uSway.y * h * h;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uLevel;
+      uniform float uSeed;
+      varying vec2 vUv;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float noise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+      }
+      void main() {
+        float h = vUv.y;
+        // streaks wrap round (u), slanted, spinning fast and climbing
+        float spin = ${inner ? '3.1' : '2.2'};
+        vec2 q = vec2(vUv.x * ${inner ? '5.0' : '7.0'} + h * 2.5 - uTime * spin + uSeed, h * 3.0 - uTime * 1.4);
+        float s = noise(q * vec2(1.0, 2.5)) * 0.65 + noise(q * vec2(2.3, 6.0) + 3.1) * 0.35;
+        s = smoothstep(0.35, 0.85, s);
+        float edge = smoothstep(0.0, 0.12, h) * (1.0 - smoothstep(0.72, 1.0, h));
+        float a = s * edge * uLevel * ${inner ? '0.42' : '0.55'};
+        if (a < 0.01) discard;
+        vec3 dust = mix(vec3(0.62, 0.57, 0.5), vec3(0.88, 0.86, 0.82), h * 0.7 + s * 0.3);
+        gl_FragColor = vec4(dust, a);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  })
+}
+
+function funnelGeometry(): THREE.BufferGeometry {
+  const pts: THREE.Vector2[] = []
+  const n = 18
+  for (let i = 0; i <= n; i++) {
+    const h = i / n
+    pts.push(new THREE.Vector2(funnelRadius(h), h * SIGNATURE.tornado.height))
+  }
+  return new THREE.LatheGeometry(pts, 28)
+}
+
+export class SignatureVisuals {
+  // ---- the whip: a tube rebuilt each frame along its points ----
+  private readonly whip: THREE.Mesh
+  private readonly whipPos: THREE.BufferAttribute
+  private readonly whipMat: THREE.ShaderMaterial
+  private readonly pts: THREE.Vector3[] = Array.from({ length: WHIP_SEGS + 1 }, () => new THREE.Vector3())
+  // ---- fissure spikes ----
+  private readonly spikes: { mesh: THREE.Mesh; t: number; x: number; z: number; g: number; tilt: number }[] = []
+  // ---- tornadoes ----
+  private readonly funnels: { outer: THREE.Mesh; inner: THREE.Mesh; tw: Twister | null; px: number; pz: number }[] = []
+  private readonly debris: THREE.InstancedMesh
+  /** Live tornadoes (game.ts moves them; this draws them). */
+  readonly twisters: Twister[] = []
+
+  constructor(scene: THREE.Scene) {
+    // whip tube: (segs + 1) rings of `sides` corners
+    const geo = new THREE.BufferGeometry()
+    this.whipPos = new THREE.BufferAttribute(new Float32Array((WHIP_SEGS + 1) * WHIP_SIDES * 3), 3)
+    this.whipPos.setUsage(THREE.DynamicDrawUsage)
+    const uv = new Float32Array((WHIP_SEGS + 1) * WHIP_SIDES * 2)
+    const idx: number[] = []
+    for (let i = 0; i <= WHIP_SEGS; i++) {
+      for (let j = 0; j < WHIP_SIDES; j++) {
+        uv[(i * WHIP_SIDES + j) * 2] = j / WHIP_SIDES
+        uv[(i * WHIP_SIDES + j) * 2 + 1] = i / WHIP_SEGS
+        if (i < WHIP_SEGS) {
+          const a = i * WHIP_SIDES + j
+          const b = i * WHIP_SIDES + ((j + 1) % WHIP_SIDES)
+          idx.push(a, a + WHIP_SIDES, b, b, a + WHIP_SIDES, b + WHIP_SIDES)
+        }
+      }
+    }
+    geo.setAttribute('position', this.whipPos)
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
+    geo.setIndex(idx)
+    this.whipMat = waterMaterial('water', false, false, 0.62)
+    this.whipMat.uniforms.uFoam.value = 0.18
+    this.whip = new THREE.Mesh(geo, this.whipMat)
+    this.whip.frustumCulled = false
+    this.whip.visible = false
+    this.whip.renderOrder = 3
+    scene.add(this.whip)
+
+    const rock = rockMaterial()
+    const sg = spikeGeometry()
+    for (let i = 0; i < SPIKES; i++) {
+      const mesh = new THREE.Mesh(sg, rock)
+      mesh.castShadow = true
+      mesh.visible = false
+      scene.add(mesh)
+      this.spikes.push({ mesh, t: -1, x: 0, z: 0, g: 0, tilt: 0 })
+    }
+
+    const fg = funnelGeometry()
+    for (let i = 0; i < TWISTERS; i++) {
+      const outer = new THREE.Mesh(fg, funnelMaterial(false))
+      const inner = new THREE.Mesh(fg, funnelMaterial(true))
+      inner.scale.set(0.62, 0.96, 0.62)
+      for (const m of [outer, inner]) {
+        m.visible = false
+        m.frustumCulled = false
+        m.renderOrder = 4
+        scene.add(m)
+      }
+      ;(outer.material as THREE.ShaderMaterial).uniforms.uSeed.value = i * 3.7
+      ;(inner.material as THREE.ShaderMaterial).uniforms.uSeed.value = i * 3.7 + 1.3
+      this.funnels.push({ outer, inner, tw: null, px: 0, pz: 0 })
+    }
+    // debris whirling round the funnels: small rocks, sod and splinters
+    this.debris = new THREE.InstancedMesh(rockGeometry(0.12, 7), rock, DEBRIS * TWISTERS)
+    this.debris.castShadow = true
+    this.debris.count = 0
+    this.debris.frustumCulled = false
+    scene.add(this.debris)
+  }
+
+  clear(): void {
+    this.whip.visible = false
+    for (const s of this.spikes) {
+      s.t = -1
+      s.mesh.visible = false
+    }
+    this.twisters.length = 0
+    for (const f of this.funnels) {
+      f.tw = null
+      f.outer.visible = f.inner.visible = false
+    }
+    this.debris.count = 0
+  }
+
+  // ---------------- whip ----------------
+
+  /**
+   * Draw the whip `t` s into its sweep from a hand at (hx, hy, hz), the caster facing `yaw`. Returns the
+   * tip's world position in `tip`. Call with t < 0 to hide it.
+   */
+  whipAt(hx: number, hy: number, hz: number, yaw: number, t: number, tip: THREE.Vector3): void {
+    if (t < 0 || t > SIGNATURE.whip.time + 0.12) {
+      this.whip.visible = false
+      return
+    }
+    // fade out over the last moment: the tube thins and pulls back
+    const fade = Math.max(0, Math.min(1, (SIGNATURE.whip.time + 0.12 - t) / 0.12))
+    for (let i = 0; i <= WHIP_SEGS; i++) {
+      const u = i / WHIP_SEGS
+      const p = whipPoint(u, Math.min(t, SIGNATURE.whip.time))
+      // + angle is to the caster's right: right is (-cos yaw, sin yaw)
+      const a = yaw - p.angle
+      const wob = Math.sin(u * 9 - t * 30) * 0.12 * u
+      this.pts[i].set(hx + Math.sin(a) * p.d, hy + p.y + wob, hz + Math.cos(a) * p.d)
+    }
+    tip.copy(this.pts[WHIP_SEGS])
+    const arr = this.whipPos.array as Float32Array
+    for (let i = 0; i <= WHIP_SEGS; i++) {
+      const u = i / WHIP_SEGS
+      const a = this.pts[Math.max(0, i - 1)]
+      const b = this.pts[Math.min(WHIP_SEGS, i + 1)]
+      _v.subVectors(b, a).normalize()
+      _n.set(0, 1, 0).cross(_v)
+      if (_n.lengthSq() < 1e-6) _n.set(1, 0, 0)
+      _n.normalize()
+      _b.crossVectors(_v, _n)
+      // thick at the hand, a thin lashing tip, with a little swelling running along it
+      const r = (0.17 * (1 - u) + 0.04) * (1 + 0.25 * Math.sin(u * 14 - t * 40)) * fade
+      for (let j = 0; j < WHIP_SIDES; j++) {
+        const ang = (j / WHIP_SIDES) * Math.PI * 2
+        const c = Math.cos(ang) * r
+        const s = Math.sin(ang) * r
+        const k = (i * WHIP_SIDES + j) * 3
+        arr[k] = this.pts[i].x + _n.x * c + _b.x * s
+        arr[k + 1] = this.pts[i].y + _n.y * c + _b.y * s
+        arr[k + 2] = this.pts[i].z + _n.z * c + _b.z * s
+      }
+    }
+    this.whipPos.needsUpdate = true
+    this.whip.visible = true
+  }
+
+  /** A point `u` along the whip as last drawn. */
+  whipPointAt(u: number, out: THREE.Vector3): THREE.Vector3 {
+    return out.copy(this.pts[Math.round(Math.max(0, Math.min(1, u)) * WHIP_SEGS)])
+  }
+
+  // ---------------- fissure spike ----------------
+
+  /** A rock spike bursting up at (x, z). */
+  spike(x: number, z: number): void {
+    let s = this.spikes.find((k) => k.t < 0)
+    if (!s) s = this.spikes.reduce((a, b) => (a.t > b.t ? a : b))
+    s.t = 0
+    s.x = x
+    s.z = z
+    s.g = surfaceAt(x, z)
+    s.tilt = (Math.random() - 0.5) * 0.3
+    s.mesh.rotation.set(s.tilt, Math.random() * Math.PI * 2, -s.tilt * 0.6)
+    s.mesh.visible = true
+  }
+
+  // ---------------- tornado ----------------
+
+  /** A new tornado at (x, z) heading `heading`; the oldest goes if both are in use. */
+  tornado(x: number, z: number, heading: number): Twister {
+    if (this.twisters.length >= TWISTERS) this.twisters.shift()
+    const tw: Twister = { x, z, heading, age: 0, acc: 0, target: -1 }
+    this.twisters.push(tw)
+    return tw
+  }
+
+  // ---------------- every frame ----------------
+
+  update(dt: number, time: number): void {
+    this.whipMat.uniforms.uTime.value = time
+    const f = SIGNATURE.fissure
+    for (const s of this.spikes) {
+      if (s.t < 0) continue
+      s.t += dt
+      const k = spikeRise(s.t)
+      if (k < 0) {
+        s.t = -1
+        s.mesh.visible = false
+        continue
+      }
+      // a fat, tall spike, buried a little so its foot sits in the ground; it shakes as it bursts out
+      const shake = s.t < f.rise + 0.1 ? Math.sin(s.t * 90) * 0.05 : 0
+      s.mesh.position.set(s.x + shake, s.g - 0.4 - (1 - k) * f.height, s.z)
+      s.mesh.scale.set(0.95, f.height + 0.4, 0.95)
+    }
+    // tornadoes: each funnel follows its twister
+    let d = 0
+    for (let i = 0; i < this.funnels.length; i++) {
+      const fn = this.funnels[i]
+      const tw = this.twisters[i] ?? null
+      if (fn.tw !== tw) {
+        fn.tw = tw
+        if (tw) {
+          fn.px = tw.x
+          fn.pz = tw.z
+        }
+      }
+      if (!tw) {
+        fn.outer.visible = fn.inner.visible = false
+        continue
+      }
+      const level = tornadoLevel(tw.age)
+      const g = surfaceAt(tw.x, tw.z)
+      // the top leans back from where the foot is going
+      const vx = dt > 0 ? (tw.x - fn.px) / dt : 0
+      const vz = dt > 0 ? (tw.z - fn.pz) / dt : 0
+      fn.px = tw.x
+      fn.pz = tw.z
+      for (const m of [fn.outer, fn.inner]) {
+        m.visible = level > 0
+        m.position.set(tw.x, g - 0.2, tw.z)
+        m.rotation.y = -time * (m === fn.inner ? 5 : 3.4)
+        const sc = 0.4 + 0.6 * level
+        m.scale.y = sc * (m === fn.inner ? 0.96 : 1)
+        const mat = m.material as THREE.ShaderMaterial
+        mat.uniforms.uTime.value = time
+        mat.uniforms.uLevel.value = level
+        // sway is in the mesh's turning frame, so turn the lean back into it
+        const c = Math.cos(time * (m === fn.inner ? 5 : 3.4))
+        const sn = Math.sin(time * (m === fn.inner ? 5 : 3.4))
+        const lx = -vx * 0.18
+        const lz = -vz * 0.18
+        mat.uniforms.uSway.value.set(lx * c - lz * sn, lx * sn + lz * c)
+      }
+      // debris: each piece on its own orbit, climbing and dropping back
+      const H = SIGNATURE.tornado.height
+      for (let j = 0; j < DEBRIS; j++) {
+        const seed = j * 7.31 + i * 13.7
+        const climb = ((tw.age * (0.35 + (j % 5) * 0.06) + j / DEBRIS) % 1)
+        const h01 = climb * 0.85
+        const r = funnelRadius(h01) * (0.75 + 0.35 * Math.sin(seed)) * level
+        const a = seed + time * (4.2 - h01 * 1.6)
+        _v.set(tw.x + Math.sin(a) * r, g + 0.2 + h01 * H * 0.9 * level, tw.z + Math.cos(a) * r)
+        _q.setFromAxisAngle(_n.set(Math.sin(seed), 1, Math.cos(seed)).normalize(), time * (3 + (j % 4)))
+        const size = 0.5 + ((j * 37) % 10) / 10
+        _s.setScalar(size * level)
+        _m.compose(_v, _q, _s)
+        this.debris.setMatrixAt(d++, _m)
+      }
+    }
+    this.debris.count = d
+    if (d > 0) this.debris.instanceMatrix.needsUpdate = true
+  }
+
+  info(): { whip: boolean; spikes: number; tornadoes: number } {
+    return { whip: this.whip.visible, spikes: this.spikes.filter((s) => s.t >= 0).length, tornadoes: this.twisters.length }
+  }
+}

@@ -25,6 +25,11 @@ import { EarthVisuals, rockGeometry, rockMaterial, stoneWall } from './earth-vis
 import { AIR, bladeFx as airBladeFx, hitLift, pressesAlong, streakStrength } from './air-fx.ts'
 import { AirVisuals, airShotLook } from './air-visuals.ts'
 import { REACT, downTilt, downTime, finishBlend, flinch, finishScale, hitSide, knocksDown, type HitSide } from './react.ts'
+import {
+  SIGNATURE, angleDiff, fissureAim, flameTicks, inFlame, nextSlot, sigCost, stepEnergy, tornadoLevel, tornadoPull, turnToward as steerTo,
+  whipAngle, type SigSlot,
+} from './signature.ts'
+import { SignatureVisuals, type Twister } from './signature-visuals.ts'
 import { ART_FX, cineBlend, cineSpot, inArt, wantsCine, warnLevel, ART_CINE } from './art-fx.ts'
 import {
   ART,
@@ -462,6 +467,18 @@ export class Game {
   private water!: WaterVisuals
   private earth!: EarthVisuals
   private air!: AirVisuals
+  // signature moves (MASTER_PLAN 7.1): which move the Art button uses, the energy bar, and what is running
+  private sig!: SignatureVisuals
+  private slot: SigSlot = 'art'
+  private energy: number = SIGNATURE.energy.max
+  private energyIdle = 99
+  private flameOn = false
+  private flameAcc = 0
+  private flameSfx = 0
+  private readonly flameKey: { light?: number } = {}
+  private whipRun: { t: number; hit: Set<number>; prevTip: THREE.Vector3; has: boolean } | null = null
+  private fissures: { x: number; z: number; dirX: number; dirZ: number; len: number; t: number; went: number; laid: number; target: Fighter | null }[] = []
+  private readonly whipTip = new THREE.Vector3()
   // Earth stone walls rising out of the ground in segments (MASTER_PLAN 6.3)
   private risingWalls: { mesh: THREE.Object3D; t: number }[] = []
   // the player's blade tip last frame, for the water ribbon and flung drops
@@ -643,6 +660,7 @@ export class Game {
     primary: false,
     arm: false,
     art: false,
+    swap: false,
     jump: false,
     dodge: false,
   }
@@ -830,6 +848,7 @@ export class Game {
     )
     this.water = new WaterVisuals(this.scene, this.fx, this.smokeFx, (x, z) => this.world.wetAt(x, z))
     this.earth = new EarthVisuals(this.scene, this.smokeFx)
+    this.sig = new SignatureVisuals(this.scene)
     this.air = new AirVisuals(this.scene, this.smokeFx, (x, z, k) => this.world.waveGrass(x, z, k))
     this.slash = new THREE.Mesh(
       new THREE.TorusGeometry(1.05, 0.05, 4, 14, 1.4),
@@ -1272,6 +1291,10 @@ export class Game {
     this.water.clear()
     this.earth.clear()
     this.air.clear()
+    this.sig.clear()
+    this.fissures = []
+    this.whipRun = null
+    this.flameOn = false
     this.risingWalls = []
     this.tipHas = false
     this.wHas = false
@@ -1316,6 +1339,9 @@ export class Game {
     this.pendingArt = null
     this.artSeen = false
     this.finishT = -1
+    this.slot = 'art'
+    this.energy = SIGNATURE.energy.max
+    this.energyIdle = 99
     this.lastBlow.t = -99
     this.artCine = null
     if (this.artWarn) this.artWarn.visible = false
@@ -1331,6 +1357,7 @@ export class Game {
     this.camPitch = 0.4
     this.camDist = 6.7
     el('btn-art').textContent = ART[id].button
+    el('btn-art').classList.remove('sig')
     el('artname').textContent = ART[id].name
     el('btn-summon').innerHTML = `Summon <b>${this.summonCost()}</b>`
     for (const faction of ORDER) this.seedArmy(faction)
@@ -1679,7 +1706,11 @@ export class Game {
       if (this.buildMode && document.pointerLockElement) document.exitPointerLock()
       if (this.edge.summon) this.trySummon()
       if (this.edge.place || (this.buildMode && this.edge.primary)) this.tryPlace()
-      if (this.edge.art) this.castArt()
+      if (this.edge.swap) this.swapSlot()
+      if (this.edge.art) {
+        if (this.slot === 'sig') this.startSignature()
+        else this.castArt()
+      }
       this.matchTime += dt
       this.stats.time += dt
       this.ore += STAT.orePerSec * dt
@@ -1687,6 +1718,7 @@ export class Game {
       this.placeCd = Math.max(0, this.placeCd - dt)
       this.artCd = Math.max(0, this.artCd - dt)
       this.stepArt(dt)
+      this.stepSignature(dt)
       this.expireArt(dt)
       this.updatePulses(dt)
       this.tickSpawns(dt)
@@ -1702,6 +1734,7 @@ export class Game {
     this.updateFighters(dt)
     // before the shots, which set this frame's moving air pockets
     this.air.update(dt, this.matchTime)
+    this.sig.update(dt, this.matchTime)
     this.updateBends(dt)
     this.fx.syncScale(this.renderer, this.camera)
     this.fx.update(dt)
@@ -2082,6 +2115,7 @@ export class Game {
     this.edge.primary = this.input.primaryEdge
     this.edge.arm = this.input.armEdge
     this.edge.art = this.input.abilityEdge
+    this.edge.swap = this.input.swapEdge
     this.edge.jump = this.input.jumpEdge
     this.edge.dodge = this.input.dodgeEdge
     this.input.clearEdges()
@@ -3412,7 +3446,8 @@ export class Game {
     s.crouching = mv.crouchT >= 0
     s.landImpact = mv.landImpact
     s.dodged = mv.dodged
-    s.charging = f.strike.charging
+    // the flamethrower holds the low power stance while it burns (MASTER_PLAN 7.1)
+    s.charging = f.strike.charging || (hero && this.flameOn)
     s.cast = f.cast
     s.castLead = f.castLead
     s.flying = mv.flying ? FLIGHT[f.faction].kind : ''
@@ -4231,11 +4266,13 @@ export class Game {
     strike: { damage: number; burn: number; burnDps: number; slow: number; knock: number },
     // Where the hit came from, if not the attacker's own spot (a tower shot).
     from: { x: number; z: number } | null = null,
+    // Comes from below or all round (the fissure's spike, a tornado): a raised guard does not stop it.
+    unblockable = false,
   ): void {
     if (attacker) this.tallyHit(attacker.faction, victim.faction)
     if (!victim.alive || victim.guard > 0 || isInvulnerable(victim.mv)) return
     const src = from ?? attacker
-    const guard = src
+    const guard = src && !unblockable
       ? resolveGuard(victim.grd, Math.sin(victim.yaw), Math.cos(victim.yaw), src.x - victim.x, src.z - victim.z)
       : 'hit'
     if (victim.role !== 'player' && guard !== 'hit') this.botStats[guard === 'parried' ? 'parries' : 'blocks']++
@@ -4281,7 +4318,7 @@ export class Game {
         victim.stunT = Math.max(victim.stunT, downTime())
         if (victim.role === 'player') this.feel.addTrauma(0.25)
       }
-    } else if (attacker && from === null && attacker.alive && Math.hypot(attacker.x - victim.x, attacker.z - victim.z) < attacker.reach + 1.5) {
+    } else if (attacker && from === null && attacker.alive && attacker.swing >= 0 && Math.hypot(attacker.x - victim.x, attacker.z - victim.z) < attacker.reach + 1.5) {
       // a sword blocked: the attacker's blade bounces back and they stagger for a moment
       attacker.stunT = Math.max(attacker.stunT, REACT.recoil.stun)
       attacker.recoilsN++
@@ -4917,6 +4954,371 @@ export class Game {
     this.camera.lookAt(fwd)
   }
 
+  // ---------------- Signature moves (MASTER_PLAN 7.1) ----------------
+
+  /** Swap: the Art button switches between the element's Art and its signature move. */
+  private swapSlot(): void {
+    this.slot = nextSlot(this.slot)
+    this.flameOn = false
+    const btn = el('btn-art')
+    btn.textContent = this.slot === 'sig' ? SIGNATURE.button[this.element] : ART[this.element].button
+    btn.classList.toggle('sig', this.slot === 'sig')
+  }
+
+  private spendEnergy(n: number): void {
+    this.energy = Math.max(0, this.energy - n)
+    this.energyIdle = 0
+  }
+
+  private startSignature(): void {
+    const p = this.player()
+    if (!p?.alive || this.phase !== 'play' || this.pendingArt || p.stunT > 0) return
+    const id = p.faction
+    if (this.energy < sigCost(id) || (id === 'water' && this.whipRun)) {
+      this.audio.deny()
+      return
+    }
+    const yaw = this.camYaw
+    p.yaw = yaw
+    const fx = Math.sin(yaw)
+    const fz = Math.cos(yaw)
+    recordEvent({ type: 'art_used', element: this.element })
+    if (id === 'fire') {
+      this.flameOn = true
+      this.flameAcc = 0
+      this.flameSfx = 0
+      this.warnSwing(p, 0.25, SIGNATURE.flame.reach, SIGNATURE.flame.minDot - 0.1)
+      return
+    }
+    this.spendEnergy(sigCost(id))
+    p.castFaceT = 0.6
+    if (id === 'water') {
+      p.cast = KATA.water.forward
+      p.castLead = SIGNATURE.whip.windup
+      this.whipRun = { t: -SIGNATURE.whip.windup, hit: new Set(), prevTip: new THREE.Vector3(), has: false }
+      this.audio.elementCues(ELEMENT_SFX.water.forward.cast)
+      const g = heightAt(p.x, p.z)
+      this.water.gather(p.x + fx * 0.6, g + p.mv.y + 1.3, p.z + fz * 0.6, SIGNATURE.whip.windup)
+      this.warnSwing(p, SIGNATURE.whip.windup + 0.15, SIGNATURE.whip.reach, -0.2)
+    } else if (id === 'earth') {
+      p.cast = KATA.earth.neutral
+      p.castLead = SIGNATURE.fissure.stomp
+      const foes = this.fighters.filter((o) => o.alive && this.foe(o.faction, p.faction))
+      const aim = fissureAim(fx, fz, foes.map((o) => ({ dx: o.x - p.x, dz: o.z - p.z })))
+      const target = aim.index >= 0 ? foes[aim.index] : null
+      this.fissures.push({ x: p.x + aim.dirX * 0.8, z: p.z + aim.dirZ * 0.8, dirX: aim.dirX, dirZ: aim.dirZ, len: aim.len, t: -SIGNATURE.fissure.stomp, went: 0, laid: 0, target })
+      this.audio.elementCues(ELEMENT_SFX.earth.neutral.cast)
+    } else {
+      p.cast = KATA.air.forward
+      p.castLead = 0.15
+      const g = heightAt(p.x, p.z)
+      this.sig.tornado(p.x + fx * 2.6, p.z + fz * 2.6, yaw)
+      this.air.ripple(p.x + fx * 2.6, g + 1.5, p.z + fz * 2.6, 'gust', 1)
+      this.air.wave(p.x + fx * 2.6, p.z + fz * 2.6, 0.8)
+      this.audio.elementCues(ELEMENT_SFX.air.back.cast)
+    }
+  }
+
+  private stepSignature(dt: number): void {
+    this.energy = stepEnergy(this.energy, dt, this.energyIdle)
+    this.energyIdle += dt
+    const p = this.player()
+    this.stepFlame(p, dt)
+    this.stepWhip(p, dt)
+    this.stepFissures(dt)
+    this.stepTornadoes(dt)
+  }
+
+  // Fire: a roaring cone of flame from both hands while the button is held.
+  private stepFlame(p: Fighter | undefined, dt: number): void {
+    if (!this.flameOn) return
+    const f = SIGNATURE.flame
+    if (!p || !p.alive || !this.input.ability || this.energy <= 0 || p.downT >= 0 || this.slot !== 'sig' || this.phase !== 'play') {
+      this.flameOn = false
+      return
+    }
+    this.spendEnergy(f.drain * dt)
+    p.yaw = this.camYaw
+    p.castFaceT = 0.2
+    const fx = Math.sin(p.yaw)
+    const fz = Math.cos(p.yaw)
+    const rx = -fz
+    const rz = fx
+    const g = heightAt(p.x, p.z)
+    const nx = p.x + fx * 0.75
+    const ny = g + p.mv.y + 1.3
+    const nz = p.z + fz * 0.75
+    // the flame: fast, spreading, cooling from white-yellow at the hands to red and smoke at its end
+    const n = this.fire.count(f.perSec * dt)
+    for (let i = 0; i < n; i++) {
+      const sp = f.speed * (0.75 + Math.random() * 0.4)
+      const side = (Math.random() - 0.5) * 2 * 0.42
+      const up = (Math.random() - 0.35) * 0.3
+      const life = (f.reach / sp) * (0.95 + Math.random() * 0.4)
+      this.fx.jet(nx + rx * (Math.random() - 0.5) * 0.3, ny + (Math.random() - 0.5) * 0.2, nz + rz * (Math.random() - 0.5) * 0.3,
+        (fx + rx * side) * sp, up * sp + 0.6, (fz + rz * side) * sp, life, 15 + Math.random() * 18, 0.06 + Math.random() * 0.14)
+    }
+    // a white-hot core right at the hands
+    for (let i = 0; i < this.fire.count(30 * dt + 0.5); i++) this.fx.flame(nx, ny, nz, fx * 6, 0.3, fz * 6, 0.12, 10 + Math.random() * 4, 0)
+    // smoke rolling off the end, embers falling out of it
+    const ex = nx + fx * f.reach * 0.8
+    const ez = nz + fz * f.reach * 0.8
+    if (Math.random() < 14 * dt) this.smokeFx.smoke(ex + (Math.random() - 0.5) * 2, ny + 0.4, ez + (Math.random() - 0.5) * 2, fx * 2, 1.4, fz * 2, 1.6, 34, 0.45)
+    if (Math.random() < 10 * dt) this.fx.emberFall(ex, ny, ez, fx * 3 + (Math.random() - 0.5) * 3, 1.5, fz * 3 + (Math.random() - 0.5) * 3, heightAt(ex, ez))
+    // light, heat shimmer, scorched ground where it licks the grass
+    this.fire.carry(this.flameKey, nx + fx * 3, ny, nz + fz * 3)
+    this.fire.heat(nx + fx * 4.5, ny - 0.3, nz + fz * 4.5, 2.2, 2.2)
+    if (Math.random() < 5 * dt) {
+      const d = 3 + Math.random() * (f.reach - 3)
+      const sx = nx + fx * d + rx * (Math.random() - 0.5) * d * 0.5
+      const sz = nz + fz * d + rz * (Math.random() - 0.5) * d * 0.5
+      if (ny - heightAt(sx, sz) < 2.2) this.fire.scorchAt(sx, sz, 0.9 + Math.random() * 0.6)
+    }
+    this.flameSfx -= dt
+    if (this.flameSfx <= 0) {
+      this.flameSfx = 0.3
+      this.audio.elementCues(ELEMENT_SFX.fire.forward.cast, 0.7)
+    }
+    // damage in ticks to everyone in the cone (blockable from the front: the block stops the burn)
+    this.flameAcc += dt
+    const t = flameTicks(this.flameAcc)
+    this.flameAcc = t.acc
+    for (let k = 0; k < t.n; k++) {
+      for (const o of this.fighters) {
+        if (!o.alive || !this.foe(o.faction, p.faction)) continue
+        if (Math.abs(heightAt(o.x, o.z) + o.mv.y + 1 - ny) > 2.2) continue
+        if (!inFlame(o.x - nx, o.z - nz, fx, fz, o.radius)) continue
+        const strike = resist(o.faction, strikeFor('fire', f.dps * f.tick, false))
+        strike.burn = Math.max(strike.burn, f.burn)
+        strike.knock = 1.5
+        this.hurtFighter(o, p, strike)
+      }
+      for (const st of this.structures) {
+        if (!st.alive || !this.foe(st.faction, p.faction)) continue
+        if (!inFlame(st.x - nx, st.z - nz, fx, fz, st.radius)) continue
+        this.withDamage(p, (f.dps * f.tick) / Math.max(1, p.damage), () => this.hurtStructure(st, p))
+      }
+    }
+  }
+
+  // Water: a whip of water lashing right to left, pulling in and soaking whoever it catches.
+  private stepWhip(p: Fighter | undefined, dt: number): void {
+    const w = this.whipRun
+    if (!w) return
+    const W = SIGNATURE.whip
+    if (!p || !p.alive) {
+      this.whipRun = null
+      this.sig.whipAt(0, 0, 0, 0, -1, this.whipTip)
+      return
+    }
+    w.t += dt
+    const g = heightAt(p.x, p.z)
+    const fx = Math.sin(p.yaw)
+    const fz = Math.cos(p.yaw)
+    const hx = p.x + fx * 0.45 - fz * 0.25
+    const hy = g + p.mv.y + 1.35
+    const hz = p.z + fz * 0.45 + fx * 0.25
+    if (w.t < 0) return
+    this.sig.whipAt(hx, hy, hz, p.yaw, w.t, this.whipTip)
+    if (w.t > W.time + 0.12) {
+      this.whipRun = null
+      this.sig.whipAt(0, 0, 0, 0, -1, this.whipTip)
+      return
+    }
+    const tip = this.whipTip
+    const inv = dt > 0 ? 1 / dt : 0
+    const vx = w.has ? (tip.x - w.prevTip.x) * inv : 0
+    const vy = w.has ? (tip.y - w.prevTip.y) * inv : 0
+    const vz = w.has ? (tip.z - w.prevTip.z) * inv : 0
+    w.prevTip.copy(tip)
+    w.has = true
+    // drops flung off the lashing tip, spray along the length, a wet line where it skims the ground
+    const tg = heightAt(tip.x, tip.z)
+    for (let i = 0; i < this.water.count(5); i++) {
+      this.fx.droplet(tip.x, tip.y, tip.z, vx * 0.35 + (Math.random() - 0.5) * 2, vy * 0.35 + 1 + Math.random() * 2, vz * 0.35 + (Math.random() - 0.5) * 2, tg)
+    }
+    if (Math.random() < 30 * dt) {
+      const q = this.sig.whipPointAt(0.3 + Math.random() * 0.7, this.cineAim)
+      this.fx.spray(q.x, q.y, q.z, (Math.random() - 0.5) * 2, Math.random() * 1.5, (Math.random() - 0.5) * 2, 0.35, 8 + Math.random() * 6)
+    }
+    if (tip.y - tg < 0.9 && Math.random() < 12 * dt) this.water.wetAt(tip.x, tip.z, 1.1)
+    const ang = whipAngle(w.t)
+    if (ang === null) return
+    for (const o of this.fighters) {
+      if (!o.alive || !this.foe(o.faction, p.faction) || w.hit.has(o.id)) continue
+      const dx = o.x - p.x
+      const dz = o.z - p.z
+      const d = Math.hypot(dx, dz)
+      if (d > W.reach + o.radius || d < 0.3) continue
+      if (Math.abs(heightAt(o.x, o.z) + o.mv.y + 1 - hy) > 2) continue
+      const foeAng = angleDiff(p.yaw, Math.atan2(dx, dz))
+      if (Math.abs(angleDiff(foeAng, ang)) > W.width + o.radius / d) continue
+      w.hit.add(o.id)
+      const strike = resist(o.faction, strikeFor('water', W.damage, false))
+      strike.knock = 0
+      strike.slow = Math.max(strike.slow, W.slow)
+      this.hurtFighter(o, p, strike)
+      // the whip wraps and yanks them toward you
+      o.kx -= (dx / d) * W.pull
+      o.kz -= (dz / d) * W.pull
+      const og = heightAt(o.x, o.z)
+      this.water.splash(o.x, og + o.mv.y + 1.1, o.z, 0.8, og, false)
+      this.feel.addTrauma(0.12)
+    }
+  }
+
+  // Earth: the stomp, the crack racing along the ground, the spike bursting up under the foe.
+  private stepFissures(dt: number): void {
+    const F = SIGNATURE.fissure
+    for (let i = this.fissures.length - 1; i >= 0; i--) {
+      const c = this.fissures[i]
+      const was = c.t
+      c.t += dt
+      if (c.t < 0) continue
+      if (was < 0) {
+        // the stomp
+        const g = heightAt(c.x, c.z)
+        this.earth.crater(c.x, c.z, 1.6)
+        this.earth.dustBurst(c.x, c.z, EARTH.dust.small, 0.9, 0.9)
+        this.earth.grit(c.x, g + 0.1, c.z, 8, 2.5, 3)
+        this.earthShake(c.x, c.z, 0.25)
+        this.audio.elementCues(ELEMENT_SFX.earth.back.cast, 0.8, { x: c.x, y: g, z: c.z })
+      }
+      // the crack's front runs on and bends after its foe if they move, splitting the ground,
+      // throwing up dust and chips as it goes
+      const tg = c.target?.alive ? c.target : null
+      if (tg) {
+        const want = Math.atan2(tg.x - c.x, tg.z - c.z)
+        const h = steerTo(Math.atan2(c.dirX, c.dirZ), want, F.turn * dt)
+        c.dirX = Math.sin(h)
+        c.dirZ = Math.cos(h)
+      }
+      const yaw = Math.atan2(c.dirX, c.dirZ)
+      const run = Math.min(F.speed * dt, F.range * 1.4 - c.went)
+      c.x += c.dirX * run
+      c.z += c.dirZ * run
+      c.went += run
+      while ((c.laid + 1) * F.step <= c.went) {
+        c.laid++
+        const back = c.went - c.laid * F.step
+        const wob = Math.sin(c.laid * F.step * 1.7) * 0.25
+        const x = c.x - c.dirX * back - c.dirZ * wob
+        const z = c.z - c.dirZ * back + c.dirX * wob
+        const g = heightAt(x, z)
+        this.earth.crack(x, z, 1.5 + Math.random() * 0.5, yaw + (Math.random() - 0.5) * 0.5)
+        this.earth.grit(x, g + 0.1, z, 2, 2, 3.5)
+        if (c.laid % 2 === 0) this.earth.puff(x, g + 0.2, z, (Math.random() - 0.5) * 1.5, 0.8 + Math.random(), (Math.random() - 0.5) * 1.5, 0.8)
+        if (c.laid % 3 === 0) this.earth.chunksAt(x, g + 0.1, z, 1, 0.1, 1.2, 3)
+        this.world.pressGrass(x, z, 0.8)
+      }
+      const reached = tg ? Math.hypot(tg.x - c.x, tg.z - c.z) < 0.6 + tg.radius : c.went >= c.len
+      if (!reached && c.went < F.range * 1.4) continue
+      // the spike bursts up under the foe
+      const x = c.x
+      const z = c.z
+      const g = heightAt(x, z)
+      this.sig.spike(x, z)
+      this.earth.crater(x, z, 2.6)
+      this.earth.chunksAt(x, g + 0.4, z, 10, 0.24, 4.5, 7)
+      this.earth.dustBurst(x, z, EARTH.dust.big, 1.4, 1.2)
+      this.earth.grit(x, g + 0.3, z, 16, 4, 6)
+      this.earthShake(x, z, 0.4)
+      this.audio.elementCues(ELEMENT_SFX.earth.air.land ?? ELEMENT_SFX.earth.neutral.cast, 1.2, { x, y: g, z })
+      const p = this.player()
+      if (p) {
+        for (const o of this.fighters) {
+          if (!o.alive || !this.foe(o.faction, p.faction)) continue
+          if (Math.hypot(o.x - x, o.z - z) > F.radius + o.radius) continue
+          const strike = resist(o.faction, strikeFor('earth', F.damage, false))
+          strike.knock = 4
+          this.hurtFighter(o, p, strike, null, true)
+          if (o.alive) launchUp(o.mv, F.launch)
+        }
+      }
+      this.fissures.splice(i, 1)
+    }
+  }
+
+  // Air: tornadoes wander toward the nearest foe, pulling in, lifting and battering anyone caught.
+  private stepTornadoes(dt: number): void {
+    const T = SIGNATURE.tornado
+    const list = this.sig.twisters
+    const p = this.player()
+    for (let i = list.length - 1; i >= 0; i--) {
+      const tw: Twister = list[i]
+      tw.age += dt
+      if (tw.age >= T.life || !p) {
+        list.splice(i, 1)
+        continue
+      }
+      const level = tornadoLevel(tw.age)
+      // chase the nearest foe in range
+      let best: Fighter | null = null
+      let bd: number = T.seek
+      for (const o of this.fighters) {
+        if (!o.alive || !this.foe(o.faction, p.faction)) continue
+        const d = Math.hypot(o.x - tw.x, o.z - tw.z)
+        if (d < bd) {
+          bd = d
+          best = o
+        }
+      }
+      if (best) tw.heading = steerTo(tw.heading, Math.atan2(best.x - tw.x, best.z - tw.z), T.turn * dt)
+      tw.x += Math.sin(tw.heading) * T.speed * dt
+      tw.z += Math.cos(tw.heading) * T.speed * dt
+      const g = heightAt(tw.x, tw.z)
+      // pull, lift and damage below run wherever the camera is; only the looks are skipped far away
+      if (!this.airFar(tw.x, tw.z)) this.twisterLooks(tw, g, level, dt)
+      // pull and lift
+      tw.acc += dt
+      const tick = tw.acc >= T.tick
+      if (tick) tw.acc -= T.tick
+      for (const o of this.fighters) {
+        if (!o.alive || !this.foe(o.faction, p.faction)) continue
+        const dx = o.x - tw.x
+        const dz = o.z - tw.z
+        const d = Math.hypot(dx, dz) || 0.01
+        const pull = tornadoPull(d) * level
+        if (pull <= 0) continue
+        // drawn inward and swung round
+        o.kx += (-dx / d * T.pull + (dz / d) * T.pull * 0.6) * pull * dt * 4
+        o.kz += (-dz / d * T.pull - (dx / d) * T.pull * 0.6) * pull * dt * 4
+        if (d < T.radius + o.radius) {
+          if (o.mv.grounded) launchUp(o.mv, T.lift * level)
+          if (tick) {
+            const strike = resist(o.faction, strikeFor('air', T.dps * T.tick, false))
+            strike.knock = 1
+            this.hurtFighter(o, p, strike, null, true)
+          }
+        }
+      }
+    }
+  }
+
+  // The tornado's looks: bent air, flattened grass, whirled dust and leaves, gust waves and sound.
+  private twisterLooks(tw: Twister, g: number, level: number, dt: number): void {
+    {
+      // bent air round it, grass flattened under it, dust and leaves whirled up
+      this.air.pocket(tw.x, g + 2.2, tw.z, 2.6, 0.9 * level)
+      this.world.pressGrass(tw.x, tw.z, 1)
+      for (let k = 0; k < this.air.count(3); k++) {
+        const a = Math.random() * Math.PI * 2
+        const r = 0.6 + Math.random() * 1.6
+        const x = tw.x + Math.sin(a) * r
+        const z = tw.z + Math.cos(a) * r
+        // round the funnel (tangent) and a little inward
+        const tx = Math.cos(a) * 7 - Math.sin(a) * 1.5
+        const tz = -Math.sin(a) * 7 - Math.cos(a) * 1.5
+        if (k % 2 === 0) this.air.dust(x, z, tx, tz, 1.2)
+        else this.air.leaf(x, g + 0.3, z, tx, 4 + Math.random() * 4, tz)
+      }
+      if (Math.floor(tw.age / 0.6) !== Math.floor((tw.age - dt) / 0.6)) {
+        this.air.wave(tw.x, tw.z, 0.5 * level)
+        this.audio.elementCues(ELEMENT_SFX.air.neutral.cast, 0.6, { x: tw.x, y: g + 1, z: tw.z })
+      }
+    }
+  }
+
   // The winning blow's close-up: the camera eases in toward where it happened, from the side it was
   // already on, and back out as the slow motion ends.
   private finishCamera(): void {
@@ -5512,9 +5914,15 @@ export class Game {
     el('ore').textContent = String(Math.floor(this.ore))
     const cls = CLASSES[normalizeClass(this.setup.fighterClass)]
     el('trait').textContent = `${def.trait} ${cls.name}: ${cls.passive}`
-    el('artname').textContent = ART[this.element].name
-    const artReady = this.artMax <= 0 || this.artCd <= 0
-    el<HTMLElement>('artfill').style.width = artReady ? '100%' : `${(1 - this.artCd / this.artMax) * 100}%`
+    // the Art row shows the Art and its cooldown, or the signature move and the energy bar (7.1)
+    if (this.slot === 'sig') {
+      el('artname').textContent = `${SIGNATURE.name[this.element]} · Energy`
+      el<HTMLElement>('artfill').style.width = `${(this.energy / SIGNATURE.energy.max) * 100}%`
+    } else {
+      el('artname').textContent = ART[this.element].name
+      const artReady = this.artMax <= 0 || this.artCd <= 0
+      el<HTMLElement>('artfill').style.width = artReady ? '100%' : `${(1 - this.artCd / this.artMax) * 100}%`
+    }
     const flightFill = document.getElementById('flightfill')
     if (flightFill) {
       flightFill.style.width = `${(player?.mv.flightMeter ?? 1) * 100}%`
@@ -5815,7 +6223,7 @@ export class Game {
           // and the countdown (MASTER_PLAN 5.5), if it has started
           if (self.phase === 'play' && self.countT >= 0 && self.countT < FLOW.count) self.countT = FLOW.count + FLOW.goHold
         },
-        hold(opts: { forward?: number; strafe?: number; attack?: boolean; block?: boolean; jump?: boolean; dodge?: boolean; yaw?: number }) {
+        hold(opts: { forward?: number; strafe?: number; attack?: boolean; block?: boolean; jump?: boolean; dodge?: boolean; ability?: boolean; yaw?: number }) {
           self.input.script = {
             forward: opts.forward ?? 0,
             strafe: opts.strafe ?? 0,
@@ -5823,19 +6231,21 @@ export class Game {
             block: !!opts.block,
             jump: !!opts.jump,
             dodge: !!opts.dodge,
+            ability: !!opts.ability,
           }
           if (typeof opts.yaw === 'number') self.camYaw = opts.yaw
         },
         release() {
           self.input.script = null
         },
-        act(name: 'summon' | 'build' | 'place' | 'wall' | 'tower' | 'art' | 'jump' | 'dodge') {
+        act(name: 'summon' | 'build' | 'place' | 'wall' | 'tower' | 'art' | 'jump' | 'dodge' | 'swap') {
           if (name === 'jump') self.input.jumpEdge = true
           if (name === 'dodge') self.input.dodgeEdge = true
           if (name === 'summon') self.input.summonEdge = true
           if (name === 'build') self.input.buildEdge = true
           if (name === 'place') self.input.placeEdge = true
           if (name === 'art') self.input.abilityEdge = true
+          if (name === 'swap') self.input.swapEdge = true
           if (name === 'wall' || name === 'tower') {
             self.input.arm = name
             self.input.armEdge = true
@@ -5943,6 +6353,17 @@ export class Game {
             player: p ? { down: p.downT, stun: p.stunT } : null,
           }
         },
+        sigInfo() {
+          return {
+            slot: self.slot,
+            energy: self.energy,
+            flame: self.flameOn,
+            whipT: self.whipRun ? self.whipRun.t : null,
+            fissures: self.fissures.length,
+            ...self.sig.info(),
+            button: el('btn-art').textContent,
+          }
+        },
         artInfo() {
           return {
             pending: self.pendingArt ? { t: self.pendingArt.t, element: self.pendingArt.f.faction } : null,
@@ -5996,7 +6417,16 @@ export class Game {
         nearestFoe() {
           const p = self.player()
           const f = p ? self.nearestFighterNear(p.faction, p.x, p.z, 400) : null
-          return f ? { x: f.x, z: f.z } : null
+          return f ? { x: f.x, z: f.z, hp: f.hp } : null
+        },
+        /** Test hook: move the player's nearest foe to a map point (open ground for pictures). */
+        warpFoe(x: number, z: number) {
+          const p = self.player()
+          const f = p ? self.nearestFighterNear(p.faction, p.x, p.z, 400) : null
+          if (!f) return null
+          f.x = x
+          f.z = z
+          return { x, z }
         },
         botInfo() {
           const bots = self.fighters.filter((f) => f.alive && f.role !== 'player')

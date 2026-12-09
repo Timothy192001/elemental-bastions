@@ -19,7 +19,7 @@ type WaterLook = 'water' | 'jet' | 'ice'
 // Clear water: blue-green body, a bright edge where the surface turns away from you (fresnel), a sun
 // glint, and (FOAM_V) white foam along the top of a wave. ICE: pale, see-through, white frost edges.
 // The surface normal comes from screen derivatives, so flat facets (ice) read as cut faces.
-function waterMaterial(look: WaterLook, foamV: boolean, vertAlpha: boolean, body: number): THREE.ShaderMaterial {
+export function waterMaterial(look: WaterLook, foamV: boolean, vertAlpha: boolean, body: number): THREE.ShaderMaterial {
   const defines: Record<string, string> = {}
   if (look === 'ice') defines.ICE = ''
   if (foamV) defines.FOAM_V = ''

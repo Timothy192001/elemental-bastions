@@ -626,6 +626,12 @@ export class FxBus {
     this.spawnOne(MODE_FLAME, x, y, z, vx, vy, vz, life, size, 0xfff0c0, Math.random() * 6.28, start, 0)
   }
 
+  /** A flame thrown hard (the flamethrower): keeps most of its speed and rises less, so the stream reaches. */
+  jet(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, start = 0): void {
+    this.groundY = 0
+    this.spawnOne(MODE_FLAME, x, y, z, vx, vy, vz, life, size, 0xfff0c0, Math.random() * 6.28, start, 1)
+  }
+
   /** A bright spark that falls and bounces on the ground. */
   spark(x: number, y: number, z: number, vx: number, vy: number, vz: number, floor: number): void {
     this.groundY = 0
@@ -836,9 +842,12 @@ export class FxBus {
       } else if (m === MODE_FLAME) {
         // rises and slows, licking side to side; colour runs down the flame ramp (fire-fx.ts)
         this.phase[i] += step * 11
-        this.vx[i] *= 0.9
-        this.vz[i] *= 0.9
-        this.vy[i] = this.vy[i] * 0.95 + 0.9 * step
+        // dirZ marks a jet (the flamethrower): much less drag and rise
+        const jet = this.dirZ[i] > 0.5
+        const drag = jet ? 0.985 : 0.9
+        this.vx[i] *= drag
+        this.vz[i] *= drag
+        this.vy[i] = this.vy[i] * (jet ? 0.97 : 0.95) + (jet ? 0.6 : 0.9) * step
         px += (this.vx[i] + Math.cos(this.phase[i]) * 0.5) * step
         py += this.vy[i] * step
         pz += (this.vz[i] + Math.sin(this.phase[i] * 1.3) * 0.5) * step

@@ -220,6 +220,12 @@ Every move needs, in this order: an animation with anticipation → strike → f
 - [x] **6.6 Hit reactions and finishers polish** (done 9 Dec 2026: a clean hit makes the body flinch away from the side it came from (front, back, left or right), captains and soldiers alike; a hard hit (knockback 22 or more: Air's Gale, a charged air blast, heavy finishers) knocks the target down, they lie a moment and get up (1.5 s in all, then 1.5 s before they can be floored again); a sword cut that is blocked bounces the attacker's blade back and staggers them for 0.16 s; the blow that wins the match plays in slow motion for about a second while the camera closes in on it (not with Reduce Motion). Picture `docs/master-plan/6.6-reactions.jpg`.)
   > Directional hit reactions (from the front, back, left and right), knockdowns with a get-up, a blocked-hit recoil, and a brief slow-motion close-up on the last-core kill or the match-winning blow (respecting Reduce Motion).
 
+## Phase 7 — Element signature moves and beyond
+
+Ideas from Tim turned into steps. Same rules as Phase 6: anticipation, a hitbox that matches the picture, sound, realistic effects, hit reactions, and a balance check.
+
+- [x] **7.1 Element signature moves** (done 9 Dec 2026, Tim's idea: one big move per element that you cycle to with a button. **Swap** (R, or the Swap button on the phone) switches the element button between the Art and the signature move; the signature moves run on a new **Energy** bar (100, refills 16 a second after 0.8 s of rest) shown in the Art row. **Fire, Flamethrower:** hold the button and a roaring stream of flame pours from the hands, white-yellow at the hands to orange and red with smoke and falling embers at its end, lighting the ground, shimmering with heat and scorching the grass, burning anyone in front until you let go or the Energy runs out. **Water, Water Whip:** a long tube of real water (the 6.2 water look) lashes from right to left, throwing drops and spray and wetting the ground, pulling anyone it catches toward you and slowing them. **Earth, Fissure:** a stomp with a crater and shake, then a crack races along the ground (cracks, dust, chips, pressed grass), bending after the nearest foe in front if they move, and a rock spike bursts up under them with rock chunks and a dust cloud, throwing them into the air. **Air, Tornado:** a dusty, spinning funnel with rocks whirling round it sets off ahead and follows the nearest foe for 4.5 s, bending the air, flattening the grass and whirling up dust and leaves, pulling in, lifting and battering anyone it catches. The spike and the tornado cannot be blocked (they come from below and all round); the flame and the whip can. Picture `docs/master-plan/7.1-signatures.jpg`.)
+
 ---
 
 ## Done log
@@ -277,4 +283,4 @@ Tick the boxes above and add the date and the HANDOFF.md entry name here when a 
 
 (Tim or Claude add new features here. When the six phases are done, turn these into Phase 7 steps in the same format and keep going.)
 
-(The six phases are done, 9 Dec 2026. The two 5.5 / 5.6 notes that sat here were decisions, so they moved up to "Decisions Tim can change". No ideas are waiting, so there is no Phase 7 yet: add ideas here and say "continue the master plan".)
+(The six phases are done, 9 Dec 2026. Tim's signature-move idea became Phase 7 step 7.1. Add more ideas here and say "continue the master plan".)

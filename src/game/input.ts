@@ -9,6 +9,11 @@ export class Input {
   buildEdge = false
   placeEdge = false
   abilityEdge = false
+  /** The Art button held down (E, right mouse, the Art button): the flamethrower burns while held. */
+  ability = false
+  private abilityHold = false
+  /** Swap (R, the Swap button): switch the Art button between the Art and the signature move. */
+  swapEdge = false
   /** Jump and dodge presses (one tick each). */
   jumpEdge = false
   dodgeEdge = false
@@ -29,7 +34,7 @@ export class Input {
   primaryEdge = false
   pointerLocked = false
   /** Set by the in-page test hook. Overrides the stick and keys while it is set. */
-  script: { forward: number; strafe: number; attack: boolean; block?: boolean; jump?: boolean; dodge?: boolean } | null = null
+  script: { forward: number; strafe: number; attack: boolean; block?: boolean; jump?: boolean; dodge?: boolean; ability?: boolean } | null = null
 
   private keys = new Set<string>()
   private stickId: number | null = null
@@ -78,8 +83,12 @@ export class Input {
     this.bindTap('btn-place', () => {
       this.placeEdge = true
     })
-    this.bindTap('btn-art', () => {
-      this.abilityEdge = true
+    this.bindHold('btn-art', (down) => {
+      if (down) this.abilityEdge = true
+      this.abilityHold = down
+    })
+    this.bindTap('btn-swap', () => {
+      this.swapEdge = true
     })
     // Jump and dodge fire on touch-down, not on release, so they feel instant.
     this.bindHold('btn-block', (down) => {
@@ -149,6 +158,7 @@ export class Input {
     this.sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || mag > 0.92
     this.attack = this.attackHold || this.keys.has('KeyJ')
     this.block = this.blockHold || this.keys.has('KeyK')
+    this.ability = this.abilityHold || this.keys.has('KeyE')
     this.jumpHeld = this.jumpHold || this.keys.has('Space')
     this.dodgeHeld = this.dodgeHold || this.keys.has('KeyC')
     this.pointerLocked = document.pointerLockElement === this.canvas
@@ -159,6 +169,7 @@ export class Input {
       this.block = !!this.script.block
       if (this.script.jump !== undefined) this.jumpHeld = this.script.jump
       if (this.script.dodge !== undefined) this.dodgeHeld = this.script.dodge
+      if (this.script.ability !== undefined) this.ability = this.script.ability
     }
   }
 
@@ -168,6 +179,7 @@ export class Input {
     this.placeEdge = false
     this.primaryEdge = false
     this.abilityEdge = false
+    this.swapEdge = false
     this.armEdge = false
     this.jumpEdge = false
     this.dodgeEdge = false
@@ -195,6 +207,7 @@ export class Input {
     if (e.code === 'KeyB') this.buildEdge = true
     if (e.code === 'KeyF') this.placeEdge = true
     if (e.code === 'KeyE') this.abilityEdge = true
+    if (e.code === 'KeyR') this.swapEdge = true
     if (e.code === 'Digit1') this.chooseArm('wall')
     if (e.code === 'Digit2') this.chooseArm('tower')
     if (e.code === 'Escape' && document.pointerLockElement) document.exitPointerLock()
@@ -209,6 +222,7 @@ export class Input {
     this.attackHold = false
     this.blockHold = false
     this.jumpHold = false
+    this.abilityHold = false
     this.stickVec.x = 0
     this.stickVec.y = 0
     this.stickId = null
@@ -220,6 +234,7 @@ export class Input {
     if (e.button === 2) {
       e.preventDefault()
       this.abilityEdge = true
+      this.abilityHold = true
       return
     }
     if (e.button !== 0) return
@@ -231,6 +246,7 @@ export class Input {
   }
 
   private onMouseUp = (e: MouseEvent): void => {
+    if (e.button === 2) this.abilityHold = false
     if (e.button !== 0) return
     this.attackHold = false
     this.blockHold = false

@@ -352,6 +352,11 @@ h1 { font-size: 46px; line-height: 0.95; }
 #btn-summon { grid-area: summon; }
 #btn-build { grid-area: build; }
 #btn-art { grid-area: art; }
+/* Swap (MASTER_PLAN 7.1) shares the empty top-right slot with Place, which only shows while building */
+#btn-swap { grid-area: place; font-size: 13px; }
+#btn-place:not([hidden]) ~ #btn-swap { display: none; }
+/* the Art button glows in the element colour while it is set to the signature move */
+#btn-art.sig { border-color: #f3e6c8; box-shadow: inset 0 0 0 2px rgba(243, 230, 200, 0.35); }
 #btn-dodge { grid-area: dodge; }
 #btn-jump { grid-area: jump; }
 #btn-attack { grid-area: attack; }

@@ -51,6 +51,11 @@ Desktop
 - Hold K to block (most of a hit from the front is soaked; you move slower). Press K just before a hit lands to parry: no damage, the attacker staggers, and your next strike comes sooner
 - C to dodge: a roll on the ground (you cannot be hit early in it), a short dash in the air. With no direction held you roll backwards.
 - E, or the right mouse button, uses your element: Earth raises a short wall (Bulwark), Fire bursts and burns (Cinder Burst), Air shoves (Gale), Water slows (Undertow). A ring (or for Gale a cone) glows on the ground for a moment first, so foes can step out of it or block
+- R (or the Swap button) swaps the element button between your Art and your element's **signature move**, which runs on its own Energy bar (shown in the Art row; it refills after a moment):
+  - Fire: **Flamethrower**: hold E (or the button) and a stream of flame pours from your hands until you let go or the Energy runs out; it burns anyone in front
+  - Water: **Water Whip**: a long whip of water lashes from right to left in front of you, pulling anyone it catches toward you and slowing them
+  - Earth: **Fissure**: you stomp, a crack races along the ground after the nearest foe in front, and a rock spike bursts up under them and throws them into the air
+  - Air: **Tornado**: a twister sets off ahead of you and follows the nearest foe for 4.5 s, pulling in, lifting and battering anyone it catches
 - Q summons a soldier (35 ore)
 - B builds. 1 is a wall (25), 2 is a tower (50). Click the ground or press F to place
 - Scroll the wheel to step the camera in or out
@@ -58,7 +63,7 @@ Desktop
 Phone
 
 - The left stick runs. Drag the right side of the screen to look. The stick appears under your thumb
-- Dodge, Jump, Block (hold), and Strike sit along the bottom right, with Summon, Build, and the element button above them; Place appears top right of that group while building
+- Dodge, Jump, Block (hold), and Strike sit along the bottom right, with Summon, Build, and the element button above them; Place appears top right of that group while building, and Swap sits there the rest of the time
 - Build, pick Wall or Tower, then Place. The ghost sits in front of your captain
 
 Ore ticks up during the match and jumps when your strikes fell a rival.
