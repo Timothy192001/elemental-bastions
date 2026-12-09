@@ -1,6 +1,6 @@
 ---
 name: phone-game-builder
-description: The proven playbook for building a polished, phone-first 3D browser game from scratch with Claude Code (Vite + TypeScript + three.js, static site, PWA), learned from shipping Elemental Bastions. Covers the project skeleton, the step-by-step master plan that runs in autonomous mode, the pure-rules / visuals code split, the in-page test hook, headless Playwright pictures and timing, phone controls, quality tiers, deploy hand-off, and a long list of real bugs and their fixes. Use this whenever the user wants to start, plan, continue, or polish a browser game, a three.js or WebGL game, a mobile web game, a game "like the last one", a game master plan, or asks to add moves, effects, graphics, characters, controls, modes or sound to such a game, even if they never say "skill" or name the tech.
+description: The proven playbook for building a polished, phone-first 3D browser game from scratch with Claude Code (Vite + TypeScript + three.js, static site, PWA), learned from shipping Elemental Bastions. Covers the project skeleton, lifting ready-made characters, animations, movement, world graphics, effects and sound from the finished game into a new one, the step-by-step master plan that runs in autonomous mode, the pure-rules / visuals code split, the in-page test hook, headless Playwright pictures and timing, phone controls, quality tiers, deploy hand-off, and a long list of real bugs and their fixes. Use this whenever the user wants to start, plan, continue, or polish a browser game, a three.js or WebGL game, a mobile web game, a game "like the last one", a game master plan, reusing or copying characters / graphics / movement from a previous game, or asks to add moves, effects, graphics, characters, controls, modes or sound to such a game, even if they never say "skill" or name the tech.
 ---
 
 # Phone game builder
@@ -14,10 +14,11 @@ Build original games. A new game can borrow a genre, a mood or a mechanic, but n
 ## The order of work
 
 1. **Pin the pitch** (one short conversation). Genre, the one-minute loop, the setting and look, phone or desktop first, single player or not. Write it into `README.md` as a player-facing pitch plus controls. Pick sensible defaults rather than asking many questions.
-2. **Lay the skeleton** (first session). Read `references/architecture.md` and create the same layout: Vite + TS strict + three.js, `game.ts` wiring, pure rule modules with node tests, `input.ts`, `perf.ts` quality tiers, `settings.ts`, HUD in `index.html`, PWA files, the `window.__<game>` test hook, `CLAUDE.md`, `HANDOFF.md`. Get a playable loop on screen early, ugly is fine: move, look, hit something, win or lose.
-3. **Write the master plan** (`MASTER_PLAN.md`). Read `references/master-plan.md` and copy its template: autonomous-mode instructions at the top, an art direction, hard performance budgets, rules for every step, then phases of small numbered steps with a one-paragraph spec each, a "Decisions the owner can change" log and an "Ideas for later" list. Show the plan to the owner once, then run it.
-4. **Run the step loop** until the plan is done (below).
-5. **New ideas become new steps.** When the owner asks for something new mid-way ("add a flamethrower"), add it as the next numbered step in a new or existing phase, build it with the same loop, and tick it.
+2. **Lift what already exists.** If the new game can use the old game's characters, movement, world, effects, sound or UI, read `references/reuse-kit.md` and copy those parts with `scripts/harvest.py` before writing anything new. It brings every file a part needs and lists what to edit.
+3. **Lay the skeleton** (first session). Read `references/architecture.md` and create the same layout: Vite + TS strict + three.js, `game.ts` wiring, pure rule modules with node tests, `input.ts`, `perf.ts` quality tiers, `settings.ts`, HUD in `index.html`, PWA files, the `window.__<game>` test hook, `CLAUDE.md`, `HANDOFF.md`. Get a playable loop on screen early, ugly is fine: move, look, hit something, win or lose.
+4. **Write the master plan** (`MASTER_PLAN.md`). Read `references/master-plan.md` and copy its template: autonomous-mode instructions at the top, an art direction, hard performance budgets, rules for every step, then phases of small numbered steps with a one-paragraph spec each, a "Decisions the owner can change" log and an "Ideas for later" list. Show the plan to the owner once, then run it.
+5. **Run the step loop** until the plan is done (below).
+6. **New ideas become new steps.** When the owner asks for something new mid-way ("add a flamethrower"), add it as the next numbered step in a new or existing phase, build it with the same loop, and tick it.
 
 ## The step loop (every step, no exceptions)
 
@@ -43,10 +44,12 @@ You do not deploy unless the owner says so in this project; usually another assi
 - `references/master-plan.md`: templates for `MASTER_PLAN.md`, `HANDOFF.md` entries and `CLAUDE.md`, and the phase list that worked (characters, movement, world and light, sound, gameplay, moves and effects, extras).
 - `references/testing-and-pictures.md`: headless Playwright recipes: driving time, pinning cameras, placing the player and foes, contact sheets, timing runs, phone touch checks, keeping runs under the tool time limit.
 - `references/effects-cookbook.md`: how the element effects were made to look physical (fire, water, earth, air), particle buses, ground decals, light pools, screen ripples, signature moves, and their per-tier budgets.
+- `references/reuse-kit.md`: what each part of the finished game gives you, how to copy it into a new project, which files hold the old game's identity and how to cut it out, and the order to wire parts into a new `game.ts`.
 - `references/pitfalls.md`: every hiccup that cost real time and the fix. Skim it at the start of each session; search it when something looks wrong.
 
 ## Scripts
 
+- `scripts/harvest.py`: copies parts of a finished game (`characters`, `movement`, `world`, `effects`, `sound`, `ui`, `bots`, `tools`) into a new project with every file they depend on, their tests and assets; never overwrites; lists the files to edit (`python3 harvest.py --list`).
 - `scripts/contact_sheet.py`: labelled grid of screenshots, one row per subject (`python3 contact_sheet.py out.jpg "Row title" a.png b.png ... -- "Row 2" c.png ...`).
 - `scripts/shots-template.cjs`: a Playwright driver to copy into `tools/shots/` and adapt: starts a match, freezes the sim, places player and foe, pins the camera, runs an action and saves pictures at set times plus hook readouts.
 - `scripts/touch-check.cjs`: emulates a phone with real touch events and reports whether stick-up walks forward, stick-right walks right and drag-right turns right. Run it after any change to input or camera.
