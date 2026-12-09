@@ -52,18 +52,23 @@ Desktop
 - Hold K to block (most of a hit from the front is soaked; you move slower). Press K just before a hit lands to parry: no damage, the attacker staggers, and your next strike comes sooner
 - C to dodge: a roll on the ground (you cannot be hit early in it), a short dash in the air. With no direction held you roll backwards.
 - E, or the right mouse button, uses your element: Earth raises a short wall (Bulwark), Fire bursts and burns (Cinder Burst), Air shoves (Gale), Water slows (Undertow). A ring (or for Gale a cone) glows on the ground for a moment first, so foes can step out of it or block
-- R (or the Swap button) swaps the element button between your Art and your element's **signature move**, which runs on its own Energy bar (shown in the Art row; it refills after a moment):
+- R (or the Swap button) steps the element button through your Art, your element's **signature move** and its two **techniques**, which share an Energy bar (shown in the Art row; it refills after a moment). Swap order: Art → signature → technique 1 → technique 2 → Art. Signature moves:
   - Fire: **Flamethrower**: hold E (or the button) and a stream of flame pours from your hands until you let go or the Energy runs out; it burns anyone in front
   - Water: **Water Whip**: a long whip of water lashes from right to left in front of you, pulling anyone it catches toward you and slowing them
   - Earth: **Fissure**: you stomp, a crack races along the ground after the nearest foe in front, and a rock spike bursts up under them and throws them into the air
   - Air: **Tornado**: a twister sets off ahead of you and follows the nearest foe for 4.5 s, pulling in, lifting and battering anyone it catches
+- Techniques (each with its own karate move):
+  - Fire: **Fire Wheel** (an axe kick sends a standing wheel of fire rolling along the ground through everyone in its path) and **Fire Volley** (five quick punches, a fireball off every fist, each bending toward the foe in front)
+  - Water: **Ice Daggers** (a wide sweep of both arms flings a fan of seven ice daggers that slow) and **Geyser** (the ground bubbles under the foe in front for half a second, then a column of water blasts them into the air)
+  - Earth: **Boulder Toss** (tear a boulder out of the ground, raise it and heave it; it bursts where it lands) and **Earth Wave** (fists into the ground; a wave of rock slabs rolls out ahead and throws down everyone it passes under)
+  - Air: **Wind Blade** (a knife-hand slash sends a fast, nearly invisible crescent of air that cuts through a line of foes) and **Air Cannon** (cup a ball of air at the hip and thrust it out; it bursts and throws everyone round it away)
 - Scroll the wheel to step the camera in or out
 
 Controller (Xbox, PlayStation or any standard pad; plug it in or pair it, then press a button)
 
 - Left stick runs (push it all the way, or click it, to sprint). Right stick looks
 - A jumps (hold in the air to fly). B dodges (hold to roll). X or RT punches (hold to charge a bend)
-- Y is your element (hold it for the flamethrower). RB dashes (pull the stick back to dash backward). LB swaps your Art and signature move. LT blocks (tap it just before a hit to parry)
+- Y is your element (hold it for the flamethrower). RB dashes (pull the stick back to dash backward). LB steps through your Art, signature move and two techniques. LT blocks (tap it just before a hit to parry)
 - The Menu / Options button pauses
 - In menus the D-pad or left stick moves between buttons, A presses, B goes back. The controller rumbles on big hits (turn it off with Vibration in Settings)
 - PlayStation names: A = Cross, B = Circle, X = Square, Y = Triangle, LB / RB = L1 / R1, LT / RT = L2 / R2

@@ -41,7 +41,7 @@ export const PAD_MAP: Record<PadAction, readonly number[]> = {
 export const PAD_HELP: readonly string[] = [
   'Left stick runs (push it all the way, or click it, to sprint). Right stick looks.',
   'A jumps (hold in the air to fly). B dodges (hold to roll). X or RT punches (hold to charge a bend).',
-  'Y is your element (hold it for the flamethrower). RB dashes (pull the stick back to dash backward). LB swaps Art and signature move.',
+  'Y is your element (hold it for the flamethrower). RB dashes (pull the stick back to dash backward). LB steps through Art, signature and techniques.',
   'LT blocks (tap just before a hit to parry). Menu button pauses.',
   'In menus: the D-pad or left stick moves, A presses, B goes back.',
 ]

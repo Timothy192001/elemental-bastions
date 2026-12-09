@@ -72,3 +72,9 @@ Also print each button's rectangle to catch overlaps and buttons hidden off scre
 - Test shapes, not exact floats: "rises then holds then sinks then -1", "the crack aims at the nearest foe in front, else straight on", "energy refills only after the delay".
 - Keep a balance test where it matters (damage per second per faction within a band) so tuning cannot quietly break balance.
 - When a pure function gains a field (`fissureAim` returning `index`), add an assertion for it the same day.
+
+## 10. Picturing animation clips in headless Chrome (learned in 8.5)
+
+- Headless Chrome with swiftshader draws ~5 frames a second. If the sim caps a step (0.05 s) but the animation mixer runs on wall time (here up to 0.1 s), the two drift apart; and the game keeps rendering while `page.screenshot` runs, so a 0.7 s clip can finish between two pictures. A picture of "the pose" then shows the idle stance and looks like the clip never played.
+- Check the clip with a test hook first (the animator's current action name), then picture it with a fixed page clock: in `addInitScript`, wrap `requestAnimationFrame` so each real frame passes a timestamp exactly 1/60 s later, and stop the clock (a window flag) while the picture is taken. Pump `round(t * 60)` frames to reach time `t`. Script: `tools/shots/poses.cjs` in Elemental Bastions.
+- Hand-posed clips should start from the pose the character is blending out of (the idle stance). A clip that starts from a very different stance (wide horse stance from a side-on fighting stance) swings a leg through the floor during the cross-fade.

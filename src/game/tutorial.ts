@@ -206,12 +206,12 @@ export function showTutorial(opts: {
   if (opts.touch) {
     addLine(
       'Touch:',
-      'Left stick moves; drag the right side to look. Jump (twice to double jump; hold it in the air to bend-fly), Dodge, hold Block (tap it just before a hit to parry), Punch (tap for a 4-hit bending combo, hold to charge a bend), Dash (forward, or backward with the stick pulled back), Art (Swap switches it to your signature move: flamethrower, water whip, fissure or tornado).',
+      'Left stick moves; drag the right side to look. Jump (twice to double jump; hold it in the air to bend-fly), Dodge, hold Block (tap it just before a hit to parry), Punch (tap for a 4-hit bending combo, hold to charge a bend), Dash (forward, or backward with the stick pulled back), Art (Swap steps it through your signature move and two more element techniques).',
     )
   } else {
     addLine(
       'Keyboard:',
-      `WASD/arrows move; mouse looks (click the field first); Shift sprints; Space jumps (twice to double jump; hold it in the air to bend-fly); C dodges; Q dashes (hold S or the down arrow to dash backward); J or click punches (hold to charge a bend); hold K to block (press it just before a hit to parry); E uses ${opts.art}; R swaps E to your signature move (hold E for the flamethrower);`,
+      `WASD/arrows move; mouse looks (click the field first); Shift sprints; Space jumps (twice to double jump; hold it in the air to bend-fly); C dodges; Q dashes (hold S or the down arrow to dash backward); J or click punches (hold to charge a bend); hold K to block (press it just before a hit to parry); E uses ${opts.art}; R steps E through your signature move and two techniques (hold E for the flamethrower);`,
     )
   }
 
