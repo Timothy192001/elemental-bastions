@@ -144,6 +144,92 @@ export interface MatchSetup {
   difficulty?: Difficulty
   /** The player's class (MASTER_PLAN 5.4); missing means Samurai. */
   fighterClass?: ClassId
+  /** Army size (step 3): fighters per side, or 'standard' (5 soldiers per bastion); missing means standard. */
+  army?: ArmySize
+}
+
+// ---- Army size (step 3 of Tim's list: how many fighters per team) ------------------------------
+//
+// A size counts every fighter on a side, the player's captain included, so 1 v 3 at 25 is 25 against 25
+// (the three enemy bastions share their 25). What costs frame time is the total on the field, so a size
+// is only offered where teams x size stays within FIELD_MAX. FIELD_MAX comes from the crowd benchmark
+// (tools/shots/crowd.cjs; HANDOFF step 3): with the crowd level and culling, 100 fighters keep a phone
+// at the old 21-fighter match's draw calls and about 1.5x its frame work; 200 cost about 4x.
+
+export type ArmySize = 'standard' | 25 | 50
+
+// 100 a side was tested and left out: 200-400 fighters cost 4x the frame time or more (HANDOFF step 3).
+export const ARMY_ORDER: readonly ArmySize[] = ['standard', 25, 50]
+
+/** Most fighters on the field at once, both sides together (players and bots). */
+export const FIELD_MAX = 100
+
+export const ARMY = {
+  /** Soldiers alive at once per bastion in 'standard' (the pre-step-3 game). */
+  standard: CAP.soldiers,
+  /** Reinforcements come faster with bigger armies, never more often than this (s). */
+  minEvery: 0.7,
+  /** Share of a bastion's soldiers on the field at the start (the rest march in as reinforcements). */
+  startShare: 0.4,
+}
+
+export function armyName(a: ArmySize): string {
+  return a === 'standard' ? 'Standard' : `${a} a side`
+}
+
+/** Sides in a team setup. */
+export function sideCount(teams: TeamSetup): number {
+  return teams === 'ffa' ? 4 : 2
+}
+
+/** Army sizes a team setup can be played with (within FIELD_MAX). */
+export function armySizesFor(teams: TeamSetup): ArmySize[] {
+  return ARMY_ORDER.filter((a) => a === 'standard' || a * sideCount(teams) <= FIELD_MAX)
+}
+
+export function normalizeArmy(raw: unknown, teams: TeamSetup): ArmySize {
+  const ok = armySizesFor(teams)
+  return ok.includes(raw as ArmySize) ? (raw as ArmySize) : 'standard'
+}
+
+/**
+ * Soldiers each bastion keeps on the field at once for an army size: the side's size shared by its
+ * bastions, the player's captain counted in the player's bastion. 'standard' is the mode's own cap.
+ */
+export function armyCaps(mode: ModeDef, setup: MatchSetup, player: ElementId): Record<ElementId, number> {
+  const teams = teamsFor(setup, player)
+  const army = normalizeArmy(setup.army, setup.teams)
+  const out = {} as Record<ElementId, number>
+  for (const id of ORDER) {
+    if (army === 'standard') {
+      out[id] = mode.bots.cap
+      continue
+    }
+    const mates = ORDER.filter((o) => teams[o] === teams[id])
+    // fighters for this bastion: an even share, the first bastions taking any remainder
+    const share = Math.floor(army / mates.length) + (mates.indexOf(id) < army % mates.length ? 1 : 0)
+    out[id] = Math.max(1, share - (id === player ? 1 : 0))
+  }
+  return out
+}
+
+/** How much bigger than 'standard' a bastion's army is (reinforcement pace, troops and tickets scale with it). */
+export function armyScale(caps: Record<ElementId, number>, mode: ModeDef): number {
+  return Math.max(1, Math.max(...ORDER.map((id) => caps[id])) / mode.bots.cap)
+}
+
+/** The mode's soldier numbers for a bigger army: more troops, faster reinforcements, a bigger opening. */
+export function scaledBots(mode: ModeDef, scale: number): ModeBots {
+  if (scale <= 1) return mode.bots
+  const b = mode.bots
+  return {
+    cap: Math.round(b.cap * scale),
+    start: Math.max(b.start, Math.round(b.cap * scale * ARMY.startShare)),
+    pool: b.pool >= 9999 ? b.pool : Math.round(b.pool * scale),
+    firstWave: b.firstWave,
+    playerEvery: Math.max(ARMY.minEvery, b.playerEvery / scale),
+    rivalEvery: Math.max(ARMY.minEvery, b.rivalEvery / scale),
+  }
 }
 
 /** The two bastions next to `id` around the map (not the one across the middle). */
@@ -165,7 +251,7 @@ export function normalizeSetup(raw: unknown, player: ElementId): MatchSetup {
   const teams = mode.teams.includes(r.teams as TeamSetup) ? (r.teams as TeamSetup) : mode.teams[0]
   const near = neighbours(player)
   const ally = near.includes(r.ally as ElementId) ? (r.ally as ElementId) : near[0]
-  return { mode: mode.id, teams, ally, weather: normalizeWeather(r.weather), difficulty: normalizeDifficulty(r.difficulty), fighterClass: normalizeClass(r.fighterClass) }
+  return { mode: mode.id, teams, ally, weather: normalizeWeather(r.weather), difficulty: normalizeDifficulty(r.difficulty), fighterClass: normalizeClass(r.fighterClass), army: normalizeArmy(r.army, teams) }
 }
 
 /** Team number per bastion. Bastions with the same number are allies. The player's team is 0. */

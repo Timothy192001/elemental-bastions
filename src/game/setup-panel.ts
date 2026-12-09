@@ -8,6 +8,9 @@ import {
   MODE_ORDER,
   TEAM_ORDER,
   TEAM_SETUPS,
+  armySizesFor,
+  normalizeArmy,
+  type ArmySize,
   getMode,
   neighbours,
   normalizeSetup,
@@ -35,6 +38,7 @@ export class SetupPanel {
   private readonly title: HTMLElement
   private readonly modeRow: HTMLElement
   private readonly teamRow: HTMLElement
+  private readonly armyRow: HTMLElement
   private readonly allyWrap: HTMLElement
   private readonly allyRow: HTMLElement
   private readonly weatherRow: HTMLElement
@@ -55,6 +59,8 @@ export class SetupPanel {
       <div class="ebq-row" role="radiogroup" aria-label="Mode" data-row="mode"></div>
       <p class="ebq-label">Teams</p>
       <div class="ebq-row" role="radiogroup" aria-label="Teams" data-row="teams"></div>
+      <p class="ebq-label">Army</p>
+      <div class="ebq-row" role="radiogroup" aria-label="Army size" data-row="army"></div>
       <p class="ebq-label">Your class</p>
       <div class="ebq-row ebq-classes" role="radiogroup" aria-label="Your class" data-row="class"></div>
       <div class="ebq-ally">
@@ -79,6 +85,7 @@ export class SetupPanel {
     this.title = this.root.querySelector('.ebq-title') as HTMLElement
     this.modeRow = this.root.querySelector('[data-row="mode"]') as HTMLElement
     this.teamRow = this.root.querySelector('[data-row="teams"]') as HTMLElement
+    this.armyRow = this.root.querySelector('[data-row="army"]') as HTMLElement
     this.allyWrap = this.root.querySelector('.ebq-ally') as HTMLElement
     this.allyRow = this.root.querySelector('[data-row="ally"]') as HTMLElement
     this.weatherRow = this.root.querySelector('[data-row="weather"]') as HTMLElement
@@ -163,6 +170,13 @@ export class SetupPanel {
     this.teamRow.replaceChildren(
       ...TEAM_ORDER.filter((t) => mode.teams.includes(t)).map((t: TeamSetup) =>
         this.option(`teams:${t}`, TEAM_SETUPS[t].name, null, t === this.setup.teams, () => this.pick({ teams: t })),
+      ),
+    )
+    // army size (step 3): only the sizes this team setup can field without slowing the game
+    const army = normalizeArmy(this.setup.army, this.setup.teams)
+    this.armyRow.replaceChildren(
+      ...armySizesFor(this.setup.teams).map((a: ArmySize) =>
+        this.option(`army:${a}`, a === 'standard' ? 'Standard' : String(a), a === 'standard' ? '5 soldiers a bastion' : 'a side', a === army, () => this.pick({ army: a })),
       ),
     )
     const duo = this.setup.teams === 'duo'

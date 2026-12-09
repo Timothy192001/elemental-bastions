@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { clusterSimplify, pickLod, simplifyTo } from './lod.ts'
+import { CROWD, clusterSimplify, pickLod, simplifyTo, sphereSeen, wantsCrowd } from './lod.ts'
 
 // A grid of n x n quads in the xz plane (1 m square), all facing up.
 function grid(n: number) {
@@ -100,6 +100,26 @@ for (let t = 0; t < idx.length; t += 3) {
   const t = grid(20)
   const tiled = { ...t, uvs: t.uvs.map((u) => u * 30) }
   assert.ok(clusterSimplify(tiled, 0.2).length < t.index.length / 4)
+}
+
+// Crowd level: far fighters only, with a gap so one at the edge does not flicker.
+{
+  const ppm = 675 // a phone in landscape at 2x
+  const edge = (CROWD.height * ppm) / CROWD.px
+  assert.equal(wantsCrowd(10, ppm, false), false, 'a near fighter keeps the full model')
+  assert.equal(wantsCrowd(edge * 1.02, ppm, false), true, 'past the edge: crowd')
+  assert.equal(wantsCrowd(edge * 0.98, ppm, true), true, 'just inside the edge stays crowd')
+  assert.equal(wantsCrowd(edge * 0.98, ppm, false), false, 'just inside the edge stays full')
+  assert.equal(wantsCrowd(edge * 0.8, ppm, true), false, 'well inside: back to full')
+  assert.ok(edge > 20 && edge < 30, `crowd from about 25 m on a phone (${edge.toFixed(1)})`)
+}
+// Culling: a sphere wholly outside any plane is not seen.
+{
+  const planes = [[1, 0, 0, 0], [0, 0, 1, 5]] as const // x >= 0 and z >= -5
+  assert.equal(sphereSeen(planes, 3, 0, 0, 1), true)
+  assert.equal(sphereSeen(planes, -0.5, 0, 0, 1), true, 'touching the edge counts')
+  assert.equal(sphereSeen(planes, -3, 0, 0, 1), false)
+  assert.equal(sphereSeen(planes, 3, 0, -9, 1), false)
 }
 
 console.log('lod tests passed')
