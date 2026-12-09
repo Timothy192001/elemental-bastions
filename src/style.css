@@ -116,7 +116,7 @@ h1 { font-size: 46px; line-height: 0.95; }
 .help { margin: 16px 0 0; font-size: 13px; color: #d9c7a2; max-width: 42ch; line-height: 1.4; }
 
 /* Match setup panel (setup-panel.ts): replaces the bastion cards once one is picked. */
-#menu.ebq-open #choices, #menu.ebq-open .lead, #menu.ebq-open .help { display: none; }
+#menu.ebq-open #choices, #menu.ebq-open .lead, #menu.ebq-open .help, #menu.ebq-open .eba-card { display: none; }
 .ebq-setup[hidden], .ebq-ally[hidden] { display: none !important; }
 .ebq-setup { display: grid; gap: 6px; max-width: 400px; }
 .ebq-for { display: flex; align-items: center; gap: 10px; margin: 0 0 4px; font-family: var(--serif); font-size: 22px; }

@@ -103,3 +103,24 @@ export function pickLod(cells: number[], distance: number, pxPerMetreAt1m: numbe
   }
   return want
 }
+
+// ---- crowd level (big armies) ----
+//
+// A fighter shorter than CROWD.px on screen (drawing-buffer pixels) is drawn as one merged mesh with its
+// textures baked into vertex colours: one draw call instead of about fifteen. At that size a texel of the
+// armour is smaller than a pixel, so the look does not change; the switch back to the full model happens a
+// little closer than the switch away (CROWD.back), so a fighter at the edge does not flicker.
+export const CROWD = { px: 48, back: 1.12, height: 1.8 }
+
+/** True when a fighter `distance` metres away should be drawn at the crowd level. */
+export function wantsCrowd(distance: number, pxPerMetreAt1m: number, now: boolean): boolean {
+  const px = (CROWD.height * pxPerMetreAt1m) / Math.max(0.01, distance)
+  return now ? px < CROWD.px * CROWD.back : px < CROWD.px
+}
+
+/** Sphere-in-view test for culling a fighter: the body (radius r) or its shadow's far end. Planes are
+ * [nx, ny, nz, d] with the inside where n·p + d >= 0 (three.js Frustum planes). */
+export function sphereSeen(planes: readonly (readonly [number, number, number, number])[], x: number, y: number, z: number, r: number): boolean {
+  for (const [nx, ny, nz, d] of planes) if (nx * x + ny * y + nz * z + d < -r) return false
+  return true
+}

@@ -55,6 +55,9 @@ import { SKILL, comboLength, dodgeShot, guardPlan, normalizeDifficulty, pickRiva
 import { PerfGovernor } from './perf.ts'
 import { PostFX } from './post.ts'
 import { openProgress, recordEvent } from './progress.ts'
+import { sphereSeen } from './lod.ts'
+import { makeAccountCard, recordMatch } from './account-panel.ts'
+import { levelFor } from './account.ts'
 import {
   addSettingsButton,
   getSettings,
@@ -96,7 +99,7 @@ import { RIPPLES, makeWade, stepWade, type WadeState } from './ripples.ts'
 import { normalizeWeather, pickWeather, weatherLook, type Weather } from './weather.ts'
 import { WeatherFX } from './weather-fx.ts'
 import { makeMotion, type MotionPose } from './rig.ts'
-import { makeCaptainState } from './captain.ts'
+import { CROWD_LEVEL, makeCaptainState } from './captain.ts'
 import { CAMERA, cameraFloor, makeCamFeel, stepCamFeel } from './camera.ts'
 import { DEFAULT_TIME, SKIES, sunDirection, type TimeOfDay } from './sky.ts'
 import './atmosphere.ts'
@@ -142,6 +145,9 @@ import {
   enemyBastion,
   freshView,
   getMode,
+  armyCaps,
+  armyScale,
+  scaledBots,
   hostile,
   modeStatus,
   normalizeSetup,
@@ -561,6 +567,9 @@ export class Game {
   private element: ElementId = 'earth'
   /** The mode being played (modes.ts). */
   private mode: ModeDef = MODES[DEFAULT_MODE]
+  /** Soldiers each bastion keeps on the field (army size, step 3), and how much bigger than standard. */
+  private armyCap = Object.fromEntries(ORDER.map((id) => [id, MODES[DEFAULT_MODE].bots.cap])) as Record<ElementId, number>
+  private armyK = 1
   private setupPanel: SetupPanel | null = null
   private setupFor: ElementId = 'earth'
   /** What the player picked before the match (mode, teams, ally); remembered in `eb_match`. */
@@ -999,6 +1008,8 @@ export class Game {
     statsBtn.setAttribute('aria-label', 'Stats and trophies')
     statsBtn.addEventListener('click', () => openProgress({ accent: '#e2b84a' }))
     el('menu').append(statsBtn)
+    // the player account card sits above the bastion choices (account-panel.ts)
+    choices.before(makeAccountCard())
     const strip = el<HTMLElement>('corestrip')
     for (const id of ORDER) {
       const def = ELEMENTS[id]
@@ -1285,7 +1296,11 @@ export class Game {
     this.element = id
     this.setup = normalizeSetup(setup, id)
     saveMatchSetup(this.setup)
-    this.mode = getMode(this.setup.mode)
+    // army size (step 3): soldiers per bastion from the side's size; the mode's numbers scale with it
+    const baseMode = getMode(this.setup.mode)
+    this.armyCap = armyCaps(baseMode, this.setup, id)
+    this.armyK = armyScale(this.armyCap, baseMode)
+    this.mode = { ...baseMode, bots: scaledBots(baseMode, this.armyK) }
     this.skill = SKILL[normalizeDifficulty(this.setup.difficulty)]
     this.retreatTuning = { ...BRAIN, retreatBelow: this.skill.retreatBelow }
     this.acts = new WeakMap()
@@ -1409,7 +1424,7 @@ export class Game {
 
   /** Is a settings panel or help card open over the match? (The world holds still under it.) */
   private overlayOpen(): boolean {
-    return !!document.getElementById('ebs-settings-overlay') || !!document.getElementById('ebt-tutorial')
+    return !!document.getElementById('ebs-settings-overlay') || !!document.getElementById('ebt-tutorial') || !!document.getElementById('eba-overlay')
   }
 
   private showCount(label: string): void {
@@ -1594,7 +1609,13 @@ export class Game {
       () => march(0.24, -2.4),
       () => this.spawnFighter(faction, 'skirmish', lay.x * 0.52, lay.z * 0.52, lay.yaw),
     ]
-    for (const spawn of army.slice(0, this.mode.bots.start)) spawn()
+    const start = Math.min(this.mode.bots.start, this.armyCap[faction])
+    for (const spawn of army.slice(0, start)) spawn()
+    // bigger armies (step 3): the rest of the opening marches out in ranks of three behind them
+    for (let i = army.length; i < start; i++) {
+      const rank = Math.floor((i - army.length) / 3)
+      march(Math.max(0.04, 0.3 - rank * 0.045), (((i - army.length) % 3) - 1) * 2.2)
+    }
   }
 
   private spawnFighter(faction: ElementId, role: Role, x: number, z: number, yaw: number): Fighter {
@@ -1775,7 +1796,7 @@ export class Game {
       if (this.spawnCd[id] > 0) continue
       this.spawnCd[id] = reinforceEvery(this.mode, id, this.element)
       const alive = this.fighters.filter((f) => f.alive && f.faction === id && f.role !== 'player')
-      if (alive.length >= this.mode.bots.cap) continue
+      if (alive.length >= this.armyCap[id]) continue
       const defenders = alive.filter((f) => f.role === 'defend').length
       // Conquest: the gate post is the defence, so one defender is enough (MASTER_PLAN 5.3)
       const role: Role = defenders < (this.posts ? 1 : 2) ? 'defend' : alive.length % 4 === 0 ? 'skirmish' : 'march'
@@ -3399,18 +3420,51 @@ export class Game {
   }
 
   // Feed a motion-captured captain the game's own state; captain.ts picks the animation.
+  /** Big-army savings on (crowd level and culling); the test hook bigArmy(false) turns them off to compare. */
+  private crowdOn = true
+  /** Test hook lodScale: pick detail levels as if the screen had this many times the pixels (a phone at 2x). */
+  private lodScale = 1
+  // The view's planes for culling captains, worked out once per frame (viewFrame).
+  private viewFrustum = new THREE.Frustum()
+  private viewPlanes: [number, number, number, number][] = []
+  private viewFrame = -1
+  private viewMat = new THREE.Matrix4()
+
+  /** Is this fighter's body, or the far end of its shadow, inside the camera's view? */
+  private inView(f: Fighter): boolean {
+    if (this.viewFrame !== this.visFrame) {
+      this.viewFrame = this.visFrame
+      this.camera.updateMatrixWorld()
+      this.viewMat.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse)
+      this.viewFrustum.setFromProjectionMatrix(this.viewMat)
+      this.viewPlanes = this.viewFrustum.planes.map((p) => [p.normal.x, p.normal.y, p.normal.z, p.constant])
+    }
+    const y = heightAt(f.x, f.z) + f.mv.y + 0.9
+    if (sphereSeen(this.viewPlanes, f.x, y, f.z, 1.6)) return true
+    // the shadow falls away from the sun; a low sun throws it far (kept to 14 m)
+    const h = Math.hypot(this.sunDir.x, this.sunDir.z)
+    if (h < 1e-3) return false
+    const len = Math.min(14, (1.8 * h) / Math.max(0.05, this.sunDir.y))
+    return sphereSeen(this.viewPlanes, f.x - (this.sunDir.x / h) * len, y - 0.9, f.z - (this.sunDir.z / h) * len, 1.6)
+  }
+
   private animateCaptain(f: Fighter, dt: number): void {
     const anim = f.figure.anim
     if (!anim) return
     // Mesh detail by distance: coarser versions once their error is under ~1.5 px.
     this.renderer.getDrawingBufferSize(this.lodBuf)
     if (this.lodForce !== null) anim.lod.set(this.lodForce)
-    else anim.lod.update(this.camera.position, this.lodBuf.y / (2 * Math.tan((this.camera.fov * Math.PI) / 360)), anim.root, this.lodMin)
+    else anim.lod.update(this.camera.position, (this.lodScale * this.lodBuf.y) / (2 * Math.tan((this.camera.fov * Math.PI) / 360)), anim.root, this.lodMin, this.crowdOn && f.role !== 'player')
     // Level of detail: fighters far from the camera update their animation less often.
     const hero = f.role === 'player'
+    // Big armies: a captain out of view (body and shadow) is not drawn at all (the meshes skip
+    // three.js's own culling because skinned bounds do not follow the animation).
+    const seen = hero || !this.crowdOn || this.inView(f)
+    anim.root.visible = seen
+    anim.animator.lite = !hero && this.crowdOn && (anim.lod.level === CROWD_LEVEL || !seen)
     if (!hero) {
       const d = Math.hypot(f.x - this.camera.position.x, f.z - this.camera.position.z)
-      const every = d < 18 ? 0 : d < 38 ? 1 / 30 : 1 / 12
+      const every = !seen ? 1 / 6 : d < 18 ? 0 : d < 38 ? 1 / 30 : 1 / 12
       const acc = (this.animAcc.get(f) ?? 0) + dt
       if (acc < every) {
         this.animAcc.set(f, acc)
@@ -4000,7 +4054,7 @@ export class Game {
     if (row) row.hidden = !this.mode.systems.posts
     if (!this.mode.systems.posts) return
     const teams = this.view.teams
-    this.posts = new Posts(CONQUEST_POSTS, startOwners(teams), startTickets(teams))
+    this.posts = new Posts(CONQUEST_POSTS, startOwners(teams), startTickets(teams).map((t) => Math.round(t * this.armyK)))
     this.view.tickets = this.posts.tickets
     if (!this.postVis) this.postVis = new PostVisuals(this.scene)
     this.postVis.build(this.posts.views, (t) => this.teamColor(t))
@@ -4614,6 +4668,17 @@ export class Game {
         return d
       }),
     )
+    // the player account (account.ts): experience for the match, shown under the record
+    const got = recordMatch({ won: win, kills: this.stats.kills, seconds, cores: this.stats.cores, posts: this.stats.posts })
+    const lv = levelFor(got.account.xp)
+    let xpLine = this.end.querySelector<HTMLElement>('#eba-end')
+    if (!xpLine) {
+      xpLine = document.createElement('p')
+      xpLine.id = 'eba-end'
+      xpLine.className = 'eba-end'
+      dl.parentElement!.after(xpLine)
+    }
+    xpLine.textContent = `${got.account.name}: +${got.gained} XP · ${lv.rank}, level ${lv.level}${got.levelUp ? ' — level up!' : ''}`
     el<HTMLButtonElement>('rematch').focus({ preventScroll: true })
 
     if (win) this.audio.victory()
@@ -4649,7 +4714,7 @@ export class Game {
     // Summoned soldiers are paid with ore, so they do not come out of the troop pool.
     if (!this.mode.systems.summon || !this.coreState[this.element].alive) return
     const n = this.fighters.filter((f) => f.alive && f.faction === this.element && f.role !== 'player').length
-    if (n >= this.mode.bots.cap) {
+    if (n >= this.armyCap[this.element]) {
       this.hint('Your company is already full.')
       this.hintT = 1.6
       this.audio.deny()
@@ -5777,7 +5842,10 @@ export class Game {
     this.camera.lookAt(dest.look)
   }
 
+  private visFrame = 0
+
   private updateVisuals(time: number): void {
+    this.visFrame++
     const animDt = this.visTime < 0 ? 0 : Math.min(0.1, Math.max(0, time - this.visTime))
     this.visTime = time
     if (this.posts && this.postVis) this.postVis.sync(this.posts.views, animDt)
@@ -6623,6 +6691,33 @@ export class Game {
           self.audio.unlock()
           self.audio.testBlast(count)
           self.audio.duck(1)
+        },
+        /** Test hook: fill every army to n soldiers at once (stress test for big teams). */
+        crowd(n: number) {
+          for (const id of ORDER) {
+            const lay = LAYOUTS[id]
+            let alive = self.fighters.filter((f) => f.alive && f.faction === id && f.role !== 'player').length
+            for (; alive < n; alive++) {
+              const a = alive * 2.399
+              const r = 3 + Math.sqrt(alive) * 1.6
+              const at = resolveCircle(lay.x * 0.7 + Math.cos(a) * r, lay.z * 0.7 + Math.sin(a) * r, 0.5, self.world.colliders)
+              self.spawnFighter(id, alive % 4 === 0 ? 'skirmish' : 'march', at.x, at.z, lay.yaw)
+            }
+          }
+          return self.fighters.filter((f) => f.alive).length
+        },
+        /** Test hook: switch the big-army savings (crowd level, culling) off and on, to compare. */
+        bigArmy(on: boolean) {
+          self.crowdOn = on
+        },
+        /** Test hook: choose detail levels as if the screen had k times the pixels (benchmarks at phone sharpness). */
+        lodScale(k: number) {
+          self.lodScale = k
+        },
+        /** Test hook: renderer counts for the last frame. */
+        drawInfo() {
+          const r = self.renderer.info.render
+          return { calls: r.calls, triangles: r.triangles, programs: self.renderer.info.programs?.length ?? 0, geometries: self.renderer.info.memory.geometries }
         },
         /** Test hook: show every captain at one level of detail (null = by distance again). */
         forceLod(level: number | null) {

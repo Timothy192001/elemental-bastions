@@ -24,6 +24,13 @@ import {
   type MatchSetup,
   type MatchView,
   type TeamSetup,
+  armyCaps,
+  armyScale,
+  armySizesFor,
+  FIELD_MAX,
+  normalizeArmy,
+  scaledBots,
+  sideCount,
 } from './modes.ts'
 
 function assert(cond: unknown, msg?: string): asserts cond {
@@ -217,6 +224,46 @@ const view = (player: ElementId, broken: ElementId[] = [], s: MatchSetup = setup
   equal(v.troops.earth, 36, 'starting army comes out of the pool')
   v.troops.earth = 0
   equal(canReinforce(siege, v, 'earth'), false, 'troops spent')
+}
+
+// Army size (step 3): fighters per side, shared by a side's bastions, the player's captain counted.
+{
+  const siege = MODES.siege
+  equal(normalizeSetup(null, 'earth').army, 'standard', 'standard by default')
+  equal(normalizeSetup({ army: 25 }, 'earth').army, 25)
+  equal(normalizeSetup({ army: 99 }, 'earth').army, 'standard', 'unknown size')
+  // never more than FIELD_MAX on the field
+  for (const t of ['ffa', 'duo', 'solo'] as const) {
+    for (const a of armySizesFor(t)) if (a !== 'standard') assert(a * sideCount(t) <= FIELD_MAX, `${t} ${a}`)
+    equal(normalizeArmy(1000, t), 'standard')
+  }
+  // standard keeps the old numbers exactly
+  const std = armyCaps(siege, normalizeSetup({ teams: 'solo' }, 'earth'), 'earth')
+  for (const id of ORDER) equal(std[id], CAP.soldiers, `standard cap ${id}`)
+  assert(scaledBots(siege, armyScale(std, siege)) === siege.bots, 'standard bots unchanged')
+  const total = (caps: Record<ElementId, number>, player: ElementId, ids: readonly ElementId[]) =>
+    ids.reduce((n, id) => n + caps[id] + (id === player ? 1 : 0), 0)
+  // free-for-all at 25: each bastion is a side of 25
+  const ffa = armyCaps(siege, normalizeSetup({ teams: 'ffa', army: 25 }, 'fire'), 'fire')
+  for (const id of ORDER) equal(total(ffa, 'fire', [id]), 25, `ffa side ${id}`)
+  // 1 v 3 at 25: 25 against 25
+  if (armySizesFor('solo').includes(25)) {
+    const solo = armyCaps(siege, normalizeSetup({ teams: 'solo', army: 25 }, 'fire'), 'fire')
+    equal(total(solo, 'fire', ['fire']), 25, 'your side')
+    equal(total(solo, 'fire', ORDER.filter((o) => o !== 'fire')), 25, 'their side')
+  }
+  // 2 v 2 at 50 (if allowed): each side 50, split over its two bastions
+  if (armySizesFor('duo').includes(50)) {
+    const setup = normalizeSetup({ teams: 'duo', army: 50 }, 'earth')
+    const duo = armyCaps(siege, setup, 'earth')
+    equal(total(duo, 'earth', ['earth', setup.ally]), 50, 'your side')
+    equal(total(duo, 'earth', ORDER.filter((o) => o !== 'earth' && o !== setup.ally)), 50, 'their side')
+  }
+  // bigger armies: more troops, faster (but not frantic) reinforcements, a bigger opening
+  const big = scaledBots(siege, armyScale(ffa, siege))
+  assert(big.cap >= 24 && big.pool > siege.bots.pool && big.start > siege.bots.start)
+  assert(big.rivalEvery < siege.bots.rivalEvery && big.rivalEvery >= 0.7)
+  equal(scaledBots(MODES.conquest, 5).pool, MODES.conquest.bots.pool, 'Conquest troops stay unlimited')
 }
 
 console.log('modes tests passed')
