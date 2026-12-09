@@ -24,6 +24,7 @@ import { EARTH, alongPath, bladeFx as earthBladeFx, shakeAt, wallRise } from './
 import { EarthVisuals, rockGeometry, rockMaterial, stoneWall } from './earth-visuals.ts'
 import { AIR, bladeFx as airBladeFx, hitLift, pressesAlong, streakStrength } from './air-fx.ts'
 import { AirVisuals, airShotLook } from './air-visuals.ts'
+import { ART_FX, cineBlend, cineSpot, inArt, wantsCine, warnLevel, ART_CINE } from './art-fx.ts'
 import {
   ART,
   COST,
@@ -560,6 +561,15 @@ export class Game {
   private buildMode = false
   private placeCd = 0
   private artCd = 0
+  // MASTER_PLAN 6.5: an Art winding up (its warning ring shows), whether this match's camera moment has
+  // played, and the camera moment running
+  private pendingArt: { f: Fighter; t: number; fx: number; fz: number; yaw: number } | null = null
+  private artSeen = false
+  private artCine: { t: number; yaw: number } | null = null
+  private artWarn: THREE.Mesh | null = null
+  private artCone: THREE.Mesh | null = null
+  private readonly cineAim = new THREE.Vector3()
+  private readonly cineLook = new THREE.Vector3()
   private artMax = 6
   private regenWait = 0
   private hurtAmp = 0
@@ -1283,6 +1293,11 @@ export class Game {
     this.placeCd = 0
     this.artCd = 0
     this.artMax = ART[id].cooldown
+    this.pendingArt = null
+    this.artSeen = false
+    this.artCine = null
+    if (this.artWarn) this.artWarn.visible = false
+    if (this.artCone) this.artCone.visible = false
     this.regenWait = 0
     this.hurtAmp = 0
     this.introT = 0
@@ -1643,6 +1658,7 @@ export class Game {
       this.stats.ore += STAT.orePerSec * dt
       this.placeCd = Math.max(0, this.placeCd - dt)
       this.artCd = Math.max(0, this.artCd - dt)
+      this.stepArt(dt)
       this.expireArt(dt)
       this.updatePulses(dt)
       this.tickSpawns(dt)
@@ -3991,7 +4007,7 @@ export class Game {
   }
 
   // A sword is coming down in `hitIn` seconds: bots in front of it in reach may plan a guard.
-  private warnSwing(att: Fighter, hitIn: number): void {
+  private warnSwing(att: Fighter, hitIn: number, range = att.reach + 2.5, minDot = 0.2): void {
     const fx = Math.sin(att.yaw)
     const fz = Math.cos(att.yaw)
     for (const v of this.fighters) {
@@ -3999,7 +4015,7 @@ export class Game {
       const dx = v.x - att.x
       const dz = v.z - att.z
       const d = Math.hypot(dx, dz)
-      if (d > att.reach + 2.5 || (d > 0.5 && (dx * fx + dz * fz) / d < 0.2)) continue
+      if (d > range || (d > 0.5 && (dx * fx + dz * fz) / d < minDot)) continue
       const act = this.botAct(v)
       if (this.matchTime < act.releaseAt) continue
       const plan = guardPlan(this.skill, hitIn, [Math.random(), Math.random(), Math.random()])
@@ -4682,7 +4698,7 @@ export class Game {
 
   private castArt(): void {
     const player = this.player()
-    if (!player?.alive || this.phase !== 'play') return
+    if (!player?.alive || this.phase !== 'play' || this.pendingArt) return
     if (this.artCd > 0) {
       this.audio.deny()
       return
@@ -4691,19 +4707,147 @@ export class Game {
     this.artCd = art.cooldown
     this.artMax = art.cooldown
     recordEvent({ type: 'art_used', element: this.element })
-    const fx = Math.sin(player.yaw)
-    const fz = Math.cos(player.yaw)
+    // MASTER_PLAN 6.5: a short wind-up others can see (a warning ring on the ground, the element gathering
+    // round you) before the Art lands. Bots in the area get the same warning as a sword swing: they block,
+    // parry or roll out.
+    const shape = ART_FX[player.faction]
+    const yaw = this.camYaw
+    player.yaw = yaw
+    const fx = Math.sin(yaw)
+    const fz = Math.cos(yaw)
+    this.pendingArt = { f: player, t: shape.windup, fx, fz, yaw }
+    player.cast = KATA[player.faction].back
+    player.castFaceT = shape.windup + 0.2
+    player.castLead = shape.windup
     this.audio.duck(0.6)
     this.audio.elementCues(ART_SFX[player.faction])
-    if (player.faction === 'earth') {
-      this.castBulwark(player, fx, fz)
-    } else if (player.faction === 'fire') {
-      this.castBurst(player, 4.6, 32, true)
-    } else if (player.faction === 'air') {
-      this.castGale(player, fx, fz)
+    if (shape.area !== 'wall') this.warnSwing(player, shape.windup, shape.reach, shape.minDot)
+    this.artWindup(player, fx, fz)
+    if (wantsCine(this.artSeen, this.reduceMotion) && !this.camPin) this.artCine = { t: 0, yaw }
+    this.artSeen = true
+  }
+
+  // The Art's wind-up look: the element gathering round the caster.
+  private artWindup(f: Fighter, fx: number, fz: number): void {
+    const g = heightAt(f.x, f.z)
+    const shape = ART_FX[f.faction]
+    if (f.faction === 'fire') {
+      for (let i = 0; i < this.fire.count(26); i++) {
+        const a = Math.random() * Math.PI * 2
+        const r = shape.reach * (0.5 + Math.random() * 0.5)
+        this.fx.flame(f.x + Math.sin(a) * r, g + 0.2, f.z + Math.cos(a) * r, -Math.sin(a) * r * 1.6, 1.2, -Math.cos(a) * r * 1.6, 0.5, 0.5 + Math.random() * 0.4)
+      }
+      this.fire.flash(f.x, g + 1.1, f.z, FIRE.light.flash * 0.4)
+    } else if (f.faction === 'water') {
+      this.water.gather(f.x, g + 1.2, f.z, shape.windup)
+      for (let i = 0; i < this.water.count(14); i++) {
+        const a = Math.random() * Math.PI * 2
+        const r = shape.reach * (0.6 + Math.random() * 0.4)
+        this.smokeFx.mist(f.x + Math.sin(a) * r, g + 0.3, f.z + Math.cos(a) * r, -Math.sin(a) * 3, 0.4, -Math.cos(a) * 3, 0.9, 24)
+      }
+    } else if (f.faction === 'air') {
+      this.air.spiral(f.x, f.z)
+      this.air.ripple(f.x, g + 1.1, f.z, 'gust', 0.5)
     } else {
-      this.castTide(player)
+      // a stomp: the ground cracks toward where the wall will rise
+      this.earth.crack(f.x + fx * 1.2, f.z + fz * 1.2, 2.4, f.yaw)
+      this.earth.grit(f.x + fx, g + 0.1, f.z + fz, 6, 2, 3)
+      this.earthShake(f.x, f.z, 0.1)
     }
+  }
+
+  // The warning ring under a winding-up Art, and the Art landing when the wind-up ends.
+  private stepArt(dt: number): void {
+    // the camera moment runs on game time, so it stops with a pause
+    if (this.artCine) {
+      this.artCine.t += dt
+      if (this.artCine.t >= ART_CINE.time) this.artCine = null
+    }
+    const p = this.pendingArt
+    const ring = this.artWarnMesh()
+    const cone = this.artConeMesh()
+    if (!p) {
+      ring.visible = false
+      cone.visible = false
+      return
+    }
+    p.t -= dt
+    const f = p.f
+    if (!f.alive) {
+      this.pendingArt = null
+      return
+    }
+    const shape = ART_FX[f.faction]
+    const show = shape.area === 'wall' ? null : shape.area === 'ring' ? ring : cone
+    ring.visible = show === ring
+    cone.visible = show === cone
+    if (show) {
+      show.position.set(f.x, heightAt(f.x, f.z) + 0.14, f.z)
+      show.scale.setScalar(shape.reach)
+      show.rotation.y = p.yaw
+      const mat = show.material as THREE.MeshBasicMaterial
+      mat.color.setHex(ELEMENTS[f.faction].accent)
+      // the filled cone is a large area, so it is kept fainter than the thin ring
+      mat.opacity = (show === cone ? 0.25 : 0.55) * warnLevel(p.t, shape.windup)
+    }
+    if (p.t > 0) return
+    this.pendingArt = null
+    ring.visible = false
+    cone.visible = false
+    if (f.faction === 'earth') this.castBulwark(f, p.fx, p.fz)
+    else if (f.faction === 'fire') this.castBurst(f, shape.reach, 32, true)
+    else if (f.faction === 'air') this.castGale(f, p.fx, p.fz)
+    else this.castTide(f)
+    if (f.role === 'player') this.feel.addTrauma(0.3)
+  }
+
+  private artWarnMesh(): THREE.Mesh {
+    if (!this.artWarn) {
+      const geo = new THREE.RingGeometry(0.9, 1, 56)
+      geo.rotateX(-Math.PI / 2)
+      this.artWarn = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }))
+      this.artWarn.renderOrder = 4
+      this.artWarn.visible = false
+      this.scene.add(this.artWarn)
+    }
+    return this.artWarn
+  }
+
+  private artConeMesh(): THREE.Mesh {
+    if (!this.artCone) {
+      const half = Math.acos(ART_FX.air.minDot)
+      const geo = new THREE.CircleGeometry(1, 32, -Math.PI / 2 - half, half * 2)
+      geo.rotateX(-Math.PI / 2)
+      this.artCone = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }))
+      this.artCone.renderOrder = 4
+      this.artCone.visible = false
+      this.scene.add(this.artCone)
+    }
+    return this.artCone
+  }
+
+  // The Art's camera moment (MASTER_PLAN 6.5): the first Art of a match swings the camera round to the
+  // front of the caster for about a second, then back. Looking around or striking skips it.
+  private artCamera(look: { dx: number; dy: number }): void {
+    const c = this.artCine
+    if (!c) return
+    const p = this.player()
+    if (!p || !p.alive || this.phase !== 'play' || Math.abs(look.dx) + Math.abs(look.dy) > 24 || this.input.attack) {
+      this.artCine = null
+      return
+    }
+    const k = cineBlend(c.t)
+    if (k <= 0) return
+    const g = heightAt(p.x, p.z) + p.mv.y
+    const spot = cineSpot(c.yaw, c.t)
+    const cx = p.x + spot.dx
+    const cz = p.z + spot.dz
+    const cy = Math.max(g + spot.dy, heightAt(cx, cz) + 0.6)
+    this.camera.position.lerp(this.cineAim.set(cx, cy, cz), k)
+    // look at the caster's chest, blended with the normal aim
+    const fwd = this.cineAim.set(0, 0, -1).applyQuaternion(this.camera.quaternion).multiplyScalar(6).add(this.camera.position)
+    fwd.lerp(this.cineLook.set(p.x, g + 1.2, p.z), k)
+    this.camera.lookAt(fwd)
   }
 
   private castBulwark(player: Fighter, fx: number, fz: number): void {
@@ -4741,6 +4885,15 @@ export class Game {
   private castBurst(player: Fighter, radius: number, damage: number, burn: boolean): void {
     this.spawnPulse(player.x, player.z, player.faction, radius, 0.45)
     this.fx.cast('fire', player.x, player.z, player.yaw)
+    // the showpiece (MASTER_PLAN 6.5): a flame ring rolls out, a flash, a scorched ring and smoke
+    const g = heightAt(player.x, player.z)
+    this.fire.ring(player.x, player.z, g, 'ground', radius)
+    this.fire.flash(player.x, g + 1, player.z, FIRE.light.flash)
+    this.fire.scorchAt(player.x, player.z, radius * 0.5, true)
+    for (let i = 0; i < this.fire.count(16); i++) {
+      const a = Math.random() * Math.PI * 2
+      this.smokeFx.smoke(player.x + Math.sin(a), g + 0.3, player.z + Math.cos(a), Math.sin(a) * 3.5, 0.8, Math.cos(a) * 3.5, 1.4, 30, 0.5)
+    }
     for (const other of this.fighters) {
       if (!other.alive || !this.foe(other.faction, player.faction)) continue
       if (Math.hypot(other.x - player.x, other.z - player.z) > radius + other.radius) continue
@@ -4752,15 +4905,29 @@ export class Game {
   }
 
   private castGale(player: Fighter, fx: number, fz: number): void {
-    this.spawnPulse(player.x + fx * 2, player.z + fz * 2, player.faction, 6.5, 0.35)
     this.fx.cast('air', player.x, player.z, player.yaw)
+    // the showpiece (MASTER_PLAN 6.5): a wall of bent air rolls forward, flattening the grass, with dust
+    // and leaves blown ahead of it
+    const g = heightAt(player.x, player.z)
+    for (let i = 1; i <= 3; i++) {
+      const x = player.x + fx * i * 2.2
+      const z = player.z + fz * i * 2.2
+      this.air.ripple(x, heightAt(x, z) + 1, z, 'gust', 1 - i * 0.2)
+      this.air.wave(x, z, 0.8)
+    }
+    for (let i = 0; i < this.air.count(24); i++) {
+      const side = (Math.random() - 0.5) * 4
+      const x = player.x + fx * (1 + Math.random() * 3) - fz * side
+      const z = player.z + fz * (1 + Math.random() * 3) + fx * side
+      if (i % 2) this.air.dust(x, z, fx * 9, fz * 9, 1.2)
+      else this.air.leaf(x, g + 0.4, z, fx * 10, 2 + Math.random() * 2, fz * 10)
+    }
+    const shape = ART_FX.air
     for (const other of this.fighters) {
       if (!other.alive || !this.foe(other.faction, player.faction)) continue
       const dx = other.x - player.x
       const dz = other.z - player.z
-      const dist = Math.hypot(dx, dz)
-      if (dist > 7.2 || dist < 0.15) continue
-      if ((dx * fx + dz * fz) / dist < 0.3) continue
+      if (!inArt(shape, dx, dz, fx, fz)) continue
       const strike = resist(other.faction, strikeFor('air', 12, false))
       strike.knock = 26
       this.hurtFighter(other, player, strike)
@@ -4770,6 +4937,10 @@ export class Game {
   private castTide(player: Fighter): void {
     this.spawnPulse(player.x, player.z, player.faction, 5.4, 0.5)
     this.fx.cast('water', player.x, player.z, player.yaw)
+    // the showpiece (MASTER_PLAN 6.5): a wave rolls out all round, pulling at their feet, and leaves the
+    // ground wet
+    this.water.wave(player.x, player.z, player.yaw, 'tidal', ART_FX.water.reach)
+    this.world.ripple(player.x, player.z, RIPPLES.shot * 2)
     for (const other of this.fighters) {
       if (!other.alive || !this.foe(other.faction, player.faction)) continue
       if (Math.hypot(other.x - player.x, other.z - player.z) > 5.6 + other.radius) continue
@@ -5059,6 +5230,7 @@ export class Game {
     this.camPos.y = Math.max(this.camPos.y, cameraFloor(aim.x, aim.y, aim.z, this.camPos.x, this.camPos.z, heightAt))
     this.camera.position.copy(this.camPos)
     this.camera.lookAt(aim)
+    this.artCamera(look)
     if (this.camPin) {
       this.camera.position.copy(this.camPin.from)
       this.camera.lookAt(this.camPin.to)
@@ -5660,6 +5832,16 @@ export class Game {
           }
         },
         /** Water effects made and live (MASTER_PLAN 6.2), plus how soaked / frosted the nearest foe is. */
+        artInfo() {
+          return {
+            pending: self.pendingArt ? { t: self.pendingArt.t, element: self.pendingArt.f.faction } : null,
+            warn: !!(self.artWarn?.visible || self.artCone?.visible),
+            cine: self.artCine ? self.artCine.t : null,
+            seen: self.artSeen,
+            cd: self.artCd,
+            reduceMotion: self.reduceMotion,
+          }
+        },
         airInfo() {
           const p = self.player()
           return {

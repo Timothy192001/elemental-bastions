@@ -2,7 +2,7 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Where I stopped (9 Dec 2026, cloud session):** MASTER_PLAN Phases 1-5 and steps 6.1-6.4 are done and on `main`. **Next: 6.5 Arts**, then 6.6 hit reactions. Tim: say **"continue the master plan"** to carry on.
+> **Where I stopped (9 Dec 2026, cloud session):** MASTER_PLAN Phases 1-5 and steps 6.1-6.5 are done and on `main`. **Next: 6.6 hit reactions and finishers** (the last step of the plan). Tim: say **"continue the master plan"** to carry on.
 
 ## Current live state
 
@@ -16,6 +16,14 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-09 — Master plan 6.5: Arts.** ASK TIM (separate ultimates?) built as recommended: **no separate ultimates; the Art is the big move.** The reasons and the other options (with an ultimate for each element: Phoenix Dive, Maelstrom, Mountain's Fall, Typhoon) are under "Decisions Tim can change" in MASTER_PLAN.md. Picture: `docs/master-plan/6.5-arts.jpg` (each Art: the wind-up with the camera swinging round, the hit, after, and the camera back).
+  - **What changed, in plain words:**
+    - **Every Art has a wind-up you can see** (0.25-0.45 s): a ring glows on the ground showing where it will hit (a cone in front for Air's Gale) and brightens until it lands, while the element gathers round you (flames drawn in, water and mist pulled in, a spiral of leaves, the ground cracking for Earth). That is the counterplay: step or roll out of the ring, or block (a block also stops Fire's burn and Water's slow); Gale only blows forward, so step aside. Bot soldiers see it like a sword swing and block, parry or roll.
+    - **Bigger effects:** Cinder Burst rolls a ring of flame out along the ground with a flash, smoke and a scorched ring; Undertow sends a wave out all round that leaves the ground wet; Gale sends a wall of bent air forward that flattens the grass and throws dust and leaves ahead of it; Bulwark's stone wall (from 6.3) now starts with a stomp that cracks the ground.
+    - **Camera moment:** the first time you use your Art each match, the camera swings round to the front of you for about a second, then back. Looking around or striking skips it; with Reduce Motion on it never plays.
+  - **Numbers:** `art.cjs` (all four elements): wind-up, warning, hit and the camera moment all play; no errors. Busy fight: not re-run, because the bots never use Arts and nothing else in the frame changed (6.4 measured 180 ms). Tests: `art-fx.test.ts` (wind-ups, areas, camera ease, once a match and never with Reduce Motion).
+  - **Check on the phone:** that the 0.3-0.45 s wind-up does not make the Art feel slow to answer the button. Tune `ART_FX` in `src/game/art-fx.ts`.
+  - **How:** new `src/game/art-fx.ts` (pure). `game.ts`: `castArt` now starts a wind-up (`pendingArt`, `artWindup`), `stepArt` lands it, `artCamera` runs the camera moment, `warnSwing` takes a range and cone; hook `artInfo()`. Script `tools/shots/art.cjs`.
 - **2026-12-09 — Master plan 6.4: Air moves and effects.** Picture: `docs/master-plan/6.4-air.jpg` (the four combo cuts, the air blast in flight and bursting, the wind blade, the escape gust, the air slam landing, and hits on a foe).
   - **What changed, in plain words:** air is mostly invisible, so it now shows through what it moves.
     - **The Air combo:** cuts 1 and 2 leave a faint white streak along the blade; cut 2 kicks a puff of grass bits and dust out in front; cut 3 (the dash) leaves a wind trail of dust and flattened grass behind you; the rising cut lifts you in a spiral of autumn leaves with a ring of bent air. The white slash arc is fainter for Air.
