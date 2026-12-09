@@ -252,7 +252,7 @@ Five benders (Fire, Water, Earth, Air and the Harmonist, who bends all four) hol
 - [ ] **9.2 Last Stand rules**: `stand.ts` (waves 12 → 100, spawn cap, 20 s breaks, revive and bleed-out, win / lose), mode `'stand'`, setup rows, wave HUD, end screen, account XP.
 - [ ] **9.3 The five heroes**: hero picker, ally brains (posts, revive first, fall back to the Heartstone), downed state, hero cards in the HUD.
 - [ ] **9.4 The Hollow Legion**: raiders, slingers, brutes, warlords; their look; lane and gate AI; a 100-enemy phone benchmark.
-- [ ] **9.5 The Harmonist**: all four colours, four stances on Swap, two moves per stance, flow bonus, bot stance choice.
+- [x] **9.5 The Harmonist**: all four colours, four stances on Swap, two moves per stance, flow bonus, bot stance choice. (Done 9 Dec: setup row Bending → Harmonist; `harmonist.ts`; picture `docs/master-plan/harmonist.jpg`. Bot stance rule `pickBotStance` is written and tested, used once the 9.3 ally brains exist.)
 - [ ] **9.6 Harmony Storm**: kill meter, flight in a wind bubble with orbiting rock, fire and water he can shoot, air blast, landing slam.
 - [ ] **9.7 Polish and balance**: wave music and announcer, records and trophy, Endless, balance runs, phone controls check.
 

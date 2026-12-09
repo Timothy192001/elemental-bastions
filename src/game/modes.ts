@@ -9,6 +9,7 @@ import type { MatchPhase } from './sim.ts'
 import { normalizeWeather, type WeatherSetting } from './weather.ts'
 import { normalizeMap } from './map-defs.ts'
 import { normalizeDifficulty, type Difficulty } from './bot-skill.ts'
+import { normalizeBender, type BenderKind } from './harmonist.ts'
 
 export type ModeId = 'siege' | 'conquest'
 
@@ -149,6 +150,8 @@ export interface MatchSetup {
   army?: ArmySize
   /** The map (MASTER_PLAN 8.7, map-defs.ts id); missing or unknown means the first map. */
   map?: string
+  /** Bending (MASTER_PLAN 9.5): the bastion's element, or the Harmonist (all four); missing means element. */
+  bender?: BenderKind
 }
 
 // ---- Army size (step 3 of Tim's list: how many fighters per team) ------------------------------
@@ -254,7 +257,7 @@ export function normalizeSetup(raw: unknown, player: ElementId): MatchSetup {
   const teams = mode.teams.includes(r.teams as TeamSetup) ? (r.teams as TeamSetup) : mode.teams[0]
   const near = neighbours(player)
   const ally = near.includes(r.ally as ElementId) ? (r.ally as ElementId) : near[0]
-  return { mode: mode.id, teams, ally, weather: normalizeWeather(r.weather), difficulty: normalizeDifficulty(r.difficulty), fighterClass: normalizeClass(r.fighterClass), army: normalizeArmy(r.army, teams), map: normalizeMap(r.map) }
+  return { mode: mode.id, teams, ally, weather: normalizeWeather(r.weather), difficulty: normalizeDifficulty(r.difficulty), fighterClass: normalizeClass(r.fighterClass), army: normalizeArmy(r.army, teams), map: normalizeMap(r.map), bender: normalizeBender(r.bender) }
 }
 
 /** Team number per bastion. Bastions with the same number are allies. The player's team is 0. */

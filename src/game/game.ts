@@ -105,7 +105,7 @@ import { RIPPLES, makeWade, stepWade, type WadeState } from './ripples.ts'
 import { normalizeWeather, pickWeather, weatherLook, type Weather } from './weather.ts'
 import { WeatherFX } from './weather-fx.ts'
 import { makeMotion, type MotionPose } from './rig.ts'
-import { CROWD_LEVEL, loadCaptain, makeCaptainState, preloadCaptain } from './captain.ts'
+import { CROWD_LEVEL, harmonizeCaptain, loadCaptain, makeCaptainState, preloadCaptain } from './captain.ts'
 import { CAMERA, cameraFloor, makeCamFeel, stepCamFeel } from './camera.ts'
 import { DEFAULT_TIME, SKIES, sunDirection, type TimeOfDay } from './sky.ts'
 import './atmosphere.ts'
@@ -183,6 +183,7 @@ import { DEFAULT_MAP, currentMap, mapList, registerMap, useMap, type MapDef } fr
 import { buildWorld, createTower, createWall, type CoreNodes, type World } from './world.ts'
 import { CITY, doorBetween, doorOpen, gateSpot, routeTo, type CitySpot } from './base-plan.ts'
 import { createGate } from './cities.ts'
+import { HARMONY, damageScale, harmonyMove, inFlow, moveCost, nextHarmony, normalizeBender } from './harmonist.ts'
 
 type Role = 'player' | 'defend' | 'march' | 'skirmish'
 type Command = { kind: 'core'; faction: ElementId } | { kind: 'unit'; id: number }
@@ -190,6 +191,9 @@ type Command = { kind: 'core'; faction: ElementId } | { kind: 'unit'; id: number
 interface Fighter {
   id: number
   faction: ElementId
+  // the element this fighter bends with (moves, fists, effects): its faction, except a Harmonist
+  // (MASTER_PLAN 9.5), whose element follows the move chosen in the Swap cycle
+  bendEl: ElementId
   role: Role
   x: number
   z: number
@@ -495,6 +499,12 @@ export class Game {
   // signature moves (MASTER_PLAN 7.1): which move the Art button uses, the energy bar, and what is running
   private sig!: SignatureVisuals
   private slot: MoveSlot = 'art'
+  // the Harmonist (MASTER_PLAN 9.5): on when the setup's Bending is 'harmonist'; the move in the Swap
+  // cycle (`HARMONY_MOVES`), seconds since the element last changed, and whether a move went since
+  private harmonist = false
+  private harmonyI = 0
+  private harmonySince = 99
+  private harmonyUsed = true
   // element techniques (MASTER_PLAN 8.5): two more moves per element on the Swap cycle
   private tech!: TechniqueRunner
   private techBusy = 0
@@ -1423,6 +1433,15 @@ export class Game {
     el('btn-art').textContent = ART[id].button
     el('btn-art').classList.remove('sig')
     el('artname').textContent = ART[id].name
+    this.harmonist = normalizeBender(this.setup.bender) === 'harmonist'
+    this.harmonyI = 0
+    this.harmonySince = 99
+    this.harmonyUsed = true
+    if (this.harmonist) {
+      this.useHarmony(player, 0)
+      el('btn-art').textContent = this.slotButton()
+      el('btn-art').classList.add('sig')
+    }
     for (const faction of ORDER) this.seedArmy(faction)
     recordEvent({ type: 'match_start', element: id })
     this.phase = this.reduceMotion ? 'play' : 'intro'
@@ -1674,6 +1693,7 @@ export class Game {
     const fighter: Fighter = {
       id: this.nextId++,
       faction,
+      bendEl: faction,
       role,
       x: spot.x,
       z: spot.z,
@@ -1888,7 +1908,7 @@ export class Game {
       let speed = f.speed
       if (f.slowT > 0) speed *= 0.58
       if (f.role === 'player') {
-        if (comboActive(f.combo)) speed *= COMBOS[f.faction][f.combo.step].move
+        if (comboActive(f.combo)) speed *= COMBOS[f.bendEl][f.combo.step].move
       } else if (f.swing >= 0) speed *= 0.42
       const stunned = f.stunT > 0
       if (stunned) speed = 0
@@ -2091,8 +2111,8 @@ export class Game {
     if (mv.landed && f.slam) {
       // Air slam lands: the hit comes down with you.
       this.areaBend(f, f.x, f.z, f.slam)
-      this.audio.elementCues(ELEMENT_SFX[f.faction].air.land ?? [])
-      if (f.faction === 'air') this.airBurst(f.x, f.z, 'slam', 1)
+      this.audio.elementCues(ELEMENT_SFX[f.bendEl].air.land ?? [])
+      if (f.bendEl === 'air') this.airBurst(f.x, f.z, 'slam', 1)
       else this.spawnPulse(f.x, f.z, f.faction, 3 + f.slam.area, 0.5)
       this.feel.addTrauma(0.35)
       this.audio.duck(0.9)
@@ -2166,7 +2186,7 @@ export class Game {
   // The player's element combo: start / connect events, lunge, finisher extras.
   private stepPlayerCombo(f: Fighter, pressed: boolean, dt: number): void {
     const c = f.combo
-    const hits = COMBOS[f.faction]
+    const hits = COMBOS[f.bendEl]
     // the class sets the sword's tempo (MASTER_PLAN 5.4): Shinobi cut faster, Vanguard slower
     stepCombo(c, hits, pressed, dt / CLASSES[f.cls].period)
     if (c.started >= 0) {
@@ -2190,10 +2210,10 @@ export class Game {
         this.audio.duck(Math.min(1, 0.5 + h.shake))
         this.audio.finisher(h.shake / 0.3)
       }
-      if (f.faction === 'fire') this.fireConnect(f, c.connected)
-      else if (f.faction === 'water') this.waterConnect(f, c.connected)
-      else if (f.faction === 'earth') this.earthConnect(f, c.connected)
-      else if (f.faction === 'air') this.airConnect(f, c.connected)
+      if (f.bendEl === 'fire') this.fireConnect(f, c.connected)
+      else if (f.bendEl === 'water') this.waterConnect(f, c.connected)
+      else if (f.bendEl === 'earth') this.earthConnect(f, c.connected)
+      else if (f.bendEl === 'air') this.airConnect(f, c.connected)
       else if (h.minDot < 0) this.spawnPulse(f.x, f.z, f.faction, 3 + h.reach * 2, 0.45)
       this.punchBurst(f, c.connected)
     }
@@ -2241,7 +2261,7 @@ export class Game {
   // along the blade on the spin (4). Player only (bots swing the single cut).
   private updateFireBlade(p: Fighter | undefined, dt: number): void {
     let glow = 0
-    const active = !!p && p.alive && p.faction === 'fire' && comboActive(p.combo)
+    const active = !!p && p.alive && p.bendEl === 'fire' && comboActive(p.combo)
     if (active && p && this.fistTip(p)) {
       const step = p.combo.step
       const h = COMBOS.fire[step]
@@ -2326,22 +2346,22 @@ export class Game {
     const a = p?.figure.anim?.animator
     const have = !!p && !!a && k > 0.01 && a.fist('l', this.fistL, this.elbowL) && a.fist('r', this.fistR, this.elbowR)
     if (!have || !p) {
-      if (this.fistShown > 0.3 && p?.faction === 'earth') this.crumbleFists(p)
+      if (this.fistShown > 0.3 && p?.bendEl === 'earth') this.crumbleFists(p)
       this.fistShown = 0
       this.fists.hide()
       return
     }
     // the rock shell starts to shrink: it cracks and sheds grit
-    if (p.faction === 'earth' && k < this.fistShown - 0.002 && this.fistShown > 0.97) this.crumbleFists(p)
+    if (p.bendEl === 'earth' && k < this.fistShown - 0.002 && this.fistShown > 0.97) this.crumbleFists(p)
     this.fistShown = k
-    this.fists.update(dt, p.faction, k, this.fistL, this.fistR, this.elbowL, this.elbowR)
+    this.fists.update(dt, p.bendEl, k, this.fistL, this.fistR, this.elbowL, this.elbowR)
     const tier = this.fxTier()
     const kk = k * FIST.tierShare[tier]
     const g = heightAt(p.x, p.z)
     for (let i = 0; i < 2; i++) {
       const fist = i === 0 ? this.fistL : this.fistR
       const elbow = i === 0 ? this.elbowL : this.elbowR
-      if (p.faction === 'fire') {
+      if (p.bendEl === 'fire') {
         const c = FIST.fire
         if (Math.random() < c.flames * dt * kk * 2) {
           const n = 1 + (Math.random() < 0.5 ? 1 : 0)
@@ -2351,11 +2371,11 @@ export class Game {
           }
         }
         if (Math.random() < c.embers * dt * kk) this.fx.emberFall(fist.x, fist.y, fist.z, (Math.random() - 0.5), 0.8, (Math.random() - 0.5), g)
-      } else if (p.faction === 'water') {
+      } else if (p.bendEl === 'water') {
         const c = FIST.water
         if (Math.random() < c.drips * dt * kk) this.fx.droplet(fist.x, fist.y - 0.06, fist.z, (Math.random() - 0.5) * 0.3, -0.2, (Math.random() - 0.5) * 0.3, g, 3 + Math.random() * 2, 1.5)
         if (Math.random() < c.spray * dt * kk) this.fx.spray(fist.x, fist.y, fist.z, (Math.random() - 0.5) * 0.8, Math.random() * 0.5, (Math.random() - 0.5) * 0.8, 0.25, 5 + Math.random() * 3)
-      } else if (p.faction === 'earth') {
+      } else if (p.bendEl === 'earth') {
         if (Math.random() < FIST.earth.grit * dt * kk) this.fx.grit(fist.x, fist.y - 0.05, fist.z, (Math.random() - 0.5) * 0.6, 0, (Math.random() - 0.5) * 0.6, g)
       } else {
         // wind spinning round the forearm: each wisp starts on a ring round the arm and flies round it
@@ -2409,7 +2429,7 @@ export class Game {
   // grass ahead and blows the dust. The finisher (hit 4) throws a bigger one.
   private punchBurst(f: Fighter, step: number): void {
     this.fistTip(f)
-    const b = burstFor(f.faction, step)
+    const b = burstFor(f.bendEl, step)
     const n = punchShare(b.n, this.fxTier())
     const x = this.tipNow.x
     const y = this.tipNow.y
@@ -2425,19 +2445,19 @@ export class Game {
       const sp = b.speed * (0.7 + 0.5 * Math.random())
       const life = b.life * (0.7 + 0.6 * Math.random())
       const size = b.size * (0.7 + 0.6 * Math.random())
-      if (f.faction === 'fire') this.fx.jet(x, y, z, dx * sp, dy * sp + 0.4, dz * sp, life, size)
-      else if (f.faction === 'water') {
+      if (f.bendEl === 'fire') this.fx.jet(x, y, z, dx * sp, dy * sp + 0.4, dz * sp, life, size)
+      else if (f.bendEl === 'water') {
         if (i % 3 === 0) this.fx.droplet(x, y, z, dx * sp * 0.6, dy * sp + 1.2, dz * sp * 0.6, g)
         else this.fx.spray(x, y, z, dx * sp, dy * sp + 0.4, dz * sp, life, size)
-      } else if (f.faction === 'earth') this.fx.grit(x, y, z, dx * sp, dy * sp + 1.5, dz * sp, g)
+      } else if (f.bendEl === 'earth') this.fx.grit(x, y, z, dx * sp, dy * sp + 1.5, dz * sp, g)
       else this.smokeFx.mist(x, y, z, dx * sp, dy * sp, dz * sp, life, size)
     }
-    if (f.faction === 'fire') {
+    if (f.bendEl === 'fire') {
       this.fire.flash(x + fx * 0.6, y, z + fz * 0.6, FIRE.light.flash * 0.6, FIRE.light.reach * 0.7)
       for (let i = 0; i < this.fire.count(3); i++) this.smokeFx.smoke(x + fx, y, z + fz, fx * 1.5, 0.6, fz * 1.5, 1, 14 + Math.random() * 8, 0.35)
-    } else if (f.faction === 'water') {
+    } else if (f.bendEl === 'water') {
       this.water.splash(ex, Math.max(g + 0.3, y - 0.4), ez, step >= 3 ? 1 : 0.6, heightAt(ex, ez), true)
-    } else if (f.faction === 'earth') {
+    } else if (f.bendEl === 'earth') {
       this.earth.chunksAt(x, y, z, this.earth.count(FIST.burst.earth.chunks + (step >= 3 ? 2 : 0)), 0.3, 7, 1.5, fx, fz)
       this.earth.puff(x + fx * 0.8, y - 0.2, z + fz * 0.8, fx * 2, 0.4, fz * 2, 0.8)
     } else {
@@ -2459,8 +2479,8 @@ export class Game {
     const g = heightAt(px, pz)
     const feet = g + mv.y
     this.audio.dodge()
-    this.audio.elementCues(ELEMENT_SFX[f.faction].forward.cast, 0.8)
-    if (f.faction === 'fire') {
+    this.audio.elementCues(ELEMENT_SFX[f.bendEl].forward.cast, 0.8)
+    if (f.bendEl === 'fire') {
       // the first shove: a flash and a thick puff of flame out of the palms and heels
       this.fire.flash(px, feet + 1, pz, FIRE.light.flash * 0.8, FIRE.light.reach)
       const c = DASH_FX.fire
@@ -2470,7 +2490,7 @@ export class Game {
         const h = i % 2 ? feet + 0.25 : feet + 1 + Math.random() * 0.3
         this.fx.jet(px + (Math.random() - 0.5) * 0.4, h, pz + (Math.random() - 0.5) * 0.4, tx * sp + (Math.random() - 0.5) * 3, (Math.random() - 0.2) * 2, tz * sp + (Math.random() - 0.5) * 3, c.life * (0.8 + 0.6 * Math.random()), c.size[1] * (0.9 + 0.5 * Math.random()))
       }
-    } else if (f.faction === 'water') {
+    } else if (f.bendEl === 'water') {
       if (mv.grounded) {
         const mx = -tx
         const mz = -tz
@@ -2478,7 +2498,7 @@ export class Game {
         this.water.wetLine(f.x + mx * len * 0.5, f.z + mz * len * 0.5, len, Math.atan2(mx, mz))
       }
       for (let i = 0; i < this.water.count(8); i++) this.smokeFx.mist(px, feet + 0.8, pz, tx * 3 + (Math.random() - 0.5), 0.4, tz * 3 + (Math.random() - 0.5), 1, 18)
-    } else if (f.faction === 'earth') {
+    } else if (f.bendEl === 'earth') {
       if (mv.grounded) {
         // a slab of rock bursts up out of the ground on the push side and kicks you off it
         const off = 0.95
@@ -2518,10 +2538,10 @@ export class Game {
     const src = (i: number, out: THREE.Vector3): THREE.Vector3 => {
       if (hands && i % 3 === 0) return out.copy(this.fistL)
       if (hands && i % 3 === 1) return out.copy(this.fistR)
-      return out.set(px + (Math.random() - 0.5) * 0.3, feet + (f.faction === 'earth' ? 0.1 : hands ? 0.25 : 1), pz + (Math.random() - 0.5) * 0.3)
+      return out.set(px + (Math.random() - 0.5) * 0.3, feet + (f.bendEl === 'earth' ? 0.1 : hands ? 0.25 : 1), pz + (Math.random() - 0.5) * 0.3)
     }
     const at = this.tipPrev
-    if (f.faction === 'fire') {
+    if (f.bendEl === 'fire') {
       const c = DASH_FX.fire
       const n = Math.round(c.perSec * dt * k + Math.random())
       for (let i = 0; i < n; i++) {
@@ -2530,7 +2550,7 @@ export class Game {
         this.fx.jet(at.x, at.y, at.z, tx * sp + (Math.random() - 0.5) * 1.5, (Math.random() - 0.3) * 1.2, tz * sp + (Math.random() - 0.5) * 1.5, c.life * (0.7 + 0.6 * Math.random()), c.size[0] + Math.random() * (c.size[1] - c.size[0]))
       }
       if (Math.random() < 0.4 * k) this.smokeFx.smoke(px, feet + 0.8, pz, tx * 2, 0.6, tz * 2, 1, 16, 0.35)
-    } else if (f.faction === 'water') {
+    } else if (f.bendEl === 'water') {
       const c = DASH_FX.water
       const n = Math.round(c.perSec * dt * k + Math.random())
       for (let i = 0; i < n; i++) {
@@ -2539,7 +2559,7 @@ export class Game {
         if (i % 4 === 3) this.fx.droplet(at.x, at.y, at.z, tx * sp * 0.6, 1 + Math.random(), tz * sp * 0.6, g)
         else this.fx.spray(at.x, at.y, at.z, tx * sp + (Math.random() - 0.5) * 1.2, (Math.random() - 0.2) * 1.2, tz * sp + (Math.random() - 0.5) * 1.2, c.life, c.size[0] + Math.random() * (c.size[1] - c.size[0]))
       }
-    } else if (f.faction === 'earth') {
+    } else if (f.bendEl === 'earth') {
       // boots skid: dust and grit kicked up from the ground the whole way (on the ground)
       if (mv.grounded) {
         const n = Math.round(DASH_FX.earth.dustPerSec * dt * k + Math.random())
@@ -2711,7 +2731,7 @@ export class Game {
   // The Water combo's blade: a thin ribbon of water following the blade (cut 1), curling over on the
   // backhand (2), drops flung off the high crescent (3), the ribbon low along the sweep (4). Player only.
   private updateWaterBlade(p: Fighter | undefined, dt: number): void {
-    const active = !!p && p.alive && p.faction === 'water' && comboActive(p.combo)
+    const active = !!p && p.alive && p.bendEl === 'water' && comboActive(p.combo)
     if (!active || !p || !this.fistTip(p)) {
       this.wHas = false
       return
@@ -3148,18 +3168,18 @@ export class Game {
         new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending }),
       )
     const g = new THREE.Group()
-    if (f.faction === 'fire') {
+    if (f.bendEl === 'fire') {
       g.add(new THREE.Mesh(new THREE.SphereGeometry(r * 0.55, 12, 8), add(0xfff0b0, 1)))
       g.add(new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), add(0xff5a14, 0.7)))
       g.add(new THREE.Mesh(new THREE.SphereGeometry(r * 1.45, 12, 8), add(0xff2a00, 0.25)))
-    } else if (f.faction === 'water') {
+    } else if (f.bendEl === 'water') {
       const body = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), add(0x48b4ff, 0.75))
       const core = new THREE.Mesh(new THREE.SphereGeometry(r * 0.5, 10, 8), add(0xe8f8ff, 0.9))
       const stretch = m.pierce ? 5 : 2.2
       body.scale.set(1, 1, stretch)
       core.scale.set(1, 1, stretch)
       g.add(body, core)
-    } else if (f.faction === 'earth') {
+    } else if (f.bendEl === 'earth') {
       // real rock (MASTER_PLAN 6.3): the scanned rock texture on a lumpy shape
       const rock = new THREE.Mesh(rockGeometry(r * 1.05, 1 + Math.floor(Math.random() * 50)), rockMaterial())
       rock.castShadow = true
@@ -3173,16 +3193,16 @@ export class Game {
   }
 
   private castBend(f: Fighter, dir: BendDir, power: number): void {
-    const base = BENDS[f.faction][dir]
+    const base = BENDS[f.bendEl][dir]
     const m = charged(base, power)
     const hero = f.role === 'player'
     f.bendCd = m.cooldown * (hero ? 1 : 2.5)
-    f.cast = KATA[f.faction][dir]
+    f.cast = KATA[f.bendEl][dir]
     f.castFaceT = 0.45
     f.castLead = m.kind === 'projectile' ? m.windup : 0.05
     if (hero || Math.random() < 0.4) {
       // element sounds (MASTER_PLAN 4.4): the cast; the flight and landing follow in fireBend / bendImpact
-      this.audio.elementCues(ELEMENT_SFX[f.faction][dir].cast, shotSize(m.radius, m.blast, base), hero ? undefined : this.soundAt(f))
+      this.audio.elementCues(ELEMENT_SFX[f.bendEl][dir].cast, shotSize(m.radius, m.blast, base), hero ? undefined : this.soundAt(f))
     }
     const yaw = hero ? this.camYaw : f.yaw
     if (hero) f.yaw = yaw
@@ -3190,7 +3210,7 @@ export class Game {
     const fz = Math.cos(yaw)
     if (m.kind === 'projectile') {
       let rock: THREE.Mesh | null = null
-      if (f.faction === 'earth' && m.windup > 0.2 && !m.ground) {
+      if (f.bendEl === 'earth' && m.windup > 0.2 && !m.ground) {
         // Earth bending: a rock tears up out of the ground in front of you, then you throw it.
         rock = new THREE.Mesh(rockGeometry(m.radius * 1.05, 1 + Math.floor(Math.random() * 50)), rockMaterial())
         rock.castShadow = true
@@ -3206,27 +3226,27 @@ export class Game {
           this.earth.dustBurst(rx, rz, EARTH.dust.small, 0.8, 0.8)
         }
       }
-      if (f.faction === 'water' && dir === 'neutral' && !this.waterFar(f.x, f.z)) {
+      if (f.bendEl === 'water' && dir === 'neutral' && !this.waterFar(f.x, f.z)) {
         // water drawn up out of the ground and the air into the hands before the throw
         this.water.gather(f.x + fx * 0.8, heightAt(f.x, f.z) + f.mv.y + 1.35, f.z + fz * 0.8, m.windup)
       }
       this.pendingBends.push({ f, move: m, dir, t: m.windup, yaw, rock })
     } else if (m.kind === 'ring') {
       this.areaBend(f, f.x, f.z, m)
-      if (f.faction === 'fire') {
+      if (f.bendEl === 'fire') {
         // a stomp, both fists down: a ring of flame rolls out along the ground (MASTER_PLAN 6.1)
         const g = heightAt(f.x, f.z)
         this.fire.ring(f.x, f.z, g, 'ground', m.area)
         this.fire.flash(f.x, g + 0.8, f.z, FIRE.light.flash * 0.8)
         for (let i = 0; i < this.fire.count(10); i++) this.smokeFx.smoke(f.x + (Math.random() - 0.5), g + 0.2, f.z + (Math.random() - 0.5), (Math.random() - 0.5) * 3, 0.6, (Math.random() - 0.5) * 3, 1.1, 22, 0.55)
-      } else if (f.faction === 'water') {
+      } else if (f.bendEl === 'water') {
         // both arms lift a wave that rolls out all round, tallest in front (MASTER_PLAN 6.2)
         this.water.wave(f.x, f.z, yaw, 'tidal', m.area + 0.5)
         const g = heightAt(f.x, f.z)
         for (let i = 0; i < this.water.count(8); i++) this.smokeFx.mist(f.x + (Math.random() - 0.5) * 1.5, g + 0.4, f.z + (Math.random() - 0.5) * 1.5, (Math.random() - 0.5) * 2, 0.5, (Math.random() - 0.5) * 2, 1.4, 26)
       } else {
-        this.spawnPulse(f.x, f.z, f.faction, 2 + m.area * 1.5, 0.45)
-        this.fx.cast(f.faction, f.x, f.z, yaw)
+        this.spawnPulse(f.x, f.z, f.bendEl, 2 + m.area * 1.5, 0.45)
+        this.fx.cast(f.bendEl, f.x, f.z, yaw)
       }
       if (hero) this.feel.addTrauma(0.2)
     } else if (m.kind === 'wall') {
@@ -3236,8 +3256,8 @@ export class Game {
       f.kz -= fz * m.launchBack
       launchUp(f.mv, m.launchUp)
       this.areaBend(f, f.x, f.z, m)
-      if (f.faction === 'air') this.airBurst(f.x, f.z, 'gust', 0.7)
-      else this.spawnPulse(f.x, f.z, f.faction, 3, 0.35)
+      if (f.bendEl === 'air') this.airBurst(f.x, f.z, 'gust', 0.7)
+      else this.spawnPulse(f.x, f.z, f.bendEl, 3, 0.35)
     } else if (m.kind === 'slam') {
       stopFlight(f.mv)
       f.mv.vy = -BEND_TUNING.slamSpeed
@@ -3253,10 +3273,10 @@ export class Game {
     }
     const fx = Math.sin(p.yaw)
     const fz = Math.cos(p.yaw)
-    const high = p.dir === 'air' && f.faction === 'earth' ? 2.5 : 0
-    const base = BENDS[f.faction][p.dir]
+    const high = p.dir === 'air' && f.bendEl === 'earth' ? 2.5 : 0
+    const base = BENDS[f.bendEl][p.dir]
     const size = shotSize(m.radius, m.blast, base)
-    const fly = ELEMENT_SFX[f.faction][p.dir].fly
+    const fly = ELEMENT_SFX[f.bendEl][p.dir].fly
     if (fly && (f.role === 'player' || Math.random() < 0.4)) this.audio.elementCues(fly, size, f.role === 'player' ? undefined : this.soundAt(f))
     for (let i = 0; i < m.count; i++) {
       const fan = (i - (m.count - 1) / 2) * m.spread
@@ -3265,8 +3285,8 @@ export class Game {
       const sy = p.rock && i === 0 ? p.rock.position.y : heightAt(f.x, f.z) + f.mv.y + 1.35 + high
       const shot = launchShot(m, sx, sy, sz, p.yaw, fan)
       // Thrown rocks fly with a little lift so they arc.
-      if (f.faction === 'earth' && m.gravity > 0 && p.dir !== 'air') shot.vy = 3
-      const mesh: THREE.Object3D = p.rock && i === 0 ? p.rock : f.faction === 'water' ? this.water.shotLook(p.dir, m.radius) : this.bendLook(f, m)
+      if (f.bendEl === 'earth' && m.gravity > 0 && p.dir !== 'air') shot.vy = 3
+      const mesh: THREE.Object3D = p.rock && i === 0 ? p.rock : f.bendEl === 'water' ? this.water.shotLook(p.dir, m.radius) : this.bendLook(f, m)
       if (!(p.rock && i === 0)) this.scene.add(mesh)
       mesh.position.set(shot.x, shot.y, shot.z)
       mesh.rotation.y = Math.atan2(shot.vx, shot.vz)
@@ -3295,18 +3315,18 @@ export class Game {
       stepShot(s, dt, heightAt)
       b.spin += dt
       b.mesh.position.set(s.x, s.y, s.z)
-      if (b.owner.faction === 'earth') {
+      if (b.owner.bendEl === 'earth') {
         b.mesh.rotation.x += dt * (b.move.ground ? 9 : 5)
         if (s.alive) this.earthTrail(b, dt)
       }
-      else if (b.owner.faction === 'air') {
+      else if (b.owner.bendEl === 'air') {
         if (!b.move.pierce) b.mesh.rotation.z += dt * 14
         if (s.alive) this.airTrail(b, dt)
       }
-      else if (b.owner.faction === 'fire') {
+      else if (b.owner.bendEl === 'fire') {
         b.mesh.scale.setScalar(1 + Math.sin(b.spin * 30) * 0.08)
         if (s.alive) this.fireTrail(b, dt)
-      } else if (b.owner.faction === 'water') {
+      } else if (b.owner.bendEl === 'water') {
         if (b.dir === 'air') {
           // the ice spear points where it flies
           b.mesh.rotation.x = Math.atan2(-s.vy, Math.hypot(s.vx, s.vz))
@@ -3319,10 +3339,10 @@ export class Game {
       }
       if (s.alive) this.bendHits(b)
       if (s.landed) this.bendImpact(b, s.x, s.z, null)
-      else if (!s.alive && b.owner.faction === 'fire' && b.hit.size === 0 && !b.done) this.fireFizzle(b)
-      else if (!s.alive && b.owner.faction === 'water' && !b.done && (b.move.pierce || b.hit.size === 0)) this.waterFizzle(b)
-      else if (!s.alive && b.owner.faction === 'earth' && !b.done) this.earthImpact(b, s.x, Math.max(s.y, heightAt(s.x, s.z) + 0.4), s.z)
-      else if (!s.alive && b.owner.faction === 'air' && !b.done) this.airImpact(b, s.x, s.y, s.z, true)
+      else if (!s.alive && b.owner.bendEl === 'fire' && b.hit.size === 0 && !b.done) this.fireFizzle(b)
+      else if (!s.alive && b.owner.bendEl === 'water' && !b.done && (b.move.pierce || b.hit.size === 0)) this.waterFizzle(b)
+      else if (!s.alive && b.owner.bendEl === 'earth' && !b.done) this.earthImpact(b, s.x, Math.max(s.y, heightAt(s.x, s.z) + 0.4), s.z)
+      else if (!s.alive && b.owner.bendEl === 'air' && !b.done) this.airImpact(b, s.x, s.y, s.z, true)
       if (!s.alive) {
         b.mesh.removeFromParent()
         b.mesh.traverse((o: THREE.Object3D) => {
@@ -3343,7 +3363,7 @@ export class Game {
       const d = Math.hypot(other.x - s.x, other.z - s.z)
       if (d > m.radius + other.radius || Math.abs(s.y - (heightAt(other.x, other.z) + other.mv.y + 1)) > 1.1 + m.radius) continue
       b.hit.add(other.id)
-      this.iceHit = owner.faction === 'water' && b.dir === 'air'
+      this.iceHit = owner.bendEl === 'water' && b.dir === 'air'
       this.bendHurt(owner, other, m, s)
       this.iceHit = false
       if (!m.pierce) {
@@ -3377,13 +3397,13 @@ export class Game {
     const m = b.move
     const y = Math.max(heightAt(x, z) + 0.3, b.shot.y)
     this.audio.elementCues(landCues(b.owner.faction, b.dir, this.world.wetAt(x, z)), b.size, { x, y, z })
-    if (b.owner.faction === 'fire') this.fireImpact(b, x, y, z)
+    if (b.owner.bendEl === 'fire') this.fireImpact(b, x, y, z)
     else if (b.owner.faction === 'water') this.waterImpact(b, x, y, z)
     else if (b.owner.faction === 'earth') this.earthImpact(b, x, y, z)
     else this.airImpact(b, x, y, z, false)
     this.world.ripple(x, z, RIPPLES.shot)
     if (m.blast <= 0) return
-    this.iceHit = b.owner.faction === 'water' && b.dir === 'air'
+    this.iceHit = b.owner.bendEl === 'water' && b.dir === 'air'
     for (const other of this.fighters) {
       if (!other.alive || other === direct || !this.foe(other.faction, b.owner.faction)) continue
       if (Math.hypot(other.x - x, other.z - z) > m.blast + other.radius) continue
@@ -3800,6 +3820,8 @@ export class Game {
   private animateCaptain(f: Fighter, dt: number): void {
     const anim = f.figure.anim
     if (!anim) return
+    // the Harmonist's all-element look (9.5); the medallion and the punches follow the element in use
+    if (f.role === 'player' && this.harmonist && anim.root.userData.harmEl !== f.bendEl) harmonizeCaptain(anim, f.bendEl)
     // Mesh detail by distance: coarser versions once their error is under ~1.5 px.
     this.renderer.getDrawingBufferSize(this.lodBuf)
     if (this.lodForce !== null) anim.lod.set(this.lodForce)
@@ -3843,7 +3865,7 @@ export class Game {
     if (hero) {
       s.comboStep = f.combo.step
       s.comboT = f.combo.t
-      s.comboDur = f.combo.step >= 0 ? COMBOS[f.faction][f.combo.step].dur : 0.5
+      s.comboDur = f.combo.step >= 0 ? COMBOS[f.bendEl][f.combo.step].dur : 0.5
     } else {
       // Bots still use the single swing: show it as their element's first cut.
       s.comboStep = f.swing >= 0 ? 0 : -1
@@ -3897,7 +3919,7 @@ export class Game {
     m.strike = null
     if (!f.alive) return null
     if (comboActive(f.combo)) {
-      const h = COMBOS[f.faction][f.combo.step]
+      const h = COMBOS[f.bendEl][f.combo.step]
       m.strike = h.kind
       m.strike01 = f.combo.t / h.dur
       m.strikeImpact = h.hitAt / h.dur
@@ -4662,7 +4684,7 @@ export class Game {
     // Structures and cores read the attacker's damage, so scale it for this one hit.
     const baseDamage = f.damage
     if (combo) f.damage = baseDamage * combo.damage
-    const finisher = !!combo && COMBOS[f.faction].indexOf(combo) === COMBOS[f.faction].length - 1
+    const finisher = !!combo && COMBOS[f.bendEl].indexOf(combo) === COMBOS[f.bendEl].length - 1
     type Hit = { d: number; apply: () => void }
     const hits: Hit[] = []
     for (const other of this.fighters) {
@@ -4672,7 +4694,7 @@ export class Game {
       hits.push({
         d,
         apply: () => {
-          const raw = strikeFor(f.faction, f.damage, false)
+          const raw = strikeFor(f.bendEl, f.damage, false)
           if (combo) {
             raw.knock *= combo.knock
             raw.burn *= combo.burn
@@ -4737,7 +4759,8 @@ export class Game {
     const blocked = guard === 'blocked'
     // classes (MASTER_PLAN 5.4): an officer's aura on the attacker, heavy blows and heavy armour (not tower shots)
     const own = attacker && from === null
-    const classDmg = own ? attacker.auraK : 1
+    // the Harmonist (9.5) hits a little softer with everything
+    const classDmg = (own ? attacker.auraK : 1) * (attacker?.role === 'player' ? damageScale(this.harmonist) : 1)
     const classKnock = (own ? CLASSES[attacker.cls].knockDealt : 1) * CLASSES[victim.cls].knockTaken
     const damage = (blocked ? strike.damage * GUARD.blockDamage : strike.damage) * classDmg
     const knock = (blocked ? strike.knock * GUARD.blockKnock : strike.knock) * classKnock
@@ -5403,7 +5426,9 @@ export class Game {
 
   /** Swap: the Art button steps through the Art, the signature move and the two techniques (8.5). */
   private swapSlot(back = false): void {
-    this.slot = back ? prevMoveSlot(this.slot) : nextMoveSlot(this.slot)
+    const p = this.player()
+    if (this.harmonist && p) this.useHarmony(p, nextHarmony(this.harmonyI, back))
+    else this.slot = back ? prevMoveSlot(this.slot) : nextMoveSlot(this.slot)
     this.flameOn = false
     const btn = el('btn-art')
     btn.textContent = this.slotButton()
@@ -5411,15 +5436,41 @@ export class Game {
   }
 
   private slotButton(): string {
-    const t = techFor(this.element, this.slot)
+    const e = this.player()?.bendEl ?? this.element
+    const t = techFor(e, this.slot)
     if (t) return TECH.button[t]
-    return this.slot === 'sig' ? SIGNATURE.button[this.element] : ART[this.element].button
+    return this.slot === 'sig' ? SIGNATURE.button[e] : ART[this.element].button
   }
 
   private slotName(): string {
-    const t = techFor(this.element, this.slot)
+    const e = this.player()?.bendEl ?? this.element
+    const t = techFor(e, this.slot)
     if (t) return TECH.name[t]
-    return this.slot === 'sig' ? SIGNATURE.name[this.element] : ART[this.element].name
+    return this.slot === 'sig' ? SIGNATURE.name[e] : ART[this.element].name
+  }
+
+  /** The Harmonist takes move `i` of the Swap cycle: its element becomes the one the captain bends with. */
+  private useHarmony(p: Fighter, i: number): void {
+    const m = harmonyMove(i)
+    this.harmonyI = i
+    if (m.el !== p.bendEl) {
+      this.harmonySince = 0
+      this.harmonyUsed = false
+      // a combo started in one element does not finish in another
+      if (p.role === 'player') p.combo = makeCombo()
+    }
+    p.bendEl = m.el
+    this.slot = m.slot
+  }
+
+  /** Energy for a move: more for the Harmonist, except the first move in flow after a switch. */
+  private moveEnergy(base: number): number {
+    return moveCost(base, this.harmonist, inFlow(this.harmonySince, this.harmonyUsed))
+  }
+
+  private spendMove(base: number): void {
+    this.spendEnergy(this.moveEnergy(base))
+    this.harmonyUsed = true
   }
 
   // ---------------- Element techniques (MASTER_PLAN 8.5) ----------------
@@ -5432,9 +5483,9 @@ export class Game {
       hit: (victim, caster, damage, o) => {
         const v = victim as Fighter
         const c = caster as Fighter
-        const strike = resist(v.faction, strikeFor(c.faction, damage, false))
+        const strike = resist(v.faction, strikeFor(c.bendEl, damage, false))
         if (o.knock !== undefined) strike.knock = o.knock
-        strike.burn = Math.max(c.faction === 'fire' ? strike.burn : 0, o.burn ?? 0)
+        strike.burn = Math.max(c.bendEl === 'fire' ? strike.burn : 0, o.burn ?? 0)
         if (o.slow !== undefined) strike.slow = Math.max(v.faction === 'water' ? 0 : o.slow, 0)
         this.hurtFighter(v, c, strike, o.from ?? null, !!o.unblockable)
       },
@@ -5458,13 +5509,14 @@ export class Game {
 
   private startTechnique(): void {
     const p = this.player()
-    const id: TechId | null = techFor(this.element, this.slot)
-    if (!id || !p?.alive || this.phase !== 'play' || this.pendingArt || p.stunT > 0 || p.downT >= 0) return
-    if (this.techBusy > 0 || this.energy < TECH.cost[id]) {
+    if (!p) return
+    const id: TechId | null = techFor(p.bendEl, this.slot)
+    if (!id || !p.alive || this.phase !== 'play' || this.pendingArt || p.stunT > 0 || p.downT >= 0) return
+    if (this.techBusy > 0 || this.energy < this.moveEnergy(TECH.cost[id])) {
       this.audio.deny()
       return
     }
-    this.spendEnergy(TECH.cost[id])
+    this.spendMove(TECH.cost[id])
     this.techBusy = TECH.busy[id]
     const yaw = this.camYaw
     p.yaw = yaw
@@ -5485,8 +5537,8 @@ export class Game {
   private startSignature(): void {
     const p = this.player()
     if (!p?.alive || this.phase !== 'play' || this.pendingArt || p.stunT > 0) return
-    const id = p.faction
-    if (this.energy < sigCost(id) || (id === 'water' && this.whipRun)) {
+    const id = p.bendEl
+    if (this.energy < this.moveEnergy(sigCost(id)) || (id === 'water' && this.whipRun)) {
       this.audio.deny()
       return
     }
@@ -5497,12 +5549,13 @@ export class Game {
     recordEvent({ type: 'art_used', element: this.element })
     if (id === 'fire') {
       this.flameOn = true
+      this.harmonyUsed = true
       this.flameAcc = 0
       this.flameSfx = 0
       this.warnSwing(p, 0.25, SIGNATURE.flame.reach, SIGNATURE.flame.minDot - 0.1)
       return
     }
-    this.spendEnergy(sigCost(id))
+    this.spendMove(sigCost(id))
     p.castFaceT = 0.6
     if (id === 'water') {
       p.cast = KATA.water.forward
@@ -5540,6 +5593,7 @@ export class Game {
     this.stepFissures(dt)
     this.stepTornadoes(dt)
     this.techBusy = Math.max(0, this.techBusy - dt)
+    this.harmonySince += dt
     this.tech.update(dt)
   }
 
@@ -5551,7 +5605,7 @@ export class Game {
       this.flameOn = false
       return
     }
-    this.spendEnergy(f.drain * dt)
+    this.spendEnergy(f.drain * dt * (this.harmonist ? HARMONY.costMul : 1))
     p.yaw = this.camYaw
     p.castFaceT = 0.2
     const fx = Math.sin(p.yaw)
@@ -6482,7 +6536,9 @@ export class Game {
     el<HTMLElement>('hpfill').style.width = `${hpRatio * 100}%`
     el('hptext').textContent = player ? `${Math.ceil(Math.max(0, player.hp))}` : '0'
     const cls = CLASSES[normalizeClass(this.setup.fighterClass)]
-    el('trait').textContent = `${def.trait} ${cls.name}: ${cls.passive}`
+    el('trait').textContent = this.harmonist
+      ? `Harmonist: all four elements; Swap steps through them. Moves cost a quarter more Energy (not the first after a switch) and hit a little softer. ${cls.name}: ${cls.passive}`
+      : `${def.trait} ${cls.name}: ${cls.passive}`
     // the Art row shows the Art and its cooldown, or the signature move and the energy bar (7.1)
     if (this.slot !== 'art') {
       el('artname').textContent = `${this.slotName()} · Energy`
@@ -6947,6 +7003,8 @@ export class Game {
             tech: { ...self.tech.info(), made: { ...self.tech.made }, busy: self.techBusy, bots: self.botTechs, live: self.tech.live() },
             action: self.player()?.figure.anim?.animator.playing ?? null,
             button: el('btn-art').textContent,
+            // the Harmonist (9.5): on, the move in the Swap cycle, the element in use, flow
+            harmony: { on: self.harmonist, i: self.harmonyI, el: self.player()?.bendEl ?? null, since: self.harmonySince, used: self.harmonyUsed },
           }
         },
         artInfo() {
