@@ -24,6 +24,7 @@ import { EARTH, alongPath, bladeFx as earthBladeFx, shakeAt, wallRise } from './
 import { EarthVisuals, rockGeometry, rockMaterial, stoneWall } from './earth-visuals.ts'
 import { AIR, bladeFx as airBladeFx, hitLift, pressesAlong, streakStrength } from './air-fx.ts'
 import { AirVisuals, airShotLook } from './air-visuals.ts'
+import { REACT, downTilt, downTime, finishBlend, flinch, finishScale, hitSide, knocksDown, type HitSide } from './react.ts'
 import { ART_FX, cineBlend, cineSpot, inArt, wantsCine, warnLevel, ART_CINE } from './art-fx.ts'
 import {
   ART,
@@ -196,6 +197,14 @@ interface Fighter {
   gustT: number
   gustX: number
   gustZ: number
+  // hit reactions (MASTER_PLAN 6.6): clean hits taken and the side of the last one; seconds since a
+  // knockdown (-1 = standing) and since the last one began; blade bounces off a block
+  hitsN: number
+  hitSideV: HitSide
+  hitT: number
+  downT: number
+  sinceDown: number
+  recoilsN: number
   burnDps: number
   burnAcc: number
   slowT: number
@@ -565,11 +574,16 @@ export class Game {
   // played, and the camera moment running
   private pendingArt: { f: Fighter; t: number; fx: number; fz: number; yaw: number } | null = null
   private artSeen = false
+  // the match-winning blow (MASTER_PLAN 6.6): where the last kill or core break happened, and the
+  // slow-motion close-up's clock (-1 = off)
+  private lastBlow = { x: 0, y: 0, z: 0, t: -99 }
+  private finishT = -1
   private artCine: { t: number; yaw: number } | null = null
   private artWarn: THREE.Mesh | null = null
   private artCone: THREE.Mesh | null = null
   private readonly cineAim = new THREE.Vector3()
   private readonly cineLook = new THREE.Vector3()
+  private readonly finishPos = new THREE.Vector3()
   private artMax = 6
   private regenWait = 0
   private hurtAmp = 0
@@ -1076,7 +1090,13 @@ export class Game {
         this.countT += raw
         this.showCount(countdownLabel(this.countT))
       }
-      const dt = this.phase === 'ending' ? raw * 0.35 : raw
+      let dt = this.phase === 'ending' ? raw * 0.35 : raw
+      if (this.finishT >= 0) {
+        // the winning blow (MASTER_PLAN 6.6): slower still for a moment, then the usual ending pace
+        dt = raw * Math.min(0.35, finishScale(this.finishT, this.reduceMotion))
+        this.finishT += raw
+        if (this.finishT >= REACT.finish.time) this.finishT = -1
+      }
       // test hook freezeSim: pictures render the frame without moving the game on
       if (!this.simFrozen) this.updateSim(dt * this.feel.timeScale(), raw)
       this.updateCamera(dt, look)
@@ -1295,6 +1315,8 @@ export class Game {
     this.artMax = ART[id].cooldown
     this.pendingArt = null
     this.artSeen = false
+    this.finishT = -1
+    this.lastBlow.t = -99
     this.artCine = null
     if (this.artWarn) this.artWarn.visible = false
     if (this.artCone) this.artCone.visible = false
@@ -1585,6 +1607,12 @@ export class Game {
       gustT: 0,
       gustX: 0,
       gustZ: 0,
+      hitsN: 0,
+      hitSideV: 'front',
+      hitT: 9,
+      downT: -1,
+      sinceDown: Infinity,
+      recoilsN: 0,
       burnDps: 0,
       burnAcc: 0,
       slowT: 0,
@@ -1734,6 +1762,12 @@ export class Game {
       f.slowT = Math.max(0, f.slowT - dt)
       f.soakT = Math.max(0, f.soakT - dt)
       f.gustT = Math.max(0, f.gustT - dt)
+      f.sinceDown += dt
+      f.hitT += dt
+      if (f.downT >= 0) {
+        f.downT += dt
+        if (f.downT >= downTime()) f.downT = -1
+      }
       f.frostT = Math.max(0, f.frostT - dt)
       f.guard = Math.max(0, f.guard - dt)
       f.hurt = Math.max(0, f.hurt - dt)
@@ -3393,6 +3427,10 @@ export class Game {
     const gk = f.gustT > 0 ? f.gustT / AIR.hit.gust : 0
     s.gustX = f.gustX * gk
     s.gustZ = f.gustZ * gk
+    s.hits = f.hitsN
+    s.hitSide = f.hitSideV
+    s.downT = f.downT
+    s.recoils = f.recoilsN
     anim.animator.update(dt, s)
     f.cast = ''
   }
@@ -4231,6 +4269,23 @@ export class Game {
     const push = blocked ? Math.max(knock, GUARD_SKID) : knock
     victim.kx += (dx / d) * push
     victim.kz += (dz / d) * push
+    if (!blocked) {
+      // hit reactions (MASTER_PLAN 6.6): flinch away from the side the hit came from; a hard hit puts a
+      // captain on the ground for a moment (then they get up, and cannot be floored again straight away)
+      victim.hitSideV = hitSide(victim.yaw, -dx, -dz)
+      victim.hitsN++
+      victim.hitT = 0
+      if (victim.hp > 0 && knocksDown(knock, false, victim.sinceDown)) {
+        victim.downT = 0
+        victim.sinceDown = 0
+        victim.stunT = Math.max(victim.stunT, downTime())
+        if (victim.role === 'player') this.feel.addTrauma(0.25)
+      }
+    } else if (attacker && from === null && attacker.alive && Math.hypot(attacker.x - victim.x, attacker.z - victim.z) < attacker.reach + 1.5) {
+      // a sword blocked: the attacker's blade bounces back and they stagger for a moment
+      attacker.stunT = Math.max(attacker.stunT, REACT.recoil.stun)
+      attacker.recoilsN++
+    }
     if (!blocked && attacker?.faction === 'fire' && strike.burn > 0) {
       // fire hit (MASTER_PLAN 6.1): the armour glows hot and they flinch back from the heat
       victim.heatT = 0
@@ -4332,6 +4387,7 @@ export class Game {
 
   private fell(victim: Fighter, attacker: Fighter | null): void {
     if (!victim.alive) return
+    if (attacker && !this.foe(attacker.faction, this.element)) this.noteBlow(victim.x, heightAt(victim.x, victim.z) + 1, victim.z)
     victim.hp = 0
     victim.alive = false
     victim.deadT = 0.001
@@ -4406,6 +4462,7 @@ export class Game {
     if (core.hp <= 0) {
       core.hp = 0
       core.alive = false
+      this.noteBlow(LAYOUTS[id].x, heightAt(LAYOUTS[id].x, LAYOUTS[id].z) + 1.6, LAYOUTS[id].z)
       if (attacker.role === 'player' && id !== this.element) {
         this.stats.cores += 1
         recordEvent({ type: 'core_destroyed', element: this.element })
@@ -4434,8 +4491,18 @@ export class Game {
     if (status !== 'play') this.beginEnding(status)
   }
 
+  // A blow by the player's side that might be the one that wins the match (MASTER_PLAN 6.6).
+  private noteBlow(x: number, y: number, z: number): void {
+    this.lastBlow.x = x
+    this.lastBlow.y = y
+    this.lastBlow.z = z
+    this.lastBlow.t = this.matchTime
+  }
+
   private beginEnding(kind: 'win' | 'lose'): void {
     if (this.phase === 'ending' || this.phase === 'ended') return
+    // the winning blow in slow motion with the camera in close, if it just happened (not with Reduce Motion)
+    if (kind === 'win' && !this.reduceMotion && this.matchTime - this.lastBlow.t < 1.5) this.finishT = 0
     this.phase = 'ending'
     this.endKind = kind
     this.endTimer = 1.3
@@ -4850,6 +4917,26 @@ export class Game {
     this.camera.lookAt(fwd)
   }
 
+  // The winning blow's close-up: the camera eases in toward where it happened, from the side it was
+  // already on, and back out as the slow motion ends.
+  private finishCamera(): void {
+    if (this.finishT < 0) return
+    const k = finishBlend(this.finishT, this.reduceMotion)
+    if (k <= 0) return
+    const b = this.lastBlow
+    const f = REACT.finish
+    const ox = this.camera.position.x - b.x
+    const oz = this.camera.position.z - b.z
+    const a = Math.atan2(ox, oz) + 0.5
+    const cx = b.x + Math.sin(a) * f.dist
+    const cz = b.z + Math.cos(a) * f.dist
+    const cy = Math.max(b.y + f.height * 0.5, heightAt(cx, cz) + 0.8)
+    const aim = this.cineAim.set(0, 0, -1).applyQuaternion(this.camera.quaternion).multiplyScalar(6).add(this.camera.position)
+    aim.lerp(this.cineLook.set(b.x, b.y, b.z), k)
+    this.camera.position.lerp(this.finishPos.set(cx, cy, cz), k)
+    this.camera.lookAt(aim)
+  }
+
   private castBulwark(player: Fighter, fx: number, fz: number): void {
     const standing = this.structures.filter((s) => s.art && s.alive && s.faction === player.faction)
     if (standing.length >= 2) standing[0].ttl = 0
@@ -5231,6 +5318,7 @@ export class Game {
     this.camera.position.copy(this.camPos)
     this.camera.lookAt(aim)
     this.artCamera(look)
+    this.finishCamera()
     if (this.camPin) {
       this.camera.position.copy(this.camPin.from)
       this.camera.lookAt(this.camPin.to)
@@ -5299,6 +5387,16 @@ export class Game {
         f.motion,
         roll,
       )
+      if (!fig.anim && f.alive) {
+        // soldiers (MASTER_PLAN 6.6): tip over backwards when knocked down, and flinch from the side hit
+        if (f.downT >= 0) fig.root.rotation.x = -downTilt(f.downT)
+        else if (f.hitT < REACT.flinch.time) {
+          const fl = flinch(f.hitSideV, f.hitT)
+          fig.twist.rotation.x += fl.pitch
+          fig.twist.rotation.z += fl.roll
+          fig.twist.rotation.y += fl.twist
+        }
+      }
       if (fig.anim) {
         this.animateCaptain(f, animDt)
         // Bank into turns: hard while flying, a touch while running.
@@ -5832,6 +5930,19 @@ export class Game {
           }
         },
         /** Water effects made and live (MASTER_PLAN 6.2), plus how soaked / frosted the nearest foe is. */
+        reactInfo() {
+          const p = self.player()
+          return {
+            down: self.fighters.filter((f) => f.alive && f.downT >= 0).length,
+            downs: self.fighters.map((f) => f.sinceDown).filter((t) => t < 30).length,
+            hits: self.fighters.reduce((n, f) => n + f.hitsN, 0),
+            recoils: self.fighters.reduce((n, f) => n + f.recoilsN, 0),
+            sides: self.fighters.filter((f) => f.hitsN > 0).map((f) => f.hitSideV),
+            finish: self.finishT,
+            phase: self.phase,
+            player: p ? { down: p.downT, stun: p.stunT } : null,
+          }
+        },
         artInfo() {
           return {
             pending: self.pendingArt ? { t: self.pendingArt.t, element: self.pendingArt.f.faction } : null,

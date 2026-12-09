@@ -2,7 +2,7 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Where I stopped (9 Dec 2026, cloud session):** MASTER_PLAN Phases 1-5 and steps 6.1-6.5 are done and on `main`. **Next: 6.6 hit reactions and finishers** (the last step of the plan). Tim: say **"continue the master plan"** to carry on.
+> **Where I stopped (9 Dec 2026, cloud session):** **The whole MASTER_PLAN is done** (Phases 1-6, all on `main`). There are no ideas waiting under "Ideas for later", so there is no Phase 7 yet. Tim: try the build on the phone (notes below for 6.3-6.6), ask Jarvis to deploy when happy (bump `VERSION` in `public/sw.js` first), and add ideas to MASTER_PLAN.md to start Phase 7.
 
 ## Current live state
 
@@ -16,6 +16,15 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-09 — Master plan 6.6: hit reactions and finishers.** The last step of the plan. Picture: `docs/master-plan/6.6-reactions.jpg` (a foe knocked down by Air's Gale: falling, lying, getting up; flinches from sword cuts; the winning blow in slow motion and the end screen).
+  - **What changed, in plain words:**
+    - **Flinches by side:** a clean hit makes the body tip away from where it came from: a hit from the front rocks them back, from behind pitches them forward, from the left or right tips and twists them the other way, then they spring back. Captains and soldiers both do it.
+    - **Knockdowns:** a hard hit (knockback 22 or more: Air's Gale, a charged air blast, a Vanguard's heavy finisher) knocks the target down. They fall, lie for a moment and get up (1.5 s in all; they cannot move or attack meanwhile), and cannot be knocked down again for 1.5 s after, so nobody is pinned on the floor. Vanguards (half knockback) are hard to floor. Captains use the fall from their death animation and play it backwards to get up; soldiers tip over and back.
+    - **Blocked-hit recoil:** a sword cut that is blocked bounces the attacker's blade back: they lean back and stagger for 0.16 s (the defender already skidded back; 2.6).
+    - **The winning blow:** when your side wins and the last kill or core break was within 1.5 s, time slows to a quarter for about a second and the camera closes in on it, then the usual end slow-down and end screen follow. Not with Reduce Motion on.
+  - **Numbers:** `react.cjs`: a knockdown, its get-up, flinches and the winning blow all play; no errors. Busy fight (`game.cjs`): 209 ms per 10 s (6.4: 180; runs here spread from 140 to 313), so no clear cost. Tests: `react.test.ts` (sides, flinch direction and settling, knockdown rules and timing, the slow motion and Reduce Motion).
+  - **Check on the phone:** whether knockdowns happen too often (Air fights) or too rarely; tune `REACT.down.knock` in `src/game/react.ts`. In the picture the Gale also throws the target far away, so the get-up happens at a distance; if knockdowns should land closer, lower the Gale's knockback (26 in `castGale`).
+  - **How:** new `src/game/react.ts` (pure). `captain.ts`: `CaptainState.hits` / `hitSide` / `downT` / `recoils`; the down / get-up actions; the flinch and recoil tilts in `applySpin`. `game.ts`: `Fighter.hitsN` / `hitSideV` / `hitT` / `downT` / `sinceDown` / `recoilsN`, set in `hurtFighter`; soldier tilts in `updateVisuals`; `noteBlow`, `finishT`, `finishCamera`, the slow motion in the frame loop; hook `reactInfo()`. Script `tools/shots/react.cjs`. MASTER_PLAN: the two 5.5 / 5.6 notes that had landed under "Ideas for later" moved to "Decisions Tim can change".
 - **2026-12-09 — Master plan 6.5: Arts.** ASK TIM (separate ultimates?) built as recommended: **no separate ultimates; the Art is the big move.** The reasons and the other options (with an ultimate for each element: Phoenix Dive, Maelstrom, Mountain's Fall, Typhoon) are under "Decisions Tim can change" in MASTER_PLAN.md. Picture: `docs/master-plan/6.5-arts.jpg` (each Art: the wind-up with the camera swinging round, the hit, after, and the camera back).
   - **What changed, in plain words:**
     - **Every Art has a wind-up you can see** (0.25-0.45 s): a ring glows on the ground showing where it will hit (a cone in front for Air's Gale) and brightens until it lands, while the element gathers round you (flames drawn in, water and mist pulled in, a spiral of leaves, the ground cracking for Earth). That is the counterplay: step or roll out of the ring, or block (a block also stops Fire's burn and Water's slow); Gale only blows forward, so step aside. Bot soldiers see it like a sword swing and block, parry or roll.

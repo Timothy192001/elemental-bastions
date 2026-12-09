@@ -10,6 +10,7 @@
 // combo hit, hit reaction, death) that fades in and out. The rules stay where they are; this only
 // decides what the body looks like doing them.
 import * as THREE from 'three'
+import { REACT, downPhase, flinch, type HitSide } from './react.ts'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -106,6 +107,7 @@ const _c = new THREE.Vector3()
 const _d = new THREE.Vector3()
 const _e = new THREE.Vector3()
 const _e2q = new THREE.Quaternion()
+const _eul = new THREE.Euler()
 
 // Karate kata (baked by tools/rigging/kata.py): seconds into each clip where the strike lands, so the
 // clip can be sped up to land exactly when the bend fires. Arm strikes land a little after the hips
@@ -182,6 +184,12 @@ export interface CaptainState {
   // An air hit's gust (m/s, world) blowing the hair and hanging armour (MASTER_PLAN 6.4); 0 = none.
   gustX: number
   gustZ: number
+  // Hit reactions (MASTER_PLAN 6.6): a counter that goes up on each clean hit and the side it came from;
+  // seconds since a knockdown (-1 = standing); a counter for the blade bouncing off a block.
+  hits: number
+  hitSide: HitSide
+  downT: number
+  recoils: number
 }
 
 export function makeCaptainState(): CaptainState {
@@ -220,6 +228,10 @@ export function makeCaptainState(): CaptainState {
     foeDist: Infinity,
     gustX: 0,
     gustZ: 0,
+    hits: 0,
+    hitSide: 'front',
+    downT: -1,
+    recoils: 0,
     groundAt: null,
     baseY: 0,
   }
@@ -253,6 +265,13 @@ export class CaptainAnimator {
   private overUntil = 0 // seconds of the current one-shot left (Infinity = until state changes)
   private landT = 0
   private hurtT = 0
+  // hit reactions (6.6): the flinch spring's time and side, the block recoil's time
+  private lastHits = 0
+  private flinchT = -1
+  private flinchSide: HitSide = 'front'
+  private lastRecoils = 0
+  private recoilT = -1
+  private downNow = false
   private lastStep = -1
   private swordT = 0
   private gait = 0
@@ -453,8 +472,38 @@ export class CaptainAnimator {
     if (this.overUntil !== Infinity) this.overUntil -= dt
 
     // ---- pick the full-body action ----
+    // a flinch away from where the hit came from, and the blade bouncing back off a block (6.6)
+    if (s.hits !== this.lastHits) {
+      if (s.hits > this.lastHits) {
+        this.flinchT = 0
+        this.flinchSide = s.hitSide
+      }
+      this.lastHits = s.hits
+    }
+    if (s.recoils !== this.lastRecoils) {
+      if (s.recoils > this.lastRecoils) this.recoilT = 0
+      this.lastRecoils = s.recoils
+    }
+    const down = s.alive ? downPhase(s.downT) : 'up'
+    this.downNow = down !== 'up'
     if (!s.alive) {
       if (this.overKey !== 'death') this.start('death', this.action('death', 'Death01'), Infinity)
+    } else if (down === 'fall' || down === 'lie') {
+      // knocked down (6.6): the fall plays out and holds on the ground
+      if (this.overKey !== 'down') {
+        const a = this.action('down', 'Death01', 0, 30)
+        if (a) this.start('down', a, Infinity, a.getClip().duration / (REACT.down.fall + 0.25))
+      }
+    } else if (down === 'rise') {
+      // ... and the same fall played backwards is the get-up
+      if (this.overKey !== 'getup') {
+        const a = this.action('getup', 'Death01', 0, 30)
+        if (a) {
+          const left = REACT.down.fall + REACT.down.lie + REACT.down.rise - s.downT
+          this.start('getup', a, left, -a.getClip().duration / REACT.down.rise)
+          a.time = a.getClip().duration
+        }
+      }
     } else if (
       s.dodged ||
       s.dodgeRolled ||
@@ -534,6 +583,7 @@ export class CaptainAnimator {
     if (this.overKey.startsWith('Kata_Fly') && (!s.flying || FLY_CLIP[s.flying] !== this.overKey)) this.overUntil = 0
     if (this.overKey === 'air' && s.grounded) this.overUntil = 0
     if (this.overKey === 'death' && s.alive) this.overUntil = 0
+    if (this.overKey === 'down' && !this.downNow) this.overUntil = 0
     const overActive = this.over !== null && this.overUntil > 0
     this.overW += ((overActive ? 1 : 0) - this.overW) * Math.min(1, dt * (overActive ? FADE_IN : FADE_OUT))
     if (!overActive && this.overW < 0.02 && this.over) {
@@ -870,6 +920,27 @@ export class CaptainAnimator {
         this.spinAngle = ang
         // flip: forward about the body's left (+x) axis, head first; twist: about the up axis
         _e2q.setFromAxisAngle(this.spinStyle === 'flip' ? _a.set(1, 0, 0) : _a.set(0, 1, 0), ang)
+        turn = true
+      }
+    }
+    // hit reactions (6.6): the body tips away from a hit and springs back; a blocked cut leans it back
+    if (this.flinchT >= 0) {
+      this.flinchT += dt
+      if (this.flinchT >= REACT.flinch.time || !s.alive || this.downNow) this.flinchT = -1
+      else {
+        const f = flinch(this.flinchSide, this.flinchT)
+        _q.setFromEuler(_eul.set(f.pitch, f.twist, f.roll, 'YXZ'))
+        _e2q.multiply(_q)
+        turn = true
+      }
+    }
+    if (this.recoilT >= 0) {
+      this.recoilT += dt
+      if (this.recoilT >= REACT.flinch.time || !s.alive) this.recoilT = -1
+      else {
+        const f = flinch('front', this.recoilT, REACT.recoil.lean / REACT.flinch.lean)
+        _q.setFromAxisAngle(_a.set(1, 0, 0), f.pitch)
+        _e2q.multiply(_q)
         turn = true
       }
     }
