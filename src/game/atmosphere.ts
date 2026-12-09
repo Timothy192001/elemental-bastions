@@ -11,7 +11,7 @@ export const ATMOSPHERE = {
   // it. density is fog per metre of view at valleyY.
   valleyY: -2.5,
   falloff: 2.0,
-  density: 0.022,
+  density: 0.012,
   // How white the valley mist is compared with the fog colour (0 = same, 1 = white).
   mistWhite: 0.15,
   // Far haze: beyond the fog start the colour drifts toward this blue-grey (display values, 0..1),
