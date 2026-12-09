@@ -62,6 +62,7 @@ Desktop
   - Water: **Ice Daggers** (a wide sweep of both arms flings a fan of seven ice daggers that slow) and **Geyser** (the ground bubbles under the foe in front for half a second, then a column of water blasts them into the air)
   - Earth: **Boulder Toss** (tear a boulder out of the ground, raise it and heave it; it bursts where it lands) and **Earth Wave** (fists into the ground; a wave of rock slabs rolls out ahead and throws down everyone it passes under)
   - Air: **Wind Blade** (a knife-hand slash sends a fast, nearly invisible crescent of air that cuts through a line of foes) and **Air Cannon** (cup a ball of air at the hip and thrust it out; it bursts and throws everyone round it away)
+  - Enemy and allied fighters use their element's techniques too, so watch for a bubbling patch of ground, a wheel of fire or a boulder lifting out of the earth
 - Scroll the wheel to step the camera in or out
 
 Controller (Xbox, PlayStation or any standard pad; plug it in or pair it, then press a button)

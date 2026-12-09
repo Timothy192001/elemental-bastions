@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { SIGNATURE } from './signature.ts'
 import {
-  SLOT_ORDER, TECH, TECHS, aimAt, blastShare, fanYaws, geyserLevel, inBand, lobUp, nextMoveSlot, slabRise, sweptHit, techFor,
+  BOT_TECH, botTechWait, botTechnique, SLOT_ORDER, TECH, TECHS, aimAt, blastShare, fanYaws, geyserLevel, inBand, lobUp, nextMoveSlot, slabRise, sweptHit, techFor,
   wheelSpin, type TechId,
 } from './techniques.ts'
 
@@ -106,3 +106,26 @@ for (const id of all) {
 }
 
 console.log('techniques tests passed')
+
+// bots: a technique only when the target is in its range; both picked over many rolls; waits scale
+for (const el of ['fire', 'water', 'earth', 'air'] as const) {
+  const [a, b] = TECHS[el]
+  const picked = new Set<string | null>()
+  for (let r = 0; r < 1; r += 0.1) picked.add(botTechnique(el, 8, r))
+  assert.ok(picked.has(a) && picked.has(b), `${el} both at 8 m`)
+  assert.equal(botTechnique(el, 0.5, 0.3), null)
+  assert.equal(botTechnique(el, 60, 0.3), null)
+  for (const id of [a, b]) {
+    const [near, far] = BOT_TECH.range[id]
+    assert.ok(near < far && far <= 22, `${id} range`)
+    // never asks for more than the move can reach
+    const reach = id === 'geyser' ? TECH.geyser.range : id === 'boulder' ? TECH.boulder.range : id === 'quake' ? TECH.quake.range
+      : id === 'wheel' ? TECH.wheel.range : id === 'volley' ? TECH.volley.range : id === 'daggers' ? TECH.daggers.range
+      : id === 'blade' ? TECH.blade.range : TECH.cannon.range
+    assert.ok(far <= reach, `${id} far ${far} <= reach ${reach}`)
+  }
+}
+assert.ok(botTechWait(true, 1, 0.5) < botTechWait(false, 1, 0.5))
+assert.ok(botTechWait(true, 1.8, 0.5) > botTechWait(true, 1, 0.5))
+assert.ok(Math.abs(botTechWait(true, 1, 0.5) - BOT_TECH.every.captain) < 1e-9)
+console.log('techniques bot tests passed')

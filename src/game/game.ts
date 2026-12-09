@@ -26,7 +26,7 @@ import { AIR, bladeFx as airBladeFx, hitLift, pressesAlong, streakStrength } fro
 import { AirVisuals, airShotLook } from './air-visuals.ts'
 import { HurtOverlay } from './hurt-overlay.ts'
 import { arcAngle, hitWeight, hurtTier, staggerTime, staggers } from './hurt.ts'
-import { TECH, nextMoveSlot, techFor, type MoveSlot, type TechId } from './techniques.ts'
+import { BOT_TECH, TECH, botTechWait, botTechnique, nextMoveSlot, techFor, type MoveSlot, type TechId } from './techniques.ts'
 import { TechniqueRunner, type TechUnit } from './techniques-run.ts'
 import { REACT, downTilt, downTime, finishBlend, flinch, finishScale, hitSide, knocksDown, type HitSide } from './react.ts'
 import {
@@ -266,6 +266,8 @@ interface Fighter {
   // next think time, and a one-tick cast for the animator.
   strike: StrikeButton
   bendCd: number
+  /** a bot's seconds until its next element technique (MASTER_PLAN 8.5) */
+  techCd: number
   slam: BendMove | null
   bendThinkT: number
   // One-tick karate kata for the animator ('' = none) and seconds until its bend fires.
@@ -495,6 +497,8 @@ export class Game {
   // element techniques (MASTER_PLAN 8.5): two more moves per element on the Swap cycle
   private tech!: TechniqueRunner
   private techBusy = 0
+  /** techniques bots have used this match (test hook) */
+  private botTechs = 0
   private energy: number = SIGNATURE.energy.max
   private energyIdle = 99
   private flameOn = false
@@ -1335,6 +1339,7 @@ export class Game {
     this.sig.clear()
     this.tech.clear()
     this.techBusy = 0
+    this.botTechs = 0
     this.fissures = []
     this.whipRun = null
     this.flameOn = false
@@ -1711,6 +1716,7 @@ export class Game {
       combo: makeCombo(),
       strike: makeStrikeButton(),
       bendCd: 0,
+      techCd: BOT_TECH.first[0] + Math.random() * (BOT_TECH.first[1] - BOT_TECH.first[0]),
       slam: null,
       bendThinkT: Math.random() * 0.6,
       cast: '',
@@ -1843,6 +1849,7 @@ export class Game {
       f.commandT = Math.max(0, f.commandT - dt)
       f.stunT = Math.max(0, f.stunT - dt)
       f.bendCd = Math.max(0, f.bendCd - dt)
+      f.techCd = Math.max(0, f.techCd - dt)
       if (f.cooldown > 0) f.cooldown -= dt
       if (f.burnT > 0) {
         f.burnAcc += dt
@@ -3398,12 +3405,34 @@ export class Game {
       }
     }
     if (!target) return
+    // an element technique when one is ready and suits the distance (MASTER_PLAN 8.5)
+    if (f.techCd <= 0 && this.tech.live() < BOT_TECH.live) {
+      const id = botTechnique(f.faction, best, Math.random())
+      if (id) {
+        this.botTechnique(f, target, id)
+        return
+      }
+    }
     const choice = botBendChoice(best, Math.random(), !!f.figure.anim)
     if (!choice) return
     // Earth soldiers do not raise walls; they throw instead.
     const dir = f.faction === 'earth' && choice.dir === 'back' ? 'neutral' : choice.dir
     f.yaw = Math.atan2(target.x - f.x, target.z - f.z)
     this.castBend(f, dir, choice.power)
+  }
+
+  /** A bot's element technique: faces its target, plays the karate clip, and the runner times the move. */
+  private botTechnique(f: Fighter, target: Fighter, id: TechId): void {
+    f.yaw = Math.atan2(target.x - f.x, target.z - f.z)
+    f.cast = TECH.clip[id]
+    f.castLead = TECH.lead[id]
+    f.castFaceT = TECH.busy[id] + 0.15
+    f.bendCd = Math.max(f.bendCd, TECH.busy[id])
+    // the enemy skill sets the pace: slower for Recruit, quicker for Shogun
+    const pace = this.skill.bendThink / SKILL.samurai.bendThink
+    f.techCd = botTechWait(!!f.figure.anim, pace, Math.random())
+    this.botTechs++
+    this.tech.start(f as TechUnit, id, f.yaw)
   }
 
   private updateChargeOrb(player: Fighter | undefined): void {
@@ -6874,7 +6903,7 @@ export class Game {
             whipT: self.whipRun ? self.whipRun.t : null,
             fissures: self.fissures.length,
             ...self.sig.info(),
-            tech: { ...self.tech.info(), made: { ...self.tech.made }, busy: self.techBusy },
+            tech: { ...self.tech.info(), made: { ...self.tech.made }, busy: self.techBusy, bots: self.botTechs, live: self.tech.live() },
             action: self.player()?.figure.anim?.animator.playing ?? null,
             button: el('btn-art').textContent,
           }

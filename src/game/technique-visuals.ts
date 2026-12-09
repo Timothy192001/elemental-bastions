@@ -10,14 +10,14 @@ import { waterMaterial } from './water-visuals.ts'
 import { rockGeometry, rockMaterial } from './earth-visuals.ts'
 import { airShotLook } from './air-visuals.ts'
 
-const WHEELS = 2
-const BALLS = 6
-const DAGGERS = 21
-const GEYSERS = 2
-const BOULDERS = 2
-const SLABS = 48
-const BLADES = 3
-const CANNONS = 2
+const WHEELS = 6
+const BALLS = 20
+const DAGGERS = 49
+const GEYSERS = 4
+const BOULDERS = 6
+const SLABS = 120
+const BLADES = 6
+const CANNONS = 6
 
 // Living flame on a surface: noise tongues racing along `uv.x`, licking out across `uv.y`, white-yellow
 // where hottest, orange, then deep red at the thin edges. Additive, so overlapping flames brighten.

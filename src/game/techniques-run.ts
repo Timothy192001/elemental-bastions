@@ -97,6 +97,16 @@ export class TechniqueRunner {
     this.vis = new TechniqueVisuals(scene)
   }
 
+  /**
+   * How many techniques are under way (waiting to go off, flying, rising or running): bots hold theirs
+   * back past `BOT_TECH.live` so a big battle stays light.
+   */
+  live(): number {
+    return this.pending.length + this.wheels.length + Math.ceil(this.balls.length / TECH.volley.shots) +
+      Math.ceil(this.daggers.length / TECH.daggers.count) + this.geysers.length + this.boulders.length + this.quakes.length +
+      this.blades.length + this.cannons.length
+  }
+
   /** Something still flying or about to go off (the test hook). */
   info(): Record<string, number> {
     return {

@@ -198,3 +198,44 @@ export function slabRise(t: number): number {
 export function wheelSpin(went: number): number {
   return went / TECH.wheel.radius
 }
+
+// ---------------- bots (MASTER_PLAN 8.5) ----------------
+
+/**
+ * Bots use the techniques too, on their own cooldown (no Energy bar). `range`: the distance to the
+ * target each move suits, [near, far] m. `every`: seconds between a bot's techniques at the middle
+ * skill (Samurai), for a captain and for a soldier; the enemy skill scales it (`pace`). `first`: a new
+ * fighter waits a random `first` s before its first one, so a fresh wave does not fire all at once.
+ * `live`: at most this many technique shots, waves and geysers out at once from every bot together (the
+ * player's own always go off), so a 25-a-side battle stays light.
+ */
+export const BOT_TECH = {
+  range: {
+    wheel: [3, 14], volley: [4, 18], daggers: [3, 15], geyser: [4, 15],
+    boulder: [5, 18], quake: [2, 13], blade: [4, 20], cannon: [3, 15],
+  } as Record<TechId, readonly [number, number]>,
+  every: { captain: 7, soldier: 15 },
+  first: [2, 8] as readonly [number, number],
+  live: 10,
+} as const
+
+/** A bot's next wait between techniques: `pace` scales it (1 at Samurai, more = slower), ±25%. */
+export function botTechWait(captain: boolean, pace: number, roll: number): number {
+  const base = captain ? BOT_TECH.every.captain : BOT_TECH.every.soldier
+  return base * pace * (0.75 + roll * 0.5)
+}
+
+/**
+ * Which of its element's two techniques a bot uses on a target `dist` m away: one whose range fits
+ * (if both fit, `roll` < 0.5 picks the first), else null.
+ */
+export function botTechnique(element: ElementId, dist: number, roll: number): TechId | null {
+  const [a, b] = TECHS[element]
+  const fits = (id: TechId): boolean => dist >= BOT_TECH.range[id][0] && dist <= BOT_TECH.range[id][1]
+  const fa = fits(a)
+  const fb = fits(b)
+  if (fa && fb) return roll < 0.5 ? a : b
+  if (fa) return a
+  if (fb) return b
+  return null
+}
