@@ -60,6 +60,11 @@ export class Parts {
   add(g: THREE.BufferGeometry): void {
     this.list.push(clean(g))
   }
+  /** All parts merged into one geometry (to turn and place as one), or null when empty. */
+  geometry(): THREE.BufferGeometry | null {
+    if (!this.list.length) return null
+    return mergeGeometries(this.list, false)
+  }
   mesh(mat: THREE.Material, shadow = true): THREE.Mesh | null {
     if (!this.list.length) return null
     const merged = mergeGeometries(this.list, false)

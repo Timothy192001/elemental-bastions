@@ -12,6 +12,10 @@ import {
 } from './elements.ts'
 import type { ConcreteTier } from './perf.ts'
 import { buildNature, detailGround, useScannedRock } from './nature.ts'
+import { RUINS, ruinAt } from './ruins.ts'
+import { buildRuins } from './ruin-visuals.ts'
+import { buildBackdrop } from './backdrop.ts'
+import { currentMap } from './maps.ts'
 import { GROUND_CELL, HAZARDS as TERRAIN_HAZARDS, LAGOON, LAGOON_DRY, heightAt, ridgeColliders, RIDGES } from './terrain.ts'
 import { distToSegment } from './sim.ts'
 import { CITY, STONE_LOOK } from './base-plan.ts'
@@ -395,7 +399,8 @@ function paintGround(): THREE.CanvasTexture {
   const C = 256
   const CS = size / C
   const CN = C + 1
-  const CH = 8
+  // channel 8: distance to the nearest ruin's edge (MASTER_PLAN 8.8; far away on maps without ruins)
+  const CH = 9
   const field = new Float32Array(CN * CN * CH)
   for (let cy = 0; cy < CN; cy++) {
     for (let cx = 0; cx < CN; cx++) {
@@ -424,6 +429,9 @@ function paintGround(): THREE.CanvasTexture {
       field[o + 6] =
         noise(x * 0.07 + 13.7, z * 0.07 - 7.3) * 0.65 + noise(x * 0.17 - 3.1, z * 0.17 + 9.4) * 0.35
       field[o + 7] = baseD
+      let ruin = 99
+      for (const s of RUINS) ruin = Math.min(ruin, Math.hypot(x - s.x, z - s.z) - s.r)
+      field[o + 8] = ruin
     }
   }
 
@@ -520,6 +528,30 @@ function paintGround(): THREE.CanvasTexture {
           if (thin > 0) mixTo(60, 50, 40, thin * 0.6)
           const hub = 1 - smooth(0.1, 0.3, Math.abs(cd - 2.4))
           if (hub > 0) mixTo(214, 174, 74, hub * 0.9)
+        }
+      }
+
+      // ruins (MASTER_PLAN 8.8): an old paved floor, cracked and half buried, then trodden dust round it
+      const ruinD = S[8]
+      if (ruinD < 3.5) {
+        const edge = ruinD + (noise(x * 0.35 - 4, z * 0.35 + 7) - 0.5) * 4
+        const dust = 1 - smooth(-1, 3.5, edge)
+        if (dust > 0) mixTo(128 + nl * 30, 112 + nl * 24, 88 + nl * 18, dust * 0.75)
+        const floor = 1 - smooth(-4.5, -1.5, edge)
+        if (floor > 0) {
+          flags(x, z, 1.25, 0.4)
+          // worn grey-tan slabs, dark cracks between, and earth filling where slabs are gone
+          const gone = smooth(0.62, 0.72, fId * 0.6 + nm * 0.6)
+          let r2 = (150 + (fId - 0.5) * 26) * fS
+          let g2 = (138 + (fId - 0.5) * 22) * fS
+          let b2 = (116 + (fId - 0.5) * 18) * fS
+          r2 += (70 - r2) * fM * 0.9
+          g2 += (60 - g2) * fM * 0.9
+          b2 += (48 - b2) * fM * 0.9
+          r2 += (112 - r2) * gone
+          g2 += (96 - g2) * gone
+          b2 += (72 - b2) * gone
+          mixTo(r2, g2, b2, floor * 0.85)
         }
       }
 
@@ -1155,7 +1187,7 @@ export function buildWorld(scene: THREE.Scene): World {
       guard++
       const x = (rand() * 2 - 1) * (FIELD_LIMIT - 4)
       const z = (rand() * 2 - 1) * (FIELD_LIMIT - 4)
-      if (!pred(x, z) || !clearOfRoads(x, z, 7)) continue
+      if (!pred(x, z) || !clearOfRoads(x, z, 7) || ruinAt(x, z, 2)) continue
       build(x, z, rand())
       placed++
     }
@@ -1275,6 +1307,11 @@ export function buildWorld(scene: THREE.Scene): World {
   // The bastions' walls, landmarks and props (bases.ts).
   const bases = buildBases(scene)
   for (const c of bases.colliders) colliders.push(c)
+  // The Ruined Plain's fallen buildings (MASTER_PLAN 8.8; none on maps without ruins).
+  buildRuins(scene)
+  for (const site of RUINS) for (const c of site.colliders) colliders.push(c)
+  // The land past the rim and, on some maps, a great city on the horizon (scenery only).
+  buildBackdrop(scene, currentMap().backdrop ?? null)
 
   // Everything above was placed on flat ground at y = 0: lift it onto the terrain.
   for (const child of scene.children) {

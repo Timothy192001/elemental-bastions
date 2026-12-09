@@ -14,6 +14,7 @@ import {
   getMode,
   neighbours,
   normalizeSetup,
+  sidesLocked,
   type MatchSetup,
   type TeamSetup,
 } from './modes.ts'
@@ -169,6 +170,10 @@ export class SetupPanel {
 
   private pick(change: Partial<MatchSetup>): void {
     const focusKey = (document.activeElement as HTMLElement | null)?.dataset?.key
+    // Last Stand is made for the Ruined Plain (9.2): picking it there from the first map moves to that map
+    if (change.mode === 'stand' && normalizeMap(this.setup.map) === 'bastions' && mapList().some((m) => m.id === 'ruined-plain')) {
+      change = { ...change, map: 'ruined-plain' }
+    }
     this.setup = normalizeSetup({ ...this.setup, ...change }, this.id)
     this.render()
     // Keep keyboard focus on the option that was just chosen.
@@ -196,11 +201,17 @@ export class SetupPanel {
         return b
       }),
     )
+    // your side against the other (two-sided maps, Last Stand): 2 v 2 only, the ally the city beside yours
+    const locked = sidesLocked(this.setup.mode, map)
     this.teamRow.replaceChildren(
-      ...TEAM_ORDER.filter((t) => mode.teams.includes(t)).map((t: TeamSetup) =>
-        this.option(`teams:${t}`, TEAM_SETUPS[t].name, null, t === this.setup.teams, () => this.pick({ teams: t })),
+      ...TEAM_ORDER.filter((t) => mode.teams.includes(t) && (!locked || t === 'duo')).map((t: TeamSetup) =>
+        this.option(`teams:${t}`, TEAM_SETUPS[t].name, locked ? 'your side v theirs' : null, t === this.setup.teams, () => this.pick({ teams: t })),
       ),
     )
+    const stand = this.setup.mode === 'stand'
+    ;(this.armyRow.previousElementSibling as HTMLElement).hidden = stand
+    // the row is a flex box, which beats the hidden attribute
+    this.armyRow.style.display = stand ? 'none' : ''
     // army size (step 3): only the sizes this team setup can field without slowing the game
     const army = normalizeArmy(this.setup.army, this.setup.teams)
     this.armyRow.replaceChildren(
@@ -212,8 +223,8 @@ export class SetupPanel {
     this.allyWrap.hidden = !duo
     if (duo) {
       this.allyRow.replaceChildren(
-        ...neighbours(this.id).map((a) => {
-          const b = this.option(`ally:${a}`, ELEMENTS[a].bastion, ELEMENTS[a].name, a === this.setup.ally, () =>
+        ...(locked ? [this.setup.ally] : neighbours(this.id)).map((a) => {
+          const b = this.option(`ally:${a}`, ELEMENTS[a].bastion, locked ? `${ELEMENTS[a].name} · your side` : ELEMENTS[a].name, a === this.setup.ally, () =>
             this.pick({ ally: a }),
           )
           b.style.setProperty('--a', this.opts.colors[a])
@@ -247,7 +258,7 @@ export class SetupPanel {
       ),
     )
     const c = CLASSES[cls]
-    this.blurb.textContent = `${c.name}: ${c.blurb} ${c.passive} ${mode.blurb} ${TEAM_SETUPS[this.setup.teams].blurb}`
+    this.blurb.textContent = `${c.name}: ${c.blurb} ${c.passive} ${mode.blurb}${stand ? '' : ` ${TEAM_SETUPS[this.setup.teams].blurb}`}`
   }
 
   private option(key: string, label: string, note: string | null, on: boolean, act: () => void): HTMLButtonElement {

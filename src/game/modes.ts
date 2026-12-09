@@ -7,19 +7,22 @@ import { normalizeClass, type ClassId } from './classes.ts'
 import { BASE_POS, CAP, ELEMENTS, ORDER, RIVAL, STAT, type ElementId } from './elements.ts'
 import type { MatchPhase } from './sim.ts'
 import { normalizeWeather, type WeatherSetting } from './weather.ts'
-import { normalizeMap } from './map-defs.ts'
+import { mapDefById, normalizeMap, sidePartner } from './map-defs.ts'
+import type { StandPhase } from './stand.ts'
 import { normalizeDifficulty, type Difficulty } from './bot-skill.ts'
 import { normalizeBender, type BenderKind } from './harmonist.ts'
 
-export type ModeId = 'siege' | 'conquest'
+export type ModeId = 'siege' | 'conquest' | 'stand'
 
 /** How a match is decided. `cores`: knock every enemy bastion out (core broken, or troops spent).
- * `tickets`: run every enemy team out of tickets (posts.ts; MASTER_PLAN 5.2). */
-export type WinRule = 'cores' | 'tickets'
+ * `tickets`: run every enemy team out of tickets (posts.ts; MASTER_PLAN 5.2).
+ * `waves`: hold your core (the Heartstone) through every wave (stand.ts; MASTER_PLAN 9.2). */
+export type WinRule = 'cores' | 'tickets' | 'waves'
 
 /** Where a fallen player comes back. `core`: at home, and only while the home core stands.
- * `posts`: at the nearest post the team holds (home if none), while the team has tickets. */
-export type RespawnRule = 'core' | 'posts'
+ * `posts`: at the nearest post the team holds (home if none), while the team has tickets.
+ * `revive`: a fallen hero is downed where they fell until a teammate brings them back or the wave ends (game.ts). */
+export type RespawnRule = 'core' | 'posts' | 'revive'
 
 /** Which game systems a mode switches on. */
 export interface ModeSystems {
@@ -117,10 +120,23 @@ export const MODES: Record<ModeId, ModeDef> = {
     bots: { cap: CAP.soldiers, start: 4, pool: 9999, firstWave: 8, playerEvery: 11, rivalEvery: 8 },
     teams: ['ffa', 'duo', 'solo'],
   },
+  stand: {
+    id: 'stand',
+    name: 'Last Stand',
+    blurb: 'Your side holds the Heartstone, your city\'s core, against ten waves from across the field, up to 100 at once. A fallen hero is only down: stand beside them to bring them back.',
+    win: 'waves',
+    respawn: 'revive',
+    respawnDelay: 0,
+    timeLimit: null,
+    systems: { cores: true, building: false, summon: false, ore: false, posts: false, tickets: false },
+    // the heroes: two per city on your side, no reinforcements (the waves are sent by stand.ts)
+    bots: { cap: 2, start: 2, pool: 2, firstWave: 9999, playerEvery: 9999, rivalEvery: 9999 },
+    teams: ['duo'],
+  },
 }
 
 /** Modes in the order the picker shows them. */
-export const MODE_ORDER: readonly ModeId[] = ['siege', 'conquest']
+export const MODE_ORDER: readonly ModeId[] = ['siege', 'conquest', 'stand']
 
 export const DEFAULT_MODE: ModeId = 'siege'
 
@@ -256,10 +272,22 @@ function dist(a: ElementId, b: ElementId): number {
 export function normalizeSetup(raw: unknown, player: ElementId): MatchSetup {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const mode = getMode(r.mode)
+  const map = normalizeMap(r.map)
+  // your side against the other (8.8 / 9.2): on a two-sided map, and in Last Stand, always 2 v 2 with the city beside yours
+  if (sidesLocked(mode.id, map)) {
+    const ally = sidePartner(player, mapDefById(map))
+    const army = mode.id === 'stand' ? 'standard' : normalizeArmy(r.army, 'duo')
+    return { mode: mode.id, teams: 'duo', ally, weather: normalizeWeather(r.weather), difficulty: normalizeDifficulty(r.difficulty), fighterClass: normalizeClass(r.fighterClass), army, map, bender: normalizeBender(r.bender) }
+  }
   const teams = mode.teams.includes(r.teams as TeamSetup) ? (r.teams as TeamSetup) : mode.teams[0]
   const near = neighbours(player)
   const ally = near.includes(r.ally as ElementId) ? (r.ally as ElementId) : near[0]
-  return { mode: mode.id, teams, ally, weather: normalizeWeather(r.weather), difficulty: normalizeDifficulty(r.difficulty), fighterClass: normalizeClass(r.fighterClass), army: normalizeArmy(r.army, teams), map: normalizeMap(r.map), bender: normalizeBender(r.bender) }
+  return { mode: mode.id, teams, ally, weather: normalizeWeather(r.weather), difficulty: normalizeDifficulty(r.difficulty), fighterClass: normalizeClass(r.fighterClass), army: normalizeArmy(r.army, teams), map, bender: normalizeBender(r.bender) }
+}
+
+/** Are the teams fixed as your side against the other? (a two-sided map, or Last Stand) */
+export function sidesLocked(mode: ModeId, map: string): boolean {
+  return mode === 'stand' || mapDefById(map).sides === true
 }
 
 /** Team number per bastion. Bastions with the same number are allies. The player's team is 0. */
@@ -295,6 +323,8 @@ export interface MatchView {
   fielded: Record<ElementId, number>
   /** Tickets per team (Conquest); empty in modes without tickets. */
   tickets: number[]
+  /** Last Stand (9.2): where the waves stand (stand.ts `standStatus`) and the objective line. */
+  stand?: { status: StandPhase; line: string }
 }
 
 /** Is a bastion out of the match: core broken, or troops spent with nobody left standing? */
@@ -325,6 +355,12 @@ export function modeStatus(mode: ModeDef, view: MatchView): MatchPhase {
       // Out of tickets loses (even if soldiers still stand); every enemy team out wins.
       if (teamOut(view, view.teams[view.player])) return 'lose'
       return enemiesOf(view).every((id) => teamOut(view, view.teams[id])) ? 'win' : 'play'
+    }
+    case 'waves': {
+      const st = view.stand?.status
+      // the Heartstone is your core: it breaking loses even before game.ts has counted it
+      if (st === 'lost' || !view.cores[view.player].alive) return 'lose'
+      return st === 'won' ? 'win' : 'play'
     }
   }
 }
@@ -360,6 +396,8 @@ export function objectiveLine(mode: ModeDef, view: MatchView): string {
       const best = Math.max(...foes.map((t) => view.tickets[t]))
       return `Hold the posts. ${mine} tickets to their ${best}.`
     }
+    case 'waves':
+      return view.stand?.line ?? 'Hold the Heartstone.'
   }
 }
 
@@ -371,6 +409,9 @@ export function canRespawn(mode: ModeDef, view: MatchView, faction: ElementId, d
       return view.cores[faction].alive
     case 'posts':
       return !teamOut(view, view.teams[faction])
+    case 'revive':
+      // downed heroes come back through game.ts (a teammate's revive, or the break between waves)
+      return false
   }
 }
 
@@ -393,6 +434,8 @@ export function canReinforce(mode: ModeDef, view: MatchView, faction: ElementId)
  */
 export function enemyBastion(faction: ElementId, view: MatchView): ElementId | null {
   const live = (id: ElementId) => id !== faction && hostile(view.teams, id, faction) && !bastionOut(view, id)
+  // Last Stand: the horde goes for the Heartstone (the player's city)
+  if (view.stand && hostile(view.teams, faction, view.player)) return live(view.player) ? view.player : null
   if (live(RIVAL[faction])) return RIVAL[faction]
   let best: ElementId | null = null
   let bestD = Infinity

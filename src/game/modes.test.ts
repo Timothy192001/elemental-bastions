@@ -31,7 +31,10 @@ import {
   normalizeArmy,
   scaledBots,
   sideCount,
+  sidesLocked,
 } from './modes.ts'
+import { endScreen } from './flow.ts'
+import { xpForMatch } from './account.ts'
 
 function assert(cond: unknown, msg?: string): asserts cond {
   if (!cond) throw new Error(msg || 'assertion failed')
@@ -264,6 +267,60 @@ const view = (player: ElementId, broken: ElementId[] = [], s: MatchSetup = setup
   assert(big.cap >= 24 && big.pool > siege.bots.pool && big.start > siege.bots.start)
   assert(big.rivalEvery < siege.bots.rivalEvery && big.rivalEvery >= 0.7)
   equal(scaledBots(MODES.conquest, 5).pool, MODES.conquest.bots.pool, 'Conquest troops stay unlimited')
+}
+
+// ---- Two-sided maps and Last Stand (8.8 / 9.2) ----
+{
+  // the Ruined Plain: always your side against the other, your ally the city beside yours
+  equal(sidesLocked('siege', 'ruined-plain'), true)
+  equal(sidesLocked('siege', 'bastions'), false)
+  equal(sidesLocked('stand', 'bastions'), true)
+  const pairs: Record<ElementId, ElementId> = { earth: 'fire', fire: 'earth', air: 'water', water: 'air' }
+  for (const id of ORDER) {
+    for (const teams of TEAM_ORDER) {
+      const s = normalizeSetup({ mode: 'conquest', teams, ally: 'water', map: 'ruined-plain' }, id)
+      equal(s.teams, 'duo', `${id} ${teams}: 2 v 2 on a two-sided map`)
+      equal(s.ally, pairs[id], `${id}: ally is the city on the same side`)
+      const t = teamsFor(s, id)
+      // the other side is one enemy team
+      for (const o of ORDER) equal(t[o] === 0, o === id || o === pairs[id], `${id}: ${o} on the right side`)
+    }
+  }
+  // the first map keeps every team setup
+  equal(normalizeSetup({ mode: 'siege', teams: 'ffa', map: 'bastions' }, 'earth').teams, 'ffa')
+
+  // Last Stand: 2 v 2, standard army, the horde goes for the Heartstone (the player's city)
+  const setup = normalizeSetup({ mode: 'stand', teams: 'ffa', army: 100, map: 'ruined-plain' }, 'air')
+  equal(setup.mode, 'stand')
+  equal(setup.teams, 'duo')
+  equal(setup.ally, 'water')
+  equal(setup.army, 'standard')
+  const mode = getMode('stand')
+  const view = freshView(mode, setup, 'air')
+  view.stand = { status: 'break', line: 'Hold the Heartstone. First wave in 12' }
+  equal(enemyBastion('earth', view), 'air', 'the horde marches on the Heartstone')
+  equal(enemyBastion('fire', view), 'air')
+  equal(modeStatus(mode, view), 'play')
+  equal(objectiveLine(mode, view), 'Hold the Heartstone. First wave in 12')
+  equal(canRespawn(mode, view, 'air', 99), false, 'heroes come back by revive, not by timer')
+  view.stand.status = 'won'
+  equal(modeStatus(mode, view), 'win')
+  view.stand.status = 'wave'
+  view.cores.air = { hp: 0, alive: false }
+  equal(modeStatus(mode, view), 'lose', 'the Heartstone broken')
+  view.cores.air = { hp: 100, alive: true }
+  view.stand.status = 'lost'
+  equal(modeStatus(mode, view), 'lose')
+  // no reinforcements for the heroes
+  equal(canReinforce(mode, freshView(mode, setup, 'air'), 'air'), false)
+
+  // end screen and experience
+  const rec = { mode: 'stand' as const, win: false, seconds: 300, kills: 20, deaths: 2, damage: 900, cores: 0, postsTaken: 0, ticketsLeft: 0, ticketsStart: 0, bastion: 'Galehorn', className: 'Samurai', waves: 4, revives: 3 }
+  const end = endScreen(rec, '')
+  equal(end.title, '4 waves held')
+  assert(end.rows.some((r) => r.label === 'Waves held' && r.value === '4 / 10'))
+  assert(end.rows.some((r) => r.label === 'Teammates revived' && r.value === '3'))
+  equal(xpForMatch({ won: false, kills: 20, seconds: 300, cores: 0, posts: 0, waves: 4 }), 40 + 4 * 30 + 20 * 2)
 }
 
 console.log('modes tests passed')

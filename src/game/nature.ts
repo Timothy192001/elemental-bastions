@@ -2,6 +2,8 @@
 // and noise over the painted base colours), Japanese black pines and autumn maples, wind-swept grass,
 // bushes and scattered rocks. Everything is instanced (a handful of draw calls) and placed with a
 // fixed seed, so the map looks the same every match. Phones get fewer plants.
+import { ruinAt } from './ruins.ts'
+import { currentMap } from './maps.ts'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -130,6 +132,8 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
     nDirt: { value: flat as THREE.Texture },
     nRock: { value: flat as THREE.Texture },
     uBump: { value: PHOTO.bump },
+    // a dry grassland map (MASTER_PLAN 8.8): bleached grass, few mud patches; 0 on the first map
+    uDry: { value: currentMap().ground?.dry ?? 0 },
   }
   // Load the photos; each swaps in when ready.
   const loader = new THREE.TextureLoader()
@@ -172,6 +176,7 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
         uniform sampler2D nRock;
         uniform float uBump;
         uniform float uWet;
+        uniform float uDry;
         float gPuddle;
         float gDirtW;
         float gRockW;
@@ -205,6 +210,14 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
           // rain (MASTER_PLAN 3.7): the dips turn to mud, standing puddles in the flattest low spots
           gWetW = max(gWetW, uWet * clamp(low * 1.4 + smoothstep(0.62, 0.8, patch2) * 0.8, 0.0, 1.0) * (1.0 - smoothstep(0.03, 0.09, slope)));
           gPuddle = uWet * smoothstep(0.72, 0.86, patch2 + low * 0.45) * (1.0 - smoothstep(0.012, 0.045, slope));
+          if (uDry > 0.0) {
+            // sun-bleached grass, the soil pale and dusty, mud only in the deepest dips
+            float gl = dot(g, vec3(0.3, 0.59, 0.11));
+            g = mix(g, gl * vec3(1.42, 1.18, 0.66) + vec3(0.03, 0.02, 0.0), uDry * 0.7);
+            d = mix(d, d * vec3(1.18, 1.1, 0.98), uDry * 0.6);
+            gWetW *= 1.0 - uDry * 0.9;
+            gDirtW *= 1.0 - uDry * 0.3;
+          }
           vec3 mud = d * vec3(0.52, 0.44, 0.36);
           vec3 detail = mix(mix(mix(g, d, gDirtW), mud, gWetW), r, gRockW);
           // big, slow changes across the field (tens of metres), so it never reads as one even
@@ -310,6 +323,7 @@ export function useScannedRock(mesh: THREE.InstancedMesh, file: string, tall = 1
 // ---------------- placement ----------------
 
 function blocked(x: number, z: number, pad: number): boolean {
+  if (ruinAt(x, z, pad * 0.5 + 1)) return true
   for (const id of ORDER) {
     const p = BASE_POS[id]
     if (Math.hypot(x - p.x, z - p.z) < TERRAIN.plateauRadius + pad) return true
@@ -457,8 +471,10 @@ export function buildNature(scene: THREE.Scene): Nature {
       placed++
     }
   }
-  tryTree('pine', COUNT.pines)
-  tryTree('maple', COUNT.maples)
+  // a map can have fewer trees (an open plain, MASTER_PLAN 8.8)
+  const treeK = currentMap().plants?.trees ?? 1
+  tryTree('pine', Math.round(COUNT.pines * treeK))
+  tryTree('maple', Math.round(COUNT.maples * treeK))
   // Flowering cherries just outside each base (MASTER_PLAN 3.3): behind and to the sides, away from
   // the field so they never stand in the way of a gate. Petals blow from them (see `petals` below).
   // (own random stream, so adding them leaves every other plant where it was)
@@ -696,6 +712,9 @@ export function buildNature(scene: THREE.Scene): Nature {
   const grassMs: { m: THREE.Matrix4; c: THREE.Color }[] = []
   const gold = new THREE.Color(0xc9a24e)
   const green = new THREE.Color(0x6f8a3a)
+  const dryK = currentMap().ground?.dry ?? 0
+  const grassTall = 1 - dryK * 0.45
+  const straw = new THREE.Color(0xe0c98a)
   for (let tries = 0; tries < COUNT.grass * 4 && grassMs.length < COUNT.grass; tries++) {
     const x = (rand() * 2 - 1) * (FIELD_LIMIT + 8)
     const z = (rand() * 2 - 1) * (FIELD_LIMIT + 8)
@@ -705,8 +724,12 @@ export function buildNature(scene: THREE.Scene): Nature {
     if (meadow < -0.15 + rand() * 0.3) continue
     const s = 0.6 + rand() * 0.9
     q.setFromAxisAngle(up, rand() * Math.PI)
-    const m = new THREE.Matrix4().compose(new THREE.Vector3(x, heightAt(x, z) - 0.05, z), q, new THREE.Vector3(s * 1.3, s * (0.8 + rand() * 0.7), s * 1.3))
-    grassMs.push({ m, c: green.clone().lerp(gold, Math.min(1, Math.max(0, 0.5 + meadow * 0.8 + (rand() - 0.5) * 0.3))) })
+    const m = new THREE.Matrix4().compose(new THREE.Vector3(x, heightAt(x, z) - 0.05, z), q, new THREE.Vector3(s * 1.3, s * (0.8 + rand() * 0.7) * grassTall, s * 1.3))
+    const c = green.clone().lerp(gold, Math.min(1, Math.max(0, 0.5 + meadow * 0.8 + (rand() - 0.5) * 0.3)))
+    // a dry map (MapDef.ground.dry): thinner, shorter, paler straw tufts
+    if (dryK > 0 && tries % 5 < 2) continue
+    if (dryK > 0) c.lerp(straw, dryK * 0.6)
+    grassMs.push({ m, c })
   }
   const grassMesh = new THREE.InstancedMesh(grassGeo, grassMat, grassMs.length)
   grassMs.forEach((p, i) => {

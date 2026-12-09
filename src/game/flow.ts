@@ -43,6 +43,9 @@ export interface MatchRecord {
   ticketsStart: number
   bastion: string
   className: string
+  /** Last Stand (9.2): waves held and downed teammates the player brought back. */
+  waves?: number
+  revives?: number
 }
 
 export interface StatRow {
@@ -75,6 +78,22 @@ export function endScreen(r: MatchRecord, winLine: string): EndScreen {
     { label: 'Times fallen', value: whole(r.deaths) },
     { label: 'Class', value: r.className },
   ]
+  if (r.mode === 'stand') {
+    const held = whole(r.waves ?? 0)
+    return {
+      kicker: r.win ? 'Every wave held' : 'The Heartstone breaks',
+      title: r.win ? r.bastion : `${held} wave${held === '1' ? '' : 's'} held`,
+      body: r.win
+        ? `Ten waves broke on the walls of ${r.bastion}. The Heartstone still glows.`
+        : `${r.bastion} held through ${held} of ten waves before the line gave way.`,
+      rows: [
+        { label: 'Waves held', value: `${held} / 10` },
+        ...common,
+        { label: 'Teammates revived', value: whole(r.revives ?? 0) },
+        ...tail,
+      ],
+    }
+  }
   if (r.mode === 'conquest') {
     return {
       kicker: r.win ? 'The posts are yours' : 'Out of tickets',
