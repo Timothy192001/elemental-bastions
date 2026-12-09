@@ -1,0 +1,158 @@
+// Pure controller rules (Xbox / PlayStation / any "standard" gamepad): the button map, stick dead
+// zones and look curve, button edges, and menu navigation by direction. No DOM, no browser APIs,
+// so it is tested in gamepad.test.ts. input.ts reads the real pads and applies these.
+
+/** Standard gamepad button indices (W3C "standard" mapping: Xbox names, PlayStation in brackets). */
+export const BUTTON = {
+  a: 0, // A (Cross)
+  b: 1, // B (Circle)
+  x: 2, // X (Square)
+  y: 3, // Y (Triangle)
+  lb: 4, // LB (L1)
+  rb: 5, // RB (R1)
+  lt: 6, // LT (L2)
+  rt: 7, // RT (R2)
+  back: 8, // View / Back (Share / Create)
+  start: 9, // Menu / Start (Options)
+  l3: 10, // left stick click
+  r3: 11, // right stick click
+  up: 12,
+  down: 13,
+  left: 14,
+  right: 15,
+} as const
+
+export type PadAction = 'jump' | 'dodge' | 'strike' | 'element' | 'block' | 'swap' | 'summon' | 'build' | 'wall' | 'tower' | 'pause' | 'sprint'
+
+/** Which buttons do what in a match. Several buttons can share an action. */
+export const PAD_MAP: Record<PadAction, readonly number[]> = {
+  jump: [BUTTON.a],
+  dodge: [BUTTON.b],
+  strike: [BUTTON.x, BUTTON.rt],
+  element: [BUTTON.y, BUTTON.rb],
+  block: [BUTTON.lt],
+  swap: [BUTTON.lb],
+  summon: [BUTTON.up],
+  build: [BUTTON.down],
+  wall: [BUTTON.left],
+  tower: [BUTTON.right],
+  pause: [BUTTON.start],
+  sprint: [BUTTON.l3],
+}
+
+/** Plain-words controller help for the how-to-play card and README. */
+export const PAD_HELP: readonly string[] = [
+  'Left stick runs (push it all the way, or click it, to sprint). Right stick looks.',
+  'A jumps (hold in the air to fly). B dodges (hold to roll). X or RT strikes (hold to charge a bend).',
+  'Y or RB is your element (hold Y for the flamethrower). LB swaps Art and signature move. LT blocks (tap just before a hit to parry).',
+  'D-pad up summons, down builds (left wall, right tower, then X places). Menu button pauses.',
+  'In menus: the D-pad or left stick moves, A presses, B goes back.',
+]
+
+export const PAD = {
+  /** Sticks: radial dead zone (worn sticks rest at up to ~0.12 off centre). */
+  dead: 0.15,
+  /** Right-stick response: small pushes aim finely, a full push turns fast. */
+  curve: 1.7,
+  /** Full right stick = this many "mouse pixels" a second (the game turns 0.0026 rad a pixel: about 3 rad/s). */
+  lookYaw: 1150,
+  lookPitch: 620,
+  /** Left stick past this sprints (like the phone stick). */
+  sprintAt: 0.92,
+  /** A clicked-stick sprint lasts until the stick is nearly let go. */
+  sprintKeep: 0.3,
+  /** Triggers count as pressed past this. */
+  trigger: 0.35,
+  /** Menu moves: stick must pass this; first repeat after `repeatFirst`, then every `repeat` s. */
+  navAt: 0.55,
+  repeatFirst: 0.35,
+  repeat: 0.14,
+  /** Longest frame step used for look speed (a stalled tab must not spin the camera). */
+  maxDt: 0.05,
+}
+
+/** Radial dead zone with the rest rescaled, so movement starts smoothly from 0 just past the edge. */
+export function deadzone(x: number, y: number, dead = PAD.dead): [number, number] {
+  const m = Math.hypot(x, y)
+  if (m <= dead) return [0, 0]
+  const k = Math.min(1, (m - dead) / (1 - dead)) / m
+  return [x * k, y * k]
+}
+
+/** Look curve on one axis (keeps the sign). */
+export function lookCurve(v: number, curve = PAD.curve): number {
+  return Math.sign(v) * Math.pow(Math.abs(v), curve)
+}
+
+/** Is a button down (triggers are analogue: past the threshold). */
+export function isDown(b: { pressed: boolean; value: number } | undefined, index: number): boolean {
+  if (!b) return false
+  if (index === BUTTON.lt || index === BUTTON.rt) return b.pressed || b.value > PAD.trigger
+  return b.pressed
+}
+
+/** Is any button of an action down. */
+export function actionDown(down: readonly boolean[], action: PadAction): boolean {
+  for (const i of PAD_MAP[action]) if (down[i]) return true
+  return false
+}
+
+/** Did any button of an action go down this frame. */
+export function actionPressed(down: readonly boolean[], prev: readonly boolean[], action: PadAction): boolean {
+  for (const i of PAD_MAP[action]) if (down[i] && !prev[i]) return true
+  return false
+}
+
+export type NavDir = 'up' | 'down' | 'left' | 'right'
+
+/** Menu direction from the D-pad or the left stick (screen y grows downward). */
+export function navDir(down: readonly boolean[], x: number, y: number): NavDir | null {
+  if (down[BUTTON.up]) return 'up'
+  if (down[BUTTON.down]) return 'down'
+  if (down[BUTTON.left]) return 'left'
+  if (down[BUTTON.right]) return 'right'
+  if (Math.hypot(x, y) < PAD.navAt) return null
+  if (Math.abs(x) > Math.abs(y)) return x > 0 ? 'right' : 'left'
+  return y > 0 ? 'down' : 'up'
+}
+
+/** Held-direction repeat: returns whether to move now and the next timer. */
+export function navRepeat(dir: NavDir | null, last: NavDir | null, timer: number, dt: number): { move: boolean; timer: number } {
+  if (!dir) return { move: false, timer: 0 }
+  if (dir !== last) return { move: true, timer: PAD.repeatFirst }
+  const t = timer - dt
+  if (t <= 0) return { move: true, timer: PAD.repeat }
+  return { move: false, timer: t }
+}
+
+export interface NavRect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+/**
+ * The next control in a direction: the nearest one whose centre lies that way, preferring ones in
+ * line (sideways distance counts double). -1 when nothing lies that way.
+ */
+export function navPick(from: NavRect, items: readonly NavRect[], dir: NavDir): number {
+  const fx = from.x + from.w / 2
+  const fy = from.y + from.h / 2
+  let best = -1
+  let bestScore = Infinity
+  for (let i = 0; i < items.length; i++) {
+    const r = items[i]
+    const dx = r.x + r.w / 2 - fx
+    const dy = r.y + r.h / 2 - fy
+    const along = dir === 'right' ? dx : dir === 'left' ? -dx : dir === 'down' ? dy : -dy
+    const side = dir === 'left' || dir === 'right' ? Math.abs(dy) : Math.abs(dx)
+    if (along <= 1) continue
+    const score = along + side * 2
+    if (score < bestScore) {
+      bestScore = score
+      best = i
+    }
+  }
+  return best
+}

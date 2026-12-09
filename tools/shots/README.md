@@ -31,6 +31,7 @@ node sky.cjs before gold high
 - `earth.cjs <label> [moves]`: the same for MASTER_PLAN 6.3 (`combo,rock,boulder,wall,drop,hit,impact`; `DEBUG=1` logs `earthInfo()`).
 - `water.cjs <label> [moves]`: the same for MASTER_PLAN 6.2, the Water combo, bends and hits
   (`combo,blast,jet,tidal,spear,hit,impact`). `DEBUG=1` logs `waterInfo()` per picture.
+- `pad.cjs <label>`: MASTER_PLAN 7.2 pictures of the controller highlight (main menu, match setup, pause menu), driven by the fake controller hook.
 - `game.cjs <label>` (`PORT` as above): smoke test plus a busy-fight timing (`simMsPer10s`; normal spread is about
   120-170, so run twice if one run looks high) and an error list.
 

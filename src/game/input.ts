@@ -1,3 +1,8 @@
+import { BUTTON, PAD, actionDown, actionPressed, deadzone, isDown, lookCurve, navDir, navPick, navRepeat, type NavDir } from './gamepad.ts'
+
+/** What the controller drives right now: the fight, build placement, or menus and dialogs. */
+export type PadMode = 'play' | 'build' | 'menu'
+
 export class Input {
   forward = 0
   strafe = 0
@@ -33,6 +38,21 @@ export class Input {
   clientY = 0
   primaryEdge = false
   pointerLocked = false
+  /** A controller is plugged in (or was last used); the game shows controller hints. */
+  padConnected = false
+  /** The controller was the last thing used (hints follow it). */
+  padActive = false
+  /** Test hook: a fake controller state ({ axes, buttons }) used instead of the real pads. */
+  padScript: { axes: number[]; buttons: boolean[] } | null = null
+  private padPrev: boolean[] = []
+  private padIndex = -1
+  private padSprint = false
+  private padMove = { x: 0, y: 0 }
+  private padHeld = { attack: false, block: false, ability: false, jump: false, dodge: false }
+  private padT = 0
+  private navLast: NavDir | null = null
+  private navTimer = 0
+  private padFocus: HTMLElement | null = null
   /** Set by the in-page test hook. Overrides the stick and keys while it is set. */
   script: { forward: number; strafe: number; attack: boolean; block?: boolean; jump?: boolean; dodge?: boolean; ability?: boolean } | null = null
 
@@ -49,7 +69,16 @@ export class Input {
   constructor(
     private canvas: HTMLCanvasElement,
     private shouldLock: () => boolean = () => false,
+    private padMode: () => PadMode = () => 'play',
   ) {
+    window.addEventListener('gamepadconnected', (e) => {
+      this.padConnected = true
+      this.padIndex = (e as GamepadEvent).gamepad.index
+    })
+    window.addEventListener('gamepaddisconnected', () => {
+      this.padConnected = this.readPad() !== null
+      if (!this.padConnected) this.padActive = false
+    })
     window.addEventListener('keydown', this.onKeyDown)
     window.addEventListener('keyup', this.onKeyUp)
     window.addEventListener('blur', this.onBlur)
@@ -140,8 +169,9 @@ export class Input {
 
   /** Sample axes once per frame and clear one-shot edges after the caller reads them. */
   sample(): void {
-    let f = 0
-    let s = 0
+    this.pollPad()
+    let f = -this.padMove.y
+    let s = this.padMove.x
     if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) f += 1
     if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) f -= 1
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) s += 1
@@ -155,12 +185,13 @@ export class Input {
     }
     this.forward = f
     this.strafe = s
-    this.sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || mag > 0.92
-    this.attack = this.attackHold || this.keys.has('KeyJ')
-    this.block = this.blockHold || this.keys.has('KeyK')
-    this.ability = this.abilityHold || this.keys.has('KeyE')
-    this.jumpHeld = this.jumpHold || this.keys.has('Space')
-    this.dodgeHeld = this.dodgeHold || this.keys.has('KeyC')
+    this.sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || mag > PAD.sprintAt || this.padSprint
+    const pad = this.padHeld
+    this.attack = this.attackHold || this.keys.has('KeyJ') || pad.attack
+    this.block = this.blockHold || this.keys.has('KeyK') || pad.block
+    this.ability = this.abilityHold || this.keys.has('KeyE') || pad.ability
+    this.jumpHeld = this.jumpHold || this.keys.has('Space') || pad.jump
+    this.dodgeHeld = this.dodgeHold || this.keys.has('KeyC') || pad.dodge
     this.pointerLocked = document.pointerLockElement === this.canvas
     if (this.script) {
       this.forward = this.script.forward
@@ -195,8 +226,171 @@ export class Input {
     return out
   }
 
+  /** Shake the controller (from GameFeel.buzz). `strong` 0..1. */
+  rumble(ms: number, strong: number): void {
+    const gp = this.readPad() as (Gamepad & { vibrationActuator?: { playEffect?: (t: string, p: object) => Promise<unknown> } }) | null
+    const act = gp?.vibrationActuator
+    if (!act?.playEffect) return
+    act.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: Math.min(1, strong + 0.3) }).catch(() => {})
+  }
+
+  private readPad(): { axes: readonly number[]; buttons: readonly { pressed: boolean; value: number }[] } | null {
+    if (this.padScript) {
+      return { axes: this.padScript.axes, buttons: this.padScript.buttons.map((p) => ({ pressed: p, value: p ? 1 : 0 })) }
+    }
+    if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return null
+    const pads = navigator.getGamepads()
+    const mine = this.padIndex >= 0 ? pads[this.padIndex] : null
+    if (mine?.connected) return mine
+    for (const gp of pads) {
+      if (gp?.connected && gp.mapping === 'standard') {
+        this.padIndex = gp.index
+        return gp
+      }
+    }
+    return null
+  }
+
+  // Read the controller once a frame: stick and held buttons feed sample(); presses set the same
+  // one-shot edges as keys and touch buttons; in menus it moves focus and presses buttons instead.
+  private pollPad(): void {
+    const now = typeof performance !== 'undefined' ? performance.now() : 0
+    const dt = this.padT ? Math.min(PAD.maxDt, (now - this.padT) / 1000) : 0
+    this.padT = now
+    const gp = this.readPad()
+    const held = this.padHeld
+    held.attack = held.block = held.ability = held.jump = held.dodge = false
+    this.padMove.x = 0
+    this.padMove.y = 0
+    if (!gp) {
+      this.padPrev.length = 0
+      this.padSprint = false
+      return
+    }
+    this.padConnected = true
+    const down: boolean[] = []
+    for (let i = 0; i < Math.max(17, gp.buttons.length); i++) down[i] = isDown(gp.buttons[i], i)
+    const prev = this.padPrev
+    const [lx, ly] = deadzone(gp.axes[0] ?? 0, gp.axes[1] ?? 0)
+    const [rx, ry] = deadzone(gp.axes[2] ?? 0, gp.axes[3] ?? 0)
+    if (lx || ly || rx || ry || down.some((d, i) => d && !prev[i])) this.padActive = true
+    const mode = this.padMode()
+    if (mode === 'menu') {
+      this.padSprint = false
+      this.padMenu(down, prev, lx, ly, dt)
+    } else {
+      this.navLast = null
+      if (this.padFocus) this.setFocus(null)
+      this.padMove.x = lx
+      this.padMove.y = ly
+      if (actionPressed(down, prev, 'sprint')) this.padSprint = true
+      if (Math.hypot(lx, ly) < PAD.sprintKeep) this.padSprint = false
+      this.lookDx += lookCurve(rx) * PAD.lookYaw * dt
+      this.lookDy += lookCurve(ry) * PAD.lookPitch * dt
+      const building = mode === 'build'
+      // while building, the strike buttons place instead of striking (like a click)
+      if (building) {
+        if (actionPressed(down, prev, 'strike')) this.placeEdge = true
+      } else held.attack = actionDown(down, 'strike')
+      held.block = actionDown(down, 'block')
+      held.ability = actionDown(down, 'element')
+      held.jump = actionDown(down, 'jump')
+      held.dodge = actionDown(down, 'dodge')
+      if (actionPressed(down, prev, 'jump')) this.jumpEdge = true
+      if (actionPressed(down, prev, 'dodge')) this.dodgeEdge = true
+      if (actionPressed(down, prev, 'element')) this.abilityEdge = true
+      if (actionPressed(down, prev, 'swap')) this.swapEdge = true
+      if (actionPressed(down, prev, 'summon')) this.summonEdge = true
+      if (actionPressed(down, prev, 'build')) this.buildEdge = true
+      if (actionPressed(down, prev, 'wall')) this.chooseArm('wall')
+      if (actionPressed(down, prev, 'tower')) this.chooseArm('tower')
+      if (actionPressed(down, prev, 'pause')) this.sendKey('KeyP', 'p')
+    }
+    this.padPrev = down
+  }
+
+  // Menus and dialogs: D-pad / left stick moves between buttons, A presses, B is Escape, Menu is P.
+  private padMenu(down: boolean[], prev: boolean[], lx: number, ly: number, dt: number): void {
+    const items = this.focusables()
+    if (this.padFocus && !items.includes(this.padFocus)) this.setFocus(null)
+    const dir = navDir(down, lx, ly)
+    const rep = navRepeat(dir, this.navLast, this.navTimer, dt)
+    this.navLast = dir
+    this.navTimer = rep.timer
+    if (rep.move && dir) {
+      const cur = this.padFocus ?? (items.includes(document.activeElement as HTMLElement) ? (document.activeElement as HTMLElement) : null)
+      if (!cur) this.setFocus(items[0] ?? null)
+      else if (!this.adjust(cur, dir)) {
+        const rects = items.map((el) => {
+          const r = el.getBoundingClientRect()
+          return { x: r.x, y: r.y, w: r.width, h: r.height }
+        })
+        const c = cur.getBoundingClientRect()
+        const next = navPick({ x: c.x, y: c.y, w: c.width, h: c.height }, rects, dir)
+        this.setFocus(next >= 0 ? items[next] : cur)
+      }
+    }
+    const press = (b: number) => down[b] && !prev[b]
+    if (press(BUTTON.a)) {
+      const el = this.padFocus ?? items[0]
+      if (el) {
+        this.setFocus(el)
+        el.click()
+      }
+    }
+    if (press(BUTTON.b)) this.sendKey('Escape', 'Escape', document)
+    if (press(BUTTON.start)) this.sendKey('KeyP', 'p')
+  }
+
+  // Left / right on a slider or a list changes its value instead of moving focus.
+  private adjust(el: HTMLElement, dir: NavDir): boolean {
+    if (dir !== 'left' && dir !== 'right') return false
+    if (el instanceof HTMLInputElement && el.type === 'range') {
+      if (dir === 'right') el.stepUp()
+      else el.stepDown()
+    } else if (el instanceof HTMLSelectElement) {
+      const n = el.selectedIndex + (dir === 'right' ? 1 : -1)
+      if (n < 0 || n >= el.options.length) return true
+      el.selectedIndex = n
+    } else return false
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+    el.dispatchEvent(new Event('change', { bubbles: true }))
+    return true
+  }
+
+  // What the controller can reach: the controls of the top open dialog, else the visible page
+  // controls outside the touch pad.
+  private focusables(): HTMLElement[] {
+    const dialogs = [...document.querySelectorAll<HTMLElement>('[aria-modal="true"]')].filter((d) => d.getClientRects().length > 0)
+    const scope: ParentNode = dialogs[dialogs.length - 1] ?? document
+    const all = scope.querySelectorAll<HTMLElement>('button, a[href], input, select, [tabindex]:not([tabindex="-1"])')
+    const out: HTMLElement[] = []
+    for (const el of all) {
+      if ((el as HTMLButtonElement).disabled || el.closest('#touch, #pad, [hidden], [inert]')) continue
+      const r = el.getBoundingClientRect()
+      if (r.width < 2 || r.height < 2 || r.bottom < 0 || r.top > innerHeight || getComputedStyle(el).visibility === 'hidden') continue
+      out.push(el)
+    }
+    return out
+  }
+
+  private setFocus(el: HTMLElement | null): void {
+    this.padFocus?.classList.remove('ebg-focus')
+    this.padFocus = el
+    if (!el) return
+    el.classList.add('ebg-focus')
+    el.focus({ preventScroll: true })
+    el.scrollIntoView({ block: 'nearest' })
+  }
+
+  private sendKey(code: string, key: string, target: EventTarget = window): void {
+    target.dispatchEvent(new KeyboardEvent('keydown', { code, key, bubbles: true, cancelable: true }))
+    target.dispatchEvent(new KeyboardEvent('keyup', { code, key, bubbles: true, cancelable: true }))
+  }
+
   private onKeyDown = (e: KeyboardEvent): void => {
     if (e.repeat) return
+    if (e.isTrusted) this.padActive = false
     this.keys.add(e.code)
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
       e.preventDefault()
@@ -231,6 +425,7 @@ export class Input {
   }
 
   private onMouseDown = (e: MouseEvent): void => {
+    this.padActive = false
     if (e.button === 2) {
       e.preventDefault()
       this.abilityEdge = true

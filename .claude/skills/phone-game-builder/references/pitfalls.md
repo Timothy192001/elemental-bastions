@@ -27,6 +27,8 @@ Grouped by area. Each line: symptom → cause → fix.
 - Radar mirrored left / right → a drafted projection used the other convention. → One shared convention; test "ahead is up, right is right".
 - WASD dead after closing settings → the panel's capture-phase keydown listener was never removed. → Remove it in close; make it a regression check.
 - Held buttons stuck on → no `touchcancel` / `blur` handling. → Clear held flags on all three.
+- With a controller on a computer, the build ghost followed the mouse pointer → anything aimed by the mouse needs a controller fallback (in front of the player) while the controller is the last device used.
+- A menu highlight stayed on screen after a dialog closed → clear the controller focus whenever the game leaves menu mode.
 - Look-at-camera torso turn whipped left and right when running toward the camera (±180°) → fade the look out from about 60° to 100° off the body's front.
 
 ## 3. Rendering and three.js
@@ -73,6 +75,8 @@ Grouped by area. Each line: symptom → cause → fix.
 ## 8. Testing in the cloud
 
 - Script "did nothing" → `advanceSim` before the intro / countdown finished; pump frames after `skipIntro`.
+- A fake button press "did nothing" with the sim frozen → the page's own frame loop read the press and dropped the edge before the test stepped the sim. → Set the fake input and step in the same `evaluate` call.
+- Menu tests crawl (about 1 s per rendered frame) → add a hook that reads input once without rendering (`padSample()`).
 - `ERR_CONNECTION_REFUSED` → the dev server died between runs; restart and wait for it.
 - Tool call timed out → split picture runs by subject, background long runs, poll the log.
 - Frame rate unmeasurable (software rendering ~1.3 s / frame) → report sim ms per 10 s and leave fps for the phone.

@@ -1,3 +1,4 @@
+import { PAD_HELP } from './gamepad.ts'
 type TutorialOptions = {
   touch: boolean
   art: string
@@ -212,6 +213,11 @@ export function showTutorial(opts: {
       'Keyboard:',
       `WASD/arrows move; mouse looks (click the field first); Shift sprints; Space jumps (twice to double jump; hold it in the air to bend-fly); C dodges; J or click strikes; hold K to block (press it just before a hit to parry); E uses ${opts.art}; R swaps E to your signature move (hold E for the flamethrower); Q summons; B builds; 1 wall; 2 tower; F places.`,
     )
+  }
+
+  // a controller is plugged in (Xbox / PlayStation names: A = Cross, B = Circle, X = Square, Y = Triangle)
+  if (typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function' && [...navigator.getGamepads()].some((g) => g?.connected)) {
+    addLine('Controller:', PAD_HELP.join(' '))
   }
 
   addLine('Combo:', 'Keep striking for a four-hit combo. Each element ends it its own way: Earth slams the ground, Fire spins, Air launches you up, Water sweeps wide.')

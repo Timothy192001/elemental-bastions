@@ -60,6 +60,15 @@ Desktop
 - B builds. 1 is a wall (25), 2 is a tower (50). Click the ground or press F to place
 - Scroll the wheel to step the camera in or out
 
+Controller (Xbox, PlayStation or any standard pad; plug it in or pair it, then press a button)
+
+- Left stick runs (push it all the way, or click it, to sprint). Right stick looks
+- A jumps (hold in the air to fly). B dodges (hold to roll). X or RT strikes (hold to charge a bend)
+- Y or RB is your element (hold Y for the flamethrower). LB swaps your Art and signature move. LT blocks (tap it just before a hit to parry)
+- D-pad up summons, D-pad down builds (left wall, right tower, then X places it in front of you). The Menu / Options button pauses
+- In menus the D-pad or left stick moves between buttons, A presses, B goes back. The controller rumbles on big hits (turn it off with Vibration in Settings)
+- PlayStation names: A = Cross, B = Circle, X = Square, Y = Triangle, LB / RB = L1 / R1, LT / RT = L2 / R2
+
 Phone
 
 - The left stick runs. Drag the right side of the screen to look. The stick appears under your thumb

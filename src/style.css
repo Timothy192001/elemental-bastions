@@ -783,3 +783,10 @@ body.ebf-paused :is(.ebs-settings-button, .ebt-help) { display: none !important;
 @media (max-width: 1100px) and (pointer: fine) {
   #hint { bottom: calc(max(16px, env(safe-area-inset-bottom)) + 190px * var(--eb-hud, 1)); max-width: min(560px, 92vw); }
 }
+
+/* Controller focus (input.ts menu navigation, ebg- = gamepad) */
+.ebg-focus {
+  outline: 3px solid #f3d27a !important;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 6px rgba(243, 210, 122, 0.25) !important;
+}

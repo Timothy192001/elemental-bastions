@@ -721,7 +721,13 @@ export class Game {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
     this.camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.12, 700)
     this.feel = new GameFeel(this.camera)
-    this.input = new Input(canvas, () => this.phase === 'play' && !this.buildMode)
+    this.input = new Input(
+      canvas,
+      () => this.phase === 'play' && !this.buildMode,
+      // what a controller drives: menus and dialogs, build placement, or the fight
+      () => (this.phase !== 'play' || this.paused || this.overlayOpen() ? 'menu' : this.buildMode ? 'build' : 'play'),
+    )
+    this.feel.rumble = (ms, strong) => this.input.rumble(ms, strong)
     const accents = {} as Record<ElementId, string>
     for (const id of ORDER) accents[id] = hexCss(ELEMENTS[id].accent)
     this.combat = new CombatText(
@@ -1373,7 +1379,9 @@ export class Game {
     }
     const touch = this.coarse()
     this.hint(
-      touch
+      this.input.padConnected
+        ? 'Left stick runs, right stick looks. X strikes, A jumps, B dodges, LT blocks, Y is your element, LB swaps. D-pad: summon, build.'
+        : touch
         ? 'Stick to run. Drag the right side to look. Strike, the element button, summon, and build.'
         : 'WASD runs. Mouse looks. Click strikes. E or right-click is your element. Q summons. B builds.',
     )
@@ -4702,7 +4710,8 @@ export class Game {
   private placePoint(): { x: number; z: number } | null {
     const player = this.player()
     if (!player) return null
-    if (!this.coarse() && !this.input.pointerLocked) {
+    // the mouse aims the ghost; on touch or with a controller it sits in front of the captain
+    if (!this.coarse() && !this.input.pointerLocked && !this.input.padActive) {
       const rect = this.canvas.getBoundingClientRect()
       this.ndc.set(
         ((this.input.clientX - rect.left) / rect.width) * 2 - 1,
@@ -5976,7 +5985,7 @@ export class Game {
       btn.classList.toggle('armed', this.buildMode && btn.dataset.arm === this.input.arm)
     })
     const fine = !this.coarse()
-    this.lookmsg.hidden = !(this.phase === 'play' && fine && !this.input.pointerLocked && !this.buildMode)
+    this.lookmsg.hidden = !(this.phase === 'play' && fine && !this.input.pointerLocked && !this.buildMode && !this.input.padActive)
   }
 
   private objectiveText(): string {
@@ -6413,6 +6422,20 @@ export class Game {
         /** Footprints / drag marks laid since the match began (MASTER_PLAN 3.4). */
         groundMarks() {
           return self.marks.laid
+        },
+        /** Test hook: drive a fake controller ({ axes: [lx, ly, rx, ry], buttons: [17 booleans] }); null hands back to the real pads. */
+        pad(state: { axes: number[]; buttons: boolean[] } | null) {
+          self.input.padScript = state
+        },
+        padInfo() {
+          const f = document.querySelector('.ebg-focus') as HTMLElement | null
+          const label = f ? (f.dataset.faction || f.id || f.textContent || '').toString().trim().slice(0, 40) : null
+          const pl = self.player()
+          return { connected: self.input.padConnected, active: self.input.padActive, focus: label, paused: self.paused, phase: self.phase, build: self.buildMode, arm: self.input.arm, swinging: pl ? pl.swing >= 0 : false }
+        },
+        /** Test hook: read the controller once without drawing a frame (menus act at once; in a match use advanceSim). */
+        padSample() {
+          self.input.sample()
         },
         nearestFoe() {
           const p = self.player()

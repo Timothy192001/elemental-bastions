@@ -77,11 +77,20 @@ export class GameFeel {
     return this.hitStopRemaining > 0 ? HIT_STOP_TIME_SCALE : 1
   }
 
+  /** Controller rumble (set by game.ts to the Input's `rumble`): length in ms, strength 0..1. */
+  public rumble: ((ms: number, strong: number) => void) | null = null
+
   public buzz(pattern: number | number[]): void {
     if (!this.vibrationEnabled) return
-    if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
     if (now - this.lastBuzzMs < BUZZ_MIN_INTERVAL_MS) return
+    if (this.rumble) {
+      const parts = Array.isArray(pattern) ? pattern : [pattern]
+      const ms = parts.reduce((a, b) => a + b, 0)
+      this.rumble(ms, Math.min(1, 0.35 + ms / 120))
+      this.lastBuzzMs = now
+    }
+    if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return
     try {
       const ok = navigator.vibrate(pattern)
       if (ok !== false) this.lastBuzzMs = now

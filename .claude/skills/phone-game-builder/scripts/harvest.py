@@ -27,7 +27,7 @@ PARTS = {
                    '(blinks, eyes, expressions), hand poses, foot planting on slopes, levels of detail, the close-up viewer.'),
     'movement': (['move.ts', 'rig.ts', 'guard.ts', 'combo.ts', 'camera.ts', 'feel.ts', 'input.ts'], [],
                  'Jump / double jump / roll / air dash with weight, block and timed parry, 4-hit combos, third-person camera '
-                 'feel (lag, sprint zoom, foe framing, hill clearance), screen shake and hit-stop, keyboard + mouse + phone stick / look pad.'),
+                 'feel (lag, sprint zoom, foe framing, hill clearance), screen shake and hit-stop, keyboard + mouse + phone stick / look pad + Xbox / PlayStation controller (menus, rumble).'),
     'world': (['terrain.ts', 'nature.ts', 'sky.ts', 'atmosphere.ts', 'wind.ts', 'surfaces.ts', 'ripples.ts', 'weather.ts',
                'weather-fx.ts', 'post.ts', 'perf.ts', 'ground-marks.ts', 'tracks.ts'],
               ['public/textures', 'public/models/nature'],
