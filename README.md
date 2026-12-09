@@ -49,7 +49,7 @@ Desktop
   Soldiers on every side bend too, weaker and less often.
 - Hold K to block (most of a hit from the front is soaked; you move slower). Press K just before a hit lands to parry: no damage, the attacker staggers, and your next strike comes sooner
 - C to dodge: a roll on the ground (you cannot be hit early in it), a short dash in the air. With no direction held you roll backwards.
-- E, or the right mouse button, uses your element: Earth raises a short wall (Bulwark), Fire bursts and burns (Cinder Burst), Air shoves (Gale), Water slows (Undertow). A ring (or for Gale a cone) glows on the ground for a moment first: when a foe uses theirs, step out of it or block
+- E, or the right mouse button, uses your element: Earth raises a short wall (Bulwark), Fire bursts and burns (Cinder Burst), Air shoves (Gale), Water slows (Undertow). A ring (or for Gale a cone) glows on the ground for a moment first, so foes can step out of it or block
 - Q summons a soldier (35 ore)
 - B builds. 1 is a wall (25), 2 is a tower (50). Click the ground or press F to place
 - Scroll the wheel to step the camera in or out
