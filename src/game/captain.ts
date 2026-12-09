@@ -3181,7 +3181,10 @@ function buildCrowd(meshes: { mesh: THREE.SkinnedMesh; geos: (THREE.BufferGeomet
   const body = meshes.filter((e) => far(e)).sort((a, b) => b.mesh.geometry.getAttribute('position').count - a.mesh.geometry.getAttribute('position').count)[0]
   if (!body) return null
   body.mesh.updateMatrixWorld(true)
-  const K0 = body.mesh.matrixWorld.clone().multiply(body.mesh.bindMatrixInverse)
+  // (not bindMatrixInverse: in attached mode three.js resets it to the mesh's current world matrix
+  // inverse every frame, so it holds wherever the captain stands; the parts share one world matrix)
+  const B0inv = body.mesh.bindMatrix.clone().invert()
+  const W0 = body.mesh.matrixWorld
   const bones = [...body.mesh.skeleton.bones]
   const inv = [...body.mesh.skeleton.boneInverses]
   const used: boolean[] = []
@@ -3195,8 +3198,7 @@ function buildCrowd(meshes: { mesh: THREE.SkinnedMesh; geos: (THREE.BufferGeomet
     const g = e.geos[0]!
     const mat = (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.MeshStandardMaterial
     m.updateMatrixWorld(true)
-    const K = m.matrixWorld.clone().multiply(m.bindMatrixInverse)
-    const sameK = K.elements.every((x, k) => Math.abs(x - K0.elements[k]) < 1e-4)
+    const sameK = m.matrixWorld.elements.every((x, k) => Math.abs(x - W0.elements[k]) < 1e-4)
     // bones of this part in the shared list; a bone already there must have the same inverse
     const map: number[] = []
     let ok = !!lg && sameK && !!g.getAttribute('skinIndex') && !!g.getAttribute('skinWeight')
@@ -3216,7 +3218,7 @@ function buildCrowd(meshes: { mesh: THREE.SkinnedMesh; geos: (THREE.BufferGeomet
     used.push(ok)
     if (!ok || !lg) continue
     // this part's rest positions in the body's bind space: B0^-1 * Bi * p
-    const toBody = body.mesh.bindMatrixInverse.clone().multiply(m.bindMatrix)
+    const toBody = B0inv.clone().multiply(m.bindMatrix)
     nm.getNormalMatrix(toBody)
     const P = g.getAttribute('position'), N = g.getAttribute('normal'), U = g.getAttribute('uv')
     const SI = g.getAttribute('skinIndex'), SW = g.getAttribute('skinWeight'), VC = g.getAttribute('color')
