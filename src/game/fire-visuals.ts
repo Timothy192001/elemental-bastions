@@ -11,6 +11,7 @@ import {
   type FireTier,
 } from './fire-fx.ts'
 import { HAZARDS, LAGOON, surfaceAt } from './terrain.ts'
+import { GroundDecals } from './ground-decals.ts'
 
 export interface HeatSource {
   x: number
@@ -113,130 +114,6 @@ function scorchAtlas(): THREE.CanvasTexture {
   return t
 }
 
-// One instanced set of flat quads on the ground; each has a fade (aAlpha) and an atlas cell (aKind).
-class GroundDecals {
-  readonly mesh: THREE.InstancedMesh
-  private readonly alpha: THREE.InstancedBufferAttribute
-  private readonly kind: THREE.InstancedBufferAttribute
-  readonly birth: Float32Array
-  readonly x: Float32Array
-  readonly z: Float32Array
-  private next = 0
-  private live = 0
-  private fresh = false
-  private readonly m = new THREE.Matrix4()
-  private readonly q = new THREE.Quaternion()
-  private readonly qYaw = new THREE.Quaternion()
-  private readonly nrm = new THREE.Vector3()
-  private readonly up = new THREE.Vector3(0, 1, 0)
-  private readonly p = new THREE.Vector3()
-  private readonly s = new THREE.Vector3()
-
-  constructor(scene: THREE.Scene, readonly max: number, map: THREE.Texture, glow: boolean) {
-    const geo = new THREE.PlaneGeometry(1, 1)
-    geo.rotateX(-Math.PI / 2)
-    this.alpha = new THREE.InstancedBufferAttribute(new Float32Array(max), 1)
-    this.kind = new THREE.InstancedBufferAttribute(new Float32Array(max), 1)
-    this.alpha.setUsage(THREE.DynamicDrawUsage)
-    geo.setAttribute('aAlpha', this.alpha)
-    geo.setAttribute('aKind', this.kind)
-    this.birth = new Float32Array(max).fill(-1000)
-    this.x = new Float32Array(max)
-    this.z = new Float32Array(max)
-    // Scorch only darkens the ground (like the footprints in ground-marks.ts, so it reads the same in
-    // any light); the crater glow adds light.
-    const mat = new THREE.MeshBasicMaterial({
-      map,
-      color: glow ? 0xff5a10 : 0xffffff,
-      transparent: true,
-      depthWrite: false,
-      fog: !glow,
-      blending: glow ? THREE.AdditiveBlending : THREE.CustomBlending,
-      blendEquation: THREE.AddEquation,
-      blendSrc: THREE.ZeroFactor,
-      blendDst: THREE.OneMinusSrcAlphaFactor,
-      polygonOffset: true,
-      polygonOffsetFactor: -3,
-      polygonOffsetUnits: -6,
-    })
-    const strength = glow ? '1.6' : '0.55'
-    mat.onBeforeCompile = (shader) => {
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute float aAlpha;\nattribute float aKind;\nvarying float vDecA;\nvarying float vDecK;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDecA = aAlpha;\nvDecK = aKind;')
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying float vDecA;\nvarying float vDecK;')
-        .replace(
-          '#include <map_fragment>',
-          glow
-            ? `float shape = texture2D(map, vec2(vMapUv.x * 0.5 + vDecK * 0.5, vMapUv.y)).a;
-          float hot = shape * shape;
-          diffuseColor.rgb *= hot * vDecA * ${strength};
-          diffuseColor.rgb += vec3(1.0, 0.75, 0.35) * hot * hot * vDecA;`
-            : `float shape = texture2D(map, vec2(vMapUv.x * 0.5 + vDecK * 0.5, vMapUv.y)).a;
-          diffuseColor.a *= shape * vDecA * ${strength};`,
-        )
-    }
-    mat.customProgramCacheKey = () => (glow ? 'eb-scorch-glow' : 'eb-scorch')
-    this.mesh = new THREE.InstancedMesh(geo, mat, max)
-    this.m.makeScale(0, 0, 0)
-    for (let i = 0; i < max; i++) this.mesh.setMatrixAt(i, this.m)
-    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
-    this.mesh.frustumCulled = false
-    this.mesh.renderOrder = glow ? 2 : 1
-    scene.add(this.mesh)
-  }
-
-  /** Lay a decal (oldest reused) at (x, z), `size` m across, lying on the drawn ground. */
-  add(x: number, z: number, size: number, kind: 0 | 1, time: number): number {
-    const i = this.next
-    this.next = (this.next + 1) % this.max
-    const h = surfaceAt(x, z)
-    // tilt to the ground: the slope from the drawn ground either side
-    const e = 0.8
-    this.nrm.set(surfaceAt(x - e, z) - surfaceAt(x + e, z), 2 * e, surfaceAt(x, z - e) - surfaceAt(x, z + e)).normalize()
-    this.q.setFromUnitVectors(this.up, this.nrm)
-    this.qYaw.setFromAxisAngle(this.up, Math.random() * Math.PI * 2)
-    this.q.multiply(this.qYaw)
-    this.p.set(x, h + 0.04, z)
-    this.s.set(size, 1, size)
-    this.m.compose(this.p, this.q, this.s)
-    this.mesh.setMatrixAt(i, this.m)
-    this.mesh.instanceMatrix.needsUpdate = true
-    this.kind.setX(i, kind)
-    this.kind.needsUpdate = true
-    this.birth[i] = time
-    this.fresh = true
-    this.x[i] = x
-    this.z[i] = z
-    return i
-  }
-
-  /** Set each decal's fade from its age. */
-  fade(time: number, alphaFor: (age: number) => number): number {
-    // nothing showing now or last time: no work, no upload
-    if (this.live === 0 && !this.fresh) return 0
-    this.fresh = false
-    let live = 0
-    for (let i = 0; i < this.max; i++) {
-      const a = alphaFor(time - this.birth[i])
-      if (a > 0) live++
-      this.alpha.setX(i, a)
-    }
-    this.alpha.needsUpdate = true
-    this.live = live
-    return live
-  }
-
-  clear(): void {
-    this.birth.fill(-1000)
-    this.live = 0
-    this.fresh = false
-    this.alpha.array.fill(0)
-    this.alpha.needsUpdate = true
-  }
-}
-
 // A wall of flame round a ring: ragged tongues licking up from a hot base, white-yellow at the bottom,
 // orange in the body, dark red at the ragged tips (the same ramp as fire-fx.ts flameColor). Additive,
 // unlit, both sides (you see the far side of the ring through the near side).
@@ -312,8 +189,8 @@ export class FireVisuals {
     private readonly isGrass: (x: number, z: number) => boolean,
   ) {
     const atlas = scorchAtlas()
-    this.scorch = new GroundDecals(scene, FIRE.scorch.max, atlas, false)
-    this.glow = new GroundDecals(scene, 6, atlas, true)
+    this.scorch = new GroundDecals(scene, FIRE.scorch.max, atlas, { strength: 0.55, key: 'eb-scorch' })
+    this.glow = new GroundDecals(scene, 6, atlas, { glow: true, strength: 1.6, key: 'eb-scorch-glow' })
     // a fixed pool of lights, always in the scene (turning lights on and off would rebuild every lit
     // material's shader); idle ones sit at zero brightness
     const most = Math.max(FIRE.lights.low, FIRE.lights.medium, FIRE.lights.high)

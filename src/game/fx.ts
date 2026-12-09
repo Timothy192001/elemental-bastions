@@ -22,6 +22,11 @@ const MODE_FLAME = 10
 const MODE_SPARK = 11
 const MODE_EMBER_FALL = 12
 const MODE_SMOKE = 13
+// Water (MASTER_PLAN 6.2)
+const MODE_DROP = 14
+const MODE_SPRAY = 15
+const MODE_MIST = 16
+const MODE_GLINT = 17
 
 const _flame: [number, number, number] = [0, 0, 0]
 
@@ -639,6 +644,34 @@ export class FxBus {
     this.spawnOne(MODE_SMOKE, x, y, z, vx, vy, vz, life, size, (g << 16) | (g << 8) | Math.round(g * 0.96))
   }
 
+  // ---- Water (MASTER_PLAN 6.2). World positions; `floor` is the ground height where it lands. ----
+
+  /** A drop of water: falls with gravity and bursts into a tiny splash where it lands. */
+  droplet(x: number, y: number, z: number, vx: number, vy: number, vz: number, floor: number, size = 4 + Math.random() * 3, life = 2.5): void {
+    this.groundY = 0
+    this.nextFloor = floor
+    this.spawnOne(MODE_DROP, x, y, z, vx, vy, vz, life, size, Math.random() < 0.4 ? 0xeefaff : 0x7cd2e8, Math.random() * 6.28)
+    this.nextFloor = null
+  }
+
+  /** Fine spray: fast at first, slowed by the air, spreading and fading (white-blue). */
+  spray(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number): void {
+    this.groundY = 0
+    this.spawnOne(MODE_SPRAY, x, y, z, vx, vy, vz, life, size, Math.random() < 0.5 ? 0xf2fcff : 0xb8e8f4, Math.random() * 6.28)
+  }
+
+  /** A drift of mist (use on a normal-blend bus): pale, hangs in the air, spreads and thins. */
+  mist(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number): void {
+    this.groundY = 0
+    this.spawnOne(MODE_MIST, x, y, z, vx, vy, vz, life, size, 0xd4e8ee)
+  }
+
+  /** A short bright twinkle (light catching ice). */
+  glint(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number): void {
+    this.groundY = 0
+    this.spawnOne(MODE_GLINT, x, y, z, vx, vy, vz, life, size, 0xffffff, Math.random() * 6.28)
+  }
+
   update(dt: number): void {
     if (dt <= 0) return
     const step = Math.min(dt, 0.05)
@@ -814,6 +847,59 @@ export class FxBus {
         }
         this.sizes[i] = baseSz * (0.8 + 0.2 * Math.sin(this.phase[i] * 3))
         this.alphas[i] = fade * (0.75 + 0.25 * Math.sin(this.phase[i] * 5))
+      } else if (m === MODE_DROP) {
+        this.vy[i] -= 15 * step
+        px += this.vx[i] * step
+        py += this.vy[i] * step
+        pz += this.vz[i] * step
+        this.sizes[i] = baseSz
+        this.alphas[i] = 0.85
+        if (py <= this.floor[i] + 0.04 && this.vy[i] < 0) {
+          // lands: becomes a little splash (two specks thrown up) and is gone
+          const fy = this.floor[i]
+          this.mode[i] = MODE_OFF
+          this.life[i] = 0
+          this.positions[i3 + 1] = -9999
+          this.sizes[i] = 0
+          this.alphas[i] = 0
+          if ((i & 1) === 0) {
+            this.groundY = 0
+            this.nextFloor = fy
+            for (let k = 0; k < 2; k++) {
+              const a = Math.random() * 6.28
+              this.spawnOne(MODE_WATER_UP, px, fy + 0.05, pz, Math.cos(a) * 0.9, 1 + Math.random() * 0.8, Math.sin(a) * 0.9, 0.28, baseSz * 0.6, 0xe8faff, a)
+            }
+            this.nextFloor = null
+          }
+          continue
+        }
+      } else if (m === MODE_SPRAY) {
+        this.vx[i] *= 0.9
+        this.vz[i] *= 0.9
+        this.vy[i] = this.vy[i] * 0.92 - 3 * step
+        px += this.vx[i] * step
+        py += this.vy[i] * step
+        pz += this.vz[i] * step
+        this.sizes[i] = baseSz * (0.5 + ageNorm * 1.1)
+        this.alphas[i] = (1 - ageNorm) * 0.55
+      } else if (m === MODE_MIST) {
+        this.vx[i] *= 0.95
+        this.vz[i] *= 0.95
+        this.vy[i] = this.vy[i] * 0.95 + 0.08 * step
+        px += this.vx[i] * step
+        py += this.vy[i] * step
+        pz += this.vz[i] * step
+        this.sizes[i] = baseSz * (0.7 + ageNorm * 1.4)
+        this.alphas[i] = Math.min(1, ageNorm * 5) * (1 - ageNorm) * 0.38
+      } else if (m === MODE_GLINT) {
+        this.vy[i] -= 4 * step
+        px += this.vx[i] * step
+        py += this.vy[i] * step
+        pz += this.vz[i] * step
+        this.phase[i] += step * 30
+        const tw = Math.max(0, Math.sin(this.phase[i]))
+        this.sizes[i] = baseSz * (0.3 + 0.7 * tw)
+        this.alphas[i] = fade * tw
       } else if (m === MODE_SMOKE) {
         // rolls up and spreads, thinning out
         this.vx[i] *= 0.96
