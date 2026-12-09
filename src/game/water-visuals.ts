@@ -19,7 +19,7 @@ type WaterLook = 'water' | 'jet' | 'ice'
 // Clear water: blue-green body, a bright edge where the surface turns away from you (fresnel), a sun
 // glint, and (FOAM_V) white foam along the top of a wave. ICE: pale, see-through, white frost edges.
 // The surface normal comes from screen derivatives, so flat facets (ice) read as cut faces.
-function waterMaterial(look: WaterLook, foamV: boolean, vertAlpha: boolean): THREE.ShaderMaterial {
+function waterMaterial(look: WaterLook, foamV: boolean, vertAlpha: boolean, body: number): THREE.ShaderMaterial {
   const defines: Record<string, string> = {}
   if (look === 'ice') defines.ICE = ''
   if (foamV) defines.FOAM_V = ''
@@ -30,6 +30,8 @@ function waterMaterial(look: WaterLook, foamV: boolean, vertAlpha: boolean): THR
       uTime: { value: 0 },
       uLevel: { value: 1 },
       uFoam: { value: look === 'jet' ? 0.45 : 0 },
+      // how solid the water body is where you look straight through it
+      uBody: { value: body },
       uSun: { value: new THREE.Vector3(0.45, 0.8, 0.35).normalize() },
     },
     vertexShader: /* glsl */ `
@@ -58,6 +60,7 @@ function waterMaterial(look: WaterLook, foamV: boolean, vertAlpha: boolean): THR
       uniform float uTime;
       uniform float uLevel;
       uniform float uFoam;
+      uniform float uBody;
       uniform vec3 uSun;
       varying vec3 vWorld;
       varying vec2 vUv;
@@ -78,15 +81,15 @@ function waterMaterial(look: WaterLook, foamV: boolean, vertAlpha: boolean): THR
         float a;
         #ifdef ICE
           col = mix(vec3(0.62, 0.84, 0.95), vec3(1.0), fres * 0.95);
-          a = 0.4 + fres * 0.55;
+          a = uBody + fres * 0.55;
         #else
           float rip = noise(vWorld.xz * 2.6 + vec2(uTime * 1.7, -uTime * 1.3)) * 0.6 + noise(vWorld.xy * 5.0 - uTime * 2.2) * 0.4;
           col = mix(vec3(0.24, 0.66, 0.72), vec3(0.06, 0.34, 0.44), 0.3 + 0.5 * rip);
-          col = mix(col, vec3(0.9, 0.98, 1.0), fres * 0.85);
-          a = 0.36 + fres * 0.5;
+          col = mix(col, vec3(0.78, 0.94, 0.98), fres * 0.5);
+          a = uBody + fres * 0.4;
           float foam = uFoam * (0.6 + 0.4 * rip);
           #ifdef FOAM_V
-            foam = max(foam, smoothstep(0.5, 0.85, vUv.y) * (0.55 + 0.45 * noise(vec2(vUv.x * 70.0 - uTime * 2.0, vUv.y * 9.0 + uTime * 3.0))));
+            foam = max(foam, smoothstep(0.62, 0.92, vUv.y) * (0.55 + 0.45 * noise(vec2(vUv.x * 70.0 - uTime * 2.0, vUv.y * 9.0 + uTime * 3.0))));
           #endif
           col = mix(col, vec3(0.97, 1.0, 1.0), foam);
           a = max(a, foam * 0.92);
@@ -232,11 +235,11 @@ export class WaterVisuals {
   ) {
     this.wetMarks = new GroundDecals(scene, WATER.wet.max, wetAtlas(), { strength: 0.42, key: 'eb-wet' })
     this.mats = {
-      water: waterMaterial('water', false, false),
-      jet: waterMaterial('jet', false, false),
-      ice: waterMaterial('ice', false, false),
-      ribbon: waterMaterial('water', true, true),
-      wave: waterMaterial('water', true, true),
+      water: waterMaterial('water', false, false, 0.62),
+      jet: waterMaterial('jet', false, false, 0.55),
+      ice: waterMaterial('ice', false, false, 0.4),
+      ribbon: waterMaterial('water', true, true, 0.45),
+      wave: waterMaterial('water', true, true, 0.4),
     }
     // the ribbon: a strip of `samples` pairs of points (inner edge, outer edge), rebuilt each frame
     const n = WATER.ribbon.samples
@@ -404,7 +407,7 @@ export class WaterVisuals {
     const rad = waveRadius(w.t, w.r0, w.r1, w.time)
     const lift = waveHeight(w.t, w.time)
     const curl = waveCurl(w.t, w.time)
-    const width = 0.55 + 0.45 * w.height
+    const width = 0.35 + 0.3 * w.height
     const geo = w.mesh.geometry
     const pos = geo.getAttribute('position') as THREE.BufferAttribute
     const al = geo.getAttribute('aAlpha') as THREE.BufferAttribute

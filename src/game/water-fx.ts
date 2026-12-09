@@ -23,14 +23,14 @@ export const WATER = {
   bladeTail: 0.12,
   // The blade ribbon: how long each piece of it lasts, how many pieces are kept, how much of the
   // blade it covers (from the tip), how far the curl rises (m) and the spray it sheds per metre.
-  ribbon: { life: 0.3, samples: 22, cover: 0.6, curl: 0.55, sprayPerMetre: 5 },
+  ribbon: { life: 0.3, samples: 22, cover: 0.32, curl: 0.55, sprayPerMetre: 5 },
   // Cut 3: drops flung off the blade per metre the tip travels (at most 30 a frame).
   fling: { dropsPerMetre: 16 },
   // The finisher's low wave: an arc of 130 degrees in front, spreading from r0 to r1 in `time`,
   // `height` tall, laying wet ground every `wetStep` m it travels.
   sweep: { arc: (130 * Math.PI) / 180, r0: 0.8, r1: 5.5, time: 0.75, height: 0.75, wetStep: 1.1 },
   // Tidal wave (back bend): a whole ring, tallest in front of you, rolling out to the move's area.
-  tidal: { r0: 1, time: 0.9, front: 1.9, back: 0.8, wetStep: 1.2 },
+  tidal: { r0: 1, time: 0.9, front: 1.6, back: 0.7, wetStep: 1.2 },
   // Water blast: water drawn up into the hands before the throw (drops, from this far away), and the
   // splash where it lands.
   blast: { gather: 18, gatherFrom: 2.6, splashSpray: 34, splashDrops: 30, splashMist: 10 },

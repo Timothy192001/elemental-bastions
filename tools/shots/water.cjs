@@ -36,7 +36,7 @@ const want = (process.argv[3] || 'combo,blast,jet,tidal,spear,hit,impact').split
   const place = async () => {
     if (!home) {
       const pl = (await B(() => window.__bastions.bendInfo())).player
-      const x = pl.x * 0.6, z = pl.z * 0.6
+      const x = pl.x * 0.45, z = pl.z * 0.45
       home = { x, z, yaw: Math.atan2(-x, -z) }
     }
     await B((s) => { window.__bastions.warp(s.x, s.z); window.__bastions.hold({ yaw: s.yaw }) }, home)
