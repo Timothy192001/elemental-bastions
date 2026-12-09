@@ -2,7 +2,7 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Where I stopped (9 Dec 2026, cloud session):** MASTER_PLAN Phases 1-5 and steps 6.1 (Fire) and 6.2 (Water) are done and on `main`. The Phase 6 chat's branch `claude/master-plan-6.2-water` (6.1 + 6.2) is merged into `main`. **Next: 6.3 Earth**, then 6.4 Air, 6.5 Arts, 6.6 hit reactions. Tim: say **"continue the master plan"** to carry on.
+> **Where I stopped (9 Dec 2026, cloud session):** MASTER_PLAN Phases 1-5 and steps 6.1-6.3 are done and on `main` (the Phase 6 chat's 6.1 Fire and 6.2 Water branch is merged). **Next: 6.4 Air**, then 6.5 Arts, 6.6 hit reactions. Tim: say **"continue the master plan"** to carry on.
 
 ## Current live state
 
@@ -16,6 +16,19 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-09 — Master plan 6.3: Earth moves and effects.** First step after merging the Phase 6 chat's branch (6.1 Fire and 6.2 Water) into `main`. Picture: `docs/master-plan/6.3-earth.jpg` (the four combo cuts, the rock throw's tear-out and landing, the rolling boulder, the stone wall rising and up, the rock drop's crater, and hits on a foe).
+  - **What changed, in plain words:**
+    - **The Earth combo hits the ground.** Cut 1 (the overhead chop) cracks the ground in front of you with a spray of chips. Cut 2 (the wide swing) kicks dust up along its whole arc. Cut 3 (the rising cut) flicks pebbles and small rocks into the air. The finisher (the ground slam) bursts a ring of ten rock spikes up round you, one after another, with a crater under you, flying rocks and a big dust cloud; the spikes sink back into the ground after about a second. The bright green slash streak is now a faint dusty one for Earth.
+    - **Real rock.** Every Earth rock (thrown rocks, boulders, chunks, spikes, the wall) uses the scanned rock texture already in the game, on lumpy shapes instead of the old smooth twelve-sided ball.
+    - **Rock throw:** the stomp tears the rock out of the ground, leaving a crater with chips and dust; where it lands it breaks into tumbling chunks that bounce, roll and sink away, with dust and a small crater.
+    - **Rolling boulder:** throws dust and chips off the ground behind it and presses the grass flat as it rolls; it crumbles into chunks at the end of its roll.
+    - **Stone wall:** rises out of the ground in five rock segments, middle first, with dust and a crack along its foot; when its time is up it crumbles into rubble and dust.
+    - **Rock drop** (in the air): a big crater, a burst of chunks and dust, and heavy shake.
+    - **Shake by distance:** every earth impact shakes your camera, strongly close to you, fading to nothing 28 m away.
+    - **Hit reaction:** an earth hit that is not blocked staggers the target for 0.22 s (shorter than the gap between Earth cuts, so it cannot lock anyone), with dust bursting off them; the knockback skid already leaves drag marks.
+    - Cracks and craters stay 8 s, then fade out by 14 s. Rock chunks last 2.4 s. Low quality makes half the particles and 16 chunks at most (Medium 32, High 48).
+  - **Numbers:** `earth.cjs`: no errors; the slam makes 10 spikes and about 25 dust puffs. Busy fight (`game.cjs`, sim time per 10 s of game time): before 185 ms; after 224 and 313 ms. Runs here vary a lot (the same build has measured from 140 to 210), and the after runs had more bots alive, but this may be a real cost: **check the phone**. If Earth fights drop frames, lower `EARTH.chunks` or `EARTH.dust` in `src/game/earth-fx.ts`. Tests: `earth-fx.test.ts`.
+  - **How:** new `src/game/earth-fx.ts` (pure: `EARTH`, `bladeFx`, `spikeSpot` / `spikeHeight`, `chunkScale`, `bounce`, `markAlpha`, `shakeAt`, `wallRise`, `alongPath`, `dustColor`) and `src/game/earth-visuals.ts` (`EarthVisuals`: rock chunks and spikes as instanced meshes, cracks and craters with `GroundDecals`; `rockMaterial`, `rockGeometry`, `stoneWall`). `fx.ts`: `dust` and `grit` particles (normal blend, so they read as solid). `game.ts`: `earthConnect`, `earthTrail`, `earthImpact`, `earthShake`, `earthFar`, `updateRisingWalls`, the earth hit in `hurtFighter`, the rock looks in `bendLook` / `castBend`, the stone wall in `castBulwark` and its crumble in `expireArt`; hook `earthInfo()`. Script `tools/shots/earth.cjs`. `.gitignore`: removed a `shots/` line that hid new files in `tools/shots/`.
 - **2026-12-09 — Master plan 5.6: online and offline.** Picture: `docs/master-plan/5.6-offline.jpg` (a match running with the network switched off).
   - **What changed, in plain words:** nothing in the game. I checked that the game works with no internet: after one visit online, the phone keeps every file the game uses (18 files), and with the network cut, the page opens and a full match starts with all four captains, the textures and no errors. I wrote the online plan (`docs/online-plan.md`): who could host a fight, how the screens stay in step, what it would take. ASK TIM: nothing online is built; the recommendation (co-op vs bots, one phone hosting, after Phase 6) and the other options are under "Decisions Tim can change".
   - **Left for later:** the service worker saves files as they are used, so a phone that never finished loading a match online cannot play offline. A list of files to save up front would fix that (Vite would need to write the list at build time). `VERSION` in `public/sw.js` is still `bastions-v1`: bump it on the next deploy, or phones keep old models and textures.

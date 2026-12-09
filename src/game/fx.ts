@@ -27,6 +27,10 @@ const MODE_DROP = 14
 const MODE_SPRAY = 15
 const MODE_MIST = 16
 const MODE_GLINT = 17
+// Earth (MASTER_PLAN 6.3): brown-grey dust that rolls out low, slows and settles (normal-blend bus);
+// grit: a small dark chip that falls and bounces (normal-blend bus, so it reads as solid).
+const MODE_DUST = 18
+const MODE_GRIT = 19
 
 const _flame: [number, number, number] = [0, 0, 0]
 
@@ -666,6 +670,25 @@ export class FxBus {
     this.spawnOne(MODE_MIST, x, y, z, vx, vy, vz, life, size, 0xd4e8ee)
   }
 
+  // ---- Earth (MASTER_PLAN 6.3). Use on the normal-blend bus. ----
+
+  /** Dust that rolls out low along the ground, slows, sinks and settles. `hex` brown-grey. */
+  dust(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, hex = 0x8a7a66, floor = y - 0.3): void {
+    this.groundY = 0
+    this.nextFloor = floor
+    this.spawnOne(MODE_DUST, x, y, z, vx, vy, vz, life, size, hex, Math.random() * 6.28)
+    this.nextFloor = null
+  }
+
+  /** A small chip of rock or dirt that falls and bounces on `floor`. */
+  grit(x: number, y: number, z: number, vx: number, vy: number, vz: number, floor: number): void {
+    this.groundY = 0
+    this.nextFloor = floor
+    const c = [0x4a3e32, 0x6b5a48, 0x7d6d5a][Math.floor(Math.random() * 3)]
+    this.spawnOne(MODE_GRIT, x, y, z, vx, vy, vz, 0.9 + Math.random() * 0.7, 3 + Math.random() * 3, c, Math.random() * 6.28)
+    this.nextFloor = null
+  }
+
   /** A short bright twinkle (light catching ice). */
   glint(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number): void {
     this.groundY = 0
@@ -900,6 +923,34 @@ export class FxBus {
         const tw = Math.max(0, Math.sin(this.phase[i]))
         this.sizes[i] = baseSz * (0.3 + 0.7 * tw)
         this.alphas[i] = fade * tw
+      } else if (m === MODE_DUST) {
+        // rolls out low, slows quickly, sinks back toward the ground and spreads
+        const drag = Math.exp(-2.6 * step)
+        this.vx[i] *= drag
+        this.vz[i] *= drag
+        this.vy[i] = this.vy[i] * Math.exp(-3 * step) - 0.35 * step
+        px += this.vx[i] * step
+        py += this.vy[i] * step
+        pz += this.vz[i] * step
+        if (py < this.floor[i] + 0.15) {
+          py = this.floor[i] + 0.15
+          this.vy[i] = 0
+        }
+        this.sizes[i] = baseSz * (0.55 + ageNorm * 1.5)
+        this.alphas[i] = Math.min(1, ageNorm * 8) * (1 - ageNorm) * (1 - ageNorm * 0.4) * 0.85
+      } else if (m === MODE_GRIT) {
+        this.vy[i] -= 15 * step
+        px += this.vx[i] * step
+        py += this.vy[i] * step
+        pz += this.vz[i] * step
+        if (py < this.floor[i] + 0.05) {
+          py = this.floor[i] + 0.05
+          this.vy[i] = Math.abs(this.vy[i]) * 0.3
+          this.vx[i] *= 0.55
+          this.vz[i] *= 0.55
+        }
+        this.sizes[i] = baseSz
+        this.alphas[i] = fade
       } else if (m === MODE_SMOKE) {
         // rolls up and spreads, thinning out
         this.vx[i] *= 0.96

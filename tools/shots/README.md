@@ -28,6 +28,7 @@ node sky.cjs before gold high
   (`combo,fireball,fan,ring,meteor,hit,impact`). It steps the game with `advanceSim` and freezes the clock in
   rendered frames (`freezeSim(true)`), so each picture is at an exact moment. `PORT=47400` points it at a
   second server (for example `npx vite preview` of a build of the old code, for before pictures).
+- `earth.cjs <label> [moves]`: the same for MASTER_PLAN 6.3 (`combo,rock,boulder,wall,drop,hit,impact`; `DEBUG=1` logs `earthInfo()`).
 - `water.cjs <label> [moves]`: the same for MASTER_PLAN 6.2, the Water combo, bends and hits
   (`combo,blast,jet,tidal,spear,hit,impact`). `DEBUG=1` logs `waterInfo()` per picture.
 - `game.cjs <label>` (`PORT` as above): smoke test plus a busy-fight timing (`simMsPer10s`; normal spread is about

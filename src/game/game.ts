@@ -20,6 +20,8 @@ import { FIRE, bladeFx, bladeShowing, heatGlow, perFrame, tipGlow } from './fire
 import { FireVisuals } from './fire-visuals.ts'
 import { WATER, bladeFx as waterBladeFx, bladeShowing as waterShowing, dripRate, frostLevel, soakLevel } from './water-fx.ts'
 import { WaterVisuals } from './water-visuals.ts'
+import { EARTH, alongPath, bladeFx as earthBladeFx, shakeAt, wallRise } from './earth-fx.ts'
+import { EarthVisuals, rockGeometry, rockMaterial, stoneWall } from './earth-visuals.ts'
 import {
   ART,
   COST,
@@ -442,6 +444,9 @@ export class Game {
   private smokeFx = new FxBus(this.scene, { size: 260, blend: 'normal' })
   private fire!: FireVisuals
   private water!: WaterVisuals
+  private earth!: EarthVisuals
+  // Earth stone walls rising out of the ground in segments (MASTER_PLAN 6.3)
+  private risingWalls: { mesh: THREE.Object3D; t: number }[] = []
   // the player's blade tip last frame, for the water ribbon and flung drops
   private wPrev = new THREE.Vector3()
   private wHas = false
@@ -793,6 +798,7 @@ export class Game {
       (x, z) => footSurface(x, z, (a, b) => this.world.wetAt(a, b)) === 'grass',
     )
     this.water = new WaterVisuals(this.scene, this.fx, this.smokeFx, (x, z) => this.world.wetAt(x, z))
+    this.earth = new EarthVisuals(this.scene, this.smokeFx)
     this.slash = new THREE.Mesh(
       new THREE.TorusGeometry(1.05, 0.05, 4, 14, 1.4),
       new THREE.MeshBasicMaterial({
@@ -876,6 +882,7 @@ export class Game {
         this.wfx?.setTier(tier)
         this.fire?.setTier(tier)
         this.water?.setTier(tier)
+        this.earth?.setTier(tier)
       },
     })
     this.post = new PostFX(this.renderer, this.scene, this.camera)
@@ -885,6 +892,7 @@ export class Game {
     this.wfx.setTier(this.perf.tier)
     this.fire.setTier(this.perf.tier)
     this.water.setTier(this.perf.tier)
+    this.earth.setTier(this.perf.tier)
     this.applySettings(getSettings())
     onSettingsChange((s) => this.applySettings(s))
     this.bindUi()
@@ -1221,6 +1229,8 @@ export class Game {
     this.marks.clear()
     this.fire.clear()
     this.water.clear()
+    this.earth.clear()
+    this.risingWalls = []
     this.tipHas = false
     this.wHas = false
     this.tracks = new WeakMap()
@@ -1638,6 +1648,8 @@ export class Game {
     this.smokeFx.update(dt)
     this.fire.update(dt, this.matchTime)
     this.water.update(dt, this.matchTime)
+    this.earth.update(dt, this.matchTime)
+    this.updateRisingWalls(dt)
     this.pulseMusic(dt)
     this.refreshSquads()
     this.refreshAuras()
@@ -1985,6 +1997,7 @@ export class Game {
       }
       if (f.faction === 'fire') this.fireConnect(f, c.connected)
       else if (f.faction === 'water') this.waterConnect(f, c.connected)
+      else if (f.faction === 'earth') this.earthConnect(f, c.connected)
       else if (h.minDot < 0) this.spawnPulse(f.x, f.z, f.faction, 3 + h.reach * 2, 0.45)
     }
     // Keep f.swing meaning "a swing is animating" for the code that checks it.
@@ -2301,6 +2314,139 @@ export class Game {
     }
   }
 
+  // ---------------- Earth (MASTER_PLAN 6.3) ----------------
+
+  /** Further from the camera than earth particles are worth making. */
+  private earthFar(x: number, z: number): boolean {
+    const c = this.camera.position
+    return (x - c.x) * (x - c.x) + (z - c.z) * (z - c.z) > EARTH.far * EARTH.far
+  }
+
+  /** Camera shake from an earth event at (x, z): full close to the player, fading with distance. */
+  private earthShake(x: number, z: number, strength: number): void {
+    const p = this.player()
+    if (!p || !p.alive) return
+    const k = shakeAt(strength, Math.hypot(p.x - x, p.z - z))
+    if (k > 0) this.feel.addTrauma(k)
+  }
+
+  // An Earth combo cut connecting: the chop cracks the ground, the wide swing kicks up dust, the rising
+  // cut flicks pebbles up, the slam bursts a ring of rock spikes round you with a big dust cloud.
+  private earthConnect(f: Fighter, step: number): void {
+    const kind = earthBladeFx(step)
+    const fx = Math.sin(f.yaw)
+    const fz = Math.cos(f.yaw)
+    if (kind === 'crack') {
+      const x = f.x + fx * EARTH.crack.ahead
+      const z = f.z + fz * EARTH.crack.ahead
+      const g = heightAt(x, z)
+      this.earth.crack(x, z, EARTH.crack.size, f.yaw)
+      this.earth.grit(x, g + 0.1, z, 8, 2, 3.5)
+      this.earth.chunksAt(x, g + 0.1, z, 2, 0.12, 1.2, 3)
+      this.earth.dustBurst(x, z, EARTH.dust.small, 0.7, 0.7)
+      this.earthShake(x, z, 0.12)
+    } else if (kind === 'dust') {
+      const { puffs, arc, radius } = EARTH.sweepDust
+      for (let i = 0; i < this.earth.count(puffs); i++) {
+        const a = f.yaw + (i / Math.max(1, puffs - 1) - 0.5) * arc
+        const x = f.x + Math.sin(a) * radius
+        const z = f.z + Math.cos(a) * radius
+        // kicked along the swing: sideways round the arc and outward
+        const tx = Math.cos(a)
+        const tz = -Math.sin(a)
+        this.earth.puff(x, heightAt(x, z) + 0.2, z, Math.sin(a) * 1.5 - tx * 2.2, 0.5 + Math.random() * 0.6, Math.cos(a) * 1.5 - tz * 2.2, 0.9)
+      }
+    } else if (kind === 'pebbles') {
+      const x = f.x + fx * EARTH.pebbles.ahead
+      const z = f.z + fz * EARTH.pebbles.ahead
+      const g = heightAt(x, z)
+      // flicked up and forward with the blade
+      this.earth.chunksAt(x, g + 0.15, z, Math.round(EARTH.pebbles.count / 3), 0.09, 1.2, 6, fx * 1.5, fz * 1.5)
+      for (let i = 0; i < this.earth.count(EARTH.pebbles.count); i++) {
+        this.smokeFx.grit(x + (Math.random() - 0.5) * 0.6, g + 0.15, z + (Math.random() - 0.5) * 0.6,
+          fx * 2 + (Math.random() - 0.5) * 2, 5 + Math.random() * 3, fz * 2 + (Math.random() - 0.5) * 2, g)
+      }
+      this.earth.puff(x, g + 0.3, z, fx, 1.2, fz, 0.8)
+    } else {
+      const g = heightAt(f.x, f.z)
+      this.earth.spikes(f.x, f.z)
+      this.earth.crater(f.x, f.z, 2.4)
+      this.earth.dustBurst(f.x, f.z, EARTH.dust.big, 1.6, 1.2)
+      this.earth.chunksAt(f.x, g + 0.3, f.z, 6, 0.2, 3, 4)
+      this.earth.grit(f.x, g + 0.2, f.z, 16, 4, 4)
+    }
+  }
+
+  // A rock in flight: a thrown rock sheds a little grit; the rolling boulder throws dust and chips off
+  // the ground behind it and presses the grass flat as it rolls.
+  private earthTrail(b: BendShot, dt: number): void {
+    const s = b.shot
+    if (this.earthFar(s.x, s.z)) return
+    const t = b.trail
+    const metres = Math.hypot(s.vx, s.vz) * dt
+    if (b.move.ground) {
+      const g = heightAt(s.x, s.z)
+      const d = alongPath(metres, this.earth.count(EARTH.boulder.dustPerMetre), t.smoke)
+      t.smoke = d.carry
+      const sp = Math.hypot(s.vx, s.vz) || 1
+      for (let i = 0; i < d.n; i++) {
+        this.earth.puff(s.x - (s.vx / sp) * b.move.radius, g + 0.15, s.z - (s.vz / sp) * b.move.radius,
+          -s.vx * 0.1 + (Math.random() - 0.5) * 1.5, 0.4 + Math.random() * 0.5, -s.vz * 0.1 + (Math.random() - 0.5) * 1.5, 0.9)
+      }
+      const c = alongPath(metres, this.earth.count(EARTH.boulder.chipsPerMetre), t.embers)
+      t.embers = c.carry
+      for (let i = 0; i < c.n; i++) {
+        this.smokeFx.grit(s.x, g + 0.1, s.z, (Math.random() - 0.5) * 3, 1.5 + Math.random() * 2, (Math.random() - 0.5) * 3, g)
+      }
+      t.wet = (t.wet ?? 0) + metres
+      if (t.wet > 0.8) {
+        t.wet = 0
+        this.world.pressGrass(s.x, s.z, 1)
+      }
+    } else {
+      const d = alongPath(metres, 0.6, t.smoke)
+      t.smoke = d.carry
+      for (let i = 0; i < d.n; i++) this.smokeFx.grit(s.x, s.y - b.move.radius * 0.5, s.z, s.vx * 0.2, -0.5, s.vz * 0.2, heightAt(s.x, s.z))
+    }
+  }
+
+  // Where a rock lands: it breaks into chunks with dust; the rock drop leaves a crater and shakes the
+  // ground; the boulder crumbles at the end of its roll.
+  private earthImpact(b: BendShot, x: number, y: number, z: number): void {
+    b.done = true
+    const m = b.move
+    const g = heightAt(x, z)
+    const low = y - g < 1.2
+    const big = b.dir === 'air'
+    if (!this.earthFar(x, z)) {
+      this.earth.chunksAt(x, y, z, big ? 12 : 8, m.radius * (big ? 0.42 : 0.4), big ? 4 : 3, big ? 5 : 3.5)
+      this.earth.dustBurst(x, z, big ? EARTH.dust.big : EARTH.dust.medium, big ? 1.4 : 0.9, big ? 1.2 : 0.9)
+      this.earth.grit(x, y, z, big ? 18 : 10, 3.5, 4)
+      if (low) {
+        if (big) this.earth.crater(x, z, 2.4 + m.blast * 0.8)
+        else if (!m.ground) this.earth.crater(x, z, 0.9 + m.radius)
+      }
+    }
+    this.earthShake(x, z, big ? 0.38 : 0.16)
+  }
+
+  private updateRisingWalls(dt: number): void {
+    for (let i = this.risingWalls.length - 1; i >= 0; i--) {
+      const w = this.risingWalls[i]
+      w.t += dt
+      let done = true
+      for (const c of w.mesh.children) {
+        const seg = c.userData.seg as number | undefined
+        if (seg === undefined) continue
+        const u = wallRise(w.t, seg)
+        if (u < 1) done = false
+        const top = c.userData.top as number
+        c.position.y = top - (1 - u) * (top * 2 + 0.2)
+      }
+      if (done) this.risingWalls.splice(i, 1)
+    }
+  }
+
   /** Further from the camera than water particles are worth drawing. */
   private waterFar(x: number, z: number): boolean {
     const c = this.camera.position
@@ -2449,12 +2595,10 @@ export class Game {
       core.scale.set(1, 1, stretch)
       g.add(body, core)
     } else if (f.faction === 'earth') {
-      const rock = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(r, 0),
-        this.bendMat('rock', () => new THREE.MeshStandardMaterial({ color: 0x6e5a44, roughness: 0.95, flatShading: true })),
-      )
+      // real rock (MASTER_PLAN 6.3): the scanned rock texture on a lumpy shape
+      const rock = new THREE.Mesh(rockGeometry(r * 1.05, 1 + Math.floor(Math.random() * 50)), rockMaterial())
       rock.castShadow = true
-      rock.scale.set(1, 0.85, 1.1)
+      rock.scale.set(1, 0.9, 1.1)
       g.add(rock)
     } else {
       const ring = new THREE.Mesh(new THREE.TorusGeometry(r, r * (m.pierce ? 0.06 : 0.14), 6, 22), add(0xeaf6ff, 0.55))
@@ -2485,14 +2629,19 @@ export class Game {
       let rock: THREE.Mesh | null = null
       if (f.faction === 'earth' && m.windup > 0.2 && !m.ground) {
         // Earth bending: a rock tears up out of the ground in front of you, then you throw it.
-        rock = new THREE.Mesh(
-          new THREE.DodecahedronGeometry(m.radius, 0),
-          this.bendMat('rock', () => new THREE.MeshStandardMaterial({ color: 0x6e5a44, roughness: 0.95, flatShading: true })),
-        )
+        rock = new THREE.Mesh(rockGeometry(m.radius * 1.05, 1 + Math.floor(Math.random() * 50)), rockMaterial())
         rock.castShadow = true
-        rock.position.set(f.x + fx * 1.2, heightAt(f.x + fx * 1.2, f.z + fz * 1.2) - m.radius, f.z + fz * 1.2)
+        const rx = f.x + fx * 1.2
+        const rz = f.z + fz * 1.2
+        rock.position.set(rx, heightAt(rx, rz) - m.radius, rz)
         this.scene.add(rock)
-        this.fx.hit(f.x + fx * 1.2, heightAt(f.x + fx * 1.2, f.z + fz * 1.2) + 0.1, f.z + fz * 1.2, 0x8a6f52)
+        // a stomp tears it out of the ground (MASTER_PLAN 6.3): a crater, chips and dust where it was
+        if (!this.earthFar(rx, rz)) {
+          this.earth.crater(rx, rz, 1.1 + m.radius * 1.2)
+          this.earth.grit(rx, heightAt(rx, rz) + 0.1, rz, 10, 2.5, 4)
+          this.earth.chunksAt(rx, heightAt(rx, rz) + 0.15, rz, 3, 0.14, 1.5, 3)
+          this.earth.dustBurst(rx, rz, EARTH.dust.small, 0.8, 0.8)
+        }
       }
       if (f.faction === 'water' && dir === 'neutral' && !this.waterFar(f.x, f.z)) {
         // water drawn up out of the ground and the air into the hands before the throw
@@ -2582,7 +2731,10 @@ export class Game {
       stepShot(s, dt, heightAt)
       b.spin += dt
       b.mesh.position.set(s.x, s.y, s.z)
-      if (b.owner.faction === 'earth') b.mesh.rotation.x += dt * (b.move.ground ? 9 : 5)
+      if (b.owner.faction === 'earth') {
+        b.mesh.rotation.x += dt * (b.move.ground ? 9 : 5)
+        if (s.alive) this.earthTrail(b, dt)
+      }
       else if (b.owner.faction === 'air') b.mesh.rotation.z += dt * 14
       else if (b.owner.faction === 'fire') {
         b.mesh.scale.setScalar(1 + Math.sin(b.spin * 30) * 0.08)
@@ -2602,6 +2754,7 @@ export class Game {
       if (s.landed) this.bendImpact(b, s.x, s.z, null)
       else if (!s.alive && b.owner.faction === 'fire' && b.hit.size === 0 && !b.done) this.fireFizzle(b)
       else if (!s.alive && b.owner.faction === 'water' && !b.done && (b.move.pierce || b.hit.size === 0)) this.waterFizzle(b)
+      else if (!s.alive && b.owner.faction === 'earth' && !b.done) this.earthImpact(b, s.x, Math.max(s.y, heightAt(s.x, s.z) + 0.4), s.z)
       if (!s.alive) {
         b.mesh.removeFromParent()
         b.mesh.traverse((o: THREE.Object3D) => {
@@ -2658,10 +2811,11 @@ export class Game {
     this.audio.elementCues(landCues(b.owner.faction, b.dir, this.world.wetAt(x, z)), b.size, { x, y, z })
     if (b.owner.faction === 'fire') this.fireImpact(b, x, y, z)
     else if (b.owner.faction === 'water') this.waterImpact(b, x, y, z)
+    else if (b.owner.faction === 'earth') this.earthImpact(b, x, y, z)
     else this.fx.hit(x, y, z, ELEMENTS[b.owner.faction].accent)
     this.world.ripple(x, z, RIPPLES.shot)
     if (m.blast <= 0) return
-    if (b.owner.faction !== 'fire' && b.owner.faction !== 'water') this.spawnPulse(x, z, b.owner.faction, 2 + m.blast * 1.5, 0.4)
+    if (b.owner.faction === 'air') this.spawnPulse(x, z, b.owner.faction, 2 + m.blast * 1.5, 0.4)
     this.iceHit = b.owner.faction === 'water' && b.dir === 'air'
     for (const other of this.fighters) {
       if (!other.alive || other === direct || !this.foe(other.faction, b.owner.faction)) continue
@@ -3944,6 +4098,19 @@ export class Game {
       if (this.iceHit) victim.frostT = WATER.frost.time
       this.waterHitBurst(victim, dx / d, dz / d)
     }
+    if (!blocked && attacker?.faction === 'earth') {
+      // earth hit (MASTER_PLAN 6.3): a heavy stagger and dust bursting off them; the knockback skid
+      // leaves drag marks (tracks.ts)
+      victim.stunT = Math.max(victim.stunT, EARTH.hit.stagger)
+      if (!this.earthFar(victim.x, victim.z)) {
+        const g = heightAt(victim.x, victim.z) + victim.mv.y
+        for (let i = 0; i < this.earth.count(EARTH.hit.dust); i++) {
+          this.earth.puff(victim.x + (Math.random() - 0.5) * 0.5, g + 0.5 + Math.random() * 1.1, victim.z + (Math.random() - 0.5) * 0.5,
+            (dx / d) * 2 + (Math.random() - 0.5) * 2, 0.3 + Math.random(), (dz / d) * 2 + (Math.random() - 0.5) * 2, 0.7)
+        }
+        this.earth.grit(victim.x, g + 1, victim.z, 5, 2.5, 2)
+      }
+    }
     if (blocked) {
       victim.guardHits++
       this.fx.land(victim.x, victim.z, 0.12, false)
@@ -4395,8 +4562,30 @@ export class Game {
     const x = player.x + fx * 2.5
     const z = player.z + fz * 2.5
     this.addStructure(player.faction, 'wall', x, z, false, true, player.yaw)
-    this.spawnPulse(x, z, player.faction, 2.2, 0.35)
-    this.fx.cast('earth', x, z, player.yaw)
+    if (player.faction === 'earth') {
+      // the stone wall rises out of the ground in segments, middle first, with dust (MASTER_PLAN 6.3)
+      const st = this.structures[this.structures.length - 1]
+      const wall = stoneWall()
+      wall.position.copy(st.mesh.position)
+      wall.rotation.copy(st.mesh.rotation)
+      this.disposeObject(st.mesh)
+      this.scene.add(wall)
+      st.mesh = wall
+      this.risingWalls.push({ mesh: wall, t: 0 })
+      this.updateRisingWalls(0)
+      for (let i = 0; i < EARTH.wall.segments; i++) {
+        const u = (i + 0.5) / EARTH.wall.segments - 0.5
+        const wx = x + Math.cos(player.yaw) * u * 3.2
+        const wz = z - Math.sin(player.yaw) * u * 3.2
+        this.earth.dustBurst(wx, wz, 3, 0.6, 0.8)
+        this.earth.grit(wx, heightAt(wx, wz) + 0.2, wz, 3, 2, 3)
+      }
+      this.earth.crack(x, z, 3.4, player.yaw + Math.PI / 2)
+      this.earthShake(x, z, 0.18)
+    } else {
+      this.spawnPulse(x, z, player.faction, 2.2, 0.35)
+      this.fx.cast('earth', x, z, player.yaw)
+    }
   }
 
   private castBurst(player: Fighter, radius: number, damage: number, burn: boolean): void {
@@ -4472,6 +4661,13 @@ export class Game {
       if (!structure.art) continue
       if (structure.alive) structure.ttl -= dt
       if (structure.alive && structure.ttl > 0) continue
+      if (structure.faction === 'earth' && structure.kind === 'wall' && structure.alive) {
+        // the stone wall crumbles back into rubble and dust (MASTER_PLAN 6.3)
+        const g = heightAt(structure.x, structure.z)
+        this.earth.chunksAt(structure.x, g + 0.8, structure.z, 8, 0.32, 2, 2)
+        this.earth.dustBurst(structure.x, structure.z, EARTH.dust.medium, 1.2)
+      }
+      this.risingWalls = this.risingWalls.filter((w) => w.mesh !== structure.mesh)
       this.disposeObject(structure.mesh)
       this.structures.splice(i, 1)
     }
@@ -4843,8 +5039,10 @@ export class Game {
       this.slash.rotation.set(look.tilt, player.yaw, look.roll)
       this.slash.scale.set(look.flip * (wide ? 1.6 : 1), wide ? 1.6 : 1, 1)
       const mat = this.slash.material as THREE.MeshBasicMaterial
-      mat.color.setHex(ELEMENTS[player.faction].accent)
-      mat.opacity = 0.9 * (1 - slashAge / 0.26)
+      // Earth (6.3): a pale dusty streak, not a bright green one; the dust and rock do the talking
+      const earthy = player.faction === 'earth'
+      mat.color.setHex(earthy ? 0xd9cbb0 : ELEMENTS[player.faction].accent)
+      mat.opacity = (earthy ? 0.45 : 0.9) * (1 - slashAge / 0.26)
     } else this.slash.visible = false
     this.updateFireBlade(player, animDt)
     this.updateWaterBlade(player, animDt)
@@ -5309,6 +5507,17 @@ export class Game {
           }
         },
         /** Water effects made and live (MASTER_PLAN 6.2), plus how soaked / frosted the nearest foe is. */
+        earthInfo() {
+          const p = self.player()
+          return {
+            ...self.earth.made,
+            ...self.earth.info(),
+            dustLive: self.smokeFx.live,
+            staggered: self.fighters.filter((f) => f.alive && f.stunT > 0).length,
+            walls: self.risingWalls.length,
+            combo: p ? { step: p.combo.step, t: p.combo.t } : null,
+          }
+        },
         waterInfo() {
           const p = self.player()
           const soaked = self.fighters.filter((f) => f.alive && f.soakT > 0).length

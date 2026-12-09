@@ -1,0 +1,462 @@
+// Earth effects in the world (MASTER_PLAN 6.3): rock chunks with the scanned rock texture that tumble,
+// bounce and sink away; the ring of rock spikes from the combo's ground slam; cracks and craters on the
+// ground that fade; dust that rolls out low and settles. The numbers are in earth-fx.ts; game.ts says when.
+//
+// Particles (dust, grit) go to the normal-blend FxBus `dust`, so they read as solid, not glowing.
+import * as THREE from 'three'
+import type { FxBus } from './fx.ts'
+import { GroundDecals } from './ground-decals.ts'
+import { EARTH, bounce, chunkScale, dustColor, markAlpha, share, spikeHeight, spikeLife, spikeSpot, type EarthTier } from './earth-fx.ts'
+import { surfaceAt } from './terrain.ts'
+
+// The scanned rock texture (public/textures/rock_face_*, CC0, see public/textures/LICENSE.txt), shared
+// by every rock: chunks, spikes, thrown rocks and boulders.
+let rockMat: THREE.MeshStandardMaterial | null = null
+export function rockMaterial(): THREE.MeshStandardMaterial {
+  if (rockMat) return rockMat
+  const loader = new THREE.TextureLoader()
+  const map = loader.load('./textures/rock_face_col.jpg')
+  map.colorSpace = THREE.SRGBColorSpace
+  const normal = loader.load('./textures/rock_face_nor.jpg')
+  for (const t of [map, normal]) {
+    t.wrapS = THREE.RepeatWrapping
+    t.wrapT = THREE.RepeatWrapping
+    t.repeat.set(1.5, 1.5)
+  }
+  rockMat = new THREE.MeshStandardMaterial({ map, normalMap: normal, color: 0xb0a090, roughness: 0.94, metalness: 0, flatShading: true })
+  return rockMat
+}
+
+/** A lumpy rock: an icosahedron with its corners pushed in and out (fixed seed per shape). */
+export function rockGeometry(radius: number, seed = 1): THREE.BufferGeometry {
+  const geo = new THREE.IcosahedronGeometry(radius, 1)
+  const pos = geo.attributes.position as THREE.BufferAttribute
+  let s = seed * 9301 + 49297
+  const rnd = () => {
+    s = (s * 16807) % 2147483647
+    return s / 2147483647
+  }
+  // the same corner appears in several faces: push each distinct corner once
+  const seen = new Map<string, number>()
+  const v = new THREE.Vector3()
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i)
+    const key = `${v.x.toFixed(3)},${v.y.toFixed(3)},${v.z.toFixed(3)}`
+    let k = seen.get(key)
+    if (k === undefined) {
+      k = 0.72 + rnd() * 0.5
+      seen.set(key, k)
+    }
+    v.multiplyScalar(k)
+    v.y *= 0.8
+    pos.setXYZ(i, v.x, v.y, v.z)
+  }
+  geo.computeVertexNormals()
+  return geo
+}
+
+// Crack (left cell) and crater (right cell), drawn in the alpha channel; GroundDecals darkens by it.
+function markAtlas(): THREE.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 256
+  c.height = 128
+  const g = c.getContext('2d') as CanvasRenderingContext2D
+  let seed = 23
+  const rnd = () => {
+    seed = (seed * 16807) % 2147483647
+    return seed / 2147483647
+  }
+  g.lineCap = 'round'
+  g.strokeStyle = 'rgba(255,255,255,1)'
+  // crack: jagged lines branching out from the middle
+  const branch = (x: number, y: number, a: number, len: number, w: number, depth: number) => {
+    let px = x
+    let py = y
+    g.lineWidth = w
+    g.beginPath()
+    g.moveTo(px, py)
+    const steps = 6
+    for (let i = 0; i < steps; i++) {
+      a += (rnd() - 0.5) * 0.9
+      px += Math.cos(a) * (len / steps)
+      py += Math.sin(a) * (len / steps)
+      g.lineTo(px, py)
+      if (depth > 0 && rnd() < 0.3) branch(px, py, a + (rnd() < 0.5 ? 0.9 : -0.9), len * 0.45, w * 0.6, depth - 1)
+    }
+    g.stroke()
+  }
+  for (let i = 0; i < 6; i++) branch(64, 64, (i / 6) * Math.PI * 2 + rnd() * 0.5, 34 + rnd() * 22, 3.2, 2)
+  const hole = g.createRadialGradient(64, 64, 0, 64, 64, 12)
+  hole.addColorStop(0, 'rgba(255,255,255,0.9)')
+  hole.addColorStop(1, 'rgba(255,255,255,0)')
+  g.fillStyle = hole
+  g.fillRect(40, 40, 48, 48)
+  // crater: a dark middle, a pale gap, a dark broken rim with thrown dirt round it
+  const cx = 192
+  const crater = g.createRadialGradient(cx, 64, 0, cx, 64, 44)
+  crater.addColorStop(0, 'rgba(255,255,255,0.95)')
+  crater.addColorStop(0.55, 'rgba(255,255,255,0.75)')
+  crater.addColorStop(0.75, 'rgba(255,255,255,0.35)')
+  crater.addColorStop(0.88, 'rgba(255,255,255,0.8)')
+  crater.addColorStop(1, 'rgba(255,255,255,0)')
+  g.fillStyle = crater
+  g.beginPath()
+  g.arc(cx, 64, 44, 0, Math.PI * 2)
+  g.fill()
+  for (let i = 0; i < 40; i++) {
+    const a = rnd() * Math.PI * 2
+    const d = 40 + rnd() * 20
+    g.fillStyle = `rgba(255,255,255,${0.3 + rnd() * 0.5})`
+    g.beginPath()
+    g.arc(cx + Math.cos(a) * d, 64 + Math.sin(a) * d, 1.5 + rnd() * 3.5, 0, Math.PI * 2)
+    g.fill()
+  }
+  for (let i = 0; i < 5; i++) {
+    g.save()
+    g.translate(cx, 64)
+    branch(0, 0, rnd() * Math.PI * 2, 50, 2.2, 1)
+    g.restore()
+  }
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  return tex
+}
+
+interface Chunk {
+  x: number
+  y: number
+  z: number
+  vx: number
+  vy: number
+  vz: number
+  ax: number
+  ay: number
+  az: number
+  spin: number
+  angle: number
+  size: number
+  t: number
+  resting: boolean
+}
+
+interface SpikeRing {
+  x: number
+  z: number
+  ground: number[]
+  angles: number[]
+  dists: number[]
+  tilt: number[]
+  size: number[]
+  t: number
+}
+
+const MAX_RINGS = 2
+
+export class EarthVisuals {
+  private tier: EarthTier = 'medium'
+  private time = 0
+  private readonly marks: GroundDecals
+  private readonly chunkMesh: THREE.InstancedMesh
+  private readonly chunks: Chunk[] = []
+  private readonly spikeMesh: THREE.InstancedMesh
+  private readonly rings: SpikeRing[] = []
+  private readonly m4 = new THREE.Matrix4()
+  private readonly q = new THREE.Quaternion()
+  private readonly q2 = new THREE.Quaternion()
+  private readonly ax = new THREE.Vector3()
+  private readonly up = new THREE.Vector3(0, 1, 0)
+  private readonly p = new THREE.Vector3()
+  private readonly s = new THREE.Vector3()
+  private chunksShown = 0
+  private spikesShown = 0
+  /** Counts for the test hook. */
+  readonly made = { chunks: 0, spikes: 0, cracks: 0, craters: 0, dust: 0 }
+
+  constructor(scene: THREE.Scene, private readonly dust: FxBus) {
+    this.marks = new GroundDecals(scene, EARTH.mark.max, markAtlas(), { strength: 0.62, key: 'eb-earth-mark' })
+    const most = Math.max(EARTH.chunks.low, EARTH.chunks.medium, EARTH.chunks.high)
+    this.chunkMesh = new THREE.InstancedMesh(rockGeometry(1, 3), rockMaterial(), most)
+    this.chunkMesh.castShadow = true
+    const spikeMat = rockMaterial().clone()
+    spikeMat.color.setHex(0xc4bcae)
+    this.spikeMesh = new THREE.InstancedMesh(spikeGeometry(), spikeMat, EARTH.spikes.count * MAX_RINGS)
+    this.spikeMesh.castShadow = true
+    this.m4.makeScale(0, 0, 0)
+    for (const mesh of [this.chunkMesh, this.spikeMesh]) {
+      for (let i = 0; i < mesh.count; i++) mesh.setMatrixAt(i, this.m4)
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+      mesh.frustumCulled = false
+      scene.add(mesh)
+    }
+  }
+
+  setTier(tier: EarthTier): void {
+    this.tier = tier
+  }
+
+  /** How many of a burst to draw on this tier. */
+  count(n: number): number {
+    return share(n, this.tier)
+  }
+
+  clear(): void {
+    this.chunks.length = 0
+    this.rings.length = 0
+    this.marks.clear()
+    this.m4.makeScale(0, 0, 0)
+    for (const mesh of [this.chunkMesh, this.spikeMesh]) {
+      for (let i = 0; i < mesh.count; i++) mesh.setMatrixAt(i, this.m4)
+      mesh.instanceMatrix.needsUpdate = true
+    }
+    this.chunksShown = 0
+    this.spikesShown = 0
+  }
+
+  // ---------------- marks on the ground ----------------
+
+  /** A crack in the ground `size` m across, its long side along `yaw`. */
+  crack(x: number, z: number, size: number, yaw: number): void {
+    this.marks.add(x, z, size, 0, this.time, size * 1.25, yaw)
+    this.made.cracks++
+  }
+
+  /** A crater `size` m across. */
+  crater(x: number, z: number, size: number): void {
+    this.marks.add(x, z, size, 1, this.time)
+    this.made.craters++
+  }
+
+  // ---------------- dust and grit ----------------
+
+  /** A burst of dust rolling out round (x, z): `n` puffs (before the tier share), out to about `reach` m. */
+  dustBurst(x: number, z: number, n: number, reach: number, size = 1): void {
+    const g = surfaceAt(x, z)
+    const col = dustColor(0)
+    const k = this.count(n)
+    for (let i = 0; i < k; i++) {
+      const a = Math.random() * Math.PI * 2
+      const sp = reach * (1.2 + Math.random() * 1.6)
+      this.dust.dust(x + Math.cos(a) * 0.3, g + 0.2 + Math.random() * 0.4, z + Math.sin(a) * 0.3, Math.cos(a) * sp, 0.4 + Math.random() * 1.2, Math.sin(a) * sp,
+        1.4 + Math.random() * 1.2, (26 + Math.random() * 22) * size, col, g)
+    }
+    this.made.dust += k
+  }
+
+  /** One dust puff (a trail, a kick off a foot or a blade). */
+  puff(x: number, y: number, z: number, vx: number, vy: number, vz: number, size = 1): void {
+    const g = surfaceAt(x, z)
+    this.dust.dust(x, y, z, vx, vy, vz, 1 + Math.random() * 0.8, (18 + Math.random() * 14) * size, dustColor(0), g)
+    this.made.dust++
+  }
+
+  /** Small chips thrown out of the ground (grit particles, not meshes). */
+  grit(x: number, y: number, z: number, n: number, speed: number, up = 3): void {
+    const g = surfaceAt(x, z)
+    for (let i = 0; i < this.count(n); i++) {
+      const a = Math.random() * Math.PI * 2
+      const sp = speed * (0.4 + Math.random() * 0.8)
+      this.dust.grit(x, y, z, Math.cos(a) * sp, up * (0.5 + Math.random()), Math.sin(a) * sp, g)
+    }
+  }
+
+  // ---------------- rock chunks ----------------
+
+  /**
+   * Rock chunks thrown from (x, y, z): `n` of them (before the tier), about `size` m across, flying out
+   * at about `speed` m/s and `up` m/s upward; aimed along (dirX, dirZ) when given, else all round.
+   */
+  chunksAt(x: number, y: number, z: number, n: number, size: number, speed: number, up: number, dirX = 0, dirZ = 0): void {
+    const k = Math.min(EARTH.chunks[this.tier], Math.max(1, Math.round(n * EARTH.tierShare[this.tier])))
+    for (let i = 0; i < k; i++) {
+      const a = Math.random() * Math.PI * 2
+      const sp = speed * (0.4 + Math.random() * 0.8)
+      const c: Chunk = {
+        x,
+        y,
+        z,
+        vx: Math.cos(a) * sp + dirX * speed,
+        vy: up * (0.6 + Math.random() * 0.7),
+        vz: Math.sin(a) * sp + dirZ * speed,
+        ax: Math.random() - 0.5,
+        ay: Math.random() - 0.5,
+        az: Math.random() - 0.5,
+        spin: 4 + Math.random() * 8,
+        angle: Math.random() * 6,
+        size: size * (0.45 + Math.random() * 0.6),
+        t: 0,
+        resting: false,
+      }
+      if (this.chunks.length >= EARTH.chunks[this.tier]) this.chunks.shift()
+      this.chunks.push(c)
+    }
+    this.made.chunks += k
+  }
+
+  // ---------------- spikes ----------------
+
+  /** The combo slam's ring of rock spikes bursting up round (x, z). */
+  spikes(x: number, z: number, scale = 1): void {
+    const n = EARTH.spikes.count
+    const ring: SpikeRing = { x, z, ground: [], angles: [], dists: [], tilt: [], size: [], t: 0 }
+    for (let i = 0; i < n; i++) {
+      const s = spikeSpot(i, n, EARTH.spikes.radius * scale, Math.random())
+      ring.angles.push(s.angle)
+      ring.dists.push(s.dist)
+      ring.ground.push(surfaceAt(x + Math.sin(s.angle) * s.dist, z + Math.cos(s.angle) * s.dist))
+      // spikes lean outward, away from the slam
+      ring.tilt.push(0.25 + Math.random() * 0.25)
+      ring.size.push(scale * (0.75 + Math.random() * 0.5))
+    }
+    if (this.rings.length >= MAX_RINGS) this.rings.shift()
+    this.rings.push(ring)
+    this.made.spikes += n
+  }
+
+  // ---------------- every frame ----------------
+
+  update(dt: number, time: number): void {
+    this.time = time
+    this.updateChunks(dt)
+    this.updateSpikes(dt)
+    this.marks.fade(time, markAlpha)
+  }
+
+  private updateChunks(dt: number): void {
+    if (this.chunks.length === 0 && this.chunksShown === 0) return
+    for (let i = this.chunks.length - 1; i >= 0; i--) {
+      const c = this.chunks[i]
+      c.t += dt
+      if (c.t >= EARTH.chunk.life) {
+        this.chunks.splice(i, 1)
+        continue
+      }
+      if (c.resting) continue
+      c.vy -= 16 * dt
+      c.x += c.vx * dt
+      c.y += c.vy * dt
+      c.z += c.vz * dt
+      c.angle += c.spin * dt
+      const floor = surfaceAt(c.x, c.z) + c.size * 0.35
+      if (c.y < floor) {
+        c.y = floor
+        const b = bounce(c.vy)
+        c.vy = b.vy
+        c.vx *= b.keep
+        c.vz *= b.keep
+        c.spin *= 0.6
+        if (b.rest && Math.hypot(c.vx, c.vz) < 0.8) c.resting = true
+        // a small puff of dust where it lands hard
+        if (!b.rest && Math.random() < 0.5) this.puff(c.x, floor, c.z, c.vx * 0.2, 0.3, c.vz * 0.2, 0.5)
+      }
+    }
+    const n = Math.max(this.chunks.length, this.chunksShown)
+    for (let i = 0; i < n; i++) {
+      const c = this.chunks[i]
+      if (!c) this.m4.makeScale(0, 0, 0)
+      else {
+        this.ax.set(c.ax, c.ay, c.az).normalize()
+        this.q.setFromAxisAngle(this.ax, c.angle)
+        // sinking into the ground at the end of its life
+        const k = chunkScale(c.t)
+        this.p.set(c.x, c.y - (1 - k) * c.size * 0.6, c.z)
+        this.s.setScalar(c.size * (0.4 + 0.6 * k))
+        this.m4.compose(this.p, this.q, this.s)
+      }
+      this.chunkMesh.setMatrixAt(i, this.m4)
+    }
+    this.chunkMesh.instanceMatrix.needsUpdate = true
+    this.chunksShown = this.chunks.length
+  }
+
+  private updateSpikes(dt: number): void {
+    if (this.rings.length === 0 && this.spikesShown === 0) return
+    for (let i = this.rings.length - 1; i >= 0; i--) {
+      this.rings[i].t += dt
+      if (this.rings[i].t >= spikeLife()) this.rings.splice(i, 1)
+    }
+    const per = EARTH.spikes.count
+    let k = 0
+    for (const r of this.rings) {
+      for (let j = 0; j < per; j++, k++) {
+        const h = spikeHeight(r.t, j)
+        if (h <= 0) {
+          this.m4.makeScale(0, 0, 0)
+        } else {
+          const a = r.angles[j]
+          const d = r.dists[j]
+          // lean outward: turn about the horizontal axis at right angles to the way out
+          this.ax.set(Math.cos(a), 0, -Math.sin(a))
+          this.q.setFromAxisAngle(this.ax, r.tilt[j])
+          this.q2.setFromAxisAngle(this.up, a * 3.1)
+          this.q.multiply(this.q2)
+          const size = r.size[j]
+          const tall = EARTH.spikes.height * size
+          // the spike's base sits a little below the ground; it pushes up out of it
+          this.p.set(r.x + Math.sin(a) * d, r.ground[j] - tall * (1 - h) - 0.1, r.z + Math.cos(a) * d)
+          this.s.set(EARTH.spikes.width * size, tall, EARTH.spikes.width * size)
+          this.m4.compose(this.p, this.q, this.s)
+        }
+        this.spikeMesh.setMatrixAt(k, this.m4)
+      }
+    }
+    for (; k < this.spikesShown; k++) {
+      this.m4.makeScale(0, 0, 0)
+      this.spikeMesh.setMatrixAt(k, this.m4)
+    }
+    this.spikeMesh.instanceMatrix.needsUpdate = true
+    this.spikesShown = this.rings.length * per
+  }
+
+  /** Live counts (test hook). */
+  info(): { chunks: number; spikes: number } {
+    let spikes = 0
+    for (const r of this.rings) for (let j = 0; j < EARTH.spikes.count; j++) if (spikeHeight(r.t, j) > 0) spikes++
+    return { chunks: this.chunks.length, spikes }
+  }
+}
+
+// A rough rock spike: a five-sided cone with its base at y = 0 and point at y = 1, corners pushed about.
+function spikeGeometry(): THREE.BufferGeometry {
+  const geo = new THREE.ConeGeometry(1, 1, 6, 5)
+  geo.translate(0, 0.5, 0)
+  const pos = geo.attributes.position as THREE.BufferAttribute
+  const uv = geo.attributes.uv as THREE.BufferAttribute
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i)
+    const y = pos.getY(i)
+    const z = pos.getZ(i)
+    // jagged, broken faces: each corner pushed in or out by a hash of where it is
+    const h = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453
+    const k = 1 + (h - Math.floor(h) - 0.5) * 0.55 * (1 - y * 0.6)
+    pos.setXYZ(i, x * k, y, z * k)
+    // texture around the spike at about the same scale as up it, so the rock grain shows
+    uv.setXY(i, uv.getX(i) * 1.2, uv.getY(i) * 2.4)
+  }
+  geo.computeVertexNormals()
+  return geo
+}
+
+/**
+ * The Earth bend's stone wall (3.15 m wide, about 1.5 m tall): `EARTH.wall.segments` rough rock blocks
+ * side by side, each a child with `userData.seg` (its index) so it can rise out of the ground in turn
+ * (`wallRise`). Its own material copy, because a structure's mesh is disposed when it goes.
+ */
+export function stoneWall(): THREE.Group {
+  const g = new THREE.Group()
+  const n = EARTH.wall.segments
+  const mat = rockMaterial().clone()
+  for (let i = 0; i < n; i++) {
+    const block = new THREE.Mesh(rockGeometry(1, 11 + i), mat)
+    const w = 3.3 / n
+    const tall = 1.35 + ((i * 7) % 3) * 0.12
+    block.scale.set(w * 0.62, tall * 0.62, 0.42)
+    block.position.set(-1.65 + w * (i + 0.5), tall * 0.5, i % 2 ? 0.06 : -0.05)
+    block.rotation.y = (i % 3) * 0.2 - 0.2
+    block.castShadow = true
+    block.receiveShadow = true
+    block.userData.seg = i
+    block.userData.top = block.position.y
+    g.add(block)
+  }
+  return g
+}
