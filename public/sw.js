@@ -1,5 +1,5 @@
 // Offline cache. Bump VERSION when you ship a new build so phones drop old files.
-const VERSION = 'bastions-2026-12-09-punch'
+const VERSION = 'bastions-2026-12-09-cities'
 
 self.addEventListener('install', () => self.skipWaiting())
 
