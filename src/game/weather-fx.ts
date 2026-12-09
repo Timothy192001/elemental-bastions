@@ -58,6 +58,7 @@ export class WeatherFX {
   private tier: ConcreteTier = 'medium'
   private readonly time = { value: 0 }
   private readonly cam = { value: new THREE.Vector3() }
+  private readonly ashAt = { value: new THREE.Vector4(ASH.x, ASH.z, ASH.full, ASH.reach) }
   private readonly rain: THREE.Mesh
   private readonly rainGeo: THREE.InstancedBufferGeometry
   private readonly splash: THREE.Mesh
@@ -172,7 +173,7 @@ export class WeatherFX {
     // ---- ash near the Fire base ----
     this.ashGeo = quadInstances(ASH.count.high, { aSeed: seeds(ASH.count.high) })
     const ashMat = new THREE.ShaderMaterial({
-      uniforms: { uTime: this.time, uCam: this.cam, uStorm: STORM, uAsh: { value: new THREE.Vector4(ASH.x, ASH.z, ASH.full, ASH.reach) } },
+      uniforms: { uTime: this.time, uCam: this.cam, uStorm: STORM, uAsh: this.ashAt },
       vertexShader: `
         uniform float uTime;
         uniform vec3 uCam;
@@ -257,7 +258,8 @@ export class WeatherFX {
     this.last = time
     this.time.value += dt
     this.cam.value.copy(cam)
-    // ash only near the Fire base
+    // ash only near the Fire base (it follows the Fire city on a map switch)
+    this.ashAt.value.set(ASH.x, ASH.z, ASH.full, ASH.reach)
     this.ash.visible = Math.hypot(cam.x - ASH.x, cam.z - ASH.z) < ASH.reach + 30
     if (this.weather !== 'rain') return
     // splashes: age each one; a finished one starts again somewhere near the camera

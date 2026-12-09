@@ -1,0 +1,42 @@
+# Adding a map
+
+Since MASTER_PLAN 8.7 a map is plain data. The game builds whichever map the match setup picks.
+
+## 1. Write the map's numbers
+
+Open `src/game/map-defs.ts`, copy `BASTIONS`, and give the copy a new `id` and `name`. Then change what makes it different:
+
+| Field | What it does |
+| --- | --- |
+| `worldHalf` | Half the size of the drawn ground (m). The first map uses 180. |
+| `fieldLimit` | Fighters stay inside this (m). It must be at least 10 m inside `worldHalf`. |
+| `bases` | The four city spots. Each city turns to face the centre (0, 0), where the Conquest shrine stands. The cities need about 106 m between them, and a city's wall (44 m) plus 4 m must fit inside `fieldLimit`. |
+| `terrain.hills` | Layers of rolling hills: `amp` is the height (m), `wave` is the width (m). |
+| `terrain.seed` | Any two numbers. Changing them gives different hills with the same feel. |
+| `terrain.plateau*` | The flat raised ground each city stands on. `plateauRadius` must be at least 52. |
+| `terrain.rim*` | The hills that rise past the edge of the field. |
+| `ridges` | Rocky ridges, each a line from (ax, az) to (bx, bz) with a `height` and a `width`. Keep the march lines between cities open. |
+| `hazards` | Lava pools and ice discs: `x`, `z`, radius `r` and `kind`. Keep them outside the city walls and off the roads. |
+| `lagoon` | The moat round the Water city (`r` is the outer shore and `dry` the dry city floor), or `null` for no moat. |
+| `centrePost` | The name of the Conquest post in the centre. |
+
+Add the new map to `MAP_DEFS`. The match setup's **Map** row lists every map in that order.
+
+The roads (each city to the centre, and round the ring of cities), the Conquest gate posts, the city layouts and gates, bot routes, footstep sounds, ambience, the ash near the Fire city, ground painting, trees, grass and props all follow from these numbers. You don't need to change any other file.
+
+## 2. Check it
+
+- `mapProblem(def)` in `maps.ts` says what is wrong, for example cities overlapping or a pool inside a wall. `maps.test.ts` runs it on every map, so `npm test` fails until the map is sound.
+- `node --experimental-strip-types tools/maps/snapshot.ts <id>` prints the map's fingerprint (ground heights, city spots, roads, posts, colliders). Run it without an id before and after a code change to prove the first map did not move.
+- To try numbers in the running game before editing the file, run `npm run dev`. In the browser console, run `__bastions.addMap({...})`, then open the match setup (end the match and choose **Change setup**) and pick the map. `__bastions.mapInfo()` shows the map being played, every map's id, how many worlds were rebuilt, and the scene's object count (it should come back to the same number when you switch back).
+
+## How it works
+
+- `map-defs.ts` holds only data. `elements.ts` and `terrain.ts` start from the first map.
+- `maps.ts` `useMap(id)` points every rule module at another map. The arrays and objects keep their identity (`BASE_POS`, `LAYOUTS`, `ROAD_LIST`, `RIDGES`, `HAZARDS`, `LAGOON`, `CONQUEST_POSTS`, `ASH`), so references held elsewhere stay good. `WORLD_HALF`, `FIELD_LIMIT` and `BASE_DIST` are `export let`, so every importer sees the new value.
+- `game.ts` `loadMap` runs at the start of a match. If the map changed, it disposes the old drawn world (`World.dispose`), builds the new one and recomputes the city spots and gate circles. A match on the map already standing starts exactly as fast as before.
+- Scenery is placed by each city's land (`inLand`, `landIndex` in `elements.ts`: the nearest city), not by quadrant, so any layout works.
+
+## Not per map yet
+
+These are good next fields when a map needs them: the sky and time of day, the ground colours of each city's land, which trees grow, and the number of cities (always four, one per element).

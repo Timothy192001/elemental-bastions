@@ -77,13 +77,17 @@ Controller (Xbox, PlayStation or any standard pad; plug it in or pair it, then p
 Phone
 
 - The left stick runs. Drag the right side of the screen to look. The stick appears under your thumb
-- Dodge, Jump, Block (hold), and Punch sit along the bottom right, with Swap, Dash and the element button above them (Dash above Block, the element button above Punch). Pull the stick back while pressing Dash to dash backward
+- Three buttons on the bottom right (Simple phone controls, on by default):
+  - **Punch**: tap for the 4-hit combo, hold to charge a bend
+  - **Element button** (above Punch): tap to use the chosen move; swipe up or down on it to change move (Art → signature → technique 1 → technique 2)
+  - **Jump**: tap to jump (twice to double jump, hold in the air to fly); swipe left or right to dodge that way (keep holding to roll); swipe up to dash (with the stick pulled back, dash backward); swipe down and hold to block (just before a hit to parry). Little arrows on the buttons show the swipes
+- Turn off "Simple phone controls" in Settings → Controls to get every button back: Dodge, Jump, Block (hold), and Punch along the bottom right, with Swap, Dash and the element button above them (Dash above Block, the element button above Punch). Pull the stick back while pressing Dash to dash backward
 
 ## What a match is
 
 Each corner is a different ground: rocky earth, volcanic fire, high pale air, and icy water, with roads into an open center. Every bastion has a core and 40 troops for the whole match.
 
-After you pick a bastion you choose the match: the mode (Bastion Siege; Conquest is coming) and the teams. **Free-for-all**: all four bastions fight each other. **2 v 2**: you and an ally you choose from your two neighbours against the other two. **1 v 3**: you alone against the other three, who fight together. Your last choices are remembered.
+After you pick a bastion you choose the match: the map (only The Four Bastions so far; new maps are added in `src/game/map-defs.ts`, see `docs/adding-a-map.md`), the mode (Bastion Siege; Conquest is coming) and the teams. **Free-for-all**: all four bastions fight each other. **2 v 2**: you and an ally you choose from your two neighbours against the other two. **1 v 3**: you alone against the other three, who fight together. Your last choices are remembered.
 
 Knock every enemy bastion out to win: break its core, or wear down its troops until none are left. If your core is destroyed, you lose. If you fall, you return to your core after a few seconds while it stands. Your core does not.
 

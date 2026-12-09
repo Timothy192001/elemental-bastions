@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { SIGNATURE } from './signature.ts'
 import {
-  BOT_TECH, botTechWait, botTechnique, SLOT_ORDER, TECH, TECHS, aimAt, blastShare, fanYaws, geyserLevel, inBand, lobUp, nextMoveSlot, slabRise, sweptHit, techFor,
+  BOT_TECH, botTechWait, botTechnique, SLOT_ORDER, TECH, TECHS, aimAt, blastShare, fanYaws, geyserLevel, inBand, lobUp, nextMoveSlot, prevMoveSlot, slabRise, sweptHit, techFor,
   wheelSpin, type TechId,
 } from './techniques.ts'
 
@@ -105,6 +105,11 @@ for (const id of all) {
   assert.ok(per >= 20 && per <= 60, `${id} damage ${per}`)
 }
 
+for (const sl of SLOT_ORDER) {
+  assert.equal(prevMoveSlot(nextMoveSlot(sl)), sl)
+  assert.equal(nextMoveSlot(prevMoveSlot(sl)), sl)
+}
+assert.equal(prevMoveSlot('art'), 'tech2')
 console.log('techniques tests passed')
 
 // bots: a technique only when the target is in its range; both picked over many rolls; waits scale

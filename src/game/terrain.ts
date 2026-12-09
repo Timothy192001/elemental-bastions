@@ -4,73 +4,60 @@
 // so the ground mesh, fighters, shots, buildings and the camera all agree. World units are metres.
 
 import { BASE_POS, FIELD_LIMIT, ORDER_IDS, WORLD_HALF, type ElementId } from './elements.ts'
+import { BASTIONS, type HazardZone, type MapDef, type Ridge } from './map-defs.ts'
 
+export type { FlatZone, Ridge } from './map-defs.ts'
+
+/** The ground's tuning for the map being played (map-defs.ts `terrain`; a map switch changes it in place). */
 export const TERRAIN = {
-  // Rolling hills: three layers of smooth noise (height in m, wavelength in m).
-  hills: [
-    { amp: 6.5, wave: 96 },
-    { amp: 1.9, wave: 34 },
-    { amp: 0.4, wave: 11 },
-  ],
-  // Each base sits on flat raised ground, with a ramp down to the hills.
-  plateauHeight: 2.6,
-  // wide enough for the walled cities (MASTER_PLAN 8.2: wall ring 44 m)
-  plateauRadius: 54,
-  plateauRamp: 20,
-  // Hills climb into a rim past the edge of the playable field.
-  rimHeight: 9,
-  rimStart: FIELD_LIMIT - 6,
-  rimWidth: 26,
+  hills: BASTIONS.terrain.hills.map((h) => ({ ...h })),
+  seed: { ...BASTIONS.terrain.seed },
+  plateauHeight: BASTIONS.terrain.plateauHeight,
+  plateauRadius: BASTIONS.terrain.plateauRadius,
+  plateauRamp: BASTIONS.terrain.plateauRamp,
+  rimHeight: BASTIONS.terrain.rimHeight,
+  rimStart: FIELD_LIMIT - BASTIONS.terrain.rimInset,
+  rimWidth: BASTIONS.terrain.rimWidth,
   // Ridge collider spacing along a ridge (m).
   ridgeStep: 3,
-} as const
-
-export interface Ridge {
-  ax: number
-  az: number
-  bx: number
-  bz: number
-  // Crest height (m) and half width at the base (m).
-  height: number
-  width: number
 }
 
-// Rocky ridges in the open ground between bases. They leave the straight march lines between
-// neighbouring bases and the middle open, so armies still meet, but they split the flanks.
-export const RIDGES: Ridge[] = [
-  { ax: -28, az: -66, bx: -8, bz: -40, height: 6, width: 6 },
-  { ax: 30, az: 62, bx: 12, bz: 38, height: 6.5, width: 6 },
-  { ax: 66, az: -30, bx: 40, bz: -10, height: 5.5, width: 5.5 },
-  { ax: -64, az: 26, bx: -40, bz: 8, height: 6, width: 6 },
-  { ax: -120, az: 10, bx: -96, bz: -14, height: 7, width: 7 },
-  { ax: 118, az: -8, bx: 96, bz: 16, height: 7, width: 7 },
-]
+// Rocky ridges in the open ground between bases (this map's; the same array all game long).
+export const RIDGES: Ridge[] = BASTIONS.ridges.map((r) => ({ ...r }))
 
-export interface FlatZone {
-  x: number
-  z: number
-  r: number
-}
-
-// Fire lava pools and Water ice discs (moved here from world.ts so the ground can lie flat under them).
-export const HAZARDS: (FlatZone & { kind: 'lava' | 'ice' })[] = [
-  // outside the city walls (MASTER_PLAN 8.2), off the roads
-  { x: 132, z: -48, r: 4.5, kind: 'lava' },
-  { x: 48, z: -132, r: 3.6, kind: 'lava' },
-  { x: 93, z: -39, r: 3.4, kind: 'lava' },
-  { x: 132, z: 48, r: 4.6, kind: 'ice' },
-  { x: 48, z: 132, r: 3.8, kind: 'ice' },
-  { x: 39, z: 93, r: 3.5, kind: 'ice' },
-]
+// Fire lava pools and Water ice discs (the ground lies flat under them).
+export const HAZARDS: HazardZone[] = BASTIONS.hazards.map((h) => ({ ...h }))
 
 /** The shallow lagoon round Tidecrest: a moat round the city walls (MASTER_PLAN 8.2). Flat at plateau
- *  height so the water lies on it; the city inside the wall stays dry (`LAGOON_DRY`). */
-export const LAGOON = { x: BASE_POS.water.x, z: BASE_POS.water.z, r: 60 }
+ *  height so the water lies on it; the city inside the wall stays dry (`LAGOON_DRY`). r = 0: no moat. */
+export const LAGOON = { x: BASE_POS.water.x, z: BASE_POS.water.z, r: BASTIONS.lagoon?.r ?? 0 }
 /** The dry city floor inside the lagoon (the wall ring plus its footing). */
-export const LAGOON_DRY = { x: BASE_POS.water.x, z: BASE_POS.water.z, r: 46.5 }
+export const LAGOON_DRY = { x: BASE_POS.water.x, z: BASE_POS.water.z, r: BASTIONS.lagoon?.dry ?? 0 }
+
+/** Switch the ground to another map (maps.ts `useMap`; after elements.ts `applyMapLayout`). */
+export function applyMapTerrain(def: MapDef): void {
+  const t = def.terrain
+  TERRAIN.hills = t.hills.map((h) => ({ ...h }))
+  TERRAIN.seed = { ...t.seed }
+  TERRAIN.plateauHeight = t.plateauHeight
+  TERRAIN.plateauRadius = t.plateauRadius
+  TERRAIN.plateauRamp = t.plateauRamp
+  TERRAIN.rimHeight = t.rimHeight
+  TERRAIN.rimStart = FIELD_LIMIT - t.rimInset
+  TERRAIN.rimWidth = t.rimWidth
+  RIDGES.length = 0
+  RIDGES.push(...def.ridges.map((r) => ({ ...r })))
+  HAZARDS.length = 0
+  HAZARDS.push(...def.hazards.map((h) => ({ ...h })))
+  LAGOON.x = LAGOON_DRY.x = BASE_POS.water.x
+  LAGOON.z = LAGOON_DRY.z = BASE_POS.water.z
+  LAGOON.r = def.lagoon?.r ?? 0
+  LAGOON_DRY.r = def.lagoon?.dry ?? 0
+}
 
 /** In the moat's water (not the dry city floor), at least `inset` metres from either shore. */
 export function inMoat(x: number, z: number, inset = 0): boolean {
+  if (LAGOON.r <= 0) return false
   const d = Math.hypot(x - LAGOON.x, z - LAGOON.z)
   return d < LAGOON.r - inset && d > LAGOON_DRY.r + inset
 }
@@ -109,7 +96,7 @@ function segDist(x: number, z: number, r: Ridge): number {
 /** Hills and ridges only (no flattening). */
 export function naturalHeight(x: number, z: number): number {
   let h = 0
-  for (const l of TERRAIN.hills) h += l.amp * valueNoise(x / l.wave + 17.3, z / l.wave - 4.1)
+  for (const l of TERRAIN.hills) h += l.amp * valueNoise(x / l.wave + TERRAIN.seed.x, z / l.wave + TERRAIN.seed.z)
   for (const r of RIDGES) {
     const d = segDist(x, z, r)
     if (d < r.width) {
@@ -139,8 +126,10 @@ export function heightAt(x: number, z: number): number {
     const t = blendOut(Math.hypot(x - p.x, z - p.z), TERRAIN.plateauRadius, TERRAIN.plateauRamp)
     h = TERRAIN.plateauHeight + (h - TERRAIN.plateauHeight) * t
   }
-  const lt = blendOut(Math.hypot(x - LAGOON.x, z - LAGOON.z), LAGOON.r, 12)
-  h = TERRAIN.plateauHeight + (h - TERRAIN.plateauHeight) * lt
+  if (LAGOON.r > 0) {
+    const lt = blendOut(Math.hypot(x - LAGOON.x, z - LAGOON.z), LAGOON.r, 12)
+    h = TERRAIN.plateauHeight + (h - TERRAIN.plateauHeight) * lt
+  }
   // Hazard pools lie flat at the height of their centre.
   for (const hz of HAZARDS) {
     const d = Math.hypot(x - hz.x, z - hz.z)
