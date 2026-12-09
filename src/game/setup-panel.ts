@@ -18,7 +18,7 @@ import { WEATHER_NAMES, WEATHER_ORDER, normalizeWeather } from './weather.ts'
 import { DIFFICULTY_NAMES, DIFFICULTY_ORDER, normalizeDifficulty } from './bot-skill.ts'
 
 /** Modes shown in the picker that are not playable yet. */
-const COMING: { name: string; note: string }[] = [{ name: 'Conquest', note: 'Coming next' }]
+const COMING: { name: string; note: string }[] = []
 
 export interface SetupPanelOptions {
   /** Swatch colour per bastion (CSS). */

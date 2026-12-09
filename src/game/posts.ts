@@ -1,15 +1,16 @@
 /**
- * Command posts and reinforcement tickets (Battlefront style).
- * Pure rules: no Three.js, no DOM, no randomness. game.ts feeds it unit positions
- * and reads views / events back. Two teams (0 and 1); the game decides who is on which.
+ * Command posts and reinforcement tickets (Battlefront style), for 2 to 4 teams (MASTER_PLAN 5.2).
+ * Pure rules: no Three.js, no DOM, no randomness. game.ts feeds it unit positions and reads views /
+ * events back. Teams are the numbers from modes.ts `teamsFor` (0 = the player's team).
  *
- * Progress runs -1..1: positive = team 0 (blue), negative = team 1 (red), matching
- * Gemini's PostView so PostVisuals.sync(posts.views, dt) can take `views` as is.
+ * A post has an owner (a team, or -1 = neutral) and a capture `progress` 0..1 held by `claim` (the team
+ * whose bar it is). Taking a post someone else owns means draining their bar to neutral first, then
+ * filling your own.
  */
 
-export type Team = 0 | 1
+export type Team = number
 /** -1 = neutral. */
-export type Owner = Team | -1
+export type Owner = number
 
 export interface PostDef {
   id: string
@@ -26,7 +27,7 @@ export interface PostUnit {
   alive: boolean
 }
 
-/** Same shape as Gemini's PostView. The objects are updated in place every update(). */
+/** Updated in place every update(). */
 export interface PostView {
   id: string
   name: string
@@ -34,6 +35,8 @@ export interface PostView {
   z: number
   radius: number
   owner: Owner
+  /** the team whose capture bar `progress` is (-1 = nobody's) */
+  claim: Owner
   progress: number
   contested: boolean
 }
@@ -43,12 +46,15 @@ export type PostEvent =
   /** The post was drained to neutral; `from` is the team that lost it. */
   | { type: 'neutralized'; postId: string; from: Team }
   | { type: 'contested'; postId: string }
+  /** A team ran out of tickets. */
+  | { type: 'out'; team: Team }
   | { type: 'victory'; team: Team }
   | { type: 'draw' }
 
 /** Every number in one place. */
 export const POSTS = {
-  startTickets: 150,
+  /** Tickets for each bastion on a team (a 2-bastion team gets twice as many). */
+  ticketsPerBastion: 60,
   /** One unit alone takes a post from neutral to captured in this long. */
   captureSeconds: 8,
   /** Speed multiplier is 1 + (units - 1) * perExtraUnit, capped at maxSpeedMult. */
@@ -56,46 +62,55 @@ export const POSTS = {
   maxSpeedMult: 3,
   /** An empty owned post climbs back to full ownership over this long (from neutral). */
   driftSeconds: 30,
-  /** A partly taken, unowned post falls back to neutral over this long (from a full side). */
+  /** A partly taken, unowned post falls back to neutral over this long (from full). */
   drainSeconds: 12,
-  /** The team owning fewer posts loses bleedAmount tickets every bleedEvery seconds. */
-  bleedEvery: 4,
+  /** Every team owning fewer posts than the leader loses bleedAmount tickets every bleedEvery seconds. */
+  bleedEvery: 6,
   bleedAmount: 1,
   deathCost: 1,
 } as const
 
 const EPS = 1e-9
-const sign = (team: Team): number => (team === 0 ? 1 : -1)
 
 export class Posts {
   /** Live views, one per post, in definition order. Treat as read-only. */
   readonly views: PostView[]
   /** Tickets per team. Treat as read-only; use onDeath() to spend one. */
-  readonly tickets: [number, number]
+  readonly tickets: number[]
+  /** Tickets each team started with. */
+  readonly startTickets: number[]
   /** null while playing, a team once the match is decided, -1 for a draw. */
   winner: Owner | null = null
 
   private bleedClock = 0
-  private bleedTeam: Owner = -1
+  private readonly counts: number[]
+  private readonly outSeen: boolean[]
 
-  constructor(defs: readonly PostDef[], startOwners: readonly Owner[] = [], startTickets: number = POSTS.startTickets) {
+  /**
+   * teams: how many teams (numbered 0..teams-1). startOwners: the owner of each post at the start.
+   * tickets: each team's starting tickets.
+   */
+  constructor(defs: readonly PostDef[], startOwners: readonly Owner[], tickets: readonly number[]) {
     const seen = new Set<string>()
     this.views = defs.map((d, i) => {
       if (seen.has(d.id)) throw new Error(`duplicate post id: ${d.id}`)
       seen.add(d.id)
       const owner = startOwners[i] ?? -1
-      return {
-        id: d.id,
-        name: d.name,
-        x: d.x,
-        z: d.z,
-        radius: d.radius,
-        owner,
-        progress: owner === -1 ? 0 : sign(owner),
-        contested: false,
-      }
+      return { id: d.id, name: d.name, x: d.x, z: d.z, radius: d.radius, owner, claim: owner, progress: owner === -1 ? 0 : 1, contested: false }
     })
-    this.tickets = [startTickets, startTickets]
+    this.tickets = tickets.slice()
+    this.startTickets = tickets.slice()
+    this.counts = tickets.map(() => 0)
+    this.outSeen = tickets.map((t) => t <= 0)
+  }
+
+  get teams(): number {
+    return this.tickets.length
+  }
+
+  /** Is a team still in (tickets left)? */
+  alive(team: Team): boolean {
+    return (this.tickets[team] ?? 0) > 0
   }
 
   /** Advance the rules by dt seconds. Returns the events of this step (empty most frames). */
@@ -110,7 +125,7 @@ export class Posts {
 
   /** A unit of `team` died: that team loses a ticket. */
   onDeath(team: Team): void {
-    if (this.winner !== null) return
+    if (this.winner !== null || this.tickets[team] === undefined) return
     this.tickets[team] = Math.max(0, this.tickets[team] - POSTS.deathCost)
   }
 
@@ -119,7 +134,7 @@ export class Posts {
     return this.views.filter((p) => p.owner === team && !p.contested)
   }
 
-  /** The owned, uncontested post closest to (x, z), or null (caller falls back to its base). */
+  /** The owned, uncontested post closest to (x, z), or null (the caller falls back to its base). */
   nearestSpawn(team: Team, x: number, z: number): PostView | null {
     let best: PostView | null = null
     let bestD = Infinity
@@ -141,89 +156,107 @@ export class Posts {
     return n
   }
 
+  /** Teams that bleed right now: still in, and owning fewer posts than the leader. */
+  bleeding(): Team[] {
+    let lead = 0
+    for (let t = 0; t < this.teams; t++) if (this.alive(t)) lead = Math.max(lead, this.owned(t))
+    const out: Team[] = []
+    for (let t = 0; t < this.teams; t++) if (this.alive(t) && this.owned(t) < lead) out.push(t)
+    return out
+  }
+
   private step(p: PostView, dt: number, units: readonly PostUnit[], events: PostEvent[]): void {
     const r2 = p.radius * p.radius
-    let n0 = 0
-    let n1 = 0
+    const c = this.counts
+    c.fill(0)
+    let present = 0
+    let team: Team = -1
+    let n = 0
     for (const u of units) {
-      if (!u.alive) continue
+      if (!u.alive || c[u.team] === undefined) continue
       const dx = u.x - p.x
       const dz = u.z - p.z
       if (dx * dx + dz * dz > r2) continue
-      if (u.team === 0) n0++
-      else n1++
+      if (c[u.team] === 0) present++
+      c[u.team]++
+      team = u.team
+      n++
     }
 
-    const contested = n0 > 0 && n1 > 0
+    const contested = present > 1
     if (contested && !p.contested) events.push({ type: 'contested', postId: p.id })
     p.contested = contested
     if (contested) return
 
-    const n = n0 + n1
-    if (n > 0) {
-      const team: Team = n0 > 0 ? 0 : 1
-      const mult = Math.min(POSTS.maxSpeedMult, 1 + (n - 1) * POSTS.perExtraUnit)
-      p.progress += sign(team) * mult * (dt / POSTS.captureSeconds)
-    } else if (p.owner === -1) {
-      // Nobody here and nobody owns it: a half-taken post falls back to neutral.
-      const step = dt / POSTS.drainSeconds
-      p.progress = p.progress > 0 ? Math.max(0, p.progress - step) : Math.min(0, p.progress + step)
-    } else {
-      // Nobody here, someone owns it: it drifts back to fully theirs.
-      const home = sign(p.owner)
-      const step = dt / POSTS.driftSeconds
-      p.progress = home > 0 ? Math.min(home, p.progress + step) : Math.max(home, p.progress - step)
+    if (present === 1) {
+      const rate = Math.min(POSTS.maxSpeedMult, 1 + (n - 1) * POSTS.perExtraUnit) * (dt / POSTS.captureSeconds)
+      if (p.owner === team) {
+        p.claim = team
+        p.progress = Math.min(1, p.progress + rate)
+      } else if (p.owner !== -1) {
+        // someone else's post: drain their bar first
+        p.progress -= rate
+        if (p.progress <= EPS) {
+          events.push({ type: 'neutralized', postId: p.id, from: p.owner })
+          p.owner = -1
+          p.claim = -1
+          p.progress = 0
+        }
+      } else if (p.claim === team || p.claim === -1 || p.progress <= EPS) {
+        p.claim = team
+        p.progress += rate
+        if (p.progress >= 1 - EPS) {
+          p.progress = 1
+          p.owner = team
+          events.push({ type: 'captured', postId: p.id, team })
+        }
+      } else {
+        // another team's half-taken bar: wear it down first
+        p.progress = Math.max(0, p.progress - rate)
+        if (p.progress <= EPS) p.claim = -1
+      }
+      return
     }
-    p.progress = Math.max(-1, Math.min(1, p.progress))
 
-    // An owned post must be drained to neutral before the other team can take it.
-    if (p.owner === 0 && p.progress <= EPS) {
-      p.owner = -1
-      events.push({ type: 'neutralized', postId: p.id, from: 0 })
-    } else if (p.owner === 1 && p.progress >= -EPS) {
-      p.owner = -1
-      events.push({ type: 'neutralized', postId: p.id, from: 1 })
-    }
+    // nobody here
     if (p.owner === -1) {
-      if (p.progress >= 1 - EPS) this.capture(p, 0, events)
-      else if (p.progress <= -1 + EPS) this.capture(p, 1, events)
+      p.progress = Math.max(0, p.progress - dt / POSTS.drainSeconds)
+      if (p.progress <= EPS) p.claim = -1
+    } else {
+      p.claim = p.owner
+      p.progress = Math.min(1, p.progress + dt / POSTS.driftSeconds)
     }
   }
 
-  private capture(p: PostView, team: Team, events: PostEvent[]): void {
-    p.owner = team
-    p.progress = sign(team)
-    events.push({ type: 'captured', postId: p.id, team })
-  }
-
-  /** The team owning fewer posts bleeds. Ties bleed no one. */
   private bleed(dt: number): void {
-    const a = this.owned(0)
-    const b = this.owned(1)
-    const behind: Owner = a < b ? 0 : b < a ? 1 : -1
-    if (behind !== this.bleedTeam) {
-      this.bleedTeam = behind
+    const behind = this.bleeding()
+    if (behind.length === 0) {
       this.bleedClock = 0
+      return
     }
-    if (behind === -1) return
     this.bleedClock += dt
     while (this.bleedClock >= POSTS.bleedEvery - EPS) {
       this.bleedClock -= POSTS.bleedEvery
-      this.tickets[behind] = Math.max(0, this.tickets[behind] - POSTS.bleedAmount)
+      for (const t of behind) this.tickets[t] = Math.max(0, this.tickets[t] - POSTS.bleedAmount)
     }
   }
 
-  /** A team loses when its tickets reach 0. Both at 0 in the same step is a draw. */
+  /** A team is out at 0 tickets. The last team in wins; if the last ones go out together, a draw. */
   private decide(events: PostEvent[]): void {
-    const out0 = this.tickets[0] <= 0
-    const out1 = this.tickets[1] <= 0
-    if (out0 && out1) {
+    const left: Team[] = []
+    for (let t = 0; t < this.teams; t++) {
+      if (this.alive(t)) left.push(t)
+      else if (!this.outSeen[t]) {
+        this.outSeen[t] = true
+        events.push({ type: 'out', team: t })
+      }
+    }
+    if (left.length === 1) {
+      this.winner = left[0]
+      events.push({ type: 'victory', team: left[0] })
+    } else if (left.length === 0) {
       this.winner = -1
       events.push({ type: 'draw' })
-    } else if (out0 || out1) {
-      const team: Team = out0 ? 1 : 0
-      this.winner = team
-      events.push({ type: 'victory', team })
     }
   }
 }

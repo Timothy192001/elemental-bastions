@@ -8,13 +8,15 @@ import type { MatchPhase } from './sim.ts'
 import { normalizeWeather, type WeatherSetting } from './weather.ts'
 import { normalizeDifficulty, type Difficulty } from './bot-skill.ts'
 
-export type ModeId = 'siege'
+export type ModeId = 'siege' | 'conquest'
 
-/** How a match is decided. `cores`: knock every enemy bastion out (core broken, or troops spent). */
-export type WinRule = 'cores'
+/** How a match is decided. `cores`: knock every enemy bastion out (core broken, or troops spent).
+ * `tickets`: run every enemy team out of tickets (posts.ts; MASTER_PLAN 5.2). */
+export type WinRule = 'cores' | 'tickets'
 
-/** Where a fallen player comes back. `core`: at home, and only while the home core stands. */
-export type RespawnRule = 'core'
+/** Where a fallen player comes back. `core`: at home, and only while the home core stands.
+ * `posts`: at the nearest post the team holds (home if none), while the team has tickets. */
+export type RespawnRule = 'core' | 'posts'
 
 /** Which game systems a mode switches on. */
 export interface ModeSystems {
@@ -98,10 +100,24 @@ export const MODES: Record<ModeId, ModeDef> = {
     bots: { cap: CAP.soldiers, start: 4, pool: 40, firstWave: 11, playerEvery: 14, rivalEvery: 10 },
     teams: ['ffa', 'duo', 'solo'],
   },
+  conquest: {
+    id: 'conquest',
+    name: 'Conquest',
+    blurb: 'Hold the command posts. Every fallen fighter costs a ticket, and teams holding fewer posts than the leader bleed tickets. Run the enemy out.',
+    win: 'tickets',
+    respawn: 'posts',
+    respawnDelay: STAT.respawn,
+    timeLimit: null,
+    // cores cannot be broken: the posts decide it
+    systems: { cores: false, building: true, summon: true, ore: true, posts: true, tickets: true },
+    // tickets, not troops, limit the armies (pool is never reached)
+    bots: { cap: CAP.soldiers, start: 4, pool: 9999, firstWave: 8, playerEvery: 11, rivalEvery: 8 },
+    teams: ['ffa', 'duo', 'solo'],
+  },
 }
 
 /** Modes in the order the picker shows them. */
-export const MODE_ORDER: readonly ModeId[] = ['siege']
+export const MODE_ORDER: readonly ModeId[] = ['siege', 'conquest']
 
 export const DEFAULT_MODE: ModeId = 'siege'
 
@@ -180,11 +196,20 @@ export interface MatchView {
   troops: Record<ElementId, number>
   /** Soldiers of each bastion alive on the field (the player not counted). */
   fielded: Record<ElementId, number>
+  /** Tickets per team (Conquest); empty in modes without tickets. */
+  tickets: number[]
 }
 
 /** Is a bastion out of the match: core broken, or troops spent with nobody left standing? */
 export function bastionOut(view: MatchView, id: ElementId): boolean {
-  return !view.cores[id].alive || (view.troops[id] <= 0 && view.fielded[id] <= 0)
+  if (!view.cores[id].alive || (view.troops[id] <= 0 && view.fielded[id] <= 0)) return true
+  // Conquest: the team's tickets are gone and this bastion's last soldier has fallen
+  return view.tickets.length > 0 && (view.tickets[view.teams[id]] ?? 1) <= 0 && view.fielded[id] <= 0
+}
+
+/** Has a team run out of tickets? (never, in modes without tickets) */
+export function teamOut(view: MatchView, team: number): boolean {
+  return view.tickets.length > 0 && (view.tickets[team] ?? 1) <= 0
 }
 
 /** Bastions against the player, in map order. */
@@ -199,6 +224,11 @@ export function modeStatus(mode: ModeDef, view: MatchView): MatchPhase {
       // Your core is the only way you lose: your captain keeps coming back while it stands.
       if (!view.cores[view.player].alive) return 'lose'
       return enemiesOf(view).every((id) => bastionOut(view, id)) ? 'win' : 'play'
+    case 'tickets': {
+      // Out of tickets loses (even if soldiers still stand); every enemy team out wins.
+      if (teamOut(view, view.teams[view.player])) return 'lose'
+      return enemiesOf(view).every((id) => teamOut(view, view.teams[id])) ? 'win' : 'play'
+    }
   }
 }
 
@@ -225,6 +255,14 @@ export function objectiveLine(mode: ModeDef, view: MatchView): string {
       }
       return `${names(fallen)} fallen. ${left.length} still stand${left.length === 1 ? 's' : ''}.`
     }
+    case 'tickets': {
+      const mine = view.tickets[view.teams[view.player]] ?? 0
+      if (mine <= 0) return 'Out of tickets.'
+      const foes = [...new Set(enemiesOf(view).map((id) => view.teams[id]))].filter((t) => !teamOut(view, t))
+      if (foes.length === 0) return 'The field is yours.'
+      const best = Math.max(...foes.map((t) => view.tickets[t]))
+      return `Hold the posts. ${mine} tickets to their ${best}.`
+    }
   }
 }
 
@@ -234,6 +272,8 @@ export function canRespawn(mode: ModeDef, view: MatchView, faction: ElementId, d
   switch (mode.respawn) {
     case 'core':
       return view.cores[faction].alive
+    case 'posts':
+      return !teamOut(view, view.teams[faction])
   }
 }
 
@@ -245,6 +285,7 @@ export function reinforceEvery(mode: ModeDef, faction: ElementId, player: Elemen
 /** Can a bastion still send reinforcements? */
 export function canReinforce(mode: ModeDef, view: MatchView, faction: ElementId): boolean {
   if (view.troops[faction] <= 0) return false
+  if (mode.systems.tickets && teamOut(view, view.teams[faction])) return false
   return mode.systems.cores ? view.cores[faction].alive : true
 }
 
@@ -279,5 +320,6 @@ export function freshView(mode: ModeDef, setup: MatchSetup, player: ElementId): 
     cores: per(() => ({ hp: STAT.coreHp, alive: true })),
     troops: per(() => Math.max(0, mode.bots.pool - mode.bots.start)),
     fielded: per(() => mode.bots.start),
+    tickets: [],
   }
 }

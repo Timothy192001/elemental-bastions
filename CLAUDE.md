@@ -23,7 +23,7 @@ npm run build        # static site in dist/
 npm start            # optional: node server.mjs serves dist/ on 47321
 ```
 
-`npm test` runs, in order: `sim.test.ts`, `rig.test.ts`, `brain.test.ts`, `combat-text.test.ts`, `minimap.test.ts`, `posts.test.ts`, `move.test.ts`, `guard.test.ts`, `combo.test.ts`, `bend.test.ts`, `terrain.test.ts`, `modes.test.ts`, `hand-pose.test.ts`, `face-expr.test.ts`, `lod.test.ts`, `idle.test.ts`, `camera.test.ts`, `sky.test.ts`, `atmosphere.test.ts`, `wind.test.ts`, `tracks.test.ts`, `base-plan.test.ts`, `ripples.test.ts`, `weather.test.ts`, `mix.test.ts`, `footsteps.test.ts`, `combat-sfx.test.ts`, `element-sfx.test.ts`, `score.test.ts`, `ambience.test.ts`, `bot-skill.test.ts`, each as:
+`npm test` runs, in order: `sim.test.ts`, `rig.test.ts`, `brain.test.ts`, `combat-text.test.ts`, `minimap.test.ts`, `posts.test.ts`, `move.test.ts`, `guard.test.ts`, `combo.test.ts`, `bend.test.ts`, `terrain.test.ts`, `modes.test.ts`, `hand-pose.test.ts`, `face-expr.test.ts`, `lod.test.ts`, `idle.test.ts`, `camera.test.ts`, `sky.test.ts`, `atmosphere.test.ts`, `wind.test.ts`, `tracks.test.ts`, `base-plan.test.ts`, `ripples.test.ts`, `weather.test.ts`, `mix.test.ts`, `footsteps.test.ts`, `combat-sfx.test.ts`, `element-sfx.test.ts`, `score.test.ts`, `ambience.test.ts`, `bot-skill.test.ts`, `conquest.test.ts`, each as:
 
 `node --experimental-strip-types --disable-warning=ExperimentalWarning src/game/<file>.ts`
 
@@ -45,9 +45,11 @@ Add new `*.test.ts` files to the `test` script in `package.json`. Tests import w
 | `src/game/brain.ts` | Pure bot decisions: target scoring, retreat, slot rings, gather-then-push. Tuning lives in `BRAIN`. |
 | `src/game/bot-skill.ts` | Pure bot skill rules (MASTER_PLAN 5.1): `Difficulty` recruit / samurai / shogun (`DEFAULT_DIFFICULTY` samurai, setup field `difficulty`, the "Enemy skill" row in the match setup), `SKILL` (reaction time, guard / parry / dodge chances, combo length, bend pace, flight chance, retreat health, weakest-core focus; never damage), `guardPlan`, `shotThreat` / `dodgeShot`, `comboLength`, `wantsFlight`, `pickRivalCore`. Game side: `this.skill`, `BotAct` per bot (`acts`), `warnSwing` (from `trySwing` and the player's combo start), `botMoves` (dodges, flight), `botFlightFx`, `rivalFor`, healing while retreating. Bots now move through `stepMove` like the player. Hook `botSkill()`. Tests in `bot-skill.test.ts`. |
 | `src/game/brain.test.ts` | Tests for `brain.ts` |
-| `src/game/posts.ts` | Pure command-post and ticket rules (capture, contest, drain, drift, bleed, spawn points, victory). Tuning in `POSTS`. Two teams, `PostView`-shaped `views`. |
+| `src/game/posts.ts` | Pure command-post and ticket rules for any number of teams (owner -1 = neutral; capture, contest, drain, drift, bleed for teams holding fewer posts than the leader, a ticket per death `onDeath`, out at 0, victory / draw). Tuning in `POSTS` (`ticketsPerBastion` 60). `PostView`-shaped `views`. |
+| `src/game/conquest.ts` | Pure Conquest layout (MASTER_PLAN 5.2): `CONQUEST_POSTS` (a gate post per bastion at `CONQUEST.doorstep` of the base distance, plus the centre `Crossroads Shrine`), `teamCount`, `startOwners`, `startTickets`, `pickPost` (bot target: nearest post not held, threatened own posts first, defenders hold home, raiders favour enemy posts), `spawnPost`. Tests in `conquest.test.ts`. |
+| `src/game/post-visuals.ts` | `PostVisuals`: per post a pole, nobori banner (eases to the owner colour, sways) and two ground rings on `surfaceAt` (capture fill via `setDrawRange`, contested gold edge). `build` / `sync` / `clear`. |
 | `src/game/posts.test.ts` | Tests for `posts.ts` |
-| `src/game/modes.ts` | Pure match modes: `MODES` (win rule, respawn rule, time limit, systems on / off, bot numbers), `getMode`, `modeStatus`, `objectiveLine`, `canRespawn`, `reinforceEvery`, `canReinforce`. `game.ts` keeps the current mode in `this.mode`; `start(id, modeId)`. Only `siege` (Bastion Siege) so far. Team setups (`ffa` / `duo` / `solo`), `MatchSetup`, `normalizeSetup`, `teamsFor`, `hostile`, `bastionOut` (core broken or troops spent), `enemyBastion` (team-aware rival), troop pools (`bots.pool`). |
+| `src/game/modes.ts` | Pure match modes: `MODES` (win rule, respawn rule, time limit, systems on / off, bot numbers), `getMode`, `modeStatus`, `objectiveLine`, `canRespawn`, `reinforceEvery`, `canReinforce`. `game.ts` keeps the current mode in `this.mode`; `start(id, modeId)`. `siege` (Bastion Siege) and `conquest` (win rule `tickets`, respawn rule `posts`; `teamOut`; `MatchView.tickets`). Team setups (`ffa` / `duo` / `solo`), `MatchSetup`, `normalizeSetup`, `teamsFor`, `hostile`, `bastionOut` (core broken or troops spent), `enemyBastion` (team-aware rival), troop pools (`bots.pool`). |
 | `src/game/setup-panel.ts` | Pre-match panel on the menu (mode, teams, ally, weather, Back / Start), `ebq-` CSS. Remembers the last setup via `game.ts` (`localStorage` `eb_match`). |
 | `src/game/modes.test.ts` | Tests for `modes.ts` (Siege numbers pinned to the pre-modes game; win / lose agrees with `sim.matchStatus` for every core combination) |
 | `src/game/world.ts` | Map, terrain, cores, props, walls/towers meshes |
@@ -118,7 +120,7 @@ Add new `*.test.ts` files to the `test` script in `package.json`. Tests import w
 
 **`sim.ts`** — the rules engine. Game code calls it; it never calls the game. Keep new capture / ticket math in a similarly pure module (e.g. `src/game/posts.ts`) with tests.
 
-**`game.ts`** — owns runtime state: fighters, structures, cores, `matchTime`, the frame loop, camera, and wiring. `window.__bastions` is the in-page test hook (`skipIntro`, `hold`, `snapshot` (incl. `mode`), `advanceSim`, `forceEnd`, `strikeCore`, `hitTally`, `openSettings`, `mixInfo`, `loudTest`, `perfInfo` (incl. `captainTris` / `captainCalls` / `captainLods`), `forceLod`, `warp(x, z)`, `ripple(x, z, s)`, `weather(w)`, `pinCamera(from, to)` (fixed camera for before / after pictures), `timeOfDay(id)`, `nearestFoe()`, …). Do **not** leave a temporary `window.__ebGame` (or similar) in a shippable build.
+**`game.ts`** — owns runtime state: fighters, structures, cores, `matchTime`, the frame loop, camera, and wiring. `window.__bastions` is the in-page test hook (`skipIntro`, `hold`, `snapshot` (incl. `mode`), `advanceSim`, `forceEnd`, `strikeCore`, `hitTally`, `openSettings`, `mixInfo`, `loudTest`, `perfInfo` (incl. `captainTris` / `captainCalls` / `captainLods`), `forceLod`, `warp(x, z)`, `ripple(x, z, s)`, `weather(w)`, `pinCamera(from, to)` (fixed camera for before / after pictures), `timeOfDay(id)`, `nearestFoe()`, `conquest()` (tickets, bleeding, post owners), …). Do **not** leave a temporary `window.__ebGame` (or similar) in a shippable build.
 
 Frame loop (play): `feel.remove()` → sim with `dt * feel.timeScale()` (camera lerp uses unscaled dt) → place camera → `feel.apply(raw)` → `camera.updateMatrixWorld()` → `combat.update(raw)` → `updateRadar()` → render → `perf.frame(elapsed)` with **unclamped** elapsed (sim itself still clamps to 0.05 s).
 
@@ -158,7 +160,7 @@ CSS prefixes (keep new UI on its own prefix):
 - `ebq-` match setup panel
 - `ebn-` cinematic letterbox and grain
 - `eb-fps` FPS readout
-- `ebk-` reserved for the ticket HUD
+- `ebk-` ticket HUD (Conquest post diamonds `#ebk-posts` / `.ebk-post`; the ticket counts live in the team chips)
 
 **HUD corners (target Battlefront layout):** kill feed **top-left**, radar **top-right**, tickets **top-center**.
 

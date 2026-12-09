@@ -33,6 +33,9 @@ import { Minimap, type MapStructure } from './minimap.ts'
 import { MusicBus } from './music.ts'
 import { SCORE, easeTension, moodTarget } from './score.ts'
 import { Soundscape } from './soundscape.ts'
+import { Posts, type PostUnit } from './posts.ts'
+import { CONQUEST_POSTS, pickPost, spawnPost, startOwners, startTickets } from './conquest.ts'
+import { PostVisuals } from './post-visuals.ts'
 import { SKILL, comboLength, dodgeShot, guardPlan, normalizeDifficulty, pickRivalCore, wantsFlight, type Skill } from './bot-skill.ts'
 import { PerfGovernor } from './perf.ts'
 import { PostFX } from './post.ts'
@@ -455,6 +458,11 @@ export class Game {
   private endTimer = 0
   private endKind: 'win' | 'lose' = 'lose'
   private stats = { time: 0, kills: 0, cores: 0, ore: 0, deaths: 0 }
+  // Conquest (MASTER_PLAN 5.2): the posts and tickets, their look, and one reused unit list
+  private posts: Posts | null = null
+  private postVis: PostVisuals | null = null
+  private postUnits: PostUnit[] = []
+  private postMarks: HTMLElement[] = []
   private buildMode = false
   private placeCd = 0
   private artCd = 0
@@ -1058,6 +1066,7 @@ export class Game {
     this.ensureStarters()
     this.view = freshView(this.mode, this.setup, id)
     this.view.cores = this.coreState
+    this.setupPosts()
     this.hitCounts = { enemy: 0, allied: 0 }
     this.refreshGhosts()
     this.ore = STAT.oreStart
@@ -1346,6 +1355,7 @@ export class Game {
       this.updatePulses(dt)
       this.tickSpawns(dt)
       this.countFielded()
+      this.tickPosts(dt)
       this.checkEnd()
     }
     if (this.phase === 'ending') {
@@ -1382,7 +1392,10 @@ export class Game {
       const defenders = alive.filter((f) => f.role === 'defend').length
       const role: Role = defenders < 2 ? 'defend' : alive.length % 4 === 0 ? 'skirmish' : 'march'
       const lay = LAYOUTS[id]
-      this.spawnFighter(id, role, lay.spawn.x, lay.spawn.z, lay.yaw)
+      // Conquest: reinforcements walk out of the team's post nearest home (home itself if none is held)
+      const post = this.posts ? spawnPost(this.posts.views, this.view.teams[id], lay.x, lay.z) : null
+      const at = post ? resolveCircle(post.x + (Math.random() - 0.5) * 3, post.z + (Math.random() - 0.5) * 3, 0.5, this.world.colliders) : lay.spawn
+      this.spawnFighter(id, role, at.x, at.z, lay.yaw)
       this.view.troops[id] -= 1
     }
   }
@@ -2391,7 +2404,9 @@ export class Game {
   private maybeRespawn(f: Fighter): void {
     if (!canRespawn(this.mode, this.matchView(), f.faction, f.deadT)) return
     const lay = LAYOUTS[f.faction]
-    const spot = resolveCircle(lay.spawn.x, lay.spawn.z, f.radius, this.world.colliders)
+    // Conquest: back at the held post nearest where you fell
+    const post = this.posts ? spawnPost(this.posts.views, this.view.teams[f.faction], f.x, f.z) : null
+    const spot = resolveCircle(post ? post.x + 1.5 : lay.spawn.x, post ? post.z + 1.5 : lay.spawn.z, f.radius, this.world.colliders)
     f.x = spot.x
     f.z = spot.z
     f.yaw = lay.yaw
@@ -2414,7 +2429,7 @@ export class Game {
     f.bendCd = 0
     f.slam = null
     this.camYaw = f.yaw
-    this.hint('You are back at the core.')
+    this.hint(post ? `You are back at ${post.name}.` : 'You are back at the core.')
     this.hintT = 2.5
   }
 
@@ -2545,6 +2560,29 @@ export class Game {
     }
     const intruder = this.nearestFighterNear(f.faction, home.x, home.z, 16)
     if (intruder && (f.role === 'defend' || woundedCore)) return { kind: 'unit', id: intruder.id }
+    if (this.posts) {
+      // Conquest: take and hold posts (defenders hold their own doorstep); with every post held, hunt.
+      const team = this.view.teams[f.faction]
+      const post = pickPost(this.posts.views, team, f.x, f.z, f.role === 'defend', `door-${f.faction}`, f.id % 3 === 1)
+      if (post) {
+        const a = f.id * 2.399
+        const r = Math.min(post.radius - 2, 1.5 + (f.id % 3) * 1.4)
+        return { kind: 'point', x: post.x + Math.cos(a) * r, z: post.z + Math.sin(a) * r }
+      }
+      // every post held: hunt the nearest foe (cores cannot be broken in Conquest)
+      let prey: Fighter | null = null
+      let pd = Infinity
+      for (const o of this.fighters) {
+        if (!o.alive || !this.foe(o.faction, f.faction)) continue
+        const d = Math.hypot(o.x - f.x, o.z - f.z)
+        if (d < pd) {
+          pd = d
+          prey = o
+        }
+      }
+      if (prey) return { kind: 'unit', id: prey.id }
+      return { kind: 'point', x: f.homeX, z: f.homeZ }
+    }
     if (f.role === 'defend') return { kind: 'point', x: f.homeX, z: f.homeZ }
     if (f.role === 'skirmish' && Math.hypot(f.x, f.z) > 16) return { kind: 'point', x: 0, z: 0 }
     const rival = this.rivalFor(f)
@@ -2665,6 +2703,80 @@ export class Game {
       f.cooldown = act.comboLeft > 0 ? gap : f.period * act.comboLen - gap * (act.comboLen - 1)
     }
     this.warnSwing(f, 0.18)
+  }
+
+  // Conquest set-up for a new match (nothing in other modes).
+  private setupPosts(): void {
+    this.posts = null
+    this.postVis?.clear()
+    for (const m of this.postMarks) m.remove()
+    this.postMarks = []
+    const row = document.getElementById('ebk-posts')
+    if (row) row.hidden = !this.mode.systems.posts
+    if (!this.mode.systems.posts) return
+    const teams = this.view.teams
+    this.posts = new Posts(CONQUEST_POSTS, startOwners(teams), startTickets(teams))
+    this.view.tickets = this.posts.tickets
+    if (!this.postVis) this.postVis = new PostVisuals(this.scene)
+    this.postVis.build(this.posts.views, (t) => this.teamColor(t))
+    if (row) {
+      for (const p of this.posts.views) {
+        const m = document.createElement('i')
+        m.className = 'ebk-post'
+        m.title = p.name
+        row.append(m)
+        this.postMarks.push(m)
+      }
+    }
+  }
+
+  // A team's colour: the player's own element for the player's team, else the first bastion on it.
+  private teamColor(team: number): number {
+    if (team === this.view.teams[this.element]) return ELEMENTS[this.element].accent
+    const id = ORDER.find((o) => this.view.teams[o] === team)
+    return id ? ELEMENTS[id].accent : 0xe8e2d2
+  }
+
+  // Conquest each tick: who stands on which post, captures, bleeding, teams running out.
+  private tickPosts(dt: number): void {
+    const posts = this.posts
+    if (!posts) return
+    const units = this.postUnits
+    let n = 0
+    for (const f of this.fighters) {
+      if (!f.alive) continue
+      // fighters high in flight do not hold a post
+      if (f.mv.y > 3) continue
+      let u = units[n]
+      if (!u) units[n] = u = { team: 0, x: 0, z: 0, alive: true }
+      u.team = this.view.teams[f.faction]
+      u.x = f.x
+      u.z = f.z
+      u.alive = true
+      n++
+    }
+    units.length = n
+    const mine = this.view.teams[this.element]
+    for (const e of posts.update(dt, units)) {
+      if (e.type === 'captured') {
+        const p = posts.views.find((v) => v.id === e.postId)!
+        if (e.team === mine) {
+          this.hint(`${p.name} is ours.`)
+          this.hintT = 2.5
+          this.audio.summon()
+        }
+      } else if (e.type === 'neutralized' && e.from === mine) {
+        const p = posts.views.find((v) => v.id === e.postId)!
+        this.hint(`${p.name} is lost.`)
+        this.hintT = 2.5
+        this.minimap?.ping(p.x, p.z, '#ff5a36')
+        this.audio.deny()
+      } else if (e.type === 'out' && e.team !== mine) {
+        const names = ORDER.filter((o) => this.view.teams[o] === e.team).map((o) => ELEMENTS[o].bastion).join(' and ')
+        this.hint(`${names} ${names.includes(' and ') ? 'are' : 'is'} out of tickets.`)
+        this.hintT = 3
+      }
+    }
   }
 
   // The rival bastion a bot marches on: the nearest, or (Samurai and Shogun) a clearly weaker core.
@@ -2955,6 +3067,7 @@ export class Game {
     victim.alive = false
     victim.deadT = 0.001
     victim.figure.barGroup.visible = false
+    this.posts?.onDeath(this.view.teams[victim.faction])
     if (attacker?.role === 'player') {
       this.ore += STAT.orePerKill
       this.stats.kills += 1
@@ -3008,7 +3121,7 @@ export class Game {
 
   private hurtCore(id: ElementId, attacker: Fighter): void {
     const core = this.coreState[id]
-    if (!core.alive) return
+    if (!core.alive || !this.mode.systems.cores) return
     this.tallyHit(attacker.faction, id)
     const amount = coreDamageTaken(id, strikeFor(attacker.faction, attacker.damage, true).damage)
     core.hp -= amount
@@ -3087,6 +3200,15 @@ export class Game {
     el('endkicker').textContent = win ? 'The field is yours' : 'Core lost'
     el('endtitle').textContent = win ? def.bastion : 'The bastion falls'
     el('endbody').textContent = win ? this.winLine() : `${def.bastion}'s crystal is shattered. The march is over.`
+    if (this.posts) {
+      // Conquest (MASTER_PLAN 5.2); 5.5 does full per-mode end screens
+      const left = this.posts.tickets[this.view.teams[this.element]]
+      el('endkicker').textContent = win ? 'The posts are yours' : 'Out of tickets'
+      el('endtitle').textContent = win ? def.bastion : 'The line breaks'
+      el('endbody').textContent = win
+        ? `Every enemy banner is down. ${def.bastion} held on with ${left} tickets to spare.`
+        : `${def.bastion} has no one left to send. The posts belong to others.`
+    }
 
     el('stat-time').textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
     el('stat-kills').textContent = String(whole(this.stats.kills))
@@ -3562,6 +3684,7 @@ export class Game {
   private updateVisuals(time: number): void {
     const animDt = this.visTime < 0 ? 0 : Math.min(0.1, Math.max(0, time - this.visTime))
     this.visTime = time
+    if (this.posts && this.postVis) this.postVis.sync(this.posts.views, animDt)
     const player = this.player()
     for (const f of this.fighters) {
       const fig = f.figure
@@ -3696,12 +3819,34 @@ export class Game {
       chip.classList.toggle('mine', id === this.element)
       chip.classList.toggle('ally', ally)
       const small = chip.querySelector('small')
-      if (small) {
+      if (small && this.posts) {
+        // Conquest: the chip shows the team's tickets (shared by allies) and the posts it holds.
+        const team = this.view.teams[id]
+        const t = this.posts.tickets[team]
+        bar.style.width = `${clamp(t / this.posts.startTickets[team], 0, 1) * 100}%`
+        const text = t <= 0 ? 'Out of tickets' : `${ally ? 'Ally · ' : ''}${t} tickets · ${this.posts.owned(team)} posts`
+        if (small.textContent !== text) small.textContent = text
+        chip.classList.toggle('bleeding', this.posts.bleeding().includes(team))
+      } else if (small) {
         // Troops left = reinforcements still to come + soldiers on the field.
         const troops = this.view.troops[id] + this.view.fielded[id]
         const text = !state.alive ? 'Fallen' : out ? 'Ranks spent' : `${ally ? 'Ally · ' : ''}${troops} troops`
         if (small.textContent !== text) small.textContent = text
       }
+    }
+    if (this.posts) {
+      // one diamond per post in its owner's colour; a capture in progress fills it; contested ones flash
+      this.posts.views.forEach((p, i) => {
+        const m = this.postMarks[i]
+        if (!m) return
+        const owner = p.owner === -1 ? null : hexCss(this.teamColor(p.owner))
+        const claim = p.claim === -1 ? null : hexCss(this.teamColor(p.claim))
+        m.style.setProperty('--own', owner ?? 'transparent')
+        m.style.setProperty('--claim', claim ?? 'transparent')
+        m.style.setProperty('--fill', `${Math.round(p.progress * 100)}%`)
+        m.classList.toggle('contested', p.contested)
+        m.classList.toggle('mine', p.owner === this.view.teams[this.element])
+      })
     }
     this.buildbar.hidden = !(this.buildMode && (this.phase === 'play' || this.phase === 'ending'))
     document.querySelectorAll<HTMLButtonElement>('[data-arm]').forEach((btn) => {
@@ -3828,10 +3973,19 @@ export class Game {
       if (this.coreState[id].alive) rivalsLeft++
     }
     const own = this.coreState[this.element]
+    let ownShare = own.alive ? own.hp / STAT.coreHp : 0
+    if (this.posts) {
+      // Conquest: tickets stand in for the core, enemy teams still in for the rival cores
+      const mine = this.view.teams[this.element]
+      ownShare = this.posts.tickets[mine] / this.posts.startTickets[mine]
+      const foes = [...new Set(ORDER.filter((id) => this.foe(this.element, id)).map((id) => this.view.teams[id]))]
+      rivals = foes.length
+      rivalsLeft = foes.filter((t) => this.posts!.alive(t)).length
+    }
     const target = moodTarget({
       foesNear,
       threat: this.coreThreatT > 0 || lowHp,
-      ownCore: own.alive ? own.hp / STAT.coreHp : 0,
+      ownCore: ownShare,
       rivalCoresLeft: rivalsLeft,
       rivalCores: rivals,
     })
@@ -4054,6 +4208,19 @@ export class Game {
             }
           }
           return { bots: bots.length, thinking, retreating, targeting, foci, minCore, matchTime: self.matchTime }
+        },
+        /** MASTER_PLAN 5.2: Conquest posts and tickets (null in other modes). */
+        conquest() {
+          const p = self.posts
+          if (!p) return null
+          return {
+            tickets: p.tickets.slice(),
+            start: p.startTickets.slice(),
+            teams: { ...self.view.teams },
+            bleeding: p.bleeding(),
+            winner: p.winner,
+            posts: p.views.map((v) => ({ id: v.id, name: v.name, x: v.x, z: v.z, owner: v.owner, claim: v.claim, progress: +v.progress.toFixed(3), contested: v.contested })),
+          }
         },
         /** MASTER_PLAN 5.1: the difficulty and what the bots did with their skills this match. */
         botSkill() {
