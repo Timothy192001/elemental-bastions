@@ -12,6 +12,7 @@ export interface ClusterInput {
   index: ArrayLike<number> // three vertex numbers per triangle
   normals?: ArrayLike<number> // xyz per vertex: keeps the two sides of thin parts apart
   uvs?: ArrayLike<number> // uv per vertex: keeps texture seams apart
+  uvGrid?: number // texture squares per side that a cluster never crosses (default 8; the crowd uses fewer)
   groups?: ArrayLike<number> // one number per vertex (its main bone): vertices of different groups never merge,
   // so an animated mesh cannot grow triangles stretched between two bones that move apart
 }
@@ -35,7 +36,8 @@ export function clusterSimplify(m: ClusterInput, cell: number): Uint32Array {
     const x = m.positions[i * 3], y = m.positions[i * 3 + 1], z = m.positions[i * 3 + 2]
     let k = `${Math.floor(x / cell)},${Math.floor(y / cell)},${Math.floor(z / cell)}`
     if (m.normals) k += `|${normalBucket(m.normals[i * 3], m.normals[i * 3 + 1], m.normals[i * 3 + 2])}`
-    if (uvs) k += `|${Math.floor(uvs[i * 2] * 8)},${Math.floor(uvs[i * 2 + 1] * 8)}`
+    const ug = m.uvGrid ?? 8
+    if (uvs) k += `|${Math.floor(uvs[i * 2] * ug)},${Math.floor(uvs[i * 2 + 1] * ug)}`
     if (m.groups) k += `|b${m.groups[i]}`
     key[i] = k
     const s = sums.get(k) ?? [0, 0, 0, 0]

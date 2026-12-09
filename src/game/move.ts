@@ -484,7 +484,8 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
   else s.jumpHoldT = 0
   if (s.flying) {
     s.flightT += dt
-    s.flightMeter = Math.max(0, s.flightMeter - dt / fl!.duration)
+    // a flight can lose its settings mid-air (a bot's intent without one): it just ends (8.3 found this)
+    if (fl) s.flightMeter = Math.max(0, s.flightMeter - dt / fl.duration)
     if (!fl || !held || s.flightMeter <= 0 || s.grounded) endFlight(s)
   } else if (fl && !s.grounded && s.dodgeT < 0 && s.dashT < 0 && s.flightMeter >= MOVE.flightMin) {
     const pressedSpent = it.jump && !s.jumped && !s.doubleJumped && s.airJumpsUsed >= MOVE.airJumps

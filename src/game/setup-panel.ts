@@ -57,10 +57,16 @@ export class SetupPanel {
     this.root.setAttribute('aria-label', 'Match setup')
     this.root.innerHTML = `
       <p class="ebq-for"><span class="ebq-mark"></span><span class="ebq-title"></span></p>
-      <p class="ebq-label">Map</p>
-      <div class="ebq-row" role="radiogroup" aria-label="Map" data-row="map"></div>
-      <p class="ebq-label">Mode</p>
-      <div class="ebq-row" role="radiogroup" aria-label="Mode" data-row="mode"></div>
+      <div class="ebq-pair">
+        <div>
+          <p class="ebq-label">Map</p>
+          <div class="ebq-row" role="radiogroup" aria-label="Map" data-row="map"></div>
+        </div>
+        <div>
+          <p class="ebq-label">Mode</p>
+          <div class="ebq-row" role="radiogroup" aria-label="Mode" data-row="mode"></div>
+        </div>
+      </div>
       <p class="ebq-label">Teams</p>
       <div class="ebq-row" role="radiogroup" aria-label="Teams" data-row="teams"></div>
       <p class="ebq-label">Army</p>

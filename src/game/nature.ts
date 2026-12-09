@@ -6,6 +6,7 @@ import { ruinAt } from './ruins.ts'
 import { currentMap } from './maps.ts'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { BASE_POS, FIELD_LIMIT, LAYOUTS, ORDER } from './elements.ts'
 import { CITY } from './base-plan.ts'
 import { HAZARDS, LAGOON, RIDGES, TERRAIN, heightAt, slopeAt, surfaceAt, valueNoise } from './terrain.ts'
@@ -29,9 +30,13 @@ const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)
 // Plant counts: desktop / phone.
 // Grass, bushes and rocks are built at the most a device ever shows; the quality tier shows a share
 // of them (`PLANT_SHARE` in wind.ts, `setDetail`). Trees stay (they are things you bump into).
+// (Tim, after step 3: fewer trees. About half the old 320 / 210, and the field itself more open:
+// most stand on the rim hills now.)
 const COUNT = coarse
-  ? { pines: 170, maples: 110, grass: 8000, bushes: 200, rocks: 150 }
-  : { pines: 320, maples: 210, grass: 11000, bushes: 320, rocks: 220 }
+  ? { pines: 80, maples: 45, grass: 8000, bushes: 160, rocks: 150 }
+  : { pines: 150, maples: 90, grass: 11000, bushes: 260, rocks: 220 }
+// Leafy crowns: a lumpy, smooth-shaded ball per clump (more subdivided on desktop).
+const CLUMP_DETAIL = coarse ? 1 : 2
 
 // ---------------- tileable detail textures ----------------
 
@@ -215,6 +220,13 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
           }
           vec3 mud = d * vec3(0.52, 0.44, 0.36);
           vec3 detail = mix(mix(mix(g, d, gDirtW), mud, gWetW), r, gRockW);
+          // big, slow changes across the field (tens of metres), so it never reads as one even
+          // paint: lusher and drier stretches, lighter and darker ground
+          float macro = texture2D(tPatch, w * 0.0047 + 0.17).r;
+          float macro2 = texture2D(tPatch, w * 0.0023 + 0.61).r;
+          detail *= mix(0.84, 1.1, macro);
+          detail = mix(detail, detail * vec3(1.1, 1.02, 0.8), smoothstep(0.45, 0.85, macro2) * (1.0 - gRockW) * (1.0 - gWetW));
+          detail = mix(detail, detail * vec3(0.86, 1.02, 0.9), smoothstep(0.55, 0.15, macro2) * (1.0 - gDirtW) * (1.0 - gRockW));
           // The painted map keeps the big colours (base zones, lava, ice); detail adds the texture.
           float paintLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
           vec3 tinted = detail * (diffuseColor.rgb / max(paintLum, 0.05)) * 0.55 + detail * 0.45;
@@ -331,6 +343,80 @@ function onRidge(x: number, z: number): boolean {
   return false
 }
 
+/**
+ * A leafy clump: a sphere pushed in and out by a little noise (the same push wherever faces share a
+ * corner, so it stays closed), with smooth normals: soft, lumpy foliage instead of a faceted gem.
+ */
+function leafClump(detail: number, seed: number): THREE.BufferGeometry {
+  const ico = new THREE.IcosahedronGeometry(1, detail)
+  ico.deleteAttribute('normal')
+  ico.deleteAttribute('uv')
+  const g = mergeVertices(ico, 1e-4)
+  const p = g.getAttribute('position') as THREE.BufferAttribute
+  const v = new THREE.Vector3()
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i)
+    const n = valueNoise(v.x * 1.7 + seed, v.z * 1.7 - v.y * 1.3) * 0.6 + valueNoise(v.x * 3.9 - v.y * 2.1, v.z * 3.9 + seed) * 0.4
+    v.multiplyScalar(1 + n * 0.22)
+    // a flatter underside, like a crown that hangs over its own shade
+    if (v.y < 0) v.y *= 0.82
+    p.setXYZ(i, v.x, v.y, v.z)
+  }
+  g.computeVertexNormals()
+  return g
+}
+
+/**
+ * Leaf look for crowns and bushes (fragment only): clusters of leaves lighter and darker in a noise
+ * fixed in the world, and shade inside and under the crown (each clump's own space: low = darker).
+ */
+function leafLook(shader: { vertexShader: string; fragmentShader: string }): void {
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vLeafL;\nvarying vec3 vLeafW;')
+    .replace(
+      '#include <worldpos_vertex>',
+      `#include <worldpos_vertex>
+      vLeafL = position;
+      vec4 lw = vec4(transformed, 1.0);
+      #ifdef USE_INSTANCING
+        lw = instanceMatrix * lw;
+      #endif
+      vLeafW = (modelMatrix * lw).xyz;`,
+    )
+  shader.fragmentShader = shader.fragmentShader
+    .replace(
+      '#include <common>',
+      `#include <common>
+      varying vec3 vLeafL;
+      varying vec3 vLeafW;
+      float ebLeafHash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+      float ebLeafNoise(vec3 p) {
+        vec3 i = floor(p);
+        vec3 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(mix(ebLeafHash(i), ebLeafHash(i + vec3(1, 0, 0)), f.x), mix(ebLeafHash(i + vec3(0, 1, 0)), ebLeafHash(i + vec3(1, 1, 0)), f.x), f.y),
+          mix(mix(ebLeafHash(i + vec3(0, 0, 1)), ebLeafHash(i + vec3(1, 0, 1)), f.x), mix(ebLeafHash(i + vec3(0, 1, 1)), ebLeafHash(i + vec3(1, 1, 1)), f.x), f.y),
+          f.z);
+      }`,
+    )
+    .replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+      {
+        // leaf clusters (about 30 cm) on top of bigger light / shade patches
+        float big = ebLeafNoise(vLeafW * 0.9);
+        float fine = ebLeafNoise(vLeafW * 3.3);
+        float leaf = big * 0.45 + fine * 0.55;
+        // inside and under the crown is in its own shade
+        float ao = mix(0.5, 1.0, smoothstep(-0.95, 0.55, vLeafL.y));
+        diffuseColor.rgb *= ao * (0.72 + 0.5 * leaf);
+        // the sunlit top clusters a touch yellower
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(1.08, 1.06, 0.9), smoothstep(0.6, 0.95, fine) * smoothstep(0.0, 0.8, vLeafL.y));
+      }`,
+    )
+}
+
 // Groves: trees gather where this low-frequency noise is high.
 function grove(x: number, z: number): number {
   return valueNoise(x / 38 + 3.7, z / 38 - 8.1) * 0.7 + valueNoise(x / 13, z / 13) * 0.3
@@ -377,7 +463,7 @@ export function buildNature(scene: THREE.Scene): Nature {
       if (blocked(x, z, 14) || onRidge(x, z)) continue
       const inField = Math.max(Math.abs(x), Math.abs(z)) < FIELD_LIMIT - 4
       // Dense on the rim hills, in groves inside the field.
-      if (inField && grove(x, z) < 0.25 + rand() * 0.2) continue
+      if (inField && grove(x, z) < 0.42 + rand() * 0.2) continue
       if (slopeAt(x, z) > 0.55) continue
       if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < 4.5)) continue
       trees.push({ x, z, s: 0.8 + rand() * 0.6, kind, rot: rand() * Math.PI * 2 })
@@ -416,8 +502,8 @@ export function buildNature(scene: THREE.Scene): Nature {
   const trunkGeo = new THREE.CylinderGeometry(0.16, 0.32, 1, 7)
   trunkGeo.translate(0, 0.5, 0)
   const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3626, roughness: 0.95 })
-  const canopyGeo = new THREE.IcosahedronGeometry(1, 1)
-  const canopyMat = new THREE.MeshStandardMaterial({ roughness: 0.85, flatShading: true })
+  const canopyGeo = leafClump(CLUMP_DETAIL, 7)
+  const canopyMat = new THREE.MeshStandardMaterial({ roughness: 0.88 })
   const trunkMs: THREE.Matrix4[] = []
   const canopy: { m: THREE.Matrix4; c: THREE.Color }[] = []
   const q = new THREE.Quaternion()
@@ -439,7 +525,7 @@ export function buildNature(scene: THREE.Scene): Nature {
         const oz = (tr() - 0.5) * 2.2 * t.s
         const w = (2.4 - k * 0.42) * t.s
         const c = new THREE.Color(pineGreens[Math.floor(tr() * pineGreens.length)]).offsetHSL(0, 0, (tr() - 0.5) * 0.05)
-        canopy.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(t.x + ox, ly, t.z + oz), q, new THREE.Vector3(w, w * 0.32, w * 0.9)), c })
+        canopy.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(t.x + ox, ly, t.z + oz), q, new THREE.Vector3(w, w * 0.42, w * 0.9)), c })
       }
     } else {
       // Autumn maple: a round crown of red, orange and gold. Cherry: a wide pale-pink crown.
@@ -500,6 +586,7 @@ export function buildNature(scene: THREE.Scene): Nature {
         vec3 wOff = push + vec3(0.0, fl, 0.0) + vec3(EB_WIND_DIR.x, 0.0, EB_WIND_DIR.y) * fl * 0.6;
         transformed += inverse(mat3(instanceMatrix)) * wOff;`,
       )
+    leafLook(shader)
   }
 
   // ---- grass: crossed blade cards, wind-swept, gold and green (pampas meadows) ----
@@ -507,17 +594,28 @@ export function buildNature(scene: THREE.Scene): Nature {
   bladeCanvas.width = 64
   bladeCanvas.height = 128
   const bctx = bladeCanvas.getContext('2d') as CanvasRenderingContext2D
-  for (let i = 0; i < 26; i++) {
-    const x0 = 4 + Math.random() * 56
-    const lean = (Math.random() - 0.5) * 26
-    const hgt = 70 + Math.random() * 56
-    const shade = 150 + Math.random() * 90
-    bctx.strokeStyle = `rgb(${shade},${shade},${shade})`
-    bctx.lineWidth = 1.5 + Math.random() * 2
+  // Thin blades that taper to a point and curve over (filled shapes, not even-width strokes):
+  // from a distance a card reads as a tuft, not a block.
+  for (let i = 0; i < 22; i++) {
+    const x0 = 6 + Math.random() * 52
+    const lean = (Math.random() - 0.5) * 34
+    const hgt = 60 + Math.random() * 64
+    const shade = 160 + Math.random() * 90
+    const half = 0.9 + Math.random() * 1.1
+    const tx = x0 + lean
+    const ty = 128 - hgt
+    const mx = x0 + lean * 0.25
+    const my = 128 - hgt * 0.55
+    const grad = bctx.createLinearGradient(0, 128, 0, ty)
+    grad.addColorStop(0, `rgb(${shade * 0.55},${shade * 0.55},${shade * 0.55})`)
+    grad.addColorStop(1, `rgb(${shade},${shade},${shade})`)
+    bctx.fillStyle = grad
     bctx.beginPath()
-    bctx.moveTo(x0, 128)
-    bctx.quadraticCurveTo(x0 + lean * 0.3, 128 - hgt * 0.6, x0 + lean, 128 - hgt)
-    bctx.stroke()
+    bctx.moveTo(x0 - half, 128)
+    bctx.quadraticCurveTo(mx - half * 0.7, my, tx, ty)
+    bctx.quadraticCurveTo(mx + half * 0.7, my, x0 + half, 128)
+    bctx.closePath()
+    bctx.fill()
   }
   const bladeTex = new THREE.CanvasTexture(bladeCanvas)
   bladeTex.colorSpace = THREE.SRGBColorSpace
@@ -608,6 +706,8 @@ export function buildNature(scene: THREE.Scene): Nature {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vGust;')
       .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.25 + vec3(0.05, 0.05, 0.03), vGust * 0.55);')
+      // thin blades let light through: lit from behind they glow a little instead of going black
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * 0.16;')
   }
   const grassMs: { m: THREE.Matrix4; c: THREE.Color }[] = []
   const gold = new THREE.Color(0xc9a24e)
@@ -641,7 +741,9 @@ export function buildNature(scene: THREE.Scene): Nature {
   scene.add(grassMesh)
 
   // ---- bushes and rocks ----
-  const bushMat = new THREE.MeshStandardMaterial({ roughness: 0.9, flatShading: true })
+  const bushMat = new THREE.MeshStandardMaterial({ roughness: 0.9 })
+  bushMat.onBeforeCompile = (shader) => leafLook(shader)
+  bushMat.customProgramCacheKey = () => 'eb-bush-leaf'
   const rockMat = new THREE.MeshStandardMaterial({ color: 0x7a7266, roughness: 0.95, flatShading: true })
   const bushes: { m: THREE.Matrix4; c: THREE.Color }[] = []
   const rocks: THREE.Matrix4[] = []
@@ -659,7 +761,7 @@ export function buildNature(scene: THREE.Scene): Nature {
       rocks.push(new THREE.Matrix4().compose(new THREE.Vector3(x, y - s * 0.25, z), q, new THREE.Vector3(s, s * 0.65, s * 1.2)))
     }
   }
-  const bushMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), bushMat, bushes.length)
+  const bushMesh = new THREE.InstancedMesh(leafClump(1, 13), bushMat, bushes.length)
   bushes.forEach((p, i) => {
     bushMesh.setMatrixAt(i, p.m)
     bushMesh.setColorAt(i, p.c)

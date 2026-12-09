@@ -93,6 +93,10 @@ Knock every enemy bastion out to win: break its core, or wear down its troops un
 
 You can lead. Punch a rival or a core and nearby soldiers of your bastion take up that target. Each base's gate towers shoot anyone who is not theirs. Walls block the path. Earth walls and the Earth core are harder to break. Lava burns anyone who is not Fire. Ice slows anyone who is not Water.
 
+### Army size
+
+In the match setup, the **Army** row picks how many fighters each side fields: **Standard** (5 soldiers a bastion), **25**, **50** or **100 a side**. Every soldier is a bender of one of the four classes. Bigger armies open with more soldiers, refill faster and (in Conquest) start with more tickets, since many more fall. The soldiers nearest you are drawn in full detail; the rest are drawn as a crowd from the same models, so even 400 fighters stay smooth.
+
 ### Getting hit
 
 Ordinary punches make you flinch. A big hit (a combo's last hit, a charged bend, a huge shove) **staggers** you: you flinch and stand stopped for about a second, then cannot be staggered again for 1.6 s. The screen edge flashes red, a red arc points to where the hit came from, and the health bar holds the chunk you lost for a moment before it drains. Under 35% health the edge pulses red like a heartbeat, faster as you get lower, and the world loses its colour. The same stagger works on your foes.

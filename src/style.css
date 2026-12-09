@@ -143,6 +143,17 @@ h1 { font-size: 46px; line-height: 0.95; }
 .ebq-opt:disabled { opacity: 0.45; cursor: default; border-style: dashed; }
 .ebq-opt:disabled:hover { border-color: var(--line); }
 .ebq-swatched { border-left: 4px solid var(--a); }
+/* Army row: "Standard" carries the longest name and note, so it gets a little more room */
+[data-row="army"] .ebq-opt:first-child { flex-grow: 1.5; }
+/* with the Army row (step 3) and the ally row the setup outgrew 800 px tall screens: the big title gives way while it is open */
+@media (max-height: 920px) {
+  .panel:has(.ebq-setup:not([hidden])) :is(.kicker, h1) { display: none; }
+  /* and the paired rows (Map + Mode, Weather + Enemy skill) sit side by side */
+  .ebq-pair { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .ebq-pair .ebq-row { flex-wrap: nowrap; gap: 4px; }
+  .ebq-pair .ebq-opt { padding-inline: 2px; font-size: 13px; }
+  .ebq-pair:has([data-row="map"]) { grid-template-columns: 4fr 5fr; }
+}
 .ebq-blurb { margin: 6px 0 2px; font-size: 13px; line-height: 1.4; color: #e7d7b4; min-height: 2.8em; }
 .ebq-actions { display: flex; gap: 8px; margin-top: 4px; }
 .ebq-actions button { min-height: 44px; }
@@ -578,7 +589,13 @@ body.eb-simple #btn-art::after { content: '\25BE'; bottom: 4px; }
   /* with the class row (MASTER_PLAN 5.4) the setup needs the whole height: the title gives way while it is open */
   .panel:has(.ebq-setup:not([hidden])) :is(.kicker, h1) { display: none; }
   .ebq-opt { min-height: 32px; }
-  .ebq-blurb { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+  /* the Army row (step 3) took the last of the height: the blurb keeps two lines so Start stays on screen */
+  .ebq-blurb { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+  /* on a short phone the Army and Ally notes ("a side", the element) drop: the numbers and the ally colour say it, and the row stays one line */
+  :is([data-row="army"], [data-row="ally"]) .ebq-opt small { display: none; }
+  :is([data-row="army"], [data-row="ally"]) .ebq-opt { min-height: 28px; }
+  /* with the ally row (2 v 2) the blurb keeps one line */
+  .ebq-setup:has(.ebq-ally:not([hidden])) .ebq-blurb { -webkit-line-clamp: 1; line-clamp: 1; min-height: 0; margin: 1px 0 0; }
 
   #topbar {
     display: grid;

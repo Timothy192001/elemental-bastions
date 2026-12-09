@@ -74,6 +74,7 @@ import {
 import { addHelpButton, showTutorial } from './tutorial.ts'
 import {
   disposeFigure,
+  makeCrowd,
   makeFigure,
   poseFigure,
   preloadFigures,
@@ -105,7 +106,9 @@ import { RIPPLES, makeWade, stepWade, type WadeState } from './ripples.ts'
 import { normalizeWeather, pickWeather, weatherLook, type Weather } from './weather.ts'
 import { WeatherFX } from './weather-fx.ts'
 import { makeMotion, type MotionPose } from './rig.ts'
-import { CROWD_LEVEL, loadCaptain, makeCaptainState, preloadCaptain } from './captain.ts'
+import { CROWD_LEVEL, loadCaptain, makeCaptainState, preloadCaptain, restartCaptain, type Captain } from './captain.ts'
+import { Crowd } from './crowd.ts'
+import { ARMY as CROWD_ARMY, armySpot, cellKey, cellsAround, crowdPose, pickFull, strideStep, thinkInterval, type CrowdLook } from './army.ts'
 import { CAMERA, cameraFloor, makeCamFeel, stepCamFeel } from './camera.ts'
 import { DEFAULT_TIME, SKIES, sunDirection, type TimeOfDay } from './sky.ts'
 import './atmosphere.ts'
@@ -173,7 +176,7 @@ import {
   inMeleeArc,
   resist,
   resolveCircle,
-  separatePairs,
+  separatePairsGrid,
   slideVelocity,
   smoothstep,
   strikeFor,
@@ -650,6 +653,7 @@ export class Game {
   private regenWait = 0
   // getting hit (MASTER_PLAN 8.4): the hit being dealt is a combo finisher; the player's damage graphics
   private blowFinisher = false
+  // army size per team (MASTER_PLAN 8.3; null = the mode's cap)
   private lastDamage = 0
   private hitLog: { w: number; dmg: number; maxHp: number; knock: number; fin: boolean; player: boolean; by: boolean }[] = []
   private hurtFx!: HurtOverlay
@@ -731,6 +735,23 @@ export class Game {
   private visTime = -1
   private capState = makeCaptainState()
   private animAcc = new WeakMap<Fighter, number>()
+  // Armies (MASTER_PLAN 8.3): far soldiers are drawn by the crowd; the nearest get a pooled full captain
+  private crowd = new Crowd(this.scene)
+  private capFree = new Map<ElementId, Captain[]>()
+  private capMaking = new Map<ElementId, number>()
+  private capFresh = new WeakSet<Fighter>()
+  private crowdList: Fighter[] = []
+  private fgrid = new Map<number, Fighter[]>()
+  private fcells: number[] = []
+  /** test hook `fullCaptains(n)`: this many full captains at any distance (null = by quality and range) */
+  private fullForce: number | null = null
+  private crowdDist: number[] = []
+  private crowdWas: boolean[] = []
+  private crowdGlow = new THREE.Color()
+  private crowdLook: CrowdLook = {
+    alive: true, deadT: 0, downT: -1, fall: REACT.down.fall, lie: REACT.down.lie, rise: REACT.down.rise,
+    sinceStagger: Infinity, staggerLen: 0, hitT: Infinity, swing: -1, speed: 0, stride: 0, idle: 0,
+  }
   // Bending: live shots, moves waiting on their wind-up, the tap buffer, and the charge glow.
   private bendShots: BendShot[] = []
   private pendingBends: PendingBend[] = []
@@ -1560,8 +1581,12 @@ export class Game {
 
   private clearDynamics(): void {
     this.clearBends()
-    for (const f of this.fighters) disposeFigure(f.figure)
+    for (const f of this.fighters) {
+      this.returnCaptain(f)
+      disposeFigure(f.figure)
+    }
     this.fighters.length = 0
+    this.crowd.clear()
     for (let i = this.structures.length - 1; i >= 0; i--) {
       const s = this.structures[i]
       if (s.starter) continue
@@ -1653,6 +1678,19 @@ export class Game {
     for (let i = army.length; i < start; i++) {
       const rank = Math.floor((i - army.length) / 3)
       march(Math.max(0.04, 0.3 - rank * 0.045), (((i - army.length) % 3) - 1) * 2.2)
+    }
+  }
+
+  /** Spawns soldiers round a bastion's spawn point until it has `n` (test hook `army`, MASTER_PLAN 8.3). */
+  private fillArmy(faction: ElementId, n: number): void {
+    const lay = LAYOUTS[faction]
+    let have = 0
+    for (const f of this.fighters) if (f.alive && f.faction === faction && f.role !== 'player') have++
+    for (let k = 0; have < n; k++, have++) {
+      const at = armySpot(k, lay.spawn.x, lay.spawn.z)
+      const p = resolveCircle(at.x, at.z, 0.5, this.world.colliders)
+      const role: Role = k % 10 === 0 ? 'defend' : k % 4 === 0 ? 'skirmish' : 'march'
+      this.spawnFighter(faction, role, p.x, p.z, lay.yaw)
     }
   }
 
@@ -1760,7 +1798,13 @@ export class Game {
     // start() as before). Soldiers stand a touch smaller than captains.
     fig.root.scale.setScalar((hero ? 1 : 0.94) * CLASSES[cls].scale)
     if (!hero) {
-      void tryWearGlb(fig, faction)
+      // drawn by the crowd (8.3); if its bake fails, the soldier wears its own full captain as before
+      makeCrowd(fig)
+      void this.crowd.prepare(faction).then((ok) => {
+        if (ok || !fig.root.parent) return
+        fig.crowd = false
+        void tryWearGlb(fig, faction)
+      })
     }
     this.fighters.push(fighter)
     return fighter
@@ -1820,6 +1864,7 @@ export class Game {
     for (let i = this.fighters.length - 1; i >= 0; i--) {
       const f = this.fighters[i]
       if (f.role !== 'player' && !f.alive && f.deadT > 1.25) {
+        this.returnCaptain(f)
         disposeFigure(f.figure)
         this.fighters.splice(i, 1)
       }
@@ -1847,7 +1892,20 @@ export class Game {
     }
   }
 
+  /** The fighter grid (8.3): living fighters by 10 m cell, refilled once a tick (they move < 1 m a tick). */
+  private fillFighterGrid(): void {
+    for (const list of this.fgrid.values()) list.length = 0
+    for (const f of this.fighters) {
+      if (!f.alive) continue
+      const k = cellKey(f.x, f.z)
+      let list = this.fgrid.get(k)
+      if (!list) this.fgrid.set(k, (list = []))
+      list.push(f)
+    }
+  }
+
   private updateFighters(dt: number): void {
+    this.fillFighterGrid()
     for (const f of this.fighters) {
       if (!f.alive) {
         f.deadT += dt
@@ -2064,7 +2122,7 @@ export class Game {
     }
 
     const alive = this.fighters.filter((f) => f.alive)
-    separatePairs(alive)
+    separatePairsGrid(alive)
     for (const f of alive) {
       const next = resolveCircle(f.x, f.z, f.radius, this.nearCircles(f.x, f.z), FIELD_LIMIT)
       f.x = next.x
@@ -3773,6 +3831,111 @@ export class Game {
   }
 
   // Feed a motion-captured captain the game's own state; captain.ts picks the animation.
+  // ---------------- Armies: the crowd and the lent captains (MASTER_PLAN 8.3) ----------------
+
+  /** Picks the soldiers nearest the camera and lends each a full captain; the rest go to the crowd. */
+  private lendCaptains(): void {
+    const list = this.crowdList, dist = this.crowdDist, was = this.crowdWas
+    list.length = dist.length = was.length = 0
+    const cx = this.camera.position.x, cz = this.camera.position.z
+    for (const f of this.fighters) {
+      if (!f.figure.crowd) continue
+      const has = !!f.figure.anim
+      list.push(f)
+      was.push(has)
+      // a falling soldier keeps its captain to the end; one that died far stays in the crowd
+      dist.push(f.alive ? Math.hypot(f.x - cx, f.z - cz) : has ? -1 : Infinity)
+    }
+    const tier = this.perf.tier === 'high' ? 2 : this.perf.tier === 'medium' ? 1 : 0
+    const pick = pickFull(dist, was, this.fullForce ?? CROWD_ARMY.full[tier], this.fullForce !== null ? Infinity : CROWD_ARMY.fullRange, CROWD_ARMY.keep)
+    const want = new Set<number>(pick)
+    for (let i = 0; i < list.length; i++) if (was[i] && !want.has(i)) this.returnCaptain(list[i])
+    for (const i of pick) {
+      const f = list[i]
+      if (f.figure.anim) continue
+      const free = this.capFree.get(f.faction)
+      const cap = free?.pop()
+      if (cap) this.lendCaptain(f, cap)
+      else this.makeCaptain(f.faction)
+    }
+  }
+
+  private lendCaptain(f: Fighter, cap: Captain): void {
+    restartCaptain(cap)
+    cap.material.emissiveIntensity = 0
+    f.figure.twist.add(cap.root)
+    f.figure.anim = cap
+    f.figure.bodyMat = cap.material
+    this.capFresh.add(f)
+    this.animAcc.delete(f)
+  }
+
+  /** Takes a lent captain back into the pool (before a soldier is removed or goes back to the crowd). */
+  private returnCaptain(f: Fighter): void {
+    const fig = f.figure
+    const cap = fig.anim
+    if (!cap || !fig.crowd) return
+    cap.root.removeFromParent()
+    fig.anim = null
+    fig.bodyMat = fig.owned[0] as THREE.MeshStandardMaterial
+    const free = this.capFree.get(cap.id) ?? []
+    free.push(cap)
+    this.capFree.set(cap.id, free)
+  }
+
+  /** One more pooled captain of an element (loading takes a moment; the soldier stays in the crowd meanwhile). */
+  private makeCaptain(id: ElementId): void {
+    const making = this.capMaking.get(id) ?? 0
+    if (making > 0) return
+    this.capMaking.set(id, making + 1)
+    void loadCaptain(id)
+      .then((cap) => {
+        if (!cap) return
+        const free = this.capFree.get(id) ?? []
+        free.push(cap)
+        this.capFree.set(id, free)
+      })
+      .finally(() => this.capMaking.set(id, (this.capMaking.get(id) ?? 1) - 1))
+  }
+
+  /** A crowd soldier this frame: its baked clip and frame, its armour glow. */
+  private drawCrowd(f: Fighter, time: number, dt: number): void {
+    const dur = this.crowd.clipLengths(f.faction)
+    if (!dur) return
+    const s = this.crowdLook
+    const speed = Math.hypot(f.mv.vx, f.mv.vz)
+    if (dt > 0 && speed > 0.6) f.bob += strideStep(speed, dt)
+    s.alive = f.alive
+    s.deadT = f.deadT
+    s.downT = f.downT
+    s.sinceStagger = f.sinceStagger
+    s.staggerLen = f.staggerLen
+    s.hitT = f.hitT
+    s.swing = f.swing >= 0 ? Math.min(1, f.swing / SWING) : -1
+    s.speed = speed
+    s.stride = f.bob
+    s.idle = time + f.id * 0.37
+    const pose = crowdPose(s, dur)
+    // the same armour glows as a full captain's (heat, burning, frost, a hit's pale flash)
+    const g = this.crowdGlow
+    let k = 0
+    const heat = f.heatT >= 0 ? heatGlow(f.heatT) : 0
+    if (f.alive && (heat > 0.05 || (f.burnT > 0 && f.hurt <= 0))) {
+      g.setHex(0xff4a10)
+      k = Math.max(heat * FIRE.heat.glow, f.burnT > 0 ? 0.32 + 0.18 * Math.sin(time * 19 + f.id * 1.7) : 0)
+    } else if (f.alive && f.frostT > 0) {
+      g.setHex(0xa8dcff)
+      k = frostLevel(f.frostT) * WATER.frost.glow
+    } else if (f.alive && f.hurt > 0) {
+      g.setHex(0xffb080)
+      k = 0.28
+    }
+    const root = f.figure.root
+    this.crowd.add(f.faction, root.position.x, root.position.y, root.position.z, f.yaw, root.scale.x, pose.clip, pose.t, g.r * k, g.g * k, g.b * k)
+    if (f.alive && f.burnT > 0 && dt > 0) this.burnWisps(f, dt)
+    this.soakLook(f, dt)
+  }
+
   /** Big-army savings on (crowd level and culling); the test hook bigArmy(false) turns them off to compare. */
   private crowdOn = true
   /** Test hook lodScale: pick detail levels as if the screen had this many times the pixels (a phone at 2x). */
@@ -3886,6 +4049,11 @@ export class Game {
     s.recoils = f.recoilsN
     s.dashT = mv.dashT
     s.dashBack = mv.dashBack
+    // a pooled captain just lent to this soldier takes its hit counters as seen (no flinch on arrival)
+    if (this.capFresh.has(f)) {
+      this.capFresh.delete(f)
+      anim.animator.sync(s)
+    }
     anim.animator.update(dt, s)
     f.cast = ''
   }
@@ -4046,7 +4214,9 @@ export class Game {
     }
     const dt = clamp(now - mind.lastThink, 0, 0.5)
     mind.lastThink = now
-    mind.nextThink = now + BRAIN.thinkEvery * (0.8 + 0.4 * hash01(f.id, Math.floor(now * 10)))
+    // far from the camera in a big battle, a bot picks its goal less often (8.3)
+    const every = thinkInterval(Math.hypot(f.x - this.camera.position.x, f.z - this.camera.position.z), this.fighters.length, BRAIN.thinkEvery)
+    mind.nextThink = now + every * (0.8 + 0.4 * hash01(f.id, Math.floor(now * 10)))
     mind.focus = this.breach(f, this.think(f, mind, now, dt))
     return mind.focus
   }
@@ -4338,6 +4508,22 @@ export class Game {
   private nearestFighterNear(faction: ElementId, x: number, z: number, range: number): Fighter | null {
     let best: Fighter | null = null
     let bestD = range
+    // near: only the grid cells the range touches (8.3: hundreds of fighters made this the sim's top cost)
+    if (range <= 60 && this.fgrid.size > 0) {
+      for (const k of cellsAround(x, z, range, CROWD_ARMY.cell, this.fcells)) {
+        const list = this.fgrid.get(k)
+        if (!list) continue
+        for (const other of list) {
+          if (!other.alive || !this.foe(other.faction, faction)) continue
+          const d = Math.hypot(other.x - x, other.z - z)
+          if (d < bestD) {
+            bestD = d
+            best = other
+          }
+        }
+      }
+      return best
+    }
     for (const other of this.fighters) {
       if (!other.alive || !this.foe(other.faction, faction)) continue
       const d = Math.hypot(other.x - x, other.z - z)
@@ -6328,6 +6514,13 @@ export class Game {
       } finally {
         this.scene.remove(group)
       }
+      // the crowd (8.3): each element's soldier baked and its shaders compiled before Start
+      for (const id of ORDER) {
+        if (this.phase !== 'menu') return
+        await this.crowd.prepare(id)
+        await frames(1)
+      }
+      if (this.phase === 'menu') this.crowd.warm(this.renderer, this.scene, this.camera)
       // the element techniques' shapes (8.5): compiled now rather than on each move's first use
       if (this.phase === 'menu') await this.tech.vis.warm(this.renderer, this.scene, this.camera)
       this.warmed = true
@@ -6345,10 +6538,17 @@ export class Game {
     this.visTime = time
     if (this.posts && this.postVis) this.postVis.sync(this.posts.views, animDt)
     const player = this.player()
+    this.lendCaptains()
+    this.camera.updateMatrixWorld()
+    this.crowd.begin(this.camera)
     for (const f of this.fighters) {
       const fig = f.figure
       fig.root.position.set(f.x, heightAt(f.x, f.z) + f.mv.y, f.z)
       fig.root.rotation.y = f.yaw
+      if (fig.crowd && !fig.anim) {
+        this.drawCrowd(f, time, animDt)
+        continue
+      }
       const roll = this.motionFor(f)
       poseFigure(
         fig,
@@ -6410,6 +6610,7 @@ export class Game {
       if (fig.ring) fig.ring.rotation.z = time * 0.6
     }
 
+    this.crowd.end()
     this.updateChargeOrb(player)
     this.updateFlightFx(player, animDt)
     // the grass parts around the player's legs (MASTER_PLAN 3.3); it closes again as they rise off it
@@ -7057,6 +7258,85 @@ export class Game {
         setHealth(share: number) {
           const p = self.player()
           if (p) p.hp = p.maxHp * share
+        },
+        /** Test hook (MASTER_PLAN 8.3): fill every team to `perTeam` bots now, spread round its spawn. */
+        army(perTeam: number) {
+          for (const id of ORDER) {
+            self.armyCap[id] = perTeam
+            self.fillArmy(id, perTeam)
+          }
+          return self.fighters.filter((f) => f.alive).length
+        },
+        /** 8.3: draw `n` soldiers as full captains whatever their distance (null: back to normal); for pictures */
+        fullCaptains(n: number | null) {
+          self.fullForce = n
+        },
+        /** 8.3: stand the bots of an element at these spots (for side-by-side pictures); returns how many moved */
+        placeBots(faction: ElementId, spots: [number, number, number][]) {
+          let i = 0
+          for (const f of self.fighters) {
+            if (i >= spots.length) break
+            if (f.role === 'player' || !f.alive || f.faction !== faction) continue
+            f.x = spots[i][0]
+            f.z = spots[i][1]
+            f.yaw = spots[i][2]
+            f.mv.vx = f.mv.vz = 0
+            f.swing = -1
+            i++
+          }
+          return i
+        },
+        /** 8.3: the busiest spot where two or more armies meet (for pictures): x, z, fighters within 15 m */
+        clash() {
+          let best = { x: 0, z: 0, n: 0 }
+          for (const f of self.fighters) {
+            if (!f.alive || f.role === 'player') continue
+            let n = 0
+            const sides = new Set<ElementId>()
+            for (const o of self.fighters) {
+              if (!o.alive || Math.hypot(o.x - f.x, o.z - f.z) > 15) continue
+              n++
+              sides.add(o.faction)
+            }
+            if (sides.size >= 2 && n > best.n) best = { x: f.x, z: f.z, n }
+          }
+          return best
+        },
+        crowdInfo() {
+          return self.crowd.info()
+        },
+        /** Test hook (MASTER_PLAN 8.3): average ms per frame of the sim, the visuals and the render over `n` frames. */
+        frameCost(n = 30, simulate = true) {
+          const info = self.renderer.info
+          let sim = 0
+          let vis = 0
+          let ren = 0
+          let calls = 0
+          let tris = 0
+          for (let i = 0; i < n; i++) {
+            const t0 = performance.now()
+            self.input.sample()
+            self.takeEdges()
+            if (simulate) self.updateSim(1 / 30, 1 / 30)
+            const t1 = performance.now()
+            self.updateCamera(1 / 30, { dx: 0, dy: 0, wheel: 0 })
+            self.updateVisuals(t1 / 1000)
+            self.camera.updateMatrixWorld()
+            const t2 = performance.now()
+            info.reset()
+            const auto = info.autoReset
+            info.autoReset = false
+            self.post.render()
+            info.autoReset = auto
+            const t3 = performance.now()
+            sim += t1 - t0
+            vis += t2 - t1
+            ren += t3 - t2
+            calls += info.render.calls
+            tris += info.render.triangles
+          }
+          const r = (v: number) => +(v / n).toFixed(2)
+          return { sim: r(sim), visuals: r(vis), render: r(ren), calls: Math.round(calls / n), tris: Math.round(tris / n), alive: self.fighters.filter((f) => f.alive).length, rigged: self.fighters.filter((f) => f.alive && f.figure.anim).length, crowd: self.crowd.info(), making: [...self.capMaking.values()].reduce((x, y) => x + y, 0) }
         },
         /** Test hook: stun every foe of the player for `seconds` (they stand still and do not hit back). */
         stillFoes(seconds: number) {

@@ -10,7 +10,8 @@ import { letterbox } from './cinematic.ts'
   // a camera down in a valley sees much more mist than one on a hill looking level
   const valley = heightFog(ATMOSPHERE.valleyY + 1, 0, 60)
   const hill = heightFog(6, 0, 60)
-  assert.ok(valley > 0.4, `valley mist ${valley}`)
+  // (lighter since the graphics pass: 0.022 → 0.012 fog per metre in the valley)
+  assert.ok(valley > 0.3, `valley mist ${valley}`)
   assert.ok(hill < 0.1, `hill mist ${hill}`)
   // looking down into a valley adds mist compared with looking level from the same spot
   assert.ok(heightFog(3, -6, 60) > heightFog(3, 0, 60))

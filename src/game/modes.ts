@@ -158,14 +158,16 @@ export interface MatchSetup {
 // is only offered where teams x size stays within FIELD_MAX. FIELD_MAX comes from the crowd benchmark
 // (tools/shots/crowd.cjs; HANDOFF step 3): with the crowd level and culling, 100 fighters keep a phone
 // at the old 21-fighter match's draw calls and about 1.5x its frame work; 200 cost about 4x.
+// MASTER_PLAN 8.3 then drew everyone but the few nearest as a GPU crowd (crowd.ts): 400 fighters cost
+// about the draw calls of the old 21-fighter match (tools/shots/battle.cjs; HANDOFF 8.3), so 100 a side
+// is offered in every team setup.
 
-export type ArmySize = 'standard' | 25 | 50
+export type ArmySize = 'standard' | 25 | 50 | 100
 
-// 100 a side was tested and left out: 200-400 fighters cost 4x the frame time or more (HANDOFF step 3).
-export const ARMY_ORDER: readonly ArmySize[] = ['standard', 25, 50]
+export const ARMY_ORDER: readonly ArmySize[] = ['standard', 25, 50, 100]
 
-/** Most fighters on the field at once, both sides together (players and bots). */
-export const FIELD_MAX = 100
+/** Most fighters on the field at once, both sides together (players and bots): four sides of 100. */
+export const FIELD_MAX = 400
 
 export const ARMY = {
   /** Soldiers alive at once per bastion in 'standard' (the pre-step-3 game). */
