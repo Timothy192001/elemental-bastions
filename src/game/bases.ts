@@ -17,6 +17,7 @@ import { LAYOUTS, type ElementId } from './elements.ts'
 import { CITY, STONE_LOOK, angleDiff, at, cityColliders, hugSpots, landmarks, wallTowerAngles } from './base-plan.ts'
 import { Parts, box, place, roof, tint } from './city-geo.ts'
 import { bannerCloth, drawCity, type CityParts } from './cities.ts'
+import { plasterLook, roofLook, windowLook, woodLook } from './city-look.ts'
 import { heightAt } from './terrain.ts'
 import { STORM, WIND_GLSL } from './wind.ts'
 
@@ -193,34 +194,6 @@ export interface BaseDecor {
   update(time: number, cam: { x: number; y: number; z: number }): void
 }
 
-/** Roof tiles: rows of rounded channels (the lathe and cone roofs wrap it round; colour comes from the
- *  vertex tint). */
-function tileTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas')
-  c.width = c.height = 64
-  const g = c.getContext('2d') as CanvasRenderingContext2D
-  for (let x = 0; x < 64; x++) {
-    // each channel: bright down its middle, dark in the gutter between tiles
-    const u = (x % 16) / 16
-    const v = Math.round(150 + Math.sin(u * Math.PI) * 105)
-    g.fillStyle = `rgb(${v},${v},${v})`
-    g.fillRect(x, 0, 1, 64)
-  }
-  // the lower edge of each course of tiles
-  for (let y = 0; y < 64; y += 16) {
-    g.fillStyle = 'rgba(0,0,0,0.28)'
-    g.fillRect(0, y, 64, 2)
-    g.fillStyle = 'rgba(255,255,255,0.12)'
-    g.fillRect(0, y + 2, 64, 2)
-  }
-  const t = new THREE.CanvasTexture(c)
-  t.colorSpace = THREE.SRGBColorSpace
-  t.wrapS = t.wrapT = THREE.RepeatWrapping
-  t.repeat.set(10, 4)
-  t.anisotropy = 4
-  return t
-}
-
 /** Build every bastion city into the scene (MASTER_PLAN 8.2). Static meshes sit at y = 0 at the base
  *  centre (world.ts lifts them onto the plateau); moving ones are placed at their world height. */
 export function buildBases(scene: THREE.Scene): BaseDecor {
@@ -231,7 +204,6 @@ export function buildBases(scene: THREE.Scene): BaseDecor {
   const chimes: { obj: THREE.Object3D; phase: number }[] = []
   const falls: THREE.Texture[] = []
   const glow = glowTexture()
-  const tiles = tileTexture()
   const flameMat = new THREE.MeshBasicMaterial({
     map: flameTexture(),
     transparent: true,
@@ -547,10 +519,10 @@ export function buildBases(scene: THREE.Scene): BaseDecor {
     const cloth = bannerCloth(id)
     const mats: [Parts, THREE.Material, boolean][] = [
       [P.stone, elementStone(id), true],
-      [P.plaster, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: id === 'water' ? 0.55 : 0.88 }), true],
-      [P.roof, new THREE.MeshStandardMaterial({ vertexColors: true, map: tiles, roughness: 0.42, metalness: 0.12, side: THREE.DoubleSide }), true],
-      [P.trim, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }), true],
-      [P.glow, new THREE.MeshBasicMaterial({ vertexColors: true }), false],
+      [P.plaster, plasterLook(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: id === 'water' ? 0.55 : 0.88 })), true],
+      [P.roof, roofLook(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.12, side: THREE.DoubleSide })), true],
+      [P.trim, woodLook(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 })), true],
+      [P.glow, windowLook(new THREE.MeshBasicMaterial({ vertexColors: true })), false],
       [P.metal, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.85 }), true],
       [
         P.ice,
