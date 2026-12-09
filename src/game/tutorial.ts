@@ -1,4 +1,10 @@
 import { PAD_HELP } from './gamepad.ts'
+import { getSettings } from './settings.ts'
+
+/** The three-button phone layout is on (Settings → Controls). */
+function simpleControls(): boolean {
+  return getSettings().simpleControls
+}
 type TutorialOptions = {
   touch: boolean
   art: string
@@ -203,7 +209,12 @@ export function showTutorial(opts: {
 
   addLine('Goal:', 'Break the rival cores and protect your own.')
 
-  if (opts.touch) {
+  if (opts.touch && simpleControls()) {
+    addLine(
+      'Touch:',
+      'Three buttons. Left stick moves; drag the right side to look. Punch: tap for a 4-hit bending combo, hold to charge a bend. Element button: tap to use your move, swipe up or down on it to change move (Art, signature, two techniques). Jump: tap to jump (twice to double jump; hold in the air to bend-fly); swipe it left or right to dodge (keep holding to roll), up to dash (stick pulled back dashes backward), down and hold to block (just before a hit to parry). Settings → Controls can bring back every button.',
+    )
+  } else if (opts.touch) {
     addLine(
       'Touch:',
       'Left stick moves; drag the right side to look. Jump (twice to double jump; hold it in the air to bend-fly), Dodge, hold Block (tap it just before a hit to parry), Punch (tap for a 4-hit bending combo, hold to charge a bend), Dash (forward, or backward with the stick pulled back), Art (Swap steps it through your signature move and two more element techniques).',

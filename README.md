@@ -77,7 +77,11 @@ Controller (Xbox, PlayStation or any standard pad; plug it in or pair it, then p
 Phone
 
 - The left stick runs. Drag the right side of the screen to look. The stick appears under your thumb
-- Dodge, Jump, Block (hold), and Punch sit along the bottom right, with Swap, Dash and the element button above them (Dash above Block, the element button above Punch). Pull the stick back while pressing Dash to dash backward
+- Three buttons on the bottom right (Simple phone controls, on by default):
+  - **Punch**: tap for the 4-hit combo, hold to charge a bend
+  - **Element button** (above Punch): tap to use the chosen move; swipe up or down on it to change move (Art → signature → technique 1 → technique 2)
+  - **Jump**: tap to jump (twice to double jump, hold in the air to fly); swipe left or right to dodge that way (keep holding to roll); swipe up to dash (with the stick pulled back, dash backward); swipe down and hold to block (just before a hit to parry). Little arrows on the buttons show the swipes
+- Turn off "Simple phone controls" in Settings → Controls to get every button back: Dodge, Jump, Block (hold), and Punch along the bottom right, with Swap, Dash and the element button above them (Dash above Block, the element button above Punch). Pull the stick back while pressing Dash to dash backward
 
 ## What a match is
 

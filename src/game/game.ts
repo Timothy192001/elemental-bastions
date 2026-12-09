@@ -26,7 +26,7 @@ import { AIR, bladeFx as airBladeFx, hitLift, pressesAlong, streakStrength } fro
 import { AirVisuals, airShotLook } from './air-visuals.ts'
 import { HurtOverlay } from './hurt-overlay.ts'
 import { arcAngle, hitWeight, hurtTier, staggerTime, staggers } from './hurt.ts'
-import { BOT_TECH, TECH, botTechWait, botTechnique, nextMoveSlot, techFor, type MoveSlot, type TechId } from './techniques.ts'
+import { BOT_TECH, TECH, botTechWait, botTechnique, nextMoveSlot, prevMoveSlot, techFor, type MoveSlot, type TechId } from './techniques.ts'
 import { TechniqueRunner, type TechUnit } from './techniques-run.ts'
 import { REACT, downTilt, downTime, finishBlend, flinch, finishScale, hitSide, knocksDown, type HitSide } from './react.ts'
 import {
@@ -698,8 +698,10 @@ export class Game {
     primary: false,
     art: false,
     swap: false,
+    swapBack: false,
     jump: false,
     dodge: false,
+    dodgeSide: 0,
     dash: false,
   }
   private moveIntent: MoveIntent = { wantX: 0, wantZ: 0, jump: false, dodge: false, faceX: 0, faceZ: 1 }
@@ -1748,6 +1750,7 @@ export class Game {
   private updateSim(dt: number, raw: number): void {
     if (this.phase === 'play') {
       if (this.edge.swap) this.swapSlot()
+      if (this.edge.swapBack) this.swapSlot(true)
       if (this.edge.art) {
         if (this.slot === 'sig') this.startSignature()
         else if (this.slot === 'art') this.castArt()
@@ -1893,6 +1896,11 @@ export class Game {
         it.wantZ = (fz * forward + rz * strafe) * speed
         it.jump = this.edge.jump && !stunned
         it.dodge = this.edge.dodge && !stunned
+        // Simple phone controls: a dodge swiped left / right on Jump goes to that side of the screen.
+        if (it.dodge && this.edge.dodgeSide !== 0) {
+          it.wantX = rx * this.edge.dodgeSide * Math.max(speed, 1)
+          it.wantZ = rz * this.edge.dodgeSide * Math.max(speed, 1)
+        }
         it.dodgeHeld = this.input.dodgeHeld
         // Hold Jump in the air to bend-fly (each element its own way, move.ts FLIGHT).
         it.jumpHeld = this.input.jumpHeld && !stunned
@@ -1911,6 +1919,7 @@ export class Game {
         // Edges are one press each; the sim can tick more than once per frame.
         this.edge.jump = false
         this.edge.dodge = false
+        this.edge.dodgeSide = 0
         this.edge.dash = false
         this.stepPlayerMove(f, dt)
         const slid = slideVelocity(f.x, f.z, f.mv.vx + f.kx, f.mv.vz + f.kz, f.radius, this.nearCircles(f.x, f.z))
@@ -2178,8 +2187,10 @@ export class Game {
     this.edge.primary = this.input.primaryEdge
     this.edge.art = this.input.abilityEdge
     this.edge.swap = this.input.swapEdge
+    this.edge.swapBack = this.input.swapBackEdge
     this.edge.jump = this.input.jumpEdge
     this.edge.dodge = this.input.dodgeEdge
+    this.edge.dodgeSide = this.input.dodgeSide
     this.edge.dash = this.input.dashEdge
     this.input.clearEdges()
   }
@@ -5372,8 +5383,8 @@ export class Game {
   // ---------------- Signature moves (MASTER_PLAN 7.1) ----------------
 
   /** Swap: the Art button steps through the Art, the signature move and the two techniques (8.5). */
-  private swapSlot(): void {
-    this.slot = nextMoveSlot(this.slot)
+  private swapSlot(back = false): void {
+    this.slot = back ? prevMoveSlot(this.slot) : nextMoveSlot(this.slot)
     this.flameOn = false
     const btn = el('btn-art')
     btn.textContent = this.slotButton()
@@ -6685,6 +6696,9 @@ export class Game {
   private applySettings(s: Settings): void {
     this.input.lookSensitivity = s.lookSensitivity
     this.input.invertY = s.invertY
+    if (this.input.simple !== s.simpleControls) this.input.dropGestures()
+    this.input.simple = s.simpleControls
+    document.body.classList.toggle('eb-simple', s.simpleControls)
     this.audio.setLevels(s)
     this.music.setVolume(s.musicVolume)
     this.music.setMuted(this.audio.muted)

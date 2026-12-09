@@ -92,6 +92,12 @@ export function nextMoveSlot(slot: MoveSlot): MoveSlot {
   return SLOT_ORDER[(i + 1) % SLOT_ORDER.length]
 }
 
+/** The move before this one on the Swap cycle (simple phone controls: swipe down on the element button). */
+export function prevMoveSlot(slot: MoveSlot): MoveSlot {
+  const i = SLOT_ORDER.indexOf(slot)
+  return SLOT_ORDER[(i + SLOT_ORDER.length - 1) % SLOT_ORDER.length]
+}
+
 /** Which technique a slot holds for an element (null for the Art and the signature move). */
 export function techFor(element: ElementId, slot: MoveSlot): TechId | null {
   if (slot === 'tech1') return TECHS[element][0]
