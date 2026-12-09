@@ -71,4 +71,5 @@ for (let i = 1; i < FINGERS.length; i++) {
   assert.notEqual(SHAPES.fist.fingers.index.c1, 9, 'copy does not alias the table')
 }
 
+assert.deepEqual(pick({ blocking: true }), { left: 'fist', right: 'fist' }, 'bare-handed guard: fists up')
 console.log('hand-pose tests passed')

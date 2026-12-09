@@ -18,6 +18,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import type { ElementId } from './elements.ts'
 import { MOVE, type FlightKind } from './move.ts'
 import { pickLod, simplifyTo } from './lod.ts'
+import { dashLean } from './punch-fx.ts'
 import { EXPRESSIONS, pickExpression, type ExprShape, type FaceExpr } from './face-expr.ts'
 import { makeIdle, stepIdle, glanceLead } from './idle.ts'
 import { FINGERS, SHAPES, blendCurls, copyCurls, pickHandShapes, type HandCurls, type HandShape } from './hand-pose.ts'
@@ -25,37 +26,46 @@ import { FINGERS, SHAPES, blendCurls, copyCurls, pickHandShapes, type HandCurls,
 const FILE: Record<ElementId, string> = { fire: 'Fire', water: 'Water', earth: 'Earth', air: 'Wind' }
 
 // One combo hit's look: a clip, the part of it to play (seconds), all squeezed into the hit's time.
+// MASTER_PLAN 8.1: bare-handed bending, no sword. Each window is cut so the strike lands at the same
+// share of the window as the hit lands in the combo (combo.ts hitAt / dur): jab 0.23 s, cross 0.27 s,
+// hook 0.27 s, palm 0.27 s into their clips (measured from the hand bones), kicks from KATA_HIT.
 interface Cut {
   clip: string
   from: number
   to: number
 }
-const CUTS: Record<ElementId, Cut[]> = {
+export const CUTS: Record<ElementId, Cut[]> = {
+  // heavy, rooted: jab, cross, hook, then the stomp-and-punch that slams the ground
   earth: [
-    { clip: 'Sword_Regular_A', from: 0, to: 0.43 },
-    { clip: 'Sword_Regular_B', from: 0, to: 0.53 },
-    { clip: 'Sword_Attack', from: 0.1, to: 1.2 },
-    { clip: 'Sword_Heavy_Combo', from: 2.2, to: 3.4 },
-  ],
-  fire: [
-    { clip: 'Sword_Regular_A', from: 0, to: 0.43 },
-    { clip: 'Sword_Regular_B', from: 0, to: 0.53 },
-    { clip: 'Sword_Dash', from: 0.2, to: 1.0 },
-    { clip: 'Sword_Regular_Combo', from: 0.9, to: 2.0 },
-  ],
-  air: [
-    { clip: 'Sword_Regular_A', from: 0, to: 0.43 },
-    { clip: 'Sword_Regular_B', from: 0, to: 0.53 },
+    { clip: 'Kata_Punch', from: 0, to: 0.48 },
+    { clip: 'Punch_Cross', from: 0, to: 0.54 },
     { clip: 'Melee_Hook', from: 0, to: 0.47 },
-    { clip: 'Sword_Regular_C', from: 0, to: 1.4 },
+    { clip: 'Kata_StompPunch', from: 0, to: 0.85 },
   ],
+  // quick and aggressive: jab, cross, front kick (the long thrust), the spinning kick
+  fire: [
+    { clip: 'Kata_Punch', from: 0, to: 0.57 },
+    { clip: 'Punch_Cross', from: 0, to: 0.67 },
+    { clip: 'Kata_FrontKick', from: 0, to: 0.51 },
+    { clip: 'Kata_SpinKick', from: 0, to: 0.62 },
+  ],
+  // light and fast: jab, cross, open-palm gust, the flying kick that rises
+  air: [
+    { clip: 'Kata_Punch', from: 0, to: 0.6 },
+    { clip: 'Punch_Cross', from: 0, to: 0.7 },
+    { clip: 'Kata_Palm', from: 0, to: 0.62 },
+    { clip: 'Kata_FlyKick', from: 0, to: 0.4 },
+  ],
+  // flowing: open palm, hook, cross, then the low spinning sweep that sends the wave
   water: [
-    { clip: 'Sword_Regular_B', from: 0, to: 0.53 },
-    { clip: 'Sword_Regular_A', from: 0, to: 0.43 },
-    { clip: 'Sword_Regular_Combo', from: 0, to: 0.9 },
-    { clip: 'Sword_Heavy_Combo', from: 1.3, to: 2.3 },
+    { clip: 'Kata_Palm', from: 0, to: 0.62 },
+    { clip: 'Melee_Hook', from: 0, to: 0.47 },
+    { clip: 'Punch_Cross', from: 0, to: 0.67 },
+    { clip: 'Kata_SpinKick', from: 0, to: 0.62 },
   ],
 }
+// The katana is no longer drawn (8.1): kept behind this switch in case a weapon class comes back.
+const KATANA = false
 
 // Speeds (m/s) at which each locomotion clip looks right at normal playback.
 // Standing still is a karate fighting stance (Kata_Kamae_Loop), if the file has it.
@@ -190,6 +200,9 @@ export interface CaptainState {
   hitSide: HitSide
   downT: number
   recoils: number
+  // The bending dash (8.1): seconds into it (-1 = not dashing), and whether it goes backward.
+  dashT: number
+  dashBack: boolean
 }
 
 export function makeCaptainState(): CaptainState {
@@ -232,6 +245,8 @@ export function makeCaptainState(): CaptainState {
     hitSide: 'front',
     downT: -1,
     recoils: 0,
+    dashT: -1,
+    dashBack: false,
     groundAt: null,
     baseY: 0,
   }
@@ -522,6 +537,13 @@ export class CaptainAnimator {
         this.sideInit[0] = this.sideInit[1] = false
         this.sideDir.set(s.dodgeX, 0, s.dodgeZ)
       }
+    } else if (s.dashT >= 0 && !this.overKey.startsWith('dash-')) {
+      // The bending dash (8.1). Forward: the jet-flight body, arms thrown back, pushing off behind.
+      // Backward: both palms shove forward (the push that throws you back) and hold out while it runs.
+      if (s.dashBack) {
+        const a = this.action('dash-back', 'Kata_Palm', 0.08, 0.3)
+        this.start('dash-back', a, Infinity, 1.6)
+      } else this.start('dash-fwd', this.action('dash-fwd', 'Kata_Fly_Jet_Loop', 0, -1, true), Infinity, 1.4)
     } else if (s.cast) {
       // Release a bend as a karate strike: punch, palm, front kick, spinning kick, flying kick, stomp.
       // Sped up so the strike lands as the bend fires.
@@ -584,6 +606,7 @@ export class CaptainAnimator {
     if (this.overKey === 'air' && s.grounded) this.overUntil = 0
     if (this.overKey === 'death' && s.alive) this.overUntil = 0
     if (this.overKey === 'down' && !this.downNow) this.overUntil = 0
+    if (this.overKey.startsWith('dash-') && s.dashT < 0) this.overUntil = 0
     const overActive = this.over !== null && this.overUntil > 0
     this.overW += ((overActive ? 1 : 0) - this.overW) * Math.min(1, dt * (overActive ? FADE_IN : FADE_OUT))
     if (!overActive && this.overW < 0.02 && this.over) {
@@ -681,6 +704,31 @@ export class CaptainAnimator {
     }
   }
 
+  // Fists (MASTER_PLAN 8.1): the forearm bones, found on first use.
+  private forearms: { hand: THREE.Object3D; fore: THREE.Object3D }[] | null = null
+
+  /**
+   * World position of a fist's knuckles (`fist`) and of its elbow (`elbow`), for side 'l' or 'r'.
+   * The knuckles sit past the wrist along the forearm (a third of its length). False without bones.
+   */
+  fist(side: 'l' | 'r', fist: THREE.Vector3, elbow: THREE.Vector3): boolean {
+    if (!this.forearms) {
+      this.forearms = []
+      for (const sd of ['l', 'r']) {
+        const hand = this.root.getObjectByName(`hand_${sd}`)
+        const fore = this.root.getObjectByName(`lowerarm_${sd}`)
+        if (hand && fore) this.forearms.push({ hand, fore })
+      }
+    }
+    const arm = this.forearms[side === 'l' ? 0 : 1]
+    if (!arm) return false
+    arm.hand.updateWorldMatrix(true, false)
+    fist.setFromMatrixPosition(arm.hand.matrixWorld)
+    elbow.setFromMatrixPosition(arm.fore.matrixWorld)
+    fist.addScaledVector(_v.subVectors(fist, elbow), 0.33)
+    return true
+  }
+
   // Ember glow in the medallion's engraving while charging, a flare as the bend is released.
   private glowEmblem(dt: number, s: CaptainState): void {
     if (this.emblems.length === 0) return
@@ -700,7 +748,15 @@ export class CaptainAnimator {
   // Fingers: grip the katana, make a fist for punches, open the palm for palm strikes and bending.
   private poseHands(dt: number, s: CaptainState): void {
     if (this.hands.length === 0) return
-    const kata = this.overKey.startsWith('cast-') && this.overUntil > 0 ? this.overKey.slice(5) : ''
+    // a bend's kata, or the punch / palm / kick of the combo hit playing (8.1)
+    const kata =
+      this.overKey.startsWith('cast-') && this.overUntil > 0
+        ? this.overKey.slice(5)
+        : s.comboStep >= 0
+          ? CUTS[this.element][s.comboStep].clip
+          : this.overKey === 'dash-back'
+            ? 'Kata_Palm'
+            : ''
     const pick = pickHandShapes({
       alive: s.alive,
       swordDrawn: !!this.sword?.visible,
@@ -907,7 +963,10 @@ export class CaptainAnimator {
     const fast = Math.min(1, s.speed / FLY_TILT_SPEED)
     // climbing hard (a jet take-off) stands the body up a little; falling out leans it on
     const want = FLY_TILT[this.flyKind] * fast * (1 - 0.35 * Math.max(0, Math.min(1, s.vy / 6)))
-    this.flyTilt += (want * this.flyW - this.flyTilt) * (1 - Math.exp(-6 * dt))
+    // the dash (8.1) leans into a forward burst and back against a backward one, quickly
+    const dashing = s.alive && s.dashT >= 0
+    const dashWant = dashing ? dashLean(s.dashBack) : 0
+    this.flyTilt += (want * this.flyW + dashWant - this.flyTilt) * (1 - Math.exp(-(dashing ? 16 : 6) * dt))
     let turn = false
     _e2q.identity()
     if (this.spinT >= 0) {
@@ -1487,6 +1546,7 @@ function loadModel(id: ElementId): Promise<THREE.Group | null> {
         const scene = g.scene as THREE.Group
         addHangBones(scene)
         mergeSameMaterial(scene)
+        dropSwords(scene)
         buildLods(scene)
         return scene
       })
@@ -1550,7 +1610,7 @@ export async function loadCaptain(id: ElementId): Promise<Captain | null> {
     }
   })
   const right = hands.find((h) => h.side === 'r')
-  const sword = attachKatana(root, right)
+  const sword = KATANA ? attachKatana(root, right) : null
   const animator = new CaptainAnimator(root, clips, id)
   animator.sword = sword
   animator.hands = hands
@@ -2809,6 +2869,20 @@ function finishElement(root: THREE.Object3D, id: ElementId): void {
 }
 
 /** Join meshes that share one material (fewer draw calls; nothing looks different). Once per model. */
+// Bare-handed bending (MASTER_PLAN 8.1): the pair of sheathed swords at the left hip is the only
+// part of each model with the file's one unnamed material; take it out (before the LODs are built).
+function dropSwords(scene: THREE.Object3D): void {
+  const drop: THREE.Mesh[] = []
+  scene.traverse((o) => {
+    const m = o as THREE.Mesh
+    if (m.isMesh && !Array.isArray(m.material) && (m.material as THREE.Material).name === '') drop.push(m)
+  })
+  for (const m of drop) {
+    m.removeFromParent()
+    m.geometry.dispose()
+  }
+}
+
 function mergeSameMaterial(scene: THREE.Object3D): void {
   const by = new Map<THREE.Material, THREE.SkinnedMesh[]>()
   scene.traverse((o) => {

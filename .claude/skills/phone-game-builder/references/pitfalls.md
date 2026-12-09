@@ -58,12 +58,18 @@ Grouped by area. Each line: symptom → cause → fix.
 - Boots 33 cm long, hairline zig-zag, invisible hair cards (alpha saved 0..1) → check every generated part close up from front, side and back before moving on.
 - No Mixamo or paid tools: rig with Python + numpy onto a free skeleton (Quaternius UAL), copy weights from the nearest mannequin vertex.
 
+- Old weapons still showed after removing them from the hand → the sheathed swords were part of the model mesh. → List meshes by material in the browser (meshopt models cannot be read in Python), remove at load.
+
 ## 6. Gameplay and combat
 
 - Signature flame stopped after 0.25 s → a blocked flame counted as a blocked sword cut and stunned the attacker, and the flame stopped on stun. → Recoil only for real melee; stop held moves only on knockdown.
 - Fissure and tornado did nothing to live bots → bots ran at the player, so the spike landed where they had been; a raised guard blocked attacks from below; tornado damage was skipped when far from the camera. → Steer the crack after its target, add an `unblockable` flag for attacks from below / all round, never gate damage on visibility.
 - Bots idle all match → test a full natural match with a player pushing, not just an idle 60 s sim.
 - Same-side checks with faction equality broke 2v2 → one team-aware `foe(a, b)`.
+
+- Move effects missing in frozen-sim test pictures → they were stepped on the render frame's time (0 while frozen). → Step move effects in the sim, on game time.
+- Back dash spun the body round in the glide → the face-where-you-move rule. → Hold the facing 0.5 s after a dash.
+- Jump out of a dash lost all speed → the jump crouch braked it. → Skip the crouch and carry 60% of the dash speed.
 
 ## 7. Effects
 

@@ -278,6 +278,8 @@ export function makeFigure(id: ElementId, hero: boolean): Figure {
   handle.position.y = 0.14
   sword.add(blade, guard, handle)
   twist.add(sword)
+  // bare-handed bending (MASTER_PLAN 8.1): soldiers carry no sword either
+  sword.visible = false
 
   const ribbons: THREE.Object3D[] = []
   for (const x of [-0.08, 0.1]) {

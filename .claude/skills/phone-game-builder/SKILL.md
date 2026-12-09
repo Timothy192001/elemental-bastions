@@ -46,11 +46,13 @@ You do not deploy unless the owner says so in this project; usually another assi
 - `references/effects-cookbook.md`: how the element effects were made to look physical (fire, water, earth, air), particle buses, ground decals, light pools, screen ripples, signature moves, and their per-tier budgets.
 - `references/reuse-kit.md`: what each part of the finished game gives you, how to copy it into a new project, which files hold the old game's identity and how to cut it out, and the order to wire parts into a new `game.ts`.
 - `references/pc-games.md`: PC players' expectations: desktop browser basics, controller support (built and tested: button map, menus by D-pad, rumble, fake-controller test hook), key rebinding (plan), shipping on itch.io or Steam as an Electron or Tauri app (plan), PC quality and screen sizes. Read it whenever the game should play on a computer or with a controller.
+- `references/bending-moves.md`: the recipe for element punches, dashes and any new bending move: finding the impact time in a clip, pure rules with tests, element looks on the fists, hit bursts, the forward / back dash and where its push comes from, removing weapons baked into models, test pictures, and the mistakes made. Read before adding or changing a move.
 - `references/pitfalls.md`: every hiccup that cost real time and the fix. Skim it at the start of each session; search it when something looks wrong.
 
 ## Scripts
 
 - `scripts/harvest.py`: copies parts of a finished game (`characters`, `movement`, `world`, `effects`, `sound`, `ui`, `bots`, `tools`) into a new project with every file they depend on, their tests and assets; never overwrites; lists the files to edit (`python3 harvest.py --list`).
+- `scripts/clip_hits.py`: prints when each hand lands in an animation clip (furthest from the hips), so effects and damage fire on the real impact (`python3 clip_hits.py anims.glb Kata_Punch`).
 - `scripts/contact_sheet.py`: labelled grid of screenshots, one row per subject (`python3 contact_sheet.py out.jpg "Row title" a.png b.png ... -- "Row 2" c.png ...`).
 - `scripts/shots-template.cjs`: a Playwright driver to copy into `tools/shots/` and adapt: starts a match, freezes the sim, places player and foe, pins the camera, runs an action and saves pictures at set times plus hook readouts.
 - `scripts/touch-check.cjs`: emulates a phone with real touch events and reports whether stick-up walks forward, stick-right walks right and drag-right turns right. Run it after any change to input or camera.

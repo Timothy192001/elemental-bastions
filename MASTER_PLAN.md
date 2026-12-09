@@ -230,6 +230,16 @@ Ideas from Tim turned into steps. Same rules as Phase 6: anticipation, a hitbox 
 
 ---
 
+## Phase 8 — Benders, cities and armies
+
+Tim's next three steps (9 Dec 2026), in this order. Same rules as before: realistic looks, before / after pictures, a test for every rule, and no slowdown on a phone.
+
+- [x] **8.1 Bending punches and the dash** (Tim: "too many buttons"). **Building and summoning are gone completely** (the Summon, Build, Wall, Tower and Place buttons, Q / B / F / 1 / 2, the controller's D-pad and the Ore counter); troops still march out on their own. **No more swords:** every fighter fights bare-handed with bending punches and kicks (the jab, cross, hook, palm, stomp-punch, spinning kick and flying kick already in the animation set). Each element shows in the hands: Fire flames lick off both fists and each punch throws a short cone of flame; Water wraps each fist in a wobbling skin of water and each punch flings a spray that splashes; Earth grows a rock shell over each fist that crumbles away after, and each punch throws grit and chunks; Air spins wisps of wind round the forearms and each punch is a gust that ripples the air and flattens the grass. **New Dash button** (Q, the Dash button on the phone, RB on a controller): a burst forward, or backward with the stick pulled back, always still facing forward. The element pushes out on the side opposite the way you go: behind you on a forward dash, in front of you on a backward one (Fire: jets from the palms and heels; Water: a water jet and a wet streak; Earth: a slab of rock bursts out of the ground and kicks you off it, boots skidding in dust; Air: a gust that ripples the air, blows leaves and flattens the grass).
+- [ ] **8.2 Bases become walled small cities**, about 4-5 times bigger, each one an original ancient town in its element's style (built from real-world ancient architecture, not copied from any show): Fire a volcanic stone citadel with forges, lava channels and tiered halls; Water a canal town of white stone, bridges and ice; Earth a terraced fortress city of heavy stone and great gates; Air a cliff-top monastery town of pagodas, stairs and prayer flags. A full city wall with a **front gate that has to be broken down** to get in. Ask Tim before building: the layout sketch and one picture per city.
+- [ ] **8.3 Armies of benders**: no captains, every fighter on a team is a bender of one of the classes. Find how many fighters per team the game can run with the same graphics and no lag on a phone: try **100 a side**, then 50, then 25 (instanced bodies, shared animation, levels of detail, cheaper thinking far from the player). Report the frame times for each.
+
+---
+
 ## Done log
 
 Tick the boxes above and add the date and the HANDOFF.md entry name here when a phase is finished.

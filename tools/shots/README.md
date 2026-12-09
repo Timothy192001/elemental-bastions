@@ -32,6 +32,7 @@ node sky.cjs before gold high
 - `water.cjs <label> [moves]`: the same for MASTER_PLAN 6.2, the Water combo, bends and hits
   (`combo,blast,jet,tidal,spear,hit,impact`). `DEBUG=1` logs `waterInfo()` per picture.
 - `pad.cjs <label>`: MASTER_PLAN 7.2 pictures of the controller highlight (main menu, match setup, pause menu), driven by the fake controller hook.
+- `punch.cjs <label> [elements]`: MASTER_PLAN 8.1 pictures of each element's four bending punches (just after each hit lands) and the dash forward and backward, with the distance moved and whether the body kept facing forward. The nearest foe is held still (`stillFoes`) so it does not hit back during the pictures.
 - `game.cjs <label>` (`PORT` as above): smoke test plus a busy-fight timing (`simMsPer10s`; normal spread is about
   120-170, so run twice if one run looks high) and an error list.
 

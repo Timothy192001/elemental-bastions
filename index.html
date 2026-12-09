@@ -55,10 +55,6 @@
           <div class="bar"><div id="hpfill"></div></div>
           <em id="hptext">0</em>
         </div>
-        <div class="ore">
-          <span>Ore</span>
-          <strong id="ore">0</strong>
-        </div>
         <div class="art">
           <span id="artname">Art</span>
           <div class="bar"><div id="artfill"></div></div>
@@ -69,11 +65,6 @@
         </div>
         <p id="trait"></p>
       </footer>
-      <div id="buildbar" hidden>
-        <button type="button" data-arm="wall">Wall</button>
-        <button type="button" data-arm="tower">Tower</button>
-        <p id="buildmsg">Choose a defense, then set it near your core.</p>
-      </div>
       <p id="hint"></p>
       <button id="mute" type="button">Sound</button>
     </div>
@@ -85,11 +76,9 @@
         <button type="button" id="btn-block">Block</button>
         <button type="button" id="btn-jump">Jump</button>
         <button type="button" id="btn-dodge">Dodge</button>
-        <button type="button" id="btn-attack">Strike</button>
+        <button type="button" id="btn-dash">Dash</button>
+        <button type="button" id="btn-attack">Punch</button>
         <button type="button" id="btn-art">Art</button>
-        <button type="button" id="btn-summon">Summon</button>
-        <button type="button" id="btn-build">Build</button>
-        <button type="button" id="btn-place" hidden>Place</button>
         <button type="button" id="btn-swap" aria-label="Swap move">Swap</button>
       </div>
     </div>
@@ -105,7 +94,6 @@
             <div class="stat"><dt>Time</dt><dd id="stat-time">0:00</dd></div>
             <div class="stat"><dt>Foes defeated</dt><dd id="stat-kills">0</dd></div>
             <div class="stat"><dt>Cores broken</dt><dd id="stat-cores">0</dd></div>
-            <div class="stat"><dt>Ore earned</dt><dd id="stat-ore">0</dd></div>
             <div class="stat"><dt>Times fallen</dt><dd id="stat-deaths">0</dd></div>
           </dl>
         </section>

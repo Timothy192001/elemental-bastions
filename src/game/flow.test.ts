@@ -23,7 +23,7 @@ assert.equal(formatTime(-3), '0:00')
 
 // end screens: each mode its own words and stats
 const rec: MatchRecord = {
-  mode: 'siege', win: true, seconds: 300, kills: 12, deaths: 2, ore: 410, damage: 2345.6, cores: 3,
+  mode: 'siege', win: true, seconds: 300, kills: 12, deaths: 2, damage: 2345.6, cores: 3,
   postsTaken: 4, ticketsLeft: 37, ticketsStart: 60, bastion: 'Ashmark', className: 'Vanguard',
 }
 const siege = endScreen(rec, 'Every rival core is dark.')
