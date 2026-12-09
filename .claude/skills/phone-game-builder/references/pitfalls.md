@@ -16,7 +16,7 @@ Grouped by area. Each line: symptom → cause → fix.
 ## 1. Phone, deploy and caching
 
 - Owner says "graphics not upgraded", "no new button", "controls opposite" on the phone → the live site was an old build (or a preview link). → Check what is deployed before touching code; send a copy-paste deploy message to whoever deploys.
-- A hosting logo covers a button → hosting adds a badge / toolbar on preview links. → Use the production URL; keep the bottom-right a little clear.
+- A hosting logo covers a button → free hosting plans (Netlify free) add a "Powered by" badge, and preview links add a toolbar. → Host on GitHub Pages (a workflow that builds on every push to `main`; build with the repo subpath as `base`; set Pages Source to GitHub Actions) or a paid plan, and keep the bottom-right a little clear.
 - Phones keep the old game after a deploy → the service-worker cache name never changed. → Bump `VERSION` in `sw.js` for every deploy (do it yourself in the commit that is ready to ship).
 - The cloud session cannot reach the live site (proxy blocks it) → say so plainly; reason from the repo instead.
 - Offline play only works for files a phone already fetched → the worker caches on use; a precache list would need the build to write one.
