@@ -244,6 +244,20 @@ Tim's next three steps (9 Dec 2026), in this order. Same rules as before: realis
 
 ---
 
+## Phase 9 — Last Stand (Tim, 9 Dec 2026)
+
+Five benders (Fire, Water, Earth, Air and the Harmonist, who bends all four) hold a mountain fortress against ten waves of the Hollow Legion, up to 100 enemies. The full plan with numbers, rules, tests and pictures for each step is in `docs/last-stand-plan.md`; its "Questions for Tim" list gives the defaults used until he answers.
+
+- [ ] **9.1 Stonegate Hold**: the second map; map system gains per-site `city` / `camp` / `none`; the fortress has three gates, wall walks and the Heartstone.
+- [ ] **9.2 Last Stand rules**: `stand.ts` (waves 12 → 100, spawn cap, 20 s breaks, revive and bleed-out, win / lose), mode `'stand'`, setup rows, wave HUD, end screen, account XP.
+- [ ] **9.3 The five heroes**: hero picker, ally brains (posts, revive first, fall back to the Heartstone), downed state, hero cards in the HUD.
+- [ ] **9.4 The Hollow Legion**: raiders, slingers, brutes, warlords; their look; lane and gate AI; a 100-enemy phone benchmark.
+- [ ] **9.5 The Harmonist**: all four colours, four stances on Swap, two moves per stance, flow bonus, bot stance choice.
+- [ ] **9.6 Harmony Storm**: kill meter, flight in a wind bubble with orbiting rock, fire and water he can shoot, air blast, landing slam.
+- [ ] **9.7 Polish and balance**: wave music and announcer, records and trophy, Endless, balance runs, phone controls check.
+
+---
+
 ## Done log
 
 Tick the boxes above and add the date and the HANDOFF.md entry name here when a phase is finished.
