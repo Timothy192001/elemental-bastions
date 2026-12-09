@@ -1,0 +1,105 @@
+// Pure match-flow rules (MASTER_PLAN 5.5): the countdown before a match, when the game may pause, and what
+// the end screen says for each mode (title, lines and the stat rows).
+import type { ModeId } from './modes.ts'
+
+export const FLOW = {
+  /** seconds of countdown before play (3, 2, 1) */
+  count: 3,
+  /** how long "Hajime!" (begin) stays up after the count (play has started) */
+  goHold: 0.8,
+  goWord: 'Hajime!',
+}
+
+/** What the countdown shows `t` seconds after it began: '3', '2', '1', then the go word, then nothing. */
+export function countdownLabel(t: number): string {
+  if (t < 0) return ''
+  if (t < FLOW.count) return String(FLOW.count - Math.floor(t))
+  if (t < FLOW.count + FLOW.goHold) return FLOW.goWord
+  return ''
+}
+
+/** Play (and the sim) waits until the count is done. */
+export function countdownDone(t: number): boolean {
+  return t >= FLOW.count
+}
+
+export type FlowPhase = 'menu' | 'intro' | 'play' | 'ending' | 'ended'
+
+/** Pausing makes sense only while the match is being played (the intro can be skipped; the end has a screen). */
+export function canPause(phase: FlowPhase, overlayOpen: boolean): boolean {
+  return phase === 'play' && !overlayOpen
+}
+
+export interface MatchRecord {
+  mode: ModeId
+  win: boolean
+  seconds: number
+  kills: number
+  deaths: number
+  ore: number
+  damage: number
+  cores: number
+  postsTaken: number
+  ticketsLeft: number
+  ticketsStart: number
+  bastion: string
+  className: string
+}
+
+export interface StatRow {
+  label: string
+  value: string
+}
+
+export interface EndScreen {
+  kicker: string
+  title: string
+  body: string
+  rows: StatRow[]
+}
+
+export function formatTime(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds || 0))
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
+
+const whole = (v: number) => String(Math.max(0, Math.floor(v || 0)))
+
+/** The end screen for a match: per mode, its own words and the stats that matter in it. */
+export function endScreen(r: MatchRecord, winLine: string): EndScreen {
+  const common: StatRow[] = [
+    { label: 'Time', value: formatTime(r.seconds) },
+    { label: 'Foes defeated', value: whole(r.kills) },
+    { label: 'Damage dealt', value: whole(r.damage) },
+  ]
+  const tail: StatRow[] = [
+    { label: 'Times fallen', value: whole(r.deaths) },
+    { label: 'Class', value: r.className },
+  ]
+  if (r.mode === 'conquest') {
+    return {
+      kicker: r.win ? 'The posts are yours' : 'Out of tickets',
+      title: r.win ? r.bastion : 'The line breaks',
+      body: r.win
+        ? `Every enemy banner is down. ${r.bastion} held on with ${r.ticketsLeft} of ${r.ticketsStart} tickets to spare.`
+        : `${r.bastion} has no one left to send. The posts belong to others.`,
+      rows: [
+        ...common,
+        { label: 'Posts taken', value: whole(r.postsTaken) },
+        { label: 'Tickets left', value: `${whole(r.ticketsLeft)} / ${whole(r.ticketsStart)}` },
+        ...tail,
+      ],
+    }
+  }
+  return {
+    kicker: r.win ? 'The field is yours' : 'Core lost',
+    title: r.win ? r.bastion : 'The bastion falls',
+    body: r.win ? winLine : `${r.bastion}'s crystal is shattered. The march is over.`,
+    rows: [
+      ...common,
+      { label: 'Cores broken', value: whole(r.cores) },
+      { label: 'Ore earned', value: whole(r.ore) },
+      ...tail,
+    ],
+  }
+}

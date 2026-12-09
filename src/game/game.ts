@@ -87,6 +87,8 @@ import { DEFAULT_TIME, SKIES, sunDirection, type TimeOfDay } from './sky.ts'
 import './atmosphere.ts'
 import { setCinematic } from './cinematic.ts'
 import { LAGOON, heightAt, surfaceAt } from './terrain.ts'
+import { swatchHex, teamHex, type TeamColors } from './palette.ts'
+import { FLOW, canPause, countdownDone, countdownLabel, endScreen } from './flow.ts'
 import { CLASSES, STEADY_REGEN, applyClass, auraDamage, normalizeClass, pickBotClass, type ClassId } from './classes.ts'
 import { SQUAD, formSquads, holdsPost, leaderPace, leaderWaypoint, slotPoint, type Marcher, type SquadSlot } from './squad.ts'
 import { LOB_GRAVITY as LOB_G, STARTER_DAMAGE, TOWERS, leadAim, lobVelocity, makeTower, splashShare, stepTower, windupGlow, type TowerState } from './towers.ts'
@@ -454,7 +456,6 @@ export class Game {
   private perf!: PerfGovernor
   private feel!: GameFeel
   private combat!: CombatText
-  private accents!: Record<ElementId, string>
   private projVec = new THREE.Vector3()
   private projOut = { sx: 0, sy: 0, visible: false }
   private minimap: Minimap | null = null
@@ -503,7 +504,13 @@ export class Game {
   private introT = 0
   private endTimer = 0
   private endKind: 'win' | 'lose' = 'lose'
-  private stats = { time: 0, kills: 0, cores: 0, ore: 0, deaths: 0 }
+  private stats = { time: 0, kills: 0, cores: 0, ore: 0, deaths: 0, damage: 0, posts: 0 }
+  // Match flow (MASTER_PLAN 5.5): the countdown clock (-1 = none) and the pause menu
+  private countT = -1
+  private countShown = ''
+  private paused = false
+  private pauseEl = el<HTMLElement>('ebf-pause')
+  private countEl = el<HTMLElement>('ebf-count')
   // Conquest (MASTER_PLAN 5.2): the posts and tickets, their look, and one reused unit list
   private posts: Posts | null = null
   private postVis: PostVisuals | null = null
@@ -523,6 +530,10 @@ export class Game {
   private camYaw = 0.4
   private camPitch = 0.4
   private camDist = 6.7
+  // Settings (5.5): camera distance multiplier, field-of-view offset in degrees, team colour set.
+  private camScale = 1
+  private fovAdd = 0
+  private teamColors: TeamColors = 'element'
   // Closest the camera may zoom (the camClose test hook lowers it for close-up screenshots).
   private camMin = 5.2
   private camFeel = makeCamFeel()
@@ -629,7 +640,6 @@ export class Game {
     this.input = new Input(canvas, () => this.phase === 'play' && !this.buildMode)
     const accents = {} as Record<ElementId, string>
     for (const id of ORDER) accents[id] = hexCss(ELEMENTS[id].accent)
-    this.accents = accents
     this.combat = new CombatText(
       el('hud'),
       (x, y, z) => {
@@ -886,7 +896,7 @@ export class Game {
       const chip = document.createElement('div')
       chip.className = 'chip'
       chip.dataset.faction = id
-      chip.innerHTML = `<span class="swatch" style="background:${hexCss(def.armor)}"></span><span class="chip-name"><b>${def.name}</b><small>${def.bastion}</small></span><span class="bar"><i></i></span>`
+      chip.innerHTML = `<span class="swatch" style="background:${hexCss(swatchHex(id, this.teamColors))}"></span><span class="chip-name"><b>${def.name}</b><small>${def.bastion}</small></span><span class="bar"><i></i></span>`
       strip.append(chip)
     }
     this.audio.bindFirstTapUnlock()
@@ -903,6 +913,39 @@ export class Game {
       this.start(this.element, this.setup)
     })
     el<HTMLButtonElement>('rechoose').addEventListener('click', () => this.showMenu())
+    el<HTMLButtonElement>('resetup').addEventListener('click', () => this.changeSetup())
+    // pause menu (MASTER_PLAN 5.5)
+    el<HTMLButtonElement>('btn-pause').addEventListener('click', () => this.togglePause(true))
+    for (const b of this.pauseEl.querySelectorAll<HTMLButtonElement>('[data-pause]')) {
+      b.addEventListener('click', () => this.pauseAction(b.dataset.pause ?? 'resume'))
+    }
+    for (const ev of ['pointerdown', 'pointerup', 'pointermove', 'touchstart', 'touchend', 'touchmove', 'click', 'contextmenu']) {
+      this.pauseEl.addEventListener(ev, (e) => e.stopPropagation())
+    }
+    window.addEventListener('keydown', (e) => {
+      if (this.phase !== 'play') return
+      if (this.paused) {
+        if (e.key === 'Escape' || e.code === 'KeyP') {
+          e.preventDefault()
+          this.togglePause(false)
+        }
+        return
+      }
+      if ((e.key === 'Escape' && !document.pointerLockElement) || e.code === 'KeyP') {
+        if (this.overlayOpen()) return
+        e.preventDefault()
+        this.togglePause(true)
+      }
+    })
+    // leaving pointer lock (the browser takes Esc for that) or the app going to the background pauses
+    document.addEventListener('pointerlockchange', () => {
+      if (!document.pointerLockElement && this.phase === 'play' && !this.overlayOpen() && !this.buildMode) {
+        this.togglePause(true)
+      }
+    })
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && this.phase === 'play') this.togglePause(true)
+    })
     window.addEventListener('keydown', (e) => {
       if (this.phase !== 'menu') return
       const map: Record<string, ElementId> = {
@@ -954,7 +997,23 @@ export class Game {
       this.updateIntro(raw)
       this.updateVisuals(time)
       this.updateHud()
+    } else if (this.phase === 'play' && (this.paused || this.overlayOpen())) {
+      // paused, or a settings / help card is open: the world holds still
+      this.updateCamera(0, { dx: 0, dy: 0, wheel: 0 })
+      this.updateVisuals(time)
+      this.updateHud()
+    } else if (this.phase === 'play' && this.countT >= 0 && !countdownDone(this.countT)) {
+      // the countdown: look around, nothing moves yet
+      this.countT += raw
+      this.showCount(countdownLabel(this.countT))
+      this.updateCamera(raw, look)
+      this.updateVisuals(time)
+      this.updateHud()
     } else if (this.phase === 'play' || this.phase === 'ending') {
+      if (this.countT >= 0 && this.countT < FLOW.count + FLOW.goHold + 0.5) {
+        this.countT += raw
+        this.showCount(countdownLabel(this.countT))
+      }
       const dt = this.phase === 'ending' ? raw * 0.35 : raw
       this.updateSim(dt * this.feel.timeScale(), raw)
       this.updateCamera(dt, look)
@@ -1092,6 +1151,9 @@ export class Game {
 
   private finishIntro(player: Fighter): void {
     this.phase = 'play'
+    // 3, 2, 1, Hajime! (MASTER_PLAN 5.5); the test hook's skipIntro skips it too
+    this.countT = this.introT >= 100 ? FLOW.count + FLOW.goHold : 0
+    el('btn-pause').hidden = false
     this.audio.drawSword()
     this.camYaw = player.yaw
     document.body.dataset.state = 'play'
@@ -1143,7 +1205,7 @@ export class Game {
     this.lastCorePing = -10
     if (!this.minimap || this.minimapFaction !== id) {
       this.minimap?.dispose()
-      this.minimap = new Minimap(el('hud'), { playerFaction: id, colors: this.accents, range: 70 })
+      this.minimap = new Minimap(el('hud'), { playerFaction: id, colors: this.radarColors(), range: 70 })
       this.minimapFaction = id
     }
     this.minimap.setAllies(ORDER.filter((o) => o !== id && !this.foe(o, id)))
@@ -1151,7 +1213,10 @@ export class Game {
     this.radarShown = false
     this.attackers = new Map()
     this.attackersAt = -1
-    this.stats = { time: 0, kills: 0, cores: 0, ore: 0, deaths: 0 }
+    this.stats = { time: 0, kills: 0, cores: 0, ore: 0, deaths: 0, damage: 0, posts: 0 }
+    this.setPaused(false)
+    this.countT = -1
+    this.showCount('')
     this.buildMode = false
     this.input.arm = null
     this.placeCd = 0
@@ -1209,7 +1274,77 @@ export class Game {
     this.audio.ui()
   }
 
+  /** Is a settings panel or help card open over the match? (The world holds still under it.) */
+  private overlayOpen(): boolean {
+    return !!document.getElementById('ebs-settings-overlay') || !!document.getElementById('ebt-tutorial')
+  }
+
+  private showCount(label: string): void {
+    if (label === this.countShown) return
+    this.countShown = label
+    this.countEl.hidden = !label
+    this.countEl.classList.toggle('go', label === FLOW.goWord)
+    // a new span restarts the pop animation for each number
+    const span = document.createElement('span')
+    span.textContent = label
+    this.countEl.replaceChildren(span)
+    if (label === FLOW.goWord) this.audio.drawSword()
+    else if (label) this.audio.ui()
+  }
+
+  private setPaused(on: boolean): void {
+    this.paused = on
+    this.pauseEl.hidden = !on
+    document.body.classList.toggle('ebf-paused', on)
+    el('btn-pause').hidden = on
+  }
+
+  private togglePause(on: boolean): void {
+    if (on && (this.paused || !canPause(this.phase, this.overlayOpen()))) return
+    if (!on && !this.paused) return
+    this.setPaused(on)
+    if (on) {
+      if (document.pointerLockElement) document.exitPointerLock()
+      this.input.clearEdges()
+      el('ebf-pause-mode').textContent = `${this.mode.name} · ${ELEMENTS[this.element].bastion}`
+      el('ebf-pause-line').textContent = this.objectiveText()
+      this.pauseEl.style.setProperty('--accent', hexCss(ELEMENTS[this.element].accent))
+      this.pauseEl.querySelector<HTMLButtonElement>('.ebf-primary')?.focus({ preventScroll: true })
+      this.audio.ui()
+    }
+  }
+
+  private pauseAction(what: string): void {
+    if (what === 'resume') this.togglePause(false)
+    else if (what === 'restart') {
+      this.setPaused(false)
+      this.phase = 'ended'
+      this.start(this.element, this.setup)
+    } else if (what === 'setup') {
+      this.setPaused(false)
+      this.changeSetup()
+    } else if (what === 'settings') {
+      openSettings({
+        accent: hexCss(ELEMENTS[this.element].accent),
+        onClose: () => this.pauseEl.querySelector<HTMLButtonElement>('.ebf-primary')?.focus({ preventScroll: true }),
+      })
+    } else if (what === 'quit') {
+      this.setPaused(false)
+      this.showMenu()
+    }
+  }
+
+  /** Back to the menu with this bastion's setup panel open (end screen and pause menu). */
+  private changeSetup(): void {
+    const id = this.element
+    this.showMenu()
+    this.openSetup(id)
+  }
+
   private showMenu(): void {
+    this.setPaused(false)
+    this.countT = -1
+    this.showCount('')
     this.setupPanel?.close()
     this.menu.classList.remove('ebq-open')
     this.clearDynamics()
@@ -2981,9 +3116,9 @@ export class Game {
 
   // A team's colour: the player's own element for the player's team, else the first bastion on it.
   private teamColor(team: number): number {
-    if (team === this.view.teams[this.element]) return ELEMENTS[this.element].accent
+    if (team === this.view.teams[this.element]) return teamHex(this.element, this.teamColors)
     const id = ORDER.find((o) => this.view.teams[o] === team)
-    return id ? ELEMENTS[id].accent : 0xe8e2d2
+    return id ? teamHex(id, this.teamColors) : 0xe8e2d2
   }
 
   // Conquest each tick: who stands on which post, captures, bleeding, teams running out.
@@ -3010,6 +3145,7 @@ export class Game {
       if (e.type === 'captured') {
         const p = posts.views.find((v) => v.id === e.postId)!
         if (e.team === mine) {
+          this.stats.posts++
           this.hint(`${p.name} is ours.`)
           this.hintT = 2.5
           this.audio.summon()
@@ -3257,6 +3393,7 @@ export class Game {
     const damage = (blocked ? strike.damage * GUARD.blockDamage : strike.damage) * classDmg
     const knock = (blocked ? strike.knock * GUARD.blockKnock : strike.knock) * classKnock
     victim.hp -= damage
+    if (attacker?.role === 'player') this.stats.damage += Math.min(damage, Math.max(0, victim.hp + damage))
     victim.hurt = blocked ? 0.05 : 0.14
     if (!blocked) {
       if (strike.burn > victim.burnT) {
@@ -3463,24 +3600,43 @@ export class Game {
     this.end.dataset.result = win ? 'win' : 'lose'
     this.end.hidden = false
 
-    el('endkicker').textContent = win ? 'The field is yours' : 'Core lost'
-    el('endtitle').textContent = win ? def.bastion : 'The bastion falls'
-    el('endbody').textContent = win ? this.winLine() : `${def.bastion}'s crystal is shattered. The march is over.`
-    if (this.posts) {
-      // Conquest (MASTER_PLAN 5.2); 5.5 does full per-mode end screens
-      const left = this.posts.tickets[this.view.teams[this.element]]
-      el('endkicker').textContent = win ? 'The posts are yours' : 'Out of tickets'
-      el('endtitle').textContent = win ? def.bastion : 'The line breaks'
-      el('endbody').textContent = win
-        ? `Every enemy banner is down. ${def.bastion} held on with ${left} tickets to spare.`
-        : `${def.bastion} has no one left to send. The posts belong to others.`
-    }
-
-    el('stat-time').textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
-    el('stat-kills').textContent = String(whole(this.stats.kills))
-    el('stat-cores').textContent = String(whole(this.stats.cores))
-    el('stat-ore').textContent = String(whole(this.stats.ore))
-    el('stat-deaths').textContent = String(whole(this.stats.deaths))
+    // per-mode end screen (MASTER_PLAN 5.5, flow.ts)
+    const team = this.view.teams[this.element]
+    const screen = endScreen(
+      {
+        mode: this.mode.id,
+        win,
+        seconds,
+        kills: this.stats.kills,
+        deaths: this.stats.deaths,
+        ore: this.stats.ore,
+        damage: this.stats.damage,
+        cores: this.stats.cores,
+        postsTaken: this.stats.posts,
+        ticketsLeft: this.posts ? this.posts.tickets[team] : 0,
+        ticketsStart: this.posts ? this.posts.startTickets[team] : 0,
+        bastion: def.bastion,
+        className: CLASSES[normalizeClass(this.setup.fighterClass)].name,
+      },
+      win ? this.winLine() : '',
+    )
+    el('endkicker').textContent = screen.kicker
+    el('endtitle').textContent = screen.title
+    el('endbody').textContent = screen.body
+    const dl = this.end.querySelector('#endstats dl') as HTMLElement
+    dl.replaceChildren(
+      ...screen.rows.map((r) => {
+        const d = document.createElement('div')
+        d.className = 'stat'
+        const dt = document.createElement('dt')
+        dt.textContent = r.label
+        const dd = document.createElement('dd')
+        dd.textContent = r.value
+        d.append(dt, dd)
+        return d
+      }),
+    )
+    el<HTMLButtonElement>('rematch').focus({ preventScroll: true })
 
     if (win) this.audio.victory()
     else this.audio.defeat()
@@ -4008,8 +4164,8 @@ export class Game {
       fwdZ,
       reduceMotion: this.reduceMotion,
     })
-    if (Math.abs(this.camera.fov - this.camFeel.fov) > 0.01) {
-      this.camera.fov = this.camFeel.fov
+    if (Math.abs(this.camera.fov - this.camFeel.fov - this.fovAdd) > 0.01) {
+      this.camera.fov = this.camFeel.fov + this.fovAdd
       this.camera.updateProjectionMatrix()
     }
     const dest = this.desiredCamera()
@@ -4044,7 +4200,7 @@ export class Game {
     const py = (p ? heightAt(p.x, p.z) : 0) + (ly < 1.5 ? ly * 0.5 : 0.75 + (ly - 1.5))
     const yaw = this.camYaw
     const pitch = this.camPitch
-    const dist = this.camDist + this.camFeel.zoom
+    const dist = this.camDist * this.camScale + this.camFeel.zoom
     const horiz = Math.cos(pitch) * dist
     // over the right shoulder
     let cx = px - Math.sin(yaw) * horiz + Math.cos(yaw) * CAMERA.shoulder
@@ -4434,6 +4590,24 @@ export class Game {
     setCinematic(s.cinematic)
     this.combat.setEnabled(s.damageNumbers)
     this.syncFpsHud(s.showFps)
+    this.camScale = s.cameraDistance
+    this.fovAdd = s.fieldOfView
+    document.body.style.setProperty('--eb-hud', String(s.hudScale))
+    if (s.teamColors !== this.teamColors) {
+      this.teamColors = s.teamColors
+      this.minimap?.setColors(this.radarColors())
+    }
+    for (const sw of document.querySelectorAll<HTMLElement>('#corestrip .chip')) {
+      const id = sw.dataset.faction as ElementId
+      const swatch = sw.querySelector<HTMLElement>('.swatch')
+      if (swatch) swatch.style.background = hexCss(swatchHex(id, this.teamColors))
+    }
+  }
+
+  private radarColors(): Record<ElementId, string> {
+    const out = {} as Record<ElementId, string>
+    for (const id of ORDER) out[id] = hexCss(teamHex(id, this.teamColors))
+    return out
   }
 
   private syncFpsHud(show: boolean): void {
@@ -4469,6 +4643,8 @@ export class Game {
         },
         skipIntro() {
           self.introT = 100
+          // and the countdown (MASTER_PLAN 5.5), if it has started
+          if (self.phase === 'play' && self.countT >= 0 && self.countT < FLOW.count) self.countT = FLOW.count + FLOW.goHold
         },
         hold(opts: { forward?: number; strafe?: number; attack?: boolean; block?: boolean; jump?: boolean; dodge?: boolean; yaw?: number }) {
           self.input.script = {
@@ -4637,6 +4813,16 @@ export class Game {
             inAura: self.classStats.inAura,
             summonCost: self.summonCost(),
           }
+        },
+        /** Match flow (MASTER_PLAN 5.5): countdown clock and label, paused, and the pause / end actions. */
+        flow() {
+          return { countT: self.countT, label: self.countShown, paused: self.paused, phase: self.phase, stats: { ...self.stats } }
+        },
+        pause(on: boolean) {
+          self.togglePause(on)
+        },
+        pauseAction(what: string) {
+          self.pauseAction(what)
         },
         conquest() {
           const p = self.posts

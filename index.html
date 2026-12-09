@@ -109,8 +109,27 @@
           </dl>
         </section>
         <div class="row">
-          <button type="button" id="rematch">Rematch</button>
-          <button type="button" id="rechoose">Another bastion</button>
+          <button type="button" id="rematch">Play again</button>
+          <button type="button" id="resetup">Change setup</button>
+          <button type="button" id="rechoose">Main menu</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- Match flow (MASTER_PLAN 5.5): countdown, pause button and pause menu. CSS prefix ebf-. -->
+    <div id="ebf-count" aria-live="assertive" hidden></div>
+    <button type="button" id="btn-pause" class="ebf-pause-btn" aria-label="Pause" hidden>II</button>
+    <div id="ebf-pause" hidden>
+      <section class="ebf-sheet" role="dialog" aria-modal="true" aria-labelledby="ebf-pause-title">
+        <p class="ebf-kicker" id="ebf-pause-mode"></p>
+        <h2 id="ebf-pause-title">Paused</h2>
+        <p class="ebf-line" id="ebf-pause-line"></p>
+        <div class="ebf-actions">
+          <button type="button" class="ebf-primary" data-pause="resume">Resume</button>
+          <button type="button" data-pause="restart">Restart match</button>
+          <button type="button" data-pause="setup">Change setup</button>
+          <button type="button" data-pause="settings">Settings</button>
+          <button type="button" data-pause="quit">Quit to menu</button>
         </div>
       </section>
     </div>

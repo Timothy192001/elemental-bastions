@@ -381,9 +381,9 @@ h1 { font-size: 46px; line-height: 0.95; }
 #end .sheet {
   position: relative;
   isolation: isolate;
-  width: min(620px, 100%);
+  width: min(720px, 100%);
   max-height: 100%;
-  overflow: hidden;
+  overflow: auto;
   padding: clamp(16px, 3vw, 28px);
   background: linear-gradient(145deg, rgba(30, 24, 18, 0.98), rgba(16, 13, 10, 0.98));
   border: 1px solid color-mix(in srgb, var(--accent) 72%, transparent);
@@ -447,7 +447,7 @@ h1 { font-size: 46px; line-height: 0.95; }
 }
 #endstats dl {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(68px, 1fr));
   gap: 8px;
   margin: 0;
 }
@@ -462,7 +462,10 @@ h1 { font-size: 46px; line-height: 0.95; }
   margin: 4px 0 0;
   color: var(--parchment);
   font-family: var(--serif);
-  font-size: 20px;
+  font-size: 19px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
   font-weight: 600;
 }
@@ -657,4 +660,121 @@ body[data-state='menu'] .ebs-settings-button {
   top: max(12px, env(safe-area-inset-top));
   left: auto;
   right: calc(max(12px, env(safe-area-inset-right)) + 54px);
+}
+
+/* Match flow (MASTER_PLAN 5.5): countdown, pause button, pause menu. */
+#ebf-count {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  padding-bottom: 8vh;
+  pointer-events: none;
+  font-family: var(--serif);
+  font-size: clamp(64px, 16vh, 140px);
+  font-weight: 700;
+  color: var(--parchment);
+  text-shadow: 0 4px 24px rgba(0, 0, 0, 0.65), 0 0 2px rgba(0, 0, 0, 0.9);
+}
+#ebf-count[hidden] { display: none; }
+#ebf-count.go { color: var(--gold); font-size: clamp(48px, 12vh, 104px); letter-spacing: 0.04em; }
+#ebf-count span { animation: ebf-pop 0.9s ease-out both; }
+@keyframes ebf-pop {
+  from { opacity: 0; transform: scale(1.6); }
+  25% { opacity: 1; transform: scale(1); }
+  to { opacity: 0.85; transform: scale(0.94); }
+}
+.ebf-pause-btn {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  left: max(110px, calc(env(safe-area-inset-left) + 102px));
+  z-index: 20;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(243, 230, 200, 0.65);
+  border-radius: 50%;
+  background: rgba(20, 17, 14, 0.82);
+  color: #f3e6c8;
+  font: 800 13px/1 "Avenir Next", "Segoe UI", sans-serif;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  touch-action: manipulation;
+  pointer-events: auto;
+}
+.ebf-pause-btn[hidden],
+body:not([data-state='play']) .ebf-pause-btn,
+body:has(#ebt-tutorial) .ebf-pause-btn,
+body:has(#ebs-settings-overlay) .ebf-pause-btn { display: none; }
+@media (pointer: coarse), (max-width: 760px) {
+  .ebf-pause-btn { top: max(168px, calc(env(safe-area-inset-top) + 160px)); left: max(212px, calc(env(safe-area-inset-left) + 204px)); }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .ebf-pause-btn { top: max(84px, calc(env(safe-area-inset-top) + 76px)); left: max(186px, calc(env(safe-area-inset-left) + 182px)); }
+}
+#ebf-pause {
+  position: fixed;
+  inset: 0;
+  z-index: 18;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(10, 8, 6, 0.55);
+  backdrop-filter: blur(3px);
+  pointer-events: auto;
+}
+#ebf-pause[hidden] { display: none; }
+.ebf-sheet {
+  width: min(360px, 100%);
+  padding: 20px 22px;
+  border: 1px solid color-mix(in srgb, var(--accent, var(--gold)) 60%, transparent);
+  border-radius: 16px;
+  background: rgba(16, 13, 10, 0.95);
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.55);
+  text-align: center;
+}
+.ebf-kicker { margin: 0 0 4px; color: var(--gold); font-size: 10px; font-weight: 700; letter-spacing: 0.18em; text-transform: uppercase; }
+#ebf-pause-title { margin: 0 0 4px; color: var(--parchment); font-family: var(--serif); font-size: 34px; }
+.ebf-line { margin: 0 0 14px; color: #e7d7b4; font-size: 13px; }
+.ebf-actions { display: grid; gap: 8px; }
+.ebf-actions button { min-height: 42px; border-color: color-mix(in srgb, var(--accent, var(--gold)) 50%, transparent); background: rgba(255, 244, 220, 0.05); }
+.ebf-actions button:hover, .ebf-actions button:focus-visible { background: color-mix(in srgb, var(--accent, var(--gold)) 24%, rgba(20, 17, 14, 0.7)); }
+.ebf-actions .ebf-primary { border-color: var(--accent, var(--gold)); background: color-mix(in srgb, var(--accent, var(--gold)) 20%, rgba(20, 17, 14, 0.7)); }
+@media (orientation: landscape) and (max-height: 500px) {
+  .ebf-sheet { padding: 10px 14px; width: min(520px, 100%); }
+  #ebf-pause-title { font-size: 24px; }
+  .ebf-line { margin-bottom: 8px; }
+  .ebf-actions { grid-template-columns: 1fr 1fr; gap: 6px; }
+  .ebf-actions .ebf-primary { grid-column: 1 / -1; }
+  .ebf-actions button { min-height: 38px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #ebf-count span { animation: none; }
+}
+body.ebf-paused :is(.ebs-settings-button, .ebt-help) { display: none !important; }
+@media (orientation: landscape) and (max-height: 500px) {
+  /* the end screen's seven stats in one row on a phone (MASTER_PLAN 5.5) */
+  #end .sheet { padding: 12px 16px; width: min(700px, 100%); }
+  #endkicker { margin-bottom: 4px; }
+  #endtitle { font-size: 30px; margin-bottom: 2px; }
+  #endbody { margin-bottom: 8px; font-size: 13px; }
+  #endstats { margin-bottom: 10px; padding: 8px; }
+  #endstats h3 { margin-bottom: 6px; }
+  #endstats dl { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
+  #endstats .stat { padding: 5px 6px; }
+  #endstats dt { font-size: 9px; }
+  #endstats dd { font-size: 16px; overflow: hidden; text-overflow: ellipsis; }
+  #end .row button { min-height: 40px; }
+}
+
+/* HUD size setting (5.5): scales the top bar and the vitals (the trait line wraps). */
+#topbar, #vitals { zoom: var(--eb-hud, 1); }
+#vitals { max-width: min(400px, 44vw); }
+/* The tip line stays clear of the vitals box on the left (it is hidden on phones). */
+#hint { max-width: max(240px, min(560px, calc(100vw - 2 * (min(400px, 44vw) * var(--eb-hud, 1) + 36px)))); }
+@media (max-width: 1100px) and (pointer: fine) {
+  #hint { bottom: calc(max(16px, env(safe-area-inset-bottom)) + 190px * var(--eb-hud, 1)); max-width: min(560px, 92vw); }
 }

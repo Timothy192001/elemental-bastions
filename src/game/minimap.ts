@@ -110,7 +110,7 @@ function releaseStyle(): void {
 export class Minimap {
   private readonly canvas: HTMLCanvasElement
   private readonly context: CanvasRenderingContext2D
-  private readonly colors: Record<ElementId, string>
+  private colors: Record<ElementId, string>
   private readonly playerFaction: ElementId
   /** Allied bastions (team modes): drawn like the player's own soldiers. */
   private allies = new Set<ElementId>()
@@ -134,6 +134,12 @@ export class Minimap {
   private projectedClamped = false
 
   /** Bastions on the player's side (empty in a free-for-all). */
+  /** New team colours (the colour-blind setting); redraws at the next update. */
+  setColors(colors: Record<ElementId, string>): void {
+    this.colors = { ...colors }
+    this.lastDrawTime = -Infinity
+  }
+
   setAllies(factions: readonly ElementId[]): void {
     this.allies = new Set(factions)
   }

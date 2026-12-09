@@ -17,6 +17,13 @@ node sky.cjs before gold high
   - `WEATHER=rain` switches the weather.
   - `RIPS="$(cat spots/rips.json)"` starts lagoon ripples before a spot's picture.
 - `wind.cjs <label> [timeOfDay] [quality] [spotJSON]`: four frames 0.5 s apart, for moving things.
+- `flow.cjs <w> <h> <outPrefix>`: the countdown, the pause menu (P, Esc, settings from pause) and the
+  end screen, with pictures (MASTER_PLAN 5.5).
+- `settings-shot.cjs <w> <h> <outPrefix> [settingsJSON]`: every settings tab (and whether it fits without
+  scrolling), the colour-blind team colours, HUD size; the JSON seeds settings such as
+  `'{"hudScale":1.25,"fieldOfView":17,"cameraDistance":1.3}'`.
+- `offline.cjs [url] [outPrefix]`: the built game with no internet (MASTER_PLAN 5.6). First `npm run build`
+  and `PORT=47400 node server.mjs`; it visits online, cuts the network, reloads and plays, and lists failed files.
 - `game.cjs <label>`: smoke test plus a busy-fight timing (`simMsPer10s`; normal spread is about
   120-170, so run twice if one run looks high) and an error list.
 

@@ -1,4 +1,5 @@
 import { DEFAULT_TIME, isTimeOfDay, type TimeOfDay } from './sky.ts'
+import { normalizeTeamColors, type TeamColors } from './palette.ts'
 
 export type Quality = 'auto' | 'low' | 'medium' | 'high'
 
@@ -23,9 +24,20 @@ export interface Settings {
   timeOfDay: TimeOfDay
   // Film look: letterbox bars and film grain (MASTER_PLAN 3.2).
   cinematic: boolean
+  // Display and access (MASTER_PLAN 5.5): camera distance (x the normal 6.7 m), field of view (degrees added to the
+  // normal 58), HUD size, and team colours on the HUD / radar / posts.
+  cameraDistance: number
+  fieldOfView: number
+  hudScale: number
+  teamColors: TeamColors
 }
 
+export type SettingsTab = 'sound' | 'controls' | 'display' | 'access'
+let lastTab: SettingsTab = 'sound'
+
 const STORAGE_KEY = 'eb_settings'
+// Stored with the settings; bump it and convert old values in readSettings when a setting changes meaning.
+export const SETTINGS_VERSION = 2
 
 const DEFAULTS: Settings = {
   lookSensitivity: 1,
@@ -44,6 +56,10 @@ const DEFAULTS: Settings = {
   reduceMotion: deviceReducesMotion(),
   timeOfDay: DEFAULT_TIME,
   cinematic: false,
+  cameraDistance: 1,
+  fieldOfView: 0,
+  hudScale: 1,
+  teamColors: 'element',
 }
 
 function deviceReducesMotion(): boolean {
@@ -106,6 +122,10 @@ function readSettings(): Settings {
       reduceMotion: typeof values.reduceMotion === 'boolean' ? values.reduceMotion : DEFAULTS.reduceMotion,
       timeOfDay: isTimeOfDay(values.timeOfDay) ? values.timeOfDay : DEFAULTS.timeOfDay,
       cinematic: typeof values.cinematic === 'boolean' ? values.cinematic : DEFAULTS.cinematic,
+      cameraDistance: boundedNumber(values.cameraDistance, 0.8, 1.3, DEFAULTS.cameraDistance),
+      fieldOfView: boundedNumber(values.fieldOfView, -8, 17, DEFAULTS.fieldOfView),
+      hudScale: boundedNumber(values.hudScale, 0.85, 1.25, DEFAULTS.hudScale),
+      teamColors: normalizeTeamColors(values.teamColors),
     }
   } catch {
     return copySettings(DEFAULTS)
@@ -120,7 +140,7 @@ function currentSettings(): Settings {
 function persistAndNotify(next: Settings): void {
   settingsCache = copySettings(next)
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(settingsCache))
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...settingsCache, version: SETTINGS_VERSION }))
   } catch {
     // Settings remain available for this visit when storage is unavailable.
   }
@@ -201,6 +221,30 @@ function ensureStyles(): void {
       color: var(--ebs-accent, #e2b84a);
       font: 600 28px/1.05 "Iowan Old Style", Georgia, serif;
     }
+    .ebs-tabs {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 6px;
+      margin: 0 0 12px;
+    }
+    .ebs-tab {
+      min-height: 40px;
+      padding: 6px 8px;
+      border: 1px solid rgba(243, 230, 200, 0.22);
+      border-radius: 9px;
+      background: transparent;
+      color: #e8dcc3;
+      font: 600 13px/1.2 "Avenir Next", "Segoe UI", sans-serif;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .ebs-tab[aria-selected="true"] {
+      border-color: var(--ebs-accent, #e2b84a);
+      background: color-mix(in srgb, var(--ebs-accent, #e2b84a) 22%, #14110e);
+      color: #fff4dc;
+    }
+    .ebs-settings-fields[hidden] { display: none !important; }
+    .ebs-settings-fields { min-height: 236px; align-content: start; }
     .ebs-settings-fields {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -314,6 +358,9 @@ function ensureStyles(): void {
       }
       .ebs-settings-panel { width: min(760px, 100%); padding: 8px 14px; }
       .ebs-settings-title { margin-bottom: 4px; font-size: 22px; }
+      .ebs-tabs { margin-bottom: 6px; }
+      .ebs-tab { min-height: 34px; padding: 4px 6px; }
+      .ebs-settings-fields { min-height: 216px; }
       .ebs-settings-fields { gap: 4px 10px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
       .ebs-setting { min-height: 40px; padding: 2px 8px; }
       .ebs-range { height: 32px; }
@@ -332,7 +379,7 @@ function ensureStyles(): void {
 }
 
 function makeSlider(
-  key: 'lookSensitivity' | 'masterVolume' | 'musicVolume' | 'sfxVolume' | 'ambienceVolume' | 'voiceVolume' | 'shakeIntensity',
+  key: 'lookSensitivity' | 'masterVolume' | 'musicVolume' | 'sfxVolume' | 'ambienceVolume' | 'voiceVolume' | 'shakeIntensity' | 'cameraDistance' | 'fieldOfView' | 'hudScale',
   labelText: string,
   min: number,
   max: number,
@@ -423,6 +470,9 @@ function renderPanel(panel: HTMLElement): void {
   for (const button of panel.querySelectorAll<HTMLButtonElement>('.ebs-tod-choice')) {
     button.setAttribute('aria-pressed', String(button.dataset.tod === settings.timeOfDay))
   }
+  for (const button of panel.querySelectorAll<HTMLButtonElement>('.ebs-color-choice')) {
+    button.setAttribute('aria-pressed', String(button.dataset.colors === settings.teamColors))
+  }
 }
 
 function setQuality(quality: Quality): void {
@@ -480,8 +530,6 @@ export function openSettings(opts: { accent: string; onClose?: () => void }): vo
   title.className = 'ebs-settings-title'
   title.textContent = 'Settings'
 
-  const fields = document.createElement('div')
-  fields.className = 'ebs-settings-fields'
 
   const sensitivity = makeSlider('lookSensitivity', 'Look sensitivity', 0.3, 2, 0.1, (value) => value.toFixed(1))
   const pct = (value: number): string => `${Math.round(value * 100)}%`
@@ -498,7 +546,9 @@ export function openSettings(opts: { accent: string; onClose?: () => void }): vo
   const numbers = makeToggle('damageNumbers', 'Damage numbers')
   const calm = makeToggle('reduceMotion', 'Reduce motion')
   const cine = makeToggle('cinematic', 'Cinematic')
-  fields.append(sensitivity, master, music, sfx, ambience, voice, shakeAmount, invert, fps, shake, buzz, numbers, calm, cine)
+  const camFar = makeSlider('cameraDistance', 'Camera distance', 0.8, 1.3, 0.05, pct)
+  const fov = makeSlider('fieldOfView', 'Field of view', -8, 17, 1, (value) => `${58 + value}°`)
+  const hud = makeSlider('hudScale', 'HUD size', 0.85, 1.25, 0.05, pct)
 
   const quality = document.createElement('div')
   quality.className = 'ebs-quality'
@@ -561,6 +611,70 @@ export function openSettings(opts: { accent: string; onClose?: () => void }): vo
   }
   tod.append(todTitle, todOptions)
 
+  // Team colours: the elements' own, or a set that stays apart for colour blindness (palette.ts).
+  const colors = document.createElement('div')
+  colors.className = 'ebs-quality'
+  const colorsTitle = document.createElement('span')
+  colorsTitle.className = 'ebs-quality-title'
+  colorsTitle.textContent = 'Team colours (HUD, radar, posts)'
+  const colorOptions = document.createElement('div')
+  colorOptions.className = 'ebs-quality-options'
+  colorOptions.style.gridTemplateColumns = 'repeat(2, minmax(0, 1fr))'
+  colorOptions.setAttribute('role', 'group')
+  colorOptions.setAttribute('aria-label', 'Team colours')
+  for (const option of [
+    { value: 'element' as const, label: 'Element colours' },
+    { value: 'safe' as const, label: 'Colour-blind safe' },
+  ]) {
+    const button = document.createElement('button')
+    button.className = 'ebs-quality-choice ebs-color-choice'
+    button.type = 'button'
+    button.textContent = option.label
+    button.dataset.colors = option.value
+    button.setAttribute('aria-pressed', 'false')
+    button.addEventListener('click', () => {
+      persistAndNotify({ ...currentSettings(), teamColors: option.value })
+      renderPanel(panel)
+    })
+    colorOptions.append(button)
+  }
+  colors.append(colorsTitle, colorOptions)
+
+  // Four tabs so the panel fits a phone held sideways without scrolling.
+  const groups: Record<SettingsTab, HTMLElement[]> = {
+    sound: [master, music, sfx, ambience, voice],
+    controls: [sensitivity, invert, buzz],
+    display: [camFar, fov, fps, numbers, cine, quality, tod],
+    access: [hud, calm, shake, shakeAmount, colors],
+  }
+  const tabNames: Record<SettingsTab, string> = { sound: 'Sound', controls: 'Controls', display: 'Display', access: 'Access' }
+  const tabs = document.createElement('div')
+  tabs.className = 'ebs-tabs'
+  tabs.setAttribute('role', 'tablist')
+  const pages: HTMLElement[] = []
+  const showTab = (tab: SettingsTab): void => {
+    lastTab = tab
+    for (const b of tabs.querySelectorAll<HTMLButtonElement>('.ebs-tab')) b.setAttribute('aria-selected', String(b.dataset.tab === tab))
+    for (const page of pages) page.hidden = page.dataset.tab !== tab
+  }
+  for (const tab of Object.keys(groups) as SettingsTab[]) {
+    const button = document.createElement('button')
+    button.className = 'ebs-tab'
+    button.type = 'button'
+    button.setAttribute('role', 'tab')
+    button.dataset.tab = tab
+    button.textContent = tabNames[tab]
+    button.addEventListener('click', () => showTab(tab))
+    tabs.append(button)
+    const page = document.createElement('div')
+    page.className = 'ebs-settings-fields'
+    page.dataset.tab = tab
+    page.setAttribute('role', 'tabpanel')
+    page.append(...groups[tab])
+    pages.push(page)
+  }
+  showTab(lastTab)
+
   const actions = document.createElement('div')
   actions.className = 'ebs-settings-actions'
 
@@ -580,7 +694,7 @@ export function openSettings(opts: { accent: string; onClose?: () => void }): vo
   done.addEventListener('click', () => closeSettings(opts.onClose))
 
   actions.append(reset, done)
-  panel.append(title, fields, quality, tod, actions)
+  panel.append(title, tabs, ...pages, actions)
   overlay.append(panel)
 
   const stopGameEvent = (event: Event): void => {
