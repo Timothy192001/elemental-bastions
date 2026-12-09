@@ -92,6 +92,7 @@ Grouped by area. Each line: symptom → cause → fix.
 - `ERR_CONNECTION_REFUSED` → the dev server died between runs; restart and wait for it.
 - Tool call timed out → split picture runs by subject, background long runs, poll the log.
 - Frame rate unmeasurable (software rendering ~1.3 s / frame) → report sim ms per 10 s and leave fps for the phone.
+- Timing from Node across several `evaluate` calls read 30x slow → the page draws frames in between; time inside one `evaluate` (crowds.md).
 - `sleep` loops blocked → wait on a condition (`until curl ...`, `until grep ...`).
 - Three picture runs at once all failed with "click timeout" on the menu → software rendering is CPU-bound; run picture scripts one at a time and give menu clicks a long timeout (180 s) on High quality.
 

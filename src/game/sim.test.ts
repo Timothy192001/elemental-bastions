@@ -11,6 +11,7 @@ import {
   resolveCircle,
   rivalTarget,
   separatePairs,
+  separatePairsGrid,
   slideVelocity,
   strikeFor,
 } from './sim.ts'
@@ -150,5 +151,46 @@ assert(along.vx > 2, 'slide keeps the tangent')
 
 const pull = cameraPull(0, 0, 0, 10, [{ x: 0, z: 4, r: 1 }])
 assert(pull < 10 && pull > 1, 'camera stops before a blocker')
+
+
+// 8.3: the grid version pushes the same isolated pairs exactly as the plain one, and spreads a big crowd
+{
+  let seed = 7
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
+  // isolated pairs (no body touches two others): identical results
+  const pairs = () => {
+    const out: { x: number; z: number; radius: number }[] = []
+    for (let i = 0; i < 60; i++) {
+      const x = (i % 10) * 7, z = Math.floor(i / 10) * 7
+      out.push({ x, z, radius: 0.55 }, { x: x + rnd() * 0.8, z: z + rnd() * 0.8, radius: 0.6 })
+    }
+    return out
+  }
+  seed = 7
+  const a = pairs()
+  seed = 7
+  const b = pairs()
+  separatePairs(a)
+  separatePairsGrid(b)
+  for (let i = 0; i < a.length; i++) {
+    assert(Math.abs(a[i].x - b[i].x) < 1e-9 && Math.abs(a[i].z - b[i].z) < 1e-9)
+  }
+  // a packed crowd of 400: after a few rounds nobody overlaps much
+  const crowd: { x: number; z: number; radius: number }[] = []
+  for (let i = 0; i < 400; i++) crowd.push({ x: rnd() * 30, z: rnd() * 30, radius: 0.5 + rnd() * 0.2 })
+  for (let r = 0; r < 30; r++) separatePairsGrid(crowd)
+  let worst = 0
+  for (let i = 0; i < crowd.length; i++) for (let j = i + 1; j < crowd.length; j++) {
+    const d = Math.hypot(crowd[i].x - crowd[j].x, crowd[i].z - crowd[j].z)
+    worst = Math.max(worst, (crowd[i].radius + crowd[j].radius) * 0.92 - d)
+  }
+  assert(worst < 0.15, `overlap ${worst}`)
+  // small groups go through the plain version
+  const s1 = [{ x: 0, z: 0, radius: 0.5 }, { x: 0.3, z: 0, radius: 0.5 }]
+  const s2 = s1.map((o) => ({ ...o }))
+  separatePairs(s1)
+  separatePairsGrid(s2)
+  assert(JSON.stringify(s1) === JSON.stringify(s2))
+}
 
 console.log('sim tests passed')

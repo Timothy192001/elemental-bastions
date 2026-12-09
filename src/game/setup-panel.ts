@@ -21,7 +21,7 @@ import { WEATHER_NAMES, WEATHER_ORDER, normalizeWeather } from './weather.ts'
 import { mapList, normalizeMap } from './maps.ts'
 import { CLASSES, CLASS_ORDER, normalizeClass } from './classes.ts'
 import { DIFFICULTY_NAMES, DIFFICULTY_ORDER, normalizeDifficulty } from './bot-skill.ts'
-import { BENDER_NAMES, BENDER_NOTES, BENDER_ORDER, normalizeBender } from './harmonist.ts'
+import { BENDER_NAMES, BENDER_ORDER, normalizeBender } from './harmonist.ts'
 
 /** Modes shown in the picker that are not playable yet. */
 const COMING: { name: string; note: string }[] = []
@@ -59,21 +59,31 @@ export class SetupPanel {
     this.root.setAttribute('aria-label', 'Match setup')
     this.root.innerHTML = `
       <p class="ebq-for"><span class="ebq-mark"></span><span class="ebq-title"></span></p>
-      <p class="ebq-label">Map</p>
-      <div class="ebq-row" role="radiogroup" aria-label="Map" data-row="map"></div>
-      <p class="ebq-label">Mode</p>
-      <div class="ebq-row" role="radiogroup" aria-label="Mode" data-row="mode"></div>
+      <div class="ebq-pair">
+        <div>
+          <p class="ebq-label">Map</p>
+          <div class="ebq-row" role="radiogroup" aria-label="Map" data-row="map"></div>
+        </div>
+        <div>
+          <p class="ebq-label">Mode</p>
+          <div class="ebq-row" role="radiogroup" aria-label="Mode" data-row="mode"></div>
+        </div>
+      </div>
       <p class="ebq-label">Teams</p>
       <div class="ebq-row" role="radiogroup" aria-label="Teams" data-row="teams"></div>
       <p class="ebq-label">Army</p>
       <div class="ebq-row" role="radiogroup" aria-label="Army size" data-row="army"></div>
       <p class="ebq-label">Your class</p>
       <div class="ebq-row ebq-classes" role="radiogroup" aria-label="Your class" data-row="class"></div>
-      <p class="ebq-label">Bending</p>
-      <div class="ebq-row" role="radiogroup" aria-label="Bending" data-row="bender"></div>
-      <div class="ebq-ally">
-        <p class="ebq-label">Your ally</p>
-        <div class="ebq-row" role="radiogroup" aria-label="Ally" data-row="ally"></div>
+      <div class="ebq-pair">
+        <div>
+          <p class="ebq-label">Bending</p>
+          <div class="ebq-row" role="radiogroup" aria-label="Bending" data-row="bender"></div>
+        </div>
+        <div class="ebq-ally">
+          <p class="ebq-label">Your ally</p>
+          <div class="ebq-row" role="radiogroup" aria-label="Ally" data-row="ally"></div>
+        </div>
       </div>
       <div class="ebq-pair">
         <div>
@@ -233,7 +243,7 @@ export class SetupPanel {
     const bender = normalizeBender(this.setup.bender)
     this.benderRow.replaceChildren(
       ...BENDER_ORDER.map((b) =>
-        this.option(`bender:${b}`, BENDER_NAMES[b], BENDER_NOTES[b], b === bender, () => this.pick({ bender: b })),
+        this.option(`bender:${b}`, BENDER_NAMES[b], null, b === bender, () => this.pick({ bender: b })),
       ),
     )
     const c = CLASSES[cls]
