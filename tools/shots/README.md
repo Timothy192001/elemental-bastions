@@ -24,7 +24,13 @@ node sky.cjs before gold high
   `'{"hudScale":1.25,"fieldOfView":17,"cameraDistance":1.3}'`.
 - `offline.cjs [url] [outPrefix]`: the built game with no internet (MASTER_PLAN 5.6). First `npm run build`
   and `PORT=47400 node server.mjs`; it visits online, cuts the network, reloads and plays, and lists failed files.
-- `game.cjs <label>`: smoke test plus a busy-fight timing (`simMsPer10s`; normal spread is about
+- `fire.cjs <label> [moves]`: MASTER_PLAN 6.1 pictures of the Fire combo, each Fire bend and hits
+  (`combo,fireball,fan,ring,meteor,hit,impact`). It steps the game with `advanceSim` and freezes the clock in
+  rendered frames (`freezeSim(true)`), so each picture is at an exact moment. `PORT=47400` points it at a
+  second server (for example `npx vite preview` of a build of the old code, for before pictures).
+- `water.cjs <label> [moves]`: the same for MASTER_PLAN 6.2, the Water combo, bends and hits
+  (`combo,blast,jet,tidal,spear,hit,impact`). `DEBUG=1` logs `waterInfo()` per picture.
+- `game.cjs <label>` (`PORT` as above): smoke test plus a busy-fight timing (`simMsPer10s`; normal spread is about
   120-170, so run twice if one run looks high) and an error list.
 
 Spot files: `basespots.json` (each base from the gate side and from behind), `surfspots.json` (lagoon,

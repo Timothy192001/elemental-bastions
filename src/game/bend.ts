@@ -83,7 +83,7 @@ export const BENDS: Record<ElementId, Record<BendDir, BendMove>> = {
     air: move('Meteor', 'projectile', { damage: 1.3, burn: 1.2, speed: 18, gravity: 22, radius: 0.5, blast: 2.6, knock: 6, cooldown: 1.2 }),
   },
   water: {
-    neutral: move('Water blast', 'projectile', { damage: 0.8, knock: 9, slow: 1.5, speed: 18, radius: 0.6, cooldown: 0.8 }),
+    neutral: move('Water blast', 'projectile', { damage: 0.8, knock: 9, slow: 1.5, speed: 18, radius: 0.6, windup: 0.22, cooldown: 0.8 }),
     forward: move('Water jet', 'projectile', { damage: 0.9, slow: 1.0, speed: 34, range: 28, radius: 0.3, pierce: true, knock: 4, cooldown: 1.1 }),
     back: move('Tidal wave', 'ring', { damage: 0.5, slow: 1.3, knock: 14, area: 4.0, cooldown: 1.6 }),
     air: move('Ice spear', 'projectile', { damage: 1.2, slow: 1.6, speed: 22, gravity: 26, radius: 0.35, blast: 1.4, cooldown: 1.2 }),

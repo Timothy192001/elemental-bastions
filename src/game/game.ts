@@ -16,6 +16,10 @@ import {
 import { GameFeel } from './feel.ts'
 import { CombatText } from './combat-text.ts'
 import { FxBus } from './fx.ts'
+import { FIRE, bladeFx, bladeShowing, heatGlow, perFrame, tipGlow } from './fire-fx.ts'
+import { FireVisuals } from './fire-visuals.ts'
+import { WATER, bladeFx as waterBladeFx, bladeShowing as waterShowing, dripRate, frostLevel, soakLevel } from './water-fx.ts'
+import { WaterVisuals } from './water-visuals.ts'
 import {
   ART,
   COST,
@@ -178,6 +182,11 @@ interface Fighter {
   cooldown: number
   hits: number[]
   burnT: number
+  // seconds since a fire hit heated this fighter's armour (MASTER_PLAN 6.1); -1 = cold
+  heatT: number
+  // seconds left soaked by a water hit, and of frost on the armour from an ice hit (MASTER_PLAN 6.2)
+  soakT: number
+  frostT: number
   burnDps: number
   burnAcc: number
   slowT: number
@@ -242,6 +251,11 @@ interface BendShot {
   dir: BendDir
   // how big it sounds (element-sfx.ts shotSize: a charged shot is bigger)
   size: number
+  // trail spawn carries (fire: flames / smoke / embers; water: spray / mist / drops) and the fire
+  // light slot (MASTER_PLAN 6.1); `wet`: metres the water jet has flown since its last wet streak
+  trail: { flames: number; smoke: number; embers: number; light?: number; wet?: number }
+  // it has already burst (hit something or the ground)
+  done: boolean
 }
 
 interface PendingBend {
@@ -424,6 +438,21 @@ export class Game {
   private lodMin = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 1 : 0
   private scene = new THREE.Scene()
   private fx = new FxBus(this.scene)
+  // grey smoke needs normal blending (fx is additive); fire flames, scorch, lights (MASTER_PLAN 6.1)
+  private smokeFx = new FxBus(this.scene, { size: 260, blend: 'normal' })
+  private fire!: FireVisuals
+  private water!: WaterVisuals
+  // the player's blade tip last frame, for the water ribbon and flung drops
+  private wPrev = new THREE.Vector3()
+  private wHas = false
+  // the bend hit being dealt is the ice spear (frost on the armour)
+  private iceHit = false
+  // blade tip last frame (fire ember trail) and per-shot spawn carries
+  private tipPrev = new THREE.Vector3()
+  private tipHas = false
+  private tipNow = new THREE.Vector3()
+  private tipBase = new THREE.Vector3()
+  private bladeSteel: THREE.MeshStandardMaterial | null = null
   private camera: THREE.PerspectiveCamera
   private world!: World
   private treadK = 0
@@ -591,6 +620,7 @@ export class Game {
   private bendShots: BendShot[] = []
   private pendingBends: PendingBend[] = []
   private tapBuf = 0
+  private simFrozen = false
   private chargeOrb: THREE.Mesh | null = null
   // Bend-flight props for the player: fire jet flames, water spout, earth slab, launch pillars.
   private flyProps: {
@@ -755,6 +785,14 @@ export class Game {
     this.world = buildWorld(this.scene)
     this.marks = new GroundMarks(this.scene)
     this.wfx = new WeatherFX(this.scene, (x, z) => this.world.wetAt(x, z))
+    this.fire = new FireVisuals(
+      this.scene,
+      this.fx,
+      this.smokeFx,
+      (x, z) => this.world.wetAt(x, z),
+      (x, z) => footSurface(x, z, (a, b) => this.world.wetAt(a, b)) === 'grass',
+    )
+    this.water = new WaterVisuals(this.scene, this.fx, this.smokeFx, (x, z) => this.world.wetAt(x, z))
     this.slash = new THREE.Mesh(
       new THREE.TorusGeometry(1.05, 0.05, 4, 14, 1.4),
       new THREE.MeshBasicMaterial({
@@ -836,6 +874,8 @@ export class Game {
         this.post?.setTier(tier)
         this.world?.setPlantDetail(tier)
         this.wfx?.setTier(tier)
+        this.fire?.setTier(tier)
+        this.water?.setTier(tier)
       },
     })
     this.post = new PostFX(this.renderer, this.scene, this.camera)
@@ -843,6 +883,8 @@ export class Game {
     this.post.setTier(this.perf.tier)
     this.world.setPlantDetail(this.perf.tier)
     this.wfx.setTier(this.perf.tier)
+    this.fire.setTier(this.perf.tier)
+    this.water.setTier(this.perf.tier)
     this.applySettings(getSettings())
     onSettingsChange((s) => this.applySettings(s))
     this.bindUi()
@@ -981,15 +1023,7 @@ export class Game {
     const raw = Math.min(0.05, Math.max(0, elapsed))
     this.input.sample()
     const look = this.input.takeLook()
-    this.edge.summon = this.input.summonEdge
-    this.edge.build = this.input.buildEdge
-    this.edge.place = this.input.placeEdge
-    this.edge.primary = this.input.primaryEdge
-    this.edge.arm = this.input.armEdge
-    this.edge.art = this.input.abilityEdge
-    this.edge.jump = this.input.jumpEdge
-    this.edge.dodge = this.input.dodgeEdge
-    this.input.clearEdges()
+    this.takeEdges()
 
     const time = now / 1000
     if (this.phase === 'menu') this.updateMenuCamera(time)
@@ -1015,7 +1049,8 @@ export class Game {
         this.showCount(countdownLabel(this.countT))
       }
       const dt = this.phase === 'ending' ? raw * 0.35 : raw
-      this.updateSim(dt * this.feel.timeScale(), raw)
+      // test hook freezeSim: pictures render the frame without moving the game on
+      if (!this.simFrozen) this.updateSim(dt * this.feel.timeScale(), raw)
       this.updateCamera(dt, look)
       this.updateVisuals(time)
       this.updateHud()
@@ -1045,7 +1080,7 @@ export class Game {
     this.combat.update(raw)
     this.updateRadar()
     this.post.setSun(this.sunDir, this.sun.color)
-    this.post.setHeat(this.world.heat, time)
+    this.post.setHeat(this.world.heat, time, this.fire.heatSources())
     this.post.render()
     this.perf.frame(elapsed)
   }
@@ -1184,6 +1219,10 @@ export class Game {
     this.setWeather(pickWeather(normalizeWeather(this.setup.weather), Math.random()))
     this.clearDynamics()
     this.marks.clear()
+    this.fire.clear()
+    this.water.clear()
+    this.tipHas = false
+    this.wHas = false
     this.tracks = new WeakMap()
     this.wades = new WeakMap()
     this.resetCores()
@@ -1503,6 +1542,9 @@ export class Game {
       cooldown: role === 'march' ? 0.3 : 0,
       hits: [],
       burnT: 0,
+      heatT: -1,
+      soakT: 0,
+      frostT: 0,
       burnDps: 0,
       burnAcc: 0,
       slowT: 0,
@@ -1592,6 +1634,10 @@ export class Game {
     this.updateBends(dt)
     this.fx.syncScale(this.renderer, this.camera)
     this.fx.update(dt)
+    this.smokeFx.syncScale(this.renderer, this.camera)
+    this.smokeFx.update(dt)
+    this.fire.update(dt, this.matchTime)
+    this.water.update(dt, this.matchTime)
     this.pulseMusic(dt)
     this.refreshSquads()
     this.refreshAuras()
@@ -1639,7 +1685,10 @@ export class Game {
         continue
       }
       f.burnT = Math.max(0, f.burnT - dt)
+      if (f.heatT >= 0) f.heatT = f.heatT + dt > FIRE.heat.time ? -1 : f.heatT + dt
       f.slowT = Math.max(0, f.slowT - dt)
+      f.soakT = Math.max(0, f.soakT - dt)
+      f.frostT = Math.max(0, f.frostT - dt)
       f.guard = Math.max(0, f.guard - dt)
       f.hurt = Math.max(0, f.hurt - dt)
       f.commandT = Math.max(0, f.commandT - dt)
@@ -1934,10 +1983,439 @@ export class Game {
         this.audio.duck(Math.min(1, 0.5 + h.shake))
         this.audio.finisher(h.shake / 0.3)
       }
-      if (h.minDot < 0) this.spawnPulse(f.x, f.z, f.faction, 3 + h.reach * 2, 0.45)
+      if (f.faction === 'fire') this.fireConnect(f, c.connected)
+      else if (f.faction === 'water') this.waterConnect(f, c.connected)
+      else if (h.minDot < 0) this.spawnPulse(f.x, f.z, f.faction, 3 + h.reach * 2, 0.45)
     }
     // Keep f.swing meaning "a swing is animating" for the code that checks it.
     f.swing = comboActive(c) ? c.t : -1
+  }
+
+  // One-shot presses (jump, dodge, build ...) for this step, then cleared in the input.
+  private takeEdges(): void {
+    this.edge.summon = this.input.summonEdge
+    this.edge.build = this.input.buildEdge
+    this.edge.place = this.input.placeEdge
+    this.edge.primary = this.input.primaryEdge
+    this.edge.arm = this.input.armEdge
+    this.edge.art = this.input.abilityEdge
+    this.edge.jump = this.input.jumpEdge
+    this.edge.dodge = this.input.dodgeEdge
+    this.input.clearEdges()
+  }
+
+  // ---------------- Fire effects (MASTER_PLAN 6.1) ----------------
+
+  /** World positions of the player's blade tip and base (tipNow / tipBase); false with no sword. */
+  private bladeTip(f: Fighter): boolean {
+    const sword = f.figure.anim?.animator.sword ?? f.figure.sword
+    const blade = sword?.children[0] as THREE.Mesh | undefined
+    if (!sword || !blade || !sword.visible) return false
+    const geo = blade.geometry
+    if (!geo.boundingBox) geo.computeBoundingBox()
+    const half = (geo.boundingBox as THREE.Box3).max.y
+    const dir = blade.position.y >= 0 ? 1 : -1
+    blade.updateWorldMatrix(true, false)
+    this.tipNow.set(0, half * dir, 0).applyMatrix4(blade.matrixWorld)
+    this.tipBase.set(0, -half * dir * 0.8, 0).applyMatrix4(blade.matrixWorld)
+    const steel = blade.material as THREE.MeshStandardMaterial
+    this.bladeSteel = f.figure.anim && steel.isMeshStandardMaterial ? steel : null
+    return true
+  }
+
+  // The Fire combo's blade: an ember trail (cut 1), sparks off the edge (2), a glowing tip (3), flame
+  // along the blade on the spin (4). Player only (bots swing the single cut).
+  private updateFireBlade(p: Fighter | undefined, dt: number): void {
+    let glow = 0
+    const active = !!p && p.alive && p.faction === 'fire' && comboActive(p.combo)
+    if (active && p && this.bladeTip(p)) {
+      const step = p.combo.step
+      const h = COMBOS.fire[step]
+      const kind = bladeFx(step)
+      const show = bladeShowing(p.combo.t, h.hitAt)
+      const g = heightAt(this.tipNow.x, this.tipNow.z)
+      const moved = this.tipHas ? this.tipNow.distanceTo(this.tipPrev) : 0
+      const inv = dt > 0 ? 1 / dt : 0
+      const vx = this.tipHas ? (this.tipNow.x - this.tipPrev.x) * inv : 0
+      const vy = this.tipHas ? (this.tipNow.y - this.tipPrev.y) * inv : 0
+      const vz = this.tipHas ? (this.tipNow.z - this.tipPrev.z) * inv : 0
+      if (kind === 'embers' && show && moved > 0) {
+        // a thin ember trail left along the tip's path
+        const n = Math.min(24, this.fire.count(moved * FIRE.embersPerMetre))
+        for (let i = 0; i < n; i++) {
+          const u = Math.random()
+          const x = this.tipPrev.x + (this.tipNow.x - this.tipPrev.x) * u
+          const y = this.tipPrev.y + (this.tipNow.y - this.tipPrev.y) * u
+          const z = this.tipPrev.z + (this.tipNow.z - this.tipPrev.z) * u
+          this.fx.emberFall(x, y, z, vx * 0.06 + (Math.random() - 0.5), vy * 0.06 + Math.random() * 0.6, vz * 0.06 + (Math.random() - 0.5), g)
+          if (Math.random() < 0.5) this.fx.flame(x, y, z, vx * 0.03, 0.3, vz * 0.03, 0.14 + Math.random() * 0.1, 8 + Math.random() * 5)
+        }
+      } else if (kind === 'sparks' && show && moved > 0) {
+        // sparks scraping off the edge as it cuts
+        const n = Math.min(10, this.fire.count(moved * FIRE.sparksPerMetre))
+        for (let i = 0; i < n; i++) {
+          const u = 0.4 + Math.random() * 0.6
+          const x = this.tipBase.x + (this.tipNow.x - this.tipBase.x) * u
+          const y = this.tipBase.y + (this.tipNow.y - this.tipBase.y) * u
+          const z = this.tipBase.z + (this.tipNow.z - this.tipBase.z) * u
+          this.fx.spark(x, y, z, vx * 0.2 + (Math.random() - 0.5) * 3, vy * 0.2 + Math.random() * 2.5, vz * 0.2 + (Math.random() - 0.5) * 3, g)
+        }
+      } else if (kind === 'tip') {
+        // the thrust: the tip heats up orange into the hit
+        glow = tipGlow(p.combo.t, h.hitAt)
+        if (glow > 0.35 && Math.random() < glow) {
+          this.fx.flame(this.tipNow.x, this.tipNow.y, this.tipNow.z, vx * 0.05, 0.4, vz * 0.05, 0.16, 6 + glow * 8)
+          if (Math.random() < 0.5) this.fx.emberFall(this.tipNow.x, this.tipNow.y, this.tipNow.z, (Math.random() - 0.5), 0.6, (Math.random() - 0.5), g)
+        }
+      } else if (kind === 'ring' && show && moved > 0) {
+        // the spin: flame runs along the blade
+        glow = 0.6
+        const n = this.fire.count(4)
+        for (let i = 0; i < n; i++) {
+          const u = 0.3 + Math.random() * 0.7
+          this.fx.flame(
+            this.tipBase.x + (this.tipNow.x - this.tipBase.x) * u,
+            this.tipBase.y + (this.tipNow.y - this.tipBase.y) * u,
+            this.tipBase.z + (this.tipNow.z - this.tipBase.z) * u,
+            vx * 0.05, 0.6, vz * 0.05, 0.2, 7 + Math.random() * 4,
+          )
+        }
+      }
+      this.tipPrev.copy(this.tipNow)
+      this.tipHas = true
+    } else this.tipHas = false
+    const steel = this.bladeSteel
+    if (steel) {
+      steel.emissive.setHex(0xff6a1a)
+      steel.emissiveIntensity = glow * FIRE.tipGlow
+    }
+  }
+
+  // A Fire combo cut connecting: sparks off the edge (cut 2), the finisher's flame ring (cut 4).
+  private fireConnect(f: Fighter, step: number): void {
+    const kind = bladeFx(step)
+    const g = heightAt(f.x, f.z)
+    if (kind === 'sparks') {
+      const x = this.tipHas ? this.tipNow.x : f.x + Math.sin(f.yaw) * 1.2
+      const y = this.tipHas ? this.tipNow.y : g + 1.2
+      const z = this.tipHas ? this.tipNow.z : f.z + Math.cos(f.yaw) * 1.2
+      for (let i = 0; i < this.fire.count(FIRE.edgeSparks); i++) {
+        this.fx.spark(x, y, z, Math.sin(f.yaw) * 2 + (Math.random() - 0.5) * 5, 1 + Math.random() * 3, Math.cos(f.yaw) * 2 + (Math.random() - 0.5) * 5, g)
+      }
+    } else if (kind === 'ring') {
+      this.fire.ring(f.x, f.z, g + f.mv.y, 'spin', 0)
+      this.fire.flash(f.x, g + 1.2, f.z)
+    }
+  }
+
+  // A fireball, fan bolt or meteor in flight: flame, a smoke trail, falling embers, heat shimmer, light.
+  private fireTrail(b: BendShot, dt: number): void {
+    const s = b.shot
+    // too far to see the trail: skip its particles and light (MASTER_PLAN budgets)
+    if (this.fireFar(s.x, s.z)) return
+    const r = b.move.radius
+    const big = r / 0.45
+    const g = heightAt(s.x, s.z)
+    const t = b.trail
+    const f = perFrame(this.fire.count(FIRE.trail.flames * big), dt, t.flames)
+    t.flames = f.carry
+    for (let i = 0; i < f.n; i++) {
+      this.fx.flame(s.x + (Math.random() - 0.5) * r, s.y + (Math.random() - 0.5) * r, s.z + (Math.random() - 0.5) * r,
+        -s.vx * 0.12, 0.6 - s.vy * 0.1, -s.vz * 0.12, 0.22 + Math.random() * 0.12, 9 * big + Math.random() * 6)
+    }
+    const sm = perFrame(this.fire.count(FIRE.trail.smoke * Math.min(1.5, big)), dt, t.smoke)
+    t.smoke = sm.carry
+    for (let i = 0; i < sm.n; i++) {
+      this.smokeFx.smoke(s.x - s.vx * 0.03, s.y + 0.1, s.z - s.vz * 0.03, -s.vx * 0.05, 0.5, -s.vz * 0.05, 1.2 + Math.random() * 0.6, 18 * big + Math.random() * 10, 0.3)
+    }
+    const em = perFrame(this.fire.count(FIRE.trail.embers * big), dt, t.embers)
+    t.embers = em.carry
+    for (let i = 0; i < em.n; i++) this.fx.emberFall(s.x, s.y, s.z, -s.vx * 0.08 + (Math.random() - 0.5) * 2, Math.random(), -s.vz * 0.08 + (Math.random() - 0.5) * 2, g)
+    // one light per cast (the middle bolt of a fan), and the shimmer column round it
+    if (t.light !== -2) this.fire.carry(t, s.x, s.y, s.z)
+    this.fire.heat(s.x, s.y - r, s.z, r * 1.8, r * 3.5)
+  }
+
+  // Where a fire shot lands: a flash of light, a burst of flame, sparks, embers, smoke and a scorch
+  // mark; the meteor leaves a glowing crater and throws a ring of embers along the ground.
+  private fireImpact(b: BendShot, x: number, y: number, z: number): void {
+    const m = b.move
+    const g = heightAt(x, z)
+    const blast = Math.max(1, m.blast, m.radius * 2)
+    const meteor = b.dir === 'air'
+    const wet = this.world.wetAt(x, z)
+    this.fire.flash(x, y + 0.4, z, FIRE.light.flash * Math.min(1.6, 0.5 + blast * 0.35), FIRE.light.reach * Math.min(1.5, 0.6 + blast * 0.3))
+    const burst = FIRE.burst
+    if (this.fireFar(x, z)) {
+      // out of sight: only the lasting marks
+      if (meteor) this.fire.crater(x, z, blast * 0.85)
+      else if (y - g < 1.6) this.fire.scorchAt(x, z, m.blast > 0 ? blast * 0.75 : 0.7)
+      return
+    }
+    if (wet) {
+      // in the lagoon it hisses out in steam
+      for (let i = 0; i < this.fire.count(burst.smoke * blast * 1.5); i++) {
+        this.smokeFx.smoke(x + (Math.random() - 0.5) * blast, g + 0.2, z + (Math.random() - 0.5) * blast, (Math.random() - 0.5) * 2, 1.2 + Math.random(), (Math.random() - 0.5) * 2, 1.4, 22 + Math.random() * 14, 1)
+      }
+      return
+    }
+    for (let i = 0; i < this.fire.count(burst.flames * blast); i++) {
+      const a = Math.random() * Math.PI * 2
+      const sp = 1.5 + Math.random() * 3.5 * blast
+      this.fx.flame(x, y, z, Math.cos(a) * sp, 0.5 + Math.random() * 2.5, Math.sin(a) * sp, 0.3 + Math.random() * 0.25, 12 + Math.random() * 10 * blast)
+    }
+    for (let i = 0; i < this.fire.count(burst.sparks * blast); i++) {
+      const a = Math.random() * Math.PI * 2
+      const sp = 3 + Math.random() * 5
+      this.fx.spark(x, y, z, Math.cos(a) * sp, 2 + Math.random() * 4, Math.sin(a) * sp, g)
+    }
+    for (let i = 0; i < this.fire.count(burst.embers * blast); i++) {
+      const a = Math.random() * Math.PI * 2
+      const sp = 1 + Math.random() * 3
+      this.fx.emberFall(x, y, z, Math.cos(a) * sp, 2 + Math.random() * 3, Math.sin(a) * sp, g)
+    }
+    for (let i = 0; i < this.fire.count(burst.smoke * blast); i++) {
+      const a = Math.random() * Math.PI * 2
+      this.smokeFx.smoke(x + Math.cos(a) * 0.4, y, z + Math.sin(a) * 0.4, Math.cos(a) * 1.2, 0.8 + Math.random() * 0.8, Math.sin(a) * 1.2, 1.3 + Math.random() * 0.8, 20 + Math.random() * 14 * blast, 0.25)
+    }
+    const low = y - g < 1.6
+    if (meteor) {
+      this.fire.crater(x, z, blast * 0.85)
+      // a shockwave of embers along the ground
+      for (let i = 0; i < this.fire.count(FIRE.meteor.embers); i++) {
+        const a = Math.random() * Math.PI * 2
+        const sp = 5 + Math.random() * 5
+        this.fx.emberFall(x + Math.cos(a) * 0.5, g + 0.2, z + Math.sin(a) * 0.5, Math.cos(a) * sp, 0.6 + Math.random(), Math.sin(a) * sp, g)
+      }
+      this.fire.ring(x, z, g, 'ground', blast * 1.2)
+      const p = this.player()
+      if (p) this.feel.addTrauma(0.35 * Math.max(0, 1 - Math.hypot(p.x - x, p.z - z) / 28))
+    } else if (low) this.fire.scorchAt(x, z, m.blast > 0 ? blast * 0.75 : 0.7)
+  }
+
+  /** Further from the camera than fire particles are worth drawing. */
+  private fireFar(x: number, z: number): boolean {
+    const c = this.camera.position
+    return (x - c.x) * (x - c.x) + (z - c.z) * (z - c.z) > FIRE.far * FIRE.far
+  }
+
+  // A fire shot that flew its full range: it burns out in a puff of flame and smoke (no scorch).
+  private fireFizzle(b: BendShot): void {
+    const s = b.shot
+    if (this.fireFar(s.x, s.z)) return
+    const r = b.move.radius
+    for (let i = 0; i < this.fire.count(10); i++) {
+      this.fx.flame(s.x, s.y, s.z, s.vx * 0.08 + (Math.random() - 0.5) * 2, 0.6 + Math.random(), s.vz * 0.08 + (Math.random() - 0.5) * 2, 0.25, 8 + r * 14)
+    }
+    for (let i = 0; i < this.fire.count(5); i++) this.smokeFx.smoke(s.x, s.y, s.z, s.vx * 0.05, 0.6, s.vz * 0.05, 1.2, 14 + r * 20, 0.3)
+  }
+
+  // A fire hit on a fighter: sparks and a lick of flame off the armour.
+  private fireHitBurst(v: Fighter, dx: number, dz: number): void {
+    if (this.fireFar(v.x, v.z)) return
+    const g = heightAt(v.x, v.z) + v.mv.y
+    for (let i = 0; i < this.fire.count(8); i++) {
+      this.fx.spark(v.x - dx * 0.3, g + 1.1 + Math.random() * 0.4, v.z - dz * 0.3, dx * 3 + (Math.random() - 0.5) * 4, 1 + Math.random() * 3, dz * 3 + (Math.random() - 0.5) * 4, g)
+    }
+    for (let i = 0; i < this.fire.count(5); i++) this.fx.flame(v.x + (Math.random() - 0.5) * 0.5, g + 0.9 + Math.random() * 0.8, v.z + (Math.random() - 0.5) * 0.5, dx, 1, dz, 0.25, 9 + Math.random() * 6)
+  }
+
+  // A burning fighter gives off licks of flame and wisps of smoke (only near the camera).
+  private burnWisps(f: Fighter, dt: number): void {
+    if (this.fireFar(f.x, f.z)) return
+    const g = heightAt(f.x, f.z) + f.mv.y
+    const k = FIRE.tierShare[this.fire.quality]
+    if (Math.random() < FIRE.burning.flames * dt * k) {
+      this.fx.flame(f.x + (Math.random() - 0.5) * 0.6, g + 0.4 + Math.random() * 1.2, f.z + (Math.random() - 0.5) * 0.6, 0, 1.2, 0, 0.3, 7 + Math.random() * 6)
+    }
+    if (Math.random() < FIRE.burning.smoke * dt * k) {
+      this.smokeFx.smoke(f.x, g + 1.5, f.z, 0, 0.8, 0, 1.2, 12 + Math.random() * 8, 0.3)
+    }
+  }
+
+  // ---------------- Water effects (MASTER_PLAN 6.2) ----------------
+
+  // The Water combo's blade: a thin ribbon of water following the blade (cut 1), curling over on the
+  // backhand (2), drops flung off the high crescent (3), the ribbon low along the sweep (4). Player only.
+  private updateWaterBlade(p: Fighter | undefined, dt: number): void {
+    const active = !!p && p.alive && p.faction === 'water' && comboActive(p.combo)
+    if (!active || !p || !this.bladeTip(p)) {
+      this.wHas = false
+      return
+    }
+    const step = p.combo.step
+    const h = COMBOS.water[step]
+    const kind = waterBladeFx(step)
+    const show = waterShowing(p.combo.t, h.hitAt)
+    const g = heightAt(this.tipNow.x, this.tipNow.z)
+    const moved = this.wHas ? this.tipNow.distanceTo(this.wPrev) : 0
+    const inv = dt > 0 ? 1 / dt : 0
+    const vx = this.wHas ? (this.tipNow.x - this.wPrev.x) * inv : 0
+    const vy = this.wHas ? (this.tipNow.y - this.wPrev.y) * inv : 0
+    const vz = this.wHas ? (this.tipNow.z - this.wPrev.z) * inv : 0
+    if (show && kind !== 'fling') this.water.ribbonPoint(this.tipBase, this.tipNow, kind === 'curl')
+    if (show && moved > 0) {
+      if (kind === 'fling') {
+        // drops thrown off the blade along its swing, falling and splashing
+        const n = Math.min(30, this.water.count(moved * WATER.fling.dropsPerMetre))
+        for (let i = 0; i < n; i++) {
+          const u = Math.random()
+          const b = 0.5 + Math.random() * 0.5
+          const x = this.tipBase.x + (this.tipNow.x - this.tipBase.x) * b
+          const y = this.tipBase.y + (this.tipNow.y - this.tipBase.y) * b
+          const z = this.tipBase.z + (this.tipNow.z - this.tipBase.z) * b
+          this.fx.droplet(x + (this.wPrev.x - this.tipNow.x) * u, y + (this.wPrev.y - this.tipNow.y) * u, z + (this.wPrev.z - this.tipNow.z) * u,
+            vx * 0.45 + (Math.random() - 0.5) * 1.5, vy * 0.45 + 1 + Math.random() * 1.5, vz * 0.45 + (Math.random() - 0.5) * 1.5, g)
+        }
+      } else {
+        // a little spray shed by the ribbon
+        const n = Math.min(8, this.water.count(moved * WATER.ribbon.sprayPerMetre))
+        for (let i = 0; i < n; i++) {
+          this.fx.spray(this.tipNow.x, this.tipNow.y, this.tipNow.z, vx * 0.15 + (Math.random() - 0.5), vy * 0.15 + Math.random(), vz * 0.15 + (Math.random() - 0.5), 0.35, 7 + Math.random() * 5)
+        }
+      }
+    }
+    this.wPrev.copy(this.tipNow)
+    this.wHas = true
+  }
+
+  // A Water combo cut connecting: a splash off the edge, drops flung off the crescent, the sweep's wave.
+  private waterConnect(f: Fighter, step: number): void {
+    const kind = waterBladeFx(step)
+    const g = heightAt(f.x, f.z)
+    if (kind === 'wave') {
+      this.water.wave(f.x, f.z, f.yaw, 'sweep', 0)
+      for (let i = 0; i < this.water.count(10); i++) {
+        const a = f.yaw + (Math.random() - 0.5) * WATER.sweep.arc
+        this.fx.spray(f.x + Math.sin(a) * 0.9, g + 0.2, f.z + Math.cos(a) * 0.9, Math.sin(a) * 4, 1 + Math.random() * 2, Math.cos(a) * 4, 0.45, 12 + Math.random() * 8)
+      }
+      return
+    }
+    const x = this.wHas ? this.tipNow.x : f.x + Math.sin(f.yaw) * 1.2
+    const y = this.wHas ? this.tipNow.y : g + 1.2
+    const z = this.wHas ? this.tipNow.z : f.z + Math.cos(f.yaw) * 1.2
+    const n = kind === 'fling' ? 14 : 8
+    for (let i = 0; i < this.water.count(n); i++) {
+      this.fx.droplet(x, y, z, Math.sin(f.yaw) * 2.5 + (Math.random() - 0.5) * 3, 1 + Math.random() * 3, Math.cos(f.yaw) * 2.5 + (Math.random() - 0.5) * 3, g)
+      if (i % 2 === 0) this.fx.spray(x, y, z, Math.sin(f.yaw) * 2 + (Math.random() - 0.5) * 2, Math.random() * 2, Math.cos(f.yaw) * 2 + (Math.random() - 0.5) * 2, 0.4, 9 + Math.random() * 6)
+    }
+  }
+
+  /** Further from the camera than water particles are worth drawing. */
+  private waterFar(x: number, z: number): boolean {
+    const c = this.camera.position
+    return (x - c.x) * (x - c.x) + (z - c.z) * (z - c.z) > WATER.far * WATER.far
+  }
+
+  // A water shot in flight: spray and falling drops off the blast, mist and a wet streak under the jet,
+  // frost glints and cold mist off the ice spear.
+  private waterTrail(b: BendShot, dt: number): void {
+    const s = b.shot
+    const t = b.trail
+    const sp = Math.hypot(s.vx, s.vz) || 1
+    if (b.dir === 'forward') {
+      // the jet cuts a wet line along the ground under it (also out of sight: it lasts)
+      t.wet = (t.wet ?? 0) + sp * dt
+      if (t.wet >= WATER.trail.jetWet) {
+        t.wet -= WATER.trail.jetWet
+        const back = WATER.trail.jetWet * 0.5
+        this.water.wetLine(s.x - (s.vx / sp) * back, s.z - (s.vz / sp) * back, WATER.trail.jetWet * 1.35, Math.atan2(s.vx, s.vz))
+      }
+    }
+    if (this.waterFar(s.x, s.z)) return
+    const r = b.move.radius
+    const g = heightAt(s.x, s.z)
+    if (b.dir === 'air') {
+      const f = perFrame(this.water.count(WATER.trail.frost), dt, t.flames)
+      t.flames = f.carry
+      for (let i = 0; i < f.n; i++) {
+        this.fx.glint(s.x + (Math.random() - 0.5) * r, s.y + (Math.random() - 0.5) * r, s.z + (Math.random() - 0.5) * r, -s.vx * 0.05, -0.3, -s.vz * 0.05, 0.3 + Math.random() * 0.2, 4 + Math.random() * 4)
+      }
+      const m = perFrame(this.water.count(5), dt, t.smoke)
+      t.smoke = m.carry
+      for (let i = 0; i < m.n; i++) this.smokeFx.mist(s.x, s.y, s.z, -s.vx * 0.03, -0.2, -s.vz * 0.03, 0.9, 10 + r * 20)
+      return
+    }
+    const jet = b.dir === 'forward'
+    const f = perFrame(this.water.count(WATER.trail.spray * (jet ? 0.6 : 1)), dt, t.flames)
+    t.flames = f.carry
+    for (let i = 0; i < f.n; i++) {
+      this.fx.spray(s.x + (Math.random() - 0.5) * r, s.y + (Math.random() - 0.5) * r, s.z + (Math.random() - 0.5) * r,
+        -s.vx * 0.1 + (Math.random() - 0.5) * 1.5, (Math.random() - 0.3) * 1.5, -s.vz * 0.1 + (Math.random() - 0.5) * 1.5, 0.3 + Math.random() * 0.2, (jet ? 7 : 9) + Math.random() * 7)
+    }
+    const m = perFrame(this.water.count(jet ? WATER.trail.mist : WATER.trail.mist * 0.4), dt, t.smoke)
+    t.smoke = m.carry
+    for (let i = 0; i < m.n; i++) this.smokeFx.mist(s.x - s.vx * 0.04, s.y, s.z - s.vz * 0.04, -s.vx * 0.03, 0.1, -s.vz * 0.03, 1 + Math.random() * 0.5, 14 + Math.random() * 10)
+    if (!jet) {
+      const d = perFrame(this.water.count(WATER.trail.drops), dt, t.embers)
+      t.embers = d.carry
+      for (let i = 0; i < d.n; i++) this.fx.droplet(s.x, s.y - r * 0.5, s.z, s.vx * 0.3 + (Math.random() - 0.5), -0.5, s.vz * 0.3 + (Math.random() - 0.5), g)
+    }
+  }
+
+  // Where a water shot lands: a hard splash with spray, mist and a wet patch; the ice spear shatters.
+  private waterImpact(b: BendShot, x: number, y: number, z: number): void {
+    const m = b.move
+    const g = heightAt(x, z)
+    const low = y - g < 1.6
+    const size = Math.max(0.8, m.radius / BENDS.water[b.dir].radius)
+    if (this.waterFar(x, z)) {
+      if (low) this.water.wetAt(x, z, 1.6 + size * 1.4)
+      return
+    }
+    if (b.dir === 'air') {
+      this.water.shatter(x, y, z, size, g)
+      if (low) this.water.wetAt(x, z, 1.4)
+    } else this.water.splash(x, y, z, b.dir === 'forward' ? size * 0.6 : size * 1.3, g, low)
+  }
+
+  // A water shot that flew its full range: it breaks up in spray and falling drops.
+  private waterFizzle(b: BendShot): void {
+    const s = b.shot
+    if (this.waterFar(s.x, s.z)) return
+    const g = heightAt(s.x, s.z)
+    for (let i = 0; i < this.water.count(10); i++) {
+      this.fx.spray(s.x, s.y, s.z, s.vx * 0.1 + (Math.random() - 0.5) * 2, Math.random() * 1.5, s.vz * 0.1 + (Math.random() - 0.5) * 2, 0.4, 10 + Math.random() * 8)
+      this.fx.droplet(s.x, s.y, s.z, s.vx * 0.15 + (Math.random() - 0.5) * 2, Math.random() * 2, s.vz * 0.15 + (Math.random() - 0.5) * 2, g)
+    }
+    for (let i = 0; i < this.water.count(4); i++) this.smokeFx.mist(s.x, s.y, s.z, s.vx * 0.04, 0.2, s.vz * 0.04, 1.2, 18)
+  }
+
+  // A water hit on a fighter: water bursting off the armour.
+  private waterHitBurst(v: Fighter, dx: number, dz: number): void {
+    if (this.waterFar(v.x, v.z)) return
+    const g = heightAt(v.x, v.z) + v.mv.y
+    for (let i = 0; i < this.water.count(10); i++) {
+      this.fx.spray(v.x - dx * 0.3, g + 1 + Math.random() * 0.5, v.z - dz * 0.3, dx * 2.5 + (Math.random() - 0.5) * 3, 0.5 + Math.random() * 2, dz * 2.5 + (Math.random() - 0.5) * 3, 0.4, 10 + Math.random() * 8)
+    }
+    for (let i = 0; i < this.water.count(8); i++) {
+      this.fx.droplet(v.x, g + 1.1 + Math.random() * 0.4, v.z, dx * 2 + (Math.random() - 0.5) * 3, 1 + Math.random() * 2, dz * 2 + (Math.random() - 0.5) * 3, g)
+    }
+  }
+
+  // A soaked fighter: cloth darker and glossier while wet, drips falling off them (near the camera).
+  // The colour change is a ratio on whatever colour the material has (rain may have darkened it too).
+  private soakLook(f: Fighter, dt: number): void {
+    const soak = f.alive ? soakLevel(f.soakT) : 0
+    const mat = f.figure.bodyMat
+    const was = (mat.userData.soakK as number | undefined) ?? 1
+    const k = 1 - WATER.soak.darken * soak
+    if (k !== was) {
+      mat.color.multiplyScalar(k / was)
+      const wasR = (mat.userData.soakR as number | undefined) ?? 1
+      const r = 1 - WATER.soak.gloss * soak
+      mat.roughness = (mat.roughness / wasR) * r
+      mat.userData.soakK = k
+      mat.userData.soakR = r
+    }
+    if (soak <= 0 || dt <= 0 || this.waterFar(f.x, f.z)) return
+    const rate = dripRate(soak) * WATER.tierShare[this.water.quality]
+    if (Math.random() < rate * dt) {
+      const g = heightAt(f.x, f.z) + f.mv.y
+      const a = Math.random() * Math.PI * 2
+      const rr = 0.2 + Math.random() * 0.2
+      this.fx.droplet(f.x + Math.cos(a) * rr, g + 0.5 + Math.random() * 0.9, f.z + Math.sin(a) * rr, 0, -0.5, 0, g, 3.5 + Math.random() * 2)
+    }
   }
 
   // ---------------- Bending ----------------
@@ -2016,11 +2494,28 @@ export class Game {
         this.scene.add(rock)
         this.fx.hit(f.x + fx * 1.2, heightAt(f.x + fx * 1.2, f.z + fz * 1.2) + 0.1, f.z + fz * 1.2, 0x8a6f52)
       }
+      if (f.faction === 'water' && dir === 'neutral' && !this.waterFar(f.x, f.z)) {
+        // water drawn up out of the ground and the air into the hands before the throw
+        this.water.gather(f.x + fx * 0.8, heightAt(f.x, f.z) + f.mv.y + 1.35, f.z + fz * 0.8, m.windup)
+      }
       this.pendingBends.push({ f, move: m, dir, t: m.windup, yaw, rock })
     } else if (m.kind === 'ring') {
       this.areaBend(f, f.x, f.z, m)
-      this.spawnPulse(f.x, f.z, f.faction, 2 + m.area * 1.5, 0.45)
-      this.fx.cast(f.faction, f.x, f.z, yaw)
+      if (f.faction === 'fire') {
+        // a stomp, both fists down: a ring of flame rolls out along the ground (MASTER_PLAN 6.1)
+        const g = heightAt(f.x, f.z)
+        this.fire.ring(f.x, f.z, g, 'ground', m.area)
+        this.fire.flash(f.x, g + 0.8, f.z, FIRE.light.flash * 0.8)
+        for (let i = 0; i < this.fire.count(10); i++) this.smokeFx.smoke(f.x + (Math.random() - 0.5), g + 0.2, f.z + (Math.random() - 0.5), (Math.random() - 0.5) * 3, 0.6, (Math.random() - 0.5) * 3, 1.1, 22, 0.55)
+      } else if (f.faction === 'water') {
+        // both arms lift a wave that rolls out all round, tallest in front (MASTER_PLAN 6.2)
+        this.water.wave(f.x, f.z, yaw, 'tidal', m.area + 0.5)
+        const g = heightAt(f.x, f.z)
+        for (let i = 0; i < this.water.count(8); i++) this.smokeFx.mist(f.x + (Math.random() - 0.5) * 1.5, g + 0.4, f.z + (Math.random() - 0.5) * 1.5, (Math.random() - 0.5) * 2, 0.5, (Math.random() - 0.5) * 2, 1.4, 26)
+      } else {
+        this.spawnPulse(f.x, f.z, f.faction, 2 + m.area * 1.5, 0.45)
+        this.fx.cast(f.faction, f.x, f.z, yaw)
+      }
       if (hero) this.feel.addTrauma(0.2)
     } else if (m.kind === 'wall') {
       this.castBulwark(f, fx, fz)
@@ -2058,11 +2553,11 @@ export class Game {
       const shot = launchShot(m, sx, sy, sz, p.yaw, fan)
       // Thrown rocks fly with a little lift so they arc.
       if (f.faction === 'earth' && m.gravity > 0 && p.dir !== 'air') shot.vy = 3
-      const mesh: THREE.Object3D = p.rock && i === 0 ? p.rock : this.bendLook(f, m)
+      const mesh: THREE.Object3D = p.rock && i === 0 ? p.rock : f.faction === 'water' ? this.water.shotLook(p.dir, m.radius) : this.bendLook(f, m)
       if (!(p.rock && i === 0)) this.scene.add(mesh)
       mesh.position.set(shot.x, shot.y, shot.z)
       mesh.rotation.y = Math.atan2(shot.vx, shot.vz)
-      this.bendShots.push({ shot, move: m, owner: f, mesh, hit: new Set(), spin: 0, dir: p.dir, size })
+      this.bendShots.push({ shot, move: m, owner: f, mesh, hit: new Set(), spin: 0, dir: p.dir, size, trail: { flames: 0, smoke: 0, embers: 0, light: i === (m.count - 1) / 2 || m.count === 1 ? -1 : -2, wet: 0 }, done: false })
     }
   }
 
@@ -2089,9 +2584,24 @@ export class Game {
       b.mesh.position.set(s.x, s.y, s.z)
       if (b.owner.faction === 'earth') b.mesh.rotation.x += dt * (b.move.ground ? 9 : 5)
       else if (b.owner.faction === 'air') b.mesh.rotation.z += dt * 14
-      else if (b.owner.faction === 'fire') b.mesh.scale.setScalar(1 + Math.sin(b.spin * 30) * 0.08)
+      else if (b.owner.faction === 'fire') {
+        b.mesh.scale.setScalar(1 + Math.sin(b.spin * 30) * 0.08)
+        if (s.alive) this.fireTrail(b, dt)
+      } else if (b.owner.faction === 'water') {
+        if (b.dir === 'air') {
+          // the ice spear points where it flies
+          b.mesh.rotation.x = Math.atan2(-s.vy, Math.hypot(s.vx, s.vz))
+        } else if (b.dir === 'neutral') {
+          // the blast's water wobbles as it flies
+          const w = Math.sin(b.spin * 22) * 0.07
+          b.mesh.scale.set(1 + w, 1 - w, 1 + w * 0.5)
+        }
+        if (s.alive) this.waterTrail(b, dt)
+      }
       if (s.alive) this.bendHits(b)
       if (s.landed) this.bendImpact(b, s.x, s.z, null)
+      else if (!s.alive && b.owner.faction === 'fire' && b.hit.size === 0 && !b.done) this.fireFizzle(b)
+      else if (!s.alive && b.owner.faction === 'water' && !b.done && (b.move.pierce || b.hit.size === 0)) this.waterFizzle(b)
       if (!s.alive) {
         b.mesh.removeFromParent()
         b.mesh.traverse((o: THREE.Object3D) => {
@@ -2112,7 +2622,9 @@ export class Game {
       const d = Math.hypot(other.x - s.x, other.z - s.z)
       if (d > m.radius + other.radius || Math.abs(s.y - (heightAt(other.x, other.z) + other.mv.y + 1)) > 1.1 + m.radius) continue
       b.hit.add(other.id)
+      this.iceHit = owner.faction === 'water' && b.dir === 'air'
       this.bendHurt(owner, other, m, s)
+      this.iceHit = false
       if (!m.pierce) {
         s.alive = false
         this.bendImpact(b, s.x, s.z, other)
@@ -2140,18 +2652,23 @@ export class Game {
 
   // Explosions on impact (fireball, meteor, rock, ice spear), plus the hit flash.
   private bendImpact(b: BendShot, x: number, z: number, direct: Fighter | null): void {
+    b.done = true
     const m = b.move
     const y = Math.max(heightAt(x, z) + 0.3, b.shot.y)
     this.audio.elementCues(landCues(b.owner.faction, b.dir, this.world.wetAt(x, z)), b.size, { x, y, z })
-    this.fx.hit(x, y, z, ELEMENTS[b.owner.faction].accent)
+    if (b.owner.faction === 'fire') this.fireImpact(b, x, y, z)
+    else if (b.owner.faction === 'water') this.waterImpact(b, x, y, z)
+    else this.fx.hit(x, y, z, ELEMENTS[b.owner.faction].accent)
     this.world.ripple(x, z, RIPPLES.shot)
     if (m.blast <= 0) return
-    this.spawnPulse(x, z, b.owner.faction, 2 + m.blast * 1.5, 0.4)
+    if (b.owner.faction !== 'fire' && b.owner.faction !== 'water') this.spawnPulse(x, z, b.owner.faction, 2 + m.blast * 1.5, 0.4)
+    this.iceHit = b.owner.faction === 'water' && b.dir === 'air'
     for (const other of this.fighters) {
       if (!other.alive || other === direct || !this.foe(other.faction, b.owner.faction)) continue
       if (Math.hypot(other.x - x, other.z - z) > m.blast + other.radius) continue
       this.bendHurt(b.owner, other, { ...m, damage: m.damage * 0.6 }, { x, z })
     }
+    this.iceHit = false
     if (b.owner.role === 'player') this.feel.addTrauma(0.15)
   }
 
@@ -2652,6 +3169,8 @@ export class Game {
     if (f.role === 'player') this.audio.drawSword()
     f.burnT = 0
     f.slowT = 0
+    f.soakT = 0
+    f.frostT = 0
     f.kx = 0
     f.kz = 0
     f.swing = -1
@@ -3411,6 +3930,20 @@ export class Game {
     const push = blocked ? Math.max(knock, GUARD_SKID) : knock
     victim.kx += (dx / d) * push
     victim.kz += (dz / d) * push
+    if (!blocked && attacker?.faction === 'fire' && strike.burn > 0) {
+      // fire hit (MASTER_PLAN 6.1): the armour glows hot and they flinch back from the heat
+      victim.heatT = 0
+      victim.kx += (dx / d) * FIRE.heat.flinch
+      victim.kz += (dz / d) * FIRE.heat.flinch
+      this.fireHitBurst(victim, dx / d, dz / d)
+    }
+    if (!blocked && attacker?.faction === 'water') {
+      // water hit (MASTER_PLAN 6.2): soaked (dripping, darker cloth) and slowed; frost after the ice spear
+      victim.soakT = WATER.soak.time
+      victim.slowT = Math.max(victim.slowT, WATER.soak.slow)
+      if (this.iceHit) victim.frostT = WATER.frost.time
+      this.waterHitBurst(victim, dx / d, dz / d)
+    }
     if (blocked) {
       victim.guardHits++
       this.fx.land(victim.x, victim.z, 0.12, false)
@@ -4268,13 +4801,22 @@ export class Game {
       fig.bar.scale.x = Math.max(0.001, ratio)
       fig.bar.position.x = -0.4 * (1 - ratio)
       fig.barGroup.lookAt(this.camera.position)
-      if (f.hurt > 0) {
+      // a fire hit heats the armour (MASTER_PLAN 6.1); burning flickers; other hits flash pale
+      const heat = f.heatT >= 0 ? heatGlow(f.heatT) : 0
+      if (heat > 0.05 || (f.burnT > 0 && f.hurt <= 0)) {
+        fig.bodyMat.emissive.setHex(0xff4a10)
+        const burning = f.burnT > 0 ? 0.32 + 0.18 * Math.sin(time * 19 + f.id * 1.7) : 0
+        fig.bodyMat.emissiveIntensity = Math.max(heat * FIRE.heat.glow, burning)
+      } else if (f.frostT > 0) {
+        // frost on the armour after an ice hit (MASTER_PLAN 6.2)
+        fig.bodyMat.emissive.setHex(0xa8dcff)
+        fig.bodyMat.emissiveIntensity = frostLevel(f.frostT) * WATER.frost.glow
+      } else if (f.hurt > 0) {
         fig.bodyMat.emissive.setHex(0xffb080)
         fig.bodyMat.emissiveIntensity = 0.28
-      } else if (f.burnT > 0) {
-        fig.bodyMat.emissive.setHex(0xff5a18)
-        fig.bodyMat.emissiveIntensity = 0.5
       } else fig.bodyMat.emissiveIntensity = 0
+      if (f.alive && f.burnT > 0 && animDt > 0) this.burnWisps(f, animDt)
+      this.soakLook(f, animDt)
       if (fig.ring) fig.ring.rotation.z = time * 0.6
     }
 
@@ -4286,7 +4828,7 @@ export class Game {
       if (animDt > 0) this.treadK += (want - this.treadK) * (1 - Math.exp(-6 * animDt))
       this.world.treadGrass(player.x, player.z, this.treadK)
     } else this.world.treadGrass(0, 0, 0)
-    const slashHit = player && player.alive && comboActive(player.combo) ? COMBOS[player.faction][player.combo.step] : null
+    const slashHit = player && player.alive && player.faction !== 'water' && comboActive(player.combo) ? COMBOS[player.faction][player.combo.step] : null
     const slashAge = slashHit && player ? player.combo.t - (slashHit.hitAt - 0.06) : -1
     if (player && slashHit && slashAge >= 0 && slashAge <= 0.26) {
       const look = SLASH_LOOK[slashHit.kind]
@@ -4304,6 +4846,8 @@ export class Game {
       mat.color.setHex(ELEMENTS[player.faction].accent)
       mat.opacity = 0.9 * (1 - slashAge / 0.26)
     } else this.slash.visible = false
+    this.updateFireBlade(player, animDt)
+    this.updateWaterBlade(player, animDt)
 
     for (const id of ORDER) {
       const nodes = this.coreNodes(id)
@@ -4641,6 +5185,10 @@ export class Game {
             player: p ? { x: p.x, z: p.z, yaw: p.yaw } : null,
           }
         },
+        /** Stop (true) or restart the game clock in rendered frames; advanceSim still steps it. */
+        freezeSim(on: boolean) {
+          self.simFrozen = on
+        },
         skipIntro() {
           self.introT = 100
           // and the countdown (MASTER_PLAN 5.5), if it has started
@@ -4675,6 +5223,9 @@ export class Game {
         advanceSim(seconds: number, step = 1 / 30) {
           let t = 0
           while (t < seconds && self.phase === 'play') {
+            // scripted input (hold / act) reaches the sim as in a real frame; one-shot presses once
+            self.input.sample()
+            self.takeEdges()
             self.updateSim(step, step)
             t += step
           }
@@ -4743,6 +5294,33 @@ export class Game {
           self.camPin = {
             from: new THREE.Vector3(from[0], from[1] + heightAt(from[0], from[2]), from[2]),
             to: new THREE.Vector3(to[0], to[1] + heightAt(to[0], to[2]), to[2]),
+          }
+        },
+        /** MASTER_PLAN 6.1: fire effects made since start, live rings / lights, live particles. */
+        fireInfo() {
+          const p = self.player()
+          return {
+            ...self.fire.made,
+            ...self.fire.info(),
+            glow: self.fx.live,
+            smoke: self.smokeFx.live,
+            heat: self.fire.heatSources().length,
+            combo: p ? { step: p.combo.step, t: p.combo.t } : null,
+          }
+        },
+        /** Water effects made and live (MASTER_PLAN 6.2), plus how soaked / frosted the nearest foe is. */
+        waterInfo() {
+          const p = self.player()
+          const soaked = self.fighters.filter((f) => f.alive && f.soakT > 0).length
+          const frosted = self.fighters.filter((f) => f.alive && f.frostT > 0).length
+          return {
+            ...self.water.made,
+            ...self.water.info(),
+            glow: self.fx.live,
+            mist: self.smokeFx.live,
+            soaked,
+            frosted,
+            combo: p ? { step: p.combo.step, t: p.combo.t } : null,
           }
         },
         /** Footprints / drag marks laid since the match began (MASTER_PLAN 3.4). */

@@ -347,7 +347,9 @@ function iceMaterial(noise: THREE.Texture, centre: THREE.Vector2, r: number, see
 
 // ---------- heat haze (post pass) ----------
 
-export const HEAT = { pools: 3, height: 3.2, far: 70 }
+// `pools` lava pools plus `fires` moving heat sources (fireballs, flame rings: MASTER_PLAN 6.1).
+export const HEAT = { pools: 3, fires: 3, height: 3.2, far: 70 }
+const HEAT_SLOTS = HEAT.pools + HEAT.fires
 
 /** Screen-space shimmer above the lava pools: wobbles the picture in a column over each pool. */
 export const HeatHazeShader = {
@@ -355,8 +357,8 @@ export const HeatHazeShader = {
     tDiffuse: { value: null as THREE.Texture | null },
     uTime: { value: 0 },
     // per pool: screen x, ground y, top y (0..1), half width
-    uHeat: { value: Array.from({ length: HEAT.pools }, () => new THREE.Vector4()) },
-    uOn: { value: Array.from({ length: HEAT.pools }, () => 0) },
+    uHeat: { value: Array.from({ length: HEAT_SLOTS }, () => new THREE.Vector4()) },
+    uOn: { value: Array.from({ length: HEAT_SLOTS }, () => 0) },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -367,12 +369,12 @@ export const HeatHazeShader = {
   fragmentShader: `
     uniform sampler2D tDiffuse;
     uniform float uTime;
-    uniform vec4 uHeat[${HEAT.pools}];
-    uniform float uOn[${HEAT.pools}];
+    uniform vec4 uHeat[${HEAT_SLOTS}];
+    uniform float uOn[${HEAT_SLOTS}];
     varying vec2 vUv;
     void main() {
       vec2 off = vec2(0.0);
-      for (int i = 0; i < ${HEAT.pools}; i++) {
+      for (int i = 0; i < ${HEAT_SLOTS}; i++) {
         if (uOn[i] <= 0.0) continue;
         vec4 h = uHeat[i];
         float dx = (vUv.x - h.x) / max(h.w, 1e-4);

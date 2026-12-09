@@ -8,7 +8,7 @@ const label = process.argv[2] || 'x'
   p.on('pageerror', (e) => errors.push('pageerror ' + e.message))
   p.on('console', (m) => { if (m.type() === 'error') errors.push('console ' + m.text()) })
   await p.addInitScript(() => { try { localStorage.setItem('eb_tutorial_seen', '1'); localStorage.setItem('eb_settings', JSON.stringify({ quality: 'medium' })) } catch {} })
-  await p.goto('http://127.0.0.1:47321/')
+  await p.goto(`http://127.0.0.1:${process.env.PORT || 47321}/`)
   await p.waitForFunction(() => window.__bastions)
   await p.click('#choices .choice[data-faction="fire"]')
   await p.click('.ebq-start')
