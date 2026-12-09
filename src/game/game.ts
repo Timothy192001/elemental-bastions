@@ -33,7 +33,7 @@ import { Minimap, type MapStructure } from './minimap.ts'
 import { MusicBus } from './music.ts'
 import { SCORE, easeTension, moodTarget } from './score.ts'
 import { Soundscape } from './soundscape.ts'
-import { Posts, type PostUnit } from './posts.ts'
+import { Posts, type PostUnit, type PostView } from './posts.ts'
 import { CONQUEST_POSTS, pickPost, spawnPost, startOwners, startTickets } from './conquest.ts'
 import { PostVisuals } from './post-visuals.ts'
 import { SKILL, comboLength, dodgeShot, guardPlan, normalizeDifficulty, pickRivalCore, wantsFlight, type Skill } from './bot-skill.ts'
@@ -86,7 +86,9 @@ import { CAMERA, cameraFloor, makeCamFeel, stepCamFeel } from './camera.ts'
 import { DEFAULT_TIME, SKIES, sunDirection, type TimeOfDay } from './sky.ts'
 import './atmosphere.ts'
 import { setCinematic } from './cinematic.ts'
-import { LAGOON, heightAt } from './terrain.ts'
+import { LAGOON, heightAt, surfaceAt } from './terrain.ts'
+import { SQUAD, formSquads, holdsPost, leaderPace, leaderWaypoint, slotPoint, type Marcher, type SquadSlot } from './squad.ts'
+import { LOB_GRAVITY as LOB_G, STARTER_DAMAGE, TOWERS, leadAim, lobVelocity, makeTower, splashShare, stepTower, windupGlow, type TowerState } from './towers.ts'
 import {
   BENDS,
   BEND_TUNING,
@@ -260,6 +262,21 @@ interface Structure {
   art: boolean
   ttl: number
   flash: number
+  /** towers (MASTER_PLAN 5.3): wind-up / cool-down state, the locked target and where the shot will go */
+  tw: TowerState
+  tgt: number
+  aimX: number
+  aimZ: number
+  /** the landing ring shown while a lobbing tower winds up (index into towerMarks, -1 = none) */
+  mark: number
+}
+
+interface TowerMark {
+  mesh: THREE.Mesh
+  /** the shot it belongs to once fired (it stays until the shot lands), else -1 */
+  shot: number
+  /** seconds left to fade after a cancel */
+  fade: number
 }
 
 interface Pulse {
@@ -281,6 +298,12 @@ interface Shot {
   faction: ElementId
   targetId: number
   life: number
+  /** share of the tower type's damage (starter towers hit softer) */
+  power: number
+  /** lob = falls under gravity and bursts on the ground; bolt = flies straight and hits the first foe */
+  lob: boolean
+  /** landing ring index for a lob, -1 none */
+  mark: number
 }
 
 type Focus =
@@ -319,6 +342,10 @@ interface BotMind {
   slotBase: number
   closing: boolean
   dest: { x: number; z: number }
+  /** where it is marching (MASTER_PLAN 5.3: squads form by goal), null = not marching anywhere */
+  goal: string | null
+  goalX: number
+  goalZ: number
 }
 
 type Phase = 'menu' | 'intro' | 'play' | 'ending' | 'ended'
@@ -326,6 +353,9 @@ type Phase = 'menu' | 'intro' | 'play' | 'ending' | 'ended'
 const SWING = 0.46
 // A bot's follow-up hits in a chain come this share of its swing period apart (MASTER_PLAN 5.1).
 const BOT_CHAIN_GAP = 0.5
+// Conquest raid waves (MASTER_PLAN 5.3): how long each lasts and the share of the time a side raids.
+const RAID_WAVE = 40
+const RAID_SHARE = 0.35
 // A double jump is a front flip that takes this long.
 const FLIP_TIME = 0.42
 // MASTER_PLAN 2.6: the smallest skid back (m/s of knockback) on a blocked hit, and a parry's hit-stop (s)
@@ -435,11 +465,19 @@ export class Game {
     alive: true,
   }))
   private minds = new WeakMap<Fighter, BotMind>()
+  // Squads (MASTER_PLAN 5.3)
+  private squads = new Map<number, SquadSlot>()
+  private squadBy = new Map<number, Fighter>()
+  private squadLag = new Map<number, number>()
+  private squadsAt = 0
+  private squadStats = { squads: 0, flanking: 0, inFormation: 0, holding: 0 }
   private attackers: ReadonlyMap<number, readonly Attacker[]> = new Map()
   private attackersAt = -1
   private fighters: Fighter[] = []
   private structures: Structure[] = []
   private shots: Shot[] = []
+  // Landing rings for lobbing towers (MASTER_PLAN 5.3), pooled.
+  private towerMarks: TowerMark[] = []
   private pulses: Pulse[] = []
   private circles: Circle[] = []
   private phase: Phase = 'menu'
@@ -730,7 +768,7 @@ export class Game {
     }
 
     const shotGeo = new THREE.SphereGeometry(0.16, 6, 5)
-    for (let i = 0; i < 18; i++) {
+    for (let i = 0; i < 32; i++) {
       const mesh = new THREE.Mesh(
         shotGeo,
         new THREE.MeshBasicMaterial({ color: 0xffffff }),
@@ -749,7 +787,23 @@ export class Game {
         faction: 'earth',
         targetId: -1,
         life: 0,
+        power: 1,
+        lob: false,
+        mark: -1,
       })
+    }
+    // a thin ring on the ground where a lob will land, sized to its burst
+    const markGeo = new THREE.RingGeometry(0.86, 1, 40)
+    markGeo.rotateX(-Math.PI / 2)
+    for (let i = 0; i < 16; i++) {
+      const mesh = new THREE.Mesh(
+        markGeo,
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }),
+      )
+      mesh.visible = false
+      mesh.renderOrder = 2
+      this.scene.add(mesh)
+      this.towerMarks.push({ mesh, shot: -1, fade: 0 })
     }
 
     this.wallGhost = new THREE.Group()
@@ -1072,6 +1126,10 @@ export class Game {
     this.ore = STAT.oreStart
     this.matchTime = 0
     this.minds = new WeakMap()
+    this.squads.clear()
+    this.squadBy.clear()
+    this.squadLag.clear()
+    this.squadsAt = 0
     this.combat.clear()
     this.lastCorePing = -10
     if (!this.minimap || this.minimapFaction !== id) {
@@ -1175,6 +1233,12 @@ export class Game {
     for (const shot of this.shots) {
       shot.alive = false
       shot.mesh.visible = false
+      shot.mark = -1
+    }
+    for (const m of this.towerMarks) {
+      m.mesh.visible = false
+      m.shot = -1
+      m.fade = 0
     }
   }
 
@@ -1213,12 +1277,13 @@ export class Game {
         s.mesh.visible = true
         s.mesh.scale.set(1, 1, 1)
         s.cooldown = 0.4
+        s.tw = makeTower()
+        s.mark = -1
       }
       return
     }
     for (const id of ORDER) {
-      const lay = LAYOUTS[id]
-      this.addStructure(id, 'tower', lay.tower.x, lay.tower.z, true)
+      for (const t of LAYOUTS[id].towers) this.addStructure(id, 'tower', t.x, t.z, true)
     }
     this.startersMade = true
   }
@@ -1368,6 +1433,7 @@ export class Game {
     this.fx.syncScale(this.renderer, this.camera)
     this.fx.update(dt)
     this.pulseMusic(dt)
+    this.refreshSquads()
     this.updateTowers(dt)
     this.updateShots(dt)
     this.updateGhost()
@@ -1390,7 +1456,8 @@ export class Game {
       const alive = this.fighters.filter((f) => f.alive && f.faction === id && f.role !== 'player')
       if (alive.length >= this.mode.bots.cap) continue
       const defenders = alive.filter((f) => f.role === 'defend').length
-      const role: Role = defenders < 2 ? 'defend' : alive.length % 4 === 0 ? 'skirmish' : 'march'
+      // Conquest: the gate post is the defence, so one defender is enough (MASTER_PLAN 5.3)
+      const role: Role = defenders < (this.posts ? 1 : 2) ? 'defend' : alive.length % 4 === 0 ? 'skirmish' : 'march'
       const lay = LAYOUTS[id]
       // Conquest: reinforcements walk out of the team's post nearest home (home itself if none is held)
       const post = this.posts ? spawnPost(this.posts.views, this.view.teams[id], lay.x, lay.z) : null
@@ -1505,7 +1572,11 @@ export class Game {
         const dx = dest.x - f.x
         const dz = dest.z - f.z
         const dist = Math.hypot(dx, dz) || 0.0001
-        if ((focus.kind === 'core' || focus.kind === 'point') && dist > 6) {
+        const inSquad = focus.kind === 'core' || focus.kind === 'point' ? this.squadMove(f) : null
+        if (inSquad) {
+          dest = inSquad
+          speed *= inSquad.pace
+        } else if ((focus.kind === 'core' || focus.kind === 'point') && dist > 6) {
           dest = {
             x: dest.x + (-dz / dist) * f.lane * 1.7,
             z: dest.z + (dx / dist) * f.lane * 1.7,
@@ -2452,6 +2523,9 @@ export class Game {
         slotBase: 0,
         closing: false,
         dest: { x: 0, z: 0 },
+        goal: null,
+        goalX: 0,
+        goalZ: 0,
       }
       this.minds.set(f, mind)
     }
@@ -2505,6 +2579,7 @@ export class Game {
     const home = LAYOUTS[f.faction]
     const woundedCore = this.coreState[f.faction].hp < STAT.coreHp * 0.55
     mind.slot = null
+    mind.goal = null
     this.refreshAttackers(now)
     const seen = assess(f, this.fighters, {
       currentId: mind.target && mind.target.alive ? mind.target.id : -1,
@@ -2563,10 +2638,19 @@ export class Game {
     if (this.posts) {
       // Conquest: take and hold posts (defenders hold their own doorstep); with every post held, hunt.
       const team = this.view.teams[f.faction]
-      const post = pickPost(this.posts.views, team, f.x, f.z, f.role === 'defend', `door-${f.faction}`, f.id % 3 === 1)
+      // the first two of a side standing on a post it holds stay and hold it (MASTER_PLAN 5.3)
+      if (f.role !== 'defend') {
+        const held = this.holdingPost(f, team)
+        if (held) {
+          const a = f.id * 2.399
+          return { kind: 'point', x: held.x + Math.cos(a) * 2.5, z: held.z + Math.sin(a) * 2.5 }
+        }
+      }
+      const post = pickPost(this.posts.views, team, f.x, f.z, f.role === 'defend', `door-${f.faction}`, this.raiding(f.faction))
       if (post) {
         const a = f.id * 2.399
         const r = Math.min(post.radius - 2, 1.5 + (f.id % 3) * 1.4)
+        this.setGoal(mind, post.id, post.x, post.z)
         return { kind: 'point', x: post.x + Math.cos(a) * r, z: post.z + Math.sin(a) * r }
       }
       // every post held: hunt the nearest foe (cores cannot be broken in Conquest)
@@ -2584,7 +2668,10 @@ export class Game {
       return { kind: 'point', x: f.homeX, z: f.homeZ }
     }
     if (f.role === 'defend') return { kind: 'point', x: f.homeX, z: f.homeZ }
-    if (f.role === 'skirmish' && Math.hypot(f.x, f.z) > 16) return { kind: 'point', x: 0, z: 0 }
+    if (f.role === 'skirmish' && Math.hypot(f.x, f.z) > 16) {
+      this.setGoal(mind, 'centre', 0, 0)
+      return { kind: 'point', x: 0, z: 0 }
+    }
     const rival = this.rivalFor(f)
     if (!rival) return { kind: 'point', x: f.homeX, z: f.homeZ }
 
@@ -2599,11 +2686,112 @@ export class Game {
     if (gather.push) {
       if (gather.commit) mind.pushUntil = now + BRAIN.pushHold
       mind.waitT = 0
+      this.setGoal(mind, `core:${rival}`, LAYOUTS[rival].x, LAYOUTS[rival].z)
       return { kind: 'core', faction: rival }
     }
     mind.waitT += dt
     f.stuckT = 0
+    this.setGoal(mind, `stage:${rival}`, gather.x, gather.z)
     return { kind: 'point', x: gather.x, z: gather.z }
+  }
+
+  /** Conquest: a side raids enemy gates as a whole, in waves (about a third of the time, 40 s at a time). */
+  private raiding(faction: ElementId): boolean {
+    return hash01(ORDER.indexOf(faction) + 11, Math.floor(this.matchTime / RAID_WAVE)) < RAID_SHARE
+  }
+
+  private setGoal(mind: BotMind, goal: string, x: number, z: number): void {
+    mind.goal = goal
+    mind.goalX = x
+    mind.goalZ = z
+  }
+
+  /** The post `f` stays on to hold, if it is one of the first of its side standing on a post its side holds. */
+  private holdingPost(f: Fighter, team: number): PostView | null {
+    if (!this.posts) return null
+    for (const [i, p] of this.posts.views.entries()) {
+      if (p.owner !== team || p.progress < 0.999) continue
+      // a side's own gates are its defenders' job; this is for posts it has taken
+      const home = CONQUEST_POSTS[i].home
+      if (home && this.view.teams[home] === team) continue
+      if (Math.hypot(f.x - p.x, f.z - p.z) > p.radius) continue
+      const ids: number[] = []
+      for (const o of this.fighters) {
+        if (!o.alive || o.role === 'player' || o.role === 'defend' || this.view.teams[o.faction] !== team) continue
+        if (Math.hypot(o.x - p.x, o.z - p.z) <= p.radius) ids.push(o.id)
+      }
+      return holdsPost(f.id, ids) ? p : null
+    }
+    return null
+  }
+
+  // Squads (MASTER_PLAN 5.3): bots marching to the same place walk in a wedge behind a leader; some
+  // squads arc round to a flank. Rebuilt twice a second.
+  private refreshSquads(): void {
+    if (this.matchTime < this.squadsAt) return
+    this.squadsAt = this.matchTime + 0.5
+    const marchers: Marcher[] = []
+    this.squadBy.clear()
+    for (const f of this.fighters) {
+      if (!f.alive || f.role === 'player' || f.role === 'defend' || (f.command && f.commandT > 0)) continue
+      const mind = this.minds.get(f)
+      if (!mind || !mind.goal || mind.target || this.matchTime < mind.retreatUntil) continue
+      if (mind.focus?.kind !== 'point' && mind.focus?.kind !== 'core') continue
+      if (Math.hypot(f.x - mind.goalX, f.z - mind.goalZ) <= SQUAD.formUntil) continue
+      marchers.push({ id: f.id, x: f.x, z: f.z, goal: `${f.faction}:${mind.goal}`, gx: mind.goalX, gz: mind.goalZ })
+      this.squadBy.set(f.id, f)
+    }
+    this.squads = formSquads(marchers)
+    this.squadLag.clear()
+    for (const [id, slot] of this.squads) {
+      if (slot.rank === 0) continue
+      const f = this.squadBy.get(id)
+      const lead = this.squadBy.get(slot.leaderId)
+      if (!f || !lead) continue
+      const head = this.squadHeading(lead)
+      const p = slotPoint(lead.x, lead.z, head.x, head.z, slot.rank)
+      const lag = Math.hypot(p.x - f.x, p.z - f.z)
+      this.squadLag.set(slot.leaderId, Math.max(this.squadLag.get(slot.leaderId) ?? 0, lag))
+    }
+    this.squadStats.squads = 0
+    this.squadStats.flanking = 0
+    this.squadStats.inFormation = 0
+    for (const slot of this.squads.values()) {
+      if (slot.size < 2) continue
+      this.squadStats.inFormation++
+      if (slot.rank !== 0) continue
+      this.squadStats.squads++
+      if (slot.flank) this.squadStats.flanking++
+    }
+  }
+
+  private squadHeading(lead: Fighter): { x: number; z: number } {
+    const mind = this.minds.get(lead)
+    const slot = this.squads.get(lead.id)
+    if (!mind || !slot) return { x: Math.sin(lead.yaw), z: Math.cos(lead.yaw) }
+    const w = leaderWaypoint(lead.x, lead.z, mind.goalX, mind.goalZ, slot.flank)
+    return { x: w.x - lead.x, z: w.z - lead.z }
+  }
+
+  /** Where a marching bot in a squad walks (and the share of its speed), or null if it is not in formation. */
+  private squadMove(f: Fighter): { x: number; z: number; pace: number } | null {
+    const slot = this.squads.get(f.id)
+    if (!slot || slot.size < 2) return null
+    const mind = this.minds.get(f)
+    if (!mind || !mind.goal || mind.target) return null
+    const lead = this.squadBy.get(slot.leaderId)
+    const lm = lead ? this.minds.get(lead) : null
+    if (!lead || !lead.alive || !lm || lm.target || !lm.goal) return null
+    if (Math.hypot(lead.x - lm.goalX, lead.z - lm.goalZ) <= SQUAD.formUntil) return null
+    if (slot.rank === 0) {
+      const w = leaderWaypoint(f.x, f.z, mind.goalX, mind.goalZ, slot.flank)
+      return { x: w.x, z: w.z, pace: leaderPace(this.squadLag.get(f.id) ?? 0) }
+    }
+    const head = this.squadHeading(lead)
+    const p = slotPoint(lead.x, lead.z, head.x, head.z, slot.rank)
+    // aim a little ahead of the slot so the follower keeps walking with the squad instead of stopping on it
+    const hl = Math.hypot(head.x, head.z) || 1
+    return { x: p.x + (head.x / hl) * 1.5, z: p.z + (head.z / hl) * 1.5, pace: 1 }
   }
 
   // ---- NEW helper: walk to slot, then straight in ----
@@ -2877,6 +3065,19 @@ export class Game {
           act.dodgeX = dir.x
           act.dodgeZ = dir.z
           break
+        }
+      }
+      // tower shots too (MASTER_PLAN 5.3): bolts along their path, lobs round where they will burst
+      for (const sh of this.shots) {
+        if (act.dodgeAt >= 0) break
+        if (!sh.alive || !this.foe(sh.faction, f.faction)) continue
+        const type = TOWERS[sh.faction]
+        const view = { rx: sh.x - f.x, rz: sh.z - f.z, vx: sh.vx, vz: sh.vz, reach: type.splash + f.radius + 0.4 }
+        const dir = dodgeShot(this.skill, view, [Math.random(), Math.random()])
+        if (dir) {
+          act.dodgeAt = this.matchTime + this.skill.react * 0.5
+          act.dodgeX = dir.x
+          act.dodgeZ = dir.z
         }
       }
     }
@@ -3399,6 +3600,11 @@ export class Game {
       art,
       ttl: art ? 12 : 0,
       flash: 0,
+      tw: makeTower(),
+      tgt: -1,
+      aimX: x,
+      aimZ: z,
+      mark: -1,
     })
   }
 
@@ -3516,78 +3722,196 @@ export class Game {
     }
   }
 
+  // Towers (MASTER_PLAN 5.3): each element's tower type winds up (crystal glow, sound, and a landing ring for
+  // lobs) and then fires where its target is heading. Shots do not home in, so they can be dodged.
   private updateTowers(dt: number): void {
     for (const s of this.structures) {
-      if (!s.alive || s.kind !== 'tower') continue
+      if (s.kind !== 'tower') continue
+      if (!s.alive) {
+        this.dropMark(s)
+        continue
+      }
       s.flash = Math.max(0, s.flash - dt)
-      s.cooldown -= dt
-      if (s.cooldown > 0) continue
-      const target = this.nearestFighterNear(s.faction, s.x, s.z, STAT.towerRange)
-      if (!target) continue
-      s.cooldown = STAT.towerPeriod
-      s.flash = 0.12
-      this.fireShot(s, target)
+      const type = TOWERS[s.faction]
+      let target = s.tw.phase === 'windup' ? this.fighters.find((f) => f.id === s.tgt && f.alive) ?? null : null
+      if (target && Math.hypot(target.x - s.x, target.z - s.z) > type.range + 3) target = null
+      if (!target && s.tw.phase !== 'windup') target = this.nearestFighterNear(s.faction, s.x, s.z, type.range)
+      const ev = stepTower(s.tw, type, dt, !!target)
+      if (ev === 'start' && target) {
+        s.tgt = target.id
+        this.audio.element(type.sfx.windup, 0.55, this.towerSpot(s))
+      }
+      if (target && s.tw.phase !== 'idle') {
+        // keep the aim on the target while winding up; it locks when the shot leaves
+        const v = this.groundVel(target)
+        const aim = leadAim(s.x, s.z, target.x, target.z, v.x, v.z, type.speed, type.lead)
+        s.aimX = aim.x
+        s.aimZ = aim.z
+        if (type.shot === 'lob' && s.tw.phase === 'windup') this.showMark(s, type.splash, windupGlow(s.tw, type))
+      }
+      if (ev === 'cancel') this.dropMark(s)
+      if (ev === 'fire' && target) {
+        s.flash = 0.12
+        this.fireShot(s, target)
+      }
+    }
+    for (const m of this.towerMarks) {
+      if (m.fade <= 0) continue
+      m.fade -= dt
+      const mat = m.mesh.material as THREE.MeshBasicMaterial
+      mat.opacity = Math.max(0, m.fade) * 1.4
+      if (m.fade <= 0) m.mesh.visible = false
     }
   }
 
+  private towerSpot(s: Structure): SoundSpot {
+    return { x: s.x, y: heightAt(s.x, s.z) + 3, z: s.z }
+  }
+
+  /** A fighter's velocity over the ground (the player's and bots' moves, plus knockback). */
+  private groundVel(f: Fighter): { x: number; z: number } {
+    return { x: f.mv.vx + f.kx, z: f.mv.vz + f.kz }
+  }
+
+  private showMark(s: Structure, radius: number, glow: number): void {
+    if (s.mark < 0) {
+      const free = this.towerMarks.findIndex((m) => !m.mesh.visible)
+      if (free < 0) return
+      s.mark = free
+      const m = this.towerMarks[free]
+      m.shot = -1
+      m.fade = 0
+      ;(m.mesh.material as THREE.MeshBasicMaterial).color.setHex(ELEMENTS[s.faction].accent)
+      m.mesh.visible = true
+    }
+    const m = this.towerMarks[s.mark]
+    m.mesh.position.set(s.aimX, surfaceAt(s.aimX, s.aimZ) + 0.09, s.aimZ)
+    m.mesh.scale.setScalar(radius * (1.15 - 0.15 * glow))
+    ;(m.mesh.material as THREE.MeshBasicMaterial).opacity = 0.25 + 0.6 * glow
+  }
+
+  private dropMark(s: Structure): void {
+    if (s.mark < 0) return
+    this.towerMarks[s.mark].fade = 0.35
+    s.mark = -1
+  }
+
   private fireShot(tower: Structure, target: Fighter): void {
-    const shot = this.shots.find((s) => !s.alive)
-    if (!shot) return
+    const i = this.shots.findIndex((s) => !s.alive)
+    if (i < 0) {
+      this.dropMark(tower)
+      return
+    }
+    const shot = this.shots[i]
+    const type = TOWERS[tower.faction]
     shot.alive = true
     shot.faction = tower.faction
     shot.targetId = target.id
     shot.x = tower.x
-    shot.y = heightAt(tower.x, tower.z) + 3
+    shot.y = heightAt(tower.x, tower.z) + 3.1
     shot.z = tower.z
-    shot.life = 1.6
-    const dx = target.x - shot.x
-    const dy = heightAt(target.x, target.z) + target.mv.y + 1.1 - shot.y
-    const dz = target.z - shot.z
-    const len = Math.hypot(dx, dy, dz) || 1
-    shot.vx = (dx / len) * STAT.shotSpeed
-    shot.vy = (dy / len) * STAT.shotSpeed
-    shot.vz = (dz / len) * STAT.shotSpeed
+    shot.lob = type.shot === 'lob'
+    shot.mark = -1
+    shot.power = tower.starter ? STARTER_DAMAGE : 1
+    const ty = heightAt(tower.aimX, tower.aimZ) + (shot.lob ? 0 : target.mv.y + 1.1)
+    if (shot.lob) {
+      const v = lobVelocity(shot.x, shot.y, shot.z, tower.aimX, ty, tower.aimZ, type.speed)
+      shot.vx = v.vx
+      shot.vy = v.vy
+      shot.vz = v.vz
+      shot.life = v.time + 1
+      if (tower.mark >= 0) {
+        // the ring stays on the landing spot until the shot gets there
+        shot.mark = tower.mark
+        this.towerMarks[tower.mark].shot = i
+        const m = this.towerMarks[tower.mark]
+        m.mesh.position.set(tower.aimX, surfaceAt(tower.aimX, tower.aimZ) + 0.09, tower.aimZ)
+        ;(m.mesh.material as THREE.MeshBasicMaterial).opacity = 0.85
+        tower.mark = -1
+      }
+    } else {
+      const dx = tower.aimX - shot.x
+      const dy = ty - shot.y
+      const dz = tower.aimZ - shot.z
+      const len = Math.hypot(dx, dy, dz) || 1
+      shot.vx = (dx / len) * type.speed
+      shot.vy = (dy / len) * type.speed
+      shot.vz = (dz / len) * type.speed
+      shot.life = type.life
+    }
     shot.mesh.visible = true
+    shot.mesh.scale.setScalar(type.size)
     const mat = shot.mesh.material as THREE.MeshBasicMaterial
     mat.color.setHex(ELEMENTS[tower.faction].accent)
     shot.mesh.position.set(shot.x, shot.y, shot.z)
+    this.audio.element(type.sfx.fire, 0.5, this.towerSpot(tower))
+  }
+
+  private towerStrike(faction: ElementId, share: number) {
+    const type = TOWERS[faction]
+    const strike = strikeFor(faction, type.damage * share, false)
+    strike.burn *= type.burn
+    strike.slow *= type.slow
+    strike.knock *= type.knock
+    return strike
+  }
+
+  private endShot(shot: Shot): void {
+    shot.alive = false
+    shot.mesh.visible = false
+    if (shot.mark >= 0) {
+      const m = this.towerMarks[shot.mark]
+      m.shot = -1
+      m.fade = 0.3
+      shot.mark = -1
+    }
   }
 
   private updateShots(dt: number): void {
     for (const shot of this.shots) {
       if (!shot.alive) continue
-      const target = this.fighters.find((f) => f.id === shot.targetId && f.alive)
-      if (target) {
-        const dx = target.x - shot.x
-        const dy = heightAt(target.x, target.z) + target.mv.y + 1.05 - shot.y
-        const dz = target.z - shot.z
-        const len = Math.hypot(dx, dy, dz) || 1
-        const steer = 1 - Math.exp(-7 * dt)
-        shot.vx += ((dx / len) * STAT.shotSpeed - shot.vx) * steer
-        shot.vy += ((dy / len) * STAT.shotSpeed - shot.vy) * steer
-        shot.vz += ((dz / len) * STAT.shotSpeed - shot.vz) * steer
-        if (Math.hypot(target.x - shot.x, target.z - shot.z) < target.radius + 0.55 && Math.abs(shot.y - 1.05) < 1.3) {
-          const strike = strikeFor(shot.faction, STAT.towerDamage, false)
-          strike.burn *= 0.55
-          strike.slow *= 0.65
-          strike.knock *= 0.4
-          const dealt = resist(target.faction, strike)
-          const owner = this.fighters.find((f) => f.role === 'player' && f.faction === shot.faction) ?? null
-          this.hurtFighter(target, owner, dealt, shot)
-          shot.alive = false
-          shot.mesh.visible = false
-          continue
-        }
-      }
+      const type = TOWERS[shot.faction]
+      const owner = this.fighters.find((f) => f.role === 'player' && f.faction === shot.faction) ?? null
+      if (shot.lob) shot.vy -= LOB_G * dt
       shot.x += shot.vx * dt
       shot.y += shot.vy * dt
       shot.z += shot.vz * dt
       shot.life -= dt
       shot.mesh.position.set(shot.x, shot.y, shot.z)
-      if (shot.life <= 0 || shot.y < 0) {
-        shot.alive = false
-        shot.mesh.visible = false
+      if (Math.random() < 0.5) this.fx.trail(shot.faction, shot.x, shot.y, shot.z, shot.vx * 0.1, shot.vy * 0.1, shot.vz * 0.1)
+      const ground = heightAt(shot.x, shot.z)
+      if (shot.lob) {
+        if (shot.y > ground && shot.life > 0) continue
+        // burst: everyone of the other sides in the ring is hit, more in the middle
+        for (const f of this.fighters) {
+          if (!f.alive || !this.foe(f.faction, shot.faction) || f.mv.y > 2.2) continue
+          const share = splashShare(Math.hypot(f.x - shot.x, f.z - shot.z), type.splash + f.radius)
+          if (share <= 0) continue
+          this.hurtFighter(f, owner, resist(f.faction, this.towerStrike(shot.faction, share * shot.power)), shot)
+        }
+        this.spawnPulse(shot.x, shot.z, shot.faction, type.splash * 1.4, 0.4)
+        this.fx.hit(shot.x, ground + 0.4, shot.z, ELEMENTS[shot.faction].accent)
+        this.audio.element(type.sfx.land, 0.7, { x: shot.x, y: ground + 0.5, z: shot.z })
+        this.endShot(shot)
+        continue
       }
+      // bolt: the first foe it touches
+      let hit: Fighter | null = null
+      for (const f of this.fighters) {
+        if (!f.alive || !this.foe(f.faction, shot.faction)) continue
+        const fy = heightAt(f.x, f.z) + f.mv.y + 1.05
+        if (Math.hypot(f.x - shot.x, f.z - shot.z) < f.radius + type.splash && Math.abs(shot.y - fy) < 1.3) {
+          hit = f
+          break
+        }
+      }
+      if (hit) {
+        this.hurtFighter(hit, owner, resist(hit.faction, this.towerStrike(shot.faction, shot.power)), shot)
+        this.audio.element(type.sfx.land, 0.45, this.soundAt(hit))
+        this.endShot(shot)
+        continue
+      }
+      if (shot.life <= 0 || shot.y < ground) this.endShot(shot)
     }
   }
 
@@ -3781,7 +4105,10 @@ export class Game {
       const crystal = s.mesh.getObjectByName('crystal') as THREE.Mesh | undefined
       if (crystal) {
         const mat = crystal.material as THREE.MeshStandardMaterial
-        mat.emissiveIntensity = 0.45 + s.flash * 4
+        const glow = s.kind === 'tower' ? windupGlow(s.tw, TOWERS[s.faction]) : 0
+        mat.emissiveIntensity = 0.45 + s.flash * 4 + glow * 2.6
+        crystal.scale.setScalar(1 + glow * 0.35)
+        crystal.rotation.y += glow * 0.25
       }
     }
   }
@@ -4210,6 +4537,28 @@ export class Game {
           return { bots: bots.length, thinking, retreating, targeting, foci, minCore, matchTime: self.matchTime }
         },
         /** MASTER_PLAN 5.2: Conquest posts and tickets (null in other modes). */
+        /** Squads and towers (MASTER_PLAN 5.3): squads marching, how many flank, bots holding posts, tower phases. */
+        troops() {
+          let holding = 0
+          for (const f of self.fighters) {
+            if (!f.alive || f.role === 'player' || f.role === 'defend' || !self.posts) continue
+            if (self.holdingPost(f, self.view.teams[f.faction])) holding++
+          }
+          const towers = self.structures
+            .filter((s) => s.alive && s.kind === 'tower')
+            .map((s) => ({ faction: s.faction, x: s.x, z: s.z, phase: s.tw.phase, glow: windupGlow(s.tw, TOWERS[s.faction]) }))
+          const shots = self.shots.filter((s) => s.alive).map((s) => ({ faction: s.faction, lob: s.lob, x: s.x, y: s.y, z: s.z }))
+          const marks = self.towerMarks.filter((m) => m.mesh.visible).length
+          const members = [...self.squads.entries()].map(([id, sl]) => ({ id, ...sl, x: self.squadBy.get(id)?.x ?? 0, z: self.squadBy.get(id)?.z ?? 0, faction: self.squadBy.get(id)?.faction }))
+          const why: Record<string, number> = {}
+          for (const f of self.fighters) {
+            if (!f.alive || f.role === 'player') continue
+            const m = self.minds.get(f)
+            const k = f.role === 'defend' ? 'defend' : !m ? 'nomind' : m.target ? 'fighting' : self.matchTime < m.retreatUntil ? 'retreat' : !m.goal ? 'nogoal' : Math.hypot(f.x - m.goalX, f.z - m.goalZ) <= SQUAD.formUntil ? 'arrived' : 'marching'
+            why[k] = (why[k] ?? 0) + 1
+          }
+          return { ...self.squadStats, holding, towers, shots, marks, members, why }
+        },
         conquest() {
           const p = self.posts
           if (!p) return null

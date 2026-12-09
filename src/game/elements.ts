@@ -137,6 +137,8 @@ export interface BaseLayout {
   yaw: number
   spawn: { x: number; z: number }
   tower: { x: number; z: number }
+  /** the starter towers, one each side of the gate (the first is `tower`) */
+  towers: { x: number; z: number }[]
 }
 
 export function layoutOf(id: ElementId): BaseLayout {
@@ -153,6 +155,7 @@ export function layoutOf(id: ElementId): BaseLayout {
     yaw,
     spawn: { x: p.x + fx * 15, z: p.z + fz * 15 },
     tower: { x: p.x + fx * 13.5 + rx * 5, z: p.z + fz * 13.5 + rz * 5 },
+    towers: [5, -5].map((side) => ({ x: p.x + fx * 13.5 + rx * side, z: p.z + fz * 13.5 + rz * side })),
   }
 }
 

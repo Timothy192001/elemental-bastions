@@ -25,13 +25,20 @@ for (const id of ORDER) {
   const fx = Math.sin(lay.yaw)
   const fz = Math.cos(lay.yaw)
   const spawn = { x: fx * 15, z: fz * 15 }
-  const tower = { x: lay.tower.x - lay.x, z: lay.tower.z - lay.z }
+  const towers = lay.towers.map((t) => ({ x: t.x - lay.x, z: t.z - lay.z }))
+  assert.equal(towers.length, 2)
+  assert.deepEqual(lay.towers[0], lay.tower)
+  for (const t of towers) {
+    // clear of the wall ring, and of the gate path out to the spawn point
+    assert.ok(Math.hypot(t.x, t.z) - 1 > RING.radius + RING.colliderR, `${id} tower outside the wall`)
+    assert.ok(Math.hypot(t.x - spawn.x, t.z - spawn.z) > 4, `${id} tower leaves the gate path open`)
+  }
   for (const l of landmarks(id, lay.yaw)) {
     assert.ok(l.x * fx + l.z * fz < -10, `${id} ${l.kind} behind the base`)
     for (const c of l.colliders) {
       const r = Math.hypot(c.x, c.z)
       assert.ok(r - c.r > RING.radius + RING.colliderR + 2, `${id} ${l.kind} leaves a path behind the wall (${r.toFixed(1)})`)
-      assert.ok(Math.hypot(c.x - spawn.x, c.z - spawn.z) > 20 && Math.hypot(c.x - tower.x, c.z - tower.z) > 20)
+      assert.ok(Math.hypot(c.x - spawn.x, c.z - spawn.z) > 20 && towers.every((t) => Math.hypot(c.x - t.x, c.z - t.z) > 20))
     }
   }
 }

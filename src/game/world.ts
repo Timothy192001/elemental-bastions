@@ -836,7 +836,53 @@ export function createTower(faction: ElementId): THREE.Group {
   crystal.name = 'crystal'
   crystal.castShadow = true
   group.add(base, shaft, crystal)
+  addTowerTop(group, faction, crystal)
   return group
+}
+
+// Each element's tower type (MASTER_PLAN 5.3, towers.ts): a brazier bowl (Fire), a catapult cradle with its
+// boulder (Earth), an ice ring (Water), wind vanes (Air). The crystal glows as the tower winds up a shot.
+const TOWER_WOOD = new THREE.MeshStandardMaterial({ color: 0x5a3a22, roughness: 0.85 })
+const TOWER_BRONZE = new THREE.MeshStandardMaterial({ color: 0x8a5a2b, roughness: 0.45, metalness: 0.75 })
+const TOWER_ICE = new THREE.MeshStandardMaterial({ color: 0xcfefff, roughness: 0.12, metalness: 0.05, transparent: true, opacity: 0.85 })
+const TOWER_CLOTH = new THREE.MeshStandardMaterial({ color: 0xece4d2, roughness: 0.9, side: THREE.DoubleSide })
+
+function addTowerTop(group: THREE.Group, faction: ElementId, crystal: THREE.Mesh): void {
+  const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, ry = 0, rz = 0) => {
+    const m = new THREE.Mesh(geo, mat)
+    m.position.set(x, y, z)
+    m.rotation.set(0, ry, rz)
+    m.castShadow = true
+    group.add(m)
+    return m
+  }
+  if (faction === 'fire') {
+    add(new THREE.CylinderGeometry(0.62, 0.34, 0.42, 9, 1, true), TOWER_BRONZE, 0, 2.95, 0)
+    add(new THREE.CylinderGeometry(0.34, 0.34, 0.05, 9), TOWER_BRONZE, 0, 2.76, 0)
+    crystal.position.y = 3.25
+  } else if (faction === 'earth') {
+    for (const side of [-1, 1]) add(new THREE.BoxGeometry(0.14, 1.1, 0.14), TOWER_WOOD, side * 0.5, 3.2, 0)
+    add(new THREE.BoxGeometry(1.2, 0.14, 0.16), TOWER_WOOD, 0, 3.72, 0)
+    add(new THREE.BoxGeometry(0.12, 0.12, 1.3), TOWER_WOOD, 0, 3.0, -0.25, 0, 0).rotation.x = -0.5
+    const rock = add(new THREE.DodecahedronGeometry(0.3, 0), stoneMaterial(faction, 1, 0.5), 0, 3.25, -0.75)
+    rock.rotation.set(0.4, 0.7, 0.2)
+    crystal.position.y = 3.15
+    crystal.scale.setScalar(0.8)
+  } else if (faction === 'water') {
+    const ring = add(new THREE.TorusGeometry(0.58, 0.07, 6, 18), TOWER_ICE, 0, 3.05, 0)
+    ring.rotation.x = Math.PI / 2
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2
+      add(new THREE.ConeGeometry(0.09, 0.55, 5), TOWER_ICE, Math.sin(a) * 0.58, 3.3, Math.cos(a) * 0.58, a, 0)
+    }
+  } else {
+    add(new THREE.CylinderGeometry(0.03, 0.05, 1.5, 5), TOWER_WOOD, 0, 3.6, 0)
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2
+      const vane = add(new THREE.PlaneGeometry(0.75, 0.3), TOWER_CLOTH, Math.sin(a) * 0.4, 3.75, Math.cos(a) * 0.4, a + Math.PI / 2)
+      vane.castShadow = false
+    }
+  }
 }
 
 export function ghostify(group: THREE.Group): void {
