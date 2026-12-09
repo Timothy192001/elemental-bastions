@@ -10,6 +10,7 @@ import { normalizeWeather, type WeatherSetting } from './weather.ts'
 import { mapDefById, normalizeMap, sidePartner } from './map-defs.ts'
 import type { StandPhase } from './stand.ts'
 import { normalizeDifficulty, type Difficulty } from './bot-skill.ts'
+import { normalizeBender, type BenderKind } from './harmonist.ts'
 
 export type ModeId = 'siege' | 'conquest' | 'stand'
 
@@ -165,6 +166,8 @@ export interface MatchSetup {
   army?: ArmySize
   /** The map (MASTER_PLAN 8.7, map-defs.ts id); missing or unknown means the first map. */
   map?: string
+  /** Bending (MASTER_PLAN 9.5): the bastion's element, or the Harmonist (all four); missing means element. */
+  bender?: BenderKind
 }
 
 // ---- Army size (step 3 of Tim's list: how many fighters per team) ------------------------------
@@ -274,12 +277,12 @@ export function normalizeSetup(raw: unknown, player: ElementId): MatchSetup {
   if (sidesLocked(mode.id, map)) {
     const ally = sidePartner(player, mapDefById(map))
     const army = mode.id === 'stand' ? 'standard' : normalizeArmy(r.army, 'duo')
-    return { mode: mode.id, teams: 'duo', ally, weather: normalizeWeather(r.weather), difficulty: normalizeDifficulty(r.difficulty), fighterClass: normalizeClass(r.fighterClass), army, map }
+    return { mode: mode.id, teams: 'duo', ally, weather: normalizeWeather(r.weather), difficulty: normalizeDifficulty(r.difficulty), fighterClass: normalizeClass(r.fighterClass), army, map, bender: normalizeBender(r.bender) }
   }
   const teams = mode.teams.includes(r.teams as TeamSetup) ? (r.teams as TeamSetup) : mode.teams[0]
   const near = neighbours(player)
   const ally = near.includes(r.ally as ElementId) ? (r.ally as ElementId) : near[0]
-  return { mode: mode.id, teams, ally, weather: normalizeWeather(r.weather), difficulty: normalizeDifficulty(r.difficulty), fighterClass: normalizeClass(r.fighterClass), army: normalizeArmy(r.army, teams), map }
+  return { mode: mode.id, teams, ally, weather: normalizeWeather(r.weather), difficulty: normalizeDifficulty(r.difficulty), fighterClass: normalizeClass(r.fighterClass), army: normalizeArmy(r.army, teams), map, bender: normalizeBender(r.bender) }
 }
 
 /** Are the teams fixed as your side against the other? (a two-sided map, or Last Stand) */

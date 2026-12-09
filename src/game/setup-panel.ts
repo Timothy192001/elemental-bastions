@@ -22,6 +22,7 @@ import { WEATHER_NAMES, WEATHER_ORDER, normalizeWeather } from './weather.ts'
 import { mapList, normalizeMap } from './maps.ts'
 import { CLASSES, CLASS_ORDER, normalizeClass } from './classes.ts'
 import { DIFFICULTY_NAMES, DIFFICULTY_ORDER, normalizeDifficulty } from './bot-skill.ts'
+import { BENDER_NAMES, BENDER_ORDER, normalizeBender } from './harmonist.ts'
 
 /** Modes shown in the picker that are not playable yet. */
 const COMING: { name: string; note: string }[] = []
@@ -47,6 +48,7 @@ export class SetupPanel {
   private readonly mapRow: HTMLElement
   private readonly skillRow: HTMLElement
   private readonly classRow: HTMLElement
+  private readonly benderRow: HTMLElement
   private readonly blurb: HTMLElement
   private readonly startBtn: HTMLButtonElement
   private readonly onKey = (e: KeyboardEvent) => this.key(e)
@@ -74,9 +76,15 @@ export class SetupPanel {
       <div class="ebq-row" role="radiogroup" aria-label="Army size" data-row="army"></div>
       <p class="ebq-label">Your class</p>
       <div class="ebq-row ebq-classes" role="radiogroup" aria-label="Your class" data-row="class"></div>
-      <div class="ebq-ally">
-        <p class="ebq-label">Your ally</p>
-        <div class="ebq-row" role="radiogroup" aria-label="Ally" data-row="ally"></div>
+      <div class="ebq-pair">
+        <div>
+          <p class="ebq-label">Bending</p>
+          <div class="ebq-row" role="radiogroup" aria-label="Bending" data-row="bender"></div>
+        </div>
+        <div class="ebq-ally">
+          <p class="ebq-label">Your ally</p>
+          <div class="ebq-row" role="radiogroup" aria-label="Ally" data-row="ally"></div>
+        </div>
       </div>
       <div class="ebq-pair">
         <div>
@@ -103,6 +111,7 @@ export class SetupPanel {
     this.mapRow = this.root.querySelector('[data-row="map"]') as HTMLElement
     this.skillRow = this.root.querySelector('[data-row="skill"]') as HTMLElement
     this.classRow = this.root.querySelector('[data-row="class"]') as HTMLElement
+    this.benderRow = this.root.querySelector('[data-row="bender"]') as HTMLElement
     this.blurb = this.root.querySelector('.ebq-blurb') as HTMLElement
     this.startBtn = this.root.querySelector('.ebq-start') as HTMLButtonElement
     this.startBtn.addEventListener('click', () => this.start())
@@ -240,6 +249,12 @@ export class SetupPanel {
     this.classRow.replaceChildren(
       ...CLASS_ORDER.map((c) =>
         this.option(`class:${c}`, CLASSES[c].name, CLASSES[c].role, c === cls, () => this.pick({ fighterClass: c })),
+      ),
+    )
+    const bender = normalizeBender(this.setup.bender)
+    this.benderRow.replaceChildren(
+      ...BENDER_ORDER.map((b) =>
+        this.option(`bender:${b}`, BENDER_NAMES[b], null, b === bender, () => this.pick({ bender: b })),
       ),
     )
     const c = CLASSES[cls]

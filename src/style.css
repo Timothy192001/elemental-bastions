@@ -593,9 +593,9 @@ body.eb-simple #btn-art::after { content: '\25BE'; bottom: 4px; }
   .ebq-blurb { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   /* on a short phone the Army and Ally notes ("a side", the element) drop: the numbers and the ally colour say it, and the row stays one line */
   :is([data-row="army"], [data-row="ally"]) .ebq-opt small { display: none; }
-  :is([data-row="army"], [data-row="ally"]) .ebq-opt { min-height: 28px; }
-  /* with the ally row (2 v 2) the blurb keeps one line */
-  .ebq-setup:has(.ebq-ally:not([hidden])) .ebq-blurb { -webkit-line-clamp: 1; line-clamp: 1; min-height: 0; margin: 1px 0 0; }
+  :is([data-row="army"], [data-row="ally"], [data-row="bender"]) .ebq-opt { min-height: 28px; }
+  /* with the Bending row (9.5, paired with the ally row in 2 v 2) the blurb keeps one line */
+  .ebq-setup .ebq-blurb { -webkit-line-clamp: 1; line-clamp: 1; min-height: 0; margin: 1px 0 0; }
 
   #topbar {
     display: grid;
