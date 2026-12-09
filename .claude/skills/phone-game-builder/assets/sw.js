@@ -12,6 +12,12 @@ self.addEventListener('activate', (event) => {
   )
 })
 
+// waitUntil keeps the worker alive until the write finishes. A bare cache.put
+// can be dropped when the page moves on, and the big model files go with it.
+function remember(cache, req, res) {
+  return cache.put(req, res.clone()).catch(() => {})
+}
+
 // Network first for the page, cache first for everything else (hashed assets and the big GLBs).
 self.addEventListener('fetch', (event) => {
   const req = event.request
@@ -26,7 +32,7 @@ self.addEventListener('fetch', (event) => {
       }
       try {
         const res = await fetch(req)
-        if (res.ok) cache.put(req, res.clone())
+        if (res.ok) event.waitUntil(remember(cache, req, res))
         return res
       } catch {
         const hit = await cache.match(req)

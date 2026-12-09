@@ -2,11 +2,11 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Where I stopped (9 Dec 2026, cloud session):** **Phase 7 step 7.1 (element signature moves) is done and on `main`:** Fire Flamethrower, Water Whip, Earth Fissure, Air Tornado, switched to with R / the Swap button and paid for with a new Energy bar. Phases 1-6 were already done. Tim: try it on the phone (notes in the 7.1 entry below), ask Jarvis to deploy when happy (bump `VERSION` in `public/sw.js` first), and add more ideas to MASTER_PLAN.md "Ideas for later".
+> **Where I stopped (9 Dec 2026, cloud session):** Hosting is moving from Netlify to GitHub Pages at https://timothy192001.github.io/elemental-bastions/ so the free-plan "Powered by Netlify" badge stops covering Block / Strike / Jump on a phone in landscape. `.github/workflows/pages.yml` builds on every push to `main` and deploys `dist/`. `public/sw.js` `VERSION` is `bastions-2026-12-09-ghpages`. Pages itself has to be set to **Source: GitHub Actions** in the repo settings (the API token here could not turn it on). Phase 7 step 7.1 (signature moves) is already on `main`.
 
 ## Current live state
 
-- Site: https://elemental-bastions.netlify.app
+- Site: https://timothy192001.github.io/elemental-bastions/ (GitHub Pages; the previous host was https://elemental-bastions.netlify.app)
 - Deploy id: `6b14aa03ac66345e93c22856` (build `6b14aa03ac66345e93c22854`)
 - Assets: `assets/index-D_494nLj.js` (747.32 kB, gzip 204.78 kB), `assets/index-BIfSuSv5.css` (13.93 kB)
 - What is in that build: the four-bastion skirmish, Claude terrain, ChatGPT end screen + tutorial + settings + stats/achievements, Gemini FX + music + perf governor + feel (shake / hit-stop / vibration) + combat text, Claude bot brain, and the round radar. `sim.ts` has stayed pure.
@@ -16,6 +16,7 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-09 — GitHub Pages instead of Netlify.** The Netlify free-plan badge sat on the bottom-right phone buttons. The game now publishes from `.github/workflows/pages.yml` to https://timothy192001.github.io/elemental-bastions/ . `vite.config.ts` keeps `base: './'` for a host root and uses `PAGES_BASE` (set by `actions/configure-pages`) for the Pages subpath. The service worker registers at that base, with scope limited to it, and keeps itself alive until each cached file is stored. Offline cache name is `bastions-2026-12-09-ghpages`. Gameplay and the HUD layout are unchanged. Netlify files were left as they were.
 - **2026-12-09 — Master plan 7.1: element signature moves.** Tim's idea: a special move for each element that you cycle to with a button. Picture: `docs/master-plan/7.1-signatures.jpg` (four moments of each move).
   - **What changed, in plain words:**
     - **Swap:** R on a keyboard, or the new **Swap** button on the phone (top right of the button group; Place takes that spot while building), switches the element button (E / right mouse / the element button) between your **Art** and your element's **signature move**. The Art row of the HUD then reads e.g. "Flamethrower · Energy".
