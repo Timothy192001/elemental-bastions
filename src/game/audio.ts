@@ -419,6 +419,18 @@ export class AudioBus {
     })
   }
 
+  // Staggered by a big hit (MASTER_PLAN 8.4): a body-blow thump in the chest, the breath knocked out in
+  // a short rough gasp, and a dull ring in the ears.
+  staggered(at?: SoundSpot): void {
+    this.count('staggered')
+    this.play(at, 'effects', () => {
+      this.tone(62, 0.3, 'sine', 0.075, -30)
+      this.burst(0.09, 0.04, 380, { type: 'lowpass', q: 0.8 })
+      this.burst(0.16, 0.03, 900, { type: 'bandpass', q: 1.4, delay: 0.04, sweep: 0.6 })
+      this.tone(2900, 0.6, 'sine', 0.006, -0.5, 0.05)
+    })
+  }
+
   jump(at?: SoundSpot): void {
     this.play(at, 'effects', () => this.burst(0.08, 0.03, 1500))
   }

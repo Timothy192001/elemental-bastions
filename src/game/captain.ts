@@ -34,6 +34,9 @@ interface Cut {
   from: number
   to: number
 }
+// The stagger flinch (8.4) plays Hit_Head at this speed (0.43 s clip → about 0.6 s).
+const STAGGER_PLAY = 0.72
+
 export const CUTS: Record<ElementId, Cut[]> = {
   // heavy, rooted: jab, cross, hook, then the stomp-and-punch that slams the ground
   earth: [
@@ -200,6 +203,10 @@ export interface CaptainState {
   hitSide: HitSide
   downT: number
   recoils: number
+  // Getting hit (8.4): a counter that goes up on each stagger, and how long that stagger stops them.
+  staggers: number
+  staggerLen: number
+  staggered: boolean
   // The bending dash (8.1): seconds into it (-1 = not dashing), and whether it goes backward.
   dashT: number
   dashBack: boolean
@@ -245,6 +252,9 @@ export function makeCaptainState(): CaptainState {
     hitSide: 'front',
     downT: -1,
     recoils: 0,
+    staggers: 0,
+    staggerLen: 0,
+    staggered: false,
     dashT: -1,
     dashBack: false,
     groundAt: null,
@@ -276,6 +286,10 @@ export class CaptainAnimator {
   private cache = new Map<string, THREE.AnimationAction>()
   private over: THREE.AnimationAction | null = null
   private overKey = ''
+  /** The full-body action playing (for test hooks). */
+  get actionKey(): string {
+    return this.overKey
+  }
   private overW = 0
   private overUntil = 0 // seconds of the current one-shot left (Infinity = until state changes)
   private landT = 0
@@ -285,6 +299,7 @@ export class CaptainAnimator {
   private flinchT = -1
   private flinchSide: HitSide = 'front'
   private lastRecoils = 0
+  private lastStaggers = 0
   private recoilT = -1
   private downNow = false
   private lastStep = -1
@@ -519,6 +534,16 @@ export class CaptainAnimator {
           a.time = a.getClip().duration
         }
       }
+    } else if (s.staggers !== this.lastStaggers) {
+      // Staggered by a big hit (8.4): a short, sharp flinch (the head snaps back, the shoulders hunch),
+      // played a little slow, then held while the stagger stops them; the flinch tilt (6.6) still leans
+      // it away from the hit's side. (Hit_Knockback is a full fall onto the back: too much for this.)
+      if (s.staggers > this.lastStaggers) {
+        const a = this.action('stagger', 'Hit_Head')
+        if (a) this.start('stagger', a, s.staggerLen, STAGGER_PLAY)
+        this.hurtT = s.staggerLen
+      }
+      this.lastStaggers = s.staggers
     } else if (
       s.dodged ||
       s.dodgeRolled ||
@@ -592,7 +617,15 @@ export class CaptainAnimator {
         this.dipV += 0.7 + 1.6 * s.landImpact
         if (this.overKey === 'jump' || this.overKey === 'air' || this.overKey === 'flip' || this.overKey === 'twist') this.overUntil = 0
       }
-    } else if ((s.hurt || s.stunned) && s.comboStep < 0 && !s.blocking && this.hurtT <= 0 && this.overUntil <= 0) {
+    } else if (
+      (s.hurt || s.stunned) &&
+      !s.staggered &&
+      s.comboStep < 0 &&
+      !s.blocking &&
+      this.hurtT <= 0 &&
+      this.overUntil <= 0
+    ) {
+      // (while a stagger stops them, its flinch holds: the knockback clip below is a full fall)
       this.hurtT = 0.5
       this.start('hurt', this.action('hurt', s.stunned ? 'Hit_Knockback' : 'Hit_Chest'), s.stunned ? 0.6 : 0.3, 1.2)
     }

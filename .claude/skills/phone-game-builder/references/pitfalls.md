@@ -59,6 +59,7 @@ Grouped by area. Each line: symptom → cause → fix.
 - No Mixamo or paid tools: rig with Python + numpy onto a free skeleton (Quaternius UAL), copy weights from the nearest mannequin vertex.
 
 - Old weapons still showed after removing them from the hand → the sheathed swords were part of the model mesh. → List meshes by material in the browser (meshopt models cannot be read in Python), remove at load.
+- A clip named "Hit_Knockback" was a full fall → watch each clip in a close-up viewer before using it.
 
 ## 6. Gameplay and combat
 
@@ -72,6 +73,7 @@ Grouped by area. Each line: symptom → cause → fix.
 - Move effects missing in frozen-sim test pictures → they were stepped on the render frame's time (0 while frozen). → Step move effects in the sim, on game time.
 - Back dash spun the body round in the glide → the face-where-you-move rule. → Hold the facing 0.5 s after a dash.
 - Jump out of a dash lost all speed → the jump crouch braked it. → Skip the crouch and carry 60% of the dash speed.
+- The stagger caught ordinary punches → log real hits' damage share first, then put the line between ordinary hits and finishers.
 
 ## 7. Effects
 

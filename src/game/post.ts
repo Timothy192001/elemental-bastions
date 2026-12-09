@@ -107,6 +107,9 @@ export class PostFX {
   // sun shafts: one pass per pipeline, all fed the same sun position
   private shafts: ShaderPass[] = []
   private hazes: ShaderPass[] = []
+  // the colour grade passes, and how much colour low health drains from the world (MASTER_PLAN 8.4)
+  private grades: ShaderPass[] = []
+  private drain = 0
   private readonly ripRight = new THREE.Vector3()
   private heatP = new THREE.Vector3()
   private sunNdc = new THREE.Vector3()
@@ -160,11 +163,21 @@ export class PostFX {
     c.addPass(shafts)
     c.addPass(new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), POST.bloomStrength, POST.bloomRadius, POST.bloomThreshold))
     c.addPass(new OutputPass())
-    c.addPass(new ShaderPass(GradeShader))
+    const grade = new ShaderPass(GradeShader)
+    grade.uniforms.uSat.value = POST.saturation * (1 - this.drain)
+    this.grades.push(grade)
+    c.addPass(grade)
     if (tier === 'medium') c.addPass(new SMAAPass(size.x, size.y))
     this.composer = c
     this.cache.set(tier, c)
     this.setSize(this.w, this.h)
+  }
+
+  /** Low health (MASTER_PLAN 8.4): drain this share (0..1) of the world's colour. Medium / High only. */
+  setDrain(share: number): void {
+    if (Math.abs(share - this.drain) < 0.004) return
+    this.drain = share
+    for (const g of this.grades) g.uniforms.uSat.value = POST.saturation * (1 - share)
   }
 
   setSize(w: number, h: number): void {

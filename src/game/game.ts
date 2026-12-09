@@ -24,6 +24,8 @@ import { EARTH, alongPath, bladeFx as earthBladeFx, shakeAt, wallRise } from './
 import { EarthVisuals, rockGeometry, rockMaterial, stoneWall } from './earth-visuals.ts'
 import { AIR, bladeFx as airBladeFx, hitLift, pressesAlong, streakStrength } from './air-fx.ts'
 import { AirVisuals, airShotLook } from './air-visuals.ts'
+import { HurtOverlay } from './hurt-overlay.ts'
+import { arcAngle, hitWeight, hurtTier, staggerTime, staggers } from './hurt.ts'
 import { REACT, downTilt, downTime, finishBlend, flinch, finishScale, hitSide, knocksDown, type HitSide } from './react.ts'
 import {
   SIGNATURE, angleDiff, fissureAim, flameTicks, inFlame, nextSlot, sigCost, stepEnergy, tornadoLevel, tornadoPull, turnToward as steerTo,
@@ -213,6 +215,12 @@ interface Fighter {
   downT: number
   sinceDown: number
   recoilsN: number
+  // getting hit (MASTER_PLAN 8.4): staggers taken, seconds since the last began, its length; the weight
+  // and tier of the last clean hit
+  staggersN: number
+  sinceStagger: number
+  staggerLen: number
+  lastWeight: number
   burnDps: number
   burnAcc: number
   slowT: number
@@ -620,7 +628,11 @@ export class Game {
   private readonly finishPos = new THREE.Vector3()
   private artMax = 6
   private regenWait = 0
-  private hurtAmp = 0
+  // getting hit (MASTER_PLAN 8.4): the hit being dealt is a combo finisher; the player's damage graphics
+  private blowFinisher = false
+  private lastDamage = 0
+  private hitLog: { w: number; dmg: number; maxHp: number; knock: number; fin: boolean; player: boolean; by: boolean }[] = []
+  private hurtFx!: HurtOverlay
   private hintT = 0
   private nextId = 1
   private startersMade = false
@@ -948,6 +960,7 @@ export class Game {
     })
     this.post = new PostFX(this.renderer, this.scene, this.camera)
     this.post.setSize(window.innerWidth, window.innerHeight)
+    this.hurtFx = new HurtOverlay(this.hurtEl, (share) => this.post.setDrain(share))
     this.post.setTier(this.perf.tier)
     this.world.setPlantDetail(this.perf.tier)
     this.wfx.setTier(this.perf.tier)
@@ -1139,8 +1152,10 @@ export class Game {
     this.sky.position.z = this.camera.position.z
     this.skyUniforms.uTime.value = time
     this.followSun()
-    this.hurtEl.style.opacity = this.hurtAmp.toFixed(3)
-    this.hurtAmp = Math.max(0, this.hurtAmp - raw * 1.5)
+    {
+      const me = this.phase === 'play' ? this.player() : null
+      this.hurtFx.update(raw, me ? me.hp / me.maxHp : 1, !!me?.alive)
+    }
     if (this.hintT > 0) {
       this.hintT -= raw
       if (this.hintT <= 0) this.hintEl.textContent = ''
@@ -1344,7 +1359,7 @@ export class Game {
     if (this.artWarn) this.artWarn.visible = false
     if (this.artCone) this.artCone.visible = false
     this.regenWait = 0
-    this.hurtAmp = 0
+    this.hurtFx.clear()
     this.introT = 0
     const wave = this.mode.bots.firstWave
     this.spawnCd = { earth: wave, fire: wave, air: wave, water: wave }
@@ -1630,6 +1645,10 @@ export class Game {
       downT: -1,
       sinceDown: Infinity,
       recoilsN: 0,
+      staggersN: 0,
+      sinceStagger: Infinity,
+      staggerLen: 0,
+      lastWeight: 0,
       burnDps: 0,
       burnAcc: 0,
       slowT: 0,
@@ -1779,6 +1798,7 @@ export class Game {
       f.soakT = Math.max(0, f.soakT - dt)
       f.gustT = Math.max(0, f.gustT - dt)
       f.sinceDown += dt
+      f.sinceStagger += dt
       f.hitT += dt
       if (f.downT >= 0) {
         f.downT += dt
@@ -1988,7 +2008,7 @@ export class Game {
       if (h.kind === 'lava' && f.faction !== 'fire') {
         f.hp -= 12 * dt
         f.hurt = 0.08
-        if (f.role === 'player') this.hurtAmp = Math.max(this.hurtAmp, 0.45)
+        if (f.role === 'player') this.hurtFx.touch(0.45)
         if (f.hp <= 0) this.fell(f, null)
       }
       if (h.kind === 'ice' && f.faction !== 'water') f.slowT = Math.max(f.slowT, 0.2)
@@ -3731,6 +3751,9 @@ export class Game {
     s.hits = f.hitsN
     s.hitSide = f.hitSideV
     s.downT = f.downT
+    s.staggers = f.staggersN
+    s.staggerLen = f.staggerLen
+    s.staggered = f.sinceStagger < f.staggerLen
     s.recoils = f.recoilsN
     s.dashT = mv.dashT
     s.dashBack = mv.dashBack
@@ -4514,6 +4537,7 @@ export class Game {
     // Structures and cores read the attacker's damage, so scale it for this one hit.
     const baseDamage = f.damage
     if (combo) f.damage = baseDamage * combo.damage
+    const finisher = !!combo && COMBOS[f.faction].indexOf(combo) === COMBOS[f.faction].length - 1
     type Hit = { d: number; apply: () => void }
     const hits: Hit[] = []
     for (const other of this.fighters) {
@@ -4530,7 +4554,9 @@ export class Game {
             raw.slow *= combo.slow
           }
           const strike = resist(other.faction, raw)
+          this.blowFinisher = finisher
           this.hurtFighter(other, f, strike)
+          this.blowFinisher = false
           if (f.role === 'player') this.commandAllies({ kind: 'unit', id: other.id })
         },
       })
@@ -4591,6 +4617,7 @@ export class Game {
     const damage = (blocked ? strike.damage * GUARD.blockDamage : strike.damage) * classDmg
     const knock = (blocked ? strike.knock * GUARD.blockKnock : strike.knock) * classKnock
     victim.hp -= damage
+    this.lastDamage = damage
     if (attacker?.role === 'player') this.stats.damage += Math.min(damage, Math.max(0, victim.hp + damage))
     victim.hurt = blocked ? 0.05 : 0.14
     if (!blocked) {
@@ -4615,12 +4642,31 @@ export class Game {
       victim.hitSideV = hitSide(victim.yaw, -dx, -dz)
       victim.hitsN++
       victim.hitT = 0
-      if (victim.hp > 0 && knocksDown(knock, false, victim.sinceDown)) {
+      const floored = victim.hp > 0 && knocksDown(knock, false, victim.sinceDown)
+      if (floored) {
         victim.downT = 0
         victim.sinceDown = 0
         victim.stunT = Math.max(victim.stunT, downTime())
         if (victim.role === 'player') this.feel.addTrauma(0.25)
       }
+      // getting hit (MASTER_PLAN 8.4): a big hit staggers (a stumble back that stops you for about a
+      // second); light hits only flinch. Not again straight after one, so nobody is stun-locked.
+      const weight = hitWeight(damage, victim.maxHp, knock, this.blowFinisher)
+      victim.lastWeight = weight
+      if (this.hitLog.length >= 200) this.hitLog.shift()
+      this.hitLog.push({ w: +weight.toFixed(2), dmg: +damage.toFixed(1), maxHp: victim.maxHp, knock: +knock.toFixed(1), fin: this.blowFinisher, player: victim.role === 'player', by: attacker?.role === 'player' })
+      if (victim.hp > 0 && staggers(weight, victim.sinceStagger, floored || victim.downT >= 0)) {
+        const len = staggerTime(weight)
+        victim.sinceStagger = 0
+        victim.staggerLen = len
+        victim.staggersN++
+        victim.stunT = Math.max(victim.stunT, len)
+        victim.swing = -1
+        cancelCombo(victim.combo)
+        cancelCharge(victim.strike)
+        dropGuard(victim.grd)
+      }
+      if (victim.role === 'player') this.playerHurt(weight, -dx, -dz)
     } else if (attacker && from === null && attacker.alive && attacker.swing >= 0 && Math.hypot(attacker.x - victim.x, attacker.z - victim.z) < attacker.reach + 1.5) {
       // a sword blocked: the attacker's blade bounces back and they stagger for a moment
       attacker.stunT = Math.max(attacker.stunT, REACT.recoil.stun)
@@ -4685,15 +4731,26 @@ export class Game {
     if (victim.role === 'player') {
       this.regenWait = STAT.regenDelay * (victim.cls === 'samurai' ? STEADY_REGEN : 1)
       if (blocked) this.feel.addTrauma(0.12)
-      else {
-        this.hurtAmp = 0.8
-        this.feel.onPlayerHurt()
-      }
+      else this.feel.onPlayerHurt()
     } else if (attacker?.role === 'player') {
       this.feel.onHit(victim.hp <= 0)
       if (victim.hp <= 0) this.audio.duck(0.6)
     }
     if (victim.hp <= 0) this.fell(victim, attacker)
+  }
+
+  // The player took a clean hit of this weight from (toX, toZ) (MASTER_PLAN 8.4): the red edge flash,
+  // an arc on the side it came from, the health bar's chunk; a heavy one also thumps and shakes harder.
+  private playerHurt(weight: number, toX: number, toZ: number): void {
+    const p = this.player()
+    if (!p) return
+    const before = Math.min(1, (p.hp + (this.lastDamage || 0)) / p.maxHp)
+    const angle = Math.hypot(toX, toZ) > 1e-3 ? arcAngle(this.camYaw, toX, toZ) : null
+    this.hurtFx.hit(weight, angle, before)
+    if (hurtTier(weight) === 'heavy') {
+      this.feel.addTrauma(0.3)
+      this.audio.staggered()
+    }
   }
 
   // A hit landed inside the defender's parry window: no damage; a melee attacker is staggered.
@@ -6605,6 +6662,7 @@ export class Game {
             z: p ? +p.z.toFixed(2) : 0,
             yaw: p ? +p.yaw.toFixed(3) : 0,
             sword: !!(p?.figure.anim?.animator.sword?.visible || p?.figure.sword.visible),
+            action: p?.figure.anim?.animator.actionKey ?? '',
             particles: self.fx.live + self.smokeFx.live,
           }
         },
@@ -6696,6 +6754,33 @@ export class Game {
           f.x = x
           f.z = z
           return { x, z }
+        },
+        /** Test hook (MASTER_PLAN 8.4): the player's hurt state, the damage graphics, recent hits' weights. */
+        hurtInfo() {
+          const p = self.player()
+          return {
+            hp: p ? +p.hp.toFixed(1) : 0,
+            maxHp: p?.maxHp ?? 0,
+            stunT: p ? +p.stunT.toFixed(2) : 0,
+            staggers: p?.staggersN ?? 0,
+            lastWeight: p ? +p.lastWeight.toFixed(2) : 0,
+            overlay: self.hurtFx.info(),
+            hits: self.hitLog.slice(-60),
+            staggered: self.fighters.reduce((n, f) => n + f.staggersN, 0),
+          }
+        },
+        /** Test hook: the nearest foe hits the player for `damage` with `knock`, from where the foe stands. */
+        hurtPlayer(damage: number, knock = 2) {
+          const p = self.player()
+          if (!p) return null
+          const f = self.nearestFighterNear(p.faction, p.x, p.z, 400)
+          self.hurtFighter(p, f, { damage, burn: 0, burnDps: 0, slow: 0, knock }, null, true)
+          return { hp: p.hp, stunT: p.stunT, staggers: p.staggersN }
+        },
+        /** Test hook: set the player's health share (0..1). */
+        setHealth(share: number) {
+          const p = self.player()
+          if (p) p.hp = p.maxHp * share
         },
         /** Test hook: stun every foe of the player for `seconds` (they stand still and do not hit back). */
         stillFoes(seconds: number) {

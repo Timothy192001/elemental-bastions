@@ -12,7 +12,8 @@ How the element punch and the dash were built in Elemental Bastions (MASTER_PLAN
 6. The dash (forward and back)
 7. Remove old weapons from bought or free models
 8. Test pictures
-9. Mistakes we made (and the fix)
+9. Getting hit (hit weight, stagger, damage graphics)
+10. Mistakes we made (and the fix)
 
 ## 1. The recipe in order
 
@@ -90,11 +91,23 @@ Free models often have weapons baked into the mesh (our captains had sheathed sw
 - Press attack, step the sim to just after each hit's impact, take a picture. Four hits × four elements.
 - Dash forward and back per element; log the distance moved and whether the facing stayed (`punchInfo()` hook: step, fist, dashT, dashBack, x, z, yaw, particles).
 
-## 9. Mistakes we made (and the fix)
+## 9. Getting hit (hit weight, stagger, damage graphics)
+
+Built in MASTER_PLAN 8.4 (`hurt.ts`, `hurt-overlay.ts`), from how other games do it:
+
+- **Hit weight picks the reaction** (Souls games): weight = the share of max health the hit took, or its shove, plus a bonus for a combo finisher. Light → the existing flinch. Heavy → a **stagger**: a short sharp flinch clip, then the fighter stands stopped (no move, attack, block, dash) for 0.8-1.05 s. Heaviest → knockdown (6.6). After a stagger, 1.6 s with no new stagger, so nobody is stun-locked.
+- **Measure before you pick the line.** A first guess (12% of health = heavy) made almost every ordinary punch a stagger, because punches take 10-16%. Log real fights (`hurtInfo().hits`: weight, damage, max health, knock, finisher) and set the line between ordinary hits and finishers (here 12-22%, finisher +0.6).
+- **Player damage graphics** (all page layers, almost free on phones): a red edge flash sized to the hit; a red arc on the screen side the hit came from (shooters); the health bar keeps the lost chunk for ~0.5 s then drains it (fighting games) and shakes on a big hit; low health (<35%) gets a heartbeat edge that speeds up, the world loses colour (grade saturation), and a red bar.
+- A heavy hit also gets its own sound (chest thump + knocked-out gasp + faint ear ring) and more camera shake. Hit-stop stays short (it is a visual freeze; the stagger is the gameplay stop).
+
+## 10. Mistakes we made (and the fix)
 
 - **No fist effect in the test pictures**: the fist look ran on the render frame's time, which is 0 while the test freezes the sim. → Step every effect that belongs to a move in the sim (game time), never in the render loop.
 - **Back dash turned the body round after it ended**: the "face where you move" rule kicked in during the glide. → Hold the facing for 0.5 s after the dash.
 - **Dash-jump lost its speed**: the 0.08 s jump crouch braked to zero. → A jump out of a dash skips the crouch and carries 60% of the dash speed.
 - **Captains still carried swords on their hips after the sword was removed from the hand**: the sheaths were part of the model. → Find by material in the browser and remove at load.
 - **Duplicate field name** (`arms` already existed for arm pumping) → search the class for the name before adding a field.
+- **A clip's name is not what it shows**: "Hit_Knockback" turned out to be a full fall onto the back, not a stumble. → Look at every new clip in the close-up viewer (`lab.step` with the state, `lab.render`) before using it; we used `Hit_Head` (a head-snap flinch) for the stagger.
+- **An older reaction took over mid-stagger**: the old "hurt" branch played the falling clip for anything stunned once the new clip ended. → Pass a `staggered` flag to the animator and keep the old branch off while it is set; an action name that clears when the clip ends is not a reliable flag.
+- **The stagger line was set by guessing** and caught ordinary punches. → Log real fights first.
 - **Removing a whole feature (building, summoning, ore) left dead code** that `noUnusedLocals` caught: imports, fields, HUD rows, CSS, tutorial text, README, end-screen stats and test scripts that read the old buttons. → grep every name of the feature across `src`, `index.html`, CSS, `tools/shots` and docs.

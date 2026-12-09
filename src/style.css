@@ -42,7 +42,7 @@ button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
   inset: 0;
   pointer-events: none;
   opacity: 0;
-  background: radial-gradient(circle, transparent 42%, rgba(120, 16, 8, 0.55) 100%);
+  background: radial-gradient(ellipse at center, transparent 36%, rgba(150, 18, 8, 0.5) 72%, rgba(170, 14, 6, 0.85) 100%);
 }
 #boot {
   position: fixed;
