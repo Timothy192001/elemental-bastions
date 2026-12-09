@@ -157,6 +157,66 @@ export function resolveCircle(
   return { x: clamp(px, -m, m), z: clamp(pz, -m, m) }
 }
 
+/**
+ * The same push apart for big armies (MASTER_PLAN 8.3): bodies go into cells as wide as the widest pair
+ * can touch, and only bodies in the same or neighbouring cells are compared (400 fighters: ~80k pairs
+ * become ~2k). Under `small` bodies it just calls separatePairs. Pairs are visited in a different order,
+ * so where three or more touch the result differs a little; each overlapping pair is still pushed once.
+ */
+export function separatePairsGrid(bodies: { x: number; z: number; radius: number }[], small = 48): void {
+  if (bodies.length <= small) {
+    separatePairs(bodies)
+    return
+  }
+  let maxR = 0
+  for (const b of bodies) maxR = Math.max(maxR, b.radius)
+  const size = Math.max(0.5, maxR * 2 * 0.92)
+  const cells = new Map<number, number[]>()
+  const key = (cx: number, cz: number) => (cx + 4096) * 8192 + (cz + 4096)
+  const cxOf = new Int32Array(bodies.length), czOf = new Int32Array(bodies.length)
+  for (let i = 0; i < bodies.length; i++) {
+    const cx = Math.floor(bodies[i].x / size), cz = Math.floor(bodies[i].z / size)
+    cxOf[i] = cx
+    czOf[i] = cz
+    const k = key(cx, cz)
+    let list = cells.get(k)
+    if (!list) cells.set(k, (list = []))
+    list.push(i)
+  }
+  for (let i = 0; i < bodies.length; i++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const list = cells.get(key(cxOf[i] + dx, czOf[i] + dz))
+        if (!list) continue
+        for (const j of list) {
+          if (j <= i) continue
+          pushApart(bodies[i], bodies[j])
+        }
+      }
+    }
+  }
+}
+
+function pushApart(a: { x: number; z: number; radius: number }, b: { x: number; z: number; radius: number }): void {
+  let ox = b.x - a.x
+  let oz = b.z - a.z
+  let d = Math.hypot(ox, oz)
+  const min = (a.radius + b.radius) * 0.92
+  if (d >= min) return
+  if (d < 1e-5) {
+    ox = 1
+    oz = 0
+    d = 1
+  }
+  const push = (min - d) * 0.5
+  const nx = ox / d
+  const nz = oz / d
+  a.x -= nx * push
+  a.z -= nz * push
+  b.x += nx * push
+  b.z += nz * push
+}
+
 export function separatePairs(bodies: { x: number; z: number; radius: number }[]): void {
   for (let i = 0; i < bodies.length; i++) {
     for (let j = i + 1; j < bodies.length; j++) {

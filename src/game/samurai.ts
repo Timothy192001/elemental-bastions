@@ -52,6 +52,9 @@ export interface Figure {
   rig: FigureRig | null
   // Set once a rigged, motion-captured captain is worn (captain.ts); then the pose code here stands aside.
   anim: Captain | null
+  // Armies (MASTER_PLAN 8.3): a soldier drawn by the crowd (crowd.ts); `anim` is then a pooled captain
+  // lent while it is near the camera, or null
+  crowd: boolean
 }
 
 interface FigureRig {
@@ -324,7 +327,7 @@ export function makeFigure(id: ElementId, hero: boolean): Figure {
 
   if (!hero) root.scale.setScalar(0.96)
 
-  return { root, twist, sword, ribbons, body, gold, bodyMat, bar, barGroup, ring, owned, hasGlb: false, rig: null, anim: null }
+  return { root, twist, sword, ribbons, body, gold, bodyMat, bar, barGroup, ring, owned, hasGlb: false, rig: null, anim: null, crowd: false }
 }
 
 export function poseFigure(
@@ -338,6 +341,12 @@ export function poseFigure(
   motion: MotionPose | null = null,
   roll: FigureRoll | null = null,
 ): void {
+  if (fig.crowd && !fig.anim) {
+    // drawn by the crowd: nothing of this figure shows
+    fig.root.rotation.x = 0
+    fig.barGroup.visible = false
+    return
+  }
   if (fig.anim) {
     // Motion-captured captain: the animator drives the whole body (including death and rolls).
     fig.root.rotation.x = 0
@@ -419,6 +428,13 @@ function applyRoll(fig: Figure, motion: MotionPose | null, roll: FigureRoll | nu
   if (motion && motion.dash > 0) fig.twist.rotation.x += 0.45 * motion.dash
   // Tailored soldiers have no legs to bend, so a landing just sinks the body a touch.
   if (motion && motion.land > 0 && !fig.rig) fig.twist.position.y -= 0.12 * motion.land
+}
+
+/** A soldier the crowd draws (8.3): the light figure hides for good; a pooled captain may be lent. */
+export function makeCrowd(fig: Figure): void {
+  hideTailored(fig)
+  fig.crowd = true
+  fig.barGroup.visible = false
 }
 
 export function disposeFigure(fig: Figure): void {

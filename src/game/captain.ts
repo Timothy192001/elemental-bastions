@@ -286,6 +286,14 @@ export class CaptainAnimator {
   private cache = new Map<string, THREE.AnimationAction>()
   private over: THREE.AnimationAction | null = null
   private overKey = ''
+  /** Take the state's hit / guard counters as already seen (a pooled captain joining a soldier, 8.3). */
+  sync(s: CaptainState): void {
+    this.lastHits = s.hits
+    this.lastRecoils = s.recoils
+    this.lastStaggers = s.staggers
+    this.lastGuardHits = s.guardHits
+    this.lastParries = s.parries
+  }
   /** The full-body action playing (for test hooks). */
   get actionKey(): string {
     return this.overKey
@@ -1594,6 +1602,36 @@ export interface Captain {
   animator: CaptainAnimator
   material: THREE.MeshStandardMaterial
   lod: CaptainLod
+  /** the clips and element it was made with (a pooled captain gets a fresh animator, `restartCaptain`) */
+  clips: THREE.AnimationClip[]
+  id: ElementId
+}
+
+/** The shared animation clips (for the crowd's bake, crowd.ts). */
+export function captainClips(): Promise<THREE.AnimationClip[]> {
+  return loadAnims()
+}
+
+/**
+ * Armies (MASTER_PLAN 8.3): a pooled captain moves from one soldier to another. Its old animator holds
+ * that soldier's foot locks (boot positions in the world), springs and one-shots, so it gets a new one,
+ * built from the bind pose, exactly as at load. Call `animator.sync(state)` before its first update.
+ */
+export function restartCaptain(cap: Captain): void {
+  const old = cap.animator
+  old.mixer.stopAllAction()
+  old.mixer.uncacheRoot(cap.root)
+  cap.root.position.set(0, 0, 0)
+  cap.root.quaternion.identity()
+  cap.root.traverse((o) => {
+    const m = o as THREE.SkinnedMesh
+    if (m.isSkinnedMesh) m.skeleton.pose()
+  })
+  cap.root.updateMatrixWorld(true)
+  const a = new CaptainAnimator(cap.root, cap.clips, cap.id)
+  a.sword = old.sword
+  a.hands = old.hands
+  cap.animator = a
 }
 
 /** Load (or reuse) a rigged captain. Null if the files are missing, so the caller can fall back. */
@@ -1649,7 +1687,7 @@ export async function loadCaptain(id: ElementId): Promise<Captain | null> {
   animator.hands = hands
   for (const h of hands) h.fit(h.side === 'r' ? sword : null, fitCache.get(`${id}-${h.side}`))
   for (const h of hands) fitCache.set(`${id}-${h.side}`, h.fitted())
-  return { root, animator, material, lod: new CaptainLod(root) }
+  return { root, animator, material, lod: new CaptainLod(root), clips, id }
 }
 
 // A drawn katana in the right hand: the handle lies across the palm in the crease at the base of the

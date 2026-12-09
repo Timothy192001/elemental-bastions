@@ -122,6 +122,7 @@ h1 { font-size: 46px; line-height: 0.95; }
 .ebq-for { display: flex; align-items: center; gap: 10px; margin: 0 0 4px; font-family: var(--serif); font-size: 22px; }
 .ebq-mark { width: 14px; height: 14px; background: var(--c); transform: rotate(45deg); box-shadow: 0 0 12px var(--c); flex: none; }
 .ebq-label { margin: 4px 0 0; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--gold); }
+.ebq-note { margin-left: 6px; letter-spacing: 0.04em; text-transform: none; color: #c9bfa8; opacity: 0.8; }
 .ebq-row { display: flex; flex-wrap: wrap; gap: 6px; }
 /* Weather and Enemy skill: stacked, side by side on short (phone landscape) screens */
 .ebq-pair { display: grid; gap: 6px; }

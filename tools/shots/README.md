@@ -34,6 +34,9 @@ node sky.cjs before gold high
 - `pad.cjs <label>`: MASTER_PLAN 7.2 pictures of the controller highlight (main menu, match setup, pause menu), driven by the fake controller hook.
 - `punch.cjs <label> [elements]`: MASTER_PLAN 8.1 pictures of each element's four bending punches (just after each hit lands) and the dash forward and backward, with the distance moved and whether the body kept facing forward. The nearest foe is held still (`stillFoes`) so it does not hit back during the pictures.
 - `hurt.cjs <label> [element]`: MASTER_PLAN 8.4 pictures of getting hit on a phone-sized screen with the HUD: a light hit, a heavy hit (the stagger from the side, then the HUD view), a hit from the right, low health (two moments of the heartbeat).
+- `army.cjs <label> [sizes] [quality]`: MASTER_PLAN 8.3 frame cost with every team filled to N (`army` hook): sim, visuals (animation) and render ms per frame, draw calls, triangles, full captains and crowd counts, load time and heap. `SHOT=1` saves `shots/army-<label>-<n>.png`.
+- `battle.cjs <size> [seconds] [mode]`: MASTER_PLAN 8.3 a real match with the "Army size" setup; every 10 s of game time prints the sim ms (timed inside the page), fighters alive, full / crowd (near / far) counts, draw calls and triangles. `SHOT=1` pictures from the player and from above; `CLASH=1` pictures of the busiest meeting of armies (`clash` hook). `Q=low|medium|high`.
+- `crowd.cjs [element]`: MASTER_PLAN 8.3 the same soldiers drawn as full captains and by the crowd, at 6-40 m (`fullCaptains`, `placeBots` hooks), to check they look the same. `DPR=2` for a sharp picture.
 - `game.cjs <label>` (`PORT` as above): smoke test plus a busy-fight timing (`simMsPer10s`; normal spread is about
   120-170, so run twice if one run looks high) and an error list.
 
