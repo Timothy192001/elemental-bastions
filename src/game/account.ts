@@ -6,6 +6,7 @@
 // it is the key a server would use if online play is added later (docs/online-plan.md).
 
 import type { ElementId } from './elements.ts'
+import { standXp } from './stand.ts'
 
 export const ACCOUNT_VERSION = 1
 
@@ -129,11 +130,14 @@ export interface MatchResult {
   cores: number
   /** Posts taken (Conquest). */
   posts: number
+  /** Last Stand (9.2): waves held; its experience comes from stand.ts `standXp`. */
+  waves?: number
 }
 
 /** Experience for one finished match. Playing always earns something; time counts only up to a cap. */
 export function xpForMatch(r: MatchResult): number {
   const x = ACCOUNT.xp
+  if (r.waves !== undefined) return x.played + standXp(r.waves, count(r.kills), r.won)
   return (
     x.played +
     (r.won ? x.win : 0) +

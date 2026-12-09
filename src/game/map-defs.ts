@@ -64,6 +64,11 @@ export interface MapDef {
   ruins?: { sites: number; seed: number }
   /** Scenery past the edge of the field: far land, and a great city on it at (x, z) facing the centre (backdrop.ts). */
   backdrop?: { kind: 'earth-capital'; x: number; z: number }
+  /**
+   * Two sides (8.8): the cities stand in two pairs, one pair at each end of the field. Matches on such a map
+   * are your side against the other: always 2 v 2, your ally the city beside yours (`sidePartner`).
+   */
+  sides?: boolean
   /** Share of the usual trees (1 = as on the first map). */
   plants?: { trees: number }
   /** Ground look: `dry` 0..1 bleaches the grass and dries the mud (a grassland in late summer). */
@@ -121,8 +126,9 @@ export const BASTIONS: MapDef = {
   centrePost: 'Crossroads Shrine',
 }
 
-/** Distance from the centre to each city on the Ruined Plain (each axis). */
-const P = 80
+// the Ruined Plain's cities: two pairs, south (Earth, Fire) and north (Air, Water)
+const SX = 56
+const SZ = 82
 
 /**
  * The Ruined Plain: a smaller, flatter field of fallen Earth Kingdom towns between the four cities,
@@ -135,11 +141,12 @@ export const RUINED_PLAIN: MapDef = {
   worldHalf: 152,
   fieldLimit: 130,
   bases: {
-    earth: { x: -P, z: -P },
-    fire: { x: P, z: -P },
-    air: { x: -P, z: P },
-    water: { x: P, z: P },
+    earth: { x: -SX, z: -SZ },
+    fire: { x: SX, z: -SZ },
+    air: { x: -SX, z: SZ },
+    water: { x: SX, z: SZ },
   },
+  sides: true,
   terrain: {
     // an open plain: long low swells, little roughness
     hills: [
@@ -163,8 +170,8 @@ export const RUINED_PLAIN: MapDef = {
   ],
   hazards: [
     { x: 118, z: -30, r: 3.6, kind: 'lava' },
-    { x: 30, z: -119, r: 3.0, kind: 'lava' },
-    { x: 30, z: 118, r: 3.4, kind: 'ice' },
+    { x: -116, z: -38, r: 3.0, kind: 'lava' },
+    { x: 0, z: 121, r: 3.4, kind: 'ice' },
     { x: 119, z: 30, r: 3.0, kind: 'ice' },
   ],
   lagoon: { r: 52, dry: 46.5 },
@@ -182,4 +189,27 @@ export const MAP_DEFS: MapDef[] = [BASTIONS, RUINED_PLAIN]
 /** A saved map id that still exists, or the first map's id. */
 export function normalizeMap(id: unknown): string {
   return (MAP_DEFS.find((m) => m.id === id) ?? BASTIONS).id
+}
+
+/** A built-in map by id (the first map for an unknown id). Maps added at run time (`registerMap`) are not here. */
+export function mapDefById(id: unknown): MapDef {
+  return MAP_DEFS.find((m) => m.id === id) ?? BASTIONS
+}
+
+const IDS: readonly ElementId[] = ['earth', 'fire', 'air', 'water']
+
+/** The city nearest `id` on a map: its partner on a two-sided map (first in map order on a tie). */
+export function sidePartner(id: ElementId, def: MapDef): ElementId {
+  const at = def.bases[id]
+  let best: ElementId = IDS.find((o) => o !== id) as ElementId
+  let bestD = Infinity
+  for (const o of IDS) {
+    if (o === id) continue
+    const d = Math.hypot(def.bases[o].x - at.x, def.bases[o].z - at.z)
+    if (d < bestD - 1e-6) {
+      bestD = d
+      best = o
+    }
+  }
+  return best
 }

@@ -166,6 +166,7 @@ import {
   type MatchView,
   type ModeDef,
 } from './modes.ts'
+import { STAND, aliveCap, bledOut, newStand, revived, reviveStep, spawnPlan, standLine, standStatus, stepStand, type StandState } from './stand.ts'
 import { SetupPanel } from './setup-panel.ts'
 import { GUARD, dropGuard, makeGuard, resetGuard, resolveGuard, stepGuard, type GuardState } from './guard.ts'
 import {
@@ -1193,6 +1194,10 @@ export class Game {
       if (this.countT >= 0 && this.countT < FLOW.count + FLOW.goHold + 0.5) {
         this.countT += raw
         this.showCount(countdownLabel(this.countT))
+      } else if (this.standBannerT > 0) {
+        // Last Stand: "Wave 3" over the field for a moment as each wave starts
+        this.standBannerT -= raw
+        this.showCount(this.standBannerT > 0 ? this.standBanner : '')
       }
       let dt = this.phase === 'ending' ? raw * 0.35 : raw
       if (this.finishT >= 0) {
@@ -1394,10 +1399,23 @@ export class Game {
     this.wHas = false
     this.tracks = new WeakMap()
     this.wades = new WeakMap()
+    this.coreMax = this.mode.id === 'stand' ? STAND.heartstone : STAT.coreHp
     this.resetCores()
     this.ensureStarters()
     this.view = freshView(this.mode, this.setup, id)
     this.view.cores = this.coreState
+    this.stand = null
+    this.view.stand = undefined
+    this.reviveP.clear()
+    this.standRevives = 0
+    this.standBannerT = 0
+    if (this.mode.id === 'stand') {
+      this.standCamps = ORDER.filter((o) => this.foe(o, id))
+      this.stand = newStand(this.standCamps.length)
+      // every city stays in the match: the heroes are never reinforced and the horde comes from stand.ts
+      for (const o of ORDER) this.view.troops[o] = 9999
+      this.view.stand = { status: 'break', line: standLine(this.stand, 0) }
+    }
     this.setupPosts()
     this.hitCounts = { enemy: 0, allied: 0 }
     this.matchTime = 0
@@ -1448,7 +1466,8 @@ export class Game {
     el('btn-art').textContent = ART[id].button
     el('btn-art').classList.remove('sig')
     el('artname').textContent = ART[id].name
-    for (const faction of ORDER) this.seedArmy(faction)
+    if (this.stand) this.seedHeroes(id)
+    else for (const faction of ORDER) this.seedArmy(faction)
     recordEvent({ type: 'match_start', element: id })
     this.phase = this.reduceMotion ? 'play' : 'intro'
     document.body.dataset.state = this.phase
@@ -1617,11 +1636,22 @@ export class Game {
     }
   }
 
+  // the cores' full health: the Heartstone in Last Stand is tougher (MASTER_PLAN 9.2)
+  private coreMax = STAT.coreHp
+  // Last Stand (9.2): the waves (stand.ts), the camps they come from, downed heroes' revive progress,
+  // teammates the player brought back, and the wave banner
+  private stand: StandState | null = null
+  private standCamps: ElementId[] = []
+  private reviveP = new Map<Fighter, number>()
+  private standRevives = 0
+  private standBanner = ''
+  private standBannerT = 0
+
   private coreState: Record<ElementId, { hp: number; alive: boolean }> = {
-    earth: { hp: STAT.coreHp, alive: true },
-    fire: { hp: STAT.coreHp, alive: true },
-    air: { hp: STAT.coreHp, alive: true },
-    water: { hp: STAT.coreHp, alive: true },
+    earth: { hp: this.coreMax, alive: true },
+    fire: { hp: this.coreMax, alive: true },
+    air: { hp: this.coreMax, alive: true },
+    water: { hp: this.coreMax, alive: true },
   }
 
   private coreNodes(id: ElementId): CoreNodes {
@@ -1630,7 +1660,7 @@ export class Game {
 
   private ensureStarters(): void {
     for (const id of ORDER) {
-      this.coreState[id] = { hp: STAT.coreHp, alive: true }
+      this.coreState[id] = { hp: this.coreMax, alive: true }
     }
     if (this.startersMade) {
       for (const s of this.structures) {
@@ -1654,6 +1684,25 @@ export class Game {
       this.addStructure(id, 'gate', lay.x + g.x, lay.z + g.z, true, false, lay.yaw)
     }
     this.startersMade = true
+  }
+
+  /** Last Stand (9.2): the hero bots, two from each city on your side, holding a line just inside the Heartstone's gate. */
+  private seedHeroes(id: ElementId): void {
+    const lay = LAYOUTS[id]
+    const fx = Math.sin(lay.yaw)
+    const fz = Math.cos(lay.yaw)
+    let k = 0
+    for (const faction of ORDER) {
+      if (this.foe(faction, id)) continue
+      const n = Math.min(this.mode.bots.start, this.armyCap[faction])
+      for (let i = 0; i < n; i++, k++) {
+        const side = (k - 1.5) * 3
+        const at = resolveCircle(lay.spawn.x - fz * side + fx * 3, lay.spawn.z + fx * side + fz * 3, 0.5, this.world.colliders)
+        const f = this.spawnFighter(faction, 'defend', at.x, at.z, lay.yaw)
+        f.homeX = at.x + fx * 4
+        f.homeZ = at.z + fz * 4
+      }
+    }
   }
 
   private seedArmy(faction: ElementId): void {
@@ -1833,6 +1882,7 @@ export class Game {
       this.expireArt(dt)
       this.updatePulses(dt)
       this.tickSpawns(dt)
+      if (this.stand) this.stepStandMode(dt)
       this.countFielded()
       this.tickPosts(dt)
       this.checkEnd()
@@ -1863,7 +1913,7 @@ export class Game {
     this.updateShots(dt)
     for (let i = this.fighters.length - 1; i >= 0; i--) {
       const f = this.fighters[i]
-      if (f.role !== 'player' && !f.alive && f.deadT > 1.25) {
+      if (f.role !== 'player' && !f.alive && f.deadT > 1.25 && !(this.stand && !this.foe(f.faction, this.element))) {
         this.returnCaptain(f)
         disposeFigure(f.figure)
         this.fighters.splice(i, 1)
@@ -1872,6 +1922,10 @@ export class Game {
   }
 
   private tickSpawns(dt: number): void {
+    if (this.stand) {
+      this.standSpawn(dt)
+      return
+    }
     const view = this.matchView()
     for (const id of ORDER) {
       if (!canReinforce(this.mode, view, id)) continue
@@ -1889,6 +1943,146 @@ export class Game {
       const at = post ? resolveCircle(post.x + (Math.random() - 0.5) * 3, post.z + (Math.random() - 0.5) * 3, 0.5, this.world.colliders) : lay.spawn
       this.spawnFighter(id, role, at.x, at.z, lay.yaw)
       this.view.troops[id] -= 1
+    }
+  }
+
+  /** Last Stand (9.2): send the wave out of the camps (the cities across the field), under the alive cap. */
+  private standSpawn(dt: number): void {
+    const st = this.stand as StandState
+    let alive = 0
+    for (const f of this.fighters) if (f.alive && this.foe(f.faction, this.element)) alive++
+    const open = this.standCamps.map((c) => this.coreState[c].alive)
+    // every camp broken: the rest of the wave never comes
+    if (!open.some(Boolean)) st.toSpawn = 0
+    const plan = spawnPlan(st, dt, alive, aliveCap(this.coarse()), open)
+    for (let i = 0; i < plan.length; i++) {
+      const camp = this.standCamps[i]
+      const lay = LAYOUTS[camp]
+      for (let k = 0; k < plan[i]; k++) {
+        const at = resolveCircle(lay.spawn.x + (Math.random() - 0.5) * 7, lay.spawn.z + (Math.random() - 0.5) * 7, 0.5, this.world.colliders)
+        this.spawnFighter(camp, Math.random() < 0.15 ? 'skirmish' : 'march', at.x, at.z, lay.yaw)
+      }
+    }
+  }
+
+  /** Last Stand: the waves, the breaks, downed heroes, and the match's status for modes.ts. */
+  private stepStandMode(dt: number): void {
+    const st = this.stand as StandState
+    let foes = 0
+    let heroes = 0
+    for (const f of this.fighters) {
+      if (!f.alive) continue
+      if (this.foe(f.faction, this.element)) foes++
+      else heroes++
+    }
+    const t = stepStand(st, dt, foes, normalizeDifficulty(this.setup.difficulty))
+    if (t.started) {
+      this.standBanner = `Wave ${t.started}`
+      this.standBannerT = 2.4
+      this.hint(t.started === STAND.waves.length ? 'The last wave. Hold the Heartstone!' : `Wave ${t.started}: they are coming.`)
+      this.hintT = 3
+    }
+    if (t.cleared) this.standBreak(t.cleared)
+    this.stepDowned(dt)
+    this.view.stand = { status: standStatus(st, this.coreState[this.element].alive, heroes), line: standLine(st, foes) }
+  }
+
+  /** Between waves: everyone gets up, wounds close, broken gates on your side mend a little. */
+  private standBreak(wave: number): void {
+    for (const f of this.fighters) {
+      if (this.foe(f.faction, this.element)) continue
+      if (!f.alive) this.reviveHero(f, 1)
+      else f.hp = f.maxHp
+    }
+    this.reviveP.clear()
+    for (const s of this.structures) {
+      if (s.kind !== 'gate' || this.foe(s.faction, this.element)) continue
+      s.hp = Math.min(s.maxHp, s.hp + s.maxHp * STAND.gateMend)
+      if (!s.alive && s.hp > 0) {
+        s.alive = true
+        s.mesh.visible = true
+      }
+    }
+    if (wave < STAND.waves.length) {
+      this.hint(`Wave ${wave} held. Breathe: the next one comes in ${STAND.break} s.`)
+      this.hintT = 4
+    }
+  }
+
+  /** Downed heroes: a teammate standing beside one for STAND.revive seconds brings them back. */
+  private stepDowned(dt: number): void {
+    for (const f of this.fighters) {
+      if (f.alive || this.foe(f.faction, this.element)) continue
+      if (bledOut(f.deadT)) {
+        this.reviveP.delete(f)
+        continue
+      }
+      let helper: Fighter | null = null
+      for (const o of this.fighters) {
+        if (!o.alive || o === f || this.foe(o.faction, this.element)) continue
+        if (Math.hypot(o.x - f.x, o.z - f.z) > STAND.reviveRange) continue
+        helper = o
+        if (o.role === 'player') break
+      }
+      const p = reviveStep(this.reviveP.get(f) ?? 0, !!helper, dt)
+      this.reviveP.set(f, p)
+      if (f.role === 'player' && helper && p > 0) {
+        this.hint(`${ELEMENTS[helper.faction].name} hero is bringing you back…`)
+        this.hintT = 0.5
+      }
+      if (!revived(p)) continue
+      this.reviveP.delete(f)
+      this.reviveHero(f, STAND.reviveHp)
+      if (helper?.role === 'player') {
+        this.standRevives += 1
+        this.hint('Teammate back on their feet.')
+        this.hintT = 2
+      } else if (f.role === 'player') {
+        this.hint('Back on your feet!')
+        this.hintT = 2
+      }
+    }
+  }
+
+  /** The nearest downed teammate a hero bot can still save, within `range` m. */
+  private downedNear(f: Fighter, range: number): Fighter | null {
+    let best: Fighter | null = null
+    let bd = range
+    for (const o of this.fighters) {
+      if (o.alive || this.foe(o.faction, f.faction) || bledOut(o.deadT)) continue
+      const d = Math.hypot(o.x - f.x, o.z - f.z)
+      if (d < bd) {
+        bd = d
+        best = o
+      }
+    }
+    return best
+  }
+
+  /** A downed hero gets up where they lie with `share` of their health. */
+  private reviveHero(f: Fighter, share: number): void {
+    f.hp = f.maxHp * share
+    f.alive = true
+    f.deadT = 0
+    f.guard = 1.8
+    f.burnT = 0
+    f.slowT = 0
+    f.soakT = 0
+    f.frostT = 0
+    f.kx = 0
+    f.kz = 0
+    f.swing = -1
+    f.stunT = 0
+    f.downT = -1
+    resetMove(f.mv)
+    f.flipT = -1
+    resetGuard(f.grd)
+    resetCombo(f.combo)
+    if (f.role === 'player') {
+      f.strike = makeStrikeButton()
+      f.bendCd = 0
+      f.slam = null
+      this.audio.drawSword()
     }
   }
 
@@ -4224,7 +4418,7 @@ export class Game {
   // ---- NEW helper: the decision itself ----
   private think(f: Fighter, mind: BotMind, now: number, dt: number): Focus {
     const home = LAYOUTS[f.faction]
-    const woundedCore = this.coreState[f.faction].hp < STAT.coreHp * 0.55
+    const woundedCore = this.coreState[f.faction].hp < this.coreMax * 0.55
     mind.slot = null
     mind.goal = null
     this.refreshAttackers(now)
@@ -4260,6 +4454,15 @@ export class Game {
     if (now < mind.retreatUntil) {
       mind.target = null
       return { kind: 'point', x: mind.retreatX, z: mind.retreatZ }
+    }
+
+    // Last Stand (9.2): a downed teammate close by comes first, unless this hero is badly hurt
+    if (this.stand && !this.foe(f.faction, this.element) && f.hp > f.maxHp * 0.3) {
+      const down = this.downedNear(f, 25)
+      if (down) {
+        mind.target = null
+        return { kind: 'point', x: down.x, z: down.z }
+      }
     }
 
     // 2. Scored target with a slot on a ring around it
@@ -4700,13 +4903,15 @@ export class Game {
 
   // The rival bastion a bot marches on: the nearest, or (Samurai and Shogun) a clearly weaker core.
   private rivalFor(f: Fighter): ElementId | null {
+    // Last Stand: the horde goes for the Heartstone
+    if (this.stand && this.foe(f.faction, this.element)) return this.coreState[this.element].alive ? this.element : null
     const view = this.matchView()
     const nearest = enemyBastion(f.faction, view)
     if (!nearest) return null
     const cores: { id: ElementId; hp: number }[] = []
     for (const id of ORDER) {
       if (id === f.faction || !this.foe(id, f.faction) || bastionOut(view, id)) continue
-      cores.push({ id, hp: this.coreState[id].hp / STAT.coreHp })
+      cores.push({ id, hp: this.coreState[id].hp / this.coreMax })
     }
     return pickRivalCore(this.skill, nearest, cores, hash01(f.id, 51))
   }
@@ -5124,7 +5329,7 @@ export class Game {
     }
     if (victim.role === 'player') {
       this.stats.deaths += 1
-      this.hint('You fell. The core calls you back.')
+      this.hint(this.stand ? 'You are down. A teammate can bring you back, or hold on until the wave is beaten.' : 'You fell. The core calls you back.')
       this.hintT = 3
     }
   }
@@ -5260,6 +5465,8 @@ export class Game {
         ticketsStart: this.posts ? this.posts.startTickets[team] : 0,
         bastion: def.bastion,
         className: CLASSES[normalizeClass(this.setup.fighterClass)].name,
+        waves: this.stand?.cleared,
+        revives: this.standRevives,
       },
       win ? this.winLine() : '',
     )
@@ -5280,7 +5487,7 @@ export class Game {
       }),
     )
     // the player account (account.ts): experience for the match, shown under the record
-    const got = recordMatch({ won: win, kills: this.stats.kills, seconds, cores: this.stats.cores, posts: this.stats.posts })
+    const got = recordMatch({ won: win, kills: this.stats.kills, seconds, cores: this.stats.cores, posts: this.stats.posts, waves: this.stand?.cleared })
     const lv = levelFor(got.account.xp)
     let xpLine = this.end.querySelector<HTMLElement>('#eba-end')
     if (!xpLine) {
@@ -6650,7 +6857,7 @@ export class Game {
     for (const id of ORDER) {
       const nodes = this.coreNodes(id)
       const state = this.coreState[id]
-      const ratio = clamp(state.hp / STAT.coreHp, 0, 1)
+      const ratio = clamp(state.hp / this.coreMax, 0, 1)
       nodes.crystal.visible = state.alive
       nodes.beam.visible = state.alive
       nodes.rubble.visible = !state.alive
@@ -6709,7 +6916,7 @@ export class Game {
       if (!chip) continue
       const state = this.coreState[id]
       const bar = chip.querySelector('i') as HTMLElement
-      bar.style.width = `${clamp(state.hp / STAT.coreHp, 0, 1) * 100}%`
+      bar.style.width = `${clamp(state.hp / this.coreMax, 0, 1) * 100}%`
       const out = bastionOut(this.view, id)
       const ally = id !== this.element && !this.foe(id, this.element)
       chip.classList.toggle('fallen', out)
@@ -6724,6 +6931,17 @@ export class Game {
         const text = t <= 0 ? 'Out of tickets' : `${ally ? 'Ally · ' : ''}${t} tickets · ${this.posts.owned(team)} posts`
         if (small.textContent !== text) small.textContent = text
         chip.classList.toggle('bleeding', this.posts.bleeding().includes(team))
+      } else if (small && this.stand) {
+        // Last Stand: your city holds the Heartstone; the cities across the field are where the waves come from
+        const heroes = this.fighters.filter((f) => f.alive && f.faction === id).length
+        const text = id === this.element
+          ? (state.alive ? `Heartstone · ${heroes} hero${heroes === 1 ? '' : 'es'}` : 'Heartstone broken')
+          : ally
+          ? `Ally · ${heroes} hero${heroes === 1 ? '' : 'es'}`
+          : state.alive
+          ? `Sends the waves · ${heroes} out`
+          : 'Camp broken'
+        if (small.textContent !== text) small.textContent = text
       } else if (small) {
         // Troops left = reinforcements still to come + soldiers on the field.
         const troops = this.view.troops[id] + this.view.fielded[id]
@@ -6866,7 +7084,7 @@ export class Game {
       if (this.coreState[id].alive) rivalsLeft++
     }
     const own = this.coreState[this.element]
-    let ownShare = own.alive ? own.hp / STAT.coreHp : 0
+    let ownShare = own.alive ? own.hp / this.coreMax : 0
     if (this.posts) {
       // Conquest: tickets stand in for the core, enemy teams still in for the rival cores
       const mine = this.view.teams[this.element]
@@ -7598,6 +7816,43 @@ export class Game {
           self.input.lookDx += dx
           self.input.lookDy += dy
           return self.input.takeLook()
+        },
+        /** Last Stand (9.2): the waves, who is on the field, downed heroes, the Heartstone. */
+        standInfo() {
+          const st = self.stand
+          let foes = 0
+          let heroes = 0
+          let downed = 0
+          let nearHeart = 0
+          const home = LAYOUTS[self.element]
+          for (const f of self.fighters) {
+            const foe = self.foe(f.faction, self.element)
+            if (f.alive && foe) {
+              foes++
+              if (Math.hypot(f.x - home.x, f.z - home.z) < 50) nearHeart++
+            } else if (f.alive) heroes++
+            else if (!foe) downed++
+          }
+          return {
+            on: !!st,
+            wave: st?.wave ?? 0,
+            phase: st?.phase ?? '',
+            cleared: st?.cleared ?? 0,
+            toSpawn: st?.toSpawn ?? 0,
+            foes,
+            nearHeart,
+            heroes,
+            downed,
+            revives: self.standRevives,
+            heart: Math.round(self.coreState[self.element].hp),
+            heartMax: self.coreMax,
+            status: self.view.stand?.status ?? '',
+            line: self.view.stand?.line ?? '',
+          }
+        },
+        /** Last Stand test: kill every foe on the field at once. */
+        clearFoes() {
+          for (const f of self.fighters) if (f.alive && self.foe(f.faction, self.element)) self.fell(f, null)
         },
         snapshot() {
           const player = self.player()

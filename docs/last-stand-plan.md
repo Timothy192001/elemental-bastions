@@ -29,6 +29,8 @@ You pick one of the five heroes, and the other four are allies run by the game. 
 
 ## Step 9.1: Stonegate Hold (the map)
 
+> **Replaced (9 Dec 2026):** Last Stand runs on the Ruined Plain (MASTER_PLAN 8.8), made two-sided: your side's two cities to one end, the two cities that send the waves to the other. The Heartstone is your city's core. What 9.1 planned for the fortress (three gates, wall walks, war camps) is not built; 9.2 below was built on the plain.
+
 **Goal:** a second map that feels like an Earth-nation fortress: one huge stone stronghold in a mountain pass, with enemy camps outside.
 
 **The map system needs one extension.** Today every map has four walled cities (`MapDef.bases`, and `mapProblem` insists on all four). Add an optional style per base to `MapDef`:
