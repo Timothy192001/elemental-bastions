@@ -103,7 +103,7 @@ import { RIPPLES, makeWade, stepWade, type WadeState } from './ripples.ts'
 import { normalizeWeather, pickWeather, weatherLook, type Weather } from './weather.ts'
 import { WeatherFX } from './weather-fx.ts'
 import { makeMotion, type MotionPose } from './rig.ts'
-import { CROWD_LEVEL, makeCaptainState } from './captain.ts'
+import { CROWD_LEVEL, loadCaptain, makeCaptainState, preloadCaptain } from './captain.ts'
 import { CAMERA, cameraFloor, makeCamFeel, stepCamFeel } from './camera.ts'
 import { DEFAULT_TIME, SKIES, sunDirection, type TimeOfDay } from './sky.ts'
 import './atmosphere.ts'
@@ -773,6 +773,7 @@ export class Game {
 
   init(): void {
     preloadFigures()
+    void this.warmCaptains()
     this.scene.background = new THREE.Color(0xc9d7e4)
     this.scene.fog = new THREE.Fog(0xe4d5b6, 60, 260)
     this.hemi = new THREE.HemisphereLight(0xc5d7ea, 0x7a6246, 0.95)
@@ -6144,6 +6145,55 @@ export class Game {
 
   private visFrame = 0
 
+  // Startup fix: a match used to freeze for a long time on iPhones while the captains were prepared and
+  // their shaders compiled. On the menu, load every captain model (levels of detail build on background
+  // threads), then draw one of each, full and at the crowd level, far below the map for a few frames so
+  // the phone compiles those shaders before the match. Stops if a match starts first.
+  private async warmCaptains(): Promise<void> {
+    const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+    const frames = (n: number) => new Promise<void>((r) => {
+      let k = 0
+      const f = () => (++k >= n ? r() : requestAnimationFrame(f))
+      requestAnimationFrame(f)
+    })
+    try {
+      await wait(800)
+      for (const id of ORDER) {
+        if (this.phase !== 'menu') return
+        await preloadCaptain(id)
+        await wait(60)
+      }
+      const group = new THREE.Group()
+      group.position.set(0, -400, 0)
+      const caps: { lod: { set(level: number): void } }[] = []
+      for (const id of ORDER) {
+        if (this.phase !== 'menu') return
+        const c = await loadCaptain(id)
+        if (c) {
+          group.add(c.root)
+          caps.push(c)
+        }
+        await frames(1)
+      }
+      if (this.phase !== 'menu') return
+      this.scene.add(group)
+      try {
+        for (const c of caps) c.lod.set(this.lodMin)
+        await frames(2)
+        for (const c of caps) c.lod.set(CROWD_LEVEL)
+        await frames(2)
+      } finally {
+        this.scene.remove(group)
+      }
+      this.warmed = true
+    } catch {
+      /* warming is only a head start */
+    }
+  }
+
+  /** Test hook flag: the menu warm-up finished. */
+  private warmed = false
+
   private updateVisuals(time: number): void {
     this.visFrame++
     const animDt = this.visTime < 0 ? 0 : Math.min(0.1, Math.max(0, time - this.visTime))
@@ -7048,6 +7098,10 @@ export class Game {
             }
           }
           return self.fighters.filter((f) => f.alive).length
+        },
+        /** Test hook: has the menu warm-up (models, levels of detail, shaders) finished? */
+        warmed() {
+          return self.warmed
         },
         /** Test hook: switch the big-army savings (crowd level, culling) off and on, to compare. */
         bigArmy(on: boolean) {
