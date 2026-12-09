@@ -8,7 +8,7 @@ Timothy (MacBook Air, user `timothycampbell`) will work with you in this repo. J
 
 - Vite 6, TypeScript 5.7 **strict** (`noUnusedLocals`, `noUnusedParameters`, `noEmit`, `moduleResolution: "bundler"`, `types: []`)
 - Three.js **0.170** plus `@types/three`
-- Static site only: no backend, no accounts, no multiplayer. `vite.config.ts` sets `base: './'` so `dist/` can sit on any static host.
+- Static site only: no backend, no accounts, no multiplayer. `vite.config.ts` uses `base: './'` unless `PAGES_BASE` is set. A local `dist/` still sits on any host root. The GitHub Pages workflow sets `PAGES_BASE` to `/elemental-bastions` so the published build is rooted at that subpath.
 - Phone-first PWA (`public/manifest.webmanifest`, `public/sw.js`, icons). Service worker registers only in production builds, not `npm run dev`.
 - Target layouts: desktop ~1280×800 and phone landscape **844×390**. Safe-area insets matter.
 
@@ -222,4 +222,4 @@ Overlays (settings, tutorial, progress) must stop pointer events from reaching t
 ## Secrets and deploy
 
 - Never commit `.env`, `.netlify`, tokens, credentials, or API keys. They are in `.gitignore`.
-- **Do not run `netlify deploy`, the Netlify MCP deploy tool, or any production publish.** When a batch is done (tsc, tests, and build green; short smoke if you can), tell Timothy it is ready. He will ask Jarvis to deploy to site `c29afa8d-a88e-40da-9d83-4a2214de1a06` (https://elemental-bastions.netlify.app).
+- **Do not run `netlify deploy`, the Netlify MCP deploy tool, or any production publish.** The live site is GitHub Pages: https://timothy192001.github.io/elemental-bastions/ . A push to `main` runs `.github/workflows/pages.yml` (`npm ci`, `npm run build` with `PAGES_BASE`, then `actions/configure-pages`, `actions/upload-pages-artifact`, and `actions/deploy-pages`). Netlify config can stay; do not deploy there. Pages has to be set to **Source: GitHub Actions** (repo Settings → Pages) or that workflow cannot publish. Bump `VERSION` in `public/sw.js` when phones should drop the old offline cache.

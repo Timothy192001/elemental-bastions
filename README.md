@@ -23,7 +23,7 @@ Build the static site into `dist/`:
 npm run build
 ```
 
-`vite.config.ts` sets `base: './'`, so script and style URLs in the built `index.html` are relative. Drop the contents of `dist/` on any static host root (Netlify drag-and-drop, GitHub Pages, or a plain file server) and the page loads. To serve that folder locally:
+`vite.config.ts` sets `base: './'` unless `PAGES_BASE` is set, so script and style URLs in a local build stay relative. Drop that `dist/` on a host root and the page loads. The published game is GitHub Pages at https://timothy192001.github.io/elemental-bastions/ — a push to `main` builds with `PAGES_BASE=/elemental-bastions` and deploys `dist/` (see `.github/workflows/pages.yml`). To serve a local build:
 
 ```bash
 npm start

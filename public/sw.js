@@ -1,5 +1,5 @@
 // Offline cache. Bump VERSION when you ship a new build so phones drop old files.
-const VERSION = 'bastions-2026-12-09-sig'
+const VERSION = 'bastions-2026-12-09-ghpages'
 
 self.addEventListener('install', () => self.skipWaiting())
 
@@ -11,6 +11,12 @@ self.addEventListener('activate', (event) => {
       .then(() => self.clients.claim()),
   )
 })
+
+// waitUntil keeps the worker alive until the write finishes. A bare cache.put
+// can be dropped when the page moves on, and the big captain files go with it.
+function remember(cache, req, res) {
+  return cache.put(req, res.clone()).catch(() => {})
+}
 
 // Network first for the page, cache first for everything else (hashed assets and the big GLBs).
 self.addEventListener('fetch', (event) => {
@@ -26,7 +32,7 @@ self.addEventListener('fetch', (event) => {
       }
       try {
         const res = await fetch(req)
-        if (res.ok) cache.put(req, res.clone())
+        if (res.ok) event.waitUntil(remember(cache, req, res))
         return res
       } catch {
         const hit = await cache.match(req)
