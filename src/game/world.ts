@@ -43,6 +43,8 @@ export interface World {
   update(time: number, cam: { x: number; y: number; z: number }): void
   /** Press the grass flat around a landing (strength 0..1). */
   pressGrass(x: number, z: number, strength: number): void
+  /** Flatten the grass in a ring rolling out from (x, z) (an air slam or gust, MASTER_PLAN 6.4). */
+  waveGrass(x: number, z: number, strength: number): void
   /** The player standing in the grass: blades part around them (strength 0..1). */
   treadGrass(x: number, z: number, strength: number): void
   /** Something touched the lagoon at (x, z): a ripple ring if it is open water (MASTER_PLAN 3.6). */
@@ -1283,6 +1285,9 @@ export function buildWorld(scene: THREE.Scene): World {
     banners,
     pressGrass(x: number, z: number, strength: number) {
       nature.press(x, z, strength)
+    },
+    waveGrass(x: number, z: number, strength: number) {
+      nature.wave(x, z, strength)
     },
     treadGrass(x: number, z: number, strength: number) {
       nature.tread(x, z, strength)

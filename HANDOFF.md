@@ -2,7 +2,7 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Where I stopped (9 Dec 2026, cloud session):** MASTER_PLAN Phases 1-5 and steps 6.1-6.3 are done and on `main` (the Phase 6 chat's 6.1 Fire and 6.2 Water branch is merged). **Next: 6.4 Air**, then 6.5 Arts, 6.6 hit reactions. Tim: say **"continue the master plan"** to carry on.
+> **Where I stopped (9 Dec 2026, cloud session):** MASTER_PLAN Phases 1-5 and steps 6.1-6.4 are done and on `main`. **Next: 6.5 Arts**, then 6.6 hit reactions. Tim: say **"continue the master plan"** to carry on.
 
 ## Current live state
 
@@ -16,6 +16,16 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-09 — Master plan 6.4: Air moves and effects.** Picture: `docs/master-plan/6.4-air.jpg` (the four combo cuts, the air blast in flight and bursting, the wind blade, the escape gust, the air slam landing, and hits on a foe).
+  - **What changed, in plain words:** air is mostly invisible, so it now shows through what it moves.
+    - **The Air combo:** cuts 1 and 2 leave a faint white streak along the blade; cut 2 kicks a puff of grass bits and dust out in front; cut 3 (the dash) leaves a wind trail of dust and flattened grass behind you; the rising cut lifts you in a spiral of autumn leaves with a ring of bent air. The white slash arc is fainter for Air.
+    - **Bent air (new):** on Medium and High the picture bends in a ring round air moves, like heat haze but pushed outward: round the air blast and the wind blade as they fly, where they burst, and round the escape gust, the air slam and air hits. (Low has no screen effects, so there it is dust and leaves only.)
+    - **Grass waves (new):** the escape gust, the air slam and shots bursting near the ground flatten the grass in a ring that rolls outward and springs back up. Shots flying low press the grass along their path and sweep dust and leaves with them; the wind blade cuts grass bits.
+    - **Shots:** the blast is a faint, nearly clear bubble; the wind blade a thin pale crescent (the old white rings are gone).
+    - **Hit reaction:** an air hit that is not blocked throws leaves and dust off the target and whips their hair and hanging armour in the direction of the hit; strong hits (the blast, the slam, the gust) lift them a little off their feet.
+  - **Numbers:** `air.cjs`: no errors. Busy fight (`game.cjs`, sim time per 10 s of game time): before (6.3) 224 / 313 ms; after 180 ms (19 bots alive). Within the usual spread here, so no sign of a cost; still check the phone. If Air fights drop frames, lower `AIR.swept` or `AIR.ripple.slots` in `src/game/air-fx.ts`. Tests: `air-fx.test.ts`.
+  - **Check on the phone:** the effects are meant to be subtle. If they are too hard to see, raise the `0.012` ripple strength in `surfaces.ts` (`HeatHazeShader`) or `AIR.streak`.
+  - **How:** new `src/game/air-fx.ts` (pure rules) and `src/game/air-visuals.ts` (`AirVisuals`, `airShotLook`). `surfaces.ts` `HeatHazeShader` draws ripples (`uRip`); `post.ts` `setRipples`. `nature.ts` grass waves (`uWave`, `wave`), `world.ts` `waveGrass`. `fx.ts` `leafFall` particles. `captain.ts`: `CaptainState.gustX/gustZ` blow the hanging parts on the ground too. `game.ts`: `updateAirBlade`, `airConnect`, `airTrail`, `airImpact`, `airBurst`, the air hit in `hurtFighter`, `Fighter.gustT`; hook `airInfo()`. Script `tools/shots/air.cjs`.
 - **2026-12-09 — Master plan 6.3: Earth moves and effects.** First step after merging the Phase 6 chat's branch (6.1 Fire and 6.2 Water) into `main`. Picture: `docs/master-plan/6.3-earth.jpg` (the four combo cuts, the rock throw's tear-out and landing, the rolling boulder, the stone wall rising and up, the rock drop's crater, and hits on a foe).
   - **What changed, in plain words:**
     - **The Earth combo hits the ground.** Cut 1 (the overhead chop) cracks the ground in front of you with a spray of chips. Cut 2 (the wide swing) kicks dust up along its whole arc. Cut 3 (the rising cut) flicks pebbles and small rocks into the air. The finisher (the ground slam) bursts a ring of ten rock spikes up round you, one after another, with a crater under you, flying rocks and a big dust cloud; the spikes sink back into the ground after about a second. The bright green slash streak is now a faint dusty one for Earth.

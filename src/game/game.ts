@@ -22,6 +22,8 @@ import { WATER, bladeFx as waterBladeFx, bladeShowing as waterShowing, dripRate,
 import { WaterVisuals } from './water-visuals.ts'
 import { EARTH, alongPath, bladeFx as earthBladeFx, shakeAt, wallRise } from './earth-fx.ts'
 import { EarthVisuals, rockGeometry, rockMaterial, stoneWall } from './earth-visuals.ts'
+import { AIR, bladeFx as airBladeFx, hitLift, pressesAlong, streakStrength } from './air-fx.ts'
+import { AirVisuals, airShotLook } from './air-visuals.ts'
 import {
   ART,
   COST,
@@ -189,6 +191,10 @@ interface Fighter {
   // seconds left soaked by a water hit, and of frost on the armour from an ice hit (MASTER_PLAN 6.2)
   soakT: number
   frostT: number
+  // seconds left of an air hit's gust whipping hair and cloth, and its push (m/s, world) (MASTER_PLAN 6.4)
+  gustT: number
+  gustX: number
+  gustZ: number
   burnDps: number
   burnAcc: number
   slowT: number
@@ -445,6 +451,7 @@ export class Game {
   private fire!: FireVisuals
   private water!: WaterVisuals
   private earth!: EarthVisuals
+  private air!: AirVisuals
   // Earth stone walls rising out of the ground in segments (MASTER_PLAN 6.3)
   private risingWalls: { mesh: THREE.Object3D; t: number }[] = []
   // the player's blade tip last frame, for the water ribbon and flung drops
@@ -799,6 +806,7 @@ export class Game {
     )
     this.water = new WaterVisuals(this.scene, this.fx, this.smokeFx, (x, z) => this.world.wetAt(x, z))
     this.earth = new EarthVisuals(this.scene, this.smokeFx)
+    this.air = new AirVisuals(this.scene, this.smokeFx, (x, z, k) => this.world.waveGrass(x, z, k))
     this.slash = new THREE.Mesh(
       new THREE.TorusGeometry(1.05, 0.05, 4, 14, 1.4),
       new THREE.MeshBasicMaterial({
@@ -883,6 +891,7 @@ export class Game {
         this.fire?.setTier(tier)
         this.water?.setTier(tier)
         this.earth?.setTier(tier)
+        this.air?.setTier(tier)
       },
     })
     this.post = new PostFX(this.renderer, this.scene, this.camera)
@@ -893,6 +902,7 @@ export class Game {
     this.fire.setTier(this.perf.tier)
     this.water.setTier(this.perf.tier)
     this.earth.setTier(this.perf.tier)
+    this.air.setTier(this.perf.tier)
     this.applySettings(getSettings())
     onSettingsChange((s) => this.applySettings(s))
     this.bindUi()
@@ -1089,6 +1099,7 @@ export class Game {
     this.updateRadar()
     this.post.setSun(this.sunDir, this.sun.color)
     this.post.setHeat(this.world.heat, time, this.fire.heatSources())
+    this.post.setRipples(this.air.ripples())
     this.post.render()
     this.perf.frame(elapsed)
   }
@@ -1230,6 +1241,7 @@ export class Game {
     this.fire.clear()
     this.water.clear()
     this.earth.clear()
+    this.air.clear()
     this.risingWalls = []
     this.tipHas = false
     this.wHas = false
@@ -1555,6 +1567,9 @@ export class Game {
       heatT: -1,
       soakT: 0,
       frostT: 0,
+      gustT: 0,
+      gustX: 0,
+      gustZ: 0,
       burnDps: 0,
       burnAcc: 0,
       slowT: 0,
@@ -1641,6 +1656,8 @@ export class Game {
     }
     this.fillCircles()
     this.updateFighters(dt)
+    // before the shots, which set this frame's moving air pockets
+    this.air.update(dt, this.matchTime)
     this.updateBends(dt)
     this.fx.syncScale(this.renderer, this.camera)
     this.fx.update(dt)
@@ -1700,6 +1717,7 @@ export class Game {
       if (f.heatT >= 0) f.heatT = f.heatT + dt > FIRE.heat.time ? -1 : f.heatT + dt
       f.slowT = Math.max(0, f.slowT - dt)
       f.soakT = Math.max(0, f.soakT - dt)
+      f.gustT = Math.max(0, f.gustT - dt)
       f.frostT = Math.max(0, f.frostT - dt)
       f.guard = Math.max(0, f.guard - dt)
       f.hurt = Math.max(0, f.hurt - dt)
@@ -1909,7 +1927,8 @@ export class Game {
       // Air slam lands: the hit comes down with you.
       this.areaBend(f, f.x, f.z, f.slam)
       this.audio.elementCues(ELEMENT_SFX[f.faction].air.land ?? [])
-      this.spawnPulse(f.x, f.z, f.faction, 3 + f.slam.area, 0.5)
+      if (f.faction === 'air') this.airBurst(f.x, f.z, 'slam', 1)
+      else this.spawnPulse(f.x, f.z, f.faction, 3 + f.slam.area, 0.5)
       this.feel.addTrauma(0.35)
       this.audio.duck(0.9)
       f.slam = null
@@ -1998,6 +2017,7 @@ export class Game {
       if (f.faction === 'fire') this.fireConnect(f, c.connected)
       else if (f.faction === 'water') this.waterConnect(f, c.connected)
       else if (f.faction === 'earth') this.earthConnect(f, c.connected)
+      else if (f.faction === 'air') this.airConnect(f, c.connected)
       else if (h.minDot < 0) this.spawnPulse(f.x, f.z, f.faction, 3 + h.reach * 2, 0.45)
     }
     // Keep f.swing meaning "a swing is animating" for the code that checks it.
@@ -2316,6 +2336,111 @@ export class Game {
 
   // ---------------- Earth (MASTER_PLAN 6.3) ----------------
 
+  // ---------------- Air effects (MASTER_PLAN 6.4) ----------------
+
+  /** Further from the camera than air effects are worth making. */
+  private airFar(x: number, z: number): boolean {
+    const c = this.camera.position
+    return (x - c.x) * (x - c.x) + (z - c.z) * (z - c.z) > AIR.far * AIR.far
+  }
+
+  // The Air combo's blade: a faint white streak while a cut shows, clearer on the fast cuts (the dash
+  // and the rising cut). Player only.
+  private updateAirBlade(p: Fighter | undefined): void {
+    if (!p || !p.alive || p.faction !== 'air' || !comboActive(p.combo)) return
+    const step = p.combo.step
+    const h = COMBOS.air[step]
+    if (!bladeShowing(p.combo.t, h.hitAt) || !this.bladeTip(p)) return
+    this.air.streakPoint(this.tipBase, this.tipNow, streakStrength(airBladeFx(step)))
+  }
+
+  // An Air combo cut connecting: a puff of grass and dust (cut 2), a wind trail behind the dash (3),
+  // a spiral of leaves round the rising cut (4).
+  private airConnect(f: Fighter, step: number): void {
+    if (this.airFar(f.x, f.z)) return
+    const kind = airBladeFx(step)
+    const fx = Math.sin(f.yaw)
+    const fz = Math.cos(f.yaw)
+    if (kind === 'streak') {
+      const x = f.x + fx * 1.2
+      const z = f.z + fz * 1.2
+      for (let i = 0; i < this.air.count(2); i++) this.air.dust(x, z, fx * 3, fz * 3, 0.7)
+    } else if (kind === 'puff') {
+      const x = f.x + fx * AIR.puff.ahead
+      const z = f.z + fz * AIR.puff.ahead
+      const g = heightAt(x, z)
+      for (let i = 0; i < this.air.count(AIR.puff.bits); i++) {
+        this.air.bit(x + (Math.random() - 0.5) * 0.8, g + 0.1, z + (Math.random() - 0.5) * 0.8, fx * 4 + (Math.random() - 0.5) * 3, 2 + Math.random() * 2.5, fz * 4 + (Math.random() - 0.5) * 3)
+      }
+      for (let i = 0; i < this.air.count(AIR.puff.dust); i++) this.air.dust(x, z, fx * 3.5 + (Math.random() - 0.5) * 2, fz * 3.5 + (Math.random() - 0.5) * 2, 0.9)
+      this.world.pressGrass(x, z, 1)
+    } else if (kind === 'trail') {
+      // the dash's wake: dust and grass pressed flat along the path behind
+      for (let i = 0; i < 4; i++) {
+        const x = f.x - fx * i * 0.9
+        const z = f.z - fz * i * 0.9
+        this.world.pressGrass(x, z, 1 - i * 0.2)
+        for (let j = 0; j < this.air.count(2); j++) this.air.dust(x, z, fx * 2 + (Math.random() - 0.5) * 2, fz * 2 + (Math.random() - 0.5) * 2, 0.9)
+      }
+      this.air.ripple(f.x, heightAt(f.x, f.z) + 1, f.z, 'gust', 0.6)
+    } else {
+      this.air.spiral(f.x, f.z)
+      this.air.ripple(f.x, heightAt(f.x, f.z) + 1, f.z, 'gust', 0.8)
+      this.air.wave(f.x, f.z, 0.6)
+    }
+  }
+
+  // A shot in flight: a moving pocket of bent air, and near the ground it presses the grass and sweeps
+  // up dust and leaves (the wind blade cuts grass bits).
+  private airTrail(b: BendShot, dt: number): void {
+    const s = b.shot
+    if (this.airFar(s.x, s.z)) return
+    const blade = b.move.pierce
+    this.air.pocket(s.x, s.y, s.z, b.move.radius * (blade ? 1.6 : 1.4), blade ? 0.45 : 0.8)
+    const g = heightAt(s.x, s.z)
+    if (s.y - g > AIR.swept.low) return
+    const metres = Math.hypot(s.vx, s.vz) * dt
+    const t = b.trail
+    const p = pressesAlong(metres, t.wet ?? 0)
+    t.wet = p.carry
+    for (let i = 0; i < p.n; i++) this.world.pressGrass(s.x, s.z, 1)
+    const sp = Math.max(0.1, Math.hypot(s.vx, s.vz))
+    const dx = s.vx / sp
+    const dz = s.vz / sp
+    const d = alongPath(metres, this.air.count(AIR.swept.dustPerMetre), t.smoke)
+    t.smoke = d.carry
+    for (let i = 0; i < d.n; i++) this.air.dust(s.x, s.z, dx * 5 + (Math.random() - 0.5) * 2, dz * 5 + (Math.random() - 0.5) * 2, 0.9)
+    const l = alongPath(metres, this.air.count(AIR.swept.leavesPerMetre), t.flames)
+    t.flames = l.carry
+    for (let i = 0; i < l.n; i++) this.air.leaf(s.x, g + 0.4, s.z, dx * 6 + (Math.random() - 0.5) * 2, 1.5 + Math.random() * 2, dz * 6 + (Math.random() - 0.5) * 2)
+    if (blade) {
+      const c = alongPath(metres, this.air.count(AIR.swept.bitsPerMetre), t.embers)
+      t.embers = c.carry
+      for (let i = 0; i < c.n; i++) this.air.bit(s.x, g + 0.15, s.z, -dz * (Math.random() - 0.5) * 6, 1.5 + Math.random() * 2, dx * (Math.random() - 0.5) * 6)
+    }
+  }
+
+  // A shot bursting (or running out of range, `soft`): a ripple of bent air, a grass wave if it is near
+  // the ground, dust, leaves and grass bits blown out.
+  private airImpact(b: BendShot, x: number, y: number, z: number, soft: boolean): void {
+    b.done = true
+    if (this.airFar(x, z)) return
+    const k = soft ? 0.5 : 1
+    this.air.ripple(x, y, z, b.dir === 'neutral' ? 'blast' : 'gust', k)
+    if (y - heightAt(x, z) < 2.5) {
+      this.air.wave(x, z, 0.7 * k)
+      this.air.burst(x, z, 4, Math.round(6 * k), Math.round(4 * k), Math.round(6 * k))
+    }
+  }
+
+  // The escape gust and the air slam landing: a ring of bent air and a grass wave from your feet.
+  private airBurst(x: number, z: number, kind: 'gust' | 'slam', k: number): void {
+    if (this.airFar(x, z)) return
+    this.air.ripple(x, heightAt(x, z) + 0.8, z, kind, k)
+    this.air.wave(x, z, k)
+    this.air.burst(x, z, kind === 'slam' ? 7 : 5, kind === 'slam' ? 12 : 8, kind === 'slam' ? 8 : 5, kind === 'slam' ? 14 : 8)
+  }
+
   /** Further from the camera than earth particles are worth making. */
   private earthFar(x: number, z: number): boolean {
     const c = this.camera.position
@@ -2601,10 +2726,8 @@ export class Game {
       rock.scale.set(1, 0.9, 1.1)
       g.add(rock)
     } else {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(r, r * (m.pierce ? 0.06 : 0.14), 6, 22), add(0xeaf6ff, 0.55))
-      if (m.pierce) ring.scale.set(1.6, 0.25, 1)
-      g.add(ring)
-      g.add(new THREE.Mesh(new THREE.TorusGeometry(r * 0.65, r * 0.08, 6, 18), add(0xffffff, 0.35)))
+      // air (MASTER_PLAN 6.4): nearly invisible; the ripple, dust and grass show where it is
+      g.add(airShotLook(m.pierce, r))
     }
     return g
   }
@@ -2673,7 +2796,8 @@ export class Game {
       f.kz -= fz * m.launchBack
       launchUp(f.mv, m.launchUp)
       this.areaBend(f, f.x, f.z, m)
-      this.spawnPulse(f.x, f.z, f.faction, 3, 0.35)
+      if (f.faction === 'air') this.airBurst(f.x, f.z, 'gust', 0.7)
+      else this.spawnPulse(f.x, f.z, f.faction, 3, 0.35)
     } else if (m.kind === 'slam') {
       stopFlight(f.mv)
       f.mv.vy = -BEND_TUNING.slamSpeed
@@ -2735,7 +2859,10 @@ export class Game {
         b.mesh.rotation.x += dt * (b.move.ground ? 9 : 5)
         if (s.alive) this.earthTrail(b, dt)
       }
-      else if (b.owner.faction === 'air') b.mesh.rotation.z += dt * 14
+      else if (b.owner.faction === 'air') {
+        if (!b.move.pierce) b.mesh.rotation.z += dt * 14
+        if (s.alive) this.airTrail(b, dt)
+      }
       else if (b.owner.faction === 'fire') {
         b.mesh.scale.setScalar(1 + Math.sin(b.spin * 30) * 0.08)
         if (s.alive) this.fireTrail(b, dt)
@@ -2755,6 +2882,7 @@ export class Game {
       else if (!s.alive && b.owner.faction === 'fire' && b.hit.size === 0 && !b.done) this.fireFizzle(b)
       else if (!s.alive && b.owner.faction === 'water' && !b.done && (b.move.pierce || b.hit.size === 0)) this.waterFizzle(b)
       else if (!s.alive && b.owner.faction === 'earth' && !b.done) this.earthImpact(b, s.x, Math.max(s.y, heightAt(s.x, s.z) + 0.4), s.z)
+      else if (!s.alive && b.owner.faction === 'air' && !b.done) this.airImpact(b, s.x, s.y, s.z, true)
       if (!s.alive) {
         b.mesh.removeFromParent()
         b.mesh.traverse((o: THREE.Object3D) => {
@@ -2812,10 +2940,9 @@ export class Game {
     if (b.owner.faction === 'fire') this.fireImpact(b, x, y, z)
     else if (b.owner.faction === 'water') this.waterImpact(b, x, y, z)
     else if (b.owner.faction === 'earth') this.earthImpact(b, x, y, z)
-    else this.fx.hit(x, y, z, ELEMENTS[b.owner.faction].accent)
+    else this.airImpact(b, x, y, z, false)
     this.world.ripple(x, z, RIPPLES.shot)
     if (m.blast <= 0) return
-    if (b.owner.faction === 'air') this.spawnPulse(x, z, b.owner.faction, 2 + m.blast * 1.5, 0.4)
     this.iceHit = b.owner.faction === 'water' && b.dir === 'air'
     for (const other of this.fighters) {
       if (!other.alive || other === direct || !this.foe(other.faction, b.owner.faction)) continue
@@ -3246,6 +3373,10 @@ export class Game {
     // an enemy within 15 m keeps the idle guard up (MASTER_PLAN 2.3)
     const foe = this.nearestFighterNear(f.faction, f.x, f.z, 15)
     s.foeDist = foe ? Math.hypot(foe.x - f.x, foe.z - f.z) : Infinity
+    // an air hit's gust whips the hair and hanging armour (MASTER_PLAN 6.4)
+    const gk = f.gustT > 0 ? f.gustT / AIR.hit.gust : 0
+    s.gustX = f.gustX * gk
+    s.gustZ = f.gustZ * gk
     anim.animator.update(dt, s)
     f.cast = ''
   }
@@ -4109,6 +4240,25 @@ export class Game {
             (dx / d) * 2 + (Math.random() - 0.5) * 2, 0.3 + Math.random(), (dz / d) * 2 + (Math.random() - 0.5) * 2, 0.7)
         }
         this.earth.grit(victim.x, g + 1, victim.z, 5, 2.5, 2)
+      }
+    }
+    if (!blocked && attacker?.faction === 'air') {
+      // air hit (MASTER_PLAN 6.4): light, lifting; a strong hit lifts them off their feet, a gust whips
+      // their hair and cloth, leaves and dust blow off them
+      const lift = hitLift(strike.knock)
+      if (lift > 0 && victim.mv.grounded) launchUp(victim.mv, lift)
+      victim.gustT = AIR.hit.gust
+      victim.gustX = (dx / d) * 9
+      victim.gustZ = (dz / d) * 9
+      if (!this.airFar(victim.x, victim.z)) {
+        const g = heightAt(victim.x, victim.z) + victim.mv.y
+        for (let i = 0; i < this.air.count(AIR.hit.leaves); i++) {
+          this.air.leaf(victim.x, g + 1 + Math.random() * 0.8, victim.z, (dx / d) * 4 + (Math.random() - 0.5) * 2, 1 + Math.random() * 2, (dz / d) * 4 + (Math.random() - 0.5) * 2)
+        }
+        for (let i = 0; i < this.air.count(AIR.hit.dust); i++) {
+          this.air.dust(victim.x + (Math.random() - 0.5) * 0.6, victim.z + (Math.random() - 0.5) * 0.6, (dx / d) * 3, (dz / d) * 3, 0.8)
+        }
+        this.air.ripple(victim.x, g + 1.1, victim.z, 'blast', 0.5)
       }
     }
     if (blocked) {
@@ -5041,11 +5191,14 @@ export class Game {
       const mat = this.slash.material as THREE.MeshBasicMaterial
       // Earth (6.3): a pale dusty streak, not a bright green one; the dust and rock do the talking
       const earthy = player.faction === 'earth'
+      // Air (6.4): fainter still; the moved air shows the cut, not a painted arc
+      const airy = player.faction === 'air'
       mat.color.setHex(earthy ? 0xd9cbb0 : ELEMENTS[player.faction].accent)
-      mat.opacity = (earthy ? 0.45 : 0.9) * (1 - slashAge / 0.26)
+      mat.opacity = (earthy ? 0.45 : airy ? 0.35 : 0.9) * (1 - slashAge / 0.26)
     } else this.slash.visible = false
     this.updateFireBlade(player, animDt)
     this.updateWaterBlade(player, animDt)
+    this.updateAirBlade(player)
 
     for (const id of ORDER) {
       const nodes = this.coreNodes(id)
@@ -5507,6 +5660,17 @@ export class Game {
           }
         },
         /** Water effects made and live (MASTER_PLAN 6.2), plus how soaked / frosted the nearest foe is. */
+        airInfo() {
+          const p = self.player()
+          return {
+            ...self.air.made,
+            ...self.air.info(),
+            ripplesNow: self.air.ripples().length,
+            gusting: self.fighters.filter((f) => f.alive && f.gustT > 0).length,
+            lifted: self.fighters.filter((f) => f.alive && f.role !== 'player' && f.mv.y > 0.3).length,
+            combo: p ? { step: p.combo.step, t: p.combo.t } : null,
+          }
+        },
         earthInfo() {
           const p = self.player()
           return {

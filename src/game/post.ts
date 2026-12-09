@@ -14,7 +14,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
-import { HEAT, HeatHazeShader } from './surfaces.ts'
+import { HEAT, HeatHazeShader, RIP_SLOTS } from './surfaces.ts'
 import type { ConcreteTier } from './perf.ts'
 import { SunShaftShader } from './atmosphere.ts'
 
@@ -107,6 +107,7 @@ export class PostFX {
   // sun shafts: one pass per pipeline, all fed the same sun position
   private shafts: ShaderPass[] = []
   private hazes: ShaderPass[] = []
+  private readonly ripRight = new THREE.Vector3()
   private heatP = new THREE.Vector3()
   private sunNdc = new THREE.Vector3()
   private w = 1
@@ -214,6 +215,31 @@ export class PostFX {
         if (Math.abs(bx) - hw * 2 > 1 || by > 1.2 || top.y < -1.2) continue
         ;(s.uniforms.uHeat.value as THREE.Vector4[])[i].set(bx * 0.5 + 0.5, by * 0.5 + 0.5, top.y * 0.5 + 0.5, hw)
         on[i] = 1 - Math.max(0, (dist - HEAT.far * 0.6) / (HEAT.far * 0.4))
+      }
+    }
+  }
+
+  /** Air ripples (MASTER_PLAN 6.4): rings in the world (middle, radius in m, strength 0..1) bend the picture. */
+  setRipples(list: readonly { x: number; y: number; z: number; r: number; k: number }[]): void {
+    if (!this.composer) return
+    const cam = this.camera
+    const right = this.ripRight.setFromMatrixColumn(cam.matrixWorld, 0)
+    for (const s of this.hazes) {
+      const rip = s.uniforms.uRip.value as THREE.Vector4[]
+      s.uniforms.uAspect.value = this.w / Math.max(1, this.h)
+      for (let i = 0; i < RIP_SLOTS; i++) {
+        const h = list[i]
+        rip[i].set(0, 0, 0, 0)
+        if (!h) continue
+        const c = this.heatP.set(h.x, h.y, h.z).project(cam)
+        if (c.z > 1 || c.z < -1) continue
+        const cx = c.x
+        const cy = c.y
+        const side = this.heatP.set(h.x, h.y, h.z).addScaledVector(right, h.r).project(cam)
+        // radius in screen heights (the shader measures in those)
+        const r = Math.abs(side.x - cx) * 0.5 * (this.w / Math.max(1, this.h))
+        if (r < 0.004 || r > 1.5) continue
+        rip[i].set(cx * 0.5 + 0.5, cy * 0.5 + 0.5, r, h.k)
       }
     }
   }

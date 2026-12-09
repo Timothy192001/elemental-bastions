@@ -45,7 +45,7 @@ Desktop
   - Fire: fireball / forward: a fan of three / back: ring of flame / in the air: meteor
   - Water: water blast / forward: piercing jet / back: tidal wave / in the air: ice spear
   - Earth: rips a rock from the ground and throws it / forward: rolling boulder / back: stone wall / in the air: rock drop
-  - Air: air blast / forward: wind blade / back: escape gust / in the air: air slam
+  - Air: air blast / forward: wind blade / back: escape gust / in the air: air slam (air is nearly invisible: watch the air bend round it, the grass flatten and the dust and leaves fly)
   Soldiers on every side bend too, weaker and less often.
 - Hold K to block (most of a hit from the front is soaked; you move slower). Press K just before a hit lands to parry: no damage, the attacker staggers, and your next strike comes sooner
 - C to dodge: a roll on the ground (you cannot be hit early in it), a short dash in the air. With no direction held you roll backwards.

@@ -7,6 +7,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { BASE_POS, FIELD_LIMIT, LAYOUTS, ORDER } from './elements.ts'
 import { HAZARDS, LAGOON, RIDGES, TERRAIN, heightAt, slopeAt, surfaceAt, valueNoise } from './terrain.ts'
 import { PLANT_SHARE, STORM, WIND_GLSL } from './wind.ts'
+import { AIR } from './air-fx.ts'
 import { WET } from './weather.ts'
 import type { ConcreteTier } from './perf.ts'
 
@@ -330,10 +331,14 @@ export interface Nature {
   setDetail(tier: ConcreteTier): void
   /** Flatten the grass around a point (a landing): blades lean away from it and spring back. */
   press(x: number, z: number, strength: number): void
+  /** Flatten the grass in a ring rolling outward from a point (an air slam or gust, MASTER_PLAN 6.4). */
+  wave(x: number, z: number, strength: number): void
 }
 
 // Grass pushes (MASTER_PLAN 2.4, 2.7): the last few landings and the glider wake, each x, z, start time, strength.
 const PUSHES = 8
+// Rolling grass waves (MASTER_PLAN 6.4, AIR.wave in air-fx.ts): x, z, start time, strength.
+const WAVES = 2
 
 export function buildNature(scene: THREE.Scene): Nature {
   const rand = mulberry32(90210)
@@ -342,6 +347,8 @@ export function buildNature(scene: THREE.Scene): Nature {
   const treadU = { value: new THREE.Vector4(0, 0, 1.3, 0) }
   const pushes = { value: Array.from({ length: PUSHES }, () => new THREE.Vector4(0, 0, -100, 0)) }
   let pushNext = 0
+  const waves = { value: Array.from({ length: WAVES }, () => new THREE.Vector4(0, 0, -100, 0)) }
+  let waveNext = 0
   const reach = FIELD_LIMIT + 22
 
   // ---- trees: one instanced trunk mesh and one instanced canopy mesh for every tree ----
@@ -523,9 +530,10 @@ export function buildNature(scene: THREE.Scene): Nature {
     shader.uniforms.uWind = wind
     shader.uniforms.uStorm = STORM
     shader.uniforms.uPush = pushes
+    shader.uniforms.uWave = waves
     shader.uniforms.uTread = treadU
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nuniform float uWind;\nuniform vec4 uPush[${PUSHES}];\nuniform vec4 uTread;\nvarying float vGust;\n${WIND_GLSL}`)
+      .replace('#include <common>', `#include <common>\nuniform float uWind;\nuniform vec4 uPush[${PUSHES}];\nuniform vec4 uWave[${WAVES}];\nuniform vec4 uTread;\nvarying float vGust;\n${WIND_GLSL}`)
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
@@ -552,6 +560,20 @@ export function buildNature(scene: THREE.Scene): Nature {
           float r = length(d);
           float k = p.w * smoothstep(1.9, 0.3, r) * step(0.0, age) * exp(-age * 2.2) * (1.0 + 0.25 * sin(age * 14.0) * exp(-age * 3.0));
           lean += (r > 0.001 ? d / r : vec2(0.0)) * k;
+        }
+        // rolling waves (air): a ring runs out at AIR.wave.speed; blades just inside it lie flat away
+        // from the middle, then spring back up as it passes (the same shape as waveLean in air-fx.ts)
+        for (int i = 0; i < ${WAVES}; i++) {
+          vec4 w = uWave[i];
+          float age = uWind - w.z;
+          if (age < 0.0 || age >= ${AIR.wave.life.toFixed(2)}) continue;
+          vec2 d = gw.xz - w.xy;
+          float r = length(d);
+          float behind = ${AIR.wave.speed.toFixed(2)} * age - r;
+          const float band = ${AIR.wave.band.toFixed(2)};
+          if (behind < -band * 0.35 || behind > band * 2.5) continue;
+          float k = clamp((behind + band * 0.35) / (band * 0.5), 0.0, 1.0) * exp(-max(0.0, behind) / band) * (1.0 - age / ${AIR.wave.life.toFixed(2)});
+          lean += (r > 0.001 ? d / r : vec2(0.0)) * k * w.w * 1.3;
         }
         float ll = length(lean);
         float lk = min(1.2, ll);
@@ -853,6 +875,10 @@ export function buildNature(scene: THREE.Scene): Nature {
     press(x: number, z: number, strength: number) {
       pushes.value[pushNext].set(x, z, wind.value, Math.max(0, Math.min(1, strength)))
       pushNext = (pushNext + 1) % PUSHES
+    },
+    wave(x: number, z: number, strength: number) {
+      waves.value[waveNext].set(x, z, wind.value, Math.max(0, Math.min(1, strength)))
+      waveNext = (waveNext + 1) % WAVES
     },
   }
 }

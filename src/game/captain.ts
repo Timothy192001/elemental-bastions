@@ -179,6 +179,9 @@ export interface CaptainState {
   flying: FlightKind | ''
   // Metres to the nearest enemy (Infinity = none near): keeps the idle guard up (MASTER_PLAN 2.3).
   foeDist: number
+  // An air hit's gust (m/s, world) blowing the hair and hanging armour (MASTER_PLAN 6.4); 0 = none.
+  gustX: number
+  gustZ: number
 }
 
 export function makeCaptainState(): CaptainState {
@@ -215,6 +218,8 @@ export function makeCaptainState(): CaptainState {
     flying: '',
     lookYaw: 0,
     foeDist: Infinity,
+    gustX: 0,
+    gustZ: 0,
     groundAt: null,
     baseY: 0,
   }
@@ -888,13 +893,16 @@ export class CaptainAnimator {
   // rush of a climb or a fall. Zero on the ground, so the springs hang as before.
   private airflow(s: CaptainState): void {
     if (this.flyW < 0.01) {
-      this.air.set(0, 0, 0)
+      // on the ground only an air hit's gust moves the air (MASTER_PLAN 6.4)
+      this.air.set(s.gustX, 0, s.gustZ)
       return
     }
     const p = this.root.parent ?? this.root
     const e = p.matrixWorld.elements
     const fl = Math.hypot(e[8], e[10]) || 1
     this.air.set((-e[8] / fl) * s.speed, -s.vy, (-e[10] / fl) * s.speed).multiplyScalar(this.flyW)
+    this.air.x += s.gustX
+    this.air.z += s.gustZ
   }
 
   // Arms swing wider and faster at a sprint: each arm bone is pushed further from its average swing.

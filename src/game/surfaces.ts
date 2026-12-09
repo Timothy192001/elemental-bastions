@@ -350,6 +350,7 @@ function iceMaterial(noise: THREE.Texture, centre: THREE.Vector2, r: number, see
 // `pools` lava pools plus `fires` moving heat sources (fireballs, flame rings: MASTER_PLAN 6.1).
 export const HEAT = { pools: 3, fires: 3, height: 3.2, far: 70 }
 const HEAT_SLOTS = HEAT.pools + HEAT.fires
+export const RIP_SLOTS = 4
 
 /** Screen-space shimmer above the lava pools: wobbles the picture in a column over each pool. */
 export const HeatHazeShader = {
@@ -359,6 +360,9 @@ export const HeatHazeShader = {
     // per pool: screen x, ground y, top y (0..1), half width
     uHeat: { value: Array.from({ length: HEAT_SLOTS }, () => new THREE.Vector4()) },
     uOn: { value: Array.from({ length: HEAT_SLOTS }, () => 0) },
+    // air ripples (MASTER_PLAN 6.4): screen x, y (0..1), radius (in screen heights), strength
+    uRip: { value: Array.from({ length: RIP_SLOTS }, () => new THREE.Vector4()) },
+    uAspect: { value: 1 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -371,6 +375,8 @@ export const HeatHazeShader = {
     uniform float uTime;
     uniform vec4 uHeat[${HEAT_SLOTS}];
     uniform float uOn[${HEAT_SLOTS}];
+    uniform vec4 uRip[${RIP_SLOTS}];
+    uniform float uAspect;
     varying vec2 vUv;
     void main() {
       vec2 off = vec2(0.0);
@@ -386,6 +392,18 @@ export const HeatHazeShader = {
         float k = 1.0 / span;
         off.x += sin(vUv.y * 38.0 * k - uTime * 7.0 + vUv.x * 60.0) * 0.004 * w * h.w * 6.0;
         off.y += sin(vUv.x * 30.0 / h.w + uTime * 5.3) * 0.0025 * w * span;
+      }
+      // air ripples: the picture bends in a band round each growing ring, like air pushed outward
+      for (int i = 0; i < ${RIP_SLOTS}; i++) {
+        vec4 r = uRip[i];
+        if (r.w <= 0.0) continue;
+        vec2 d = (vUv - r.xy) * vec2(uAspect, 1.0);
+        float l = length(d);
+        float w = max(r.z * 0.4, 0.006);
+        float x = (l - r.z) / w;
+        if (abs(x) > 2.5) continue;
+        vec2 dir = l > 1e-4 ? d / l : vec2(0.0);
+        off += dir * vec2(1.0 / uAspect, 1.0) * exp(-x * x) * sin(x * 2.4 + 1.0) * r.w * 0.012;
       }
       gl_FragColor = texture2D(tDiffuse, vUv + off);
     }`,

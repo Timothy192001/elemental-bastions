@@ -31,6 +31,8 @@ const MODE_GLINT = 17
 // grit: a small dark chip that falls and bounces (normal-blend bus, so it reads as solid).
 const MODE_DUST = 18
 const MODE_GRIT = 19
+// Air (MASTER_PLAN 6.4): a leaf that flutters down, swaying (normal-blend bus).
+const MODE_LEAF = 20
 
 const _flame: [number, number, number] = [0, 0, 0]
 
@@ -681,11 +683,19 @@ export class FxBus {
   }
 
   /** A small chip of rock or dirt that falls and bounces on `floor`. */
-  grit(x: number, y: number, z: number, vx: number, vy: number, vz: number, floor: number): void {
+  grit(x: number, y: number, z: number, vx: number, vy: number, vz: number, floor: number, hex?: number): void {
     this.groundY = 0
     this.nextFloor = floor
-    const c = [0x4a3e32, 0x6b5a48, 0x7d6d5a][Math.floor(Math.random() * 3)]
+    const c = hex ?? [0x4a3e32, 0x6b5a48, 0x7d6d5a][Math.floor(Math.random() * 3)]
     this.spawnOne(MODE_GRIT, x, y, z, vx, vy, vz, 0.9 + Math.random() * 0.7, 3 + Math.random() * 3, c, Math.random() * 6.28)
+    this.nextFloor = null
+  }
+
+  /** A leaf blown by the wind: carried along, then fluttering down, swaying, and lying on `floor`. */
+  leafFall(x: number, y: number, z: number, vx: number, vy: number, vz: number, floor: number, hex: number): void {
+    this.groundY = 0
+    this.nextFloor = floor
+    this.spawnOne(MODE_LEAF, x, y, z, vx, vy, vz, 1.6 + Math.random() * 1.2, 4.5 + Math.random() * 3, hex, Math.random() * 6.28)
     this.nextFloor = null
   }
 
@@ -938,6 +948,24 @@ export class FxBus {
         }
         this.sizes[i] = baseSz * (0.55 + ageNorm * 1.5)
         this.alphas[i] = Math.min(1, ageNorm * 8) * (1 - ageNorm) * (1 - ageNorm * 0.4) * 0.85
+      } else if (m === MODE_LEAF) {
+        // the air slows it; it falls slowly, swaying side to side and flickering as it turns
+        const drag = Math.exp(-2.2 * step)
+        this.vx[i] *= drag
+        this.vz[i] *= drag
+        this.vy[i] = Math.max(-1.1, this.vy[i] * Math.exp(-1.5 * step) - 4 * step)
+        this.phase[i] += step * 7
+        px += (this.vx[i] + Math.cos(this.phase[i]) * 0.7) * step
+        py += this.vy[i] * step
+        pz += (this.vz[i] + Math.sin(this.phase[i] * 1.3) * 0.7) * step
+        if (py < this.floor[i] + 0.04) {
+          py = this.floor[i] + 0.04
+          this.vx[i] = 0
+          this.vz[i] = 0
+          this.vy[i] = 0
+        }
+        this.sizes[i] = baseSz * (0.55 + 0.45 * Math.abs(Math.cos(this.phase[i])))
+        this.alphas[i] = fade
       } else if (m === MODE_GRIT) {
         this.vy[i] -= 15 * step
         px += this.vx[i] * step
