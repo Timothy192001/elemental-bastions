@@ -17,7 +17,11 @@ node sky.cjs before gold high
   - `WEATHER=rain` switches the weather.
   - `RIPS="$(cat spots/rips.json)"` starts lagoon ripples before a spot's picture.
 - `wind.cjs <label> [timeOfDay] [quality] [spotJSON]`: four frames 0.5 s apart, for moving things.
-- `game.cjs <label>`: smoke test plus a busy-fight timing (`simMsPer10s`; normal spread is about
+- `fire.cjs <label> [moves]`: MASTER_PLAN 6.1 pictures of the Fire combo, each Fire bend and hits
+  (`combo,fireball,fan,ring,meteor,hit,impact`). It steps the game with `advanceSim` and freezes the clock in
+  rendered frames (`freezeSim(true)`), so each picture is at an exact moment. `PORT=47400` points it at a
+  second server (for example `npx vite preview` of a build of the old code, for before pictures).
+- `game.cjs <label>` (`PORT` as above): smoke test plus a busy-fight timing (`simMsPer10s`; normal spread is about
   120-170, so run twice if one run looks high) and an error list.
 
 Spot files: `basespots.json` (each base from the gate side and from behind), `surfspots.json` (lagoon,

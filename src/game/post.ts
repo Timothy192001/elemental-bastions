@@ -191,14 +191,14 @@ export class PostFX {
   }
 
   /** The lava pools (world middle and radius): a column of shimmer above each one near the camera. */
-  setHeat(pools: { x: number; y: number; z: number; r: number }[], time: number): void {
+  setHeat(pools: { x: number; y: number; z: number; r: number }[], time: number, fires: readonly { x: number; y: number; z: number; r: number; h: number }[] = []): void {
     if (!this.composer) return
     const cam = this.camera
     for (const s of this.hazes) {
       s.uniforms.uTime.value = time
-      for (let i = 0; i < HEAT.pools; i++) {
+      for (let i = 0; i < HEAT.pools + HEAT.fires; i++) {
         const on = s.uniforms.uOn.value as number[]
-        const h = pools[i]
+        const h = i < HEAT.pools ? pools[i] : fires[i - HEAT.pools]
         on[i] = 0
         if (!h) continue
         const dist = cam.position.distanceTo(this.heatP.set(h.x, h.y, h.z))
@@ -207,7 +207,7 @@ export class PostFX {
         if (base.z > 1 || base.z < -1) continue
         const bx = base.x
         const by = base.y
-        const top = this.heatP.set(h.x, h.y + HEAT.height, h.z).project(cam)
+        const top = this.heatP.set(h.x, h.y + ('h' in h ? (h.h as number) : HEAT.height), h.z).project(cam)
         // half width: the pool's radius seen from here, in screen units (0..1)
         const side = this.heatP.set(h.x, h.y, h.z).addScaledVector(new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0), h.r).project(cam)
         const hw = Math.abs(side.x - bx) * 0.5

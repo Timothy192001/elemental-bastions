@@ -1,8 +1,9 @@
 import * as THREE from 'three'
 import { heightAt } from './terrain.ts'
 import type { ElementId } from './elements.ts'
+import { flameColor } from './fire-fx.ts'
 
-const POOL_SIZE = 640
+const DEFAULT_POOL = 640
 const DEFAULT_SIZE = 28
 
 const MODE_OFF = 0
@@ -15,6 +16,21 @@ const MODE_WATER_UP = 6
 const MODE_WATER_DOWN = 7
 const MODE_HIT_SPARK = 8
 const MODE_CRYSTAL_CHIP = 9
+// MASTER_PLAN 6.1 (fire): a rising flame that goes white-yellow -> orange -> dark red; a bright spark
+// that falls and bounces; an ember that falls with gravity and drifts; grey smoke (on a normal-blend bus).
+const MODE_FLAME = 10
+const MODE_SPARK = 11
+const MODE_EMBER_FALL = 12
+const MODE_SMOKE = 13
+
+const _flame: [number, number, number] = [0, 0, 0]
+
+export interface FxOptions {
+  /** Particles in the pool (oldest reused first). */
+  size?: number
+  /** 'add' glows (fire, sparks, spray); 'normal' covers (smoke, dust that should darken). */
+  blend?: 'add' | 'normal'
+}
 
 function createSoftSpriteTexture(): THREE.CanvasTexture {
   const size = 32
@@ -74,8 +90,13 @@ export class FxBus {
   private readonly scratchColor = new THREE.Color()
   private readonly sizeScratch = new THREE.Vector2()
   private cursor = 0
+  private readonly n: number
+  /** Live particles after the last update (budget checks). */
+  live = 0
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Scene, opts: FxOptions = {}) {
+    const POOL_SIZE = opts.size ?? DEFAULT_POOL
+    this.n = POOL_SIZE
     this.positions = new Float32Array(POOL_SIZE * 3)
     this.colors = new Float32Array(POOL_SIZE * 3)
     this.sizes = new Float32Array(POOL_SIZE)
@@ -159,12 +180,14 @@ export class FxBus {
       transparent: true,
       depthWrite: false,
       depthTest: true,
-      blending: THREE.AdditiveBlending,
+      // the shader writes colour already multiplied by alpha
+      blending: opts.blend === 'normal' ? THREE.NormalBlending : THREE.AdditiveBlending,
+      premultipliedAlpha: opts.blend === 'normal',
     })
 
     this.points = new THREE.Points(geometry, this.material)
     this.points.frustumCulled = false
-    this.points.renderOrder = 4
+    this.points.renderOrder = opts.blend === 'normal' ? 3 : 4
     scene.add(this.points)
   }
 
@@ -178,7 +201,7 @@ export class FxBus {
 
   private allocIndex(): number {
     const idx = this.cursor
-    this.cursor = (this.cursor + 1) % POOL_SIZE
+    this.cursor = (this.cursor + 1) % this.n
     return idx
   }
 
@@ -582,12 +605,47 @@ export class FxBus {
     }
   }
 
+  // ---- Fire (MASTER_PLAN 6.1). World positions; `floor` is the ground height where it lands. ----
+
+  /** One tongue of flame: starts white-yellow, burns orange, ends dark red. `start` (0..1) begins it
+   *  further down the colour ramp (0.3 = already orange: thin flames away from the hot core). */
+  flame(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, start = 0): void {
+    this.groundY = 0
+    // dirX holds the ramp start for flames (they have no travel direction)
+    this.spawnOne(MODE_FLAME, x, y, z, vx, vy, vz, life, size, 0xfff0c0, Math.random() * 6.28, start, 0)
+  }
+
+  /** A bright spark that falls and bounces on the ground. */
+  spark(x: number, y: number, z: number, vx: number, vy: number, vz: number, floor: number): void {
+    this.groundY = 0
+    this.nextFloor = floor
+    this.spawnOne(MODE_SPARK, x, y, z, vx, vy, vz, 0.35 + Math.random() * 0.35, 4.5 + Math.random() * 3.5, Math.random() < 0.5 ? 0xfff4d0 : 0xffc050)
+    this.nextFloor = null
+  }
+
+  /** An ember that falls with gravity and drifts, glowing out where it lands. */
+  emberFall(x: number, y: number, z: number, vx: number, vy: number, vz: number, floor: number): void {
+    this.groundY = 0
+    this.nextFloor = floor
+    this.spawnOne(MODE_EMBER_FALL, x, y, z, vx, vy, vz, 0.8 + Math.random() * 1.1, 5.5 + Math.random() * 4.5,
+      Math.random() < 0.35 ? 0xffb040 : 0xff5a14, Math.random() * 6.28)
+    this.nextFloor = null
+  }
+
+  /** A puff of smoke (use on a normal-blend bus); `shade` 0 = dark soot, 1 = pale grey. */
+  smoke(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, shade = 0.4): void {
+    this.groundY = 0
+    const g = Math.round(40 + shade * 110)
+    this.spawnOne(MODE_SMOKE, x, y, z, vx, vy, vz, life, size, (g << 16) | (g << 8) | Math.round(g * 0.96))
+  }
+
   update(dt: number): void {
     if (dt <= 0) return
     const step = Math.min(dt, 0.05)
     let anyActive = false
+    let live = 0
 
-    for (let i = 0; i < POOL_SIZE; i++) {
+    for (let i = 0; i < this.n; i++) {
       const m = this.mode[i]
       if (m === MODE_OFF) continue
       anyActive = true
@@ -605,6 +663,7 @@ export class FxBus {
         continue
       }
 
+      live++
       const maxL = this.maxLife[i]
       const ageNorm = 1 - rem / maxL
       const fade = Math.min(1, rem / (maxL * 0.35))
@@ -708,12 +767,70 @@ export class FxBus {
         this.phase[i] += step * 22
         this.sizes[i] = baseSz * (0.7 + 0.3 * Math.abs(Math.sin(this.phase[i])))
         this.alphas[i] = fade * 0.92
+      } else if (m === MODE_FLAME) {
+        // rises and slows, licking side to side; colour runs down the flame ramp (fire-fx.ts)
+        this.phase[i] += step * 11
+        this.vx[i] *= 0.9
+        this.vz[i] *= 0.9
+        this.vy[i] = this.vy[i] * 0.95 + 0.9 * step
+        px += (this.vx[i] + Math.cos(this.phase[i]) * 0.5) * step
+        py += this.vy[i] * step
+        pz += (this.vz[i] + Math.sin(this.phase[i] * 1.3) * 0.5) * step
+        const c0 = this.dirX[i]
+        flameColor(c0 + ageNorm * (0.85 - c0), _flame)
+        this.colors[i3] = _flame[0]
+        this.colors[i3 + 1] = _flame[1]
+        this.colors[i3 + 2] = _flame[2]
+        const grow = ageNorm < 0.2 ? 0.55 + ageNorm * 2.25 : 1 - (ageNorm - 0.2) * 0.55
+        this.sizes[i] = baseSz * grow
+        this.alphas[i] = (1 - ageNorm * ageNorm) * 0.95
+      } else if (m === MODE_SPARK) {
+        this.vy[i] -= 9.8 * step
+        px += this.vx[i] * step
+        py += this.vy[i] * step
+        pz += this.vz[i] * step
+        if (py < this.floor[i] + 0.03 && this.vy[i] < 0) {
+          py = this.floor[i] + 0.03
+          this.vy[i] = -this.vy[i] * 0.4
+          this.vx[i] *= 0.55
+          this.vz[i] *= 0.55
+        }
+        this.sizes[i] = baseSz * (1 - ageNorm * 0.6)
+        this.alphas[i] = fade
+      } else if (m === MODE_EMBER_FALL) {
+        // light: falls slowly, drifts on the air, glows out where it lands
+        this.phase[i] += step * 6
+        this.vy[i] = Math.max(-2.6, this.vy[i] - 3.2 * step)
+        this.vx[i] *= 0.985
+        this.vz[i] *= 0.985
+        px += (this.vx[i] + Math.cos(this.phase[i]) * 0.6) * step
+        py += this.vy[i] * step
+        pz += (this.vz[i] + Math.sin(this.phase[i]) * 0.6) * step
+        if (py < this.floor[i] + 0.04) {
+          py = this.floor[i] + 0.04
+          this.vx[i] = 0
+          this.vy[i] = 0
+          this.vz[i] = 0
+        }
+        this.sizes[i] = baseSz * (0.8 + 0.2 * Math.sin(this.phase[i] * 3))
+        this.alphas[i] = fade * (0.75 + 0.25 * Math.sin(this.phase[i] * 5))
+      } else if (m === MODE_SMOKE) {
+        // rolls up and spreads, thinning out
+        this.vx[i] *= 0.96
+        this.vz[i] *= 0.96
+        this.vy[i] = this.vy[i] * 0.97 + 0.25 * step
+        px += this.vx[i] * step
+        py += this.vy[i] * step
+        pz += this.vz[i] * step
+        this.sizes[i] = baseSz * (0.6 + ageNorm * 1.6)
+        this.alphas[i] = Math.min(1, ageNorm * 6) * (1 - ageNorm) * 0.5
       }
 
       this.positions[i3] = px
       this.positions[i3 + 1] = py
       this.positions[i3 + 2] = pz
     }
+    this.live = live
 
     if (anyActive) {
       this.posAttr.needsUpdate = true
