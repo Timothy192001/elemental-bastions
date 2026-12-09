@@ -97,6 +97,12 @@ export const ASH = {
   count: { low: 120, medium: 240, high: 380 },
 }
 
+/** The ash follows the Fire city on a map switch (maps.ts `useMap`). */
+export function applyMapAsh(): void {
+  ASH.x = LAYOUTS.fire.x
+  ASH.z = LAYOUTS.fire.z
+}
+
 /** How thick the ash is at (x, z): 1 at the Fire base, fading to 0 by `ASH.reach`. */
 export function ashDensity(x: number, z: number): number {
   const d = Math.hypot(x - ASH.x, z - ASH.z)

@@ -18,8 +18,14 @@ export interface AmbPlace {
 }
 
 // landmarks are placed relative to the base centre
-const FALLS_AT = landmarks('water', LAYOUTS.water.yaw)[0]
-const FALLS = { x: BASE_POS.water.x + FALLS_AT.x, z: BASE_POS.water.z + FALLS_AT.z }
+// (worked out again on a map switch: maps.ts calls applyMapAmbience)
+const FALLS = { x: 0, z: 0 }
+export function applyMapAmbience(): void {
+  const at = landmarks('water', LAYOUTS.water.yaw)[0]
+  FALLS.x = BASE_POS.water.x + at.x
+  FALLS.z = BASE_POS.water.z + at.z
+}
+applyMapAmbience()
 
 export const AMB = {
   // birds by time of day (dawn chorus, quieter at dusk), cicadas the other way round
@@ -56,7 +62,7 @@ function dist(x: number, z: number, p: { x: number; z: number }): number {
 export function ambienceAt(p: AmbPlace): Record<AmbLayer, number> {
   const { x, z } = p
   const lagoonEdge = Math.max(0, dist(x, z, LAGOON) - LAGOON.r)
-  const water = near(lagoonEdge, AMB.lagoon.near, AMB.lagoon.far)
+  const water = LAGOON.r > 0 ? near(lagoonEdge, AMB.lagoon.near, AMB.lagoon.far) : 0
   const falls = near(dist(x, z, FALLS), AMB.falls.near, AMB.falls.far)
   let lava = near(dist(x, z, BASE_POS.fire), AMB.forge.near, AMB.forge.far) * 0.7
   for (const h of HAZARDS) {

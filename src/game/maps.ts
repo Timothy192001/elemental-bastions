@@ -1,0 +1,88 @@
+// Map switching (MASTER_PLAN 8.7). The maps themselves are plain data in map-defs.ts; `useMap(id)` points
+// the pure rules at one of them: map size, city spots and layouts, roads (elements.ts), ground, ridges,
+// pools and the moat (terrain.ts), Conquest posts (conquest.ts), the waterfall's sound (ambience.ts) and
+// the ash round the Fire city (weather.ts). Pure: no three.js. The game then rebuilds the drawn world
+// (game.ts `loadMap`). Every module keeps its arrays and objects; only their contents change.
+import { applyMapAmbience } from './ambience.ts'
+import { applyMapPosts } from './conquest.ts'
+import { applyMapLayout } from './elements.ts'
+import { BASTIONS, MAP_DEFS, type MapDef } from './map-defs.ts'
+import { applyMapTerrain } from './terrain.ts'
+import { applyMapAsh } from './weather.ts'
+
+export { normalizeMap } from './map-defs.ts'
+
+export type { MapDef } from './map-defs.ts'
+
+/** The first map; the game starts on it. */
+export const DEFAULT_MAP = BASTIONS.id
+
+let current: MapDef = BASTIONS
+
+/** The maps the match setup offers, in order. */
+export function mapList(): readonly MapDef[] {
+  return MAP_DEFS
+}
+
+/** A map by id, or the first map for an unknown id (an old saved setup, a removed map). */
+export function getMap(id: unknown): MapDef {
+  return MAP_DEFS.find((m) => m.id === id) ?? BASTIONS
+}
+
+/** The map being played. */
+export function currentMap(): MapDef {
+  return current
+}
+
+/** Add a map at run time (the test hook, and maps built from data later). Replaces one with the same id. */
+export function registerMap(def: MapDef): void {
+  const problem = mapProblem(def)
+  if (problem) throw new Error(`map ${def.id}: ${problem}`)
+  const i = MAP_DEFS.findIndex((m) => m.id === def.id)
+  if (i >= 0) MAP_DEFS[i] = def
+  else MAP_DEFS.push(def)
+}
+
+/**
+ * Switch every rule to a map. Returns true if the map changed (the game then rebuilds the world).
+ * The order matters: the layout first (city spots), then the ground and the rest that read it.
+ */
+export function useMap(id: string): boolean {
+  const def = getMap(id)
+  if (def === current) return false
+  current = def
+  applyMapLayout(def)
+  applyMapTerrain(def)
+  applyMapPosts(def.centrePost)
+  applyMapAmbience()
+  applyMapAsh()
+  return true
+}
+
+/** What is wrong with a map's numbers, or null. The checks a new map has to pass (also in maps.test.ts). */
+export function mapProblem(def: MapDef): string | null {
+  if (!def.id || !def.name) return 'needs an id and a name'
+  if (def.fieldLimit >= def.worldHalf - 10) return 'the field must end at least 10 m inside the ground'
+  const ids = ['earth', 'fire', 'air', 'water'] as const
+  const wall = 44 + 4 // city wall radius plus its footing (base-plan.ts CITY.wallR)
+  for (const id of ids) {
+    const b = def.bases[id]
+    if (!b) return `no spot for the ${id} city`
+    if (Math.abs(b.x) + wall > def.fieldLimit || Math.abs(b.z) + wall > def.fieldLimit) return `the ${id} city sticks out of the field`
+    if (Math.hypot(b.x, b.z) < 20) return `the ${id} city faces nowhere (it stands in the centre)`
+    for (const other of ids) {
+      if (other === id) continue
+      const o = def.bases[other]
+      if (o && Math.hypot(b.x - o.x, b.z - o.z) < wall * 2 + 10) return `the ${id} and ${other} cities overlap`
+    }
+  }
+  if (def.terrain.plateauRadius < wall + 4) return 'the city plateaus are too small for the walls'
+  if (def.lagoon && (def.lagoon.dry < wall - 2 || def.lagoon.r <= def.lagoon.dry)) return 'the moat must lie outside the Water city wall'
+  for (const h of def.hazards) {
+    for (const id of ids) {
+      const b = def.bases[id]
+      if (Math.hypot(h.x - b.x, h.z - b.z) < wall + h.r + 2) return `a ${h.kind} pool is inside the ${id} city`
+    }
+  }
+  return null
+}

@@ -21,17 +21,25 @@ export interface ConquestPost extends PostDef {
   home: ElementId | null
 }
 
-export const CONQUEST_POSTS: ConquestPost[] = [
-  ...ORDER.map((id) => ({
-    id: `door-${id}`,
-    name: `${ELEMENTS[id].bastion} Gate`,
-    x: BASE_POS[id].x * CONQUEST.doorstep,
-    z: BASE_POS[id].z * CONQUEST.doorstep,
-    radius: CONQUEST.radius,
-    home: id,
-  })),
-  { id: 'centre', name: 'Crossroads Shrine', x: 0, z: 0, radius: CONQUEST.centreRadius, home: null },
-]
+/** The posts for the map being played (the same array all game long; a map switch refills it). */
+export const CONQUEST_POSTS: ConquestPost[] = []
+
+/** Lay the posts out for this map: a gate post in front of each city, and one in the centre. */
+export function applyMapPosts(centreName = 'Crossroads Shrine'): void {
+  CONQUEST_POSTS.length = 0
+  for (const id of ORDER) {
+    CONQUEST_POSTS.push({
+      id: `door-${id}`,
+      name: `${ELEMENTS[id].bastion} Gate`,
+      x: BASE_POS[id].x * CONQUEST.doorstep,
+      z: BASE_POS[id].z * CONQUEST.doorstep,
+      radius: CONQUEST.radius,
+      home: id,
+    })
+  }
+  CONQUEST_POSTS.push({ id: 'centre', name: centreName, x: 0, z: 0, radius: CONQUEST.centreRadius, home: null })
+}
+applyMapPosts()
 
 /** How many teams the match has (team numbers are 0..n-1). */
 export function teamCount(teams: Record<ElementId, number>): number {

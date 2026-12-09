@@ -1,4 +1,5 @@
 import { CITY } from './base-plan.ts'
+import { BASTIONS, type MapDef } from './map-defs.ts'
 export type ElementId = 'earth' | 'fire' | 'air' | 'water'
 
 export interface ElementDef {
@@ -115,19 +116,31 @@ export const RIVAL: Record<ElementId, ElementId> = {
   air: 'earth',
 }
 
-// The map doubled in size in December 2026 (it was 90 / 78 / 52).
-export const WORLD_HALF = 180
-export const FIELD_LIMIT = 156
-export const BASE_DIST = 104
-
 // Plain list of the four ids (terrain.ts uses it; ORDER in this file may be declared later).
 export const ORDER_IDS = ['earth', 'fire', 'air', 'water'] as const
 
+// Map size and city spots come from the map being played (map-defs.ts; switched by maps.ts `useMap`).
+// They are `let` so every module that imports them sees the new map's numbers (ES modules share them).
+/** Half the size of the drawn ground (m). */
+export let WORLD_HALF = BASTIONS.worldHalf
+/** Fighters stay inside this half size (m). */
+export let FIELD_LIMIT = BASTIONS.fieldLimit
+/** Average distance from the centre to a city (m). */
+export let BASE_DIST = baseDist(BASTIONS)
+
+
+/** Where each city's core stands (the same objects all game long; a map switch changes their numbers). */
 export const BASE_POS: Record<ElementId, { x: number; z: number }> = {
-  earth: { x: -BASE_DIST, z: -BASE_DIST },
-  fire: { x: BASE_DIST, z: -BASE_DIST },
-  air: { x: -BASE_DIST, z: BASE_DIST },
-  water: { x: BASE_DIST, z: BASE_DIST },
+  earth: { ...BASTIONS.bases.earth },
+  fire: { ...BASTIONS.bases.fire },
+  air: { ...BASTIONS.bases.air },
+  water: { ...BASTIONS.bases.water },
+}
+
+function baseDist(def: MapDef): number {
+  let s = 0
+  for (const id of ORDER_IDS) s += Math.hypot(def.bases[id].x, def.bases[id].z)
+  return s / ORDER_IDS.length
 }
 
 export interface BaseLayout {
@@ -202,7 +215,58 @@ export function roads(): Segment[] {
   return segs
 }
 
+/**
+ * Which city's land (x, z) is on: the nearest city's index in ORDER_IDS. Ties go to the later city,
+ * which on the square first map is the same as the old split by the signs of x and z.
+ */
+export function landIndex(x: number, z: number): number {
+  let best = 0
+  let bestD = Infinity
+  for (let i = 0; i < ORDER_IDS.length; i++) {
+    const p = BASE_POS[ORDER_IDS[i]]
+    const d = (x - p.x) * (x - p.x) + (z - p.z) * (z - p.z)
+    if (d <= bestD) {
+      bestD = d
+      best = i
+    }
+  }
+  return best
+}
+
+/** (x, z) is in this city's land, at least `margin` m from the edge it shares with each other city. */
+export function inLand(id: ElementId, x: number, z: number, margin: number): boolean {
+  const b = BASE_POS[id]
+  for (const o of ORDER_IDS) {
+    if (o === id) continue
+    const p = BASE_POS[o]
+    const ax = b.x - p.x
+    const az = b.z - p.z
+    const len = Math.hypot(ax, az)
+    // signed distance from the line halfway between the two cities, toward this one
+    if (((x - (b.x + p.x) / 2) * ax + (z - (b.z + p.z) / 2) * az) / len < margin) return false
+  }
+  return true
+}
+
+/** The roads (the same array all game long; a map switch refills it). */
 export const ROAD_LIST = roads()
+
+/**
+ * Switch the size, city spots, layouts and roads to another map (maps.ts `useMap` calls this along
+ * with the other modules' parts). The objects keep their identity, so references held elsewhere stay good.
+ */
+export function applyMapLayout(def: MapDef): void {
+  WORLD_HALF = def.worldHalf
+  FIELD_LIMIT = def.fieldLimit
+  BASE_DIST = baseDist(def)
+  for (const id of ORDER_IDS) {
+    BASE_POS[id].x = def.bases[id].x
+    BASE_POS[id].z = def.bases[id].z
+  }
+  for (const id of ORDER_IDS) Object.assign(LAYOUTS[id], layoutOf(id))
+  ROAD_LIST.length = 0
+  ROAD_LIST.push(...roads())
+}
 
 export const ART: Record<ElementId, { name: string; button: string; cooldown: number }> = {
   earth: { name: 'Bulwark', button: 'Wall', cooldown: 8 },

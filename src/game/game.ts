@@ -179,6 +179,7 @@ import {
   strikeFor,
   type Circle,
 } from './sim.ts'
+import { DEFAULT_MAP, currentMap, mapList, registerMap, useMap, type MapDef } from './maps.ts'
 import { buildWorld, createTower, createWall, type CoreNodes, type World } from './world.ts'
 import { CITY, doorBetween, doorOpen, gateSpot, routeTo, type CitySpot } from './base-plan.ts'
 import { createGate } from './cities.ts'
@@ -596,10 +597,10 @@ export class Game {
   private pulses: Pulse[] = []
   private circles: Circle[] = []
   /** the cities on the map, for routing through their gates, and each gate's shut circles (world frame) */
-  private citySpots: CitySpot[] = ORDER.map((id) => ({ x: LAYOUTS[id].x, z: LAYOUTS[id].z, yaw: LAYOUTS[id].yaw }))
-  private gateShut = Object.fromEntries(
-    ORDER.map((id) => [id, gateSpot(LAYOUTS[id].yaw).shut.map((c) => ({ x: LAYOUTS[id].x + c.x, z: LAYOUTS[id].z + c.z, r: c.r }))]),
-  ) as Record<ElementId, Circle[]>
+  private citySpots: CitySpot[] = citySpotsNow()
+  /** worlds built after the first (map switches), for the test hook */
+  private mapsBuilt = 0
+  private gateShut = gateShutNow()
   private phase: Phase = 'menu'
   private element: ElementId = 'earth'
   /** The mode being played (modes.ts). */
@@ -680,6 +681,22 @@ export class Game {
   private hemi!: THREE.HemisphereLight
   private ambient!: THREE.AmbientLight
   /** Weather (3.7): rain, splashes, wet materials, stronger gusts and a grey sky. */
+  /**
+   * Switch to a map (MASTER_PLAN 8.7): point the rules at it (maps.ts `useMap`), take the old drawn world
+   * out and build the new one. Nothing happens when it is the map already standing, so a match on the
+   * same map starts as fast as before. Call before the match's structures and fighters are placed.
+   */
+  private loadMap(id: string): void {
+    if (!useMap(id)) return
+    this.world.dispose()
+    this.world = buildWorld(this.scene)
+    this.world.setPlantDetail(this.perf.tier)
+    this.citySpots = citySpotsNow()
+    this.gateShut = gateShutNow()
+    this.marks.clear()
+    this.mapsBuilt++
+  }
+
   private setWeather(w: Weather): void {
     this.weather = w
     this.wfx.setWeather(w)
@@ -1322,6 +1339,8 @@ export class Game {
     this.element = id
     this.setup = normalizeSetup(setup, id)
     saveMatchSetup(this.setup)
+    // the map (MASTER_PLAN 8.7): rebuilt only when it differs from the one standing
+    this.loadMap(this.setup.map ?? DEFAULT_MAP)
     // army size (step 3): soldiers per bastion from the side's size; the mode's numbers scale with it
     const baseMode = getMode(this.setup.mode)
     this.armyCap = armyCaps(baseMode, this.setup, id)
@@ -6909,6 +6928,14 @@ export class Game {
             particles: self.fx.live + self.smokeFx.live,
           }
         },
+        /** MASTER_PLAN 8.7: the map being played, every map's id, and how many worlds were rebuilt. */
+        mapInfo() {
+          return { map: currentMap().id, maps: mapList().map((m) => m.id), built: self.mapsBuilt, scene: self.scene.children.length, colliders: self.world.colliders.length }
+        },
+        /** Add (or replace) a map from plain data, for trying a new map before it is in map-defs.ts. */
+        addMap(def: MapDef) {
+          registerMap(def)
+        },
         sigInfo() {
           return {
             slot: self.slot,
@@ -7358,6 +7385,18 @@ function loadMatchSetup(): unknown {
   } catch {
     return null
   }
+}
+
+/** The cities on the map being played, for routing through their gates. */
+function citySpotsNow(): CitySpot[] {
+  return ORDER.map((id) => ({ x: LAYOUTS[id].x, z: LAYOUTS[id].z, yaw: LAYOUTS[id].yaw }))
+}
+
+/** Each city gate's shut circles (world frame) on the map being played. */
+function gateShutNow(): Record<ElementId, Circle[]> {
+  return Object.fromEntries(
+    ORDER.map((id) => [id, gateSpot(LAYOUTS[id].yaw).shut.map((c) => ({ x: LAYOUTS[id].x + c.x, z: LAYOUTS[id].z + c.z, r: c.r }))]),
+  ) as Record<ElementId, Circle[]>
 }
 
 function saveMatchSetup(setup: MatchSetup): void {

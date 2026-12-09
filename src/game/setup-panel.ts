@@ -18,6 +18,7 @@ import {
   type TeamSetup,
 } from './modes.ts'
 import { WEATHER_NAMES, WEATHER_ORDER, normalizeWeather } from './weather.ts'
+import { mapList, normalizeMap } from './maps.ts'
 import { CLASSES, CLASS_ORDER, normalizeClass } from './classes.ts'
 import { DIFFICULTY_NAMES, DIFFICULTY_ORDER, normalizeDifficulty } from './bot-skill.ts'
 
@@ -42,6 +43,7 @@ export class SetupPanel {
   private readonly allyWrap: HTMLElement
   private readonly allyRow: HTMLElement
   private readonly weatherRow: HTMLElement
+  private readonly mapRow: HTMLElement
   private readonly skillRow: HTMLElement
   private readonly classRow: HTMLElement
   private readonly blurb: HTMLElement
@@ -55,6 +57,8 @@ export class SetupPanel {
     this.root.setAttribute('aria-label', 'Match setup')
     this.root.innerHTML = `
       <p class="ebq-for"><span class="ebq-mark"></span><span class="ebq-title"></span></p>
+      <p class="ebq-label">Map</p>
+      <div class="ebq-row" role="radiogroup" aria-label="Map" data-row="map"></div>
       <p class="ebq-label">Mode</p>
       <div class="ebq-row" role="radiogroup" aria-label="Mode" data-row="mode"></div>
       <p class="ebq-label">Teams</p>
@@ -89,6 +93,7 @@ export class SetupPanel {
     this.allyWrap = this.root.querySelector('.ebq-ally') as HTMLElement
     this.allyRow = this.root.querySelector('[data-row="ally"]') as HTMLElement
     this.weatherRow = this.root.querySelector('[data-row="weather"]') as HTMLElement
+    this.mapRow = this.root.querySelector('[data-row="map"]') as HTMLElement
     this.skillRow = this.root.querySelector('[data-row="skill"]') as HTMLElement
     this.classRow = this.root.querySelector('[data-row="class"]') as HTMLElement
     this.blurb = this.root.querySelector('.ebq-blurb') as HTMLElement
@@ -157,6 +162,15 @@ export class SetupPanel {
 
   private render(): void {
     const mode = getMode(this.setup.mode)
+    // the map (MASTER_PLAN 8.7): every map in map-defs.ts
+    const map = normalizeMap(this.setup.map)
+    this.mapRow.replaceChildren(
+      ...mapList().map((m) => {
+        const b = this.option(`map:${m.id}`, m.name, null, m.id === map, () => this.pick({ map: m.id }))
+        b.title = m.blurb
+        return b
+      }),
+    )
     this.modeRow.replaceChildren(
       ...MODE_ORDER.map((m) =>
         this.option(`mode:${m}`, MODES[m].name, null, m === this.setup.mode, () => this.pick({ mode: m })),
