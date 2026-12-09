@@ -15,6 +15,7 @@ import {
   type TeamSetup,
 } from './modes.ts'
 import { WEATHER_NAMES, WEATHER_ORDER, normalizeWeather } from './weather.ts'
+import { CLASSES, CLASS_ORDER, normalizeClass } from './classes.ts'
 import { DIFFICULTY_NAMES, DIFFICULTY_ORDER, normalizeDifficulty } from './bot-skill.ts'
 
 /** Modes shown in the picker that are not playable yet. */
@@ -38,6 +39,7 @@ export class SetupPanel {
   private readonly allyRow: HTMLElement
   private readonly weatherRow: HTMLElement
   private readonly skillRow: HTMLElement
+  private readonly classRow: HTMLElement
   private readonly blurb: HTMLElement
   private readonly startBtn: HTMLButtonElement
   private readonly onKey = (e: KeyboardEvent) => this.key(e)
@@ -53,6 +55,8 @@ export class SetupPanel {
       <div class="ebq-row" role="radiogroup" aria-label="Mode" data-row="mode"></div>
       <p class="ebq-label">Teams</p>
       <div class="ebq-row" role="radiogroup" aria-label="Teams" data-row="teams"></div>
+      <p class="ebq-label">Your class</p>
+      <div class="ebq-row ebq-classes" role="radiogroup" aria-label="Your class" data-row="class"></div>
       <div class="ebq-ally">
         <p class="ebq-label">Your ally</p>
         <div class="ebq-row" role="radiogroup" aria-label="Ally" data-row="ally"></div>
@@ -79,6 +83,7 @@ export class SetupPanel {
     this.allyRow = this.root.querySelector('[data-row="ally"]') as HTMLElement
     this.weatherRow = this.root.querySelector('[data-row="weather"]') as HTMLElement
     this.skillRow = this.root.querySelector('[data-row="skill"]') as HTMLElement
+    this.classRow = this.root.querySelector('[data-row="class"]') as HTMLElement
     this.blurb = this.root.querySelector('.ebq-blurb') as HTMLElement
     this.startBtn = this.root.querySelector('.ebq-start') as HTMLButtonElement
     this.startBtn.addEventListener('click', () => this.start())
@@ -186,7 +191,14 @@ export class SetupPanel {
         this.option(`skill:${d}`, DIFFICULTY_NAMES[d], null, d === skill, () => this.pick({ difficulty: d })),
       ),
     )
-    this.blurb.textContent = `${mode.blurb} ${TEAM_SETUPS[this.setup.teams].blurb}`
+    const cls = normalizeClass(this.setup.fighterClass)
+    this.classRow.replaceChildren(
+      ...CLASS_ORDER.map((c) =>
+        this.option(`class:${c}`, CLASSES[c].name, CLASSES[c].role, c === cls, () => this.pick({ fighterClass: c })),
+      ),
+    )
+    const c = CLASSES[cls]
+    this.blurb.textContent = `${c.name}: ${c.blurb} ${c.passive} ${mode.blurb} ${TEAM_SETUPS[this.setup.teams].blurb}`
   }
 
   private option(key: string, label: string, note: string | null, on: boolean, act: () => void): HTMLButtonElement {

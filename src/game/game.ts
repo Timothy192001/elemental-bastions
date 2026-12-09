@@ -87,6 +87,7 @@ import { DEFAULT_TIME, SKIES, sunDirection, type TimeOfDay } from './sky.ts'
 import './atmosphere.ts'
 import { setCinematic } from './cinematic.ts'
 import { LAGOON, heightAt, surfaceAt } from './terrain.ts'
+import { CLASSES, STEADY_REGEN, applyClass, auraDamage, normalizeClass, pickBotClass, type ClassId } from './classes.ts'
 import { SQUAD, formSquads, holdsPost, leaderPace, leaderWaypoint, slotPoint, type Marcher, type SquadSlot } from './squad.ts'
 import { LOB_GRAVITY as LOB_G, STARTER_DAMAGE, TOWERS, leadAim, lobVelocity, makeTower, splashShare, stepTower, windupGlow, type TowerState } from './towers.ts'
 import {
@@ -222,6 +223,11 @@ interface Fighter {
   prevYaw: number
   // Seconds left facing the camera after a bend (the body turns back to running after).
   castFaceT: number
+  /** class (MASTER_PLAN 5.4) and the damage share from an officer's aura (1 = none) */
+  cls: ClassId
+  auraK: number
+  /** last dodge cool-down seen, to scale a new one by the class */
+  dodgeSeen: number
 }
 
 interface BendShot {
@@ -470,6 +476,8 @@ export class Game {
   private squadBy = new Map<number, Fighter>()
   private squadLag = new Map<number, number>()
   private squadsAt = 0
+  private aurasAt = 0
+  private classStats = { inAura: 0 }
   private squadStats = { squads: 0, flanking: 0, inFormation: 0, holding: 0 }
   private attackers: ReadonlyMap<number, readonly Attacker[]> = new Map()
   private attackersAt = -1
@@ -1130,6 +1138,7 @@ export class Game {
     this.squadBy.clear()
     this.squadLag.clear()
     this.squadsAt = 0
+    this.aurasAt = 0
     this.combat.clear()
     this.lastCorePing = -10
     if (!this.minimap || this.minimapFaction !== id) {
@@ -1160,6 +1169,7 @@ export class Game {
     this.camDist = 6.7
     el('btn-art').textContent = ART[id].button
     el('artname').textContent = ART[id].name
+    el('btn-summon').innerHTML = `Summon <b>${this.summonCost()}</b>`
     for (const faction of ORDER) this.seedArmy(faction)
     recordEvent({ type: 'match_start', element: id })
     this.phase = this.reduceMotion ? 'play' : 'intro'
@@ -1322,6 +1332,18 @@ export class Game {
   private spawnFighter(faction: ElementId, role: Role, x: number, z: number, yaw: number): Fighter {
     const def = ELEMENTS[faction]
     const hero = role === 'player'
+    // class (MASTER_PLAN 5.4): the player's from the match setup, bots' from the mix
+    const cls: ClassId = hero ? normalizeClass(this.setup.fighterClass) : pickBotClass(Math.random())
+    const stats = applyClass(
+      {
+        hp: hero ? def.playerHp : def.soldierHp,
+        speed: hero ? def.playerSpeed : def.soldierSpeed,
+        damage: hero ? def.playerDamage : def.soldierDamage,
+        period: hero ? def.attackPeriod : def.soldierPeriod,
+        reach: hero ? STAT.attackReach : STAT.soldierReach,
+      },
+      cls,
+    )
     const fig = makeFigure(faction, hero)
     const radius = hero ? STAT.playerRadius : STAT.soldierRadius
     const spot = resolveCircle(x, z, radius, this.world.colliders)
@@ -1333,13 +1355,13 @@ export class Game {
       x: spot.x,
       z: spot.z,
       yaw,
-      hp: hero ? def.playerHp : def.soldierHp,
-      maxHp: hero ? def.playerHp : def.soldierHp,
+      hp: stats.hp,
+      maxHp: stats.hp,
       radius,
-      speed: hero ? def.playerSpeed : def.soldierSpeed,
-      damage: hero ? def.playerDamage : def.soldierDamage,
-      period: hero ? def.attackPeriod : def.soldierPeriod,
-      reach: hero ? STAT.attackReach : STAT.soldierReach,
+      speed: stats.speed,
+      damage: stats.damage,
+      period: stats.period,
+      reach: stats.reach,
       alive: true,
       figure: fig,
       swing: -1,
@@ -1383,14 +1405,17 @@ export class Game {
       bank: 0,
       prevYaw: yaw,
       castFaceT: 0,
+      cls,
+      auraK: 1,
+      dodgeSeen: 0,
     }
     fig.root.position.set(fighter.x, heightAt(fighter.x, fighter.z), fighter.z)
     fig.root.rotation.y = yaw
     this.scene.add(fig.root)
     // Everyone wears the rigged, motion-captured samurai of their element (the player's is loaded in
     // start() as before). Soldiers stand a touch smaller than captains.
+    fig.root.scale.setScalar((hero ? 1 : 0.94) * CLASSES[cls].scale)
     if (!hero) {
-      fig.root.scale.setScalar(0.94)
       void tryWearGlb(fig, faction)
     }
     this.fighters.push(fighter)
@@ -1434,6 +1459,7 @@ export class Game {
     this.fx.update(dt)
     this.pulseMusic(dt)
     this.refreshSquads()
+    this.refreshAuras()
     this.updateTowers(dt)
     this.updateShots(dt)
     this.updateGhost()
@@ -1603,6 +1629,7 @@ export class Game {
         if (!stunned) this.botMoves(f, act, it, point ?? dest, dt)
         else stopFlight(f.mv)
         stepMove(f.mv, it, dt)
+        this.classDodge(f)
         if (f.mv.flightStarted || f.mv.flying) this.botFlightFx(f, dt)
         let vx = f.mv.vx
         let vz = f.mv.vz
@@ -1681,6 +1708,7 @@ export class Game {
   private stepPlayerMove(f: Fighter, dt: number): void {
     const mv = f.mv
     stepMove(mv, this.moveIntent, dt)
+    this.classDodge(f)
     if (mv.landed && f.slam) {
       // Air slam lands: the hit comes down with you.
       this.areaBend(f, f.x, f.z, f.slam)
@@ -1748,7 +1776,8 @@ export class Game {
   private stepPlayerCombo(f: Fighter, pressed: boolean, dt: number): void {
     const c = f.combo
     const hits = COMBOS[f.faction]
-    stepCombo(c, hits, pressed, dt)
+    // the class sets the sword's tempo (MASTER_PLAN 5.4): Shinobi cut faster, Vanguard slower
+    stepCombo(c, hits, pressed, dt / CLASSES[f.cls].period)
     if (c.started >= 0) {
       const h = hits[c.started]
       // Cut where you are looking, stepping into it.
@@ -2700,6 +2729,38 @@ export class Game {
     return hash01(ORDER.indexOf(faction) + 11, Math.floor(this.matchTime / RAID_WAVE)) < RAID_SHARE
   }
 
+  /** A dodge just started: its cool-down follows the class (Shinobi quicker, Vanguard slower). */
+  private classDodge(f: Fighter): void {
+    if (f.mv.dodgeCd > f.dodgeSeen + 0.01) f.mv.dodgeCd *= CLASSES[f.cls].dodgeCd
+    f.dodgeSeen = f.mv.dodgeCd
+  }
+
+  // Officer auras (MASTER_PLAN 5.4), twice a second: allies near a Taishō hit harder and, out of a fight, heal.
+  private refreshAuras(): void {
+    if (this.matchTime < this.aurasAt) return
+    const step = 0.5
+    this.aurasAt = this.matchTime + step
+    const aura = CLASSES.taisho.aura!
+    const officers = this.fighters.filter((o) => o.alive && o.cls === 'taisho')
+    const dists: number[] = []
+    let inAura = 0
+    for (const f of this.fighters) {
+      if (!f.alive) continue
+      dists.length = 0
+      for (const o of officers) if (o !== f && !this.foe(o.faction, f.faction)) dists.push(Math.hypot(o.x - f.x, o.z - f.z))
+      f.auraK = auraDamage(dists)
+      if (f.auraK === 1) continue
+      inAura++
+      if (f.hp < f.maxHp && this.calmAround(f, 9)) f.hp = Math.min(f.maxHp, f.hp + aura.regen * step)
+    }
+    this.classStats.inAura = inAura
+  }
+
+  private summonCost(): number {
+    const p = this.player()
+    return Math.round(COST.summon * CLASSES[p ? p.cls : normalizeClass(this.setup.fighterClass)].summonCost)
+  }
+
   private setGoal(mind: BotMind, goal: string, x: number, z: number): void {
     mind.goal = goal
     mind.goalX = x
@@ -3189,8 +3250,12 @@ export class Game {
       return
     }
     const blocked = guard === 'blocked'
-    const damage = blocked ? strike.damage * GUARD.blockDamage : strike.damage
-    const knock = blocked ? strike.knock * GUARD.blockKnock : strike.knock
+    // classes (MASTER_PLAN 5.4): an officer's aura on the attacker, heavy blows and heavy armour (not tower shots)
+    const own = attacker && from === null
+    const classDmg = own ? attacker.auraK : 1
+    const classKnock = (own ? CLASSES[attacker.cls].knockDealt : 1) * CLASSES[victim.cls].knockTaken
+    const damage = (blocked ? strike.damage * GUARD.blockDamage : strike.damage) * classDmg
+    const knock = (blocked ? strike.knock * GUARD.blockKnock : strike.knock) * classKnock
     victim.hp -= damage
     victim.hurt = blocked ? 0.05 : 0.14
     if (!blocked) {
@@ -3220,7 +3285,7 @@ export class Game {
     this.fx.hit(victim.x, heightAt(victim.x, victim.z) + 1.2, victim.z, ELEMENTS[attacker?.faction ?? victim.faction].accent)
     if (victim.mv.y < 0.3) this.world.ripple(victim.x, victim.z, RIPPLES.hit)
     if (victim.role === 'player') {
-      this.regenWait = STAT.regenDelay
+      this.regenWait = STAT.regenDelay * (victim.cls === 'samurai' ? STEADY_REGEN : 1)
       if (blocked) this.feel.addTrauma(0.12)
       else {
         this.hurtAmp = 0.8
@@ -3456,13 +3521,14 @@ export class Game {
       this.audio.deny()
       return
     }
-    if (this.ore < COST.summon) {
+    const cost = this.summonCost()
+    if (this.ore < cost) {
       this.hint('Not enough ore to summon.')
       this.hintT = 1.6
       this.audio.deny()
       return
     }
-    this.ore -= COST.summon
+    this.ore -= cost
     const lay = LAYOUTS[this.element]
     this.spawnFighter(this.element, 'march', lay.spawn.x, lay.spawn.z, lay.yaw)
     this.audio.summon()
@@ -4123,7 +4189,8 @@ export class Game {
     el<HTMLElement>('hpfill').style.width = `${hpRatio * 100}%`
     el('hptext').textContent = player ? `${Math.ceil(Math.max(0, player.hp))}` : '0'
     el('ore').textContent = String(Math.floor(this.ore))
-    el('trait').textContent = def.trait
+    const cls = CLASSES[normalizeClass(this.setup.fighterClass)]
+    el('trait').textContent = `${def.trait} ${cls.name}: ${cls.passive}`
     el('artname').textContent = ART[this.element].name
     const artReady = this.artMax <= 0 || this.artCd <= 0
     el<HTMLElement>('artfill').style.width = artReady ? '100%' : `${(1 - this.artCd / this.artMax) * 100}%`
@@ -4283,7 +4350,7 @@ export class Game {
   private pulseMusic(dt: number): void {
     this.coreThreatT = Math.max(0, this.coreThreatT - dt)
     const player = this.player()
-    const maxHp = ELEMENTS[this.element].playerHp
+    const maxHp = player ? player.maxHp : ELEMENTS[this.element].playerHp
     const lowHp = !!player && player.alive && player.hp <= maxHp * 0.35
     let foesNear = 0
     if (player && player.alive) {
@@ -4558,6 +4625,18 @@ export class Game {
             why[k] = (why[k] ?? 0) + 1
           }
           return { ...self.squadStats, holding, towers, shots, marks, members, why }
+        },
+        /** Classes (MASTER_PLAN 5.4): the player's class and numbers, bots per class, fighters in an officer's aura. */
+        classes() {
+          const p = self.player()
+          const bots: Record<string, number> = {}
+          for (const f of self.fighters) if (f.alive && f.role !== 'player') bots[f.cls] = (bots[f.cls] ?? 0) + 1
+          return {
+            player: p ? { cls: p.cls, hp: p.maxHp, speed: p.speed, damage: p.damage, period: p.period, reach: p.reach, auraK: p.auraK } : null,
+            bots,
+            inAura: self.classStats.inAura,
+            summonCost: self.summonCost(),
+          }
         },
         conquest() {
           const p = self.posts
