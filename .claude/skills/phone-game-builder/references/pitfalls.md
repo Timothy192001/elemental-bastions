@@ -66,6 +66,8 @@ Grouped by area. Each line: symptom → cause → fix.
 - Fissure and tornado did nothing to live bots → bots ran at the player, so the spike landed where they had been; a raised guard blocked attacks from below; tornado damage was skipped when far from the camera. → Steer the crack after its target, add an `unblockable` flag for attacks from below / all round, never gate damage on visibility.
 - Bots idle all match → test a full natural match with a player pushing, not just an idle 60 s sim.
 - Same-side checks with faction equality broke 2v2 → one team-aware `foe(a, b)`.
+- Made the bases 4x bigger (walled cities) and the bots walked up to the gate, then back to regroup, forever → every distance tuned for the old size broke: the bot staging / commit distances (`BRAIN.stageDist` / `commitDist`, measured from the core, ended up inside the new wall), the defenders' "intruder near home" radius, Conquest doorstep posts, hazard pools, the lagoon, hard-coded map props and tree rings. → When a base grows, grep for every number measured from the base centre (`BASE_POS`, `LAYOUTS`, `plateauRadius`) and put them outside the wall; add a test that hazards, ridges, posts and props stay clear of the city.
+- Bots and walls: plain steering into a circular wall gets stuck → a pure `routeTo` (base-plan.ts) that walks round the wall to a point in front of the gate, then straight through; a bot whose goal is behind a shut enemy door targets the door (`breach`). Test it by walking a point along the route from 16 angles and asserting it only crosses the wall line inside the gateway.
 
 - Move effects missing in frozen-sim test pictures → they were stepped on the render frame's time (0 while frozen). → Step move effects in the sim, on game time.
 - Back dash spun the body round in the glide → the face-where-you-move rule. → Hold the facing 0.5 s after a dash.
@@ -77,6 +79,8 @@ Grouped by area. Each line: symptom → cause → fix.
 - Flamethrower looked like a short puff → per-step drag 0.9 limits travel to about 2.5 m. → Low-drag jet variant; match visual reach to damage reach.
 - Picture looked like the flame went backwards → camera framing; the player was under the HUD panel. → Film beams from the side.
 - Effects hidden by trees and fog → find open high ground with a terrain height grid, move the foe there.
+- Curved roofs (lathe geometry) looked like empty frames from the street → single-sided; seen from below you see through them. → `side: THREE.DoubleSide` on the roof material.
+- A city full of braziers cost a draw call per flame → one `InstancedMesh` of crossed quads, matrices set per frame.
 
 ## 8. Testing in the cloud
 
@@ -87,6 +91,7 @@ Grouped by area. Each line: symptom → cause → fix.
 - Tool call timed out → split picture runs by subject, background long runs, poll the log.
 - Frame rate unmeasurable (software rendering ~1.3 s / frame) → report sim ms per 10 s and leave fps for the phone.
 - `sleep` loops blocked → wait on a condition (`until curl ...`, `until grep ...`).
+- Three picture runs at once all failed with "click timeout" on the menu → software rendering is CPU-bound; run picture scripts one at a time and give menu clicks a long timeout (180 s) on High quality.
 
 ## 9. Process, sessions and other AIs
 

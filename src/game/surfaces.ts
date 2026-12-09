@@ -137,7 +137,8 @@ function waterMaterial(noise: THREE.Texture, clock: { value: number }, ripples: 
         '#include <color_fragment>',
         `#include <color_fragment>
         float wDist = length(vWPos.xz - uLagoon.xy);
-        float wDepth = clamp((uLagoon.z - wDist) / 22.0, 0.0, 1.0);
+        // a moat round the city: deepest midway between the shore and the city's footing (uPad)
+        float wDepth = clamp(min(uLagoon.z - wDist, length(vWPos.xz - uPad.xy) - uPad.z) / 7.0, 0.0, 1.0);
         // two layers of waves drifting different ways
         vec4 wA = texture2D(uNoise, vWPos.xz * 0.075 + uTime * vec2(0.018, 0.011));
         vec4 wB = texture2D(uNoise, vWPos.xz * 0.19 + uTime * vec2(-0.014, 0.023));
@@ -447,7 +448,7 @@ export function buildSurfaces(scene: THREE.Scene, lagoon: Circle, pad: Circle, h
   // dry places inside the lagoon: the Water base's pad and any ice sheet
   const pads = [pad, ...hazards.filter((h) => h.kind === 'ice').map((h) => ({ x: h.x, z: h.z, r: h.r + 0.3 }))]
 
-  const water = new THREE.Mesh(new THREE.CircleGeometry(lagoon.r, 72), waterMaterial(noise, clock, rippleU, lagoon, pad))
+  const water = new THREE.Mesh(new THREE.RingGeometry(Math.max(0.1, pad.r - 0.6), lagoon.r, 96, 3), waterMaterial(noise, clock, rippleU, lagoon, pad))
   water.rotation.x = -Math.PI / 2
   water.position.set(lagoon.x, heightAt(lagoon.x, lagoon.z) + 0.05, lagoon.z)
   water.receiveShadow = true

@@ -14,7 +14,8 @@ export const TERRAIN = {
   ],
   // Each base sits on flat raised ground, with a ramp down to the hills.
   plateauHeight: 2.6,
-  plateauRadius: 36,
+  // wide enough for the walled cities (MASTER_PLAN 8.2: wall ring 44 m)
+  plateauRadius: 54,
   plateauRamp: 20,
   // Hills climb into a rim past the edge of the playable field.
   rimHeight: 9,
@@ -53,16 +54,26 @@ export interface FlatZone {
 
 // Fire lava pools and Water ice discs (moved here from world.ts so the ground can lie flat under them).
 export const HAZARDS: (FlatZone & { kind: 'lava' | 'ice' })[] = [
-  { x: 136, z: -140, r: 4.5, kind: 'lava' },
-  { x: 144, z: -68, r: 3.6, kind: 'lava' },
-  { x: 64, z: -144, r: 3.4, kind: 'lava' },
-  { x: 136, z: 140, r: 4.6, kind: 'ice' },
-  { x: 144, z: 68, r: 3.8, kind: 'ice' },
-  { x: 64, z: 144, r: 3.5, kind: 'ice' },
+  // outside the city walls (MASTER_PLAN 8.2), off the roads
+  { x: 132, z: -48, r: 4.5, kind: 'lava' },
+  { x: 48, z: -132, r: 3.6, kind: 'lava' },
+  { x: 93, z: -39, r: 3.4, kind: 'lava' },
+  { x: 132, z: 48, r: 4.6, kind: 'ice' },
+  { x: 48, z: 132, r: 3.8, kind: 'ice' },
+  { x: 39, z: 93, r: 3.5, kind: 'ice' },
 ]
 
-/** The shallow lagoon Tidecrest sits in. Flat at plateau height so the water disc lies on it. */
-export const LAGOON = { x: 132, z: 132, r: 50 }
+/** The shallow lagoon round Tidecrest: a moat round the city walls (MASTER_PLAN 8.2). Flat at plateau
+ *  height so the water lies on it; the city inside the wall stays dry (`LAGOON_DRY`). */
+export const LAGOON = { x: BASE_POS.water.x, z: BASE_POS.water.z, r: 60 }
+/** The dry city floor inside the lagoon (the wall ring plus its footing). */
+export const LAGOON_DRY = { x: BASE_POS.water.x, z: BASE_POS.water.z, r: 46.5 }
+
+/** In the moat's water (not the dry city floor), at least `inset` metres from either shore. */
+export function inMoat(x: number, z: number, inset = 0): boolean {
+  const d = Math.hypot(x - LAGOON.x, z - LAGOON.z)
+  return d < LAGOON.r - inset && d > LAGOON_DRY.r + inset
+}
 
 function hash2(ix: number, iz: number): number {
   let h = (ix * 374761393 + iz * 668265263) | 0

@@ -44,9 +44,10 @@ export const BRAIN = {
   slotStep: 1.05,
   slotArrive: 1.2,
   slotMaxOffset: 1.6,
-  stageDist: 32,
+  // staging and commit distances are from the rival core: outside its city wall (44 m, MASTER_PLAN 8.2)
+  stageDist: 70,
   stageSlack: 3,
-  commitDist: 26,
+  commitDist: 58,
   gatherRadius: 10,
   pushedMargin: 8,
   groupMin: 2,

@@ -103,7 +103,7 @@ import { CAMERA, cameraFloor, makeCamFeel, stepCamFeel } from './camera.ts'
 import { DEFAULT_TIME, SKIES, sunDirection, type TimeOfDay } from './sky.ts'
 import './atmosphere.ts'
 import { setCinematic } from './cinematic.ts'
-import { LAGOON, heightAt, surfaceAt } from './terrain.ts'
+import { heightAt, inMoat, surfaceAt } from './terrain.ts'
 import { swatchHex, teamHex, type TeamColors } from './palette.ts'
 import { FLOW, canPause, countdownDone, countdownLabel, endScreen } from './flow.ts'
 import { CLASSES, STEADY_REGEN, applyClass, auraDamage, normalizeClass, pickBotClass, type ClassId } from './classes.ts'
@@ -170,6 +170,8 @@ import {
   type Circle,
 } from './sim.ts'
 import { buildWorld, createTower, createWall, type CoreNodes, type World } from './world.ts'
+import { CITY, doorBetween, doorOpen, gateSpot, routeTo, type CitySpot } from './base-plan.ts'
+import { createGate } from './cities.ts'
 
 type Role = 'player' | 'defend' | 'march' | 'skirmish'
 type Command = { kind: 'core'; faction: ElementId } | { kind: 'unit'; id: number }
@@ -294,7 +296,8 @@ interface PendingBend {
 interface Structure {
   id: number
   faction: ElementId
-  kind: 'wall' | 'tower'
+  /** 'gate': a city's door (MASTER_PLAN 8.2), broken down to get in; opens for its own side */
+  kind: 'wall' | 'tower' | 'gate'
   x: number
   z: number
   yaw: number
@@ -315,6 +318,8 @@ interface Structure {
   aimZ: number
   /** the landing ring shown while a lobbing tower winds up (index into towerMarks, -1 = none) */
   mark: number
+  /** gates: how far open the door stands, 0 shut .. 1 open */
+  open: number
 }
 
 interface TowerMark {
@@ -567,6 +572,11 @@ export class Game {
   private towerMarks: TowerMark[] = []
   private pulses: Pulse[] = []
   private circles: Circle[] = []
+  /** the cities on the map, for routing through their gates, and each gate's shut circles (world frame) */
+  private citySpots: CitySpot[] = ORDER.map((id) => ({ x: LAYOUTS[id].x, z: LAYOUTS[id].z, yaw: LAYOUTS[id].yaw }))
+  private gateShut = Object.fromEntries(
+    ORDER.map((id) => [id, gateSpot(LAYOUTS[id].yaw).shut.map((c) => ({ x: LAYOUTS[id].x + c.x, z: LAYOUTS[id].z + c.z, r: c.r }))]),
+  ) as Record<ElementId, Circle[]>
   private phase: Phase = 'menu'
   private element: ElementId = 'earth'
   /** The mode being played (modes.ts). */
@@ -1536,11 +1546,16 @@ export class Game {
         s.cooldown = 0.4
         s.tw = makeTower()
         s.mark = -1
+        s.open = 0
       }
       return
     }
     for (const id of ORDER) {
       for (const t of LAYOUTS[id].towers) this.addStructure(id, 'tower', t.x, t.z, true)
+      // the city's door (MASTER_PLAN 8.2)
+      const lay = LAYOUTS[id]
+      const g = gateSpot(lay.yaw)
+      this.addStructure(id, 'gate', lay.x + g.x, lay.z + g.z, true, false, lay.yaw)
     }
     this.startersMade = true
   }
@@ -1716,6 +1731,7 @@ export class Game {
     this.refreshSquads()
     this.refreshAuras()
     this.updateTowers(dt)
+    this.updateGates(dt)
     this.updateShots(dt)
     for (let i = this.fighters.length - 1; i >= 0; i--) {
       const f = this.fighters[i]
@@ -1837,7 +1853,7 @@ export class Game {
         this.edge.dodge = false
         this.edge.dash = false
         this.stepPlayerMove(f, dt)
-        const slid = slideVelocity(f.x, f.z, f.mv.vx + f.kx, f.mv.vz + f.kz, f.radius, this.circles)
+        const slid = slideVelocity(f.x, f.z, f.mv.vx + f.kx, f.mv.vz + f.kz, f.radius, this.nearCircles(f.x, f.z))
         f.x += slid.vx * dt
         f.z += slid.vz * dt
         f.moving = mag
@@ -1888,7 +1904,9 @@ export class Game {
         const wantBlock = this.matchTime >= act.pressAt && this.matchTime < act.releaseAt && f.swing < 0 && !stunned && !isDodging(f.mv)
         stepGuard(f.grd, wantBlock, dt)
         if (f.grd.holding) speed *= GUARD.blockMoveSlow
-        const vel = desiredVelocity(f.x, f.z, dest.x, dest.z, speed, f.radius, this.circles)
+        // through a city's gate, never into its wall (MASTER_PLAN 8.2)
+        const way = routeTo(f.x, f.z, dest.x, dest.z, this.citySpots)
+        const vel = desiredVelocity(f.x, f.z, way.x, way.z, speed, f.radius, this.nearCircles(f.x, f.z))
         // Bots move with the same movement rules as the player (move.ts): acceleration, rolls, jumps, flight.
         const it = this.botIntent
         it.wantX = vel.vx
@@ -1911,7 +1929,7 @@ export class Game {
           vx += -vel.vz * side * 0.85
           vz += vel.vx * side * 0.85
         }
-        const slid = slideVelocity(f.x, f.z, vx + f.kx, vz + f.kz, f.radius, this.circles)
+        const slid = slideVelocity(f.x, f.z, vx + f.kx, vz + f.kz, f.radius, this.nearCircles(f.x, f.z))
         f.x += slid.vx * dt
         f.z += slid.vz * dt
         const aim = point ?? dest
@@ -1956,7 +1974,7 @@ export class Game {
     const alive = this.fighters.filter((f) => f.alive)
     separatePairs(alive)
     for (const f of alive) {
-      const next = resolveCircle(f.x, f.z, f.radius, this.circles, FIELD_LIMIT)
+      const next = resolveCircle(f.x, f.z, f.radius, this.nearCircles(f.x, f.z), FIELD_LIMIT)
       f.x = next.x
       f.z = next.z
     }
@@ -2034,7 +2052,7 @@ export class Game {
       }
       // MASTER_PLAN 2.4: water splashes on any landing in the lagoon; on land a hard landing (or a
       // landing roll) kicks up dust; the grass around the feet is pressed flat and springs back.
-      const water = Math.hypot(f.x - LAGOON.x, f.z - LAGOON.z) < LAGOON.r - 1.5
+      const water = inMoat(f.x, f.z, 1.5)
       if (water && mv.landImpact > 0.15) this.fx.land(f.x, f.z, mv.landImpact, true)
       else if (!water && (mv.landImpact >= 0.9 || mv.landRolled)) this.fx.land(f.x, f.z, mv.landImpact, false)
       if (!water) this.world.pressGrass(f.x, f.z, 0.35 + 0.65 * mv.landImpact)
@@ -3877,7 +3895,7 @@ export class Game {
     const dt = clamp(now - mind.lastThink, 0, 0.5)
     mind.lastThink = now
     mind.nextThink = now + BRAIN.thinkEvery * (0.8 + 0.4 * hash01(f.id, Math.floor(now * 10)))
-    mind.focus = this.think(f, mind, now, dt)
+    mind.focus = this.breach(f, this.think(f, mind, now, dt))
     return mind.focus
   }
 
@@ -3898,7 +3916,7 @@ export class Game {
     // 1. Retreat
     if (now >= mind.retreatUntil) {
       const defending =
-        f.role === 'defend' || (woundedCore && Math.hypot(f.x - home.x, f.z - home.z) < 24)
+        f.role === 'defend' || (woundedCore && Math.hypot(f.x - home.x, f.z - home.z) < CITY.wallR)
       const verdict = retreatDecision({
         hpFrac: f.hp / f.maxHp,
         defending,
@@ -3940,7 +3958,8 @@ export class Game {
       const wall = this.nearestStruct(f, 3.2)
       if (wall) return { kind: 'struct', id: wall.id }
     }
-    const intruder = this.nearestFighterNear(f.faction, home.x, home.z, 16)
+    // a foe inside the city walls (MASTER_PLAN 8.2) calls the defenders
+    const intruder = this.nearestFighterNear(f.faction, home.x, home.z, CITY.wallR - 2)
     if (intruder && (f.role === 'defend' || woundedCore)) return { kind: 'unit', id: intruder.id }
     if (this.posts) {
       // Conquest: take and hold posts (defenders hold their own doorstep); with every post held, hunt.
@@ -4176,6 +4195,45 @@ export class Game {
       }
     }
     return best
+  }
+
+  /** A bot whose goal is behind a shut enemy door, and that is near it, goes for the door (MASTER_PLAN 8.2). */
+  private breach(f: Fighter, focus: Focus): Focus {
+    if (focus.kind === 'struct') return focus
+    const point = this.focusPoint(focus)
+    if (!point) return focus
+    const i = doorBetween(f.x, f.z, point.x, point.z, this.citySpots)
+    if (i < 0) return focus
+    const gate = this.structures.find((s) => s.kind === 'gate' && s.faction === ORDER[i])
+    if (!gate || !gate.alive || gate.open > 0.5 || !this.foe(gate.faction, f.faction)) return focus
+    if (Math.hypot(gate.x - f.x, gate.z - f.z) > 18) return focus
+    return { kind: 'struct', id: gate.id }
+  }
+
+  /** City doors (MASTER_PLAN 8.2): swing open while one of their own side is near and no foe is close. */
+  private updateGates(dt: number): void {
+    for (const s of this.structures) {
+      if (s.kind !== 'gate') continue
+      s.flash = Math.max(0, s.flash - dt)
+      let ally = Infinity
+      let foe = Infinity
+      if (s.alive) {
+        for (const f of this.fighters) {
+          if (!f.alive) continue
+          const d = Math.hypot(f.x - s.x, f.z - s.z)
+          if (this.foe(f.faction, s.faction)) foe = Math.min(foe, d)
+          else ally = Math.min(ally, d)
+        }
+      }
+      const want = !s.alive || doorOpen(ally, foe) ? 1 : 0
+      // heavy doors: about a second and a half to swing
+      s.open = clamp(s.open + Math.sign(want - s.open) * dt * 0.7, 0, 1)
+      const swing = smoothstep(s.open) * 1.45
+      const l = s.mesh.getObjectByName('leafL')
+      const r = s.mesh.getObjectByName('leafR')
+      if (l) l.rotation.y = swing
+      if (r) r.rotation.y = -swing
+    }
   }
 
   private nearestStruct(from: Fighter, range: number): Structure | null {
@@ -4480,7 +4538,7 @@ export class Game {
     for (const s of this.structures) {
       if (!s.alive) continue
       if (s.faction !== f.faction && !this.foe(s.faction, f.faction)) continue
-      if (s.faction === f.faction && f.role !== 'player') continue
+      if (s.faction === f.faction && (f.role !== 'player' || s.kind === 'gate')) continue
       const d = Math.hypot(s.x - f.x, s.z - f.z)
       if (!inMeleeArc(f.x, f.z, f.yaw, s.x, s.z, reach + s.radius, minDot)) continue
       hits.push({
@@ -4710,6 +4768,14 @@ export class Game {
       s.hp = 0
       s.alive = false
       s.mesh.visible = false
+      if (s.kind === 'gate') {
+        // the door bursts: a shower of splinters and stone, a heavy shake for anyone near (MASTER_PLAN 8.2)
+        this.fx.coreShatter(s.x, s.z, ELEMENTS[s.faction].accent)
+        this.audio.shatter({ x: s.x, z: s.z, y: heightAt(s.x, s.z) + 3 })
+        if (s.faction === this.element) this.hint('Our gate is down! Hold the avenue.')
+        else if (attacker.role === 'player' || attacker.faction === this.element) this.hint(`The ${ELEMENTS[s.faction].bastion} gate is down. Storm the city!`)
+        this.hintT = 3
+      }
       const pl = this.player()
       if (attacker.role === 'player' || s.faction === this.element || (pl && Math.hypot(s.x - pl.x, s.z - pl.z) < 22)) {
         this.feel.onStructureDestroyed()
@@ -4875,27 +4941,84 @@ export class Game {
   private fillCircles(): Circle[] {
     this.circles.length = 0
     for (const c of this.world.colliders) this.circles.push(c)
-    for (const s of this.structures) if (s.alive) this.circles.push({ x: s.x, z: s.z, r: s.radius })
+    for (const s of this.structures) {
+      if (!s.alive) continue
+      if (s.kind !== 'gate') this.circles.push({ x: s.x, z: s.z, r: s.radius })
+      // a shut (or not yet open) door fills its opening
+      else if (s.open < 0.6) for (const c of this.gateShut[s.faction]) this.circles.push(c)
+    }
+    this.gridCircles()
     return this.circles
+  }
+
+  // A coarse grid over the colliders (MASTER_PLAN 8.2: the walled cities brought hundreds of circles), so
+  // a fighter's movement only looks at the circles near it. Each circle goes in every cell its box touches;
+  // a query reads the 3 x 3 cells round a point, which covers every circle that can reach a fighter there.
+  private static readonly GRID_CELL = 12
+  private static readonly GRID_N = 40
+  private gridCells: number[][] = Array.from({ length: Game.GRID_N * Game.GRID_N }, () => [])
+  private gridStamp = new Uint32Array(1024)
+  private gridMark = 0
+  private nearBuf: Circle[] = []
+
+  private gridCell(v: number): number {
+    return clamp(Math.floor(v / Game.GRID_CELL) + Game.GRID_N / 2, 0, Game.GRID_N - 1)
+  }
+
+  private gridCircles(): void {
+    for (const cell of this.gridCells) cell.length = 0
+    if (this.gridStamp.length < this.circles.length) this.gridStamp = new Uint32Array(this.circles.length * 2)
+    for (let i = 0; i < this.circles.length; i++) {
+      const c = this.circles[i]
+      const x0 = this.gridCell(c.x - c.r)
+      const x1 = this.gridCell(c.x + c.r)
+      const z0 = this.gridCell(c.z - c.r)
+      const z1 = this.gridCell(c.z + c.r)
+      for (let gx = x0; gx <= x1; gx++) for (let gz = z0; gz <= z1; gz++) this.gridCells[gx * Game.GRID_N + gz].push(i)
+    }
+  }
+
+  /** The colliders near (x, z) (a shared list, valid until the next call). */
+  private nearCircles(x: number, z: number): Circle[] {
+    const out = this.nearBuf
+    out.length = 0
+    if (!this.circles.length) return out
+    const mark = ++this.gridMark
+    const cx = this.gridCell(x)
+    const cz = this.gridCell(z)
+    for (let gx = Math.max(0, cx - 1); gx <= Math.min(Game.GRID_N - 1, cx + 1); gx++) {
+      for (let gz = Math.max(0, cz - 1); gz <= Math.min(Game.GRID_N - 1, cz + 1); gz++) {
+        for (const i of this.gridCells[gx * Game.GRID_N + gz]) {
+          if (this.gridStamp[i] === mark) continue
+          this.gridStamp[i] = mark
+          out.push(this.circles[i])
+        }
+      }
+    }
+    return out
   }
 
   private addStructure(
     faction: ElementId,
-    kind: 'wall' | 'tower',
+    kind: 'wall' | 'tower' | 'gate',
     x: number,
     z: number,
     starter: boolean,
     art = false,
     yawOverride?: number,
   ): void {
-    const mesh = kind === 'wall' ? createWall(faction) : createTower(faction)
+    const mesh = kind === 'wall' ? createWall(faction) : kind === 'gate' ? createGate(faction) : createTower(faction)
     const yaw = yawOverride ?? Math.atan2(x - LAYOUTS[faction].x, z - LAYOUTS[faction].z)
     mesh.position.set(x, heightAt(x, z), z)
     mesh.rotation.y = yaw
     this.scene.add(mesh)
     const maxHp = art
       ? 260
-      : kind === 'wall'
+      : kind === 'gate'
+        ? faction === 'earth'
+          ? CITY.gateHpEarth
+          : CITY.gateHp
+        : kind === 'wall'
         ? faction === 'earth'
           ? STAT.wallHpEarth
           : STAT.wallHp
@@ -4911,7 +5034,8 @@ export class Game {
       yaw,
       hp: maxHp,
       maxHp,
-      radius: kind === 'wall' ? 1.4 : 1,
+      // a gate's radius is its half width: how far from its middle a blow or a shot still lands on it
+      radius: kind === 'wall' ? 1.4 : kind === 'gate' ? CITY.gateHalf : 1,
       mesh,
       alive: true,
       cooldown: 0.35,
@@ -4924,6 +5048,7 @@ export class Game {
       aimX: x,
       aimZ: z,
       mark: -1,
+      open: 0,
     })
   }
 
@@ -6019,7 +6144,7 @@ export class Game {
 
     for (const s of this.structures) {
       if (!s.alive) continue
-      s.mesh.scale.y = 0.45 + 0.55 * clamp(s.hp / s.maxHp, 0, 1)
+      if (s.kind !== 'gate') s.mesh.scale.y = 0.45 + 0.55 * clamp(s.hp / s.maxHp, 0, 1)
       const crystal = s.mesh.getObjectByName('crystal') as THREE.Mesh | undefined
       if (crystal) {
         const mat = crystal.material as THREE.MeshStandardMaterial

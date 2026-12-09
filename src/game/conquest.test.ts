@@ -11,7 +11,7 @@ for (const p of CONQUEST_POSTS) {
   if (p.home) {
     const b = BASE_POS[p.home]
     const toBase = Math.hypot(p.x - b.x, p.z - b.z)
-    assert.ok(toBase > 30 && toBase < 60, `${p.id} sits outside its base, on its doorstep (${toBase.toFixed(1)} m)`)
+    assert.ok(toBase > 30 && toBase < 75, `${p.id} sits outside its base, on its doorstep (${toBase.toFixed(1)} m)`)
     for (const o of ORDER) if (o !== p.home) assert.ok(Math.hypot(p.x - BASE_POS[o].x, p.z - BASE_POS[o].z) > toBase + 20)
   }
   // standable ground: not in the lagoon, a lava / ice pool or a ridge, not on a steep slope

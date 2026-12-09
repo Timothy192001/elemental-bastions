@@ -12,7 +12,7 @@ import {
   WATER, arcTaper, gatherStart, ribbonAlpha, ribbonCurl, ribbonWidth, shardScale, share, tidalHeight, waveCurl, waveHeight,
   waveRadius, wetAlpha, type WaterTier,
 } from './water-fx.ts'
-import { LAGOON, HAZARDS, surfaceAt } from './terrain.ts'
+import { inMoat, HAZARDS, surfaceAt } from './terrain.ts'
 
 type WaterLook = 'water' | 'jet' | 'ice'
 
@@ -335,7 +335,7 @@ export class WaterVisuals {
   }
 
   private open(x: number, z: number): boolean {
-    if (this.wet(x, z) || Math.hypot(x - LAGOON.x, z - LAGOON.z) < LAGOON.r * 0.75) return false
+    if (this.wet(x, z) || inMoat(x, z, 3)) return false
     return !HAZARDS.some((h) => Math.hypot(x - h.x, z - h.z) < h.r + 0.3)
   }
 

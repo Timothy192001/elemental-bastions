@@ -1,3 +1,4 @@
+import { CITY } from './base-plan.ts'
 export type ElementId = 'earth' | 'fire' | 'air' | 'water'
 
 export interface ElementDef {
@@ -141,6 +142,9 @@ export interface BaseLayout {
   towers: { x: number; z: number }[]
 }
 
+const TOWER_OUT = CITY.wallR + 5.5
+const TOWER_SIDE = CITY.gateHalf + CITY.gateHouse / 2
+
 export function layoutOf(id: ElementId): BaseLayout {
   const p = BASE_POS[id]
   const yaw = Math.atan2(-p.x, -p.z)
@@ -153,9 +157,11 @@ export function layoutOf(id: ElementId): BaseLayout {
     x: p.x,
     z: p.z,
     yaw,
-    spawn: { x: p.x + fx * 15, z: p.z + fz * 15 },
-    tower: { x: p.x + fx * 13.5 + rx * 5, z: p.z + fz * 13.5 + rz * 5 },
-    towers: [5, -5].map((side) => ({ x: p.x + fx * 13.5 + rx * side, z: p.z + fz * 13.5 + rz * side })),
+    // inside the city, on the avenue between the core plaza and the gate (MASTER_PLAN 8.2)
+    spawn: { x: p.x + fx * CITY.spawnR, z: p.z + fz * CITY.spawnR },
+    // the two gate towers stand in front of the gatehouses, either side of the way in
+    tower: { x: p.x + fx * TOWER_OUT + rx * TOWER_SIDE, z: p.z + fz * TOWER_OUT + rz * TOWER_SIDE },
+    towers: [TOWER_SIDE, -TOWER_SIDE].map((side) => ({ x: p.x + fx * TOWER_OUT + rx * side, z: p.z + fz * TOWER_OUT + rz * side })),
   }
 }
 

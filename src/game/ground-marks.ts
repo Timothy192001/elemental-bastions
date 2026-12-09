@@ -4,7 +4,7 @@
 // The fade is worked out here each frame (one number per mark) and handed to the shader.
 import * as THREE from 'three'
 import { TRACKS, markAlpha, type Mark } from './tracks.ts'
-import { HAZARDS, LAGOON, surfaceAt } from './terrain.ts'
+import { HAZARDS, inMoat, surfaceAt } from './terrain.ts'
 
 function markAtlas(): THREE.CanvasTexture {
   // left half: a boot print (sole and heel); right half: a soft scuffed streak
@@ -114,7 +114,7 @@ export class GroundMarks {
 
   /** Lay a mark (skipped in water and on lava / ice pools). */
   add(mark: Mark, time: number): void {
-    if (Math.hypot(mark.x - LAGOON.x, mark.z - LAGOON.z) < LAGOON.r * 0.75 || HAZARDS.some((h) => Math.hypot(mark.x - h.x, mark.z - h.z) < h.r + 0.5)) {
+    if (inMoat(mark.x, mark.z, 3) || HAZARDS.some((h) => Math.hypot(mark.x - h.x, mark.z - h.z) < h.r + 0.5)) {
       this.laid.skipped++
       return
     }

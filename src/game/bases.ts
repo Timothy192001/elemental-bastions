@@ -14,7 +14,9 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { LAYOUTS, type ElementId } from './elements.ts'
-import { RING, STONE_LOOK, at, hugSpots, landmarks, ringBlocks } from './base-plan.ts'
+import { CITY, STONE_LOOK, angleDiff, at, cityColliders, hugSpots, landmarks, wallTowerAngles } from './base-plan.ts'
+import { Parts, box, place, roof, tint } from './city-geo.ts'
+import { bannerCloth, drawCity, type CityParts } from './cities.ts'
 import { heightAt } from './terrain.ts'
 import { STORM, WIND_GLSL } from './wind.ts'
 
@@ -111,91 +113,6 @@ function fallsTexture(): THREE.CanvasTexture {
   return t
 }
 
-// ---------- geometry helpers (all in the base's own frame, y = 0 on the courtyard) ----------
-
-/** A box whose texture repeats once every `tile` metres on every face (BoxGeometry stretches it). */
-function box(w: number, h: number, d: number, tile = 1.6): THREE.BufferGeometry {
-  const g = new THREE.BoxGeometry(w, h, d)
-  const uv = g.getAttribute('uv') as THREE.BufferAttribute
-  // face order: +x, -x (d x h), +y, -y (w x d), +z, -z (w x h); 4 vertices each
-  const dims: [number, number][] = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]]
-  for (let f = 0; f < 6; f++) {
-    for (let k = 0; k < 4; k++) {
-      const i = f * 4 + k
-      uv.setXY(i, (uv.getX(i) * dims[f][0]) / tile, (uv.getY(i) * dims[f][1]) / tile)
-    }
-  }
-  return g
-}
-
-/** Set a vertex colour on every vertex (for tinting parts of one merged mesh). Top-facing
- *  vertices above `mossY` can get a second colour (moss on the tops of the walls). */
-function tint(g: THREE.BufferGeometry, c: number, moss?: { color: number; y: number; k: number }): THREE.BufferGeometry {
-  const pos = g.getAttribute('position') as THREE.BufferAttribute
-  const nrm = g.getAttribute('normal') as THREE.BufferAttribute
-  const col = new Float32Array(pos.count * 3)
-  const a = new THREE.Color(c)
-  const b = new THREE.Color(moss ? moss.color : c)
-  const t = new THREE.Color()
-  for (let i = 0; i < pos.count; i++) {
-    let k = 0
-    if (moss) k = moss.k * THREE.MathUtils.smoothstep(nrm.getY(i), 0.2, 0.9) * (pos.getY(i) > moss.y ? 1 : 0)
-    t.copy(a).lerp(b, k)
-    col[i * 3] = t.r
-    col[i * 3 + 1] = t.g
-    col[i * 3 + 2] = t.b
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3))
-  return g
-}
-
-function place(g: THREE.BufferGeometry, x: number, y: number, z: number, rotY = 0): THREE.BufferGeometry {
-  g.rotateY(rotY)
-  g.translate(x, y, z)
-  return g
-}
-
-/** Only the attributes every part has (so the parts merge). */
-function clean(g: THREE.BufferGeometry): THREE.BufferGeometry {
-  const ng = g.index ? g.toNonIndexed() : g
-  for (const name of Object.keys(ng.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(name)) ng.deleteAttribute(name)
-  if (!ng.getAttribute('color')) tint(ng, 0xffffff)
-  return ng
-}
-
-class Parts {
-  private list: THREE.BufferGeometry[] = []
-  add(g: THREE.BufferGeometry): void {
-    this.list.push(clean(g))
-  }
-  mesh(mat: THREE.Material, shadow = true): THREE.Mesh | null {
-    if (!this.list.length) return null
-    const merged = mergeGeometries(this.list, false)
-    if (!merged) return null
-    merged.computeBoundingSphere()
-    const m = new THREE.Mesh(merged, mat)
-    m.castShadow = shadow
-    m.receiveShadow = true
-    return m
-  }
-}
-
-/** A square curved roof (pagoda, lantern caps): a 4-sided lathe with flared eaves. */
-function roof(r: number, h: number, lip = 0.18): THREE.BufferGeometry {
-  const pts: THREE.Vector2[] = []
-  for (let i = 0; i <= 6; i++) {
-    const t = i / 6
-    // eaves turn up at the edge, then the roof curves in to the top
-    const rr = r * (1 - t) + 0.05 * r
-    const y = h * Math.pow(t, 0.6) + (i === 0 ? lip : 0)
-    pts.push(new THREE.Vector2(rr, y))
-  }
-  pts.unshift(new THREE.Vector2(r * 0.82, 0))
-  const g = new THREE.LatheGeometry(pts, 4)
-  g.rotateY(Math.PI / 4)
-  return g
-}
-
 // ---------- particles that rise from points (embers, spray) ----------
 
 export function risers(
@@ -276,17 +193,45 @@ export interface BaseDecor {
   update(time: number, cam: { x: number; y: number; z: number }): void
 }
 
-/** Build every base's walls and props into the scene. Static meshes sit at y = 0 at the base
+/** Roof tiles: rows of rounded channels (the lathe and cone roofs wrap it round; colour comes from the
+ *  vertex tint). */
+function tileTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = c.height = 64
+  const g = c.getContext('2d') as CanvasRenderingContext2D
+  for (let x = 0; x < 64; x++) {
+    // each channel: bright down its middle, dark in the gutter between tiles
+    const u = (x % 16) / 16
+    const v = Math.round(150 + Math.sin(u * Math.PI) * 105)
+    g.fillStyle = `rgb(${v},${v},${v})`
+    g.fillRect(x, 0, 1, 64)
+  }
+  // the lower edge of each course of tiles
+  for (let y = 0; y < 64; y += 16) {
+    g.fillStyle = 'rgba(0,0,0,0.28)'
+    g.fillRect(0, y, 64, 2)
+    g.fillStyle = 'rgba(255,255,255,0.12)'
+    g.fillRect(0, y + 2, 64, 2)
+  }
+  const t = new THREE.CanvasTexture(c)
+  t.colorSpace = THREE.SRGBColorSpace
+  t.wrapS = t.wrapT = THREE.RepeatWrapping
+  t.repeat.set(10, 4)
+  t.anisotropy = 4
+  return t
+}
+
+/** Build every bastion city into the scene (MASTER_PLAN 8.2). Static meshes sit at y = 0 at the base
  *  centre (world.ts lifts them onto the plateau); moving ones are placed at their world height. */
 export function buildBases(scene: THREE.Scene): BaseDecor {
   const colliders: { x: number; z: number; r: number }[] = []
   const wind = { value: 0 }
-  const flames: { mesh: THREE.Object3D; phase: number; base: number }[] = []
-  const lavaMats: THREE.MeshBasicMaterial[] = []
+  const flameSpots: { x: number; y: number; z: number; s: number; phase: number }[] = []
+  const lavaMats: THREE.Material[] = []
   const chimes: { obj: THREE.Object3D; phase: number }[] = []
   const falls: THREE.Texture[] = []
-  const glints: { mesh: THREE.Mesh; phase: number }[] = []
   const glow = glowTexture()
+  const tiles = tileTexture()
   const flameMat = new THREE.MeshBasicMaterial({
     map: flameTexture(),
     transparent: true,
@@ -302,82 +247,57 @@ export function buildBases(scene: THREE.Scene): BaseDecor {
     const root = new THREE.Group()
     root.position.set(lay.x, 0, lay.z)
     scene.add(root)
-    const stone = new Parts()
-    const wood = new Parts()
-    const dark = new Parts()
-    const mossy = look.moss > 0 ? { color: 0x4f6b2c, y: 0.6, k: look.moss } : undefined
-
-    // --- the wall ring: same spots as before, now the element's stone with a coping on top ---
-    for (const b of ringBlocks(lay.yaw)) {
-      const p = at(b.a, RING.radius)
-      if (b.tall) {
-        // gate pillar: a stepped plinth, the shaft and a capital
-        stone.add(tint(place(box(1.5, 0.5, 1.5), p.x, 0.25, p.z, b.a), look.color))
-        stone.add(tint(place(box(1.15, 2.1, 1.15), p.x, 1.55, p.z, b.a), look.color, mossy))
-        stone.add(tint(place(box(1.45, 0.3, 1.45), p.x, 2.75, p.z, b.a), look.cap, mossy))
-      } else {
-        const heavy = id === 'earth'
-        const w = heavy ? 3.25 : 3.05
-        const h = heavy ? 1.45 : 1.2
-        const d = heavy ? 1.05 : 0.7
-        stone.add(tint(place(box(w, h, d), p.x, h / 2, p.z, b.a), look.color, mossy))
-        stone.add(tint(place(box(w + 0.16, 0.16, d + 0.2), p.x, h + 0.08, p.z, b.a), look.cap, mossy))
-        if (heavy) {
-          // granite: big boulders lean on the wall's outer foot
-          const q = at(b.a, RING.radius + 0.85)
-          const rock = new THREE.DodecahedronGeometry(0.55 + ((b.a * 7) % 0.3), 0)
-          rock.scale(1.3, 0.8, 1)
-          stone.add(tint(place(rock, q.x, 0.25, q.z, b.a * 3), look.color, { color: 0x4f6b2c, y: 0.2, k: 0.8 }))
-        }
-      }
+    const P: CityParts = {
+      stone: new Parts(),
+      plaster: new Parts(),
+      roof: new Parts(),
+      trim: new Parts(),
+      glow: new Parts(),
+      metal: new Parts(),
+      ice: new Parts(),
+      lava: new Parts(),
+      water: new Parts(),
+      cloth: new Parts(),
     }
+    const stone = P.stone
+    const dark = P.metal
+
+    // --- the walled city: wall ring, towers, gatehouse, houses, palace, avenue (cities.ts) ---
+    const extras = drawCity(id, lay.yaw, P)
+    for (const c of cityColliders(id, lay.yaw)) {
+      // landmarks add their own colliders below
+      if (landmarks(id, lay.yaw).some((l) => l.colliders.some((lc) => lc.x === c.x && lc.z === c.z))) continue
+      colliders.push({ x: lay.x + c.x, z: lay.z + c.z, r: c.r })
+    }
+    for (const fl of extras.flames) flameSpots.push({ x: lay.x + fl.x, y: groundY + fl.y, z: lay.z + fl.z, s: fl.s, phase: fl.x * 0.7 + fl.z })
 
     const fwd = lay.yaw
 
     if (id === 'fire') {
-      // lava channels across the courtyard, avoiding the line from the gate to the core
-      const lavaGeo = new Parts()
+      // lava channels across the core plaza, avoiding the line from the gate to the core
       for (const da of [Math.PI / 4, -Math.PI / 4, (3 * Math.PI) / 4, (-3 * Math.PI) / 4]) {
         const a = fwd + da
         const mid = at(a, 6.3)
         const ch = box(0.42, 0.04, 7.4, 1)
         ch.rotateY(a)
         ch.translate(mid.x, 0.08, mid.z)
-        lavaGeo.add(tint(ch, 0xffffff))
+        P.lava.add(tint(ch, 0xffffff))
         for (const side of [-1, 1]) {
           const e = box(0.18, 0.12, 7.6)
-          e.translate(side * 0.3, 0.06, 0)
+          e.translate(side * 0.3, 0, 0)
           e.rotateY(a)
-          e.translate(mid.x, 0, mid.z)
+          e.translate(mid.x, 0.06, mid.z)
           dark.add(tint(e, 0x231c1b))
         }
       }
-      const lavaMat = new THREE.MeshBasicMaterial({ color: 0xff6a1a, vertexColors: true })
-      lavaMats.push(lavaMat)
-      const lm = lavaGeo.mesh(lavaMat, false)
-      if (lm) {
-        lm.receiveShadow = false
-        root.add(lm)
-      }
-      // braziers hugging the wall, with flames and embers
-      const emberSrc: THREE.Vector3[] = []
+      // braziers along the inside of the wall, with flames and embers
       for (const s of hugSpots(lay.yaw).filter((_, i) => i % 2 === 0)) {
         stone.add(tint(place(new THREE.CylinderGeometry(0.22, 0.3, 0.9, 8), s.x, 0.45, s.z), 0x2c2524))
         dark.add(tint(place(new THREE.CylinderGeometry(0.5, 0.28, 0.32, 10), s.x, 1.05, s.z), 0x3a2a22))
         dark.add(tint(place(new THREE.CylinderGeometry(0.44, 0.44, 0.06, 10), s.x, 1.2, s.z), 0x200d06))
-        const q1 = new THREE.PlaneGeometry(0.85, 1.4)
-        const q2 = new THREE.PlaneGeometry(0.85, 1.4).rotateY(Math.PI / 2)
-        const fg = mergeGeometries([q1, q2]) as THREE.BufferGeometry
-        fg.translate(0, 0.62, 0)
-        const fl = new THREE.Mesh(fg, flameMat)
-        fl.position.set(lay.x + s.x, groundY + 1.18, lay.z + s.z)
-        fl.userData.onTerrain = true
-        fl.userData.noAO = true
-        scene.add(fl)
-        flames.push({ mesh: fl, phase: s.a * 5, base: 1 })
-        emberSrc.push(new THREE.Vector3(lay.x + s.x, groundY + 1.5, lay.z + s.z))
+        flameSpots.push({ x: lay.x + s.x, y: groundY + 1.18, z: lay.z + s.z, s: 1, phase: s.a * 5 })
       }
-      // the forge behind the base: a squat basalt kiln with a glowing mouth and a chimney
+      // the forge: a squat basalt kiln with a glowing mouth and a chimney
       for (const l of landmarks(id, lay.yaw)) {
         const g1 = box(4.6, 2.4, 3.2)
         g1.rotateY(l.a)
@@ -394,37 +314,22 @@ export function buildBases(scene: THREE.Scene): BaseDecor {
         mouth.rotation.y = l.a + Math.PI
         mouth.userData.onTerrain = true
         scene.add(mouth)
-        emberSrc.push(new THREE.Vector3(lay.x + l.x + Math.sin(l.a) * 0.6, groundY + 5.8, lay.z + l.z + Math.cos(l.a) * 0.6))
+        flameSpots.push({ x: lay.x + l.x + Math.sin(l.a) * 0.6, y: groundY + 5.8, z: lay.z + l.z + Math.cos(l.a) * 0.6, s: 0.8, phase: 2 })
         for (const c of l.colliders) colliders.push({ x: lay.x + c.x, z: lay.z + c.z, r: c.r })
       }
-      // embers rise from the braziers, the chimney and the banners at the gate
-      const f = at(fwd, 12.5)
-      const r = at(fwd + Math.PI / 2, 3.2)
-      for (const side of [-1, 1]) emberSrc.push(new THREE.Vector3(lay.x + f.x + r.x * side, groundY + 2.4, lay.z + f.z + r.z * side))
-      scene.add(risers('embers', emberSrc, 160, 0xff7a2a, { life: 2.6, rise: 4.5, spread: 0.6, size: 0.09, drift: 1.6 }, wind))
+      // embers rise from every flame in the city
+      const emberSrc = flameSpots.filter((f) => Math.hypot(f.x - lay.x, f.z - lay.z) < CITY.wallR + 4).map((f) => new THREE.Vector3(f.x, f.y + 0.4, f.z))
+      scene.add(risers('embers', emberSrc, 260, 0xff7a2a, { life: 2.6, rise: 4.5, spread: 0.6, size: 0.09, drift: 1.6 }, wind))
     }
 
     if (id === 'earth') {
-      // two low stone terraces stepping down behind the base (flat enough to walk over)
-      const back = fwd + Math.PI
-      const terrace = (r0: number, r1: number, h: number, span: number) => {
-        // flat top (a ring sector) and the outer step face; angles match the base frame
-        const top = new THREE.RingGeometry(r0, r1, 24, 1, back - span / 2 - Math.PI / 2, span)
-        top.rotateX(-Math.PI / 2)
-        top.translate(0, h, 0)
-        const uv = top.getAttribute('uv') as THREE.BufferAttribute
-        const tp = top.getAttribute('position') as THREE.BufferAttribute
-        for (let i = 0; i < uv.count; i++) uv.setXY(i, tp.getX(i) / 1.6, tp.getZ(i) / 1.6)
-        stone.add(tint(top, look.color, { color: 0x4f6b2c, y: h * 0.5, k: 0.55 }))
-        const edge = new THREE.CylinderGeometry(r1, r1, h, 24, 1, true, back - span / 2, span)
-        edge.translate(0, h / 2, 0)
-        stone.add(tint(edge, look.cap))
-      }
-      terrace(13.2, 15.6, 0.22, 2.6)
-      terrace(15.6, 17.4, 0.11, 2.4)
-      // bamboo groves behind the terraces
+      // bamboo gardens beside the palace
       const bamboo = new Parts()
       for (const l of landmarks(id, lay.yaw)) {
+        // a low stone kerb round each grove
+        const kerb = new THREE.TorusGeometry(2.6, 0.22, 4, 18)
+        kerb.rotateX(Math.PI / 2)
+        stone.add(tint(place(kerb, l.x, 0.12, l.z), look.cap, { color: 0x4f6b2c, y: 0.1, k: 0.6 }))
         for (let k = 0; k < 16; k++) {
           const a = (k / 16) * Math.PI * 2 + k
           const rr = 0.25 + ((k * 0.37) % 1) * 1.05
@@ -479,38 +384,42 @@ export function buildBases(scene: THREE.Scene): BaseDecor {
 
     if (id === 'air') {
       for (const l of landmarks(id, lay.yaw)) {
-        // five-storey pagoda on a stone plinth
+        // the old five-storey pagoda on a stone plinth
         stone.add(tint(place(box(6.4, 0.6, 6.4), l.x, 0.3, l.z, l.a), look.color))
         stone.add(tint(place(box(5.4, 0.5, 5.4), l.x, 0.85, l.z, l.a), look.color))
         let y = 1.1
         for (let k = 0; k < 5; k++) {
           const w = 3.6 - k * 0.42
           const h = 1.7 - k * 0.12
-          wood.add(tint(place(box(w, h, w), l.x, y + h / 2, l.z, l.a), k % 2 ? 0xa8362a : 0xb8402e))
+          P.plaster.add(tint(place(box(w, h, w), l.x, y + h / 2, l.z, l.a), k % 2 ? 0xa8362a : 0xb8402e))
           y += h
           const rf = roof(w * 0.95 + 0.9, 0.75)
           rf.rotateY(l.a)
           rf.translate(l.x, y - 0.12, l.z)
-          dark.add(tint(rf, 0x3a3f46))
+          P.roof.add(tint(rf, 0x3a3f46))
           y += 0.35
         }
         const spire = new THREE.CylinderGeometry(0.05, 0.12, 2.6, 6)
         dark.add(tint(place(spire, l.x, y + 1.3, l.z), 0xb08d3a))
         for (let k = 0; k < 6; k++) dark.add(tint(place(new THREE.TorusGeometry(0.22 - k * 0.02, 0.04, 4, 10).rotateX(Math.PI / 2), l.x, y + 0.4 + k * 0.3, l.z), 0xb08d3a))
         for (const c of l.colliders) colliders.push({ x: lay.x + c.x, z: lay.z + c.z, r: c.r })
-        // prayer flags: strings from the pagoda top out to the wall's back corners
+        // prayer flags: strings from the pagoda top out to the two nearest wall towers
         const top = new THREE.Vector3(lay.x + l.x, groundY + y + 0.5, lay.z + l.z)
-        const ends = hugSpots(lay.yaw, 11.4).filter((s) => Math.cos(s.a - (fwd + Math.PI)) > 0.8)
+        const near = wallTowerAngles(lay.yaw)
+          .map((ta) => ({ ta, d: Math.abs(angleDiff(ta, l.a)) }))
+          .sort((p, q) => p.d - q.d)
+          .slice(0, 2)
         const flagPts: { p: THREE.Vector3; d: THREE.Vector3 }[] = []
         const lines: number[] = []
-        for (const e of ends) {
-          const end = new THREE.Vector3(lay.x + e.x, groundY + 2.9, lay.z + e.z)
-          const n = 14
+        for (const e of near) {
+          const ep = at(e.ta, CITY.wallR - 1.5)
+          const end = new THREE.Vector3(lay.x + ep.x, groundY + CITY.wallH.air + 1.5, lay.z + ep.z)
+          const n = 22
           let prev = top
           for (let i = 1; i <= n; i++) {
             const t = i / n
             const p = top.clone().lerp(end, t)
-            p.y -= Math.sin(t * Math.PI) * 0.7
+            p.y -= Math.sin(t * Math.PI) * 1.6
             lines.push(prev.x, prev.y, prev.z, p.x, p.y, p.z)
             if (i < n) flagPts.push({ p, d: end.clone().sub(top).setY(0).normalize() })
             prev = p
@@ -578,9 +487,8 @@ export function buildBases(scene: THREE.Scene): BaseDecor {
     }
 
     if (id === 'water') {
-      // stone lanterns (toro) hugging the wall, their light reflected on the water
-      const lights = new Parts()
-      for (const s of hugSpots(lay.yaw, 12.6).filter((_, i) => i % 2 === 1)) {
+      // stone lanterns (toro) along the inside of the wall
+      for (const s of hugSpots(lay.yaw).filter((_, i) => i % 2 === 1)) {
         stone.add(tint(place(box(0.6, 0.18, 0.6), s.x, 0.09, s.z, s.a), look.cap))
         stone.add(tint(place(new THREE.CylinderGeometry(0.13, 0.16, 0.9, 6), s.x, 0.63, s.z), look.color))
         stone.add(tint(place(box(0.55, 0.12, 0.55), s.x, 1.14, s.z, s.a), look.cap))
@@ -588,99 +496,116 @@ export function buildBases(scene: THREE.Scene): BaseDecor {
         rf.rotateY(s.a)
         rf.translate(s.x, 1.62, s.z)
         stone.add(tint(rf, look.cap))
-        lights.add(place(new THREE.BoxGeometry(0.36, 0.36, 0.36), s.x, 1.38, s.z, s.a))
-        // the reflection: a soft streak lying on the water, turned toward the camera each frame
-        const glint = new THREE.Mesh(
-          new THREE.PlaneGeometry(0.7, 3.2),
-          new THREE.MeshBasicMaterial({ map: glow, color: 0xffb860, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55 }),
-        )
-        glint.rotation.x = -Math.PI / 2
-        const out = at(s.a, 1.2)
-        glint.position.set(lay.x + s.x + out.x, groundY + 0.07, lay.z + s.z + out.z)
-        glint.userData.onTerrain = true
-        glint.userData.noAO = true
-        scene.add(glint)
-        glints.push({ mesh: glint, phase: s.a * 3 })
+        P.glow.add(tint(place(new THREE.BoxGeometry(0.36, 0.36, 0.36), s.x, 1.38, s.z, s.a), 0xffc677))
       }
-      const lm = lights.mesh(new THREE.MeshBasicMaterial({ color: 0xffc677, vertexColors: true }), false)
-      if (lm) root.add(lm)
-      // the waterfall: a rock cliff behind the base, water pouring off it into the lagoon
+      // the waterfall: a rock cliff behind the city, water pouring off it into the moat
       const spray: THREE.Vector3[] = []
       for (const l of landmarks(id, lay.yaw)) {
-        for (let k = 0; k < 7; k++) {
-          const off = (k - 3) * 1.25
-          const p = at(l.a + off / 21, 21 + (k % 2) * 0.8 + 0.8)
-          const r = new THREE.DodecahedronGeometry(1.6 + (k % 3) * 0.4, 0)
-          r.scale(1, 2.4 + (3 - Math.abs(k - 3)) * 0.5, 1)
-          stone.add(tint(place(r, p.x, 2.2, p.z, k * 1.7), 0x5b6a70, { color: 0x3f5a35, y: 3.5, k: 0.5 }))
+        const R = Math.hypot(l.x, l.z)
+        for (let k = 0; k < 9; k++) {
+          const off = (k - 4) * 1.35
+          const p = at(l.a + off / R, R + 1.2 + (k % 2) * 0.8)
+          const r = new THREE.DodecahedronGeometry(1.7 + (k % 3) * 0.45, 0)
+          r.scale(1, 2.8 + (4 - Math.abs(k - 4)) * 0.55, 1)
+          stone.add(tint(place(r, p.x, 2.6, p.z, k * 1.7), 0x5b6a70, { color: 0x3f5a35, y: 3.5, k: 0.5 }))
         }
         const ftex = fallsTexture()
         falls.push(ftex)
         const sheet = new THREE.Mesh(
-          new THREE.PlaneGeometry(2.6, 6.4, 1, 6),
+          new THREE.PlaneGeometry(3.2, 8.4, 1, 8),
           new THREE.MeshBasicMaterial({ map: ftex, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
         )
-        const fp = at(l.a, 19.6)
-        sheet.position.set(lay.x + fp.x, groundY + 3.1, lay.z + fp.z)
+        const fp = at(l.a, R - 0.6)
+        sheet.position.set(lay.x + fp.x, groundY + 4.1, lay.z + fp.z)
         sheet.rotation.y = l.a
         // lean the bottom out a little, like water leaving a lip
         const sp = sheet.geometry.getAttribute('position') as THREE.BufferAttribute
-        for (let i = 0; i < sp.count; i++) sp.setZ(i, -Math.pow((3.2 - sp.getY(i)) / 6.4, 2) * 0.9)
+        for (let i = 0; i < sp.count; i++) sp.setZ(i, -Math.pow((4.2 - sp.getY(i)) / 8.4, 2) * 1.2)
         sheet.geometry.computeVertexNormals()
         sheet.userData.onTerrain = true
         sheet.userData.noAO = true
         scene.add(sheet)
         const foam = new THREE.Mesh(
-          new THREE.CircleGeometry(2.2, 16),
+          new THREE.CircleGeometry(2.6, 16),
           new THREE.MeshBasicMaterial({ map: glow, color: 0xe8f6ff, transparent: true, depthWrite: false, opacity: 0.8 }),
         )
         foam.rotation.x = -Math.PI / 2
-        const bp = at(l.a, 18.7)
+        const bp = at(l.a, R - 1.8)
         foam.position.set(lay.x + bp.x, groundY + 0.09, lay.z + bp.z)
         foam.userData.onTerrain = true
         foam.userData.noAO = true
         scene.add(foam)
-        for (let k = 0; k < 5; k++) spray.push(new THREE.Vector3(lay.x + bp.x + (k - 2) * 0.4, groundY + 0.2, lay.z + bp.z))
+        for (let k = 0; k < 5; k++) spray.push(new THREE.Vector3(lay.x + bp.x + (k - 2) * 0.5, groundY + 0.2, lay.z + bp.z))
         for (const c of l.colliders) colliders.push({ x: lay.x + c.x, z: lay.z + c.z, r: c.r })
       }
-      scene.add(risers('spray', spray, 90, 0x9fc6d8, { life: 1.8, rise: 2.4, spread: 1.8, size: 0.6, drift: 0.8 }, wind))
+      scene.add(risers('spray', spray, 110, 0x9fc6d8, { life: 1.8, rise: 2.8, spread: 2.0, size: 0.6, drift: 0.8 }, wind))
     }
 
-    const stoneMat = elementStone(id)
-    const woodMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 })
-    const darkMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: id === 'air' ? 0.25 : 0 })
-    for (const [parts, mat] of [
-      [stone, stoneMat],
-      [wood, woodMat],
-      [dark, darkMat],
-    ] as [Parts, THREE.Material][]) {
-      const m = parts.mesh(mat)
-      if (m) root.add(m)
+    // --- one mesh per material for the whole city ---
+    const lavaMat = new THREE.MeshBasicMaterial({ color: 0xff6a1a, vertexColors: true })
+    lavaMats.push(lavaMat)
+    const cloth = bannerCloth(id)
+    const mats: [Parts, THREE.Material, boolean][] = [
+      [P.stone, elementStone(id), true],
+      [P.plaster, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: id === 'water' ? 0.55 : 0.88 }), true],
+      [P.roof, new THREE.MeshStandardMaterial({ vertexColors: true, map: tiles, roughness: 0.42, metalness: 0.12, side: THREE.DoubleSide }), true],
+      [P.trim, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }), true],
+      [P.glow, new THREE.MeshBasicMaterial({ vertexColors: true }), false],
+      [P.metal, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.85 }), true],
+      [
+        P.ice,
+        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.14, metalness: 0.05, emissive: 0x16344a, emissiveIntensity: 0.35 }),
+        true,
+      ],
+      [P.lava, lavaMat, false],
+      [P.water, new THREE.MeshStandardMaterial({ color: 0x2f86b8, vertexColors: true, roughness: 0.05, metalness: 0.25 }), false],
+      [P.cloth, new THREE.MeshStandardMaterial({ map: cloth, roughness: 0.85, side: THREE.DoubleSide }), true],
+    ]
+    for (const [parts, mat, shadow] of mats) {
+      const m = parts.mesh(mat, shadow)
+      if (!m) continue
+      if (!shadow) m.receiveShadow = false
+      root.add(m)
     }
   }
 
-  const camDir = new THREE.Vector3()
+  // every brazier flame in one instanced mesh (two crossed quads each), flickered on the CPU
+  const q1 = new THREE.PlaneGeometry(0.85, 1.4)
+  const q2 = new THREE.PlaneGeometry(0.85, 1.4).rotateY(Math.PI / 2)
+  const fg = mergeGeometries([q1, q2]) as THREE.BufferGeometry
+  fg.translate(0, 0.62, 0)
+  const flames = new THREE.InstancedMesh(fg, flameMat, Math.max(1, flameSpots.length))
+  flames.count = flameSpots.length
+  flames.userData.onTerrain = true
+  flames.userData.noAO = true
+  flames.frustumCulled = false
+  scene.add(flames)
+  const fm = new THREE.Matrix4()
+  const fq = new THREE.Quaternion()
+  const fs = new THREE.Vector3()
+  const fp = new THREE.Vector3()
+  const yAxis = new THREE.Vector3(0, 1, 0)
+
   return {
     colliders,
     update(time: number, cam: { x: number; y: number; z: number }) {
       wind.value = time
-      for (const f of flames) {
+      for (let i = 0; i < flameSpots.length; i++) {
+        const f = flameSpots[i]
         const k = 0.85 + Math.sin(time * 11 + f.phase) * 0.08 + Math.sin(time * 17.3 + f.phase * 2) * 0.06
-        f.mesh.scale.set(1 + Math.sin(time * 7 + f.phase) * 0.06, k, 1)
-        f.mesh.rotation.y = time * 0.3 + f.phase
+        fs.set((1 + Math.sin(time * 7 + f.phase) * 0.06) * f.s, k * f.s, f.s)
+        fq.setFromAxisAngle(yAxis, time * 0.3 + f.phase)
+        fp.set(f.x, f.y, f.z)
+        flames.setMatrixAt(i, fm.compose(fp, fq, fs))
       }
-      for (const m of lavaMats) m.color.setRGB(1, 0.42 + Math.sin(time * 2.1) * 0.08, 0.1)
+      flames.instanceMatrix.needsUpdate = true
+      for (const m of lavaMats) (m as THREE.MeshBasicMaterial).color.setRGB(1, 0.42 + Math.sin(time * 2.1) * 0.08, 0.1)
       for (const c of chimes) {
         c.obj.rotation.z = Math.sin(time * 2.3 + c.phase) * 0.18
         c.obj.rotation.x = Math.sin(time * 1.7 + c.phase * 1.3) * 0.12
       }
       for (const t of falls) t.offset.y = (time * 1.4) % 1
-      for (const g of glints) {
-        // a reflection stretches from the light toward the viewer
-        camDir.set(cam.x - g.mesh.position.x, 0, cam.z - g.mesh.position.z)
-        g.mesh.rotation.set(-Math.PI / 2, 0, Math.atan2(camDir.x, camDir.z) + Math.PI)
-        ;(g.mesh.material as THREE.MeshBasicMaterial).opacity = 0.45 + Math.sin(time * 3 + g.phase) * 0.1
-      }
+      void cam
     },
   }
 }
