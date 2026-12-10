@@ -7,6 +7,7 @@ import { fortressFeatures } from '../../src/game/fortress.ts'
 import { HOLLOW_CITADEL } from '../../src/game/map-defs.ts'
 import { registerMap, useMap } from '../../src/game/maps.ts'
 import { heightAt } from '../../src/game/terrain.ts'
+import { SiegeVisuals } from '../../src/game/siege-visuals.ts'
 
 registerMap(HOLLOW_CITADEL)
 useMap(HOLLOW_CITADEL.id)
@@ -34,7 +35,29 @@ const t0 = performance.now()
 const looks = buildFortress(scene, fortressFeatures(HOLLOW_CITADEL.fortress ?? { seed: 11 }))
 const builtMs = Math.round(performance.now() - t0)
 
+let tools: SiegeVisuals | null = null
 const lab = {
+  /** the siege tools (10.9 looks) before the curtain wall, all at step `t` (0..1): ladders, the ram, a ramp, an ice bridge, an updraft */
+  siege(t: number) {
+    if (!tools) {
+      tools = new SiegeVisuals(scene)
+      const top = (x: number, z: number) => heightAt(x, z) + 14.8
+      tools.ladder('a', { x: -74, z: 33.6 }, { x: -74, y: top(-74, 40), z: 37.6 })
+      tools.ladder('b', { x: -78, z: 33.6 }, { x: -78, y: top(-78, 40), z: 37.6 })
+      tools.ram('ram')
+      tools.ramp('ramp', { x: -60, z: 19 }, { x: -60, y: top(-60, 40), z: 37.4 })
+      tools.bridge('ice', { x: -30, y: heightAt(-30, 21) + 0.2, z: 21 }, { x: -30, y: heightAt(-30, 34) + 0.2, z: 34 })
+      tools.updraft('air', -45, 34.5)
+    }
+    tools.raise('a', t)
+    tools.raise('b', t * 0.5)
+    tools.ramAt('ram', 0, 29, 0, t * 2 - 1)
+    tools.rampRise('ramp', t)
+    tools.bridgeGrow('ice', t)
+    tools.draftLevel('air', t)
+    tools.update(performance.now() / 1000)
+    return tools.info()
+  },
   view(from: number[], to: number[]) {
     camera.position.set(from[0], from[1], from[2])
     camera.lookAt(to[0], to[1], to[2])
