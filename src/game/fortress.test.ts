@@ -87,6 +87,15 @@ const run = (open: string[], extra: Circle[] = []) => flood(grid([...fortressCol
 const allOpen = run(['gate', 'inner-gate'])
 assert.ok(reaches(allOpen, throne.x, throne.z, throne.r + 2), 'camp to the Throne through the gates')
 for (const z of featuresOf(fs, 'zone')) assert.ok(reaches(allOpen, z.x, z.z, z.r), `objective ${z.id} reachable`)
+// the valley's cliffs close the bailey's sides: nobody gets round behind the inner ward
+{
+  const cx = FORT.curtain.half + FORT.cliff.inset + 3
+  let past = false
+  for (let j = Math.ceil(FORT.curtain.z + 4 + E); j < N && !past; j++) {
+    for (let i = 0; i < N; i++) if (allOpen[j * N + i] && Math.abs(i - E + 0.5) > cx) { past = true; break }
+  }
+  assert.ok(!past, 'the cliffs seal the bailey sides')
+}
 
 // both walls are sealed while their gates stand: nothing past the curtain wall
 const shut = run([])

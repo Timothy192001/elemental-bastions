@@ -18,6 +18,13 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-10 — Fortress Siege 10.2: the Hollow Citadel's ground.** Branch `claude/siege-10.2`.
+  - **Rules:** `fortress.ts` `fortressGround(features)` turns the layout into ground shapes: `cut` (trenches, the zig-zag, the moat; crossings and the bridge fill them back), `raise` (the inner ward's rock +6 m and its ramp road), `cliff` (26 m walls from the curtain's ends to the field edge, so the bailey can only be reached through the wall), `pad` (fort floors and the camp flattened). The cliffs got colliders too (`fortressColliders`).
+  - **Terrain:** `terrain.ts` keeps the shapes in a 16 m grid (`groundShapes()` count, `cutDepth`), applied at the end of `heightAt` only on a fortress map; Bastions and the Ruined Plain are byte-identical (`tools/maps/snapshot.ts` before / after).
+  - **Look:** `world.ts` paints cut ground as churned earth with mud at the bottom and raised ground as stone (darker rock on the cliffs); no plaza, city props, roads or banners on a fortress map. `game.ts`: no cores or starter towers on a fortress map; hook `fortressPreview(element)` starts a plain match on the map (until 10.6 makes the mode).
+  - **Checks:** `terrain.test.ts` (trench floor and lips, crossings and the bridge uncut, moat depth, the rock, the ramp under 30°, cliffs, flat fort floors, switching back). Pictures from `tools/shots/fortress-ground.cjs`.
+  - **For chat B:** the moat is cut 1.1 m deeper than its water line; its water surface (`surfaces.ts`) belongs in 10.4.
+
 - **2026-12-10 — Fortress Siege 10.3: the war band rules and the Army Builder (chat B, branch `claude/siegeb-armybuilder`).** The horde (below) was merged to main first, as Tim asked (`db26f1b`).
   - **Rules:** `warband.ts` (tested): squads of 2-6 with element, class, two of 12 dyes (told apart with red-green colour blindness), crest, champion, Taishō and starting order; 30 command points (+2 a rank); share codes `EBW1-`; a default war band for every element and rank; `fieldShares` for the alive cap.
   - **Panel:** `army-builder.ts` (`ebv-`, `eb_warband`, 3 designs), checked at 844x390 and 1280x800 by `tools/shots/army-builder.cjs`. Exports `openArmyBuilder`, `getWarband`, `warbandLabel` for chat A's 10.6 (request in the plan).
