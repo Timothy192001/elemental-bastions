@@ -275,7 +275,7 @@ You and a war band you design yourself fight through layer after layer of defenc
 - [x] **10.16 The Long Road layout** [A]: `outposts.ts`: five small bases (border tower, ford stockade, twin hill forts, walled village, Legion vanguard camp) up a winding valley before the citadel; camp to keep about 1 km.
 - [x] **10.17 Ten lines** (spawn choice still to do) [A]: `assault.ts` reads its lines from the features; spawn choice; sleeping garrisons beyond the next line.
 - [ ] **10.18 Small base art** [B]: the five bases, the road, the stream, the woods; far versions of each.
-- [ ] **10.7 The garrison** [A]: `garrison.ts` (defenders per line, wake and fall back, reserves, the phone cap), new kinds spear wall / archer on the wall / catapult crew.
+- [ ] **10.7 The garrison** [A]: `garrison.ts` (defenders per line, wake and fall back, reserves, the phone cap), new kinds spear wall / archer on the wall / catapult crew. (10 Dec, part done: the horde is the garrison on every line: `assault.ts` `postDefenders`, `game.ts` wakes, steps, refills and draws it, falls back with its line; your moves and the war band hit it. Check `tools/shots/horde-siege.cjs`. Still to do: the new kinds.)
 - [ ] **10.8 Moving through the fortress** [A]: `fortWay` routes, trenches in and out, wall walks and stairs.
 - [ ] **10.9 Breaking in** [A rules, B looks]: gates and weak sections, ladders, the ram, Fire burns wood, Earth ramp, Water ice bridge, Air updraft.
 - [ ] **10.10 Commanding the war band** [A rules, B controls]: Follow me / Hold / Charge.
