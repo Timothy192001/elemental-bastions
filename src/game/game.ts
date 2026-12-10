@@ -169,9 +169,11 @@ import {
   type MatchView,
   type ModeDef,
 } from './modes.ts'
+import { LEGION, legionStats, pickLegion, slingSpot, bruteIgnores, warlordDue, type LegionKind } from './legion.ts'
+import { legionCaptain } from './legion-look.ts'
 import { HeroCards, type HeroCardView } from './hero-cards.ts'
 import { HERO, HEROES, allyHeroes, downedPulse, heroCall, heroHomes, heroPost, playerHero, reviveRate, ringHeal, stepRing, type HeroId, type MateView, type PostWorld } from './heroes.ts'
-import { STAND, aliveCap, bledOut, newStand, revived, reviveStep, spawnPlan, standLine, standStatus, stepStand, type StandState } from './stand.ts'
+import { STAND, aliveCap, bledOut, newStand, revived, reviveStep, spawnPlan, standLine, standStatus, stepStand, type StandState, waveSize } from './stand.ts'
 import { SetupPanel } from './setup-panel.ts'
 import { GUARD, dropGuard, makeGuard, resetGuard, resolveGuard, stepGuard, type GuardState } from './guard.ts'
 import {
@@ -206,6 +208,8 @@ interface Fighter {
   bendEl: ElementId
   // Last Stand (MASTER_PLAN 9.3): which of the five heroes this ally is (the player's is `playerHero`)
   hero?: HeroId
+  // Last Stand (MASTER_PLAN 9.4): the Hollow Legion's kind for the horde
+  legion?: LegionKind
   role: Role
   x: number
   z: number
@@ -582,7 +586,7 @@ export class Game {
   private skill: Skill = SKILL.samurai
   /** Bot skill for one fighter: Last Stand's ally heroes (9.3) fight at Samurai whatever the enemy skill. */
   private skillOf(f: Fighter): Skill {
-    return f.hero ? SKILL.samurai : this.skill
+    return f.hero ? SKILL.samurai : f.legion === 'warlord' ? SKILL.shogun : this.skill
   }
   private retreatTuning: BrainTuning = { ...BRAIN, retreatBelow: SKILL.samurai.retreatBelow }
   private acts = new WeakMap<Fighter, BotAct>()
@@ -1515,6 +1519,8 @@ export class Game {
     el('btn-art2').textContent = this.slotButton(this.slotB)
     this.playerHero = playerHero(id, this.harmonist)
     this.ringT = 0
+    this.warlordWave = 0
+    this.standCap = null
     if (this.stand) this.seedHeroes(id)
     else for (const faction of ORDER) this.seedArmy(faction)
     if (this.stand && !this.heroCards) this.heroCards = new HeroCards(this.hud)
@@ -1698,6 +1704,10 @@ export class Game {
   /** Last Stand (9.3): the player's hero, and the Water hero's healing-ring timer. */
   private playerHero: HeroId = 'fire'
   private ringT = 0
+  /** The wave whose warlord has come (9.4). */
+  private warlordWave = 0
+  /** Test hook only: the alive cap instead of the device's (benchmarks). */
+  private standCap: number | null = null
   private heroWorld: PostWorld | null = null
   private heroWorldAt = -1
   private reviveRings: THREE.Mesh[] = []
@@ -2016,16 +2026,41 @@ export class Game {
     const open = this.standCamps.map((c) => this.coreState[c].alive)
     // every camp broken: the rest of the wave never comes
     if (!open.some(Boolean)) st.toSpawn = 0
-    const plan = spawnPlan(st, dt, alive, aliveCap(this.coarse()), open)
+    const plan = spawnPlan(st, dt, alive, this.standCap ?? aliveCap(this.coarse()), open)
     for (let i = 0; i < plan.length; i++) {
       const camp = this.standCamps[i]
       const lay = LAYOUTS[camp]
       for (let k = 0; k < plan[i]; k++) {
         const at = resolveCircle(lay.spawn.x + (Math.random() - 0.5) * 7, lay.spawn.z + (Math.random() - 0.5) * 7, 0.5, this.world.colliders)
         // the horde always marches (a skirmisher would hang about the centre waiting for company)
-        this.spawnFighter(camp, 'march', at.x, at.z, lay.yaw)
+        this.makeLegion(this.spawnFighter(camp, 'march', at.x, at.z, lay.yaw), pickLegion(Math.random()))
       }
     }
+    // from wave 5 a warlord leads the second half of the wave (9.4)
+    const size = waveSize(st.wave, normalizeDifficulty(this.setup.difficulty))
+    const openCamps = this.standCamps.filter((_, i) => open[i])
+    if (st.phase === 'wave' && openCamps.length && warlordDue(st.wave, size - st.toSpawn, size, this.warlordWave === st.wave)) {
+      this.warlordWave = st.wave
+      const camp = openCamps[Math.floor(Math.random() * openCamps.length)]
+      const lay = LAYOUTS[camp]
+      const at = resolveCircle(lay.spawn.x, lay.spawn.z, 0.7, this.world.colliders)
+      this.makeLegion(this.spawnFighter(camp, 'march', at.x, at.z, lay.yaw, camp), 'warlord')
+      this.hint('A warlord leads this wave. Bring him down!')
+      this.hintT = 3
+    }
+  }
+
+  /** Turns a fresh horde fighter into one of the Hollow Legion (9.4): its numbers, its size. */
+  private makeLegion(f: Fighter, kind: LegionKind): void {
+    const st = legionStats(kind)
+    const def = ELEMENTS[f.faction]
+    f.legion = kind
+    // the warlord wears a full captain but is measured against a soldier
+    const hp = (kind === 'warlord' ? def.soldierHp : f.maxHp) * st.hp
+    f.hp = f.maxHp = hp
+    f.damage = (kind === 'warlord' ? def.soldierDamage : f.damage) * st.damage
+    f.speed *= st.speed
+    f.figure.root.scale.multiplyScalar(st.size)
   }
 
   /** Last Stand: the waves, the breaks, downed heroes, and the match's status for modes.ts. */
@@ -4305,9 +4340,14 @@ export class Game {
     } else if (f.alive && f.hurt > 0) {
       g.setHex(0xffb080)
       k = 0.28
+    } else if (f.legion) {
+      // the Hollow Legion's sickly violet (9.4)
+      const v = LEGION.glow[f.legion]
+      g.setRGB(v[0], v[1], v[2])
+      k = 1
     }
     const root = f.figure.root
-    this.crowd.add(f.faction, root.position.x, root.position.y, root.position.z, f.yaw, root.scale.x, pose.clip, pose.t, g.r * k, g.g * k, g.b * k)
+    this.crowd.add(f.faction, root.position.x, root.position.y, root.position.z, f.yaw, root.scale.x, pose.clip, pose.t, g.r * k, g.g * k, g.b * k, f.legion ? LEGION.tint[f.legion] : 0)
     if (f.alive && f.burnT > 0 && dt > 0) this.burnWisps(f, dt)
     this.soakLook(f, dt)
   }
@@ -4345,6 +4385,8 @@ export class Game {
     if (!anim) return
     // the Harmonist's all-element look (9.5); the medallion and the punches follow the element in use
     if (((f.role === 'player' && this.harmonist) || f.hero === 'harmonist') && anim.root.userData.harmEl !== f.bendEl) harmonizeCaptain(anim, f.bendEl)
+    // the Hollow Legion's look on a lent or worn captain (9.4); off again when the captain goes back to the pool
+    legionCaptain(anim, f.legion ? LEGION.tint[f.legion] : 0)
     // Mesh detail by distance: coarser versions once their error is under ~1.5 px.
     this.renderer.getDrawingBufferSize(this.lodBuf)
     if (this.lodForce !== null) anim.lod.set(this.lodForce)
@@ -4640,6 +4682,24 @@ export class Game {
       return { kind: 'point', x: mind.retreatX, z: mind.retreatZ }
     }
 
+    // Last Stand (9.4): brutes walk past heroes to the gates and the Heartstone; slingers keep their distance
+    if (this.stand && f.legion === 'brute' && seen.target) {
+      const t = seen.target
+      if (!bruteIgnores(Math.hypot(t.x - f.x, t.z - f.z))) {
+        mind.target = t
+        return { kind: 'unit', id: t.id }
+      }
+      // otherwise on with the march: a shut gate in the way becomes the target (breach)
+      seen.target = null
+    }
+    if (this.stand && f.legion === 'slinger' && seen.target) {
+      const t = seen.target
+      mind.target = t
+      const spot = slingSpot(f.x, f.z, t.x, t.z)
+      if (spot) return { kind: 'point', x: spot.x, z: spot.z }
+      f.yaw = Math.atan2(t.x - f.x, t.z - f.z)
+      return { kind: 'point', x: f.x, z: f.z }
+    }
     // Last Stand (9.3): an ally hero answers a downed teammate, then the plaza, then holds its post
     if (this.stand && f.hero) {
       const w = this.heroWorldNow()
@@ -5374,11 +5434,13 @@ export class Game {
     const own = attacker && from === null
     // the Harmonist (9.5) hits a little softer with everything
     const classDmg = (own ? attacker.auraK : 1) * (attacker?.role === 'player' ? damageScale(this.harmonist) : attacker?.hero === 'harmonist' ? damageScale(true) : 1)
-    const classKnock = (own ? CLASSES[attacker.cls].knockDealt : 1) * CLASSES[victim.cls].knockTaken
+    const classKnock = (own ? CLASSES[attacker.cls].knockDealt : 1) * CLASSES[victim.cls].knockTaken * (victim.legion ? legionStats(victim.legion).knockTaken : 1)
     const damage = (blocked ? strike.damage * GUARD.blockDamage : strike.damage) * classDmg * this.kit.takenK(victim.id)
     const knock = (blocked ? strike.knock * GUARD.blockKnock : strike.knock) * classKnock
     victim.hp -= damage
     this.lastDamage = damage
+    // a brute's blow staggers a hero (9.4)
+    if (!blocked && own && attacker.legion === 'brute' && victim.stunT <= 0 && !this.foe(victim.faction, this.element)) victim.stunT = LEGION.bruteStagger
     if (attacker?.role === 'player') this.stats.damage += Math.min(damage, Math.max(0, victim.hp + damage))
     victim.hurt = blocked ? 0.05 : 0.14
     if (!blocked) {
@@ -7248,6 +7310,11 @@ export class Game {
         // a downed hero (9.3): a slow red pulse while they can still be saved
         fig.bodyMat.emissive.setHex(0xd01818)
         fig.bodyMat.emissiveIntensity = 0.12 + 0.3 * downedPulse(time)
+      } else if (f.legion && f.alive) {
+        // the Hollow Legion's violet (9.4), as on the crowd soldiers
+        const v = LEGION.glow[f.legion]
+        fig.bodyMat.emissive.setRGB(v[0], v[1], v[2])
+        fig.bodyMat.emissiveIntensity = 1
       } else fig.bodyMat.emissiveIntensity = 0
       if (f.alive && f.burnT > 0 && animDt > 0) this.burnWisps(f, animDt)
       this.soakLook(f, animDt)
@@ -8349,11 +8416,26 @@ export class Game {
               .filter((f) => !self.foe(f.faction, self.element))
               .map((f) => ({ hero: self.heroOf(f), city: f.faction, el: f.bendEl, alive: f.alive, hp: Math.round(f.hp), maxHp: Math.round(f.maxHp), x: +f.x.toFixed(1), z: +f.z.toFixed(1), full: !!f.figure.anim, revive: +(self.reviveP.get(f) ?? 0).toFixed(2), focus: self.minds.get(f)?.focus ?? null })),
             ring: +self.ringT.toFixed(2),
-            horde: self.fighters.filter((f) => f.alive && self.foe(f.faction, self.element)).slice(0, 12).map((f) => ({ c: f.faction, x: Math.round(f.x), z: Math.round(f.z), role: f.role, focus: self.minds.get(f)?.focus ?? null })),
+            horde: self.fighters.filter((f) => f.alive && self.foe(f.faction, self.element)).slice(0, 12).map((f) => ({ c: f.faction, x: Math.round(f.x), z: Math.round(f.z), role: f.role, legion: f.legion ?? null, hp: Math.round(f.hp), focus: self.minds.get(f)?.focus ?? null })),
+            legion: (() => { const n: Record<string, number> = {}; for (const f of self.fighters) if (f.alive && f.legion) n[f.legion] = (n[f.legion] ?? 0) + 1; return n })(),
+            warlordWave: self.warlordWave,
+            warlord: (() => { const w = self.fighters.find((f) => f.alive && f.legion === 'warlord'); return w ? { x: w.x, z: w.z, hp: Math.round(w.hp), yaw: w.yaw } : null })(),
+            brutes: self.fighters.filter((f) => f.alive && f.legion === 'brute').map((f) => ({ x: f.x, z: f.z, yaw: f.yaw })),
             cards: document.querySelectorAll('#ebr-cards .ebr-card').length,
           }
         },
         /** Last Stand test: kill every foe on the field at once. */
+        /** Last Stand: jump to just before wave n (its break ends next tick). */
+        standWave(n: number, cap: number | null = null) {
+          const st = self.stand
+          if (!st) return
+          self.standCap = cap
+          st.wave = n - 1
+          st.cleared = n - 1
+          st.phase = 'break'
+          st.breakLeft = 0.01
+          st.toSpawn = 0
+        },
         clearFoes() {
           for (const f of self.fighters) if (f.alive && self.foe(f.faction, self.element)) self.fell(f, null)
         },

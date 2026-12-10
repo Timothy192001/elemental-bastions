@@ -12,6 +12,7 @@
 // Per soldier (instance) the game sends a matrix and two small attributes: the two frames and blend,
 // and the armour glow (a hit's pale flash, a burn, frost), added to the material's emissive light.
 
+import { LEGION_FRAG } from './legion-look.ts'
 import * as THREE from 'three'
 import type { ElementId } from './elements.ts'
 import { ORDER } from './elements.ts'
@@ -129,9 +130,10 @@ export class Crowd {
 
   /**
    * One soldier: where it stands (feet), its facing and size, the clip and seconds into it, and the
-   * armour glow colour (linear, already scaled; 0 = none). False if off screen or not baked.
+   * armour glow colour (linear, already scaled; 0 = none) and the Hollow Legion's tint (0 = none, 1 = full;
+   * legion-look.ts). False if off screen or not baked.
    */
-  add(id: ElementId, x: number, y: number, z: number, yaw: number, scale: number, clip: CrowdClip, t: number, r: number, g: number, bl: number): boolean {
+  add(id: ElementId, x: number, y: number, z: number, yaw: number, scale: number, clip: CrowdClip, t: number, r: number, g: number, bl: number, legion = 0): boolean {
     const baked = this.els.get(id)
     if (!baked) return false
     const far = Math.hypot(x - this.eye.x, z - this.eye.z) > ARMY.farFrom
@@ -157,7 +159,7 @@ export class Crowd {
     a[i * 4] = f.a
     a[i * 4 + 1] = f.b
     a[i * 4 + 2] = f.k
-    a[i * 4 + 3] = 0
+    a[i * 4 + 3] = legion
     const gl = b.glow.array as Float32Array
     gl[i * 3] = r
     gl[i * 3 + 1] = g
@@ -497,11 +499,12 @@ function crowdMaterial(src: THREE.MeshStandardMaterial): THREE.MeshStandardMater
     prev.call(src, sh, r)
     Object.assign(sh.uniforms, mat.userData.vat)
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\n' + VAT_HEAD + 'attribute vec3 aGlow;\nvarying vec3 vEbGlow;')
+      .replace('#include <common>', '#include <common>\n' + VAT_HEAD + 'attribute vec3 aGlow;\nvarying vec3 vEbGlow;\nvarying float ebLeg;')
       .replace('#include <beginnormal_vertex>', VAT_NRM)
-      .replace('#include <begin_vertex>', VAT_POS + 'vEbGlow = aGlow;')
+      .replace('#include <begin_vertex>', VAT_POS + 'vEbGlow = aGlow;\nebLeg = aAnim.w;')
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vEbGlow;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vEbGlow;\nvarying float ebLeg;')
+      .replace('#include <map_fragment>', '#include <map_fragment>\n' + LEGION_FRAG)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vEbGlow;')
   }
   mat.customProgramCacheKey = () => key + '|crowd'
