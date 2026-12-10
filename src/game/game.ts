@@ -202,6 +202,7 @@ import {
   type Circle,
 } from './sim.ts'
 import { DEFAULT_MAP, arenaHeart, currentMap, mapList, registerMap, useMap, type MapDef } from './maps.ts'
+import { HOLLOW_CITADEL, MAP_DEFS } from './map-defs.ts'
 import { ARENA, arenaGates, arenaSpawn, arenaWay, type ArenaDef } from './arena.ts'
 import { BACKDROP_FAR } from './backdrop.ts'
 import { buildWorld, createTower, createWall, type CoreNodes, type World } from './world.ts'
@@ -1519,8 +1520,10 @@ export class Game {
     this.loadMap(this.setup.map ?? DEFAULT_MAP)
     // an arena (the Ruined Plain): the Heartstone, your core, stands in the middle; the others wait hidden outside
     this.arena = arenaHeart(id) ? currentMap().arena ?? null : null
-    this.world.placeCores((o) => !this.arena || o === id)
-    this.citySpots = this.arena ? [] : citySpotsNow()
+    // a fortress map (10.1) has no cities; its cores are placed by Fortress Siege (10.6)
+    const fortress = !!currentMap().fortress
+    this.world.placeCores((o) => !fortress && (!this.arena || o === id))
+    this.citySpots = this.arena || fortress ? [] : citySpotsNow()
     this.gateShut = gateShutNow()
     this.circlesKey = NaN
     // army size (step 3): soldiers per bastion from the side's size; the mode's numbers scale with it
@@ -1876,8 +1879,8 @@ export class Game {
     for (const id of ORDER) {
       this.coreState[id] = { hp: this.coreMax, alive: true }
     }
-    // an arena has no city gates or gate towers
-    if (this.arena) return
+    // an arena or a fortress has no city gates or gate towers
+    if (this.arena || currentMap().fortress) return
     if (this.startersMade) {
       for (const s of this.structures) {
         if (!s.starter) continue
@@ -8706,6 +8709,12 @@ export class Game {
         /** Add (or replace) a map from plain data, for trying a new map before it is in map-defs.ts. */
         addMap(def: MapDef) {
           registerMap(def)
+        },
+        /** Fortress Siege preview (10.2, until its mode exists in 10.6): the Hollow Citadel in a plain match with no bots. */
+        fortressPreview(element: ElementId = 'fire') {
+          if (!MAP_DEFS.includes(HOLLOW_CITADEL)) registerMap(HOLLOW_CITADEL)
+          self.start(element, { ...self.setup, map: HOLLOW_CITADEL.id, mode: 'siege' })
+          return currentMap().id
         },
         // the move kit (8.9): both buttons' moves, the kit runner's counts, a shot charging, the pound, buffs
         /** Harmony Storm (9.6): meter, phase, orbit, shots, blasts, slams, his height. */

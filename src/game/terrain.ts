@@ -5,6 +5,7 @@
 
 import { BASE_POS, FIELD_LIMIT, ORDER_IDS, WORLD_HALF, type ElementId } from './elements.ts'
 import { BASTIONS, type HazardZone, type MapDef, type Ridge } from './map-defs.ts'
+import { fortressFeatures, fortressGround, type GroundShape } from './fortress.ts'
 
 export type { FlatZone, Ridge } from './map-defs.ts'
 
@@ -53,6 +54,121 @@ export function applyMapTerrain(def: MapDef): void {
   LAGOON.z = LAGOON_DRY.z = BASE_POS.water.z
   LAGOON.r = def.lagoon?.r ?? 0
   LAGOON_DRY.r = def.lagoon?.dry ?? 0
+  setGroundShapes(def.fortress ? fortressGround(fortressFeatures(def.fortress)) : [])
+}
+
+// ---- Fortress ground (MASTER_PLAN 10.2): trenches and the moat cut in, crossings filled back, the inner ward's
+// rock and its ramp road, the valley's cliffs, flat pads under forts. Shapes are looked up through a coarse grid,
+// so a point far from all of them costs one map lookup; maps without a fortress skip it all.
+
+type Shaped = GroundShape & { c?: number }
+const SHAPE_CELL = 16
+const shapeGrid = new Map<number, Shaped[]>()
+let groundCliff: Extract<GroundShape, { t: 'cliff' }> | null = null
+let shapeCount = 0
+const cellKey = (ix: number, iz: number) => (ix + 2048) * 4096 + (iz + 2048)
+
+/** The shapes on the ground now (for tests and the painter). */
+export function groundShapes(): number {
+  return shapeCount
+}
+
+function setGroundShapes(list: GroundShape[]): void {
+  shapeGrid.clear()
+  groundCliff = null
+  shapeCount = list.length
+  for (const sh of list) {
+    if (sh.t === 'cliff') {
+      groundCliff = sh
+      continue
+    }
+    let x0: number, x1: number, z0: number, z1: number
+    const it: Shaped = { ...sh }
+    if (sh.t === 'cut') {
+      x0 = Math.min(sh.ax, sh.bx) - sh.half
+      x1 = Math.max(sh.ax, sh.bx) + sh.half
+      z0 = Math.min(sh.az, sh.bz) - sh.half
+      z1 = Math.max(sh.az, sh.bz) + sh.half
+    } else if (sh.t === 'fill') {
+      x0 = sh.x - sh.hx - sh.edge
+      x1 = sh.x + sh.hx + sh.edge
+      z0 = sh.z - sh.hz - sh.edge
+      z1 = sh.z + sh.hz + sh.edge
+    } else if (sh.t === 'raise') {
+      x0 = Math.min(sh.x0, sh.ramp.x - sh.ramp.w / 2 - 2)
+      x1 = Math.max(sh.x1, sh.ramp.x + sh.ramp.w / 2 + 2)
+      z0 = Math.min(sh.z0, sh.ramp.z0)
+      z1 = sh.z1
+    } else {
+      x0 = sh.x - sh.r - sh.edge
+      x1 = sh.x + sh.r + sh.edge
+      z0 = sh.z - sh.r - sh.edge
+      z1 = sh.z + sh.r + sh.edge
+      // a pad lies flat at the hills' height at its centre (the hills are already this map's)
+      it.c = naturalHeight(sh.x, sh.z)
+    }
+    for (let ix = Math.floor(x0 / SHAPE_CELL); ix <= Math.floor(x1 / SHAPE_CELL); ix++) {
+      for (let iz = Math.floor(z0 / SHAPE_CELL); iz <= Math.floor(z1 / SHAPE_CELL); iz++) {
+        const k = cellKey(ix, iz)
+        let cell = shapeGrid.get(k)
+        if (!cell) shapeGrid.set(k, (cell = []))
+        cell.push(it)
+      }
+    }
+  }
+}
+
+/** How deep a channel cuts at `d` m from its line: full depth on its floor, sloping to 0 at `half`. */
+export function cutDepth(d: number, half: number, side: number, depth: number): number {
+  if (d >= half) return 0
+  const floor = half - side
+  if (d <= floor) return depth
+  return depth * (1 - smooth01((d - floor) / side))
+}
+
+function shapeHeight(x: number, z: number, h: number): number {
+  const cell = shapeGrid.get(cellKey(Math.floor(x / SHAPE_CELL), Math.floor(z / SHAPE_CELL)))
+  if (cell) {
+    let cut = 0
+    let fill = 0
+    let raise = 0
+    for (const sh of cell) {
+      if (sh.t === 'pad') {
+        const c = sh.c ?? h
+        h = c + (h - c) * blendFrom(x - sh.x, z - sh.z, sh.r, sh.edge)
+      } else if (sh.t === 'cut') {
+        const abx = sh.bx - sh.ax
+        const abz = sh.bz - sh.az
+        const t = Math.max(0, Math.min(1, ((x - sh.ax) * abx + (z - sh.az) * abz) / (abx * abx + abz * abz)))
+        const d = Math.hypot(x - (sh.ax + abx * t), z - (sh.az + abz * t))
+        cut = Math.max(cut, cutDepth(d, sh.half, sh.side, sh.depth))
+      } else if (sh.t === 'fill') {
+        const m = Math.max(Math.abs(x - sh.x) - sh.hx, Math.abs(z - sh.z) - sh.hz)
+        fill = Math.max(fill, m <= 0 ? 1 : m >= sh.edge ? 0 : 1 - smooth01(m / sh.edge))
+      } else if (sh.t === 'raise') {
+        // the rock: full height a little inside its edges
+        const m = Math.max(sh.x0 - x, x - sh.x1, sh.z0 - z, z - sh.z1)
+        const rock = m >= 0 ? 0 : m <= -sh.edge ? sh.h : sh.h * smooth01(-m / sh.edge)
+        // the ramp road climbs from its foot to the rock's full height
+        const r = sh.ramp
+        const side = Math.abs(x - r.x) - r.w / 2
+        let ramp = 0
+        if (side < 1.5 && z > r.z0) {
+          const up = Math.min(1, (z - r.z0) / (r.z1 + sh.edge - r.z0))
+          ramp = sh.h * up * (side <= 0 ? 1 : 1 - smooth01(side / 1.5))
+        }
+        raise = Math.max(raise, rock, ramp)
+      }
+    }
+    h += raise - cut * (1 - fill)
+  }
+  const cl = groundCliff
+  if (cl) {
+    // the valley's sides past the curtain wall's ends: rough rock rising over `edge` m
+    const e = Math.min(Math.abs(x) - cl.x, z - cl.z)
+    if (e > 0) h += cl.h * smooth01(Math.min(1, e / cl.edge)) * (0.85 + 0.15 * valueNoise(x * 0.15, z * 0.15))
+  }
+  return h
 }
 
 /** In the moat's water (not the dry city floor), at least `inset` metres from either shore. */
@@ -150,6 +266,7 @@ export function heightAt(x: number, z: number): number {
       h = c + (h - c) * t
     }
   }
+  if (shapeCount) h = shapeHeight(x, z, h)
   return h
 }
 

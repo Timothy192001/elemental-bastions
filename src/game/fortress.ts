@@ -68,6 +68,8 @@ export type FortFeature =
   | { k: 'throne'; line: FortLine; x: number; z: number; r: number }
   /** an objective: capture (stand in it), hold (stand in it for a time once inside), throne (break it) */
   | { k: 'zone'; line: FortLine; id: string; kind: 'capture' | 'hold' | 'throne'; x: number; z: number; r: number }
+  /** the valley's rock face (cliffs) along `pts`: blocks, and the ground rises behind it (10.2) */
+  | { k: 'cliff'; line: FortLine; id: string; pts: Pt[] }
   /** where fighters come in: the war band's (forward spawns once their line is taken) or the garrison's reserve */
   | { k: 'spawn'; line: FortLine; id: string; side: 'band' | 'garrison'; x: number; z: number }
   /** a raised walk (wall walk, tower top, fort tower) where archers stand: the line `pts` at height `y` */
@@ -79,9 +81,10 @@ export const FORT = {
   camp: { z: -215, r: 26 },
   outer: {
     z: -150,
-    trench: { w: 4, depth: 1.8 },
-    /** the palisade stands this far north of the trench's middle, `h` tall */
-    palisade: { off: 3.2, h: 2.6 },
+    /** top width (the sides slope 1.5 m each, so the floor is 3 m), depth (10.2 cuts it into the ground) */
+    trench: { w: 6, depth: 1.8 },
+    /** the palisade stands this far north of the trench's middle (on its lip), `h` tall */
+    palisade: { off: 4.2, h: 2.6 },
     crossings: [-120, 0, 120],
     crossW: 8,
     forts: [
@@ -103,7 +106,7 @@ export const FORT = {
     wallH: 6,
     gateW: 7,
     /** the zig-zag trench in front of it: middle z, half the zig, tooth length */
-    trench: { z: -95, zig: 5, tooth: 30, w: 4, depth: 2.2 },
+    trench: { z: -95, zig: 5, tooth: 30, w: 6, depth: 2.2 },
     crossings: [-95, 0, 95],
     crossW: 8,
     batteries: [
@@ -127,6 +130,7 @@ export const FORT = {
     /** the weak sections (cracked, patched), centred on these x, this long */
     weak: [-80, 80],
     weakLen: 14,
+    /** the flooded moat: width, the water's depth (the ditch is cut `depth` + 0.5 m: the water lies 0.5 m below its lips) */
     moat: { off: 12, w: 10, depth: 1.1 },
     bridge: { w: 8 },
   },
@@ -157,6 +161,10 @@ export const FORT = {
   },
   keep: { x: 0, z: 186, w: 48, h: 36 },
   throne: { r: 3, zoneR: 25, steps: 9 },
+  /** the valley's rock: how far past the curtain wall's ends the cliff faces stand, their height, steepness */
+  cliff: { inset: 3, h: 26, edge: 6 },
+  /** shaping the ground (10.2): trench sides, the rock's edges, the flat pads under forts and buildings */
+  ground: { side: 1.5, rockEdge: 2.5, padEdge: 6, fillEdge: 1.2 },
   /** capture zones */
   zoneR: { fort: 9, redoubt: 11, gate: 12 },
 }
@@ -278,6 +286,8 @@ export function fortressFeatures(def: FortressDef): FortFeature[] {
   f.push({ k: 'gatehouse', line: 3, id: 'gatehouse', x: 0, z: C.z, gateW: C.gateW, towerR: C.gateTowerR, h: C.gateH })
   f.push({ k: 'zone', line: 3, id: 'gate-yard', kind: 'hold', x: 0, z: C.z + 14, r: FORT.zoneR.gate })
   f.push({ k: 'spawn', line: 3, id: 'gate-yard', side: 'band', x: 0, z: C.z + 10 })
+  // the valley's sides north of the wall: rock faces from the wall's ends to the field's north edge
+  for (const sx of [-1, 1]) f.push({ k: 'cliff', line: 3, id: sx < 0 ? 'cliff-west' : 'cliff-east', pts: [{ x: sx * (C.half + FORT.cliff.inset), z: C.z }, { x: sx * (C.half + FORT.cliff.inset), z: E + 2 }] })
   f.push({ k: 'walk', line: 3, id: 'curtain-walk', pts: [{ x: -C.half, z: C.z }, { x: C.half, z: C.z }], y: C.h - 1.2 })
 
   // 4. the Outer Bailey
@@ -421,6 +431,9 @@ export function fortressColliders(fs: readonly FortFeature[], open: ReadonlySet<
       case 'tower':
         out.push({ x: ft.x, z: ft.z, r: ft.r })
         break
+      case 'cliff':
+        for (let i = 0; i + 1 < ft.pts.length; i++) along(out, ft.pts[i].x, ft.pts[i].z, ft.pts[i + 1].x, ft.pts[i + 1].z, 3)
+        break
       case 'gatehouse':
         for (const side of [-1, 1]) out.push({ x: ft.x + side * (ft.gateW / 2 + ft.towerR), z: ft.z, r: ft.towerR })
         break
@@ -479,3 +492,44 @@ export function footprint(ft: FortFeature): Circle | null {
 
 /** Heading of a segment (radians, 0 = +z), exported for the art. */
 export const segmentYaw = yawOf
+
+/**
+ * How the fortress shapes the ground (10.2), for terrain.ts. Heights are added to the map's hills:
+ * - `cut`: a channel along a segment (trench, moat), `depth` deep across its floor, sloping up over `side` m to
+ *   ground level at `half` m from the line;
+ * - `fill`: a crossing or bridge: no cut inside the rectangle (centre, half sizes along x / z), blended over `edge`;
+ * - `raise`: the inner ward's rock: `h` up inside the rectangle, steep edges `edge` wide, and its ramp road;
+ * - `cliff`: the valley sides: `h` up past the line x = ±`x` north of `z`, over `edge` m;
+ * - `pad`: flat ground at the hills' height at the centre, under a fort, the redoubt, a battery, the camp.
+ */
+export type GroundShape =
+  | { t: 'cut'; ax: number; az: number; bx: number; bz: number; half: number; side: number; depth: number }
+  | { t: 'fill'; x: number; z: number; hx: number; hz: number; edge: number }
+  | { t: 'raise'; x0: number; x1: number; z0: number; z1: number; h: number; edge: number; ramp: { x: number; w: number; z0: number; z1: number } }
+  | { t: 'cliff'; x: number; z: number; h: number; edge: number }
+  | { t: 'pad'; x: number; z: number; r: number; edge: number }
+
+export function fortressGround(fs: readonly FortFeature[]): GroundShape[] {
+  const G = FORT.ground
+  const out: GroundShape[] = []
+  for (const f of fs) {
+    if (f.k === 'trench' || f.k === 'moat') {
+      // the moat's ditch is half a metre deeper than its water
+      const depth = f.k === 'moat' ? f.depth + 0.5 : f.depth
+      for (let i = 0; i + 1 < f.pts.length; i++) out.push({ t: 'cut', ax: f.pts[i].x, az: f.pts[i].z, bx: f.pts[i + 1].x, bz: f.pts[i + 1].z, half: f.w / 2, side: G.side, depth })
+    } else if (f.k === 'crossing' || f.k === 'bridge') {
+      out.push({ t: 'fill', x: f.x, z: f.z, hx: f.w / 2, hz: f.len / 2, edge: G.fillEdge })
+    } else if (f.k === 'rock') {
+      out.push({ t: 'raise', x0: f.x0, x1: f.x1, z0: f.z0, z1: f.z1, h: f.h, edge: G.rockEdge, ramp: f.ramp })
+    } else if (f.k === 'fort') {
+      out.push({ t: 'pad', x: f.x, z: f.z, r: (f.size / 2) * Math.SQRT2 + 1, edge: G.padEdge })
+    } else if (f.k === 'redoubt') {
+      out.push({ t: 'pad', x: f.x, z: f.z, r: FORT.redoubt.outerR + 1, edge: G.padEdge })
+    } else if (f.k === 'battery' || f.k === 'camp') {
+      out.push({ t: 'pad', x: f.x, z: f.z, r: f.r + 1, edge: G.padEdge })
+    }
+  }
+  const C = FORT.curtain
+  out.push({ t: 'cliff', x: C.half + FORT.cliff.inset, z: C.z - 3, h: FORT.cliff.h, edge: FORT.cliff.edge })
+  return out
+}

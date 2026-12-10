@@ -16,7 +16,7 @@ import { RUINS, ruinAt } from './ruins.ts'
 import { buildRuins } from './ruin-visuals.ts'
 import { buildBackdrop } from './backdrop.ts'
 import { currentMap } from './maps.ts'
-import { GROUND_CELL, HAZARDS as TERRAIN_HAZARDS, LAGOON, LAGOON_DRY, heightAt, ridgeColliders, RIDGES } from './terrain.ts'
+import { GROUND_CELL, HAZARDS as TERRAIN_HAZARDS, LAGOON, LAGOON_DRY, heightAt, naturalHeight, ridgeColliders, RIDGES } from './terrain.ts'
 import { distToSegment } from './sim.ts'
 import { CITY, STONE_LOOK } from './base-plan.ts'
 import { buildBases } from './bases.ts'
@@ -450,7 +450,10 @@ function* paintRows(size: number, data: Uint8ClampedArray): Generator<void> {
   const CS = size / C
   const CN = C + 1
   // channel 8: distance to the nearest ruin's edge (MASTER_PLAN 8.8; far away on maps without ruins)
-  const CH = 9
+  // channel 9: how far the fortress shaped the ground (10.2): + dug (trenches, the moat), - raised (the rock, cliffs)
+  const CH = 10
+  const fortress = !!currentMap().fortress
+  const noCities = fortress || !!currentMap().arena
   const field = new Float32Array(CN * CN * CH)
   for (let cy = 0; cy < CN; cy++) {
     for (let cx = 0; cx < CN; cx++) {
@@ -482,6 +485,7 @@ function* paintRows(size: number, data: Uint8ClampedArray): Generator<void> {
       let ruin = 99
       for (const s of RUINS) ruin = Math.min(ruin, Math.hypot(x - s.x, z - s.z) - s.r)
       field[o + 8] = ruin
+      field[o + 9] = fortress ? naturalHeight(x, z) - heightAt(x, z) : 0
     }
   }
 
@@ -557,7 +561,7 @@ function* paintRows(size: number, data: Uint8ClampedArray): Generator<void> {
 
       // central plaza: flagstones with an element-coloured inlay ring
       const cd = Math.sqrt(x * x + z * z)
-      if (cd < 17) {
+      if (cd < 17 && !fortress) {
         const k = 1 - smooth(11.5, 16.5, cd + (noise(x * 0.4, z * 0.4) - 0.5) * 3)
         if (k > 0) {
           flags(x, z, 1.5, 0.3)
@@ -608,7 +612,7 @@ function* paintRows(size: number, data: Uint8ClampedArray): Generator<void> {
       // bastion courtyards: element-tinted paving that frays into the land
       const bd = S[7]
       // the paving fills the whole walled city (MASTER_PLAN 8.2) and frays out past the wall
-      if (!currentMap().arena && bd < CITY.wallR + 6.5) {
+      if (!noCities && bd < CITY.wallR + 6.5) {
         const k = 1 - smooth(CITY.wallR + 0.5, CITY.wallR + 4.9, bd + (noise(x * 0.5 + 9, z * 0.5 - 5) - 0.5) * 3.2)
         if (k > 0) {
           flags(x, z, 1.7, 0)
@@ -670,6 +674,21 @@ function* paintRows(size: number, data: Uint8ClampedArray): Generator<void> {
         } else {
           mixTo(226, 242, 248, (1 - smooth(0, h.r * 0.5, e)) * 0.5)
           if (gFine > 0.9) mixTo(250, 253, 255, (1 - smooth(0, h.r * 0.5, e)) * 0.8)
+        }
+      }
+
+      // the fortress's ground (10.2): churned earth down trench and moat sides, wet mud on their floors, bare stone on
+      // the inner ward's rock, darker rock up the valley's cliffs
+      if (fortress) {
+        const dig = S[9]
+        if (dig > 0.12) {
+          mixTo(104 + nl * 20, 84 + nl * 16, 62 + nl * 12, smooth(0.12, 0.8, dig) * 0.85)
+          const mud = smooth(1.1, 1.7, dig)
+          if (mud > 0) mixTo(64 + gFine * 10, 54 + gFine * 8, 42 + gFine * 6, mud * 0.75)
+        } else if (dig < -0.4) {
+          const up = -dig
+          mixTo(128 + nl * 26, 121 + nl * 22, 110 + nl * 18, smooth(0.4, 2.5, up) * 0.8)
+          if (up > 8) mixTo(86 + nm * 20, 80 + nm * 18, 74 + nm * 16, smooth(8, 18, up) * 0.65)
         }
       }
 
@@ -1095,6 +1114,8 @@ export function buildWorld(scene: THREE.Scene): World {
   const coreCircles = {} as Record<ElementId, { x: number; z: number; r: number }>
   // an arena (Last Stand on the Ruined Plain) has no cities, roads, city banners or city-land props
   const arena = !!currentMap().arena
+  // a fortress map (10.1) has no cities either
+  const cityless = arena || !!currentMap().fortress
   const padTile = padTileTexture()
 
   for (const id of ORDER) {
@@ -1201,7 +1222,7 @@ export function buildWorld(scene: THREE.Scene): World {
     const fz = Math.cos(lay.yaw)
     const rx = Math.cos(lay.yaw)
     const rz = -Math.sin(lay.yaw)
-    for (const side of arena ? [] : [-1, 1]) {
+    for (const side of cityless ? [] : [-1, 1]) {
       const pole = new THREE.Mesh(
         new THREE.CylinderGeometry(0.06, 0.08, 3.2, 5),
         new THREE.MeshStandardMaterial({ color: 0x3a332c, roughness: 0.8 }),
@@ -1243,7 +1264,7 @@ export function buildWorld(scene: THREE.Scene): World {
     let placed = 0
     let guard = 0
     // the city-land props (volcanic rock, ice spikes, ...) belong to the cities; an arena has none
-    if (arena) return
+    if (cityless) return
     while (placed < count && guard < count * 30) {
       guard++
       const x = (rand() * 2 - 1) * (FIELD_LIMIT - 4)
@@ -1366,7 +1387,7 @@ export function buildWorld(scene: THREE.Scene): World {
   const nature = buildNature(scene)
   for (const c of nature.colliders) colliders.push(c)
   // The bastions' walls, landmarks and props (bases.ts).
-  const bases = arena ? null : buildBases(scene)
+  const bases = cityless ? null : buildBases(scene)
   if (bases) for (const c of bases.colliders) colliders.push(c)
   // The Ruined Plain's fallen buildings (MASTER_PLAN 8.8; none on maps without ruins).
   buildRuins(scene)

@@ -467,3 +467,9 @@ Tim runs two Claude Code chats on this repository at once. To stay out of each o
 - [ ] A → B (10 Dec): the feature list from `fortress.ts` (10.1) is the only source for the castle's shapes;
   when the art needs a number that is not there (a merlon size, a roof pitch), keep it in `fortress-visuals.ts`;
   when it needs a new feature (a stair, a banner spot), ask here.
+- [ ] A → B (10 Dec): 10.2 cuts the moat into the ground (`FORT.moat`: 10 m wide, 12 m out from the curtain,
+  water 1.1 m deep; the ground is cut 1.6 m). The water surface itself (a `surfaces.ts` water material laid at
+  the cut's water line, `heightAt` + 1.1 at the moat's middle) belongs to 10.4's `fortress-visuals.ts`.
+- [ ] A → B (10 Dec): trees, bushes and rocks from `nature.ts` still grow inside the castle (on the rock,
+  in the bailey, in the trenches). 10.4 should keep plants off every `footprint()` of the features (or ask A
+  for a `plantFree(x, z)` rule in `fortress.ts`).
