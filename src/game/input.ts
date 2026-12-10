@@ -25,6 +25,8 @@ export class Input {
   private skillHold = false
   skillSwapEdge = false
   skillSwapBackEdge = false
+  /** Harmony Storm (9.6): G, right stick click, the phone's Storm button: call it, or land early. */
+  stormEdge = false
   /** Simple phone controls: a dodge swiped on the Jump button goes to this screen side (-1 left, 1 right, 0 = by the stick). */
   dodgeSide = 0
   /** Simple phone controls (setting): Punch, the element button and Jump; the rest are swipes (touch-gesture.ts). */
@@ -310,6 +312,7 @@ export class Input {
     this.skillEdge = false
     this.skillSwapEdge = false
     this.skillSwapBackEdge = false
+    this.stormEdge = false
     this.jumpEdge = false
     this.dodgeEdge = false
     this.dodgeSide = 0
@@ -401,6 +404,7 @@ export class Input {
       if (actionPressed(down, prev, 'skill')) this.skillEdge = true
       if (actionPressed(down, prev, 'skillSwap')) this.skillSwapEdge = true
       if (actionPressed(down, prev, 'dash')) this.dashEdge = true
+      if (actionPressed(down, prev, 'storm')) this.stormEdge = true
       if (actionPressed(down, prev, 'pause')) this.sendKey('KeyP', 'p')
     }
     this.padPrev = down
@@ -499,6 +503,7 @@ export class Input {
     if (e.code === 'KeyR') this.swapEdge = true
     if (e.code === 'KeyF') this.skillEdge = true
     if (e.code === 'KeyT') this.skillSwapEdge = true
+    if (e.code === 'KeyG') this.stormEdge = true
     if (e.code === 'Escape' && document.pointerLockElement) document.exitPointerLock()
   }
 
