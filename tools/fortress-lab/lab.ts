@@ -52,10 +52,30 @@ const lab = {
   fire: (id: string) => looks.fire(id),
   /** how long building the castle and its outworks took (ms) */
   built: builtMs,
+  /** show a breakable part at a damage share (10.9): the stage drawn */
+  breakTo: (id: string, share: number) => looks.setBreak(id, share),
+  breakIds: () => looks.breakIds(),
+  /** stages 1-3 are built after load: true once all are; `readyMs` how long after load that took */
+  breaksReady: () => looks.breaksReady(),
+  readyMs: 0,
+  /** a breakable part's middle (world) */
+  where(id: string) {
+    const o = looks.breakables[id]
+    if (!o) return null
+    o.updateWorldMatrix(true, true)
+    const c = new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3())
+    return [c.x, c.y, c.z]
+  },
   hide(id: string, on = false) {
     const o = looks.breakables[id]
     if (o) o.visible = on
   },
 }
 ;(window as unknown as { lab: typeof lab }).lab = lab
+const tReady = performance.now()
+const waitReady = () => {
+  if (looks.breaksReady()) lab.readyMs = Math.round(performance.now() - tReady)
+  else setTimeout(waitReady, 20)
+}
+waitReady()
 lab.view([0, 20, -230], [0, 10, 60])

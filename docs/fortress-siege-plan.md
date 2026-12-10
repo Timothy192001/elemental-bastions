@@ -540,6 +540,7 @@ other, it says so.
     model and its raising, the ram (a roofed cart with a log), the ramp (`earth-visuals.ts` rock), the ice
     bridge (`waterMaterial('ice')`), the updraft (`air-visuals.ts` spiral and leaves);
   - sounds through `audio.ts` (wood creak, stone grind, the ram's boom).
+  - *Built (chat B, 10 Dec):* the gate, weak sections, palisade runs and Throne in four stages, `buildFortress(...).setBreak(id, share)` (HANDOFF). Still to do: ladder, ram, ramp, ice bridge, updraft, sounds.
 - **Tests (A):** every power only where it is allowed, durations, damage multipliers, a gate opens only once
   broken.
 

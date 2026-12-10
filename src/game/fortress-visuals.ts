@@ -15,7 +15,7 @@ import { clean } from './city-geo.ts'
 import { buildOutworks } from './outworks-visuals.ts'
 import { buildOutposts, valleyPlots } from './outposts-visuals.ts'
 import { footprint, type FortFeature, type WallSection } from './fortress.ts'
-import { heightAt, naturalHeight } from './terrain.ts'
+import { heightAt, naturalHeight, surfaceAt } from './terrain.ts'
 
 export const FORT_ART = {
   /** past this many metres from a chunk's middle its far mesh is drawn */
@@ -52,6 +52,9 @@ export const LOOK = {
   flameCore: 0xd8b4ff,
   water: 0x14201f,
 }
+/** Ground under a part: never below the drawn ground (2 m triangles) nor the true height. */
+const gy = (x: number, z: number) => Math.max(heightAt(x, z), surfaceAt(x, z))
+
 /** The stone texture's average colour: a far mesh multiplies its stone parts by it, to match the near look. */
 const TEX_AVG = 0x7c786f
 
@@ -204,6 +207,9 @@ export class Sink {
   }
 }
 
+/** Draws a breakable part once per break stage (0 now, 1-3 later): `draw(sink, stage)`. */
+export type Stager = (draw: (s: Sink, st: number) => void) => void
+
 export interface Mats {
   stone: THREE.Material
   plain: THREE.Material
@@ -339,6 +345,18 @@ interface RunOpts {
   th: number
   weak: boolean
   seed: number
+  /** a weak section's break stage (10.9): from 2 the top is bitten out, at 3 it is down to stumps */
+  ruin?: number
+}
+
+/** How much of a ruined run stands at `t` (0..1 along it), as a share of its walk height: 1 = whole. */
+function ruinTop(o: RunOpts, t: number): number {
+  const st = o.ruin ?? 0
+  const j = (hash(o.seed * 5.3 + t * 17) - 0.5) * 0.12
+  if (st === 2) return Math.min(1, 1 - 0.48 * Math.exp(-(((t - 0.5) / 0.2) ** 2)) + j)
+  // a V down to the ground: the middle third gone, the sides stepping down to it
+  if (st >= 3) return Math.max(0.03, Math.min(1, (Math.abs(t - 0.5) - 0.07) * 2.4 + j))
+  return 1
 }
 
 /**
@@ -351,7 +369,8 @@ function wallRun(s: Sink, ax: number, az: number, bx_: number, bz: number, ox: n
   const uz = -ox
   if ((bx_ - ax) * ux + (bz - az) * uz < 0) [ax, az, bx_, bz] = [bx_, bz, ax, az]
   const len = Math.hypot(bx_ - ax, bz - az)
-  const n = Math.max(1, Math.ceil(len / FORT_ART.piece))
+  // a ruined run in finer pieces, each standing to its own height
+  const n = (o.ruin ?? 0) >= 2 ? Math.max(8, Math.ceil(len / 1.6)) : Math.max(1, Math.ceil(len / FORT_ART.piece))
   const L = len / n
   const { h, th } = o
   const walk = h - 1.2
@@ -367,6 +386,11 @@ function wallRun(s: Sink, ax: number, az: number, bx_: number, bz: number, ox: n
     const bury = yr - low + FORT_ART.bury
     s.at(frame(px, yr, pz, ox, oz))
     const col = pick(LOOK.stone, o.seed + i * 3.3)
+    const f = ruinTop(o, (i + 0.5) / n)
+    if (f < 0.97) {
+      ruinPiece(s, L, th, Math.max(0.5, walk * f), bury, col, o.seed + i * 7.1)
+      continue
+    }
     // batter, body, cordon and string course
     s.add('stone', taper(L, th + 3, L, th, 6 + bury).translate(L / 2, (6 - bury) / 2, 0), col)
     s.add('stone', bx(L, walk - 6, th).translate(L / 2, 6 + (walk - 6) / 2, 0), col)
@@ -383,21 +407,99 @@ function wallRun(s: Sink, ax: number, az: number, bx_: number, bz: number, ox: n
   }
 }
 
-/** The weak section's marks on its outer face (local frame of the run's start): patches, cracks, rubble, shoring. */
-function weakMarks(s: Sink, len: number, o: RunOpts): void {
+/** A broken wall piece `L` long standing `H` m: batter and body cut off, a jagged top of loose blocks. */
+function ruinPiece(s: Sink, L: number, th: number, H: number, bury: number, col: number, seed: number): void {
+  const r = (k: number) => hash(seed * 2.9 + k * 0.613)
+  const hb = Math.min(6, H)
+  const depth = H > 6 ? th : th + 3 - (3 * hb) / 6
+  s.add('stone', taper(L, th + 3, L, depth, hb + bury).translate(L / 2, (hb - bury) / 2, 0), col)
+  if (H > 6) {
+    s.add('stone', bx(L, H - 6, th).translate(L / 2, 6 + (H - 6) / 2, 0), col)
+    if (H > 6.5) s.add('plain', new THREE.BoxGeometry(L, 0.35, th + 0.4).translate(L / 2, 6, 0), LOOK.boneDim)
+  }
+  // the broken top: blocks half sunk into the break, some tipped
+  for (let k = 0; k < 4; k++) {
+    const w = 0.7 + r(k) * 1.3
+    const hh = 0.4 + r(k + 10) * 1.0
+    const d = depth * (0.3 + r(k + 20) * 0.45)
+    const g = bx(w, hh, d)
+    g.rotateZ((r(k + 30) - 0.5) * 0.7)
+    g.rotateY((r(k + 40) - 0.5) * 0.5)
+    g.translate(w / 2 + r(k + 50) * Math.max(0.1, L - w), H + hh * 0.25, (r(k + 60) - 0.5) * (depth - d))
+    s.add('stone', g, k === 3 ? LOOK.rubble : col)
+  }
+}
+
+/** A rubble heap across a breach (local frame of the run's start, `fm` its matrix; ground `y0` there). */
+function breachHeap(s: Sink, fm: THREE.Matrix4, y0: number, len: number, th: number, seed: number): void {
+  const r = (k: number) => hash(seed * 4.1 + k * 0.377)
+  const nx = 16
+  const nz = 18
+  const xc = len / 2
+  const hx = len / 2 + 2.5
+  const zo = th / 2 + 10
+  const zi = th / 2 + 7.5
+  const H = 1.6
+  const g = new THREE.PlaneGeometry(1, 1, nx, nz)
+  const pos = g.getAttribute('position') as THREE.BufferAttribute
+  const v3 = new THREE.Vector3()
+  const heap = (x: number, z: number) => {
+    const u = Math.min(1, Math.abs(x - xc) / hx)
+    const v = Math.min(1, z > 0 ? z / zo : -z / zi)
+    // a low saddle where the way through is, piled high against the stumps, thinning out away from the wall
+    const ridge = (0.42 + 0.95 * u * u) * (1 - u ** 4)
+    // a rounded foot: the corners fall away
+    const e = Math.min(1, Math.hypot(v, Math.max(0, u - 0.5) / 0.5))
+    return H * ridge * (1 - e) ** 1.3
+  }
+  for (let i = 0; i < pos.count; i++) {
+    // plane x, y -> run x, inward z (so the faces stay up)
+    const x = xc + pos.getX(i) * hx * 2
+    const z = pos.getY(i) < 0 ? -pos.getY(i) * 2 * zo : -pos.getY(i) * 2 * zi
+    v3.set(x, 0, z).applyMatrix4(fm)
+    const ground = gy(v3.x, v3.z) - y0
+    const lump = (hash(seed + x * 1.7 + z * 3.1) - 0.5) * 0.35 * (heap(x, z) > 0.05 ? 1 : 0)
+    pos.setXYZ(i, x, ground + heap(x, z) + lump - 0.12, z)
+  }
+  g.computeVertexNormals()
+  s.add('stone', g, LOOK.rubble)
+  // blocks strewn over it, big ones near the wall
+  for (let k = 0; k < 34; k++) {
+    const z = (r(k) - 0.4) * (zo + zi) * 0.9
+    const x = xc + (r(k + 100) - 0.5) * hx * 1.8
+    const sz = (0.4 + r(k + 200) * 1.1) * (Math.abs(z) < th ? 1.4 : 1)
+    const b = bx(sz, sz * 0.6, sz * 0.85)
+    b.rotateY(r(k + 300) * 3)
+    b.rotateX((r(k + 400) - 0.5) * 0.8)
+    v3.set(x, 0, z).applyMatrix4(fm)
+    b.translate(x, gy(v3.x, v3.z) - y0 + heap(x, z) + sz * 0.15, z)
+    s.add('stone', b, k % 3 === 0 ? LOOK.rubble : pick(LOOK.stone, k + seed), k < 12)
+  }
+}
+
+/**
+ * The weak section's marks on its outer face (local frame `fm` of the run's start, ground `y0` there): patches,
+ * cracks, rubble, shoring; more of each with its break stage (`o.ruin`), at 3 the rubble heap across the breach.
+ */
+function weakMarks(s: Sink, len: number, o: RunOpts, fm: THREE.Matrix4, y0: number): void {
   const { h, th } = o
   const walk = h - 1.2
-  const r = (n: number) => hash(o.seed * 7.7 + n)
+  const st = o.ruin ?? 0
+  const r = (n: number) => hash(o.seed * 7.7 + n + st * 0.01)
+  const top = (x: number) => walk * ruinTop(o, x / len)
   // newer, browner stone patched into the face
   for (let i = 0; i < 7; i++) {
     const w = 1.4 + r(i) * 1.8
     const hh = 1 + r(i + 20) * 1.3
-    s.add('stone', bx(w, hh, 0.2).translate(1.5 + r(i + 40) * (len - 3), 6.8 + r(i + 60) * (walk - 9), th / 2 + 0.06), LOOK.patch, false)
+    const x = 1.5 + r(i + 40) * (len - 3)
+    const y = 6.8 + r(i + 60) * (walk - 9)
+    if (y + hh / 2 > Math.min(top(x - w / 2), top(x), top(x + w / 2)) - 0.6) continue
+    s.add('stone', bx(w, hh, 0.2).translate(x, y, th / 2 + 0.06), LOOK.patch, false)
   }
-  // cracks: jagged lines down from the parapet, a few faintly glowing
-  for (let c = 0; c < 5; c++) {
+  // cracks: jagged lines down from the parapet (or the break), a few faintly glowing; more as it is hit
+  for (let c = 0; c < [5, 9, 9, 4][st]; c++) {
     let x = 2 + r(c + 80) * (len - 4)
-    let y = walk - 0.4
+    let y = Math.min(walk, top(x)) - 0.4
     for (let k = 0; k < 12 && y > 3; k++) {
       const segLen = 1.1 + r(c * 10 + k) * 1.4
       const ang = (r(c * 10 + k + 5) - 0.5) * 1.2
@@ -419,21 +521,33 @@ function weakMarks(s: Sink, len: number, o: RunOpts): void {
       }
     }
   }
-  // fallen stones at its foot (outside)
-  for (let i = 0; i < 12; i++) {
-    const sz = 0.5 + r(i + 100) * 0.9
+  // fallen stones at its foot (outside, and inside once it is coming down)
+  const v3 = new THREE.Vector3()
+  const outN = [12, 24, 40, 18][st]
+  const inN = [0, 4, 14, 10][st]
+  for (let i = 0; i < outN + inN; i++) {
+    const inside = i >= outN
+    const sz = (0.5 + r(i + 100) * 0.9) * (st >= 2 && i % 4 === 0 ? 1.6 : 1)
     const g = bx(sz, sz * 0.7, sz * 0.9)
     g.rotateY(r(i + 110) * 3)
     g.rotateX((r(i + 120) - 0.5) * 0.6)
-    g.translate(r(i + 130) * len, sz * 0.3, th / 2 + 2.2 + r(i + 140) * 2.2)
+    const x = r(i + 130) * len
+    const z = inside ? -th / 2 - 1.5 - r(i + 140) * 3.5 : th / 2 + 2.2 + r(i + 140) * (2.2 + st * 1.5)
+    v3.set(x, 0, z).applyMatrix4(fm)
+    g.translate(x, gy(v3.x, v3.z) - y0 + sz * 0.3, z)
     s.add('stone', g, LOOK.rubble, false)
   }
-  // timber props shoring it up from inside
+  // timber props shoring it up from inside; at 3 knocked flat
   for (let i = 0; i < 3; i++) {
     const x = len * (0.22 + i * 0.28)
-    s.add('plain', rod(x, 0, -th / 2 - 4.5, x, 8.5, -th / 2 - 0.1, 0.2, 5), pick(LOOK.wood, i + o.seed), false)
+    const col = pick(LOOK.wood, i + o.seed)
+    if (st >= 3 || (st === 2 && i === 1)) {
+      const x1 = x + (r(i + 500) - 0.5) * 3
+      s.add('plain', rod(x, 0.2, -th / 2 - 4.5, x1, 0.25, -th / 2 - 4.5 - 7, 0.2, 5), col, false)
+    } else s.add('plain', rod(x, 0, -th / 2 - 4.5, x, 8.5, -th / 2 - 0.1, 0.2, 5), col, false)
     s.add('plain', new THREE.BoxGeometry(0.5, 0.3, 1.4).translate(x, 0.1, -th / 2 - 4.5), pick(LOOK.wood, i + 3), false)
   }
+  if (st >= 3) breachHeap(s, fm, y0, len, th, o.seed)
 }
 
 /** A round tower at world (x, z): batter, body, cordons, slits, corbelled parapet with merlons; roofed or flat. */
@@ -491,7 +605,7 @@ export function tower(s: Sink, x: number, z: number, r: number, h: number, roofe
  * A gatehouse at world (x, z), its gate facing `out`: two drum towers, the arch between, a machicolated gallery,
  * banners and the Hollow's ring over the arch; the portcullis and plank gate go to `gate` (breakable).
  */
-function gatehouse(s: Sink, gate: Sink, ft: Extract<FortFeature, { k: 'gatehouse' }>, out: { x: number; z: number }, seed: number): number {
+function gatehouse(s: Sink, gate: Stager, ft: Extract<FortFeature, { k: 'gatehouse' }>, out: { x: number; z: number }, seed: number): number {
   const W = ft.gateW
   const R = ft.towerR
   const D = R * 1.6
@@ -527,27 +641,135 @@ function gatehouse(s: Sink, gate: Sink, ft: Extract<FortFeature, { k: 'gatehouse
   merlons(s, -span / 2, span / 2, topY + 1.2, -D / 2 + 0.3, 0.6, col)
   // banners on the drum towers' faces
   for (const side of [-1, 1]) banner(s, side * (W / 2 + R), ft.h - 2.5, R + 0.5, ft.h * 0.42, 2.8)
-  // the gate: portcullis down in front, the plank gate behind it, both cut to the arch
+  // the gate: portcullis down in front, the plank gate behind it, both cut to the arch; once per break stage
+  gate((sk, st) => gateStage(sk, m, W, D, spring, crown, seed, st))
+  return D
+}
+
+/** A plank's broken end: a few jagged splinters along the top of a `w` x `d` board (local: the break at y 0). */
+function splinters(s: Sink, w: number, d: number, col: number, seed: number, down = false): void {
+  const n = 2 + Math.floor(hash(seed) * 2)
+  for (let i = 0; i < n; i++) {
+    const hh = 0.18 + hash(seed * 3 + i) * 0.5
+    const g = new THREE.ConeGeometry(w / (n * 1.6), hh, 3)
+    g.scale(1, 1, (d / (w / n)) * 0.9)
+    if (down) g.rotateX(Math.PI)
+    g.rotateZ((hash(seed * 5 + i) - 0.5) * 0.5)
+    g.translate(-w / 2 + (w / n) * (i + 0.5), (down ? -hh : hh) / 2, 0)
+    s.add('plain', g, col, false)
+  }
+}
+
+/** Wreckage on the ground in the gate's frame: planks, bars and bits, `n` of them between z0 and z1. */
+function gateWreck(s: Sink, W: number, z0: number, z1: number, n: number, seed: number, bars: number): void {
+  const r = (k: number) => hash(seed * 1.9 + k * 0.731)
+  for (let i = 0; i < n; i++) {
+    const len = i < n / 3 ? 1.6 + r(i) * 2.6 : 0.25 + r(i) * 0.7
+    const g = new THREE.BoxGeometry(len < 1 ? 0.08 + r(i + 9) * 0.1 : 0.48, len < 1 ? 0.05 : 0.22, len)
+    g.rotateX((r(i + 3) - 0.5) * 0.5)
+    g.rotateY(r(i + 5) * Math.PI)
+    g.translate((r(i + 7) - 0.5) * W * 1.3, 0.12 + (i < n / 3 ? r(i + 11) * 0.3 : 0), z0 + r(i + 13) * (z1 - z0))
+    s.add('plain', g, pick(LOOK.wood, i + seed), false)
+  }
+  for (let i = 0; i < bars; i++) {
+    const x0 = (r(i + 40) - 0.5) * W
+    const z = z0 + r(i + 41) * (z1 - z0)
+    const len = 1.5 + r(i + 42) * 3
+    const a = r(i + 43) * Math.PI
+    // a bar bent in the middle
+    const mx = x0 + Math.cos(a) * len * 0.5
+    const mz = z + Math.sin(a) * len * 0.5
+    const b = a + (r(i + 44) - 0.5) * 1.2
+    s.add('plain', rod(x0, 0.1, z, mx, 0.25, mz, 0.09, 5), LOOK.iron, false)
+    s.add('plain', rod(mx, 0.25, mz, mx + Math.cos(b) * len * 0.5, 0.1, mz + Math.sin(b) * len * 0.5, 0.09, 5), LOOK.iron, false)
+  }
+}
+
+/**
+ * The gate in its frame `m` at break stage `st` (10.9): 0 whole; 1 holes knocked through the planks; 2 the middle
+ * smashed, the portcullis's bars torn from below; 3 broken: stubs at the edges and hanging from the arch, the rest
+ * on the ground.
+ */
+function gateStage(gate: Sink, m: THREE.Matrix4, W: number, D: number, spring: number, crown: number, seed: number, st: number): void {
   gate.at(m)
+  const r = (k: number) => hash(seed * 3.7 + st * 11.3 + k * 0.917)
   const archY = (x: number) => spring + Math.sqrt(Math.max(0, (W / 2) ** 2 - x * x))
+  const pz = D / 2 - 1.0
+  const gz = D / 2 - 2.6
+  // the middle share torn out (portcullis and planks): none, none, 40%, nearly all
+  const torn = [0, 0, 0.42, 0.86][st]
+  // the portcullis
+  let bi = 0
   for (let x = -W / 2 + 0.35; x < W / 2; x += 0.7) {
+    bi++
     const y = archY(x)
-    gate.add('plain', cyl(0.09, 0.09, y, 5).translate(x, y / 2, D / 2 - 1.0), LOOK.iron, false)
-    gate.add('plain', new THREE.ConeGeometry(0.13, 0.4, 5).rotateX(Math.PI).translate(x, -0.05, D / 2 - 1.0), LOOK.iron, false)
+    let y0 = 0
+    if (Math.abs(x) < (W / 2) * torn) y0 = st === 3 ? y - 0.5 - r(bi) * 1.8 : 1.3 + r(bi) * 2.6
+    if (y0 <= 0) {
+      gate.add('plain', cyl(0.09, 0.09, y, 5).translate(x, y / 2, pz), LOOK.iron, false)
+      gate.add('plain', new THREE.ConeGeometry(0.13, 0.4, 5).rotateX(Math.PI).translate(x, -0.05, pz), LOOK.iron, false)
+    } else {
+      gate.add('plain', cyl(0.09, 0.09, y - y0, 5).translate(x, (y + y0) / 2, pz), LOOK.iron, false)
+      // the torn end bent out towards the attackers
+      const bl = 0.4 + r(bi + 50) * 0.9
+      gate.add('plain', rod(x, y0, pz, x + (r(bi + 60) - 0.5) * 0.6, y0 - bl * 0.7, pz + bl * 0.7, 0.08, 5), LOOK.iron, false)
+    }
   }
   for (let y = 0.9; y < crown - 0.3; y += 1.2) {
     const hw = y <= spring ? W / 2 : Math.sqrt(Math.max(0, (W / 2) ** 2 - (y - spring) ** 2))
-    gate.add('plain', new THREE.BoxGeometry(hw * 2, 0.15, 0.15).translate(0, y, D / 2 - 1.0), LOOK.iron, false)
+    const gap = st === 3 ? (y > crown - 2.2 ? 0 : hw) : st === 2 && y < 4.2 ? (W / 2) * torn : 0
+    if (gap <= 0) gate.add('plain', new THREE.BoxGeometry(hw * 2, 0.15, 0.15).translate(0, y, pz), LOOK.iron, false)
+    else if (gap < hw - 0.3) {
+      for (const side of [-1, 1]) gate.add('plain', new THREE.BoxGeometry(hw - gap, 0.15, 0.15).translate((side * (hw + gap)) / 2, y, pz), LOOK.iron, false)
+    }
   }
+  // the plank gate
   const np = Math.round(W / 0.55)
+  const pw = W / np - 0.04
   for (let i = 0; i < np; i++) {
     const x = -W / 2 + (W / np) * (i + 0.5)
     const y = archY(Math.abs(x) + W / np / 2 > W / 2 ? W / 2 - 0.01 : Math.abs(x) + W / np / 2)
-    gate.add('plain', new THREE.BoxGeometry(W / np - 0.04, y, 0.3).translate(x, y / 2, D / 2 - 2.6), pick(LOOK.wood, i + seed), false)
+    const col = pick(LOOK.wood, i + seed)
+    const mid = Math.abs(x) < (W / 2) * torn
+    // a hole: the plank stops at `lo` and starts again at `hi` (hi >= y: gone above lo)
+    let lo = y
+    let hi = y
+    if (st === 3) {
+      lo = mid ? 0.2 + r(i) * 0.9 : y * (0.35 + r(i) * 0.4)
+      hi = mid ? (r(i + 30) < 0.5 ? y : y - 0.4 - r(i + 31) * 1.2) : y
+    } else if (st === 2 && mid) {
+      lo = 0.3 + r(i) * 1.2
+      hi = y - 0.6 - r(i + 31) * 1.8
+    } else if (st >= 1 && r(i + 70) < (st === 1 ? 0.28 : 0.45)) {
+      lo = 1.0 + r(i) * 2.2
+      hi = lo + 0.7 + r(i + 31) * 1.2
+    }
+    if (hi <= lo + 0.2) {
+      gate.add('plain', new THREE.BoxGeometry(pw, y, 0.3).translate(x, y / 2, gz), col, false)
+      continue
+    }
+    if (lo > 0.05) {
+      gate.add('plain', new THREE.BoxGeometry(pw, lo, 0.3).translate(x, lo / 2, gz), col, false)
+      gate.at(m.clone().multiply(new THREE.Matrix4().makeTranslation(x, lo, gz)))
+      splinters(gate, pw, 0.3, col, seed + i * 7 + st)
+      gate.at(m)
+    }
+    if (hi < y - 0.05) {
+      gate.add('plain', new THREE.BoxGeometry(pw, y - hi, 0.3).translate(x, (y + hi) / 2, gz), col, false)
+      gate.at(m.clone().multiply(new THREE.Matrix4().makeTranslation(x, hi, gz)))
+      splinters(gate, pw, 0.3, col, seed + i * 5 + st, true)
+      gate.at(m)
+    }
   }
-  for (const y of [1.2, spring * 0.5 + 0.6, spring - 0.4]) gate.add('plain', new THREE.BoxGeometry(W, 0.24, 0.38).translate(0, y, D / 2 - 2.6), LOOK.iron, false)
-  gate.add('plain', new THREE.BoxGeometry(0.1, crown, 0.36).translate(0, crown / 2, D / 2 - 2.6), LOOK.slit, false)
-  return D
+  // iron bands across the planks: broken through where the middle is torn out
+  for (const y of [1.2, spring * 0.5 + 0.6, spring - 0.4]) {
+    const gap = st === 3 ? (W / 2) * 0.8 : st === 2 ? (W / 2) * torn : 0
+    if (gap <= 0) gate.add('plain', new THREE.BoxGeometry(W, 0.24, 0.38).translate(0, y, gz), LOOK.iron, false)
+    else for (const side of [-1, 1]) gate.add('plain', new THREE.BoxGeometry(W / 2 - gap, 0.24, 0.38).translate((side * (W / 2 + gap)) / 2, y, gz), LOOK.iron, false)
+  }
+  if (st < 2) gate.add('plain', new THREE.BoxGeometry(0.1, crown, 0.36).translate(0, crown / 2, gz), LOOK.slit, false)
+  // splinters and wreckage on the ground, both sides of the gate
+  if (st >= 1) gateWreck(gate, W, gz - 3.5, pz + 4, [0, 8, 22, 40][st], seed + st, [0, 0, 2, 6][st])
 }
 
 /** A bailey building at world (x, z): barracks and stables under gable roofs, the armoury a crenellated stone block. */
@@ -694,7 +916,7 @@ function keep(s: Sink, ft: Extract<FortFeature, { k: 'keep' }>): void {
 }
 
 /** The Hollow Throne's stepped plinth (part of the ward) and the seat (breakable): faces south. */
-function throne(s: Sink, seat: Sink, ft: Extract<FortFeature, { k: 'throne' }>): void {
+function throne(s: Sink, seat: Stager, ft: Extract<FortFeature, { k: 'throne' }>): void {
   const yr = heightAt(ft.x, ft.z)
   const m = frame(ft.x, yr, ft.z, 0, -1)
   s.at(m)
@@ -710,28 +932,97 @@ function throne(s: Sink, seat: Sink, ft: Extract<FortFeature, { k: 'throne' }>):
   }
   for (const dx of [-1, 1]) for (const dz of [-1, 1]) brazier(s, dx * 6.5, 0, dz * 6.5, 1.15)
   const T = y
+  seat((sk, st) => seatStage(sk, m, T, st))
+}
+
+/**
+ * The Hollow Throne's seat at break stage `st` (10.9): 0 whole; 1 cracks of light in its back; 2 the back split and
+ * leaning, spikes snapped off; 3 shattered: the back fallen behind the seat, the crown scattered, the ring broken.
+ */
+function seatStage(seat: Sink, m: THREE.Matrix4, T: number, st: number): void {
   seat.at(m)
   const iron = LOOK.iron
+  const r = (k: number) => hash(st * 13.1 + k * 0.71)
   seat.add('plain', new THREE.BoxGeometry(2.7, 1.0, 2.2).translate(0, T + 0.5, 0), iron)
-  seat.add('plain', new THREE.BoxGeometry(2.9, 5.4, 0.5).translate(0, T + 1 + 2.7, -1.0), 0x1e1d22)
-  for (const side of [-1, 1]) {
-    const g = new THREE.BoxGeometry(0.5, 4.6, 0.6)
-    g.rotateZ(side * -0.12)
-    g.translate(side * 1.6, T + 3.3, -0.95)
-    seat.add('plain', g, iron)
-    seat.add('plain', new THREE.BoxGeometry(0.45, 0.85, 2.1).translate(side * 1.3, T + 1.42, 0.05), iron)
-    seat.add('plain', new THREE.BoxGeometry(0.55, 0.12, 2.2).translate(side * 1.3, T + 1.9, 0.05), LOOK.boneDim)
-    seat.add('glow', new THREE.BoxGeometry(0.08, 4.4, 0.06).translate(side * 1.32, T + 3.4, -0.72), LOOK.glow, true, 1.8)
+  // the back and its crown, tipped back about its foot by `tip`
+  const tip = [0, 0, 0.16, 1.32][st]
+  const back = m.clone().multiply(new THREE.Matrix4().makeTranslation(0, T + 1, -1.0)).multiply(new THREE.Matrix4().makeRotationX(-tip))
+  seat.at(back)
+  if (st < 3) seat.add('plain', new THREE.BoxGeometry(2.9, 5.4, 0.5).translate(0, 2.7, 0), 0x1e1d22)
+  else {
+    // in two pieces: the lower half fallen, the top broken off beside it
+    seat.add('plain', new THREE.BoxGeometry(2.9, 3.0, 0.5).translate(0, 1.5, 0), 0x1e1d22)
+    seat.at(m.clone().multiply(new THREE.Matrix4().makeTranslation(1.4, T + 0.3, -4.9)).multiply(new THREE.Matrix4().makeRotationY(0.6)))
+    seat.add('plain', new THREE.BoxGeometry(2.9, 0.5, 2.4).translate(0, 0, 0), 0x1e1d22)
+    seat.at(back)
   }
-  // a crown of iron spikes, the tallest in the middle
+  // cracks of violet light up the back
+  if (st >= 1 && st < 3) {
+    for (let c = 0; c < 2 + st * 2; c++) {
+      let x = (r(c) - 0.5) * 2.2
+      let y = 0.3
+      for (let k = 0; k < 5; k++) {
+        const len = 0.5 + r(c * 7 + k) * 0.7
+        const a = (r(c * 9 + k) - 0.5) * 1.1
+        const g = new THREE.BoxGeometry(0.07, len, 0.04).translate(0, len / 2, 0).rotateZ(a).translate(x, y, 0.27)
+        seat.add('glow', g, LOOK.glow, false, 1.6 + st * 0.4)
+        x -= Math.sin(a) * len
+        y += Math.cos(a) * len
+      }
+    }
+  }
+  // the crown of iron spikes, the tallest in the middle; snapped ones lie on the plinth
   for (let i = 0; i < 7; i++) {
     const x = -1.35 + i * 0.45
     const hh = 0.9 + (3 - Math.abs(i - 3)) * 0.45
-    seat.add('plain', new THREE.ConeGeometry(0.16, hh, 5).translate(x, T + 6.4 + hh / 2, -1.0), iron)
+    const snapped = st >= 3 ? r(i + 40) < 0.7 : st === 2 && r(i + 40) < 0.35
+    if (st >= 3 && snapped) continue
+    if (snapped) {
+      seat.at(m)
+      seat.add('plain', new THREE.ConeGeometry(0.16, hh, 5).rotateZ(Math.PI / 2).translate((r(i + 50) - 0.5) * 5, T + 0.16, 1.2 + r(i + 60) * 2), iron, false)
+      seat.at(back)
+      seat.add('plain', new THREE.CylinderGeometry(0.12, 0.16, 0.25, 5).translate(x, 5.4 + 0.12, 0), iron, false)
+      continue
+    }
+    seat.add('plain', new THREE.ConeGeometry(0.16, hh, 5).translate(x, 5.4 + hh / 2, 0), iron)
   }
-  // the Hollow: a violet ring with nothing in it, in front of the seat's back
-  seat.add('glow', new THREE.TorusGeometry(1.15, 0.12, 8, 40).translate(0, T + 4.3, -0.68), LOOK.flame, true, 2.4)
-  seat.add('glow', new THREE.TorusGeometry(0.8, 0.04, 6, 32).translate(0, T + 4.3, -0.66), LOOK.glow, false, 1.6)
+  if (st >= 3) {
+    seat.at(m)
+    for (let i = 0; i < 6; i++) {
+      const hh = 0.9 + r(i + 70) * 0.9
+      seat.add('plain', new THREE.ConeGeometry(0.16, hh, 5).rotateZ(Math.PI / 2).rotateY(r(i + 80) * 6).translate((r(i + 90) - 0.5) * 6, T + 0.16, (r(i + 95) - 0.5) * 6), iron, false)
+    }
+    seat.at(back)
+  }
+  // the Hollow: a violet ring with nothing in it, in front of the seat's back; broken at 3 (an arc fallen before the seat)
+  if (st < 3) {
+    seat.add('glow', new THREE.TorusGeometry(1.15, 0.12, 8, 40).translate(0, 3.3, 0.32), LOOK.flame, true, 2.4 - st * 0.3)
+    seat.add('glow', new THREE.TorusGeometry(0.8, 0.04, 6, 32).translate(0, 3.3, 0.34), LOOK.glow, false, 1.6)
+  } else {
+    seat.at(m)
+    seat.add('glow', new THREE.TorusGeometry(1.15, 0.12, 8, 24, Math.PI * 0.9).rotateX(-Math.PI / 2).translate(0.4, T + 0.15, 1.6), LOOK.flame, true, 1.0)
+    seat.add('plain', new THREE.TorusGeometry(1.15, 0.12, 8, 16, Math.PI * 0.6).rotateX(-Math.PI / 2).rotateY(2.4).translate(-1.2, T + 0.15, 0.8), 0x3a3340, false)
+  }
+  // the arms
+  seat.at(m)
+  for (const side of [-1, 1]) {
+    const gone = st >= 3 && side === 1
+    if (!gone) {
+      seat.add('plain', new THREE.BoxGeometry(0.45, 0.85, 2.1).translate(side * 1.3, T + 1.42, 0.05), iron)
+      seat.add('plain', new THREE.BoxGeometry(0.55, 0.12, 2.2).translate(side * 1.3, T + 1.9, 0.05), LOOK.boneDim)
+    } else seat.add('plain', new THREE.BoxGeometry(0.45, 0.85, 2.1).rotateZ(1.4).translate(side * 2.6, T + 0.25, 0.6), iron)
+  }
+  // the side posts go with the back
+  seat.at(back)
+  for (const side of [-1, 1]) {
+    if (st >= 3) continue
+    const g = new THREE.BoxGeometry(0.5, 4.6, 0.6)
+    g.rotateZ(side * -0.12)
+    g.translate(side * 1.6, 2.3, 0.05)
+    seat.add('plain', g, iron)
+    seat.add('glow', new THREE.BoxGeometry(0.08, 4.4, 0.06).translate(side * 1.32, 2.4, 0.28), LOOK.glow, true, 1.8 - st * 0.4)
+  }
+
 }
 
 /** The drawbridge at world (x, z) along z: planks, side beams, chains up to the gatehouse front. */
@@ -805,10 +1096,25 @@ function moatWater(ft: Extract<FortFeature, { k: 'moat' }>): THREE.Mesh {
 export interface FortressLooks {
   /** the breakable parts by the fortress's ids: 'gate', 'inner-gate', 'weak-west', 'weak-east', 'throne' */
   breakables: Record<string, THREE.Object3D>
+  /**
+   * Show a breakable part's damage (10.9): `share` of its health lost, 0..1 (1 = broken). Gates splinter, weak
+   * sections crumble into a rubble ramp, palisade runs break and burn, the Throne shatters; stages from `breakStage`.
+   * Returns the stage now shown, or -1 for an unknown id. Cheap to call every frame (only a change does work).
+   */
+  setBreak(id: string, share: number): number
+  /** every breakable id */
+  breakIds(): string[]
+  /** stages 1-3 are built after load, one at a time while the page is idle: true once all are */
+  breaksReady(): boolean
   /** swing a battery's catapult arm (10.5; 'battery-west' / 'battery-east'): false if there is none */
   fire(id: string): boolean
   /** chunks (one LOD each): their names and draw calls near and far */
-  info(): { chunks: { name: string; near: number; far: number; showing: 'near' | 'far' | 'gone' }[]; calls: number }
+  info(): { slowestStageMs: number; chunks: { name: string; near: number; far: number; showing: 'near' | 'far' | 'gone' }[]; calls: number }
+}
+
+/** A breakable part's look by the share of its health lost: 0 whole, 1 from a quarter, 2 from 60%, 3 broken. */
+export function breakStage(share: number): number {
+  return share >= 1 ? 3 : share >= 0.6 ? 2 : share >= 0.25 ? 1 : 0
 }
 
 /** The castle's chunks; the outworks (outworks-visuals.ts) add theirs as they need them. */
@@ -840,11 +1146,18 @@ export function buildFortress(scene: THREE.Scene, fs: readonly FortFeature[]): F
   }
   /** moving parts drawn with a chunk's near level (world coordinates; moved under the chunk's middle) */
   const nearExtra = new Map<ChunkName, THREE.Object3D[]>()
-  const breaks = new Map<string, { sink: Sink; chunk: ChunkName }>()
-  const breakable = (id: string, chunk: ChunkName, far: boolean) => {
-    const sink = new Sink(far ? ch(chunk) : null)
-    breaks.set(id, { sink, chunk })
+  // a breakable part is drawn once per break stage (10.9: 0 whole .. 3 broken), each its own near (and far) group
+  const breaks = new Map<string, { id: string; stage: number; sink: Sink; chunk: ChunkName }>()
+  const breakable = (id: string, chunk: ChunkName, far: boolean, stage = 0) => {
+    const sink = new Sink(far ? 'self' : null)
+    breaks.set(`${id}@${stage}`, { id, stage, sink, chunk })
     return sink
+  }
+  // stages 1-3 are built after the castle, a stage at a time while the page is idle (a phone loads no slower)
+  const deferred: (() => void)[] = []
+  const stages = (id: string, chunk: ChunkName, far: boolean, draw: (s: Sink, st: number) => void) => {
+    draw(breakable(id, chunk, far, 0), 0)
+    for (let st = 1; st <= 3; st++) deferred.push(() => draw(breakable(id, chunk, far, st), st))
   }
   const curtainChunk = (x: number): ChunkName => (x < -20 ? 'curtain-west' : x > 20 ? 'curtain-east' : 'gatehouse')
   // the ward's middle: walls face away from it
@@ -879,16 +1192,23 @@ export function buildFortress(scene: THREE.Scene, fs: readonly FortFeature[]): F
           }
           const chunk = inner ? 'inner' : curtainChunk(mx)
           const o: RunOpts = { h: ft.h, th: ft.th, weak: sec.kind === 'weak', seed: seed + mx * 0.1 }
-          const sink = o.weak ? breakable(sec.id, chunk, true) : ch(chunk)
-          wallRun(sink, sec.ax, sec.az, sec.bx, sec.bz, ox, oz, o)
-          if (o.weak) {
+          if (!o.weak) {
+            wallRun(ch(chunk), sec.ax, sec.az, sec.bx, sec.bz, ox, oz, o)
+            continue
+          }
+          // a weak section is drawn once per break stage (10.9)
+          stages(sec.id, chunk, true, (sink, st) => {
+            const os = { ...o, ruin: st }
+            wallRun(sink, sec.ax, sec.az, sec.bx, sec.bz, ox, oz, os)
             // the marks in a frame at the run's start (walking along u = (oz, -ox))
             const ux = oz
             const uz = -ox
             const [ax, az] = (sec.bx - sec.ax) * ux + (sec.bz - sec.az) * uz < 0 ? [sec.bx, sec.bz] : [sec.ax, sec.az]
-            sink.at(frame(ax, heightAt(mx, mz), az, ox, oz))
-            weakMarks(sink, Math.hypot(sec.bx - sec.ax, sec.bz - sec.az), o)
-          }
+            const y0 = heightAt(mx, mz)
+            const fm = frame(ax, y0, az, ox, oz)
+            sink.at(fm)
+            weakMarks(sink, Math.hypot(sec.bx - sec.ax, sec.bz - sec.az), os, fm, y0)
+          })
         }
         break
       }
@@ -903,7 +1223,7 @@ export function buildFortress(scene: THREE.Scene, fs: readonly FortFeature[]): F
         const gid = wall?.sections.find((s) => s.kind === 'gate')?.id ?? (inner ? 'inner-gate' : 'gate')
         const chunk: ChunkName = inner ? 'inner' : 'gatehouse'
         const out = { x: 0, z: ft.z < cz ? -1 : 1 }
-        const D = gatehouse(ch(chunk), breakable(gid, chunk, false), ft, out, seed)
+        const D = gatehouse(ch(chunk), (draw) => stages(gid, chunk, false, draw), ft, out, seed)
         if (!inner) {
           gateFront = ft.z + out.z * (D / 2)
           gateY = heightAt(ft.x, ft.z) + ft.gateW * 0.55 + ft.gateW / 2 + 1.5
@@ -917,7 +1237,7 @@ export function buildFortress(scene: THREE.Scene, fs: readonly FortFeature[]): F
         keep(ch('inner'), ft)
         break
       case 'throne':
-        throne(ch('inner'), breakable('throne', 'inner', false), ft)
+        throne(ch('inner'), (draw) => stages('throne', 'inner', false, draw), ft)
         break
       case 'moat':
         extra.push(moatWater(ft))
@@ -933,6 +1253,7 @@ export function buildFortress(scene: THREE.Scene, fs: readonly FortFeature[]): F
   const kit = {
     ch,
     breakable,
+    stages,
     near: (chunk: ChunkName, o: THREE.Object3D) => {
       ch(chunk)
       const list = nearExtra.get(chunk) ?? []
@@ -950,9 +1271,59 @@ export function buildFortress(scene: THREE.Scene, fs: readonly FortFeature[]): F
 
   // build each chunk: a LOD at its middle, near (three meshes and its breakables) and far (merged + glow)
   const breakables: Record<string, THREE.Object3D> = {}
+  const staged = new Map<string, { stage: number; near: THREE.Object3D; far: THREE.Object3D | null }[]>()
   const stats: { name: string; near: number; far: number; lod: THREE.LOD }[] = []
+  const spots = new Map<ChunkName, { near: THREE.Group; far: THREE.Group; c: THREE.Vector3 }>()
   const added: THREE.Object3D[] = []
   const box3 = new THREE.Box3()
+  // the glow breathes a little (braziers, the Throne): one colour change a frame, no shader change
+  let lastT = -1
+  const breathe = () => {
+    const t = performance.now() / 1000
+    if (t === lastT) return
+    lastT = t
+    glow.color.setScalar(0.9 + 0.06 * Math.sin(t * 2.3) + 0.04 * Math.sin(t * 7.1 + 1.3))
+  }
+  const glowing = (o: THREE.Object3D) =>
+    o.traverse((m) => {
+      const mesh = m as THREE.Mesh
+      if (mesh.isMesh && mesh.material === glow) mesh.onBeforeRender = breathe
+    })
+  const attached = new Set<string>()
+  /** a breakable stage's near group (and far copy, so a breach shows from afar) into its chunk: calls at stage 0 */
+  const attach = (key: string, b: { id: string; stage: number; sink: Sink; chunk: ChunkName }) => {
+    attached.add(key)
+    const spot = spots.get(b.chunk)
+    if (!spot) return { near: 0, far: 0 }
+    const { c } = spot
+    const grp = new THREE.Group()
+    grp.name = `${b.id}@${b.stage}`
+    const calls = meshesOf(b.sink, mats, c.x, c.y, c.z, grp)
+    spot.near.add(grp)
+    grp.visible = b.stage === 0
+    if (b.stage === 0) breakables[b.id] = grp
+    let fgrp: THREE.Group | null = null
+    const fb = merged(b.sink.far, c.x, c.y, c.z)
+    const fbg = merged(b.sink.farGlow, c.x, c.y, c.z)
+    if (fb || fbg) {
+      fgrp = new THREE.Group()
+      if (fb) {
+        const m = new THREE.Mesh(fb, mats.far)
+        m.castShadow = true
+        m.receiveShadow = true
+        fgrp.add(m)
+      }
+      if (fbg) fgrp.add(new THREE.Mesh(fbg, glow))
+      fgrp.visible = b.stage === 0
+      spot.far.add(fgrp)
+    }
+    glowing(grp)
+    if (fgrp) glowing(fgrp)
+    const list = staged.get(b.id) ?? []
+    list.push({ stage: b.stage, near: grp, far: fgrp })
+    staged.set(b.id, list)
+    return b.stage === 0 ? { near: calls, far: fgrp ? fgrp.children.length : 0 } : { near: 0, far: 0 }
+  }
   for (const [name, s] of chunks) {
     const parts = [...s.stone, ...s.plain, ...s.glow]
     for (const b of breaks.values()) if (b.chunk === name) parts.push(...b.sink.stone, ...b.sink.plain)
@@ -967,14 +1338,15 @@ export function buildFortress(scene: THREE.Scene, fs: readonly FortFeature[]): F
     const lod = new THREE.LOD()
     lod.position.copy(c)
     const near = new THREE.Group()
+    const far = new THREE.Group()
+    spots.set(name, { near, far, c })
     let nearCalls = meshesOf(s, mats, c.x, c.y, c.z, near)
-    for (const [id, b] of breaks) {
+    let farCalls = 0
+    for (const [key, b] of breaks) {
       if (b.chunk !== name) continue
-      const grp = new THREE.Group()
-      grp.name = id
-      nearCalls += meshesOf(b.sink, mats, c.x, c.y, c.z, grp)
-      near.add(grp)
-      breakables[id] = grp
+      const n = attach(key, b)
+      nearCalls += n.near
+      farCalls += n.far
     }
     for (const o of nearExtra.get(name) ?? []) {
       o.position.sub(c)
@@ -983,8 +1355,6 @@ export function buildFortress(scene: THREE.Scene, fs: readonly FortFeature[]): F
         if ((m as THREE.Mesh).isMesh) nearCalls++
       })
     }
-    const far = new THREE.Group()
-    let farCalls = 0
     const fg = merged(s.far, c.x, c.y, c.z)
     if (fg) {
       const m = new THREE.Mesh(fg, mats.far)
@@ -1007,31 +1377,65 @@ export function buildFortress(scene: THREE.Scene, fs: readonly FortFeature[]): F
     added.push(lod)
   }
   added.push(...extra)
-  // the glow breathes a little (braziers, the Throne): one colour change a frame, no shader change
-  let lastT = -1
-  const breathe = () => {
-    const t = performance.now() / 1000
-    if (t === lastT) return
-    lastT = t
-    glow.color.setScalar(0.9 + 0.06 * Math.sin(t * 2.3) + 0.04 * Math.sin(t * 7.1 + 1.3))
-  }
-  for (const st of stats) {
-    st.lod.traverse((o) => {
-      const mesh = o as THREE.Mesh
-      if (mesh.isMesh && mesh.material === glow) mesh.onBeforeRender = breathe
-    })
-  }
+  for (const st of stats) glowing(st.lod)
   for (const o of added) {
     o.userData.onTerrain = true
     scene.add(o)
   }
+  const stageNow = new Map<string, number>()
+  let slowest = 0
+  const wanted = new Map<string, number>()
+  const setBreak = (id: string, share: number) => {
+    wanted.set(id, share)
+    const list = staged.get(id)
+    if (!list) return -1
+    // the highest stage drawn at or below the one asked for
+    const want = breakStage(share)
+    let st = 0
+    for (const e of list) if (e.stage <= want && e.stage > st) st = e.stage
+    if (stageNow.get(id) === st) return st
+    stageNow.set(id, st)
+    for (const e of list) {
+      e.near.visible = e.stage === st
+      if (e.far) e.far.visible = e.stage === st
+    }
+    return st
+  }
+  // the later stages, one at a time between frames; stops if the world is taken down first (a map switch)
+  const idle = (f: () => void) => {
+    const ric = (globalThis as { requestIdleCallback?: (f: () => void, o: { timeout: number }) => number }).requestIdleCallback
+    if (ric) ric(f, { timeout: 400 })
+    else setTimeout(f, 16)
+  }
+  const step = () => {
+    if (!deferred.length || !added[0]?.parent) {
+      deferred.length = 0
+      return
+    }
+    const t0 = performance.now()
+    const fn = deferred.shift()
+    if (fn) fn()
+    for (const [key, b] of breaks) {
+      if (attached.has(key)) continue
+      attach(key, b)
+      // a part already asked to break shows its new stage
+      const w = wanted.get(b.id)
+      if (w !== undefined) setBreak(b.id, w)
+    }
+    slowest = Math.max(slowest, performance.now() - t0)
+    idle(step)
+  }
+  setTimeout(() => idle(step), 0)
   return {
     breakables,
+    breaksReady: () => deferred.length === 0,
+    setBreak,
+    breakIds: () => [...staged.keys()],
     fire: works.fire,
     info() {
       const lv = ['near', 'far', 'gone'] as const
       const chunksOut = stats.map((s) => ({ name: s.name, near: s.near, far: s.far, showing: lv[s.lod.getCurrentLevel()] ?? 'gone' }))
-      return { chunks: chunksOut, calls: chunksOut.reduce((n, c) => n + (c.showing === 'near' ? c.near : c.showing === 'far' ? c.far : 0), 0) + extra.length }
+      return { slowestStageMs: Math.round(slowest * 10) / 10, chunks: chunksOut, calls: chunksOut.reduce((n, c) => n + (c.showing === 'near' ? c.near : c.showing === 'far' ? c.far : 0), 0) + extra.length }
     },
   }
 }

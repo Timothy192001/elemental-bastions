@@ -25,7 +25,9 @@ export interface WorksKit {
   /** a chunk's sink (made on first use) */
   ch(name: string): Sink
   /** a part that can be broken or burnt (10.9): its own group in the chunk's near level */
-  breakable(id: string, chunk: string, far: boolean): Sink
+  breakable(id: string, chunk: string, far: boolean, stage?: number): Sink
+  /** a breakable part drawn once per break stage (10.9): `draw(sink, stage)` now for 0, later (idle) for 1-3 */
+  stages(id: string, chunk: string, far: boolean, draw: (s: Sink, st: number) => void): void
   /** a moving part (world coordinates) drawn with the chunk's near level */
   near(chunk: string, o: THREE.Object3D): void
   /** a part drawn at every distance, outside the chunks (water) */
@@ -155,8 +157,18 @@ function trench(k: WorksKit, ft: F<'trench'>, crossings: F<'crossing'>[], seed: 
 function palisade(k: WorksKit, ft: F<'palisade'>, seed: number): void {
   const first = ft.pts[0]
   const last = ft.pts[ft.pts.length - 1]
-  const s = k.breakable(ft.id, cell((first.x + last.x) / 2, (first.z + last.z) / 2), true)
+  const chunk = cell((first.x + last.x) / 2, (first.z + last.z) / 2)
+  k.stages(ft.id, chunk, true, (sk, st) => palisadeStage(sk, ft, seed, st))
+}
+
+/**
+ * One palisade run at break stage `st` (10.9): 0 whole; 1 a few stakes snapped or knocked flat; 2 half of them,
+ * the rails broken; 3 burnt down: charred stumps, fallen stakes, a few still glowing.
+ */
+function palisadeStage(s: Sink, ft: F<'palisade'>, seed: number, st: number): void {
   s.world()
+  const snap = [0, 0.14, 0.45, 0.82][st]
+  const fall = [0, 0.05, 0.15, 0.14][st]
   let n = seed
   for (let i = 0; i + 1 < ft.pts.length; i++) {
     const a = ft.pts[i]
@@ -183,16 +195,68 @@ function palisade(k: WorksKit, ft: F<'palisade'>, seed: number): void {
       const tx = x + sx * lean + ux * (hash(n * 3.1) - 0.5) * 0.1
       const tz = z + sz * lean + uz * (hash(n * 3.1) - 0.5) * 0.1
       const r = 0.15 + hash(n * 4.3) * 0.04
-      s.add('plain', rod(x, y0, z, tx, y0 + h, tz, r, 6), pick(WOOD, n))
-      s.add('plain', new THREE.ConeGeometry(r, 0.5, 6).translate(tx + sx * 0.02, y0 + h + 0.25, tz + sz * 0.02), pick(RAW, n), false)
+      // the same stakes break at every stage once broken (the roll is the stake's, not the stage's)
+      const roll = hash(n * 5.9 + 0.3)
+      const burnt = st === 3
+      const wood = burnt ? pick(CHAR, n) : pick(WOOD, n)
+      if (roll < fall) {
+        // knocked flat, towards the inside (north)
+        const fx = x - sx * (h * 0.85) + ux * (hash(n * 6.1) - 0.5) * 1.2
+        const fz = z - sz * (h * 0.85) + uz * (hash(n * 6.1) - 0.5) * 1.2
+        s.add('plain', rod(x, gy(x, z) + 0.12, z, fx, gy(fx, fz) + 0.15, fz, r, 6), wood, false)
+        s.add('plain', rod(x, y0, z, x + sx * 0.05, y0 + 0.65, z + sz * 0.05, r, 6), wood, false)
+        continue
+      }
+      if (roll < fall + snap) {
+        // snapped (or burnt) to a stump, its top splintered or glowing
+        const k = burnt ? 0.25 + hash(n * 7.3) * 0.35 : 0.3 + hash(n * 7.3) * 0.4
+        const yt = y0 + h * k
+        s.add('plain', rod(x, y0, z, x + (tx - x) * k, yt, z + (tz - z) * k, r, 6), wood, false)
+        if (burnt && hash(n * 8.7) < 0.22) s.add('glow', new THREE.ConeGeometry(r * 0.9, 0.22, 6).translate(x + (tx - x) * k, yt + 0.08, z + (tz - z) * k), EMBER, false, 1.3)
+        else s.add('plain', new THREE.ConeGeometry(r * 0.8, 0.28, 3).translate(x + (tx - x) * k, yt + 0.12, z + (tz - z) * k), burnt ? pick(CHAR, n + 1) : pick(RAW, n), false)
+        // the broken-off top in front of it
+        if (!burnt && hash(n * 9.1) < 0.6) {
+          const lx = x + sx * (0.8 + hash(n * 9.3) * 1.5)
+          const lz = z + sz * (0.8 + hash(n * 9.3) * 1.5)
+          s.add('plain', rod(lx, gy(lx, lz) + 0.12, lz, lx + ux * h * (1 - k), gy(lx, lz) + 0.2, lz + uz * h * (1 - k), r, 5), wood, false)
+        }
+        continue
+      }
+      s.add('plain', rod(x, y0, z, tx, y0 + h, tz, r, 6), wood)
+      s.add('plain', new THREE.ConeGeometry(r, 0.5, 6).translate(tx + sx * 0.02, y0 + h + 0.25, tz + sz * 0.02), burnt ? pick(CHAR, n) : pick(RAW, n), false)
     }
-    // two rails behind (north) and a brace
+    // two rails behind (north) and a brace: whole, then broken through the middle, then burnt away
     const bxn = -sx * 0.24
     const bzn = -sz * 0.24
-    for (const hy of [0.7, 1.85]) s.add('plain', rod(a.x + bxn, gy(a.x, a.z) + hy, a.z + bzn, b.x + bxn, gy(b.x, b.z) + hy, b.z + bzn, 0.07, 5), pick(RAW, n + hy))
+    const railCol = st === 3 ? pick(CHAR, n) : pick(RAW, n)
+    if (st < 3) {
+      for (const hy of [0.7, 1.85]) {
+        const pa = { x: a.x + bxn, y: gy(a.x, a.z) + hy, z: a.z + bzn }
+        const pb = { x: b.x + bxn, y: gy(b.x, b.z) + hy, z: b.z + bzn }
+        if (st < 2) s.add('plain', rod(pa.x, pa.y, pa.z, pb.x, pb.y, pb.z, 0.07, 5), pick(RAW, n + hy))
+        else {
+          // broken in two, the ends sagging to the ground
+          const m1 = { x: (pa.x * 0.6 + pb.x * 0.4), z: (pa.z * 0.6 + pb.z * 0.4) }
+          const m2 = { x: (pa.x * 0.4 + pb.x * 0.6), z: (pa.z * 0.4 + pb.z * 0.6) }
+          s.add('plain', rod(pa.x, pa.y, pa.z, m1.x, gy(m1.x, m1.z) + 0.1, m1.z, 0.07, 5), railCol, false)
+          s.add('plain', rod(pb.x, pb.y, pb.z, m2.x, gy(m2.x, m2.z) + 0.1, m2.z, 0.07, 5), railCol, false)
+        }
+      }
+    }
     const mx = (a.x + b.x) / 2
     const mz = (a.z + b.z) / 2
-    s.add('plain', rod(mx - sx * 1.6, gy(mx - sx * 1.6, mz - sz * 1.6), mz - sz * 1.6, mx + bxn, gy(mx, mz) + 1.7, mz + bzn, 0.08, 5), pick(RAW, n * 0.7), false)
+    if (st < 2) s.add('plain', rod(mx - sx * 1.6, gy(mx - sx * 1.6, mz - sz * 1.6), mz - sz * 1.6, mx + bxn, gy(mx, mz) + 1.7, mz + bzn, 0.08, 5), pick(RAW, n * 0.7), false)
+    // burnt ground: ash and char along the run
+    if (st === 3) {
+      for (let q = 0; q < Math.ceil(len / 3); q++) {
+        const t = (q + hash(n + q)) / Math.ceil(len / 3)
+        const px = a.x + (b.x - a.x) * t - sx * 0.6
+        const pz = a.z + (b.z - a.z) * t - sz * 0.6
+        const g = new THREE.CircleGeometry(1.1 + hash(n * 2 + q) * 0.9, 9).rotateX(-Math.PI / 2)
+        g.scale(1.6, 1, 1).rotateY(Math.atan2(ux, uz) + Math.PI / 2)
+        s.add('plain', g.translate(px, gy(px, pz) + 0.04, pz), pick(CHAR, q + n), false)
+      }
+    }
   }
 }
 
