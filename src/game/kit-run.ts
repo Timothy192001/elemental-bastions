@@ -51,6 +51,8 @@ export interface KitHost {
   pressGrass(x: number, z: number, k: number): void
   /** a rock spike bursting up out of the ground (the fissure's, signature-visuals.ts) */
   spike(x: number, z: number, size: number): void
+  /** the share of a stun or freeze this victim takes from this caster (a bot's on the player is shorter) */
+  stunK(victim: KitUnit, caster: KitUnit): number
 }
 
 export interface KitFx {
@@ -65,6 +67,11 @@ export interface KitFx {
 
 const rnd = (a: number): number => (Math.random() - 0.5) * 2 * a
 const HAND_Y = 1.3
+
+/** shapes of each kind that can show at once */
+const POOL = 4
+/** rock plates in one suit of Stone Armour */
+const ARMOUR_PLATES = 10
 
 interface Jab { el: ElementId; c: KitUnit; obj: THREE.Object3D; x: number; y: number; z: number; lift: number; dx: number; dz: number; went: number; power: number }
 interface Wall { el: ElementId; c: KitUnit; fx: number; fz: number; t: number; life: number; obj: THREE.Object3D | null; touched: Map<number, number> }
@@ -81,13 +88,15 @@ export class KitRunner {
   private prisons: Prison[] = []
   private bolt: { t: number; line: THREE.Line[] } | null = null
   // one shape of each kind, made at the start (only the player uses the kit)
+  // pools: the player and a few bots can each have one up at once (bots stop at BOT_KIT.live)
   private readonly shapes: {
-    earthWall: THREE.Group
-    waterWall: THREE.Mesh
-    airShield: THREE.Object3D
-    ice: THREE.Group
+    earthWall: THREE.Group[]
+    waterWall: THREE.Mesh[]
+    airShield: THREE.Object3D[]
+    ice: THREE.Group[]
     bolts: THREE.Line[]
-    scooter: THREE.Object3D
+    scooter: THREE.Object3D[]
+    /** POOL sets of ARMOUR_PLATES rock plates */
     armour: THREE.InstancedMesh
   }
   private readonly fireJabMat = new THREE.MeshBasicMaterial({ color: 0xffb04a, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false })
@@ -106,24 +115,31 @@ export class KitRunner {
       scene.add(o)
       return o
     }
-    const earthWall = stoneWall()
-    earthWall.scale.set(1.4, 1.45, 1.4)
+    const pool = <T extends THREE.Object3D>(make: () => T): T[] => Array.from({ length: POOL }, () => hide(make()))
+    const earthWall = (): THREE.Group => {
+      const w = stoneWall()
+      w.scale.set(1.4, 1.45, 1.4)
+      return w
+    }
     // the water wall: a curved standing sheet of water, open toward the caster
     const sheet = new THREE.CylinderGeometry(3, 3, 2.6, 28, 4, true, -0.75, 1.5)
     sheet.translate(0, 1.3, -3)
-    const waterWall = new THREE.Mesh(sheet, waterMaterial('jet', true, false, 0.55))
-    const airShield = airShotLook(false, KIT.wall.airR)
+    const sheetMat = waterMaterial('jet', true, false, 0.55)
     // ice prison: cut crystals round the foe
-    const ice = new THREE.Group()
     const iceMat = waterMaterial('ice', false, false, 0.7)
-    for (let i = 0; i < 9; i++) {
-      const a = (i / 9) * Math.PI * 2
-      const c = new THREE.Mesh(new THREE.OctahedronGeometry(1, 0), iceMat)
-      const tall = 1.1 + (i % 3) * 0.35
-      c.scale.set(0.32, tall, 0.32)
-      c.position.set(Math.sin(a) * 0.55, tall * 0.55, Math.cos(a) * 0.55)
-      c.rotation.set(Math.cos(a) * 0.3, a, -Math.sin(a) * 0.3)
-      ice.add(c)
+    const crystal = new THREE.OctahedronGeometry(1, 0)
+    const ice = (): THREE.Group => {
+      const g = new THREE.Group()
+      for (let i = 0; i < 9; i++) {
+        const a = (i / 9) * Math.PI * 2
+        const c = new THREE.Mesh(crystal, iceMat)
+        const tall = 1.1 + (i % 3) * 0.35
+        c.scale.set(0.32, tall, 0.32)
+        c.position.set(Math.sin(a) * 0.55, tall * 0.55, Math.cos(a) * 0.55)
+        c.rotation.set(Math.cos(a) * 0.3, a, -Math.sin(a) * 0.3)
+        g.add(c)
+      }
+      return g
     }
     // lightning: three jagged lines, white-blue and added on
     const boltMat = new THREE.LineBasicMaterial({ color: 0xcfe8ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })
@@ -132,32 +148,37 @@ export class KitRunner {
       g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(24 * 3), 3))
       return hide(new THREE.Line(g, boltMat))
     })
-    const scooter = airShotLook(false, 0.55)
     // stone armour: plates of rock that ride on the body
-    const armour = new THREE.InstancedMesh(rockGeometry(0.18, 5), rockMaterial(), 10)
+    const armour = new THREE.InstancedMesh(rockGeometry(0.18, 5), rockMaterial(), ARMOUR_PLATES * POOL)
     armour.castShadow = true
+    armour.count = 0
     this.shapes = {
-      earthWall: hide(earthWall),
-      waterWall: hide(waterWall),
-      airShield: hide(airShield),
-      ice: hide(ice),
+      earthWall: pool(earthWall),
+      waterWall: pool(() => new THREE.Mesh(sheet, sheetMat)),
+      airShield: pool(() => airShotLook(false, KIT.wall.airR)),
+      ice: pool(ice),
       bolts,
-      scooter: hide(scooter),
+      scooter: pool(() => airShotLook(false, 0.55)),
       armour: hide(armour),
     }
   }
 
   /** Compile every shape's shaders now (the menu warm-up), so a move's first use does not stall a phone. */
   async warm(renderer: THREE.WebGLRenderer, camera: THREE.Camera): Promise<void> {
-    const all = [this.shapes.earthWall, this.shapes.waterWall, this.shapes.airShield, this.shapes.ice, this.shapes.scooter, this.shapes.armour, ...this.shapes.bolts]
+    const S = this.shapes
+    const all = [...S.earthWall, ...S.waterWall, ...S.airShield, ...S.ice, ...S.scooter, S.armour, ...S.bolts]
     const gen = this.clears
     for (const o of all) o.visible = true
+    S.armour.count = ARMOUR_PLATES
     try {
       // compiled in the background (compileAsync), so the menu does not freeze while it links
       await renderer.compileAsync(this.scene, camera)
     } finally {
       // (a match started meanwhile: its clear() already hid them, and its moves own them now)
-      if (gen === this.clears) for (const o of all) o.visible = false
+      if (gen === this.clears) {
+        for (const o of all) o.visible = false
+        S.armour.count = 0
+      }
     }
   }
 
@@ -175,13 +196,13 @@ export class KitRunner {
     this.prisons = []
     this.bolt = null
     for (const b of this.shapes.bolts) b.visible = false
-    this.shapes.ice.visible = false
-    this.shapes.scooter.visible = false
+    for (const o of [...this.shapes.ice, ...this.shapes.scooter]) o.visible = false
     this.shapes.armour.visible = false
+    this.shapes.armour.count = 0
   }
 
   info(): Record<string, number | Record<string, number>> {
-    return { jabs: this.jabs.length, walls: this.walls.length, prisons: this.prisons.length, buffs: this.buffs.size, hits: this.hits, made: { ...this.made } }
+    return { live: this.live(), jabs: this.jabs.length, walls: this.walls.length, prisons: this.prisons.length, buffs: this.buffs.size, hits: this.hits, made: { ...this.made } }
   }
 
   private count(id: string): void {
@@ -232,6 +253,11 @@ export class KitRunner {
       if (wallCovers(w.el, w.fx, w.fz, sx - c.x, sz - c.z)) return w.el
     }
     return null
+  }
+
+  /** Walls, prisons and buffs up now (bots stop starting skill moves past `BOT_KIT.live`). */
+  live(): number {
+    return this.walls.length + this.prisons.length + this.buffs.size
   }
 
   /** A wall stopping a blow: a flash of its element where it was struck. */
@@ -389,7 +415,9 @@ export class KitRunner {
     this.walls = this.walls.filter((w) => w.c.id !== c.id)
     const fx = Math.sin(yaw)
     const fz = Math.cos(yaw)
-    const obj = el === 'earth' ? this.shapes.earthWall : el === 'water' ? this.shapes.waterWall : el === 'air' ? this.shapes.airShield : null
+    // a free shape from the element's pool (none free: the wall still works, unseen)
+    const list = el === 'earth' ? this.shapes.earthWall : el === 'water' ? this.shapes.waterWall : el === 'air' ? this.shapes.airShield : null
+    const obj = list?.find((o) => !o.visible) ?? null
     if (obj) obj.visible = true
     if (el === 'earth' && obj) obj.position.set(c.x + fx * KIT.wall.ahead, heightAt(c.x, c.z) - 2.2, c.z + fz * KIT.wall.ahead)
     this.walls.push({ el, c, fx, fz, t: 0, life: KIT.wall.life[el], obj, touched: new Map() })
@@ -490,7 +518,7 @@ export class KitRunner {
   }
 
   /** The control move (Lightning, Ice Prison, Earth Pillar, Updraft). False when there is no target. */
-  control(c: KitUnit, el: ElementId, yaw: number): boolean {
+  control(c: KitUnit, el: ElementId, yaw: number, lockAim = false): boolean {
     const fx = Math.sin(yaw)
     const fz = Math.cos(yaw)
     const foes = this.foes(c)
@@ -503,7 +531,8 @@ export class KitRunner {
         const h = heightAt(c.x, c.z) + c.mv.y + HAND_Y
         this.later(i * (L.windup / 12), () => this.f.fx.glint(c.x + fx * 0.5 + rnd(0.4), h + rnd(0.3), c.z + fz * 0.5 + rnd(0.4), 0, 0, 0, 0.15, 6))
       }
-      this.later(L.windup, () => this.fireBolt(c, Math.sin(c.yaw), Math.cos(c.yaw)))
+      // the player can turn during the wind-up to aim; a bot's bolt goes where it faced when it began
+      this.later(L.windup, () => this.fireBolt(c, lockAim ? fx : Math.sin(c.yaw), lockAim ? fz : Math.cos(c.yaw)))
       return true
     }
     if (el === 'water') {
@@ -514,7 +543,7 @@ export class KitRunner {
       const v = foes[i]
       this.hit(v, c, P.damage, { stun: P.stun, slow: 1, unblockable: true })
       this.prisons = this.prisons.filter((p) => p.v.id !== v.id)
-      this.prisons.push({ c, v, t: 0, life: P.stun })
+      this.prisons.push({ c, v, t: 0, life: P.stun * this.host.stunK(v, c) })
       const g = heightAt(v.x, v.z)
       this.f.water.splash(v.x, g + 0.4, v.z, 0.9, g, true)
       this.f.audio.elementCues(ELEMENT_SFX.water.air.cast, 0.9)
@@ -628,8 +657,9 @@ export class KitRunner {
   }
 
   private stepBuffs(dt: number): void {
-    let scooter: KitUnit | null = null
-    let armour: KitUnit | null = null
+    let scooters = 0
+    let armours = 0
+    const S = this.shapes
     for (const [id, b] of this.buffs) {
       const c = this.host.units().find((u) => u.id === id)
       if (!c || !c.alive) {
@@ -648,12 +678,17 @@ export class KitRunner {
       }
       if (b.armour > 0) {
         b.armour -= dt
-        armour = c
+        if (armours < POOL && near) this.armourOn(c, armours++)
         if (b.armour <= 0 && near) this.f.earth.chunksAt(c.x, g + 1, c.z, 8, 0.25, 3, 2)
       }
       if (b.scooter > 0) {
         b.scooter -= dt
-        scooter = c
+        if (scooters < POOL && near) {
+          const sc = S.scooter[scooters++]
+          sc.visible = true
+          sc.position.set(c.x, heightAt(c.x, c.z) + c.mv.y + 0.35, c.z)
+          sc.rotation.x += dt * 12
+        }
         if (near && Math.random() < 0.5) this.f.air.dust(c.x, c.z, rnd(2), rnd(2), 0.7)
       }
       if (b.jet > 0) {
@@ -667,31 +702,28 @@ export class KitRunner {
       }
       if (b.heal <= 0 && b.armour <= 0 && b.scooter <= 0 && b.jet <= 0) this.buffs.delete(id)
     }
-    // the scooter ball under the feet, the armour plates on the body
-    const sc = this.shapes.scooter
-    sc.visible = !!scooter
-    if (scooter) {
-      sc.position.set(scooter.x, heightAt(scooter.x, scooter.z) + scooter.mv.y + 0.35, scooter.z)
-      sc.rotation.x += dt * 12
-    }
-    const ar = this.shapes.armour
-    ar.visible = !!armour
-    if (armour) {
-      const g = heightAt(armour.x, armour.z) + armour.mv.y
-      for (let k = 0; k < 10; k++) {
-        const a = (k / 10) * Math.PI * 2 + armour.yaw
-        const y = 0.5 + (k % 5) * 0.28
-        this.m4.makeRotationY(a)
-        this.m4.setPosition(armour.x + Math.sin(a) * 0.32, g + y, armour.z + Math.cos(a) * 0.32)
-        ar.setMatrixAt(k, this.m4)
-      }
-      ar.instanceMatrix.needsUpdate = true
+    // the scooter balls under the feet, the armour plates on the bodies (unused ones hidden)
+    for (let k = scooters; k < POOL; k++) S.scooter[k].visible = false
+    S.armour.count = armours * ARMOUR_PLATES
+    S.armour.visible = armours > 0
+    if (armours > 0) S.armour.instanceMatrix.needsUpdate = true
+  }
+
+  /** Set `k`'s rock plates round a fighter in Stone Armour. */
+  private armourOn(c: KitUnit, k: number): void {
+    const g = heightAt(c.x, c.z) + c.mv.y
+    for (let n = 0; n < ARMOUR_PLATES; n++) {
+      const a = (n / ARMOUR_PLATES) * Math.PI * 2 + c.yaw
+      const y = 0.5 + (n % 5) * 0.28
+      this.m4.makeRotationY(a)
+      this.m4.setPosition(c.x + Math.sin(a) * 0.32, g + y, c.z + Math.cos(a) * 0.32)
+      this.shapes.armour.setMatrixAt(k * ARMOUR_PLATES + n, this.m4)
     }
   }
 
   private stepPrisons(dt: number): void {
     const ice = this.shapes.ice
-    let shown = false
+    let shown = 0
     for (let i = this.prisons.length - 1; i >= 0; i--) {
       const p = this.prisons[i]
       p.t += dt
@@ -701,14 +733,14 @@ export class KitRunner {
         this.prisons.splice(i, 1)
         continue
       }
-      if (!shown) {
-        shown = true
-        ice.position.set(p.v.x, g + p.v.mv.y - 0.1, p.v.z)
-        const grow = Math.min(1, p.t / 0.15)
-        ice.scale.set(1, grow, 1)
+      if (shown < POOL) {
+        const o = ice[shown++]
+        o.visible = true
+        o.position.set(p.v.x, g + p.v.mv.y - 0.1, p.v.z)
+        o.scale.set(1, Math.min(1, p.t / 0.15), 1)
       }
     }
-    ice.visible = shown
+    for (let k = shown; k < POOL; k++) ice[k].visible = false
   }
 
   /** The ground pound lands: a burst of the element round (x, z) and a hit on everyone near. */

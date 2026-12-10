@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import {
+  BOT_KIT, botKit, botKitWait,
   KIT, KIT_BUTTON, KIT_LISTS, KIT_NAME, affordLevel, canPound, chargeCost, chargeLevel, inCone, kitCost, nextKit, pickInCone, poundDamage,
   wallCovers, wallLeft,
 } from './kit.ts'
@@ -76,5 +77,28 @@ assert.ok(!inCone(0, 1, 10, 0, 15, 0.9))
 assert.ok(!inCone(0, 1, 0, 20, 15, 0.9))
 assert.equal(pickInCone(0, 1, [{ dx: 0, dz: 12 }, { dx: 0.5, dz: 6 }, { dx: 0, dz: -3 }], 15, 0.7), 1)
 assert.equal(pickInCone(0, 1, [{ dx: 0, dz: -3 }], 15, 0.7), -1)
+
+// bots: heal low, armour close, walls when hurt and close, control in band, chase far, else nothing
+assert.equal(botKit('water', 20, 0.45, 0.9), 'utility')
+assert.equal(botKit('water', 20, 0.6, 0.9), null)
+assert.equal(botKit('earth', 4, 0.5, 0.9), 'utility')
+assert.equal(botKit('fire', 5, 0.4, 0.2), 'wall')
+assert.equal(botKit('air', 5, 0.4, 0.2), 'wall')
+assert.equal(botKit('fire', 5, 0.9, 0.2), null) // healthy and too close for Lightning
+assert.equal(botKit('fire', 15, 0.9, 0.9), 'control')
+assert.equal(botKit('air', 4, 0.9, 0.9), 'control')
+assert.equal(botKit('water', 30, 0.9, 0.9), null)
+assert.equal(botKit('air', 20, 0.9, 0.2), 'utility')
+assert.equal(botKit('air', 20, 0.9, 0.8), null)
+assert.equal(botKit('earth', 20, 0.9, 0.2), null) // earth never chases
+for (const e of ELS) {
+  const [lo, hi] = BOT_KIT.control[e]
+  // every band sits inside the move's real reach
+  const reach = e === 'fire' ? KIT.lightning.range : e === 'water' ? KIT.prison.range : e === 'earth' ? KIT.pillar.range : KIT.updraft.range
+  assert.ok(lo < hi && hi <= reach, e)
+}
+assert.ok(botKitWait(true, 1, 0.5) < botKitWait(false, 1, 0.5))
+assert.ok(botKitWait(true, 2, 0.5) > botKitWait(true, 1, 0.5))
+assert.ok(BOT_KIT.onPlayer > 0 && BOT_KIT.onPlayer < 1)
 
 console.log('kit tests passed')

@@ -27,7 +27,7 @@ import { AirVisuals, airShotLook } from './air-visuals.ts'
 import { HurtOverlay } from './hurt-overlay.ts'
 import { arcAngle, hitWeight, hurtTier, staggerTime, staggers } from './hurt.ts'
 import { BOT_TECH, TECH, botTechWait, botTechnique, techFor, type TechId } from './techniques.ts'
-import { KIT, KIT_BUTTON, affordLevel, canPound, chargeCost, chargeLevel, kitCost, nextKit, wallLeft, type KitButton, type KitSlot } from './kit.ts'
+import { BOT_KIT, KIT, KIT_BUTTON, affordLevel, botKit, botKitWait, canPound, chargeCost, chargeLevel, kitCost, nextKit, wallLeft, type BotKitMove, type KitButton, type KitSlot } from './kit.ts'
 import { KitRunner, type KitHost } from './kit-run.ts'
 import { TechniqueRunner, type TechUnit } from './techniques-run.ts'
 import { REACT, downTilt, downTime, finishBlend, flinch, finishScale, hitSide, knocksDown, type HitSide } from './react.ts'
@@ -169,6 +169,8 @@ import {
   type MatchView,
   type ModeDef,
 } from './modes.ts'
+import { HeroCards, type HeroCardView } from './hero-cards.ts'
+import { HERO, HEROES, allyHeroes, downedPulse, heroCall, heroHomes, heroPost, playerHero, reviveRate, ringHeal, stepRing, type HeroId, type MateView, type PostWorld } from './heroes.ts'
 import { STAND, aliveCap, bledOut, newStand, revived, reviveStep, spawnPlan, standLine, standStatus, stepStand, type StandState } from './stand.ts'
 import { SetupPanel } from './setup-panel.ts'
 import { GUARD, dropGuard, makeGuard, resetGuard, resolveGuard, stepGuard, type GuardState } from './guard.ts'
@@ -191,7 +193,7 @@ import { BACKDROP_FAR } from './backdrop.ts'
 import { buildWorld, createTower, createWall, type CoreNodes, type World } from './world.ts'
 import { CITY, doorBetween, doorOpen, gateSpot, routeTo, type CitySpot } from './base-plan.ts'
 import { createGate } from './cities.ts'
-import { HARMONY, damageScale, harmonyMove, inFlow, moveCost, nextHarmony, normalizeBender } from './harmonist.ts'
+import { HARMONY, damageScale, harmonyMove, inFlow, moveCost, nextHarmony, normalizeBender, pickBotStance } from './harmonist.ts'
 
 type Role = 'player' | 'defend' | 'march' | 'skirmish'
 type Command = { kind: 'core'; faction: ElementId } | { kind: 'unit'; id: number }
@@ -202,6 +204,8 @@ interface Fighter {
   // the element this fighter bends with (moves, fists, effects): its faction, except a Harmonist
   // (MASTER_PLAN 9.5), whose element follows the move chosen in the Swap cycle
   bendEl: ElementId
+  // Last Stand (MASTER_PLAN 9.3): which of the five heroes this ally is (the player's is `playerHero`)
+  hero?: HeroId
   role: Role
   x: number
   z: number
@@ -281,6 +285,8 @@ interface Fighter {
   bendCd: number
   /** a bot's seconds until its next element technique (MASTER_PLAN 8.5) */
   techCd: number
+  /** seconds until a bot may use its next skill move (8.9: wall, control, utility) */
+  kitCd: number
   slam: BendMove | null
   bendThinkT: number
   // One-tick karate kata for the animator ('' = none) and seconds until its bend fires.
@@ -484,6 +490,13 @@ const SLASH_LOOK: Record<ComboHit['kind'], { tilt: number; roll: number; flip: n
   sweep: { tilt: 1.45, roll: 0, flip: 1, y: 0.45 },
 }
 
+/** The karate clip a skill move (8.9) plays, or null to keep running / standing (Jet Dash, Scooter). */
+function kitClip(move: 'wall' | 'control' | 'utility', el: ElementId): string | null {
+  if (move === 'wall') return TECH.clip.geyser
+  if (move === 'control') return el === 'fire' ? TECH.clip.cannon : el === 'water' ? TECH.clip.daggers : el === 'earth' ? TECH.clip.quake : TECH.clip.geyser
+  return el === 'earth' || el === 'water' ? TECH.clip.geyser : null
+}
+
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id)
   if (!node) throw new Error(`Missing #${id}`)
@@ -526,6 +539,8 @@ export class Game {
   private techBusy = 0
   /** techniques bots have used this match (test hook) */
   private botTechs = 0
+  /** skill moves (8.9) used by bots this match, for the test hook */
+  private botKits = 0
   private energy: number = SIGNATURE.energy.max
   private energyIdle = 99
   private flameOn = false
@@ -576,6 +591,10 @@ export class Game {
   private ambience = new Soundscape()
   // bot skill for this match (MASTER_PLAN 5.1) and each bot's planned moves
   private skill: Skill = SKILL.samurai
+  /** Bot skill for one fighter: Last Stand's ally heroes (9.3) fight at Samurai whatever the enemy skill. */
+  private skillOf(f: Fighter): Skill {
+    return f.hero ? SKILL.samurai : this.skill
+  }
   private retreatTuning: BrainTuning = { ...BRAIN, retreatBelow: SKILL.samurai.retreatBelow }
   private acts = new WeakMap<Fighter, BotAct>()
   /** Counts for the test hook `botSkill()`. */
@@ -804,6 +823,8 @@ export class Game {
 
   private menu = el<HTMLElement>('menu')
   private hud = el<HTMLElement>('hud')
+  private heroCards: HeroCards | null = null
+  private heroCardList: HeroCardView[] = []
   private end = el<HTMLElement>('end')
   private fieldnote = el<HTMLElement>('fieldnote')
   private hintEl = el<HTMLElement>('hint')
@@ -1422,6 +1443,7 @@ export class Game {
     this.pounding = false
     this.techBusy = 0
     this.botTechs = 0
+    this.botKits = 0
     this.fissures = []
     this.whipRun = null
     this.flameOn = false
@@ -1503,8 +1525,12 @@ export class Game {
     if (this.harmonist) this.useHarmony(player, 0)
     el('btn-art').textContent = this.slotButton(this.slot)
     el('btn-art2').textContent = this.slotButton(this.slotB)
+    this.playerHero = playerHero(id, this.harmonist)
+    this.ringT = 0
     if (this.stand) this.seedHeroes(id)
     else for (const faction of ORDER) this.seedArmy(faction)
+    if (this.stand && !this.heroCards) this.heroCards = new HeroCards(this.hud)
+    this.heroCards?.show(!!this.stand)
     recordEvent({ type: 'match_start', element: id })
     this.phase = this.reduceMotion ? 'play' : 'intro'
     document.body.dataset.state = this.phase
@@ -1681,6 +1707,12 @@ export class Game {
   private standCamps: ElementId[] = []
   private reviveP = new Map<Fighter, number>()
   private standRevives = 0
+  /** Last Stand (9.3): the player's hero, and the Water hero's healing-ring timer. */
+  private playerHero: HeroId = 'fire'
+  private ringT = 0
+  private heroWorld: PostWorld | null = null
+  private heroWorldAt = -1
+  private reviveRings: THREE.Mesh[] = []
   private standBanner = ''
   private standBannerT = 0
 
@@ -1723,23 +1755,25 @@ export class Game {
     this.startersMade = true
   }
 
-  /** Last Stand (9.2): the hero bots, two from each city on your side, holding a line just inside the Heartstone's gate. */
+  /** Last Stand (9.3): the four ally heroes, each from a city on your side, lined up just inside the Heartstone's gate. */
   private seedHeroes(id: ElementId): void {
     const lay = LAYOUTS[id]
     const fx = Math.sin(lay.yaw)
     const fz = Math.cos(lay.yaw)
-    let k = 0
-    for (const faction of ORDER) {
-      if (this.foe(faction, id)) continue
-      const n = Math.min(this.mode.bots.start, this.armyCap[faction])
-      for (let i = 0; i < n; i++, k++) {
-        const side = (k - 1.5) * 3
-        const at = resolveCircle(lay.spawn.x - fz * side + fx * 3, lay.spawn.z + fx * side + fz * 3, 0.5, this.world.colliders)
-        const f = this.spawnFighter(faction, 'defend', at.x, at.z, lay.yaw)
-        f.homeX = at.x + fx * 4
-        f.homeZ = at.z + fz * 4
-      }
-    }
+    const partner = ORDER.find((o) => o !== id && !this.foe(o, id)) ?? id
+    const allies = allyHeroes(this.playerHero)
+    const homes = heroHomes(id, partner, allies)
+    allies.forEach((h, k) => {
+      const side = (k - 1.5) * 3
+      const at = resolveCircle(lay.spawn.x - fz * side + fx * 3, lay.spawn.z + fx * side + fz * 3, 0.5, this.world.colliders)
+      // the Harmonist ally wears the captain of its home city, recoloured in all four (9.5)
+      const look = h === 'harmonist' ? homes[k] : h
+      const f = this.spawnFighter(homes[k], 'defend', at.x, at.z, lay.yaw, look)
+      f.hero = h
+      f.bendEl = HEROES[h].el
+      f.homeX = at.x + fx * 4
+      f.homeZ = at.z + fz * 4
+    })
   }
 
   private seedArmy(faction: ElementId): void {
@@ -1780,11 +1814,12 @@ export class Game {
     }
   }
 
-  private spawnFighter(faction: ElementId, role: Role, x: number, z: number, yaw: number): Fighter {
-    const def = ELEMENTS[faction]
-    const hero = role === 'player'
+  /** `look`: an ally hero (Last Stand 9.3) who wears a full captain of that element and has a captain's stats. */
+  private spawnFighter(faction: ElementId, role: Role, x: number, z: number, yaw: number, look?: ElementId): Fighter {
+    const def = ELEMENTS[look ?? faction]
+    const hero = role === 'player' || !!look
     // class (MASTER_PLAN 5.4): the player's from the match setup, bots' from the mix
-    const cls: ClassId = hero ? normalizeClass(this.setup.fighterClass) : pickBotClass(Math.random())
+    const cls: ClassId = role === 'player' ? normalizeClass(this.setup.fighterClass) : look ? 'samurai' : pickBotClass(Math.random())
     const stats = applyClass(
       {
         hp: hero ? def.playerHp : def.soldierHp,
@@ -1795,7 +1830,7 @@ export class Game {
       },
       cls,
     )
-    const fig = makeFigure(faction, hero)
+    const fig = makeFigure(look ?? faction, hero)
     const radius = hero ? STAT.playerRadius : STAT.soldierRadius
     const spot = resolveCircle(x, z, radius, this.world.colliders)
     const lane = ((this.nextId % 5) - 2) * 0.8
@@ -1867,6 +1902,7 @@ export class Game {
       strike: makeStrikeButton(),
       bendCd: 0,
       techCd: BOT_TECH.first[0] + Math.random() * (BOT_TECH.first[1] - BOT_TECH.first[0]),
+      kitCd: BOT_KIT.first[0] + Math.random() * (BOT_KIT.first[1] - BOT_KIT.first[0]),
       slam: null,
       bendThinkT: Math.random() * 0.6,
       cast: '',
@@ -1884,7 +1920,8 @@ export class Game {
     // Everyone wears the rigged, motion-captured samurai of their element (the player's is loaded in
     // start() as before). Soldiers stand a touch smaller than captains.
     fig.root.scale.setScalar((hero ? 1 : 0.94) * CLASSES[cls].scale)
-    if (!hero) {
+    if (look) void tryWearGlb(fig, look)
+    else if (!hero) {
       // drawn by the crowd (8.3); if its bake fails, the soldier wears its own full captain as before
       makeCrowd(fig)
       void this.crowd.prepare(faction).then((ok) => {
@@ -1998,7 +2035,8 @@ export class Game {
       const lay = LAYOUTS[camp]
       for (let k = 0; k < plan[i]; k++) {
         const at = resolveCircle(lay.spawn.x + (Math.random() - 0.5) * 7, lay.spawn.z + (Math.random() - 0.5) * 7, 0.5, this.world.colliders)
-        this.spawnFighter(camp, Math.random() < 0.15 ? 'skirmish' : 'march', at.x, at.z, lay.yaw)
+        // the horde always marches (a skirmisher would hang about the centre waiting for company)
+        this.spawnFighter(camp, 'march', at.x, at.z, lay.yaw)
       }
     }
   }
@@ -2022,6 +2060,7 @@ export class Game {
     }
     if (t.cleared) this.standBreak(t.cleared)
     this.stepDowned(dt)
+    this.stepHealRing(dt)
     this.view.stand = { status: standStatus(st, this.coreState[this.element].alive, heroes), line: standLine(st, foes) }
   }
 
@@ -2062,10 +2101,12 @@ export class Game {
         helper = o
         if (o.role === 'player') break
       }
-      const p = reviveStep(this.reviveP.get(f) ?? 0, !!helper, dt)
+      const p = reviveStep(this.reviveP.get(f) ?? 0, !!helper, dt * reviveRate(helper ? this.heroOf(helper) : null, STAND.revive))
       this.reviveP.set(f, p)
-      if (f.role === 'player' && helper && p > 0) {
-        this.hint(`${ELEMENTS[helper.faction].name} hero is bringing you back…`)
+      if (f.role === 'player') {
+        const h = helper ? this.heroOf(helper) : null
+        if (helper && p > 0) this.hint(`${h ? HEROES[h].name : ELEMENTS[helper.faction].name} is bringing you back…`)
+        else this.hint(`Hold on, help is coming · ${Math.max(0, Math.ceil(STAND.bleed - f.deadT))} s`)
         this.hintT = 0.5
       }
       if (!revived(p)) continue
@@ -2080,6 +2121,91 @@ export class Game {
         this.hintT = 2
       }
     }
+  }
+
+  /** What the ally heroes see (9.3): the Heartstone, your side's gates, the foes and the team; once a tick. */
+  private heroWorldNow(): PostWorld {
+    if (this.heroWorld && this.heroWorldAt === this.matchTime) return this.heroWorld
+    const home = LAYOUTS[this.element]
+    const gates = []
+    for (const s of this.structures) {
+      if (s.kind !== 'gate' || this.foe(s.faction, this.element)) continue
+      const c = LAYOUTS[s.faction]
+      const d = Math.hypot(s.x - c.x, s.z - c.z) || 1
+      gates.push({ x: s.x, z: s.z, ox: (s.x - c.x) / d, oz: (s.z - c.z) / d, alive: s.alive })
+    }
+    // the Heartstone's own gate first, so it is held when the field is quiet
+    gates.sort((a, b) => Math.hypot(a.x - home.x, a.z - home.z) - Math.hypot(b.x - home.x, b.z - home.z))
+    const foes: { x: number; z: number }[] = []
+    const mates: MateView[] = []
+    for (const f of this.fighters) {
+      if (this.foe(f.faction, this.element)) {
+        if (f.alive) foes.push({ x: f.x, z: f.z })
+        continue
+      }
+      mates.push({ x: f.x, z: f.z, alive: f.alive, hp: f.hp, maxHp: f.maxHp, player: f.role === 'player', saveable: !f.alive && !bledOut(f.deadT) })
+    }
+    this.heroWorld = { heartstone: { x: home.x, z: home.z }, gates, foes, mates }
+    this.heroWorldAt = this.matchTime
+    return this.heroWorld
+  }
+
+  /** Which hero a fighter on the player's side is. */
+  private heroOf(f: Fighter): HeroId | null {
+    return f.role === 'player' ? this.playerHero : f.hero ?? null
+  }
+
+  /** The Water hero's healing ring (9.3): every 20 s, 2 s of healing for teammates around her. */
+  private stepHealRing(dt: number): void {
+    let healer: Fighter | null = null
+    for (const f of this.fighters) if (f.alive && this.heroOf(f) === 'water') healer = f
+    if (!healer) return
+    const r = stepRing(this.ringT, dt)
+    this.ringT = r.t
+    if (r.started) {
+      this.spawnPulse(healer.x, healer.z, 'water', HERO.ring.radius, 0.6)
+      const g = heightAt(healer.x, healer.z)
+      this.water.splash(healer.x, g + 0.3, healer.z, 1.2, g, this.perf.tier === 'low')
+    }
+    if (!r.healing) return
+    for (const f of this.fighters) {
+      if (!f.alive || this.foe(f.faction, this.element)) continue
+      const heal = ringHeal(f.maxHp, Math.hypot(f.x - healer.x, f.z - healer.z), dt)
+      if (heal > 0) f.hp = Math.min(f.maxHp, f.hp + heal)
+    }
+  }
+
+  /** A ring on the ground round each downed teammate that fills while someone revives them (9.3). */
+  private updateReviveRings(time: number): void {
+    let n = 0
+    if (this.stand) {
+      for (const f of this.fighters) {
+        if (f.alive || this.foe(f.faction, this.element) || bledOut(f.deadT)) continue
+        let ring = this.reviveRings[n]
+        if (!ring) {
+          const geo = new THREE.RingGeometry(0.9, 1.15, 48, 1)
+          geo.rotateX(-Math.PI / 2)
+          const back = new THREE.Mesh(
+            new THREE.RingGeometry(0.9, 1.15, 48, 1).rotateX(-Math.PI / 2),
+            new THREE.MeshBasicMaterial({ color: 0x401010, transparent: true, opacity: 0.45, depthWrite: false }),
+          )
+          ring = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xffe080, transparent: true, opacity: 0.9, depthWrite: false }))
+          ring.add(back)
+          back.position.y = -0.005
+          ring.renderOrder = 2
+          this.scene.add(ring)
+          this.reviveRings.push(ring)
+        }
+        const p = Math.max(0, Math.min(1, (this.reviveP.get(f) ?? 0) / STAND.revive))
+        ring.geometry.setDrawRange(0, Math.round(48 * p) * 6)
+        ring.position.set(f.x, surfaceAt(f.x, f.z) + 0.06, f.z)
+        const back = ring.children[0] as THREE.Mesh
+        ;(back.material as THREE.MeshBasicMaterial).opacity = 0.25 + 0.35 * downedPulse(time)
+        ring.visible = true
+        n++
+      }
+    }
+    for (let i = n; i < this.reviveRings.length; i++) this.reviveRings[i].visible = false
   }
 
   /** The nearest downed teammate a hero bot can still save, within `range` m. */
@@ -2166,6 +2292,7 @@ export class Game {
       f.stunT = Math.max(0, f.stunT - dt)
       f.bendCd = Math.max(0, f.bendCd - dt)
       f.techCd = Math.max(0, f.techCd - dt)
+      f.kitCd = Math.max(0, f.kitCd - dt)
       if (f.cooldown > 0) f.cooldown -= dt
       if (f.burnT > 0) {
         f.burnAcc += dt
@@ -2179,7 +2306,7 @@ export class Game {
       this.applyHazard(f, dt)
       if (!f.alive) continue
 
-      let speed = f.speed * (f.role === 'player' ? this.kit.speedK(f.id) : 1)
+      let speed = f.speed * this.kit.speedK(f.id)
       if (f.slowT > 0) speed *= 0.58
       if (f.role === 'player') {
         if (comboActive(f.combo)) speed *= COMBOS[f.bendEl][f.combo.step].move
@@ -3743,9 +3870,10 @@ export class Game {
   private botBend(f: Fighter, dt: number): void {
     f.bendThinkT -= dt
     if (f.bendThinkT > 0 || f.bendCd > 0 || !f.mv.grounded) return
-    f.bendThinkT = this.skill.bendThink * (0.8 + Math.random() * 0.4)
+    const sk = this.skillOf(f)
+    f.bendThinkT = sk.bendThink * (0.8 + Math.random() * 0.4)
     let target: Fighter | null = null
-    let best = this.skill.bendRange
+    let best = sk.bendRange
     for (const other of this.fighters) {
       if (!other.alive || !this.foe(other.faction, f.faction)) continue
       const d = Math.hypot(other.x - f.x, other.z - f.z)
@@ -3755,9 +3883,16 @@ export class Game {
       }
     }
     if (!target) return
+    // a skill move (8.9): heal or armour up when hurt, a wall when pressed close, the control move in its band
+    if (f.kitCd <= 0 && this.kit.live() < BOT_KIT.live) {
+      const move = botKit(f.bendEl, best, f.hp / f.maxHp, Math.random())
+      if (move && this.botKit(f, target, move)) return
+    }
     // an element technique when one is ready and suits the distance (MASTER_PLAN 8.5)
+    // the Harmonist ally (9.3) takes the element that suits the distance (9.5 pickBotStance)
+    if (f.hero === 'harmonist') f.bendEl = harmonyMove(pickBotStance(best, Math.random())).el
     if (f.techCd <= 0 && this.tech.live() < BOT_TECH.live) {
-      const id = botTechnique(f.faction, best, Math.random())
+      const id = botTechnique(f.bendEl, best, Math.random())
       if (id) {
         this.botTechnique(f, target, id)
         return
@@ -3766,9 +3901,33 @@ export class Game {
     const choice = botBendChoice(best, Math.random(), !!f.figure.anim)
     if (!choice) return
     // Earth soldiers do not raise walls; they throw instead.
-    const dir = f.faction === 'earth' && choice.dir === 'back' ? 'neutral' : choice.dir
+    const dir = f.bendEl === 'earth' && choice.dir === 'back' ? 'neutral' : choice.dir
     f.yaw = Math.atan2(target.x - f.x, target.z - f.z)
     this.castBend(f, dir, choice.power)
+  }
+
+  /** A bot's skill move (8.9): faces its target and goes through the kit like the player's. False if it had no target. */
+  private botKit(f: Fighter, target: Fighter, move: BotKitMove): boolean {
+    const el = f.bendEl
+    f.yaw = Math.atan2(target.x - f.x, target.z - f.z)
+    if (move === 'wall') this.kit.wall(f, el, f.yaw)
+    else if (move === 'control') {
+      if (!this.kit.control(f, el, f.yaw, true)) {
+        f.kitCd = 1
+        return false
+      }
+    } else this.kit.utility(f, el, f.yaw)
+    const clip = kitClip(move, el)
+    if (clip) {
+      f.cast = clip
+      f.castLead = move === 'control' && el === 'fire' ? TECH.lead.cannon : 0.1
+    }
+    f.castFaceT = move === 'control' && el === 'fire' ? KIT.lightning.windup + 0.2 : 0.5
+    f.bendCd = Math.max(f.bendCd, KIT.busy[move])
+    const pace = this.skill.bendThink / SKILL.samurai.bendThink
+    f.kitCd = botKitWait(!!f.figure.anim, pace, Math.random())
+    this.botKits++
+    return true
   }
 
   /** A bot's element technique: faces its target, plays the karate clip, and the runner times the move. */
@@ -3779,7 +3938,7 @@ export class Game {
     f.castFaceT = TECH.busy[id] + 0.15
     f.bendCd = Math.max(f.bendCd, TECH.busy[id])
     // the enemy skill sets the pace: slower for Recruit, quicker for Shogun
-    const pace = this.skill.bendThink / SKILL.samurai.bendThink
+    const pace = this.skillOf(f).bendThink / SKILL.samurai.bendThink
     f.techCd = botTechWait(!!f.figure.anim, pace, Math.random())
     this.botTechs++
     this.tech.start(f as TechUnit, id, f.yaw)
@@ -4228,7 +4387,7 @@ export class Game {
     const anim = f.figure.anim
     if (!anim) return
     // the Harmonist's all-element look (9.5); the medallion and the punches follow the element in use
-    if (f.role === 'player' && this.harmonist && anim.root.userData.harmEl !== f.bendEl) harmonizeCaptain(anim, f.bendEl)
+    if (((f.role === 'player' && this.harmonist) || f.hero === 'harmonist') && anim.root.userData.harmEl !== f.bendEl) harmonizeCaptain(anim, f.bendEl)
     // Mesh detail by distance: coarser versions once their error is under ~1.5 px.
     this.renderer.getDrawingBufferSize(this.lodBuf)
     if (this.lodForce !== null) anim.lod.set(this.lodForce)
@@ -4524,6 +4683,30 @@ export class Game {
       return { kind: 'point', x: mind.retreatX, z: mind.retreatZ }
     }
 
+    // Last Stand (9.3): an ally hero answers a downed teammate, then the plaza, then holds its post
+    if (this.stand && f.hero) {
+      const w = this.heroWorldNow()
+      const call = heroCall(f, w)
+      if (call?.kind === 'revive') {
+        mind.target = null
+        return { kind: 'point', x: call.at.x, z: call.at.z }
+      }
+      const post = call ? call.at : heroPost(f.hero, f, w)
+      // fight what comes near the post; otherwise go back to it
+      const t = seen.target
+      if (t && Math.hypot(t.x - post.x, t.z - post.z) < HERO.leash) {
+        if (mind.target !== t) {
+          mind.slotBase = slotBase(f, t)
+          mind.closing = false
+        }
+        mind.target = t
+        mind.slot = slotOffset(f.id, mind.slotBase, this.attackers.get(t.id) ?? [])
+        return { kind: 'unit', id: t.id }
+      }
+      mind.target = null
+      const a = f.id * 2.399
+      return { kind: 'point', x: post.x + Math.cos(a) * 1.5, z: post.z + Math.sin(a) * 1.5 }
+    }
     // Last Stand (9.2): a downed teammate close by comes first, unless this hero is badly hurt
     if (this.stand && !this.foe(f.faction, this.element) && f.hp > f.maxHp * 0.3) {
       const down = this.downedNear(f, 25)
@@ -4594,6 +4777,11 @@ export class Game {
     const rival = this.rivalFor(f)
     if (!rival) return { kind: 'point', x: f.homeX, z: f.homeZ }
 
+    // Last Stand: the horde never waits to gather, it keeps coming at the Heartstone
+    if (this.stand) {
+      this.setGoal(mind, `core:${rival}`, LAYOUTS[rival].x, LAYOUTS[rival].z)
+      return { kind: 'core', faction: rival }
+    }
     // 4. Gather 2-3 allies at the staging point before pushing a rival bastion
     const gather = gatherDecision(
       f,
@@ -4900,7 +5088,7 @@ export class Game {
       // damage) is the same as single swings at every difficulty.
       const act = this.botAct(f)
       if (act.comboLeft <= 0) {
-        act.comboLen = comboLength(this.skill, Math.random())
+        act.comboLen = comboLength(this.skillOf(f), Math.random())
         act.comboLeft = act.comboLen
         if (act.comboLen > 1) this.botStats.chains++
       }
@@ -5023,7 +5211,7 @@ export class Game {
       if (d > range || (d > 0.5 && (dx * fx + dz * fz) / d < minDot)) continue
       const act = this.botAct(v)
       if (this.matchTime < act.releaseAt) continue
-      const plan = guardPlan(this.skill, hitIn, [Math.random(), Math.random(), Math.random()])
+      const plan = guardPlan(this.skillOf(v), hitIn, [Math.random(), Math.random(), Math.random()])
       if (!plan) continue
       this.botStats.guards++
       act.pressAt = this.matchTime + plan.pressIn
@@ -5080,10 +5268,10 @@ export class Game {
         const dy = sh.y - (heightAt(f.x, f.z) + f.mv.y + 1)
         if (Math.abs(dy) > 1.1 + b.move.radius + 1) continue
         const view = { rx: sh.x - f.x, rz: sh.z - f.z, vx: sh.vx, vz: sh.vz, reach: b.move.radius + f.radius + 0.4 }
-        const dir = dodgeShot(this.skill, view, [Math.random(), Math.random()])
+        const dir = dodgeShot(this.skillOf(f), view, [Math.random(), Math.random()])
         if (dir) {
           // it reacts after its reaction time; the roll itself is what dodgeShot checked there is time for
-          act.dodgeAt = this.matchTime + this.skill.react * 0.5
+          act.dodgeAt = this.matchTime + this.skillOf(f).react * 0.5
           act.dodgeX = dir.x
           act.dodgeZ = dir.z
           break
@@ -5095,9 +5283,9 @@ export class Game {
         if (!sh.alive || !this.foe(sh.faction, f.faction)) continue
         const type = TOWERS[sh.faction]
         const view = { rx: sh.x - f.x, rz: sh.z - f.z, vx: sh.vx, vz: sh.vz, reach: type.splash + f.radius + 0.4 }
-        const dir = dodgeShot(this.skill, view, [Math.random(), Math.random()])
+        const dir = dodgeShot(this.skillOf(f), view, [Math.random(), Math.random()])
         if (dir) {
-          act.dodgeAt = this.matchTime + this.skill.react * 0.5
+          act.dodgeAt = this.matchTime + this.skillOf(f).react * 0.5
           act.dodgeX = dir.x
           act.dodgeZ = dir.z
         }
@@ -5109,7 +5297,7 @@ export class Game {
     act.flyThinkT -= dt
     if (act.flyThinkT <= 0 && act.flyUntil < this.matchTime) {
       act.flyThinkT = 3
-      if (wantsFlight(this.skill, far, f.mv.grounded, Math.random())) {
+      if (wantsFlight(this.skillOf(f), far, f.mv.grounded, Math.random())) {
         act.flyUntil = this.matchTime + it.flight.duration
         act.flyJumpT = 0
         this.botStats.flights++
@@ -5216,7 +5404,7 @@ export class Game {
       return
     }
     // a Bending Wall (8.9) stops most of a blow from the side it covers
-    if (src && victim.role === 'player') {
+    if (src) {
       const w = this.kit.wallOf(victim, src.x, src.z)
       if (w) {
         strike = { ...strike, damage: strike.damage * wallLeft(w), knock: strike.knock * 0.15, burn: 0, burnDps: 0, slow: 0 }
@@ -5228,7 +5416,7 @@ export class Game {
     // classes (MASTER_PLAN 5.4): an officer's aura on the attacker, heavy blows and heavy armour (not tower shots)
     const own = attacker && from === null
     // the Harmonist (9.5) hits a little softer with everything
-    const classDmg = (own ? attacker.auraK : 1) * (attacker?.role === 'player' ? damageScale(this.harmonist) : 1)
+    const classDmg = (own ? attacker.auraK : 1) * (attacker?.role === 'player' ? damageScale(this.harmonist) : attacker?.hero === 'harmonist' ? damageScale(true) : 1)
     const classKnock = (own ? CLASSES[attacker.cls].knockDealt : 1) * CLASSES[victim.cls].knockTaken
     const damage = (blocked ? strike.damage * GUARD.blockDamage : strike.damage) * classDmg * this.kit.takenK(victim.id)
     const knock = (blocked ? strike.knock * GUARD.blockKnock : strike.knock) * classKnock
@@ -6009,19 +6197,19 @@ export class Game {
       p.cast = KATA[el].neutral
     } else if (slot === 'wall') {
       this.kit.wall(p, el, yaw)
-      p.cast = TECH.clip.geyser
+      p.cast = kitClip('wall', el) ?? p.cast
     } else if (slot === 'control') {
       if (!this.kit.control(p, el, yaw)) {
         // nobody in front to freeze: no Energy spent
         this.audio.deny()
         return
       }
-      p.cast = el === 'fire' ? TECH.clip.cannon : el === 'water' ? TECH.clip.daggers : el === 'earth' ? TECH.clip.quake : TECH.clip.geyser
+      p.cast = kitClip('control', el) ?? p.cast
       p.castLead = el === 'fire' ? TECH.lead.cannon : 0.1
       p.castFaceT = el === 'fire' ? KIT.lightning.windup + 0.2 : 0.5
     } else {
       this.kit.utility(p, el, yaw)
-      if (el === 'earth' || el === 'water') p.cast = TECH.clip.geyser
+      p.cast = kitClip('utility', el) ?? p.cast
     }
     this.spendMove(cost)
     this.kitBusy = KIT.busy[slot]
@@ -6042,7 +6230,7 @@ export class Game {
         strike.slow = o.slow && v.faction !== 'water' ? Math.max(strike.slow, 2.3) * o.slow : 0
         this.hurtFighter(v, c, strike, o.from ?? null, !!o.unblockable)
         if (!v.alive) return
-        if (o.stun) v.stunT = Math.max(v.stunT, o.stun)
+        if (o.stun) v.stunT = Math.max(v.stunT, o.stun * this.kitStunK(v, c))
         if (o.launch) launchUp(v.mv, o.launch)
       },
       heal: (c, n) => {
@@ -6058,7 +6246,13 @@ export class Game {
       far: (x, z) => this.airFar(x, z),
       pressGrass: (x, z, k) => this.world.pressGrass(x, z, k),
       spike: (x, z, size) => this.sig.spike(x, z, size),
+      stunK: (v, c) => this.kitStunK(v as Fighter, c as Fighter),
     }
+  }
+
+  /** A bot's stun or freeze on the player is shorter (BOT_KIT.onPlayer); everything else in full. */
+  private kitStunK(v: Fighter, c: Fighter): number {
+    return v.role === 'player' && c.role !== 'player' ? BOT_KIT.onPlayer : 1
   }
 
   /** Double jump, then Punch: dive to the ground (8.9). The burst comes when you land (`stepPlayerMove`). */
@@ -7103,6 +7297,10 @@ export class Game {
       } else if (f.hurt > 0) {
         fig.bodyMat.emissive.setHex(0xffb080)
         fig.bodyMat.emissiveIntensity = 0.28
+      } else if (!f.alive && this.stand && !this.foe(f.faction, this.element) && !bledOut(f.deadT)) {
+        // a downed hero (9.3): a slow red pulse while they can still be saved
+        fig.bodyMat.emissive.setHex(0xd01818)
+        fig.bodyMat.emissiveIntensity = 0.12 + 0.3 * downedPulse(time)
       } else fig.bodyMat.emissiveIntensity = 0
       if (f.alive && f.burnT > 0 && animDt > 0) this.burnWisps(f, animDt)
       this.soakLook(f, animDt)
@@ -7110,6 +7308,7 @@ export class Game {
     }
 
     this.crowd.end()
+    this.updateReviveRings(time)
     this.updateChargeOrb(player)
     this.updateFlightFx(player, animDt)
     // the grass parts around the player's legs (MASTER_PLAN 3.3); it closes again as they rise off it
@@ -7178,6 +7377,16 @@ export class Game {
 
   private updateHud(): void {
     const player = this.player()
+    if (this.stand && this.heroCards) {
+      const list = this.heroCardList
+      list.length = 0
+      for (const f of this.fighters) {
+        const h = this.foe(f.faction, this.element) ? null : this.heroOf(f)
+        if (!h) continue
+        list.push({ hero: h, player: f.role === 'player', alive: f.alive, hp: f.hp, maxHp: f.maxHp, bleedLeft: f.alive ? 0 : Math.max(0, STAND.bleed - f.deadT), el: f.bendEl })
+      }
+      this.heroCards.update(list)
+    }
     const def = ELEMENTS[this.element]
     el('objective').textContent = this.objectiveText()
     const secs = Math.floor(this.matchTime)
@@ -7663,6 +7872,7 @@ export class Game {
           const p = self.player()
           return {
             attack: self.slot, skill: self.slotB, energy: self.energy, busy: self.kitBusy, charging: self.shotHold ? self.shotHold.t : null,
+            botKits: self.botKits,
             pounding: self.pounding, speedK: p ? self.kit.speedK(p.id) : 1, takenK: p ? self.kit.takenK(p.id) : 1,
             buttons: [el('btn-art').textContent, el('btn-art2').textContent], ...self.kit.info(),
             player: p ? { hp: p.hp, maxHp: p.maxHp, y: p.mv.y, grounded: p.mv.grounded, doubleJumped: p.mv.airJumpsUsed > 0, stunT: p.stunT, x: p.x, z: p.z, yaw: p.yaw } : null,
@@ -8188,6 +8398,13 @@ export class Game {
             heartMax: self.coreMax,
             status: self.view.stand?.status ?? '',
             line: self.view.stand?.line ?? '',
+            // the five heroes (9.3)
+            team: self.fighters
+              .filter((f) => !self.foe(f.faction, self.element))
+              .map((f) => ({ hero: self.heroOf(f), city: f.faction, el: f.bendEl, alive: f.alive, hp: Math.round(f.hp), maxHp: Math.round(f.maxHp), x: +f.x.toFixed(1), z: +f.z.toFixed(1), full: !!f.figure.anim, revive: +(self.reviveP.get(f) ?? 0).toFixed(2), focus: self.minds.get(f)?.focus ?? null })),
+            ring: +self.ringT.toFixed(2),
+            horde: self.fighters.filter((f) => f.alive && self.foe(f.faction, self.element)).slice(0, 12).map((f) => ({ c: f.faction, x: Math.round(f.x), z: Math.round(f.z), role: f.role, focus: self.minds.get(f)?.focus ?? null })),
+            cards: document.querySelectorAll('#ebr-cards .ebr-card').length,
           }
         },
         /** Last Stand test: kill every foe on the field at once. */
