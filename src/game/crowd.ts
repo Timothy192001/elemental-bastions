@@ -69,7 +69,16 @@ interface Baked {
   /** near (shadows on) and far (past ARMY.farFrom: fewer triangles, no shadow) */
   bands: Band[]
   verts: number
+  /** per baked frame, `GRIPS` matrices (16 floats each) in the soldier's own space: see `gripAt` */
+  grips: Float32Array
 }
+
+/**
+ * Held-item frames baked with the clips (Fortress Siege's horde carries swords, bows and hats; horde-visuals.ts):
+ * 0 the right fist (y along the grip, out of the thumb side; z where the fingers point), 1 the left fist (same),
+ * 2 the head (y up out of the crown, z forward). Origin in the middle of the grip / on top of the head.
+ */
+export const GRIPS = 3
 
 const _m = new THREE.Matrix4()
 const _s = new THREE.Sphere()
@@ -115,6 +124,23 @@ export class Crowd {
 
   clipLengths(id: ElementId): Record<CrowdClip, number> | null {
     return this.els.get(id)?.dur ?? null
+  }
+
+  /** The baked held-item frames of an element (see `GRIPS`), read at offsets from `gripAt`. Null if not baked. */
+  grips(id: ElementId): Float32Array | null {
+    return this.els.get(id)?.grips ?? null
+  }
+
+  /**
+   * Where in `grips(id)` the held-item frame `which` (`GRIPS`: 0 right fist, 1 left fist, 2 head top) of a
+   * soldier showing `clip` at `t` s starts: 16 floats, column-major, in the soldier's own space (multiply by its
+   * matrix from `add`). Nearest baked frame; -1 if not baked. No allocation (hundreds a frame).
+   */
+  gripAt(id: ElementId, clip: CrowdClip, t: number, which: number): number {
+    const b = this.els.get(id)
+    if (!b) return -1
+    const f = frameAt(b.spans[clip], t)
+    return ((f.k < 0.5 ? f.a : f.b) * GRIPS + which) * 16
   }
 
   /** Start a frame: no soldiers yet; culling against this camera. */
@@ -373,6 +399,9 @@ async function bake(id: ElementId): Promise<Baked | null> {
   const nrmData = new Uint16Array(VAT_W * height * 4)
   const mixer = new THREE.AnimationMixer(root)
   const bone = new THREE.Matrix4()
+  const grips = new Float32Array(frames * GRIPS * 16)
+  const gripBones: Record<string, THREE.Object3D | undefined> = {}
+  for (const n of ['hand_r', 'hand_l', 'index_01_r', 'index_01_l', 'pinky_01_r', 'pinky_01_l', 'middle_01_r', 'middle_01_l', 'Head', 'neck_01']) gripBones[n] = root.getObjectByName(n) ?? undefined
   const toHalf = THREE.DataUtils.toHalfFloat
   for (const c of CROWD_CLIPS) {
     const clip = source[c]!
@@ -388,6 +417,7 @@ async function bake(id: ElementId): Promise<Baked | null> {
       action.time = Math.min(clip.duration, f / ARMY.bakeFps)
       mixer.update(0)
       root.updateMatrixWorld(true)
+      bakeGrips(gripBones, grips, (span.start + f) * GRIPS * 16)
       for (const part of parts) {
         const m = part.mesh
         m.skeleton.update()
@@ -492,7 +522,45 @@ async function bake(id: ElementId): Promise<Baked | null> {
       band.meshes.push(mesh)
     })
   }
-  return { spans, dur, bands, verts }
+  return { spans, dur, bands, verts, grips }
+}
+
+const _ga = new THREE.Vector3(), _gb = new THREE.Vector3(), _gc = new THREE.Vector3(), _gd = new THREE.Vector3()
+const _gx = new THREE.Vector3(), _gy = new THREE.Vector3(), _gz = new THREE.Vector3(), _go = new THREE.Vector3()
+
+/** Write one grip frame (x, y, z axes and origin, column-major) into `out` at `at`. */
+function putFrame(out: Float32Array, at: number, o: THREE.Vector3, y: THREE.Vector3, zHint: THREE.Vector3): void {
+  _gy.copy(y).normalize()
+  _gz.copy(zHint).addScaledVector(_gy, -zHint.dot(_gy))
+  if (_gz.lengthSq() < 1e-8) _gz.set(0, 0, 1).addScaledVector(_gy, -_gy.z)
+  _gz.normalize()
+  _gx.crossVectors(_gy, _gz)
+  const e = [_gx.x, _gx.y, _gx.z, 0, _gy.x, _gy.y, _gy.z, 0, _gz.x, _gz.y, _gz.z, 0, o.x, o.y, o.z, 1]
+  for (let k = 0; k < 16; k++) out[at + k] = e[k]
+}
+
+/** The three grip frames of the captain as posed now. */
+function bakeGrips(b: Record<string, THREE.Object3D | undefined>, out: Float32Array, at: number): void {
+  const pos = (o: THREE.Object3D | undefined, v: THREE.Vector3) => (o ? v.setFromMatrixPosition(o.matrixWorld) : v.set(0, 0, 0))
+  for (const [side, k] of [['r', 0], ['l', 1]] as const) {
+    const hand = pos(b[`hand_${side}`], _ga)
+    const index = pos(b[`index_01_${side}`], _gb)
+    const pinky = pos(b[`pinky_01_${side}`], _gc)
+    const middle = pos(b[`middle_01_${side}`], _gd)
+    // the grip runs pinky -> index (out of the thumb side), through the closed fist just past the knuckles
+    const along = _go.copy(middle).sub(hand)
+    const y = index.clone().sub(pinky)
+    const o = index.clone().add(pinky).multiplyScalar(0.5).lerp(hand, 0.3).addScaledVector(along, 0.35)
+    putFrame(out, at + k * 16, o, y, along)
+  }
+  const head = pos(b.Head, _ga)
+  const neck = pos(b.neck_01, _gb)
+  const up = _gc.copy(head).sub(neck).normalize()
+  const top = head.clone().addScaledVector(up, 0.17)
+  // a hat sits nearer level than the head tips (the jog leans the head well forward)
+  up.lerp(_gx.set(0, 1, 0), 0.6)
+  // forward: the hips' facing is +z in the bake; good enough for a round hat
+  putFrame(out, at + 32, top, up, _gd.set(0, 0, 1))
 }
 
 /** The captain's material, reading the vertex from the baked textures (its own shader looks kept). */

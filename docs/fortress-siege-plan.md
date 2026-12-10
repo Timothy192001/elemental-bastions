@@ -162,6 +162,72 @@ itself is the landmark you see from your camp.
 - **Reinforcements:** each line has a reserve that steps out of its forts, barracks or the keep while the line
   holds (spawn points inside them), so you can't just wait.
 
+## The horde (Tim, 10 Dec: hundreds of foot soldiers, a few benders)
+
+> "I want it to be like this giant siege where you fight hundreds of enemies on your way into the building and
+> there can be enemies that are just kind of like foot soldiers where they have swords and bows, like samurai.
+> They don't have elemental powers, but then a few of them do. That way you can just mow through the easier ones."
+
+This changes the garrison above: it is now **two tiers**, and the counts go up by about 4x.
+
+- **The horde** (`horde.ts`, `horde-visuals.ts`; built by chat B on `claude/siegeb-horde`): ashigaru
+  **swordsmen** (katana) and **archers** (yumi), in the Legion's iron and bone, each in a jingasa (the flat
+  war hat), with **no bending and no violet glow**. They are not `Fighter`s: no brain, no captain, no move kit.
+  One flat set of arrays is stepped in one pass (420 soldiers against a war band of 24: about 0.3 ms a tick in
+  node) and drawn by the crowd (four extra draws for every sword, bow, hat and arrow on the field).
+  - Health 32 (swords) / 22 (bows) against the player's ~23 a hit: one or two hits each.
+  - **They take turns:** only 4 swordsmen (3 Recruit, 5 Shogun) swing at one foe at a time; the rest wait on a
+    ring 3.4-5.2 m out. So you are surrounded, not stun-locked.
+  - **Archers** keep 11-32 m off and loose lobbed arrows that lead a moving target. At most 6 fly at one foe
+    at once, so a hundred bows make a rain of arrows, not a wall of damage.
+  - **Morale:** each death frightens the horde within 9 m. A soldier whose fear passes its own nerve (rolled
+    0.8-2.6) breaks and runs for 2.5-4.5 s, then comes back. No more than 15% of the living run at once.
+  - Line orders `hold` / `charge` / `fall` (`orderLine`), regiments laid out in ranks (`rankSpots`), the dead
+    lie 4 s and sink (bodies.ts timing), a seeded roll so a run repeats.
+  - Caps: 220 alive on a phone, 420 on a computer (`HORDE.cap`).
+- **The elite**: about 1 defender in 25 (`HORDE.benders`, `splitHorde`; at least one in any line of 20) is a
+  real bender: a Hollow Legion `Fighter` (raider / slinger / brute / lieutenant) exactly as planned above. They
+  keep the violet glow, so they stand out in the grey crowd.
+- **New counts** (horde + elite; only two lines are awake at once, so the phone cap holds):
+
+  | Line | Before | Now |
+  | --- | --- | --- |
+  | 1 Outer Works | ~24 | ~90 (85 horde, 4 benders incl. the 2 lieutenants) |
+  | 2 Redoubt Line | ~32 | ~120 (+ the batteries' crews) |
+  | 3 Curtain Wall | ~40 | ~150 (archers on the wall walk; spear walls and brutes stay elite) |
+  | 4 Outer Bailey | ~30 | ~120 (fallen-back survivors + the barracks) |
+  | 5 Inner Ward | the Shogun | ~60 + the Hollow Shogun |
+
+- **Pictures:** `docs/master-plan/10.h-ranks.jpg`, `10.h-ranks-close.jpg`, `10.h-archers.jpg`, `10.h-charge.jpg`,
+  `10.h-melee.jpg`, `10.h-above.jpg`, `10.h-mowed.jpg` (from `tools/horde-lab/` with
+  `tools/shots/horde.cjs`: about 350 soldiers and 14 benders against a stand-in player).
+- **Wiring** (chat A, in 10.7; see the request at the end):
+  1. `game.ts` keeps one `Horde` (`newHorde(hordeCap(phone), skill)`) and one `HordeVisuals(scene, this.crowd)`.
+     Call `prepare()` in the warm-up when the remembered mode is Fortress Siege, and `warm(...)` after
+     `crowd.warm`.
+  2. Each tick: build the `HordeFoe` list from the war band and the player (reuse the objects), call
+     `stepHorde(h, dt, foes, { ground: heightAt, collide })`. `collide` pushes a point out of
+     `nearCircles` / the fortress colliders. Then send each `h.hits[0 .. h.hitCount)` to `hurtFighter`:
+     `slash` from (x, z), so guards and parries work; `arrow` as a shot. Arrows cannot be parried but can be
+     blocked.
+  3. Every blow the player or the war band lands also goes to the horde:
+     - combo cuts → `hitArc(h, x, z, yaw, reach, minDot, damage, knock, cleave)`;
+     - Arts, slams and the pound → `hitArea`;
+     - shots and techniques → `hitLine` (with `pierce`).
+     Kills feed the kill count, Storm meter and combat text like any kill.
+  4. Targeting: `nearestHorde(h, x, z, r)` for the player's aim assist and for war band bots that have no
+     `Fighter` foe near.
+  5. Drawing: `hordeVis.draw(h, surfaceAt)` between `crowd.begin` and `crowd.end`.
+  6. Garrison (10.7): `garrison.ts` gives each line its regiments (`splitHorde` + `rankSpots` at its trench
+     slots and yards; archers along the wall walks with the walk height as their ground) and its few
+     `Fighter` elites. Wake = `orderLine(line, 'hold')` and spawn. Fall back = `orderLine(line, 'fall', x, z)`.
+- **Phone cost to check in 10.13:** the crowd draws each near soldier at ~4,600 triangles, so 350 on screen is
+  ~1.5 M triangles on a desktop. On a phone, keep the horde mostly past `ARMY.farFrom` (~1,800 triangles) or
+  lower `ARMY.farFrom` for Fortress Siege. `crowd.ts` `CAPACITY` (320 a band per element) is shared with the
+  Legion's own crowd soldiers. The horde uses two elements (`HORDE_LOOK.els`), so up to 640 near.
+- `crowd.ts` gained one addition, agreed here: the bake also stores three "grip" frames a baked frame (right
+  fist, left fist, head top; `GRIPS`, `grips(id)`, `gripAt(id, clip, t, which)`). Nothing else in it changed.
+
 ## Siege powers (what each element does to the fortress)
 
 | Element | Siege power | How |
@@ -467,3 +533,7 @@ Tim runs two Claude Code chats on this repository at once. To stay out of each o
 - [ ] A → B (10 Dec): the feature list from `fortress.ts` (10.1) is the only source for the castle's shapes;
   when the art needs a number that is not there (a merlon size, a roof pitch), keep it in `fortress-visuals.ts`;
   when it needs a new feature (a stair, a banner spot), ask here.
+- [ ] B → A (10 Dec, Tim's horde request): wire the horde in 10.7 as "The horde" → "Wiring" says
+  (`horde.ts` / `horde-visuals.ts`, on branch `claude/siegeb-horde` until Tim says merge). The garrison counts in
+  "The horde" replace the ones in "The garrison". `game.ts` and `garrison.ts` stay yours; ask here if the horde
+  needs anything (a field, a hook, a different tick order).
