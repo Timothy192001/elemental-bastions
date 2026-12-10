@@ -10,7 +10,8 @@ import { ROAD, outsideValley, roadHalf, roadX } from './outposts.ts'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
-import { BASE_POS, FIELD_LIMIT, LAYOUTS, ORDER } from './elements.ts'
+import { BASE_POS, FIELD_LIMIT, LAYOUTS, ORDER, WORLD_HALF } from './elements.ts'
+import { usesLevels } from './ground-lod.ts'
 import { CITY } from './base-plan.ts'
 import { HAZARDS, LAGOON, RIDGES, TERRAIN, heightAt, slopeAt, surfaceAt, valueNoise } from './terrain.ts'
 import { PLANT_SHARE, STORM, WIND_GLSL } from './wind.ts'
@@ -299,7 +300,9 @@ function loadRock(file: string): Promise<{ geo: THREE.BufferGeometry; mat: THREE
  * Swap an instanced stand-in rock (a radius-1 dodecahedron) for a scanned one once it loads, sized to
  * cover the same space: 2 m across, sunk a little into the ground. `tall` stretches it upward.
  */
-export function useScannedRock(mesh: THREE.InstancedMesh, file: string, tall = 1, tint = 0xffffff): void {
+export function useScannedRock(target: THREE.InstancedMesh | THREE.InstancedMesh[], file: string, tall = 1, tint = 0xffffff): void {
+  const meshes = Array.isArray(target) ? target : [target]
+  if (meshes.length === 0) return
   void loadRock(file).then((r) => {
     if (!r) return
     const geo = r.geo.clone()
@@ -314,12 +317,17 @@ export function useScannedRock(mesh: THREE.InstancedMesh, file: string, tall = 1
     mat.metalnessMap = null
     mat.metalness = 0
     mat.aoMapIntensity = 0.6
-    mesh.geometry.dispose()
-    mesh.geometry = geo
-    ;(mesh.material as THREE.Material).dispose()
-    mesh.material = mat
-    // Instanced meshes need a fresh bound after the geometry changes, or they cull wrongly.
-    mesh.computeBoundingSphere()
+    // one geometry and material for every mesh (a big map's rock cells share them, 10.13)
+    const oldGeo = new Set(meshes.map((m) => m.geometry))
+    const oldMat = new Set(meshes.map((m) => m.material as THREE.Material))
+    for (const mesh of meshes) {
+      mesh.geometry = geo
+      mesh.material = mat
+      // Instanced meshes need a fresh bound after the geometry changes, or they cull wrongly.
+      mesh.computeBoundingSphere()
+    }
+    for (const g of oldGeo) g.dispose()
+    for (const m of oldMat) m.dispose()
   })
 }
 
@@ -452,6 +460,69 @@ function grove(x: number, z: number): number {
   return valueNoise(x / 38 + 3.7, z / 38 - 8.1) * 0.7 + valueNoise(x / 13, z / 13) * 0.3
 }
 
+/**
+ * Big maps (10.13): an instanced kind split into square cells, each its own `InstancedMesh` with its own bound, so
+ * three.js leaves out the cells off screen (and outside the sun's shadow box), and cells past `far` from the camera
+ * are hidden. A map that does not use ground levels (`usesLevels`: every map up to 300 m half) keeps one cell with
+ * every instance in its old order, so nothing changes there. `setShare` shows the first share of each cell (the
+ * quality tier, as the one mesh did).
+ */
+const NATURE_CELL = 128
+class Cells {
+  readonly meshes: THREE.InstancedMesh[] = []
+  private readonly full: number[] = []
+  private readonly cx: number[] = []
+  private readonly cz: number[] = []
+  private share = 1
+  constructor(geo: THREE.BufferGeometry, mat: THREE.Material, items: readonly { m: THREE.Matrix4; c?: THREE.Color }[], private readonly far: number, big: boolean) {
+    const groups = new Map<string, { m: THREE.Matrix4; c?: THREE.Color }[]>()
+    const at = new THREE.Vector3()
+    for (const it of items) {
+      at.setFromMatrixPosition(it.m)
+      const key = big ? `${Math.floor(at.x / NATURE_CELL)},${Math.floor(at.z / NATURE_CELL)}` : 'all'
+      let g = groups.get(key)
+      if (!g) groups.set(key, (g = []))
+      g.push(it)
+    }
+    for (const [key, g] of groups) {
+      const mesh = new THREE.InstancedMesh(geo, mat, g.length)
+      g.forEach((it, i) => {
+        mesh.setMatrixAt(i, it.m)
+        if (it.c) mesh.setColorAt(i, it.c)
+      })
+      mesh.computeBoundingSphere()
+      this.meshes.push(mesh)
+      this.full.push(g.length)
+      const [kx, kz] = key === 'all' ? [Number.NaN, Number.NaN] : key.split(',').map(Number)
+      this.cx.push((kx + 0.5) * NATURE_CELL)
+      this.cz.push((kz + 0.5) * NATURE_CELL)
+    }
+  }
+  /** every cell's mesh (castShadow, onTerrain, add to the scene, ...) */
+  each(fn: (m: THREE.InstancedMesh) => void): void {
+    for (const m of this.meshes) fn(m)
+  }
+  get count(): number {
+    return this.full.reduce((a, b) => a + b, 0)
+  }
+  setShare(k: number): void {
+    this.share = k
+    this.meshes.forEach((m, i) => (m.count = Math.round(this.full[i] * k)))
+  }
+  /** hide the cells past `far` (plus half a cell's diagonal) from the camera; one cell (a small map) always shows */
+  update(x: number, z: number): void {
+    if (this.meshes.length === 1 && Number.isNaN(this.cx[0])) return
+    const r = this.far + NATURE_CELL * 0.71
+    this.meshes.forEach((m, i) => {
+      const dx = this.cx[i] - x, dz = this.cz[i] - z
+      m.visible = this.share > 0 && dx * dx + dz * dz < r * r
+    })
+  }
+}
+
+/** How far each kind is drawn on a big map (m): grass only round you, trees to the haze. */
+const NATURE_FAR = { grass: 150, small: 320, trees: 650 }
+
 export interface Nature {
   colliders: { x: number; z: number; r: number }[]
   /** time in seconds; cam = camera position (falling leaves gather around it). */
@@ -577,19 +648,16 @@ export function buildNature(scene: THREE.Scene): Nature {
       }
     }
   }
-  const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, trunkMs.length)
-  trunkMs.forEach((m, i) => trunks.setMatrixAt(i, m))
-  const crowns = new THREE.InstancedMesh(canopyGeo, canopyMat, canopy.length)
-  canopy.forEach((p, i) => {
-    crowns.setMatrixAt(i, p.m)
-    crowns.setColorAt(i, p.c)
-  })
-  for (const m of [trunks, crowns]) {
-    m.castShadow = true
-    m.receiveShadow = true
-    m.userData.onTerrain = true
-    scene.add(m)
-  }
+  const big = usesLevels(WORLD_HALF)
+  const trunks = new Cells(trunkGeo, trunkMat, trunkMs.map((m) => ({ m })), NATURE_FAR.trees, big)
+  const crowns = new Cells(canopyGeo, canopyMat, canopy, NATURE_FAR.trees, big)
+  for (const set of [trunks, crowns])
+    set.each((m) => {
+      m.castShadow = true
+      m.receiveShadow = true
+      m.userData.onTerrain = true
+      scene.add(m)
+    })
   // Crowns lean with the world wind (more in a gust) and their leaves flutter: maple and cherry
   // crowns (red / pink: red channel well above green) flutter more than the stiff pine needles.
   canopyMat.onBeforeCompile = (shader) => {
@@ -760,14 +828,12 @@ export function buildNature(scene: THREE.Scene): Nature {
     if (dryK > 0) c.lerp(straw, dryK * 0.6)
     grassMs.push({ m, c })
   }
-  const grassMesh = new THREE.InstancedMesh(grassGeo, grassMat, grassMs.length)
-  grassMs.forEach((p, i) => {
-    grassMesh.setMatrixAt(i, p.m)
-    grassMesh.setColorAt(i, p.c)
+  const grassMesh = new Cells(grassGeo, grassMat, grassMs, NATURE_FAR.grass, big)
+  grassMesh.each((m) => {
+    m.receiveShadow = true
+    m.userData.onTerrain = true
+    scene.add(m)
   })
-  grassMesh.receiveShadow = true
-  grassMesh.userData.onTerrain = true
-  scene.add(grassMesh)
 
   // ---- bushes and rocks ----
   const bushMat = new THREE.MeshStandardMaterial({ roughness: 0.9 })
@@ -789,21 +855,16 @@ export function buildNature(scene: THREE.Scene): Nature {
       rocks.push(new THREE.Matrix4().compose(new THREE.Vector3(x, y - s * 0.25, z), q, new THREE.Vector3(s, s * 0.65, s * 1.2)))
     }
   }
-  const bushMesh = new THREE.InstancedMesh(leafClump(1, 13), bushMat, bushes.length)
-  bushes.forEach((p, i) => {
-    bushMesh.setMatrixAt(i, p.m)
-    bushMesh.setColorAt(i, p.c)
-  })
-  const rockMesh = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), rockMat, rocks.length)
-  rocks.forEach((m, i) => rockMesh.setMatrixAt(i, m))
-  rockMesh.computeBoundingSphere()
-  useScannedRock(rockMesh, 'rock_09', 1.7, 0xffffff)
-  for (const m of [bushMesh, rockMesh]) {
-    m.castShadow = !coarse
-    m.receiveShadow = true
-    m.userData.onTerrain = true
-    scene.add(m)
-  }
+  const bushMesh = new Cells(leafClump(1, 13), bushMat, bushes, NATURE_FAR.small, big)
+  const rockMesh = new Cells(new THREE.DodecahedronGeometry(1, 0), rockMat, rocks.map((m) => ({ m })), NATURE_FAR.small, big)
+  useScannedRock(rockMesh.meshes, 'rock_09', 1.7, 0xffffff)
+  for (const set of [bushMesh, rockMesh])
+    set.each((m) => {
+      m.castShadow = !coarse
+      m.receiveShadow = true
+      m.userData.onTerrain = true
+      scene.add(m)
+    })
 
   // ---- drifting leaves and cherry petals (MASTER_PLAN 3.3) ----
   // Both are moved entirely on the GPU from the time, a per-leaf seed and the world wind, so they
@@ -1000,12 +1061,11 @@ export function buildNature(scene: THREE.Scene): Nature {
     twigMesh.instanceMatrix.needsUpdate = true
   }
 
-  const full = { grass: grassMesh.count, bush: bushMesh.count, rock: rockMesh.count }
   const setDetail = (tier: ConcreteTier) => {
     const sh = PLANT_SHARE[tier]
-    grassMesh.count = Math.round(full.grass * sh.grass)
-    bushMesh.count = Math.round(full.bush * sh.small)
-    rockMesh.count = Math.round(full.rock * sh.small)
+    grassMesh.setShare(sh.grass)
+    bushMesh.setShare(sh.small)
+    rockMesh.setShare(sh.small)
     leaves.count = sh.leaves
     petals.count = sh.petals
     litterR = LITTER_R[tier]
@@ -1018,6 +1078,8 @@ export function buildNature(scene: THREE.Scene): Nature {
     update(time: number, cam: { x: number; y: number; z: number }) {
       wind.value = time
       camU.value.set(cam.x, cam.y, cam.z)
+      // a big map's plant cells (10.13): only those near enough to see
+      for (const set of [trunks, crowns, grassMesh, bushMesh, rockMesh]) set.update(cam.x, cam.z)
       const cx = Math.floor(cam.x / CELL)
       const cz = Math.floor(cam.z / CELL)
       if (cx !== lcx || cz !== lcz) fillLitter(cx, cz)

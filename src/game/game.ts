@@ -10054,7 +10054,15 @@ export class Game {
             }
             for (const c of o.children) walk(c, k, depth + 1)
           }
-          for (const c of self.scene.children) walk(c, c.name || c.type, 0)
+          const label = (c: THREE.Object3D) => {
+            if (c.name) return c.name
+            const m = c as THREE.Mesh
+            if (!m.isMesh) return c.type
+            const mat = Array.isArray(m.material) ? m.material[0] : m.material
+            const inst = (m as THREE.InstancedMesh).isInstancedMesh ? `x${(m as THREE.InstancedMesh).count}` : ''
+            return `${c.type}:${mat?.name || mat?.type || '?'}:${m.geometry?.index ? m.geometry.index.count / 3 : 0}${inst}`
+          }
+          for (const c of self.scene.children) walk(c, label(c), 0)
           return Object.entries(by).sort((a, b) => b[1].tris - a[1].tris).slice(0, 25)
         },
         /** Speed work: objects in the scene (all, inside hidden groups, with their matrix rebuilt each frame), by top-level child name. */
