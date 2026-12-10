@@ -32,6 +32,12 @@ export const FORT_ART = {
   /** the Long Road's chunks (south of `roadZ`) are drawn further: the valley's bends hide all but the next bases (10.18) */
   roadCull: 560,
   roadZ: -200,
+  /** past this many metres a chunk draws only its big parts (bounding radius at least `vfarMin` m), no shadows */
+  vfar: 320,
+  vfarMin: 1.5,
+  /** the road's chunks switch to their far level sooner: the small bases, and the wayside's lanterns and carts */
+  roadFar: 110,
+  wayFar: 80,
 }
 
 export const LOOK = {
@@ -1109,7 +1115,7 @@ export interface FortressLooks {
   /** swing a battery's catapult arm (10.5; 'battery-west' / 'battery-east'): false if there is none */
   fire(id: string): boolean
   /** chunks (one LOD each): their names and draw calls near and far */
-  info(): { slowestStageMs: number; chunks: { name: string; near: number; far: number; showing: 'near' | 'far' | 'gone' }[]; calls: number }
+  info(): { slowestStageMs: number; chunks: { name: string; near: number; far: number; nearTris: number; farTris: number; showing: 'near' | 'far' | 'vfar' | 'gone' }[]; calls: number }
 }
 
 /** A breakable part's look by the share of its health lost: 0 whole, 1 from a quarter, 2 from 60%, 3 broken. */
@@ -1271,9 +1277,38 @@ export function buildFortress(scene: THREE.Scene, fs: readonly FortFeature[]): F
 
   // build each chunk: a LOD at its middle, near (three meshes and its breakables) and far (merged + glow)
   const breakables: Record<string, THREE.Object3D> = {}
-  const staged = new Map<string, { stage: number; near: THREE.Object3D; far: THREE.Object3D | null }[]>()
+  const staged = new Map<string, { stage: number; near: THREE.Object3D; far: THREE.Object3D[] }[]>()
+  /** a far level's group from far parts (only those at least `minR` m round, for the very far level), or null */
+  const farGroup = (list: THREE.BufferGeometry[], glows: THREE.BufferGeometry[], c: THREE.Vector3, minR: number) => {
+    const big = minR > 0 ? list.filter((g) => {
+      if (!g.boundingSphere) g.computeBoundingSphere()
+      return (g.boundingSphere?.radius ?? 0) >= minR
+    }) : list
+    const fb = merged(big, c.x, c.y, c.z)
+    const fbg = merged(glows, c.x, c.y, c.z)
+    if (!fb && !fbg) return null
+    const grp = new THREE.Group()
+    if (fb) {
+      const m = new THREE.Mesh(fb, mats.far)
+      // shadows only as far as the sun's shadow camera reaches; the very far level casts none
+      m.castShadow = minR <= 0
+      m.receiveShadow = true
+      grp.add(m)
+    }
+    if (fbg) grp.add(new THREE.Mesh(fbg, glow))
+    return grp
+  }
   const stats: { name: string; near: number; far: number; lod: THREE.LOD }[] = []
-  const spots = new Map<ChunkName, { near: THREE.Group; far: THREE.Group; c: THREE.Vector3 }>()
+  /** triangles drawn (visible meshes) under a level */
+  const tris = (o: THREE.Object3D | undefined) => {
+    let n = 0
+    o?.traverseVisible((m) => {
+      const g = (m as THREE.Mesh).geometry
+      if ((m as THREE.Mesh).isMesh && g) n += (g.index ? g.index.count : g.getAttribute('position').count) / 3
+    })
+    return Math.round(n)
+  }
+  const spots = new Map<ChunkName, { near: THREE.Group; far: THREE.Group; vfar: THREE.Group; c: THREE.Vector3 }>()
   const added: THREE.Object3D[] = []
   const box3 = new THREE.Box3()
   // the glow breathes a little (braziers, the Throne): one colour change a frame, no shader change
@@ -1302,27 +1337,22 @@ export function buildFortress(scene: THREE.Scene, fs: readonly FortFeature[]): F
     spot.near.add(grp)
     grp.visible = b.stage === 0
     if (b.stage === 0) breakables[b.id] = grp
-    let fgrp: THREE.Group | null = null
-    const fb = merged(b.sink.far, c.x, c.y, c.z)
-    const fbg = merged(b.sink.farGlow, c.x, c.y, c.z)
-    if (fb || fbg) {
-      fgrp = new THREE.Group()
-      if (fb) {
-        const m = new THREE.Mesh(fb, mats.far)
-        m.castShadow = true
-        m.receiveShadow = true
-        fgrp.add(m)
-      }
-      if (fbg) fgrp.add(new THREE.Mesh(fbg, glow))
+    const fars: THREE.Object3D[] = []
+    let farCalls = 0
+    for (const [into, minR] of [[spot.far, 0], [spot.vfar, FORT_ART.vfarMin]] as const) {
+      const fgrp = farGroup(b.sink.far, b.sink.farGlow, c, minR)
+      if (!fgrp) continue
       fgrp.visible = b.stage === 0
-      spot.far.add(fgrp)
+      into.add(fgrp)
+      glowing(fgrp)
+      fars.push(fgrp)
+      if (minR === 0) farCalls = fgrp.children.length
     }
     glowing(grp)
-    if (fgrp) glowing(fgrp)
     const list = staged.get(b.id) ?? []
-    list.push({ stage: b.stage, near: grp, far: fgrp })
+    list.push({ stage: b.stage, near: grp, far: fars })
     staged.set(b.id, list)
-    return b.stage === 0 ? { near: calls, far: fgrp ? fgrp.children.length : 0 } : { near: 0, far: 0 }
+    return b.stage === 0 ? { near: calls, far: farCalls } : { near: 0, far: 0 }
   }
   for (const [name, s] of chunks) {
     const parts = [...s.stone, ...s.plain, ...s.glow]
@@ -1339,7 +1369,8 @@ export function buildFortress(scene: THREE.Scene, fs: readonly FortFeature[]): F
     lod.position.copy(c)
     const near = new THREE.Group()
     const far = new THREE.Group()
-    spots.set(name, { near, far, c })
+    const vfar = new THREE.Group()
+    spots.set(name, { near, far, vfar, c })
     let nearCalls = meshesOf(s, mats, c.x, c.y, c.z, near)
     let farCalls = 0
     for (const [key, b] of breaks) {
@@ -1355,23 +1386,21 @@ export function buildFortress(scene: THREE.Scene, fs: readonly FortFeature[]): F
         if ((m as THREE.Mesh).isMesh) nearCalls++
       })
     }
-    const fg = merged(s.far, c.x, c.y, c.z)
+    const fg = farGroup(s.far, s.farGlow, c, 0)
     if (fg) {
-      const m = new THREE.Mesh(fg, mats.far)
-      m.castShadow = true
-      m.receiveShadow = true
-      far.add(m)
-      farCalls++
+      far.add(fg)
+      farCalls += fg.children.length
     }
-    const fgl = merged(s.farGlow, c.x, c.y, c.z)
-    if (fgl) {
-      far.add(new THREE.Mesh(fgl, glow))
-      farCalls++
-    }
+    const vg = farGroup(s.far, s.farGlow, c, FORT_ART.vfarMin)
+    if (vg) vfar.add(vg)
+    // the road's bases and its wayside go far sooner; past `vfar` only the big parts; the outworks are low: past
+    // `cull` m they are not drawn at all (the road's chunks a little further)
+    const road = works && c.z < FORT_ART.roadZ
+    const farAt = name.startsWith('road-way-') ? FORT_ART.wayFar : name.startsWith('road-') && !name.startsWith('road-cliff-') ? FORT_ART.roadFar : FORT_ART.far
     lod.addLevel(near, 0, 0.04)
-    lod.addLevel(far, FORT_ART.far, 0.04)
-    // the outworks are low: past `cull` m they are not drawn at all (the road's bases a little further)
-    if (works) lod.addLevel(new THREE.Group(), c.z < FORT_ART.roadZ ? FORT_ART.roadCull : FORT_ART.cull, 0.04)
+    lod.addLevel(far, farAt, 0.04)
+    if (!works || road) lod.addLevel(vfar, FORT_ART.vfar, 0.04)
+    if (works) lod.addLevel(new THREE.Group(), road ? FORT_ART.roadCull : FORT_ART.cull, 0.04)
     lod.name = `fortress-${name}`
     stats.push({ name, near: nearCalls, far: farCalls, lod })
     added.push(lod)
@@ -1397,7 +1426,7 @@ export function buildFortress(scene: THREE.Scene, fs: readonly FortFeature[]): F
     stageNow.set(id, st)
     for (const e of list) {
       e.near.visible = e.stage === st
-      if (e.far) e.far.visible = e.stage === st
+      for (const f of e.far) f.visible = e.stage === st
     }
     return st
   }
@@ -1433,9 +1462,12 @@ export function buildFortress(scene: THREE.Scene, fs: readonly FortFeature[]): F
     breakIds: () => [...staged.keys()],
     fire: works.fire,
     info() {
-      const lv = ['near', 'far', 'gone'] as const
-      const chunksOut = stats.map((s) => ({ name: s.name, near: s.near, far: s.far, showing: lv[s.lod.getCurrentLevel()] ?? 'gone' }))
-      return { slowestStageMs: Math.round(slowest * 10) / 10, chunks: chunksOut, calls: chunksOut.reduce((n, c) => n + (c.showing === 'near' ? c.near : c.showing === 'far' ? c.far : 0), 0) + extra.length }
+      const show = (lod: THREE.LOD): 'near' | 'far' | 'vfar' | 'gone' => {
+        const i = lod.getCurrentLevel()
+        return i === 0 ? 'near' : i === 1 ? 'far' : lod.levels[i]?.object.children.length ? 'vfar' : 'gone'
+      }
+      const chunksOut = stats.map((s) => ({ name: s.name, near: s.near, far: s.far, nearTris: tris(s.lod.levels[0]?.object), farTris: tris(s.lod.levels[1]?.object) + tris(s.lod.levels[2]?.object), showing: show(s.lod) }))
+      return { slowestStageMs: Math.round(slowest * 10) / 10, chunks: chunksOut, calls: chunksOut.reduce((n, c) => n + (c.showing === 'near' ? c.near : c.showing === 'far' || c.showing === 'vfar' ? c.far : 0), 0) + extra.length }
     },
   }
 }

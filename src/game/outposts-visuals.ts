@@ -909,14 +909,15 @@ function paddy(s: Sink, p: Plot, seed: number): void {
   nearOnly(s, (nn) => {
     nn.at(frame(p.x, low, p.z, ox, oz))
     let q = seed
-    for (let x = -W / 2 + 1; x < W / 2 - 0.6; x += 0.75) {
-      for (let z = -D / 2 + 1; z < D / 2 - 0.6; z += 0.75) {
+    // rice hills 1.05 m apart, two blades each (was 0.75 m and three: about 4x the triangles)
+    for (let x = -W / 2 + 1; x < W / 2 - 0.6; x += 1.05) {
+      for (let z = -D / 2 + 1; z < D / 2 - 0.6; z += 1.05) {
         q += 1.1
         if (hash(q) < 0.1) continue
-        // a hill of rice: three blades fanning out
-        for (let b = 0; b < 3; b++) {
-          const h = 0.4 + hash(q * 3 + b) * 0.3
-          const a = (b / 3) * Math.PI * 2 + q
+        // a hill of rice: two blades crossed
+        for (let b = 0; b < 2; b++) {
+          const h = 0.45 + hash(q * 3 + b) * 0.3
+          const a = (b / 2) * Math.PI + q
           nn.add('plain', new THREE.ConeGeometry(0.05, h, 3).rotateX(0.25).rotateY(a).translate(x, 0.12 + h / 2, z), pick(RICE, q + b), false)
         }
       }
