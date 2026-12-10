@@ -175,6 +175,9 @@ export class SetupPanel {
     if (change.mode === 'stand' && normalizeMap(this.setup.map) === 'bastions' && mapList().some((m) => m.id === 'ruined-plain')) {
       change = { ...change, map: 'ruined-plain' }
     }
+    // a mode the arena is not made for moves back to the first map
+    const onMap = mapList().find((m) => m.id === normalizeMap(change.map ?? this.setup.map))
+    if (change.mode && onMap?.modes && !onMap.modes.includes(change.mode)) change = { ...change, map: 'bastions' }
     this.setup = normalizeSetup({ ...this.setup, ...change }, this.id)
     this.render()
     // Keep keyboard focus on the option that was just chosen.
@@ -220,7 +223,10 @@ export class SetupPanel {
         this.option(`army:${a}`, a === 'standard' ? 'Standard' : String(a), a === 'standard' ? '5 soldiers a bastion' : 'a side', a === army, () => this.pick({ army: a })),
       ),
     )
-    const duo = this.setup.teams === 'duo'
+    // Last Stand: five heroes against the horde, no cities to team up with (no Teams or Ally rows)
+    ;(this.teamRow.previousElementSibling as HTMLElement).hidden = stand
+    this.teamRow.style.display = stand ? 'none' : ''
+    const duo = this.setup.teams === 'duo' && !stand
     this.allyWrap.hidden = !duo
     if (duo) {
       this.allyRow.replaceChildren(

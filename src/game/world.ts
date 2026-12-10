@@ -44,6 +44,8 @@ export interface World {
   colliders: { x: number; z: number; r: number }[]
   hazards: Hazard[]
   cores: Record<ElementId, CoreNodes>
+  /** Move each core (and its collider) to its city spot in LAYOUTS now, and show the ones `show` keeps (arena). */
+  placeCores(show: (id: ElementId) => boolean): void
   banners: { pivot: THREE.Object3D; phase: number }[]
   /** cam = camera position (falling leaves drift around it). */
   update(time: number, cam: { x: number; y: number; z: number }): void
@@ -558,7 +560,7 @@ function paintGround(): THREE.CanvasTexture {
       // bastion courtyards: element-tinted paving that frays into the land
       const bd = S[7]
       // the paving fills the whole walled city (MASTER_PLAN 8.2) and frays out past the wall
-      if (bd < CITY.wallR + 6.5) {
+      if (!currentMap().arena && bd < CITY.wallR + 6.5) {
         const k = 1 - smooth(CITY.wallR + 0.5, CITY.wallR + 4.9, bd + (noise(x * 0.5 + 9, z * 0.5 - 5) - 0.5) * 3.2)
         if (k > 0) {
           flags(x, z, 1.7, 0)
@@ -1040,6 +1042,9 @@ export function buildWorld(scene: THREE.Scene): World {
   // (The old flat boundary ring is gone: the ground now climbs into a rim past the field edge.)
 
   const cores = {} as Record<ElementId, CoreNodes>
+  const coreCircles = {} as Record<ElementId, { x: number; z: number; r: number }>
+  // an arena (Last Stand on the Ruined Plain) has no cities, roads, city banners or city-land props
+  const arena = !!currentMap().arena
   const padTile = padTileTexture()
 
   for (const id of ORDER) {
@@ -1061,7 +1066,9 @@ export function buildWorld(scene: THREE.Scene): World {
 
     // The city walls, towers, houses and their colliders come from bases.ts (MASTER_PLAN 8.2).
 
-    colliders.push({ x: lay.x, z: lay.z, r: 1.55 })
+    const cc = { x: lay.x, z: lay.z, r: 1.55 }
+    colliders.push(cc)
+    coreCircles[id] = cc
     const pedestal = new THREE.Mesh(
       new THREE.CylinderGeometry(1.15, 1.55, 0.7, 8),
       new THREE.MeshStandardMaterial({ color: 0x4e4942, roughness: 0.7 }),
@@ -1122,7 +1129,7 @@ export function buildWorld(scene: THREE.Scene): World {
     bar.add(bg, fill)
     root.add(bar)
 
-    const label = makeLabel(el.bastion, '#f3e6c8')
+    const label = makeLabel(arena ? 'Heartstone' : el.bastion, '#f3e6c8')
     label.position.y = 4.7
     root.add(label)
 
@@ -1142,7 +1149,7 @@ export function buildWorld(scene: THREE.Scene): World {
     const fz = Math.cos(lay.yaw)
     const rx = Math.cos(lay.yaw)
     const rz = -Math.sin(lay.yaw)
-    for (const side of [-1, 1]) {
+    for (const side of arena ? [] : [-1, 1]) {
       const pole = new THREE.Mesh(
         new THREE.CylinderGeometry(0.06, 0.08, 3.2, 5),
         new THREE.MeshStandardMaterial({ color: 0x3a332c, roughness: 0.8 }),
@@ -1183,6 +1190,8 @@ export function buildWorld(scene: THREE.Scene): World {
   ) => {
     let placed = 0
     let guard = 0
+    // the city-land props (volcanic rock, ice spikes, ...) belong to the cities; an arena has none
+    if (arena) return
     while (placed < count && guard < count * 30) {
       guard++
       const x = (rand() * 2 - 1) * (FIELD_LIMIT - 4)
@@ -1305,8 +1314,8 @@ export function buildWorld(scene: THREE.Scene): World {
   const nature = buildNature(scene)
   for (const c of nature.colliders) colliders.push(c)
   // The bastions' walls, landmarks and props (bases.ts).
-  const bases = buildBases(scene)
-  for (const c of bases.colliders) colliders.push(c)
+  const bases = arena ? null : buildBases(scene)
+  if (bases) for (const c of bases.colliders) colliders.push(c)
   // The Ruined Plain's fallen buildings (MASTER_PLAN 8.8; none on maps without ruins).
   buildRuins(scene)
   for (const site of RUINS) for (const c of site.colliders) colliders.push(c)
@@ -1346,6 +1355,15 @@ export function buildWorld(scene: THREE.Scene): World {
     colliders,
     hazards: HAZARDS,
     cores,
+    placeCores(show: (id: ElementId) => boolean) {
+      for (const id of ORDER) {
+        const lay = LAYOUTS[id]
+        cores[id].root.position.set(lay.x, heightAt(lay.x, lay.z), lay.z)
+        cores[id].root.visible = show(id)
+        coreCircles[id].x = lay.x
+        coreCircles[id].z = lay.z
+      }
+    },
     banners,
     pressGrass(x: number, z: number, strength: number) {
       nature.press(x, z, strength)
@@ -1368,7 +1386,7 @@ export function buildWorld(scene: THREE.Scene): World {
     },
     update(time: number, cam: { x: number; y: number; z: number }) {
       nature.update(time, cam)
-      bases.update(time, cam)
+      bases?.update(time, cam)
       surfaces.update(time)
       for (const crystal of crystals) {
         crystal.rotation.y = time * 0.6

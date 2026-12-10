@@ -209,6 +209,7 @@ h1 { font-size: 46px; line-height: 0.95; }
 }
 .chip.mine { box-shadow: inset 0 0 0 1px var(--gold); }
 .chip.fallen { opacity: 0.45; }
+.chip[hidden] { display: none; }
 .chip.ally { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.75); }
 .swatch { width: 10px; height: 28px; border-radius: 2px; }
 .chip-name { display: flex; flex-direction: column; min-width: 72px; }

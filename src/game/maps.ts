@@ -5,7 +5,7 @@
 // (game.ts `loadMap`). Every module keeps its arrays and objects; only their contents change.
 import { applyMapAmbience } from './ambience.ts'
 import { applyMapPosts } from './conquest.ts'
-import { applyMapLayout } from './elements.ts'
+import { BASE_POS, LAYOUTS, applyMapLayout, layoutOf, type ElementId } from './elements.ts'
 import { BASTIONS, MAP_DEFS, type MapDef } from './map-defs.ts'
 import { applyMapRuins } from './ruins.ts'
 import { applyMapTerrain } from './terrain.ts'
@@ -66,6 +66,20 @@ export function mapProblem(def: MapDef): string | null {
   if (!def.id || !def.name) return 'needs an id and a name'
   if (def.fieldLimit >= def.worldHalf - 10) return 'the field must end at least 10 m inside the ground'
   const ids = ['earth', 'fire', 'air', 'water'] as const
+  if (def.arena) {
+    // an arena has no cities: the square of walls must fit the field, with room outside it for the camps
+    const a = def.arena
+    if (a.half + 20 > def.fieldLimit) return 'the arena walls need 20 m of field outside them'
+    if (a.gate < 6 || a.gate > a.half) return 'the arena entrances must be 6 m wide or more'
+    for (const id of ids) {
+      const b = def.bases[id]
+      if (!b) return `no spot for the ${id} camp`
+      if (Math.max(Math.abs(b.x), Math.abs(b.z)) < a.half + 8) return `the ${id} camp is inside the arena`
+      if (Math.abs(b.x) > def.fieldLimit || Math.abs(b.z) > def.fieldLimit) return `the ${id} camp is off the field`
+    }
+    if (def.lagoon) return 'an arena has no moat'
+    return null
+  }
   const wall = 44 + 4 // city wall radius plus its footing (base-plan.ts CITY.wallR)
   for (const id of ids) {
     const b = def.bases[id]
@@ -87,4 +101,19 @@ export function mapProblem(def: MapDef): string | null {
     }
   }
   return null
+}
+
+/**
+ * An arena (the Ruined Plain in Last Stand): the player's city core, the Heartstone, stands in the middle
+ * of the arena for this match; the other cores wait outside the entrances. Resets the layout first, so a
+ * new match with another element moves the right core. False (and nothing changed) on a map with cities.
+ */
+export function arenaHeart(player: ElementId): boolean {
+  if (!current.arena) return false
+  applyMapLayout(current)
+  BASE_POS[player].x = 0
+  BASE_POS[player].z = 0
+  // the player starts just south of the Heartstone, looking north at it and the great city beyond
+  Object.assign(LAYOUTS[player], layoutOf(player), { yaw: 0, spawn: { x: 0, z: -9 } })
+  return true
 }

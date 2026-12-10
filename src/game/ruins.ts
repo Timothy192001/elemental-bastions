@@ -12,6 +12,7 @@ import { BASE_POS, FIELD_LIMIT, ORDER_IDS, ROAD_LIST } from './elements.ts'
 import { CITY } from './base-plan.ts'
 import { CONQUEST_POSTS } from './conquest.ts'
 import type { MapDef } from './map-defs.ts'
+import { arenaParts, ruinSpot } from './arena.ts'
 import { HAZARDS, LAGOON, RIDGES, slopeAt } from './terrain.ts'
 
 export const RUIN = {
@@ -32,6 +33,8 @@ export const RUIN = {
 }
 
 export type RuinKind = 'house' | 'hall' | 'wall' | 'tower' | 'gate'
+/** A site's kind: a fallen building, or a piece of the arena's walls (arena.ts). */
+export type SiteKind = RuinKind | 'arena'
 
 /** A piece of a ruin, in world coordinates (y is added from the ground when it is drawn). */
 export type RuinPiece =
@@ -51,9 +54,13 @@ export type RuinPiece =
   | { t: 'tiles'; x: number; z: number; r: number; n: number }
   /** the foundation platform, cracked and partly gone */
   | { t: 'base'; x: number; z: number; yaw: number; w: number; d: number; h: number }
+  /** a section of the arena's curtain wall: columns `cols` high, each on its own ground, merlons on top when whole */
+  | { t: 'rampart'; x: number; z: number; yaw: number; len: number; th: number; h: number; cols: number[]; merlons: boolean; seed: number }
+  /** a square tower of the arena (corner keep, gatehouse), its top battered by `broken` (0 = whole) */
+  | { t: 'keep'; x: number; z: number; yaw: number; w: number; h: number; broken: number; seed: number }
 
 export interface RuinSite {
-  kind: RuinKind
+  kind: SiteKind
   x: number
   z: number
   yaw: number
@@ -84,14 +91,14 @@ function segDist(x: number, z: number, x1: number, z1: number, x2: number, z2: n
 }
 
 /** Is a disc at (x, z) of radius r clear of cities, roads, posts, pools, the moat, ridges and the field edge? */
-export function groundClear(x: number, z: number, r: number): boolean {
+export function groundClear(x: number, z: number, r: number, arena = false): boolean {
   if (Math.abs(x) + r > FIELD_LIMIT - 6 || Math.abs(z) + r > FIELD_LIMIT - 6) return false
-  for (const id of ORDER_IDS) {
+  if (!arena) for (const id of ORDER_IDS) {
     const b = BASE_POS[id]
     if (Math.hypot(x - b.x, z - b.z) < CITY.wallR + RUIN.cityGap + r) return false
   }
-  for (const s of ROAD_LIST) if (segDist(x, z, s.x1, s.z1, s.x2, s.z2) < RUIN.roadGap + r) return false
-  for (const p of CONQUEST_POSTS) if (Math.hypot(x - p.x, z - p.z) < p.radius + RUIN.postGap + r) return false
+  if (!arena) for (const s of ROAD_LIST) if (segDist(x, z, s.x1, s.z1, s.x2, s.z2) < RUIN.roadGap + r) return false
+  if (!arena) for (const p of CONQUEST_POSTS) if (Math.hypot(x - p.x, z - p.z) < p.radius + RUIN.postGap + r) return false
   for (const h of HAZARDS) if (Math.hypot(x - h.x, z - h.z) < h.r + 4 + r) return false
   if (LAGOON.r > 0 && Math.hypot(x - LAGOON.x, z - LAGOON.z) < LAGOON.r + 4 + r) return false
   for (const g of RIDGES) if (segDist(x, z, g.ax, g.az, g.bx, g.bz) < g.width + 3 + r) return false
@@ -288,6 +295,17 @@ export function pieceColliders(pieces: RuinPiece[]): { x: number; z: number; r: 
         } else flush(i)
       }
       flush(n)
+    } else if (p.t === 'rampart') {
+      // the curtain wall: overlapping circles all along it (every column blocks; a caved-in one still stands)
+      const k = Math.max(1, Math.ceil(p.len / 1.3))
+      for (let i = 0; i <= k; i++) {
+        const lx = -p.len / 2 + (p.len * i) / k
+        out.push({ x: p.x + Math.cos(p.yaw) * lx, z: p.z - Math.sin(p.yaw) * lx, r: p.th * 0.62 })
+      }
+    } else if (p.t === 'keep') {
+      // a square: the middle and the four corners
+      out.push({ x: p.x, z: p.z, r: p.w * 0.5 })
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) out.push({ x: p.x + sx * p.w * 0.3, z: p.z + sz * p.w * 0.3, r: p.w * 0.24 })
     } else if (p.t === 'roof') out.push({ x: p.x, z: p.z, r: Math.min(p.w, p.d) * 0.38 })
     else if (p.t === 'pillar' && p.up && p.len >= RUIN.blockAt) out.push({ x: p.x, z: p.z, r: p.r + 0.2 })
     else if (p.t === 'rubble' && p.h >= 0.6) out.push({ x: p.x, z: p.z, r: p.r * 0.6 })
@@ -302,14 +320,23 @@ export function layRuins(def: MapDef): RuinSite[] {
   const rand = mulberry32(cfg.seed * 7919 + 17)
   const sites: RuinSite[] = []
   const lim = def.fieldLimit
-  for (let tries = 0; tries < cfg.sites * 60 && sites.length < cfg.sites; tries++) {
+  const arena = def.arena ?? null
+  // an arena's walls first: the houses are kept off them
+  if (arena) {
+    const wr = mulberry32(cfg.seed * 104729 + 3)
+    for (const part of arenaParts(arena, wr)) sites.push({ kind: 'arena', x: part.x, z: part.z, yaw: 0, r: part.r, pieces: part.pieces, colliders: pieceColliders(part.pieces) })
+  }
+  const walls = sites.length
+  for (let tries = 0; tries < cfg.sites * 60 && sites.length < cfg.sites + walls; tries++) {
     const kind = pickKind(rand)
     const r = siteRadius(kind, rand())
     const x = (rand() * 2 - 1) * lim
     const z = (rand() * 2 - 1) * lim
-    const yaw = rand() * Math.PI
-    if (!groundClear(x, z, r)) continue
-    if (sites.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + r + RUIN.siteGap)) continue
+    // houses stand square to the walls in an arena (a town inside a fortress), any way on an open plain
+    const yaw = arena ? Math.floor(rand() * 4) * (Math.PI / 2) + (rand() - 0.5) * 0.25 : rand() * Math.PI
+    if (arena && !ruinSpot(arena, x, z, r, rand())) continue
+    if (!groundClear(x, z, r, !!arena)) continue
+    if (sites.some((o, i) => i >= walls && Math.hypot(o.x - x, o.z - z) < o.r + r + RUIN.siteGap)) continue
     if (slopeAt(x, z, 2) > RUIN.maxSlope) continue
     const pieces = buildSite(kind, x, z, yaw, r, rand)
     sites.push({ kind, x, z, yaw, r, pieces, colliders: pieceColliders(pieces) })
