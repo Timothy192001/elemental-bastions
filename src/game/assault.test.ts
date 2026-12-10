@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
-import { fortressFeatures, FORT } from './fortress.ts'
+import { fortLines, fortressFeatures, FORT } from './fortress.ts'
 import {
   ASSAULT, assaultDeath, assaultGoal, assaultLine, bandSpawn, captureRate, garrisonSpawns, linePips, lineZones, newAssault,
-  spawnOpen, stepAssault, throneBroken, throneOpen, zoneName, zoneOpen, type AssaultState, type ZoneState,
+  lineBonus, postAwake, postSize, spawnOpen, stepAssault, throneBroken, throneOpen, zoneName, zoneOpen, type AssaultState, type ZoneState,
 } from './assault.ts'
 
 const fs = fortressFeatures({ seed: 11 })
@@ -184,6 +184,57 @@ const run = (s: AssaultState, secs: number, c: (z: ZoneState) => { att: number; 
 {
   const s = newAssault(fs)
   for (const z of s.zones) assert.notEqual(zoneName(z.id), z.id, `${z.id} has a name`)
+}
+
+// ---- the Long Road (10.16-10.17): five small bases, then the citadel's five lines ----
+{
+  const rdef = { seed: 11, road: true }
+  const rfs = fortressFeatures(rdef)
+  const s = newAssault(rfs, fortLines(rdef))
+  assert.equal(s.lastLine, 10)
+  assert.equal(s.tickets, ASSAULT.road.tickets)
+  assert.equal(s.startTickets, ASSAULT.road.tickets)
+  assert.equal(s.timeLimit, ASSAULT.road.timeLimit)
+  assert.equal(linePips(s).length, 10)
+  assert.equal(assaultLine(s), 'Take the border tower.')
+  assert.equal(bandSpawn(s, rfs).id, 'camp')
+  for (const z of s.zones) assert.equal(zoneOpen(s, z), z.line === 1 && z.kind !== 'throne', `only the border tower is open (${z.id})`)
+  // every zone has a name; every line before the Throne has something to take
+  for (const z of s.zones) assert.notEqual(zoneName(z.id), z.id, `${z.id} has a name`)
+  for (let l = 1; l < 10; l++) assert.ok(lineZones(s, l).length > 0, `line ${l} has zones`)
+  // only the line being fought for and the next have their garrison awake
+  assert.ok(postAwake(s, 1) && postAwake(s, 2) && !postAwake(s, 3) && !postAwake(s, 9))
+  assert.ok(postSize(s, 1) > 0 && postSize(s, 3) > 0)
+  // take every line in order: each opens only once the one before has fallen; small bases pay 15, citadel lines 20
+  let tickets = s.tickets
+  for (let l = 1; l < 10; l++) {
+    assert.equal(s.line, l)
+    const on: Record<string, number> = {}
+    for (const z of lineZones(s, l)) on[z.id] = 3
+    // the line after this one cannot be started early
+    for (const z of lineZones(s, l + 1)) assert.equal(zoneOpen(s, z), false, `${z.id} waits for line ${l}`)
+    const ev = run(s, ASSAULT.take.hold + 1, counts(on))
+    const line = ev.find((e) => e.type === 'line')
+    assert.ok(line && line.type === 'line' && line.line === l, `line ${l} falls`)
+    const bonus = l <= 5 ? ASSAULT.road.base : ASSAULT.line
+    assert.equal(lineBonus(s, l), bonus)
+    tickets += bonus + (ev.some((e) => e.type === 'armoury') ? ASSAULT.armoury : 0)
+    assert.equal(s.tickets, tickets, `tickets after line ${l}`)
+    // the forward spawn moves up with every base taken
+    assert.ok(bandSpawn(s, rfs).line >= l, `the war band spawns at line ${l} or further`)
+    // a garrison post behind the war band never wakes again
+    assert.equal(postAwake(s, l), false)
+  }
+  assert.equal(s.line, 10)
+  assert.ok(throneOpen(s))
+  assert.ok(throneBroken(s))
+  assert.equal(s.linesTaken, 10)
+  // the time limit is the road's
+  const t = newAssault(rfs, fortLines(rdef))
+  run(t, ASSAULT.timeLimit + 5, counts({}))
+  assert.equal(t.phase, 'play', 'the citadel alone would be out of time; the road is not')
+  run(t, ASSAULT.road.timeLimit - ASSAULT.timeLimit, counts({}))
+  assert.equal(t.phase, 'lost')
 }
 
 console.log('assault tests passed')

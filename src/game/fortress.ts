@@ -9,9 +9,13 @@
 //   4 the Outer Bailey (barracks, stables, armoury) · 5 the Inner Ward (raised rock, inner wall, the keep, the
 //   Hollow Throne).
 
+import { ROAD_LINES, ROAD_LINES_N, roadFeatures, valleyWalls } from './outposts.ts'
+
 /** The map's fortress numbers (only the seed varies; the shape is FORT). */
 export interface FortressDef {
   seed: number
+  /** the Long Road (10.16, outposts.ts): five small bases up a winding valley before the citadel, on a 1.6 km map */
+  road?: boolean
 }
 
 export interface Pt {
@@ -26,16 +30,26 @@ export interface WallSection {
   az: number
   bx: number
   bz: number
-  kind: 'normal' | 'weak' | 'gate' | 'tower' | 'cliff'
+  /** `opening`: a gateway that is always open (the walled village's) */
+  kind: 'normal' | 'weak' | 'gate' | 'tower' | 'cliff' | 'opening'
 }
 
-export type FortLine = 0 | 1 | 2 | 3 | 4 | 5
+/** A line's number: 0 the camp, then each line in order (1-5 on the citadel alone, 1-10 with the Long Road). */
+export type FortLine = number
 
-export type BuildingKind = 'barracks' | 'stables' | 'armoury'
+export type BuildingKind = 'barracks' | 'stables' | 'armoury' | 'hall' | 'house' | 'tent'
 
 export type FortFeature =
   /** your camp (line 0): tents and the war table round its centre */
   | { k: 'camp'; line: 0; x: number; z: number; r: number }
+  /** the Long Road's valley (10.16): its middle line and half width at each point; rock walls rise outside it */
+  | { k: 'valley'; line: 0; id: string; pts: Pt[]; half: number[]; h: number; edge: number }
+  /** a packed-earth road along `pts`, `w` wide (paint and art only) */
+  | { k: 'road'; line: FortLine; id: string; pts: Pt[]; w: number }
+  /** a stream across the valley along `pts` (knee deep: wade it, or take the bridge) */
+  | { k: 'stream'; line: FortLine; id: string; pts: Pt[]; w: number; depth: number }
+  /** a round earth hill (a hill fort stands on it): flat top, `h` high, `r` to its foot */
+  | { k: 'hill'; line: FortLine; id: string; x: number; z: number; r: number; h: number }
   /** a trench cut into the ground along `pts` (crossable: its sides are slopes; cover, not a wall) */
   | { k: 'trench'; line: FortLine; pts: Pt[]; w: number; depth: number }
   /** a run of wooden stakes along `pts` (blocks; Fire burns a section open) */
@@ -53,7 +67,7 @@ export type FortFeature =
   /** the drawbridge over the moat */
   | { k: 'bridge'; line: FortLine; x: number; z: number; w: number; len: number; yaw: number }
   /** a wall: its sections in order, height and thickness */
-  | { k: 'wall'; line: FortLine; id: 'curtain' | 'inner'; sections: WallSection[]; h: number; th: number }
+  | { k: 'wall'; line: FortLine; id: 'curtain' | 'inner' | 'village'; sections: WallSection[]; h: number; th: number }
   /** a tower on a wall (round, roofed), `h` tall */
   | { k: 'tower'; line: FortLine; id: string; x: number; z: number; r: number; h: number }
   /** a gatehouse: two drum towers either side of the gate, the gate `gateW` wide facing south */
@@ -195,8 +209,27 @@ function starOutline(cx: number, cz: number, outer: number, inner: number): Pt[]
   return out
 }
 
-/** Every feature of the fortress, south to north. The same seed always gives the same list. */
+/**
+ * Every feature of the fortress, south to north. The same seed always gives the same list. With the Long Road
+ * (`def.road`, outposts.ts) the road's camp and five small bases come first as lines 0-5 and the citadel's lines
+ * follow as 6-10 (its own camp is left out: the road's camp is the war band's).
+ */
 export function fortressFeatures(def: FortressDef): FortFeature[] {
+  const cit = citadelFeatures(def)
+  if (!def.road) return cit
+  const shifted = cit
+    .filter((f) => f.line > 0)
+    .map((f) => ({ ...f, line: f.line + ROAD_LINES_N }) as FortFeature)
+  return [...roadFeatures(def.seed), ...shifted]
+}
+
+/** The lines in order with their names, objectives and garrison: the citadel's alone, or the road's then the citadel's. */
+export function fortLines(def: FortressDef): readonly LineInfo[] {
+  if (!def.road) return FORT_LINES
+  return [...ROAD_LINES, ...FORT_LINES.slice(1).map((l) => ({ ...l, line: l.line + ROAD_LINES_N }))]
+}
+
+function citadelFeatures(def: FortressDef): FortFeature[] {
   const rand = stream(def.seed)
   const E = FORT.edge
   const f: FortFeature[] = []
@@ -418,10 +451,10 @@ export function fortressColliders(fs: readonly FortFeature[], open: ReadonlySet<
       }
       case 'wall':
         ft.sections.forEach((s, i) => {
-          if ((s.kind === 'gate' || s.kind === 'weak') && open.has(s.id)) return
+          if (s.kind === 'opening' || ((s.kind === 'gate' || s.kind === 'weak') && open.has(s.id))) return
           const r = s.kind === 'cliff' ? 3 : ft.th / 2
           // a run's end circles stop short of a gate or a weak section beside it (they block on their own while shut)
-          const opening = (n: WallSection | undefined) => !!n && s.kind !== 'gate' && s.kind !== 'weak' && (n.kind === 'gate' || n.kind === 'weak')
+          const opening = (n: WallSection | undefined) => !!n && s.kind !== 'gate' && s.kind !== 'weak' && (n.kind === 'gate' || n.kind === 'weak' || n.kind === 'opening')
           const len = Math.hypot(s.bx - s.ax, s.bz - s.az)
           const ux = (s.bx - s.ax) / len
           const uz = (s.bz - s.az) / len
@@ -436,6 +469,17 @@ export function fortressColliders(fs: readonly FortFeature[], open: ReadonlySet<
       case 'cliff':
         for (let i = 0; i + 1 < ft.pts.length; i++) along(out, ft.pts[i].x, ft.pts[i].z, ft.pts[i + 1].x, ft.pts[i + 1].z, 3)
         break
+      case 'valley': {
+        // both rock walls a little inside their foot, joined across the closed ends
+        const { west, east } = valleyWalls()
+        const ring = [...west, ...east.reverse()]
+        for (let i = 0; i < ring.length; i++) {
+          const a = ring[i]
+          const b = ring[(i + 1) % ring.length]
+          along(out, a.x, a.z, b.x, b.z, 3)
+        }
+        break
+      }
       case 'gatehouse':
         for (const side of [-1, 1]) out.push({ x: ft.x + side * (ft.gateW / 2 + ft.towerR), z: ft.z, r: ft.towerR })
         break
@@ -455,14 +499,25 @@ export function fortressColliders(fs: readonly FortFeature[], open: ReadonlySet<
   return out
 }
 
-/** The lines in order with their names and objectives (the zone ids to take, or the Throne). */
-export const FORT_LINES: readonly { line: FortLine; name: string; goal: string; zones: readonly string[] }[] = [
-  { line: 0, name: 'Your camp', goal: 'Gather the war band.', zones: [] },
-  { line: 1, name: 'The Outer Works', goal: 'Take the watch forts', zones: ['fort-west', 'fort-east'] },
-  { line: 2, name: 'The Redoubt Line', goal: 'Take the redoubt', zones: ['redoubt'] },
-  { line: 3, name: 'The Curtain Wall', goal: 'Break in and hold the gate yard', zones: ['gate-yard'] },
-  { line: 4, name: 'The Outer Bailey', goal: 'Reach the inner gate and hold the ramp (the armoury gives tickets)', zones: ['inner-yard'] },
-  { line: 5, name: 'The Inner Ward', goal: 'Break the Hollow Throne', zones: ['throne'] },
+/** A line: its name, the objective, the zone ids to take (or the Throne), Legion soldiers per garrison post, which part of the map. */
+export interface LineInfo {
+  line: FortLine
+  name: string
+  goal: string
+  zones: readonly string[]
+  /** stand-in Legion soldiers per garrison spawn on this line (assault.ts, until 10.7's horde) */
+  garrison: number
+  group: 'road' | 'citadel'
+}
+
+/** The citadel's lines in order. */
+export const FORT_LINES: readonly LineInfo[] = [
+  { line: 0, name: 'Your camp', goal: 'Gather the war band.', zones: [], garrison: 0, group: 'citadel' },
+  { line: 1, name: 'The Outer Works', goal: 'Take the watch forts', zones: ['fort-west', 'fort-east'], garrison: 6, group: 'citadel' },
+  { line: 2, name: 'The Redoubt Line', goal: 'Take the redoubt', zones: ['redoubt'], garrison: 10, group: 'citadel' },
+  { line: 3, name: 'The Curtain Wall', goal: 'Break in and hold the gate yard', zones: ['gate-yard'], garrison: 0, group: 'citadel' },
+  { line: 4, name: 'The Outer Bailey', goal: 'Reach the inner gate and hold the ramp (the armoury gives tickets)', zones: ['inner-yard'], garrison: 8, group: 'citadel' },
+  { line: 5, name: 'The Inner Ward', goal: 'Break the Hollow Throne', zones: ['throne'], garrison: 12, group: 'citadel' },
 ]
 
 /** Features of one kind (typed). */
@@ -487,6 +542,8 @@ export function footprint(ft: FortFeature): Circle | null {
       return { x: ft.x, z: ft.z, r: ft.r }
     case 'camp':
       return { x: ft.x, z: ft.z, r: ft.r }
+    case 'hill':
+      return { x: ft.x, z: ft.z, r: ft.r }
     default:
       return null
   }
@@ -510,12 +567,20 @@ export type GroundShape =
   | { t: 'raise'; x0: number; x1: number; z0: number; z1: number; h: number; edge: number; ramp: { x: number; w: number; z0: number; z1: number } }
   | { t: 'cliff'; x: number; z: number; h: number; edge: number }
   | { t: 'pad'; x: number; z: number; r: number; edge: number }
+  | { t: 'valley'; pts: { x: number; z: number; half: number }[]; h: number; edge: number }
+  | { t: 'hill'; x: number; z: number; r: number; h: number }
 
 export function fortressGround(fs: readonly FortFeature[]): GroundShape[] {
   const G = FORT.ground
   const out: GroundShape[] = []
   for (const f of fs) {
-    if (f.k === 'trench' || f.k === 'moat') {
+    if (f.k === 'valley') {
+      out.push({ t: 'valley', pts: f.pts.map((p, i) => ({ x: p.x, z: p.z, half: f.half[i] })), h: f.h, edge: f.edge })
+    } else if (f.k === 'hill') {
+      out.push({ t: 'hill', x: f.x, z: f.z, r: f.r, h: f.h })
+    } else if (f.k === 'stream') {
+      for (let i = 0; i + 1 < f.pts.length; i++) out.push({ t: 'cut', ax: f.pts[i].x, az: f.pts[i].z, bx: f.pts[i + 1].x, bz: f.pts[i + 1].z, half: f.w / 2, side: G.side * 2, depth: f.depth + 0.4 })
+    } else if (f.k === 'trench' || f.k === 'moat') {
       // the moat's ditch is half a metre deeper than its water
       const depth = f.k === 'moat' ? f.depth + 0.5 : f.depth
       for (let i = 0; i + 1 < f.pts.length; i++) out.push({ t: 'cut', ax: f.pts[i].x, az: f.pts[i].z, bx: f.pts[i + 1].x, bz: f.pts[i + 1].z, half: f.w / 2, side: G.side, depth })
