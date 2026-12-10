@@ -271,6 +271,10 @@ You and a war band you design yourself fight through layer after layer of defenc
 - [ ] **10.4 Fortress art 1, the castle** [B]: curtain wall, towers, gatehouse, inner wall, keep, the Hollow Throne (`fortress-visuals.ts`).
 - [ ] **10.5 Fortress art 2, the outer works** [B]: trenches, palisade, crossings, watch forts, redoubt, batteries, your camp.
 - [x] **10.6 The mode** [A]: `assault.ts` (lines, objectives, tickets, forward spawns, time), mode `assault` "Fortress Siege", the war band in the match, HUD, end screen. (Done 10 Dec: the Hollow Citadel is on the Map row with only Fortress Siege; the War band row opens the Army Builder; squads march in their own armour, the champion a full captain; a stand-in Legion garrison holds each line until 10.7 brings the horde. Pictures docs/master-plan/10.6-*.jpg; check `tools/shots/assault.cjs`.)
+- [ ] **10.15 Big ground** [A]: the ground in chunks with levels of detail, so a 1.6 km map draws under 200 k ground triangles (Tim, 10 Dec: "really, really big, but still good graphics"; plan section "The Long Road").
+- [ ] **10.16 The Long Road layout** [A]: `outposts.ts`: five small bases (border tower, ford stockade, twin hill forts, walled village, Legion vanguard camp) up a winding valley before the citadel; camp to keep about 1 km.
+- [ ] **10.17 Ten lines** [A]: `assault.ts` reads its lines from the features; spawn choice; sleeping garrisons beyond the next line.
+- [ ] **10.18 Small base art** [B]: the five bases, the road, the stream, the woods; far versions of each.
 - [ ] **10.7 The garrison** [A]: `garrison.ts` (defenders per line, wake and fall back, reserves, the phone cap), new kinds spear wall / archer on the wall / catapult crew.
 - [ ] **10.8 Moving through the fortress** [A]: `fortWay` routes, trenches in and out, wall walks and stairs.
 - [ ] **10.9 Breaking in** [A rules, B looks]: gates and weak sections, ladders, the ram, Fire burns wood, Earth ramp, Water ice bridge, Air updraft.

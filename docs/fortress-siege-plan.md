@@ -123,6 +123,83 @@ Behind the keep the ground rises into cliffs, and past the edges of the field th
 map's `backdrop` is the far land and mountains (as on the Ruined Plain). There is no earth capital: the citadel
 itself is the landmark you see from your camp.
 
+## The Long Road (Tim, 10 Dec evening: many small bases before the big one)
+
+> "continue the plan for a [fortress] siege, maybe make it like a bunch of like just little small bases up to the
+> big base. I want this to be really, really big, but still good graphics"
+
+The citadel stays as it is (lines 1-5 above become the **last** five lines). South of it the valley grows into
+**the Long Road**: about 600 m more of winding road, with **five small bases** you take one after another before you
+ever see the trenches. Camp to keep grows from 390 m to about **1 km**. Each small base is its own little fight:
+its own wall or fence, a gate, a tower, a garrison of 12-30, one capture zone (two for the twin forts), and it
+becomes your forward spawn when it falls. Its survivors run back up the road to the next base.
+
+```
+ z
++186   ███ the Hollow Citadel (lines 6-10: Outer Works, Redoubt, Curtain Wall, Bailey, Inner Ward) ███
+-150   ═══ Outer Works trench ═══
+-260   5. LEGION VANGUARD CAMP   tents in a palisade ring, a signal tower, a horse pen (raider kind)
+-360   4. THE WALLED VILLAGE     a hamlet of 10-14 houses in a stone-and-timber wall, a gate at each end
+-470   3. TWIN HILL FORTS        two earth-ring forts on hills either side of the road: take both
+-580   2. THE FORD STOCKADE      a stream across the valley (wade, or the bridge), a wooden stockade on the far bank
+-680   1. THE BORDER TOWER       a stone watchtower in a fenced yard where the road enters the valley
+-760   ⚑ YOUR CAMP
+```
+
+- **The valley:** 360-420 m wide, walled by cliffs the whole way (so the road is the only way north) and
+  winding gently so you never see more than one or two bases ahead. Woods and boulders between the bases
+  give cover; the road is the fast way.
+- **Map size:** `worldHalf` 800 (1.6 km square; the land outside the valley is the cliffs and the backdrop).
+- **Lines:** 10 in all (5 small bases + the citadel's 5). The HUD shows "The Long Road 3/5" until the
+  citadel, then the citadel's pips. Forward spawns: every base you hold; you may pick any held base on
+  respawn (nearest to the fight by default).
+- **Tickets:** 250 at the start (more ground); +15 a small base, +20 a citadel line, +15 the armoury.
+- **Time limit:** 40 minutes (Tim can change it).
+- **Graphics on a big map (the hard part):** the ground is drawn in chunks with levels of detail (2 m cells
+  near you, coarser far off, no seams), only one or two bases ahead are awake (garrisons beyond sleep and are
+  not drawn as crowds), far bases are drawn as cheap merged meshes, the fog and backdrop hide the far end,
+  shadows stay within 60 m. Phone budget as 10.13: p90 under 33 ms on the throttled trace.
+
+New steps (numbers after 10.14; they come before 10.7 in chat A's order, as they change what 10.7 garrisons):
+
+### 10.15 Big ground [A]
+
+- **What:** `world.ts` ground in 64 m chunks; each chunk has levels at 2 / 4 / 8 / 16 m cells by distance
+  from the camera (skirts hide the cracks between levels); out-of-view chunks are culled. Ground paint at
+  2048 px on desktop / 1024 on phones for big maps. `camera.far` and fog for a 1.6 km map. `surfaceAt` stays
+  right near the camera (marks, decals and rings only live within 45 m, where chunks are full detail).
+  Bastions, the Ruined Plain and today's citadel look the same as before.
+- **Files:** `world.ts`, `terrain.ts` (helpers), new `ground-lod.ts` (pure level picking, tested).
+- **Budget:** on a 1.6 km map, ground triangles drawn under 200 k; no hitch when chunks switch level.
+
+### 10.16 The Long Road layout [A]
+
+- **What:** `outposts.ts` (pure): the five small bases as `FortFeature`s (the same kinds the citadel uses:
+  `palisade`, `wall`, `gatehouse`, `tower`, `building`, `zone`, `spawn`, plus new `stream`, `hill`, `tent`,
+  `road`), the winding road, the valley cliffs; joined into `fortressFeatures`; ground shapes (the stream cut,
+  the hills, the road bed) through `fortressGround`. The map `HOLLOW_CITADEL` grows to `worldHalf` 800 with
+  the camp at z = -760.
+- **Tests:** the grid walker from the camp through every base's gate to the Throne; the cliffs seal the valley;
+  bases don't overlap the road or each other; every base has a zone, a spawn and a garrison spot.
+- **Picture:** the plan picture again (`tools/maps/fortress-plan.ts`).
+
+### 10.17 Ten lines [A]
+
+- **What:** `assault.ts` reads the lines from the features (no more fixed 5): line names, pips grouped (the
+  Long Road, then the citadel), spawn choice among held bases, the ticket numbers above, 40 minutes; garrisons
+  sleep beyond the next line (no thinking, no drawing) and wake as you near; the stand-in garrison for the new
+  bases (10.7 then puts the horde there too).
+- **Tests:** line order through all ten, tickets, spawn choice, sleeping garrisons never fight.
+
+### 10.18 Small base art [B] — after 10.16 is on main
+
+- **What:** `fortress-visuals.ts` draws the new features: the border tower (stone), the ford stockade (logs,
+  a plank bridge, the stream's water surface), the hill forts (earth rings with stakes), the walled village
+  (houses reusing the city house kit or new farmhouses, a timber-and-stone wall), the vanguard camp (tents,
+  a palisade ring, a signal tower with a fire), the road (packed earth, ruts), woods along the valley.
+  Every base has a merged far version for when it is far away (10.15's budget).
+- **Pictures:** each base from the road as you come up to it, and one long view down the valley from the camp.
+
 ## The war band (your army)
 
 - **Size:** you (your hero, as in Last Stand) plus up to **4 squads of up to 6 soldiers**: 24 at once on a
@@ -532,8 +609,8 @@ Tim runs two Claude Code chats on this repository at once. To stay out of each o
 
 | | Chat A (this chat) | Chat B (the second chat) |
 | --- | --- | --- |
-| Steps | 10.1, 10.2, 10.6, 10.7, 10.8, 10.9 rules, 10.10 rules, 10.11, 10.13, 10.14 | 10.3, 10.4, 10.5, 10.9 looks, 10.10 controls, 10.12 |
-| Owns files | `fortress.ts`, `terrain.ts`, `assault.ts`, `garrison.ts`, `siege-tools.ts`, `modes.ts`, `game.ts`, `setup-panel.ts`, `legion.ts`, `squad.ts`, `map-defs.ts`, `maps.ts` | `warband.ts`, `army-builder.ts`, `fortress-visuals.ts`, `assault-calls.ts`, the art in `*-visuals.ts`, `music.ts` / `score.ts` for the new mood |
+| Steps | 10.1, 10.2, 10.6, 10.15, 10.16, 10.17, 10.7, 10.8, 10.9 rules, 10.10 rules, 10.11, 10.13, 10.14 | 10.3, 10.4, 10.5, 10.18, 10.9 looks, 10.10 controls, 10.12 |
+| Owns files | `fortress.ts`, `outposts.ts`, `ground-lod.ts`, `world.ts` (but the 10.4 hook), `terrain.ts`, `assault.ts`, `garrison.ts`, `siege-tools.ts`, `modes.ts`, `game.ts`, `setup-panel.ts`, `legion.ts`, `squad.ts`, `map-defs.ts`, `maps.ts` | `warband.ts`, `army-builder.ts`, `fortress-visuals.ts`, `assault-calls.ts`, the art in `*-visuals.ts`, `music.ts` / `score.ts` for the new mood |
 | Branch | `claude/siege-<step>` | `claude/siegeb-<step>` |
 
 - **Never edit the other chat's files.** If you need a change there, write it in `docs/fortress-siege-plan.md`
