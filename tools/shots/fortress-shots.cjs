@@ -1,4 +1,5 @@
-// usage: node fortress-shots.cjs [outDir] [spots] -- MASTER_PLAN 10.4 pictures of the Hollow Citadel's castle.
+// usage: node fortress-shots.cjs [outDir] [spots] -- MASTER_PLAN 10.4 / 10.5 pictures of the Hollow Citadel's castle
+// and its outworks (spots named in WORKS are 10.5; the battery spot swings its catapult first).
 // LAB=1: the castle alone in tools/fortress-lab/ (exact draw calls per chunk, near and far, at each spot);
 // otherwise the game (hook fortressPreview) with its sky, ground and fog. QUALITY (default high), PORT (47321).
 const { chromium } = require('playwright')
@@ -12,7 +13,16 @@ const SPOTS = {
   bailey: [[-30, 20, 46], [0, 6, 100]],
   throne: [[8, 10, 138], [0, 8, 158]],
   aerial: [[-160, 140, -60], [0, 0, 120]],
+  // 10.5 the outworks
+  'outer-works': [[-28, 7, -166], [-75, 1, -144]],
+  crossing: [[7, 3.2, -162], [0, 0.5, -140]],
+  'watch-fort': [[-127, 10, -150], [-150, 3, -121]],
+  redoubt: [[26, 15, -94], [0, 2, -52]],
+  battery: [[-101, 5.5, -37], [-110, 3, -24]],
+  camp: [[15, 7.5, -195], [0, 1.2, -217]],
+  'works-aerial': [[-110, 95, -270], [0, 0, -100]],
 }
+const WORKS = ['outer-works', 'crossing', 'watch-fort', 'redoubt', 'battery', 'camp', 'works-aerial']
 const want = (process.argv[3] || Object.keys(SPOTS).join(',')).split(',')
 const lab = process.env.LAB === '1'
 ;(async () => {
@@ -26,7 +36,7 @@ const lab = process.env.LAB === '1'
   if (lab) {
     await p.goto(`http://127.0.0.1:${port}/tools/fortress-lab/`, { timeout: 180000 })
     await p.waitForFunction(() => window.lab, null, { timeout: 180000 })
-    console.log('breakables', await p.evaluate(() => window.lab.breakables()))
+    console.log('breakables', await p.evaluate(() => window.lab.breakables()), 'built ms', await p.evaluate(() => window.lab.built))
     await p.waitForTimeout(1500)
   } else {
     await p.addInitScript((q) => {
@@ -46,6 +56,10 @@ const lab = process.env.LAB === '1'
   for (const name of want) {
     const [from, to] = SPOTS[name]
     let stat
+    if (name === 'battery') {
+      await p.evaluate(() => (window.lab ? window.lab.fire('battery-west') : window.__bastions.fortressFire && window.__bastions.fortressFire('battery-west')))
+      await p.waitForTimeout(220)
+    }
     if (lab) {
       await p.evaluate((a) => window.lab.view(a[0], a[1]), [from, to])
       stat = await p.evaluate(() => ({ frame: window.lab.frame(), info: window.lab.info() }))
@@ -56,7 +70,7 @@ const lab = process.env.LAB === '1'
       stat = JSON.stringify(await p.evaluate(() => window.__bastions.drawInfo()))
     }
     console.log(name, stat)
-    await p.screenshot({ path: `${out}/10.4-${name}${lab ? '-lab' : ''}.jpg`, type: 'jpeg', quality: 86 })
+    await p.screenshot({ path: `${out}/${WORKS.includes(name) ? '10.5' : '10.4'}-${name}${lab ? '-lab' : ''}.jpg`, type: 'jpeg', quality: 86 })
   }
   console.log('errors', errors.length, errors.slice(0, 6))
   await b.close()

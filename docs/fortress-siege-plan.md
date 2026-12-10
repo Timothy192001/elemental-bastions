@@ -385,6 +385,14 @@ other, it says so.
 - **Phone budget:** all outer works under 25 draw calls.
 - **Pictures:** `10.5-outer-works.jpg`, `10.5-watch-fort.jpg`, `10.5-redoubt.jpg`, `10.5-camp.jpg`.
 
+- **Built (chat B, 10 Dec):** `outworks-visuals.ts`, called from `buildFortress` in the castle's chunks (cells
+  `works-<col>-<row>` and `camp`, LODs, not drawn past 330 m). The palisade's stakes are merged per run rather than
+  instanced (one draw call a run either way; a run is still its own group, `breakables['palisade-N']`). The
+  catapult's arm is its own mesh: `buildFortress(...).fire(id)` swings it (0.4 s throw, winched back by 4.2 s).
+  Camp banners: one canvas texture painted from `getWarband()` (crests from `army-builder.ts` `crestSvg`),
+  checked every 2 s while drawn. Pictures `10.5-outer-works.jpg`, `-crossing`, `-watch-fort`, `-redoubt`,
+  `-battery`, `-camp`.
+
 ### 10.6 The mode: Fortress Siege [A] — after 10.1, uses 10.3's exports when merged
 
 - **What:**

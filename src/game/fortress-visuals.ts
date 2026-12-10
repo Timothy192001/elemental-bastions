@@ -12,6 +12,7 @@
 // Everything is placed at world height (userData.onTerrain), so world.ts does not lift it again.
 import * as THREE from 'three'
 import { clean } from './city-geo.ts'
+import { buildOutworks } from './outworks-visuals.ts'
 import { footprint, type FortFeature, type WallSection } from './fortress.ts'
 import { heightAt, naturalHeight } from './terrain.ts'
 
@@ -25,9 +26,11 @@ export const FORT_ART = {
   /** metres the stone texture spans */
   tile: 3.2,
   merlon: { every: 2.4, w: 1.35, h: 1.5 },
+  /** the outworks' chunks are not drawn past this many metres (10.5) */
+  cull: 330,
 }
 
-const LOOK = {
+export const LOOK = {
   // the stone texture multiplies these: iron-dark granite with a cold violet cast
   stone: [0x8c90a6, 0x858aa0, 0x9498ad, 0x7e8298],
   patch: 0xb7a78e,
@@ -48,16 +51,16 @@ const LOOK = {
 /** The stone texture's average colour: a far mesh multiplies its stone parts by it, to match the near look. */
 const TEX_AVG = 0x7c786f
 
-function hash(n: number): number {
+export function hash(n: number): number {
   const s = Math.sin(n * 127.1 + 311.7) * 43758.5453
   return s - Math.floor(s)
 }
-const pick = (list: number[], n: number) => list[Math.floor(hash(n) * list.length) % list.length]
+export const pick = (list: number[], n: number) => list[Math.floor(hash(n) * list.length) % list.length]
 
 // ---------- geometry ----------
 
 /** A box with the stone texture once every `tile` m on every face. */
-function bx(w: number, h: number, d: number, tile = FORT_ART.tile): THREE.BufferGeometry {
+export function bx(w: number, h: number, d: number, tile = FORT_ART.tile): THREE.BufferGeometry {
   const g = new THREE.BoxGeometry(w, h, d)
   const uv = g.getAttribute('uv') as THREE.BufferAttribute
   const dims: [number, number][] = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]]
@@ -80,7 +83,7 @@ function taper(w: number, d: number, wt: number, dt: number, h: number): THREE.B
 }
 
 /** A cylinder with the stone texture at its real size. */
-function cyl(rt: number, rb: number, h: number, seg: number, open = false): THREE.BufferGeometry {
+export function cyl(rt: number, rb: number, h: number, seg: number, open = false): THREE.BufferGeometry {
   const g = new THREE.CylinderGeometry(rt, rb, h, seg, 1, open)
   const uv = g.getAttribute('uv') as THREE.BufferAttribute
   const around = (Math.PI * (rt + rb)) / FORT_ART.tile
@@ -104,7 +107,7 @@ function inward(g: THREE.BufferGeometry): THREE.BufferGeometry {
 }
 
 /** A slate roof: a cone of overlapping courses (round: 24 sides; square keep roof: 4), flaring out at the eaves. */
-function slateRoof(R: number, H: number, segs: number, courses = 9): THREE.BufferGeometry {
+export function slateRoof(R: number, H: number, segs: number, courses = 9): THREE.BufferGeometry {
   const pts: THREE.Vector2[] = [new THREE.Vector2(R * 0.82, 0.3)]
   const rad = (t: number) => R * Math.pow(1 - t, 1.12)
   for (let i = 0; i < courses; i++) {
@@ -120,7 +123,7 @@ function slateRoof(R: number, H: number, segs: number, courses = 9): THREE.Buffe
 }
 
 /** A gable roof: ridge along x, `len` long, `wid` across, `h` tall, base at y = 0. */
-function gable(len: number, wid: number, h: number): THREE.BufferGeometry {
+export function gable(len: number, wid: number, h: number): THREE.BufferGeometry {
   const s = new THREE.Shape()
   s.moveTo(-wid / 2, 0)
   s.lineTo(wid / 2, 0)
@@ -133,7 +136,7 @@ function gable(len: number, wid: number, h: number): THREE.BufferGeometry {
 }
 
 /** A rod between two points (chains, props). */
-function rod(ax: number, ay: number, az: number, bx_: number, by: number, bz: number, r: number, seg = 6): THREE.BufferGeometry {
+export function rod(ax: number, ay: number, az: number, bx_: number, by: number, bz: number, r: number, seg = 6): THREE.BufferGeometry {
   const a = new THREE.Vector3(ax, ay, az)
   const b = new THREE.Vector3(bx_, by, bz)
   const len = a.distanceTo(b)
@@ -145,7 +148,7 @@ function rod(ax: number, ay: number, az: number, bx_: number, by: number, bz: nu
 }
 
 /** A frame whose local +z faces `out` (horizontal, unit) and +y is up, at (x, y, z). */
-function frame(x: number, y: number, z: number, ox: number, oz: number): THREE.Matrix4 {
+export function frame(x: number, y: number, z: number, ox: number, oz: number): THREE.Matrix4 {
   return new THREE.Matrix4().makeBasis(new THREE.Vector3(oz, 0, -ox), new THREE.Vector3(0, 1, 0), new THREE.Vector3(ox, 0, oz)).setPosition(x, y, z)
 }
 
@@ -154,7 +157,7 @@ function frame(x: number, y: number, z: number, ox: number, oz: number): THREE.M
 type Kind = 'stone' | 'plain' | 'glow'
 
 /** Parts for one chunk (or one breakable part of it): per material, plus the far copies. */
-class Sink {
+export class Sink {
   stone: THREE.BufferGeometry[] = []
   plain: THREE.BufferGeometry[] = []
   glow: THREE.BufferGeometry[] = []
@@ -197,14 +200,14 @@ class Sink {
   }
 }
 
-interface Mats {
+export interface Mats {
   stone: THREE.Material
   plain: THREE.Material
   glow: THREE.MeshBasicMaterial
   far: THREE.Material
 }
 
-function merged(list: THREE.BufferGeometry[], cx: number, cy: number, cz: number): THREE.BufferGeometry | null {
+export function merged(list: THREE.BufferGeometry[], cx: number, cy: number, cz: number): THREE.BufferGeometry | null {
   if (!list.length) return null
   const g = mergeAll(list)
   g.translate(-cx, -cy, -cz)
@@ -212,7 +215,7 @@ function merged(list: THREE.BufferGeometry[], cx: number, cy: number, cz: number
   return g
 }
 
-function mergeAll(list: THREE.BufferGeometry[]): THREE.BufferGeometry {
+export function mergeAll(list: THREE.BufferGeometry[]): THREE.BufferGeometry {
   // all parts are non-indexed with position / normal / uv / color (clean)
   let n = 0
   for (const g of list) n += g.getAttribute('position').count
@@ -247,7 +250,7 @@ function meshesOf(s: Sink, mats: Mats, cx: number, cy: number, cz: number, into:
 // ---------- pieces ----------
 
 /** A brazier on the ground at local (x, y, z): iron bowl on a stem, a violet flame. */
-function brazier(s: Sink, x: number, y: number, z: number, size = 1): void {
+export function brazier(s: Sink, x: number, y: number, z: number, size = 1): void {
   s.add('plain', cyl(0.6 * size, 0.7 * size, 0.16, 10).translate(x, y + 0.08, z), LOOK.iron, false)
   s.add('plain', cyl(0.1 * size, 0.16 * size, 1.2 * size, 6).translate(x, y + 0.6 * size, z), LOOK.iron, false)
   s.add('plain', cyl(0.78 * size, 0.38 * size, 0.55 * size, 12).translate(x, y + 1.45 * size, z), LOOK.iron)
@@ -257,7 +260,7 @@ function brazier(s: Sink, x: number, y: number, z: number, size = 1): void {
 }
 
 /** A Legion banner hanging from local (x, top, z) on a face looking +z: swallowtail cloth, a bone ring (the Hollow). */
-function banner(s: Sink, x: number, top: number, z: number, len: number, w = 2.6): void {
+export function banner(s: Sink, x: number, top: number, z: number, len: number, w = 2.6): void {
   const sh = new THREE.Shape()
   sh.moveTo(-w / 2, 0)
   sh.lineTo(w / 2, 0)
@@ -798,12 +801,15 @@ function moatWater(ft: Extract<FortFeature, { k: 'moat' }>): THREE.Mesh {
 export interface FortressLooks {
   /** the breakable parts by the fortress's ids: 'gate', 'inner-gate', 'weak-west', 'weak-east', 'throne' */
   breakables: Record<string, THREE.Object3D>
+  /** swing a battery's catapult arm (10.5; 'battery-west' / 'battery-east'): false if there is none */
+  fire(id: string): boolean
   /** chunks (one LOD each): their names and draw calls near and far */
-  info(): { chunks: { name: string; near: number; far: number; showing: 'near' | 'far' }[]; calls: number }
+  info(): { chunks: { name: string; near: number; far: number; showing: 'near' | 'far' | 'gone' }[]; calls: number }
 }
 
-const CHUNKS = ['curtain-west', 'gatehouse', 'curtain-east', 'bailey', 'inner'] as const
-type ChunkName = (typeof CHUNKS)[number]
+/** The castle's chunks; the outworks (outworks-visuals.ts) add theirs as they need them. */
+const CHUNKS = ['curtain-west', 'gatehouse', 'curtain-east', 'bailey', 'inner']
+type ChunkName = string
 
 /** Draw the castle (MASTER_PLAN 10.4): call once per world build on a fortress map. */
 export function buildFortress(scene: THREE.Scene, fs: readonly FortFeature[]): FortressLooks {
@@ -823,7 +829,13 @@ export function buildFortress(scene: THREE.Scene, fs: readonly FortFeature[]): F
     far: new THREE.MeshStandardMaterial({ roughness: 0.9, vertexColors: true }),
   }
   const chunks = new Map<ChunkName, Sink>(CHUNKS.map((n) => [n, new Sink('self')]))
-  const ch = (n: ChunkName) => chunks.get(n) as Sink
+  const ch = (n: ChunkName) => {
+    let s = chunks.get(n)
+    if (!s) chunks.set(n, (s = new Sink('self')))
+    return s
+  }
+  /** moving parts drawn with a chunk's near level (world coordinates; moved under the chunk's middle) */
+  const nearExtra = new Map<ChunkName, THREE.Object3D[]>()
   const breaks = new Map<string, { sink: Sink; chunk: ChunkName }>()
   const breakable = (id: string, chunk: ChunkName, far: boolean) => {
     const sink = new Sink(far ? ch(chunk) : null)
@@ -912,17 +924,29 @@ export function buildFortress(scene: THREE.Scene, fs: readonly FortFeature[]): F
   }
   // the drawbridge last: it hangs from the gatehouse's front
   for (const ft of fs) if (ft.k === 'bridge' && Math.abs(ft.z + ft.len / 2 - gateFront) < 6) drawbridge(ch('gatehouse'), ft, gateFront, gateY)
+  // the outworks (10.5): trenches, palisades, watch forts, the redoubt, batteries, your camp
+  const works = buildOutworks(fs, {
+    ch,
+    breakable,
+    near: (chunk, o) => {
+      ch(chunk)
+      const list = nearExtra.get(chunk) ?? []
+      list.push(o)
+      nearExtra.set(chunk, list)
+    },
+    mats,
+  }, plantBlocker(fs))
 
   // build each chunk: a LOD at its middle, near (three meshes and its breakables) and far (merged + glow)
   const breakables: Record<string, THREE.Object3D> = {}
   const stats: { name: string; near: number; far: number; lod: THREE.LOD }[] = []
   const added: THREE.Object3D[] = []
   const box3 = new THREE.Box3()
-  for (const name of CHUNKS) {
-    const s = ch(name)
+  for (const [name, s] of chunks) {
     const parts = [...s.stone, ...s.plain, ...s.glow]
     for (const b of breaks.values()) if (b.chunk === name) parts.push(...b.sink.stone, ...b.sink.plain)
     if (!parts.length) continue
+    const works = !CHUNKS.includes(name)
     box3.makeEmpty()
     for (const g of parts) {
       g.computeBoundingBox()
@@ -941,6 +965,13 @@ export function buildFortress(scene: THREE.Scene, fs: readonly FortFeature[]): F
       near.add(grp)
       breakables[id] = grp
     }
+    for (const o of nearExtra.get(name) ?? []) {
+      o.position.sub(c)
+      near.add(o)
+      o.traverse((m) => {
+        if ((m as THREE.Mesh).isMesh) nearCalls++
+      })
+    }
     const far = new THREE.Group()
     let farCalls = 0
     const fg = merged(s.far, c.x, c.y, c.z)
@@ -958,6 +989,8 @@ export function buildFortress(scene: THREE.Scene, fs: readonly FortFeature[]): F
     }
     lod.addLevel(near, 0, 0.04)
     lod.addLevel(far, FORT_ART.far, 0.04)
+    // the outworks are low: past `cull` m they are not drawn at all
+    if (works) lod.addLevel(new THREE.Group(), FORT_ART.cull, 0.04)
     lod.name = `fortress-${name}`
     stats.push({ name, near: nearCalls, far: farCalls, lod })
     added.push(lod)
@@ -983,9 +1016,11 @@ export function buildFortress(scene: THREE.Scene, fs: readonly FortFeature[]): F
   }
   return {
     breakables,
+    fire: works.fire,
     info() {
-      const chunksOut = stats.map((s) => ({ name: s.name, near: s.near, far: s.far, showing: (s.lod.getCurrentLevel() === 0 ? 'near' : 'far') as 'near' | 'far' }))
-      return { chunks: chunksOut, calls: chunksOut.reduce((n, c) => n + (c.showing === 'near' ? c.near : c.far), 0) + extra.length }
+      const lv = ['near', 'far', 'gone'] as const
+      const chunksOut = stats.map((s) => ({ name: s.name, near: s.near, far: s.far, showing: lv[s.lod.getCurrentLevel()] ?? 'gone' }))
+      return { chunks: chunksOut, calls: chunksOut.reduce((n, c) => n + (c.showing === 'near' ? c.near : c.showing === 'far' ? c.far : 0), 0) + extra.length }
     },
   }
 }

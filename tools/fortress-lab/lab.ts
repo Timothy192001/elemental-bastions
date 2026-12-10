@@ -30,12 +30,16 @@ for (let i = 0; i < p.count; i++) p.setY(i, heightAt(p.getX(i), p.getZ(i)))
 g.computeVertexNormals()
 scene.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x6e6a50, roughness: 0.95 })))
 const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.3, 2000)
+const t0 = performance.now()
 const looks = buildFortress(scene, fortressFeatures(HOLLOW_CITADEL.fortress ?? { seed: 11 }))
+const builtMs = Math.round(performance.now() - t0)
 
 const lab = {
   view(from: number[], to: number[]) {
     camera.position.set(from[0], from[1], from[2])
     camera.lookAt(to[0], to[1], to[2])
+    // twice: moving parts (the catapult arms) set their pose as they are drawn
+    lab.frame()
     lab.frame()
   },
   frame() {
@@ -44,6 +48,10 @@ const lab = {
   },
   info: () => looks.info(),
   breakables: () => Object.keys(looks.breakables),
+  /** swing a battery's catapult (10.5) */
+  fire: (id: string) => looks.fire(id),
+  /** how long building the castle and its outworks took (ms) */
+  built: builtMs,
   hide(id: string, on = false) {
     const o = looks.breakables[id]
     if (o) o.visible = on

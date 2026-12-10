@@ -90,7 +90,7 @@ const CREST_SVG: readonly string[] = [
   '<path d="M2 18c3-6 7-6 10 0M12 18c3-6 7-6 10 0M7 11c3-6 7-6 10 0" stroke="currentColor" stroke-width="2.4" fill="none"/>',
 ]
 
-function crestSvg(i: number, colour = 'currentColor'): string {
+export function crestSvg(i: number, colour = 'currentColor'): string {
   return `<svg viewBox="0 0 24 24" aria-hidden="true" style="color:${colour};fill:${colour}">${CREST_SVG[i] ?? CREST_SVG[0]}</svg>`
 }
 
