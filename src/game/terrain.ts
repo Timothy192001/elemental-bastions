@@ -98,6 +98,9 @@ export function naturalHeight(x: number, z: number): number {
   let h = 0
   for (const l of TERRAIN.hills) h += l.amp * valueNoise(x / l.wave + TERRAIN.seed.x, z / l.wave + TERRAIN.seed.z)
   for (const r of RIDGES) {
+    // outside the ridge's box grown by its width, the point is further than `width` from it: skip the distance
+    if (x < Math.min(r.ax, r.bx) - r.width || x > Math.max(r.ax, r.bx) + r.width) continue
+    if (z < Math.min(r.az, r.bz) - r.width || z > Math.max(r.az, r.bz) + r.width) continue
     const d = segDist(x, z, r)
     if (d < r.width) {
       const u = 1 - d / r.width
@@ -117,17 +120,24 @@ function blendOut(d: number, r: number, ramp: number): number {
   return smooth01((d - r) / ramp)
 }
 
+// blendOut of the distance (dx, dz): far points (the usual case) skip the square root
+function blendFrom(dx: number, dz: number, r: number, ramp: number): number {
+  const dd = dx * dx + dz * dz
+  const far = r + ramp
+  if (dd >= far * far) return 1
+  return blendOut(Math.sqrt(dd), r, ramp)
+}
+
 /** Ground height at (x, z), in metres. */
 export function heightAt(x: number, z: number): number {
   let h = naturalHeight(x, z)
   // Base plateaus (and the lagoon around the Water base) are flat at plateau height.
   for (const id of ORDER_IDS) {
     const p = BASE_POS[id as ElementId]
-    const t = blendOut(Math.hypot(x - p.x, z - p.z), TERRAIN.plateauRadius, TERRAIN.plateauRamp)
-    h = TERRAIN.plateauHeight + (h - TERRAIN.plateauHeight) * t
+    h = TERRAIN.plateauHeight + (h - TERRAIN.plateauHeight) * blendFrom(x - p.x, z - p.z, TERRAIN.plateauRadius, TERRAIN.plateauRamp)
   }
   if (LAGOON.r > 0) {
-    const lt = blendOut(Math.hypot(x - LAGOON.x, z - LAGOON.z), LAGOON.r, 12)
+    const lt = blendFrom(x - LAGOON.x, z - LAGOON.z, LAGOON.r, 12)
     h = TERRAIN.plateauHeight + (h - TERRAIN.plateauHeight) * lt
   }
   // Hazard pools lie flat at the height of their centre.
