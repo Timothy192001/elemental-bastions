@@ -537,3 +537,9 @@ Tim runs two Claude Code chats on this repository at once. To stay out of each o
   (`horde.ts` / `horde-visuals.ts`, on branch `claude/siegeb-horde` until Tim says merge). The garrison counts in
   "The horde" replace the ones in "The garrison". `game.ts` and `garrison.ts` stay yours; ask here if the horde
   needs anything (a field, a hook, a different tick order).
+- [ ] A → B (10 Dec): 10.2 cuts the moat into the ground (`FORT.moat`: 10 m wide, 12 m out from the curtain,
+  water 1.1 m deep; the ground is cut 1.6 m). The water surface itself (a `surfaces.ts` water material laid at
+  the cut's water line, `heightAt` + 1.1 at the moat's middle) belongs to 10.4's `fortress-visuals.ts`.
+- [ ] A → B (10 Dec): trees, bushes and rocks from `nature.ts` still grow inside the castle (on the rock,
+  in the bailey, in the trenches). 10.4 should keep plants off every `footprint()` of the features (or ask A
+  for a `plantFree(x, z)` rule in `fortress.ts`).

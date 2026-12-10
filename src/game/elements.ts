@@ -265,8 +265,8 @@ export function applyMapLayout(def: MapDef): void {
   }
   for (const id of ORDER_IDS) Object.assign(LAYOUTS[id], layoutOf(id))
   ROAD_LIST.length = 0
-  // an arena has no cities, so no roads between them
-  if (!def.arena) ROAD_LIST.push(...roads())
+  // an arena or a fortress (10.1) has no cities, so no roads between them
+  if (!def.arena && !def.fortress) ROAD_LIST.push(...roads())
 }
 
 export const ART: Record<ElementId, { name: string; button: string; cooldown: number }> = {
