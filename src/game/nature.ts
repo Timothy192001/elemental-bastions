@@ -4,6 +4,8 @@
 // fixed seed, so the map looks the same every match. Phones get fewer plants.
 import { ruinAt } from './ruins.ts'
 import { currentMap } from './maps.ts'
+import { fortressFeatures } from './fortress.ts'
+import { plantBlocker } from './fortress-visuals.ts'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -322,8 +324,18 @@ export function useScannedRock(mesh: THREE.InstancedMesh, file: string, tall = 1
 
 // ---------------- placement ----------------
 
+// a fortress map (10.4): no plants in the castle, on its works or in the trenches; made once per map
+let fortBlock: { id: string; at: (x: number, z: number, pad: number) => boolean } | null = null
+function fortBlocked(x: number, z: number, pad: number): boolean {
+  const map = currentMap()
+  if (!map.fortress) return false
+  if (fortBlock?.id !== map.id) fortBlock = { id: map.id, at: plantBlocker(fortressFeatures(map.fortress)) }
+  return fortBlock.at(x, z, pad)
+}
+
 function blocked(x: number, z: number, pad: number): boolean {
   if (ruinAt(x, z, pad * 0.5 + 1)) return true
+  if (fortBlocked(x, z, pad)) return true
   for (const id of ORDER) {
     const p = BASE_POS[id]
     if (Math.hypot(x - p.x, z - p.z) < TERRAIN.plateauRadius + pad) return true

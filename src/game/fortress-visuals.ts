@@ -12,7 +12,7 @@
 // Everything is placed at world height (userData.onTerrain), so world.ts does not lift it again.
 import * as THREE from 'three'
 import { clean } from './city-geo.ts'
-import type { FortFeature, WallSection } from './fortress.ts'
+import { footprint, type FortFeature, type WallSection } from './fortress.ts'
 import { heightAt, naturalHeight } from './terrain.ts'
 
 export const FORT_ART = {
@@ -983,5 +983,39 @@ export function buildFortress(scene: THREE.Scene, fs: readonly FortFeature[]): F
       const chunksOut = stats.map((s) => ({ name: s.name, near: s.near, far: s.far, showing: (s.lod.getCurrentLevel() === 0 ? 'near' : 'far') as 'near' | 'far' }))
       return { chunks: chunksOut, calls: chunksOut.reduce((n, c) => n + (c.showing === 'near' ? c.near : c.far), 0) + extra.length }
     },
+  }
+}
+
+/**
+ * Where nothing grows on a fortress map (nature.ts asks before placing a tree, bush or rock): anywhere north of the
+ * moat's outer lip (the castle, the bailey, the rock, the cliffs), on every feature's footprint, in and beside the
+ * trenches, along the palisades and on the crossings.
+ */
+export function plantBlocker(fs: readonly FortFeature[]): (x: number, z: number, pad: number) => boolean {
+  const segs: { ax: number; az: number; bx: number; bz: number; r: number }[] = []
+  const circles: { x: number; z: number; r: number }[] = []
+  let north = Infinity
+  for (const f of fs) {
+    if (f.k === 'trench' || f.k === 'moat' || f.k === 'palisade') {
+      const r = f.k === 'palisade' ? 2.5 : f.w / 2 + 2
+      for (let i = 0; i + 1 < f.pts.length; i++) segs.push({ ax: f.pts[i].x, az: f.pts[i].z, bx: f.pts[i + 1].x, bz: f.pts[i + 1].z, r })
+      if (f.k === 'moat') for (const p of f.pts) north = Math.min(north, p.z - f.w / 2 - 2)
+    } else if (f.k === 'crossing' || f.k === 'bridge') {
+      circles.push({ x: f.x, z: f.z, r: Math.hypot(f.w, f.len) / 2 + 1 })
+    } else {
+      const fp = footprint(f)
+      if (fp) circles.push(fp)
+    }
+  }
+  return (x, z, pad) => {
+    if (z > north) return true
+    for (const c of circles) if (Math.hypot(x - c.x, z - c.z) < c.r + pad * 0.5 + 2) return true
+    for (const s of segs) {
+      const abx = s.bx - s.ax
+      const abz = s.bz - s.az
+      const t = Math.max(0, Math.min(1, ((x - s.ax) * abx + (z - s.az) * abz) / (abx * abx + abz * abz || 1)))
+      if (Math.hypot(x - (s.ax + abx * t), z - (s.az + abz * t)) < s.r + pad * 0.3) return true
+    }
+    return false
   }
 }
