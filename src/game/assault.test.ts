@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { featuresOf, fortLines, fortressFeatures, FORT } from './fortress.ts'
+import { HORDE } from './horde.ts'
 import {
   ASSAULT, assaultDeath, assaultGoal, assaultLine, bandSpawn, captureRate, garrisonSpawns, linePips, lineZones, newAssault,
   lineBonus, postAwake, postDefenders, postSize, spawnOpen, stepAssault, throneBroken, throneOpen, zoneName, zoneOpen, type AssaultState, type ZoneState,
@@ -247,13 +248,14 @@ const run = (s: AssaultState, secs: number, c: (z: ZoneState) => { att: number; 
     if (d.horde + d.elite >= 20) assert.ok(d.elite >= 1, `line ${l} has a bender`)
     assert.ok(d.elite <= Math.ceil((d.horde + d.elite) * 0.05), `line ${l}: benders are few`)
   }
-  // the two awake lines at most fit a phone's horde
+  // the two awake lines fit three quarters of a phone's horde (the rest for bodies and refills)
   let most = 0
   for (let l = 1; l < s.lastLine; l++) {
     const posts = (n: number) => featuresOf(fortressFeatures(rdef), 'spawn').filter((f) => f.side === 'garrison' && f.line === n).length
     most = Math.max(most, posts(l) * postDefenders(s, l).horde + posts(l + 1) * postDefenders(s, l + 1).horde)
   }
-  assert.ok(most <= 220, `two awake lines hold ${most} horde soldiers, a phone holds 220`)
+  assert.ok(most <= HORDE.cap.phone * 0.75, `two awake lines hold ${most} horde soldiers, a phone holds ${HORDE.cap.phone}`)
+  assert.ok(most >= HORDE.cap.phone * 0.5, `two awake lines hold ${most}: room for more`)
 }
 
 console.log('assault tests passed')

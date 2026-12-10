@@ -2512,7 +2512,7 @@ export class Game {
     let made = 0
     for (let j = 0; j < count; j++) {
       const p = resolveCircle(spots[j].x, spots[j].z, 0.45, this.nearCircles(spots[j].x, spots[j].z))
-      const i = spawnHorde(h, j < sword ? 'sword' : 'bow', post.line & 7, p.x, p.z, yaw)
+      const i = spawnHorde(h, j < sword ? 'sword' : 'bow', post.line, p.x, p.z, yaw)
       if (i < 0) break
       this.hordePost[i] = k
       made++
@@ -2719,13 +2719,13 @@ export class Game {
           }
           if (best < 0) continue
           const to = this.garrison[best]
-          orderLine(h, g.line & 7, 'fall', to.x, to.z + 6)
+          orderLine(h, g.line, 'fall', to.x, to.z + 6)
           for (let i = 0; i < h.n; i++) {
             if (h.state[i] >= H_DEAD || this.hordePost[i] !== k) continue
-            h.line[i] = to.line & 7
+            h.line[i] = to.line
             this.hordePost[i] = best
           }
-          h.order[g.line & 7] = 'hold'
+          h.order[g.line] = 'hold'
         }
         for (let k = 0; k < this.garrison.length; k++) {
           const g = this.garrison[k]

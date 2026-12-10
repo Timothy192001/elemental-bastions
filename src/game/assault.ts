@@ -40,9 +40,11 @@ export const ASSAULT = {
   /**
    * The horde (10.7, horde.ts): each garrison post holds `per` x its line's garrison number in ashigaru, of whom
    * `HORDE.benders` (about 1 in 25) are elite Legion benders (Fighters) and the rest the horde; a post that has
-   * lost soldiers gets `batch` more every `every` s while no attacker is within `ASSAULT.garrison.quiet`.
+   * lost soldiers gets `batch` more every `every` s while no attacker is within `ASSAULT.garrison.quiet`. `per` 8 keeps
+   * the two awake lines within three quarters of a phone's horde (`HORDE.cap.phone` 300; the rest is room for bodies
+   * still lying there and refills).
    */
-  horde: { per: 5, batch: 6, every: 6 },
+  horde: { per: 8, batch: 8, every: 6 },
 }
 
 /** A zone's name on its banner and in the calls. */
