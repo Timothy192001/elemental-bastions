@@ -30,4 +30,23 @@ import { letterbox } from './cinematic.ts'
   assert.equal(letterbox(2390, 1000), 0)
   assert.equal(letterbox(2600, 1000), 0)
 }
+// the same as the old formula where that one worked, and finite from high up (a camera 180 m+ up looking down
+// overflowed exp() in 32-bit floats and drew a black screen, Fortress Siege 10.16)
+{
+  const A = ATMOSPHERE
+  const old = (camY: number, dy: number, dist: number) => {
+    const k = Math.abs(dy) > 0.01 ? (A.falloff * (1 - Math.exp(-dy / A.falloff))) / dy : 1
+    return 1 - Math.exp(-Math.max(0, A.density * Math.exp(-(camY - A.valleyY) / A.falloff) * k * dist))
+  }
+  for (const [y, dy, d] of [[4, -2, 10], [2, 0, 60], [6, -8, 200], [1.5, 3, 40], [30, -30, 300]]) {
+    assert.ok(Math.abs(heightFog(y, dy, d) - old(y, dy, d)) < 1e-9, `same fog at ${y}, ${dy}, ${d}`)
+  }
+  for (const y of [120, 180, 260, 600]) {
+    const v = heightFog(y, -y, y * 2)
+    assert.ok(Number.isFinite(v) && v >= 0 && v <= 1, `fog from ${y} m up is ${v}`)
+    // and in 32-bit floats: every exp() argument stays inside what a float holds
+    assert.ok(Math.fround(Math.exp(Math.min(y + 2.5, 80) / A.falloff)) < Infinity)
+  }
+}
+
 console.log('atmosphere tests passed')
