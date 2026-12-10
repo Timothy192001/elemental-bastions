@@ -75,6 +75,7 @@ import { addHelpButton, showTutorial } from './tutorial.ts'
 import {
   disposeFigure,
   makeCrowd,
+  crowdFigureLive,
   makeFigure,
   poseFigure,
   preloadFigures,
@@ -1872,6 +1873,7 @@ export class Game {
       void this.crowd.prepare(faction).then((ok) => {
         if (ok || !fig.root.parent) return
         fig.crowd = false
+        crowdFigureLive(fig, true)
         void tryWearGlb(fig, faction)
       })
     }
@@ -2270,7 +2272,9 @@ export class Game {
         if (f.grd.holding) speed *= GUARD.blockMoveSlow
         // through a city's gate, never into its wall (MASTER_PLAN 8.2)
         const way = routeTo(f.x, f.z, dest.x, dest.z, this.citySpots)
-        const vel = desiredVelocity(f.x, f.z, way.x, way.z, speed, f.radius, this.nearCircles(f.x, f.z))
+        // one collider lookup for steering and sliding: the bot does not move in between (shared list, nothing else reads it here)
+        const nearWalls = this.nearCircles(f.x, f.z)
+        const vel = desiredVelocity(f.x, f.z, way.x, way.z, speed, f.radius, nearWalls)
         // Bots move with the same movement rules as the player (move.ts): acceleration, rolls, jumps, flight.
         const it = this.botIntent
         it.wantX = vel.vx
@@ -2293,7 +2297,7 @@ export class Game {
           vx += -vel.vz * side * 0.85
           vz += vel.vx * side * 0.85
         }
-        const slid = slideVelocity(f.x, f.z, vx + f.kx, vz + f.kz, f.radius, this.nearCircles(f.x, f.z))
+        const slid = slideVelocity(f.x, f.z, vx + f.kx, vz + f.kz, f.radius, nearWalls)
         f.x += slid.vx * dt
         f.z += slid.vz * dt
         const aim = point ?? dest
@@ -4078,6 +4082,7 @@ export class Game {
     restartCaptain(cap)
     cap.material.emissiveIntensity = 0
     f.figure.twist.add(cap.root)
+    crowdFigureLive(f.figure, true)
     f.figure.anim = cap
     f.figure.bodyMat = cap.material
     this.capFresh.add(f)
@@ -4090,6 +4095,7 @@ export class Game {
     const cap = fig.anim
     if (!cap || !fig.crowd) return
     cap.root.removeFromParent()
+    crowdFigureLive(fig, false)
     fig.anim = null
     fig.bodyMat = fig.owned[0] as THREE.MeshStandardMaterial
     const free = this.capFree.get(cap.id) ?? []
@@ -5551,7 +5557,26 @@ export class Game {
     }
   }
 
+  // what the collider list was last built from (MASTER_PLAN speed pass): rebuilding ~1000 circles and their
+  // grid every tick cost ~4% of the game logic, and they only change when a structure falls, a gate opens or
+  // shuts, or the map changes
+  private circlesFrom: readonly Circle[] | null = null
+  private circlesKey = NaN
+
+  private circlesSignature(): number {
+    let h = this.world.colliders.length * 7 + this.structures.length
+    for (const s of this.structures) {
+      const shut = s.kind === 'gate' && s.open < 0.6 ? 2 : 0
+      h = (h * 31 + (s.alive ? 1 : 0) + shut + s.x * 0.37 + s.z * 0.73 + s.radius * 3.1) % 1e9
+    }
+    return h
+  }
+
   private fillCircles(): Circle[] {
+    const key = this.circlesSignature()
+    if (this.circlesFrom === this.world.colliders && key === this.circlesKey) return this.circles
+    this.circlesFrom = this.world.colliders
+    this.circlesKey = key
     this.circles.length = 0
     for (const c of this.world.colliders) this.circles.push(c)
     for (const s of this.structures) {
@@ -7829,6 +7854,29 @@ export class Game {
         drawInfo() {
           const r = self.renderer.info.render
           return { calls: r.calls, triangles: r.triangles, programs: self.renderer.info.programs?.length ?? 0, geometries: self.renderer.info.memory.geometries }
+        },
+        /** Speed work: a fingerprint of the battle (fighters, their summed positions and health) to show a change kept the game the same. */
+        battlePrint() {
+          let x = 0, z = 0, hp = 0, n = 0
+          for (const f of self.fighters) if (f.alive) { n++; x += f.x; z += f.z; hp += f.hp }
+          return { n, x: +x.toFixed(3), z: +z.toFixed(3), hp: +hp.toFixed(1), t: +self.matchTime.toFixed(2) }
+        },
+        /** Speed work: objects in the scene (all, inside hidden groups, with their matrix rebuilt each frame), by top-level child name. */
+        sceneInfo() {
+          let all = 0, hidden = 0, updated = 0
+          const tops: Record<string, number> = {}
+          const walk = (o: THREE.Object3D, off: boolean, top: string, live: boolean) => {
+            all++
+            if (off) hidden++
+            if (live) {
+              updated++
+              tops[top] = (tops[top] ?? 0) + 1
+            }
+            for (const c of o.children) walk(c, off || !c.visible, top, live && c.matrixWorldAutoUpdate)
+          }
+          for (const c of self.scene.children) walk(c, !c.visible, c.name || c.type, c.matrixWorldAutoUpdate)
+          // updated: objects three.js visits in its per-frame matrix update; tops: those, by top-level child
+          return { all, hidden, updated, tops: Object.entries(tops).sort((a, b) => b[1] - a[1]).slice(0, 15) }
         },
         /** Test hook: show every captain at one level of detail (null = by distance again). */
         forceLod(level: number | null) {

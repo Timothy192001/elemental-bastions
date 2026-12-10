@@ -213,11 +213,15 @@ export class TechniqueRunner {
 
   /** A foe whose body (radius, about 0 to 2 m above its feet) the shot's step a→b at height y touches. */
   private touched(c: TechUnit, ax: number, az: number, bx: number, bz: number, y: number, r: number, skip?: Set<number>): TechUnit | null {
+    // the cheap flat test first: with 100 a side most units are nowhere near the shot, and the ground
+    // height under each one is the costly part (same hits, same order as before)
     for (const o of this.host.units()) {
-      if (!o.alive || !this.host.foe(o.faction, c.faction) || skip?.has(o.id)) continue
+      if (!o.alive || skip?.has(o.id)) continue
+      if (!sweptHit(ax, az, bx, bz, o.x, o.z, r + o.radius)) continue
+      if (!this.host.foe(o.faction, c.faction)) continue
       const feet = heightAt(o.x, o.z) + o.mv.y
       if (y < feet - r - 0.2 || y > feet + 2.1 + r) continue
-      if (sweptHit(ax, az, bx, bz, o.x, o.z, r + o.radius)) return o
+      return o
     }
     return null
   }
