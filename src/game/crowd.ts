@@ -12,7 +12,7 @@
 // Per soldier (instance) the game sends a matrix and two small attributes: the two frames and blend,
 // and the armour glow (a hit's pale flash, a burn, frost), added to the material's emissive light.
 
-import { LEGION_FRAG } from './legion-look.ts'
+import { LEGION_FRAG, LEGION_SURF } from './legion-look.ts'
 import * as THREE from 'three'
 import type { ElementId } from './elements.ts'
 import { ORDER } from './elements.ts'
@@ -580,6 +580,7 @@ function crowdMaterial(src: THREE.MeshStandardMaterial): THREE.MeshStandardMater
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vEbGlow;\nvarying float ebLeg;')
       .replace('#include <map_fragment>', '#include <map_fragment>\n' + LEGION_FRAG)
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + LEGION_SURF)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vEbGlow;')
   }
   mat.customProgramCacheKey = () => key + '|crowd'

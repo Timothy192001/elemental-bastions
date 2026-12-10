@@ -20,8 +20,8 @@ import { H_DEAD, H_FREE, HORDE, hordePose, type Horde } from './horde.ts'
 export const HORDE_LOOK = {
   /** the baked captains the horde wears (two, so near soldiers fill two crowd bands, not one) */
   els: ['earth', 'water'] as readonly ElementId[],
-  /** the Legion tint: full iron and bone */
-  tint: 1,
+  /** the Legion tint (legion-look.ts): 2 = black lacquer armour (Tim: "black samurai armor"; 1 would be iron and bone) */
+  tint: 2,
   /** lacquer, steel, bone, wood (sRGB hex) */
   colours: { lacquer: 0x1d1b22, rim: 0x6b2a22, steel: 0xc9ced6, wrap: 0x221a18, tsuba: 0x8a7444, bow: 0x2a1a12, band: 0xd8d0bc, string: 0xe8e0cc, shaft: 0x8a6a44, fletch: 0xd8d0bc },
 } as const
