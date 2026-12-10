@@ -27,7 +27,7 @@ import { AirVisuals, airShotLook } from './air-visuals.ts'
 import { HurtOverlay } from './hurt-overlay.ts'
 import { arcAngle, hitWeight, hurtTier, staggerTime, staggers } from './hurt.ts'
 import { BOT_TECH, TECH, botTechWait, botTechnique, techFor, type TechId } from './techniques.ts'
-import { KIT, KIT_BUTTON, affordLevel, canPound, chargeCost, chargeLevel, kitCost, nextKit, wallLeft, type KitButton, type KitSlot } from './kit.ts'
+import { BOT_KIT, KIT, KIT_BUTTON, affordLevel, botKit, botKitWait, canPound, chargeCost, chargeLevel, kitCost, nextKit, wallLeft, type BotKitMove, type KitButton, type KitSlot } from './kit.ts'
 import { KitRunner, type KitHost } from './kit-run.ts'
 import { TechniqueRunner, type TechUnit } from './techniques-run.ts'
 import { REACT, downTilt, downTime, finishBlend, flinch, finishScale, hitSide, knocksDown, type HitSide } from './react.ts'
@@ -281,6 +281,8 @@ interface Fighter {
   bendCd: number
   /** a bot's seconds until its next element technique (MASTER_PLAN 8.5) */
   techCd: number
+  /** seconds until a bot may use its next skill move (8.9: wall, control, utility) */
+  kitCd: number
   slam: BendMove | null
   bendThinkT: number
   // One-tick karate kata for the animator ('' = none) and seconds until its bend fires.
@@ -484,6 +486,13 @@ const SLASH_LOOK: Record<ComboHit['kind'], { tilt: number; roll: number; flip: n
   sweep: { tilt: 1.45, roll: 0, flip: 1, y: 0.45 },
 }
 
+/** The karate clip a skill move (8.9) plays, or null to keep running / standing (Jet Dash, Scooter). */
+function kitClip(move: 'wall' | 'control' | 'utility', el: ElementId): string | null {
+  if (move === 'wall') return TECH.clip.geyser
+  if (move === 'control') return el === 'fire' ? TECH.clip.cannon : el === 'water' ? TECH.clip.daggers : el === 'earth' ? TECH.clip.quake : TECH.clip.geyser
+  return el === 'earth' || el === 'water' ? TECH.clip.geyser : null
+}
+
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id)
   if (!node) throw new Error(`Missing #${id}`)
@@ -526,6 +535,8 @@ export class Game {
   private techBusy = 0
   /** techniques bots have used this match (test hook) */
   private botTechs = 0
+  /** skill moves (8.9) used by bots this match, for the test hook */
+  private botKits = 0
   private energy: number = SIGNATURE.energy.max
   private energyIdle = 99
   private flameOn = false
@@ -1422,6 +1433,7 @@ export class Game {
     this.pounding = false
     this.techBusy = 0
     this.botTechs = 0
+    this.botKits = 0
     this.fissures = []
     this.whipRun = null
     this.flameOn = false
@@ -1867,6 +1879,7 @@ export class Game {
       strike: makeStrikeButton(),
       bendCd: 0,
       techCd: BOT_TECH.first[0] + Math.random() * (BOT_TECH.first[1] - BOT_TECH.first[0]),
+      kitCd: BOT_KIT.first[0] + Math.random() * (BOT_KIT.first[1] - BOT_KIT.first[0]),
       slam: null,
       bendThinkT: Math.random() * 0.6,
       cast: '',
@@ -2166,6 +2179,7 @@ export class Game {
       f.stunT = Math.max(0, f.stunT - dt)
       f.bendCd = Math.max(0, f.bendCd - dt)
       f.techCd = Math.max(0, f.techCd - dt)
+      f.kitCd = Math.max(0, f.kitCd - dt)
       if (f.cooldown > 0) f.cooldown -= dt
       if (f.burnT > 0) {
         f.burnAcc += dt
@@ -2179,7 +2193,7 @@ export class Game {
       this.applyHazard(f, dt)
       if (!f.alive) continue
 
-      let speed = f.speed * (f.role === 'player' ? this.kit.speedK(f.id) : 1)
+      let speed = f.speed * this.kit.speedK(f.id)
       if (f.slowT > 0) speed *= 0.58
       if (f.role === 'player') {
         if (comboActive(f.combo)) speed *= COMBOS[f.bendEl][f.combo.step].move
@@ -3755,6 +3769,11 @@ export class Game {
       }
     }
     if (!target) return
+    // a skill move (8.9): heal or armour up when hurt, a wall when pressed close, the control move in its band
+    if (f.kitCd <= 0 && this.kit.live() < BOT_KIT.live) {
+      const move = botKit(f.bendEl, best, f.hp / f.maxHp, Math.random())
+      if (move && this.botKit(f, target, move)) return
+    }
     // an element technique when one is ready and suits the distance (MASTER_PLAN 8.5)
     if (f.techCd <= 0 && this.tech.live() < BOT_TECH.live) {
       const id = botTechnique(f.faction, best, Math.random())
@@ -3769,6 +3788,30 @@ export class Game {
     const dir = f.faction === 'earth' && choice.dir === 'back' ? 'neutral' : choice.dir
     f.yaw = Math.atan2(target.x - f.x, target.z - f.z)
     this.castBend(f, dir, choice.power)
+  }
+
+  /** A bot's skill move (8.9): faces its target and goes through the kit like the player's. False if it had no target. */
+  private botKit(f: Fighter, target: Fighter, move: BotKitMove): boolean {
+    const el = f.bendEl
+    f.yaw = Math.atan2(target.x - f.x, target.z - f.z)
+    if (move === 'wall') this.kit.wall(f, el, f.yaw)
+    else if (move === 'control') {
+      if (!this.kit.control(f, el, f.yaw, true)) {
+        f.kitCd = 1
+        return false
+      }
+    } else this.kit.utility(f, el, f.yaw)
+    const clip = kitClip(move, el)
+    if (clip) {
+      f.cast = clip
+      f.castLead = move === 'control' && el === 'fire' ? TECH.lead.cannon : 0.1
+    }
+    f.castFaceT = move === 'control' && el === 'fire' ? KIT.lightning.windup + 0.2 : 0.5
+    f.bendCd = Math.max(f.bendCd, KIT.busy[move])
+    const pace = this.skill.bendThink / SKILL.samurai.bendThink
+    f.kitCd = botKitWait(!!f.figure.anim, pace, Math.random())
+    this.botKits++
+    return true
   }
 
   /** A bot's element technique: faces its target, plays the karate clip, and the runner times the move. */
@@ -5216,7 +5259,7 @@ export class Game {
       return
     }
     // a Bending Wall (8.9) stops most of a blow from the side it covers
-    if (src && victim.role === 'player') {
+    if (src) {
       const w = this.kit.wallOf(victim, src.x, src.z)
       if (w) {
         strike = { ...strike, damage: strike.damage * wallLeft(w), knock: strike.knock * 0.15, burn: 0, burnDps: 0, slow: 0 }
@@ -6009,19 +6052,19 @@ export class Game {
       p.cast = KATA[el].neutral
     } else if (slot === 'wall') {
       this.kit.wall(p, el, yaw)
-      p.cast = TECH.clip.geyser
+      p.cast = kitClip('wall', el) ?? p.cast
     } else if (slot === 'control') {
       if (!this.kit.control(p, el, yaw)) {
         // nobody in front to freeze: no Energy spent
         this.audio.deny()
         return
       }
-      p.cast = el === 'fire' ? TECH.clip.cannon : el === 'water' ? TECH.clip.daggers : el === 'earth' ? TECH.clip.quake : TECH.clip.geyser
+      p.cast = kitClip('control', el) ?? p.cast
       p.castLead = el === 'fire' ? TECH.lead.cannon : 0.1
       p.castFaceT = el === 'fire' ? KIT.lightning.windup + 0.2 : 0.5
     } else {
       this.kit.utility(p, el, yaw)
-      if (el === 'earth' || el === 'water') p.cast = TECH.clip.geyser
+      p.cast = kitClip('utility', el) ?? p.cast
     }
     this.spendMove(cost)
     this.kitBusy = KIT.busy[slot]
@@ -6042,7 +6085,7 @@ export class Game {
         strike.slow = o.slow && v.faction !== 'water' ? Math.max(strike.slow, 2.3) * o.slow : 0
         this.hurtFighter(v, c, strike, o.from ?? null, !!o.unblockable)
         if (!v.alive) return
-        if (o.stun) v.stunT = Math.max(v.stunT, o.stun)
+        if (o.stun) v.stunT = Math.max(v.stunT, o.stun * this.kitStunK(v, c))
         if (o.launch) launchUp(v.mv, o.launch)
       },
       heal: (c, n) => {
@@ -6058,7 +6101,13 @@ export class Game {
       far: (x, z) => this.airFar(x, z),
       pressGrass: (x, z, k) => this.world.pressGrass(x, z, k),
       spike: (x, z, size) => this.sig.spike(x, z, size),
+      stunK: (v, c) => this.kitStunK(v as Fighter, c as Fighter),
     }
+  }
+
+  /** A bot's stun or freeze on the player is shorter (BOT_KIT.onPlayer); everything else in full. */
+  private kitStunK(v: Fighter, c: Fighter): number {
+    return v.role === 'player' && c.role !== 'player' ? BOT_KIT.onPlayer : 1
   }
 
   /** Double jump, then Punch: dive to the ground (8.9). The burst comes when you land (`stepPlayerMove`). */
@@ -7659,6 +7708,7 @@ export class Game {
           const p = self.player()
           return {
             attack: self.slot, skill: self.slotB, energy: self.energy, busy: self.kitBusy, charging: self.shotHold ? self.shotHold.t : null,
+            botKits: self.botKits,
             pounding: self.pounding, speedK: p ? self.kit.speedK(p.id) : 1, takenK: p ? self.kit.takenK(p.id) : 1,
             buttons: [el('btn-art').textContent, el('btn-art2').textContent], ...self.kit.info(),
             player: p ? { hp: p.hp, maxHp: p.maxHp, y: p.mv.y, grounded: p.mv.grounded, doubleJumped: p.mv.airJumpsUsed > 0, stunT: p.stunT, x: p.x, z: p.z, yaw: p.yaw } : null,

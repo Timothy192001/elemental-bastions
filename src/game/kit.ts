@@ -190,3 +190,51 @@ export function pickInCone(fx: number, fz: number, foes: readonly { dx: number; 
   }
   return best
 }
+
+// ---------------- bots (8.9 follow-up) ----------------
+
+/** The skill-button moves a bot can use. Bots keep their own bends and techniques for attacks. */
+export type BotKitMove = 'wall' | 'control' | 'utility'
+
+/** When bots reach for the skill button. Tuning only: damage stays the kit's. */
+export const BOT_KIT = {
+  /** distance band (m) for each element's control move: Lightning far, Updraft close */
+  control: { fire: [9, 26], water: [3, 12], earth: [4, 14], air: [1, 7] } as Record<ElementId, readonly [number, number]>,
+  /** a wall when a foe is this close and the bot's health share is under `wallHp` */
+  wallNear: 10,
+  wallHp: 0.75,
+  /** Healing Water under this health share */
+  heal: 0.5,
+  /** Stone Armour when a foe is this close and health is under this share */
+  armourNear: 8,
+  armourHp: 0.85,
+  /** Jet Dash / Air Scooter to close in on a foe this far away */
+  chase: [12, 26] as readonly [number, number],
+  /** seconds between skill moves (before the enemy skill's pace), captains / soldiers */
+  every: { captain: 8, soldier: 18 },
+  first: [4, 12] as readonly [number, number],
+  /** a bot's stun or freeze on the player lasts this share (Ice Prison 1.8 s → 1.1 s) */
+  onPlayer: 0.6,
+  /** most bot walls, prisons and buffs at once across the field */
+  live: 8,
+} as const
+
+/**
+ * The skill move a bot uses, or null: heal when low (water), armour up with a foe close (earth), a wall when
+ * hurt with a foe close (most of the time), the control move when the foe sits in its band, else Jet Dash /
+ * Scooter to close a long gap (half the time).
+ */
+export function botKit(el: ElementId, dist: number, hpShare: number, roll: number): BotKitMove | null {
+  if (el === 'water' && hpShare < BOT_KIT.heal) return 'utility'
+  if (el === 'earth' && dist < BOT_KIT.armourNear && hpShare < BOT_KIT.armourHp) return 'utility'
+  if (dist < BOT_KIT.wallNear && hpShare < BOT_KIT.wallHp && roll < 0.6) return 'wall'
+  const [lo, hi] = BOT_KIT.control[el]
+  if (dist >= lo && dist <= hi) return 'control'
+  if ((el === 'fire' || el === 'air') && dist >= BOT_KIT.chase[0] && dist <= BOT_KIT.chase[1] && roll < 0.5) return 'utility'
+  return null
+}
+
+/** A bot's next wait between skill moves: `pace` scales it (1 at Samurai), ±25%. */
+export function botKitWait(captain: boolean, pace: number, roll: number): number {
+  return (captain ? BOT_KIT.every.captain : BOT_KIT.every.soldier) * pace * (0.75 + roll * 0.5)
+}
