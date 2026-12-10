@@ -684,6 +684,17 @@ export class AudioBus {
     this.play(undefined, 'ui', () => this.tone(560, 0.06, 'sine', 0.025, 80))
   }
 
+  /** The announcer's gong (Last Stand, 9.7): a low struck bronze, inharmonic partials ringing out slowly. */
+  gong(): void {
+    this.play(undefined, 'ui', () => {
+      this.tone(98, 2.4, 'sine', 0.07, -6)
+      this.tone(98 * 2.41, 1.8, 'sine', 0.035, -10)
+      this.tone(98 * 3.9, 1.2, 'sine', 0.02, -14)
+      this.tone(98 * 5.43, 0.8, 'triangle', 0.01)
+      this.burst(0.08, 0.05, 900, { type: 'bandpass' })
+    })
+  }
+
   victory(): void {
     this.play(undefined, 'ui', () => {
       this.tone(392, 0.16, 'triangle', 0.04)

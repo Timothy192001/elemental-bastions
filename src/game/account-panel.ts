@@ -47,7 +47,7 @@ function saveAccount(a: Account): void {
 }
 
 /** Add a finished match to the account. */
-export function recordMatch(r: MatchResult): { account: Account; gained: number; levelUp: boolean } {
+export function recordMatch(r: MatchResult): ReturnType<typeof afterMatch> {
   const out = afterMatch(getAccount(), r)
   saveAccount(out.account)
   return out
