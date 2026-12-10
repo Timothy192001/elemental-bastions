@@ -71,10 +71,13 @@ THREE.ShaderChunk.fog_fragment = /* glsl */ `
     // height fog: fog density falls off with height, summed along the view ray (exact for this shape)
     float fogY0 = cameraPosition.y - ${f(A.valleyY)};
     float fogDy = fogRel.y;
-    float fogK = abs( fogDy ) > 0.01
-      ? ${f(A.falloff)} * ( 1.0 - exp( - fogDy / ${f(A.falloff)} ) ) / fogDy
-      : 1.0;
-    float fogAmt = ${f(A.density)} * exp( - fogY0 / ${f(A.falloff)} ) * fogK * fogDist;
+    // written as the difference of the fog at the camera's and the point's heights, so nothing overflows
+    // (exp(-y0) * (1 - exp(-dy)) made 0 * inf = NaN, a black screen, from a camera ~180 m up looking down)
+    float fogE0 = exp( - min( fogY0, 80.0 ) / ${f(A.falloff)} );
+    float fogE1 = exp( - clamp( fogY0 + fogDy, -40.0, 80.0 ) / ${f(A.falloff)} );
+    float fogAmt = ${f(A.density)} * fogDist * ( abs( fogDy ) > 0.01
+      ? ${f(A.falloff)} * ( fogE0 - fogE1 ) / fogDy
+      : fogE0 );
     float fogLow = 1.0 - exp( - max( 0.0, fogAmt ) );
     vec3 mistCol = mix( fogColor, vec3( 1.0 ), ${f(A.mistWhite)} );
     // both together: first the valley mist, then the distance haze over it
@@ -86,8 +89,10 @@ THREE.ShaderChunk.fog_fragment = /* glsl */ `
 
 /** Fog amount (0..1) of the height fog along a view ray, the same sum as the shader (for tests and tools). */
 export function heightFog(camY: number, dy: number, dist: number): number {
-  const k = Math.abs(dy) > 0.01 ? (A.falloff * (1 - Math.exp(-dy / A.falloff))) / dy : 1
-  const amt = A.density * Math.exp(-(camY - A.valleyY) / A.falloff) * k * dist
+  const y0 = camY - A.valleyY
+  const e0 = Math.exp(-Math.min(y0, 80) / A.falloff)
+  const e1 = Math.exp(-Math.max(-40, Math.min(80, y0 + dy)) / A.falloff)
+  const amt = A.density * dist * (Math.abs(dy) > 0.01 ? (A.falloff * (e0 - e1)) / dy : e0)
   return 1 - Math.exp(-Math.max(0, amt))
 }
 
