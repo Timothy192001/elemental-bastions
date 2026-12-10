@@ -71,7 +71,8 @@ import { PostFX } from './post.ts'
 import { openProgress, recordEvent } from './progress.ts'
 import { sphereSeen } from './lod.ts'
 import { makeAccountCard, recordMatch } from './account-panel.ts'
-import { levelFor, standBestLine } from './account.ts'
+import { assaultBestLine, levelFor, standBestLine } from './account.ts'
+import { assaultMood, flyoverAt, flyoverDone, flyoverPath, flyoverTime, lineCall, lineKind, newAssaultCalls, throneCall, ticketCall, wantsFlyover, type AssaultCalls, type FlyKey } from './assault-calls.ts'
 import {
   addSettingsButton,
   getSettings,
@@ -454,6 +455,10 @@ interface HordeUnit {
   hordeI: number
 }
 const HORDE_ID = 1_000_000
+/** Fortress Siege flyover (10.12): scratch points, and seconds to ease down behind the player after the last key */
+const _flyPos = new THREE.Vector3()
+const _flyLook = new THREE.Vector3()
+const FLY_LAND = 1.6
 
 type Focus =
   | { kind: 'core'; faction: ElementId }
@@ -751,6 +756,12 @@ export class Game {
   private view: MatchView = freshView(MODES[DEFAULT_MODE], this.setup, 'earth')
   private matchTime = 0
   private introT = 0
+  /** Fortress Siege's intro flyover (10.12): the path and its length, or null for the usual circle */
+  private fly: { path: FlyKey[]; time: number } | null = null
+  /** maps whose flyover has played since the page opened (Play again goes straight in) */
+  private flown = new Set<string>()
+  /** Fortress Siege's announcer calls made this match (10.12) */
+  private aCalls: AssaultCalls = newAssaultCalls()
   private endTimer = 0
   private endKind: 'win' | 'lose' = 'lose'
   private stats = { time: 0, kills: 0, cores: 0, deaths: 0, damage: 0, posts: 0 }
@@ -1491,6 +1502,10 @@ export class Game {
       return
     }
     this.introT += dt
+    if (this.fly) {
+      this.flyIntro(player)
+      return
+    }
     const u = clamp(this.introT / STAT.intro, 0, 1)
     const a0 = -0.55
     const a1 = 1.15
@@ -1511,6 +1526,35 @@ export class Game {
       this.camPos.copy(this.camera.position)
       if (u >= 1) this.finishIntro(player)
     }
+  }
+
+  /**
+   * Fortress Siege (10.12): fly from the camp up the road to the keep (heights above the ground under each key),
+   * then ease down behind the player. A tap or the stick skips it (`wantsSkip`).
+   */
+  private flyIntro(player: Fighter): void {
+    const fly = this.fly as { path: FlyKey[]; time: number }
+    const t = Math.min(this.introT, fly.time)
+    const k = flyoverAt(fly.path, t, fly.time)
+    const gy = (x: number, z: number) => heightAt(x, z)
+    _flyPos.set(k.pos.x, k.pos.y + gy(k.pos.x, k.pos.z), k.pos.z)
+    _flyLook.set(k.look.x, k.look.y + gy(k.look.x, k.look.z), k.look.z)
+    if (!flyoverDone(this.introT, fly.time)) {
+      this.camera.position.copy(_flyPos)
+      this.camera.lookAt(_flyLook)
+      this.camPos.copy(this.camera.position)
+      return
+    }
+    // the last key, then down to the usual camera behind the player
+    const u = smoothstep(clamp((this.introT - fly.time) / FLY_LAND, 0, 1))
+    this.camYaw = player.yaw
+    this.fillCircles()
+    const dest = this.desiredCamera()
+    this.camera.position.lerpVectors(_flyPos, dest.pos, u)
+    _flyLook.lerp(this.lookTarget, u)
+    this.camera.lookAt(_flyLook)
+    this.camPos.copy(this.camera.position)
+    if (u >= 1) this.finishIntro(player)
   }
 
   /** The element (or Harmonist) and class note: the vitals line, and the phone's start card. */
@@ -1713,6 +1757,16 @@ export class Game {
     // a big map's ground (10.15): the fine levels round the player now, not a few frames into the match
     this.world.primeGround(player.x, player.z)
     this.phase = this.reduceMotion ? 'play' : 'intro'
+    // Fortress Siege (10.12): the flyover up the road once a page visit, in place of the circle
+    this.fly = null
+    this.aCalls = newAssaultCalls()
+    if (this.assault) {
+      const path = flyoverPath(this.fort)
+      if (wantsFlyover(this.reduceMotion, this.flown.has(currentMap().id), path)) {
+        this.fly = { path, time: flyoverTime(path) }
+        this.flown.add(currentMap().id)
+      }
+    }
     document.body.dataset.state = this.phase
     this.menu.hidden = true
     this.fieldnote.hidden = true
@@ -2619,14 +2673,21 @@ export class Game {
         this.hintT = 2.5
         this.audio.summon()
       } else if (e.type === 'line') {
-        const next = st.lines[st.line]
-        this.announce(`${st.lines[e.line].name} taken. +${e.bonus} tickets. On to ${next.name.replace(/^The /, 'the ')}.`)
+        // 10.12: the call names what fell and where to go next by what the lines hold
+        const next = st.line > e.line && st.line < st.lines.length ? st.lines[st.line] : null
+        this.announce(`${lineCall(st.lines[e.line], next)} +${e.bonus} tickets.`)
         this.music.stinger('wave')
       } else if (e.type === 'armoury') {
         this.announce(`The armoury is ours. +${e.bonus} tickets.`)
       }
     }
     if (!this.coreState[this.throneOwner].alive && throneBroken(st)) this.announce('The Hollow Throne is broken!')
+    // 10.12: the war band thinning, the Throne cracking (each once a match)
+    const tCall = ticketCall(this.aCalls, st.tickets / st.startTickets)
+    if (tCall) this.announce(tCall)
+    const throne = this.coreState[this.throneOwner]
+    const hCall = throne.alive && throneOpen(st) ? throneCall(this.aCalls, throne.hp / this.coreMax) : null
+    if (hCall) this.announce(hCall)
     // a line fell: its garrison falls back to the posts still held behind it
     if (st.line !== was) {
       const live = this.garrison.filter((g) => g.line >= st.line)
@@ -6719,8 +6780,16 @@ export class Game {
 
     // the player account (account.ts): experience and, in Last Stand, the hero's records (9.7)
     const hero = this.stand ? this.playerHero : undefined
-    const got = recordMatch({ won: win, kills: this.stats.kills, seconds, cores: this.stats.cores, posts: this.stats.posts, waves: this.stand?.cleared, hero })
-    const standLineBest = hero ? standBestLine(got.record, HEROES[hero].name, this.stand?.cleared ?? 0, this.stats.kills) : ''
+    const ast = this.assault
+    const band = ast ? getWarband().name : undefined
+    const got = recordMatch({ won: win, kills: this.stats.kills, seconds, cores: this.stats.cores, posts: this.stats.posts, waves: this.stand?.cleared, hero, lines: ast?.linesTaken, band })
+    const standLineBest = hero
+      ? standBestLine(got.record, HEROES[hero].name, this.stand?.cleared ?? 0, this.stats.kills)
+      : ast && band
+        ? assaultBestLine(got.fort, band, seconds, ast.linesTaken)
+        : ''
+    // 10.12 trophies: through the gate (the gatehouse's line taken) and the Throne broken
+    if (ast) recordEvent({ type: 'assault_end', element: this.element, won: win, gate: ast.lines.slice(0, ast.linesTaken).some((l) => lineKind(l.zones) === 'gate') })
     if (this.stand) recordEvent({ type: 'stand_end', element: this.element, won: win, waves: this.stand.cleared })
     if (this.callEl) this.callEl.hidden = true
     // a wave banner still up when the line broke must not sit over the end screen
@@ -9097,7 +9166,15 @@ export class Game {
     }
     const st = this.stand
     // Last Stand (9.7): quiet in the breaks, battle in the waves, heavy drums on warlord waves and the last one
-    const target = st
+    const ast = this.assault
+    const target = ast
+      ? assaultMood({
+          zones: ast.lines[Math.min(ast.line, ast.lines.length - 1)].zones,
+          fight: foesNear / SCORE.fullFoes,
+          threat: lowHp,
+          tickets: ast.tickets / ast.startTickets,
+        })
+      : st
       ? standMood({
           phase: st.phase,
           fight: Math.min(1, foesNear / SCORE.fullFoes),
