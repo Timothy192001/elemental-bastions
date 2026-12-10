@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
-import { fortLines, fortressFeatures, FORT } from './fortress.ts'
+import { featuresOf, fortLines, fortressFeatures, FORT } from './fortress.ts'
 import {
   ASSAULT, assaultDeath, assaultGoal, assaultLine, bandSpawn, captureRate, garrisonSpawns, linePips, lineZones, newAssault,
-  lineBonus, postAwake, postSize, spawnOpen, stepAssault, throneBroken, throneOpen, zoneName, zoneOpen, type AssaultState, type ZoneState,
+  lineBonus, postAwake, postDefenders, postSize, spawnOpen, stepAssault, throneBroken, throneOpen, zoneName, zoneOpen, type AssaultState, type ZoneState,
 } from './assault.ts'
 
 const fs = fortressFeatures({ seed: 11 })
@@ -235,6 +235,25 @@ const run = (s: AssaultState, secs: number, c: (z: ZoneState) => { att: number; 
   assert.equal(t.phase, 'play', 'the citadel alone would be out of time; the road is not')
   run(t, ASSAULT.road.timeLimit - ASSAULT.timeLimit, counts({}))
   assert.equal(t.phase, 'lost')
+}
+
+// ---- 10.7: each post holds the horde and a few elite benders ----
+{
+  const rdef = { seed: 11, road: true }
+  const s = newAssault(fortressFeatures(rdef), fortLines(rdef))
+  for (let l = 1; l <= s.lastLine; l++) {
+    const d = postDefenders(s, l)
+    assert.equal(d.horde + d.elite, postSize(s, l) * ASSAULT.horde.per, `line ${l} total`)
+    if (d.horde + d.elite >= 20) assert.ok(d.elite >= 1, `line ${l} has a bender`)
+    assert.ok(d.elite <= Math.ceil((d.horde + d.elite) * 0.05), `line ${l}: benders are few`)
+  }
+  // the two awake lines at most fit a phone's horde
+  let most = 0
+  for (let l = 1; l < s.lastLine; l++) {
+    const posts = (n: number) => featuresOf(fortressFeatures(rdef), 'spawn').filter((f) => f.side === 'garrison' && f.line === n).length
+    most = Math.max(most, posts(l) * postDefenders(s, l).horde + posts(l + 1) * postDefenders(s, l + 1).horde)
+  }
+  assert.ok(most <= 220, `two awake lines hold ${most} horde soldiers, a phone holds 220`)
 }
 
 console.log('assault tests passed')

@@ -3,6 +3,7 @@
 // and the match's status and objective line. No DOM, no Three, no I/O; game.ts counts who stands in each zone
 // and calls these. Tests in assault.test.ts.
 
+import { splitHorde } from './horde.ts'
 import { FORT_LINES, featuresOf, type FortFeature, type FortLine, type LineInfo } from './fortress.ts'
 import { ROAD_ZONE_NAMES } from './outposts.ts'
 
@@ -36,6 +37,12 @@ export const ASSAULT = {
    * `quiet` m of it (no soldiers appearing in the middle of a fight).
    */
   garrison: { every: 7, cap: { phone: 36, desktop: 60 }, aggro: 25, leash: 40, quiet: 30, ahead: 1 },
+  /**
+   * The horde (10.7, horde.ts): each garrison post holds `per` x its line's garrison number in ashigaru, of whom
+   * `HORDE.benders` (about 1 in 25) are elite Legion benders (Fighters) and the rest the horde; a post that has
+   * lost soldiers gets `batch` more every `every` s while no attacker is within `ASSAULT.garrison.quiet`.
+   */
+  horde: { per: 5, batch: 6, every: 6 },
 }
 
 /** A zone's name on its banner and in the calls. */
@@ -277,9 +284,19 @@ export function postAwake(s: AssaultState, line: FortLine): boolean {
   return line >= s.line && line <= s.line + ASSAULT.garrison.ahead
 }
 
-/** Stand-in Legion soldiers a garrison post on `line` holds (until 10.7's horde). */
+/** The line's garrison number for one post (the base of `postDefenders`). */
 export function postSize(s: AssaultState, line: FortLine): number {
   return s.lines[line]?.garrison ?? 0
+}
+
+/**
+ * Who holds a garrison post on `line` (10.7): `horde` ashigaru (swords and bows, horde.ts) and `elite` Legion
+ * benders, together `ASSAULT.horde.per` x the line's garrison number.
+ */
+export function postDefenders(s: AssaultState, line: FortLine): { horde: number; elite: number } {
+  const total = postSize(s, line) * ASSAULT.horde.per
+  const split = splitHorde(total)
+  return { horde: split.sword + split.bow, elite: split.benders }
 }
 
 /** The point the war band heads for: the nearest zone still to take on the line being fought for, or the Throne. */

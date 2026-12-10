@@ -119,6 +119,11 @@ import { makeMotion, type MotionPose } from './rig.ts'
 import { YAW_EASE, animInterval, easeYaw } from './smooth.ts'
 import { CAPTAIN_BUILDS, CROWD_LEVEL, harmonizeCaptain, loadCaptain, makeCaptainState, preloadCaptain, restartCaptain, type Captain } from './captain.ts'
 import { Crowd } from './crowd.ts'
+import {
+  HORDE, H_DEAD, H_HOLD, H_MARCH, clearHorde, countNear, eachNear, hitArc, hitArea, hordeCap, hurtHorde, nearestHorde, newHorde, orderLine,
+  rankSpots, spawnHorde, splitHorde, stepHorde, arrowsFlying, type Horde, type HordeFoe,
+} from './horde.ts'
+import { HordeVisuals } from './horde-visuals.ts'
 import { ARMY as CROWD_ARMY, armySpot, cellKey, cellsAround, crowdPose, pickFull, strideStep, thinkInterval, type CrowdLook } from './army.ts'
 import { CAMERA, cameraFloor, makeCamFeel, stepCamFeel } from './camera.ts'
 import { DEFAULT_TIME, SKIES, sunDirection, type TimeOfDay } from './sky.ts'
@@ -183,7 +188,7 @@ import { LEGION, hasWarlord, legionStats, pickLegion, slingSpot, bruteIgnores, w
 import { WarlordBar } from './warlord-bar.ts'
 import { legionCaptain } from './legion-look.ts'
 import {
-  ASSAULT, assaultDeath, assaultGoal, assaultLine, bandSpawn, garrisonSpawns, linePips, newAssault, postAwake, postSize, stepAssault, throneBroken,
+  ASSAULT, assaultDeath, assaultGoal, assaultLine, bandSpawn, garrisonSpawns, linePips, newAssault, postAwake, postDefenders, stepAssault, throneBroken,
   throneOpen, zoneName, zoneOpen, type AssaultState, type ZoneState,
 } from './assault.ts'
 import { fortLines, fortressFeatures, type FortFeature } from './fortress.ts'
@@ -433,6 +438,22 @@ interface Shot {
   /** landing ring index for a lob, -1 none */
   mark: number
 }
+
+/** A horde soldier as the move kit and techniques see it (10.7): it has `hordeI`, a Fighter never does. */
+interface HordeUnit {
+  id: number
+  faction: ElementId
+  x: number
+  z: number
+  yaw: number
+  radius: number
+  alive: boolean
+  hp: number
+  maxHp: number
+  mv: { y: number }
+  hordeI: number
+}
+const HORDE_ID = 1_000_000
 
 type Focus =
   | { kind: 'core'; faction: ElementId }
@@ -1871,7 +1892,21 @@ export class Game {
   private band: { squad: Squad; share: number; faction: ElementId; order: SquadOrder; members: Fighter[]; wait: number; champ: Fighter | null }[] = []
   private bandOf = new WeakMap<Fighter, number>()
   private bandLost = 0
-  private garrison: { id: string; line: number; x: number; z: number; members: Fighter[]; wait: number }[] = []
+  private garrison: { id: string; line: number; x: number; z: number; members: Fighter[]; wait: number; hordeWait: number }[] = []
+  /**
+   * The horde (10.7; horde.ts, horde-visuals.ts): hundreds of ashigaru that are not Fighters. `hordePost[i]` is the
+   * garrison post slot i belongs to; `hordeFoes` / `hordeFoeOf` are the war band and you as the horde sees you;
+   * `hordeUnits` are stand-ins (one per slot) so the move kit, techniques and the Storm can hit them like
+   * fighters (`unitsNow`).
+   */
+  private horde: Horde | null = null
+  private hordeVis: HordeVisuals | null = null
+  private hordePost = new Int16Array(0)
+  private hordeFoes: HordeFoe[] = []
+  private hordeFoeOf: Fighter[] = []
+  private hordeUnits: HordeUnit[] = []
+  private unitList: (Fighter | HordeUnit)[] = []
+  private hordeKills = 0
   private zoneViews: PostView[] = []
   private standCamps: ElementId[] = []
   private reviveP = new Map<Fighter, number>()
@@ -2318,8 +2353,21 @@ export class Game {
     this.garrison = []
     this.zoneViews = []
     this.view.assault = undefined
+    if (this.horde) clearHorde(this.horde)
+    this.horde = null
+    this.hordeVis?.clear()
+    this.hordeKills = 0
     const def = currentMap().fortress
     if (this.mode.id !== 'assault' || !def) return
+    // the horde (10.7): one flat set of slots for the whole match, drawn by the crowd
+    const slots = hordeCap(this.coarse())
+    this.horde = newHorde(slots, normalizeDifficulty(this.setup.difficulty), 7)
+    this.hordePost = new Int16Array(slots).fill(-1)
+    this.hordeUnits = Array.from({ length: slots }, (_, i) => ({
+      id: HORDE_ID + i, faction: this.throneOwner, x: 0, z: 0, yaw: 0, radius: 0.45, alive: false, hp: 0, maxHp: 1, mv: { y: 0 }, hordeI: i,
+    }))
+    if (!this.hordeVis) this.hordeVis = new HordeVisuals(this.scene, this.crowd)
+    void this.hordeVis.prepare()
     this.fort = fortressFeatures(def)
     const st = (this.assault = newAssault(this.fort, fortLines(def)))
     // nobody runs out of troops: the war band's tickets and the lines decide it
@@ -2359,11 +2407,10 @@ export class Game {
     })
     const st = this.assault as AssaultState
     for (const g of garrisonSpawns(st, this.fort)) {
-      const post = { id: g.id, line: g.line, x: g.x, z: g.z, members: [] as Fighter[], wait: 0 }
+      const post = { id: g.id, line: g.line, x: g.x, z: g.z, members: [] as Fighter[], wait: 0, hordeWait: 0 }
       this.garrison.push(post)
       // posts further up the road sleep until the war band nears their line (10.17)
-      if (!postAwake(st, g.line)) continue
-      for (let i = 0; i < postSize(st, g.line); i++) this.spawnGarrison(post)
+      if (postAwake(st, g.line)) this.wakePost(this.garrison.length - 1)
     }
   }
 
@@ -2388,7 +2435,149 @@ export class Game {
     this.bandOf.set(f, k)
   }
 
-  /** One Legion soldier of the garrison at its post (the stand-in garrison until 10.7). */
+  /** A post wakes (10.7): its horde in ranks facing down the road, and its few elite benders. */
+  private wakePost(k: number): void {
+    const st = this.assault as AssaultState
+    const post = this.garrison[k]
+    const want = postDefenders(st, post.line)
+    this.spawnHordeAt(k, want.horde)
+    for (let i = post.members.filter((f) => f.alive).length; i < want.elite; i++) this.spawnGarrison(post)
+  }
+
+  /** `n` horde soldiers for post `k` (swords in the front ranks, bows behind), placed clear of walls. */
+  private spawnHordeAt(k: number, n: number): number {
+    const h = this.horde
+    if (!h || n <= 0) return 0
+    const post = this.garrison[k]
+    const split = splitHorde(n)
+    const sword = split.sword + split.benders
+    const count = sword + split.bow
+    // the attackers come up from the south (lower z): face them
+    const yaw = Math.PI
+    const spots = rankSpots(post.x, post.z + 3, yaw, count, 8, 1.8)
+    let made = 0
+    for (let j = 0; j < count; j++) {
+      const p = resolveCircle(spots[j].x, spots[j].z, 0.45, this.nearCircles(spots[j].x, spots[j].z))
+      const i = spawnHorde(h, j < sword ? 'sword' : 'bow', post.line & 7, p.x, p.z, yaw)
+      if (i < 0) break
+      this.hordePost[i] = k
+      made++
+    }
+    return made
+  }
+
+  /** Horde soldiers alive at post `k`. */
+  private hordeAt(k: number): number {
+    const h = this.horde
+    if (!h) return 0
+    let n = 0
+    for (let i = 0; i < h.n; i++) if (h.state[i] < H_DEAD && this.hordePost[i] === k) n++
+    return n
+  }
+
+  /** Is this fighter on the war band's side (you or your squads), the side the horde fights? */
+  private onBandSide(f: Fighter | null): f is Fighter {
+    return !!f && !this.foe(f.faction, this.element)
+  }
+
+  /** Horde soldiers killed by `by` (10.7): your kills count like any other, and fill the Harmonist's meter. */
+  private hordeFell(by: Fighter | null, n: number): void {
+    if (n <= 0) return
+    this.hordeKills += n
+    if (by?.role === 'player') {
+      this.stats.kills += n
+      for (let k = 0; k < n; k++) {
+        recordEvent({ type: 'kill', element: this.element })
+        if (this.harmonist && !this.storm.active) this.gainStorm('kill')
+      }
+    } else if (by?.hero === 'harmonist') for (let k = 0; k < n; k++) this.gainStorm('kill', by)
+  }
+
+  /** A blast from `by` at (x, z): every horde soldier within `r` (Arts, slams, blasts). */
+  private hordeArea(by: Fighter | null, x: number, z: number, r: number, damage: number, knock = 8): number {
+    if (!this.horde || !this.onBandSide(by)) return 0
+    const res = hitArea(this.horde, x, z, r, damage, knock)
+    this.hordeFell(by, res.kills)
+    return res.hits
+  }
+
+  /** A war band bot with a horde soldier in reach turns and swings at it (10.7; connectSwing does the rest). */
+  private bandHordeSwing(f: Fighter): void {
+    const h = this.horde
+    if (!h || f.role === 'player' || f.swing >= 0 || f.cooldown > 0 || !this.onBandSide(f)) return
+    const i = nearestHorde(h, f.x, f.z, f.reach + 0.6)
+    if (i < 0) return
+    f.yaw = Math.atan2(h.x[i] - f.x, h.z[i] - f.z)
+    this.trySwing(f, true)
+  }
+
+  /** The horde's turn each tick (10.7): it fights the war band and you; its blows land through `hurtFighter`. */
+  private stepHordeTick(dt: number): void {
+    const h = this.horde
+    if (!h) return
+    // who the horde fights, as it sees them (objects reused)
+    let n = 0
+    for (const f of this.fighters) {
+      if (!f.alive || !this.onBandSide(f)) continue
+      const o = this.hordeFoes[n] ?? (this.hordeFoes[n] = { x: 0, z: 0, y: 0, alive: true })
+      o.x = f.x
+      o.z = f.z
+      o.y = heightAt(f.x, f.z) + f.mv.y
+      o.alive = f.mv.y < 3
+      o.vx = f.mv.vx
+      o.vz = f.mv.vz
+      o.r = f.radius
+      this.hordeFoeOf[n] = f
+      n++
+    }
+    this.hordeFoes.length = n
+    this.hordeFoeOf.length = n
+    stepHorde(h, dt, this.hordeFoes, {
+      ground: heightAt,
+      collide: (p, r) => {
+        const q = resolveCircle(p.x, p.z, r, this.nearCircles(p.x, p.z))
+        p.x = q.x
+        p.z = q.z
+      },
+    })
+    for (let k = 0; k < h.hitCount; k++) {
+      const e = h.hits[k]
+      const v = this.hordeFoeOf[e.foe]
+      if (!v?.alive) continue
+      const strike = { damage: e.damage, burn: 0, burnDps: 0, slow: 0, knock: e.kind === 'slash' ? 5 : 1.5 }
+      const parries = v.parries
+      this.hurtFighter(v, null, strike, { x: e.x, z: e.z })
+      // a parried sword staggers the soldier who swung it
+      if (e.kind === 'slash' && v.parries !== parries && e.by >= 0) h.stagger[e.by] = 0.9
+    }
+    // soldiers who fell back from a lost line settle at their new post
+    for (let i = 0; i < h.n; i++) {
+      if (h.state[i] !== H_MARCH || h.order[h.line[i]] !== 'hold') continue
+      if (Math.hypot(h.x[i] - h.postX[i], h.z[i] - h.postZ[i]) < 1.5) h.state[i] = H_HOLD
+    }
+    // the stand-ins the move kit and techniques see
+    this.unitList.length = 0
+    for (const f of this.fighters) this.unitList.push(f)
+    for (let i = 0; i < h.n; i++) {
+      const u = this.hordeUnits[i]
+      u.alive = h.state[i] < H_DEAD
+      if (!u.alive) continue
+      u.faction = this.throneOwner
+      u.x = h.x[i]
+      u.z = h.z[i]
+      u.yaw = h.yaw[i]
+      u.hp = h.hp[i]
+      u.maxHp = HORDE.stats[h.kind[i] === 1 ? 'bow' : 'sword'].hp
+      this.unitList.push(u)
+    }
+  }
+
+  /** Everyone a move can hit: the fighters, and in Fortress Siege the horde's stand-ins. */
+  private unitsNow(): readonly (Fighter | HordeUnit)[] {
+    return this.horde ? this.unitList : this.fighters
+  }
+
+  /** One Legion soldier of the garrison at its post: the elite benders among the horde (10.7). */
   private spawnGarrison(post: { x: number; z: number; members: Fighter[] }): void {
     const foes = ORDER.filter((o) => this.foe(o, this.element))
     const faction = foes[post.members.length % foes.length] ?? this.throneOwner
@@ -2415,6 +2604,7 @@ export class Game {
       if (this.foe(f.faction, this.element)) def++
       else att++
     }
+    if (this.horde) def += countNear(this.horde, z.x, z.z, z.r)
     return { att, def }
   }
 
@@ -2422,6 +2612,7 @@ export class Game {
   private stepAssaultMode(dt: number): void {
     const st = this.assault as AssaultState
     const was = st.line
+    this.stepHordeTick(dt)
     for (const e of stepAssault(st, dt, (z) => this.zoneCount(z))) {
       if (e.type === 'zone' && e.id !== 'armoury') {
         this.hint(`We hold ${zoneName(e.id)}.`)
@@ -2453,6 +2644,33 @@ export class Game {
         }
         g.members = []
       }
+      // the horde of the lost posts runs back to the nearest post still held, and the next line wakes
+      const h = this.horde
+      if (h) {
+        for (let k = 0; k < this.garrison.length; k++) {
+          const g = this.garrison[k]
+          if (g.line >= st.line) continue
+          let best = -1
+          for (let q = 0; q < this.garrison.length; q++) {
+            const p = this.garrison[q]
+            if (p.line < st.line) continue
+            if (best < 0 || Math.hypot(p.x - g.x, p.z - g.z) < Math.hypot(this.garrison[best].x - g.x, this.garrison[best].z - g.z)) best = q
+          }
+          if (best < 0) continue
+          const to = this.garrison[best]
+          orderLine(h, g.line & 7, 'fall', to.x, to.z + 6)
+          for (let i = 0; i < h.n; i++) {
+            if (h.state[i] >= H_DEAD || this.hordePost[i] !== k) continue
+            h.line[i] = to.line & 7
+            this.hordePost[i] = best
+          }
+          h.order[g.line & 7] = 'hold'
+        }
+        for (let k = 0; k < this.garrison.length; k++) {
+          const g = this.garrison[k]
+          if (g.line > was && postAwake(st, g.line) && this.hordeAt(k) === 0) this.wakePost(k)
+        }
+      }
     }
     // the war band: each squad keeps its share on the field while there are tickets
     for (let k = 0; k < this.band.length; k++) {
@@ -2471,15 +2689,29 @@ export class Game {
       alive += g.members.length
     }
     const cap = this.coarse() ? ASSAULT.garrison.cap.phone : ASSAULT.garrison.cap.desktop
-    for (const g of this.garrison) {
-      if (!postAwake(st, g.line) || alive >= cap || g.members.length >= postSize(st, g.line)) continue
+    for (let k = 0; k < this.garrison.length; k++) {
+      const g = this.garrison[k]
+      if (!postAwake(st, g.line)) continue
       // never in the middle of a fight at the post
       if (this.nearestFighterNear(this.throneOwner, g.x, g.z, ASSAULT.garrison.quiet)) continue
-      g.wait -= dt
-      if (g.wait > 0) continue
-      g.wait = ASSAULT.garrison.every
-      this.spawnGarrison(g)
-      alive++
+      const want = postDefenders(st, g.line)
+      if (alive < cap && g.members.length < want.elite) {
+        g.wait -= dt
+        if (g.wait <= 0) {
+          g.wait = ASSAULT.garrison.every
+          this.spawnGarrison(g)
+          alive++
+        }
+      }
+      const h = this.horde
+      if (h && h.alive < h.n) {
+        const short = want.horde - this.hordeAt(k)
+        if (short <= 0) continue
+        g.hordeWait -= dt
+        if (g.hordeWait > 0) continue
+        g.hordeWait = ASSAULT.horde.every
+        this.spawnHordeAt(k, Math.min(short, ASSAULT.horde.batch))
+      }
     }
     // the zones' banners and rings
     const mine = this.view.teams[this.element]
@@ -2524,6 +2756,17 @@ export class Game {
     const b = k === undefined ? null : this.band[k]
     if (seen && Math.hypot(seen.x - f.x, seen.z - f.z) < 18) return fight(seen)
     mind.target = null
+    // no fighter near: the nearest of the horde (10.7), stepping up to sword's reach
+    if (this.horde) {
+      const i = nearestHorde(this.horde, f.x, f.z, 16)
+      if (i >= 0) {
+        const hx = this.horde.x[i]
+        const hz = this.horde.z[i]
+        const d = Math.hypot(hx - f.x, hz - f.z) || 1
+        const stop = Math.max(0, d - f.reach * 0.8)
+        return { kind: 'point', x: f.x + ((hx - f.x) / d) * stop, z: f.z + ((hz - f.z) / d) * stop }
+      }
+    }
     // at the Throne: break it
     if (throneOpen(st)) {
       const t = LAYOUTS[this.throneOwner]
@@ -3037,6 +3280,7 @@ export class Game {
           // Kanade (9.7) calls the Harmony Storm when his meter is full and the fight is big
           if (f.hero === 'harmonist' && this.botStormThink(f, dt)) continue
           this.trySwing(f, false)
+          if (this.horde) this.bandHordeSwing(f)
           this.botBend(f, dt)
         }
         // Retreating bots heal once no foe is close (MASTER_PLAN 5.1).
@@ -4368,6 +4612,30 @@ export class Game {
         return
       }
     }
+    // the horde (10.7): a shot stops in the first soldier it meets, unless it pierces
+    const h = this.horde
+    if (h && this.onBandSide(owner)) {
+      let first = -1
+      let firstD = Infinity
+      eachNear(h, s.x, s.z, m.radius + 0.6, (i) => {
+        if (b.hit.has(HORDE_ID + i)) return
+        const d = Math.hypot(h.x[i] - s.x, h.z[i] - s.z)
+        if (d > m.radius + 0.45 || Math.abs(s.y - (heightAt(h.x[i], h.z[i]) + 1)) > 1.1 + m.radius) return
+        if (d < firstD) {
+          firstD = d
+          first = i
+        }
+      })
+      if (first >= 0) {
+        b.hit.add(HORDE_ID + first)
+        if (hurtHorde(h, first, m.damage, s.x - s.vx * 0.05, s.z - s.vz * 0.05, 6)) this.hordeFell(owner, 1)
+        if (!m.pierce) {
+          s.alive = false
+          this.bendImpact(b, s.x, s.z, null)
+          return
+        }
+      }
+    }
     for (const st of this.structures) {
       if (!st.alive || !this.foe(st.faction, owner.faction) || s.y - heightAt(st.x, st.z) > 2.8) continue
       if (Math.hypot(st.x - s.x, st.z - s.z) > m.radius + st.radius) continue
@@ -4405,6 +4673,7 @@ export class Game {
       if (Math.hypot(other.x - x, other.z - z) > m.blast + other.radius) continue
       this.bendHurt(b.owner, other, { ...m, damage: m.damage * 0.6 }, { x, z })
     }
+    this.hordeArea(b.owner, x, z, m.blast, m.damage * 0.6)
     this.iceHit = false
     if (b.owner.role === 'player') this.feel.addTrauma(0.15)
   }
@@ -4416,6 +4685,7 @@ export class Game {
       if (Math.hypot(other.x - x, other.z - z) > m.area + other.radius) continue
       this.bendHurt(f, other, m, { x, z })
     }
+    this.hordeArea(f, x, z, m.area, m.damage)
   }
 
   private bendHurt(owner: Fighter, victim: Fighter, m: BendMove, from: { x: number; z: number }): void {
@@ -6007,6 +6277,13 @@ export class Game {
     // Wide finishers (slam, spin, sweep) can catch more people at once.
     const cleave = combo && combo.minDot < 0 ? STAT.cleave + 2 : STAT.cleave
     for (const hit of hits.slice(0, cleave)) hit.apply()
+    // the horde (10.7): a cut mows through the ashigaru in its arc, a few at a time
+    if (this.horde && this.onBandSide(f)) {
+      const raw = strikeFor(f.bendEl, f.damage, false)
+      const knock = raw.knock * (combo?.knock ?? 1)
+      const res = hitArc(this.horde, f.x, f.z, f.yaw, reach, minDot, raw.damage, Math.max(3, knock * 0.5), Math.max(1, cleave + (f.role === 'player' ? 1 : 0)))
+      this.hordeFell(f, res.kills)
+    }
     f.damage = baseDamage
   }
 
@@ -6940,9 +7217,10 @@ export class Game {
   /** The kit's host: hits, heals and pushes reach the game's fighters. */
   private kitHost(): KitHost {
     return {
-      units: () => this.fighters,
+      units: () => this.unitsNow(),
       foe: (a, b) => this.foe(a, b),
       hit: (victim, caster, damage, o) => {
+        if (this.hitHordeUnit(victim, caster as Fighter, damage, o.knock ?? 4, o.from ?? null, o.stun ?? 0)) return
         const v = victim as Fighter
         const c = caster as Fighter
         const strike = resist(v.faction, strikeFor(c.bendEl, damage, false))
@@ -7020,9 +7298,10 @@ export class Game {
   /** The game side of the techniques: who is there, who is a foe, and how a blow lands. */
   private techHost(): ConstructorParameters<typeof TechniqueRunner>[1] {
     return {
-      units: () => this.fighters,
+      units: () => this.unitsNow(),
       foe: (a, b) => this.foe(a, b),
       hit: (victim, caster, damage, o) => {
+        if (this.hitHordeUnit(victim, caster as Fighter, damage, o.knock ?? 4, o.from ?? null, 0)) return
         const v = victim as Fighter
         const c = caster as Fighter
         const strike = resist(v.faction, strikeFor(c.bendEl, damage, false))
@@ -7042,11 +7321,33 @@ export class Game {
         }
         return any
       },
-      launch: (victim, speed) => launchUp((victim as Fighter).mv, speed),
+      launch: (victim, speed) => {
+        if (!('hordeI' in victim)) launchUp((victim as Fighter).mv, speed)
+      },
       shake: (x, z, k) => this.earthShake(x, z, k),
       far: (x, z) => this.airFar(x, z),
       pressGrass: (x, z, k) => this.world.pressGrass(x, z, k),
     }
+  }
+
+  /**
+   * A move kit / technique / Storm blow on a horde stand-in (10.7): it lands on the horde soldier. Returns false
+   * for a real fighter.
+   */
+  private hitHordeUnit(victim: object, by: Fighter, damage: number, knock: number, from: { x: number; z: number } | null, stun: number): boolean {
+    if (!('hordeI' in victim)) return false
+    const h = this.horde
+    const u = victim as HordeUnit
+    if (!h || h.state[u.hordeI] >= H_DEAD) return true
+    const src = from ?? by
+    if (hurtHorde(h, u.hordeI, damage, src.x, src.z, Math.max(2, knock * 0.5))) {
+      u.alive = false
+      this.hordeFell(by, 1)
+    } else {
+      u.hp = h.hp[u.hordeI]
+      if (stun > 0) h.stagger[u.hordeI] = Math.max(h.stagger[u.hordeI], stun)
+    }
+    return true
   }
 
   private startTechnique(slot: KitSlot): void {
@@ -7793,6 +8094,7 @@ export class Game {
       if (!burn) strike.burn = 0
       this.hurtFighter(other, player, strike)
     }
+    this.hordeArea(player, player.x, player.z, radius, damage, 10)
     if (burn) this.audio.burn()
   }
 
@@ -7824,6 +8126,17 @@ export class Game {
       strike.knock = 26
       this.hurtFighter(other, player, strike)
     }
+    // the gale bowls the horde over in its shape
+    const h = this.horde
+    if (h && this.onBandSide(player)) {
+      const got: number[] = []
+      eachNear(h, player.x, player.z, ART_FX.air.reach + 1, (i) => {
+        if (inArt(shape, h.x[i] - player.x, h.z[i] - player.z, fx, fz)) got.push(i)
+      })
+      let kills = 0
+      for (const i of got) if (hurtHorde(h, i, 12, player.x, player.z, 18)) kills++
+      this.hordeFell(player, kills)
+    }
   }
 
   private castTide(player: Fighter): void {
@@ -7840,6 +8153,7 @@ export class Game {
       strike.slow = Math.max(strike.slow, 3.4)
       this.hurtFighter(other, player, strike)
     }
+    this.hordeArea(player, player.x, player.z, 5.6, 10, 9)
   }
 
   private spawnPulse(x: number, z: number, faction: ElementId, grow: number, max: number): void {
@@ -8429,6 +8743,8 @@ export class Game {
       if (fig.ring) fig.ring.rotation.z = time * 0.6
     }
 
+    // the horde (10.7): crowd soldiers with their swords, bows, hats and arrows
+    if (this.horde && this.hordeVis) this.hordeVis.draw(this.horde, surfaceAt)
     this.crowd.end()
     this.updateReviveRings(time)
     this.updateChargeOrb(player)
@@ -9097,7 +9413,10 @@ export class Game {
             zones: st.zones.map((z) => ({ id: z.id, line: z.line, x: Math.round(z.x), z: Math.round(z.z), progress: Math.round(z.progress * 100) / 100, taken: z.taken, contested: z.contested })),
             band: self.band.map((b) => ({ name: b.squad.name, element: b.squad.element, cls: b.squad.cls, order: b.order, share: b.share, alive: b.members.filter((m) => m.alive).length, x: Math.round(b.members[0]?.x ?? 0), z: Math.round(b.members[0]?.z ?? 0) })),
             bandLost: self.bandLost,
-            garrison: self.garrison.map((g) => ({ id: g.id, line: g.line, alive: g.members.filter((m) => m.alive).length })),
+            garrison: self.garrison.map((g, k) => ({ id: g.id, line: g.line, alive: g.members.filter((m) => m.alive).length, horde: self.hordeAt(k) })),
+            horde: self.horde
+              ? { alive: self.horde.alive, slots: self.horde.n, kills: self.hordeKills, routs: self.horde.routs, arrows: arrowsFlying(self.horde), loosed: self.horde.arrowsLoosed, drawn: self.hordeVis?.drawn ?? 0, look: self.hordeVis?.info() ?? null }
+              : null,
             throne: { owner: self.throneOwner, hp: Math.round(throne.hp), alive: throne.alive, open: throneOpen(st), x: LAYOUTS[self.throneOwner].x, z: LAYOUTS[self.throneOwner].z },
             spawn: bandSpawn(st, self.fort, self.player() ?? undefined).id,
           }
@@ -9767,8 +10086,13 @@ export class Game {
           p.z = FIELD_LIMIT - 4
           return true
         },
-        clearFoes() {
-          for (const f of self.fighters) if (f.alive && self.foe(f.faction, self.element)) self.fell(f, null)
+        clearFoes(r?: number) {
+          const p = self.player()
+          const near = (x: number, z: number) => !r || !p || Math.hypot(x - p.x, z - p.z) <= r
+          for (const f of self.fighters) if (f.alive && self.foe(f.faction, self.element) && near(f.x, f.z)) self.fell(f, null)
+          // the horde too (10.7): all of it, or those within r of you
+          const h = self.horde
+          if (h) for (let i = 0; i < h.n; i++) if (h.state[i] < H_DEAD && near(h.x[i], h.z[i])) hurtHorde(h, i, 9999, h.x[i], h.z[i], 0)
         },
         snapshot() {
           const player = self.player()
