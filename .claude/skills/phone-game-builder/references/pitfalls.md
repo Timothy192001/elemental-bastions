@@ -18,6 +18,7 @@ Grouped by area. Each line: symptom → cause → fix.
 - Owner says "graphics not upgraded", "no new button", "controls opposite" on the phone → the live site was an old build (or a preview link). → Check what is deployed before touching code; send a copy-paste deploy message to whoever deploys.
 - A hosting logo covers a button → free hosting plans (Netlify free) add a "Powered by" badge, and preview links add a toolbar. → Host on GitHub Pages (a workflow that builds on every push to `main`; build with the repo subpath as `base`; set Pages Source to GitHub Actions) or a paid plan, and keep the bottom-right a little clear.
 - Phones keep the old game after a deploy → the service-worker cache name never changed. → Bump `VERSION` in `sw.js` for every deploy (do it yourself in the commit that is ready to ship).
+- Every deploy made phones download all the models again (16 MB) → bumping `VERSION` deleted the whole cache. → Keep big unhashed files (models) in their own cache that outlives `VERSION`, and check each once per `VERSION` with a conditional request (`If-None-Match` / `If-Modified-Since`, `cache: 'no-store'`): 304 keeps the copy, 200 replaces it. Test with a server that answers 304 (`tools/shots/model-cache.cjs`): new build → 0 MB, one changed model → only that one, offline still works.
 - The cloud session cannot reach the live site (proxy blocks it) → say so plainly; reason from the repo instead.
 - Offline play only works for files a phone already fetched → the worker caches on use; a precache list would need the build to write one.
 
@@ -49,6 +50,12 @@ Grouped by area. Each line: symptom → cause → fix.
 - Spring bones forced a full matrix update each (0.76 → 1.37 ms) → one update per character per frame, read `matrixWorld` directly.
 - Too many draw calls per character → merge parts sharing a material (25 → 16).
 - Adding lights recompiled shaders → fixed light pool at zero intensity.
+- Hidden objects still cost: three.js rebuilds every object's matrix each frame even inside a hidden group (`visible` only skips drawing). 266 crowd soldiers kept ~3,400 hidden figure parts in that update. → `root.matrixWorldAutoUpdate = false` while nothing under it is drawn; turn it back on (and `updateMatrixWorld(true)` once) before anything reads its matrices. Count with a hook that walks the scene (`sceneInfo()`).
+- Game logic "spread thin" in a CPU profile (no function over 3%) → sort by total time per function (with what it calls), not self time; that showed ground height and collider work at ~40%.
+- `Math.hypot` in an inner loop over colliders or units → compare squared distances first, square root only for the few that touch; keep the old version in the test and check the new one gives the same numbers.
+- Work rebuilt every tick that rarely changes (a ~1000-circle collider list and its grid) → keep a cheap signature of what it is built from (structures alive, gates shut, the map) and rebuild only when it changes.
+- A per-shot hit test that asks the ground height under every fighter before the distance → put the cheapest rejecting test first; the answer is the same.
+- Before / after timings of whole battles differ ±20% run to run (random battles, background loading) → compare the changed functions' totals over several runs of the old and new code (old code in a `git worktree` on a second port).
 
 ## 5. Characters and animation
 
