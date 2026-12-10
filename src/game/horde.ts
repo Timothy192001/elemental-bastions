@@ -33,8 +33,12 @@ export const H_DEAD = 4
 export const H_FREE = 5 // empty slot
 
 export const HORDE = {
-  /** most horde soldiers alive at once (dead bodies count until they sink) */
-  cap: { phone: 220, desktop: 420 },
+  /**
+   * most horde soldiers alive at once (dead bodies count until they sink). Phone 300: with the crowd's far level from
+   * 20 m on a phone (army.ts `farFromPhone`) 300 cost what 220 did; the horde's rules and draw stay ~3 ms a frame at a
+   * 4x slowed CPU even at 520 (tools/shots/horde-bench.cjs), so the triangles set the number, not the sim
+   */
+  cap: { phone: 300, desktop: 520 },
   /** of every 100 defenders, this share are elite benders (Legion fighters made by game.ts), the rest horde */
   benders: 0.04,
   /** of the horde, this share carry bows */

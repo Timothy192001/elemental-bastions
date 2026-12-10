@@ -52,7 +52,7 @@ const lab = {
   },
   /** a garrison of `n` defenders in ranks `z` m north of the player, facing south; split as the plan says */
   setup(n: number, z = 30, cols = 24) {
-    horde = newHorde(HORDE.cap.desktop, 'samurai', 5)
+    horde = newHorde(Math.max(HORDE.cap.desktop, n), 'samurai', 5)
     benders.length = 0
     const mix = splitHorde(n)
     const spots = rankSpots(0, z, Math.PI, n, cols, 1.5)
@@ -68,6 +68,8 @@ const lab = {
     return mix
   },
   charge() { orderLine(horde, 0, 'charge', 0, 0) },
+  /** where the crowd's far level starts (m): the phone's nearer start, or the desktop's */
+  farFrom(m: number) { crowd.farFrom = m },
   /** advance the sim; `mow` = the stand-in player cuts */
   run(seconds: number, mow = true) {
     const dt = 1 / 30
@@ -101,7 +103,33 @@ const lab = {
     sun.target.position.set(to[0], 0, to[2])
     sun.position.set(to[0] + 30, 50, to[2] - 20)
   },
-  frame() {
+  /**
+   * Phone-cost check: `frames` steps of 1/30 s, each timed in three parts (ms): the horde's rules, preparing its draw
+   * (crowd and weapons) and the render. Percentiles p50 / p90 / worst.
+   */
+  bench(frames = 90) {
+    const sim: number[] = []
+    const prep: number[] = []
+    const ren: number[] = []
+    for (let i = 0; i < frames; i++) {
+      const t0 = performance.now()
+      lab.run(1 / 30)
+      const t1 = performance.now()
+      lab.frame(false)
+      const t2 = performance.now()
+      renderer.render(scene, camera)
+      const t3 = performance.now()
+      sim.push(t1 - t0)
+      prep.push(t2 - t1)
+      ren.push(t3 - t2)
+    }
+    const pc = (a: number[]) => {
+      const s = [...a].sort((x, y) => x - y)
+      return { p50: +s[Math.floor(s.length * 0.5)].toFixed(2), p90: +s[Math.floor(s.length * 0.9)].toFixed(2), worst: +s[s.length - 1].toFixed(2) }
+    }
+    return { alive: horde.alive, sim: pc(sim), prep: pc(prep), render: pc(ren), calls: renderer.info.render.calls, tris: renderer.info.render.triangles }
+  },
+  frame(render = true) {
     crowd.begin(camera)
     const dur = crowd.clipLengths('fire')
     // the stand-in player: a plain fire soldier, swinging
@@ -111,7 +139,7 @@ const lab = {
     for (const b of benders) if (dur) crowd.add('fire', b.x, 0, b.z, b.yaw, 1, 'run', time, g[0] * 6, g[1] * 6, g[2] * 6, 1)
     vis.draw(horde, flat)
     crowd.end()
-    renderer.render(scene, camera)
+    if (render) renderer.render(scene, camera)
     return { ...vis.info(), crowd: crowd.info(), calls: renderer.info.render.calls, tris: renderer.info.render.triangles }
   },
 }

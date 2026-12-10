@@ -22,6 +22,9 @@ export const ARMY = {
   crowdCell: 0.25,
   /** past this distance (m) a crowd soldier uses the far level: ~ARMY.farTris triangles, no shadow */
   farFrom: 40,
+  /** on a touch phone the far level starts nearer (a 1,000-triangle soldier is a few dozen pixels tall there): the
+   * horde's hundreds stay inside a phone's triangle budget (tools/shots/horde-bench.cjs) */
+  farFromPhone: 20,
   farTris: 1000,
   farCell: 0.45,
   /** bots further than `thinkNear` m from the camera think every `thinkSlow` s instead of every tick */

@@ -89,6 +89,8 @@ export class Crowd {
   private frustum = new THREE.Frustum()
   private group = new THREE.Group()
   private eye = new THREE.Vector3()
+  /** metres from the camera where a soldier takes the far level (nearer on a touch phone) */
+  farFrom: number = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? ARMY.farFromPhone : ARMY.farFrom
   /** soldiers drawn last frame (for checks) */
   drawn = 0
   culled = 0
@@ -161,7 +163,7 @@ export class Crowd {
   add(id: ElementId, x: number, y: number, z: number, yaw: number, scale: number, clip: CrowdClip, t: number, r: number, g: number, bl: number, legion = 0): boolean {
     const baked = this.els.get(id)
     if (!baked) return false
-    const far = Math.hypot(x - this.eye.x, z - this.eye.z) > ARMY.farFrom
+    const far = Math.hypot(x - this.eye.x, z - this.eye.z) > this.farFrom
     const b = baked.bands[far ? 1 : 0]
     if (b.count >= CAPACITY) return false
     _s.center.set(x, y + 0.9 * scale, z)

@@ -228,7 +228,7 @@ function regiment(n: number, z: number, bows = 0, skill: 'recruit' | 'samurai' |
   for (let i = 0; i < h.n; i++) if (h.state[i] < H_DEAD) assert.ok(h.z[i] >= 9.99, 'nobody through the wall')
 }
 
-// ---- speed: a desktop horde of 420 against a war band of 24, a tick under 2 ms ----
+// ---- speed: a desktop horde (HORDE.cap.desktop) against a war band of 24, a tick under 2 ms ----
 {
   const h = newHorde(HORDE.cap.desktop, 'samurai', 11)
   const spots = rankSpots(0, 40, Math.PI, HORDE.cap.desktop, 30, 1.5)
@@ -243,8 +243,8 @@ function regiment(n: number, z: number, bows = 0, skill: 'recruit' | 'samurai' |
     if (k % 10 === 0) for (const f of band) hitArc(h, f.x, f.z, 0, 2.2, -1, 20)
   }
   const ms = (performance.now() - t0) / ticks
-  assert.ok(ms < 2, `a tick of 420 takes ${ms.toFixed(2)} ms`)
-  console.log(`horde: 420 soldiers vs 24, ${ms.toFixed(3)} ms a tick, ${h.kills} killed, ${h.routs} routs, ${h.arrowsLoosed} arrows`)
+  assert.ok(ms < 2.5, `a tick of ${HORDE.cap.desktop} takes ${ms.toFixed(2)} ms`)
+  console.log(`horde: ${HORDE.cap.desktop} soldiers vs 24, ${ms.toFixed(3)} ms a tick, ${h.kills} killed, ${h.routs} routs, ${h.arrowsLoosed} arrows`)
 }
 
 console.log('horde.test.ts ok')
