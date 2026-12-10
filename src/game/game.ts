@@ -169,7 +169,9 @@ import {
   type MatchView,
   type ModeDef,
 } from './modes.ts'
-import { LEGION, legionStats, pickLegion, slingSpot, bruteIgnores, warlordDue, type LegionKind } from './legion.ts'
+import { bodyGone, bodySink } from './bodies.ts'
+import { LEGION, legionStats, pickLegion, slingSpot, bruteIgnores, warlordDue, WARLORD, warlordSlams, warlordSlamWait, type LegionKind } from './legion.ts'
+import { WarlordBar } from './warlord-bar.ts'
 import { legionCaptain } from './legion-look.ts'
 import { HeroCards, type HeroCardView } from './hero-cards.ts'
 import { HERO, HEROES, allyHeroes, downedPulse, heroCall, heroHomes, heroPost, playerHero, reviveRate, ringHeal, stepRing, type HeroId, type MateView, type PostWorld } from './heroes.ts'
@@ -692,6 +694,14 @@ export class Game {
   private artCine: { t: number; yaw: number } | null = null
   private artWarn: THREE.Mesh | null = null
   private artCone: THREE.Mesh | null = null
+  /** The warlord's War Slam winding up (9.4 extra): its own slot and ring, so it never blocks the player's Art. */
+  private warSlam: { f: Fighter; t: number } | null = null
+  private warSlamRing: THREE.Mesh | null = null
+  /** When each warlord may slam next (match time). */
+  private warSlamAt = new WeakMap<Fighter, number>()
+  private warlordBar: WarlordBar | null = null
+  /** Slams landed this match (test hook). */
+  private warSlams = 0
   private readonly cineAim = new THREE.Vector3()
   private readonly cineLook = new THREE.Vector3()
   private readonly finishPos = new THREE.Vector3()
@@ -1527,6 +1537,10 @@ export class Game {
     this.artCine = null
     if (this.artWarn) this.artWarn.visible = false
     if (this.artCone) this.artCone.visible = false
+    this.warSlam = null
+    this.warSlams = 0
+    if (this.warSlamRing) this.warSlamRing.visible = false
+    this.warlordBar?.hide()
     this.regenWait = 0
     this.hurtFx.clear()
     this.introT = 0
@@ -1992,6 +2006,7 @@ export class Game {
       this.stats.time += dt
       this.artCd = Math.max(0, this.artCd - dt)
       this.stepArt(dt)
+      this.stepWarSlam(dt)
       this.stepSignature(dt)
       // the element on the fists (8.1): on game time, so it keeps pace with the fight at any frame rate
       this.updateFists(this.player(), dt)
@@ -2029,7 +2044,7 @@ export class Game {
     this.updateShots(dt)
     for (let i = this.fighters.length - 1; i >= 0; i--) {
       const f = this.fighters[i]
-      if (f.role !== 'player' && !f.alive && f.deadT > 1.25 && !(this.stand && !this.foe(f.faction, this.element))) {
+      if (f.role !== 'player' && !f.alive && bodyGone(f.deadT) && !(this.stand && !this.foe(f.faction, this.element))) {
         this.returnCaptain(f)
         disposeFigure(f.figure)
         this.fighters.splice(i, 1)
@@ -3965,6 +3980,8 @@ export class Game {
       }
     }
     if (!target) return
+    // the warlord's War Slam when a foe is close (9.4 extra)
+    if (f.legion === 'warlord' && this.startWarSlam(f, best)) return
     // a skill move (8.9): heal or armour up when hurt, a wall when pressed close, the control move in its band.
     // Of the Hollow Legion only the warlord has them (9.4): a horde with walls and Ice Prisons would bury the heroes.
     if (f.kitCd <= 0 && this.kit.live() < BOT_KIT.live && (!f.legion || f.legion === 'warlord')) {
@@ -4543,7 +4560,7 @@ export class Game {
     // The player's head follows the camera; feet settle onto the slope (player only, for cost).
     s.lookYaw = hero ? Math.atan2(Math.sin(this.camYaw - f.yaw), Math.cos(this.camYaw - f.yaw)) : 0
     s.groundAt = hero ? heightAt : null
-    s.baseY = heightAt(f.x, f.z)
+    s.baseY = heightAt(f.x, f.z) - (f.alive ? 0 : bodySink(f.deadT))
     // an enemy within 15 m keeps the idle guard up (MASTER_PLAN 2.3)
     const foe = this.nearestFighterNear(f.faction, f.x, f.z, 15)
     s.foeDist = foe ? Math.hypot(foe.x - f.x, foe.z - f.z) : Infinity
@@ -6843,6 +6860,76 @@ export class Game {
     this.camera.lookAt(aim)
   }
 
+  // The warlord's War Slam (9.4 extra): a slow wind-up under a violet ring, then his element's ground pound
+  // and his element's Art. One slam at a time on the field.
+  private startWarSlam(f: Fighter, dist: number): boolean {
+    if (this.warSlam || this.phase !== 'play' || f.stunT > 0 || f.downT >= 0) return false
+    let at = this.warSlamAt.get(f)
+    if (at === undefined) {
+      at = this.matchTime + WARLORD.slam.first
+      this.warSlamAt.set(f, at)
+    }
+    if (!warlordSlams(this.matchTime >= at, dist)) return false
+    this.warSlamAt.set(f, this.matchTime + WARLORD.slam.windup + warlordSlamWait(Math.random()))
+    const W = WARLORD.slam
+    this.warSlam = { f, t: W.windup }
+    f.cast = KATA[f.bendEl].back
+    f.castFaceT = W.windup + 0.2
+    f.castLead = W.windup
+    f.bendCd = W.windup + 0.4
+    this.warnSwing(f, W.windup, W.reach, -1)
+    this.artWindup(f, Math.sin(f.yaw), Math.cos(f.yaw))
+    if (!this.airFar(f.x, f.z)) this.audio.elementCues(ART_SFX[f.bendEl], 1, { x: f.x, y: heightAt(f.x, f.z), z: f.z })
+    return true
+  }
+
+  private stepWarSlam(dt: number): void {
+    const p = this.warSlam
+    const ring = this.warSlamMesh()
+    if (!p) {
+      ring.visible = false
+      return
+    }
+    const f = p.f
+    if (!f.alive || f.stunT > 0 || f.downT >= 0) {
+      // knocked out of it: the slam is lost
+      this.warSlam = null
+      ring.visible = false
+      return
+    }
+    p.t -= dt
+    const W = WARLORD.slam
+    ring.visible = true
+    ring.position.set(f.x, heightAt(f.x, f.z) + 0.15, f.z)
+    ring.scale.setScalar(W.reach)
+    const mat = ring.material as THREE.MeshBasicMaterial
+    mat.opacity = 0.65 * warnLevel(p.t, W.windup)
+    if (p.t > 0) return
+    this.warSlam = null
+    ring.visible = false
+    this.warSlams++
+    const el = f.bendEl
+    this.kit.pound(f, el, f.x, f.z)
+    if (el === 'fire') this.castBurst(f, W.reach, 18, true)
+    else if (el === 'water') this.castTide(f)
+    else if (el === 'air') this.castGale(f, Math.sin(f.yaw), Math.cos(f.yaw))
+    const p0 = this.player()
+    if (p0?.alive && Math.hypot(p0.x - f.x, p0.z - f.z) < W.reach * 2) this.feel.addTrauma(0.35)
+  }
+
+  private warSlamMesh(): THREE.Mesh {
+    if (!this.warSlamRing) {
+      const geo = new THREE.RingGeometry(0.86, 1, 64)
+      geo.rotateX(-Math.PI / 2)
+      const mat = new THREE.MeshBasicMaterial({ color: LEGION.violet, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })
+      this.warSlamRing = new THREE.Mesh(geo, mat)
+      this.warSlamRing.renderOrder = 4
+      this.warSlamRing.visible = false
+      this.scene.add(this.warSlamRing)
+    }
+    return this.warSlamRing
+  }
+
   private castBulwark(player: Fighter, fx: number, fz: number): void {
     const standing = this.structures.filter((s) => s.art && s.alive && s.faction === player.faction)
     if (standing.length >= 2) standing[0].ttl = 0
@@ -7348,7 +7435,8 @@ export class Game {
     this.crowd.begin(this.camera)
     for (const f of this.fighters) {
       const fig = f.figure
-      fig.root.position.set(f.x, heightAt(f.x, f.z) + f.mv.y, f.z)
+      // a fallen body sinks into the ground after a few seconds (9.4, bodies.ts)
+      fig.root.position.set(f.x, heightAt(f.x, f.z) + f.mv.y - (f.alive ? 0 : bodySink(f.deadT)), f.z)
       fig.root.rotation.y = f.yaw
       if (fig.crowd && !fig.anim) {
         this.drawCrowd(f, time, animDt)
@@ -7503,6 +7591,11 @@ export class Game {
         list.push({ hero: h, player: f.role === 'player', alive: f.alive, hp: f.hp, maxHp: f.maxHp, bleedLeft: f.alive ? 0 : Math.max(0, STAND.bleed - f.deadT), el: f.bendEl })
       }
       this.heroCards.update(list)
+      if (!this.warlordBar) this.warlordBar = new WarlordBar(this.hud)
+      const w = this.fighters.find((f) => f.alive && f.legion === 'warlord')
+      this.warlordBar.update(w ? { hp: w.hp, maxHp: w.maxHp, el: w.bendEl, slam: this.warSlam?.f === w } : null)
+    } else {
+      this.warlordBar?.hide()
     }
     const def = ELEMENTS[this.element]
     el('objective').textContent = this.objectiveText()
@@ -8530,6 +8623,8 @@ export class Game {
             horde: self.fighters.filter((f) => f.alive && self.foe(f.faction, self.element)).slice(0, 12).map((f) => ({ c: f.faction, x: Math.round(f.x), z: Math.round(f.z), role: f.role, legion: f.legion ?? null, hp: Math.round(f.hp), focus: self.minds.get(f)?.focus ?? null })),
             legion: (() => { const n: Record<string, number> = {}; for (const f of self.fighters) if (f.alive && f.legion) n[f.legion] = (n[f.legion] ?? 0) + 1; return n })(),
             warlordWave: self.warlordWave,
+            warSlams: self.warSlams,
+            warSlam: self.warSlam ? +self.warSlam.t.toFixed(2) : null,
             warlord: (() => { const w = self.fighters.find((f) => f.alive && f.legion === 'warlord'); return w ? { x: w.x, z: w.z, hp: Math.round(w.hp), yaw: w.yaw } : null })(),
             brutes: self.fighters.filter((f) => f.alive && f.legion === 'brute').map((f) => ({ x: f.x, z: f.z, yaw: f.yaw })),
             cards: document.querySelectorAll('#ebr-cards .ebr-card').length,
