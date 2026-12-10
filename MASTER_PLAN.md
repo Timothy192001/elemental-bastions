@@ -261,6 +261,27 @@ Five benders (Fire, Water, Earth, Air and the Harmonist, who bends all four) hol
 
 ---
 
+## Phase 10 — Fortress Siege (Tim, 10 Dec 2026)
+
+You and a war band you design yourself fight through layer after layer of defences (trenches, a palisade, watch forts, a stone redoubt, a moat, the curtain wall, the bailey, the inner wall) into the Hollow Citadel, a giant castle held by the Hollow Legion, and break the Hollow Throne at its keep. The full plan (the map from south to north, the war band, the garrison, each element's siege power, every step's files, numbers, tests and pictures, and how two Claude Code chats share the work) is in `docs/fortress-siege-plan.md`. [A] = the first chat, [B] = the second chat.
+
+- [x] **10.1 Fortress layout and map data** [A]: `fortress.ts` (pure feature list: trenches, palisades, crossings, forts, the redoubt, walls with gates / towers / weak sections, moat, buildings, keep, objectives, spawns, wall walks), the map `hollow-citadel`, plan picture. (Done 10 Dec: 66 features, tested with a grid walker; picture `docs/master-plan/10.1-plan.png`. The map joins the setup with its mode in 10.6.)
+- [ ] **10.2 The ground** [A]: trenches and the moat cut into the terrain, the inner ward's rock, cliffs round the valley.
+- [ ] **10.3 War band and Army Builder** [B]: `warband.ts` (squads: element, class, size, dyes, crest, name, champion; command points; share codes), `army-builder.ts` panel.
+- [ ] **10.4 Fortress art 1, the castle** [B]: curtain wall, towers, gatehouse, inner wall, keep, the Hollow Throne (`fortress-visuals.ts`).
+- [ ] **10.5 Fortress art 2, the outer works** [B]: trenches, palisade, crossings, watch forts, redoubt, batteries, your camp.
+- [ ] **10.6 The mode** [A]: `assault.ts` (lines, objectives, tickets, forward spawns, time), mode `assault` "Fortress Siege", the war band in the match, HUD, end screen.
+- [ ] **10.7 The garrison** [A]: `garrison.ts` (defenders per line, wake and fall back, reserves, the phone cap), new kinds spear wall / archer on the wall / catapult crew.
+- [ ] **10.8 Moving through the fortress** [A]: `fortWay` routes, trenches in and out, wall walks and stairs.
+- [ ] **10.9 Breaking in** [A rules, B looks]: gates and weak sections, ladders, the ram, Fire burns wood, Earth ramp, Water ice bridge, Air updraft.
+- [ ] **10.10 Commanding the war band** [A rules, B controls]: Follow me / Hold / Charge.
+- [ ] **10.11 The Hollow Shogun and the Hollow Throne** [A]: the boss and the final objective.
+- [ ] **10.12 Presentation** [B]: intro flyover, announcer lines, march and siege music, records and trophies.
+- [ ] **10.13 Phone speed** [A]: two lines alive at most, the castle's far mesh, warm-up, trace budget.
+- [ ] **10.14 Balance runs** [A]: `assault-balance.cjs` per enemy skill.
+
+---
+
 ## Done log
 
 Tick the boxes above and add the date and the HANDOFF.md entry name here when a phase is finished.

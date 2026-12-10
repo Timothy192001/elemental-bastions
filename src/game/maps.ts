@@ -66,6 +66,18 @@ export function mapProblem(def: MapDef): string | null {
   if (!def.id || !def.name) return 'needs an id and a name'
   if (def.fieldLimit >= def.worldHalf - 10) return 'the field must end at least 10 m inside the ground'
   const ids = ['earth', 'fire', 'air', 'water'] as const
+  if (def.fortress) {
+    // a fortress (10.1) has no cities: its lines span the field from edge to edge (fortress.ts FORT.edge)
+    if (def.fieldLimit !== 236) return 'a fortress map needs a field limit of 236 m (the lines are built to that edge)'
+    if (def.arena) return 'a map is an arena or a fortress, not both'
+    if (def.lagoon) return 'a fortress map has no lagoon (its moat is part of the fortress)'
+    for (const id of ids) {
+      const b = def.bases[id]
+      if (!b) return `no spot for the ${id} core`
+      if (Math.abs(b.x) > def.fieldLimit || Math.abs(b.z) > def.fieldLimit) return `the ${id} core is off the field`
+    }
+    return null
+  }
   if (def.arena) {
     // an arena has no cities: the square of walls must fit the field, with room outside it for the camps
     const a = def.arena

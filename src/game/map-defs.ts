@@ -83,6 +83,11 @@ export interface MapDef {
   arena?: { half: number; gate: number }
   /** The modes this map can be played in (all when left out). */
   modes?: ModeId[]
+  /**
+   * A fortress (Fortress Siege, MASTER_PLAN 10): no cities. The Hollow Citadel's lines run south (your camp) to
+   * north (the keep); the shape is `FORT` in fortress.ts, only the seed is here. The `bases` are hidden core spots.
+   */
+  fortress?: { seed: number }
 }
 
 /** Distance from the centre to each city in the first map (it doubled in December 2026; it was 52). */
@@ -188,6 +193,48 @@ export const RUINED_PLAIN: MapDef = {
   ground: { dry: 0.8 },
   arena: { half: AH, gate: 14 },
   modes: ['stand'],
+}
+
+/**
+ * The Hollow Citadel (MASTER_PLAN 10.1): a long valley, your camp at the south end, the Hollow Legion's great
+ * castle filling the north end, and layers of trenches and forts between. Not in MAP_DEFS until its mode
+ * (Fortress Siege, 10.6) exists.
+ */
+export const HOLLOW_CITADEL: MapDef = {
+  id: 'hollow-citadel',
+  name: 'The Hollow Citadel',
+  blurb: 'Fight through trenches, watch forts, a star fort and a giant castle\'s walls to break the Hollow Throne. Fortress Siege.',
+  worldHalf: 250,
+  fieldLimit: 236,
+  // hidden core spots: the war band's at its camp, the Legion's at the Hollow Throne (fortress.ts), two spares in the far corners
+  bases: {
+    earth: { x: 0, z: -215 },
+    fire: { x: 0, z: 156 },
+    air: { x: -200, z: -200 },
+    water: { x: 200, z: -200 },
+  },
+  terrain: {
+    // a valley floor: long low swells (the trenches, moat and castle rock are cut in by 10.2)
+    hills: [
+      { amp: 1.1, wave: 140 },
+      { amp: 0.4, wave: 46 },
+      { amp: 0.14, wave: 12 },
+    ],
+    seed: { x: 37.2, z: -88.9 },
+    plateauHeight: 0,
+    plateauRadius: 0,
+    plateauRamp: 1,
+    rimHeight: 22,
+    rimInset: 4,
+    rimWidth: 24,
+  },
+  ridges: [],
+  hazards: [],
+  lagoon: null,
+  centrePost: 'Redoubt',
+  plants: { trees: 0.15 },
+  ground: { dry: 0.6 },
+  fortress: { seed: 11 },
 }
 
 /** Every map, in the order the match setup lists them. */
