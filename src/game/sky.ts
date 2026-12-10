@@ -22,7 +22,7 @@ export interface SkyLook {
   hemiGround: number
   hemiIntensity: number
   envIntensity: number
-  // Distance fog (colour, start, end in metres).
+  // Distance fog (colour, start, end in metres). Pushed back about 60% on 10 Dec (Tim: "the map is too foggy").
   fogColor: number
   fogNear: number
   fogFar: number
@@ -54,8 +54,8 @@ export const SKIES: Record<TimeOfDay, SkyLook> = {
     hemiIntensity: 0.55,
     envIntensity: 0.8,
     fogColor: 0xd8b98c,
-    fogNear: 75,
-    fogFar: 340,
+    fogNear: 120,
+    fogFar: 520,
     exposure: 1.05,
     horizon: [1.0, 0.74, 0.46],
     mid: [0.74, 0.77, 0.82],
@@ -78,8 +78,8 @@ export const SKIES: Record<TimeOfDay, SkyLook> = {
     hemiIntensity: 0.7,
     envIntensity: 0.85,
     fogColor: 0xd9d6d6,
-    fogNear: 45,
-    fogFar: 260,
+    fogNear: 75,
+    fogFar: 400,
     exposure: 1.05,
     horizon: [0.97, 0.8, 0.74],
     mid: [0.8, 0.8, 0.86],
@@ -88,7 +88,7 @@ export const SKIES: Record<TimeOfDay, SkyLook> = {
     cloudLit: [1.0, 0.86, 0.8],
     cloudShade: [0.72, 0.72, 0.8],
     cloudCover: 0.3,
-    haze: 0.4,
+    haze: 0.3,
   },
   // Overcast dusk: a heavy cloud deck, the last red light under it, soft and moody.
   dusk: {
@@ -102,8 +102,8 @@ export const SKIES: Record<TimeOfDay, SkyLook> = {
     hemiIntensity: 0.9,
     envIntensity: 0.9,
     fogColor: 0x8e7f82,
-    fogNear: 50,
-    fogFar: 270,
+    fogNear: 80,
+    fogFar: 410,
     exposure: 1.3,
     horizon: [0.88, 0.6, 0.48],
     mid: [0.55, 0.55, 0.62],
@@ -112,7 +112,7 @@ export const SKIES: Record<TimeOfDay, SkyLook> = {
     cloudLit: [0.95, 0.6, 0.45],
     cloudShade: [0.38, 0.38, 0.46],
     cloudCover: 0.85,
-    haze: 0.45,
+    haze: 0.33,
   },
 }
 

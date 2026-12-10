@@ -174,6 +174,7 @@ import { LEGION, legionStats, pickLegion, slingSpot, bruteIgnores, warlordDue, W
 import { WarlordBar } from './warlord-bar.ts'
 import { legionCaptain } from './legion-look.ts'
 import { HeroCards, type HeroCardView } from './hero-cards.ts'
+import { initPhoneHud, phoneHud, showBrief } from './phone-hud.ts'
 import { HERO, HEROES, allyHeroes, downedPulse, heroCall, heroHomes, heroPost, playerHero, reviveRate, ringHeal, stepRing, type HeroId, type MateView, type PostWorld } from './heroes.ts'
 import { STAND, aliveCap, bledOut, newStand, revived, reviveStep, spawnPlan, standLine, standStatus, stepStand, type StandState, waveSize } from './stand.ts'
 import { SetupPanel } from './setup-panel.ts'
@@ -1107,6 +1108,7 @@ export class Game {
     this.water.setTier(this.perf.tier)
     this.earth.setTier(this.perf.tier)
     this.air.setTier(this.perf.tier)
+    initPhoneHud()
     this.applySettings(getSettings())
     onSettingsChange((s) => this.applySettings(s))
     this.bindUi()
@@ -1414,11 +1416,21 @@ export class Game {
     }
   }
 
+  /** The element (or Harmonist) and class note: the vitals line, and the phone's start card. */
+  private traitText(): string {
+    const cls = CLASSES[normalizeClass(this.setup.fighterClass)]
+    return this.harmonist
+      ? `Harmonist: all four elements; Swap steps through them. Moves cost a quarter more Energy (not the first after a switch) and hit a little softer. ${cls.name}: ${cls.passive}`
+      : `${ELEMENTS[this.element].trait} ${cls.name}: ${cls.passive}`
+  }
+
   private finishIntro(player: Fighter): void {
     this.phase = 'play'
     // 3, 2, 1, Hajime! (MASTER_PLAN 5.5); the test hook's skipIntro skips it too
     this.countT = this.introT >= 100 ? FLOW.count + FLOW.goHold : 0
     el('btn-pause').hidden = false
+    // the phone's short start card (the goal and the element note), in place of the text on screen
+    showBrief(this.hud, this.objectiveText(), this.traitText())
     this.audio.drawSword()
     this.camYaw = player.yaw
     document.body.dataset.state = 'play'
@@ -4495,10 +4507,11 @@ export class Game {
     if (((f.role === 'player' && this.harmonist) || f.hero === 'harmonist') && anim.root.userData.harmEl !== f.bendEl) harmonizeCaptain(anim, f.bendEl)
     // the Hollow Legion's look on a lent or worn captain (9.4); off again when the captain goes back to the pool
     legionCaptain(anim, f.legion ? LEGION.tint[f.legion] : 0)
-    // Mesh detail by distance: coarser versions once their error is under ~1.5 px.
+    // Mesh detail by distance: coarser versions once their error is under ~1.5 px. (The Harmonist never takes
+    // the merged crowd level: it is painted from the element textures and would lose the black outfit.)
     this.renderer.getDrawingBufferSize(this.lodBuf)
     if (this.lodForce !== null) anim.lod.set(this.lodForce)
-    else anim.lod.update(this.camera.position, (this.lodScale * this.lodBuf.y) / (2 * Math.tan((this.camera.fov * Math.PI) / 360)), anim.root, this.lodMin, this.crowdOn && f.role !== 'player')
+    else anim.lod.update(this.camera.position, (this.lodScale * this.lodBuf.y) / (2 * Math.tan((this.camera.fov * Math.PI) / 360)), anim.root, this.lodMin, this.crowdOn && f.role !== 'player' && f.hero !== 'harmonist')
     // Level of detail: fighters far from the camera update their animation less often.
     const hero = f.role === 'player'
     // Big armies: a captain out of view (body and shadow) is not drawn at all (the meshes skip
@@ -7483,7 +7496,9 @@ export class Game {
       const ratio = clamp(f.hp / f.maxHp, 0, 1)
       fig.bar.scale.x = Math.max(0.001, ratio)
       fig.bar.position.x = -0.4 * (1 - ratio)
-      fig.barGroup.lookAt(this.camera.position)
+      // no health bars over heads on a phone (Tim, 10 Dec)
+      if (phoneHud()) fig.barGroup.visible = false
+      else fig.barGroup.lookAt(this.camera.position)
       // a fire hit heats the armour (MASTER_PLAN 6.1); burning flickers; other hits flash pale
       const heat = f.heatT >= 0 ? heatGlow(f.heatT) : 0
       if (heat > 0.05 || (f.burnT > 0 && f.hurt <= 0)) {
@@ -7561,7 +7576,10 @@ export class Game {
       nodes.fill.scale.x = Math.max(0.001, ratio)
       nodes.fill.position.x = -1.15 * (1 - ratio)
       const bar = nodes.fill.parent
-      if (bar) bar.lookAt(this.camera.position)
+      if (bar) {
+        bar.visible = !phoneHud()
+        if (bar.visible) bar.lookAt(this.camera.position)
+      }
       const crystalMat = nodes.crystal.material as THREE.MeshStandardMaterial
       crystalMat.emissiveIntensity = 0.45 + ratio * 0.7
     }
@@ -7597,17 +7615,13 @@ export class Game {
     } else {
       this.warlordBar?.hide()
     }
-    const def = ELEMENTS[this.element]
     el('objective').textContent = this.objectiveText()
     const secs = Math.floor(this.matchTime)
     el('clock').textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`
     const hpRatio = player ? clamp(player.hp / player.maxHp, 0, 1) : 0
     el<HTMLElement>('hpfill').style.width = `${hpRatio * 100}%`
     el('hptext').textContent = player ? `${Math.ceil(Math.max(0, player.hp))}` : '0'
-    const cls = CLASSES[normalizeClass(this.setup.fighterClass)]
-    el('trait').textContent = this.harmonist
-      ? `Harmonist: all four elements; Swap steps through them. Moves cost a quarter more Energy (not the first after a switch) and hit a little softer. ${cls.name}: ${cls.passive}`
-      : `${def.trait} ${cls.name}: ${cls.passive}`
+    el('trait').textContent = this.traitText()
     // the Art row shows the Art and its cooldown, or the signature move and the energy bar (7.1)
     if (this.slot !== 'art') {
       const art = this.slotB === 'art' ? (this.artMax <= 0 || this.artCd <= 0 ? ' (ready)' : ` (${Math.ceil(this.artCd)}s)`) : ''

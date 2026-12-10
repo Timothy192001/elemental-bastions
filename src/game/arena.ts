@@ -16,7 +16,8 @@ export interface ArenaDef {
 export const ARENA = {
   /** the curtain wall: thickness, full height, the course of merlons on top */
   wallTh: 3.2,
-  wallH: 8.2,
+  /** raised from 8.2 on 10 Dec (Tim: "make the walls higher") */
+  wallH: 12,
   /** each wall run is cut into sections this long; a section stands whole, battered or caved in */
   section: 6,
   /** share of sections battered (jagged top) and caved in (a low stump and a heap of stone) */
