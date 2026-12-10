@@ -7,7 +7,7 @@ const SPOTS = {
   'castle-far': [[0, 6, -228], [0, 12, 60]],
   gatehouse: [[16, 5, -4], [0, 12, 40]],
   keep: [[44, 10, 126], [0, 22, 180]],
-  'wall-walk': [[-28, 17.5, 39.5], [-90, 15, 39]],
+  'wall-walk': [[-50, 17.4, 39.2], [-115, 15, 39.5]],
   weak: [[-68, 4, 14], [-80, 9, 40]],
   bailey: [[-30, 20, 46], [0, 6, 100]],
   throne: [[8, 10, 138], [0, 8, 158]],
@@ -41,7 +41,7 @@ const lab = process.env.LAB === '1'
     await p.evaluate(() => window.__bastions.skipIntro())
     await p.evaluate(() => { window.__bastions.clearFoes && window.__bastions.clearFoes(); window.__bastions.freezeSim && window.__bastions.freezeSim(true) })
     console.log("started"); await frames(60)
-    await p.addStyleTag({ content: '#hud, #touch, .ebc-feed, .ebm-radar, #eb-fps, #ebx-brief { visibility: hidden !important }' })
+    await p.addStyleTag({ content: '#hud, #touch, .ebc-feed, .ebm-radar, #eb-fps, #ebx-brief, #topbar, .ebf-pause-btn, #btn-pause, #settings-btn, #help-btn, button { visibility: hidden !important }' })
   }
   for (const name of want) {
     const [from, to] = SPOTS[name]

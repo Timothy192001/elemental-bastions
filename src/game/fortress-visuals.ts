@@ -43,7 +43,7 @@ const LOOK = {
   glow: 0x9a4dff,
   flame: 0x9b4dff,
   flameCore: 0xd8b4ff,
-  water: 0x1a2427,
+  water: 0x14201f,
 }
 /** The stone texture's average colour: a far mesh multiplies its stone parts by it, to match the near look. */
 const TEX_AVG = 0x7c786f
@@ -388,17 +388,17 @@ function weakMarks(s: Sink, len: number, o: RunOpts): void {
     s.add('stone', bx(w, hh, 0.2).translate(1.5 + r(i + 40) * (len - 3), 6.8 + r(i + 60) * (walk - 9), th / 2 + 0.06), LOOK.patch, false)
   }
   // cracks: jagged lines down from the parapet, a few faintly glowing
-  for (let c = 0; c < 3; c++) {
+  for (let c = 0; c < 5; c++) {
     let x = 2 + r(c + 80) * (len - 4)
     let y = walk - 0.4
-    for (let k = 0; k < 9 && y > 6.5; k++) {
-      const segLen = 0.9 + r(c * 10 + k) * 1.1
+    for (let k = 0; k < 12 && y > 3; k++) {
+      const segLen = 1.1 + r(c * 10 + k) * 1.4
       const ang = (r(c * 10 + k + 5) - 0.5) * 1.2
-      const g = new THREE.BoxGeometry(0.13 + (k < 3 ? 0.08 : 0), segLen, 0.08)
+      const g = new THREE.BoxGeometry(0.22 + (k < 4 ? 0.16 : 0), segLen + 0.1, 0.08)
       g.translate(0, -segLen / 2, 0)
       g.rotateZ(ang)
       g.translate(x, y, th / 2 + 0.07)
-      if (k > 1 && k < 6 && r(c + k * 3) < 0.5) s.add('glow', g, LOOK.glow, false, 0.9)
+      if (k > 1 && k < 8 && r(c + k * 3) < 0.6) s.add('glow', g, LOOK.glow, true, 1.2)
       else s.add('plain', g, LOOK.slit, false)
       x += Math.sin(ang) * segLen
       y -= Math.cos(ang) * segLen
@@ -669,10 +669,10 @@ function keep(s: Sink, ft: Extract<FortFeature, { k: 'keep' }>): void {
   for (const y of [1.5, 3.8, 6]) s.add('plain', new THREE.BoxGeometry(DW, 0.25, 0.4).translate(0, y, fz + 0.12), LOOK.boneDim, false)
   s.add('plain', new THREE.BoxGeometry(0.12, sp, 0.42).translate(0, sp / 2, fz + 0.12), LOOK.slit, false)
   archRing(s, DW, sp, fz + 0.2)
-  s.add('stone', bx(30, 1.2 + bury, 8).translate(0, (1.2 - bury) / 2, fz + 4), col)
-  s.add('stone', bx(30, 0.6 + bury, 2).translate(0, (0.6 - bury) / 2, fz + 9), col)
-  s.add('plain', new THREE.BoxGeometry(30.2, 0.12, 0.3).translate(0, 1.2, fz + 7.9), LOOK.boneDim, false)
-  for (const x of [-11, 11]) brazier(s, x, 1.2, fz + 5, 1.1)
+  s.add('stone', bx(30, 1.2 + bury, 4.5).translate(0, (1.2 - bury) / 2, fz + 2.25), col)
+  s.add('stone', bx(30, 0.6 + bury, 1.2).translate(0, (0.6 - bury) / 2, fz + 5.1), col)
+  s.add('plain', new THREE.BoxGeometry(30.2, 0.12, 0.3).translate(0, 1.2, fz + 4.4), LOOK.boneDim, false)
+  for (const x of [-13, 13]) brazier(s, x, 1.2, fz + 2.5, 1.1)
   // banners down the upper body's front and either side of the door; the Hollow's great ring between
   for (const x of [-13, 13]) banner(s, x, h - 1.5, w2 / 2 + 0.3, 13, 3.2)
   for (const x of [-10, 10]) banner(s, x, L1 - 1.5, w / 2 + 0.3, 10, 2.8)
@@ -788,7 +788,7 @@ function moatWater(ft: Extract<FortFeature, { k: 'moat' }>): THREE.Mesh {
     g.computeVertexNormals()
   }
   g.computeBoundingSphere()
-  const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: LOOK.water, roughness: 0.1, metalness: 0.1 }))
+  const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: LOOK.water, roughness: 0.32, metalness: 0, envMapIntensity: 0.25 }))
   mesh.receiveShadow = true
   return mesh
 }
