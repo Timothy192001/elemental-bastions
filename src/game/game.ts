@@ -1541,7 +1541,9 @@ export class Game {
       this.throneOwner = ORDER.find((o) => teams[o] !== teams[id]) ?? 'fire'
       fortressHeart([id, ...ORDER.filter((o) => o !== id && teams[o] === teams[id])], this.throneOwner)
     }
-    this.world.placeCores((o) => (fortress ? o === this.throneOwner : !this.arena || o === id))
+    // a fortress draws its own Hollow Throne (fortress-visuals.ts), so no core shows there; the core stays the
+    // Throne's health and hit circle
+    this.world.placeCores((o) => (fortress ? false : !this.arena || o === id))
     this.citySpots = this.arena || fortress ? [] : citySpotsNow()
     this.gateShut = gateShutNow()
     this.circlesKey = NaN
