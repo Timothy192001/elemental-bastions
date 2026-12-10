@@ -17,8 +17,7 @@ import * as THREE from 'three'
 import type { ElementId } from './elements.ts'
 import { ORDER } from './elements.ts'
 import { ARMY, CROWD_CLIPS, bakeFrames, frameAt, type ClipSpan, type CrowdClip } from './army.ts'
-import { CUTS, captainClips, loadCaptain } from './captain.ts'
-import { simplifyTo } from './lod.ts'
+import { CUTS, captainClips, loadCaptain, runLodJob } from './captain.ts'
 
 /** Most soldiers of one element drawn at once. */
 const CAPACITY = 320
@@ -307,7 +306,8 @@ async function bake(id: ElementId): Promise<Baked | null> {
       groups[i] = major[si.getComponent(i, best)] ?? si.getComponent(i, best)
     }
     const want = Math.max(12, Math.round(((g.index!.count / 3) * ARMY.crowdTris) / total))
-    const r = simplifyTo({ positions: world, index: g.index!.array, normals: plain('normal', 3), uvs: plain('uv', 2), uvGrid: CROWD_UV_GRID, groups }, want, ARMY.crowdCell)
+    // simplified on the background workers (smoothness pass: ~2 s of a desktop's main thread while the menu was up)
+    const r = await runLodJob({ input: { positions: world, index: g.index!.array, normals: plain('normal', 3), uvs: plain('uv', 2), uvGrid: CROWD_UV_GRID, groups }, target: want, maxCell: ARMY.crowdCell })
     if (r.index.length === 0) continue
     const remap = new Map<number, number>()
     const src: number[] = []
@@ -344,10 +344,12 @@ async function bake(id: ElementId): Promise<Baked | null> {
       return out
     }
     const farWant = Math.max(8, Math.round(((g.index!.count / 3) * ARMY.farTris) / total))
-    const far = simplifyTo(
-      { positions: pick(world, 3)!, index, normals: pick(plain('normal', 3), 3), uvs: pick(plain('uv', 2), 2), uvGrid: 2, groups: Uint16Array.from(src, (o) => groups[o]) },
-      farWant,
-      ARMY.farCell,
+    const far = (
+      await runLodJob({
+        input: { positions: pick(world, 3)!, index, normals: pick(plain('normal', 3), 3), uvs: pick(plain('uv', 2), 2), uvGrid: 2, groups: Uint16Array.from(src, (o) => groups[o]) },
+        target: farWant,
+        maxCell: ARMY.farCell,
+      })
     ).index
     parts.push({ mesh: m, src: Uint32Array.from(src), index, far: far.length > 0 ? far : index, first: verts, rest, nrm, skin, wt, k: [] })
     verts += src.length

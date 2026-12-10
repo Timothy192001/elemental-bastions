@@ -7,6 +7,8 @@ import { Mixer } from './mixer.ts'
 
 const MUTE_KEY = 'eb_muted'
 const MAX_VOICES = 24
+/** Distant sounds that may start in one 1/30 s (smoothness pass); fewer on a phone. */
+const SPOT_BURST = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 4 : 8
 
 // Noise-burst options: filter shape, start delay (s) and fade-in (s).
 interface BurstOpts {
@@ -117,6 +119,9 @@ export class AudioBus {
   }
 
   // Runs one sound's tones / bursts with the falloff of `at` and the bus of `group`.
+  private burstAt = 0
+  private burstN = 0
+
   private play(at: SoundSpot | undefined, group: MixGroup, body: () => void): void {
     if (!this.ctx || this.muted) return
     let f: Falloff | null = null
@@ -124,6 +129,15 @@ export class AudioBus {
       const y = at.y ?? this.ear.y - 1
       f = falloff(this.ear, at.x, y, at.z)
       if (f.gain < MIX.falloff.cull) return
+      // smoothness pass: a big fight started dozens of distant sounds in one frame, each a handful of new
+      // Web Audio nodes (a stutter on phones). Only a few start in each 1/30 s; past that, only close ones.
+      const now = performance.now()
+      if (now - this.burstAt > 33) {
+        this.burstAt = now
+        this.burstN = 0
+      }
+      if (this.burstN >= SPOT_BURST && f.gain < 0.6) return
+      this.burstN++
       if (this.groundAt && hillBetween(this.ear, at.x, y + 0.8, at.z, this.groundAt)) f = muffled(f)
     }
     this.spot = f

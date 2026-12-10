@@ -412,8 +412,12 @@ export class CaptainAnimator {
     private root: THREE.Object3D,
     clips: THREE.AnimationClip[],
     public element: ElementId,
+    /** a pooled captain's previous animator (restartCaptain): its mixer, clip bindings and sole points are kept */
+    from?: CaptainAnimator,
   ) {
-    this.mixer = new THREE.AnimationMixer(root)
+    this.mixer = from ? from.mixer : new THREE.AnimationMixer(root)
+    // the cut sub-clips' actions live in that mixer: keep them too (stopped), or every lend cut the clips again
+    if (from) this.cache = from.cache
     for (const [name, share] of LOOK_BONES) {
       const bone = root.getObjectByName(name)
       if (bone) this.lookBones.push({ bone, share })
@@ -444,7 +448,7 @@ export class CaptainAnimator {
       this.procBones.push(bone)
       this.procSaved.push(bone.quaternion.clone())
     }
-    this.soles = solePoints(root)
+    this.soles = from ? from.soles : solePoints(root)
     const pelvisBone = root.getObjectByName('pelvis')
     if (pelvisBone) {
       root.updateMatrixWorld(true)
@@ -869,7 +873,7 @@ export class CaptainAnimator {
     const fwdLean = this.leanF + Math.max(-LEAN_MAX * 0.5, Math.min(LEAN_MAX, this.settle))
     this.leanTotal = fwdLean
     if (Math.abs(fwdLean) + Math.abs(this.leanS) < 0.002) return
-    this.root.updateMatrixWorld(true)
+    // (no whole-skeleton refresh: the getWorld* reads below refresh their own parents; smoothness pass)
     // body axes in the world: left (+x of a figure facing +z) tips the head forward, forward tips it sideways
     const left = _a.set(1, 0, 0).applyQuaternion(_q)
     const fwd = _b.set(0, 0, 1).applyQuaternion(_q)
@@ -915,7 +919,7 @@ export class CaptainAnimator {
     if (k < 0.01) return
     const st = this.idle
     const b = this.idleBones
-    this.root.updateMatrixWorld(true)
+    // (no whole-skeleton refresh: the getWorld* reads below refresh their own parents; smoothness pass)
     this.root.getWorldQuaternion(_q)
     const left = _a.set(1, 0, 0).applyQuaternion(_q)
     const fwd = _b.set(0, 0, 1).applyQuaternion(_q)
@@ -966,7 +970,7 @@ export class CaptainAnimator {
     const arm = 0.55 * this.crouchK - 1.25 * up * up * (3 - 2 * up)
     if (Math.abs(drop) < 0.002 && Math.abs(arm) < 0.005) return
     const b = this.idleBones
-    this.root.updateMatrixWorld(true)
+    // (no whole-skeleton refresh: the getWorld* reads below refresh their own parents; smoothness pass)
     this.root.getWorldQuaternion(_q)
     const left = _a.set(1, 0, 0).applyQuaternion(_q)
     if (Math.abs(drop) >= 0.002 && b.pelvis?.parent && s.grounded) {
@@ -1003,7 +1007,7 @@ export class CaptainAnimator {
     const flick = t < 0 ? 0 : t < PARRY_FLICK ? Math.sin((t / PARRY_FLICK) * Math.PI * 0.5) : 1 - smoothstep(0, 1, (t - PARRY_FLICK) / PARRY_BACK)
     if (Math.abs(this.recoil) < 0.002 && flick === 0) return
     const b = this.idleBones
-    this.root.updateMatrixWorld(true)
+    // (no whole-skeleton refresh: the getWorld* reads below refresh their own parents; smoothness pass)
     this.root.getWorldQuaternion(_q)
     const left = _a.set(1, 0, 0).applyQuaternion(_q)
     const upR = this.arms.find((a) => a.bone.name === 'upperarm_r')?.bone ?? null
@@ -1119,7 +1123,7 @@ export class CaptainAnimator {
   private steadyHead(dt: number, s: CaptainState): void {
     const h = this.head
     if (!h?.parent) return
-    this.root.updateMatrixWorld(true)
+    // (no whole-skeleton refresh: the getWorld* reads below refresh their own parents; smoothness pass)
     h.getWorldQuaternion(_q)
     if (!this.headInit) {
       this.headSmooth.copy(_q)
@@ -1144,7 +1148,7 @@ export class CaptainAnimator {
     const want = busy ? 0 : Math.max(-LOOK_MAX, Math.min(LOOK_MAX, s.lookYaw)) * behind * (1 - 0.6 * this.overW)
     this.look += (want - this.look) * (1 - Math.exp(-7 * dt))
     if (Math.abs(this.look) < 0.002 || this.lookBones.length === 0) return
-    this.root.updateMatrixWorld(true)
+    // (no whole-skeleton refresh: the getWorld* reads below refresh their own parents; smoothness pass)
     // Turning about the world's up axis: in each bone's parent space that axis is parent^-1 * up.
     // Turning about up leaves up unchanged, so every parent's (pre-turn) rotation still gives it.
     for (const { bone, share } of this.lookBones) {
@@ -1648,8 +1652,9 @@ export function captainClips(): Promise<THREE.AnimationClip[]> {
  */
 export function restartCaptain(cap: Captain): void {
   const old = cap.animator
+  // stopped, not uncached (smoothness pass): the new animator plays the same actions, so three.js does not
+  // look every bone up by name again for every clip
   old.mixer.stopAllAction()
-  old.mixer.uncacheRoot(cap.root)
   cap.root.position.set(0, 0, 0)
   cap.root.quaternion.identity()
   cap.root.traverse((o) => {
@@ -1657,7 +1662,7 @@ export function restartCaptain(cap: Captain): void {
     if (m.isSkinnedMesh) m.skeleton.pose()
   })
   cap.root.updateMatrixWorld(true)
-  const a = new CaptainAnimator(cap.root, cap.clips, cap.id)
+  const a = new CaptainAnimator(cap.root, cap.clips, cap.id, old)
   a.sword = old.sword
   a.hands = old.hands
   cap.animator = a
@@ -1667,6 +1672,18 @@ export function restartCaptain(cap: Captain): void {
 export async function loadCaptain(id: ElementId): Promise<Captain | null> {
   const [proto, clips] = await Promise.all([loadModel(id), loadAnims()])
   if (!proto || clips.length === 0) return null
+  const built = performance.now()
+  try {
+    return buildCaptain(proto, clips, id)
+  } finally {
+    CAPTAIN_BUILDS.push(Math.round(performance.now() - built))
+  }
+}
+
+/** How long each captain took to build on the main thread, ms (test hook `poolInfo`). */
+export const CAPTAIN_BUILDS: number[] = []
+
+function buildCaptain(proto: THREE.Object3D, clips: THREE.AnimationClip[], id: ElementId): Captain | null {
   const root = cloneSkinned(proto) as THREE.Group
   let material: THREE.MeshStandardMaterial | null = null
   let biggest = -1
@@ -1714,8 +1731,13 @@ export async function loadCaptain(id: ElementId): Promise<Captain | null> {
   const animator = new CaptainAnimator(root, clips, id)
   animator.sword = sword
   animator.hands = hands
-  for (const h of hands) h.fit(h.side === 'r' ? sword : null, fitCache.get(`${id}-${h.side}`))
-  for (const h of hands) fitCache.set(`${id}-${h.side}`, h.fitted())
+  const sig = modelSig(root)
+  for (const h of hands) h.fit(h.side === 'r' ? sword : null, fitCache.get(`${id}-${h.side}`) ?? storedFit(`${id}-${h.side}`, sig))
+  for (const h of hands) {
+    const key = `${id}-${h.side}`
+    if (!fitCache.has(key)) storeFit(key, sig, h.fitted())
+    fitCache.set(key, h.fitted())
+  }
   return { root, animator, material, lod: new CaptainLod(root, material), clips, id }
 }
 
@@ -1844,6 +1866,40 @@ interface Fitted {
   fist: HandCurls
 }
 const fitCache = new Map<string, Fitted>()
+
+// Smoothness pass: fitting a model's hands takes ~0.3 s of a desktop's CPU per element (far more on a phone)
+// on every open; the result only depends on the model, so it is kept on the device (`eb_handfit`) with the
+// model's vertex counts, and fitted again when a model changes.
+const FIT_STORE = 'eb_handfit'
+function modelSig(root: THREE.Object3D): string {
+  const n: number[] = []
+  root.traverse((o) => {
+    const m = o as THREE.SkinnedMesh
+    if (m.isSkinnedMesh) n.push(m.geometry.getAttribute('position').count)
+  })
+  return n.join('.')
+}
+function readFits(): Record<string, { sig: string; fit: Fitted }> {
+  try {
+    const raw = localStorage.getItem(FIT_STORE)
+    return raw ? (JSON.parse(raw) as Record<string, { sig: string; fit: Fitted }>) : {}
+  } catch {
+    return {}
+  }
+}
+function storedFit(key: string, sig: string): Fitted | undefined {
+  const e = readFits()[key]
+  return e && e.sig === sig && e.fit?.grip && e.fit?.fist ? e.fit : undefined
+}
+function storeFit(key: string, sig: string, fit: Fitted): void {
+  try {
+    const all = readFits()
+    all[key] = { sig, fit }
+    localStorage.setItem(FIT_STORE, JSON.stringify(all))
+  } catch {
+    /* storage full or blocked: fit again next time */
+  }
+}
 
 interface Joint {
   bone: THREE.Object3D
@@ -3117,7 +3173,8 @@ function lodWorkers(): typeof lodPool {
   return lodPool
 }
 
-function runLodJob(job: LodJob): Promise<LodResult> {
+/** Simplify a mesh on the background workers (lod-worker.ts); also used by the crowd's bake (crowd.ts). */
+export function runLodJob(job: LodJob): Promise<LodResult> {
   const pool = lodWorkers()
   if (!pool) {
     // no workers: one job per task, so the page still gets frames in between

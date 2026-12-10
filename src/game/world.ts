@@ -383,15 +383,63 @@ const MORTAR_COLORS: [number, number, number][] = [
   [150, 160, 168],
   [60, 96, 124],
 ]
-function paintGround(): THREE.CanvasTexture {
-  const size = 1024
+/**
+ * The ground's painted texture (smoothness pass, Tim: "very slow and laggy to start"). Painting all
+ * 1024 x 1024 pixels took ~3 s of a desktop's CPU in one go before the menu could show (far longer on a
+ * phone), so a 128 x 128 version is painted at once and the full one in short slices between frames,
+ * then swapped in. `cancel()` stops it (the world is being replaced).
+ */
+function paintGround(): { tex: THREE.CanvasTexture; full(onDone: (tex: THREE.CanvasTexture) => void): () => void } {
+  const small = paintCanvas(128)
+  for (const _ of small.rows) void _
+  small.finish()
+  return {
+    tex: small.tex,
+    full(onDone) {
+      const big = paintCanvas(1024)
+      let stop = false
+      const slice = () => {
+        if (stop) return
+        const until = performance.now() + 10
+        while (performance.now() < until) {
+          if (big.rows.next().done) {
+            big.finish()
+            onDone(big.tex)
+            return
+          }
+        }
+        setTimeout(slice, 0)
+      }
+      setTimeout(slice, 0)
+      return () => {
+        stop = true
+      }
+    },
+  }
+}
+
+/** One painted size: `rows` paints a row each step; `finish` puts the pixels in the texture. */
+function paintCanvas(size: number): { rows: Generator<void>; finish(): void; tex: THREE.CanvasTexture } {
   const canvas = document.createElement('canvas')
   canvas.width = size
   canvas.height = size
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('Could not paint the field')
   const img = ctx.createImageData(size, size)
-  const data = img.data
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.anisotropy = 4
+  return {
+    rows: paintRows(size, img.data),
+    finish() {
+      ctx.putImageData(img, 0, 0)
+      tex.needsUpdate = true
+    },
+    tex,
+  }
+}
+
+function* paintRows(size: number, data: Uint8ClampedArray): Generator<void> {
   const world = WORLD_HALF * 2
   const anchors = ORDER.map((id) => ({ x: LAYOUTS[id].x, z: LAYOUTS[id].z }))
   const accents = ORDER.map((id) => rgbOf(ELEMENTS[id].armor))
@@ -634,12 +682,8 @@ function paintGround(): THREE.CanvasTexture {
       data[i + 2] = pb * grain
       data[i + 3] = 255
     }
+    yield
   }
-  ctx.putImageData(img, 0, 0)
-  const tex = new THREE.CanvasTexture(canvas)
-  tex.colorSpace = THREE.SRGBColorSpace
-  tex.anisotropy = 4
-  return tex
 }
 
 /** 128x128 greyscale flagstone tile, shared by the four bastion pads (tinted per element by material colour). */
@@ -1033,7 +1077,13 @@ export function buildWorld(scene: THREE.Scene): World {
     gp.setZ(i, heightAt(gp.getX(i), -gp.getY(i)))
   }
   groundGeo.computeVertexNormals()
-  const groundMat = new THREE.MeshStandardMaterial({ map: paintGround(), roughness: 0.94, metalness: 0.02 })
+  const paint = paintGround()
+  const groundMat = new THREE.MeshStandardMaterial({ map: paint.tex, roughness: 0.94, metalness: 0.02 })
+  const stopPaint = paint.full((tex) => {
+    const was = groundMat.map
+    groundMat.map = tex
+    was?.dispose()
+  })
   detailGround(groundMat)
   const ground = new THREE.Mesh(groundGeo, groundMat)
   ground.rotation.x = -Math.PI / 2
@@ -1348,6 +1398,7 @@ export function buildWorld(scene: THREE.Scene): World {
 
   return {
     dispose() {
+      stopPaint()
       for (const o of added) {
         scene.remove(o)
         freeObject(o)

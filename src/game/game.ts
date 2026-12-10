@@ -112,7 +112,8 @@ import { RIPPLES, makeWade, stepWade, type WadeState } from './ripples.ts'
 import { normalizeWeather, pickWeather, weatherLook, type Weather } from './weather.ts'
 import { WeatherFX } from './weather-fx.ts'
 import { makeMotion, type MotionPose } from './rig.ts'
-import { CROWD_LEVEL, harmonizeCaptain, loadCaptain, makeCaptainState, preloadCaptain, restartCaptain, type Captain } from './captain.ts'
+import { YAW_EASE, animInterval, easeYaw } from './smooth.ts'
+import { CAPTAIN_BUILDS, CROWD_LEVEL, harmonizeCaptain, loadCaptain, makeCaptainState, preloadCaptain, restartCaptain, type Captain } from './captain.ts'
 import { Crowd } from './crowd.ts'
 import { ARMY as CROWD_ARMY, armySpot, cellKey, cellsAround, crowdPose, pickFull, strideStep, thinkInterval, type CrowdLook } from './army.ts'
 import { CAMERA, cameraFloor, makeCamFeel, stepCamFeel } from './camera.ts'
@@ -312,6 +313,8 @@ interface Fighter {
   // Animation only: banking into turns (radians), and last frame's facing to measure the turn.
   bank: number
   prevYaw: number
+  /** The facing the body is drawn with (smoothness pass): eases after `yaw`, which bots snap when they strike or cast. */
+  drawYaw: number
   // Seconds left facing the camera after a bend (the body turns back to running after).
   castFaceT: number
   /** class (MASTER_PLAN 5.4) and the damage share from an officer's aura (1 = none) */
@@ -456,6 +459,10 @@ interface BotMind {
 type Phase = 'menu' | 'intro' | 'play' | 'ending' | 'ended'
 
 const SWING = 0.46
+/** Captains per element kept ready in the pool (smoothness pass), per quality tier low / medium / high. */
+const POOL_READY = [2, 3, 4] as const
+/** Captains lent to soldiers in one frame (smoothness pass). */
+const LENDS_PER_FRAME = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 1 : 2
 // A bot's follow-up hits in a chain come this share of its swing period apart (MASTER_PLAN 5.1).
 const BOT_CHAIN_GAP = 0.5
 // Conquest raid waves (MASTER_PLAN 5.3): how long each lasts and the share of the time a side raids.
@@ -1502,6 +1509,7 @@ export class Game {
     this.armyCap = armyCaps(baseMode, this.setup, id)
     this.armyK = armyScale(this.armyCap, baseMode)
     this.mode = { ...baseMode, bots: scaledBots(baseMode, this.armyK) }
+    if (this.mode.id === 'stand' && this.warmed) void this.warmLegion()
     this.skill = SKILL[normalizeDifficulty(this.setup.difficulty)]
     this.retreatTuning = { ...BRAIN, retreatBelow: this.skill.retreatBelow }
     this.acts = new WeakMap()
@@ -2047,6 +2055,7 @@ export class Game {
       castLead: 0.1,
       bank: 0,
       prevYaw: yaw,
+      drawYaw: yaw,
       castFaceT: 0,
       cls,
       auraK: 1,
@@ -4513,13 +4522,18 @@ export class Game {
     const pick = pickFull(dist, was, this.fullForce ?? CROWD_ARMY.full[tier], this.fullForce !== null ? Infinity : CROWD_ARMY.fullRange, CROWD_ARMY.keep)
     const want = new Set<number>(pick)
     for (let i = 0; i < list.length; i++) if (was[i] && !want.has(i)) this.returnCaptain(list[i])
+    // smoothness pass: each lend builds the captain a fresh animator; a wave arriving used to lend ten in
+    // one frame (a stutter as enemies spawn in). A few a frame, nearest first; the crowd draws the rest meanwhile.
+    let lends = LENDS_PER_FRAME
     for (const i of pick) {
       const f = list[i]
       if (f.figure.anim) continue
       const free = this.capFree.get(f.faction)
-      const cap = free?.pop()
-      if (cap) this.lendCaptain(f, cap)
-      else this.makeCaptain(f.faction)
+      if (free && free.length > 0) {
+        if (lends <= 0) continue
+        lends--
+        this.lendCaptain(f, free.pop()!)
+      } else this.makeCaptain(f.faction)
     }
   }
 
@@ -4546,6 +4560,25 @@ export class Game {
     const free = this.capFree.get(cap.id) ?? []
     free.push(cap)
     this.capFree.set(cap.id, free)
+  }
+
+  /**
+   * Smoothness pass: the pool of captains lent to soldiers near the camera is filled while nothing is
+   * happening (the intro, the countdown, a Last Stand break), one build per element at a time, so a wave
+   * arriving does not build them in the middle of the fight.
+   */
+  private prefillCaptains(): void {
+    if (!this.warmed || this.phase === 'menu' || this.phase === 'ended') return
+    const quiet = this.phase === 'intro' || (this.countT >= 0 && !countdownDone(this.countT)) || this.stand?.phase === 'break'
+    if (!quiet) return
+    const tier = this.perf.tier === 'high' ? 2 : this.perf.tier === 'medium' ? 1 : 0
+    const want = POOL_READY[tier]
+    const lent = new Map<ElementId, number>()
+    for (const f of this.fighters) if (f.figure.crowd && f.figure.anim) lent.set(f.faction, (lent.get(f.faction) ?? 0) + 1)
+    for (const id of ORDER) {
+      const have = (this.capFree.get(id)?.length ?? 0) + (lent.get(id) ?? 0)
+      if (have < want) this.makeCaptain(id)
+    }
   }
 
   /** One more pooled captain of an element (loading takes a moment; the soldier stays in the crowd meanwhile). */
@@ -4601,7 +4634,7 @@ export class Game {
       k = 1
     }
     const root = f.figure.root
-    this.crowd.add(f.faction, root.position.x, root.position.y, root.position.z, f.yaw, root.scale.x, pose.clip, pose.t, g.r * k, g.g * k, g.b * k, f.legion ? LEGION.tint[f.legion] : 0)
+    this.crowd.add(f.faction, root.position.x, root.position.y, root.position.z, f.drawYaw, root.scale.x, pose.clip, pose.t, g.r * k, g.g * k, g.b * k, f.legion ? LEGION.tint[f.legion] : 0)
     if (f.alive && f.burnT > 0 && dt > 0) this.burnWisps(f, dt)
     this.soakLook(f, dt)
   }
@@ -4655,7 +4688,7 @@ export class Game {
     anim.animator.lite = !hero && this.crowdOn && (anim.lod.level === CROWD_LEVEL || !seen)
     if (!hero) {
       const d = Math.hypot(f.x - this.camera.position.x, f.z - this.camera.position.z)
-      const every = !seen ? 1 / 6 : d < 18 ? 0 : d < 38 ? 1 / 30 : 1 / 12
+      const every = animInterval(d, seen)
       const acc = (this.animAcc.get(f) ?? 0) + dt
       if (acc < every) {
         this.animAcc.set(f, acc)
@@ -7698,7 +7731,7 @@ export class Game {
       }
       const group = new THREE.Group()
       group.position.set(0, -400, 0)
-      const caps: { lod: { set(level: number): void } }[] = []
+      const caps: Captain[] = []
       for (const id of ORDER) {
         const c = await loadCaptain(id)
         if (c) {
@@ -7720,6 +7753,13 @@ export class Game {
       } finally {
         this.scene.remove(group)
       }
+      // and they are not thrown away: they start the pool lent to soldiers near the camera
+      for (const c of caps) {
+        c.root.removeFromParent()
+        const free = this.capFree.get(c.id) ?? []
+        free.push(c)
+        this.capFree.set(c.id, free)
+      }
       // the crowd (8.3): each element's soldier baked and its shaders compiled before Start
       for (const id of ORDER) {
         await this.crowd.prepare(id)
@@ -7731,9 +7771,64 @@ export class Game {
       await this.kit.warm(this.renderer, this.camera)
       await this.storm.vis.warm(this.renderer, this.scene, this.camera)
       this.warmed = true
+      if (this.wantsLegion()) await this.warmLegion()
     } catch {
       /* warming is only a head start */
     }
+  }
+
+  /** Last Stand is chosen (being played, or the remembered setup on the menu). */
+  private wantsLegion(): boolean {
+    if (this.phase !== 'menu') return this.mode.id === 'stand'
+    try {
+      return (JSON.parse(localStorage.getItem('eb_match') ?? '{}') as { mode?: string }).mode === 'stand'
+    } catch {
+      return false
+    }
+  }
+
+  private legionWarm: Promise<void> | null = null
+  /**
+   * Smoothness pass: the Hollow Legion's look on a lent captain (9.4) is a program of its own; it compiled
+   * when the first horde soldier near the camera was lent a captain, mid-wave. Compiled once here instead
+   * (after the menu warm-up when Last Stand is chosen, or as a Last Stand match starts), on pooled captains.
+   */
+  private warmLegion(): Promise<void> {
+    if (this.legionWarm) return this.legionWarm
+    const run = async () => {
+      const group = new THREE.Group()
+      group.position.set(0, -400, 0)
+      const caps: Captain[] = []
+      for (const id of ORDER) {
+        const c = this.capFree.get(id)?.[0]
+        if (!c) continue
+        caps.push(c)
+        group.add(c.root)
+        legionCaptain(c, 1)
+      }
+      if (caps.length === 0) {
+        this.legionWarm = null
+        return
+      }
+      this.scene.add(group)
+      try {
+        for (const level of [this.lodMin, CROWD_LEVEL]) {
+          for (const c of caps) c.lod.set(level)
+          await this.renderer.compileAsync(this.scene, this.camera)
+          await new Promise<void>((r) => requestAnimationFrame(() => r()))
+        }
+      } catch {
+        /* only a head start */
+      } finally {
+        this.scene.remove(group)
+        for (const c of caps) {
+          legionCaptain(c, 0)
+          group.remove(c.root)
+        }
+      }
+    }
+    this.legionWarm = run()
+    return this.legionWarm
   }
 
   /** Test hook flag: the menu warm-up finished. */
@@ -7745,6 +7840,7 @@ export class Game {
     this.visTime = time
     if (this.posts && this.postVis) this.postVis.sync(this.posts.views, animDt)
     const player = this.player()
+    this.prefillCaptains()
     this.lendCaptains()
     this.camera.updateMatrixWorld()
     this.crowd.begin(this.camera)
@@ -7752,7 +7848,8 @@ export class Game {
       const fig = f.figure
       // a fallen body sinks into the ground after a few seconds (9.4, bodies.ts)
       fig.root.position.set(f.x, heightAt(f.x, f.z) + f.mv.y - (f.alive ? 0 : bodySink(f.deadT)), f.z)
-      fig.root.rotation.y = f.yaw
+      f.drawYaw = easeYaw(f.drawYaw, f.yaw, animDt, f.role === 'player' ? YAW_EASE.player : YAW_EASE.bot)
+      fig.root.rotation.y = f.drawYaw
       if (fig.crowd && !fig.anim) {
         this.drawCrowd(f, time, animDt)
         continue
@@ -7783,14 +7880,14 @@ export class Game {
         this.animateCaptain(f, animDt)
         // Bank into turns: hard while flying, a touch while running.
         if (animDt > 0) {
-          let turn = f.yaw - f.prevYaw
+          let turn = f.drawYaw - f.prevYaw
           turn = Math.atan2(Math.sin(turn), Math.cos(turn)) / animDt
           const k = f.mv.flying ? 0.13 : 0.035
           const lim = f.mv.flying ? 0.5 : 0.12
           const want = f.alive ? clamp(-turn * k * Math.min(1, Math.hypot(f.mv.vx, f.mv.vz) / 4), -lim, lim) : 0
           f.bank += (want - f.bank) * (1 - Math.exp(-8 * animDt))
         }
-        f.prevYaw = f.yaw
+        f.prevYaw = f.drawYaw
         fig.twist.rotation.z = f.bank
       }
       if (f.guard > 0 && f.alive) fig.root.visible = Math.sin(time * 26) > 0
@@ -8632,6 +8729,14 @@ export class Game {
         crowdInfo() {
           return self.crowd.info()
         },
+        /** Test hook (smoothness pass): captains built (ms each on the main thread), pooled, lent; programs compiled. */
+        poolInfo() {
+          const free: Record<string, number> = {}
+          for (const [k, v] of self.capFree) free[k] = v.length
+          let lent = 0
+          for (const f of self.fighters) if (f.figure.crowd && f.figure.anim) lent++
+          return { builds: CAPTAIN_BUILDS.slice(), free, lent, programs: self.renderer.info.programs?.length ?? 0, fighters: self.fighters.length }
+        },
         /** Test hook (MASTER_PLAN 8.3): average ms per frame of the sim, the visuals and the render over `n` frames. */
         frameCost(n = 30, simulate = true) {
           const info = self.renderer.info
@@ -8664,6 +8769,36 @@ export class Game {
           }
           const r = (v: number) => +(v / n).toFixed(2)
           return { sim: r(sim), visuals: r(vis), render: r(ren), calls: Math.round(calls / n), tris: Math.round(tris / n), alive: self.fighters.filter((f) => f.alive).length, rigged: self.fighters.filter((f) => f.alive && f.figure.anim).length, crowd: self.crowd.info(), making: [...self.capMaking.values()].reduce((x, y) => x + y, 0) }
+        },
+        /** Test hook (smoothness pass): like frameCost, but each frame's own ms (sim / visuals / render), the shader
+         *  programs it compiled and the captains it built, so a spike can be traced to its cause. */
+        frameTrace(n = 60, draw = true) {
+          const info = self.renderer.info
+          const out: { sim: number; vis: number; ren: number; prog: number; built: number[]; alive: number; lent: number; names?: string[] }[] = []
+          for (let i = 0; i < n; i++) {
+            const p0 = info.programs?.length ?? 0
+            const b0 = CAPTAIN_BUILDS.length
+            const t0 = performance.now()
+            self.input.sample()
+            self.takeEdges()
+            self.updateSim(1 / 30, 1 / 30)
+            const t1 = performance.now()
+            self.updateCamera(1 / 30, { dx: 0, dy: 0, wheel: 0 })
+            self.updateVisuals(t1 / 1000)
+            self.camera.updateMatrixWorld()
+            const t2 = performance.now()
+            if (draw) self.post.render()
+            const t3 = performance.now()
+            let lent = 0, alive = 0
+            for (const f of self.fighters) {
+              if (f.alive) alive++
+              if (f.figure.crowd && f.figure.anim) lent++
+            }
+            const row: (typeof out)[number] = { sim: +(t1 - t0).toFixed(1), vis: +(t2 - t1).toFixed(1), ren: +(t3 - t2).toFixed(1), prog: (info.programs?.length ?? 0) - p0, built: CAPTAIN_BUILDS.slice(b0), alive, lent }
+            if (row.prog > 0) row.names = (info.programs ?? []).slice(-row.prog).map((p) => `${p.name}|${String((p as unknown as { cacheKey: string }).cacheKey).slice(0, 160)}`)
+            out.push(row)
+          }
+          return out
         },
         /** Test hook: stun every foe of the player for `seconds` (they stand still and do not hit back). */
         stillFoes(seconds: number) {
