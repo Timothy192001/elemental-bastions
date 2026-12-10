@@ -1,0 +1,138 @@
+// Tests for storm.ts (MASTER_PLAN 9.6 Harmony Storm).
+import assert from 'node:assert/strict'
+import {
+  PIECES, STORM, blastKnock, botWantsStorm, canStart, grown, hoverStep, isMulti, killsToFill, nextShot, orbitPoint,
+  pieceEl, pieceSlot, regrow, riseHeight, slamHit, slamRing, spinK, stormDamage, stormGain, stormLeft, stormPhase,
+} from './storm.ts'
+
+const near = (a: number, b: number, e = 1e-6): boolean => Math.abs(a - b) < e
+
+// the meter: about 20 kills fill it, clamped, revives and multi-hits count, nonsense is safe
+assert.equal(killsToFill(), 20)
+let m = 0
+for (let i = 0; i < 19; i++) m = stormGain(m, 'kill')
+assert.equal(canStart(m, false), false)
+m = stormGain(m, 'kill')
+assert.equal(canStart(m, false), true)
+assert.equal(canStart(m, true), false)
+assert.equal(stormGain(0.99, 'revive'), 1)
+assert.ok(near(stormGain(0, 'assist'), STORM.gain.assist))
+assert.equal(stormGain(NaN, 'kill'), STORM.gain.kill)
+assert.ok(STORM.gain.kill > STORM.gain.assist)
+assert.equal(isMulti(2), false)
+assert.equal(isMulti(3), true)
+
+// phases: rise, storm, slam, then over; 15 s of storm
+assert.equal(stormPhase(-1), null)
+assert.equal(stormPhase(0), 'rise')
+assert.equal(stormPhase(STORM.rise + 0.01), 'storm')
+assert.equal(stormPhase(STORM.rise + STORM.time + 0.01), 'slam')
+assert.equal(stormPhase(STORM.rise + STORM.time + STORM.slam + 0.01), null)
+assert.equal(STORM.time, 15)
+assert.equal(stormLeft(0), STORM.time)
+assert.ok(near(stormLeft(STORM.rise + 5), STORM.time - 5))
+assert.equal(stormLeft(99), 0)
+
+// rising eases from the ground to the rest height
+assert.equal(riseHeight(0), 0)
+assert.ok(near(riseHeight(STORM.rise), STORM.hover.rest))
+assert.ok(riseHeight(STORM.rise * 0.5) > 0 && riseHeight(STORM.rise * 0.5) < STORM.hover.rest)
+
+// hovering stays 3-8 m up; Jump climbs, letting go settles back to rest
+let y: number = STORM.hover.rest
+for (let i = 0; i < 200; i++) y = hoverStep(y, true, 0.05)
+assert.equal(y, STORM.hover.max)
+for (let i = 0; i < 400; i++) y = hoverStep(y, false, 0.05)
+assert.ok(near(y, STORM.hover.rest, 0.01))
+assert.equal(hoverStep(0, false, 0.01), STORM.hover.min)
+
+// the orbit: 12 pieces, four of each element, in order rock / fire / water
+assert.equal(PIECES, 12)
+assert.deepEqual([0, 1, 2, 3].map(pieceEl), ['earth', 'fire', 'water', 'earth'])
+assert.equal(pieceSlot(11).ring, 2)
+assert.equal(pieceSlot(11).slot, 3)
+const count = { earth: 0, fire: 0, water: 0 }
+for (let i = 0; i < PIECES; i++) count[pieceEl(i)]++
+assert.deepEqual(count, { earth: 4, fire: 4, water: 4 })
+// each piece stays on its ring's radius, outside the bubble, rock outermost
+for (let r = 0; r < STORM.rings.length; r++) {
+  for (let s = 0; s < STORM.perRing; s++) {
+    for (const t of [0, 0.37, 2.5]) {
+      const p = orbitPoint(r, s, t)
+      assert.ok(near(Math.hypot(p.x, p.y, p.z), STORM.rings[r].r, 1e-9))
+    }
+  }
+  assert.ok(STORM.rings[r].r - STORM.rings[r].size > STORM.bubble.r)
+}
+assert.ok(STORM.rings[0].r > STORM.rings[1].r && STORM.rings[1].r > STORM.rings[2].r)
+// the rings are tilted: pieces go above and below the middle
+const ys = Array.from({ length: 24 }, (_, k) => orbitPoint(2, 0, k / 24 / STORM.rings[2].spin).y)
+assert.ok(Math.max(...ys) > 0.5 && Math.min(...ys) < -0.5)
+// it moves with time, and faster with speed
+const p0 = orbitPoint(0, 0, 0)
+const p1 = orbitPoint(0, 0, 0.5)
+const p2 = orbitPoint(0, 0, 0.5, 2)
+assert.ok(Math.hypot(p1.x - p0.x, p1.z - p0.z) > 0.1)
+assert.ok(Math.hypot(p2.x - p0.x, p2.y - p0.y, p2.z - p0.z) > Math.hypot(p1.x - p0.x, p1.y - p0.y, p1.z - p0.z))
+assert.equal(spinK(0), 1)
+assert.ok(spinK(12) > spinK(4))
+assert.ok(spinK(999) <= 2.5)
+
+// shooting goes through the pieces in turn and skips the ones still growing back
+const ready = Array(PIECES).fill(true)
+let shot = nextShot(0, ready)
+assert.deepEqual(shot, { piece: 0, cursor: 1 })
+ready[1] = false
+shot = nextShot(1, ready)
+assert.deepEqual(shot, { piece: 2, cursor: 3 })
+assert.deepEqual(nextShot(11, ready), { piece: 11, cursor: 0 })
+assert.equal(nextShot(0, Array(PIECES).fill(false)), null)
+assert.equal(nextShot(0, []), null)
+// a stream of 12 empties the orbit, with each element in turn
+const r2 = Array(PIECES).fill(true)
+const order: string[] = []
+let c = 0
+for (let k = 0; k < PIECES; k++) {
+  const s = nextShot(c, r2)
+  assert.ok(s)
+  r2[s!.piece] = false
+  c = s!.cursor
+  order.push(pieceEl(s!.piece))
+}
+assert.deepEqual(order.slice(0, 6), ['earth', 'fire', 'water', 'earth', 'fire', 'water'])
+assert.equal(nextShot(c, r2), null)
+// a fired piece grows back after 1.5 s
+assert.equal(regrow(STORM.regrow, 1), STORM.regrow - 1)
+assert.equal(regrow(0.2, 1), 0)
+assert.equal(grown(STORM.regrow), 0)
+assert.equal(grown(0), 1)
+// a held stream (every 0.15 s) goes round all 12 slower than they grow back, so it never runs dry
+assert.ok(STORM.every * PIECES >= STORM.regrow)
+
+// half damage in the storm
+assert.equal(stormDamage(40), 20)
+assert.equal(stormDamage(-5), 0)
+
+// the slam: pieces land round a ring, hitting hardest where they land
+const ring = slamRing(10, -5, 12)
+assert.equal(ring.length, 12)
+for (const q of ring) assert.ok(near(Math.hypot(q.x - 10, q.z + 5), STORM.slamRing.r, 1e-9))
+assert.equal(slamHit(0), STORM.slamRing.damage)
+assert.ok(slamHit(1) < slamHit(0) && slamHit(1) > 0)
+assert.equal(slamHit(STORM.slamRing.hit), 0)
+assert.equal(slamRing(0, 0, 0).length, 0)
+
+// the air blast throws hardest close in, nothing past 10 m
+assert.equal(blastKnock(0), STORM.blast.knock)
+assert.ok(blastKnock(5) < blastKnock(1))
+assert.equal(blastKnock(10.5), 0)
+assert.ok(STORM.shock.knock >= 22)
+
+// a bot calls it with a crowd round it or the Heartstone low, never without a full meter
+assert.equal(botWantsStorm(1, 10, 1), true)
+assert.equal(botWantsStorm(1, 3, 0.3), true)
+assert.equal(botWantsStorm(1, 3, 0.9), false)
+assert.equal(botWantsStorm(0.5, 30, 0.1), false)
+assert.equal(botWantsStorm(1, 3, NaN), false)
+
+console.log('storm tests passed')

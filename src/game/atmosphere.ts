@@ -11,13 +11,14 @@ export const ATMOSPHERE = {
   // it. density is fog per metre of view at valleyY.
   valleyY: -2.5,
   falloff: 2.0,
-  density: 0.012,
+  // halved on 10 Dec (Tim: "the map is too foggy"; was 0.012), with the distance fog in sky.ts pushed back
+  density: 0.006,
   // How white the valley mist is compared with the fog colour (0 = same, 1 = white).
   mistWhite: 0.15,
   // Far haze: beyond the fog start the colour drifts toward this blue-grey (display values, 0..1),
   // up to hazeShare of the way at the fog end.
   haze: [0.6, 0.68, 0.78] as [number, number, number],
-  hazeShare: 0.6,
+  hazeShare: 0.45,
 }
 
 const lin = (v: number) => Math.pow(v, 2.2)

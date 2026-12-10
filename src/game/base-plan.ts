@@ -22,8 +22,10 @@ export const CITY = {
   wallThick: 3.4,
   wallColR: 2.0,
   wallColStep: 2.4,
-  /** Wall height per element (m): Ba Sing Se's walls are the tallest. */
-  wallH: { earth: 11.5, fire: 9.5, air: 8.5, water: 9.5 } as Record<ElementId, number>,
+  /** Wall height per element (m): Ba Sing Se's walls are the tallest. Raised half again on 10 Dec (Tim:
+   *  "make the walls higher"; was 11.5 / 9.5 / 8.5 / 9.5): towers, gatehouses, the span over the gate
+   *  and the banners all follow this. */
+  wallH: { earth: 17, fire: 14, air: 13, water: 14 } as Record<ElementId, number>,
   /** Half the gate opening (m) and the gatehouse towers either side of it. */
   gateHalf: 5,
   gateHouse: 5.4,

@@ -42,6 +42,7 @@ Grouped by area. Each line: symptom → cause → fix.
 - Vertex-colour dust never showed → the mesh had no colour channel. → Add one.
 - Hair turned white → colour replaced the texture instead of multiplying it. → Multiply.
 - Hit-flash picked the wrong part → "part with most vertices" became the hair. → Skip parts by name.
+- Recoloured armour stayed navy in the game though the viewer showed black → the model's lacquer is a metal (metalness 1), so it mirrors the sky. → For a painted / lacquered look set `metalness = 0` (and drop the metalness map), soften `envMapIntensity`; measure pixels before trusting a dark picture by eye.
 - Menu froze for seconds during the shader warm-up → `renderer.compile` (and a first render) wait for the driver to link every program. → `await renderer.compileAsync(scene, camera)` before warm-up renders; it uses `KHR_parallel_shader_compile` where offered and falls back to the old behaviour otherwise. Headless Chrome does not offer it, so measure the freeze on a real phone. If a match can start while it waits, do not hide objects the match may now own afterwards (check a `clear()` counter or a `used` flag).
 
 ## 4. Performance and quality

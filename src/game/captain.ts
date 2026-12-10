@@ -9,7 +9,6 @@
 // speed-blended idle / walk / jog / sprint base, and one full-body action on top (jump, roll, block,
 // combo hit, hit reaction, death) that fades in and out. The rules stay where they are; this only
 // decides what the body looks like doing them.
-import { HARMONY } from './harmonist.ts'
 import * as THREE from 'three'
 import { REACT, downPhase, flinch, type HitSide } from './react.ts'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
@@ -1721,26 +1720,25 @@ export async function loadCaptain(id: ElementId): Promise<Captain | null> {
 }
 
 // ---- The Harmonist's look (MASTER_PLAN 9.5) ----------------------------------------------------
-// Every part keeps its texture's light and shade but takes one element's colour: legs earth green,
-// chest fire red, arms water blue, robe and sash air orange. Done on this captain's own materials
-// (loadCaptain clones them), through a uniform, so it costs one program per part and nothing per frame.
-
-// Parts by material; `limb_lacquer` is both arms and legs (merged at load), so it is split in the bind
-// pose (the mesh's own position attribute, before skinning): arms are out from the body above the
-// hips (all four captains share the rig, so one line fits them all; measured on the Fire captain:
-// leg plates |x| <= 0.21 below y 0.9, arm plates |x| >= 0.22 above y 0.6).
-const HARM_PARTS: [RegExp, ElementId, ElementId][] = [
-  [/torso_lacquer/, 'fire', 'fire'],
-  [/(limb|leg)_lacquer/, 'water', 'earth'],
-  [/gauntlet_lacquer/, 'water', 'water'],
-  [/(^|_)fabric$|torso_cloth/, 'air', 'air'],
+// Done on this captain's own materials (loadCaptain clones them), through a uniform, so it costs one
+// program per part and nothing per frame. (Until 10 Dec each part took one element's colour.)
+// The Harmonist (the master bender) wears a black samurai outfit (Tim, 10 Dec): black lacquered plates
+// with a soft gloss, near-black leather lacing and charcoal cloth. The texture's own shading is kept
+// (multiplied into the black) so the lacing, plate edges and folds still read; gold trim and the medallion
+// (which glows in the element being bent) stay as they are.
+const HARM_PARTS: [RegExp, number, number | null][] = [
+  // [material name, colour, roughness (null: keep)]. The model's lacquer is a metal (metalness 1), which
+  // would mirror the sky and read navy blue at dusk; real lacquer is not a metal, so it becomes a
+  // dielectric with a soft gloss.
+  [/(torso|limb|leg|gauntlet)_lacquer/, 0x141416, 0.52],
+  [/(^|_)fabric$|torso_cloth/, 0x1d1c20, null],
+  [/leather$/, 0x1b1714, null],
 ]
 const HARM_FRAG = `
-  vec3 ebHc = (vHarmP.y > 0.6 && abs(vHarmP.x) > 0.215) ? uHarmA : uHarmB;
   float ebHl = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-  diffuseColor.rgb = mix(diffuseColor.rgb, ebHc * (0.35 + 2.4 * ebHl), 0.88);`
+  diffuseColor.rgb = uHarm * (0.35 + 2.4 * ebHl);`
 
-/** Paint a captain in the Harmonist's four colours (once) and set its medallion and moves to `el`. */
+/** Dress a captain in the Harmonist's black outfit (once) and set its medallion and moves to `el`. */
 export function harmonizeCaptain(c: Captain, el: ElementId): void {
   const root = c.root
   if (!root.userData.harmDone) {
@@ -1753,22 +1751,25 @@ export function harmonizeCaptain(c: Captain, el: ElementId): void {
     for (const mat of mats) {
       const part = HARM_PARTS.find(([re]) => re.test(mat.name ?? ''))
       if (!part) continue
-      const arms = new THREE.Color(HARMONY.colors[part[1]])
-      const legs = new THREE.Color(HARMONY.colors[part[2]])
+      const tint = new THREE.Color(part[1])
       const prev = mat.onBeforeCompile
       const prevKey = mat.customProgramCacheKey()
       mat.onBeforeCompile = (sh, r) => {
         prev.call(mat, sh, r)
-        sh.uniforms.uHarmA = { value: arms }
-        sh.uniforms.uHarmB = { value: legs }
-        sh.vertexShader = 'varying vec2 vHarmP;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvHarmP = position.xy;')
-        sh.fragmentShader =
-          'uniform vec3 uHarmA;\nuniform vec3 uHarmB;\nvarying vec2 vHarmP;\n' +
-          sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n' + HARM_FRAG)
+        sh.uniforms.uHarm = { value: tint }
+        sh.fragmentShader = 'uniform vec3 uHarm;\n' + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n' + HARM_FRAG)
       }
-      mat.customProgramCacheKey = () => prevKey + '|eb-harm'
-      // drop the Earth / Water lacquer tints (finishElement): the four colours replace them
+      mat.customProgramCacheKey = () => prevKey + '|eb-harm-black'
+      // drop the Earth / Water lacquer tints (finishElement): the black replaces them
       mat.color.setRGB(1, 1, 1)
+      if (part[2] !== null) {
+        mat.metalness = 0
+        mat.metalnessMap = null
+        mat.roughness = part[2]
+        mat.roughnessMap = null
+        // the dusk sky is bright blue: a full-strength reflection turned the black plates navy
+        mat.envMapIntensity = 0.35
+      }
       mat.needsUpdate = true
     }
   }
