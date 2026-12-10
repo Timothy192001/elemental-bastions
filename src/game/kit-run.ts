@@ -1,0 +1,775 @@
+// Runs the move kit (MASTER_PLAN 8.9; rules and numbers in kit.ts): the jabs, the Bending Walls, the
+// control and utility moves and the ground pound's burst. Like techniques-run.ts it never reaches into
+// the game: game.ts passes a small host for hits, heals and pushes, and asks back which fighters have a
+// wall up (`wallOf`) or a buff (`takenK`, `speedK`).
+import * as THREE from 'three'
+import type { ElementId } from './elements.ts'
+import type { FxBus } from './fx.ts'
+import type { FireVisuals } from './fire-visuals.ts'
+import type { WaterVisuals } from './water-visuals.ts'
+import { waterMaterial } from './water-visuals.ts'
+import { stoneWall, rockGeometry, rockMaterial, type EarthVisuals } from './earth-visuals.ts'
+import { airShotLook, type AirVisuals } from './air-visuals.ts'
+import type { AudioBus } from './audio.ts'
+import { ELEMENT_SFX } from './element-sfx.ts'
+import { heightAt } from './terrain.ts'
+import { sweptHit } from './techniques.ts'
+import { KIT, inCone, pickInCone, poundDamage, wallCovers } from './kit.ts'
+
+export interface KitUnit {
+  id: number
+  faction: ElementId
+  x: number
+  z: number
+  yaw: number
+  radius: number
+  alive: boolean
+  hp: number
+  maxHp: number
+  mv: { y: number }
+}
+
+export interface KitHitOpts {
+  knock?: number
+  burn?: number
+  slow?: number
+  stun?: number
+  launch?: number
+  from?: { x: number; z: number } | null
+  unblockable?: boolean
+}
+
+export interface KitHost {
+  units(): readonly KitUnit[]
+  foe(a: ElementId, b: ElementId): boolean
+  hit(victim: KitUnit, caster: KitUnit, damage: number, o: KitHitOpts): void
+  heal(c: KitUnit, amount: number): void
+  /** a shove on the knockback channel, m/s */
+  push(c: KitUnit, vx: number, vz: number): void
+  shake(x: number, z: number, strength: number): void
+  far(x: number, z: number): boolean
+  pressGrass(x: number, z: number, k: number): void
+  /** a rock spike bursting up out of the ground (the fissure's, signature-visuals.ts) */
+  spike(x: number, z: number, size: number): void
+}
+
+export interface KitFx {
+  fx: FxBus
+  smoke: FxBus
+  fire: FireVisuals
+  water: WaterVisuals
+  earth: EarthVisuals
+  air: AirVisuals
+  audio: AudioBus
+}
+
+const rnd = (a: number): number => (Math.random() - 0.5) * 2 * a
+const HAND_Y = 1.3
+
+interface Jab { el: ElementId; c: KitUnit; obj: THREE.Object3D; x: number; y: number; z: number; lift: number; dx: number; dz: number; went: number; power: number }
+interface Wall { el: ElementId; c: KitUnit; fx: number; fz: number; t: number; life: number; obj: THREE.Object3D | null; touched: Map<number, number> }
+interface Buff { armour: number; scooter: number; heal: number; healRate: number; jet: number; jetHit: Set<number> }
+interface Prison { c: KitUnit; v: KitUnit; t: number; life: number }
+interface Pending { at: number; fn: () => void }
+
+export class KitRunner {
+  private time = 0
+  private pending: Pending[] = []
+  private jabs: Jab[] = []
+  private walls: Wall[] = []
+  private buffs = new Map<number, Buff>()
+  private prisons: Prison[] = []
+  private bolt: { t: number; line: THREE.Line[] } | null = null
+  // one shape of each kind, made at the start (only the player uses the kit)
+  private readonly shapes: {
+    earthWall: THREE.Group
+    waterWall: THREE.Mesh
+    airShield: THREE.Object3D
+    ice: THREE.Group
+    bolts: THREE.Line[]
+    scooter: THREE.Object3D
+    armour: THREE.InstancedMesh
+  }
+  private readonly fireJabMat = new THREE.MeshBasicMaterial({ color: 0xffb04a, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false })
+  private readonly jabGeo = new THREE.SphereGeometry(1, 12, 8)
+  private readonly rockGeo = rockGeometry(1, 23)
+  private readonly rockMat = rockMaterial()
+  private readonly m4 = new THREE.Matrix4()
+  /** counts for the test hook */
+  readonly made: Record<string, number> = {}
+  hits = 0
+
+  constructor(private readonly scene: THREE.Scene, private readonly host: KitHost, private readonly f: KitFx) {
+    const hide = <T extends THREE.Object3D>(o: T): T => {
+      o.visible = false
+      o.frustumCulled = false
+      scene.add(o)
+      return o
+    }
+    const earthWall = stoneWall()
+    earthWall.scale.set(1.4, 1.45, 1.4)
+    // the water wall: a curved standing sheet of water, open toward the caster
+    const sheet = new THREE.CylinderGeometry(3, 3, 2.6, 28, 4, true, -0.75, 1.5)
+    sheet.translate(0, 1.3, -3)
+    const waterWall = new THREE.Mesh(sheet, waterMaterial('jet', true, false, 0.55))
+    const airShield = airShotLook(false, KIT.wall.airR)
+    // ice prison: cut crystals round the foe
+    const ice = new THREE.Group()
+    const iceMat = waterMaterial('ice', false, false, 0.7)
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2
+      const c = new THREE.Mesh(new THREE.OctahedronGeometry(1, 0), iceMat)
+      const tall = 1.1 + (i % 3) * 0.35
+      c.scale.set(0.32, tall, 0.32)
+      c.position.set(Math.sin(a) * 0.55, tall * 0.55, Math.cos(a) * 0.55)
+      c.rotation.set(Math.cos(a) * 0.3, a, -Math.sin(a) * 0.3)
+      ice.add(c)
+    }
+    // lightning: three jagged lines, white-blue and added on
+    const boltMat = new THREE.LineBasicMaterial({ color: 0xcfe8ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })
+    const bolts = [0, 1, 2].map(() => {
+      const g = new THREE.BufferGeometry()
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(24 * 3), 3))
+      return hide(new THREE.Line(g, boltMat))
+    })
+    const scooter = airShotLook(false, 0.55)
+    // stone armour: plates of rock that ride on the body
+    const armour = new THREE.InstancedMesh(rockGeometry(0.18, 5), rockMaterial(), 10)
+    armour.castShadow = true
+    this.shapes = {
+      earthWall: hide(earthWall),
+      waterWall: hide(waterWall),
+      airShield: hide(airShield),
+      ice: hide(ice),
+      bolts,
+      scooter: hide(scooter),
+      armour: hide(armour),
+    }
+  }
+
+  /** Compile every shape's shaders now (the menu warm-up), so a move's first use does not stall a phone. */
+  warm(renderer: THREE.WebGLRenderer, camera: THREE.Camera): void {
+    const all = [this.shapes.earthWall, this.shapes.waterWall, this.shapes.airShield, this.shapes.ice, this.shapes.scooter, this.shapes.armour, ...this.shapes.bolts]
+    for (const o of all) o.visible = true
+    try {
+      renderer.compile(this.scene, camera)
+    } finally {
+      for (const o of all) o.visible = false
+    }
+  }
+
+  clear(): void {
+    this.pending = []
+    for (const j of this.jabs) this.dropJab(j)
+    this.jabs = []
+    for (const w of this.walls) this.dropWall(w)
+    this.walls = []
+    this.buffs.clear()
+    this.prisons = []
+    this.bolt = null
+    for (const b of this.shapes.bolts) b.visible = false
+    this.shapes.ice.visible = false
+    this.shapes.scooter.visible = false
+    this.shapes.armour.visible = false
+  }
+
+  info(): Record<string, number | Record<string, number>> {
+    return { jabs: this.jabs.length, walls: this.walls.length, prisons: this.prisons.length, buffs: this.buffs.size, hits: this.hits, made: { ...this.made } }
+  }
+
+  private count(id: string): void {
+    this.made[id] = (this.made[id] ?? 0) + 1
+  }
+
+  private later(dt: number, fn: () => void): void {
+    this.pending.push({ at: this.time + dt, fn })
+  }
+
+  private foes(c: KitUnit): KitUnit[] {
+    return this.host.units().filter((o) => o.alive && this.host.foe(o.faction, c.faction))
+  }
+
+  private hit(o: KitUnit, c: KitUnit, damage: number, opts: KitHitOpts): void {
+    this.hits++
+    this.host.hit(o, c, damage, opts)
+  }
+
+  private buff(id: number): Buff {
+    let b = this.buffs.get(id)
+    if (!b) {
+      b = { armour: 0, scooter: 0, heal: 0, healRate: 0, jet: 0, jetHit: new Set() }
+      this.buffs.set(id, b)
+    }
+    return b
+  }
+
+  // ---------------- what the game asks ----------------
+
+  /** The share of damage a fighter takes (Stone Armour halves it). */
+  takenK(id: number): number {
+    const b = this.buffs.get(id)
+    return b && b.armour > 0 ? KIT.armour.taken : 1
+  }
+
+  /** A fighter's speed multiplier (Air Scooter, Stone Armour). */
+  speedK(id: number): number {
+    const b = this.buffs.get(id)
+    if (!b) return 1
+    return (b.scooter > 0 ? KIT.scooter.speed : 1) * (b.armour > 0 ? KIT.armour.speed : 1)
+  }
+
+  /** The Bending Wall a fighter has up and whether it stops a blow from (sx, sz); null when none. */
+  wallOf(c: KitUnit, sx: number, sz: number): ElementId | null {
+    for (const w of this.walls) {
+      if (w.c.id !== c.id) continue
+      if (wallCovers(w.el, w.fx, w.fz, sx - c.x, sz - c.z)) return w.el
+    }
+    return null
+  }
+
+  /** A wall stopping a blow: a flash of its element where it was struck. */
+  wallStruck(c: KitUnit, el: ElementId, sx: number, sz: number): void {
+    const d = Math.hypot(sx - c.x, sz - c.z) || 1
+    const r = el === 'air' ? KIT.wall.airR : KIT.wall.ahead
+    const x = c.x + ((sx - c.x) / d) * r
+    const z = c.z + ((sz - c.z) / d) * r
+    const y = heightAt(x, z) + c.mv.y + 1.2
+    if (this.host.far(x, z)) return
+    if (el === 'fire') for (let i = 0; i < 8; i++) this.f.fx.flame(x, y, z, rnd(2), 1 + Math.random() * 2, rnd(2), 0.3, 10)
+    else if (el === 'water') this.f.water.splash(x, y, z, 0.7, heightAt(x, z), false)
+    else if (el === 'earth') this.f.earth.grit(x, y, z, 8, 3, 2)
+    else this.f.air.ripple(x, y, z, 'gust', 0.6)
+  }
+
+  // ---------------- the moves ----------------
+
+  /** A jab (power 0) or an Element Shot (power > 0: bigger, harder, slower). */
+  jab(c: KitUnit, el: ElementId, yaw: number, power = 0): void {
+    this.count(power > 0 ? 'shot' : 'jab')
+    const J = KIT.jab[el]
+    const r = J.radius * (1 + power * 1.3)
+    const obj = this.jabLook(el, r)
+    const fx = Math.sin(yaw)
+    const fz = Math.cos(yaw)
+    const x = c.x + fx * 0.7
+    const z = c.z + fz * 0.7
+    const y = heightAt(c.x, c.z) + c.mv.y + HAND_Y
+    obj.position.set(x, y, z)
+    obj.rotation.set(0, yaw, 0)
+    this.scene.add(obj)
+    this.jabs.push({ el, c, obj, x, y, z, lift: Math.min(c.mv.y, 3) + HAND_Y, dx: fx, dz: fz, went: 0, power })
+    const cast = ELEMENT_SFX[el].neutral.cast
+    this.f.audio.elementCues(cast, 0.5 + power * 0.7)
+  }
+
+  private jabLook(el: ElementId, r: number): THREE.Object3D {
+    if (el === 'fire') {
+      const m = new THREE.Mesh(this.jabGeo, this.fireJabMat)
+      m.scale.setScalar(r)
+      return m
+    }
+    if (el === 'water') return this.f.water.shotLook('neutral', r)
+    if (el === 'earth') {
+      const m = new THREE.Mesh(this.rockGeo, this.rockMat)
+      m.scale.setScalar(r)
+      m.castShadow = true
+      return m
+    }
+    return airShotLook(false, r)
+  }
+
+  private dropJab(j: Jab): void {
+    this.scene.remove(j.obj)
+    j.obj.traverse((o) => {
+      const m = o as THREE.Mesh
+      if (!m.isMesh) return
+      // shared shapes stay; per-shot ones (water, air) are freed
+      if (m.geometry !== this.jabGeo && m.geometry !== this.rockGeo) m.geometry.dispose()
+      const mat = m.material as THREE.Material
+      if (j.el === 'air' && mat) mat.dispose()
+    })
+  }
+
+  private stepJabs(dt: number): void {
+    for (let i = this.jabs.length - 1; i >= 0; i--) {
+      const j = this.jabs[i]
+      const J = KIT.jab[j.el]
+      const k = 1 + j.power
+      const sp = J.speed * (1 - j.power * 0.25)
+      const step = sp * dt
+      const ax = j.x
+      const az = j.z
+      j.x += j.dx * step
+      j.z += j.dz * step
+      j.went += step
+      // shots follow the lie of the land at the height they left the hand
+      j.y = heightAt(j.x, j.z) + j.lift
+      j.obj.position.set(j.x, j.y, j.z)
+      j.obj.rotation.x += dt * 9
+      const near = !this.host.far(j.x, j.z)
+      if (near) this.trail(j)
+      let struck: KitUnit | null = null
+      const r = J.radius * (1 + j.power * 1.3)
+      for (const o of this.host.units()) {
+        if (!o.alive || !this.host.foe(o.faction, j.c.faction)) continue
+        const feet = heightAt(o.x, o.z) + o.mv.y
+        if (j.y < feet - r - 0.2 || j.y > feet + 2.1 + r) continue
+        if (sweptHit(ax, az, j.x, j.z, o.x, o.z, r + o.radius)) {
+          struck = o
+          break
+        }
+      }
+      if (struck || j.went >= J.range * (1 + j.power * 0.3)) {
+        if (struck) {
+          // the shot: up to ~3.4x the jab's damage at full charge, and a longer stun
+          this.hit(struck, j.c, J.damage * (1 + j.power * 2.4), {
+            knock: J.knock * (1 + j.power * 0.8), stun: J.stun * (1 + j.power), slow: J.slow, burn: J.burn * k, from: { x: ax, z: az },
+          })
+        }
+        if (j.power > 0.5) this.splashAround(j, struck)
+        if (near) this.burst(j.el, j.x, j.y, j.z, 0.6 + j.power)
+        this.dropJab(j)
+        this.jabs.splice(i, 1)
+      }
+    }
+  }
+
+  /** A strongly charged shot also hurts those round where it bursts. */
+  private splashAround(j: Jab, struck: KitUnit | null): void {
+    const R = 1.6 + j.power * 1.6
+    for (const o of this.foes(j.c)) {
+      if (o === struck) continue
+      const d = Math.hypot(o.x - j.x, o.z - j.z)
+      if (d > R + o.radius) continue
+      this.hit(o, j.c, KIT.jab[j.el].damage * j.power * (1 - d / (R + o.radius)), { knock: 6, from: { x: j.x, z: j.z } })
+    }
+  }
+
+  private trail(j: Jab): void {
+    const f = this.f
+    if (j.el === 'fire') f.fx.flame(j.x + rnd(0.1), j.y + rnd(0.1), j.z + rnd(0.1), -j.dx * 2, 0.4, -j.dz * 2, 0.18, 7 + j.power * 8)
+    else if (j.el === 'water') {
+      if (Math.random() < 0.6) f.fx.droplet(j.x, j.y, j.z, -j.dx * 2 + rnd(1), 0.5, -j.dz * 2 + rnd(1), heightAt(j.x, j.z))
+    } else if (j.el === 'earth') {
+      if (Math.random() < 0.3) f.fx.grit(j.x, j.y, j.z, rnd(1), 0.5, rnd(1), heightAt(j.x, j.z))
+    } else f.air.pocket(j.x, j.y, j.z, 0.6 + j.power, 0.8)
+  }
+
+  private burst(el: ElementId, x: number, y: number, z: number, k: number): void {
+    const f = this.f
+    const g = heightAt(x, z)
+    if (el === 'fire') {
+      f.fire.flash(x, y, z, 0.8 * k)
+      for (let i = 0; i < 10 * k; i++) f.fx.flame(x, y, z, rnd(4), rnd(3) + 1, rnd(4), 0.3, 9 + 6 * k)
+      if (k > 1) f.fire.scorchAt(x, z, 0.8 * k)
+    } else if (el === 'water') {
+      f.water.splash(x, y, z, 0.6 * k, g, false)
+      if (k > 1) f.water.wetAt(x, z, 1.2 * k)
+    } else if (el === 'earth') {
+      f.earth.chunksAt(x, y, z, Math.round(3 * k), 0.4, 4, 3)
+      f.earth.puff(x, y, z, 0, 0.5, 0, k)
+    } else {
+      f.air.ripple(x, y, z, 'blast', 0.5 * k)
+      for (let i = 0; i < 6 * k; i++) f.air.leaf(x, y, z, rnd(5), rnd(3) + 1, rnd(5))
+    }
+    this.f.audio.elementCues(ELEMENT_SFX[el].neutral.land ?? [], 0.4 + 0.5 * k, { x, y, z })
+  }
+
+  /** Bending Wall: up for its element's time in front of the caster (Air: round them). */
+  wall(c: KitUnit, el: ElementId, yaw: number): void {
+    this.count('wall')
+    for (const w of this.walls) if (w.c.id === c.id) this.dropWall(w)
+    this.walls = this.walls.filter((w) => w.c.id !== c.id)
+    const fx = Math.sin(yaw)
+    const fz = Math.cos(yaw)
+    const obj = el === 'earth' ? this.shapes.earthWall : el === 'water' ? this.shapes.waterWall : el === 'air' ? this.shapes.airShield : null
+    if (obj) obj.visible = true
+    if (el === 'earth' && obj) obj.position.set(c.x + fx * KIT.wall.ahead, heightAt(c.x, c.z) - 2.2, c.z + fz * KIT.wall.ahead)
+    this.walls.push({ el, c, fx, fz, t: 0, life: KIT.wall.life[el], obj, touched: new Map() })
+    const x = c.x + fx * KIT.wall.ahead
+    const z = c.z + fz * KIT.wall.ahead
+    const g = heightAt(x, z)
+    if (el === 'earth') {
+      this.f.earth.crack(x, z, 2.5, yaw + Math.PI / 2)
+      this.f.earth.dustBurst(x, z, 14, 3)
+      this.host.shake(x, z, 0.35)
+      this.f.audio.elementCues(ELEMENT_SFX.earth.back.cast, 0.9)
+    } else if (el === 'water') {
+      this.f.water.splash(x, g + 0.5, z, 1.2, g, true)
+      this.f.audio.elementCues(ELEMENT_SFX.water.back.cast, 0.9)
+    } else if (el === 'fire') {
+      this.f.fire.flash(x, g + 1, z, 1.2)
+      this.f.audio.elementCues(ELEMENT_SFX.fire.back.cast, 0.9)
+    } else {
+      this.f.air.burst(c.x, c.z, 5, 8, 10, 8)
+      this.f.audio.elementCues(ELEMENT_SFX.air.back.cast, 0.9)
+    }
+  }
+
+  private dropWall(w: Wall): void {
+    if (w.obj) w.obj.visible = false
+  }
+
+  private stepWalls(dt: number): void {
+    for (let i = this.walls.length - 1; i >= 0; i--) {
+      const w = this.walls[i]
+      w.t += dt
+      const c = w.c
+      if (!c.alive || w.t >= w.life) {
+        this.dropWall(w)
+        this.walls.splice(i, 1)
+        continue
+      }
+      // a fire or water wall turns with you, an earth wall stays where it rose
+      const x = (w.el === 'earth' ? (w.obj?.position.x ?? c.x) : c.x + w.fx * KIT.wall.ahead)
+      const z = (w.el === 'earth' ? (w.obj?.position.z ?? c.z) : c.z + w.fz * KIT.wall.ahead)
+      if (w.el !== 'earth' && w.el !== 'air') {
+        w.fx = Math.sin(c.yaw)
+        w.fz = Math.cos(c.yaw)
+      }
+      const rise = Math.min(1, w.t / 0.25) * Math.min(1, (w.life - w.t) / 0.3)
+      const yaw = Math.atan2(w.fx, w.fz)
+      const g = heightAt(c.x, c.z)
+      if (w.el === 'earth' && w.obj) {
+        const wx = w.obj.position.x
+        const wz = w.obj.position.z
+        w.obj.position.y = heightAt(wx, wz) - 2.2 * (1 - rise)
+        w.obj.rotation.y = yaw
+        // the wall stays put: once you step out from behind it, it no longer covers you
+        if (Math.hypot(c.x - wx, c.z - wz) > KIT.wall.half + 1.5) w.t = Math.max(w.t, w.life - 0.3)
+      } else if (w.el === 'water' && w.obj) {
+        w.obj.position.set(c.x, g + c.mv.y - 2.6 * (1 - rise), c.z)
+        w.obj.rotation.y = yaw + Math.PI
+        if (!this.host.far(x, z) && Math.random() < 0.5) this.f.fx.droplet(x + rnd(2) * w.fz, g + 2.4, z + rnd(2) * -w.fx, rnd(0.5), 0.5, rnd(0.5), g)
+      } else if (w.el === 'air' && w.obj) {
+        w.obj.position.set(c.x, g + c.mv.y + 1, c.z)
+        w.obj.scale.setScalar(0.3 + 0.7 * rise)
+        w.obj.rotation.y += dt * 4
+        if (!this.host.far(c.x, c.z) && Math.random() < 0.6) {
+          const a = Math.random() * Math.PI * 2
+          const R = KIT.wall.airR
+          this.f.air.leaf(c.x + Math.sin(a) * R, g + 0.3 + Math.random() * 2, c.z + Math.cos(a) * R, Math.cos(a) * 5, 1, -Math.sin(a) * 5)
+        }
+      } else if (w.el === 'fire' && !this.host.far(x, z)) {
+        // a wall of fire: flames all along it, every frame
+        for (let k = 0; k < 6; k++) {
+          const s = rnd(KIT.wall.half)
+          this.f.fx.flame(x + w.fz * s, g + 0.2 + Math.random() * 0.6, z - w.fx * s, rnd(0.4), 2.6 + Math.random() * 2.2, rnd(0.4), 0.5, 16 + Math.random() * 10)
+        }
+        if (Math.random() < 0.3) this.f.fire.heat(x, g + 1, z, 2.2, 2.5)
+      }
+      // what touching the wall does to foes
+      for (const o of this.foes(c)) {
+        const dx = o.x - x
+        const dz = o.z - z
+        if (w.el === 'air') {
+          const d = Math.hypot(o.x - c.x, o.z - c.z)
+          if (d < KIT.wall.airR + o.radius && d > 0.01) this.host.push(o, ((o.x - c.x) / d) * KIT.wall.airPush, ((o.z - c.z) / d) * KIT.wall.airPush)
+          continue
+        }
+        const along = Math.abs(dx * w.fz - dz * w.fx)
+        const across = dx * w.fx + dz * w.fz
+        if (along > KIT.wall.half + o.radius || Math.abs(across) > 0.9 + o.radius) continue
+        const last = w.touched.get(o.id) ?? -9
+        if (w.el === 'fire' && this.time - last > 0.4) {
+          w.touched.set(o.id, this.time)
+          this.hit(o, c, KIT.wall.burnDps * 0.4, { burn: 1, knock: 3, from: { x, z }, unblockable: true })
+        } else if (w.el === 'water' && this.time - last > 0.5) {
+          w.touched.set(o.id, this.time)
+          this.hit(o, c, 4, { knock: KIT.wall.push, slow: 1, from: { x: c.x, z: c.z }, unblockable: true })
+        } else if (w.el === 'earth') this.host.push(o, w.fx * 6, w.fz * 6)
+      }
+    }
+  }
+
+  /** The control move (Lightning, Ice Prison, Earth Pillar, Updraft). False when there is no target. */
+  control(c: KitUnit, el: ElementId, yaw: number): boolean {
+    const fx = Math.sin(yaw)
+    const fz = Math.cos(yaw)
+    const foes = this.foes(c)
+    const rel = foes.map((o) => ({ dx: o.x - c.x, dz: o.z - c.z }))
+    if (el === 'fire') {
+      this.count('lightning')
+      const L = KIT.lightning
+      // the wind-up: sparks gather round the fingertips
+      for (let i = 0; i < 12; i++) {
+        const h = heightAt(c.x, c.z) + c.mv.y + HAND_Y
+        this.later(i * (L.windup / 12), () => this.f.fx.glint(c.x + fx * 0.5 + rnd(0.4), h + rnd(0.3), c.z + fz * 0.5 + rnd(0.4), 0, 0, 0, 0.15, 6))
+      }
+      this.later(L.windup, () => this.fireBolt(c, Math.sin(c.yaw), Math.cos(c.yaw)))
+      return true
+    }
+    if (el === 'water') {
+      const P = KIT.prison
+      const i = pickInCone(fx, fz, rel, P.range, P.cone)
+      if (i < 0) return false
+      this.count('prison')
+      const v = foes[i]
+      this.hit(v, c, P.damage, { stun: P.stun, slow: 1, unblockable: true })
+      this.prisons = this.prisons.filter((p) => p.v.id !== v.id)
+      this.prisons.push({ c, v, t: 0, life: P.stun })
+      const g = heightAt(v.x, v.z)
+      this.f.water.splash(v.x, g + 0.4, v.z, 0.9, g, true)
+      this.f.audio.elementCues(ELEMENT_SFX.water.air.cast, 0.9)
+      return true
+    }
+    if (el === 'earth') {
+      const P = KIT.pillar
+      const i = pickInCone(fx, fz, rel, P.range, P.cone)
+      const v = i >= 0 ? foes[i] : null
+      const x = v ? v.x : c.x + fx * P.range * 0.6
+      const z = v ? v.z : c.z + fz * P.range * 0.6
+      this.count('pillar')
+      this.f.earth.crack(x, z, 1.6, yaw)
+      this.f.audio.elementCues(ELEMENT_SFX.earth.neutral.cast, 0.8)
+      this.later(P.delay, () => {
+        this.host.spike(x, z, 1.5)
+        this.f.earth.chunksAt(x, heightAt(x, z) + 0.5, z, 6, 0.4, 5, 6)
+        this.host.shake(x, z, 0.4)
+        for (const o of this.foes(c)) {
+          if (Math.hypot(o.x - x, o.z - z) > P.radius + o.radius) continue
+          this.hit(o, c, P.damage, { launch: P.launch, stun: P.stun, knock: 3, from: { x, z }, unblockable: true })
+        }
+      })
+      return true
+    }
+    // Updraft: everyone in a wide cone in front is lifted off the ground
+    const U = KIT.updraft
+    this.count('updraft')
+    let any = false
+    for (let k = 0; k < foes.length; k++) {
+      if (!inCone(fx, fz, rel[k].dx, rel[k].dz, U.range + foes[k].radius, U.cone)) continue
+      any = true
+      const o = foes[k]
+      this.hit(o, c, U.damage, { launch: U.launch, stun: U.stun, knock: 2, from: { x: c.x, z: c.z } })
+      this.f.air.spiral(o.x, o.z)
+    }
+    const ax = c.x + fx * U.range * 0.5
+    const az = c.z + fz * U.range * 0.5
+    this.f.air.burst(ax, az, 6, 10, 14, 10)
+    this.f.air.ripple(ax, heightAt(ax, az) + 1, az, 'slam', 0.8)
+    this.f.air.wave(ax, az, 0.9)
+    this.f.audio.elementCues(ELEMENT_SFX.air.back.cast, 1)
+    void any
+    return true
+  }
+
+  private fireBolt(c: KitUnit, fx: number, fz: number): void {
+    if (!c.alive) return
+    const L = KIT.lightning
+    const foes = this.foes(c)
+    const i = pickInCone(fx, fz, foes.map((o) => ({ dx: o.x - c.x, dz: o.z - c.z })), L.range, L.cone)
+    const v = i >= 0 ? foes[i] : null
+    const h = heightAt(c.x, c.z) + c.mv.y + HAND_Y
+    const sx = c.x + fx * 0.5
+    const sz = c.z + fz * 0.5
+    const ex = v ? v.x : c.x + fx * L.range
+    const ez = v ? v.z : c.z + fz * L.range
+    const eh = v ? heightAt(v.x, v.z) + v.mv.y + 1.2 : heightAt(ex, ez) + 1
+    if (v) this.hit(v, c, L.damage, { stun: L.stun, knock: 8, burn: 0.5, from: { x: c.x, z: c.z } })
+    // the bolt: three jagged lines that flicker for a moment
+    for (const line of this.shapes.bolts) {
+      const pos = line.geometry.getAttribute('position') as THREE.BufferAttribute
+      const n = pos.count
+      for (let k = 0; k < n; k++) {
+        const u = k / (n - 1)
+        const j = k === 0 || k === n - 1 ? 0 : 0.45
+        pos.setXYZ(k, sx + (ex - sx) * u + rnd(j), h + (eh - h) * u + rnd(j), sz + (ez - sz) * u + rnd(j))
+      }
+      pos.needsUpdate = true
+      line.geometry.computeBoundingSphere()
+      line.visible = true
+    }
+    this.bolt = { t: 0, line: this.shapes.bolts }
+    this.f.fire.flash(ex, eh, ez, 2.2, 14)
+    this.f.fire.flash(sx, h, sz, 1.2)
+    for (let k = 0; k < 14; k++) this.f.fx.spark(ex, eh, ez, rnd(6), Math.random() * 5, rnd(6), heightAt(ex, ez))
+    this.host.shake(ex, ez, 0.45)
+    this.f.audio.elementCues(ELEMENT_SFX.fire.air.land ?? ELEMENT_SFX.fire.neutral.cast, 1.3)
+  }
+
+  /** The utility move (Jet Dash, Healing Water, Stone Armour, Air Scooter). */
+  utility(c: KitUnit, el: ElementId, yaw: number): void {
+    const b = this.buff(c.id)
+    const g = heightAt(c.x, c.z)
+    if (el === 'fire') {
+      this.count('jet')
+      const J = KIT.jet
+      b.jet = J.time
+      b.jetHit = new Set()
+      this.host.push(c, Math.sin(yaw) * J.push, Math.cos(yaw) * J.push)
+      this.f.fire.flash(c.x, g + 0.5, c.z, 1.2)
+      this.f.audio.elementCues(ELEMENT_SFX.fire.forward.cast, 1)
+    } else if (el === 'water') {
+      this.count('heal')
+      b.heal = KIT.heal.time
+      b.healRate = (c.maxHp * KIT.heal.share) / KIT.heal.time
+      this.f.water.gather(c.x, g + c.mv.y + 1.2, c.z, 0.4)
+      this.f.audio.elementCues(ELEMENT_SFX.water.neutral.cast, 0.6)
+    } else if (el === 'earth') {
+      this.count('armour')
+      b.armour = KIT.armour.time
+      this.f.earth.chunksAt(c.x, g + 0.2, c.z, 8, 0.25, 3, 4)
+      this.f.earth.dustBurst(c.x, c.z, 10, 2)
+      this.f.audio.elementCues(ELEMENT_SFX.earth.neutral.cast, 0.7)
+    } else {
+      this.count('scooter')
+      b.scooter = KIT.scooter.time
+      this.f.air.burst(c.x, c.z, 4, 6, 6, 6)
+      this.f.audio.elementCues(ELEMENT_SFX.air.forward.cast, 0.8)
+    }
+  }
+
+  private stepBuffs(dt: number): void {
+    let scooter: KitUnit | null = null
+    let armour: KitUnit | null = null
+    for (const [id, b] of this.buffs) {
+      const c = this.host.units().find((u) => u.id === id)
+      if (!c || !c.alive) {
+        this.buffs.delete(id)
+        continue
+      }
+      const g = heightAt(c.x, c.z)
+      const near = !this.host.far(c.x, c.z)
+      if (b.heal > 0) {
+        b.heal -= dt
+        this.host.heal(c, b.healRate * dt)
+        if (near && Math.random() < 0.7) {
+          const a = Math.random() * Math.PI * 2
+          this.f.fx.glint(c.x + Math.sin(a) * 0.6, g + c.mv.y + 0.3 + Math.random() * 1.6, c.z + Math.cos(a) * 0.6, 0, 1.2, 0, 0.5, 7)
+        }
+      }
+      if (b.armour > 0) {
+        b.armour -= dt
+        armour = c
+        if (b.armour <= 0 && near) this.f.earth.chunksAt(c.x, g + 1, c.z, 8, 0.25, 3, 2)
+      }
+      if (b.scooter > 0) {
+        b.scooter -= dt
+        scooter = c
+        if (near && Math.random() < 0.5) this.f.air.dust(c.x, c.z, rnd(2), rnd(2), 0.7)
+      }
+      if (b.jet > 0) {
+        b.jet -= dt
+        if (near) for (let k = 0; k < 3; k++) this.f.fx.flame(c.x + rnd(0.3), g + c.mv.y + 0.3, c.z + rnd(0.3), rnd(1), 0.6, rnd(1), 0.35, 12)
+        for (const o of this.foes(c)) {
+          if (b.jetHit.has(o.id) || Math.hypot(o.x - c.x, o.z - c.z) > KIT.jet.radius + o.radius) continue
+          b.jetHit.add(o.id)
+          this.hit(o, c, KIT.jet.damage, { burn: KIT.jet.burn, knock: 8, from: { x: c.x, z: c.z } })
+        }
+      }
+      if (b.heal <= 0 && b.armour <= 0 && b.scooter <= 0 && b.jet <= 0) this.buffs.delete(id)
+    }
+    // the scooter ball under the feet, the armour plates on the body
+    const sc = this.shapes.scooter
+    sc.visible = !!scooter
+    if (scooter) {
+      sc.position.set(scooter.x, heightAt(scooter.x, scooter.z) + scooter.mv.y + 0.35, scooter.z)
+      sc.rotation.x += dt * 12
+    }
+    const ar = this.shapes.armour
+    ar.visible = !!armour
+    if (armour) {
+      const g = heightAt(armour.x, armour.z) + armour.mv.y
+      for (let k = 0; k < 10; k++) {
+        const a = (k / 10) * Math.PI * 2 + armour.yaw
+        const y = 0.5 + (k % 5) * 0.28
+        this.m4.makeRotationY(a)
+        this.m4.setPosition(armour.x + Math.sin(a) * 0.32, g + y, armour.z + Math.cos(a) * 0.32)
+        ar.setMatrixAt(k, this.m4)
+      }
+      ar.instanceMatrix.needsUpdate = true
+    }
+  }
+
+  private stepPrisons(dt: number): void {
+    const ice = this.shapes.ice
+    let shown = false
+    for (let i = this.prisons.length - 1; i >= 0; i--) {
+      const p = this.prisons[i]
+      p.t += dt
+      const g = heightAt(p.v.x, p.v.z)
+      if (p.t >= p.life || !p.v.alive) {
+        this.f.water.shatter(p.v.x, g + 1, p.v.z, 1, g)
+        this.prisons.splice(i, 1)
+        continue
+      }
+      if (!shown) {
+        shown = true
+        ice.position.set(p.v.x, g + p.v.mv.y - 0.1, p.v.z)
+        const grow = Math.min(1, p.t / 0.15)
+        ice.scale.set(1, grow, 1)
+      }
+    }
+    ice.visible = shown
+  }
+
+  /** The ground pound lands: a burst of the element round (x, z) and a hit on everyone near. */
+  pound(c: KitUnit, el: ElementId, x: number, z: number): void {
+    this.count('pound')
+    const P = KIT.pound
+    const g = heightAt(x, z)
+    for (const o of this.foes(c)) {
+      const d = Math.hypot(o.x - x, o.z - z)
+      const dmg = poundDamage(el, Math.max(0, d - o.radius))
+      if (dmg <= 0) continue
+      this.hit(o, c, dmg, {
+        knock: P.knock * P.knockK[el], launch: P.launch * P.launchK[el], stun: P.stun, from: { x, z }, unblockable: true,
+        burn: el === 'fire' ? P.burn : 0, slow: el === 'water' ? P.slow : 0,
+      })
+    }
+    const R = P.radius * P.reachK[el]
+    this.host.shake(x, z, 0.6)
+    this.host.pressGrass(x, z, 1)
+    const f = this.f
+    if (el === 'air') {
+      f.air.burst(x, z, 12, 16, 20, 16)
+      f.air.ripple(x, g + 0.6, z, 'slam', 1.4)
+      f.air.wave(x, z, 1.2)
+    } else if (el === 'earth') {
+      f.earth.crater(x, z, 2.6)
+      for (let k = 0; k < 4; k++) f.earth.crack(x, z, 3 + Math.random() * 2, (k / 4) * Math.PI + rnd(0.3))
+      f.earth.spikes(x, z, 1.3)
+      // boulders heave up out of the ground round you
+      for (let k = 0; k < 5; k++) {
+        const a = (k / 5) * Math.PI * 2 + rnd(0.3)
+        const rr = R * (0.45 + Math.random() * 0.3)
+        f.earth.chunksAt(x + Math.sin(a) * rr, g + 0.2, z + Math.cos(a) * rr, 2, 0.7 + Math.random() * 0.3, 2, 6)
+      }
+      f.earth.dustBurst(x, z, 26, R)
+    } else if (el === 'fire') {
+      f.fire.ring(x, z, g, 'ground', R)
+      f.fire.flash(x, g + 1, z, 2)
+      f.fire.scorchAt(x, z, R * 0.7, true)
+      for (let k = 0; k < 30; k++) {
+        const a = Math.random() * Math.PI * 2
+        f.fx.flame(x, g + 0.4, z, Math.sin(a) * 9, 1 + Math.random() * 2, Math.cos(a) * 9, 0.45, 18)
+      }
+    } else {
+      for (let k = 0; k < 3; k++) f.water.wave(x, z, (k / 3) * Math.PI * 2, 'sweep', R)
+      f.water.splash(x, g + 0.4, z, 2, g, false)
+      f.water.wetAt(x, z, R)
+    }
+    this.f.audio.elementCues(ELEMENT_SFX[el].air.land ?? ELEMENT_SFX[el].neutral.cast, 1.4)
+  }
+
+  update(dt: number): void {
+    this.time += dt
+    for (let i = this.pending.length - 1; i >= 0; i--) {
+      const p = this.pending[i]
+      if (this.time < p.at) continue
+      this.pending.splice(i, 1)
+      p.fn()
+    }
+    this.stepJabs(dt)
+    this.stepWalls(dt)
+    this.stepBuffs(dt)
+    this.stepPrisons(dt)
+    if (this.bolt) {
+      this.bolt.t += dt
+      const on = this.bolt.t < 0.18 && Math.floor(this.bolt.t * 40) % 3 !== 2
+      for (const l of this.bolt.line) l.visible = on
+      if (this.bolt.t > 0.2) this.bolt = null
+    }
+  }
+}
