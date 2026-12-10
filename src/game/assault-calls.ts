@@ -17,8 +17,12 @@ export interface V3 {
 }
 
 export const FLYOVER = {
-  /** seconds, camp to keep */
+  /** seconds, camp to keep (the citadel alone); a longer path takes longer, see `flyoverTime` */
   time: 8,
+  /** the longest flyover (s), for the Long Road's kilometre */
+  maxTime: 14,
+  /** metres a second the camera may cover before the flyover takes longer than `time` */
+  speed: 80,
   /** the first and last share of the time ease in and out */
   ease: 0.18,
 }
@@ -44,6 +48,11 @@ export function flyoverPath(fs: readonly FortFeature[]): FlyKey[] {
   const trenches = fs.filter((f) => f.k === 'trench') as F<'trench'>[]
   const out: FlyKey[] = []
   if (camp) out.push({ pos: { x: camp.x + 22, y: 16, z: camp.z - 30 }, look: { x: camp.x, y: 3, z: camp.z + 20 } })
+  // the Long Road (10.16): over the ford and the walled village, if the map has them (by zone id)
+  for (const id of ['ford-stockade', 'village-square']) {
+    const z = fs.find((f) => f.k === 'zone' && f.id === id) as F<'zone'> | undefined
+    if (z) out.push({ pos: { x: z.x + 30, y: 34, z: z.z - 50 }, look: { x: z.x, y: 2, z: z.z + 10 } })
+  }
   // the southmost trench (the outer works)
   const outer = trenches
     .map((t) => t.pts.reduce((s, p) => s + p.z, 0) / t.pts.length)
@@ -63,9 +72,16 @@ export function wantsFlyover(reduceMotion: boolean, seen: boolean, path: readonl
   return !reduceMotion && !seen && path.length >= 2
 }
 
-/** Eased progress 0..1 along the path at `t` s (slow at both ends). */
-export function flyoverShare(t: number): number {
-  const u = Math.min(1, Math.max(0, t / FLYOVER.time))
+/** How long the flyover along `path` takes: `FLYOVER.time`, longer for a long path, at most `maxTime`. */
+export function flyoverTime(path: readonly FlyKey[]): number {
+  let len = 0
+  for (let i = 1; i < path.length; i++) len += Math.hypot(path[i].pos.x - path[i - 1].pos.x, path[i].pos.z - path[i - 1].pos.z)
+  return Math.min(FLYOVER.maxTime, Math.max(FLYOVER.time, len / FLYOVER.speed))
+}
+
+/** Eased progress 0..1 along the path at `t` s of a `time` s flyover (slow at both ends). */
+export function flyoverShare(t: number, time = FLYOVER.time): number {
+  const u = Math.min(1, Math.max(0, t / time))
   const e = FLYOVER.ease
   // constant speed in the middle, smooth quadratic ramps at the ends
   const v = 1 / (1 - e)
@@ -92,21 +108,28 @@ function along(pts: readonly V3[], s: number): V3 {
 }
 
 /** Where the camera is and what it looks at `t` s into the flyover (a smooth curve through the keys). */
-export function flyoverAt(path: readonly FlyKey[], t: number): FlyKey {
-  const s = flyoverShare(t)
+export function flyoverAt(path: readonly FlyKey[], t: number, time = FLYOVER.time): FlyKey {
+  const s = flyoverShare(t, time)
   return { pos: along(path.map((k) => k.pos), s), look: along(path.map((k) => k.look), s) }
 }
 
-export function flyoverDone(t: number): boolean {
-  return t >= FLYOVER.time
+export function flyoverDone(t: number, time = FLYOVER.time): boolean {
+  return t >= time
 }
 
 // ---------- the announcer ----------
 
 /** What a line holds, told by its zones (FORT_LINES). */
-export type LineKind = 'forts' | 'redoubt' | 'gate' | 'bailey' | 'throne' | 'other'
+export type LineKind = 'border' | 'ford' | 'hills' | 'village' | 'vanguard' | 'forts' | 'redoubt' | 'gate' | 'bailey' | 'throne' | 'other'
 
 export function lineKind(zones: readonly string[]): LineKind {
+  // the Long Road's small bases (outposts.ts)
+  if (zones.includes('border-tower')) return 'border'
+  if (zones.includes('ford-stockade')) return 'ford'
+  if (zones.some((z) => z.startsWith('hill-'))) return 'hills'
+  if (zones.includes('village-square')) return 'village'
+  if (zones.includes('vanguard-camp')) return 'vanguard'
+  // the citadel's lines
   if (zones.some((z) => z.startsWith('fort-'))) return 'forts'
   if (zones.includes('redoubt')) return 'redoubt'
   if (zones.includes('gate-yard')) return 'gate'
@@ -116,6 +139,11 @@ export function lineKind(zones: readonly string[]): LineKind {
 }
 
 const TAKEN: Record<LineKind, string> = {
+  border: 'The border tower is ours.',
+  ford: 'The ford is taken.',
+  hills: 'Both hill forts have fallen.',
+  village: 'The village is free.',
+  vanguard: 'Their vanguard is broken.',
   forts: 'The watch forts have fallen.',
   redoubt: 'The redoubt is ours.',
   gate: 'We are through the gate!',
@@ -125,6 +153,11 @@ const TAKEN: Record<LineKind, string> = {
 }
 
 const ONWARD: Record<LineKind, string> = {
+  border: 'Take the border tower!',
+  ford: 'Across the ford!',
+  hills: 'Take the hill forts!',
+  village: 'Into the village!',
+  vanguard: 'On to their vanguard camp!',
   forts: 'Take the watch forts!',
   redoubt: 'On to the redoubt!',
   gate: 'To the walls!',
@@ -198,7 +231,10 @@ export interface AssaultMoodIn {
   tickets: number
 }
 
-/** The march through the outer lines, the whole ensemble at the walls and in the bailey, the final mood at the keep. */
+/**
+ * The march up the Long Road and through the outer lines, the whole ensemble at the walls and in the bailey, the final
+ * mood at the keep.
+ */
 export function assaultMood(i: AssaultMoodIn): Mood {
   const fight = Math.min(1, Math.max(0, i.fight))
   const k = lineKind(i.zones)

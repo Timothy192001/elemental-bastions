@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import {
   CALLS_AT, FLYOVER, assaultMood, flyoverAt, flyoverDone, flyoverPath, flyoverShare, lineCall, lineKind, newAssaultCalls,
-  throneCall, ticketCall, wantsFlyover,
+  throneCall, ticketCall, wantsFlyover, flyoverTime,
 } from './assault-calls.ts'
+import { ROAD_LINES } from './outposts.ts'
 import { FORT_LINES, fortressFeatures } from './fortress.ts'
 
 const fs = fortressFeatures({ seed: 11 })
@@ -53,6 +54,31 @@ const fs = fortressFeatures({ seed: 11 })
   // a line this file does not know (the Long Road) still reads well
   assert.equal(lineCall({ name: 'The Long Road', zones: ['road-1'] }, FORT_LINES[1]), 'The Long Road taken. Take the watch forts!')
   assert.equal(lineCall(FORT_LINES[2], { name: 'The Toll Bridge', zones: ['bridge'] }), 'The redoubt is ours. On to the Toll Bridge!')
+}
+
+// the Long Road (10.16): its bases have their own calls, the flyover goes up the road and takes longer
+{
+  const kinds = ROAD_LINES.map((l) => lineKind(l.zones))
+  assert.deepEqual(kinds, ['other', 'border', 'ford', 'hills', 'village', 'vanguard'])
+  assert.equal(lineCall(ROAD_LINES[1], ROAD_LINES[2]), 'The border tower is ours. Across the ford!')
+  assert.equal(lineCall(ROAD_LINES[3], ROAD_LINES[4]), 'Both hill forts have fallen. Into the village!')
+  assert.equal(lineCall(ROAD_LINES[5], FORT_LINES[1]), 'Their vanguard is broken. Take the watch forts!')
+  const rfs = fortressFeatures({ seed: 11, road: true })
+  const path = flyoverPath(rfs)
+  for (let i = 1; i < path.length; i++) assert.ok(path[i].pos.z > path[i - 1].pos.z, 'road keys go north')
+  const time = flyoverTime(path)
+  assert.ok(time > FLYOVER.time && time <= FLYOVER.maxTime, `longer up the road (${time.toFixed(1)} s)`)
+  assert.equal(flyoverTime(flyoverPath(fs)), FLYOVER.time, 'the citadel alone keeps its 8 s')
+  let last = flyoverAt(path, 0, time).pos
+  let fastest = 0
+  for (let t = 1 / 30; t <= time; t += 1 / 30) {
+    const p = flyoverAt(path, t, time).pos
+    fastest = Math.max(fastest, Math.hypot(p.x - last.x, p.y - last.y, p.z - last.z))
+    last = p
+  }
+  assert.ok(fastest < 6, `smooth up the road (${fastest.toFixed(2)} m a frame)`)
+  assert.ok(flyoverDone(time, time) && !flyoverDone(time - 0.01, time))
+  assert.equal(assaultMood({ zones: ROAD_LINES[2].zones, fight: 0, threat: false, tickets: 1 }).state, 'march')
 }
 
 // tickets and the Throne: each call once, a big drop says only the lowest
