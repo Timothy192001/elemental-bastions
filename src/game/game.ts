@@ -4450,7 +4450,7 @@ export class Game {
     mind.slot = null
     mind.goal = null
     this.refreshAttackers(now)
-    const seen = assess(f, this.fighters, {
+    const seen = assess(f, this.fightersNear(f.x, f.z, BRAIN.leashRange + 3), {
       currentId: mind.target && mind.target.alive ? mind.target.id : -1,
       attackers: this.attackers,
       seed: Math.floor(now),
@@ -4734,6 +4734,24 @@ export class Game {
     }
     const s = this.structures.find((st) => st.id === focus.id && st.alive)
     return s ? { x: s.x, z: s.z } : null
+  }
+
+  /**
+   * Living fighters that may be within `range` of (x, z), from the fighter grid (speed pass): a bot picking
+   * its target only scores fighters within BRAIN.leashRange, and the retreat check only asks whether a foe
+   * is within BRAIN.retreatThreat, so the rest of a 400-fighter field need not be scored. A shared list,
+   * valid until the next call; all fighters when the grid is empty or the range is large.
+   */
+  private nearFighters: Fighter[] = []
+  private fightersNear(x: number, z: number, range: number): readonly Fighter[] {
+    if (range > 60 || this.fgrid.size === 0) return this.fighters
+    const out = this.nearFighters
+    out.length = 0
+    for (const k of cellsAround(x, z, range, CROWD_ARMY.cell, this.fcells)) {
+      const list = this.fgrid.get(k)
+      if (list) for (const o of list) out.push(o)
+    }
+    return out
   }
 
   private nearestFighterNear(faction: ElementId, x: number, z: number, range: number): Fighter | null {

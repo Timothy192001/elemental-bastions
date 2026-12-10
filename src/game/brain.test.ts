@@ -250,4 +250,26 @@ for (let i = 0; i < 200; i++) {
   equal(JSON.stringify(list), snapshot, 'assess does not mutate its input')
 }
 
+// Speed pass: game.ts gives assess only the fighters within BRAIN.leashRange + 3 m (from its fighter grid).
+// The chosen target and the retreat answer (a foe within retreatThreat?) must be the same as with everyone.
+{
+  const els = ['fire', 'water', 'earth', 'air'] as const
+  let seed = 3
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648)
+  for (let n = 0; n < 500; n++) {
+    const units = []
+    for (let i = 0; i < 120; i++) {
+      units.push({ id: i, faction: els[Math.floor(rnd() * 4)], role: 'attack', x: rnd() * 80 - 40, z: rnd() * 80 - 40, hp: 50 + rnd() * 50, maxHp: 100, alive: rnd() > 0.1 })
+    }
+    const self = units[0]
+    const near = units.filter((u) => Math.hypot(u.x - self.x, u.z - self.z) <= BRAIN.leashRange + 3)
+    const opt = { currentId: n % 3 === 0 ? units[5].id : -1, seed: n }
+    const all = assess(self, units, opt)
+    const few = assess(self, near, opt)
+    assert(few.target?.id === all.target?.id, `target differs in battle ${n}`)
+    assert((few.nearestDist <= BRAIN.retreatThreat) === (all.nearestDist <= BRAIN.retreatThreat), `retreat answer differs in battle ${n}`)
+    assert(few.enemiesNear === all.enemiesNear, `enemiesNear differs in battle ${n}`)
+  }
+}
+
 console.log('brain tests passed')

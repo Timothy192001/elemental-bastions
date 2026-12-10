@@ -13,14 +13,16 @@ const root = path.join(__dirname, '../../dist')
 const log = []
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.glb': 'model/gltf-binary', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.jpg': 'image/jpeg' }
 let swVersion = null // when set, sw.js is served with this VERSION (a "new build")
+let changed = null // a file name the server reports as changed (a new ETag and date)
 const server = http.createServer((req, res) => {
   let file = path.join(root, decodeURIComponent(req.url.split('?')[0]))
   if (file.endsWith('/')) file += 'index.html'
   if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end() }
   let body = fs.readFileSync(file)
   if (swVersion && file.endsWith('sw.js')) body = Buffer.from(body.toString().replace(/const VERSION = '[^']*'/, `const VERSION = '${swVersion}'`))
-  const tag = '"' + crypto.createHash('md5').update(body).digest('hex') + '"'
-  const date = fs.statSync(file).mtime.toUTCString()
+  const salt = changed && file.endsWith(changed) ? 'changed' : ''
+  const tag = '"' + crypto.createHash('md5').update(body).update(salt).digest('hex') + '"'
+  const date = salt ? new Date().toUTCString() : fs.statSync(file).mtime.toUTCString()
   const headers = { 'Content-Type': types[path.extname(file)] || 'application/octet-stream', ETag: tag, 'Last-Modified': date, 'Cache-Control': 'max-age=600' }
   if (req.headers['if-none-match'] === tag) {
     log.push({ url: req.url, status: 304, bytes: 0 })
@@ -74,7 +76,17 @@ const sum = (list) => list.reduce((n, l) => n + l.bytes, 0)
   await p.reload()
   await play('again')
   console.log('  model requests:', models(at).length)
-  // 4. offline
+  // 4. another build in which one model really changed: only that one is downloaded
+  swVersion = 'model-cache-test-3'
+  changed = 'Fire.glb'
+  await p.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => r.update()))
+  await p.waitForFunction(() => navigator.serviceWorker.getRegistration().then((r) => !r.installing && !r.waiting), null, { timeout: 60000 })
+  at = log.length
+  await p.reload()
+  await play('one changed')
+  const third = models(at)
+  console.log('  models:', third.filter((l) => l.status === 304).length, 'not modified,', third.filter((l) => l.status === 200).map((l) => l.url.split('/').pop()).join(' ') || 'none', 'downloaded,', (sum(third) / 1e6).toFixed(2), 'MB')
+  // 5. offline
   await ctx.setOffline(true)
   await p.reload()
   await play('offline')
