@@ -3,13 +3,16 @@
 // warm-up finished (captains loaded, levels built, crowd baked, shaders compiled), the bytes downloaded by
 // then, the long main-thread tasks (> 50 ms: the page cannot answer a tap during them) and, with PROFILE=1,
 // the functions with most total time while booting (shots/boot.cpuprofile).
+// PHONE=1 opens it as a phone (touch, 844x390 at 3x pixels, the CPU slowed 4x through CDP; THROTTLE=n to
+// change that), START=1 then starts a match (MAP / MODE env, default the first map's Siege) and reports how
+// long the start took and the frame times of the first 15 s of play.
 // usage: npm run build && node tools/shots/boot.cjs [port]
 const { chromium } = require('playwright')
 const http = require('http')
 const fs = require('fs')
 const path = require('path')
 const port = Number(process.argv[2] || 47420)
-const root = path.join(__dirname, '../../dist')
+const root = path.join(__dirname, '../..', process.env.ROOT || 'dist')
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.glb': 'model/gltf-binary', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.jpg': 'image/jpeg' }
 const sent = []
 const t0 = Date.now()
@@ -25,7 +28,10 @@ const server = http.createServer((req, res) => {
 ;(async () => {
   await new Promise((r) => server.listen(port, '127.0.0.1', r))
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
-  const p = await b.newPage({ viewport: { width: 844, height: 390 } })
+  const phone = !!process.env.PHONE
+  const p = await b.newPage(phone ? { viewport: { width: 844, height: 390 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true } : { viewport: { width: 844, height: 390 } })
+  const throttle = await p.context().newCDPSession(p)
+  if (phone) await throttle.send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.THROTTLE || 4) })
   const errors = []
   p.on('pageerror', (e) => errors.push(e.message))
   await p.addInitScript((q) => {
@@ -35,7 +41,7 @@ const server = http.createServer((req, res) => {
     new PerformanceObserver((list) => { for (const e of list.getEntries()) window.__long.push([Math.round(e.startTime), Math.round(e.duration)]) }).observe({ type: 'longtask', buffered: true })
   }, process.env.Q || 'low')
   let cdp = null
-  if (process.env.PROFILE) {
+  if (process.env.PROFILE === '1') {
     cdp = await p.context().newCDPSession(p)
     await cdp.send('Profiler.enable')
     await cdp.send('Profiler.setSamplingInterval', { interval: 500 })
@@ -53,6 +59,33 @@ const server = http.createServer((req, res) => {
   console.log(JSON.stringify({ menuMs: menu, warmedMs: warmed, crowdBaked: crowd, downloadedMB: +mb.toFixed(2), files: sent.length }))
   long.sort((a, b) => b[1] - a[1])
   console.log('long tasks:', long.length, 'total', long.reduce((n, l) => n + l[1], 0), 'ms; longest [startMs, ms]:', JSON.stringify(long.slice(0, 12)))
+  if (process.env.START) {
+    await p.evaluate(([map, mode]) => localStorage.setItem('eb_match', JSON.stringify({ map, mode })), [process.env.MAP || 'bastions', process.env.MODE || 'siege'])
+    if (process.env.PROFILE === 'start') {
+      cdp = await p.context().newCDPSession(p)
+      await cdp.send('Profiler.enable')
+      await cdp.send('Profiler.setSamplingInterval', { interval: 500 })
+      await cdp.send('Profiler.start')
+    }
+    const progs0 = await p.evaluate(() => window.__bastions.programList())
+    const l0 = (await p.evaluate(() => window.__long.length))
+    const s0 = Date.now()
+    await p.click('#choices .choice[data-faction="earth"]')
+    await p.click('.ebq-start')
+    await p.waitForFunction(() => window.__bastions.snapshot().state === 'play', null, { timeout: 300000, polling: 50 })
+    const startMs = Date.now() - s0
+    // frame times over 15 s of the real frame loop (countdown and intro included)
+    const frames = await p.evaluate(() => new Promise((res) => { const out = []; let last = performance.now(); const t0 = last; const f = (now) => { out.push(now - last); last = now; if (now - t0 < 15000) requestAnimationFrame(f); else res(out) }; requestAnimationFrame(f) }))
+    frames.sort((a, b) => a - b)
+    const pct = (q) => Math.round(frames[Math.min(frames.length - 1, Math.floor(frames.length * q))])
+    const long2 = (await p.evaluate(() => window.__long)).slice(l0)
+    long2.sort((a, b) => b[1] - a[1])
+    const progs1 = await p.evaluate(() => window.__bastions.programList())
+    const fresh = progs1.filter((x) => !progs0.includes(x))
+    console.log('programs before start', progs0.length, 'compiled after start', fresh.length)
+    if (process.env.LIST) console.log(fresh.join('\n'))
+    console.log(JSON.stringify({ startMs, frames: frames.length, fps: +(frames.length / 15).toFixed(1), p50: pct(0.5), p95: pct(0.95), worst: Math.round(frames[frames.length - 1]), longTasks: long2.length, longest: long2.slice(0, 8) }))
+  }
   if (cdp) {
     const prof = (await cdp.send('Profiler.stop')).profile
     fs.writeFileSync('shots/boot.cpuprofile', JSON.stringify(prof))

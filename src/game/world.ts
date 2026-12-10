@@ -1111,9 +1111,11 @@ export function buildWorld(scene: THREE.Scene): World {
     beam.position.y = 11
     root.add(beam)
 
+    // the light stands in the scene, not in the core: a hidden core (the arena) must not change how many lights
+    // there are, or every lit material is rebuilt (a freeze of seconds on a phone) (speed pass)
     const light = new THREE.PointLight(el.accent, 16, 22, 2)
-    light.position.y = 2.4
-    root.add(light)
+    light.position.set(lay.x, 2.4, lay.z)
+    scene.add(light)
 
     const bar = new THREE.Group()
     bar.position.y = 4.15
@@ -1360,6 +1362,8 @@ export function buildWorld(scene: THREE.Scene): World {
         const lay = LAYOUTS[id]
         cores[id].root.position.set(lay.x, heightAt(lay.x, lay.z), lay.z)
         cores[id].root.visible = show(id)
+        cores[id].light.position.set(lay.x, cores[id].root.position.y + 2.4, lay.z)
+        if (!show(id)) cores[id].light.intensity = 0
         coreCircles[id].x = lay.x
         coreCircles[id].z = lay.z
       }

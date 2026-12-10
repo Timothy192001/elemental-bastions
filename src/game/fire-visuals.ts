@@ -221,8 +221,13 @@ export class FireVisuals {
     this.tier = tier
     const n = FIRE.lights[tier]
     this.lights.forEach((l, i) => {
-      l.visible = i < n
-      if (i >= n) this.jobs[i] = null
+      // a light once shown stays in the scene (dark when unused): hiding it would change the light count and
+      // rebuild every lit material, a long freeze on a phone when Auto quality steps down mid-fight
+      if (i < n) l.visible = true
+      if (i >= n) {
+        this.jobs[i] = null
+        l.intensity = 0
+      }
     })
   }
 
