@@ -280,7 +280,7 @@ You and a war band you design yourself fight through layer after layer of defenc
 - [ ] **10.9 Breaking in** [A rules, B looks]: gates and weak sections, ladders, the ram, Fire burns wood, Earth ramp, Water ice bridge, Air updraft.
 - [ ] **10.10 Commanding the war band** [A rules, B controls]: Follow me / Hold / Charge.
 - [ ] **10.11 The Hollow Shogun and the Hollow Throne** [A]: the boss and the final objective.
-- [ ] **10.12 Presentation** [B]: intro flyover, announcer lines, march and siege music, records and trophies.
+- [x] **10.12 Presentation** [B]: intro flyover, announcer lines, march and siege music, records and trophies. (Done 10 Dec: chat B's pure half `assault-calls.ts`, records and trophies; chat A wired it in `game.ts`: the flyover up the Long Road, base calls, ticket and Throne calls, march / walls music, best lines, the gate and Throne trophies. Check `tools/shots/flyover.cjs`.)
 - [ ] **10.13 Phone speed** [A]: two lines alive at most, the castle's far mesh, warm-up, trace budget.
 - [ ] **10.14 Balance runs** [A]: `assault-balance.cjs` per enemy skill.
 
