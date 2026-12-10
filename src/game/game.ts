@@ -64,7 +64,7 @@ import { PostFX } from './post.ts'
 import { openProgress, recordEvent } from './progress.ts'
 import { sphereSeen } from './lod.ts'
 import { makeAccountCard, recordMatch } from './account-panel.ts'
-import { levelFor } from './account.ts'
+import { levelFor, standBestLine } from './account.ts'
 import {
   addSettingsButton,
   getSettings,
@@ -170,12 +170,13 @@ import {
   type ModeDef,
 } from './modes.ts'
 import { bodyGone, bodySink } from './bodies.ts'
-import { LEGION, legionStats, pickLegion, slingSpot, bruteIgnores, warlordDue, WARLORD, warlordSlams, warlordSlamWait, type LegionKind } from './legion.ts'
+import { LEGION, hasWarlord, legionStats, pickLegion, slingSpot, bruteIgnores, warlordDue, WARLORD, warlordSlams, warlordSlamWait, type LegionKind } from './legion.ts'
 import { WarlordBar } from './warlord-bar.ts'
 import { legionCaptain } from './legion-look.ts'
 import { HeroCards, type HeroCardView } from './hero-cards.ts'
 import { HERO, HEROES, allyHeroes, downedPulse, heroCall, heroHomes, heroPost, playerHero, reviveRate, ringHeal, stepRing, type HeroId, type MateView, type PostWorld } from './heroes.ts'
-import { STAND, aliveCap, bledOut, newStand, revived, reviveStep, spawnPlan, standLine, standStatus, stepStand, type StandState, waveSize } from './stand.ts'
+import { STAND, aliveCap, bledOut, endlessSize, newStand, revived, reviveStep, spawnPlan, standLine, standStatus, stepStand, type StandState, waveSize, wavesToWin } from './stand.ts'
+import { CALLS, gateName, heartCall, newCalls, overrunCall, overrunText, standMood, waveCall, type CallState } from './stand-calls.ts'
 import { SetupPanel } from './setup-panel.ts'
 import { GUARD, dropGuard, makeGuard, resetGuard, resolveGuard, stepGuard, type GuardState } from './guard.ts'
 import {
@@ -1305,6 +1306,10 @@ export class Game {
       this.hintT -= raw
       if (this.hintT <= 0) this.hintEl.textContent = ''
     }
+    if (this.callT > 0) {
+      this.callT -= raw
+      if (this.callT <= 0 && this.callEl) this.callEl.hidden = true
+    }
     this.tryStartMusic()
     this.feel.apply(raw)
     this.camera.updateMatrixWorld()
@@ -1492,9 +1497,13 @@ export class Game {
     this.reviveP.clear()
     this.standRevives = 0
     this.standBannerT = 0
+    this.calls = newCalls(4)
+    this.callLog = []
+    this.callT = 0
+    if (this.callEl) this.callEl.hidden = true
     if (this.mode.id === 'stand') {
       this.standCamps = ORDER.filter((o) => this.foe(o, id))
-      this.stand = newStand(this.standCamps.length)
+      this.stand = newStand(this.standCamps.length, this.setup.endless === true)
       // every city stays in the match: the heroes are never reinforced and the horde comes from stand.ts
       for (const o of ORDER) this.view.troops[o] = 9999
       this.view.stand = { status: 'break', line: standLine(this.stand, 0) }
@@ -1756,6 +1765,12 @@ export class Game {
   private reviveRings: THREE.Mesh[] = []
   private standBanner = ''
   private standBannerT = 0
+  /** Last Stand announcer (9.7): what has been called, the line under the wave banner, and how long it shows. */
+  private calls: CallState = newCalls(4)
+  private callEl: HTMLElement | null = null
+  private callT = 0
+  private callCheckT = 0
+  private callLog: string[] = []
 
   private coreState: Record<ElementId, { hp: number; alive: boolean }> = {
     earth: { hp: this.coreMax, alive: true },
@@ -2096,7 +2111,8 @@ export class Game {
       }
     }
     // from wave 5 a warlord leads the second half of the wave (9.4)
-    const size = waveSize(st.wave, normalizeDifficulty(this.setup.difficulty))
+    const skill = normalizeDifficulty(this.setup.difficulty)
+    const size = st.endless ? endlessSize(st.wave, skill) : waveSize(st.wave, skill)
     const openCamps = this.standCamps.filter((_, i) => open[i])
     if (st.phase === 'wave' && openCamps.length && warlordDue(st.wave, size - st.toSpawn, size, this.warlordWave === st.wave)) {
       this.warlordWave = st.wave
@@ -2148,12 +2164,27 @@ export class Game {
     }
     const t = stepStand(st, dt, foes, normalizeDifficulty(this.setup.difficulty))
     if (t.started) {
-      this.standBanner = `Wave ${t.started}`
+      // the announcer (9.7): the wave's number big, a line under it and the gong
+      const call = waveCall(t.started, STAND.waves.length, hasWarlord(t.started), st.endless)
+      this.standBanner = call.title
       this.standBannerT = 2.4
-      this.hint(t.started === STAND.waves.length ? 'The last wave. Hold the Heartstone!' : `Wave ${t.started}: they are coming.`)
-      this.hintT = 3
+      this.announce(call.line)
     }
     if (t.cleared) this.standBreak(t.cleared)
+    // an entrance with a crowd of the horde inside it is called overrun (once in a while)
+    this.callCheckT -= dt
+    if (this.arena && st.phase === 'wave' && this.callCheckT <= 0) {
+      this.callCheckT = 1
+      const gates = arenaGates(this.arena)
+      const near = gates.map(() => 0)
+      const r = CALLS.overrun.range
+      for (const f of this.fighters) {
+        if (!f.alive || !this.foe(f.faction, this.element)) continue
+        for (let i = 0; i < gates.length; i++) if (Math.hypot(f.x - gates[i].x, f.z - gates[i].z) < r) near[i]++
+      }
+      const i = overrunCall(this.calls, this.matchTime, near)
+      if (i >= 0) this.announce(overrunText(gateName(gates[i].ox, gates[i].oz)))
+    }
     this.stepDowned(dt)
     this.stepHealRing(dt)
     this.view.stand = { status: standStatus(st, this.coreState[this.element].alive, heroes), line: standLine(st, foes) }
@@ -2175,9 +2206,10 @@ export class Game {
         s.mesh.visible = true
       }
     }
-    if (wave < STAND.waves.length) {
+    if (this.stand && wave < wavesToWin(this.stand)) {
       this.hint(`Wave ${wave} held. Breathe: the next one comes in ${STAND.break} s.`)
       this.hintT = 4
+      this.music.stinger('wave')
     }
   }
 
@@ -5787,6 +5819,14 @@ export class Game {
     }
     this.fx.coreHit(LAYOUTS[id].x, LAYOUTS[id].z, ELEMENTS[id].accent)
     if (id === this.element) this.coreThreatT = 2.5
+    if (this.stand && id === this.element) {
+      // the announcer (9.7): the first blow after a quiet spell, and once when it starts to break
+      const call = heartCall(this.calls, this.matchTime, Math.max(0, core.hp) / this.coreMax)
+      if (call) {
+        this.announce(call.text)
+        if (call.low) this.music.stinger('coreLost')
+      }
+    }
     if (attacker.role === 'player') this.commandAllies({ kind: 'core', faction: id })
     if (core.hp <= 0) {
       core.hp = 0
@@ -5862,6 +5902,15 @@ export class Game {
     this.end.dataset.result = win ? 'win' : 'lose'
     this.end.hidden = false
 
+    // the player account (account.ts): experience and, in Last Stand, the hero's records (9.7)
+    const hero = this.stand ? this.playerHero : undefined
+    const got = recordMatch({ won: win, kills: this.stats.kills, seconds, cores: this.stats.cores, posts: this.stats.posts, waves: this.stand?.cleared, hero })
+    const standLineBest = hero ? standBestLine(got.record, HEROES[hero].name, this.stand?.cleared ?? 0, this.stats.kills) : ''
+    if (this.stand) recordEvent({ type: 'stand_end', element: this.element, won: win, waves: this.stand.cleared })
+    if (this.callEl) this.callEl.hidden = true
+    // a wave banner still up when the line broke must not sit over the end screen
+    this.standBannerT = 0
+    this.showCount('')
     // per-mode end screen (MASTER_PLAN 5.5, flow.ts)
     const team = this.view.teams[this.element]
     const screen = endScreen(
@@ -5880,6 +5929,8 @@ export class Game {
         className: CLASSES[normalizeClass(this.setup.fighterClass)].name,
         waves: this.stand?.cleared,
         revives: this.standRevives,
+        endless: this.stand?.endless,
+        best: standLineBest,
       },
       win ? this.winLine() : '',
     )
@@ -5899,8 +5950,7 @@ export class Game {
         return d
       }),
     )
-    // the player account (account.ts): experience for the match, shown under the record
-    const got = recordMatch({ won: win, kills: this.stats.kills, seconds, cores: this.stats.cores, posts: this.stats.posts, waves: this.stand?.cleared })
+    // the experience line under the record
     const lv = levelFor(got.account.xp)
     let xpLine = this.end.querySelector<HTMLElement>('#eba-end')
     if (!xpLine) {
@@ -7726,6 +7776,25 @@ export class Game {
     this.hintEl.textContent = text
   }
 
+  /** Last Stand announcer (9.7): a line at the top of the screen and the gong. */
+  private announce(text: string): void {
+    if (!this.callEl) {
+      this.callEl = document.createElement('div')
+      this.callEl.id = 'ebf-call'
+      this.callEl.setAttribute('role', 'status')
+      this.callEl.setAttribute('aria-live', 'polite')
+      this.hud.append(this.callEl)
+    }
+    // a new span restarts the slide-in
+    const span = document.createElement('span')
+    span.textContent = text
+    this.callEl.replaceChildren(span)
+    this.callEl.hidden = false
+    this.callT = CALLS.show
+    this.callLog.push(`${Math.round(this.matchTime)}s ${text}`)
+    this.audio.gong()
+  }
+
   private followSun(): void {
     const wide = this.phase === 'menu' || this.phase === 'intro'
     const span = wide ? 110 : 42
@@ -7815,13 +7884,23 @@ export class Game {
       rivals = foes.length
       rivalsLeft = foes.filter((t) => this.posts!.alive(t)).length
     }
-    const target = moodTarget({
-      foesNear,
-      threat: this.coreThreatT > 0 || lowHp,
-      ownCore: ownShare,
-      rivalCoresLeft: rivalsLeft,
-      rivalCores: rivals,
-    })
+    const st = this.stand
+    // Last Stand (9.7): quiet in the breaks, battle in the waves, heavy drums on warlord waves and the last one
+    const target = st
+      ? standMood({
+          phase: st.phase,
+          fight: Math.min(1, foesNear / SCORE.fullFoes),
+          threat: this.coreThreatT > 0 || lowHp,
+          heart: ownShare,
+          big: hasWarlord(st.wave) || (!st.endless && st.wave >= STAND.waves.length),
+        })
+      : moodTarget({
+          foesNear,
+          threat: this.coreThreatT > 0 || lowHp,
+          ownCore: ownShare,
+          rivalCoresLeft: rivalsLeft,
+          rivalCores: rivals,
+        })
     this.musicIntensity = easeTension(this.musicIntensity, target.tension, dt)
     this.musicPulseT += dt
     if (this.musicPulseT >= 0.25) {
@@ -8622,6 +8701,10 @@ export class Game {
             ring: +self.ringT.toFixed(2),
             horde: self.fighters.filter((f) => f.alive && self.foe(f.faction, self.element)).slice(0, 12).map((f) => ({ c: f.faction, x: Math.round(f.x), z: Math.round(f.z), role: f.role, legion: f.legion ?? null, hp: Math.round(f.hp), focus: self.minds.get(f)?.focus ?? null })),
             legion: (() => { const n: Record<string, number> = {}; for (const f of self.fighters) if (f.alive && f.legion) n[f.legion] = (n[f.legion] ?? 0) + 1; return n })(),
+            // the announcer (9.7): every line called this match, and the music's mood now
+            calls: self.callLog.slice(),
+            endless: !!st?.endless,
+            mood: { tension: +self.musicIntensity.toFixed(2) },
             warlordWave: self.warlordWave,
             warSlams: self.warSlams,
             warSlam: self.warSlam ? +self.warSlam.t.toFixed(2) : null,

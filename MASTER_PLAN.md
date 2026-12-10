@@ -257,7 +257,7 @@ Five benders (Fire, Water, Earth, Air and the Harmonist, who bends all four) hol
 - [x] **9.5 The Harmonist**: all four colours, four stances on Swap, two moves per stance, flow bonus, bot stance choice. (Done 9 Dec: setup row Bending → Harmonist; `harmonist.ts`; picture `docs/master-plan/harmonist.jpg`. Bot stance rule `pickBotStance` is written and tested, used once the 9.3 ally brains exist.)
 - [x] **Arena** (Tim, 10 Dec): the Ruined Plain is one great square ruined Earth Kingdom fortress (corner keeps, an entrance per wall, collapsed houses along the walls, open middle, the Heartstone in the centre) for Last Stand only; five heroes, one of each element plus the Harmonist, on one team. (`arena.ts`; pictures `docs/master-plan/arena-*.jpg`.)
 - [ ] **9.6 Harmony Storm**: kill meter, flight in a wind bubble with orbiting rock, fire and water he can shoot, air blast, landing slam.
-- [ ] **9.7 Polish and balance**: wave music and announcer, records and trophy, Endless, balance runs, phone controls check.
+- [ ] **9.7 Polish and balance**: wave music and announcer, records and trophy, Endless, balance runs, phone controls check. (Part done 10 Dec: announcer lines with a gong, wave music and stingers, Endless, records per hero, two trophies (`stand-calls.ts`). Left: balance runs, and the storm's music and phone controls after 9.6.)
 
 ---
 

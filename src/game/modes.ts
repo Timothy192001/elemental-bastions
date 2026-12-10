@@ -168,6 +168,8 @@ export interface MatchSetup {
   map?: string
   /** Bending (MASTER_PLAN 9.5): the bastion's element, or the Harmonist (all four); missing means element. */
   bender?: BenderKind
+  /** Last Stand (9.7): Endless keeps the waves coming past the tenth, for a high score; missing means ten waves. */
+  endless?: boolean
 }
 
 // ---- Army size (step 3 of Tim's list: how many fighters per team) ------------------------------
@@ -279,7 +281,7 @@ export function normalizeSetup(raw: unknown, player: ElementId): MatchSetup {
   if (sidesLocked(mode.id, map)) {
     const ally = sidePartner(player, mapDefById(map))
     const army = mode.id === 'stand' ? 'standard' : normalizeArmy(r.army, 'duo')
-    return { mode: mode.id, teams: 'duo', ally, weather: normalizeWeather(r.weather), difficulty: normalizeDifficulty(r.difficulty), fighterClass: normalizeClass(r.fighterClass), army, map, bender: normalizeBender(r.bender) }
+    return { mode: mode.id, teams: 'duo', ally, weather: normalizeWeather(r.weather), difficulty: normalizeDifficulty(r.difficulty), fighterClass: normalizeClass(r.fighterClass), army, map, bender: normalizeBender(r.bender), ...(mode.id === 'stand' ? { endless: r.endless === true } : {}) }
   }
   const teams = mode.teams.includes(r.teams as TeamSetup) ? (r.teams as TeamSetup) : mode.teams[0]
   const near = neighbours(player)

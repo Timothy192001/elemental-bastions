@@ -8,6 +8,7 @@ import {
   nameProblem,
   newAccount,
   normalizeAccount,
+  standBestLine,
   tidyName,
   xpForLevel,
   xpForMatch,
@@ -111,6 +112,32 @@ function seq(start = 0.123): () => number {
   assert.ok('error' in decodeAccount(typo), 'a typo is caught')
   assert.ok('error' in decodeAccount(code.slice(0, -6)), 'a cut-short code is caught')
   assert.ok('error' in decodeAccount('hello'), 'other text is refused')
+}
+
+// Last Stand records per hero (9.7): the first match sets them quietly, later ones say what they beat
+{
+  const a = newAccount(seq(), 'fire')
+  assert.deepEqual(a.stand, {})
+  const stand = (waves: number, kills: number) => ({ won: false, kills, seconds: 300, cores: 0, posts: 0, waves, hero: 'earth' as const })
+  const one = afterMatch(a, stand(4, 20))
+  assert.deepEqual(one.account.stand.earth, { wave: 4, kills: 20 })
+  assert.deepEqual(one.record, { wave: false, kills: false, before: null })
+  assert.equal(standBestLine(one.record, 'Iwao', 4, 20), '')
+  const two = afterMatch(one.account, stand(6, 15))
+  assert.deepEqual(two.account.stand.earth, { wave: 6, kills: 20 }, 'each record keeps its own best')
+  assert.equal(two.record?.wave, true)
+  assert.equal(two.record?.kills, false)
+  assert.equal(standBestLine(two.record, 'Iwao', 6, 15), 'New best for Iwao: wave 6.')
+  const three = afterMatch(two.account, stand(7, 40))
+  assert.equal(standBestLine(three.record, 'Iwao', 7, 40), 'New bests for Iwao: wave 7 and 40 foes.')
+  assert.equal(afterMatch(a, { won: true, kills: 3, seconds: 400, cores: 1, posts: 0 }).record, null, 'not Last Stand: no record')
+  assert.deepEqual(a.stand, {}, 'the old account is left as it was')
+  // records survive the transfer code and junk is dropped
+  const back = decodeAccount(encodeAccount(three.account))
+  assert.ok('account' in back)
+  if ('account' in back) assert.deepEqual(back.account.stand, { earth: { wave: 7, kills: 40 } })
+  assert.deepEqual(normalizeAccount({ ...a, stand: { earth: { wave: -3, kills: 'x' }, moon: { wave: 9 } } })?.stand, { earth: { wave: 0, kills: 0 } })
+  assert.deepEqual(normalizeAccount({ ...a, stand: undefined })?.stand, {}, 'old accounts load with no records')
 }
 
 console.log('account tests passed')
