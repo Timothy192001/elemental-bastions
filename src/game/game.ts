@@ -10014,6 +10014,49 @@ export class Game {
           for (const f of self.fighters) if (f.alive) { n++; x += f.x; z += f.z; hp += f.hp }
           return { n, x: +x.toFixed(3), z: +z.toFixed(3), hp: +hp.toFixed(1), t: +self.matchTime.toFixed(2) }
         },
+        /**
+         * Speed work (10.13): triangles of the visible meshes in the camera's view, by top-level scene child (and by
+         * the child below it, `deep`), with the share that also casts shadows. LODs count their shown level only.
+         */
+        triInfo(deep = false) {
+          self.camera.updateMatrixWorld()
+          const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(self.camera.projectionMatrix, self.camera.matrixWorldInverse))
+          const sph = new THREE.Sphere()
+          const by: Record<string, { tris: number; shadow: number; meshes: number }> = {}
+          const walk = (o: THREE.Object3D, key: string, depth: number) => {
+            if (!o.visible) return
+            const k = deep && depth === 1 ? `${key}/${o.name || o.type}` : key
+            const m = o as THREE.Mesh
+            if (m.isMesh && m.geometry) {
+              const g = m.geometry
+              const n = g.index ? g.index.count : g.attributes.position?.count ?? 0
+              const inst = (m as THREE.InstancedMesh).isInstancedMesh ? (m as THREE.InstancedMesh).count : 1
+              const range = Math.min(n, g.drawRange.count)
+              let seen = true
+              if (m.frustumCulled && !(m as THREE.InstancedMesh).isInstancedMesh) {
+                if (!g.boundingSphere) g.computeBoundingSphere()
+                seen = fr.intersectsSphere(sph.copy(g.boundingSphere!).applyMatrix4(m.matrixWorld))
+              }
+              if (seen) {
+                const t = Math.floor(range / 3) * inst
+                const e = (by[k] ??= { tris: 0, shadow: 0, meshes: 0 })
+                e.tris += t
+                e.meshes++
+                if (m.castShadow) e.shadow += t
+              }
+            }
+            if ((o as THREE.LOD).isLOD) {
+              const lod = o as THREE.LOD
+              const cur = lod.getCurrentLevel()
+              const lv = lod.levels[cur]
+              if (lv) walk(lv.object, k, depth + 1)
+              return
+            }
+            for (const c of o.children) walk(c, k, depth + 1)
+          }
+          for (const c of self.scene.children) walk(c, c.name || c.type, 0)
+          return Object.entries(by).sort((a, b) => b[1].tris - a[1].tris).slice(0, 25)
+        },
         /** Speed work: objects in the scene (all, inside hidden groups, with their matrix rebuilt each frame), by top-level child name. */
         sceneInfo() {
           let all = 0, hidden = 0, updated = 0

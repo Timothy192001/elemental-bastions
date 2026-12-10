@@ -4,7 +4,7 @@
 // yielding to the page between frames so loads finish as they would. MAP / MODE env (default the arena's
 // Last Stand); WAVE=n jumps to wave n first (Last Stand); FRAMES (default 600 = 20 s of game); SPIKE ms
 // (default 45) of sim + visuals to print a frame; DRAW=0 skips the render; THROTTLE (default 4); QUICK=1
-// starts without waiting for the menu warm-up.
+// starts without waiting for the menu warm-up; WARP=x,z starts the player there and prints a frame's cost.
 // usage: npm run build && node tools/shots/trace.cjs [port]
 const { chromium } = require('playwright')
 const http = require('http')
@@ -40,6 +40,13 @@ const server = http.createServer((req, res) => {
   await p.click('#choices .choice[data-faction="' + (process.env.EL || 'fire') + '"]', { timeout: 600000 })
   await p.click('.ebq-start', { timeout: 600000 })
   await p.evaluate(() => window.__bastions.skipIntro())
+  // WARP=x,z: start the player there (Fortress Siege: a base on the Long Road), then a frame cost by the hook
+  if (process.env.WARP) {
+    const [wx, wz] = process.env.WARP.split(',').map(Number)
+    await p.evaluate(([x, z]) => window.__bastions.warp(x, z), [wx, wz])
+    await p.evaluate(() => window.__bastions.advanceSim(1))
+    console.log('frameCost', JSON.stringify(await p.evaluate(() => window.__bastions.frameCost?.(10, false))))
+  }
   const wave = Number(process.env.WAVE || 0)
   if (wave) await p.evaluate((w) => window.__bastions.standWave(w), wave)
   const n = Number(process.env.FRAMES || 600), spike = Number(process.env.SPIKE || 45), draw = process.env.DRAW !== '0'
