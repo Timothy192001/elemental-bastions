@@ -3,7 +3,8 @@
 // and the match's status and objective line. No DOM, no Three, no I/O; game.ts counts who stands in each zone
 // and calls these. Tests in assault.test.ts.
 
-import { FORT_LINES, featuresOf, type FortFeature, type FortLine } from './fortress.ts'
+import { FORT_LINES, featuresOf, type FortFeature, type FortLine, type LineInfo } from './fortress.ts'
+import { ROAD_ZONE_NAMES } from './outposts.ts'
 
 export const ASSAULT = {
   /** the war band's tickets at the start; a death costs `death`, each line taken gives `line`, the armoury `armoury` */
@@ -13,6 +14,8 @@ export const ASSAULT = {
   armoury: 15,
   /** seconds (25 min) */
   timeLimit: 25 * 60,
+  /** with the Long Road (10.16-10.17): more tickets and time for the longer way, a small base gives `base` */
+  road: { tickets: 250, timeLimit: 40 * 60, base: 15 },
   /** seconds to take a zone with one attacker in it and no defender: `capture` zones and `hold` zones */
   take: { capture: 10, hold: 18 },
   /** each attacker past the first takes it this much faster, up to `most` times as fast */
@@ -22,8 +25,6 @@ export const ASSAULT = {
   drain: 12,
   /** a forward spawn opens behind a zone once it is taken; the ones that wait for another zone */
   spawnAfter: { 'inner-gate': 'inner-yard' } as Record<string, string>,
-  /** the last line: the Hollow Throne is broken, not captured */
-  lastLine: 5 as FortLine,
   /** the Hollow Throne's health (the garrison's core) */
   throneHp: 6000,
   /** seconds between a fallen squad soldier and the next one walking out of the war band's spawn */
@@ -34,7 +35,7 @@ export const ASSAULT = {
    * their post and fight what comes within `aggro` m of it; a post does not refill while the war band is within
    * `quiet` m of it (no soldiers appearing in the middle of a fight).
    */
-  garrison: { per: { 1: 6, 2: 10, 3: 0, 4: 8, 5: 12 } as Record<number, number>, every: 7, cap: { phone: 36, desktop: 60 }, aggro: 25, leash: 40, quiet: 30 },
+  garrison: { every: 7, cap: { phone: 36, desktop: 60 }, aggro: 25, leash: 40, quiet: 30, ahead: 1 },
 }
 
 /** A zone's name on its banner and in the calls. */
@@ -46,6 +47,7 @@ export const ZONE_NAMES: Record<string, string> = {
   armoury: 'the armoury',
   'inner-yard': 'the ramp road',
   throne: 'the Hollow Throne',
+  ...ROAD_ZONE_NAMES,
 }
 
 export function zoneName(id: string): string {
@@ -69,7 +71,14 @@ export interface ZoneState {
 }
 
 export interface AssaultState {
-  /** the line being fought for now (1-5); every line before it is taken */
+  /** the lines (fortress.ts `fortLines`): the citadel's 0-5, or the Long Road's 0-10 */
+  lines: readonly LineInfo[]
+  /** the last line: the Hollow Throne is broken there, not captured */
+  lastLine: FortLine
+  /** tickets at the start, and the time limit (s) */
+  startTickets: number
+  timeLimit: number
+  /** the line being fought for now; every line before it is taken */
   line: FortLine
   tickets: number
   time: number
@@ -96,10 +105,16 @@ export interface ZoneCount {
   def: number
 }
 
-export function newAssault(fs: readonly FortFeature[]): AssaultState {
+export function newAssault(fs: readonly FortFeature[], lines: readonly LineInfo[] = FORT_LINES): AssaultState {
+  const road = lines.some((l) => l.group === 'road')
+  const tickets = road ? ASSAULT.road.tickets : ASSAULT.tickets
   return {
+    lines,
+    lastLine: lines.length - 1,
+    startTickets: tickets,
+    timeLimit: road ? ASSAULT.road.timeLimit : ASSAULT.timeLimit,
     line: 1,
-    tickets: ASSAULT.tickets,
+    tickets,
     time: 0,
     zones: featuresOf(fs, 'zone').map((z) => ({ id: z.id, line: z.line, kind: z.kind, x: z.x, z: z.z, r: z.r, progress: 0, taken: false, contested: false })),
     armoury: false,
@@ -112,7 +127,8 @@ export function newAssault(fs: readonly FortFeature[]): AssaultState {
 /** Can the war band take this zone now? (its line is the one being fought for; the armoury once in the bailey) */
 export function zoneOpen(s: AssaultState, z: ZoneState): boolean {
   if (z.taken || z.kind === 'throne' || s.phase !== 'play') return false
-  if (z.id === 'armoury') return s.line >= 4
+  // the armoury: from its line on (the bailey), whatever line is being fought for
+  if (z.id === 'armoury') return s.line >= z.line
   return z.line === s.line
 }
 
@@ -124,7 +140,7 @@ export function captureRate(att: number): number {
 
 /** The zones of a line that must be taken to finish it. */
 export function lineZones(s: AssaultState, line: FortLine): ZoneState[] {
-  const ids = FORT_LINES[line].zones
+  const ids = s.lines[line]?.zones ?? []
   return s.zones.filter((z) => ids.includes(z.id) && z.kind !== 'throne')
 }
 
@@ -159,19 +175,25 @@ export function stepAssault(s: AssaultState, dt: number, count: (z: ZoneState) =
   }
   // a line falls once every zone on it is taken (one line a step at most)
   const zs = lineZones(s, s.line)
-  if (s.line < ASSAULT.lastLine && zs.length > 0 && zs.every((z) => z.taken)) {
+  if (s.line < s.lastLine && zs.length > 0 && zs.every((z) => z.taken)) {
     const taken = s.line
+    const bonus = lineBonus(s, taken)
     s.linesTaken++
-    s.tickets += ASSAULT.line
-    s.line = (s.line + 1) as FortLine
-    out.push({ type: 'line', line: taken, bonus: ASSAULT.line })
+    s.tickets += bonus
+    s.line = s.line + 1
+    out.push({ type: 'line', line: taken, bonus })
   }
-  if (s.time >= ASSAULT.timeLimit) {
+  if (s.time >= s.timeLimit) {
     s.phase = 'lost'
     s.why = 'time'
     out.push({ type: 'lost', why: 'time' })
   }
   return out
+}
+
+/** Tickets for taking a line: a small base on the road, or a line of the citadel. */
+export function lineBonus(s: AssaultState, line: FortLine): number {
+  return s.lines[line]?.group === 'road' ? ASSAULT.road.base : ASSAULT.line
 }
 
 /** One of the war band fell (the player or a squad fighter): a ticket. Returns true if that ran them out. */
@@ -186,32 +208,32 @@ export function assaultDeath(s: AssaultState): boolean {
 
 /** The Hollow Throne is broken: the war band wins (only once the last line is reached). */
 export function throneBroken(s: AssaultState): boolean {
-  if (s.phase !== 'play' || s.line < ASSAULT.lastLine) return false
+  if (s.phase !== 'play' || s.line < s.lastLine) return false
   s.phase = 'won'
   s.why = 'throne'
-  s.linesTaken = ASSAULT.lastLine
+  s.linesTaken = s.lastLine
   return true
 }
 
 /** Can the Throne be struck yet? (the war band has reached the Inner Ward) */
 export function throneOpen(s: AssaultState): boolean {
-  return s.phase === 'play' && s.line >= ASSAULT.lastLine
+  return s.phase === 'play' && s.line >= s.lastLine
 }
 
 /** The objective line at the top of the HUD: "Take the watch forts 1/2", "Break the Hollow Throne". */
 export function assaultLine(s: AssaultState): string {
   if (s.phase === 'won') return 'The Hollow Throne is broken. The citadel is yours.'
   if (s.phase === 'lost') return s.why === 'time' ? 'Time ran out. The siege is lifted.' : 'Out of tickets. The war band is spent.'
-  const L = FORT_LINES[s.line]
+  const L = s.lines[s.line]
   const zs = lineZones(s, s.line)
   if (zs.length > 1) return `${L.goal} ${zs.filter((z) => z.taken).length}/${zs.length}`
   return `${L.goal}.`
 }
 
-/** The five pips under the objective: taken, being fought for, ahead. */
+/** The pips under the objective, one a line: taken, being fought for, ahead. */
 export function linePips(s: AssaultState): ('taken' | 'now' | 'ahead')[] {
   const out: ('taken' | 'now' | 'ahead')[] = []
-  for (let l = 1; l <= ASSAULT.lastLine; l++) out.push(s.phase === 'won' || l < s.line ? 'taken' : l === s.line ? 'now' : 'ahead')
+  for (let l = 1; l <= s.lastLine; l++) out.push(s.phase === 'won' || l < s.line ? 'taken' : l === s.line ? 'now' : 'ahead')
   return out
 }
 
@@ -245,6 +267,19 @@ export function garrisonSpawns(s: AssaultState, fs: readonly FortFeature[]): { i
   return featuresOf(fs, 'spawn')
     .filter((sp) => sp.side === 'garrison' && sp.line >= s.line)
     .map((sp) => ({ id: sp.id, x: sp.x, z: sp.z, line: sp.line }))
+}
+
+/**
+ * Is a garrison post awake? The line being fought for and the next `ASSAULT.garrison.ahead`; posts further up
+ * the road sleep (nobody there, nothing drawn or thinking) until the war band comes near (10.17).
+ */
+export function postAwake(s: AssaultState, line: FortLine): boolean {
+  return line >= s.line && line <= s.line + ASSAULT.garrison.ahead
+}
+
+/** Stand-in Legion soldiers a garrison post on `line` holds (until 10.7's horde). */
+export function postSize(s: AssaultState, line: FortLine): number {
+  return s.lines[line]?.garrison ?? 0
 }
 
 /** The point the war band heads for: the nearest zone still to take on the line being fought for, or the Throne. */

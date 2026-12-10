@@ -3,6 +3,7 @@
 // pools and the moat (terrain.ts), Conquest posts (conquest.ts), the waterfall's sound (ambience.ts) and
 // the ash round the Fire city (weather.ts). Pure: no three.js. The game then rebuilds the drawn world
 // (game.ts `loadMap`). Every module keeps its arrays and objects; only their contents change.
+import { ROAD } from './outposts.ts'
 import { applyMapAmbience } from './ambience.ts'
 import { applyMapPosts } from './conquest.ts'
 import { BASE_POS, LAYOUTS, applyMapLayout, layoutOf, type ElementId } from './elements.ts'
@@ -68,8 +69,11 @@ export function mapProblem(def: MapDef): string | null {
   if (def.fieldLimit >= def.worldHalf - 10) return 'the field must end at least 10 m inside the ground'
   const ids = ['earth', 'fire', 'air', 'water'] as const
   if (def.fortress) {
-    // a fortress (10.1) has no cities: its lines span the field from edge to edge (fortress.ts FORT.edge)
-    if (def.fieldLimit !== 236) return 'a fortress map needs a field limit of 236 m (the lines are built to that edge)'
+    // a fortress (10.1) has no cities: its lines span the field from edge to edge (fortress.ts FORT.edge); with
+    // the Long Road (10.16) the valley's walls close it and the field is the road map's
+    if (def.fortress.road) {
+      if (def.worldHalf !== ROAD.worldHalf || def.fieldLimit !== ROAD.fieldLimit) return `the Long Road needs a ${ROAD.worldHalf} m ground and a ${ROAD.fieldLimit} m field`
+    } else if (def.fieldLimit !== 236) return 'a fortress map needs a field limit of 236 m (the lines are built to that edge)'
     if (def.arena) return 'a map is an arena or a fortress, not both'
     if (def.lagoon) return 'a fortress map has no lagoon (its moat is part of the fortress)'
     for (const id of ids) {

@@ -183,10 +183,10 @@ import { LEGION, hasWarlord, legionStats, pickLegion, slingSpot, bruteIgnores, w
 import { WarlordBar } from './warlord-bar.ts'
 import { legionCaptain } from './legion-look.ts'
 import {
-  ASSAULT, assaultDeath, assaultGoal, assaultLine, bandSpawn, garrisonSpawns, linePips, newAssault, stepAssault, throneBroken,
+  ASSAULT, assaultDeath, assaultGoal, assaultLine, bandSpawn, garrisonSpawns, linePips, newAssault, postAwake, postSize, stepAssault, throneBroken,
   throneOpen, zoneName, zoneOpen, type AssaultState, type ZoneState,
 } from './assault.ts'
-import { FORT_LINES, fortressFeatures, type FortFeature } from './fortress.ts'
+import { fortLines, fortressFeatures, type FortFeature } from './fortress.ts'
 import { WARBAND, fieldShares, type Squad, type SquadOrder } from './warband.ts'
 import { getWarband } from './army-builder.ts'
 import { HeroCards, type HeroCardView } from './hero-cards.ts'
@@ -2319,7 +2319,7 @@ export class Game {
     const def = currentMap().fortress
     if (this.mode.id !== 'assault' || !def) return
     this.fort = fortressFeatures(def)
-    const st = (this.assault = newAssault(this.fort))
+    const st = (this.assault = newAssault(this.fort, fortLines(def)))
     // nobody runs out of troops: the war band's tickets and the lines decide it
     for (const o of ORDER) this.view.troops[o] = 9999
     this.view.tickets = ORDER.map(() => 9999)
@@ -2331,14 +2331,14 @@ export class Game {
       .map((z) => ({ id: z.id, name: zoneName(z.id), x: z.x, z: z.z, radius: z.r, owner: -1, claim: -1, progress: 0, contested: false }))
     if (!this.postVis) this.postVis = new PostVisuals(this.scene)
     this.postVis.build(this.zoneViews, (t) => this.teamColor(t))
-    // five pips over the objective, one a line
+    // pips over the objective, one a line (five, or ten with the Long Road)
     const row = document.getElementById('ebk-posts')
     if (row) {
       row.hidden = false
-      for (let l = 1; l <= ASSAULT.lastLine; l++) {
+      for (let l = 1; l <= st.lastLine; l++) {
         const m = document.createElement('i')
         m.className = 'ebk-post'
-        m.title = FORT_LINES[l].name
+        m.title = st.lines[l].name
         row.append(m)
         this.postMarks.push(m)
       }
@@ -2359,7 +2359,9 @@ export class Game {
     for (const g of garrisonSpawns(st, this.fort)) {
       const post = { id: g.id, line: g.line, x: g.x, z: g.z, members: [] as Fighter[], wait: 0 }
       this.garrison.push(post)
-      for (let i = 0; i < (ASSAULT.garrison.per[g.line] ?? 0); i++) this.spawnGarrison(post)
+      // posts further up the road sleep until the war band nears their line (10.17)
+      if (!postAwake(st, g.line)) continue
+      for (let i = 0; i < postSize(st, g.line); i++) this.spawnGarrison(post)
     }
   }
 
@@ -2424,8 +2426,8 @@ export class Game {
         this.hintT = 2.5
         this.audio.summon()
       } else if (e.type === 'line') {
-        const next = FORT_LINES[st.line]
-        this.announce(`${FORT_LINES[e.line].name} taken. +${e.bonus} tickets. On to ${next.name.replace(/^The /, 'the ')}.`)
+        const next = st.lines[st.line]
+        this.announce(`${st.lines[e.line].name} taken. +${e.bonus} tickets. On to ${next.name.replace(/^The /, 'the ')}.`)
         this.music.stinger('wave')
       } else if (e.type === 'armoury') {
         this.announce(`The armoury is ours. +${e.bonus} tickets.`)
@@ -2468,7 +2470,7 @@ export class Game {
     }
     const cap = this.coarse() ? ASSAULT.garrison.cap.phone : ASSAULT.garrison.cap.desktop
     for (const g of this.garrison) {
-      if (g.line < st.line || alive >= cap || g.members.length >= (ASSAULT.garrison.per[g.line] ?? 0)) continue
+      if (!postAwake(st, g.line) || alive >= cap || g.members.length >= postSize(st, g.line)) continue
       // never in the middle of a fight at the post
       if (this.nearestFighterNear(this.throneOwner, g.x, g.z, ASSAULT.garrison.quiet)) continue
       g.wait -= dt
@@ -6458,8 +6460,9 @@ export class Game {
         cores: this.stats.cores,
         postsTaken: this.stats.posts,
         ticketsLeft: this.assault ? this.assault.tickets : this.posts ? this.posts.tickets[team] : 0,
-        ticketsStart: this.assault ? ASSAULT.tickets : this.posts ? this.posts.startTickets[team] : 0,
+        ticketsStart: this.assault ? this.assault.startTickets : this.posts ? this.posts.startTickets[team] : 0,
         lines: this.assault?.linesTaken,
+        linesTotal: this.assault?.lastLine,
         bandLost: this.bandLost,
         why: this.assault?.why,
         bastion: def.bastion,
@@ -8571,7 +8574,7 @@ export class Game {
         const st = this.assault
         let text: string
         if (id === this.element) {
-          bar.style.width = `${clamp(st.tickets / ASSAULT.tickets, 0, 1) * 100}%`
+          bar.style.width = `${clamp(st.tickets / st.startTickets, 0, 1) * 100}%`
           const out = this.band.reduce((n, b) => n + b.members.filter((m) => m.alive).length, 0)
           text = `${st.tickets} tickets · ${out} fighting`
         } else text = !state.alive ? 'Broken' : throneOpen(st) ? `${Math.ceil((state.hp / this.coreMax) * 100)}%` : 'Warded'
@@ -9083,12 +9086,13 @@ export class Game {
           return {
             line: st.line,
             lines: st.linesTaken,
+            lastLine: st.lastLine,
             tickets: st.tickets,
             time: Math.round(st.time * 10) / 10,
             phase: st.phase,
             why: st.why,
             objective: self.view.assault?.line ?? '',
-            zones: st.zones.map((z) => ({ id: z.id, line: z.line, progress: Math.round(z.progress * 100) / 100, taken: z.taken, contested: z.contested })),
+            zones: st.zones.map((z) => ({ id: z.id, line: z.line, x: Math.round(z.x), z: Math.round(z.z), progress: Math.round(z.progress * 100) / 100, taken: z.taken, contested: z.contested })),
             band: self.band.map((b) => ({ name: b.squad.name, element: b.squad.element, cls: b.squad.cls, order: b.order, share: b.share, alive: b.members.filter((m) => m.alive).length, x: Math.round(b.members[0]?.x ?? 0), z: Math.round(b.members[0]?.z ?? 0) })),
             bandLost: self.bandLost,
             garrison: self.garrison.map((g) => ({ id: g.id, line: g.line, alive: g.members.filter((m) => m.alive).length })),
@@ -9107,7 +9111,7 @@ export class Game {
             }
           }
           st.linesTaken = Math.max(st.linesTaken, n - 1)
-          st.line = Math.max(1, Math.min(ASSAULT.lastLine, n)) as AssaultState['line']
+          st.line = Math.max(1, Math.min(st.lastLine, n))
           return st.line
         },
         // the move kit (8.9): both buttons' moves, the kit runner's counts, a shot charging, the pound, buffs

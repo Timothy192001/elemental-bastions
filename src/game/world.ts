@@ -17,6 +17,7 @@ import { buildRuins } from './ruin-visuals.ts'
 import { buildFortress } from './fortress-visuals.ts'
 import { fortressFeatures } from './fortress.ts'
 import { buildBackdrop } from './backdrop.ts'
+import { ROAD, roadX } from './outposts.ts'
 import { currentMap } from './maps.ts'
 import { buildGroundChunks, type GroundChunks } from './ground-chunks.ts'
 import { GROUND_LOD, usesLevels } from './ground-lod.ts'
@@ -465,6 +466,7 @@ function* paintRows(size: number, data: Uint8ClampedArray): Generator<void> {
   // channel 9: how far the fortress shaped the ground (10.2): + dug (trenches, the moat), - raised (the rock, cliffs)
   const CH = 10
   const fortress = !!currentMap().fortress
+  const roadMap = !!currentMap().fortress?.road
   const noCities = fortress || !!currentMap().arena
   const field = new Float32Array(CN * CN * CH)
   for (let cy = 0; cy < CN; cy++) {
@@ -701,6 +703,19 @@ function* paintRows(size: number, data: Uint8ClampedArray): Generator<void> {
           const up = -dig
           mixTo(128 + nl * 26, 121 + nl * 22, 110 + nl * 18, smooth(0.4, 2.5, up) * 0.8)
           if (up > 8) mixTo(86 + nm * 20, 80 + nm * 18, 74 + nm * 16, smooth(8, 18, up) * 0.65)
+        }
+        // the Long Road (10.16): a packed earth road up the valley, two cart ruts, worn grass at its edges
+        if (roadMap && z < ROAD.road.end + 12) {
+          const rd = Math.abs(x - roadX(z)) + (nm - 0.5) * 1.6
+          const half = ROAD.road.w / 2
+          const fade = 1 - smooth(ROAD.road.end - 4, ROAD.road.end + 12, z)
+          const k = (1 - smooth(half - 0.8, half + 1.4, rd)) * fade
+          if (k > 0) {
+            const rut = 1 - smooth(0, 0.45, Math.abs(rd - half * 0.42))
+            mixTo(150 + nl * 18 - rut * 26, 126 + nl * 14 - rut * 22, 92 + nl * 10 - rut * 16, k * 0.82)
+          }
+          const worn = (1 - smooth(half + 0.6, half + 4, rd)) * (1 - k) * fade
+          if (worn > 0) mixTo(132 + nl * 16, 118 + nl * 12, 78 + nl * 8, worn * 0.4)
         }
       }
 

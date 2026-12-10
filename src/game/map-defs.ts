@@ -87,7 +87,7 @@ export interface MapDef {
    * A fortress (Fortress Siege, MASTER_PLAN 10): no cities. The Hollow Citadel's lines run south (your camp) to
    * north (the keep); the shape is `FORT` in fortress.ts, only the seed is here. The `bases` are hidden core spots.
    */
-  fortress?: { seed: number }
+  fortress?: { seed: number; road?: boolean }
 }
 
 /** Distance from the centre to each city in the first map (it doubled in December 2026; it was 52). */
@@ -202,12 +202,12 @@ export const RUINED_PLAIN: MapDef = {
 export const HOLLOW_CITADEL: MapDef = {
   id: 'hollow-citadel',
   name: 'The Hollow Citadel',
-  blurb: 'Fight through trenches, watch forts, a star fort and a giant castle\'s walls to break the Hollow Throne. Fortress Siege.',
-  worldHalf: 250,
-  fieldLimit: 236,
+  blurb: 'A kilometre of war: a border tower, a ford, two hill forts, a walled village and a Legion camp, then the trenches, the star fort and a giant castle\'s walls. Break the Hollow Throne. Fortress Siege.',
+  worldHalf: 800,
+  fieldLimit: 786,
   // hidden core spots: the war band's at its camp, the Legion's at the Hollow Throne (fortress.ts), two spares in the far corners
   bases: {
-    earth: { x: 0, z: -215 },
+    earth: { x: 0, z: -760 },
     fire: { x: 0, z: 156 },
     air: { x: -200, z: -200 },
     water: { x: 200, z: -200 },
@@ -233,7 +233,8 @@ export const HOLLOW_CITADEL: MapDef = {
   centrePost: 'Redoubt',
   plants: { trees: 0.15 },
   ground: { dry: 0.6 },
-  fortress: { seed: 11 },
+  // the Long Road (10.16, outposts.ts): five small bases up a winding valley before the citadel
+  fortress: { seed: 11, road: true },
   modes: ['assault'],
 }
 

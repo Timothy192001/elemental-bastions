@@ -31,7 +31,7 @@ const out = process.argv[2] || '/tmp'
   const shot = async (name) => {
     if (!process.env.SHOTS) return
     await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
-    await p.screenshot({ path: `${out}/10.6-${name}.png` })
+    await p.screenshot({ path: `${out}/${process.env.TAG || '10.6'}-${name}.png` })
   }
   console.log('map', await H('fortressPreview', 'fire'))
   await H('skipIntro')
@@ -41,32 +41,39 @@ const out = process.argv[2] || '/tmp'
   // the band marches; 20 s on
   await H('advanceSim', 20)
   const i1 = await info('after 20 s')
-  // the player stands in the west watch fort, the garrison cleared there
-  await H('warp', -150, -125)
-  await H('advanceSim', 0.2)
-  await H('clearFoes')
-  await H('advanceSim', 6)
-  await info('6 s in the west fort')
-  await shot('taking')
-  await H('advanceSim', 8)
-  const i2 = await info('14 s in the west fort')
-  // a death costs a ticket and brings you back at the forward spawn
-  const before = i2.tickets
-  await H('hurtPlayer', 99999, 0)
-  await H('advanceSim', 8)
-  const i3 = await info('after the player fell')
-  console.log('ticket for the death:', before - i3.tickets, 'snapshot', JSON.stringify((await H('snapshot')).player))
-  // the other fort too: line 1 falls
-  const west = i3.zones.find((z) => z.id === 'fort-west').taken
-  await H('warp', west ? 150 : -150, -125)
-  await H('advanceSim', 0.2)
-  await H('clearFoes')
-  await H('advanceSim', 12)
-  const i4 = await info('east fort')
+  if (i1.lastLine) console.log('lines', i1.lastLine)
+  // the player stands in each zone of the first line in turn, the garrison cleared there (the Long Road: the
+  // border tower; the citadel alone: the two watch forts)
+  const first = i1.zones.filter((z) => z.line === i1.line && z.id !== 'throne')
+  const before0 = i1.tickets
+  let i2 = i1
+  let i3 = i1
+  for (const [k, z] of first.entries()) {
+    await H('warp', z.x, z.z)
+    await H('advanceSim', 0.2)
+    await H('clearFoes')
+    await H('advanceSim', 6)
+    await info(`6 s in ${z.id}`)
+    if (k === 0) await shot('taking')
+    await H('advanceSim', 10)
+    i2 = await info(`16 s in ${z.id}`)
+    if (k === 0) {
+      // a death costs a ticket and brings you back at the forward spawn
+      await H('hurtPlayer', 99999, 0)
+      await H('advanceSim', 8)
+      i3 = await info('after the player fell')
+      console.log('ticket for the death:', i2.tickets - i3.tickets, 'snapshot', JSON.stringify((await H('snapshot')).player))
+    }
+  }
+  const i4 = await info('first line done')
+  const takenFirst = first.every((z) => i4.zones.find((q) => q.id === z.id).taken)
+  console.log('first line', first.map((z) => z.id).join(', '), 'taken', takenFirst, 'tickets', before0, '->', i4.tickets)
+  // the second line's zones, to look at the next base
+  for (const z of i4.zones.filter((q) => q.line === i4.line)) console.log(`  next: ${z.id} @${z.x},${z.z}`)
   // jump to the last line, break the Throne
-  await H('assaultLineTo', 5)
+  await H('assaultLineTo', i4.lastLine ?? 5)
   await H('advanceSim', 0.5)
-  await info('line 5')
+  await info('last line')
   const t = (await H('assaultInfo')).throne
   await H('warp', t.x, t.z - 4)
   await shot('hud')
@@ -79,7 +86,7 @@ const out = process.argv[2] || '/tmp'
   const screen = await p.evaluate(() => ({ title: document.getElementById('endtitle')?.textContent, rows: [...document.querySelectorAll('#endstats .stat')].map((d) => d.textContent) }))
   console.log('end screen', JSON.stringify(screen))
   await shot('end')
-  const ok = i1.band.length > 0 && (i2.zones.find((z) => z.id === 'fort-west').taken || i2.zones.find((z) => z.id === 'fort-west').progress > 0.5) && i3.tickets < before && i4.line === 2 && end.phase === 'won'
+  const ok = i1.band.length > 0 && takenFirst && i3.tickets < i2.tickets && i4.line === 2 && end.phase === 'won' && screen.rows.length > 0
   console.log(ok ? 'ALL OK' : 'CHECK FAILED')
   console.log(errors.length ? errors.slice(0, 10).join('\n') : '0 errors')
   await b.close()

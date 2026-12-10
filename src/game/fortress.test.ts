@@ -185,6 +185,7 @@ for (let i = 1; i < curtain.sections.length; i++) assert.ok(Math.abs(curtain.sec
 // the map passes the map checks, and is held back from the setup until its mode exists (10.6)
 assert.equal(mapProblem(HOLLOW_CITADEL), null)
 assert.ok(MAP_DEFS.includes(HOLLOW_CITADEL), 'the Hollow Citadel is on the Map row (10.6)')
-assert.equal(HOLLOW_CITADEL.fieldLimit, FORT.edge)
+// the map plays the citadel at the end of the Long Road (10.16; tested in outposts.test.ts); the citadel alone above
+assert.ok(HOLLOW_CITADEL.fortress?.road)
 
 console.log('fortress tests passed')
