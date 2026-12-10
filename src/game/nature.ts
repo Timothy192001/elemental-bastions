@@ -4,6 +4,7 @@
 // fixed seed, so the map looks the same every match. Phones get fewer plants.
 import { ruinAt } from './ruins.ts'
 import { currentMap } from './maps.ts'
+import { ROAD, outsideValley, roadHalf, roadX } from './outposts.ts'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -333,6 +334,21 @@ function blocked(x: number, z: number, pad: number): boolean {
   return false
 }
 
+// The Long Road (Fortress Siege 10.16): a 1.6 km map whose playable ground is a winding valley. Plants are put in
+// the valley and along its rims, not over the whole square, so they are as thick there as on today's maps.
+// Two rand() calls a spot, x then z, as before, so other maps keep every plant where it was.
+function plantSpot(rand: () => number, pad: number): [number, number] {
+  if (!currentMap().fortress?.road) return [(rand() * 2 - 1) * (FIELD_LIMIT + pad), (rand() * 2 - 1) * (FIELD_LIMIT + pad)]
+  const u = rand()
+  const z = ROAD.path[0].z + rand() * (ROAD.path[ROAD.path.length - 1].z - ROAD.path[0].z)
+  return [roadX(z) + (u * 2 - 1) * (roadHalf(z) + pad), z]
+}
+
+/** On the road map: the packed road bed has no plants. */
+function onRoadBed(x: number, z: number): boolean {
+  return !!currentMap().fortress?.road && z < ROAD.road.end && Math.abs(x - roadX(z)) < ROAD.road.w / 2 + 1.5
+}
+
 function onRidge(x: number, z: number): boolean {
   for (const r of RIDGES) {
     const abx = r.bx - r.ax
@@ -451,6 +467,7 @@ export function buildNature(scene: THREE.Scene): Nature {
   const waves = { value: Array.from({ length: WAVES }, () => new THREE.Vector4(0, 0, -100, 0)) }
   let waveNext = 0
   const reach = FIELD_LIMIT + 22
+  const road = !!currentMap().fortress?.road
 
   // ---- trees: one instanced trunk mesh and one instanced canopy mesh for every tree ----
   type Tree = { x: number; z: number; s: number; kind: 'pine' | 'maple' | 'sakura'; rot: number }
@@ -458,10 +475,9 @@ export function buildNature(scene: THREE.Scene): Nature {
   const tryTree = (kind: 'pine' | 'maple', n: number) => {
     let placed = 0
     for (let tries = 0; tries < n * 30 && placed < n; tries++) {
-      const x = (rand() * 2 - 1) * reach
-      const z = (rand() * 2 - 1) * reach
-      if (blocked(x, z, 14) || onRidge(x, z)) continue
-      const inField = Math.max(Math.abs(x), Math.abs(z)) < FIELD_LIMIT - 4
+      const [x, z] = plantSpot(rand, reach - FIELD_LIMIT + (road ? 40 : 0))
+      if (blocked(x, z, 14) || onRidge(x, z) || onRoadBed(x, z)) continue
+      const inField = road ? outsideValley(x, z) < -4 : Math.max(Math.abs(x), Math.abs(z)) < FIELD_LIMIT - 4
       // Dense on the rim hills, in groves inside the field.
       if (inField && grove(x, z) < 0.42 + rand() * 0.2) continue
       if (slopeAt(x, z) > 0.55) continue
@@ -716,9 +732,8 @@ export function buildNature(scene: THREE.Scene): Nature {
   const grassTall = 1 - dryK * 0.45
   const straw = new THREE.Color(0xe0c98a)
   for (let tries = 0; tries < COUNT.grass * 4 && grassMs.length < COUNT.grass; tries++) {
-    const x = (rand() * 2 - 1) * (FIELD_LIMIT + 8)
-    const z = (rand() * 2 - 1) * (FIELD_LIMIT + 8)
-    if (blocked(x, z, 4) || onRidge(x, z)) continue
+    const [x, z] = plantSpot(rand, 8)
+    if (blocked(x, z, 4) || onRidge(x, z) || onRoadBed(x, z)) continue
     // Meadows: grass gathers in drifts.
     const meadow = valueNoise(x / 22 - 5.5, z / 22 + 9.2)
     if (meadow < -0.15 + rand() * 0.3) continue
@@ -748,9 +763,8 @@ export function buildNature(scene: THREE.Scene): Nature {
   const bushes: { m: THREE.Matrix4; c: THREE.Color }[] = []
   const rocks: THREE.Matrix4[] = []
   for (let tries = 0; tries < (COUNT.bushes + COUNT.rocks) * 6 && (bushes.length < COUNT.bushes || rocks.length < COUNT.rocks); tries++) {
-    const x = (rand() * 2 - 1) * (FIELD_LIMIT + 14)
-    const z = (rand() * 2 - 1) * (FIELD_LIMIT + 14)
-    if (blocked(x, z, 6)) continue
+    const [x, z] = plantSpot(rand, 14)
+    if (blocked(x, z, 6) || onRoadBed(x, z)) continue
     const s = 0.5 + rand() * 0.9
     q.setFromAxisAngle(up, rand() * Math.PI * 2)
     const y = heightAt(x, z)

@@ -52,6 +52,8 @@ export interface MatchRecord {
   best?: string
   /** Fortress Siege (10.6): lines of the citadel taken (of 5), war band soldiers lost, why it ended. */
   lines?: number
+  /** Fortress Siege: how many lines there are (5, or 10 with the Long Road) */
+  linesTotal?: number
   bandLost?: number
   why?: 'throne' | 'tickets' | 'time' | null
 }
@@ -113,10 +115,10 @@ export function endScreen(r: MatchRecord, winLine: string): EndScreen {
       body: r.win
         ? `${r.bastion}'s war band fought through every line of the Hollow Citadel with ${r.ticketsLeft} tickets to spare.`
         : r.why === 'time'
-          ? `Twenty-five minutes, ${lines} of 5 lines taken, and the Hollow Throne still stands.`
-          : `The war band was spent after taking ${lines} of 5 lines.`,
+          ? `Out of time with ${lines} of ${whole(r.linesTotal ?? 5)} lines taken, and the Hollow Throne still stands.`
+          : `The war band was spent after taking ${lines} of ${whole(r.linesTotal ?? 5)} lines.`,
       rows: [
-        { label: 'Lines taken', value: `${lines} / 5` },
+        { label: 'Lines taken', value: `${lines} / ${whole(r.linesTotal ?? 5)}` },
         // seven boxes fit the card; lines won back tickets, so "169 / 150" read oddly: the count alone
         ...common.filter((c) => c.label !== 'Damage dealt'),
         { label: 'Tickets left', value: whole(r.ticketsLeft) },
