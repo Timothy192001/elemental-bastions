@@ -189,12 +189,15 @@ export class Crowd {
   }
 
   /** Compile every crowd shader now (menu warm-up) instead of when soldiers first appear. */
-  warm(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): void {
+  async warm(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): Promise<void> {
     const meshes = this.bandList().flatMap((b) => b.meshes)
     for (const m of meshes) m.visible = true
     try {
-      renderer.compile(scene, camera)
+      // compileAsync: the GPU driver links the programs in the background (KHR_parallel_shader_compile),
+      // so the menu keeps drawing instead of freezing for seconds on a phone
+      await renderer.compileAsync(scene, camera)
     } finally {
+      // (a match may have started meanwhile: only soldiers in use stay shown)
       for (const m of meshes) m.visible = m.count > 0
     }
   }

@@ -148,17 +148,24 @@ export class KitRunner {
   }
 
   /** Compile every shape's shaders now (the menu warm-up), so a move's first use does not stall a phone. */
-  warm(renderer: THREE.WebGLRenderer, camera: THREE.Camera): void {
+  async warm(renderer: THREE.WebGLRenderer, camera: THREE.Camera): Promise<void> {
     const all = [this.shapes.earthWall, this.shapes.waterWall, this.shapes.airShield, this.shapes.ice, this.shapes.scooter, this.shapes.armour, ...this.shapes.bolts]
+    const gen = this.clears
     for (const o of all) o.visible = true
     try {
-      renderer.compile(this.scene, camera)
+      // compiled in the background (compileAsync), so the menu does not freeze while it links
+      await renderer.compileAsync(this.scene, camera)
     } finally {
-      for (const o of all) o.visible = false
+      // (a match started meanwhile: its clear() already hid them, and its moves own them now)
+      if (gen === this.clears) for (const o of all) o.visible = false
     }
   }
 
+  /** Counts clear() calls, so a warm-up that awaited across a match start leaves the shapes alone. */
+  private clears = 0
+
   clear(): void {
+    this.clears++
     this.pending = []
     for (const j of this.jabs) this.dropJab(j)
     this.jabs = []

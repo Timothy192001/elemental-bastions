@@ -7001,9 +7001,13 @@ export class Game {
       if (this.phase !== 'menu') return
       this.scene.add(group)
       try {
+        // compile in the background first (compileAsync), so the two drawn frames find the shaders ready
+        // instead of freezing the menu while the driver links them
         for (const c of caps) c.lod.set(this.lodMin)
+        await this.renderer.compileAsync(this.scene, this.camera)
         await frames(2)
         for (const c of caps) c.lod.set(CROWD_LEVEL)
+        await this.renderer.compileAsync(this.scene, this.camera)
         await frames(2)
       } finally {
         this.scene.remove(group)
@@ -7014,10 +7018,10 @@ export class Game {
         await this.crowd.prepare(id)
         await frames(1)
       }
-      if (this.phase === 'menu') this.crowd.warm(this.renderer, this.scene, this.camera)
+      if (this.phase === 'menu') await this.crowd.warm(this.renderer, this.scene, this.camera)
       // the element techniques' shapes (8.5): compiled now rather than on each move's first use
       if (this.phase === 'menu') await this.tech.vis.warm(this.renderer, this.scene, this.camera)
-      if (this.phase === 'menu') this.kit.warm(this.renderer, this.camera)
+      if (this.phase === 'menu') await this.kit.warm(this.renderer, this.camera)
       this.warmed = true
     } catch {
       /* warming is only a head start */
