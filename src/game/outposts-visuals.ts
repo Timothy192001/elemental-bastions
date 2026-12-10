@@ -23,7 +23,7 @@ const EARTH_WALL = [0xa89478, 0x9e8a6e, 0xb09c80]
 const VILLAGE_PLASTER = [0xc9bea6, 0xbfb49b, 0xd2c8b1]
 const TIMBER = [0x3e3024, 0x473628, 0x35291f]
 const TENT = [0x2e2a33, 0x35303b, 0x2a2730]
-const STREAM = 0x2c4440
+const STREAM = 0x1d302d
 const REED = [0x6f7a3e, 0x7f8446, 0x66703a, 0x8b844f]
 const LANTERN_STONE = [0x8a8780, 0x7f7c76, 0x938f87]
 
@@ -205,7 +205,7 @@ function streamWater(ft: F<'stream'>): THREE.Mesh {
     g.computeVertexNormals()
   }
   g.computeBoundingSphere()
-  const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: STREAM, roughness: 0.25, metalness: 0, envMapIntensity: 0.6 }))
+  const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: STREAM, roughness: 0.55, metalness: 0, envMapIntensity: 0.22 }))
   mesh.name = 'stream-water'
   mesh.receiveShadow = true
   return mesh
