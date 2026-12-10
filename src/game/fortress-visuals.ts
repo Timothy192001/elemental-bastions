@@ -844,9 +844,11 @@ export function buildFortress(scene: THREE.Scene, fs: readonly FortFeature[]): F
     seed += 1.37
     switch (ft.k) {
       case 'wall': {
+        // the citadel's two walls only (other walls belong to the outposts' art); by id, never by line number
+        if (ft.id !== 'curtain' && ft.id !== 'inner') break
         const inner = ft.id === 'inner'
         for (const sec of ft.sections as WallSection[]) {
-          if (sec.kind === 'gate' || sec.kind === 'cliff' || sec.kind === 'tower') continue
+          if (sec.kind !== 'normal' && sec.kind !== 'weak') continue
           const mx = (sec.ax + sec.bx) / 2
           const mz = (sec.az + sec.bz) / 2
           // outward: the side of the run away from the keep
@@ -875,11 +877,13 @@ export function buildFortress(scene: THREE.Scene, fs: readonly FortFeature[]): F
         break
       }
       case 'tower':
-        tower(ch(ft.line === 5 ? 'inner' : curtainChunk(ft.x)), ft.x, ft.z, ft.r, ft.h, true, seed)
+        if (ft.id.startsWith('inner-')) tower(ch('inner'), ft.x, ft.z, ft.r, ft.h, true, seed)
+        else if (ft.id.startsWith('curtain-')) tower(ch(curtainChunk(ft.x)), ft.x, ft.z, ft.r, ft.h, true, seed)
         break
       case 'gatehouse': {
-        const inner = ft.line === 5
-        const wall = fs.find((f) => f.k === 'wall' && f.line === ft.line) as Extract<FortFeature, { k: 'wall' }> | undefined
+        if (ft.id !== 'gatehouse' && ft.id !== 'inner-gatehouse') break
+        const inner = ft.id === 'inner-gatehouse'
+        const wall = fs.find((f) => f.k === 'wall' && f.id === (inner ? 'inner' : 'curtain')) as Extract<FortFeature, { k: 'wall' }> | undefined
         const gid = wall?.sections.find((s) => s.kind === 'gate')?.id ?? (inner ? 'inner-gate' : 'gate')
         const chunk: ChunkName = inner ? 'inner' : 'gatehouse'
         const out = { x: 0, z: ft.z < cz ? -1 : 1 }
@@ -891,7 +895,7 @@ export function buildFortress(scene: THREE.Scene, fs: readonly FortFeature[]): F
         break
       }
       case 'building':
-        building(ch('bailey'), ft, seed)
+        if (ft.kind === 'barracks' || ft.kind === 'stables' || ft.kind === 'armoury') building(ch('bailey'), ft, seed)
         break
       case 'keep':
         keep(ch('inner'), ft)
@@ -907,7 +911,7 @@ export function buildFortress(scene: THREE.Scene, fs: readonly FortFeature[]): F
     }
   }
   // the drawbridge last: it hangs from the gatehouse's front
-  for (const ft of fs) if (ft.k === 'bridge') drawbridge(ch('gatehouse'), ft, gateFront, gateY)
+  for (const ft of fs) if (ft.k === 'bridge' && Math.abs(ft.z + ft.len / 2 - gateFront) < 6) drawbridge(ch('gatehouse'), ft, gateFront, gateY)
 
   // build each chunk: a LOD at its middle, near (three meshes and its breakables) and far (merged + glow)
   const breakables: Record<string, THREE.Object3D> = {}
