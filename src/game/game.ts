@@ -2004,7 +2004,8 @@ export class Game {
       const lay = LAYOUTS[camp]
       for (let k = 0; k < plan[i]; k++) {
         const at = resolveCircle(lay.spawn.x + (Math.random() - 0.5) * 7, lay.spawn.z + (Math.random() - 0.5) * 7, 0.5, this.world.colliders)
-        this.spawnFighter(camp, Math.random() < 0.15 ? 'skirmish' : 'march', at.x, at.z, lay.yaw)
+        // the horde always marches (a skirmisher would hang about the centre waiting for company)
+        this.spawnFighter(camp, 'march', at.x, at.z, lay.yaw)
       }
     }
   }
@@ -4687,6 +4688,11 @@ export class Game {
     const rival = this.rivalFor(f)
     if (!rival) return { kind: 'point', x: f.homeX, z: f.homeZ }
 
+    // Last Stand: the horde never waits to gather, it keeps coming at the Heartstone
+    if (this.stand) {
+      this.setGoal(mind, `core:${rival}`, LAYOUTS[rival].x, LAYOUTS[rival].z)
+      return { kind: 'core', faction: rival }
+    }
     // 4. Gather 2-3 allies at the staging point before pushing a rival bastion
     const gather = gatherDecision(
       f,
@@ -8065,6 +8071,7 @@ export class Game {
               .filter((f) => !self.foe(f.faction, self.element))
               .map((f) => ({ hero: self.heroOf(f), city: f.faction, el: f.bendEl, alive: f.alive, hp: Math.round(f.hp), maxHp: Math.round(f.maxHp), x: +f.x.toFixed(1), z: +f.z.toFixed(1), full: !!f.figure.anim, revive: +(self.reviveP.get(f) ?? 0).toFixed(2), focus: self.minds.get(f)?.focus ?? null })),
             ring: +self.ringT.toFixed(2),
+            horde: self.fighters.filter((f) => f.alive && self.foe(f.faction, self.element)).slice(0, 12).map((f) => ({ c: f.faction, x: Math.round(f.x), z: Math.round(f.z), role: f.role, focus: self.minds.get(f)?.focus ?? null })),
             cards: document.querySelectorAll('#ebr-cards .ebr-card').length,
           }
         },

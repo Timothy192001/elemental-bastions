@@ -33,7 +33,7 @@ const frames = (p, n) => p.evaluate((n) => new Promise((res) => { let k = 0; con
   await p.screenshot({ path: `shots/9.3-lineup-${tag}.png` })
   // a revive in progress: down the player, let a teammate come
   await p.evaluate(() => window.__bastions.hurtPlayer(9999, 0))
-  await p.evaluate(() => window.__bastions.advanceSim(Number(process.env.REV || 0.9)))
+  await p.evaluate((s) => window.__bastions.advanceSim(s), Number(process.env.REV || 0.9))
   const t2 = await p.evaluate(() => window.__bastions.standInfo().team)
   const down = t2.find((h) => !h.alive)
   console.log('down', JSON.stringify(down))

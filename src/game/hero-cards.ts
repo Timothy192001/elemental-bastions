@@ -33,10 +33,12 @@ const CSS = `
 .ebr-card.down .ebr-bar i { background: #ff5a4a; }
 @keyframes ebr-pulse { 50% { background: rgba(120, 18, 18, 0.85); } }
 @media (max-height: 500px) {
-  #ebr-cards { top: max(164px, calc(env(safe-area-inset-top) + 160px)); left: max(8px, env(safe-area-inset-left)); gap: 3px; }
-  .ebr-card { width: 112px; padding: 3px 6px 3px 0; gap: 0 5px; grid-template-columns: 4px 1fr; }
-  .ebr-top { font-size: 10px; }
+  #ebr-cards { top: max(126px, calc(env(safe-area-inset-top) + 122px)); left: max(8px, env(safe-area-inset-left)); gap: 3px; }
+  .ebr-card { width: 118px; padding: 2px 6px 2px 0; gap: 0 5px; grid-template-columns: 4px 1fr; border-radius: 5px; }
+  .ebr-top { font-size: 10px; line-height: 1.1; }
   .ebr-bar { height: 3px; margin-top: 2px; }
+  /* room for the cards: the long class line in the vitals panel goes while they show */
+  body.ebr-on #trait { display: none; }
 }
 `
 
@@ -84,6 +86,7 @@ export class HeroCards {
 
   show(on: boolean): void {
     this.root.hidden = !on
+    document.body.classList.toggle('ebr-on', on)
   }
 
   /** The player's card goes first, then the allies in roster order. */
@@ -94,7 +97,7 @@ export class HeroCards {
       if (!c) return
       c.box.style.display = ''
       const share = v.maxHp > 0 ? v.hp / v.maxHp : 0
-      const line = (v.player ? 'You · ' : '') + cardLine(v.alive, share, v.bleedLeft)
+      const line = (v.player && v.alive ? 'You · ' : '') + cardLine(v.alive, share, v.bleedLeft)
       const state = v.alive ? 'up' : v.bleedLeft > 0 ? 'down' : 'gone'
       const key = `${i}|${line}|${state}|${v.el}|${Math.round(share * 50)}`
       if (key === c.key) return
