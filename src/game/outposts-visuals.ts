@@ -13,9 +13,10 @@
 // and this file imports it back), so the colour lists below are plain numbers.
 
 import * as THREE from 'three'
-import { LOOK, Sink, banner, brazier, bx, cyl, frame, gable, hash, pick, rod, slateRoof, tower } from './fortress-visuals.ts'
+import { LOOK, Sink, banner, brazier, bx, cyl, featureBlocker, frame, gable, hash, pick, rod, slateRoof, tower } from './fortress-visuals.ts'
 import { CANVAS, CHAR, EMBER, EMBER_CORE, RAW, ROPE, STONE_BALL, WOOD, campFire, cart, gy, nearOnly, type F, type WorksKit } from './outworks-visuals.ts'
 import type { FortFeature, Pt } from './fortress.ts'
+import { outsideValley, roadX, valleyWalls } from './outposts.ts'
 import { naturalHeight } from './terrain.ts'
 
 const THATCH = [0x8b7650, 0x7d6a48, 0x96805a, 0x85704b]
@@ -26,6 +27,10 @@ const TENT = [0x2e2a33, 0x35303b, 0x2a2730]
 const STREAM = 0x1d302d
 const REED = [0x6f7a3e, 0x7f8446, 0x66703a, 0x8b844f]
 const LANTERN_STONE = [0x8a8780, 0x7f7c76, 0x938f87]
+const CLIFF_ROCK = [0x7a7264, 0x6d675c, 0x857c6c, 0x74695a, 0x8a8172]
+const PADDY_WATER = 0x3a4a3c
+const RICE = [0x7d8f3e, 0x8e9a46, 0x6f8238]
+const BUND = [0x6a6040, 0x635a3c]
 
 /** Which base a road feature belongs to (by id), for its chunk. */
 function baseOf(id: string): string | null {
@@ -775,6 +780,194 @@ function wayside(k: WorksKit, fs: readonly FortFeature[], free: (x: number, z: n
   }
 }
 
+// ---------- the valley: cliff rocks, paddies, farmsteads ----------
+
+/** A lumpy boulder: an icosahedron pushed about by a hash, scaled to (sx, sy, sz). */
+function boulder(sx: number, sy: number, sz: number, seed: number): THREE.BufferGeometry {
+  const g = new THREE.IcosahedronGeometry(1, 1)
+  const p = g.getAttribute('position') as THREE.BufferAttribute
+  // the same corner shared by several triangles moves the same way (hash of its rounded position)
+  for (let i = 0; i < p.count; i++) {
+    const k = Math.round(p.getX(i) * 50) * 7.1 + Math.round(p.getY(i) * 50) * 3.3 + Math.round(p.getZ(i) * 50) * 1.7
+    const f = 0.78 + hash(seed + k) * 0.4
+    p.setXYZ(i, p.getX(i) * f * sx, p.getY(i) * f * sy, p.getZ(i) * f * sz)
+  }
+  g.computeVertexNormals()
+  return g
+}
+
+/** Rock faces breaking out of the valley's cliffs: slabs and boulders up the slope, in chunks along the valley. */
+function cliffRocks(k: WorksKit, seed: number): void {
+  const walls = valleyWalls(2, 9)
+  let n = seed
+  for (const line of [walls.west, walls.east]) {
+    for (const p of line) {
+      n += 1.37
+      // the citadel has its own cliffs
+      if (p.z > -190) continue
+      const side = Math.sign(p.x - roadX(p.z)) || 1
+      const s = k.ch(`road-cliff-${side < 0 ? 'w' : 'e'}-${Math.floor(p.z / 120)}`)
+      s.world()
+      // an outcrop now and then (not a speckle of pebbles): a big slab or two with smaller rocks at their feet
+      if (hash(n) < 0.45) continue
+      const ox = p.x + side * (3 + hash(n * 3) * 10)
+      const oz = p.z
+      const count = 2 + Math.floor(hash(n * 19) * 4)
+      for (let q = 0; q < count; q++) {
+        const lead = q < 2
+        const x = ox + side * (lead ? 0 : (hash(n * 23 + q) - 0.7) * 6)
+        const z = oz + (hash(n * 5 + q) - 0.5) * (lead ? 6 : 10)
+        if (outsideValley(x, z) > 18) continue
+        const slab = lead && hash(n * 7 + q) < 0.6
+        const big = lead ? 2.6 + hash(n * 11 + q) * 3.4 : 0.8 + hash(n * 11 + q) * 1.2
+        const g = slab ? boulder(big * 1.5, big * 0.7, big, n + q) : boulder(big, big * 0.75, big * 0.9, n + q)
+        g.rotateY(hash(n * 13 + q) * Math.PI * 2)
+        // slabs lean with the slope, outward side up
+        if (slab) g.rotateZ(-side * (0.3 + hash(n * 17 + q) * 0.3))
+        // sunk into the slope: its middle at the lowest ground under it, so the downhill side does not float
+        const mid = gy(x, z)
+        let low = mid
+        for (const [a, b] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) low = Math.min(low, gy(x + a * big * 0.6, z + b * big * 0.6))
+        s.add('plain', g.translate(x, (mid + low) / 2 + big * 0.1, z), pick(CLIFF_ROCK, n + q))
+      }
+    }
+  }
+}
+
+export interface Plot {
+  kind: 'paddy' | 'farm'
+  x: number
+  z: number
+  /** half sizes (m), its yaw */
+  hx: number
+  hz: number
+  yaw: number
+}
+
+/**
+ * Where the valley's paddies and abandoned farmsteads lie (deterministic: the same features always give the same
+ * plots). `free` says where the features already are (the bases, the road, the stream); plots keep 55 m from every
+ * base's zone and to gentle ground. Also read by `plantBlocker`, so nothing grows in a paddy or a farmyard.
+ */
+export function valleyPlots(fs: readonly FortFeature[], free: (x: number, z: number, pad: number) => boolean): Plot[] {
+  if (!fs.some((f) => f.k === 'road')) return []
+  const zones = fs.filter((f) => f.k === 'zone' && f.line > 0 && f.line <= 5) as F<'zone'>[]
+  const camp = fs.find((f) => f.k === 'camp') as F<'camp'> | undefined
+  const out: Plot[] = []
+  let n = 977
+  const clear = (x: number, z: number, r: number) =>
+    zones.every((b) => Math.hypot(x - b.x, z - b.z) > 55 + r) &&
+    (!camp || Math.hypot(x - camp.x, z - camp.z) > camp.r + 30 + r) &&
+    out.every((o) => Math.hypot(x - o.x, z - o.z) > Math.max(o.hx, o.hz) + r + 6) &&
+    outsideValley(x, z) < -(r + 12) &&
+    free(x, z, r * 2)
+  const flat = (x: number, z: number, hx: number, hz: number, most: number) => {
+    const c = gy(x, z)
+    for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 1], [1, 0], [0, -1], [-1, 0]]) if (Math.abs(gy(x + a * hx, z + b * hz) - c) > most) return false
+    return true
+  }
+  for (let z = -735; z < -215; z += 22) {
+    for (const side of [-1, 1]) {
+      n += 2.3
+      if (hash(n) < 0.35) continue
+      const off = 22 + hash(n * 3) * 110
+      const x = roadX(z) + side * off
+      const farm = hash(n * 7) < 0.4
+      const hx = farm ? 9 : 6 + hash(n * 5) * 3
+      const hz = farm ? 8 : 4 + hash(n * 11) * 2
+      const r = Math.hypot(hx, hz)
+      if (!clear(x, z, r)) continue
+      if (!flat(x, z, hx, hz, farm ? 2.5 : 0.45)) continue
+      out.push({ kind: farm ? 'farm' : 'paddy', x, z, hx, hz, yaw: (hash(n * 13) - 0.5) * 0.3 })
+    }
+  }
+  return out
+}
+
+/** A flooded paddy: low earth bunds round still water, rows of rice tufts (near only). */
+function paddy(s: Sink, p: Plot, seed: number): void {
+  const ox = Math.sin(p.yaw)
+  const oz = Math.cos(p.yaw)
+  let low = Infinity
+  for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]]) low = Math.min(low, gy(p.x + (a * p.hx * oz + b * p.hz * ox), p.z + (-a * p.hx * ox + b * p.hz * oz)))
+  // frame: local x across, z along the yaw
+  s.at(frame(p.x, low, p.z, ox, oz))
+  const W = p.hx * 2
+  const D = p.hz * 2
+  s.add('plain', new THREE.PlaneGeometry(W - 0.6, D - 0.6).rotateX(-Math.PI / 2).translate(0, 0.12, 0), PADDY_WATER)
+  // the bunds: four low banks, tall enough to stand clear of the ground's ups and downs
+  // rounded so they read as earth, not boards
+  for (const [len, x, z, alongZ] of [[W + 1, 0, D / 2, false], [W + 1, 0, -D / 2, false], [D + 1, W / 2, 0, true], [D + 1, -W / 2, 0, true]] as const) {
+    // a half-buried log of earth along local x, 1.2 m thick, turned to run along z for the side banks
+    const g = new THREE.CylinderGeometry(0.5, 0.5, 1, 6).rotateZ(Math.PI / 2).scale(len, 0.55, 1.2)
+    if (alongZ) g.rotateY(Math.PI / 2)
+    s.add('plain', g.translate(x, 0.02, z), pick(BUND, seed + x + z))
+  }
+  nearOnly(s, (nn) => {
+    nn.at(frame(p.x, low, p.z, ox, oz))
+    let q = seed
+    for (let x = -W / 2 + 1; x < W / 2 - 0.6; x += 0.75) {
+      for (let z = -D / 2 + 1; z < D / 2 - 0.6; z += 0.75) {
+        q += 1.1
+        if (hash(q) < 0.1) continue
+        // a hill of rice: three blades fanning out
+        for (let b = 0; b < 3; b++) {
+          const h = 0.4 + hash(q * 3 + b) * 0.3
+          const a = (b / 3) * Math.PI * 2 + q
+          nn.add('plain', new THREE.ConeGeometry(0.05, h, 3).rotateX(0.25).rotateY(a).translate(x, 0.12 + h / 2, z), pick(RICE, q + b), false)
+        }
+      }
+    }
+  })
+  s.world()
+}
+
+/** An abandoned farmstead: a farmhouse (burnt or not), a broken fence round its yard, a stack of straw, a cart. */
+function farmstead(s: Sink, p: Plot, seed: number): void {
+  const house: F<'building'> = { k: 'building', line: 0, id: 'farm', kind: 'house', x: p.x - p.hx * 0.25, z: p.z + p.hz * 0.2, w: 8, d: 6, h: 4.8, yaw: p.yaw }
+  farmhouse(s, house, { x: 0, z: -1 }, seed)
+  s.world()
+  // a broken fence of posts and rails round the yard (some posts gone)
+  const corners: Pt[] = [{ x: p.x - p.hx, z: p.z - p.hz }, { x: p.x + p.hx, z: p.z - p.hz }, { x: p.x + p.hx, z: p.z + p.hz }, { x: p.x - p.hx, z: p.z + p.hz }]
+  let q = seed
+  for (let i = 0; i < 4; i++) {
+    const a = corners[i]
+    const b = corners[(i + 1) % 4]
+    const len = Math.hypot(b.x - a.x, b.z - a.z)
+    const steps = Math.ceil(len / 2.4)
+    for (let j = 0; j < steps; j++) {
+      q += 1.3
+      if (hash(q) < 0.25) continue
+      const t0 = j / steps
+      const t1 = (j + 1) / steps
+      const x0 = a.x + (b.x - a.x) * t0
+      const z0 = a.z + (b.z - a.z) * t0
+      const x1 = a.x + (b.x - a.x) * t1
+      const z1 = a.z + (b.z - a.z) * t1
+      s.add('plain', rod(x0, gy(x0, z0) - 0.3, z0, x0, gy(x0, z0) + 1.1, z0, 0.07, 4), pick(WOOD, q))
+      if (hash(q * 3) < 0.7) s.add('plain', rod(x0, gy(x0, z0) + 0.8, z0, x1, gy(x1, z1) + 0.8 - (hash(q * 5) < 0.2 ? 0.7 : 0), z1, 0.045, 4), pick(RAW, q), false)
+    }
+  }
+  // a straw stack (a hay-cock on a pole) and a cart
+  const hx = p.x + p.hx * 0.55
+  const hz = p.z - p.hz * 0.4
+  const hy = gy(hx, hz)
+  s.add('plain', new THREE.ConeGeometry(1.3, 2.6, 9).translate(hx, hy + 1.3, hz), pick(THATCH, seed + 1))
+  s.add('plain', rod(hx, hy + 2.4, hz, hx, hy + 3.2, hz, 0.05, 4), pick(TIMBER, seed), false)
+  cart(s, p.x + p.hx * 0.5, p.z + p.hz * 0.45, p.yaw + 1.2, hash(seed * 3) < 0.5, seed + 2)
+}
+
+function valley(k: WorksKit, fs: readonly FortFeature[], free: (x: number, z: number, pad: number) => boolean, seed: number): void {
+  cliffRocks(k, seed)
+  let n = seed
+  for (const p of valleyPlots(fs, free)) {
+    n += 3.1
+    const s = k.ch(`road-way-${Math.floor(p.z / 120)}`)
+    if (p.kind === 'paddy') paddy(s, p, n)
+    else farmstead(s, p, n)
+  }
+}
+
 // ---------- all of the road ----------
 
 /**
@@ -856,5 +1049,10 @@ export function buildOutposts(fs: readonly FortFeature[], k: WorksKit, blocked?:
         break
     }
   }
-  if (blocked) wayside(k, fs, (x, z, pad) => !blocked(x, z, pad), seed)
+  if (blocked) {
+    // the wayside keeps out of the plots (`blocked` is `plantBlocker`); the plots are found against the features alone
+    wayside(k, fs, (x, z, pad) => !blocked(x, z, pad), seed)
+    const base = featureBlocker(fs)
+    valley(k, fs, (x, z, pad) => !base(x, z, pad), seed)
+  }
 }

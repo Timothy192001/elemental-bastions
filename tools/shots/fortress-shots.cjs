@@ -30,9 +30,13 @@ const SPOTS = {
   vanguard: [[6, 7, -352], [10, 4, -292]],
   valley: [[0, 16, -790], [40, 4, -620]],
   'road-aerial': [[-230, 230, -820], [0, 0, -500]],
+  // the valley's detail: paddies, a farmstead, the cliffs' rock faces
+  paddies: [[-22, 7, -722], [-55, 0, -675]],
+  farmstead: [[-112, 5, -386], [-136, 2, -361]],
+  cliffs: [[90, 7, -545], [175, 12, -495]],
 }
 const WORKS = ['outer-works', 'crossing', 'watch-fort', 'redoubt', 'battery', 'camp', 'works-aerial']
-const ROAD = ['border', 'ford', 'hill-forts', 'village', 'village-street', 'vanguard', 'valley', 'road-aerial']
+const ROAD = ['border', 'ford', 'hill-forts', 'village', 'village-street', 'vanguard', 'valley', 'road-aerial', 'paddies', 'farmstead', 'cliffs']
 const want = (process.argv[3] || Object.keys(SPOTS).join(',')).split(',')
 const lab = process.env.LAB === '1'
 ;(async () => {

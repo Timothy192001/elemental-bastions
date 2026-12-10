@@ -13,7 +13,7 @@
 import * as THREE from 'three'
 import { clean } from './city-geo.ts'
 import { buildOutworks } from './outworks-visuals.ts'
-import { buildOutposts } from './outposts-visuals.ts'
+import { buildOutposts, valleyPlots } from './outposts-visuals.ts'
 import { footprint, type FortFeature, type WallSection } from './fortress.ts'
 import { heightAt, naturalHeight } from './terrain.ts'
 
@@ -1042,6 +1042,15 @@ export function buildFortress(scene: THREE.Scene, fs: readonly FortFeature[]): F
  * trenches, along the palisades and on the crossings.
  */
 export function plantBlocker(fs: readonly FortFeature[]): (x: number, z: number, pad: number) => boolean {
+  const base = featureBlocker(fs)
+  // the Long Road's paddies and farmyards (10.18 detail) are kept clear too
+  const plots = valleyPlots(fs, (x, z, pad) => !base(x, z, pad))
+  if (!plots.length) return base
+  return (x, z, pad) => base(x, z, pad) || plots.some((p) => Math.abs(x - p.x) < p.hx + pad * 0.3 + 1 && Math.abs(z - p.z) < p.hz + pad * 0.3 + 1)
+}
+
+/** `plantBlocker` without the valley's plots: the features alone. */
+export function featureBlocker(fs: readonly FortFeature[]): (x: number, z: number, pad: number) => boolean {
   const segs: { ax: number; az: number; bx: number; bz: number; r: number }[] = []
   const circles: { x: number; z: number; r: number }[] = []
   let north = Infinity
