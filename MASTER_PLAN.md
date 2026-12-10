@@ -270,7 +270,7 @@ You and a war band you design yourself fight through layer after layer of defenc
 - [ ] **10.3 War band and Army Builder** [B]: `warband.ts` (squads: element, class, size, dyes, crest, name, champion; command points; share codes), `army-builder.ts` panel.
 - [ ] **10.4 Fortress art 1, the castle** [B]: curtain wall, towers, gatehouse, inner wall, keep, the Hollow Throne (`fortress-visuals.ts`).
 - [ ] **10.5 Fortress art 2, the outer works** [B]: trenches, palisade, crossings, watch forts, redoubt, batteries, your camp.
-- [ ] **10.6 The mode** [A]: `assault.ts` (lines, objectives, tickets, forward spawns, time), mode `assault` "Fortress Siege", the war band in the match, HUD, end screen.
+- [x] **10.6 The mode** [A]: `assault.ts` (lines, objectives, tickets, forward spawns, time), mode `assault` "Fortress Siege", the war band in the match, HUD, end screen. (Done 10 Dec: the Hollow Citadel is on the Map row with only Fortress Siege; the War band row opens the Army Builder; squads march in their own armour, the champion a full captain; a stand-in Legion garrison holds each line until 10.7 brings the horde. Pictures docs/master-plan/10.6-*.jpg; check `tools/shots/assault.cjs`.)
 - [ ] **10.7 The garrison** [A]: `garrison.ts` (defenders per line, wake and fall back, reserves, the phone cap), new kinds spear wall / archer on the wall / catapult crew.
 - [ ] **10.8 Moving through the fortress** [A]: `fortWay` routes, trenches in and out, wall walks and stairs.
 - [ ] **10.9 Breaking in** [A rules, B looks]: gates and weak sections, ladders, the ram, Fire burns wood, Earth ramp, Water ice bridge, Air updraft.

@@ -12,17 +12,20 @@ import type { StandPhase } from './stand.ts'
 import { normalizeDifficulty, type Difficulty } from './bot-skill.ts'
 import { normalizeBender, type BenderKind } from './harmonist.ts'
 
-export type ModeId = 'siege' | 'conquest' | 'stand'
+export type ModeId = 'siege' | 'conquest' | 'stand' | 'assault'
 
 /** How a match is decided. `cores`: knock every enemy bastion out (core broken, or troops spent).
  * `tickets`: run every enemy team out of tickets (posts.ts; MASTER_PLAN 5.2).
- * `waves`: hold your core (the Heartstone) through every wave (stand.ts; MASTER_PLAN 9.2). */
-export type WinRule = 'cores' | 'tickets' | 'waves'
+ * `waves`: hold your core (the Heartstone) through every wave (stand.ts; MASTER_PLAN 9.2).
+ * `throne`: take the fortress line by line and break the Hollow Throne before the tickets or the time run out
+ * (assault.ts; Fortress Siege, MASTER_PLAN 10.6). */
+export type WinRule = 'cores' | 'tickets' | 'waves' | 'throne'
 
 /** Where a fallen player comes back. `core`: at home, and only while the home core stands.
  * `posts`: at the nearest post the team holds (home if none), while the team has tickets.
- * `revive`: a fallen hero is downed where they fell until a teammate brings them back or the wave ends (game.ts). */
-export type RespawnRule = 'core' | 'posts' | 'revive'
+ * `revive`: a fallen hero is downed where they fell until a teammate brings them back or the wave ends (game.ts).
+ * `spawns`: at the war band's furthest open spawn (the camp, then each line's forward spawn), while it has tickets. */
+export type RespawnRule = 'core' | 'posts' | 'revive' | 'spawns'
 
 /** Which game systems a mode switches on. */
 export interface ModeSystems {
@@ -133,10 +136,24 @@ export const MODES: Record<ModeId, ModeDef> = {
     bots: { cap: 2, start: 2, pool: 2, firstWave: 9999, playerEvery: 9999, rivalEvery: 9999 },
     teams: ['duo'],
   },
+  assault: {
+    id: 'assault',
+    name: 'Fortress Siege',
+    blurb: 'Lead your war band through the Hollow Citadel: trenches, watch forts, a star fort, the curtain wall and the inner ward, line by line, to break the Hollow Throne. Every fall costs a ticket; every line taken wins some back.',
+    win: 'throne',
+    respawn: 'spawns',
+    respawnDelay: STAT.respawn,
+    timeLimit: 25 * 60,
+    // the Throne is the garrison's core; the lines' zones are assault.ts's own, not Conquest posts
+    systems: { cores: true, building: false, summon: false, ore: false, posts: false, tickets: true },
+    // the war band (warband.ts) and the garrison are sent by game.ts, not by the reinforcement clock
+    bots: { cap: 24, start: 0, pool: 9999, firstWave: 9999, playerEvery: 9999, rivalEvery: 9999 },
+    teams: ['duo'],
+  },
 }
 
 /** Modes in the order the picker shows them. */
-export const MODE_ORDER: readonly ModeId[] = ['siege', 'conquest', 'stand']
+export const MODE_ORDER: readonly ModeId[] = ['siege', 'conquest', 'stand', 'assault']
 
 export const DEFAULT_MODE: ModeId = 'siege'
 
@@ -276,11 +293,14 @@ export function normalizeSetup(raw: unknown, player: ElementId): MatchSetup {
   const map = normalizeMap(r.map)
   // a map made for some modes only (the Ruined Plain's arena: Last Stand) plays the first of them otherwise
   const only = mapDefById(map).modes
-  const mode = getMode(only && !only.includes(getMode(r.mode).id) ? only[0] : r.mode)
+  const asked = getMode(r.mode).id
+  // Fortress Siege needs a fortress map (10.6); elsewhere it falls back to the default mode
+  const mode = getMode(only && !only.includes(asked) ? only[0] : modeOnMap(asked, map) ? asked : DEFAULT_MODE)
   // your side against the other (8.8 / 9.2): on a two-sided map, and in Last Stand, always 2 v 2 with the city beside yours
   if (sidesLocked(mode.id, map)) {
     const ally = sidePartner(player, mapDefById(map))
-    const army = mode.id === 'stand' ? 'standard' : normalizeArmy(r.army, 'duo')
+    // Last Stand's heroes and Fortress Siege's war band (warband.ts) set their own numbers
+    const army = mode.id === 'stand' || mode.id === 'assault' ? 'standard' : normalizeArmy(r.army, 'duo')
     return { mode: mode.id, teams: 'duo', ally, weather: normalizeWeather(r.weather), difficulty: normalizeDifficulty(r.difficulty), fighterClass: normalizeClass(r.fighterClass), army, map, bender: normalizeBender(r.bender), ...(mode.id === 'stand' ? { endless: r.endless === true } : {}) }
   }
   const teams = mode.teams.includes(r.teams as TeamSetup) ? (r.teams as TeamSetup) : mode.teams[0]
@@ -292,7 +312,14 @@ export function normalizeSetup(raw: unknown, player: ElementId): MatchSetup {
 /** Are the teams fixed as your side against the other? (a two-sided map, or Last Stand) */
 export function sidesLocked(mode: ModeId, map: string): boolean {
   const def = mapDefById(map)
-  return mode === 'stand' || def.sides === true || !!def.arena
+  return mode === 'stand' || mode === 'assault' || def.sides === true || !!def.arena || !!def.fortress
+}
+
+/** Can a mode be played on a map? Fortress Siege needs a fortress; a map may name its own modes. */
+export function modeOnMap(mode: ModeId, map: string): boolean {
+  const def = mapDefById(map)
+  if (def.modes && !def.modes.includes(mode)) return false
+  return mode !== 'assault' || !!def.fortress
 }
 
 /** Team number per bastion. Bastions with the same number are allies. The player's team is 0. */
@@ -330,6 +357,8 @@ export interface MatchView {
   tickets: number[]
   /** Last Stand (9.2): where the waves stand (stand.ts `standStatus`) and the objective line. */
   stand?: { status: StandPhase; line: string }
+  /** Fortress Siege (10.6): won / lost / on (assault.ts `AssaultState.phase`) and the objective line. */
+  assault?: { status: 'play' | 'won' | 'lost'; line: string }
 }
 
 /** Is a bastion out of the match: core broken, or troops spent with nobody left standing? */
@@ -365,6 +394,11 @@ export function modeStatus(mode: ModeDef, view: MatchView): MatchPhase {
       const st = view.stand?.status
       // the Heartstone is your core: it breaking loses even before game.ts has counted it
       if (st === 'lost' || !view.cores[view.player].alive) return 'lose'
+      return st === 'won' ? 'win' : 'play'
+    }
+    case 'throne': {
+      const st = view.assault?.status
+      if (st === 'lost' || teamOut(view, view.teams[view.player])) return 'lose'
       return st === 'won' ? 'win' : 'play'
     }
   }
@@ -403,6 +437,8 @@ export function objectiveLine(mode: ModeDef, view: MatchView): string {
     }
     case 'waves':
       return view.stand?.line ?? 'Hold the Heartstone.'
+    case 'throne':
+      return view.assault?.line ?? 'Break the Hollow Throne.'
   }
 }
 
@@ -417,6 +453,8 @@ export function canRespawn(mode: ModeDef, view: MatchView, faction: ElementId, d
     case 'revive':
       // downed heroes come back through game.ts (a teammate's revive, or the break between waves)
       return false
+    case 'spawns':
+      return !teamOut(view, view.teams[faction]) && view.assault?.status !== 'lost'
   }
 }
 

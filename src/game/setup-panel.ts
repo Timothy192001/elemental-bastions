@@ -24,6 +24,8 @@ import { mapList, normalizeMap } from './maps.ts'
 import { CLASSES, CLASS_ORDER, normalizeClass } from './classes.ts'
 import { DIFFICULTY_NAMES, DIFFICULTY_ORDER, normalizeDifficulty } from './bot-skill.ts'
 import { BENDER_NAMES, BENDER_ORDER, normalizeBender } from './harmonist.ts'
+import { getWarband, openArmyBuilder } from './army-builder.ts'
+import { warbandSize } from './warband.ts'
 
 /** Modes shown in the picker that are not playable yet. */
 const COMING: { name: string; note: string }[] = []
@@ -175,6 +177,11 @@ export class SetupPanel {
     if (change.mode === 'stand' && normalizeMap(this.setup.map) === 'bastions' && mapList().some((m) => m.id === 'ruined-plain')) {
       change = { ...change, map: 'ruined-plain' }
     }
+    // Fortress Siege is played on a fortress (10.6): picking it moves to the Hollow Citadel
+    if (change.mode === 'assault' && !mapList().find((m) => m.id === normalizeMap(this.setup.map))?.fortress) {
+      const fort = mapList().find((m) => m.fortress)
+      if (fort) change = { ...change, map: fort.id }
+    }
     // a mode the arena is not made for moves back to the first map
     const onMap = mapList().find((m) => m.id === normalizeMap(change.map ?? this.setup.map))
     if (change.mode && onMap?.modes && !onMap.modes.includes(change.mode)) change = { ...change, map: 'bastions' }
@@ -213,9 +220,10 @@ export class SetupPanel {
       ),
     )
     const stand = this.setup.mode === 'stand'
-    ;(this.armyRow.previousElementSibling as HTMLElement).hidden = stand
+    const assault = this.setup.mode === 'assault'
+    ;(this.armyRow.previousElementSibling as HTMLElement).hidden = stand || assault
     // the row is a flex box, which beats the hidden attribute
-    this.armyRow.style.display = stand ? 'none' : ''
+    this.armyRow.style.display = stand || assault ? 'none' : ''
     // army size (step 3): only the sizes this team setup can field without slowing the game
     const army = normalizeArmy(this.setup.army, this.setup.teams)
     this.armyRow.replaceChildren(
@@ -225,7 +233,7 @@ export class SetupPanel {
     )
     // Last Stand: five heroes against the horde, no cities to team up with (no Teams or Ally rows)
     // ...and the Teams row becomes the Waves row (9.7): ten waves to win, or Endless for a high score
-    ;(this.teamRow.previousElementSibling as HTMLElement).textContent = stand ? 'Waves' : 'Teams'
+    ;(this.teamRow.previousElementSibling as HTMLElement).textContent = stand ? 'Waves' : assault ? 'War band' : 'Teams'
     if (stand) {
       const endless = this.setup.endless === true
       this.teamRow.replaceChildren(
@@ -233,7 +241,20 @@ export class SetupPanel {
         this.option('waves:endless', 'Endless', 'for a high score', endless, () => this.pick({ endless: true })),
       )
     }
-    const duo = this.setup.teams === 'duo' && !stand
+    // Fortress Siege (10.6): the Teams row becomes the war band you designed in the Army Builder (10.3)
+    if (assault) {
+      const w = getWarband()
+      const b = this.option('warband', w.name, `${w.squads.length} squad${w.squads.length === 1 ? '' : 's'} · ${warbandSize(w)} fighters · Edit`, true, () =>
+        openArmyBuilder(() => {
+          this.render()
+          this.root.querySelector<HTMLElement>('[data-key="warband"]')?.focus({ preventScroll: true })
+        }),
+      )
+      b.setAttribute('role', 'button')
+      b.removeAttribute('aria-checked')
+      this.teamRow.replaceChildren(b)
+    }
+    const duo = this.setup.teams === 'duo' && !stand && !assault
     this.allyWrap.hidden = !duo
     if (duo) {
       this.allyRow.replaceChildren(
@@ -280,7 +301,8 @@ export class SetupPanel {
     const you = playerHero(this.id, bender === 'harmonist')
     const team = stand ? ` You are ${HEROES[you].name} (${HEROES[you].note}); ${allyHeroes(you).map((h) => HEROES[h].name).join(', ')} fight beside you.` : ''
     const modeBlurb = stand && this.setup.endless ? mode.blurb.replace('ten waves', 'wave after wave, with no end,') : mode.blurb
-    this.blurb.textContent = `${c.name}: ${c.blurb} ${c.passive} ${modeBlurb}${stand ? team : ` ${TEAM_SETUPS[this.setup.teams].blurb}`}`
+    const sides = stand ? team : assault ? '' : ` ${TEAM_SETUPS[this.setup.teams].blurb}`
+    this.blurb.textContent = `${c.name}: ${c.blurb} ${c.passive} ${modeBlurb}${sides}`
   }
 
   private option(key: string, label: string, note: string | null, on: boolean, act: () => void): HTMLButtonElement {

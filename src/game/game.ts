@@ -168,6 +168,7 @@ import {
   armyScale,
   scaledBots,
   hostile,
+  teamsFor,
   modeStatus,
   normalizeSetup,
   objectiveLine,
@@ -180,6 +181,13 @@ import { bodyGone, bodySink } from './bodies.ts'
 import { LEGION, hasWarlord, legionStats, pickLegion, slingSpot, bruteIgnores, warlordDue, WARLORD, warlordSlams, warlordSlamWait, type LegionKind } from './legion.ts'
 import { WarlordBar } from './warlord-bar.ts'
 import { legionCaptain } from './legion-look.ts'
+import {
+  ASSAULT, assaultDeath, assaultGoal, assaultLine, bandSpawn, garrisonSpawns, linePips, newAssault, stepAssault, throneBroken,
+  throneOpen, zoneName, zoneOpen, type AssaultState, type ZoneState,
+} from './assault.ts'
+import { FORT_LINES, fortressFeatures, type FortFeature } from './fortress.ts'
+import { WARBAND, fieldShares, type Squad, type SquadOrder } from './warband.ts'
+import { getWarband } from './army-builder.ts'
 import { HeroCards, type HeroCardView } from './hero-cards.ts'
 import { initPhoneHud, phoneHud, showBrief } from './phone-hud.ts'
 import { HERO, HEROES, allyHeroes, downedPulse, heroCall, heroHomes, heroPost, playerHero, reviveRate, ringHeal, stepRing, type HeroId, type MateView, type PostWorld } from './heroes.ts'
@@ -201,7 +209,7 @@ import {
   strikeFor,
   type Circle,
 } from './sim.ts'
-import { DEFAULT_MAP, arenaHeart, currentMap, mapList, registerMap, useMap, type MapDef } from './maps.ts'
+import { DEFAULT_MAP, arenaHeart, currentMap, fortressHeart, mapList, registerMap, useMap, type MapDef } from './maps.ts'
 import { HOLLOW_CITADEL, MAP_DEFS } from './map-defs.ts'
 import { ARENA, arenaGates, arenaSpawn, arenaWay, type ArenaDef } from './arena.ts'
 import { BACKDROP_FAR } from './backdrop.ts'
@@ -219,6 +227,9 @@ interface Fighter {
   // the element this fighter bends with (moves, fists, effects): its faction, except a Harmonist
   // (MASTER_PLAN 9.5), whose element follows the move chosen in the Swap cycle
   bendEl: ElementId
+  // the element whose armour the fighter wears in the crowd and as a lent captain: its faction, except a
+  // Fortress Siege squad soldier (10.6) of another element than its side's
+  skin: ElementId
   // Last Stand (MASTER_PLAN 9.3): which of the five heroes this ally is (the player's is `playerHero`)
   hero?: HeroId
   // Last Stand (MASTER_PLAN 9.4): the Hollow Legion's kind for the horde
@@ -1520,9 +1531,15 @@ export class Game {
     this.loadMap(this.setup.map ?? DEFAULT_MAP)
     // an arena (the Ruined Plain): the Heartstone, your core, stands in the middle; the others wait hidden outside
     this.arena = arenaHeart(id) ? currentMap().arena ?? null : null
-    // a fortress map (10.1) has no cities; its cores are placed by Fortress Siege (10.6)
+    // a fortress map (10.1) has no cities: Fortress Siege (10.6) puts a foe's core before the keep as the
+    // Hollow Throne and the war band's spawns at the camp
     const fortress = !!currentMap().fortress
-    this.world.placeCores((o) => !fortress && (!this.arena || o === id))
+    if (fortress) {
+      const teams = teamsFor(this.setup, id)
+      this.throneOwner = ORDER.find((o) => teams[o] !== teams[id]) ?? 'fire'
+      fortressHeart([id, ...ORDER.filter((o) => o !== id && teams[o] === teams[id])], this.throneOwner)
+    }
+    this.world.placeCores((o) => (fortress ? o === this.throneOwner : !this.arena || o === id))
     this.citySpots = this.arena || fortress ? [] : citySpotsNow()
     this.gateShut = gateShutNow()
     this.circlesKey = NaN
@@ -1531,7 +1548,7 @@ export class Game {
     this.armyCap = armyCaps(baseMode, this.setup, id)
     this.armyK = armyScale(this.armyCap, baseMode)
     this.mode = { ...baseMode, bots: scaledBots(baseMode, this.armyK) }
-    if (this.mode.id === 'stand' && this.warmed) void this.warmLegion()
+    if ((this.mode.id === 'stand' || this.mode.id === 'assault') && this.warmed) void this.warmLegion()
     this.skill = SKILL[normalizeDifficulty(this.setup.difficulty)]
     this.retreatTuning = { ...BRAIN, retreatBelow: this.skill.retreatBelow }
     this.acts = new WeakMap()
@@ -1571,7 +1588,7 @@ export class Game {
     this.wHas = false
     this.tracks = new WeakMap()
     this.wades = new WeakMap()
-    this.coreMax = this.mode.id === 'stand' ? STAND.heartstone : STAT.coreHp
+    this.coreMax = this.mode.id === 'stand' ? STAND.heartstone : this.mode.id === 'assault' ? ASSAULT.throneHp : STAT.coreHp
     this.resetCores()
     this.ensureStarters()
     this.view = freshView(this.mode, this.setup, id)
@@ -1595,6 +1612,7 @@ export class Game {
       this.view.stand = { status: 'break', line: standLine(this.stand, 0) }
     }
     this.setupPosts()
+    this.setupAssault()
     this.hitCounts = { enemy: 0, allied: 0 }
     this.matchTime = 0
     this.minds = new WeakMap()
@@ -1662,7 +1680,8 @@ export class Game {
     if (this.stand) {
       this.heroUp(player)
       this.seedHeroes(id)
-    } else for (const faction of ORDER) this.seedArmy(faction)
+    } else if (this.assault) this.seedAssault()
+    else for (const faction of ORDER) this.seedArmy(faction)
     if (this.stand && !this.heroCards) this.heroCards = new HeroCards(this.hud)
     this.heroCards?.show(!!this.stand)
     recordEvent({ type: 'match_start', element: id })
@@ -1838,6 +1857,16 @@ export class Game {
   // Last Stand (9.2): the waves (stand.ts), the camps they come from, downed heroes' revive progress,
   // teammates the player brought back, and the wave banner
   private stand: StandState | null = null
+  // Fortress Siege (10.6): the lines, tickets and zones (assault.ts), the citadel's features, whose core is the
+  // Hollow Throne, the war band's squads (warband.ts) and the stand-in garrison per spawn (until 10.7's horde)
+  private assault: AssaultState | null = null
+  private fort: FortFeature[] = []
+  private throneOwner: ElementId = 'fire'
+  private band: { squad: Squad; share: number; faction: ElementId; order: SquadOrder; members: Fighter[]; wait: number; champ: Fighter | null }[] = []
+  private bandOf = new WeakMap<Fighter, number>()
+  private bandLost = 0
+  private garrison: { id: string; line: number; x: number; z: number; members: Fighter[]; wait: number }[] = []
+  private zoneViews: PostView[] = []
   private standCamps: ElementId[] = []
   private reviveP = new Map<Fighter, number>()
   private standRevives = 0
@@ -1986,11 +2015,12 @@ export class Game {
   }
 
   /** `look`: an ally hero (Last Stand 9.3) who wears a full captain of that element and has a captain's stats. */
-  private spawnFighter(faction: ElementId, role: Role, x: number, z: number, yaw: number, look?: ElementId): Fighter {
+  private spawnFighter(faction: ElementId, role: Role, x: number, z: number, yaw: number, look?: ElementId, opts?: { skin?: ElementId; cls?: ClassId }): Fighter {
     const def = ELEMENTS[look ?? faction]
     const hero = role === 'player' || !!look
     // class (MASTER_PLAN 5.4): the player's from the match setup, bots' from the mix
-    const cls: ClassId = role === 'player' ? normalizeClass(this.setup.fighterClass) : look ? 'samurai' : pickBotClass(Math.random())
+    const cls: ClassId = opts?.cls ?? (role === 'player' ? normalizeClass(this.setup.fighterClass) : look ? 'samurai' : pickBotClass(Math.random()))
+    const skin = look ?? opts?.skin ?? faction
     const stats = applyClass(
       {
         hp: hero ? def.playerHp : def.soldierHp,
@@ -2001,14 +2031,15 @@ export class Game {
       },
       cls,
     )
-    const fig = makeFigure(look ?? faction, hero)
+    const fig = makeFigure(skin, hero)
     const radius = hero ? STAT.playerRadius : STAT.soldierRadius
     const spot = resolveCircle(x, z, radius, this.world.colliders)
     const lane = ((this.nextId % 5) - 2) * 0.8
     const fighter: Fighter = {
       id: this.nextId++,
       faction,
-      bendEl: faction,
+      bendEl: opts?.skin ?? faction,
+      skin,
       role,
       x: spot.x,
       z: spot.z,
@@ -2102,11 +2133,11 @@ export class Game {
     else if (!hero) {
       // drawn by the crowd (8.3); if its bake fails, the soldier wears its own full captain as before
       makeCrowd(fig)
-      void this.crowd.prepare(faction).then((ok) => {
+      void this.crowd.prepare(skin).then((ok) => {
         if (ok || !fig.root.parent) return
         fig.crowd = false
         crowdFigureLive(fig, true)
-        void tryWearGlb(fig, faction)
+        void tryWearGlb(fig, skin)
       })
     }
     this.fighters.push(fighter)
@@ -2144,6 +2175,7 @@ export class Game {
       this.updatePulses(dt)
       this.tickSpawns(dt)
       if (this.stand) this.stepStandMode(dt)
+      if (this.assault) this.stepAssaultMode(dt)
       this.countFielded()
       this.tickPosts(dt)
       this.checkEnd()
@@ -2187,6 +2219,8 @@ export class Game {
       this.standSpawn(dt)
       return
     }
+    // Fortress Siege: the war band and the garrison are sent by stepAssaultMode
+    if (this.assault) return
     const view = this.matchView()
     for (const id of ORDER) {
       if (!canReinforce(this.mode, view, id)) continue
@@ -2265,6 +2299,247 @@ export class Game {
     f.damage = (kind === 'warlord' ? def.soldierDamage : f.damage) * st.damage
     f.speed *= st.speed
     f.figure.root.scale.multiplyScalar(st.size)
+  }
+
+  // ---------------- Fortress Siege (MASTER_PLAN 10.6; rules in assault.ts) ----------------
+
+  /** A new Fortress Siege match: the lines, the zones' banners, the pips over the objective. */
+  private setupAssault(): void {
+    this.assault = null
+    this.band = []
+    this.bandOf = new WeakMap()
+    this.bandLost = 0
+    this.garrison = []
+    this.zoneViews = []
+    this.view.assault = undefined
+    const def = currentMap().fortress
+    if (this.mode.id !== 'assault' || !def) return
+    this.fort = fortressFeatures(def)
+    const st = (this.assault = newAssault(this.fort))
+    // nobody runs out of troops: the war band's tickets and the lines decide it
+    for (const o of ORDER) this.view.troops[o] = 9999
+    this.view.tickets = ORDER.map(() => 9999)
+    this.view.tickets[this.view.teams[this.element]] = st.tickets
+    this.view.assault = { status: 'play', line: assaultLine(st) }
+    // each zone gets a Conquest post's banner and capture ring (post-visuals.ts), in the war band's colour once taken
+    this.zoneViews = st.zones
+      .filter((z) => z.kind !== 'throne')
+      .map((z) => ({ id: z.id, name: zoneName(z.id), x: z.x, z: z.z, radius: z.r, owner: -1, claim: -1, progress: 0, contested: false }))
+    if (!this.postVis) this.postVis = new PostVisuals(this.scene)
+    this.postVis.build(this.zoneViews, (t) => this.teamColor(t))
+    // five pips over the objective, one a line
+    const row = document.getElementById('ebk-posts')
+    if (row) {
+      row.hidden = false
+      for (let l = 1; l <= ASSAULT.lastLine; l++) {
+        const m = document.createElement('i')
+        m.className = 'ebk-post'
+        m.title = FORT_LINES[l].name
+        row.append(m)
+        this.postMarks.push(m)
+      }
+    }
+  }
+
+  /** The war band at the camp in its squads (warband.ts) and the garrison at its posts. */
+  private seedAssault(): void {
+    const w = getWarband()
+    const shares = fieldShares(w, this.coarse() ? WARBAND.cap.phone : WARBAND.cap.desktop)
+    w.squads.forEach((squad, k) => {
+      // a squad of an element on your side marches under its own bastion; any other wears its own armour under yours
+      const faction = this.foe(squad.element, this.element) ? this.element : squad.element
+      this.band.push({ squad, share: shares[k], faction, order: squad.order, members: [], wait: 0, champ: null })
+      for (let i = 0; i < shares[k]; i++) this.spawnBand(k, i)
+    })
+    const st = this.assault as AssaultState
+    for (const g of garrisonSpawns(st, this.fort)) {
+      const post = { id: g.id, line: g.line, x: g.x, z: g.z, members: [] as Fighter[], wait: 0 }
+      this.garrison.push(post)
+      for (let i = 0; i < (ASSAULT.garrison.per[g.line] ?? 0); i++) this.spawnGarrison(post)
+    }
+  }
+
+  /** One soldier of squad `k` walks out of the war band's furthest spawn (`i` places it in the squad's file). */
+  private spawnBand(k: number, i: number): void {
+    const b = this.band[k]
+    const st = this.assault as AssaultState
+    const pl = this.player()
+    const sp = bandSpawn(st, this.fort, pl ?? undefined)
+    const col = (k - (this.band.length - 1) / 2) * 4
+    const at = resolveCircle(sp.x + col + ((i % 2) - 0.5) * 1.6, sp.z - 3 - Math.floor(i / 2) * 1.8, 0.5, this.world.colliders)
+    const sq = b.squad
+    // the squad's champion is a full captain (lent by look), its Taishō an officer (classes.ts)
+    const champion = sq.champion && !b.champ?.alive
+    const cls: ClassId = sq.taisho && !champion && !b.members.some((m) => m.alive && m.cls === 'taisho') ? 'taisho' : sq.cls
+    const f = this.spawnFighter(b.faction, 'march', at.x, at.z, 0, champion ? sq.element : undefined, { skin: sq.element, cls })
+    f.bendEl = sq.element
+    f.homeX = sp.x
+    f.homeZ = sp.z
+    if (champion) b.champ = f
+    b.members.push(f)
+    this.bandOf.set(f, k)
+  }
+
+  /** One Legion soldier of the garrison at its post (the stand-in garrison until 10.7). */
+  private spawnGarrison(post: { x: number; z: number; members: Fighter[] }): void {
+    const foes = ORDER.filter((o) => this.foe(o, this.element))
+    const faction = foes[post.members.length % foes.length] ?? this.throneOwner
+    const a = post.members.length * 2.399
+    const r = 2 + Math.sqrt(post.members.length) * 1.6
+    const at = resolveCircle(post.x + Math.cos(a) * r, post.z + Math.sin(a) * r, 0.5, this.world.colliders)
+    const f = this.spawnFighter(faction, 'defend', at.x, at.z, Math.PI)
+    this.makeLegion(f, pickLegion(Math.random()))
+    f.homeX = at.x
+    f.homeZ = at.z
+    post.members.push(f)
+  }
+
+  /** Who stands in a zone: the war band (attackers) and the garrison (defenders); not those high in the air. */
+  private zoneCount(z: ZoneState): { att: number; def: number } {
+    let att = 0
+    let def = 0
+    const r2 = z.r * z.r
+    for (const f of this.fighters) {
+      if (!f.alive || f.mv.y > 3) continue
+      const dx = f.x - z.x
+      const dz = f.z - z.z
+      if (dx * dx + dz * dz > r2) continue
+      if (this.foe(f.faction, this.element)) def++
+      else att++
+    }
+    return { att, def }
+  }
+
+  /** Fortress Siege each tick: zones, lines, the Throne, reinforcing the war band and the garrison. */
+  private stepAssaultMode(dt: number): void {
+    const st = this.assault as AssaultState
+    const was = st.line
+    for (const e of stepAssault(st, dt, (z) => this.zoneCount(z))) {
+      if (e.type === 'zone' && e.id !== 'armoury') {
+        this.hint(`We hold ${zoneName(e.id)}.`)
+        this.hintT = 2.5
+        this.audio.summon()
+      } else if (e.type === 'line') {
+        const next = FORT_LINES[st.line]
+        this.announce(`${FORT_LINES[e.line].name} taken. +${e.bonus} tickets. On to ${next.name.replace(/^The /, 'the ')}.`)
+        this.music.stinger('wave')
+      } else if (e.type === 'armoury') {
+        this.announce(`The armoury is ours. +${e.bonus} tickets.`)
+      }
+    }
+    if (!this.coreState[this.throneOwner].alive && throneBroken(st)) this.announce('The Hollow Throne is broken!')
+    // a line fell: its garrison falls back to the posts still held behind it
+    if (st.line !== was) {
+      const live = this.garrison.filter((g) => g.line >= st.line)
+      for (const g of this.garrison) {
+        if (g.line >= st.line) continue
+        for (const f of g.members) {
+          if (!f.alive) continue
+          let best = live[0]
+          for (const q of live) if (Math.hypot(q.x - f.x, q.z - f.z) < Math.hypot(best.x - f.x, best.z - f.z)) best = q
+          if (!best) continue
+          const a = f.id * 2.399
+          f.homeX = best.x + Math.cos(a) * 6
+          f.homeZ = best.z + Math.sin(a) * 6
+          best.members.push(f)
+        }
+        g.members = []
+      }
+    }
+    // the war band: each squad keeps its share on the field while there are tickets
+    for (let k = 0; k < this.band.length; k++) {
+      const b = this.band[k]
+      b.members = b.members.filter((f) => f.alive)
+      if (b.members.length >= b.share || st.phase !== 'play') continue
+      b.wait -= dt
+      if (b.wait > 0) continue
+      b.wait = ASSAULT.bandEvery
+      this.spawnBand(k, b.members.length)
+    }
+    // the garrison: posts on the lines still standing fill up again, under the alive cap
+    let alive = 0
+    for (const g of this.garrison) {
+      g.members = g.members.filter((f) => f.alive)
+      alive += g.members.length
+    }
+    const cap = this.coarse() ? ASSAULT.garrison.cap.phone : ASSAULT.garrison.cap.desktop
+    for (const g of this.garrison) {
+      if (g.line < st.line || alive >= cap || g.members.length >= (ASSAULT.garrison.per[g.line] ?? 0)) continue
+      // never in the middle of a fight at the post
+      if (this.nearestFighterNear(this.throneOwner, g.x, g.z, ASSAULT.garrison.quiet)) continue
+      g.wait -= dt
+      if (g.wait > 0) continue
+      g.wait = ASSAULT.garrison.every
+      this.spawnGarrison(g)
+      alive++
+    }
+    // the zones' banners and rings
+    const mine = this.view.teams[this.element]
+    for (const v of this.zoneViews) {
+      const z = st.zones.find((q) => q.id === v.id) as ZoneState
+      v.owner = z.taken ? mine : -1
+      v.claim = z.progress > 0 && !z.taken ? mine : -1
+      v.progress = z.taken ? 1 : z.progress
+      v.contested = z.contested
+    }
+    this.view.tickets[mine] = st.tickets
+    // the objective, and how far along the zone you stand in is
+    const pl = this.player()
+    let line = assaultLine(st)
+    if (pl?.alive) {
+      const z = st.zones.find((q) => zoneOpen(st, q) && Math.hypot(pl.x - q.x, pl.z - q.z) < q.r)
+      if (z) line += z.contested ? ` · ${zoneName(z.id)} is contested` : ` · taking ${zoneName(z.id)} ${Math.round(z.progress * 100)}%`
+    }
+    this.view.assault = { status: st.phase, line }
+  }
+
+  /** A bot's goal in Fortress Siege: the garrison holds its post; the war band follows you, holds or pushes. */
+  private assaultThink(f: Fighter, mind: BotMind, seen: Fighter | null): Focus {
+    const st = this.assault as AssaultState
+    const fight = (t: Fighter): Focus => {
+      if (mind.target !== t) {
+        mind.slotBase = slotBase(f, t)
+        mind.closing = false
+      }
+      mind.target = t
+      mind.slot = slotOffset(f.id, mind.slotBase, this.attackers.get(t.id) ?? [])
+      return { kind: 'unit', id: t.id }
+    }
+    const a = f.id * 2.399
+    if (this.foe(f.faction, this.element)) {
+      // the garrison: fight what comes near the post, otherwise back to it
+      if (seen && Math.hypot(seen.x - f.homeX, seen.z - f.homeZ) < ASSAULT.garrison.aggro && Math.hypot(f.x - f.homeX, f.z - f.homeZ) < ASSAULT.garrison.leash) return fight(seen)
+      mind.target = null
+      return { kind: 'point', x: f.homeX + Math.cos(a) * 1.2, z: f.homeZ + Math.sin(a) * 1.2 }
+    }
+    const k = this.bandOf.get(f)
+    const b = k === undefined ? null : this.band[k]
+    if (seen && Math.hypot(seen.x - f.x, seen.z - f.z) < 18) return fight(seen)
+    mind.target = null
+    // at the Throne: break it
+    if (throneOpen(st)) {
+      const t = LAYOUTS[this.throneOwner]
+      if (Math.hypot(t.x - f.x, t.z - f.z) < 40 && this.coreState[this.throneOwner].alive) return { kind: 'core', faction: this.throneOwner }
+    }
+    const order = b?.order ?? 'push'
+    const pl = this.player()
+    if (order === 'follow' && pl?.alive) {
+      // a loose ring behind you, each squad on its own side
+      const side = ((k ?? 0) - 1.5) * 2.2
+      const back = 3 + ((f.id % 3) * 1.4)
+      const fx = Math.sin(this.camYaw)
+      const fz = Math.cos(this.camYaw)
+      return { kind: 'point', x: pl.x - fx * back - fz * side, z: pl.z - fz * back + fx * side }
+    }
+    // hold: guard the war band's furthest spawn, a little up the valley from it (orders come in 10.10)
+    if (order === 'hold') {
+      const sp = bandSpawn(st, this.fort)
+      const ahead = sp.id === 'camp' ? 14 : 8
+      return { kind: 'point', x: sp.x + (((k ?? 0) % 2) - 0.5) * 6 + Math.cos(a) * 2.5, z: sp.z + ahead + Math.sin(a) * 2.5 }
+    }
+    const g = assaultGoal(st, f)
+    const r = g.r * Math.sqrt(hash01(f.id, 7))
+    return { kind: 'point', x: g.x + Math.cos(a) * r, z: g.z + Math.sin(a) * r }
   }
 
   /** Last Stand: the waves, the breaks, downed heroes, and the match's status for modes.ts. */
@@ -4562,12 +4837,12 @@ export class Game {
     for (const i of pick) {
       const f = list[i]
       if (f.figure.anim) continue
-      const free = this.capFree.get(f.faction)
+      const free = this.capFree.get(f.skin)
       if (free && free.length > 0) {
         if (lends <= 0) continue
         lends--
         this.lendCaptain(f, free.pop()!)
-      } else this.makeCaptain(f.faction)
+      } else this.makeCaptain(f.skin)
     }
   }
 
@@ -4608,7 +4883,7 @@ export class Game {
     const tier = this.perf.tier === 'high' ? 2 : this.perf.tier === 'medium' ? 1 : 0
     const want = POOL_READY[tier]
     const lent = new Map<ElementId, number>()
-    for (const f of this.fighters) if (f.figure.crowd && f.figure.anim) lent.set(f.faction, (lent.get(f.faction) ?? 0) + 1)
+    for (const f of this.fighters) if (f.figure.crowd && f.figure.anim) lent.set(f.skin, (lent.get(f.skin) ?? 0) + 1)
     for (const id of ORDER) {
       const have = (this.capFree.get(id)?.length ?? 0) + (lent.get(id) ?? 0)
       if (have < want) this.makeCaptain(id)
@@ -4632,7 +4907,7 @@ export class Game {
 
   /** A crowd soldier this frame: its baked clip and frame, its armour glow. */
   private drawCrowd(f: Fighter, time: number, dt: number): void {
-    const dur = this.crowd.clipLengths(f.faction)
+    const dur = this.crowd.clipLengths(f.skin)
     if (!dur) return
     const s = this.crowdLook
     const speed = Math.hypot(f.mv.vx, f.mv.vz)
@@ -4668,7 +4943,7 @@ export class Game {
       k = 1
     }
     const root = f.figure.root
-    this.crowd.add(f.faction, root.position.x, root.position.y, root.position.z, f.drawYaw, root.scale.x, pose.clip, pose.t, g.r * k, g.g * k, g.b * k, f.legion ? LEGION.tint[f.legion] : 0)
+    this.crowd.add(f.skin, root.position.x, root.position.y, root.position.z, f.drawYaw, root.scale.x, pose.clip, pose.t, g.r * k, g.g * k, g.b * k, f.legion ? LEGION.tint[f.legion] : 0)
     if (f.alive && f.burnT > 0 && dt > 0) this.burnWisps(f, dt)
     this.soakLook(f, dt)
   }
@@ -4862,7 +5137,9 @@ export class Game {
     const lay = LAYOUTS[f.faction]
     // Conquest: back at the held post nearest where you fell
     const post = this.posts ? spawnPost(this.posts.views, this.view.teams[f.faction], f.x, f.z) : null
-    const spot = resolveCircle(post ? post.x + 1.5 : lay.spawn.x, post ? post.z + 1.5 : lay.spawn.z, f.radius, this.world.colliders)
+    // Fortress Siege: at the war band's furthest open spawn
+    const fwd = this.assault ? bandSpawn(this.assault, this.fort, f) : null
+    const spot = resolveCircle(fwd ? fwd.x : post ? post.x + 1.5 : lay.spawn.x, fwd ? fwd.z : post ? post.z + 1.5 : lay.spawn.z, f.radius, this.world.colliders)
     f.x = spot.x
     f.z = spot.z
     f.yaw = lay.yaw
@@ -4887,7 +5164,7 @@ export class Game {
     f.bendCd = 0
     f.slam = null
     this.camYaw = f.yaw
-    this.hint(post ? `You are back at ${post.name}.` : 'You are back at the core.')
+    this.hint(fwd ? (fwd.id === 'camp' ? 'You are back at the camp.' : `You are back at ${zoneName(fwd.id === 'inner-gate' ? 'inner-yard' : fwd.id)}.`) : post ? `You are back at ${post.name}.` : 'You are back at the core.')
     this.hintT = 2.5
   }
 
@@ -4976,6 +5253,9 @@ export class Game {
       seed: Math.floor(now),
       friendly: this.friendlyFn,
     })
+
+    // Fortress Siege (10.6): the garrison holds its posts; the war band follows, holds or pushes
+    if (this.assault) return this.assaultThink(f, mind, seen.target)
 
     // 1. Retreat
     if (now >= mind.retreatUntil) {
@@ -5976,6 +6256,12 @@ export class Game {
     victim.deadT = 0.001
     victim.figure.barGroup.visible = false
     this.posts?.onDeath(this.view.teams[victim.faction])
+    // Fortress Siege: every fall of the war band costs a ticket
+    if (this.assault && !this.foe(victim.faction, this.element)) {
+      assaultDeath(this.assault)
+      this.view.tickets[this.view.teams[this.element]] = this.assault.tickets
+      if (victim.role !== 'player') this.bandLost++
+    }
     if (attacker?.role === 'player') {
       this.stats.kills += 1
       recordEvent({ type: 'kill', element: this.element })
@@ -6002,7 +6288,13 @@ export class Game {
     }
     if (victim.role === 'player') {
       this.stats.deaths += 1
-      this.hint(this.stand ? 'You are down. A teammate can bring you back, or hold on until the wave is beaten.' : 'You fell. The core calls you back.')
+      this.hint(
+        this.stand
+          ? 'You are down. A teammate can bring you back, or hold on until the wave is beaten.'
+          : this.assault
+          ? 'You fell. It cost a ticket; you come back at the war band\'s furthest spawn.'
+          : 'You fell. The core calls you back.',
+      )
       this.hintT = 3
     }
   }
@@ -6038,6 +6330,14 @@ export class Game {
     if (!core.alive || !this.mode.systems.cores) return
     // in the arena the only core in play is the Heartstone (the camps' cores wait hidden outside)
     if (this.arena && id !== this.element) return
+    // Fortress Siege: only the Hollow Throne, and only once the war band has reached the Inner Ward
+    if (this.assault && (id !== this.throneOwner || !throneOpen(this.assault))) {
+      if (attacker.role === 'player' && id === this.throneOwner) {
+        this.hint('The Throne is warded until the Inner Ward is reached.')
+        this.hintT = 2
+      }
+      return
+    }
     this.tallyHit(attacker.faction, id)
     const amount = coreDamageTaken(id, strikeFor(attacker.faction, attacker.damage, true).damage)
     core.hp -= amount
@@ -6153,8 +6453,11 @@ export class Game {
         damage: this.stats.damage,
         cores: this.stats.cores,
         postsTaken: this.stats.posts,
-        ticketsLeft: this.posts ? this.posts.tickets[team] : 0,
-        ticketsStart: this.posts ? this.posts.startTickets[team] : 0,
+        ticketsLeft: this.assault ? this.assault.tickets : this.posts ? this.posts.tickets[team] : 0,
+        ticketsStart: this.assault ? ASSAULT.tickets : this.posts ? this.posts.startTickets[team] : 0,
+        lines: this.assault?.linesTaken,
+        bandLost: this.bandLost,
+        why: this.assault?.why,
         bastion: def.bastion,
         className: CLASSES[normalizeClass(this.setup.fighterClass)].name,
         waves: this.stand?.cleared,
@@ -7883,7 +8186,22 @@ export class Game {
       }
     }
     r.compile = into(r.compile.bind(r))
-    r.compileAsync = into(r.compileAsync.bind(r))
+    // three's own compileAsync polls every material's program and throws when one was freed meanwhile (a map
+    // switch or a lent captain's look mid-wait, 10.6); this one forgets a freed material instead
+    r.compileAsync = (scene, camera, target = null) => {
+      const mats = r.compile(scene, camera, target)
+      return new Promise((resolve) => {
+        const check = () => {
+          for (const m of mats) {
+            const prog = (r.properties.get(m) as { currentProgram?: { isReady(): boolean } }).currentProgram
+            if (!prog || prog.isReady()) mats.delete(m)
+          }
+          if (mats.size === 0) resolve(scene)
+          else setTimeout(check, 10)
+        }
+        check()
+      })
+    }
   }
 
   private async warmCaptains(): Promise<void> {
@@ -7951,11 +8269,12 @@ export class Game {
     }
   }
 
-  /** Last Stand is chosen (being played, or the remembered setup on the menu). */
+  /** Last Stand or Fortress Siege (the Legion garrison) is chosen (being played, or the remembered setup on the menu). */
   private wantsLegion(): boolean {
-    if (this.phase !== 'menu') return this.mode.id === 'stand'
+    if (this.phase !== 'menu') return this.mode.id === 'stand' || this.mode.id === 'assault'
     try {
-      return (JSON.parse(localStorage.getItem('eb_match') ?? '{}') as { mode?: string }).mode === 'stand'
+      const mode = (JSON.parse(localStorage.getItem('eb_match') ?? '{}') as { mode?: string }).mode
+      return mode === 'stand' || mode === 'assault'
     } catch {
       return false
     }
@@ -8013,6 +8332,7 @@ export class Game {
     const animDt = this.visTime < 0 ? 0 : Math.min(0.1, Math.max(0, time - this.visTime))
     this.visTime = time
     if (this.posts && this.postVis) this.postVis.sync(this.posts.views, animDt)
+    else if (this.assault && this.postVis) this.postVis.sync(this.zoneViews, animDt)
     const player = this.player()
     this.prefillCaptains()
     this.lendCaptains()
@@ -8221,9 +8541,10 @@ export class Game {
       const chip = document.querySelector<HTMLElement>(`.chip[data-faction="${id}"]`)
       if (!chip) continue
       // the arena has no cities: one chip, the Heartstone, with the heroes standing
-      chip.hidden = !!this.arena && id !== this.element
+      // Fortress Siege: two chips, your war band's tickets and the Hollow Throne
+      chip.hidden = (!!this.arena && id !== this.element) || (!!this.assault && id !== this.element && id !== this.throneOwner)
       const name = chip.querySelector('b')
-      const label = this.arena ? 'Heartstone' : ELEMENTS[id].name
+      const label = this.arena ? 'Heartstone' : this.assault ? (id === this.element ? 'War band' : 'Hollow Throne') : ELEMENTS[id].name
       if (name && name.textContent !== label) name.textContent = label
       const state = this.coreState[id]
       const bar = chip.querySelector('i') as HTMLElement
@@ -8242,6 +8563,15 @@ export class Game {
         const text = t <= 0 ? 'Out of tickets' : `${ally ? 'Ally · ' : ''}${t} tickets · ${this.posts.owned(team)} posts`
         if (small.textContent !== text) small.textContent = text
         chip.classList.toggle('bleeding', this.posts.bleeding().includes(team))
+      } else if (small && this.assault) {
+        const st = this.assault
+        let text: string
+        if (id === this.element) {
+          bar.style.width = `${clamp(st.tickets / ASSAULT.tickets, 0, 1) * 100}%`
+          const out = this.band.reduce((n, b) => n + b.members.filter((m) => m.alive).length, 0)
+          text = `${st.tickets} tickets · ${out} fighting`
+        } else text = !state.alive ? 'Broken' : throneOpen(st) ? `${Math.ceil((state.hp / this.coreMax) * 100)}%` : 'Warded'
+        if (small.textContent !== text) small.textContent = text
       } else if (small && this.stand) {
         // Last Stand: your city holds the Heartstone; the cities across the field are where the waves come from
         const heroes = this.fighters.filter((f) => f.alive && f.faction === id).length
@@ -8262,7 +8592,22 @@ export class Game {
         if (small.textContent !== text) small.textContent = text
       }
     }
-    if (this.posts) {
+    if (this.assault) {
+      // one pip a line: taken in your colour, the one being fought for filling with its zones
+      const st = this.assault
+      const mine = hexCss(this.teamColor(this.view.teams[this.element]))
+      linePips(st).forEach((p, i) => {
+        const m = this.postMarks[i]
+        if (!m) return
+        const zs = st.zones.filter((z) => z.line === i + 1 && z.kind !== 'throne' && z.id !== 'armoury')
+        const fill = p === 'taken' ? 1 : p === 'now' && zs.length ? zs.reduce((n, z) => n + (z.taken ? 1 : z.progress), 0) / zs.length : 0
+        m.style.setProperty('--own', p === 'taken' ? mine : 'transparent')
+        m.style.setProperty('--claim', p === 'now' ? mine : 'transparent')
+        m.style.setProperty('--fill', `${Math.round(fill * 100)}%`)
+        m.classList.toggle('contested', p === 'now' && zs.some((z) => z.contested))
+        m.classList.toggle('mine', p === 'taken')
+      })
+    } else if (this.posts) {
       // one diamond per post in its owner's colour; a capture in progress fills it; contested ones flash
       this.posts.views.forEach((p, i) => {
         const m = this.postMarks[i]
@@ -8710,11 +9055,46 @@ export class Game {
         addMap(def: MapDef) {
           registerMap(def)
         },
-        /** Fortress Siege preview (10.2, until its mode exists in 10.6): the Hollow Citadel in a plain match with no bots. */
+        /** Fortress Siege (10.6) on the Hollow Citadel, the rest of the setup as last chosen. */
         fortressPreview(element: ElementId = 'fire') {
           if (!MAP_DEFS.includes(HOLLOW_CITADEL)) registerMap(HOLLOW_CITADEL)
-          self.start(element, { ...self.setup, map: HOLLOW_CITADEL.id, mode: 'siege' })
+          self.start(element, { ...self.setup, map: HOLLOW_CITADEL.id, mode: 'assault' })
           return currentMap().id
+        },
+        /** Fortress Siege (10.6): the line, tickets, time, each zone, the war band per squad, the garrison, the Throne. */
+        assaultInfo() {
+          const st = self.assault
+          if (!st) return null
+          const throne = self.coreState[self.throneOwner]
+          return {
+            line: st.line,
+            lines: st.linesTaken,
+            tickets: st.tickets,
+            time: Math.round(st.time * 10) / 10,
+            phase: st.phase,
+            why: st.why,
+            objective: self.view.assault?.line ?? '',
+            zones: st.zones.map((z) => ({ id: z.id, line: z.line, progress: Math.round(z.progress * 100) / 100, taken: z.taken, contested: z.contested })),
+            band: self.band.map((b) => ({ name: b.squad.name, element: b.squad.element, cls: b.squad.cls, order: b.order, share: b.share, alive: b.members.filter((m) => m.alive).length, x: Math.round(b.members[0]?.x ?? 0), z: Math.round(b.members[0]?.z ?? 0) })),
+            bandLost: self.bandLost,
+            garrison: self.garrison.map((g) => ({ id: g.id, line: g.line, alive: g.members.filter((m) => m.alive).length })),
+            throne: { owner: self.throneOwner, hp: Math.round(throne.hp), alive: throne.alive, open: throneOpen(st), x: LAYOUTS[self.throneOwner].x, z: LAYOUTS[self.throneOwner].z },
+            spawn: bandSpawn(st, self.fort, self.player() ?? undefined).id,
+          }
+        },
+        /** Fortress Siege: take every zone before line n at once (a test jump to a later line). */
+        assaultLineTo(n: number) {
+          const st = self.assault
+          if (!st) return null
+          for (const z of st.zones) {
+            if (z.line < n && z.kind !== 'throne') {
+              z.taken = true
+              z.progress = 1
+            }
+          }
+          st.linesTaken = Math.max(st.linesTaken, n - 1)
+          st.line = Math.max(1, Math.min(ASSAULT.lastLine, n)) as AssaultState['line']
+          return st.line
         },
         // the move kit (8.9): both buttons' moves, the kit runner's counts, a shot charging, the pound, buffs
         /** Harmony Storm (9.6): meter, phase, orbit, shots, blasts, slams, his height. */

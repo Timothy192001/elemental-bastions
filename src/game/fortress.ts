@@ -295,6 +295,8 @@ export function fortressFeatures(def: FortressDef): FortFeature[] {
   for (const b of B.buildings) f.push({ k: 'building', line: 4, id: b.id, kind: b.kind, x: b.x, z: b.z, w: b.w, d: b.d, h: b.h, yaw: 0 })
   for (const b of B.buildings) if (b.kind === 'barracks') f.push({ k: 'spawn', line: 4, id: `${b.id}-garrison`, side: 'garrison', x: b.x, z: b.z - b.d / 2 - 3 })
   f.push({ k: 'zone', line: 4, id: 'armoury', kind: 'capture', x: B.armouryZone.x, z: B.armouryZone.z, r: B.armouryZone.r })
+  // the foot of the ramp road before the inner gate (10.6: reaching and holding it takes the bailey)
+  f.push({ k: 'zone', line: 4, id: 'inner-yard', kind: 'hold', x: 0, z: FORT.inner.ramp.from + 4, r: FORT.zoneR.gate })
 
   // 5. the Inner Ward: the rock, the U of the inner wall, its gatehouse, the keep and the Throne
   const I = FORT.inner
@@ -459,7 +461,7 @@ export const FORT_LINES: readonly { line: FortLine; name: string; goal: string; 
   { line: 1, name: 'The Outer Works', goal: 'Take the watch forts', zones: ['fort-west', 'fort-east'] },
   { line: 2, name: 'The Redoubt Line', goal: 'Take the redoubt', zones: ['redoubt'] },
   { line: 3, name: 'The Curtain Wall', goal: 'Break in and hold the gate yard', zones: ['gate-yard'] },
-  { line: 4, name: 'The Outer Bailey', goal: 'Reach the inner gate (the armoury gives tickets)', zones: [] },
+  { line: 4, name: 'The Outer Bailey', goal: 'Reach the inner gate and hold the ramp (the armoury gives tickets)', zones: ['inner-yard'] },
   { line: 5, name: 'The Inner Ward', goal: 'Break the Hollow Throne', zones: ['throne'] },
 ]
 

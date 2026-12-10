@@ -32,6 +32,7 @@ import {
   scaledBots,
   sideCount,
   sidesLocked,
+  modeOnMap,
 } from './modes.ts'
 import { endScreen } from './flow.ts'
 import { xpForMatch } from './account.ts'
@@ -319,6 +320,46 @@ const view = (player: ElementId, broken: ElementId[] = [], s: MatchSetup = setup
   assert(end.rows.some((r) => r.label === 'Waves held' && r.value === '4 / 10'))
   assert(end.rows.some((r) => r.label === 'Teammates revived' && r.value === '3'))
   equal(xpForMatch({ won: false, kills: 20, seconds: 300, cores: 0, posts: 0, waves: 4 }), 40 + 4 * 30 + 20 * 2)
+}
+
+// Fortress Siege (10.6): only on a fortress map, your side against theirs, the Throne decides it
+{
+  const a = MODES.assault
+  equal(a.win, 'throne')
+  equal(a.respawn, 'spawns')
+  assert(MODE_ORDER.includes('assault'))
+  assert(!modeOnMap('assault', 'bastions') && !modeOnMap('assault', 'ruined-plain'), 'no fortress, no Fortress Siege')
+  assert(modeOnMap('assault', 'hollow-citadel'))
+  assert(!modeOnMap('siege', 'hollow-citadel') && !modeOnMap('conquest', 'hollow-citadel'), 'the citadel only plays Fortress Siege')
+  // asking for it elsewhere falls back; picking the citadel plays it
+  equal(normalizeSetup({ mode: 'assault', map: 'bastions' }, 'fire').mode, DEFAULT_MODE)
+  const s = normalizeSetup({ mode: 'siege', map: 'hollow-citadel', teams: 'ffa', army: 100 }, 'earth')
+  equal(s.mode, 'assault')
+  equal(s.teams, 'duo', 'your side v theirs')
+  equal(s.army, 'standard', 'the war band sets its own numbers')
+  assert(sidesLocked('assault', 'hollow-citadel'))
+  const v = freshView(a, s, 'earth')
+  v.tickets = [150, 9999]
+  equal(modeStatus(a, v), 'play')
+  v.assault = { status: 'play', line: 'Take the redoubt.' }
+  equal(objectiveLine(a, v), 'Take the redoubt.')
+  assert(canRespawn(a, v, 'earth', 99))
+  equal(canRespawn(a, v, 'earth', 0.1), false, 'the respawn wait still counts')
+  v.assault.status = 'won'
+  equal(modeStatus(a, v), 'win')
+  v.assault.status = 'play'
+  v.tickets[0] = 0
+  equal(modeStatus(a, v), 'lose', 'out of tickets')
+  equal(canRespawn(a, v, 'earth', 99), false)
+  v.tickets[0] = 40
+  v.assault.status = 'lost'
+  equal(modeStatus(a, v), 'lose', 'out of time')
+  const end = endScreen({ mode: 'assault', win: true, seconds: 900, kills: 120, deaths: 3, damage: 9000, cores: 1, postsTaken: 0, ticketsLeft: 88, ticketsStart: 150, bastion: 'Fire Bastion', className: 'Samurai', lines: 5, bandLost: 30, why: 'throne' }, '')
+  equal(end.title, 'The Hollow Throne is broken')
+  assert(end.rows.some((r) => r.label === 'Lines taken' && r.value === '5 / 5'))
+  assert(end.rows.some((r) => r.label === 'War band fallen' && r.value === '30'))
+  const lost = endScreen({ mode: 'assault', win: false, seconds: 1500, kills: 50, deaths: 9, damage: 3000, cores: 0, postsTaken: 0, ticketsLeft: 20, ticketsStart: 150, bastion: 'Fire Bastion', className: 'Samurai', lines: 2, bandLost: 70, why: 'time' }, '')
+  equal(lost.kicker, 'Out of time')
 }
 
 console.log('modes tests passed')

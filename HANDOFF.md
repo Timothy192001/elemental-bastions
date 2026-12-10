@@ -18,6 +18,13 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-10 — Fortress Siege 10.6: the mode.** Branch `claude/siege-10.6`.
+  - **Rules:** `assault.ts` (pure, tested): 150 tickets, -1 a death, +20 a line, +15 the armoury, 25 min; zones fill with attackers, drain with defenders, stay put when contested; only the line being fought for is open; forward spawns move up (the inner gate's waits for the inner yard, a new hold zone at the foot of the ramp); the Throne (6000) can only be hurt from line 5. `modes.ts`: mode `assault` "Fortress Siege" (win `throne`, respawn `spawns`, only on a fortress map, sides locked, army standard).
+  - **Match:** the Hollow Citadel is on the Map row; picking Fortress Siege moves to it. The Teams row becomes the War band row (name, squads, fighters; opens chat B's Army Builder). The war band spawns from `getWarband()` squad by squad in each squad's own armour (`Fighter.skin`), the champion a full captain, one Taishō; squads follow you, hold the furthest spawn or push the objective, and refill every 4 s. Defenders are a stand-in Legion garrison per line (refills only when no attacker is near) until 10.7 brings the horde.
+  - **HUD / end:** chips War band (tickets, fighting) and Hollow Throne (Warded / %), five line pips, zone banners and rings, the objective with "taking X N%", line calls by the announcer; end screen: lines taken, tickets left, war band fallen.
+  - **Also:** the game's `compileAsync` no longer throws when a material is freed while it waits (a page error seen once in the check).
+  - **Checks:** `assault.test.ts`, `modes.test.ts`; `tools/shots/assault.cjs` (camp, a fort taken, a death costs a ticket and respawns forward, line 1 falls, the Throne breaks, end screen). Pictures docs/master-plan/10.6-*.jpg. Setup panel fits 844x390 and 1280x800.
+
 - **2026-12-10 — Fortress Siege 10.2: the Hollow Citadel's ground.** Branch `claude/siege-10.2`.
   - **Rules:** `fortress.ts` `fortressGround(features)` turns the layout into ground shapes: `cut` (trenches, the zig-zag, the moat; crossings and the bridge fill them back), `raise` (the inner ward's rock +6 m and its ramp road), `cliff` (26 m walls from the curtain's ends to the field edge, so the bailey can only be reached through the wall), `pad` (fort floors and the camp flattened). The cliffs got colliders too (`fortressColliders`).
   - **Terrain:** `terrain.ts` keeps the shapes in a 16 m grid (`groundShapes()` count, `cutDepth`), applied at the end of `heightAt` only on a fortress map; Bastions and the Ruined Plain are byte-identical (`tools/maps/snapshot.ts` before / after).

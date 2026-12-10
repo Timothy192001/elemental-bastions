@@ -197,8 +197,7 @@ export const RUINED_PLAIN: MapDef = {
 
 /**
  * The Hollow Citadel (MASTER_PLAN 10.1): a long valley, your camp at the south end, the Hollow Legion's great
- * castle filling the north end, and layers of trenches and forts between. Not in MAP_DEFS until its mode
- * (Fortress Siege, 10.6) exists.
+ * castle filling the north end, and layers of trenches and forts between. Only Fortress Siege is played here (10.6).
  */
 export const HOLLOW_CITADEL: MapDef = {
   id: 'hollow-citadel',
@@ -235,10 +234,11 @@ export const HOLLOW_CITADEL: MapDef = {
   plants: { trees: 0.15 },
   ground: { dry: 0.6 },
   fortress: { seed: 11 },
+  modes: ['assault'],
 }
 
 /** Every map, in the order the match setup lists them. */
-export const MAP_DEFS: MapDef[] = [BASTIONS, RUINED_PLAIN]
+export const MAP_DEFS: MapDef[] = [BASTIONS, RUINED_PLAIN, HOLLOW_CITADEL]
 
 /** A saved map id that still exists, or the first map's id. */
 export function normalizeMap(id: unknown): string {

@@ -565,3 +565,8 @@ Tim runs two Claude Code chats on this repository at once. To stay out of each o
 - [ ] A → B (10 Dec): trees, bushes and rocks from `nature.ts` still grow inside the castle (on the rock,
   in the bailey, in the trenches). 10.4 should keep plants off every `footprint()` of the features (or ask A
   for a `plantFree(x, z)` rule in `fortress.ts`).
+- [ ] A → B (10 Dec, 10.6 done on `claude/siege-10.6`): the war band now fights in Fortress Siege. Each squad's
+  fighters carry `Fighter.skin` (the armour element; `faction` is the player's bastion) and the squad index in
+  `game.ts` `bandOf`. Not done yet, for your art steps: the squads' dyes and crests on the crowd soldiers
+  (10.4 / 10.10) and the champion's name over the head (10.12). The defenders are a stand-in Legion garrison
+  (`ASSAULT.garrison` in `assault.ts`) until 10.7 wires the horde.

@@ -40,6 +40,14 @@ assert.ok(labels(conq).includes('Posts taken') && labels(conq).includes('Tickets
 assert.equal(conq.rows.find((r) => r.label === 'Tickets left')!.value, '37 / 60')
 assert.ok(conq.body.includes('37 of 60'))
 assert.equal(endScreen({ ...rec, mode: 'conquest', win: false }, '').kicker, 'Out of tickets')
+// Fortress Siege (10.6): lines, tickets alone, the war band's dead; seven boxes at most
+const as = endScreen({ ...rec, mode: 'assault', lines: 5, ticketsLeft: 169, ticketsStart: 150, bandLost: 7, why: 'throne' }, '')
+assert.equal(as.title, 'The Hollow Throne is broken')
+assert.equal(as.rows.find((r) => r.label === 'Lines taken')!.value, '5 / 5')
+assert.equal(as.rows.find((r) => r.label === 'Tickets left')!.value, '169')
+assert.equal(as.rows.find((r) => r.label === 'War band fallen')!.value, '7')
+assert.ok(as.rows.length <= 7 && !labels(as).includes('Cores broken'))
+assert.equal(endScreen({ ...rec, mode: 'assault', win: false, lines: 2, why: 'time' }, '').kicker, 'Out of time')
 // every screen fits the same box: no more than 7 rows
 for (const e of [siege, lost, conq]) assert.ok(e.rows.length <= 7)
 

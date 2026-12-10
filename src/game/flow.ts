@@ -50,6 +50,10 @@ export interface MatchRecord {
   endless?: boolean
   /** A line about a new personal best (account.ts `standBest`), or empty. */
   best?: string
+  /** Fortress Siege (10.6): lines of the citadel taken (of 5), war band soldiers lost, why it ended. */
+  lines?: number
+  bandLost?: number
+  why?: 'throne' | 'tickets' | 'time' | null
 }
 
 export interface StatRow {
@@ -97,6 +101,26 @@ export function endScreen(r: MatchRecord, winLine: string): EndScreen {
         { label: 'Waves held', value: r.endless ? held : `${held} / 10` },
         ...common,
         { label: 'Teammates revived', value: whole(r.revives ?? 0) },
+        ...tail,
+      ],
+    }
+  }
+  if (r.mode === 'assault') {
+    const lines = whole(r.lines ?? 0)
+    return {
+      kicker: r.win ? 'The citadel falls' : r.why === 'time' ? 'Out of time' : 'Out of tickets',
+      title: r.win ? 'The Hollow Throne is broken' : 'The siege is lifted',
+      body: r.win
+        ? `${r.bastion}'s war band fought through every line of the Hollow Citadel with ${r.ticketsLeft} tickets to spare.`
+        : r.why === 'time'
+          ? `Twenty-five minutes, ${lines} of 5 lines taken, and the Hollow Throne still stands.`
+          : `The war band was spent after taking ${lines} of 5 lines.`,
+      rows: [
+        { label: 'Lines taken', value: `${lines} / 5` },
+        // seven boxes fit the card; lines won back tickets, so "169 / 150" read oddly: the count alone
+        ...common.filter((c) => c.label !== 'Damage dealt'),
+        { label: 'Tickets left', value: whole(r.ticketsLeft) },
+        { label: 'War band fallen', value: whole(r.bandLost ?? 0) },
         ...tail,
       ],
     }

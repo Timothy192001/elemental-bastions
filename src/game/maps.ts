@@ -9,6 +9,7 @@ import { BASE_POS, LAYOUTS, applyMapLayout, layoutOf, type ElementId } from './e
 import { BASTIONS, MAP_DEFS, type MapDef } from './map-defs.ts'
 import { applyMapRuins } from './ruins.ts'
 import { applyMapTerrain } from './terrain.ts'
+import { featuresOf, fortressFeatures } from './fortress.ts'
 import { applyMapAsh } from './weather.ts'
 
 export { normalizeMap } from './map-defs.ts'
@@ -113,6 +114,26 @@ export function mapProblem(def: MapDef): string | null {
     }
   }
   return null
+}
+
+/**
+ * A fortress (Fortress Siege, 10.6): the garrison's core, `owner`'s, becomes the Hollow Throne before the keep;
+ * the war band (`side`, the player's bastion and its ally) starts at the camp facing north up the valley. Resets
+ * the layout first. Returns the camp and the Throne, or null (nothing changed) on a map without a fortress.
+ */
+export function fortressHeart(side: readonly ElementId[], owner: ElementId): { camp: { x: number; z: number }; throne: { x: number; z: number } } | null {
+  if (!current.fortress) return null
+  applyMapLayout(current)
+  const fs = fortressFeatures(current.fortress)
+  const camp = featuresOf(fs, 'spawn').find((s) => s.id === 'camp')!
+  const throne = featuresOf(fs, 'throne')[0]
+  BASE_POS[owner].x = throne.x
+  BASE_POS[owner].z = throne.z
+  Object.assign(LAYOUTS[owner], layoutOf(owner), { yaw: Math.PI, spawn: { x: throne.x, z: throne.z - 8 } })
+  side.forEach((id, k) => {
+    Object.assign(LAYOUTS[id], layoutOf(id), { yaw: 0, spawn: { x: camp.x + (k === 0 ? 0 : 6), z: camp.z } })
+  })
+  return { camp: { x: camp.x, z: camp.z }, throne: { x: throne.x, z: throne.z } }
 }
 
 /**
