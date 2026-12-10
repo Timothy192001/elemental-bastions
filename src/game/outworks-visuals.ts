@@ -19,7 +19,7 @@ import { heightAt, surfaceAt } from './terrain.ts'
 import { crestSvg, getWarband } from './army-builder.ts'
 import { DYES, type Warband } from './warband.ts'
 
-type F<K extends FortFeature['k']> = Extract<FortFeature, { k: K }>
+export type F<K extends FortFeature['k']> = Extract<FortFeature, { k: K }>
 
 export interface WorksKit {
   /** a chunk's sink (made on first use) */
@@ -28,6 +28,8 @@ export interface WorksKit {
   breakable(id: string, chunk: string, far: boolean): Sink
   /** a moving part (world coordinates) drawn with the chunk's near level */
   near(chunk: string, o: THREE.Object3D): void
+  /** a part drawn at every distance, outside the chunks (water) */
+  always(o: THREE.Object3D): void
   mats: Mats
 }
 
@@ -35,18 +37,18 @@ export interface WorksLooks {
   fire(id: string): boolean
 }
 
-const WOOD = [0x6b5236, 0x5d4730, 0x76603f, 0x54412c]
-const RAW = [0x8a6d48, 0x7d6241]
-const SACK = [0x8d7b58, 0x9a8862, 0x7f6f4f, 0x86775a]
-const CANVAS = [0xd9d0bb, 0xcfc4ab, 0xe2dac6]
-const CHAR = [0x2e2824, 0x3a312b, 0x45392f]
-const STONE_BALL = [0x7d7a80, 0x8c8890, 0x6f6c73]
-const ROPE = 0xa48d63
-const EMBER = 0xff7a26
-const EMBER_CORE = 0xffd08a
+export const WOOD = [0x6b5236, 0x5d4730, 0x76603f, 0x54412c]
+export const RAW = [0x8a6d48, 0x7d6241]
+export const SACK = [0x8d7b58, 0x9a8862, 0x7f6f4f, 0x86775a]
+export const CANVAS = [0xd9d0bb, 0xcfc4ab, 0xe2dac6]
+export const CHAR = [0x2e2824, 0x3a312b, 0x45392f]
+export const STONE_BALL = [0x7d7a80, 0x8c8890, 0x6f6c73]
+export const ROPE = 0xa48d63
+export const EMBER = 0xff7a26
+export const EMBER_CORE = 0xffd08a
 
 /** Ground under a part: never below the drawn ground (it is made of 2 m triangles), nor below the true height. */
-const gy = (x: number, z: number) => Math.max(heightAt(x, z), surfaceAt(x, z))
+export const gy = (x: number, z: number) => Math.max(heightAt(x, z), surfaceAt(x, z))
 
 /** The chunk for a point: 140 m columns, 60 m rows. */
 function cell(x: number, z: number): string {
@@ -56,12 +58,12 @@ function cell(x: number, z: number): string {
 }
 
 /** A sandbag (about 0.8 x 0.34 x 0.5 m), its long side along local x. */
-function bag(): THREE.BufferGeometry {
+export function bag(): THREE.BufferGeometry {
   return new THREE.SphereGeometry(1, 7, 4).scale(0.41, 0.17, 0.26)
 }
 
 /** Parts that are only drawn near (fires): kept out of a chunk's far mesh. */
-function nearOnly(into: Sink, draw: (s: Sink) => void): void {
+export function nearOnly(into: Sink, draw: (s: Sink) => void): void {
   const s = new Sink(null)
   draw(s)
   into.stone.push(...s.stone)
@@ -70,7 +72,7 @@ function nearOnly(into: Sink, draw: (s: Sink) => void): void {
 }
 
 /** A camp fire on the ground at world (x, z): a ring of stones, crossed logs, an orange flame. */
-function campFire(s: Sink, x: number, z: number, seed: number): void {
+export function campFire(s: Sink, x: number, z: number, seed: number): void {
   nearOnly(s, (n) => {
     const y = gy(x, z)
     n.world()
@@ -819,7 +821,7 @@ function camp(k: WorksKit, ft: F<'camp'>, seed: number): void {
 // ---------- the litter of the siege ----------
 
 /** A two-wheeled cart at world (x, z), turned `yaw`; broken: one wheel off, the bed tipped, the load spilled. */
-function cart(s: Sink, x: number, z: number, yaw: number, broken: boolean, seed: number): void {
+export function cart(s: Sink, x: number, z: number, yaw: number, broken: boolean, seed: number): void {
   const y = gy(x, z)
   s.at(frame(x, 0, z, Math.sin(yaw), Math.cos(yaw)))
   const tip = broken ? 0.28 : 0
@@ -854,7 +856,10 @@ function litter(k: WorksKit, fs: readonly FortFeature[], free: (x: number, z: nu
   const camp = fs.find((f) => f.k === 'camp') as F<'camp'> | undefined
   const red = fs.find((f) => f.k === 'redoubt') as F<'redoubt'> | undefined
   if (!camp || !red) return
-  const z0 = camp.z + camp.r + 6
+  // between the first trench and the redoubt (on the Long Road map the camp is far to the south)
+  let first = Infinity
+  for (const f of fs) if (f.k === 'trench') for (const p of f.pts) first = Math.min(first, p.z)
+  const z0 = Math.max(camp.z + camp.r + 6, first - 45)
   const z1 = red.z + 10
   const crosses = fs.filter((f) => f.k === 'crossing') as F<'crossing'>[]
   // keep the ways through the crossings clear of big things

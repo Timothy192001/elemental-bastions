@@ -17,14 +17,14 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping
 document.body.appendChild(renderer.domElement)
 const scene = new THREE.Scene()
 scene.background = new THREE.Color(0xa9b6c2)
-scene.fog = new THREE.Fog(0xa9b6c2, 120, 900)
+scene.fog = new THREE.Fog(0xa9b6c2, 160, 1100)
 const sun = new THREE.DirectionalLight(0xffe2bc, 2.6)
 sun.position.set(-120, 160, -200)
 scene.add(sun, new THREE.HemisphereLight(0xcfe0ff, 0x5a5040, 1.2))
-// the ground from terrain.ts, 2 m cells
-const N = 250
-const g = new THREE.PlaneGeometry(500, 500, N, N)
+// the ground from terrain.ts, 2 m cells: the citadel and the Long Road up to it (10.18)
+const g = new THREE.PlaneGeometry(520, 1100, 260, 550)
 g.rotateX(-Math.PI / 2)
+g.translate(0, 0, -280)
 const p = g.getAttribute('position') as THREE.BufferAttribute
 for (let i = 0; i < p.count; i++) p.setY(i, heightAt(p.getX(i), p.getZ(i)))
 g.computeVertexNormals()

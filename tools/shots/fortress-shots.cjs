@@ -1,4 +1,4 @@
-// usage: node fortress-shots.cjs [outDir] [spots] -- MASTER_PLAN 10.4 / 10.5 pictures of the Hollow Citadel's castle
+// usage: node fortress-shots.cjs [outDir] [spots] -- MASTER_PLAN 10.4 / 10.5 / 10.18 pictures of the Hollow Citadel's castle
 // and its outworks (spots named in WORKS are 10.5; the battery spot swings its catapult first).
 // LAB=1: the castle alone in tools/fortress-lab/ (exact draw calls per chunk, near and far, at each spot);
 // otherwise the game (hook fortressPreview) with its sky, ground and fog. QUALITY (default high), PORT (47321).
@@ -21,8 +21,18 @@ const SPOTS = {
   battery: [[-101, 5.5, -37], [-110, 3, -24]],
   camp: [[15, 7.5, -195], [0, 1.2, -217]],
   'works-aerial': [[-110, 95, -270], [0, 0, -100]],
+  // 10.18 the Long Road's small bases, each from the road as you come up to it, and the valley from your camp
+  border: [[28, 6.5, -726], [46, 6, -672]],
+  ford: [[50, 5, -642], [60, 3, -585]],
+  'hill-forts': [[-30, 20, -575], [-30, 4, -462]],
+  village: [[-56, 8, -442], [-50, 4, -383]],
+  'village-street': [[-47, 2.4, -396], [-52, 3, -360]],
+  vanguard: [[6, 7, -352], [10, 4, -292]],
+  valley: [[0, 16, -790], [40, 4, -620]],
+  'road-aerial': [[-230, 230, -820], [0, 0, -500]],
 }
 const WORKS = ['outer-works', 'crossing', 'watch-fort', 'redoubt', 'battery', 'camp', 'works-aerial']
+const ROAD = ['border', 'ford', 'hill-forts', 'village', 'village-street', 'vanguard', 'valley', 'road-aerial']
 const want = (process.argv[3] || Object.keys(SPOTS).join(',')).split(',')
 const lab = process.env.LAB === '1'
 ;(async () => {
@@ -70,7 +80,7 @@ const lab = process.env.LAB === '1'
       stat = JSON.stringify(await p.evaluate(() => window.__bastions.drawInfo()))
     }
     console.log(name, stat)
-    await p.screenshot({ path: `${out}/${WORKS.includes(name) ? '10.5' : '10.4'}-${name}${lab ? '-lab' : ''}.jpg`, type: 'jpeg', quality: 86 })
+    await p.screenshot({ path: `${out}/${ROAD.includes(name) ? '10.18' : WORKS.includes(name) ? '10.5' : '10.4'}-${name}${lab ? '-lab' : ''}.jpg`, type: 'jpeg', quality: 86 })
   }
   console.log('errors', errors.length, errors.slice(0, 6))
   await b.close()

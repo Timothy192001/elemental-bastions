@@ -13,6 +13,7 @@
 import * as THREE from 'three'
 import { clean } from './city-geo.ts'
 import { buildOutworks } from './outworks-visuals.ts'
+import { buildOutposts } from './outposts-visuals.ts'
 import { footprint, type FortFeature, type WallSection } from './fortress.ts'
 import { heightAt, naturalHeight } from './terrain.ts'
 
@@ -28,6 +29,9 @@ export const FORT_ART = {
   merlon: { every: 2.4, w: 1.35, h: 1.5 },
   /** the outworks' chunks are not drawn past this many metres (10.5) */
   cull: 330,
+  /** the Long Road's chunks (south of `roadZ`) are drawn further: the valley's bends hide all but the next bases (10.18) */
+  roadCull: 560,
+  roadZ: -200,
 }
 
 export const LOOK = {
@@ -433,7 +437,7 @@ function weakMarks(s: Sink, len: number, o: RunOpts): void {
 }
 
 /** A round tower at world (x, z): batter, body, cordons, slits, corbelled parapet with merlons; roofed or flat. */
-function tower(s: Sink, x: number, z: number, r: number, h: number, roofed: boolean, seed: number): void {
+export function tower(s: Sink, x: number, z: number, r: number, h: number, roofed: boolean, seed: number): void {
   const yr = heightAt(x, z)
   let low = yr
   for (let a = 0; a < 8; a++) low = Math.min(low, heightAt(x + Math.sin(a) * r * 1.25, z + Math.cos(a) * r * 1.25))
@@ -924,18 +928,25 @@ export function buildFortress(scene: THREE.Scene, fs: readonly FortFeature[]): F
   }
   // the drawbridge last: it hangs from the gatehouse's front
   for (const ft of fs) if (ft.k === 'bridge' && Math.abs(ft.z + ft.len / 2 - gateFront) < 6) drawbridge(ch('gatehouse'), ft, gateFront, gateY)
-  // the outworks (10.5): trenches, palisades, watch forts, the redoubt, batteries, your camp
-  const works = buildOutworks(fs, {
+  // the outworks (10.5): trenches, palisades, watch forts, the redoubt, batteries, your camp; then the Long Road's
+  // small bases (10.18)
+  const kit = {
     ch,
     breakable,
-    near: (chunk, o) => {
+    near: (chunk: ChunkName, o: THREE.Object3D) => {
       ch(chunk)
       const list = nearExtra.get(chunk) ?? []
       list.push(o)
       nearExtra.set(chunk, list)
     },
+    always: (o: THREE.Object3D) => {
+      extra.push(o)
+    },
     mats,
-  }, plantBlocker(fs))
+  }
+  const blocker = plantBlocker(fs)
+  const works = buildOutworks(fs, kit, blocker)
+  buildOutposts(fs, kit, blocker)
 
   // build each chunk: a LOD at its middle, near (three meshes and its breakables) and far (merged + glow)
   const breakables: Record<string, THREE.Object3D> = {}
@@ -989,8 +1000,8 @@ export function buildFortress(scene: THREE.Scene, fs: readonly FortFeature[]): F
     }
     lod.addLevel(near, 0, 0.04)
     lod.addLevel(far, FORT_ART.far, 0.04)
-    // the outworks are low: past `cull` m they are not drawn at all
-    if (works) lod.addLevel(new THREE.Group(), FORT_ART.cull, 0.04)
+    // the outworks are low: past `cull` m they are not drawn at all (the road's bases a little further)
+    if (works) lod.addLevel(new THREE.Group(), c.z < FORT_ART.roadZ ? FORT_ART.roadCull : FORT_ART.cull, 0.04)
     lod.name = `fortress-${name}`
     stats.push({ name, near: nearCalls, far: farCalls, lod })
     added.push(lod)

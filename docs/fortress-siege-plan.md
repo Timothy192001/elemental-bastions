@@ -199,6 +199,9 @@ New steps (numbers after 10.14; they come before 10.7 in chat A's order, as they
   a palisade ring, a signal tower with a fire), the road (packed earth, ruts), woods along the valley.
   Every base has a merged far version for when it is far away (10.15's budget).
 - **Pictures:** each base from the road as you come up to it, and one long view down the valley from the camp.
+- **Built (chat B, 10 Dec):** `outposts-visuals.ts` (called from `buildFortress`), a chunk per base with a merged
+  far level, culled past `FORT_ART.roadCull` 560 m; the road paint and the woods were already chat A's (world.ts,
+  nature.ts). Pictures `docs/master-plan/10.18-*.jpg`.
 
 ## The war band (your army)
 
