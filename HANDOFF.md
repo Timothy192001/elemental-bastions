@@ -18,6 +18,11 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-10 — Fortress Siege 10.3: the war band rules and the Army Builder (chat B, branch `claude/siegeb-armybuilder`).** The horde (below) was merged to main first, as Tim asked (`db26f1b`).
+  - **Rules:** `warband.ts` (tested): squads of 2-6 with element, class, two of 12 dyes (told apart with red-green colour blindness), crest, champion, Taishō and starting order; 30 command points (+2 a rank); share codes `EBW1-`; a default war band for every element and rank; `fieldShares` for the alive cap.
+  - **Panel:** `army-builder.ts` (`ebv-`, `eb_warband`, 3 designs), checked at 844x390 and 1280x800 by `tools/shots/army-builder.cjs`. Exports `openArmyBuilder`, `getWarband`, `warbandLabel` for chat A's 10.6 (request in the plan).
+  - **Next for chat B:** 10.4, the castle art (needs 10.1, on main).
+
 - **2026-12-10 — Fortress Siege: the horde (chat B, branch `claude/siegeb-horde`, not on main).** Tim: "a giant siege where you fight hundreds of enemies on your way into the building ... foot soldiers ... swords and bows, like samurai. They don't have elemental powers, but then a few of them do ... you can just mow through the easier ones."
   - **Built:** `horde.ts` (pure, tested): hundreds of ashigaru who are not `Fighter`s. They die in one or two hits and take turns to attack (4 at once, the rest circle). Archers rain lobbed arrows (at most 6 in the air at one foe). Morale breaks and routs, line orders hold / charge / fall, 420 soldiers in about 0.3 ms a tick. `horde-visuals.ts` draws them as Legion-tinted crowd soldiers without the violet glow, with katana, yumi, jingasa and arrows: 4 extra draws in all. `crowd.ts` now bakes grip frames for the fists and the head (`GRIPS`, `gripAt`). About 1 in 25 defenders stays a real Legion bender (`splitHorde`).
   - **Plan:** the new section "The horde" in `docs/fortress-siege-plan.md` (new garrison counts ~90 / 120 / 150 / 120 / 60, the wiring steps for chat A in 10.7, the phone triangle note for 10.13) and a B → A request. Pictures `docs/master-plan/10.h-*.jpg` from `tools/horde-lab/` (`tools/shots/horde.cjs`).

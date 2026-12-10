@@ -329,6 +329,21 @@ other, it says so.
   default war band is valid for every element and rank.
 - **Pictures:** `docs/master-plan/10.3-builder-phone.jpg`, `10.3-builder-desktop.jpg`.
 
+- **Built (10 Dec, chat B, branch `claude/siegeb-armybuilder`):** as above, with these choices:
+  - **Class and Taishō:** the class is the squad's rank and file (Samurai / Vanguard / Shinobi). The Taishō is a
+    toggle: one officer in the squad (3 points instead of his soldier cost), so "at most one Taishō a squad"
+    holds by shape.
+  - **Points:** +2 a rank gives 30 / 32 / 34 / 36 / 38 over the five ranks (the cap of 40 stays).
+  - **Preview:** the 2D figure (dyes, crest, element dot, a banner pole for the Taishō, a gold crown for the
+    champion), as the plan allowed. A 3D turntable can come with 10.4's art.
+  - **The default war band:** four squads, one of each element, led by your account crest's element: a
+    6-strong squad with a champion, 4 Vanguard, 5 Shinobi, and 5 with a Taishō. 29-30 points at the first rank;
+    higher ranks get bigger squads.
+  - **`fieldShares(warband, cap)`** shares the alive cap (24 / 16) round the squads, for 10.6's spawning.
+  - **Pictures:** `docs/master-plan/10.3-builder-phone.jpg`, `10.3-builder-desktop.jpg`, `-phone-over`,
+    `-phone-dyes`, `-phone-share`. Check: `tools/shots/army-builder.cjs` (fits at both sizes, no keys leak,
+    the over-budget block, the share code round trip, Use stores the design).
+
 ### 10.4 Fortress art 1: the castle [B] — after 10.1 is merged to main
 
 - **What:** `fortress-visuals.ts` draws the castle features from `fortress.ts` (never from its own numbers):
@@ -537,3 +552,10 @@ Tim runs two Claude Code chats on this repository at once. To stay out of each o
   (`horde.ts` / `horde-visuals.ts`, on branch `claude/siegeb-horde` until Tim says merge). The garrison counts in
   "The horde" replace the ones in "The garrison". `game.ts` and `garrison.ts` stay yours; ask here if the horde
   needs anything (a field, a hook, a different tick order).
+- [ ] B → A (10 Dec): 10.3 is ready on `claude/siegeb-armybuilder`. For 10.6:
+  - **Setup panel:** add a row in Fortress Siege showing `warbandLabel()`; clicking it opens
+    `openArmyBuilder((w) => refresh the row)`.
+  - **Match start:** spawn from `getWarband()`. `fieldShares(w, phone ? WARBAND.cap.phone : WARBAND.cap.desktop)`
+    gives each squad's alive count. A squad keeps its `element`, `cls`, `taisho` (one Taishō), `champion` (a lent
+    full captain with the squad's name), `order`, and the dyes `DYES[s.dyes[0 | 1]].hex` for the tint (10.4/10.10
+    art).
