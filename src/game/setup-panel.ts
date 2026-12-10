@@ -2,6 +2,7 @@
 // (in 2 v 2) the allied bastion and the weather, then Start or go Back. DOM only; the rules (which setups a
 // mode allows, who can be an ally) come from modes.ts. CSS prefix `ebq-`.
 
+import { HEROES, allyHeroes, playerHero } from './heroes.ts'
 import { ELEMENTS, type ElementId } from './elements.ts'
 import {
   MODES,
@@ -252,13 +253,20 @@ export class SetupPanel {
       ),
     )
     const bender = normalizeBender(this.setup.bender)
+    // Last Stand (9.3): the row picks your hero, your bastion's element hero or the Harmonist
+    ;(this.benderRow.previousElementSibling as HTMLElement).textContent = stand ? 'Hero' : 'Bending'
     this.benderRow.replaceChildren(
-      ...BENDER_ORDER.map((b) =>
-        this.option(`bender:${b}`, BENDER_NAMES[b], null, b === bender, () => this.pick({ bender: b })),
-      ),
+      ...BENDER_ORDER.map((b) => {
+        const h = playerHero(this.id, b === 'harmonist')
+        return stand
+          ? this.option(`bender:${b}`, HEROES[h].name, b === 'harmonist' ? 'Harmonist' : ELEMENTS[h as ElementId].name, b === bender, () => this.pick({ bender: b }))
+          : this.option(`bender:${b}`, BENDER_NAMES[b], null, b === bender, () => this.pick({ bender: b }))
+      }),
     )
     const c = CLASSES[cls]
-    this.blurb.textContent = `${c.name}: ${c.blurb} ${c.passive} ${mode.blurb}${stand ? '' : ` ${TEAM_SETUPS[this.setup.teams].blurb}`}`
+    const you = playerHero(this.id, bender === 'harmonist')
+    const team = stand ? ` You are ${HEROES[you].name} (${HEROES[you].note}); ${allyHeroes(you).map((h) => HEROES[h].name).join(', ')} fight beside you.` : ''
+    this.blurb.textContent = `${c.name}: ${c.blurb} ${c.passive} ${mode.blurb}${stand ? team : ` ${TEAM_SETUPS[this.setup.teams].blurb}`}`
   }
 
   private option(key: string, label: string, note: string | null, on: boolean, act: () => void): HTMLButtonElement {
