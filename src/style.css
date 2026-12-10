@@ -335,7 +335,7 @@ h1 { font-size: 46px; line-height: 0.95; }
      The top row: Swap, Dash (above Block) and the element button (above Punch). */
   grid-template-columns: repeat(4, minmax(0, 1fr));
   grid-template-areas:
-    ". swap dash art"
+    "art2 swap dash art"
     "dodge jump block attack";
   gap: 8px;
   width: 322px;
@@ -344,6 +344,9 @@ h1 { font-size: 46px; line-height: 0.95; }
 }
 #btn-block { grid-area: block; }
 #btn-art { grid-area: art; }
+/* the second element button (8.9): the skills (walls, stuns, buffs, the Art) */
+#btn-art2 { grid-area: art2; }
+#btn-art2.sig { border-color: #9fd3e8; box-shadow: inset 0 0 0 2px rgba(159, 211, 232, 0.3); }
 /* Swap (MASTER_PLAN 7.1) and Dash (8.1) */
 #btn-swap { grid-area: swap; font-size: 13px; }
 #btn-dash { grid-area: dash; font-family: var(--serif); font-size: 16px; }
@@ -371,16 +374,18 @@ body.eb-simple #btn-block, body.eb-simple #btn-dodge, body.eb-simple #btn-dash, 
 body.eb-simple #pad {
   grid-template-columns: repeat(2, 96px);
   grid-template-areas:
-    ". art"
+    "art2 art"
     "jump attack";
   gap: 12px;
   width: auto;
 }
 body.eb-simple #pad button { position: relative; touch-action: none; }
 body.eb-simple #btn-attack, body.eb-simple #btn-jump { min-height: 88px; font-size: 19px; }
-body.eb-simple #btn-art { min-height: 68px; }
+body.eb-simple #btn-art, body.eb-simple #btn-art2 { min-height: 68px; }
+#pad #btn-art2 { position: relative; touch-action: none; }
 body.eb-simple #btn-jump::before, body.eb-simple #btn-jump::after,
-body.eb-simple #btn-art::before, body.eb-simple #btn-art::after {
+body.eb-simple #btn-art::before, body.eb-simple #btn-art::after,
+#btn-art2::before, #btn-art2::after {
   position: absolute;
   left: 0;
   right: 0;
@@ -395,6 +400,8 @@ body.eb-simple #btn-jump::before { content: '\25B4  Dash'; top: 6px; }
 body.eb-simple #btn-jump::after { content: '\25C2  Dodge \25B8   \25BE  Block'; bottom: 6px; white-space: pre; }
 body.eb-simple #btn-art::before { content: '\25B4'; top: 4px; }
 body.eb-simple #btn-art::after { content: '\25BE'; bottom: 4px; }
+#btn-art2::before { content: '\25B4'; top: 4px; }
+#btn-art2::after { content: '\25BE'; bottom: 4px; }
 
 #end {
   --accent: var(--gold);

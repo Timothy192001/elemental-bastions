@@ -99,7 +99,7 @@ export function prevMoveSlot(slot: MoveSlot): MoveSlot {
 }
 
 /** Which technique a slot holds for an element (null for the Art and the signature move). */
-export function techFor(element: ElementId, slot: MoveSlot): TechId | null {
+export function techFor(element: ElementId, slot: string): TechId | null {
   if (slot === 'tech1') return TECHS[element][0]
   if (slot === 'tech2') return TECHS[element][1]
   return null

@@ -51,12 +51,15 @@ Desktop
 - Hard hits (like Air's Gale) knock fighters down for a moment; a cut that is blocked bounces back and staggers the attacker
 - Hold K to block (most of a hit from the front is soaked; you move slower). Press K just before a hit lands to parry: no damage, the attacker staggers, and your next strike comes sooner
 - C to dodge: a roll on the ground (you cannot be hit early in it), a short dash in the air. With no direction held you roll backwards.
-- E, or the right mouse button, uses your element: Earth raises a short wall (Bulwark), Fire bursts and burns (Cinder Burst), Air shoves (Gale), Water slows (Undertow). A ring (or for Gale a cone) glows on the ground for a moment first, so foes can step out of it or block
-- R (or the Swap button) steps the element button through your Art, your element's **signature move** and its two **techniques**, which share an Energy bar (shown in the Art row; it refills after a moment). Swap order: Art → signature → technique 1 → technique 2 → Art. Signature moves:
-  - Fire: **Flamethrower**: hold E (or the button) and a stream of flame pours from your hands until you let go or the Energy runs out; it burns anyone in front
-  - Water: **Water Whip**: a long whip of water lashes from right to left in front of you, pulling anyone it catches toward you and slowing them
-  - Earth: **Fissure**: you stomp, a crack races along the ground after the nearest foe in front, and a rock spike bursts up under them and throws them into the air
-  - Air: **Tornado**: a twister sets off ahead of you and follows the nearest foe for 4.5 s, pulling in, lifting and battering anyone it catches
+- **Two element buttons**, each with its own list of moves (they share the Energy bar shown in the Art row; it refills after a moment):
+  - **Attack button** (E or the right mouse button; R steps through its list): **Element Shot** (tap for a quick shot; hold to charge it up to 1.4 s for a much bigger, slower hit that costs more Energy and splashes round where it lands), **Jab** (a cheap, very fast short shot that stuns for a moment), the **signature move**, then the two **techniques**
+  - **Skill button** (F; T steps through its list): **Bending Wall**, a **control** move, a **utility** move, then your **Art**
+  - Bending Wall: Earth raises a stone wall in front of you that stops everything from that side (it stays where you raised it, 4.5 s); Fire puts up a wall of flame that turns with you, cuts most of a hit and burns anyone who walks through; Water raises a curved wall of water that soaks up a hit and shoves and slows anyone who touches it; Air spins a round shield of wind all round you that turns some of every hit and pushes foes away
+  - Control moves: Fire **Lightning** (a slow wind-up, then a bolt that hits hard and stuns for a second, far away), Water **Ice Prison** (freezes the foe in front in ice for nearly two seconds), Earth **Earth Pillar** (a column of rock bursts up under the foe and throws them in the air), Air **Updraft** (lifts everyone in front of you off their feet)
+  - Utility moves: Fire **Jet Dash** (rocket forward on fire jets, shoving and burning whoever you hit), Water **Healing Water** (heals 30% of your health over two seconds), Earth **Stone Armour** (rocks cover you: half damage, a little slower, 6 s), Air **Air Scooter** (ride a ball of air, much faster, 4 s)
+  - Arts: Earth raises a short wall (Bulwark), Fire bursts and burns (Cinder Burst), Air shoves (Gale), Water slows (Undertow). A ring (or for Gale a cone) glows on the ground for a moment first, so foes can step out of it or block
+- **Ground pound**: double jump, then punch. You dive and your fist hits the ground: Air blasts a gust out all round (throws foes far), Earth cracks the ground and rocks burst up (throws them highest), Fire sends a ring of blazing fire round you (burns), Water bursts in splashing waves (reaches furthest and slows)
+- Signature moves:
 - Techniques (each with its own karate move):
   - Fire: **Fire Wheel** (an axe kick sends a standing wheel of fire rolling along the ground through everyone in its path) and **Fire Volley** (five quick punches, a fireball off every fist, each bending toward the foe in front)
   - Water: **Ice Daggers** (a wide sweep of both arms flings a fan of seven ice daggers that slow) and **Geyser** (the ground bubbles under the foe in front for half a second, then a column of water blasts them into the air)
@@ -69,7 +72,7 @@ Controller (Xbox, PlayStation or any standard pad; plug it in or pair it, then p
 
 - Left stick runs (push it all the way, or click it, to sprint). Right stick looks
 - A jumps (hold in the air to fly). B dodges (hold to roll). X or RT punches (hold to charge a bend)
-- Y is your element (hold it for the flamethrower). RB dashes (pull the stick back to dash backward). LB steps through your Art, signature move and two techniques. LT blocks (tap it just before a hit to parry)
+- Y is the attack element button (hold it to charge the shot or for the flamethrower); LB steps through its moves. D-pad up uses the skill button; D-pad down steps through its moves. RB dashes (pull the stick back to dash backward). LT blocks (tap it just before a hit to parry). Double jump and press X for the ground pound
 - The Menu / Options button pauses
 - In menus the D-pad or left stick moves between buttons, A presses, B goes back. The controller rumbles on big hits (turn it off with Vibration in Settings)
 - PlayStation names: A = Cross, B = Circle, X = Square, Y = Triangle, LB / RB = L1 / R1, LT / RT = L2 / R2
@@ -79,9 +82,11 @@ Phone
 - The left stick runs. Drag the right side of the screen to look. The stick appears under your thumb
 - Three buttons on the bottom right (Simple phone controls, on by default):
   - **Punch**: tap for the 4-hit combo, hold to charge a bend
-  - **Element button** (above Punch): tap to use the chosen move; swipe up or down on it to change move (Art → signature → technique 1 → technique 2)
+  - **Attack button** (above Punch): tap to use the chosen move, hold to charge the Element Shot; swipe up or down on it to change move (Element Shot → Jab → signature → technique 1 → technique 2)
+  - **Skill button** (left of the attack button): tap to use it; swipe up or down to change move (Bending Wall → control → utility → Art)
+  - Double jump, then tap Punch for the ground pound
   - **Jump**: tap to jump (twice to double jump, hold in the air to fly); swipe left or right to dodge that way (keep holding to roll); swipe up to dash (with the stick pulled back, dash backward); swipe down and hold to block (just before a hit to parry). Little arrows on the buttons show the swipes
-- Turn off "Simple phone controls" in Settings → Controls to get every button back: Dodge, Jump, Block (hold), and Punch along the bottom right, with Swap, Dash and the element button above them (Dash above Block, the element button above Punch). Pull the stick back while pressing Dash to dash backward
+- Turn off "Simple phone controls" in Settings → Controls to get every button back: Dodge, Jump, Block (hold), and Punch along the bottom right, with the skill button, Swap, Dash and the attack button above them (the attack button above Punch; swipe on the skill button to change its move). Pull the stick back while pressing Dash to dash backward
 
 ## What a match is
 

@@ -22,7 +22,7 @@ export const BUTTON = {
   right: 15,
 } as const
 
-export type PadAction = 'jump' | 'dodge' | 'strike' | 'element' | 'block' | 'swap' | 'dash' | 'pause' | 'sprint'
+export type PadAction = 'jump' | 'dodge' | 'strike' | 'element' | 'block' | 'swap' | 'dash' | 'pause' | 'sprint' | 'skill' | 'skillSwap'
 
 /** Which buttons do what in a match. Several buttons can share an action. */
 export const PAD_MAP: Record<PadAction, readonly number[]> = {
@@ -35,13 +35,17 @@ export const PAD_MAP: Record<PadAction, readonly number[]> = {
   dash: [BUTTON.rb],
   pause: [BUTTON.start],
   sprint: [BUTTON.l3],
+  // the second element button (8.9): D-pad up uses the skill, D-pad down steps through the skills
+  skill: [BUTTON.up],
+  skillSwap: [BUTTON.down],
 }
 
 /** Plain-words controller help for the how-to-play card and README. */
 export const PAD_HELP: readonly string[] = [
   'Left stick runs (push it all the way, or click it, to sprint). Right stick looks.',
   'A jumps (hold in the air to fly). B dodges (hold to roll). X or RT punches (hold to charge a bend).',
-  'Y is your element (hold it for the flamethrower). RB dashes (pull the stick back to dash backward). LB steps through Art, signature and techniques.',
+  'Y is your attack move (hold the Blast to charge it). LB steps through the attacks. D-pad up is your skill (walls, stuns and more), D-pad down steps through them. RB dashes (pull the stick back to dash backward).',
+  'Double jump, then punch: a ground pound.',
   'LT blocks (tap just before a hit to parry). Menu button pauses.',
   'In menus: the D-pad or left stick moves, A presses, B goes back.',
 ]
