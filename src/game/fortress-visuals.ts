@@ -788,7 +788,7 @@ function moatWater(ft: Extract<FortFeature, { k: 'moat' }>): THREE.Mesh {
     g.computeVertexNormals()
   }
   g.computeBoundingSphere()
-  const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: LOOK.water, roughness: 0.32, metalness: 0, envMapIntensity: 0.25 }))
+  const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: LOOK.water, roughness: 0.75, metalness: 0, envMapIntensity: 0.15 }))
   mesh.receiveShadow = true
   return mesh
 }
