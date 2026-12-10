@@ -1128,6 +1128,7 @@ export class Game {
     this.post.setSize(window.innerWidth, window.innerHeight)
     this.hurtFx = new HurtOverlay(this.hurtEl, (share) => this.post.setDrain(share))
     this.post.setTier(this.perf.tier)
+    this.compileIntoScene()
     this.world.setPlantDetail(this.perf.tier)
     this.wfx.setTier(this.perf.tier)
     this.fire.setTier(this.perf.tier)
@@ -7657,6 +7658,27 @@ export class Game {
   // their shaders compiled. On the menu, load every captain model (levels of detail build on background
   // threads), then draw one of each, full and at the crowd level, far below the map for a few frames so
   // the phone compiles those shaders before the match. Stops if a match starts first.
+  /**
+   * Every ahead-of-time compile (the menu warm-up, crowd, techniques, kit, storm) builds the shaders for drawing
+   * into the effects' target, as the game really draws; compiled with the screen bound they came out as other
+   * programs and were built again in the first seconds of a match (speed pass).
+   */
+  private compileIntoScene(): void {
+    const r = this.renderer
+    const post = this.post
+    const into = <A extends unknown[], T>(fn: (...a: A) => T) => (...a: A): T => {
+      const was = r.getRenderTarget()
+      r.setRenderTarget(post.sceneTarget())
+      try {
+        return fn(...a)
+      } finally {
+        r.setRenderTarget(was)
+      }
+    }
+    r.compile = into(r.compile.bind(r))
+    r.compileAsync = into(r.compileAsync.bind(r))
+  }
+
   private async warmCaptains(): Promise<void> {
     const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
     const frames = (n: number) => new Promise<void>((r) => {
@@ -7664,10 +7686,13 @@ export class Game {
       const f = () => (++k >= n ? r() : requestAnimationFrame(f))
       requestAnimationFrame(f)
     })
+    // It keeps going after Start (speed pass): a phone player who taps Start before it finishes used to stop
+    // it, and every captain, soldier and move then compiled in the first seconds of the match, on the main
+    // thread; the intro fly-over and the count give it a few more seconds, and anything left still beats a
+    // freeze at its first use.
     try {
       await wait(800)
       for (const id of ORDER) {
-        if (this.phase !== 'menu') return
         await preloadCaptain(id)
         await wait(60)
       }
@@ -7675,7 +7700,6 @@ export class Game {
       group.position.set(0, -400, 0)
       const caps: { lod: { set(level: number): void } }[] = []
       for (const id of ORDER) {
-        if (this.phase !== 'menu') return
         const c = await loadCaptain(id)
         if (c) {
           group.add(c.root)
@@ -7683,7 +7707,6 @@ export class Game {
         }
         await frames(1)
       }
-      if (this.phase !== 'menu') return
       this.scene.add(group)
       try {
         // compile in the background first (compileAsync), so the two drawn frames find the shaders ready
@@ -7699,15 +7722,14 @@ export class Game {
       }
       // the crowd (8.3): each element's soldier baked and its shaders compiled before Start
       for (const id of ORDER) {
-        if (this.phase !== 'menu') return
         await this.crowd.prepare(id)
         await frames(1)
       }
-      if (this.phase === 'menu') await this.crowd.warm(this.renderer, this.scene, this.camera)
+      await this.crowd.warm(this.renderer, this.scene, this.camera)
       // the element techniques' shapes (8.5): compiled now rather than on each move's first use
-      if (this.phase === 'menu') await this.tech.vis.warm(this.renderer, this.scene, this.camera)
-      if (this.phase === 'menu') await this.kit.warm(this.renderer, this.camera)
-      if (this.phase === 'menu') await this.storm.vis.warm(this.renderer, this.scene, this.camera)
+      await this.tech.vis.warm(this.renderer, this.scene, this.camera)
+      await this.kit.warm(this.renderer, this.camera)
+      await this.storm.vis.warm(this.renderer, this.scene, this.camera)
       this.warmed = true
     } catch {
       /* warming is only a head start */
@@ -7852,7 +7874,7 @@ export class Game {
       nodes.crystal.visible = state.alive
       nodes.beam.visible = state.alive
       nodes.rubble.visible = !state.alive
-      nodes.light.intensity = state.alive ? 8 + ratio * 14 : 0
+      nodes.light.intensity = state.alive && nodes.root.visible ? 8 + ratio * 14 : 0
       nodes.fill.scale.x = Math.max(0.001, ratio)
       nodes.fill.position.x = -1.15 * (1 - ratio)
       const bar = nodes.fill.parent
@@ -8853,6 +8875,10 @@ export class Game {
         /** Test hook: choose detail levels as if the screen had k times the pixels (benchmarks at phone sharpness). */
         lodScale(k: number) {
           self.lodScale = k
+        },
+        /** Speed work: every shader program compiled so far (its material name / type and the end of its key). */
+        programList() {
+          return (self.renderer.info.programs ?? []).map((p) => `${p.name}|${String((p as unknown as { cacheKey: string }).cacheKey).slice(-60)}`)
         },
         /** Test hook: renderer counts for the last frame. */
         drawInfo() {

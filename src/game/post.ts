@@ -127,10 +127,9 @@ export class PostFX {
   }
 
   setTier(tier: ConcreteTier): void {
-    if (tier === this.tier && (this.composer || tier === 'low')) return
+    if (tier === this.tier && this.composer) return
     this.tier = tier
     this.composer = null
-    if (tier === 'low') return
     const cached = this.cache.get(tier)
     if (cached) {
       this.composer = cached
@@ -145,6 +144,16 @@ export class PostFX {
     })
     const c = new EffectComposer(this.renderer, target)
     c.addPass(new RenderPass(this.scene, this.camera))
+    // Low draws through a bare composer (scene, then tone mapping and colour out) rather than straight to the
+    // screen: drawing into a target gives every material a different shader than drawing to the screen, so
+    // a step down to Low used to rebuild them all mid-fight (speed pass)
+    if (tier === 'low') {
+      c.addPass(new OutputPass())
+      this.composer = c
+      this.cache.set(tier, c)
+      this.setSize(this.w, this.h)
+      return
+    }
     if (tier === 'high') {
       const ao = new SceneAO(this.scene, this.camera, size.x, size.y)
       ao.updateGtaoMaterial({ radius: POST.aoRadius, distanceExponent: 1.4, thickness: 1.2, scale: 1, samples: 12 })
@@ -255,6 +264,12 @@ export class PostFX {
         rip[i].set(cx * 0.5 + 0.5, cy * 0.5 + 0.5, r, h.k)
       }
     }
+  }
+
+  /** A target like the one the scene is drawn into, for compiling shaders ahead (they differ from the screen's). */
+  sceneTarget(): THREE.WebGLRenderTarget {
+    if (!this.composer) this.setTier(this.tier)
+    return (this.composer as EffectComposer).renderTarget1
   }
 
   render(): void {

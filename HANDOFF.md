@@ -18,6 +18,12 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-10 — Phone speed: first open, first start, no mid-match freezes.** Tim: "The phone mobile version is very glitchy and slow ... especially when you first open the game and first start it." On a phone (no parallel shader compile on iPhone Safari) every new shader program is a freeze. Found and fixed (branch `claude/phone-speed`):
+  - **Auto quality changes rebuilt shaders mid-match**: dropping to Low compiled 79 new programs and rising to High 100 (a 3.5 s frame in a 4x-throttled phone run). Now 0 either way (`tools/shots/tier-switch.cjs`): light counts never change (fire lights, core lights), shadows stay compiled once on and a no-shadow tier draws an empty map, Low renders through the same composer targets, and Auto on a touch device stays at or under Medium.
+  - **Quick Start cut the warm-up short**: the menu warm-up stopped as soon as the menu closed, so the first fight compiled shaders in play. It now runs on through intro and countdown, and compiles into the scene render target, so it warms the programs the match really uses (after a full warm-up only 2 programs compile after Start).
+  - **Smaller first download**: `captain_anims.glb` packed 5.8 → 3.5 MB (`tools/models/pack_anims.py`; same 53 clips, worst key difference 1.5e-5).
+  - Harmony Storm (Tim asked for "the master bender ... flits in the air with the air bubble ... rocks, fire, and water going around ... shoot them"): already in 9.6; checked on the phone layout (`storm.cjs PHONE=1`): Storm button, rise, 12 pieces orbiting, stream hits, air blast, landing slam, no errors.
+
 - **2026-12-10 — Master plan 9.7 (part): Last Stand balance pass.** Tim: "Yes and continue".
   - **How it was measured:** `tools/shots/stand-balance.cjs` plays Last Stand on the arena with a hero bot standing in for the player (test hook `standIn`; the player waits off the field, untouchable and unseen by bots) and logs waves held, seconds per wave and the Heartstone after each wave. So these are five bots, not a person: a decent player should do better than the bot in their place.
   - **Before:** the heroes were barely tougher than the horde: `HERO.hp` 2.2 / `HERO.damage` 1.4 were written down in 9.3 but never applied, so a hero had a captain's 112-150 health (a brute has about 190). The five fell together every time while the Heartstone was hardly touched: Recruit wave 4-6, Samurai wave 3-5, Shogun wave 1-3.

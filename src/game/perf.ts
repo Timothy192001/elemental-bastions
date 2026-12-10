@@ -43,6 +43,11 @@ export class PerfGovernor {
   private readonly scene?: THREE.Scene
   private readonly onTier?: (tier: ConcreteTier) => void
   private lastShadows: boolean | null = null
+  private autoTop: ConcreteTier = 'high'
+  /** Shadows drawn now (they can be built into the shaders but drawn empty, see applyTier). */
+  shadowsDrawn = false
+  /** The shadow camera's far plane while the map is drawn empty. */
+  private shadowFar: number | null = null
   private readonly tierLog: { sec: number; tier: ConcreteTier }[] = []
   private readonly dtRing = new Float64Array(RING_CAPACITY)
   private ringHead = 0
@@ -67,6 +72,9 @@ export class PerfGovernor {
     this.scene = opts.scene
     this.onTier = opts.onTier
     this.currentTier = detectInitialTier()
+    // a phone's Auto never climbs to High (ambient occlusion, MSAA, twice the pixels): too heavy for a phone, and
+    // stepping up built ~75 new shaders in the middle of a fight (speed pass); High can still be picked by hand
+    this.autoTop = this.currentTier
     this.applyTier(this.currentTier, true)
   }
 
@@ -185,7 +193,7 @@ export class PerfGovernor {
       this.stepToTier(TIER_ORDER[idx - 1])
       return
     }
-    if (this.aboveThresholdSec >= RISE_HOLD_SEC && idx < TIER_ORDER.length - 1) {
+    if (this.aboveThresholdSec >= RISE_HOLD_SEC && idx < TIER_ORDER.indexOf(this.autoTop)) {
       this.aboveThresholdSec = 0
       this.belowThresholdSec = 0
       this.stepToTier(TIER_ORDER[idx + 1])
@@ -230,10 +238,32 @@ export class PerfGovernor {
       this.renderer.setPixelRatio(1)
     }
     this.applyCanvasSize()
-    this.renderer.shadowMap.enabled = wantShadows
-    if (this.light) this.light.castShadow = wantShadows
-    if (this.lastShadows !== wantShadows) {
-      this.lastShadows = wantShadows
+    // In Auto, once shadows are built into the shaders they stay built in: a tier without shadows draws nothing
+    // into the shadow map instead (its camera sees no layer, and the map is not redrawn). Turning shadows
+    // on / off for real rebuilds every lit material, a freeze of seconds on a phone in the middle of a fight
+    // (speed pass). Picking a tier by hand still turns them off for real.
+    const keep = this.mode === 'auto' && this.lastShadows === true
+    const compiled = keep || wantShadows
+    this.renderer.shadowMap.enabled = compiled
+    if (this.light) {
+      this.light.castShadow = compiled
+      // an empty map: the shadow box shrinks to a sliver of sky 1 m from the sun, so nothing is drawn into it and
+      // every ground point lies past it (lit); drawn once, then the shadow pass is skipped
+      const cam = this.light.shadow.camera as THREE.OrthographicCamera
+      if (wantShadows) {
+        if (this.shadowFar !== null) cam.far = this.shadowFar
+        this.shadowFar = null
+      } else if (compiled && this.shadowFar === null) {
+        this.shadowFar = cam.far
+        cam.far = cam.near + 0.001
+      }
+      cam.updateProjectionMatrix()
+    }
+    this.renderer.shadowMap.autoUpdate = wantShadows
+    this.renderer.shadowMap.needsUpdate = true
+    this.shadowsDrawn = wantShadows
+    if (this.lastShadows !== compiled) {
+      this.lastShadows = compiled
       this.recompileMaterials()
     }
     if (!silentCallback) {

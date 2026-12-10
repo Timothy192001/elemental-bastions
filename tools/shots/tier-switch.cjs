@@ -1,0 +1,51 @@
+// Speed pass: does a change of quality tier mid-match rebuild shaders? Starts a match as a touch phone on Auto,
+// then fakes a slow spell (Auto steps down to Low) and a fast one (back up), and counts the shader programs
+// compiled after each step and the longest frame around it. usage: node tier-switch.cjs [port] (serves ROOT, default dist)
+const { chromium } = require('playwright')
+const http = require('http')
+const fs = require('fs')
+const path = require('path')
+const port = Number(process.argv[2] || 47421)
+const root = path.join(__dirname, '../..', process.env.ROOT || 'dist')
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.glb': 'model/gltf-binary', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg' }
+const server = http.createServer((req, res) => {
+  let file = path.join(root, decodeURIComponent(req.url.split('?')[0]))
+  if (file.endsWith('/')) file += 'index.html'
+  if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end() }
+  res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream' })
+  res.end(fs.readFileSync(file))
+})
+;(async () => {
+  await new Promise((r) => server.listen(port, '127.0.0.1', r))
+  const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
+  const p = await b.newPage({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true })
+  const errors = []
+  p.on('pageerror', (e) => errors.push(e.message))
+  await p.addInitScript((map) => {
+    localStorage.setItem('eb_tutorial_seen', '1')
+    localStorage.setItem('eb_settings', JSON.stringify({ quality: 'auto' }))
+    localStorage.setItem('eb_match', JSON.stringify({ map, mode: map === 'ruined-plain' ? 'stand' : 'siege' }))
+  }, process.env.MAP || 'bastions')
+  await p.goto(`http://127.0.0.1:${port}/`)
+  await p.waitForFunction(() => window.__bastions && window.__bastions.warmed(), null, { timeout: 900000, polling: 200 })
+  await p.click('#choices .choice[data-faction="earth"]')
+  await p.click('.ebq-start')
+  await p.evaluate(() => window.__bastions.skipIntro())
+  const frames = (n) => p.evaluate((n) => new Promise((res) => { let k = 0, worst = 0, last = performance.now(); const f = (now) => { worst = Math.max(worst, now - last); last = now; if (++k >= n) res(Math.round(worst)); else requestAnimationFrame(f) }; requestAnimationFrame(f) }), n)
+  const count = () => p.evaluate(() => window.__bastions.drawInfo().programs)
+  const tier = () => p.evaluate(() => window.__bastions.perfInfo().tier ?? window.__bastions.perfInfo().quality)
+  await frames(6)
+  const n0 = await count()
+  console.log('playing: tier', await tier(), 'programs', n0)
+  await p.evaluate(() => window.__bastions.advancePerf(14, 12))
+  const w1 = await frames(6)
+  const n1 = await count()
+  console.log('after the slow spell: tier', await tier(), 'new programs', n1 - n0, 'worst frame ms', w1)
+  await p.evaluate(() => window.__bastions.advancePerf(30, 60))
+  const w2 = await frames(6)
+  const n2 = await count()
+  console.log('after the fast spell: tier', await tier(), 'new programs', n2 - n1, 'worst frame ms', w2)
+  console.log(JSON.stringify({ errors }))
+  await b.close()
+  server.close()
+})()
