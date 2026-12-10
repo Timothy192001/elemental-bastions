@@ -24,6 +24,12 @@ The game today is still “break the three rival cores.” The work from here is
   - **HUD / end:** chips War band (tickets, fighting) and Hollow Throne (Warded / %), five line pips, zone banners and rings, the objective with "taking X N%", line calls by the announcer; end screen: lines taken, tickets left, war band fallen.
   - **Also:** the game's `compileAsync` no longer throws when a material is freed while it waits (a page error seen once in the check).
   - **Checks:** `assault.test.ts`, `modes.test.ts`; `tools/shots/assault.cjs` (camp, a fort taken, a death costs a ticket and respawns forward, line 1 falls, the Throne breaks, end screen). Pictures docs/master-plan/10.6-*.jpg. Setup panel fits 844x390 and 1280x800.
+- **2026-12-10 — Fortress Siege 10.4: the castle art (chat B, branch `claude/siegeb-castle`).**
+  - **Art:** `fortress-visuals.ts` `buildFortress(scene, features)` draws the castle from `fortressFeatures` only: curtain and inner walls with merlons, corbelled parapets and slits, round towers under slate cones, both gatehouses (drum towers, arch, portcullis and plank gate, gallery, banners, the Hollow's ring), the cracked and patched weak sections, drawbridge, moat water, the bailey's buildings, the keep and the Hollow Throne. Legion look: iron-dark stone, bone trim, violet glow (emissive only, no lights).
+  - **Budget:** five LOD chunks; 11 draw calls from the camp, at most 26 with all near. `breakables` (gates, weak sections, throne) for 10.9.
+  - **Wiring:** `world.ts` calls it after the ruins when the map has a `fortress` (the agreed hook).
+  - **Checks:** `tools/fortress-lab/`, `tools/shots/fortress-shots.cjs` (`LAB=1` exact calls) → `docs/master-plan/10.4-*.jpg`.
+  - **Next (chat B):** 10.5 the outer works.
 
 - **2026-12-10 — Fortress Siege 10.2: the Hollow Citadel's ground.** Branch `claude/siege-10.2`.
   - **Rules:** `fortress.ts` `fortressGround(features)` turns the layout into ground shapes: `cut` (trenches, the zig-zag, the moat; crossings and the bridge fill them back), `raise` (the inner ward's rock +6 m and its ramp road), `cliff` (26 m walls from the curtain's ends to the field edge, so the bailey can only be reached through the wall), `pad` (fort floors and the camp flattened). The cliffs got colliders too (`fortressColliders`).

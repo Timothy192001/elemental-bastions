@@ -364,6 +364,14 @@ other, it says so.
 - **Done when:** the castle looks like a giant fortress from the camp, `perfInfo()` shows the draw calls in
   budget, and `tier-switch.cjs` still compiles 0 new programs.
 
+- **Built (chat B, 10 Dec):** `fortress-visuals.ts` as above, plus the bailey's three buildings and the moat's water
+  (a flat dark strip 0.5 m under the lips; not `surfaces.ts`, which is tied to the lagoon). The castle is five
+  chunks, each a `THREE.LOD` (near: textured stone, plain parts, glow; far past 150 m: one merged mesh + glow):
+  11 draw calls from the camp, 26 at most with every chunk near (`tools/fortress-lab/`, `LAB=1
+  tools/shots/fortress-shots.cjs`). `buildFortress` returns `breakables` (`gate`, `inner-gate`, `weak-west`,
+  `weak-east`, `throne`: groups to hide or swap in 10.9). The world.ts hook is in (`buildFortress` after the ruins).
+  Not drawn: the cliff faces (10.2 paints them) and anything south of the moat (10.5).
+
 ### 10.5 Fortress art 2: the outer works [B] — after 10.4
 
 - **What:**

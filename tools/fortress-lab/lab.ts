@@ -1,0 +1,53 @@
+// Dev-only view of the Hollow Citadel's castle (fortress-visuals.ts, MASTER_PLAN 10.4) on its ground, without the
+// game: exact draw calls per chunk near and far. Open http://127.0.0.1:47321/tools/fortress-lab/ and drive it
+// through window.lab (tools/shots/fortress-shots.cjs). Not part of the game build.
+import * as THREE from 'three'
+import { buildFortress } from '../../src/game/fortress-visuals.ts'
+import { fortressFeatures } from '../../src/game/fortress.ts'
+import { HOLLOW_CITADEL } from '../../src/game/map-defs.ts'
+import { registerMap, useMap } from '../../src/game/maps.ts'
+import { heightAt } from '../../src/game/terrain.ts'
+
+registerMap(HOLLOW_CITADEL)
+useMap(HOLLOW_CITADEL.id)
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
+renderer.setPixelRatio(1)
+renderer.setSize(innerWidth, innerHeight)
+renderer.toneMapping = THREE.ACESFilmicToneMapping
+document.body.appendChild(renderer.domElement)
+const scene = new THREE.Scene()
+scene.background = new THREE.Color(0xa9b6c2)
+scene.fog = new THREE.Fog(0xa9b6c2, 120, 900)
+const sun = new THREE.DirectionalLight(0xffe2bc, 2.6)
+sun.position.set(-120, 160, -200)
+scene.add(sun, new THREE.HemisphereLight(0xcfe0ff, 0x5a5040, 1.2))
+// the ground from terrain.ts, 2 m cells
+const N = 250
+const g = new THREE.PlaneGeometry(500, 500, N, N)
+g.rotateX(-Math.PI / 2)
+const p = g.getAttribute('position') as THREE.BufferAttribute
+for (let i = 0; i < p.count; i++) p.setY(i, heightAt(p.getX(i), p.getZ(i)))
+g.computeVertexNormals()
+scene.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x6e6a50, roughness: 0.95 })))
+const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.3, 2000)
+const looks = buildFortress(scene, fortressFeatures(HOLLOW_CITADEL.fortress ?? { seed: 11 }))
+
+const lab = {
+  view(from: number[], to: number[]) {
+    camera.position.set(from[0], from[1], from[2])
+    camera.lookAt(to[0], to[1], to[2])
+    lab.frame()
+  },
+  frame() {
+    renderer.render(scene, camera)
+    return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }
+  },
+  info: () => looks.info(),
+  breakables: () => Object.keys(looks.breakables),
+  hide(id: string, on = false) {
+    const o = looks.breakables[id]
+    if (o) o.visible = on
+  },
+}
+;(window as unknown as { lab: typeof lab }).lab = lab
+lab.view([0, 20, -230], [0, 10, 60])

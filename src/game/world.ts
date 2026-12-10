@@ -14,6 +14,8 @@ import type { ConcreteTier } from './perf.ts'
 import { buildNature, detailGround, useScannedRock } from './nature.ts'
 import { RUINS, ruinAt } from './ruins.ts'
 import { buildRuins } from './ruin-visuals.ts'
+import { buildFortress } from './fortress-visuals.ts'
+import { fortressFeatures } from './fortress.ts'
 import { buildBackdrop } from './backdrop.ts'
 import { currentMap } from './maps.ts'
 import { GROUND_CELL, HAZARDS as TERRAIN_HAZARDS, LAGOON, LAGOON_DRY, heightAt, naturalHeight, ridgeColliders, RIDGES } from './terrain.ts'
@@ -1392,6 +1394,9 @@ export function buildWorld(scene: THREE.Scene): World {
   // The Ruined Plain's fallen buildings (MASTER_PLAN 8.8; none on maps without ruins).
   buildRuins(scene)
   for (const site of RUINS) for (const c of site.colliders) colliders.push(c)
+  // The Hollow Citadel's castle (Fortress Siege 10.4; placed at world height itself).
+  const fortDef = currentMap().fortress
+  if (fortDef) buildFortress(scene, fortressFeatures(fortDef))
   // The land past the rim and, on some maps, a great city on the horizon (scenery only).
   buildBackdrop(scene, currentMap().backdrop ?? null)
 
