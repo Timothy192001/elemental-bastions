@@ -6,7 +6,7 @@ import { makeTail } from './mixer.ts'
 import { type Mood, type NoteEvent, stepEvents, stepSeconds } from './score.ts'
 
 export type ElementKind = 'earth' | 'fire' | 'air' | 'water'
-export type StingerKind = 'win' | 'lose' | 'coreLost' | 'wave'
+export type StingerKind = 'win' | 'lose' | 'coreLost' | 'wave' | 'storm' | 'slam'
 export type MusicOut = 'music' | 'ambience'
 
 const MASTER_GAIN = 0.08
@@ -126,6 +126,22 @@ export class MusicBus {
       // Last Stand (9.7): a wave held: a short rising koto figure and one drum, lighter than the win
       ;[220.0, 293.66, 392.0].forEach((f, i) => this.koto(f, now + i * 0.1, 0.7, bus, 0.26))
       this.taiko(56, now + 0.32, 0.8, bus)
+      return
+    }
+
+    if (kind === 'storm') {
+      // Harmony Storm (9.7): the storm chord struck one colour at a time, a drum roll, a high flute call
+      ;[146.83, 196.0, 220.0, 261.63, 293.66, 392.0, 440.0, 523.25].forEach((f, i) => this.koto(f, now + i * 0.07, 1.1, bus, 0.3))
+      ;[0, 0.12, 0.22, 0.3, 0.36].forEach((t, i) => this.taiko(i === 4 ? 50 : 62, now + t, i === 4 ? 1.0 : 0.6, bus))
+      this.flute(587.33, now + 0.4, 1.8, 0.26, bus)
+      return
+    }
+
+    if (kind === 'slam') {
+      // the landing slam: two heavy drums and the chord's top falling back to D
+      this.taiko(48, now, 1.0, bus)
+      this.taiko(52, now + 0.2, 0.85, bus)
+      ;[523.25, 440.0, 293.66].forEach((f, i) => this.koto(f, now + 0.1 + i * 0.09, 0.9, bus, 0.24))
       return
     }
 

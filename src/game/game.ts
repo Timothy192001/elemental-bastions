@@ -29,8 +29,11 @@ import { arcAngle, hitWeight, hurtTier, staggerTime, staggers } from './hurt.ts'
 import { BOT_TECH, TECH, botTechWait, botTechnique, techFor, type TechId } from './techniques.ts'
 import { BOT_KIT, KIT, KIT_BUTTON, affordLevel, botKit, botKitWait, canPound, chargeCost, chargeLevel, kitCost, nextKit, wallLeft, type BotKitMove, type KitButton, type KitSlot } from './kit.ts'
 import { KitRunner, type KitHost } from './kit-run.ts'
-import { StormRunner } from './storm-run.ts'
-import { STORM, canStart, hoverStep, riseHeight, stormDamage, stormGain, stormLeft } from './storm.ts'
+import { CHEST, StormRunner } from './storm-run.ts'
+import {
+  STORM, botStormBlasts, botStormFires, botStormSteer, botWantsStorm, canStart, hoverStep, isAssist, isMulti, riseHeight, stormDamage, stormGain, stormLeft,
+  type StormEvent,
+} from './storm.ts'
 import { StormHud } from './storm-hud.ts'
 import { TechniqueRunner, type TechUnit } from './techniques-run.ts'
 import { REACT, downTilt, downTime, finishBlend, flinch, finishScale, hitSide, knocksDown, type HitSide } from './react.ts'
@@ -315,6 +318,10 @@ interface Fighter {
   prevYaw: number
   /** The facing the body is drawn with (smoothness pass): eases after `yaw`, which bots snap when they strike or cast. */
   drawYaw: number
+  /** A bot Harmonist's Storm meter (9.7; the player's is `Game.stormMeter`). */
+  stormM: number
+  /** Match time the Harmonist last hurt this fighter (-1 = never): a kill soon after is his assist (9.7). */
+  harmT: number
   // Seconds left facing the camera after a bend (the body turns back to running after).
   castFaceT: number
   /** class (MASTER_PLAN 5.4) and the damage share from an officer's aura (1 = none) */
@@ -559,6 +566,18 @@ export class Game {
   private stormZoom = 0
   /** His height when the landing slam began. */
   private stormSlamY = 0
+  /** Who is in the storm: the player, or Kanade (the bot Harmonist, 9.7). */
+  private stormOwner: Fighter | null = null
+  /** Kanade's storm: when he next looks for it, his target, aim and trigger. */
+  private botStormThinkT = 0
+  private botStormT = 0
+  private botStormTarget: Fighter | null = null
+  private botStormFire = false
+  private botStormYaw = 0
+  private botStormPitch = 0
+  /** Multi-hits (9.7): the Harmonist's hits in the current window. */
+  private harmMultiT = -1
+  private harmMultiN = 0
   private readonly stormAim = new THREE.Vector3()
   private kitBusy = 0
   // an Element Shot being charged: which button holds it and for how long
@@ -1525,9 +1544,16 @@ export class Game {
     this.tech.clear()
     this.kit.clear()
     this.storm.clear()
+    document.body.classList.remove('ebz-storm')
+    el('btn-attack').textContent = 'Punch'
     this.stormMeter = 0
     this.stormFire = false
     this.stormSlowT = 0
+    this.stormOwner = null
+    this.botStormTarget = null
+    this.botStormFire = false
+    this.harmMultiT = -1
+    this.harmMultiN = 0
     this.kitBusy = 0
     this.shotHold = null
     this.pounding = false
@@ -2056,6 +2082,8 @@ export class Game {
       bank: 0,
       prevYaw: yaw,
       drawYaw: yaw,
+      stormM: 0,
+      harmT: -1,
       castFaceT: 0,
       cls,
       auraK: 1,
@@ -2323,6 +2351,7 @@ export class Game {
       if (!revived(p)) continue
       this.reviveP.delete(f)
       this.reviveHero(f, STAND.reviveHp)
+      if (helper && helper.role !== 'player' && helper.hero === 'harmonist') this.gainStorm('revive', helper)
       if (helper?.role === 'player') {
         this.standRevives += 1
         if (this.harmonist && !this.storm.active) this.gainStorm('revive')
@@ -2530,8 +2559,8 @@ export class Game {
       const stunned = f.stunT > 0
       if (stunned) speed = 0
 
-      if (f.role === 'player' && this.storm.active) {
-        // Harmony Storm (9.6): he floats and flies; nothing stuns or floors him
+      if (this.storm.active && f === this.stormOwner) {
+        // Harmony Storm (9.6): he floats and flies; nothing stuns or floors him (the player, or Kanade 9.7)
         this.stormMove(f, dt)
         continue
       }
@@ -2719,6 +2748,8 @@ export class Game {
         }
         f.detourT = Math.max(0, f.detourT - dt)
         if (!stunned && !f.grd.holding && !isDodging(f.mv)) {
+          // Kanade (9.7) calls the Harmony Storm when his meter is full and the fight is big
+          if (f.hero === 'harmonist' && this.botStormThink(f, dt)) continue
           this.trySwing(f, false)
           this.botBend(f, dt)
         }
@@ -4736,7 +4767,7 @@ export class Game {
     s.charging = f.strike.charging || (hero && (this.flameOn || (this.shotHold !== null && this.shotHold.t > KIT.charge.tap)))
     s.cast = f.cast
     s.castLead = f.castLead
-    s.flying = mv.flying ? FLIGHT[f.faction].kind : hero && this.storm.active ? 'spout' : ''
+    s.flying = mv.flying ? FLIGHT[f.faction].kind : this.storm.active && f === this.stormOwner ? 'spout' : ''
     // The player's head follows the camera; feet settle onto the slope (player only, for cost).
     s.lookYaw = hero ? Math.atan2(Math.sin(this.camYaw - f.yaw), Math.cos(this.camYaw - f.yaw)) : 0
     s.groundAt = hero ? heightAt : null
@@ -5701,7 +5732,7 @@ export class Game {
     if (!victim.alive || victim.guard > 0 || isInvulnerable(victim.mv)) return
     if (this.standSub && victim.role === 'player') return
     // Harmony Storm (9.6): half damage, and he is never pushed, floored or staggered
-    const stormArmour = victim.role === 'player' && this.storm.active
+    const stormArmour = victim === this.stormOwner && this.storm.active
     if (stormArmour) strike = { ...strike, damage: stormDamage(strike.damage), knock: 0 }
     const src = from ?? attacker
     const guard = src && !unblockable
@@ -5731,6 +5762,16 @@ export class Game {
     const knock = (blocked ? strike.knock * GUARD.blockKnock : strike.knock) * classKnock
     victim.hp -= damage
     this.lastDamage = damage
+    // the Harmonist's hits (9.7): marked for assists; three or more in one move fill the Storm meter a little
+    if (attacker && damage > 0 && this.isHarmonist(attacker) && this.foe(victim.faction, attacker.faction)) {
+      victim.harmT = this.matchTime
+      if (this.matchTime - this.harmMultiT > STORM.multiWindow) {
+        this.harmMultiT = this.matchTime
+        this.harmMultiN = 0
+      }
+      this.harmMultiN++
+      if (isMulti(this.harmMultiN) && !isMulti(this.harmMultiN - 1)) this.gainStorm('multi', attacker)
+    }
     // a brute's blow staggers a hero (9.4)
     if (!blocked && own && attacker.legion === 'brute' && victim.stunT <= 0 && !this.foe(victim.faction, this.element)) victim.stunT = LEGION.bruteStagger
     if (attacker?.role === 'player') this.stats.damage += Math.min(damage, Math.max(0, victim.hp + damage))
@@ -5897,7 +5938,24 @@ export class Game {
     attacker.kz += (dz / d) * 5
   }
 
-  private gainStorm(event: 'kill' | 'revive'): void {
+  /** The Harmonist: the player who chose to bend all four, or Kanade among the Last Stand heroes. */
+  private isHarmonist(f: Fighter): boolean {
+    return f.role === 'player' ? this.harmonist : f.hero === 'harmonist'
+  }
+
+  private harmonistFighter(): Fighter | null {
+    for (const f of this.fighters) if (this.isHarmonist(f)) return f
+    return null
+  }
+
+  private gainStorm(event: StormEvent, who: Fighter | null = this.player() ?? null): void {
+    // no gains while he is in the storm
+    if (!who || (this.storm.active && this.stormOwner === who)) return
+    if (who.role !== 'player') {
+      who.stormM = stormGain(who.stormM, event)
+      return
+    }
+    if (!this.harmonist) return
     const was = this.stormMeter
     this.stormMeter = stormGain(this.stormMeter, event)
     if (was < 1 && this.stormMeter >= 1) {
@@ -5920,6 +5978,11 @@ export class Game {
       recordEvent({ type: 'kill', element: this.element })
       // Harmony Storm (9.6): the Harmonist's kills fill the Storm meter (not while in the storm)
       if (this.harmonist && !this.storm.active) this.gainStorm('kill')
+    } else if (attacker?.hero === 'harmonist') this.gainStorm('kill', attacker)
+    // an assist (9.7): someone else finished a foe the Harmonist hurt in the last few seconds
+    if (victim.harmT >= 0 && isAssist(victim.harmT, this.matchTime) && (!attacker || !this.isHarmonist(attacker))) {
+      const h = this.harmonistFighter()
+      if (h?.alive && this.foe(victim.faction, h.faction)) this.gainStorm('assist', h)
     }
     if (
       victim.role === 'player' ||
@@ -6766,12 +6829,18 @@ export class Game {
     const was = this.storm.active
     this.camera.getWorldDirection(this.stormAim)
     const pitch = Math.asin(Math.max(-1, Math.min(1, this.stormAim.y)))
-    const sp = p ? Math.hypot(p.mv.vx, p.mv.vz) : 0
+    const o = this.stormOwner
+    const bot = !!o && o.role !== 'player'
+    const sp = o ? Math.hypot(o.mv.vx, o.mv.vz) : 0
     const before = this.storm.phase
-    this.storm.update(dt, this.stormFire && this.phase === 'play', this.camYaw, pitch, sp)
-    if (p && before === 'storm' && this.storm.phase === 'slam') this.stormSlamY = p.mv.y
-    if (was && !this.storm.active && p) this.stormLanded(p)
-    this.stormZoom += ((this.storm.active ? 2.4 : 0) - this.stormZoom) * (1 - Math.exp(-2 * dt))
+    const fire = (bot ? this.botStormFire : this.stormFire) && this.phase === 'play'
+    this.storm.update(dt, fire, bot ? this.botStormYaw : this.camYaw, bot ? this.botStormPitch : pitch, sp)
+    if (o && before === 'storm' && this.storm.phase === 'slam') this.stormSlamY = o.mv.y
+    if (was && !this.storm.active) {
+      if (o) this.stormLanded(o)
+      this.stormOwner = null
+    }
+    this.stormZoom += ((this.storm.active && !bot ? 2.4 : 0) - this.stormZoom) * (1 - Math.exp(-2 * dt))
   }
 
   // Harmony Storm (9.6): G / right stick click / the phone's Storm button. Calls the storm with a full
@@ -6780,7 +6849,7 @@ export class Game {
     const p = this.player()
     if (!this.harmonist || !p?.alive || this.phase !== 'play') return
     if (this.storm.active) {
-      this.storm.end()
+      if (this.stormOwner === p) this.storm.end()
       return
     }
     if (!canStart(this.stormMeter, false) || p.downT >= 0) {
@@ -6800,10 +6869,14 @@ export class Game {
     p.stunT = 0
     p.slam = null
     this.storm.start(p)
+    this.stormOwner = p
     this.stormSlamY = 0
+    this.music.stinger('storm')
     // both element buttons throw the air blast while it lasts
     el('btn-art').textContent = 'Air blast'
     el('btn-art2').textContent = 'Air blast'
+    el('btn-attack').textContent = 'Fire'
+    document.body.classList.add('ebz-storm')
     if (!this.reduceMotion) this.stormSlowT = STORM.slowMo.time
     this.feel.addTrauma(0.55)
     this.audio.duck(0.9)
@@ -6825,16 +6898,33 @@ export class Game {
     cancelCharge(f.strike)
     dropGuard(f.grd)
     const ph = this.storm.phase
-    const fwd = this.input.forward
-    const str = this.input.strafe
-    const mag = Math.min(1, Math.hypot(fwd, str))
-    const fx = Math.sin(this.camYaw)
-    const fz = Math.cos(this.camYaw)
-    const rx = -Math.cos(this.camYaw)
-    const rz = Math.sin(this.camYaw)
-    const top = ph === 'storm' ? f.speed * STORM.speedK * (this.input.sprint ? 1.25 : 1) : ph === 'rise' ? f.speed * 0.3 : 0
-    const wantX = (fx * fwd + rx * str) * top
-    const wantZ = (fz * fwd + rz * str) * top
+    const player = f.role === 'player'
+    let wantX: number
+    let wantZ: number
+    let mag: number
+    let str = 0
+    let aimYaw: number
+    if (player) {
+      const fwd = this.input.forward
+      str = this.input.strafe
+      mag = Math.min(1, Math.hypot(fwd, str))
+      const fx = Math.sin(this.camYaw)
+      const fz = Math.cos(this.camYaw)
+      const rx = -Math.cos(this.camYaw)
+      const rz = Math.sin(this.camYaw)
+      const top = ph === 'storm' ? f.speed * STORM.speedK * (this.input.sprint ? 1.25 : 1) : ph === 'rise' ? f.speed * 0.3 : 0
+      wantX = (fx * fwd + rx * str) * top
+      wantZ = (fz * fwd + rz * str) * top
+      aimYaw = this.camYaw
+    } else {
+      // Kanade (9.7): hold 7-13 m off his target, stay near the Heartstone, fire at it, blast a crowd
+      const dir = this.botStormAim(f, ph, dt)
+      mag = Math.min(1, Math.hypot(dir.x, dir.z))
+      const top = ph === 'storm' ? f.speed * STORM.speedK : ph === 'rise' ? f.speed * 0.3 : 0
+      wantX = dir.x * top
+      wantZ = dir.z * top
+      aimYaw = this.botStormYaw
+    }
     const k = 1 - Math.exp(-5 * dt)
     mv.vx += (wantX - mv.vx) * k
     mv.vz += (wantZ - mv.vz) * k
@@ -6842,7 +6932,7 @@ export class Game {
     f.x += slid.vx * dt
     f.z += slid.vz * dt
     if (ph === 'rise') mv.y = Math.max(mv.y, riseHeight(this.storm.t))
-    else if (ph === 'storm') mv.y = hoverStep(mv.y, this.input.jumpHeld, dt)
+    else if (ph === 'storm') mv.y = hoverStep(mv.y, player && this.input.jumpHeld, dt)
     else if (ph === 'slam') {
       const u = Math.min(1, (this.storm.t - STORM.rise - STORM.time) / STORM.slam)
       mv.y = Math.max(0.02, this.stormSlamY * (1 - u * u))
@@ -6854,8 +6944,9 @@ export class Game {
     f.lean = -str
     f.bob += dt * (2 + mag * 4)
     // he faces where he aims
-    f.yaw = turnToward(f.yaw, this.camYaw, dt, 10, 10)
+    f.yaw = turnToward(f.yaw, aimYaw, dt, 10, 10)
     f.castFaceT = 0.2
+    if (!player) return
     this.stormFire = this.input.attack && ph === 'storm'
     this.edge.jump = false
     this.edge.dodge = false
@@ -6865,15 +6956,95 @@ export class Game {
 
   // The storm is over: he comes down on his feet in the slam's crater.
   private stormLanded(p: Fighter): void {
+    p.mv.vy = -4
+    p.mv.grounded = false
+    // one who fell in the storm does not hang in the air
+    if (!p.alive) p.mv.y = 0
+    p.guard = Math.max(p.guard, 0.6)
+    if (p.alive) this.music.stinger('slam')
+    if (p.role !== 'player') {
+      this.botStormFire = false
+      this.botStormTarget = null
+      return
+    }
     this.stormFire = false
     el('btn-art').textContent = this.slotButton(this.slot)
     el('btn-art2').textContent = this.slotButton(this.slotB)
-    p.mv.vy = -4
-    p.mv.grounded = false
-    p.guard = Math.max(p.guard, 0.6)
+    el('btn-attack').textContent = 'Punch'
+    document.body.classList.remove('ebz-storm')
     if (p.alive) this.feel.addTrauma(0.6)
     this.audio.finisher(1.4)
     this.audio.duck(0.8)
+  }
+
+  // Kanade (9.7): a full meter and a big fight round him (or the Heartstone low) and he calls the storm.
+  private botStormThink(f: Fighter, dt: number): boolean {
+    if (this.storm.active || !canStart(f.stormM, false) || f.downT >= 0 || this.phase !== 'play') return false
+    this.botStormThinkT -= dt
+    if (this.botStormThinkT > 0) return false
+    this.botStormThinkT = STORM.bot.think
+    let near = 0
+    for (const o of this.fighters) if (o.alive && this.foe(o.faction, f.faction) && Math.hypot(o.x - f.x, o.z - f.z) < STORM.bot.near) near++
+    const heart = this.stand ? this.coreState[this.element].hp / this.coreMax : 1
+    if (!botWantsStorm(f.stormM, near, heart)) return false
+    f.stormM = 0
+    stopFlight(f.mv)
+    cancelCharge(f.strike)
+    cancelCombo(f.combo)
+    f.swing = -1
+    f.stunT = 0
+    f.slam = null
+    this.storm.start(f)
+    this.stormOwner = f
+    this.stormSlamY = 0
+    this.botStormT = 0
+    this.botStormTarget = null
+    this.botStormFire = false
+    this.botStormYaw = f.yaw
+    this.botStormPitch = 0
+    this.music.stinger('storm')
+    this.announce(`${HEROES.harmonist.name} calls the Harmony Storm!`)
+    return true
+  }
+
+  // Kanade in the storm (9.7): picks the nearest foe in reach, aims at it, says whether to fire and where to fly.
+  private botStormAim(f: Fighter, ph: string | null, dt: number): { x: number; z: number } {
+    this.botStormT -= dt
+    const t0 = this.botStormTarget
+    if (this.botStormT <= 0 || !t0?.alive) {
+      this.botStormT = STORM.bot.retarget
+      let best = STORM.range + 10
+      let pick: Fighter | null = null
+      let close = 0
+      for (const o of this.fighters) {
+        if (!o.alive || !this.foe(o.faction, f.faction)) continue
+        const d = Math.hypot(o.x - f.x, o.z - f.z)
+        if (d < STORM.bot.blastR) close++
+        if (d < best) {
+          best = d
+          pick = o
+        }
+      }
+      this.botStormTarget = pick
+      if (ph === 'storm' && botStormBlasts(close)) this.storm.blast()
+    }
+    const t = this.botStormTarget
+    const home = LAYOUTS[this.element]
+    const hx = this.stand ? home.x : f.x
+    const hz = this.stand ? home.z : f.z
+    if (!t) {
+      this.botStormFire = false
+      return botStormSteer(f.x, f.z, null, null, hx, hz)
+    }
+    const dx = t.x - f.x
+    const dz = t.z - f.z
+    const d = Math.hypot(dx, dz)
+    this.botStormYaw = Math.atan2(dx, dz)
+    const my = heightAt(f.x, f.z) + f.mv.y + CHEST
+    const ty = heightAt(t.x, t.z) + t.mv.y + 1
+    this.botStormPitch = Math.atan2(ty - my, Math.max(0.5, d))
+    this.botStormFire = ph === 'storm' && botStormFires(d)
+    return botStormSteer(f.x, f.z, t.x, t.z, hx, hz)
   }
 
   // Fire: a roaring cone of flame from both hands while the button is held.
@@ -8008,7 +8179,8 @@ export class Game {
       for (const f of this.fighters) {
         const h = this.foe(f.faction, this.element) ? null : this.heroOf(f)
         if (!h) continue
-        list.push({ hero: h, player: f.role === 'player', alive: f.alive, hp: f.hp, maxHp: f.maxHp, bleedLeft: f.alive ? 0 : Math.max(0, STAND.bleed - f.deadT), el: f.bendEl })
+        const storm = h === 'harmonist' && f.role !== 'player' ? (this.storm.active && this.stormOwner === f ? -1 : f.stormM) : undefined
+        list.push({ hero: h, player: f.role === 'player', alive: f.alive, hp: f.hp, maxHp: f.maxHp, bleedLeft: f.alive ? 0 : Math.max(0, STAND.bleed - f.deadT), el: f.bendEl, storm })
       }
       this.heroCards.update(list)
       if (!this.warlordBar) this.warlordBar = new WarlordBar(this.hud)
@@ -8267,6 +8439,12 @@ export class Game {
           rivalCoresLeft: rivalsLeft,
           rivalCores: rivals,
         })
+    // the Harmony Storm (9.7): the storm music over everything while it lasts (it is the fight's big moment)
+    const so = this.storm.active ? this.stormOwner : null
+    if (so) {
+      target.tension = 1
+      target.state = 'storm'
+    }
     this.musicIntensity = easeTension(this.musicIntensity, target.tension, dt)
     this.musicPulseT += dt
     if (this.musicPulseT >= 0.25) {
@@ -8533,11 +8711,16 @@ export class Game {
         /** Harmony Storm (9.6): meter, phase, orbit, shots, blasts, slams, his height. */
         stormInfo() {
           const p = self.player()
-          return { harmonist: self.harmonist, meter: +self.stormMeter.toFixed(3), x: p ? +p.x.toFixed(2) : null, z: p ? +p.z.toFixed(2) : null, g: p ? +heightAt(p.x, p.z).toFixed(2) : null, yaw: p ? +p.yaw.toFixed(3) : null, y: p ? +p.mv.y.toFixed(2) : null, hp: p ? Math.round(p.hp) : null, ...self.storm.info() }
+          const k = self.fighters.find((f) => f.role !== 'player' && f.hero === 'harmonist')
+          const o = self.stormOwner
+          const bot = k ? { meter: +k.stormM.toFixed(3), alive: k.alive, y: +k.mv.y.toFixed(2), x: +k.x.toFixed(1), z: +k.z.toFixed(1), firing: self.botStormFire, target: self.botStormTarget ? +Math.hypot(self.botStormTarget.x - k.x, self.botStormTarget.z - k.z).toFixed(1) : null } : null
+          return { owner: o ? (o.role === 'player' ? 'player' : 'kanade') : null, bot, mood: self.music.getMood().state, harmonist: self.harmonist, meter: +self.stormMeter.toFixed(3), x: p ? +p.x.toFixed(2) : null, z: p ? +p.z.toFixed(2) : null, g: p ? +heightAt(p.x, p.z).toFixed(2) : null, yaw: p ? +p.yaw.toFixed(3) : null, y: p ? +p.mv.y.toFixed(2) : null, hp: p ? Math.round(p.hp) : null, ...self.storm.info() }
         },
         /** Set the Storm meter (0..1). */
-        stormFill(v: number) {
-          self.stormMeter = Math.max(0, Math.min(1, v))
+        stormFill(v: number, who: 'player' | 'kanade' = 'player') {
+          const k = who === 'kanade' ? self.fighters.find((f) => f.role !== 'player' && f.hero === 'harmonist') : null
+          if (k) k.stormM = Math.max(0, Math.min(1, v))
+          if (who === 'player') self.stormMeter = Math.max(0, Math.min(1, v))
         },
         /** The air blast now (as the element button does in the storm). */
         stormBlast() {

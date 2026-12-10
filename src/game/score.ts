@@ -5,7 +5,8 @@
 // (plucked zither), shakuhachi (bamboo flute), shime-daiko (small high drum) and taiko (big drums).
 // Calm while exploring; drums and flute build in fights; the match state colours it.
 
-export type MatchMood = 'even' | 'winning' | 'losing' | 'final'
+// 'storm' (9.7): the Harmony Storm is up near you: the whole ensemble, the four-note storm chord, a koto tremolo.
+export type MatchMood = 'even' | 'winning' | 'losing' | 'final' | 'storm'
 export type Instrument = 'drone' | 'koto' | 'flute' | 'taiko' | 'shime'
 
 export interface Mood {
@@ -48,6 +49,7 @@ export function layers(m: Mood): Record<Instrument, number> {
   const t = clamp01(m.tension)
   const final = m.state === 'final' ? 1 : 0
   const losing = m.state === 'losing' ? 1 : 0
+  if (m.state === 'storm') return { drone: 1, koto: 0.85, flute: 1, taiko: 1, shime: 1 }
   return {
     drone: 0.8 + 0.2 * losing,
     koto: 0.75 - 0.25 * t,
@@ -58,8 +60,19 @@ export function layers(m: Mood): Record<Instrument, number> {
 }
 
 export function stepSeconds(m: Mood, element: string): number {
+  if (m.state === 'storm') return SCORE.stepBattle * STORM_MUSIC.tempo * (SCORE.elementTempo[element] ?? 1)
   const t = clamp01(m.tension + (m.state === 'final' ? 0.25 : 0))
   return (SCORE.stepCalm + (SCORE.stepBattle - SCORE.stepCalm) * t) * (SCORE.elementTempo[element] ?? 1)
+}
+
+// The Harmony Storm's music (9.7): a little faster than full battle; the storm chord is the "in" scale's
+// D, G, A, C (one note for each element's colour) over the low D, struck every bar; the koto runs up and
+// down the chord on every step; the drums drive.
+export const STORM_MUSIC = {
+  tempo: 0.9,
+  chord: [D2, 7, 8, 9, 10] as readonly number[],
+  /** The koto tremolo's run over the chord, an octave up (scale indexes). */
+  run: [10, 12, 13, 14, 15, 14, 13, 12] as readonly number[],
 }
 
 export interface MoodInputs {
@@ -130,6 +143,8 @@ export function stepEvents(n: number, m: Mood): NoteEvent[] {
   const lift = m.state === 'winning' || m.state === 'final' ? 2 : m.state === 'losing' ? -1 : 0
   const r = hash(n)
 
+  if (m.state === 'storm') return stormEvents(s, bar, L, r)
+
   // drone: a held D (with the fifth above when winning), every two bars
   if (s === 0 && bar % 2 === 0) {
     out.push({ inst: 'drone', hz: SCALE[D2], steps: S * 2, vel: L.drone })
@@ -161,6 +176,25 @@ export function stepEvents(n: number, m: Mood): NoteEvent[] {
   if (pat[s] > 0 && L.taiko > 0.03) out.push({ inst: 'taiko', hz: pat[s] === 2 ? 52 : 68, steps: 4, vel: L.taiko * (pat[s] === 2 ? 1 : 0.65) })
   if (SHIME[s] > 0 && L.shime > 0.03) out.push({ inst: 'shime', hz: 330, steps: 1, vel: L.shime * (0.6 + 0.4 * r) })
 
+  return out
+}
+
+const TAIKO_STORM = [2, 0, 1, 1, 2, 0, 1, 0, 2, 1, 1, 0, 2, 1, 2, 1]
+
+// One step of the Harmony Storm's music.
+function stormEvents(s: number, bar: number, L: Record<Instrument, number>, r: number): NoteEvent[] {
+  const out: NoteEvent[] = []
+  const S = SCORE.stepsPerBar
+  if (s === 0) for (const i of STORM_MUSIC.chord) out.push({ inst: 'drone', hz: SCALE[i], steps: S, vel: L.drone * (i === D2 ? 1 : 0.55) })
+  const run = STORM_MUSIC.run
+  out.push({ inst: 'koto', hz: SCALE[run[(s + bar * 3) % run.length]], steps: 2, vel: L.koto * (s % 4 === 0 ? 0.9 : 0.55) })
+  // the flute holds a high call over two bars
+  if (s === 0 && bar % 2 === 0) out.push({ inst: 'flute', hz: SCALE[15], steps: 12, vel: L.flute })
+  if (s === 12 && bar % 2 === 0) out.push({ inst: 'flute', hz: SCALE[17], steps: 4, vel: L.flute * 0.9 })
+  if (s === 0 && bar % 2 === 1) out.push({ inst: 'flute', hz: SCALE[16], steps: 16, vel: L.flute * 0.85 })
+  const t = TAIKO_STORM[s]
+  if (t > 0) out.push({ inst: 'taiko', hz: t === 2 ? 50 : 66, steps: 4, vel: L.taiko * (t === 2 ? 1 : 0.7) })
+  if (s % 2 === 1) out.push({ inst: 'shime', hz: 330, steps: 1, vel: L.shime * (0.6 + 0.4 * r) })
   return out
 }
 

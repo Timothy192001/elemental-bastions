@@ -1,7 +1,7 @@
 // Tests for storm.ts (MASTER_PLAN 9.6 Harmony Storm).
 import assert from 'node:assert/strict'
 import {
-  PIECES, STORM, blastKnock, botWantsStorm, canStart, grown, hoverStep, isMulti, killsToFill, nextShot, orbitPoint,
+  PIECES, STORM, blastKnock, botStormBlasts, botStormFires, botStormSteer, botWantsStorm, isAssist, canStart, grown, hoverStep, isMulti, killsToFill, nextShot, orbitPoint,
   pieceEl, pieceSlot, regrow, riseHeight, slamHit, slamRing, spinK, stormDamage, stormGain, stormLeft, stormPhase,
 } from './storm.ts'
 
@@ -134,5 +134,24 @@ assert.equal(botWantsStorm(1, 3, 0.3), true)
 assert.equal(botWantsStorm(1, 3, 0.9), false)
 assert.equal(botWantsStorm(0.5, 30, 0.1), false)
 assert.equal(botWantsStorm(1, 3, NaN), false)
+
+// Kanade in the storm (9.7): closes on a far target, backs off a close one, holds between, goes home past the leash
+const len = (v: { x: number; z: number }) => Math.hypot(v.x, v.z)
+const toward = botStormSteer(0, 0, 0, 30, 0, 0)
+assert.ok(toward.z > 0.9 && len(toward) <= 1 + 1e-9)
+const back = botStormSteer(0, 0, 0, 3, 0, 0)
+assert.ok(back.z < 0)
+assert.equal(len(botStormSteer(0, 0, 0, 10, 0, 0)), 0)
+const home = botStormSteer(30, 0, 60, 0, 0, 0)
+assert.ok(home.x < -0.9, 'past the leash he turns for home even with a target further out')
+assert.ok(len(botStormSteer(0, 0, null, null, 0, 0)) === 0)
+assert.ok(botStormSteer(10, 0, null, null, 0, 0).x < 0)
+assert.ok(botStormFires(20) && !botStormFires(null) && !botStormFires(STORM.range + 1))
+assert.ok(botStormBlasts(STORM.bot.blastFoes) && !botStormBlasts(STORM.bot.blastFoes - 1))
+// the hold band sits inside the blast and the shots' reach
+assert.ok(STORM.bot.hold.near < STORM.blast.r && STORM.bot.hold.far < STORM.range)
+
+// assists: hurt by him within 4 s
+assert.ok(isAssist(10, 13) && !isAssist(10, 14.5) && !isAssist(-1, 2) && !isAssist(NaN, 2))
 
 console.log('storm tests passed')

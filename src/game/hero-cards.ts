@@ -15,6 +15,8 @@ export interface HeroCardView {
   bleedLeft: number
   /** The element in use (the Harmonist's changes). */
   el: ElementId
+  /** Kanade as a bot (9.7): his Storm meter 0..1, -1 while he is in the storm. */
+  storm?: number
 }
 
 const CSS = `
@@ -97,7 +99,8 @@ export class HeroCards {
       if (!c) return
       c.box.style.display = ''
       const share = v.maxHp > 0 ? v.hp / v.maxHp : 0
-      const line = (v.player && v.alive ? 'You · ' : '') + cardLine(v.alive, share, v.bleedLeft)
+      const storm = v.storm === undefined || !v.alive ? '' : v.storm < 0 ? ' · STORM' : v.storm >= 1 ? ' · Storm ready' : ` · Storm ${Math.floor(v.storm * 100)}%`
+      const line = (v.player && v.alive ? 'You · ' : '') + cardLine(v.alive, share, v.bleedLeft) + storm
       const state = v.alive ? 'up' : v.bleedLeft > 0 ? 'down' : 'gone'
       const key = `${i}|${line}|${state}|${v.el}|${Math.round(share * 50)}`
       if (key === c.key) return

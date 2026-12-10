@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { SCALE, SCORE, easeTension, layers, moodTarget, stepEvents, stepSeconds, type Mood } from './score.ts'
+import { SCALE, SCORE, STORM_MUSIC, easeTension, layers, moodTarget, stepEvents, stepSeconds, type Mood } from './score.ts'
 
 const calm: Mood = { tension: 0, state: 'even' }
 const battle: Mood = { tension: 1, state: 'even' }
@@ -11,7 +11,7 @@ function bars(m: Mood, n = 8) {
   for (let i = 0; i < SCORE.stepsPerBar * n; i++) out.push(...stepEvents(i, m))
   return out
 }
-for (const m of [calm, battle, { tension: 0.5, state: 'losing' } as Mood, { tension: 1, state: 'final' } as Mood]) {
+for (const m of [calm, battle, { tension: 0.5, state: 'losing' } as Mood, { tension: 1, state: 'final' } as Mood, { tension: 1, state: 'storm' } as Mood]) {
   for (const e of bars(m)) {
     if (e.inst === 'taiko' || e.inst === 'shime') continue
     assert.ok(inScale(e.hz), `${e.inst} ${e.hz} in scale`)
@@ -63,5 +63,16 @@ const up = easeTension(0, 1, 0.5)
 const down = 1 - easeTension(1, 0, 0.5)
 assert.ok(up > down * 2)
 assert.equal(easeTension(0.3, 0.3, 1), 0.3)
+
+// the Harmony Storm (9.7): faster than battle, everyone in, the storm chord each bar, the koto on every step
+const storm: Mood = { tension: 1, state: 'storm' }
+assert.ok(stepSeconds(storm, 'earth') < stepSeconds(battle, 'earth'))
+for (const k of Object.keys(layers(storm)) as (keyof ReturnType<typeof layers>)[]) assert.ok(layers(storm)[k] >= layers(battle)[k] - 0.2, k)
+const first = stepEvents(0, storm)
+assert.equal(first.filter((e) => e.inst === 'drone').length, STORM_MUSIC.chord.length)
+assert.equal(new Set(first.filter((e) => e.inst === 'drone').map((e) => e.hz)).size, STORM_MUSIC.chord.length)
+assert.equal(count(storm, 'koto'), SCORE.stepsPerBar * 8)
+assert.ok(count(storm, 'taiko') > count(battle, 'taiko'))
+assert.ok(count(storm, 'flute') > 0)
 
 console.log('score tests passed')

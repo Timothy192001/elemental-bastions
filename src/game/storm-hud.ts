@@ -23,6 +23,10 @@ const CSS = `
 @keyframes ebz-pulse { 50% { box-shadow: 0 0 28px rgba(255, 200, 120, 1); } }
 @media (max-height: 500px) { #vitals:has(#ebz-row.on) #trait { display: none; } }
 body:not(.eb-simple) #ebz-btn { right: max(12px, env(safe-area-inset-right)); bottom: 168px; width: 64px; height: 64px; }
+/* in the storm (9.7 phone check): no move swaps, so no swipe arrows; Jump only climbs */
+body.ebz-storm #btn-art::before, body.ebz-storm #btn-art::after, body.ebz-storm #btn-art2::before, body.ebz-storm #btn-art2::after,
+body.ebz-storm #btn-jump::after { content: none !important; }
+body.ebz-storm.eb-simple #btn-jump::before { content: 'Hold to climb'; }
 `
 
 export interface StormHudView {

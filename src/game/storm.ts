@@ -79,7 +79,19 @@ export const STORM = {
   /** The landing slam: pieces land on a ring this far out; each hits round where it lands. */
   slamRing: { r: 4.2, hit: 2.6, damage: 30, knock: 22 },
   /** A bot Harmonist calls the storm with this many foes within `near` m, or the Heartstone under `heart`. */
-  bot: { foes: 10, near: 20, heart: 0.4 },
+  bot: {
+    foes: 10, near: 20, heart: 0.4,
+    /** Kanade in the storm (9.7): he hovers 7-13 m from his target, never more than `leash` m from home. */
+    hold: { near: 7, far: 13 }, leash: 26,
+    /** He throws the air blast when this many foes are within `blastR` m of him. */
+    blastFoes: 3, blastR: 7,
+    /** How often he looks for the storm (s), and for a new target in it. */
+    think: 0.5, retarget: 0.4,
+  },
+  /** A foe hurt by the Harmonist and killed by someone else within this many seconds is an assist. */
+  assistTime: 4,
+  /** Hits within this window count as one move for the multi-hit. */
+  multiWindow: 0.25,
 } as const
 
 /** Number of orbit pieces. */
@@ -226,6 +238,36 @@ export function blastKnock(d: number): number {
 export function botWantsStorm(meter: number, foesNear: number, heartShare: number): boolean {
   if (!canStart(meter, false)) return false
   return foesNear >= STORM.bot.foes || (Number.isFinite(heartShare) && heartShare < STORM.bot.heart)
+}
+
+/**
+ * Where a bot Harmonist flies in the storm (9.7): toward his target when it is further than `hold.far`, back
+ * when closer than `hold.near`, home when more than `leash` from it. A direction of length 0..1.
+ */
+export function botStormSteer(ox: number, oz: number, tx: number | null, tz: number | null, hx: number, hz: number): { x: number; z: number } {
+  const B = STORM.bot
+  const hd = Math.hypot(hx - ox, hz - oz)
+  if (hd > B.leash) return { x: (hx - ox) / hd, z: (hz - oz) / hd }
+  if (tx === null || tz === null) return hd > 3 ? { x: (hx - ox) / hd * 0.5, z: (hz - oz) / hd * 0.5 } : { x: 0, z: 0 }
+  const d = Math.hypot(tx - ox, tz - oz)
+  if (d < 1e-6) return { x: 0, z: 0 }
+  const k = d > B.hold.far ? Math.min(1, (d - B.hold.far) / 4) : d < B.hold.near ? -Math.min(1, (B.hold.near - d) / 3) : 0
+  return { x: ((tx - ox) / d) * k, z: ((tz - oz) / d) * k }
+}
+
+/** A bot in the storm fires at a target within range. */
+export function botStormFires(targetDist: number | null): boolean {
+  return targetDist !== null && targetDist <= STORM.range
+}
+
+/** A bot in the storm throws the air blast with a crowd round him. */
+export function botStormBlasts(foesClose: number): boolean {
+  return foesClose >= STORM.bot.blastFoes
+}
+
+/** A foe last hurt by the Harmonist at `harmT` and killed at `now` by someone else gives him an assist. */
+export function isAssist(harmT: number, now: number): boolean {
+  return Number.isFinite(harmT) && harmT >= 0 && now - harmT <= STORM.assistTime
 }
 
 /** Kills it takes to fill the meter from empty (kills only). */
