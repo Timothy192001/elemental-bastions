@@ -3935,8 +3935,9 @@ export class Game {
     if (!target) return
     // the warlord's War Slam when a foe is close (9.4 extra)
     if (f.legion === 'warlord' && this.startWarSlam(f, best)) return
-    // a skill move (8.9): heal or armour up when hurt, a wall when pressed close, the control move in its band
-    if (f.kitCd <= 0 && this.kit.live() < BOT_KIT.live) {
+    // a skill move (8.9): heal or armour up when hurt, a wall when pressed close, the control move in its band.
+    // Of the Hollow Legion only the warlord has them (9.4): a horde with walls and Ice Prisons would bury the heroes.
+    if (f.kitCd <= 0 && this.kit.live() < BOT_KIT.live && (!f.legion || f.legion === 'warlord')) {
       const move = botKit(f.bendEl, best, f.hp / f.maxHp, Math.random())
       if (move && this.botKit(f, target, move)) return
     }
