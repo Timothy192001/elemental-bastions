@@ -52,6 +52,7 @@ import {
   LAYOUTS,
   ORDER,
   STAT,
+  WORLD_HALF,
   hexCss,
   type ElementId,
 } from './elements.ts'
@@ -827,7 +828,8 @@ export class Game {
     this.marks.clear()
     this.mapsBuilt++
     // a backdrop on the horizon needs a longer view
-    this.camera.far = currentMap().backdrop ? BACKDROP_FAR : 700
+    // and a big map (10.15) needs to see down its whole length
+    this.camera.far = Math.max(currentMap().backdrop ? BACKDROP_FAR : 700, Math.min(2000, WORLD_HALF * 2))
     this.camera.updateProjectionMatrix()
   }
 
@@ -1685,6 +1687,8 @@ export class Game {
     if (this.stand && !this.heroCards) this.heroCards = new HeroCards(this.hud)
     this.heroCards?.show(!!this.stand)
     recordEvent({ type: 'match_start', element: id })
+    // a big map's ground (10.15): the fine levels round the player now, not a few frames into the match
+    this.world.primeGround(player.x, player.z)
     this.phase = this.reduceMotion ? 'play' : 'intro'
     document.body.dataset.state = this.phase
     this.menu.hidden = true
@@ -9055,10 +9059,20 @@ export class Game {
         addMap(def: MapDef) {
           registerMap(def)
         },
+        /** The ground's chunks (10.15): count per level, triangles, levels built, chunks waiting. */
+        groundInfo() {
+          return self.world.groundInfo()
+        },
         /** Fortress Siege (10.6) on the Hollow Citadel, the rest of the setup as last chosen. */
-        fortressPreview(element: ElementId = 'fire') {
+        fortressPreview(element: ElementId = 'fire', half = 0) {
           if (!MAP_DEFS.includes(HOLLOW_CITADEL)) registerMap(HOLLOW_CITADEL)
-          self.start(element, { ...self.setup, map: HOLLOW_CITADEL.id, mode: 'assault' })
+          let map = HOLLOW_CITADEL.id
+          // a bigger copy of the citadel's ground (10.15 checks: half = 800 is the Long Road's 1.6 km square)
+          if (half > HOLLOW_CITADEL.worldHalf) {
+            map = `hollow-citadel-${half}`
+            registerMap({ ...HOLLOW_CITADEL, id: map, worldHalf: half })
+          }
+          self.start(element, { ...self.setup, map, mode: 'assault' })
           return currentMap().id
         },
         /** Fortress Siege (10.6): the line, tickets, time, each zone, the war band per squad, the garrison, the Throne. */

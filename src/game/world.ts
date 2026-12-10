@@ -16,7 +16,9 @@ import { RUINS, ruinAt } from './ruins.ts'
 import { buildRuins } from './ruin-visuals.ts'
 import { buildBackdrop } from './backdrop.ts'
 import { currentMap } from './maps.ts'
-import { GROUND_CELL, HAZARDS as TERRAIN_HAZARDS, LAGOON, LAGOON_DRY, heightAt, naturalHeight, ridgeColliders, RIDGES } from './terrain.ts'
+import { buildGroundChunks, type GroundChunks } from './ground-chunks.ts'
+import { GROUND_LOD, usesLevels } from './ground-lod.ts'
+import { HAZARDS as TERRAIN_HAZARDS, LAGOON, LAGOON_DRY, heightAt, naturalHeight, ridgeColliders, RIDGES } from './terrain.ts'
 import { distToSegment } from './sim.ts'
 import { CITY, STONE_LOOK } from './base-plan.ts'
 import { buildBases } from './bases.ts'
@@ -63,6 +65,10 @@ export interface World {
   heat: { x: number; y: number; z: number; r: number }[]
   /** Plant and leaf counts for the quality tier (MASTER_PLAN 3.3). */
   setPlantDetail(tier: ConcreteTier): void
+  /** Build the ground's fine levels around (x, z) now (a match start on a big map: no coarse ground underfoot). */
+  primeGround(x: number, z: number): void
+  /** The ground chunks: count per level, triangles, levels built, chunks waiting for theirs (10.15). */
+  groundInfo(): ReturnType<GroundChunks['info']>
   /** Take everything this world added out of the scene and free its GPU memory (a map switch, MASTER_PLAN 8.7). */
   dispose(): void
 }
@@ -390,13 +396,17 @@ const MORTAR_COLORS: [number, number, number][] = [
  * then swapped in. `cancel()` stops it (the world is being replaced).
  */
 function paintGround(): { tex: THREE.CanvasTexture; full(onDone: (tex: THREE.CanvasTexture) => void): () => void } {
-  const small = paintCanvas(128)
+  // a big map (10.15, the Long Road's 1.6 km) keeps about the same metres a pixel on a computer: 2048 px;
+  // a phone stays at 1024 (16 MB more texture memory is too much there)
+  const big = usesLevels(WORLD_HALF)
+  const fullSize = big && !matchMedia('(pointer: coarse)').matches ? 2048 : 1024
+  const small = paintCanvas(big ? 256 : 128)
   for (const _ of small.rows) void _
   small.finish()
   return {
     tex: small.tex,
     full(onDone) {
-      const big = paintCanvas(1024)
+      const big = paintCanvas(fullSize)
       let stop = false
       const slice = () => {
         if (stop) return
@@ -1087,15 +1097,8 @@ export function buildWorld(scene: THREE.Scene): World {
   const banners: { pivot: THREE.Object3D; phase: number }[] = []
 
   const before = new Set(scene.children)
-  // The ground follows terrain.ts: about 2 m between vertices, shaped by heightAt.
-  const segs = Math.round((WORLD_HALF * 2) / GROUND_CELL)
-  const groundGeo = new THREE.PlaneGeometry(WORLD_HALF * 2, WORLD_HALF * 2, segs, segs)
-  const gp = groundGeo.getAttribute('position') as THREE.BufferAttribute
-  for (let i = 0; i < gp.count; i++) {
-    // The plane is laid flat by rotating -90° about x, so local (x, y) is world (x, -y).
-    gp.setZ(i, heightAt(gp.getX(i), -gp.getY(i)))
-  }
-  groundGeo.computeVertexNormals()
+  // The ground follows terrain.ts: 2 m between vertices near you, in chunks with coarser levels far off on
+  // a big map (10.15, ground-chunks.ts), shaped by heightAt.
   const paint = paintGround()
   const groundMat = new THREE.MeshStandardMaterial({ map: paint.tex, roughness: 0.94, metalness: 0.02 })
   const stopPaint = paint.full((tex) => {
@@ -1104,10 +1107,9 @@ export function buildWorld(scene: THREE.Scene): World {
     was?.dispose()
   })
   detailGround(groundMat)
-  const ground = new THREE.Mesh(groundGeo, groundMat)
-  ground.rotation.x = -Math.PI / 2
-  ground.receiveShadow = true
-  scene.add(ground)
+  const ground = buildGroundChunks(WORLD_HALF, groundMat, heightAt)
+  scene.add(ground.group)
+  const groundBudget = matchMedia('(pointer: coarse)').matches ? GROUND_LOD.builds.touch : GROUND_LOD.builds.desktop
   // (The old flat boundary ring is gone: the ground now climbs into a rim past the field edge.)
 
   const cores = {} as Record<ElementId, CoreNodes>
@@ -1397,7 +1399,7 @@ export function buildWorld(scene: THREE.Scene): World {
 
   // Everything above was placed on flat ground at y = 0: lift it onto the terrain.
   for (const child of scene.children) {
-    if (before.has(child) || child === ground || child.userData.onTerrain) continue
+    if (before.has(child) || child === ground.group || child.userData.onTerrain) continue
     const inst = child as THREE.InstancedMesh
     if (inst.isInstancedMesh) {
       const m = new THREE.Matrix4()
@@ -1420,12 +1422,15 @@ export function buildWorld(scene: THREE.Scene): World {
   return {
     dispose() {
       stopPaint()
+      ground.dispose()
       for (const o of added) {
         scene.remove(o)
         freeObject(o)
       }
       added.length = 0
     },
+    primeGround: (x: number, z: number) => ground.prime(x, z),
+    groundInfo: () => ground.info(),
     colliders,
     hazards: HAZARDS,
     cores,
@@ -1461,6 +1466,7 @@ export function buildWorld(scene: THREE.Scene): World {
       nature.setDetail(tier)
     },
     update(time: number, cam: { x: number; y: number; z: number }) {
+      ground.update(cam.x, cam.z, groundBudget)
       nature.update(time, cam)
       bases?.update(time, cam)
       surfaces.update(time)
