@@ -719,6 +719,27 @@ body[data-state='menu'] .ebs-settings-button {
   text-shadow: 0 4px 24px rgba(0, 0, 0, 0.65), 0 0 2px rgba(0, 0, 0, 0.9);
 }
 #ebf-count[hidden] { display: none; }
+/* Last Stand announcer (9.7): a line under the wave banner ("A warlord leads them.", "The east gate is overrun!") */
+#ebf-call {
+  position: absolute;
+  left: 50%;
+  top: 57%;
+  transform: translateX(-50%);
+  z-index: 5;
+  max-width: min(640px, 92vw);
+  pointer-events: none;
+  text-align: center;
+  font-family: var(--serif);
+  font-size: clamp(18px, 4.2vh, 30px);
+  color: var(--gold);
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.8), 0 0 2px rgba(0, 0, 0, 0.9);
+  white-space: nowrap;
+}
+#ebf-call[hidden] { display: none; }
+#ebf-call span { display: inline-block; animation: ebf-call-in 0.35s ease-out both; }
+@keyframes ebf-call-in {
+  from { opacity: 0; transform: translateY(8px); }
+}
 #ebf-count.go { color: var(--gold); font-size: clamp(48px, 12vh, 104px); letter-spacing: 0.04em; }
 #ebf-count span { animation: ebf-pop 0.9s ease-out both; }
 @keyframes ebf-pop {
@@ -794,6 +815,7 @@ body:has(#ebs-settings-overlay) .ebf-pause-btn { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   #ebf-count span { animation: none; }
+  #ebf-call span { animation: none; }
 }
 body.ebf-paused :is(.ebs-settings-button, .ebt-help) { display: none !important; }
 @media (orientation: landscape) and (max-height: 500px) {

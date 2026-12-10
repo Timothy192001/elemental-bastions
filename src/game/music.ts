@@ -6,7 +6,7 @@ import { makeTail } from './mixer.ts'
 import { type Mood, type NoteEvent, stepEvents, stepSeconds } from './score.ts'
 
 export type ElementKind = 'earth' | 'fire' | 'air' | 'water'
-export type StingerKind = 'win' | 'lose' | 'coreLost'
+export type StingerKind = 'win' | 'lose' | 'coreLost' | 'wave'
 export type MusicOut = 'music' | 'ambience'
 
 const MASTER_GAIN = 0.08
@@ -119,6 +119,13 @@ export class MusicBus {
       ;[146.83, 196.0, 220.0, 293.66, 392.0, 440.0].forEach((f, i) => this.koto(f, now + i * 0.11, 0.9, bus, 0.32))
       this.taiko(52, now + 0.66, 1.0, bus)
       this.flute(587.33, now + 0.7, 1.6, 0.26, bus)
+      return
+    }
+
+    if (kind === 'wave') {
+      // Last Stand (9.7): a wave held: a short rising koto figure and one drum, lighter than the win
+      ;[220.0, 293.66, 392.0].forEach((f, i) => this.koto(f, now + i * 0.1, 0.7, bus, 0.26))
+      this.taiko(56, now + 0.32, 0.8, bus)
       return
     }
 

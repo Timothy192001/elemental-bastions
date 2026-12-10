@@ -224,8 +224,15 @@ export class SetupPanel {
       ),
     )
     // Last Stand: five heroes against the horde, no cities to team up with (no Teams or Ally rows)
-    ;(this.teamRow.previousElementSibling as HTMLElement).hidden = stand
-    this.teamRow.style.display = stand ? 'none' : ''
+    // ...and the Teams row becomes the Waves row (9.7): ten waves to win, or Endless for a high score
+    ;(this.teamRow.previousElementSibling as HTMLElement).textContent = stand ? 'Waves' : 'Teams'
+    if (stand) {
+      const endless = this.setup.endless === true
+      this.teamRow.replaceChildren(
+        this.option('waves:ten', 'Ten waves', 'hold them all', !endless, () => this.pick({ endless: false })),
+        this.option('waves:endless', 'Endless', 'for a high score', endless, () => this.pick({ endless: true })),
+      )
+    }
     const duo = this.setup.teams === 'duo' && !stand
     this.allyWrap.hidden = !duo
     if (duo) {
@@ -272,7 +279,8 @@ export class SetupPanel {
     const c = CLASSES[cls]
     const you = playerHero(this.id, bender === 'harmonist')
     const team = stand ? ` You are ${HEROES[you].name} (${HEROES[you].note}); ${allyHeroes(you).map((h) => HEROES[h].name).join(', ')} fight beside you.` : ''
-    this.blurb.textContent = `${c.name}: ${c.blurb} ${c.passive} ${mode.blurb}${stand ? team : ` ${TEAM_SETUPS[this.setup.teams].blurb}`}`
+    const modeBlurb = stand && this.setup.endless ? mode.blurb.replace('ten waves', 'wave after wave, with no end,') : mode.blurb
+    this.blurb.textContent = `${c.name}: ${c.blurb} ${c.passive} ${modeBlurb}${stand ? team : ` ${TEAM_SETUPS[this.setup.teams].blurb}`}`
   }
 
   private option(key: string, label: string, note: string | null, on: boolean, act: () => void): HTMLButtonElement {

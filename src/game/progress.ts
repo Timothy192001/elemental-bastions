@@ -1,11 +1,13 @@
 // progress.ts — standalone lifetime stats and achievements (ChatGPT). Saved slightly compacted; logic unchanged.
 export type ElementId = 'earth' | 'fire' | 'air' | 'water'
-type EventType = 'kill' | 'wall_built' | 'tower_built' | 'summon' | 'art_used' | 'core_destroyed' | 'match_start' | 'match_end'
-interface ProgressEvent { type: EventType; element: ElementId; won?: boolean; seconds?: number }
+type EventType = 'kill' | 'wall_built' | 'tower_built' | 'summon' | 'art_used' | 'core_destroyed' | 'match_start' | 'match_end' | 'stand_end'
+interface ProgressEvent { type: EventType; element: ElementId; won?: boolean; seconds?: number; waves?: number }
 interface ElementStats {
   matches: number; wins: number; losses: number; kills: number; walls: number; towers: number
   summons: number; artsUsed: number; coresDestroyed: number; fastestWinSeconds: number | null
   currentWinStreak: number; bestWinStreak: number
+  /** Last Stand (9.7): matches with all ten waves held, and the most waves held in one match. */
+  standWins: number; bestWave: number
 }
 interface Stats { total: ElementStats; byElement: Record<ElementId, ElementStats> }
 interface StoredProgress { stats: Stats; unlocked: Record<string, string> }
@@ -16,7 +18,7 @@ const ELEMENTS: ElementId[] = ['earth', 'fire', 'air', 'water']
 
 function emptyElementStats(): ElementStats {
   return { matches: 0, wins: 0, losses: 0, kills: 0, walls: 0, towers: 0, summons: 0, artsUsed: 0,
-    coresDestroyed: 0, fastestWinSeconds: null, currentWinStreak: 0, bestWinStreak: 0 }
+    coresDestroyed: 0, fastestWinSeconds: null, currentWinStreak: 0, bestWinStreak: 0, standWins: 0, bestWave: 0 }
 }
 function emptyStats(): Stats {
   const byElement = {} as Record<ElementId, ElementStats>
@@ -40,7 +42,7 @@ function normalizeElementStats(value: unknown): ElementStats {
     kills: finiteCount(s.kills), walls: finiteCount(s.walls), towers: finiteCount(s.towers),
     summons: finiteCount(s.summons), artsUsed: finiteCount(s.artsUsed), coresDestroyed: finiteCount(s.coresDestroyed),
     fastestWinSeconds: validFastestWin(s.fastestWinSeconds), currentWinStreak: finiteCount(s.currentWinStreak),
-    bestWinStreak: finiteCount(s.bestWinStreak) }
+    bestWinStreak: finiteCount(s.bestWinStreak), standWins: finiteCount(s.standWins), bestWave: finiteCount(s.bestWave) }
 }
 function readProgress(): StoredProgress {
   try {
@@ -85,6 +87,8 @@ const ACHIEVEMENTS: Achievement[] = [
   { id: 'arts_50', title: 'Elemental Force', description: 'Use your special ability 50 times.', unlocked: (s) => s.total.artsUsed >= 50 },
   { id: 'cores_10', title: 'Corebreaker', description: 'Destroy 10 rival cores.', unlocked: (s) => s.total.coresDestroyed >= 10 },
   { id: 'cores_50', title: 'Shatterpoint', description: 'Destroy 50 rival cores.', unlocked: (s) => s.total.coresDestroyed >= 50 },
+  { id: 'stand_held', title: 'The Heartstone Stands', description: 'Hold all ten waves in Last Stand.', unlocked: (s) => s.total.standWins >= 1 },
+  { id: 'stand_endless_15', title: 'Unbroken', description: 'Hold 15 waves in Last Stand Endless.', unlocked: (s) => s.total.bestWave >= 15 },
   { id: 'matches_25', title: 'Veteran', description: 'Play 25 matches.', unlocked: (s) => s.total.matches >= 25 },
 ]
 let toastQueue: Achievement[] = []
@@ -176,6 +180,10 @@ function updateStats(s: ElementStats, e: ProgressEvent): void {
     case 'summon': s.summons += 1; break
     case 'art_used': s.artsUsed += 1; break
     case 'core_destroyed': s.coresDestroyed += 1; break
+    case 'stand_end':
+      if (e.won === true) s.standWins += 1
+      s.bestWave = Math.max(s.bestWave, finiteCount(e.waves))
+      break
     case 'match_end': {
       if (e.won === true) {
         s.wins += 1

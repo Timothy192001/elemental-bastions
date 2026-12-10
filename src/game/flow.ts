@@ -46,6 +46,10 @@ export interface MatchRecord {
   /** Last Stand (9.2): waves held and downed teammates the player brought back. */
   waves?: number
   revives?: number
+  /** Last Stand Endless (9.7): no tenth wave to reach; the score is the waves held. */
+  endless?: boolean
+  /** A line about a new personal best (account.ts `standBest`), or empty. */
+  best?: string
 }
 
 export interface StatRow {
@@ -80,14 +84,17 @@ export function endScreen(r: MatchRecord, winLine: string): EndScreen {
   ]
   if (r.mode === 'stand') {
     const held = whole(r.waves ?? 0)
+    const best = r.best ? ` ${r.best}` : ''
     return {
-      kicker: r.win ? 'Every wave held' : 'The Heartstone breaks',
-      title: r.win ? r.bastion : `${held} wave${held === '1' ? '' : 's'} held`,
+      kicker: r.win ? 'Every wave held' : r.endless ? 'Endless' : 'The Heartstone breaks',
+      title: r.win ? 'The Heartstone stands' : `${held} wave${held === '1' ? '' : 's'} held`,
       body: r.win
-        ? `Ten waves broke on the walls of ${r.bastion}. The Heartstone still glows.`
-        : `${r.bastion} held through ${held} of ten waves before the line gave way.`,
+        ? `Ten waves broke against the heroes. The Heartstone still glows.${best}`
+        : r.endless
+          ? `The line held through ${held} wave${held === '1' ? '' : 's'} before the Heartstone fell.${best}`
+          : `The line held through ${held} of ten waves before it gave way.${best}`,
       rows: [
-        { label: 'Waves held', value: `${held} / 10` },
+        { label: 'Waves held', value: r.endless ? held : `${held} / 10` },
         ...common,
         { label: 'Teammates revived', value: whole(r.revives ?? 0) },
         ...tail,

@@ -32,6 +32,8 @@ export const STAND = {
   heroBots: 4,
   /** Account experience: per wave held, per kill (up to killCap kills), and for holding all ten. */
   xp: { wave: 30, kill: 2, killCap: 100, win: 150 },
+  /** Endless (9.7): past the tenth wave each wave is this much bigger than the one before (the alive cap still holds). */
+  endlessGrow: 1.08,
 }
 
 export type StandPhase = 'break' | 'wave' | 'won' | 'lost'
@@ -50,10 +52,24 @@ export interface StandState {
   turn: number
   /** Waves fully cleared. */
   cleared: number
+  /** Endless (9.7): the waves never run out; the match ends only when the line breaks. */
+  endless: boolean
 }
 
-export function newStand(camps: number): StandState {
-  return { wave: 0, phase: 'break', breakLeft: STAND.firstBreak, toSpawn: 0, campCd: new Array(camps).fill(0), turn: 0, cleared: 0 }
+export function newStand(camps: number, endless = false): StandState {
+  return { wave: 0, phase: 'break', breakLeft: STAND.firstBreak, toSpawn: 0, campCd: new Array(camps).fill(0), turn: 0, cleared: 0, endless }
+}
+
+/** Waves to hold for a win: ten, or none in Endless. */
+export function wavesToWin(s: StandState): number {
+  return s.endless ? Infinity : STAND.waves.length
+}
+
+/** Enemies in an Endless wave: the ten waves as usual, then each one `endlessGrow` times the last. */
+export function endlessSize(wave: number, difficulty: Difficulty = 'samurai'): number {
+  const last = STAND.waves.length
+  if (wave <= last) return waveSize(wave, difficulty)
+  return Math.round(waveSize(last, difficulty) * Math.pow(STAND.endlessGrow, Math.floor(wave) - last))
 }
 
 /** Enemies in wave `wave` (1-based) at an enemy skill. */
@@ -80,14 +96,14 @@ export interface StandTick {
  */
 export function stepStand(s: StandState, dt: number, enemiesAlive: number, difficulty: Difficulty = 'samurai'): StandTick {
   const out: StandTick = { started: 0, cleared: 0 }
-  if (s.cleared >= STAND.waves.length) return out
+  if (s.cleared >= wavesToWin(s)) return out
   if (s.phase === 'break') {
     s.breakLeft -= dt
     if (s.breakLeft <= 0) {
       s.wave += 1
       s.phase = 'wave'
       s.breakLeft = 0
-      s.toSpawn = waveSize(s.wave, difficulty)
+      s.toSpawn = s.endless ? endlessSize(s.wave, difficulty) : waveSize(s.wave, difficulty)
       s.campCd.fill(0)
       out.started = s.wave
     }
@@ -96,7 +112,7 @@ export function stepStand(s: StandState, dt: number, enemiesAlive: number, diffi
   if (s.toSpawn <= 0 && enemiesAlive <= 0) {
     s.cleared = s.wave
     out.cleared = s.wave
-    if (s.cleared < STAND.waves.length) {
+    if (s.cleared < wavesToWin(s)) {
       s.phase = 'break'
       s.breakLeft = STAND.break
     }
@@ -130,7 +146,7 @@ export function spawnPlan(s: StandState, dt: number, alive: number, cap: number,
 /** Is the match on, won or lost? */
 export function standStatus(s: StandState, heartstoneAlive: boolean, heroesStanding: number): StandPhase {
   if (!heartstoneAlive || heroesStanding <= 0) return 'lost'
-  if (s.cleared >= STAND.waves.length) return 'won'
+  if (s.cleared >= wavesToWin(s)) return 'won'
   return s.phase
 }
 
@@ -150,11 +166,12 @@ export function bledOut(downFor: number): boolean {
 
 /** The objective line: "Next wave in 12", "Wave 7 · 43 left", "Every wave held". */
 export function standLine(s: StandState, enemiesAlive: number): string {
-  if (s.cleared >= STAND.waves.length) return 'Every wave held. The Heartstone stands.'
+  if (s.cleared >= wavesToWin(s)) return 'Every wave held. The Heartstone stands.'
   if (s.phase === 'break') {
     const t = Math.max(0, Math.ceil(s.breakLeft))
     return s.wave === 0 ? `Hold the Heartstone. First wave in ${t}` : `Wave ${s.wave} held. Next wave in ${t}`
   }
+  if (s.endless) return `Wave ${s.wave} · Endless · ${enemiesAlive + s.toSpawn} left`
   return `Wave ${s.wave} of ${STAND.waves.length} · ${enemiesAlive + s.toSpawn} left`
 }
 

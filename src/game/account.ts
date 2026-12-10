@@ -7,6 +7,7 @@
 
 import type { ElementId } from './elements.ts'
 import { standXp } from './stand.ts'
+import type { HeroId } from './heroes.ts'
 
 export const ACCOUNT_VERSION = 1
 
@@ -24,7 +25,16 @@ export interface Account {
   matches: number
   wins: number
   kills: number
+  /** Last Stand records (9.7): the most waves held and the most foes defeated in one match, per hero. */
+  stand: Partial<Record<HeroId, StandBest>>
 }
+
+export interface StandBest {
+  wave: number
+  kills: number
+}
+
+const HERO_IDS: readonly HeroId[] = ['fire', 'water', 'earth', 'air', 'harmonist']
 
 export const ACCOUNT = {
   name: { min: 3, max: 16 },
@@ -67,6 +77,7 @@ export function newAccount(rand: () => number, crest: ElementId = 'fire', now = 
     matches: 0,
     wins: 0,
     kills: 0,
+    stand: {},
   }
 }
 
@@ -103,7 +114,21 @@ export function normalizeAccount(value: unknown): Account | null {
     matches,
     wins: Math.min(matches, count(v.wins)),
     kills: count(v.kills),
+    stand: normalizeStand(v.stand),
   }
+}
+
+function normalizeStand(value: unknown): Partial<Record<HeroId, StandBest>> {
+  const out: Partial<Record<HeroId, StandBest>> = {}
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return out
+  const v = value as Record<string, unknown>
+  for (const h of HERO_IDS) {
+    const b = v[h]
+    if (typeof b !== 'object' || b === null) continue
+    const r = b as Record<string, unknown>
+    out[h] = { wave: count(r.wave), kills: count(r.kills) }
+  }
+  return out
 }
 
 /** Total experience needed to reach a level (level 1 needs 0). */
@@ -132,6 +157,16 @@ export interface MatchResult {
   posts: number
   /** Last Stand (9.2): waves held; its experience comes from stand.ts `standXp`. */
   waves?: number
+  /** Last Stand (9.7): the hero played, for the records. */
+  hero?: HeroId
+}
+
+/** Which Last Stand records a match beat (none before the hero has a record: the first match only sets them). */
+export interface StandRecord {
+  wave: boolean
+  kills: boolean
+  /** The hero's record before the match (null if this was the first). */
+  before: StandBest | null
 }
 
 /** Experience for one finished match. Playing always earns something; time counts only up to a cap. */
@@ -149,7 +184,7 @@ export function xpForMatch(r: MatchResult): number {
 }
 
 /** The account after a match, and what changed (for the end screen). */
-export function afterMatch(a: Account, r: MatchResult): { account: Account; gained: number; levelUp: boolean } {
+export function afterMatch(a: Account, r: MatchResult): { account: Account; gained: number; levelUp: boolean; record: StandRecord | null } {
   const gained = xpForMatch(r)
   const before = levelFor(a.xp).level
   const account: Account = {
@@ -158,8 +193,24 @@ export function afterMatch(a: Account, r: MatchResult): { account: Account; gain
     matches: a.matches + 1,
     wins: a.wins + (r.won ? 1 : 0),
     kills: a.kills + count(r.kills),
+    stand: { ...a.stand },
   }
-  return { account, gained, levelUp: levelFor(account.xp).level > before }
+  let record: StandRecord | null = null
+  if (r.waves !== undefined && r.hero && HERO_IDS.includes(r.hero)) {
+    const old = a.stand[r.hero] ?? null
+    const wave = count(r.waves)
+    const kills = count(r.kills)
+    account.stand[r.hero] = { wave: Math.max(wave, old?.wave ?? 0), kills: Math.max(kills, old?.kills ?? 0) }
+    record = { wave: !!old && wave > old.wave, kills: !!old && kills > old.kills, before: old }
+  }
+  return { account, gained, levelUp: levelFor(account.xp).level > before, record }
+}
+
+/** The end screen's line for a new Last Stand record, or ''. `name` is the hero's name. */
+export function standBestLine(record: StandRecord | null, name: string, waves: number, kills: number): string {
+  if (!record || (!record.wave && !record.kills)) return ''
+  if (record.wave && record.kills) return `New bests for ${name}: wave ${waves} and ${kills} foes.`
+  return record.wave ? `New best for ${name}: wave ${waves}.` : `New best for ${name}: ${kills} foes in one match.`
 }
 
 // ---- transfer code: the whole account as one line of text, with a check so typos are caught ----
