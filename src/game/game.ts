@@ -26,7 +26,9 @@ import { AIR, bladeFx as airBladeFx, hitLift, pressesAlong, streakStrength } fro
 import { AirVisuals, airShotLook } from './air-visuals.ts'
 import { HurtOverlay } from './hurt-overlay.ts'
 import { arcAngle, hitWeight, hurtTier, staggerTime, staggers } from './hurt.ts'
-import { BOT_TECH, TECH, botTechWait, botTechnique, nextMoveSlot, prevMoveSlot, techFor, type MoveSlot, type TechId } from './techniques.ts'
+import { BOT_TECH, TECH, botTechWait, botTechnique, techFor, type TechId } from './techniques.ts'
+import { KIT, KIT_BUTTON, affordLevel, canPound, chargeCost, chargeLevel, kitCost, nextKit, wallLeft, type KitButton, type KitSlot } from './kit.ts'
+import { KitRunner, type KitHost } from './kit-run.ts'
 import { TechniqueRunner, type TechUnit } from './techniques-run.ts'
 import { REACT, downTilt, downTime, finishBlend, flinch, finishScale, hitSide, knocksDown, type HitSide } from './react.ts'
 import {
@@ -75,6 +77,7 @@ import { addHelpButton, showTutorial } from './tutorial.ts'
 import {
   disposeFigure,
   makeCrowd,
+  crowdFigureLive,
   makeFigure,
   poseFigure,
   preloadFigures,
@@ -507,7 +510,15 @@ export class Game {
   private air!: AirVisuals
   // signature moves (MASTER_PLAN 7.1): which move the Art button uses, the energy bar, and what is running
   private sig!: SignatureVisuals
-  private slot: MoveSlot = 'art'
+  // the two element buttons (8.9, kit.ts): the attack button's move and the skill button's move
+  private slot: KitSlot = 'shot'
+  private slotB: KitSlot = 'wall'
+  private kit!: KitRunner
+  private kitBusy = 0
+  // an Element Shot being charged: which button holds it and for how long
+  private shotHold: { button: KitButton; t: number } | null = null
+  // the ground pound: diving after a double jump and Punch
+  private pounding = false
   // the Harmonist (MASTER_PLAN 9.5): on when the setup's Bending is 'harmonist'; the move in the Swap
   // cycle (`HARMONY_MOVES`), seconds since the element last changed, and whether a move went since
   private harmonist = false
@@ -743,6 +754,9 @@ export class Game {
     art: false,
     swap: false,
     swapBack: false,
+    skill: false,
+    skillSwap: false,
+    skillSwapBack: false,
     jump: false,
     dodge: false,
     dodgeSide: 0,
@@ -960,6 +974,9 @@ export class Game {
     this.fists = new FistVisuals(this.scene, this.water)
     this.air = new AirVisuals(this.scene, this.smokeFx, (x, z, k) => this.world.waveGrass(x, z, k))
     this.tech = new TechniqueRunner(this.scene, this.techHost(), {
+      fx: this.fx, smoke: this.smokeFx, fire: this.fire, water: this.water, earth: this.earth, air: this.air, audio: this.audio,
+    })
+    this.kit = new KitRunner(this.scene, this.kitHost(), {
       fx: this.fx, smoke: this.smokeFx, fire: this.fire, water: this.water, earth: this.earth, air: this.air, audio: this.audio,
     })
     this.slash = new THREE.Mesh(
@@ -1409,6 +1426,10 @@ export class Game {
     this.air.clear()
     this.sig.clear()
     this.tech.clear()
+    this.kit.clear()
+    this.kitBusy = 0
+    this.shotHold = null
+    this.pounding = false
     this.techBusy = 0
     this.botTechs = 0
     this.fissures = []
@@ -1466,7 +1487,8 @@ export class Game {
     this.pendingArt = null
     this.artSeen = false
     this.finishT = -1
-    this.slot = 'art'
+    this.slot = 'shot'
+    this.slotB = 'wall'
     this.energy = SIGNATURE.energy.max
     this.energyIdle = 99
     this.lastBlow.t = -99
@@ -1483,18 +1505,14 @@ export class Game {
     this.camYaw = lay.yaw
     this.camPitch = 0.4
     this.camDist = 6.7
-    el('btn-art').textContent = ART[id].button
-    el('btn-art').classList.remove('sig')
-    el('artname').textContent = ART[id].name
+    el('btn-art').classList.add('sig')
     this.harmonist = normalizeBender(this.setup.bender) === 'harmonist'
     this.harmonyI = 0
     this.harmonySince = 99
     this.harmonyUsed = true
-    if (this.harmonist) {
-      this.useHarmony(player, 0)
-      el('btn-art').textContent = this.slotButton()
-      el('btn-art').classList.add('sig')
-    }
+    if (this.harmonist) this.useHarmony(player, 0)
+    el('btn-art').textContent = this.slotButton(this.slot)
+    el('btn-art2').textContent = this.slotButton(this.slotB)
     this.playerHero = playerHero(id, this.harmonist)
     this.ringT = 0
     if (this.stand) this.seedHeroes(id)
@@ -1514,10 +1532,10 @@ export class Game {
     const touch = this.coarse()
     this.hint(
       this.input.padConnected
-        ? 'Left stick runs, right stick looks. X punches, A jumps, B dodges, RB dashes, LT blocks, Y is your element, LB swaps.'
+        ? 'Left stick runs, right stick looks. X punches, A jumps, B dodges, RB dashes, LT blocks, Y attacks (LB swaps), D-pad up is your skill (down swaps).'
         : touch
-        ? 'Stick to run. Drag the right side to look. Punch, Dash (pull the stick back to dash backward) and your element.'
-        : 'WASD runs. Mouse looks. Click punches. Q dashes (hold S to dash backward). E or right-click is your element.',
+        ? 'Stick to run. Drag the right side to look. Punch, Jump, an attack button and a skill button (swipe them to change move).'
+        : 'WASD runs. Mouse looks. Click punches. Q dashes (hold S to dash backward). E attacks (R swaps), F is your skill (T swaps). Double jump then punch to ground pound.',
     )
     this.hintT = 10
     this.audio.unlock()
@@ -1896,6 +1914,7 @@ export class Game {
       void this.crowd.prepare(faction).then((ok) => {
         if (ok || !fig.root.parent) return
         fig.crowd = false
+        crowdFigureLive(fig, true)
         void tryWearGlb(fig, faction)
       })
     }
@@ -1911,11 +1930,10 @@ export class Game {
     if (this.phase === 'play') {
       if (this.edge.swap) this.swapSlot()
       if (this.edge.swapBack) this.swapSlot(true)
-      if (this.edge.art) {
-        if (this.slot === 'sig') this.startSignature()
-        else if (this.slot === 'art') this.castArt()
-        else this.startTechnique()
-      }
+      if (this.edge.skillSwap) this.swapSkill()
+      if (this.edge.skillSwapBack) this.swapSkill(true)
+      if (this.edge.art) this.useSlot(this.slot, 'attack')
+      if (this.edge.skill) this.useSlot(this.slotB, 'skill')
       this.matchTime += dt
       this.stats.time += dt
       this.artCd = Math.max(0, this.artCd - dt)
@@ -2274,7 +2292,7 @@ export class Game {
       this.applyHazard(f, dt)
       if (!f.alive) continue
 
-      let speed = f.speed
+      let speed = f.speed * (f.role === 'player' ? this.kit.speedK(f.id) : 1)
       if (f.slowT > 0) speed *= 0.58
       if (f.role === 'player') {
         if (comboActive(f.combo)) speed *= COMBOS[f.bendEl][f.combo.step].move
@@ -2351,6 +2369,13 @@ export class Game {
         // a bend, and letting go throws it (direction held picks the move).
         if (!canAttack) cancelCharge(f.strike)
         stepStrikeButton(f.strike, this.input.attack && canAttack, f.bendCd <= 0, dt)
+        // the ground pound (8.9): double jump, then Punch
+        if (f.strike.tapped && !this.pounding && !stunned && !f.mv.flying && canPound(f.mv.grounded, f.mv.airJumpsUsed > 0, f.mv.y)) this.startPound(f)
+        if (this.pounding) {
+          cancelCharge(f.strike)
+          f.strike.tapped = false
+          this.tapBuf = 0
+        }
         if (f.strike.tapped) this.tapBuf = 0.3
         this.tapBuf = Math.max(0, this.tapBuf - dt)
         this.stepPlayerCombo(f, this.tapBuf > 0 && !f.strike.charging, dt)
@@ -2383,7 +2408,9 @@ export class Game {
         if (f.grd.holding) speed *= GUARD.blockMoveSlow
         // through a city's gate, never into its wall (MASTER_PLAN 8.2)
         const way = routeTo(f.x, f.z, dest.x, dest.z, this.citySpots)
-        const vel = desiredVelocity(f.x, f.z, way.x, way.z, speed, f.radius, this.nearCircles(f.x, f.z))
+        // one collider lookup for steering and sliding: the bot does not move in between (shared list, nothing else reads it here)
+        const nearWalls = this.nearCircles(f.x, f.z)
+        const vel = desiredVelocity(f.x, f.z, way.x, way.z, speed, f.radius, nearWalls)
         // Bots move with the same movement rules as the player (move.ts): acceleration, rolls, jumps, flight.
         const it = this.botIntent
         it.wantX = vel.vx
@@ -2406,7 +2433,7 @@ export class Game {
           vx += -vel.vz * side * 0.85
           vz += vel.vx * side * 0.85
         }
-        const slid = slideVelocity(f.x, f.z, vx + f.kx, vz + f.kz, f.radius, this.nearCircles(f.x, f.z))
+        const slid = slideVelocity(f.x, f.z, vx + f.kx, vz + f.kz, f.radius, nearWalls)
         f.x += slid.vx * dt
         f.z += slid.vz * dt
         const aim = point ?? dest
@@ -2475,8 +2502,22 @@ export class Game {
   // Jump, double jump, dodge for the player (rules in move.ts), plus their sounds and shake.
   private stepPlayerMove(f: Fighter, dt: number): void {
     const mv = f.mv
+    if (this.pounding) {
+      // straight down, fast; no steering and no roll on landing
+      this.moveIntent.wantX = 0
+      this.moveIntent.wantZ = 0
+      mv.vx = 0
+      mv.vz = 0
+      mv.vy = Math.min(mv.vy, -KIT.pound.dive)
+    }
     stepMove(mv, this.moveIntent, dt)
     this.classDodge(f)
+    if (this.pounding && (mv.landed || mv.grounded)) {
+      this.pounding = false
+      this.kit.pound(f, f.bendEl, f.x, f.z)
+      this.feel.addTrauma(0.5)
+      this.audio.duck(0.9)
+    }
     if (mv.landed && f.slam) {
       // Air slam lands: the hit comes down with you.
       this.areaBend(f, f.x, f.z, f.slam)
@@ -2596,6 +2637,9 @@ export class Game {
     this.edge.art = this.input.abilityEdge
     this.edge.swap = this.input.swapEdge
     this.edge.swapBack = this.input.swapBackEdge
+    this.edge.skill = this.input.skillEdge
+    this.edge.skillSwap = this.input.skillSwapEdge
+    this.edge.skillSwapBack = this.input.skillSwapBackEdge
     this.edge.jump = this.input.jumpEdge
     this.edge.dodge = this.input.dodgeEdge
     this.edge.dodgeSide = this.input.dodgeSide
@@ -3792,7 +3836,7 @@ export class Game {
   }
 
   private bendHurt(owner: Fighter, victim: Fighter, m: BendMove, from: { x: number; z: number }): void {
-    const strike = strikeFor(owner.faction, owner.damage * m.damage, false)
+    const strike = strikeFor(owner.bendEl, owner.damage * m.damage, false)
     strike.knock = m.knock
     strike.burn = m.burn > 0 ? strike.burn * m.burn : 0
     strike.slow = m.slow > 0 ? Math.max(strike.slow, 2.3) * m.slow : 0
@@ -4194,6 +4238,7 @@ export class Game {
     restartCaptain(cap)
     cap.material.emissiveIntensity = 0
     f.figure.twist.add(cap.root)
+    crowdFigureLive(f.figure, true)
     f.figure.anim = cap
     f.figure.bodyMat = cap.material
     this.capFresh.add(f)
@@ -4206,6 +4251,7 @@ export class Game {
     const cap = fig.anim
     if (!cap || !fig.crowd) return
     cap.root.removeFromParent()
+    crowdFigureLive(fig, false)
     fig.anim = null
     fig.bodyMat = fig.owned[0] as THREE.MeshStandardMaterial
     const free = this.capFree.get(cap.id) ?? []
@@ -4357,7 +4403,7 @@ export class Game {
     s.landImpact = mv.landImpact
     s.dodged = mv.dodged
     // the flamethrower holds the low power stance while it burns (MASTER_PLAN 7.1)
-    s.charging = f.strike.charging || (hero && this.flameOn)
+    s.charging = f.strike.charging || (hero && (this.flameOn || (this.shotHold !== null && this.shotHold.t > KIT.charge.tap)))
     s.cast = f.cast
     s.castLead = f.castLead
     s.flying = mv.flying ? FLIGHT[f.faction].kind : ''
@@ -4560,7 +4606,7 @@ export class Game {
     mind.slot = null
     mind.goal = null
     this.refreshAttackers(now)
-    const seen = assess(f, this.fighters, {
+    const seen = assess(f, this.fightersNear(f.x, f.z, BRAIN.leashRange + 3), {
       currentId: mind.target && mind.target.alive ? mind.target.id : -1,
       attackers: this.attackers,
       seed: Math.floor(now),
@@ -4873,6 +4919,24 @@ export class Game {
     }
     const s = this.structures.find((st) => st.id === focus.id && st.alive)
     return s ? { x: s.x, z: s.z } : null
+  }
+
+  /**
+   * Living fighters that may be within `range` of (x, z), from the fighter grid (speed pass): a bot picking
+   * its target only scores fighters within BRAIN.leashRange, and the retreat check only asks whether a foe
+   * is within BRAIN.retreatThreat, so the rest of a 400-fighter field need not be scored. A shared list,
+   * valid until the next call; all fighters when the grid is empty or the range is large.
+   */
+  private nearFighters: Fighter[] = []
+  private fightersNear(x: number, z: number, range: number): readonly Fighter[] {
+    if (range > 60 || this.fgrid.size === 0) return this.fighters
+    const out = this.nearFighters
+    out.length = 0
+    for (const k of cellsAround(x, z, range, CROWD_ARMY.cell, this.fcells)) {
+      const list = this.fgrid.get(k)
+      if (list) for (const o of list) out.push(o)
+    }
+    return out
   }
 
   private nearestFighterNear(faction: ElementId, x: number, z: number, range: number): Fighter | null {
@@ -5296,13 +5360,22 @@ export class Game {
       this.onParry(victim, attacker, from === null)
       return
     }
+    // a Bending Wall (8.9) stops most of a blow from the side it covers
+    if (src && victim.role === 'player') {
+      const w = this.kit.wallOf(victim, src.x, src.z)
+      if (w) {
+        strike = { ...strike, damage: strike.damage * wallLeft(w), knock: strike.knock * 0.15, burn: 0, burnDps: 0, slow: 0 }
+        this.kit.wallStruck(victim, w, src.x, src.z)
+        if (strike.damage <= 0) return
+      }
+    }
     const blocked = guard === 'blocked'
     // classes (MASTER_PLAN 5.4): an officer's aura on the attacker, heavy blows and heavy armour (not tower shots)
     const own = attacker && from === null
     // the Harmonist (9.5) hits a little softer with everything
     const classDmg = (own ? attacker.auraK : 1) * (attacker?.role === 'player' ? damageScale(this.harmonist) : attacker?.hero === 'harmonist' ? damageScale(true) : 1)
     const classKnock = (own ? CLASSES[attacker.cls].knockDealt : 1) * CLASSES[victim.cls].knockTaken
-    const damage = (blocked ? strike.damage * GUARD.blockDamage : strike.damage) * classDmg
+    const damage = (blocked ? strike.damage * GUARD.blockDamage : strike.damage) * classDmg * this.kit.takenK(victim.id)
     const knock = (blocked ? strike.knock * GUARD.blockKnock : strike.knock) * classKnock
     victim.hp -= damage
     this.lastDamage = damage
@@ -5696,7 +5769,26 @@ export class Game {
     }
   }
 
+  // what the collider list was last built from (MASTER_PLAN speed pass): rebuilding ~1000 circles and their
+  // grid every tick cost ~4% of the game logic, and they only change when a structure falls, a gate opens or
+  // shuts, or the map changes
+  private circlesFrom: readonly Circle[] | null = null
+  private circlesKey = NaN
+
+  private circlesSignature(): number {
+    let h = this.world.colliders.length * 7 + this.structures.length
+    for (const s of this.structures) {
+      const shut = s.kind === 'gate' && s.open < 0.6 ? 2 : 0
+      h = (h * 31 + (s.alive ? 1 : 0) + shut + s.x * 0.37 + s.z * 0.73 + s.radius * 3.1) % 1e9
+    }
+    return h
+  }
+
   private fillCircles(): Circle[] {
+    const key = this.circlesSignature()
+    if (this.circlesFrom === this.world.colliders && key === this.circlesKey) return this.circles
+    this.circlesFrom = this.world.colliders
+    this.circlesKey = key
     this.circles.length = 0
     for (const c of this.world.colliders) this.circles.push(c)
     for (const s of this.structures) {
@@ -5970,25 +6062,163 @@ export class Game {
   private swapSlot(back = false): void {
     const p = this.player()
     if (this.harmonist && p) this.useHarmony(p, nextHarmony(this.harmonyI, back))
-    else this.slot = back ? prevMoveSlot(this.slot) : nextMoveSlot(this.slot)
+    else this.slot = nextKit('attack', this.slot, back)
     this.flameOn = false
-    const btn = el('btn-art')
-    btn.textContent = this.slotButton()
-    btn.classList.toggle('sig', this.slot !== 'art')
+    this.shotHold = null
+    el('btn-art').textContent = this.slotButton(this.slot)
   }
 
-  private slotButton(): string {
+  /** The skill button's own Swap (8.9): Bending Wall → control → utility → Art. */
+  private swapSkill(back = false): void {
+    this.slotB = nextKit('skill', this.slotB, back)
+    if (this.shotHold?.button === 'skill') this.shotHold = null
+    el('btn-art2').textContent = this.slotButton(this.slotB)
+  }
+
+  private slotButton(slot: KitSlot): string {
     const e = this.player()?.bendEl ?? this.element
-    const t = techFor(e, this.slot)
+    const t = techFor(e, slot)
     if (t) return TECH.button[t]
-    return this.slot === 'sig' ? SIGNATURE.button[e] : ART[this.element].button
+    if (slot === 'sig') return SIGNATURE.button[e]
+    if (slot === 'art') return ART[this.element].button
+    if (slot === 'tech1' || slot === 'tech2') return ''
+    return KIT_BUTTON[slot][e]
   }
 
-  private slotName(): string {
-    const e = this.player()?.bendEl ?? this.element
-    const t = techFor(e, this.slot)
-    if (t) return TECH.name[t]
-    return this.slot === 'sig' ? SIGNATURE.name[e] : ART[this.element].name
+  /** A button's move goes off (8.9): the older moves as before, the kit's through `kit`. */
+  private useSlot(slot: KitSlot, button: KitButton): void {
+    if (slot === 'sig') this.startSignature()
+    else if (slot === 'art') this.castArt()
+    else if (slot === 'tech1' || slot === 'tech2') this.startTechnique(slot)
+    else if (slot === 'shot') this.startShot(button)
+    else this.startKit(slot)
+  }
+
+  private kitReady(p: Fighter | undefined): p is Fighter {
+    return !!p && p.alive && this.phase === 'play' && !this.pendingArt && p.stunT <= 0 && p.downT < 0 && !this.pounding
+  }
+
+  /** Element Shot: starts charging; it flies when the button is let go (`stepShot`). */
+  private startShot(button: KitButton): void {
+    const p = this.player()
+    if (!this.kitReady(p) || this.shotHold) return
+    if (this.kitBusy > 0 || this.energy < this.moveEnergy(KIT.charge.minCost)) {
+      this.audio.deny()
+      return
+    }
+    this.shotHold = { button, t: 0 }
+  }
+
+  private stepShot(p: Fighter | undefined, dt: number): void {
+    const h = this.shotHold
+    if (!h) return
+    if (!this.kitReady(p)) {
+      this.shotHold = null
+      return
+    }
+    h.t += dt
+    p.yaw = this.camYaw
+    p.castFaceT = Math.max(p.castFaceT, 0.2)
+    const held = h.button === 'attack' ? this.input.ability : this.input.skill
+    if (held && h.t < KIT.charge.max) return
+    this.shotHold = null
+    // as strong as held for, and as the Energy left can pay for
+    const per = this.moveEnergy(1)
+    const level = affordLevel(chargeLevel(h.t), this.energy / per)
+    this.spendMove(chargeCost(level))
+    this.kitBusy = 0.3
+    p.cast = KATA[p.bendEl].forward
+    p.castLead = 0.05
+    p.castFaceT = 0.45
+    this.kit.jab(p, p.bendEl, this.camYaw, 0.2 + 0.8 * level)
+    if (level > 0.6) this.feel.addTrauma(0.15 + 0.2 * level)
+    recordEvent({ type: 'art_used', element: this.element })
+  }
+
+  /** The kit's moves (8.9): the jab, the Bending Wall, the control and utility moves. */
+  private startKit(slot: 'jab' | 'wall' | 'control' | 'utility'): void {
+    const p = this.player()
+    if (!this.kitReady(p)) return
+    const el = p.bendEl
+    const cost = kitCost(slot, el)
+    if (this.kitBusy > 0 || this.energy < this.moveEnergy(cost)) {
+      this.audio.deny()
+      return
+    }
+    const yaw = this.camYaw
+    p.yaw = yaw
+    p.castFaceT = 0.45
+    p.castLead = 0.05
+    if (slot === 'jab') {
+      this.kit.jab(p, el, yaw, 0)
+      p.cast = KATA[el].neutral
+    } else if (slot === 'wall') {
+      this.kit.wall(p, el, yaw)
+      p.cast = TECH.clip.geyser
+    } else if (slot === 'control') {
+      if (!this.kit.control(p, el, yaw)) {
+        // nobody in front to freeze: no Energy spent
+        this.audio.deny()
+        return
+      }
+      p.cast = el === 'fire' ? TECH.clip.cannon : el === 'water' ? TECH.clip.daggers : el === 'earth' ? TECH.clip.quake : TECH.clip.geyser
+      p.castLead = el === 'fire' ? TECH.lead.cannon : 0.1
+      p.castFaceT = el === 'fire' ? KIT.lightning.windup + 0.2 : 0.5
+    } else {
+      this.kit.utility(p, el, yaw)
+      if (el === 'earth' || el === 'water') p.cast = TECH.clip.geyser
+    }
+    this.spendMove(cost)
+    this.kitBusy = KIT.busy[slot]
+    recordEvent({ type: 'art_used', element: this.element })
+  }
+
+  /** The kit's host: hits, heals and pushes reach the game's fighters. */
+  private kitHost(): KitHost {
+    return {
+      units: () => this.fighters,
+      foe: (a, b) => this.foe(a, b),
+      hit: (victim, caster, damage, o) => {
+        const v = victim as Fighter
+        const c = caster as Fighter
+        const strike = resist(v.faction, strikeFor(c.bendEl, damage, false))
+        strike.knock = o.knock ?? 0
+        strike.burn = o.burn ? Math.max(strike.burn, 1) * o.burn : 0
+        strike.slow = o.slow && v.faction !== 'water' ? Math.max(strike.slow, 2.3) * o.slow : 0
+        this.hurtFighter(v, c, strike, o.from ?? null, !!o.unblockable)
+        if (!v.alive) return
+        if (o.stun) v.stunT = Math.max(v.stunT, o.stun)
+        if (o.launch) launchUp(v.mv, o.launch)
+      },
+      heal: (c, n) => {
+        const f = c as Fighter
+        f.hp = Math.min(f.maxHp, f.hp + n)
+      },
+      push: (c, vx, vz) => {
+        const f = c as Fighter
+        f.kx += vx
+        f.kz += vz
+      },
+      shake: (x, z, k) => this.earthShake(x, z, k),
+      far: (x, z) => this.airFar(x, z),
+      pressGrass: (x, z, k) => this.world.pressGrass(x, z, k),
+      spike: (x, z, size) => this.sig.spike(x, z, size),
+    }
+  }
+
+  /** Double jump, then Punch: dive to the ground (8.9). The burst comes when you land (`stepPlayerMove`). */
+  private startPound(f: Fighter): void {
+    this.pounding = true
+    this.shotHold = null
+    f.combo = makeCombo()
+    f.mv.vx = 0
+    f.mv.vz = 0
+    f.mv.vy = Math.min(f.mv.vy, -KIT.pound.dive)
+    f.yaw = this.camYaw
+    f.cast = TECH.clip.quake
+    f.castLead = TECH.lead.quake
+    f.castFaceT = 0.7
+    this.audio.elementCues(ELEMENT_SFX[f.bendEl].air.cast, 0.8)
   }
 
   /** The Harmonist takes move `i` of the Swap cycle: its element becomes the one the captain bends with. */
@@ -6049,10 +6279,10 @@ export class Game {
     }
   }
 
-  private startTechnique(): void {
+  private startTechnique(slot: KitSlot): void {
     const p = this.player()
     if (!p) return
-    const id: TechId | null = techFor(p.bendEl, this.slot)
+    const id: TechId | null = techFor(p.bendEl, slot)
     if (!id || !p.alive || this.phase !== 'play' || this.pendingArt || p.stunT > 0 || p.downT >= 0) return
     if (this.techBusy > 0 || this.energy < this.moveEnergy(TECH.cost[id])) {
       this.audio.deny()
@@ -6137,6 +6367,9 @@ export class Game {
     this.techBusy = Math.max(0, this.techBusy - dt)
     this.harmonySince += dt
     this.tech.update(dt)
+    this.kitBusy = Math.max(0, this.kitBusy - dt)
+    this.stepShot(p, dt)
+    this.kit.update(dt)
   }
 
   // Fire: a roaring cone of flame from both hands while the button is held.
@@ -6929,6 +7162,7 @@ export class Game {
       if (this.phase === 'menu') this.crowd.warm(this.renderer, this.scene, this.camera)
       // the element techniques' shapes (8.5): compiled now rather than on each move's first use
       if (this.phase === 'menu') await this.tech.vis.warm(this.renderer, this.scene, this.camera)
+      if (this.phase === 'menu') this.kit.warm(this.renderer, this.camera)
       this.warmed = true
     } catch {
       /* warming is only a head start */
@@ -7113,7 +7347,9 @@ export class Game {
       : `${def.trait} ${cls.name}: ${cls.passive}`
     // the Art row shows the Art and its cooldown, or the signature move and the energy bar (7.1)
     if (this.slot !== 'art') {
-      el('artname').textContent = `${this.slotName()} · Energy`
+      const art = this.slotB === 'art' ? (this.artMax <= 0 || this.artCd <= 0 ? ' (ready)' : ` (${Math.ceil(this.artCd)}s)`) : ''
+      // the two buttons' short names (the full names wrapped onto three lines on a phone)
+      el('artname').textContent = `${this.slotButton(this.slot)} · ${this.slotButton(this.slotB)}${art}`
       el<HTMLElement>('artfill').style.width = `${(this.energy / SIGNATURE.energy.max) * 100}%`
     } else {
       el('artname').textContent = ART[this.element].name
@@ -7427,7 +7663,7 @@ export class Game {
           // and the countdown (MASTER_PLAN 5.5), if it has started
           if (self.phase === 'play' && self.countT >= 0 && self.countT < FLOW.count) self.countT = FLOW.count + FLOW.goHold
         },
-        hold(opts: { forward?: number; strafe?: number; attack?: boolean; block?: boolean; jump?: boolean; dodge?: boolean; ability?: boolean; yaw?: number }) {
+        hold(opts: { forward?: number; strafe?: number; attack?: boolean; block?: boolean; jump?: boolean; dodge?: boolean; ability?: boolean; skill?: boolean; yaw?: number }) {
           self.input.script = {
             forward: opts.forward ?? 0,
             strafe: opts.strafe ?? 0,
@@ -7436,13 +7672,16 @@ export class Game {
             jump: !!opts.jump,
             dodge: !!opts.dodge,
             ability: !!opts.ability,
+            skill: !!opts.skill,
           }
           if (typeof opts.yaw === 'number') self.camYaw = opts.yaw
         },
         release() {
           self.input.script = null
         },
-        act(name: 'art' | 'jump' | 'dodge' | 'dash' | 'swap') {
+        act(name: 'art' | 'jump' | 'dodge' | 'dash' | 'swap' | 'skill' | 'swapSkill') {
+          if (name === 'skill') self.input.skillEdge = true
+          if (name === 'swapSkill') self.input.skillSwapEdge = true
           if (name === 'jump') self.input.jumpEdge = true
           if (name === 'dodge') self.input.dodgeEdge = true
           if (name === 'dash') self.input.dashEdge = true
@@ -7575,6 +7814,16 @@ export class Game {
         addMap(def: MapDef) {
           registerMap(def)
         },
+        // the move kit (8.9): both buttons' moves, the kit runner's counts, a shot charging, the pound, buffs
+        kitInfo() {
+          const p = self.player()
+          return {
+            attack: self.slot, skill: self.slotB, energy: self.energy, busy: self.kitBusy, charging: self.shotHold ? self.shotHold.t : null,
+            pounding: self.pounding, speedK: p ? self.kit.speedK(p.id) : 1, takenK: p ? self.kit.takenK(p.id) : 1,
+            buttons: [el('btn-art').textContent, el('btn-art2').textContent], ...self.kit.info(),
+            player: p ? { hp: p.hp, maxHp: p.maxHp, y: p.mv.y, grounded: p.mv.grounded, doubleJumped: p.mv.airJumpsUsed > 0, stunT: p.stunT, x: p.x, z: p.z, yaw: p.yaw } : null,
+          }
+        },
         sigInfo() {
           return {
             slot: self.slot,
@@ -7657,16 +7906,22 @@ export class Game {
         nearestFoe() {
           const p = self.player()
           const f = p ? self.nearestFighterNear(p.faction, p.x, p.z, 400) : null
-          return f ? { x: f.x, z: f.z, hp: f.hp } : null
+          return f ? { x: f.x, z: f.z, hp: f.hp, y: f.mv.y, stunT: f.stunT, id: f.id } : null
+        },
+        /** Test hook: one fighter by id (health, stun, height, place). */
+        unit(id: number) {
+          const f = self.fighters.find((o) => o.id === id)
+          return f ? { id: f.id, x: f.x, z: f.z, hp: f.hp, y: f.mv.y, stunT: f.stunT, alive: f.alive } : null
         },
         /** Test hook: move the player's nearest foe to a map point (open ground for pictures). */
-        warpFoe(x: number, z: number) {
+        warpFoe(x: number, z: number, fresh = false) {
           const p = self.player()
           const f = p ? self.nearestFighterNear(p.faction, p.x, p.z, 400) : null
           if (!f) return null
           f.x = x
           f.z = z
-          return { x, z }
+          if (fresh) f.hp = f.maxHp
+          return { x, z, id: f.id }
         },
         /** Test hook (MASTER_PLAN 8.4): the player's hurt state, the damage graphics, recent hits' weights. */
         hurtInfo() {
@@ -7989,6 +8244,29 @@ export class Game {
         drawInfo() {
           const r = self.renderer.info.render
           return { calls: r.calls, triangles: r.triangles, programs: self.renderer.info.programs?.length ?? 0, geometries: self.renderer.info.memory.geometries }
+        },
+        /** Speed work: a fingerprint of the battle (fighters, their summed positions and health) to show a change kept the game the same. */
+        battlePrint() {
+          let x = 0, z = 0, hp = 0, n = 0
+          for (const f of self.fighters) if (f.alive) { n++; x += f.x; z += f.z; hp += f.hp }
+          return { n, x: +x.toFixed(3), z: +z.toFixed(3), hp: +hp.toFixed(1), t: +self.matchTime.toFixed(2) }
+        },
+        /** Speed work: objects in the scene (all, inside hidden groups, with their matrix rebuilt each frame), by top-level child name. */
+        sceneInfo() {
+          let all = 0, hidden = 0, updated = 0
+          const tops: Record<string, number> = {}
+          const walk = (o: THREE.Object3D, off: boolean, top: string, live: boolean) => {
+            all++
+            if (off) hidden++
+            if (live) {
+              updated++
+              tops[top] = (tops[top] ?? 0) + 1
+            }
+            for (const c of o.children) walk(c, off || !c.visible, top, live && c.matrixWorldAutoUpdate)
+          }
+          for (const c of self.scene.children) walk(c, !c.visible, c.name || c.type, c.matrixWorldAutoUpdate)
+          // updated: objects three.js visits in its per-frame matrix update; tops: those, by top-level child
+          return { all, hidden, updated, tops: Object.entries(tops).sort((a, b) => b[1] - a[1]).slice(0, 15) }
         },
         /** Test hook: show every captain at one level of detail (null = by distance again). */
         forceLod(level: number | null) {

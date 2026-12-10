@@ -435,6 +435,16 @@ export function makeCrowd(fig: Figure): void {
   hideTailored(fig)
   fig.crowd = true
   fig.barGroup.visible = false
+  // nothing of the light figure is drawn any more: skip its ~17 objects in three.js's per-frame matrix update
+  // (game.ts turns it back on while the soldier wears a lent captain; see crowdFigureLive)
+  crowdFigureLive(fig, false)
+}
+
+/** Whether a crowd soldier's figure takes part in the scene's per-frame matrix update (only while it wears a lent captain). */
+export function crowdFigureLive(fig: Figure, live: boolean): void {
+  fig.root.matrixWorldAutoUpdate = live
+  // the matrices are stale from the time it joined the crowd: a lent captain's springs read them before the next render
+  if (live) fig.root.updateMatrixWorld(true)
 }
 
 export function disposeFigure(fig: Figure): void {

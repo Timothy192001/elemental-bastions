@@ -1,16 +1,74 @@
 // Offline cache. Bump VERSION when you ship a new build so phones drop old files.
-const VERSION = 'bastions-2026-12-09-ruined-plain'
+const VERSION = 'bastions-2026-12-10-kit'
+
+// The character models (~16 MB of .glb) live in their own cache that outlives VERSION: a new build used to
+// throw them away and phones downloaded all of them again, though they rarely change. Each model is checked
+// once per VERSION with a conditional request (ETag / Last-Modified): "not modified" keeps the copy, a
+// changed file is downloaded. Offline, the kept copy is used.
+const MODELS = 'bastions-models'
+const CHECKED = 'x-eb-checked'
+
+function isModel(url) {
+  return url.pathname.includes('/models/') && url.pathname.endsWith('.glb')
+}
 
 self.addEventListener('install', () => self.skipWaiting())
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches
-      .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim()),
+    (async () => {
+      const keys = await caches.keys()
+      const models = await caches.open(MODELS)
+      for (const k of keys) {
+        if (k === VERSION || k === MODELS) continue
+        // keep the models an older build cached (they are checked against the server before use)
+        const old = await caches.open(k)
+        for (const req of await old.keys()) {
+          if (!isModel(new URL(req.url)) || (await models.match(req))) continue
+          const res = await old.match(req)
+          if (res) await models.put(req, res).catch(() => {})
+        }
+        await caches.delete(k)
+      }
+      await self.clients.claim()
+    })(),
   )
 })
+
+// A copy of a model response marked as checked under this VERSION.
+async function stamped(res) {
+  const headers = new Headers(res.headers)
+  headers.set(CHECKED, VERSION)
+  return new Response(await res.blob(), { status: res.status, statusText: res.statusText, headers })
+}
+
+async function model(req) {
+  const models = await caches.open(MODELS)
+  const kept = await models.match(req)
+  if (kept && kept.headers.get(CHECKED) === VERSION) return kept
+  const headers = new Headers()
+  const tag = kept && kept.headers.get('etag')
+  const date = kept && kept.headers.get('last-modified')
+  if (tag) headers.set('If-None-Match', tag)
+  if (date) headers.set('If-Modified-Since', date)
+  try {
+    const res = await fetch(req.url, { headers, cache: 'no-store', credentials: 'same-origin' })
+    if (res.status === 304 && kept) {
+      const fresh = await stamped(kept)
+      await models.put(req, fresh.clone()).catch(() => {})
+      return fresh
+    }
+    if (res.ok) {
+      const fresh = await stamped(res)
+      await models.put(req, fresh.clone()).catch(() => {})
+      return fresh
+    }
+    return kept || res
+  } catch {
+    if (kept) return kept
+    throw new Error('offline')
+  }
+}
 
 // waitUntil keeps the worker alive until the write finishes. A bare cache.put
 // can be dropped when the page moves on, and the big captain files go with it.
@@ -23,6 +81,10 @@ self.addEventListener('fetch', (event) => {
   const req = event.request
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return
   const isPage = req.mode === 'navigate'
+  if (!isPage && isModel(new URL(req.url))) {
+    event.respondWith(model(req))
+    return
+  }
   event.respondWith(
     (async () => {
       const cache = await caches.open(VERSION)

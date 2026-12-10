@@ -139,9 +139,11 @@ export function resolveCircle(
     for (const c of circles) {
       let ox = px - c.x
       let oz = pz - c.z
-      let d = Math.hypot(ox, oz)
       const min = c.r + radius
-      if (d < min) {
+      // squared distance first: most colliders in the list are not touching, and a square root costs
+      const dd = ox * ox + oz * oz
+      if (dd < min * min) {
+        let d = Math.sqrt(dd)
         if (d < 1e-5) {
           ox = 1
           oz = 0
@@ -200,9 +202,10 @@ export function separatePairsGrid(bodies: { x: number; z: number; radius: number
 function pushApart(a: { x: number; z: number; radius: number }, b: { x: number; z: number; radius: number }): void {
   let ox = b.x - a.x
   let oz = b.z - a.z
-  let d = Math.hypot(ox, oz)
   const min = (a.radius + b.radius) * 0.92
-  if (d >= min) return
+  const dd = ox * ox + oz * oz
+  if (dd >= min * min) return
+  let d = Math.sqrt(dd)
   if (d < 1e-5) {
     ox = 1
     oz = 0
@@ -224,9 +227,10 @@ export function separatePairs(bodies: { x: number; z: number; radius: number }[]
       const b = bodies[j]
       let ox = b.x - a.x
       let oz = b.z - a.z
-      let d = Math.hypot(ox, oz)
       const min = (a.radius + b.radius) * 0.92
-      if (d < min) {
+      const dd = ox * ox + oz * oz
+      if (dd < min * min) {
+        let d = Math.sqrt(dd)
         if (d < 1e-5) {
           ox = 1
           oz = 0
@@ -258,8 +262,10 @@ export function slideVelocity(
   for (const c of circles) {
     const dx = x - c.x
     const dz = z - c.z
-    const d = Math.hypot(dx, dz) || 1
-    if (d > c.r + radius + 0.45) continue
+    const reach = c.r + radius + 0.45
+    const dd = dx * dx + dz * dz
+    if (dd > reach * reach) continue
+    const d = Math.sqrt(dd) || 1
     const nx = dx / d
     const nz = dz / d
     const into = ox * nx + oz * nz
@@ -290,9 +296,10 @@ export function desiredVelocity(
   for (const c of circles) {
     const ox = x - c.x
     const oz = z - c.z
-    const d = Math.hypot(ox, oz) || 0.0001
     const influence = c.r + radius + 2.6
-    if (d < influence) {
+    const dd = ox * ox + oz * oz
+    if (dd < influence * influence) {
+      const d = Math.sqrt(dd) || 0.0001
       const push = (influence - d) / influence
       ax += (ox / d) * push * 1.85
       az += (oz / d) * push * 1.85

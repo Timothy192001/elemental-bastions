@@ -193,4 +193,89 @@ assert(pull < 10 && pull > 1, 'camera stops before a blocker')
   assert(JSON.stringify(s1) === JSON.stringify(s2))
 }
 
+// Speed pass: the collision loops compare squared distances before taking a square root. They must move
+// fighters exactly as the old Math.hypot versions did (kept here as the reference).
+{
+  type C = { x: number; z: number; r: number }
+  const oldResolve = (x: number, z: number, radius: number, circles: C[], limit: number) => {
+    let px = x
+    let pz = z
+    for (let pass = 0; pass < 2; pass++) {
+      for (const c of circles) {
+        let ox = px - c.x
+        let oz = pz - c.z
+        let d = Math.hypot(ox, oz)
+        const min = c.r + radius
+        if (d < min) {
+          if (d < 1e-5) { ox = 1; oz = 0; d = 1 }
+          const push = min - d
+          px += (ox / d) * push
+          pz += (oz / d) * push
+        }
+      }
+    }
+    const m = limit - radius
+    return { x: Math.max(-m, Math.min(m, px)), z: Math.max(-m, Math.min(m, pz)) }
+  }
+  const oldSlide = (x: number, z: number, vx: number, vz: number, radius: number, circles: C[]) => {
+    let ox = vx
+    let oz = vz
+    for (const c of circles) {
+      const dx = x - c.x
+      const dz = z - c.z
+      const d = Math.hypot(dx, dz) || 1
+      if (d > c.r + radius + 0.45) continue
+      const nx = dx / d
+      const nz = dz / d
+      const into = ox * nx + oz * nz
+      if (into < 0) { ox -= nx * into; oz -= nz * into }
+    }
+    return { vx: ox, vz: oz }
+  }
+  const oldDesired = (x: number, z: number, tx: number, tz: number, speed: number, radius: number, circles: C[]) => {
+    let dx = tx - x
+    let dz = tz - z
+    const len = Math.hypot(dx, dz) || 1
+    dx /= len
+    dz /= len
+    let ax = dx
+    let az = dz
+    for (const c of circles) {
+      const ox = x - c.x
+      const oz = z - c.z
+      const d = Math.hypot(ox, oz) || 0.0001
+      const influence = c.r + radius + 2.6
+      if (d < influence) {
+        const push = (influence - d) / influence
+        ax += (ox / d) * push * 1.85
+        az += (oz / d) * push * 1.85
+      }
+    }
+    const mag = Math.hypot(ax, az) || 1
+    return { vx: (ax / mag) * speed, vz: (az / mag) * speed }
+  }
+  let seed = 7
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648)
+  const close = (a: number, b: number) => Math.abs(a - b) < 1e-9
+  for (let n = 0; n < 4000; n++) {
+    const circles: C[] = []
+    for (let k = 0; k < 12; k++) circles.push({ x: rnd() * 12 - 6, z: rnd() * 12 - 6, r: 0.2 + rnd() * 2 })
+    if (n % 50 === 0) circles.push({ x: 1, z: 1, r: 1 }) // a fighter standing on a collider's centre
+    const x = n % 50 === 0 ? 1 : rnd() * 10 - 5
+    const z = n % 50 === 0 ? 1 : rnd() * 10 - 5
+    const radius = 0.3 + rnd() * 0.5
+    const a = resolveCircle(x, z, radius, circles, 4)
+    const b = oldResolve(x, z, radius, circles, 4)
+    assert(close(a.x, b.x) && close(a.z, b.z), `resolveCircle differs at ${n}`)
+    const vx = rnd() * 8 - 4
+    const vz = rnd() * 8 - 4
+    const s1 = slideVelocity(x, z, vx, vz, radius, circles)
+    const s2 = oldSlide(x, z, vx, vz, radius, circles)
+    assert(close(s1.vx, s2.vx) && close(s1.vz, s2.vz), `slideVelocity differs at ${n}`)
+    const d1 = desiredVelocity(x, z, vx * 5, vz * 5, 5, radius, circles)
+    const d2 = oldDesired(x, z, vx * 5, vz * 5, 5, radius, circles)
+    assert(close(d1.vx, d2.vx) && close(d1.vz, d2.vz), `desiredVelocity differs at ${n}`)
+  }
+}
+
 console.log('sim tests passed')

@@ -19,6 +19,12 @@ export class Input {
   swapEdge = false
   /** Simple phone controls: swipe down on the element button steps back to the previous move. */
   swapBackEdge = false
+  /** The second element button (8.9, the skill: F, D-pad up, the phone's second element button): pressed, held, and its own swap (T, D-pad down, swipes). */
+  skillEdge = false
+  skill = false
+  private skillHold = false
+  skillSwapEdge = false
+  skillSwapBackEdge = false
   /** Simple phone controls: a dodge swiped on the Jump button goes to this screen side (-1 left, 1 right, 0 = by the stick). */
   dodgeSide = 0
   /** Simple phone controls (setting): Punch, the element button and Jump; the rest are swipes (touch-gesture.ts). */
@@ -58,7 +64,8 @@ export class Input {
   private navTimer = 0
   private padFocus: HTMLElement | null = null
   /** Set by the in-page test hook. Overrides the stick and keys while it is set. */
-  script: { forward: number; strafe: number; attack: boolean; block?: boolean; jump?: boolean; dodge?: boolean; ability?: boolean } | null = null
+  script: { forward: number; strafe: number; attack: boolean; block?: boolean; jump?: boolean; dodge?: boolean; ability?: boolean; skill?: boolean } | null = null
+  private padSkill = false
 
   private keys = new Set<string>()
   private stickId: number | null = null
@@ -140,6 +147,16 @@ export class Input {
       } else if (act === 'next' && down) this.swapEdge = true
       else if (act === 'prev' && down) this.swapBackEdge = true
     })
+    // the second element button (8.9): tap / hold uses the skill, swipes step through the skills, in
+    // either layout (the classic layout has no second Swap button)
+    this.bindGesture('btn-art2', (g, down) => {
+      const act = elementAct(g)
+      if (act === 'fire') {
+        if (down) this.skillEdge = true
+        this.skillHold = down
+      } else if (act === 'next' && down) this.skillSwapEdge = true
+      else if (act === 'prev' && down) this.skillSwapBackEdge = true
+    }, true)
     this.bindGesture('btn-jump', (g, down) => {
       const act = jumpAct(g)
       if (act === 'jump') {
@@ -165,11 +182,11 @@ export class Input {
    * the press is decided, fn(g, false) when the finger lifts. A tap is decided on the lift, so it gets both
    * calls at once; a still finger becomes a hold after GESTURE.hold (checked in sample()).
    */
-  private bindGesture(id: string, fn: (g: Gesture, down: boolean) => void): void {
+  private bindGesture(id: string, fn: (g: Gesture, down: boolean) => void, always = false): void {
     const el = document.getElementById(id)
     if (!el) return
     el.addEventListener('pointerdown', (e) => {
-      if (!this.simple || this.gestures.has(id)) return
+      if ((!this.simple && !always) || this.gestures.has(id)) return
       e.preventDefault()
       try {
         el.setPointerCapture(e.pointerId)
@@ -269,6 +286,7 @@ export class Input {
     this.attack = this.attackHold || this.keys.has('KeyJ') || pad.attack
     this.block = this.blockHold || this.keys.has('KeyK') || pad.block
     this.ability = this.abilityHold || this.keys.has('KeyE') || pad.ability
+    this.skill = this.skillHold || this.keys.has('KeyF') || this.padSkill
     this.jumpHeld = this.jumpHold || this.keys.has('Space') || pad.jump
     this.dodgeHeld = this.dodgeHold || this.keys.has('KeyC') || pad.dodge
     this.pointerLocked = document.pointerLockElement === this.canvas
@@ -280,6 +298,7 @@ export class Input {
       if (this.script.jump !== undefined) this.jumpHeld = this.script.jump
       if (this.script.dodge !== undefined) this.dodgeHeld = this.script.dodge
       if (this.script.ability !== undefined) this.ability = this.script.ability
+      if (this.script.skill !== undefined) this.skill = this.script.skill
     }
   }
 
@@ -288,6 +307,9 @@ export class Input {
     this.abilityEdge = false
     this.swapEdge = false
     this.swapBackEdge = false
+    this.skillEdge = false
+    this.skillSwapEdge = false
+    this.skillSwapBackEdge = false
     this.jumpEdge = false
     this.dodgeEdge = false
     this.dodgeSide = 0
@@ -338,6 +360,7 @@ export class Input {
     const gp = this.readPad()
     const held = this.padHeld
     held.attack = held.block = held.ability = held.jump = held.dodge = false
+    this.padSkill = false
     this.padMove.x = 0
     this.padMove.y = 0
     if (!gp) {
@@ -374,6 +397,9 @@ export class Input {
       if (actionPressed(down, prev, 'dodge')) this.dodgeEdge = true
       if (actionPressed(down, prev, 'element')) this.abilityEdge = true
       if (actionPressed(down, prev, 'swap')) this.swapEdge = true
+      this.padSkill = actionDown(down, 'skill')
+      if (actionPressed(down, prev, 'skill')) this.skillEdge = true
+      if (actionPressed(down, prev, 'skillSwap')) this.skillSwapEdge = true
       if (actionPressed(down, prev, 'dash')) this.dashEdge = true
       if (actionPressed(down, prev, 'pause')) this.sendKey('KeyP', 'p')
     }
@@ -471,6 +497,8 @@ export class Input {
     if (e.code === 'KeyQ') this.dashEdge = true
     if (e.code === 'KeyE') this.abilityEdge = true
     if (e.code === 'KeyR') this.swapEdge = true
+    if (e.code === 'KeyF') this.skillEdge = true
+    if (e.code === 'KeyT') this.skillSwapEdge = true
     if (e.code === 'Escape' && document.pointerLockElement) document.exitPointerLock()
   }
 
@@ -486,6 +514,7 @@ export class Input {
     this.blockHold = false
     this.jumpHold = false
     this.abilityHold = false
+    this.skillHold = false
     this.stickVec.x = 0
     this.stickVec.y = 0
     this.stickId = null
