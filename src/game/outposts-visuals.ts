@@ -810,7 +810,8 @@ function cliffRocks(k: WorksKit, seed: number): void {
       s.world()
       // an outcrop now and then (not a speckle of pebbles): a big slab or two with smaller rocks at their feet
       if (hash(n) < 0.45) continue
-      const ox = p.x + side * (3 + hash(n * 3) * 10)
+      // at the cliff's foot: higher up the in-game walls are too steep for a rock to sit
+      const ox = p.x + side * (1 + hash(n * 3) * 4)
       const oz = p.z
       const count = 2 + Math.floor(hash(n * 19) * 4)
       for (let q = 0; q < count; q++) {
@@ -824,11 +825,13 @@ function cliffRocks(k: WorksKit, seed: number): void {
         g.rotateY(hash(n * 13 + q) * Math.PI * 2)
         // slabs lean with the slope, outward side up
         if (slab) g.rotateZ(-side * (0.3 + hash(n * 17 + q) * 0.3))
-        // sunk into the slope: its middle at the lowest ground under it, so the downhill side does not float
-        const mid = gy(x, z)
-        let low = mid
-        for (const [a, b] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) low = Math.min(low, gy(x + a * big * 0.6, z + b * big * 0.6))
-        s.add('plain', g.translate(x, (mid + low) / 2 + big * 0.1, z), pick(CLIFF_ROCK, n + q))
+        // sunk into the slope: its middle at the lowest ground round it, so the downhill side never floats
+        let low = gy(x, z)
+        for (let a = 0; a < 8; a++) {
+          const t = (a / 8) * Math.PI * 2
+          low = Math.min(low, gy(x + Math.cos(t) * big, z + Math.sin(t) * big))
+        }
+        s.add('plain', g.translate(x, low + big * 0.05, z), pick(CLIFF_ROCK, n + q))
       }
     }
   }
