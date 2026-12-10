@@ -1,13 +1,15 @@
 // progress.ts — standalone lifetime stats and achievements (ChatGPT). Saved slightly compacted; logic unchanged.
 export type ElementId = 'earth' | 'fire' | 'air' | 'water'
-type EventType = 'kill' | 'wall_built' | 'tower_built' | 'summon' | 'art_used' | 'core_destroyed' | 'match_start' | 'match_end' | 'stand_end'
-interface ProgressEvent { type: EventType; element: ElementId; won?: boolean; seconds?: number; waves?: number }
+type EventType = 'kill' | 'wall_built' | 'tower_built' | 'summon' | 'art_used' | 'core_destroyed' | 'match_start' | 'match_end' | 'stand_end' | 'assault_end'
+interface ProgressEvent { type: EventType; element: ElementId; won?: boolean; seconds?: number; waves?: number; gate?: boolean }
 interface ElementStats {
   matches: number; wins: number; losses: number; kills: number; walls: number; towers: number
   summons: number; artsUsed: number; coresDestroyed: number; fastestWinSeconds: number | null
   currentWinStreak: number; bestWinStreak: number
   /** Last Stand (9.7): matches with all ten waves held, and the most waves held in one match. */
   standWins: number; bestWave: number
+  /** Fortress Siege (10.12): sieges that got through the curtain wall's gate, and sieges won (the Throne broken). */
+  gateBreaks: number; throneBreaks: number
 }
 interface Stats { total: ElementStats; byElement: Record<ElementId, ElementStats> }
 interface StoredProgress { stats: Stats; unlocked: Record<string, string> }
@@ -18,7 +20,8 @@ const ELEMENTS: ElementId[] = ['earth', 'fire', 'air', 'water']
 
 function emptyElementStats(): ElementStats {
   return { matches: 0, wins: 0, losses: 0, kills: 0, walls: 0, towers: 0, summons: 0, artsUsed: 0,
-    coresDestroyed: 0, fastestWinSeconds: null, currentWinStreak: 0, bestWinStreak: 0, standWins: 0, bestWave: 0 }
+    coresDestroyed: 0, fastestWinSeconds: null, currentWinStreak: 0, bestWinStreak: 0, standWins: 0, bestWave: 0,
+    gateBreaks: 0, throneBreaks: 0 }
 }
 function emptyStats(): Stats {
   const byElement = {} as Record<ElementId, ElementStats>
@@ -42,7 +45,8 @@ function normalizeElementStats(value: unknown): ElementStats {
     kills: finiteCount(s.kills), walls: finiteCount(s.walls), towers: finiteCount(s.towers),
     summons: finiteCount(s.summons), artsUsed: finiteCount(s.artsUsed), coresDestroyed: finiteCount(s.coresDestroyed),
     fastestWinSeconds: validFastestWin(s.fastestWinSeconds), currentWinStreak: finiteCount(s.currentWinStreak),
-    bestWinStreak: finiteCount(s.bestWinStreak), standWins: finiteCount(s.standWins), bestWave: finiteCount(s.bestWave) }
+    bestWinStreak: finiteCount(s.bestWinStreak), standWins: finiteCount(s.standWins), bestWave: finiteCount(s.bestWave),
+    gateBreaks: finiteCount(s.gateBreaks), throneBreaks: finiteCount(s.throneBreaks) }
 }
 function readProgress(): StoredProgress {
   try {
@@ -89,6 +93,8 @@ const ACHIEVEMENTS: Achievement[] = [
   { id: 'cores_50', title: 'Shatterpoint', description: 'Destroy 50 rival cores.', unlocked: (s) => s.total.coresDestroyed >= 50 },
   { id: 'stand_held', title: 'The Heartstone Stands', description: 'Hold all ten waves in Last Stand.', unlocked: (s) => s.total.standWins >= 1 },
   { id: 'stand_endless_15', title: 'Unbroken', description: 'Hold 15 waves in Last Stand Endless.', unlocked: (s) => s.total.bestWave >= 15 },
+  { id: 'assault_gate', title: 'Through the Gate', description: 'Break into the Hollow Citadel past its curtain wall.', unlocked: (s) => s.total.gateBreaks >= 1 },
+  { id: 'assault_throne', title: 'The Throne Is Broken', description: 'Win a Fortress Siege.', unlocked: (s) => s.total.throneBreaks >= 1 },
   { id: 'matches_25', title: 'Veteran', description: 'Play 25 matches.', unlocked: (s) => s.total.matches >= 25 },
 ]
 let toastQueue: Achievement[] = []
@@ -183,6 +189,10 @@ function updateStats(s: ElementStats, e: ProgressEvent): void {
     case 'stand_end':
       if (e.won === true) s.standWins += 1
       s.bestWave = Math.max(s.bestWave, finiteCount(e.waves))
+      break
+    case 'assault_end':
+      if (e.gate === true || e.won === true) s.gateBreaks += 1
+      if (e.won === true) s.throneBreaks += 1
       break
     case 'match_end': {
       if (e.won === true) {

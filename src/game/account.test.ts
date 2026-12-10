@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import {
   ACCOUNT,
+  ASSAULT_BANDS,
+  assaultBestLine,
   afterMatch,
   decodeAccount,
   encodeAccount,
@@ -138,6 +140,35 @@ function seq(start = 0.123): () => number {
   if ('account' in back) assert.deepEqual(back.account.stand, { earth: { wave: 7, kills: 40 } })
   assert.deepEqual(normalizeAccount({ ...a, stand: { earth: { wave: -3, kills: 'x' }, moon: { wave: 9 } } })?.stand, { earth: { wave: 0, kills: 0 } })
   assert.deepEqual(normalizeAccount({ ...a, stand: undefined })?.stand, {}, 'old accounts load with no records')
+}
+
+// Fortress Siege records per war band (10.12): the fastest win and the most lines; old accounts load with none
+{
+  const a = newAccount(seq(), 'water')
+  assert.deepEqual(a.assault, {})
+  const siege = (won: boolean, seconds: number, lines: number, band = 'Red Lanterns') => ({ won, kills: 30, seconds, cores: 0, posts: 0, lines, band })
+  const one = afterMatch(a, siege(false, 900, 2))
+  assert.deepEqual(one.account.assault['Red Lanterns'], { seconds: 0, lines: 2 })
+  assert.deepEqual(one.fort, { time: false, lines: false, before: null })
+  assert.ok(one.gained > afterMatch(a, siege(false, 900, 0)).gained, 'lines earn experience')
+  const two = afterMatch(one.account, siege(true, 1200, 5))
+  assert.deepEqual(two.account.assault['Red Lanterns'], { seconds: 1200, lines: 5 })
+  assert.equal(two.fort?.time, true, 'the first win beats no win')
+  assert.equal(assaultBestLine(two.fort, 'Red Lanterns', 1200, 5), 'New best for Red Lanterns: the Throne broken in 20:00.')
+  const three = afterMatch(two.account, siege(true, 1500, 5))
+  assert.deepEqual(three.account.assault['Red Lanterns'], { seconds: 1200, lines: 5 }, 'a slower win keeps the best time')
+  assert.equal(assaultBestLine(three.fort, 'Red Lanterns', 1500, 5), '')
+  assert.equal(afterMatch(a, { won: true, kills: 3, seconds: 400, cores: 1, posts: 0 }).fort, null, 'not a siege: no record')
+  // at most ASSAULT_BANDS bands are kept, the oldest dropped
+  let acc = a
+  for (let i = 0; i < ASSAULT_BANDS + 3; i++) acc = afterMatch(acc, siege(false, 100, 1, `Band ${i}`)).account
+  assert.equal(Object.keys(acc.assault).length, ASSAULT_BANDS)
+  assert.ok(!('Band 0' in acc.assault) && `Band ${ASSAULT_BANDS + 2}` in acc.assault)
+  const back = decodeAccount(encodeAccount(two.account))
+  if ('account' in back) assert.deepEqual(back.account.assault, { 'Red Lanterns': { seconds: 1200, lines: 5 } })
+  else assert.ok(false, 'the code loads')
+  assert.deepEqual(normalizeAccount({ ...a, assault: undefined })?.assault, {}, 'old accounts load with no siege records')
+  assert.deepEqual(normalizeAccount({ ...a, assault: { X: { seconds: -1, lines: 'y' } } })?.assault, { X: { seconds: 0, lines: 0 } })
 }
 
 console.log('account tests passed')

@@ -6,7 +6,10 @@
 // Calm while exploring; drums and flute build in fights; the match state colours it.
 
 // 'storm' (9.7): the Harmony Storm is up near you: the whole ensemble, the four-note storm chord, a koto tremolo.
-export type MatchMood = 'even' | 'winning' | 'losing' | 'final' | 'storm'
+// Fortress Siege (10.12): 'march' while the war band advances through the outer lines (taiko and shime on a
+// steady beat, at one tempo whatever the fight), 'walls' at the curtain wall and in the bailey (the whole
+// ensemble, the heavy drums), and the existing 'final' at the keep.
+export type MatchMood = 'even' | 'winning' | 'losing' | 'final' | 'storm' | 'march' | 'walls'
 export type Instrument = 'drone' | 'koto' | 'flute' | 'taiko' | 'shime'
 
 export interface Mood {
@@ -50,6 +53,8 @@ export function layers(m: Mood): Record<Instrument, number> {
   const final = m.state === 'final' ? 1 : 0
   const losing = m.state === 'losing' ? 1 : 0
   if (m.state === 'storm') return { drone: 1, koto: 0.85, flute: 1, taiko: 1, shime: 1 }
+  if (m.state === 'walls') return { drone: 1, koto: 0.6, flute: 0.95, taiko: 1, shime: 1 }
+  if (m.state === 'march') return { drone: 0.7, koto: 0.6 - 0.15 * t, flute: clamp01(0.3 + 0.5 * t), taiko: 0.75 + 0.25 * t, shime: 0.7 + 0.3 * t }
   return {
     drone: 0.8 + 0.2 * losing,
     koto: 0.75 - 0.25 * t,
@@ -61,6 +66,8 @@ export function layers(m: Mood): Record<Instrument, number> {
 
 export function stepSeconds(m: Mood, element: string): number {
   if (m.state === 'storm') return SCORE.stepBattle * STORM_MUSIC.tempo * (SCORE.elementTempo[element] ?? 1)
+  if (m.state === 'march') return MARCH.step * (SCORE.elementTempo[element] ?? 1)
+  if (m.state === 'walls') return SCORE.stepBattle * (SCORE.elementTempo[element] ?? 1)
   const t = clamp01(m.tension + (m.state === 'final' ? 0.25 : 0))
   return (SCORE.stepCalm + (SCORE.stepBattle - SCORE.stepCalm) * t) * (SCORE.elementTempo[element] ?? 1)
 }
@@ -74,6 +81,9 @@ export const STORM_MUSIC = {
   /** The koto tremolo's run over the chord, an octave up (scale indexes). */
   run: [10, 12, 13, 14, 15, 14, 13, 12] as readonly number[],
 }
+
+/** The march (10.12): one steady tempo between calm and battle, the drums on every beat. */
+export const MARCH = { step: 0.18 }
 
 export interface MoodInputs {
   foesNear: number // living foes within SCORE.near of the player
@@ -127,6 +137,9 @@ const FLUTE_PHRASES: [number, number, number][][] = [
 const TAIKO = [2, 0, 0, 0, 1, 0, 0, 1, 2, 0, 1, 0, 1, 0, 0, 0]
 const TAIKO_FINAL = [2, 0, 1, 0, 2, 0, 1, 1, 2, 0, 1, 0, 2, 1, 1, 1]
 const SHIME = [0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 1, 1, 1]
+// The march: the big drum on each beat (accents on 1 and 3), the shime on every off-beat
+const TAIKO_MARCH = [2, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 1, 0, 1, 0]
+const SHIME_MARCH = [0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1]
 
 function deg(base: number, d: number): number {
   return SCALE[Math.max(0, Math.min(SCALE.length - 1, base + d))]
@@ -140,7 +153,7 @@ export function stepEvents(n: number, m: Mood): NoteEvent[] {
   const s = n % S
   const bar = Math.floor(n / S)
   const pbar = bar % SCORE.barsPerPhrase
-  const lift = m.state === 'winning' || m.state === 'final' ? 2 : m.state === 'losing' ? -1 : 0
+  const lift = m.state === 'winning' || m.state === 'final' || m.state === 'walls' ? 2 : m.state === 'losing' ? -1 : 0
   const r = hash(n)
 
   if (m.state === 'storm') return stormEvents(s, bar, L, r)
@@ -163,7 +176,7 @@ export function stepEvents(n: number, m: Mood): NoteEvent[] {
   }
 
   // flute: a phrase every other bar while calm (if the dice allow), every bar in battle
-  const fluteBar = m.tension > 0.45 ? true : bar % 2 === 1 && hash(bar * 7 + 3) < 0.4 + L.flute * 0.6
+  const fluteBar = m.tension > 0.45 || m.state === 'walls' ? true : bar % 2 === 1 && hash(bar * 7 + 3) < 0.4 + L.flute * 0.6
   if (fluteBar && L.flute > 0.05) {
     const phrase = FLUTE_PHRASES[(bar + (m.state === 'losing' ? 2 : 0)) % FLUTE_PHRASES.length]
     for (const [at, d, len] of phrase) {
@@ -172,9 +185,10 @@ export function stepEvents(n: number, m: Mood): NoteEvent[] {
   }
 
   // drums
-  const pat = m.state === 'final' ? TAIKO_FINAL : TAIKO
+  const pat = m.state === 'final' ? TAIKO_FINAL : m.state === 'walls' ? TAIKO_STORM : m.state === 'march' ? TAIKO_MARCH : TAIKO
   if (pat[s] > 0 && L.taiko > 0.03) out.push({ inst: 'taiko', hz: pat[s] === 2 ? 52 : 68, steps: 4, vel: L.taiko * (pat[s] === 2 ? 1 : 0.65) })
-  if (SHIME[s] > 0 && L.shime > 0.03) out.push({ inst: 'shime', hz: 330, steps: 1, vel: L.shime * (0.6 + 0.4 * r) })
+  const shime = m.state === 'march' ? SHIME_MARCH : SHIME
+  if (shime[s] > 0 && L.shime > 0.03) out.push({ inst: 'shime', hz: 330, steps: 1, vel: L.shime * (0.6 + 0.4 * r) })
 
   return out
 }
