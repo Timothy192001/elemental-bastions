@@ -18,6 +18,12 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-10 — 8.9 follow-up: bots use the skill button.** Tim: "can you check and continue". Checked: PR #8 deployed (Pages run success); `CLAUDE.md` had leftover merge markers from that merge (fixed in PR #9, docs only).
+  - **Rule** (`kit.ts`, tested): `botKit(el, dist, hpShare, roll)`: Water heals under 50% health, Earth armours up with a foe within 8 m under 85%, any element walls with a foe within 10 m under 75% (60% of the time), the control move when the foe is in its band (Fire 9-26 m, Water 3-12, Earth 4-14, Air 1-7), Fire / Air jet or scoot in from 12-26 m (half the time). Waits 8 s captains / 18 s soldiers × the enemy skill's pace; at most 8 walls / prisons / buffs up at once (`kit.live()`).
+  - **Game:** `Fighter.kitCd`, `botKit` in `botBend` before techniques; walls cut hits on anyone (not just the player), speed buffs move bots too; a bot's stun / freeze on the player is ×0.6 (`kitStunK`); bot Lightning fires where the bot faced (`lockAim`). Kit shapes pooled 4 each (walls, ice, scooter, armour plates) so several show at once.
+  - **Checked:** tsc, tests, build. `tools/shots/kit-bots.cjs` (3 min, 25 a side, nobody steering): 37 bot skill moves against 28 techniques: Lightning 14, Ice Prison 6, Pillar 5, wall 5, heal 2, Scooter 2, Updraft 2, armour 1; never more than 2 up at once; no page errors.
+  - Offline cache `bastions-2026-12-10-bot-kit`.
+
 - **2026-12-10 — Master plan 9.3: the five heroes (Last Stand).** Tim: "Continue" after the Ruined Plain and Last Stand went live.
   - **Heroes:** Homura (Fire, damage), Mizuki (Water, support: a healing ring every 20 s, 2 s, 7 m), Iwao (Earth, tank: holds the busiest gate), Hayate (Air, mobility: revives in 2 s instead of 3), Kanade (the Harmonist, flex: stays with the player). Names and roles are original (`heroes.ts` `HEROES`).
   - **Picker:** the setup's Bending row reads **Hero** in Last Stand: your bastion's hero or Kanade; the blurb names who fights beside you. The other four are allies; each comes out of a city on your side (`heroHomes`) and wears a full captain of its own element (`spawnFighter(..., look)`; the Harmonist ally its city's captain, recoloured), with a captain's health and damage, class Samurai, and the Samurai bot skill whatever the enemy skill (`skillOf`).
