@@ -248,3 +248,16 @@ function regiment(n: number, z: number, bows = 0, skill: 'recruit' | 'samurai' |
 }
 
 console.log('horde.test.ts ok')
+
+// ---- the Long Road's lines (1..10) each keep their own orders ----
+{
+  const h = newHorde(40, 'samurai', 3)
+  const a = spawnHorde(h, 'sword', 10, 0, 50, Math.PI)
+  const b = spawnHorde(h, 'sword', 2, 0, 50, Math.PI)
+  assert.equal(h.line[a], 10)
+  orderLine(h, 10, 'charge', 0, 0)
+  assert.equal(h.order[10], 'charge')
+  assert.equal(h.order[2], 'hold', 'line 2 (10 & 7) is not ordered by line 10')
+  assert.equal(h.line[b], 2)
+  console.log('horde: lines up to 15 ok')
+}

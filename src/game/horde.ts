@@ -24,6 +24,9 @@ export type HordeKind = 'sword' | 'bow'
 export const HORDE_KINDS: readonly HordeKind[] = ['sword', 'bow']
 const KIND_ID: Record<HordeKind, number> = { sword: 0, bow: 1 }
 
+/** line numbers a soldier can belong to (0..15): the Long Road's 10 lines and room to spare */
+export const HORDE_LINES = 16
+
 /** What a horde soldier is doing. */
 export const H_HOLD = 0 // at (or walking back to) its post
 export const H_MARCH = 1 // going to its line's point (charge / fall back)
@@ -203,7 +206,7 @@ export function newHorde(slots: number, skill: Difficulty = 'samurai', seed = 1)
     postX: f(), postZ: f(), postYaw: f(), cd: f(), swing: f().fill(-1), struck: new Uint8Array(n),
     stagger: f(), deadT: f(), fear: f(), fleeT: f(), fleeX: f(), fleeZ: f(), thinkT: f(),
     target: new Int16Array(n).fill(-1), token: new Uint8Array(n), speed: f(), stride: f(), nerve: f(), fleeing: 0, wait: f(), waitA: f(),
-    order: Array.from({ length: 8 }, () => 'hold' as LineOrder), orderX: new Float32Array(8), orderZ: new Float32Array(8),
+    order: Array.from({ length: HORDE_LINES }, () => 'hold' as LineOrder), orderX: new Float32Array(HORDE_LINES), orderZ: new Float32Array(HORDE_LINES),
     ax: fa(), ay: fa(), az: fa(), avx: fa(), avy: fa(), avz: fa(), aAge: fa().fill(-1), aStuck: new Uint8Array(A), aDamage: fa(), aFoe: new Int16Array(A).fill(-1),
     hits: Array.from({ length: 64 }, () => ({ kind: 'slash' as const, foe: -1, damage: 0, x: 0, z: 0, by: -1 })),
     hitCount: 0, alive: 0, kills: 0, routs: 0, arrowsLoosed: 0, skill, time: 0, rng: seed >>> 0 || 1,
@@ -269,7 +272,7 @@ export function spawnHorde(h: Horde, kind: HordeKind, line: number, x: number, z
   if (i < 0) return -1
   const st = HORDE.stats[kind]
   h.kind[i] = KIND_ID[kind]
-  h.line[i] = Math.max(0, Math.min(7, line | 0))
+  h.line[i] = Math.max(0, Math.min(HORDE_LINES - 1, line | 0))
   h.state[i] = H_HOLD
   h.x[i] = h.postX[i] = x
   h.z[i] = h.postZ[i] = z
@@ -299,7 +302,7 @@ export function spawnHorde(h: Horde, kind: HordeKind, line: number, x: number, z
  * posts are spread round the point).
  */
 export function orderLine(h: Horde, line: number, order: LineOrder, x = 0, z = 0): void {
-  const l = Math.max(0, Math.min(7, line | 0))
+  const l = Math.max(0, Math.min(HORDE_LINES - 1, line | 0))
   h.order[l] = order
   h.orderX[l] = x
   h.orderZ[l] = z
