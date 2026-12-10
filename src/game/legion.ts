@@ -98,3 +98,26 @@ export function slingSpot(sx: number, sz: number, tx: number, tz: number): { x: 
 export function bruteIgnores(dist: number): boolean {
   return dist > 3.5
 }
+
+/**
+ * The warlord's War Slam (9.4 extra): a slow wind-up under a violet warning ring, then the ground pound of
+ * his element plus his element's Art (fire ring, water tide, air gale; earth is the pound alone). `windup`
+ * is longer than a hero's Art so heroes and the player can get out; `every` is the wait between slams.
+ */
+export const WARLORD = {
+  slam: { windup: 1.1, reach: 6, every: [9, 14] as const, first: 5, near: 4.5 },
+  /** The boss bar shows while a warlord lives; it names him with his element. */
+  title: 'Warlord',
+} as const
+
+/** Whether the warlord starts a slam: ready, and a foe within `near` m (the burst reaches `reach`). */
+export function warlordSlams(ready: boolean, dist: number): boolean {
+  return ready && Number.isFinite(dist) && dist <= WARLORD.slam.near
+}
+
+/** Seconds until the next slam from a roll in [0, 1). */
+export function warlordSlamWait(roll: number): number {
+  const r = Number.isFinite(roll) ? Math.min(1, Math.max(0, roll)) : 0.5
+  const [a, b] = WARLORD.slam.every
+  return a + (b - a) * r
+}

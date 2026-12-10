@@ -1,6 +1,7 @@
 // Tests for legion.ts (MASTER_PLAN 9.4, the Hollow Legion).
 import assert from 'node:assert/strict'
-import { LEGION, LEGION_KINDS, bruteIgnores, hasWarlord, legionStats, pickLegion, slingSpot, warlordDue } from './legion.ts'
+import { LEGION, LEGION_KINDS, bruteIgnores, hasWarlord, legionStats, pickLegion, slingSpot, warlordDue, WARLORD, warlordSlams, warlordSlamWait } from './legion.ts'
+import { ART_FX } from './art-fx.ts'
 
 // the mix: about 20% slingers, 15% brutes, the rest raiders
 {
@@ -41,5 +42,16 @@ assert.ok(slingSpot(0, 0, 0, 0))
 // brutes walk past heroes unless one blocks the way
 assert.equal(bruteIgnores(10), true)
 assert.equal(bruteIgnores(2), false)
+
+// the War Slam: only close, only when ready, a wait inside the band, a wind-up slower than any hero's Art
+assert.equal(warlordSlams(true, 3), true)
+assert.equal(warlordSlams(false, 3), false)
+assert.equal(warlordSlams(true, WARLORD.slam.near + 0.1), false)
+assert.equal(warlordSlams(true, NaN), false)
+assert.equal(warlordSlamWait(0), WARLORD.slam.every[0])
+assert.equal(warlordSlamWait(1), WARLORD.slam.every[1])
+assert.equal(warlordSlamWait(NaN), (WARLORD.slam.every[0] + WARLORD.slam.every[1]) / 2)
+for (const s of Object.values(ART_FX)) assert.ok(WARLORD.slam.windup > s.windup * 2)
+assert.ok(WARLORD.slam.reach > WARLORD.slam.near)
 
 console.log('legion tests passed')
