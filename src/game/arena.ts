@@ -75,6 +75,49 @@ export function inArena(a: ArenaDef, x: number, z: number): boolean {
 }
 
 /**
+ * Where to walk next on the way from (x, z) to (tx, tz) when the arena's wall lies between them: through the
+ * nearest entrance (line up with it outside, then step through), else straight there. Fixes the horde that
+ * spawned off to one side walking into the outside of the wall and never arriving (balance pass 9.7).
+ */
+export function arenaWay(a: ArenaDef, x: number, z: number, tx: number, tz: number, stuck = false): { x: number; z: number } {
+  const inSelf = inArena(a, x, z)
+  const inGoal = inArena(a, tx, tz)
+  // stuck among the ruins inside: make for the nearest lane (kept clear from each entrance to the middle)
+  if (stuck && inSelf && inGoal && Math.abs(x) > ARENA.lane && Math.abs(z) > ARENA.lane) {
+    return Math.abs(x) < Math.abs(z) ? { x: 0, z: z * 0.85 } : { x: x * 0.85, z: 0 }
+  }
+  // the entrance nearest the one walking
+  let best = arenaGates(a)[0]
+  let bd = Infinity
+  for (const g of arenaGates(a)) {
+    const d = Math.hypot(x - g.x, z - g.z)
+    if (d < bd) {
+      bd = d
+      best = g
+    }
+  }
+  const g = best
+  const out = (x - g.x) * g.ox + (z - g.z) * g.oz // how far out past the wall line
+  const across = Math.abs((x - g.x) * -g.oz + (z - g.z) * g.ox) // how far off the entrance's middle
+  // in the doorway itself: clear it on the goal's side before turning
+  if (Math.abs(out) < ARENA.wallTh + 2 && across < a.gate / 2 && Math.abs(out) < Math.abs((tx - g.x) * g.ox + (tz - g.z) * g.oz)) {
+    const k = (inGoal ? -1 : 1) * (ARENA.wallTh + 6)
+    return { x: g.x + g.ox * k, z: g.z + g.oz * k }
+  }
+  if (inSelf === inGoal) return { x: tx, z: tz }
+  const side = inSelf ? -1 : 1 // +1: the outside of the entrance
+  const lined = across < a.gate * 0.3
+  // not lined up yet: go to a point square in front of the entrance on your own side
+  if (!lined && out * side > 1) {
+    const k = side * (ARENA.wallTh + 6)
+    return { x: g.x + g.ox * k, z: g.z + g.oz * k }
+  }
+  // lined up (or hugging the wall line): step through to the far side
+  const k = -side * (ARENA.wallTh + 6)
+  return { x: g.x + g.ox * k, z: g.z + g.oz * k }
+}
+
+/**
  * May a ruined house of radius r stand at (x, z)? `roll` in [0, 1) thins them out in the middle. Inside: off
  * the walls, the lanes and the Heartstone's ground, thick near the walls. Outside the walls: off the lanes.
  */

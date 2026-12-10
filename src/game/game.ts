@@ -194,7 +194,7 @@ import {
   type Circle,
 } from './sim.ts'
 import { DEFAULT_MAP, arenaHeart, currentMap, mapList, registerMap, useMap, type MapDef } from './maps.ts'
-import { ARENA, arenaGates, arenaSpawn, type ArenaDef } from './arena.ts'
+import { ARENA, arenaGates, arenaSpawn, arenaWay, type ArenaDef } from './arena.ts'
 import { BACKDROP_FAR } from './backdrop.ts'
 import { buildWorld, createTower, createWall, type CoreNodes, type World } from './world.ts'
 import { CITY, doorBetween, doorOpen, gateSpot, routeTo, type CitySpot } from './base-plan.ts'
@@ -266,6 +266,11 @@ interface Fighter {
   moving: number
   lean: number
   stuckT: number
+  /** Last Stand arena (9.7): how close the horde fighter has got to the Heartstone, for how long no closer, and a detour's time left. */
+  progD: number
+  progT: number
+  detourT: number
+  detours: number
   sampleT: number
   sampleX: number
   sampleZ: number
@@ -1493,6 +1498,8 @@ export class Game {
     this.view = freshView(this.mode, this.setup, id)
     this.view.cores = this.coreState
     this.stand = null
+    this.standSub = null
+    this.standReturns = 0
     this.view.stand = undefined
     this.reviveP.clear()
     this.standRevives = 0
@@ -1573,8 +1580,10 @@ export class Game {
     this.warlordWave = 0
     this.standCap = null
     this.hordeGate = 0
-    if (this.stand) this.seedHeroes(id)
-    else for (const faction of ORDER) this.seedArmy(faction)
+    if (this.stand) {
+      this.heroUp(player)
+      this.seedHeroes(id)
+    } else for (const faction of ORDER) this.seedArmy(faction)
     if (this.stand && !this.heroCards) this.heroCards = new HeroCards(this.hud)
     this.heroCards?.show(!!this.stand)
     recordEvent({ type: 'match_start', element: id })
@@ -1760,6 +1769,10 @@ export class Game {
   private warlordWave = 0
   /** Test hook only: the alive cap instead of the device's (benchmarks). */
   private standCap: number | null = null
+  /** Balance runs (9.7, test hook `standIn`): a hero bot plays the player's hero; the player waits off the field, untouchable. */
+  private standSub: Fighter | null = null
+  /** Horde fighters sent back to their camp after getting wedged in the ruins (balance runs read it). */
+  private standReturns = 0
   private heroWorld: PostWorld | null = null
   private heroWorldAt = -1
   private reviveRings: THREE.Mesh[] = []
@@ -1814,6 +1827,13 @@ export class Game {
   }
 
   /** Last Stand (9.3): the four ally heroes, each from a city on your side, lined up just inside the Heartstone's gate. */
+  /** A Last Stand hero's health and damage (HERO.hp / HERO.damage times a captain's). */
+  private heroUp(f: Fighter): void {
+    f.maxHp *= HERO.hp
+    f.hp = f.maxHp
+    f.damage *= HERO.damage
+  }
+
   private seedHeroes(id: ElementId): void {
     const lay = LAYOUTS[id]
     const fx = Math.sin(lay.yaw)
@@ -1832,6 +1852,7 @@ export class Game {
         f.bendEl = HEROES[h].el
         f.homeX = at.x
         f.homeZ = at.z
+        this.heroUp(f)
         return
       }
       const side = (k - 1.5) * 3
@@ -1843,6 +1864,7 @@ export class Game {
       f.bendEl = HEROES[h].el
       f.homeX = at.x + fx * 4
       f.homeZ = at.z + fz * 4
+      this.heroUp(f)
     })
   }
 
@@ -1953,6 +1975,10 @@ export class Game {
       moving: 0,
       lean: 0,
       stuckT: 0,
+      progD: Infinity,
+      progT: 0,
+      detourT: 0,
+      detours: 0,
       sampleT: 0,
       sampleX: spot.x,
       sampleZ: spot.z,
@@ -2160,7 +2186,7 @@ export class Game {
     for (const f of this.fighters) {
       if (!f.alive) continue
       if (this.foe(f.faction, this.element)) foes++
-      else heroes++
+      else if (!(this.standSub && f.role === 'player')) heroes++
     }
     const t = stepStand(st, dt, foes, normalizeDifficulty(this.setup.difficulty))
     if (t.started) {
@@ -2272,7 +2298,8 @@ export class Game {
         if (f.alive) foes.push({ x: f.x, z: f.z })
         continue
       }
-      mates.push({ x: f.x, z: f.z, alive: f.alive, hp: f.hp, maxHp: f.maxHp, player: f.role === 'player', saveable: !f.alive && !bledOut(f.deadT) })
+      if (this.standSub && f.role === 'player') continue
+      mates.push({ x: f.x, z: f.z, alive: f.alive, hp: f.hp, maxHp: f.maxHp, player: this.standSub ? f === this.standSub : f.role === 'player', saveable: !f.alive && !bledOut(f.deadT) })
     }
     this.heroWorld = { heartstone: { x: home.x, z: home.z }, gates, foes, mates }
     this.heroWorldAt = this.matchTime
@@ -2281,7 +2308,8 @@ export class Game {
 
   /** Which hero a fighter on the player's side is. */
   private heroOf(f: Fighter): HeroId | null {
-    return f.role === 'player' ? this.playerHero : f.hero ?? null
+    if (f.role === 'player') return this.standSub ? null : this.playerHero
+    return f.hero ?? null
   }
 
   /** The Water hero's healing ring (9.3): every 20 s, 2 s of healing for teammates around her. */
@@ -2383,7 +2411,7 @@ export class Game {
   private fillFighterGrid(): void {
     for (const list of this.fgrid.values()) list.length = 0
     for (const f of this.fighters) {
-      if (!f.alive) continue
+      if (!f.alive || (this.standSub && f.role === 'player')) continue // the parked player in a balance run (standIn) is out of the fight
       const k = cellKey(f.x, f.z)
       let list = this.fgrid.get(k)
       if (!list) this.fgrid.set(k, (list = []))
@@ -2550,7 +2578,7 @@ export class Game {
         stepGuard(f.grd, wantBlock, dt)
         if (f.grd.holding) speed *= GUARD.blockMoveSlow
         // through a city's gate, never into its wall (MASTER_PLAN 8.2)
-        const way = routeTo(f.x, f.z, dest.x, dest.z, this.citySpots)
+        const way = this.arena ? arenaWay(this.arena, f.x, f.z, dest.x, dest.z, f.detourT > 0 || (f.stuckT > 1.5 && dist > 8 && this.foe(f.faction, this.element))) : routeTo(f.x, f.z, dest.x, dest.z, this.citySpots)
         // one collider lookup for steering and sliding: the bot does not move in between (shared list, nothing else reads it here)
         const nearWalls = this.nearCircles(f.x, f.z)
         const vel = desiredVelocity(f.x, f.z, way.x, way.z, speed, f.radius, nearWalls)
@@ -2595,7 +2623,37 @@ export class Game {
           f.sampleX = f.x
           f.sampleZ = f.z
           f.sampleT = 0
+          // a horde fighter marching on that gets no nearer the Heartstone (wedged in the ruins) takes a detour to a lane
+          if (this.arena && dist > 8 && this.foe(f.faction, this.element)) {
+            const dh = Math.hypot(f.x - LAYOUTS[this.element].x, f.z - LAYOUTS[this.element].z)
+            if (dh < f.progD - 2) {
+              f.progD = dh
+              f.progT = 0
+              f.detours = 0
+            } else if ((f.progT += 0.7) > 10) {
+              f.detourT = 6
+              f.progT = 0
+              f.progD = dh
+              // three detours and still no nearer: back out to the camp outside the nearest entrance (far from the
+              // fight, out of sight behind the walls) to march in again along the lane, so a wave always ends
+              if (++f.detours >= 3) {
+                const gates = arenaGates(this.arena)
+                let gi = 0
+                for (let i = 1; i < gates.length; i++) if (Math.hypot(f.x - gates[i].x, f.z - gates[i].z) < Math.hypot(f.x - gates[gi].x, f.z - gates[gi].z)) gi = i
+                const at = arenaSpawn(this.arena, gi, Math.random())
+                f.x = at.x
+                f.z = at.z
+                f.mv.vx = 0
+                f.mv.vz = 0
+                f.detours = 0
+                f.detourT = 0
+                f.progD = Infinity
+                this.standReturns++
+              }
+            }
+          }
         }
+        f.detourT = Math.max(0, f.detourT - dt)
         if (!stunned && !f.grd.holding && !isDodging(f.mv)) {
           this.trySwing(f, false)
           this.botBend(f, dt)
@@ -5551,6 +5609,7 @@ export class Game {
   ): void {
     if (attacker) this.tallyHit(attacker.faction, victim.faction)
     if (!victim.alive || victim.guard > 0 || isInvulnerable(victim.mv)) return
+    if (this.standSub && victim.role === 'player') return
     const src = from ?? attacker
     const guard = src && !unblockable
       ? resolveGuard(victim.grd, Math.sin(victim.yaw), Math.cos(victim.yaw), src.x - victim.x, src.z - victim.z)
@@ -8690,6 +8749,7 @@ export class Game {
             heroes,
             downed,
             revives: self.standRevives,
+            returns: self.standReturns,
             heart: Math.round(self.coreState[self.element].hp),
             heartMax: self.coreMax,
             status: self.view.stand?.status ?? '',
@@ -8699,7 +8759,7 @@ export class Game {
               .filter((f) => !self.foe(f.faction, self.element))
               .map((f) => ({ hero: self.heroOf(f), city: f.faction, el: f.bendEl, alive: f.alive, hp: Math.round(f.hp), maxHp: Math.round(f.maxHp), x: +f.x.toFixed(1), z: +f.z.toFixed(1), full: !!f.figure.anim, revive: +(self.reviveP.get(f) ?? 0).toFixed(2), focus: self.minds.get(f)?.focus ?? null })),
             ring: +self.ringT.toFixed(2),
-            horde: self.fighters.filter((f) => f.alive && self.foe(f.faction, self.element)).slice(0, 12).map((f) => ({ c: f.faction, x: Math.round(f.x), z: Math.round(f.z), role: f.role, legion: f.legion ?? null, hp: Math.round(f.hp), focus: self.minds.get(f)?.focus ?? null })),
+            horde: self.fighters.filter((f) => f.alive && self.foe(f.faction, self.element)).slice(0, 12).map((f) => ({ id: f.id, c: f.faction, x: Math.round(f.x), z: Math.round(f.z), role: f.role, legion: f.legion ?? null, hp: Math.round(f.hp), focus: self.minds.get(f)?.focus ?? null, stuck: +f.stuckT.toFixed(1), v: [+f.mv.vx.toFixed(1), +f.mv.vz.toFixed(1)], stun: +f.stunT.toFixed(1), near: self.nearCircles(f.x, f.z).filter((c) => Math.hypot(c.x - f.x, c.z - f.z) < c.r + 2).map((c) => [Math.round(c.x), Math.round(c.z), +c.r.toFixed(1)]) })),
             legion: (() => { const n: Record<string, number> = {}; for (const f of self.fighters) if (f.alive && f.legion) n[f.legion] = (n[f.legion] ?? 0) + 1; return n })(),
             // the announcer (9.7): every line called this match, and the music's mood now
             calls: self.callLog.slice(),
@@ -8724,6 +8784,30 @@ export class Game {
           st.phase = 'break'
           st.breakLeft = 0.01
           st.toSpawn = 0
+        },
+        /** Last Stand balance runs: set a number in HERO / STAND / LEGION (top level only) before a match starts. */
+        tuneStand(table: 'hero' | 'stand' | 'legion', key: string, value: unknown) {
+          const t = (table === 'hero' ? HERO : table === 'stand' ? STAND : LEGION) as unknown as Record<string, unknown>
+          if (!(key in t)) return false
+          t[key] = value
+          return true
+        },
+        /** Last Stand balance runs: a hero bot takes the player's hero; the player waits off the field. */
+        standIn() {
+          const p = self.player()
+          if (!self.stand || !p || self.standSub) return false
+          const h = self.playerHero
+          const at = resolveCircle(p.x + 1.5, p.z, 0.5, self.world.colliders)
+          const f = self.spawnFighter(self.element, 'defend', at.x, at.z, p.yaw, h === 'harmonist' ? self.element : h)
+          f.hero = h
+          f.bendEl = HEROES[h].el
+          f.homeX = at.x
+          f.homeZ = at.z
+          self.heroUp(f)
+          self.standSub = f
+          p.x = FIELD_LIMIT - 4
+          p.z = FIELD_LIMIT - 4
+          return true
         },
         clearFoes() {
           for (const f of self.fighters) if (f.alive && self.foe(f.faction, self.element)) self.fell(f, null)

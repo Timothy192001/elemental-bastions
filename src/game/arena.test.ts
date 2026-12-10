@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { ARENA, arenaGates, arenaParts, arenaSpawn, inArena, ruinSpot } from './arena.ts'
+import { ARENA, arenaGates, arenaParts, arenaSpawn, arenaWay, inArena, ruinSpot } from './arena.ts'
 import { RUINED_PLAIN } from './map-defs.ts'
 import { useMap } from './maps.ts'
 import { RUINS, pieceColliders } from './ruins.ts'
@@ -67,6 +67,39 @@ assert.equal(ruinSpot(a, 40, a.half - 2, 3, 0), false, 'on the wall')
 assert.equal(ruinSpot(a, 70, 70, 5, 0.99), true, 'along the walls')
 assert.equal(ruinSpot(a, 30, 30, 4, 0.99), false, 'the open middle, mostly')
 assert.equal(ruinSpot(a, 30, 30, 4, 0.01), true, 'a few in the middle')
+
+// the way in (balance pass 9.7): from anywhere outside, a walker following arenaWay reaches the Heartstone
+// and crosses the wall line only within an entrance; and the way out works the same
+const crossOk = (x: number, z: number) => {
+  const gx = Math.abs(x) >= a.half - ARENA.wallTh && Math.abs(x) <= a.half + ARENA.wallTh
+  const gz = Math.abs(z) >= a.half - ARENA.wallTh && Math.abs(z) <= a.half + ARENA.wallTh
+  if (gx && Math.abs(z) < a.half - ARENA.wallTh) return Math.abs(z) < a.gate / 2
+  if (gz && Math.abs(x) < a.half - ARENA.wallTh) return Math.abs(x) < a.gate / 2
+  return !(gx || gz) || (gx && gz) === false
+}
+const walk = (x: number, z: number, tx: number, tz: number) => {
+  for (let i = 0; i < 4000; i++) {
+    if (Math.hypot(tx - x, tz - z) < 1) return true
+    const w = arenaWay(a, x, z, tx, tz)
+    const d = Math.hypot(w.x - x, w.z - z) || 1
+    const step = Math.min(0.4, d)
+    x += ((w.x - x) / d) * step
+    z += ((w.z - z) / d) * step
+    assert.ok(crossOk(x, z), `crossed the wall at ${x.toFixed(1)}, ${z.toFixed(1)}`)
+  }
+  return false
+}
+for (let k = 0; k < 24; k++) {
+  const ang = (k / 24) * Math.PI * 2
+  // a point on a square ring 12 m outside the walls
+  const r = (a.half + 12) / Math.max(Math.abs(Math.sin(ang)), Math.abs(Math.cos(ang)))
+  assert.ok(walk(Math.sin(ang) * r, Math.cos(ang) * r, 0, 0), `in from angle ${k}`)
+  assert.ok(walk(Math.sin(ang) * 20, Math.cos(ang) * 20, Math.sin(ang) * r, Math.cos(ang) * r), `out to angle ${k}`)
+}
+assert.ok(walk(a.half + 5, 17, 0, 0), 'the stuck pair at the east wall gets in')
+assert.deepEqual(arenaWay(a, 10, 10, 0, 0), { x: 0, z: 0 }, 'inside: straight on')
+assert.deepEqual(arenaWay(a, -57, -18, 0, 0, true), { x: -57 * 0.85, z: 0 }, 'stuck in the ruins: to the west lane')
+assert.deepEqual(arenaWay(a, 3, -40, 0, 0, true), { x: 0, z: 0 }, 'on a lane already: straight on')
 
 useMap('ruined-plain')
 const houses = RUINS.filter((s) => s.kind !== 'arena')

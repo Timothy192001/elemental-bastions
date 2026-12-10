@@ -49,9 +49,12 @@ export const HERO = {
   gateCount: 30,
   /** An ally at its post fights foes that come within this of the post. */
   leash: 14,
-  /** Ally heroes' stats against a soldier's: health, damage (they are captains). */
-  hp: 2.2,
-  damage: 1.4,
+  /**
+   * Every Last Stand hero (the player too) against a captain's own numbers: five hold off a whole army, so they
+   * are tougher and hit harder than a captain in a field battle (balance pass 9.7).
+   */
+  hp: 6,
+  damage: 2.5,
   /** The Water hero follows a hurt teammate only under this share of health; otherwise she holds near the player. */
   hurtBelow: 0.85,
 }
