@@ -132,7 +132,8 @@ function blendFrom(dx: number, dz: number, r: number, ramp: number): number {
 export function heightAt(x: number, z: number): number {
   let h = naturalHeight(x, z)
   // Base plateaus (and the lagoon around the Water base) are flat at plateau height.
-  for (const id of ORDER_IDS) {
+  // (an arena map has none: plateauRadius 0)
+  if (TERRAIN.plateauRadius > 0) for (const id of ORDER_IDS) {
     const p = BASE_POS[id as ElementId]
     h = TERRAIN.plateauHeight + (h - TERRAIN.plateauHeight) * blendFrom(x - p.x, z - p.z, TERRAIN.plateauRadius, TERRAIN.plateauRamp)
   }

@@ -190,7 +190,8 @@ import {
   strikeFor,
   type Circle,
 } from './sim.ts'
-import { DEFAULT_MAP, currentMap, mapList, registerMap, useMap, type MapDef } from './maps.ts'
+import { DEFAULT_MAP, arenaHeart, currentMap, mapList, registerMap, useMap, type MapDef } from './maps.ts'
+import { ARENA, arenaGates, arenaSpawn, type ArenaDef } from './arena.ts'
 import { BACKDROP_FAR } from './backdrop.ts'
 import { buildWorld, createTower, createWall, type CoreNodes, type World } from './world.ts'
 import { CITY, doorBetween, doorOpen, gateSpot, routeTo, type CitySpot } from './base-plan.ts'
@@ -705,6 +706,8 @@ export class Game {
   private hintT = 0
   private nextId = 1
   private startersMade = false
+  /** The arena this match is played in (the Ruined Plain), or null on a map of cities. */
+  private arena: ArenaDef | null = null
   private last = performance.now()
   private spawnCd: Record<ElementId, number> = { earth: 11, fire: 11, air: 11, water: 11 }
   private camYaw = 0.4
@@ -738,6 +741,13 @@ export class Game {
    */
   private loadMap(id: string): void {
     if (!useMap(id)) return
+    // the gates and gate towers stood where the last map's cities were: build them again for this one
+    for (let i = this.structures.length - 1; i >= 0; i--) {
+      if (!this.structures[i].starter) continue
+      this.scene.remove(this.structures[i].mesh)
+      this.structures.splice(i, 1)
+    }
+    this.startersMade = false
     this.world.dispose()
     this.world = buildWorld(this.scene)
     this.world.setPlantDetail(this.perf.tier)
@@ -1423,6 +1433,12 @@ export class Game {
     saveMatchSetup(this.setup)
     // the map (MASTER_PLAN 8.7): rebuilt only when it differs from the one standing
     this.loadMap(this.setup.map ?? DEFAULT_MAP)
+    // an arena (the Ruined Plain): the Heartstone, your core, stands in the middle; the others wait hidden outside
+    this.arena = arenaHeart(id) ? currentMap().arena ?? null : null
+    this.world.placeCores((o) => !this.arena || o === id)
+    this.citySpots = this.arena ? [] : citySpotsNow()
+    this.gateShut = gateShutNow()
+    this.circlesKey = NaN
     // army size (step 3): soldiers per bastion from the side's size; the mode's numbers scale with it
     const baseMode = getMode(this.setup.mode)
     this.armyCap = armyCaps(baseMode, this.setup, id)
@@ -1533,6 +1549,7 @@ export class Game {
     this.ringT = 0
     this.warlordWave = 0
     this.standCap = null
+    this.hordeGate = 0
     if (this.stand) this.seedHeroes(id)
     else for (const faction of ORDER) this.seedArmy(faction)
     if (this.stand && !this.heroCards) this.heroCards = new HeroCards(this.hud)
@@ -1741,6 +1758,8 @@ export class Game {
     for (const id of ORDER) {
       this.coreState[id] = { hp: this.coreMax, alive: true }
     }
+    // an arena has no city gates or gate towers
+    if (this.arena) return
     if (this.startersMade) {
       for (const s of this.structures) {
         if (!s.starter) continue
@@ -1772,8 +1791,20 @@ export class Game {
     const fz = Math.cos(lay.yaw)
     const partner = ORDER.find((o) => o !== id && !this.foe(o, id)) ?? id
     const allies = allyHeroes(this.playerHero)
-    const homes = heroHomes(id, partner, allies)
+    // in the arena all five are one company round the Heartstone (no cities to come out of)
+    const homes = this.arena ? allies.map(() => id) : heroHomes(id, partner, allies)
     allies.forEach((h, k) => {
+      if (this.arena) {
+        const a = (k + 0.5) * (Math.PI / 2) + Math.PI / 4
+        const at = resolveCircle(Math.sin(a) * 7, Math.cos(a) * 7 - 2, 0.5, this.world.colliders)
+        const look = h === 'harmonist' ? id : h
+        const f = this.spawnFighter(id, 'defend', at.x, at.z, Math.atan2(at.x, at.z), look)
+        f.hero = h
+        f.bendEl = HEROES[h].el
+        f.homeX = at.x
+        f.homeZ = at.z
+        return
+      }
       const side = (k - 1.5) * 3
       const at = resolveCircle(lay.spawn.x - fz * side + fx * 3, lay.spawn.z + fx * side + fz * 3, 0.5, this.world.colliders)
       // the Harmonist ally wears the captain of its home city, recoloured in all four (9.5)
@@ -2044,9 +2075,9 @@ export class Game {
       const camp = this.standCamps[i]
       const lay = LAYOUTS[camp]
       for (let k = 0; k < plan[i]; k++) {
-        const at = resolveCircle(lay.spawn.x + (Math.random() - 0.5) * 7, lay.spawn.z + (Math.random() - 0.5) * 7, 0.5, this.world.colliders)
+        const at = this.hordeSpot(lay, 7)
         // the horde always marches (a skirmisher would hang about the centre waiting for company)
-        this.makeLegion(this.spawnFighter(camp, 'march', at.x, at.z, lay.yaw), pickLegion(Math.random()))
+        this.makeLegion(this.spawnFighter(camp, 'march', at.x, at.z, at.yaw), pickLegion(Math.random()))
       }
     }
     // from wave 5 a warlord leads the second half of the wave (9.4)
@@ -2055,13 +2086,27 @@ export class Game {
     if (st.phase === 'wave' && openCamps.length && warlordDue(st.wave, size - st.toSpawn, size, this.warlordWave === st.wave)) {
       this.warlordWave = st.wave
       const camp = openCamps[Math.floor(Math.random() * openCamps.length)]
-      const lay = LAYOUTS[camp]
-      const at = resolveCircle(lay.spawn.x, lay.spawn.z, 0.7, this.world.colliders)
-      this.makeLegion(this.spawnFighter(camp, 'march', at.x, at.z, lay.yaw, camp), 'warlord')
+      const at = this.hordeSpot(LAYOUTS[camp], 0)
+      this.makeLegion(this.spawnFighter(camp, 'march', at.x, at.z, at.yaw, camp), 'warlord')
       this.hint('A warlord leads this wave. Bring him down!')
       this.hintT = 3
     }
   }
+
+  /**
+   * Where a horde fighter steps out: before its camp's city on a map of cities (scattered `spread` m); in the
+   * arena, outside one of the four entrances in turn, facing in.
+   */
+  private hordeSpot(lay: { spawn: { x: number; z: number }; yaw: number }, spread: number): { x: number; z: number; yaw: number } {
+    if (this.arena) {
+      const p = arenaSpawn(this.arena, this.hordeGate++, Math.random())
+      const at = resolveCircle(p.x, p.z, 0.5, this.world.colliders)
+      return { x: at.x, z: at.z, yaw: Math.atan2(-at.x, -at.z) }
+    }
+    const at = resolveCircle(lay.spawn.x + (Math.random() - 0.5) * spread, lay.spawn.z + (Math.random() - 0.5) * spread, 0.5, this.world.colliders)
+    return { x: at.x, z: at.z, yaw: lay.yaw }
+  }
+  private hordeGate = 0
 
   /** Turns a fresh horde fighter into one of the Hollow Legion (9.4): its numbers, its size. */
   private makeLegion(f: Fighter, kind: LegionKind): void {
@@ -2162,8 +2207,10 @@ export class Game {
   private heroWorldNow(): PostWorld {
     if (this.heroWorld && this.heroWorldAt === this.matchTime) return this.heroWorld
     const home = LAYOUTS[this.element]
-    const gates = []
+    // in the arena the heroes' gates are points a short way from the Heartstone towards each entrance
+    const gates = this.arena ? arenaGates(this.arena).map((g) => ({ x: g.ox * ARENA.heroHold, z: g.oz * ARENA.heroHold, ox: g.ox, oz: g.oz, alive: true })) : []
     for (const s of this.structures) {
+      if (this.arena) break
       if (s.kind !== 'gate' || this.foe(s.faction, this.element)) continue
       const c = LAYOUTS[s.faction]
       const d = Math.hypot(s.x - c.x, s.z - c.z) || 1
@@ -5710,6 +5757,8 @@ export class Game {
   private hurtCore(id: ElementId, attacker: Fighter): void {
     const core = this.coreState[id]
     if (!core.alive || !this.mode.systems.cores) return
+    // in the arena the only core in play is the Heartstone (the camps' cores wait hidden outside)
+    if (this.arena && id !== this.element) return
     this.tallyHit(attacker.faction, id)
     const amount = coreDamageTaken(id, strikeFor(attacker.faction, attacker.damage, true).damage)
     core.hp -= amount
@@ -7487,6 +7536,11 @@ export class Game {
     for (const id of ORDER) {
       const chip = document.querySelector<HTMLElement>(`.chip[data-faction="${id}"]`)
       if (!chip) continue
+      // the arena has no cities: one chip, the Heartstone, with the heroes standing
+      chip.hidden = !!this.arena && id !== this.element
+      const name = chip.querySelector('b')
+      const label = this.arena ? 'Heartstone' : ELEMENTS[id].name
+      if (name && name.textContent !== label) name.textContent = label
       const state = this.coreState[id]
       const bar = chip.querySelector('i') as HTMLElement
       bar.style.width = `${clamp(state.hp / this.coreMax, 0, 1) * 100}%`
@@ -7507,7 +7561,9 @@ export class Game {
       } else if (small && this.stand) {
         // Last Stand: your city holds the Heartstone; the cities across the field are where the waves come from
         const heroes = this.fighters.filter((f) => f.alive && f.faction === id).length
-        const text = id === this.element
+        const text = this.arena
+          ? (state.alive ? `${heroes} of 5 heroes standing` : 'Broken')
+          : id === this.element
           ? (state.alive ? `Heartstone · ${heroes} hero${heroes === 1 ? '' : 'es'}` : 'Heartstone broken')
           : ally
           ? `Ally · ${heroes} hero${heroes === 1 ? '' : 'es'}`

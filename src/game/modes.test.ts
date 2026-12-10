@@ -271,19 +271,18 @@ const view = (player: ElementId, broken: ElementId[] = [], s: MatchSetup = setup
 
 // ---- Two-sided maps and Last Stand (8.8 / 9.2) ----
 {
-  // the Ruined Plain: always your side against the other, your ally the city beside yours
+  // the Ruined Plain is an arena for Last Stand only: any mode asked for there is Last Stand, 2 v 2
   equal(sidesLocked('siege', 'ruined-plain'), true)
   equal(sidesLocked('siege', 'bastions'), false)
   equal(sidesLocked('stand', 'bastions'), true)
-  const pairs: Record<ElementId, ElementId> = { earth: 'fire', fire: 'earth', air: 'water', water: 'air' }
   for (const id of ORDER) {
     for (const teams of TEAM_ORDER) {
       const s = normalizeSetup({ mode: 'conquest', teams, ally: 'water', map: 'ruined-plain' }, id)
-      equal(s.teams, 'duo', `${id} ${teams}: 2 v 2 on a two-sided map`)
-      equal(s.ally, pairs[id], `${id}: ally is the city on the same side`)
+      equal(s.mode, 'stand', `${id} ${teams}: the arena plays Last Stand`)
+      equal(s.teams, 'duo', `${id} ${teams}: 2 v 2 in the arena`)
+      assert(s.ally !== id, `${id}: an ally that is not you`)
       const t = teamsFor(s, id)
-      // the other side is one enemy team
-      for (const o of ORDER) equal(t[o] === 0, o === id || o === pairs[id], `${id}: ${o} on the right side`)
+      equal(ORDER.filter((o) => t[o] === 0).length, 2, `${id}: two cities on your side`)
     }
   }
   // the first map keeps every team setup
@@ -293,13 +292,12 @@ const view = (player: ElementId, broken: ElementId[] = [], s: MatchSetup = setup
   const setup = normalizeSetup({ mode: 'stand', teams: 'ffa', army: 100, map: 'ruined-plain' }, 'air')
   equal(setup.mode, 'stand')
   equal(setup.teams, 'duo')
-  equal(setup.ally, 'water')
+  assert(setup.ally !== 'air')
   equal(setup.army, 'standard')
   const mode = getMode('stand')
   const view = freshView(mode, setup, 'air')
   view.stand = { status: 'break', line: 'Hold the Heartstone. First wave in 12' }
-  equal(enemyBastion('earth', view), 'air', 'the horde marches on the Heartstone')
-  equal(enemyBastion('fire', view), 'air')
+  for (const foe of ORDER.filter((o) => o !== 'air' && o !== setup.ally)) equal(enemyBastion(foe, view), 'air', 'the horde marches on the Heartstone')
   equal(modeStatus(mode, view), 'play')
   equal(objectiveLine(mode, view), 'Hold the Heartstone. First wave in 12')
   equal(canRespawn(mode, view, 'air', 99), false, 'heroes come back by revive, not by timer')

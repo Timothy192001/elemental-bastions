@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict'
-import { BASE_POS, ROAD_LIST } from './elements.ts'
-import { CITY } from './base-plan.ts'
-import { CONQUEST_POSTS } from './conquest.ts'
+import { ROAD_LIST } from './elements.ts'
 import { BASTIONS, RUINED_PLAIN } from './map-defs.ts'
 import { mapProblem, useMap } from './maps.ts'
 import { RUIN, RUINS, layRuins, pieceColliders, ruinAt } from './ruins.ts'
@@ -18,24 +16,16 @@ assert.deepEqual(layRuins(RUINED_PLAIN), RUINS)
 // Every kind shows up.
 for (const k of ['house', 'hall', 'wall', 'tower', 'gate']) assert.ok(RUINS.some((s) => s.kind === k), k)
 
-const segDist = (x: number, z: number, s: { x1: number; z1: number; x2: number; z2: number }) => {
-  const dx = s.x2 - s.x1
-  const dz = s.z2 - s.z1
-  const t = Math.max(0, Math.min(1, ((x - s.x1) * dx + (z - s.z1) * dz) / (dx * dx + dz * dz)))
-  return Math.hypot(x - (s.x1 + dx * t), z - (s.z1 + dz * t))
-}
-for (const site of RUINS) {
-  // clear of cities (and their gate towers), roads and Conquest posts
-  for (const b of Object.values(BASE_POS)) assert.ok(Math.hypot(site.x - b.x, site.z - b.z) >= CITY.wallR + RUIN.cityGap + site.r - 1e-9)
-  for (const s of ROAD_LIST) assert.ok(segDist(site.x, site.z, s) >= RUIN.roadGap + site.r - 1e-9)
-  for (const p of CONQUEST_POSTS) assert.ok(Math.hypot(site.x - p.x, site.z - p.z) >= p.radius + RUIN.postGap + site.r - 1e-9)
-  // no two overlap
-  for (const o of RUINS) if (o !== site) assert.ok(Math.hypot(o.x - site.x, o.z - site.z) >= o.r + site.r + RUIN.siteGap - 1e-9)
-  // pieces and colliders stay near their site, and no collider sits on a road
+// the arena (the Ruined Plain has no cities): walls first, then the fallen houses
+const houses = RUINS.filter((r) => r.kind !== 'arena')
+assert.ok(RUINS.some((r) => r.kind === 'arena'), 'the arena walls')
+assert.ok(houses.length >= 30, `only ${houses.length} houses`)
+assert.equal(ROAD_LIST.length, 0, 'no roads between cities in an arena')
+for (const site of houses) {
+  // no two houses overlap
+  for (const o of houses) if (o !== site) assert.ok(Math.hypot(o.x - site.x, o.z - site.z) >= o.r + site.r + RUIN.siteGap - 1e-9)
+  // pieces stay near their site
   for (const p of site.pieces) assert.ok(Math.hypot(p.x - site.x, p.z - site.z) < site.r + 6, `${site.kind} piece ${p.t} strays`)
-  for (const c of site.colliders) {
-    for (const s of ROAD_LIST) assert.ok(segDist(c.x, c.z, s) > c.r + 1, 'collider on a road')
-  }
   assert.equal(ruinAt(site.x, site.z), site)
 }
 // A short wall stub does not block; a tall one does, along its length.

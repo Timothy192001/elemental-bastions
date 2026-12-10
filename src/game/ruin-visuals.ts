@@ -443,6 +443,121 @@ export function buildRuins(scene: THREE.Scene): RuinLooks {
         }
         break
       }
+      case 'rampart': {
+        // the fortress's curtain wall: each column of masonry on its own ground (the wall follows the land)
+        // with a footing sunk into it, a band course under the top, merlons on both parapets where it
+        // still stands whole, loose stones on the jagged tops where it does not
+        const n = p.cols.length
+        const step = p.len / n
+        const c = Math.cos(p.yaw)
+        const sn = Math.sin(p.yaw)
+        const col = pick(LOOK.stone, p.x, p.z, 21)
+        const foot = 1.4
+        for (let i = 0; i < n; i++) {
+          const h = p.cols[i]
+          const lx = -p.len / 2 + step * (i + 0.5)
+          const wx = p.x + c * lx
+          const wz = p.z - sn * lx
+          const shade = sooty(col, hash(lx * 1.7 + p.seed * 9) * 0.22)
+          const g = box(step + 0.03, h + foot, p.th, 1.6)
+          g.translate(0, (h + foot) / 2 - foot, 0)
+          S.add(tint(lay(g, wx, wz, p.yaw), shade, { color: LOOK.moss, y: Math.min(h * 0.4, 2.2), k: 0.4 }))
+          if (p.merlons) {
+            // band course, then a merlon on each parapet every other column
+            const band = box(step + 0.05, 0.32, p.th + 0.3, 1.4)
+            band.translate(0, h - 0.95, 0)
+            S.add(tint(lay(band, wx, wz, p.yaw), sooty(col, 0.12)))
+            if (i % 2 === 0) {
+              for (const side of [-1, 1]) {
+                const m = box(step * 0.95, 1.05, 0.62, 1.4)
+                m.translate(0, h + 0.5, side * (p.th / 2 - 0.31))
+                S.add(tint(lay(m, wx, wz, p.yaw), shade))
+              }
+            }
+          } else if (h > 0.8 && hash(lx * 3 + p.seed) < 0.6) {
+            // loose blocks on a broken top
+            const top = box(step * 0.85, 0.3, p.th * (0.5 + hash(lx + 7) * 0.4), 1.4)
+            top.rotateY((hash(lx + 1 + p.seed) - 0.5) * 0.4)
+            top.translate((hash(lx + 2) - 0.5) * 0.2, h + 0.1, (hash(lx + 3) - 0.5) * p.th * 0.4)
+            S.add(tint(lay(top, wx, wz, p.yaw), col))
+          }
+          // arrow slits here and there on whole stretches
+          if (p.merlons && i % 4 === 1 && h > 5) {
+            for (const side of [-1, 1]) {
+              const sl = box(0.22, 1.3, 0.06, 1)
+              sl.translate(0, h - 3.2, side * (p.th / 2 + 0.02))
+              S.add(tint(lay(sl, wx, wz, p.yaw), LOOK.char))
+            }
+          }
+          // stones knocked off it
+          if (hash(lx + p.seed * 5) < 0.35) {
+            const bx = wx + (hash(lx + 11) - 0.5) * 0.8
+            const side = hash(lx + 12) < 0.5 ? -1 : 1
+            const bz = wz + side * (p.th / 2 + 0.6 + hash(lx + 13) * 1.4)
+            const ox = p.x === wx ? 0 : 0
+            const sz = 0.3 + hash(lx + 14) * 0.35
+            const px = Math.abs(sn) > 0.5 ? wx + side * (p.th / 2 + 0.6 + hash(lx + 13) * 1.4) + ox : bx
+            const pz = Math.abs(sn) > 0.5 ? wz + (hash(lx + 11) - 0.5) * 0.8 : bz
+            brick(px, surfaceAt(px, pz) + sz * 0.4, pz, sz * 1.6, sz, sz * 1.1, (hash(lx + 15) - 0.5) * 0.8, hash(lx + 16) * 6, (hash(lx + 17) - 0.5) * 0.8, sooty(col, 0.1))
+          }
+        }
+        break
+      }
+      case 'keep': {
+        // a square tower: a sunk footing, a plinth, the shaft, a band and merlons on top when whole;
+        // battered: its top broken into a jagged ring of stumps, one side lower than the other
+        const col = sooty(pick(LOOK.stone, p.x, p.z, 22), 0.08)
+        const foot = 1.6
+        const plinth = box(p.w + 0.9, 1.6 + foot, p.w + 0.9, 1.6)
+        plinth.translate(0, (1.6 + foot) / 2 - foot, 0)
+        S.add(tint(lay(plinth, p.x, p.z, p.yaw), sooty(col, 0.1), { color: LOOK.moss, y: 1.2, k: 0.5 }))
+        const body = p.broken > 0 ? p.h * (0.82 - p.broken * 0.2) : p.h
+        const g = box(p.w, body + foot, p.w, 1.6)
+        g.translate(0, (body + foot) / 2 - foot, 0)
+        S.add(tint(lay(g, p.x, p.z, p.yaw), col, { color: LOOK.moss, y: 2.6, k: 0.4 }))
+        // arrow slits on each face, two storeys
+        for (let f = 0; f < 4; f++) {
+          const a = (f * Math.PI) / 2
+          for (const y of [body * 0.45, body * 0.75]) {
+            if (y > body - 1) continue
+            const sl = box(0.3, 1.5, 0.08, 1)
+            sl.translate(0, y, p.w / 2 + 0.03)
+            sl.rotateY(a)
+            S.add(tint(lay(sl, p.x, p.z, p.yaw), LOOK.char))
+          }
+        }
+        if (p.broken <= 0) {
+          const band = box(p.w + 0.5, 0.4, p.w + 0.5, 1.4)
+          band.translate(0, body - 0.2, 0)
+          S.add(tint(lay(band, p.x, p.z, p.yaw), sooty(col, 0.15)))
+          const per = Math.max(3, Math.round(p.w / 1.6))
+          for (let f = 0; f < 4; f++) {
+            for (let k = 0; k < per; k += 1) {
+              if (k % 2) continue
+              const m = box(p.w / per, 1.2, 0.7, 1.4)
+              m.translate(-p.w / 2 + (p.w / per) * (k + 0.5), body + 0.6, p.w / 2 - 0.35)
+              m.rotateY((f * Math.PI) / 2)
+              S.add(tint(lay(m, p.x, p.z, p.yaw), col))
+            }
+          }
+        } else {
+          // the broken top: stumps of wall round the rim, highest on one side
+          const per = Math.max(4, Math.round(p.w / 1.1))
+          for (let f = 0; f < 4; f++) {
+            for (let k = 0; k < per; k++) {
+              const u = hash(p.seed * 31 + f * 7 + k)
+              if (u < 0.25) continue
+              const hh = (p.h - body) * (0.2 + u * 0.8) * (f === Math.floor(p.seed * 4) ? 0.3 : 1)
+              if (hh < 0.3) continue
+              const m = box(p.w / per + 0.02, hh, 0.9, 1.4)
+              m.translate(-p.w / 2 + (p.w / per) * (k + 0.5), body + hh / 2, p.w / 2 - 0.45)
+              m.rotateY((f * Math.PI) / 2)
+              S.add(tint(lay(m, p.x, p.z, p.yaw), sooty(col, u * 0.25)))
+            }
+          }
+        }
+        break
+      }
       case 'tiles': {
         for (let i = 0; i < p.n; i++) {
           const a = hash(i * 0.91 + p.x) * Math.PI * 2

@@ -4,6 +4,7 @@
 // numbers, give it a new id and add it to MAP_DEFS. maps.ts (`useMap`) switches the game to it, and
 // `node --experimental-strip-types tools/maps/snapshot.ts <id>` prints its fingerprint.
 import type { ElementId } from './elements.ts'
+import type { ModeId } from './modes.ts'
 
 export interface Ridge {
   ax: number
@@ -73,6 +74,15 @@ export interface MapDef {
   plants?: { trees: number }
   /** Ground look: `dry` 0..1 bleaches the grass and dries the mud (a grassland in late summer). */
   ground?: { dry: number }
+  /**
+   * An arena (Last Stand on the Ruined Plain): no walled cities. One great square of ruined walls, `half` m from
+   * the centre to each wall, with an entrance `gate` m wide in the middle of each side; the Heartstone stands at
+   * the centre and the horde comes in through the four entrances. The `bases` are only where each city's
+   * (hidden) core waits outside the walls; the player's own is moved to the centre for the match (maps.ts).
+   */
+  arena?: { half: number; gate: number }
+  /** The modes this map can be played in (all when left out). */
+  modes?: ModeId[]
 }
 
 /** Distance from the centre to each city in the first map (it doubled in December 2026; it was 52). */
@@ -126,61 +136,58 @@ export const BASTIONS: MapDef = {
   centrePost: 'Crossroads Shrine',
 }
 
-// the Ruined Plain's cities: two pairs, south (Earth, Fire) and north (Air, Water)
-const SX = 56
-const SZ = 82
+// the Ruined Plain's arena: the square of walls, and the camps outside its four entrances
+const AH = 92
+const CAMP = 122
 
 /**
- * The Ruined Plain: a smaller, flatter field of fallen Earth Kingdom towns between the four cities,
- * under the walls of a great earth city on the northern horizon.
+ * The Ruined Plain: a fallen Earth Kingdom fortress, one great square of broken walls with an entrance in
+ * each side, ruined houses along the walls and an open ground in the middle round the Heartstone, under the
+ * walls of a great earth city on the northern horizon. Last Stand only.
  */
 export const RUINED_PLAIN: MapDef = {
   id: 'ruined-plain',
   name: 'The Ruined Plain',
-  blurb: 'An open plain of fallen Earth Kingdom towns, under the walls of a great earth city on the horizon.',
+  blurb: 'A fallen Earth Kingdom fortress: four broken walls round an open ground, under a great earth city on the horizon. Last Stand.',
   worldHalf: 152,
   fieldLimit: 130,
+  // the cities' cores wait outside the four entrances (hidden); the player's moves to the centre
   bases: {
-    earth: { x: -SX, z: -SZ },
-    fire: { x: SX, z: -SZ },
-    air: { x: -SX, z: SZ },
-    water: { x: SX, z: SZ },
+    earth: { x: 0, z: -CAMP },
+    fire: { x: CAMP, z: 0 },
+    air: { x: -CAMP, z: 0 },
+    water: { x: 0, z: CAMP },
   },
-  sides: true,
   terrain: {
-    // an open plain: long low swells, little roughness
+    // the fortress floor: long low swells, little roughness
     hills: [
-      { amp: 2.4, wave: 120 },
-      { amp: 0.8, wave: 42 },
-      { amp: 0.22, wave: 12 },
+      { amp: 1.3, wave: 120 },
+      { amp: 0.45, wave: 42 },
+      { amp: 0.16, wave: 12 },
     ],
     seed: { x: -61.7, z: 23.4 },
-    plateauHeight: 1.4,
-    plateauRadius: 54,
-    plateauRamp: 22,
+    plateauHeight: 0,
+    // no city plateaus in an arena
+    plateauRadius: 0,
+    plateauRamp: 1,
     rimHeight: 13,
     rimInset: 4,
     rimWidth: 22,
   },
-  // low rocky spines out by the east and west edges and the south; the north stays open toward the great city
+  // low rocky spines outside the walls, east and west
   ridges: [
-    { ax: -124, az: -18, bx: -115, bz: 20, height: 4.5, width: 6 },
-    { ax: 124, az: 18, bx: 115, bz: -20, height: 4.5, width: 6 },
-    { ax: -18, az: -125, bx: 20, bz: -116, height: 4, width: 5.5 },
+    { ax: -124, az: -40, bx: -118, bz: -70, height: 4.5, width: 5 },
+    { ax: 124, az: 40, bx: 118, bz: 70, height: 4.5, width: 5 },
   ],
-  hazards: [
-    { x: 118, z: -30, r: 3.6, kind: 'lava' },
-    { x: -116, z: -38, r: 3.0, kind: 'lava' },
-    { x: 0, z: 121, r: 3.4, kind: 'ice' },
-    { x: 119, z: 30, r: 3.0, kind: 'ice' },
-  ],
-  lagoon: { r: 52, dry: 46.5 },
+  hazards: [],
+  lagoon: null,
   centrePost: 'Fallen Shrine',
-  postShare: 0.42,
-  ruins: { sites: 48, seed: 7 },
+  ruins: { sites: 46, seed: 7 },
   backdrop: { kind: 'earth-capital', x: 0, z: 390 },
-  plants: { trees: 0.3 },
-  ground: { dry: 0.75 },
+  plants: { trees: 0.2 },
+  ground: { dry: 0.8 },
+  arena: { half: AH, gate: 14 },
+  modes: ['stand'],
 }
 
 /** Every map, in the order the match setup lists them. */

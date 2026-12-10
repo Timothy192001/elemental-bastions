@@ -45,4 +45,4 @@ The roads (each city to the centre, and round the ring of cities), the Conquest 
 
 ## Not per map yet
 
-These are good next fields when a map needs them: the sky and time of day, the ground colours of each city's land, which trees grow, and the number of cities (always four, one per element). The second map, `RUINED_PLAIN` in `map-defs.ts`, is a worked example of the optional fields.
+These are good next fields when a map needs them: the sky and time of day, the ground colours of each city's land, which trees grow, and the number of cities (always four, one per element). The second map, `RUINED_PLAIN` in `map-defs.ts`, is a worked example of the optional fields, including `arena` (one walled fortress with the Heartstone in the centre instead of four cities, see `arena.ts`) and `modes` (the modes the map offers).

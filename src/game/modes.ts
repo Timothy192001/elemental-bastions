@@ -123,7 +123,7 @@ export const MODES: Record<ModeId, ModeDef> = {
   stand: {
     id: 'stand',
     name: 'Last Stand',
-    blurb: 'Your side holds the Heartstone, your city\'s core, against ten waves from across the field, up to 100 at once. A fallen hero is only down: stand beside them to bring them back.',
+    blurb: 'Five heroes hold the Heartstone in the middle of a ruined fortress against ten waves pouring in through its gates, up to 100 at once. A fallen hero is only down: stand beside them to bring them back.',
     win: 'waves',
     respawn: 'revive',
     respawnDelay: 0,
@@ -271,8 +271,10 @@ function dist(a: ElementId, b: ElementId): number {
 /** A valid setup for `player` from anything (a saved object, partial input); fills in defaults. */
 export function normalizeSetup(raw: unknown, player: ElementId): MatchSetup {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
-  const mode = getMode(r.mode)
   const map = normalizeMap(r.map)
+  // a map made for some modes only (the Ruined Plain's arena: Last Stand) plays the first of them otherwise
+  const only = mapDefById(map).modes
+  const mode = getMode(only && !only.includes(getMode(r.mode).id) ? only[0] : r.mode)
   // your side against the other (8.8 / 9.2): on a two-sided map, and in Last Stand, always 2 v 2 with the city beside yours
   if (sidesLocked(mode.id, map)) {
     const ally = sidePartner(player, mapDefById(map))
@@ -287,7 +289,8 @@ export function normalizeSetup(raw: unknown, player: ElementId): MatchSetup {
 
 /** Are the teams fixed as your side against the other? (a two-sided map, or Last Stand) */
 export function sidesLocked(mode: ModeId, map: string): boolean {
-  return mode === 'stand' || mapDefById(map).sides === true
+  const def = mapDefById(map)
+  return mode === 'stand' || def.sides === true || !!def.arena
 }
 
 /** Team number per bastion. Bastions with the same number are allies. The player's team is 0. */
