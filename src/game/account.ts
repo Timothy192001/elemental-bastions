@@ -27,7 +27,17 @@ export interface Account {
   kills: number
   /** Last Stand records (9.7): the most waves held and the most foes defeated in one match, per hero. */
   stand: Partial<Record<HeroId, StandBest>>
+  /** Fortress Siege records (10.12) per war band name: the fastest win (s, 0 = not won yet), the most lines taken. */
+  assault: Record<string, AssaultBest>
 }
+
+export interface AssaultBest {
+  seconds: number
+  lines: number
+}
+
+/** At most this many war bands keep a Fortress Siege record (the oldest is dropped). */
+export const ASSAULT_BANDS = 12
 
 export interface StandBest {
   wave: number
@@ -78,6 +88,7 @@ export function newAccount(rand: () => number, crest: ElementId = 'fire', now = 
     wins: 0,
     kills: 0,
     stand: {},
+    assault: {},
   }
 }
 
@@ -115,7 +126,19 @@ export function normalizeAccount(value: unknown): Account | null {
     wins: Math.min(matches, count(v.wins)),
     kills: count(v.kills),
     stand: normalizeStand(v.stand),
+    assault: normalizeAssault(v.assault),
   }
+}
+
+function normalizeAssault(value: unknown): Record<string, AssaultBest> {
+  const out: Record<string, AssaultBest> = {}
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return out
+  for (const [name, b] of Object.entries(value as Record<string, unknown>).slice(-ASSAULT_BANDS)) {
+    if (typeof b !== 'object' || b === null || name.length === 0 || name.length > 40) continue
+    const r = b as Record<string, unknown>
+    out[name] = { seconds: count(r.seconds), lines: count(r.lines) }
+  }
+  return out
 }
 
 function normalizeStand(value: unknown): Partial<Record<HeroId, StandBest>> {
@@ -159,6 +182,17 @@ export interface MatchResult {
   waves?: number
   /** Last Stand (9.7): the hero played, for the records. */
   hero?: HeroId
+  /** Fortress Siege (10.12): lines taken (each earns like a post), and the war band's name for the records. */
+  lines?: number
+  band?: string
+}
+
+/** Which Fortress Siege records a match beat (none the first time a war band plays: that only sets them). */
+export interface AssaultRecord {
+  /** a faster win than this band's best (or its first win after losses) */
+  time: boolean
+  lines: boolean
+  before: AssaultBest | null
 }
 
 /** Which Last Stand records a match beat (none before the hero has a record: the first match only sets them). */
@@ -178,13 +212,16 @@ export function xpForMatch(r: MatchResult): number {
     (r.won ? x.win : 0) +
     Math.min(count(r.kills), x.killCap) * x.kill +
     count(r.cores) * x.core +
-    count(r.posts) * x.post +
+    (count(r.posts) + count(r.lines)) * x.post +
     Math.min(Math.floor(count(r.seconds) / 60), x.minuteCap) * x.minute
   )
 }
 
 /** The account after a match, and what changed (for the end screen). */
-export function afterMatch(a: Account, r: MatchResult): { account: Account; gained: number; levelUp: boolean; record: StandRecord | null } {
+export function afterMatch(
+  a: Account,
+  r: MatchResult,
+): { account: Account; gained: number; levelUp: boolean; record: StandRecord | null; fort: AssaultRecord | null } {
   const gained = xpForMatch(r)
   const before = levelFor(a.xp).level
   const account: Account = {
@@ -194,6 +231,20 @@ export function afterMatch(a: Account, r: MatchResult): { account: Account; gain
     wins: a.wins + (r.won ? 1 : 0),
     kills: a.kills + count(r.kills),
     stand: { ...a.stand },
+    assault: { ...a.assault },
+  }
+  let fort: AssaultRecord | null = null
+  if (r.lines !== undefined && typeof r.band === 'string' && r.band.length > 0) {
+    const band = r.band.slice(0, 40)
+    const old = a.assault[band] ?? null
+    const lines = count(r.lines)
+    const secs = r.won ? Math.max(1, count(r.seconds)) : 0
+    const best = { seconds: secs && old?.seconds ? Math.min(secs, old.seconds) : secs || (old?.seconds ?? 0), lines: Math.max(lines, old?.lines ?? 0) }
+    delete account.assault[band]
+    account.assault[band] = best
+    const names = Object.keys(account.assault)
+    for (const n of names.slice(0, Math.max(0, names.length - ASSAULT_BANDS))) delete account.assault[n]
+    fort = { time: !!old && secs > 0 && (old.seconds === 0 || secs < old.seconds), lines: !!old && lines > old.lines, before: old }
   }
   let record: StandRecord | null = null
   if (r.waves !== undefined && r.hero && HERO_IDS.includes(r.hero)) {
@@ -203,7 +254,7 @@ export function afterMatch(a: Account, r: MatchResult): { account: Account; gain
     account.stand[r.hero] = { wave: Math.max(wave, old?.wave ?? 0), kills: Math.max(kills, old?.kills ?? 0) }
     record = { wave: !!old && wave > old.wave, kills: !!old && kills > old.kills, before: old }
   }
-  return { account, gained, levelUp: levelFor(account.xp).level > before, record }
+  return { account, gained, levelUp: levelFor(account.xp).level > before, record, fort }
 }
 
 /** The end screen's line for a new Last Stand record, or ''. `name` is the hero's name. */
@@ -211,6 +262,14 @@ export function standBestLine(record: StandRecord | null, name: string, waves: n
   if (!record || (!record.wave && !record.kills)) return ''
   if (record.wave && record.kills) return `New bests for ${name}: wave ${waves} and ${kills} foes.`
   return record.wave ? `New best for ${name}: wave ${waves}.` : `New best for ${name}: ${kills} foes in one match.`
+}
+
+/** The end screen's line for a new Fortress Siege record, or ''. `secs` formatted m:ss. */
+export function assaultBestLine(fort: AssaultRecord | null, band: string, seconds: number, lines: number): string {
+  if (!fort || (!fort.time && !fort.lines)) return ''
+  const t = `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
+  if (fort.time) return `New best for ${band}: the Throne broken in ${t}.`
+  return `New best for ${band}: ${lines} line${lines === 1 ? '' : 's'} taken.`
 }
 
 // ---- transfer code: the whole account as one line of text, with a check so typos are caught ----

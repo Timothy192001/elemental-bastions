@@ -574,6 +574,13 @@ other, it says so.
 - **Files:** `assault-calls.ts` (pure lines), `music.ts` / `score.ts` (a new mood), `progress.ts`,
   `account.ts`.
 
+- **Built (chat B, 10 Dec), the pure half:** `assault-calls.ts` (flyover path and timing, line / ticket / Throne
+  calls told apart by zone ids, `assaultMood`), `score.ts` moods `'march'` and `'walls'` (the keep keeps
+  `'final'`), `account.ts` records per war band (`Account.assault`, `assaultBestLine`), `progress.ts` trophies
+  `assault_gate` / `assault_throne` (event `assault_end`). Tests: `assault-calls.test.ts`, `score.test.ts`,
+  `account.test.ts`. The game side (calling them from `updateIntro`, `stepAssaultMode`, `pulseMusic`, `showEnd`)
+  is in `game.ts`, so chat A wires it (see HANDOFF).
+
 ### 10.13 Phone speed [A] — after 10.7 and 10.4
 
 - **What:**
