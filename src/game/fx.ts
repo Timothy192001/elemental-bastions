@@ -383,7 +383,7 @@ export class FxBus {
           if (a <= 0.004) discard;
           #ifdef FX_LIT
             // lit from above in screen space whatever the puff's turn: the sky side is brighter
-            vec3 col = vColor * tex.rgb * mix(0.78, 1.18, clamp(0.5 + c.y * 1.4, 0.0, 1.0));
+            vec3 col = vColor * (0.35 + 0.65 * tex.rgb) * mix(0.8, 1.06, clamp(0.5 + c.y * 1.4, 0.0, 1.0));
           #else
             // glows: the bright core runs a little hotter towards white
             vec3 col = vColor * tex.rgb + vec3(0.12) * tex.r * tex.r * vColor.r;
@@ -970,8 +970,8 @@ export class FxBus {
         px += this.vx[i] * step
         py += this.vy[i] * step
         pz += this.vz[i] * step
-        this.sizes[i] = baseSz * (0.75 + ageNorm * 0.9)
-        this.alphas[i] = fade * 0.52
+        this.sizes[i] = baseSz * (0.8 + ageNorm * 1.3)
+        this.alphas[i] = fade * 0.4
       } else if (m === MODE_EARTH_CHIP) {
         this.vy[i] -= 14.5 * step
         px += this.vx[i] * step
@@ -1173,8 +1173,9 @@ export class FxBus {
           py = this.floor[i] + 0.15
           this.vy[i] = 0
         }
-        this.sizes[i] = baseSz * (0.55 + ageNorm * 1.5)
-        this.alphas[i] = Math.min(1, ageNorm * 8) * (1 - ageNorm) * (1 - ageNorm * 0.4) * 0.85
+        // (look pass) spreads wider and thinner, so a cloud of it reads as dust, not cotton balls
+        this.sizes[i] = baseSz * (0.7 + ageNorm * 2.0)
+        this.alphas[i] = Math.min(1, ageNorm * 8) * (1 - ageNorm) * (1 - ageNorm * 0.4) * 0.6
       } else if (m === MODE_LEAF) {
         // the air slows it; it falls slowly, swaying side to side and flickering as it turns
         const drag = Math.exp(-2.2 * step)
