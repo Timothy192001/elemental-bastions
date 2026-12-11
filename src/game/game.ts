@@ -1866,6 +1866,7 @@ export class Game {
   start(id: ElementId, setup: unknown = this.setup): void {
     if (this.phase === 'play' || this.phase === 'intro' || this.phase === 'ending') return
     this.element = id
+    this.wheel?.close()
     this.setup = normalizeSetup(setup, id)
     saveMatchSetup(this.setup)
     // the map (MASTER_PLAN 8.7): rebuilt only when it differs from the one standing
@@ -7829,6 +7830,8 @@ export class Game {
   }
 
   private beginEnding(kind: 'win' | 'lose'): void {
+    // a move wheel held open as the last foe falls must not stay over the end screen (or slow the next match)
+    this.wheel?.close()
     if (this.phase === 'ending' || this.phase === 'ended') return
     // the winning blow in slow motion with the camera in close, if it just happened (not with Reduce Motion)
     if (kind === 'win' && !this.reduceMotion && this.matchTime - this.lastBlow.t < 1.5) this.finishT = 0

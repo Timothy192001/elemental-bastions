@@ -183,8 +183,9 @@ export class SetupPanel {
 
   private pick(change: Partial<MatchSetup>): void {
     const focusKey = (document.activeElement as HTMLElement | null)?.dataset?.key
-    // Last Stand is made for the Ruined Plain (9.2): picking it there from the first map moves to that map
-    if (change.mode === 'stand' && normalizeMap(this.setup.map) === 'bastions' && mapList().some((m) => m.id === 'ruined-plain')) {
+    // Last Stand is made for the Ruined Plain (9.2): picking it from any map that is not an arena moves there (from
+    // Mars Hill or the citadel too: the menu picks the mode first, so this is the usual way in)
+    if (change.mode === 'stand' && !mapList().find((m) => m.id === normalizeMap(this.setup.map))?.arena && mapList().some((m) => m.id === 'ruined-plain')) {
       change = { ...change, map: 'ruined-plain' }
     }
     // Fortress Siege is played on a fortress (10.6): picking it moves to the Hollow Citadel
