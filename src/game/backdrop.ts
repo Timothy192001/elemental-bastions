@@ -110,13 +110,16 @@ function farHeight(x: number, z: number, bd: Backdrop | null): number {
 const FOG_FROM = 'float fogDist = length( fogRel );'
 const FOG_MIX = 'gl_FragColor.rgb = mix( gl_FragColor.rgb, distCol, fogFar01 );'
 
+/** The far haze patch on a shader (exported for real-backdrop.ts, realism Stage 2: hook only). */
+export function farHazeShader(sh: { fragmentShader: string }): void {
+  const chunk = THREE.ShaderChunk.fog_fragment
+    .replace(FOG_FROM, 'float fogDist = length( fogRel ); fogDist = min( fogDist, 120.0 ) + max( fogDist - 120.0, 0.0 ) * 0.12;')
+    .replace(FOG_MIX, 'gl_FragColor.rgb = mix( gl_FragColor.rgb, distCol, min( fogFar01, 0.5 ) );')
+  sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', chunk)
+}
+
 function farHaze<T extends THREE.Material>(m: T): T {
-  m.onBeforeCompile = (sh) => {
-    const chunk = THREE.ShaderChunk.fog_fragment
-      .replace(FOG_FROM, 'float fogDist = length( fogRel ); fogDist = min( fogDist, 120.0 ) + max( fogDist - 120.0, 0.0 ) * 0.12;')
-      .replace(FOG_MIX, 'gl_FragColor.rgb = mix( gl_FragColor.rgb, distCol, min( fogFar01, 0.5 ) );')
-    sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', chunk)
-  }
+  m.onBeforeCompile = farHazeShader
   m.customProgramCacheKey = () => 'eb-far-haze'
   return m
 }
@@ -348,8 +351,8 @@ function capital(bd: Backdrop, base: number): CapitalParts {
 
 // ---------- building it ----------
 
-export function buildBackdrop(scene: THREE.Scene, bd: Backdrop | null): { meshes: number } {
-  if (!bd || !hazeChunkOk()) return { meshes: 0 }
+export function buildBackdrop(scene: THREE.Scene, bd: Backdrop | null): { meshes: number; parts: THREE.Object3D[] } {
+  if (!bd || !hazeChunkOk()) return { meshes: 0, parts: [] }
   const added: THREE.Object3D[] = []
   const put = (o: THREE.Object3D | null) => {
     if (!o) return
@@ -377,9 +380,14 @@ export function buildBackdrop(scene: THREE.Scene, bd: Backdrop | null): { meshes
   const roofMat = farHaze(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, side: THREE.DoubleSide }))
   const plasterMat = farHaze(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 }))
   const darkMat = farHaze(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }))
-  put(parts.stone.mesh(stoneMat, false))
-  put(parts.roofs.mesh(roofMat, false))
-  put(parts.plaster.mesh(plasterMat, false))
+  // realism hook: real-backdrop.ts swaps these materials by role (Stage 2)
+  const role = (o: THREE.Mesh | null, r: string) => {
+    if (o) o.userData.realRole = r
+    return o
+  }
+  put(role(parts.stone.mesh(stoneMat, false), 'stone'))
+  put(role(parts.roofs.mesh(roofMat, false), 'roof'))
+  put(role(parts.plaster.mesh(plasterMat, false), 'plaster'))
   put(parts.dark.mesh(darkMat, false))
   // houses: one instanced body and one instanced roof
   const H = parts.houses
@@ -406,11 +414,13 @@ export function buildBackdrop(scene: THREE.Scene, bd: Backdrop | null): { meshes
       tops.setMatrixAt(i, m.compose(v.set(h.x, h.y + h.h, h.z), q, s.set((h.w + 1.4) / Math.SQRT2, 2.2 + h.w * 0.18, (h.d + 1.4) / Math.SQRT2)))
       tops.setColorAt(i, c.setHex(pick(LOOKS.houseRoof, h.seed * 1.7)))
     })
+    bodies.userData.realRole = 'plaster'
+    tops.userData.realRole = 'roof'
     for (const im of [bodies, tops]) {
       im.instanceMatrix.needsUpdate = true
       im.computeBoundingSphere()
       put(im)
     }
   }
-  return { meshes: added.length }
+  return { meshes: added.length, parts: added }
 }

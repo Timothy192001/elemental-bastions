@@ -17,6 +17,7 @@ import { buildRuins } from './ruin-visuals.ts'
 import { buildFortress } from './fortress-visuals.ts'
 import { fortressFeatures } from './fortress.ts'
 import { buildBackdrop } from './backdrop.ts'
+import { RealBackdrop } from './real-backdrop.ts'
 import { ROAD, roadX } from './outposts.ts'
 import { currentMap } from './maps.ts'
 import { buildGroundChunks, type GroundChunks } from './ground-chunks.ts'
@@ -1415,7 +1416,7 @@ export function buildWorld(scene: THREE.Scene): World {
   const fortDef = currentMap().fortress
   if (fortDef) buildFortress(scene, fortressFeatures(fortDef))
   // The land past the rim and, on some maps, a great city on the horizon (scenery only).
-  buildBackdrop(scene, currentMap().backdrop ?? null)
+  const realBack = new RealBackdrop(buildBackdrop(scene, currentMap().backdrop ?? null).parts) // realism hook (Stage 2)
 
   // Everything above was placed on flat ground at y = 0: lift it onto the terrain.
   for (const child of scene.children) {
@@ -1442,6 +1443,7 @@ export function buildWorld(scene: THREE.Scene): World {
   return {
     dispose() {
       stopPaint()
+      realBack.dispose() // realism hook (Stage 2)
       ground.dispose()
       for (const o of added) {
         scene.remove(o)
@@ -1484,6 +1486,7 @@ export function buildWorld(scene: THREE.Scene): World {
     heat: surfaces.heat,
     setPlantDetail(tier: ConcreteTier) {
       nature.setDetail(tier)
+      realBack.setTier(tier) // realism hook (Stage 2)
     },
     update(time: number, cam: { x: number; y: number; z: number }) {
       ground.update(cam.x, cam.z, groundBudget)

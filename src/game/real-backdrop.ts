@@ -1,0 +1,60 @@
+// Real materials on the backdrop (realism upgrade, Stage 2): the far Earth capital past the Ruined Plain's rim gets
+// the scanned stone, roof-tile and plaster sets (real-materials.ts) in place of flat vertex colours, keeping its
+// colours as the tint and its far haze. backdrop.ts tags each mesh with `userData.realRole`; world.ts calls
+// `setTier` from setPlantDetail (hook only). The first call picks each material's maps (before the first frame);
+// later calls only swap texture sizes (no shader rebuild mid-match). Off switch: REAL_BACKDROP.on = false.
+import * as THREE from 'three'
+import { farHazeShader } from './backdrop.ts'
+import type { RealTier } from './real-plan.ts'
+import { disposeReal, realMaterial, retierReal } from './real-materials.ts'
+
+/** Tuning (listed in HANDOFF.md). */
+export const REAL_BACKDROP = {
+  on: true,
+  // tint: the old stone texture darkened the vertex colours to about this; kept so the capital's brightness holds
+  stone: { set: 'castle_wall_slates', tile: 3.2, wear: 'earth', roughness: 0.95, tint: 0x9a9a9a },
+  roof: { set: 'grey_roof_tiles', tile: 3, wear: 'none', roughness: 0.6, tint: 0xffffff },
+  plaster: { set: 'plastered_wall_03', tile: 4, wear: 'none', roughness: 0.92, tint: 0xffffff },
+} as const
+
+type Role = 'stone' | 'roof' | 'plaster'
+
+export class RealBackdrop {
+  private made = false
+  private mats: THREE.Material[] = []
+
+  constructor(private parts: THREE.Object3D[]) {}
+
+  setTier(tier: RealTier): void {
+    if (!REAL_BACKDROP.on || !this.parts.length) return
+    if (this.made) {
+      for (const m of this.mats) retierReal(m, tier)
+      return
+    }
+    this.made = true
+    for (const o of this.parts) {
+      const role = o.userData.realRole as Role | undefined
+      if (!role || !(o instanceof THREE.Mesh)) continue
+      const old = o.material as THREE.MeshStandardMaterial
+      const look = REAL_BACKDROP[role]
+      const m = realMaterial(look.set, {
+        tier,
+        tile: look.tile,
+        wear: look.wear,
+        tint: look.tint,
+        extra: farHazeShader,
+        extraKey: 'far-haze',
+        params: { vertexColors: old.vertexColors, side: old.side, roughness: look.roughness },
+      })
+      o.material = m
+      old.dispose()
+      this.mats.push(m)
+    }
+  }
+
+  dispose(): void {
+    for (const m of this.mats) m.dispose()
+    this.mats = []
+    disposeReal()
+  }
+}

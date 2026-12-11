@@ -22,6 +22,9 @@ rips, or Mixamo files redistributed as standalone animations. Code licences: `TH
 | Universal Base Characters (Standard) | Quaternius | [itch.io](https://quaternius.itch.io/universal-base-characters) | 2026-12-06 | Captain face, eyes, brows and hair |
 | Cliff Side (texture) | James Ray Cock, Jenelle van Heerden, Dario Barresi | [Poly Haven](https://polyhaven.com/a/cliff_side) | 2026-12-11 | Mountains and valley cliffs (realism Stage 4) |
 | Wooden Lantern 01 (model) | James Ray Cock | [Poly Haven](https://polyhaven.com/a/wooden_lantern_01) | 2026-12-11 | Lantern clutter (realism Stage 3) |
+| Castle Wall Slates (texture) | Rob Tuytel | [Poly Haven](https://polyhaven.com/a/castle_wall_slates) | 2026-12-11 | Far capital stone (Stage 2) |
+| Grey Roof Tiles (texture) | Rob Tuytel | [Poly Haven](https://polyhaven.com/a/grey_roof_tiles) | 2026-12-11 | Far capital roofs (Stage 2) |
+| Plastered Wall 03 (texture) | Rob Tuytel | [Poly Haven](https://polyhaven.com/a/plastered_wall_03) | 2026-12-11 | Far capital plaster (Stage 2) |
 
 ## Needs credit (CC BY)
 

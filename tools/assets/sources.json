@@ -3,6 +3,27 @@
   "assets": [
     {
       "files": [
+        "textures/real/castle_wall_slates/castle_wall_slates_col_1024.webp",
+        "textures/real/castle_wall_slates/castle_wall_slates_col_256.webp",
+        "textures/real/castle_wall_slates/castle_wall_slates_col_512.webp",
+        "textures/real/castle_wall_slates/castle_wall_slates_nor_1024.webp",
+        "textures/real/castle_wall_slates/castle_wall_slates_nor_512.webp",
+        "textures/real/castle_wall_slates/castle_wall_slates_rough_1024.webp"
+      ],
+      "id": "polyhaven:castle_wall_slates",
+      "name": "Castle Wall Slates",
+      "author": "Rob Tuytel",
+      "source": "Poly Haven",
+      "url": "https://polyhaven.com/a/castle_wall_slates",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://polyhaven.com/license",
+      "fetched": "2026-12-11",
+      "aiAssisted": false,
+      "stage": "realism-2",
+      "usedFor": "Far capital stone (Stage 2)"
+    },
+    {
+      "files": [
         "textures/real/cliff_side/cliff_side_col_1024.webp",
         "textures/real/cliff_side/cliff_side_col_256.webp",
         "textures/real/cliff_side/cliff_side_col_512.webp",
@@ -41,6 +62,27 @@
       "note": "Re-saved as smaller JPEGs; see public/textures/LICENSE.txt"
     },
     {
+      "files": [
+        "textures/real/grey_roof_tiles/grey_roof_tiles_col_1024.webp",
+        "textures/real/grey_roof_tiles/grey_roof_tiles_col_256.webp",
+        "textures/real/grey_roof_tiles/grey_roof_tiles_col_512.webp",
+        "textures/real/grey_roof_tiles/grey_roof_tiles_nor_1024.webp",
+        "textures/real/grey_roof_tiles/grey_roof_tiles_nor_512.webp",
+        "textures/real/grey_roof_tiles/grey_roof_tiles_rough_1024.webp"
+      ],
+      "id": "polyhaven:grey_roof_tiles",
+      "name": "Grey Roof Tiles",
+      "author": "Rob Tuytel",
+      "source": "Poly Haven",
+      "url": "https://polyhaven.com/a/grey_roof_tiles",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://polyhaven.com/license",
+      "fetched": "2026-12-11",
+      "aiAssisted": false,
+      "stage": "realism-2",
+      "usedFor": "Far capital roofs (Stage 2)"
+    },
+    {
       "id": "polyhaven:japanese_stone_wall",
       "name": "Japanese Stone Wall",
       "author": "Rico Cilliers, Charlotte Baglioni, Dario Barresi",
@@ -57,6 +99,27 @@
         "textures/japanese_stone_wall_nor.jpg"
       ],
       "note": "Re-saved as smaller JPEGs; see public/textures/LICENSE.txt"
+    },
+    {
+      "files": [
+        "textures/real/plastered_wall_03/plastered_wall_03_col_1024.webp",
+        "textures/real/plastered_wall_03/plastered_wall_03_col_256.webp",
+        "textures/real/plastered_wall_03/plastered_wall_03_col_512.webp",
+        "textures/real/plastered_wall_03/plastered_wall_03_nor_1024.webp",
+        "textures/real/plastered_wall_03/plastered_wall_03_nor_512.webp",
+        "textures/real/plastered_wall_03/plastered_wall_03_rough_1024.webp"
+      ],
+      "id": "polyhaven:plastered_wall_03",
+      "name": "Plastered Wall 03",
+      "author": "Rob Tuytel",
+      "source": "Poly Haven",
+      "url": "https://polyhaven.com/a/plastered_wall_03",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://polyhaven.com/license",
+      "fetched": "2026-12-11",
+      "aiAssisted": false,
+      "stage": "realism-2",
+      "usedFor": "Far capital plaster (Stage 2)"
     },
     {
       "id": "polyhaven:rock_07",
