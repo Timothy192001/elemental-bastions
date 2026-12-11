@@ -5491,12 +5491,15 @@ export class Game {
     s.castLead = f.castLead
     s.flying = mv.flying ? FLIGHT[f.faction].kind : this.storm.active && f === this.stormOwner ? 'spout' : ''
     // The player's head follows the camera; feet settle onto the slope (player only, for cost).
-    s.lookYaw = hero ? Math.atan2(Math.sin(this.camYaw - f.yaw), Math.cos(this.camYaw - f.yaw)) : 0
     s.groundAt = hero ? heightAt : null
     s.baseY = heightAt(f.x, f.z) - (f.alive ? 0 : bodySink(f.deadT))
     // an enemy within 15 m keeps the idle guard up (MASTER_PLAN 2.3)
     const foe = this.nearestFighterNear(f.faction, f.x, f.z, 15)
     s.foeDist = foe ? Math.hypot(foe.x - f.x, foe.z - f.z) : Infinity
+    // look plan Step 25.2: head and eyes turn to the nearest foe (Step 37 makes it the lock-on target);
+    // with none near, the player's follow the camera and a bot's look ahead
+    const lookTo = foe ? Math.atan2(foe.x - f.x, foe.z - f.z) : hero ? this.camYaw : f.drawYaw
+    s.lookYaw = Math.atan2(Math.sin(lookTo - f.drawYaw), Math.cos(lookTo - f.drawYaw))
     // an air hit's gust whips the hair and hanging armour (MASTER_PLAN 6.4)
     const gk = f.gustT > 0 ? f.gustT / AIR.hit.gust : 0
     s.gustX = f.gustX * gk
