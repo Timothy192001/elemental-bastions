@@ -59,4 +59,23 @@ assert.equal(pickRivalCore(sh, 'fire', cores, 0.5), 'air')
 assert.equal(pickRivalCore(SKILL.recruit, 'fire', cores, 0.5), 'fire')
 assert.equal(pickRivalCore(sh, 'fire', [{ id: 'fire', hp: 0.5 }, { id: 'air', hp: 0.4 }], 0.5), 'fire')
 
+// Step 53: circling, wander, slides
+{
+  const { BOT_MOVE, strafePick, wanderAngle, wantsSlide } = await import('./bot-skill.ts')
+  const share = (lv: 'recruit' | 'samurai' | 'shogun') => {
+    let n = 0
+    for (let i = 0; i < 1000; i++) if (strafePick(lv, (i + 0.5) / 1000, (i * 7919) % 1000 / 1000) !== 0) n++
+    return n / 1000
+  }
+  assert.ok(share('recruit') < share('samurai') && share('samurai') < share('shogun'), 'better bots circle more')
+  assert.ok(Math.abs(share('shogun') - BOT_MOVE.strafe.shogun) < 0.01)
+  let max = 0
+  for (let t = 0; t < 30; t += 0.05) max = Math.max(max, Math.abs(wanderAngle(t, 3, 20)))
+  assert.ok(max > 0.05 && max <= BOT_MOVE.wander + 1e-9, 'a small wander')
+  assert.equal(wanderAngle(3, 3, 2), 0, 'no wander close in')
+  assert.ok(!wantsSlide('samurai', 6, 9, 6.4, 0) && wantsSlide('shogun', 6, 9, 6.4, 0.1), 'Shogun only')
+  assert.ok(!wantsSlide('shogun', 12, 9, 6.4, 0) && !wantsSlide('shogun', 6, 5, 6.4, 0), 'in the band, at a sprint')
+  console.log('bot move tests passed')
+}
+
 console.log('bot skill tests passed')

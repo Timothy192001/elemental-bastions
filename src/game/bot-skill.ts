@@ -176,3 +176,38 @@ export function pickRivalCore<T extends string>(s: Skill, nearest: T | null, cor
 function clamp01(v: number): number {
   return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0
 }
+
+/** Look plan Step 53: bots move like the player. Near their foe they circle it in the fight stance (strafe), more
+ *  often the better they are; their runs wander a little instead of ruler-straight lines; only Shogun bots slide in. */
+export const BOT_MOVE = {
+  /** chance to circle (rather than stand) each time they pick, per skill; a pick lasts `every` s */
+  strafe: { recruit: 0.15, samurai: 0.45, shogun: 0.8 } as Record<Difficulty, number>,
+  every: 1.6,
+  /** circling: within this many metres past their reach, at this share of their speed */
+  band: 2.2,
+  pace: 0.6,
+  /** run lines wander by up to `wander` rad, slowly (Hz), only on runs longer than `wanderFrom` m */
+  wander: 0.14,
+  wanderHz: 0.23,
+  wanderFrom: 6,
+  /** sliding in: Shogun only, at this chance a pick, from a sprint-fast run `slideBand` m from the foe */
+  slide: { recruit: 0, samurai: 0, shogun: 0.3 } as Record<Difficulty, number>,
+  slideBand: [5, 8.5] as const,
+}
+
+/** Circle the foe this pick? -1 left, 1 right, 0 stand (roll in 0..1; `side` 0..1 picks the way round). */
+export function strafePick(level: Difficulty, roll: number, side: number): -1 | 0 | 1 {
+  return roll < BOT_MOVE.strafe[level] ? (side < 0.5 ? -1 : 1) : 0
+}
+
+/** How far (rad) a run's line is turned at time t for a bot with this id. */
+export function wanderAngle(t: number, id: number, dist: number): number {
+  if (dist < BOT_MOVE.wanderFrom) return 0
+  const a = Math.sin(t * Math.PI * 2 * BOT_MOVE.wanderHz + id * 1.7) + 0.4 * Math.sin(t * Math.PI * 2 * BOT_MOVE.wanderHz * 2.3 + id * 0.6)
+  return (BOT_MOVE.wander * a) / 1.4
+}
+
+/** Slide in toward the foe now? */
+export function wantsSlide(level: Difficulty, dist: number, speed: number, slideFrom: number, roll: number): boolean {
+  return dist >= BOT_MOVE.slideBand[0] && dist <= BOT_MOVE.slideBand[1] && speed >= slideFrom && roll < BOT_MOVE.slide[level]
+}

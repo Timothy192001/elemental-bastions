@@ -66,7 +66,7 @@ import { Soundscape } from './soundscape.ts'
 import { Posts, type PostUnit, type PostView } from './posts.ts'
 import { CONQUEST_POSTS, pickPost, spawnPost, startOwners, startTickets } from './conquest.ts'
 import { PostVisuals } from './post-visuals.ts'
-import { SKILL, comboLength, dodgeShot, guardPlan, normalizeDifficulty, pickRivalCore, wantsFlight, type Skill } from './bot-skill.ts'
+import { BOT_MOVE, SKILL, comboLength, dodgeShot, guardPlan, normalizeDifficulty, pickRivalCore, strafePick, wantsFlight, wantsSlide, wanderAngle, type Difficulty, type Skill } from './bot-skill.ts'
 import { PerfGovernor } from './perf.ts'
 import { PostFX } from './post.ts'
 import { openProgress, recordEvent } from './progress.ts'
@@ -302,6 +302,10 @@ interface Fighter {
   /** Step 47: seconds into this flight (-1 not flying), seconds into the tumble after the meter ran out (-1 none),
    *  and the drawn yaw at the last animation step (for the bank) */
   flyT: number
+  /** Step 53: a bot's current circling pick (-1 / 0 / 1), seconds to the next, and its slide roll */
+  strafeSide: number
+  strafePickT: number
+  slideRoll: number
   tumbleT: number
   animYaw: number
   /** look plan Step 29: a crowd soldier's stride phase in cycles of its moving clip (random start, so lines do not step together) */
@@ -742,6 +746,11 @@ export class Game {
   // bot skill for this match (MASTER_PLAN 5.1) and each bot's planned moves
   private skill: Skill = SKILL.samurai
   /** Bot skill for one fighter: Last Stand's ally heroes (9.3) fight at Samurai whatever the enemy skill. */
+  /** The skill level name a bot plays at (Step 53's movement table). */
+  private levelOf(f: Fighter): Difficulty {
+    const sk = this.skillOf(f)
+    return sk === SKILL.shogun ? 'shogun' : sk === SKILL.recruit ? 'recruit' : 'samurai'
+  }
   private skillOf(f: Fighter): Skill {
     return f.hero ? SKILL.samurai : f.legion === 'warlord' ? SKILL.shogun : this.skill
   }
@@ -2307,6 +2316,9 @@ export class Game {
       stepT: 0,
       wallCd: 0,
       flyT: -1,
+      strafeSide: 0,
+      strafePickT: 0,
+      slideRoll: 1,
       tumbleT: -1,
       animYaw: 0,
       gait: Math.random(),
@@ -3475,9 +3487,40 @@ export class Game {
         const it = this.botIntent
         it.wantX = vel.vx
         it.wantZ = vel.vz
+        // Step 53: run lines wander a little; near a foe, circle it (better bots more often); Shogun slides in
+        const lvl = this.levelOf(f)
+        const foeNear = focus.kind === 'unit' && point && !stunned && f.swing < 0 && !f.grd.holding
+        const pd = point ? Math.hypot(point.x - f.x, point.z - f.z) : Infinity
+        f.strafePickT -= dt
+        if (f.strafePickT <= 0) {
+          f.strafePickT = BOT_MOVE.every * (0.7 + 0.6 * Math.random())
+          f.strafeSide = strafePick(lvl, Math.random(), Math.random())
+          f.slideRoll = Math.random()
+        }
+        if (foeNear && point && f.strafeSide !== 0 && pd < f.reach + BOT_MOVE.band + 0.5) {
+          // the tangent round the foe, holding the distance (the player's circle-strafe, lockon.ts)
+          const ux = (f.x - point.x) / (pd || 1)
+          const uz = (f.z - point.z) / (pd || 1)
+          const sp = f.speed * BOT_MOVE.pace
+          const o = orbitWant(f.x, f.z, point.x, point.z, -uz * f.strafeSide * sp, ux * f.strafeSide * sp, Math.max(pd, f.reach * 0.9), dt)
+          it.wantX = o.x
+          it.wantZ = o.z
+        } else if (speed > 0 && dist > BOT_MOVE.wanderFrom) {
+          const a = wanderAngle(this.matchTime, f.id, dist)
+          const c = Math.cos(a)
+          const sn = Math.sin(a)
+          it.wantX = vel.vx * c + vel.vz * sn
+          it.wantZ = -vel.vx * sn + vel.vz * c
+        }
         this.slopeSpeed(f, it)
         it.jump = false
         it.dodge = false
+        it.slide = false
+        if (foeNear && wantsSlide(lvl, pd, Math.hypot(f.mv.vx, f.mv.vz), MOVE.slideFrom, f.slideRoll)) {
+          it.slide = true
+          it.dodge = true
+          f.slideRoll = 1
+        }
         it.jumpHeld = false
         it.flight = f.figure.anim ? FLIGHT[f.faction] : null
         it.faceX = Math.sin(f.yaw)
@@ -10710,6 +10753,8 @@ export class Game {
           const at = (f: Fighter) => ({ x: f.x, y: heightAt(f.x, f.z) + f.mv.y, z: f.z, faction: f.faction })
           return {
             difficulty: self.setup.difficulty,
+            circling: bots.filter((f) => f.strafeSide !== 0).length,
+            sliding: bots.filter((f) => isSliding(f.mv)).length,
             ...self.botStats,
             heals: +self.botStats.heals.toFixed(1),
             flying: bots.filter((f) => f.mv.flying).map(at),
