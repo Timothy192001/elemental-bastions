@@ -45,6 +45,8 @@ export interface MapDef {
   /** Shown in the match setup. */
   name: string
   blurb: string
+  /** Look plan Step 84: the one line under the map's preview in the setup's Map row. */
+  short?: string
   /** Half the size of the drawn ground (m); the ground is a square from -worldHalf to worldHalf. */
   worldHalf: number
   /** Fighters stay inside this half size (m). */
@@ -143,6 +145,7 @@ export const BASTIONS: MapDef = {
   },
   name: 'The Four Bastions',
   blurb: 'Four walled cities on the corners of rolling hills, with a shrine at the crossroads.',
+  short: 'Four cities, rolling hills',
   worldHalf: 180,
   fieldLimit: 156,
   bases: {
@@ -200,6 +203,7 @@ export const RUINED_PLAIN: MapDef = {
   look: KEEP_LOOK,
   name: 'The Ruined Plain',
   blurb: 'A fallen Stoneward fortress: four broken walls round an open ground, under a great earth city on the horizon. Last Stand.',
+  short: 'A broken fort · Last Stand',
   worldHalf: 152,
   fieldLimit: 130,
   // the cities' cores wait outside the four entrances (hidden); the player's moves to the centre
@@ -250,6 +254,7 @@ export const HOLLOW_CITADEL: MapDef = {
   look: KEEP_LOOK,
   name: 'The Hollow Citadel',
   blurb: 'A kilometre of war: a border tower, a ford, two hill forts, a walled village and a Legion camp, then the trenches, the star fort and a giant castle\'s walls. Break the Hollow Throne. Fortress Siege.',
+  short: 'The long road · Fortress Siege',
   worldHalf: 800,
   fieldLimit: 786,
   // hidden core spots: the war band's at its camp, the Legion's at the Hollow Throne (fortress.ts), two spares in the far corners
@@ -291,6 +296,17 @@ export const MAP_DEFS: MapDef[] = [BASTIONS, RUINED_PLAIN, HOLLOW_CITADEL]
 /** A saved map id that still exists, or the first map's id. */
 export function normalizeMap(id: unknown): string {
   return (MAP_DEFS.find((m) => m.id === id) ?? BASTIONS).id
+}
+
+/**
+ * Look plan Step 84: the map a page link asks for (`?map=<id>`), or null when it names no built-in map.
+ * Starts the match setup on that map, for testing and for sharing a link.
+ */
+export function mapFromQuery(search: string): string | null {
+  const m = /[?&]map=([^&#]*)/.exec(search)
+  if (!m) return null
+  const id = decodeURIComponent(m[1])
+  return MAP_DEFS.some((d) => d.id === id) ? id : null
 }
 
 /** A built-in map by id (the first map for an unknown id). Maps added at run time (`registerMap`) are not here. */

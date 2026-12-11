@@ -197,8 +197,11 @@ export class SetupPanel {
     const map = normalizeMap(this.setup.map)
     this.mapRow.replaceChildren(
       ...mapList().map((m) => {
-        const b = this.option(`map:${m.id}`, m.name, null, m.id === map, () => this.pick({ map: m.id }))
+        const b = this.option(`map:${m.id}`, m.name, m.short ?? null, m.id === map, () => this.pick({ map: m.id }))
         b.title = m.blurb
+        // look plan Step 84: the map's preview behind its name (baked by tools/shots/map-previews.cjs)
+        b.classList.add('ebq-map')
+        b.style.setProperty('--pv', `url("maps/${m.id}.jpg")`)
         return b
       }),
     )

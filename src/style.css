@@ -154,6 +154,10 @@ h1 { font-size: 46px; line-height: 0.95; }
   .ebq-pair .ebq-opt { padding-inline: 2px; font-size: 13px; }
   .ebq-pair:has([data-row="map"]) { grid-template-columns: 4fr 5fr; }
 }
+/* look plan Step 84: each map's preview behind its name, darkened at the foot so the name reads */
+.ebq-map { min-height: 64px; align-content: end; background: linear-gradient(rgba(10, 8, 6, 0.05), rgba(10, 8, 6, 0.78)), var(--pv) center / cover no-repeat, #1c1812; text-shadow: 0 1px 3px #000; }
+.ebq-map.on { background: linear-gradient(rgba(10, 8, 6, 0), rgba(10, 8, 6, 0.7)), var(--pv) center / cover no-repeat, #1c1812; }
+.ebq-map small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #e7d7b4; }
 .ebq-blurb { margin: 6px 0 2px; font-size: 13px; line-height: 1.4; color: #e7d7b4; min-height: 2.8em; }
 .ebq-actions { display: flex; gap: 8px; margin-top: 4px; }
 .ebq-actions button { min-height: 44px; }
@@ -601,6 +605,8 @@ body.eb-simple #btn-art::after { content: '\25BE'; bottom: 4px; }
   .ebq-blurb { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   /* on a short phone the Army and Ally notes ("a side", the element) drop: the numbers and the ally colour say it, and the row stays one line */
   :is([data-row="army"], [data-row="ally"]) .ebq-opt small { display: none; }
+  /* Step 84: on a short phone the map previews keep the row's height; the short line drops */
+  .ebq-map small { display: none; }
   :is([data-row="army"], [data-row="ally"], [data-row="bender"]) .ebq-opt { min-height: 28px; }
   /* with the Bending row (9.5, paired with the ally row in 2 v 2) the blurb keeps one line */
   .ebq-setup .ebq-blurb { -webkit-line-clamp: 1; line-clamp: 1; min-height: 0; margin: 1px 0 0; }

@@ -110,8 +110,19 @@ console.log('maps tests passed')
   const dark = structuredClone(B.look!)
   dark.land.earth.ground = [300, 0, 0]
   assert.match(lookProblem(dark) ?? '', /earth land/)
-  const when = structuredClone(B.look!) as typeof B.look & { time: string }
+  const when = structuredClone(B.look!) as unknown as { time: string }
   when.time = 'noon'
   assert.match(lookProblem(when as never) ?? '', /time of day/)
   console.log('map look block tests passed')
+}
+
+// look plan Step 84: the Map row's short lines fit under a preview, and ?map=<id> picks a built-in map
+{
+  const { MAP_DEFS: defs, mapFromQuery } = await import('./map-defs.ts')
+  for (const d of defs) assert.ok(d.short && d.short.length <= 30, `${d.id} short line`)
+  assert.equal(mapFromQuery('?map=ruined-plain'), 'ruined-plain')
+  assert.equal(mapFromQuery('?x=1&map=hollow-citadel#a'), 'hollow-citadel')
+  assert.equal(mapFromQuery('?map=nowhere'), null)
+  assert.equal(mapFromQuery(''), null)
+  console.log('map query tests passed')
 }

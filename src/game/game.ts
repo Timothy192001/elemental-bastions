@@ -240,8 +240,9 @@ import {
   strikeFor,
   type Circle,
 } from './sim.ts'
-import { DEFAULT_MAP, arenaHeart, currentMap, fortressHeart, mapList, registerMap, useMap, type MapDef } from './maps.ts'
-import { HOLLOW_CITADEL, MAP_DEFS } from './map-defs.ts'
+import { DEFAULT_MAP, arenaHeart, currentMap, fortressHeart, getMap, mapList, normalizeMap, registerMap, useMap, type MapDef } from './maps.ts'
+import { HOLLOW_CITADEL, MAP_DEFS, mapFromQuery } from './map-defs.ts'
+import { hideLoading, showLoading } from './loading-card.ts'
 import { ARENA, arenaGates, arenaSpawn, arenaWay, type ArenaDef } from './arena.ts'
 import { BACKDROP_FAR } from './backdrop.ts'
 import { buildWorld, createTower, createWall, groundColorAt, type CoreNodes, type World } from './world.ts'
@@ -1363,7 +1364,16 @@ export class Game {
       colors: swatches,
       onStart: (id, setup) => {
         this.menu.classList.remove('ebq-open')
-        this.start(id, setup)
+        // look plan Step 84.3: a new map takes a while to build, so a card with its name and a tip shows first
+        const next = normalizeMap(setup.map ?? DEFAULT_MAP)
+        if (next === currentMap().id) {
+          this.start(id, setup)
+          return
+        }
+        void showLoading(getMap(next).name).then(() => {
+          this.start(id, setup)
+          hideLoading()
+        })
       },
       onBack: () => {
         this.menu.classList.remove('ebq-open')
@@ -11247,12 +11257,16 @@ const MATCH_KEY = 'eb_match'
 
 /** The last pre-match choices (mode, teams, ally), or null. Validated by `normalizeSetup`. */
 function loadMatchSetup(): unknown {
+  let last: unknown = null
   try {
     const raw = localStorage.getItem(MATCH_KEY)
-    return raw ? JSON.parse(raw) : null
+    last = raw ? JSON.parse(raw) : null
   } catch {
-    return null
+    last = null
   }
+  // look plan Step 84.2: a link with ?map=<id> starts the setup on that map
+  const asked = mapFromQuery(location.search)
+  return asked ? { ...(last && typeof last === 'object' ? last : {}), map: asked } : last
 }
 
 /** The cities on the map being played, for routing through their gates. */

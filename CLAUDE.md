@@ -138,6 +138,7 @@ Add new `*.test.ts` files to the `test` script in `package.json`. Tests import w
 | `src/game/city-dressing.ts` | Look plan Step 73: `buildCityProps(scene, cities)` (from `bases.ts`): one instanced mesh per prop kind for all four cities plus the stalls' cloth (`STALL_CLOTH`); no colliders. |
 | `src/game/skyline.ts` | Look plan Step 75.3: `FAR_RIDGES` (three hazed mountain rings), `SKYLINE`, `ridgeShape`, `ridgeHeight` (pure, tested in `skyline.test.ts`), `buildFarRidges(scene)` (from `world.ts` on maps with no backdrop and no fortress; `backdrop.ts` `farHaze`). The shrine cedar is `nature.ts` `SHRINE_TREE`. |
 | `src/game/life.ts` | Look plan Step 77: `BIRDS` (flocks over the field, startled by `World.startle` from `waveGrass` and `game.ts` `earthShake`), `FAR_BATTLE` (flashes on the far ridge; `uOn` 0 on Low), `startleK` (tested in `life.test.ts`), `buildLife(scene, farBattle)` (from `world.ts`; `update(time)`, `startle`, `setTier` via `setPlantDetail`). |
+| `src/game/loading-card.ts` | Look plan Step 84.3: `LOAD_TIPS`, `showLoading(name)` (resolves once drawn) / `hideLoading()`; `game.ts` shows it in the setup's `onStart` when the map changes. Step 84 also: `MapDef.short`, `map-defs.ts` `mapFromQuery` (`?map=<id>` in `loadMatchSetup`), the Map row previews `public/maps/<id>.jpg` (`tools/shots/map-previews.cjs`). |
 | `src/game/road-props.ts` | Look plan Step 70: `LANTERN`, `buildRoadLanterns(scene)` (stone lanterns along `ROAD_LIST` from `waySpots`; one instanced mesh, emissive windows, key `eb-lantern`, no colliders; from `world.ts` on city maps). |
 | `src/game/decals.ts` | Pure ground-mark rules (look plan Step 63) for `ground-decals.ts` and `ground-marks.ts`: `DECALS` (share of each pool per tier, flatness 0.1 m, shrink steps, smallest mark), `decalCap`, `nextSlot`, `fitDecal` (shrink over bumps, stay out from under walls; game sets `GroundDecals.clearAt` from `nearCircles`). Each mark system's `setTier` from the perf tier. Tests in `decals.test.ts`. |
 | `src/game/ground-decals.ts` | `GroundDecals`: instanced quads laid on the drawn ground (`surfaceAt`, tilted to the slope), each with a fade (`aAlpha`) and a half of a two-cell atlas (`aKind`); darkening blend (or additive `glow`), own `customProgramCacheKey` per look (`opts.key`). `add(x, z, size, kind, time, len?, yaw?)`, `fade(time, alphaFor)` (no work when nothing is showing), `clear`. Used by fire scorch / crater and water wet ground. |
@@ -276,6 +277,7 @@ CSS prefixes (keep new UI on its own prefix):
 - `ebw-` the warlord's boss bar in Last Stand (`#ebw-bar`)
 - `ebx-` phone HUD (`body.eb-phone`, start card `#ebx-brief`)
 - `ebz-` Harmony Storm (the Storm row `#ebz-row` in `#vitals`, the phone's `#ebz-btn`)
+- `ebl-` map loading card (`#ebl-load`, look plan Step 84)
 - `ebk-` ticket HUD (Conquest post diamonds `#ebk-posts` / `.ebk-post`; the ticket counts live in the team chips)
 
 **HUD corners (target Battlefront layout):** kill feed **top-left**, radar **top-right**, tickets **top-center**.
