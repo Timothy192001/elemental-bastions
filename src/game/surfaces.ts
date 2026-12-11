@@ -29,6 +29,8 @@ export const LAKE_LOOK = {
   calm: 0.22,
   // the sky reflection: a pale dawn sky mirrored over the whole crater lake read as ice from above
   sky: 0.4,
+  // how much the water hides its bed (0 = the lagoon's clear water): the pale crater bed showed through
+  body: 0.75,
   shallow: [0.22, 0.4, 0.42] as [number, number, number],
   deep: [0.07, 0.2, 0.26] as [number, number, number],
   // heights stay under the causeway decks (surface + 0.5) so the mist never washes a deck out; `fade` m: a camera
@@ -154,7 +156,7 @@ function waterMaterial(
   ripples: { value: THREE.Vector4[] },
   lagoon: Circle,
   pad: Circle,
-  look: { calm: number; shallow: [number, number, number]; deep: [number, number, number] } = { calm: 1, shallow: [0.16, 0.5, 0.52], deep: [0.02, 0.13, 0.22] },
+  look: { calm: number; shallow: [number, number, number]; deep: [number, number, number]; body?: number } = { calm: 1, shallow: [0.16, 0.5, 0.52], deep: [0.02, 0.13, 0.22] },
 ): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
@@ -174,6 +176,7 @@ function waterMaterial(
     sh.uniforms.uCalm = { value: look.calm }
     sh.uniforms.uShallow = { value: new THREE.Vector3(...look.shallow) }
     sh.uniforms.uDeep = { value: new THREE.Vector3(...look.deep) }
+    sh.uniforms.uBody = { value: look.body ?? 0 }
     sh.vertexShader = withWorldPos(sh.vertexShader)
     sh.fragmentShader = sh.fragmentShader
       .replace(
@@ -189,6 +192,7 @@ function waterMaterial(
         uniform float uCalm;
         uniform vec3 uShallow;
         uniform vec3 uDeep;
+        uniform float uBody;
         vec2 wHash(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }`,
       )
       .replace(
@@ -236,7 +240,7 @@ function waterMaterial(
         float foam = band * smoothstep(0.45, 0.7, lace + band * 0.45 + 0.12 * sin(uTime * 1.4 - wDist * 1.6));
         foam = clamp(foam + wCrest * 0.35, 0.0, 1.0);
         diffuseColor.rgb = mix(mix(uShallow, uDeep, wDepth), vec3(0.92, 0.96, 0.97), foam);
-        float wAlpha = mix(0.3, 0.86, wDepth);`,
+        float wAlpha = mix(mix(0.3, 0.86, wDepth), 0.97, uBody);`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
@@ -256,7 +260,7 @@ function waterMaterial(
         float cA = texture2D(uNoise, vWPos.xz * 0.21 + uTime * vec2(0.03, 0.02) + wSlope * 0.3).a;
         float cB = texture2D(uNoise, vWPos.xz * 0.27 - uTime * vec2(0.025, -0.02)).a;
         float caustic = pow(1.0 - abs(cA - cB) * 2.0, 8.0);
-        totalEmissiveRadiance += vec3(0.55, 0.62, 0.5) * caustic * (1.0 - wDepth) * (1.0 - foam) * 0.22;`,
+        totalEmissiveRadiance += vec3(0.55, 0.62, 0.5) * caustic * (1.0 - wDepth) * (1.0 - foam) * 0.22 * (1.0 - uBody);`,
       )
       .replace(
         '#include <opaque_fragment>',
