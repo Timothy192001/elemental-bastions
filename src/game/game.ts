@@ -114,6 +114,7 @@ import { GroundMarks } from './ground-marks.ts'
 import { BlobShadows } from './blob-shadows.ts'
 import { SUN_SHADOW, shadowCentre, snapToTexel } from './sun-shadow.ts'
 import { localTint, type CitySpot as LightCity } from './local-light.ts'
+import { gradeFor } from './grade.ts'
 import { TONE, easeExposure, eyeTarget, insideCity, isToneCurve, type ToneCurve } from './exposure.ts'
 import { ART_SFX, ELEMENT_SFX, FLIGHT_SFX, landCues, shotSize } from './element-sfx.ts'
 import { footSound, paceFor, surfaceAt as footSurface, type Pace } from './footsteps.ts'
@@ -1206,6 +1207,7 @@ export class Game {
       },
     })
     this.post = new PostFX(this.renderer, this.scene, this.camera)
+    this.post.setGrade(gradeFor(this.timeOfDay, this.weather === 'rain'))
     this.post.setSize(window.innerWidth, window.innerHeight)
     this.hurtFx = new HurtOverlay(this.hurtEl, (share) => this.post.setDrain(share))
     this.post.setTier(this.perf.tier)
@@ -1470,6 +1472,8 @@ export class Game {
     fog.far = look.fogFar
     ;(this.scene.background as THREE.Color).setHex(look.fogColor)
     this.baseExposure = look.exposure
+    // look plan Step 11: the colour grade follows the time of day and the weather (uniforms only)
+    this.post?.setGrade(gradeFor(id, this.weather === 'rain'))
     this.eyeExposure = 0
     this.adaptEye(0)
     this.buildSkyEnvironment(look.envIntensity)
@@ -10088,6 +10092,9 @@ export class Game {
             rain: { drops: RAIN.drops[tier], splashes: RAIN.splashes[tier] },
             particlesLive: self.fx.live + self.smokeFx.live,
             blobShadows: { on: self.blobs.on, drawn: self.blobs.drawn },
+            toneCurve: self.toneCurve,
+            exposure: self.eyeExposure,
+            grade: self.post.gradeNow(),
           }
         },
         /** Look-and-move plan Step 6: switch the quality setting for this page ('auto' | 'low' | 'medium' | 'high'), not saved. */

@@ -17,6 +17,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
 import { HEAT, HeatHazeShader, RIP_SLOTS } from './surfaces.ts'
 import type { ConcreteTier } from './perf.ts'
 import { SunShaftShader } from './atmosphere.ts'
+import { GRADES, LUT_SIZE, makeLut, type Grade } from './grade.ts'
 
 // Tuning in one place.
 export const POST = {
@@ -27,25 +28,21 @@ export const POST = {
   bloomStrength: 0.42,
   bloomRadius: 0.55,
   bloomThreshold: 0.82,
-  // Colour grade (after tone mapping): saturation, contrast, warm tint, vignette strength.
-  saturation: 1.1,
-  contrast: 1.06,
-  tint: [1.03, 1.0, 0.95] as [number, number, number],
-  vignette: 0.32,
-  // Split tone (MASTER_PLAN 3.2): shadows lean cool, highlights lean warm, by this much.
-  shadowTint: [0.95, 0.99, 1.06] as [number, number, number],
-  highlightTint: [1.05, 1.0, 0.92] as [number, number, number],
+  // The colour grade (saturation, contrast, tint, split tone, vignette) is per time of day in grade.ts (look plan Step 11).
 }
 
 const GradeShader = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
-    uSat: { value: POST.saturation },
-    uContrast: { value: POST.contrast },
-    uTint: { value: new THREE.Vector3(...POST.tint) },
-    uVig: { value: POST.vignette },
-    uShadow: { value: new THREE.Vector3(...POST.shadowTint) },
-    uHigh: { value: new THREE.Vector3(...POST.highlightTint) },
+    uSat: { value: GRADES.gold.saturation },
+    uContrast: { value: GRADES.gold.contrast },
+    uTint: { value: new THREE.Vector3(...GRADES.gold.tint) },
+    uVig: { value: GRADES.gold.vignette },
+    uShadow: { value: new THREE.Vector3(...GRADES.gold.shadow) },
+    uHigh: { value: new THREE.Vector3(...GRADES.gold.high) },
+    // a map's own grade as a small lookup table (look plan Step 11.2); uLutK 0 skips it
+    uLut: { value: null as THREE.Data3DTexture | null },
+    uLutK: { value: 0 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -61,6 +58,8 @@ const GradeShader = {
     uniform float uVig;
     uniform vec3 uShadow;
     uniform vec3 uHigh;
+    uniform highp sampler3D uLut;
+    uniform float uLutK;
     varying vec2 vUv;
     void main() {
       vec4 c = texture2D(tDiffuse, vUv);
@@ -74,6 +73,10 @@ const GradeShader = {
       col *= mix(uShadow, uHigh, hi);
       vec2 d = vUv - 0.5;
       col *= 1.0 - uVig * dot(d, d) * 2.4;
+      if (uLutK > 0.0) {
+        vec3 lc = clamp(col, 0.0, 1.0) * ${((LUT_SIZE - 1) / LUT_SIZE).toFixed(6)} + ${(0.5 / LUT_SIZE).toFixed(6)};
+        col = mix(col, texture(uLut, lc).rgb, uLutK);
+      }
       gl_FragColor = vec4(clamp(col, 0.0, 1.0), c.a);
     }`,
 }
@@ -110,6 +113,9 @@ export class PostFX {
   // the colour grade passes, and how much colour low health drains from the world (MASTER_PLAN 8.4)
   private grades: ShaderPass[] = []
   private drain = 0
+  // the grade now (time of day, weather, map) and the lookup table every grade pass shares
+  private grade: Grade = { ...GRADES.gold }
+  private readonly lut = PostFX.lutTexture(makeLut(LUT_SIZE))
   private readonly ripRight = new THREE.Vector3()
   private heatP = new THREE.Vector3()
   private sunNdc = new THREE.Vector3()
@@ -173,8 +179,9 @@ export class PostFX {
     c.addPass(new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), POST.bloomStrength, POST.bloomRadius, POST.bloomThreshold))
     c.addPass(new OutputPass())
     const grade = new ShaderPass(GradeShader)
-    grade.uniforms.uSat.value = POST.saturation * (1 - this.drain)
+    grade.uniforms.uLut.value = this.lut
     this.grades.push(grade)
+    this.applyGrade(grade)
     c.addPass(grade)
     if (tier === 'medium') c.addPass(new SMAAPass(size.x, size.y))
     this.composer = c
@@ -201,7 +208,47 @@ export class PostFX {
   setDrain(share: number): void {
     if (Math.abs(share - this.drain) < 0.004) return
     this.drain = share
-    for (const g of this.grades) g.uniforms.uSat.value = POST.saturation * (1 - share)
+    for (const g of this.grades) g.uniforms.uSat.value = this.grade.saturation * (1 - share)
+  }
+
+  /** Look plan Step 11: the colour grade for the time of day / weather / map (`grade.ts` `gradeFor`), and an
+   *  optional lookup table (`makeLut`, LUT_SIZE³) mixed in by `grade.lut`. Uniforms only: no shader rebuilds. */
+  setGrade(g: Grade, lut?: Uint8Array): void {
+    this.grade = { ...g }
+    if (lut) {
+      ;(this.lut.image.data as Uint8Array).set(lut)
+      this.lut.needsUpdate = true
+    }
+    for (const p of this.grades) this.applyGrade(p)
+  }
+
+  private applyGrade(p: ShaderPass): void {
+    const g = this.grade
+    const u = p.uniforms
+    u.uSat.value = g.saturation * (1 - this.drain)
+    u.uContrast.value = g.contrast
+    ;(u.uTint.value as THREE.Vector3).set(...g.tint)
+    ;(u.uShadow.value as THREE.Vector3).set(...g.shadow)
+    ;(u.uHigh.value as THREE.Vector3).set(...g.high)
+    u.uVig.value = g.vignette
+    u.uLutK.value = g.lut
+  }
+
+  private static lutTexture(data: Uint8Array<ArrayBuffer>): THREE.Data3DTexture {
+    const t = new THREE.Data3DTexture(data, LUT_SIZE, LUT_SIZE, LUT_SIZE)
+    t.format = THREE.RGBAFormat
+    t.type = THREE.UnsignedByteType
+    t.minFilter = THREE.LinearFilter
+    t.magFilter = THREE.LinearFilter
+    t.wrapS = t.wrapT = t.wrapR = THREE.ClampToEdgeWrapping
+    t.unpackAlignment = 1
+    t.needsUpdate = true
+    return t
+  }
+
+  /** The grade in use now (for the `lookInfo` hook). */
+  gradeNow(): Grade {
+    return this.grade
   }
 
   setSize(w: number, h: number): void {
