@@ -1,7 +1,7 @@
 // Look plan Step 56: the effects audit. For each element, every move of the kit (the attack button's five, the skill
 // button's four) and the combo, fired at a still foe 8 m ahead: the most particles alive over the next 1.2 s, and the
 // frame's draw calls, triangles and render ms (the hook frameCost, 4 frames) at 0.25 s; a picture at 0.25 s.
-// usage: node effects-audit.cjs [elements]   env PORT, QUALITY (medium), OUT (dir; default shots/effects)
+// usage: node effects-audit.cjs [elements]   env PORT, QUALITY (medium), OUT (dir; default shots/effects), ONLY (moves)
 // Prints one JSON line per move ("row ...") and writes <OUT>/effects.json; pictures <OUT>/<element>-<move>.jpg.
 const { chromium } = require('playwright')
 const fs = require('fs')
@@ -48,6 +48,7 @@ const MOVES = [
     const P = [-60, -30]
     const yaw = 0
     for (const [name, button, swaps] of MOVES) {
+      if (process.env.ONLY && !process.env.ONLY.split(",").includes(name)) continue
       // a quiet field: player at P facing +z, a still fresh foe 8 m ahead, full Energy, the slot chosen
       await B(([P, yaw]) => { const h = window.__bastions; h.hold({ yaw }); h.warp(P[0], P[1]); h.warpFoe(P[0], P[1] + 8, true); h.stillFoes(30, true); h.fillEnergy() }, [P, yaw])
       await frames(20)
