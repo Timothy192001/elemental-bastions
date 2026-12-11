@@ -3088,18 +3088,50 @@ if (uCoat > 0.0) {
 }
 #endif`
 
-function addCoat(mat: THREE.MeshStandardMaterial): void {
-  if (mat.userData.coat) return
-  mat.userData.coat = true
+/** Look plan Step 21: cloth gets a soft velvet sheen at grazing angles and no shine; leather a broad, slightly
+ *  greasy highlight. Sun only (with its shadow), added after three's light loop like the coat. */
+export const CLOTH = { sheen: 0.32, sheenPow: 2.2, minRough: 0.82 }
+export const LEATHER = { shine: 36, k: 0.16 }
+
+const CLOTH_FRAG = `
+#if NUM_DIR_LIGHTS > 0
+{
+  vec3 ebV = normalize(vViewPosition);
+  float ebNL = max(dot(normal, directionalLights[0].direction), 0.0);
+  float ebRim = pow(1.0 - clamp(dot(normal, ebV), 0.0, 1.0), ${CLOTH.sheenPow.toFixed(2)});
+  reflectedLight.directDiffuse += directLight.color * diffuseColor.rgb * ebRim * (0.25 + 0.75 * ebNL) * ${CLOTH.sheen.toFixed(3)} * RECIPROCAL_PI;
+}
+#endif`
+
+const LEATHER_FRAG = `
+#if NUM_DIR_LIGHTS > 0
+{
+  vec3 ebV = normalize(vViewPosition);
+  vec3 ebH = normalize(directionalLights[0].direction + ebV);
+  float ebNL = max(dot(normal, directionalLights[0].direction), 0.0);
+  reflectedLight.directSpecular += directLight.color * pow(max(dot(normal, ebH), 0.0), ${LEATHER.shine.toFixed(1)}) * ebNL * ${LEATHER.k.toFixed(3)};
+}
+#endif`
+
+/** Chain one more lighting layer onto a material's shader (after three's light loop), with its own key. */
+function addLightLayer(mat: THREE.MeshStandardMaterial, key: string, frag: string, uniforms: Record<string, { value: unknown }> = {}): void {
+  const tag = 'layer_' + key
+  if (mat.userData[tag]) return
+  mat.userData[tag] = true
   const prev = mat.onBeforeCompile
   const prevKey = mat.customProgramCacheKey()
+  const decl = Object.keys(uniforms).map((u) => `uniform float ${u};\n`).join('')
   mat.onBeforeCompile = (sh, r) => {
     prev.call(mat, sh, r)
-    sh.uniforms.uCoat = COAT.strength
-    sh.fragmentShader = 'uniform float uCoat;\n' + sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + COAT_FRAG)
+    for (const [u, v] of Object.entries(uniforms)) sh.uniforms[u] = v
+    sh.fragmentShader = decl + sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + frag)
   }
-  mat.customProgramCacheKey = () => prevKey + '|eb-coat'
+  mat.customProgramCacheKey = () => prevKey + '|' + key
   mat.needsUpdate = true
+}
+
+function addCoat(mat: THREE.MeshStandardMaterial): void {
+  addLightLayer(mat, 'eb-coat', COAT_FRAG, { uCoat: COAT.strength })
 }
 
 /** Lacquer colour shifts toward each element's palette in MASTER_PLAN (multiplies the texture). */
@@ -3135,6 +3167,11 @@ function finishElement(root: THREE.Object3D, id: ElementId): void {
       if (id === 'fire') patchShader(mat, 'eb-lacquer-fire', '', EMBER)
     }
     if (/lacquer/.test(name)) addCoat(mat)
+    if (/fabric|torso_cloth/.test(name)) {
+      mat.roughness = Math.max(mat.roughness, CLOTH.minRough)
+      addLightLayer(mat, 'eb-cloth', CLOTH_FRAG)
+    }
+    if (/leather/.test(name)) addLightLayer(mat, 'eb-leather', LEATHER_FRAG)
   }
   const ASH = new THREE.Color(0.075, 0.07, 0.068)
   const MUD = new THREE.Color(0.075, 0.048, 0.024)
