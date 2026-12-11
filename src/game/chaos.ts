@@ -22,7 +22,12 @@ export const CHAOS = {
   line: { perRank: 18, gap: 2.3, rankGap: 2.6, out: 14, inward: 12 },
   /** the fallen: bodies kept on the field (oldest go first), and blood pools */
   bodies: { desktop: 480, phone: 200 },
-  blood: { desktop: 420, phone: 170, size: [1.4, 2.6] as const, grow: 7, darken: 0.82 },
+  blood: { desktop: 420, phone: 170, size: [1.9, 3.4] as const, grow: 7, darken: 0.95 },
+  /** plain soldiers of every element are alike (one army against another; the bending captains carry the
+   *  elements): a 10% edge in health or reach snowballs in a melee of hundreds */
+  soldier: { hp: 80, damage: 12, period: 1.05, speed: 5.2, knock: 2 },
+  /** the bending captains are alike too (Earth's 150 health against Air's 100 decided the battle); their kits differ */
+  captain: { hp: 120, damage: 22, period: 0.57, speed: 7.5 },
   /** how wide the front is (m) a soldier with nobody in sight advances along, each keeping its own lane */
   front: 110,
   /** match length (s); the side with more troops left wins when time runs out */
@@ -103,4 +108,16 @@ export function ringSlot(n: number, cap: number): number {
 /** A soldier's lane across the front, 0..1, spread evenly by id (golden-ratio steps). */
 export function chaosLane(id: number): number {
   return (id * 0.6180339887) % 1
+}
+
+/** Multipliers that turn an element's soldier into Chaos Siege's common plain soldier (the class still applies on top). */
+export function evenSoldier(el: { soldierHp: number; soldierDamage: number; soldierPeriod: number; soldierSpeed: number }): { hp: number; damage: number; period: number; speed: number } {
+  const c = CHAOS.soldier
+  return { hp: c.hp / el.soldierHp, damage: c.damage / el.soldierDamage, period: c.period / el.soldierPeriod, speed: c.speed / el.soldierSpeed }
+}
+
+/** Multipliers that turn an element's captain into Chaos Siege's common bending captain. */
+export function evenCaptain(el: { playerHp: number; playerDamage: number; attackPeriod: number; playerSpeed: number }): { hp: number; damage: number; period: number; speed: number } {
+  const c = CHAOS.captain
+  return { hp: c.hp / el.playerHp, damage: c.damage / el.playerDamage, period: c.period / el.attackPeriod, speed: c.speed / el.playerSpeed }
 }

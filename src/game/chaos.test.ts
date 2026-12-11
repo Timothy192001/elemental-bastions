@@ -1,9 +1,10 @@
 // Tests for chaos.ts (Chaos Siege on Mars Hill) and the mode / map rules it adds.
 import assert from 'node:assert/strict'
-import { CHAOS, chaosLane, bendersFor, bloodSize, bloodSpread, chaosCap, chaosLine, fallenCap, lineSpot, nextIsBender, ringSlot, sideStrength } from './chaos.ts'
+import { CHAOS, chaosLane, evenCaptain, evenSoldier, bendersFor, bloodSize, bloodSpread, chaosCap, chaosLine, fallenCap, lineSpot, nextIsBender, ringSlot, sideStrength } from './chaos.ts'
 import { MODES, MODE_ORDER, modeOnMap, modeStatus, normalizeSetup, objectiveLine, sidesLocked, freshView } from './modes.ts'
 import { MARS_HILL, MAP_DEFS } from './map-defs.ts'
 import { mapProblem } from './maps.ts'
+import { ELEMENTS, ORDER } from './elements.ts'
 import { FIELD_MAX } from './modes.ts'
 
 // the battle line: spots are apart, in front of the camp, and the two blocks of a side close in toward each other
@@ -22,6 +23,20 @@ import { FIELD_MAX } from './modes.ts'
   const midB = other.reduce((a, p) => a + p.x, 0) / other.length
   assert.ok(midB - midA < 84, 'the two blocks close in toward each other')
   assert.ok(midA < midB, 'each block keeps its own flank')
+}
+
+// plain soldiers of every element end up alike
+{
+  for (const id of ORDER) {
+    const e = ELEMENTS[id]
+    const k = evenSoldier(e)
+    assert.ok(Math.abs(e.soldierHp * k.hp - CHAOS.soldier.hp) < 1e-9)
+    assert.ok(Math.abs(e.soldierSpeed * k.speed - CHAOS.soldier.speed) < 1e-9)
+    assert.ok(Math.abs(e.soldierDamage * k.damage - CHAOS.soldier.damage) < 1e-9)
+    const c = evenCaptain(e)
+    assert.ok(Math.abs(e.playerHp * c.hp - CHAOS.captain.hp) < 1e-9)
+    assert.ok(Math.abs(e.attackPeriod * c.period - CHAOS.captain.period) < 1e-9)
+  }
 }
 
 // lanes spread over the front

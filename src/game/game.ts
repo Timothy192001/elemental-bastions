@@ -209,7 +209,7 @@ import {
   type ModeDef,
 } from './modes.ts'
 import { BODY, bodyGone, bodySink } from './bodies.ts'
-import { CHAOS, chaosLane, bendersFor, chaosCap, fallenCap, lineSpot, nextIsBender, ringSlot } from './chaos.ts'
+import { CHAOS, chaosLane, evenCaptain, evenSoldier, bendersFor, chaosCap, fallenCap, lineSpot, nextIsBender, ringSlot } from './chaos.ts'
 import { BloodPools } from './battlefield-visuals.ts'
 import { LEGION, hasWarlord, legionStats, pickLegion, slingSpot, bruteIgnores, warlordDue, WARLORD, warlordSlams, warlordSlamWait, type LegionKind } from './legion.ts'
 import { WarlordBar } from './warlord-bar.ts'
@@ -682,6 +682,8 @@ export class Game {
   private corpseN = 0
   private corpseCap: number = CHAOS.bodies.desktop
   private chaosFallen: [number, number] = [0, 0]
+  // Chaos Siege balance check (hook chaosInfo().dealt): hits, damage, blocked hits and benders' damage per element
+  private chaosDealt = Object.fromEntries(ORDER.map((id) => [id, { hits: 0, damage: 0, blocked: 0, bender: 0 }])) as Record<ElementId, { hits: number; damage: number; blocked: number; bender: number }>
   private blood!: BloodPools
   /** the mode picked on the menu's first step (null: keep the last setup's) */
   private menuMode: ModeId | null = null
@@ -1870,6 +1872,7 @@ export class Game {
     this.corpseN = 0
     this.blood.clear()
     this.chaosFallen = [0, 0]
+    for (const id of ORDER) this.chaosDealt[id] = { hits: 0, damage: 0, blocked: 0, bender: 0 }
     if ((this.mode.id === 'stand' || this.mode.id === 'assault') && this.warmed) void this.warmLegion()
     this.skill = SKILL[normalizeDifficulty(this.setup.difficulty)]
     this.retreatTuning = { ...BRAIN, retreatBelow: this.skill.retreatBelow }
@@ -2005,6 +2008,7 @@ export class Game {
       this.heroUp(player)
       this.seedHeroes(id)
     } else if (this.assault) this.seedAssault()
+    else if (this.mode.id === 'chaos') this.seedChaos()
     else for (const faction of ORDER) this.seedArmy(faction)
     if (this.stand && !this.heroCards) this.heroCards = new HeroCards(this.hud)
     this.heroCards?.show(!!this.stand)
@@ -2346,10 +2350,6 @@ export class Game {
 
   private seedArmy(faction: ElementId): void {
     const lay = LAYOUTS[faction]
-    if (this.mode.id === 'chaos') {
-      this.seedChaos(faction)
-      return
-    }
     const rival = enemyBastion(faction, this.matchView())
     const goal = rival ? LAYOUTS[rival] : lay
     const march = (t: number, side: number) => {
@@ -2373,19 +2373,29 @@ export class Game {
     }
   }
 
-  /** Chaos Siege: the opening army drawn up in a battle line before the camp, its bending captains in the front rank. */
-  private seedChaos(faction: ElementId): void {
-    const lay = LAYOUTS[faction]
-    const partner = ORDER.find((o) => o !== faction && !this.foe(o, faction)) ?? faction
-    const rx = Math.cos(lay.yaw), rz = -Math.sin(lay.yaw)
-    const side: -1 | 1 = (lay.x - LAYOUTS[partner].x) * rx + (lay.z - LAYOUTS[partner].z) * rz >= 0 ? 1 : -1
-    const n = Math.min(this.mode.bots.start, this.armyCap[faction])
+  /**
+   * Chaos Siege: every camp's opening army drawn up in a battle line before it, its bending captains in the front
+   * rank. The camps take turns soldier by soldier, so neither side is always first in the fighter list (the sim
+   * steps fighters in list order; one side first every tick won the melee 3:2).
+   */
+  private seedChaos(): void {
     const benders = bendersFor(this.coarse())
-    for (let i = 0; i < n; i++) {
-      const at = lineSpot(i, lay.spawn.x, lay.spawn.z, lay.yaw, side)
-      // the benders stand spread along the front rank
-      const bender = i < CHAOS.line.perRank && i % Math.ceil(CHAOS.line.perRank / benders) === 3 && this.chaosBenders(faction) < benders
-      this.chaosSoldier(faction, at.x, at.z, lay.yaw, bender)
+    const sides = ORDER.map((faction) => {
+      const lay = LAYOUTS[faction]
+      const partner = ORDER.find((o) => o !== faction && !this.foe(o, faction)) ?? faction
+      const rx = Math.cos(lay.yaw), rz = -Math.sin(lay.yaw)
+      const side: -1 | 1 = (lay.x - LAYOUTS[partner].x) * rx + (lay.z - LAYOUTS[partner].z) * rz >= 0 ? 1 : -1
+      return { faction, lay, side, n: Math.min(this.mode.bots.start, this.armyCap[faction]) }
+    })
+    const most = Math.max(...sides.map((s) => s.n))
+    for (let i = 0; i < most; i++) {
+      for (const { faction, lay, side, n } of sides) {
+        if (i >= n) continue
+        const at = lineSpot(i, lay.spawn.x, lay.spawn.z, lay.yaw, side)
+        // the benders stand spread along the front rank
+        const bender = i < CHAOS.line.perRank && i % Math.ceil(CHAOS.line.perRank / benders) === 3 && this.chaosBenders(faction) < benders
+        this.chaosSoldier(faction, at.x, at.z, lay.yaw, bender)
+      }
     }
   }
 
@@ -2395,10 +2405,21 @@ export class Game {
     if (bender) {
       const f = this.spawnFighter(faction, 'march', p.x, p.z, yaw, faction)
       f.plain = false
+      const k = evenCaptain(ELEMENTS[faction])
+      f.maxHp = f.hp = f.maxHp * k.hp
+      f.damage *= k.damage
+      f.period *= k.period
+      f.speed *= k.speed
       return f
     }
     const f = this.spawnFighter(faction, 'march', p.x, p.z, yaw)
     f.plain = true
+    // every element's plain soldier is alike in Chaos Siege (chaos.ts evenSoldier)
+    const k = evenSoldier(ELEMENTS[faction])
+    f.maxHp = f.hp = f.maxHp * k.hp
+    f.damage *= k.damage
+    f.period *= k.period
+    f.speed *= k.speed
     return f
   }
 
@@ -7285,7 +7306,8 @@ export class Game {
             raw.burn *= combo.burn
             raw.slow *= combo.slow
           }
-          const strike = resist(other.faction, raw)
+          // Chaos Siege: plain soldiers have no element armour (Earth's would decide a melee of hundreds)
+          const strike = other.plain ? raw : resist(other.faction, raw)
           this.blowFinisher = finisher
           this.hurtFighter(other, f, strike)
           this.blowFinisher = false
@@ -7343,6 +7365,10 @@ export class Game {
     // Harmony Storm (9.6): half damage, and he is never pushed, floored or staggered
     const stormArmour = victim === this.stormOwner && this.storm.active
     if (stormArmour) strike = { ...strike, damage: stormDamage(strike.damage), knock: 0 }
+    // Chaos Siege: a plain soldier's blow is a plain blow (no burn, slow, stun or element shove); the elements are
+    // the bending captains' (in a melee of hundreds, Earth's stun on every hit decided the whole battle)
+    const plainHit = !!attacker?.plain
+    if (plainHit) strike = { ...strike, burn: 0, burnDps: 0, slow: 0, knock: CHAOS.soldier.knock }
     const src = from ?? attacker
     const guard = src && !unblockable
       ? resolveGuard(victim.grd, Math.sin(victim.yaw), Math.cos(victim.yaw), src.x - victim.x, src.z - victim.z)
@@ -7370,6 +7396,13 @@ export class Game {
     const damage = (blocked ? strike.damage * GUARD.blockDamage : strike.damage) * classDmg * this.kit.takenK(victim.id)
     const knock = (blocked ? strike.knock * GUARD.blockKnock : strike.knock) * classKnock
     victim.hp -= damage
+    if (this.mode.id === 'chaos' && attacker) {
+      const t = this.chaosDealt[attacker.faction]
+      t.hits++
+      t.damage += damage
+      if (blocked) t.blocked++
+      if (!attacker.plain) t.bender += damage
+    }
     this.lastDamage = damage
     // look plan Step 22: the attacker's element marks the one hit (scorch, damp, dust)
     if (attacker && damage > 0) markHit(victim.marks, attacker.bendEl, damage / Math.max(1, victim.maxHp))
@@ -7439,21 +7472,21 @@ export class Game {
       attacker.stunT = Math.max(attacker.stunT, REACT.recoil.stun)
       attacker.recoilsN++
     }
-    if (!blocked && attacker?.faction === 'fire' && strike.burn > 0) {
+    if (!blocked && !plainHit && attacker?.faction === 'fire' && strike.burn > 0) {
       // fire hit (MASTER_PLAN 6.1): the armour glows hot and they flinch back from the heat
       victim.heatT = 0
       victim.kx += (dx / d) * FIRE.heat.flinch
       victim.kz += (dz / d) * FIRE.heat.flinch
       this.fireHitBurst(victim, dx / d, dz / d)
     }
-    if (!blocked && attacker?.faction === 'water') {
+    if (!blocked && !plainHit && attacker?.faction === 'water') {
       // water hit (MASTER_PLAN 6.2): soaked (dripping, darker cloth) and slowed; frost after the ice spear
       victim.soakT = WATER.soak.time
       victim.slowT = Math.max(victim.slowT, WATER.soak.slow)
       if (this.iceHit) victim.frostT = WATER.frost.time
       this.waterHitBurst(victim, dx / d, dz / d)
     }
-    if (!blocked && attacker?.faction === 'earth') {
+    if (!blocked && !plainHit && attacker?.faction === 'earth') {
       // earth hit (MASTER_PLAN 6.3): a heavy stagger and dust bursting off them; the knockback skid
       // leaves drag marks (tracks.ts)
       victim.stunT = Math.max(victim.stunT, EARTH.hit.stagger)
@@ -7466,7 +7499,7 @@ export class Game {
         this.earth.grit(victim.x, g + 1, victim.z, 5, 2.5, 2)
       }
     }
-    if (!blocked && attacker?.faction === 'air') {
+    if (!blocked && !plainHit && attacker?.faction === 'air') {
       // air hit (MASTER_PLAN 6.4): light, lifting; a strong hit lifts them off their feet, a gust whips
       // their hair and cloth, leaves and dust blow off them
       const lift = hitLift(strike.knock)
@@ -10660,7 +10693,14 @@ export class Game {
           // where the bodies lie thickest (for pictures): the mean of the latest 60
           const last = self.corpses.slice(-60)
           const thick = { x: last.reduce((n, c) => n + c.x, 0) / Math.max(1, last.length), z: last.reduce((n, c) => n + c.z, 0) / Math.max(1, last.length) }
-          return { thick, ours: side(true), theirs: side(false), corpses: self.corpses.length, corpseCap: self.corpseCap, blood: self.blood.count, fallen: { ours: self.chaosFallen[0], theirs: self.chaosFallen[1] }, objective: self.objectiveText(), phase: self.phase, end: self.endKind }
+          // per element: what it dealt, and its living plain soldiers' average numbers
+          const per = Object.fromEntries(ORDER.map((id) => {
+            const list = self.fighters.filter((f) => f.alive && f.plain && f.faction === id)
+            const avg = (k: (f: Fighter) => number) => Math.round((list.reduce((n, f) => n + k(f), 0) / Math.max(1, list.length)) * 100) / 100
+            const d = self.chaosDealt[id]
+            return [id, { hits: d.hits, damage: Math.round(d.damage), blocked: d.blocked, bender: Math.round(d.bender), alive: list.length, maxHp: avg((f) => f.maxHp), dmg: avg((f) => f.damage), period: avg((f) => f.period), speed: avg((f) => f.speed) }]
+          }))
+          return { per, thick, ours: side(true), theirs: side(false), corpses: self.corpses.length, corpseCap: self.corpseCap, blood: self.blood.count, fallen: { ours: self.chaosFallen[0], theirs: self.chaosFallen[1] }, objective: self.objectiveText(), phase: self.phase, end: self.endKind }
         },
         fortInfo() {
           return { circles: self.fortCircles.length, open: self.fortOpen, fields: self.fortPaths?.made ?? 0, wheelOpen: !!self.wheel?.isOpen, pounding: self.pounding }

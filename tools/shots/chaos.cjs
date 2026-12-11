@@ -63,7 +63,11 @@ const server = http.createServer((req, res) => {
     await p.evaluate(() => window.__bastions.setHealth(1))
     const t0 = Date.now()
     await p.evaluate(() => window.__bastions.advanceSim(10))
-    console.log(`t=${t}`, Date.now() - t0, 'ms', JSON.stringify(await info()))
+    const got = await info()
+    const per = got.per
+    delete got.per
+    console.log(`t=${t}`, Date.now() - t0, 'ms', JSON.stringify(got))
+    if (process.env.PER) for (const [id, v] of Object.entries(per)) console.log('   ', id, JSON.stringify(v))
     if (t === 30) await shot('chaos-3-clash', [50, 40, -90], [0, 11, -10])
     if (await p.evaluate(() => window.__bastions.snapshot().state !== 'play')) break
   }
