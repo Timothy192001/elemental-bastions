@@ -13,9 +13,9 @@ const { chromium } = require('playwright')
 
 const quality = process.argv[2] || 'medium'
 const map = process.argv[3] || 'bastions'
-const MODE = { bastions: 'siege', 'ruined-plain': 'stand', 'hollow-citadel': 'assault' }[map] || 'siege'
+const MODE = { bastions: 'siege', 'ruined-plain': 'stand', 'hollow-citadel': 'assault', 'kagami-caldera': 'siege' }[map] || 'siege'
 // where the fight happens: open ground on each map, the player looking at +z
-const SPOT = { bastions: [0, -34], 'ruined-plain': [0, -40], 'hollow-citadel': [30, -712] }[map] || [0, -34]
+const SPOT = { bastions: [0, -34], 'ruined-plain': [0, -40], 'hollow-citadel': [30, -712], 'kagami-caldera': [0, -66] }[map] || [0, -34]
 const SEED = Number(process.env.SEED || 7)
 const RUNS = Number(process.env.RUNS || 1)
 const PORT = process.env.PORT || 47321
