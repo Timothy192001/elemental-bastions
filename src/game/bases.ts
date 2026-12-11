@@ -192,7 +192,12 @@ export function risers(
 export interface BaseDecor {
   colliders: { x: number; z: number; r: number }[]
   update(time: number, cam: { x: number; y: number; z: number }): void
+  /** Look plan Step 14.3: soft halos round every brazier flame, for Low (which has no bloom). */
+  setHalos(on: boolean): void
 }
+
+/** Look plan Step 14.3: Low's stand-in for bloom: a soft additive halo round each brazier flame. */
+export const HALO = { size: 2.4, alpha: 0.32, color: 0xff9a40, lift: 0.7 }
 
 /** Build every bastion city into the scene (MASTER_PLAN 8.2). Static meshes sit at y = 0 at the base
  *  centre (world.ts lifts them onto the plateau); moving ones are placed at their world height. */
@@ -557,9 +562,28 @@ export function buildBases(scene: THREE.Scene): BaseDecor {
   const fs = new THREE.Vector3()
   const fp = new THREE.Vector3()
   const yAxis = new THREE.Vector3(0, 1, 0)
+  // Low's halos: always in the scene (drawn count 0 on other tiers), so the tier change compiles nothing
+  const halos = new THREE.InstancedMesh(
+    new THREE.PlaneGeometry(HALO.size, HALO.size),
+    new THREE.MeshBasicMaterial({ map: glow, color: HALO.color, transparent: true, opacity: HALO.alpha, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: true }),
+    Math.max(1, flameSpots.length),
+  )
+  halos.count = 0
+  halos.userData.onTerrain = true
+  halos.userData.noAO = true
+  halos.frustumCulled = false
+  halos.renderOrder = 2
+  scene.add(halos)
+  let halosOn = false
+  const eye = new THREE.Vector3()
+  const up = new THREE.Vector3(0, 1, 0)
 
   return {
     colliders,
+    setHalos(on: boolean) {
+      halosOn = on
+      halos.count = on ? flameSpots.length : 0
+    },
     update(time: number, cam: { x: number; y: number; z: number }) {
       wind.value = time
       for (let i = 0; i < flameSpots.length; i++) {
@@ -571,6 +595,19 @@ export function buildBases(scene: THREE.Scene): BaseDecor {
         flames.setMatrixAt(i, fm.compose(fp, fq, fs))
       }
       flames.instanceMatrix.needsUpdate = true
+      if (halosOn) {
+        eye.set(cam.x, cam.y, cam.z)
+        for (let i = 0; i < flameSpots.length; i++) {
+          const f = flameSpots[i]
+          const k = (0.9 + Math.sin(time * 9 + f.phase) * 0.06) * f.s
+          fp.set(f.x, f.y + HALO.lift * f.s, f.z)
+          fm.lookAt(fp, eye, up)
+          fm.scale(fs.set(k, k, k))
+          fm.setPosition(fp)
+          halos.setMatrixAt(i, fm)
+        }
+        halos.instanceMatrix.needsUpdate = true
+      }
       for (const m of lavaMats) (m as THREE.MeshBasicMaterial).color.setRGB(1, 0.42 + Math.sin(time * 2.1) * 0.08, 0.1)
       for (const c of chimes) {
         c.obj.rotation.z = Math.sin(time * 2.3 + c.phase) * 0.18

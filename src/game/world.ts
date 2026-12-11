@@ -1484,6 +1484,8 @@ export function buildWorld(scene: THREE.Scene): World {
     heat: surfaces.heat,
     setPlantDetail(tier: ConcreteTier) {
       nature.setDetail(tier)
+      // look plan Step 14.3: Low has no bloom, so the brazier flames get soft halos there
+      bases?.setHalos(tier === 'low')
     },
     update(time: number, cam: { x: number; y: number; z: number }) {
       ground.update(cam.x, cam.z, groundBudget)
