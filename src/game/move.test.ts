@@ -610,3 +610,16 @@ function fly(el: keyof typeof FLIGHT, secs: number, want = { wantX: 0, wantZ: 0 
 }
 
 console.log('move tests passed')
+
+// look plan Step 55: a held dodge starts as the sidestep and becomes the roll, but still covers the roll's length
+{
+  const s = makeMoveState()
+  stepMove(s, intent({ dodge: true, dodgeHeld: true, wantX: 7 }), DT)
+  let x = s.vx * DT
+  let n = 0
+  while (isDodging(s) && n++ < 400) {
+    stepMove(s, intent({ dodgeHeld: true, wantX: 7 }), DT)
+    x += s.vx * DT
+  }
+  assert.ok(x > 3.5 && x < 5, `held roll covers 3.5-5 m (got ${x.toFixed(2)})`)
+}

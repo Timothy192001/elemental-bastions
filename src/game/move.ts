@@ -167,6 +167,8 @@ export interface MoveState {
   // When a sidestep becomes a roll its speed ramps from the step's into the roll's (no jolt):
   // the roll's speed is scaled by dodgeKick at dodgeSwitchT, rising to full over 0.08 s.
   dodgeKick: number
+  /** a held sidestep that became the roll covers the roll's full length: its rest is stretched by this */
+  dodgeStretch: number
   dodgeSwitchT: number
   dodgeDirX: number
   dodgeDirZ: number
@@ -253,6 +255,7 @@ export function makeMoveState(): MoveState {
     dodgeRoll: true,
     dodgeHold: false,
     dodgeKick: 1,
+    dodgeStretch: 1,
     dodgeSwitchT: 0,
     dodgeDirX: 0,
     dodgeDirZ: 1,
@@ -420,6 +423,7 @@ function startDodge(s: MoveState, it: MoveIntent): void {
   s.dodgeLand = false
   s.dodgeHold = it.dodgeHeld ?? true
   s.dodgeKick = 1
+  s.dodgeStretch = 1
   s.dodgeRoll = it.dodgeHeld === undefined || Math.hypot(s.vx, s.vz) >= MOVE.rollSpeed
   s.crouchT = -1
   s.dodged = true
@@ -644,6 +648,10 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
         const rollV = (MOVE.dodgeDistance / MOVE.dodgeTime) * (1.6 - 1.2 * u)
         s.dodgeKick = Math.min(1, Math.hypot(s.vx, s.vz) / rollV)
         s.dodgeSwitchT = s.dodgeT
+        // the sidestep already covered part of the way: stretch the rest so the whole roll is dodgeDistance
+        const done = MOVE.stepDistance * dodgeEase(s.dodgeT / MOVE.stepTime)
+        const rest = MOVE.dodgeDistance * (1 - dodgeEase(u))
+        s.dodgeStretch = rest > 0 ? Math.min(1.5, Math.max(1, (MOVE.dodgeDistance - done) / rest)) : 1
       }
     }
     const dur = dodgeDuration(s)
@@ -652,7 +660,7 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
     const t1 = Math.min(dur, t0 + dt)
     // Exact distance this tick, whatever the frame rate.
     const ramp = s.dodgeKick + (1 - s.dodgeKick) * Math.min(1, (t0 + dt * 0.5 - s.dodgeSwitchT) / 0.08)
-    const speed = ((dist * (dodgeEase(t1 / dur) - dodgeEase(t0 / dur))) / dt) * ramp
+    const speed = ((dist * (dodgeEase(t1 / dur) - dodgeEase(t0 / dur))) / dt) * ramp * (s.dodgeRoll ? s.dodgeStretch : 1)
     s.vx = s.dodgeDirX * speed
     s.vz = s.dodgeDirZ * speed
     s.dodgeT = t1
