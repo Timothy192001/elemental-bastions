@@ -350,6 +350,8 @@ interface Fighter {
   lastWeight: number
   burnDps: number
   burnAcc: number
+  /** who set the burn, so a kill by the burn counts for them */
+  burnBy: Fighter | null
   slowT: number
   kx: number
   kz: number
@@ -2563,6 +2565,7 @@ export class Game {
       lastWeight: 0,
       burnDps: 0,
       burnAcc: 0,
+      burnBy: null,
       slowT: 0,
       kx: 0,
       kz: 0,
@@ -3537,6 +3540,7 @@ export class Game {
     f.deadT = 0
     f.guard = 1.8
     f.burnT = 0
+    f.burnBy = null
     f.slowT = 0
     f.soakT = 0
     f.frostT = 0
@@ -3624,7 +3628,7 @@ export class Game {
         if (f.burnAcc >= 0.25) {
           f.hp -= f.burnDps * f.burnAcc
           f.burnAcc = 0
-          if (f.hp <= 0) this.fell(f, null)
+          if (f.hp <= 0) this.fell(f, f.burnBy)
         }
       }
       if (!f.alive) continue
@@ -6476,6 +6480,7 @@ export class Game {
     f.guard = 1.8
     if (f.role === 'player') this.audio.drawSword()
     f.burnT = 0
+    f.burnBy = null
     f.slowT = 0
     f.soakT = 0
     f.frostT = 0
@@ -7485,6 +7490,7 @@ export class Game {
       if (strike.burn > victim.burnT) {
         victim.burnT = strike.burn
         victim.burnDps = strike.burnDps
+        victim.burnBy = attacker
       }
       if (strike.slow > victim.slowT) victim.slowT = strike.slow
     }
