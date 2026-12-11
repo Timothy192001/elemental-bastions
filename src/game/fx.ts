@@ -105,10 +105,10 @@ function atlasCell(tile: number, u: number, v: number, seed: number): [number, n
       const h = v
       const wob = (fbm(v * 3, u * 0.5, seed + 31, 3) - 0.5) * 0.35 * h
       const x = Math.abs(u - 0.5 - wob)
-      const width = 0.34 * Math.pow(Math.max(0, 1 - h), 0.65) * sstep(0.0, 0.22, h + 0.08)
+      const width = 0.4 * Math.pow(Math.max(0, 1 - h), 0.5) * sstep(0.0, 0.3, h + 0.1)
       const n = fbm(u * 5, v * 3 - seed, seed + 17, 3)
-      const body = sstep(width + 0.02, width * 0.35, x + (n - 0.5) * 0.08)
-      const a = body * sstep(0.02, 0.12, h)
+      const body = sstep(width + 0.06, width * 0.2, x + (n - 0.5) * 0.14)
+      const a = body * sstep(0.02, 0.16, h) * (0.55 + 0.45 * n)
       const core = sstep(width * 0.9, 0, x) * sstep(0.85, 0.15, h)
       return [0.45 + 0.55 * core, a]
     }
@@ -342,13 +342,25 @@ export class FxBus {
           float px = (aSize * uScale) / dist;
           gl_Position = projectionMatrix * mvPosition;
           float ang = aMisc.y;
-          if (tile > ${TILE.streak}.5 - 1.0 && tile < ${TILE.streak}.5) {
-            // a streak lies along where the particle moves on screen, longer the faster it goes
+          bool streak = tile > ${TILE.streak}.5 - 1.0 && tile < ${TILE.streak}.5;
+          bool flame = tile > ${TILE.flame}.5 - 1.0 && tile < ${TILE.flame}.5;
+          if (streak || flame) {
+            // where the particle moves on screen
             vec4 ahead = projectionMatrix * (modelViewMatrix * vec4(position + aVel * 0.06, 1.0));
             vec2 d = (ahead.xy / ahead.w - gl_Position.xy / gl_Position.w) * vec2(uAspect, 1.0);
             float len = length(d);
-            ang = len > 1e-5 ? atan(d.y, d.x) : 0.0;
-            px *= 1.0 + clamp(len * 18.0, 0.0, 2.2);
+            if (streak) {
+              // a streak lies along its motion, longer the faster it goes
+              ang = len > 1e-5 ? atan(d.y, d.x) : 0.0;
+              px *= 1.0 + clamp(len * 18.0, 0.0, 2.2);
+            } else {
+              // a flame's tip trails behind it when it is thrown fast (the jet), stands up when it drifts
+              vec2 up = vec2(0.0, 1.0);
+              vec2 back = len > 1e-5 ? -d / len : up;
+              vec2 dir = normalize(mix(up, back, clamp(len * 22.0, 0.0, 0.85)) + vec2(1e-4, 0.0));
+              ang += atan(dir.y, dir.x) - 1.5707963;
+              px *= 1.0 + clamp(len * 8.0, 0.0, 0.6);
+            }
           }
           vRot = vec2(cos(ang), sin(ang));
           gl_PointSize = clamp(px, 2.0, uMaxPt);
@@ -373,8 +385,8 @@ export class FxBus {
             // lit from above in screen space whatever the puff's turn: the sky side is brighter
             vec3 col = vColor * tex.rgb * mix(0.78, 1.18, clamp(0.5 + c.y * 1.4, 0.0, 1.0));
           #else
-            // glows: the bright core runs hotter towards white
-            vec3 col = vColor * tex.rgb * 1.25 + vec3(0.25) * tex.r * tex.r * vColor.r;
+            // glows: the bright core runs a little hotter towards white
+            vec3 col = vColor * tex.rgb + vec3(0.12) * tex.r * tex.r * vColor.r;
           #endif
           gl_FragColor = vec4(col * a, a);
         }
