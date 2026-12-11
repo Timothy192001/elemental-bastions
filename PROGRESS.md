@@ -13,26 +13,26 @@ Plan: ELEMENTAL_BASTIONS_MASTER_PLAN.md   Branch: look-and-move
 | 8 | Sky light and ground bounce | DONE | (this commit) | Warm ground bounce in the sky-made light map (`sky.ts` `bounceColor`, tested); more fill at dusk (hemi 1.2, env 1.05) and dawn. Pictures `step8-look-*` (before), `step8-s8-*`, `step8-s8b-dusk` (after): a captain in the Earth wall's shade reads on a phone at dusk; the Fire city's inside reads at every time of day. No draw calls added. 8.2 is the sky-made light map (PMREM) with the bounce in its lower half. |
 | 9 | Reflections for armour and water | DONE | (this commit) | 9.1 the light map is rebuilt on every time-of-day and weather change. 9.2 per-city light colour (`local-light.ts`) instead of two blended maps (same effect, no second map). 9.3 close-up `captain-close`: lacquer catches the light, skin and cloth matte. |
 | 10 | Tone mapping and exposure | DONE | (this commit) | PICK: ACES kept (AgX flat and grey, Neutral darker with flatter glows; sheets `step10-*`); hidden setting `toneCurve`. Eye adaptation inside city walls, ±20% clamp, tested for no pumping (`exposure.ts`). |
-| 11 | Colour grade per time of day and per map | TODO | | |
+| 11 | Colour grade per time of day and per map | IN PROGRESS | | `grade.ts` grades + 16³ LUT, rain / mist grades. Waiting on dawn / dusk sheets. |
 | 12 | Height fog and distance haze | DONE | (this commit) | Far haze warm toward the sun, blue-grey away (lit materials, no new uniform); fog never within 40 m in any sky or weather (tested). |
 | 13 | Light shafts and sun glow | DONE | (this commit) | Shafts on Medium cost ~0.7 ms (`pass-cost.cjs`), under the 1 ms bar: kept, no cards. The sun glow is the bloom (only when the sun is on screen). |
-| 14 | Bloom and glow discipline | TODO | | |
-| 15 | Anti-aliasing and sharpness on phones | TODO | | |
-| 16 | Ambient occlusion for every tier | TODO | | |
-| 17 | Weather light | TODO | | |
+| 14 | Bloom and glow discipline | DONE | (this commit) | High bloom on the white Air captain and lava (`docs/look/step14-air`): armour keeps its detail, lava and the emblem glow. |
+| 15 | Anti-aliasing and sharpness on phones | DONE | (this commit) | Phone Medium running strip (`docs/look/step15`): no grass or edge flicker frame to frame. |
+| 16 | Ambient occlusion for every tier | IN PROGRESS | | Ground AO under city walls (`GROUND_AO`), contact shadows on Medium / High, blob halos on Low. Waiting on phaseB Medium / High sheets. |
+| 17 | Weather light | IN PROGRESS | | Rain fog floor, mist cards and grade. Waiting on rain / mist sheets. |
 | 18 | Light phase check | TODO | | |
-| 19 | Skin | TODO | | |
-| 20 | Lacquer armour | TODO | | |
-| 21 | Cloth, leather and cord | TODO | | |
-| 22 | Dirt, wear and element marks | TODO | | |
-| 23 | Hair and cloth motion | TODO | | |
-| 24 | Character rim light and readability | TODO | | |
-| 25 | Faces in action | TODO | | |
-| 26 | Hit, stagger and down visuals | TODO | | |
-| 27 | LOD fade without pop | TODO | | |
-| 28 | Crowd soldiers look like the captains | TODO | | |
-| 29 | Crowd motion clips | TODO | | |
-| 30 | Banners, back flags and props on the crowd | TODO | | |
+| 19 | Skin | IN PROGRESS | | Wrap light + red scatter + warm rim on skin (`SKIN`). 19.2 oil sheen skipped (reads as plastic at game distance). |
+| 20 | Lacquer armour | IN PROGRESS | | Clear coat by tier (`COAT`). 20.2 worn edges not done. |
+| 21 | Cloth, leather and cord | IN PROGRESS | | Cloth sheen, leather highlight. Close-up check pending. |
+| 22 | Dirt, wear and element marks | IN PROGRESS | | `marks.ts` (tested), drawn per captain. Close-up check pending. |
+| 23 | Hair and cloth motion | IN PROGRESS | | Hanging parts lag with the run and blow in the world wind (`HANG_AIR`), Air flutters harder. Strips pending. |
+| 24 | Character rim light and readability | IN PROGRESS | | Rim by time of day, foes' team rim on phones, player warm rim, hit flash. |
+| 25 | Faces in action | IN PROGRESS | | 25.2 eyes and head to the nearest foe (Step 37 notes the lock-on switch). Combo face strip pending. |
+| 26 | Hit, stagger and down visuals | IN PROGRESS | | 26.1 in. |
+| 27 | LOD fade without pop | IN PROGRESS | | 27.1 dithered 0.3 s cross-fade captain ↔ crowd soldier both ways; 27.2 levels already by on-screen error and size (tested in `lod.test.ts`). Fade frames pending. |
+| 28 | Crowd soldiers look like the captains | IN PROGRESS | | 28.2 height and colour variety. |
+| 29 | Crowd motion clips | IN PROGRESS | | Walk / jog / sprint by speed, feet matched (`CROWD_GAIT`, tested), own stride phase per soldier, stumble clip. No strafe, shove or cheer clips exist in the library (would need new posed clips in `tools/rigging/kata.py`). |
+| 30 | Banners, back flags and props on the crowd | IN PROGRESS | | City banners ripple (`BANNER_WAVE`, `docs/look/step30-banners`); officers and squad leaders carry tall banners in their side's colour (`squad-banners.ts`). The horde's sashimono is chat B's file (`horde-visuals.ts`): left to them. Crowd picture pending. |
 | 31 | Character phase check | TODO | | |
 | 32 | Movement audit and feel numbers | TODO | | |
 | 33 | Stick and touch response | TODO | | |
@@ -103,7 +103,7 @@ Plan: ELEMENTAL_BASTIONS_MASTER_PLAN.md   Branch: look-and-move
 | 98 | Performance pass | TODO | | |
 | 99 | Tests, docs and How to play | TODO | | |
 | 100 | Release candidate | TODO | | |
-Done: 12/100
+Done: 14/100
 
 ## Other chats (from HANDOFF.md, 11 Dec 2026)
 - Fortress Siege chat A (rules) and chat B (looks) worked on branches `claude/siege-*` / `claude/siegeb-*`. Their files: `fortress*.ts`, `outworks-visuals.ts`, `outposts*.ts`, `assault*.ts`, `horde*.ts`, `siege-*.ts`, `smoke-visuals.ts`, `warband.ts`, `army-builder.ts`, `move-anim.ts`. Their latest work is merged on `main`; stay out of these files unless a step needs a shared change, and say so in the commit.
