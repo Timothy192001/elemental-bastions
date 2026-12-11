@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { COMBOS } from './combo.ts'
 import {
-  FIRE, bladeFx, bladeShowing, craterGlow, discPoint, flameColor, flashLevel, flicker, grassFlames, heatGlow, perFrame, ringCount,
+  FIRE, bladeFx, carryLevel, bladeShowing, craterGlow, discPoint, flameColor, flashLevel, flicker, grassFlames, heatGlow, perFrame, ringCount,
   ringFlame, ringRadius, scorchAlpha, share, tipGlow,
 } from './fire-fx.ts'
 
@@ -115,7 +115,8 @@ for (let t = 0; t < 3; t += 0.013) {
   const k = flicker(t, 1.7)
   assert.ok(k > 1 - FIRE.light.flicker - 1e-9 && k < 1 + FIRE.light.flicker + 1e-9)
 }
-assert.equal(flashLevel(0), 1)
+assert.ok(flashLevel(0) < 0.1, 'a flash rises, it never pops on')
+assert.ok(flashLevel(FIRE.light.rise) > 0.6)
 assert.ok(flashLevel(FIRE.light.flashTime / 2) < 0.5)
 assert.equal(flashLevel(FIRE.light.flashTime), 0)
 
@@ -138,3 +139,11 @@ for (let i = 0; i < 50; i++) {
 }
 
 console.log('fire-fx tests passed')
+
+// Step 62: light caps per tier, and carried lights fade in and out
+for (const t of ['low', 'medium', 'high'] as const) assert.ok(FIRE.lights[t] <= FIRE.lightCap[t], `lights on ${t} within the cap`)
+assert.ok(FIRE.lightCap.medium <= 4 && FIRE.lightCap.high <= 8 && FIRE.lightCap.low === 0)
+assert.ok(carryLevel(0, 0.1) < 0.05, 'a carried light starts dark')
+assert.equal(carryLevel(1, 0.1), 1)
+assert.ok(carryLevel(1, -FIRE.light.fall / 2) > 0.4 && carryLevel(1, -FIRE.light.fall / 2) < 0.6, 'and fades out when let go')
+assert.equal(carryLevel(1, -FIRE.light.fall), 0)

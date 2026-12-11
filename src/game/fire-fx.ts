@@ -45,7 +45,8 @@ export const FIRE = {
   // Grass catches: small flames on the scorched grass for this long, this many per square metre.
   grassBurn: { time: 1.6, perSqM: 0.9, max: 14 },
   // A real light: brightness and reach (m) of a flash; how fast it flickers.
-  light: { flash: 26, reach: 9, shot: 9, shotReach: 6, flashTime: 0.35, flicker: 0.28 },
+  // `rise` s to come up (a light never pops on), `fall` s for a carried light to go out once let go.
+  light: { flash: 26, reach: 9, shot: 9, shotReach: 6, flashTime: 0.35, flicker: 0.28, rise: 0.05, fall: 0.18 },
   // Hit reaction: armour glows hot for `time` s and the target flinches back from the heat.
   heat: { time: 0.7, glow: 1.6, flinch: 1.6 },
   // A burning fighter gives off a flame lick and a smoke wisp this often (per second).
@@ -55,7 +56,11 @@ export const FIRE = {
   maxPerEffect: 400,
   tierShare: { low: 0.5, medium: 1, high: 1.25 } as Record<FireTier, number>,
   // Point lights in the pool per tier (0 = no fire lights on Low).
-  lights: { low: 0, medium: 2, high: 3 } as Record<FireTier, number>,
+  // Look plan Step 62: at most 4 on Medium and 8 on High (every light costs every lit pixel, so fewer: 3 / 6);
+  // Low has none and lays a short glow on the ground under a flash instead (`lowGlow`).
+  lights: { low: 0, medium: 3, high: 6 } as Record<FireTier, number>,
+  lightCap: { low: 0, medium: 4, high: 8 } as Record<FireTier, number>,
+  lowGlow: { size: 3.2, time: 0.55, near: 3 },
   // Heat shimmer sources (fireballs, flame rings, craters) the post pass can take at once.
   heatSlots: 3,
   // fire particles further than this from the camera are not made (marks still are)
@@ -170,7 +175,16 @@ export function flicker(t: number, seed: number): number {
 export function flashLevel(t: number, time: number = FIRE.light.flashTime): number {
   if (t < 0 || t >= time) return 0
   const u = t / time
-  return (1 - u) * (1 - u)
+  // Step 62: a quick rise, never a pop
+  return Math.min(1, t / FIRE.light.rise + 0.02) * (1 - u) * (1 - u)
+}
+
+/** A carried light (a fireball): rises over `rise` s from `t` (its age), fades over `fall` s once `held` runs out
+ *  (`held` counts down from 0.1 s after the last frame it was carried). */
+export function carryLevel(t: number, held: number): number {
+  const up = Math.min(1, Math.max(0, t) / FIRE.light.rise)
+  const down = held >= 0 ? 1 : Math.max(0, 1 + held / FIRE.light.fall)
+  return up * down
 }
 
 /** How hot a fire-hit target's armour glows (0..1), `t` s after the hit. */

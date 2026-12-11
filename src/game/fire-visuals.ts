@@ -7,7 +7,7 @@
 import * as THREE from 'three'
 import type { FxBus } from './fx.ts'
 import {
-  FIRE, craterGlow, discPoint, flashLevel, flicker, grassFlames, perFrame, ringCount, ringFlame, ringRadius, scorchAlpha, share,
+  FIRE, carryLevel, craterGlow, discPoint, flashLevel, flicker, grassFlames, perFrame, ringCount, ringFlame, ringRadius, scorchAlpha, share,
   type FireTier,
 } from './fire-fx.ts'
 import { HAZARDS, inMoat, surfaceAt } from './terrain.ts'
@@ -168,6 +168,7 @@ export class FireVisuals {
   private time = 0
   private readonly scorch: GroundDecals
   private readonly glow: GroundDecals
+  private readonly flashGlow: GroundDecals
   private readonly rings: Ring[] = []
   private readonly bands: THREE.Mesh[] = []
   private readonly grass: GrassFire[] = []
@@ -191,6 +192,9 @@ export class FireVisuals {
     const atlas = scorchAtlas()
     this.scorch = new GroundDecals(scene, FIRE.scorch.max, atlas, { strength: 0.55, key: 'eb-scorch' })
     this.glow = new GroundDecals(scene, 6, atlas, { glow: true, strength: 1.6, key: 'eb-scorch-glow' })
+    // Step 62: on Low (no lights) a flash lays a short warm glow on the ground instead (built on every tier, so
+    // nothing compiles when the tier changes)
+    this.flashGlow = new GroundDecals(scene, 6, atlas, { glow: true, strength: 0.9, key: 'eb-flash-glow' })
     // a fixed pool of lights, always in the scene (turning lights on and off would rebuild every lit
     // material's shader); idle ones sit at zero brightness
     const most = Math.max(FIRE.lights.low, FIRE.lights.medium, FIRE.lights.high)
@@ -246,6 +250,7 @@ export class FireVisuals {
     this.grass.length = 0
     this.scorch.clear()
     this.glow.clear()
+    this.flashGlow.clear()
     for (let i = 0; i < this.jobs.length; i++) this.jobs[i] = null
     for (const l of this.lights) l.intensity = 0
     this.carriedN = 0
@@ -261,7 +266,14 @@ export class FireVisuals {
   /** A flash of firelight at a point (the strongest idle or fading slot is taken). */
   flash(x: number, y: number, z: number, power: number = FIRE.light.flash, reach: number = FIRE.light.reach): void {
     const n = FIRE.lights[this.tier]
-    if (n === 0) return
+    if (n === 0) {
+      const g = surfaceAt(x, z)
+      if (y - g < FIRE.lowGlow.near) {
+        this.flashGlow.add(x, z, FIRE.lowGlow.size * Math.min(1.6, Math.sqrt(power / FIRE.light.flash)), 0, this.time)
+        this.made.flashes++
+      }
+      return
+    }
     let pick = -1
     let low = Infinity
     for (let i = 0; i < n; i++) {
@@ -304,7 +316,7 @@ export class FireVisuals {
   }
 
   private level(j: LightJob): number {
-    return j.flash > 0 ? flashLevel(j.t, j.flash) : Math.min(1, j.held / 0.1)
+    return j.flash > 0 ? flashLevel(j.t, j.flash) : carryLevel(j.t, j.held)
   }
 
   // ---------------- marks ----------------
@@ -458,6 +470,7 @@ export class FireVisuals {
     // scorch fade and the crater glow
     this.scorch.fade(time, scorchAlpha)
     this.glow.fade(time, (age) => craterGlow(age, FIRE.meteor.craterGlow))
+    this.flashGlow.fade(time, (age) => flashLevel(age, FIRE.lowGlow.time))
     // lights
     const n = FIRE.lights[this.tier]
     for (let i = 0; i < this.lights.length; i++) {
