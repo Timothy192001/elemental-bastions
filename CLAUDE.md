@@ -298,6 +298,7 @@ CSS prefixes (keep new UI on its own prefix):
 | FPS readout | 19 |
 | Tutorial card / help, pause button `#btn-pause` | 20 |
 | Settings button and overlay, menu trophy button | 21 |
+| Map loading card `#ebl-load` | 22 |
 | Combat-text default (overridden to 6 inside `#hud`) | 30 in module CSS |
 | Progress overlay, account panel | 40 |
 | Achievement toasts | 60 |
