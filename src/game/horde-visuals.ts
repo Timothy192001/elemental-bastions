@@ -23,6 +23,8 @@ export const HORDE_LOOK = {
   /** the Legion tint (legion-look.ts): 2 = black lacquer armour (Tim: "black samurai armor"; 1 would be iron and bone) */
   tint: 2,
   /** lacquer, steel, bone, wood (sRGB hex) */
+  /** sashimono back banners: share of soldiers wearing one, pole and flag size (m), the flag's bow, where on the back */
+  banner: { share: 0.6, pole: 1.25, w: 0.3, h: 0.78, bow: 0.05, down: 0.42, back: 0.17 },
   colours: { lacquer: 0x1d1b22, rim: 0x6b2a22, steel: 0xc9ced6, wrap: 0x221a18, tsuba: 0x8a7444, bow: 0x2a1a12, band: 0xd8d0bc, string: 0xe8e0cc, shaft: 0x8a6a44, fletch: 0xd8d0bc },
 } as const
 
@@ -91,6 +93,31 @@ export function jingasaGeometry(): THREE.BufferGeometry {
   return mergeGeometries([coloured(cone, C.lacquer), coloured(rim, C.rim)])!
 }
 
+/**
+ * Sashimono: the back banner of a foot soldier. The pole stands from the origin (between the shoulder blades),
+ * an L-frame holds a tall narrow flag, dyed the Hollow's dark red with a bone ring, bowed a little by the wind.
+ * Both faces are drawn (two sheets), so the gear's one front-sided material can draw it.
+ */
+export function sashimonoGeometry(): THREE.BufferGeometry {
+  const C = HORDE_LOOK.colours
+  const F = HORDE_LOOK.banner
+  const pole = at(new THREE.CylinderGeometry(0.011, 0.013, F.pole, 4), 0, F.pole / 2, 0)
+  const bar = at(new THREE.CylinderGeometry(0.008, 0.008, F.w + 0.04, 3), F.w / 2, F.pole - 0.03, 0, 0, Math.PI / 2)
+  const sheet = (face: number) => {
+    const g = new THREE.PlaneGeometry(F.w, F.h, 1, 3)
+    const pos = g.getAttribute('position') as THREE.BufferAttribute
+    for (let i = 0; i < pos.count; i++) {
+      const v = (pos.getY(i) + F.h / 2) / F.h // 0 bottom .. 1 top
+      pos.setZ(i, -F.bow * Math.sin(Math.PI * v) * face - 0.004 * face)
+    }
+    if (face < 0) g.rotateY(Math.PI)
+    return coloured(at(g, F.w / 2 + 0.012, F.pole - 0.04 - F.h / 2, 0), C.rim)
+  }
+  // the mon: a bone ring on both faces, near the top
+  const ring = (face: number) => coloured(at(new THREE.RingGeometry(0.06, 0.085, 10).rotateY(face < 0 ? Math.PI : 0), F.w / 2 + 0.012, F.pole - 0.04 - F.h * 0.24, -(F.bow + 0.012) * face), C.band)
+  return mergeGeometries([coloured(pole, C.bow), coloured(bar, C.bow), sheet(1), sheet(-1), ring(1), ring(-1)])!
+}
+
 /** Arrow along +y with its point at the origin. */
 export function arrowGeometry(): THREE.BufferGeometry {
   const C = HORDE_LOOK.colours
@@ -106,6 +133,8 @@ const M = new Float32Array(16)
 /** a bow's frame: the left fist's place, but standing nearly upright (the fist's own axis lies flat in the stance) */
 const BOW = new Float32Array(16)
 const BOW_TILT = 0.18
+/** a back banner's frame: upright on the soldier's back below the head */
+const BACK = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])
 const _up = new THREE.Vector3(0, 1, 0), _dir = new THREE.Vector3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _one = new THREE.Vector3(1, 1, 1)
 
 /** out[o..o+16] = A (soldier matrix, `M`) x the grip frame g[go..go+16] (both column-major). */
@@ -121,6 +150,7 @@ export class HordeVisuals {
   readonly bow: THREE.InstancedMesh
   readonly hat: THREE.InstancedMesh
   readonly arrow: THREE.InstancedMesh
+  readonly banner: THREE.InstancedMesh
   private crowd: Crowd
   private group = new THREE.Group()
   private ready = false
@@ -146,6 +176,7 @@ export class HordeVisuals {
     this.bow = make(yumiGeometry(), slots, 'horde-bows', true)
     this.hat = make(jingasaGeometry(), slots, 'horde-hats', true)
     this.arrow = make(arrowGeometry(), HORDE.arrows, 'horde-arrows', false)
+    this.banner = make(sashimonoGeometry(), slots, 'horde-banners', false)
     this.group.name = 'horde'
     scene.add(this.group)
   }
@@ -162,7 +193,9 @@ export class HordeVisuals {
    * drawn ground's height (`surfaceAt`).
    */
   draw(h: Horde, ground: (x: number, z: number) => number): void {
-    let ns = 0, nb = 0, nh = 0
+    let ns = 0, nb = 0, nh = 0, nf = 0
+    const F = this.banner.instanceMatrix.array as Float32Array
+    const LB = HORDE_LOOK.banner
     this.drawn = 0
     const S = this.sword.instanceMatrix.array as Float32Array
     const B = this.bow.instanceMatrix.array as Float32Array
@@ -203,7 +236,15 @@ export class HordeVisuals {
           mulInto(B, nb++ * 16, M, BOW, 0)
         }
         else mulInto(S, ns++ * 16, M, grips, hand)
-        mulInto(H, nh++ * 16, M, grips, this.crowd.gripAt(el, pose.clip, t, 2))
+        const head = this.crowd.gripAt(el, pose.clip, t, 2)
+        mulInto(H, nh++ * 16, M, grips, head)
+        // the back banner hangs off the head's place, upright (not every soldier wears one; never the fallen)
+        if (st !== H_DEAD && ((i * 0.618034) % 1) < LB.share) {
+          BACK[12] = grips[head + 12]
+          BACK[13] = grips[head + 13] - LB.down
+          BACK[14] = grips[head + 14] - LB.back
+          mulInto(F, nf++ * 16, M, BACK, 0)
+        }
       }
     }
     // arrows: point along the flight (a stuck one keeps the way it came in, its point in the ground)
@@ -221,7 +262,7 @@ export class HordeVisuals {
       m.compose(p, q, one)
       m.toArray(A, na++ * 16)
     }
-    for (const [mesh, n] of [[this.sword, ns], [this.bow, nb], [this.hat, nh], [this.arrow, na]] as const) {
+    for (const [mesh, n] of [[this.sword, ns], [this.bow, nb], [this.hat, nh], [this.arrow, na], [this.banner, nf]] as const) {
       mesh.count = n
       mesh.visible = n > 0
       if (n === 0) continue
@@ -232,7 +273,7 @@ export class HordeVisuals {
   }
 
   clear(): void {
-    for (const m of [this.sword, this.bow, this.hat, this.arrow]) {
+    for (const m of [this.sword, this.bow, this.hat, this.arrow, this.banner]) {
       m.count = 0
       m.visible = false
     }
@@ -240,7 +281,7 @@ export class HordeVisuals {
 
   /** Compile the gear's shaders now (menu warm-up), so the first horde does not stall a phone. */
   async warm(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): Promise<void> {
-    const meshes = [this.sword, this.bow, this.hat, this.arrow]
+    const meshes = [this.sword, this.bow, this.hat, this.arrow, this.banner]
     for (const m of meshes) { m.count = Math.max(1, m.count); m.visible = true }
     try {
       await renderer.compileAsync(scene, camera)
@@ -249,7 +290,7 @@ export class HordeVisuals {
     }
   }
 
-  info(): { drawn: number; swords: number; bows: number; hats: number; arrows: number; draws: number } {
-    return { drawn: this.drawn, swords: this.sword.count, bows: this.bow.count, hats: this.hat.count, arrows: this.arrow.count, draws: [this.sword, this.bow, this.hat, this.arrow].filter((m) => m.visible).length }
+  info(): { drawn: number; swords: number; bows: number; hats: number; arrows: number; banners: number; draws: number } {
+    return { drawn: this.drawn, swords: this.sword.count, bows: this.bow.count, hats: this.hat.count, arrows: this.arrow.count, banners: this.banner.count, draws: [this.sword, this.bow, this.hat, this.arrow, this.banner].filter((m) => m.visible).length }
   }
 }
