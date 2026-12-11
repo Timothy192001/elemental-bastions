@@ -2,13 +2,15 @@
 // technique, pictured at fixed times after the press (shots/pose-<move>-<n>.png). A fixed page clock makes every
 // real frame exactly 1/60 s of game and animation time and stops while a picture is taken, so the poses land
 // at the asked times however slow headless Chrome is (the normal loop runs the animation on wall time).
+// Skill moves (8.9) as <element>-<wall|control|utility>, e.g. fire-wall,water-control (the skill button).
 const { chromium } = require('playwright')
 const moves = { wheel: ['fire', 2], boulder: ['earth', 2], quake: ['earth', 3], blade: ['air', 2], cannon: ['air', 3], daggers: ['water', 2], geyser: ['water', 3], volley: ['fire', 3] }
 const want = (process.argv[2] || 'wheel,boulder').split(',')
 ;(async () => {
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
   for (const mv of want) {
-    const [el, swaps] = moves[mv]
+    const kit = mv.includes('-') ? mv.split('-') : null
+    const [el, swaps] = kit ? [kit[0], { wall: 0, control: 1, utility: 2 }[kit[1]]] : moves[mv]
     const p = await b.newPage({ viewport: { width: 700, height: 500 } })
     p.on('pageerror', (e) => console.log('ERR', e.message))
     // a fixed clock: every real frame is exactly 1/60 s of game and animation time, however slow
@@ -34,8 +36,8 @@ const want = (process.argv[2] || 'wheel,boulder').split(',')
     // a three-quarter view from the front right
     await p.evaluate((a) => window.__bastions.pinCamera(a[0], a[1]), [[sx + fx * 3.4 + rx * 2.6, 1.7, sz + fz * 3.4 + rz * 2.6], [sx, 1.0, sz]])
     await frames(6)
-    for (let i = 0; i < swaps; i++) { await p.evaluate(() => window.__bastions.act('swap')); await frames(1) }
-    await p.evaluate(() => window.__bastions.act('art'))
+    for (let i = 0; i < swaps; i++) { await p.evaluate((k) => window.__bastions.act(k ? 'swapSkill' : 'swap'), !!kit); await frames(1) }
+    await p.evaluate((k) => window.__bastions.act(k ? 'skill' : 'art'), !!kit)
     const T = (process.env.T || '0.15,0.3,0.45,0.6').split(',').map(Number)
     let at = 0
     for (let i = 0; i < T.length; i++) {

@@ -9,6 +9,7 @@
 // speed-blended idle / walk / jog / sprint base, and one full-body action on top (jump, roll, block,
 // combo hit, hit reaction, death) that fades in and out. The rules stay where they are; this only
 // decides what the body looks like doing them.
+import { castPace } from './move-anim.ts'
 import * as THREE from 'three'
 import { REACT, downPhase, flinch, type HitSide } from './react.ts'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
@@ -122,26 +123,8 @@ const _e = new THREE.Vector3()
 const _e2q = new THREE.Quaternion()
 const _eul = new THREE.Euler()
 
-// Karate kata (baked by tools/rigging/kata.py): seconds into each clip where the strike lands, so the
-// clip can be sped up to land exactly when the bend fires. Arm strikes land a little after the hips
-// turn (the kata have follow-through: arms trail the body).
-const KATA_HIT: Record<string, number> = {
-  Kata_Punch: 0.23,
-  Kata_Palm: 0.27,
-  Kata_FrontKick: 0.22,
-  Kata_SpinKick: 0.3,
-  Kata_FlyKick: 0.12,
-  Kata_StompPunch: 0.55,
-  // element techniques (MASTER_PLAN 8.5): the same as TECH.lead, so they play at their own pace
-  Kata_AxeKick: 0.34,
-  Kata_Barrage: 0.1,
-  Kata_Sweep: 0.24,
-  Kata_Rise: 0.44,
-  Kata_LiftThrow: 0.62,
-  Kata_GroundWave: 0.3,
-  Kata_Chop: 0.2,
-  Kata_Cannon: 0.4,
-}
+// Karate kata (baked by tools/rigging/kata.py): `KATA_HIT` (seconds into each clip where the strike lands) and
+// `castPace` (how fast a cast clip plays) live in move-anim.ts.
 // Bend-flight body (MASTER_PLAN 2.7): how far the body pitches forward into the flight at full
 // speed (radians), and how much the hanging armour, hair and robes stream back in the airflow.
 export const FLY_TILT: Record<FlightKind, number> = { jet: 0.55, glide: 0.42, spout: 0.12, surf: 0.2 }
@@ -602,8 +585,7 @@ export class CaptainAnimator {
       // Sped up so the strike lands as the bend fires.
       const a = this.action(s.cast, s.cast) ?? this.action('shoot', 'Spell_Simple_Shoot')
       if (a) {
-        const hit = KATA_HIT[s.cast] ?? 0.2
-        const scale = Math.min(2.4, Math.max(1, hit / Math.max(0.05, s.castLead)))
+        const scale = castPace(s.cast, s.castLead)
         this.start(`cast-${s.cast}`, a, a.getClip().duration / scale - 0.05, scale)
       }
     } else if (s.charging && s.comboStep < 0) {

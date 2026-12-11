@@ -333,6 +333,104 @@ def P_cannon_hit(s):
     palm(s, L, -0.12, 0.08); palm(s, R, -0.12, 0.08)
 
 
+# ---------------- skill moves (the kit's wall / control / utility: one clip each, per element) ----------------
+# They strike early (the move goes off at once in the game), then follow through and settle back to Kamae, so the
+# clip can play near its own speed instead of being squeezed.
+
+# Fire wall: the right arm drawn across to the left hip, then a low sweeping cut out to the right that lays the
+# line of fire, the body turning through it.
+def P_fwall_load(s):
+    stance_front(s, L, low=0.2, turn=-30); twist(s, -28); lean(s, 4)
+    arm(s, R, (0.6, -0.65, 0.45), (0.85, -0.25, 0.45)); guard(s, L, lead=True)
+def P_fwall_hit(s):
+    stance_front(s, L, low=0.24, turn=10, length=0.64); twist(s, 12); lean(s, 9)
+    arm(s, R, (-0.3, -0.4, 1), (-0.5, -0.35, 0.85)); chamber(s, L)
+def P_fwall_end(s):
+    stance_front(s, L, low=0.24, turn=34, length=0.64); twist(s, 30); lean(s, 6)
+    arm(s, R, (-1, -0.3, 0.25), (-0.95, -0.4, -0.15)); chamber(s, L)
+
+# Water wall: both hands scoop low, then rise forward and up, palms lifting the water into a wall.
+def P_wwall_low(s):
+    stance_horse(s, low=0.3, width=0.42); lean(s, 16)
+    arm(s, L, (0.5, -0.8, 0.3), (0.3, -0.55, 0.75)); arm(s, R, (-0.5, -0.8, 0.3), (-0.3, -0.55, 0.75))
+def P_wwall_mid(s):
+    stance_front(s, L, low=0.2, length=0.6); lean(s, 5)
+    arm(s, L, (0.3, -0.3, 0.9), (0.15, 0.4, 0.9)); arm(s, R, (-0.3, -0.3, 0.9), (-0.15, 0.4, 0.9))
+def P_wwall_up(s):
+    stance_front(s, L, low=0.13, length=0.58); lean(s, -7)
+    arm(s, L, (0.3, 0.6, 0.75), (0.2, 0.85, 0.5)); arm(s, R, (-0.3, 0.6, 0.75), (-0.2, 0.85, 0.5))
+
+# Earth wall: a stomp, then both palms heave upward from the ground to the chest, raising the stone.
+def P_ewall_raise(s):
+    stance_horse(s, low=0.16, width=0.42); lean(s, -4)
+    arm(s, L, (0.35, -0.55, 0.65), (0.1, 0.7, 0.7)); arm(s, R, (-0.35, -0.55, 0.65), (-0.1, 0.7, 0.7))
+
+# Air wall: a full whirl on the spot, arms flung out flat, the wind wrapping round.
+def P_whirl(s, yaw, ext):
+    s.move('pelvis', (0, -0.06 - 0.04 * ext, 0))
+    arm(s, L, (1, -0.15 + 0.2 * ext, 0.2), (1, -0.05 + 0.15 * ext, 0.3 * (1 - ext)))
+    arm(s, R, (-1, -0.15 + 0.2 * ext, 0.2), (-1, -0.05 + 0.15 * ext, 0.3 * (1 - ext)))
+    lean(s, -8 * ext, (0, 0, 1))
+    s.rot('pelvis', (0, 1, 0), -yaw)
+    for side in (L, R):
+        hp = s.pos(f'thigh_{side}'); plant(s, side, hp[0] * 1.15, hp[2] * 1.15)
+
+# Lightning (Fire control): the lead hand points two fingers at the foe, the rear hand drawn high behind,
+# gathering; then the whole body drives the strike down the arm.
+def P_light_aim(s):
+    stance_front(s, L, low=0.16, turn=-22, length=0.6); twist(s, -16); lean(s, -4)
+    arm(s, L, (0.15, -0.05, 1), (0.05, 0.05, 1)); arm(s, R, (-0.5, 0.45, -0.6), (-0.1, 0.8, -0.3))
+def P_light_hit(s):
+    stance_front(s, L, low=0.22, turn=-6, length=0.7); twist(s, 4); lean(s, 10)
+    arm(s, L, (0.1, 0.02, 1), (0.03, 0.04, 1)); arm(s, R, (-0.45, -0.3, -0.5), (0.2, 0.3, 0.9))
+
+# Ice Prison (Water control): the arms open wide to the sides, then close like a trap, the hands meeting low.
+def P_trap_open(s):
+    stance_horse(s, low=0.16, width=0.38); lean(s, -6)
+    arm(s, L, (1, 0.1, 0.2), (0.9, 0.3, 0.3)); arm(s, R, (-1, 0.1, 0.2), (-0.9, 0.3, 0.3))
+def P_trap_shut(s):
+    stance_front(s, L, low=0.24, length=0.6); lean(s, 14)
+    arm(s, L, (0.15, -0.45, 0.9), (-0.25, -0.35, 0.9)); arm(s, R, (-0.15, -0.45, 0.9), (0.25, -0.35, 0.9))
+
+# Earth Pillar (Earth control): a deep crouch, the right fist by the knee, then a rising uppercut that brings
+# the rock up under the foe.
+def P_pillar_low(s):
+    stance_front(s, L, low=0.32, turn=-14, length=0.6); twist(s, -12); lean(s, 22)
+    arm(s, R, (-0.2, -0.85, 0.4), (-0.05, -0.75, 0.65)); guard(s, L, lead=True)
+def P_pillar_up(s):
+    stance_front(s, L, low=0.06, turn=12, length=0.5); twist(s, 14); lean(s, -10)
+    arm(s, R, (-0.1, -0.2, 0.95), (-0.05, 0.95, 0.25)); chamber(s, L)
+
+# Updraft (Air control): the right palm turned down low, then swept up past the face to the sky, the body
+# rising onto the balls of the feet.
+def P_draft_low(s):
+    stance_front(s, L, low=0.24, turn=-18, length=0.56); twist(s, -16); lean(s, 14)
+    arm(s, R, (-0.25, -0.85, 0.4), (0.0, -0.4, 0.9)); guard(s, L, lead=True)
+def P_draft_up(s):
+    stance_horse(s, low=-0.04, width=0.3); lean(s, -12); twist(s, 10)
+    arm(s, R, (-0.25, 0.9, 0.3), (-0.1, 1, 0.1)); arm(s, L, (0.5, -0.6, 0.4), (0.3, 0.2, 0.9))
+
+# Healing Water: the hands gather at the belly, rise to the heart, then open wide, palms up.
+def P_heal_gather(s):
+    stance_horse(s, low=0.14, width=0.34); lean(s, 4)
+    arm(s, L, (0.3, -0.85, 0.35), (-0.5, -0.05, 0.85)); arm(s, R, (-0.3, -0.85, 0.35), (0.5, -0.05, 0.85))
+def P_heal_heart(s):
+    stance_horse(s, low=0.08, width=0.32); lean(s, -3)
+    arm(s, L, (0.35, -0.7, 0.4), (-0.4, 0.6, 0.6)); arm(s, R, (-0.35, -0.7, 0.4), (0.4, 0.6, 0.6))
+def P_heal_open(s):
+    stance_horse(s, low=0.06, width=0.32); lean(s, -6); head_level(s, -6)
+    arm(s, L, (0.9, -0.35, 0.3), (0.85, 0.2, 0.45)); arm(s, R, (-0.9, -0.35, 0.3), (-0.85, 0.2, 0.45))
+
+# Stone Armour (Earth utility): the arms cross before the chest, then a stomp drives them down and out,
+# fists clenched, and the stone closes over the body.
+def P_armour_cross(s):
+    stance_horse(s, low=0.1, width=0.34); lean(s, -2)
+    arm(s, L, (0.3, -0.5, 0.75), (-0.85, 0.35, 0.3)); arm(s, R, (-0.3, -0.45, 0.75), (0.85, 0.4, 0.3))
+def P_armour_flex(s):
+    stance_horse(s, low=0.28, width=0.44); lean(s, 4)
+    arm(s, L, (0.75, -0.65, 0.1), (0.35, -0.9, 0.2)); arm(s, R, (-0.75, -0.65, 0.1), (-0.35, -0.9, 0.2))
+
+
 CLIPS = {
     # name: (loop, [(t, pose), ...])
     'Kata_Kamae_Loop': (True, [(0, lambda s: P_kamae(s, 0)), (0.42, lambda s: P_kamae(s, 0.03)), (0.84, lambda s: P_kamae(s, 0))]),
@@ -360,6 +458,18 @@ CLIPS = {
     'Kata_GroundWave': (False, [(0, P_kamae), (0.14, P_wave_lift), (0.3, P_wave_down), (0.42, P_wave_down), (0.54, P_wave_push), (0.8, P_kamae)]),
     'Kata_Chop': (False, [(0, P_kamae), (0.12, P_chop_load), (0.2, P_chop_hit), (0.3, P_chop_end), (0.42, P_chop_end), (0.64, P_kamae)]),
     'Kata_Cannon': (False, [(0, P_kamae), (0.16, P_cannon_cup), (0.3, P_cannon_draw), (0.4, P_cannon_hit), (0.56, P_cannon_hit), (0.82, P_kamae)]),
+    # skill moves (the kit, 8.9): the move goes off at the marked key (`KATA_HIT` in move-anim.ts)
+    'Kata_FireWall': (False, [(0, P_kamae), (0.08, P_fwall_load), (0.16, P_fwall_hit), (0.3, P_fwall_end), (0.42, P_fwall_end), (0.68, P_kamae)]),
+    'Kata_WaterWall': (False, [(0, P_kamae), (0.1, P_wwall_low), (0.2, P_wwall_mid), (0.32, P_wwall_up), (0.46, P_wwall_up), (0.74, P_kamae)]),
+    'Kata_EarthWall': (False, [(0, P_kamae), (0.1, P_stomp_lift), (0.2, P_stomp_down), (0.36, P_ewall_raise), (0.5, P_ewall_raise), (0.78, P_kamae)]),
+    'Kata_AirWall': (False, [(0, P_kamae), (0.06, lambda s: P_whirl(s, 0, 0.3)), (0.13, lambda s: P_whirl(s, 120, 1)), (0.2, lambda s: P_whirl(s, 240, 1)),
+                             (0.28, lambda s: P_whirl(s, 360, 0.8)), (0.36, lambda s: P_whirl(s, 360, 0.3)), (0.6, P_kamae)]),
+    'Kata_Lightning': (False, [(0, P_kamae), (0.16, P_light_aim), (0.34, P_light_aim), (0.42, P_light_hit), (0.6, P_light_hit), (0.86, P_kamae)]),
+    'Kata_IcePrison': (False, [(0, P_kamae), (0.1, P_trap_open), (0.18, P_trap_shut), (0.4, P_trap_shut), (0.66, P_kamae)]),
+    'Kata_PillarRise': (False, [(0, P_kamae), (0.1, P_pillar_low), (0.2, P_pillar_up), (0.36, P_pillar_up), (0.62, P_kamae)]),
+    'Kata_Updraft': (False, [(0, P_kamae), (0.1, P_draft_low), (0.2, P_draft_up), (0.38, P_draft_up), (0.64, P_kamae)]),
+    'Kata_Heal': (False, [(0, P_kamae), (0.12, P_heal_gather), (0.24, P_heal_heart), (0.42, P_heal_open), (0.6, P_heal_open), (0.86, P_kamae)]),
+    'Kata_Armour': (False, [(0, P_kamae), (0.1, P_armour_cross), (0.2, P_armour_flex), (0.4, P_armour_flex), (0.7, P_kamae)]),
 }
 
 

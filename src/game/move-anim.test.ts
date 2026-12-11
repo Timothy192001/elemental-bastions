@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict'
+import { BEND_CLIP, CAST, KATA_HIT, KIT_CLIP, bendClip, castPace, kitClip } from './move-anim.ts'
+
+const ELS = ['fire', 'water', 'earth', 'air'] as const
+
+// every clip a move can play has a hit time
+for (const el of ELS) {
+  for (const c of Object.values(BEND_CLIP[el])) assert.ok(KATA_HIT[c] > 0, c)
+  for (const c of Object.values(KIT_CLIP[el])) if (c) assert.ok(KATA_HIT[c] > 0, c)
+}
+
+// each element's skill moves are its own: no two elements share a wall or a control clip, and no element plays one
+// clip for two skill moves
+for (const move of ['wall', 'control'] as const) {
+  const set = new Set(ELS.map((el) => kitClip(move, el)))
+  assert.equal(set.size, 4, move)
+}
+for (const el of ELS) {
+  const mine = Object.values(KIT_CLIP[el]).filter(Boolean)
+  assert.equal(new Set(mine).size, mine.length, el)
+}
+// the Jet Dash and the Scooter keep the body running
+assert.equal(kitClip('utility', 'fire'), null)
+assert.equal(kitClip('utility', 'air'), null)
+assert.equal(bendClip('earth', 'neutral'), 'Kata_StompPunch')
+
+// pace: on time when it can be, never slower than the clip, never past its ceiling
+assert.equal(castPace('Kata_Cannon', 0.4), 1)
+assert.equal(castPace('Kata_Punch', 0.05), CAST.maxPace)
+assert.equal(castPace('Kata_Punch', 1), CAST.minPace)
+assert.ok(Math.abs(castPace('Kata_Punch', 0.115) - 2) < 1e-9)
+// a skill move is not squeezed into the game's instant cast
+assert.equal(castPace('Kata_EarthWall', 0.05), CAST.calmPace)
+// Lightning waits for its wind-up (cast lead 0.4): plays near its own speed
+assert.ok(castPace('Kata_Lightning', 0.4) <= 1.1)
+// unknown clips fall back
+assert.equal(castPace('Spell_Simple_Shoot', 0.2), 1)
+
+console.log('move-anim ok')
