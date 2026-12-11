@@ -605,7 +605,7 @@ function frostAt(x: number, z: number): number {
 const frostCol = new THREE.Color(ICE_FROST.color)
 
 /** Look plan Step 75.2: the shrine's giant cedar (m): spot (beside the centre post, between the roads), trunk, crown. */
-export const SHRINE_TREE = { x: 0, z: 8.5, rot: 0.7, girth: 3.0, height: 24, crownFrom: 9, wide: 9, layers: 8, collider: 1.6 }
+export const SHRINE_TREE = { x: 0, z: 8.5, rot: 0.7, girth: 4.2, height: 24, crownFrom: 9, wide: 9, layers: 8, collider: 1.5, ropeAt: 3.2 }
 function keepCardAlpha(shader: { fragmentShader: string }): void {
   shader.fragmentShader = shader.fragmentShader.replace(
     '#include <map_fragment>',
@@ -893,15 +893,19 @@ export function buildNature(scene: THREE.Scene): Nature {
       canopy.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(S.x + Math.cos(a) * 0.9, ly, S.z + Math.sin(a) * 0.9), q, new THREE.Vector3(w, w * 0.5, w)), c })
     }
     colliders.push({ x: S.x, z: S.z, r: S.collider })
-    // the sacred rope (shimenawa) round the trunk, with paper streamers
+    // the sacred rope (shimenawa) round the trunk, with paper streamers; sized to the trunk where it is tied
+    // (branchTrunk: radius 0.32 at the foot to 0.16 at the top, bent sideways by sin(y * 2.2) * 0.12)
+    const ropeU = S.ropeAt / S.height
+    const ropeR = (0.32 - 0.16 * ropeU) * S.girth + 0.1
+    const bend = Math.sin(ropeU * 2.2) * 0.12 * S.girth
     const rope = new THREE.Mesh(
       mergeGeometries([
-        new THREE.TorusGeometry(S.collider * 0.95, 0.16, 6, 28).rotateX(Math.PI / 2),
-        ...[0, 1, 2, 3, 4, 5].map((i) => new THREE.PlaneGeometry(0.22, 0.6).translate(0, -0.4, S.collider * 0.97).rotateY((i / 6) * Math.PI * 2)),
+        new THREE.TorusGeometry(ropeR, 0.16, 6, 28).rotateX(Math.PI / 2),
+        ...[0, 1, 2, 3, 4, 5].map((i) => new THREE.PlaneGeometry(0.22, 0.6).translate(0, -0.4, ropeR + 0.03).rotateY((i / 6) * Math.PI * 2)),
       ]) as THREE.BufferGeometry,
       new THREE.MeshStandardMaterial({ color: 0xe6dcc2, roughness: 0.9, side: THREE.DoubleSide }),
     )
-    rope.position.set(S.x, y + 3.2, S.z)
+    rope.position.set(S.x + Math.cos(S.rot) * bend, y + S.ropeAt, S.z - Math.sin(S.rot) * bend)
     rope.castShadow = true
     rope.userData.onTerrain = true
     scene.add(rope)
