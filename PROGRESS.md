@@ -7,7 +7,7 @@ Plan: ELEMENTAL_BASTIONS_MASTER_PLAN.md   Branch: look-and-move
 | 2 | Look spots | TODO | | |
 | 3 | Baseline pictures | TODO | | |
 | 4 | The busy-fight benchmark | TODO | | |
-| 5 | Look bible | TODO | | |
+| 5 | Look bible | DONE | | docs/look/LOOK.md: target look, element colour language, each map's feel; linked from CLAUDE.md |
 | 6 | Quality tier audit | TODO | | |
 | 7 | Sun, sky and shadow tuning | TODO | | |
 | 8 | Sky light and ground bounce | TODO | | |
@@ -103,7 +103,7 @@ Plan: ELEMENTAL_BASTIONS_MASTER_PLAN.md   Branch: look-and-move
 | 98 | Performance pass | TODO | | |
 | 99 | Tests, docs and How to play | TODO | | |
 | 100 | Release candidate | TODO | | |
-Done: 1/100
+Done: 2/100
 
 ## Other chats (from HANDOFF.md, 11 Dec 2026)
 - Fortress Siege chat A (rules) and chat B (looks) worked on branches `claude/siege-*` / `claude/siegeb-*`. Their files: `fortress*.ts`, `outworks-visuals.ts`, `outposts*.ts`, `assault*.ts`, `horde*.ts`, `siege-*.ts`, `smoke-visuals.ts`, `warband.ts`, `army-builder.ts`, `move-anim.ts`. Their latest work is merged on `main`; stay out of these files unless a step needs a shared change, and say so in the commit.
