@@ -25,10 +25,19 @@ Open `src/game/map-defs.ts`, copy `BASTIONS`, and give the copy a new `id` and `
 | `sides` (optional) | `true`: the cities stand in two pairs, one at each end, and every match on the map is your side against the other (2 v 2, your ally the city beside yours). Put each pair's two cities close together (but at least 106 m apart) and the pairs well apart. |
 | `plants` (optional) | `{ trees }`: share of the usual number of trees (1 = all). |
 | `ground` (optional) | `{ dry }`: 0..1, bleaches the grass and dries the mud for a dusty plain; grass tufts get shorter, fewer and paler. |
+| `terrain.bowl` (optional) | A crater bowl (look plan Phase H, `map-defs.ts` `Bowl`): the lake bed's `floor`, the waterline at `lake` m out (`surface` m), the shore at `shore` m (height 0), the inner slope up to `top` m at `rimFrom` (`bow` 1 = steeper near the shore), then a rim rising `rimLow`..`rimHigh` m (highest at +z) by `rimTo`, with an optional `notch` cut at a compass angle. Set `rimHeight` to 0 (the bowl is the rim). The field's edge becomes round (colliders just outside `fieldLimit`). Maths in `caldera.ts`. |
+| `lake` (optional) | A lake in the middle (apart from `lagoon`): radius `r`, water `surface`, `shallow` (how deep fighters may wade; deeper water stops them on foot, flight crosses), a dry `island` (radius, `islandTop`), and raised `causeway`s along each city's line (`half` width, `top` over the surface; `wade` names one city whose causeway lies `wadeTop` under the water). Drawn with the lagoon's water, a morning mist, on the radar, with footsteps. |
+| `steps` (optional) | Stepped terraces cut into a slope: sectors (`angle`, `half` in radians; `r0`..`r1` m out) of flat bands `band` m deep, each `rise` m above the last. |
+| `short` (optional) | One line (at most 30 characters) under the map's preview in the Map row. The preview is `public/maps/<id>.jpg`, baked by `tools/shots/map-previews.cjs`. |
+| `hidden` (optional) | Kept off the Map row (it shows only while picked, e.g. from a `?map=<id>` link). |
 
 Add the new map to `MAP_DEFS`. The match setup's **Map** row lists every map in that order.
 
 The roads (each city to the centre, and round the ring of cities), the Conquest gate posts, the city layouts and gates, bot routes, footstep sounds, ambience, the ash near the Fire city, ground painting, trees, grass and props all follow from these numbers. You don't need to change any other file.
+
+Kagami Caldera (`KAGAMI_CALDERA`) is the worked example of `bowl`, `lake`, `steps` and its own `look`; its design is `docs/maps/kagami-caldera.md`, its scenery `caldera-visuals.ts`.
+
+A link with `?map=<id>` opens the match setup on that map.
 
 ## 2. Check it
 
