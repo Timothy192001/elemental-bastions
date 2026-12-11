@@ -29,7 +29,9 @@ export const LAKE_LOOK = {
   calm: 0.22,
   shallow: [0.34, 0.55, 0.56] as [number, number, number],
   deep: [0.07, 0.2, 0.26] as [number, number, number],
-  mist: { layers: 3, heights: [0.35, 0.9, 1.6], opacity: 0.26, color: 0xe8e4ea, spin: [0.004, -0.003, 0.002] },
+  // heights stay under the causeway decks (surface + 0.5) so the mist never washes a deck out; `fade` m: a camera
+  // this close above a sheet sees it at a grazing angle, so it fades out there (opacity only)
+  mist: { layers: 3, heights: [0.12, 0.26, 0.4], opacity: 0.26, color: 0xe8e4ea, spin: [0.004, -0.003, 0.002], fade: [1.5, 9] as [number, number] },
 }
 
 /** Look plan Step 87.4: how much of the morning mist is left on the lake (1 at the start of a match). */
@@ -570,9 +572,11 @@ export function buildSurfaces(
       sheet.renderOrder = 3
       sheet.userData.noAO = true
       const spin = LAKE_LOOK.mist.spin[i % LAKE_LOOK.mist.spin.length]
-      sheet.onBeforeRender = () => {
+      const [f0, f1] = LAKE_LOOK.mist.fade
+      sheet.onBeforeRender = (_r, _s, cam) => {
         sheet.rotation.z = i * 2.1 + clock.value * spin
-        m.opacity = LAKE_LOOK.mist.opacity * LAKE_MIST.value * (1 - i * 0.22)
+        const above = Math.min(1, Math.max(0, (cam.position.y - sheet.position.y - f0) / (f1 - f0)))
+        m.opacity = LAKE_LOOK.mist.opacity * LAKE_MIST.value * (1 - i * 0.22) * above
       }
       sheet.name = 'lake-mist'
       scene.add(sheet)
