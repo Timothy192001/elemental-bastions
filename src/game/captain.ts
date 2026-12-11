@@ -3072,7 +3072,7 @@ function patchSkin(mat: THREE.MeshStandardMaterial): void {
  *  surface, stronger at grazing angles, only where the sun reaches (its shadow is in three's `directLight`).
  *  `strength` is one value shared by every coated material: the quality tier sets it (Low 0), so a tier
  *  change never rebuilds a shader. */
-export const COAT = { strength: { value: 1 }, tier: { low: 0, medium: 0.7, high: 1 }, shine: 260, base: 0.06, k: 1.6 }
+export const COAT = { strength: { value: 1 }, tier: { low: 0, medium: 0.7, high: 1 }, shine: 320, base: 0.06, k: 3.2 }
 
 const COAT_FRAG = `
 #if NUM_DIR_LIGHTS > 0
