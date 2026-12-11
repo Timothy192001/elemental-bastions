@@ -153,7 +153,7 @@ import { heightAt, inMoat, surfaceAt } from './terrain.ts'
 import { swatchHex, teamHex, type TeamColors } from './palette.ts'
 import { FLOW, canPause, countdownDone, countdownLabel, endScreen } from './flow.ts'
 import { CLASSES, STEADY_REGEN, applyClass, auraDamage, normalizeClass, pickBotClass, type ClassId } from './classes.ts'
-import { SQUAD, formSquads, holdsPost, leaderPace, leaderWaypoint, slotPoint, type Marcher, type SquadSlot } from './squad.ts'
+import { SQUAD, arriveK, bodyK, formSquads, holdsPost, leaderPace, leaderWaypoint, lineSpread, slotPoint, type Marcher, type SquadSlot } from './squad.ts'
 import { LOB_GRAVITY as LOB_G, STARTER_DAMAGE, TOWERS, leadAim, lobVelocity, makeTower, splashShare, stepTower, windupGlow, type TowerState } from './towers.ts'
 import {
   BENDS,
@@ -572,6 +572,8 @@ const PARRY_HIT_STOP = 0.06
 export const SLIDE_FX = { every: 0.07, puff: 2, wetLen: 1.2 }
 
 const ENV_LIGHT = { ambient: 0.06 }
+/** Step 54.3: most bodies soldiers step round (the dead lie 4 s, bodies.ts) */
+const BODY_MAX = 48
 
 // Turn toward an angle with an eased finish: k = how quickly it closes the gap (1/s), maxRate = rad/s.
 function turnToward(cur: number, target: number, dt: number, k: number, maxRate: number): number {
@@ -3272,6 +3274,15 @@ export class Game {
 
   private updateFighters(dt: number): void {
     this.fillFighterGrid()
+    // Step 54.3: where the fallen lie (soldiers step round them); at most BODY_MAX
+    let nb = 0
+    for (const f of this.fighters) {
+      if (f.alive || nb >= BODY_MAX) continue
+      this.bodyPts[nb * 2] = f.x
+      this.bodyPts[nb * 2 + 1] = f.z
+      nb++
+    }
+    this.bodyN = nb
     for (const f of this.fighters) {
       if (!f.alive) {
         f.deadT += dt
@@ -3473,6 +3484,17 @@ export class Game {
         }
         const extra = focus.kind === 'core' ? 1.55 : focus.kind === 'struct' ? 1.05 : 0.45
         if (point && Math.hypot(point.x - f.x, point.z - f.z) < f.reach + extra) speed = 0
+        // Step 54: slow coming onto a spot (not a foe), and stepping round the fallen
+        if (focus.kind !== 'unit' && !inSquad) speed *= arriveK(dist)
+        if (this.bodyN > 0 && speed > 0) {
+          let bd = Infinity
+          for (let i = 0; i < this.bodyN; i++) {
+            const ex = this.bodyPts[i * 2] - f.x
+            const ez = this.bodyPts[i * 2 + 1] - f.z
+            if (Math.abs(ex) < 1 && Math.abs(ez) < 1) bd = Math.min(bd, Math.hypot(ex, ez))
+          }
+          speed *= bodyK(bd)
+        }
         const act = this.botAct(f)
         // Guard: hold block from the planned press until the planned release (not while swinging or rolling).
         const wantBlock = this.matchTime >= act.pressAt && this.matchTime < act.releaseAt && f.swing < 0 && !stunned && !isDodging(f.mv)
@@ -5247,6 +5269,8 @@ export class Game {
   private vaults = 0
   private wallHits = 0
   private streakAcc = 0
+  private bodyPts = new Float32Array(BODY_MAX * 2)
+  private bodyN = 0
   private camAssist: CamAssist = 'off'
   private seeOff = false // test hook seeThrough(false)
   private aheadX = 0
@@ -6475,7 +6499,7 @@ export class Game {
       const lead = this.squadBy.get(slot.leaderId)
       if (!f || !lead) continue
       const head = this.squadHeading(lead)
-      const p = slotPoint(lead.x, lead.z, head.x, head.z, slot.rank)
+      const p = slotPoint(lead.x, lead.z, head.x, head.z, slot.rank, this.squadSpread(lead))
       const lag = Math.hypot(p.x - f.x, p.z - f.z)
       this.squadLag.set(slot.leaderId, Math.max(this.squadLag.get(slot.leaderId) ?? 0, lag))
     }
@@ -6500,6 +6524,12 @@ export class Game {
   }
 
   /** Where a marching bot in a squad walks (and the share of its speed), or null if it is not in formation. */
+  /** Step 54.2: how far a squad's wedge has spread into a line (by its leader's distance to the goal). */
+  private squadSpread(lead: Fighter): number {
+    const lm = this.minds.get(lead)
+    return lm && lm.goal ? lineSpread(Math.hypot(lead.x - lm.goalX, lead.z - lm.goalZ)) : 0
+  }
+
   private squadMove(f: Fighter): { x: number; z: number; pace: number } | null {
     const slot = this.squads.get(f.id)
     if (!slot || slot.size < 2) return null
@@ -6514,7 +6544,7 @@ export class Game {
       return { x: w.x, z: w.z, pace: leaderPace(this.squadLag.get(f.id) ?? 0) }
     }
     const head = this.squadHeading(lead)
-    const p = slotPoint(lead.x, lead.z, head.x, head.z, slot.rank)
+    const p = slotPoint(lead.x, lead.z, head.x, head.z, slot.rank, this.squadSpread(lead))
     // aim a little ahead of the slot so the follower keeps walking with the squad instead of stopping on it
     const hl = Math.hypot(head.x, head.z) || 1
     return { x: p.x + (head.x / hl) * 1.5, z: p.z + (head.z / hl) * 1.5, pace: 1 }

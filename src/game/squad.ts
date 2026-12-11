@@ -27,6 +27,48 @@ export const SQUAD = {
   slowest: 0.55,
   /** soldiers that stay on each post their side holds */
   holdPerPost: 2,
+  /** look plan Step 54.2: the wedge spreads into a line from this far from the goal (full at `formUntil`) */
+  lineFrom: 30,
+  /** a line's ranks stand this far behind the leader (a ragged line, not a parade) */
+  lineBack: 0.6,
+}
+
+/** Look plan Step 54: crowd flow. Soldiers slow as they reach their spot and step round the fallen. */
+export const CROWD_FLOW = {
+  /** slow down within this many metres of a spot (not a foe), to this share at the spot */
+  arrive: 2.6,
+  arriveMin: 0.35,
+  /** a body within `bodyR` m slows a soldier to `bodySlow` (stepping round it) */
+  bodyR: 0.95,
+  bodySlow: 0.72,
+}
+
+/** Speed share near a spot: 1 out past `arrive`, down to `arriveMin` on it. */
+export function arriveK(dist: number): number {
+  if (dist >= CROWD_FLOW.arrive) return 1
+  const u = Math.max(0, dist / CROWD_FLOW.arrive)
+  return CROWD_FLOW.arriveMin + (1 - CROWD_FLOW.arriveMin) * u
+}
+
+/** Speed share with the nearest body this far away. */
+export function bodyK(dist: number): number {
+  return dist < CROWD_FLOW.bodyR ? CROWD_FLOW.bodySlow + (1 - CROWD_FLOW.bodySlow) * (dist / CROWD_FLOW.bodyR) : 1
+}
+
+/** How far the wedge has spread into a line (0 wedge, 1 line) with the leader `toGoal` m from the goal. */
+export function lineSpread(toGoal: number): number {
+  const u = (SQUAD.lineFrom - toGoal) / (SQUAD.lineFrom - SQUAD.formUntil)
+  return Math.max(0, Math.min(1, u))
+}
+
+/** A slot between the wedge (spread 0) and a line abreast (spread 1). */
+export function formationSlot(rank: number, spread: number, spacing = SQUAD.spacing): { right: number; back: number } {
+  const w = wedgeSlot(rank, spacing)
+  if (spread <= 0 || rank <= 0) return w
+  const row = Math.ceil(rank / 2)
+  const side = rank % 2 === 1 ? 1 : -1
+  const line = { right: side * row * spacing, back: SQUAD.lineBack * (rank % 3) }
+  return { right: w.right + (line.right - w.right) * spread, back: w.back + (line.back - w.back) * spread }
 }
 
 export interface Marcher {
@@ -101,12 +143,12 @@ export function wedgeSlot(rank: number, spacing = SQUAD.spacing): { right: numbe
 }
 
 /** World position of a wedge slot behind a leader at (lx, lz) heading along (hx, hz). */
-export function slotPoint(lx: number, lz: number, hx: number, hz: number, rank: number): { x: number; z: number } {
+export function slotPoint(lx: number, lz: number, hx: number, hz: number, rank: number, spread = 0): { x: number; z: number } {
   const hl = Math.hypot(hx, hz) || 1
   const fx = hx / hl
   const fz = hz / hl
   // right of the heading (x right, z forward): (fz, -fx)
-  const s = wedgeSlot(rank)
+  const s = formationSlot(rank, spread)
   return { x: lx - fx * s.back + fz * s.right, z: lz - fz * s.back - fx * s.right }
 }
 
