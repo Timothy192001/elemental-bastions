@@ -30,7 +30,7 @@ import { AirVisuals, airShotLook } from './air-visuals.ts'
 import { HurtOverlay } from './hurt-overlay.ts'
 import { arcAngle, hitWeight, hurtTier, staggerTime, staggers } from './hurt.ts'
 import { BOT_TECH, TECH, botTechWait, botTechnique, techFor, type TechId } from './techniques.ts'
-import { BOT_KIT, KIT, KIT_BUTTON, affordLevel, botKit, botKitWait, canPound, chargeCost, chargeLevel, kitCost, nextKit, wallLeft, type BotKitMove, type KitButton, type KitSlot } from './kit.ts'
+import { BOT_KIT, KIT, KIT_BUTTON, KIT_LISTS, KIT_NAME, affordLevel, botKit, botKitWait, canPound, chargeCost, chargeLevel, kitCost, nextKit, wallLeft, type BotKitMove, type KitButton, type KitSlot } from './kit.ts'
 import { KitRunner, type KitHost } from './kit-run.ts'
 import { CHEST, StormRunner } from './storm-run.ts'
 import {
@@ -187,6 +187,8 @@ import {
 import {
   DEFAULT_MODE,
   MODES,
+  MODE_ORDER,
+  type ModeId,
   bastionOut,
   canReinforce,
   canRespawn,
@@ -214,7 +216,8 @@ import {
   ASSAULT, assaultDeath, assaultGoal, assaultLine, bandSpawn, garrisonSpawns, linePips, newAssault, postAwake, postDefenders, stepAssault, throneBroken,
   throneOpen, zoneName, zoneOpen, type AssaultState, type ZoneState,
 } from './assault.ts'
-import { fortLines, fortressFeatures, type FortFeature } from './fortress.ts'
+import { fortLines, fortressColliders, fortressFeatures, gatesOpenAt, type FortFeature } from './fortress.ts'
+import { FortPaths } from './fort-path.ts'
 import { WARBAND, fieldShares, type Squad, type SquadOrder } from './warband.ts'
 import { getWarband } from './army-builder.ts'
 import { HeroCards, type HeroCardView } from './hero-cards.ts'
@@ -245,7 +248,8 @@ import { BACKDROP_FAR } from './backdrop.ts'
 import { buildWorld, createTower, createWall, groundColorAt, type CoreNodes, type World } from './world.ts'
 import { CITY, doorBetween, doorOpen, gateSpot, routeTo, type CitySpot } from './base-plan.ts'
 import { createGate } from './cities.ts'
-import { HARMONY, damageScale, harmonyMove, inFlow, moveCost, nextHarmony, normalizeBender, pickBotStance } from './harmonist.ts'
+import { HARMONY, HARMONY_MOVES, damageScale, harmonyMove, inFlow, moveCost, nextHarmony, normalizeBender, pickBotStance } from './harmonist.ts'
+import { MoveWheel, type WheelMove } from './move-wheel.ts'
 
 type Role = 'player' | 'defend' | 'march' | 'skirmish'
 type Command = { kind: 'core'; faction: ElementId } | { kind: 'unit'; id: number }
@@ -667,6 +671,12 @@ export class Game {
   private shotHold: { button: KitButton; t: number } | null = null
   // the ground pound: diving after a double jump and Punch
   private pounding = false
+  /** the Pound button pressed on the ground: dive once the jump is high enough (seconds left to wait) */
+  private poundQueued = 0
+  /** the mode picked on the menu's first step (null: keep the last setup's) */
+  private menuMode: ModeId | null = null
+  /** the move wheel (move-wheel.ts): hold its icon or B, tap a move */
+  private wheel: MoveWheel | null = null
   // the Harmonist (MASTER_PLAN 9.5): on when the setup's Bending is 'harmonist'; the move in the Swap
   // cycle (`HARMONY_MOVES`), seconds since the element last changed, and whether a move went since
   private harmonist = false
@@ -978,6 +988,8 @@ export class Game {
     dodgeSide: 0,
     dash: false,
     storm: false,
+    /** the Pound button (Tim, 11 Dec): jump and slam down from the ground, or slam down from any jump */
+    pound: false,
     // Step 40: lock on / let go, switch target, a tap on the look area
     lock: false,
     switchDir: 0 as -1 | 0 | 1,
@@ -1341,8 +1353,45 @@ export class Game {
     requestAnimationFrame(this.frame)
   }
 
+  /** The menu's first step (Tim, 11 Dec: "the menu at the start should just let you choose your mode"). */
+  private pickMode(mode: ModeId | undefined): void {
+    if (!mode || this.phase !== 'menu') return
+    this.menuMode = mode
+    this.menu.dataset.step = 'bastion'
+    el('menu-step').textContent = `${MODES[mode].name} · choose your bastion`
+    this.audio.ui()
+    document.querySelector<HTMLButtonElement>('#choices .choice')?.focus({ preventScroll: true })
+  }
+
+  /** Back to the mode cards. */
+  private menuBack(): void {
+    this.menu.dataset.step = 'mode'
+    this.audio.ui()
+    document.querySelector<HTMLButtonElement>(`#modes .choice[data-mode="${this.menuMode ?? 'siege'}"]`)?.focus({ preventScroll: true })
+  }
+
   private bindUi(): void {
     const choices = el<HTMLElement>('choices')
+    // step 1: the modes (each card says what you do in it)
+    const modes = el<HTMLElement>('modes')
+    const MODE_LOOK: Record<ModeId, { tag: string; c: string; line: string }> = {
+      siege: { tag: 'Four bastions', c: '#d98a5a', line: 'Break the enemy cores or wipe out their troops' },
+      conquest: { tag: 'Command posts', c: '#e2b84a', line: 'Hold the command posts and run their tickets out' },
+      stand: { tag: 'The Ruined Plain', c: '#a98fd8', line: 'Five heroes hold the Heartstone against wave after wave' },
+      assault: { tag: 'The Long Road', c: '#9fd3e8', line: 'Lead your war band up the road, line by line, to break the Hollow Throne' },
+    }
+    MODE_ORDER.forEach((m, i) => {
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'choice ebm-mode'
+      btn.dataset.mode = m
+      btn.style.setProperty('--c', MODE_LOOK[m].c)
+      btn.innerHTML = `<span class="en">${i + 1} · ${MODE_LOOK[m].tag}</span><strong>${MODES[m].name}</strong><em>${MODE_LOOK[m].line}.</em>`
+      btn.addEventListener('click', () => this.pickMode(m))
+      modes.append(btn)
+    })
+    el<HTMLButtonElement>('menu-back').addEventListener('click', () => this.menuBack())
+    this.menu.dataset.step = 'mode'
     for (const id of ORDER) {
       const def = ELEMENTS[id]
       const btn = document.createElement('button')
@@ -1354,6 +1403,16 @@ export class Game {
       btn.addEventListener('click', () => this.openSetup(id))
       choices.append(btn)
     }
+    this.wheel = new MoveWheel({
+      moves: () => this.wheelMoves(),
+      pick: (m) => this.wheelPick(m),
+      allowed: () => this.phase === 'play' && !this.paused && !this.storm.active && !this.overlayOpen(),
+      onOpen: (open) => {
+        this.input.clearEdges()
+        if (open && document.pointerLockElement) document.exitPointerLock()
+        if (open) this.audio.ui()
+      },
+    })
     const swatches = Object.fromEntries(ORDER.map((o) => [o, hexCss(ELEMENTS[o].armor)])) as Record<ElementId, string>
     this.setupPanel = new SetupPanel(choices.parentElement as HTMLElement, {
       colors: swatches,
@@ -1426,7 +1485,7 @@ export class Game {
     })
     // leaving pointer lock (the browser takes Esc for that) or the app going to the background pauses
     document.addEventListener('pointerlockchange', () => {
-      if (!document.pointerLockElement && this.phase === 'play' && !this.overlayOpen()) {
+      if (!document.pointerLockElement && this.phase === 'play' && !this.overlayOpen() && !this.wheel?.isOpen) {
         this.togglePause(true)
       }
     })
@@ -1442,7 +1501,10 @@ export class Game {
         Digit4: 'water',
       }
       const id = map[e.code]
-      if (id) this.openSetup(id)
+      // keys 1-4 pick a mode first, then a bastion (the menu's two steps)
+      if (!id || this.menu.classList.contains('ebq-open')) return
+      if (this.menu.dataset.step === 'bastion') this.openSetup(id)
+      else this.pickMode(MODE_ORDER[Number(e.code.slice(5)) - 1])
     })
   }
 
@@ -1499,6 +1561,8 @@ export class Game {
         this.finishT += raw
         if (this.finishT >= REACT.finish.time) this.finishT = -1
       }
+      // the move wheel is open (Tim, 11 Dec): the fight slows right down while you pick
+      if (this.wheel?.isOpen && this.phase === 'play') dt *= 0.15
       if (this.stormSlowT > 0) {
         // Harmony Storm going in (9.6): a moment of slow motion
         dt *= STORM.slowMo.scale
@@ -1743,6 +1807,7 @@ export class Game {
       touch: this.coarse(),
       art: ART[this.element].name,
       accent,
+      goal: this.objectiveText(),
     })
   }
 
@@ -1961,7 +2026,9 @@ export class Game {
     if (this.phase !== 'menu') return
     this.setupFor = id
     this.menu.classList.add('ebq-open')
-    this.setupPanel?.open(id, this.setup)
+    this.setupPanel?.open(id, this.setup, this.menuMode ?? undefined)
+    // a later Change setup opens on the mode last played
+    this.menuMode = null
     this.audio.ui()
   }
 
@@ -1985,6 +2052,7 @@ export class Game {
 
   private setPaused(on: boolean): void {
     this.paused = on
+    if (on) this.wheel?.close()
     this.pauseEl.hidden = !on
     document.body.classList.toggle('ebf-paused', on)
     el('btn-pause').hidden = on
@@ -2034,6 +2102,8 @@ export class Game {
 
   private showMenu(): void {
     this.setPaused(false)
+    this.wheel?.close()
+    this.menu.dataset.step = 'mode'
     this.countT = -1
     this.showCount('')
     this.setupPanel?.close()
@@ -2109,6 +2179,12 @@ export class Game {
   // Hollow Throne, the war band's squads (warband.ts) and the stand-in garrison per spawn (until 10.7's horde)
   private assault: AssaultState | null = null
   private fort: FortFeature[] = []
+  /** the fortress's walls, towers and buildings as colliders (Tim, 11 Dec: the bases are solid), for the gates open now */
+  private fortCircles: Circle[] = []
+  private fortOpen = ''
+  /** way-finding round them (fort-path.ts), and each bot's last way point */
+  private fortPaths: FortPaths | null = null
+  private fortWay = new WeakMap<Fighter, { x: number; z: number; t: number; gx: number; gz: number }>()
   private throneOwner: ElementId = 'fire'
   private band: { squad: Squad; share: number; faction: ElementId; order: SquadOrder; members: Fighter[]; wait: number; champ: Fighter | null }[] = []
   private bandOf = new WeakMap<Fighter, number>()
@@ -2603,6 +2679,9 @@ export class Game {
     this.hordeVis?.clear()
     this.hordeKills = 0
     const def = currentMap().fortress
+    this.fortCircles = []
+    this.fortOpen = ''
+    this.fortPaths = null
     if (this.mode.id !== 'assault' || !def) return
     // the horde (10.7): one flat set of slots for the whole match, drawn by the crowd
     const slots = hordeCap(this.coarse())
@@ -2615,6 +2694,7 @@ export class Game {
     void this.hordeVis.prepare()
     this.fort = fortressFeatures(def)
     const st = (this.assault = newAssault(this.fort, fortLines(def)))
+    this.fortGates(st.line, false)
     // nobody runs out of troops: the war band's tickets and the lines decide it
     for (const o of ORDER) this.view.troops[o] = 9999
     this.view.tickets = ORDER.map(() => 9999)
@@ -2638,6 +2718,39 @@ export class Game {
         this.postMarks.push(m)
       }
     }
+  }
+
+  /**
+   * The fortress's colliders for the line being fought for: a gate stands open once the line before its wall
+   * has fallen (the wall's own line is being fought for), and its look shows it broken in.
+   */
+  private fortGates(line: number, call: boolean): void {
+    const open = gatesOpenAt(this.fort, line)
+    const key = [...open].sort().join(',')
+    if (key === this.fortOpen && this.fortPaths) return
+    const fresh = [...open].filter((id) => !this.fortOpen.split(',').includes(id))
+    this.fortOpen = key
+    this.fortCircles = fortressColliders(this.fort, open)
+    const looks = this.world.fortLooks
+    if (looks) for (const id of ['gate', 'inner-gate']) looks.setBreak(id, open.has(id) ? 1 : 0)
+    const all = [...this.world.colliders, ...this.fortCircles]
+    if (this.fortPaths) this.fortPaths.rebuild(all)
+    else this.fortPaths = new FortPaths(currentMap().worldHalf, all)
+    this.circlesKey = NaN
+    if (call && fresh.length) this.announce(fresh.includes('inner-gate') ? 'The inner gate gives way!' : 'The gate gives way! Into the castle!')
+  }
+
+  /** Where a bot walks next toward (gx, gz) on a fortress map: round walls, in through open gates. */
+  private fortStep(f: Fighter, gx: number, gz: number): { x: number; z: number } | null {
+    const P = this.fortPaths
+    if (!P) return null
+    const w = this.fortWay.get(f)
+    // a way point is kept 0.3 s unless the goal moved
+    if (w && this.matchTime - w.t < 0.3 && Math.abs(w.gx - gx) + Math.abs(w.gz - gz) < 3) return Number.isNaN(w.x) ? null : w
+    const nx = P.next(f.x, f.z, gx, gz)
+    const keep = { x: nx ? nx.x : NaN, z: nx ? nx.z : NaN, t: this.matchTime, gx, gz }
+    this.fortWay.set(f, keep)
+    return nx ? keep : null
   }
 
   /** The war band at the camp in its squads (warband.ts) and the garrison at its posts. */
@@ -2880,6 +2993,7 @@ export class Game {
     const hCall = throne.alive && throneOpen(st) ? throneCall(this.aCalls, throne.hp / this.coreMax) : null
     if (hCall) this.announce(hCall)
     // a line fell: its garrison falls back to the posts still held behind it
+    if (st.line !== was) this.fortGates(st.line, true)
     if (st.line !== was) {
       const live = this.garrison.filter((g) => g.line >= st.line)
       for (const g of this.garrison) {
@@ -3397,6 +3511,22 @@ export class Game {
           this.orbitHold = o.hold
         } else this.orbitHold = -1
         this.slopeSpeed(f, it)
+        // the Pound button: in the air, dive now; on the ground, jump and dive at the top of the hop
+        if (this.edge.pound && !stunned && !this.pounding && !f.mv.flying) {
+          if (!f.mv.grounded && f.mv.y >= KIT.pound.minHeight) this.startPound(f)
+          else if (f.mv.grounded) {
+            this.edge.jump = true
+            this.poundQueued = 0.9
+          }
+        }
+        if (this.poundQueued > 0) {
+          this.poundQueued -= dt
+          if (this.pounding || stunned || f.mv.flying) this.poundQueued = 0
+          else if (!f.mv.grounded && f.mv.y >= KIT.pound.minHeight + 0.5 && f.mv.vy <= 1) {
+            this.poundQueued = 0
+            this.startPound(f)
+          }
+        }
         it.jump = this.edge.jump && !stunned
         it.dodge = this.edge.dodge && !stunned
         // Step 44: a dodge from a sprint becomes a slide; the ground's rise along the way slows or speeds it
@@ -3518,7 +3648,8 @@ export class Game {
         stepGuard(f.grd, wantBlock, dt)
         if (f.grd.holding) speed *= GUARD.blockMoveSlow
         // through a city's gate, never into its wall (MASTER_PLAN 8.2)
-        const way = this.arena ? arenaWay(this.arena, f.x, f.z, dest.x, dest.z, f.detourT > 0 || (f.stuckT > 1.5 && dist > 8 && this.foe(f.faction, this.element))) : routeTo(f.x, f.z, dest.x, dest.z, this.citySpots)
+        const fortWay = this.fortPaths && dist > 3 ? this.fortStep(f, dest.x, dest.z) : null
+    const way = fortWay ? fortWay : this.arena ? arenaWay(this.arena, f.x, f.z, dest.x, dest.z, f.detourT > 0 || (f.stuckT > 1.5 && dist > 8 && this.foe(f.faction, this.element))) : routeTo(f.x, f.z, dest.x, dest.z, this.citySpots)
         // one collider lookup for steering and sliding: the bot does not move in between (shared list, nothing else reads it here)
         const nearWalls = this.nearCircles(f.x, f.z)
         const vel = desiredVelocity(f.x, f.z, way.x, way.z, speed, f.radius, nearWalls)
@@ -3835,6 +3966,7 @@ export class Game {
     this.edge.dodge = this.input.dodgeEdge
     this.edge.dodgeSide = this.input.dodgeSide
     this.edge.dash = this.input.dashEdge
+    this.edge.pound = this.input.poundEdge
     this.edge.storm = this.input.stormEdge
     this.edge.lock = this.input.lockEdge
     this.edge.switchDir = this.input.switchDir
@@ -7625,7 +7757,7 @@ export class Game {
   private circlesKey = NaN
 
   private circlesSignature(): number {
-    let h = this.world.colliders.length * 7 + this.structures.length
+    let h = this.world.colliders.length * 7 + this.structures.length + this.fortCircles.length * 13
     for (const s of this.structures) {
       const shut = s.kind === 'gate' && s.open < 0.6 ? 2 : 0
       h = (h * 31 + (s.alive ? 1 : 0) + shut + s.x * 0.37 + s.z * 0.73 + s.radius * 3.1) % 1e9
@@ -7640,6 +7772,7 @@ export class Game {
     this.circlesKey = key
     this.circles.length = 0
     for (const c of this.world.colliders) this.circles.push(c)
+    for (const c of this.fortCircles) this.circles.push(c)
     for (const s of this.structures) {
       if (!s.alive) continue
       if (s.kind !== 'gate') this.circles.push({ x: s.x, z: s.z, r: s.radius })
@@ -7654,7 +7787,8 @@ export class Game {
   // a fighter's movement only looks at the circles near it. Each circle goes in every cell its box touches;
   // a query reads the 3 x 3 cells round a point, which covers every circle that can reach a fighter there.
   private static readonly GRID_CELL = 12
-  private static readonly GRID_N = 40
+  // 136 x 12 m covers the Long Road's 1.6 km (Tim, 11 Dec: its bases are solid now)
+  private static readonly GRID_N = 136
   private gridCells: number[][] = Array.from({ length: Game.GRID_N * Game.GRID_N }, () => [])
   private gridStamp = new Uint32Array(1024)
   private gridMark = 0
@@ -7942,6 +8076,49 @@ export class Game {
     this.slotB = nextKit('skill', this.slotB, back)
     if (this.shotHold?.button === 'skill') this.shotHold = null
     el('btn-art2').textContent = this.slotButton(this.slotB)
+  }
+
+  /** A move's full name for the wheel and the controls card. */
+  private moveLabel(slot: KitSlot, e: ElementId): string {
+    const t = techFor(e, slot)
+    if (t) return TECH.name[t]
+    if (slot === 'sig') return SIGNATURE.name[e]
+    if (slot === 'art') return ART[this.element].name
+    if (slot === 'tech1' || slot === 'tech2') return ''
+    return KIT_NAME[slot][e]
+  }
+
+  /** Every move for the wheel: the attack button's list (the Harmonist's eight) and the skill button's. */
+  private wheelMoves(): WheelMove[] {
+    const e = this.player()?.bendEl ?? this.element
+    const out: WheelMove[] = []
+    if (this.harmonist) {
+      HARMONY_MOVES.forEach((m, i) => out.push({ button: 'attack', id: `h:${i}`, name: this.moveLabel(m.slot, m.el), on: i === this.harmonyI }))
+    } else {
+      for (const s of KIT_LISTS.attack) out.push({ button: 'attack', id: s, name: this.moveLabel(s, e), on: s === this.slot })
+    }
+    for (const s of KIT_LISTS.skill) out.push({ button: 'skill', id: s, name: this.moveLabel(s, e), on: s === this.slotB })
+    return out.filter((m) => m.name)
+  }
+
+  private wheelPick(m: WheelMove): void {
+    const p = this.player()
+    if (m.button === 'skill') {
+      this.slotB = m.id as KitSlot
+      if (this.shotHold?.button === 'skill') this.shotHold = null
+      el('btn-art2').textContent = this.slotButton(this.slotB)
+    } else if (m.id.startsWith('h:')) {
+      if (p) this.useHarmony(p, Number(m.id.slice(2)))
+      el('btn-art').textContent = this.slotButton(this.slot)
+    } else {
+      this.slot = m.id as KitSlot
+      this.flameOn = false
+      this.shotHold = null
+      el('btn-art').textContent = this.slotButton(this.slot)
+    }
+    this.hint(`${m.name} is on your ${m.button === 'attack' ? 'attack' : 'skill'} button.`)
+    this.hintT = 2
+    this.audio.ui()
   }
 
   private slotButton(slot: KitSlot): string {
@@ -10164,7 +10341,8 @@ export class Game {
         release() {
           self.input.script = null
         },
-        act(name: 'art' | 'jump' | 'dodge' | 'dash' | 'swap' | 'skill' | 'swapSkill') {
+        act(name: 'art' | 'jump' | 'dodge' | 'dash' | 'swap' | 'skill' | 'swapSkill' | 'pound') {
+          if (name === 'pound') self.input.poundEdge = true
           if (name === 'skill') self.input.skillEdge = true
           if (name === 'swapSkill') self.input.skillSwapEdge = true
           if (name === 'jump') self.input.jumpEdge = true
@@ -10331,6 +10509,13 @@ export class Game {
           return currentMap().id
         },
         /** Fortress Siege (10.6): the line, tickets, time, each zone, the war band per squad, the garrison, the Throne. */
+        /** the Long Road's forest, and the fortress's solid parts: circles, gates open, way fields built (Tim, 11 Dec) */
+        forestInfo() {
+          return self.world.forestInfo()
+        },
+        fortInfo() {
+          return { circles: self.fortCircles.length, open: self.fortOpen, fields: self.fortPaths?.made ?? 0, wheelOpen: !!self.wheel?.isOpen, pounding: self.pounding }
+        },
         assaultInfo() {
           const st = self.assault
           if (!st) return null

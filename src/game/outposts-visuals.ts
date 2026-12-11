@@ -269,10 +269,8 @@ function fordBridge(s: Sink, ft: F<'bridge'>, seed: number): void {
   // along z (yaw 0): planks laid across, a gentle hump, two stringers under it, posts into the stream, rails
   const along = ft.len
   const count = Math.round(along / 0.42)
-  const top = (z: number) => {
-    const t = (z - (ft.z - along / 2)) / along
-    return Math.max(gy(ft.x - ft.w / 2, z), gy(ft.x + ft.w / 2, z), gy(ft.x, z)) + 0.35 + Math.sin(Math.PI * Math.max(0, Math.min(1, t))) * 0.45
-  }
+  // the deck lies on the filled ground (fortress.ts `fill`), so feet walk on the planks, not through them
+  const top = (z: number) => Math.max(gy(ft.x - ft.w / 2, z), gy(ft.x + ft.w / 2, z), gy(ft.x, z)) + 0.04
   s.world()
   for (let i = 0; i < count; i++) {
     const z = ft.z - along / 2 + (i + 0.5) * (along / count)

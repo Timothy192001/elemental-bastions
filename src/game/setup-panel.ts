@@ -127,12 +127,14 @@ export class SetupPanel {
   }
 
   /** Show the panel for bastion `id`, starting from the last choices. */
-  open(id: ElementId, last: unknown): void {
+  open(id: ElementId, last: unknown, mode?: MatchSetup['mode']): void {
     this.id = id
     this.setup = normalizeSetup(last, id)
     this.root.style.setProperty('--c', this.opts.colors[id])
     this.title.textContent = `${ELEMENTS[id].bastion} · ${ELEMENTS[id].name}`
-    this.render()
+    // the mode picked on the menu's first step (and the map it is played on)
+    if (mode) this.pick({ mode })
+    else this.render()
     if (!this.isOpen) {
       this.root.hidden = false
       document.addEventListener('keydown', this.onKey)

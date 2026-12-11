@@ -88,7 +88,14 @@ h1, h2 {
 }
 h1 { font-size: 46px; line-height: 0.95; }
 .lead, #endbody { margin: 0 0 18px; max-width: 36ch; line-height: 1.45; color: #efe2c4; }
-#choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+#choices, #modes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+/* the menu's two steps (Tim, 11 Dec): the mode first, then the bastion, then the setup panel */
+#menu[data-step='mode'] #choices, #menu[data-step='mode'] .ebm-step { display: none; }
+#menu[data-step='bastion'] #modes, #menu[data-step='bastion'] .ebm-lead-mode { display: none; }
+#menu.ebq-open #modes, #menu.ebq-open .ebm-step { display: none; }
+.ebm-step { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; font-family: var(--serif); font-size: 20px; }
+.ebm-step button { min-height: 34px; padding: 4px 12px; font-size: 13px; font-family: var(--sans, sans-serif); }
+.ebm-mode { min-height: 96px; }
 .choice {
   text-align: left;
   padding: 12px 12px 14px;
@@ -334,12 +341,12 @@ h1 { font-size: 46px; line-height: 0.95; }
   /* Four wide and two rows, so the pad stays short and clears the kill feed under the radar.
      Combat buttons sit on the bottom row under the thumb: Block right next to Punch (corner).
      The top row: Swap, Dash (above Block) and the element button (above Punch). */
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   grid-template-areas:
-    "art2 swap dash art"
-    "dodge jump block attack";
+    "pound art2 swap dash art"
+    "dodge dodge jump block attack";
   gap: 8px;
-  width: 322px;
+  width: 396px;
   pointer-events: auto;
   z-index: 3;
 }
@@ -354,6 +361,8 @@ h1 { font-size: 46px; line-height: 0.95; }
 /* the Art button glows in the element colour while it is set to the signature move */
 #btn-art.sig { border-color: #f3e6c8; box-shadow: inset 0 0 0 2px rgba(243, 230, 200, 0.35); }
 #btn-dodge { grid-area: dodge; }
+/* the ground pound (Tim, 11 Dec): jump and slam, or slam from any jump */
+#btn-pound { grid-area: pound; font-family: var(--serif); font-size: 15px; border-color: #d98a5a !important; }
 #btn-jump { grid-area: jump; }
 #btn-attack { grid-area: attack; }
 #pad button {
@@ -371,18 +380,20 @@ h1 { font-size: 46px; line-height: 0.95; }
 /* Simple phone controls (setting simpleControls, body.eb-simple; touch-gesture.ts): three buttons.
    Punch as before; the element button swipes up / down to change move; Jump swipes left / right to
    dodge, up to dash, down to block. The small arrows say so. */
-body.eb-simple #btn-block, body.eb-simple #btn-dodge, body.eb-simple #btn-dash, body.eb-simple #btn-swap { display: none; }
+body.eb-simple #btn-dodge, body.eb-simple #btn-dash, body.eb-simple #btn-swap { display: none; }
+/* Block has its own button again (Tim, 11 Dec: "an easier way to block"): hold it beside Punch; the Jump swipe still works */
 body.eb-simple #pad {
-  grid-template-columns: repeat(2, 96px);
+  grid-template-columns: 78px repeat(2, 96px);
   grid-template-areas:
-    "art2 art"
-    "jump attack";
+    "pound art2 art"
+    "block jump attack";
   gap: 12px;
   width: auto;
 }
 body.eb-simple #pad button { position: relative; touch-action: none; }
 body.eb-simple #btn-attack, body.eb-simple #btn-jump { min-height: 88px; font-size: 19px; }
-body.eb-simple #btn-art, body.eb-simple #btn-art2 { min-height: 68px; }
+body.eb-simple #btn-art, body.eb-simple #btn-art2, body.eb-simple #btn-pound { min-height: 68px; }
+body.eb-simple #btn-block { border-color: #9fd3e8; background: rgba(30, 44, 56, 0.78); }
 #pad #btn-art2 { position: relative; touch-action: none; }
 body.eb-simple #btn-jump::before, body.eb-simple #btn-jump::after,
 body.eb-simple #btn-art::before, body.eb-simple #btn-art::after,
@@ -542,7 +553,7 @@ body.eb-simple #btn-art::after { content: '\25BE'; bottom: 4px; }
     padding-bottom: max(16px, env(safe-area-inset-bottom));
   }
   h1 { font-size: 36px; }
-  #choices { grid-template-columns: 1fr 1fr; }
+  #choices, #modes { grid-template-columns: 1fr 1fr; }
   #fieldnote { display: none; }
   #minimap { width: 96px; height: 96px; top: 168px; bottom: auto; left: max(10px, env(safe-area-inset-left)); right: auto; }
   #vitals { left: max(10px, env(safe-area-inset-left)); right: auto; max-width: 52vw; bottom: 148px; }
@@ -556,7 +567,7 @@ body.eb-simple #btn-art::after { content: '\25BE'; bottom: 4px; }
 }
 
 @media (max-width: 520px) {
-  #choices { grid-template-columns: 1fr; }
+  #choices, #modes { grid-template-columns: 1fr; }
   .choice { min-height: 0; }
 }
 
@@ -576,7 +587,7 @@ body.eb-simple #btn-art::after { content: '\25BE'; bottom: 4px; }
   .kicker { margin-bottom: 3px; font-size: 10px; }
   h1 { margin-bottom: 4px; font-size: 30px; }
   .lead { margin-bottom: 8px; font-size: 12px; line-height: 1.25; }
-  #choices { gap: 6px; }
+  #choices, #modes { gap: 6px; }
   .choice { min-height: 0; padding: 6px 8px; gap: 1px; }
   .choice .mark { width: 10px; height: 10px; margin-bottom: 2px; }
   .choice .en { font-size: 9px; }

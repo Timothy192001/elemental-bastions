@@ -27,6 +27,8 @@ export class Input {
   private skillHold = false
   skillSwapEdge = false
   skillSwapBackEdge = false
+  /** The ground pound (Tim, 11 Dec): V, the Pound button, D-pad left. */
+  poundEdge = false
   /** Harmony Storm (9.6): G, right stick click, the phone's Storm button: call it, or land early. */
   stormEdge = false
   // Look plan Step 40: lock on / let go (Tab, middle click, right-stick click), switch target (-1 left, 1 right:
@@ -155,6 +157,9 @@ export class Input {
     })
     this.bindHold('btn-dash', (down) => {
       if (down) this.dashEdge = true
+    })
+    this.bindHold('btn-pound', (down) => {
+      if (down) this.poundEdge = true
     })
     // Simple phone controls: the element button and Jump read taps, holds and swipes.
     this.bindGesture('btn-art', (g, down) => {
@@ -335,6 +340,7 @@ export class Input {
     this.skillSwapEdge = false
     this.skillSwapBackEdge = false
     this.stormEdge = false
+    this.poundEdge = false
     this.lockEdge = false
     this.switchDir = 0
     this.tapAt = null
@@ -433,6 +439,7 @@ export class Input {
       if (actionPressed(down, prev, 'skill')) this.skillEdge = true
       if (actionPressed(down, prev, 'skillSwap')) this.skillSwapEdge = true
       if (actionPressed(down, prev, 'dash')) this.dashEdge = true
+      if (down[BUTTON.left] && !prev[BUTTON.left]) this.poundEdge = true
       // the right-stick click calls the Harmony Storm when there is one to call; the game decides (Step 40.3)
       if (actionPressed(down, prev, 'storm')) {
         this.stormEdge = true
@@ -537,6 +544,7 @@ export class Input {
     if (e.code === 'KeyF') this.skillEdge = true
     if (e.code === 'KeyT') this.skillSwapEdge = true
     if (e.code === 'KeyG') this.stormEdge = true
+    if (e.code === 'KeyV') this.poundEdge = true
     if (e.code === 'Tab') {
       e.preventDefault()
       this.lockEdge = true

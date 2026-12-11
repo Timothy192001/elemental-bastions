@@ -46,7 +46,7 @@ export const PAD_MAP: Record<PadAction, readonly number[]> = {
 export const PAD_HELP: readonly string[] = [
   'Left stick runs (push it all the way, or click it, to sprint). Right stick looks.',
   'A jumps (hold in the air to fly). B dodges (hold to roll). X or RT punches (hold to charge a bend).',
-  'Y is your attack move (hold the Blast to charge it). LB steps through the attacks. D-pad up is your skill (walls, stuns and more), D-pad down steps through them. RB dashes (pull the stick back to dash backward).',
+  'Y is your attack move (hold the Blast to charge it). LB steps through the attacks. D-pad up is your skill (walls, stuns and more), D-pad down steps through them. D-pad left is the ground pound. RB dashes (pull the stick back to dash backward).',
   'Double jump, then punch: a ground pound.',
   'Click the right stick to lock on to a foe (again to let go); flick it left or right to switch target. (As the Harmonist with a full Storm meter, the click calls the Storm.)',
   'Harmonist: click the right stick to call Harmony Storm when its meter is full.',

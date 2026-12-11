@@ -16,7 +16,8 @@ import type { ConcreteTier } from './perf.ts'
 import { buildNature, detailGround, useScannedRock } from './nature.ts'
 import { RUINS, ruinAt } from './ruins.ts'
 import { buildRuins } from './ruin-visuals.ts'
-import { buildFortress } from './fortress-visuals.ts'
+import { buildFortress, plantBlocker, type FortressLooks } from './fortress-visuals.ts'
+import { buildForest, type Forest } from './forest.ts'
 import { fortressFeatures } from './fortress.ts'
 import { buildBackdrop } from './backdrop.ts'
 import { ROAD, roadX } from './outposts.ts'
@@ -49,6 +50,10 @@ export interface CoreNodes {
 
 export interface World {
   colliders: { x: number; z: number; r: number }[]
+  /** the fortress's castle looks (breakables) on a fortress map, else null */
+  fortLooks: FortressLooks | null
+  /** the Long Road's forest (trees, cells, cells near), else null */
+  forestInfo(): { trees: number; cells: number; near: number } | null
   hazards: Hazard[]
   cores: Record<ElementId, CoreNodes>
   /** Move each core (and its collider) to its city spot in LAYOUTS now, and show the ones `show` keeps (arena). */
@@ -1448,7 +1453,18 @@ export function buildWorld(scene: THREE.Scene): World {
   for (const site of RUINS) for (const c of site.colliders) colliders.push(c)
   // The Hollow Citadel's castle (Fortress Siege 10.4; placed at world height itself).
   const fortDef = currentMap().fortress
-  if (fortDef) buildFortress(scene, fortressFeatures(fortDef))
+  let fortLooks: FortressLooks | null = null
+  let forest: Forest | null = null
+  if (fortDef) {
+    const fs = fortressFeatures(fortDef)
+    fortLooks = buildFortress(scene, fs)
+    // the castle, its outer works and the Long Road's bases are solid; gates open as the lines fall (game.ts)
+    // the Long Road: a thick forest either side of the way north and on the cliff tops (forest.ts, Tim 11 Dec)
+    if (fortDef.road) {
+      forest = buildForest(scene, currentMap().worldHalf, plantBlocker(fs))
+      for (const c of forest.colliders) colliders.push(c)
+    }
+  }
   // The land past the rim and, on some maps, a great city on the horizon (scenery only).
   buildBackdrop(scene, currentMap().backdrop ?? null)
 
@@ -1491,6 +1507,8 @@ export function buildWorld(scene: THREE.Scene): World {
     primeGround: (x: number, z: number) => ground.prime(x, z),
     groundInfo: () => ground.info(),
     colliders,
+    fortLooks,
+    forestInfo: () => forest?.info() ?? null,
     hazards: HAZARDS,
     cores,
     placeCores(show: (id: ElementId) => boolean) {
@@ -1529,6 +1547,7 @@ export function buildWorld(scene: THREE.Scene): World {
     update(time: number, cam: { x: number; y: number; z: number }) {
       ground.update(cam.x, cam.z, groundBudget)
       nature.update(time, cam)
+      forest?.update(cam)
       bases?.update(time, cam)
       surfaces.update(time)
       for (const crystal of crystals) {
