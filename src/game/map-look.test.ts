@@ -46,4 +46,26 @@ assert.equal(lookFor('ruined-plain'), LOOK_KEEP, 'other maps keep their colours 
   const sig = (id: 'earth' | 'fire' | 'air' | 'water') => LOOK_BASTIONS.fields[id].map((x) => x.kind + x.share).join()
   assert.equal(new Set(['earth', 'fire', 'air', 'water'].map((i) => sig(i as 'earth'))).size, 4)
 }
+// Step 70: lanterns along the roads
+{
+  const { waySpots, WAYSIDE } = await import('./map-look.ts')
+  const segs = [{ x1: -100, z1: 0, x2: 100, z2: 0 }, { x1: 0, z1: -100, x2: 0, z2: 100 }]
+  const spots = waySpots(segs, () => false)
+  assert.ok(spots.length >= 8)
+  for (const p of spots) {
+    const off = Math.min(Math.abs(p.z), Math.abs(p.x))
+    assert.ok(Math.abs(off - WAYSIDE.side) < 1e-6, 'beside the road, not on it')
+    for (const q of spots) if (q !== p) assert.ok(Math.hypot(p.x - q.x, p.z - q.z) >= WAYSIDE.gap)
+    // facing the road: its facing points back toward the road's line
+    const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw)
+    const toward = Math.abs(p.z) < Math.abs(p.x) ? -Math.sign(p.z) * fz : -Math.sign(p.x) * fx
+    assert.ok(toward > 0.99)
+  }
+  // both sides used
+  const left = spots.filter((p) => Math.abs(p.z) < Math.abs(p.x) && p.z > 0).length
+  const right = spots.filter((p) => Math.abs(p.z) < Math.abs(p.x) && p.z < 0).length
+  assert.ok(left > 0 && right > 0)
+  // skipped spots are left out
+  assert.equal(waySpots(segs, () => true).length, 0)
+}
 console.log('map-look tests passed')

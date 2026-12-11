@@ -27,6 +27,7 @@ import { HAZARDS as TERRAIN_HAZARDS, LAGOON, LAGOON_DRY, heightAt, naturalHeight
 import { distToSegment } from './sim.ts'
 import { CITY, STONE_LOOK } from './base-plan.ts'
 import { buildBases } from './bases.ts'
+import { buildRoadLanterns } from './road-props.ts'
 import { buildSurfaces } from './surfaces.ts'
 
 export interface Hazard {
@@ -601,10 +602,24 @@ function* paintRows(size: number, data: Uint8ClampedArray): Generator<void> {
             rg += ROAD_COLORS[i][1] * S[i]
             rb += ROAD_COLORS[i][2] * S[i]
           }
-          const rut = 1 - smooth(0, 0.5, Math.abs(rd - 1.15))
-          const tone = 0.94 + gFine * 0.12 - rut * 0.08
-          mixTo(rr * tone, rg * tone, rb * tone, 0.55 * smooth(0, 0.75, k))
+          // Step 70: two cart ruts worn into it (darker, a pale ridge between)
+          const rut = 1 - smooth(0, 0.38, Math.abs(rd - 1.15))
+          const crown = 1 - smooth(0, 0.5, rd)
+          const tone = 0.94 + gFine * 0.12 - rut * 0.2 + crown * 0.05
+          mixTo(rr * tone, rg * tone, rb * tone, 0.6 * smooth(0, 0.75, k))
+          // stepping stones out from each city's gate onto its road
+          if (!noCities && S[7] < CITY.wallR + 18) {
+            const step = (1 - smooth(CITY.wallR + 7, CITY.wallR + 18, S[7] + (rag - 0.5) * 3)) * (1 - smooth(1.7, 2.7, rd))
+            if (step > 0) {
+              flags(x, z, 1.15, 0.4)
+              mixTo(150 * fS, 142 * fS, 128 * fS, step * 0.75 * (1 - fM))
+              mixTo(70, 62, 52, step * 0.6 * fM)
+            }
+          }
         }
+        // worn, paler grass along the shoulders
+        const edge = smooth(3.2, 4.6, rd) * (1 - smooth(5.2, 7.2, rd))
+        if (edge > 0) mixTo(pr * 1.1 + 8, pg * 1.05 + 5, pb * 0.9, edge * 0.32)
       }
 
       // central plaza: flagstones with an element-coloured inlay ring
@@ -1443,6 +1458,8 @@ export function buildWorld(scene: THREE.Scene): World {
   // The bastions' walls, landmarks and props (bases.ts).
   const bases = cityless ? null : buildBases(scene)
   if (bases) for (const c of bases.colliders) colliders.push(c)
+  // Stone lanterns along the roads (look plan Step 70; no colliders, placed at world height).
+  if (!cityless) buildRoadLanterns(scene)
   // The Ruined Plain's fallen buildings (MASTER_PLAN 8.8; none on maps without ruins).
   buildRuins(scene)
   for (const site of RUINS) for (const c of site.colliders) colliders.push(c)

@@ -101,3 +101,50 @@ export function fieldAt(fields: Fields, n: number): FieldKind {
   }
   return fields[fields.length - 1].kind
 }
+
+/** Step 70: stone lanterns along the roads. */
+export const WAYSIDE = {
+  /** one every `every` m along a road, `side` m off its middle, alternating sides */
+  every: 40,
+  side: 4.2,
+  /** none closer than this to another (where roads meet) */
+  gap: 12,
+}
+
+export interface Seg { x1: number; z1: number; x2: number; z2: number }
+
+/** Where the lanterns stand along `segs`: every `WAYSIDE.every` m, alternating sides, facing the road; `skip(x, z)`
+ *  leaves a spot out (inside a city, in water, on a hazard). */
+export function waySpots(segs: readonly Seg[], skip: (x: number, z: number) => boolean): { x: number; z: number; yaw: number }[] {
+  const out: { x: number; z: number; yaw: number }[] = []
+  for (const s of segs) {
+    const dx = s.x2 - s.x1
+    const dz = s.z2 - s.z1
+    const len = Math.hypot(dx, dz)
+    if (len < 1) continue
+    const ux = dx / len
+    const uz = dz / len
+    let side = 1
+    for (let d = WAYSIDE.every / 2; d < len; d += WAYSIDE.every) {
+      // the left of the road is (-uz, ux)
+      const x = s.x1 + ux * d - uz * WAYSIDE.side * side
+      const z = s.z1 + uz * d + ux * WAYSIDE.side * side
+      side = -side
+      if (skip(x, z)) continue
+      // not on another road (where two roads meet or cross)
+      if (segs.some((o) => segDistance(x, z, o) < WAYSIDE.side - 0.5)) continue
+      if (out.some((p) => Math.hypot(p.x - x, p.z - z) < WAYSIDE.gap)) continue
+      // facing the road
+      out.push({ x, z, yaw: Math.atan2(-(x - (s.x1 + ux * d)), -(z - (s.z1 + uz * d))) })
+    }
+  }
+  return out
+}
+
+function segDistance(x: number, z: number, s: Seg): number {
+  const dx = s.x2 - s.x1
+  const dz = s.z2 - s.z1
+  const l2 = dx * dx + dz * dz || 1
+  const t = Math.max(0, Math.min(1, ((x - s.x1) * dx + (z - s.z1) * dz) / l2))
+  return Math.hypot(x - (s.x1 + dx * t), z - (s.z1 + dz * t))
+}
