@@ -6,7 +6,7 @@
 import * as THREE from 'three'
 import type { FxBus } from './fx.ts'
 import { GroundDecals } from './ground-decals.ts'
-import { EARTH, bounce, chunkScale, dustColor, markAlpha, share, spikeHeight, spikeLife, spikeSpot, type EarthTier } from './earth-fx.ts'
+import { EARTH, bounce, chunkScale, dustFromGround, gritFromGround, rockTint, markAlpha, share, spikeHeight, spikeLife, spikeSpot, type EarthTier } from './earth-fx.ts'
 import { surfaceAt } from './terrain.ts'
 
 // The scanned rock texture (public/textures/rock_face_*, CC0, see public/textures/LICENSE.txt), shared
@@ -137,6 +137,8 @@ interface Chunk {
   size: number
   t: number
   resting: boolean
+  /** the colour of the ground it came from (Step 60), multiplies the rock */
+  tint: number
 }
 
 interface SpikeRing {
@@ -157,6 +159,7 @@ export class EarthVisuals {
   private time = 0
   private readonly marks: GroundDecals
   private readonly chunkMesh: THREE.InstancedMesh
+  private readonly tintCol = new THREE.Color()
   private readonly chunks: Chunk[] = []
   private readonly spikeMesh: THREE.InstancedMesh
   private readonly rings: SpikeRing[] = []
@@ -177,6 +180,8 @@ export class EarthVisuals {
     const most = Math.max(EARTH.chunks.low, EARTH.chunks.medium, EARTH.chunks.high)
     this.chunkMesh = new THREE.InstancedMesh(rockGeometry(1, 3), rockMaterial(), most)
     this.chunkMesh.castShadow = true
+    // per-chunk colour from the start (white), so the program never changes when the first tint arrives
+    for (let i = 0; i < most; i++) this.chunkMesh.setColorAt(i, this.tintCol.setHex(0xffffff))
     const spikeMat = rockMaterial().clone()
     spikeMat.color.setHex(0xc4bcae)
     this.spikeMesh = new THREE.InstancedMesh(spikeGeometry(), spikeMat, EARTH.spikes.count * MAX_RINGS)
@@ -228,10 +233,14 @@ export class EarthVisuals {
 
   // ---------------- dust and grit ----------------
 
+  /** Look plan Step 60: the painted ground's colour at a point (set by the game from `world.ts` `groundColorAt`);
+   *  dust, grit and rock chunks take it. */
+  groundTint: (x: number, z: number) => number = () => 0x8a7a5e
+
   /** A burst of dust rolling out round (x, z): `n` puffs (before the tier share), out to about `reach` m. */
   dustBurst(x: number, z: number, n: number, reach: number, size = 1): void {
     const g = surfaceAt(x, z)
-    const col = dustColor(0)
+    const col = dustFromGround(this.groundTint(x, z))
     const k = this.count(n)
     for (let i = 0; i < k; i++) {
       const a = Math.random() * Math.PI * 2
@@ -245,17 +254,18 @@ export class EarthVisuals {
   /** One dust puff (a trail, a kick off a foot or a blade). */
   puff(x: number, y: number, z: number, vx: number, vy: number, vz: number, size = 1): void {
     const g = surfaceAt(x, z)
-    this.dust.dust(x, y, z, vx, vy, vz, 1 + Math.random() * 0.8, (18 + Math.random() * 14) * size, dustColor(0), g)
+    this.dust.dust(x, y, z, vx, vy, vz, 1 + Math.random() * 0.8, (18 + Math.random() * 14) * size, dustFromGround(this.groundTint(x, z)), g)
     this.made.dust++
   }
 
   /** Small chips thrown out of the ground (grit particles, not meshes). */
   grit(x: number, y: number, z: number, n: number, speed: number, up = 3): void {
     const g = surfaceAt(x, z)
+    const ground = this.groundTint(x, z)
     for (let i = 0; i < this.count(n); i++) {
       const a = Math.random() * Math.PI * 2
       const sp = speed * (0.4 + Math.random() * 0.8)
-      this.dust.grit(x, y, z, Math.cos(a) * sp, up * (0.5 + Math.random()), Math.sin(a) * sp, g)
+      this.dust.grit(x, y, z, Math.cos(a) * sp, up * (0.5 + Math.random()), Math.sin(a) * sp, g, gritFromGround(ground, Math.random()))
     }
   }
 
@@ -267,6 +277,7 @@ export class EarthVisuals {
    */
   chunksAt(x: number, y: number, z: number, n: number, size: number, speed: number, up: number, dirX = 0, dirZ = 0): void {
     const k = Math.min(EARTH.chunks[this.tier], Math.max(1, Math.round(n * EARTH.tierShare[this.tier])))
+    const tint = rockTint(this.groundTint(x, z))
     for (let i = 0; i < k; i++) {
       const a = Math.random() * Math.PI * 2
       const sp = speed * (0.4 + Math.random() * 0.8)
@@ -285,6 +296,7 @@ export class EarthVisuals {
         size: size * (0.45 + Math.random() * 0.6),
         t: 0,
         resting: false,
+        tint,
       }
       if (this.chunks.length >= EARTH.chunks[this.tier]) this.chunks.shift()
       this.chunks.push(c)
@@ -363,8 +375,10 @@ export class EarthVisuals {
         this.m4.compose(this.p, this.q, this.s)
       }
       this.chunkMesh.setMatrixAt(i, this.m4)
+      if (c) this.chunkMesh.setColorAt(i, this.tintCol.setHex(c.tint))
     }
     this.chunkMesh.instanceMatrix.needsUpdate = true
+    if (this.chunkMesh.instanceColor) this.chunkMesh.instanceColor.needsUpdate = true
     this.chunksShown = this.chunks.length
   }
 

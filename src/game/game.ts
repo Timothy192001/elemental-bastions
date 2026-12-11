@@ -239,7 +239,7 @@ import { DEFAULT_MAP, arenaHeart, currentMap, fortressHeart, mapList, registerMa
 import { HOLLOW_CITADEL, MAP_DEFS } from './map-defs.ts'
 import { ARENA, arenaGates, arenaSpawn, arenaWay, type ArenaDef } from './arena.ts'
 import { BACKDROP_FAR } from './backdrop.ts'
-import { buildWorld, createTower, createWall, type CoreNodes, type World } from './world.ts'
+import { buildWorld, createTower, createWall, groundColorAt, type CoreNodes, type World } from './world.ts'
 import { CITY, doorBetween, doorOpen, gateSpot, routeTo, type CitySpot } from './base-plan.ts'
 import { createGate } from './cities.ts'
 import { HARMONY, damageScale, harmonyMove, inFlow, moveCost, nextHarmony, normalizeBender, pickBotStance } from './harmonist.ts'
@@ -1202,6 +1202,7 @@ export class Game {
     )
     this.water = new WaterVisuals(this.scene, this.fx, this.smokeFx, (x, z) => this.world.wetAt(x, z))
     this.earth = new EarthVisuals(this.scene, this.smokeFx)
+    this.earth.groundTint = groundColorAt
     this.sig = new SignatureVisuals(this.scene)
     this.fists = new FistVisuals(this.scene, this.water)
     this.air = new AirVisuals(this.scene, this.smokeFx, (x, z, k) => this.world.waveGrass(x, z, k))

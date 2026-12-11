@@ -399,6 +399,37 @@ const MORTAR_COLORS: [number, number, number][] = [
  * phone), so a 128 x 128 version is painted at once and the full one in short slices between frames,
  * then swapped in. `cancel()` stops it (the world is being replaced).
  */
+// Look plan Step 60: the painted ground's pixels, kept so effects can take the colour of the ground they come from
+// (the biggest painting done so far; sRGB bytes, rows along z)
+let groundPx: { data: Uint8ClampedArray; size: number; world: number } | null = null
+
+/** The painted ground colour (0xRRGGBB, sRGB) at (x, z); a plain soil brown before the ground is painted. */
+export function groundColorAt(x: number, z: number): number {
+  const g = groundPx
+  if (!g) return 0x8a7a5e
+  const fx = Math.max(0, Math.min(g.size - 1, Math.round((x / g.world + 0.5) * (g.size - 1))))
+  const fz = Math.max(0, Math.min(g.size - 1, Math.round((z / g.world + 0.5) * (g.size - 1))))
+  const o = (fz * g.size + fx) * 4
+  return (g.data[o] << 16) | (g.data[o + 1] << 8) | g.data[o + 2]
+}
+
+/** A 256 px (at most) copy of a painting's colours for `groundColorAt` (1 MB at most, not the whole picture). */
+function keepColors(data: Uint8ClampedArray, size: number): { data: Uint8ClampedArray; size: number; world: number } {
+  const n = Math.min(256, size)
+  const step = size / n
+  const out = new Uint8ClampedArray(n * n * 4)
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const o = ((Math.floor(y * step) * size) + Math.floor(x * step)) * 4
+      const d = (y * n + x) * 4
+      out[d] = data[o]
+      out[d + 1] = data[o + 1]
+      out[d + 2] = data[o + 2]
+    }
+  }
+  return { data: out, size: n, world: WORLD_HALF * 2 }
+}
+
 function paintGround(): { tex: THREE.CanvasTexture; full(onDone: (tex: THREE.CanvasTexture) => void): () => void } {
   // a big map (10.15, the Long Road's 1.6 km) keeps about the same metres a pixel on a computer: 2048 px;
   // a phone stays at 1024 (16 MB more texture memory is too much there)
@@ -448,6 +479,7 @@ function paintCanvas(size: number): { rows: Generator<void>; finish(): void; tex
     finish() {
       ctx.putImageData(img, 0, 0)
       tex.needsUpdate = true
+      if (!groundPx || groundPx.size < Math.min(size, 256) || groundPx.world !== WORLD_HALF * 2) groundPx = keepColors(img.data, size)
     },
     tex,
   }

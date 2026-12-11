@@ -149,3 +149,55 @@ export function dustColor(stone: number): number {
   const b = Math.round(0x80 + (0x9a - 0x80) * s)
   return (r << 16) | (g << 8) | b
 }
+
+/** Look plan Step 60: earth effects take the colour of the ground they were torn from. Dust is the ground's
+ *  colour lifted toward pale (fine dust is lighter than the soil it came from) and mixed with the plain dust;
+ *  rock chunks are tinted by the ground's hue (the scanned rock texture keeps its detail). */
+export const GROUND_TINT = {
+  /** how far dust is lifted toward white */
+  dustLift: 0.42,
+  /** share of the ground in the dust colour */
+  dustMix: 0.65,
+  /** share of the ground's hue in the rock tint */
+  rockMix: 0.6,
+  /** the tint's brightness (1 = the rock's own) */
+  rockLevel: 0.92,
+  /** grit (chips): the ground darkened */
+  gritDark: 0.62,
+}
+
+function rgb(hex: number): [number, number, number] {
+  return [((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255]
+}
+
+function hexOf(r: number, g: number, b: number): number {
+  const c = (v: number) => Math.max(0, Math.min(255, Math.round(v * 255)))
+  return (c(r) << 16) | (c(g) << 8) | c(b)
+}
+
+/** Dust over ground of colour `ground` (0xRRGGBB); `stone` as in `dustColor`. */
+export function dustFromGround(ground: number, stone = 0): number {
+  const [r, g, b] = rgb(ground)
+  const [dr, dg, db] = rgb(dustColor(stone))
+  const L = GROUND_TINT.dustLift
+  const k = GROUND_TINT.dustMix
+  const lift = (v: number) => v + (1 - v) * L
+  return hexOf(dr + (lift(r) - dr) * k, dg + (lift(g) - dg) * k, db + (lift(b) - db) * k)
+}
+
+/** The colour to multiply a rock chunk's material by over ground `ground`: its hue, about the rock's brightness. */
+export function rockTint(ground: number): number {
+  const [r, g, b] = rgb(ground)
+  const lum = Math.max(0.05, r * 0.299 + g * 0.587 + b * 0.114)
+  const k = GROUND_TINT.rockMix
+  const lv = GROUND_TINT.rockLevel
+  const t = (v: number) => Math.min(1, (1 - k + (k * v) / lum) * lv)
+  return hexOf(t(r), t(g), t(b))
+}
+
+/** A chip of grit over ground `ground`: the ground, darker, a little varied by `roll` 0..1. */
+export function gritFromGround(ground: number, roll: number): number {
+  const [r, g, b] = rgb(ground)
+  const d = GROUND_TINT.gritDark * (0.8 + 0.4 * roll)
+  return hexOf(r * d, g * d, b * d)
+}
