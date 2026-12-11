@@ -8,7 +8,7 @@ Plan: ELEMENTAL_BASTIONS_MASTER_PLAN.md   Branch: look-and-move
 | 3 | Baseline pictures | DONE | (this commit) | 18 sheets in docs/look/baseline (3 maps x low / medium / high x desktop / phone), no console errors; notes in docs/look/BASELINE.md. look.cjs menu clicks now wait 2 min (one high run timed out at 30 s) |
 | 4 | The busy-fight benchmark | DONE | (this commit) | busy.cjs reseeds and holds the frame loop so runs match (medium 4%, high 5%; low 20%, so 3 runs there); 9 settings in docs/look/BUSY.md, no console errors; heaviest: Hollow Citadel high 1517 calls, 23.8 ms |
 | 5 | Look bible | DONE | | docs/look/LOOK.md: target look, element colour language, each map's feel; linked from CLAUDE.md |
-| 6 | Quality tier audit | TODO | | |
+| 6 | Quality tier audit | READY TO MERGE | (this commit) | docs/look/TIERS.md from lookInfo() (desktop and phone); Auto: steady 0 changes, bounce test 3 (cap) / phone 1, real frames settle at Medium; no errors. Waiting for Tim's "merge" |
 | 7 | Sun, sky and shadow tuning | TODO | | |
 | 8 | Sky light and ground bounce | TODO | | |
 | 9 | Reflections for armour and water | TODO | | |
@@ -103,7 +103,7 @@ Plan: ELEMENTAL_BASTIONS_MASTER_PLAN.md   Branch: look-and-move
 | 98 | Performance pass | TODO | | |
 | 99 | Tests, docs and How to play | TODO | | |
 | 100 | Release candidate | TODO | | |
-Done: 5/100
+Done: 5/100 (Step 6 ready to merge)
 
 ## Other chats (from HANDOFF.md, 11 Dec 2026)
 - Fortress Siege chat A (rules) and chat B (looks) worked on branches `claude/siege-*` / `claude/siegeb-*`. Their files: `fortress*.ts`, `outworks-visuals.ts`, `outposts*.ts`, `assault*.ts`, `horde*.ts`, `siege-*.ts`, `smoke-visuals.ts`, `warband.ts`, `army-builder.ts`, `move-anim.ts`. Their latest work is merged on `main`; stay out of these files unless a step needs a shared change, and say so in the commit.
