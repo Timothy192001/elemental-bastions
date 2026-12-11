@@ -10539,6 +10539,10 @@ export class Game {
           const f = self.fighters.find((o) => o.id === id)
           return f ? { id: f.id, x: f.x, z: f.z, hp: f.hp, y: f.mv.y, stunT: f.stunT, alive: f.alive } : null
         },
+        /** Test hook (look plan Step 95): every live bot's id, side and place, for the stuck-fighter check. */
+        fighterSpots() {
+          return self.fighters.filter((f) => f.alive && f.role !== 'player').map((f) => ({ id: f.id, f: f.faction, x: +f.x.toFixed(2), z: +f.z.toFixed(2) }))
+        },
         /** Test hook: move the player's nearest foe to a map point (open ground for pictures). */
         warpFoe(x: number, z: number, fresh = false) {
           const p = self.player()
