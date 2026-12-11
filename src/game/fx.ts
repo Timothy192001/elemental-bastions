@@ -95,7 +95,8 @@ function atlasCell(tile: number, u: number, v: number, seed: number): [number, n
       const n = fbm(u * 4, v * 4, seed + tile * 7)
       const lobes = fbm(u * 2.2 + 3, v * 2.2 + 1, seed + tile * 3, 2)
       const edge = 1 - r * (0.9 + (1 - lobes) * 0.55)
-      const a = sstep(0.0, 0.45, edge + (n - 0.5) * 0.5)
+      // (the round window keeps the noise from reaching the cell's corners: no square puffs)
+      const a = sstep(0.0, 0.45, edge + (n - 0.5) * 0.5) * sstep(1.0, 0.78, r)
       // shade: lit from above, darker in the folds
       const shade = 0.55 + 0.25 * n + 0.2 * sstep(-0.4, 0.5, dy)
       return [Math.min(1, shade), a]
