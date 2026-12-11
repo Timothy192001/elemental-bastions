@@ -31,11 +31,18 @@ export const LAKE_LOOK = {
   sky: 0.4,
   // how much the water hides its bed (0 = the lagoon's clear water): the pale crater bed showed through
   body: 0.75,
-  shallow: [0.22, 0.4, 0.42] as [number, number, number],
-  deep: [0.07, 0.2, 0.26] as [number, number, number],
+  // the shore line the foam and depth read from, m past the waterline (the mesh still reaches 3 m past it); the
+  // gentle beach made a 3 m line show as a wide white ring
+  shore: 0.3,
+  // foam band width (m; the lagoon's is 2.6) and how far past the waterline the water mesh reaches
+  foam: 1.1,
+  edge: 1.2,
+  // linear colours (they go into the shader as they are): a dark mountain lake, teal at the edges
+  shallow: [0.06, 0.17, 0.18] as [number, number, number],
+  deep: [0.015, 0.06, 0.085] as [number, number, number],
   // heights stay under the causeway decks (surface + 0.5) so the mist never washes a deck out; `fade` m: a camera
   // this close above a sheet sees it at a grazing angle, so it fades out there (opacity only)
-  mist: { layers: 3, heights: [0.12, 0.26, 0.4], opacity: 0.13, color: 0xe8e4ea, spin: [0.004, -0.003, 0.002], fade: [1.5, 9] as [number, number] },
+  mist: { layers: 3, heights: [0.12, 0.26, 0.4], opacity: 0.13, color: 0xe8e4ea, spin: [0.004, -0.003, 0.002], fade: [1.5, 9] as [number, number], high: [25, 60] as [number, number] },
 }
 
 /** Look plan Step 87.4: how much of the morning mist is left on the lake (1 at the start of a match). */
@@ -156,7 +163,7 @@ function waterMaterial(
   ripples: { value: THREE.Vector4[] },
   lagoon: Circle,
   pad: Circle,
-  look: { calm: number; shallow: [number, number, number]; deep: [number, number, number]; body?: number } = { calm: 1, shallow: [0.16, 0.5, 0.52], deep: [0.02, 0.13, 0.22] },
+  look: { calm: number; shallow: [number, number, number]; deep: [number, number, number]; body?: number; foam?: number } = { calm: 1, shallow: [0.16, 0.5, 0.52], deep: [0.02, 0.13, 0.22] },
 ): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
@@ -177,6 +184,7 @@ function waterMaterial(
     sh.uniforms.uShallow = { value: new THREE.Vector3(...look.shallow) }
     sh.uniforms.uDeep = { value: new THREE.Vector3(...look.deep) }
     sh.uniforms.uBody = { value: look.body ?? 0 }
+    sh.uniforms.uFoamW = { value: look.foam ?? 2.6 }
     sh.vertexShader = withWorldPos(sh.vertexShader)
     sh.fragmentShader = sh.fragmentShader
       .replace(
@@ -193,6 +201,7 @@ function waterMaterial(
         uniform vec3 uShallow;
         uniform vec3 uDeep;
         uniform float uBody;
+        uniform float uFoamW;
         vec2 wHash(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }`,
       )
       .replace(
@@ -232,7 +241,7 @@ function waterMaterial(
           }
         }
         // foam: the shore and round the pad, lacy and breathing
-        float shore = 1.0 - smoothstep(0.0, 2.6, uLagoon.z - wDist);
+        float shore = 1.0 - smoothstep(0.0, uFoamW, uLagoon.z - wDist);
         float padD = length(vWPos.xz - uPad.xy) - uPad.z;
         float padBand = 1.0 - smoothstep(0.0, 1.6, abs(padD));
         float band = max(shore, padBand * 0.8);
@@ -559,9 +568,9 @@ export function buildSurfaces(
   const lakeC = lake ? { x: 0, z: 0, r: lake.r } : null
   const islandC = lake ? { x: 0, z: 0, r: lake.island } : null
   if (lake && lakeC && islandC) {
-    const lakeMat = waterMaterial(noise, clock, rippleU, { ...lakeC, r: lake.r + 3 }, islandC, LAKE_LOOK)
+    const lakeMat = waterMaterial(noise, clock, rippleU, { ...lakeC, r: lake.r + LAKE_LOOK.shore }, islandC, LAKE_LOOK)
     lakeMat.envMapIntensity = LAKE_LOOK.sky
-    const lw = new THREE.Mesh(new THREE.RingGeometry(Math.max(0.1, lake.island - 2), lake.r + 3, 128, 4), lakeMat)
+    const lw = new THREE.Mesh(new THREE.RingGeometry(Math.max(0.1, lake.island - 2), lake.r + LAKE_LOOK.edge, 128, 4), lakeMat)
     lw.rotation.x = -Math.PI / 2
     lw.position.set(0, lake.surface, 0)
     lw.receiveShadow = true
@@ -584,7 +593,10 @@ export function buildSurfaces(
       sheet.onBeforeRender = (_r, _s, cam) => {
         sheet.rotation.z = i * 2.1 + clock.value * spin
         const above = Math.min(1, Math.max(0, (cam.position.y - sheet.position.y - f0) / (f1 - f0)))
-        m.opacity = LAKE_LOOK.mist.opacity * LAKE_MIST.value * (1 - i * 0.22) * above
+        // from high up the sheets cover the whole lake like frosted glass: they thin out there too
+        const [h0, h1] = LAKE_LOOK.mist.high
+        const high = 1 - Math.min(1, Math.max(0, (cam.position.y - sheet.position.y - h0) / (h1 - h0))) * 0.8
+        m.opacity = LAKE_LOOK.mist.opacity * LAKE_MIST.value * (1 - i * 0.22) * above * high
       }
       sheet.name = 'lake-mist'
       scene.add(sheet)

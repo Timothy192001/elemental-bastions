@@ -71,7 +71,7 @@ export const STEPS_ART = {
 
 /** Step 92: Galehorn's high north rim: granite crags, the Sky Arch, prayer-flag lines, clouds pouring over the rim. */
 export const NORTH_ART = {
-  crags: { sites: 14, color: 0x817d74, alt: 0x6c6961 },
+  crags: { sites: 14, color: 0x5f5b54, alt: 0x4f4c46 },
   arch: { x: 0, z: 226, r: 15, tube: 3.4, sink: 3, color: 0xa8a497 },
   flags: { lines: 4, perLine: 14, colors: [0x3d6fb4, 0xf2efe6, 0xc8423a, 0x4c9a56, 0xe2b84a] },
   clouds: { cards: 7, from: -0.55, to: 0.55, r: 236, w: 70, h: 46, speed: 0.012, opacity: 0.55 },

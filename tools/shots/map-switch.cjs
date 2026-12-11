@@ -18,6 +18,7 @@ const { chromium } = require('playwright')
   p.on('pageerror', (e) => errs.push('pageerror ' + e.message))
   await p.addInitScript(() => {
     localStorage.setItem('eb_tutorial_seen', '1')
+    localStorage.setItem('eb_controls_hide', '1')
     localStorage.setItem('eb_settings', JSON.stringify({ quality: 'low', damageNumbers: false }))
     localStorage.setItem('eb_match', JSON.stringify({ map: 'bastions', mode: 'siege' }))
   })
@@ -26,7 +27,10 @@ const { chromium } = require('playwright')
   const maps = (process.env.MAPS || 'bastions,ruined-plain,bastions,hollow-citadel').split(',')
   const rounds = Number(process.env.ROUNDS || 3)
   const rows = []
-  await p.click('#choices .choice[data-faction="earth"]', { timeout: 180000 })
+  // the menu picks the mode first, then the bastion (Tim, 11 Dec)
+  await p.waitForFunction(() => !document.getElementById('menu').hidden, null, { timeout: 180000 })
+  await p.evaluate((m) => document.querySelector(`#modes .choice[data-mode="${m}"]`).click(), 'siege')
+  await p.evaluate(() => document.querySelector('#choices .choice[data-faction="earth"]').click())
   let first = true
   for (let r = 0; r < rounds; r++) {
     for (const id of maps) {
