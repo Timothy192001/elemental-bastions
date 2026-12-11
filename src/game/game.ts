@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { BEND_CLIP, kitClip } from './move-anim.ts'
+import { ART_CLIP, BEND_CLIP, SIG_CLIP, kitClip } from './move-anim.ts'
 import { AudioBus, type SoundSpot } from './audio.ts'
 import {
   BRAIN,
@@ -7022,7 +7022,7 @@ export class Game {
     const fx = Math.sin(yaw)
     const fz = Math.cos(yaw)
     this.pendingArt = { f: player, t: shape.windup, fx, fz, yaw }
-    player.cast = KATA[player.faction].back
+    player.cast = ART_CLIP[player.faction]
     player.castFaceT = shape.windup + 0.2
     player.castLead = shape.windup
     this.audio.duck(0.6)
@@ -7460,7 +7460,7 @@ export class Game {
     this.spendMove(sigCost(id))
     p.castFaceT = 0.6
     if (id === 'water') {
-      p.cast = KATA.water.forward
+      p.cast = SIG_CLIP.water
       p.castLead = SIGNATURE.whip.windup
       this.whipRun = { t: -SIGNATURE.whip.windup, hit: new Set(), prevTip: new THREE.Vector3(), has: false }
       this.audio.elementCues(ELEMENT_SFX.water.forward.cast)
@@ -7468,7 +7468,7 @@ export class Game {
       this.water.gather(p.x + fx * 0.6, g + p.mv.y + 1.3, p.z + fz * 0.6, SIGNATURE.whip.windup)
       this.warnSwing(p, SIGNATURE.whip.windup + 0.15, SIGNATURE.whip.reach, -0.2)
     } else if (id === 'earth') {
-      p.cast = KATA.earth.neutral
+      p.cast = SIG_CLIP.earth
       p.castLead = SIGNATURE.fissure.stomp
       const foes = this.fighters.filter((o) => o.alive && this.foe(o.faction, p.faction))
       const aim = fissureAim(fx, fz, foes.map((o) => ({ dx: o.x - p.x, dz: o.z - p.z })))
@@ -7476,7 +7476,7 @@ export class Game {
       this.fissures.push({ x: p.x + aim.dirX * 0.8, z: p.z + aim.dirZ * 0.8, dirX: aim.dirX, dirZ: aim.dirZ, len: aim.len, t: -SIGNATURE.fissure.stomp, went: 0, laid: 0, target })
       this.audio.elementCues(ELEMENT_SFX.earth.neutral.cast)
     } else {
-      p.cast = KATA.air.forward
+      p.cast = SIG_CLIP.air
       p.castLead = 0.15
       const g = heightAt(p.x, p.z)
       this.sig.tornado(p.x + fx * 2.6, p.z + fz * 2.6, yaw)
@@ -8045,7 +8045,7 @@ export class Game {
     this.warSlamAt.set(f, this.matchTime + WARLORD.slam.windup + warlordSlamWait(Math.random()))
     const W = WARLORD.slam
     this.warSlam = { f, t: W.windup }
-    f.cast = KATA[f.bendEl].back
+    f.cast = ART_CLIP[f.bendEl]
     f.castFaceT = W.windup + 0.2
     f.castLead = W.windup
     f.bendCd = W.windup + 0.4
