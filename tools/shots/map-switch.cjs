@@ -7,6 +7,13 @@ const { chromium } = require('playwright')
 ;(async () => {
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--js-flags=--expose-gc'] })
   const p = await b.newPage({ viewport: { width: 1280, height: 800 } })
+  // the heap after a full garbage collection, from the DevTools protocol (performance.memory is coarse and cached)
+  const cdp = await p.context().newCDPSession(p)
+  const heapMB = async () => {
+    await cdp.send('HeapProfiler.collectGarbage')
+    const h = await cdp.send('Runtime.getHeapUsage')
+    return +(h.usedSize / 1048576).toFixed(1)
+  }
   const errs = []
   p.on('pageerror', (e) => errs.push('pageerror ' + e.message))
   await p.addInitScript(() => {
@@ -37,15 +44,16 @@ const { chromium } = require('playwright')
       const info = await p.evaluate(() => {
         if (window.gc) window.gc()
         const m = window.__bastions.mapInfo()
-        return { map: m.map, built: m.built, scene: m.scene, colliders: m.colliders, heapMB: performance.memory ? +(performance.memory.usedJSHeapSize / 1048576).toFixed(1) : null }
+        return { map: m.map, mode: window.__bastions.snapshot().mode, built: m.built, scene: m.scene, colliders: m.colliders }
       })
-      rows.push({ round: r, ...info })
+      rows.push({ round: r, slot: maps.indexOf(id) + ':' + id, ...info, heapMB: await heapMB() })
       console.log(JSON.stringify(rows[rows.length - 1]))
     }
   }
-  // the same map's object count every round, and how much the heap grew from the first round to the last
+  // the same object count in each slot of the round every round after the first (the first match sets up a few
+  // things once; the mode a map opens in can follow the map before it), and how much the heap grew
   const byMap = {}
-  for (const row of rows) (byMap[row.map] ||= []).push(row)
+  for (const row of rows) if (row.round > 0 || rounds === 1) (byMap[row.slot] ||= []).push(row)
   const steady = Object.fromEntries(Object.entries(byMap).map(([k, v]) => [k, v.every((x) => x.scene === v[0].scene && x.colliders === v[0].colliders)]))
   const firstHeap = rows.find((x) => x.round === 0 && x.map === maps[0])?.heapMB
   const lastHeap = [...rows].reverse().find((x) => x.map === maps[0])?.heapMB
