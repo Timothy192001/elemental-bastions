@@ -204,6 +204,18 @@ export class PostFX {
     })
   }
 
+  /** Test hook (look plan Step 13): switch one pass of the current tier off or on by its `passNames` name. */
+  setPassOn(name: string, on: boolean): number {
+    const names = this.passNames()
+    let n = 0
+    names.forEach((p, i) => {
+      if (p !== name || !this.composer) return
+      this.composer.passes[i].enabled = on
+      n++
+    })
+    return n
+  }
+
   /** Low health (MASTER_PLAN 8.4): drain this share (0..1) of the world's colour. Medium / High only. */
   setDrain(share: number): void {
     if (Math.abs(share - this.drain) < 0.004) return

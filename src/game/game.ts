@@ -9452,6 +9452,10 @@ export class Game {
           if (w === 'clear' || w === 'rain') self.setWeather(w)
           return self.weather
         },
+        // Test hook (look plan Step 13): switch one post pass ('sunShafts', 'bloom', ...) off or on for timing.
+        passOn(name: string, on: boolean) {
+          return self.post.setPassOn(name, on)
+        },
         // Test hook (look plan Step 10): switch the tone curve for this page ('aces' | 'agx' | 'neutral');
         // returns the curve and the exposure the eye has now.
         toneCurve(id?: ToneCurve) {
@@ -10093,6 +10097,7 @@ export class Game {
             particlesLive: self.fx.live + self.smokeFx.live,
             blobShadows: { on: self.blobs.on, drawn: self.blobs.drawn },
             toneCurve: self.toneCurve,
+            sunDir: [+self.sunDir.x.toFixed(3), +self.sunDir.y.toFixed(3), +self.sunDir.z.toFixed(3)],
             exposure: self.eyeExposure,
             grade: self.post.gradeNow(),
           }
