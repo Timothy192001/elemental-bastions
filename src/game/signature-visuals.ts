@@ -41,10 +41,14 @@ function funnelMaterial(inner: boolean): THREE.ShaderMaterial {
       uniform vec2 uSway;
       uniform float uSeed;
       varying vec2 vUv;
+      varying float vRim;
       void main() {
         vUv = uv;
         vec3 p = position;
         float h = uv.y;
+        // how side-on the funnel's surface is to the eye: a real funnel reads densest along its edges
+        vec4 mv0 = modelViewMatrix * vec4(position, 1.0);
+        vRim = 1.0 - abs(dot(normalize(normalMatrix * normal), normalize(-mv0.xyz)));
         // the top swings round and lags behind where the foot is going
         p.x += sin(h * 3.0 + uTime * 2.3 + uSeed) * 0.35 * h + uSway.x * h * h;
         p.z += cos(h * 2.6 + uTime * 1.9 + uSeed) * 0.35 * h + uSway.y * h * h;
@@ -55,6 +59,7 @@ function funnelMaterial(inner: boolean): THREE.ShaderMaterial {
       uniform float uLevel;
       uniform float uSeed;
       varying vec2 vUv;
+      varying float vRim;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float noise(vec2 p) {
         vec2 i = floor(p);
@@ -70,9 +75,11 @@ function funnelMaterial(inner: boolean): THREE.ShaderMaterial {
         float s = noise(q * vec2(1.0, 2.5)) * 0.65 + noise(q * vec2(2.3, 6.0) + 3.1) * 0.35;
         s = smoothstep(0.35, 0.85, s);
         float edge = smoothstep(0.0, 0.12, h) * (1.0 - smoothstep(0.72, 1.0, h));
-        float a = s * edge * uLevel * ${inner ? '0.42' : '0.55'};
+        // a soft body of dust under the streaks, thickest along the silhouette and at the dirty foot
+        float body = (0.18 + 0.55 * vRim * vRim) * (1.0 - 0.6 * h);
+        float a = max(s, body) * edge * uLevel * ${inner ? '0.42' : '0.55'};
         if (a < 0.01) discard;
-        vec3 dust = mix(vec3(0.62, 0.57, 0.5), vec3(0.88, 0.86, 0.82), h * 0.7 + s * 0.3);
+        vec3 dust = mix(vec3(0.42, 0.37, 0.31), vec3(0.88, 0.86, 0.82), clamp(h * 0.8 + s * 0.35 - vRim * 0.2, 0.0, 1.0));
         gl_FragColor = vec4(dust, a);
       }`,
     transparent: true,
