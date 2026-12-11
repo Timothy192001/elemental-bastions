@@ -13,13 +13,13 @@ Plan: ELEMENTAL_BASTIONS_MASTER_PLAN.md   Branch: look-and-move
 | 8 | Sky light and ground bounce | DONE | (this commit) | Warm ground bounce in the sky-made light map (`sky.ts` `bounceColor`, tested); more fill at dusk (hemi 1.2, env 1.05) and dawn. Pictures `step8-look-*` (before), `step8-s8-*`, `step8-s8b-dusk` (after): a captain in the Earth wall's shade reads on a phone at dusk; the Fire city's inside reads at every time of day. No draw calls added. 8.2 is the sky-made light map (PMREM) with the bounce in its lower half. |
 | 9 | Reflections for armour and water | DONE | (this commit) | 9.1 the light map is rebuilt on every time-of-day and weather change. 9.2 per-city light colour (`local-light.ts`) instead of two blended maps (same effect, no second map). 9.3 close-up `captain-close`: lacquer catches the light, skin and cloth matte. |
 | 10 | Tone mapping and exposure | DONE | (this commit) | PICK: ACES kept (AgX flat and grey, Neutral darker with flatter glows; sheets `step10-*`); hidden setting `toneCurve`. Eye adaptation inside city walls, ±20% clamp, tested for no pumping (`exposure.ts`). |
-| 11 | Colour grade per time of day and per map | IN PROGRESS | | `grade.ts` grades + 16³ LUT, rain / mist grades. Waiting on dawn / dusk sheets. |
+| 11 | Colour grade per time of day and per map | DONE | (this commit) | `grade.ts` grades + 16³ LUT, rain / mist grades. Dawn and dusk sheets (`docs/look/step11-dawn`, `step11-dusk`): each time of day reads apart, city and captain keep their colours. |
 | 12 | Height fog and distance haze | DONE | (this commit) | Far haze warm toward the sun, blue-grey away (lit materials, no new uniform); fog never within 40 m in any sky or weather (tested). |
 | 13 | Light shafts and sun glow | DONE | (this commit) | Shafts on Medium cost ~0.7 ms (`pass-cost.cjs`), under the 1 ms bar: kept, no cards. The sun glow is the bloom (only when the sun is on screen). |
 | 14 | Bloom and glow discipline | DONE | (this commit) | High bloom on the white Air captain and lava (`docs/look/step14-air`): armour keeps its detail, lava and the emblem glow. |
 | 15 | Anti-aliasing and sharpness on phones | DONE | (this commit) | Phone Medium running strip (`docs/look/step15`): no grass or edge flicker frame to frame. |
 | 16 | Ambient occlusion for every tier | IN PROGRESS | | Ground AO under city walls (`GROUND_AO`), contact shadows on Medium / High, blob halos on Low. Waiting on phaseB Medium / High sheets. |
-| 17 | Weather light | IN PROGRESS | | Rain fog floor, mist cards and grade. Waiting on rain / mist sheets. |
+| 17 | Weather light | DONE | (this commit) | Rain fog floor, mist cards and grade. Sheets `docs/look/step17-rain`, `step17-mist` (desktop and phone): rain greys and streaks, mist softens the distance; the captain and the city stay readable. The high wide view in mist is mostly white (by design: not a play camera). |
 | 18 | Light phase check | TODO | | |
 | 19 | Skin | IN PROGRESS | | Wrap light + red scatter + warm rim on skin (`SKIN`). 19.2 oil sheen skipped (reads as plastic at game distance). |
 | 20 | Lacquer armour | IN PROGRESS | | Clear coat by tier (`COAT`). 20.2 worn edges not done. |
@@ -39,10 +39,10 @@ Plan: ELEMENTAL_BASTIONS_MASTER_PLAN.md   Branch: look-and-move
 | 34 | Acceleration, braking and turning | IN PROGRESS | (this commit) | `move.ts` `groundVel`: full run in `runRamp` 0.22 s at any top speed (Air was 0.28 s), a stop skids from the speed it began at (`stopTime` 0.34 s, floor `stopMin` 28 m/s²: a run stops in ~0.25 s, a sprint in 0.31-0.34 s), sharp turns reverse in ~0.37 s; body turn rate falls with speed (`smooth.ts` `yawRate`). Every element in range (`move-feel.test.ts`). Foot-slide check in a browser still to run. |
 | 35 | Stride warping, slopes and stairs | IN PROGRESS | | 35.2 slope speed (`slopeSpeedK`, ±15% at 20°, capped 22%, tested) for the player and bots. 35.1: the walk / jog / sprint clips already blend by speed and play at the rate their feet need (`LOCO`, `GAIT_RATE` 0.6-1.85), so skating only shows outside that; no extra warping yet. 35.3: no walkable stairs (the ground is a smooth height field; city buildings are colliders), so nothing to smooth. Strip still to take. |
 | 36 | Sprint feel | IN PROGRESS | (this commit) | Sprint footfalls kick dust (splash in water / rain mud, nothing on stone) near the camera, not on Low (`SPRINT_FX`, `stepPuff`, tested); a burst at the feet when the player's sprint starts. 36.2 was already there (`pumpArms`, `steadyHead`, camera sprint zoom). Strip still to take. |
-| 37 | Fight stance rules (lock-on) | IN PROGRESS | | Rules in `lockon.ts` (tested), wired in `stepLock`, setting `fightStance` (Auto / Lock-on only / Off). Owed: a strip of the stance turning to a foe; a phone check. |
-| 38 | Fight stance movement | TODO | | |
-| 39 | Fight stance camera | TODO | | |
-| 40 | Lock-on controls | TODO | | |
+| 37 | Fight stance rules (lock-on) | DONE | (this commit) | Rules in `lockon.ts` (tested), wired in `stepLock`, setting `fightStance` (Auto / Lock-on only / Off), hook `lockInfo()` (seen in a browser: target, distance, stance). Eyes look at the target (37.4). Phone check folded into Step 40. |
+| 38 | Fight stance movement | IN PROGRESS | | Facing the target, legs turned toward the move (procedural: no strafe clips in the library; the walk / jog / sprint clips run in the move direction with the hips turned, the upper body turned back to the foe), backpedal runs the stride backward; circle-strafe holds the distance (`orbitWant`, tested: under 10 cm drift); a sprint moves freely. Strip pending. |
+| 39 | Fight stance camera | IN PROGRESS | | `LOCK_CAM` / `lockSwing` / `lockPull` (tested): the camera swings to keep both in frame (max 2.2 rad/s, 1.1 with Reduce Motion, paused 0.7 s after a hand look), backs off for far targets; faint diamond over the target in the element colour. Strip pending. |
+| 40 | Lock-on controls | IN PROGRESS | | Tab / middle click lock and let go, Z / X switch (wheel keeps the zoom; C is the dodge); phone: tap a foe, tap the ground to let go, flick on the look side to switch (`readLookTouch`, tested); controller: right-stick click (the Harmonist's Storm keeps it when it can be called), flick to switch (`stepFlick`, tested). There is no key rebinding list in the game yet. How to play and README updated. Browser and phone checks pending. |
 | 41 | Step-in to the target | TODO | | |
 | 42 | Vault low obstacles | TODO | | |
 | 43 | Mantle up ledges | TODO | | |
@@ -103,7 +103,7 @@ Plan: ELEMENTAL_BASTIONS_MASTER_PLAN.md   Branch: look-and-move
 | 98 | Performance pass | TODO | | |
 | 99 | Tests, docs and How to play | TODO | | |
 | 100 | Release candidate | TODO | | |
-Done: 15/100
+Done: 18/100
 
 ## Other chats (from HANDOFF.md, 11 Dec 2026)
 - Fortress Siege chat A (rules) and chat B (looks) worked on branches `claude/siege-*` / `claude/siegeb-*`. Their files: `fortress*.ts`, `outworks-visuals.ts`, `outposts*.ts`, `assault*.ts`, `horde*.ts`, `siege-*.ts`, `smoke-visuals.ts`, `warband.ts`, `army-builder.ts`, `move-anim.ts`. Their latest work is merged on `main`; stay out of these files unless a step needs a shared change, and say so in the commit.
