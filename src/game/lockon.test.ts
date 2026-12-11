@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { LOCK, newStance, normalizeStance, offCentre, pickTarget, shouldDrop, stepStance, switchTarget, type LockFoe } from './lockon.ts'
+import { LOCK, newStance, normalizeStance, offCentre, pickTarget, shouldDrop, stepStance, switchTarget, type LockFoe, stanceDodgeDir } from './lockon.ts'
 
 const foe = (id: number, x: number, z: number, more: Partial<LockFoe> = {}): LockFoe => ({ id, x, z, alive: true, hidden: false, ...more })
 
@@ -104,3 +104,22 @@ console.log('lockon tests passed')
   assert.ok(stepInTime(0.3) <= STEP_IN.time && stepInTime(0.1) < 0.1, 'done before the hit lands')
   console.log('lockon step-in tests passed')
 }
+
+// Step 49: dodges round a target go by the stick relative to it
+{
+  // target due north (+z) of the player
+  const fwd = stanceDodgeDir(0, 0, 0, 5, 1, 0) as [number, number]
+  assert.ok(Math.abs(fwd[0]) < 1e-9 && Math.abs(fwd[1] - 1) < 1e-9, 'forward is toward the target')
+  const back = stanceDodgeDir(0, 0, 0, 5, -1, 0) as [number, number]
+  assert.ok(back[1] < -0.99, 'back is away')
+  const right = stanceDodgeDir(0, 0, 0, 5, 0, 1) as [number, number]
+  assert.ok(right[0] < -0.99, 'right as you face north is -x (screen-right of a +z facing)')
+  const left = stanceDodgeDir(0, 0, 0, 5, 0, -1) as [number, number]
+  assert.ok(left[0] > 0.99)
+  // target east: forward is +x, right is +z
+  const r2 = stanceDodgeDir(0, 0, 5, 0, 0, 1) as [number, number]
+  assert.ok(r2[1] > 0.99)
+  assert.equal(stanceDodgeDir(0, 0, 0, 5, 0, 0), null, 'no stick: move.ts picks back')
+  console.log('lockon dodge tests passed')
+}
+

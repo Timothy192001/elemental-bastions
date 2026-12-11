@@ -174,3 +174,19 @@ export function stepInDistance(dist: number, reach: number, share = 1): number {
 export function stepInTime(hitAt: number): number {
   return Math.max(0.05, Math.min(STEP_IN.time, hitAt * 0.85))
 }
+
+/** Look plan Step 49: in the fight stance a dodge goes by the stick relative to the target: forward is toward it,
+ *  right is its right-hand side as you face it. Returns a unit direction, or null with the stick at rest (the
+ *  dodge then goes straight back from the target, as move.ts does without a stick). */
+export function stanceDodgeDir(px: number, pz: number, tx: number, tz: number, forward: number, strafe: number): [number, number] | null {
+  const m = Math.hypot(forward, strafe)
+  if (m < 0.2) return null
+  const d = Math.hypot(tx - px, tz - pz) || 1
+  const fx = (tx - px) / d
+  const fz = (tz - pz) / d
+  // right of a facing (fx, fz) is (-fz, fx), as for the camera (see minimap.ts)
+  const x = fx * forward + -fz * strafe
+  const z = fz * forward + fx * strafe
+  const n = Math.hypot(x, z) || 1
+  return [x / n, z / n]
+}

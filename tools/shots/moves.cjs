@@ -2,7 +2,8 @@
 // (or a fixed one), cropped round the captain, as a contact sheet.
 // usage: node moves.cjs <scene> [element]
 //   scenes: flight (take-off, bank, landing; Step 47), slide (Step 44, sprint then dodge; SLOPE=1 downhill),
-//           wall (Step 45, a foe thrown into stone), backpedal (Step 38, locked on, stick pulled back)
+//           wall (Step 45, a foe thrown into stone), backpedal (Step 38, locked on, stick pulled back),
+//           dodge (Step 49, locked on: a dodge left, right, back and in; two pictures each)
 // env: PORT (default 47321), QUALITY (medium), OUT (dir, default shots/moves), FRAMES, STEP (game frames apart)
 // Out: <OUT>/<scene>-<element>-strip.jpg and a line of numbers per frame on stdout.
 const { chromium } = require('playwright')
@@ -19,7 +20,7 @@ if (!scene) {
 const PORT = process.env.PORT || 47321
 const OUT = process.env.OUT || path.join(__dirname, 'shots', 'moves')
 fs.mkdirSync(OUT, { recursive: true })
-const DEF = { flight: [8, 8], slide: [6, 4], wall: [6, 3], backpedal: [6, 9] }[scene] || [6, 6]
+const DEF = { flight: [8, 8], slide: [6, 4], wall: [6, 3], backpedal: [6, 9], dodge: [8, 5] }[scene] || [6, 6]
 const FRAMES = +(process.env.FRAMES || DEF[0])
 const STEP = +(process.env.STEP || DEF[1])
 
@@ -118,6 +119,25 @@ const STEP = +(process.env.STEP || DEF[1])
     await frames(6)
     clip = { x: 200, y: 120, width: 880, height: 520 }
     await shoot()
+  } else if (scene === 'dodge') {
+    title = 'Step 49 · dodges round a locked foe: left, right, back, in'
+    const P = [-60, -20]
+    const F = [-60, -16]
+    await B(([P, F]) => { const b = window.__bastions; b.warp(P[0], P[1]); b.warpFoe(F[0], F[1], true); b.stillFoes(3600, true); b.hold({ yaw: 0 }) }, [P, F])
+    await frames(20)
+    await B(([P, F]) => { const b = window.__bastions; b.warp(P[0], P[1]); b.warpFoe(F[0], F[1]); b.lockOn(true) }, [P, F])
+    await frames(10)
+    await B(([F]) => window.__bastions.pinCamera([F[0] + 2, 11, F[1] - 10], [F[0], 0.3, F[1] - 3.5]), [F])
+    clip = { x: 240, y: 100, width: 800, height: 540 }
+    const dirs = [{ strafe: -1 }, { strafe: 1 }, { forward: -1 }, { forward: 1 }]
+    await shoot(async (i) => {
+      if (i % 2 === 1) return
+      // back to the start between dodges, then press dodge with the stick held that way
+      await B(([P]) => { const b = window.__bastions; b.hold({ yaw: 0 }); b.warp(P[0], P[1]) }, [P])
+      await frames(12)
+      await B((d) => { const b = window.__bastions; b.hold({ ...d, yaw: 0 }); b.act('dodge') }, dirs[i / 2])
+      await frames(2)
+    })
   } else {
     console.log('unknown scene', scene)
     process.exit(1)

@@ -120,7 +120,7 @@ import { FLIGHT_FEEL, trailLevel } from './flight-feel.ts'
 import { type LandKind, groundReaction } from './landing.ts'
 import { VAULT, findVault, vaultHeight, type LowObstacle } from './traverse.ts'
 import { RUINS } from './ruins.ts'
-import { LOCK, STEP_IN, STRAFE, newStance, stepInDistance, stepInTime, orbitWant, pickTarget, shouldDrop, stepStance, strafeLegs, switchTarget, type LockFoe, type StanceMode } from './lockon.ts'
+import { LOCK, STEP_IN, STRAFE, newStance, stepInDistance, stepInTime, orbitWant, pickTarget, shouldDrop, stepStance, strafeLegs, switchTarget, stanceDodgeDir, type LockFoe, type StanceMode } from './lockon.ts'
 import { SQUAD_BANNER, bannerKind, holdBanner, poleFor, streamBack } from './squad-banners.ts'
 import { SUN_SHADOW, shadowCentre, snapToTexel } from './sun-shadow.ts'
 import { localTint, type CitySpot as LightCity } from './local-light.ts'
@@ -3364,6 +3364,13 @@ export class Game {
         if (it.dodge && this.edge.dodgeSide !== 0) {
           it.wantX = rx * this.edge.dodgeSide * Math.max(speed, 1)
           it.wantZ = rz * this.edge.dodgeSide * Math.max(speed, 1)
+        } else if (it.dodge && lock && !sprinting) {
+          // Step 49: in the fight stance a dodge goes by the stick relative to the target (left, right, back, in)
+          const d = stanceDodgeDir(f.x, f.z, lock.x, lock.z, forward, strafe)
+          if (d) {
+            it.wantX = d[0] * Math.max(speed, 1)
+            it.wantZ = d[1] * Math.max(speed, 1)
+          }
         }
         it.dodgeHeld = this.input.dodgeHeld
         // Hold Jump in the air to bend-fly (each element its own way, move.ts FLIGHT).
