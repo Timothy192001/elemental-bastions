@@ -1,3 +1,4 @@
+import { touchLookGain } from './camera.ts'
 import { STICK, moveVector } from './stick.ts'
 import { GESTURE, elementAct, jumpAct, readGesture, readLookTouch, type Gesture } from './touch-gesture.ts'
 import { BUTTON, PAD, actionDown, actionPressed, deadzone, isDown, lookCurve, navDir, navPick, navRepeat, newFlick, stepFlick, type NavDir } from './gamepad.ts'
@@ -84,6 +85,11 @@ export class Input {
   private stickOrigin = { x: 0, y: 0 }
   private stickVec = { x: 0, y: 0 }
   private lookId: number | null = null
+  private lookMoveAt = 0
+  /** Step 50: a finger is on the look area now (the camera never follows the run then) */
+  get lookTouching(): boolean {
+    return this.lookId !== null
+  }
   private lastLook = { x: 0, y: 0 }
   private attackHold = false
   private blockHold = false
@@ -664,14 +670,21 @@ export class Input {
     this.lookId = t.identifier
     this.lastLook = { x: t.clientX, y: t.clientY }
     this.lookStart = { x: t.clientX, y: t.clientY, t: performance.now(), travel: 0 }
+    this.lookMoveAt = performance.now()
   }
 
   private onLookMove = (e: TouchEvent): void => {
     const t = this.findTouch(e, this.lookId)
     if (!t) return
     e.preventDefault()
-    this.lookDx += t.clientX - this.lastLook.x
-    this.lookDy += t.clientY - this.lastLook.y
+    // Step 50.3: slow drags precise, fast flicks turn far (camera.ts touchLookGain)
+    const ddx = t.clientX - this.lastLook.x
+    const ddy = t.clientY - this.lastLook.y
+    const now = performance.now()
+    const gain = touchLookGain(Math.hypot(ddx, ddy), now - this.lookMoveAt)
+    this.lookMoveAt = now
+    this.lookDx += ddx * gain
+    this.lookDy += ddy * gain
     this.lookStart.travel += Math.hypot(t.clientX - this.lastLook.x, t.clientY - this.lastLook.y)
     this.lastLook = { x: t.clientX, y: t.clientY }
   }

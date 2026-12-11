@@ -144,7 +144,7 @@ import {
 } from './horde.ts'
 import { HordeVisuals } from './horde-visuals.ts'
 import { ARMY as CROWD_ARMY, armySpot, cellKey, cellsAround, crowdPose, pickFull, gaitCycles, thinkInterval, type CrowdLook } from './army.ts'
-import { CAMERA, LOCK_CAM, cameraFloor, lockSwing, makeCamFeel, stepCamFeel } from './camera.ts'
+import { CAMERA, LOCK_CAM, RECENTER, cameraFloor, lockSwing, lookAhead, makeCamFeel, recenterYaw, stepCamFeel, type CamAssist } from './camera.ts'
 import { DEFAULT_TIME, SKIES, bounceColor, sunDirection, type TimeOfDay } from './sky.ts'
 import './atmosphere.ts'
 import { setCinematic } from './cinematic.ts'
@@ -5199,6 +5199,9 @@ export class Game {
   private vaults = 0
   private wallHits = 0
   private streakAcc = 0
+  private camAssist: CamAssist = 'off'
+  private aheadX = 0
+  private aheadZ = 0
   private landings: Record<LandKind, number> = { soft: 0, hard: 0, roll: 0, runout: 0, heavy: 0 }
 
   /** Step 45: a fighter knocked back into a wall, rock or tree hits it: the knockback stops there, a short
@@ -9120,6 +9123,16 @@ export class Game {
     if (lock && p && this.phase === 'play' && this.handLookT > LOCK_CAM.handPause) {
       this.camYaw = lockSwing(this.camYaw, Math.atan2(lock.x - p.x, lock.z - p.z), dt, this.reduceMotion)
     }
+    // Step 50: running and leaving the look area alone, the camera eases behind the run (setting Camera follow)
+    const run = p && p.alive && !lock && !p.mv.flying ? Math.hypot(p.mv.vx, p.mv.vz) : 0
+    if (p && run > 0 && this.phase === 'play' && !this.input.lookTouching && !this.reduceMotion) {
+      this.camYaw = recenterYaw(this.camYaw, Math.atan2(p.mv.vx, p.mv.vz), this.handLookT, run, this.camAssist, dt)
+    }
+    // ... and aims a little ahead of where you run
+    const [ax, az] = p && run > 0 && this.phase === 'play' ? lookAhead(p.mv.vx, p.mv.vz) : [0, 0]
+    const ak = 1 - Math.exp(-RECENTER.aheadEase * dt)
+    this.aheadX += (ax - this.aheadX) * ak
+    this.aheadZ += (az - this.aheadZ) * ak
     this.placeLockMark(lock, dt)
     const foe = lock ?? (p && p.alive ? this.nearestFighterNear(p.faction, p.x, p.z, CAMERA.frameRange) : null)
     stepCamFeel(this.camFeel, dt, {
@@ -9137,6 +9150,10 @@ export class Game {
       this.camera.updateProjectionMatrix()
     }
     const dest = this.desiredCamera()
+    dest.pos.x += this.aheadX
+    dest.pos.z += this.aheadZ
+    dest.look.x += this.aheadX
+    dest.look.z += this.aheadZ
     // a small lag behind the player, like a camera operator following
     this.camPos.lerp(dest.pos, 1 - Math.exp(-CAMERA.lag * Math.max(0.001, dt)))
     // ... but never into a wall, a tree or the ground on the way (no lag on these)
@@ -9930,6 +9947,7 @@ export class Game {
     if (this.input.simple !== s.simpleControls) this.input.dropGestures()
     this.input.simple = s.simpleControls
     this.stanceMode = s.fightStance
+    this.camAssist = s.camAssist
     document.body.classList.toggle('eb-simple', s.simpleControls)
     this.audio.setLevels(s)
     this.music.setVolume(s.musicVolume)

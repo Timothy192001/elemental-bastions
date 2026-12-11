@@ -152,3 +152,57 @@ export function lockSwing(camYaw: number, bearing: number, dt: number, reduceMot
 export function lockPull(dist: number): number {
   return Math.min(LOCK_CAM.maxPull, Math.max(0, dist - LOCK_CAM.pullFrom) * LOCK_CAM.perM)
 }
+
+/** Look plan Step 50: phone camera help. `CamAssist` is the setting (Controls tab "Camera follow"). */
+export type CamAssist = 'off' | 'gentle' | 'strong'
+
+export function normalizeAssist(v: unknown): CamAssist {
+  return v === 'off' || v === 'strong' ? v : 'gentle'
+}
+
+export const RECENTER = {
+  /** seconds without touching the look area before the camera starts to follow */
+  wait: 1.5,
+  /** running at least this fast (m/s) */
+  minSpeed: 3,
+  /** how fast it eases behind the run (share of the gap a second) and its cap (rad/s), per setting */
+  ease: { off: 0, gentle: 0.9, strong: 2.2 } as Record<CamAssist, number>,
+  maxTurn: { off: 0, gentle: 0.7, strong: 1.6 } as Record<CamAssist, number>,
+  /** never swing round for a run toward the camera: only when the run is within this of the view (rad) */
+  within: 2.2,
+  /** look-ahead: the camera aims this many seconds of the run ahead, at most `aheadMax` m, eased */
+  ahead: 0.12,
+  aheadMax: 1.2,
+  aheadEase: 3,
+}
+
+/** The camera's yaw after easing behind a run (`runYaw`, atan2(vx, vz)); unchanged while looking by hand. */
+export function recenterYaw(camYaw: number, runYaw: number, idle: number, speed: number, mode: CamAssist, dt: number): number {
+  if (mode === 'off' || idle < RECENTER.wait || speed < RECENTER.minSpeed) return camYaw
+  let d = runYaw - camYaw
+  d = Math.atan2(Math.sin(d), Math.cos(d))
+  if (Math.abs(d) > RECENTER.within) return camYaw
+  // eases in over the first half second after the wait, so it never starts with a jerk
+  const k = Math.min(1, (idle - RECENTER.wait) / 0.5)
+  const max = RECENTER.maxTurn[mode] * dt * k
+  const step = Math.max(-max, Math.min(max, d * (1 - Math.exp(-RECENTER.ease[mode] * dt))))
+  return camYaw + step
+}
+
+/** Where the camera aims ahead of the run (m along x, z). */
+export function lookAhead(vx: number, vz: number): [number, number] {
+  const x = vx * RECENTER.ahead
+  const z = vz * RECENTER.ahead
+  const m = Math.hypot(x, z)
+  if (m <= RECENTER.aheadMax) return [x, z]
+  return [(x / m) * RECENTER.aheadMax, (z / m) * RECENTER.aheadMax]
+}
+
+/** Step 50.3: touch look gain by finger speed: slow drags precise, fast flicks turn far. `px` moved in `ms`. */
+export const TOUCH_LOOK = { slow: 0.8, fast: 1.7, from: 250, to: 2200 }
+
+export function touchLookGain(px: number, ms: number): number {
+  const speed = Math.abs(px) / Math.max(1, ms) * 1000
+  const u = Math.max(0, Math.min(1, (speed - TOUCH_LOOK.from) / (TOUCH_LOOK.to - TOUCH_LOOK.from)))
+  return TOUCH_LOOK.slow + (TOUCH_LOOK.fast - TOUCH_LOOK.slow) * u * u * (3 - 2 * u)
+}

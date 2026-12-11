@@ -1,4 +1,5 @@
 import { normalizeStance, type StanceMode } from './lockon.ts'
+import { normalizeAssist, type CamAssist } from './camera.ts'
 import { DEFAULT_TIME, isTimeOfDay, type TimeOfDay } from './sky.ts'
 import { normalizeTeamColors, type TeamColors } from './palette.ts'
 import { TONE, isToneCurve, type ToneCurve } from './exposure.ts'
@@ -36,6 +37,8 @@ export interface Settings {
   teamColors: TeamColors
   /** look plan Step 37.2: the fight stance (lockon.ts): auto (default on phones), manual (default on a computer), off */
   fightStance: StanceMode
+  /** look plan Step 50: the camera follows the run when you leave the look area alone (camera.ts RECENTER) */
+  camAssist: CamAssist
   // Hidden (no control in the panel; look plan Step 10.1): the tone curve, 'aces' / 'agx' / 'neutral'.
   toneCurve: ToneCurve
 }
@@ -71,6 +74,7 @@ const DEFAULTS: Settings = {
   teamColors: 'element',
   toneCurve: TONE.pick,
   fightStance: deviceTouch() ? 'auto' : 'manual',
+  camAssist: deviceTouch() ? 'gentle' : 'off',
 }
 
 function deviceTouch(): boolean {
@@ -148,6 +152,7 @@ function readSettings(): Settings {
       teamColors: normalizeTeamColors(values.teamColors),
       toneCurve: isToneCurve(values.toneCurve) ? values.toneCurve : DEFAULTS.toneCurve,
       fightStance: values.fightStance === undefined ? DEFAULTS.fightStance : normalizeStance(values.fightStance),
+      camAssist: values.camAssist === undefined ? DEFAULTS.camAssist : normalizeAssist(values.camAssist),
     }
   } catch {
     return copySettings(DEFAULTS)
@@ -498,6 +503,9 @@ function renderPanel(panel: HTMLElement): void {
   for (const button of panel.querySelectorAll<HTMLButtonElement>('.ebs-stance-choice')) {
     button.setAttribute('aria-pressed', String(button.dataset.stance === settings.fightStance))
   }
+  for (const button of panel.querySelectorAll<HTMLButtonElement>('.ebs-assist-choice')) {
+    button.setAttribute('aria-pressed', String(button.dataset.assist === settings.camAssist))
+  }
 }
 
 function setQuality(quality: Quality): void {
@@ -667,6 +675,36 @@ export function openSettings(opts: { accent: string; onClose?: () => void }): vo
   }
   stance.append(stanceTitle, stanceOptions)
 
+  // Camera follow (look plan Step 50): eases behind your run when you leave the look area alone.
+  const assist = document.createElement('div')
+  assist.className = 'ebs-quality'
+  const assistTitle = document.createElement('span')
+  assistTitle.className = 'ebs-quality-title'
+  assistTitle.textContent = 'Camera follow (when you run)'
+  const assistOptions = document.createElement('div')
+  assistOptions.className = 'ebs-quality-options'
+  assistOptions.style.gridTemplateColumns = 'repeat(3, minmax(0, 1fr))'
+  assistOptions.setAttribute('role', 'group')
+  assistOptions.setAttribute('aria-label', 'Camera follow')
+  for (const option of [
+    { value: 'off' as const, label: 'Off' },
+    { value: 'gentle' as const, label: 'Gentle' },
+    { value: 'strong' as const, label: 'Strong' },
+  ]) {
+    const button = document.createElement('button')
+    button.className = 'ebs-quality-choice ebs-assist-choice'
+    button.type = 'button'
+    button.textContent = option.label
+    button.dataset.assist = option.value
+    button.setAttribute('aria-pressed', 'false')
+    button.addEventListener('click', () => {
+      persistAndNotify({ ...currentSettings(), camAssist: option.value })
+      renderPanel(panel)
+    })
+    assistOptions.append(button)
+  }
+  assist.append(assistTitle, assistOptions)
+
   // Team colours: the elements' own, or a set that stays apart for colour blindness (palette.ts).
   const colors = document.createElement('div')
   colors.className = 'ebs-quality'
@@ -699,7 +737,7 @@ export function openSettings(opts: { accent: string; onClose?: () => void }): vo
   // Four tabs so the panel fits a phone held sideways without scrolling.
   const groups: Record<SettingsTab, HTMLElement[]> = {
     sound: [master, music, sfx, ambience, voice],
-    controls: [sensitivity, invert, simple, buzz, stance],
+    controls: [sensitivity, invert, simple, buzz, stance, assist],
     display: [camFar, fov, fps, numbers, cine, quality, tod],
     access: [hud, calm, shake, shakeAmount, colors],
   }

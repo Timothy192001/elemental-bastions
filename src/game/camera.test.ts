@@ -98,3 +98,36 @@ const run = (it: CamInput, seconds: number) => {
   assert.ok(st.frameW > 0.95 && st.zoom > 1.2, `locked framing ${st.frameW} ${st.zoom}`)
 }
 console.log('camera tests passed')
+
+// Step 50: phone camera help
+{
+  const { recenterYaw, lookAhead, touchLookGain, RECENTER, TOUCH_LOOK, normalizeAssist } = await import('./camera.ts')
+  // looking by hand recently, standing, or Off: no change
+  assert.equal(recenterYaw(0, 1, 0.5, 8, 'gentle', 1 / 30), 0)
+  assert.equal(recenterYaw(0, 1, 5, 1, 'gentle', 1 / 30), 0)
+  assert.equal(recenterYaw(0, 1, 5, 8, 'off', 1 / 30), 0)
+  // running right of the view: eases toward it, slowly, Strong faster than Gentle, never past it
+  let g = 0
+  let s = 0
+  for (let i = 0; i < 30; i++) {
+    g = recenterYaw(g, 1, 5, 8, 'gentle', 1 / 30)
+    s = recenterYaw(s, 1, 5, 8, 'strong', 1 / 30)
+  }
+  assert.ok(g > 0.1 && g < 0.8, `gentle follows slowly (${g.toFixed(2)})`)
+  assert.ok(s > g && s <= 1, 'strong follows faster')
+  // a run straight at the camera does not swing it round
+  assert.equal(recenterYaw(0, Math.PI, 5, 8, 'strong', 1 / 30), 0)
+  // starts softly just after the wait
+  const first = recenterYaw(0, 1, RECENTER.wait + 0.05, 8, 'strong', 1 / 30)
+  assert.ok(first < recenterYaw(0, 1, 5, 8, 'strong', 1 / 30))
+  // look-ahead along the run, capped
+  const [ax, az] = lookAhead(0, 5)
+  assert.ok(ax === 0 && az > 0.5)
+  assert.ok(Math.hypot(...lookAhead(30, 30)) <= RECENTER.aheadMax + 1e-9)
+  // touch: slow drags under 1x, fast flicks well over
+  assert.equal(touchLookGain(2, 16), TOUCH_LOOK.slow)
+  assert.equal(touchLookGain(60, 16), TOUCH_LOOK.fast)
+  assert.ok(touchLookGain(15, 16) > TOUCH_LOOK.slow && touchLookGain(15, 16) < TOUCH_LOOK.fast)
+  assert.equal(normalizeAssist('nope'), 'gentle')
+  console.log('camera phone-help tests passed')
+}
