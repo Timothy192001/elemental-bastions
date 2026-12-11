@@ -137,10 +137,10 @@ export function fireballMaterial(level: number, shell: boolean): THREE.ShaderMat
         float heat = clamp(pow(vFace, ${shell ? '0.8' : '1.3'}) * (0.55 + 0.75 * n), 0.0, 1.0);
         vec3 c = mix(vec3(0.35, 0.05, 0.01), vec3(1.0, 0.38, 0.05), smoothstep(0.12, 0.45, heat));
         c = mix(c, vec3(1.0, 0.78, 0.32), smoothstep(0.45, 0.75, heat));
-        c = mix(c, vec3(1.0, 0.97, 0.86), smoothstep(0.78, 1.0, heat));
+        c = mix(c, vec3(1.0, 0.95, 0.8), smoothstep(0.88, 1.0, heat));
         float a = smoothstep(${shell ? '0.18, 0.55' : '0.08, 0.4'}, heat) * ${level.toFixed(2)};
         if (a < 0.01) discard;
-        gl_FragColor = vec4(c * a, a);
+        gl_FragColor = vec4(c * a * 0.8, a);
       }`,
     transparent: true,
     depthWrite: false,
