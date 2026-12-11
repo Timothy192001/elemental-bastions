@@ -18,6 +18,7 @@ import * as THREE from 'three'
 import type { ElementId } from './elements.ts'
 import { CITY, STONE_LOOK, at, cityLots, gateHouses, palaceSpot, wallRuns, wallTowerAngles, type Lot } from './base-plan.ts'
 import { Parts, box, roof, tint } from './city-geo.ts'
+import { woodLook } from './city-look.ts'
 
 export interface CityParts {
   stone: Parts
@@ -301,7 +302,8 @@ function drawGatehouse(id: ElementId, yaw: number, P: CityParts): void {
 }
 
 const GATE_LOOK: Record<ElementId, { color: number; metal: number; rough: number; band: number; emblem: number }> = {
-  earth: { color: 0x6a655a, metal: 0, rough: 0.9, band: 0x2f5f2c, emblem: 0xc9a24a },
+  // Step 71.2: Earth's door is heavy dark oak with iron bands (was grey stone-coloured)
+  earth: { color: 0x5d4a35, metal: 0, rough: 0.85, band: 0x34352f, emblem: 0xc9a24a },
   fire: { color: 0x2c2626, metal: 0.65, rough: 0.45, band: 0x8b1a12, emblem: 0xd8a43a },
   air: { color: 0x8a5a34, metal: 0, rough: 0.7, band: 0xe8902e, emblem: 0xf0c23a },
   water: { color: 0xbfe0f2, metal: 0.05, rough: 0.12, band: 0x2a5f9e, emblem: 0xe8f6ff },
@@ -315,7 +317,9 @@ const GATE_LOOK: Record<ElementId, { color: number; metal: number; rough: number
 export function createGate(faction: ElementId): THREE.Group {
   const look = GATE_LOOK[faction]
   const group = new THREE.Group()
-  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: look.rough, metalness: look.metal })
+  const plain = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: look.rough, metalness: look.metal })
+  // Step 71.2: timber doors show their grain
+  const mat = faction === 'earth' || faction === 'air' ? woodLook(plain) : plain
   const W = CITY.gateHalf
   const Hd = 7.6
   for (const side of [-1, 1]) {

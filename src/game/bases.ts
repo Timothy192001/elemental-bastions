@@ -20,6 +20,10 @@ import { bannerCloth, drawCity, type CityParts } from './cities.ts'
 import { plasterLook, roofLook, windowLook, woodLook } from './city-look.ts'
 import { heightAt } from './terrain.ts'
 import { STORM, WIND_GLSL } from './wind.ts'
+import { weatherGlsl } from './city-weather.ts'
+
+/** Look plan Step 71.2: the gate braziers (m along the wall past the opening's edge, out past the gatehouse front). */
+export const GATE_FIRE = { along: 1.4, out: 0.9 }
 
 // ---------- shared textures ----------
 
@@ -46,7 +50,7 @@ function elementStone(id: ElementId, repeatX = 1, repeatY = 1): THREE.MeshStanda
   const map = repeatX === 1 && repeatY === 1 ? t.map : t.map.clone()
   const normal = repeatX === 1 && repeatY === 1 ? t.normal : t.normal.clone()
   if (map !== t.map) for (const x of [map, normal]) x.repeat.set(repeatX, repeatY)
-  return new THREE.MeshStandardMaterial({
+  const mat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     map,
     normalMap: normal,
@@ -54,6 +58,52 @@ function elementStone(id: ElementId, repeatX = 1, repeatY = 1): THREE.MeshStanda
     metalness: 0,
     vertexColors: true,
   })
+  return weatherStone(mat, id)
+}
+
+/**
+ * Look plan Step 71: weathering on the stone (`city-weather.ts`): grime at the footing, rain streaks, moss on
+ * Earth, soot high on Fire, algae and salt on Water, Air clean. Height is the part's own y (the city floor is 0).
+ */
+function weatherStone(mat: THREE.MeshStandardMaterial, id: ElementId): THREE.MeshStandardMaterial {
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vEbW;\nvarying float vEbH;\nvarying float vEbUp;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vEbH = position.y;
+        vEbW = (modelMatrix * vec4(position, 1.0)).xyz;
+        vEbUp = normalize(mat3(modelMatrix) * normal).y;`,
+      )
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vEbW;
+        varying float vEbH;
+        varying float vEbUp;
+        float ebH2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float ebN2(vec2 p) {
+          vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(ebH2(i), ebH2(i + vec2(1.0, 0.0)), f.x), mix(ebH2(i + vec2(0.0, 1.0)), ebH2(i + vec2(1.0, 1.0)), f.x), f.y);
+        }
+        ${weatherGlsl(id)}`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        {
+          float ebn = ebN2(vec2((vEbW.x + vEbW.z) * 1.3, vEbW.y * 0.12)) * 0.6 + ebN2(vEbW.xz * 0.35 + vEbW.y * 0.2) * 0.4;
+          vec3 ebw = ebWeather(vEbH, vEbUp, ebn);
+          diffuseColor.rgb = mix(diffuseColor.rgb, EB_MOSS, ebw.y);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.87, 0.83), ebw.z);
+          diffuseColor.rgb *= 1.0 - ebw.x;
+        }`,
+      )
+  }
+  mat.customProgramCacheKey = () => `eb-wall-weather-${id}`
+  return mat
 }
 
 function glowTexture(): THREE.CanvasTexture {
@@ -257,6 +307,18 @@ export function buildBases(scene: THREE.Scene): BaseDecor {
       colliders.push({ x: lay.x + c.x, z: lay.z + c.z, r: c.r })
     }
     for (const fl of extras.flames) flameSpots.push({ x: lay.x + fl.x, y: groundY + fl.y, z: lay.z + fl.z, s: fl.s, phase: fl.x * 0.7 + fl.z })
+    // Look plan Step 71.2: a lit brazier either side of the gate, out in front of the gatehouse towers
+    for (const side of [-1, 1]) {
+      const along = side * (CITY.gateHalf + GATE_FIRE.along)
+      const out = CITY.wallR + (CITY.wallThick + 2.6) / 2 + GATE_FIRE.out
+      const bx = Math.sin(lay.yaw) * out + Math.cos(lay.yaw) * along
+      const bz = Math.cos(lay.yaw) * out - Math.sin(lay.yaw) * along
+      stone.add(tint(place(box(1.0, 0.3, 1.0), bx, 0.15, bz, lay.yaw), look.cap))
+      stone.add(tint(place(new THREE.CylinderGeometry(0.24, 0.32, 1.3, 8), bx, 0.95, bz), look.color))
+      P.metal.add(tint(place(new THREE.CylinderGeometry(0.62, 0.34, 0.4, 10), bx, 1.78, bz), 0x3a2a22))
+      P.metal.add(tint(place(new THREE.CylinderGeometry(0.55, 0.55, 0.06, 10), bx, 1.96, bz), 0x200d06))
+      flameSpots.push({ x: lay.x + bx, y: groundY + 1.94, z: lay.z + bz, s: 1.25, phase: side * 2.1 + lay.yaw })
+    }
 
     const fwd = lay.yaw
 

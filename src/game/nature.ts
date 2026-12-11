@@ -697,7 +697,7 @@ class Cells {
 export const GRASS_FIELD = {
   farFrom: 70,
   farTo: 115,
-  near: { cell: 2, step: 4, r: { low: 3, medium: 5, high: 7 }, perCell: 3, max: 15 * 15 * 3, size: [0.8, 1.5], tall: [1.0, 1.7] },
+  near: { cell: 2, step: 4, r: { low: 3, medium: 5, high: 7 }, perCell: 3, max: 15 * 15 * 3, size: [0.5, 0.95], tall: [0.7, 1.2] },
 }
 
 /** How far each kind is drawn on a big map (m): grass only round you, trees to the haze (rocks and bushes nearer on a phone). */
