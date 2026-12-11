@@ -37,6 +37,7 @@ const builtMs = Math.round(performance.now() - t0)
 
 let tools: SiegeVisuals | null = null
 const lab = {
+  scene,
   /** the siege tools (10.9 looks) before the curtain wall, all at step `t` (0..1): ladders, the ram, a ramp, an ice bridge, an updraft */
   siege(t: number) {
     if (!tools) {

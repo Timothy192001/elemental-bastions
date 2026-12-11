@@ -18,6 +18,7 @@ import { CANVAS, CHAR, EMBER, EMBER_CORE, RAW, ROPE, STONE_BALL, WOOD, campFire,
 import type { FortFeature, Pt } from './fortress.ts'
 import { outsideValley, roadX, valleyWalls } from './outposts.ts'
 import { naturalHeight } from './terrain.ts'
+import { smokeMesh, type Plume } from './smoke-visuals.ts'
 
 const THATCH = [0x8b7650, 0x7d6a48, 0x96805a, 0x85704b]
 const EARTH_WALL = [0xa89478, 0x9e8a6e, 0xb09c80]
@@ -44,6 +45,14 @@ function baseOf(id: string): string | null {
 const chunkOf = (base: string) => `road-${base}`
 
 /** A frame at ground level under (x, z) facing (ox, oz), and how far to bury a footprint `w` x `d` on a slope. */
+/** smoke columns found while drawing (world coordinates), made into one mesh at the end of `buildOutposts` */
+let plumes: Plume[] = []
+const _sv = new THREE.Vector3()
+function plumeAt(m: THREE.Matrix4, x: number, y: number, z: number, p: Omit<Plume, 'x' | 'y' | 'z'>): void {
+  _sv.set(x, y, z).applyMatrix4(m)
+  plumes.push({ x: _sv.x, y: _sv.y, z: _sv.z, ...p })
+}
+
 function seat(x: number, z: number, w: number, d: number, ox: number, oz: number): { y: number; bury: number; m: THREE.Matrix4 } {
   const y = gy(x, z)
   let low = y
@@ -485,7 +494,11 @@ function farmhouse(s: Sink, ft: F<'building'>, face: { x: number; z: number }, s
   s.add('plain', new THREE.BoxGeometry(1.8, 1.9, 0.1).translate(-w * 0.18, 0.5 + 0.95, d / 2 + 0.02), 0x1e1915, false)
   s.add('plain', new THREE.BoxGeometry(0.95, 1.9, 0.08).translate(-w * 0.18 - 0.5, 0.5 + 0.95, d / 2 + 0.09), pick(WOOD, seed), false)
   const win = new THREE.BoxGeometry(1.1, 0.6, 0.08).translate(w * 0.24, 0.5 + wallH * 0.6, d / 2 + 0.03)
-  if (!burnt && hash(seed * 3.1) < 0.45) s.add('glow', win, EMBER, true, 0.55)
+  if (!burnt && hash(seed * 3.1) < 0.45) {
+    s.add('glow', win, EMBER, true, 0.55)
+    // a lit hearth: thin pale smoke from the smoke gable
+    plumeAt(st.m, 0, 0.5 + wallH + 0.1 + ft.h * 0.85 * 0.72 + 0.7, 0, { h: 12, r: 0.35, dark: 0.1, alpha: 0.32 })
+  }
   else s.add('plain', win, 0x1e1915, false)
   for (let q = 0; q < 4; q++) s.add('plain', new THREE.BoxGeometry(0.05, 0.6, 0.05).translate(w * 0.24 - 0.42 + q * 0.28, 0.5 + wallH * 0.6, d / 2 + 0.09), pick(TIMBER, seed + q), false)
   // the thatch: thick, its eaves low and deep; a smoke gable on top; a ridge of dark board
@@ -496,6 +509,8 @@ function farmhouse(s: Sink, ft: F<'building'>, face: { x: number; z: number }, s
   s.add('plain', gable(w * 0.42, 1.4, 0.7).translate(0, roofY + H * 0.72, 0), burnt ? pick(CHAR, seed + 2) : pick(THATCH, seed + 2))
   s.add('plain', new THREE.BoxGeometry(w * 0.44, 0.16, 0.24).translate(0, roofY + H * 0.72 + 0.72, 0), pick(TIMBER, seed + 4), false)
   if (burnt) {
+    // still smouldering: a dark column out of the fallen-in roof
+    plumeAt(st.m, w * 0.1, roofY + H * 0.3, 0, { h: 26 + hash(seed * 5.3) * 14, r: 1.1, dark: 0.85, alpha: 0.6 })
     // a fallen beam and charred timber by the door
     s.add('plain', rod(w * 0.1, 0.1, d / 2 + 1.2, w * 0.5, 0.6, d / 2 + 0.3, 0.13, 5), pick(CHAR, seed + 5), false)
     s.add('plain', rod(-w * 0.45, 0.05, d / 2 + 1.6, -w * 0.05, 0.12, d / 2 + 2.2, 0.11, 5), pick(CHAR, seed + 6), false)
@@ -629,6 +644,7 @@ function signalTower(s: Sink, ft: F<'tower'>, seed: number): void {
     s.add('plain', rod(ft.x + Math.sin(a) * 0.55, top + 0.3, ft.z + Math.cos(a) * 0.55, ft.x + Math.sin(a) * 0.85, top + 1.3, ft.z + Math.cos(a) * 0.85, 0.04, 4), LOOK.iron, false)
   }
   s.add('plain', cyl(0.88, 0.88, 0.08, 12, true).translate(ft.x, top + 1.3, ft.z), LOOK.iron, false)
+  plumes.push({ x: ft.x, y: top + 2.6, z: ft.z, h: 44, r: 1.2, dark: 1, alpha: 0.62 })
   s.add('glow', new THREE.ConeGeometry(0.85, 2.8, 8).translate(ft.x, top + 1.9, ft.z), EMBER, true, 1.4)
   s.add('glow', new THREE.ConeGeometry(0.5, 2.0, 7).translate(ft.x, top + 1.6, ft.z), LOOK.flame, true, 1.6)
   s.add('glow', new THREE.ConeGeometry(0.25, 1.1, 6).translate(ft.x, top + 1.25, ft.z), EMBER_CORE, false, 1.7)
@@ -979,6 +995,7 @@ function valley(k: WorksKit, fs: readonly FortFeature[], free: (x: number, z: nu
  * not stand (`plantBlocker`). Does nothing on a map without the road.
  */
 export function buildOutposts(fs: readonly FortFeature[], k: WorksKit, blocked?: (x: number, z: number, pad: number) => boolean): void {
+  plumes = []
   if (!fs.some((f) => f.k === 'road')) return
   let seed = 31
   const sink = (base: string) => k.ch(chunkOf(base))
@@ -1059,4 +1076,8 @@ export function buildOutposts(fs: readonly FortFeature[], k: WorksKit, blocked?:
     const base = featureBlocker(fs)
     valley(k, fs, (x, z, pad) => !base(x, z, pad), seed)
   }
+  // every smoke column on the road in one mesh, seen from anywhere
+  const smoke = smokeMesh(plumes)
+  if (smoke) k.always(smoke)
+  plumes = []
 }
