@@ -115,6 +115,14 @@ function flatNormal(): THREE.DataTexture {
  * pattern (base zones, paths, lava cracks); grass, dirt and rock detail is laid over it by world
  * position: rock on steep slopes and ridges, dirt in worn patches, grass elsewhere.
  */
+/** Look plan Step 65: shared ground-shader switches. `bomb` breaks up the tiling (a second, turned copy of the
+ *  grass and dirt blended in by a large noise; 0 on Low, the map's `look.bomb` on Medium / High: a uniform, never a
+ *  new program); `tri` turns on triplanar rock on steep ground. Set by `game.ts` with the quality tier. */
+export const GROUND_DETAIL = {
+  bomb: { value: 1 },
+  tri: { value: 1 },
+}
+
 export function detailGround(mat: THREE.MeshStandardMaterial): void {
   const size = coarse ? 256 : 512
   const grass = detailTexture(size, 11, (n, f) => [70 + 60 * n + 40 * f, 96 + 70 * n + 30 * f, 38 + 30 * n])
@@ -159,6 +167,8 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, u)
     shader.uniforms.uWet = WET
+    shader.uniforms.uBomb = GROUND_DETAIL.bomb
+    shader.uniforms.uTri = GROUND_DETAIL.tri
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWorldPos;\nvarying vec3 vWorldNormal;')
       .replace(
@@ -181,6 +191,8 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
         uniform float uBump;
         uniform float uWet;
         uniform float uDry;
+        uniform float uBomb;
+        uniform float uTri;
         float gPuddle;
         float gDirtW;
         float gRockW;
@@ -198,6 +210,13 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
           vec3 g = mix(texture2D(tGrass, w * 0.31).rgb, texture2D(tGrass, w * 0.053).rgb, 0.28);
           vec3 d = mix(texture2D(tDirt, w * 0.27).rgb, texture2D(tDirt, w * 0.047).rgb, 0.28);
           vec3 r = mix(texture2D(tRock, w * 0.17).rgb, texture2D(tRock, w * 0.035).rgb, 0.4);
+          // Step 65.1: a second copy turned 45 degrees and shifted, blended in by a large noise: no tile repeats
+          if (uBomb > 0.0) {
+            float bm = smoothstep(0.36, 0.64, texture2D(tPatch, w * 0.061 + 0.33).r) * uBomb;
+            vec2 rw = mat2(0.7071, -0.7071, 0.7071, 0.7071) * w;
+            g = mix(g, mix(texture2D(tGrass, rw * 0.29 + 0.41).rgb, g, 0.3), bm);
+            d = mix(d, mix(texture2D(tDirt, rw * 0.25 + 0.17).rgb, d, 0.3), bm);
+          }
           if (gNear > 0.0) {
             g = mix(g, g * (texture2D(tGrass, w * 0.93 + 0.37).rgb * 1.6 + 0.2), 0.45 * gNear);
             d = mix(d, d * (texture2D(tDirt, w * 0.87 + 0.21).rgb * 1.6 + 0.2), 0.45 * gNear);
@@ -214,6 +233,14 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
           // rain (MASTER_PLAN 3.7): the dips turn to mud, standing puddles in the flattest low spots
           gWetW = max(gWetW, uWet * clamp(low * 1.4 + smoothstep(0.62, 0.8, patch2) * 0.8, 0.0, 1.0) * (1.0 - smoothstep(0.03, 0.09, slope)));
           gPuddle = uWet * smoothstep(0.72, 0.86, patch2 + low * 0.45) * (1.0 - smoothstep(0.012, 0.045, slope));
+          // Step 65.2: rock on steep ground projected from the side it faces, so cliffs do not stretch
+          if (uTri > 0.0 && gRockW > 0.01) {
+            vec3 an = pow(abs(normalize(vWorldNormal)), vec3(4.0));
+            an /= (an.x + an.y + an.z);
+            vec3 rx = mix(texture2D(tRock, vWorldPos.zy * 0.17).rgb, texture2D(tRock, vWorldPos.zy * 0.035).rgb, 0.4);
+            vec3 rz = mix(texture2D(tRock, vWorldPos.xy * 0.17).rgb, texture2D(tRock, vWorldPos.xy * 0.035).rgb, 0.4);
+            r = r * an.y + rx * an.x + rz * an.z;
+          }
           if (uDry > 0.0) {
             // sun-bleached grass, the soil pale and dusty, mud only in the deepest dips
             float gl = dot(g, vec3(0.3, 0.59, 0.11));

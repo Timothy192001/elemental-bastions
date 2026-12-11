@@ -1,3 +1,4 @@
+import { lookFor } from './map-look.ts'
 import * as THREE from 'three'
 import { seeThroughWorld } from './see-through.ts'
 import {
@@ -212,8 +213,8 @@ function flags(x: number, z: number, size: number, rot: number): void {
 }
 
 function paintEarth(x: number, z: number, nl: number, nm: number): void {
-  const g = ELEMENTS.earth.ground
-  const a = ELEMENTS.earth.groundAlt
+  const g = lookFor(currentMap().id).land.earth.ground
+  const a = lookFor(currentMap().id).land.earth.groundAlt
   const body = nl * 0.4
   pr = g[0] + (a[0] - g[0]) * body
   pg = g[1] + (a[1] - g[1]) * body
@@ -249,8 +250,8 @@ function paintEarth(x: number, z: number, nl: number, nm: number): void {
 }
 
 function paintFire(x: number, z: number, nl: number, nm: number): void {
-  const g = ELEMENTS.fire.ground
-  const a = ELEMENTS.fire.groundAlt
+  const g = lookFor(currentMap().id).land.fire.ground
+  const a = lookFor(currentMap().id).land.fire.groundAlt
   voronoi(x * 0.3 + 7.7, z * 0.3 - 3.3)
   const edge = vF2 - vF1
   const ox = clamp01(nl * 1.3 - 0.15)
@@ -283,8 +284,8 @@ function paintFire(x: number, z: number, nl: number, nm: number): void {
 }
 
 function paintAir(x: number, z: number, nl: number, nm: number): void {
-  const g = ELEMENTS.air.ground
-  const a = ELEMENTS.air.groundAlt
+  const g = lookFor(currentMap().id).land.air.ground
+  const a = lookFor(currentMap().id).land.air.groundAlt
   pr = g[0] + (a[0] - g[0]) * nl * 0.55
   pg = g[1] + (a[1] - g[1]) * nl * 0.55
   pb = g[2] + (a[2] - g[2]) * nl * 0.55
@@ -320,8 +321,8 @@ function paintAir(x: number, z: number, nl: number, nm: number): void {
 }
 
 function paintWater(x: number, z: number, nl: number, nm: number): void {
-  const g = ELEMENTS.water.ground
-  const a = ELEMENTS.water.groundAlt
+  const g = lookFor(currentMap().id).land.water.ground
+  const a = lookFor(currentMap().id).land.water.groundAlt
   const R = LAGOON.r
   const dx = x - LAGOON.x
   const dz = z - LAGOON.z

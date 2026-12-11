@@ -1,3 +1,5 @@
+import { lookFor } from './map-look.ts'
+import { GROUND_DETAIL } from './nature.ts'
 import * as THREE from 'three'
 import { ART_CLIP, BEND_CLIP, SIG_CLIP, kitClip } from './move-anim.ts'
 import { AudioBus, type SoundSpot } from './audio.ts'
@@ -1298,6 +1300,7 @@ export class Game {
         this.earth?.setTier(tier)
         this.air?.setTier(tier)
         this.marks?.setTier(tier)
+        GROUND_DETAIL.bomb.value = tier === 'low' ? 0 : lookFor(currentMap().id).bomb
         COAT.strength.value = COAT.tier[tier]
       },
     })
@@ -1314,6 +1317,8 @@ export class Game {
     this.earth.setTier(this.perf.tier)
     this.air.setTier(this.perf.tier)
     this.marks.setTier(this.perf.tier)
+    GROUND_DETAIL.bomb.value = this.perf.tier === 'low' ? 0 : lookFor(currentMap().id).bomb
+    GROUND_DETAIL.tri.value = lookFor(currentMap().id).triplanar ? 1 : 0
     // look plan Step 63: marks never reach under a wall (distance to the nearest collider's edge)
     GroundDecals.clearAt = (x, z) => {
       let d = Infinity
