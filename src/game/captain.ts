@@ -21,6 +21,7 @@ import { MOVE, type FlightKind } from './move.ts'
 import { STORM, WIND, gustAt } from './wind.ts'
 import { DITHER_GLSL, pickLod, simplifyTo, wantsCrowd, type ClusterInput } from './lod.ts'
 import { dashLean } from './punch-fx.ts'
+import { LANDING, type LandKind, heavyPose } from './landing.ts'
 import { FLIGHT_FEEL, bankFor, glideBob, launchSpin, launchWeight, pitchFor, tumbleAngle } from './flight-feel.ts'
 import { EXPRESSIONS, pickExpression, type ExprShape, type FaceExpr } from './face-expr.ts'
 import { makeIdle, stepIdle, glanceLead } from './idle.ts'
@@ -185,6 +186,8 @@ export interface CaptainState {
   // MASTER_PLAN 2.4: in a ground jump's crouch, and how hard the last landing was (0..1).
   crouching: boolean
   landImpact: number
+  /** Step 48: the landing's kind (landing.ts): a run-out keeps running with a dip, heavy is the three-point landing */
+  landKind: LandKind
   dodged: boolean
   // Where the player looks relative to the body (radians, + = to the figure's left), and terrain
   // height under a world point for planting the feet (both optional: bots skip them).
@@ -256,6 +259,7 @@ export function makeCaptainState(): CaptainState {
     heavyLanding: false,
     crouching: false,
     landImpact: 0,
+    landKind: 'soft',
     dodged: false,
     charging: false,
     cast: '',
@@ -398,6 +402,7 @@ export class CaptainAnimator {
   private flyTilt = 0 // current forward pitch from flying (radians)
   private slideW = 0 // Step 44: how far into the slide pose (0..1)
   private bank = 0 // Step 47: current roll into a turn in flight
+  private heavyT = -1 // Step 48: seconds into the three-point landing (-1 none)
   private flyClock = 0
   private flyKind: FlightKind = 'jet'
   private air = new THREE.Vector3() // airflow past the body in the world (m/s), for the hanging parts
@@ -673,7 +678,11 @@ export class CaptainAnimator {
     } else if (s.landed && s.comboStep < 0) {
       // A hard landing (a double jump's fall or more) drops into the clip's deep crouch; a soft one is
       // a knee bend (the hips dip on a spring, the legs bend over the planted feet).
-      if (s.landImpact >= HARD_LANDING) {
+      if (s.landKind === 'runout') {
+        // Step 48: keep running, a dip in the stride
+        this.dipV += 0.6 + (LANDING.runDip / 0.12) * 1.2 * s.landImpact
+      } else if (s.landKind === 'heavy' || s.landImpact >= HARD_LANDING) {
+        if (s.landKind === 'heavy') this.heavyT = 0
         this.landT = 0.35
         this.start('land', this.action('land', 'Jump_Land', 0, 0.6), this.landT, 1.6)
       } else {
@@ -1121,13 +1130,20 @@ export class CaptainAnimator {
     const tumble = s.alive ? tumbleAngle(s.tumble) : 0
     this.flyClock += dt
     const bob = this.flyKind === 'glide' ? glideBob(this.flyClock) * this.flyW : 0
-    const lift = bob - lp.drop * launch
+    // Step 48: the three-point landing crouches low and leans over the planted hand
+    let heavy = 0
+    if (this.heavyT >= 0) {
+      this.heavyT += dt
+      heavy = s.alive ? heavyPose(this.heavyT) : 0
+      if (this.heavyT >= LANDING.pose.time) this.heavyT = -1
+    }
+    const lift = bob - lp.drop * launch - LANDING.pose.drop * heavy
     if (spin) {
       _q.setFromAxisAngle(_a.set(0, 1, 0), spin)
       _e2q.multiply(_q)
       turn = true
     }
-    const pitch = this.flyTilt + lp.pitch * launch + tumble
+    const pitch = this.flyTilt + lp.pitch * launch + tumble + LANDING.pose.lean * heavy
     if (Math.abs(pitch) > 0.002) {
       _q.setFromAxisAngle(_a.set(1, 0, 0), pitch)
       _e2q.multiply(_q)

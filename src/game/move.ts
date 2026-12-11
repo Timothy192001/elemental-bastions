@@ -1,3 +1,5 @@
+import { type LandKind, landKind } from './landing.ts'
+
 // Character movement rules: jump, double jump, dodge roll, air dash and the bending dash.
 //
 // Pure, like sim.ts and posts.ts: no DOM, no three.js, no randomness, so it runs in plain node.
@@ -150,6 +152,8 @@ export interface MoveState {
   // Seconds of landing recovery left, and how heavy that landing was (0 light .. 1 heavy).
   landT: number
   landImpact: number
+  landKind: LandKind // Step 48: the last landing's kind (landing.ts)
+  landFall: number // Step 48: the last landing's fall speed (m/s)
   // Seconds into the jump's crouch (-1 = not crouching).
   crouchT: number
   // Seconds into the current dodge, or -1 when not dodging.
@@ -240,6 +244,8 @@ export function makeMoveState(): MoveState {
     bufferT: 0,
     landT: 0,
     landImpact: 0,
+    landKind: 'soft',
+    landFall: 0,
     crouchT: -1,
     dodgeT: -1,
     dodgeAir: false,
@@ -699,6 +705,10 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
         // A jump pressed just before touchdown: the landing's bend becomes the jump's crouch.
         startCrouch(s)
       }
+      // Step 48: a run-out landing keeps the run going (a dip, no slow-down)
+      s.landFall = fall
+      s.landKind = landKind(impact, fall, hs, s.landRolled, false)
+      if (s.landKind === 'runout') s.landT = 0
     }
   }
 }

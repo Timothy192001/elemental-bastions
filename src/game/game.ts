@@ -117,6 +117,7 @@ import { SquadBanners } from './squad-banner-visuals.ts'
 import { MOVE_FEEL, slopeSpeedK } from './move-feel.ts'
 import { IMPACT, impactLevel, shakeFor, slamStun, stripInto, wallImpact } from './impact.ts'
 import { FLIGHT_FEEL, trailLevel } from './flight-feel.ts'
+import { type LandKind, groundReaction } from './landing.ts'
 import { VAULT, findVault, vaultHeight, type LowObstacle } from './traverse.ts'
 import { RUINS } from './ruins.ts'
 import { LOCK, STEP_IN, STRAFE, newStance, stepInDistance, stepInTime, orbitWant, pickTarget, shouldDrop, stepStance, strafeLegs, switchTarget, type LockFoe, type StanceMode } from './lockon.ts'
@@ -3597,10 +3598,12 @@ export class Game {
     this.classDodge(f)
     if (this.pounding && (mv.landed || mv.grounded)) {
       this.pounding = false
+      mv.landKind = 'heavy' // Step 48: the three-point landing
       this.kit.pound(f, f.bendEl, f.x, f.z)
       this.feel.addTrauma(0.5)
       this.audio.duck(0.9)
     }
+    if (mv.landed && f.slam) mv.landKind = 'heavy'
     if (mv.landed && f.slam) {
       // Air slam lands: the hit comes down with you.
       this.areaBend(f, f.x, f.z, f.slam)
@@ -3654,9 +3657,17 @@ export class Game {
       // MASTER_PLAN 2.4: water splashes on any landing in the lagoon; on land a hard landing (or a
       // landing roll) kicks up dust; the grass around the feet is pressed flat and springs back.
       const water = inMoat(f.x, f.z, 1.5)
-      if (water && mv.landImpact > 0.15) this.fx.land(f.x, f.z, mv.landImpact, true)
-      else if (!water && (mv.landImpact >= 0.9 || mv.landRolled)) this.fx.land(f.x, f.z, mv.landImpact, false)
-      if (!water) this.world.pressGrass(f.x, f.z, 0.35 + 0.65 * mv.landImpact)
+      // Step 48: the ground reacts by landing kind, scaled by fall speed: a dust ring, pressed grass, Earth cracks
+      const kind = mv.landKind
+      const re = groundReaction(kind, mv.landImpact)
+      if (water && mv.landImpact > 0.15) this.fx.land(f.x, f.z, kind === 'heavy' ? 1 : mv.landImpact, true)
+      else if (!water && (mv.landImpact >= 0.9 || mv.landRolled || kind === 'heavy')) this.fx.land(f.x, f.z, kind === 'heavy' ? 1 : mv.landImpact, false)
+      if (!water) {
+        this.world.pressGrass(f.x, f.z, re.grass)
+        if (re.dust > 0) this.earth.dustBurst(f.x, f.z, re.dust, re.ring, kind === 'heavy' ? 1.3 : 1)
+        if (re.crack > 0 && f.bendEl === 'earth') this.earth.crack(f.x, f.z, re.crack, f.yaw)
+      }
+      this.landings[kind]++
     }
   }
 
@@ -5181,6 +5192,7 @@ export class Game {
   private vaults = 0
   private wallHits = 0
   private streakAcc = 0
+  private landings: Record<LandKind, number> = { soft: 0, hard: 0, roll: 0, runout: 0, heavy: 0 }
 
   /** Step 45: a fighter knocked back into a wall, rock or tree hits it: the knockback stops there, a short
    *  slam (stun and a flinch from behind), dust and grit, a crack at the foot of stone, a thud, a shake near. */
@@ -5921,6 +5933,7 @@ export class Game {
     s.heavyLanding = mv.landImpact >= 1
     s.crouching = mv.crouchT >= 0
     s.landImpact = mv.landImpact
+    s.landKind = mv.landKind
     s.dodged = mv.dodged
     // the flamethrower holds the low power stance while it burns (MASTER_PLAN 7.1)
     s.charging = f.strike.charging || (hero && (this.flameOn || (this.shotHold !== null && this.shotHold.t > KIT.charge.tap)))
@@ -10514,7 +10527,7 @@ export class Game {
           let low = 0
           for (const site of RUINS) low += site.low.length
           const p = self.player()
-          return { vaults: self.vaults, vaulting: !!self.vault, low, y: +(p?.mv.y ?? 0).toFixed(2), slides: self.slides, wallHits: self.wallHits, sliding: !!p && isSliding(p.mv), slideV: +(p?.mv.slideV ?? 0).toFixed(2) }
+          return { vaults: self.vaults, vaulting: !!self.vault, low, y: +(p?.mv.y ?? 0).toFixed(2), slides: self.slides, wallHits: self.wallHits, landings: { ...self.landings }, sliding: !!p && isSliding(p.mv), slideV: +(p?.mv.slideV ?? 0).toFixed(2) }
         },
         /** Step 42 pictures: the ruins' low obstacle nearest (x, z) as { x, z, r, h }. */
         nearestLow(x: number, z: number) {
