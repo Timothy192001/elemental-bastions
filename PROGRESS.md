@@ -9,7 +9,7 @@ Plan: ELEMENTAL_BASTIONS_MASTER_PLAN.md   Branch: look-and-move
 | 4 | The busy-fight benchmark | DONE | (this commit) | busy.cjs reseeds and holds the frame loop so runs match (medium 4%, high 5%; low 20%, so 3 runs there); 9 settings in docs/look/BUSY.md, no console errors; heaviest: Hollow Citadel high 1517 calls, 23.8 ms |
 | 5 | Look bible | DONE | | docs/look/LOOK.md: target look, element colour language, each map's feel; linked from CLAUDE.md |
 | 6 | Quality tier audit | DONE | (this commit) | docs/look/TIERS.md from lookInfo() (desktop and phone); Auto: steady 0 changes, bounce test 3 (cap) / phone 1, real frames settle at Medium; no errors. merged to main |
-| 7 | Sun, sky and shadow tuning | TODO | | |
+| 7 | Sun, sky and shadow tuning | DONE | (this commit) | 7.1 sun already rakes low (gold 17°, dawn 9°, dusk 5°). 7.2 shadow box 64 m (56 m phone) centred 12 m ahead of the view, snapped to texels (`sun-shadow.ts`): crisper near the captain, no shimmer in the running strip. 7.3 Low: blob shadows under every fighter, crowd and horde (`blob-shadows.ts`, one draw). Pictures docs/look/step7. Busy: within noise of the old build back to back (High 19.7 vs 21.1 ms, Medium 15.3 vs 12.3/14.1); a few more shadow calls on Medium/High as the box now sits over the fight. |
 | 8 | Sky light and ground bounce | TODO | | |
 | 9 | Reflections for armour and water | TODO | | |
 | 10 | Tone mapping and exposure | TODO | | |
@@ -103,7 +103,7 @@ Plan: ELEMENTAL_BASTIONS_MASTER_PLAN.md   Branch: look-and-move
 | 98 | Performance pass | TODO | | |
 | 99 | Tests, docs and How to play | TODO | | |
 | 100 | Release candidate | TODO | | |
-Done: 6/100
+Done: 7/100
 
 ## Other chats (from HANDOFF.md, 11 Dec 2026)
 - Fortress Siege chat A (rules) and chat B (looks) worked on branches `claude/siege-*` / `claude/siegeb-*`. Their files: `fortress*.ts`, `outworks-visuals.ts`, `outposts*.ts`, `assault*.ts`, `horde*.ts`, `siege-*.ts`, `smoke-visuals.ts`, `warband.ts`, `army-builder.ts`, `move-anim.ts`. Their latest work is merged on `main`; stay out of these files unless a step needs a shared change, and say so in the commit.
