@@ -9089,7 +9089,9 @@ export class Game {
     // its centre snapped to whole shadow-map texels so the edges do not crawl while running (sun-shadow.ts)
     const span = wide ? SUN_SHADOW.wide : this.coarse() ? SUN_SHADOW.spanPhone : SUN_SHADOW.span
     const focus = wide ? null : this.player()
-    const c = focus ? shadowCentre(focus.x, focus.z, this.camYaw) : { x: 0, z: 0 }
+    // a pinned test camera (pictures) gets its shadows round what it looks at, as play gets them round the view
+    const pin = wide ? null : this.camPin
+    const c = pin ? { x: pin.to.x, z: pin.to.z } : focus ? shadowCentre(focus.x, focus.z, this.camYaw) : { x: 0, z: 0 }
     const at = snapToTexel({ x: c.x, y: heightAt(c.x, c.z), z: c.z }, this.sunDir, span, this.sun.shadow.mapSize.x)
     // the sun sits far along its direction so long, low-sun shadows still fit the shadow box
     this.sun.position.set(at.x + this.sunDir.x * 120, at.y + this.sunDir.y * 120, at.z + this.sunDir.z * 120)
