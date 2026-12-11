@@ -138,7 +138,8 @@ export function endScreen(r: MatchRecord, winLine: string): EndScreen {
         ? `The last of their soldiers fled the hill. ${whole(r.fallenTheirs ?? 0)} of theirs and ${whole(r.fallenOurs ?? 0)} of yours lie on the field.`
         : `Your side has no one left to send. ${whole(r.fallenOurs ?? 0)} of yours lie on Mars Hill.`,
       rows: [
-        ...common,
+        // six boxes, as in Fortress Siege: with Damage dealt too the Class box read "Samu…" at 1280 px
+        ...common.filter((c) => c.label !== 'Damage dealt'),
         { label: 'Their fallen', value: whole(r.fallenTheirs ?? 0) },
         { label: 'Our fallen', value: whole(r.fallenOurs ?? 0) },
         ...tail,
