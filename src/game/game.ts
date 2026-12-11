@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { BEND_CLIP, kitClip } from './move-anim.ts'
 import { AudioBus, type SoundSpot } from './audio.ts'
 import {
   BRAIN,
@@ -531,13 +532,8 @@ function turnToward(cur: number, target: number, dt: number, k: number, maxRate:
   return cur + Math.max(-lim, Math.min(lim, step))
 }
 
-// Bending is karate: which kata (tools/rigging/kata.py) throws each element's bend.
-const KATA: Record<ElementId, Record<BendDir, string>> = {
-  fire: { neutral: 'Kata_Punch', forward: 'Kata_FrontKick', back: 'Kata_SpinKick', air: 'Kata_FlyKick' },
-  water: { neutral: 'Kata_Palm', forward: 'Kata_Punch', back: 'Kata_SpinKick', air: 'Kata_FlyKick' },
-  earth: { neutral: 'Kata_StompPunch', forward: 'Kata_FrontKick', back: 'Kata_Palm', air: 'Kata_FlyKick' },
-  air: { neutral: 'Kata_Palm', forward: 'Kata_FrontKick', back: 'Kata_SpinKick', air: 'Kata_FlyKick' },
-}
+// Bending is karate: which kata (tools/rigging/kata.py) throws each element's bend (move-anim.ts).
+const KATA = BEND_CLIP
 
 // Bend-flight look: per-frame trail particles per emitter, and the earth launch pillar's life.
 const TRAIL_RATE = 38
@@ -560,12 +556,6 @@ const SLASH_LOOK: Record<ComboHit['kind'], { tilt: number; roll: number; flip: n
   sweep: { tilt: 1.45, roll: 0, flip: 1, y: 0.45 },
 }
 
-/** The karate clip a skill move (8.9) plays, or null to keep running / standing (Jet Dash, Scooter). */
-function kitClip(move: 'wall' | 'control' | 'utility', el: ElementId): string | null {
-  if (move === 'wall') return TECH.clip.geyser
-  if (move === 'control') return el === 'fire' ? TECH.clip.cannon : el === 'water' ? TECH.clip.daggers : el === 'earth' ? TECH.clip.quake : TECH.clip.geyser
-  return el === 'earth' || el === 'water' ? TECH.clip.geyser : null
-}
 
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id)
