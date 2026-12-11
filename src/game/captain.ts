@@ -3034,6 +3034,39 @@ const AIR_SHEEN = VIEW_NV + ' totalEmissiveRadiance += vec3(0.75, 0.86, 1.0) * p
 // orange (red high, green about half of red) glows; red lacquer and yellow gold do not
 const EMBER = 'float ebR = max(diffuseColor.r, 0.001); float ebG = diffuseColor.g / ebR; totalEmissiveRadiance += vec3(1.0, 0.36, 0.06) * smoothstep(0.12, 0.3, diffuseColor.r) * smoothstep(0.2, 0.32, ebG) * (1.0 - smoothstep(0.5, 0.62, ebG)) * 0.45;'
 
+/** Look plan Step 19: skin. Light bleeds a little past the shadow edge with a red tint (wrap lighting from the
+ *  sun, directional light 0), and a faint warm rim at grazing angles (ears, nose, cheeks). No texture, no
+ *  draw call; the crowd and the Harmonist chain onto this patch as they do for the others. */
+export const SKIN = { wrap: 0.45, scatter: [1.0, 0.42, 0.3] as [number, number, number], scatterK: 0.55, rim: [1.0, 0.62, 0.48] as [number, number, number], rimK: 0.07, rimPow: 3 }
+
+function patchSkin(mat: THREE.MeshStandardMaterial): void {
+  if (mat.userData.patch) return
+  mat.userData.patch = 'eb-skin'
+  const f = (v: number) => v.toFixed(4)
+  const sc = SKIN.scatter.map(f).join(', ')
+  const rim = SKIN.rim.map(f).join(', ')
+  mat.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        { float ebNv = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+          totalEmissiveRadiance += diffuseColor.rgb * vec3(${rim}) * pow(1.0 - ebNv, ${f(SKIN.rimPow)}) * ${f(SKIN.rimK)}; }`,
+      )
+      .replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+        #if NUM_DIR_LIGHTS > 0
+        { float ebNL = dot(normal, directionalLights[0].direction);
+          float ebWrap = max(0.0, (ebNL + ${f(SKIN.wrap)}) / ${f(1 + SKIN.wrap)}) - max(0.0, ebNL);
+          reflectedLight.directDiffuse += directionalLights[0].color * ebWrap * diffuseColor.rgb * vec3(${sc}) * ${f(SKIN.scatterK)} * RECIPROCAL_PI; }
+        #endif`,
+      )
+  }
+  mat.customProgramCacheKey = () => 'eb-skin'
+  mat.needsUpdate = true
+}
+
 /** Lacquer colour shifts toward each element's palette in MASTER_PLAN (multiplies the texture). */
 const LACQUER_TINT: Partial<Record<ElementId, [number, number, number]>> = {
   earth: [0.36, 0.3, 0.15], // bright green to moss / jade (linear: about 0.7 / 0.6 / 0.5 on screen)
@@ -3059,6 +3092,7 @@ function finishElement(root: THREE.Object3D, id: ElementId): void {
       if (id === 'air') patchShader(mat, 'eb-trim-silver', SILVER, '')
       if (id === 'water') patchShader(mat, 'eb-trim-pearl', SILVER + ' ' + PEARL, '')
     }
+    if (/face_skin|hand_skin/.test(name)) patchSkin(mat)
     if (/emblem/.test(name) && id === 'earth') mat.color.multiply(new THREE.Color(0.55, 1.0, 0.7)) // jade
     if (/emblem/.test(name) && id === 'water') patchShader(mat, 'eb-emblem-pearl', SILVER + ' ' + PEARL, '')
     if (/(torso|limb)_lacquer/.test(name)) {
