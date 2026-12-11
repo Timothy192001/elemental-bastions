@@ -115,6 +115,7 @@ import { GroundMarks } from './ground-marks.ts'
 import { BlobShadows } from './blob-shadows.ts'
 import { SquadBanners } from './squad-banner-visuals.ts'
 import { MOVE_FEEL, slopeSpeedK } from './move-feel.ts'
+import { IMPACT, impactLevel, shakeFor, slamStun, stripInto, wallImpact } from './impact.ts'
 import { VAULT, findVault, vaultHeight, type LowObstacle } from './traverse.ts'
 import { RUINS } from './ruins.ts'
 import { LOCK, STEP_IN, STRAFE, newStance, stepInDistance, stepInTime, orbitWant, pickTarget, shouldDrop, stepStance, strafeLegs, switchTarget, type LockFoe, type StanceMode } from './lockon.ts'
@@ -293,6 +294,8 @@ interface Fighter {
   stepVx: number
   stepVz: number
   stepT: number
+  /** Step 45: seconds before this fighter can hit a wall again */
+  wallCd: number
   /** look plan Step 29: a crowd soldier's stride phase in cycles of its moving clip (random start, so lines do not step together) */
   gait: number
   // seconds left of an air hit's gust whipping hair and cloth, and its push (m/s, world) (MASTER_PLAN 6.4)
@@ -2290,6 +2293,7 @@ export class Game {
       stepVx: 0,
       stepVz: 0,
       stepT: 0,
+      wallCd: 0,
       gait: Math.random(),
       gustT: 0,
       gustX: 0,
@@ -3268,6 +3272,7 @@ export class Game {
       f.hurt = Math.max(0, f.hurt - dt)
       f.commandT = Math.max(0, f.commandT - dt)
       f.stunT = Math.max(0, f.stunT - dt)
+      f.wallCd = Math.max(0, f.wallCd - dt)
       f.bendCd = Math.max(0, f.bendCd - dt)
       f.techCd = Math.max(0, f.techCd - dt)
       f.kitCd = Math.max(0, f.kitCd - dt)
@@ -3368,6 +3373,7 @@ export class Game {
         if (!this.stepVault(f, dt)) {
           this.stepPlayerMove(f, dt)
           const [sx, sz] = this.stepInVel(f, dt)
+          this.wallHit(f, this.nearCircles(f.x, f.z))
           const slid = slideVelocity(f.x, f.z, f.mv.vx + f.kx + sx, f.mv.vz + f.kz + sz, f.radius, this.nearCircles(f.x, f.z))
           f.x += slid.vx * dt
           f.z += slid.vz * dt
@@ -3461,6 +3467,7 @@ export class Game {
           vz += vel.vx * side * 0.85
         }
         const [sx, sz] = this.stepInVel(f, dt)
+        this.wallHit(f, nearWalls)
         const slid = slideVelocity(f.x, f.z, vx + f.kx + sx, vz + f.kz + sz, f.radius, nearWalls)
         f.x += slid.vx * dt
         f.z += slid.vz * dt
@@ -5157,6 +5164,42 @@ export class Game {
   // ---------------- Step 42: vaulting low obstacles ----------------
   private vault: { t: number; dur: number; fromX: number; fromZ: number; toX: number; toZ: number; top: number; lift: number } | null = null
   private vaults = 0
+  private wallHits = 0
+
+  /** Step 45: a fighter knocked back into a wall, rock or tree hits it: the knockback stops there, a short
+   *  slam (stun and a flinch from behind), dust and grit, a crack at the foot of stone, a thud, a shake near. */
+  private wallHit(f: Fighter, circles: readonly Circle[]): void {
+    if (f.wallCd > 0 || !f.alive || Math.hypot(f.kx, f.kz) < IMPACT.minSpeed) return
+    const k = slideVelocity(f.x, f.z, f.kx, f.kz, f.radius, circles)
+    const hit = wallImpact(f.kx, f.kz, k.vx, k.vz)
+    if (!hit) return
+    ;[f.kx, f.kz] = stripInto(f.kx, f.kz, hit.nx, hit.nz)
+    f.wallCd = IMPACT.cool
+    const lv = impactLevel(hit.speed)
+    f.stunT = Math.max(f.stunT, slamStun(lv))
+    f.hitSideV = 'back'
+    f.hitsN++
+    f.hitT = 0
+    this.wallHits++
+    const wx = f.x - hit.nx * (f.radius + 0.15)
+    const wz = f.z - hit.nz * (f.radius + 0.15)
+    let stone = false
+    let best = Infinity
+    for (const c of circles) {
+      const d = Math.hypot(c.x - wx, c.z - wz) - c.r
+      if (d < best) {
+        best = d
+        stone = c.r >= IMPACT.stoneFrom
+      }
+    }
+    if (stone) this.earth.crack(wx, wz, IMPACT.crack * (0.5 + 0.5 * lv), Math.atan2(hit.nx, hit.nz))
+    this.earth.dustBurst(wx, wz, Math.round(IMPACT.dust * (0.4 + 0.6 * lv)), 1.2, 1)
+    this.earth.grit(wx, 1 + heightAt(wx, wz), wz, Math.round(IMPACT.grit * (0.5 + 0.5 * lv)), 3)
+    this.audio.hit(f.role === 'player' ? undefined : this.soundAt(f))
+    const p = this.player()
+    const shake = p ? shakeFor(lv, Math.hypot(p.x - f.x, p.z - f.z)) : 0
+    if (shake > 0) this.feel.addTrauma(shake)
+  }
   private slideFxT = 0
   private slides = 0
 
@@ -10408,7 +10451,7 @@ export class Game {
           let low = 0
           for (const site of RUINS) low += site.low.length
           const p = self.player()
-          return { vaults: self.vaults, vaulting: !!self.vault, low, y: +(p?.mv.y ?? 0).toFixed(2), slides: self.slides, sliding: !!p && isSliding(p.mv), slideV: +(p?.mv.slideV ?? 0).toFixed(2) }
+          return { vaults: self.vaults, vaulting: !!self.vault, low, y: +(p?.mv.y ?? 0).toFixed(2), slides: self.slides, wallHits: self.wallHits, sliding: !!p && isSliding(p.mv), slideV: +(p?.mv.slideV ?? 0).toFixed(2) }
         },
         /** Step 42 pictures: the ruins' low obstacle nearest (x, z) as { x, z, r, h }. */
         nearestLow(x: number, z: number) {
