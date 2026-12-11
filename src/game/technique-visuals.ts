@@ -93,6 +93,61 @@ function coreMaterial(): THREE.ShaderMaterial {
   })
 }
 
+// The fire shot in flight (element look pass, 11 Dec): a boiling ball whose surface rolls with 3D noise,
+// white-hot where you look straight in, through yellow and orange to smoky red at the ragged rim.
+// Every fireball shares one clock (`fireballClock`, set from the game each frame).
+const FIREBALL_TIME = { value: 0 }
+export function fireballClock(t: number): void {
+  FIREBALL_TIME.value = t
+}
+export function fireballMaterial(level: number, shell: boolean): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { uTime: FIREBALL_TIME },
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      varying float vFace;
+      varying vec3 vP;
+      float h3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+      float n3(vec3 p) {
+        vec3 i = floor(p); vec3 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(mix(h3(i), h3(i + vec3(1, 0, 0)), f.x), mix(h3(i + vec3(0, 1, 0)), h3(i + vec3(1, 1, 0)), f.x), f.y),
+                   mix(mix(h3(i + vec3(0, 0, 1)), h3(i + vec3(1, 0, 1)), f.x), mix(h3(i + vec3(0, 1, 1)), h3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+      }
+      void main() {
+        vec3 dir = normalize(position);
+        vP = dir * 3.0 + vec3(0.0, -uTime * 2.2, uTime * 0.7);
+        float bulge = n3(vP) * 0.35 + n3(vP * 2.1) * 0.15;
+        vec3 p = position * (${shell ? '0.85' : '0.9'} + bulge);
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        vFace = abs(dot(normalize(normalMatrix * normal), normalize(-mv.xyz)));
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      varying float vFace;
+      varying vec3 vP;
+      float h3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+      float n3(vec3 p) {
+        vec3 i = floor(p); vec3 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(mix(h3(i), h3(i + vec3(1, 0, 0)), f.x), mix(h3(i + vec3(0, 1, 0)), h3(i + vec3(1, 1, 0)), f.x), f.y),
+                   mix(mix(h3(i + vec3(0, 0, 1)), h3(i + vec3(1, 0, 1)), f.x), mix(h3(i + vec3(0, 1, 1)), h3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+      }
+      void main() {
+        float n = n3(vP * 1.7) * 0.6 + n3(vP * 4.3) * 0.3 + n3(vP * 9.1) * 0.1;
+        float heat = clamp(pow(vFace, ${shell ? '0.8' : '1.3'}) * (0.55 + 0.75 * n), 0.0, 1.0);
+        vec3 c = mix(vec3(0.35, 0.05, 0.01), vec3(1.0, 0.38, 0.05), smoothstep(0.12, 0.45, heat));
+        c = mix(c, vec3(1.0, 0.78, 0.32), smoothstep(0.45, 0.75, heat));
+        c = mix(c, vec3(1.0, 0.97, 0.86), smoothstep(0.78, 1.0, heat));
+        float a = smoothstep(${shell ? '0.18, 0.55' : '0.08, 0.4'}, heat) * ${level.toFixed(2)};
+        if (a < 0.01) discard;
+        gl_FragColor = vec4(c * a, a);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  })
+}
+
 /** One pooled shape: `obj` is in the scene, hidden when free. */
 interface Pooled {
   obj: THREE.Object3D
@@ -133,7 +188,17 @@ export class TechniqueVisuals {
   private readonly p = new THREE.Vector3()
   private readonly s = new THREE.Vector3()
 
+  // the fire shot's two materials (drawn by game.ts bendLook), shown only while warming so they compile
+  private readonly warmers: THREE.Mesh[] = []
+
   constructor(scene: THREE.Scene) {
+    for (const [lv, shell] of [[1, false], [0.55, true]] as const) {
+      const w = new THREE.Mesh(new THREE.SphereGeometry(0.3, 8, 6), fireballMaterial(lv, shell))
+      w.visible = false
+      w.frustumCulled = false
+      scene.add(w)
+      this.warmers.push(w)
+    }
     const make = (n: number, build: (i: number) => THREE.Object3D): Pooled[] =>
       Array.from({ length: n }, (_, i) => {
         const obj = build(i)
@@ -287,6 +352,10 @@ export class TechniqueVisuals {
         shown.push(p)
       }
     }
+    for (const w of this.warmers) {
+      w.visible = true
+      w.position.set(0, -400, 0)
+    }
     this.m.makeTranslation(0, -400, 0)
     for (const im of [this.daggers, this.slabs]) {
       im.setMatrixAt(0, this.m)
@@ -298,6 +367,7 @@ export class TechniqueVisuals {
     } finally {
       // (a match may have started meanwhile: leave anything a move has taken)
       for (const p of shown) if (!p.used) p.obj.visible = false
+      for (const w of this.warmers) w.visible = false
       if (this.daggers.count === 1) this.daggers.count = 0
       if (this.slabs.count === 1) this.slabs.count = 0
     }
