@@ -1,5 +1,5 @@
 // Offline cache. Bump VERSION when you ship a new build so phones drop old files.
-const VERSION = 'bastions-2026-12-11-siege-looks'
+const VERSION = 'bastions-2026-12-11-character-moves'
 
 // The character models (~16 MB of .glb) live in their own cache that outlives VERSION: a new build used to
 // throw them away and phones downloaded all of them again, though they rarely change. Each model is checked
