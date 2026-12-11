@@ -89,7 +89,15 @@ export interface MapDef {
    * foot; flight crosses it), `island` the dry island in the middle (radius), `causeway` the raised paths along each
    * city's line from the shore to the island (half width, top above the surface).
    */
-  lake?: { r: number; surface: number; shallow: number; island: number; islandTop: number; causeway: { half: number; top: number } }
+  lake?: {
+    r: number
+    surface: number
+    shallow: number
+    island: number
+    islandTop: number
+    /** `wade`: one city's causeway lies under the water (its top `wadeTop` m over the surface, below 0: stepping stones) */
+    causeway: { half: number; top: number; wade?: ElementId; wadeTop?: number }
+  }
   /** Look plan Step 86: kept off the setup's Map row (a link with `?map=<id>` still opens it). */
   hidden?: boolean
   /** Look plan Step 84: the one line under the map's preview in the setup's Map row. */
@@ -336,7 +344,28 @@ export const KAGAMI_CALDERA: MapDef = {
   blurb: 'A crater lake above the clouds at sunrise: four cities on terraces round the water, the Mirror Shrine on its island.',
   short: 'A crater lake · four terraces',
   hidden: true,
-  look: KEEP_LOOK,
+  // Step 88 starts the caldera's own look (Step 94 finishes it): sunrise, the four sides' ground and colour fields,
+  // the Mirror Shrine's giant cedar on the island
+  look: {
+    land: {
+      earth: { ground: [96, 96, 50], groundAlt: [128, 104, 62] },
+      fire: { ground: [104, 58, 42], groundAlt: [58, 50, 48] },
+      air: { ground: [150, 160, 142], groundAlt: [182, 180, 170] },
+      water: { ground: [50, 72, 44], groundAlt: [36, 50, 36] },
+    },
+    bomb: 1,
+    triplanar: true,
+    fields: {
+      earth: [{ kind: 'gold', share: 0.6 }, { kind: 'green', share: 0.3 }, { kind: 'white', share: 0.1 }],
+      fire: [{ kind: 'red', share: 0.45 }, { kind: 'gold', share: 0.4 }, { kind: 'green', share: 0.15 }],
+      air: [{ kind: 'silver', share: 0.7 }, { kind: 'white', share: 0.2 }, { kind: 'green', share: 0.1 }],
+      water: [{ kind: 'green', share: 0.8 }, { kind: 'white', share: 0.1 }, { kind: 'gold', share: 0.1 }],
+    },
+    fieldSize: 40,
+    time: 'dawn',
+    landmarks: ['Mirror Shrine cedar', 'Sky Arch', 'Ember Vent', 'Thousand Steps', 'Spillway Falls'],
+    shrineTree: { x: 5.5, z: 4.5, scale: 2.4 },
+  },
   worldHalf: 280,
   fieldLimit: 184,
   bases: {
@@ -376,7 +405,7 @@ export const KAGAMI_CALDERA: MapDef = {
   ridges: [],
   hazards: [],
   lagoon: null,
-  lake: { r: 42, surface: -1.5, shallow: 0.6, island: 12, islandTop: 0.6, causeway: { half: 3.2, top: 0.5 } },
+  lake: { r: 42, surface: -1.5, shallow: 0.6, island: 12, islandTop: 0.6, causeway: { half: 3.2, top: 0.5, wade: 'water', wadeTop: -0.3 } },
   centrePost: 'Mirror Shrine',
   postShare: 0.52,
   modes: ['siege', 'conquest'],

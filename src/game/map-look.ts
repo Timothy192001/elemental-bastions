@@ -50,6 +50,8 @@ export interface MapLook {
   grade?: GradeOverride
   /** Step 83: the map's landmarks, by name (what a player steers by; checked by `mapProblem`) */
   landmarks?: string[]
+  /** Step 88: where the shrine cedar stands on this map and how big (1 = the Four Bastions' cedar), if not there */
+  shrineTree?: { x: number; z: number; scale: number }
 }
 
 /** The Four Bastions' look (Step 83: the data lives on the map, `map-defs.ts` `BASTIONS.look`). */

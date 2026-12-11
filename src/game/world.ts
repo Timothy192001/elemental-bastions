@@ -30,6 +30,7 @@ import { distToSegment } from './sim.ts'
 import { CITY, STONE_LOOK } from './base-plan.ts'
 import { buildBases } from './bases.ts'
 import { buildRoadLanterns } from './road-props.ts'
+import { buildCaldera } from './caldera-visuals.ts'
 import { buildSurfaces } from './surfaces.ts'
 
 export interface Hazard {
@@ -1460,6 +1461,9 @@ export function buildWorld(scene: THREE.Scene): World {
   for (const c of ridgeColliders()) colliders.push(c)
   // look plan Step 86: a bowl map's round field edge
   for (const c of edgeCircles()) colliders.push(c)
+  // look plan Step 88: the Mirror Shrine's island and the causeways on a lake map
+  const caldera = BOWL.lake ? buildCaldera(scene, BOWL.lake) : null
+  if (caldera) for (const c of caldera.colliders) colliders.push(c)
   // Trees, grass, bushes and rocks (already at terrain height); tree trunks block movement.
   const nature = buildNature(scene)
   for (const c of nature.colliders) colliders.push(c)
@@ -1567,6 +1571,7 @@ export function buildWorld(scene: THREE.Scene): World {
       life.update(time)
       bases?.update(time, cam)
       surfaces.update(time)
+      caldera?.update(time)
       for (const crystal of crystals) {
         crystal.rotation.y = time * 0.6
         crystal.position.y = 2.15 + Math.sin(time * 2) * 0.06

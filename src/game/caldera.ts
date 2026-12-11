@@ -103,8 +103,8 @@ export function lakeGround(l: Lake, bases: Record<string, { x: number; z: number
   if (isl > h) h = isl + (h - isl) * smooth01((r - l.island) / 6)
   if (r < l.island - 1) return h
   // causeways: along each city's line, from the island out to the shore
-  const top = l.surface + l.causeway.top
-  for (const b of Object.values(bases)) {
+  for (const [id, b] of Object.entries(bases)) {
+    const top = l.surface + (id === l.causeway.wade ? l.causeway.wadeTop ?? l.causeway.top : l.causeway.top)
     const d = Math.hypot(b.x, b.z)
     const ux = b.x / d
     const uz = b.z / d

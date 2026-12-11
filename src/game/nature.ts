@@ -880,7 +880,11 @@ export function buildNature(scene: THREE.Scene): Nature {
   // numbers used, so every other plant stays where it was; its trunk blocks like any tree's)
   const mapNow = currentMap()
   if (!mapNow.arena && !mapNow.fortress && !lookFor(mapNow.id).oldMeadow) {
-    const S = SHRINE_TREE
+    // Step 88: a map may move it and make it bigger (Kagami Caldera's giant on the Mirror Shrine's island)
+    const at = lookFor(mapNow.id).shrineTree
+    const k = at?.scale ?? 1
+    const T = SHRINE_TREE
+    const S = { ...T, x: at?.x ?? T.x, z: at?.z ?? T.z, girth: T.girth * k, height: T.height * k, crownFrom: T.crownFrom * k, wide: T.wide * k, collider: T.collider * k, ropeAt: T.ropeAt * k }
     const y = heightAt(S.x, S.z) - 0.3
     q.setFromAxisAngle(up, S.rot)
     trunkMs.push(new THREE.Matrix4().compose(new THREE.Vector3(S.x, y, S.z), q, new THREE.Vector3(S.girth, S.height, S.girth)))
@@ -900,8 +904,8 @@ export function buildNature(scene: THREE.Scene): Nature {
     const bend = Math.sin(ropeU * 2.2) * 0.12 * S.girth
     const rope = new THREE.Mesh(
       mergeGeometries([
-        new THREE.TorusGeometry(ropeR, 0.16, 6, 28).rotateX(Math.PI / 2),
-        ...[0, 1, 2, 3, 4, 5].map((i) => new THREE.PlaneGeometry(0.22, 0.6).translate(0, -0.4, ropeR + 0.03).rotateY((i / 6) * Math.PI * 2)),
+        new THREE.TorusGeometry(ropeR, 0.16 * Math.sqrt(k), 6, 28).rotateX(Math.PI / 2),
+        ...[0, 1, 2, 3, 4, 5].map((i) => new THREE.PlaneGeometry(0.22 * k, 0.6 * k).translate(0, -0.4 * k, ropeR + 0.03).rotateY((i / 6) * Math.PI * 2)),
       ]) as THREE.BufferGeometry,
       new THREE.MeshStandardMaterial({ color: 0xe6dcc2, roughness: 0.9, side: THREE.DoubleSide }),
     )
