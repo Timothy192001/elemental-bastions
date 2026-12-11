@@ -3,10 +3,10 @@ Plan: ELEMENTAL_BASTIONS_MASTER_PLAN.md   Branch: look-and-move
 
 | Step | Title | Status | Commit | Note |
 |---|---|---|---|---|
-| 1 | Groundwork, branch and baseline | DONE | (this commit) | tsc / 72 tests / build green on main 22d11f7; all 3 maps start, no console errors; busy-fight baseline comes in Step 4 |
+| 1 | Groundwork, branch and baseline | DONE | (this commit) | tsc / 72 tests / build green on main 22d11f7; all 3 maps start, no console errors; busy-fight baseline in docs/look/BUSY.md (Step 4) |
 | 2 | Look spots | DONE | (this commit) | Spot files per map: look-bastions.json (15), look-ruined-plain.json (8), look-hollow-citadel.json (9); trial sheets checked, bad spots moved (captain-run behind a ridge, forest edge, crowd, gates, Plain skyline inside the beam) |
 | 3 | Baseline pictures | DONE | (this commit) | 18 sheets in docs/look/baseline (3 maps x low / medium / high x desktop / phone), no console errors; notes in docs/look/BASELINE.md. look.cjs menu clicks now wait 2 min (one high run timed out at 30 s) |
-| 4 | The busy-fight benchmark | TODO | | |
+| 4 | The busy-fight benchmark | DONE | (this commit) | busy.cjs reseeds and holds the frame loop so runs match (medium 4%, high 5%; low 20%, so 3 runs there); 9 settings in docs/look/BUSY.md, no console errors; heaviest: Hollow Citadel high 1517 calls, 23.8 ms |
 | 5 | Look bible | DONE | | docs/look/LOOK.md: target look, element colour language, each map's feel; linked from CLAUDE.md |
 | 6 | Quality tier audit | TODO | | |
 | 7 | Sun, sky and shadow tuning | TODO | | |
@@ -103,7 +103,7 @@ Plan: ELEMENTAL_BASTIONS_MASTER_PLAN.md   Branch: look-and-move
 | 98 | Performance pass | TODO | | |
 | 99 | Tests, docs and How to play | TODO | | |
 | 100 | Release candidate | TODO | | |
-Done: 4/100
+Done: 5/100
 
 ## Other chats (from HANDOFF.md, 11 Dec 2026)
 - Fortress Siege chat A (rules) and chat B (looks) worked on branches `claude/siege-*` / `claude/siegeb-*`. Their files: `fortress*.ts`, `outworks-visuals.ts`, `outposts*.ts`, `assault*.ts`, `horde*.ts`, `siege-*.ts`, `smoke-visuals.ts`, `warband.ts`, `army-builder.ts`, `move-anim.ts`. Their latest work is merged on `main`; stay out of these files unless a step needs a shared change, and say so in the commit.
