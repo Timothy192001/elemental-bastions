@@ -18,6 +18,23 @@ import { WET } from './weather.ts'
 import { CITY_NIGHT } from './city-look.ts'
 
 /** Look plan Step 76: the glow round each lava pool (size x radius, opacity by day / at dusk) and the ice's cold mist. */
+/**
+ * Look plan Step 87: the caldera lake's look. `calm` scales the drifting waves (1 = the lagoon's, the lake is
+ * mirror-still), `shallow` / `deep` its teal-silver colours, `mist` the morning mist cards (layers, heights over the
+ * surface, opacity at the start; `LAKE_MIST` (0..1, set by the game from `caldera.ts` `lakeMist`) thins it).
+ * Reflections (87.2, picked): the sky-made environment map and the fresnel on every tier, no planar reflection pass
+ * (a second scene render would roughly double the calls); landmarks get mirrored cards where they stand (Step 88).
+ */
+export const LAKE_LOOK = {
+  calm: 0.22,
+  shallow: [0.34, 0.55, 0.56] as [number, number, number],
+  deep: [0.07, 0.2, 0.26] as [number, number, number],
+  mist: { layers: 3, heights: [0.35, 0.9, 1.6], opacity: 0.55, color: 0xe8e4ea, spin: [0.004, -0.003, 0.002] },
+}
+
+/** Look plan Step 87.4: how much of the morning mist is left on the lake (1 at the start of a match). */
+export const LAKE_MIST = { value: 1 }
+
 export const HAZARD_LOOK = {
   lavaGlow: { size: 2.0, color: 0xff6a22, day: 0.12, night: 0.42 },
   mist: { count: 60, color: 0x2c3a44, look: { life: 7, rise: 1.0, spread: 3.5, size: 4.5, drift: 1.6 } },
@@ -127,7 +144,14 @@ function withWorldPos(vs: string): string {
 
 // ---------- water ----------
 
-function waterMaterial(noise: THREE.Texture, clock: { value: number }, ripples: { value: THREE.Vector4[] }, lagoon: Circle, pad: Circle): THREE.MeshStandardMaterial {
+function waterMaterial(
+  noise: THREE.Texture,
+  clock: { value: number },
+  ripples: { value: THREE.Vector4[] },
+  lagoon: Circle,
+  pad: Circle,
+  look: { calm: number; shallow: [number, number, number]; deep: [number, number, number] } = { calm: 1, shallow: [0.16, 0.5, 0.52], deep: [0.02, 0.13, 0.22] },
+): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     roughness: 0.05,
@@ -142,6 +166,10 @@ function waterMaterial(noise: THREE.Texture, clock: { value: number }, ripples: 
     sh.uniforms.uWet = WET
     sh.uniforms.uLagoon = { value: new THREE.Vector3(lagoon.x, lagoon.z, lagoon.r) }
     sh.uniforms.uPad = { value: new THREE.Vector3(pad.x, pad.z, pad.r) }
+    // look plan Step 87: per-surface calm and colours (uniforms, so the lagoon and the lake share one program)
+    sh.uniforms.uCalm = { value: look.calm }
+    sh.uniforms.uShallow = { value: new THREE.Vector3(...look.shallow) }
+    sh.uniforms.uDeep = { value: new THREE.Vector3(...look.deep) }
     sh.vertexShader = withWorldPos(sh.vertexShader)
     sh.fragmentShader = sh.fragmentShader
       .replace(
@@ -154,6 +182,9 @@ function waterMaterial(noise: THREE.Texture, clock: { value: number }, ripples: 
         uniform vec3 uLagoon;
         uniform vec3 uPad;
         uniform float uWet;
+        uniform float uCalm;
+        uniform vec3 uShallow;
+        uniform vec3 uDeep;
         vec2 wHash(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }`,
       )
       .replace(
@@ -165,7 +196,7 @@ function waterMaterial(noise: THREE.Texture, clock: { value: number }, ripples: 
         // two layers of waves drifting different ways
         vec4 wA = texture2D(uNoise, vWPos.xz * 0.075 + uTime * vec2(0.018, 0.011));
         vec4 wB = texture2D(uNoise, vWPos.xz * 0.19 + uTime * vec2(-0.014, 0.023));
-        vec2 wSlope = ((wA.xy - 0.5) + (wB.xy - 0.5) * 0.8) * 0.55;
+        vec2 wSlope = ((wA.xy - 0.5) + (wB.xy - 0.5) * 0.8) * 0.55 * uCalm;
         // ripple rings
         float wCrest = 0.0;
         for (int i = 0; i < ${RIPPLES.max}; i++) {
@@ -200,9 +231,7 @@ function waterMaterial(noise: THREE.Texture, clock: { value: number }, ripples: 
         float lace = texture2D(uNoise, vWPos.xz * 0.32 + vec2(uTime * 0.03, -uTime * 0.02)).a;
         float foam = band * smoothstep(0.45, 0.7, lace + band * 0.45 + 0.12 * sin(uTime * 1.4 - wDist * 1.6));
         foam = clamp(foam + wCrest * 0.35, 0.0, 1.0);
-        vec3 shallow = vec3(0.16, 0.5, 0.52);
-        vec3 deep = vec3(0.02, 0.13, 0.22);
-        diffuseColor.rgb = mix(mix(shallow, deep, wDepth), vec3(0.92, 0.96, 0.97), foam);
+        diffuseColor.rgb = mix(mix(uShallow, uDeep, wDepth), vec3(0.92, 0.96, 0.97), foam);
         float wAlpha = mix(0.3, 0.86, wDepth);`,
       )
       .replace(
@@ -235,6 +264,38 @@ function waterMaterial(noise: THREE.Texture, clock: { value: number }, ripples: 
   }
   mat.customProgramCacheKey = () => 'eb-water'
   return mat
+}
+
+/** Step 87.4: soft drifts of mist inside a round fade (a canvas drawn once). */
+function mistTexture(): THREE.Texture {
+  const size = 256
+  const c = document.createElement('canvas')
+  c.width = c.height = size
+  const g = c.getContext('2d') as CanvasRenderingContext2D
+  let seed = 7
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
+  for (let k = 0; k < 70; k++) {
+    const a = rnd() * Math.PI * 2
+    const r = Math.sqrt(rnd()) * size * 0.36
+    const x = size / 2 + Math.cos(a) * r
+    const y = size / 2 + Math.sin(a) * r
+    const rad = size * (0.06 + rnd() * 0.12)
+    const grad = g.createRadialGradient(x, y, 0, x, y, rad)
+    grad.addColorStop(0, `rgba(255,255,255,${(0.12 + rnd() * 0.2).toFixed(3)})`)
+    grad.addColorStop(1, 'rgba(255,255,255,0)')
+    g.fillStyle = grad
+    g.fillRect(x - rad, y - rad, rad * 2, rad * 2)
+  }
+  // fade out toward the shore
+  g.globalCompositeOperation = 'destination-in'
+  const fade = g.createRadialGradient(size / 2, size / 2, size * 0.2, size / 2, size / 2, size / 2)
+  fade.addColorStop(0, 'rgba(0,0,0,1)')
+  fade.addColorStop(1, 'rgba(0,0,0,0)')
+  g.fillStyle = fade
+  g.fillRect(0, 0, size, size)
+  const t = new THREE.CanvasTexture(c)
+  t.colorSpace = THREE.SRGBColorSpace
+  return t
 }
 
 // ---------- lava ----------
@@ -490,7 +551,7 @@ export function buildSurfaces(
   const lakeC = lake ? { x: 0, z: 0, r: lake.r } : null
   const islandC = lake ? { x: 0, z: 0, r: lake.island } : null
   if (lake && lakeC && islandC) {
-    const lw = new THREE.Mesh(new THREE.RingGeometry(Math.max(0.1, lake.island - 2), lake.r + 3, 128, 4), waterMaterial(noise, clock, rippleU, { ...lakeC, r: lake.r + 3 }, islandC))
+    const lw = new THREE.Mesh(new THREE.RingGeometry(Math.max(0.1, lake.island - 2), lake.r + 3, 128, 4), waterMaterial(noise, clock, rippleU, { ...lakeC, r: lake.r + 3 }, islandC, LAKE_LOOK))
     lw.rotation.x = -Math.PI / 2
     lw.position.set(0, lake.surface, 0)
     lw.receiveShadow = true
@@ -498,6 +559,24 @@ export function buildSurfaces(
     lw.userData.noAO = true
     lw.name = 'lake'
     scene.add(lw)
+    // Step 87.4: morning mist lying on the lake, thinning as the match goes on (LAKE_MIST, opacity only)
+    const mistTex = mistTexture()
+    LAKE_LOOK.mist.heights.forEach((dy, i) => {
+      const m = new THREE.MeshBasicMaterial({ map: mistTex, color: LAKE_LOOK.mist.color, transparent: true, depthWrite: false, opacity: LAKE_LOOK.mist.opacity })
+      const sheet = new THREE.Mesh(new THREE.PlaneGeometry(lake.r * 2.3, lake.r * 2.3), m)
+      sheet.rotation.x = -Math.PI / 2
+      sheet.rotation.z = i * 2.1
+      sheet.position.set(0, lake.surface + dy, 0)
+      sheet.renderOrder = 3
+      sheet.userData.noAO = true
+      const spin = LAKE_LOOK.mist.spin[i % LAKE_LOOK.mist.spin.length]
+      sheet.onBeforeRender = () => {
+        sheet.rotation.z = i * 2.1 + clock.value * spin
+        m.opacity = LAKE_LOOK.mist.opacity * LAKE_MIST.value * (1 - i * 0.22)
+      }
+      sheet.name = 'lake-mist'
+      scene.add(sheet)
+    })
   }
   const inAny = (x: number, z: number) => inWater(x, z, lagoon, pads) || (!!lakeC && !!islandC && inWater(x, z, lakeC, [islandC]))
 

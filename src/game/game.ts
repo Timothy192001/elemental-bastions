@@ -155,6 +155,8 @@ import { DEFAULT_TIME, SKIES, bounceColor, sunDirection, type TimeOfDay } from '
 import './atmosphere.ts'
 import { setCinematic } from './cinematic.ts'
 import { heightAt, inDeepLake, inMoat, surfaceAt } from './terrain.ts'
+import { LAKE_MIST } from './surfaces.ts'
+import { lakeMist } from './caldera.ts'
 import { swatchHex, teamHex, type TeamColors } from './palette.ts'
 import { FLOW, canPause, countdownDone, countdownLabel, endScreen } from './flow.ts'
 import { CLASSES, STEADY_REGEN, applyClass, auraDamage, normalizeClass, pickBotClass, type ClassId } from './classes.ts'
@@ -1536,6 +1538,8 @@ export class Game {
 
     this.tintLight()
     this.adaptEye(raw)
+    // look plan Step 87.4: the caldera lake's morning mist thins with the match clock
+    if (this.lake) LAKE_MIST.value = lakeMist(this.matchTime)
     this.world.update(time, this.camera.position)
     this.wfx.update(time, this.camera.position)
     // marks age with the match clock (stops in hit-stop and menus)

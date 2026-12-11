@@ -161,3 +161,11 @@ export function gateToShoreSlope(side: Side, wallR = 44, step = 1): number {
   }
   return worst
 }
+
+/** Look plan Step 87.4: the morning mist on the lake, 1 at the start of a match, thinning to `floor` over `time` s. */
+export const LAKE_MIST_TIME = { time: 240, floor: 0.12 }
+
+export function lakeMist(matchTime: number): number {
+  const t = Math.max(0, Math.min(1, matchTime / LAKE_MIST_TIME.time))
+  return 1 - (1 - LAKE_MIST_TIME.floor) * smooth01(t)
+}

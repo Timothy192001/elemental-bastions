@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { CALDERA, SIDES, bowlHeight as bowlAt, calderaBases, calderaHeight, edgeColliders, gateToShoreSlope, lakeGround, notchCut as notchAt, rimRise as rimAt, tooDeep } from './caldera.ts'
+import { LAKE_MIST_TIME, lakeMist, CALDERA, SIDES, bowlHeight as bowlAt, calderaBases, calderaHeight, edgeColliders, gateToShoreSlope, lakeGround, notchCut as notchAt, rimRise as rimAt, tooDeep } from './caldera.ts'
 import { KAGAMI_CALDERA, type Bowl } from './map-defs.ts'
 
 const B = KAGAMI_CALDERA.terrain.bowl as Bowl
@@ -52,5 +52,10 @@ const notchCut = (a: number, r: number) => notchAt(B, a, r)
     const n = edge[(i + 1) % edge.length]
     assert.ok(Math.hypot(edge[i].x - n.x, edge[i].z - n.z) < edge[i].r * 2, 'no gap a fighter fits through')
   }
+  // the morning mist thins over the first minutes and never quite goes (Step 87.4)
+  assert.equal(lakeMist(0), 1)
+  assert.ok(lakeMist(120) < 1 && lakeMist(120) > LAKE_MIST_TIME.floor)
+  assert.ok(Math.abs(lakeMist(LAKE_MIST_TIME.time) - LAKE_MIST_TIME.floor) < 1e-9)
+  assert.equal(lakeMist(9999), lakeMist(LAKE_MIST_TIME.time))
   console.log('caldera tests passed')
 }
