@@ -33,3 +33,23 @@ roughly doubles draw calls over medium on every map. The Hollow Citadel on high 
 23.8 ms): the castle and outworks near the camp add calls the other maps do not have, so look steps on that map must
 watch calls first. The Ruined Plain draws the most triangles on high (5.2 M) with the fewest calls. Particles sit at
 the 640 bus cap on the Ruined Plain (low 581, high 640), so fire steps there can not add particles without a budget.
+
+## Kagami Caldera (look plan Step 96)
+
+The same fight on the caldera (seed 7, Earth and Air armies) on build 03ae48c's parent, one run a tier; Bastions on
+medium run again the same session for a fair comparison. The high run shared the machine with a preview bake, so its
+ms may read a little high; calls and triangles do not move with load.
+
+| Map | Quality | Runs | Frame ms | Sim | Visuals | Render | Calls | Triangles | Particles | Alive | Full | Crowd |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Kagami Caldera | low | 1 | 11.7 | 2.4 | 2.0 | 7.3 | 464 | 1.20 M | 245 | 178 | 11 | 161 |
+| Kagami Caldera | medium | 1 | 15.9 | 2.5 | 2.2 | 11.2 | 719 | 2.09 M | 295 | 181 | 13 | 169 |
+| Kagami Caldera | high | 1 | 18.9 | 2.6 | 1.9 | 14.4 | 905 | 2.99 M | 331 | 180 | 11 | 103 |
+| Bastions (same session) | medium | 1 | 12.9 | 1.9 | 2.0 | 9.0 | 568 | 2.08 M | 200 | 182 | 11 | 125 |
+
+Within budget: the caldera sits between the Four Bastions and the Hollow Citadel on calls (medium 719 against 568 and
+798; high 905 against 1082 and 1517) and draws fewer triangles than any map on high. Its extra calls on low and
+medium come from the island, the four causeways, the terraces' walls and the lake's mist sheets. The ground is drawn
+at 2 m cells everywhere (`worldHalf` 280, under `GROUND_LOD.smallHalf`): 25 chunks, 156,800 triangles plus about
+13,000 in the skirts, under the 200k limit. Sim is about 0.6 ms more than on the Bastions: the lake-way rule
+(`caldera.ts` `lakeWay`) runs for every walking fighter on this map. No errors on any tier.
