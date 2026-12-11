@@ -35,7 +35,7 @@ Plan: ELEMENTAL_BASTIONS_MASTER_PLAN.md   Branch: look-and-move
 | 30 | Banners, back flags and props on the crowd | IN PROGRESS | | City banners ripple (`BANNER_WAVE`, `docs/look/step30-banners`); officers and squad leaders carry tall banners in their side's colour (`squad-banners.ts`). The horde's sashimono is chat B's file (`horde-visuals.ts`): left to them. Crowd picture pending. |
 | 31 | Character phase check | TODO | | |
 | 32 | Movement audit and feel numbers | DONE | (this commit) | `move-feel.ts` measures with `move.ts` itself (`tools/move-feel.ts`, no browser needed, so not a Playwright script). Off target today: stop from a sprint 0.19-0.26 s (target 0.3-0.4), roll 3.3 m (3.5-5), Air's full run 0.28 s and 180° turn 0.48 s (slow). Gameplay unchanged. |
-| 33 | Stick and touch response | TODO | | |
+| 33 | Stick and touch response | NEEDS PHONE TEST | (this commit) | `stick.ts` (tested): radial 8% dead zone (was 14% per axis, which cut diagonals), soft curve, outer 15% = full run; controller 15% / 92%. Keys already move diagonals at straight speed, and a short tap moves about 0.15 m (accel 30 m/s²). Ask: "Walk slowly, then run, with the stick: does walking feel easy to hold?" |
 | 34 | Acceleration, braking and turning | TODO | | |
 | 35 | Stride warping, slopes and stairs | TODO | | |
 | 36 | Sprint feel | TODO | | |

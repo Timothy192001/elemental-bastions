@@ -1,3 +1,4 @@
+import { STICK, moveVector } from './stick.ts'
 import { GESTURE, elementAct, jumpAct, readGesture, type Gesture } from './touch-gesture.ts'
 import { BUTTON, PAD, actionDown, actionPressed, deadzone, isDown, lookCurve, navDir, navPick, navRepeat, type NavDir } from './gamepad.ts'
 
@@ -268,18 +269,23 @@ export class Input {
   sample(): void {
     this.pollPad()
     this.stepGestures()
-    let f = -this.padMove.y
-    let s = this.padMove.x
-    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) f += 1
-    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) f -= 1
-    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) s += 1
-    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) s -= 1
-    f += -this.stickVec.y
-    s += this.stickVec.x
-    const mag = Math.hypot(f, s)
-    if (mag > 1) {
-      f /= mag
-      s /= mag
+    let kf = 0
+    let ks = 0
+    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) kf += 1
+    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) kf -= 1
+    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) ks += 1
+    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) ks -= 1
+    // look plan Step 33: sticks go through the move curve (radial dead zone, soft start, full outer zone);
+    // the sprint still reads the raw push, as before
+    const mag = Math.hypot(kf - this.padMove.y - this.stickVec.y, ks + this.padMove.x + this.stickVec.x)
+    const [px, py] = moveVector(this.padMove.x, this.padMove.y, STICK.padDead, STICK.padFull)
+    const [tx, ty] = moveVector(this.stickVec.x, this.stickVec.y)
+    let f = kf - py - ty
+    let s = ks + px + tx
+    const cm = Math.hypot(f, s)
+    if (cm > 1) {
+      f /= cm
+      s /= cm
     }
     this.forward = f
     this.strafe = s
@@ -385,8 +391,9 @@ export class Input {
     } else {
       this.navLast = null
       if (this.padFocus) this.setFocus(null)
-      this.padMove.x = lx
-      this.padMove.y = ly
+      // raw: the move curve (stick.ts) applies its own radial dead zone
+      this.padMove.x = Math.max(-1, Math.min(1, gp.axes[0] ?? 0))
+      this.padMove.y = Math.max(-1, Math.min(1, gp.axes[1] ?? 0))
       if (actionPressed(down, prev, 'sprint')) this.padSprint = true
       if (Math.hypot(lx, ly) < PAD.sprintKeep) this.padSprint = false
       this.lookDx += lookCurve(rx) * PAD.lookYaw * dt
@@ -590,10 +597,10 @@ export class Input {
       x /= mag
       y /= mag
     }
-    const dead = 0.14
-    this.stickVec.x = Math.abs(x) < dead ? 0 : x
-    this.stickVec.y = Math.abs(y) < dead ? 0 : y
-    this.placeStick(this.stickVec.x * radius, this.stickVec.y * radius)
+    // raw push (the knob follows the thumb); the move curve in `sample` makes the speed (Step 33)
+    this.stickVec.x = x
+    this.stickVec.y = y
+    this.placeStick(x * radius, y * radius)
   }
 
   private onStickEnd = (e: TouchEvent): void => {
