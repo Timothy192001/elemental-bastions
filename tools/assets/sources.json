@@ -1,0 +1,210 @@
+{
+  "_about": "Where every file under public/models and public/textures came from (realism upgrade Stage 1). Edited by tools/assets/fetch.mjs and process.mjs; checked by src/game/credits.test.ts; turned into public/credits.json by tools/assets/build-credits.mjs. stage 'existing' = in the game before the realism upgrade (not counted in its 12 MB budget).",
+  "assets": [
+    {
+      "files": [
+        "textures/real/cliff_side/cliff_side_col_1024.webp",
+        "textures/real/cliff_side/cliff_side_col_256.webp",
+        "textures/real/cliff_side/cliff_side_col_512.webp",
+        "textures/real/cliff_side/cliff_side_nor_1024.webp",
+        "textures/real/cliff_side/cliff_side_nor_512.webp",
+        "textures/real/cliff_side/cliff_side_rough_1024.webp"
+      ],
+      "id": "polyhaven:cliff_side",
+      "name": "Cliff Side",
+      "author": "James Ray Cock, Jenelle van Heerden, Dario Barresi",
+      "source": "Poly Haven",
+      "url": "https://polyhaven.com/a/cliff_side",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://polyhaven.com/license",
+      "fetched": "2026-12-11",
+      "aiAssisted": false,
+      "stage": "realism-1",
+      "usedFor": "Mountains and cliffs (Stage 4)"
+    },
+    {
+      "id": "polyhaven:forest_ground_04",
+      "name": "Forest Ground 04",
+      "author": "Rob Tuytel, Rico Cilliers",
+      "source": "Poly Haven",
+      "url": "https://polyhaven.com/a/forest_ground_04",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://polyhaven.com/license",
+      "fetched": "2026-12-06",
+      "aiAssisted": false,
+      "usedFor": "Ground dirt (nature.ts)",
+      "stage": "existing",
+      "files": [
+        "textures/forest_ground_04_col.jpg",
+        "textures/forest_ground_04_nor.jpg"
+      ],
+      "note": "Re-saved as smaller JPEGs; see public/textures/LICENSE.txt"
+    },
+    {
+      "id": "polyhaven:japanese_stone_wall",
+      "name": "Japanese Stone Wall",
+      "author": "Rico Cilliers, Charlotte Baglioni, Dario Barresi",
+      "source": "Poly Haven",
+      "url": "https://polyhaven.com/a/japanese_stone_wall",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://polyhaven.com/license",
+      "fetched": "2026-12-06",
+      "aiAssisted": false,
+      "usedFor": "City, ruin, fortress and backdrop walls",
+      "stage": "existing",
+      "files": [
+        "textures/japanese_stone_wall_col.jpg",
+        "textures/japanese_stone_wall_nor.jpg"
+      ],
+      "note": "Re-saved as smaller JPEGs; see public/textures/LICENSE.txt"
+    },
+    {
+      "id": "polyhaven:rock_07",
+      "name": "Rock 07",
+      "author": "Jenelle van Heerden",
+      "source": "Poly Haven",
+      "url": "https://polyhaven.com/a/rock_07",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://polyhaven.com/license",
+      "fetched": "2026-12-06",
+      "aiAssisted": false,
+      "usedFor": "Ridge boulders",
+      "stage": "existing",
+      "files": [
+        "models/nature/rock_07.glb"
+      ],
+      "note": "Simplified by tools/rigging/rock_lod.py; see public/textures/LICENSE.txt"
+    },
+    {
+      "id": "polyhaven:rock_09",
+      "name": "Rock 09",
+      "author": "Jenelle van Heerden",
+      "source": "Poly Haven",
+      "url": "https://polyhaven.com/a/rock_09",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://polyhaven.com/license",
+      "fetched": "2026-12-06",
+      "aiAssisted": false,
+      "usedFor": "Field stones",
+      "stage": "existing",
+      "files": [
+        "models/nature/rock_09.glb"
+      ],
+      "note": "Simplified by tools/rigging/rock_lod.py; see public/textures/LICENSE.txt"
+    },
+    {
+      "id": "polyhaven:rock_face",
+      "name": "Rock Face",
+      "author": "Greg Zaal, Dario Barresi",
+      "source": "Poly Haven",
+      "url": "https://polyhaven.com/a/rock_face",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://polyhaven.com/license",
+      "fetched": "2026-12-06",
+      "aiAssisted": false,
+      "usedFor": "Slopes, Earth effects, rocks",
+      "stage": "existing",
+      "files": [
+        "textures/rock_face_col.jpg",
+        "textures/rock_face_nor.jpg"
+      ],
+      "note": "Re-saved as smaller JPEGs; see public/textures/LICENSE.txt"
+    },
+    {
+      "id": "polyhaven:sparse_grass",
+      "name": "Sparse Grass",
+      "author": "Amal Kumar",
+      "source": "Poly Haven",
+      "url": "https://polyhaven.com/a/sparse_grass",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://polyhaven.com/license",
+      "fetched": "2026-12-06",
+      "aiAssisted": false,
+      "usedFor": "Ground (nature.ts detailGround)",
+      "stage": "existing",
+      "files": [
+        "textures/sparse_grass_col.jpg",
+        "textures/sparse_grass_nor.jpg"
+      ],
+      "note": "Re-saved as smaller JPEGs; see public/textures/LICENSE.txt"
+    },
+    {
+      "files": [
+        "models/japan/wooden_lantern_01.glb"
+      ],
+      "id": "polyhaven:wooden_lantern_01",
+      "name": "Wooden Lantern 01",
+      "author": "James Ray Cock",
+      "source": "Poly Haven",
+      "url": "https://polyhaven.com/a/wooden_lantern_01",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://polyhaven.com/license",
+      "fetched": "2026-12-11",
+      "aiAssisted": false,
+      "stage": "realism-1",
+      "usedFor": "Lantern clutter (Stage 3); pipeline round-trip test"
+    },
+    {
+      "id": "project:samurai-sculpts",
+      "name": "Samurai captain sculpts (Earth, Fire, Water, Wind)",
+      "author": "Supplied by Tim (source not recorded)",
+      "source": "Project",
+      "url": "",
+      "license": "PROJECT-OWN-UNVERIFIED",
+      "licenseUrl": "",
+      "fetched": "2026-12-05",
+      "aiAssisted": false,
+      "stage": "existing",
+      "usedFor": "The captains' armoured bodies; the static copies are only a fallback when a rigged captain fails to load (samurai.ts tryWearGlb)",
+      "files": [
+        "models/Earth_Male_01_samurai.glb",
+        "models/Fire_Male_01_samurai.glb",
+        "models/Water_Male_01_samurai.glb",
+        "models/Wind_Male_01_samurai.glb",
+        "models/rigged/Earth.glb",
+        "models/rigged/Fire.glb",
+        "models/rigged/Water.glb",
+        "models/rigged/Wind.glb"
+      ],
+      "note": "In the first commit (Dec 5 2026) with no source or licence recorded. Tim: please confirm where these came from and their licence."
+    },
+    {
+      "id": "quaternius:universal-animation-library",
+      "name": "Universal Animation Library 1 + 2 (Standard)",
+      "author": "Quaternius",
+      "source": "Quaternius",
+      "url": "https://quaternius.itch.io/universal-animation-library-2",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "fetched": "2026-12-05",
+      "aiAssisted": false,
+      "stage": "existing",
+      "usedFor": "The 65-bone skeleton of every captain and the sword, spell, jump and hit clips",
+      "files": [
+        "models/rigged/captain_anims.glb",
+        "models/rigged/UAL-License.txt"
+      ],
+      "note": "captain_anims.glb also holds 35 Kata_* clips posed for this game in tools/rigging/kata.py (project-made); packed by tools/models/pack_anims.py"
+    },
+    {
+      "id": "quaternius:universal-base-characters",
+      "name": "Universal Base Characters (Standard)",
+      "author": "Quaternius",
+      "source": "Quaternius",
+      "url": "https://quaternius.itch.io/universal-base-characters",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "fetched": "2026-12-06",
+      "aiAssisted": false,
+      "stage": "existing",
+      "usedFor": "Captain face, eyes, brows and hair",
+      "files": [
+        "models/rigged/Earth.glb",
+        "models/rigged/Fire.glb",
+        "models/rigged/Water.glb",
+        "models/rigged/Wind.glb"
+      ],
+      "note": "The rigged captains combine the samurai sculpts (see project:samurai-sculpts), this face and hair, and the UAL skeleton; built with Character Forge and tools/rigging/rig_samurai.py"
+    }
+  ]
+}

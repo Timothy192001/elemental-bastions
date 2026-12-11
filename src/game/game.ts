@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { creditsButton } from './credits-panel.ts'
 import { ART_CLIP, BEND_CLIP, SIG_CLIP, kitClip } from './move-anim.ts'
 import { AudioBus, type SoundSpot } from './audio.ts'
 import {
@@ -1246,6 +1247,7 @@ export class Game {
     statsBtn.setAttribute('aria-label', 'Stats and trophies')
     statsBtn.addEventListener('click', () => openProgress({ accent: '#e2b84a' }))
     el('menu').append(statsBtn)
+    el('menu').append(creditsButton()) // realism Stage 1 hook only: Credits screen (credits-panel.ts)
     // the player account card sits above the bastion choices (account-panel.ts)
     choices.before(makeAccountCard())
     const strip = el<HTMLElement>('corestrip')
