@@ -31,6 +31,9 @@ export const LAKE_LOOK = {
   sky: 0.4,
   // how much the water hides its bed (0 = the lagoon's clear water): the pale crater bed showed through
   body: 0.75,
+  // the shore line the foam and depth read from, m past the waterline (the mesh still reaches 3 m past it); the
+  // gentle beach made a 3 m line show as a wide white ring
+  shore: 0.8,
   // linear colours (they go into the shader as they are): a dark mountain lake, teal at the edges
   shallow: [0.06, 0.17, 0.18] as [number, number, number],
   deep: [0.015, 0.06, 0.085] as [number, number, number],
@@ -560,7 +563,7 @@ export function buildSurfaces(
   const lakeC = lake ? { x: 0, z: 0, r: lake.r } : null
   const islandC = lake ? { x: 0, z: 0, r: lake.island } : null
   if (lake && lakeC && islandC) {
-    const lakeMat = waterMaterial(noise, clock, rippleU, { ...lakeC, r: lake.r + 3 }, islandC, LAKE_LOOK)
+    const lakeMat = waterMaterial(noise, clock, rippleU, { ...lakeC, r: lake.r + LAKE_LOOK.shore }, islandC, LAKE_LOOK)
     lakeMat.envMapIntensity = LAKE_LOOK.sky
     const lw = new THREE.Mesh(new THREE.RingGeometry(Math.max(0.1, lake.island - 2), lake.r + 3, 128, 4), lakeMat)
     lw.rotation.x = -Math.PI / 2
