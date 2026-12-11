@@ -1,6 +1,6 @@
 // The bastion cities (MASTER_PLAN 8.2): walls, wall towers, the gatehouse, houses, the palace and the
 // avenue decorations for each element, in the spirit of the four nations' cities:
-//  - Earth (Stoneward): a Ba Sing Se style ring of towering granite walls with square merlons, square
+//  - Earth (Stoneward): a great capital's ring of towering granite walls with square merlons, square
 //    wall towers topped by pavilions under green glazed roofs, tan plaster houses with green roofs,
 //    and a palace on a three-step stone podium with three tiers of green roofs and gold ridge ornaments.
 //  - Fire (Ashmark): dark basalt walls crowned with pointed flame merlons over a red lacquer band, red
@@ -123,7 +123,7 @@ function drawWall(id: ElementId, yaw: number, P: CityParts): void {
           P.stone.add(tint(put(box(1.2, 1.4, 0.75), f, lx, H + 1.1, T / 2 - 0.05), look.color, mossy))
         }
         P.stone.add(tint(put(box(chord, 0.75, 0.4), f, 0, H + 0.75, -T / 2 + 0.2), look.color, mossy))
-        // a band of dark stone a little below the top, like the coursing on Ba Sing Se's walls
+        // a band of dark stone a little below the top, like the coursing on a great capital's walls
         P.stone.add(tint(put(box(chord + 0.05, 0.35, T + 0.12), f, 0, H - 2.2, 0), look.cap))
       } else if (id === 'fire') {
         // the red lacquer band, a dark coping and pointed flame merlons
@@ -138,7 +138,7 @@ function drawWall(id: ElementId, yaw: number, P: CityParts): void {
           P.stone.add(tint(put(sp, f, lx, H + 1.2, T / 2 - 0.2), look.color))
         }
       } else if (id === 'air') {
-        // a rounded coping and the blue and orange bands of the air nomads
+        // a rounded coping and the blue and orange bands of the sky monks
         const cap = cyl(T / 2 + 0.18, T / 2 + 0.18, chord + 0.1, 12)
         cap.rotateZ(Math.PI / 2)
         P.stone.add(tint(put(cap, f, 0, H, 0), look.cap))
@@ -491,7 +491,7 @@ function drawPalace(id: ElementId, yaw: number, P: CityParts, X: CityExtras): vo
         X.flames.push({ x: f.x + w.x, y: 2.65, z: f.z + w.z, s: 1.8 })
       }
     } else {
-      // green banners of the Earth Kingdom hang down the podium
+      // green banners of the Stoneward hang down the podium
       for (const sx of [-1, 1]) P.cloth.add(put(bannerPlane(1.6, 4.2), f, sx * (hw * 0.42), y + 2.6, -hd / 2 - 0.9))
     }
     return
@@ -519,7 +519,7 @@ function drawPalace(id: ElementId, yaw: number, P: CityParts, X: CityExtras): vo
     })
     P.roof.add(tint(put(cone(2.4, 9, 12), f, 0, y + 4.5, 0), pal.roof))
     P.metal.add(tint(put(cone(0.22, 2.2, 6), f, 0, y + 9.8, 0), pal.gold))
-    // orange banners of the air nomads at the doors
+    // orange banners of the sky monks at the doors
     P.trim.add(tint(put(box(2.2, 3.2, 0.2), f, 0, 2.2 + 1.6, -6.8 - 0.05), pal.pillar))
     for (const sx of [-1, 1]) P.cloth.add(put(bannerPlane(1.4, 3.8), f, sx * 3.4, 2.2 + 3.6, -6.9))
     return

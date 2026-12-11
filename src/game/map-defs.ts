@@ -240,7 +240,7 @@ const AH = 92
 const CAMP = 122
 
 /**
- * The Ruined Plain: a fallen Earth Kingdom fortress, one great square of broken walls with an entrance in
+ * The Ruined Plain: a fallen Stoneward fortress, one great square of broken walls with an entrance in
  * each side, ruined houses along the walls and an open ground in the middle round the Heartstone, under the
  * walls of a great earth city on the northern horizon. Last Stand only.
  */

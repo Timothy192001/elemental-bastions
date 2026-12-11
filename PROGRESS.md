@@ -101,7 +101,7 @@ Plan: ELEMENTAL_BASTIONS_MASTER_PLAN.md   Branch: look-and-move
 | 96 | Caldera finish | TODO | | |
 | 97 | Map switching polish | TODO | | |
 | 98 | Performance pass | TODO | | |
-| 99 | Tests, docs and How to play | TODO | | |
+| 99 | Tests, docs and How to play | IN PROGRESS | | 99.4 done: franchise terms replaced in src comments (cities, base-plan, ruins, ruin-visuals, arena, map-defs, hand-pose, move, classes, posts), CLAUDE.md and HANDOFF.md; a search of src, docs, tools, public, README, CLAUDE, HANDOFF and ai-team finds none (the master plan keeps rule 7's list). "bender" / "bending" are plain words and stay. 99.1-99.3 to do. |
 | 100 | Release candidate | TODO | | |
 Done: 21/100
 

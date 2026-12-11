@@ -1,4 +1,4 @@
-// Demolished Earth Kingdom buildings on the open ground (MASTER_PLAN 8.8, the Ruined Plain). Pure: where
+// Demolished Stoneward buildings on the open ground (MASTER_PLAN 8.8, the Ruined Plain). Pure: where
 // each ruin stands and what lies there, as plain pieces in world coordinates, plus the colliders. The
 // drawing (ruin-visuals.ts) and the colliders both come from the same pieces, so what you see is what
 // you bump into. Everything is seeded: the same map always lays out the same ruins.

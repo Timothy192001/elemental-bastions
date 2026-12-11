@@ -1,4 +1,4 @@
-// Draws the demolished Earth Kingdom buildings (MASTER_PLAN 8.8) from the pieces in ruins.ts: broken
+// Draws the demolished Stoneward buildings (MASTER_PLAN 8.8) from the pieces in ruins.ts: broken
 // stone walls with plaster flaking off them, wall slabs lying flat, green-tiled roofs fallen whole or in
 // halves, toppled and broken pillars, charred beams, heaps of cut stone and rough rock, and loose roof
 // tiles. Everything is merged per material or instanced: about eight draw calls for the whole plain.
@@ -12,7 +12,7 @@ import { smokeMesh, type Plume } from './smoke-visuals.ts'
 
 // ---------- looks ----------
 
-/** Earth Kingdom colours, weathered: plaster gone grey-tan, roof greens faded and dusty. */
+/** Stoneward colours, weathered: plaster gone grey-tan, roof greens faded and dusty. */
 const LOOK = {
   // the granite of the Earth city walls, gone dusty
   stone: [0xc9c2ae, 0xbab39f, 0xd4ccb6, 0xaea793],

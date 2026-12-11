@@ -100,7 +100,7 @@ export const MOVE = {
   slideMax: 1.15,
 } as const
 
-// ---- Bend-flight (Avatar style): each element "flies" its own way ----
+// ---- Bend-flight: each element "flies" its own way ----
 //
 // Hold Jump in the air (or press it with no double jump left) to fly while the meter lasts.
 // Let go, run dry, dodge or land, and you fall normally. Vertical control is one rule for all:

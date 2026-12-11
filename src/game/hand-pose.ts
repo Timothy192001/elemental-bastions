@@ -82,7 +82,7 @@ export function pickHandShapes(c: HandContext): { left: HandShape; right: HandSh
     if (OPEN_KATA.has(c.kata)) return { left: 'palm', right: 'palm' }
     return { left: 'fist', right: 'fist' }
   }
-  // Gathering a bend: open hands shaping the element (Avatar-style), in the air and on the ground.
+  // Gathering a bend: open hands shaping the element, in the air and on the ground.
   if (c.charging) return { left: 'palm', right: 'palm' }
   if (c.flying) {
     // Jets push from the palms; the glider and the spout balance on open hands; the slab surfer

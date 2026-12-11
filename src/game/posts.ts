@@ -1,5 +1,5 @@
 /**
- * Command posts and reinforcement tickets (Battlefront style), for 2 to 4 teams (MASTER_PLAN 5.2).
+ * Command posts and reinforcement tickets (team shooter style), for 2 to 4 teams (MASTER_PLAN 5.2).
  * Pure rules: no Three.js, no DOM, no randomness. game.ts feeds it unit positions and reads views /
  * events back. Teams are the numbers from modes.ts `teamsFor` (0 = the player's team).
  *

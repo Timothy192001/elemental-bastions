@@ -1,6 +1,6 @@
 # Elemental Bastions — notes for Claude Code
 
-You are continuing development of **Elemental Bastions**, a phone-first single-player browser game. Read `HANDOFF.md` for the current live state, the Battlefront-style roadmap, and the immediate next step. Read `README.md` for player-facing controls and the match pitch. Keep this file accurate when you change architecture.
+You are continuing development of **Elemental Bastions**, a phone-first single-player browser game. Read `HANDOFF.md` for the current live state, the large-battle roadmap, and the immediate next step. Read `README.md` for player-facing controls and the match pitch. Keep this file accurate when you change architecture.
 
 Timothy (MacBook Air, user `timothycampbell`) will work with you in this repo. Jarvis (another assistant) handles testing against the live Netlify site and deploys. Do not deploy yourself.
 
@@ -282,7 +282,7 @@ CSS prefixes (keep new UI on its own prefix):
 - `ebl-` map loading card (`#ebl-load`, look plan Step 84)
 - `ebk-` ticket HUD (Conquest post diamonds `#ebk-posts` / `.ebk-post`; the ticket counts live in the team chips)
 
-**HUD corners (target Battlefront layout):** kill feed **top-left**, radar **top-right**, tickets **top-center**.
+**HUD corners (target large-battle layout):** kill feed **top-left**, radar **top-right**, tickets **top-center**.
 
 **Current live layout differs slightly**, because the feed collided with the gear and “?” on the left: radar is top-right; `#mute` and the kill feed stack **under the radar** on the right; gear and “?” stay left (desktop top-left; on 844×390 they sit just right of the old minimap slot). The top bar has extra right padding so the objective / core strip clear the radar. FPS sits left of the radar on desktop, and under the left stack on the phone landscape layout. When you add tickets at top-center, you may move the kill feed back to top-left **only if** it does not overlap the gear, “?”, or the top bar. Re-check 1280×800 and 844×390.
 
