@@ -12,6 +12,7 @@ const MAPS = {
   'ruined-plain': { mode: 'stand', cam: [[70, 45, -95], [0, 0, 5]] },
   'hollow-citadel': { mode: 'assault', cam: [[-160, 140, -60], [0, 0, 120]] },
   'kagami-caldera': { mode: 'conquest', cam: [[-95, 60, -120], [0, 0, 10]] },
+  'mars-hill': { mode: 'chaos', cam: [[95, 30, 60], [-10, 4, -60]] },
 }
 
 ;(async () => {
@@ -25,13 +26,18 @@ const MAPS = {
     p.on('pageerror', (e) => errs.push('pageerror ' + e.message))
     await p.addInitScript((a) => {
       localStorage.setItem('eb_tutorial_seen', '1')
+      localStorage.setItem('eb_controls_hide', '1')
       localStorage.setItem('eb_settings', JSON.stringify({ quality: a.q, damageNumbers: false }))
       localStorage.setItem('eb_match', JSON.stringify({ map: a.id, mode: a.mode }))
     }, { id, mode: m.mode, q: process.env.QUALITY || 'high' })
     await p.goto(`http://127.0.0.1:${process.env.PORT || 47321}/`, { timeout: 180000 })
     await p.waitForFunction(() => window.__bastions, null, { timeout: 300000 })
-    await p.click('#choices .choice[data-faction="earth"]', { timeout: 180000 })
-    await p.click('.ebq-start', { timeout: 180000 })
+    // the menu picks the mode first, then the bastion (Tim, 11 Dec)
+    await p.waitForFunction(() => !document.getElementById('menu').hidden, null, { timeout: 180000 })
+    await p.evaluate((mode) => document.querySelector(`#modes .choice[data-mode="${mode}"]`)?.click(), m.mode)
+    await p.evaluate(() => document.querySelector('#choices .choice[data-faction="earth"]').click())
+    await p.waitForFunction(() => window.__bastions.warmed(), null, { timeout: 600000, polling: 1000 })
+    await p.evaluate(() => document.querySelector('.ebq-start').click())
     await p.waitForFunction(() => window.__bastions.snapshot().state === 'play', null, { timeout: 900000, polling: 250 })
     await p.evaluate(() => window.__bastions.skipIntro())
     await p.clock.install()
