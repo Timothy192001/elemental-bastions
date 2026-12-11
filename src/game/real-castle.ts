@@ -40,12 +40,18 @@ export class RealCastle {
         root.traverse((o) => {
           if (!(o instanceof THREE.Mesh)) return
           const m = o.material as THREE.MeshStandardMaterial
-          let g = new THREE.BufferGeometry().setAttribute('position', o.geometry.getAttribute('position').clone())
+          // the far copies are quantized (packed integers): unpack to floats before moving them hundreds of metres
+          const src = o.geometry.getAttribute('position')
+          const pos = new Float32Array(src.count * 3)
+          for (let i = 0; i < src.count; i++) pos.set([src.getX(i), src.getY(i), src.getZ(i)], i * 3)
+          let g = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pos, 3))
           g.setIndex(o.geometry.getIndex())
           g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(place, o.matrixWorld))
           g = g.toNonIndexed() // flat faces: the far copy has no normals of its own
           g.computeVertexNormals()
-          col.copy(m.color ?? col.setRGB(1, 1, 1))
+          const own = REAL_CASTLE.colours[m.name || '']
+          if (own !== undefined) col.setHex(own)
+          else col.copy(m.color ?? col.setRGB(1, 1, 1))
           const n = g.getAttribute('position').count
           const c = new Float32Array(n * 3)
           for (let i = 0; i < n; i++) c.set([col.r, col.g, col.b], i * 3)
@@ -60,6 +66,7 @@ export class RealCastle {
         if (!g) continue
         g.computeBoundingSphere()
         const mesh = new THREE.Mesh(g, mats[role])
+        mesh.name = 'real-castle-' + role
         mesh.userData.onTerrain = true
         mesh.renderOrder = 1 // as the rest of the backdrop: after the sky sphere
         mesh.castShadow = mesh.receiveShadow = false

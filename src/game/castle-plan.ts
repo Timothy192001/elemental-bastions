@@ -18,6 +18,9 @@ export const REAL_CASTLE = {
   turrets: [[-25.5, -19.5], [25.5, -19.5], [-25.5, 19.5], [25.5, 19.5]] as const,
   /** the palace terrace (backdrop.ts: a 64 x 52 m stone platform) */
   terrace: [64, 52] as const,
+  /** colours by glTF material name, so the keep matches the capital (backdrop.ts LOOKS: green roofs, warm plaster);
+   *  other parts keep the model's own colour */
+  colours: { tile: 0x4f7a3a, plaster: 0xdccfb3, paper: 0xe4dbc6 } as Record<string, number>,
 }
 
 export type CastleRole = 'stone' | 'roof' | 'plaster' | 'dark'
