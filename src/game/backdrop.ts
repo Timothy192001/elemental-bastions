@@ -234,11 +234,13 @@ interface CapitalParts {
   roofs: Parts
   plaster: Parts
   dark: Parts
+  /** the palace's halls and corner pagodas, apart so real-castle.ts can swap in the keep (realism Stage 3) */
+  palace: { plaster: Parts; roofs: Parts; dark: Parts }
   houses: { x: number; y: number; z: number; w: number; h: number; d: number; yaw: number; seed: number }[]
 }
 
 function capital(bd: Backdrop, base: number): CapitalParts {
-  const out: CapitalParts = { stone: new Parts(), roofs: new Parts(), plaster: new Parts(), dark: new Parts(), houses: [] }
+  const out: CapitalParts = { stone: new Parts(), roofs: new Parts(), plaster: new Parts(), dark: new Parts(), palace: { plaster: new Parts(), roofs: new Parts(), dark: new Parts() }, houses: [] }
   const { stone, roofs, plaster, dark } = out
   const X = (a: number, r: number) => bd.x + Math.sin(a) * r
   const Z = (a: number, r: number) => bd.z + Math.cos(a) * r
@@ -298,10 +300,10 @@ function capital(bd: Backdrop, base: number): CapitalParts {
   ]
   let y = py
   halls.forEach((hl, i) => {
-    block(plaster, bd.x, y, bd.z, hl.w - 6, hl.h, hl.d - 6, 0, LOOKS.plaster[2])
+    block(out.palace.plaster, bd.x, y, bd.z, hl.w - 6, hl.h, hl.d - 6, 0, LOOKS.plaster[2])
     // a dark band of windows / columns on the field side
-    block(dark, bd.x, y + 1, bd.z - (hl.d - 6) / 2 - 0.05, hl.w - 10, hl.h - 3, 0.3, 0, LOOKS.dark)
-    bigRoof(roofs, bd.x, y + hl.h, bd.z, hl.w + 4, hl.d + 4, hl.roofH, 0, LOOKS.roof[i % 3])
+    block(out.palace.dark, bd.x, y + 1, bd.z - (hl.d - 6) / 2 - 0.05, hl.w - 10, hl.h - 3, 0.3, 0, LOOKS.dark)
+    bigRoof(out.palace.roofs, bd.x, y + hl.h, bd.z, hl.w + 4, hl.d + 4, hl.roofH, 0, LOOKS.roof[i % 3])
     y += hl.h + hl.roofH * 0.45
   })
   // four corner pagodas round the palace
@@ -311,8 +313,8 @@ function capital(bd: Backdrop, base: number): CapitalParts {
     let ty = py
     for (let f = 0; f < 4; f++) {
       const w = 9 - f * 1.6
-      block(plaster, x, ty, z, w, 4, w, 0, LOOKS.plaster[(f + 1) % 4])
-      bigRoof(roofs, x, ty + 4, z, w + 4, w + 4, 2.8, 0, LOOKS.roof[f % 3])
+      block(out.palace.plaster, x, ty, z, w, 4, w, 0, LOOKS.plaster[(f + 1) % 4])
+      bigRoof(out.palace.roofs, x, ty + 4, z, w + 4, w + 4, 2.8, 0, LOOKS.roof[f % 3])
       ty += 5.2
     }
   }
@@ -399,7 +401,18 @@ export function buildBackdrop(scene: THREE.Scene, bd: Backdrop | null): { meshes
   put(role(parts.stone.mesh(stoneMat, false), 'stone'))
   put(role(parts.roofs.mesh(roofMat, false), 'roof'))
   put(role(parts.plaster.mesh(plasterMat, false), 'plaster'))
-  put(parts.dark.mesh(darkMat, false))
+  const dark = parts.dark.mesh(darkMat, false)
+  if (dark) dark.userData.castleRole = 'dark' // realism hook (Stage 3): real-castle.ts shares this material
+  put(dark)
+  // the palace's halls and pagodas, on their own (realism hook, Stage 3: real-castle.ts hides them for the keep)
+  const palaceAt = { x: bd.x, y: base + CAP.top, z: bd.z }
+  for (const [p, mat, r] of [[parts.palace.plaster, plasterMat, 'plaster'], [parts.palace.roofs, roofMat, 'roof'], [parts.palace.dark, darkMat, '']] as const) {
+    const o = p.mesh(mat, false)
+    if (!o) continue
+    if (r) o.userData.realRole = r
+    o.userData.palaceAt = palaceAt
+    put(o)
+  }
   // houses: one instanced body and one instanced roof
   const H = parts.houses
   if (H.length) {

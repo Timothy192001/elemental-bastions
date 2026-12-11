@@ -9,11 +9,11 @@ that plan owns. Never pushed to main or to `look-and-move`.
 
 | Stage | Title | Status | Commit | Note |
 |---|---|---|---|---|
-| 0 | Sync, audit and baseline | DONE | (this commit) | Audit below; baseline sheets = docs/look/baseline (main's look is unchanged since, see docs/realism/00-baseline/README.md) |
-| 1 | Asset pipeline, credits and size guard | TODO | | |
-| 2 | Real materials (walls, roofs, timber, cliffs, ground) | TODO | | |
-| 3 | Japanese castle architecture from kit pieces | BLOCKED (network) | | 3dassets.dev is not allowed by this cloud environment's network settings; Hanamori needs Tim's download |
-| 4 | Mountains, cliffs, terrain, far view | TODO | | backdrop.ts is untouched by look-and-move: lowest-conflict visual stage |
+| 0 | Sync, audit and baseline | DONE | bd6c3d0 | Audit below; baseline sheets = docs/look/baseline (main's look is unchanged since, see docs/realism/00-baseline/README.md) |
+| 1 | Asset pipeline, credits and size guard | DONE | f3265cb | tools/assets, CREDITS.md, Credits screen, budget + credits tests |
+| 2 | Real materials (walls, roofs, timber, cliffs, ground) | DONE (far capital only) | b1c0f26 | Scanned stone / roof / plaster on the Ruined Plain's far capital. City walls and roofs belong to look-and-move 71-72: the sets are ready for them |
+| 3 | Japanese castle architecture from kit pieces | DONE (far capital keep) | (this commit) | CC0 AI-assisted castle kit from 3dassets.dev (host now allowed); a keep and 4 turrets replace the far capital's box palace. Hanamori Village still needs Tim's download |
+| 4 | Mountains, cliffs, terrain, far view | DONE | 5ce8a92 | Sharper crests, strata, scanned rock on steep far land, higher snow line |
 | 5 | Trees, bamboo, flowers, grass | TODO | | look-and-move 66-69 already rebuilt trees and grass |
 | 6 | Soldiers that look like an army | TODO | | |
 | 7 | More melee and movement clips (CC0) | WAITS ON TIM | | Needs Quaternius UAL2 download |
@@ -89,8 +89,9 @@ Draw calls and triangles are the steady measure.
   (shared things only); (f) roofs and clutter: 72, 73; (g) crowd at distance: 24 team rim on phones, 28; (h) smoke:
   58 flipbook smoke; tents and ice: not addressed (76 for ice rim only); (i) contact shadows: 16 blob shadows;
   (j) credits and texture compression: **not addressed**.
-- **Network:** Poly Haven, npm and OpenGameArt are reachable from this container. `3dassets.dev` and `ambientcg.com`
-  are blocked by the cloud environment's network settings, and `kenney.nl` refuses scripts.
+- **Network:** Poly Haven, npm and OpenGameArt are reachable from this container. `3dassets.dev`, `cdn.3dassets.dev`
+  and `ambientcg.com` were added to the cloud environment's allowed hosts on Dec 11 (Tim approved the prompt).
+  `kenney.nl` refuses scripts (Tim downloads those packs by hand).
 
 ## Decisions Tim can change
 

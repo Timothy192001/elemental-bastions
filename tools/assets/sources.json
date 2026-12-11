@@ -3,6 +3,120 @@
   "assets": [
     {
       "files": [
+        "models/japan/castle_turret.glb"
+      ],
+      "id": "3dassets:feudal-japan-castle-town/corner-turret-02dc2796",
+      "name": "Corner Turret (Sumi-yagura) (Feudal Japan Castle Town)",
+      "author": "3dassets",
+      "source": "3D Assets",
+      "url": "https://3dassets.dev/assets/feudal-japan-castle-town-corner-turret-02dc2796",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "fetched": "2026-12-11",
+      "aiAssisted": true,
+      "aiModels": [
+        "Claude Fable 5.1"
+      ],
+      "usedFor": "Corner turrets round the capital keep (far copy, Stage 3)",
+      "stage": "realism-3"
+    },
+    {
+      "files": [
+        "models/japan/castle_keep.glb"
+      ],
+      "id": "3dassets:feudal-japan-castle-town/keep-stone-base-d27b3f75",
+      "name": "Keep Stone Base (Feudal Japan Castle Town)",
+      "author": "3dassets",
+      "source": "3D Assets",
+      "url": "https://3dassets.dev/assets/feudal-japan-castle-town-keep-stone-base-d27b3f75",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "fetched": "2026-12-11",
+      "aiAssisted": true,
+      "aiModels": [
+        "Claude Fable 5.1"
+      ],
+      "usedFor": "The keep on the Ruined Plain capital (far copy, Stage 3)",
+      "stage": "realism-3"
+    },
+    {
+      "files": [
+        "models/japan/castle_keep.glb"
+      ],
+      "id": "3dassets:feudal-japan-castle-town/keep-tier-1-c73731cf",
+      "name": "Keep Tier 1 (Feudal Japan Castle Town)",
+      "author": "3dassets",
+      "source": "3D Assets",
+      "url": "https://3dassets.dev/assets/feudal-japan-castle-town-keep-tier-1-c73731cf",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "fetched": "2026-12-11",
+      "aiAssisted": true,
+      "aiModels": [
+        "Claude Fable 5.1"
+      ],
+      "usedFor": "The keep on the Ruined Plain capital (far copy, Stage 3)",
+      "stage": "realism-3"
+    },
+    {
+      "files": [
+        "models/japan/castle_keep.glb"
+      ],
+      "id": "3dassets:feudal-japan-castle-town/keep-tier-2-2b2da22b",
+      "name": "Keep Tier 2 (Feudal Japan Castle Town)",
+      "author": "3dassets",
+      "source": "3D Assets",
+      "url": "https://3dassets.dev/assets/feudal-japan-castle-town-keep-tier-2-2b2da22b",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "fetched": "2026-12-11",
+      "aiAssisted": true,
+      "aiModels": [
+        "Claude Fable 5.1"
+      ],
+      "usedFor": "The keep on the Ruined Plain capital (far copy, Stage 3)",
+      "stage": "realism-3"
+    },
+    {
+      "files": [
+        "models/japan/castle_keep.glb"
+      ],
+      "id": "3dassets:feudal-japan-castle-town/keep-tier-3-984b5b78",
+      "name": "Keep Tier 3 (Feudal Japan Castle Town)",
+      "author": "3dassets",
+      "source": "3D Assets",
+      "url": "https://3dassets.dev/assets/feudal-japan-castle-town-keep-tier-3-984b5b78",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "fetched": "2026-12-11",
+      "aiAssisted": true,
+      "aiModels": [
+        "Claude Fable 5.1"
+      ],
+      "usedFor": "The keep on the Ruined Plain capital (far copy, Stage 3)",
+      "stage": "realism-3"
+    },
+    {
+      "files": [
+        "models/japan/castle_keep.glb"
+      ],
+      "id": "3dassets:feudal-japan-castle-town/keep-top-tier-4368d6dd",
+      "name": "Keep Top Tier (Feudal Japan Castle Town)",
+      "author": "3dassets",
+      "source": "3D Assets",
+      "url": "https://3dassets.dev/assets/feudal-japan-castle-town-keep-top-tier-4368d6dd",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "fetched": "2026-12-11",
+      "aiAssisted": true,
+      "aiModels": [
+        "Claude Fable 5.1"
+      ],
+      "usedFor": "The keep on the Ruined Plain capital (far copy, Stage 3)",
+      "stage": "realism-3"
+    },
+    {
+      "files": [
         "textures/real/castle_wall_slates/castle_wall_slates_col_1024.webp",
         "textures/real/castle_wall_slates/castle_wall_slates_col_256.webp",
         "textures/real/castle_wall_slates/castle_wall_slates_col_512.webp",

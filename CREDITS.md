@@ -20,8 +20,8 @@ rips, or Mixamo files redistributed as standalone animations. Code licences: `TH
 | Rock 07, Rock 09 (models) | Jenelle van Heerden | [Poly Haven](https://polyhaven.com/a/rock_07) | 2026-12-06 | Boulders and field stones |
 | Universal Animation Library 1 + 2 (Standard) | Quaternius | [itch.io](https://quaternius.itch.io/universal-animation-library-2) | 2026-12-05 | The captains' 65-bone skeleton and clips (`captain_anims.glb` also holds 35 Kata_* clips made for this game) |
 | Universal Base Characters (Standard) | Quaternius | [itch.io](https://quaternius.itch.io/universal-base-characters) | 2026-12-06 | Captain face, eyes, brows and hair |
-| Cliff Side (texture) | James Ray Cock, Jenelle van Heerden, Dario Barresi | [Poly Haven](https://polyhaven.com/a/cliff_side) | 2026-12-11 | Mountains and valley cliffs (realism Stage 4) |
-| Wooden Lantern 01 (model) | James Ray Cock | [Poly Haven](https://polyhaven.com/a/wooden_lantern_01) | 2026-12-11 | Lantern clutter (realism Stage 3) |
+| Cliff Side (texture) | James Ray Cock, Jenelle van Heerden, Dario Barresi | [Poly Haven](https://polyhaven.com/a/cliff_side) | 2026-12-11 | Ready for valley cliffs; not used in the game yet |
+| Wooden Lantern 01 (model) | James Ray Cock | [Poly Haven](https://polyhaven.com/a/wooden_lantern_01) | 2026-12-11 | Ready for lantern clutter; not used in the game yet |
 | Castle Wall Slates (texture) | Rob Tuytel | [Poly Haven](https://polyhaven.com/a/castle_wall_slates) | 2026-12-11 | Far capital stone (Stage 2) |
 | Grey Roof Tiles (texture) | Rob Tuytel | [Poly Haven](https://polyhaven.com/a/grey_roof_tiles) | 2026-12-11 | Far capital roofs (Stage 2) |
 | Plastered Wall 03 (texture) | Rob Tuytel | [Poly Haven](https://polyhaven.com/a/plastered_wall_03) | 2026-12-11 | Far capital plaster (Stage 2) |
@@ -33,8 +33,13 @@ None yet.
 
 ## AI-assisted
 
-None yet. (3D Assets and Hanamori Village pieces, if used, are AI-assisted and dedicated to CC0 by their authors;
-they will be listed here.)
+Dedicated to CC0 by their publisher, made with AI help (3D Assets lists the model "Claude Fable 5.1"). Whether
+AI-made art can carry copyright at all is a legal grey area; CC0 gives up whatever rights exist.
+
+| Asset | Author | Source | Fetched | Used for |
+|---|---|---|---|---|
+| Keep Stone Base, Keep Tier 1, 2, 3, Keep Top Tier (models, pack "Feudal Japan Castle Town") | 3dassets | [3D Assets](https://3dassets.dev/assets/feudal-japan-castle-town-keep-tier-1-c73731cf) | 2026-12-11 | Stacked into the far capital's castle keep, `models/japan/castle_keep.glb` (Stage 3) |
+| Corner Turret (Sumi-yagura) (model, same pack) | 3dassets | [3D Assets](https://3dassets.dev/assets/feudal-japan-castle-town-corner-turret-02dc2796) | 2026-12-11 | The keep's four corner turrets, `models/japan/castle_turret.glb` (Stage 3) |
 
 ## Made for this game, source to confirm
 

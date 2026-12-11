@@ -3,11 +3,13 @@
 // colours as the tint and its far haze. backdrop.ts tags each mesh with `userData.realRole`; world.ts calls
 // `setTier` from setPlantDetail (hook only). The first call picks each material's maps (before the first frame);
 // later calls only swap texture sizes (no shader rebuild mid-match). Off switch: REAL_BACKDROP.on = false.
+// Stage 3 swaps the capital's palace for a real castle keep (real-castle.ts) once these materials exist.
 // Stage 4 adds the far land (role 'land': rock on its slopes and peaks; backdrop.ts sharpens the crests).
 import * as THREE from 'three'
 import { farHazeShader } from './backdrop.ts'
 import type { RealTier } from './real-plan.ts'
 import { disposeReal, realMaterial, retierReal } from './real-materials.ts'
+import { RealCastle } from './real-castle.ts'
 
 /** Tuning (listed in HANDOFF.md). */
 export const REAL_BACKDROP = {
@@ -26,8 +28,11 @@ type Role = 'stone' | 'roof' | 'plaster' | 'land'
 export class RealBackdrop {
   private made = false
   private mats: THREE.Material[] = []
+  readonly castle: RealCastle
 
-  constructor(private parts: THREE.Object3D[]) {}
+  constructor(private parts: THREE.Object3D[]) {
+    this.castle = new RealCastle(parts)
+  }
 
   setTier(tier: RealTier): void {
     if (!REAL_BACKDROP.on || !this.parts.length) return
@@ -55,9 +60,11 @@ export class RealBackdrop {
       old.dispose()
       this.mats.push(m)
     }
+    void this.castle.load() // Stage 3: after the menu, never blocks the match start
   }
 
   dispose(): void {
+    this.castle.dispose()
     for (const m of this.mats) m.dispose()
     this.mats = []
     disposeReal()
