@@ -120,6 +120,27 @@ export function wantsCrowd(distance: number, pxPerMetreAt1m: number, now: boolea
   return now ? px < CROWD.px * CROWD.back : px < CROWD.px
 }
 
+/** Look plan Step 27.1: a soldier taking up or handing back a full captain cross-fades (dithered) over `time` s. */
+export const LOD_FADE = { time: 0.3 }
+
+/** Steps the captain's share (0 crowd soldier .. 1 full captain) toward 1 when `toCaptain`, else toward 0. */
+export function stepFade(share: number, dt: number, toCaptain: boolean): number {
+  const d = Math.max(0, dt) / LOD_FADE.time
+  return toCaptain ? Math.min(1, share + d) : Math.max(0, share - d)
+}
+
+/** The same screen-door pattern the shaders use (interleaved gradient noise, 0..1) at a pixel. A pixel shows
+ *  the captain when its value is under the share and the crowd soldier otherwise, so the two never overlap. */
+export function ditherAt(px: number, py: number): number {
+  const f = (v: number) => v - Math.floor(v)
+  return f(52.9829189 * f(px * 0.06711056 + py * 0.00583715))
+}
+
+/** `ditherAt` in GLSL: `float ebDither()` at this fragment. */
+export const DITHER_GLSL = `
+float ebDither() { return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); }
+`
+
 /** Sphere-in-view test for culling a fighter: the body (radius r) or its shadow's far end. Planes are
  * [nx, ny, nz, d] with the inside where n·p + d >= 0 (three.js Frustum planes). */
 export function sphereSeen(planes: readonly (readonly [number, number, number, number])[], x: number, y: number, z: number, r: number): boolean {

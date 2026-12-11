@@ -18,6 +18,7 @@ import type { ElementId } from './elements.ts'
 import { ORDER } from './elements.ts'
 import { ARMY, CROWD_CLIPS, bakeFrames, frameAt, type ClipSpan, type CrowdClip } from './army.ts'
 import { CUTS, captainClips, loadCaptain, runLodJob } from './captain.ts'
+import { DITHER_GLSL } from './lod.ts'
 
 /** Most soldiers of one element drawn at once. */
 const CAPACITY = 320
@@ -59,6 +60,8 @@ interface Band {
   matrix: THREE.InstancedBufferAttribute
   anim: THREE.InstancedBufferAttribute
   glow: THREE.InstancedBufferAttribute
+  /** Step 27.1: the lent captain's share while it cross-fades (this soldier's pixels under it are left out) */
+  fade: THREE.InstancedBufferAttribute
   count: number
   tris: number
 }
@@ -161,7 +164,7 @@ export class Crowd {
    * legion-look.ts). False if off screen or not baked.
    */
   // `seed` (0..1, stable per soldier; look plan Step 28.2): height ±4% and a ±5% colour shift (0.5 = none)
-  add(id: ElementId, x: number, y: number, z: number, yaw: number, scale: number, clip: CrowdClip, t: number, r: number, g: number, bl: number, legion = 0, seed = 0.5): boolean {
+  add(id: ElementId, x: number, y: number, z: number, yaw: number, scale: number, clip: CrowdClip, t: number, r: number, g: number, bl: number, legion = 0, seed = 0.5, fade = 0): boolean {
     const baked = this.els.get(id)
     if (!baked) return false
     const far = Math.hypot(x - this.eye.x, z - this.eye.z) > this.farFrom
@@ -192,6 +195,7 @@ export class Crowd {
     gl[i * 3] = r
     gl[i * 3 + 1] = g
     gl[i * 3 + 2] = bl
+    ;(b.fade.array as Float32Array)[i] = fade
     this.drawn++
     return true
   }
@@ -204,7 +208,7 @@ export class Crowd {
         m.visible = b.count > 0
       }
       if (b.count === 0) continue
-      for (const [attr, size] of [[b.matrix, 16], [b.anim, 4], [b.glow, 3]] as const) {
+      for (const [attr, size] of [[b.matrix, 16], [b.anim, 4], [b.glow, 3], [b.fade, 1]] as const) {
         attr.clearUpdateRanges()
         attr.addUpdateRange(0, b.count * size)
         attr.needsUpdate = true
@@ -480,8 +484,9 @@ async function bake(id: ElementId): Promise<Baked | null> {
     const matrix = new THREE.InstancedBufferAttribute(new Float32Array(CAPACITY * 16), 16)
     const anim = new THREE.InstancedBufferAttribute(new Float32Array(CAPACITY * 4), 4)
     const glow = new THREE.InstancedBufferAttribute(new Float32Array(CAPACITY * 3), 3)
-    for (const a of [matrix, anim, glow]) a.setUsage(THREE.DynamicDrawUsage)
-    return { meshes: [], matrix, anim, glow, count: 0, tris: 0 }
+    const fade = new THREE.InstancedBufferAttribute(new Float32Array(CAPACITY), 1)
+    for (const a of [matrix, anim, glow, fade]) a.setUsage(THREE.DynamicDrawUsage)
+    return { meshes: [], matrix, anim, glow, fade, count: 0, tris: 0 }
   })
   for (const part of parts) {
     const g = part.mesh.geometry
@@ -507,6 +512,7 @@ async function bake(id: ElementId): Promise<Baked | null> {
       for (const [name, attr] of Object.entries(geo.attributes)) lg.setAttribute(name, attr)
       lg.setAttribute('aAnim', band.anim)
       lg.setAttribute('aGlow', band.glow)
+      lg.setAttribute('aFade', band.fade)
       const index = level === 0 ? part.index : part.far
       lg.setIndex(new THREE.BufferAttribute(index, 1))
       band.tris += index.length / 3
@@ -575,11 +581,12 @@ function crowdMaterial(src: THREE.MeshStandardMaterial): THREE.MeshStandardMater
     prev.call(src, sh, r)
     Object.assign(sh.uniforms, mat.userData.vat)
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\n' + VAT_HEAD + 'attribute vec3 aGlow;\nvarying vec3 vEbGlow;\nvarying float ebLeg;\nvarying float vEbVar;')
+      .replace('#include <common>', '#include <common>\n' + VAT_HEAD + 'attribute vec3 aGlow;\nattribute float aFade;\nvarying float vEbFade;\nvarying vec3 vEbGlow;\nvarying float ebLeg;\nvarying float vEbVar;')
       .replace('#include <beginnormal_vertex>', VAT_NRM)
-      .replace('#include <begin_vertex>', VAT_POS + 'vEbGlow = aGlow;\nebLeg = aAnim.w;\nvEbVar = instanceMatrix[1][1] / max(1e-4, length(instanceMatrix[0].xyz));')
+      .replace('#include <begin_vertex>', VAT_POS + 'vEbGlow = aGlow;\nvEbFade = aFade;\nebLeg = aAnim.w;\nvEbVar = instanceMatrix[1][1] / max(1e-4, length(instanceMatrix[0].xyz));')
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vEbGlow;\nvarying float ebLeg;\nvarying float vEbVar;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vEbGlow;\nvarying float vEbFade;\nvarying float ebLeg;\nvarying float vEbVar;\n' + DITHER_GLSL)
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vEbFade > 0.0 && ebDither() < vEbFade) discard;')
       .replace('#include <map_fragment>', '#include <map_fragment>\n' + LEGION_FRAG + VARIETY_FRAG)
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + LEGION_SURF)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vEbGlow;')

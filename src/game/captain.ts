@@ -19,7 +19,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import type { ElementId } from './elements.ts'
 import { MOVE, type FlightKind } from './move.ts'
 import { STORM, WIND, gustAt } from './wind.ts'
-import { pickLod, simplifyTo, wantsCrowd, type ClusterInput } from './lod.ts'
+import { DITHER_GLSL, pickLod, simplifyTo, wantsCrowd, type ClusterInput } from './lod.ts'
 import { dashLean } from './punch-fx.ts'
 import { EXPRESSIONS, pickExpression, type ExprShape, type FaceExpr } from './face-expr.ts'
 import { makeIdle, stepIdle, glanceLead } from './idle.ts'
@@ -3210,7 +3210,7 @@ const RIM_FRAG = `
   totalEmissiveRadiance += uTeamRim.rgb * pow(1.0 - ebNv, ${RIM.teamPow.toFixed(2)}) * uTeamRim.w;
 }`
 
-function addRim(mat: THREE.MeshStandardMaterial, team: { value: THREE.Vector4 }): void {
+function addRim(mat: THREE.MeshStandardMaterial, team: { value: THREE.Vector4 }, fade: { value: number }): void {
   if (mat.userData.rim) return
   mat.userData.rim = true
   const prev = mat.onBeforeCompile
@@ -3219,7 +3219,11 @@ function addRim(mat: THREE.MeshStandardMaterial, team: { value: THREE.Vector4 })
     prev.call(mat, sh, r)
     sh.uniforms.uRimCol = RIM.color
     sh.uniforms.uTeamRim = team
-    sh.fragmentShader = 'uniform vec3 uRimCol;\nuniform vec4 uTeamRim;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + RIM_FRAG)
+    // Step 27.1: a lent captain dithers in (and out) against its crowd soldier; 1 = whole
+    sh.uniforms.uCapFade = fade
+    sh.fragmentShader = ('uniform vec3 uRimCol;\nuniform vec4 uTeamRim;\nuniform float uCapFade;\n' + DITHER_GLSL + sh.fragmentShader)
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (uCapFade < 0.999 && ebDither() >= uCapFade) discard;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + RIM_FRAG)
   }
   mat.customProgramCacheKey = () => prevKey + '|eb-rim'
   mat.needsUpdate = true
@@ -3240,6 +3244,8 @@ function finishElement(root: THREE.Object3D, id: ElementId): void {
   root.userData.marksU = marksU
   const rimU = { value: new THREE.Vector4() }
   root.userData.rimU = rimU
+  const fadeU = { value: 1 }
+  root.userData.fadeU = fadeU
   const mats = new Set<THREE.MeshStandardMaterial>()
   root.traverse((o) => {
     const m = o as THREE.Mesh
@@ -3272,7 +3278,7 @@ function finishElement(root: THREE.Object3D, id: ElementId): void {
     }
     if (/leather/.test(name)) addLightLayer(mat, 'eb-leather', LEATHER_FRAG)
     if (/lacquer|fabric|torso_cloth|leather/.test(name)) addMarks(mat, marksU)
-    if (mat.isMeshStandardMaterial) addRim(mat, rimU)
+    if (mat.isMeshStandardMaterial) addRim(mat, rimU, fadeU)
   }
   const ASH = new THREE.Color(0.075, 0.07, 0.068)
   const MUD = new THREE.Color(0.075, 0.048, 0.024)

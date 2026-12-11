@@ -70,7 +70,7 @@ import { SKILL, comboLength, dodgeShot, guardPlan, normalizeDifficulty, pickRiva
 import { PerfGovernor } from './perf.ts'
 import { PostFX } from './post.ts'
 import { openProgress, recordEvent } from './progress.ts'
-import { sphereSeen } from './lod.ts'
+import { sphereSeen, stepFade } from './lod.ts'
 import { makeAccountCard, recordMatch } from './account-panel.ts'
 import { assaultBestLine, levelFor, standBestLine } from './account.ts'
 import { assaultMood, flyoverAt, flyoverDone, flyoverPath, flyoverTime, lineCall, lineKind, newAssaultCalls, throneCall, ticketCall, wantsFlyover, type AssaultCalls, type FlyKey } from './assault-calls.ts'
@@ -277,6 +277,10 @@ interface Fighter {
   marks: Marks
   /** look plan Step 30.2: match time until which this squad leader carries the tall banner */
   bannerUntil: number
+  /** look plan Step 27.1: a lent captain's share in its cross-fade with the crowd soldier (1 = whole), and
+   *  whether it is fading back out to be returned to the pool */
+  capFade: number
+  capLeaving: boolean
   // seconds left of an air hit's gust whipping hair and cloth, and its push (m/s, world) (MASTER_PLAN 6.4)
   gustT: number
   gustX: number
@@ -677,6 +681,7 @@ export class Game {
   private marks!: GroundMarks
   private blobs!: BlobShadows
   private banners!: SquadBanners
+  private capLeavingN = new Map<ElementId, number>()
   private tracks = new WeakMap<Fighter, TrackState>()
   // lagoon ripples from wading fighters (MASTER_PLAN 3.6)
   private wades = new WeakMap<Fighter, WadeState>()
@@ -2223,6 +2228,8 @@ export class Game {
       frostT: 0,
       marks: newMarks(),
       bannerUntil: 0,
+      capFade: 1,
+      capLeaving: false,
       gustT: 0,
       gustX: 0,
       gustZ: 0,
@@ -5239,7 +5246,15 @@ export class Game {
     const tier = this.perf.tier === 'high' ? 2 : this.perf.tier === 'medium' ? 1 : 0
     const pick = pickFull(dist, was, this.fullForce ?? CROWD_ARMY.full[tier], this.fullForce !== null ? Infinity : CROWD_ARMY.fullRange, CROWD_ARMY.keep)
     const want = new Set<number>(pick)
-    for (let i = 0; i < list.length; i++) if (was[i] && !want.has(i)) this.returnCaptain(list[i])
+    // Step 27.1: a captain no longer wanted fades back into its crowd soldier, then goes back to the pool
+    const leaving = this.capLeavingN
+    leaving.clear()
+    for (let i = 0; i < list.length; i++) {
+      const f = list[i]
+      if (!was[i]) continue
+      f.capLeaving = !want.has(i)
+      if (f.capLeaving) leaving.set(f.skin, (leaving.get(f.skin) ?? 0) + 1)
+    }
     // smoothness pass: each lend builds the captain a fresh animator; a wave arriving used to lend ten in
     // one frame (a stutter as enemies spawn in). A few a frame, nearest first; the crowd draws the rest meanwhile.
     let lends = LENDS_PER_FRAME
@@ -5251,7 +5266,7 @@ export class Game {
         if (lends <= 0) continue
         lends--
         this.lendCaptain(f, free.pop()!)
-      } else this.makeCaptain(f.skin)
+      } else if (!leaving.get(f.skin)) this.makeCaptain(f.skin)
     }
   }
 
@@ -5262,6 +5277,11 @@ export class Game {
     crowdFigureLive(f.figure, true)
     f.figure.anim = cap
     f.figure.bodyMat = cap.material
+    // Step 27.1: dithers in over LOD_FADE.time while the crowd soldier dithers out
+    f.capFade = 0
+    f.capLeaving = false
+    const fu = cap.root.userData.fadeU as { value: number } | undefined
+    if (fu) fu.value = 0
     this.capFresh.add(f)
     this.animAcc.delete(f)
   }
@@ -5273,6 +5293,10 @@ export class Game {
     if (!cap || !fig.crowd) return
     cap.root.removeFromParent()
     crowdFigureLive(fig, false)
+    const fu = cap.root.userData.fadeU as { value: number } | undefined
+    if (fu) fu.value = 1
+    f.capFade = 1
+    f.capLeaving = false
     fig.anim = null
     fig.bodyMat = fig.owned[0] as THREE.MeshStandardMaterial
     const free = this.capFree.get(cap.id) ?? []
@@ -5334,7 +5358,7 @@ export class Game {
     b.end(time)
   }
 
-  private drawCrowd(f: Fighter, time: number, dt: number): void {
+  private drawCrowd(f: Fighter, time: number, dt: number, fade = 0): void {
     const dur = this.crowd.clipLengths(f.skin)
     if (!dur) return
     const s = this.crowdLook
@@ -5371,7 +5395,7 @@ export class Game {
       k = 1
     }
     const root = f.figure.root
-    this.crowd.add(f.skin, root.position.x, root.position.y, root.position.z, f.drawYaw, root.scale.x, pose.clip, pose.t, g.r * k, g.g * k, g.b * k, f.legion ? LEGION.tint[f.legion] : 0, (f.id * 0.6180339) % 1)
+    this.crowd.add(f.skin, root.position.x, root.position.y, root.position.z, f.drawYaw, root.scale.x, pose.clip, pose.t, g.r * k, g.g * k, g.b * k, f.legion ? LEGION.tint[f.legion] : 0, (f.id * 0.6180339) % 1, fade)
     if (f.alive && f.burnT > 0 && dt > 0) this.burnWisps(f, dt)
     this.soakLook(f, dt)
   }
@@ -8866,6 +8890,16 @@ export class Game {
       fig.root.position.set(f.x, heightAt(f.x, f.z) + f.mv.y - (f.alive ? 0 : bodySink(f.deadT)), f.z)
       f.drawYaw = easeYaw(f.drawYaw, f.yaw, animDt, f.role === 'player' ? YAW_EASE.player : YAW_EASE.bot)
       fig.root.rotation.y = f.drawYaw
+      // Step 27.1: a lent captain cross-fades with its crowd soldier as it is lent and handed back
+      if (fig.crowd && fig.anim) {
+        f.capFade = stepFade(f.capFade, animDt, !f.capLeaving)
+        if (f.capLeaving && f.capFade <= 0) this.returnCaptain(f)
+        else {
+          const fu = fig.anim.root.userData.fadeU as { value: number } | undefined
+          if (fu) fu.value = f.capFade
+          if (f.capFade < 1) this.drawCrowd(f, time, 0, f.capFade)
+        }
+      }
       if (fig.crowd && !fig.anim) {
         this.drawCrowd(f, time, animDt)
         continue
