@@ -21,6 +21,7 @@ import { MOVE, type FlightKind } from './move.ts'
 import { STORM, WIND, gustAt } from './wind.ts'
 import { DITHER_GLSL, pickLod, simplifyTo, wantsCrowd, type ClusterInput } from './lod.ts'
 import { dashLean } from './punch-fx.ts'
+import { FLIGHT_FEEL, bankFor, glideBob, launchSpin, launchWeight, pitchFor, tumbleAngle } from './flight-feel.ts'
 import { EXPRESSIONS, pickExpression, type ExprShape, type FaceExpr } from './face-expr.ts'
 import { makeIdle, stepIdle, glanceLead } from './idle.ts'
 import { FINGERS, SHAPES, blendCurls, copyCurls, pickHandShapes, type HandCurls, type HandShape } from './hand-pose.ts'
@@ -218,6 +219,11 @@ export interface CaptainState {
   // Look plan Step 38: in the fight stance the legs turn toward the move and the upper body turns back
   // by `twist` (radians, about up); `backpedal` runs the stride backward.
   twist: number
+  /** Step 47: seconds since this flight began (-1 not flying), turning rate (rad/s, + right), seconds since the
+   *  flight meter ran out (-1 none: the tumble) */
+  flightT: number
+  turnRate: number
+  tumble: number
   backpedal: boolean
   // Step 44: sliding along the ground (the body leans back about the hips, feet first, and sinks)
   sliding: boolean
@@ -269,6 +275,9 @@ export function makeCaptainState(): CaptainState {
     dashT: -1,
     dashBack: false,
     twist: 0,
+    flightT: -1,
+    turnRate: 0,
+    tumble: -1,
     backpedal: false,
     sliding: false,
     groundAt: null,
@@ -388,6 +397,8 @@ export class CaptainAnimator {
   private flyW = 0 // 0..1: eased in when a flight starts, out when it ends
   private flyTilt = 0 // current forward pitch from flying (radians)
   private slideW = 0 // Step 44: how far into the slide pose (0..1)
+  private bank = 0 // Step 47: current roll into a turn in flight
+  private flyClock = 0
   private flyKind: FlightKind = 'jet'
   private air = new THREE.Vector3() // airflow past the body in the world (m/s), for the hanging parts
   private windT = Math.random() * 20 // own wind clock (Step 23)
@@ -1056,7 +1067,8 @@ export class CaptainAnimator {
     this.flyW += ((flyOn ? 1 : 0) - this.flyW) * (1 - Math.exp(-(flyOn ? FLY_EASE_IN : FLY_EASE_OUT) * dt))
     const fast = Math.min(1, s.speed / FLY_TILT_SPEED)
     // climbing hard (a jet take-off) stands the body up a little; falling out leans it on
-    const want = FLY_TILT[this.flyKind] * fast * (1 - 0.35 * Math.max(0, Math.min(1, s.vy / 6)))
+    // Step 47: and dives lean further in, climbs lean back
+    const want = FLY_TILT[this.flyKind] * fast * (1 - 0.35 * Math.max(0, Math.min(1, s.vy / 6))) + pitchFor(s.vy) * fast
     // the dash (8.1) leans into a forward burst and back against a backward one, quickly
     const dashing = s.alive && s.dashT >= 0
     // Step 44: a slide leans well back, feet first (procedural: there is no slide clip)
@@ -1100,11 +1112,33 @@ export class CaptainAnimator {
         turn = true
       }
     }
-    if (Math.abs(this.flyTilt) > 0.002) {
-      _q.setFromAxisAngle(_a.set(1, 0, 0), this.flyTilt)
+    // Step 47: the take-off pose (0.2 s), the bank into turns, the tumble when the meter runs out, the glide's bob
+    const launch = flyOn ? launchWeight(s.flightT) : 0
+    const lp = FLIGHT_FEEL.launch[this.flyKind]
+    const spin = flyOn ? launchSpin(this.flyKind, s.flightT) : 0
+    const bankWant = flyOn ? bankFor(s.turnRate, s.speed) : 0
+    this.bank += (bankWant - this.bank) * (1 - Math.exp(-FLIGHT_FEEL.bankEase * dt))
+    const tumble = s.alive ? tumbleAngle(s.tumble) : 0
+    this.flyClock += dt
+    const bob = this.flyKind === 'glide' ? glideBob(this.flyClock) * this.flyW : 0
+    const lift = bob - lp.drop * launch
+    if (spin) {
+      _q.setFromAxisAngle(_a.set(0, 1, 0), spin)
       _e2q.multiply(_q)
       turn = true
     }
+    const pitch = this.flyTilt + lp.pitch * launch + tumble
+    if (Math.abs(pitch) > 0.002) {
+      _q.setFromAxisAngle(_a.set(1, 0, 0), pitch)
+      _e2q.multiply(_q)
+      turn = true
+    }
+    if (Math.abs(this.bank) > 0.002) {
+      _q.setFromAxisAngle(_a.set(0, 0, 1), this.bank * this.flyW)
+      _e2q.multiply(_q)
+      turn = true
+    }
+    if (Math.abs(lift) > 0.001) turn = true
     if (!turn) return
     // turn about the hips: new position = pivot + R (old position - pivot), all in the parent's space
     this.rootQ0.copy(this.root.quaternion)
@@ -1115,6 +1149,7 @@ export class CaptainAnimator {
     this.root.position.copy(pp).add(_d.subVectors(p0, pp).applyQuaternion(_e2q))
     this.root.quaternion.premultiply(_e2q)
     if (this.slideW > 0.01) this.root.position.y -= SLIDE_POSE.drop * this.slideW * this.root.scale.y
+    if (Math.abs(lift) > 0.001) this.root.position.y += lift * this.root.scale.y
   }
 
   // The air streaming past a flyer: straight back from where the body faces, at its speed, plus the

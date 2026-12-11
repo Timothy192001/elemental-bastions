@@ -116,6 +116,7 @@ import { BlobShadows } from './blob-shadows.ts'
 import { SquadBanners } from './squad-banner-visuals.ts'
 import { MOVE_FEEL, slopeSpeedK } from './move-feel.ts'
 import { IMPACT, impactLevel, shakeFor, slamStun, stripInto, wallImpact } from './impact.ts'
+import { FLIGHT_FEEL, trailLevel } from './flight-feel.ts'
 import { VAULT, findVault, vaultHeight, type LowObstacle } from './traverse.ts'
 import { RUINS } from './ruins.ts'
 import { LOCK, STEP_IN, STRAFE, newStance, stepInDistance, stepInTime, orbitWant, pickTarget, shouldDrop, stepStance, strafeLegs, switchTarget, type LockFoe, type StanceMode } from './lockon.ts'
@@ -133,7 +134,7 @@ import { PLANT_SHARE } from './wind.ts'
 import { RAIN, normalizeWeather, pickWeather, weatherLook, type Weather } from './weather.ts'
 import { WeatherFX } from './weather-fx.ts'
 import { makeMotion, type MotionPose } from './rig.ts'
-import { YAW_EASE, animInterval, easeYaw, yawRate } from './smooth.ts'
+import { YAW_EASE, animInterval, easeYaw, wrapAngle, yawRate } from './smooth.ts'
 import { CAPTAIN_BUILDS, COAT, CROWD_LEVEL, RIM, harmonizeCaptain, loadCaptain, makeCaptainState, preloadCaptain, restartCaptain, type Captain } from './captain.ts'
 import { Crowd } from './crowd.ts'
 import {
@@ -296,6 +297,11 @@ interface Fighter {
   stepT: number
   /** Step 45: seconds before this fighter can hit a wall again */
   wallCd: number
+  /** Step 47: seconds into this flight (-1 not flying), seconds into the tumble after the meter ran out (-1 none),
+   *  and the drawn yaw at the last animation step (for the bank) */
+  flyT: number
+  tumbleT: number
+  animYaw: number
   /** look plan Step 29: a crowd soldier's stride phase in cycles of its moving clip (random start, so lines do not step together) */
   gait: number
   // seconds left of an air hit's gust whipping hair and cloth, and its push (m/s, world) (MASTER_PLAN 6.4)
@@ -2294,6 +2300,9 @@ export class Game {
       stepVz: 0,
       stepT: 0,
       wallCd: 0,
+      flyT: -1,
+      tumbleT: -1,
+      animYaw: 0,
       gait: Math.random(),
       gustT: 0,
       gustX: 0,
@@ -3273,6 +3282,12 @@ export class Game {
       f.commandT = Math.max(0, f.commandT - dt)
       f.stunT = Math.max(0, f.stunT - dt)
       f.wallCd = Math.max(0, f.wallCd - dt)
+      f.flyT = f.mv.flying ? (f.flyT < 0 ? 0 : f.flyT + dt) : -1
+      if (f.mv.flightSpent) f.tumbleT = 0
+      else if (f.tumbleT >= 0) {
+        f.tumbleT += dt
+        if (f.tumbleT >= FLIGHT_FEEL.tumble || f.mv.grounded) f.tumbleT = -1
+      }
       f.bendCd = Math.max(0, f.bendCd - dt)
       f.techCd = Math.max(0, f.techCd - dt)
       f.kitCd = Math.max(0, f.kitCd - dt)
@@ -5165,6 +5180,7 @@ export class Game {
   private vault: { t: number; dur: number; fromX: number; fromZ: number; toX: number; toZ: number; top: number; lift: number } | null = null
   private vaults = 0
   private wallHits = 0
+  private streakAcc = 0
 
   /** Step 45: a fighter knocked back into a wall, rock or tree hits it: the knockback stops there, a short
    *  slam (stun and a flinch from behind), dust and grit, a crack at the foot of stone, a thud, a shake near. */
@@ -5380,6 +5396,24 @@ export class Game {
     this.updateSlabFall(props.slab, dt)
     if (!this.slabFall) props.slab.visible = kind === 'surf' && flying
     if (!kind || dt <= 0) return
+    // Step 47: a speed streak only near top speed, off both shoulders, in the element's colour
+    const sp = Math.hypot(p.mv.vx, p.mv.vz)
+    const streak = flying ? trailLevel(sp, FLIGHT[p.faction].speed) : 0
+    if (streak > 0) {
+      this.streakAcc += dt * FLIGHT_FEEL.trailRate * streak
+      const side = 0.35
+      const sx = (-p.mv.vz / Math.max(sp, 1e-3)) * side
+      const sz = (p.mv.vx / Math.max(sp, 1e-3)) * side
+      for (; this.streakAcc >= 1; this.streakAcc--) {
+        const r = Math.random() < 0.5 ? 1 : -1
+        this.fx.trail(p.faction, p.x + sx * r, footY + 1.2, p.z + sz * r, -p.mv.vx * 0.5, 0, -p.mv.vz * 0.5)
+      }
+    }
+    // Step 47.3: Air's glide skims spray off water below it
+    if (kind === 'glide' && flying && p.mv.y < FLIGHT_FEEL.skim && inMoat(p.x, p.z, 0.5) && Math.random() < FLIGHT_FEEL.skimRate * dt * k) {
+      const lowK = 1 - p.mv.y / FLIGHT_FEEL.skim
+      this.fx.spray(p.x - p.mv.vx * 0.05, g + 0.05, p.z - p.mv.vz * 0.05, -p.mv.vx * 0.25 + (Math.random() - 0.5) * 2, 1.5 + 2.5 * lowK, -p.mv.vz * 0.25 + (Math.random() - 0.5) * 2, 0.6, 0.5 + 0.5 * lowK)
+    }
     this.trailAcc += dt * TRAIL_RATE * k
     const n = Math.floor(this.trailAcc)
     this.trailAcc -= n
@@ -5893,6 +5927,11 @@ export class Game {
     s.cast = f.cast
     s.castLead = f.castLead
     s.flying = mv.flying ? FLIGHT[f.faction].kind : this.storm.active && f === this.stormOwner ? 'spout' : ''
+    // Step 47: flight time (take-off pose), turning rate (bank; + = right, yaw falls turning right), tumble
+    s.flightT = mv.flying ? f.flyT : -1
+    s.turnRate = dt > 0 ? -wrapAngle(f.drawYaw - f.animYaw) / dt : 0
+    f.animYaw = f.drawYaw
+    s.tumble = f.tumbleT
     // The player's head follows the camera; feet settle onto the slope (player only, for cost).
     s.groundAt = hero ? heightAt : null
     s.baseY = heightAt(f.x, f.z) - (f.alive ? 0 : bodySink(f.deadT))
@@ -9942,7 +9981,7 @@ export class Game {
           // and the countdown (MASTER_PLAN 5.5), if it has started
           if (self.phase === 'play' && self.countT >= 0 && self.countT < FLOW.count) self.countT = FLOW.count + FLOW.goHold
         },
-        hold(opts: { forward?: number; strafe?: number; attack?: boolean; block?: boolean; jump?: boolean; dodge?: boolean; ability?: boolean; skill?: boolean; yaw?: number }) {
+        hold(opts: { forward?: number; strafe?: number; attack?: boolean; block?: boolean; jump?: boolean; dodge?: boolean; ability?: boolean; skill?: boolean; sprint?: boolean; yaw?: number }) {
           self.input.script = {
             forward: opts.forward ?? 0,
             strafe: opts.strafe ?? 0,
@@ -9952,6 +9991,7 @@ export class Game {
             dodge: !!opts.dodge,
             ability: !!opts.ability,
             skill: !!opts.skill,
+            sprint: opts.sprint,
           }
           if (typeof opts.yaw === 'number') self.camYaw = opts.yaw
         },
@@ -10294,6 +10334,29 @@ export class Game {
           f.z = z
           if (fresh) f.hp = f.maxHp
           return { x, z, id: f.id }
+        },
+        /** Step 45 pictures: give the foe nearest the player a knockback (m/s). */
+        knockFoe(vx: number, vz: number) {
+          const p = self.player()
+          const f = p ? self.nearestFighterNear(p.faction, p.x, p.z, 400) : null
+          if (!f) return null
+          f.kx = vx
+          f.kz = vz
+          return { id: f.id, x: f.x, z: f.z }
+        },
+        /** Step 45 pictures: the stone collider (0.9 m or wider) nearest (x, z) as { x, z, r }. */
+        nearestWall(x: number, z: number) {
+          let best: Circle | null = null
+          let bd = Infinity
+          for (const c of self.circles) {
+            if (c.r < IMPACT.stoneFrom) continue
+            const d = Math.hypot(c.x - x, c.z - z) - c.r
+            if (d < bd) {
+              bd = d
+              best = c
+            }
+          }
+          return best && { x: best.x, z: best.z, r: best.r }
         },
         /** Test hook (MASTER_PLAN 8.4): the player's hurt state, the damage graphics, recent hits' weights. */
         hurtInfo() {

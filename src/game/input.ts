@@ -76,7 +76,7 @@ export class Input {
   private navTimer = 0
   private padFocus: HTMLElement | null = null
   /** Set by the in-page test hook. Overrides the stick and keys while it is set. */
-  script: { forward: number; strafe: number; attack: boolean; block?: boolean; jump?: boolean; dodge?: boolean; ability?: boolean; skill?: boolean } | null = null
+  script: { forward: number; strafe: number; attack: boolean; block?: boolean; jump?: boolean; dodge?: boolean; ability?: boolean; skill?: boolean; sprint?: boolean } | null = null
   private padSkill = false
 
   private keys = new Set<string>()
@@ -316,6 +316,7 @@ export class Input {
       if (this.script.dodge !== undefined) this.dodgeHeld = this.script.dodge
       if (this.script.ability !== undefined) this.ability = this.script.ability
       if (this.script.skill !== undefined) this.skill = this.script.skill
+      if (this.script.sprint !== undefined) this.sprint = this.script.sprint
     }
   }
 

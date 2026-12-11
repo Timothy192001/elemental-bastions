@@ -199,6 +199,7 @@ export interface MoveState {
   slid: boolean // a slide started this tick
   slideEnded: boolean
   flightStarted: boolean
+  flightSpent: boolean // Step 47: the flight ended this tick because the meter ran out (the tumble)
   flightEnded: boolean
 }
 
@@ -277,6 +278,7 @@ export function makeMoveState(): MoveState {
     slid: false,
     slideEnded: false,
     flightStarted: false,
+    flightSpent: false,
     flightEnded: false,
   }
 }
@@ -518,6 +520,7 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
   s.slid = false
   s.slideEnded = false
   s.flightStarted = false
+  s.flightSpent = false
   s.flightEnded = false
   if (dt <= 0) return
   const fl = it.flight ?? null
@@ -584,7 +587,10 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
     s.flightT += dt
     // a flight can lose its settings mid-air (a bot's intent without one): it just ends (8.3 found this)
     if (fl) s.flightMeter = Math.max(0, s.flightMeter - dt / fl.duration)
-    if (!fl || !held || s.flightMeter <= 0 || s.grounded) endFlight(s)
+    if (!fl || !held || s.flightMeter <= 0 || s.grounded) {
+      s.flightSpent = !!fl && held && s.flightMeter <= 0 && !s.grounded
+      endFlight(s)
+    }
   } else if (fl && !s.grounded && s.dodgeT < 0 && s.dashT < 0 && s.flightMeter >= MOVE.flightMin) {
     const pressedSpent = it.jump && !s.jumped && !s.doubleJumped && s.airJumpsUsed >= MOVE.airJumps
     if (s.jumpHoldT >= MOVE.flightHold || pressedSpent) {
