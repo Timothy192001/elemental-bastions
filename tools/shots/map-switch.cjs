@@ -2,8 +2,10 @@
 // scene comes back to the same object count each time (World.dispose frees everything a map added), the heap does
 // not keep growing, and a match on the map already standing does not rebuild it.
 // Each round: end the match (forceEnd), Change setup, pick the next map on the Map row, Start, skip the intro, note
-// `mapInfo()` and the JS heap. env PORT (a built game), ROUNDS (default 3), MAPS (comma list; default the Map row's).
+// `mapInfo()` and the JS heap. env PORT (a built game), ROUNDS (default 3), MAPS (comma list; default the Map row's; e.g. bastions,mars-hill).
 const { chromium } = require('playwright')
+// a mode played on each map that is not on Bastion Siege's Map row
+const MODE_FOR = { 'ruined-plain': 'stand', 'hollow-citadel': 'assault', 'mars-hill': 'chaos' }
 ;(async () => {
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--js-flags=--expose-gc'] })
   const p = await b.newPage({ viewport: { width: 1280, height: 800 } })
@@ -40,6 +42,13 @@ const { chromium } = require('playwright')
         await p.click('#resetup')
       }
       first = false
+      // the Map row lists only the maps of the panel's mode: when this map is not there, go back through the Mode
+      // button to the mode cards and pick a mode played on it
+      if (!(await p.locator(`.ebq-opt[data-key="map:${id}"]`).count())) {
+        await p.click('.ebq-modepick', { timeout: 60000 })
+        await p.evaluate((m) => document.querySelector(`#modes .choice[data-mode="${m}"]`).click(), MODE_FOR[id] || 'siege')
+        await p.evaluate(() => document.querySelector('#choices .choice[data-faction="earth"]').click())
+      }
       await p.click(`.ebq-opt[data-key="map:${id}"]`, { timeout: 60000 })
       await p.click('.ebq-start', { timeout: 60000 })
       await p.waitForFunction(() => window.__bastions.snapshot().state === 'play', null, { timeout: 900000, polling: 250 })
