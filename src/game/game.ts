@@ -4521,6 +4521,8 @@ export class Game {
 
   /** Camera shake from an earth event at (x, z): full close to the player, fading with distance. */
   private earthShake(x: number, z: number, strength: number): void {
+    // look plan Step 77.1: the birds overhead scatter from a big blow
+    this.world.startle(x, z, Math.min(1, strength))
     const p = this.player()
     if (!p || !p.alive) return
     const k = shakeAt(strength, Math.hypot(p.x - x, p.z - z))

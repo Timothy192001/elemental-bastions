@@ -20,6 +20,7 @@ import { buildFortress } from './fortress-visuals.ts'
 import { fortressFeatures } from './fortress.ts'
 import { buildBackdrop } from './backdrop.ts'
 import { buildFarRidges } from './skyline.ts'
+import { buildLife } from './life.ts'
 import { ROAD, roadX } from './outposts.ts'
 import { currentMap } from './maps.ts'
 import { buildGroundChunks, type GroundChunks } from './ground-chunks.ts'
@@ -62,6 +63,8 @@ export interface World {
   pressGrass(x: number, z: number, strength: number): void
   /** Flatten the grass in a ring rolling out from (x, z) (an air slam or gust, MASTER_PLAN 6.4). */
   waveGrass(x: number, z: number, strength: number): void
+  /** Look plan Step 77.1: a big blast at (x, z) (0..1) scatters the birds near it. */
+  startle(x: number, z: number, strength: number): void
   /** The player standing in the grass: blades part around them (strength 0..1). */
   treadGrass(x: number, z: number, strength: number): void
   /** Something touched the lagoon at (x, z): a ripple ring if it is open water (MASTER_PLAN 3.6). */
@@ -1472,7 +1475,10 @@ export function buildWorld(scene: THREE.Scene): World {
   // The land past the rim and, on some maps, a great city on the horizon (scenery only).
   buildBackdrop(scene, currentMap().backdrop ?? null)
   // Look plan Step 75.3: layered far mountains in haze on maps with no backdrop (not the citadel's road)
-  if (!currentMap().backdrop && !currentMap().fortress) buildFarRidges(scene)
+  const farRidges = !currentMap().backdrop && !currentMap().fortress
+  if (farRidges) buildFarRidges(scene)
+  // Step 77: birds over the field and, past the far ridges, a distant battle
+  const life = buildLife(scene, farRidges)
 
   // Everything above was placed on flat ground at y = 0: lift it onto the terrain.
   for (const child of scene.children) {
@@ -1532,6 +1538,10 @@ export function buildWorld(scene: THREE.Scene): World {
     },
     waveGrass(x: number, z: number, strength: number) {
       nature.wave(x, z, strength)
+      life.startle(x, z, strength)
+    },
+    startle(x: number, z: number, strength: number) {
+      life.startle(x, z, strength)
     },
     treadGrass(x: number, z: number, strength: number) {
       nature.tread(x, z, strength)
@@ -1545,12 +1555,14 @@ export function buildWorld(scene: THREE.Scene): World {
     heat: surfaces.heat,
     setPlantDetail(tier: ConcreteTier) {
       nature.setDetail(tier)
+      life.setTier(tier)
       // look plan Step 14.3: Low has no bloom, so the brazier flames get soft halos there
       bases?.setHalos(tier === 'low')
     },
     update(time: number, cam: { x: number; y: number; z: number }) {
       ground.update(cam.x, cam.z, groundBudget)
       nature.update(time, cam)
+      life.update(time)
       bases?.update(time, cam)
       surfaces.update(time)
       for (const crystal of crystals) {
