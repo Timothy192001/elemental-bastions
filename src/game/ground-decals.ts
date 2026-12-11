@@ -8,6 +8,9 @@ import { surfaceAt } from './terrain.ts'
 export interface DecalOptions {
   /** Adds light (crater glow) instead of darkening. */
   glow?: boolean
+  /** Look plan Step 59: a second, additive layer over the same decals that shines like a wet surface (the sun's
+   *  glint and a sheen of sky at a low angle). The uniforms are shared, set once a frame by their owner. */
+  shine?: { sun: { value: THREE.Vector3 }; sunCol: { value: THREE.Color }; sky: { value: THREE.Color }; glint: number; sheen: number }
   /** How strongly the ground is darkened (or how bright the glow is). */
   strength: number
   /** Shader program key: one per decal look (three.js reuses programs with the same key). */
@@ -32,6 +35,9 @@ export class GroundDecals {
   private readonly up = new THREE.Vector3(0, 1, 0)
   private readonly p = new THREE.Vector3()
   private readonly s = new THREE.Vector3()
+
+  /** The wet-shine layer (Step 59), when asked for. */
+  shineMesh: THREE.InstancedMesh | null = null
 
   constructor(scene: THREE.Scene, readonly max: number, map: THREE.Texture, opts: DecalOptions) {
     const glow = !!opts.glow
@@ -87,6 +93,47 @@ export class GroundDecals {
     this.mesh.frustumCulled = false
     this.mesh.renderOrder = glow ? 2 : 1
     scene.add(this.mesh)
+    if (opts.shine) {
+      // the same instances (shared geometry and matrices), drawn after the darkening pass
+      const sh = opts.shine
+      const shineMat = new THREE.MeshBasicMaterial({
+        map,
+        transparent: true,
+        depthWrite: false,
+        fog: false,
+        blending: THREE.AdditiveBlending,
+        polygonOffset: true,
+        polygonOffsetFactor: -3,
+        polygonOffsetUnits: -6,
+      })
+      shineMat.onBeforeCompile = (shader) => {
+        shader.uniforms.uShSun = sh.sun
+        shader.uniforms.uShSunCol = sh.sunCol
+        shader.uniforms.uShSky = sh.sky
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\nattribute float aAlpha;\nattribute float aKind;\nvarying float vDecA;\nvarying float vDecK;\nvarying vec3 vShW;\nvarying vec3 vShN;')
+          .replace('#include <begin_vertex>', `#include <begin_vertex>
+vDecA = aAlpha;
+vDecK = aKind;
+mat4 shM = modelMatrix * instanceMatrix;
+vShW = (shM * vec4(transformed, 1.0)).xyz;
+vShN = normalize(mat3(shM) * vec3(0.0, 1.0, 0.0));`)
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', '#include <common>\nuniform vec3 uShSun;\nuniform vec3 uShSunCol;\nuniform vec3 uShSky;\nvarying float vDecA;\nvarying float vDecK;\nvarying vec3 vShW;\nvarying vec3 vShN;')
+          .replace('#include <map_fragment>', `float shape = texture2D(map, vec2(vMapUv.x * 0.5 + vDecK * 0.5, vMapUv.y)).a;
+          vec3 shV = normalize(cameraPosition - vShW);
+          float shF = pow(1.0 - clamp(dot(vShN, shV), 0.0, 1.0), 4.0);
+          float shG = pow(max(dot(reflect(-shV, vShN), normalize(uShSun)), 0.0), 48.0);
+          diffuseColor.rgb = (uShSunCol * shG * ${sh.glint.toFixed(3)} + uShSky * shF * ${sh.sheen.toFixed(3)}) * shape * vDecA;`)
+      }
+      shineMat.customProgramCacheKey = () => opts.key + '-shine'
+      const shine = new THREE.InstancedMesh(geo, shineMat, max)
+      shine.instanceMatrix = this.mesh.instanceMatrix
+      shine.frustumCulled = false
+      shine.renderOrder = 2
+      scene.add(shine)
+      this.shineMesh = shine
+    }
   }
 
   /** Lay a decal (oldest reused) at (x, z), `size` m across (`len` m long along `yaw`; random turn when

@@ -20,7 +20,7 @@ import { FxBus } from './fx.ts'
 import { FIRE, bladeFx, bladeShowing, heatGlow, perFrame, tipGlow } from './fire-fx.ts'
 import { FireVisuals } from './fire-visuals.ts'
 import { WATER, bladeFx as waterBladeFx, bladeShowing as waterShowing, dripRate, frostLevel, soakLevel } from './water-fx.ts'
-import { WaterVisuals } from './water-visuals.ts'
+import { WaterVisuals, syncWaterLight } from './water-visuals.ts'
 import { EARTH, alongPath, bladeFx as earthBladeFx, shakeAt, wallRise } from './earth-fx.ts'
 import { EarthVisuals, rockGeometry, rockMaterial, stoneWall } from './earth-visuals.ts'
 import { AIR, bladeFx as airBladeFx, hitLift, pressesAlong, streakStrength } from './air-fx.ts'
@@ -2463,6 +2463,7 @@ export class Game {
     this.fx.update(dt)
     this.smokeFx.syncScale(this.renderer, this.camera)
     this.smokeFx.syncLight(this.camera, this.sunDir, this.sun.color, this.hemi.color)
+    syncWaterLight(this.sunDir, this.sun.color, this.hemi.color, this.hemi.groundColor)
     this.smokeFx.update(dt)
     this.fire.update(dt, this.matchTime)
     this.water.update(dt, this.matchTime)

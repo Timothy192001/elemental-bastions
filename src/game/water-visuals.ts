@@ -19,6 +19,41 @@ type WaterLook = 'water' | 'jet' | 'ice'
 // Clear water: blue-green body, a bright edge where the surface turns away from you (fresnel), a sun
 // glint, and (FOAM_V) white foam along the top of a wave. ICE: pale, see-through, white frost edges.
 // The surface normal comes from screen derivatives, so flat facets (ice) read as cut faces.
+/** Look plan Step 59: water and ice effects in the scene's light. One set of uniforms shared by every
+ *  `waterMaterial` (set once a frame by `syncWaterLight`): the sun's direction and colour, the sky and ground
+ *  light for the reflection (water mirrors the sky at a glancing angle), and the rim light. */
+export const WATER_LIGHT = {
+  uSunW: { value: new THREE.Vector3(0.45, 0.8, 0.35).normalize() },
+  uSunCol: { value: new THREE.Color(1, 0.95, 0.85) },
+  uSkyCol: { value: new THREE.Color(0.75, 0.84, 0.92) },
+  uGndCol: { value: new THREE.Color(0.45, 0.4, 0.33) },
+}
+
+/** Tuning for Step 59 (in the shader as constants: changing them needs no new program at run time). */
+export const WATER_LOOK = {
+  /** how much of the body colour the sky and sun light (the rest stays its own) */
+  lit: 0.55,
+  /** foam never goes darker than this share of white in shade */
+  foamFloor: 0.85,
+  /** fresnel share mirrored from the sky */
+  mirror: 0.7,
+  /** sun glint: sharpness and strength for water, ice */
+  glint: [60, 1.3],
+  iceGlint: [220, 2.6],
+  /** ice rim light toward the sky's colour */
+  iceRim: 0.55,
+}
+
+const f3 = (n: number): string => n.toFixed(3)
+
+/** Point the shared water light at this frame's sun and sky (`game.ts`, once a frame). */
+export function syncWaterLight(sunDir: THREE.Vector3, sun: THREE.Color, sky: THREE.Color, ground: THREE.Color): void {
+  WATER_LIGHT.uSunW.value.copy(sunDir).normalize()
+  WATER_LIGHT.uSunCol.value.copy(sun)
+  WATER_LIGHT.uSkyCol.value.copy(sky)
+  WATER_LIGHT.uGndCol.value.copy(ground)
+}
+
 export function waterMaterial(look: WaterLook, foamV: boolean, vertAlpha: boolean, body: number): THREE.ShaderMaterial {
   const defines: Record<string, string> = {}
   if (look === 'ice') defines.ICE = ''
@@ -32,7 +67,7 @@ export function waterMaterial(look: WaterLook, foamV: boolean, vertAlpha: boolea
       uFoam: { value: look === 'jet' ? 0.45 : 0 },
       // how solid the water body is where you look straight through it
       uBody: { value: body },
-      uSun: { value: new THREE.Vector3(0.45, 0.8, 0.35).normalize() },
+      ...WATER_LIGHT,
     },
     vertexShader: /* glsl */ `
       #ifdef VERT_ALPHA
@@ -61,7 +96,10 @@ export function waterMaterial(look: WaterLook, foamV: boolean, vertAlpha: boolea
       uniform float uLevel;
       uniform float uFoam;
       uniform float uBody;
-      uniform vec3 uSun;
+      uniform vec3 uSunW;
+      uniform vec3 uSunCol;
+      uniform vec3 uSkyCol;
+      uniform vec3 uGndCol;
       varying vec3 vWorld;
       varying vec2 vUv;
       varying float vA;
@@ -77,26 +115,37 @@ export function waterMaterial(look: WaterLook, foamV: boolean, vertAlpha: boolea
         vec3 v = normalize(cameraPosition - vWorld);
         if (dot(n, v) < 0.0) n = -n;
         float fres = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
+        vec3 r = reflect(-v, n);
+        // Step 59: the sky (or the ground, looking down) mirrored at a glancing angle; the body lit by sun and sky
+        vec3 sky = mix(uGndCol, uSkyCol, smoothstep(-0.25, 0.45, r.y));
+        float diffuse = max(dot(n, uSunW), 0.0) * 0.6 + 0.4;
+        vec3 light = mix(vec3(1.0), uSkyCol * 0.7 + uSunCol * diffuse * 0.45, ${f3(WATER_LOOK.lit)});
+        float shade = clamp(dot(light, vec3(0.333)), 0.0, 1.5);
         vec3 col;
         float a;
+        float spec;
         #ifdef ICE
-          col = mix(vec3(0.62, 0.84, 0.95), vec3(1.0), fres * 0.95);
+          col = vec3(0.62, 0.84, 0.95) * light;
+          col = mix(col, sky * 1.15 + 0.1, fres * 0.9);
+          // a cold rim toward the sky's colour, and a sharp, small highlight off the facets
+          col += uSkyCol * fres * ${f3(WATER_LOOK.iceRim)};
           a = uBody + fres * 0.55;
+          spec = pow(max(dot(r, uSunW), 0.0), ${f3(WATER_LOOK.iceGlint[0])}) * ${f3(WATER_LOOK.iceGlint[1])};
         #else
           float rip = noise(vWorld.xz * 2.6 + vec2(uTime * 1.7, -uTime * 1.3)) * 0.6 + noise(vWorld.xy * 5.0 - uTime * 2.2) * 0.4;
-          col = mix(vec3(0.24, 0.66, 0.72), vec3(0.06, 0.34, 0.44), 0.3 + 0.5 * rip);
-          col = mix(col, vec3(0.78, 0.94, 0.98), fres * 0.5);
+          col = mix(vec3(0.24, 0.66, 0.72), vec3(0.06, 0.34, 0.44), 0.3 + 0.5 * rip) * light;
+          col = mix(col, sky, fres * ${f3(WATER_LOOK.mirror)});
           a = uBody + fres * 0.4;
           float foam = uFoam * (0.6 + 0.4 * rip);
           #ifdef FOAM_V
             foam = max(foam, smoothstep(0.62, 0.92, vUv.y) * (0.55 + 0.45 * noise(vec2(vUv.x * 70.0 - uTime * 2.0, vUv.y * 9.0 + uTime * 3.0))));
           #endif
-          col = mix(col, vec3(0.97, 1.0, 1.0), foam);
+          // foam stays white in shade: lit, but never below the floor
+          col = mix(col, vec3(0.97, 1.0, 1.0) * max(${f3(WATER_LOOK.foamFloor)}, min(1.0, shade)), foam);
           a = max(a, foam * 0.92);
+          spec = pow(max(dot(r, uSunW), 0.0), ${f3(WATER_LOOK.glint[0])}) * ${f3(WATER_LOOK.glint[1])};
         #endif
-        vec3 r = reflect(-v, n);
-        float spec = pow(max(dot(r, uSun), 0.0), 60.0);
-        col += vec3(1.0) * spec * 1.3;
+        col += uSunCol * spec;
         a = clamp((a + spec * 0.5) * vA * uLevel, 0.0, 1.0);
         if (a < 0.01) discard;
         gl_FragColor = vec4(col, a);
@@ -233,7 +282,11 @@ export class WaterVisuals {
     // open lagoon water (no wet marks there)
     private readonly wet: (x: number, z: number) => boolean,
   ) {
-    this.wetMarks = new GroundDecals(scene, WATER.wet.max, wetAtlas(), { strength: 0.42, key: 'eb-wet' })
+    this.wetMarks = new GroundDecals(scene, WATER.wet.max, wetAtlas(), {
+      strength: 0.42,
+      key: 'eb-wet',
+      shine: { sun: WATER_LIGHT.uSunW, sunCol: WATER_LIGHT.uSunCol, sky: WATER_LIGHT.uSkyCol, glint: 0.55, sheen: 0.22 },
+    })
     this.mats = {
       water: waterMaterial('water', false, false, 0.62),
       jet: waterMaterial('jet', false, false, 0.55),
