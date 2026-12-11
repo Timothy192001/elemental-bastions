@@ -4,6 +4,28 @@ import type { ElementId } from './elements.ts'
 import { flameColor } from './fire-fx.ts'
 
 const DEFAULT_POOL = 640
+
+/** Look plan Step 57: soft particles. Sprites fade where they meet the ground under them (their own ground height,
+ *  every tier; no depth texture needed) and close to the lens; smoke, dust and mist (the normal-blend bus) take the
+ *  sun from its side, darker in shade, and the scene's fog. */
+export const SOFT = {
+  /** fade over this share of a sprite's size above its ground (at least `minFade` m) */
+  ground: 0.45,
+  minFade: 0.12,
+  /** fade out sprites this close to the camera (m) */
+  nearFrom: 0.35,
+  nearTo: 1.1,
+  /** smoke lighting: ambient share, sun share, how round the puff looks */
+  ambient: 0.55,
+  sun: 0.65,
+}
+
+/** The ground fade (0..1) for a sprite pixel `above` m over its ground, sprite `diam` m across. */
+export function groundFade(above: number, diam: number): number {
+  const h = Math.max(SOFT.minFade, diam * SOFT.ground)
+  const u = Math.max(0, Math.min(1, above / h))
+  return u * u * (3 - 2 * u)
+}
 const DEFAULT_SIZE = 28
 
 const MODE_OFF = 0
@@ -96,6 +118,7 @@ export class FxBus {
   private readonly dirZ: Float32Array
   // Height each particle lands on (drops, chips): the ground under it when it was made.
   private readonly floor: Float32Array
+  private readonly floorAttr: THREE.BufferAttribute
   private nextFloor: number | null = null
 
   private readonly scratchColor = new THREE.Color()
@@ -147,45 +170,90 @@ export class FxBus {
     this.alphaAttr = new THREE.BufferAttribute(this.alphas, 1)
     this.alphaAttr.setUsage(THREE.DynamicDrawUsage)
 
+    this.floorAttr = new THREE.BufferAttribute(this.floor, 1)
+    this.floorAttr.setUsage(THREE.DynamicDrawUsage)
+
     geometry.setAttribute('position', this.posAttr)
     geometry.setAttribute('aColor', this.colAttr)
     geometry.setAttribute('aSize', this.sizeAttr)
     geometry.setAttribute('aAlpha', this.alphaAttr)
+    geometry.setAttribute('aFloor', this.floorAttr)
     geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 2, 0), 140)
 
     this.texture = createSoftSpriteTexture()
 
+    const normal = opts.blend === 'normal'
     this.material = new THREE.ShaderMaterial({
-      uniforms: {
-        uMap: { value: this.texture },
-        uScale: { value: 12 },
-      },
+      uniforms: THREE.UniformsUtils.merge([
+        THREE.UniformsLib.fog,
+        {
+          uMap: { value: this.texture },
+          uScale: { value: 12 },
+          uSunV: { value: new THREE.Vector3(0, 1, 0) },
+          uSunCol: { value: new THREE.Color(1, 1, 1) },
+          uAmbCol: { value: new THREE.Color(1, 1, 1) },
+        },
+      ]),
+      defines: normal ? { EB_LIT: '' } : {},
+      // the smoke bus takes the scene's fog (the atmosphere's fog chunks); the glowing bus does not
+      fog: normal,
       vertexShader: /* glsl */ `
+        #include <fog_pars_vertex>
         attribute vec3 aColor;
         attribute float aSize;
         attribute float aAlpha;
+        attribute float aFloor;
         uniform float uScale;
         varying vec3 vColor;
         varying float vAlpha;
+        varying float vAbove;
+        varying float vDiam;
+        varying float vUpY;
         void main() {
           vColor = aColor;
-          vAlpha = aAlpha;
           vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
           float dist = max(1.0, -mvPosition.z);
           // uScale = drawingBufferHeight*0.5/tan(fov/2)/60, already includes pixel ratio
           gl_PointSize = clamp((aSize * uScale) / dist, 2.0, 96.0);
           gl_Position = projectionMatrix * mvPosition;
+          // Step 57: the sprite is about aSize/60 m across (as drawn, before the clamp); its centre is vAbove m
+          // over its own ground; screen-up is world-up by the view's tilt (vUpY)
+          vDiam = gl_PointSize * dist / max(1.0, uScale) / 60.0;
+          vAbove = position.y - aFloor;
+          vUpY = clamp(viewMatrix[1][1], 0.2, 1.0);
+          vAlpha = aAlpha * smoothstep(${SOFT.nearFrom.toFixed(2)}, ${SOFT.nearTo.toFixed(2)}, -mvPosition.z);
+          #include <fog_vertex>
         }
       `,
       fragmentShader: /* glsl */ `
+        #include <fog_pars_fragment>
         uniform sampler2D uMap;
+        uniform vec3 uSunV;
+        uniform vec3 uSunCol;
+        uniform vec3 uAmbCol;
         varying vec3 vColor;
         varying float vAlpha;
+        varying float vAbove;
+        varying float vDiam;
+        varying float vUpY;
         void main() {
           vec4 tex = texture2D(uMap, gl_PointCoord);
-          float a = tex.a * vAlpha;
+          // soft where it meets the ground: this pixel's height over the sprite's ground
+          float above = vAbove + (0.5 - gl_PointCoord.y) * vDiam * vUpY;
+          float h = max(${SOFT.minFade.toFixed(2)}, vDiam * ${SOFT.ground.toFixed(2)});
+          float a = tex.a * vAlpha * smoothstep(0.0, h, above);
           if (a <= 0.004) discard;
-          gl_FragColor = vec4(vColor * a, a);
+          vec3 col = vColor;
+          #ifdef EB_LIT
+            // a round puff lit from the sun's side, darker in shade (the sun direction is in view space)
+            vec2 q = gl_PointCoord * 2.0 - 1.0;
+            vec3 n = normalize(vec3(q.x, -q.y, sqrt(max(0.0, 1.0 - dot(q, q))) + 0.35));
+            float lit = max(0.0, dot(n, uSunV));
+            col *= uAmbCol * ${SOFT.ambient.toFixed(2)} + uSunCol * lit * ${SOFT.sun.toFixed(2)};
+          #endif
+          gl_FragColor = vec4(col, 1.0);
+          #include <fog_fragment>
+          gl_FragColor = vec4(gl_FragColor.rgb * a, a);
         }
       `,
       transparent: true,
@@ -200,6 +268,14 @@ export class FxBus {
     this.points.frustumCulled = false
     this.points.renderOrder = opts.blend === 'normal' ? 3 : 4
     scene.add(this.points)
+  }
+
+  /** Step 57: the sun (direction toward it, world space) and the sky's light for the smoke bus. Once a frame. */
+  syncLight(camera: THREE.Camera, sunDir: THREE.Vector3, sun: THREE.Color, amb: THREE.Color): void {
+    const u = this.material.uniforms
+    ;(u.uSunV.value as THREE.Vector3).copy(sunDir).transformDirection(camera.matrixWorldInverse)
+    ;(u.uSunCol.value as THREE.Color).copy(sun)
+    ;(u.uAmbCol.value as THREE.Color).copy(amb)
   }
 
   /** Keep point size readable at play-camera distance. Call once per frame. */
@@ -1011,6 +1087,7 @@ export class FxBus {
       this.sizeAttr.needsUpdate = true
       this.alphaAttr.needsUpdate = true
       this.colAttr.needsUpdate = true
+      this.floorAttr.needsUpdate = true
     }
   }
 }

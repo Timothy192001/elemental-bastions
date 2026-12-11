@@ -2462,6 +2462,7 @@ export class Game {
     this.fx.syncScale(this.renderer, this.camera)
     this.fx.update(dt)
     this.smokeFx.syncScale(this.renderer, this.camera)
+    this.smokeFx.syncLight(this.camera, this.sunDir, this.sun.color, this.hemi.color)
     this.smokeFx.update(dt)
     this.fire.update(dt, this.matchTime)
     this.water.update(dt, this.matchTime)
