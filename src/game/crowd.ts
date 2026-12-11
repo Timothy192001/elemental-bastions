@@ -581,6 +581,10 @@ function bakeGrips(b: Record<string, THREE.Object3D | undefined>, out: Float32Ar
 }
 
 /** The captain's material, reading the vertex from the baked textures (its own shader looks kept). */
+const CROWD_MARKS = { value: new THREE.Vector4() }
+const CROWD_RIM = { value: new THREE.Vector4() }
+const CROWD_WHOLE = { value: 1 }
+
 function crowdMaterial(src: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
   const mat = src.clone()
   const prev = src.onBeforeCompile
@@ -588,12 +592,17 @@ function crowdMaterial(src: THREE.MeshStandardMaterial): THREE.MeshStandardMater
   mat.onBeforeCompile = (sh, r) => {
     prev.call(src, sh, r)
     Object.assign(sh.uniforms, mat.userData.vat)
+    // the captain's per-captain layers (Steps 22, 24, 27) read their own uniforms; the crowd keeps fixed ones,
+    // never the baked template captain's: no marks, no team rim / flash, whole (it fades through aFade instead)
+    if (sh.uniforms.uMarks) sh.uniforms.uMarks = CROWD_MARKS
+    if (sh.uniforms.uTeamRim) sh.uniforms.uTeamRim = CROWD_RIM
+    if (sh.uniforms.uCapFade) sh.uniforms.uCapFade = CROWD_WHOLE
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\n' + VAT_HEAD + 'attribute vec3 aGlow;\nattribute float aFade;\nvarying float vEbFade;\nvarying vec3 vEbGlow;\nvarying float ebLeg;\nvarying float vEbVar;')
       .replace('#include <beginnormal_vertex>', VAT_NRM)
       .replace('#include <begin_vertex>', VAT_POS + 'vEbGlow = aGlow;\nvEbFade = aFade;\nebLeg = aAnim.w;\nvEbVar = instanceMatrix[1][1] / max(1e-4, length(instanceMatrix[0].xyz));')
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vEbGlow;\nvarying float vEbFade;\nvarying float ebLeg;\nvarying float vEbVar;\n' + DITHER_GLSL)
+      .replace('#include <common>', '#include <common>\nvarying vec3 vEbGlow;\nvarying float vEbFade;\nvarying float ebLeg;\nvarying float vEbVar;\n' + (sh.fragmentShader.includes('float ebDither()') ? '' : DITHER_GLSL))
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vEbFade > 0.0 && ebDither() < vEbFade) discard;')
       .replace('#include <map_fragment>', '#include <map_fragment>\n' + LEGION_FRAG + VARIETY_FRAG)
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + LEGION_SURF)
