@@ -4,6 +4,8 @@ import type { ElementId } from './elements.ts'
 import { flameColor } from './fire-fx.ts'
 
 const DEFAULT_POOL = 640
+// a touch screen (a phone or tablet): smaller biggest particles, see syncScale
+const COARSE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
 const DEFAULT_SIZE = 28
 
 const MODE_OFF = 0
@@ -422,7 +424,8 @@ export class FxBus {
       const range = renderer.getContext().getParameter(renderer.getContext().ALIASED_POINT_SIZE_RANGE) as Float32Array | null
       this.maxPt = Math.max(64, Math.min(range ? range[1] : 96, 256))
     }
-    this.material.uniforms.uMaxPt.value = Math.max(64, Math.min(this.maxPt, this.sizeScratch.y / 6))
+    // a phone pays for every covered pixel: its biggest particle is a ninth of the screen's height
+    this.material.uniforms.uMaxPt.value = Math.max(64, Math.min(this.maxPt, this.sizeScratch.y / (COARSE ? 9 : 6)))
   }
 
   private allocIndex(): number {
