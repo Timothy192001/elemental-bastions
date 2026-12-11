@@ -98,6 +98,12 @@ export interface MapDef {
     /** `wade`: one city's causeway lies under the water (its top `wadeTop` m over the surface, below 0: stepping stones) */
     causeway: { half: number; top: number; wade?: ElementId; wadeTop?: number }
   }
+  /**
+   * Look plan Step 91: stepped terraces (rice paddies) cut into a slope: a sector at compass `angle` (radians,
+   * atan2(x, z)) `half` wide, from `r0` to `r1` m out from the centre; flat bands `band` m deep, each `rise` m above
+   * the last (the steps can be vaulted). Maths in `caldera.ts` `stepsGround`.
+   */
+  steps?: { angle: number; half: number; r0: number; r1: number; band: number; rise: number }[]
   /** Look plan Step 86: kept off the setup's Map row (a link with `?map=<id>` still opens it). */
   hidden?: boolean
   /** Look plan Step 84: the one line under the map's preview in the setup's Map row. */
@@ -411,6 +417,11 @@ export const KAGAMI_CALDERA: MapDef = {
     { x: -150, z: -70, r: 2.0, kind: 'lava' },
   ],
   lagoon: null,
+  // Step 91: the Thousand Steps, paddies either side behind Stoneward (south)
+  steps: [
+    { angle: 2.52, half: 0.16, r0: 148, r1: 190, band: 6, rise: 1.2 },
+    { angle: -2.52, half: 0.16, r0: 148, r1: 190, band: 6, rise: 1.2 },
+  ],
   lake: { r: 42, surface: -1.5, shallow: 0.6, island: 12, islandTop: 0.6, causeway: { half: 3.2, top: 0.5, wade: 'water', wadeTop: -0.3 } },
   centrePost: 'Mirror Shrine',
   postShare: 0.52,

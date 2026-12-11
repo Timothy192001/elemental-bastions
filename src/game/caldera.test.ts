@@ -71,5 +71,33 @@ const notchCut = (a: number, r: number) => notchAt(B, a, r)
       assert.ok(Math.hypot(h.x, h.z) > CALDERA.shore.r + h.r + 4 && Math.hypot(h.x, h.z) < CALDERA.fieldLimit - h.r - 6)
     }
   }
+  // Step 91: the Thousand Steps: flat bands, each a vaultable step above the last, clear of the city walls
+  {
+    const { useMap } = await import('./maps.ts')
+    const { heightAt } = await import('./terrain.ts')
+    const { stepAt } = await import('./caldera.ts')
+    useMap('kagami-caldera')
+    for (const t of KAGAMI_CALDERA.steps!) {
+      const at = (r: number) => heightAt(Math.sin(t.angle) * r, Math.cos(t.angle) * r)
+      const n = Math.floor((t.r1 - t.r0) / t.band)
+      for (let b = 1; b < n; b++) {
+        const lo = at(t.r0 + b * t.band - 1)
+        const hi = at(t.r0 + b * t.band + 1)
+        assert.ok(hi - lo > 0.8 && hi - lo < 2.4, `step ${b}: ${(hi - lo).toFixed(2)} m`)
+        assert.ok(Math.abs(at(t.r0 + b * t.band + 2) - at(t.r0 + b * t.band + 4)) < 0.25, 'band floor flat')
+      }
+      for (const b of Object.values(calderaBases())) {
+        for (let r = t.r0; r <= t.r1; r += 4) {
+          for (const da of [-t.half, t.half]) {
+            const x = Math.sin(t.angle + da) * r
+            const z = Math.cos(t.angle + da) * r
+            assert.ok(Math.hypot(x - b.x, z - b.z) > 44 + 6, 'terraces clear of the city walls')
+          }
+        }
+      }
+      assert.equal(stepAt(t, 0, 0), null)
+    }
+    useMap('bastions')
+  }
   console.log('caldera tests passed')
 }

@@ -5,7 +5,7 @@
 
 import { BASE_POS, FIELD_LIMIT, ORDER_IDS, WORLD_HALF, type ElementId } from './elements.ts'
 import { BASTIONS, type Bowl, type HazardZone, type MapDef, type Ridge } from './map-defs.ts'
-import { bowlHeight, edgeColliders, lakeGround, tooDeep } from './caldera.ts'
+import { bowlHeight, edgeColliders, lakeGround, stepsGround, tooDeep } from './caldera.ts'
 import { fortressFeatures, fortressGround, type GroundShape } from './fortress.ts'
 import { outsideValley } from './outposts.ts'
 
@@ -51,6 +51,7 @@ export function applyMapTerrain(def: MapDef): void {
   // look plan Step 86: a crater bowl and a lake (Kagami Caldera), or none
   BOWL.def = t.bowl ?? null
   BOWL.lake = def.lake ?? null
+  BOWL.steps = def.steps ?? []
   RIDGES.length = 0
   RIDGES.push(...def.ridges.map((r) => ({ ...r })))
   HAZARDS.length = 0
@@ -236,7 +237,9 @@ function segDist(x: number, z: number, r: Ridge): number {
 }
 
 /** Look plan Step 86: the map's crater bowl and lake, if it has them (`applyMapTerrain`). */
-export const BOWL: { def: Bowl | null; lake: MapDef['lake'] | null } = { def: null, lake: null }
+export const BOWL: { def: Bowl | null; lake: MapDef['lake'] | null; steps: NonNullable<MapDef['steps']> } = { def: null, lake: null, steps: [] }
+
+const bowlAt = (r: number, a: number) => (BOWL.def ? bowlHeight(BOWL.def, r, a) : 0)
 
 /** Hills and ridges only (no flattening). */
 export function naturalHeight(x: number, z: number): number {
@@ -296,6 +299,8 @@ export function heightAt(x: number, z: number): number {
     }
   }
   if (shapeCount) h = shapeHeight(x, z, h)
+  // Step 91: stepped terraces
+  if (BOWL.steps.length) h = stepsGround(BOWL.steps, x, z, h, bowlAt)
   // the lake's island and causeways (Step 86)
   if (BOWL.lake) h = lakeGround(BOWL.lake, BASE_POS, x, z, h)
   return h

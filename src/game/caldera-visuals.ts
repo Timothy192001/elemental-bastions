@@ -7,6 +7,7 @@
 // stepping stones over the shallow (wading) causeway. Static meshes merged by material; colliders for the hall,
 // torii posts and the bridge rails.
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { BASE_POS, FIELD_LIMIT, ORDER, ROAD_LIST, type ElementId } from './elements.ts'
 import { HAZARDS, heightAt } from './terrain.ts'
 import { Parts, box, place, roof, tint } from './city-geo.ts'
@@ -61,6 +62,13 @@ export const CALDERA_ART = {
   },
 }
 
+/** Step 91: the Thousand Steps' look and the quarry behind Stoneward. */
+export const STEPS_ART = {
+  wall: { seg: 2.2, thick: 0.6, color: 0x8a8476, moss: 0x5b6e45 },
+  paddy: { color: 0x8eb0b8, opacity: 0.72, inset: 0.9, sideInset: 6 },
+  quarry: { x: 0, z: -201, blocks: 16, spread: 16 },
+}
+
 export interface CalderaLooks {
   colliders: { x: number; z: number; r: number }[]
   update(time: number): void
@@ -79,7 +87,7 @@ function rand(seed: number): () => number {
   }
 }
 
-export function buildCaldera(scene: THREE.Scene, lake: Lake): CalderaLooks {
+export function buildCaldera(scene: THREE.Scene, lake: Lake, steps: NonNullable<MapDef['steps']> = []): CalderaLooks {
   const A = CALDERA_ART
   const C = A.colors
   const colliders: CalderaLooks['colliders'] = []
@@ -244,8 +252,9 @@ export function buildCaldera(scene: THREE.Scene, lake: Lake): CalderaLooks {
     }
   }
 
-  // ---- Step 90: the east side ----
+  // ---- Step 90: the east side; Step 91: the Thousand Steps and the quarry ----
   buildEast(scene, colliders)
+  buildSteps(scene, steps, stone)
 
   const meshes: THREE.Mesh[] = []
   const add = (parts: Parts, mat: THREE.Material, shadow = true) => {
@@ -345,3 +354,64 @@ function buildEast(scene: THREE.Scene, colliders: CalderaLooks['colliders']): vo
 }
 
 const emberClock: { wind: { value: number }; mesh: THREE.Mesh | null } = { wind: { value: 0 }, mesh: null }
+
+/** Step 91: stone retaining walls along each step of the paddy terraces, water on each band, the quarry. */
+function buildSteps(scene: THREE.Scene, steps: NonNullable<MapDef['steps']>, stone: Parts): void {
+  const S = STEPS_ART
+  const r = rand(9191)
+  const water: THREE.BufferGeometry[] = []
+  for (const t of steps) {
+    const n = Math.floor((t.r1 - t.r0) / t.band)
+    for (let b = 0; b < n; b++) {
+      const rr = t.r0 + b * t.band
+      // the riser at the band's inner edge (from the band below up to this one)
+      if (b > 0) {
+        const len = 2 * t.half * rr
+        const segs = Math.max(2, Math.round(len / S.wall.seg))
+        for (let k = 0; k < segs; k++) {
+          const a = t.angle - t.half + ((k + 0.5) / segs) * 2 * t.half
+          const x = Math.sin(a) * rr
+          const z = Math.cos(a) * rr
+          const lo = heightAt(Math.sin(a) * (rr - 1.2), Math.cos(a) * (rr - 1.2))
+          const hi = heightAt(Math.sin(a) * (rr + 1.2), Math.cos(a) * (rr + 1.2))
+          const hgt = Math.max(0.3, hi - lo) + 0.5
+          const g = box((len / segs) * 1.04, hgt, S.wall.thick, 1.1)
+          stone.add(place(tint(g, r() < 0.5 ? S.wall.color : 0x7c776b, { color: S.wall.moss, y: hgt * 0.5 - 0.2, k: 0.7 }), x, lo + hgt / 2 - 0.35, z, a))
+        }
+      }
+      // the paddy's water, inset from its walls and the sector's blended sides
+      const inner = rr + S.paddy.inset
+      const outer = rr + t.band - S.paddy.inset
+      const side = S.paddy.sideInset / rr
+      const g = new THREE.RingGeometry(inner, outer, 24, 1, t.angle - t.half + side - Math.PI / 2, 2 * (t.half - side))
+      g.rotateX(-Math.PI / 2)
+      const y = heightAt(Math.sin(t.angle) * (rr + t.band / 2), Math.cos(t.angle) * (rr + t.band / 2)) + 0.07
+      g.translate(0, y, 0)
+      water.push(g.toNonIndexed())
+    }
+  }
+  if (water.length) {
+    const mesh = new THREE.Mesh(
+      mergeGeometries(water) as THREE.BufferGeometry,
+      new THREE.MeshStandardMaterial({ color: S.paddy.color, roughness: 0.06, metalness: 0.1, transparent: true, opacity: S.paddy.opacity, depthWrite: false }),
+    )
+    mesh.receiveShadow = true
+    mesh.renderOrder = 1
+    mesh.userData.onTerrain = true
+    mesh.userData.noAO = true
+    mesh.name = 'paddies'
+    scene.add(mesh)
+  }
+  // the quarry behind Stoneward: cut blocks and a timber crane at the rim foot (outside the field)
+  const Q = S.quarry
+  for (let i = 0; i < Q.blocks; i++) {
+    const x = Q.x + (r() - 0.5) * Q.spread * 2
+    const z = Q.z + (r() - 0.5) * Q.spread * 0.6
+    const w = 1 + r() * 1.6
+    const h = 0.7 + r() * 1.1
+    stone.add(place(tint(box(w, h, 0.8 + r(), 1), r() < 0.5 ? 0xa39b8a : 0x948c7c), x, heightAt(x, z) + h / 2 - 0.1, z, r() * 0.6))
+  }
+  const cy = heightAt(Q.x + 4, Q.z + 2)
+  stone.add(place(tint(box(0.3, 7, 0.3, 1), 0x6b5236), Q.x + 4, cy + 3.4, Q.z + 2))
+  stone.add(place(tint(box(5.5, 0.26, 0.26, 1), 0x6b5236), Q.x + 2, cy + 6.6, Q.z + 2, 0.3))
+}

@@ -1462,7 +1462,7 @@ export function buildWorld(scene: THREE.Scene): World {
   // look plan Step 86: a bowl map's round field edge
   for (const c of edgeCircles()) colliders.push(c)
   // look plan Step 88: the Mirror Shrine's island and the causeways on a lake map
-  const caldera = BOWL.lake ? buildCaldera(scene, BOWL.lake) : null
+  const caldera = BOWL.lake ? buildCaldera(scene, BOWL.lake, BOWL.steps) : null
   if (caldera) for (const c of caldera.colliders) colliders.push(c)
   // Trees, grass, bushes and rocks (already at terrain height); tree trunks block movement.
   const nature = buildNature(scene)

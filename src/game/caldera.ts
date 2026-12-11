@@ -169,3 +169,29 @@ export function lakeMist(matchTime: number): number {
   const t = Math.max(0, Math.min(1, matchTime / LAKE_MIST_TIME.time))
   return 1 - (1 - LAKE_MIST_TIME.floor) * smooth01(t)
 }
+
+type Steps = NonNullable<MapDef['steps']>[number]
+
+/** Step 91: where (x, z) is in a stepped terrace: its band (0 = lowest) and how far into the sector (0 at a side, 1 well inside), or null. */
+export function stepAt(t: Steps, x: number, z: number): { band: number; inside: number } | null {
+  const r = Math.hypot(x, z)
+  if (r < t.r0 - 4 || r > t.r1 + 4) return null
+  let da = Math.abs(Math.atan2(x, z) - t.angle)
+  if (da > Math.PI) da = 2 * Math.PI - da
+  const side = (t.half - da) * r
+  if (side < -5) return null
+  const band = Math.max(0, Math.min(Math.floor((t.r1 - t.r0) / t.band) - 1, Math.floor((r - t.r0) / t.band)))
+  const inside = smooth01(Math.min(side + 5, Math.min(r - t.r0 + 4, t.r1 + 4 - r)) / 5)
+  return { band, inside }
+}
+
+/** Step 91: the ground over a height `h` with the stepped terraces cut in (flat bands rising outward, blended at the sides). */
+export function stepsGround(list: readonly Steps[], x: number, z: number, h: number, base: (r: number, a: number) => number): number {
+  for (const t of list) {
+    const s = stepAt(t, x, z)
+    if (!s) continue
+    const flat = base(t.r0, t.angle) + s.band * t.rise
+    h = h + (flat - h) * s.inside
+  }
+  return h
+}
