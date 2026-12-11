@@ -1,3 +1,4 @@
+import { SIEGE_SFX, siegeScale, type SiegeCue } from './siege-sfx.ts'
 import { SWORD, impactLayers, whooshFor, type Impact } from './combat-sfx.ts'
 import type { Cue, CueAt, FlightLoop } from './element-sfx.ts'
 import { FOOT, type FootSound, type Surface } from './footsteps.ts'
@@ -481,6 +482,25 @@ export class AudioBus {
 
 
 
+
+  // --- Fortress Siege sounds (10.9; the layers are in siege-sfx.ts) ---
+
+  // One siege cue (the ram's boom, timber creaking, a wall collapsing, ...). size 1 = normal.
+  siege(cue: SiegeCue, size = 1, at?: SoundSpot): void {
+    this.count(`siege:${cue}${at ? '' : '/me'}`)
+    const k = siegeScale(size)
+    this.play(at, 'effects', () => {
+      for (const l of SIEGE_SFX[cue]) {
+        const n = l.count ?? 1
+        for (let i = 0; i < n; i++) {
+          const d = (l.delay ?? 0) + (n > 1 ? Math.random() * (l.spread ?? 0) * k.dur : 0)
+          const g = l.gain * k.gain
+          if (l.kind === 'tone') this.tone(l.freq * k.pitch, l.dur * k.dur, l.wave ?? 'sine', g, (l.slide ?? 0) * k.pitch, d)
+          else this.burst(l.dur * k.dur, g, l.freq * k.pitch, { type: l.filter, q: l.q, attack: l.attack, sweep: l.sweep, delay: d })
+        }
+      }
+    })
+  }
 
   // --- Element sounds (MASTER_PLAN 4.4; which cue plays when is in element-sfx.ts) ---
 
