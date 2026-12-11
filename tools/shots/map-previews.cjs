@@ -11,6 +11,7 @@ const MAPS = {
   bastions: { mode: 'siege', cam: [[-30, 70, -150], [10, 0, 10]] },
   'ruined-plain': { mode: 'stand', cam: [[70, 45, -95], [0, 0, 5]] },
   'hollow-citadel': { mode: 'assault', cam: [[-160, 140, -60], [0, 0, 120]] },
+  'kagami-caldera': { mode: 'conquest', cam: [[-95, 60, -120], [0, 0, 10]] },
 }
 
 ;(async () => {
