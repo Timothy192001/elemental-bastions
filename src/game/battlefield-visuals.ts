@@ -256,8 +256,9 @@ export function buildBattlefield(scene: THREE.Scene, bases: Record<ElementId, { 
       const z = b.z + fz * back + rz * across
       pile.add(tent, canvas, v3(x, surfaceAt(x, z) + 1.5, z), rnd())
     }
-    // the war banner: a tall pole and a long cloth in the element's colour
-    const bx = b.x - fx * 6, bz = b.z - fz * 6
+    // the war banner: a tall pole and a long cloth in the element's colour, to the side of the spawn (6 m straight
+    // behind it the camera, 6.7 m behind the player, started inside the cloth: a green see-through band on screen)
+    const bx = b.x - fx * 8 + rx * 9, bz = b.z - fz * 8 + rz * 9
     const by = surfaceAt(bx, bz)
     pile.add(pole, wood, v3(bx, by + 3.25, bz))
     const flagMat = new THREE.MeshStandardMaterial({ color: ELEMENTS[id].armor, roughness: 0.85, side: THREE.DoubleSide })

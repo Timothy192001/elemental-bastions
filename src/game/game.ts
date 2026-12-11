@@ -10765,7 +10765,7 @@ export class Game {
             const d = self.chaosDealt[id]
             return [id, { hits: d.hits, damage: Math.round(d.damage), blocked: d.blocked, bender: Math.round(d.bender), alive: list.length, maxHp: avg((f) => f.maxHp), dmg: avg((f) => f.damage), period: avg((f) => f.period), speed: avg((f) => f.speed) }]
           }))
-          return { per, thick, ours: side(true), theirs: side(false), corpses: self.corpses.length, corpseCap: self.corpseCap, blood: self.blood.count, fallen: { ours: self.chaosFallen[0], theirs: self.chaosFallen[1] }, objective: self.objectiveText(), phase: self.phase, end: self.endKind }
+          return { per, thick, ours: side(true), theirs: side(false), corpses: self.corpses.length, corpseCap: self.corpseCap, blood: self.blood.count, fallen: { ours: self.chaosFallen[0], theirs: self.chaosFallen[1] }, objective: self.objectiveText(), phase: self.phase, end: self.phase === 'ending' || self.phase === 'ended' ? self.endKind : null }
         },
         fortInfo() {
           return { circles: self.fortCircles.length, open: self.fortOpen, fields: self.fortPaths?.made ?? 0, wheelOpen: !!self.wheel?.isOpen, pounding: self.pounding }
