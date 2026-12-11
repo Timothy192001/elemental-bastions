@@ -125,7 +125,7 @@ import { RAIN, normalizeWeather, pickWeather, weatherLook, type Weather } from '
 import { WeatherFX } from './weather-fx.ts'
 import { makeMotion, type MotionPose } from './rig.ts'
 import { YAW_EASE, animInterval, easeYaw } from './smooth.ts'
-import { CAPTAIN_BUILDS, CROWD_LEVEL, harmonizeCaptain, loadCaptain, makeCaptainState, preloadCaptain, restartCaptain, type Captain } from './captain.ts'
+import { CAPTAIN_BUILDS, COAT, CROWD_LEVEL, harmonizeCaptain, loadCaptain, makeCaptainState, preloadCaptain, restartCaptain, type Captain } from './captain.ts'
 import { Crowd } from './crowd.ts'
 import {
   HORDE, H_DEAD, H_HOLD, H_MARCH, clearHorde, countNear, eachNear, hitArc, hitArea, hordeCap, hurtHorde, nearestHorde, newHorde, orderLine,
@@ -1204,6 +1204,7 @@ export class Game {
         this.water?.setTier(tier)
         this.earth?.setTier(tier)
         this.air?.setTier(tier)
+        COAT.strength.value = COAT.tier[tier]
       },
     })
     this.post = new PostFX(this.renderer, this.scene, this.camera)
@@ -1218,6 +1219,8 @@ export class Game {
     this.water.setTier(this.perf.tier)
     this.earth.setTier(this.perf.tier)
     this.air.setTier(this.perf.tier)
+    // look plan Step 20.1: the lacquer's clear coat by tier (a shared uniform, never a shader change)
+    COAT.strength.value = COAT.tier[this.perf.tier]
     initPhoneHud()
     this.applySettings(getSettings())
     onSettingsChange((s) => this.applySettings(s))

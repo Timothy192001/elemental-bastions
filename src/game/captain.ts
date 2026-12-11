@@ -3059,11 +3059,46 @@ function patchSkin(mat: THREE.MeshStandardMaterial): void {
         #if NUM_DIR_LIGHTS > 0
         { float ebNL = dot(normal, directionalLights[0].direction);
           float ebWrap = max(0.0, (ebNL + ${f(SKIN.wrap)}) / ${f(1 + SKIN.wrap)}) - max(0.0, ebNL);
-          reflectedLight.directDiffuse += directionalLights[0].color * ebWrap * diffuseColor.rgb * vec3(${sc}) * ${f(SKIN.scatterK)} * RECIPROCAL_PI; }
+          // directLight is the sun after three's light loop (the directional loop runs last), shadow included
+          reflectedLight.directDiffuse += directLight.color * ebWrap * diffuseColor.rgb * vec3(${sc}) * ${f(SKIN.scatterK)} * RECIPROCAL_PI; }
         #endif`,
       )
   }
   mat.customProgramCacheKey = () => 'eb-skin'
+  mat.needsUpdate = true
+}
+
+/** Look plan Step 20.1: a clear coat over the lacquer: a tight second sun highlight on the smooth (unbumped)
+ *  surface, stronger at grazing angles, only where the sun reaches (its shadow is in three's `directLight`).
+ *  `strength` is one value shared by every coated material: the quality tier sets it (Low 0), so a tier
+ *  change never rebuilds a shader. */
+export const COAT = { strength: { value: 1 }, tier: { low: 0, medium: 0.7, high: 1 }, shine: 260, base: 0.06, k: 1.6 }
+
+const COAT_FRAG = `
+#if NUM_DIR_LIGHTS > 0
+if (uCoat > 0.0) {
+  vec3 ebV = normalize(vViewPosition);
+  vec3 ebN = normalize(nonPerturbedNormal);
+  vec3 ebLd = directionalLights[0].direction;
+  vec3 ebH = normalize(ebLd + ebV);
+  float ebNL = max(dot(ebN, ebLd), 0.0);
+  float ebF = ${COAT.base.toFixed(3)} + (1.0 - ${COAT.base.toFixed(3)}) * pow(1.0 - clamp(dot(ebV, ebH), 0.0, 1.0), 5.0);
+  float ebS = pow(max(dot(ebN, ebH), 0.0), ${COAT.shine.toFixed(1)}) * ebNL * ebF;
+  reflectedLight.directSpecular += directLight.color * ebS * ${COAT.k.toFixed(2)} * uCoat;
+}
+#endif`
+
+function addCoat(mat: THREE.MeshStandardMaterial): void {
+  if (mat.userData.coat) return
+  mat.userData.coat = true
+  const prev = mat.onBeforeCompile
+  const prevKey = mat.customProgramCacheKey()
+  mat.onBeforeCompile = (sh, r) => {
+    prev.call(mat, sh, r)
+    sh.uniforms.uCoat = COAT.strength
+    sh.fragmentShader = 'uniform float uCoat;\n' + sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + COAT_FRAG)
+  }
+  mat.customProgramCacheKey = () => prevKey + '|eb-coat'
   mat.needsUpdate = true
 }
 
@@ -3099,6 +3134,7 @@ function finishElement(root: THREE.Object3D, id: ElementId): void {
       if (id === 'air') patchShader(mat, 'eb-lacquer-air', '', AIR_SHEEN)
       if (id === 'fire') patchShader(mat, 'eb-lacquer-fire', '', EMBER)
     }
+    if (/lacquer/.test(name)) addCoat(mat)
   }
   const ASH = new THREE.Color(0.075, 0.07, 0.068)
   const MUD = new THREE.Color(0.075, 0.048, 0.024)
