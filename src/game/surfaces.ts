@@ -15,6 +15,29 @@ import { RIPPLES, addRipple, inWater, makeRipples, type Circle } from './ripples
 import { heightAt, surfaceAt } from './terrain.ts'
 import { risers } from './bases.ts'
 import { WET } from './weather.ts'
+import { CITY_NIGHT } from './city-look.ts'
+
+/** Look plan Step 76: the glow round each lava pool (size x radius, opacity by day / at dusk) and the ice's cold mist. */
+export const HAZARD_LOOK = {
+  lavaGlow: { size: 2.0, color: 0xff6a22, day: 0.12, night: 0.42 },
+  mist: { count: 60, color: 0x2c3a44, look: { life: 7, rise: 1.0, spread: 3.5, size: 4.5, drift: 1.6 } },
+}
+
+let glowTex: THREE.CanvasTexture | null = null
+function glowDisc(): THREE.CanvasTexture {
+  if (glowTex) return glowTex
+  const c = document.createElement('canvas')
+  c.width = c.height = 64
+  const g = c.getContext('2d') as CanvasRenderingContext2D
+  const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32)
+  grd.addColorStop(0, 'rgba(255,255,255,1)')
+  grd.addColorStop(0.45, 'rgba(255,255,255,0.6)')
+  grd.addColorStop(1, 'rgba(255,255,255,0)')
+  g.fillStyle = grd
+  g.fillRect(0, 0, 64, 64)
+  glowTex = new THREE.CanvasTexture(c)
+  return glowTex
+}
 
 /** Tileable noise: normal in RGB, height in A (a data texture, so alpha does not darken the rest). */
 function noiseTexture(size = 128): THREE.DataTexture {
@@ -459,6 +482,7 @@ export function buildSurfaces(scene: THREE.Scene, lagoon: Circle, pad: Circle, h
 
   const heat: Surfaces['heat'] = []
   const emberSrc: THREE.Vector3[] = []
+  const mistSrc: THREE.Vector3[] = []
   let seed = 3.1
   for (const h of hazards) {
     seed += 7.3
@@ -469,6 +493,18 @@ export function buildSurfaces(scene: THREE.Scene, lagoon: Circle, pad: Circle, h
       pool.userData.onTerrain = true
       scene.add(pool)
       heat.push({ x: h.x, y: y + 0.06, z: h.z, r: h.r })
+      // Step 76.1: the glow round the pool, stronger as the light goes (city-look.ts CITY_NIGHT)
+      const glow = new THREE.Mesh(
+        poolDisc(h.x, h.z, h.r * HAZARD_LOOK.lavaGlow.size, y, 0.1),
+        new THREE.MeshBasicMaterial({ map: glowDisc(), color: HAZARD_LOOK.lavaGlow.color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: HAZARD_LOOK.lavaGlow.day }),
+      )
+      glow.onBeforeRender = () => {
+        ;(glow.material as THREE.MeshBasicMaterial).opacity = HAZARD_LOOK.lavaGlow.day + (HAZARD_LOOK.lavaGlow.night - HAZARD_LOOK.lavaGlow.day) * CITY_NIGHT.value
+      }
+      glow.renderOrder = 2
+      glow.userData.onTerrain = true
+      glow.userData.noAO = true
+      scene.add(glow)
       for (let k = 0; k < 6; k++) {
         const a = k * 2.4
         const rr = h.r * 0.6 * ((k % 3) / 3 + 0.2)
@@ -480,9 +516,15 @@ export function buildSurfaces(scene: THREE.Scene, lagoon: Circle, pad: Circle, h
       sheet.renderOrder = 2
       sheet.userData.onTerrain = true
       scene.add(sheet)
+      for (let k = 0; k < 8; k++) {
+        const a = k * 0.785
+        mistSrc.push(new THREE.Vector3(h.x + Math.sin(a) * h.r * 0.55, y + 0.25, h.z + Math.cos(a) * h.r * 0.55))
+      }
     }
   }
   if (emberSrc.length) scene.add(risers('lava-embers', emberSrc, 120, 0xff8a33, { life: 2.8, rise: 3.6, spread: 1.6, size: 0.08, drift: 1.4 }, clock))
+  // Step 76.2: cold mist low over the ice
+  if (mistSrc.length) scene.add(risers('ice-mist', mistSrc, HAZARD_LOOK.mist.count, HAZARD_LOOK.mist.color, HAZARD_LOOK.mist.look, clock))
 
   let last = -1
   return {

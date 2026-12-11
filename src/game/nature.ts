@@ -587,6 +587,19 @@ function leafCards(n: number, seed: number): THREE.BufferGeometry {
  */
 export const CARD_KEEP = { perMip: 0.3 }
 
+/** Look plan Step 76.2: grass round an ice pool is frosted at its tips (from the edge out to `reach` m). */
+export const ICE_FROST = { reach: 7, color: 0xdcebf2, most: 0.75 }
+function frostAt(x: number, z: number): number {
+  let f = 0
+  for (const h of HAZARDS) {
+    if (h.kind !== 'ice') continue
+    const e = Math.hypot(x - h.x, z - h.z) - h.r
+    if (e < ICE_FROST.reach) f = Math.max(f, 1 - Math.max(0, e) / ICE_FROST.reach)
+  }
+  return f * f * ICE_FROST.most
+}
+const frostCol = new THREE.Color(ICE_FROST.color)
+
 /** Look plan Step 75.2: the shrine's giant cedar (m): spot (beside the centre post, between the roads), trunk, crown. */
 export const SHRINE_TREE = { x: 0, z: 8.5, rot: 0.7, girth: 3.0, height: 24, crownFrom: 9, wide: 9, layers: 8, collider: 1.6 }
 function keepCardAlpha(shader: { fragmentShader: string }): void {
@@ -1129,6 +1142,8 @@ export function buildNature(scene: THREE.Scene): Nature {
     // a dry map (MapDef.ground.dry): thinner, shorter, paler straw tufts
     if (dryK > 0 && tries % 5 < 2) continue
     if (dryK > 0) c.lerp(straw, dryK * 0.6)
+    const fr = frostAt(x, z)
+    if (fr > 0) c.lerp(frostCol, fr)
     grassMs.push({ m, c })
   }
   // Step 69.1: reeds along the lagoon's shore (tall, narrow, olive tufts; their own random stream)
@@ -1421,7 +1436,7 @@ export function buildNature(scene: THREE.Scene): Nature {
           lp.set(x, surfaceAt(x, z) - 0.05, z)
           ls.set(sz * 1.3, sz * (NEAR.tall[0] + cellHash(ix, iz, 150 + j) * (NEAR.tall[1] - NEAR.tall[0])) * grassTall, sz * 1.3)
           nearMesh.setMatrixAt(n, lm.compose(lp, lq, ls))
-          nearMesh.setColorAt(n, nc.copy(oldMeadow ? green : fieldColor(x, z, h - 0.5)))
+          nearMesh.setColorAt(n, nc.copy(oldMeadow ? green : fieldColor(x, z, h - 0.5)).lerp(frostCol, frostAt(x, z)))
           n++
         }
       }

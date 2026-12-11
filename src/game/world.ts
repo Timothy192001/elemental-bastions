@@ -738,6 +738,8 @@ function* paintRows(size: number, data: Uint8ClampedArray): Generator<void> {
         } else {
           mixTo(226, 242, 248, (1 - smooth(0, h.r * 0.5, e)) * 0.5)
           if (gFine > 0.9) mixTo(250, 253, 255, (1 - smooth(0, h.r * 0.5, e)) * 0.8)
+          // Step 76.2: frost creeps out onto the grass in fingers
+          mixTo(214, 232, 240, (1 - smooth(0, h.r * 0.95, e)) * smooth(0.42, 0.68, noise(x * 0.55 + h.z, z * 0.55 - h.x)) * 0.45)
         }
       }
 
