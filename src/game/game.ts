@@ -111,6 +111,8 @@ import {
   type MoveState,
 } from './move.ts'
 import { GroundMarks } from './ground-marks.ts'
+import { BlobShadows } from './blob-shadows.ts'
+import { SUN_SHADOW, shadowCentre, snapToTexel } from './sun-shadow.ts'
 import { ART_SFX, ELEMENT_SFX, FLIGHT_SFX, landCues, shotSize } from './element-sfx.ts'
 import { footSound, paceFor, surfaceAt as footSurface, type Pace } from './footsteps.ts'
 import { TRACKS, makeTrackState, stepTracks, type Mark, type TrackState } from './tracks.ts'
@@ -663,6 +665,7 @@ export class Game {
   private treadK = 0
   // Footprints and drag marks (MASTER_PLAN 3.4)
   private marks!: GroundMarks
+  private blobs!: BlobShadows
   private tracks = new WeakMap<Fighter, TrackState>()
   // lagoon ripples from wading fighters (MASTER_PLAN 3.6)
   private wades = new WeakMap<Fighter, WadeState>()
@@ -849,6 +852,7 @@ export class Game {
     this.citySpots = citySpotsNow()
     this.gateShut = gateShutNow()
     this.marks.clear()
+    this.blobs?.clear()
     this.mapsBuilt++
     // a backdrop on the horizon needs a longer view
     // and a big map (10.15) needs to see down its whole length
@@ -1082,6 +1086,7 @@ export class Game {
 
     this.world = buildWorld(this.scene)
     this.marks = new GroundMarks(this.scene)
+    this.blobs = new BlobShadows(this.scene)
     this.wfx = new WeatherFX(this.scene, (x, z) => this.world.wetAt(x, z))
     this.fire = new FireVisuals(
       this.scene,
@@ -1616,6 +1621,7 @@ export class Game {
     this.setWeather(pickWeather(normalizeWeather(this.setup.weather), Math.random()))
     this.clearDynamics()
     this.marks.clear()
+    this.blobs?.clear()
     this.fire.clear()
     this.water.clear()
     this.earth.clear()
@@ -8721,6 +8727,17 @@ export class Game {
     this.lendCaptains()
     this.camera.updateMatrixWorld()
     this.crowd.begin(this.camera)
+    // look plan Step 7.3: soft blob shadows under everyone while no shadow map is drawn (Low)
+    this.blobs.on = !this.perf.shadowsDrawn
+    this.blobs.begin()
+    for (const f of this.fighters) {
+      if (f.alive) this.blobs.add(f.x, f.z, f.figure.root.scale.x, f.mv.y)
+    }
+    const hb = this.horde
+    if (hb && this.blobs.on) {
+      for (let i = 0; i < hb.n; i++) if (hb.state[i] < H_DEAD) this.blobs.add(hb.x[i], hb.z[i], 1, 0)
+    }
+    this.blobs.end()
     for (const f of this.fighters) {
       const fig = f.figure
       // a fallen body sinks into the ground after a few seconds (9.4, bodies.ts)
@@ -9068,14 +9085,15 @@ export class Game {
 
   private followSun(): void {
     const wide = this.phase === 'menu' || this.phase === 'intro'
-    const span = wide ? 110 : 42
+    // look plan Step 7: a smaller box pushed ahead along the view (sharper shadows near the captain),
+    // its centre snapped to whole shadow-map texels so the edges do not crawl while running (sun-shadow.ts)
+    const span = wide ? SUN_SHADOW.wide : this.coarse() ? SUN_SHADOW.spanPhone : SUN_SHADOW.span
     const focus = wide ? null : this.player()
-    const x = focus?.x ?? 0
-    const z = focus?.z ?? 0
+    const c = focus ? shadowCentre(focus.x, focus.z, this.camYaw) : { x: 0, z: 0 }
+    const at = snapToTexel({ x: c.x, y: heightAt(c.x, c.z), z: c.z }, this.sunDir, span, this.sun.shadow.mapSize.x)
     // the sun sits far along its direction so long, low-sun shadows still fit the shadow box
-    const gy = heightAt(x, z)
-    this.sun.position.set(x + this.sunDir.x * 120, gy + this.sunDir.y * 120, z + this.sunDir.z * 120)
-    this.sun.target.position.set(x, gy, z)
+    this.sun.position.set(at.x + this.sunDir.x * 120, at.y + this.sunDir.y * 120, at.z + this.sunDir.z * 120)
+    this.sun.target.position.set(at.x, at.y, at.z)
     const cam = this.sun.shadow.camera as THREE.OrthographicCamera
     cam.left = -span
     cam.right = span
@@ -10014,6 +10032,7 @@ export class Game {
             iceShards: WATER.shards[tier],
             rain: { drops: RAIN.drops[tier], splashes: RAIN.splashes[tier] },
             particlesLive: self.fx.live + self.smokeFx.live,
+            blobShadows: { on: self.blobs.on, drawn: self.blobs.drawn },
           }
         },
         /** Look-and-move plan Step 6: switch the quality setting for this page ('auto' | 'low' | 'medium' | 'high'), not saved. */
