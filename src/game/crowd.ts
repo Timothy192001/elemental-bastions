@@ -160,7 +160,8 @@ export class Crowd {
    * armour glow colour (linear, already scaled; 0 = none) and the Hollow Legion's tint (0 = none, 1 = full;
    * legion-look.ts). False if off screen or not baked.
    */
-  add(id: ElementId, x: number, y: number, z: number, yaw: number, scale: number, clip: CrowdClip, t: number, r: number, g: number, bl: number, legion = 0): boolean {
+  // `seed` (0..1, stable per soldier; look plan Step 28.2): height ±4% and a ±5% colour shift (0.5 = none)
+  add(id: ElementId, x: number, y: number, z: number, yaw: number, scale: number, clip: CrowdClip, t: number, r: number, g: number, bl: number, legion = 0, seed = 0.5): boolean {
     const baked = this.els.get(id)
     if (!baked) return false
     const far = Math.hypot(x - this.eye.x, z - this.eye.z) > this.farFrom
@@ -178,7 +179,7 @@ export class Crowd {
     const e = b.matrix.array as Float32Array
     const o = i * 16
     e[o] = c; e[o + 1] = 0; e[o + 2] = -s; e[o + 3] = 0
-    e[o + 4] = 0; e[o + 5] = scale; e[o + 6] = 0; e[o + 7] = 0
+    e[o + 4] = 0; e[o + 5] = scale * (1 + (seed - 0.5) * CROWD_VARIETY.height * 2); e[o + 6] = 0; e[o + 7] = 0
     e[o + 8] = s; e[o + 9] = 0; e[o + 10] = c; e[o + 11] = 0
     e[o + 12] = x; e[o + 13] = y; e[o + 14] = z; e[o + 15] = 1
     const f = frameAt(baked.spans[clip], t)
@@ -574,18 +575,29 @@ function crowdMaterial(src: THREE.MeshStandardMaterial): THREE.MeshStandardMater
     prev.call(src, sh, r)
     Object.assign(sh.uniforms, mat.userData.vat)
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\n' + VAT_HEAD + 'attribute vec3 aGlow;\nvarying vec3 vEbGlow;\nvarying float ebLeg;')
+      .replace('#include <common>', '#include <common>\n' + VAT_HEAD + 'attribute vec3 aGlow;\nvarying vec3 vEbGlow;\nvarying float ebLeg;\nvarying float vEbVar;')
       .replace('#include <beginnormal_vertex>', VAT_NRM)
-      .replace('#include <begin_vertex>', VAT_POS + 'vEbGlow = aGlow;\nebLeg = aAnim.w;')
+      .replace('#include <begin_vertex>', VAT_POS + 'vEbGlow = aGlow;\nebLeg = aAnim.w;\nvEbVar = instanceMatrix[1][1] / max(1e-4, length(instanceMatrix[0].xyz));')
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vEbGlow;\nvarying float ebLeg;')
-      .replace('#include <map_fragment>', '#include <map_fragment>\n' + LEGION_FRAG)
+      .replace('#include <common>', '#include <common>\nvarying vec3 vEbGlow;\nvarying float ebLeg;\nvarying float vEbVar;')
+      .replace('#include <map_fragment>', '#include <map_fragment>\n' + LEGION_FRAG + VARIETY_FRAG)
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + LEGION_SURF)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vEbGlow;')
   }
   mat.customProgramCacheKey = () => key + '|crowd'
   return mat
 }
+
+/** Look plan Step 28.2: small differences between crowd soldiers, from a stable seed per soldier. */
+export const CROWD_VARIETY = { height: 0.04, colour: 0.05 }
+// the soldier's height ratio (1 ± 4%) is its seed: a ±5% colour shift from it, none at exactly 1 (the horde)
+const VARIETY_FRAG = `
+{
+  float ebOn = step(0.0005, abs(vEbVar - 1.0));
+  float ebH = fract(sin(vEbVar * 9187.31) * 4373.17);
+  vec3 ebShift = vec3(ebH, fract(ebH * 7.31), fract(ebH * 3.17)) - 0.5;
+  diffuseColor.rgb *= 1.0 + ebShift * ${(CROWD_VARIETY.colour * 2).toFixed(3)} * ebOn;
+}`
 
 function depthMaterial(uniforms: Record<string, THREE.IUniform>): THREE.MeshDepthMaterial {
   const mat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })

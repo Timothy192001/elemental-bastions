@@ -5345,7 +5345,7 @@ export class Game {
       k = 1
     }
     const root = f.figure.root
-    this.crowd.add(f.skin, root.position.x, root.position.y, root.position.z, f.drawYaw, root.scale.x, pose.clip, pose.t, g.r * k, g.g * k, g.b * k, f.legion ? LEGION.tint[f.legion] : 0)
+    this.crowd.add(f.skin, root.position.x, root.position.y, root.position.z, f.drawYaw, root.scale.x, pose.clip, pose.t, g.r * k, g.g * k, g.b * k, f.legion ? LEGION.tint[f.legion] : 0, (f.id * 0.6180339) % 1)
     if (f.alive && f.burnT > 0 && dt > 0) this.burnWisps(f, dt)
     this.soakLook(f, dt)
   }
