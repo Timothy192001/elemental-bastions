@@ -18,6 +18,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import type { ElementId } from './elements.ts'
 import { MOVE, type FlightKind } from './move.ts'
+import { STORM, WIND, gustAt } from './wind.ts'
 import { pickLod, simplifyTo, wantsCrowd, type ClusterInput } from './lod.ts'
 import { dashLean } from './punch-fx.ts'
 import { EXPRESSIONS, pickExpression, type ExprShape, type FaceExpr } from './face-expr.ts'
@@ -139,6 +140,10 @@ const FLY_EASE_IN = 5 // per second: how fast the flight body comes in ...
 const FLY_EASE_OUT = 3 // ... and goes when the flight ends (a smooth drop-out)
 const STREAM_PER_MS = 0.075 // radians of trailing per m/s of airflow ...
 const STREAM_MAX = 1.05 // ... up to this
+/** Look plan Step 23: air past the hanging armour and hair on the ground. `run` share of the body's own speed
+ *  (they lag back when running and dashing), the world wind (m/s of air at a full gust, more in a storm), and
+ *  how much harder the Air captain's parts flutter. */
+export const HANG_AIR = { run: 0.35, wind: 7, calm: 1.5, storm: 0.6, airFlutter: 1.4 }
 const FLY_CLIP: Record<FlightKind, string> = {
   jet: 'Kata_Fly_Jet_Loop',
   glide: 'Kata_Fly_Glide_Loop',
@@ -372,6 +377,7 @@ export class CaptainAnimator {
   private flyTilt = 0 // current forward pitch from flying (radians)
   private flyKind: FlightKind = 'jet'
   private air = new THREE.Vector3() // airflow past the body in the world (m/s), for the hanging parts
+  private windT = Math.random() * 20 // own wind clock (Step 23)
   private spun = false // the flip / twist turned the root last frame (undone at the start of the next)
   private rootQ0 = new THREE.Quaternion()
   private rootP0 = new THREE.Vector3()
@@ -763,7 +769,7 @@ export class CaptainAnimator {
     this.poseHands(dt, s)
     if (this.hang.length > 0) {
       this.root.updateMatrixWorld(true)
-      this.airflow(s)
+      this.airflow(s, dt)
       for (const sp of this.hang) sp.update(dt, this.air)
     }
     this.glowEmblem(dt, s)
@@ -1095,18 +1101,20 @@ export class CaptainAnimator {
 
   // The air streaming past a flyer: straight back from where the body faces, at its speed, plus the
   // rush of a climb or a fall. Zero on the ground, so the springs hang as before.
-  private airflow(s: CaptainState): void {
-    if (this.flyW < 0.01) {
-      // on the ground only an air hit's gust moves the air (MASTER_PLAN 6.4)
-      this.air.set(s.gustX, 0, s.gustZ)
-      return
-    }
+  private airflow(s: CaptainState, dt: number): void {
     const p = this.root.parent ?? this.root
     const e = p.matrixWorld.elements
     const fl = Math.hypot(e[8], e[10]) || 1
-    this.air.set((-e[8] / fl) * s.speed, -s.vy, (-e[10] / fl) * s.speed).multiplyScalar(this.flyW)
-    this.air.x += s.gustX
-    this.air.z += s.gustZ
+    // in flight the full rush of air; on the ground a share of the run (Step 23), eased between
+    const k = HANG_AIR.run + (1 - HANG_AIR.run) * this.flyW
+    this.air.set((-e[8] / fl) * s.speed * k, -s.vy * this.flyW, (-e[10] / fl) * s.speed * k)
+    // the world wind blows the parts too (the same gusts that bend the grass), and an air hit's gust (6.4)
+    this.windT += Math.min(dt, 0.1)
+    const g = gustAt(e[12], e[14], this.windT)
+    const w = (HANG_AIR.calm + g * HANG_AIR.wind) * (1 + STORM.value * HANG_AIR.storm)
+    this.air.x += WIND.dirX * w + s.gustX
+    this.air.z += WIND.dirZ * w + s.gustZ
+    if (this.element === 'air') this.air.multiplyScalar(HANG_AIR.airFlutter)
   }
 
   // Arms swing wider and faster at a sprint: each arm bone is pushed further from its average swing.
