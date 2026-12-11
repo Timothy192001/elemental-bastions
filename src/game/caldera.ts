@@ -195,3 +195,87 @@ export function stepsGround(list: readonly Steps[], x: number, z: number, h: num
   }
   return h
 }
+
+/** Look plan Step 95: how bots get round the lake. `LAKE_WAY.ring` m past the waterline they walk round it;
+ *  `step` degrees a waypoint ahead on that ring; `onDeck` m either side of a causeway's middle counts as on it. */
+export const LAKE_WAY = { ring: 6, step: 22, onDeck: 0.6, sample: 2 }
+
+type Pt = { x: number; z: number }
+
+/** Is (x, z) open lake water (between the island and the shore, off every causeway)? Geometry only. */
+export function inOpenLake(l: Lake, bases: Record<string, Pt>, x: number, z: number): boolean {
+  const r = Math.hypot(x, z)
+  if (r <= l.island + 0.5 || r >= l.r - 0.5) return false
+  for (const b of Object.values(bases)) {
+    const d = Math.hypot(b.x, b.z) || 1
+    if (x * b.x + z * b.z <= 0) continue
+    if (Math.abs((x * b.z - z * b.x) / d) < l.causeway.half + LAKE_WAY.onDeck) return false
+  }
+  return true
+}
+
+/** Does the straight walk from a to b cross open lake water? */
+export function crossesLake(l: Lake, bases: Record<string, Pt>, ax: number, az: number, bx: number, bz: number): boolean {
+  const len = Math.hypot(bx - ax, bz - az)
+  const n = Math.max(1, Math.ceil(len / LAKE_WAY.sample))
+  for (let i = 1; i < n; i++) {
+    const t = i / n
+    if (inOpenLake(l, bases, ax + (bx - ax) * t, az + (bz - az) * t)) return true
+  }
+  return false
+}
+
+/**
+ * Where a walker at (x, z) heading for (tx, tz) should go next so it never walks into the open lake: straight if
+ * the way is dry; otherwise along a causeway (to its island end or its shore end) or round the shore.
+ */
+export function lakeWay(l: Lake, bases: Record<string, Pt>, x: number, z: number, tx: number, tz: number): Pt {
+  if (!crossesLake(l, bases, x, z, tx, tz)) return { x: tx, z: tz }
+  const r = Math.hypot(x, z)
+  const tr = Math.hypot(tx, tz)
+  const targetIn = tr < l.r
+  // the causeway whose line points most toward a direction
+  const best = (dx: number, dz: number) => {
+    let id = ''
+    let top = -Infinity
+    for (const [k, b] of Object.entries(bases)) {
+      const d = Math.hypot(b.x, b.z) || 1
+      const c = (b.x * dx + b.z * dz) / d
+      if (c > top) { top = c; id = k }
+    }
+    const b = bases[id]
+    const d = Math.hypot(b.x, b.z) || 1
+    return { ux: b.x / d, uz: b.z / d }
+  }
+  const shoreEnd = (u: { ux: number; uz: number }) => ({ x: u.ux * (l.r + 2), z: u.uz * (l.r + 2) })
+  const islandEnd = (u: { ux: number; uz: number }) => ({ x: u.ux * (l.island - 1), z: u.uz * (l.island - 1) })
+  // round the shore toward a point: a waypoint `step` degrees on along the ring
+  const around = (gx: number, gz: number): Pt => {
+    const a = Math.atan2(x, z)
+    let da = Math.atan2(gx, gz) - a
+    while (da > Math.PI) da -= Math.PI * 2
+    while (da < -Math.PI) da += Math.PI * 2
+    const step = (LAKE_WAY.step * Math.PI) / 180
+    const na = a + Math.sign(da) * Math.min(Math.abs(da), step)
+    const rr = l.r + LAKE_WAY.ring
+    return { x: Math.sin(na) * rr, z: Math.cos(na) * rr }
+  }
+  if (r < l.island + 0.5) {
+    // on the island, going out: to the island end of the causeway facing the goal, then along it
+    const u = best(tx, tz)
+    const e = islandEnd(u)
+    return Math.hypot(e.x - x, e.z - z) < 1.5 ? shoreEnd(u) : e
+  }
+  if (r < l.r) {
+    // on a causeway (or wading): along it, in to the island or out to the shore
+    const u = best(x, z)
+    return targetIn ? islandEnd(u) : shoreEnd(u)
+  }
+  // on the shore: a goal on the island (or across it) goes by the causeway nearest the walker, round the shore to it
+  const u = targetIn ? best(x, z) : best(tx, tz)
+  const end = shoreEnd(u)
+  if (!targetIn && !crossesLake(l, bases, x, z, tx, tz)) return { x: tx, z: tz }
+  if (!targetIn) return around(tx, tz)
+  if (Math.hypot(end.x - x, end.z - z) < 1.5) return islandEnd(u)
+  return crossesLake(l, bases, x, z, end.x, end.z) ? around(end.x, end.z) : end
+}

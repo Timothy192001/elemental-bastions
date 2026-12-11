@@ -52,6 +52,7 @@ import { DASH_FX, FIST, burstFor, coneDir, fistLevel, pushLevel, share as punchS
 import { ART_FX, cineBlend, cineSpot, inArt, wantsCine, warnLevel, ART_CINE } from './art-fx.ts'
 import {
   ART,
+  BASE_POS,
   ELEMENTS,
   FIELD_LIMIT,
   LAYOUTS,
@@ -154,9 +155,9 @@ import { CAMERA, CORE_CAM, LOCK_CAM, RECENTER, coreCamSpot, wantsCoreCam, camera
 import { DEFAULT_TIME, SKIES, bounceColor, sunDirection, type TimeOfDay } from './sky.ts'
 import './atmosphere.ts'
 import { setCinematic } from './cinematic.ts'
-import { heightAt, inDeepLake, inMoat, surfaceAt } from './terrain.ts'
+import { BOWL, heightAt, inDeepLake, inMoat, surfaceAt } from './terrain.ts'
 import { LAKE_MIST } from './surfaces.ts'
-import { lakeMist } from './caldera.ts'
+import { lakeMist, lakeWay } from './caldera.ts'
 import { swatchHex, teamHex, type TeamColors } from './palette.ts'
 import { FLOW, canPause, countdownDone, countdownLabel, endScreen } from './flow.ts'
 import { CLASSES, STEADY_REGEN, applyClass, auraDamage, normalizeClass, pickBotClass, type ClassId } from './classes.ts'
@@ -3552,7 +3553,10 @@ export class Game {
         stepGuard(f.grd, wantBlock, dt)
         if (f.grd.holding) speed *= GUARD.blockMoveSlow
         // through a city's gate, never into its wall (MASTER_PLAN 8.2)
-        const way = this.arena ? arenaWay(this.arena, f.x, f.z, dest.x, dest.z, f.detourT > 0 || (f.stuckT > 1.5 && dist > 8 && this.foe(f.faction, this.element))) : routeTo(f.x, f.z, dest.x, dest.z, this.citySpots)
+        let way = this.arena ? arenaWay(this.arena, f.x, f.z, dest.x, dest.z, f.detourT > 0 || (f.stuckT > 1.5 && dist > 8 && this.foe(f.faction, this.element))) : routeTo(f.x, f.z, dest.x, dest.z, this.citySpots)
+        // look plan Step 95: round the caldera lake or along a causeway, never into open water (not in flight)
+        const lakeTo = BOWL.lake && !f.mv.flying ? lakeWay(BOWL.lake, BASE_POS, f.x, f.z, way.x, way.z) : null
+        if (lakeTo) way = lakeTo
         // one collider lookup for steering and sliding: the bot does not move in between (shared list, nothing else reads it here)
         const nearWalls = this.nearCircles(f.x, f.z)
         const vel = desiredVelocity(f.x, f.z, way.x, way.z, speed, f.radius, nearWalls)

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { LAKE_MIST_TIME, lakeMist, CALDERA, SIDES, bowlHeight as bowlAt, calderaBases, calderaHeight, edgeColliders, gateToShoreSlope, lakeGround, notchCut as notchAt, rimRise as rimAt, tooDeep } from './caldera.ts'
+import { LAKE_MIST_TIME, lakeMist, CALDERA, SIDES, bowlHeight as bowlAt, calderaBases, calderaHeight, edgeColliders, gateToShoreSlope, lakeGround, notchCut as notchAt, rimRise as rimAt, tooDeep, lakeWay, inOpenLake, crossesLake } from './caldera.ts'
 import { KAGAMI_CALDERA, type Bowl } from './map-defs.ts'
 
 const B = KAGAMI_CALDERA.terrain.bowl as Bowl
@@ -100,4 +100,34 @@ const notchCut = (a: number, r: number) => notchAt(B, a, r)
     useMap('bastions')
   }
   console.log('caldera tests passed')
+}
+
+// Step 95: bots never walk into the open lake; they reach the shrine by a causeway, the far shore round it,
+// and leave the island the same way (a 1 m walker from 24 angles)
+{
+  const bases = calderaBases()
+  assert.ok(inOpenLake(L, bases, 25, 25), 'between causeways is open water')
+  assert.ok(!inOpenLake(L, bases, bases.air.x / 7, bases.air.z / 7 + 0) || Math.hypot(bases.air.x / 7, bases.air.z / 7) < L.island, 'a causeway is not')
+  assert.ok(crossesLake(L, bases, 30, 60, 0, 0) || !inOpenLake(L, bases, 15, 30))
+  const walk = (sx: number, sz: number, tx: number, tz: number) => {
+    let x = sx
+    let z = sz
+    for (let i = 0; i < 900; i++) {
+      if (Math.hypot(tx - x, tz - z) < 1.5) return i
+      const w = lakeWay(L, bases, x, z, tx, tz)
+      const d = Math.hypot(w.x - x, w.z - z) || 1
+      x += ((w.x - x) / d) * Math.min(1, d)
+      z += ((w.z - z) / d) * Math.min(1, d)
+      assert.ok(!inOpenLake(L, bases, x, z), `walked into the lake at ${x.toFixed(1)},${z.toFixed(1)} from ${sx.toFixed(0)},${sz.toFixed(0)}`)
+    }
+    return -1
+  }
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2 + 0.07
+    const sx = Math.sin(a) * 75
+    const sz = Math.cos(a) * 75
+    assert.ok(walk(sx, sz, 2, 2) >= 0, `shore ${i} reaches the shrine`)
+    assert.ok(walk(-sx, -sz, sx, sz) >= 0, `shore ${i} reaches the far shore`)
+    assert.ok(walk(Math.sin(a) * 5, Math.cos(a) * 5, sx, sz) >= 0, `island ${i} reaches the shore`)
+  }
 }
