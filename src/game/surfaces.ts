@@ -27,6 +27,8 @@ import { CITY_NIGHT } from './city-look.ts'
  */
 export const LAKE_LOOK = {
   calm: 0.22,
+  // the sky reflection: a pale dawn sky mirrored over the whole crater lake read as ice from above
+  sky: 0.4,
   shallow: [0.22, 0.4, 0.42] as [number, number, number],
   deep: [0.07, 0.2, 0.26] as [number, number, number],
   // heights stay under the causeway decks (surface + 0.5) so the mist never washes a deck out; `fade` m: a camera
@@ -553,7 +555,9 @@ export function buildSurfaces(
   const lakeC = lake ? { x: 0, z: 0, r: lake.r } : null
   const islandC = lake ? { x: 0, z: 0, r: lake.island } : null
   if (lake && lakeC && islandC) {
-    const lw = new THREE.Mesh(new THREE.RingGeometry(Math.max(0.1, lake.island - 2), lake.r + 3, 128, 4), waterMaterial(noise, clock, rippleU, { ...lakeC, r: lake.r + 3 }, islandC, LAKE_LOOK))
+    const lakeMat = waterMaterial(noise, clock, rippleU, { ...lakeC, r: lake.r + 3 }, islandC, LAKE_LOOK)
+    lakeMat.envMapIntensity = LAKE_LOOK.sky
+    const lw = new THREE.Mesh(new THREE.RingGeometry(Math.max(0.1, lake.island - 2), lake.r + 3, 128, 4), lakeMat)
     lw.rotation.x = -Math.PI / 2
     lw.position.set(0, lake.surface, 0)
     lw.receiveShadow = true
