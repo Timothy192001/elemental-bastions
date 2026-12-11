@@ -27,11 +27,11 @@ import { CITY_NIGHT } from './city-look.ts'
  */
 export const LAKE_LOOK = {
   calm: 0.22,
-  shallow: [0.34, 0.55, 0.56] as [number, number, number],
+  shallow: [0.22, 0.4, 0.42] as [number, number, number],
   deep: [0.07, 0.2, 0.26] as [number, number, number],
   // heights stay under the causeway decks (surface + 0.5) so the mist never washes a deck out; `fade` m: a camera
   // this close above a sheet sees it at a grazing angle, so it fades out there (opacity only)
-  mist: { layers: 3, heights: [0.12, 0.26, 0.4], opacity: 0.2, color: 0xe8e4ea, spin: [0.004, -0.003, 0.002], fade: [1.5, 9] as [number, number] },
+  mist: { layers: 3, heights: [0.12, 0.26, 0.4], opacity: 0.13, color: 0xe8e4ea, spin: [0.004, -0.003, 0.002], fade: [1.5, 9] as [number, number] },
 }
 
 /** Look plan Step 87.4: how much of the morning mist is left on the lake (1 at the start of a match). */
