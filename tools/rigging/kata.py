@@ -431,6 +431,49 @@ def P_armour_flex(s):
     arm(s, L, (0.75, -0.65, 0.1), (0.35, -0.9, 0.2)); arm(s, R, (-0.75, -0.65, 0.1), (-0.35, -0.9, 0.2))
 
 
+# ---------------- element bends with their own body (were sharing the punch / kicks) ----------------
+# Water jet: the hands stacked at the right hip, then driven forward together, one over the other, the stream
+# leaving the palms; the back foot slides in behind.
+def P_jet_load(s):
+    stance_front(s, L, low=0.18, turn=-30, length=0.55); twist(s, -26); lean(s, 2)
+    arm(s, R, (-0.35, -0.85, -0.25), (0.15, 0.05, 1)); arm(s, L, (-0.1, -0.85, 0.35), (-0.75, 0.1, 0.6))
+def P_jet_push(s):
+    stance_front(s, L, low=0.22, turn=4, length=0.7); twist(s, 4); lean(s, 11)
+    arm(s, R, (-0.12, -0.08, 1), (-0.05, -0.02, 1)); arm(s, L, (0.1, -0.12, 1), (0.03, 0.02, 1))
+
+# Tidal wave: a step back into a deep crouch, both arms swept low and wide behind, then the whole body
+# rising through a huge two-armed arc forward and up, the wave climbing with the arms.
+def P_tide_low(s):
+    stance_horse(s, low=0.34, width=0.46); lean(s, 22)
+    arm(s, L, (0.55, -0.75, -0.35), (0.4, -0.6, -0.6)); arm(s, R, (-0.55, -0.75, -0.35), (-0.4, -0.6, -0.6))
+def P_tide_mid(s):
+    stance_front(s, L, low=0.26, length=0.68); lean(s, 10)
+    arm(s, L, (0.45, -0.45, 0.8), (0.25, -0.1, 1)); arm(s, R, (-0.45, -0.45, 0.8), (-0.25, -0.1, 1))
+def P_tide_high(s):
+    stance_front(s, L, low=0.1, length=0.62); lean(s, -10); head_level(s, -8)
+    arm(s, L, (0.5, 0.75, 0.45), (0.35, 0.85, 0.3)); arm(s, R, (-0.5, 0.75, 0.45), (-0.35, 0.85, 0.3))
+
+# Ice spear (in the air): the right arm drawn back over the shoulder like a javelin, the left reaching at the
+# target, then the throw whips over the top, the legs folding under.
+def P_spear_back(s):
+    s.rot('pelvis', (1, 0, 0), -6); twist(s, -24); lean(s, -10)
+    leg(s, R, (-0.1, -0.7, -0.6), (-0.05, -1, -0.35)); leg(s, L, (0.1, -0.3, 0.9), (0.05, -1, 0.0))
+    arm(s, R, (-0.45, 0.4, -0.8), (-0.1, 0.9, -0.1)); arm(s, L, (0.2, 0.1, 1), (0.05, 0.15, 1))
+def P_spear_throw(s):
+    s.rot('pelvis', (1, 0, 0), 10); twist(s, 18); lean(s, 14)
+    leg(s, R, (-0.1, -0.35, 0.9), (-0.05, -1, -0.2)); leg(s, L, (0.1, -0.85, -0.4), (0.05, -1, -0.5))
+    arm(s, R, (-0.15, 0.15, 1), (-0.05, -0.3, 1)); arm(s, L, (0.45, -0.7, 0.2), (0.25, -0.2, 0.9))
+
+# Escape gust: the body leans away while both palms shove down and forward at the ground, a hop off the toes
+# (the gust throws the bender back and up).
+def P_gust_load(s):
+    stance_horse(s, low=0.22, width=0.32); lean(s, 10)
+    arm(s, L, (0.4, -0.6, 0.2), (-0.2, 0.3, 0.9)); arm(s, R, (-0.4, -0.6, 0.2), (0.2, 0.3, 0.9))
+def P_gust_shove(s):
+    stance_horse(s, low=-0.02, width=0.26); lean(s, -16); head_level(s, 10)
+    palm(s, L, -0.05, -0.55); palm(s, R, -0.05, -0.55)
+
+
 CLIPS = {
     # name: (loop, [(t, pose), ...])
     'Kata_Kamae_Loop': (True, [(0, lambda s: P_kamae(s, 0)), (0.42, lambda s: P_kamae(s, 0.03)), (0.84, lambda s: P_kamae(s, 0))]),
@@ -470,6 +513,11 @@ CLIPS = {
     'Kata_Updraft': (False, [(0, P_kamae), (0.1, P_draft_low), (0.2, P_draft_up), (0.38, P_draft_up), (0.64, P_kamae)]),
     'Kata_Heal': (False, [(0, P_kamae), (0.12, P_heal_gather), (0.24, P_heal_heart), (0.42, P_heal_open), (0.6, P_heal_open), (0.86, P_kamae)]),
     'Kata_Armour': (False, [(0, P_kamae), (0.1, P_armour_cross), (0.2, P_armour_flex), (0.4, P_armour_flex), (0.7, P_kamae)]),
+    # element bends with their own body
+    'Kata_WaterJet': (False, [(0, P_kamae), (0.1, P_jet_load), (0.18, P_jet_push), (0.36, P_jet_push), (0.62, P_kamae)]),
+    'Kata_Tide': (False, [(0, P_kamae), (0.14, P_tide_low), (0.26, P_tide_mid), (0.38, P_tide_high), (0.52, P_tide_high), (0.84, P_kamae)]),
+    'Kata_AirThrow': (False, [(0, P_flykick_load), (0.1, P_spear_back), (0.18, P_spear_throw), (0.4, P_spear_throw)]),
+    'Kata_Gust': (False, [(0, P_kamae), (0.08, P_gust_load), (0.16, P_gust_shove), (0.32, P_gust_shove), (0.58, P_kamae)]),
 }
 
 

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { BEND_CLIP, CAST, KATA_HIT, KIT_CLIP, bendClip, castPace, kitClip } from './move-anim.ts'
+import { ART_CLIP, BEND_CLIP, CAST, KATA_HIT, KIT_CLIP, SIG_CLIP, bendClip, castPace, kitClip } from './move-anim.ts'
 
 const ELS = ['fire', 'water', 'earth', 'air'] as const
 
@@ -8,6 +8,10 @@ for (const el of ELS) {
   for (const c of Object.values(BEND_CLIP[el])) assert.ok(KATA_HIT[c] > 0, c)
   for (const c of Object.values(KIT_CLIP[el])) if (c) assert.ok(KATA_HIT[c] > 0, c)
 }
+
+for (const c of [...Object.values(SIG_CLIP), ...Object.values(ART_CLIP)]) assert.ok(KATA_HIT[c] > 0, c)
+// every element's four bends use at least three different clips (no element is all punches)
+for (const el of ELS) assert.ok(new Set(Object.values(BEND_CLIP[el])).size >= 3, el)
 
 // each element's skill moves are its own: no two elements share a wall or a control clip, and no element plays one
 // clip for two skill moves

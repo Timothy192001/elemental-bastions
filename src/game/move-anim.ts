@@ -36,15 +36,31 @@ export const KATA_HIT: Record<string, number> = {
   Kata_Updraft: 0.2,
   Kata_Heal: 0.24,
   Kata_Armour: 0.2,
+  // element bends with their own body
+  Kata_WaterJet: 0.18,
+  Kata_Tide: 0.3,
+  Kata_AirThrow: 0.16,
+  Kata_Gust: 0.14,
 }
 
 /** Bending is karate: which kata throws each element's bend (the Element Shot and the jab use them too). */
 export const BEND_CLIP: Record<ElementId, Record<BendDir, string>> = {
   fire: { neutral: 'Kata_Punch', forward: 'Kata_FrontKick', back: 'Kata_SpinKick', air: 'Kata_FlyKick' },
-  water: { neutral: 'Kata_Palm', forward: 'Kata_Punch', back: 'Kata_SpinKick', air: 'Kata_FlyKick' },
-  earth: { neutral: 'Kata_StompPunch', forward: 'Kata_FrontKick', back: 'Kata_Palm', air: 'Kata_FlyKick' },
-  air: { neutral: 'Kata_Palm', forward: 'Kata_FrontKick', back: 'Kata_SpinKick', air: 'Kata_FlyKick' },
+  // the jet driven from the hip, the tidal wave heaved up from a crouch, the ice spear thrown like a javelin
+  water: { neutral: 'Kata_Palm', forward: 'Kata_WaterJet', back: 'Kata_Tide', air: 'Kata_AirThrow' },
+  // the stone wall raised with a stomp and both palms
+  earth: { neutral: 'Kata_StompPunch', forward: 'Kata_FrontKick', back: 'Kata_EarthWall', air: 'Kata_FlyKick' },
+  // the wind blade cut with a knife hand, the escape gust shoved down at the ground
+  air: { neutral: 'Kata_Palm', forward: 'Kata_Chop', back: 'Kata_Gust', air: 'Kata_FlyKick' },
 }
+
+/** The signature moves' clips (7.1; the Fire flamethrower is held and keeps the body free): the water whip
+ * sweeps round, the fissure starts with a stomp, the tornado is cut loose with a knife hand. */
+export const SIG_CLIP: Record<'water' | 'earth' | 'air', string> = { water: 'Kata_Sweep', earth: 'Kata_StompPunch', air: 'Kata_Chop' }
+
+/** The Art (6.5) and the warlord's War Slam: the ring of flame from a spinning kick, the tide heaved up, the
+ * Bulwark raised with a stomp, the Gale driven out with both palms. */
+export const ART_CLIP: Record<ElementId, string> = { fire: 'Kata_SpinKick', water: 'Kata_Tide', earth: 'Kata_EarthWall', air: 'Kata_Cannon' }
 
 /** Each element's own skill-move clips (null: the move keeps the body running, as the Jet Dash and Scooter do). */
 export const KIT_CLIP: Record<ElementId, Record<KitMove, string | null>> = {
