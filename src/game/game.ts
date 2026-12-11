@@ -5071,7 +5071,9 @@ export class Game {
         this.tracks.set(f, s)
       }
       const grounded = f.mv.y < 0.05 && !f.mv.flying
-      const skidding = isDodging(f.mv) || Math.hypot(f.kx, f.kz) > 2.5
+      // Step 26.2: a knocked-down body sliding to a stop drags too (the push has faded by the time it lands)
+      const sliding = f.downT >= 0 && f.downT < REACT.down.fall + REACT.down.lie * 0.5 && Math.hypot(f.kx, f.kz) > 0.6
+      const skidding = isDodging(f.mv) || Math.hypot(f.kx, f.kz) > 2.5 || sliding
       const speed = trackDt > 0 && s.started ? Math.hypot(f.x - s.x, f.z - s.z) / trackDt : 0
       const before = this.newMarks.length
       stepTracks(s, f.x, f.z, grounded, skidding, this.newMarks)
