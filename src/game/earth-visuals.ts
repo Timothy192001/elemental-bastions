@@ -29,7 +29,7 @@ export function rockMaterial(): THREE.MeshStandardMaterial {
 
 /**
  * A broken rock (element look pass, 11 Dec): an icosahedron pushed out by smooth 3D noise, then cut by
- * two to four planes so it has the flat split faces of real rubble. Fixed seed per shape. Small rocks
+ * three to five planes so it has the flat split faces of real rubble. Fixed seed per shape. Small rocks
  * (under 0.3 m, drawn by the hundred) stay at the coarse mesh; bigger ones get four times the faces.
  */
 export function rockGeometry(radius: number, seed = 1, detail = radius < 0.3 ? 1 : 2): THREE.BufferGeometry {
@@ -48,10 +48,10 @@ export function rockGeometry(radius: number, seed = 1, detail = radius < 0.3 ? 1
   }
   // the split faces
   const cuts: [number, number, number, number][] = []
-  const nCuts = 2 + Math.floor(rnd() * 3)
+  const nCuts = 3 + Math.floor(rnd() * 3)
   for (let i = 0; i < nCuts; i++) {
     const a = rnd() * Math.PI * 2, y = rnd() * 1.6 - 0.8, r = Math.sqrt(1 - y * y)
-    cuts.push([Math.cos(a) * r, y, Math.sin(a) * r, 0.62 + rnd() * 0.25])
+    cuts.push([Math.cos(a) * r, y, Math.sin(a) * r, 0.5 + rnd() * 0.22])
   }
   // the same corner appears in several faces: move each distinct corner once
   const seen = new Map<string, [number, number, number]>()
@@ -70,7 +70,8 @@ export function rockGeometry(radius: number, seed = 1, detail = radius < 0.3 ? 1
         const over = x * nx + y * ny + z * nz - d
         if (over > 0) { x -= nx * over; y -= ny * over; z -= nz * over }
       }
-      p = [x * radius, y * radius, z * radius]
+      // (the cuts take some size off: give it back so the rock still fills its hit radius)
+      p = [x * radius * 1.12, y * radius * 1.12, z * radius * 1.12]
       seen.set(key, p)
     }
     pos.setXYZ(i, p[0], p[1], p[2])
