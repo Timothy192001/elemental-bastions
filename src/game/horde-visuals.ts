@@ -24,7 +24,7 @@ export const HORDE_LOOK = {
   tint: 2,
   /** lacquer, steel, bone, wood (sRGB hex) */
   /** sashimono back banners: share of soldiers wearing one, pole and flag size (m), the flag's bow, where on the back */
-  banner: { share: 0.6, pole: 1.25, w: 0.3, h: 0.78, bow: 0.05, down: 0.42, back: 0.17 },
+  banner: { lean: 0.07, leanMax: 0.38, sway: 0.05, share: 0.6, pole: 1.25, w: 0.3, h: 0.78, bow: 0.05, down: 0.42, back: 0.17 },
   colours: { lacquer: 0x1d1b22, rim: 0x6b2a22, steel: 0xc9ced6, wrap: 0x221a18, tsuba: 0x8a7444, bow: 0x2a1a12, band: 0xd8d0bc, string: 0xe8e0cc, shaft: 0x8a6a44, fletch: 0xd8d0bc },
 } as const
 
@@ -196,6 +196,7 @@ export class HordeVisuals {
     let ns = 0, nb = 0, nh = 0, nf = 0
     const F = this.banner.instanceMatrix.array as Float32Array
     const LB = HORDE_LOOK.banner
+    const now = performance.now() / 1000
     this.drawn = 0
     const S = this.sword.instanceMatrix.array as Float32Array
     const B = this.bow.instanceMatrix.array as Float32Array
@@ -240,6 +241,11 @@ export class HordeVisuals {
         mulInto(H, nh++ * 16, M, grips, head)
         // the back banner hangs off the head's place, upright (not every soldier wears one; never the fallen)
         if (st !== H_DEAD && ((i * 0.618034) % 1) < LB.share) {
+          // trailing back as he runs, swaying a little (the pole pivots on his back)
+          const lean = Math.min(LB.leanMax, h.speed[i] * LB.lean) + LB.sway * Math.sin(now * 2.6 + i * 1.7)
+          const lc = Math.cos(lean), ls = Math.sin(lean)
+          BACK[5] = lc; BACK[6] = -ls
+          BACK[9] = ls; BACK[10] = lc
           BACK[12] = grips[head + 12]
           BACK[13] = grips[head + 13] - LB.down
           BACK[14] = grips[head + 14] - LB.back
