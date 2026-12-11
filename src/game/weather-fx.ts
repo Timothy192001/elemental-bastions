@@ -11,7 +11,7 @@
 import * as THREE from 'three'
 import type { ConcreteTier } from './perf.ts'
 import { STORM, WIND_GLSL } from './wind.ts'
-import { ASH, RAIN, WET, type Weather } from './weather.ts'
+import { ASH, MIST, RAIN, WET, type Weather } from './weather.ts'
 import { surfaceAt } from './terrain.ts'
 
 function quadInstances(count: number, attrs: Record<string, THREE.InstancedBufferAttribute>): THREE.InstancedBufferGeometry {
@@ -66,6 +66,10 @@ export class WeatherFX {
   private readonly splashData: Float32Array
   private readonly ash: THREE.Mesh
   private readonly ashGeo: THREE.InstancedBufferGeometry
+  // look plan Step 17.2: mist cards drifting low round the camera (one draw, only in mist)
+  private readonly mist: THREE.Mesh
+  private readonly mistGeo: THREE.InstancedBufferGeometry
+  private readonly mistU = { uGround: { value: 0 }, uCol: { value: new THREE.Color() } }
   private last = -1
   private scanT = 0
   private readonly dry = new Map<THREE.MeshStandardMaterial, { roughness: number; color: THREE.Color }>()
@@ -229,6 +233,73 @@ export class WeatherFX {
     this.ash.userData.onTerrain = true
     this.ash.userData.noAO = true
     scene.add(this.ash)
+
+    // ---- mist: big soft cards facing the camera, drifting with the wind ----
+    this.mistGeo = quadInstances(MIST.cards.high, { aSeed: seeds(MIST.cards.high) })
+    const mistMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: this.time, uCam: this.cam, uStorm: STORM, uGround: this.mistU.uGround, uCol: this.mistU.uCol },
+      vertexShader: `
+        uniform float uTime;
+        uniform vec3 uCam;
+        uniform float uGround;
+        attribute vec4 aSeed;
+        varying float vA;
+        varying vec2 vUv;
+        varying float vSeed;
+        ${WIND_GLSL}
+        void main() {
+          float B = ${MIST.box.toFixed(1)};
+          vec3 p;
+          vec2 drift = EB_WIND_DIR * uTime * ${MIST.drift.toFixed(3)} * (0.6 + aSeed.w * 0.8);
+          p.xz = uCam.xz + mod(aSeed.xy * B + drift - uCam.xz + B * 0.5, B) - B * 0.5;
+          float w = mix(${MIST.width[0].toFixed(1)}, ${MIST.width[1].toFixed(1)}, aSeed.z);
+          float h = mix(${MIST.tall[0].toFixed(1)}, ${MIST.tall[1].toFixed(1)}, aSeed.w);
+          p.y = uGround + ${MIST.lift.toFixed(2)} + (aSeed.w - 0.5) * 1.5;
+          // turned to face the camera about the up axis only, so the card stays upright
+          vec2 to = normalize(uCam.xz - p.xz + vec2(1e-3, 0.0));
+          vec3 right = vec3(to.y, 0.0, -to.x);
+          p += right * position.x * w + vec3(0.0, position.y * h, 0.0);
+          float d = length(p.xz - uCam.xz);
+          // gone near the camera (never a wall of white in the face) and at the edge of the box
+          vA = smoothstep(${MIST.near.toFixed(1)}, ${(MIST.near * 2.2).toFixed(1)}, d) * (1.0 - smoothstep(B * 0.32, B * 0.5, d));
+          vUv = uv;
+          vSeed = aSeed.x * 17.0 + aSeed.y * 31.0;
+          gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+        }`,
+      fragmentShader: `
+        uniform float uTime;
+        uniform vec3 uCol;
+        varying float vA;
+        varying vec2 vUv;
+        varying float vSeed;
+        float h21(vec2 q) { return fract(sin(dot(q, vec2(127.1, 311.7))) * 43758.5453); }
+        float vnoise(vec2 q) {
+          vec2 i = floor(q);
+          vec2 f = fract(q);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
+        }
+        void main() {
+          vec2 c = vUv - 0.5;
+          // a soft lens, thin at the bottom so it never draws a line where it meets the ground
+          float shape = smoothstep(0.5, 0.1, length(c * vec2(1.0, 1.6))) * smoothstep(0.0, 0.35, vUv.y);
+          float n = vnoise(vUv * vec2(3.0, 1.5) + vec2(uTime * 0.03 + vSeed, vSeed));
+          n = 0.55 + 0.45 * n;
+          float a = shape * n * vA * ${MIST.alpha.toFixed(3)};
+          if (a < 0.004) discard;
+          gl_FragColor = vec4(uCol * 1.05, a);
+        }`,
+      transparent: true,
+      depthWrite: false,
+    })
+    mistMat.customProgramCacheKey = () => 'eb-mist'
+    this.mist = new THREE.Mesh(this.mistGeo, mistMat)
+    this.mist.frustumCulled = false
+    this.mist.visible = false
+    this.mist.userData.onTerrain = true
+    this.mist.userData.noAO = true
+    this.mist.renderOrder = 3
+    scene.add(this.mist)
     this.setTier('medium')
   }
 
@@ -243,6 +314,7 @@ export class WeatherFX {
     WET.value = wet ? 1 : 0
     this.rain.visible = wet
     this.splash.visible = wet
+    this.mist.visible = w === 'mist'
     this.wetMaterials(wet)
   }
 
@@ -251,6 +323,7 @@ export class WeatherFX {
     this.rainGeo.instanceCount = RAIN.drops[tier]
     this.splashGeo.instanceCount = RAIN.splashes[tier]
     this.ashGeo.instanceCount = ASH.count[tier]
+    this.mistGeo.instanceCount = MIST.cards[tier]
   }
 
   update(time: number, cam: THREE.Vector3): void {
@@ -261,6 +334,11 @@ export class WeatherFX {
     // ash only near the Fire base (it follows the Fire city on a map switch)
     this.ashAt.value.set(ASH.x, ASH.z, ASH.full, ASH.reach)
     this.ash.visible = Math.hypot(cam.x - ASH.x, cam.z - ASH.z) < ASH.reach + 30
+    if (this.weather === 'mist') {
+      this.mistU.uGround.value = surfaceAt(cam.x, cam.z)
+      const fog = this.scene.fog as THREE.Fog | null
+      if (fog) this.mistU.uCol.value.copy(fog.color)
+    }
     if (this.weather !== 'rain') return
     // splashes: age each one; a finished one starts again somewhere near the camera
     const n = RAIN.splashes[this.tier]

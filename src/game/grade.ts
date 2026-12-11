@@ -50,17 +50,27 @@ export const GRADES: Record<TimeOfDay, Grade> = {
   },
 }
 
-/** What rain does to any grade: duller colour, flatter split tone. */
-export const RAIN_GRADE = { saturation: 0.85, split: 0.5 }
+/** What rain does to any grade: duller colour, flatter split tone, a cooler cast (Step 17.1). Mist: softer
+ *  contrast, paler colour, a flatter split tone (Step 17.2). */
+export const RAIN_GRADE = { saturation: 0.85, split: 0.5, tint: [0.97, 0.99, 1.04] as RGB }
+export const MIST_GRADE = { saturation: 0.88, contrast: 0.96, split: 0.6 }
+
+export type GradeWeather = 'clear' | 'rain' | 'mist'
 
 /** A map can change a few numbers of any time of day (MapDef `look`, Step 83). */
 export type GradeOverride = Partial<Grade>
 
-export function gradeFor(tod: TimeOfDay, rain = false, map?: GradeOverride): Grade {
+export function gradeFor(tod: TimeOfDay, weather: GradeWeather = 'clear', map?: GradeOverride): Grade {
   const g: Grade = { ...GRADES[tod], ...(map ?? {}) }
-  if (!rain) return g
-  const flat = (c: RGB): RGB => c.map((v) => 1 + (v - 1) * RAIN_GRADE.split) as RGB
-  return { ...g, saturation: g.saturation * RAIN_GRADE.saturation, shadow: flat(g.shadow), high: flat(g.high) }
+  const flat = (c: RGB, k: number): RGB => c.map((v) => 1 + (v - 1) * k) as RGB
+  if (weather === 'rain') {
+    const tint = g.tint.map((v, i) => v * RAIN_GRADE.tint[i]) as RGB
+    return { ...g, saturation: g.saturation * RAIN_GRADE.saturation, tint, shadow: flat(g.shadow, RAIN_GRADE.split), high: flat(g.high, RAIN_GRADE.split) }
+  }
+  if (weather === 'mist') {
+    return { ...g, saturation: g.saturation * MIST_GRADE.saturation, contrast: MIST_GRADE.contrast, shadow: flat(g.shadow, MIST_GRADE.split), high: flat(g.high, MIST_GRADE.split) }
+  }
+  return g
 }
 
 /** Every grade keeps colour in a sane range: no channel pushed or cut by more than this. */

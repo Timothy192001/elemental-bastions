@@ -1,14 +1,14 @@
 // Weather (MASTER_PLAN 3.7). Pure rules and numbers (no three.js): the match setting (Clear / Rain
-// / Random), how a rainy sky changes a time-of-day look, rain and splash counts per quality tier,
+// / Mist (look plan Step 17.2) / Random), how a rainy sky changes a time-of-day look, rain and splash counts per quality tier,
 // and where ash falls near the Fire base. The drawing is in weather-fx.ts.
 import { LAYOUTS } from './elements.ts'
 import type { SkyLook } from './sky.ts'
 
-export type WeatherSetting = 'clear' | 'rain' | 'random'
-export type Weather = 'clear' | 'rain'
+export type WeatherSetting = 'clear' | 'rain' | 'mist' | 'random'
+export type Weather = 'clear' | 'rain' | 'mist'
 
-export const WEATHER_ORDER: WeatherSetting[] = ['clear', 'rain', 'random']
-export const WEATHER_NAMES: Record<WeatherSetting, string> = { clear: 'Clear', rain: 'Rain', random: 'Random' }
+export const WEATHER_ORDER: WeatherSetting[] = ['clear', 'rain', 'mist', 'random']
+export const WEATHER_NAMES: Record<WeatherSetting, string> = { clear: 'Clear', rain: 'Rain', mist: 'Mist', random: 'Random' }
 
 /** The default (Tim can change it: see "Decisions Tim can change" in MASTER_PLAN.md). */
 export const DEFAULT_WEATHER: WeatherSetting = 'clear'
@@ -16,8 +16,9 @@ export const DEFAULT_WEATHER: WeatherSetting = 'clear'
 /** Shared shader value: how wet the world is (0 dry, 1 soaked). Ground, water. */
 export const WET = { value: 0 }
 
-/** Chance of rain when the setting is Random. */
+/** Chance of rain, and of mist, when the setting is Random. */
 export const RANDOM_RAIN = 0.4
+export const RANDOM_MIST = 0.2
 
 export function normalizeWeather(v: unknown): WeatherSetting {
   return WEATHER_ORDER.includes(v as WeatherSetting) ? (v as WeatherSetting) : DEFAULT_WEATHER
@@ -25,7 +26,7 @@ export function normalizeWeather(v: unknown): WeatherSetting {
 
 /** The weather a match gets; `roll` is a random number in 0..1 (used only for Random). */
 export function pickWeather(setting: WeatherSetting, roll: number): Weather {
-  if (setting === 'random') return roll < RANDOM_RAIN ? 'rain' : 'clear'
+  if (setting === 'random') return roll < RANDOM_RAIN ? 'rain' : roll < RANDOM_RAIN + RANDOM_MIST ? 'mist' : 'clear'
   return setting
 }
 
@@ -66,8 +67,57 @@ function mixHex(a: number, b: [number, number, number], k: number): number {
   return (ch(16, b[0]) << 16) | (ch(8, b[1]) << 8) | ch(0, b[2])
 }
 
+/** Look plan Step 17.2: mist. Low cloud drifting through the field, soft light, the distance closer in;
+ *  nothing about play changes (Step 17.3). Drawn by weather-fx.ts (cards) and the sky / fog below. */
+export const MIST = {
+  sunK: 0.55,
+  hemiK: 1.15,
+  envK: 0.95,
+  fogNearK: 0.55,
+  fogFarK: 0.42,
+  exposureK: 1.02,
+  pale: [0.8, 0.82, 0.84] as [number, number, number],
+  paleMix: 0.55,
+  cloudCover: 0.75,
+  hazeAdd: 0.5,
+  // drifting cards round the camera: how many per tier, the box (m), size (m), height of their middle above
+  // the ground under the camera, drift speed (m/s), how see-through, and no card closer than `near` m
+  cards: { low: 14, medium: 24, high: 36 },
+  box: 140,
+  width: [16, 30] as [number, number],
+  tall: [4, 7] as [number, number],
+  lift: 1.8,
+  drift: 0.9,
+  alpha: 0.22,
+  near: 9,
+}
+
+const paled = (c: [number, number, number]): [number, number, number] =>
+  c.map((v, i) => v + (MIST.pale[i] - v) * MIST.paleMix) as [number, number, number]
+
 /** The time-of-day look under this weather (the same object for clear weather). */
 export function weatherLook(look: SkyLook, w: Weather): SkyLook {
+  if (w === 'mist') {
+    return {
+      ...look,
+      name: `${look.name}, mist`,
+      sunIntensity: look.sunIntensity * MIST.sunK,
+      hemiIntensity: look.hemiIntensity * MIST.hemiK,
+      envIntensity: look.envIntensity * MIST.envK,
+      fogColor: mixHex(look.fogColor, MIST.pale, MIST.paleMix),
+      fogNear: Math.max(RAIN.fogNearMin, look.fogNear * MIST.fogNearK),
+      fogFar: look.fogFar * MIST.fogFarK,
+      exposure: look.exposure * MIST.exposureK,
+      horizon: paled(look.horizon),
+      mid: paled(look.mid),
+      zenith: paled(look.zenith),
+      glow: look.glow.map((v) => v * 0.7) as [number, number, number],
+      cloudLit: paled(look.cloudLit),
+      cloudShade: paled(look.cloudShade),
+      cloudCover: Math.max(look.cloudCover, MIST.cloudCover),
+      haze: Math.min(1, look.haze + MIST.hazeAdd),
+    }
+  }
   if (w === 'clear') return look
   return {
     ...look,

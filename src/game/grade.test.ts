@@ -25,10 +25,13 @@ assert.ok(apart(key(GRADES.dawn), key(GRADES.dusk)) > 0.1)
 assert.ok(GRADES.dusk.tint[2] > GRADES.gold.tint[2] && GRADES.gold.tint[0] > GRADES.dusk.tint[0])
 
 // rain dulls colour and flattens the split; a map override wins over the time of day
-const wet = gradeFor('gold', true)
+const wet = gradeFor('gold', 'rain')
+assert.ok(wet.tint[2] / wet.tint[0] > GRADES.gold.tint[2] / GRADES.gold.tint[0], 'rain is cooler')
+const mist = gradeFor('gold', 'mist')
+assert.ok(mist.contrast < GRADES.gold.contrast && mist.saturation < GRADES.gold.saturation, 'mist is soft')
 assert.ok(wet.saturation < GRADES.gold.saturation)
 assert.ok(Math.abs(wet.high[2] - 1) < Math.abs(GRADES.gold.high[2] - 1))
-assert.equal(gradeFor('dusk', false, { vignette: 0.1 }).vignette, 0.1)
+assert.equal(gradeFor('dusk', 'clear', { vignette: 0.1 }).vignette, 0.1)
 assert.deepEqual(gradeFor('dawn'), GRADES.dawn)
 assert.notEqual(gradeFor('dawn'), GRADES.dawn, 'a copy, never the table itself')
 

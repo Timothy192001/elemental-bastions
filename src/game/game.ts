@@ -1207,7 +1207,7 @@ export class Game {
       },
     })
     this.post = new PostFX(this.renderer, this.scene, this.camera)
-    this.post.setGrade(gradeFor(this.timeOfDay, this.weather === 'rain'))
+    this.post.setGrade(gradeFor(this.timeOfDay, this.weather))
     this.post.setSize(window.innerWidth, window.innerHeight)
     this.hurtFx = new HurtOverlay(this.hurtEl, (share) => this.post.setDrain(share))
     this.post.setTier(this.perf.tier)
@@ -1473,7 +1473,7 @@ export class Game {
     ;(this.scene.background as THREE.Color).setHex(look.fogColor)
     this.baseExposure = look.exposure
     // look plan Step 11: the colour grade follows the time of day and the weather (uniforms only)
-    this.post?.setGrade(gradeFor(id, this.weather === 'rain'))
+    this.post?.setGrade(gradeFor(id, this.weather))
     this.eyeExposure = 0
     this.adaptEye(0)
     this.buildSkyEnvironment(look.envIntensity)
@@ -9449,9 +9449,9 @@ export class Game {
           if (typeof pitch === 'number') self.camPitch = pitch
         },
         // Test hook: the nearest living foe of the player (for camera framing checks).
-        // Test hook: switch the weather ('clear' | 'rain') for screenshots.
+        // Test hook: switch the weather ('clear' | 'rain' | 'mist') for screenshots.
         weather(w: Weather) {
-          if (w === 'clear' || w === 'rain') self.setWeather(w)
+          if (w === 'clear' || w === 'rain' || w === 'mist') self.setWeather(w)
           return self.weather
         },
         // Test hook (look plan Step 13): switch one post pass ('sunShafts', 'bloom', ...) off or on for timing.

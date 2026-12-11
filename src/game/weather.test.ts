@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { ASH, DEFAULT_WEATHER, RANDOM_RAIN, ashDensity, normalizeWeather, pickWeather, weatherLook } from './weather.ts'
+import { ASH, DEFAULT_WEATHER, MIST, RANDOM_MIST, RANDOM_RAIN, ashDensity, normalizeWeather, pickWeather, weatherLook } from './weather.ts'
 import { SKIES } from './sky.ts'
 
 // settings
@@ -10,7 +10,10 @@ assert.equal(normalizeWeather(undefined), 'clear')
 assert.equal(pickWeather('clear', 0), 'clear')
 assert.equal(pickWeather('rain', 0.99), 'rain')
 assert.equal(pickWeather('random', RANDOM_RAIN - 0.01), 'rain')
-assert.equal(pickWeather('random', RANDOM_RAIN + 0.01), 'clear')
+assert.equal(pickWeather('random', RANDOM_RAIN + 0.01), 'mist')
+assert.equal(pickWeather('random', RANDOM_RAIN + RANDOM_MIST + 0.01), 'clear')
+assert.equal(normalizeWeather('mist'), 'mist')
+assert.equal(pickWeather('mist', 0), 'mist')
 
 // clear weather leaves every sky as it is; rain darkens it, thickens the fog and the clouds
 for (const look of Object.values(SKIES)) {
@@ -25,6 +28,17 @@ for (const look of Object.values(SKIES)) {
   assert.equal(r.sunAzimuth, look.sunAzimuth, 'the sun stays where it is')
   for (const v of [...r.horizon, ...r.zenith, ...r.mid]) assert.ok(v >= 0 && v <= 1)
 }
+
+// mist (look plan Step 17.2): softer sun, more fill, the fog closer but never on a fighter within 45 m, paler
+for (const look of Object.values(SKIES)) {
+  const m = weatherLook(look, 'mist')
+  assert.ok(m.sunIntensity < look.sunIntensity && m.sunIntensity > weatherLook(look, 'rain').sunIntensity, 'soft sun')
+  assert.ok(m.hemiIntensity > look.hemiIntensity, 'more fill')
+  assert.ok(m.fogFar < look.fogFar && m.fogNear >= 45 && m.fogNear < m.fogFar)
+  assert.equal(m.sunAzimuth, look.sunAzimuth)
+  for (const v of [...m.horizon, ...m.zenith, ...m.mid]) assert.ok(v >= 0 && v <= 1)
+}
+assert.ok(MIST.cards.low <= MIST.cards.medium && MIST.cards.medium <= MIST.cards.high && MIST.alpha < 0.4)
 
 // ash: thick at the Fire base, gone far away, never rising with distance
 assert.equal(ashDensity(ASH.x, ASH.z), 1)
