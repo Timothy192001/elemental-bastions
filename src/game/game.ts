@@ -114,7 +114,7 @@ import { GroundMarks } from './ground-marks.ts'
 import { BlobShadows } from './blob-shadows.ts'
 import { SquadBanners } from './squad-banner-visuals.ts'
 import { MOVE_FEEL, slopeSpeedK } from './move-feel.ts'
-import { LOCK, STRAFE, newStance, orbitWant, pickTarget, shouldDrop, stepStance, strafeLegs, type LockFoe, type StanceMode } from './lockon.ts'
+import { LOCK, STRAFE, newStance, orbitWant, pickTarget, shouldDrop, stepStance, strafeLegs, switchTarget, type LockFoe, type StanceMode } from './lockon.ts'
 import { SQUAD_BANNER, bannerKind, holdBanner, poleFor, streamBack } from './squad-banners.ts'
 import { SUN_SHADOW, shadowCentre, snapToTexel } from './sun-shadow.ts'
 import { localTint, type CitySpot as LightCity } from './local-light.ts'
@@ -940,6 +940,10 @@ export class Game {
     dodgeSide: 0,
     dash: false,
     storm: false,
+    // Step 40: lock on / let go, switch target, a tap on the look area
+    lock: false,
+    switchDir: 0 as -1 | 0 | 1,
+    tapAt: null as { x: number; y: number } | null,
   }
   private moveIntent: MoveIntent = { wantX: 0, wantZ: 0, jump: false, dodge: false, faceX: 0, faceZ: 1 }
   private figRoll: FigureRoll = { dirX: 0, dirZ: 1, angle: 0 }
@@ -2369,7 +2373,12 @@ export class Game {
       if (this.edge.swapBack && calm) this.swapSlot(true)
       if (this.edge.skillSwap && calm) this.swapSkill()
       if (this.edge.skillSwapBack && calm) this.swapSkill(true)
-      if (this.edge.storm) this.toggleStorm()
+      // the right-stick click (storm + lock) calls the storm only when there is one to call (Step 40.3)
+      const stormCall = this.harmonist && (this.storm.active || canStart(this.stormMeter, false))
+      if (this.edge.storm && (!this.edge.lock || stormCall)) this.toggleStorm()
+      else if (this.edge.lock) this.toggleLock()
+      if (this.edge.switchDir) this.switchLock(this.edge.switchDir)
+      if (this.edge.tapAt) this.tapLock(this.edge.tapAt.x, this.edge.tapAt.y)
       // in Harmony Storm both element buttons throw the air blast
       if (this.storm.active && (this.edge.art || this.edge.skill)) this.storm.blast()
       else {
@@ -3670,6 +3679,10 @@ export class Game {
     this.edge.dodgeSide = this.input.dodgeSide
     this.edge.dash = this.input.dashEdge
     this.edge.storm = this.input.stormEdge
+    this.edge.lock = this.input.lockEdge
+    this.edge.switchDir = this.input.switchDir
+    this.edge.tapAt = this.input.tapAt
+    this.input.lockedLook = !!this.strafeLock
     this.input.clearEdges()
   }
 
@@ -5453,6 +5466,73 @@ export class Game {
       if (this.lockId < 0 && this.lockHeld) this.lockHeld = false
     }
   }
+
+  /** Step 40: lock on to the foe nearest the centre of the view, or let go. */
+  private toggleLock(): void {
+    const p = this.player()
+    if (!p?.alive) return
+    if (this.stanceMode === 'off') {
+      this.hint('Fight stance is off (Settings, Controls)')
+      this.hintT = 1.6
+      return
+    }
+    if (this.lockId >= 0 && this.stance.on) {
+      this.letGoLock()
+      return
+    }
+    const id = pickTarget(this.lockFoes, p.x, p.z, this.camYaw)
+    if (id < 0) {
+      this.audio.deny()
+      return
+    }
+    this.lockHeld = true
+    this.lockId = id
+    this.stance.on = true
+  }
+
+  /** Let go of the lock; in Auto the stance stays off until the next fight starts it again. */
+  private letGoLock(): void {
+    this.lockHeld = false
+    this.lockId = -1
+    this.stance.on = false
+    this.stance.away = Infinity
+    this.fightAgo = Infinity
+  }
+
+  /** Step 40: the next foe left (-1) or right (1) of the target on screen. */
+  private switchLock(dir: -1 | 1): void {
+    const p = this.player()
+    if (!p || this.lockId < 0 || !this.stance.on) return
+    this.lockId = switchTarget(this.lockFoes, this.lockId, dir, p.x, p.z, this.camYaw)
+  }
+
+  /** Step 40.1: a tap on the look area locks on to the foe drawn under it (within 48 px), or lets go. */
+  private tapLock(sx: number, sy: number): void {
+    const p = this.player()
+    if (!p?.alive || this.stanceMode === 'off') return
+    const rect = this.renderer.domElement.getBoundingClientRect()
+    const v = this.tapV
+    let best: Fighter | null = null
+    let bestD = 48
+    for (const o of this.fighters) {
+      if (!o.alive || !this.foe(p.faction, o.faction)) continue
+      if (Math.hypot(o.x - p.x, o.z - p.z) > LOCK.range) continue
+      // the middle of the body
+      v.set(o.x, heightAt(o.x, o.z) + o.mv.y + 1.0 * (o.figure.root.scale.y || 1), o.z).project(this.camera)
+      if (v.z < -1 || v.z > 1) continue
+      const d = Math.hypot(rect.left + (v.x * 0.5 + 0.5) * rect.width - sx, rect.top + (-v.y * 0.5 + 0.5) * rect.height - sy)
+      if (d < bestD) {
+        bestD = d
+        best = o
+      }
+    }
+    if (best) {
+      this.lockHeld = true
+      this.lockId = best.id
+      this.stance.on = true
+    } else if (this.lockId >= 0) this.letGoLock()
+  }
+  private tapV = new THREE.Vector3()
 
   /** The player's lock-on target, if any. */
   private lockTarget(): Fighter | null {

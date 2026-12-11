@@ -34,3 +34,15 @@ assert.equal(elementAct('down'), 'prev')
 assert.equal(elementAct('left'), null)
 
 console.log('touch-gesture tests passed')
+
+// Step 40.1: taps and flicks on the look area
+{
+  const { readLookTouch } = await import('./touch-gesture.ts')
+  assert.equal(readLookTouch(2, 3, 0.1, 5), 'tap')
+  assert.equal(readLookTouch(80, 10, 0.15, 82), 'right')
+  assert.equal(readLookTouch(-70, 5, 0.12, 71), 'left')
+  assert.equal(readLookTouch(80, 10, 0.6, 82), 'look', 'slow drag looks')
+  assert.equal(readLookTouch(40, 60, 0.15, 75), 'look', 'mostly up / down is not a flick')
+  assert.equal(readLookTouch(4, 4, 0.5, 8), 'look', 'a long press is not a tap')
+  console.log('touch look tests passed')
+}

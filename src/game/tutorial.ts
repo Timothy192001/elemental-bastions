@@ -212,17 +212,17 @@ export function showTutorial(opts: {
   if (opts.touch && simpleControls()) {
     addLine(
       'Touch:',
-      'Three buttons. Left stick moves; drag the right side to look. Punch: tap for a 4-hit bending combo, hold to charge a bend. Element button: tap to use your move, swipe up or down on it to change move (Art, signature, two techniques). Jump: tap to jump (twice to double jump; hold in the air to bend-fly); swipe it left or right to dodge (keep holding to roll), up to dash (stick pulled back dashes backward), down and hold to block (just before a hit to parry). Settings → Controls can bring back every button.',
+      'Three buttons. Left stick moves; drag the right side to look. Punch: tap for a 4-hit bending combo, hold to charge a bend. Element button: tap to use your move, swipe up or down on it to change move (Art, signature, two techniques). Jump: tap to jump (twice to double jump; hold in the air to bend-fly); swipe it left or right to dodge (keep holding to roll), up to dash (stick pulled back dashes backward), down and hold to block (just before a hit to parry). Tap a foe to lock on (tap the ground to let go; flick left or right to switch). Settings → Controls can bring back every button.',
     )
   } else if (opts.touch) {
     addLine(
       'Touch:',
-      'Left stick moves; drag the right side to look. Jump (twice to double jump; hold it in the air to bend-fly), Dodge, hold Block (tap it just before a hit to parry), Punch (tap for a 4-hit bending combo, hold to charge a bend), Dash (forward, or backward with the stick pulled back), an attack button (Element Shot: tap, or hold to charge; Swap steps it through the Jab, your signature move and two techniques) and a skill button (Bending Wall, a control move, a utility move and your Art; swipe it to change). Double jump, then Punch: ground pound.',
+      'Left stick moves; drag the right side to look. Jump (twice to double jump; hold it in the air to bend-fly), Dodge, hold Block (tap it just before a hit to parry), Punch (tap for a 4-hit bending combo, hold to charge a bend), Dash (forward, or backward with the stick pulled back), an attack button (Element Shot: tap, or hold to charge; Swap steps it through the Jab, your signature move and two techniques) and a skill button (Bending Wall, a control move, a utility move and your Art; swipe it to change). Double jump, then Punch: ground pound. Tap a foe to lock on (tap the ground to let go; flick left or right on the look side to switch).',
     )
   } else {
     addLine(
       'Keyboard:',
-      `WASD/arrows move; mouse looks (click the field first); Shift sprints; Space jumps (twice to double jump; hold it in the air to bend-fly); C dodges; Q dashes (hold S or the down arrow to dash backward); J or click punches (hold to charge a bend); hold K to block (press it just before a hit to parry); E attacks (tap for an Element Shot, hold to charge it); R steps E through the Jab, your signature move and two techniques (hold E for the flamethrower); F uses your skill (Bending Wall, a control move, a utility move, ${opts.art}); T steps F through them; double jump, then punch to ground pound;`,
+      `WASD/arrows move; mouse looks (click the field first); Shift sprints; Space jumps (twice to double jump; hold it in the air to bend-fly); C dodges; Q dashes (hold S or the down arrow to dash backward); J or click punches (hold to charge a bend); hold K to block (press it just before a hit to parry); E attacks (tap for an Element Shot, hold to charge it); R steps E through the Jab, your signature move and two techniques (hold E for the flamethrower); F uses your skill (Bending Wall, a control move, a utility move, ${opts.art}); T steps F through them; double jump, then punch to ground pound; Tab or middle click locks on to a foe (Z / X switch target);`,
     )
   }
 
