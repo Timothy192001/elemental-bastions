@@ -62,3 +62,19 @@ assert.equal(hitLift(BENDS.air.forward.knock), 0)
 assert.ok(hitLift(BENDS.air.neutral.knock) > 0)
 assert.ok(hitLift(BENDS.air.neutral.knock) < 4, 'a small lift, not a launch')
 console.log('air-fx tests passed')
+
+// Step 61: the Low tier shows air through clearer streaks, dust and grass instead of the ripple
+{
+  const { streakOnTier, shareOf, lowRipple } = await import('./air-fx.ts')
+  assert.equal(streakOnTier(AIR.streak.faint, 'medium'), AIR.streak.faint)
+  assert.ok(streakOnTier(AIR.streak.faint, 'low') > AIR.streak.faint, 'Low streaks are clearer')
+  assert.ok(streakOnTier(AIR.streak.fast, 'low') <= AIR.low.streakMax)
+  assert.equal(streakOnTier(0, 'low'), 0)
+  assert.equal(shareOf(10, 'low', 'dust'), 10, 'Low keeps the dust')
+  assert.equal(shareOf(10, 'low', 'leaves'), 5, 'Low halves the leaves')
+  assert.equal(shareOf(10, 'medium', 'dust'), 10)
+  assert.equal(lowRipple('slam', 'medium', 0), null, 'Medium has the real ripple')
+  assert.equal(lowRipple('slam', 'low', 5), null, 'nothing on the ground for a ripple high up')
+  const r = lowRipple('slam', 'low', 0.5)
+  assert.ok(r && r.dust > 0 && r.speed > 0 && r.wave > 1)
+}

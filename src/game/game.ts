@@ -4058,7 +4058,7 @@ export class Game {
     } else {
       this.air.ripple(x + fx * 0.5, y, z + fz * 0.5, 'gust', step >= 3 ? 0.9 : 0.55)
       this.world.pressGrass(ex, ez, step >= 3 ? 1 : 0.7)
-      for (let i = 0; i < this.air.count(3); i++) this.air.dust(ex + (Math.random() - 0.5), ez + (Math.random() - 0.5), fx * 4, fz * 4, 0.8)
+      for (let i = 0; i < this.air.count(3, 'dust'); i++) this.air.dust(ex + (Math.random() - 0.5), ez + (Math.random() - 0.5), fx * 4, fz * 4, 0.8)
     }
   }
 
@@ -4419,15 +4419,15 @@ export class Game {
     if (kind === 'streak') {
       const x = f.x + fx * 1.2
       const z = f.z + fz * 1.2
-      for (let i = 0; i < this.air.count(2); i++) this.air.dust(x, z, fx * 3, fz * 3, 0.7)
+      for (let i = 0; i < this.air.count(2, 'dust'); i++) this.air.dust(x, z, fx * 3, fz * 3, 0.7)
     } else if (kind === 'puff') {
       const x = f.x + fx * AIR.puff.ahead
       const z = f.z + fz * AIR.puff.ahead
       const g = heightAt(x, z)
-      for (let i = 0; i < this.air.count(AIR.puff.bits); i++) {
+      for (let i = 0; i < this.air.count(AIR.puff.bits, 'bits'); i++) {
         this.air.bit(x + (Math.random() - 0.5) * 0.8, g + 0.1, z + (Math.random() - 0.5) * 0.8, fx * 4 + (Math.random() - 0.5) * 3, 2 + Math.random() * 2.5, fz * 4 + (Math.random() - 0.5) * 3)
       }
-      for (let i = 0; i < this.air.count(AIR.puff.dust); i++) this.air.dust(x, z, fx * 3.5 + (Math.random() - 0.5) * 2, fz * 3.5 + (Math.random() - 0.5) * 2, 0.9)
+      for (let i = 0; i < this.air.count(AIR.puff.dust, 'dust'); i++) this.air.dust(x, z, fx * 3.5 + (Math.random() - 0.5) * 2, fz * 3.5 + (Math.random() - 0.5) * 2, 0.9)
       this.world.pressGrass(x, z, 1)
     } else if (kind === 'trail') {
       // the dash's wake: dust and grass pressed flat along the path behind
@@ -4435,7 +4435,7 @@ export class Game {
         const x = f.x - fx * i * 0.9
         const z = f.z - fz * i * 0.9
         this.world.pressGrass(x, z, 1 - i * 0.2)
-        for (let j = 0; j < this.air.count(2); j++) this.air.dust(x, z, fx * 2 + (Math.random() - 0.5) * 2, fz * 2 + (Math.random() - 0.5) * 2, 0.9)
+        for (let j = 0; j < this.air.count(2, 'dust'); j++) this.air.dust(x, z, fx * 2 + (Math.random() - 0.5) * 2, fz * 2 + (Math.random() - 0.5) * 2, 0.9)
       }
       this.air.ripple(f.x, heightAt(f.x, f.z) + 1, f.z, 'gust', 0.6)
     } else {
@@ -4462,14 +4462,14 @@ export class Game {
     const sp = Math.max(0.1, Math.hypot(s.vx, s.vz))
     const dx = s.vx / sp
     const dz = s.vz / sp
-    const d = alongPath(metres, this.air.count(AIR.swept.dustPerMetre), t.smoke)
+    const d = alongPath(metres, this.air.count(AIR.swept.dustPerMetre, 'dust'), t.smoke)
     t.smoke = d.carry
     for (let i = 0; i < d.n; i++) this.air.dust(s.x, s.z, dx * 5 + (Math.random() - 0.5) * 2, dz * 5 + (Math.random() - 0.5) * 2, 0.9)
     const l = alongPath(metres, this.air.count(AIR.swept.leavesPerMetre), t.flames)
     t.flames = l.carry
     for (let i = 0; i < l.n; i++) this.air.leaf(s.x, g + 0.4, s.z, dx * 6 + (Math.random() - 0.5) * 2, 1.5 + Math.random() * 2, dz * 6 + (Math.random() - 0.5) * 2)
     if (blade) {
-      const c = alongPath(metres, this.air.count(AIR.swept.bitsPerMetre), t.embers)
+      const c = alongPath(metres, this.air.count(AIR.swept.bitsPerMetre, 'bits'), t.embers)
       t.embers = c.carry
       for (let i = 0; i < c.n; i++) this.air.bit(s.x, g + 0.15, s.z, -dz * (Math.random() - 0.5) * 6, 1.5 + Math.random() * 2, dx * (Math.random() - 0.5) * 6)
     }
@@ -7217,7 +7217,7 @@ export class Game {
         for (let i = 0; i < this.air.count(AIR.hit.leaves); i++) {
           this.air.leaf(victim.x, g + 1 + Math.random() * 0.8, victim.z, (dx / d) * 4 + (Math.random() - 0.5) * 2, 1 + Math.random() * 2, (dz / d) * 4 + (Math.random() - 0.5) * 2)
         }
-        for (let i = 0; i < this.air.count(AIR.hit.dust); i++) {
+        for (let i = 0; i < this.air.count(AIR.hit.dust, 'dust'); i++) {
           this.air.dust(victim.x + (Math.random() - 0.5) * 0.6, victim.z + (Math.random() - 0.5) * 0.6, (dx / d) * 3, (dz / d) * 3, 0.8)
         }
         this.air.ripple(victim.x, g + 1.1, victim.z, 'blast', 0.5)

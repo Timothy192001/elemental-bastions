@@ -6,7 +6,7 @@
 // Particles (leaves, dust, grass bits) go to the normal-blend FxBus `bus`.
 import * as THREE from 'three'
 import type { FxBus } from './fx.ts'
-import { AIR, rippleAt, share, spiralPoint, streakAlpha, type AirTier } from './air-fx.ts'
+import { AIR, lowRipple, rippleAt, share, shareOf, spiralPoint, streakAlpha, streakOnTier, type AirTier } from './air-fx.ts'
 import { surfaceAt } from './terrain.ts'
 
 export interface AirRipple {
@@ -65,7 +65,7 @@ export class AirVisuals {
   private readonly sAlpha: THREE.BufferAttribute
   private readonly out: AirRipple[] = []
   /** Counts for the test hook. */
-  readonly made = { streaks: 0, ripples: 0, waves: 0, leaves: 0, bits: 0, dust: 0, spirals: 0 }
+  readonly made = { streaks: 0, ripples: 0, waves: 0, leaves: 0, bits: 0, dust: 0, spirals: 0, lowRings: 0 }
 
   constructor(
     scene: THREE.Scene,
@@ -125,9 +125,9 @@ export class AirVisuals {
     this.tier = tier
   }
 
-  /** How many of a burst to draw on this tier. */
-  count(n: number): number {
-    return share(n, this.tier)
+  /** How many of a burst to draw on this tier (`what`: Low keeps the dust and grass bits, Step 61). */
+  count(n: number, what?: 'dust' | 'bits' | 'leaves'): number {
+    return what ? shareOf(n, this.tier, what) : share(n, this.tier)
   }
 
   clear(): void {
@@ -142,6 +142,7 @@ export class AirVisuals {
 
   /** One more point of the blade's streak (blade base and tip in the world), at strength `k`. */
   streakPoint(base: THREE.Vector3, tip: THREE.Vector3, k: number): void {
+    k = streakOnTier(k, this.tier)
     const p = { bx: tip.x + (base.x - tip.x) * 0.35, by: tip.y + (base.y - tip.y) * 0.35, bz: tip.z + (base.z - tip.z) * 0.35, tx: tip.x, ty: tip.y, tz: tip.z, t: this.time, k }
     this.points.unshift(p)
     if (this.points.length > AIR.streak.samples) this.points.length = AIR.streak.samples
@@ -156,6 +157,19 @@ export class AirVisuals {
     this.rings.push({ x, y, z, r0: r.r0, r1: r.r1, time: r.time, t: 0, k })
     if (this.rings.length > 6) this.rings.shift()
     this.made.ripples++
+    // Low has no ripple pass: the same push shows as a ring of dust and a stronger grass wave (Step 61)
+    const g = surfaceAt(x, z)
+    const low = lowRipple(kind, this.tier, y - g)
+    if (low) {
+      const n = Math.round(low.dust * Math.min(1.5, k))
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2 + Math.random() * 0.4
+        const sp = low.speed * (0.8 + Math.random() * 0.4)
+        this.dust(x + Math.sin(a) * r.r0, z + Math.cos(a) * r.r0, Math.sin(a) * sp, Math.cos(a) * sp, 1.2)
+      }
+      this.wave(x, z, low.wave * Math.min(1, k))
+      this.made.lowRings++
+    }
   }
 
   /** A moving pocket of air this frame (a shot in flight): call each frame it lives. */
@@ -207,17 +221,17 @@ export class AirVisuals {
   /** A ring of dust, leaves and grass bits blown out from (x, z). */
   burst(x: number, z: number, speed: number, dust: number, leaves: number, bits: number): void {
     const g = surfaceAt(x, z)
-    for (let i = 0; i < this.count(dust); i++) {
+    for (let i = 0; i < this.count(dust, 'dust'); i++) {
       const a = Math.random() * Math.PI * 2
       const s = speed * (0.7 + Math.random() * 0.6)
       this.dust(x + Math.sin(a) * 0.4, z + Math.cos(a) * 0.4, Math.sin(a) * s, Math.cos(a) * s, 1.1)
     }
-    for (let i = 0; i < this.count(leaves); i++) {
+    for (let i = 0; i < this.count(leaves, 'leaves'); i++) {
       const a = Math.random() * Math.PI * 2
       const s = speed * (0.5 + Math.random() * 0.6)
       this.leaf(x + Math.sin(a) * 0.5, g + 0.3, z + Math.cos(a) * 0.5, Math.sin(a) * s, 2 + Math.random() * 3, Math.cos(a) * s)
     }
-    for (let i = 0; i < this.count(bits); i++) {
+    for (let i = 0; i < this.count(bits, 'bits'); i++) {
       const a = Math.random() * Math.PI * 2
       const s = speed * (0.3 + Math.random() * 0.5)
       this.bit(x + Math.sin(a) * 0.6, g + 0.1, z + Math.cos(a) * 0.6, Math.sin(a) * s, 2 + Math.random() * 3, Math.cos(a) * s)
