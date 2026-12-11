@@ -19,4 +19,31 @@ assert.ok(L.air.ground[1] > L.air.ground[0] && L.air.ground[1] > L.air.ground[2]
 assert.ok(lum(L.water.ground) < lum(L.earth.ground) && lum(L.water.groundAlt) < 60, 'Water is dark loam')
 assert.equal(lookFor('bastions'), LOOK_BASTIONS)
 assert.equal(lookFor('ruined-plain'), LOOK_KEEP, 'other maps keep their colours until their own steps')
+// Step 66: colour fields
+{
+  const { fieldAt, isFlower, FIELD_COLORS } = await import('./map-look.ts')
+  for (const look of [LOOK_BASTIONS, LOOK_KEEP]) {
+    for (const id of ['earth', 'fire', 'air', 'water'] as const) {
+      const sum = look.fields[id].reduce((a, f) => a + f.share, 0)
+      assert.ok(Math.abs(sum - 1) < 1e-9, `${id} field shares add up to 1`)
+    }
+  }
+  const f = LOOK_BASTIONS.fields.fire
+  assert.equal(fieldAt(f, 0), 'gold')
+  assert.equal(fieldAt(f, 0.7), 'red')
+  assert.equal(fieldAt(f, 0.99), 'green')
+  assert.equal(fieldAt(f, 1.5), 'green')
+  // each share of n gives its field about its share of the land
+  const counts: Record<string, number> = {}
+  for (let i = 0; i < 1000; i++) {
+    const k = fieldAt(LOOK_BASTIONS.fields.water, i / 1000)
+    counts[k] = (counts[k] ?? 0) + 1
+  }
+  assert.equal(counts.green, 600)
+  assert.ok(isFlower('red') && isFlower('white') && !isFlower('gold'))
+  assert.ok(FIELD_COLORS.gold > 0)
+  // Bastions has flowers somewhere and each land differs from the others
+  const sig = (id: 'earth' | 'fire' | 'air' | 'water') => LOOK_BASTIONS.fields[id].map((x) => x.kind + x.share).join()
+  assert.equal(new Set(['earth', 'fire', 'air', 'water'].map((i) => sig(i as 'earth'))).size, 4)
+}
 console.log('map-look tests passed')

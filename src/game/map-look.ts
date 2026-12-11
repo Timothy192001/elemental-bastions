@@ -10,12 +10,34 @@ export interface GroundLook {
   groundAlt: Rgb
 }
 
+/** Step 66: what a colour field grows. Grass kinds tint the blade cards; flower kinds use the flower half of the
+ *  grass texture (green stems, heads in the field's colour). */
+export type FieldKind = 'gold' | 'green' | 'silver' | 'white' | 'red'
+
+export const FIELD_COLORS: Record<FieldKind, number> = {
+  gold: 0xc9a24e,
+  green: 0x6f8a3a,
+  silver: 0x9aab88,
+  white: 0xf2eee2,
+  red: 0xc0392b,
+}
+
+export function isFlower(k: FieldKind): boolean {
+  return k === 'white' || k === 'red'
+}
+
+/** A land's colour fields and the share of the land each covers (shares add up to 1). */
+export type Fields = readonly { kind: FieldKind; share: number }[]
+
 export interface MapLook {
   /** Step 65.3: each city's land */
   land: Record<ElementId, GroundLook>
   /** Step 65.1: tile break-up on Medium / High (0 off .. 1) and the triplanar rock on steep ground */
   bomb: number
   triplanar: boolean
+  /** Step 66.2: colour fields per city's land, and how big a field is (m across, roughly) */
+  fields: Record<ElementId, Fields>
+  fieldSize: number
 }
 
 /** The Four Bastions. Fire: red-brown and ash grey; Earth: rich brown and moss; Air: pale stone and short
@@ -29,6 +51,13 @@ export const LOOK_BASTIONS: MapLook = {
   },
   bomb: 1,
   triplanar: true,
+  fields: {
+    earth: [{ kind: 'green', share: 0.5 }, { kind: 'gold', share: 0.3 }, { kind: 'white', share: 0.2 }],
+    fire: [{ kind: 'gold', share: 0.6 }, { kind: 'red', share: 0.25 }, { kind: 'green', share: 0.15 }],
+    air: [{ kind: 'silver', share: 0.6 }, { kind: 'white', share: 0.25 }, { kind: 'gold', share: 0.15 }],
+    water: [{ kind: 'green', share: 0.6 }, { kind: 'gold', share: 0.15 }, { kind: 'white', share: 0.15 }, { kind: 'red', share: 0.1 }],
+  },
+  fieldSize: 46,
 }
 
 /** The other maps keep the colours they had (Steps 79-81 give them their own looks). */
@@ -41,6 +70,14 @@ export const LOOK_KEEP: MapLook = {
   },
   bomb: 1,
   triplanar: true,
+  // the old meadows: green to gold drifts only
+  fields: {
+    earth: [{ kind: 'green', share: 0.5 }, { kind: 'gold', share: 0.5 }],
+    fire: [{ kind: 'green', share: 0.5 }, { kind: 'gold', share: 0.5 }],
+    air: [{ kind: 'green', share: 0.5 }, { kind: 'gold', share: 0.5 }],
+    water: [{ kind: 'green', share: 0.5 }, { kind: 'gold', share: 0.5 }],
+  },
+  fieldSize: 46,
 }
 
 /** The look of a map by id. */
@@ -51,4 +88,16 @@ export function lookFor(mapId: string): MapLook {
 /** sRGB luminance of a colour (0..255). */
 export function lum(c: Rgb): number {
   return c[0] * 0.299 + c[1] * 0.587 + c[2] * 0.114
+}
+
+/** The field at a point from a smooth noise value `n` (0..1, roughly even): fields take bands of `n` in order of
+ *  their shares, so edges are sharp lines along the noise's contours (big painted areas, not speckle). */
+export function fieldAt(fields: Fields, n: number): FieldKind {
+  let acc = 0
+  const u = Math.max(0, Math.min(0.9999, n))
+  for (const f of fields) {
+    acc += f.share
+    if (u < acc) return f.kind
+  }
+  return fields[fields.length - 1].kind
 }
