@@ -112,6 +112,8 @@ import {
 } from './move.ts'
 import { GroundMarks } from './ground-marks.ts'
 import { BlobShadows } from './blob-shadows.ts'
+import { SquadBanners } from './squad-banner-visuals.ts'
+import { SQUAD_BANNER, bannerKind, holdBanner, poleFor, streamBack } from './squad-banners.ts'
 import { SUN_SHADOW, shadowCentre, snapToTexel } from './sun-shadow.ts'
 import { localTint, type CitySpot as LightCity } from './local-light.ts'
 import { gradeFor } from './grade.ts'
@@ -273,6 +275,8 @@ interface Fighter {
   frostT: number
   // element marks building up over the fight (look plan Step 22, marks.ts)
   marks: Marks
+  /** look plan Step 30.2: match time until which this squad leader carries the tall banner */
+  bannerUntil: number
   // seconds left of an air hit's gust whipping hair and cloth, and its push (m/s, world) (MASTER_PLAN 6.4)
   gustT: number
   gustX: number
@@ -672,6 +676,7 @@ export class Game {
   // Footprints and drag marks (MASTER_PLAN 3.4)
   private marks!: GroundMarks
   private blobs!: BlobShadows
+  private banners!: SquadBanners
   private tracks = new WeakMap<Fighter, TrackState>()
   // lagoon ripples from wading fighters (MASTER_PLAN 3.6)
   private wades = new WeakMap<Fighter, WadeState>()
@@ -1108,6 +1113,7 @@ export class Game {
     this.world = buildWorld(this.scene)
     this.marks = new GroundMarks(this.scene)
     this.blobs = new BlobShadows(this.scene)
+    this.banners = new SquadBanners(this.scene)
     this.wfx = new WeatherFX(this.scene, (x, z) => this.world.wetAt(x, z))
     this.fire = new FireVisuals(
       this.scene,
@@ -2216,6 +2222,7 @@ export class Game {
       soakT: 0,
       frostT: 0,
       marks: newMarks(),
+      bannerUntil: 0,
       gustT: 0,
       gustX: 0,
       gustZ: 0,
@@ -5308,6 +5315,25 @@ export class Game {
   }
 
   /** A crowd soldier this frame: its baked clip and frame, its armour glow. */
+  /** Look plan Step 30.2: officers and squad leaders carry a tall banner in their side's colour. */
+  private drawBanners(time: number): void {
+    const b = this.banners
+    b.begin()
+    const cam = this.camera.position
+    const far2 = SQUAD_BANNER.far * SQUAD_BANNER.far
+    for (const f of this.fighters) {
+      if (!f.alive || f.role === 'player' || f.downT > 0) continue
+      const kind = bannerKind(f.cls, f.bannerUntil, this.matchTime)
+      if (!kind) continue
+      const dx = f.x - cam.x
+      const dz = f.z - cam.z
+      if (dx * dx + dz * dz > far2) continue
+      const speed = Math.hypot(f.mv.vx, f.mv.vz)
+      b.add(f.x, heightAt(f.x, f.z) + f.mv.y, f.z, f.drawYaw, f.figure.root.scale.x, poleFor(kind), this.teamColor(this.view.teams[f.faction]), streamBack(speed))
+    }
+    b.end(time)
+  }
+
   private drawCrowd(f: Fighter, time: number, dt: number): void {
     const dur = this.crowd.clipLengths(f.skin)
     if (!dur) return
@@ -5914,6 +5940,11 @@ export class Game {
       this.squadBy.set(f.id, f)
     }
     this.squads = formSquads(marchers)
+    // look plan Step 30.2: a squad's leader takes up the tall banner (and keeps it a while)
+    for (const [id, slot] of this.squads) {
+      const f = this.squadBy.get(id)
+      if (f) f.bannerUntil = holdBanner(slot.rank, slot.size, f.bannerUntil, this.matchTime)
+    }
     this.squadLag.clear()
     for (const [id, slot] of this.squads) {
       if (slot.rank === 0) continue
@@ -8825,6 +8856,7 @@ export class Game {
       for (let i = 0; i < hb.n; i++) if (hb.state[i] < H_DEAD) this.blobs.add(hb.x[i], hb.z[i], 1, 0)
     }
     this.blobs.end()
+    this.drawBanners(time)
     for (const f of this.fighters) {
       const fig = f.figure
       // a fallen body sinks into the ground after a few seconds (9.4, bodies.ts)
@@ -10137,6 +10169,7 @@ export class Game {
             rain: { drops: RAIN.drops[tier], splashes: RAIN.splashes[tier] },
             particlesLive: self.fx.live + self.smokeFx.live,
             blobShadows: { on: self.blobs.on, contact: self.blobs.contact, drawn: self.blobs.drawn },
+            squadBanners: self.banners.count,
             toneCurve: self.toneCurve,
             sunDir: [+self.sunDir.x.toFixed(3), +self.sunDir.y.toFixed(3), +self.sunDir.z.toFixed(3)],
             exposure: self.eyeExposure,

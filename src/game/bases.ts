@@ -197,6 +197,16 @@ export interface BaseDecor {
 }
 
 /** Look plan Step 14.3: Low's stand-in for bloom: a soft additive halo round each brazier flame. */
+/** Look plan Step 30.1: city banners ripple and sway with the world wind (vertex shader; the top edge stays pinned). */
+export const BANNER_WAVE = {
+  /** ripple across the cloth (m at the hem), and how much a gust adds */
+  ripple: 0.06, gustRipple: 0.08,
+  /** sideways swing at the hem (m) in calm air and added by a gust */
+  sway: 0.08, gustSway: 0.22,
+  /** ripple speed and waves down the cloth */
+  speed: 2.4, waves: 2.2,
+}
+
 export const HALO = { size: 2.4, alpha: 0.32, color: 0xff9a40, lift: 0.7 }
 
 /** Build every bastion city into the scene (MASTER_PLAN 8.2). Static meshes sit at y = 0 at the base
@@ -536,7 +546,7 @@ export function buildBases(scene: THREE.Scene): BaseDecor {
       ],
       [P.lava, lavaMat, false],
       [P.water, new THREE.MeshStandardMaterial({ color: 0x2f86b8, vertexColors: true, roughness: 0.05, metalness: 0.25 }), false],
-      [P.cloth, new THREE.MeshStandardMaterial({ map: cloth, roughness: 0.85, side: THREE.DoubleSide }), true],
+      [P.cloth, bannerWave(new THREE.MeshStandardMaterial({ map: cloth, roughness: 0.85, side: THREE.DoubleSide }), wind), true],
     ]
     for (const [parts, mat, shadow] of mats) {
       const m = parts.mesh(mat, shadow)
@@ -617,4 +627,30 @@ export function buildBases(scene: THREE.Scene): BaseDecor {
       void cam
     },
   }
+}
+
+/** City banners move in the wind: a ripple running down the cloth and a sideways swing, both growing towards the hem. */
+function bannerWave(mat: THREE.MeshStandardMaterial, wind: { value: number }): THREE.MeshStandardMaterial {
+  const B = BANNER_WAVE
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uWind = wind
+    sh.uniforms.uStorm = STORM
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', `#include <common>\nuniform float uWind;\n${WIND_GLSL}`)
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        {
+          float hang = 1.0 - uv.y;
+          float bg = ebGust(position.xz, uWind);
+          float ph = uWind * ${B.speed.toFixed(3)} + position.x * 0.37 + position.z * 0.29;
+          float rip = sin(ph * 3.0 - hang * ${(B.waves * 6.2832).toFixed(3)} + uv.x * 2.4) * (${B.ripple.toFixed(3)} + bg * ${B.gustRipple.toFixed(3)});
+          vec3 side = normalize(cross(objectNormal, vec3(0.0, 1.0, 0.0)) + 1e-4);
+          float sw = (sin(ph) * ${B.sway.toFixed(3)} + bg * ${B.gustSway.toFixed(3)}) * hang * hang;
+          transformed += objectNormal * rip * hang + side * sw;
+        }`,
+      )
+  }
+  mat.customProgramCacheKey = () => 'eb-city-banner'
+  return mat
 }

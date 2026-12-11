@@ -488,7 +488,7 @@ function drawPalace(id: ElementId, yaw: number, P: CityParts, X: CityExtras): vo
       }
     } else {
       // green banners of the Earth Kingdom hang down the podium
-      for (const sx of [-1, 1]) P.cloth.add(put(new THREE.PlaneGeometry(1.6, 4.2), f, sx * (hw * 0.42), y + 2.6, -hd / 2 - 0.9))
+      for (const sx of [-1, 1]) P.cloth.add(put(bannerPlane(1.6, 4.2), f, sx * (hw * 0.42), y + 2.6, -hd / 2 - 0.9))
     }
     return
   }
@@ -517,7 +517,7 @@ function drawPalace(id: ElementId, yaw: number, P: CityParts, X: CityExtras): vo
     P.metal.add(tint(put(cone(0.22, 2.2, 6), f, 0, y + 9.8, 0), pal.gold))
     // orange banners of the air nomads at the doors
     P.trim.add(tint(put(box(2.2, 3.2, 0.2), f, 0, 2.2 + 1.6, -6.8 - 0.05), pal.pillar))
-    for (const sx of [-1, 1]) P.cloth.add(put(new THREE.PlaneGeometry(1.4, 3.8), f, sx * 3.4, 2.2 + 3.6, -6.9))
+    for (const sx of [-1, 1]) P.cloth.add(put(bannerPlane(1.4, 3.8), f, sx * 3.4, 2.2 + 3.6, -6.9))
     return
   }
   // water: the ice palace, a great dome on a drum, a central spire and four lesser ones
@@ -540,7 +540,7 @@ function drawPalace(id: ElementId, yaw: number, P: CityParts, X: CityExtras): vo
     const wa = Math.PI + (w - 2.5) * 0.32
     P.glow.add(tint(put(box(0.9, 1.6, 0.1), f, Math.sin(wa) * 6.25, 2.2 + 2.2, Math.cos(wa) * 6.25, wa), pal.glow))
   }
-  for (const sx of [-1, 1]) P.cloth.add(put(new THREE.PlaneGeometry(1.4, 3.6), f, sx * 3.2, 2.2 + 2.4, -D / 2 - 0.1))
+  for (const sx of [-1, 1]) P.cloth.add(put(bannerPlane(1.4, 3.6), f, sx * 3.2, 2.2 + 2.4, -D / 2 - 0.1))
 }
 
 // ---------- the avenue, gutters, canals ----------
@@ -575,7 +575,7 @@ function drawStreets(id: ElementId, yaw: number, P: CityParts, X: CityExtras): v
         // a pole with an orange banner
         P.trim.add(tint(put(cyl(0.06, 0.08, 4.2, 6), f, 0, 2.1, 0), 0x6a4a2a))
         P.trim.add(tint(put(box(0.06, 0.06, 1.2), f, 0, 4.05, -side * 0.0), 0x6a4a2a))
-        P.cloth.add(put(new THREE.PlaneGeometry(0.9, 2.2).rotateY(Math.PI / 2), f, 0, 2.85, 0))
+        P.cloth.add(put(bannerPlane(0.9, 2.2).rotateY(Math.PI / 2), f, 0, 2.85, 0))
       } else {
         // an ice lantern with a cold blue light
         P.ice.add(tint(put(cyl(0.22, 0.3, 1.5, 6), f, 0, 0.75, 0), 0xdcedf8))
@@ -610,6 +610,11 @@ function drawStreets(id: ElementId, yaw: number, P: CityParts, X: CityExtras): v
 }
 
 // ---------- banner cloth ----------
+
+/** A hanging banner: enough rows and columns for the wind to ripple it (bases.ts `BANNER_WAVE`; uv.y 1 is the top). */
+export function bannerPlane(w: number, h: number): THREE.PlaneGeometry {
+  return new THREE.PlaneGeometry(w, h, 3, Math.max(4, Math.round(h * 1.6)))
+}
 
 /** A banner texture: the nation's colour and a simple emblem in gold. */
 export function bannerCloth(id: ElementId): THREE.CanvasTexture {
@@ -675,13 +680,13 @@ function drawBanners(id: ElementId, yaw: number, P: CityParts): void {
   for (const h of gateHouses(yaw)) {
     const f: Frame = { x: h.x, z: h.z, a: h.a }
     const out = (CITY.wallThick + 2.6) / 2 + 0.12
-    P.cloth.add(put(new THREE.PlaneGeometry(2.4, H * 0.62), f, 0, H * 0.55, out))
+    P.cloth.add(put(bannerPlane(2.4, H * 0.62), f, 0, H * 0.55, out))
   }
   // more down the outer wall either side of the gate
   for (const s of [-1, 1]) {
     const a = yaw + s * ((CITY.gateHalf + CITY.gateHouse + 5) / CITY.wallR)
     const f = frameAt(a, CITY.wallR)
-    P.cloth.add(put(new THREE.PlaneGeometry(2.0, H * 0.5), f, 0, H * 0.6, CITY.wallThick / 2 + 0.1))
+    P.cloth.add(put(bannerPlane(2.0, H * 0.5), f, 0, H * 0.6, CITY.wallThick / 2 + 0.1))
   }
 }
 
