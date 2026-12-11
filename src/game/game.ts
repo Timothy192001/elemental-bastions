@@ -113,6 +113,7 @@ import {
 import { GroundMarks } from './ground-marks.ts'
 import { BlobShadows } from './blob-shadows.ts'
 import { SquadBanners } from './squad-banner-visuals.ts'
+import { MOVE_FEEL } from './move-feel.ts'
 import { SQUAD_BANNER, bannerKind, holdBanner, poleFor, streamBack } from './squad-banners.ts'
 import { SUN_SHADOW, shadowCentre, snapToTexel } from './sun-shadow.ts'
 import { localTint, type CitySpot as LightCity } from './local-light.ts'
@@ -3244,7 +3245,7 @@ export class Game {
         let forward = this.input.forward
         let strafe = this.input.strafe
         const mag = Math.hypot(forward, strafe)
-        if (this.input.sprint && mag > 0.2) speed *= 1.32
+        if (this.input.sprint && mag > 0.2) speed *= MOVE_FEEL.sprint
         const fx = Math.sin(this.camYaw)
         const fz = Math.cos(this.camYaw)
         // Screen-right for this camera is (-cos yaw, sin yaw) (see CLAUDE.md); it used to be the

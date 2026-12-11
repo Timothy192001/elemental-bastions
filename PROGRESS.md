@@ -34,7 +34,7 @@ Plan: ELEMENTAL_BASTIONS_MASTER_PLAN.md   Branch: look-and-move
 | 29 | Crowd motion clips | IN PROGRESS | | Walk / jog / sprint by speed, feet matched (`CROWD_GAIT`, tested), own stride phase per soldier, stumble clip. No strafe, shove or cheer clips exist in the library (would need new posed clips in `tools/rigging/kata.py`). |
 | 30 | Banners, back flags and props on the crowd | IN PROGRESS | | City banners ripple (`BANNER_WAVE`, `docs/look/step30-banners`); officers and squad leaders carry tall banners in their side's colour (`squad-banners.ts`). The horde's sashimono is chat B's file (`horde-visuals.ts`): left to them. Crowd picture pending. |
 | 31 | Character phase check | TODO | | |
-| 32 | Movement audit and feel numbers | TODO | | |
+| 32 | Movement audit and feel numbers | DONE | (this commit) | `move-feel.ts` measures with `move.ts` itself (`tools/move-feel.ts`, no browser needed, so not a Playwright script). Off target today: stop from a sprint 0.19-0.26 s (target 0.3-0.4), roll 3.3 m (3.5-5), Air's full run 0.28 s and 180° turn 0.48 s (slow). Gameplay unchanged. |
 | 33 | Stick and touch response | TODO | | |
 | 34 | Acceleration, braking and turning | TODO | | |
 | 35 | Stride warping, slopes and stairs | TODO | | |
@@ -103,7 +103,7 @@ Plan: ELEMENTAL_BASTIONS_MASTER_PLAN.md   Branch: look-and-move
 | 98 | Performance pass | TODO | | |
 | 99 | Tests, docs and How to play | TODO | | |
 | 100 | Release candidate | TODO | | |
-Done: 14/100
+Done: 15/100
 
 ## Other chats (from HANDOFF.md, 11 Dec 2026)
 - Fortress Siege chat A (rules) and chat B (looks) worked on branches `claude/siege-*` / `claude/siegeb-*`. Their files: `fortress*.ts`, `outworks-visuals.ts`, `outposts*.ts`, `assault*.ts`, `horde*.ts`, `siege-*.ts`, `smoke-visuals.ts`, `warband.ts`, `army-builder.ts`, `move-anim.ts`. Their latest work is merged on `main`; stay out of these files unless a step needs a shared change, and say so in the commit.
