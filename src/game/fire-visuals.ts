@@ -223,6 +223,7 @@ export class FireVisuals {
   /** Quality tier: particle share and how many lights are used (only changes on a tier change). */
   setTier(tier: FireTier): void {
     this.tier = tier
+    this.scorch.setTier(tier)
     const n = FIRE.lights[tier]
     this.lights.forEach((l, i) => {
       // a light once shown stays in the scene (dark when unused): hiding it would change the light count and

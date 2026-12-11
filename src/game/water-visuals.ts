@@ -364,6 +364,7 @@ export class WaterVisuals {
 
   setTier(tier: WaterTier): void {
     this.tier = tier
+    this.wetMarks.setTier(tier)
   }
 
   get quality(): WaterTier {

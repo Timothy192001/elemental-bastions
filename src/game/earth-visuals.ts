@@ -197,6 +197,7 @@ export class EarthVisuals {
 
   setTier(tier: EarthTier): void {
     this.tier = tier
+    this.marks.setTier(tier)
   }
 
   /** How many of a burst to draw on this tier. */

@@ -112,6 +112,7 @@ import {
   type MoveState,
 } from './move.ts'
 import { GroundMarks } from './ground-marks.ts'
+import { GroundDecals } from './ground-decals.ts'
 import { BlobShadows } from './blob-shadows.ts'
 import { SquadBanners } from './squad-banner-visuals.ts'
 import { MOVE_FEEL, slopeSpeedK } from './move-feel.ts'
@@ -1296,6 +1297,7 @@ export class Game {
         this.water?.setTier(tier)
         this.earth?.setTier(tier)
         this.air?.setTier(tier)
+        this.marks?.setTier(tier)
         COAT.strength.value = COAT.tier[tier]
       },
     })
@@ -1311,6 +1313,13 @@ export class Game {
     this.water.setTier(this.perf.tier)
     this.earth.setTier(this.perf.tier)
     this.air.setTier(this.perf.tier)
+    this.marks.setTier(this.perf.tier)
+    // look plan Step 63: marks never reach under a wall (distance to the nearest collider's edge)
+    GroundDecals.clearAt = (x, z) => {
+      let d = Infinity
+      for (const c of this.nearCircles(x, z)) d = Math.min(d, Math.hypot(c.x - x, c.z - z) - c.r)
+      return Math.max(0, d)
+    }
     // look plan Step 20.1: the lacquer's clear coat by tier (a shared uniform, never a shader change)
     COAT.strength.value = COAT.tier[this.perf.tier]
     initPhoneHud()

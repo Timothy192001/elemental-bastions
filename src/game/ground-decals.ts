@@ -3,6 +3,7 @@
 // the left or right half of the texture). Darkening decals only darken the ground under them (like the
 // footprints in ground-marks.ts, so they read the same in any light); glow decals add light.
 import * as THREE from 'three'
+import { decalCap, fitDecal, nextSlot, type DecalTier } from './decals.ts'
 import { surfaceAt } from './terrain.ts'
 
 export interface DecalOptions {
@@ -36,11 +37,17 @@ export class GroundDecals {
   private readonly p = new THREE.Vector3()
   private readonly s = new THREE.Vector3()
 
+  /** Step 63: distance from a point to the nearest wall or solid (set once by the game; none by default). */
+  static clearAt: (x: number, z: number) => number = () => Infinity
+  /** Slots used on this tier (Step 63; the oldest reused first). */
+  private cap: number
+
   /** The wet-shine layer (Step 59), when asked for. */
   shineMesh: THREE.InstancedMesh | null = null
 
   constructor(scene: THREE.Scene, readonly max: number, map: THREE.Texture, opts: DecalOptions) {
     const glow = !!opts.glow
+    this.cap = max
     const geo = new THREE.PlaneGeometry(1, 1)
     geo.rotateX(-Math.PI / 2)
     this.alpha = new THREE.InstancedBufferAttribute(new Float32Array(max), 1)
@@ -139,8 +146,13 @@ vShN = normalize(mat3(shM) * vec3(0.0, 1.0, 0.0));`)
   /** Lay a decal (oldest reused) at (x, z), `size` m across (`len` m long along `yaw`; random turn when
    *  omitted), lying on the drawn ground. */
   add(x: number, z: number, size: number, kind: 0 | 1, time: number, len = size, yaw = Math.random() * Math.PI * 2): number {
-    const i = this.next
-    this.next = (this.next + 1) % this.max
+    // Step 63: lie flat (shrink over bumps and bends) and stay out from under walls; -1 = not laid
+    const k = fitDecal(x, z, size, len, surfaceAt, GroundDecals.clearAt)
+    if (k <= 0) return -1
+    size *= k
+    len *= k
+    const i = this.next % this.cap
+    this.next = nextSlot(i, this.cap)
     const h = surfaceAt(x, z)
     // tilt to the ground: the slope from the drawn ground either side
     const e = 0.8
@@ -160,6 +172,11 @@ vShN = normalize(mat3(shM) * vec3(0.0, 1.0, 0.0));`)
     this.x[i] = x
     this.z[i] = z
     return i
+  }
+
+  /** Step 63: use a tier's share of the pool (marks past it fade out as usual and are not reused). */
+  setTier(tier: DecalTier): void {
+    this.cap = decalCap(this.max, tier)
   }
 
   /** Set each decal's fade from its age. */
