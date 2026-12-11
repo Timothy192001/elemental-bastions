@@ -82,6 +82,14 @@ export const MOVE = {
   dashExit: 0.35,
   // A dash can be jumped out of after this long (dash-jumps carry the speed).
   dashJumpCancel: 0.14,
+  // Look plan Step 44: a dodge at a sprint (from slideFrom m/s, `MoveIntent.slide`) is a slide along the ground:
+  // it slows by slideDecel m/s² (less downhill, more uphill: slideSlopeG per unit of rise per metre) until
+  // slideEnd m/s or slideMax s. Same invulnerable window as a roll (dodgeIFrom..dodgeITo); a jump ends it.
+  slideFrom: 6.4,
+  slideDecel: 8,
+  slideSlopeG: 6.5,
+  slideEnd: 2.8,
+  slideMax: 1.15,
 } as const
 
 // ---- Bend-flight (Avatar style): each element "flies" its own way ----
@@ -162,6 +170,11 @@ export interface MoveState {
   dashBack: boolean
   dashCd: number
   dashAirUsed: boolean
+  // Step 44: seconds into a slide (-1 = not sliding), its direction and speed
+  slideT: number
+  slideDirX: number
+  slideDirZ: number
+  slideV: number
   // Bend-flight: flying now, the meter (0..1), seconds flying, seconds Jump has been held in the air.
   flying: boolean
   flightMeter: number
@@ -177,6 +190,8 @@ export interface MoveState {
   dodgeRolled: boolean // a sidestep turned into a roll this tick
   dashed: boolean // a dash started this tick
   dashEnded: boolean
+  slid: boolean // a slide started this tick
+  slideEnded: boolean
   flightStarted: boolean
   flightEnded: boolean
 }
@@ -200,6 +215,9 @@ export interface MoveIntent {
   // whether it is the backward dash.
   dash?: boolean
   dashBack?: boolean
+  // Step 44: a dodge now slides (the game sets it at a sprint), and the ground's rise per metre along the move
+  slide?: boolean
+  slope?: number
 }
 
 export function makeMoveState(): MoveState {
@@ -233,6 +251,10 @@ export function makeMoveState(): MoveState {
     dashBack: false,
     dashCd: 0,
     dashAirUsed: false,
+    slideT: -1,
+    slideDirX: 0,
+    slideDirZ: 1,
+    slideV: 0,
     flying: false,
     flightMeter: 1,
     flightT: 0,
@@ -246,6 +268,8 @@ export function makeMoveState(): MoveState {
     dodgeRolled: false,
     dashed: false,
     dashEnded: false,
+    slid: false,
+    slideEnded: false,
     flightStarted: false,
     flightEnded: false,
   }
@@ -313,9 +337,31 @@ function launch(s: MoveState, speed: number): void {
 
 /** Is the fighter in a roll's invulnerable window right now? */
 export function isInvulnerable(s: MoveState): boolean {
+  if (s.slideT >= 0) return s.slideT >= MOVE.dodgeIFrom && s.slideT <= MOVE.dodgeITo
   if (s.dodgeT < 0 || s.dodgeLand) return false
   if (s.dodgeAir) return s.dodgeT < MOVE.airDashTime * 0.6
   return s.dodgeT >= MOVE.dodgeIFrom && s.dodgeT <= MOVE.dodgeITo
+}
+
+/** Is a slide running (Step 44)? */
+export function isSliding(s: MoveState): boolean {
+  return s.slideT >= 0
+}
+
+function startSlide(s: MoveState): void {
+  const v = Math.hypot(s.vx, s.vz) || 1
+  s.slideDirX = s.vx / v
+  s.slideDirZ = s.vz / v
+  s.slideV = v
+  s.slideT = 0
+  s.slid = true
+  s.crouchT = -1
+}
+
+function endSlide(s: MoveState): void {
+  s.slideT = -1
+  s.slideEnded = true
+  s.dodgeCd = MOVE.dodgeCooldown
 }
 
 /** Is a dodge or air dash running (the game should not start a swing during one)? */
@@ -454,6 +500,8 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
   s.dodgeRolled = false
   s.dashed = false
   s.dashEnded = false
+  s.slid = false
+  s.slideEnded = false
   s.flightStarted = false
   s.flightEnded = false
   if (dt <= 0) return
@@ -466,8 +514,13 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
   s.landT = Math.max(0, s.landT - dt)
   if (it.jump) s.bufferT = MOVE.buffer
 
+  // Step 44: a dodge at a sprint on the ground slides instead
+  const slideNow = !!it.dodge && !!it.slide && s.grounded && s.slideT < 0 && s.dodgeT < 0 && s.dashT < 0 && s.dodgeCd <= 0 && !s.flying && Math.hypot(s.vx, s.vz) >= MOVE.slideFrom
+  if (slideNow) startSlide(s)
+  // a jump or leaving the ground ends a slide (the jump keeps its speed)
+  if (s.slideT >= 0 && (s.bufferT > 0 || !s.grounded)) endSlide(s)
   // Start a dodge.
-  if (it.dodge && s.dodgeT < 0 && s.dashT < 0 && s.dodgeCd <= 0 && (s.grounded || !s.airDashUsed)) startDodge(s, it)
+  if (!slideNow && s.slideT < 0 && it.dodge && s.dodgeT < 0 && s.dashT < 0 && s.dodgeCd <= 0 && (s.grounded || !s.airDashUsed)) startDodge(s, it)
   // Start a dash (not while dodging or flying).
   if (it.dash && s.dashT < 0 && s.dodgeT < 0 && !s.flying && s.dashCd <= 0 && (s.grounded || !s.dashAirUsed)) startDash(s, it)
 
@@ -535,6 +588,13 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
     const a = fl.accel * dt
     s.vx = approach(s.vx, it.wantX * k, a)
     s.vz = approach(s.vz, it.wantZ * k, a)
+  } else if (s.slideT >= 0) {
+    // Step 44: the slide slows by friction, less downhill
+    s.slideV -= (MOVE.slideDecel + (it.slope ?? 0) * MOVE.slideSlopeG) * dt
+    s.slideT += dt
+    s.vx = s.slideDirX * Math.max(0, s.slideV)
+    s.vz = s.slideDirZ * Math.max(0, s.slideV)
+    if (s.slideV <= MOVE.slideEnd || s.slideT >= MOVE.slideMax) endSlide(s)
   } else if (s.dashT >= 0) {
     // Exact distance this tick, whatever the frame rate (like the dodge).
     const t0 = s.dashT

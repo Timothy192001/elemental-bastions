@@ -541,4 +541,45 @@ function fly(el: keyof typeof FLIGHT, secs: number, want = { wantX: 0, wantZ: 0 
   assert.ok(!isDashing(j) && !j.grounded && Math.hypot(j.vx, j.vz) > 4, 'dash-jump carries the speed')
 }
 
+// Step 44: a dodge at a sprint slides 0.6-0.8 s on the flat, longer downhill, shorter uphill; same invulnerable window
+{
+  const { isSliding, isInvulnerable } = await import('./move.ts')
+  const slideFor = (slope: number): { t: number; d: number; invT: number } => {
+    const s = makeMoveState()
+    const sprint = 6.5 * 1.32
+    for (let i = 0; i < 60; i++) stepMove(s, intent({ wantZ: sprint }), DT)
+    stepMove(s, intent({ wantZ: sprint, dodge: true, slide: true, slope }), DT)
+    assert.ok(isSliding(s), 'sliding')
+    let t = DT
+    let d = 0
+    let invT = isInvulnerable(s) ? DT : 0
+    while (isSliding(s) && t < 3) {
+      stepMove(s, intent({ wantZ: sprint, slide: true, slope }), DT)
+      d += s.vz * DT
+      t += DT
+      if (isInvulnerable(s)) invT += DT
+    }
+    return { t, d, invT }
+  }
+  const flat = slideFor(0)
+  assert.ok(flat.t >= 0.6 && flat.t <= 0.8, `flat slide ${flat.t.toFixed(2)} s`)
+  const down = slideFor(-0.36)
+  const up = slideFor(0.36)
+  assert.ok(down.t > flat.t && down.d > flat.d, 'longer downhill')
+  assert.ok(up.t < flat.t, 'shorter uphill')
+  assert.ok(Math.abs(flat.invT - (MOVE.dodgeITo - MOVE.dodgeIFrom)) < 0.05, `invulnerable ${flat.invT.toFixed(2)} s, like a roll`)
+  // a dodge at a run (not a sprint) is still the roll
+  const r = makeMoveState()
+  for (let i = 0; i < 60; i++) stepMove(r, intent({ wantZ: 5 }), DT)
+  stepMove(r, intent({ wantZ: 5, dodge: true, slide: true }), DT)
+  assert.ok(!isSliding(r) && isDodging(r), 'a run dodges')
+  // a jump ends the slide and keeps the speed
+  const j = makeMoveState()
+  for (let i = 0; i < 60; i++) stepMove(j, intent({ wantZ: 8.5 }), DT)
+  stepMove(j, intent({ wantZ: 8.5, dodge: true, slide: true }), DT)
+  for (let i = 0; i < 10; i++) stepMove(j, intent({ wantZ: 8.5, slide: true }), DT)
+  stepMove(j, intent({ wantZ: 8.5, jump: true, slide: true }), DT)
+  assert.ok(!isSliding(j), 'a jump ends it')
+}
+
 console.log('move tests passed')

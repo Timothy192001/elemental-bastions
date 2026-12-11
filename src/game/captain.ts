@@ -118,6 +118,8 @@ const LOOK_BONES: [string, number][] = [
   ['Head', 0.35],
 ]
 const LOOK_MAX = 1.25 // radians either way
+// Look plan Step 44: the slide's pose: lean back about the hips (rad, negative = back) and sink (m)
+export const SLIDE_POSE = { lean: -0.62, drop: 0.32 }
 const UP = new THREE.Vector3(0, 1, 0)
 const _q = new THREE.Quaternion()
 const _q2 = new THREE.Quaternion()
@@ -217,6 +219,8 @@ export interface CaptainState {
   // by `twist` (radians, about up); `backpedal` runs the stride backward.
   twist: number
   backpedal: boolean
+  // Step 44: sliding along the ground (the body leans back about the hips, feet first, and sinks)
+  sliding: boolean
 }
 
 export function makeCaptainState(): CaptainState {
@@ -266,6 +270,7 @@ export function makeCaptainState(): CaptainState {
     dashBack: false,
     twist: 0,
     backpedal: false,
+    sliding: false,
     groundAt: null,
     baseY: 0,
   }
@@ -382,6 +387,7 @@ export class CaptainAnimator {
   private spinStyle: 'flip' | 'twist' = 'flip'
   private flyW = 0 // 0..1: eased in when a flight starts, out when it ends
   private flyTilt = 0 // current forward pitch from flying (radians)
+  private slideW = 0 // Step 44: how far into the slide pose (0..1)
   private flyKind: FlightKind = 'jet'
   private air = new THREE.Vector3() // airflow past the body in the world (m/s), for the hanging parts
   private windT = Math.random() * 20 // own wind clock (Step 23)
@@ -1053,8 +1059,11 @@ export class CaptainAnimator {
     const want = FLY_TILT[this.flyKind] * fast * (1 - 0.35 * Math.max(0, Math.min(1, s.vy / 6)))
     // the dash (8.1) leans into a forward burst and back against a backward one, quickly
     const dashing = s.alive && s.dashT >= 0
-    const dashWant = dashing ? dashLean(s.dashBack) : 0
-    this.flyTilt += (want * this.flyW + dashWant - this.flyTilt) * (1 - Math.exp(-(dashing ? 16 : 6) * dt))
+    // Step 44: a slide leans well back, feet first (procedural: there is no slide clip)
+    const sliding = s.alive && s.sliding && s.grounded
+    this.slideW += ((sliding ? 1 : 0) - this.slideW) * (1 - Math.exp(-(sliding ? 18 : 9) * dt))
+    const dashWant = dashing ? dashLean(s.dashBack) : this.slideW * SLIDE_POSE.lean
+    this.flyTilt += (want * this.flyW + dashWant - this.flyTilt) * (1 - Math.exp(-(dashing || sliding ? 16 : 6) * dt))
     let turn = false
     _e2q.identity()
     if (this.spinT >= 0) {
@@ -1105,6 +1114,7 @@ export class CaptainAnimator {
     const pp = _c.copy(this.pivot).multiply(this.root.scale).applyQuaternion(this.rootQ0).add(p0)
     this.root.position.copy(pp).add(_d.subVectors(p0, pp).applyQuaternion(_e2q))
     this.root.quaternion.premultiply(_e2q)
+    if (this.slideW > 0.01) this.root.position.y -= SLIDE_POSE.drop * this.slideW * this.root.scale.y
   }
 
   // The air streaming past a flyer: straight back from where the body faces, at its speed, plus the
@@ -1193,7 +1203,7 @@ export class CaptainAnimator {
   // on, lifted out if the clip pushes the sole into the ground, and settled down if it hovers just
   // above it. Six points under each sole (heel, toe, edges; `solePoints`) are what touch the ground.
   private plantFeet(dt: number, s: CaptainState): void {
-    const want = s.alive && s.grounded && !s.dodging && !s.flying ? 1 : 0
+    const want = s.alive && s.grounded && !s.dodging && !s.flying && !s.sliding ? 1 : 0
     this.plantW += (want - this.plantW) * (1 - Math.exp(-10 * dt))
     this.stepGap = Math.max(0, this.stepGap - dt)
     this.root.position.y = 0

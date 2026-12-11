@@ -99,6 +99,7 @@ import {
   MOVE,
   isDashing,
   isDodging,
+  isSliding,
   dodgeDuration,
   isInvulnerable,
   launchUp,
@@ -552,6 +553,9 @@ const GUARD_SKID = 2.2
 const PARRY_HIT_STOP = 0.06
 
 // With the sky lighting everything (environment map), the flat fill lights are turned down.
+/** Step 44: the slide's spray: a puff every `every` s, `puff` particles, a wet streak `wetLen` m on wet ground. */
+export const SLIDE_FX = { every: 0.07, puff: 2, wetLen: 1.2 }
+
 const ENV_LIGHT = { ambient: 0.06 }
 
 // Turn toward an angle with an eased finish: k = how quickly it closes the gap (1/s), maxRate = rad/s.
@@ -3329,6 +3333,12 @@ export class Game {
         this.slopeSpeed(f, it)
         it.jump = this.edge.jump && !stunned
         it.dodge = this.edge.dodge && !stunned
+        // Step 44: a dodge from a sprint becomes a slide; the ground's rise along the way slows or speeds it
+        it.slide = sprinting
+        {
+          const v = Math.hypot(f.mv.vx, f.mv.vz)
+          it.slope = v > 0.5 ? (heightAt(f.x + (f.mv.vx / v) * 0.8, f.z + (f.mv.vz / v) * 0.8) - heightAt(f.x, f.z)) / 0.8 : 0
+        }
         // Simple phone controls: a dodge swiped left / right on Jump goes to that side of the screen.
         if (it.dodge && this.edge.dodgeSide !== 0) {
           it.wantX = rx * this.edge.dodgeSide * Math.max(speed, 1)
@@ -3362,6 +3372,7 @@ export class Game {
           f.x += slid.vx * dt
           f.z += slid.vz * dt
           if (mag > 0.5 && !stunned && !comboActive(f.combo) && !f.strike.charging) this.tryVault(f)
+          this.slideSpray(f, dt)
         }
         f.moving = mag
         f.lean = -strafe // lean into the sideways step (screen-right is the figure's -x)
@@ -3378,7 +3389,7 @@ export class Game {
         f.bob += dt * (3 + mag * 9)
         if (this.regenWait > 0) this.regenWait -= dt
         else if (f.hp < f.maxHp) f.hp = Math.min(f.maxHp, f.hp + STAT.regenPerSec * dt)
-        const canAttack = !isDodging(f.mv) && !isDashing(f.mv) && !f.grd.holding && !stunned
+        const canAttack = !isDodging(f.mv) && !isDashing(f.mv) && !isSliding(f.mv) && !f.grd.holding && !stunned
         // Strike: a tap is a sword hit (buffered briefly so an early tap still chains); holding charges
         // a bend, and letting go throws it (direction held picks the move).
         if (!canAttack) cancelCharge(f.strike)
@@ -5146,6 +5157,30 @@ export class Game {
   // ---------------- Step 42: vaulting low obstacles ----------------
   private vault: { t: number; dur: number; fromX: number; fromZ: number; toX: number; toZ: number; top: number; lift: number } | null = null
   private vaults = 0
+  private slideFxT = 0
+  private slides = 0
+
+  /** Step 44: spray off the ground while the player slides (dust, grass bits, water on wet ground). */
+  private slideSpray(f: Fighter, dt: number): void {
+    const mv = f.mv
+    if (mv.slid) {
+      this.slides++
+      this.audio.jump()
+    }
+    if (!isSliding(mv)) {
+      this.slideFxT = 0
+      return
+    }
+    this.slideFxT -= dt
+    if (this.slideFxT > 0) return
+    this.slideFxT = SLIDE_FX.every
+    const surf = footSurface(f.x, f.z, (a, b) => this.world.wetAt(a, b))
+    const ax = f.x + mv.slideDirX * 0.5
+    const az = f.z + mv.slideDirZ * 0.5
+    this.sprintPuff(f, ax, az, surf, SLIDE_FX.puff)
+    if (surf === 'water') this.water.wetLine(f.x, f.z, SLIDE_FX.wetLen, Math.atan2(mv.slideDirX, mv.slideDirZ))
+    if (f.bendEl === 'air') this.air.burst(ax, az, 2, 2, 1, 0)
+  }
   private lowNear: LowObstacle[] = []
 
   /** Start a vault if the player runs into a low obstacle (ruins' low walls and heaps). */
@@ -5248,7 +5283,7 @@ export class Game {
       const grounded = f.mv.y < 0.05 && !f.mv.flying
       // Step 26.2: a knocked-down body sliding to a stop drags too (the push has faded by the time it lands)
       const sliding = f.downT >= 0 && f.downT < REACT.down.fall + REACT.down.lie * 0.5 && Math.hypot(f.kx, f.kz) > 0.6
-      const skidding = isDodging(f.mv) || Math.hypot(f.kx, f.kz) > 2.5 || sliding
+      const skidding = isDodging(f.mv) || isSliding(f.mv) || Math.hypot(f.kx, f.kz) > 2.5 || sliding
       const speed = trackDt > 0 && s.started ? Math.hypot(f.x - s.x, f.z - s.z) / trackDt : 0
       const before = this.newMarks.length
       stepTracks(s, f.x, f.z, grounded, skidding, this.newMarks)
@@ -5776,7 +5811,8 @@ export class Game {
     const s = this.capState
     const mv = f.mv
     s.alive = f.alive
-    s.speed = Math.hypot(mv.vx, mv.vz)
+    s.sliding = isSliding(mv)
+    s.speed = s.sliding ? 0 : Math.hypot(mv.vx, mv.vz)
     s.grounded = mv.grounded
     s.vy = mv.vy
     s.dodging = isDodging(mv)
@@ -10371,7 +10407,8 @@ export class Game {
         traverseInfo() {
           let low = 0
           for (const site of RUINS) low += site.low.length
-          return { vaults: self.vaults, vaulting: !!self.vault, low, y: +(self.player()?.mv.y ?? 0).toFixed(2) }
+          const p = self.player()
+          return { vaults: self.vaults, vaulting: !!self.vault, low, y: +(p?.mv.y ?? 0).toFixed(2), slides: self.slides, sliding: !!p && isSliding(p.mv), slideV: +(p?.mv.slideV ?? 0).toFixed(2) }
         },
         /** Step 42 pictures: the ruins' low obstacle nearest (x, z) as { x, z, r, h }. */
         nearestLow(x: number, z: number) {
