@@ -582,4 +582,31 @@ function fly(el: keyof typeof FLIGHT, secs: number, want = { wantX: 0, wantZ: 0 
   assert.ok(!isSliding(j), 'a jump ends it')
 }
 
+// Step 46: a hang at the top, 60% air steering, the double jump turns toward the stick
+{
+  assert.ok(Math.abs(MOVE.airAccel / MOVE.groundAccel - 0.6) < 0.01, 'air steering is 60% of the ground')
+  const s = makeMoveState()
+  stepMove(s, intent({ jump: true }), DT)
+  let top = 0
+  let nearTop = 0
+  let fastRise = 0
+  for (let i = 0; i < 200 && !(s.grounded && i > 5); i++) {
+    stepMove(s, intent(), DT)
+    top = Math.max(top, s.y)
+    if (!s.grounded && Math.abs(s.vy) < MOVE.hangV) nearTop++
+    else if (!s.grounded && s.vy > MOVE.hangV) fastRise++
+  }
+  assert.ok(nearTop * DT > 0.1, `hangs near the top (${(nearTop * DT).toFixed(2)} s)`)
+  assert.ok(fastRise * DT < 0.32, 'the rise is quick')
+  // running north, double jump with the stick east: now heading east
+  const d = makeMoveState()
+  d.vz = 7
+  stepMove(d, intent({ wantZ: 7, jump: true }), DT)
+  for (let i = 0; i < 12; i++) stepMove(d, intent({ wantZ: 7 }), DT)
+  assert.ok(!d.grounded)
+  stepMove(d, intent({ wantX: 7, jump: true }), DT)
+  assert.ok(d.doubleJumped || d.airJumpsUsed === 1, 'double jumped')
+  assert.ok(d.vx > 5 && Math.abs(d.vz) < 0.5, `turned east (${d.vx.toFixed(2)}, ${d.vz.toFixed(2)})`)
+}
+
 console.log('move tests passed')

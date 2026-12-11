@@ -48,7 +48,7 @@ Plan: ELEMENTAL_BASTIONS_MASTER_PLAN.md   Branch: look-and-move
 | 43 | Mantle up ledges | NOT DONE | | Nothing in the game to mantle onto: the ground is one smooth height field and every collider is a circle without a top you can stand on (walls, towers, rocks, ruins), so there is no ledge 1.1-2 m up with ground on it. Needs walkable tops (a height per collider) first; left for a later plan. |
 | 44 | Slide | IN PROGRESS | | `move.ts` (`MOVE.slide*`, `isSliding`, tested): a dodge pressed while sprinting slides instead of rolling, 0.6-0.8 s on the flat, longer downhill, shorter uphill (the game feeds the rise per metre along the slide), invulnerable for the roll's window, a jump ends it into a normal jump. The captain drops and leans back (`SLIDE_POSE`; no slide clip in the library), drag marks while sliding, spray by surface (`SLIDE_FX`: dust / grass bits, a wet streak on wet ground, Air's wind). Strip on grass and a slope pending. |
 | 45 | Wall impacts | IN PROGRESS | | `impact.ts` (`IMPACT`, `wallImpact`, `stripInto`, `impactLevel`, `slamStun`, `shakeFor`, tested): a fighter knocked into a wall, rock or tree faster than 4.5 m/s hits it: the knockback's part into it stops there (it used to keep pressing and slide), a short slam (stun 0.2-0.45 s and a flinch from behind), dust and grit, a crack at the foot of stone (colliders 0.9 m and wider; Earth's crack decal, fades on its own), a thud, a shake within 14 m of the player. Game `wallHit` before both slides; `traverseInfo().wallHits`. Strip of Air's Gale into a city wall pending. |
-| 46 | Jump arc and air control | TODO | | |
+| 46 | Jump arc and air control | DONE | | Already had: a heavier fall (gravity 40 down vs 26 up, x1.54), coyote 0.1 s, buffer 0.12 s. Added (`move.ts`, tested): a hang at the top (`hangV` 1.6 m/s, gravity x0.55 there), air steering 60% of the ground's (`airAccel` 18), the double jump turns the run toward the stick (`redirect`, `doubleTurn`). `tools/move-feel.ts`: jump 1.29 m, air time 0.73 s, in range for every element. |
 | 47 | Glide and flight polish | TODO | | |
 | 48 | Landings | TODO | | |
 | 49 | Dodge and roll in fight stance | TODO | | |
@@ -103,7 +103,7 @@ Plan: ELEMENTAL_BASTIONS_MASTER_PLAN.md   Branch: look-and-move
 | 98 | Performance pass | TODO | | |
 | 99 | Tests, docs and How to play | TODO | | |
 | 100 | Release candidate | TODO | | |
-Done: 18/100
+Done: 19/100
 
 ## Other chats (from HANDOFF.md, 11 Dec 2026)
 - Fortress Siege chat A (rules) and chat B (looks) worked on branches `claude/siege-*` / `claude/siegeb-*`. Their files: `fortress*.ts`, `outworks-visuals.ts`, `outposts*.ts`, `assault*.ts`, `horde*.ts`, `siege-*.ts`, `smoke-visuals.ts`, `warband.ts`, `army-builder.ts`, `move-anim.ts`. Their latest work is merged on `main`; stay out of these files unless a step needs a shared change, and say so in the commit.

@@ -36,7 +36,13 @@ export const MOVE = {
   stopTime: 0.34,
   stopMin: 28,
   turnTime: 0.3,
-  airAccel: 16,
+  // Look plan Step 46: air steering is 60% of the ground's (groundAccel 30)
+  airAccel: 18,
+  // Step 46.1: a short hang at the top of a jump: gravity times hangG while the rise or fall is slower than hangV
+  hangV: 1.6,
+  hangG: 0.55,
+  // Step 46.2: the double jump turns the run toward the stick, keeping at least this share of the stick's speed
+  doubleTurn: 0.8,
   // Landing: any landing slows you briefly; falling faster than hardLandSpeed is a heavy landing.
   landTime: 0.1,
   heavyLandTime: 0.26,
@@ -335,6 +341,15 @@ function launch(s: MoveState, speed: number): void {
   s.landT = 0
 }
 
+/** Step 46.2: the double jump can change direction: the run turns to the stick (no slower than it was). */
+export function redirect(s: MoveState, wantX: number, wantZ: number): void {
+  const w = Math.hypot(wantX, wantZ)
+  if (w < 0.5) return
+  const sp = Math.max(Math.hypot(s.vx, s.vz), w * MOVE.doubleTurn)
+  s.vx = (wantX / w) * sp
+  s.vz = (wantZ / w) * sp
+}
+
 /** Is the fighter in a roll's invulnerable window right now? */
 export function isInvulnerable(s: MoveState): boolean {
   if (s.slideT >= 0) return s.slideT >= MOVE.dodgeIFrom && s.slideT <= MOVE.dodgeITo
@@ -556,6 +571,7 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
     } else if (!rolling && s.airJumpsUsed < MOVE.airJumps) {
       s.airJumpsUsed++
       launch(s, MOVE.doubleJumpSpeed)
+      redirect(s, it.wantX, it.wantZ)
       s.doubleJumped = true
     }
   }
@@ -643,7 +659,7 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
       const target = Math.min(fl.climb, Math.max(fl.sink, (fl.ceiling - s.y) * 3))
       s.vy = approach(s.vy, target, fl.vyAccel * dt)
     } else {
-      const g = s.vy > 0 ? MOVE.gravity : MOVE.fallGravity
+      const g = (s.vy > 0 ? MOVE.gravity : MOVE.fallGravity) * (Math.abs(s.vy) < MOVE.hangV ? MOVE.hangG : 1)
       s.vy = Math.max(-MOVE.maxFall, s.vy - g * dt)
     }
     s.y += s.vy * dt
