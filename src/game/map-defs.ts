@@ -25,7 +25,30 @@ export interface FlatZone {
 
 export type HazardZone = FlatZone & { kind: 'lava' | 'ice' }
 
+/**
+ * Look plan Step 86: a crater bowl (Kagami Caldera), heights in m with the shore at 0, distances from the centre.
+ * The lake's bed falls to `floor`; the beach rises from the lake's surface at `lake` m to 0 at `shore` m; the inner
+ * slope rises to `top` at `rimFrom` (`bow` 1 = steeper near the shore, 0 = straight); the rim rises a further
+ * `rimLow`..`rimHigh` (high at the north, +z) by `rimTo`, cut down by `notch` at its compass angle (radians,
+ * atan2(x, z)). Takes the place of the square rim (`rimHeight` should be 0). Maths in `caldera.ts`.
+ */
+export interface Bowl {
+  lake: number
+  surface: number
+  floor: number
+  shore: number
+  top: number
+  bow: number
+  rimFrom: number
+  rimTo: number
+  rimLow: number
+  rimHigh: number
+  notch?: { angle: number; width: number; depth: number }
+}
+
 export interface MapTerrain {
+  /** Look plan Step 86: a crater bowl under the hills (Kagami Caldera). */
+  bowl?: Bowl
   /** Rolling hills: layers of smooth noise (height in m, wavelength in m). */
   hills: { amp: number; wave: number }[]
   /** Where in the endless noise this map's hills come from (a different seed = different hills). */
@@ -45,8 +68,6 @@ export interface MapDef {
   /** Shown in the match setup. */
   name: string
   blurb: string
-  /** Look plan Step 84: the one line under the map's preview in the setup's Map row. */
-  short?: string
   /** Half the size of the drawn ground (m); the ground is a square from -worldHalf to worldHalf. */
   worldHalf: number
   /** Fighters stay inside this half size (m). */
@@ -62,6 +83,17 @@ export interface MapDef {
   lagoon: { r: number; dry: number } | null
   /** Name of the Conquest post in the centre. */
   centrePost: string
+  /**
+   * Look plan Step 86: a lake in the middle (centre 0, 0; Kagami Caldera), apart from the Water city's `lagoon`.
+   * `r` its radius, `surface` the water's height, `shallow` how deep fighters may wade (deeper water stops them on
+   * foot; flight crosses it), `island` the dry island in the middle (radius), `causeway` the raised paths along each
+   * city's line from the shore to the island (half width, top above the surface).
+   */
+  lake?: { r: number; surface: number; shallow: number; island: number; islandTop: number; causeway: { half: number; top: number } }
+  /** Look plan Step 86: kept off the setup's Map row (a link with `?map=<id>` still opens it). */
+  hidden?: boolean
+  /** Look plan Step 84: the one line under the map's preview in the setup's Map row. */
+  short?: string
   /** Look plan Step 83: the map's look (ground colours per city's land, grass fields, tile break-up, and optionally a
    *  fixed time of day, a colour grade and its landmarks; `map-look.ts` `MapLook`). Without one a map keeps the old look. */
   look?: MapLook
@@ -290,8 +322,68 @@ export const HOLLOW_CITADEL: MapDef = {
   modes: ['assault'],
 }
 
+/** Kagami Caldera's city distance from the centre (look plan Phase H; the design is docs/maps/kagami-caldera.md). */
+const KC = 132
+
+/**
+ * Kagami Caldera (look plan Phase H): a crater lake high in the mountains at sunrise, the Mirror Shrine on its island,
+ * the four cities on terraces cut into the inner slopes (east = -x, toward the dawn sun: Fire; north = +z: Air).
+ * Siege and Conquest. Hidden from the Map row until Step 96.
+ */
+export const KAGAMI_CALDERA: MapDef = {
+  id: 'kagami-caldera',
+  name: 'Kagami Caldera',
+  blurb: 'A crater lake above the clouds at sunrise: four cities on terraces round the water, the Mirror Shrine on its island.',
+  short: 'A crater lake · four terraces',
+  hidden: true,
+  look: KEEP_LOOK,
+  worldHalf: 280,
+  fieldLimit: 184,
+  bases: {
+    earth: { x: 0, z: -KC },
+    fire: { x: -KC, z: 0 },
+    air: { x: 0, z: KC },
+    water: { x: KC, z: 0 },
+  },
+  terrain: {
+    // a little roughness on the bowl (the bowl itself is the big shape)
+    hills: [
+      { amp: 1.1, wave: 46 },
+      { amp: 0.35, wave: 13 },
+    ],
+    seed: { x: -61.7, z: 23.9 },
+    plateauHeight: 8,
+    plateauRadius: 52,
+    plateauRamp: 25,
+    rimHeight: 0,
+    rimInset: 0,
+    rimWidth: 1,
+    bowl: {
+      lake: 42,
+      surface: -1.5,
+      floor: -4.5,
+      shore: 54,
+      top: 12,
+      bow: 1,
+      rimFrom: 196,
+      rimTo: 270,
+      rimLow: 35,
+      rimHigh: 55,
+      // the Spillway notch in the west (+x)
+      notch: { angle: Math.PI / 2, width: 26, depth: 24 },
+    },
+  },
+  ridges: [],
+  hazards: [],
+  lagoon: null,
+  lake: { r: 42, surface: -1.5, shallow: 0.6, island: 12, islandTop: 0.6, causeway: { half: 3.2, top: 0.5 } },
+  centrePost: 'Mirror Shrine',
+  postShare: 0.52,
+  modes: ['siege', 'conquest'],
+}
+
 /** Every map, in the order the match setup lists them. */
-export const MAP_DEFS: MapDef[] = [BASTIONS, RUINED_PLAIN, HOLLOW_CITADEL]
+export const MAP_DEFS: MapDef[] = [BASTIONS, RUINED_PLAIN, HOLLOW_CITADEL, KAGAMI_CALDERA]
 
 /** A saved map id that still exists, or the first map's id. */
 export function normalizeMap(id: unknown): string {

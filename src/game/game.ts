@@ -154,7 +154,7 @@ import { CAMERA, CORE_CAM, LOCK_CAM, RECENTER, coreCamSpot, wantsCoreCam, camera
 import { DEFAULT_TIME, SKIES, bounceColor, sunDirection, type TimeOfDay } from './sky.ts'
 import './atmosphere.ts'
 import { setCinematic } from './cinematic.ts'
-import { heightAt, inMoat, surfaceAt } from './terrain.ts'
+import { heightAt, inDeepLake, inMoat, surfaceAt } from './terrain.ts'
 import { swatchHex, teamHex, type TeamColors } from './palette.ts'
 import { FLOW, canPause, countdownDone, countdownLabel, endScreen } from './flow.ts'
 import { CLASSES, STEADY_REGEN, applyClass, auraDamage, normalizeClass, pickBotClass, type ClassId } from './classes.ts'
@@ -254,6 +254,9 @@ type Role = 'player' | 'defend' | 'march' | 'skirmish'
 type Command = { kind: 'core'; faction: ElementId } | { kind: 'unit'; id: number }
 
 interface Fighter {
+  /** Look plan Step 86: the last spot this fighter stood out of deep lake water. */
+  dryX?: number
+  dryZ?: number
   id: number
   faction: ElementId
   // the element this fighter bends with (moves, fists, effects): its faction, except a Harmonist
@@ -900,6 +903,8 @@ export class Game {
   private startersMade = false
   /** The arena this match is played in (the Ruined Plain), or null on a map of cities. */
   private arena: ArenaDef | null = null
+  /** Look plan Step 86: the map has a lake (deep water stops fighters on foot). */
+  private lake = false
   private last = performance.now()
   private spawnCd: Record<ElementId, number> = { earth: 11, fire: 11, air: 11, water: 11 }
   private camYaw = 0.4
@@ -1770,6 +1775,7 @@ export class Game {
     this.loadMap(this.setup.map ?? DEFAULT_MAP)
     // an arena (the Ruined Plain): the Heartstone, your core, stands in the middle; the others wait hidden outside
     this.arena = arenaHeart(id) ? currentMap().arena ?? null : null
+    this.lake = !!currentMap().lake
     // a fortress map (10.1) has no cities: Fortress Siege (10.6) puts a foe's core before the keep as the
     // Hollow Throne and the war band's spawns at the camp
     const fortress = !!currentMap().fortress
@@ -3674,6 +3680,18 @@ export class Game {
       const next = resolveCircle(f.x, f.z, f.radius, this.nearCircles(f.x, f.z), FIELD_LIMIT)
       f.x = next.x
       f.z = next.z
+      // look plan Step 86: deep lake water stops a fighter on foot at its edge (flight and jumps cross it)
+      if (this.lake) {
+        if (!f.mv.flying && f.mv.y < 0.6 && inDeepLake(f.x, f.z)) {
+          if (f.dryX !== undefined && f.dryZ !== undefined && !inDeepLake(f.dryX, f.dryZ)) {
+            f.x = f.dryX
+            f.z = f.dryZ
+          }
+        } else if (!inDeepLake(f.x, f.z)) {
+          f.dryX = f.x
+          f.dryZ = f.z
+        }
+      }
     }
   }
 

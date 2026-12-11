@@ -25,7 +25,7 @@ import { ROAD, roadX } from './outposts.ts'
 import { currentMap } from './maps.ts'
 import { buildGroundChunks, type GroundChunks } from './ground-chunks.ts'
 import { GROUND_LOD, usesLevels } from './ground-lod.ts'
-import { HAZARDS as TERRAIN_HAZARDS, LAGOON, LAGOON_DRY, heightAt, naturalHeight, ridgeColliders, RIDGES } from './terrain.ts'
+import { BOWL, HAZARDS as TERRAIN_HAZARDS, LAGOON, LAGOON_DRY, edgeCircles, heightAt, naturalHeight, ridgeColliders, RIDGES } from './terrain.ts'
 import { distToSegment } from './sim.ts'
 import { CITY, STONE_LOOK } from './base-plan.ts'
 import { buildBases } from './bases.ts'
@@ -1328,7 +1328,7 @@ export function buildWorld(scene: THREE.Scene): World {
   }
 
   // The lagoon, lava pools and ice pools (surfaces.ts).
-  const surfaces = buildSurfaces(scene, LAGOON, LAGOON_DRY, HAZARDS)
+  const surfaces = buildSurfaces(scene, LAGOON, LAGOON_DRY, HAZARDS, BOWL.lake ?? null)
 
   const rand = mulberry32(11)
   const scatter = (
@@ -1458,6 +1458,8 @@ export function buildWorld(scene: THREE.Scene): World {
   // Ridges: rocky outcrops along each crest, and colliders so fighters go around them.
   addRidgeRocks(scene)
   for (const c of ridgeColliders()) colliders.push(c)
+  // look plan Step 86: a bowl map's round field edge
+  for (const c of edgeCircles()) colliders.push(c)
   // Trees, grass, bushes and rocks (already at terrain height); tree trunks block movement.
   const nature = buildNature(scene)
   for (const c of nature.colliders) colliders.push(c)

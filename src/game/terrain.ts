@@ -4,7 +4,8 @@
 // so the ground mesh, fighters, shots, buildings and the camera all agree. World units are metres.
 
 import { BASE_POS, FIELD_LIMIT, ORDER_IDS, WORLD_HALF, type ElementId } from './elements.ts'
-import { BASTIONS, type HazardZone, type MapDef, type Ridge } from './map-defs.ts'
+import { BASTIONS, type Bowl, type HazardZone, type MapDef, type Ridge } from './map-defs.ts'
+import { bowlHeight, edgeColliders, lakeGround, tooDeep } from './caldera.ts'
 import { fortressFeatures, fortressGround, type GroundShape } from './fortress.ts'
 import { outsideValley } from './outposts.ts'
 
@@ -47,6 +48,9 @@ export function applyMapTerrain(def: MapDef): void {
   TERRAIN.rimHeight = t.rimHeight
   TERRAIN.rimStart = FIELD_LIMIT - t.rimInset
   TERRAIN.rimWidth = t.rimWidth
+  // look plan Step 86: a crater bowl and a lake (Kagami Caldera), or none
+  BOWL.def = t.bowl ?? null
+  BOWL.lake = def.lake ?? null
   RIDGES.length = 0
   RIDGES.push(...def.ridges.map((r) => ({ ...r })))
   HAZARDS.length = 0
@@ -231,9 +235,12 @@ function segDist(x: number, z: number, r: Ridge): number {
   return Math.hypot(x - (r.ax + abx * t), z - (r.az + abz * t))
 }
 
+/** Look plan Step 86: the map's crater bowl and lake, if it has them (`applyMapTerrain`). */
+export const BOWL: { def: Bowl | null; lake: MapDef['lake'] | null } = { def: null, lake: null }
+
 /** Hills and ridges only (no flattening). */
 export function naturalHeight(x: number, z: number): number {
-  let h = 0
+  let h = BOWL.def ? bowlHeight(BOWL.def, Math.hypot(x, z), Math.atan2(x, z)) : 0
   for (const l of TERRAIN.hills) h += l.amp * valueNoise(x / l.wave + TERRAIN.seed.x, z / l.wave + TERRAIN.seed.z)
   for (const r of RIDGES) {
     // outside the ridge's box grown by its width, the point is further than `width` from it: skip the distance
@@ -289,7 +296,21 @@ export function heightAt(x: number, z: number): number {
     }
   }
   if (shapeCount) h = shapeHeight(x, z, h)
+  // the lake's island and causeways (Step 86)
+  if (BOWL.lake) h = lakeGround(BOWL.lake, BASE_POS, x, z, h)
   return h
+}
+
+/** Look plan Step 86: is (x, z) lake water too deep to wade (fighters on foot stop at its edge; flight crosses)? */
+export function inDeepLake(x: number, z: number): boolean {
+  const l = BOWL.lake
+  if (!l || x * x + z * z > l.r * l.r) return false
+  return tooDeep(l, heightAt(x, z))
+}
+
+/** Look plan Step 86: the round field edge on a bowl map (colliders just outside `fieldLimit`), else none. */
+export function edgeCircles(): { x: number; z: number; r: number }[] {
+  return BOWL.def ? edgeColliders(FIELD_LIMIT) : []
 }
 
 /** Colliders that keep fighters off the ridge crests (circles along each ridge). */

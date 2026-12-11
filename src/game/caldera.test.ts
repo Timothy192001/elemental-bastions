@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict'
-import { CALDERA, SIDES, bowlHeight, calderaBases, calderaHeight, gateToShoreSlope, notchCut, rimRise } from './caldera.ts'
+import { CALDERA, SIDES, bowlHeight as bowlAt, calderaBases, calderaHeight, edgeColliders, gateToShoreSlope, lakeGround, notchCut as notchAt, rimRise as rimAt, tooDeep } from './caldera.ts'
+import { KAGAMI_CALDERA, type Bowl } from './map-defs.ts'
+
+const B = KAGAMI_CALDERA.terrain.bowl as Bowl
+const L = KAGAMI_CALDERA.lake!
+const bowlHeight = (r: number, a: number) => bowlAt(B, r, a)
+const rimRise = (a: number) => rimAt(B, a)
+const notchCut = (a: number, r: number) => notchAt(B, a, r)
 
 // heights at the centre, the waterline, the shore, the terraces and the rim (look plan Step 85 / 86)
 {
@@ -25,5 +32,25 @@ import { CALDERA, SIDES, bowlHeight, calderaBases, calderaHeight, gateToShoreSlo
   assert.ok(city.dist - city.plateau - city.ramp > shore.r, 'each terrace ramp ends outside the shore ring')
   assert.ok(fieldLimit < rim.from, 'play ends at the rim foot')
   for (const s of Object.keys(SIDES) as (keyof typeof SIDES)[]) assert.ok(gateToShoreSlope(s) <= CALDERA.maxPathSlope, `${s} gate to shore`)
+  // the lake (Step 86): the island and causeways are dry and walkable, the open lake is too deep to wade
+  assert.ok(calderaHeight(0, 0) >= L.islandTop - 1e-9, 'island top')
+  for (const b of Object.values(calderaBases())) {
+    const d = Math.hypot(b.x, b.z)
+    for (let r = L.island; r <= CALDERA.shore.r; r += 1) {
+      const h = calderaHeight((b.x / d) * r, (b.z / d) * r)
+      assert.ok(!tooDeep(L, h), `causeway walkable at ${r} m`)
+    }
+  }
+  assert.ok(tooDeep(L, calderaHeight(20, 20)), 'open lake too deep')
+  assert.ok(!tooDeep(L, bowlHeight(41.5, 0)), 'the lake edge can be waded')
+  assert.equal(lakeGround(L, calderaBases(), 150, 0, 3), 3, 'far from the lake nothing changes')
+  // the round edge: colliders all round, just outside the field, none inside it
+  const edge = edgeColliders(CALDERA.fieldLimit)
+  assert.ok(edge.length > 150)
+  for (const c of edge) assert.ok(Math.hypot(c.x, c.z) - c.r >= CALDERA.fieldLimit - 1e-6)
+  for (let i = 0; i < edge.length; i++) {
+    const n = edge[(i + 1) % edge.length]
+    assert.ok(Math.hypot(edge[i].x - n.x, edge[i].z - n.z) < edge[i].r * 2, 'no gap a fighter fits through')
+  }
   console.log('caldera tests passed')
 }

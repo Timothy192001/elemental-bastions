@@ -463,7 +463,13 @@ export interface Surfaces {
   clock(): number
 }
 
-export function buildSurfaces(scene: THREE.Scene, lagoon: Circle, pad: Circle, hazards: (Circle & { kind: 'lava' | 'ice' })[]): Surfaces {
+export function buildSurfaces(
+  scene: THREE.Scene,
+  lagoon: Circle,
+  pad: Circle,
+  hazards: (Circle & { kind: 'lava' | 'ice' })[],
+  lake: { r: number; surface: number; island: number } | null = null,
+): Surfaces {
   const noise = noiseTexture()
   const clock = { value: 0 }
   const rippleList = makeRipples()
@@ -479,6 +485,21 @@ export function buildSurfaces(scene: THREE.Scene, lagoon: Circle, pad: Circle, h
   water.userData.onTerrain = true
   water.userData.noAO = true
   scene.add(water)
+  // look plan Step 86: a lake in the middle (Kagami Caldera) with the same water look, flat at its surface; the island
+  // is its dry pad (the causeways stand out of it as ground)
+  const lakeC = lake ? { x: 0, z: 0, r: lake.r } : null
+  const islandC = lake ? { x: 0, z: 0, r: lake.island } : null
+  if (lake && lakeC && islandC) {
+    const lw = new THREE.Mesh(new THREE.RingGeometry(Math.max(0.1, lake.island - 2), lake.r + 3, 128, 4), waterMaterial(noise, clock, rippleU, { ...lakeC, r: lake.r + 3 }, islandC))
+    lw.rotation.x = -Math.PI / 2
+    lw.position.set(0, lake.surface, 0)
+    lw.receiveShadow = true
+    lw.renderOrder = 1
+    lw.userData.noAO = true
+    lw.name = 'lake'
+    scene.add(lw)
+  }
+  const inAny = (x: number, z: number) => inWater(x, z, lagoon, pads) || (!!lakeC && !!islandC && inWater(x, z, lakeC, [islandC]))
 
   const heat: Surfaces['heat'] = []
   const emberSrc: THREE.Vector3[] = []
@@ -535,12 +556,12 @@ export function buildSurfaces(scene: THREE.Scene, lagoon: Circle, pad: Circle, h
       last = time
     },
     ripple(x: number, z: number, strength: number) {
-      if (!inWater(x, z, lagoon, pads)) return
+      if (!inAny(x, z)) return
       addRipple(rippleList, x, z, clock.value, strength)
       rippleList.forEach((r, i) => rippleU.value[i].set(r.x, r.z, r.t0, r.s))
     },
     wet(x: number, z: number) {
-      return inWater(x, z, lagoon, pads)
+      return inAny(x, z)
     },
     clock() {
       return clock.value

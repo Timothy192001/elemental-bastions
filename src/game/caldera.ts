@@ -1,34 +1,34 @@
-// Look plan Phase H (Steps 85-86): Kagami Caldera's layout as pure numbers and maths, no Three, no game imports.
-// A crater bowl high in the mountains: a still lake in the middle with the Mirror Shrine's island, a shore ring, the
-// four cities on terraces cut into the inner slopes, and the rim past the edge of play. The design is
-// `docs/maps/kagami-caldera.md`; the plan picture is drawn from these numbers by `tools/maps/caldera-plan.ts`.
+// Look plan Phase H (Steps 85-86): the crater bowl and lake maths, pure (no Three, no game state). The numbers are
+// Kagami Caldera's (`map-defs.ts` `KAGAMI_CALDERA`: `terrain.bowl`, `lake`); `terrain.ts` calls `bowlHeight` and
+// `lakeGround` for any map with a bowl / lake. The design is `docs/maps/kagami-caldera.md`; the plan picture is
+// drawn by `tools/maps/caldera-plan.ts`.
 //
-// Compass on this map: the sunrise (the `dawn` sky's sun, azimuth -115 deg) comes from -x, so east is -x and
-// north is +z. Fire stands east (toward the sunrise), Water west, Air north, Earth south.
+// Compass on the caldera: the sunrise (the `dawn` sky's sun, azimuth -115 deg) comes from -x, so east is -x and
+// north is +z. Fire stands east, Water west, Air north, Earth south.
+import { KAGAMI_CALDERA, type Bowl, type MapDef } from './map-defs.ts'
 
-/** Every number of the caldera (metres). */
+type Lake = NonNullable<MapDef['lake']>
+
+const K = KAGAMI_CALDERA
+const KB = K.terrain.bowl as Bowl
+const KL = K.lake as Lake
+
+/** Kagami Caldera's numbers in one place (from the map's data), plus the design rules. */
 export const CALDERA = {
-  /** Lake: radius, its surface below the shore, and the floor at the middle. */
-  lake: { r: 42, surface: -1.5, floor: -4.5, shallow: 0.6 },
-  /** The Mirror Shrine's island in the middle (a little above the shore). */
-  island: { r: 12, top: 0.6 },
-  /** The shore ring outside the lake. */
-  shore: { r: 54 },
-  /** City spots: distance from the centre, the terrace radius, its height and its ramp. */
-  city: { dist: 132, plateau: 52, height: 8, ramp: 25 },
-  /** The inner slope between the shore and the rim foot: height at the rim foot and how it rises (0 = straight, 1 = bowed). */
-  slope: { top: 12, bow: 1 },
-  /** Field edge and the drawn ground. */
-  fieldLimit: 184,
-  worldHalf: 280,
-  /** The rim: where it starts and ends, how high it rises (highest at the north, lowest at the west notch). */
-  rim: { from: 196, to: 270, low: 35, high: 55, notch: { width: 26, depth: 24 } },
-  /** Causeways from the shore to the island along each city's line: half width and their top over the lake surface. */
-  causeway: { half: 3.2, top: 0.5 },
-  /** Gate posts stand this share of the way from the centre to each city (69 m). */
-  postShare: 0.52,
+  lake: { r: KL.r, surface: KL.surface, floor: KB.floor, shallow: KL.shallow },
+  island: { r: KL.island, top: KL.islandTop },
+  shore: { r: KB.shore },
+  city: { dist: Math.hypot(K.bases.air.x, K.bases.air.z), plateau: K.terrain.plateauRadius, height: K.terrain.plateauHeight, ramp: K.terrain.plateauRamp },
+  slope: { top: KB.top, bow: KB.bow },
+  fieldLimit: K.fieldLimit,
+  worldHalf: K.worldHalf,
+  rim: { from: KB.rimFrom, to: KB.rimTo, low: KB.rimLow, high: KB.rimHigh, notch: KB.notch ?? { angle: 0, width: 0, depth: 0 } },
+  causeway: KL.causeway,
+  postShare: K.postShare ?? 0.52,
   /** The steepest a path between a gate and the shore may be (degrees). */
   maxPathSlope: 25,
+  /** The round field edge: colliders of this radius every `step` m, their centres `out` m past `fieldLimit`. */
+  edge: { r: 5, step: 6, out: 5 },
 }
 
 export type Side = 'north' | 'east' | 'south' | 'west'
@@ -43,10 +43,7 @@ export const SIDES: Record<Side, { element: 'air' | 'fire' | 'earth' | 'water'; 
 
 /** The four city spots (x, z) by element. */
 export function calderaBases(): Record<'earth' | 'fire' | 'air' | 'water', { x: number; z: number }> {
-  const d = CALDERA.city.dist
-  const out = {} as Record<'earth' | 'fire' | 'air' | 'water', { x: number; z: number }>
-  for (const s of Object.values(SIDES)) out[s.element] = { x: s.x * d, z: s.z * d }
-  return out
+  return K.bases
 }
 
 function smooth01(t: number): number {
@@ -54,65 +51,99 @@ function smooth01(t: number): number {
   return u * u * (3 - 2 * u)
 }
 
-/** How high the rim rises at compass angle `a` (radians, atan2(x, z): 0 = north): high at the north, low at the west. */
-export function rimRise(a: number): number {
-  const { low, high } = CALDERA.rim
-  // north (a = 0) high, south low-middle; a cosine plus a little second harmonic so it is not a plain tilt
+/** How high the rim rises at compass angle `a` (radians, atan2(x, z): 0 = north): high at the north. */
+export function rimRise(b: Bowl, a: number): number {
   const k = 0.5 + 0.38 * Math.cos(a) + 0.12 * Math.cos(2 * a + 0.6)
-  return low + (high - low) * Math.max(0, Math.min(1, k))
+  return b.rimLow + (b.rimHigh - b.rimLow) * Math.max(0, Math.min(1, k))
 }
 
-/** Share cut out of the rim by the west notch at angle `a` (1 in the notch's middle, 0 away from it). */
-export function notchCut(a: number, r: number): number {
-  const west = Math.PI / 2 // atan2(+1, 0): the +x side
-  let da = Math.abs(a - west)
+/** Share cut out of the rim by the notch at angle `a`, `r` m out (1 in the notch's middle, 0 away from it). */
+export function notchCut(b: Bowl, a: number, r: number): number {
+  if (!b.notch) return 0
+  let da = Math.abs(a - b.notch.angle)
   if (da > Math.PI) da = 2 * Math.PI - da
-  const half = CALDERA.rim.notch.width / 2 / Math.max(r, 1)
+  const half = b.notch.width / 2 / Math.max(r, 1)
   return 1 - smooth01((da - half) / (half * 0.9))
 }
 
-/**
- * The bowl's height (m, the shore is 0) at distance `r` from the centre and compass angle `a`, before the city
- * terraces are cut in. Lake floor, shore, the bowed inner slope, then the rim.
- */
-export function bowlHeight(r: number, a: number): number {
-  const { lake, shore, slope, rim } = CALDERA
-  if (r < lake.r) {
-    // the lake's bed: deepest in the middle, rising to the surface at the edge
-    const t = r / lake.r
-    return lake.floor + (lake.surface - lake.floor) * smooth01(t * 1.15 - 0.15)
+/** The bowl's height (m, the shore is 0) `r` m from the centre at compass angle `a`: lake bed, beach, slope, rim. */
+export function bowlHeight(b: Bowl, r: number, a: number): number {
+  if (r < b.lake) {
+    const t = r / b.lake
+    return b.floor + (b.surface - b.floor) * smooth01(t * 1.15 - 0.15)
   }
-  if (r < shore.r) {
-    // the beach: from the waterline up to the shore height
-    return lake.surface * (1 - smooth01((r - lake.r) / (shore.r - lake.r)))
-  }
-  const t = Math.min(1, (r - shore.r) / (rim.from - shore.r))
-  // bowed: steeper near the shore, flatter by the rim foot (1 - (1 - t)^2 when bow = 1)
+  if (r < b.shore) return b.surface * (1 - smooth01((r - b.lake) / (b.shore - b.lake)))
+  const t = Math.min(1, (r - b.shore) / (b.rimFrom - b.shore))
   const bowed = 1 - (1 - t) * (1 - t)
-  let h = slope.top * (slope.bow * bowed + (1 - slope.bow) * t)
-  if (r > rim.from) {
-    const u = smooth01((r - rim.from) / (rim.to - rim.from))
-    const rise = rimRise(a) * (1 - notchCut(a, r) * (rim.notch.depth / rim.high))
-    h += rise * u
+  let h = b.top * (b.bow * bowed + (1 - b.bow) * t)
+  if (r > b.rimFrom) {
+    const u = smooth01((r - b.rimFrom) / (b.rimTo - b.rimFrom))
+    const cut = b.notch ? notchCut(b, a, r) * (b.notch.depth / b.rimHigh) : 0
+    h += rimRise(b, a) * (1 - cut) * u
   }
   return h
 }
 
-/** The terrace a city stands on blends the bowl to `city.height`: 0 on the terrace, 1 past its ramp. */
-export function terraceBlend(d: number): number {
-  const { plateau, ramp } = CALDERA.city
+/** How much of the way a terrace's ramp is at distance `d` from its city: 0 on the terrace, 1 past the ramp. */
+export function terraceBlend(d: number, plateau = CALDERA.city.plateau, ramp = CALDERA.city.ramp): number {
   if (d <= plateau) return 0
   if (d >= plateau + ramp) return 1
   return smooth01((d - plateau) / ramp)
 }
 
-/** Ground height of the caldera at (x, z) with the terraces cut in (no causeways, no lake water). */
+/**
+ * The lake's raised ground over a height `h`: the island in the middle (flat at `islandTop`, a beach round it) and
+ * the causeways along each city's line from the island to the shore (flat at the surface + `top`, sloped sides).
+ */
+export function lakeGround(l: Lake, bases: Record<string, { x: number; z: number }>, x: number, z: number, h: number): number {
+  const r = Math.hypot(x, z)
+  if (r > l.r + 14) return h
+  // the island: flat top, a 6 m beach down to the bed
+  const isl = l.islandTop - Math.max(0, r - l.island) * 0.5
+  if (isl > h) h = isl + (h - isl) * smooth01((r - l.island) / 6)
+  if (r < l.island - 1) return h
+  // causeways: along each city's line, from the island out to the shore
+  const top = l.surface + l.causeway.top
+  for (const b of Object.values(bases)) {
+    const d = Math.hypot(b.x, b.z)
+    const ux = b.x / d
+    const uz = b.z / d
+    const along = x * ux + z * uz
+    if (along < l.island - 2 || along > l.r + 14) continue
+    const side = Math.abs(x * uz - z * ux)
+    if (side > l.causeway.half + 3) continue
+    // 1 on the deck, 0 past its sloped side
+    const k = 1 - smooth01((side - l.causeway.half) / 3)
+    if (top > h) h = h + (top - h) * k
+  }
+  return h
+}
+
+/** Is (x, z) in water deeper than fighters may wade (ground under the surface by more than `shallow`)? */
+export function tooDeep(l: Lake, ground: number): boolean {
+  return ground < l.surface - l.shallow
+}
+
+/** Kagami Caldera's ground at (x, z) without the small hills: bowl, terraces, island and causeways. */
 export function calderaHeight(x: number, z: number): number {
   const r = Math.hypot(x, z)
-  let h = bowlHeight(r, Math.atan2(x, z))
+  let h = bowlHeight(KB, r, Math.atan2(x, z))
   const H = CALDERA.city.height
-  for (const b of Object.values(calderaBases())) h = H + (h - H) * terraceBlend(Math.hypot(x - b.x, z - b.z))
-  return h
+  for (const b of Object.values(K.bases)) h = H + (h - H) * terraceBlend(Math.hypot(x - b.x, z - b.z))
+  return lakeGround(KL, K.bases, x, z, h)
+}
+
+/** The round field edge's colliders (circles just outside `fieldLimit`), for a map with a bowl. */
+export function edgeColliders(fieldLimit: number): { x: number; z: number; r: number }[] {
+  const { r, step, out } = CALDERA.edge
+  const R = fieldLimit + out
+  const n = Math.ceil((2 * Math.PI * R) / step)
+  const list: { x: number; z: number; r: number }[] = []
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2
+    list.push({ x: Math.sin(a) * R, z: Math.cos(a) * R, r })
+  }
+  return list
 }
 
 /**

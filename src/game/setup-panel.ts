@@ -196,7 +196,8 @@ export class SetupPanel {
     // the map (MASTER_PLAN 8.7): every map in map-defs.ts
     const map = normalizeMap(this.setup.map)
     this.mapRow.replaceChildren(
-      ...mapList().map((m) => {
+      // a hidden map (Step 86) shows only while it is the one picked (a ?map= link)
+      ...mapList().filter((m) => !m.hidden || m.id === map).map((m) => {
         const b = this.option(`map:${m.id}`, m.name, m.short ?? null, m.id === map, () => this.pick({ map: m.id }))
         b.title = m.blurb
         // look plan Step 84: the map's preview behind its name (baked by tools/shots/map-previews.cjs)
