@@ -13,7 +13,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { BASE_POS, FIELD_LIMIT, LAYOUTS, ORDER, WORLD_HALF, landIndex } from './elements.ts'
 import { usesLevels } from './ground-lod.ts'
 import { CITY } from './base-plan.ts'
-import { HAZARDS, LAGOON, RIDGES, TERRAIN, heightAt, slopeAt, surfaceAt, valueNoise } from './terrain.ts'
+import { BOWL, HAZARDS, LAGOON, RIDGES, TERRAIN, heightAt, slopeAt, surfaceAt, valueNoise } from './terrain.ts'
+import { stepAt } from './caldera.ts'
 import { PLANT_SHARE, STORM, WIND_GLSL } from './wind.ts'
 import { AIR } from './air-fx.ts'
 import { WET } from './weather.ts'
@@ -414,6 +415,9 @@ function blocked(x: number, z: number, pad: number): boolean {
   }
   if (Math.hypot(x - LAGOON.x, z - LAGOON.z) < LAGOON.r + 2) return true
   for (const h of HAZARDS) if (Math.hypot(x - h.x, z - h.z) < h.r + 3) return true
+  // look plan Step 88 / 91: nothing grows in a lake (or on its island: the shrine's cedar stands alone) or the paddies
+  if (BOWL.lake && Math.hypot(x, z) < BOWL.lake.r + 2 + pad * 0.5) return true
+  for (const t of BOWL.steps) if (stepAt(t, x, z)) return true
   return false
 }
 
@@ -810,6 +814,7 @@ export function buildNature(scene: THREE.Scene): Nature {
         const x = b.x + Math.cos(face + da) * r
         const z = b.z + Math.sin(face + da) * r
         if (Math.hypot(x - LAGOON.x, z - LAGOON.z) < LAGOON.r + 4) continue
+        if (BOWL.lake && blocked(x, z, 0)) continue
         if (HAZARDS.some((h) => Math.hypot(x - h.x, z - h.z) < h.r + 5) || onRidge(x, z) || slopeAt(x, z) > 0.6) continue
         if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < 3.5)) continue
         const t: Tree = { x, z, s: 1.05 + bloomRand() * 0.25, kind: 'sakura', rot: bloomRand() * Math.PI * 2 }
@@ -1200,6 +1205,23 @@ export function buildNature(scene: THREE.Scene): Nature {
       grassMs.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(x, surfaceAt(x, z) - 0.05, z), q, new THREE.Vector3(sz * 0.7, sz * (2.4 + reedRand()), sz * 0.7)), c })
     }
   }
+  // Step 88: reeds round the caldera lake's shore too (own stream), off the causeways
+  if (BOWL.lake && !oldMeadow) {
+    const L = BOWL.lake
+    const reedRand = mulberry32(9088)
+    const reed = new THREE.Color(0x7d8a4a)
+    for (let i = 0; i < (coarse ? 140 : 240); i++) {
+      const a = reedRand() * Math.PI * 2
+      const d = L.r - 1.5 + reedRand() * 3.5
+      const x = Math.sin(a) * d
+      const z = Math.cos(a) * d
+      if (ORDER.some((id) => { const b = BASE_POS[id]; const bd = Math.hypot(b.x, b.z) || 1; return x * b.x + z * b.z > 0 && Math.abs((x * b.z - z * b.x) / bd) < L.causeway.half + 2 })) continue
+      const sz = 0.55 + reedRand() * 0.4
+      q.setFromAxisAngle(up, reedRand() * Math.PI)
+      const c = reed.clone().offsetHSL(0, 0, (reedRand() - 0.5) * 0.08)
+      grassMs.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(x, Math.max(surfaceAt(x, z), L.surface - 0.4) - 0.05, z), q, new THREE.Vector3(sz * 0.7, sz * (2.4 + reedRand()), sz * 0.7)), c })
+    }
+  }
   const grassMesh = new Cells(grassGeo, grassMat, grassMs, NATURE_FAR.grass, big)
   grassMesh.each((m) => {
     m.receiveShadow = true
@@ -1389,6 +1411,7 @@ export function buildNature(scene: THREE.Scene): Nature {
   }
   const bare = (x: number, z: number) => {
     if (Math.hypot(x - LAGOON.x, z - LAGOON.z) < LAGOON.r * 0.8) return true
+    if (BOWL.lake && Math.hypot(x, z) < BOWL.lake.r) return true
     for (const h of HAZARDS) if (Math.hypot(x - h.x, z - h.z) < h.r + 0.6) return true
     for (const id of ORDER) if (Math.hypot(x - LAYOUTS[id].x, z - LAYOUTS[id].z) < CITY.wallR + 2) return true
     return false
