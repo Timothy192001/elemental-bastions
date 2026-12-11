@@ -45,8 +45,8 @@ export const PALETTE: Record<
 > = {
   earth: { plaster: 0xd9caa4, plaster2: 0xc8b48a, roof: 0x3c7a3a, roof2: 0x4f8f45, pillar: 0x5b3d26, trim: 0x2f5f2c, trim2: 0xc9a24a, glow: 0xffd28a, gold: 0xc9a24a },
   fire: { plaster: 0x92291d, plaster2: 0x7a2118, roof: 0x2a2324, roof2: 0x3a2d2c, pillar: 0x4a1410, trim: 0x8b1a12, trim2: 0xd8a43a, glow: 0xffa040, gold: 0xd8a43a },
-  air: { plaster: 0xf2eee4, plaster2: 0xe6e0d2, roof: 0x2e60aa, roof2: 0x3a72bd, pillar: 0xc9772a, trim: 0x2e60aa, trim2: 0xe8902e, glow: 0xffe2a8, gold: 0xe0b040 },
-  water: { plaster: 0xeef5fa, plaster2: 0xdbe9f2, roof: 0x22528f, roof2: 0x2d66a8, pillar: 0x9cc5e3, trim: 0x2a5f9e, trim2: 0xbfe3f5, glow: 0x9fe8ff, gold: 0xbfd6e6 },
+  air: { plaster: 0xf2eee4, plaster2: 0xe6e0d2, roof: 0x3d6494, roof2: 0x4a75a6, pillar: 0xc9772a, trim: 0x2e60aa, trim2: 0xe8902e, glow: 0xffe2a8, gold: 0xe0b040 },
+  water: { plaster: 0xeef5fa, plaster2: 0xdbe9f2, roof: 0x2f4c6c, roof2: 0x3a5d80, pillar: 0x9cc5e3, trim: 0x2a5f9e, trim2: 0xbfe3f5, glow: 0x9fe8ff, gold: 0xbfd6e6 },
 }
 
 // ---------- frames ----------

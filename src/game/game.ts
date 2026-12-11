@@ -1,3 +1,5 @@
+import { CITY_NIGHT } from './city-look.ts'
+import { windowGlow } from './city-weather.ts'
 import { lookFor } from './map-look.ts'
 import { GROUND_DETAIL } from './nature.ts'
 import * as THREE from 'three'
@@ -1557,6 +1559,7 @@ export class Game {
     this.timeOfDay = id
     const [dx, dy, dz] = sunDirection(look)
     this.sunDir.set(dx, dy, dz)
+    CITY_NIGHT.value = windowGlow(dy)
     this.skyUniforms.uSun.value.copy(this.sunDir)
     this.skyUniforms.uHorizon.value.fromArray(look.horizon)
     this.skyUniforms.uMid.value.fromArray(look.mid)

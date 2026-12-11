@@ -25,3 +25,10 @@ for (const id of Object.keys(WALL_WEATHER) as (keyof typeof WALL_WEATHER)[]) ass
 // the GLSL has no bad literals
 assert.ok(!/\d+\.\d+\.\d/.test(weatherGlsl('earth')))
 console.log('city-weather tests passed')
+import { windowGlow } from './city-weather.ts'
+// windows: dim in gold afternoon light, bright at dusk, in between at dawn
+assert.ok(windowGlow(0.29) < 0.1)
+assert.ok(windowGlow(0.09) > 0.9)
+assert.ok(windowGlow(0.16) > 0.4 && windowGlow(0.16) < 0.9)
+assert.equal(windowGlow(1), 0)
+console.log('window glow tests passed')

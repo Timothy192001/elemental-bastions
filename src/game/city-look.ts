@@ -4,6 +4,7 @@
 // with a wooden lattice. All of it is worked out from the world position, so the merged city meshes
 // need no UVs. Each material gets its own program key (three.js would reuse one program otherwise).
 import * as THREE from 'three'
+import { WINDOW_GLOW } from './city-weather.ts'
 
 type Shader = { vertexShader: string; fragmentShader: string }
 
@@ -144,6 +145,9 @@ export function woodLook<M extends THREE.MeshStandardMaterial>(mat: M): M {
   return mat
 }
 
+/** Look plan Step 72.2: how lit the windows are (0 day .. 1 dusk; `city-weather.ts` `windowGlow`, set with the time of day). */
+export const CITY_NIGHT = { value: 0 }
+
 /** Windows: rice paper (warm, a little uneven) behind a dark wooden lattice. */
 export function windowLook<M extends THREE.MeshBasicMaterial>(mat: M): M {
   patch(mat, 'window', (shader) => {
@@ -162,8 +166,11 @@ export function windowLook<M extends THREE.MeshBasicMaterial>(mat: M): M {
         bar = mix(0.3, bar, aa);
         float paper = 0.74 + 0.12 * ebcNoise(wp * 7.0) + 0.06 * ebcNoise(wp * 23.0);
         diffuseColor.rgb = mix(diffuseColor.rgb * paper, vec3(0.08, 0.05, 0.035), bar * 0.85);
+        diffuseColor.rgb *= mix(${WINDOW_GLOW.day.toFixed(2)}, ${WINDOW_GLOW.night.toFixed(2)}, uCityNight);
       }`,
     )
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uCityNight;')
+    ;(shader as unknown as { uniforms: Record<string, unknown> }).uniforms.uCityNight = CITY_NIGHT
   })
   return mat
 }

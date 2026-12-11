@@ -3,6 +3,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { waySpots } from './map-look.ts'
+import { CITY_NIGHT } from './city-look.ts'
 import { BASE_POS, ORDER, ROAD_LIST } from './elements.ts'
 import { CITY } from './base-plan.ts'
 import { HAZARDS, inMoat, surfaceAt } from './terrain.ts'
@@ -11,7 +12,9 @@ import { HAZARDS, inMoat, surfaceAt } from './terrain.ts'
 export const LANTERN = {
   stone: 0x8a857a,
   glow: 0xffb45a,
-  glowLevel: 0.9,
+  glowLevel: 1.3,
+  /** share of the glow by day (full at dusk: `city-look.ts` `CITY_NIGHT`) */
+  dayGlow: 0.25,
 }
 
 function part(g: THREE.BufferGeometry, y: number, color: THREE.Color): THREE.BufferGeometry {
@@ -51,11 +54,14 @@ export function buildRoadLanterns(scene: THREE.Scene): THREE.InstancedMesh | nul
   if (spots.length === 0) return null
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 })
   mat.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <emissivemap_fragment>',
-      `#include <emissivemap_fragment>
-      totalEmissiveRadiance += vColor * step(0.95, vColor.r) * step(vColor.b, 0.5) * ${LANTERN.glowLevel.toFixed(2)};`,
-    )
+    shader.uniforms.uCityNight = CITY_NIGHT
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uCityNight;')
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+      totalEmissiveRadiance += vColor * step(0.95, vColor.r) * step(vColor.b, 0.5) * ${LANTERN.glowLevel.toFixed(2)} * mix(${LANTERN.dayGlow.toFixed(2)}, 1.0, uCityNight);`,
+      )
   }
   mat.customProgramCacheKey = () => 'eb-lantern'
   const mesh = new THREE.InstancedMesh(lanternGeometry(), mat, spots.length)

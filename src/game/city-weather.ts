@@ -63,3 +63,12 @@ vec3 ebWeather(float h, float up, float n) {
 const vec3 EB_MOSS = vec3(${w.moss.map(f).join(', ')});
 `
 }
+
+/** Look plan Step 72.2: paper windows (and lanterns) glow as the sun goes down: brightness by day and at night. */
+export const WINDOW_GLOW = { day: 0.7, night: 1.45, fromY: 0.32, toY: 0.06 }
+
+/** 0 in full day .. 1 at dusk, from the sun direction's height (y of the unit vector). */
+export function windowGlow(sunY: number): number {
+  const t = Math.min(1, Math.max(0, (WINDOW_GLOW.fromY - sunY) / (WINDOW_GLOW.fromY - WINDOW_GLOW.toY)))
+  return t * t * (3 - 2 * t)
+}
