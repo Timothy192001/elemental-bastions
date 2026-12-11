@@ -113,6 +113,7 @@ import {
 import { GroundMarks } from './ground-marks.ts'
 import { BlobShadows } from './blob-shadows.ts'
 import { SUN_SHADOW, shadowCentre, snapToTexel } from './sun-shadow.ts'
+import { localTint, type CitySpot as LightCity } from './local-light.ts'
 import { ART_SFX, ELEMENT_SFX, FLIGHT_SFX, landCues, shotSize } from './element-sfx.ts'
 import { footSound, paceFor, surfaceAt as footSurface, type Pace } from './footsteps.ts'
 import { TRACKS, makeTrackState, stepTracks, type Mark, type TrackState } from './tracks.ts'
@@ -732,6 +733,11 @@ export class Game {
   private circles: Circle[] = []
   /** the cities on the map, for routing through their gates, and each gate's shut circles (world frame) */
   private citySpots: CitySpot[] = citySpotsNow()
+  // look plan Step 9.2: the cities whose own light tints the fill near them, and the time of day's fill colours
+  private lightCities: LightCity[] = []
+  private readonly hemiSkyBase = new THREE.Color()
+  private readonly hemiGroundBase = new THREE.Color()
+  private readonly tintOut = { sky: [1, 1, 1] as [number, number, number], ground: [1, 1, 1] as [number, number, number] }
   /** worlds built after the first (map switches), for the test hook */
   private mapsBuilt = 0
   private gateShut = gateShutNow()
@@ -1393,6 +1399,7 @@ export class Game {
       this.updateHud()
     }
 
+    this.tintLight()
     this.world.update(time, this.camera.position)
     this.wfx.update(time, this.camera.position)
     // marks age with the match clock (stops in hit-stop and menus)
@@ -1447,6 +1454,8 @@ export class Game {
     this.sun.intensity = look.sunIntensity
     this.hemi.color.setHex(look.hemiSky)
     this.hemi.groundColor.setHex(look.hemiGround)
+    this.hemiSkyBase.copy(this.hemi.color)
+    this.hemiGroundBase.copy(this.hemi.groundColor)
     this.hemi.intensity = look.hemiIntensity
     this.ambient.intensity = ENV_LIGHT.ambient
     const fog = this.scene.fog as THREE.Fog
@@ -1456,6 +1465,14 @@ export class Game {
     ;(this.scene.background as THREE.Color).setHex(look.fogColor)
     this.renderer.toneMappingExposure = look.exposure
     this.buildSkyEnvironment(look.envIntensity)
+  }
+
+  /** Look plan Step 9.2: the fill light takes the colour of the city the camera is in (local-light.ts). */
+  private tintLight(): void {
+    const p = this.camera.position
+    const t = localTint(p.x, p.z, this.lightCities, this.tintOut)
+    this.hemi.color.setRGB(this.hemiSkyBase.r * t.sky[0], this.hemiSkyBase.g * t.sky[1], this.hemiSkyBase.b * t.sky[2])
+    this.hemi.groundColor.setRGB(this.hemiGroundBase.r * t.ground[0], this.hemiGroundBase.g * t.ground[1], this.hemiGroundBase.b * t.ground[2])
   }
 
   // Image-based light from our own sky: armour, steel and water reflect it, and shadowed sides pick
@@ -1609,6 +1626,7 @@ export class Game {
     // Throne's health and hit circle
     this.world.placeCores((o) => (fortress ? false : !this.arena || o === id))
     this.citySpots = this.arena || fortress ? [] : citySpotsNow()
+    this.lightCities = this.citySpots.length ? ORDER.map((id) => ({ el: id, x: LAYOUTS[id].x, z: LAYOUTS[id].z })) : []
     this.gateShut = gateShutNow()
     this.circlesKey = NaN
     // army size (step 3): soldiers per bastion from the side's size; the mode's numbers scale with it
