@@ -117,6 +117,7 @@ import { SquadBanners } from './squad-banner-visuals.ts'
 import { MOVE_FEEL, slopeSpeedK } from './move-feel.ts'
 import { IMPACT, impactLevel, shakeFor, slamStun, stripInto, wallImpact } from './impact.ts'
 import { FLIGHT_FEEL, trailLevel } from './flight-feel.ts'
+import { SEE, SEE_THROUGH } from './see-through.ts'
 import { type LandKind, groundReaction } from './landing.ts'
 import { VAULT, findVault, vaultHeight, type LowObstacle } from './traverse.ts'
 import { RUINS } from './ruins.ts'
@@ -5200,6 +5201,7 @@ export class Game {
   private wallHits = 0
   private streakAcc = 0
   private camAssist: CamAssist = 'off'
+  private seeOff = false // test hook seeThrough(false)
   private aheadX = 0
   private aheadZ = 0
   private landings: Record<LandKind, number> = { soft: 0, hard: 0, roll: 0, runout: 0, heavy: 0 }
@@ -9171,6 +9173,12 @@ export class Game {
       this.camera.position.copy(this.camPin.from)
       this.camera.lookAt(this.camPin.to)
     }
+    // Step 51: the sight line to the player for the see-through hole (off for fixed test cameras and menus)
+    const seeOn = p && p.alive && !this.camPin && !this.seeOff && (this.phase === 'play' || this.phase === 'ending') ? 1 : 0
+    SEE.on.value += (seeOn - SEE.on.value) * (1 - Math.exp(-SEE_THROUGH.ease * Math.max(dt, 1 / 60)))
+    if (SEE.on.value < 0.01 && !seeOn) SEE.on.value = 0
+    SEE.a.value.copy(this.camera.position)
+    if (p) SEE.b.value.set(p.x, heightAt(p.x, p.z) + p.mv.y + 1.3, p.z)
     // The ear: the player's head for distance (so your own sounds are full), the camera's facing for left / right.
     const ear = this.player()
     if (ear) this.audio.setListener(ear.x, heightAt(ear.x, ear.z) + ear.mv.y + 1.6, ear.z, this.camYaw)
@@ -10373,6 +10381,10 @@ export class Game {
           if (fresh) f.hp = f.maxHp
           return { x, z, id: f.id }
         },
+        /** Step 51 pictures: the see-through hole on (default) or off. */
+        seeThrough(on: boolean) {
+          self.seeOff = !on
+        },
         /** Step 45 pictures: give the foe nearest the player a knockback (m/s). */
         knockFoe(vx: number, vz: number) {
           const p = self.player()
@@ -10789,6 +10801,7 @@ export class Game {
           const cam = self.sun.shadow.camera as THREE.OrthographicCamera
           return {
             tier,
+            seeThrough: { mats: (self.scene.userData as { seeMats?: number }).seeMats ?? 0, on: +SEE.on.value.toFixed(2) },
             mode: self.perf.getMode(),
             pixelRatio: self.renderer.getPixelRatio(),
             shadows: { built: self.renderer.shadowMap.enabled, drawn: self.renderer.shadowMap.autoUpdate, mapSize: self.sun.shadow.mapSize.width, box: +(cam.right - cam.left).toFixed(1), far: +cam.far.toFixed(1) },

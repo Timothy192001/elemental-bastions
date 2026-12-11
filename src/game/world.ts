@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { seeThroughWorld } from './see-through.ts'
 import {
   ELEMENTS,
   FIELD_LIMIT,
@@ -1124,6 +1125,7 @@ export function buildWorld(scene: THREE.Scene): World {
     was?.dispose()
   })
   detailGround(groundMat)
+  groundMat.userData.solid = true // never see-through (Step 51)
   const ground = buildGroundChunks(WORLD_HALF, groundMat, heightAt)
   scene.add(ground.group)
   const groundBudget = matchMedia('(pointer: coarse)').matches ? GROUND_LOD.builds.touch : GROUND_LOD.builds.desktop
@@ -1438,6 +1440,10 @@ export function buildWorld(scene: THREE.Scene): World {
   }
 
   const added = scene.children.filter((c) => !before.has(c))
+  // Step 51: tall world parts get a dithered hole round the camera's sight line to the player (see-through.ts)
+  let seeMats = 0
+  for (const o of added) if (o !== ground.group) seeMats += seeThroughWorld(o)
+  ;(scene.userData as { seeMats?: number }).seeMats = seeMats
 
   return {
     dispose() {
