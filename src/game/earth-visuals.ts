@@ -23,7 +23,7 @@ export function rockMaterial(): THREE.MeshStandardMaterial {
     t.wrapT = THREE.RepeatWrapping
     t.repeat.set(1.5, 1.5)
   }
-  rockMat = new THREE.MeshStandardMaterial({ map, normalMap: normal, color: 0xb0a090, roughness: 0.94, metalness: 0, flatShading: true })
+  rockMat = new THREE.MeshStandardMaterial({ map, normalMap: normal, color: 0xa39d92, roughness: 0.94, metalness: 0, flatShading: true })
   return rockMat
 }
 
