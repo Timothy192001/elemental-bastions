@@ -108,6 +108,21 @@ export function mapProblem(def: MapDef): string | null {
     }
     return null
   }
+  if (def.battlefield) {
+    // an open battlefield (Chaos Siege) has no cities: camps at each end, the hill between them
+    if (def.arena || def.fortress) return 'a battlefield is not an arena or a fortress'
+    if (!def.sides) return 'a battlefield has two sides'
+    const h = def.battlefield.hill
+    if (h.r <= 0 || h.h <= 0 || Math.hypot(h.x, h.z) + h.r > def.fieldLimit) return 'the hill must be on the field'
+    for (const id of ids) {
+      const b = def.bases[id]
+      if (!b) return `no spot for the ${id} camp`
+      if (Math.abs(b.x) > def.fieldLimit - 20 || Math.abs(b.z) > def.fieldLimit - 20) return `the ${id} camp needs 20 m of field behind it`
+      if (Math.hypot(b.x - h.x, b.z - h.z) < h.r + 40) return `the ${id} camp is on the hill`
+    }
+    if (def.lagoon) return 'a battlefield has no moat'
+    return null
+  }
   if (def.arena) {
     // an arena has no cities: the square of walls must fit the field, with room outside it for the camps
     const a = def.arena

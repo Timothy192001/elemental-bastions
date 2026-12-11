@@ -35,7 +35,7 @@ That runs `server.mjs` and serves `dist/` on port 47321. `npm test` checks the c
 
 Desktop
 
-- Click a bastion, or press 1–4
+- The menu asks for the mode first (click it, or press 1–4), then your bastion (click it, or 1–4), then the match setup. The controls card shows when a match starts (tick "Don't show this when a match starts" to stop it; the ? button brings it back)
 - Click the field to look (Esc releases the mouse)
 - WASD or arrows to run, Shift to sprint
 - Tab or middle click to lock on to the foe nearest the middle of the view (again to let go); Z / X switch to the next foe left / right. Locked on, you face your foe and circle them, and the camera keeps you both in view. On a phone, tap a foe to lock on and flick sideways on the look side to switch; on a controller, click and flick the right stick. Settings → Controls → Fight stance: Auto (locks on in a close fight by itself, the phone default), Lock-on only, Off.
@@ -43,6 +43,9 @@ Desktop
 - Q to dash: a burst forward, or backward if you hold S (or the stick back). You keep facing forward either way. Your element pushes you: it bursts out behind you on a forward dash and in front of you on a backward one (Fire jets of flame, Water a jet of water, Earth a slab of rock bursting out of the ground, Air a gust). One dash in the air, then wait for it to come back. Jump during a dash to carry the speed.
 - Run at a low broken wall or rubble heap (knee to chest high) and you vault over it by yourself. Dodge while sprinting to slide along the ground.
 - Space to jump; press it again in the air to double jump (a front flip)
+- V to ground pound: from the ground you leap and slam down; in the air you slam down at once. Each element bursts its own way (Air pushes hardest, Earth throws foes highest, Fire burns, Water slows and reaches further). Double jump then Punch still works too
+- Hold K to block (see below)
+- Switching moves: R steps the attack button (E) through its moves and T steps the skill button (F) through its moves; or hold B (or click the round Moves icon) for the move wheel: every move at once, attacks on top and skills below. Click one, or point at it and let go of B. The fight slows right down while the wheel is open
 - Hold Space in the air to bend-fly: Fire rides jets, Air glides, Water rides a water spout, Earth launches off a pillar and surfs a rock slab (the Flight bar shows what is left; it refills on the ground)
 - Hold Punch to charge your element and let go to bend it (longer charge = bigger). What you hold when you let go picks the move:
   - Fire: fireball / forward: a fan of three / back: ring of flame / in the air: meteor
@@ -76,7 +79,7 @@ Controller (Xbox, PlayStation or any standard pad; plug it in or pair it, then p
 
 - Left stick runs (push it all the way, or click it, to sprint). Right stick looks
 - A jumps (hold in the air to fly). B dodges (hold to roll). X or RT punches (hold to charge a bend)
-- Y is the attack element button (hold it to charge the shot or for the flamethrower); LB steps through its moves. D-pad up uses the skill button; D-pad down steps through its moves. RB dashes (pull the stick back to dash backward). LT blocks (tap it just before a hit to parry). Double jump and press X for the ground pound
+- Y is the attack element button (hold it to charge the shot or for the flamethrower); LB steps through its moves. D-pad up uses the skill button; D-pad down steps through its moves. RB dashes (pull the stick back to dash backward). LT blocks (tap it just before a hit to parry). D-pad left is the ground pound (double jump and X works too)
 - The Menu / Options button pauses
 - In menus the D-pad or left stick moves between buttons, A presses, B goes back. The controller rumbles on big hits (turn it off with Vibration in Settings)
 - PlayStation names: A = Cross, B = Circle, X = Square, Y = Triangle, LB / RB = L1 / R1, LT / RT = L2 / R2
@@ -88,7 +91,9 @@ Phone
   - **Punch**: tap for the 4-hit combo, hold to charge a bend
   - **Attack button** (above Punch): tap to use the chosen move, hold to charge the Element Shot; swipe up or down on it to change move (Element Shot → Jab → signature → technique 1 → technique 2)
   - **Skill button** (left of the attack button): tap to use it; swipe up or down to change move (Bending Wall → control → utility → Art)
-  - Double jump, then tap Punch for the ground pound
+  - **Pound** (top left of the buttons): leap and slam the ground with your element (or slam down at once in the air). Double jump then Punch still works too
+  - **Block** (bottom left of the buttons): hold it to block, tap it just before a hit to parry. (Swiping down on Jump still blocks too)
+  - **Moves** (the round icon above the buttons): hold it and a wheel of every move opens; tap one (or slide onto it and let go) to put it on its button
   - **Jump**: tap to jump (twice to double jump, hold in the air to fly); swipe left or right to dodge that way (keep holding to roll); swipe up to dash (with the stick pulled back, dash backward); swipe down and hold to block (just before a hit to parry). Little arrows on the buttons show the swipes
 - Turn off "Simple phone controls" in Settings → Controls to get every button back: Dodge, Jump, Block (hold), and Punch along the bottom right, with the skill button, Swap, Dash and the attack button above them (the attack button above Punch; swipe on the skill button to change its move). Pull the stick back while pressing Dash to dash backward
 
@@ -96,7 +101,7 @@ Phone
 
 Each corner is a different ground: rocky earth, volcanic fire, high pale air, and icy water, with roads into an open center. Every bastion has a core and 40 troops for the whole match.
 
-After you pick a bastion you choose the match: the map (The Four Bastions; The Ruined Plain, Last Stand only: a fallen Stoneward fortress, four broken walls round the Heartstone, under a great earth city on the hills to the north; The Hollow Citadel, Fortress Siege only: a kilometre of road and forts up to a giant castle; or Kagami Caldera, Siege and Conquest: a crater lake at dawn with the Mirror Shrine on its island, a causeway from each city and four terraces round the bowl; new maps are added in `src/game/map-defs.ts`, see `docs/adding-a-map.md`), the mode (Bastion Siege, Conquest, or **Last Stand**: your side holds the Heartstone, your city's core, through ten waves of up to 100 enemies; a fallen hero is only down until a teammate stands beside them for 3 seconds) and the teams. **Free-for-all**: all four bastions fight each other. **2 v 2**: you and an ally you choose from your two neighbours against the other two. **1 v 3**: you alone against the other three, who fight together. Your last choices are remembered.
+After you pick a bastion you choose the match: the map (The Four Bastions; The Ruined Plain, Last Stand only: a fallen Stoneward fortress, four broken walls round the Heartstone, under a great earth city on the hills to the north; The Hollow Citadel, Fortress Siege only: a kilometre of road and forts up to a giant castle; or Kagami Caldera, Siege and Conquest: a crater lake at dawn with the Mirror Shrine on its island, a causeway from each city and four terraces round the bowl; or Chaos at Mars Hill, Chaos Siege only: an open battlefield with a hill in the middle; new maps are added in `src/game/map-defs.ts`, see `docs/adding-a-map.md`), the mode (Bastion Siege, Conquest, or **Last Stand**: your side holds the Heartstone, your city's core, through ten waves of up to 100 enemies; a fallen hero is only down until a teammate stands beside them for 3 seconds; or **Chaos Siege**: two elements a side, each led by a few bending captains, with up to 200 soldiers a side alive at once marching to meet on Mars Hill. The fallen stay where they fall. Rout the other side by spending all of their troops) and the teams. **Free-for-all**: all four bastions fight each other. **2 v 2**: you and an ally you choose from your two neighbours against the other two. **1 v 3**: you alone against the other three, who fight together. Your last choices are remembered.
 
 Knock every enemy bastion out to win: break its core, or wear down its troops until none are left. If your core is destroyed, you lose. If you fall, you return to your core after a few seconds while it stands. Your core does not.
 

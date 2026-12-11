@@ -1038,13 +1038,14 @@ function drawbridge(s: Sink, ft: Extract<FortFeature, { k: 'bridge' }>, gateFron
   const z1 = ft.z + ft.len / 2
   let n = 0
   for (let z = z0 + 0.3; z < z1; z += 0.6) {
-    const y = heightAt(ft.x, z) + 0.3
+    // on the ground the walkers stand on (the moat is filled under it), so they cross on the planks
+    const y = heightAt(ft.x, z) + 0.02
     const g = new THREE.BoxGeometry(ft.w, 0.18, 0.56)
     g.rotateY((hash(n) - 0.5) * 0.02)
     s.add('plain', g.translate(ft.x, y, z), pick(LOOK.wood, n++))
   }
-  const yA = heightAt(ft.x, z0) + 0.3
-  const yB = heightAt(ft.x, z1) + 0.3
+  const yA = heightAt(ft.x, z0) + 0.05
+  const yB = heightAt(ft.x, z1) + 0.05
   for (const side of [-1, 1]) {
     const x = ft.x + side * (ft.w / 2 + 0.15)
     s.add('plain', rod(x, yA, z0, x, yB, z1, 0.25, 4), LOOK.wood[1])

@@ -30,11 +30,13 @@
       <section class="panel">
         <p class="kicker">A field divided</p>
         <h1>Elemental Bastions</h1>
-        <p class="lead">Four captains. Four cores. Hold your bastion and break the other three.</p>
+        <p class="lead ebm-lead-mode">Choose how you want to fight.</p>
+        <div id="modes"></div>
+        <p class="ebm-step"><button type="button" id="menu-back" aria-label="Back to the modes">&#8592; Modes</button><span id="menu-step"></span></p>
         <div id="choices"></div>
         <p class="help">
-          <span class="kb">Keys 1–4 choose a bastion. WASD runs, the mouse looks, click strikes, E is your element.</span>
-          <span class="touch">Tap a bastion. On the field, the stick runs and the buttons strike.</span>
+          <span class="kb">Keys 1–5 pick a mode, then 1–4 a bastion. The controls are shown when the match starts (and on the ? button).</span>
+          <span class="touch">Tap a mode, then a bastion. The controls are shown when the match starts (and on the ? button).</span>
         </p>
       </section>
       <p id="fieldnote">Earth, Fire, Air, and Water. The center is unclaimed.</p>
@@ -81,6 +83,7 @@
         <button type="button" id="btn-art" class="sig">Blast</button>
         <button type="button" id="btn-art2" class="sig">Wall</button>
         <button type="button" id="btn-swap" aria-label="Swap move">Swap</button>
+        <button type="button" id="btn-pound" aria-label="Ground pound">Pound</button>
       </div>
     </div>
 

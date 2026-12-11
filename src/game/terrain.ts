@@ -60,7 +60,7 @@ export function applyMapTerrain(def: MapDef): void {
   LAGOON.z = LAGOON_DRY.z = BASE_POS.water.z
   LAGOON.r = def.lagoon?.r ?? 0
   LAGOON_DRY.r = def.lagoon?.dry ?? 0
-  setGroundShapes(def.fortress ? fortressGround(fortressFeatures(def.fortress)) : [])
+  setGroundShapes(def.fortress ? fortressGround(fortressFeatures(def.fortress)) : def.battlefield ? [{ t: 'hill', ...def.battlefield.hill }] : [])
 }
 
 // ---- Fortress ground (MASTER_PLAN 10.2): trenches and the moat cut in, crossings filled back, the inner ward's

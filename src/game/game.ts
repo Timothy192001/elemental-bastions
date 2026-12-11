@@ -32,7 +32,7 @@ import { AirVisuals, airShotLook } from './air-visuals.ts'
 import { HurtOverlay } from './hurt-overlay.ts'
 import { arcAngle, hitWeight, hurtTier, staggerTime, staggers } from './hurt.ts'
 import { BOT_TECH, TECH, botTechWait, botTechnique, techFor, type TechId } from './techniques.ts'
-import { BOT_KIT, KIT, KIT_BUTTON, affordLevel, botKit, botKitWait, canPound, chargeCost, chargeLevel, kitCost, nextKit, wallLeft, type BotKitMove, type KitButton, type KitSlot } from './kit.ts'
+import { BOT_KIT, KIT, KIT_BUTTON, KIT_LISTS, KIT_NAME, affordLevel, botKit, botKitWait, canPound, chargeCost, chargeLevel, kitCost, nextKit, wallLeft, type BotKitMove, type KitButton, type KitSlot } from './kit.ts'
 import { KitRunner, type KitHost } from './kit-run.ts'
 import { CHEST, StormRunner } from './storm-run.ts'
 import {
@@ -192,6 +192,8 @@ import {
 import {
   DEFAULT_MODE,
   MODES,
+  MODE_ORDER,
+  type ModeId,
   bastionOut,
   canReinforce,
   canRespawn,
@@ -211,7 +213,9 @@ import {
   type MatchView,
   type ModeDef,
 } from './modes.ts'
-import { bodyGone, bodySink } from './bodies.ts'
+import { BODY, bodyGone, bodySink } from './bodies.ts'
+import { CHAOS, chaosLane, evenCaptain, evenSoldier, bendersFor, chaosCap, fallenCap, lineSpot, nextIsBender, ringSlot } from './chaos.ts'
+import { BloodPools } from './battlefield-visuals.ts'
 import { LEGION, hasWarlord, legionStats, pickLegion, slingSpot, bruteIgnores, warlordDue, WARLORD, warlordSlams, warlordSlamWait, type LegionKind } from './legion.ts'
 import { WarlordBar } from './warlord-bar.ts'
 import { legionCaptain } from './legion-look.ts'
@@ -219,7 +223,8 @@ import {
   ASSAULT, assaultDeath, assaultGoal, assaultLine, bandSpawn, garrisonSpawns, linePips, newAssault, postAwake, postDefenders, stepAssault, throneBroken,
   throneOpen, zoneName, zoneOpen, type AssaultState, type ZoneState,
 } from './assault.ts'
-import { fortLines, fortressFeatures, type FortFeature } from './fortress.ts'
+import { fortLines, fortressColliders, fortressFeatures, gatesOpenAt, type FortFeature } from './fortress.ts'
+import { FortPaths } from './fort-path.ts'
 import { WARBAND, fieldShares, type Squad, type SquadOrder } from './warband.ts'
 import { getWarband } from './army-builder.ts'
 import { HeroCards, type HeroCardView } from './hero-cards.ts'
@@ -251,7 +256,8 @@ import { BACKDROP_FAR } from './backdrop.ts'
 import { buildWorld, createTower, createWall, groundColorAt, type CoreNodes, type World } from './world.ts'
 import { CITY, doorBetween, doorOpen, gateSpot, routeTo, type CitySpot } from './base-plan.ts'
 import { createGate } from './cities.ts'
-import { HARMONY, damageScale, harmonyMove, inFlow, moveCost, nextHarmony, normalizeBender, pickBotStance } from './harmonist.ts'
+import { HARMONY, HARMONY_MOVES, damageScale, harmonyMove, inFlow, moveCost, nextHarmony, normalizeBender, pickBotStance } from './harmonist.ts'
+import { MoveWheel, type WheelMove } from './move-wheel.ts'
 
 type Role = 'player' | 'defend' | 'march' | 'skirmish'
 type Command = { kind: 'core'; faction: ElementId } | { kind: 'unit'; id: number }
@@ -272,6 +278,8 @@ interface Fighter {
   hero?: HeroId
   // Last Stand (MASTER_PLAN 9.4): the Hollow Legion's kind for the horde
   legion?: LegionKind
+  // Chaos Siege: a plain soldier who fights hand to hand and never bends (the benders are full captains)
+  plain?: boolean
   role: Role
   x: number
   z: number
@@ -676,6 +684,20 @@ export class Game {
   private shotHold: { button: KitButton; t: number } | null = null
   // the ground pound: diving after a double jump and Punch
   private pounding = false
+  /** the Pound button pressed on the ground: dive once the jump is high enough (seconds left to wait) */
+  private poundQueued = 0
+  // Chaos Siege (Mars Hill): the fallen kept on the field, their blood, and each side's dead (ours, theirs)
+  private corpses: { skin: ElementId; x: number; y: number; z: number; yaw: number; scale: number; seed: number }[] = []
+  private corpseN = 0
+  private corpseCap: number = CHAOS.bodies.desktop
+  private chaosFallen: [number, number] = [0, 0]
+  // Chaos Siege balance check (hook chaosInfo().dealt): hits, damage, blocked hits and benders' damage per element
+  private chaosDealt = Object.fromEntries(ORDER.map((id) => [id, { hits: 0, damage: 0, blocked: 0, bender: 0 }])) as Record<ElementId, { hits: number; damage: number; blocked: number; bender: number }>
+  private blood!: BloodPools
+  /** the mode picked on the menu's first step (null: keep the last setup's) */
+  private menuMode: ModeId | null = null
+  /** the move wheel (move-wheel.ts): hold its icon or B, tap a move */
+  private wheel: MoveWheel | null = null
   // the Harmonist (MASTER_PLAN 9.5): on when the setup's Bending is 'harmonist'; the move in the Swap
   // cycle (`HARMONY_MOVES`), seconds since the element last changed, and whether a move went since
   private harmonist = false
@@ -991,6 +1013,8 @@ export class Game {
     dodgeSide: 0,
     dash: false,
     storm: false,
+    /** the Pound button (Tim, 11 Dec): jump and slam down from the ground, or slam down from any jump */
+    pound: false,
     // Step 40: lock on / let go, switch target, a tap on the look area
     lock: false,
     switchDir: 0 as -1 | 0 | 1,
@@ -1209,6 +1233,7 @@ export class Game {
     this.lockMark.name = 'eb-lock-mark'
     this.scene.add(this.lockMark)
     this.wfx = new WeatherFX(this.scene, (x, z) => this.world.wetAt(x, z))
+    this.blood = new BloodPools(this.scene, CHAOS.blood.desktop)
     this.fire = new FireVisuals(
       this.scene,
       this.fx,
@@ -1354,8 +1379,46 @@ export class Game {
     requestAnimationFrame(this.frame)
   }
 
+  /** The menu's first step (Tim, 11 Dec: "the menu at the start should just let you choose your mode"). */
+  private pickMode(mode: ModeId | undefined): void {
+    if (!mode || this.phase !== 'menu') return
+    this.menuMode = mode
+    this.menu.dataset.step = 'bastion'
+    el('menu-step').textContent = `${MODES[mode].name} · choose your bastion`
+    this.audio.ui()
+    document.querySelector<HTMLButtonElement>('#choices .choice')?.focus({ preventScroll: true })
+  }
+
+  /** Back to the mode cards. */
+  private menuBack(): void {
+    this.menu.dataset.step = 'mode'
+    this.audio.ui()
+    document.querySelector<HTMLButtonElement>(`#modes .choice[data-mode="${this.menuMode ?? 'siege'}"]`)?.focus({ preventScroll: true })
+  }
+
   private bindUi(): void {
     const choices = el<HTMLElement>('choices')
+    // step 1: the modes (each card says what you do in it)
+    const modes = el<HTMLElement>('modes')
+    const MODE_LOOK: Record<ModeId, { tag: string; c: string; line: string }> = {
+      siege: { tag: 'Four bastions', c: '#d98a5a', line: 'Break the enemy cores or wipe out their troops' },
+      conquest: { tag: 'Command posts', c: '#e2b84a', line: 'Hold the command posts and run their tickets out' },
+      stand: { tag: 'The Ruined Plain', c: '#a98fd8', line: 'Five heroes hold the Heartstone against wave after wave' },
+      assault: { tag: 'The Long Road', c: '#9fd3e8', line: 'Lead your war band up the road, line by line, to break the Hollow Throne' },
+      chaos: { tag: 'Mars Hill', c: '#c8483c', line: 'Hundreds a side meet on the hill. Rout their army' },
+    }
+    MODE_ORDER.forEach((m, i) => {
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'choice ebm-mode'
+      btn.dataset.mode = m
+      btn.style.setProperty('--c', MODE_LOOK[m].c)
+      btn.innerHTML = `<span class="en">${i + 1} · ${MODE_LOOK[m].tag}</span><strong>${MODES[m].name}</strong><em>${MODE_LOOK[m].line}.</em>`
+      btn.addEventListener('click', () => this.pickMode(m))
+      modes.append(btn)
+    })
+    el<HTMLButtonElement>('menu-back').addEventListener('click', () => this.menuBack())
+    this.menu.dataset.step = 'mode'
     for (const id of ORDER) {
       const def = ELEMENTS[id]
       const btn = document.createElement('button')
@@ -1367,6 +1430,16 @@ export class Game {
       btn.addEventListener('click', () => this.openSetup(id))
       choices.append(btn)
     }
+    this.wheel = new MoveWheel({
+      moves: () => this.wheelMoves(),
+      pick: (m) => this.wheelPick(m),
+      allowed: () => this.phase === 'play' && !this.paused && !this.storm.active && !this.overlayOpen(),
+      onOpen: (open) => {
+        this.input.clearEdges()
+        if (open && document.pointerLockElement) document.exitPointerLock()
+        if (open) this.audio.ui()
+      },
+    })
     const swatches = Object.fromEntries(ORDER.map((o) => [o, hexCss(ELEMENTS[o].armor)])) as Record<ElementId, string>
     this.setupPanel = new SetupPanel(choices.parentElement as HTMLElement, {
       colors: swatches,
@@ -1448,7 +1521,7 @@ export class Game {
     })
     // leaving pointer lock (the browser takes Esc for that) or the app going to the background pauses
     document.addEventListener('pointerlockchange', () => {
-      if (!document.pointerLockElement && this.phase === 'play' && !this.overlayOpen()) {
+      if (!document.pointerLockElement && this.phase === 'play' && !this.overlayOpen() && !this.wheel?.isOpen) {
         this.togglePause(true)
       }
     })
@@ -1464,7 +1537,14 @@ export class Game {
         Digit4: 'water',
       }
       const id = map[e.code]
-      if (id) this.openSetup(id)
+      // keys 1-5 pick a mode first, then 1-4 a bastion (the menu's two steps)
+      if (this.menu.classList.contains('ebq-open')) return
+      if (this.menu.dataset.step === 'bastion') {
+        if (id) this.openSetup(id)
+      } else {
+        const m = MODE_ORDER[Number(e.code.slice(5)) - 1]
+        if (/^Digit[1-9]$/.test(e.code) && m) this.pickMode(m)
+      }
     })
   }
 
@@ -1521,6 +1601,8 @@ export class Game {
         this.finishT += raw
         if (this.finishT >= REACT.finish.time) this.finishT = -1
       }
+      // the move wheel is open (Tim, 11 Dec): the fight slows right down while you pick
+      if (this.wheel?.isOpen && this.phase === 'play') dt *= 0.15
       if (this.stormSlowT > 0) {
         // Harmony Storm going in (9.6): a moment of slow motion
         dt *= STORM.slowMo.scale
@@ -1770,6 +1852,7 @@ export class Game {
       touch: this.coarse(),
       art: ART[this.element].name,
       accent,
+      goal: this.objectiveText(),
     })
   }
 
@@ -1793,8 +1876,10 @@ export class Game {
     }
     // a fortress draws its own Hollow Throne (fortress-visuals.ts), so no core shows there; the core stays the
     // Throne's health and hit circle
-    this.world.placeCores((o) => (fortress ? false : !this.arena || o === id))
-    this.citySpots = this.arena || fortress ? [] : citySpotsNow()
+    // an open battlefield (Mars Hill, Chaos Siege) has camps, not cities: no cores show, no walls to route round
+    const field = !!currentMap().battlefield
+    this.world.placeCores((o) => (fortress || field ? false : !this.arena || o === id))
+    this.citySpots = this.arena || fortress || field ? [] : citySpotsNow()
     this.lightCities = this.citySpots.length ? ORDER.map((id) => ({ el: id, x: LAYOUTS[id].x, z: LAYOUTS[id].z })) : []
     this.gateShut = gateShutNow()
     this.circlesKey = NaN
@@ -1803,6 +1888,19 @@ export class Game {
     this.armyCap = armyCaps(baseMode, this.setup, id)
     this.armyK = armyScale(this.armyCap, baseMode)
     this.mode = { ...baseMode, bots: scaledBots(baseMode, this.armyK) }
+    // Chaos Siege: fewer alive at once on a phone; the bodies and blood pools kept on the field by device
+    if (this.mode.id === 'chaos') {
+      const phone = this.coarse()
+      for (const o of ORDER) this.armyCap[o] = Math.min(this.armyCap[o], chaosCap(phone))
+      const keep = fallenCap(phone)
+      this.corpseCap = keep.bodies
+      this.blood.setCap(keep.blood)
+    }
+    this.corpses.length = 0
+    this.corpseN = 0
+    this.blood.clear()
+    this.chaosFallen = [0, 0]
+    for (const id of ORDER) this.chaosDealt[id] = { hits: 0, damage: 0, blocked: 0, bender: 0 }
     if ((this.mode.id === 'stand' || this.mode.id === 'assault') && this.warmed) void this.warmLegion()
     this.skill = SKILL[normalizeDifficulty(this.setup.difficulty)]
     this.retreatTuning = { ...BRAIN, retreatBelow: this.skill.retreatBelow }
@@ -1945,6 +2043,7 @@ export class Game {
       this.heroUp(player)
       this.seedHeroes(id)
     } else if (this.assault) this.seedAssault()
+    else if (this.mode.id === 'chaos') this.seedChaos()
     else for (const faction of ORDER) this.seedArmy(faction)
     if (this.stand && !this.heroCards) this.heroCards = new HeroCards(this.hud)
     this.heroCards?.show(!!this.stand)
@@ -1996,7 +2095,9 @@ export class Game {
     if (this.phase !== 'menu') return
     this.setupFor = id
     this.menu.classList.add('ebq-open')
-    this.setupPanel?.open(id, this.setup)
+    this.setupPanel?.open(id, this.setup, this.menuMode ?? undefined)
+    // a later Change setup opens on the mode last played
+    this.menuMode = null
     this.audio.ui()
   }
 
@@ -2020,6 +2121,7 @@ export class Game {
 
   private setPaused(on: boolean): void {
     this.paused = on
+    if (on) this.wheel?.close()
     this.pauseEl.hidden = !on
     document.body.classList.toggle('ebf-paused', on)
     el('btn-pause').hidden = on
@@ -2069,6 +2171,8 @@ export class Game {
 
   private showMenu(): void {
     this.setPaused(false)
+    this.wheel?.close()
+    this.menu.dataset.step = 'mode'
     this.countT = -1
     this.showCount('')
     this.setupPanel?.close()
@@ -2144,6 +2248,12 @@ export class Game {
   // Hollow Throne, the war band's squads (warband.ts) and the stand-in garrison per spawn (until 10.7's horde)
   private assault: AssaultState | null = null
   private fort: FortFeature[] = []
+  /** the fortress's walls, towers and buildings as colliders (Tim, 11 Dec: the bases are solid), for the gates open now */
+  private fortCircles: Circle[] = []
+  private fortOpen = ''
+  /** way-finding round them (fort-path.ts), and each bot's last way point */
+  private fortPaths: FortPaths | null = null
+  private fortWay = new WeakMap<Fighter, { x: number; z: number; t: number; gx: number; gz: number }>()
   private throneOwner: ElementId = 'fire'
   private band: { squad: Squad; share: number; faction: ElementId; order: SquadOrder; members: Fighter[]; wait: number; champ: Fighter | null }[] = []
   private bandOf = new WeakMap<Fighter, number>()
@@ -2205,8 +2315,8 @@ export class Game {
     for (const id of ORDER) {
       this.coreState[id] = { hp: this.coreMax, alive: true }
     }
-    // an arena or a fortress has no city gates or gate towers
-    if (this.arena || currentMap().fortress) return
+    // an arena, a fortress or an open battlefield has no city gates or gate towers
+    if (this.arena || currentMap().fortress || currentMap().battlefield) return
     if (this.startersMade) {
       for (const s of this.structures) {
         if (!s.starter) continue
@@ -2296,6 +2406,62 @@ export class Game {
       const rank = Math.floor((i - army.length) / 3)
       march(Math.max(0.04, 0.3 - rank * 0.045), (((i - army.length) % 3) - 1) * 2.2)
     }
+  }
+
+  /**
+   * Chaos Siege: every camp's opening army drawn up in a battle line before it, its bending captains in the front
+   * rank. The camps take turns soldier by soldier, so neither side is always first in the fighter list (the sim
+   * steps fighters in list order; one side first every tick won the melee 3:2).
+   */
+  private seedChaos(): void {
+    const benders = bendersFor(this.coarse())
+    const sides = ORDER.map((faction) => {
+      const lay = LAYOUTS[faction]
+      const partner = ORDER.find((o) => o !== faction && !this.foe(o, faction)) ?? faction
+      const rx = Math.cos(lay.yaw), rz = -Math.sin(lay.yaw)
+      const side: -1 | 1 = (lay.x - LAYOUTS[partner].x) * rx + (lay.z - LAYOUTS[partner].z) * rz >= 0 ? 1 : -1
+      return { faction, lay, side, n: Math.min(this.mode.bots.start, this.armyCap[faction]) }
+    })
+    const most = Math.max(...sides.map((s) => s.n))
+    for (let i = 0; i < most; i++) {
+      for (const { faction, lay, side, n } of sides) {
+        if (i >= n) continue
+        const at = lineSpot(i, lay.spawn.x, lay.spawn.z, lay.yaw, side)
+        // the benders stand spread along the front rank
+        const bender = i < CHAOS.line.perRank && i % Math.ceil(CHAOS.line.perRank / benders) === 3 && this.chaosBenders(faction) < benders
+        this.chaosSoldier(faction, at.x, at.z, lay.yaw, bender)
+      }
+    }
+  }
+
+  /** One Chaos Siege fighter: a bending captain (a full captain with its element's whole kit) or a plain soldier. */
+  private chaosSoldier(faction: ElementId, x: number, z: number, yaw: number, bender: boolean): Fighter {
+    const p = resolveCircle(x, z, 0.5, this.world.colliders)
+    if (bender) {
+      const f = this.spawnFighter(faction, 'march', p.x, p.z, yaw, faction)
+      f.plain = false
+      const k = evenCaptain(ELEMENTS[faction])
+      f.maxHp = f.hp = f.maxHp * k.hp
+      f.damage *= k.damage
+      f.period *= k.period
+      f.speed *= k.speed
+      return f
+    }
+    const f = this.spawnFighter(faction, 'march', p.x, p.z, yaw)
+    f.plain = true
+    // every element's plain soldier is alike in Chaos Siege (chaos.ts evenSoldier)
+    const k = evenSoldier(ELEMENTS[faction])
+    f.maxHp = f.hp = f.maxHp * k.hp
+    f.damage *= k.damage
+    f.period *= k.period
+    f.speed *= k.speed
+    return f
+  }
+
+  private chaosBenders(faction: ElementId): number {
+    let n = 0
+    for (const f of this.fighters) if (f.alive && f.faction === faction && f.plain === false) n++
+    return n
   }
 
   /** Spawns soldiers round a bastion's spawn point until it has `n` (test hook `army`, MASTER_PLAN 8.3). */
@@ -2527,12 +2693,37 @@ export class Game {
     this.updateShots(dt)
     for (let i = this.fighters.length - 1; i >= 0; i--) {
       const f = this.fighters[i]
+      // Chaos Siege: the fallen stay where they fell; once the death fall is over the fighter becomes a body
+      if (this.mode.id === 'chaos' && f.role !== 'player' && !f.alive && f.deadT >= BODY.stay) {
+        this.keepCorpse(f)
+        this.returnCaptain(f)
+        disposeFigure(f.figure)
+        this.fighters.splice(i, 1)
+        continue
+      }
       if (f.role !== 'player' && !f.alive && bodyGone(f.deadT) && !(this.stand && !this.foe(f.faction, this.element))) {
         this.returnCaptain(f)
         disposeFigure(f.figure)
         this.fighters.splice(i, 1)
       }
     }
+  }
+
+  /** Chaos Siege: a fallen fighter lies on the field for good (the oldest bodies go once the cap is reached). */
+  private keepCorpse(f: Fighter): void {
+    if (this.corpseCap <= 0) return
+    const c = {
+      skin: f.skin,
+      x: f.x,
+      y: surfaceAt(f.x, f.z),
+      z: f.z,
+      yaw: f.drawYaw,
+      scale: f.figure.root.scale.x,
+      seed: (f.id * 0.6180339) % 1,
+    }
+    const slot = ringSlot(this.corpseN++, this.corpseCap)
+    if (slot < this.corpses.length) this.corpses[slot] = c
+    else this.corpses.push(c)
   }
 
   private tickSpawns(dt: number): void {
@@ -2550,6 +2741,15 @@ export class Game {
       this.spawnCd[id] = reinforceEvery(this.mode, id, this.element)
       const alive = this.fighters.filter((f) => f.alive && f.faction === id && f.role !== 'player')
       if (alive.length >= this.armyCap[id]) continue
+      if (this.mode.id === 'chaos') {
+        // reinforcements run out of the camp in a loose crowd; a fallen bender is replaced by the next to come
+        const lay = LAYOUTS[id]
+        const a = Math.random() * Math.PI * 2
+        const r = Math.sqrt(Math.random()) * 9
+        this.chaosSoldier(id, lay.spawn.x + Math.cos(a) * r, lay.spawn.z + Math.sin(a) * r, lay.yaw, nextIsBender(this.chaosBenders(id), bendersFor(this.coarse())))
+        this.view.troops[id] -= 1
+        continue
+      }
       const defenders = alive.filter((f) => f.role === 'defend').length
       // Conquest: the gate post is the defence, so one defender is enough (MASTER_PLAN 5.3)
       const role: Role = defenders < (this.posts ? 1 : 2) ? 'defend' : alive.length % 4 === 0 ? 'skirmish' : 'march'
@@ -2638,6 +2838,9 @@ export class Game {
     this.hordeVis?.clear()
     this.hordeKills = 0
     const def = currentMap().fortress
+    this.fortCircles = []
+    this.fortOpen = ''
+    this.fortPaths = null
     if (this.mode.id !== 'assault' || !def) return
     // the horde (10.7): one flat set of slots for the whole match, drawn by the crowd
     const slots = hordeCap(this.coarse())
@@ -2650,6 +2853,7 @@ export class Game {
     void this.hordeVis.prepare()
     this.fort = fortressFeatures(def)
     const st = (this.assault = newAssault(this.fort, fortLines(def)))
+    this.fortGates(st.line, false)
     // nobody runs out of troops: the war band's tickets and the lines decide it
     for (const o of ORDER) this.view.troops[o] = 9999
     this.view.tickets = ORDER.map(() => 9999)
@@ -2673,6 +2877,39 @@ export class Game {
         this.postMarks.push(m)
       }
     }
+  }
+
+  /**
+   * The fortress's colliders for the line being fought for: a gate stands open once the line before its wall
+   * has fallen (the wall's own line is being fought for), and its look shows it broken in.
+   */
+  private fortGates(line: number, call: boolean): void {
+    const open = gatesOpenAt(this.fort, line)
+    const key = [...open].sort().join(',')
+    if (key === this.fortOpen && this.fortPaths) return
+    const fresh = [...open].filter((id) => !this.fortOpen.split(',').includes(id))
+    this.fortOpen = key
+    this.fortCircles = fortressColliders(this.fort, open)
+    const looks = this.world.fortLooks
+    if (looks) for (const id of ['gate', 'inner-gate']) looks.setBreak(id, open.has(id) ? 1 : 0)
+    const all = [...this.world.colliders, ...this.fortCircles]
+    if (this.fortPaths) this.fortPaths.rebuild(all)
+    else this.fortPaths = new FortPaths(currentMap().worldHalf, all)
+    this.circlesKey = NaN
+    if (call && fresh.length) this.announce(fresh.includes('inner-gate') ? 'The inner gate gives way!' : 'The gate gives way! Into the castle!')
+  }
+
+  /** Where a bot walks next toward (gx, gz) on a fortress map: round walls, in through open gates. */
+  private fortStep(f: Fighter, gx: number, gz: number): { x: number; z: number } | null {
+    const P = this.fortPaths
+    if (!P) return null
+    const w = this.fortWay.get(f)
+    // a way point is kept 0.3 s unless the goal moved
+    if (w && this.matchTime - w.t < 0.3 && Math.abs(w.gx - gx) + Math.abs(w.gz - gz) < 3) return Number.isNaN(w.x) ? null : w
+    const nx = P.next(f.x, f.z, gx, gz)
+    const keep = { x: nx ? nx.x : NaN, z: nx ? nx.z : NaN, t: this.matchTime, gx, gz }
+    this.fortWay.set(f, keep)
+    return nx ? keep : null
   }
 
   /** The war band at the camp in its squads (warband.ts) and the garrison at its posts. */
@@ -2915,6 +3152,7 @@ export class Game {
     const hCall = throne.alive && throneOpen(st) ? throneCall(this.aCalls, throne.hp / this.coreMax) : null
     if (hCall) this.announce(hCall)
     // a line fell: its garrison falls back to the posts still held behind it
+    if (st.line !== was) this.fortGates(st.line, true)
     if (st.line !== was) {
       const live = this.garrison.filter((g) => g.line >= st.line)
       for (const g of this.garrison) {
@@ -3432,6 +3670,22 @@ export class Game {
           this.orbitHold = o.hold
         } else this.orbitHold = -1
         this.slopeSpeed(f, it)
+        // the Pound button: in the air, dive now; on the ground, jump and dive at the top of the hop
+        if (this.edge.pound && !stunned && !this.pounding && !f.mv.flying) {
+          if (!f.mv.grounded && f.mv.y >= KIT.pound.minHeight) this.startPound(f)
+          else if (f.mv.grounded) {
+            this.edge.jump = true
+            this.poundQueued = 0.9
+          }
+        }
+        if (this.poundQueued > 0) {
+          this.poundQueued -= dt
+          if (this.pounding || stunned || f.mv.flying) this.poundQueued = 0
+          else if (!f.mv.grounded && f.mv.y >= KIT.pound.minHeight + 0.5 && f.mv.vy <= 1) {
+            this.poundQueued = 0
+            this.startPound(f)
+          }
+        }
         it.jump = this.edge.jump && !stunned
         it.dodge = this.edge.dodge && !stunned
         // Step 44: a dodge from a sprint becomes a slide; the ground's rise along the way slows or speeds it
@@ -3553,7 +3807,9 @@ export class Game {
         stepGuard(f.grd, wantBlock, dt)
         if (f.grd.holding) speed *= GUARD.blockMoveSlow
         // through a city's gate, never into its wall (MASTER_PLAN 8.2)
-        let way = this.arena ? arenaWay(this.arena, f.x, f.z, dest.x, dest.z, f.detourT > 0 || (f.stuckT > 1.5 && dist > 8 && this.foe(f.faction, this.element))) : routeTo(f.x, f.z, dest.x, dest.z, this.citySpots)
+        // the fortress's way round its solid parts first (fort-path.ts), else round the arena's walls or the cities
+        const fortWay = this.fortPaths && dist > 3 ? this.fortStep(f, dest.x, dest.z) : null
+        let way = fortWay ? fortWay : this.arena ? arenaWay(this.arena, f.x, f.z, dest.x, dest.z, f.detourT > 0 || (f.stuckT > 1.5 && dist > 8 && this.foe(f.faction, this.element))) : routeTo(f.x, f.z, dest.x, dest.z, this.citySpots)
         // look plan Step 95: round the caldera lake or along a causeway, never into open water (not in flight)
         const lakeTo = BOWL.lake && !f.mv.flying ? lakeWay(BOWL.lake, BASE_POS, f.x, f.z, way.x, way.z) : null
         if (lakeTo) way = lakeTo
@@ -3885,6 +4141,7 @@ export class Game {
     this.edge.dodge = this.input.dodgeEdge
     this.edge.dodgeSide = this.input.dodgeSide
     this.edge.dash = this.input.dashEdge
+    this.edge.pound = this.input.poundEdge
     this.edge.storm = this.input.stormEdge
     this.edge.lock = this.input.lockEdge
     this.edge.switchDir = this.input.switchDir
@@ -5128,6 +5385,8 @@ export class Game {
   }
 
   private botBend(f: Fighter, dt: number): void {
+    // Chaos Siege's plain soldiers fight with fists and blades only
+    if (f.plain) return
     f.bendThinkT -= dt
     if (f.bendThinkT > 0 || f.bendCd > 0 || !f.mv.grounded) return
     const sk = this.skillOf(f)
@@ -6409,6 +6668,17 @@ export class Game {
     }
     mind.target = null
 
+    // Chaos Siege: no target in sight, so advance across a broad front (each soldier keeps its own lane) toward
+    // the other side's camps, instead of every soldier streaming to one point
+    if (this.mode.id === 'chaos') {
+      const foe = enemyBastion(f.faction, this.matchView())
+      if (foe) {
+        const lay = LAYOUTS[foe]
+        const across = (chaosLane(f.id) - 0.5) * CHAOS.front
+        return { kind: 'point', x: lay.spawn.x * 0.35 + across, z: lay.spawn.z }
+      }
+    }
+
     // 3. Same fallbacks as before
     if (f.stuckT > 0.55) {
       const wall = this.nearestStruct(f, 3.2)
@@ -7089,7 +7359,8 @@ export class Game {
             raw.burn *= combo.burn
             raw.slow *= combo.slow
           }
-          const strike = resist(other.faction, raw)
+          // Chaos Siege: plain soldiers have no element armour (Earth's would decide a melee of hundreds)
+          const strike = other.plain ? raw : resist(other.faction, raw)
           this.blowFinisher = finisher
           this.hurtFighter(other, f, strike)
           this.blowFinisher = false
@@ -7147,6 +7418,10 @@ export class Game {
     // Harmony Storm (9.6): half damage, and he is never pushed, floored or staggered
     const stormArmour = victim === this.stormOwner && this.storm.active
     if (stormArmour) strike = { ...strike, damage: stormDamage(strike.damage), knock: 0 }
+    // Chaos Siege: a plain soldier's blow is a plain blow (no burn, slow, stun or element shove); the elements are
+    // the bending captains' (in a melee of hundreds, Earth's stun on every hit decided the whole battle)
+    const plainHit = !!attacker?.plain
+    if (plainHit) strike = { ...strike, burn: 0, burnDps: 0, slow: 0, knock: CHAOS.soldier.knock }
     const src = from ?? attacker
     const guard = src && !unblockable
       ? resolveGuard(victim.grd, Math.sin(victim.yaw), Math.cos(victim.yaw), src.x - victim.x, src.z - victim.z)
@@ -7174,6 +7449,13 @@ export class Game {
     const damage = (blocked ? strike.damage * GUARD.blockDamage : strike.damage) * classDmg * this.kit.takenK(victim.id)
     const knock = (blocked ? strike.knock * GUARD.blockKnock : strike.knock) * classKnock
     victim.hp -= damage
+    if (this.mode.id === 'chaos' && attacker) {
+      const t = this.chaosDealt[attacker.faction]
+      t.hits++
+      t.damage += damage
+      if (blocked) t.blocked++
+      if (!attacker.plain) t.bender += damage
+    }
     this.lastDamage = damage
     // look plan Step 22: the attacker's element marks the one hit (scorch, damp, dust)
     if (attacker && damage > 0) markHit(victim.marks, attacker.bendEl, damage / Math.max(1, victim.maxHp))
@@ -7243,21 +7525,21 @@ export class Game {
       attacker.stunT = Math.max(attacker.stunT, REACT.recoil.stun)
       attacker.recoilsN++
     }
-    if (!blocked && attacker?.faction === 'fire' && strike.burn > 0) {
+    if (!blocked && !plainHit && attacker?.faction === 'fire' && strike.burn > 0) {
       // fire hit (MASTER_PLAN 6.1): the armour glows hot and they flinch back from the heat
       victim.heatT = 0
       victim.kx += (dx / d) * FIRE.heat.flinch
       victim.kz += (dz / d) * FIRE.heat.flinch
       this.fireHitBurst(victim, dx / d, dz / d)
     }
-    if (!blocked && attacker?.faction === 'water') {
+    if (!blocked && !plainHit && attacker?.faction === 'water') {
       // water hit (MASTER_PLAN 6.2): soaked (dripping, darker cloth) and slowed; frost after the ice spear
       victim.soakT = WATER.soak.time
       victim.slowT = Math.max(victim.slowT, WATER.soak.slow)
       if (this.iceHit) victim.frostT = WATER.frost.time
       this.waterHitBurst(victim, dx / d, dz / d)
     }
-    if (!blocked && attacker?.faction === 'earth') {
+    if (!blocked && !plainHit && attacker?.faction === 'earth') {
       // earth hit (MASTER_PLAN 6.3): a heavy stagger and dust bursting off them; the knockback skid
       // leaves drag marks (tracks.ts)
       victim.stunT = Math.max(victim.stunT, EARTH.hit.stagger)
@@ -7270,7 +7552,7 @@ export class Game {
         this.earth.grit(victim.x, g + 1, victim.z, 5, 2.5, 2)
       }
     }
-    if (!blocked && attacker?.faction === 'air') {
+    if (!blocked && !plainHit && attacker?.faction === 'air') {
       // air hit (MASTER_PLAN 6.4): light, lifting; a strong hit lifts them off their feet, a gust whips
       // their hair and cloth, leaves and dust blow off them
       const lift = hitLift(strike.knock)
@@ -7388,6 +7670,11 @@ export class Game {
     victim.deadT = 0.001
     victim.figure.barGroup.visible = false
     this.posts?.onDeath(this.view.teams[victim.faction])
+    // Chaos Siege: blood pools under the fallen; the tally of each side's dead
+    if (this.mode.id === 'chaos') {
+      this.blood.add(victim.x, victim.z, this.matchTime, Math.random())
+      if (victim.role !== 'player') this.chaosFallen[this.foe(victim.faction, this.element) ? 1 : 0]++
+    }
     // Fortress Siege: every fall of the war band costs a ticket
     if (this.assault && !this.foe(victim.faction, this.element)) {
       assaultDeath(this.assault)
@@ -7405,12 +7692,11 @@ export class Game {
       const h = this.harmonistFighter()
       if (h?.alive && this.foe(victim.faction, h.faction)) this.gainStorm('assist', h)
     }
-    if (
-      victim.role === 'player' ||
-      attacker?.role === 'player' ||
-      victim.faction === this.element ||
-      attacker?.faction === this.element
-    ) {
+    // (Chaos Siege: hundreds fall, so the feed shows only the player's fights and the bending captains')
+    const feed = this.mode.id === 'chaos'
+      ? victim.role === 'player' || attacker?.role === 'player' || victim.plain === false
+      : victim.role === 'player' || attacker?.role === 'player' || victim.faction === this.element || attacker?.faction === this.element
+    if (feed) {
       const who = (f: Fighter) => (f.role === 'player' ? 'You' : `${ELEMENTS[f.faction].name} soldier`)
       this.combat.kill(
         attacker ? { name: who(attacker), faction: attacker.faction } : null,
@@ -7604,6 +7890,8 @@ export class Game {
         linesTotal: this.assault?.lastLine,
         bandLost: this.bandLost,
         why: this.assault?.why,
+        fallenOurs: this.chaosFallen[0],
+        fallenTheirs: this.chaosFallen[1],
         bastion: def.bastion,
         className: CLASSES[normalizeClass(this.setup.fighterClass)].name,
         waves: this.stand?.cleared,
@@ -7677,7 +7965,7 @@ export class Game {
   private circlesKey = NaN
 
   private circlesSignature(): number {
-    let h = this.world.colliders.length * 7 + this.structures.length
+    let h = this.world.colliders.length * 7 + this.structures.length + this.fortCircles.length * 13
     for (const s of this.structures) {
       const shut = s.kind === 'gate' && s.open < 0.6 ? 2 : 0
       h = (h * 31 + (s.alive ? 1 : 0) + shut + s.x * 0.37 + s.z * 0.73 + s.radius * 3.1) % 1e9
@@ -7692,6 +7980,7 @@ export class Game {
     this.circlesKey = key
     this.circles.length = 0
     for (const c of this.world.colliders) this.circles.push(c)
+    for (const c of this.fortCircles) this.circles.push(c)
     for (const s of this.structures) {
       if (!s.alive) continue
       if (s.kind !== 'gate') this.circles.push({ x: s.x, z: s.z, r: s.radius })
@@ -7706,7 +7995,8 @@ export class Game {
   // a fighter's movement only looks at the circles near it. Each circle goes in every cell its box touches;
   // a query reads the 3 x 3 cells round a point, which covers every circle that can reach a fighter there.
   private static readonly GRID_CELL = 12
-  private static readonly GRID_N = 40
+  // 136 x 12 m covers the Long Road's 1.6 km (Tim, 11 Dec: its bases are solid now)
+  private static readonly GRID_N = 136
   private gridCells: number[][] = Array.from({ length: Game.GRID_N * Game.GRID_N }, () => [])
   private gridStamp = new Uint32Array(1024)
   private gridMark = 0
@@ -7994,6 +8284,49 @@ export class Game {
     this.slotB = nextKit('skill', this.slotB, back)
     if (this.shotHold?.button === 'skill') this.shotHold = null
     el('btn-art2').textContent = this.slotButton(this.slotB)
+  }
+
+  /** A move's full name for the wheel and the controls card. */
+  private moveLabel(slot: KitSlot, e: ElementId): string {
+    const t = techFor(e, slot)
+    if (t) return TECH.name[t]
+    if (slot === 'sig') return SIGNATURE.name[e]
+    if (slot === 'art') return ART[this.element].name
+    if (slot === 'tech1' || slot === 'tech2') return ''
+    return KIT_NAME[slot][e]
+  }
+
+  /** Every move for the wheel: the attack button's list (the Harmonist's eight) and the skill button's. */
+  private wheelMoves(): WheelMove[] {
+    const e = this.player()?.bendEl ?? this.element
+    const out: WheelMove[] = []
+    if (this.harmonist) {
+      HARMONY_MOVES.forEach((m, i) => out.push({ button: 'attack', id: `h:${i}`, name: this.moveLabel(m.slot, m.el), on: i === this.harmonyI }))
+    } else {
+      for (const s of KIT_LISTS.attack) out.push({ button: 'attack', id: s, name: this.moveLabel(s, e), on: s === this.slot })
+    }
+    for (const s of KIT_LISTS.skill) out.push({ button: 'skill', id: s, name: this.moveLabel(s, e), on: s === this.slotB })
+    return out.filter((m) => m.name)
+  }
+
+  private wheelPick(m: WheelMove): void {
+    const p = this.player()
+    if (m.button === 'skill') {
+      this.slotB = m.id as KitSlot
+      if (this.shotHold?.button === 'skill') this.shotHold = null
+      el('btn-art2').textContent = this.slotButton(this.slotB)
+    } else if (m.id.startsWith('h:')) {
+      if (p) this.useHarmony(p, Number(m.id.slice(2)))
+      el('btn-art').textContent = this.slotButton(this.slot)
+    } else {
+      this.slot = m.id as KitSlot
+      this.flameOn = false
+      this.shotHold = null
+      el('btn-art').textContent = this.slotButton(this.slot)
+    }
+    this.hint(`${m.name} is on your ${m.button === 'attack' ? 'attack' : 'skill'} button.`)
+    this.hintT = 2
+    this.audio.ui()
   }
 
   private slotButton(slot: KitSlot): string {
@@ -9702,6 +10035,12 @@ export class Game {
 
     // the horde (10.7): crowd soldiers with their swords, bows, hats and arrows
     if (this.horde && this.hordeVis) this.hordeVis.draw(this.horde, surfaceAt)
+    // Chaos Siege: the fallen, lying where they fell (the last frame of the death clip)
+    for (const c of this.corpses) {
+      const dur = this.crowd.clipLengths(c.skin)
+      if (dur) this.crowd.add(c.skin, c.x, c.y, c.z, c.yaw, c.scale, 'death', dur.death, 0, 0, 0, 0, c.seed, 0)
+    }
+    this.blood.update(this.matchTime)
     this.crowd.end()
     this.updateReviveRings(time)
     this.updateChargeOrb(player)
@@ -10218,7 +10557,8 @@ export class Game {
         release() {
           self.input.script = null
         },
-        act(name: 'art' | 'jump' | 'dodge' | 'dash' | 'swap' | 'skill' | 'swapSkill') {
+        act(name: 'art' | 'jump' | 'dodge' | 'dash' | 'swap' | 'skill' | 'swapSkill' | 'pound') {
+          if (name === 'pound') self.input.poundEdge = true
           if (name === 'skill') self.input.skillEdge = true
           if (name === 'swapSkill') self.input.skillSwapEdge = true
           if (name === 'jump') self.input.jumpEdge = true
@@ -10385,6 +10725,41 @@ export class Game {
           return currentMap().id
         },
         /** Fortress Siege (10.6): the line, tickets, time, each zone, the war band per squad, the garrison, the Throne. */
+        /** the Long Road's forest, and the fortress's solid parts: circles, gates open, way fields built (Tim, 11 Dec) */
+        forestInfo() {
+          return self.world.forestInfo()
+        },
+        /** Chaos Siege: each side's soldiers and benders alive, troops left, the fallen kept, blood pools, the dead. */
+        chaosInfo() {
+          if (self.mode.id !== 'chaos') return null
+          const side = (ours: boolean) => {
+            let alive = 0, benders = 0, troops = 0
+            for (const id of ORDER) {
+              if (self.foe(id, self.element) === ours) continue
+              troops += self.view.troops[id]
+            }
+            for (const f of self.fighters) {
+              if (!f.alive || f.role === 'player' || self.foe(f.faction, self.element) === ours) continue
+              alive++
+              if (f.plain === false) benders++
+            }
+            return { alive, benders, troops }
+          }
+          // where the bodies lie thickest (for pictures): the mean of the latest 60
+          const last = self.corpses.slice(-60)
+          const thick = { x: last.reduce((n, c) => n + c.x, 0) / Math.max(1, last.length), z: last.reduce((n, c) => n + c.z, 0) / Math.max(1, last.length) }
+          // per element: what it dealt, and its living plain soldiers' average numbers
+          const per = Object.fromEntries(ORDER.map((id) => {
+            const list = self.fighters.filter((f) => f.alive && f.plain && f.faction === id)
+            const avg = (k: (f: Fighter) => number) => Math.round((list.reduce((n, f) => n + k(f), 0) / Math.max(1, list.length)) * 100) / 100
+            const d = self.chaosDealt[id]
+            return [id, { hits: d.hits, damage: Math.round(d.damage), blocked: d.blocked, bender: Math.round(d.bender), alive: list.length, maxHp: avg((f) => f.maxHp), dmg: avg((f) => f.damage), period: avg((f) => f.period), speed: avg((f) => f.speed) }]
+          }))
+          return { per, thick, ours: side(true), theirs: side(false), corpses: self.corpses.length, corpseCap: self.corpseCap, blood: self.blood.count, fallen: { ours: self.chaosFallen[0], theirs: self.chaosFallen[1] }, objective: self.objectiveText(), phase: self.phase, end: self.endKind }
+        },
+        fortInfo() {
+          return { circles: self.fortCircles.length, open: self.fortOpen, fields: self.fortPaths?.made ?? 0, wheelOpen: !!self.wheel?.isOpen, pounding: self.pounding }
+        },
         assaultInfo() {
           const st = self.assault
           if (!st) return null

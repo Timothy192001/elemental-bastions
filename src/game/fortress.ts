@@ -492,11 +492,34 @@ export function fortressColliders(fs: readonly FortFeature[], open: ReadonlySet<
       case 'throne':
         out.push({ x: ft.x, z: ft.z, r: ft.r })
         break
+      case 'bridge': {
+        // rails down both sides (Tim, 11 Dec: you walk over a bridge, along it, not off its side)
+        const c = Math.cos(ft.yaw)
+        const sn = Math.sin(ft.yaw)
+        for (const side of [-1, 1]) {
+          const ox = c * side * (ft.w / 2 + 0.2)
+          const oz = -sn * side * (ft.w / 2 + 0.2)
+          const ux = sn * (ft.len / 2 - 1)
+          const uz = c * (ft.len / 2 - 1)
+          along(out, ft.x + ox - ux, ft.z + oz - uz, ft.x + ox + ux, ft.z + oz + uz, 0.3)
+        }
+        break
+      }
       default:
         break
     }
   }
   return out
+}
+
+/**
+ * The gates that stand open while the war band fights for `line` (Tim, 11 Dec: the bases are solid now, so a
+ * gate gives way as its wall's line comes up: the line before it is taken). Ids for `fortressColliders`.
+ */
+export function gatesOpenAt(fs: readonly FortFeature[], line: FortLine): Set<string> {
+  const open = new Set<string>()
+  for (const f of fs) if (f.k === 'wall') for (const s of f.sections) if (s.kind === 'gate' && line >= f.line) open.add(s.id)
+  return open
 }
 
 /** A line: its name, the objective, the zone ids to take (or the Throne), Legion soldiers per garrison post, which part of the map. */

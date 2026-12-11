@@ -140,6 +140,11 @@ export interface MapDef {
    * north (the keep); the shape is `FORT` in fortress.ts, only the seed is here. The `bases` are hidden core spots.
    */
   fortress?: { seed: number; road?: boolean }
+  /**
+   * An open battlefield (Chaos Siege on Mars Hill): no cities, no walls. Each side's two camps stand at one end, and
+   * a broad hill rises in the middle where the armies meet. The `bases` are the camps (hidden cores).
+   */
+  battlefield?: { hill: { x: number; z: number; r: number; h: number } }
 }
 
 /** Distance from the centre to each city in the first map (it doubled in December 2026; it was 52). */
@@ -432,8 +437,57 @@ export const KAGAMI_CALDERA: MapDef = {
   modes: ['siege', 'conquest'],
 }
 
+/**
+ * Chaos at Mars Hill (Tim, 11 Dec): an open battlefield of dry grass, a broad hill in the middle. Two armies of
+ * hundreds march from their camps at each end and meet on the hill. Chaos Siege only.
+ */
+export const MARS_HILL: MapDef = {
+  id: 'mars-hill',
+  look: KEEP_LOOK,
+  name: 'Chaos at Mars Hill',
+  short: 'An open hill · Chaos Siege',
+  blurb: 'An open battlefield. Two armies of hundreds meet on the hill in the middle, and the fallen stay where they fall. Chaos Siege.',
+  worldHalf: 300,
+  fieldLimit: 262,
+  // the camps: your side (earth and fire) at the south end, the other (air and water) at the north
+  bases: {
+    earth: { x: -42, z: -180 },
+    fire: { x: 42, z: -180 },
+    air: { x: -42, z: 180 },
+    water: { x: 42, z: 180 },
+  },
+  terrain: {
+    // long open swells; the hill is a ground shape (terrain.ts)
+    hills: [
+      { amp: 3.2, wave: 150 },
+      { amp: 0.9, wave: 48 },
+      { amp: 0.2, wave: 12 },
+    ],
+    seed: { x: 91.4, z: 12.7 },
+    plateauHeight: 0,
+    plateauRadius: 0,
+    plateauRamp: 1,
+    rimHeight: 16,
+    rimInset: 4,
+    rimWidth: 30,
+  },
+  // two low rocky spurs on the flanks, so the armies funnel to the hill
+  ridges: [
+    { ax: -150, az: -40, bx: -130, bz: 40, height: 6, width: 8 },
+    { ax: 150, az: 40, bx: 130, bz: -40, height: 6, width: 8 },
+  ],
+  hazards: [],
+  lagoon: null,
+  centrePost: 'Mars Hill',
+  sides: true,
+  plants: { trees: 0.12 },
+  ground: { dry: 0.75 },
+  battlefield: { hill: { x: 0, z: 0, r: 95, h: 11 } },
+  modes: ['chaos'],
+}
+
 /** Every map, in the order the match setup lists them. */
-export const MAP_DEFS: MapDef[] = [BASTIONS, RUINED_PLAIN, HOLLOW_CITADEL, KAGAMI_CALDERA]
+export const MAP_DEFS: MapDef[] = [BASTIONS, RUINED_PLAIN, HOLLOW_CITADEL, KAGAMI_CALDERA, MARS_HILL]
 
 /** A saved map id that still exists, or the first map's id. */
 export function normalizeMap(id: unknown): string {
