@@ -153,7 +153,7 @@ const CAMP = 122
 export const RUINED_PLAIN: MapDef = {
   id: 'ruined-plain',
   name: 'The Ruined Plain',
-  blurb: 'A fallen Earth Kingdom fortress: four broken walls round an open ground, under a great earth city on the horizon. Last Stand.',
+  blurb: 'A fallen Stoneward fortress: four broken walls round an open ground, under a great earth city on the horizon. Last Stand.',
   worldHalf: 152,
   fieldLimit: 130,
   // the cities' cores wait outside the four entrances (hidden); the player's moves to the centre

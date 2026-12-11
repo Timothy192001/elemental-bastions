@@ -1,0 +1,119 @@
+# Elemental Bastions look and movement progress
+Plan: ELEMENTAL_BASTIONS_MASTER_PLAN.md   Branch: look-and-move
+
+| Step | Title | Status | Commit | Note |
+|---|---|---|---|---|
+| 1 | Groundwork, branch and baseline | DONE | (this commit) | tsc / 72 tests / build green on main 22d11f7; all 3 maps start, no console errors; busy-fight baseline comes in Step 4 |
+| 2 | Look spots | TODO | | |
+| 3 | Baseline pictures | TODO | | |
+| 4 | The busy-fight benchmark | TODO | | |
+| 5 | Look bible | TODO | | |
+| 6 | Quality tier audit | TODO | | |
+| 7 | Sun, sky and shadow tuning | TODO | | |
+| 8 | Sky light and ground bounce | TODO | | |
+| 9 | Reflections for armour and water | TODO | | |
+| 10 | Tone mapping and exposure | TODO | | |
+| 11 | Colour grade per time of day and per map | TODO | | |
+| 12 | Height fog and distance haze | TODO | | |
+| 13 | Light shafts and sun glow | TODO | | |
+| 14 | Bloom and glow discipline | TODO | | |
+| 15 | Anti-aliasing and sharpness on phones | TODO | | |
+| 16 | Ambient occlusion for every tier | TODO | | |
+| 17 | Weather light | TODO | | |
+| 18 | Light phase check | TODO | | |
+| 19 | Skin | TODO | | |
+| 20 | Lacquer armour | TODO | | |
+| 21 | Cloth, leather and cord | TODO | | |
+| 22 | Dirt, wear and element marks | TODO | | |
+| 23 | Hair and cloth motion | TODO | | |
+| 24 | Character rim light and readability | TODO | | |
+| 25 | Faces in action | TODO | | |
+| 26 | Hit, stagger and down visuals | TODO | | |
+| 27 | LOD fade without pop | TODO | | |
+| 28 | Crowd soldiers look like the captains | TODO | | |
+| 29 | Crowd motion clips | TODO | | |
+| 30 | Banners, back flags and props on the crowd | TODO | | |
+| 31 | Character phase check | TODO | | |
+| 32 | Movement audit and feel numbers | TODO | | |
+| 33 | Stick and touch response | TODO | | |
+| 34 | Acceleration, braking and turning | TODO | | |
+| 35 | Stride warping, slopes and stairs | TODO | | |
+| 36 | Sprint feel | TODO | | |
+| 37 | Fight stance rules (lock-on) | TODO | | |
+| 38 | Fight stance movement | TODO | | |
+| 39 | Fight stance camera | TODO | | |
+| 40 | Lock-on controls | TODO | | |
+| 41 | Step-in to the target | TODO | | |
+| 42 | Vault low obstacles | TODO | | |
+| 43 | Mantle up ledges | TODO | | |
+| 44 | Slide | TODO | | |
+| 45 | Wall impacts | TODO | | |
+| 46 | Jump arc and air control | TODO | | |
+| 47 | Glide and flight polish | TODO | | |
+| 48 | Landings | TODO | | |
+| 49 | Dodge and roll in fight stance | TODO | | |
+| 50 | Phone camera help | TODO | | |
+| 51 | Camera collision and see-through | TODO | | |
+| 52 | Cinematic moments and shake | TODO | | |
+| 53 | Bot captains move like the player | TODO | | |
+| 54 | Crowd flow and formations | TODO | | |
+| 55 | Movement phase check | TODO | | |
+| 56 | Effects audit | TODO | | |
+| 57 | Soft particles and depth fade | TODO | | |
+| 58 | Flipbook smoke and fire | TODO | | |
+| 59 | Water and ice in the new light | TODO | | |
+| 60 | Earth chunks and dust | TODO | | |
+| 61 | Air you can see | TODO | | |
+| 62 | Light from effects | TODO | | |
+| 63 | Impact marks and decals | TODO | | |
+| 64 | Effects phase check | TODO | | |
+| 65 | Ground material | TODO | | |
+| 66 | Grass fields | TODO | | |
+| 67 | Trees, part 1: new trees | TODO | | |
+| 68 | Trees, part 2: far trees and impostors | TODO | | |
+| 69 | Bushes, rocks and ground clutter | TODO | | |
+| 70 | Roads and paths | TODO | | |
+| 71 | City walls and gates | TODO | | |
+| 72 | Roofs and buildings | TODO | | |
+| 73 | Lived-in dressing | TODO | | |
+| 74 | The four city identities | TODO | | |
+| 75 | Skyline landmarks | TODO | | |
+| 76 | Hazards: lava, ice and water | TODO | | |
+| 77 | Life in the world | TODO | | |
+| 78 | Four Bastions final look check | TODO | | |
+| 79 | The Ruined Plain look pass | TODO | | |
+| 80 | The Hollow Citadel look pass | TODO | | |
+| 81 | Every map: phone Low pass | TODO | | |
+| 82 | Map graphics phase check | TODO | | |
+| 83 | Map look data | TODO | | |
+| 84 | Map previews and test switch | TODO | | |
+| 85 | Caldera design doc and plan picture | TODO | | |
+| 86 | Bowl terrain and lake data | TODO | | |
+| 87 | The lake water | TODO | | |
+| 88 | The Mirror Shrine and the causeways | TODO | | |
+| 89 | Cities on the terraces | TODO | | |
+| 90 | East side: Ashmark's steaming slopes | TODO | | |
+| 91 | South side: Stoneward's Thousand Steps | TODO | | |
+| 92 | North side: Galehorn's high rim | TODO | | |
+| 93 | West side: Tidecrest and the Spillway Falls | TODO | | |
+| 94 | Caldera plants, colour fields and sky | TODO | | |
+| 95 | Caldera routes, bots and minimap | TODO | | |
+| 96 | Caldera finish | TODO | | |
+| 97 | Map switching polish | TODO | | |
+| 98 | Performance pass | TODO | | |
+| 99 | Tests, docs and How to play | TODO | | |
+| 100 | Release candidate | TODO | | |
+Done: 1/100
+
+## Other chats (from HANDOFF.md, 11 Dec 2026)
+- Fortress Siege chat A (rules) and chat B (looks) worked on branches `claude/siege-*` / `claude/siegeb-*`. Their files: `fortress*.ts`, `outworks-visuals.ts`, `outposts*.ts`, `assault*.ts`, `horde*.ts`, `siege-*.ts`, `smoke-visuals.ts`, `warband.ts`, `army-builder.ts`, `move-anim.ts`. Their latest work is merged on `main`; stay out of these files unless a step needs a shared change, and say so in the commit.
+
+## Franchise terms still in the code (for Step 99.4)
+- Comments only: `ruins.ts`, `ruin-visuals.ts`, `arena.ts` ("Earth Kingdom"), `cities.ts` ("Ba Sing Se", "Earth Kingdom", "air nomads"), `base-plan.ts` ("Ba Sing Se"), `hand-pose.ts` ("Avatar-style"), `map-defs.ts` doc comment ("Earth Kingdom").
+- Fixed in Step 1: the Ruined Plain's blurb in the match setup.
+
+## Pre-existing failures
+- None: tsc, all tests and the build passed on main (22d11f7) before any change.
+
+## Decisions Tim can change
+- (none yet)
