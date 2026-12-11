@@ -22,7 +22,7 @@ import { WATER, bladeFx as waterBladeFx, bladeShowing as waterShowing, dripRate,
 import { WaterVisuals } from './water-visuals.ts'
 import { EARTH, alongPath, bladeFx as earthBladeFx, shakeAt, wallRise } from './earth-fx.ts'
 import { EarthVisuals, rockGeometry, rockMaterial, stoneWall } from './earth-visuals.ts'
-import { fireballClock, fireballMaterial } from './technique-visuals.ts'
+import { fireballMaterial } from './technique-visuals.ts'
 import { AIR, bladeFx as airBladeFx, hitLift, pressesAlong, streakStrength } from './air-fx.ts'
 import { AirVisuals, airShotLook } from './air-visuals.ts'
 import { HurtOverlay } from './hurt-overlay.ts'
@@ -3906,7 +3906,6 @@ export class Game {
   // A fireball, fan bolt or meteor in flight: flame, a smoke trail, falling embers, heat shimmer, light.
   private fireTrail(b: BendShot, dt: number): void {
     const s = b.shot
-    fireballClock(this.matchTime)
     // too far to see the trail: skip its particles and light (MASTER_PLAN budgets)
     if (this.fireFar(s.x, s.z)) return
     const r = b.move.radius
