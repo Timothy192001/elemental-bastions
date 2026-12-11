@@ -114,6 +114,7 @@ import { GroundMarks } from './ground-marks.ts'
 import { BlobShadows } from './blob-shadows.ts'
 import { SUN_SHADOW, shadowCentre, snapToTexel } from './sun-shadow.ts'
 import { localTint, type CitySpot as LightCity } from './local-light.ts'
+import { TONE, easeExposure, eyeTarget, insideCity, isToneCurve, type ToneCurve } from './exposure.ts'
 import { ART_SFX, ELEMENT_SFX, FLIGHT_SFX, landCues, shotSize } from './element-sfx.ts'
 import { footSound, paceFor, surfaceAt as footSurface, type Pace } from './footsteps.ts'
 import { TRACKS, makeTrackState, stepTracks, type Mark, type TrackState } from './tracks.ts'
@@ -738,6 +739,10 @@ export class Game {
   private readonly hemiSkyBase = new THREE.Color()
   private readonly hemiGroundBase = new THREE.Color()
   private readonly tintOut = { sky: [1, 1, 1] as [number, number, number], ground: [1, 1, 1] as [number, number, number] }
+  // look plan Step 10: the tone curve, the time of day's exposure, and the eye's eased exposure now
+  private toneCurve: ToneCurve = TONE.pick
+  private baseExposure = 1.08
+  private eyeExposure = 0
   /** worlds built after the first (map switches), for the test hook */
   private mapsBuilt = 0
   private gateShut = gateShutNow()
@@ -962,7 +967,7 @@ export class Game {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, coarse ? 1.25 : 1.6))
     this.renderer.setSize(window.innerWidth, window.innerHeight, false)
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping
+    this.setToneCurve(getSettings().toneCurve)
     this.renderer.toneMappingExposure = 1.08
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
@@ -1400,6 +1405,7 @@ export class Game {
     }
 
     this.tintLight()
+    this.adaptEye(raw)
     this.world.update(time, this.camera.position)
     this.wfx.update(time, this.camera.position)
     // marks age with the match clock (stops in hit-stop and menus)
@@ -1463,8 +1469,28 @@ export class Game {
     fog.near = look.fogNear
     fog.far = look.fogFar
     ;(this.scene.background as THREE.Color).setHex(look.fogColor)
-    this.renderer.toneMappingExposure = look.exposure
+    this.baseExposure = look.exposure
+    this.eyeExposure = 0
+    this.adaptEye(0)
     this.buildSkyEnvironment(look.envIntensity)
+  }
+
+  /** Look plan Step 10.1: the tone curve (only the composer's output pass reads it, so no material rebuilds). */
+  private setToneCurve(curve: ToneCurve): void {
+    this.toneCurve = isToneCurve(curve) ? curve : TONE.pick
+    this.renderer.toneMapping =
+      this.toneCurve === 'agx' ? THREE.AgXToneMapping : this.toneCurve === 'neutral' ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping
+    this.eyeExposure = 0
+    this.adaptEye(0)
+  }
+
+  /** Look plan Step 10.2: the exposure eases up inside a city's walls and back down outside (exposure.ts). */
+  private adaptEye(dt: number): void {
+    const p = this.camera?.position
+    const enclosed = p && this.phase !== 'menu' ? insideCity(p.x, p.z, this.lightCities) : 0
+    const target = eyeTarget(this.baseExposure, this.toneCurve, enclosed)
+    this.eyeExposure = this.eyeExposure > 0 ? easeExposure(this.eyeExposure, target, dt) : target
+    this.renderer.toneMappingExposure = this.eyeExposure
   }
 
   /** Look plan Step 9.2: the fill light takes the colour of the city the camera is in (local-light.ts). */
@@ -9421,6 +9447,12 @@ export class Game {
         weather(w: Weather) {
           if (w === 'clear' || w === 'rain') self.setWeather(w)
           return self.weather
+        },
+        // Test hook (look plan Step 10): switch the tone curve for this page ('aces' | 'agx' | 'neutral');
+        // returns the curve and the exposure the eye has now.
+        toneCurve(id?: ToneCurve) {
+          if (id && isToneCurve(id)) self.setToneCurve(id)
+          return { curve: self.toneCurve, exposure: self.eyeExposure, base: self.baseExposure }
         },
         // Test hook: switch the time of day ('gold' | 'dawn' | 'dusk') for screenshots.
         timeOfDay(id: TimeOfDay) {

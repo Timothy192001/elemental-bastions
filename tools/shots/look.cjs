@@ -66,6 +66,7 @@ async function shootView(browser, view) {
   const frames = async (n) => { for (let i = 0; i < n; i++) await p.clock.runFor(1000 / 30) }
   if (process.env.TOD) await B((t) => window.__bastions.timeOfDay(t), process.env.TOD)
   if (process.env.WEATHER) await B((w) => window.__bastions.weather(w), process.env.WEATHER)
+  if (process.env.TONE) await B((t) => window.__bastions.toneCurve(t), process.env.TONE)
   await p.addStyleTag({ content: '#hud, #touch, button, .ebm-radar, #ebx-brief, #ebr-cards, #ebw-bar, #ebz-row, #fps, .eb-fps { visibility: hidden !important }' })
   // the bots stand still for the pictures (they would walk out of the spots between frames)
   await B(() => window.__bastions.stillFoes && window.__bastions.stillFoes(3600))

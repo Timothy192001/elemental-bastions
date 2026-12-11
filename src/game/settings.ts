@@ -1,5 +1,6 @@
 import { DEFAULT_TIME, isTimeOfDay, type TimeOfDay } from './sky.ts'
 import { normalizeTeamColors, type TeamColors } from './palette.ts'
+import { TONE, isToneCurve, type ToneCurve } from './exposure.ts'
 
 export type Quality = 'auto' | 'low' | 'medium' | 'high'
 
@@ -32,6 +33,8 @@ export interface Settings {
   fieldOfView: number
   hudScale: number
   teamColors: TeamColors
+  // Hidden (no control in the panel; look plan Step 10.1): the tone curve, 'aces' / 'agx' / 'neutral'.
+  toneCurve: ToneCurve
 }
 
 export type SettingsTab = 'sound' | 'controls' | 'display' | 'access'
@@ -63,6 +66,7 @@ const DEFAULTS: Settings = {
   fieldOfView: 0,
   hudScale: 1,
   teamColors: 'element',
+  toneCurve: TONE.pick,
 }
 
 function deviceReducesMotion(): boolean {
@@ -130,6 +134,7 @@ function readSettings(): Settings {
       fieldOfView: boundedNumber(values.fieldOfView, -8, 17, DEFAULTS.fieldOfView),
       hudScale: boundedNumber(values.hudScale, 0.85, 1.25, DEFAULTS.hudScale),
       teamColors: normalizeTeamColors(values.teamColors),
+      toneCurve: isToneCurve(values.toneCurve) ? values.toneCurve : DEFAULTS.toneCurve,
     }
   } catch {
     return copySettings(DEFAULTS)
