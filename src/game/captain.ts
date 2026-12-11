@@ -3185,6 +3185,9 @@ export const RIM = {
   teamPow: 2.2,
   player: [1.0, 0.7, 0.42] as [number, number, number],
   playerK: 0.3,
+  /** look plan Step 26.1: the white rim flash on a clean hit: seconds, strength at full weight */
+  flashTime: 0.14,
+  flash: 1.1,
 }
 
 const RIM_FRAG = `

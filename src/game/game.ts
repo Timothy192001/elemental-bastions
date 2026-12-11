@@ -5397,6 +5397,9 @@ export class Game {
         this.rimCol.setHex(this.teamColor(this.view.teams[f.faction]))
         rimU.value.set(this.rimCol.r, this.rimCol.g, this.rimCol.b, RIM.team)
       } else rimU.value.w = 0
+      // look plan Step 26.1: a clean, weighty hit flashes a short white rim (never the whole body)
+      const flash = f.hitT < RIM.flashTime ? (1 - f.hitT / RIM.flashTime) * Math.min(1, f.lastWeight * 2) * RIM.flash : 0
+      if (flash > rimU.value.w) rimU.value.set(1, 1, 1, flash)
     }
     // Mesh detail by distance: coarser versions once their error is under ~1.5 px. (The Harmonist never takes
     // the merged crowd level: it is painted from the element textures and would lose the black outfit.)
