@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { ARMY, armySpot, bakeFrames, cellKey, cellsAround, crowdPose, frameAt, pickFull, strideStep, thinkInterval, type CrowdLook } from './army.ts'
+import { ARMY, CROWD_GAIT, armySpot, bakeFrames, cellKey, cellsAround, crowdPose, frameAt, gaitClip, gaitCycles, pickFull, strideStep, thinkInterval, type CrowdLook } from './army.ts'
 
 // baked frames: a loop does not repeat its first frame; a one-shot keeps its last
 assert.equal(bakeFrames(1, true, 20), 20)
@@ -36,18 +36,22 @@ assert.equal(bakeFrames(0.001, false, 20), 2)
 }
 
 // which clip a crowd soldier shows
-const dur = { idle: 2, run: 0.8, punch: 0.6, hit: 0.43, death: 1.6 }
+const dur = { idle: 2, run: 0.8, punch: 0.6, hit: 0.43, death: 1.6, walk: 1.1, sprint: 0.6, stumble: 0.5 }
 const base = (): CrowdLook => ({
   alive: true, deadT: 0, downT: -1, fall: 0.45, lie: 0.35, rise: 0.7,
   sinceStagger: Infinity, staggerLen: 0, hitT: Infinity, swing: -1, speed: 0, stride: 0.3, idle: 7,
 })
 assert.deepEqual(crowdPose(base(), dur), { clip: 'idle', t: 7 })
-assert.deepEqual(crowdPose({ ...base(), speed: 4 }, dur), { clip: 'run', t: 0.3 })
+assert.equal(crowdPose({ ...base(), speed: 4 }, dur).clip, 'run')
+assert.ok(Math.abs(crowdPose({ ...base(), speed: 4 }, dur).t - 0.3 * dur.run) < 1e-9, 'stride is in cycles of the clip')
+assert.ok(Math.abs(crowdPose({ ...base(), speed: 4, stride: 3.3 }, dur).t - 0.3 * dur.run) < 1e-9, 'wraps')
+assert.equal(crowdPose({ ...base(), speed: 1.2 }, dur).clip, 'walk')
+assert.equal(crowdPose({ ...base(), speed: 7 }, dur).clip, 'sprint')
 assert.equal(crowdPose({ ...base(), speed: 4, swing: 0.5 }, dur).clip, 'punch')
 assert.equal(crowdPose({ ...base(), swing: 0.5 }, dur).t, 0.3)
 assert.equal(crowdPose({ ...base(), hitT: 0.1, speed: 4 }, dur).clip, 'hit')
 // a stagger beats a swing (the stagger cancels it)
-assert.equal(crowdPose({ ...base(), swing: 0.2, sinceStagger: 0.3, staggerLen: 0.9 }, dur).clip, 'hit')
+assert.equal(crowdPose({ ...base(), swing: 0.2, sinceStagger: 0.3, staggerLen: 0.9 }, dur).clip, 'stumble')
 assert.equal(crowdPose({ ...base(), alive: false, deadT: 0.5 }, dur).clip, 'death')
 // a knockdown: falls, lies (held at the end), rises (death played backwards), then back up
 assert.equal(crowdPose({ ...base(), downT: 0.2 }, dur).clip, 'death')
@@ -56,6 +60,20 @@ const rising = crowdPose({ ...base(), downT: 0.8 + 0.35 }, dur)
 assert.equal(rising.clip, 'death')
 assert.ok(Math.abs(rising.t - 0.8) < 1e-9)
 assert.equal(crowdPose({ ...base(), downT: 2 }, dur).clip, 'idle')
+
+// Step 29.2: the clip by speed, and feet that match the ground: a clip's cycles per second times the
+// ground its feet cover in one cycle at rate 1 is the soldier's speed (inside the rate limits)
+assert.equal(gaitClip(1), 'walk')
+assert.equal(gaitClip(4), 'run')
+assert.equal(gaitClip(7.5), 'sprint')
+for (const speed of [1.4, 3, 5.5, 7]) {
+  const c = gaitClip(speed)
+  const cps = gaitCycles(speed, 1, dur)
+  const ground = cps * dur[c] * CROWD_GAIT.ground[c]
+  const rate = speed / CROWD_GAIT.ground[c]
+  if (rate >= CROWD_GAIT.rate[0] && rate <= CROWD_GAIT.rate[1]) assert.ok(Math.abs(ground - speed) < 1e-9, `${speed} m/s: feet ${ground}`)
+}
+assert.ok(gaitCycles(100, 1, dur) <= CROWD_GAIT.rate[1] / dur.sprint + 1e-9, 'rate capped')
 
 // stride: faster runs play the jog faster, within the clip's limits
 assert.ok(strideStep(5.5, 1) === 1)

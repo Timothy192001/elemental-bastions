@@ -135,7 +135,7 @@ import {
   rankSpots, spawnHorde, splitHorde, stepHorde, arrowsFlying, type Horde, type HordeFoe,
 } from './horde.ts'
 import { HordeVisuals } from './horde-visuals.ts'
-import { ARMY as CROWD_ARMY, armySpot, cellKey, cellsAround, crowdPose, pickFull, strideStep, thinkInterval, type CrowdLook } from './army.ts'
+import { ARMY as CROWD_ARMY, armySpot, cellKey, cellsAround, crowdPose, pickFull, gaitCycles, thinkInterval, type CrowdLook } from './army.ts'
 import { CAMERA, cameraFloor, makeCamFeel, stepCamFeel } from './camera.ts'
 import { DEFAULT_TIME, SKIES, bounceColor, sunDirection, type TimeOfDay } from './sky.ts'
 import './atmosphere.ts'
@@ -281,6 +281,8 @@ interface Fighter {
    *  whether it is fading back out to be returned to the pool */
   capFade: number
   capLeaving: boolean
+  /** look plan Step 29: a crowd soldier's stride phase in cycles of its moving clip (random start, so lines do not step together) */
+  gait: number
   // seconds left of an air hit's gust whipping hair and cloth, and its push (m/s, world) (MASTER_PLAN 6.4)
   gustT: number
   gustX: number
@@ -2230,6 +2232,7 @@ export class Game {
       bannerUntil: 0,
       capFade: 1,
       capLeaving: false,
+      gait: Math.random(),
       gustT: 0,
       gustX: 0,
       gustZ: 0,
@@ -5363,7 +5366,7 @@ export class Game {
     if (!dur) return
     const s = this.crowdLook
     const speed = Math.hypot(f.mv.vx, f.mv.vz)
-    if (dt > 0 && speed > 0.6) f.bob += strideStep(speed, dt)
+    if (dt > 0 && speed > 0.6) f.gait += gaitCycles(speed, dt, dur)
     s.alive = f.alive
     s.deadT = f.deadT
     s.downT = f.downT
@@ -5372,7 +5375,7 @@ export class Game {
     s.hitT = f.hitT
     s.swing = f.swing >= 0 ? Math.min(1, f.swing / SWING) : -1
     s.speed = speed
-    s.stride = f.bob
+    s.stride = f.gait
     s.idle = time + f.id * 0.37
     const pose = crowdPose(s, dur)
     // the same armour glows as a full captain's (heat, burning, frost, a hit's pale flash)

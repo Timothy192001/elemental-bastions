@@ -46,8 +46,36 @@ export function armySpot(k: number, x: number, z: number): { x: number; z: numbe
 // ---- baked clips ----
 
 /** The clips the crowd bakes. Times are seconds in the source clip. */
-export type CrowdClip = 'idle' | 'run' | 'punch' | 'hit' | 'death'
-export const CROWD_CLIPS: readonly CrowdClip[] = ['idle', 'run', 'punch', 'hit', 'death']
+export type CrowdClip = 'idle' | 'run' | 'punch' | 'hit' | 'death' | 'walk' | 'sprint' | 'stumble'
+/** Baked in this order (look plan Step 29 added walk, sprint and the stumble (Hit_Chest) after the first five). */
+export const CROWD_CLIPS: readonly CrowdClip[] = ['idle', 'run', 'punch', 'hit', 'death', 'walk', 'sprint', 'stumble']
+/** The looping clips. */
+export const CROWD_LOOPS: readonly CrowdClip[] = ['idle', 'run', 'walk', 'sprint']
+
+/**
+ * Look plan Step 29.2: crowd soldiers walk below `walkBelow` m/s, sprint above `sprintAbove`, jog between,
+ * each clip played at the rate that makes its feet match the ground (`ground`: the clip's foot speed at rate
+ * 1, the captain's `LOCO` numbers), within `rate`.
+ */
+export const CROWD_GAIT = {
+  walkBelow: 2,
+  sprintAbove: 6,
+  ground: { walk: 0.8, run: 5.5, sprint: 5.8 } as Record<'walk' | 'run' | 'sprint', number>,
+  rate: [0.6, 2] as const,
+}
+
+/** The moving clip for a ground speed. */
+export function gaitClip(speed: number): 'walk' | 'run' | 'sprint' {
+  return speed < CROWD_GAIT.walkBelow ? 'walk' : speed > CROWD_GAIT.sprintAbove ? 'sprint' : 'run'
+}
+
+/** Stride cycles to advance in `dt` s at `speed` m/s (the clip's whole loop is 1 cycle), so switching clip
+ *  keeps the feet's phase. */
+export function gaitCycles(speed: number, dt: number, dur: Record<CrowdClip, number>): number {
+  const c = gaitClip(speed)
+  const rate = Math.min(CROWD_GAIT.rate[1], Math.max(CROWD_GAIT.rate[0], speed / CROWD_GAIT.ground[c]))
+  return (rate * dt) / Math.max(0.05, dur[c])
+}
 
 export interface ClipSpan {
   /** first baked frame (row) of this clip */
@@ -95,7 +123,8 @@ export interface CrowdLook {
   swing: number
   /** ground speed m/s */
   speed: number
-  /** this soldier's own stride clock (s of run clip) and idle clock */
+  /** this soldier's own stride phase (cycles; Step 29: any moving clip, so walk / jog / sprint keep the feet's
+   *  phase) and idle clock (s) */
   stride: number
   idle: number
 }
@@ -108,10 +137,13 @@ export function crowdPose(s: CrowdLook, dur: Record<CrowdClip, number>): { clip:
     if (s.downT < s.fall + s.lie) return { clip: 'death', t: Math.min(d, (s.downT / (s.fall + 0.25)) * d) }
     if (s.downT < s.fall + s.lie + s.rise) return { clip: 'death', t: d * (1 - (s.downT - s.fall - s.lie) / s.rise) }
   }
-  if (s.sinceStagger < s.staggerLen) return { clip: 'hit', t: Math.min(dur.hit, s.sinceStagger * 0.72) }
+  if (s.sinceStagger < s.staggerLen) return { clip: 'stumble', t: Math.min(dur.stumble, s.sinceStagger * 0.72) }
   if (s.swing >= 0) return { clip: 'punch', t: s.swing * dur.punch }
   if (s.hitT < 0.3) return { clip: 'hit', t: s.hitT }
-  if (s.speed > 0.6) return { clip: 'run', t: s.stride }
+  if (s.speed > 0.6) {
+    const clip = gaitClip(s.speed)
+    return { clip, t: (s.stride - Math.floor(s.stride)) * dur[clip] }
+  }
   return { clip: 'idle', t: s.idle }
 }
 

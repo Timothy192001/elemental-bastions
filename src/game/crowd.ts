@@ -16,7 +16,7 @@ import { LEGION_FRAG, LEGION_SURF } from './legion-look.ts'
 import * as THREE from 'three'
 import type { ElementId } from './elements.ts'
 import { ORDER } from './elements.ts'
-import { ARMY, CROWD_CLIPS, bakeFrames, frameAt, type ClipSpan, type CrowdClip } from './army.ts'
+import { ARMY, CROWD_CLIPS, CROWD_LOOPS, bakeFrames, frameAt, type ClipSpan, type CrowdClip } from './army.ts'
 import { CUTS, captainClips, loadCaptain, runLodJob } from './captain.ts'
 import { DITHER_GLSL } from './lod.ts'
 
@@ -72,6 +72,8 @@ interface Baked {
   /** near (shadows on) and far (past ARMY.farFrom: fewer triangles, no shadow) */
   bands: Band[]
   verts: number
+  /** bytes of the two vertex animation textures (Step 29: kept under 4 MB on phones) */
+  vatBytes: number
   /** per baked frame, `GRIPS` matrices (16 floats each) in the soldier's own space: see `gripAt` */
   grips: Float32Array
 }
@@ -243,10 +245,12 @@ export class Crowd {
     }
   }
 
-  info(): { baked: ElementId[]; drawn: number; near: number; far: number; culled: number; parts: number; tris: number; farTris: number; verts: number } {
+  info(): { baked: ElementId[]; drawn: number; near: number; far: number; culled: number; parts: number; tris: number; farTris: number; verts: number; vatBytes: number; frames: number } {
     const baked = ORDER.filter((id) => this.els.has(id))
-    let parts = 0, tris = 0, farTris = 0, verts = 0, near = 0, far = 0
+    let parts = 0, tris = 0, farTris = 0, verts = 0, near = 0, far = 0, vatBytes = 0, frames = 0
     for (const b of this.els.values()) {
+      vatBytes = Math.max(vatBytes, b.vatBytes)
+      frames = Math.max(frames, ...Object.values(b.spans).map((sp) => sp.start + sp.frames))
       parts += b.bands[0].meshes.length
       tris = Math.max(tris, b.bands[0].tris)
       farTris = Math.max(farTris, b.bands[1].tris)
@@ -254,7 +258,7 @@ export class Crowd {
       near += b.bands[0].count
       far += b.bands[1].count
     }
-    return { baked, drawn: this.drawn, near, far, culled: this.culled, parts, tris, farTris, verts }
+    return { baked, drawn: this.drawn, near, far, culled: this.culled, parts, tris, farTris, verts, vatBytes, frames }
   }
 }
 
@@ -288,6 +292,10 @@ async function bake(id: ElementId): Promise<Baked | null> {
     punch: punchSrc ? THREE.AnimationUtils.subclip(punchSrc, 'crowd-punch', Math.round(cut.from * 30), Math.round(cut.to * 30), 30) : undefined,
     hit: byName.get('Hit_Head'),
     death: byName.get('Death01'),
+    // look plan Step 29: walk and sprint so the feet match the ground speed, and a stumble for staggers
+    walk: byName.get('Walk_Loop'),
+    sprint: byName.get('Sprint_Loop'),
+    stumble: byName.get('Hit_Chest') ?? byName.get('Hit_Head'),
   }
   for (const c of CROWD_CLIPS) if (!source[c]) return null
 
@@ -395,7 +403,7 @@ async function bake(id: ElementId): Promise<Baked | null> {
   let frames = 0
   for (const c of CROWD_CLIPS) {
     const clip = source[c]!
-    const loop = c === 'idle' || c === 'run'
+    const loop = CROWD_LOOPS.includes(c)
     dur[c] = clip.duration
     spans[c] = { start: frames, frames: bakeFrames(clip.duration, loop), loop }
     frames += spans[c].frames
@@ -531,7 +539,7 @@ async function bake(id: ElementId): Promise<Baked | null> {
       band.meshes.push(mesh)
     })
   }
-  return { spans, dur, bands, verts, grips }
+  return { spans, dur, bands, verts, grips, vatBytes: (posData.byteLength + nrmData.byteLength) }
 }
 
 const _ga = new THREE.Vector3(), _gb = new THREE.Vector3(), _gc = new THREE.Vector3(), _gd = new THREE.Vector3()
