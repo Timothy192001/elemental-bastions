@@ -9,7 +9,7 @@ import { plantBlocker } from './fortress-visuals.ts'
 import { ROAD, outsideValley, roadHalf, roadX } from './outposts.ts'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { BASE_POS, FIELD_LIMIT, LAYOUTS, ORDER, WORLD_HALF, landIndex } from './elements.ts'
 import { usesLevels } from './ground-lod.ts'
 import { CITY } from './base-plan.ts'
@@ -327,7 +327,7 @@ function loadRock(file: string): Promise<{ geo: THREE.BufferGeometry; mat: THREE
  * Swap an instanced stand-in rock (a radius-1 dodecahedron) for a scanned one once it loads, sized to
  * cover the same space: 2 m across, sunk a little into the ground. `tall` stretches it upward.
  */
-export function useScannedRock(target: THREE.InstancedMesh | THREE.InstancedMesh[], file: string, tall = 1, tint = 0xffffff): void {
+export function useScannedRock(target: THREE.InstancedMesh | THREE.InstancedMesh[], file: string, tall = 1, tint = 0xffffff, weather = false): void {
   const meshes = Array.isArray(target) ? target : [target]
   if (meshes.length === 0) return
   void loadRock(file).then((r) => {
@@ -344,6 +344,7 @@ export function useScannedRock(target: THREE.InstancedMesh | THREE.InstancedMesh
     mat.metalnessMap = null
     mat.metalness = 0
     mat.aoMapIntensity = 0.6
+    if (weather) weatherRock(mat)
     // one geometry and material for every mesh (a big map's rock cells share them, 10.13)
     const oldGeo = new Set(meshes.map((m) => m.geometry))
     const oldMat = new Set(meshes.map((m) => m.material as THREE.Material))
@@ -356,6 +357,41 @@ export function useScannedRock(target: THREE.InstancedMesh | THREE.InstancedMesh
     for (const g of oldGeo) g.dispose()
     for (const m of oldMat) m.dispose()
   })
+}
+
+/** Look plan Step 69.2: moss on the tops of rocks in Earth's land and soot in Fire's. Each rock's amount rides on
+ *  its instance colour above 1 (green: moss, red: soot), which is then dropped so the rock keeps its own colour. */
+export const ROCK_WEATHER = { moss: 0x4f6a2c, mossTop: [0.3, 0.8], soot: 0.55 }
+
+function weatherRock(mat: THREE.MeshStandardMaterial): void {
+  const moss = new THREE.Color(ROCK_WEATHER.moss)
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uMoss = { value: moss }
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vEbRock;')
+      .replace(
+        '#include <color_vertex>',
+        `#include <color_vertex>
+        #ifdef USE_INSTANCING_COLOR
+          vEbRock = vec2(max(0.0, instanceColor.g - 1.0), max(0.0, instanceColor.r - 1.0));
+          vColor = vec3(1.0);
+        #else
+          vEbRock = vec2(0.0);
+        #endif`,
+      )
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vEbRock;\nuniform vec3 uMoss;')
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        {
+          float ebTop = smoothstep(${ROCK_WEATHER.mossTop[0].toFixed(2)}, ${ROCK_WEATHER.mossTop[1].toFixed(2)}, dot(normalize(vNormal), normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)));
+          diffuseColor.rgb = mix(diffuseColor.rgb, uMoss * (0.7 + 0.5 * diffuseColor.g), clamp(vEbRock.x * ebTop, 0.0, 1.0));
+          diffuseColor.rgb *= 1.0 - vEbRock.y * ${ROCK_WEATHER.soot.toFixed(2)} * (0.5 + 0.5 * (1.0 - ebTop));
+        }`,
+      )
+  }
+  mat.customProgramCacheKey = () => 'eb-rock-weather'
 }
 
 // ---------------- placement ----------------
@@ -406,29 +442,6 @@ function onRidge(x: number, z: number): boolean {
     if (Math.hypot(x - (r.ax + abx * t), z - (r.az + abz * t)) < r.width * 0.8) return true
   }
   return false
-}
-
-/**
- * A leafy clump: a sphere pushed in and out by a little noise (the same push wherever faces share a
- * corner, so it stays closed), with smooth normals: soft, lumpy foliage instead of a faceted gem.
- */
-function leafClump(detail: number, seed: number): THREE.BufferGeometry {
-  const ico = new THREE.IcosahedronGeometry(1, detail)
-  ico.deleteAttribute('normal')
-  ico.deleteAttribute('uv')
-  const g = mergeVertices(ico, 1e-4)
-  const p = g.getAttribute('position') as THREE.BufferAttribute
-  const v = new THREE.Vector3()
-  for (let i = 0; i < p.count; i++) {
-    v.fromBufferAttribute(p, i)
-    const n = valueNoise(v.x * 1.7 + seed, v.z * 1.7 - v.y * 1.3) * 0.6 + valueNoise(v.x * 3.9 - v.y * 2.1, v.z * 3.9 + seed) * 0.4
-    v.multiplyScalar(1 + n * 0.22)
-    // a flatter underside, like a crown that hangs over its own shade
-    if (v.y < 0) v.y *= 0.82
-    p.setXYZ(i, v.x, v.y, v.z)
-  }
-  g.computeVertexNormals()
-  return g
 }
 
 /**
@@ -1063,6 +1076,22 @@ export function buildNature(scene: THREE.Scene): Nature {
     if (dryK > 0) c.lerp(straw, dryK * 0.6)
     grassMs.push({ m, c })
   }
+  // Step 69.1: reeds along the lagoon's shore (tall, narrow, olive tufts; their own random stream)
+  if (LAGOON.r > 0 && !oldMeadow) {
+    const reedRand = mulberry32(9071)
+    const reed = new THREE.Color(0x7d8a4a)
+    for (let i = 0; i < (coarse ? 110 : 180); i++) {
+      const a = reedRand() * Math.PI * 2
+      const d = LAGOON.r + 0.4 + reedRand() * 3.2
+      const x = LAGOON.x + Math.cos(a) * d
+      const z = LAGOON.z + Math.sin(a) * d
+      if (HAZARDS.some((h) => Math.hypot(x - h.x, z - h.z) < h.r + 2) || onRoadBed(x, z)) continue
+      const sz = 0.55 + reedRand() * 0.4
+      q.setFromAxisAngle(up, reedRand() * Math.PI)
+      const c = reed.clone().offsetHSL(0, 0, (reedRand() - 0.5) * 0.08)
+      grassMs.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(x, surfaceAt(x, z) - 0.05, z), q, new THREE.Vector3(sz * 0.7, sz * (2.4 + reedRand()), sz * 0.7)), c })
+    }
+  }
   const grassMesh = new Cells(grassGeo, grassMat, grassMs, NATURE_FAR.grass, big)
   grassMesh.each((m) => {
     m.receiveShadow = true
@@ -1071,12 +1100,20 @@ export function buildNature(scene: THREE.Scene): Nature {
   })
 
   // ---- bushes and rocks ----
-  const bushMat = new THREE.MeshStandardMaterial({ roughness: 0.9 })
-  bushMat.onBeforeCompile = (shader) => leafLook(shader)
-  bushMat.customProgramCacheKey = () => 'eb-bush-leaf'
+  // Step 69.1: leafy card bushes (the broad-leaf half of the tree leaf texture), not round blobs
+  const bushMat = new THREE.MeshStandardMaterial({ roughness: 0.88, map: canopyMat.map, alphaTest: 0.4, side: THREE.DoubleSide })
+  bushMat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv.x = vMapUv.x * 0.5 + 0.5;')
+    leafLook(shader)
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <emissivemap_fragment>',
+      `#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * ${TREE_LOOK.fill.toFixed(2)};`,
+    )
+  }
+  bushMat.customProgramCacheKey = () => 'eb-bush-cards'
   const rockMat = new THREE.MeshStandardMaterial({ color: 0x7a7266, roughness: 0.95, flatShading: true })
   const bushes: { m: THREE.Matrix4; c: THREE.Color }[] = []
-  const rocks: THREE.Matrix4[] = []
+  const rocks: { m: THREE.Matrix4; c: THREE.Color }[] = []
   for (let tries = 0; tries < (COUNT.bushes + COUNT.rocks) * 6 && (bushes.length < COUNT.bushes || rocks.length < COUNT.rocks); tries++) {
     const [x, z] = plantSpot(rand, 14)
     if (blocked(x, z, 6) || onRoadBed(x, z)) continue
@@ -1087,12 +1124,16 @@ export function buildNature(scene: THREE.Scene): Nature {
       const c = new THREE.Color(rand() < 0.25 ? 0x8a5a2a : 0x4c6a30).offsetHSL(0, 0, (rand() - 0.5) * 0.08)
       bushes.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(x, y + s * 0.3, z), q, new THREE.Vector3(s * 1.3, s * 0.8, s * 1.2)), c })
     } else if (rocks.length < COUNT.rocks) {
-      rocks.push(new THREE.Matrix4().compose(new THREE.Vector3(x, y - s * 0.25, z), q, new THREE.Vector3(s, s * 0.65, s * 1.2)))
+      // Step 69.2: more sizes (a few big boulders), sunk deeper the bigger they are; moss in Earth's land, soot in Fire's
+      const rs = s < 0.7 ? s * 0.7 : s > 1.25 ? s * 1.6 : s
+      const land = ORDER[landIndex(x, z)]
+      const weather = new THREE.Color(1 + (land === 'fire' ? 0.8 : 0), 1 + (land === 'earth' ? 0.9 : land === 'water' ? 0.35 : 0), 1)
+      rocks.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(x, y - rs * 0.34, z), q, new THREE.Vector3(rs, rs * 0.65, rs * 1.2)), c: weather })
     }
   }
-  const bushMesh = new Cells(leafClump(1, 13), bushMat, bushes, NATURE_FAR.small, big)
-  const rockMesh = new Cells(new THREE.DodecahedronGeometry(1, 0), rockMat, rocks.map((m) => ({ m })), NATURE_FAR.small, big)
-  useScannedRock(rockMesh.meshes, 'rock_09', 1.7, 0xffffff)
+  const bushMesh = new Cells(leafCards(TREE_LOOK.cards, 13), bushMat, bushes, NATURE_FAR.small, big)
+  const rockMesh = new Cells(new THREE.DodecahedronGeometry(1, 0), rockMat, rocks, NATURE_FAR.small, big)
+  useScannedRock(rockMesh.meshes, 'rock_09', 1.7, 0xffffff, true)
   for (const set of [bushMesh, rockMesh])
     set.each((m) => {
       m.castShadow = !coarse
