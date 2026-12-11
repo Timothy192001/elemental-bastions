@@ -112,3 +112,46 @@ export function stepStance(s: StanceState, mode: StanceMode, nearest: number, fi
   else if (s.on && s.away >= LOCK.linger) s.on = false
   if (held) s.on = true
 }
+
+/**
+ * Look plan Step 38: moving in the fight stance. The body faces the target; the legs turn toward where it
+ * goes (up to `hipMax` either way, so the feet step the way they move and do not skate); past `backFrom`
+ * the legs face forward again and the run plays backward (a backpedal). Circle-strafing holds the distance
+ * the strafe began at (`hold` pulls back to it each second; `radialDead` is how much in / out push still
+ * counts as a strafe). `speed` slows moving in the stance.
+ */
+export const STRAFE = { backFrom: 1.95, hipMax: 1.75, ease: 10, hold: 3, radialDead: 0.3, speed: 0.85, minSpeed: 0.6 }
+
+
+/** Legs for a move `rel` radians off the facing (+ = to the left as seen from above, same sign as yaw). */
+export function strafeLegs(rel: number): { hip: number; back: boolean } {
+  const r = wrapAngle(rel)
+  if (Math.abs(r) > STRAFE.backFrom) return { hip: wrapAngle(r - Math.PI), back: true }
+  return { hip: Math.max(-STRAFE.hipMax, Math.min(STRAFE.hipMax, r)), back: false }
+}
+
+/**
+ * The wanted velocity `(wx, wz)` round a target at `(tx, tz)`, for a fighter at `(px, pz)`. A mostly
+ * sideways push circles at the held distance `hold` (<= 0: take the current one); a push in or out
+ * moves in or out and ends the hold (`hold` -1). The speed asked for is kept.
+ */
+export function orbitWant(px: number, pz: number, tx: number, tz: number, wx: number, wz: number, hold: number, dt: number): { x: number; z: number; hold: number } {
+  const m = Math.hypot(wx, wz)
+  const r = Math.hypot(px - tx, pz - tz)
+  if (m < 1e-6 || r < 0.5) return { x: wx, z: wz, hold: -1 }
+  const ux = (px - tx) / r
+  const uz = (pz - tz) / r
+  const ri = wx * ux + wz * uz
+  if (Math.abs(ri) > STRAFE.radialDead * m) return { x: wx, z: wz, hold: -1 }
+  const h = hold > 0 ? hold : r
+  let txv = wx - ri * ux
+  let tzv = wz - ri * uz
+  const t = Math.hypot(txv, tzv) || 1
+  txv = (txv / t) * m
+  tzv = (tzv / t) * m
+  // the hold's spring, less the outward drift of stepping along a straight tangent
+  // (a step of v·dt along the tangent moves out by (v·dt)² / 2r: that much a second, as a speed)
+  const drift = (m * m * dt) / (2 * r)
+  const c = Math.max(-m * 0.5, Math.min(m * 0.5, (h - r) * STRAFE.hold - drift))
+  return { x: txv + ux * c, z: tzv + uz * c, hold: h }
+}

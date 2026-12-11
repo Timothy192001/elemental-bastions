@@ -54,3 +54,40 @@ assert.equal(normalizeStance('manual'), 'manual')
 assert.equal(normalizeStance('x'), 'auto')
 
 console.log('lockon tests passed')
+
+// Step 38: strafing legs and the held circle
+{
+  const { strafeLegs, orbitWant, STRAFE } = await import('./lockon.ts')
+  assert.equal(strafeLegs(0).hip, 0)
+  assert.equal(strafeLegs(0).back, false)
+  assert.ok(Math.abs(strafeLegs(Math.PI / 2).hip - Math.PI / 2) < 1e-9, 'a side step turns the legs that way')
+  const back = strafeLegs(Math.PI)
+  assert.ok(back.back && Math.abs(back.hip) < 1e-9, 'straight back is a backpedal, legs forward')
+  const bl = strafeLegs(Math.PI * 0.75)
+  assert.ok(bl.back && bl.hip < 0, 'back-left: backpedal with the legs turned a little')
+  assert.ok(Math.abs(strafeLegs(-Math.PI / 2).hip) <= STRAFE.hipMax)
+
+  // circling a target 4 m away at 5 m/s for 6 s keeps within 10 cm of 4 m
+  let x = 0
+  let z = -4
+  let hold = -1
+  const dt = 1 / 60
+  let worst = 0
+  for (let i = 0; i < 360; i++) {
+    // push straight right of the line to the target (sideways)
+    const r = Math.hypot(x, z)
+    const w = orbitWant(x, z, 0, 0, (-z / r) * 5, (x / r) * 5, hold, dt)
+    hold = w.hold
+    assert.ok(Math.abs(Math.hypot(w.x, w.z) - 5) < 2.6, 'speed roughly kept')
+    x += w.x * dt
+    z += w.z * dt
+    if (i > 30) worst = Math.max(worst, Math.abs(Math.hypot(x, z) - 4))
+  }
+  assert.ok(worst < 0.1, `circle drift ${worst.toFixed(3)} m`)
+  assert.ok(Math.atan2(x, z) !== Math.atan2(0, -4), 'it went round')
+  // a push toward the target is not a strafe
+  const inw = orbitWant(0, -4, 0, 0, 0, 5, 4, dt)
+  assert.equal(inw.hold, -1)
+  assert.equal(inw.z, 5)
+  console.log('lockon strafe tests passed')
+}

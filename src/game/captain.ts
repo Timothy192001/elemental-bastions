@@ -213,6 +213,10 @@ export interface CaptainState {
   // The bending dash (8.1): seconds into it (-1 = not dashing), and whether it goes backward.
   dashT: number
   dashBack: boolean
+  // Look plan Step 38: in the fight stance the legs turn toward the move and the upper body turns back
+  // by `twist` (radians, about up); `backpedal` runs the stride backward.
+  twist: number
+  backpedal: boolean
 }
 
 export function makeCaptainState(): CaptainState {
@@ -260,6 +264,8 @@ export function makeCaptainState(): CaptainState {
     staggered: false,
     dashT: -1,
     dashBack: false,
+    twist: 0,
+    backpedal: false,
     groundAt: null,
     baseY: 0,
   }
@@ -321,6 +327,7 @@ export class CaptainAnimator {
   private swordT = 0
   private gait = 0
   private look = 0
+  private twist = 0
   private plantW = 0
   private hipDrop = 0
   // 2.1 locomotion layer: lean, steady head, arm pump, foot locks
@@ -728,7 +735,8 @@ export class CaptainAnimator {
       const ref = LOCO[m0].ground * (1 - uu) + LOCO[m1].ground * uu
       const len = a0.getClip().duration * (1 - uu) + a1.getClip().duration * uu
       const rate = Math.min(GAIT_RATE[1], Math.max(GAIT_RATE[0], v / ref))
-      this.gait = (this.gait + (dt * rate) / len) % 1
+      // (a backpedal runs the stride clock backward: Step 38)
+      this.gait = (((this.gait + ((s.backpedal ? -1 : 1) * dt * rate) / len) % 1) + 1) % 1
     }
     // a cast on the move leaves the legs to the run
     const baseW = this.upperCast ? 1 : 1 - this.overW
@@ -1161,7 +1169,11 @@ export class CaptainAnimator {
     const behind = ay <= 1.05 ? 1 : ay >= 1.75 ? 0 : 1 - (ay - 1.05) / 0.7
     const want = busy ? 0 : Math.max(-LOOK_MAX, Math.min(LOOK_MAX, s.lookYaw)) * behind * (1 - 0.6 * this.overW)
     this.look += (want - this.look) * (1 - Math.exp(-7 * dt))
-    if (Math.abs(this.look) < 0.002 || this.lookBones.length === 0) return
+    // Step 38: the strafe's counter-turn of the upper body (not faded behind, not dropped while busy)
+    const twistWant = s.alive && !s.dodging && !s.flying ? s.twist : 0
+    this.twist += (twistWant - this.twist) * (1 - Math.exp(-12 * dt))
+    const turn = this.look + this.twist
+    if (Math.abs(turn) < 0.002 || this.lookBones.length === 0) return
     // (no whole-skeleton refresh: the getWorld* reads below refresh their own parents; smoothness pass)
     // Turning about the world's up axis: in each bone's parent space that axis is parent^-1 * up.
     // Turning about up leaves up unchanged, so every parent's (pre-turn) rotation still gives it.
@@ -1169,7 +1181,7 @@ export class CaptainAnimator {
       if (!bone.parent) continue
       bone.parent.getWorldQuaternion(_q).invert()
       _v.copy(UP).applyQuaternion(_q).normalize()
-      _q2.setFromAxisAngle(_v, this.look * share)
+      _q2.setFromAxisAngle(_v, turn * share)
       bone.quaternion.premultiply(_q2)
     }
   }

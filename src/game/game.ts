@@ -114,7 +114,7 @@ import { GroundMarks } from './ground-marks.ts'
 import { BlobShadows } from './blob-shadows.ts'
 import { SquadBanners } from './squad-banner-visuals.ts'
 import { MOVE_FEEL, slopeSpeedK } from './move-feel.ts'
-import { LOCK, newStance, pickTarget, shouldDrop, stepStance, type LockFoe, type StanceMode } from './lockon.ts'
+import { LOCK, STRAFE, newStance, orbitWant, pickTarget, shouldDrop, stepStance, strafeLegs, type LockFoe, type StanceMode } from './lockon.ts'
 import { SQUAD_BANNER, bannerKind, holdBanner, poleFor, streamBack } from './squad-banners.ts'
 import { SUN_SHADOW, shadowCentre, snapToTexel } from './sun-shadow.ts'
 import { localTint, type CitySpot as LightCity } from './local-light.ts'
@@ -283,6 +283,9 @@ interface Fighter {
    *  whether it is fading back out to be returned to the pool */
   capFade: number
   capLeaving: boolean
+  // look plan Step 38: the legs' turn off the facing while strafing (eased), and a backpedal
+  hipYaw: number
+  strafeBack: boolean
   /** look plan Step 29: a crowd soldier's stride phase in cycles of its moving clip (random start, so lines do not step together) */
   gait: number
   // seconds left of an air hit's gust whipping hair and cloth, and its push (m/s, world) (MASTER_PLAN 6.4)
@@ -696,6 +699,9 @@ export class Game {
   private stance = newStance()
   private fightAgo = Infinity
   private lockFoes: LockFoe[] = []
+  // Step 38: the target the player strafes round this tick (null = moving freely) and the held distance
+  private strafeLock: Fighter | null = null
+  private orbitHold = -1
   private tracks = new WeakMap<Fighter, TrackState>()
   // lagoon ripples from wading fighters (MASTER_PLAN 3.6)
   private wades = new WeakMap<Fighter, WadeState>()
@@ -1985,6 +1991,8 @@ export class Game {
     this.lockId = -1
     this.lockHeld = false
     this.stance = newStance()
+    this.strafeLock = null
+    this.orbitHold = -1
     this.fightAgo = Infinity
     for (const f of this.fighters) {
       this.returnCaptain(f)
@@ -2248,6 +2256,8 @@ export class Game {
       bannerUntil: 0,
       capFade: 1,
       capLeaving: false,
+      hipYaw: 0,
+      strafeBack: false,
       gait: Math.random(),
       gustT: 0,
       gustX: 0,
@@ -3274,6 +3284,15 @@ export class Game {
         const it = this.moveIntent
         it.wantX = (fx * forward + rx * strafe) * speed
         it.wantZ = (fz * forward + rz * strafe) * speed
+        // Step 38: in the fight stance (not sprinting) circle the target at the held distance, a bit slower
+        const lock = this.stance.on && !sprinting && !f.mv.flying ? this.lockTarget() : null
+        this.strafeLock = lock
+        if (lock && mag > 0.2) {
+          const o = orbitWant(f.x, f.z, lock.x, lock.z, it.wantX * STRAFE.speed, it.wantZ * STRAFE.speed, this.orbitHold, dt)
+          it.wantX = o.x
+          it.wantZ = o.z
+          this.orbitHold = o.hold
+        } else this.orbitHold = -1
         this.slopeSpeed(f, it)
         it.jump = this.edge.jump && !stunned
         it.dodge = this.edge.dodge && !stunned
@@ -3313,7 +3332,9 @@ export class Game {
         f.castFaceT = Math.max(0, f.castFaceT - dt)
         const fighting = comboActive(f.combo) || f.strike.charging || f.grd.holding || f.castFaceT > 0 || stunned || isDashing(f.mv)
         const sp = Math.hypot(f.mv.vx, f.mv.vz)
-        if (fighting) f.yaw = turnToward(f.yaw, this.camYaw, dt, 16, 14)
+        const lockOn = this.strafeLock && !isDashing(f.mv) && !(isDodging(f.mv) && f.mv.dodgeRoll) && !stunned ? this.strafeLock : null
+        if (lockOn) f.yaw = turnToward(f.yaw, Math.atan2(lockOn.x - f.x, lockOn.z - f.z), dt, 14, 12)
+        else if (fighting) f.yaw = turnToward(f.yaw, this.camYaw, dt, 16, 14)
         // (a sidestep keeps the facing: it is a step aside, not a turn)
         else if (sp > 0.5 && !(isDodging(f.mv) && !f.mv.dodgeRoll && !f.mv.dodgeAir)) f.yaw = turnToward(f.yaw, Math.atan2(f.mv.vx, f.mv.vz), dt, f.mv.flying ? 5 : 11, f.mv.grounded ? 11 : 7)
         f.bob += dt * (3 + mag * 9)
@@ -5624,7 +5645,11 @@ export class Game {
     // look plan Step 25.2: head and eyes turn to the nearest foe (Step 37 makes it the lock-on target);
     // with none near, the player's follow the camera and a bot's look ahead
     const lookTo = foe ? Math.atan2(foe.x - f.x, foe.z - f.z) : hero ? this.camYaw : f.drawYaw
-    s.lookYaw = Math.atan2(Math.sin(lookTo - f.drawYaw), Math.cos(lookTo - f.drawYaw))
+    // Step 38: the upper body turns back from the strafing legs; the head looks on from the chest
+    s.twist = Math.max(-1.3, Math.min(1.3, -f.hipYaw * 0.8))
+    s.backpedal = f.strafeBack
+    const chest = f.drawYaw + f.hipYaw + s.twist
+    s.lookYaw = Math.atan2(Math.sin(lookTo - chest), Math.cos(lookTo - chest))
     // an air hit's gust whips the hair and hanging armour (MASTER_PLAN 6.4)
     const gk = f.gustT > 0 ? f.gustT / AIR.hit.gust : 0
     s.gustX = f.gustX * gk
@@ -8990,7 +9015,17 @@ export class Game {
       // a fallen body sinks into the ground after a few seconds (9.4, bodies.ts)
       fig.root.position.set(f.x, heightAt(f.x, f.z) + f.mv.y - (f.alive ? 0 : bodySink(f.deadT)), f.z)
       f.drawYaw = easeYaw(f.drawYaw, f.yaw, animDt, yawRate(f.role === 'player' ? YAW_EASE.player : YAW_EASE.bot, Math.hypot(f.mv.vx, f.mv.vz)))
-      fig.root.rotation.y = f.drawYaw
+      // Step 38: strafing in the fight stance turns the legs toward the move (or backpedals)
+      let hip = 0
+      f.strafeBack = false
+      if (f.role === 'player' && this.strafeLock && f.mv.grounded && Math.hypot(f.mv.vx, f.mv.vz) > STRAFE.minSpeed) {
+        const legs = strafeLegs(Math.atan2(f.mv.vx, f.mv.vz) - f.drawYaw)
+        hip = legs.hip
+        f.strafeBack = legs.back
+      }
+      const dh = Math.atan2(Math.sin(hip - f.hipYaw), Math.cos(hip - f.hipYaw))
+      f.hipYaw += dh * (1 - Math.exp(-STRAFE.ease * animDt))
+      fig.root.rotation.y = f.drawYaw + f.hipYaw
       // Step 27.1: a lent captain cross-fades with its crowd soldier as it is lent and handed back
       if (fig.crowd && fig.anim) {
         f.capFade = stepFade(f.capFade, animDt, !f.capLeaving)
