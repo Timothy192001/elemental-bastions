@@ -25,6 +25,7 @@ rips, or Mixamo files redistributed as standalone animations. Code licences: `TH
 | Castle Wall Slates (texture) | Rob Tuytel | [Poly Haven](https://polyhaven.com/a/castle_wall_slates) | 2026-12-11 | Far capital stone (Stage 2) |
 | Grey Roof Tiles (texture) | Rob Tuytel | [Poly Haven](https://polyhaven.com/a/grey_roof_tiles) | 2026-12-11 | Far capital roofs (Stage 2) |
 | Plastered Wall 03 (texture) | Rob Tuytel | [Poly Haven](https://polyhaven.com/a/plastered_wall_03) | 2026-12-11 | Far capital plaster (Stage 2) |
+| Rock Boulder Cracked (texture) | Dario Barresi, Dimitrios Savva | [Poly Haven](https://polyhaven.com/a/rock_boulder_cracked) | 2026-12-11 | Mountain rock (Stage 4) |
 
 ## Needs credit (CC BY)
 

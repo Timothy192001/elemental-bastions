@@ -156,6 +156,27 @@
       "note": "Simplified by tools/rigging/rock_lod.py; see public/textures/LICENSE.txt"
     },
     {
+      "files": [
+        "textures/real/rock_boulder_cracked/rock_boulder_cracked_col_1024.webp",
+        "textures/real/rock_boulder_cracked/rock_boulder_cracked_col_256.webp",
+        "textures/real/rock_boulder_cracked/rock_boulder_cracked_col_512.webp",
+        "textures/real/rock_boulder_cracked/rock_boulder_cracked_nor_1024.webp",
+        "textures/real/rock_boulder_cracked/rock_boulder_cracked_nor_512.webp",
+        "textures/real/rock_boulder_cracked/rock_boulder_cracked_rough_1024.webp"
+      ],
+      "id": "polyhaven:rock_boulder_cracked",
+      "name": "Rock Boulder Cracked",
+      "author": "Dario Barresi, Dimitrios Savva",
+      "source": "Poly Haven",
+      "url": "https://polyhaven.com/a/rock_boulder_cracked",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://polyhaven.com/license",
+      "fetched": "2026-12-11",
+      "aiAssisted": false,
+      "stage": "realism-4",
+      "usedFor": "Mountain rock (Stage 4)"
+    },
+    {
       "id": "polyhaven:rock_face",
       "name": "Rock Face",
       "author": "Greg Zaal, Dario Barresi",

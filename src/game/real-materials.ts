@@ -28,6 +28,13 @@ export interface RealOptions {
   extra?: (shader: THREE.WebGLProgramParametersWithUniforms, renderer: THREE.WebGLRenderer) => void
   /** added to the program key when `extra` changes the program */
   extraKey?: string
+  /** only where the surface is steep: the texture fades out between these normal-y values (e.g. [0.7, 0.9]: rock on
+   *  slopes, plain colour on flat ground). Default: everywhere. */
+  slope?: [number, number]
+  /** above this world height the texture shows everywhere (bare high rock); default never */
+  bareAbove?: number
+  /** horizontal rock strata on steep faces: band strength 0..1 (default 0) */
+  strata?: number
   /** extra MeshStandardMaterial parameters (vertexColors, side, ...) */
   params?: THREE.MeshStandardMaterialParameters
 }
@@ -88,6 +95,9 @@ uniform sampler2D uRealCol;
 uniform float uRealTile;
 uniform vec3 uRealTint;
 uniform vec3 uRealMean;
+uniform vec2 uRealSlope;
+uniform float uRealBare;
+uniform float uRealStrata;
 uniform vec3 uRealWearCol;
 uniform float uRealWear;
 #ifdef REAL_NOR
@@ -140,7 +150,12 @@ float realWear = uRealWear * 0.6;
 // break the marks up with the texture's own light and dark
 realWear *= smoothstep(0.15, 0.75, 1.0 - dot(realC, vec3(0.33)) + 0.25);
 realC = mix(realC, uRealWearCol, clamp(realWear, 0.0, 1.0));
-diffuseColor.rgb *= realC;
+// steep-only sets fade to the plain surface on flat ground; bands of strata on steep faces
+float realSteep = max(1.0 - smoothstep(uRealSlope.x, uRealSlope.y, realN.y), smoothstep(uRealBare, uRealBare + 30.0, vRealW.y));
+// strata: soft dark bands about 30 m apart, warped and broken by the texture itself so they never read as stripes
+float realBand = sin(vRealW.y * 0.21 + sin(vRealW.x * 0.009 + vRealW.z * 0.007) * 6.0 + dot(realC, vec3(0.6)));
+realC *= 1.0 - uRealStrata * realSteep * smoothstep(0.55, 1.0, realBand) * 0.22;
+diffuseColor.rgb *= mix(vec3(1.0), realC, realSteep);
 `
 
 const FRAG_ROUGH = /* glsl */ `
@@ -183,6 +198,9 @@ export function realMaterial(set: RealSet, o: RealOptions): THREE.MeshStandardMa
     uRealWearCol: { value: new THREE.Color().setRGB(wear.color[0], wear.color[1], wear.color[2]) },
     uRealWear: { value: wear.amount },
     uRealFootY: { value: o.footY ?? -1000 },
+    uRealSlope: { value: new THREE.Vector2(...(o.slope ?? [2, 3])) },
+    uRealBare: { value: o.bareAbove ?? 1e6 },
+    uRealStrata: { value: o.strata ?? 0 },
   }
   const where = wear.where === 'low' ? 1 : wear.where === 'up' ? 2 : 0
   m.userData.real = { set, tier: o.tier, uniforms }

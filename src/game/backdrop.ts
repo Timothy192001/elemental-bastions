@@ -93,6 +93,12 @@ function farHeight(x: number, z: number, bd: Backdrop | null): number {
   const r = Math.hypot(x, z)
   const ridged = 1 - Math.abs(fbm(x / 420 + 7.3, z / 420 - 3.1, 4) * 2 - 1)
   h += smooth(560, 1050, r) * (30 + ridged * ridged * 130)
+  // realism Stage 4: sharp crests and gullies on the mountains (a finer ridged layer, strongest on the big ridges)
+  // (domain-warped so the peaks are uneven, scaled by a slow noise so some stretches stay rounded)
+  const wx = x / 230 + 2.1 + fbm(x / 500, z / 500, 2) * 1.6
+  const wz = z / 230 - 5.7 + fbm(x / 500 + 9, z / 500 - 4, 2) * 1.6
+  const crest = 1 - Math.abs(fbm(wx, wz, 3) * 2 - 1)
+  h += smooth(600, 1000, r) * crest * crest * (4 + ridged * 30) * fbm(x / 700 + 3, z / 700, 2) * 1.6 * FAR_LAND.crest
   if (bd) {
     const behind = smooth(bd.z + 260, bd.z + 620, z) * (1 - smooth(450, 900, Math.abs(x - bd.x)))
     h += behind * (50 + ridged * ridged * 190)
@@ -132,12 +138,16 @@ function hazeChunkOk(): boolean {
 
 // ---------- the far land ----------
 
+/** The far land's mesh (realism Stage 4 raised the detail in the mountain band: was 96 a side, rings x1.12 and no
+ *  crest layer, snow from 205 m: 52k triangles then, 64k now; one draw call, no shadows). */
+export const FAR_LAND = { perSide: 112, ringStep: 1.085, crest: 1, snow: 220 }
+
 function farLand(bd: Backdrop | null): THREE.BufferGeometry {
   const wh = WORLD_HALF
-  const perSide = 96
+  const perSide = FAR_LAND.perSide
   const rings: number[] = []
   for (let s = -2; s < 470; s += 8) rings.push(s)
-  for (let s = 470; s < 1350; s *= 1.12) rings.push(s)
+  for (let s = 470; s < 1350; s *= FAR_LAND.ringStep) rings.push(s)
   const n = perSide * 4
   const pos = new Float32Array(rings.length * n * 3)
   const col = new Float32Array(rings.length * n * 3)
@@ -163,7 +173,7 @@ function farLand(bd: Backdrop | null): THREE.BufferGeometry {
       const steep = Math.min(1, Math.abs(y - farHeight(x + 6, z + 6, bd)) / 6)
       c.copy(dry).lerp(green, fbm(x / 90, z / 90, 3))
       c.lerp(rock, Math.max(steep, smooth(70, 150, y)))
-      c.lerp(snow, smooth(205, 245, y + (hash2(x, z) - 0.5) * 20))
+      c.lerp(snow, smooth(FAR_LAND.snow, FAR_LAND.snow + 40, y + (hash2(x, z) - 0.5) * 20))
       col[j] = c.r
       col[j + 1] = c.g
       col[j + 2] = c.b
@@ -369,6 +379,7 @@ export function buildBackdrop(scene: THREE.Scene, bd: Backdrop | null): { meshes
   // the land out to the horizon
   const land = new THREE.Mesh(farLand(bd), farHaze(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 })))
   land.geometry.computeBoundingSphere()
+  land.userData.realRole = 'land' // realism hook: real-backdrop.ts
   put(land)
   // the capital
   const base = 0
