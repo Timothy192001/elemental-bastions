@@ -1,3 +1,4 @@
+import { normalizeStance, type StanceMode } from './lockon.ts'
 import { DEFAULT_TIME, isTimeOfDay, type TimeOfDay } from './sky.ts'
 import { normalizeTeamColors, type TeamColors } from './palette.ts'
 import { TONE, isToneCurve, type ToneCurve } from './exposure.ts'
@@ -33,6 +34,8 @@ export interface Settings {
   fieldOfView: number
   hudScale: number
   teamColors: TeamColors
+  /** look plan Step 37.2: the fight stance (lockon.ts): auto (default on phones), manual (default on a computer), off */
+  fightStance: StanceMode
   // Hidden (no control in the panel; look plan Step 10.1): the tone curve, 'aces' / 'agx' / 'neutral'.
   toneCurve: ToneCurve
 }
@@ -67,6 +70,15 @@ const DEFAULTS: Settings = {
   hudScale: 1,
   teamColors: 'element',
   toneCurve: TONE.pick,
+  fightStance: deviceTouch() ? 'auto' : 'manual',
+}
+
+function deviceTouch(): boolean {
+  try {
+    return typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+  } catch {
+    return false
+  }
 }
 
 function deviceReducesMotion(): boolean {
@@ -135,6 +147,7 @@ function readSettings(): Settings {
       hudScale: boundedNumber(values.hudScale, 0.85, 1.25, DEFAULTS.hudScale),
       teamColors: normalizeTeamColors(values.teamColors),
       toneCurve: isToneCurve(values.toneCurve) ? values.toneCurve : DEFAULTS.toneCurve,
+      fightStance: values.fightStance === undefined ? DEFAULTS.fightStance : normalizeStance(values.fightStance),
     }
   } catch {
     return copySettings(DEFAULTS)
@@ -482,6 +495,9 @@ function renderPanel(panel: HTMLElement): void {
   for (const button of panel.querySelectorAll<HTMLButtonElement>('.ebs-color-choice')) {
     button.setAttribute('aria-pressed', String(button.dataset.colors === settings.teamColors))
   }
+  for (const button of panel.querySelectorAll<HTMLButtonElement>('.ebs-stance-choice')) {
+    button.setAttribute('aria-pressed', String(button.dataset.stance === settings.fightStance))
+  }
 }
 
 function setQuality(quality: Quality): void {
@@ -621,6 +637,36 @@ export function openSettings(opts: { accent: string; onClose?: () => void }): vo
   }
   tod.append(todTitle, todOptions)
 
+  // Fight stance (look plan Step 37.2): when the captain squares up to a foe.
+  const stance = document.createElement('div')
+  stance.className = 'ebs-quality'
+  const stanceTitle = document.createElement('span')
+  stanceTitle.className = 'ebs-quality-title'
+  stanceTitle.textContent = 'Fight stance (face your foe)'
+  const stanceOptions = document.createElement('div')
+  stanceOptions.className = 'ebs-quality-options'
+  stanceOptions.style.gridTemplateColumns = 'repeat(3, minmax(0, 1fr))'
+  stanceOptions.setAttribute('role', 'group')
+  stanceOptions.setAttribute('aria-label', 'Fight stance')
+  for (const option of [
+    { value: 'auto' as const, label: 'Auto' },
+    { value: 'manual' as const, label: 'Lock-on only' },
+    { value: 'off' as const, label: 'Off' },
+  ]) {
+    const button = document.createElement('button')
+    button.className = 'ebs-quality-choice ebs-stance-choice'
+    button.type = 'button'
+    button.textContent = option.label
+    button.dataset.stance = option.value
+    button.setAttribute('aria-pressed', 'false')
+    button.addEventListener('click', () => {
+      persistAndNotify({ ...currentSettings(), fightStance: option.value })
+      renderPanel(panel)
+    })
+    stanceOptions.append(button)
+  }
+  stance.append(stanceTitle, stanceOptions)
+
   // Team colours: the elements' own, or a set that stays apart for colour blindness (palette.ts).
   const colors = document.createElement('div')
   colors.className = 'ebs-quality'
@@ -653,7 +699,7 @@ export function openSettings(opts: { accent: string; onClose?: () => void }): vo
   // Four tabs so the panel fits a phone held sideways without scrolling.
   const groups: Record<SettingsTab, HTMLElement[]> = {
     sound: [master, music, sfx, ambience, voice],
-    controls: [sensitivity, invert, simple, buzz],
+    controls: [sensitivity, invert, simple, buzz, stance],
     display: [camFar, fov, fps, numbers, cine, quality, tod],
     access: [hud, calm, shake, shakeAmount, colors],
   }

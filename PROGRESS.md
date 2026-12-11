@@ -39,7 +39,7 @@ Plan: ELEMENTAL_BASTIONS_MASTER_PLAN.md   Branch: look-and-move
 | 34 | Acceleration, braking and turning | IN PROGRESS | (this commit) | `move.ts` `groundVel`: full run in `runRamp` 0.22 s at any top speed (Air was 0.28 s), a stop skids from the speed it began at (`stopTime` 0.34 s, floor `stopMin` 28 m/s²: a run stops in ~0.25 s, a sprint in 0.31-0.34 s), sharp turns reverse in ~0.37 s; body turn rate falls with speed (`smooth.ts` `yawRate`). Every element in range (`move-feel.test.ts`). Foot-slide check in a browser still to run. |
 | 35 | Stride warping, slopes and stairs | IN PROGRESS | | 35.2 slope speed (`slopeSpeedK`, ±15% at 20°, capped 22%, tested) for the player and bots. 35.1: the walk / jog / sprint clips already blend by speed and play at the rate their feet need (`LOCO`, `GAIT_RATE` 0.6-1.85), so skating only shows outside that; no extra warping yet. 35.3: no walkable stairs (the ground is a smooth height field; city buildings are colliders), so nothing to smooth. Strip still to take. |
 | 36 | Sprint feel | IN PROGRESS | (this commit) | Sprint footfalls kick dust (splash in water / rain mud, nothing on stone) near the camera, not on Low (`SPRINT_FX`, `stepPuff`, tested); a burst at the feet when the player's sprint starts. 36.2 was already there (`pumpArms`, `steadyHead`, camera sprint zoom). Strip still to take. |
-| 37 | Fight stance rules (lock-on) | TODO | | |
+| 37 | Fight stance rules (lock-on) | IN PROGRESS | | Rules in `lockon.ts` (tested), wired in `stepLock`, setting `fightStance` (Auto / Lock-on only / Off). Owed: a strip of the stance turning to a foe; a phone check. |
 | 38 | Fight stance movement | TODO | | |
 | 39 | Fight stance camera | TODO | | |
 | 40 | Lock-on controls | TODO | | |

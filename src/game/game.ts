@@ -114,6 +114,7 @@ import { GroundMarks } from './ground-marks.ts'
 import { BlobShadows } from './blob-shadows.ts'
 import { SquadBanners } from './squad-banner-visuals.ts'
 import { MOVE_FEEL, slopeSpeedK } from './move-feel.ts'
+import { LOCK, newStance, pickTarget, shouldDrop, stepStance, type LockFoe, type StanceMode } from './lockon.ts'
 import { SQUAD_BANNER, bannerKind, holdBanner, poleFor, streamBack } from './squad-banners.ts'
 import { SUN_SHADOW, shadowCentre, snapToTexel } from './sun-shadow.ts'
 import { localTint, type CitySpot as LightCity } from './local-light.ts'
@@ -686,6 +687,15 @@ export class Game {
   private banners!: SquadBanners
   private capLeavingN = new Map<ElementId, number>()
   private sprintWas = false
+  // look plan Step 37: lock-on target (fighter id, -1 none), how long it has been out of sight, the stance, a lock
+  // asked for by the controls (Step 40), the stance setting and the time since the player last fought
+  private lockId = -1
+  private lockHidden = 0
+  private lockHeld = false
+  private stanceMode: StanceMode = 'auto'
+  private stance = newStance()
+  private fightAgo = Infinity
+  private lockFoes: LockFoe[] = []
   private tracks = new WeakMap<Fighter, TrackState>()
   // lagoon ripples from wading fighters (MASTER_PLAN 3.6)
   private wades = new WeakMap<Fighter, WadeState>()
@@ -1972,6 +1982,10 @@ export class Game {
 
   private clearDynamics(): void {
     this.clearBends()
+    this.lockId = -1
+    this.lockHeld = false
+    this.stance = newStance()
+    this.fightAgo = Infinity
     for (const f of this.fighters) {
       this.returnCaptain(f)
       disposeFigure(f.figure)
@@ -3320,6 +3334,7 @@ export class Game {
         if (f.strike.tapped) this.tapBuf = 0.3
         this.tapBuf = Math.max(0, this.tapBuf - dt)
         this.stepPlayerCombo(f, this.tapBuf > 0 && !f.strike.charging, dt)
+        this.stepLock(f, dt)
         if (f.combo.started >= 0 || f.combo.queued) this.tapBuf = 0
         if (f.strike.released) this.castBend(f, pickDir(this.input.forward, f.mv.grounded), f.strike.power)
       } else {
@@ -5373,6 +5388,43 @@ export class Game {
   }
 
   /** A crowd soldier this frame: its baked clip and frame, its armour glow. */
+  /** Look plan Step 37: the fight stance and its lock-on target, once a tick for the player. */
+  private stepLock(p: Fighter, dt: number): void {
+    const attacking = this.input.attack || p.swing >= 0 || p.strike.charging
+    this.fightAgo = attacking || p.hitT < 0.05 ? 0 : this.fightAgo + dt
+    if (p.hitT < LOCK.fightFor) this.fightAgo = Math.min(this.fightAgo, p.hitT)
+    const foes = this.lockFoes
+    foes.length = 0
+    let nearest = Infinity
+    for (const o of this.fightersNear(p.x, p.z, LOCK.drop)) {
+      if (o === p || !o.alive || !this.foe(p.faction, o.faction)) continue
+      const d = Math.hypot(o.x - p.x, o.z - p.z)
+      if (d > LOCK.drop) continue
+      nearest = Math.min(nearest, d)
+      // line of sight is not checked yet (walls): `hidden` stays false
+      foes.push({ id: o.id, x: o.x, z: o.z, alive: true, hidden: false })
+    }
+    stepStance(this.stance, this.stanceMode, nearest, this.fightAgo < LOCK.fightFor, this.lockHeld, dt)
+    if (!this.stance.on) {
+      this.lockId = -1
+      this.lockHidden = 0
+      return
+    }
+    const cur = foes.find((o) => o.id === this.lockId)
+    this.lockHidden = cur?.hidden ? this.lockHidden + dt : 0
+    if (this.lockId < 0 || shouldDrop(cur, p.x, p.z, this.lockHidden)) {
+      this.lockId = pickTarget(foes, p.x, p.z, this.camYaw)
+      this.lockHidden = 0
+      if (this.lockId < 0 && this.lockHeld) this.lockHeld = false
+    }
+  }
+
+  /** The player's lock-on target, if any. */
+  private lockTarget(): Fighter | null {
+    if (this.lockId < 0) return null
+    return this.fighters.find((o) => o.id === this.lockId && o.alive) ?? null
+  }
+
   /** Look plan Step 35.2: slower up a slope, faster down it (on the ground; the rule is move-feel.ts `slopeSpeedK`). */
   private slopeSpeed(f: Fighter, it: MoveIntent): void {
     if (!f.mv.grounded) return
@@ -5565,8 +5617,10 @@ export class Game {
     s.groundAt = hero ? heightAt : null
     s.baseY = heightAt(f.x, f.z) - (f.alive ? 0 : bodySink(f.deadT))
     // an enemy within 15 m keeps the idle guard up (MASTER_PLAN 2.3)
-    const foe = this.nearestFighterNear(f.faction, f.x, f.z, 15)
-    s.foeDist = foe ? Math.hypot(foe.x - f.x, foe.z - f.z) : Infinity
+    const near = this.nearestFighterNear(f.faction, f.x, f.z, 15)
+    s.foeDist = near ? Math.hypot(near.x - f.x, near.z - f.z) : Infinity
+    // Step 37.4: the player looks at the lock-on target when there is one
+    const foe = (hero && this.lockTarget()) || near
     // look plan Step 25.2: head and eyes turn to the nearest foe (Step 37 makes it the lock-on target);
     // with none near, the player's follow the camera and a bot's look ahead
     const lookTo = foe ? Math.atan2(foe.x - f.x, foe.z - f.z) : hero ? this.camYaw : f.drawYaw
@@ -9449,6 +9503,7 @@ export class Game {
     this.input.invertY = s.invertY
     if (this.input.simple !== s.simpleControls) this.input.dropGestures()
     this.input.simple = s.simpleControls
+    this.stanceMode = s.fightStance
     document.body.classList.toggle('eb-simple', s.simpleControls)
     this.audio.setLevels(s)
     this.music.setVolume(s.musicVolume)
@@ -10018,6 +10073,18 @@ export class Game {
           return out
         },
         /** Test hook: stun every foe of the player for `seconds` (they stand still and do not hit back). */
+        /** Look plan Step 37: the fight stance and lock-on target (id -1 = none). */
+        lockInfo() {
+          const t = self.lockTarget()
+          const p = self.player()
+          return { mode: self.stanceMode, stance: self.stance.on, held: self.lockHeld, target: self.lockId, x: t?.x ?? null, z: t?.z ?? null, dist: t && p ? Math.hypot(t.x - p.x, t.z - p.z) : null, hidden: self.lockHidden }
+        },
+        /** Test hook: lock on (true: pick a target now; the manual stance holds it) or let go. */
+        lockOn(on: boolean) {
+          self.lockHeld = on
+          if (!on) self.lockId = -1
+          return self.lockId
+        },
         stillFoes(seconds: number) {
           const p = self.player()
           if (!p) return 0
