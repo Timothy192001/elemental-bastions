@@ -17,7 +17,7 @@ export const SUN_SHADOW = {
   /** menu and intro: a wide box round the middle of the map */
   wide: 110,
   /** blob shadows (Low): radius (m) of a standing fighter of size 1, darkness, and how they fade in the air */
-  blob: { radius: 0.62, alpha: 0.5, fadeHeight: 3.5, grow: 0.35 },
+  blob: { radius: 0.7, alpha: 0.72, fadeHeight: 3.5, grow: 0.35 },
 }
 
 /** Where the shadow box is centred: ahead of the player along the camera's forward (sin yaw, cos yaw). */
