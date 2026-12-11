@@ -588,6 +588,8 @@ function leafCards(n: number, seed: number): THREE.BufferGeometry {
 export const CARD_KEEP = { perMip: 0.3 }
 /** Look plan Step 79.1: share of trees left as dead snags on a fully dry map (times `MapDef.ground.dry`). */
 export const DRY_SNAGS = 0.4
+/** Look plan Step 68.2: extra trees on the hills round the field, drawn on High only. */
+export const TREE_TIERS = { highExtra: 70 }
 
 /** Look plan Step 76.2: grass round an ice pool is frosted at its tips (from the edge out to `reach` m). */
 export const ICE_FROST = { reach: 7, color: 0xdcebf2, most: 0.75 }
@@ -834,9 +836,8 @@ export function buildNature(scene: THREE.Scene): Nature {
   // Look plan Step 79.1: on a dry map some trees are dead snags (bare trunk and branches); the crown is still
   // worked out so the random stream (and every plant after it) stays the same
   const snagK = currentMap().fortress ? 0 : (currentMap().ground?.dry ?? 0) * DRY_SNAGS
-  for (const t of trees) {
+  const plantTree = (t: Tree, tr: () => number) => {
     const canopyBefore = canopy.length
-    const tr = t.kind === 'sakura' ? bloomRand : rand
     const y = heightAt(t.x, t.z) - 0.15
     const h = (t.kind === 'pine' ? 6.5 : t.kind === 'sakura' ? 4.2 : 4.6) * t.s
     q.setFromAxisAngle(up, t.rot)
@@ -873,6 +874,7 @@ export function buildNature(scene: THREE.Scene): Nature {
     const sn = Math.sin(t.x * 12.9898 + t.z * 78.233) * 43758.5453
     if (t.kind !== 'sakura' && sn - Math.floor(sn) < snagK) canopy.length = canopyBefore
   }
+  for (const t of trees) plantTree(t, t.kind === 'sakura' ? bloomRand : rand)
 
   // Look plan Step 75.2: the shrine's giant old cedar beside the centre post, seen from every city (no random
   // numbers used, so every other plant stays where it was; its trunk blocks like any tree's)
@@ -905,6 +907,25 @@ export function buildNature(scene: THREE.Scene): Nature {
     scene.add(rope)
   }
   const big = usesLevels(WORLD_HALF)
+  // Look plan Step 68.2: on High, more trees on the hills round the field (own random stream; outside the field, so
+  // no colliders; drawn last, so lower tiers just draw fewer instances)
+  const baseTrunks = trunkMs.length
+  const baseCrowns = canopy.length
+  if (!big && !mapNow.fortress) {
+    const extraRand = mulberry32(5150)
+    const extra: Tree[] = []
+    for (let tries = 0; tries < TREE_TIERS.highExtra * 25 && extra.length < TREE_TIERS.highExtra; tries++) {
+      const [x, z] = plantSpot(extraRand, reach - FIELD_LIMIT)
+      const kind = extraRand() < 0.6 ? 'pine' : 'maple'
+      const s = 0.8 + extraRand() * 0.6
+      const rot = extraRand() * Math.PI * 2
+      if (Math.max(Math.abs(x), Math.abs(z)) < FIELD_LIMIT + 3) continue
+      if (blocked(x, z, 14) || onRidge(x, z) || onRoadBed(x, z) || slopeAt(x, z) > 0.55) continue
+      if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < 4.5) || extra.some((t) => Math.hypot(t.x - x, t.z - z) < 4.5)) continue
+      extra.push({ x, z, s, kind, rot })
+    }
+    for (const t of extra) plantTree(t, extraRand)
+  }
   const trunks = new Cells(trunkGeo, trunkMat, trunkMs.map((m) => ({ m })), NATURE_FAR.trees, big)
   const crowns = new Cells(canopyGeo, canopyMat, canopy, NATURE_FAR.trees, big)
   for (const set of [trunks, crowns])
@@ -1467,6 +1488,8 @@ export function buildNature(scene: THREE.Scene): Nature {
     nearR = NEAR.r[tier]
     ncx = Number.NaN
     grassMesh.setShare(sh.grass)
+    trunks.setShare(tier === 'high' ? 1 : baseTrunks / trunkMs.length)
+    crowns.setShare(tier === 'high' ? 1 : baseCrowns / canopy.length)
     bushMesh.setShare(sh.small)
     rockMesh.setShare(sh.small)
     leaves.count = sh.leaves

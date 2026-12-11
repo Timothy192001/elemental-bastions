@@ -6,11 +6,23 @@ import { farHaze, hazeChunkOk } from './backdrop.ts'
 
 /** Each layer: distance (m), lowest and highest ridge (m), base colour, and its own wave seed. */
 export const FAR_RIDGES = [
-  { r: 330, lo: 30, hi: 80, color: 0x4b5747, seed: 1.7 },
-  { r: 460, lo: 55, hi: 135, color: 0x5d6b70, seed: 4.1 },
-  { r: 620, lo: 95, hi: 210, color: 0x7f8c99, seed: 8.3 },
+  { r: 330, lo: 30, hi: 80, color: 0x3f4d3a, seed: 1.7, trees: true },
+  { r: 460, lo: 55, hi: 135, color: 0x5d6b70, seed: 4.1, trees: false },
+  { r: 620, lo: 95, hi: 210, color: 0x7f8c99, seed: 8.3, trees: false },
 ]
 export const SKYLINE = { segments: 256, foot: -30, snowFrom: 0.82 }
+/** Look plan Step 68: the nearest ridge is forested: tree tips (m tall, about every `every` m) along its top. */
+export const TREELINE = { every: 5, tall: 7, segmentsPer: 4 }
+
+/** Extra height of the tree tips at angle a on a ridge of radius r (0..TREELINE.tall): pointed crowns, uneven. */
+export function treeTip(a: number, r: number): number {
+  const u = (a * r) / TREELINE.every
+  const i = Math.floor(u)
+  const f = u - i
+  const h = Math.sin(i * 12.9898) * 43758.5453
+  const k = 0.55 + 0.45 * (h - Math.floor(h))
+  return TREELINE.tall * k * (1 - Math.abs(f - 0.5) * 2)
+}
 
 /** A smooth ridge 0..1 round the circle (whole-number waves only, so it meets itself at 2π). */
 export function ridgeShape(seed: number, a: number): number {
@@ -36,8 +48,8 @@ export function ridgeHeight(layer: number, a: number): number {
 export function buildFarRidges(scene: THREE.Scene, y0 = 0): THREE.Object3D[] {
   if (!hazeChunkOk()) return []
   const out: THREE.Object3D[] = []
-  const n = SKYLINE.segments
   FAR_RIDGES.forEach((L, li) => {
+    const n = SKYLINE.segments * (L.trees ? TREELINE.segmentsPer : 1)
     const pos = new Float32Array((n + 1) * 2 * 3)
     const col = new Float32Array((n + 1) * 2 * 3)
     const idx: number[] = []
@@ -45,12 +57,14 @@ export function buildFarRidges(scene: THREE.Scene, y0 = 0): THREE.Object3D[] {
     const top = base.clone().lerp(new THREE.Color(0xdfe6ec), li === FAR_RIDGES.length - 1 ? 0.25 : 0.12)
     for (let i = 0; i <= n; i++) {
       const a = (i / n) * Math.PI * 2
-      const h = ridgeHeight(li, a)
+      const tip = L.trees ? treeTip(a, L.r) : 0
+      const h = ridgeHeight(li, a) + tip
       const x = Math.sin(a) * L.r
       const z = Math.cos(a) * L.r
       pos.set([x, y0 + SKYLINE.foot, z, x, y0 + h, z], i * 6)
       const snow = li === FAR_RIDGES.length - 1 ? Math.max(0, (ridgeShape(L.seed, a) - SKYLINE.snowFrom) / (1 - SKYLINE.snowFrom)) : 0
       const c = top.clone().lerp(new THREE.Color(0xf2f4f6), snow * 0.7)
+      if (L.trees) c.copy(base).multiplyScalar(0.85 + (tip / TREELINE.tall) * 0.1)
       col.set([base.r * 0.8, base.g * 0.8, base.b * 0.8, c.r, c.g, c.b], i * 6)
       if (i < n) {
         const k = i * 2

@@ -23,3 +23,13 @@ for (let i = 0; i < 360; i += 7) {
   assert.ok(Math.max(elev(1), elev(2)) > elev(0) * 0.8, `back layers show at ${i}`)
 }
 console.log('skyline tests passed')
+import { TREELINE, treeTip } from './skyline.ts'
+// tree tips: within 0..tall, pointed (zero between crowns), and many along the ridge
+let zeros = 0
+for (let i = 0; i < 4000; i++) {
+  const t = treeTip((i / 4000) * Math.PI * 2, 330)
+  assert.ok(t >= 0 && t <= TREELINE.tall)
+  if (t < 0.3) zeros++
+}
+assert.ok(zeros > 50, 'gaps between crowns')
+console.log('treeline tests passed')
