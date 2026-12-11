@@ -3262,9 +3262,9 @@ const LACQUER_TINT: Partial<Record<ElementId, [number, number, number]>> = {
 }
 
 function finishElement(root: THREE.Object3D, id: ElementId): void {
-  const marksU = { value: new THREE.Vector4() }
+  const marksU = { value: new THREE.Vector4(0, 0, 0, 0) } // not Vector4(): its w = 1 is full frost
   root.userData.marksU = marksU
-  const rimU = { value: new THREE.Vector4() }
+  const rimU = { value: new THREE.Vector4(0, 0, 0, 0) }
   root.userData.rimU = rimU
   const fadeU = { value: 1 }
   root.userData.fadeU = fadeU

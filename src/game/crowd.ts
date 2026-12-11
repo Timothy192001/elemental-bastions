@@ -581,8 +581,8 @@ function bakeGrips(b: Record<string, THREE.Object3D | undefined>, out: Float32Ar
 }
 
 /** The captain's material, reading the vertex from the baked textures (its own shader looks kept). */
-const CROWD_MARKS = { value: new THREE.Vector4() }
-const CROWD_RIM = { value: new THREE.Vector4() }
+const CROWD_MARKS = { value: new THREE.Vector4(0, 0, 0, 0) } // Vector4() starts with w = 1 (full frost)
+const CROWD_RIM = { value: new THREE.Vector4(0, 0, 0, 0) }
 const CROWD_WHOLE = { value: 1 }
 
 function crowdMaterial(src: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
