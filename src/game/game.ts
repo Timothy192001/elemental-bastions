@@ -10375,6 +10375,11 @@ export class Game {
         stormPress() {
           self.toggleStorm()
         },
+        /** Step 56 effects audit: Energy back to full, the kit's wait cleared. */
+        fillEnergy() {
+          self.energy = SIGNATURE.energy.max
+          self.kitBusy = 0
+        },
         kitInfo() {
           const p = self.player()
           return {
