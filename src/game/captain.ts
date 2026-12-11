@@ -3130,6 +3130,48 @@ function addLightLayer(mat: THREE.MeshStandardMaterial, key: string, frag: strin
   mat.needsUpdate = true
 }
 
+/** Look plan Step 22: element marks on this captain (scorch, damp, dust, frost; 0..1 each), one vec4 per captain
+ *  (`root.userData.marksU`), set every frame by the game from the fighter it is drawing. */
+const MARKS_COL = `
+{
+  #ifdef USE_MAP
+    vec2 ebQ = vMapUv * 24.0;
+    vec2 ebI = floor(ebQ); vec2 ebF = fract(ebQ); ebF = ebF * ebF * (3.0 - 2.0 * ebF);
+    float ebA = fract(sin(dot(ebI, vec2(12.9898, 78.233))) * 43758.5453);
+    float ebB = fract(sin(dot(ebI + vec2(1.0, 0.0), vec2(12.9898, 78.233))) * 43758.5453);
+    float ebC = fract(sin(dot(ebI + vec2(0.0, 1.0), vec2(12.9898, 78.233))) * 43758.5453);
+    float ebD = fract(sin(dot(ebI + vec2(1.0, 1.0), vec2(12.9898, 78.233))) * 43758.5453);
+    float ebPatch = 0.45 + 0.55 * mix(mix(ebA, ebB, ebF.x), mix(ebC, ebD, ebF.x), ebF.y);
+  #else
+    float ebPatch = 0.75;
+  #endif
+  diffuseColor.rgb *= 1.0 - uMarks.x * 0.7 * ebPatch;
+  diffuseColor.rgb *= 1.0 - uMarks.y * 0.3;
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6, 0.56, 0.5), uMarks.z * 0.55 * ebPatch);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.88, 1.0), uMarks.w * 0.45);
+}`
+const MARKS_ROUGH = `
+roughnessFactor = mix(roughnessFactor, 0.28, uMarks.y * 0.6 + uMarks.w * 0.3);
+roughnessFactor = mix(roughnessFactor, 1.0, uMarks.z * 0.5);`
+
+function addMarks(mat: THREE.MeshStandardMaterial, u: { value: THREE.Vector4 }): void {
+  if (mat.userData.marks) return
+  mat.userData.marks = true
+  const prev = mat.onBeforeCompile
+  const prevKey = mat.customProgramCacheKey()
+  mat.onBeforeCompile = (sh, r) => {
+    prev.call(mat, sh, r)
+    sh.uniforms.uMarks = u
+    sh.fragmentShader =
+      'uniform vec4 uMarks;\n' +
+      sh.fragmentShader
+        .replace('#include <map_fragment>', '#include <map_fragment>\n' + MARKS_COL)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + MARKS_ROUGH)
+  }
+  mat.customProgramCacheKey = () => prevKey + '|eb-marks'
+  mat.needsUpdate = true
+}
+
 function addCoat(mat: THREE.MeshStandardMaterial): void {
   addLightLayer(mat, 'eb-coat', COAT_FRAG, { uCoat: COAT.strength })
 }
@@ -3141,6 +3183,8 @@ const LACQUER_TINT: Partial<Record<ElementId, [number, number, number]>> = {
 }
 
 function finishElement(root: THREE.Object3D, id: ElementId): void {
+  const marksU = { value: new THREE.Vector4() }
+  root.userData.marksU = marksU
   const mats = new Set<THREE.MeshStandardMaterial>()
   root.traverse((o) => {
     const m = o as THREE.Mesh
@@ -3172,6 +3216,7 @@ function finishElement(root: THREE.Object3D, id: ElementId): void {
       addLightLayer(mat, 'eb-cloth', CLOTH_FRAG)
     }
     if (/leather/.test(name)) addLightLayer(mat, 'eb-leather', LEATHER_FRAG)
+    if (/lacquer|fabric|torso_cloth|leather/.test(name)) addMarks(mat, marksU)
   }
   const ASH = new THREE.Color(0.075, 0.07, 0.068)
   const MUD = new THREE.Color(0.075, 0.048, 0.024)

@@ -115,6 +115,7 @@ import { BlobShadows } from './blob-shadows.ts'
 import { SUN_SHADOW, shadowCentre, snapToTexel } from './sun-shadow.ts'
 import { localTint, type CitySpot as LightCity } from './local-light.ts'
 import { gradeFor } from './grade.ts'
+import { clearMarks, fadeMarks, markHit, newMarks, type Marks } from './marks.ts'
 import { TONE, easeExposure, eyeTarget, insideCity, isToneCurve, type ToneCurve } from './exposure.ts'
 import { ART_SFX, ELEMENT_SFX, FLIGHT_SFX, landCues, shotSize } from './element-sfx.ts'
 import { footSound, paceFor, surfaceAt as footSurface, type Pace } from './footsteps.ts'
@@ -270,6 +271,8 @@ interface Fighter {
   // seconds left soaked by a water hit, and of frost on the armour from an ice hit (MASTER_PLAN 6.2)
   soakT: number
   frostT: number
+  // element marks building up over the fight (look plan Step 22, marks.ts)
+  marks: Marks
   // seconds left of an air hit's gust whipping hair and cloth, and its push (m/s, world) (MASTER_PLAN 6.4)
   gustT: number
   gustX: number
@@ -2206,6 +2209,7 @@ export class Game {
       heatT: -1,
       soakT: 0,
       frostT: 0,
+      marks: newMarks(),
       gustT: 0,
       gustX: 0,
       gustZ: 0,
@@ -3119,6 +3123,7 @@ export class Game {
     f.slowT = 0
     f.soakT = 0
     f.frostT = 0
+    clearMarks(f.marks)
     f.kx = 0
     f.kz = 0
     f.swing = -1
@@ -3163,6 +3168,7 @@ export class Game {
       if (f.heatT >= 0) f.heatT = f.heatT + dt > FIRE.heat.time ? -1 : f.heatT + dt
       f.slowT = Math.max(0, f.slowT - dt)
       f.soakT = Math.max(0, f.soakT - dt)
+      fadeMarks(f.marks, dt)
       f.gustT = Math.max(0, f.gustT - dt)
       f.sinceDown += dt
       f.sinceStagger += dt
@@ -5373,6 +5379,9 @@ export class Game {
     if (((f.role === 'player' && this.harmonist) || f.hero === 'harmonist') && anim.root.userData.harmEl !== f.bendEl) harmonizeCaptain(anim, f.bendEl)
     // the Hollow Legion's look on a lent or worn captain (9.4); off again when the captain goes back to the pool
     legionCaptain(anim, f.legion ? LEGION.tint[f.legion] : 0)
+    // element marks (look plan Step 22): this captain shows the fighter it is drawing now (lent captains too)
+    const marksU = anim.root.userData.marksU as { value: THREE.Vector4 } | undefined
+    if (marksU) marksU.value.set(f.marks.scorch, f.marks.damp, f.marks.dust, frostLevel(f.frostT))
     // Mesh detail by distance: coarser versions once their error is under ~1.5 px. (The Harmonist never takes
     // the merged crowd level: it is painted from the element textures and would lose the black outfit.)
     this.renderer.getDrawingBufferSize(this.lodBuf)
@@ -5542,6 +5551,7 @@ export class Game {
     f.slowT = 0
     f.soakT = 0
     f.frostT = 0
+    clearMarks(f.marks)
     f.kx = 0
     f.kz = 0
     f.swing = -1
@@ -6442,6 +6452,8 @@ export class Game {
     const knock = (blocked ? strike.knock * GUARD.blockKnock : strike.knock) * classKnock
     victim.hp -= damage
     this.lastDamage = damage
+    // look plan Step 22: the attacker's element marks the one hit (scorch, damp, dust)
+    if (attacker && damage > 0) markHit(victim.marks, attacker.bendEl, damage / Math.max(1, victim.maxHp))
     // the Harmonist's hits (9.7): marked for assists; three or more in one move fill the Storm meter a little
     if (attacker && damage > 0 && this.isHarmonist(attacker) && this.foe(victim.faction, attacker.faction)) {
       victim.harmT = this.matchTime
