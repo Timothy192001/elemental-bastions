@@ -59,9 +59,19 @@ const ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swif
       // punch
       if (input === 'keys') await p.keyboard.down('j')
       if (input === 'pad') await pad([0, 0, 0, 0], [2])
-      if (input === 'touch') await p.tap('#btn-attack').catch((e) => errs.push('tap punch ' + e.message))
+      // the Punch button counts while a finger is down: hold a real touch across the step (a tap's down and up
+      // would both land before the sim reads it, which a phone's frames never do)
+      let tc = null
+      if (input === 'touch') {
+        const bb = await p.locator('#btn-attack').boundingBox().catch(() => null)
+        if (bb) {
+          tc = await p.context().newCDPSession(p)
+          await tc.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: bb.x + bb.width / 2, y: bb.y + bb.height / 2, id: 2 }] })
+        } else errs.push('no #btn-attack')
+      }
       await step(0.1)
       const punch = await p.evaluate(() => window.__bastions.punchInfo().step)
+      if (tc) await tc.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
       if (input === 'keys') await p.keyboard.up('j')
       if (input === 'pad') await pad([0, 0, 0, 0], [])
       await step(0.5)
@@ -71,7 +81,7 @@ const ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swif
       await ctx.close()
     }
   }
-  const bad = rows.filter((r) => r.errors.length || r.moved < 1 || r.jumped < 0.3)
+  const bad = rows.filter((r) => r.errors.length || r.moved < 1 || r.jumped < 0.3 || r.punch < 0)
   console.log(JSON.stringify({ runs: rows.length, bad: bad.length }))
   await b.close()
 })().catch((e) => { console.error(e); process.exit(1) })
