@@ -27,31 +27,56 @@ export function rockMaterial(): THREE.MeshStandardMaterial {
   return rockMat
 }
 
-/** A lumpy rock: an icosahedron with its corners pushed in and out (fixed seed per shape). */
-export function rockGeometry(radius: number, seed = 1): THREE.BufferGeometry {
-  const geo = new THREE.IcosahedronGeometry(radius, 1)
+/**
+ * A broken rock (element look pass, 11 Dec): an icosahedron pushed out by smooth 3D noise, then cut by
+ * two to four planes so it has the flat split faces of real rubble. Fixed seed per shape. Small rocks
+ * (under 0.3 m, drawn by the hundred) stay at the coarse mesh; bigger ones get four times the faces.
+ */
+export function rockGeometry(radius: number, seed = 1, detail = radius < 0.3 ? 1 : 2): THREE.BufferGeometry {
+  const geo = new THREE.IcosahedronGeometry(1, detail)
   const pos = geo.attributes.position as THREE.BufferAttribute
   let s = seed * 9301 + 49297
   const rnd = () => {
     s = (s * 16807) % 2147483647
     return s / 2147483647
   }
-  // the same corner appears in several faces: push each distinct corner once
-  const seen = new Map<string, number>()
+  // a few random lumps: their sum is the rock's smooth bulge
+  const lumps: [number, number, number, number][] = []
+  for (let i = 0; i < 6; i++) {
+    const a = rnd() * Math.PI * 2, y = rnd() * 2 - 1, r = Math.sqrt(1 - y * y)
+    lumps.push([Math.cos(a) * r, y, Math.sin(a) * r, (rnd() - 0.35) * 0.35])
+  }
+  // the split faces
+  const cuts: [number, number, number, number][] = []
+  const nCuts = 2 + Math.floor(rnd() * 3)
+  for (let i = 0; i < nCuts; i++) {
+    const a = rnd() * Math.PI * 2, y = rnd() * 1.6 - 0.8, r = Math.sqrt(1 - y * y)
+    cuts.push([Math.cos(a) * r, y, Math.sin(a) * r, 0.62 + rnd() * 0.25])
+  }
+  // the same corner appears in several faces: move each distinct corner once
+  const seen = new Map<string, [number, number, number]>()
   const v = new THREE.Vector3()
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i)
     const key = `${v.x.toFixed(3)},${v.y.toFixed(3)},${v.z.toFixed(3)}`
-    let k = seen.get(key)
-    if (k === undefined) {
-      k = 0.72 + rnd() * 0.5
-      seen.set(key, k)
+    let p = seen.get(key)
+    if (!p) {
+      let k = 0.86
+      for (const [lx, ly, lz, w] of lumps) k += w * Math.pow(Math.max(0, v.x * lx + v.y * ly + v.z * lz), 3)
+      // fine grain: a little jitter per corner so faces catch the light differently
+      k *= 0.95 + rnd() * 0.1
+      let x = v.x * k, y = v.y * k * 0.8, z = v.z * k
+      for (const [nx, ny, nz, d] of cuts) {
+        const over = x * nx + y * ny + z * nz - d
+        if (over > 0) { x -= nx * over; y -= ny * over; z -= nz * over }
+      }
+      p = [x * radius, y * radius, z * radius]
+      seen.set(key, p)
     }
-    v.multiplyScalar(k)
-    v.y *= 0.8
-    pos.setXYZ(i, v.x, v.y, v.z)
+    pos.setXYZ(i, p[0], p[1], p[2])
   }
   geo.computeVertexNormals()
+  geo.computeBoundingSphere()
   return geo
 }
 
