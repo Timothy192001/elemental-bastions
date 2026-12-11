@@ -202,7 +202,8 @@ export class SetupPanel {
         b.title = m.blurb
         // look plan Step 84: the map's preview behind its name (baked by tools/shots/map-previews.cjs)
         b.classList.add('ebq-map')
-        b.style.setProperty('--pv', `url("maps/${m.id}.jpg")`)
+        // a url() in a custom property resolves against the stylesheet that uses it (dist/assets/), so give it a full URL
+        b.style.setProperty('--pv', `url("${new URL(`maps/${m.id}.jpg`, document.baseURI).href}")`)
         return b
       }),
     )
