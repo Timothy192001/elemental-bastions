@@ -131,3 +131,20 @@ console.log('camera tests passed')
   assert.equal(normalizeAssist('nope'), 'gentle')
   console.log('camera phone-help tests passed')
 }
+
+// Step 52: shake cap and the core-break camera
+{
+  const { stackTrauma, SHAKE, coreCamSpot, wantsCoreCam, CORE_CAM } = await import('./camera.ts')
+  assert.equal(stackTrauma(0, 0.5), 0.5, 'a lone shake is itself')
+  assert.ok(stackTrauma(0.5, 0.5) < 1 && stackTrauma(0.5, 0.5) > 0.5, 'two add up, but not fully')
+  let t = 0
+  for (let i = 0; i < 20; i++) t = stackTrauma(t, 0.6)
+  assert.equal(t, SHAKE.cap, 'never past the cap however many')
+  assert.equal(stackTrauma(0.7, 0), 0.7)
+  // the camera sits low between you and the core, and looks up at it
+  const s = coreCamSpot(0, 0, 0, 30, 0.5)
+  assert.ok(s.z < 30 && s.z > 20, 'in front of the core, on your side')
+  assert.ok(s.y < 1 && s.ly > s.y, 'low, looking up')
+  assert.ok(wantsCoreCam(20, false, false) && !wantsCoreCam(20, true, false) && !wantsCoreCam(CORE_CAM.range + 1, false, false) && !wantsCoreCam(5, false, true))
+  console.log('camera shake and core-cam tests passed')
+}

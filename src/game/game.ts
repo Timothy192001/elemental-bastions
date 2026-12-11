@@ -145,7 +145,7 @@ import {
 } from './horde.ts'
 import { HordeVisuals } from './horde-visuals.ts'
 import { ARMY as CROWD_ARMY, armySpot, cellKey, cellsAround, crowdPose, pickFull, gaitCycles, thinkInterval, type CrowdLook } from './army.ts'
-import { CAMERA, LOCK_CAM, RECENTER, cameraFloor, lockSwing, lookAhead, makeCamFeel, recenterYaw, stepCamFeel, type CamAssist } from './camera.ts'
+import { CAMERA, CORE_CAM, LOCK_CAM, RECENTER, coreCamSpot, wantsCoreCam, cameraFloor, lockSwing, lookAhead, makeCamFeel, recenterYaw, stepCamFeel, type CamAssist } from './camera.ts'
 import { DEFAULT_TIME, SKIES, bounceColor, sunDirection, type TimeOfDay } from './sky.ts'
 import './atmosphere.ts'
 import { setCinematic } from './cinematic.ts'
@@ -854,6 +854,9 @@ export class Game {
   private lastBlow = { x: 0, y: 0, z: 0, t: -99 }
   private finishT = -1
   private artCine: { t: number; yaw: number } | null = null
+  /** Step 52.2: the short low camera on a core break near you */
+  private coreCine: { t: number; x: number; z: number } | null = null
+  private coreCines = 0
   private artWarn: THREE.Mesh | null = null
   private artCone: THREE.Mesh | null = null
   /** The warlord's War Slam winding up (9.4 extra): its own slot and ring, so it never blocks the player's Art. */
@@ -1847,6 +1850,7 @@ export class Game {
     this.energyIdle = 99
     this.lastBlow.t = -99
     this.artCine = null
+    this.coreCine = null
     if (this.artWarn) this.artWarn.visible = false
     if (this.artCone) this.artCone.visible = false
     this.warSlam = null
@@ -7366,6 +7370,11 @@ export class Game {
     this.audio.shatter(this.coreSpot(id))
     this.audio.duck(1)
     this.feel.onCoreDestroyed()
+    const pc = this.player()
+    if (pc && pc.alive && this.phase === 'play' && !this.artCine && wantsCoreCam(Math.hypot(LAYOUTS[id].x - pc.x, LAYOUTS[id].z - pc.z), this.reduceMotion, !!this.camPin)) {
+      this.coreCine = { t: 0, x: LAYOUTS[id].x, z: LAYOUTS[id].z }
+      this.coreCines++
+    }
     this.fx.coreShatter(LAYOUTS[id].x, LAYOUTS[id].z, ELEMENTS[id].accent)
     if (id === this.element) this.music.stinger('coreLost')
   }
@@ -7784,6 +7793,26 @@ export class Game {
 
   // The Art's camera moment (MASTER_PLAN 6.5): the first Art of a match swings the camera round to the
   // front of the caster for about a second, then back. Looking around or striking skips it.
+  /** Step 52.2: the core-break camera: low beside the line to the broken core, looking up; 1 s, a look or a
+   *  strike skips it, the match's end takes over. */
+  private coreCamera(look: { dx: number; dy: number }, dt: number): void {
+    const c = this.coreCine
+    if (!c) return
+    const p = this.player()
+    c.t += dt
+    if (!p || !p.alive || this.phase !== 'play' || c.t >= CORE_CAM.time || Math.abs(look.dx) + Math.abs(look.dy) > 24 || this.input.attack) {
+      this.coreCine = null
+      return
+    }
+    const k = cineBlend(c.t, { ...ART_CINE, time: CORE_CAM.time, ease: CORE_CAM.ease })
+    if (k <= 0) return
+    const s = coreCamSpot(p.x, p.z, c.x, c.z, c.t)
+    this.camera.position.lerp(this.cineAim.set(s.x, heightAt(s.x, s.z) + s.y, s.z), k)
+    const fwd = this.cineAim.set(0, 0, -1).applyQuaternion(this.camera.quaternion).multiplyScalar(6).add(this.camera.position)
+    fwd.lerp(this.cineLook.set(s.lx, heightAt(s.lx, s.lz) + s.ly, s.lz), k)
+    this.camera.lookAt(fwd)
+  }
+
   private artCamera(look: { dx: number; dy: number }): void {
     const c = this.artCine
     if (!c) return
@@ -9168,6 +9197,7 @@ export class Game {
     this.camera.position.copy(this.camPos)
     this.camera.lookAt(aim)
     this.artCamera(look)
+    this.coreCamera(look, dt)
     this.finishCamera()
     if (this.camPin) {
       this.camera.position.copy(this.camPin.from)
@@ -10302,6 +10332,8 @@ export class Game {
             pending: self.pendingArt ? { t: self.pendingArt.t, element: self.pendingArt.f.faction } : null,
             warn: !!(self.artWarn?.visible || self.artCone?.visible),
             cine: self.artCine ? self.artCine.t : null,
+            coreCine: self.coreCine ? +self.coreCine.t.toFixed(2) : null,
+            coreCines: self.coreCines,
             seen: self.artSeen,
             cd: self.artCd,
             reduceMotion: self.reduceMotion,

@@ -206,3 +206,42 @@ export function touchLookGain(px: number, ms: number): number {
   const u = Math.max(0, Math.min(1, (speed - TOUCH_LOOK.from) / (TOUCH_LOOK.to - TOUCH_LOOK.from)))
   return TOUCH_LOOK.slow + (TOUCH_LOOK.fast - TOUCH_LOOK.slow) * u * u * (3 - 2 * u)
 }
+
+/** Look plan Step 52.3: shakes do not stack past a cap. A new shake on top of one already running adds only
+ *  `stack` of the smaller one to the larger, never past `cap`. */
+export const SHAKE = { cap: 0.85, stack: 0.35 }
+
+export function stackTrauma(cur: number, add: number): number {
+  if (!(add > 0)) return cur
+  const hi = Math.max(cur, add)
+  const lo = Math.min(cur, add)
+  return Math.min(SHAKE.cap, hi + lo * SHAKE.stack)
+}
+
+/** Look plan Step 52.2: a short low camera when a core breaks near you: 1 s, skippable, not with Reduce Motion.
+ *  The camera drops low beside the line from you to the core and looks up at it. */
+export const CORE_CAM = { time: 1.0, ease: 0.25, range: 70, back: 6.5, side: 2.4, height: 0.7, lookUp: 2.6 }
+
+/** Where the core-break camera sits (x, y above the ground there, z) and looks (x, y above the core's ground, z). */
+export function coreCamSpot(px: number, pz: number, cx: number, cz: number, t: number): { x: number; y: number; z: number; lx: number; ly: number; lz: number } {
+  let dx = cx - px
+  let dz = cz - pz
+  const d = Math.hypot(dx, dz) || 1
+  dx /= d
+  dz /= d
+  // from the core back toward you, a little to the side, drifting sideways over the shot
+  const back = Math.min(CORE_CAM.back, d * 0.8)
+  const side = CORE_CAM.side * (0.7 + 0.6 * Math.min(1, t / CORE_CAM.time))
+  return {
+    x: cx - dx * back + -dz * side,
+    y: CORE_CAM.height,
+    z: cz - dz * back + dx * side,
+    lx: cx,
+    ly: CORE_CAM.lookUp,
+    lz: cz,
+  }
+}
+
+export function wantsCoreCam(dist: number, reduceMotion: boolean, pinned: boolean): boolean {
+  return !reduceMotion && !pinned && dist <= CORE_CAM.range
+}
