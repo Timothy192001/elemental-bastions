@@ -155,3 +155,22 @@ export function orbitWant(px: number, pz: number, tx: number, tz: number, wx: nu
   const c = Math.max(-m * 0.5, Math.min(m * 0.5, (h - r) * STRAFE.hold - drift))
   return { x: txv + ux * c, z: tzv + uz * c, hold: h }
 }
+
+/**
+ * Look plan Step 41: stepping in to a strike. A punch or kick at a locked or nearby foe `from`-`to` m away
+ * slides the striker in, along the ground, to `close` of its reach (at most `max` m), over `time` s of the
+ * wind-up (never past the moment the hit lands). Bots step in by their skill (`bot`); `cone` is how far off
+ * the facing an unlocked foe may be.
+ */
+export const STEP_IN = { from: 1.5, to: 4, max: 2.5, close: 0.8, time: 0.16, cone: 1.05, bot: { recruit: 0.5, samurai: 0.8, shogun: 1 } }
+
+/** Metres to step in toward a foe `dist` m away for a hit of reach `reach` (0 = no step). */
+export function stepInDistance(dist: number, reach: number, share = 1): number {
+  if (dist < STEP_IN.from || dist > STEP_IN.to) return 0
+  return Math.max(0, Math.min(STEP_IN.max, dist - reach * STEP_IN.close)) * Math.max(0, Math.min(1, share))
+}
+
+/** Seconds the step-in takes: `STEP_IN.time`, but done before the hit lands (`hitAt` s after the start). */
+export function stepInTime(hitAt: number): number {
+  return Math.max(0.05, Math.min(STEP_IN.time, hitAt * 0.85))
+}

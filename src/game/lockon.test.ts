@@ -91,3 +91,16 @@ console.log('lockon tests passed')
   assert.equal(inw.z, 5)
   console.log('lockon strafe tests passed')
 }
+
+// Step 41: the step-in
+{
+  const { stepInDistance, stepInTime, STEP_IN } = await import('./lockon.ts')
+  assert.equal(stepInDistance(1.2, 1.4), 0, 'already close: no step')
+  assert.equal(stepInDistance(5, 1.4), 0, 'too far: no step')
+  const d = stepInDistance(3, 1.4)
+  assert.ok(Math.abs(d - (3 - 1.4 * STEP_IN.close)) < 1e-9, 'steps to striking range')
+  assert.ok(stepInDistance(4, 0.5) <= STEP_IN.max, 'at most max')
+  assert.ok(Math.abs(stepInDistance(3, 1.4, 0.5) - d * 0.5) < 1e-9, 'bots by skill')
+  assert.ok(stepInTime(0.3) <= STEP_IN.time && stepInTime(0.1) < 0.1, 'done before the hit lands')
+  console.log('lockon step-in tests passed')
+}

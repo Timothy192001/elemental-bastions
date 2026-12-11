@@ -114,7 +114,7 @@ import { GroundMarks } from './ground-marks.ts'
 import { BlobShadows } from './blob-shadows.ts'
 import { SquadBanners } from './squad-banner-visuals.ts'
 import { MOVE_FEEL, slopeSpeedK } from './move-feel.ts'
-import { LOCK, STRAFE, newStance, orbitWant, pickTarget, shouldDrop, stepStance, strafeLegs, switchTarget, type LockFoe, type StanceMode } from './lockon.ts'
+import { LOCK, STEP_IN, STRAFE, newStance, stepInDistance, stepInTime, orbitWant, pickTarget, shouldDrop, stepStance, strafeLegs, switchTarget, type LockFoe, type StanceMode } from './lockon.ts'
 import { SQUAD_BANNER, bannerKind, holdBanner, poleFor, streamBack } from './squad-banners.ts'
 import { SUN_SHADOW, shadowCentre, snapToTexel } from './sun-shadow.ts'
 import { localTint, type CitySpot as LightCity } from './local-light.ts'
@@ -286,6 +286,10 @@ interface Fighter {
   // look plan Step 38: the legs' turn off the facing while strafing (eased), and a backpedal
   hipYaw: number
   strafeBack: boolean
+  // look plan Step 41: the step-in slide toward a strike's target (m/s) and the seconds left of it
+  stepVx: number
+  stepVz: number
+  stepT: number
   /** look plan Step 29: a crowd soldier's stride phase in cycles of its moving clip (random start, so lines do not step together) */
   gait: number
   // seconds left of an air hit's gust whipping hair and cloth, and its push (m/s, world) (MASTER_PLAN 6.4)
@@ -2276,6 +2280,9 @@ export class Game {
       capLeaving: false,
       hipYaw: 0,
       strafeBack: false,
+      stepVx: 0,
+      stepVz: 0,
+      stepT: 0,
       gait: Math.random(),
       gustT: 0,
       gustX: 0,
@@ -3345,7 +3352,8 @@ export class Game {
         this.edge.dodgeSide = 0
         this.edge.dash = false
         this.stepPlayerMove(f, dt)
-        const slid = slideVelocity(f.x, f.z, f.mv.vx + f.kx, f.mv.vz + f.kz, f.radius, this.nearCircles(f.x, f.z))
+        const [sx, sz] = this.stepInVel(f, dt)
+        const slid = slideVelocity(f.x, f.z, f.mv.vx + f.kx + sx, f.mv.vz + f.kz + sz, f.radius, this.nearCircles(f.x, f.z))
         f.x += slid.vx * dt
         f.z += slid.vz * dt
         f.moving = mag
@@ -3434,7 +3442,8 @@ export class Game {
           vx += -vel.vz * side * 0.85
           vz += vel.vx * side * 0.85
         }
-        const slid = slideVelocity(f.x, f.z, vx + f.kx, vz + f.kz, f.radius, nearWalls)
+        const [sx, sz] = this.stepInVel(f, dt)
+        const slid = slideVelocity(f.x, f.z, vx + f.kx + sx, vz + f.kz + sz, f.radius, nearWalls)
         f.x += slid.vx * dt
         f.z += slid.vz * dt
         const aim = point ?? dest
@@ -3635,8 +3644,11 @@ export class Game {
     stepCombo(c, hits, pressed, dt / CLASSES[f.cls].period)
     if (c.started >= 0) {
       const h = hits[c.started]
-      // Cut where you are looking, stepping into it.
-      f.yaw = this.camYaw
+      // Cut where you are looking (at the lock-on target when locked), stepping into it; Step 41: a foe
+      // 1.5-4 m away draws a short slide in to striking range during the wind-up
+      const target = this.stepInTarget(f, this.camYaw)
+      f.yaw = target && this.lockId === target.id ? Math.atan2(target.x - f.x, target.z - f.z) : this.camYaw
+      if (target) this.startStepIn(f, target, h.reach * f.reach, h.hitAt * CLASSES[f.cls].period, 1)
       const push = h.lunge * 3.2
       f.kx += Math.sin(f.yaw) * push
       f.kz += Math.cos(f.yaw) * push
@@ -6416,7 +6428,58 @@ export class Game {
       const gap = f.period * BOT_CHAIN_GAP
       f.cooldown = act.comboLeft > 0 ? gap : f.period * act.comboLen - gap * (act.comboLen - 1)
     }
+    // Step 41.3: bots step in too, as far as their skill allows
+    if (f.role !== 'player') {
+      const t = this.stepInTarget(f, f.yaw)
+      if (t) this.startStepIn(f, t, f.reach, 0.18, this.stepInShare(f))
+    }
     this.warnSwing(f, 0.18)
+  }
+
+  /** Step 41: the foe a strike steps in to: the lock-on target, else the nearest foe within reach of a step in front. */
+  private stepInTarget(f: Fighter, facing: number): Fighter | null {
+    if (!f.mv.grounded || f.stunT > 0) return null
+    if (f.role === 'player') {
+      const lock = this.stance.on ? this.lockTarget() : null
+      if (lock) return lock
+    }
+    let best: Fighter | null = null
+    let bestD = STEP_IN.to
+    for (const o of this.fightersNear(f.x, f.z, STEP_IN.to)) {
+      if (o === f || !o.alive || !this.foe(f.faction, o.faction)) continue
+      const d = Math.hypot(o.x - f.x, o.z - f.z)
+      if (d > bestD) continue
+      const off = Math.atan2(Math.sin(Math.atan2(o.x - f.x, o.z - f.z) - facing), Math.cos(Math.atan2(o.x - f.x, o.z - f.z) - facing))
+      if (Math.abs(off) > STEP_IN.cone) continue
+      bestD = d
+      best = o
+    }
+    return best
+  }
+
+  private startStepIn(f: Fighter, t: Fighter, reach: number, hitAt: number, share: number): void {
+    const d = Math.hypot(t.x - f.x, t.z - f.z)
+    const go = stepInDistance(d, reach, share)
+    if (go <= 0.02) return
+    const time = stepInTime(hitAt)
+    f.stepVx = ((t.x - f.x) / d) * (go / time)
+    f.stepVz = ((t.z - f.z) / d) * (go / time)
+    f.stepT = time
+    if (f.role === 'player') this.stepIns++
+  }
+
+  /** The step-in's velocity this tick (zero when none). */
+  private stepInVel(f: Fighter, dt: number): [number, number] {
+    if (f.stepT <= 0) return [0, 0]
+    // share of this tick still inside the slide, so the distance comes out right at any frame rate
+    const k = Math.min(1, f.stepT / Math.max(dt, 1e-6))
+    f.stepT -= dt
+    return [f.stepVx * k, f.stepVz * k]
+  }
+  private stepIns = 0
+  private stepInShare(f: Fighter): number {
+    const sk = this.skillOf(f)
+    return sk === SKILL.shogun ? STEP_IN.bot.shogun : sk === SKILL.recruit ? STEP_IN.bot.recruit : STEP_IN.bot.samurai
   }
 
   // Conquest set-up for a new match (nothing in other modes).
@@ -10231,7 +10294,7 @@ export class Game {
         lockInfo() {
           const t = self.lockTarget()
           const p = self.player()
-          return { mode: self.stanceMode, stance: self.stance.on, held: self.lockHeld, target: self.lockId, x: t?.x ?? null, z: t?.z ?? null, dist: t && p ? Math.hypot(t.x - p.x, t.z - p.z) : null, hidden: self.lockHidden }
+          return { mode: self.stanceMode, stance: self.stance.on, held: self.lockHeld, target: self.lockId, x: t?.x ?? null, z: t?.z ?? null, dist: t && p ? Math.hypot(t.x - p.x, t.z - p.z) : null, hidden: self.lockHidden, stepIns: self.stepIns, mark: +self.lockMark.position.y.toFixed(2) }
         },
         /** Test hook: lock on (true: pick a target now; the manual stance holds it) or let go. */
         lockOn(on: boolean) {
