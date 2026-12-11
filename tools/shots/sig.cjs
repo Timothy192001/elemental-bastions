@@ -21,6 +21,7 @@ const PLAN = {
     await p.addInitScript(() => { try { localStorage.setItem('eb_tutorial_seen', '1'); localStorage.setItem('eb_settings', JSON.stringify({ quality: 'medium', damageNumbers: false })) } catch {} })
     await p.goto(`http://127.0.0.1:${process.env.PORT || 47321}/`)
     await p.waitForFunction(() => window.__bastions)
+    await require('./menu-step.cjs').toBastions(p)
     await p.click(`#choices .choice[data-faction="${el}"]`)
     await p.click('.ebq-start')
     await p.evaluate(() => window.__bastions.skipIntro())

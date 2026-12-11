@@ -28,6 +28,7 @@ const server = http.createServer((req, res) => {
   }, process.env.MAP || 'bastions')
   await p.goto(`http://127.0.0.1:${port}/`)
   await p.waitForFunction(() => window.__bastions && window.__bastions.warmed(), null, { timeout: 900000, polling: 200 })
+  await require('./menu-step.cjs').toBastions(p)
   await p.click('#choices .choice[data-faction="earth"]')
   await p.click('.ebq-start')
   await p.evaluate(() => window.__bastions.skipIntro())

@@ -23,6 +23,7 @@ const teams = process.argv[3] || 'ffa'
   const warmS = Math.round((Date.now() - warmT0) / 1000)
   const c = await p.context().newCDPSession(p)
   await c.send('Profiler.enable'); await c.send('Profiler.setSamplingInterval', { interval: 500 }); await c.send('Profiler.start')
+  await require('./menu-step.cjs').toBastions(p)
   const t0 = await p.evaluate(() => { window.__long.length = 0; const t = performance.now(); document.querySelector('#choices .choice[data-faction="fire"]').click(); document.querySelector('.ebq-start').click(); return t })
   await p.waitForTimeout(+(process.env.WAIT || 25000))
   const { profile } = await c.send('Profiler.stop')

@@ -11,6 +11,7 @@ const el = process.argv[2] || 'fire'
   await p.addInitScript((q) => { localStorage.setItem('eb_tutorial_seen', '1'); localStorage.setItem('eb_settings', JSON.stringify({ quality: q })) }, process.env.Q || 'medium')
   await p.goto(`http://127.0.0.1:${process.env.PORT || 47321}/`)
   await p.waitForFunction(() => window.__bastions)
+  await require('./menu-step.cjs').toBastions(p)
   await p.click(`#choices .choice[data-faction="${el}"]`, { timeout: 180000 })
   await p.click('.ebq-start', { timeout: 180000 })
   await p.evaluate(() => { window.__bastions.skipIntro(); window.__bastions.freezeSim(true) })

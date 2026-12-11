@@ -15,6 +15,7 @@ const { chromium } = require('playwright')
   const frames = (n) => p.evaluate((n) => new Promise((r) => { let k = 0; const f = () => (++k >= n ? r() : requestAnimationFrame(f)); requestAnimationFrame(f) }), n)
   const play = async (label) => {
     await p.waitForFunction(() => window.__bastions, null, { timeout: 60000 })
+    await require('./menu-step.cjs').toBastions(p)
     await p.click('#choices .choice[data-faction="water"]')
     await p.click('.ebq-start')
     await p.evaluate(() => window.__bastions.skipIntro())

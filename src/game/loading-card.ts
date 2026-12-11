@@ -12,6 +12,8 @@ export const LOAD_TIPS: readonly string[] = [
   'Low walls and rubble can be vaulted at a run.',
   'Fire burns longer on dry grass; water puts it out.',
   'Your Energy comes back when you stop spending it.',
+  'Hold the round Moves icon (or B) to pick any move from a wheel.',
+  'Ground-pound with V or the pound button, or double-jump then punch.',
 ]
 
 const CSS = `

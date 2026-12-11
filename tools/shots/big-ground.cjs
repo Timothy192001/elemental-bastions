@@ -51,6 +51,7 @@ const SPOTS = {
     await H('pinCamera', null)
   }
   if (!BIG) {
+    await require('./menu-step.cjs').toBastions(p)
     await p.click('#choices .choice[data-faction="fire"]', { timeout: 180000 })
     await p.click('.ebq-start', { timeout: 600000 })
     await H('skipIntro')

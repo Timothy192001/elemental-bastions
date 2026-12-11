@@ -16,6 +16,7 @@ const W = Number(process.env.W || 1280), H = Number(process.env.H || 720), tag =
   })
   await p.goto(`http://127.0.0.1:${process.env.PORT || 47322}/`, { timeout: 180000 })
   await p.waitForFunction(() => window.__bastions && window.__bastions.warmed(), null, { timeout: 600000, polling: 1000 })
+  await require('./menu-step.cjs').toBastions(p)
   await p.click('#choices .choice[data-faction="earth"]', { timeout: 180000 })
   console.log('waves row', await p.evaluate(() => { const r = document.querySelector('[data-row="teams"]'); return r.previousElementSibling.textContent + ': ' + [...r.querySelectorAll('.ebq-opt')].map((o) => (o.classList.contains('on') ? '*' : '') + o.textContent).join(' | ') }))
   await p.screenshot({ path: `shots/polish-setup-${tag}.png` })

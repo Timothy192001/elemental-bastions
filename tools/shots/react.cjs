@@ -16,6 +16,7 @@ const label = process.argv[2] || 'x'
   } catch {} })
   await p.goto(`http://127.0.0.1:${process.env.PORT || 47321}/`)
   await p.waitForFunction(() => window.__bastions)
+  await require('./menu-step.cjs').toBastions(p)
   await p.click('#choices .choice[data-faction="air"]')
   await p.click('.ebq-start')
   await p.evaluate(() => window.__bastions.skipIntro())

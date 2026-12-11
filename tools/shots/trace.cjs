@@ -37,6 +37,7 @@ const server = http.createServer((req, res) => {
   await p.goto(`http://127.0.0.1:${port}/`, { timeout: 600000 })
   await p.waitForFunction(() => window.__bastions, null, { timeout: 600000 })
   if (!process.env.QUICK) await p.waitForFunction(() => window.__bastions.warmed(), null, { timeout: 900000, polling: 1000 })
+  await require('./menu-step.cjs').toBastions(p)
   await p.click('#choices .choice[data-faction="' + (process.env.EL || 'fire') + '"]', { timeout: 600000 })
   await p.click('.ebq-start', { timeout: 600000 })
   await p.evaluate(() => window.__bastions.skipIntro())

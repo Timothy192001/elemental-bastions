@@ -6,7 +6,6 @@ import { HEROES, allyHeroes, playerHero } from './heroes.ts'
 import { ELEMENTS, type ElementId } from './elements.ts'
 import {
   MODES,
-  MODE_ORDER,
   TEAM_ORDER,
   TEAM_SETUPS,
   armySizesFor,
@@ -29,16 +28,15 @@ import { getWarband, openArmyBuilder } from './army-builder.ts'
 import { warbandSize } from './warband.ts'
 
 /** Modes shown in the picker that are not playable yet. */
-const COMING: { name: string; note: string }[] = []
 
-/** Short names for the Mode row, so five fit beside the Map row (the full name is the tooltip). */
-const SHORT_MODE: Record<string, string> = { siege: 'Siege', conquest: 'Conquest', stand: 'Last Stand', assault: 'Fortress', chaos: 'Chaos' }
 
 export interface SetupPanelOptions {
   /** Swatch colour per bastion (CSS). */
   colors: Record<ElementId, string>
   onStart: (id: ElementId, setup: MatchSetup) => void
   onBack: () => void
+  /** The Mode button: back to the menu's mode cards, keeping what was picked here (Tim, 11 Dec: the menu picks the mode first). */
+  onMode: (setup: MatchSetup) => void
 }
 
 export class SetupPanel {
@@ -74,7 +72,7 @@ export class SetupPanel {
         </div>
         <div>
           <p class="ebq-label">Mode</p>
-          <div class="ebq-row" role="radiogroup" aria-label="Mode" data-row="mode"></div>
+          <div class="ebq-row" data-row="mode"></div>
         </div>
       </div>
       <p class="ebq-label">Teams</p>
@@ -158,6 +156,12 @@ export class SetupPanel {
     this.opts.onStart(this.id, setup)
   }
 
+  private changeMode(): void {
+    const setup = { ...this.setup }
+    this.close()
+    this.opts.onMode(setup)
+  }
+
   private back(): void {
     this.close()
     this.opts.onBack()
@@ -218,16 +222,14 @@ export class SetupPanel {
         return b
       }),
     )
-    this.modeRow.replaceChildren(
-      ...MODE_ORDER.map((m) =>
-        Object.assign(this.option(`mode:${m}`, SHORT_MODE[m], null, m === this.setup.mode, () => this.pick({ mode: m })), { title: MODES[m].name }),
-      ),
-      ...COMING.map((c) => {
-        const b = this.option(`soon:${c.name}`, c.name, c.note, false, () => undefined)
-        b.disabled = true
-        return b
-      }),
-    )
+    // the mode is picked on the menu's mode cards; here one button names it and goes back there to change it
+    // (five squeezed buttons beside the Map row read "Co…", "Las…" on a phone and at 1280 px)
+    const modeBtn = this.option('mode', MODES[this.setup.mode].name, 'Change', true, () => this.changeMode())
+    modeBtn.removeAttribute('role')
+    modeBtn.removeAttribute('aria-checked')
+    modeBtn.classList.add('ebq-modepick')
+    modeBtn.title = 'Pick another mode'
+    this.modeRow.replaceChildren(modeBtn)
     // your side against the other (two-sided maps, Last Stand): 2 v 2 only, the ally the city beside yours
     const locked = sidesLocked(this.setup.mode, map)
     this.teamRow.replaceChildren(

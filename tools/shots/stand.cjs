@@ -19,6 +19,7 @@ const element = process.argv[3] || 'earth'
   })
   await p.goto(`http://127.0.0.1:${process.env.PORT || 47322}/`, { timeout: 180000 })
   await p.waitForFunction(() => window.__bastions, null, { timeout: 180000 })
+  await require('./menu-step.cjs').toBastions(p)
   await p.click(`#choices .choice[data-faction="${element}"]`, { timeout: 180000 })
   const rows = await p.evaluate(() => [...document.querySelectorAll('.ebq-row')].map((r) => (r.hidden ? '(hidden) ' : '') + r.dataset.row + ': ' + [...r.querySelectorAll('.ebq-opt')].map((o) => (o.classList.contains('on') ? '*' : '') + o.textContent).join(' | ')))
   console.log(rows.join('\n'))

@@ -17,6 +17,7 @@ const frames = (p, n) => p.evaluate((n) => new Promise((res) => { let k = 0; con
   })
   await p.goto(`http://127.0.0.1:${process.env.PORT || 47322}/`, { timeout: 180000 })
   await p.waitForFunction(() => window.__bastions && window.__bastions.warmed(), null, { timeout: 600000, polling: 1000 })
+  await require('./menu-step.cjs').toBastions(p)
   await p.click(`#choices .choice[data-faction="${element}"]`, { timeout: 180000 })
   if (tag === 'desk') await p.screenshot({ path: `shots/9.3-setup-${tag}.png` })
   await p.click('.ebq-start', { timeout: 600000 })

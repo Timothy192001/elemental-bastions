@@ -26,6 +26,7 @@ const max = Number(process.env.MAX || 1500)
     await p.waitForFunction(() => window.__bastions, null, { timeout: 180000 })
     // TUNE='[["hero","hp",4],["stand","bleed",40]]' tries numbers without a rebuild
     if (process.env.TUNE) for (const [tb, k, v] of JSON.parse(process.env.TUNE)) if (!(await p.evaluate(([tb, k, v]) => window.__bastions.tuneStand(tb, k, v), [tb, k, v]))) throw new Error('no such number ' + tb + '.' + k)
+    await require('./menu-step.cjs').toBastions(p)
     await p.click(`#choices .choice[data-faction="${element}"]`, { timeout: 180000 })
     await p.click('.ebq-start', { timeout: 600000 })
     await p.evaluate(() => window.__bastions.skipIntro())

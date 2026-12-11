@@ -1460,6 +1460,13 @@ export class Game {
         this.menu.classList.remove('ebq-open')
         document.querySelector<HTMLButtonElement>(`#choices .choice[data-faction="${this.setupFor}"]`)?.focus({ preventScroll: true })
       },
+      // the panel's Mode button: back to the mode cards; what was picked in the panel is kept for when it opens again
+      onMode: (setup) => {
+        this.menu.classList.remove('ebq-open')
+        this.setup = setup
+        this.menuMode = setup.mode
+        this.menuBack()
+      },
     })
     const statsBtn = document.createElement('button')
     statsBtn.type = 'button'

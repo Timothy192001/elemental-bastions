@@ -12,6 +12,7 @@ const label = process.argv[2] || 'x'
   await p.addInitScript(() => { try { localStorage.setItem('eb_tutorial_seen', '1'); localStorage.setItem('eb_settings', JSON.stringify({ quality: 'medium', damageNumbers: false })) } catch {} })
   await p.goto(`http://127.0.0.1:${process.env.PORT || 47321}/`, { timeout: 180000 })
   await p.waitForFunction(() => window.__bastions, null, { timeout: 180000 })
+  await require('./menu-step.cjs').toBastions(p)
   await p.click(`#choices .choice[data-faction="${process.env.EL || 'fire'}"]`, { timeout: 180000 })
   await p.click('[data-key="bender:harmonist"]', { timeout: 60000 })
   await p.click('.ebq-start', { timeout: 180000 })
