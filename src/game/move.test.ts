@@ -174,13 +174,13 @@ function flight(s: MoveState, dt = DT, extra?: (t: number) => Partial<MoveIntent
   assert.ok(g.vx > 5.5 && g.vx < 7, `builds up to a run like a person, not instantly (got ${g.vx.toFixed(2)})`)
   for (let i = 0; i < 8; i++) stepMove(g, intent({ wantX: 7 }), DT)
   assert.equal(g.vx, 7, 'reaches the wanted speed in about a quarter second')
-  // Stopping and cutting are quicker than starting.
+  // A stop skids a little (look plan Step 34: about a quarter second from a run, 0.3-0.4 s from a sprint).
   let stopT = 0
   while (g.vx > 0 && stopT < 1) {
     stepMove(g, intent(), DT)
     stopT += DT
   }
-  assert.ok(stopT > 0.1 && stopT < 0.2, `stops in a few steps (${stopT.toFixed(2)} s)`)
+  assert.ok(stopT > 0.18 && stopT < 0.3, `stops a run with a short skid (${stopT.toFixed(2)} s)`)
   const c = makeMoveState()
   for (let i = 0; i < 30; i++) stepMove(c, intent({ wantX: 7 }), DT)
   for (let i = 0; i < 6; i++) stepMove(c, intent({ wantZ: 7 }), DT)

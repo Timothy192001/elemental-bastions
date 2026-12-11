@@ -128,7 +128,7 @@ import { PLANT_SHARE } from './wind.ts'
 import { RAIN, normalizeWeather, pickWeather, weatherLook, type Weather } from './weather.ts'
 import { WeatherFX } from './weather-fx.ts'
 import { makeMotion, type MotionPose } from './rig.ts'
-import { YAW_EASE, animInterval, easeYaw } from './smooth.ts'
+import { YAW_EASE, animInterval, easeYaw, yawRate } from './smooth.ts'
 import { CAPTAIN_BUILDS, COAT, CROWD_LEVEL, RIM, harmonizeCaptain, loadCaptain, makeCaptainState, preloadCaptain, restartCaptain, type Captain } from './captain.ts'
 import { Crowd } from './crowd.ts'
 import {
@@ -8894,7 +8894,7 @@ export class Game {
       const fig = f.figure
       // a fallen body sinks into the ground after a few seconds (9.4, bodies.ts)
       fig.root.position.set(f.x, heightAt(f.x, f.z) + f.mv.y - (f.alive ? 0 : bodySink(f.deadT)), f.z)
-      f.drawYaw = easeYaw(f.drawYaw, f.yaw, animDt, f.role === 'player' ? YAW_EASE.player : YAW_EASE.bot)
+      f.drawYaw = easeYaw(f.drawYaw, f.yaw, animDt, yawRate(f.role === 'player' ? YAW_EASE.player : YAW_EASE.bot, Math.hypot(f.mv.vx, f.mv.vz)))
       fig.root.rotation.y = f.drawYaw
       // Step 27.1: a lent captain cross-fades with its crowd soldier as it is lent and handed back
       if (fig.crowd && fig.anim) {

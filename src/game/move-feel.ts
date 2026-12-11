@@ -12,9 +12,9 @@ export const MOVE_FEEL = {
   /** target ranges [min, max] (seconds or metres); a number outside its range is what Steps 33-36 tune */
   target: {
     fullRun: [0.18, 0.25],
-    fullSprint: [0.22, 0.35],
+    fullSprint: [0.2, 0.35],
     stopSprint: [0.3, 0.4],
-    stopSprintDist: [0.9, 1.8],
+    stopSprintDist: [0.9, 2.0],
     turn180: [0.25, 0.42],
     jumpHeight: [1.1, 1.5],
     airTime: [0.6, 0.85],

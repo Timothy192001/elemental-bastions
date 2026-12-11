@@ -29,6 +29,13 @@ export const MOVE = {
   // that: groundAccel when speeding up, groundDecel when slowing down or changing direction.
   groundAccel: 30,
   groundDecel: 44,
+  // Look plan Step 34 (feel numbers in move-feel.ts): whatever the top speed, reach it in `runRamp` s (never
+  // slower than groundAccel); a stop skids to rest over `stopTime` s from the speed it started at (never harder
+  // than groundDecel, never softer than `stopMin`); a sharp turn reverses a run in about `turnTime` s.
+  runRamp: 0.22,
+  stopTime: 0.34,
+  stopMin: 28,
+  turnTime: 0.3,
   airAccel: 16,
   // Landing: any landing slows you briefly; falling faster than hardLandSpeed is a heavy landing.
   landTime: 0.1,
@@ -121,6 +128,8 @@ export interface MoveState {
   // The fighter's own horizontal velocity (no knockback), m/s.
   vx: number
   vz: number
+  /** speed when the current stop began (0 = not stopping; Step 34) */
+  brakeFrom: number
   airJumpsUsed: number
   coyoteT: number
   bufferT: number
@@ -200,6 +209,7 @@ export function makeMoveState(): MoveState {
     grounded: true,
     vx: 0,
     vz: 0,
+    brakeFrom: 0,
     airJumpsUsed: 0,
     coyoteT: 0,
     bufferT: 0,
@@ -267,6 +277,25 @@ function approachVel(s: MoveState, wx: number, wz: number, up: number, down: num
     s.vx += (dx / d) * step
     s.vz += (dz / d) * step
   }
+}
+
+// Step 34: ground speed-up, stop and turn rates from times, so every top speed feels the same.
+function groundVel(s: MoveState, wx: number, wz: number, dt: number): void {
+  const want = Math.hypot(wx, wz)
+  const cur = Math.hypot(s.vx, s.vz)
+  const up = Math.max(MOVE.groundAccel, want / MOVE.runRamp)
+  if (want < 0.05) {
+    // a stop: skid down from the speed it began at
+    if (s.brakeFrom <= 0) s.brakeFrom = cur
+    const down = Math.min(MOVE.groundDecel, Math.max(MOVE.stopMin, s.brakeFrom / MOVE.stopTime))
+    approachVel(s, wx, wz, up, down, dt)
+    if (Math.hypot(s.vx, s.vz) < 1e-3) s.brakeFrom = 0
+    return
+  }
+  s.brakeFrom = 0
+  // turning or slowing while still moving: brake hard enough to reverse a run in turnTime
+  const down = Math.max(MOVE.groundDecel, (2 * Math.max(want, cur)) / MOVE.turnTime)
+  approachVel(s, wx, wz, up, down, dt)
 }
 
 function approach(cur: number, want: number, maxStep: number): number {
@@ -543,7 +572,7 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
     if (t1 >= dur) endDodge(s)
   } else {
     const slow = landingSlow(s)
-    if (s.grounded) approachVel(s, it.wantX * slow, it.wantZ * slow, MOVE.groundAccel, MOVE.groundDecel, dt)
+    if (s.grounded) groundVel(s, it.wantX * slow, it.wantZ * slow, dt)
     else approachVel(s, it.wantX * slow, it.wantZ * slow, MOVE.airAccel, MOVE.airAccel, dt)
   }
 

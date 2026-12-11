@@ -10,8 +10,16 @@ assert.ok(MOVE_FEEL.sprint > 1 && MOVE_FEEL.sprint < 2)
 
 // the measurement follows move.ts's own numbers
 const n = measureFeel(6.5)
-assert.ok(Math.abs(n.fullRun - (6.5 * 0.98) / MOVE.groundAccel) < 0.02, `full run ${n.fullRun}`)
-assert.ok(Math.abs(n.stopSprint - (6.5 * MOVE_FEEL.sprint - 0.1) / MOVE.groundDecel) < 0.02, `stop ${n.stopSprint}`)
+// (Step 34: the run is reached in MOVE.runRamp whatever the speed; a sprint stop skids over about MOVE.stopTime)
+assert.ok(Math.abs(n.fullRun - Math.min(MOVE.runRamp, 6.5 / MOVE.groundAccel) * 0.98) < 0.02, `full run ${n.fullRun}`)
+const sprint = 6.5 * MOVE_FEEL.sprint
+const brake = Math.min(MOVE.groundDecel, Math.max(MOVE.stopMin, sprint / MOVE.stopTime))
+assert.ok(Math.abs(n.stopSprint - sprint / brake) < 0.02, `stop ${n.stopSprint}`)
+// Step 34 lands every element's start, stop and turn in range
+for (const speed of [6.5, 7.3, 7.5, 8.6]) {
+  const r = feelReport(measureFeel(speed))
+  for (const k of ['fullRun', 'fullSprint', 'stopSprint', 'stopSprintDist', 'turn180']) assert.equal(r[k].verdict, 'ok', `${speed} m/s ${k} ${r[k].value}`)
+}
 // a standing jump: v^2 / 2g (the crouch adds no height)
 assert.ok(Math.abs(n.jumpHeight - (MOVE.jumpSpeed * MOVE.jumpSpeed) / (2 * MOVE.gravity)) < 0.05, `jump ${n.jumpHeight}`)
 assert.ok(n.airTime > n.jumpHeight / MOVE.jumpSpeed, 'up and down')
