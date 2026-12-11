@@ -951,6 +951,8 @@ export class Game {
     // and a big map (10.15) needs to see down its whole length
     this.camera.far = Math.max(currentMap().backdrop ? BACKDROP_FAR : 700, Math.min(2000, WORLD_HALF * 2))
     this.camera.updateProjectionMatrix()
+    // look plan Step 83: the map's own time of day (if it has one), else the setting; and its grade
+    if (this.skyMat) this.applyTimeOfDay(currentMap().look?.time ?? getSettings().timeOfDay)
   }
 
   private setWeather(w: Weather): void {
@@ -1307,7 +1309,7 @@ export class Game {
       },
     })
     this.post = new PostFX(this.renderer, this.scene, this.camera)
-    this.post.setGrade(gradeFor(this.timeOfDay, this.weather))
+    this.post.setGrade(gradeFor(this.timeOfDay, this.weather, currentMap().look?.grade))
     this.post.setSize(window.innerWidth, window.innerHeight)
     this.hurtFx = new HurtOverlay(this.hurtEl, (share) => this.post.setDrain(share))
     this.post.setTier(this.perf.tier)
@@ -1587,7 +1589,7 @@ export class Game {
     // look plan Step 24: the fighters' rim light follows the time of day
     RIM.color.value.setRGB(...(RIM.tod[id] ?? RIM.tod.gold))
     // look plan Step 11: the colour grade follows the time of day and the weather (uniforms only)
-    this.post?.setGrade(gradeFor(id, this.weather))
+    this.post?.setGrade(gradeFor(id, this.weather, currentMap().look?.grade))
     this.eyeExposure = 0
     this.adaptEye(0)
     this.buildSkyEnvironment(look.envIntensity)
@@ -10091,7 +10093,9 @@ export class Game {
     this.feel.intensity = s.shakeIntensity
     this.feel.reduceMotion = s.reduceMotion
     this.reduceMotion = s.reduceMotion
-    if (s.timeOfDay !== this.timeOfDay && this.skyMat) this.applyTimeOfDay(s.timeOfDay)
+    // look plan Step 83: a map with a fixed time of day keeps it
+    const tod = currentMap().look?.time ?? s.timeOfDay
+    if (tod !== this.timeOfDay && this.skyMat) this.applyTimeOfDay(tod)
     setCinematic(s.cinematic)
     this.combat.setEnabled(s.damageNumbers)
     this.syncFpsHud(s.showFps)

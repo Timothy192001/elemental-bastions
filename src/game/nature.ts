@@ -18,7 +18,7 @@ import { PLANT_SHARE, STORM, WIND_GLSL } from './wind.ts'
 import { AIR } from './air-fx.ts'
 import { WET } from './weather.ts'
 import type { ConcreteTier } from './perf.ts'
-import { FIELD_COLORS, LOOK_KEEP, fieldAt, isFlower, lookFor } from './map-look.ts'
+import { FIELD_COLORS, fieldAt, isFlower, lookFor } from './map-look.ts'
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0
@@ -879,7 +879,7 @@ export function buildNature(scene: THREE.Scene): Nature {
   // Look plan Step 75.2: the shrine's giant old cedar beside the centre post, seen from every city (no random
   // numbers used, so every other plant stays where it was; its trunk blocks like any tree's)
   const mapNow = currentMap()
-  if (!mapNow.arena && !mapNow.fortress && lookFor(mapNow.id) !== LOOK_KEEP) {
+  if (!mapNow.arena && !mapNow.fortress && !lookFor(mapNow.id).oldMeadow) {
     const S = SHRINE_TREE
     const y = heightAt(S.x, S.z) - 0.3
     q.setFromAxisAngle(up, S.rot)
@@ -1144,7 +1144,7 @@ export function buildNature(scene: THREE.Scene): Nature {
   const grassMs: { m: THREE.Matrix4; c: THREE.Color }[] = []
   // Step 66.2: colour fields per city's land (map-look.ts); maps without their own look keep the old drifts
   const look = lookFor(currentMap().id)
-  const oldMeadow = look === LOOK_KEEP
+  const oldMeadow = !!look.oldMeadow
   const fieldColor = (x: number, z: number, jitter: number): THREE.Color => {
     const n = 0.5 + valueNoise(x / look.fieldSize + 3.1, z / look.fieldSize - 7.7) * 0.62 + jitter * 0.03
     const kind = fieldAt(look.fields[ORDER[landIndex(x, z)]], n)

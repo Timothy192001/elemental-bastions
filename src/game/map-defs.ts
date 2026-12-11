@@ -5,6 +5,7 @@
 // `node --experimental-strip-types tools/maps/snapshot.ts <id>` prints its fingerprint.
 import type { ElementId } from './elements.ts'
 import type { ModeId } from './modes.ts'
+import type { MapLook } from './map-look.ts'
 
 export interface Ridge {
   ax: number
@@ -59,6 +60,9 @@ export interface MapDef {
   lagoon: { r: number; dry: number } | null
   /** Name of the Conquest post in the centre. */
   centrePost: string
+  /** Look plan Step 83: the map's look (ground colours per city's land, grass fields, tile break-up, and optionally a
+   *  fixed time of day, a colour grade and its landmarks; `map-look.ts` `MapLook`). Without one a map keeps the old look. */
+  look?: MapLook
   /** How far out a city's Conquest gate post stands, as a share of its distance from the centre (default 0.52). */
   postShare?: number
   /** Demolished buildings scattered over the open ground (ruins.ts): how many sites, and the layout seed. */
@@ -93,9 +97,50 @@ export interface MapDef {
 /** Distance from the centre to each city in the first map (it doubled in December 2026; it was 52). */
 const D = 104
 
+/** The old look (Steps 65-66 before): ground colours and green-to-gold grass drifts. */
+export const KEEP_LOOK: MapLook = {
+  land: {
+    earth: { ground: [92, 112, 58], groundAlt: [124, 108, 74] },
+    fire: { ground: [96, 48, 34], groundAlt: [52, 30, 26] },
+    air: { ground: [178, 188, 186], groundAlt: [148, 158, 166] },
+    water: { ground: [38, 108, 132], groundAlt: [22, 72, 104] },
+  },
+  bomb: 1,
+  triplanar: true,
+  // the old meadows: green to gold drifts only
+  fields: {
+    earth: [{ kind: 'green', share: 0.5 }, { kind: 'gold', share: 0.5 }],
+    fire: [{ kind: 'green', share: 0.5 }, { kind: 'gold', share: 0.5 }],
+    air: [{ kind: 'green', share: 0.5 }, { kind: 'gold', share: 0.5 }],
+    water: [{ kind: 'green', share: 0.5 }, { kind: 'gold', share: 0.5 }],
+  },
+  fieldSize: 46,
+  oldMeadow: true,
+}
+
 /** The Four Bastions: the first map, four walled cities on the corners of a hilly square. */
 export const BASTIONS: MapDef = {
   id: 'bastions',
+  // look plan Phase F: Fire red-brown and ash grey, Earth rich brown and moss, Air pale stone and short silver-green
+  // grass, Water dark wet loam (the lagoon keeps its own colours)
+  look: {
+    land: {
+      earth: { ground: [80, 100, 50], groundAlt: [108, 84, 54] },
+      fire: { ground: [112, 62, 42], groundAlt: [88, 82, 78] },
+      air: { ground: [146, 160, 134], groundAlt: [178, 174, 160] },
+      water: { ground: [60, 70, 46], groundAlt: [44, 46, 38] },
+    },
+    bomb: 1,
+    triplanar: true,
+    fields: {
+      earth: [{ kind: 'green', share: 0.5 }, { kind: 'gold', share: 0.3 }, { kind: 'white', share: 0.2 }],
+      fire: [{ kind: 'gold', share: 0.6 }, { kind: 'red', share: 0.25 }, { kind: 'green', share: 0.15 }],
+      air: [{ kind: 'silver', share: 0.6 }, { kind: 'white', share: 0.25 }, { kind: 'gold', share: 0.15 }],
+      water: [{ kind: 'green', share: 0.6 }, { kind: 'gold', share: 0.15 }, { kind: 'white', share: 0.15 }, { kind: 'red', share: 0.1 }],
+    },
+    fieldSize: 46,
+    landmarks: ['Shrine cedar', 'Stoneward gate', 'Ashmark forge', 'Galehorn pagoda', 'Tidecrest falls'],
+  },
   name: 'The Four Bastions',
   blurb: 'Four walled cities on the corners of rolling hills, with a shrine at the crossroads.',
   worldHalf: 180,
@@ -152,6 +197,7 @@ const CAMP = 122
  */
 export const RUINED_PLAIN: MapDef = {
   id: 'ruined-plain',
+  look: KEEP_LOOK,
   name: 'The Ruined Plain',
   blurb: 'A fallen Stoneward fortress: four broken walls round an open ground, under a great earth city on the horizon. Last Stand.',
   worldHalf: 152,
@@ -201,6 +247,7 @@ export const RUINED_PLAIN: MapDef = {
  */
 export const HOLLOW_CITADEL: MapDef = {
   id: 'hollow-citadel',
+  look: KEEP_LOOK,
   name: 'The Hollow Citadel',
   blurb: 'A kilometre of war: a border tower, a ford, two hill forts, a walled village and a Legion camp, then the trenches, the star fort and a giant castle\'s walls. Break the Hollow Throne. Fortress Siege.',
   worldHalf: 800,

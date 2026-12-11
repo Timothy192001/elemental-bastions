@@ -88,3 +88,30 @@ console.log('maps tests passed')
   assert.equal(landIndex(-50, 0), 2)
   console.log('maps land tests passed')
 }
+
+// look plan Step 83: every map carries a look block, it passes the checks, and the Four Bastions' look is the one the
+// pictures were taken with (unchanged by the move into map-defs.ts)
+{
+  const { MAP_DEFS: defs, BASTIONS: B } = await import('./map-defs.ts')
+  const { lookProblem } = await import('./maps.ts')
+  const { lookFor } = await import('./map-look.ts')
+  for (const d of defs) {
+    assert.ok(d.look, `${d.id} has a look`)
+    assert.equal(lookProblem(d.look!), null, `${d.id} look`)
+  }
+  assert.deepEqual(B.look!.land.fire, { ground: [112, 62, 42], groundAlt: [88, 82, 78] })
+  assert.equal(lookFor('bastions'), B.look)
+  assert.ok(lookFor('ruined-plain').oldMeadow && lookFor('hollow-citadel').oldMeadow)
+  assert.ok(!B.look!.oldMeadow && (B.look!.landmarks ?? []).length >= 5)
+  // the checks catch mistakes
+  const broken = structuredClone(B.look!)
+  broken.fields.air = [{ kind: 'silver', share: 0.5 }]
+  assert.match(lookProblem(broken) ?? '', /add up to 1/)
+  const dark = structuredClone(B.look!)
+  dark.land.earth.ground = [300, 0, 0]
+  assert.match(lookProblem(dark) ?? '', /earth land/)
+  const when = structuredClone(B.look!) as typeof B.look & { time: string }
+  when.time = 'noon'
+  assert.match(lookProblem(when as never) ?? '', /time of day/)
+  console.log('map look block tests passed')
+}

@@ -43,6 +43,16 @@ The roads (each city to the centre, and round the ring of cities), the Conquest 
 - `game.ts` `loadMap` runs at the start of a match. If the map changed, it disposes the old drawn world (`World.dispose`), builds the new one and recomputes the city spots and gate circles. A match on the map already standing starts exactly as fast as before.
 - Scenery is placed by each city's land (`inLand`, `landIndex` in `elements.ts`: the nearest city), not by quadrant, so any layout works.
 
-## Not per map yet
+## The map's look (`look`)
 
-These are good next fields when a map needs them: the sky and time of day, the ground colours of each city's land, which trees grow, and the number of cities (always four, one per element). The second map, `RUINED_PLAIN` in `map-defs.ts`, is a worked example of the optional fields, including `arena` (one walled fortress with the Heartstone in the centre instead of four cities, see `arena.ts`) and `modes` (the modes the map offers).
+Every map can carry a `look` block (`MapLook` in `map-look.ts`; `mapProblem` checks it through `lookProblem`):
+
+- `land`: for each city's land (`earth`, `fire`, `air`, `water`), `ground` and `groundAlt` colours (0-255 RGB) that the ground painter blends.
+- `fields`: for each land, the grass colour fields and their shares (kinds `green`, `gold`, `red`, `white`, `silver`; shares add up to 1; `white` and `red` are flower fields), and `fieldSize` (m across).
+- `bomb` (0..1): tile break-up on the ground on Medium / High; `triplanar`: rock on steep ground without stretching.
+- `oldMeadow`: keep the old green-to-gold drifts (no flower fields, reeds or shrine cedar). `KEEP_LOOK` in `map-defs.ts` is the old look with this set; the Ruined Plain and the Hollow Citadel use it.
+- `time` (optional): `gold`, `dawn` or `dusk`; the map always plays at this time (it overrides the player's setting on this map).
+- `grade` (optional): colour grade numbers that replace the time of day's (`grade.ts` `GradeOverride`: saturation, contrast, tint, vignette and so on).
+- `landmarks` (optional): the names of what a player steers by on this map.
+
+A map without a `look` gets `KEEP_LOOK`. `BASTIONS.look` is the worked example. Which trees grow is still `plants`; the number of cities is still four, one per element.

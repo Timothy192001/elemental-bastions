@@ -8,6 +8,8 @@ import { applyMapAmbience } from './ambience.ts'
 import { applyMapPosts } from './conquest.ts'
 import { BASE_POS, LAYOUTS, applyMapLayout, layoutOf, type ElementId } from './elements.ts'
 import { BASTIONS, MAP_DEFS, type MapDef } from './map-defs.ts'
+import { FIELD_COLORS, type MapLook } from './map-look.ts'
+import { SKIES } from './sky.ts'
 import { applyMapRuins } from './ruins.ts'
 import { applyMapTerrain } from './terrain.ts'
 import { featuresOf, fortressFeatures } from './fortress.ts'
@@ -64,10 +66,33 @@ export function useMap(id: string): boolean {
 }
 
 /** What is wrong with a map's numbers, or null. The checks a new map has to pass (also in maps.test.ts). */
+/** Look plan Step 83: what is wrong with a map's `look` block, or null. */
+export function lookProblem(look: MapLook): string | null {
+  const ids = ['earth', 'fire', 'air', 'water'] as const
+  const rgb = (c: unknown) => Array.isArray(c) && c.length === 3 && c.every((v) => typeof v === 'number' && v >= 0 && v <= 255)
+  for (const id of ids) {
+    const l = look.land?.[id]
+    if (!l || !rgb(l.ground) || !rgb(l.groundAlt)) return `${id} land needs ground and groundAlt colours (0-255)`
+    const f = look.fields?.[id]
+    if (!f || f.length === 0) return `${id} needs grass fields`
+    const sum = f.reduce((a, x) => a + x.share, 0)
+    if (Math.abs(sum - 1) > 0.01 || f.some((x) => !(x.kind in FIELD_COLORS) || x.share <= 0)) return `${id} fields must be known kinds whose shares add up to 1`
+  }
+  if (!(look.bomb >= 0 && look.bomb <= 1)) return 'bomb must be 0..1'
+  if (!(look.fieldSize > 4)) return 'fieldSize must be more than 4 m'
+  if (look.time !== undefined && !(look.time in SKIES)) return `unknown time of day ${look.time}`
+  if (look.landmarks && look.landmarks.some((n) => typeof n !== 'string' || !n.trim())) return 'landmarks are names'
+  return null
+}
+
 export function mapProblem(def: MapDef): string | null {
   if (!def.id || !def.name) return 'needs an id and a name'
   if (def.fieldLimit >= def.worldHalf - 10) return 'the field must end at least 10 m inside the ground'
   const ids = ['earth', 'fire', 'air', 'water'] as const
+  if (def.look) {
+    const bad = lookProblem(def.look)
+    if (bad) return `look: ${bad}`
+  }
   if (def.fortress) {
     // a fortress (10.1) has no cities: its lines span the field from edge to edge (fortress.ts FORT.edge); with
     // the Long Road (10.16) the valley's walls close it and the field is the road map's

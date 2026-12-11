@@ -1,6 +1,9 @@
 // Look plan Phase F: per-map look values as data from the start (Step 83 moves these tables into `map-defs.ts`).
 // Pure: no three.js, no DOM.
 import type { ElementId } from './elements.ts'
+import type { TimeOfDay } from './sky.ts'
+import type { GradeOverride } from './grade.ts'
+import { BASTIONS, KEEP_LOOK, MAP_DEFS } from './map-defs.ts'
 
 export type Rgb = [number, number, number]
 
@@ -38,51 +41,26 @@ export interface MapLook {
   /** Step 66.2: colour fields per city's land, and how big a field is (m across, roughly) */
   fields: Record<ElementId, Fields>
   fieldSize: number
+  /** Step 83: the old drifts of green and gold grass and the old ground colours (maps without their own look yet):
+   *  no flower fields, no reeds, no shrine cedar */
+  oldMeadow?: boolean
+  /** Step 83: a map that always plays at this time of day (overrides the setting on this map) */
+  time?: TimeOfDay
+  /** Step 83: colour grade numbers that replace the time of day's (`grade.ts` `gradeFor`) */
+  grade?: GradeOverride
+  /** Step 83: the map's landmarks, by name (what a player steers by; checked by `mapProblem`) */
+  landmarks?: string[]
 }
 
-/** The Four Bastions. Fire: red-brown and ash grey; Earth: rich brown and moss; Air: pale stone and short
- *  silver-green grass; Water: dark loam, wet (the lagoon keeps its own colours). */
-export const LOOK_BASTIONS: MapLook = {
-  land: {
-    earth: { ground: [80, 100, 50], groundAlt: [108, 84, 54] },
-    fire: { ground: [112, 62, 42], groundAlt: [88, 82, 78] },
-    air: { ground: [146, 160, 134], groundAlt: [178, 174, 160] },
-    water: { ground: [60, 70, 46], groundAlt: [44, 46, 38] },
-  },
-  bomb: 1,
-  triplanar: true,
-  fields: {
-    earth: [{ kind: 'green', share: 0.5 }, { kind: 'gold', share: 0.3 }, { kind: 'white', share: 0.2 }],
-    fire: [{ kind: 'gold', share: 0.6 }, { kind: 'red', share: 0.25 }, { kind: 'green', share: 0.15 }],
-    air: [{ kind: 'silver', share: 0.6 }, { kind: 'white', share: 0.25 }, { kind: 'gold', share: 0.15 }],
-    water: [{ kind: 'green', share: 0.6 }, { kind: 'gold', share: 0.15 }, { kind: 'white', share: 0.15 }, { kind: 'red', share: 0.1 }],
-  },
-  fieldSize: 46,
-}
+/** The Four Bastions' look (Step 83: the data lives on the map, `map-defs.ts` `BASTIONS.look`). */
+export const LOOK_BASTIONS: MapLook = BASTIONS.look as MapLook
 
-/** The other maps keep the colours they had (Steps 79-81 give them their own looks). */
-export const LOOK_KEEP: MapLook = {
-  land: {
-    earth: { ground: [92, 112, 58], groundAlt: [124, 108, 74] },
-    fire: { ground: [96, 48, 34], groundAlt: [52, 30, 26] },
-    air: { ground: [178, 188, 186], groundAlt: [148, 158, 166] },
-    water: { ground: [38, 108, 132], groundAlt: [22, 72, 104] },
-  },
-  bomb: 1,
-  triplanar: true,
-  // the old meadows: green to gold drifts only
-  fields: {
-    earth: [{ kind: 'green', share: 0.5 }, { kind: 'gold', share: 0.5 }],
-    fire: [{ kind: 'green', share: 0.5 }, { kind: 'gold', share: 0.5 }],
-    air: [{ kind: 'green', share: 0.5 }, { kind: 'gold', share: 0.5 }],
-    water: [{ kind: 'green', share: 0.5 }, { kind: 'gold', share: 0.5 }],
-  },
-  fieldSize: 46,
-}
+/** The old look the other maps keep (`map-defs.ts` `KEEP_LOOK`, flagged `oldMeadow`). */
+export const LOOK_KEEP: MapLook = KEEP_LOOK
 
 /** The look of a map by id. */
 export function lookFor(mapId: string): MapLook {
-  return mapId === 'bastions' ? LOOK_BASTIONS : LOOK_KEEP
+  return MAP_DEFS.find((m) => m.id === mapId)?.look ?? LOOK_KEEP
 }
 
 /** sRGB luminance of a colour (0..255). */

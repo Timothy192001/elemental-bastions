@@ -85,7 +85,7 @@ Plan: ELEMENTAL_BASTIONS_MASTER_PLAN.md   Branch: look-and-move
 | 80 | The Hollow Citadel look pass | TODO | | |
 | 81 | Every map: phone Low pass | TODO | | |
 | 82 | Map graphics phase check | TODO | | |
-| 83 | Map look data | TODO | | |
+| 83 | Map look data | IN PROGRESS | | 83.1: `MapDef.look` (`map-look.ts` `MapLook`): land colours, grass fields and size, tile break-up, triplanar, `oldMeadow`, and the new optional `time` (fixed time of day; `game.ts` `loadMap` and the settings handler), `grade` (`gradeFor`'s map override, now passed in) and `landmarks`. 83.2: the tables moved from `map-look.ts` into `map-defs.ts` unchanged (`BASTIONS.look`; `KEEP_LOOK` with `oldMeadow` for the Ruined Plain and the citadel; `lookFor` reads the map; nature reads the flag instead of the object). 83.3: `maps.ts` `lookProblem` (from `mapProblem`), tests in `maps.test.ts` (every map passes, Bastions' numbers pinned, mistakes caught); `docs/adding-a-map.md` lists the fields. Layout snapshots unchanged. Same-spot picture check owed. |
 | 84 | Map previews and test switch | TODO | | |
 | 85 | Caldera design doc and plan picture | TODO | | |
 | 86 | Bowl terrain and lake data | TODO | | |
