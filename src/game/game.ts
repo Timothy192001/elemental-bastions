@@ -23,6 +23,7 @@ import { WATER, bladeFx as waterBladeFx, bladeShowing as waterShowing, dripRate,
 import { WaterVisuals } from './water-visuals.ts'
 import { EARTH, alongPath, bladeFx as earthBladeFx, shakeAt, wallRise } from './earth-fx.ts'
 import { EarthVisuals, rockGeometry, rockMaterial, stoneWall } from './earth-visuals.ts'
+import { fireballClock, fireballMaterial } from './technique-visuals.ts'
 import { AIR, bladeFx as airBladeFx, hitLift, pressesAlong, streakStrength } from './air-fx.ts'
 import { AirVisuals, airShotLook } from './air-visuals.ts'
 import { HurtOverlay } from './hurt-overlay.ts'
@@ -3895,6 +3896,7 @@ export class Game {
   // A fireball, fan bolt or meteor in flight: flame, a smoke trail, falling embers, heat shimmer, light.
   private fireTrail(b: BendShot, dt: number): void {
     const s = b.shot
+    fireballClock(this.matchTime)
     // too far to see the trail: skip its particles and light (MASTER_PLAN budgets)
     if (this.fireFar(s.x, s.z)) return
     const r = b.move.radius
@@ -4460,9 +4462,9 @@ export class Game {
       )
     const g = new THREE.Group()
     if (f.bendEl === 'fire') {
-      g.add(new THREE.Mesh(new THREE.SphereGeometry(r * 0.55, 12, 8), add(0xfff0b0, 1)))
-      g.add(new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), add(0xff5a14, 0.7)))
-      g.add(new THREE.Mesh(new THREE.SphereGeometry(r * 1.45, 12, 8), add(0xff2a00, 0.25)))
+      // a boiling ball of flame (element look pass) in a ragged, dimmer shell of fire
+      g.add(new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), this.bendMat('fireball', () => fireballMaterial(1, false))))
+      g.add(new THREE.Mesh(new THREE.SphereGeometry(r * 1.45, 16, 12), this.bendMat('fireball-shell', () => fireballMaterial(0.55, true))))
     } else if (f.bendEl === 'water') {
       const body = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), add(0x48b4ff, 0.75))
       const core = new THREE.Mesh(new THREE.SphereGeometry(r * 0.5, 10, 8), add(0xe8f8ff, 0.9))
