@@ -10,6 +10,7 @@ import type { WaterVisuals } from './water-visuals.ts'
 import { waterMaterial } from './water-visuals.ts'
 import { stoneWall, rockGeometry, rockMaterial, type EarthVisuals } from './earth-visuals.ts'
 import { airShotLook, type AirVisuals } from './air-visuals.ts'
+import { fireballClock, fireballMaterial } from './technique-visuals.ts'
 import type { AudioBus } from './audio.ts'
 import { ELEMENT_SFX } from './element-sfx.ts'
 import { heightAt } from './terrain.ts'
@@ -99,8 +100,11 @@ export class KitRunner {
     /** POOL sets of ARMOUR_PLATES rock plates */
     armour: THREE.InstancedMesh
   }
-  private readonly fireJabMat = new THREE.MeshBasicMaterial({ color: 0xffb04a, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false })
-  private readonly jabGeo = new THREE.SphereGeometry(1, 12, 8)
+  // the fire shot: a boiling ball of flame in a ragged shell (element look pass; the same shader as the
+  // technique fireballs, so it is compiled in the menu warm-up)
+  private readonly fireJabMat = fireballMaterial(1, false)
+  private readonly fireJabShell = fireballMaterial(0.55, true)
+  private readonly jabGeo = new THREE.SphereGeometry(1, 20, 14)
   private readonly rockGeo = rockGeometry(1, 23)
   private readonly rockMat = rockMaterial()
   private readonly m4 = new THREE.Matrix4()
@@ -297,9 +301,13 @@ export class KitRunner {
 
   private jabLook(el: ElementId, r: number): THREE.Object3D {
     if (el === 'fire') {
-      const m = new THREE.Mesh(this.jabGeo, this.fireJabMat)
-      m.scale.setScalar(r)
-      return m
+      const g = new THREE.Group()
+      g.add(new THREE.Mesh(this.jabGeo, this.fireJabMat))
+      const shell = new THREE.Mesh(this.jabGeo, this.fireJabShell)
+      shell.scale.setScalar(1.45)
+      g.add(shell)
+      g.scale.setScalar(r)
+      return g
     }
     if (el === 'water') return this.f.water.shotLook('neutral', r)
     if (el === 'earth') {
@@ -794,6 +802,7 @@ export class KitRunner {
 
   update(dt: number): void {
     this.time += dt
+    fireballClock(this.time)
     for (let i = this.pending.length - 1; i >= 0; i--) {
       const p = this.pending[i]
       if (this.time < p.at) continue
