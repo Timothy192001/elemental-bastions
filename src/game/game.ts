@@ -131,7 +131,7 @@ import {
 import { HordeVisuals } from './horde-visuals.ts'
 import { ARMY as CROWD_ARMY, armySpot, cellKey, cellsAround, crowdPose, pickFull, strideStep, thinkInterval, type CrowdLook } from './army.ts'
 import { CAMERA, cameraFloor, makeCamFeel, stepCamFeel } from './camera.ts'
-import { DEFAULT_TIME, SKIES, sunDirection, type TimeOfDay } from './sky.ts'
+import { DEFAULT_TIME, SKIES, bounceColor, sunDirection, type TimeOfDay } from './sky.ts'
 import './atmosphere.ts'
 import { setCinematic } from './cinematic.ts'
 import { heightAt, inMoat, surfaceAt } from './terrain.ts'
@@ -826,7 +826,7 @@ export class Game {
   private sun!: THREE.DirectionalLight
   private post!: PostFX
   private sky!: THREE.Mesh
-  private skyUniforms!: Record<'uSun' | 'uHorizon' | 'uMid' | 'uZenith' | 'uGlow' | 'uCloudLit' | 'uCloudShade', { value: THREE.Vector3 }> &
+  private skyUniforms!: Record<'uSun' | 'uHorizon' | 'uMid' | 'uZenith' | 'uGlow' | 'uCloudLit' | 'uCloudShade' | 'uGround', { value: THREE.Vector3 }> &
     Record<'uTime' | 'uCover' | 'uHaze', { value: number }>
   private skyMat!: THREE.ShaderMaterial
   private hemi!: THREE.HemisphereLight
@@ -1017,6 +1017,7 @@ export class Game {
       uCloudShade: v3(),
       uCover: { value: 0.45 },
       uHaze: { value: 0.25 },
+      uGround: v3(),
     }
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
@@ -1030,7 +1031,7 @@ export class Game {
       fragmentShader: `
         uniform vec3 uSun;
         uniform float uTime;
-        uniform vec3 uHorizon; uniform vec3 uMid; uniform vec3 uZenith; uniform vec3 uGlow;
+        uniform vec3 uGround; uniform vec3 uHorizon; uniform vec3 uMid; uniform vec3 uZenith; uniform vec3 uGlow;
         uniform vec3 uCloudLit; uniform vec3 uCloudShade;
         uniform float uCover; uniform float uHaze;
         varying vec3 vP;
@@ -1072,7 +1073,8 @@ export class Game {
           // the sun's disc, hidden behind a full overcast (rain)
           col = mix(col, vec3(1.0, 0.95, 0.85), smoothstep(0.9993, 0.9998, sd) * (1.0 - smoothstep(0.85, 0.96, uCover)));
           #ifdef ENV
-          col = mix(col, uHorizon * vec3(0.4, 0.36, 0.3), smoothstep(0.0, -0.12, h));
+          // look plan Step 8: below the horizon the light map is the warm ground bounce (sky.ts bounceColor)
+          col = mix(col, uGround, smoothstep(0.0, -0.12, h));
           #endif
           gl_FragColor = vec4(pow(col, vec3(2.2)) * 1.12, 1.0);
           #include <tonemapping_fragment>
@@ -1440,6 +1442,7 @@ export class Game {
     this.skyUniforms.uCloudShade.value.fromArray(look.cloudShade)
     this.skyUniforms.uCover.value = look.cloudCover
     this.skyUniforms.uHaze.value = look.haze
+    this.skyUniforms.uGround.value.fromArray(bounceColor(look))
     this.sun.color.setHex(look.sunColor)
     this.sun.intensity = look.sunIntensity
     this.hemi.color.setHex(look.hemiSky)
