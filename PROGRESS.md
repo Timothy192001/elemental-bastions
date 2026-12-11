@@ -37,7 +37,7 @@ Plan: ELEMENTAL_BASTIONS_MASTER_PLAN.md   Branch: look-and-move
 | 32 | Movement audit and feel numbers | DONE | (this commit) | `move-feel.ts` measures with `move.ts` itself (`tools/move-feel.ts`, no browser needed, so not a Playwright script). Off target today: stop from a sprint 0.19-0.26 s (target 0.3-0.4), roll 3.3 m (3.5-5), Air's full run 0.28 s and 180° turn 0.48 s (slow). Gameplay unchanged. |
 | 33 | Stick and touch response | NEEDS PHONE TEST | (this commit) | `stick.ts` (tested): radial 8% dead zone (was 14% per axis, which cut diagonals), soft curve, outer 15% = full run; controller 15% / 92%. Keys already move diagonals at straight speed, and a short tap moves about 0.15 m (accel 30 m/s²). Ask: "Walk slowly, then run, with the stick: does walking feel easy to hold?" |
 | 34 | Acceleration, braking and turning | IN PROGRESS | (this commit) | `move.ts` `groundVel`: full run in `runRamp` 0.22 s at any top speed (Air was 0.28 s), a stop skids from the speed it began at (`stopTime` 0.34 s, floor `stopMin` 28 m/s²: a run stops in ~0.25 s, a sprint in 0.31-0.34 s), sharp turns reverse in ~0.37 s; body turn rate falls with speed (`smooth.ts` `yawRate`). Every element in range (`move-feel.test.ts`). Foot-slide check in a browser still to run. |
-| 35 | Stride warping, slopes and stairs | TODO | | |
+| 35 | Stride warping, slopes and stairs | IN PROGRESS | (this commit) | 35.2 slope speed (`slopeSpeedK`, ±15% at 20°, capped 22%, tested) for the player and bots. 35.1 stride warping and 35.3 stair smoothing still to do. |
 | 36 | Sprint feel | TODO | | |
 | 37 | Fight stance rules (lock-on) | TODO | | |
 | 38 | Fight stance movement | TODO | | |

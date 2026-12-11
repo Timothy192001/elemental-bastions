@@ -26,6 +26,16 @@ export const MOVE_FEEL = {
   } as Record<string, readonly [number, number]>,
 }
 
+/** Step 35.2: uphill slower, downhill faster: `k` share at `deg` degrees, capped at `cap` either way. */
+export const SLOPE_SPEED = { k: 0.15, deg: 20, cap: 0.22 }
+
+/** Speed factor for moving along ground that rises `rise` metres per metre (negative = downhill). */
+export function slopeSpeedK(rise: number): number {
+  if (!Number.isFinite(rise)) return 1
+  const a = Math.atan(rise) / ((SLOPE_SPEED.deg * Math.PI) / 180)
+  return 1 - Math.max(-SLOPE_SPEED.cap, Math.min(SLOPE_SPEED.cap, a * SLOPE_SPEED.k))
+}
+
 export interface FeelNumbers {
   runSpeed: number
   sprintSpeed: number

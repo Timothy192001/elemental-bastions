@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { MOVE } from './move.ts'
-import { MOVE_FEEL, feelReport, measureFeel } from './move-feel.ts'
+import { MOVE_FEEL, SLOPE_SPEED, feelReport, measureFeel, slopeSpeedK } from './move-feel.ts'
 
 // the table is sane: every range is low..high and non-negative, the sprint is faster than the run
 for (const [k, [lo, hi]] of Object.entries(MOVE_FEEL.target)) {
@@ -29,5 +29,15 @@ assert.deepEqual(measureFeel(6.5), n)
 // every target has a measured number and a verdict
 const r = feelReport(n)
 for (const k of Object.keys(MOVE_FEEL.target)) if (k !== 'footSlide') assert.ok(r[k], `measured ${k}`)
+
+// Step 35.2: ±15% at 20 degrees, flat unchanged, capped on cliffs, uphill always slower than downhill
+const t20 = Math.tan((20 * Math.PI) / 180)
+assert.equal(slopeSpeedK(0), 1)
+assert.ok(Math.abs(slopeSpeedK(t20) - 0.85) < 1e-9)
+assert.ok(Math.abs(slopeSpeedK(-t20) - 1.15) < 1e-9)
+assert.equal(slopeSpeedK(50), 1 - SLOPE_SPEED.cap)
+assert.equal(slopeSpeedK(-50), 1 + SLOPE_SPEED.cap)
+assert.equal(slopeSpeedK(NaN), 1)
+for (const r of [0.05, 0.2, 0.5]) assert.ok(slopeSpeedK(r) < slopeSpeedK(-r))
 
 console.log('move-feel tests passed')

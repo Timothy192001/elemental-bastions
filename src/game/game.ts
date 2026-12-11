@@ -113,7 +113,7 @@ import {
 import { GroundMarks } from './ground-marks.ts'
 import { BlobShadows } from './blob-shadows.ts'
 import { SquadBanners } from './squad-banner-visuals.ts'
-import { MOVE_FEEL } from './move-feel.ts'
+import { MOVE_FEEL, slopeSpeedK } from './move-feel.ts'
 import { SQUAD_BANNER, bannerKind, holdBanner, poleFor, streamBack } from './squad-banners.ts'
 import { SUN_SHADOW, shadowCentre, snapToTexel } from './sun-shadow.ts'
 import { localTint, type CitySpot as LightCity } from './local-light.ts'
@@ -3255,6 +3255,7 @@ export class Game {
         const it = this.moveIntent
         it.wantX = (fx * forward + rx * strafe) * speed
         it.wantZ = (fz * forward + rz * strafe) * speed
+        this.slopeSpeed(f, it)
         it.jump = this.edge.jump && !stunned
         it.dodge = this.edge.dodge && !stunned
         // Simple phone controls: a dodge swiped left / right on Jump goes to that side of the screen.
@@ -3350,6 +3351,7 @@ export class Game {
         const it = this.botIntent
         it.wantX = vel.vx
         it.wantZ = vel.vz
+        this.slopeSpeed(f, it)
         it.jump = false
         it.dodge = false
         it.jumpHeld = false
@@ -5345,6 +5347,19 @@ export class Game {
   }
 
   /** A crowd soldier this frame: its baked clip and frame, its armour glow. */
+  /** Look plan Step 35.2: slower up a slope, faster down it (on the ground; the rule is move-feel.ts `slopeSpeedK`). */
+  private slopeSpeed(f: Fighter, it: MoveIntent): void {
+    if (!f.mv.grounded) return
+    const w = Math.hypot(it.wantX, it.wantZ)
+    if (w < 0.5) return
+    const ux = it.wantX / w
+    const uz = it.wantZ / w
+    const rise = (heightAt(f.x + ux * 0.8, f.z + uz * 0.8) - heightAt(f.x, f.z)) / 0.8
+    const k = slopeSpeedK(rise)
+    it.wantX *= k
+    it.wantZ *= k
+  }
+
   /** Look plan Step 30.2: officers and squad leaders carry a tall banner in their side's colour. */
   private drawBanners(time: number): void {
     const b = this.banners
