@@ -4,7 +4,7 @@
 
 import { LAYOUTS, ROAD_LIST, type ElementId } from './elements.ts'
 import { distToSegment } from './sim.ts'
-import { HAZARDS, RIDGES, slopeAt } from './terrain.ts'
+import { BOWL, HAZARDS, RIDGES, slopeAt } from './terrain.ts'
 import { RING } from './base-plan.ts'
 
 export type Surface = 'grass' | 'dirt' | 'stone' | 'wood' | 'water' | 'lavaRock'
@@ -55,6 +55,20 @@ export function surfaceAt(x: number, z: number, wet: (x: number, z: number) => b
     const d = Math.hypot(x - h.x, z - h.z)
     if (h.kind === 'lava' && d < h.r + FOOT.lavaReach) return 'lavaRock'
     if (h.kind === 'ice' && d < h.r + 0.3) return 'stone'
+  }
+  // look plan Step 95.4: the caldera lake's island (stone), causeways (the Air bridge is wood) and pebble beach
+  const lk = BOWL.lake
+  if (lk) {
+    const r = Math.hypot(x, z)
+    if (r < lk.island) return 'stone'
+    if (r < lk.r + 4) {
+      for (const id of Object.keys(LAYOUTS) as ElementId[]) {
+        const b = LAYOUTS[id]
+        const d = Math.hypot(b.x, b.z) || 1
+        if (Math.abs((x * b.z - z * b.x) / d) < lk.causeway.half && x * b.x + z * b.z > 0) return id === 'air' ? 'wood' : 'stone'
+      }
+    }
+    if (BOWL.def && r < BOWL.def.shore) return 'stone'
   }
   for (const s of ROAD_LIST) {
     if (distToSegment(x, z, s.x1, s.z1, s.x2, s.z2) < FOOT.roadHalf) return 'dirt'

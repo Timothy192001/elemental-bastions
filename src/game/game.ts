@@ -1882,6 +1882,13 @@ export class Game {
       this.minimapFaction = id
     }
     this.minimap.setAllies(ORDER.filter((o) => o !== id && !this.foe(o, id)))
+    // look plan Step 95.3: the lake, the island and the causeways on the radar
+    const lk = currentMap().lake
+    this.minimap.setWater(
+      lk ? [{ x: 0, z: 0, r: lk.r }] : [],
+      lk ? [{ x: 0, z: 0, r: lk.island }] : [],
+      lk ? ORDER.map((o) => { const b = LAYOUTS[o]; const d = Math.hypot(b.x, b.z) || 1; return { x1: (b.x / d) * lk.island, z1: (b.z / d) * lk.island, x2: (b.x / d) * (lk.r + 4), z2: (b.z / d) * (lk.r + 4), w: lk.causeway.half * 2 } }) : [],
+    )
     this.minimap.setVisible(false)
     this.radarShown = false
     this.attackers = new Map()

@@ -64,6 +64,20 @@ export function worldToRadar(
   return { sx, sy, clamped }
 }
 
+/** A circle and a path in the world (m), for the radar's water layer. */
+export interface Circle2 {
+  x: number
+  z: number
+  r: number
+}
+export interface Path2 {
+  x1: number
+  z1: number
+  x2: number
+  z2: number
+  w: number
+}
+
 function defaultRadarSize(): number {
   if (window.innerHeight <= 500) return 92
   return window.innerWidth < 420 ? 108 : 132
@@ -210,6 +224,7 @@ export class Minimap {
     ctx.beginPath()
     ctx.arc(center, center, radius - 1, 0, Math.PI * 2)
     ctx.clip()
+    this.drawWater(ctx, player.x, player.z, player.yaw, center, radius)
     this.drawRadarGuides(ctx, center, radius)
     for (let i = 0; i < structures.length; i += 1) {
       const structure = structures[i]
@@ -254,6 +269,53 @@ export class Minimap {
     this.drawPings(ctx, player.x, player.z, player.yaw, center, radius, now)
     this.drawPlayer(ctx, center, player.yaw)
     ctx.restore()
+  }
+
+  /**
+   * Look plan Step 95.3: water to draw under everything (circles), dry land on it (circles: an island) and paths
+   * across it (causeways). Empty lists clear it.
+   */
+  setWater(water: readonly Circle2[], land: readonly Circle2[] = [], paths: readonly Path2[] = []): void {
+    this.water = water
+    this.land = land
+    this.paths = paths
+  }
+
+  private water: readonly Circle2[] = []
+  private land: readonly Circle2[] = []
+  private paths: readonly Path2[] = []
+
+  private drawWater(ctx: CanvasRenderingContext2D, px: number, pz: number, yaw: number, center: number, radius: number): void {
+    if (!this.water.length) return
+    const k = radius / this.range
+    const at = (x: number, z: number): [number, number] => {
+      const r = worldToRadar(px, pz, yaw, x, z, 1e9, 1e9, this.rotateWithCamera)
+      return [center + r.sx * k, center + r.sy * k]
+    }
+    ctx.fillStyle = 'rgba(70,140,170,0.55)'
+    for (const c of this.water) {
+      const [x, y] = at(c.x, c.z)
+      ctx.beginPath()
+      ctx.arc(x, y, c.r * k, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.fillStyle = 'rgba(150,150,110,0.7)'
+    for (const c of this.land) {
+      const [x, y] = at(c.x, c.z)
+      ctx.beginPath()
+      ctx.arc(x, y, c.r * k, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.strokeStyle = 'rgba(205,185,140,0.8)'
+    for (const p of this.paths) {
+      const [x1, y1] = at(p.x1, p.z1)
+      const [x2, y2] = at(p.x2, p.z2)
+      ctx.lineWidth = Math.max(1, p.w * k)
+      ctx.beginPath()
+      ctx.moveTo(x1, y1)
+      ctx.lineTo(x2, y2)
+      ctx.stroke()
+    }
   }
 
   ping(x: number, z: number, color = '#ffffff'): void {

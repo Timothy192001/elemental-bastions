@@ -578,7 +578,8 @@ export function buildSurfaces(
       scene.add(sheet)
     })
   }
-  const inAny = (x: number, z: number) => inWater(x, z, lagoon, pads) || (!!lakeC && !!islandC && inWater(x, z, lakeC, [islandC]))
+  // the lake counts only where its water covers the ground (not on the raised causeways)
+  const inAny = (x: number, z: number) => inWater(x, z, lagoon, pads) || (!!lake && !!lakeC && !!islandC && inWater(x, z, lakeC, [islandC]) && heightAt(x, z) < lake.surface - 0.05)
 
   const heat: Surfaces['heat'] = []
   const emberSrc: THREE.Vector3[] = []
