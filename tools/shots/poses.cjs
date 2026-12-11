@@ -4,7 +4,8 @@
 // at the asked times however slow headless Chrome is (the normal loop runs the animation on wall time).
 // Skill moves (8.9) as <element>-<wall|control|utility>, e.g. fire-wall,water-control (the skill button).
 const { chromium } = require('playwright')
-const moves = { wheel: ['fire', 2], boulder: ['earth', 2], quake: ['earth', 3], blade: ['air', 2], cannon: ['air', 3], daggers: ['water', 2], geyser: ['water', 3], volley: ['fire', 3] }
+// swaps from the Element Shot on the attack button's list (8.9: shot, jab, signature, technique 1, technique 2)
+const moves = { wheel: ['fire', 3], boulder: ['earth', 3], quake: ['earth', 4], blade: ['air', 3], cannon: ['air', 4], daggers: ['water', 3], geyser: ['water', 4], volley: ['fire', 4] }
 const want = (process.argv[2] || 'wheel,boulder').split(',')
 ;(async () => {
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
@@ -34,9 +35,13 @@ const want = (process.argv[2] || 'wheel,boulder').split(',')
     const sx = 24 - Math.sin(yaw) * 9, sz = 12 - Math.cos(yaw) * 9
     const fx = Math.sin(yaw), fz = Math.cos(yaw), rx = -Math.cos(yaw), rz = Math.sin(yaw)
     // a three-quarter view from the front right
-    await p.evaluate((a) => window.__bastions.pinCamera(a[0], a[1]), [[sx + fx * 3.4 + rx * 2.6, 1.7, sz + fz * 3.4 + rz * 2.6], [sx, 1.0, sz]])
+    // RUN=1: casting on the move (the player runs forward from 0.5 s before the press), seen from the side
+    const run = !!process.env.RUN
+    if (run) await p.evaluate((a) => window.__bastions.pinCamera(a[0], a[1]), [[sx + fx * 3 + rx * 6, 1.6, sz + fz * 3 + rz * 6], [sx + fx * 3, 1.0, sz + fz * 3]])
+    else await p.evaluate((a) => window.__bastions.pinCamera(a[0], a[1]), [[sx + fx * 3.4 + rx * 2.6, 1.7, sz + fz * 3.4 + rz * 2.6], [sx, 1.0, sz]])
     await frames(6)
     for (let i = 0; i < swaps; i++) { await p.evaluate((k) => window.__bastions.act(k ? 'swapSkill' : 'swap'), !!kit); await frames(1) }
+    if (run) { await p.evaluate((yaw) => window.__bastions.hold({ yaw, forward: true }), yaw); await frames(30) }
     await p.evaluate((k) => window.__bastions.act(k ? 'skill' : 'art'), !!kit)
     const T = (process.env.T || '0.15,0.3,0.45,0.6').split(',').map(Number)
     let at = 0
@@ -46,7 +51,7 @@ const want = (process.argv[2] || 'wheel,boulder').split(',')
       await p.evaluate(() => { window.__still = true })
       const a = await p.evaluate(() => window.__bastions.sigInfo().action)
       await p.evaluate(() => { window.__still = true })
-      await p.screenshot({ path: `shots/pose-${mv}-${i}.png` })
+      await p.screenshot({ path: `shots/pose-${mv}${run ? '-run' : ''}-${i}.png` })
       await p.evaluate(() => { window.__still = false })
       process.stdout.write(`${mv} ${i} ${a}\n`)
     }

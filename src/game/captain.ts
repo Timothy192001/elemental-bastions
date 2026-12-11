@@ -9,7 +9,7 @@
 // speed-blended idle / walk / jog / sprint base, and one full-body action on top (jump, roll, block,
 // combo hit, hit reaction, death) that fades in and out. The rules stay where they are; this only
 // decides what the body looks like doing them.
-import { castPace } from './move-anim.ts'
+import { castOnTheMove, castPace } from './move-anim.ts'
 import * as THREE from 'three'
 import { REACT, downPhase, flinch, type HitSide } from './react.ts'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
@@ -84,6 +84,12 @@ const LOCO: { clip: string; speed: number; ground: number; phase: number }[] = [
   { clip: 'Jog_Fwd_Loop', speed: 4.6, ground: 5.5, phase: 0 },
   { clip: 'Sprint_Loop', speed: 7.6, ground: 5.8, phase: 0.875 },
 ]
+// Casting on the move (Tim 11 Dec, the moves pass): above this speed a cast plays on the upper body only and the
+// legs keep their run, so the feet no longer skate under a standing kata. The cast outweighs the run's own upper
+// body this many times (the arms still carry a little of the run's swing).
+const MOVE_CAST_SPEED = 1.2
+const UPPER_W = 5
+const UPPER_BONE = /^(spine_0[123]|neck_01|Head|clavicle_|upperarm_|lowerarm_|hand_|thumb_|index_|middle_|ring_|pinky_)/
 const GAIT_RATE = [0.6, 1.85] // slowest and fastest the clips may play
 const LEAN_MAX = 0.14 // body tilt into acceleration and turns (about 8 degrees)
 // the stop: spring stiffness, damping (under-damped: forward, then a little back) and push per m/s2 of braking
@@ -482,8 +488,22 @@ export class CaptainAnimator {
     return a
   }
 
+  /** the action playing is a cast on the upper body only (the legs keep running) */
+  private upperCast = false
+
+  /** The upper-body part of a clip (made once): its spine, neck, head, arm and finger tracks. */
+  private upperClip(name: string): string {
+    const key = `${name}|up`
+    if (this.clips.has(key)) return key
+    const src = this.clips.get(name)
+    if (!src) return name
+    this.clips.set(key, new THREE.AnimationClip(key, src.duration, src.tracks.filter((t) => UPPER_BONE.test(t.name))))
+    return key
+  }
+
   private start(key: string, a: THREE.AnimationAction | null, seconds: number, timeScale = 1): void {
     if (!a) return
+    this.upperCast = false
     // Cross-fade: the old action fades out on its own while the new one takes its weight, so one
     // move flows into the next instead of snapping through the base pose.
     if (this.over && this.over !== a) this.over.fadeOut(CROSS)
@@ -583,10 +603,13 @@ export class CaptainAnimator {
     } else if (s.cast) {
       // Release a bend as a karate strike: punch, palm, front kick, spinning kick, flying kick, stomp.
       // Sped up so the strike lands as the bend fires.
-      const a = this.action(s.cast, s.cast) ?? this.action('shoot', 'Spell_Simple_Shoot')
+      const moving = s.grounded && s.speed > MOVE_CAST_SPEED && !s.flying && castOnTheMove(s.cast)
+      const name = moving ? this.upperClip(s.cast) : s.cast
+      const a = this.action(name, name) ?? this.action('shoot', 'Spell_Simple_Shoot')
       if (a) {
         const scale = castPace(s.cast, s.castLead)
         this.start(`cast-${s.cast}`, a, a.getClip().duration / scale - 0.05, scale)
+        this.upperCast = moving && name !== s.cast
       }
     } else if (s.charging && s.comboStep < 0) {
       // Gathering power: a low horse stance on the ground, a tucked circle of the hands in the air.
@@ -657,7 +680,7 @@ export class CaptainAnimator {
       this.over = null
       this.overKey = ''
     }
-    if (this.over) this.over.setEffectiveWeight(this.overW)
+    if (this.over) this.over.setEffectiveWeight(this.overW * (this.upperCast ? UPPER_W : 1))
 
     // Katana: drawn for sword moves and blocking, sheathed a little after (bending is bare-handed).
     if (s.comboStep >= 0 || s.blocking) this.swordT = SWORD_HOLD
@@ -701,7 +724,8 @@ export class CaptainAnimator {
       const rate = Math.min(GAIT_RATE[1], Math.max(GAIT_RATE[0], v / ref))
       this.gait = (this.gait + (dt * rate) / len) % 1
     }
-    const baseW = 1 - this.overW
+    // a cast on the move leaves the legs to the run
+    const baseW = this.upperCast ? 1 : 1 - this.overW
     // idle rules (2.3): the guard relaxes after a calm spell; breathing, weight shift, glances
     const standing = s.alive && s.grounded && s.speed <= STAND_SPEED && !s.dodging && !s.flying && this.overW < 0.5
     const busy = s.comboStep >= 0 || s.blocking || s.hurt || s.stunned || s.charging || !!s.cast || this.overW >= 0.5

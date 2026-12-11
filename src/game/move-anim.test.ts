@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { ART_CLIP, BEND_CLIP, CAST, KATA_HIT, KIT_CLIP, SIG_CLIP, bendClip, castPace, kitClip } from './move-anim.ts'
+import { ART_CLIP, BEND_CLIP, CAST, KATA_HIT, KIT_CLIP, SIG_CLIP, LEG_CLIPS, bendClip, castOnTheMove, castPace, kitClip } from './move-anim.ts'
 
 const ELS = ['fire', 'water', 'earth', 'air'] as const
 
@@ -39,5 +39,10 @@ assert.equal(castPace('Kata_EarthWall', 0.05), CAST.calmPace)
 assert.ok(castPace('Kata_Lightning', 0.4) <= 1.1)
 // unknown clips fall back
 assert.equal(castPace('Spell_Simple_Shoot', 0.2), 1)
+
+// arm moves run on, kicks and stomps stop the legs
+assert.ok(castOnTheMove('Kata_Punch') && castOnTheMove('Kata_WaterJet') && castOnTheMove('Kata_Lightning'))
+assert.ok(!castOnTheMove('Kata_FrontKick') && !castOnTheMove('Kata_AxeKick') && !castOnTheMove('Kata_EarthWall'))
+for (const c of LEG_CLIPS) assert.ok(KATA_HIT[c] > 0, c)
 
 console.log('move-anim ok')

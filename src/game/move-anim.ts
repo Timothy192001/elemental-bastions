@@ -100,3 +100,17 @@ export function castPace(clip: string, lead: number): number {
   const top = CALM.has(clip) ? CAST.calmPace : CAST.maxPace
   return Math.min(top, Math.max(CAST.minPace, hit / Math.max(0.05, lead)))
 }
+
+/** Clips whose legs are the move (kicks, stomps, deep crouches): these always play on the whole body. */
+export const LEG_CLIPS = new Set([
+  'Kata_FrontKick', 'Kata_SpinKick', 'Kata_FlyKick', 'Kata_StompPunch', 'Kata_AxeKick', 'Kata_GroundWave', 'Kata_LiftThrow',
+  'Kata_Rise', 'Kata_EarthWall', 'Kata_Armour', 'Kata_AirWall', 'Kata_PillarRise', 'Kata_Tide', 'Kata_AirThrow', 'Kata_Gust', 'Kata_WaterWall',
+])
+
+/**
+ * Whether a cast started on the move plays on the upper body only, the legs keeping their run (arm moves:
+ * punches, palms, the knife hand, the jet, lightning ...). Kicks and stomps stop the legs to throw them.
+ */
+export function castOnTheMove(clip: string): boolean {
+  return !LEG_CLIPS.has(clip)
+}
