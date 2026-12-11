@@ -35,6 +35,8 @@ export const RAIN = {
   hemiK: 0.9,
   envK: 0.7,
   fogNearK: 0.4,
+  // look plan Step 12.3: the distance fog never starts nearer than this, so a fighter within 40 m is never fogged
+  fogNearMin: 45,
   fogFarK: 0.55,
   exposureK: 0.9,
   grey: [0.5, 0.54, 0.6] as [number, number, number],
@@ -74,7 +76,7 @@ export function weatherLook(look: SkyLook, w: Weather): SkyLook {
     hemiIntensity: look.hemiIntensity * RAIN.hemiK,
     envIntensity: look.envIntensity * RAIN.envK,
     fogColor: mixHex(look.fogColor, RAIN.grey, RAIN.greyMix),
-    fogNear: look.fogNear * RAIN.fogNearK,
+    fogNear: Math.max(RAIN.fogNearMin, look.fogNear * RAIN.fogNearK),
     fogFar: look.fogFar * RAIN.fogFarK,
     exposure: look.exposure * RAIN.exposureK,
     horizon: greyed(look.horizon),

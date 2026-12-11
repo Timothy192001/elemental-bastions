@@ -19,6 +19,14 @@ export const ATMOSPHERE = {
   // up to hazeShare of the way at the fog end.
   haze: [0.6, 0.68, 0.78] as [number, number, number],
   hazeShare: 0.45,
+  // Look plan Step 12.1: the far fog takes the sun's colour looking toward the sun (this much at most) and
+  // leans further to the blue-grey haze looking away from it (this much more). Lit materials only: they
+  // already carry the sun (directional light 0), so no new uniform and no new shader key.
+  sunWarm: 0.45,
+  sunPower: 3,
+  awayCool: 0.25,
+  // Step 12.3: no fog at all on anything this close, whatever the weather (distance fog starts further out)
+  clearNear: 40,
 }
 
 const lin = (v: number) => Math.pow(v, 2.2)
@@ -68,6 +76,14 @@ THREE.ShaderChunk.fog_fragment = /* glsl */ `
     vec3 hazeCol = vec3( ${f(lin(A.haze[0]))}, ${f(lin(A.haze[1]))}, ${f(lin(A.haze[2]))} );
     hazeCol *= dot( fogColor, vec3( 0.3, 0.59, 0.11 ) ) / max( 1e-4, dot( hazeCol, vec3( 0.3, 0.59, 0.11 ) ) );
     vec3 distCol = mix( fogColor, hazeCol, ${f(A.hazeShare)} * smoothstep( fogNear, fogFar * 1.1, fogDist ) );
+    #if ( defined( STANDARD ) || defined( PHONG ) || defined( LAMBERT ) || defined( TOON ) ) && NUM_DIR_LIGHTS > 0
+      // warm toward the sun, cool away from it (the sun is directional light 0; its direction is in view space)
+      float fogSunCos = dot( normalize( mat3( viewMatrix ) * fogRel ), directionalLights[ 0 ].direction );
+      vec3 fogSunCol = directionalLights[ 0 ].color;
+      fogSunCol /= max( 1e-4, dot( fogSunCol, vec3( 0.3, 0.59, 0.11 ) ) );
+      distCol = mix( distCol, distCol * fogSunCol, pow( max( fogSunCos, 0.0 ), ${f(A.sunPower)} ) * ${f(A.sunWarm)} );
+      distCol = mix( distCol, hazeCol, max( - fogSunCos, 0.0 ) * ${f(A.awayCool)} );
+    #endif
     // height fog: fog density falls off with height, summed along the view ray (exact for this shape)
     float fogY0 = cameraPosition.y - ${f(A.valleyY)};
     float fogDy = fogRel.y;
