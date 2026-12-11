@@ -31,11 +31,12 @@ export const LAKE_LOOK = {
   sky: 0.4,
   // how much the water hides its bed (0 = the lagoon's clear water): the pale crater bed showed through
   body: 0.75,
-  shallow: [0.22, 0.4, 0.42] as [number, number, number],
-  deep: [0.07, 0.2, 0.26] as [number, number, number],
+  // linear colours (they go into the shader as they are): a dark mountain lake, teal at the edges
+  shallow: [0.06, 0.17, 0.18] as [number, number, number],
+  deep: [0.015, 0.06, 0.085] as [number, number, number],
   // heights stay under the causeway decks (surface + 0.5) so the mist never washes a deck out; `fade` m: a camera
   // this close above a sheet sees it at a grazing angle, so it fades out there (opacity only)
-  mist: { layers: 3, heights: [0.12, 0.26, 0.4], opacity: 0.13, color: 0xe8e4ea, spin: [0.004, -0.003, 0.002], fade: [1.5, 9] as [number, number] },
+  mist: { layers: 3, heights: [0.12, 0.26, 0.4], opacity: 0.13, color: 0xe8e4ea, spin: [0.004, -0.003, 0.002], fade: [1.5, 9] as [number, number], high: [25, 60] as [number, number] },
 }
 
 /** Look plan Step 87.4: how much of the morning mist is left on the lake (1 at the start of a match). */
@@ -584,7 +585,10 @@ export function buildSurfaces(
       sheet.onBeforeRender = (_r, _s, cam) => {
         sheet.rotation.z = i * 2.1 + clock.value * spin
         const above = Math.min(1, Math.max(0, (cam.position.y - sheet.position.y - f0) / (f1 - f0)))
-        m.opacity = LAKE_LOOK.mist.opacity * LAKE_MIST.value * (1 - i * 0.22) * above
+        // from high up the sheets cover the whole lake like frosted glass: they thin out there too
+        const [h0, h1] = LAKE_LOOK.mist.high
+        const high = 1 - Math.min(1, Math.max(0, (cam.position.y - sheet.position.y - h0) / (h1 - h0))) * 0.8
+        m.opacity = LAKE_LOOK.mist.opacity * LAKE_MIST.value * (1 - i * 0.22) * above * high
       }
       sheet.name = 'lake-mist'
       scene.add(sheet)
