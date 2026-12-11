@@ -3172,6 +3172,48 @@ function addMarks(mat: THREE.MeshStandardMaterial, u: { value: THREE.Vector4 }):
   mat.needsUpdate = true
 }
 
+/** Look plan Step 24: a soft rim light on every fighter, tinted by the time of day (`RIM.color`, one value for
+ *  all, set with the sky) and strongest where the sun is behind them, so they stand off the ground on a small
+ *  screen; plus a per-captain rim (`root.userData.rimU`: rgb, strength) for team colour on foes and a warm one
+ *  on the player. */
+export const RIM = {
+  color: { value: new THREE.Color(1, 0.8, 0.55) },
+  k: 0.32,
+  pow: 3,
+  tod: { gold: [1.0, 0.78, 0.5], dawn: [1.0, 0.84, 0.8], dusk: [0.72, 0.8, 1.0] } as Record<string, [number, number, number]>,
+  team: 0.55,
+  teamPow: 2.2,
+  player: [1.0, 0.7, 0.42] as [number, number, number],
+  playerK: 0.3,
+}
+
+const RIM_FRAG = `
+{
+  vec3 ebV = normalize(vViewPosition);
+  float ebNv = clamp(dot(normal, ebV), 0.0, 1.0);
+  float ebBack = 0.6;
+  #if NUM_DIR_LIGHTS > 0
+    ebBack = 0.45 + 0.55 * max(0.0, -dot(ebV, directionalLights[0].direction));
+  #endif
+  totalEmissiveRadiance += uRimCol * mix(diffuseColor.rgb, vec3(1.0), 0.5) * pow(1.0 - ebNv, ${RIM.pow.toFixed(1)}) * ${RIM.k.toFixed(3)} * ebBack;
+  totalEmissiveRadiance += uTeamRim.rgb * pow(1.0 - ebNv, ${RIM.teamPow.toFixed(2)}) * uTeamRim.w;
+}`
+
+function addRim(mat: THREE.MeshStandardMaterial, team: { value: THREE.Vector4 }): void {
+  if (mat.userData.rim) return
+  mat.userData.rim = true
+  const prev = mat.onBeforeCompile
+  const prevKey = mat.customProgramCacheKey()
+  mat.onBeforeCompile = (sh, r) => {
+    prev.call(mat, sh, r)
+    sh.uniforms.uRimCol = RIM.color
+    sh.uniforms.uTeamRim = team
+    sh.fragmentShader = 'uniform vec3 uRimCol;\nuniform vec4 uTeamRim;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + RIM_FRAG)
+  }
+  mat.customProgramCacheKey = () => prevKey + '|eb-rim'
+  mat.needsUpdate = true
+}
+
 function addCoat(mat: THREE.MeshStandardMaterial): void {
   addLightLayer(mat, 'eb-coat', COAT_FRAG, { uCoat: COAT.strength })
 }
@@ -3185,6 +3227,8 @@ const LACQUER_TINT: Partial<Record<ElementId, [number, number, number]>> = {
 function finishElement(root: THREE.Object3D, id: ElementId): void {
   const marksU = { value: new THREE.Vector4() }
   root.userData.marksU = marksU
+  const rimU = { value: new THREE.Vector4() }
+  root.userData.rimU = rimU
   const mats = new Set<THREE.MeshStandardMaterial>()
   root.traverse((o) => {
     const m = o as THREE.Mesh
@@ -3217,6 +3261,7 @@ function finishElement(root: THREE.Object3D, id: ElementId): void {
     }
     if (/leather/.test(name)) addLightLayer(mat, 'eb-leather', LEATHER_FRAG)
     if (/lacquer|fabric|torso_cloth|leather/.test(name)) addMarks(mat, marksU)
+    if (mat.isMeshStandardMaterial) addRim(mat, rimU)
   }
   const ASH = new THREE.Color(0.075, 0.07, 0.068)
   const MUD = new THREE.Color(0.075, 0.048, 0.024)

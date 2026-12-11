@@ -126,7 +126,7 @@ import { RAIN, normalizeWeather, pickWeather, weatherLook, type Weather } from '
 import { WeatherFX } from './weather-fx.ts'
 import { makeMotion, type MotionPose } from './rig.ts'
 import { YAW_EASE, animInterval, easeYaw } from './smooth.ts'
-import { CAPTAIN_BUILDS, COAT, CROWD_LEVEL, harmonizeCaptain, loadCaptain, makeCaptainState, preloadCaptain, restartCaptain, type Captain } from './captain.ts'
+import { CAPTAIN_BUILDS, COAT, CROWD_LEVEL, RIM, harmonizeCaptain, loadCaptain, makeCaptainState, preloadCaptain, restartCaptain, type Captain } from './captain.ts'
 import { Crowd } from './crowd.ts'
 import {
   HORDE, H_DEAD, H_HOLD, H_MARCH, clearHorde, countNear, eachNear, hitArc, hitArea, hordeCap, hurtHorde, nearestHorde, newHorde, orderLine,
@@ -745,6 +745,10 @@ export class Game {
   private readonly tintOut = { sky: [1, 1, 1] as [number, number, number], ground: [1, 1, 1] as [number, number, number] }
   // look plan Step 10: the tone curve, the time of day's exposure, and the eye's eased exposure now
   private toneCurve: ToneCurve = TONE.pick
+  // look plan Step 24: team rims on foes (null = phones only), and a colour reused for it
+  private teamRimOn: boolean | null = null
+  private coarseRim: boolean | null = null
+  private readonly rimCol = new THREE.Color()
   private baseExposure = 1.08
   private eyeExposure = 0
   /** worlds built after the first (map switches), for the test hook */
@@ -1478,6 +1482,8 @@ export class Game {
     fog.far = look.fogFar
     ;(this.scene.background as THREE.Color).setHex(look.fogColor)
     this.baseExposure = look.exposure
+    // look plan Step 24: the fighters' rim light follows the time of day
+    RIM.color.value.setRGB(...(RIM.tod[id] ?? RIM.tod.gold))
     // look plan Step 11: the colour grade follows the time of day and the weather (uniforms only)
     this.post?.setGrade(gradeFor(id, this.weather))
     this.eyeExposure = 0
@@ -5382,6 +5388,16 @@ export class Game {
     // element marks (look plan Step 22): this captain shows the fighter it is drawing now (lent captains too)
     const marksU = anim.root.userData.marksU as { value: THREE.Vector4 } | undefined
     if (marksU) marksU.value.set(f.marks.scorch, f.marks.damp, f.marks.dust, frostLevel(f.frostT))
+    // look plan Step 24: foes wear a thin rim in their team colour (phones; hook teamRim for desktop), the player a warm one
+    const rimU = anim.root.userData.rimU as { value: THREE.Vector4 } | undefined
+    if (rimU) {
+      const me = this.player()
+      if (f.role === 'player') rimU.value.set(RIM.player[0], RIM.player[1], RIM.player[2], RIM.playerK)
+      else if (me && this.foe(f.faction, me.faction) && (this.teamRimOn ?? (this.coarseRim ??= this.coarse()))) {
+        this.rimCol.setHex(this.teamColor(this.view.teams[f.faction]))
+        rimU.value.set(this.rimCol.r, this.rimCol.g, this.rimCol.b, RIM.team)
+      } else rimU.value.w = 0
+    }
     // Mesh detail by distance: coarser versions once their error is under ~1.5 px. (The Harmonist never takes
     // the merged crowd level: it is painted from the element textures and would lose the black outfit.)
     this.renderer.getDrawingBufferSize(this.lodBuf)
@@ -9468,6 +9484,11 @@ export class Game {
         weather(w: Weather) {
           if (w === 'clear' || w === 'rain' || w === 'mist') self.setWeather(w)
           return self.weather
+        },
+        // Test hook (look plan Step 24): team-colour rims on foes on (true), off (false) or phones only (null).
+        teamRim(on: boolean | null) {
+          self.teamRimOn = on
+          return on
         },
         // Test hook (look plan Step 13): switch one post pass ('sunShafts', 'bloom', ...) off or on for timing.
         passOn(name: string, on: boolean) {
