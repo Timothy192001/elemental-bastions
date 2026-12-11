@@ -17,6 +17,7 @@ import { buildNature, detailGround, useScannedRock } from './nature.ts'
 import { RUINS, ruinAt } from './ruins.ts'
 import { buildRuins } from './ruin-visuals.ts'
 import { buildFortress, plantBlocker, type FortressLooks } from './fortress-visuals.ts'
+import { buildBattlefield, swayBattlefield } from './battlefield-visuals.ts'
 import { buildForest, type Forest } from './forest.ts'
 import { fortressFeatures } from './fortress.ts'
 import { buildBackdrop } from './backdrop.ts'
@@ -506,7 +507,7 @@ function* paintRows(size: number, data: Uint8ClampedArray): Generator<void> {
   const CH = 10
   const fortress = !!currentMap().fortress
   const roadMap = !!currentMap().fortress?.road
-  const noCities = fortress || !!currentMap().arena
+  const noCities = fortress || !!currentMap().arena || !!currentMap().battlefield
   const field = new Float32Array(CN * CN * CH)
   for (let cy = 0; cy < CN; cy++) {
     for (let cx = 0; cx < CN; cx++) {
@@ -1174,7 +1175,7 @@ export function buildWorld(scene: THREE.Scene): World {
   // an arena (Last Stand on the Ruined Plain) has no cities, roads, city banners or city-land props
   const arena = !!currentMap().arena
   // a fortress map (10.1) has no cities either
-  const cityless = arena || !!currentMap().fortress
+  const cityless = arena || !!currentMap().fortress || !!currentMap().battlefield
   const padTile = padTileTexture()
 
   for (const id of ORDER) {
@@ -1465,6 +1466,11 @@ export function buildWorld(scene: THREE.Scene): World {
       for (const c of forest.colliders) colliders.push(c)
     }
   }
+  // Mars Hill (Chaos Siege): the war camps at each end and the litter of battle over the hill
+  const fieldDef = currentMap().battlefield
+  const field = fieldDef
+    ? buildBattlefield(scene, Object.fromEntries(ORDER.map((id) => [id, { x: LAYOUTS[id].spawn.x, z: LAYOUTS[id].spawn.z, yaw: LAYOUTS[id].yaw }])) as Record<ElementId, { x: number; z: number; yaw: number }>, fieldDef.hill)
+    : null
   // The land past the rim and, on some maps, a great city on the horizon (scenery only).
   buildBackdrop(scene, currentMap().backdrop ?? null)
 
@@ -1548,6 +1554,7 @@ export function buildWorld(scene: THREE.Scene): World {
       ground.update(cam.x, cam.z, groundBudget)
       nature.update(time, cam)
       forest?.update(cam)
+      if (field) swayBattlefield(field, time)
       bases?.update(time, cam)
       surfaces.update(time)
       for (const crystal of crystals) {

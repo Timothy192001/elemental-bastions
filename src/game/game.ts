@@ -208,7 +208,9 @@ import {
   type MatchView,
   type ModeDef,
 } from './modes.ts'
-import { bodyGone, bodySink } from './bodies.ts'
+import { BODY, bodyGone, bodySink } from './bodies.ts'
+import { CHAOS, chaosLane, bendersFor, chaosCap, fallenCap, lineSpot, nextIsBender, ringSlot } from './chaos.ts'
+import { BloodPools } from './battlefield-visuals.ts'
 import { LEGION, hasWarlord, legionStats, pickLegion, slingSpot, bruteIgnores, warlordDue, WARLORD, warlordSlams, warlordSlamWait, type LegionKind } from './legion.ts'
 import { WarlordBar } from './warlord-bar.ts'
 import { legionCaptain } from './legion-look.ts'
@@ -267,6 +269,8 @@ interface Fighter {
   hero?: HeroId
   // Last Stand (MASTER_PLAN 9.4): the Hollow Legion's kind for the horde
   legion?: LegionKind
+  // Chaos Siege: a plain soldier who fights hand to hand and never bends (the benders are full captains)
+  plain?: boolean
   role: Role
   x: number
   z: number
@@ -673,6 +677,12 @@ export class Game {
   private pounding = false
   /** the Pound button pressed on the ground: dive once the jump is high enough (seconds left to wait) */
   private poundQueued = 0
+  // Chaos Siege (Mars Hill): the fallen kept on the field, their blood, and each side's dead (ours, theirs)
+  private corpses: { skin: ElementId; x: number; y: number; z: number; yaw: number; scale: number; seed: number }[] = []
+  private corpseN = 0
+  private corpseCap: number = CHAOS.bodies.desktop
+  private chaosFallen: [number, number] = [0, 0]
+  private blood!: BloodPools
   /** the mode picked on the menu's first step (null: keep the last setup's) */
   private menuMode: ModeId | null = null
   /** the move wheel (move-wheel.ts): hold its icon or B, tap a move */
@@ -1208,6 +1218,7 @@ export class Game {
     this.lockMark.name = 'eb-lock-mark'
     this.scene.add(this.lockMark)
     this.wfx = new WeatherFX(this.scene, (x, z) => this.world.wetAt(x, z))
+    this.blood = new BloodPools(this.scene, CHAOS.blood.desktop)
     this.fire = new FireVisuals(
       this.scene,
       this.fx,
@@ -1379,6 +1390,7 @@ export class Game {
       conquest: { tag: 'Command posts', c: '#e2b84a', line: 'Hold the command posts and run their tickets out' },
       stand: { tag: 'The Ruined Plain', c: '#a98fd8', line: 'Five heroes hold the Heartstone against wave after wave' },
       assault: { tag: 'The Long Road', c: '#9fd3e8', line: 'Lead your war band up the road, line by line, to break the Hollow Throne' },
+      chaos: { tag: 'Mars Hill', c: '#c8483c', line: 'Hundreds a side meet on the hill. Rout their army' },
     }
     MODE_ORDER.forEach((m, i) => {
       const btn = document.createElement('button')
@@ -1501,10 +1513,14 @@ export class Game {
         Digit4: 'water',
       }
       const id = map[e.code]
-      // keys 1-4 pick a mode first, then a bastion (the menu's two steps)
-      if (!id || this.menu.classList.contains('ebq-open')) return
-      if (this.menu.dataset.step === 'bastion') this.openSetup(id)
-      else this.pickMode(MODE_ORDER[Number(e.code.slice(5)) - 1])
+      // keys 1-5 pick a mode first, then 1-4 a bastion (the menu's two steps)
+      if (this.menu.classList.contains('ebq-open')) return
+      if (this.menu.dataset.step === 'bastion') {
+        if (id) this.openSetup(id)
+      } else {
+        const m = MODE_ORDER[Number(e.code.slice(5)) - 1]
+        if (/^Digit[1-9]$/.test(e.code) && m) this.pickMode(m)
+      }
     })
   }
 
@@ -1830,8 +1846,10 @@ export class Game {
     }
     // a fortress draws its own Hollow Throne (fortress-visuals.ts), so no core shows there; the core stays the
     // Throne's health and hit circle
-    this.world.placeCores((o) => (fortress ? false : !this.arena || o === id))
-    this.citySpots = this.arena || fortress ? [] : citySpotsNow()
+    // an open battlefield (Mars Hill, Chaos Siege) has camps, not cities: no cores show, no walls to route round
+    const field = !!currentMap().battlefield
+    this.world.placeCores((o) => (fortress || field ? false : !this.arena || o === id))
+    this.citySpots = this.arena || fortress || field ? [] : citySpotsNow()
     this.lightCities = this.citySpots.length ? ORDER.map((id) => ({ el: id, x: LAYOUTS[id].x, z: LAYOUTS[id].z })) : []
     this.gateShut = gateShutNow()
     this.circlesKey = NaN
@@ -1840,6 +1858,18 @@ export class Game {
     this.armyCap = armyCaps(baseMode, this.setup, id)
     this.armyK = armyScale(this.armyCap, baseMode)
     this.mode = { ...baseMode, bots: scaledBots(baseMode, this.armyK) }
+    // Chaos Siege: fewer alive at once on a phone; the bodies and blood pools kept on the field by device
+    if (this.mode.id === 'chaos') {
+      const phone = this.coarse()
+      for (const o of ORDER) this.armyCap[o] = Math.min(this.armyCap[o], chaosCap(phone))
+      const keep = fallenCap(phone)
+      this.corpseCap = keep.bodies
+      this.blood.setCap(keep.blood)
+    }
+    this.corpses.length = 0
+    this.corpseN = 0
+    this.blood.clear()
+    this.chaosFallen = [0, 0]
     if ((this.mode.id === 'stand' || this.mode.id === 'assault') && this.warmed) void this.warmLegion()
     this.skill = SKILL[normalizeDifficulty(this.setup.difficulty)]
     this.retreatTuning = { ...BRAIN, retreatBelow: this.skill.retreatBelow }
@@ -2246,8 +2276,8 @@ export class Game {
     for (const id of ORDER) {
       this.coreState[id] = { hp: this.coreMax, alive: true }
     }
-    // an arena or a fortress has no city gates or gate towers
-    if (this.arena || currentMap().fortress) return
+    // an arena, a fortress or an open battlefield has no city gates or gate towers
+    if (this.arena || currentMap().fortress || currentMap().battlefield) return
     if (this.startersMade) {
       for (const s of this.structures) {
         if (!s.starter) continue
@@ -2316,6 +2346,10 @@ export class Game {
 
   private seedArmy(faction: ElementId): void {
     const lay = LAYOUTS[faction]
+    if (this.mode.id === 'chaos') {
+      this.seedChaos(faction)
+      return
+    }
     const rival = enemyBastion(faction, this.matchView())
     const goal = rival ? LAYOUTS[rival] : lay
     const march = (t: number, side: number) => {
@@ -2337,6 +2371,41 @@ export class Game {
       const rank = Math.floor((i - army.length) / 3)
       march(Math.max(0.04, 0.3 - rank * 0.045), (((i - army.length) % 3) - 1) * 2.2)
     }
+  }
+
+  /** Chaos Siege: the opening army drawn up in a battle line before the camp, its bending captains in the front rank. */
+  private seedChaos(faction: ElementId): void {
+    const lay = LAYOUTS[faction]
+    const partner = ORDER.find((o) => o !== faction && !this.foe(o, faction)) ?? faction
+    const rx = Math.cos(lay.yaw), rz = -Math.sin(lay.yaw)
+    const side: -1 | 1 = (lay.x - LAYOUTS[partner].x) * rx + (lay.z - LAYOUTS[partner].z) * rz >= 0 ? 1 : -1
+    const n = Math.min(this.mode.bots.start, this.armyCap[faction])
+    const benders = bendersFor(this.coarse())
+    for (let i = 0; i < n; i++) {
+      const at = lineSpot(i, lay.spawn.x, lay.spawn.z, lay.yaw, side)
+      // the benders stand spread along the front rank
+      const bender = i < CHAOS.line.perRank && i % Math.ceil(CHAOS.line.perRank / benders) === 3 && this.chaosBenders(faction) < benders
+      this.chaosSoldier(faction, at.x, at.z, lay.yaw, bender)
+    }
+  }
+
+  /** One Chaos Siege fighter: a bending captain (a full captain with its element's whole kit) or a plain soldier. */
+  private chaosSoldier(faction: ElementId, x: number, z: number, yaw: number, bender: boolean): Fighter {
+    const p = resolveCircle(x, z, 0.5, this.world.colliders)
+    if (bender) {
+      const f = this.spawnFighter(faction, 'march', p.x, p.z, yaw, faction)
+      f.plain = false
+      return f
+    }
+    const f = this.spawnFighter(faction, 'march', p.x, p.z, yaw)
+    f.plain = true
+    return f
+  }
+
+  private chaosBenders(faction: ElementId): number {
+    let n = 0
+    for (const f of this.fighters) if (f.alive && f.faction === faction && f.plain === false) n++
+    return n
   }
 
   /** Spawns soldiers round a bastion's spawn point until it has `n` (test hook `army`, MASTER_PLAN 8.3). */
@@ -2568,12 +2637,37 @@ export class Game {
     this.updateShots(dt)
     for (let i = this.fighters.length - 1; i >= 0; i--) {
       const f = this.fighters[i]
+      // Chaos Siege: the fallen stay where they fell; once the death fall is over the fighter becomes a body
+      if (this.mode.id === 'chaos' && f.role !== 'player' && !f.alive && f.deadT >= BODY.stay) {
+        this.keepCorpse(f)
+        this.returnCaptain(f)
+        disposeFigure(f.figure)
+        this.fighters.splice(i, 1)
+        continue
+      }
       if (f.role !== 'player' && !f.alive && bodyGone(f.deadT) && !(this.stand && !this.foe(f.faction, this.element))) {
         this.returnCaptain(f)
         disposeFigure(f.figure)
         this.fighters.splice(i, 1)
       }
     }
+  }
+
+  /** Chaos Siege: a fallen fighter lies on the field for good (the oldest bodies go once the cap is reached). */
+  private keepCorpse(f: Fighter): void {
+    if (this.corpseCap <= 0) return
+    const c = {
+      skin: f.skin,
+      x: f.x,
+      y: surfaceAt(f.x, f.z),
+      z: f.z,
+      yaw: f.drawYaw,
+      scale: f.figure.root.scale.x,
+      seed: (f.id * 0.6180339) % 1,
+    }
+    const slot = ringSlot(this.corpseN++, this.corpseCap)
+    if (slot < this.corpses.length) this.corpses[slot] = c
+    else this.corpses.push(c)
   }
 
   private tickSpawns(dt: number): void {
@@ -2591,6 +2685,15 @@ export class Game {
       this.spawnCd[id] = reinforceEvery(this.mode, id, this.element)
       const alive = this.fighters.filter((f) => f.alive && f.faction === id && f.role !== 'player')
       if (alive.length >= this.armyCap[id]) continue
+      if (this.mode.id === 'chaos') {
+        // reinforcements run out of the camp in a loose crowd; a fallen bender is replaced by the next to come
+        const lay = LAYOUTS[id]
+        const a = Math.random() * Math.PI * 2
+        const r = Math.sqrt(Math.random()) * 9
+        this.chaosSoldier(id, lay.spawn.x + Math.cos(a) * r, lay.spawn.z + Math.sin(a) * r, lay.yaw, nextIsBender(this.chaosBenders(id), bendersFor(this.coarse())))
+        this.view.troops[id] -= 1
+        continue
+      }
       const defenders = alive.filter((f) => f.role === 'defend').length
       // Conquest: the gate post is the defence, so one defender is enough (MASTER_PLAN 5.3)
       const role: Role = defenders < (this.posts ? 1 : 2) ? 'defend' : alive.length % 4 === 0 ? 'skirmish' : 'march'
@@ -5208,6 +5311,8 @@ export class Game {
   }
 
   private botBend(f: Fighter, dt: number): void {
+    // Chaos Siege's plain soldiers fight with fists and blades only
+    if (f.plain) return
     f.bendThinkT -= dt
     if (f.bendThinkT > 0 || f.bendCd > 0 || !f.mv.grounded) return
     const sk = this.skillOf(f)
@@ -6489,6 +6594,17 @@ export class Game {
     }
     mind.target = null
 
+    // Chaos Siege: no target in sight, so advance across a broad front (each soldier keeps its own lane) toward
+    // the other side's camps, instead of every soldier streaming to one point
+    if (this.mode.id === 'chaos') {
+      const foe = enemyBastion(f.faction, this.matchView())
+      if (foe) {
+        const lay = LAYOUTS[foe]
+        const across = (chaosLane(f.id) - 0.5) * CHAOS.front
+        return { kind: 'point', x: lay.spawn.x * 0.35 + across, z: lay.spawn.z }
+      }
+    }
+
     // 3. Same fallbacks as before
     if (f.stuckT > 0.55) {
       const wall = this.nearestStruct(f, 3.2)
@@ -7468,6 +7584,11 @@ export class Game {
     victim.deadT = 0.001
     victim.figure.barGroup.visible = false
     this.posts?.onDeath(this.view.teams[victim.faction])
+    // Chaos Siege: blood pools under the fallen; the tally of each side's dead
+    if (this.mode.id === 'chaos') {
+      this.blood.add(victim.x, victim.z, this.matchTime, Math.random())
+      if (victim.role !== 'player') this.chaosFallen[this.foe(victim.faction, this.element) ? 1 : 0]++
+    }
     // Fortress Siege: every fall of the war band costs a ticket
     if (this.assault && !this.foe(victim.faction, this.element)) {
       assaultDeath(this.assault)
@@ -7485,12 +7606,11 @@ export class Game {
       const h = this.harmonistFighter()
       if (h?.alive && this.foe(victim.faction, h.faction)) this.gainStorm('assist', h)
     }
-    if (
-      victim.role === 'player' ||
-      attacker?.role === 'player' ||
-      victim.faction === this.element ||
-      attacker?.faction === this.element
-    ) {
+    // (Chaos Siege: hundreds fall, so the feed shows only the player's fights and the bending captains')
+    const feed = this.mode.id === 'chaos'
+      ? victim.role === 'player' || attacker?.role === 'player' || victim.plain === false
+      : victim.role === 'player' || attacker?.role === 'player' || victim.faction === this.element || attacker?.faction === this.element
+    if (feed) {
       const who = (f: Fighter) => (f.role === 'player' ? 'You' : `${ELEMENTS[f.faction].name} soldier`)
       this.combat.kill(
         attacker ? { name: who(attacker), faction: attacker.faction } : null,
@@ -7684,6 +7804,8 @@ export class Game {
         linesTotal: this.assault?.lastLine,
         bandLost: this.bandLost,
         why: this.assault?.why,
+        fallenOurs: this.chaosFallen[0],
+        fallenTheirs: this.chaosFallen[1],
         bastion: def.bastion,
         className: CLASSES[normalizeClass(this.setup.fighterClass)].name,
         waves: this.stand?.cleared,
@@ -9827,6 +9949,12 @@ export class Game {
 
     // the horde (10.7): crowd soldiers with their swords, bows, hats and arrows
     if (this.horde && this.hordeVis) this.hordeVis.draw(this.horde, surfaceAt)
+    // Chaos Siege: the fallen, lying where they fell (the last frame of the death clip)
+    for (const c of this.corpses) {
+      const dur = this.crowd.clipLengths(c.skin)
+      if (dur) this.crowd.add(c.skin, c.x, c.y, c.z, c.yaw, c.scale, 'death', dur.death, 0, 0, 0, 0, c.seed, 0)
+    }
+    this.blood.update(this.matchTime)
     this.crowd.end()
     this.updateReviveRings(time)
     this.updateChargeOrb(player)
@@ -10512,6 +10640,27 @@ export class Game {
         /** the Long Road's forest, and the fortress's solid parts: circles, gates open, way fields built (Tim, 11 Dec) */
         forestInfo() {
           return self.world.forestInfo()
+        },
+        /** Chaos Siege: each side's soldiers and benders alive, troops left, the fallen kept, blood pools, the dead. */
+        chaosInfo() {
+          if (self.mode.id !== 'chaos') return null
+          const side = (ours: boolean) => {
+            let alive = 0, benders = 0, troops = 0
+            for (const id of ORDER) {
+              if (self.foe(id, self.element) === ours) continue
+              troops += self.view.troops[id]
+            }
+            for (const f of self.fighters) {
+              if (!f.alive || f.role === 'player' || self.foe(f.faction, self.element) === ours) continue
+              alive++
+              if (f.plain === false) benders++
+            }
+            return { alive, benders, troops }
+          }
+          // where the bodies lie thickest (for pictures): the mean of the latest 60
+          const last = self.corpses.slice(-60)
+          const thick = { x: last.reduce((n, c) => n + c.x, 0) / Math.max(1, last.length), z: last.reduce((n, c) => n + c.z, 0) / Math.max(1, last.length) }
+          return { thick, ours: side(true), theirs: side(false), corpses: self.corpses.length, corpseCap: self.corpseCap, blood: self.blood.count, fallen: { ours: self.chaosFallen[0], theirs: self.chaosFallen[1] }, objective: self.objectiveText(), phase: self.phase, end: self.endKind }
         },
         fortInfo() {
           return { circles: self.fortCircles.length, open: self.fortOpen, fields: self.fortPaths?.made ?? 0, wheelOpen: !!self.wheel?.isOpen, pounding: self.pounding }

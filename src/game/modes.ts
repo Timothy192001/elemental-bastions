@@ -11,15 +11,17 @@ import { mapDefById, normalizeMap, sidePartner } from './map-defs.ts'
 import type { StandPhase } from './stand.ts'
 import { normalizeDifficulty, type Difficulty } from './bot-skill.ts'
 import { normalizeBender, type BenderKind } from './harmonist.ts'
+import { CHAOS, chaosLine } from './chaos.ts'
 
-export type ModeId = 'siege' | 'conquest' | 'stand' | 'assault'
+export type ModeId = 'siege' | 'conquest' | 'stand' | 'assault' | 'chaos'
 
 /** How a match is decided. `cores`: knock every enemy bastion out (core broken, or troops spent).
  * `tickets`: run every enemy team out of tickets (posts.ts; MASTER_PLAN 5.2).
  * `waves`: hold your core (the Heartstone) through every wave (stand.ts; MASTER_PLAN 9.2).
  * `throne`: take the fortress line by line and break the Hollow Throne before the tickets or the time run out
- * (assault.ts; Fortress Siege, MASTER_PLAN 10.6). */
-export type WinRule = 'cores' | 'tickets' | 'waves' | 'throne'
+ * (assault.ts; Fortress Siege, MASTER_PLAN 10.6).
+ * `rout`: no cores; a side whose troops are spent and whose last soldier has fallen is routed (Chaos Siege, chaos.ts). */
+export type WinRule = 'cores' | 'tickets' | 'waves' | 'throne' | 'rout'
 
 /** Where a fallen player comes back. `core`: at home, and only while the home core stands.
  * `posts`: at the nearest post the team holds (home if none), while the team has tickets.
@@ -150,10 +152,23 @@ export const MODES: Record<ModeId, ModeDef> = {
     bots: { cap: 24, start: 0, pool: 9999, firstWave: 9999, playerEvery: 9999, rivalEvery: 9999 },
     teams: ['duo'],
   },
+  chaos: {
+    id: 'chaos',
+    name: 'Chaos Siege',
+    blurb: 'All-out war on Mars Hill: two armies of hundreds, a few element benders leading each, meet in the middle. Rout the other side before yours runs out.',
+    win: 'rout',
+    respawn: 'core',
+    respawnDelay: STAT.respawn,
+    timeLimit: null,
+    // no cores to break (they stay whole, so the player always comes back at the camp): only the troops decide it
+    systems: { cores: false, building: false, summon: false, ore: false, posts: false, tickets: false },
+    bots: { cap: CHAOS.cap, start: CHAOS.start, pool: CHAOS.pool, firstWave: 4, playerEvery: CHAOS.every, rivalEvery: CHAOS.every },
+    teams: ['duo'],
+  },
 }
 
 /** Modes in the order the picker shows them. */
-export const MODE_ORDER: readonly ModeId[] = ['siege', 'conquest', 'stand', 'assault']
+export const MODE_ORDER: readonly ModeId[] = ['siege', 'conquest', 'stand', 'assault', 'chaos']
 
 export const DEFAULT_MODE: ModeId = 'siege'
 
@@ -300,7 +315,7 @@ export function normalizeSetup(raw: unknown, player: ElementId): MatchSetup {
   if (sidesLocked(mode.id, map)) {
     const ally = sidePartner(player, mapDefById(map))
     // Last Stand's heroes and Fortress Siege's war band (warband.ts) set their own numbers
-    const army = mode.id === 'stand' || mode.id === 'assault' ? 'standard' : normalizeArmy(r.army, 'duo')
+    const army = mode.id === 'stand' || mode.id === 'assault' || mode.id === 'chaos' ? 'standard' : normalizeArmy(r.army, 'duo')
     return { mode: mode.id, teams: 'duo', ally, weather: normalizeWeather(r.weather), difficulty: normalizeDifficulty(r.difficulty), fighterClass: normalizeClass(r.fighterClass), army, map, bender: normalizeBender(r.bender), ...(mode.id === 'stand' ? { endless: r.endless === true } : {}) }
   }
   const teams = mode.teams.includes(r.teams as TeamSetup) ? (r.teams as TeamSetup) : mode.teams[0]
@@ -312,13 +327,14 @@ export function normalizeSetup(raw: unknown, player: ElementId): MatchSetup {
 /** Are the teams fixed as your side against the other? (a two-sided map, or Last Stand) */
 export function sidesLocked(mode: ModeId, map: string): boolean {
   const def = mapDefById(map)
-  return mode === 'stand' || mode === 'assault' || def.sides === true || !!def.arena || !!def.fortress
+  return mode === 'stand' || mode === 'assault' || mode === 'chaos' || def.sides === true || !!def.arena || !!def.fortress
 }
 
 /** Can a mode be played on a map? Fortress Siege needs a fortress; a map may name its own modes. */
 export function modeOnMap(mode: ModeId, map: string): boolean {
   const def = mapDefById(map)
   if (def.modes && !def.modes.includes(mode)) return false
+  if (mode === 'chaos') return !!def.battlefield
   return mode !== 'assault' || !!def.fortress
 }
 
@@ -401,6 +417,11 @@ export function modeStatus(mode: ModeDef, view: MatchView): MatchPhase {
       if (st === 'lost' || teamOut(view, view.teams[view.player])) return 'lose'
       return st === 'won' ? 'win' : 'play'
     }
+    case 'rout': {
+      const mine = ORDER.filter((id) => !hostile(view.teams, id, view.player))
+      if (mine.every((id) => bastionOut(view, id))) return 'lose'
+      return enemiesOf(view).every((id) => bastionOut(view, id)) ? 'win' : 'play'
+    }
   }
 }
 
@@ -439,6 +460,10 @@ export function objectiveLine(mode: ModeDef, view: MatchView): string {
       return view.stand?.line ?? 'Hold the Heartstone.'
     case 'throne':
       return view.assault?.line ?? 'Break the Hollow Throne.'
+    case 'rout': {
+      const left = (ids: ElementId[]) => ids.reduce((n, id) => n + Math.max(0, view.troops[id]) + Math.max(0, view.fielded[id]), 0)
+      return chaosLine(left(ORDER.filter((id) => !hostile(view.teams, id, view.player))), left(enemiesOf(view)))
+    }
   }
 }
 

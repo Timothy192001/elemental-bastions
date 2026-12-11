@@ -16,6 +16,7 @@ import {
   neighbours,
   normalizeSetup,
   sidesLocked,
+  modeOnMap,
   type MatchSetup,
   type TeamSetup,
 } from './modes.ts'
@@ -29,6 +30,9 @@ import { warbandSize } from './warband.ts'
 
 /** Modes shown in the picker that are not playable yet. */
 const COMING: { name: string; note: string }[] = []
+
+/** Short names for the Mode row, so five fit beside the Map row (the full name is the tooltip). */
+const SHORT_MODE: Record<string, string> = { siege: 'Siege', conquest: 'Conquest', stand: 'Last Stand', assault: 'Fortress', chaos: 'Chaos' }
 
 export interface SetupPanelOptions {
   /** Swatch colour per bastion (CSS). */
@@ -184,6 +188,11 @@ export class SetupPanel {
       const fort = mapList().find((m) => m.fortress)
       if (fort) change = { ...change, map: fort.id }
     }
+    // Chaos Siege is played on an open battlefield (Mars Hill)
+    if (change.mode === 'chaos' && !mapList().find((m) => m.id === normalizeMap(this.setup.map))?.battlefield) {
+      const field = mapList().find((m) => m.battlefield)
+      if (field) change = { ...change, map: field.id }
+    }
     // a mode the arena is not made for moves back to the first map
     const onMap = mapList().find((m) => m.id === normalizeMap(change.map ?? this.setup.map))
     if (change.mode && onMap?.modes && !onMap.modes.includes(change.mode)) change = { ...change, map: 'bastions' }
@@ -198,7 +207,8 @@ export class SetupPanel {
     // the map (MASTER_PLAN 8.7): every map in map-defs.ts
     const map = normalizeMap(this.setup.map)
     this.mapRow.replaceChildren(
-      ...mapList().map((m) => {
+      // only the maps this mode is played on (the menu picks the mode first); the one chosen always shows
+      ...mapList().filter((m) => m.id === map || modeOnMap(this.setup.mode, m.id)).map((m) => {
         const b = this.option(`map:${m.id}`, m.name, null, m.id === map, () => this.pick({ map: m.id }))
         b.title = m.blurb
         return b
@@ -206,7 +216,7 @@ export class SetupPanel {
     )
     this.modeRow.replaceChildren(
       ...MODE_ORDER.map((m) =>
-        this.option(`mode:${m}`, MODES[m].name, null, m === this.setup.mode, () => this.pick({ mode: m })),
+        Object.assign(this.option(`mode:${m}`, SHORT_MODE[m], null, m === this.setup.mode, () => this.pick({ mode: m })), { title: MODES[m].name }),
       ),
       ...COMING.map((c) => {
         const b = this.option(`soon:${c.name}`, c.name, c.note, false, () => undefined)
@@ -223,9 +233,10 @@ export class SetupPanel {
     )
     const stand = this.setup.mode === 'stand'
     const assault = this.setup.mode === 'assault'
-    ;(this.armyRow.previousElementSibling as HTMLElement).hidden = stand || assault
+    const chaos = this.setup.mode === 'chaos'
+    ;(this.armyRow.previousElementSibling as HTMLElement).hidden = stand || assault || chaos
     // the row is a flex box, which beats the hidden attribute
-    this.armyRow.style.display = stand || assault ? 'none' : ''
+    this.armyRow.style.display = stand || assault || chaos ? 'none' : ''
     // army size (step 3): only the sizes this team setup can field without slowing the game
     const army = normalizeArmy(this.setup.army, this.setup.teams)
     this.armyRow.replaceChildren(
@@ -303,7 +314,7 @@ export class SetupPanel {
     const you = playerHero(this.id, bender === 'harmonist')
     const team = stand ? ` You are ${HEROES[you].name} (${HEROES[you].note}); ${allyHeroes(you).map((h) => HEROES[h].name).join(', ')} fight beside you.` : ''
     const modeBlurb = stand && this.setup.endless ? mode.blurb.replace('ten waves', 'wave after wave, with no end,') : mode.blurb
-    const sides = stand ? team : assault ? '' : ` ${TEAM_SETUPS[this.setup.teams].blurb}`
+    const sides = stand ? team : assault ? '' : chaos ? ` Your side: ${ELEMENTS[this.id].bastion} and ${ELEMENTS[this.setup.ally].bastion}.` : ` ${TEAM_SETUPS[this.setup.teams].blurb}`
     this.blurb.textContent = `${c.name}: ${c.blurb} ${c.passive} ${modeBlurb}${sides}`
   }
 

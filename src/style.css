@@ -89,6 +89,8 @@ h1, h2 {
 h1 { font-size: 46px; line-height: 0.95; }
 .lead, #endbody { margin: 0 0 18px; max-width: 36ch; line-height: 1.45; color: #efe2c4; }
 #choices, #modes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+/* an odd last mode card (Chaos Siege) spans the row */
+#modes .ebm-mode:last-child:nth-child(odd) { grid-column: 1 / -1; }
 /* the menu's two steps (Tim, 11 Dec): the mode first, then the bastion, then the setup panel */
 #menu[data-step='mode'] #choices, #menu[data-step='mode'] .ebm-step { display: none; }
 #menu[data-step='bastion'] #modes, #menu[data-step='bastion'] .ebm-lead-mode { display: none; }
@@ -593,6 +595,8 @@ body.eb-simple #btn-art::after { content: '\25BE'; bottom: 4px; }
   .choice .en { font-size: 9px; }
   .choice strong { font-size: 17px; }
   .choice em { font-size: 11px; line-height: 1.15; }
+  #modes .choice strong { font-size: 15px; }
+  #modes .choice em { font-size: 10px; }
   .help { margin-top: 7px; font-size: 11px; line-height: 1.2; }
   .ebq-setup { gap: 3px; }
   .ebq-for { font-size: 17px; margin-bottom: 0; }

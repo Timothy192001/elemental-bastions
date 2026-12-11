@@ -56,6 +56,9 @@ export interface MatchRecord {
   linesTotal?: number
   bandLost?: number
   why?: 'throne' | 'tickets' | 'time' | null
+  /** Chaos Siege: soldiers fallen on each side over the whole battle. */
+  fallenOurs?: number
+  fallenTheirs?: number
 }
 
 export interface StatRow {
@@ -123,6 +126,21 @@ export function endScreen(r: MatchRecord, winLine: string): EndScreen {
         ...common.filter((c) => c.label !== 'Damage dealt'),
         { label: 'Tickets left', value: whole(r.ticketsLeft) },
         { label: 'War band fallen', value: whole(r.bandLost ?? 0) },
+        ...tail,
+      ],
+    }
+  }
+  if (r.mode === 'chaos') {
+    return {
+      kicker: r.win ? 'They break and run' : 'Routed',
+      title: r.win ? 'Mars Hill is yours' : 'The army is broken',
+      body: r.win
+        ? `The last of their soldiers fled the hill. ${whole(r.fallenTheirs ?? 0)} of theirs and ${whole(r.fallenOurs ?? 0)} of yours lie on the field.`
+        : `Your side has no one left to send. ${whole(r.fallenOurs ?? 0)} of yours lie on Mars Hill.`,
+      rows: [
+        ...common,
+        { label: 'Their fallen', value: whole(r.fallenTheirs ?? 0) },
+        { label: 'Our fallen', value: whole(r.fallenOurs ?? 0) },
         ...tail,
       ],
     }
