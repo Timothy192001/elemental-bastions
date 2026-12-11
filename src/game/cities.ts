@@ -303,7 +303,7 @@ function drawGatehouse(id: ElementId, yaw: number, P: CityParts): void {
 
 const GATE_LOOK: Record<ElementId, { color: number; metal: number; rough: number; band: number; emblem: number }> = {
   // Step 71.2: Earth's door is heavy dark oak with iron bands (was grey stone-coloured)
-  earth: { color: 0x5d4a35, metal: 0, rough: 0.85, band: 0x34352f, emblem: 0xc9a24a },
+  earth: { color: 0x3f3226, metal: 0, rough: 0.85, band: 0x2a2b27, emblem: 0xc9a24a },
   fire: { color: 0x2c2626, metal: 0.65, rough: 0.45, band: 0x8b1a12, emblem: 0xd8a43a },
   air: { color: 0x8a5a34, metal: 0, rough: 0.7, band: 0xe8902e, emblem: 0xf0c23a },
   water: { color: 0xbfe0f2, metal: 0.05, rough: 0.12, band: 0x2a5f9e, emblem: 0xe8f6ff },

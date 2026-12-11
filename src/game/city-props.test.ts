@@ -37,3 +37,21 @@ const kinds = (id: 'earth' | 'fire' | 'air' | 'water') => new Set(propSpots(id, 
 assert.ok(kinds('air').has('laundry') && !kinds('fire').has('laundry'))
 assert.ok(kinds('fire').has('rack') && !kinds('air').has('rack'))
 console.log('city-props tests passed')
+import { chimneySpots, plazaLanterns } from './city-props.ts'
+for (const yaw of [0, 2]) {
+  const fx = Math.sin(yaw)
+  const fz = Math.cos(yaw)
+  for (const p of plazaLanterns(yaw)) {
+    assert.ok(Math.hypot(p.x, p.z) < CITY.plazaR)
+    const along = p.x * fx + p.z * fz
+    const lat = p.x * Math.cos(yaw) - p.z * Math.sin(yaw)
+    assert.ok(!(along > -2 && Math.abs(lat) < CITY.avenueHalf), 'plaza lantern on the avenue')
+  }
+  for (const id of ['earth', 'fire', 'air', 'water'] as const) {
+    const ch = chimneySpots(id, yaw)
+    assert.ok(ch.length >= 1, `${id} has smoke`)
+    for (const c of ch) assert.ok(c.y > 4 && Math.hypot(c.x, c.z) < CITY.wallR)
+  }
+}
+assert.ok(chimneySpots('earth', 0).length > chimneySpots('air', 0).length)
+console.log('plaza / smoke tests passed')

@@ -82,3 +82,33 @@ export function propSpots(id: ElementId, yaw: number): PropSpot[] {
   if (sc) out.push({ kind: 'scaffold', x: sc.x, z: sc.z, a: sc.a + Math.PI / 2, v: 0.5 })
   return out
 }
+
+/** Look plan Step 74.5: lanterns round each core plaza (m from the core; degrees from the gate), clear of the avenue. */
+export const PLAZA_LANTERNS = { r: 11.2, angles: [62, 104, 146, 214, 256, 298] }
+
+export function plazaLanterns(yaw: number): { x: number; z: number; yaw: number }[] {
+  return PLAZA_LANTERNS.angles.map((deg) => {
+    const a = yaw + (deg * Math.PI) / 180
+    return { x: Math.sin(a) * PLAZA_LANTERNS.r, z: Math.cos(a) * PLAZA_LANTERNS.r, yaw: a + Math.PI }
+  })
+}
+
+/** Look plan Steps 74.1 / 77.2: kitchen smoke from some houses' roofs (share, plume height, foot radius, opacity). */
+export const CITY_SMOKE: Record<ElementId, { share: number; h: number; r: number; alpha: number }> = {
+  earth: { share: 0.12, h: 16, r: 0.7, alpha: 0.28 },
+  fire: { share: 0.1, h: 18, r: 0.8, alpha: 0.32 },
+  air: { share: 0.04, h: 12, r: 0.55, alpha: 0.2 },
+  water: { share: 0.08, h: 14, r: 0.6, alpha: 0.24 },
+}
+
+/** Chimney tops (base frame): x, z and the height the smoke starts at. */
+export function chimneySpots(id: ElementId, yaw: number): { x: number; z: number; y: number }[] {
+  const salt = id.charCodeAt(0) * 13 + 5
+  const out: { x: number; z: number; y: number }[] = []
+  cityLots(id, yaw).forEach((l, i) => {
+    if (hash(i + 300, salt) > CITY_SMOKE[id].share) return
+    const p = lotPoint(l, l.w * 0.2, l.d * 0.2)
+    out.push({ ...p, y: 5.2 + l.seed * 1.1 + (l.seed > 0.55 ? 3.2 : 0) })
+  })
+  return out
+}

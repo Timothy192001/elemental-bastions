@@ -18,14 +18,20 @@ import { CITY, STONE_LOOK, angleDiff, at, cityColliders, hugSpots, landmarks, wa
 import { Parts, box, place, roof, tint } from './city-geo.ts'
 import { bannerCloth, drawCity, type CityParts } from './cities.ts'
 import { plasterLook, roofLook, windowLook, woodLook } from './city-look.ts'
-import { heightAt } from './terrain.ts'
+import { LAGOON, LAGOON_DRY, heightAt } from './terrain.ts'
 import { STORM, WIND_GLSL } from './wind.ts'
 import { weatherGlsl } from './city-weather.ts'
-import { propSpots } from './city-props.ts'
+import { CITY_SMOKE, chimneySpots, plazaLanterns, propSpots } from './city-props.ts'
+import { lanternMesh } from './road-props.ts'
+import { smokeMesh, type Plume } from './smoke-visuals.ts'
 import { buildCityProps } from './city-dressing.ts'
 
 /** Look plan Step 71.2: the gate braziers (m along the wall past the opening's edge, out past the gatehouse front). */
 export const GATE_FIRE = { along: 1.4, out: 0.9 }
+/** Look plan Step 74.1: the Fire forge's smoke column (`smoke-visuals.ts` plume). */
+export const FORGE_SMOKE = { h: 30, r: 1.3, dark: 0.6, alpha: 0.5 }
+/** Look plan Step 74.4: low mist over the moat (additive, so a dim colour). */
+export const MOAT_MIST = { sources: 36, count: 110, color: 0x35424a, look: { life: 9, rise: 1.4, spread: 9, size: 7, drift: 3 } }
 
 // ---------- shared textures ----------
 
@@ -279,10 +285,16 @@ export function buildBases(scene: THREE.Scene): BaseDecor {
     side: THREE.DoubleSide,
   })
 
+  // Look plan Step 74: plaza lanterns and smoke plumes, gathered over the four cities
+  const plazaSpots: { x: number; y: number; z: number; yaw: number }[] = []
+  const plumes: Plume[] = []
   for (const id of ['earth', 'fire', 'air', 'water'] as ElementId[]) {
     const lay = LAYOUTS[id]
     const look = STONE_LOOK[id]
     const groundY = heightAt(lay.x, lay.z)
+    for (const p of plazaLanterns(lay.yaw)) plazaSpots.push({ x: lay.x + p.x, y: groundY, z: lay.z + p.z, yaw: p.yaw })
+    const sm = CITY_SMOKE[id]
+    for (const c of chimneySpots(id, lay.yaw)) plumes.push({ x: lay.x + c.x, y: groundY + c.y, z: lay.z + c.z, h: sm.h, r: sm.r, dark: 0.15, alpha: sm.alpha })
     const root = new THREE.Group()
     root.position.set(lay.x, 0, lay.z)
     scene.add(root)
@@ -366,6 +378,8 @@ export function buildBases(scene: THREE.Scene): BaseDecor {
         mouth.userData.onTerrain = true
         scene.add(mouth)
         flameSpots.push({ x: lay.x + l.x + Math.sin(l.a) * 0.6, y: groundY + 5.8, z: lay.z + l.z + Math.cos(l.a) * 0.6, s: 0.8, phase: 2 })
+        // Step 74.1: the forge's smoke, dark and tall
+        plumes.push({ x: lay.x + l.x + Math.sin(l.a) * 0.6, y: groundY + 6.4, z: lay.z + l.z + Math.cos(l.a) * 0.6, h: FORGE_SMOKE.h, r: FORGE_SMOKE.r, dark: FORGE_SMOKE.dark, alpha: FORGE_SMOKE.alpha })
         for (const c of l.colliders) colliders.push({ x: lay.x + c.x, z: lay.z + c.z, r: c.r })
       }
       // embers rise from every flame in the city
@@ -618,6 +632,26 @@ export function buildBases(scene: THREE.Scene): BaseDecor {
       if (!shadow) m.receiveShadow = false
       root.add(m)
     }
+  }
+
+  // Step 74.5: the plaza lanterns (glow at dusk); Steps 74.1 / 77.2: forge and kitchen smoke, one mesh
+  if (plazaSpots.length) lanternMesh(scene, plazaSpots)
+  const smoke = smokeMesh(plumes)
+  if (smoke) {
+    smoke.userData.onTerrain = true
+    smoke.userData.noAO = true
+    scene.add(smoke)
+  }
+  // Step 74.4: mist drifting low over Tidecrest's moat
+  if (LAGOON.r > 0) {
+    const mistSrc: THREE.Vector3[] = []
+    const wy = heightAt(LAGOON.x + LAGOON.r - 4, LAGOON.z)
+    for (let k = 0; k < MOAT_MIST.sources; k++) {
+      const a = (k / MOAT_MIST.sources) * Math.PI * 2
+      const r = (LAGOON.r + LAGOON_DRY.r) / 2
+      mistSrc.push(new THREE.Vector3(LAGOON.x + Math.sin(a) * r, wy + 0.4, LAGOON.z + Math.cos(a) * r))
+    }
+    scene.add(risers('moat-mist', mistSrc, MOAT_MIST.count, MOAT_MIST.color, MOAT_MIST.look, wind))
   }
 
   // Look plan Step 73: barrels, carts, stalls, racks, washing and scaffolding in each city (no colliders)

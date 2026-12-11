@@ -52,6 +52,11 @@ export function buildRoadLanterns(scene: THREE.Scene): THREE.InstancedMesh | nul
   }
   const spots = waySpots(ROAD_LIST, skip)
   if (spots.length === 0) return null
+  return lanternMesh(scene, spots.map((p) => ({ ...p, y: surfaceAt(p.x, p.z) - 0.04 })))
+}
+
+/** Stone lanterns at the given spots (world x, y, z and yaw); their windows glow by the time of day. */
+export function lanternMesh(scene: THREE.Scene, spots: { x: number; y: number; z: number; yaw: number }[]): THREE.InstancedMesh {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 })
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uCityNight = CITY_NIGHT
@@ -70,7 +75,7 @@ export function buildRoadLanterns(scene: THREE.Scene): THREE.InstancedMesh | nul
   const up = new THREE.Vector3(0, 1, 0)
   spots.forEach((p, i) => {
     q.setFromAxisAngle(up, p.yaw)
-    m.compose(new THREE.Vector3(p.x, surfaceAt(p.x, p.z) - 0.04, p.z), q, new THREE.Vector3(1, 1, 1))
+    m.compose(new THREE.Vector3(p.x, p.y, p.z), q, new THREE.Vector3(1, 1, 1))
     mesh.setMatrixAt(i, m)
   })
   mesh.computeBoundingSphere()
