@@ -581,6 +581,27 @@ function leafCards(n: number, seed: number): THREE.BufferGeometry {
 }
 
 /** The leaf texture: left half pine needle tufts, right half broad leaves (maple, cherry); white, tinted per tree. */
+/**
+ * Step 67 fix: alpha-tested leaf cards lose their leaves in the small mipmaps (the alpha averages below the cut),
+ * so far trees read as bare sticks. Raise the alpha with the mip level being sampled so far crowns stay full.
+ */
+export const CARD_KEEP = { perMip: 0.3 }
+function keepCardAlpha(shader: { fragmentShader: string }): void {
+  shader.fragmentShader = shader.fragmentShader.replace(
+    '#include <map_fragment>',
+    `#include <map_fragment>
+    #ifdef USE_MAP
+    {
+      vec2 ebTs = vec2(textureSize(map, 0));
+      vec2 ebDx = dFdx(vMapUv * ebTs);
+      vec2 ebDy = dFdy(vMapUv * ebTs);
+      float ebMip = max(0.0, 0.5 * log2(max(dot(ebDx, ebDx), dot(ebDy, ebDy))));
+      diffuseColor.a *= 1.0 + ebMip * ${CARD_KEEP.perMip.toFixed(2)};
+    }
+    #endif`,
+  )
+}
+
 function leafAtlas(): THREE.CanvasTexture {
   const c = document.createElement('canvas')
   c.width = 256
@@ -867,6 +888,7 @@ export function buildNature(scene: THREE.Scene): Nature {
         vMapUv.x = vMapUv.x * 0.5 + step(0.5, leafy) * 0.5;`,
       )
     leafLook(shader)
+    keepCardAlpha(shader)
     // light through the leaves: bright when the sun is behind them (back-lit), and a little fill in the shade
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <emissivemap_fragment>',
@@ -1105,6 +1127,7 @@ export function buildNature(scene: THREE.Scene): Nature {
   bushMat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv.x = vMapUv.x * 0.5 + 0.5;')
     leafLook(shader)
+    keepCardAlpha(shader)
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <emissivemap_fragment>',
       `#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * ${TREE_LOOK.fill.toFixed(2)};`,
