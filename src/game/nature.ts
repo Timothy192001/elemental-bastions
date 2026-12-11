@@ -520,8 +520,8 @@ class Cells {
   }
 }
 
-/** How far each kind is drawn on a big map (m): grass only round you, trees to the haze. */
-const NATURE_FAR = { grass: 150, small: 320, trees: 650 }
+/** How far each kind is drawn on a big map (m): grass only round you, trees to the haze (rocks and bushes nearer on a phone). */
+const NATURE_FAR = { grass: 150, small: coarse ? 200 : 320, trees: 650 }
 
 export interface Nature {
   colliders: { x: number; z: number; r: number }[]
