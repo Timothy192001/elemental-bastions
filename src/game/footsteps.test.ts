@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { FOOT, footSound, paceFor, surfaceAt } from './footsteps.ts'
+import { FOOT, SPRINT_FX, footSound, paceFor, stepPuff, surfaceAt } from './footsteps.ts'
 import { LAYOUTS, ROAD_LIST } from './elements.ts'
 import { HAZARDS, LAGOON, RIDGES, slopeAt } from './terrain.ts'
 
@@ -76,5 +76,15 @@ assert.ok(Math.abs(other.step - FOOT.step.run * FOOT.others) < 1e-9)
 assert.equal(footSound('grass', 'run', true, true).wet, true)
 assert.equal(footSound('stone', 'run', true, true).wet, false)
 assert.equal(footSound('grass', 'run', true, false).wet, false)
+
+// Step 36.3: sprint puffs
+assert.equal(stepPuff('dirt', false), 'dust')
+assert.equal(stepPuff('grass', false), 'dust')
+assert.equal(stepPuff('water', false), 'splash')
+assert.equal(stepPuff('dirt', true), 'splash', 'mud in the rain')
+assert.equal(stepPuff('lavaRock', true), 'dust', 'ash stays dry')
+assert.equal(stepPuff('stone', false), 'none')
+assert.equal(stepPuff('wood', true), 'none')
+for (const s of ['grass', 'dirt', 'lavaRock'] as const) assert.ok(SPRINT_FX.dust[s], `a dust colour for ${s}`)
 
 console.log('footstep tests passed')

@@ -121,7 +121,7 @@ import { gradeFor } from './grade.ts'
 import { clearMarks, fadeMarks, markHit, newMarks, type Marks } from './marks.ts'
 import { TONE, easeExposure, eyeTarget, insideCity, isToneCurve, type ToneCurve } from './exposure.ts'
 import { ART_SFX, ELEMENT_SFX, FLIGHT_SFX, landCues, shotSize } from './element-sfx.ts'
-import { footSound, paceFor, surfaceAt as footSurface, type Pace } from './footsteps.ts'
+import { SPRINT_FX, footSound, paceFor, stepPuff, surfaceAt as footSurface, type Pace, type Surface } from './footsteps.ts'
 import { TRACKS, makeTrackState, stepTracks, type Mark, type TrackState } from './tracks.ts'
 import { RIPPLES, makeWade, stepWade, type WadeState } from './ripples.ts'
 import { PLANT_SHARE } from './wind.ts'
@@ -685,6 +685,7 @@ export class Game {
   private blobs!: BlobShadows
   private banners!: SquadBanners
   private capLeavingN = new Map<ElementId, number>()
+  private sprintWas = false
   private tracks = new WeakMap<Fighter, TrackState>()
   // lagoon ripples from wading fighters (MASTER_PLAN 3.6)
   private wades = new WeakMap<Fighter, WadeState>()
@@ -3246,6 +3247,10 @@ export class Game {
         let strafe = this.input.strafe
         const mag = Math.hypot(forward, strafe)
         if (this.input.sprint && mag > 0.2) speed *= MOVE_FEEL.sprint
+        // Step 36.1: a sprint's first push throws up a puff at the feet
+        const sprinting = this.input.sprint && mag > 0.2 && f.mv.grounded && !stunned
+        if (sprinting && !this.sprintWas) this.sprintPuff(f, f.x, f.z, footSurface(f.x, f.z, (a, b) => this.world.wetAt(a, b)), SPRINT_FX.burst)
+        this.sprintWas = sprinting
         const fx = Math.sin(this.camYaw)
         const fz = Math.cos(this.camYaw)
         // Screen-right for this camera is (-cos yaw, sin yaw) (see CLAUDE.md); it used to be the
@@ -5052,6 +5057,27 @@ export class Game {
     const surface = footSurface(x, z, (px, pz) => this.world.wetAt(px, pz))
     const fs = footSound(surface, pace, mine, this.weather === 'rain')
     this.audio.footstep(fs, mine ? undefined : { x, y: heightAt(x, z) + 0.1, z })
+    if (pace === 'sprint') this.sprintPuff(f, x, z, surface, SPRINT_FX.steps)
+  }
+
+  /** Look plan Step 36: dust (or a splash) kicked up behind a sprinting foot, near the camera, not on Low. */
+  private sprintPuff(f: Fighter, x: number, z: number, surface: Surface, n: number): void {
+    if (this.perf.tier === 'low') return
+    const cam = this.camera.position
+    if ((x - cam.x) ** 2 + (z - cam.z) ** 2 > SPRINT_FX.near * SPRINT_FX.near) return
+    const kind = stepPuff(surface, this.weather === 'rain')
+    if (kind === 'none') return
+    const g = heightAt(x, z)
+    if (kind === 'splash') {
+      this.fx.splash(x, z, g)
+      return
+    }
+    const hex = SPRINT_FX.dust[surface] ?? 0x8a7a66
+    const bx = -f.mv.vx * 0.12
+    const bz = -f.mv.vz * 0.12
+    for (let i = 0; i < n; i++) {
+      this.smokeFx.dust(x + (Math.random() - 0.5) * 0.3, g + 0.08, z + (Math.random() - 0.5) * 0.3, bx + (Math.random() - 0.5) * 0.6, 0.35 + Math.random() * 0.4, bz + (Math.random() - 0.5) * 0.6, 0.7 + Math.random() * 0.4, 0.5 + Math.random() * 0.35, hex, g)
+    }
   }
 
   private updateTracks(time: number): void {

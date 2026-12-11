@@ -91,3 +91,24 @@ export function footSound(surface: Surface, pace: Pace, mine: boolean, raining: 
     wet: raining && (surface === 'grass' || surface === 'dirt'),
   }
 }
+
+/**
+ * Look plan Step 36: what a sprinting footfall throws up. `steps` puffs per footfall, `burst` puffs when a sprint
+ * starts, only within `near` m of the camera and never on Low; dust colour per surface.
+ */
+export const SPRINT_FX = {
+  steps: 2,
+  burst: 7,
+  near: 28,
+  dust: { grass: 0x8c8466, dirt: 0x8a7a66, lavaRock: 0x4a4038 } as Partial<Record<Surface, number>>,
+}
+
+export type StepPuff = 'dust' | 'splash' | 'none'
+
+/** Dust on dry ground, a splash in water, on wet ground and in the rain's mud; nothing on stone or wood. */
+export function stepPuff(surface: Surface, raining: boolean): StepPuff {
+  if (surface === 'water') return 'splash'
+  if (surface === 'stone' || surface === 'wood') return 'none'
+  return raining && surface !== 'lavaRock' ? 'splash' : 'dust'
+}
+
