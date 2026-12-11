@@ -42,6 +42,24 @@ node sky.cjs before gold high
 - `game.cjs <label>` (`PORT` as above): smoke test plus a busy-fight timing (`simMsPer10s`; normal spread is about
   120-170, so run twice if one run looks high) and an error list.
 
+Look and movement plan (`ELEMENTAL_BASTIONS_MASTER_PLAN.md`) scripts. Run them against a fixed build, not the dev server
+(an edit while they run reloads the dev page): `npx vite build --outDir <dir>`, `npx vite preview --outDir <dir> --port 47400`,
+then `PORT=47400 node <script>`.
+
+- `look.cjs <label> [quality] [map]` (Step 2): the look spots of one map (`spots/look-<map>.json`: wide field, captain in
+  grass, captain mid-run, each gate, inside a city, forest edge, hazards, skyline, a crowd of 48), on desktop (1280x720)
+  and phone landscape (844x390, touch), HUD hidden, sim frozen, camera pinned. Pictures in `shots/look/<label>/`, one
+  contact sheet per view in `docs/look/<label>/<map>-<quality>-<view>.jpg` (under 400 KB). `VIEWS=desktop`, `ONLY=spot,spot`,
+  `TOD`, `WEATHER`, `ELEMENT`. About 8 minutes per view in a cloud container (software WebGL).
+- `look-sheet.cjs <out.jpg> <title> <pictures...>` (Step 2.4): the contact sheet on its own (a blank page's canvas, no new packages).
+- `busy.cjs [quality] [map]` (Step 4): the busy-fight benchmark: seeded (`SEED`, default 7), the player (Fire) facing two
+  armies of 25 meeting 10 m ahead, every team filled to 50, 12 full captains, the flamethrower lighting the grass, then
+  strikes; 20 s of game time through `frameCost`; prints the medians (frame ms sim / visuals / render, draw calls,
+  triangles, particles, alive, full captains, crowd). `RUNS=2` checks two runs agree within 15%; `PHONE=1`.
+- `tiers.cjs [map]` (Step 6): `lookInfo()` per tier (pixel ratio, shadows, passes, plants, captains, lights, rain) and
+  three Auto checks (steady 50 fps: no change; 40 / 60 fps every 6 s for a minute: at most 3 changes; 20 s of real
+  frames: never steps up). `PHONE=1`.
+
 Spot files: `basespots.json` (each base from the gate side and from behind), `surfspots.json` (lagoon,
 lava, ice), `ripspots.json` + `rips.json` (ripples), `wspots.json` (weather).
 

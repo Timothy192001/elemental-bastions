@@ -115,7 +115,8 @@ import { ART_SFX, ELEMENT_SFX, FLIGHT_SFX, landCues, shotSize } from './element-
 import { footSound, paceFor, surfaceAt as footSurface, type Pace } from './footsteps.ts'
 import { TRACKS, makeTrackState, stepTracks, type Mark, type TrackState } from './tracks.ts'
 import { RIPPLES, makeWade, stepWade, type WadeState } from './ripples.ts'
-import { normalizeWeather, pickWeather, weatherLook, type Weather } from './weather.ts'
+import { PLANT_SHARE } from './wind.ts'
+import { RAIN, normalizeWeather, pickWeather, weatherLook, type Weather } from './weather.ts'
 import { WeatherFX } from './weather-fx.ts'
 import { makeMotion, type MotionPose } from './rig.ts'
 import { YAW_EASE, animInterval, easeYaw } from './smooth.ts'
@@ -1175,7 +1176,7 @@ export class Game {
     this.perf = new PerfGovernor(this.renderer, {
       light: this.sun,
       scene: this.scene,
-      // Post effects follow the quality tier (high: AO + MSAA + bloom, medium: bloom + SMAA, low: none).
+      // Post effects follow the quality tier (high: MSAA + AO + heat haze + shafts + bloom + grade, medium: heat haze + 16-sample shafts + bloom + grade + SMAA, low: none; `lookInfo()` lists them).
       onTier: (tier) => {
         this.post?.setTier(tier)
         this.world?.setPlantDetail(tier)
@@ -9994,6 +9995,32 @@ export class Game {
           return (self.renderer.info.programs ?? []).map((p) => `${p.name}|${String((p as unknown as { cacheKey: string }).cacheKey).slice(-60)}`)
         },
         /** Test hook: renderer counts for the last frame. */
+        /** Look-and-move plan Step 6.2: what the quality tier turns on right now (docs/look/TIERS.md lists the same). */
+        lookInfo() {
+          const tier = self.perf.tier
+          const k = tier === 'high' ? 2 : tier === 'medium' ? 1 : 0
+          const cam = self.sun.shadow.camera as THREE.OrthographicCamera
+          return {
+            tier,
+            mode: self.perf.getMode(),
+            pixelRatio: self.renderer.getPixelRatio(),
+            shadows: { built: self.renderer.shadowMap.enabled, drawn: self.renderer.shadowMap.autoUpdate, mapSize: self.sun.shadow.mapSize.width, box: +(cam.right - cam.left).toFixed(1), far: +cam.far.toFixed(1) },
+            passes: self.post.passNames(),
+            msaa: tier === 'high' ? 4 : 0,
+            plants: { ...PLANT_SHARE[tier] },
+            fullCaptains: CROWD_ARMY.full[k],
+            crowdFarFrom: self.crowd.farFrom,
+            fireLights: FIRE.lights[tier],
+            iceShards: WATER.shards[tier],
+            rain: { drops: RAIN.drops[tier], splashes: RAIN.splashes[tier] },
+            particlesLive: self.fx.live + self.smokeFx.live,
+          }
+        },
+        /** Look-and-move plan Step 6: switch the quality setting for this page ('auto' | 'low' | 'medium' | 'high'), not saved. */
+        setQuality(q: 'auto' | 'low' | 'medium' | 'high') {
+          self.perf.setMode(q)
+          return self.perf.tier
+        },
         drawInfo() {
           const r = self.renderer.info.render
           return { calls: r.calls, triangles: r.triangles, programs: self.renderer.info.programs?.length ?? 0, geometries: self.renderer.info.memory.geometries }

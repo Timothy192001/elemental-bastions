@@ -182,6 +182,21 @@ export class PostFX {
     this.setSize(this.w, this.h)
   }
 
+  /** Look-and-move plan Step 6: the passes the current tier draws, in order (for the `lookInfo` hook). */
+  passNames(): string[] {
+    return (this.composer?.passes ?? []).map((p) => {
+      if (this.hazes.includes(p as ShaderPass)) return 'heatHaze'
+      if (this.shafts.includes(p as ShaderPass)) return 'sunShafts'
+      if (this.grades.includes(p as ShaderPass)) return 'grade'
+      if (p instanceof RenderPass) return 'scene'
+      if (p instanceof OutputPass) return 'toneMapOutput'
+      if (p instanceof UnrealBloomPass) return 'bloom'
+      if (p instanceof SMAAPass) return 'smaa'
+      if (p instanceof SceneAO) return 'gtao'
+      return p.constructor.name
+    })
+  }
+
   /** Low health (MASTER_PLAN 8.4): drain this share (0..1) of the world's colour. Medium / High only. */
   setDrain(share: number): void {
     if (Math.abs(share - this.drain) < 0.004) return
