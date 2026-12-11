@@ -110,7 +110,7 @@ function farHeight(x: number, z: number, bd: Backdrop | null): number {
 const FOG_FROM = 'float fogDist = length( fogRel );'
 const FOG_MIX = 'gl_FragColor.rgb = mix( gl_FragColor.rgb, distCol, fogFar01 );'
 
-function farHaze<T extends THREE.Material>(m: T): T {
+export function farHaze<T extends THREE.Material>(m: T): T {
   m.onBeforeCompile = (sh) => {
     const chunk = THREE.ShaderChunk.fog_fragment
       .replace(FOG_FROM, 'float fogDist = length( fogRel ); fogDist = min( fogDist, 120.0 ) + max( fogDist - 120.0, 0.0 ) * 0.12;')
@@ -122,7 +122,7 @@ function farHaze<T extends THREE.Material>(m: T): T {
 }
 
 /** True when the atmosphere chunk still has the lines the haze patch rewrites (checked once). */
-function hazeChunkOk(): boolean {
+export function hazeChunkOk(): boolean {
   const c = THREE.ShaderChunk.fog_fragment
   return c.includes(FOG_FROM) && c.includes(FOG_MIX)
 }

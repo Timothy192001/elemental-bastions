@@ -586,6 +586,9 @@ function leafCards(n: number, seed: number): THREE.BufferGeometry {
  * so far trees read as bare sticks. Raise the alpha with the mip level being sampled so far crowns stay full.
  */
 export const CARD_KEEP = { perMip: 0.3 }
+
+/** Look plan Step 75.2: the shrine's giant cedar (m): spot (beside the centre post, between the roads), trunk, crown. */
+export const SHRINE_TREE = { x: 0, z: 8.5, rot: 0.7, girth: 3.0, height: 24, crownFrom: 9, wide: 9, layers: 8, collider: 1.6 }
 function keepCardAlpha(shader: { fragmentShader: string }): void {
   shader.fragmentShader = shader.fragmentShader.replace(
     '#include <map_fragment>',
@@ -848,6 +851,36 @@ export function buildNature(scene: THREE.Scene): Nature {
         })
       }
     }
+  }
+  // Look plan Step 75.2: the shrine's giant old cedar beside the centre post, seen from every city (no random
+  // numbers used, so every other plant stays where it was; its trunk blocks like any tree's)
+  const mapNow = currentMap()
+  if (!mapNow.arena && !mapNow.fortress && lookFor(mapNow.id) !== LOOK_KEEP) {
+    const S = SHRINE_TREE
+    const y = heightAt(S.x, S.z) - 0.3
+    q.setFromAxisAngle(up, S.rot)
+    trunkMs.push(new THREE.Matrix4().compose(new THREE.Vector3(S.x, y, S.z), q, new THREE.Vector3(S.girth, S.height, S.girth)))
+    for (let k = 0; k < S.layers; k++) {
+      const f = k / (S.layers - 1)
+      const ly = y + S.crownFrom + f * (S.height * 1.02 - S.crownFrom)
+      const w = S.wide * (1 - f * 0.72)
+      const a = k * 2.4
+      const c = new THREE.Color(pineGreens[k % pineGreens.length]).offsetHSL(0, 0, -0.03 + (k % 2) * 0.03)
+      canopy.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(S.x + Math.cos(a) * 0.9, ly, S.z + Math.sin(a) * 0.9), q, new THREE.Vector3(w, w * 0.5, w)), c })
+    }
+    colliders.push({ x: S.x, z: S.z, r: S.collider })
+    // the sacred rope (shimenawa) round the trunk, with paper streamers
+    const rope = new THREE.Mesh(
+      mergeGeometries([
+        new THREE.TorusGeometry(S.collider * 0.95, 0.16, 6, 28).rotateX(Math.PI / 2),
+        ...[0, 1, 2, 3, 4, 5].map((i) => new THREE.PlaneGeometry(0.22, 0.6).translate(0, -0.4, S.collider * 0.97).rotateY((i / 6) * Math.PI * 2)),
+      ]) as THREE.BufferGeometry,
+      new THREE.MeshStandardMaterial({ color: 0xe6dcc2, roughness: 0.9, side: THREE.DoubleSide }),
+    )
+    rope.position.set(S.x, y + 3.2, S.z)
+    rope.castShadow = true
+    rope.userData.onTerrain = true
+    scene.add(rope)
   }
   const big = usesLevels(WORLD_HALF)
   const trunks = new Cells(trunkGeo, trunkMat, trunkMs.map((m) => ({ m })), NATURE_FAR.trees, big)

@@ -1,0 +1,76 @@
+// Look plan Step 75.3: far mountains in layers of haze all round a map that has no backdrop of its own,
+// so the horizon is never empty and each way you face has its own shape. Pure ridge maths first (tested),
+// then the meshes: one ring strip per layer, unlit by shadows, hazed like the backdrop (`backdrop.ts` `farHaze`).
+import * as THREE from 'three'
+import { farHaze, hazeChunkOk } from './backdrop.ts'
+
+/** Each layer: distance (m), lowest and highest ridge (m), base colour, and its own wave seed. */
+export const FAR_RIDGES = [
+  { r: 330, lo: 30, hi: 80, color: 0x4b5747, seed: 1.7 },
+  { r: 460, lo: 55, hi: 135, color: 0x5d6b70, seed: 4.1 },
+  { r: 620, lo: 95, hi: 210, color: 0x7f8c99, seed: 8.3 },
+]
+export const SKYLINE = { segments: 256, foot: -30, snowFrom: 0.82 }
+
+/** A smooth ridge 0..1 round the circle (whole-number waves only, so it meets itself at 2π). */
+export function ridgeShape(seed: number, a: number): number {
+  let v = 0
+  let w = 0
+  const waves = [2, 3, 5, 7, 11, 17]
+  waves.forEach((f, i) => {
+    const amp = 1 / (1 + i * 0.9)
+    v += amp * Math.sin(f * a + seed * (i + 1) * 1.37)
+    w += amp
+  })
+  // sharpen the peaks a little
+  const t = (v / w + 1) / 2
+  return Math.min(1, Math.max(0, t * t * (3 - 2 * t)))
+}
+
+export function ridgeHeight(layer: number, a: number): number {
+  const L = FAR_RIDGES[layer]
+  return L.lo + (L.hi - L.lo) * ridgeShape(L.seed, a)
+}
+
+/** Build the layers round (cx, cz) at ground height y0; returns what was added. */
+export function buildFarRidges(scene: THREE.Scene, y0 = 0): THREE.Object3D[] {
+  if (!hazeChunkOk()) return []
+  const out: THREE.Object3D[] = []
+  const n = SKYLINE.segments
+  FAR_RIDGES.forEach((L, li) => {
+    const pos = new Float32Array((n + 1) * 2 * 3)
+    const col = new Float32Array((n + 1) * 2 * 3)
+    const idx: number[] = []
+    const base = new THREE.Color(L.color)
+    const top = base.clone().lerp(new THREE.Color(0xdfe6ec), li === FAR_RIDGES.length - 1 ? 0.25 : 0.12)
+    for (let i = 0; i <= n; i++) {
+      const a = (i / n) * Math.PI * 2
+      const h = ridgeHeight(li, a)
+      const x = Math.sin(a) * L.r
+      const z = Math.cos(a) * L.r
+      pos.set([x, y0 + SKYLINE.foot, z, x, y0 + h, z], i * 6)
+      const snow = li === FAR_RIDGES.length - 1 ? Math.max(0, (ridgeShape(L.seed, a) - SKYLINE.snowFrom) / (1 - SKYLINE.snowFrom)) : 0
+      const c = top.clone().lerp(new THREE.Color(0xf2f4f6), snow * 0.7)
+      col.set([base.r * 0.8, base.g * 0.8, base.b * 0.8, c.r, c.g, c.b], i * 6)
+      if (i < n) {
+        const k = i * 2
+        idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2)
+      }
+    }
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3))
+    g.setIndex(idx)
+    g.computeVertexNormals()
+    g.computeBoundingSphere()
+    const m = new THREE.Mesh(g, farHaze(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: true })))
+    m.userData.onTerrain = true
+    m.userData.noAO = true
+    m.renderOrder = 1
+    m.castShadow = false
+    m.receiveShadow = false
+    scene.add(m)
+    out.push(m)
+  })
+  return out
+}

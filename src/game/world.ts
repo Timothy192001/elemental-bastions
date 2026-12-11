@@ -19,6 +19,7 @@ import { buildRuins } from './ruin-visuals.ts'
 import { buildFortress } from './fortress-visuals.ts'
 import { fortressFeatures } from './fortress.ts'
 import { buildBackdrop } from './backdrop.ts'
+import { buildFarRidges } from './skyline.ts'
 import { ROAD, roadX } from './outposts.ts'
 import { currentMap } from './maps.ts'
 import { buildGroundChunks, type GroundChunks } from './ground-chunks.ts'
@@ -1468,6 +1469,8 @@ export function buildWorld(scene: THREE.Scene): World {
   if (fortDef) buildFortress(scene, fortressFeatures(fortDef))
   // The land past the rim and, on some maps, a great city on the horizon (scenery only).
   buildBackdrop(scene, currentMap().backdrop ?? null)
+  // Look plan Step 75.3: layered far mountains in haze on maps with no backdrop (not the citadel's road)
+  if (!currentMap().backdrop && !currentMap().fortress) buildFarRidges(scene)
 
   // Everything above was placed on flat ground at y = 0: lift it onto the terrain.
   for (const child of scene.children) {
