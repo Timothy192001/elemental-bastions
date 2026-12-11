@@ -586,6 +586,8 @@ function leafCards(n: number, seed: number): THREE.BufferGeometry {
  * so far trees read as bare sticks. Raise the alpha with the mip level being sampled so far crowns stay full.
  */
 export const CARD_KEEP = { perMip: 0.3 }
+/** Look plan Step 79.1: share of trees left as dead snags on a fully dry map (times `MapDef.ground.dry`). */
+export const DRY_SNAGS = 0.4
 
 /** Look plan Step 76.2: grass round an ice pool is frosted at its tips (from the edge out to `reach` m). */
 export const ICE_FROST = { reach: 7, color: 0xdcebf2, most: 0.75 }
@@ -829,7 +831,11 @@ export function buildNature(scene: THREE.Scene): Nature {
   const pineGreens = [0x2f4a2a, 0x36522d, 0x2a4227]
   const mapleColors = [0xb8321f, 0xc94a1e, 0xd9822b, 0xe0a83a, 0xa82a1c]
   const sakuraColors = [0xe89ab4, 0xf0b0c4, 0xdc88a6]
+  // Look plan Step 79.1: on a dry map some trees are dead snags (bare trunk and branches); the crown is still
+  // worked out so the random stream (and every plant after it) stays the same
+  const snagK = currentMap().fortress ? 0 : (currentMap().ground?.dry ?? 0) * DRY_SNAGS
   for (const t of trees) {
+    const canopyBefore = canopy.length
     const tr = t.kind === 'sakura' ? bloomRand : rand
     const y = heightAt(t.x, t.z) - 0.15
     const h = (t.kind === 'pine' ? 6.5 : t.kind === 'sakura' ? 4.2 : 4.6) * t.s
@@ -864,7 +870,10 @@ export function buildNature(scene: THREE.Scene): Nature {
         })
       }
     }
+    const sn = Math.sin(t.x * 12.9898 + t.z * 78.233) * 43758.5453
+    if (t.kind !== 'sakura' && sn - Math.floor(sn) < snagK) canopy.length = canopyBefore
   }
+
   // Look plan Step 75.2: the shrine's giant old cedar beside the centre post, seen from every city (no random
   // numbers used, so every other plant stays where it was; its trunk blocks like any tree's)
   const mapNow = currentMap()

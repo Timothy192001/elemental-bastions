@@ -7,7 +7,8 @@ import * as THREE from 'three'
 import { Parts, box, tint } from './city-geo.ts'
 import { useScannedRock } from './nature.ts'
 import { RUINS, type RuinPiece } from './ruins.ts'
-import { surfaceAt } from './terrain.ts'
+import { heightAt, surfaceAt } from './terrain.ts'
+import { smokeMesh, type Plume } from './smoke-visuals.ts'
 
 // ---------- looks ----------
 
@@ -241,6 +242,52 @@ function sooty(c: number, k: number): number {
 export interface RuinLooks {
   /** meshes added to the scene (world.ts disposes them with the rest of the world) */
   count: number
+}
+
+/** Look plan Step 79.2: how burnt and dusty the ruins are (char share and darkness, dust on what faces up), and their smoke. */
+export const RUIN_LOOK = {
+  stone: { char: 0.5, dust: 0.3 },
+  plaster: { char: 0.45, dust: 0.2 },
+  wood: { char: 0.75, dust: 0.1 },
+  smoke: { share: 0.22, most: 7, h: 22, r: 1.1, dark: 0.75, alpha: 0.4 },
+}
+
+function ruinWeather(mat: THREE.MeshStandardMaterial, key: string, k: { char: number; dust: number }): void {
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRuW;\nvarying float vRuUp;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vRuW = (modelMatrix * vec4(position, 1.0)).xyz;
+        vRuUp = normalize(mat3(modelMatrix) * normal).y;`,
+      )
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vRuW;
+        varying float vRuUp;
+        float ruH(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+        float ruN(vec3 p) {
+          vec3 i = floor(p); vec3 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(mix(ruH(i), ruH(i + vec3(1, 0, 0)), f.x), mix(ruH(i + vec3(0, 1, 0)), ruH(i + vec3(1, 1, 0)), f.x), f.y),
+                     mix(mix(ruH(i + vec3(0, 0, 1)), ruH(i + vec3(1, 0, 1)), f.x), mix(ruH(i + vec3(0, 1, 1)), ruH(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+        }`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        {
+          float n = ruN(vRuW * 0.45) * 0.65 + ruN(vRuW * 1.9) * 0.35;
+          float charK = smoothstep(0.5, 0.75, n) * ${k.char.toFixed(2)};
+          diffuseColor.rgb *= 1.0 - charK * 0.85;
+          float dust = smoothstep(0.5, 0.9, vRuUp) * ${k.dust.toFixed(2)};
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.56, 0.45), dust);
+        }`,
+      )
+  }
+  mat.customProgramCacheKey = () => `eb-ruin-${key}`
 }
 
 export function buildRuins(scene: THREE.Scene): RuinLooks {
@@ -586,10 +633,27 @@ export function buildRuins(scene: THREE.Scene): RuinLooks {
     scene.add(o)
     added.push(o)
   }
+  // look plan Step 79.2: fire-blackened patches and settled dust on the stone, charred beams
+  ruinWeather(stoneMat, 'stone', RUIN_LOOK.stone)
+  ruinWeather(plasterMat, 'plaster', RUIN_LOOK.plaster)
+  ruinWeather(woodMat, 'wood', RUIN_LOOK.wood)
   put(S.mesh(stoneMat))
   put(PL.mesh(plasterMat))
   put(R.mesh(roofMat))
   put(W.mesh(woodMat))
+  // look plan Step 79.1: smoke still rising from a few of the fallen buildings
+  const plumes: Plume[] = []
+  RUINS.forEach((site, i) => {
+    if (plumes.length >= RUIN_LOOK.smoke.most || site.kind === 'wall' || site.kind === 'arena') return
+    const h = Math.sin(i * 91.7 + site.x * 0.13) * 43758.5453
+    if (h - Math.floor(h) > RUIN_LOOK.smoke.share) return
+    plumes.push({ x: site.x, y: heightAt(site.x, site.z) + 1, z: site.z, h: RUIN_LOOK.smoke.h, r: RUIN_LOOK.smoke.r, dark: RUIN_LOOK.smoke.dark, alpha: RUIN_LOOK.smoke.alpha })
+  })
+  const smoke = smokeMesh(plumes)
+  if (smoke) {
+    smoke.userData.noAO = true
+    put(smoke)
+  }
 
   // cut stone blocks (instanced, stone texture)
   if (bricks.length) {
