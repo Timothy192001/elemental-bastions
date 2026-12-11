@@ -77,6 +77,22 @@ export const NORTH_ART = {
   clouds: { cards: 7, from: -0.55, to: 0.55, r: 236, w: 70, h: 46, speed: 0.012, opacity: 0.55 },
 }
 
+/** Step 93: Tidecrest's west side: the Spillway through the rim's notch and over its lip, thin falls down the rim,
+ *  wet dark stones and mist. Water is a flowing streak texture on ribbons (offset only, one material). */
+export const WEST_ART = {
+  spill: { from: 198, to: 276, width: 9, drop: 70 },
+  falls: [
+    { angle: Math.PI / 2 - 0.42, from: 252, to: 204, width: 2.2 },
+    { angle: Math.PI / 2 + 0.38, from: 248, to: 203, width: 1.6 },
+    { angle: Math.PI / 2 + 0.62, from: 244, to: 202, width: 1.3 },
+  ],
+  flow: 0.45,
+  color: 0xdbeef2,
+  opacity: 0.82,
+  wetStones: 26,
+  mist: 90,
+}
+
 export interface CalderaLooks {
   colliders: { x: number; z: number; r: number }[]
   update(time: number): void
@@ -264,6 +280,7 @@ export function buildCaldera(scene: THREE.Scene, lake: Lake, steps: NonNullable<
   buildEast(scene, colliders)
   buildSteps(scene, steps, stone)
   const north = buildNorth(scene, colliders, stone)
+  const west = buildWest(scene, stone)
 
   const meshes: THREE.Mesh[] = []
   const add = (parts: Parts, mat: THREE.Material, shadow = true) => {
@@ -290,6 +307,7 @@ export function buildCaldera(scene: THREE.Scene, lake: Lake, steps: NonNullable<
       wind.value = time
       emberClock.wind.value = time
       north.update(time)
+      west.update(time)
     },
   }
 }
@@ -567,6 +585,117 @@ function buildNorth(scene: THREE.Scene, colliders: CalderaLooks['colliders'], st
   return {
     update(time: number) {
       for (let i = 0; i < cards.length; i++) (cards[i].map as THREE.Texture).offset.y = (time * Cc.speed + i * 0.37) % 1
+    },
+  }
+}
+
+function streakTexture(): THREE.Texture {
+  const w = 64
+  const h = 256
+  const c = document.createElement('canvas')
+  c.width = w
+  c.height = h
+  const g = c.getContext('2d') as CanvasRenderingContext2D
+  g.fillStyle = 'rgba(255,255,255,0.35)'
+  g.fillRect(0, 0, w, h)
+  const r = rand(9393)
+  for (let k = 0; k < 120; k++) {
+    const x = r() * w
+    const y = r() * h
+    const len = 20 + r() * 80
+    g.fillStyle = `rgba(255,255,255,${(0.3 + r() * 0.6).toFixed(2)})`
+    g.fillRect(x, y, 1 + r() * 2, len)
+    g.fillRect(x, y - h, 1 + r() * 2, len)
+  }
+  const t = new THREE.CanvasTexture(c)
+  t.wrapS = t.wrapT = THREE.RepeatWrapping
+  t.colorSpace = THREE.SRGBColorSpace
+  return t
+}
+
+/** A strip `width` wide along points (each with its own up, `lift` m over the ground unless `free`). */
+function ribbon(pts: THREE.Vector3[], width: number): THREE.BufferGeometry {
+  const pos: number[] = []
+  const uv: number[] = []
+  let run = 0
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i]
+    const q = pts[Math.min(pts.length - 1, i + 1)]
+    const o = pts[Math.max(0, i - 1)]
+    const dx = q.x - o.x
+    const dz = q.z - o.z
+    const l = Math.hypot(dx, dz) || 1
+    // across the flow, level
+    const ax = dz / l
+    const az = -dx / l
+    if (i > 0) run += p.distanceTo(pts[i - 1])
+    pos.push(p.x - ax * width * 0.5, p.y, p.z - az * width * 0.5, p.x + ax * width * 0.5, p.y, p.z + az * width * 0.5)
+    uv.push(0, run / 8, 1, run / 8)
+  }
+  const idx: number[] = []
+  for (let i = 0; i < pts.length - 1; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2)
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+  g.setIndex(idx)
+  g.computeVertexNormals()
+  return g
+}
+
+/** Step 93: Tidecrest's west side. */
+function buildWest(scene: THREE.Scene, stone: Parts): { update(time: number): void } {
+  const W = WEST_ART
+  const r = rand(9393)
+  const parts: THREE.BufferGeometry[] = []
+  const notch = Math.PI / 2
+  const ox = Math.sin(notch)
+  const oz = Math.cos(notch)
+  // the Spillway: down the notch floor, then over the lip and down out of sight
+  const spill: THREE.Vector3[] = []
+  for (let d = W.spill.from; d <= W.spill.to; d += 3) spill.push(v(ox * d, heightAt(ox * d, oz * d) + 0.12, oz * d))
+  const lip = spill[spill.length - 1]
+  parts.push(ribbon(spill, W.spill.width).toNonIndexed())
+  const fall: THREE.Vector3[] = []
+  for (let k = 0; k <= 10; k++) {
+    const t = k / 10
+    fall.push(v(lip.x + ox * (2 + t * 10), lip.y - t * t * W.spill.drop, lip.z + oz * (2 + t * 10)))
+  }
+  const fg = ribbon(fall, W.spill.width * 1.1)
+  parts.push(fg.toNonIndexed())
+  // thin falls down the inner rim face
+  for (const f of W.falls) {
+    const pts: THREE.Vector3[] = []
+    for (let d = f.from; d >= f.to; d -= 2) pts.push(v(Math.sin(f.angle) * d, heightAt(Math.sin(f.angle) * d, Math.cos(f.angle) * d) + 0.15, Math.cos(f.angle) * d))
+    parts.push(ribbon(pts, f.width).toNonIndexed())
+  }
+  const tex = streakTexture()
+  const mat = new THREE.MeshStandardMaterial({ map: tex, color: W.color, roughness: 0.15, transparent: true, opacity: W.opacity, depthWrite: false, side: THREE.DoubleSide })
+  const water = new THREE.Mesh(mergeGeometries(parts) as THREE.BufferGeometry, mat)
+  water.renderOrder = 2
+  water.userData.onTerrain = true
+  water.userData.noAO = true
+  water.name = 'spillway'
+  scene.add(water)
+  // wet dark stones round the west slopes, mist at the lip and the falls' feet
+  for (let i = 0; i < W.wetStones; i++) {
+    const a = notch + (r() - 0.5) * 1.6
+    const d = 150 + r() * 60
+    const x = Math.sin(a) * d
+    const z = Math.cos(a) * d
+    if (Math.hypot(x - BASE_POS.water.x, z - BASE_POS.water.z) < 50) continue
+    if (ROAD_LIST.some((rd) => segDist(x, z, rd.x1, rd.z1, rd.x2, rd.z2) < 6)) continue
+    const s = 0.5 + r() * 1.3
+    const g = new THREE.DodecahedronGeometry(s, 0)
+    g.scale(1, 0.6, 1.2)
+    stone.add(place(tint(g, 0x3d4340, { color: 0x3f6a3c, y: -9, k: 0.8 }), x, heightAt(x, z) + s * 0.2, z))
+  }
+  const mistAt = [lip, ...W.falls.map((f) => v(Math.sin(f.angle) * f.to, heightAt(Math.sin(f.angle) * f.to, Math.cos(f.angle) * f.to) + 0.4, Math.cos(f.angle) * f.to))]
+  const clock = { value: 0 }
+  scene.add(risers('spill-mist', mistAt, W.mist, 0xcfe0e4, { life: 4, rise: 3.2, spread: 3.2, size: 2.6, drift: 1.4 }, clock))
+  return {
+    update(time: number) {
+      clock.value = time
+      tex.offset.y = -((time * W.flow) % 1)
     },
   }
 }
