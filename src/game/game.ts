@@ -8779,7 +8779,9 @@ export class Game {
     this.camera.updateMatrixWorld()
     this.crowd.begin(this.camera)
     // look plan Step 7.3: soft blob shadows under everyone while no shadow map is drawn (Low)
-    this.blobs.on = !this.perf.shadowsDrawn
+    // Low: a blob shadow under every fighter; with real shadows, a faint contact shadow under the feet (Step 16.2)
+    this.blobs.on = true
+    this.blobs.contact = this.perf.shadowsDrawn
     this.blobs.begin()
     for (const f of this.fighters) {
       if (f.alive) this.blobs.add(f.x, f.z, f.figure.root.scale.x, f.mv.y)
@@ -10095,7 +10097,7 @@ export class Game {
             iceShards: WATER.shards[tier],
             rain: { drops: RAIN.drops[tier], splashes: RAIN.splashes[tier] },
             particlesLive: self.fx.live + self.smokeFx.live,
-            blobShadows: { on: self.blobs.on, drawn: self.blobs.drawn },
+            blobShadows: { on: self.blobs.on, contact: self.blobs.contact, drawn: self.blobs.drawn },
             toneCurve: self.toneCurve,
             sunDir: [+self.sunDir.x.toFixed(3), +self.sunDir.y.toFixed(3), +self.sunDir.z.toFixed(3)],
             exposure: self.eyeExposure,

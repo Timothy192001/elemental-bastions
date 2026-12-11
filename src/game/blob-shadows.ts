@@ -31,6 +31,8 @@ export class BlobShadows {
   /** drawn this frame (for tests) */
   drawn = 0
   on = false
+  /** look plan Step 16.2: real shadows are on, so draw the small faint contact shadows instead */
+  contact = false
 
   constructor(scene: THREE.Scene) {
     const geo = new THREE.PlaneGeometry(2, 2)
@@ -76,7 +78,7 @@ export class BlobShadows {
   /** A fighter of `size` at (x, z), `height` m above the ground. */
   add(x: number, z: number, size: number, height: number): void {
     if (!this.on || this.n >= MAX) return
-    const b = blobLook(size, height)
+    const b = blobLook(size, height, this.contact)
     if (b.alpha <= 0.01) return
     const y = surfaceAt(x, z) + 0.04
     this.m.makeScale(b.radius, 1, b.radius).setPosition(x, y, z)

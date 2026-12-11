@@ -55,10 +55,28 @@ export function clean(g: THREE.BufferGeometry): THREE.BufferGeometry {
   return ng
 }
 
+/** Look plan Step 16.1: baked contact shade where city walls and houses meet the courtyard (vertex colour, so
+ *  no pass): side faces are darkened to `dark` at the ground, fading out by `height` m up. */
+export const GROUND_AO = { dark: 0.72, height: 2.2 }
+
+function groundShade(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const pos = g.getAttribute('position') as THREE.BufferAttribute
+  const nrm = g.getAttribute('normal') as THREE.BufferAttribute | undefined
+  const col = g.getAttribute('color') as THREE.BufferAttribute
+  if (!nrm) return g
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i)
+    if (y > GROUND_AO.height || Math.abs(nrm.getY(i)) > 0.7) continue
+    const k = GROUND_AO.dark + (1 - GROUND_AO.dark) * THREE.MathUtils.smoothstep(y, 0, GROUND_AO.height)
+    col.setXYZ(i, col.getX(i) * k, col.getY(i) * k, col.getZ(i) * k)
+  }
+  return g
+}
+
 export class Parts {
   private list: THREE.BufferGeometry[] = []
   add(g: THREE.BufferGeometry): void {
-    this.list.push(clean(g))
+    this.list.push(groundShade(clean(g)))
   }
   /** All parts merged into one geometry (to turn and place as one), or null when empty. */
   geometry(): THREE.BufferGeometry | null {

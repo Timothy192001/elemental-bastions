@@ -65,3 +65,12 @@ for (const dir of [norm(0.8, 0.3, 0.5), norm(-0.3, 0.15, -0.9), norm(0, 1, 0), n
 }
 
 console.log('sun-shadow tests passed')
+
+// Step 16.2: the contact shadow (real shadows on) is smaller and fainter than Low's blob, and gone sooner in the air
+{
+  const blob = blobLook(1, 0)
+  const contact = blobLook(1, 0, true)
+  if (!(contact.radius < blob.radius && contact.alpha < blob.alpha && contact.alpha > 0.15)) throw new Error('contact shadow size')
+  if (blobLook(1, 1.5, true).alpha !== 0) throw new Error('contact shadow gone in the air')
+  console.log('contact shadow tests passed')
+}

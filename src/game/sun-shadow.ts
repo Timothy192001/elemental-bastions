@@ -18,6 +18,9 @@ export const SUN_SHADOW = {
   wide: 110,
   /** blob shadows (Low): radius (m) of a standing fighter of size 1, darkness, and how they fade in the air */
   blob: { radius: 0.7, alpha: 0.72, fadeHeight: 3.5, grow: 0.35 },
+  /** look plan Step 16.2: with real shadows on, a smaller, fainter contact shadow right under the feet
+   *  (where the shadow map is too coarse to ground a fighter); gone once the feet leave the ground */
+  contact: { radiusK: 0.7, alpha: 0.4, fadeHeight: 1.2 },
 }
 
 /** Where the shadow box is centred: ahead of the player along the camera's forward (sin yaw, cos yaw). */
@@ -62,9 +65,11 @@ export function snapToTexel(p: V3, dir: V3, span: number, size: number): V3 {
 }
 
 /** A blob shadow's radius (m) and darkness (0..1) for a fighter of `size` standing `height` m above the ground. */
-export function blobLook(size: number, height: number): { radius: number; alpha: number } {
+export function blobLook(size: number, height: number, contact = false): { radius: number; alpha: number } {
   const b = SUN_SHADOW.blob
+  const c = SUN_SHADOW.contact
   const h = Math.max(0, height)
-  const k = Math.max(0, 1 - h / b.fadeHeight)
-  return { radius: b.radius * size * (1 + b.grow * (1 - k)), alpha: b.alpha * k * k }
+  const k = Math.max(0, 1 - h / (contact ? c.fadeHeight : b.fadeHeight))
+  const radius = b.radius * size * (1 + b.grow * (1 - k)) * (contact ? c.radiusK : 1)
+  return { radius, alpha: (contact ? c.alpha : b.alpha) * k * k }
 }
