@@ -69,6 +69,14 @@ export const STEPS_ART = {
   quarry: { x: 0, z: -201, blocks: 16, spread: 16 },
 }
 
+/** Step 92: Galehorn's high north rim: granite crags, the Sky Arch, prayer-flag lines, clouds pouring over the rim. */
+export const NORTH_ART = {
+  crags: { sites: 14, color: 0xb3b0a6, alt: 0x9d9a91 },
+  arch: { x: 0, z: 226, r: 15, tube: 3.4, sink: 3, color: 0xa8a497 },
+  flags: { lines: 4, perLine: 14, colors: [0x3d6fb4, 0xf2efe6, 0xc8423a, 0x4c9a56, 0xe2b84a] },
+  clouds: { cards: 7, from: -0.55, to: 0.55, r: 236, w: 70, h: 46, speed: 0.012, opacity: 0.55 },
+}
+
 export interface CalderaLooks {
   colliders: { x: number; z: number; r: number }[]
   update(time: number): void
@@ -255,6 +263,7 @@ export function buildCaldera(scene: THREE.Scene, lake: Lake, steps: NonNullable<
   // ---- Step 90: the east side; Step 91: the Thousand Steps and the quarry ----
   buildEast(scene, colliders)
   buildSteps(scene, steps, stone)
+  const north = buildNorth(scene, colliders, stone)
 
   const meshes: THREE.Mesh[] = []
   const add = (parts: Parts, mat: THREE.Material, shadow = true) => {
@@ -280,6 +289,7 @@ export function buildCaldera(scene: THREE.Scene, lake: Lake, steps: NonNullable<
     update(time: number) {
       wind.value = time
       emberClock.wind.value = time
+      north.update(time)
     },
   }
 }
@@ -414,4 +424,149 @@ function buildSteps(scene: THREE.Scene, steps: NonNullable<MapDef['steps']>, sto
   const cy = heightAt(Q.x + 4, Q.z + 2)
   stone.add(place(tint(box(0.3, 7, 0.3, 1), 0x6b5236), Q.x + 4, cy + 3.4, Q.z + 2))
   stone.add(place(tint(box(5.5, 0.26, 0.26, 1), 0x6b5236), Q.x + 2, cy + 6.6, Q.z + 2, 0.3))
+}
+
+function cloudTexture(seed: number): THREE.Texture {
+  const size = 256
+  const c = document.createElement('canvas')
+  c.width = c.height = size
+  const g = c.getContext('2d') as CanvasRenderingContext2D
+  const r = rand(seed)
+  for (let k = 0; k < 90; k++) {
+    const x = r() * size
+    const y = r() * size
+    const rad = size * (0.05 + r() * 0.12)
+    for (const dx of [-size, 0, size]) {
+      // tile across so the texture can scroll
+      const grad = g.createRadialGradient(x + dx, y, 0, x + dx, y, rad)
+      grad.addColorStop(0, `rgba(255,255,255,${(0.18 + r() * 0.2).toFixed(3)})`)
+      grad.addColorStop(1, 'rgba(255,255,255,0)')
+      g.fillStyle = grad
+      g.fillRect(x + dx - rad, y - rad, rad * 2, rad * 2)
+    }
+  }
+  // fade the card's left and right edges
+  g.globalCompositeOperation = 'destination-in'
+  const fade = g.createLinearGradient(0, 0, size, 0)
+  fade.addColorStop(0, 'rgba(0,0,0,0)')
+  fade.addColorStop(0.2, 'rgba(0,0,0,1)')
+  fade.addColorStop(0.8, 'rgba(0,0,0,1)')
+  fade.addColorStop(1, 'rgba(0,0,0,0)')
+  g.fillStyle = fade
+  g.fillRect(0, 0, size, size)
+  const t = new THREE.CanvasTexture(c)
+  t.colorSpace = THREE.SRGBColorSpace
+  t.wrapT = THREE.RepeatWrapping
+  return t
+}
+
+/** Step 92: Galehorn's north side. */
+function buildNorth(scene: THREE.Scene, colliders: CalderaLooks['colliders'], stone: Parts): { update(time: number): void } {
+  const N = NORTH_ART
+  const r = rand(9292)
+  const air = BASE_POS.air
+  // granite crags: on the upper north slope and the rim, off the roads and the city
+  const rocks: { x: number; z: number; s: number }[] = []
+  for (let i = 0; i < 300 && rocks.length < N.crags.sites; i++) {
+    const a = Math.atan2(air.x, air.z) + (r() - 0.5) * 1.9
+    const d = 120 + r() * 130
+    const x = Math.sin(a) * d
+    const z = Math.cos(a) * d
+    if (Math.hypot(x - air.x, z - air.z) < 44 + 7) continue
+    if (ROAD_LIST.some((rd) => segDist(x, z, rd.x1, rd.z1, rd.x2, rd.z2) < 12)) continue
+    if (rocks.some((o) => Math.hypot(x - o.x, z - o.z) < 14)) continue
+    if (Math.hypot(x, z) > FIELD_LIMIT - 8 && Math.hypot(x, z) < FIELD_LIMIT + 8) continue
+    rocks.push({ x, z, s: 2 + r() * 3.5 })
+  }
+  for (const k of rocks) {
+    const y = heightAt(k.x, k.z)
+    for (let j = 0; j < 3; j++) {
+      const g = new THREE.DodecahedronGeometry(k.s * (1 - j * 0.25), 0)
+      g.scale(0.8 + r() * 0.4, 1.1 + r() * 0.8, 0.7 + r() * 0.4)
+      g.rotateY(r() * 6)
+      g.rotateZ((r() - 0.5) * 0.3)
+      const ox = (r() - 0.5) * k.s
+      const oz = (r() - 0.5) * k.s
+      stone.add(place(tint(g, r() < 0.5 ? N.crags.color : N.crags.alt, { color: 0x7d8a6c, y: 0, k: 0.35 }), k.x + ox, y + k.s * 0.3, k.z + oz))
+    }
+    if (Math.hypot(k.x, k.z) < FIELD_LIMIT) colliders.push({ x: k.x, z: k.z, r: k.s * 0.9 })
+  }
+  // the Sky Arch: a weathered stone arch on the rim behind the city, facing the lake
+  const A = N.arch
+  const ay = Math.min(heightAt(A.x - A.r, A.z), heightAt(A.x + A.r, A.z)) - A.sink
+  const arch = new THREE.TorusGeometry(A.r, A.tube, 9, 30, Math.PI)
+  const pos = arch.getAttribute('position') as THREE.BufferAttribute
+  for (let i = 0; i < pos.count; i++) {
+    // lumpy weathering, thicker at the feet
+    const x = pos.getX(i)
+    const y = pos.getY(i)
+    const n = Math.sin(x * 0.9 + y * 1.3) * 0.35 + Math.sin(x * 2.3 - y * 1.7) * 0.18
+    const k = 1 + n * 0.25 + (1 - Math.min(1, y / A.r)) * 0.3
+    pos.setXYZ(i, x * (1 + (k - 1) * 0.15), y, pos.getZ(i) * k)
+  }
+  arch.computeVertexNormals()
+  stone.add(place(tint(arch, A.color, { color: 0x6f7d60, y: A.r * 0.6, k: 0.3 }), A.x, ay, A.z))
+  // prayer-flag lines between poles down the slope toward the city
+  const F = N.flags
+  const flagGeo: THREE.BufferGeometry[] = []
+  for (let l = 0; l < F.lines; l++) {
+    const a = Math.atan2(air.x, air.z) + (l - (F.lines - 1) / 2) * 0.32
+    const d0 = 190
+    const d1 = 214
+    const p0 = { x: Math.sin(a) * d0, z: Math.cos(a) * d0 }
+    const p1 = { x: Math.sin(a + 0.1) * d1, z: Math.cos(a + 0.1) * d1 }
+    const y0 = heightAt(p0.x, p0.z) + 5
+    const y1 = heightAt(p1.x, p1.z) + 5
+    for (const [p, y] of [[p0, y0], [p1, y1]] as const) stone.add(place(tint(new THREE.CylinderGeometry(0.09, 0.11, 5.4, 6), 0x5a4632), p.x, y - 2.6, p.z))
+    const len = Math.hypot(p1.x - p0.x, p1.z - p0.z)
+    const yaw = Math.atan2(p1.x - p0.x, p1.z - p0.z)
+    for (let i = 0; i < F.perLine; i++) {
+      const t = (i + 0.5) / F.perLine
+      const sag = Math.sin(t * Math.PI) * 1.4
+      const g = new THREE.PlaneGeometry(0.5, 0.62)
+      g.translate(0, -0.33, 0)
+      g.rotateY(yaw + Math.PI / 2)
+      g.rotateZ((r() - 0.5) * 0.2)
+      g.translate(p0.x + (p1.x - p0.x) * t, y0 + (y1 - y0) * t - sag, p0.z + (p1.z - p0.z) * t)
+      flagGeo.push(tint(g.toNonIndexed(), F.colors[i % F.colors.length]))
+    }
+    const rope = new THREE.CylinderGeometry(0.02, 0.02, len, 4)
+    rope.rotateX(Math.PI / 2)
+    rope.rotateY(yaw)
+    rope.translate((p0.x + p1.x) / 2, (y0 + y1) / 2 - 0.9, (p0.z + p1.z) / 2)
+    stone.add(tint(rope, 0x3a3027))
+  }
+  if (flagGeo.length) {
+    const flags = new THREE.Mesh(mergeGeometries(flagGeo) as THREE.BufferGeometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }))
+    flags.userData.onTerrain = true
+    flags.name = 'prayer-flags'
+    scene.add(flags)
+  }
+  // clouds pouring over the rim behind the arch: cards lying down the outer rim slope, the texture flowing down
+  const Cc = N.clouds
+  const tex = cloudTexture(77)
+  const cards: THREE.MeshBasicMaterial[] = []
+  for (let i = 0; i < Cc.cards; i++) {
+    const a = Math.atan2(air.x, air.z) + Cc.from + ((Cc.to - Cc.from) * i) / Math.max(1, Cc.cards - 1)
+    const x = Math.sin(a) * Cc.r
+    const z = Math.cos(a) * Cc.r
+    const t = tex.clone()
+    t.needsUpdate = true
+    t.offset.y = r()
+    const m = new THREE.MeshBasicMaterial({ map: t, color: 0xf3ece8, transparent: true, depthWrite: false, opacity: Cc.opacity, side: THREE.DoubleSide })
+    const card = new THREE.Mesh(new THREE.PlaneGeometry(Cc.w, Cc.h), m)
+    card.position.set(x, heightAt(x, z) + Cc.h * 0.25, z)
+    card.rotation.order = 'YXZ'
+    card.rotation.y = a
+    card.rotation.x = -0.55
+    card.renderOrder = 2
+    card.name = 'rim-cloud'
+    scene.add(card)
+    cards.push(m)
+  }
+  return {
+    update(time: number) {
+      for (let i = 0; i < cards.length; i++) (cards[i].map as THREE.Texture).offset.y = (time * Cc.speed + i * 0.37) % 1
+    },
+  }
 }
