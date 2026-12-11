@@ -138,7 +138,7 @@ import {
 } from './horde.ts'
 import { HordeVisuals } from './horde-visuals.ts'
 import { ARMY as CROWD_ARMY, armySpot, cellKey, cellsAround, crowdPose, pickFull, gaitCycles, thinkInterval, type CrowdLook } from './army.ts'
-import { CAMERA, cameraFloor, makeCamFeel, stepCamFeel } from './camera.ts'
+import { CAMERA, LOCK_CAM, cameraFloor, lockSwing, makeCamFeel, stepCamFeel } from './camera.ts'
 import { DEFAULT_TIME, SKIES, bounceColor, sunDirection, type TimeOfDay } from './sky.ts'
 import './atmosphere.ts'
 import { setCinematic } from './cinematic.ts'
@@ -688,6 +688,10 @@ export class Game {
   private marks!: GroundMarks
   private blobs!: BlobShadows
   private banners!: SquadBanners
+  // Step 39: the faint diamond over the lock-on target (always in the scene, parked far below when unused,
+  // so its program compiles at load) and seconds since the player last turned the view by hand
+  private lockMark!: THREE.Mesh
+  private handLookT = 99
   private capLeavingN = new Map<ElementId, number>()
   private sprintWas = false
   // look plan Step 37: lock-on target (fighter id, -1 none), how long it has been out of sight, the stance, a lock
@@ -1139,6 +1143,16 @@ export class Game {
     this.marks = new GroundMarks(this.scene)
     this.blobs = new BlobShadows(this.scene)
     this.banners = new SquadBanners(this.scene)
+    this.lockMark = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.13, 0),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, depthWrite: false, fog: false }),
+    )
+    this.lockMark.scale.set(1, 1.7, 1)
+    this.lockMark.position.set(0, -1e4, 0)
+    this.lockMark.frustumCulled = false
+    this.lockMark.renderOrder = 3
+    this.lockMark.name = 'eb-lock-mark'
+    this.scene.add(this.lockMark)
     this.wfx = new WeatherFX(this.scene, (x, z) => this.world.wetAt(x, z))
     this.fire = new FireVisuals(
       this.scene,
@@ -8745,8 +8759,16 @@ export class Game {
     const p = this.player()
     const fwdX = Math.sin(this.camYaw)
     const fwdZ = Math.cos(this.camYaw)
-    const foe = p && p.alive ? this.nearestFighterNear(p.faction, p.x, p.z, CAMERA.frameRange) : null
+    // Step 39: locked on (and not sprinting free), swing round to keep both in frame unless looking by hand
+    this.handLookT = Math.abs(look.dx) + Math.abs(look.dy) > 0.5 ? 0 : this.handLookT + dt
+    const lock = p && p.alive && this.stance.on ? this.strafeLock : null
+    if (lock && p && this.phase === 'play' && this.handLookT > LOCK_CAM.handPause) {
+      this.camYaw = lockSwing(this.camYaw, Math.atan2(lock.x - p.x, lock.z - p.z), dt, this.reduceMotion)
+    }
+    this.placeLockMark(lock, dt)
+    const foe = lock ?? (p && p.alive ? this.nearestFighterNear(p.faction, p.x, p.z, CAMERA.frameRange) : null)
     stepCamFeel(this.camFeel, dt, {
+      locked: !!lock,
       speed: p && p.alive ? Math.hypot(p.mv.vx, p.mv.vz) : 0,
       flying: !!p?.mv.flying,
       foeX: foe && p ? foe.x - p.x : null,
@@ -8781,6 +8803,20 @@ export class Game {
     const ear = this.player()
     if (ear) this.audio.setListener(ear.x, heightAt(ear.x, ear.z) + ear.mv.y + 1.6, ear.z, this.camYaw)
     else this.audio.setListener(this.camera.position.x, this.camera.position.y, this.camera.position.z, this.camYaw)
+  }
+
+  /** Step 39.2: the faint diamond over the lock-on target, in the player's element colour. */
+  private placeLockMark(lock: Fighter | null, dt: number): void {
+    const m = this.lockMark
+    if (!lock) {
+      m.position.y = -1e4
+      return
+    }
+    const p = this.player()
+    if (p) (m.material as THREE.MeshBasicMaterial).color.set(ELEMENTS[p.bendEl].accent)
+    const top = 2.25 * (lock.figure.root.scale.y || 1)
+    m.position.set(lock.x, heightAt(lock.x, lock.z) + lock.mv.y + top + Math.sin(this.matchTime * 3) * 0.05, lock.z)
+    m.rotation.y += dt * 1.6
   }
 
   private desiredCamera(): { pos: THREE.Vector3; look: THREE.Vector3 } {

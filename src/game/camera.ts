@@ -61,6 +61,8 @@ export interface CamInput {
   fwdX: number
   fwdZ: number
   reduceMotion: boolean
+  // Step 39: the foe is the lock-on target (framed at any range up to LOCK_CAM.range, backing off by lockPull)
+  locked?: boolean
 }
 
 const ease = (rate: number, dt: number) => 1 - Math.exp(-rate * Math.max(0, dt))
@@ -76,7 +78,7 @@ export function frames(dx: number, dz: number, fwdX: number, fwdZ: number): bool
 /** Step the camera feel one frame. */
 export function stepCamFeel(st: CamFeel, dt: number, it: CamInput): void {
   const sprint = clamp01((it.speed - CAMERA.sprintFrom) / (CAMERA.sprintFull - CAMERA.sprintFrom))
-  const hasFoe = it.foeX !== null && it.foeZ !== null && frames(it.foeX, it.foeZ, it.fwdX, it.fwdZ)
+  const hasFoe = it.foeX !== null && it.foeZ !== null && (it.locked ? Math.hypot(it.foeX, it.foeZ) <= LOCK_CAM.range : frames(it.foeX, it.foeZ, it.fwdX, it.fwdZ))
   // framing: ease the weight; while a foe is framed, keep its offset (so easing out does not jump)
   st.frameW += ((hasFoe ? 1 : 0) - st.frameW) * ease(CAMERA.frameEase, dt)
   if (hasFoe) {
@@ -88,7 +90,8 @@ export function stepCamFeel(st: CamFeel, dt: number, it: CamInput): void {
     st.shiftZ = (dz / d) * shift
   }
   const foeD = Math.hypot(st.shiftX, st.shiftZ) / CAMERA.frameShare
-  const frameZoom = Math.min(CAMERA.frameMaxZoom, foeD * CAMERA.framePerM) * st.frameW
+  const lockD = it.locked && hasFoe ? Math.hypot(it.foeX as number, it.foeZ as number) : 0
+  const frameZoom = Math.max(Math.min(CAMERA.frameMaxZoom, foeD * CAMERA.framePerM), lockPull(lockD)) * st.frameW
   const wantZoom = it.flying ? CAMERA.flyZoom : sprint * CAMERA.sprintZoom
   // the zoom follows the largest wish (flight / sprint, or a fight)
   const target = Math.max(wantZoom, frameZoom)
@@ -126,4 +129,26 @@ export function cameraFloor(
 /** Camera shake: only big hits count (each hit's trauma must reach CAMERA.shakeMin). */
 export function shakes(trauma: number): boolean {
   return trauma >= CAMERA.shakeMin
+}
+
+/**
+ * Look plan Step 39: the camera in the fight stance. It swings round to keep you and the lock-on target in
+ * frame (the target `offset` radians off the centre line, on the side away from the shoulder), never faster
+ * than `maxTurn` rad/s (`reduceTurn` with Reduce Motion), easing in at `ease`; a look by hand pauses it for
+ * `handPause` s. It backs off `perM` m per metre past `pullFrom` (at most `maxPull`).
+ */
+export const LOCK_CAM = { offset: 0.16, maxTurn: 2.2, reduceTurn: 1.1, ease: 3.2, handPause: 0.7, pullFrom: 5, perM: 0.16, maxPull: 2.6, range: 24 }
+
+/** The camera yaw after one frame of the lock-on swing (`bearing`: yaw from the player to the target). */
+export function lockSwing(camYaw: number, bearing: number, dt: number, reduceMotion: boolean): number {
+  const want = bearing + LOCK_CAM.offset
+  const diff = Math.atan2(Math.sin(want - camYaw), Math.cos(want - camYaw))
+  const max = (reduceMotion ? LOCK_CAM.reduceTurn : LOCK_CAM.maxTurn) * Math.max(0, dt)
+  const step = diff * ease(LOCK_CAM.ease, dt)
+  return camYaw + Math.max(-max, Math.min(max, step))
+}
+
+/** How far the camera backs off for a lock-on target `dist` m away. */
+export function lockPull(dist: number): number {
+  return Math.min(LOCK_CAM.maxPull, Math.max(0, dist - LOCK_CAM.pullFrom) * LOCK_CAM.perM)
 }

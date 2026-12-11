@@ -69,4 +69,32 @@ const run = (it: CamInput, seconds: number) => {
   assert.ok(!shakes(0.2))
   assert.ok(shakes(0.45))
 }
+// Step 39: the lock-on swing keeps both in frame, never whips, slower with Reduce Motion; far targets pull back
+{
+  const { lockSwing, lockPull, LOCK_CAM } = await import('./camera.ts')
+  const dt = 1 / 60
+  let yaw = 0
+  let fastest = 0
+  for (let i = 0; i < 240; i++) {
+    const n = lockSwing(yaw, Math.PI * 0.9, dt, false)
+    fastest = Math.max(fastest, Math.abs(n - yaw) / dt)
+    yaw = n
+  }
+  assert.ok(fastest <= LOCK_CAM.maxTurn + 1e-9, `turn speed ${fastest}`)
+  const off = Math.atan2(Math.sin(yaw - Math.PI * 0.9), Math.cos(yaw - Math.PI * 0.9))
+  assert.ok(Math.abs(off - LOCK_CAM.offset) < 0.02, 'the target ends a little off centre')
+  let slow = 0
+  for (let i = 0; i < 30; i++) slow = lockSwing(slow, Math.PI * 0.9, dt, true)
+  let quick = 0
+  for (let i = 0; i < 30; i++) quick = lockSwing(quick, Math.PI * 0.9, dt, false)
+  assert.ok(slow < quick, 'Reduce Motion swings slower')
+  // the short way round across +-pi
+  assert.ok(lockSwing(3.0, -3.0 - LOCK_CAM.offset, dt, false) > 3.0)
+  assert.equal(lockPull(3), 0)
+  assert.ok(lockPull(12) > 0.5 && lockPull(100) === LOCK_CAM.maxPull)
+  // a locked target 15 m off is still framed (the plain framing stops at 8 m) and backs the camera off
+  const st = makeCamFeel()
+  for (let i = 0; i < 300; i++) stepCamFeel(st, dt, { speed: 0, flying: false, foeX: 0, foeZ: 15, fwdX: 0, fwdZ: 1, reduceMotion: false, locked: true })
+  assert.ok(st.frameW > 0.95 && st.zoom > 1.2, `locked framing ${st.frameW} ${st.zoom}`)
+}
 console.log('camera tests passed')
