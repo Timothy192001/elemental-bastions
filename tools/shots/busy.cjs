@@ -31,9 +31,20 @@ async function run(browser) {
   const errors = []
   p.on('pageerror', (e) => errors.push('pageerror ' + e.message))
   p.on('console', (m) => { if (m.type() === 'error') errors.push('console ' + m.text().slice(0, 200)) })
+  // Seeded Math.random, reseeded (window.__reseed) just before the fight is set up, and a switch (window.__holdRaf)
+  // that stops the game's own frame loop while the benchmark steps the frames itself: otherwise the number of real
+  // frames between steps (each drawing its own random numbers) changes the fight from run to run.
   await p.addInitScript((seed) => {
     let a = seed >>> 0
     Math.random = () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
+    window.__reseed = (s) => { a = s >>> 0 }
+    const raf = window.requestAnimationFrame.bind(window)
+    let held = []
+    window.__holdRaf = (on) => {
+      window.__rafHeld = on
+      if (!on) { const h = held; held = []; for (const cb of h) raf(cb) }
+    }
+    window.requestAnimationFrame = (cb) => { if (window.__rafHeld) { held.push(cb); return 0 } return raf(cb) }
   }, SEED)
   await p.addInitScript(([Q, M, MODE]) => {
     try {
@@ -57,7 +68,11 @@ async function run(browser) {
     if (c.baked.length === 4) break
     await p.waitForTimeout(500)
   }
-  const lines = await B(([x, z]) => {
+  // hold the game's frame loop (let one queued frame finish first), then start the fight from the same random state
+  await B(() => window.__holdRaf(true))
+  await p.waitForTimeout(300)
+  const lines = await B(([x, z, seed]) => {
+    window.__reseed(seed)
     const h = window.__bastions
     h.advanceSim(1)
     h.army(50)
@@ -73,7 +88,7 @@ async function run(browser) {
     }
     h.fullCaptains(12)
     return placed
-  }, SPOT)
+  }, [...SPOT, SEED])
   // the first 3 s: the flamethrower into the grass in front (a burning patch); then strikes into the fight
   await B(() => window.__bastions.hold({ forward: 0.3, ability: true, yaw: 0 }))
   const blocks = []
