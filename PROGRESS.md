@@ -10,12 +10,12 @@ Plan: ELEMENTAL_BASTIONS_MASTER_PLAN.md   Branch: look-and-move
 | 5 | Look bible | DONE | | docs/look/LOOK.md: target look, element colour language, each map's feel; linked from CLAUDE.md |
 | 6 | Quality tier audit | DONE | (this commit) | docs/look/TIERS.md from lookInfo() (desktop and phone); Auto: steady 0 changes, bounce test 3 (cap) / phone 1, real frames settle at Medium; no errors. merged to main |
 | 7 | Sun, sky and shadow tuning | DONE | (this commit) | 7.1 sun already rakes low (gold 17°, dawn 9°, dusk 5°). 7.2 shadow box 64 m (56 m phone) centred 12 m ahead of the view, snapped to texels (`sun-shadow.ts`): crisper near the captain, no shimmer in the running strip. 7.3 Low: blob shadows under every fighter, crowd and horde (`blob-shadows.ts`, one draw). Pictures docs/look/step7. Busy: within noise of the old build back to back (High 19.7 vs 21.1 ms, Medium 15.3 vs 12.3/14.1); a few more shadow calls on Medium/High as the box now sits over the fight. |
-| 8 | Sky light and ground bounce | TODO | | |
-| 9 | Reflections for armour and water | TODO | | |
-| 10 | Tone mapping and exposure | TODO | | |
+| 8 | Sky light and ground bounce | DONE | (this commit) | Warm ground bounce in the sky-made light map (`sky.ts` `bounceColor`, tested); more fill at dusk (hemi 1.2, env 1.05) and dawn. Pictures `step8-look-*` (before), `step8-s8-*`, `step8-s8b-dusk` (after): a captain in the Earth wall's shade reads on a phone at dusk; the Fire city's inside reads at every time of day. No draw calls added. 8.2 is the sky-made light map (PMREM) with the bounce in its lower half. |
+| 9 | Reflections for armour and water | DONE | (this commit) | 9.1 the light map is rebuilt on every time-of-day and weather change. 9.2 per-city light colour (`local-light.ts`) instead of two blended maps (same effect, no second map). 9.3 close-up `captain-close`: lacquer catches the light, skin and cloth matte. |
+| 10 | Tone mapping and exposure | DONE | (this commit) | PICK: ACES kept (AgX flat and grey, Neutral darker with flatter glows; sheets `step10-*`); hidden setting `toneCurve`. Eye adaptation inside city walls, ±20% clamp, tested for no pumping (`exposure.ts`). |
 | 11 | Colour grade per time of day and per map | TODO | | |
-| 12 | Height fog and distance haze | TODO | | |
-| 13 | Light shafts and sun glow | TODO | | |
+| 12 | Height fog and distance haze | DONE | (this commit) | Far haze warm toward the sun, blue-grey away (lit materials, no new uniform); fog never within 40 m in any sky or weather (tested). |
+| 13 | Light shafts and sun glow | DONE | (this commit) | Shafts on Medium cost ~0.7 ms (`pass-cost.cjs`), under the 1 ms bar: kept, no cards. The sun glow is the bloom (only when the sun is on screen). |
 | 14 | Bloom and glow discipline | TODO | | |
 | 15 | Anti-aliasing and sharpness on phones | TODO | | |
 | 16 | Ambient occlusion for every tier | TODO | | |
@@ -103,7 +103,7 @@ Plan: ELEMENTAL_BASTIONS_MASTER_PLAN.md   Branch: look-and-move
 | 98 | Performance pass | TODO | | |
 | 99 | Tests, docs and How to play | TODO | | |
 | 100 | Release candidate | TODO | | |
-Done: 7/100
+Done: 12/100
 
 ## Other chats (from HANDOFF.md, 11 Dec 2026)
 - Fortress Siege chat A (rules) and chat B (looks) worked on branches `claude/siege-*` / `claude/siegeb-*`. Their files: `fortress*.ts`, `outworks-visuals.ts`, `outposts*.ts`, `assault*.ts`, `horde*.ts`, `siege-*.ts`, `smoke-visuals.ts`, `warband.ts`, `army-builder.ts`, `move-anim.ts`. Their latest work is merged on `main`; stay out of these files unless a step needs a shared change, and say so in the commit.
