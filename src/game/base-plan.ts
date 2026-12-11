@@ -288,7 +288,17 @@ function hash(i: number, j: number): number {
 /** The house lots for a city: rings of houses, kept off the avenue, the cross street, the plaza, the
  *  palace and the landmarks. Deterministic. */
 export function cityLots(id: ElementId, yaw: number): Lot[] {
+  return lotsAndYards(id, yaw).lots
+}
+
+/** Look plan Step 73: the lots left empty (small yards and gardens), where the city's carts and stalls stand. */
+export function cityYards(id: ElementId, yaw: number): Lot[] {
+  return lotsAndYards(id, yaw).yards
+}
+
+function lotsAndYards(id: ElementId, yaw: number): { lots: Lot[]; yards: Lot[] } {
   const out: Lot[] = []
+  const yards: Lot[] = []
   const fx = Math.sin(yaw)
   const fz = Math.cos(yaw)
   const rx = Math.cos(yaw)
@@ -314,11 +324,14 @@ export function cityLots(id: ElementId, yaw: number): Lot[] {
       if (r - d / 2 < CITY.plazaR) continue
       if (keepOff.some((c) => Math.hypot(p.x - c.x, p.z - c.z) < c.r + half + 1.4)) continue
       // a few lots stay empty: small yards and gardens
-      if (seed < 0.1) continue
+      if (seed < 0.1) {
+        yards.push({ x: p.x, z: p.z, w, d, a, ring, seed })
+        continue
+      }
       out.push({ x: p.x, z: p.z, w, d, a, ring, seed })
     }
   })
-  return out
+  return { lots: out, yards }
 }
 
 /** A house's collider: a circle about the house's depth, so the streets between the rings stay open. */

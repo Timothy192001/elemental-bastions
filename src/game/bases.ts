@@ -21,6 +21,8 @@ import { plasterLook, roofLook, windowLook, woodLook } from './city-look.ts'
 import { heightAt } from './terrain.ts'
 import { STORM, WIND_GLSL } from './wind.ts'
 import { weatherGlsl } from './city-weather.ts'
+import { propSpots } from './city-props.ts'
+import { buildCityProps } from './city-dressing.ts'
 
 /** Look plan Step 71.2: the gate braziers (m along the wall past the opening's edge, out past the gatehouse front). */
 export const GATE_FIRE = { along: 1.4, out: 0.9 }
@@ -617,6 +619,12 @@ export function buildBases(scene: THREE.Scene): BaseDecor {
       root.add(m)
     }
   }
+
+  // Look plan Step 73: barrels, carts, stalls, racks, washing and scaffolding in each city (no colliders)
+  buildCityProps(
+    scene,
+    (['earth', 'fire', 'air', 'water'] as ElementId[]).map((id) => ({ id, x: LAYOUTS[id].x, y: heightAt(LAYOUTS[id].x, LAYOUTS[id].z), z: LAYOUTS[id].z, spots: propSpots(id, LAYOUTS[id].yaw) })),
+  )
 
   // every brazier flame in one instanced mesh (two crossed quads each), flickered on the CPU
   const q1 = new THREE.PlaneGeometry(0.85, 1.4)
