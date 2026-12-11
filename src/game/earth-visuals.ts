@@ -63,8 +63,8 @@ export function rockGeometry(radius: number, seed = 1, detail = radius < 0.3 ? 1
     if (!p) {
       let k = 0.86
       for (const [lx, ly, lz, w] of lumps) k += w * Math.pow(Math.max(0, v.x * lx + v.y * ly + v.z * lz), 3)
-      // fine grain: a little jitter per corner so faces catch the light differently
-      k *= 0.95 + rnd() * 0.1
+      // craggy grain: each corner in or out a little, so the faces break up and catch the light differently
+      k *= 0.88 + rnd() * 0.24
       let x = v.x * k, y = v.y * k * 0.8, z = v.z * k
       for (const [nx, ny, nz, d] of cuts) {
         const over = x * nx + y * ny + z * nz - d
