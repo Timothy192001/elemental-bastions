@@ -187,8 +187,8 @@ export function buildCaldera(scene: THREE.Scene, lake: Lake, steps: NonNullable<
       lacquer.add(place(tint(new THREE.CylinderGeometry(0.2, 0.24, A.torii.tall, 12), C.lacquer), px, heightAt(px, pz) + A.torii.tall / 2 - 0.1, pz))
       colliders.push({ x: px, z: pz, r: 0.35 })
     }
-    lacquer.add(place(tint(box(A.torii.span + 0.9, 0.3, 0.36, 1), C.lacquer), tx, ty + A.torii.tall * 0.78, tz, ty2 + Math.PI / 2))
-    dark.add(place(tint(box(A.torii.span + 1.8, 0.28, 0.5, 1), 0x1d1a18), tx, ty + A.torii.tall + 0.1, tz, ty2 + Math.PI / 2))
+    lacquer.add(place(tint(box(A.torii.span + 0.9, 0.3, 0.36, 1), C.lacquer), tx, ty + A.torii.tall * 0.78, tz, ty2))
+    dark.add(place(tint(box(A.torii.span + 1.8, 0.28, 0.5, 1), 0x1d1a18), tx, ty + A.torii.tall + 0.1, tz, ty2))
   }
 
   // ---- stone lanterns round the island ----

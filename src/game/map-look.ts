@@ -52,6 +52,8 @@ export interface MapLook {
   landmarks?: string[]
   /** Step 88: where the shrine cedar stands on this map and how big (1 = the Four Bastions' cedar), if not there */
   shrineTree?: { x: number; z: number; scale: number }
+  /** Step 94: multiplies the time of day's distance fog (near and far) on this map (a wide crater sees further) */
+  fogScale?: number
 }
 
 /** The Four Bastions' look (Step 83: the data lives on the map, `map-defs.ts` `BASTIONS.look`). */

@@ -1601,8 +1601,10 @@ export class Game {
     this.ambient.intensity = ENV_LIGHT.ambient
     const fog = this.scene.fog as THREE.Fog
     fog.color.setHex(look.fogColor)
-    fog.near = look.fogNear
-    fog.far = look.fogFar
+    // look plan Step 94: a wide map can push its distance fog out (`look.fogScale`; uniforms only)
+    const fogK = currentMap().look?.fogScale ?? 1
+    fog.near = look.fogNear * fogK
+    fog.far = look.fogFar * fogK
     ;(this.scene.background as THREE.Color).setHex(look.fogColor)
     this.baseExposure = look.exposure
     // look plan Step 24: the fighters' rim light follows the time of day

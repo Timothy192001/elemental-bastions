@@ -373,6 +373,8 @@ export const KAGAMI_CALDERA: MapDef = {
     grade: { saturation: 1.08, shadow: [0.95, 0.95, 1.1], high: [1.08, 0.99, 0.95], vignette: 0.28 },
     landmarks: ['Mirror Shrine cedar', 'Sky Arch', 'Ember Vent', 'Thousand Steps', 'Spillway Falls'],
     shrineTree: { x: 5.5, z: 4.5, scale: 2.4 },
+    // across the lake to the far terraces is 260 m: the dawn fog (75-400 m) would wash it out
+    fogScale: 1.9,
   },
   worldHalf: 280,
   fieldLimit: 184,

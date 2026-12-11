@@ -29,7 +29,7 @@ export const LAKE_LOOK = {
   calm: 0.22,
   shallow: [0.34, 0.55, 0.56] as [number, number, number],
   deep: [0.07, 0.2, 0.26] as [number, number, number],
-  mist: { layers: 3, heights: [0.35, 0.9, 1.6], opacity: 0.55, color: 0xe8e4ea, spin: [0.004, -0.003, 0.002] },
+  mist: { layers: 3, heights: [0.35, 0.9, 1.6], opacity: 0.26, color: 0xe8e4ea, spin: [0.004, -0.003, 0.002] },
 }
 
 /** Look plan Step 87.4: how much of the morning mist is left on the lake (1 at the start of a match). */
