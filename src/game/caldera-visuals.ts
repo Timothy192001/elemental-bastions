@@ -93,6 +93,9 @@ export const WEST_ART = {
   mist: 90,
 }
 
+/** Step 94.2: the sea of clouds below the rim (the far peaks are `skyline.ts`'s ridges standing through it). */
+export const CLOUD_SEA = { y: 14, from: 262, to: 1300, base: 0xe9dfe3, tops: 0xffffff, repeat: 22, drift: 0.0016, opacity: 0.94 }
+
 export interface CalderaLooks {
   colliders: { x: number; z: number; r: number }[]
   update(time: number): void
@@ -281,6 +284,7 @@ export function buildCaldera(scene: THREE.Scene, lake: Lake, steps: NonNullable<
   buildSteps(scene, steps, stone)
   const north = buildNorth(scene, colliders, stone)
   const west = buildWest(scene, stone)
+  const sea = buildCloudSea(scene)
 
   const meshes: THREE.Mesh[] = []
   const add = (parts: Parts, mat: THREE.Material, shadow = true) => {
@@ -308,6 +312,7 @@ export function buildCaldera(scene: THREE.Scene, lake: Lake, steps: NonNullable<
       emberClock.wind.value = time
       north.update(time)
       west.update(time)
+      sea.update(time)
     },
   }
 }
@@ -444,7 +449,7 @@ function buildSteps(scene: THREE.Scene, steps: NonNullable<MapDef['steps']>, sto
   stone.add(place(tint(box(5.5, 0.26, 0.26, 1), 0x6b5236), Q.x + 2, cy + 6.6, Q.z + 2, 0.3))
 }
 
-function cloudTexture(seed: number): THREE.Texture {
+function cloudTexture(seed: number, fadeSides = true): THREE.Texture {
   const size = 256
   const c = document.createElement('canvas')
   c.width = c.height = size
@@ -462,6 +467,12 @@ function cloudTexture(seed: number): THREE.Texture {
       g.fillStyle = grad
       g.fillRect(x + dx - rad, y - rad, rad * 2, rad * 2)
     }
+  }
+  if (!fadeSides) {
+    const t = new THREE.CanvasTexture(c)
+    t.colorSpace = THREE.SRGBColorSpace
+    t.wrapS = t.wrapT = THREE.RepeatWrapping
+    return t
   }
   // fade the card's left and right edges
   g.globalCompositeOperation = 'destination-in'
@@ -696,6 +707,35 @@ function buildWest(scene: THREE.Scene, stone: Parts): { update(time: number): vo
     update(time: number) {
       clock.value = time
       tex.offset.y = -((time * W.flow) % 1)
+    },
+  }
+}
+
+/** Step 94.2: a sea of clouds round the caldera, below the rim (one ring, a tiled cloud texture drifting). */
+function buildCloudSea(scene: THREE.Scene): { update(time: number): void } {
+  const S = CLOUD_SEA
+  const tex = cloudTexture(4242, false)
+  tex.repeat.set(S.repeat, S.repeat)
+  const g = new THREE.RingGeometry(S.from, S.to, 96, 3)
+  g.rotateX(-Math.PI / 2)
+  // planar uvs from world x / z so the tiles are square everywhere on the ring
+  const pos = g.getAttribute('position') as THREE.BufferAttribute
+  const uv = g.getAttribute('uv') as THREE.BufferAttribute
+  for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) / (2 * S.to) + 0.5, pos.getZ(i) / (2 * S.to) + 0.5)
+  const m = new THREE.MeshBasicMaterial({ color: S.base, map: tex, transparent: true, opacity: S.opacity, depthWrite: false })
+  // under the clouds' own puffs, a solid pale floor (no void showing through)
+  const floor = new THREE.Mesh(g.clone(), new THREE.MeshBasicMaterial({ color: S.base }))
+  floor.position.y = S.y - 3
+  floor.name = 'cloud-floor'
+  scene.add(floor)
+  const sea = new THREE.Mesh(g, m)
+  sea.position.y = S.y
+  sea.renderOrder = 1
+  sea.name = 'cloud-sea'
+  scene.add(sea)
+  return {
+    update(time: number) {
+      tex.offset.set(time * S.drift, time * S.drift * 0.4)
     },
   }
 }
