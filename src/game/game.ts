@@ -5533,6 +5533,8 @@ export class Game {
     } else if (this.lockId >= 0) this.letGoLock()
   }
   private tapV = new THREE.Vector3()
+  // test hook only: foes held by `stillFoes(s, true)` are drawn standing, not stunned
+  private uprightStill = false
 
   /** The player's lock-on target, if any. */
   private lockTarget(): Fighter | null {
@@ -5702,7 +5704,8 @@ export class Game {
     s.dodgeX = mv.dodgeDirX
     s.dodgeZ = mv.dodgeDirZ
     s.blocking = f.grd.holding
-    s.stunned = f.stunT > 0
+    // (the test hook `stillFoes(s, true)` keeps the held foes standing: pictures only)
+    s.stunned = f.stunT > 0 && !(this.uprightStill && f.role !== 'player')
     s.guardHits = f.guardHits
     s.parries = f.parries
     s.hurt = f.hurt > 0.1
@@ -10236,9 +10239,10 @@ export class Game {
           if (!on) self.lockId = -1
           return self.lockId
         },
-        stillFoes(seconds: number) {
+        stillFoes(seconds: number, upright = false) {
           const p = self.player()
           if (!p) return 0
+          self.uprightStill = upright
           let n = 0
           for (const f of self.fighters) {
             if (f.alive && f !== p && self.foe(p.faction, f.faction)) {
