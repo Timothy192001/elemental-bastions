@@ -332,6 +332,7 @@ export class FxBus {
         varying float vAlpha;
         varying vec2 vTile;
         varying vec2 vRot;
+        varying float vGain;
         void main() {
           vColor = aColor;
           vAlpha = aAlpha;
@@ -364,6 +365,8 @@ export class FxBus {
             }
           }
           vRot = vec2(cos(ang), sin(ang));
+          // flames overlap thickly in a jet: each gives less light, so the stream stays orange, not white
+          vGain = flame ? 0.7 : 1.0;
           gl_PointSize = clamp(px, 2.0, uMaxPt);
         }
       `,
@@ -373,6 +376,7 @@ export class FxBus {
         varying float vAlpha;
         varying vec2 vTile;
         varying vec2 vRot;
+        varying float vGain;
         void main() {
           // screen point coords with y up, turned back by the particle's angle
           vec2 c = vec2(gl_PointCoord.x - 0.5, 0.5 - gl_PointCoord.y);
@@ -387,7 +391,7 @@ export class FxBus {
             vec3 col = vColor * (0.35 + 0.65 * tex.rgb) * mix(0.8, 1.06, clamp(0.5 + c.y * 1.4, 0.0, 1.0));
           #else
             // glows: the bright core runs a little hotter towards white
-            vec3 col = vColor * tex.rgb + vec3(0.12) * tex.r * tex.r * vColor.r;
+            vec3 col = (vColor * tex.rgb + vec3(0.12) * tex.r * tex.r * vColor.r) * vGain;
           #endif
           gl_FragColor = vec4(col * a, a);
         }
