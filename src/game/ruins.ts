@@ -68,6 +68,8 @@ export interface RuinSite {
   r: number
   pieces: RuinPiece[]
   colliders: { x: number; z: number; r: number }[]
+  /** look plan Step 42: low walls and heaps (0.4 m up to `RUIN.blockAt` tall) the player vaults over; not colliders */
+  low: { x: number; z: number; r: number; h: number }[]
 }
 
 /** The ruins on the map being played (the same array all game long; a map switch refills it). */
@@ -270,6 +272,25 @@ function buildSite(kind: RuinKind, x: number, z: number, yaw: number, r: number,
 }
 
 /** Colliders for a site's pieces: tall standing wall stubs, roofs on the ground, standing pillars, big heaps. */
+/** Step 42: the low parts of the ruins (a wall's stretches 0.4 m up to `RUIN.blockAt` tall, heaps from 0.4 m): circles
+ *  with their height, for vaulting; they do not block (bots and the player walk through them as before). */
+export function lowPieces(pieces: RuinPiece[]): { x: number; z: number; r: number; h: number }[] {
+  const out: { x: number; z: number; r: number; h: number }[] = []
+  for (const p of pieces) {
+    if (p.t === 'stub') {
+      const n = p.cols.length
+      const step = p.len / n
+      for (let i = 0; i < n; i++) {
+        const h = p.cols[i]
+        if (h < 0.4 || h >= RUIN.blockAt) continue
+        const lx = -p.len / 2 + (i + 0.5) * step
+        out.push({ x: p.x + Math.cos(p.yaw) * lx, z: p.z - Math.sin(p.yaw) * lx, r: Math.max(0.35, Math.min(0.6, Math.max(p.th * 0.75, step * 0.6))), h })
+      }
+    } else if (p.t === 'rubble' && p.h >= 0.4 && p.h < 0.6) out.push({ x: p.x, z: p.z, r: p.r * 0.6, h: p.h })
+  }
+  return out
+}
+
 export function pieceColliders(pieces: RuinPiece[]): { x: number; z: number; r: number }[] {
   const out: { x: number; z: number; r: number }[] = []
   for (const p of pieces) {
@@ -324,7 +345,7 @@ export function layRuins(def: MapDef): RuinSite[] {
   // an arena's walls first: the houses are kept off them
   if (arena) {
     const wr = mulberry32(cfg.seed * 104729 + 3)
-    for (const part of arenaParts(arena, wr)) sites.push({ kind: 'arena', x: part.x, z: part.z, yaw: 0, r: part.r, pieces: part.pieces, colliders: pieceColliders(part.pieces) })
+    for (const part of arenaParts(arena, wr)) sites.push({ kind: 'arena', x: part.x, z: part.z, yaw: 0, r: part.r, pieces: part.pieces, colliders: pieceColliders(part.pieces), low: lowPieces(part.pieces) })
   }
   const walls = sites.length
   for (let tries = 0; tries < cfg.sites * 60 && sites.length < cfg.sites + walls; tries++) {
@@ -339,7 +360,7 @@ export function layRuins(def: MapDef): RuinSite[] {
     if (sites.some((o, i) => i >= walls && Math.hypot(o.x - x, o.z - z) < o.r + r + RUIN.siteGap)) continue
     if (slopeAt(x, z, 2) > RUIN.maxSlope) continue
     const pieces = buildSite(kind, x, z, yaw, r, rand)
-    sites.push({ kind, x, z, yaw, r, pieces, colliders: pieceColliders(pieces) })
+    sites.push({ kind, x, z, yaw, r, pieces, colliders: pieceColliders(pieces), low: lowPieces(pieces) })
   }
   return sites
 }

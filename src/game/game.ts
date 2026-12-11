@@ -114,6 +114,8 @@ import { GroundMarks } from './ground-marks.ts'
 import { BlobShadows } from './blob-shadows.ts'
 import { SquadBanners } from './squad-banner-visuals.ts'
 import { MOVE_FEEL, slopeSpeedK } from './move-feel.ts'
+import { VAULT, findVault, vaultHeight, type LowObstacle } from './traverse.ts'
+import { RUINS } from './ruins.ts'
 import { LOCK, STEP_IN, STRAFE, newStance, stepInDistance, stepInTime, orbitWant, pickTarget, shouldDrop, stepStance, strafeLegs, switchTarget, type LockFoe, type StanceMode } from './lockon.ts'
 import { SQUAD_BANNER, bannerKind, holdBanner, poleFor, streamBack } from './squad-banners.ts'
 import { SUN_SHADOW, shadowCentre, snapToTexel } from './sun-shadow.ts'
@@ -2015,6 +2017,7 @@ export class Game {
     this.stance = newStance()
     this.strafeLock = null
     this.orbitHold = -1
+    this.vault = null
     this.fightAgo = Infinity
     for (const f of this.fighters) {
       this.returnCaptain(f)
@@ -3351,11 +3354,15 @@ export class Game {
         this.edge.dodge = false
         this.edge.dodgeSide = 0
         this.edge.dash = false
-        this.stepPlayerMove(f, dt)
-        const [sx, sz] = this.stepInVel(f, dt)
-        const slid = slideVelocity(f.x, f.z, f.mv.vx + f.kx + sx, f.mv.vz + f.kz + sz, f.radius, this.nearCircles(f.x, f.z))
-        f.x += slid.vx * dt
-        f.z += slid.vz * dt
+        // Step 42: running into a low wall vaults it (the vault carries you; nothing else moves you meanwhile)
+        if (!this.stepVault(f, dt)) {
+          this.stepPlayerMove(f, dt)
+          const [sx, sz] = this.stepInVel(f, dt)
+          const slid = slideVelocity(f.x, f.z, f.mv.vx + f.kx + sx, f.mv.vz + f.kz + sz, f.radius, this.nearCircles(f.x, f.z))
+          f.x += slid.vx * dt
+          f.z += slid.vz * dt
+          if (mag > 0.5 && !stunned && !comboActive(f.combo) && !f.strike.charging) this.tryVault(f)
+        }
         f.moving = mag
         f.lean = -strafe // lean into the sideways step (screen-right is the figure's -x)
         // Face where you are going, like a person running; face where the camera looks only while
@@ -5136,6 +5143,70 @@ export class Game {
   }
 
   /** Look plan Step 36: dust (or a splash) kicked up behind a sprinting foot, near the camera, not on Low. */
+  // ---------------- Step 42: vaulting low obstacles ----------------
+  private vault: { t: number; dur: number; fromX: number; fromZ: number; toX: number; toZ: number; top: number; lift: number } | null = null
+  private vaults = 0
+  private lowNear: LowObstacle[] = []
+
+  /** Start a vault if the player runs into a low obstacle (ruins' low walls and heaps). */
+  private tryVault(f: Fighter): void {
+    const mv = f.mv
+    if (!mv.grounded || isDodging(mv) || isDashing(mv) || mv.flying || this.vault || RUINS.length === 0) return
+    const speed = Math.hypot(mv.vx, mv.vz)
+    if (speed < VAULT.minSpeed) return
+    const near = this.lowNear
+    near.length = 0
+    for (const site of RUINS) {
+      if (Math.hypot(site.x - f.x, site.z - f.z) > site.r + 4) continue
+      for (const o of site.low) if (Math.abs(o.x - f.x) < 3 && Math.abs(o.z - f.z) < 3) near.push(o)
+    }
+    if (near.length === 0) return
+    const blocked = (x: number, z: number) => this.nearCircles(x, z).some((c) => Math.hypot(c.x - x, c.z - z) < c.r + f.radius)
+    const plan = findVault(f.x, f.z, mv.vx, mv.vz, speed, f.radius, near, blocked)
+    if (!plan) return
+    const air = f.bendEl === 'air'
+    const dur = Math.max(air ? VAULT.air.time : VAULT.time, plan.dist / Math.max(speed, 1) * 0.9)
+    this.vault = { t: 0, dur, fromX: f.x, fromZ: f.z, toX: plan.toX, toZ: plan.toZ, top: plan.top, lift: air ? VAULT.air.lift : VAULT.lift }
+    this.vaults++
+    cancelCharge(f.strike)
+    // element flavour: Earth kicks off the stone in a burst of dust, Air leaves a puff of wind
+    const surf = footSurface(f.x, f.z, (a, b) => this.world.wetAt(a, b))
+    this.sprintPuff(f, f.x + (plan.toX - f.x) * 0.3, f.z + (plan.toZ - f.z) * 0.3, f.bendEl === 'earth' ? 'dirt' : surf, f.bendEl === 'earth' ? SPRINT_FX.burst + 4 : air ? 3 : 2)
+    if (air) this.air.burst(f.x, f.z, 3, 4, 2, 0)
+    this.audio.jump()
+  }
+
+  /** One tick of a vault in progress; false when not vaulting. */
+  private stepVault(f: Fighter, dt: number): boolean {
+    const v = this.vault
+    if (!v) return false
+    if (!f.alive || f.stunT > 0) {
+      this.vault = null
+      return false
+    }
+    v.t += dt
+    const s = Math.min(1, v.t / v.dur)
+    const nx = v.fromX + (v.toX - v.fromX) * s
+    const nz = v.fromZ + (v.toZ - v.fromZ) * s
+    const mv = f.mv
+    mv.vx = (nx - f.x) / Math.max(dt, 1e-4)
+    mv.vz = (nz - f.z) / Math.max(dt, 1e-4)
+    f.x = nx
+    f.z = nz
+    f.kx = f.kz = 0
+    mv.y = vaultHeight(s, v.top, v.lift)
+    mv.vy = 0
+    mv.grounded = s >= 1
+    if (s >= 1) {
+      this.vault = null
+      mv.y = 0
+      mv.landed = true
+      this.footstep(f, 'land')
+      if (f.bendEl === 'earth') this.sprintPuff(f, f.x, f.z, 'dirt', 4)
+    }
+    return true
+  }
+
   private sprintPuff(f: Fighter, x: number, z: number, surface: Surface, n: number): void {
     if (this.perf.tier === 'low') return
     const cam = this.camera.position
@@ -10295,6 +10366,18 @@ export class Game {
           const t = self.lockTarget()
           const p = self.player()
           return { mode: self.stanceMode, stance: self.stance.on, held: self.lockHeld, target: self.lockId, x: t?.x ?? null, z: t?.z ?? null, dist: t && p ? Math.hypot(t.x - p.x, t.z - p.z) : null, hidden: self.lockHidden, stepIns: self.stepIns, mark: +self.lockMark.position.y.toFixed(2) }
+        },
+        /** Look plan Steps 42-43: vaults made, one in progress, low obstacles in the ruins. */
+        traverseInfo() {
+          let low = 0
+          for (const site of RUINS) low += site.low.length
+          return { vaults: self.vaults, vaulting: !!self.vault, low, y: +(self.player()?.mv.y ?? 0).toFixed(2) }
+        },
+        /** Step 42 pictures: the ruins' low obstacle nearest (x, z) as { x, z, r, h }. */
+        nearestLow(x: number, z: number) {
+          let best: LowObstacle | null = null
+          for (const site of RUINS) for (const o of site.low) if (!best || Math.hypot(o.x - x, o.z - z) < Math.hypot(best.x - x, best.z - z)) best = o
+          return best
         },
         /** Test hook: lock on (true: pick a target now; the manual stance holds it) or let go. */
         lockOn(on: boolean) {
