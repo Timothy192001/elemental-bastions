@@ -7,13 +7,14 @@
 // stepping stones over the shallow (wading) causeway. Static meshes merged by material; colliders for the hall,
 // torii posts and the bridge rails.
 import * as THREE from 'three'
-import { BASE_POS, ORDER, type ElementId } from './elements.ts'
-import { heightAt } from './terrain.ts'
+import { BASE_POS, FIELD_LIMIT, ORDER, ROAD_LIST, type ElementId } from './elements.ts'
+import { HAZARDS, heightAt } from './terrain.ts'
 import { Parts, box, place, roof, tint } from './city-geo.ts'
 import { roofLook, woodLook } from './city-look.ts'
 import { lanternMesh } from './road-props.ts'
 import { risers } from './bases.ts'
 import type { MapDef } from './map-defs.ts'
+import { smokeMesh } from './smoke-visuals.ts'
 
 type Lake = NonNullable<MapDef['lake']>
 
@@ -45,6 +46,18 @@ export const CALDERA_ART = {
     vents: 4,
     lanternEvery: 9,
     stoneEvery: 1.35,
+  },
+  /** Step 90: Ashmark's east side: basalt column clusters (sites tried, kept, columns each, cluster radius, tallest),
+   *  and the Ember Vent's plume on the rim behind the city (lit orange from below by its own embers) */
+  east: {
+    tries: 400,
+    sites: 11,
+    columns: [7, 15] as [number, number],
+    radius: 3.2,
+    tall: 5.5,
+    roadClear: 14,
+    vent: { x: -224, z: 36, h: 78, r: 5, alpha: 0.5 },
+    color: 0x26231f,
   },
 }
 
@@ -231,6 +244,9 @@ export function buildCaldera(scene: THREE.Scene, lake: Lake): CalderaLooks {
     }
   }
 
+  // ---- Step 90: the east side ----
+  buildEast(scene, colliders)
+
   const meshes: THREE.Mesh[] = []
   const add = (parts: Parts, mat: THREE.Material, shadow = true) => {
     const m = parts.mesh(mat, shadow)
@@ -254,6 +270,78 @@ export function buildCaldera(scene: THREE.Scene, lake: Lake): CalderaLooks {
     colliders,
     update(time: number) {
       wind.value = time
+      emberClock.wind.value = time
     },
   }
 }
+
+function segDist(x: number, z: number, ax: number, az: number, bx: number, bz: number): number {
+  const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2 || 1)))
+  return Math.hypot(x - (ax + (bx - ax) * t), z - (az + (bz - az) * t))
+}
+
+/** Step 90: basalt column clusters over Ashmark's slopes (and up the rim), and the Ember Vent. */
+function buildEast(scene: THREE.Scene, colliders: CalderaLooks['colliders']): void {
+  const E = CALDERA_ART.east
+  const r = rand(9090)
+  const fire = BASE_POS.fire
+  const sites: { x: number; z: number }[] = []
+  for (let i = 0; i < E.tries && sites.length < E.sites; i++) {
+    // on Ashmark's side: within 60 deg of the line out to the city, between the shore and the rim's lower slope
+    const a = Math.atan2(fire.x, fire.z) + (r() - 0.5) * 2.1
+    const d = 66 + r() * 160
+    const x = Math.sin(a) * d
+    const z = Math.cos(a) * d
+    if (Math.hypot(x - fire.x, z - fire.z) < 44 + 8) continue
+    if (ROAD_LIST.some((rd) => segDist(x, z, rd.x1, rd.z1, rd.x2, rd.z2) < E.roadClear)) continue
+    if (HAZARDS.some((h) => Math.hypot(x - h.x, z - h.z) < h.r + 7)) continue
+    if (sites.some((s) => Math.hypot(x - s.x, z - s.z) < 18)) continue
+    if (d > FIELD_LIMIT - 8 && d < FIELD_LIMIT + 10) continue
+    sites.push({ x, z })
+  }
+  const geo = new THREE.CylinderGeometry(0.55, 0.6, 1, 6)
+  geo.translate(0, 0.5, 0)
+  const mats: THREE.Matrix4[] = []
+  const cols: THREE.Color[] = []
+  const q = new THREE.Quaternion()
+  const up = new THREE.Vector3(0, 1, 0)
+  for (const s of sites) {
+    const n = E.columns[0] + Math.floor(r() * (E.columns[1] - E.columns[0]))
+    for (let k = 0; k < n; k++) {
+      const a = r() * Math.PI * 2
+      const rr = Math.sqrt(r()) * E.radius
+      const x = s.x + Math.sin(a) * rr
+      const z = s.z + Math.cos(a) * rr
+      // tallest in the middle, broken tops
+      const tall = E.tall * (0.35 + 0.65 * (1 - rr / E.radius)) * (0.6 + r() * 0.5)
+      q.setFromAxisAngle(up, r() * 1.05)
+      mats.push(new THREE.Matrix4().compose(v(x, heightAt(x, z) - 0.4, z), q, v(1 + r() * 0.3, tall + 0.4, 1 + r() * 0.3)))
+      cols.push(new THREE.Color(E.color).offsetHSL(0, 0, (r() - 0.5) * 0.06))
+    }
+    if (Math.hypot(s.x, s.z) < FIELD_LIMIT) colliders.push({ x: s.x, z: s.z, r: E.radius * 0.8 })
+  }
+  const mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ roughness: 0.7, metalness: 0.05, flatShading: true }), mats.length)
+  mats.forEach((m, i) => {
+    mesh.setMatrixAt(i, m)
+    mesh.setColorAt(i, cols[i])
+  })
+  mesh.castShadow = true
+  mesh.receiveShadow = true
+  mesh.userData.onTerrain = true
+  mesh.name = 'caldera-basalt'
+  scene.add(mesh)
+  // the Ember Vent: a tall pale steam plume on the rim, with orange embers lighting its foot
+  const V = E.vent
+  const vy = heightAt(V.x, V.z)
+  const plume = smokeMesh([{ x: V.x, y: vy, z: V.z, h: V.h, r: V.r, dark: 0.02, alpha: V.alpha }])
+  if (plume) {
+    plume.userData.onTerrain = true
+    plume.name = 'ember-vent'
+    scene.add(plume)
+  }
+  const foot = Array.from({ length: 10 }, (_, i) => v(V.x + Math.sin(i * 2.4) * V.r * 0.6, vy + 0.5, V.z + Math.cos(i * 2.4) * V.r * 0.6))
+  emberClock.mesh = risers('ember-vent-glow', foot, 140, 0xff6a24, { life: 3.2, rise: 9, spread: 2.4, size: 0.9, drift: 1.4 }, emberClock.wind)
+  scene.add(emberClock.mesh)
+}
+
+const emberClock: { wind: { value: number }; mesh: THREE.Mesh | null } = { wind: { value: 0 }, mesh: null }

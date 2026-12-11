@@ -57,5 +57,19 @@ const notchCut = (a: number, r: number) => notchAt(B, a, r)
   assert.ok(lakeMist(120) < 1 && lakeMist(120) > LAKE_MIST_TIME.floor)
   assert.ok(Math.abs(lakeMist(LAKE_MIST_TIME.time) - LAKE_MIST_TIME.floor) < 1e-9)
   assert.equal(lakeMist(9999), lakeMist(LAKE_MIST_TIME.time))
+  // Step 90: the hot pools stay off the roads (each city to the centre, and round the ring), out of the lake and the field edge
+  {
+    const segDist = (x: number, z: number, ax: number, az: number, bx: number, bz: number) => {
+      const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2)))
+      return Math.hypot(x - (ax + (bx - ax) * t), z - (az + (bz - az) * t))
+    }
+    const bs = Object.values(calderaBases())
+    const roads: [number, number, number, number][] = bs.map((b) => [b.x, b.z, 0, 0])
+    for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) roads.push([bs[i].x, bs[i].z, bs[j].x, bs[j].z])
+    for (const h of KAGAMI_CALDERA.hazards) {
+      for (const r of roads) assert.ok(segDist(h.x, h.z, ...r) > h.r + 6, `pool at ${h.x}, ${h.z} off the roads`)
+      assert.ok(Math.hypot(h.x, h.z) > CALDERA.shore.r + h.r + 4 && Math.hypot(h.x, h.z) < CALDERA.fieldLimit - h.r - 6)
+    }
+  }
   console.log('caldera tests passed')
 }

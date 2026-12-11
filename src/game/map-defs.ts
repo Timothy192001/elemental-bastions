@@ -403,7 +403,13 @@ export const KAGAMI_CALDERA: MapDef = {
     },
   },
   ridges: [],
-  hazards: [],
+  // Step 90: Ashmark's side still steams: small hot pools on the east slopes, off the paths
+  hazards: [
+    { x: -78, z: 30, r: 2.6, kind: 'lava' },
+    { x: -74, z: -30, r: 2.2, kind: 'lava' },
+    { x: -160, z: 62, r: 2.4, kind: 'lava' },
+    { x: -150, z: -70, r: 2.0, kind: 'lava' },
+  ],
   lagoon: null,
   lake: { r: 42, surface: -1.5, shallow: 0.6, island: 12, islandTop: 0.6, causeway: { half: 3.2, top: 0.5, wade: 'water', wadeTop: -0.3 } },
   centrePost: 'Mirror Shrine',
