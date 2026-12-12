@@ -1,0 +1,71 @@
+# Look and movement release (branch `look-and-move`)
+
+The 100-step look and movement plan (`ELEMENTAL_BASTIONS_MASTER_PLAN.md`, progress in `PROGRESS.md`). Pictures sit in
+`docs/look/`; every "before" is the baseline taken on main before the work started (`docs/look/baseline/`).
+
+## What changed
+
+### Light (Phase B, Steps 7-18)
+- Sharper sun shadows that no longer crawl while you run; soft blob shadows on Low, faint contact shadows on Medium / High.
+- Warmer bounce light off the ground, more fill at dawn and dusk so fighters in shade still read on a phone.
+- Each city tints the light round it; your eyes adjust going inside the walls.
+- A colour grade per time of day and weather; height fog that never hides anything within 40 m; sun shafts on Medium.
+- New weather: **Mist** (Clear / Rain / Mist / Random in the match setup).
+- Before / after: `docs/look/phaseB/` beside `docs/look/baseline/`.
+
+### Characters and the crowd (Phase C, Steps 19-31)
+- Skin, lacquer, cloth and leather each catch the light their own way; a rim light tinted by the time of day.
+- Fire scorches, water soaks, earth dusts the armour; they fade over time.
+- Faces react (effort, wince, shout); eyes and head turn to the nearest foe.
+- Captains fade into crowd soldiers instead of popping; the crowd varies in height and colour, runs at matched speed.
+- Officers and squad leaders carry tall banners in their side's colour.
+- Pictures: `docs/look/phaseC/captains.jpg`, `docs/look/phaseC/crowd-vs-baseline.jpg`.
+
+### Movement and fights (Steps 32-55)
+- Quicker starts and stops, a softer stick on phones, a sprint you can feel.
+- **Fight stance / lock-on** (Tab, middle click, R3; on a phone it locks by itself in a fight): circle the foe, backpedal,
+  switch targets with Z / X or a flick; the camera keeps you both in frame.
+- **Vault** over low walls at a run, **slide** from a sprint (dodge while sprinting), harder **wall impacts**, landings
+  that change with the fall, dodges that read in fight stance, flight that banks and tumbles when the meter runs out.
+- The phone camera follows gently (Settings > Controls > Camera follow).
+- Bots circle, strafe and (on Shogun) slide like you.
+- Strips: `docs/look/moves/`.
+
+### Effects (Phase D, Steps 56-64)
+- Particles fade softly into the ground; flipbook smoke and flame; water and ice in the new light; earth dust takes the
+  ground's colour; air you can see as ripples and grass waves; fire lights that never pop; ground marks that fit the slope.
+- Audit of all 40 moves: `docs/look/EFFECTS.md`.
+
+### Maps (Phases E-G, Steps 65-84)
+- The Four Bastions: new ground, grass fields, trees, bushes and rocks, roads with stone lanterns, weathered walls and
+  gates, roofs, yards, plaza lanterns, chimney smoke, hazed mountain ridges, birds. `docs/look/bastions-final/`.
+- The Ruined Plain and the Hollow Citadel share the new ground and plants.
+- The match setup's Map row shows a picture of each map; a loading card while a new map builds; `?map=<id>` links.
+
+### New map: Kagami Caldera (Phase H, Steps 85-96)
+- A crater lake with four causeways to the Mirror Shrine and its giant cedar; Ashmark's steaming basalt, Stoneward's
+  Thousand Steps, Galehorn's Sky Arch, Tidecrest and the Spillway Falls; a sea of clouds past the rim. Conquest.
+- Pictures: `docs/look/phaseH/`, `docs/look/lowpass/`, `docs/maps/caldera/`.
+
+### Under the hood
+- Switching maps no longer leaks GPU memory (Step 97).
+- Nothing compiles a shader in the middle of a match: every new look is built at load and every tier change is a value.
+
+## How to try each
+- Lock-on: start a match, walk up to a foe, press Tab (or just fight on a phone). Backpedal with the stick pulled back.
+- Slide: sprint (Shift or push the stick all the way), then dodge. Vault: run at a low ruin wall on the Ruined Plain.
+- Mist: match setup, Weather row. Kagami Caldera: match setup, Map row (or `?map=kagami-caldera`).
+
+## Known limits
+- Mantle up ledges (Step 43) is not in the game: there is no climbable ledge geometry yet.
+- No new strafe / shove / cheer clips for the crowd; the far trees are thinned cards, not baked impostors.
+- Numbers are measured with software WebGL in a cloud machine: they compare builds, not phones.
+
+## What to test on a real phone
+- One match on Medium: is it smooth, does the light look better? (Step 18)
+- 50-a-side Conquest: can you always find yourself and tell the teams apart? (Step 31)
+- Fight a captain up close: does the lock-on help? Try a vault and a slide. (Step 55)
+- Use each element's Art and signature move: do they look good and stay smooth? (Step 64)
+- One match on each map: do the trees, grass and cities look better? (Step 82)
+- Kagami Caldera: run to the Mirror Shrine across a causeway. (Step 96)
+- A 100-a-side match on Medium: is it smooth? (Step 98)
