@@ -18,6 +18,7 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-12 — Combat depth, Step 19: Reactions (branch `combat-depth`).** Element reactions (aura.ts, reaction-words.ts); lab: STEAM x1.5, FREEZE then SHATTER, MIRE. Fix: breaking a Freeze skips the reaction cooldown.
 - **2026-12-12 — Combat depth, Step 18: Auras (branch `combat-depth`).** Auras on hits (aura.ts, aura-visuals.ts); lab aura shows each element's aura and rain Soaking.
 - **2026-12-12 — Combat depth, Step 17: Bot captains use combos and heavies; Phase C check (branch `combat-depth`).** Bot captains use heavies and enders (bot-combat.ts BOT_HEAVY / botHeavy, game isBotCaptain / botStartHeavy / stepBotHeavies). Phase C check done (busy 15.1 ms, duel 5.15 ms, boot checks pass, c-juggle.jpg). This commit also holds Steps 18-21's code (aura.ts, aura-visuals.ts, reaction-words.ts, affinity.ts, peril.ts); see their entries.
 - **2026-12-12 — Combat depth, Step 16: Combo assist and hit-stop table (branch `combat-depth`).** Combat 16: Combo assist (assist.ts pickEnder, settings comboAssist, game.ts assistEnder) and the hit-stop table (HIT_STOP, feel.ts cap 0.15). Lab: combat-lab.cjs assist (hook labAssist).

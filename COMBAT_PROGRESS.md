@@ -21,7 +21,7 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 | 16 | Combo assist and hit-stop table | DONE | (this commit) | assist.ts (pure, tested): pickEnder (Breaker v blocking / shield, Rising v shinobi / airborne, Element ender v brute), assisted enders x0.9; setting Combo assist in the Controls tab (on for touch phones, off on desktop). HIT_STOP table in assist.ts (light 0.04, heavy 0.07, charged 0.1, drop 0.12, perfect parry 0.1, ending 0.15); feel.ts caps every hit-stop at 0.15 (was 0.12) and its light / heavy hit-stops use the table; game.ts heavy / drop / perfect parry read the table. The table lives in assist.ts (new file) and feel.ts imports it, to keep the shared feel.ts edit to three flagged lines. Lab assist (assist forced on): 3 taps blocked by a vanguard, the 4th became 'breaker Twin Boulder Fist (assist)', shield-broken, 44.7 damage (x0.9). |
 | 17 | Bot captains use combos and heavies; Phase C check | DONE (PARTIAL) | (this commit) | bot-combat.ts BOT_HEAVY / botHeavy (pure, tested): bot captains (captain / hero / warlord / rival) open with a charged heavy (samurai 10%, shogun 20%), end a swing chain with an ender (recruit 10%, samurai 25%, shogun 40%) and hold a charge 0.5-1.05 s; shogun picks the ender that answers the foe's class. Game side isBotCaptain, botStartHeavy, stepBotHeavies; enderStep uses the bot's target. PARTIAL: bot captains keep the bot swing chain (comboLength) instead of the player's ComboState, so their lights are the old bot swings and the heavy is added at the chain's end; no bot Element Drop. Phase C check: tsc / test / build 0, boot checks on 3 maps pass, busy 15.1 ms (baseline 18.0), duel 5.15 ms, no errors; picture docs/combat/c-juggle.jpg; Phase C summary above. NOTE: this commit also carries the code of Steps 18-21 (auras, reactions, counter triangle, Lightning redirect: they share hurtFighter in game.ts); their rows record the checks. |
 | 18 | Auras | DONE | (this commit) | aura.ts (pure, tested; code landed in commit 17): Scorched 4 s / Soaked 5 / Chilled 4 / Dusted 4 from every hit source (HIT_SOURCES), Air none; one aura per foe, each attacker re-applies at most every 0.5 s; world auras: rain and water Soak, lava Scorch, ice pools Chill, and a world aura never overwrites another element's. Rim in the aura's colour at the feet (aura-visuals.ts, 6 / 12 / 16 rims by tier). Lab aura: Water hit -> soaked 4.6 s, Earth -> dusted, Air -> none, Fire -> scorched 3.6 s (burn 2.8), rain keeps a Fire aura. |
-| 19 | Reactions | TODO |  |  |
+| 19 | Reactions | DONE (PARTIAL) | (this commit) | aura.ts REACTION / react (tested on every element-aura pair), reaction-words.ts (pooled words), sounds from element-sfx cues. Steam x1.5 and a cloud, Quench balance x2, Freeze 1.2 / 0.8 / 0.5 s then 4 s immune, Shatter +60% +40 balance, Melt x2, Magma pool, Mire, Swirl (spreads within 4 m, +25%), Firestorm (+1.5 m reach), Sandblast, Mudlock; 1 s cooldown per target (breaking a Freeze skips it: Freeze is shorter than the cooldown, found in the lab), +10 Surge banked for Step 23. Lab: Fire light 18.8 plain, 28.2 as STEAM; ice on soaked -> FREEZE, Earth heavy -> SHATTER 74.2 (46.4 plain); Earth on soaked -> MIRE. PARTIAL: the steam cloud does not break lock-on or bot aim yet (look-and-move's lock-on is not on this branch); Sandblast on the player is only a dust touch on the screen edge; Mudlock is a 0.6 s stun; Mire slows but does not stop rolls. |
 | 20 | Counter triangle | TODO |  |  |
 | 21 | Lightning redirect | TODO |  |  |
 | 22 | Phase D check | TODO |  |  |
@@ -44,7 +44,7 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 | 39 | Phone and performance pass | TODO |  |  |
 | 40 | Release candidate (READY FOR DEPLOY) | TODO |  |  |
 
-Done: 18/40
+Done: 19/40
 
 ## Phase C summary (Steps 11-17: attack) — for Tim
 What changed, in plain words:
@@ -104,6 +104,7 @@ guard.ts, combo.ts, bend.ts, hurt.ts, react.ts, sim.ts or signature.ts, which is
 - (Step 3, naming only) The combat runner is `this.fight` in the code because `this.combat` already meant the damage numbers. No effect on play.
 
 ## Phone tests for Tim
+- Step 19: NEEDS PHONE TEST: Step 19 Reactions: Fight next to an ally of another element: do you see reaction words pop up (STEAM, FREEZE...), and can you tell what they did?
 - Step 16: NEEDS PHONE TEST: Step 16 Combo assist: With Combo assist on, just tap Punch at a shield soldier: does it break his shield by itself?
 - Step 14: NEEDS PHONE TEST: Step 14 Element Drop: Swipe up on Punch after one punch, tap Jump, swipe up again: does the slam feel huge?
 - Step 11: NEEDS PHONE TEST: "Swipe up on Punch (Simple controls) or press the new Heavy button (full controls): does a heavy come out every time, never a bend by mistake? Hold it: does it glow and hit much harder?"
