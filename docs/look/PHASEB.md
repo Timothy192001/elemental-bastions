@@ -62,3 +62,13 @@ compare pictures and milliseconds between builds, never with a phone).
 - New **Mist** weather (setup row Clear / Rain / Mist / Random; Random gives mist 20% of the time): softer sun,
   more fill, paler sky, the distance closer in, and large soft cards drifting low round the camera (one draw,
   none within 9 m). Play is unchanged.
+
+## Step 18: light phase check (12 Dec)
+- `docs/look/phaseB/<map>-<tier>-<view>.jpg` against `docs/look/baseline/` for the Bastions, the Ruined Plain and the
+  Hollow Citadel on Low / Medium / High, desktop and phone (all taken on the current branch build; the Caldera was
+  born after the baseline, its sheets are in `docs/look/phaseH/`).
+- What changed, side by side: the same framing and time of day, a little softer mist round the captain; the big
+  white lens glare at the Water gate is gone; the crowd and the captain now sit on contact shadows on Medium / High;
+  the dusk-gold grade is kept warm without burning the white Water city. No spot got darker or lost detail; no page
+  errors on any sheet.
+- Busy fight per tier: see `BUSY.md` (Bastions at Step 64, the other maps at Step 98's run).
