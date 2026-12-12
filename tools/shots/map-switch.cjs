@@ -2,7 +2,7 @@
 // scene comes back to the same object count each time (World.dispose frees everything a map added), the heap does
 // not keep growing, and a match on the map already standing does not rebuild it.
 // Each round: end the match (forceEnd), Change setup, pick the next map on the Map row, Start, skip the intro, note
-// `mapInfo()` and the JS heap. env PORT (a built game), ROUNDS (default 3), MAPS (comma list; default the Map row's; e.g. bastions,mars-hill).
+// `mapInfo()`, the load time (start to play, s; software WebGL, so compare maps, not phones) and the JS heap. env PORT (a built game), ROUNDS (default 3), MAPS (comma list; default the Map row's; e.g. bastions,mars-hill).
 const { chromium } = require('playwright')
 // a mode played on each map that is not on Bastion Siege's Map row
 const MODE_FOR = { 'ruined-plain': 'stand', 'hollow-citadel': 'assault', 'mars-hill': 'chaos' }
@@ -26,7 +26,7 @@ const MODE_FOR = { 'ruined-plain': 'stand', 'hollow-citadel': 'assault', 'mars-h
   })
   await p.goto(`http://127.0.0.1:${process.env.PORT || 47321}/`, { timeout: 180000 })
   await p.waitForFunction(() => window.__bastions, null, { timeout: 300000 })
-  const maps = (process.env.MAPS || 'bastions,ruined-plain,bastions,hollow-citadel').split(',')
+  const maps = (process.env.MAPS || 'bastions,ruined-plain,bastions,hollow-citadel,kagami-caldera').split(',')
   const rounds = Number(process.env.ROUNDS || 3)
   const rows = []
   // the menu picks the mode first, then the bastion (Tim, 11 Dec)
@@ -50,8 +50,10 @@ const MODE_FOR = { 'ruined-plain': 'stand', 'hollow-citadel': 'assault', 'mars-h
         await p.evaluate(() => document.querySelector('#choices .choice[data-faction="earth"]').click())
       }
       await p.click(`.ebq-opt[data-key="map:${id}"]`, { timeout: 60000 })
+      const t0 = Date.now()
       await p.click('.ebq-start', { timeout: 60000 })
       await p.waitForFunction(() => window.__bastions.snapshot().state === 'play', null, { timeout: 900000, polling: 250 })
+      const loadS = Math.round((Date.now() - t0) / 100) / 10
       await p.evaluate(() => window.__bastions.skipIntro())
       await p.evaluate(() => window.__bastions.advanceSim(1))
       const info = await p.evaluate(() => {
@@ -59,7 +61,7 @@ const MODE_FOR = { 'ruined-plain': 'stand', 'hollow-citadel': 'assault', 'mars-h
         const m = window.__bastions.mapInfo()
         return { map: m.map, mode: window.__bastions.snapshot().mode, built: m.built, scene: m.scene, colliders: m.colliders }
       })
-      rows.push({ round: r, slot: maps.indexOf(id) + ':' + id, ...info, heapMB: await heapMB() })
+      rows.push({ round: r, slot: maps.indexOf(id) + ':' + id, ...info, loadS, heapMB: await heapMB() })
       console.log(JSON.stringify(rows[rows.length - 1]))
     }
   }

@@ -35,7 +35,7 @@ Add the new map to `MAP_DEFS`. The match setup's **Map** row lists every map in 
 
 The roads (each city to the centre, and round the ring of cities), the Conquest gate posts, the city layouts and gates, bot routes, footstep sounds, ambience, the ash near the Fire city, ground painting, trees, grass and props all follow from these numbers. You don't need to change any other file.
 
-Kagami Caldera (`KAGAMI_CALDERA`) is the worked example of `bowl`, `lake`, `steps` and its own `look`; its design is `docs/maps/kagami-caldera.md`, its scenery `caldera-visuals.ts`.
+Kagami Caldera (`KAGAMI_CALDERA`) is the worked example of `bowl`, `lake`, `steps` and its own `look`; its design is `docs/maps/kagami-caldera.md`, its scenery `caldera-visuals.ts`. It was kept `hidden` while it was being built and joined the Map row in look plan Step 96, once its preview (`public/maps/kagami-caldera.jpg`) was baked and its busy fight measured (`docs/look/BUSY.md`). Do the same for a new map: hide it, bake the preview, run `tools/shots/busy.cjs <quality> <id>` on each tier, then drop `hidden`.
 
 A link with `?map=<id>` opens the match setup on that map.
 

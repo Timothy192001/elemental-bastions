@@ -347,14 +347,13 @@ const KC = 132
 /**
  * Kagami Caldera (look plan Phase H): a crater lake high in the mountains at sunrise, the Mirror Shrine on its island,
  * the four cities on terraces cut into the inner slopes (east = -x, toward the dawn sun: Fire; north = +z: Air).
- * Siege and Conquest. Hidden from the Map row until Step 96.
+ * Siege and Conquest. On the Map row since Step 96.
  */
 export const KAGAMI_CALDERA: MapDef = {
   id: 'kagami-caldera',
   name: 'Kagami Caldera',
   blurb: 'A crater lake above the clouds at sunrise: four cities on terraces round the water, the Mirror Shrine on its island.',
   short: 'A crater lake · four terraces',
-  hidden: true,
   // Step 88 starts the caldera's own look (Step 94 finishes it): sunrise, the four sides' ground and colour fields,
   // the Mirror Shrine's giant cedar on the island
   look: {
