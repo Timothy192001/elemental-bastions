@@ -91,6 +91,7 @@ const STEP = +(process.env.STEP || DEF[1])
     // the low obstacle nearest the middle of the map, approached from the middle's side at a run
     const o = await B(() => window.__bastions.nearestLow(0, 0))
     if (!o) throw new Error('no low obstacles on ' + MAP)
+    log.push({ obstacle: o })
     const d = Math.hypot(o.x, o.z) || 1
     const sx = o.x - (o.x / d) * 6
     const sz = o.z - (o.z / d) * 6
@@ -145,11 +146,8 @@ const STEP = +(process.env.STEP || DEF[1])
     await shoot(async () => { await B(() => {
       const b = window.__bastions
       const pl = b.snapshot().player
-      const f = b.nearestFoe()
-      const mx = (pl.x + f.x) / 2
-      const mz = (pl.z + f.z) / 2
-      b.pinCamera([mx + 9, 4, mz], [mx, 0.9, mz])
-    }); await frames(1) })
+      b.pinCamera([pl.x + 6, 2.6, pl.z + 1.5], [pl.x, 1.0, pl.z + 1])
+    }); await frames(1); log.push({ lock: await B(() => window.__bastions.lockInfo()) }) })
   } else if (scene === 'dodge') {
     title = 'Step 49 · dodges round a locked foe: left, right, back, in'
     const P = [-60, -20]

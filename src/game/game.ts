@@ -10819,10 +10819,10 @@ export class Game {
           const p = self.player()
           return { vaults: self.vaults, vaulting: !!self.vault, low, y: +(p?.mv.y ?? 0).toFixed(2), slides: self.slides, wallHits: self.wallHits, landings: { ...self.landings }, sliding: !!p && isSliding(p.mv), slideV: +(p?.mv.slideV ?? 0).toFixed(2) }
         },
-        /** Step 42 pictures: the ruins' low obstacle nearest (x, z) as { x, z, r, h }. */
+        /** Step 42 pictures: the vaultable low obstacle (VAULT height and depth) nearest (x, z) as { x, z, r, h }. */
         nearestLow(x: number, z: number) {
           let best: LowObstacle | null = null
-          for (const site of RUINS) for (const o of site.low) if (!best || Math.hypot(o.x - x, o.z - z) < Math.hypot(best.x - x, best.z - z)) best = o
+          for (const site of RUINS) for (const o of site.low) if (o.h >= VAULT.minH && o.h <= VAULT.maxH && o.r * 2 <= VAULT.maxDepth) if (!best || Math.hypot(o.x - x, o.z - z) < Math.hypot(best.x - x, best.z - z)) best = o
           return best
         },
         /** Test hook: lock on (true: pick a target now; the manual stance holds it) or let go. */
