@@ -59,6 +59,9 @@ export function waterMaterial(look: WaterLook, foamV: boolean, vertAlpha: boolea
   if (look === 'ice') defines.ICE = ''
   if (foamV) defines.FOAM_V = ''
   if (vertAlpha) defines.VERT_ALPHA = ''
+  // Round water (the blast orb, the whip, the storm's orbs) uses its mesh's smooth normals: the screen-derivative
+  // normal is flat per triangle, so the sun glint lit single faces as pale squares on the orb.
+  if (look === 'water' && !vertAlpha) defines.SMOOTH_N = ''
   return new THREE.ShaderMaterial({
     defines,
     uniforms: {
@@ -76,9 +79,19 @@ export function waterMaterial(look: WaterLook, foamV: boolean, vertAlpha: boolea
       varying vec3 vWorld;
       varying vec2 vUv;
       varying float vA;
+      #ifdef SMOOTH_N
+      varying vec3 vNrm;
+      #endif
       void main() {
         vUv = uv;
         vec4 p = vec4(position, 1.0);
+        #ifdef SMOOTH_N
+        vec3 nn = normal;
+        #ifdef USE_INSTANCING
+        nn = mat3(instanceMatrix) * nn;
+        #endif
+        vNrm = mat3(modelMatrix) * nn;
+        #endif
         #ifdef USE_INSTANCING
         p = instanceMatrix * p;
         #endif
@@ -103,6 +116,9 @@ export function waterMaterial(look: WaterLook, foamV: boolean, vertAlpha: boolea
       varying vec3 vWorld;
       varying vec2 vUv;
       varying float vA;
+      #ifdef SMOOTH_N
+      varying vec3 vNrm;
+      #endif
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float noise(vec2 p) {
         vec2 i = floor(p);
@@ -112,6 +128,9 @@ export function waterMaterial(look: WaterLook, foamV: boolean, vertAlpha: boolea
       }
       void main() {
         vec3 n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
+        #ifdef SMOOTH_N
+        if (dot(vNrm, vNrm) > 1e-6) n = normalize(vNrm);
+        #endif
         vec3 v = normalize(cameraPosition - vWorld);
         if (dot(n, v) < 0.0) n = -n;
         float fres = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
