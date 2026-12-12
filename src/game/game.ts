@@ -628,6 +628,7 @@ function el<T extends HTMLElement>(id: string): T {
 
 /** Step 97 hook `leakInfo`: tagged GPU resources and their labels, dropped on dispose. */
 const leakTags = new Map<object, string>()
+const texWatch = { on: false, live: new Set<THREE.Texture>() }
 
 export class Game {
   private renderer: THREE.WebGLRenderer
@@ -1009,6 +1010,8 @@ export class Game {
   // Armies (MASTER_PLAN 8.3): far soldiers are drawn by the crowd; the nearest get a pooled full captain
   private crowd = new Crowd(this.scene)
   private capFree = new Map<ElementId, Captain[]>()
+  /** the sky-made light map's render target (buildSkyEnvironment), freed when it is rebuilt */
+  private envTarget: THREE.WebGLRenderTarget | null = null
   private capMaking = new Map<ElementId, number>()
   private capFresh = new WeakSet<Fighter>()
   private crowdList: Fighter[] = []
@@ -1655,14 +1658,18 @@ export class Game {
     envMat.defines = { ...envMat.defines, ENV: 1 }
     envMat.toneMapped = false
     const envScene = new THREE.Scene()
-    envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 24, 16), envMat))
+    const ball = new THREE.SphereGeometry(50, 24, 16)
+    envScene.add(new THREE.Mesh(ball, envMat))
     const pmrem = new THREE.PMREMGenerator(this.renderer)
     const env = pmrem.fromScene(envScene, 0.02, 0.1, 200)
     pmrem.dispose()
     envMat.dispose()
-    const old = this.scene.environment
+    ball.dispose()
+    const old = this.envTarget
     this.scene.environment = env.texture
-    if (old) old.dispose()
+    this.envTarget = env
+    // the whole old target, not only its texture (Step 97)
+    old?.dispose()
     this.scene.environmentIntensity = intensity
   }
 
@@ -10399,10 +10406,31 @@ export class Game {
               if (u) for (const x of Object.values(u)) if (x && x.value && (x.value as THREE.Texture).isTexture) track(x.value as THREE.Texture, 'tex', l)
             }
           })
+          // every texture three.js uploads from the first call on (it listens for 'dispose' when it uploads one),
+          // grouped by kind and size, so textures that are never in the scene show up too
+          if (!texWatch.on) {
+            texWatch.on = true
+            const add = THREE.Texture.prototype.addEventListener
+            THREE.Texture.prototype.addEventListener = function (this: THREE.Texture, type: string, f: never) {
+              if (type === 'dispose' && !texWatch.live.has(this)) {
+                texWatch.live.add(this)
+                add.call(this, 'dispose' as never, (() => texWatch.live.delete(this)) as never)
+              }
+              return add.call(this, type as never, f)
+            } as typeof add
+          }
+          const kinds: Record<string, number> = {}
+          for (const t of texWatch.live) {
+            const x = t as THREE.Texture & { isCanvasTexture?: boolean; isDataTexture?: boolean; isData3DTexture?: boolean; isDepthTexture?: boolean; isRenderTargetTexture?: boolean }
+            const img = t.image as { width?: number; height?: number } | undefined
+            const kind = x.isRenderTargetTexture ? 'target' : x.isDepthTexture ? 'depth' : x.isCanvasTexture ? 'canvas' : x.isData3DTexture ? 'data3d' : x.isDataTexture ? 'data' : 'image'
+            const k = `${kind} ${img?.width ?? '?'}x${img?.height ?? '?'}${t.name ? ' ' + t.name : ''}`
+            kinds[k] = (kinds[k] || 0) + 1
+          }
           const groups: Record<string, number> = {}
           for (const [r, l] of leakTags) if (!seen.has(r)) groups[l] = (groups[l] || 0) + 1
           const top = Object.entries(groups).sort((a, b) => b[1] - a[1]).slice(0, 40)
-          return { tagged: leakTags.size, gone: Object.values(groups).reduce((a, b) => a + b, 0), top, memory: { ...self.renderer.info.memory } }
+          return { tagged: leakTags.size, gone: Object.values(groups).reduce((a, b) => a + b, 0), top, uploaded: texWatch.live.size, kinds, memory: { ...self.renderer.info.memory } }
         },
         /** Add (or replace) a map from plain data, for trying a new map before it is in map-defs.ts. */
         addMap(def: MapDef) {
