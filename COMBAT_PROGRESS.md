@@ -4,7 +4,7 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 | Step | Title | Status | Commit | Note |
 |---|---|---|---|---|
 | 1 | Branch, prompt file and progress | DONE | (this commit) | Prompt saved, this file, docs/combat/COMBAT.md; overlap table filled |
-| 2 | Combat lab and duel script | TODO |  |  |
+| 2 | Combat lab and duel script | DONE | (this commit) | Hooks combatInfo / combatLog / labQuiet / spawnDummy / press (`combat-lab.ts`, tested); combat-lab.cjs and duel.cjs green; baseline below. No game behaviour changed (the lab only runs when a hook turns it on) |
 | 3 | Combat target adapter and CombatRunner shell | TODO |  |  |
 | 4 | Balance rules | TODO |  |  |
 | 5 | Balance in the fight | TODO |  |  |
@@ -44,7 +44,12 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 | 39 | Phone and performance pass | TODO |  |  |
 | 40 | Release candidate (READY FOR DEPLOY) | TODO |  |  |
 
-Done: 1/40
+Done: 2/40
+
+## Baseline numbers (Step 2, 12 Dec, cloud container with software graphics: compare runs on the same machine only)
+- busy.cjs medium bastions (desktop 1280x720, seed 7): frame 18.03 ms (sim 2.79, visuals 2.42, render 12.82), 578 draw calls, 2.40 M triangles, 263 particles, 185 alive, 12 full captains. The scene matches docs/look/BUSY.md (579 calls, 2.39 M triangles); the ms are higher because this machine is slower.
+- duel.cjs (FRAMES=3, samurai bot, Earth player v Fire captain, 60 s, desktop): frame median 6.65 ms, worst 14.63 (sim 0.35, visuals 0.87, render 5.35), 226 calls; events hit 20, blocked 3, parried 2; the scripted player (punch 3 s, block 1 s) lost (hp 0), the bot kept 29.6 / 56. No console errors.
+- combat-lab.cjs: lights-on-block 8 blocked / 0 hits; parry-timing: press 0.033 s before = parried, 0.1 s before = parried, no press = hit 11.0, 0.267 s early and held = blocked 2.2; dodge 0.08 s before the blow = not hit.
 
 ## Overlap table
 look-and-move (branch, not yet on main past its Step 6) changes 119 files under src/game, including game.ts, input.ts,

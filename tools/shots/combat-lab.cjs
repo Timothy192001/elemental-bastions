@@ -1,0 +1,95 @@
+// Combat depth Step 2: the combat lab. Starts a Siege match on the Bastions map (built game in dist/, run
+// `npm run build` first), clears the field (`labQuiet`), stands a practice dummy in front of the player and plays
+// scripted sequences, printing `combatInfo()` after each. Later steps add their own sequences here.
+// usage: node tools/shots/combat-lab.cjs [sequence ...]   (default: all)
+// env: PORT (default 47430), PHONE=1 (844x390 touch phone), ELEMENT (player, default earth), FOE (dummy, default fire)
+const { startMatch } = require('./combat-common.cjs')
+
+const ELEMENT = process.env.ELEMENT || 'earth'
+const FOE = process.env.FOE || 'fire'
+const want = process.argv.slice(2)
+
+const brief = (i) => ({
+  t: i.t,
+  player: i.player && { hp: i.player.hp, balance: i.player.balance, surge: i.player.surge, stunT: i.player.stunT, airborne: i.player.airborne, blocking: i.player.blocking },
+  target: i.target && { id: i.target.id, hp: i.target.hp, balance: i.target.balance, aura: i.target.aura, stunT: i.target.stunT, blocking: i.target.blocking, airborne: i.target.airborne },
+  lastParry: i.lastParry,
+  comboHits: i.comboHits,
+})
+
+// each sequence: a name and a function (h = window.__bastions inside the page) returning what to print
+const SEQUENCES = {
+  // lights into a dummy that holds block the whole time
+  'lights-on-block': async (B) => {
+    await B((foe) => window.__bastions.spawnDummy(foe, 'block'), FOE)
+    await B(() => { for (let i = 0; i < 9; i++) window.__bastions.press('light', 0.1 + i * 0.7) })
+    await B(() => window.__bastions.advanceSim(7))
+    return B(() => {
+      const h = window.__bastions
+      const info = h.combatInfo()
+      const log = h.combatLog(true)
+      return { info, blocked: log.filter((e) => e.kind === 'blocked').length, hits: log.filter((e) => e.kind === 'hit').length }
+    })
+  },
+  // a dummy that swings every 2 s (first at 1 s; the blow lands 0.18 s into the swing): block pressed 0.05 s and
+  // 0.12 s before the blow (parries), not at all (a hit), and 0.3 s early and held (a block)
+  'parry-timing': async (B) => {
+    await B((foe) => { window.__bastions.combatLog(true); return window.__bastions.spawnDummy(foe, 'attack2s', 2.2) }, FOE)
+    await B(() => {
+      const h = window.__bastions
+      const land = (n) => 1 + n * 2 + 0.18
+      h.press('block', land(0) - 0.05, 0.3)
+      h.press('block', land(1) - 0.12, 0.3)
+      h.press('block', land(3) - 0.3, 0.6)
+    })
+    await B(() => window.__bastions.advanceSim(8))
+    return B(() => {
+      const h = window.__bastions
+      const info = h.combatInfo()
+      const log = h.combatLog(true).filter((e) => e.kind !== 'swing')
+      return { info, events: log.map((e) => `${e.t}s ${e.kind}${e.pressAgo !== undefined ? ' press ' + e.pressAgo + 's before' : ''}${e.dmg !== undefined ? ' dmg ' + e.dmg : ''}`) }
+    })
+  },
+  // a dodge just before the dummy's blow
+  'dodge': async (B) => {
+    await B((foe) => { window.__bastions.combatLog(true); return window.__bastions.spawnDummy(foe, 'attack2s', 2.2) }, FOE)
+    await B(() => window.__bastions.press('dodge', 1.18 - 0.08))
+    await B(() => window.__bastions.advanceSim(2))
+    return B(() => {
+      const h = window.__bastions
+      const info = h.combatInfo()
+      const log = h.combatLog(true).filter((e) => e.kind !== 'swing')
+      return { info, events: log.map((e) => `${e.t}s ${e.kind}`) }
+    })
+  },
+}
+
+;(async () => {
+  const run = await startMatch({ element: ELEMENT })
+  const { B } = run
+  const setup = await B(() => {
+    const h = window.__bastions
+    const left = h.labQuiet()
+    h.warp(0, -34)
+    h.hold({ yaw: 0 })
+    h.advanceSim(0.5)
+    return { left }
+  })
+  console.log('setup', JSON.stringify(setup))
+  let ok = true
+  for (const [name, seq] of Object.entries(SEQUENCES)) {
+    if (want.length && !want.includes(name)) continue
+    await B(() => { window.__bastions.setHealth(1); window.__bastions.warp(0, -34); window.__bastions.hold({ yaw: 0 }); window.__bastions.advanceSim(0.5) })
+    try {
+      const r = await seq(B)
+      const out = { ...r, info: brief(r.info) }
+      console.log(name, JSON.stringify(out))
+    } catch (e) {
+      ok = false
+      console.log(name, 'FAILED', e.message)
+    }
+  }
+  console.log('errors', JSON.stringify(run.errors))
+  await run.close()
+  process.exit(ok && run.errors.length === 0 ? 0 : 1)
+})()

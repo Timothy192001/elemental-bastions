@@ -204,6 +204,8 @@ import { STAND, aliveCap, bledOut, endlessSize, newStand, revived, reviveStep, s
 import { CALLS, gateName, heartCall, newCalls, overrunCall, overrunText, standMood, waveCall, type CallState } from './stand-calls.ts'
 import { SetupPanel } from './setup-panel.ts'
 import { GUARD, dropGuard, makeGuard, resetGuard, resolveGuard, stepGuard, type GuardState } from './guard.ts'
+// combat-depth 2: the combat lab (test hook only: dummy, scripted presses, event log)
+import { LAB, PRESS_ACTIONS, dummyPlan, makePress, normalizeBehaviour, pressesAt, prunePresses, type DummyBehaviour, type Press, type PressAction } from './combat-lab.ts'
 import {
   cameraPull,
   clamp,
@@ -794,6 +796,12 @@ export class Game {
   private regenWait = 0
   // getting hit (MASTER_PLAN 8.4): the hit being dealt is a combo finisher; the player's damage graphics
   private blowFinisher = false
+  // combat-depth 2: the combat lab. Off (and free) until a test hook turns it on.
+  private labOn = false
+  private labQuiet = false
+  private labDummy: { id: number; behaviour: DummyBehaviour; t: number; swings: number; perils: number; homeX: number; homeZ: number } | null = null
+  private labPresses: Press[] = []
+  private combatLog: { t: number; kind: string; by: number; on: number; dmg?: number; pressAgo?: number; note?: string }[] = []
   // army size per team (MASTER_PLAN 8.3; null = the mode's cap)
   private lastDamage = 0
   private hitLog: { w: number; dmg: number; maxHp: number; knock: number; fin: boolean; player: boolean; by: boolean }[] = []
@@ -1676,6 +1684,11 @@ export class Game {
     this.hitCounts = { enemy: 0, allied: 0 }
     this.matchTime = 0
     this.minds = new WeakMap()
+    // combat-depth 2: no lab dummy or scripted presses carry into a new match
+    this.labDummy = null
+    this.labQuiet = false
+    this.labPresses = []
+    this.combatLog.length = 0
     this.squads.clear()
     this.squadBy.clear()
     this.squadLag.clear()
@@ -2301,6 +2314,7 @@ export class Game {
   }
 
   private tickSpawns(dt: number): void {
+    if (this.labQuiet) return // combat-depth 2: a lab fight has no reinforcements
     if (this.stand) {
       this.standSpawn(dt)
       return
@@ -3140,6 +3154,11 @@ export class Game {
       const stunned = f.stunT > 0
       if (stunned) speed = 0
 
+      // combat-depth 2: a lab dummy (test hook / Dojo) runs its scripted behaviour instead of the bot brain
+      if (this.labDummy && f.id === this.labDummy.id && this.labDummy.behaviour !== 'bot') {
+        this.stepLabDummy(f, dt, stunned)
+        continue
+      }
       if (this.storm.active && f === this.stormOwner) {
         // Harmony Storm (9.6): he floats and flies; nothing stuns or floors him (the player, or Kanade 9.7)
         this.stormMove(f, dt)
@@ -6360,6 +6379,7 @@ export class Game {
       : 'hit'
     if (victim.role !== 'player' && guard !== 'hit') this.botStats[guard === 'parried' ? 'parries' : 'blocks']++
     if (guard === 'parried') {
+      if (this.labOn) this.labLog('parried', attacker, victim, { pressAgo: victim.grd.sincePress }) // combat-depth 2
       this.onParry(victim, attacker, from === null)
       return
     }
@@ -6381,6 +6401,7 @@ export class Game {
     const damage = (blocked ? strike.damage * GUARD.blockDamage : strike.damage) * classDmg * this.kit.takenK(victim.id)
     const knock = (blocked ? strike.knock * GUARD.blockKnock : strike.knock) * classKnock
     victim.hp -= damage
+    if (this.labOn) this.labLog(blocked ? 'blocked' : 'hit', attacker, victim, { dmg: damage, pressAgo: blocked ? victim.grd.sincePress : undefined }) // combat-depth 2
     this.lastDamage = damage
     // the Harmonist's hits (9.7): marked for assists; three or more in one move fill the Storm meter a little
     if (attacker && damage > 0 && this.isHarmonist(attacker) && this.foe(victim.faction, attacker.faction)) {
@@ -6530,6 +6551,96 @@ export class Game {
   }
 
   // A hit landed inside the defender's parry window: no damage; a melee attacker is staggered.
+  // combat-depth 2: the combat lab --------------------------------------------------------------------------------
+  private labLog(kind: string, by: Fighter | null, on: Fighter | null, extra: { dmg?: number; pressAgo?: number; note?: string } = {}): void {
+    if (this.combatLog.length >= 300) this.combatLog.shift()
+    const e: { t: number; kind: string; by: number; on: number; dmg?: number; pressAgo?: number; note?: string } = { t: +this.matchTime.toFixed(3), kind, by: by?.id ?? -1, on: on?.id ?? -1 }
+    if (extra.dmg !== undefined) e.dmg = +extra.dmg.toFixed(2)
+    if (extra.pressAgo !== undefined) e.pressAgo = +extra.pressAgo.toFixed(3)
+    if (extra.note) e.note = extra.note
+    this.combatLog.push(e)
+  }
+
+  /** A lab dummy's tick: face the player, block / swing by its behaviour, get pushed by hits; never walks. */
+  private stepLabDummy(f: Fighter, dt: number, stunned: boolean): void {
+    const d = this.labDummy!
+    const prev = d.t
+    d.t += dt
+    const plan = dummyPlan(d.behaviour, prev, d.t)
+    const p = this.player()
+    if (p && !stunned) f.yaw = Math.atan2(p.x - f.x, p.z - f.z)
+    stepGuard(f.grd, plan.block && !stunned && f.swing < 0, dt)
+    if (plan.attack && !stunned && !f.grd.holding) {
+      f.cooldown = 0
+      this.trySwing(f, true)
+      if (f.swing === 0) {
+        d.swings++
+        if (plan.peril) d.perils++
+        this.labLog(plan.peril ? 'peril-swing' : 'swing', f, p ?? null)
+      }
+    }
+    // walks back to its spot once a knock has died down, so a test can keep hitting it where it was put
+    let wx = 0
+    let wz = 0
+    const hx = d.homeX - f.x
+    const hz = d.homeZ - f.z
+    const away = Math.hypot(hx, hz)
+    if (!stunned && away > 0.15 && Math.hypot(f.kx, f.kz) < 1) {
+      const sp = Math.min(LAB.walkBack, away / dt)
+      wx = (hx / away) * sp
+      wz = (hz / away) * sp
+    }
+    const slid = slideVelocity(f.x, f.z, f.kx + wx, f.kz + wz, f.radius, this.nearCircles(f.x, f.z))
+    f.x += slid.vx * dt
+    f.z += slid.vz * dt
+    f.mv.vx = f.mv.vz = 0
+    f.moving = 0
+    f.kx *= Math.exp(-3.2 * dt)
+    f.kz *= Math.exp(-3.2 * dt)
+    if (f.swing >= 0) {
+      const was = f.swing
+      f.swing += dt
+      if (was < 0.18 && f.swing >= 0.18) this.connectSwing(f)
+      if (f.swing >= SWING) f.swing = -1
+    }
+  }
+
+  /** Scripted presses (`__bastions.press`) into the input script, once per sim tick. */
+  private applyLabPresses(): void {
+    if (!this.labPresses.length) return
+    const { held, edges } = pressesAt(this.labPresses, this.matchTime)
+    const base = this.input.script ?? { forward: 0, strafe: 0, attack: false, block: false, jump: false, dodge: false, ability: false, skill: false }
+    this.input.script = { ...base, attack: held.has('light'), block: held.has('block') }
+    for (const a of held) if (a === 'heavy') this.labLog('unsupported', this.player() ?? null, null, { note: 'heavy (Step 11)' })
+    for (const e of edges) {
+      if (e === 'jump') this.input.jumpEdge = true
+      else if (e === 'dodge') this.input.dodgeEdge = true
+      else this.labLog('unsupported', this.player() ?? null, null, { note: e + ' (later step)' })
+    }
+    this.labPresses = prunePresses(this.labPresses, this.matchTime)
+  }
+
+  private labFighterInfo(f: Fighter | undefined | null) {
+    if (!f) return null
+    return {
+      id: f.id,
+      element: f.faction,
+      hp: +f.hp.toFixed(1),
+      maxHp: f.maxHp,
+      balance: null as number | null, // Step 4
+      surge: null as number | null, // Step 23
+      shedPips: null as number | null, // Step 8
+      aura: { burn: +f.burnT.toFixed(2), soak: +f.soakT.toFixed(2), frost: +f.frostT.toFixed(2), gust: +f.gustT.toFixed(2) },
+      comboStep: f.combo.step,
+      blocking: f.grd.holding,
+      stunT: +f.stunT.toFixed(2),
+      airborne: f.mv.y > 0.25,
+      y: +f.mv.y.toFixed(2),
+      x: +f.x.toFixed(2),
+      z: +f.z.toFixed(2),
+    }
+  }
+
   private onParry(victim: Fighter, attacker: Fighter | null, melee: boolean): void {
     const mine = victim.role === 'player' || attacker?.role === 'player'
     this.audio.impact('parried', true, false, mine ? undefined : this.soundAt(victim))
@@ -9325,6 +9436,7 @@ export class Game {
         advanceSim(seconds: number, step = 1 / 30) {
           let t = 0
           while (t < seconds && self.phase === 'play') {
+            self.applyLabPresses() // combat-depth 2
             // scripted input (hold / act) reaches the sim as in a real frame; one-shot presses once
             self.input.sample()
             self.takeEdges()
@@ -9614,6 +9726,74 @@ export class Game {
         /** Test hook: read the controller once without drawing a frame (menus act at once; in a match use advanceSim). */
         padSample() {
           self.input.sample()
+        },
+        /** combat-depth 2: player and target (lab dummy, else nearest foe) combat state, plus the event log's tail. */
+        combatInfo() {
+          self.labOn = true
+          const p = self.player()
+          const dummy = self.labDummy ? self.fighters.find((o) => o.id === self.labDummy!.id && o.alive) : undefined
+          const target = dummy ?? (p ? self.nearestFighterNear(p.faction, p.x, p.z, 60) : null)
+          const log = self.combatLog
+          const lastParry = [...log].reverse().find((e) => e.kind === 'parried' && e.on === p?.id)
+          // hits in a row by the player on the target, none more than 1.2 s apart
+          let combo = 0
+          let lastT = Infinity
+          for (let i = log.length - 1; i >= 0; i--) {
+            const e = log[i]
+            if (e.kind !== 'hit' || e.by !== p?.id || e.on !== target?.id) continue
+            if (lastT - e.t > 1.2 && combo > 0) break
+            combo++
+            lastT = e.t
+          }
+          return {
+            t: +self.matchTime.toFixed(3),
+            player: self.labFighterInfo(p),
+            target: self.labFighterInfo(target),
+            lastParry: lastParry ? { t: lastParry.t, pressAgo: lastParry.pressAgo } : null,
+            comboHits: combo,
+            dummy: self.labDummy ? { ...self.labDummy, t: +self.labDummy.t.toFixed(2) } : null,
+            log: log.slice(-12),
+          }
+        },
+        /** combat-depth 2: the whole combat event log since the lab was turned on (and clear it with `clear`). */
+        combatLog(clear = false) {
+          self.labOn = true
+          const out = self.combatLog.slice()
+          if (clear) self.combatLog.length = 0
+          return out
+        },
+        /** combat-depth 2: an empty field for a lab fight: every other fighter and the horde gone, no reinforcements. */
+        labQuiet() {
+          self.labOn = true
+          self.labQuiet = true
+          const p = self.player()
+          for (const f of self.fighters) if (f.alive && f !== p) self.fell(f, null)
+          const h = self.horde
+          if (h) for (let i = 0; i < h.n; i++) if (h.state[i] < H_DEAD) hurtHorde(h, i, 9999, h.x[i], h.z[i], 0)
+          return self.fighters.filter((f) => f.alive).length
+        },
+        /** combat-depth 2: a practice dummy of `element`, `ahead` m (default `LAB.spawnAhead`) in front of the player. */
+        spawnDummy(element: ElementId, behaviour: DummyBehaviour = 'stand', ahead = LAB.spawnAhead) {
+          self.labOn = true
+          const p = self.player()
+          if (!p || !ORDER.includes(element) || !self.foe(p.faction, element)) return null
+          // one dummy at a time: the last one leaves
+          const old = self.labDummy ? self.fighters.find((o) => o.id === self.labDummy!.id && o.alive) : undefined
+          if (old) self.fell(old, null)
+          const yaw = self.camYaw
+          const x = p.x + Math.sin(yaw) * ahead
+          const z = p.z + Math.cos(yaw) * ahead
+          const f = self.spawnFighter(element, 'skirmish', x, z, yaw + Math.PI)
+          f.yaw = Math.atan2(p.x - x, p.z - z)
+          self.labDummy = { id: f.id, behaviour: normalizeBehaviour(behaviour), t: 0, swings: 0, perils: 0, homeX: x, homeZ: z }
+          return { id: f.id, x: +x.toFixed(2), z: +z.toFixed(2), behaviour: self.labDummy.behaviour }
+        },
+        /** combat-depth 2: a scripted press at match time now + `atSeconds` (held `hold` s); played by advanceSim. */
+        press(action: PressAction, atSeconds = 0, hold?: number) {
+          self.labOn = true
+          if (!PRESS_ACTIONS.includes(action)) return false
+          self.labPresses.push(makePress(action, self.matchTime + atSeconds, hold))
+          return true
         },
         nearestFoe() {
           const p = self.player()

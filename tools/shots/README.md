@@ -70,3 +70,5 @@ Tips:
 - For a before picture, `git stash -u`, run the script, then `git stash pop`.
 - A run that takes longer than about 9 minutes can be cut off by the tool's time limit; use fewer
   spots.
+- `combat-lab.cjs [sequence ...]` (combat depth Step 2): the built game (`npm run build` first; serves `dist/` itself on `PORT`, default 47430), a Siege match with the field cleared (`labQuiet`), a practice dummy in front of the player (`spawnDummy(element, behaviour, ahead)`: stand / block / attack2s / peril5s / bot) and scripted presses (`press(action, atSeconds, hold)`), printing `combatInfo()` after each sequence (`lights-on-block`, `parry-timing`, `dodge`; later steps add more). `ELEMENT`, `FOE`, `PHONE=1`. Shared start-up in `combat-common.cjs`.
+- `duel.cjs` (combat depth Step 2): a 60 s scripted fight against one bot captain ('bot' dummy) at `SKILL` (default samurai), each second stepped as 30 frames through `frameCost`; prints every combat event (`combatLog`; `EVENTS=0` counts only), frame-time median and worst (sim / visuals / render), draw calls, health left and errors. `PHONE=1` 844x390 touch phone, `SECONDS`, `QUALITY`, `PORT` (47431).
