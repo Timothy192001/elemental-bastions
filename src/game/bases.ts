@@ -114,7 +114,11 @@ function weatherStone(mat: THREE.MeshStandardMaterial, id: ElementId): THREE.Mes
   return mat
 }
 
+/** One soft glow for every city part that uses it (Step 97: a fresh one per call sat in shader uniforms and was
+ *  never freed, five a world build). */
+let glowTex: THREE.CanvasTexture | null = null
 function glowTexture(): THREE.CanvasTexture {
+  if (glowTex) return glowTex
   const c = document.createElement('canvas')
   c.width = c.height = 64
   const g = c.getContext('2d') as CanvasRenderingContext2D
@@ -126,6 +130,7 @@ function glowTexture(): THREE.CanvasTexture {
   g.fillRect(0, 0, 64, 64)
   const t = new THREE.CanvasTexture(c)
   t.colorSpace = THREE.SRGBColorSpace
+  glowTex = t
   return t
 }
 
