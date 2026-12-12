@@ -9,16 +9,20 @@ const label = process.argv[2] || 'x'
 const want = (process.argv[3] || 'combo,blast,blade,gust,slam,hit,impact').split(',')
 ;(async () => {
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
-  const p = await b.newPage({ viewport: { width: 960, height: 600 } })
+  // env PHONE=1: a touch phone's 844x390 view (phone tiers and levels)
+  const p = await b.newPage(process.env.PHONE ? { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true } : { viewport: { width: 960, height: 600 } })
   const errors = []
   p.on('pageerror', (e) => errors.push('pageerror ' + e.message))
   p.on('console', (m) => { if (m.type() === 'error') errors.push('console ' + m.text()) })
-  await p.addInitScript(() => { try { localStorage.setItem('eb_tutorial_seen', '1'); localStorage.setItem('eb_settings', JSON.stringify({ quality: 'medium', damageNumbers: false })) } catch {} })
+  p.setDefaultTimeout(600000)
+  // env QUALITY (default medium), TOD (a time of day id, e.g. dusk; default the setting's)
+  await p.addInitScript((q) => { try { localStorage.setItem('eb_tutorial_seen', '1'); localStorage.setItem('eb_settings', JSON.stringify({ quality: q, damageNumbers: false })) } catch {} }, process.env.QUALITY || 'medium')
   await p.goto(`http://127.0.0.1:${process.env.PORT || 47321}/`)
   await p.waitForFunction(() => window.__bastions)
   await p.click('#choices .choice[data-faction="air"]')
   await p.click('.ebq-start')
   await p.evaluate(() => window.__bastions.skipIntro())
+  if (process.env.TOD) await p.evaluate((t) => window.__bastions.timeOfDay(t), process.env.TOD)
   const frames = (n) => p.evaluate((n) => new Promise((res) => { let i = 0; const f = () => { if (++i >= n) res(); else requestAnimationFrame(f) }; requestAnimationFrame(f) }), n)
   await frames(10)
   // from here the game only moves through advanceSim; rendered frames just draw it
@@ -34,6 +38,11 @@ const want = (process.argv[3] || 'combo,blast,blade,gust,slam,hit,impact').split
   // a quiet spot on the grass between the Air base and the middle of the map, facing the middle
   let home = null
   const place = async () => {
+    // env HOME_XZ=x,z: put the spot there (another ground), facing the middle
+    if (!home && process.env.HOME_XZ) {
+      const [x, z] = process.env.HOME_XZ.split(',').map(Number)
+      home = { x, z, yaw: Math.atan2(-x, -z) }
+    }
     if (!home) {
       const pl = (await B(() => window.__bastions.bendInfo())).player
       const x = pl.x * 0.45, z = pl.z * 0.45

@@ -4,8 +4,11 @@
 //   scenes: flight (take-off, bank, landing; Step 47), slide (Step 44, sprint then dodge; SLOPE=1 downhill),
 //           wall (Step 45, a foe thrown into stone), backpedal (Step 38, locked on, stick pulled back),
 //           dodge (Step 49, locked on: a dodge left, right, back and in; two pictures each),
-//           vault (Step 42, a run over the low ruin wall nearest the middle; the Ruined Plain unless MAP)
-// env MAP (map id; mode by map), START=x,z,yaw (flight only)
+//           vault (Step 42, a run over the low ruin wall nearest the middle; the Ruined Plain unless MAP),
+//           sprint (Steps 23 / 34-36: run, sprint, let go), combo (Step 25, the face through a combo),
+//           stepin (Step 41, locked on, a strike from 4 m), landing (Step 48, a jump then a ground pound),
+//           bots (Step 53, where the armies meet after 20 s, fixed camera)
+// env MAP (map id; mode by map), START=x,z,yaw (flight and sprint)
 // env: PORT (default 47321), QUALITY (medium), OUT (dir, default shots/moves), FRAMES, STEP (game frames apart)
 // Out: <OUT>/<scene>-<element>-strip.jpg and a line of numbers per frame on stdout.
 const { chromium } = require('playwright')
@@ -16,13 +19,13 @@ const { sheet } = require('./look-sheet.cjs')
 const scene = process.argv[2]
 const element = process.argv[3] || 'air'
 if (!scene) {
-  console.log('usage: node moves.cjs <flight|slide|wall|backpedal> [element]')
+  console.log('usage: node moves.cjs <flight|slide|wall|backpedal|dodge|vault|sprint|combo|stepin|landing|bots> [element]')
   process.exit(1)
 }
 const PORT = process.env.PORT || 47321
 const OUT = process.env.OUT || path.join(__dirname, 'shots', 'moves')
 fs.mkdirSync(OUT, { recursive: true })
-const DEF = { flight: [8, 8], slide: [6, 4], wall: [6, 3], backpedal: [6, 9], dodge: [8, 5], vault: [8, 3] }[scene] || [6, 6]
+const DEF = { flight: [8, 8], slide: [6, 4], wall: [6, 3], backpedal: [6, 9], dodge: [8, 5], vault: [8, 3], sprint: [12, 4], combo: [8, 4], stepin: [8, 3], landing: [12, 4], bots: [8, 6] }[scene] || [6, 6]
 const FRAMES = +(process.env.FRAMES || DEF[0])
 const STEP = +(process.env.STEP || DEF[1])
 
@@ -145,6 +148,73 @@ const STEP = +(process.env.STEP || DEF[1])
       const pl = b.snapshot().player
       b.pinCamera([pl.x + 6, 2.6, pl.z + 1.5], [pl.x, 1.0, pl.z + 1])
     }); await frames(1); log.push({ lock: await B(() => window.__bastions.lockInfo()) }) })
+  } else if (scene === 'sprint') {
+    // Steps 23 / 34 / 35 / 36: run, sprint (dust at the feet, hanging armour streaming back), let go (the stop);
+    // START=x,z,yaw (a slope for Step 35, e.g. the slide's -30,10,0 runs downhill)
+    title = `Steps 34-36 · run, sprint, stop (${element})`
+    const [sx, sz, yaw] = process.env.START ? process.env.START.split(',').map(Number) : [-60, -30, 0]
+    await start(sx, sz)
+    await frames(15)
+    clip = { x: 290, y: 60, width: 700, height: 520 }
+    await shoot(async (i) => {
+      if (i === 0) await B((yaw) => window.__bastions.hold({ forward: 0.7, yaw }), yaw)
+      if (i === 3) await B((yaw) => window.__bastions.hold({ forward: 1, sprint: true, yaw }), yaw)
+      if (i === 8) await B((yaw) => window.__bastions.hold({ yaw }), yaw)
+    })
+  } else if (scene === 'combo') {
+    // Step 25: the face through a combo, close in front, a foe standing in reach
+    title = `Step 25 · face through a combo (${element})`
+    await start(-60, -30)
+    await B(() => { const b = window.__bastions; b.warpFoe(-60, -28.2, true); b.stillFoes(3600, true); b.hold({ yaw: 0 }) })
+    await frames(20)
+    await B(() => window.__bastions.hold({ attack: true, yaw: 0 }))
+    clip = { x: 390, y: 60, width: 500, height: 420 }
+    await shoot(async () => {
+      await B(() => {
+        const b = window.__bastions
+        const pl = b.snapshot().player
+        b.pinCamera([pl.x - 1.1, 1.75, pl.z + 1.6], [pl.x, 1.55, pl.z])
+      })
+      await frames(1)
+    })
+  } else if (scene === 'stepin') {
+    // Step 41: locked on, a strike from 4 m steps in to the foe; side camera
+    title = `Step 41 · step-in to the target (${element})`
+    await start(-60, -30)
+    await B(() => { const b = window.__bastions; b.warpFoe(-60, -26, true); b.stillFoes(3600, true); b.hold({ yaw: 0 }) })
+    await frames(15)
+    await B(() => window.__bastions.lockOn(true))
+    await frames(10)
+    await B(() => { const b = window.__bastions; b.pinCamera([-53, 2.2, -28], [-60, 1, -28]); b.hold({ attack: true, yaw: 0 }) })
+    await frames(2)
+    await B(() => window.__bastions.hold({ yaw: 0 }))
+    clip = { x: 240, y: 80, width: 800, height: 560 }
+    await shoot(async () => { log.push({ lock: await B(() => window.__bastions.lockInfo()) }) })
+  } else if (scene === 'landing') {
+    // Step 48: a plain jump (soft), then a double jump and a punch (the ground pound: heavy)
+    title = `Step 48 · landings: a jump, then a ground pound (${element})`
+    await start(-60, -30)
+    await frames(15)
+    clip = { x: 290, y: 60, width: 700, height: 520 }
+    await shoot(async (i) => {
+      const b = (f) => B(f)
+      if (i === 0) await b(() => window.__bastions.act('jump'))
+      if (i === 6) await b(() => window.__bastions.act('jump'))
+      if (i === 7) await b(() => window.__bastions.act('jump'))
+      if (i === 8) await b(() => window.__bastions.hold({ attack: true, yaw: 0 }))
+      if (i === 9) await b(() => window.__bastions.hold({ yaw: 0 }))
+    })
+    log.push({ landings: await B(() => window.__bastions.traverseInfo().landings) })
+  } else if (scene === 'bots') {
+    // Step 53: where the armies meet, from a fixed camera: bots circle, strafe and slide
+    title = 'Step 53 · bots fighting'
+    await B(() => window.__bastions.advanceSim(20))
+    await frames(5)
+    const c = await B(() => window.__bastions.clash())
+    await B((c) => window.__bastions.pinCamera([c.x + 10, 5, c.z + 10], [c.x, 1, c.z]), c)
+    clip = { x: 140, y: 40, width: 1000, height: 640 }
+    await shoot()
+    log.push({ clash: c, skill: await B(() => window.__bastions.botSkill && window.__bastions.botSkill()) })
   } else if (scene === 'dodge') {
     title = 'Step 49 · dodges round a locked foe: left, right, back, in'
     const P = [-60, -20]

@@ -8,5 +8,6 @@
  "north-air": { "from": [-30, 30, 70], "to": [0, 10, 132] },
  "west-falls": { "from": [70, 25, -30], "to": [132, 6, 0] },
  "crowd": { "crowd": [0, -70], "from": [14, 6, -82], "to": [0, 1, -70] },
- "captain-grass": { "player": [-30, -70, 0.785], "rel": true, "from": [2.3, 1.6, 2.3], "to": [0, 1.1, 0] }
+ "captain-grass": { "player": [-30, -70, 0.785], "rel": true, "from": [2.3, 1.6, 2.3], "to": [0, 1.1, 0] },
+ "arch-from-shrine": { "from": [3, 7, 6], "to": [0, 14, 226] }
 }
