@@ -49,6 +49,9 @@ const STEP = +(process.env.STEP || DEF[1])
   await p.waitForFunction(() => window.__bastions.snapshot().state === 'play', null, { timeout: 600000, polling: 200 })
   const B = (f, a) => p.evaluate(f, a)
   await B(() => window.__bastions.skipIntro())
+  // let late loads finish on real time first (the scanned rocks swap in after the match starts; a fake clock
+  // installed too early left them as their stand-in shape)
+  await p.waitForTimeout(+(process.env.SETTLE || 8000))
   await p.clock.install()
   const frames = async (n) => { for (let i = 0; i < n; i++) await p.clock.runFor(1000 / 30) }
   await p.addStyleTag({ content: '#hud, #touch, button, .ebm-radar, #ebx-brief, #fps, .eb-fps { visibility: hidden !important }' })
