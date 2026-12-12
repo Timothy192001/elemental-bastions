@@ -124,7 +124,12 @@ export const GROUND_DETAIL = {
   tri: { value: 1 },
 }
 
-export function detailGround(mat: THREE.MeshStandardMaterial): void {
+/** The ground detail textures, made once per page and shared by every ground material (look plan Step 97: they
+ *  were painted again and the photos loaded again on every world build, and never freed, so each map switch left
+ *  eleven textures on the GPU). The procedural ones stand in until each photo arrives. */
+let detailTex: Record<'tGrass' | 'tDirt' | 'tRock' | 'tPatch' | 'nGrass' | 'nDirt' | 'nRock', { value: THREE.Texture }> | null = null
+function groundDetailTextures(): NonNullable<typeof detailTex> {
+  if (detailTex) return detailTex
   const size = coarse ? 256 : 512
   const grass = detailTexture(size, 11, (n, f) => [70 + 60 * n + 40 * f, 96 + 70 * n + 30 * f, 38 + 30 * n])
   const dirt = detailTexture(size, 23, (n, f) => [112 + 50 * n + 40 * f, 88 + 40 * n + 30 * f, 62 + 30 * n + 20 * f])
@@ -136,7 +141,7 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
   const patches = detailTexture(128, 53, (n) => [255 * n, 255 * n, 255 * n])
   patches.colorSpace = THREE.NoColorSpace
   const flat = flatNormal()
-  const u = {
+  const t = {
     tGrass: { value: grass as THREE.Texture },
     tDirt: { value: dirt as THREE.Texture },
     tRock: { value: rock as THREE.Texture },
@@ -144,27 +149,34 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
     nGrass: { value: flat as THREE.Texture },
     nDirt: { value: flat as THREE.Texture },
     nRock: { value: flat as THREE.Texture },
+  }
+  // Load the photos; each swaps in when ready (in every ground material at once: they share these uniforms).
+  const loader = new THREE.TextureLoader()
+  const load = (file: string, color: boolean, slot: { value: THREE.Texture }) => {
+    loader.load(`./textures/${file}.jpg`, (tex) => {
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping
+      tex.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace
+      tex.anisotropy = coarse ? 4 : 8
+      slot.value = tex
+    })
+  }
+  load(`${PHOTO.grass}_col`, true, t.tGrass)
+  load(`${PHOTO.dirt}_col`, true, t.tDirt)
+  load(`${PHOTO.rock}_col`, true, t.tRock)
+  load(`${PHOTO.grass}_nor`, false, t.nGrass)
+  load(`${PHOTO.dirt}_nor`, false, t.nDirt)
+  load(`${PHOTO.rock}_nor`, false, t.nRock)
+  detailTex = t
+  return t
+}
+
+export function detailGround(mat: THREE.MeshStandardMaterial): void {
+  const u = {
+    ...groundDetailTextures(),
     uBump: { value: PHOTO.bump },
     // a dry grassland map (MASTER_PLAN 8.8): bleached grass, few mud patches; 0 on the first map
     uDry: { value: currentMap().ground?.dry ?? 0 },
   }
-  // Load the photos; each swaps in when ready.
-  const loader = new THREE.TextureLoader()
-  const load = (file: string, color: boolean, slot: { value: THREE.Texture }) => {
-    loader.load(`./textures/${file}.jpg`, (t) => {
-      t.wrapS = t.wrapT = THREE.RepeatWrapping
-      t.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace
-      t.anisotropy = coarse ? 4 : 8
-      slot.value = t
-    })
-  }
-  load(`${PHOTO.grass}_col`, true, u.tGrass)
-  load(`${PHOTO.dirt}_col`, true, u.tDirt)
-  load(`${PHOTO.rock}_col`, true, u.tRock)
-  load(`${PHOTO.grass}_nor`, false, u.nGrass)
-  load(`${PHOTO.dirt}_nor`, false, u.nDirt)
-  load(`${PHOTO.rock}_nor`, false, u.nRock)
-
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, u)
     shader.uniforms.uWet = WET

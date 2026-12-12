@@ -70,6 +70,7 @@ function glowDisc(): THREE.CanvasTexture {
 }
 
 /** Tileable noise: normal in RGB, height in A (a data texture, so alpha does not darken the rest). */
+let waterNoise: THREE.DataTexture | null = null
 function noiseTexture(size = 128): THREE.DataTexture {
   const cells = [8, 16, 32]
   const grids = cells.map((n) => {
@@ -548,7 +549,8 @@ export function buildSurfaces(
   hazards: (Circle & { kind: 'lava' | 'ice' })[],
   lake: { r: number; surface: number; island: number } | null = null,
 ): Surfaces {
-  const noise = noiseTexture()
+  // one per page (Step 97: one per world build was never freed: it sits in shader uniforms)
+  const noise = (waterNoise ??= noiseTexture())
   const clock = { value: 0 }
   const rippleList = makeRipples()
   const rippleU = { value: rippleList.map(() => new THREE.Vector4(0, 0, -1e9, 0)) }
