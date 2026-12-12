@@ -85,3 +85,16 @@ console.log('combat-run ok')
   assert.ok(!r2.hasArmour(2))
   console.log('combat-run bonus ok')
 }
+{
+  // Step 8: shed pips (3, one back every 12 s), only out of hit-stun, not while broken
+  const r3 = new CombatRunner(host)
+  assert.equal(r3.shedPips(1), 3)
+  assert.equal(r3.trySpendShed(1, false), false)
+  assert.ok(r3.trySpendShed(1, true) && r3.trySpendShed(1, true) && r3.trySpendShed(1, true))
+  assert.equal(r3.trySpendShed(1, true), false)
+  for (let i = 0; i < 12 * 30 + 2; i++) r3.update(1 / 30)
+  assert.equal(r3.shedPips(1), 1)
+  r3.balanceAdd({ id: 1, kind: 'captain', player: true }, 2, 999)
+  assert.equal(r3.trySpendShed(1, true), false, 'not while broken')
+  console.log('combat-run shed ok')
+}

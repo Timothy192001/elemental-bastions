@@ -109,6 +109,21 @@ const SEQUENCES = {
       return { info, events: log.map((e) => `${e.t}s ${e.kind}${e.note ? ' ' + e.note : ''}`), fight: h.fightInfo().last }
     })
   },
+  // Step 8: hit by the dummy, then dodge 0.1 s later: Shed Step (a husk, blink behind it, a pip spent)
+  'shed': async (B) => {
+    const d = await B((foe) => { window.__bastions.combatLog(true); return window.__bastions.spawnDummy(foe, 'attack2s', 2.2) }, FOE)
+    await B(() => window.__bastions.press('dodge', 1.18 + 0.1))
+    await B(() => window.__bastions.advanceSim(1.32))
+    return B((d) => {
+      const h = window.__bastions
+      const info = h.combatInfo()
+      const log = h.combatLog(true).filter((e) => e.kind !== 'swing')
+      const p = info.player
+      const t = info.target
+      // the player should now be on the far side of the dummy from where it started (it spawned at z + 2.2)
+      return { info, events: log.map((e) => `${e.t}s ${e.kind}`), playerZ: p.z, dummyZ: t && t.z, behind: !!t && p.z > t.z, spawnedZ: d.z }
+    }, d)
+  },
   // a dodge just before the dummy's blow
   'dodge': async (B) => {
     await B((foe) => { window.__bastions.combatLog(true); return window.__bastions.spawnDummy(foe, 'attack2s', 2.2) }, FOE)

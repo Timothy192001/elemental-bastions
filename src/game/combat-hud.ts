@@ -1,5 +1,5 @@
 // Combat depth Step 5: the combat HUD (`ebb-` CSS; `ebc-` is the damage numbers). A thin Balance bar under the
-// player's health, and a small target card at the top centre (the combat target's health and Balance). Both bars
+// player's health (Shed Step pips under it, Step 8), and a small target card at the top centre (the combat target's health and Balance). Both bars
 // turn orange from 80% full and red while broken. Later steps add their pieces here (Shed pips, Surge meter).
 // Fits 844x390: the card is 150 px wide on a phone, under the clock row.
 
@@ -16,6 +16,9 @@ const CSS = `
 .ebb-bal.ebb-warn i{background:#ff9a2e}
 .ebb-bal.ebb-broken i{background:#ff3b30;animation:ebb-pulse .35s ease-in-out infinite alternate}
 @keyframes ebb-pulse{from{opacity:.55}to{opacity:1}}
+#ebb-pips{display:flex;gap:3px;margin-top:2px}
+#ebb-pips i{width:9px;height:3px;border-radius:2px;background:#9fd7ff;opacity:.9}
+#ebb-pips i.ebb-off{background:rgba(255,255,255,.15)}
 #ebb-target{position:absolute;left:50%;top:56px;transform:translateX(-50%);width:200px;padding:4px 8px;border-radius:6px;
   background:rgba(10,10,14,.55);color:#f4efe2;font:600 11px/1.2 system-ui,sans-serif;pointer-events:none;z-index:6;
   opacity:0;transition:opacity .15s}
@@ -25,7 +28,10 @@ const CSS = `
 #ebb-target .ebb-hp{height:5px;margin-top:3px;background:rgba(0,0,0,.5);border-radius:2px;overflow:hidden}
 #ebb-target .ebb-hp i{display:block;height:100%;width:100%;background:#d8463a}
 #ebb-target .ebb-bal{height:4px}
-body.eb-phone #ebb-target{top:40px;width:150px;font-size:10px;padding:3px 6px}
+body.eb-phone #ebb-pips{display:flex;gap:3px;margin-top:2px}
+#ebb-pips i{width:9px;height:3px;border-radius:2px;background:#9fd7ff;opacity:.9}
+#ebb-pips i.ebb-off{background:rgba(255,255,255,.15)}
+#ebb-target{top:40px;width:150px;font-size:10px;padding:3px 6px}
 `
 
 export interface TargetView {
@@ -45,6 +51,8 @@ export class CombatHud {
   private cardBal: HTMLElement
   private cardBalFill: HTMLElement
   private lost = 99
+  private pips: HTMLElement[] = []
+  private pipsShown = -1
 
   constructor(hud: HTMLElement, vitalsBar: HTMLElement | null) {
     if (!document.getElementById('ebb-css')) {
@@ -60,6 +68,15 @@ export class CombatHud {
       this.fill = document.createElement('i')
       this.bar.appendChild(this.fill)
       vitalsBar.insertAdjacentElement('afterend', this.bar)
+      // Step 8: Shed Step pips under the balance bar
+      const row = document.createElement('div')
+      row.id = 'ebb-pips'
+      for (let i = 0; i < 3; i++) {
+        const pip = document.createElement('i')
+        row.appendChild(pip)
+        this.pips.push(pip)
+      }
+      this.bar.insertAdjacentElement('afterend', row)
     }
     this.card = document.createElement('div')
     this.card.id = 'ebb-target'
@@ -73,8 +90,12 @@ export class CombatHud {
   }
 
   /** Every frame (real time). `target` null = no combat target. */
-  update(dt: number, playerBalance: number, playerBroken: boolean, target: TargetView | null): void {
+  update(dt: number, playerBalance: number, playerBroken: boolean, shedPips: number, target: TargetView | null): void {
     if (this.bar && this.fill) setBar(this.bar, this.fill, playerBalance, playerBroken)
+    if (shedPips !== this.pipsShown) {
+      this.pipsShown = shedPips
+      this.pips.forEach((p, i) => p.classList.toggle('ebb-off', i >= shedPips))
+    }
     if (target) {
       this.lost = 0
       if (this.cardName.textContent !== target.name) this.cardName.textContent = target.name

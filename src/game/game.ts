@@ -212,7 +212,7 @@ import { CombatHud } from './combat-hud.ts' // combat-depth 5
 import { EndingMarks } from './combat-marks.ts' // combat-depth 5
 import { REWARD, parryExtra } from './rewards.ts' // combat-depth 6
 import { wasPerfect } from './guard.ts' // combat-depth 6
-import { EVADE, perfectDodge } from './evade.ts' // combat-depth 7
+import { EVADE, SHED, botSheds, perfectDodge, shedSpot } from './evade.ts' // combat-depth 7, 8
 import { EvadeVisuals } from './evade-visuals.ts' // combat-depth 7
 import { LAB, PRESS_ACTIONS, dummyPlan, makePress, normalizeBehaviour, pressesAt, prunePresses, type DummyBehaviour, type Press, type PressAction } from './combat-lab.ts'
 import {
@@ -825,6 +825,9 @@ export class Game {
   private endMarks!: EndingMarks
   // combat-depth 7: the perfect dodge's after-image and Shed Step's husks
   private evadeVis!: EvadeVisuals
+  // combat-depth 8: who hit each fighter last (and how many in a row), and bots waiting to shed this tick
+  private lastHit = new Map<number, { by: number; n: number; t: number }>()
+  private shedQueue: Fighter[] = []
   private hintT = 0
   private nextId = 1
   private startersMade = false
@@ -1669,6 +1672,8 @@ export class Game {
     this.fightSlowT = 0 // combat-depth 3
     this.fight.clear()
     this.evadeVis.clear() // combat-depth 7
+    this.lastHit.clear()
+    this.shedQueue.length = 0
     this.stormOwner = null
     this.botStormTarget = null
     this.botStormFire = false
@@ -3217,6 +3222,8 @@ export class Game {
         it.wantX = (fx * forward + rx * strafe) * speed
         it.wantZ = (fz * forward + rz * strafe) * speed
         it.jump = this.edge.jump && !stunned
+        // combat-depth 8: Shed Step: a dodge press in hit-stun leaves a husk and blinks behind the attacker
+        if (this.edge.dodge && this.tryShed(f)) this.edge.dodge = false
         // combat-depth 5: a broken player can roll out of the break after 0.5 s (safety roll, short i-frames)
         if (this.edge.dodge && stunned && this.fight.safetyRoll(f.id)) {
           f.stunT = 0
@@ -6495,6 +6502,13 @@ export class Game {
       // hit reactions (MASTER_PLAN 6.6): flinch away from the side the hit came from; a hard hit puts a
       // captain on the ground for a moment (then they get up, and cannot be floored again straight away)
       victim.hitSideV = hitSide(victim.yaw, -dx, -dz)
+      // combat-depth 8: hits in a row from the same attacker (a bot may Shed Step out after the 3rd)
+      if (attacker) {
+        const lh = this.lastHit.get(victim.id)
+        const n = lh && lh.by === attacker.id && this.matchTime - lh.t < 1.0 ? lh.n + 1 : 1
+        this.lastHit.set(victim.id, { by: attacker.id, n, t: this.matchTime })
+        if (victim.role !== 'player' && victim.hp > 0 && botSheds(this.skillName(victim), n, Math.random())) this.shedQueue.push(victim)
+      }
       victim.hitsN++
       victim.hitT = 0
       const floored = victim.hp > 0 && !stormArmour && knocksDown(knock, false, victim.sinceDown)
@@ -6688,7 +6702,7 @@ export class Game {
       balance: +(this.fight.balanceShare(f.id) * 100).toFixed(1), // combat-depth 5: % full
       broken: this.fight.isBroken(f.id),
       surge: null as number | null, // Step 23
-      shedPips: null as number | null, // Step 8
+      shedPips: this.fight.shedPips(f.id), // combat-depth 8
       aura: { burn: +f.burnT.toFixed(2), soak: +f.soakT.toFixed(2), frost: +f.frostT.toFixed(2), gust: +f.gustT.toFixed(2) },
       comboStep: f.combo.step,
       blocking: f.grd.holding,
@@ -7561,6 +7575,7 @@ export class Game {
       raw,
       this.fight.balanceShare(me.id),
       this.fight.isBroken(me.id),
+      this.fight.shedPips(me.id),
       t ? { name: `${ELEMENTS[t.faction].name} ${this.balanceKind(t)}`, hp: t.hp / t.maxHp, balance: this.fight.balanceShare(t.id), broken: this.fight.isBroken(t.id) } : null,
     )
   }
@@ -7569,6 +7584,11 @@ export class Game {
   // roll's i-frames), the world slows when the player is in it, an after-image stays behind, and the dodger's next
   // attack within 0.8 s is a COUNTER (+50% damage, +30 balance). Bots get the counter too (same rules).
   private checkDodges(): void {
+    // combat-depth 8: bots that chose to shed on a hit this tick
+    while (this.shedQueue.length) {
+      const f = this.shedQueue.pop() as Fighter
+      if (f.alive) this.tryShed(f)
+    }
     for (const d of this.fighters) {
       if (!d.alive || !d.mv.dodged) continue
       for (const a of this.fighters) {
@@ -7586,6 +7606,55 @@ export class Game {
         break
       }
     }
+  }
+
+  /** combat-depth 8: the bot skill's name (recruit / samurai / shogun) */
+  private skillName(f: Fighter): string {
+    const sk = this.skillOf(f)
+    return (Object.keys(SKILL) as (keyof typeof SKILL)[]).find((k) => SKILL[k] === sk) ?? 'samurai'
+  }
+
+  /** combat-depth 8: in hit-stun = staggered (not broken) or hit in the last 0.4 s */
+  private hitStunned(f: Fighter): boolean {
+    return (f.stunT > 0 && !this.fight.isBroken(f.id)) || (f.hitsN > 0 && f.hitT < 0.4)
+  }
+
+  /**
+   * combat-depth 8: Shed Step (D2b): out of hit-stun, with a pip, not broken: leave an element husk where you stood
+   * and blink 4 m behind (or beside) the last attacker, facing him, with 0.3 s of i-frames. False = nothing happened.
+   */
+  private tryShed(f: Fighter): boolean {
+    if (!this.hitStunned(f)) return false
+    const lh = this.lastHit.get(f.id)
+    const a = lh ? this.fighters.find((o) => o.id === lh.by && o.alive) : undefined
+    if (!a || this.matchTime - (lh?.t ?? -99) > 1.5) return false
+    const free = (x: number, z: number) => {
+      if (Math.abs(x) > FIELD_LIMIT - 2 || Math.abs(z) > FIELD_LIMIT - 2) return false
+      for (const c of this.nearCircles(x, z)) if (Math.hypot(c.x - x, c.z - z) < c.r + f.radius + 0.2) return false
+      return true
+    }
+    const spot = shedSpot(a.x, a.z, a.yaw, free)
+    if (!spot || !this.fight.trySpendShed(f.id, true)) return false
+    const near = f.role === 'player' || Math.hypot(f.x - this.camera.position.x, f.z - this.camera.position.z) < 40
+    const gy = heightAt(f.x, f.z) + f.mv.y
+    if (near) {
+      if (this.perf.tier === 'low') for (let i = 0; i < 6; i++) this.smokeFx.smoke(f.x, gy + 0.9, f.z, (Math.random() - 0.5) * 2, 0.8, (Math.random() - 0.5) * 2, 0.7, 18, 0.5)
+      else this.evadeVis.husk(f.x, gy, f.z, f.yaw, f.bendEl)
+    }
+    f.x = spot.x
+    f.z = spot.z
+    f.yaw = Math.atan2(a.x - f.x, a.z - f.z)
+    f.kx = 0
+    f.kz = 0
+    f.stunT = 0
+    f.swing = -1
+    cancelCombo(f.combo)
+    f.guard = Math.max(f.guard, SHED.iframes)
+    this.lastHit.delete(f.id)
+    this.fight.event('shed', f.id, a.id)
+    if (this.labOn) this.labLog('shed', f, a)
+    if (f.role === 'player') this.feel.addTrauma(0.12)
+    return true
   }
 
   /** combat-depth 7: seconds until this fighter's blow lands (-1 = no blow on the way) */

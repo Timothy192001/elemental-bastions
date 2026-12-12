@@ -8,6 +8,7 @@
 
 import type { ElementId } from './elements.ts'
 import { combatTarget, type TargetFoe } from './combat-target.ts'
+import { makeShed, stepShed, canShed, useShed, type ShedState } from './evade.ts'
 import { addBalance, canSafetyRoll, endBreak, hitBalance, isBroken, makeBalance, parryBalance, share, stepBalance, type BalanceKind, type BalanceState } from './balance.ts'
 
 /** What the runner sees of a fighter (a snapshot the host fills; the runner never keeps one past a tick). */
@@ -91,6 +92,8 @@ export class CombatRunner {
   readonly bonus = new Map<number, CombatBonus>()
   /** Step 6: seconds of hit armour left (Earth's perfect parry): hits land but do not push or stagger */
   readonly armour = new Map<number, number>()
+  /** Step 8: Shed Step pips by fighter id (made when first asked for) */
+  readonly shed = new Map<number, ShedState>()
   /** Step 5: balance bars by fighter id (made on the first balance damage) */
   readonly bal = new Map<number, BalanceState>()
 
@@ -120,6 +123,7 @@ export class CombatRunner {
 
   // Step 6: bonus windows and hit armour ---------------------------------------------------------------------------
   private stepTimers(dt: number): void {
+    for (const s of this.shed.values()) stepShed(s, dt)
     for (const [id, b] of this.bonus) {
       b.left -= dt
       if (b.left <= 0) this.bonus.delete(id)
@@ -145,6 +149,23 @@ export class CombatRunner {
     return b
   }
 
+  /** Step 8: Shed pips left (3 for a fighter that never shed) */
+  shedPips(id: number): number {
+    return this.shed.get(id)?.pips ?? 3
+  }
+
+  /** Step 8: may this fighter shed now (in hit-stun, a pip left, not broken)? If so, spend the pip. */
+  trySpendShed(id: number, hitStunned: boolean): boolean {
+    let s = this.shed.get(id)
+    if (!s) {
+      s = makeShed()
+      this.shed.set(id, s)
+    }
+    if (!canShed(s, hitStunned, this.isBroken(id))) return false
+    useShed(s)
+    return true
+  }
+
   giveArmour(id: number, seconds: number): void {
     this.armour.set(id, Math.max(this.armour.get(id) ?? 0, seconds))
   }
@@ -161,6 +182,7 @@ export class CombatRunner {
       if (!b) continue
       if (!u.alive) {
         this.bal.delete(u.id)
+        this.shed.delete(u.id)
         continue
       }
       stepBalance(b, dt, { guarding: u.guarding, attacking: u.attacking, staggered: u.staggered && !isBroken(b), hpShare: u.maxHp > 0 ? u.hp / u.maxHp : 1 })
@@ -233,6 +255,7 @@ export class CombatRunner {
     this.bal.clear()
     this.bonus.clear()
     this.armour.clear()
+    this.shed.clear()
     this.time = 0
   }
 
