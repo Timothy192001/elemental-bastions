@@ -1,7 +1,7 @@
 // Combat depth (Steps 10, 17, 22, 29, 33, 38): a frame strip of a combat moment for the phase checks. Starts a match
 // (built game in dist/), clears the field, plays a named scene with the combat lab hooks and grabs 6 frames, then
 // joins them into one JPEG (python3 + PIL) in docs/combat/<name>.jpg (kept under 400 KB).
-// usage: node tools/shots/combat-strip.cjs <scene>   scenes: b-parry, c-juggle
+// usage: node tools/shots/combat-strip.cjs <scene>   scenes: b-parry, c-juggle, d-reactions
 // env: PORT (default 47432), PHONE=1, QUALITY (medium)
 const { startMatch } = require('./combat-common.cjs')
 const { execFileSync } = require('child_process')
@@ -54,6 +54,25 @@ const SCENES = {
       ['knockdown', () => window.__bastions.advanceSim(0.45)],
     ],
   },
+  // Phase D: six reactions on one dummy. labStrike stands in for an ally of each element: the first strike puts the
+  // aura on, 1.1 s later (past the reaction cooldown) the second sets the reaction off; each frame is 0.25 s after it
+  'd-reactions': {
+    element: 'earth',
+    foe: 'water',
+    setup: (foe) => {
+      const h = window.__bastions
+      h.combatLog(true)
+      window.__dummy = h.spawnDummy(foe, 'stand', 2.6, 5000, 'samurai').id
+    },
+    frames: [
+      ['STEAM (water, then fire)', () => { const h = window.__bastions, d = window.__dummy; h.labStrike(d, 'water', false, 1); h.advanceSim(1.1); h.labStrike(d, 'fire', false, 10); h.advanceSim(0.25) }],
+      ['QUENCH (fire, then water)', () => { const h = window.__bastions, d = window.__dummy; h.advanceSim(1.1); h.labStrike(d, 'fire', false, 1); h.advanceSim(1.1); h.labStrike(d, 'water', false, 10); h.advanceSim(0.25) }],
+      ['MAGMA (fire, then earth)', () => { const h = window.__bastions, d = window.__dummy; h.advanceSim(1.1); h.labStrike(d, 'fire', false, 1); h.advanceSim(1.1); h.labStrike(d, 'earth', false, 10); h.advanceSim(0.35) }],
+      ['SWIRL (fire, then air)', () => { const h = window.__bastions, d = window.__dummy; h.advanceSim(3.2); h.labStrike(d, 'fire', false, 1); h.advanceSim(1.1); h.labStrike(d, 'air', false, 10); h.advanceSim(0.25) }],
+      ['FREEZE (water, then ice)', () => { const h = window.__bastions, d = window.__dummy; h.advanceSim(1.1); h.labStrike(d, 'water', false, 1); h.advanceSim(1.1); h.labStrike(d, 'water', true, 10); h.advanceSim(0.2) }],
+      ['SHATTER (earth on frozen)', () => { const h = window.__bastions, d = window.__dummy; h.labStrike(d, 'earth', false, 20); h.advanceSim(0.25) }],
+    ],
+  },
 }
 
 ;(async () => {
@@ -70,7 +89,7 @@ const SCENES = {
   for (let i = 0; i < sc.frames.length; i++) {
     const [label, fn] = sc.frames[i]
     await B(fn)
-    const info = await B(() => { const h = window.__bastions; h.frameCost(1, false); return { t: h.combatInfo().t, last: h.fightInfo().last.slice(-2).map((e) => e.kind) } })
+    const info = await B(() => { const h = window.__bastions; h.frameCost(1, false); return { t: h.combatInfo().t, last: h.fightInfo().last.slice(-2).map((e) => e.kind + (e.note ? ' ' + e.note : '')) } })
     const f = path.join(dir, `${i}.jpg`)
     await page.screenshot({ path: f, type: 'jpeg', quality: 80 })
     files.push(f)

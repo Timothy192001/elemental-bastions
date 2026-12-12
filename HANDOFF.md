@@ -18,6 +18,7 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-12 — Combat depth, Step 22: Phase D check (branch `combat-depth`).** Phase D check done (busy 15.8 ms, boot checks pass, d-reactions.jpg, Phase D summary).
 - **2026-12-12 — Combat depth, Step 21: Lightning redirect (branch `combat-depth`).** Lightning redirect (peril.ts); lab: caught in the air, 73.9 back into the caster.
 - **2026-12-12 — Combat depth, Step 20: Counter triangle (branch `combat-depth`).** Counter triangle (affinity.ts), tuned to pass both balance sims; setting Element advantage (Controls tab).
 - **2026-12-12 — Combat depth, Step 19: Reactions (branch `combat-depth`).** Element reactions (aura.ts, reaction-words.ts); lab: STEAM x1.5, FREEZE then SHATTER, MIRE. Fix: breaking a Freeze skips the reaction cooldown.

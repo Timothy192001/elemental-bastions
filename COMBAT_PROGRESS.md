@@ -24,7 +24,7 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 | 19 | Reactions | DONE (PARTIAL) | (this commit) | aura.ts REACTION / react (tested on every element-aura pair), reaction-words.ts (pooled words), sounds from element-sfx cues. Steam x1.5 and a cloud, Quench balance x2, Freeze 1.2 / 0.8 / 0.5 s then 4 s immune, Shatter +60% +40 balance, Melt x2, Magma pool, Mire, Swirl (spreads within 4 m, +25%), Firestorm (+1.5 m reach), Sandblast, Mudlock; 1 s cooldown per target (breaking a Freeze skips it: Freeze is shorter than the cooldown, found in the lab), +10 Surge banked for Step 23. Lab: Fire light 18.8 plain, 28.2 as STEAM; ice on soaked -> FREEZE, Earth heavy -> SHATTER 74.2 (46.4 plain); Earth on soaked -> MIRE. PARTIAL: the steam cloud does not break lock-on or bot aim yet (look-and-move's lock-on is not on this branch); Sandblast on the player is only a dust touch on the screen edge; Mudlock is a 0.6 s stun; Mire slows but does not stop rolls. |
 | 20 | Counter triangle | DONE | (this commit) | affinity.ts (pure, tested with the D5 sims): Water > Fire > Air > Earth > Water; aligned x1.12 damage, x1.25 balance, the defender's parry window -0.03 s (a late parry becomes a block); against x0.92. Numbers tuned from the plan's 1.15 / 1.35 / 0.9 because the 4-team sim gave Fire 35.5%. Sims (seed 12345): 1v1 earth 45.3%, fire 43.4%, air 59.2%, water 51.2% (all 40-60); 4-team 23.3 / 31.2 / 22.1 / 23.4% (all 18-32). Gold / grey chevron on the target card. Setting Element advantage is in the Controls tab (there is no Gameplay tab). Numbers written in COMBAT.md D5. |
 | 21 | Lightning redirect | DONE | (this commit) | peril.ts REDIRECT / canRedirect / redirectTarget (tested); kit host redirect, kit-run fireBolt throws the bolt back from the catcher; a Fire captain on the ground who pressed heavy within 0.25 s also catches it, shogun bots half the time. The bolt flies back towards the caster (the catcher's facing mid-jump was a bad aim: the first lab run threw it off into nothing). Lab redirect (Water player, Fire dummy 6 m): jump + heavy -> REDIRECT, bolt back hits the dummy for 73.9, player unhurt; on the ground the player takes 50.6. Hook labCast(id). |
-| 22 | Phase D check | TODO |  |  |
+| 22 | Phase D check | DONE | (this commit) | Phase D check: tsc / test / build 0; boot checks on 3 maps pass (no errors); busy 15.83 ms (Phase C 15.1); reactions lab STEAM x1.5, FREEZE then SHATTER 74.2, redirect 73.9; picture docs/combat/d-reactions.jpg (STEAM, QUENCH, MAGMA, SWIRL, FREEZE, SHATTER; combat-strip.cjs scene d-reactions); Phase D summary above. Rule 2: main still 4ac4f4f, nothing to merge. |
 | 23 | Surge meter | TODO |  |  |
 | 24 | Surge Strike and Empowered moves | TODO |  |  |
 | 25 | Ultimates | TODO |  |  |
@@ -44,7 +44,16 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 | 39 | Phone and performance pass | TODO |  |  |
 | 40 | Release candidate (READY FOR DEPLOY) | TODO |  |  |
 
-Done: 21/40
+Done: 22/40
+
+## Phase D summary (Steps 18-22: elements) — for Tim
+What changed, in plain words:
+- **Auras**: a hit leaves a thin coloured ring at the foe's feet for a few seconds: Fire = Scorched, Water = Soaked, Water's ice moves = Chilled, Earth = Dusted (Air leaves none). Rain soaks everyone; lava edges scorch; ice pools chill.
+- **Reactions**: hit an aura with a different element and something extra happens, with a floating word and its own sound: STEAM (fire on soaked: 1.5x and a cloud), QUENCH (water on scorched: double balance damage), FREEZE (ice on soaked: frozen ~1 s), SHATTER (earth or a heavy on frozen: +60% and a big balance hit), MELT, MAGMA (a burning pool), MIRE (mud), SWIRL (air spreads the aura to foes nearby), SANDBLAST, MUDLOCK. Allies of other elements set them off with you.
+- **Counter triangle**: Water beats Fire, Fire beats Air, Air beats Earth, Earth beats Water. When you beat the foe a gold arrow shows by his name (+12% damage, +25% balance damage, his parries a touch harder); a grey arrow means he beats you (-8%). Tested with 2,000 simulated duels: every element wins 43-59%. Can be turned off (Controls tab, "Element advantage").
+- **Lightning redirect**: if a Fire captain's Lightning catches you in the air, you throw it back at him (no damage to you). Jump when you see sparks gather.
+- Picture: `docs/combat/d-reactions.jpg` (STEAM, QUENCH, MAGMA, SWIRL, FREEZE, SHATTER with their words).
+- Numbers: busy fight 15.8 ms (Phase C 15.1, same machine; the Phase D code was already in that build, so this is a second sample), no console errors.
 
 ## Phase C summary (Steps 11-17: attack) — for Tim
 What changed, in plain words:
@@ -74,6 +83,7 @@ What changed, in plain words:
 - duel.cjs (FRAMES=3, samurai bot, Earth player v Fire captain, 60 s, desktop): frame median 6.65 ms, worst 14.63 (sim 0.35, visuals 0.87, render 5.35), 226 calls; events hit 20, blocked 3, parried 2; the scripted player (punch 3 s, block 1 s) lost (hp 0), the bot kept 29.6 / 56. No console errors.
 - After Phase B (Step 11 build, busy.cjs medium bastions, same seed): frame 22.48 ms (sim 3.16, visuals 2.94, render 16.38), 555 calls, 2.27 M triangles, 330 particles, 183 alive, 11 full. Calls and triangles are a little lower than the baseline; the higher ms is mostly render and came while other headless checks ran on the same machine at the same time, so it is noise rather than combat cost (combat sim adds well under 1 ms: sim 2.79 -> 3.16).
 - After Phase C (Step 17 build, busy.cjs medium bastions, seed 7): frame 15.10 ms (sim 2.50, visuals 1.91, render 10.69), 581 calls, 2.37 M triangles, 320 particles, 183 alive, 11 full, no errors. duel.cjs (FRAMES=3, 60 s): frame 5.15 ms, worst 23.4 (sim 0.27, visuals 0.60, render 4.27), 232 calls, events light 15, hit 16, aura 11, bot-heavy 1, heavy 1, perfect-dodge 1, no errors. Bot-only duel (BOTS=1, shogun, 120 s): charged heavies, Rising, Breaker and enders all seen; longest stun 3.0 s (was 2.2: juggles and enders add stun), no errors.
+- After Phase D (busy.cjs medium bastions, seed 7): frame 15.83 ms (sim 2.17, visuals 1.96, render 11.70), 552 calls, 2.17 M triangles, 297 particles, 184 alive, 11 full, no errors. Reactions lab: STEAM 28.2 v 18.8 plain (x1.5), SHATTER 74.2 v 46.4 plain, redirect 73.9 into the caster.
 - combat-lab.cjs: lights-on-block 8 blocked / 0 hits; parry-timing: press 0.033 s before = parried, 0.1 s before = parried, no press = hit 11.0, 0.267 s early and held = blocked 2.2; dodge 0.08 s before the blow = not hit.
 
 ## Overlap table
@@ -104,6 +114,7 @@ guard.ts, combo.ts, bend.ts, hurt.ts, react.ts, sim.ts or signature.ts, which is
 - (Step 3, naming only) The combat runner is `this.fight` in the code because `this.combat` already meant the damage numbers. No effect on play.
 
 ## Phone tests for Tim
+- Step 22: NEEDS PHONE TEST: Step 22: Fight next to an ally of another element: do you see reaction words pop up, and can you tell what they did?
 - Step 19: NEEDS PHONE TEST: Step 19 Reactions: Fight next to an ally of another element: do you see reaction words pop up (STEAM, FREEZE...), and can you tell what they did?
 - Step 16: NEEDS PHONE TEST: Step 16 Combo assist: With Combo assist on, just tap Punch at a shield soldier: does it break his shield by itself?
 - Step 14: NEEDS PHONE TEST: Step 14 Element Drop: Swipe up on Punch after one punch, tap Jump, swipe up again: does the slam feel huge?
