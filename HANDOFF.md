@@ -18,6 +18,7 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-12 — Combat depth, Step 40: Release candidate (READY FOR DEPLOY) (branch `combat-depth`).** Release candidate: all 40 steps recorded; summary at the top of COMBAT_PROGRESS.md. Waiting for Tim's 'deploy'; nothing pushed to main.
 - **2026-12-12 — Combat depth, Step 39: Phone and performance pass (branch `combat-depth`).** Phone and performance pass: `stun-cap.ts` / `stun-cap.test.ts` (wired in the stun tick), hook `soak(seconds, keep)`, script `tools/shots/soak.cjs conquest|stand`.
 - **2026-12-12 — Combat depth, Step 38: Phase G check (branch `combat-depth`).** Phase G check passed; `tools/shots/duel-shots.cjs` (Duel / Dojo / Fighting pictures), `combat-common.cjs` takes a `duel` setup; Duel hides the old top bar.
 - **2026-12-12 — Combat depth, Step 37: How to play and tutorial (branch `combat-depth`).** How to play: `fight-guide.ts` / `fight-guide.test.ts`, tutorial.ts Fighting button, README, gamepad.ts PAD_HELP.

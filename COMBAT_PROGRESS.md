@@ -1,6 +1,25 @@
 # Elemental Bastions combat depth progress
 Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 
+## Release summary (Step 40) — for Tim
+All 40 steps are done on the `combat-depth` branch. Nothing is live: main is untouched. Type **deploy** when you want it live.
+
+What the whole branch adds, in plain words:
+- **Defence** (Phase B): a Balance bar for everyone; blocks, parries and Perfect parries; Perfect dodges with a counter; Shed Step to blink out of a beating.
+- **Attack** (Phase C): a Heavy button (charge it), enders after 1-3 punches (Rising, Breaker, your element's own), juggles, the Element Drop slam, Fire's Flare Cancel, Earth's Stone Root, and Combo assist for phones.
+- **Elements** (Phase D): coloured auras and reactions (STEAM, FREEZE, SHATTER ...), the counter triangle (Water > Fire > Air > Earth > Water), the Lightning redirect.
+- **Surge** (Phase E): a three-segment meter; Surge Strike, Empowered moves, an Ultimate per element, Awakening, Last Breath, and Ending Strikes on a Broken foe (no gore: ash, mist, stone, wind).
+- **Enemies** (Phase F): a star glint before each blow (gold = cannot be blocked), red-ring peril attacks you jump or sidestep, attack turns so a crowd does not all swing at once, and four named rival captains who come for you in long matches.
+- **Duel** (Phase G): the Standoff (hold Punch, let go when he moves), a Duel mode on the Ruined Plain (1 / 3 / 5 rounds, beaten rivals as opponents), the Dojo practice dummy with a timing read-out, and a Fighting chapter in How to play.
+- **Safety** (Step 39): nobody can be held stunned more than 2.8 s in a row.
+
+Pictures: `docs/combat/b-parry.jpg`, `c-juggle.jpg`, `d-reactions.jpg`, `e-ultimates.jpg`, `e-endings.jpg`, `g-duel.jpg`.
+
+Not done exactly as the plan wrote (marked DONE (PARTIAL), each with its reason in the table): Steps 5, 6, 7, 11, 12, 14, 17, 19, 24, 25, 30, 31, 32, 34, 35 and 39 — mostly extra camera moves and looks, unique rival armour, the torch ring and ladder screen, bots circling while they wait their turn, and soak runs that ended early because a side won.
+
+What Tim must check on his phone: the list under "Phone tests for Tim" further down this file.
+
+
 | Step | Title | Status | Commit | Note |
 |---|---|---|---|---|
 | 1 | Branch, prompt file and progress | DONE | (this commit) | Prompt saved, this file, docs/combat/COMBAT.md; overlap table filled |
@@ -42,9 +61,9 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 | 37 | How to play and tutorial | DONE | (this commit) | fight-guide.ts (pure, tested): the Fighting chapter, 12 lines (light, heavy and enders, block, parry, dodge, Shed Step, Balance and Ending Strike, Surge, elements, perils, tells, Challenge), each worded for simple phone / full phone / keyboard / controller with a Dojo or Duel try-it. How to play has a Fighting button. README Fighting section, PAD_HELP (Challenge, Shed Step, Ending Strike) and COMBAT.md D13 updated. No other game names in player text (tested). |
 | 38 | Phase G check | DONE | (this commit) | Phase G check: tsc / test / build 0; Duel boots on the Ruined Plain with errors []; duel-shots.cjs (new) takes the round start, the opening standoff, a round, the Dojo read-out and the Fighting card on desktop and phone -> docs/combat/g-duel.jpg. Fixed from the pictures: in Duel the old top bar (objective, team chip showing 'NaN troops', match clock) sat under the Duel clock: now hidden; the fall line said 'The core calls you back': now 'K.O.'. The Fighting card fits a phone (scrolls inside the card). |
 | 39 | Phone and performance pass | DONE (PARTIAL) | (this commit) | stun-cap.ts (pure, tested): nobody is held stunned more than 2.8 s in a row, then 0.8 s immune (a 10-minute bot Conquest soak had found a 3.6 s chain before it). soak.cjs (new, hook soak()): bot Conquest worst hold 2.8 s, 4.4-7.1 ms a frame, errors []; Last Stand worst 2.9 s, 4.9-5.9 ms, errors []; bot v bot duels (9 rounds) worst 2.8 s. busy.cjs bastions seed 7: Low 11.2 ms, Medium 14.3 ms (Phase D 15.8), High 22.6 ms, errors [] on all. Duel desktop 5.4 / phone 5.5 ms (visuals 0.8-0.9 ms: effects under 1 ms). PARTIAL: the Conquest match was won at 6:38, not 10 min, and the Last Stand soak (the player standing idle) lost the Heartstone in wave 5, not 10; both ended the way a match should, without errors. |
-| 40 | Release candidate (READY FOR DEPLOY) | TODO |  |  |
+| 40 | Release candidate (READY FOR DEPLOY) | READY FOR DEPLOY | (this commit) | Rule 2: main 4ac4f4f, 0 commits ahead, nothing to merge. Offline cache VERSION bumped to bastions-2026-12-12-combat-depth. tsc, npm test and npm run build exit 0; Bastions Siege, Ruined Plain Last Stand, Hollow Citadel Fortress Siege and Ruined Plain Duel boot with errors []. Release summary at the top of this file. Not merged, not deployed: Tim types deploy. |
 
-Done: 39/40
+Done: 40/40
 
 ## Phase D summary (Steps 18-22: elements) — for Tim
 What changed, in plain words:
