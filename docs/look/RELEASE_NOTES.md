@@ -19,6 +19,7 @@ The 100-step look and movement plan (`ELEMENTAL_BASTIONS_MASTER_PLAN.md`, progre
 - Faces react (effort, wince, shout); eyes and head turn to the nearest foe.
 - Captains fade into crowd soldiers instead of popping; the crowd varies in height and colour, runs at matched speed.
 - Officers and squad leaders carry tall banners in their side's colour.
+- Lacquer plates show worn, lighter rims at their edges and seams (baked into vertex colours at load).
 - Pictures: `docs/look/phaseC/captains.jpg`, `docs/look/phaseC/crowd-vs-baseline.jpg`.
 
 ### Movement and fights (Steps 32-55)
@@ -39,13 +40,18 @@ The 100-step look and movement plan (`ELEMENTAL_BASTIONS_MASTER_PLAN.md`, progre
 ### Maps (Phases E-G, Steps 65-84)
 - The Four Bastions: new ground, grass fields, trees, bushes and rocks, roads with stone lanterns, weathered walls and
   gates, roofs, yards, plaza lanterns, chimney smoke, hazed mountain ridges, birds. `docs/look/bastions-final/`.
+- More kinds of tree: gold ginkgos among the maples, tall cedars among the pines, bamboo clumps round the field;
+  ferns round tree feet; crowns choose needles or broad leaves per tree.
+- Drifting cloud shadows on the ground (Medium / High, on maps that ask for them).
 - The Ruined Plain and the Hollow Citadel share the new ground and plants.
 - The match setup's Map row shows a picture of each map; a loading card while a new map builds; `?map=<id>` links.
 
 ### New map: Kagami Caldera (Phase H, Steps 85-96)
 - A crater lake with four causeways to the Mirror Shrine and its giant cedar; Ashmark's steaming basalt, Stoneward's
   Thousand Steps, Galehorn's Sky Arch, Tidecrest and the Spillway Falls; a sea of clouds past the rim. Conquest.
-- Pictures: `docs/look/phaseH/`, `docs/look/lowpass/`, `docs/maps/caldera/`.
+- Each side of the caldera has its own trees: red and scorched maples (some bare) by Ashmark, gold by Stoneward,
+  pale maples and blue-green pines by Galehorn, green by Tidecrest.
+- Pictures: `docs/look/phaseH/`, `docs/look/lowpass/`, `docs/maps/caldera/`, release set `docs/look/release/`.
 
 ### Under the hood
 - Switching maps no longer leaks GPU memory (Step 97).
@@ -59,6 +65,7 @@ The 100-step look and movement plan (`ELEMENTAL_BASTIONS_MASTER_PLAN.md`, progre
 ## Known limits
 - Mantle up ledges (Step 43) is not in the game: there is no climbable ledge geometry yet.
 - No new strafe / shove / cheer clips for the crowd; the far trees are thinned cards, not baked impostors.
+- Load times grew 9-13% per map (software WebGL; within the plan's 20% limit). A 100-a-side battle ran with no errors.
 - Numbers are measured with software WebGL in a cloud machine: they compare builds, not phones.
 
 ## What to test on a real phone
