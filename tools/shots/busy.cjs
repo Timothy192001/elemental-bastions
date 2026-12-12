@@ -2,7 +2,7 @@
 // after every step that adds things to the scene.
 // usage: node busy.cjs [quality] [map]     quality low | medium | high (default medium), map id (default bastions)
 // env: SEED (default 7), RUNS (default 1), PORT (default 47321), PHONE=1 (844x390 touch screen; default 1280x720),
-//      JSON=1 (one JSON line per run only)
+//      JSON=1 (one JSON line per run only), LOADWAIT (s to wait for play, 600)
 // Needs the dev server (npm run dev). The fight: the player (Fire) faces two armies of 25 meeting 10 m ahead, every
 // team filled to 50 (army hook; on the Ruined Plain and the Hollow Citadel their own mode's foes instead), 12 of them
 // drawn as full captains (fullCaptains), the player's flamethrower lighting the grass for the first 3 s, then strikes.
@@ -57,7 +57,7 @@ async function run(browser) {
   await p.waitForFunction(() => window.__bastions, null, { timeout: 300000 })
   await p.click('#choices .choice[data-faction="fire"]', { timeout: 300000 })
   await p.click('.ebq-start', { timeout: 300000 })
-  await p.waitForFunction(() => window.__bastions.snapshot().state === 'play', null, { timeout: 600000, polling: 200 })
+  await p.waitForFunction(() => window.__bastions.snapshot().state === 'play', null, { timeout: +(process.env.LOADWAIT || 600) * 1000, polling: 200 })
   const B = (f, a) => p.evaluate(f, a)
   const on = await B(() => window.__bastions.mapInfo().map)
   if (on !== map) throw new Error(`asked for map ${map} but the match is on ${on}`)

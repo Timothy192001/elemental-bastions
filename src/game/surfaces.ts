@@ -34,7 +34,8 @@ export const LAKE_LOOK = {
   // the shore line the foam and depth read from, m past the waterline (the mesh still reaches 3 m past it); the
   // gentle beach made a 3 m line show as a wide white ring
   shore: 0.3,
-  // foam band width (m; the lagoon's is 2.6) and how far past the waterline the water mesh reaches
+  // foam band width (m; the lagoon's is 2.6) and how far past the waterline the water mesh reaches (past the shore
+  // line the shader fades the water out, Step 81)
   foam: 1.1,
   edge: 1.2,
   // linear colours (they go into the shader as they are): a dark mountain lake, teal at the edges
@@ -260,6 +261,10 @@ function waterMaterial(
         float band = max(shore, padBand * 0.8);
         float lace = texture2D(uNoise, vWPos.xz * 0.32 + vec2(uTime * 0.03, -uTime * 0.02)).a;
         float foam = band * smoothstep(0.45, 0.7, lace + band * 0.45 + 0.12 * sin(uTime * 1.4 - wDist * 1.6));
+        // Step 81: past the shore line (only the lake's mesh reaches onto the beach) the water and its foam fade out, or
+        // the flat sheet over the sand read as a solid white rim
+        float wPast = smoothstep(0.0, 0.5, wDist - uLagoon.z);
+        foam *= 1.0 - wPast;
         foam = clamp(foam + wCrest * 0.35, 0.0, 1.0);
         diffuseColor.rgb = mix(mix(uShallow, uDeep, wDepth), vec3(0.92, 0.96, 0.97), foam);
         float wAlpha = mix(mix(0.3, 0.86, wDepth), 0.97, uBody);`,
@@ -288,7 +293,7 @@ function waterMaterial(
         '#include <opaque_fragment>',
         `// fresnel: looking across the water it turns to a mirror of the sky
         float fres = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 4.0);
-        diffuseColor.a = clamp(max(mix(wAlpha, 1.0, fres * 0.85), foam * 0.95), 0.0, 1.0);
+        diffuseColor.a = clamp(max(mix(wAlpha, 1.0, fres * 0.85), foam * 0.95), 0.0, 1.0) * (1.0 - wPast);
         // a reflection that would hit the crater wall (below the rim) shows the wall's colour, not the sky
         vec3 wR = reflect(normalize(vWPos - cameraPosition), normalize(vec3(-wSlope.x, 1.0, -wSlope.y)));
         float wWall = (1.0 - smoothstep(uRim.x - uRim.y, uRim.x + uRim.y, wR.y)) * uRim.z * (1.0 - foam);
