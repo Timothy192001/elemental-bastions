@@ -51,6 +51,10 @@ then `PORT=47400 node <script>`.
   and phone landscape (844x390, touch), HUD hidden, sim frozen, camera pinned. Pictures in `shots/look/<label>/`, one
   contact sheet per view in `docs/look/<label>/<map>-<quality>-<view>.jpg` (under 400 KB). `VIEWS=desktop`, `ONLY=spot,spot`,
   `TOD`, `WEATHER`, `ELEMENT`. About 8 minutes per view in a cloud container (software WebGL).
+  `SPOTS=phaseC` reads `spots/phaseC.json` instead (Step 31: the captain front / side / back / face and the crowd; run
+  once per `ELEMENT` and `TOD`, label `phaseC/<element>-<tod>`).
+- `loadtime.cjs` (Step 82): seconds from Start to the first frame of play on each map, a fresh page per map, fastest of
+  `ROUNDS` (2). `MAPS`, `QUALITY`, `PORT`. Compare two builds in one session (software WebGL, not a phone).
 - `look-sheet.cjs <out.jpg> <title> <pictures...>` (Step 2.4): the contact sheet on its own (a blank page's canvas, no new packages).
 - `busy.cjs [quality] [map]` (Step 4): the busy-fight benchmark: seeded (`SEED`, default 7), the player (Fire) facing two
   armies of 25 meeting 10 m ahead, every team filled to 50, 12 full captains, the flamethrower lighting the grass, then

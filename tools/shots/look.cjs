@@ -1,7 +1,7 @@
 // Look spots (look-and-move plan, Step 2): fixed-camera pictures of one map for before / after sheets.
 // usage: node look.cjs <label> [quality] [map]      quality low | medium | high (default medium), map id (default bastions)
 // env: VIEWS=desktop,phone (default both), ONLY=spot,spot (some spots), PORT (default 47321), TOD (time of day id),
-//      WEATHER (clear | rain), ELEMENT (the player's bastion, default earth)
+//      WEATHER (clear | rain), ELEMENT (the player's bastion, default earth), SPOTS (spot file name in spots/, e.g. phaseC)
 // Needs the dev server (npm run dev). Run from this folder. Each picture: HUD hidden, the sim frozen (freezeSim) and the
 // camera pinned (pinCamera), so a before and an after of the same spot match exactly. Spots live in
 // spots/look-<map>.json: { name: { from, to, player?, run?, rel?, crowd? } }
@@ -29,7 +29,7 @@ const VIEWS = {
   phone: { viewport: { width: 844, height: 390 }, hasTouch: true },
 }
 const views = (process.env.VIEWS || 'desktop,phone').split(',')
-const spotFile = path.join(__dirname, 'spots', `look-${map}.json`)
+const spotFile = path.join(__dirname, 'spots', process.env.SPOTS ? `${process.env.SPOTS}.json` : `look-${map}.json`)
 let spots = JSON.parse(fs.readFileSync(spotFile, 'utf8'))
 if (process.env.ONLY) {
   const only = process.env.ONLY.split(',')
