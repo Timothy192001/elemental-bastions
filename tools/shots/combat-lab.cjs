@@ -60,6 +60,43 @@ const SEQUENCES = {
       return { info, events: log.map((e) => `${e.t}s ${e.kind}${e.pressAgo !== undefined ? ' press ' + e.pressAgo + 's before' : ''}${e.dmg !== undefined ? ' dmg ' + e.dmg : ''}`) }
     })
   },
+  // Step 5: Earth lights on a blocking captain dummy until its balance breaks; how many, and how long broken
+  // Step 5: Earth lights (a press every 0.3 s: the 4-hit combo over and over) on a captain dummy until its Balance breaks,
+  // standing (clean hits) and blocking (60% each); how many lights, and the broken time
+  'balance-break': async (B) => {
+    const out = {}
+    for (const how of ['stand', 'block']) {
+      const d = await B((a) => { window.__bastions.combatLog(true); return window.__bastions.spawnDummy(a.foe, a.how, 2.2, 2000) }, { foe: FOE, how })
+      out[how] = await B((id) => {
+        const h = window.__bastions
+        let brokeAt = -1
+        let brokenLen = 0
+        for (let k = 0; k < 300 && brokeAt < 0; k++) {
+          h.hold({ yaw: 0 })
+          if (k % 3 === 0) h.press('light', 0.02)
+          h.advanceSim(0.1)
+          const b = h.fightInfo().bal[id]
+          if (b && b.broken > 0) {
+            brokeAt = h.combatInfo().t
+            brokenLen = b.broken
+          }
+        }
+        h.hold({ yaw: 0 })
+        const log = h.combatLog(false)
+        let len = 0
+        for (let k = 0; k < 40; k++) {
+          h.advanceSim(0.1)
+          const b = h.fightInfo().bal[id]
+          if (!b || b.broken <= 0) break
+          len += 0.1
+        }
+        const after = h.fightInfo().bal[id]
+        h.combatLog(true)
+        return { lights: log.filter((e) => (e.kind === 'blocked' || e.kind === 'hit') && e.on === id).length, broke: brokeAt >= 0, brokenLen, brokenSeen: +len.toFixed(1), barAfter: after && after.v }
+      }, d.id)
+    }
+    return { info: await B(() => window.__bastions.combatInfo()), ...out }
+  },
   // a dodge just before the dummy's blow
   'dodge': async (B) => {
     await B((foe) => { window.__bastions.combatLog(true); return window.__bastions.spawnDummy(foe, 'attack2s', 2.2) }, FOE)

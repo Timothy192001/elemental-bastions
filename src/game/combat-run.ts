@@ -8,6 +8,7 @@
 
 import type { ElementId } from './elements.ts'
 import { combatTarget, type TargetFoe } from './combat-target.ts'
+import { addBalance, canSafetyRoll, endBreak, hitBalance, isBroken, makeBalance, parryBalance, share, stepBalance, type BalanceKind, type BalanceState } from './balance.ts'
 
 /** What the runner sees of a fighter (a snapshot the host fills; the runner never keeps one past a tick). */
 export interface CombatUnit {
@@ -20,6 +21,11 @@ export interface CombatUnit {
   hp: number
   maxHp: number
   player: boolean
+  /** Step 5: which balance bar the fighter has, and what it is doing now (for recovery) */
+  kind: BalanceKind
+  guarding: boolean
+  attacking: boolean
+  staggered: boolean
 }
 
 export interface CombatStrike {
@@ -50,6 +56,8 @@ export interface CombatHost {
   /** a floating word over a point */
   text(x: number, y: number, z: number, word: string, color: string): void
   sfx(cue: string): void
+  /** Step 5: the fighter's balance broke: stop it for `seconds` (no attack, block or dodge) */
+  broken(id: number, seconds: number): void
 }
 
 export interface CombatEvent {
@@ -69,6 +77,8 @@ export class CombatRunner {
   private foes: TargetFoe[] = []
 
   private host: CombatHost
+  /** Step 5: balance bars by fighter id (made on the first balance damage) */
+  readonly bal = new Map<number, BalanceState>()
 
   constructor(host: CombatHost) {
     this.host = host
@@ -76,6 +86,7 @@ export class CombatRunner {
 
   update(dt: number): void {
     this.time += dt
+    this.stepBalances(dt)
     const p = this.host.player()
     if (!p || !p.alive) {
       this.target = -1
@@ -92,6 +103,73 @@ export class CombatRunner {
     this.target = next
   }
 
+  // Step 5: balance ----------------------------------------------------------------------------------------------
+  private stepBalances(dt: number): void {
+    if (this.bal.size === 0) return
+    for (const u of this.host.units()) {
+      const b = this.bal.get(u.id)
+      if (!b) continue
+      if (!u.alive) {
+        this.bal.delete(u.id)
+        continue
+      }
+      stepBalance(b, dt, { guarding: u.guarding, attacking: u.attacking, staggered: u.staggered && !isBroken(b), hpShare: u.maxHp > 0 ? u.hp / u.maxHp : 1 })
+    }
+  }
+
+  private barOf(u: { id: number; kind: BalanceKind; player: boolean }): BalanceState {
+    let b = this.bal.get(u.id)
+    if (!b || b.kind !== u.kind) {
+      b = makeBalance(u.kind, u.player)
+      this.bal.set(u.id, b)
+    }
+    return b
+  }
+
+  private land(b: BalanceState, victim: number, by: number, amount: number, how: 'hit' | 'block' | 'parry'): boolean {
+    if (!addBalance(b, amount, how)) return false
+    this.event('broken', by, victim)
+    this.host.broken(victim, b.brokenLen)
+    return true
+  }
+
+  /** A hit (clean or blocked) of `damage` from a fighter whose base damage is `baseDamage`. Returns true if it broke the victim. */
+  balanceHit(victim: { id: number; kind: BalanceKind; player: boolean }, by: number, el: ElementId, damage: number, baseDamage: number, blocked: boolean, extra = 0): boolean {
+    return this.land(this.barOf(victim), victim.id, by, hitBalance(el, damage, baseDamage) + extra, blocked ? 'block' : 'hit')
+  }
+
+  /** A parry: `defender` parried `attacker` (perfect or not, a heavy or not). */
+  balanceParry(defender: { id: number; kind: BalanceKind; player: boolean }, attacker: { id: number; kind: BalanceKind; player: boolean } | null, perfect: boolean, heavy: boolean): void {
+    const p = parryBalance(perfect, heavy)
+    if (p.defender > 0) this.land(this.barOf(defender), defender.id, attacker?.id ?? -1, p.defender, 'hit')
+    if (attacker) this.land(this.barOf(attacker), attacker.id, defender.id, p.attacker, 'parry')
+  }
+
+  /** Balance damage put straight on a fighter (Read Counter, riposte extras). */
+  balanceAdd(victim: { id: number; kind: BalanceKind; player: boolean }, by: number, amount: number): boolean {
+    return this.land(this.barOf(victim), victim.id, by, amount, 'hit')
+  }
+
+  isBroken(id: number): boolean {
+    const b = this.bal.get(id)
+    return !!b && isBroken(b)
+  }
+
+  /** 0..1 fill (0 for a fighter with no bar yet) */
+  balanceShare(id: number): number {
+    const b = this.bal.get(id)
+    return b ? share(b) : 0
+  }
+
+  /** The player's safety roll out of a break: true (and the break ends) if it is allowed now. */
+  safetyRoll(id: number): boolean {
+    const b = this.bal.get(id)
+    if (!b || !canSafetyRoll(b)) return false
+    endBreak(b)
+    this.event('safety-roll', id, id)
+    return true
+  }
+
   event(kind: string, by: number, on: number, note?: string): void {
     if (this.events.length >= 200) this.events.shift()
     const e: CombatEvent = { t: +this.time.toFixed(3), kind, by, on }
@@ -102,10 +180,13 @@ export class CombatRunner {
   clear(): void {
     this.target = -1
     this.events.length = 0
+    this.bal.clear()
     this.time = 0
   }
 
   info() {
-    return { target: this.target, events: this.events.length, last: this.events.slice(-5) }
+    const bal: Record<number, { v: number; broken: number; breaks: number }> = {}
+    for (const [id, b] of this.bal) bal[id] = { v: +b.value.toFixed(1), broken: +b.brokenT.toFixed(2), breaks: b.breaks }
+    return { target: this.target, events: this.events.length, last: this.events.slice(-5), bal }
   }
 }

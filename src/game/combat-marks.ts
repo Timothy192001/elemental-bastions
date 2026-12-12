@@ -1,0 +1,81 @@
+// Combat depth Step 5: the Ending mark, an original sign (a gold ring split by a slash) over a broken fighter's
+// head, so you can see who can be finished (D9). Eight pooled sprites, one material, drawn on every tier (a sprite
+// is one tiny quad). Placed every frame by game.ts from the runner's broken list.
+
+import * as THREE from 'three'
+
+export const MARKS = {
+  pool: 8,
+  /** metres above the ground */
+  height: 2.45,
+  size: 0.55,
+  /** a slow pulse */
+  pulse: 5,
+}
+
+function markTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = c.height = 64
+  const g = c.getContext('2d') as CanvasRenderingContext2D
+  g.translate(32, 32)
+  g.strokeStyle = '#ffd56a'
+  g.shadowColor = '#ff8a2a'
+  g.shadowBlur = 8
+  g.lineWidth = 6
+  g.beginPath()
+  g.arc(0, 0, 20, 0.35, Math.PI - 0.35)
+  g.stroke()
+  g.beginPath()
+  g.arc(0, 0, 20, Math.PI + 0.35, Math.PI * 2 - 0.35)
+  g.stroke()
+  g.lineWidth = 5
+  g.beginPath()
+  g.moveTo(-14, 14)
+  g.lineTo(14, -14)
+  g.stroke()
+  const t = new THREE.CanvasTexture(c)
+  t.colorSpace = THREE.SRGBColorSpace
+  return t
+}
+
+export class EndingMarks {
+  private sprites: THREE.Sprite[] = []
+  private used = 0
+  private time = 0
+
+  constructor(scene: THREE.Scene) {
+    const mat = new THREE.SpriteMaterial({ map: markTexture(), transparent: true, depthWrite: false, depthTest: false, fog: false })
+    for (let i = 0; i < MARKS.pool; i++) {
+      const s = new THREE.Sprite(mat)
+      s.visible = false
+      s.renderOrder = 5
+      s.scale.setScalar(MARKS.size)
+      scene.add(s)
+      this.sprites.push(s)
+    }
+  }
+
+  /** Start a frame's list. */
+  begin(dt: number): void {
+    this.time += dt
+    this.used = 0
+  }
+
+  /** A mark over a broken fighter standing at (x, y, z) (y = the ground). Past the pool, nothing. */
+  add(x: number, y: number, z: number): void {
+    if (this.used >= this.sprites.length) return
+    const s = this.sprites[this.used++]
+    s.visible = true
+    s.position.set(x, y + MARKS.height, z)
+    s.scale.setScalar(MARKS.size * (1 + 0.12 * Math.sin(this.time * MARKS.pulse)))
+  }
+
+  /** Hide the ones not used this frame. */
+  end(): void {
+    for (let i = this.used; i < this.sprites.length; i++) this.sprites[i].visible = false
+  }
+
+  get shown(): number {
+    return this.used
+  }
+}

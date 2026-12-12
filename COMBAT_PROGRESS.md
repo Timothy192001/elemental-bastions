@@ -7,7 +7,7 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 | 2 | Combat lab and duel script | DONE | (this commit) | Hooks combatInfo / combatLog / labQuiet / spawnDummy / press (`combat-lab.ts`, tested); combat-lab.cjs and duel.cjs green; baseline below. No game behaviour changed (the lab only runs when a hook turns it on) |
 | 3 | Combat target adapter and CombatRunner shell | DONE | (this commit) | `combat-target.ts` (nearest foe to the screen centre within 8 m / 1.0 rad; a live lock wins; tested), `combat-run.ts` CombatRunner + CombatHost (tested). Built as `this.fight`, not `this.combat`: that name is already the damage numbers (combat-text.ts). It only picks the target for now; hook `fightInfo()`. lockon.ts is not on main yet, so `locked()` returns -1 (one line to swap) |
 | 4 | Balance rules | DONE | (this commit) | `balance.ts` (pure, tested): bars per kind, light-hit numbers per element, blocks 60%, parries (normal / perfect, flurry +25% within 1.2 s), recovery after 1.0 s (enemies 0.6 s) at 16/s, x2 guarding, slower at low health; Broken times per kind, reset to 50%, player safety roll after 0.5 s. Not wired into play yet (Step 5) |
-| 5 | Balance in the fight | TODO |  |  |
+| 5 | Balance in the fight | DONE (PARTIAL) | (this commit) | Every fighter has a Balance bar (kept in the CombatRunner, not on Fighter, so game.ts stays small): hits, blocks (60%) and parries (attacker +30, defender +4) fill it; full = Broken (stunT: no attack, block or dodge; the stagger pose), x1.5 damage on broken soldiers, player safety roll after 0.5 s. `combat-hud.ts` (`ebb-`): bar under the player's health, top-centre target card (health + balance; orange from 80%, red broken). `combat-marks.ts`: Ending mark sprite over broken fighters (pool 8). Lab: 9 clean Earth lights break a standing captain dummy, 17 on a blocking one (the 60% block rule: 9 x 12 = 108 is the clean count); broken 2.2 s, bar back to 50%. Enemy recovery delay 0.6 -> 0.9 s (Earth's own combo has 0.95 s gaps; a blocking foe recovered between hits). PARTIAL: the horde (Fortress Siege's hundreds of 1-2-hit ashigaru) has no bar, they die before one would matter; the broken pose reuses the stagger clip (no new Hit_Knockback slow + one-knee hold) |
 | 6 | Perfect parry and anti-mash | TODO |  |  |
 | 7 | Perfect dodge and Read Counter | TODO |  |  |
 | 8 | Shed Step (substitution) | TODO |  |  |
@@ -44,7 +44,7 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 | 39 | Phone and performance pass | TODO |  |  |
 | 40 | Release candidate (READY FOR DEPLOY) | TODO |  |  |
 
-Done: 4/40
+Done: 5/40
 
 ## Baseline numbers (Step 2, 12 Dec, cloud container with software graphics: compare runs on the same machine only)
 - busy.cjs medium bastions (desktop 1280x720, seed 7): frame 18.03 ms (sim 2.79, visuals 2.42, render 12.82), 578 draw calls, 2.40 M triangles, 263 particles, 185 alive, 12 full captains. The scene matches docs/look/BUSY.md (579 calls, 2.39 M triangles); the ms are higher because this machine is slower.
@@ -79,4 +79,4 @@ guard.ts, combo.ts, bend.ts, hurt.ts, react.ts, sim.ts or signature.ts, which is
 - (Step 3, naming only) The combat runner is `this.fight` in the code because `this.combat` already meant the damage numbers. No effect on play.
 
 ## Phone tests for Tim
-(none yet)
+- Step 5: NEEDS PHONE TEST: "Punch a blocking enemy captain until his guard breaks: can you see the bar under his health fill, turn orange, then red with a gold mark over his head?"

@@ -207,6 +207,9 @@ import { GUARD, dropGuard, makeGuard, resetGuard, resolveGuard, stepGuard, type 
 // combat-depth 2: the combat lab (test hook only: dummy, scripted presses, event log)
 // combat-depth 3: the combat runner (new combat rules run here, through a small host)
 import { CombatRunner, type CombatHost, type CombatUnit } from './combat-run.ts'
+import { BALANCE, type BalanceKind } from './balance.ts' // combat-depth 5
+import { CombatHud } from './combat-hud.ts' // combat-depth 5
+import { EndingMarks } from './combat-marks.ts' // combat-depth 5
 import { LAB, PRESS_ACTIONS, dummyPlan, makePress, normalizeBehaviour, pressesAt, prunePresses, type DummyBehaviour, type Press, type PressAction } from './combat-lab.ts'
 import {
   cameraPull,
@@ -813,6 +816,9 @@ export class Game {
   private lastDamage = 0
   private hitLog: { w: number; dmg: number; maxHp: number; knock: number; fin: boolean; player: boolean; by: boolean }[] = []
   private hurtFx!: HurtOverlay
+  // combat-depth 5: the Balance bars (`ebb-`) and the Ending marks over broken fighters
+  private fightHud!: CombatHud
+  private endMarks!: EndingMarks
   private hintT = 0
   private nextId = 1
   private startersMade = false
@@ -1206,6 +1212,8 @@ export class Game {
     this.post = new PostFX(this.renderer, this.scene, this.camera)
     this.post.setSize(window.innerWidth, window.innerHeight)
     this.hurtFx = new HurtOverlay(this.hurtEl, (share) => this.post.setDrain(share))
+    this.fightHud = new CombatHud(document.getElementById('hud') as HTMLElement, document.getElementById('hpfill')?.parentElement ?? null) // combat-depth 5
+    this.endMarks = new EndingMarks(this.scene) // combat-depth 5
     this.post.setTier(this.perf.tier)
     this.compileIntoScene()
     this.world.setPlantDetail(this.perf.tier)
@@ -1418,6 +1426,7 @@ export class Game {
     {
       const me = this.phase === 'play' ? this.player() : null
       this.hurtFx.update(raw, me ? me.hp / me.maxHp : 1, !!me?.alive)
+      this.updateFightHud(raw, me ?? null) // combat-depth 5
     }
     if (this.hintT > 0) {
       this.hintT -= raw
@@ -3200,7 +3209,12 @@ export class Game {
         it.wantX = (fx * forward + rx * strafe) * speed
         it.wantZ = (fz * forward + rz * strafe) * speed
         it.jump = this.edge.jump && !stunned
-        it.dodge = this.edge.dodge && !stunned
+        // combat-depth 5: a broken player can roll out of the break after 0.5 s (safety roll, short i-frames)
+        if (this.edge.dodge && stunned && this.fight.safetyRoll(f.id)) {
+          f.stunT = 0
+          f.guard = Math.max(f.guard, BALANCE.safetyIframes)
+        }
+        it.dodge = this.edge.dodge && f.stunT <= 0
         // Simple phone controls: a dodge swiped left / right on Jump goes to that side of the screen.
         if (it.dodge && this.edge.dodgeSide !== 0) {
           it.wantX = rx * this.edge.dodgeSide * Math.max(speed, 1)
@@ -6413,9 +6427,13 @@ export class Game {
     // the Harmonist (9.5) hits a little softer with everything
     const classDmg = (own ? attacker.auraK : 1) * (attacker?.role === 'player' ? damageScale(this.harmonist) : attacker?.hero === 'harmonist' ? damageScale(true) : 1)
     const classKnock = (own ? CLASSES[attacker.cls].knockDealt : 1) * CLASSES[victim.cls].knockTaken * (victim.legion ? legionStats(victim.legion).knockTaken : 1)
-    const damage = (blocked ? strike.damage * GUARD.blockDamage : strike.damage) * classDmg * this.kit.takenK(victim.id)
+    // combat-depth 5: a broken soldier takes more (a broken captain gets the Ending Strike, Step 28)
+    const brokenK = !blocked && this.fight.isBroken(victim.id) && this.balanceKind(victim) !== 'captain' && this.balanceKind(victim) !== 'hero' ? BALANCE.brokenSoldierK : 1
+    const damage = (blocked ? strike.damage * GUARD.blockDamage : strike.damage) * classDmg * this.kit.takenK(victim.id) * brokenK
     const knock = (blocked ? strike.knock * GUARD.blockKnock : strike.knock) * classKnock
     victim.hp -= damage
+    // combat-depth 5: Balance (D1): a clean hit fills the victim's bar, a blocked one 60% of that
+    if (attacker && attacker !== victim && victim.hp > 0 && strike.damage > 0) this.fight.balanceHit(this.balUnit(victim), attacker.id, attacker.bendEl, strike.damage, attacker.damage, blocked)
     if (this.labOn) this.labLog(blocked ? 'blocked' : 'hit', attacker, victim, { dmg: damage, pressAgo: blocked ? victim.grd.sincePress : undefined }) // combat-depth 2
     this.lastDamage = damage
     // the Harmonist's hits (9.7): marked for assists; three or more in one move fill the Storm meter a little
@@ -6642,7 +6660,8 @@ export class Game {
       element: f.faction,
       hp: +f.hp.toFixed(1),
       maxHp: f.maxHp,
-      balance: null as number | null, // Step 4
+      balance: +(this.fight.balanceShare(f.id) * 100).toFixed(1), // combat-depth 5: % full
+      broken: this.fight.isBroken(f.id),
       surge: null as number | null, // Step 23
       shedPips: null as number | null, // Step 8
       aura: { burn: +f.burnT.toFixed(2), soak: +f.soakT.toFixed(2), frost: +f.frostT.toFixed(2), gust: +f.gustT.toFixed(2) },
@@ -6671,8 +6690,10 @@ export class Game {
     // Riposte: the defender's next swing comes sooner (for the player, the combo is ready at once).
     victim.cooldown *= 1 - GUARD.parryRiposte
     victim.combo.recoverT = 0
+    // combat-depth 5: Balance (D1): the parried attacker +30, the defender +4 (perfect parries: Step 6)
+    this.fight.balanceParry(this.balUnit(victim), attacker && melee && attacker.alive ? this.balUnit(attacker) : null, false, false)
     if (!attacker || !melee || !attacker.alive) return
-    attacker.stunT = GUARD.parryStagger
+    attacker.stunT = Math.max(attacker.stunT, GUARD.parryStagger)
     attacker.swing = -1
     cancelCombo(attacker.combo)
     attacker.cooldown = Math.max(attacker.cooldown, GUARD.parryStagger)
@@ -7414,6 +7435,10 @@ export class Game {
       u.hp = f.hp
       u.maxHp = f.maxHp
       u.player = f.role === 'player'
+      u.kind = this.balanceKind(f) // combat-depth 5
+      u.guarding = f.grd.holding
+      u.attacking = f.swing >= 0
+      u.staggered = f.stunT > 0
       return u
     }
     const byId = (id: number) => this.fighters.find((f) => f.id === id)
@@ -7459,7 +7484,62 @@ export class Game {
       // floating words and sounds arrive with the steps that use them (19: combat-text, element-sfx)
       text: (_x, _y, _z, word) => this.fight.event('text', -1, -1, word),
       sfx: (cue) => this.fight.event('sfx', -1, -1, cue),
+      // combat-depth 5: a full Balance bar: no attack, block or dodge for the break (the stagger pose shows it)
+      broken: (id, seconds) => {
+        const f = byId(id)
+        if (!f || !f.alive) return
+        f.stunT = Math.max(f.stunT, seconds)
+        f.swing = -1
+        cancelCombo(f.combo)
+        dropGuard(f.grd)
+        f.cooldown = Math.max(f.cooldown, seconds)
+        f.staggersN++
+        f.sinceStagger = 0
+        f.staggerLen = seconds
+        if (this.labOn) this.labLog('broken', null, f, { note: seconds.toFixed(2) })
+        if (f.role === 'player') this.feel.addTrauma(0.3)
+        else if (this.player() && this.fight.target === f.id) this.feel.hitStop(0.05)
+      },
     }
+  }
+
+  // combat-depth 5: the Balance bars and the Ending marks, every frame on real time
+  private updateFightHud(raw: number, me: Fighter | null): void {
+    const marks = this.endMarks
+    marks.begin(raw)
+    if (me && this.fight.bal.size > 0) {
+      for (const f of this.fighters) {
+        if (f.alive && f !== me && this.fight.isBroken(f.id)) marks.add(f.x, heightAt(f.x, f.z) + f.mv.y, f.z)
+      }
+    }
+    marks.end()
+    if (!me) {
+      this.fightHud.hide()
+      return
+    }
+    const t = this.fight.target >= 0 ? this.fighters.find((f) => f.id === this.fight.target && f.alive) : undefined
+    this.fightHud.update(
+      raw,
+      this.fight.balanceShare(me.id),
+      this.fight.isBroken(me.id),
+      t ? { name: `${ELEMENTS[t.faction].name} ${this.balanceKind(t)}`, hp: t.hp / t.maxHp, balance: this.fight.balanceShare(t.id), broken: this.fight.isBroken(t.id) } : null,
+    )
+  }
+
+  // combat-depth 5: which Balance bar a fighter has
+  private balanceKind(f: Fighter): BalanceKind {
+    if (f.role === 'player') return this.mode.id === 'stand' ? 'hero' : 'captain'
+    if (this.labDummy && f.id === this.labDummy.id) return 'captain'
+    if (f.hero) return 'hero'
+    if (f.legion === 'warlord') return 'warlord'
+    if (f.legion === 'brute') return 'brute'
+    if (f.cls === 'vanguard') return 'vanguard'
+    return 'soldier'
+  }
+
+  /** combat-depth 5: the snapshot the runner's balance calls take */
+  private balUnit(f: Fighter): { id: number; kind: BalanceKind; player: boolean } {
+    return { id: f.id, kind: this.balanceKind(f), player: f.role === 'player' }
   }
 
   private kitHost(): KitHost {
@@ -9854,7 +9934,7 @@ export class Game {
           return self.fighters.filter((f) => f.alive).length
         },
         /** combat-depth 2: a practice dummy of `element`, `ahead` m (default `LAB.spawnAhead`) in front of the player. */
-        spawnDummy(element: ElementId, behaviour: DummyBehaviour = 'stand', ahead = LAB.spawnAhead) {
+        spawnDummy(element: ElementId, behaviour: DummyBehaviour = 'stand', ahead = LAB.spawnAhead, hp = 0) {
           self.labOn = true
           const p = self.player()
           if (!p || !ORDER.includes(element) || !self.foe(p.faction, element)) return null
@@ -9866,6 +9946,7 @@ export class Game {
           const z = p.z + Math.cos(yaw) * ahead
           const f = self.spawnFighter(element, 'skirmish', x, z, yaw + Math.PI)
           f.yaw = Math.atan2(p.x - x, p.z - z)
+          if (hp > 0) f.hp = f.maxHp = hp // combat-depth 5: a sturdier dummy for balance tests
           self.labDummy = { id: f.id, behaviour: normalizeBehaviour(behaviour), t: 0, swings: 0, perils: 0, homeX: x, homeZ: z }
           return { id: f.id, x: +x.toFixed(2), z: +z.toFixed(2), behaviour: self.labDummy.behaviour }
         },

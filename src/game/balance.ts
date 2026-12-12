@@ -25,9 +25,9 @@ export const BALANCE = {
     flurryTime: 1.2,
     flurryStep: 0.25,
   },
-  /** recovery: starts this long after the last balance damage (enemies sooner), then this many points a second */
+  /** recovery: starts this long after the last balance damage (enemies sooner; 0.9 not 0.6: Earth's combo has 0.95 s gaps, Step 5), then this many points a second */
   delay: 1.0,
-  delayEnemy: 0.6,
+  delayEnemy: 0.9,
   regen: 16,
   /** x2 while holding block and not being hit */
   guardK: 2,

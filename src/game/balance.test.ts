@@ -35,11 +35,11 @@ for (const [kind, t] of [['soldier', 1.4], ['warlord', 2.6], ['rival', 2.6]] as 
   near(share(p), 0.5)
 }
 
-// regen delay (enemies 0.6 s, the player 1.0 s), 16 a second, x2 guarding, x0 attacking / staggered
+// regen delay (enemies 0.9 s, the player 1.0 s), 16 a second, x2 guarding, x0 attacking / staggered
 {
   const e = makeBalance('captain')
   addBalance(e, 50)
-  stepBalance(e, 0.5, idle)
+  stepBalance(e, 0.8, idle)
   near(e.value, 50)
   stepBalance(e, 0.2, idle)
   near(e.value, 50 - 16 * 0.2)
@@ -64,7 +64,7 @@ near(healthK(0.2), 0.15)
 {
   const s = makeBalance('captain')
   addBalance(s, 50)
-  stepBalance(s, 0.5, idle)
+  stepBalance(s, 0.8, idle)
   stepBalance(s, 1, { ...idle, hpShare: 0.2 })
   near(s.value, 50 - 16 * 0.15)
 }
