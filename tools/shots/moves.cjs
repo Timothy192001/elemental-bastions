@@ -215,9 +215,15 @@ const STEP = +(process.env.STEP || DEF[1])
   } else if (scene === 'bots') {
     // Step 53: where the armies meet, from a fixed camera: bots circle, strafe and slide
     title = 'Step 53 · bots fighting'
-    await B(() => window.__bastions.advanceSim(20))
+    // a small fight placed in the open between Earth and Fire (a match left to run met nowhere within 20 s)
+    await B(() => {
+      const b = window.__bastions
+      b.placeBots('earth', [[-4, -62, Math.PI / 2], [-4, -58, Math.PI / 2], [-6, -60, Math.PI / 2]])
+      b.placeBots('fire', [[4, -62, -Math.PI / 2], [4, -58, -Math.PI / 2], [6, -60, -Math.PI / 2]])
+      b.advanceSim(2.5)
+    })
     await frames(5)
-    const c = await B(() => window.__bastions.clash())
+    const c = await B(() => { const k = window.__bastions.clash(); return k.n ? k : { x: 0, z: -60, n: 0 } })
     await B((c) => window.__bastions.pinCamera([c.x + 5, 3, c.z + 5], [c.x, 1, c.z]), c)
     clip = { x: 140, y: 40, width: 1000, height: 640 }
     await shoot()
