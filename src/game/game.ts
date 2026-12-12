@@ -227,6 +227,7 @@ import { ULTIMATE, flashTime, galeStep, phoenixHeight, ultCameraSpot, ultDamage,
 import { UltimateVisuals } from './ultimate-visuals.ts' // combat-depth 25
 import { TellVisuals } from './tell-visuals.ts' // combat-depth 30
 import { tellKind, tellSeen, type TellKind } from './tells.ts' // combat-depth 30
+import { makeStunCap, stepStunCap, type StunCap } from './stun-cap.ts' // combat-depth 39
 import { CAPTAIN_PERIL, PERIL, PERIL_NAME, headStomp, perilAnswer, perilOutcome, takeToken, type PerilKind } from './peril.ts' // combat-depth 31
 import { PerilVisuals } from './peril-visuals.ts' // combat-depth 31
 import { RIVAL, RIVALS, rivalCall, rivalFullName, rivalLine, rivalPeril, rivalPhase } from './rival.ts' // combat-depth 32
@@ -877,6 +878,8 @@ export class Game {
   private struckAt = new Map<number, number>()
   private holdBackUntil = 0
   private standoffLog: { result: StandResult; at: number; plan: StandPlan }[] = []
+  /** combat-depth 39: per fighter, how long held stunned in a row (stun-cap.ts) */
+  private stunCaps = new Map<number, StunCap>()
   // combat-depth 35: the Duel (duel.ts) and its HUD; `duelFoe` is the opponent
   private duel: DuelState | null = null
   private duelFoe: Fighter | null = null
@@ -1827,6 +1830,7 @@ export class Game {
     this.rivalBeaten = null
     this.sOff = null // combat-depth 34
     this.sOffAfter = null
+    this.stunCaps.clear() // combat-depth 39
     this.challengeHold = 0
     this.struckAt.clear()
     this.holdBackUntil = 0
@@ -3354,6 +3358,10 @@ export class Game {
       f.stunT = Math.max(0, f.stunT - dt)
       // combat-depth 9: nothing stuns a broken fighter past the end of the break (no stun-locks)
       if (this.fight.bal.size > 0 && f.stunT > 0 && this.fight.isBroken(f.id)) f.stunT = Math.min(f.stunT, this.fight.brokenLeft(f.id))
+      // combat-depth 39: the stun-lock cap: never held more than 2.8 s in a row
+      let cap = this.stunCaps.get(f.id)
+      if (!cap) this.stunCaps.set(f.id, (cap = makeStunCap()))
+      if (stepStunCap(cap, f.stunT > 0, dt)) f.stunT = 0
       f.bendCd = Math.max(0, f.bendCd - dt)
       f.techCd = Math.max(0, f.techCd - dt)
       f.kitCd = Math.max(0, f.kitCd - dt)
@@ -8485,6 +8493,8 @@ export class Game {
           ? 'You are down. A teammate can bring you back, or hold on until the wave is beaten.'
           : this.assault
           ? 'You fell. It cost a ticket; you come back at the war band\'s furthest spawn.'
+          : this.duel // combat-depth 38
+          ? 'K.O.'
           : 'You fell. The core calls you back.',
       )
       this.hintT = 3
@@ -13146,6 +13156,31 @@ export class Game {
           }
         },
         /** Last Stand test: kill every foe on the field at once. */
+        /** combat-depth 39: run the sim `seconds` in 0.1 s steps and report the longest any fighter was held
+         *  stunned (down, staggered, grabbed, frozen) in one go; `keep` tops the player's health up */
+        soak(seconds: number, keep = true) {
+          const held = new Map<number, number>()
+          let max = 0
+          let who = ''
+          let over = 0
+          for (let t = 0; t < seconds && self.phase === 'play'; t += 0.1) {
+            if (keep) {
+              const p = self.player()
+              if (p && p.alive) p.hp = p.maxHp
+            }
+            this.advanceSim(0.1)
+            for (const f of self.fighters) {
+              const h = f.alive && f.stunT > 0 ? (held.get(f.id) ?? 0) + 0.1 : 0
+              if (h > 3 && (held.get(f.id) ?? 0) <= 3) over++
+              held.set(f.id, h)
+              if (h > max) {
+                max = h
+                who = `${f.role} ${f.faction} ${f.legion ?? ''}`.trim()
+              }
+            }
+          }
+          return { max: +max.toFixed(1), who, over3: over, t: +self.matchTime.toFixed(1), phase: self.phase }
+        },
         /** Last Stand: jump to just before wave n (its break ends next tick). */
         standWave(n: number, cap: number | null = null) {
           const st = self.stand

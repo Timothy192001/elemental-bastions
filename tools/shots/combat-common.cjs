@@ -23,7 +23,7 @@ function serve(port, rootDir) {
 }
 
 /** Start a match and return { browser, page, B (evaluate), errors, close }. */
-async function startMatch({ map = 'bastions', mode = 'siege', element = 'earth', quality = 'medium', port = 47430, skill } = {}) {
+async function startMatch({ map = 'bastions', mode = 'siege', element = 'earth', quality = 'medium', port = 47430, skill, duel } = {}) {
   const server = await serve(Number(process.env.PORT || port))
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
   const phone = !!process.env.PHONE
@@ -32,15 +32,16 @@ async function startMatch({ map = 'bastions', mode = 'siege', element = 'earth',
   const errors = []
   page.on('pageerror', (e) => errors.push('pageerror ' + e.message))
   page.on('console', (m) => { if (m.type() === 'error') errors.push('console ' + m.text().slice(0, 200)) })
-  await page.addInitScript(([q, m, mo, sk]) => {
+  await page.addInitScript(([q, m, mo, sk, du]) => {
     try {
       localStorage.setItem('eb_tutorial_seen', '1')
       localStorage.setItem('eb_settings', JSON.stringify({ quality: q }))
       const setup = { map: m, mode: mo, teams: 'ffa' }
       if (sk) setup.difficulty = sk
+      if (du) setup.duel = du
       localStorage.setItem('eb_match', JSON.stringify(setup))
     } catch {}
-  }, [quality, map, mode, skill || null])
+  }, [quality, map, mode, skill || null, duel || null])
   await page.goto(`http://127.0.0.1:${server.address().port}/`)
   await page.waitForFunction(() => window.__bastions, null, { timeout: 300000 })
   await page.click(`#choices .choice[data-faction="${element}"]`, { timeout: 300000 })

@@ -40,7 +40,7 @@ body.eb-phone .ebd-hp { height: 10px; }
 body.eb-phone .ebd-time { font-size: 18px; }
 body.eb-phone .ebd-surge b { width: 18px; height: 4px; }
 body.eb-phone #ebd-call { font-size: 30px; }
-body.eb-duel #vitals, body.eb-duel #ebb-target, body.eb-duel #ebw-bar { display: none !important; }
+body.eb-duel #vitals, body.eb-duel #ebb-target, body.eb-duel #ebw-bar, body.eb-duel #objective, body.eb-duel #corestrip, body.eb-duel #clock { display: none !important; }
 `
 
 export class DuelHud {

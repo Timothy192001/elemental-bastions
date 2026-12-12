@@ -40,11 +40,11 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 | 35 | Duel mode | DONE (PARTIAL) | (this commit) | Duel mode (modes.ts 'duel', duel.ts pure and tested, duel-hud.ts): Ruined Plain, you against one captain of another element or a rival you have beaten; One round / Best of 3 / Best of 5, 99 s rounds, 'Hajime!', both reset between rounds (Surge carries), a ring that pushes you back in, optional Standoff to open each round. End screen: rounds, perfect parries / dodges, reactions, Ending Strikes, best combo, time. Duel run: 2 rounds to a result, errors []. PARTIAL: no torch ring look (the ring is invisible but pushes); the ladder rules are in duel.ts but there is no ladder screen yet. |
 | 36 | Dojo | DONE | (this commit) | Dojo (dojo.ts pure and tested, dojo-hud.ts): Duel's Dojo row turns the opponent into a practice dummy (Stand / Block / Attacks / Perils / Fights) with no rounds and no clock; each block, parry or hit on you is read out (early by N ms, late, PERFECT) on a strip of the last presses, with counts and a 44 px Reset. |
 | 37 | How to play and tutorial | DONE | (this commit) | fight-guide.ts (pure, tested): the Fighting chapter, 12 lines (light, heavy and enders, block, parry, dodge, Shed Step, Balance and Ending Strike, Surge, elements, perils, tells, Challenge), each worded for simple phone / full phone / keyboard / controller with a Dojo or Duel try-it. How to play has a Fighting button. README Fighting section, PAD_HELP (Challenge, Shed Step, Ending Strike) and COMBAT.md D13 updated. No other game names in player text (tested). |
-| 38 | Phase G check | TODO |  |  |
-| 39 | Phone and performance pass | TODO |  |  |
+| 38 | Phase G check | DONE | (this commit) | Phase G check: tsc / test / build 0; Duel boots on the Ruined Plain with errors []; duel-shots.cjs (new) takes the round start, the opening standoff, a round, the Dojo read-out and the Fighting card on desktop and phone -> docs/combat/g-duel.jpg. Fixed from the pictures: in Duel the old top bar (objective, team chip showing 'NaN troops', match clock) sat under the Duel clock: now hidden; the fall line said 'The core calls you back': now 'K.O.'. The Fighting card fits a phone (scrolls inside the card). |
+| 39 | Phone and performance pass | DONE (PARTIAL) | (this commit) | stun-cap.ts (pure, tested): nobody is held stunned more than 2.8 s in a row, then 0.8 s immune (a 10-minute bot Conquest soak had found a 3.6 s chain before it). soak.cjs (new, hook soak()): bot Conquest worst hold 2.8 s, 4.4-7.1 ms a frame, errors []; Last Stand worst 2.9 s, 4.9-5.9 ms, errors []; bot v bot duels (9 rounds) worst 2.8 s. busy.cjs bastions seed 7: Low 11.2 ms, Medium 14.3 ms (Phase D 15.8), High 22.6 ms, errors [] on all. Duel desktop 5.4 / phone 5.5 ms (visuals 0.8-0.9 ms: effects under 1 ms). PARTIAL: the Conquest match was won at 6:38, not 10 min, and the Last Stand soak (the player standing idle) lost the Heartstone in wave 5, not 10; both ended the way a match should, without errors. |
 | 40 | Release candidate (READY FOR DEPLOY) | TODO |  |  |
 
-Done: 37/40
+Done: 39/40
 
 ## Phase D summary (Steps 18-22: elements) — for Tim
 What changed, in plain words:
@@ -114,6 +114,7 @@ guard.ts, combo.ts, bend.ts, hurt.ts, react.ts, sim.ts or signature.ts, which is
 - (Step 3, naming only) The combat runner is `this.fight` in the code because `this.combat` already meant the damage numbers. No effect on play.
 
 ## Phone tests for Tim
+- Step 38: NEEDS PHONE TEST: Play a Best of 3 Duel: does the top of the screen look tidy (just the two health bars, the clock and round pips), and does the K.O. read clearly?
 - Step 37: NEEDS PHONE TEST: Open How to play (the ? button) and press Fighting: are the lines short enough to read on your phone, and do they name your buttons?
 - Step 36: NEEDS PHONE TEST: In Duel, set Dojo to Attacks and practise parries: does the read-out (early / late / perfect) help you find the timing?
 - Step 34: NEEDS PHONE TEST: Challenge a captain (stand still beside him and hold Block, or tap Challenge) and hold Punch: can you tell his fake-outs from the real attack by his feet?
