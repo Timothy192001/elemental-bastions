@@ -6,7 +6,7 @@
 //           dodge (Step 49, locked on: a dodge left, right, back and in; two pictures each),
 //           vault (Step 42, a run over the low ruin wall nearest the middle; the Ruined Plain unless MAP),
 //           sprint (Steps 23 / 34-36: run, sprint, let go), combo (Step 25, the face through a combo), bighit (Step 26: squash, puff, drag), lodfade (Step 27),
-//           seewall (Step 51, live camera outside the Earth city wall),
+//           seewall (Step 51, a fixed camera outside the Earth city wall),
 //           stepin (Step 41, locked on, a strike from 4 m), landing (Step 48, a jump then a ground pound),
 //           bots (Step 53, where the armies meet after 20 s, fixed camera)
 // env MAP (map id; mode by map), START=x,z,yaw (flight and sprint)
@@ -210,16 +210,16 @@ const STEP = +(process.env.STEP || DEF[1])
       log.push({ i, lent: await B(() => window.__bastions.poolInfo().lent) })
     })
   } else if (scene === 'seewall') {
-    // Step 51: the player inside the Earth city with its back to the wall; the live camera behind stands
-    // outside, so the wall is between them: see-through on (first half) and off (second half)
+    // Step 51: the player 2 m inside the Earth city wall, a fixed camera 10 m outside it looking at the player's
+    // chest, so the wall is between them: the cut on (first half; hook seeThrough(true, true) keeps it with a
+    // fixed camera) and off (second half)
     title = 'Step 51 · the wall between camera and player: cut on, then off'
     await start(-62, -104)
-    await B(() => { const b = window.__bastions; b.warp(-62, -104); b.hold({ yaw: -Math.PI / 2 }); b.seeThrough(true) })
-    await frames(40)
+    await B(() => { const b = window.__bastions; b.warp(-62, -104); b.hold({ yaw: Math.PI / 2 }); b.seeThrough(true, true); b.pinCamera([-50, 2.6, -103], [-62, 1.3, -104]) })
+    await frames(30)
     clip = { x: 240, y: 80, width: 800, height: 560 }
     await shoot(async (i) => {
       if (i === Math.floor(FRAMES / 2)) await B(() => window.__bastions.seeThrough(false))
-      await B(() => window.__bastions.hold({ yaw: -Math.PI / 2 }))
       await frames(8)
       if (i === 0) log.push({ see: await B(() => window.__bastions.lookInfo().seeThrough) })
     })

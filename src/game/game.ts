@@ -5362,6 +5362,7 @@ export class Game {
   private bodyN = 0
   private camAssist: CamAssist = 'off'
   private seeOff = false // test hook seeThrough(false)
+  private seeForce = false // test hook seeThrough(true, true): keep the cut with a fixed camera (pictures)
   private aheadX = 0
   private aheadZ = 0
   private landings: Record<LandKind, number> = { soft: 0, hard: 0, roll: 0, runout: 0, heavy: 0 }
@@ -9384,7 +9385,7 @@ export class Game {
       this.camera.lookAt(this.camPin.to)
     }
     // Step 51: the sight line to the player for the see-through hole (off for fixed test cameras and menus)
-    const seeOn = p && p.alive && !this.camPin && !this.seeOff && (this.phase === 'play' || this.phase === 'ending') ? 1 : 0
+    const seeOn = p && p.alive && (!this.camPin || this.seeForce) && !this.seeOff && (this.phase === 'play' || this.phase === 'ending') ? 1 : 0
     SEE.on.value += (seeOn - SEE.on.value) * (1 - Math.exp(-SEE_THROUGH.ease * Math.max(dt, 1 / 60)))
     if (SEE.on.value < 0.01 && !seeOn) SEE.on.value = 0
     SEE.a.value.copy(this.camera.position)
@@ -10667,8 +10668,9 @@ export class Game {
           return { x, z, id: f.id }
         },
         /** Step 51 pictures: the see-through hole on (default) or off. */
-        seeThrough(on: boolean) {
+        seeThrough(on: boolean, withPin = false) {
           self.seeOff = !on
+          self.seeForce = on && withPin
         },
         /** Step 45 pictures: give the foe nearest the player a knockback (m/s). */
         knockFoe(vx: number, vz: number) {
