@@ -41,8 +41,14 @@ export const LAKE_LOOK = {
   shallow: [0.06, 0.17, 0.18] as [number, number, number],
   deep: [0.015, 0.06, 0.085] as [number, number, number],
   // heights stay under the causeway decks (surface + 0.5) so the mist never washes a deck out; `fade` m: a camera
-  // this close above a sheet sees it at a grazing angle, so it fades out there (opacity only)
-  mist: { layers: 3, heights: [0.12, 0.26, 0.4], opacity: 0.13, color: 0xe8e4ea, spin: [0.004, -0.003, 0.002], fade: [1.5, 9] as [number, number], high: [25, 60] as [number, number] },
+  // this close above a sheet sees it at a grazing angle, so it fades out there (opacity only). Step 82: 0.13 and
+  // [1.5, 9] laid a lavender wash over the whole lake from the shore (it read as ice)
+  // what the lake mirrors below the crater's rim: seen from the shore the water reflects the crater wall, not the sky
+  // (it read as ice: the pale dawn sky was mirrored edge to edge). `sin`: the rim's height as the sine of its angle
+  // from the lake (rim ~47 m up ~270 m out, ~10 deg), `soft` the blend band, `k` how much of the reflection it takes;
+  // `color` linear, the lit slope
+  rim: { color: [0.11, 0.085, 0.065] as [number, number, number], sin: 0.22, soft: 0.07, k: 0.9 },
+  mist: { layers: 3, heights: [0.12, 0.26, 0.4], opacity: 0.08, color: 0xe8e4ea, spin: [0.004, -0.003, 0.002], fade: [3, 16] as [number, number], high: [25, 60] as [number, number] },
 }
 
 /** Look plan Step 87.4: how much of the morning mist is left on the lake (1 at the start of a match). */
@@ -164,7 +170,7 @@ function waterMaterial(
   ripples: { value: THREE.Vector4[] },
   lagoon: Circle,
   pad: Circle,
-  look: { calm: number; shallow: [number, number, number]; deep: [number, number, number]; body?: number; foam?: number } = { calm: 1, shallow: [0.16, 0.5, 0.52], deep: [0.02, 0.13, 0.22] },
+  look: { calm: number; shallow: [number, number, number]; deep: [number, number, number]; body?: number; foam?: number; rim?: { color: [number, number, number]; sin: number; soft: number; k: number } } = { calm: 1, shallow: [0.16, 0.5, 0.52], deep: [0.02, 0.13, 0.22] },
 ): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
@@ -186,6 +192,10 @@ function waterMaterial(
     sh.uniforms.uDeep = { value: new THREE.Vector3(...look.deep) }
     sh.uniforms.uBody = { value: look.body ?? 0 }
     sh.uniforms.uFoamW = { value: look.foam ?? 2.6 }
+    // Step 87 / 82: the crater wall in the reflection below the rim (k 0 = off: the lagoon has no crater round it)
+    const rim = look.rim
+    sh.uniforms.uRimCol = { value: new THREE.Vector3(...(rim?.color ?? [0, 0, 0])) }
+    sh.uniforms.uRim = { value: new THREE.Vector3(rim?.sin ?? 0, rim?.soft ?? 0.1, rim?.k ?? 0) }
     sh.vertexShader = withWorldPos(sh.vertexShader)
     sh.fragmentShader = sh.fragmentShader
       .replace(
@@ -203,6 +213,8 @@ function waterMaterial(
         uniform vec3 uDeep;
         uniform float uBody;
         uniform float uFoamW;
+        uniform vec3 uRimCol;
+        uniform vec3 uRim;
         vec2 wHash(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }`,
       )
       .replace(
@@ -277,6 +289,10 @@ function waterMaterial(
         `// fresnel: looking across the water it turns to a mirror of the sky
         float fres = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 4.0);
         diffuseColor.a = clamp(max(mix(wAlpha, 1.0, fres * 0.85), foam * 0.95), 0.0, 1.0);
+        // a reflection that would hit the crater wall (below the rim) shows the wall's colour, not the sky
+        vec3 wR = reflect(normalize(vWPos - cameraPosition), normalize(vec3(-wSlope.x, 1.0, -wSlope.y)));
+        float wWall = (1.0 - smoothstep(uRim.x - uRim.y, uRim.x + uRim.y, wR.y)) * uRim.z * (1.0 - foam);
+        outgoingLight = mix(outgoingLight, uRimCol, wWall);
         #include <opaque_fragment>`,
       )
   }
