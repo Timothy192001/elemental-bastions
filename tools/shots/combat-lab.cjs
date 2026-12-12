@@ -225,6 +225,57 @@ const SEQUENCES = {
       return { s0, s1, s2, tap1, hold3, info: h.combatInfo() }
     })
   },
+  // Step 24: Surge Strike into a wall (a tree / rock / wall collider behind the dummy): wall splat, then 3 lights
+  // juggle it; a Surge Strike on a blocking dummy (blocked: safe, the striker slides back); an Empowered technique
+  // (Surge held as the move starts: free, x1.4) against the same technique plain
+  'surge-strike': async (B) => {
+    const d = await B((foe) => { window.__bastions.combatLog(true); return window.__bastions.spawnDummy(foe, 'stand', 2.0, 3000, 'samurai') }, FOE)
+    const wall = await B((id) => window.__bastions.labNearWall(id), d.id)
+    return B(([id, w]) => {
+      const h = window.__bastions
+      if (w) h.hold({ yaw: w.yaw })
+      const pick = () => h.combatLog(true).filter((e) => ['surge-strike', 'surge-blocked', 'empower', 'wall-splat', 'crumple', 'hit', 'blocked', 'juggle', 'launch'].includes(e.kind)).map((e) => `${e.t}s ${e.kind}${e.dmg !== undefined ? ' ' + e.dmg : ''}${e.note ? ' ' + e.note : ''}`)
+      h.labSurge(100)
+      h.press('surge', 0.05, 0.1)
+      for (let i = 0; i < 3; i++) h.press('light', 0.55 + i * 0.28, 0.1)
+      h.advanceSim(2.6)
+      const splat = pick()
+      const u = h.unit(id)
+      return { wall: w, splat, foe: u && { hp: u.hp, y: u.y }, surge: h.combatInfo().player.surge, info: h.combatInfo() }
+    }, [d.id, wall])
+  },
+  'surge-block': async (B) => {
+    await B((foe) => { window.__bastions.combatLog(true); return window.__bastions.spawnDummy(foe, 'block', 2.0, 3000, 'samurai') }, FOE)
+    return B(() => {
+      const h = window.__bastions
+      const pick = () => h.combatLog(true).filter((e) => ['surge-strike', 'surge-blocked', 'hit', 'blocked', 'broken'].includes(e.kind)).map((e) => `${e.t}s ${e.kind}${e.dmg !== undefined ? ' ' + e.dmg : ''}${e.note ? ' ' + e.note : ''}`)
+      const before = h.combatInfo()
+      h.labSurge(100)
+      h.press('surge', 0.05, 0.1)
+      h.advanceSim(1.2)
+      const after = h.combatInfo()
+      return { log: pick(), foeBalance: [before.target && before.target.balance, after.target && after.target.balance], playerZ: [before.player.z, after.player.z], info: after }
+    })
+  },
+  'empower': async (B) => {
+    await B((foe) => { window.__bastions.combatLog(true); return window.__bastions.spawnDummy(foe, 'stand', 6, 3000, 'samurai') }, FOE)
+    return B(() => {
+      const h = window.__bastions
+      const pick = () => h.combatLog(true).filter((e) => ['empower', 'hit', 'surge'].includes(e.kind)).map((e) => `${e.t}s ${e.kind}${e.dmg !== undefined ? ' ' + e.dmg : ''}${e.note ? ' ' + e.note : ''}`)
+      h.labSurge(100)
+      const e0 = h.kitInfo ? h.kitInfo().energy : null
+      h.labMove('attack', 'tech1')
+      h.advanceSim(2.5)
+      const plain = pick()
+      h.advanceSim(3)
+      h.press('surge', 0.05, 0.5)
+      h.advanceSim(0.2)
+      h.labMove('attack', 'tech1')
+      h.advanceSim(2.5)
+      const emp = pick()
+      return { plain, emp, surge: h.combatInfo().player.surge, e0, info: h.combatInfo() }
+    })
+  },
   // Step 16: Combo assist on: four light taps at a vanguard: lights 1-3 blocked, the 4th becomes the Breaker
   // (assist) and opens the shield
   'assist': async (B) => {

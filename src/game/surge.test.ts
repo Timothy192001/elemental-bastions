@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
+import { HEAVY, heavyHit, heavyMove, makeHeavy, startHeavy } from './heavy.ts'
 import {
-  AWAKEN, LAST_BREATH, SURGE, canEmpower, gainSurge, greyBack, greyFromBlock, lastBreathDone, lastBreathReady, makeChord,
+  AWAKEN, LAST_BREATH, SURGE, SURGE_STRIKE, canEmpower, gainSurge, greyBack, greyFromBlock, lastBreathDone, lastBreathReady, makeChord,
   makeLastBreath, makeSurgeButton, segments, spendSurge, startAwakening, stepAwakening, stepChord, stepSurgeButton,
 } from './surge.ts'
 
@@ -114,4 +115,21 @@ assert.deepEqual(tap(3, { harmonist: true }, 0.7), ['strike'])
   assert.equal(lastBreathReady(s, 0.1, 99), false, 'once a match')
 }
 
+// Step 24: the Surge Strike is a heavy kind with the D4 numbers (heavy.ts mirrors SURGE_STRIKE)
+for (const el of ['earth', 'fire', 'air', 'water'] as const) {
+  const m = heavyMove(el, 'surge')
+  assert.equal(m.startup, SURGE_STRIKE.startup)
+  assert.equal(m.damage, SURGE_STRIKE.damage)
+  assert.equal(m.balance, SURGE_STRIKE.balance)
+  assert.equal(m.armour, SURGE_STRIKE.armour, 'two hits of armour')
+  assert.ok(m.knock >= 22, 'knocks down (react.ts knock 22)')
+  assert.ok(m.damage > HEAVY.neutral[el].damage)
+  const s = makeHeavy(el)
+  assert.equal(startHeavy(s, el, 'surge'), true)
+  assert.equal(s.phase, 'startup', 'no charge')
+  const h = heavyHit(s)
+  assert.ok(Math.abs(h.balance * 0.6 * h.guardCrush - SURGE_STRIKE.blockBalance) < 1e-6, 'blocked: 40 balance on the blocker')
+}
+assert.notEqual(heavyMove('earth', 'surge').name, heavyMove('fire', 'surge').name)
+assert.ok(SURGE.empowerK === 1.4)
 console.log('surge ok')

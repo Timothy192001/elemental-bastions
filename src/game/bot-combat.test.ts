@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { BOT_COMBAT, GUARD_LEAD, backsOff, guardKind, guardPress, BOT_HEAVY, botHeavy } from './bot-combat.ts'
+import { botSurge, BOT_COMBAT, GUARD_LEAD, backsOff, guardKind, guardPress, BOT_HEAVY, botHeavy } from './bot-combat.ts'
 import { GUARD } from './guard.ts'
 
 assert.equal(BOT_COMBAT.recruit.perfectParry, 0.05)
@@ -29,4 +29,11 @@ assert.equal(botHeavy('shogun', 3, true, { cls: 'samurai', blocking: true }, 0.1
 assert.equal(botHeavy('shogun', 3, true, { cls: 'shinobi', blocking: false }, 0.1, 0.5)?.kind, 'rising')
 assert.equal(botHeavy('shogun', 3, true, { cls: 'samurai', blocking: false }, 0.1, 0.5)?.kind, 'ender')
 assert.ok(BOT_HEAVY.recruit.ender < BOT_HEAVY.samurai.ender && BOT_HEAVY.samurai.ender < BOT_HEAVY.shogun.ender)
+// combat-depth 24-27: bots spend Surge like the player
+assert.equal(botSurge('shogun', 0, false, 2, 0), null, 'no meter, no Surge')
+assert.equal(botSurge('shogun', 1, false, 2, 0.1), 'strike')
+assert.equal(botSurge('shogun', 1, false, 8, 0.1), null, 'too far for a strike')
+assert.equal(botSurge('shogun', 3, false, 5, 0.3), 'ultimate')
+assert.equal(botSurge('recruit', 3, false, 5, 0.3), null, 'a recruit seldom spends it')
+assert.equal(botSurge('samurai', 0, true, 3, 0.4), 'lastBreath')
 console.log('bot-combat ok')

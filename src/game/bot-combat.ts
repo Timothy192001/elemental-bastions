@@ -59,7 +59,7 @@ export const BOT_HEAVY: Record<Difficulty, { ender: number; charged: number; hol
   shogun: { ender: 0.4, charged: 0.2, hold: 1.05, answer: true },
 }
 
-export type BotHeavyKind = 'neutral' | 'rising' | 'breaker' | 'ender'
+export type BotHeavyKind = 'neutral' | 'rising' | 'breaker' | 'ender' | 'surge' // combat-depth 24: 'surge' = Surge Strike
 
 /**
  * What a bot captain does instead of its next light, if anything. `lights`: lights landed in this chain so far;
@@ -80,3 +80,20 @@ export function botHeavy(d: Difficulty, lights: number, chainEnds: boolean, foe:
   return { kind: n >= 3 ? 'ender' : n === 2 ? 'breaker' : 'rising', hold: 0 }
 }
 
+
+/** combat-depth 24-27: how bot captains spend Surge (same rules and meter as the player). Per swing chance with the
+ * segments it needs: Surge Strike (1), Ultimate (3); Last Breath when its health allows (every captain may). */
+export const BOT_SURGE = {
+  recruit: { strike: 0.04, ultimate: 0.1, lastBreath: 0.3 },
+  samurai: { strike: 0.1, ultimate: 0.25, lastBreath: 0.5 },
+  shogun: { strike: 0.18, ultimate: 0.5, lastBreath: 0.8 },
+}
+
+/** What a bot captain spends Surge on at its next swing, if anything. */
+export function botSurge(d: Difficulty, segs: number, lastBreath: boolean, foeDist: number, roll: number): 'strike' | 'ultimate' | 'lastBreath' | null {
+  const c = BOT_SURGE[d]
+  if (lastBreath && foeDist <= 3.5 && roll < c.lastBreath) return 'lastBreath'
+  if (segs >= 3 && foeDist <= 6 && roll < c.ultimate) return 'ultimate'
+  if (segs >= 1 && foeDist <= 4 && roll < c.strike) return 'strike'
+  return null
+}

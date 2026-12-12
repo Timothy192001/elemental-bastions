@@ -5,7 +5,8 @@
 
 import type { ElementId } from './elements.ts'
 
-export type HeavyKind = 'neutral' | 'rising' | 'breaker' | 'ender'
+// combat-depth 24: 'surge' is the Surge Strike (one Surge segment, surge.ts SURGE_STRIKE); it runs on the heavy machinery
+export type HeavyKind = 'neutral' | 'rising' | 'breaker' | 'ender' | 'surge'
 
 export interface HeavyMove {
   name: string
@@ -61,22 +62,46 @@ export const HEAVY = {
   breakerBalance: 45,
 }
 
+/** combat-depth 24: the Surge Strike per element (D4 numbers; the look in game.ts surgeLook): Earth's rock
+ * shoulder, Fire's jet elbow, Air's spiral palm, Water's wave palm. Two hits of armour, closes in 3 m, x2.0, 60 balance,
+ * knocks down. Numbers mirror surge.ts SURGE_STRIKE (heavy.ts does not import surge.ts, to stay a leaf). */
+export const SURGE_MOVE = {
+  name: { earth: 'Mountain Shoulder', fire: 'Jet Elbow', air: 'Spiral Palm', water: 'Breaker Wave Palm' } as Record<ElementId, string>,
+  clip: { earth: 'Kata_Cannon', fire: 'Kata_Cannon', air: 'Kata_Palm', water: 'Kata_Palm' } as Record<ElementId, string>,
+  startup: 0.42,
+  active: 0.1,
+  recovery: 0.4,
+  damage: 2.0,
+  balance: 60,
+  armour: 2,
+  knock: 24,
+  reach: 1.45,
+  /** a blocked Surge Strike: the blocker takes 40 balance (60 x the 0.6 block share x this) */
+  guardCrush: 40 / 36,
+}
+
+export function surgeMove(el: ElementId): HeavyMove {
+  const m = SURGE_MOVE
+  return move(m.name[el], m.startup, m.active, m.recovery, m.damage, m.balance, { armour: m.armour, knock: m.knock, reach: m.reach, clip: m.clip[el], burn: el === 'fire' ? 2 : 0, soak: el === 'water' })
+}
+
 /** The ender for a heavy pressed after `lightsDone` lights (0 = a plain neutral heavy). */
 export function enderFor(lightsDone: number): HeavyKind {
   return lightsDone >= 3 ? 'ender' : lightsDone === 2 ? 'breaker' : lightsDone === 1 ? 'rising' : 'neutral'
 }
 
-const ENDER_NAME: Record<Exclude<HeavyKind, 'neutral'>, Record<ElementId, string>> = {
+const ENDER_NAME: Record<Exclude<HeavyKind, 'neutral' | 'surge'>, Record<ElementId, string>> = {
   rising: { earth: 'Stone Lift', fire: 'Rising Flame Kick', air: 'Sky Sweep', water: 'Spout Lift' },
   breaker: { earth: 'Twin Boulder Fist', fire: 'Ember Elbow', air: 'Palm Gust', water: 'Undertow Palm' },
   ender: { earth: 'Quake Stamp', fire: 'Blaze Wheel', air: 'Cyclone Step', water: 'Ice Lance' },
 }
-const ENDER_CLIP: Record<Exclude<HeavyKind, 'neutral'>, string> = { rising: 'Kata_FlyKick', breaker: 'Kata_Cannon', ender: 'Kata_StompPunch' }
+const ENDER_CLIP: Record<Exclude<HeavyKind, 'neutral' | 'surge'>, string> = { rising: 'Kata_FlyKick', breaker: 'Kata_Cannon', ender: 'Kata_StompPunch' }
 
 /** The move a heavy of this kind is, for an element. */
 export function heavyMove(el: ElementId, kind: HeavyKind): HeavyMove {
   const n = HEAVY.neutral[el]
   if (kind === 'neutral') return n
+  if (kind === 'surge') return surgeMove(el)
   const m: HeavyMove = { ...n, name: ENDER_NAME[kind][el], startup: n.startup * HEAVY.enderStartup, damage: n.damage * HEAVY.enderDamage, armour: 0, clip: ENDER_CLIP[kind] }
   if (kind === 'rising') return { ...m, launch: HEAVY.risingLaunch, push: 0, knock: 1 }
   if (kind === 'breaker') return { ...m, balance: HEAVY.breakerBalance }
@@ -181,7 +206,7 @@ export function armourTakes(s: HeavyState): boolean {
 export function heavyHit(s: HeavyState): { damage: number; balance: number; unblockable: boolean; guardCrush: number; move: HeavyMove } {
   const m = heavyMove(s.el, s.kind)
   const k = s.stage === 2 ? HEAVY.stage2Damage / m.damage : s.stage === 1 ? HEAVY.stage1Damage / m.damage : 1
-  return { damage: m.damage * k, balance: m.balance * (s.stage ? k : 1), unblockable: s.stage === 2, guardCrush: s.stage >= 1 ? HEAVY.guardCrush : 1, move: m }
+  return { damage: m.damage * k, balance: m.balance * (s.stage ? k : 1), unblockable: s.stage === 2, guardCrush: s.kind === 'surge' ? SURGE_MOVE.guardCrush : s.stage >= 1 ? HEAVY.guardCrush : 1, move: m }
 }
 
 /** Lights already landed in the current combo (from ComboState's numbers): what an ender press follows. */

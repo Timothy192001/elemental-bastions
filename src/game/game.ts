@@ -217,10 +217,10 @@ import { stepRoot } from './guard.ts' // combat-depth 15
 import { ASSIST, HIT_STOP, pickEnder } from './assist.ts' // combat-depth 16
 import { EVADE, SHED, botSheds, perfectDodge, shedSpot } from './evade.ts' // combat-depth 7, 8
 import { EvadeVisuals } from './evade-visuals.ts' // combat-depth 7
-import { BOT_COMBAT, backsOff, guardKind, guardPress } from './bot-combat.ts' // combat-depth 9
+import { BOT_COMBAT, backsOff, guardKind, guardPress, botSurge } from './bot-combat.ts' // combat-depth 9
 import { botHeavy, type BotHeavyKind } from './bot-combat.ts' // combat-depth 17
 import { AURA, applyAura, applyWorld, auraFor, makeAura, stepAura, worldAura, type AuraState } from './aura.ts' // combat-depth 18
-import { SURGE, gainSurge, makeSurgeButton, segments, stepSurgeButton, type SurgeAct, type SurgeEvent } from './surge.ts' // combat-depth 23
+import { SURGE, SURGE_STRIKE, canEmpower, gainSurge, makeSurgeButton, segments, spendSurge, stepSurgeButton, type SurgeAct, type SurgeEvent } from './surge.ts' // combat-depth 23-24
 import { initSurgeTouch, type SurgeLook, type SurgeTouch } from './surge-input.ts' // combat-depth 23
 import { REACTION, canReact, clearAura, firestorm, makeReact, react, reacted, reactionDamage, stepReact, type Reaction, type ReactState } from './aura.ts' // combat-depth 19
 import { ReactionWords } from './reaction-words.ts' // combat-depth 19
@@ -855,6 +855,11 @@ export class Game {
   private surgeV = new Map<number, number>()
   private surgeBtn = makeSurgeButton()
   private surgeTouch: SurgeTouch | null = null
+  // combat-depth 24: Empowered moves: armed while the Surge button is down as a move starts; then x1.4 for a while
+  private empowerArm = false
+  private empowerUntil = new Map<number, number>()
+  /** combat-depth 24: a Surge Strike's wall splat / crumple stops the hit's own knockback */
+  private knockCut: Fighter | null = null
   private advantageOn = true // combat-depth 20: the Element advantage setting
   private heavyPressAt = -99 // combat-depth 21
   private swirling = false
@@ -1744,6 +1749,7 @@ export class Game {
     this.airAt.clear()
     this.rzones.length = 0
     this.surgeV.clear() // combat-depth 23
+    this.empowerUntil.clear() // combat-depth 24
     this.surgeBtn = makeSurgeButton()
     this.words?.clear()
     this.auraRims?.clear()
@@ -2375,8 +2381,14 @@ export class Game {
       // in Harmony Storm both element buttons throw the air blast
       if (this.storm.active && (this.edge.art || this.edge.skill)) this.storm.blast()
       else {
+        // combat-depth 24: with the Surge button held (and a segment), the move is Empowered
+        const pl = this.edge.art || this.edge.skill ? this.player() : undefined
+        const emp = !!pl && canEmpower(this.surgeBtn, this.surgeOf(pl))
+        this.empowerArm = emp && !!this.edge.art
         if (this.edge.art) this.useSlot(this.slot, 'attack')
+        this.empowerArm = emp && !!this.edge.skill && !this.surgeBtn.used
         if (this.edge.skill) this.useSlot(this.slotB, 'skill')
+        this.empowerArm = false
       }
       this.matchTime += dt
       this.stats.time += dt
@@ -3382,7 +3394,7 @@ export class Game {
         this.stepPlayerSurge(f, canAttack && !this.pounding, dt) // combat-depth 23
         // combat-depth 13: a Rising ender's recovery can be cut short by a light, to chase the launched foe
         const hvNow = this.heavyOf(f)
-        if ((this.tapBuf > 0 || this.input.jumpEdge) && hvNow.kind === 'rising' && hvNow.phase === 'recover') cancelHeavy(hvNow) // (and a jump, for the Drop: 14)
+        if ((this.tapBuf > 0 || this.input.jumpEdge) && (hvNow.kind === 'rising' || hvNow.kind === 'surge') && hvNow.phase === 'recover') cancelHeavy(hvNow) // combat-depth 24: and the Surge Strike (wall splat juggle) // (and a jump, for the Drop: 14)
         const hvBusy = heavyBusy(hvNow) || this.drop !== null
         if (hvBusy) this.tapBuf = 0
         this.stepPlayerCombo(f, this.tapBuf > 0 && !f.strike.charging && !hvBusy, dt)
@@ -6208,6 +6220,13 @@ export class Game {
       const act = this.botAct(f)
       const lights = act.comboLeft > 0 ? act.comboLen - act.comboLeft : 0
       const tgt = this.minds.get(f)?.target ?? null
+      // combat-depth 24-27: Surge first (same meter and rules as the player)
+      const spend = tgt ? botSurge(this.skillName(f) as keyof typeof BOT_COMBAT, segments(this.surgeOf(f)), false, Math.hypot(tgt.x - f.x, tgt.z - f.z), Math.random()) : null
+      if (spend === 'strike' && this.startSurgeStrike(f)) {
+        act.comboLeft = 0
+        f.cooldown = f.period * 1.5
+        return
+      }
       const plan = botHeavy(this.skillName(f) as keyof typeof BOT_COMBAT, lights, act.comboLeft === 1, tgt ? { cls: tgt.cls, blocking: tgt.grd.holding } : null, Math.random(), Math.random())
       if (plan) {
         this.botStartHeavy(f, plan.kind, plan.hold, tgt)
@@ -6656,7 +6675,8 @@ export class Game {
     const jg = own && !blocked ? this.juggleOf(victim) : null
     const jShare = jg ? juggleHit(jg) : 1
     const jugK = jg && jg.airborne ? jShare : 1
-    const damage = (blocked ? strike.damage * GUARD.blockDamage : strike.damage) * classDmg * this.kit.takenK(victim.id) * brokenK * jugK * (rc ? reactionDamage(rc) : 1) * affinityDamage(aff) // combat-depth 19 / 20
+    const empK = attacker && !light && !hc && this.empowerUntil.size > 0 && this.empowered(attacker) ? SURGE.empowerK : 1 // combat-depth 24
+    const damage = (blocked ? strike.damage * GUARD.blockDamage : strike.damage) * empK * classDmg * this.kit.takenK(victim.id) * brokenK * jugK * (rc ? reactionDamage(rc) : 1) * affinityDamage(aff) // combat-depth 19 / 20
     const knock = (blocked ? strike.knock * GUARD.blockKnock : strike.knock) * classKnock * (jg?.airborne ? JUGGLE.airKnock : 1) // combat-depth 13
     victim.hp -= damage
     // combat-depth 5: Balance (D1): a clean hit fills the victim's bar, a blocked one 60% of that
@@ -6674,6 +6694,15 @@ export class Game {
     // combat-depth 11: a clean hit stops a heavy being wound up (unless its armour took it)
     if (vh && heavyBusy(vh) && !blocked && !armoured && (vh.phase === 'charge' || vh.phase === 'startup')) cancelHeavy(vh)
     if (this.labOn) this.labLog(blocked ? 'blocked' : 'hit', attacker, victim, { dmg: damage, pressAgo: blocked ? victim.grd.sincePress : undefined }) // combat-depth 2
+    // combat-depth 24: a blocked Surge Strike is safe: the striker slides back 2 m
+    if (blocked && hc?.kind === 'surge' && attacker) {
+      const bx = attacker.x - victim.x
+      const bz = attacker.z - victim.z
+      const bd = Math.hypot(bx, bz) || 1
+      attacker.kx += (bx / bd) * SURGE_STRIKE.blockPush * 3.2
+      attacker.kz += (bz / bd) * SURGE_STRIKE.blockPush * 3.2
+      if (this.labOn) this.labLog('surge-blocked', attacker, victim)
+    }
     // combat-depth 23: Surge for landing, being blocked and taking hits (D4)
     if (attacker && attacker !== victim && damage > 0 && this.foe(attacker.faction, victim.faction)) {
       this.addSurge(attacker, blocked ? 'blocked' : hc ? 'heavyHit' : 'hit')
@@ -6710,7 +6739,11 @@ export class Game {
     const dz = victim.z - az
     const d = Math.hypot(dx, dz) || 1
     // a blocked hit always skids the defender back a little (MASTER_PLAN 2.6)
-    const push = blocked ? Math.max(knock, GUARD_SKID) : knock
+    let push = blocked ? Math.max(knock, GUARD_SKID) : knock
+    if (this.knockCut === victim) {
+      push *= 0.1 // combat-depth 24: wall splat / crumple
+      this.knockCut = null
+    }
     victim.kx += (dx / d) * push
     victim.kz += (dz / d) * push
     if (!blocked) {
@@ -6954,6 +6987,106 @@ export class Game {
   private surgeAct(f: Fighter, act: Exclude<SurgeAct, null>): void {
     this.fight.event('surge', f.id, -1, act)
     if (this.labOn) this.labLog('surge', f, null, { note: act })
+    if (act === 'strike') this.startSurgeStrike(f)
+  }
+
+  /** combat-depth 24: Surge Strike (D4): one segment; runs on the heavy machinery (heavy.ts kind 'surge'): two hits
+   * of armour in the 0.42 s startup, closes in up to 3 m, x2.0, 60 balance, knocks down. Bots use it too. */
+  private startSurgeStrike(f: Fighter): boolean {
+    const hv = this.heavyOf(f)
+    if (heavyBusy(hv) || (f.role === 'player' && this.drop)) return false
+    const left = spendSurge(this.surgeOf(f), 1)
+    if (left === null) return false
+    this.surgeV.set(f.id, left)
+    cancelCombo(f.combo)
+    f.swing = -1
+    this.assisted.delete(f.id)
+    startHeavy(hv, f.bendEl, 'surge')
+    this.heavyClip(f, hv)
+    this.enderStep(f)
+    if (f.role !== 'player') {
+      this.botHold.set(f.id, 0)
+      this.botHeavyFs.add(f)
+      this.warnSwing(f, SURGE_STRIKE.startup)
+    }
+    this.punchBurst(f, 2)
+    this.fight.event('surge-strike', f.id, -1)
+    if (this.labOn) this.labLog('surge-strike', f, null, { note: heavyMove(f.bendEl, 'surge').name })
+    return true
+  }
+
+  /** combat-depth 24: after a clean Surge Strike: a foe with a wall or tree right behind it is splatted (a free
+   * juggle), a Broken foe or one with its Balance bar 80% full crumples (1.2 s); otherwise it is knocked down. */
+  private surgeAfter(by: Fighter, v: Fighter): void {
+    const dx = v.x - by.x
+    const dz = v.z - by.z
+    const d = Math.hypot(dx, dz) || 1
+    const ux = dx / d
+    const uz = dz / d
+    let wall = false
+    for (const c of this.nearCircles(v.x, v.z)) {
+      const ox = c.x - v.x
+      const oz = c.z - v.z
+      const along = ox * ux + oz * uz
+      if (along <= 0) continue
+      if (Math.abs(ox * uz - oz * ux) < c.r + 0.3 && along - c.r < SURGE_STRIKE.wallRange) {
+        wall = true
+        break
+      }
+    }
+    if (wall) {
+      this.knockCut = v
+      v.sinceDown = 0 // no knockdown: the splat is a free juggle
+      launchUp(v.mv, Math.sqrt(2 * 26 * SURGE_STRIKE.wallPop))
+      juggleLaunch(this.juggleOf(v))
+      v.stunT = Math.max(v.stunT, 0.8)
+      if (by.role === 'player') {
+        this.risingAt = this.matchTime
+        this.risingOn = v.id
+      }
+      this.earthShake(v.x, v.z, 0.4)
+      this.fight.event('wall-splat', by.id, v.id)
+      if (this.labOn) this.labLog('wall-splat', by, v)
+    } else if (this.fight.isBroken(v.id) || this.fight.balanceShare(v.id) >= SURGE_STRIKE.crumpleShare) {
+      this.knockCut = v
+      v.sinceDown = 0
+      v.stunT = Math.max(v.stunT, SURGE_STRIKE.crumpleTime)
+      v.swing = -1
+      this.fight.event('crumple', by.id, v.id)
+      if (this.labOn) this.labLog('crumple', by, v)
+    }
+  }
+
+  /** combat-depth 24: each element's Surge Strike look (element visuals already in the game) */
+  private surgeLook(f: Fighter): void {
+    const x = f.x + Math.sin(f.yaw) * 1.4
+    const z = f.z + Math.cos(f.yaw) * 1.4
+    const g = heightAt(x, z)
+    if (f.bendEl === 'earth') {
+      this.sig.spike(x, z, 0.9)
+      this.earthShake(x, z, 0.5)
+    } else if (f.bendEl === 'fire') this.fire.ring(x, z, g, 'spin', 2.2)
+    else if (f.bendEl === 'air') this.airBurst(x, z, 'gust', 1)
+    else this.water.wave(f.x, f.z, f.yaw, 'sweep', 2.5)
+  }
+
+  /** combat-depth 24: an element move started while the Surge button is held: Empowered (free, x1.4) */
+  private empowered(f: Fighter): boolean {
+    const t = this.empowerUntil.get(f.id)
+    return t !== undefined && t > this.matchTime
+  }
+
+  private useEmpower(): void {
+    const p = this.player()
+    if (!p) return
+    const left = spendSurge(this.surgeOf(p), 1)
+    if (left === null) return
+    this.surgeV.set(p.id, left)
+    this.surgeBtn.used = true
+    this.empowerUntil.set(p.id, this.matchTime + 3)
+    this.punchBurst(p, 2)
+    this.fight.event('empower', p.id, -1)
+    if (this.labOn) this.labLog('empower', p, null)
   }
 
   private onParry(victim: Fighter, attacker: Fighter | null, melee: boolean, perfect = false): void {
@@ -8030,7 +8163,8 @@ export class Game {
     this.feel.hitStop(hv.stage === 2 ? HIT_STOP.charged : HIT_STOP.heavy) // combat-depth 16: the D3 table
     if (f.role === 'player') this.feel.addTrauma(hv.stage ? 0.3 : 0.18)
     this.punchBurst(f, 3)
-    if (hv.kind !== 'neutral') this.enderLook(f, hv.kind)
+    if (hv.kind === 'surge') this.surgeLook(f) // combat-depth 24
+    else if (hv.kind !== 'neutral') this.enderLook(f, hv.kind)
     if (this.labOn) this.labLog('heavy', f, null, { note: `${hv.kind} stage ${hv.stage}` })
   }
 
@@ -8434,6 +8568,7 @@ export class Game {
 
   /** A clean heavy hit's extras: launch (Rising), burn, soak, push / pull. */
   private heavyAfter(by: Fighter, v: Fighter, m: ReturnType<typeof heavyMove>, kind: HeavyKind): void {
+    if (kind === 'surge') this.surgeAfter(by, v) // combat-depth 24
     // combat-depth 12: the Element ender staggers anything but a rival
     if (kind === 'ender' && this.balanceKind(v) !== 'rival') {
       v.stunT = Math.max(v.stunT, SOLDIER_TYPES.enderStagger)
@@ -8580,10 +8715,17 @@ export class Game {
 
   /** Energy for a move: more for the Harmonist, except the first move in flow after a switch. */
   private moveEnergy(base: number): number {
+    if (this.empowerArm) return 0 // combat-depth 24: an Empowered move is free
     return moveCost(base, this.harmonist, inFlow(this.harmonySince, this.harmonyUsed))
   }
 
   private spendMove(base: number): void {
+    if (this.empowerArm) {
+      // combat-depth 24: the move started: it is Empowered (one Surge segment, no Energy)
+      this.empowerArm = false
+      this.useEmpower()
+      return
+    }
     this.spendEnergy(this.moveEnergy(base))
     this.harmonyUsed = true
   }
@@ -10954,6 +11096,50 @@ export class Game {
           self.iceHit = false
           p.bendEl = was
           return { aura: self.auras.get(id)?.s.kind ?? null, frozen: self.reacts.get(id)?.frozenLeft ?? 0 }
+        },
+        /** combat-depth 24: stand fighter `id` just in front of the nearest tree / wall / rock collider, the player
+         * 2.4 m further out facing it (the Surge Strike's wall splat) */
+        labNearWall(id: number) {
+          const p = self.player()
+          const v = self.fighters.find((o) => o.id === id && o.alive)
+          if (!p || !v) return null
+          let best: { x: number; z: number; r: number } | null = null
+          let bd = 80
+          for (const c of self.circles) {
+            if (c.r < 0.5 || c.r > 6) continue
+            const d = Math.hypot(c.x - p.x, c.z - p.z)
+            if (d < bd) {
+              bd = d
+              best = c
+            }
+          }
+          if (!best) return null
+          const ux = (p.x - best.x) / (bd || 1)
+          const uz = (p.z - best.z) / (bd || 1)
+          v.x = best.x + ux * (best.r + 0.7)
+          v.z = best.z + uz * (best.r + 0.7)
+          v.kx = v.kz = 0
+          p.x = v.x + ux * 2.4
+          p.z = v.z + uz * 2.4
+          p.kx = p.kz = 0
+          p.yaw = Math.atan2(-ux, -uz)
+          v.yaw = Math.atan2(ux, uz)
+          self.camYaw = p.yaw
+          if (self.labDummy?.id === id) {
+            self.labDummy.homeX = v.x
+            self.labDummy.homeZ = v.z
+          }
+          return { r: best.r, dist: +bd.toFixed(1), yaw: p.yaw }
+        },
+        /** combat-depth 24: the player's element button (attack) or skill button goes off now, with `slot` chosen */
+        labMove(button: 'attack' | 'skill', slot?: KitSlot) {
+          if (button === 'attack') {
+            if (slot) self.slot = slot
+            self.input.abilityEdge = true
+          } else {
+            if (slot) self.slotB = slot
+            self.input.skillEdge = true
+          }
         },
         /** combat-depth 23: set the player's Surge meter (0-300) */
         labSurge(v: number) {

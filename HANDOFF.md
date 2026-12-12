@@ -18,6 +18,7 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-12 — Combat depth, Step 24: Surge Strike and Empowered moves (branch `combat-depth`).** Surge Strike (heavy kind 'surge': wall splat, crumple, safe on block) and Empowered moves; bots use Surge Strike. Lab: splat into 3 lights, blocked = +40 balance, Empowered x1.4.
 - **2026-12-12 — Combat depth, Step 23: Surge meter (branch `combat-depth`).** Surge meter (surge.ts, surge-input.ts, HUD segments, V / LB+RB / phone button).
 - **2026-12-12 — Combat depth, Step 22: Phase D check (branch `combat-depth`).** Phase D check done (busy 15.8 ms, boot checks pass, d-reactions.jpg, Phase D summary).
 - **2026-12-12 — Combat depth, Step 21: Lightning redirect (branch `combat-depth`).** Lightning redirect (peril.ts); lab: caught in the air, 73.9 back into the caster.
