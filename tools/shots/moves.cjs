@@ -88,14 +88,11 @@ const STEP = +(process.env.STEP || DEF[1])
     })
   } else if (scene === 'vault') {
     title = 'Step 42 · vault over a low ruin wall'
-    // the low obstacle nearest the middle of the map, approached from the middle's side at a run
-    const o = await B(() => window.__bastions.nearestLow(0, 0))
-    if (!o) throw new Error('no low obstacles on ' + MAP)
-    log.push({ obstacle: o })
-    const d = Math.hypot(o.x, o.z) || 1
-    const sx = o.x - (o.x / d) * 6
-    const sz = o.z - (o.z / d) * 6
-    const yaw = Math.atan2(o.x - sx, o.z - sz)
+    // the vaultable low obstacle nearest the middle with an open run-up and a clear landing (hook vaultSpot), at a run
+    const v = await B(() => window.__bastions.vaultSpot(0, 0))
+    if (!v) throw new Error('no vaultable run-up on ' + MAP)
+    log.push({ obstacle: v.o, yaw: +v.yaw.toFixed(2) })
+    const { sx, sz, yaw } = v
     await start(sx, sz)
     await frames(15)
     await B(([sx, sz]) => window.__bastions.warp(sx, sz), [sx, sz])

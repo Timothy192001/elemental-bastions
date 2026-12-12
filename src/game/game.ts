@@ -10819,6 +10819,32 @@ export class Game {
           const p = self.player()
           return { vaults: self.vaults, vaulting: !!self.vault, low, y: +(p?.mv.y ?? 0).toFixed(2), slides: self.slides, wallHits: self.wallHits, landings: { ...self.landings }, sliding: !!p && isSliding(p.mv), slideV: +(p?.mv.slideV ?? 0).toFixed(2) }
         },
+        /** Step 42 strip: a run-up that vaults (the game's own `findVault` and landing test): the vaultable low obstacle
+         *  nearest (x, z) with a heading whose 6 m run-up is open, as { o, yaw, sx, sz }, or null. */
+        vaultSpot(x: number, z: number) {
+          const p = self.player()
+          const rad = p ? p.radius : 0.5
+          const blocked = (bx: number, bz: number) => self.nearCircles(bx, bz).some((c) => Math.hypot(c.x - bx, c.z - bz) < c.r + rad)
+          const lows: LowObstacle[] = []
+          for (const site of RUINS) for (const o of site.low) if (o.h >= VAULT.minH && o.h <= VAULT.maxH && o.r * 2 <= VAULT.maxDepth) lows.push(o)
+          lows.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))
+          for (const o of lows.slice(0, 40)) {
+            for (let k = 0; k < 16; k++) {
+              const yaw = (k / 16) * Math.PI * 2
+              const ux = Math.sin(yaw)
+              const uz = Math.cos(yaw)
+              const back = o.r + rad + 0.5
+              const fx = o.x - ux * back
+              const fz = o.z - uz * back
+              let open = true
+              for (let d = back; d <= 7 && open; d += 0.5) if (blocked(o.x - ux * d, o.z - uz * d)) open = false
+              if (!open) continue
+              const near = lows.filter((l) => Math.abs(l.x - fx) < 3 && Math.abs(l.z - fz) < 3)
+              if (findVault(fx, fz, ux, uz, 8, rad, near, blocked)) return { o, yaw, sx: o.x - ux * 6, sz: o.z - uz * 6 }
+            }
+          }
+          return null
+        },
         /** Step 42 pictures: the vaultable low obstacle (VAULT height and depth) nearest (x, z) as { x, z, r, h }. */
         nearestLow(x: number, z: number) {
           let best: LowObstacle | null = null
