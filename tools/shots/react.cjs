@@ -16,6 +16,7 @@ const label = process.argv[2] || 'x'
   } catch {} })
   await p.goto(`http://127.0.0.1:${process.env.PORT || 47321}/`)
   await p.waitForFunction(() => window.__bastions)
+  await p.waitForFunction(() => document.querySelector('.ebo-mode'), null, { timeout: 600000 }); await p.evaluate(() => { if (document.getElementById('menu')?.dataset.ebo !== 'mode') return; let m = ''; try { m = JSON.parse(localStorage.getItem('eb_match') || '{}').mode || '' } catch {} const c = document.querySelector(`.ebo-mode[data-mode="${m}"]`) || document.querySelector('.ebo-mode.last') || document.querySelector('.ebo-mode'); c.click() }) // mode-first menu (12 Dec)
   await p.click('#choices .choice[data-faction="air"]')
   await p.click('.ebq-start')
   await p.evaluate(() => window.__bastions.skipIntro())

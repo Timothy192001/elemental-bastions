@@ -70,6 +70,7 @@ const server = http.createServer((req, res) => {
     const progs0 = await p.evaluate(() => window.__bastions.programList())
     const l0 = (await p.evaluate(() => window.__long.length))
     const s0 = Date.now()
+    await p.waitForFunction(() => document.querySelector('.ebo-mode'), null, { timeout: 600000 }); await p.evaluate(() => { if (document.getElementById('menu')?.dataset.ebo !== 'mode') return; let m = ''; try { m = JSON.parse(localStorage.getItem('eb_match') || '{}').mode || '' } catch {} const c = document.querySelector(`.ebo-mode[data-mode="${m}"]`) || document.querySelector('.ebo-mode.last') || document.querySelector('.ebo-mode'); c.click() }) // mode-first menu (12 Dec)
     await p.click('#choices .choice[data-faction="earth"]')
     await p.click('.ebq-start')
     await p.waitForFunction(() => window.__bastions.snapshot().state === 'play', null, { timeout: 300000, polling: 50 })
@@ -84,7 +85,8 @@ const server = http.createServer((req, res) => {
     const fresh = progs1.filter((x) => !progs0.includes(x))
     console.log('programs before start', progs0.length, 'compiled after start', fresh.length)
     if (process.env.LIST) console.log(fresh.join('\n'))
-    console.log(JSON.stringify({ startMs, frames: frames.length, fps: +(frames.length / 15).toFixed(1), p50: pct(0.5), p95: pct(0.95), worst: Math.round(frames[frames.length - 1]), longTasks: long2.length, longest: long2.slice(0, 8) }))
+    const snap = await p.evaluate(() => { const s = window.__bastions.snapshot(); return { mode: s.mode, map: window.__bastions.mapInfo?.().id } })
+    console.log(JSON.stringify({ ...snap, startMs, frames: frames.length, fps: +(frames.length / 15).toFixed(1), p50: pct(0.5), p95: pct(0.95), worst: Math.round(frames[frames.length - 1]), longTasks: long2.length, longest: long2.slice(0, 8) }))
   }
   if (cdp) {
     const prof = (await cdp.send('Profiler.stop')).profile

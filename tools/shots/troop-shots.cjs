@@ -8,6 +8,7 @@ const D = '/tmp/claude-0/s/470424762648/scratchpad/'
   await p.addInitScript(() => { localStorage.setItem('eb_tutorial_seen', '1'); localStorage.setItem('eb_settings', JSON.stringify({ quality: 'medium' })) })
   await p.goto('http://127.0.0.1:47321/')
   await p.waitForFunction(() => window.__bastions)
+  await p.waitForFunction(() => document.querySelector('.ebo-mode'), null, { timeout: 600000 }); await p.evaluate(() => { if (document.getElementById('menu')?.dataset.ebo !== 'mode') return; let m = ''; try { m = JSON.parse(localStorage.getItem('eb_match') || '{}').mode || '' } catch {} const c = document.querySelector(`.ebo-mode[data-mode="${m}"]`) || document.querySelector('.ebo-mode.last') || document.querySelector('.ebo-mode'); c.click() }) // mode-first menu (12 Dec)
   await p.click('#choices .choice[data-faction="water"]')
   await p.click('.ebq-opt[data-key="mode:siege"]')
   await p.click('.ebq-opt[data-key="teams:ffa"]')

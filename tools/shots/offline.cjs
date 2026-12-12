@@ -15,6 +15,7 @@ const { chromium } = require('playwright')
   const frames = (n) => p.evaluate((n) => new Promise((r) => { let k = 0; const f = () => (++k >= n ? r() : requestAnimationFrame(f)); requestAnimationFrame(f) }), n)
   const play = async (label) => {
     await p.waitForFunction(() => window.__bastions, null, { timeout: 60000 })
+    await p.waitForFunction(() => document.querySelector('.ebo-mode'), null, { timeout: 600000 }); await p.evaluate(() => { if (document.getElementById('menu')?.dataset.ebo !== 'mode') return; let m = ''; try { m = JSON.parse(localStorage.getItem('eb_match') || '{}').mode || '' } catch {} const c = document.querySelector(`.ebo-mode[data-mode="${m}"]`) || document.querySelector('.ebo-mode.last') || document.querySelector('.ebo-mode'); c.click() }) // mode-first menu (12 Dec)
     await p.click('#choices .choice[data-faction="water"]')
     await p.click('.ebq-start')
     await p.evaluate(() => window.__bastions.skipIntro())

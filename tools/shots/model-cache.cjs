@@ -47,6 +47,7 @@ const sum = (list) => list.reduce((n, l) => n + l.bytes, 0)
   const play = async (label) => {
     await p.waitForFunction(() => window.__bastions, null, { timeout: 120000 })
     await p.waitForFunction(() => window.__bastions.warmed(), null, { timeout: 300000 })
+    await p.waitForFunction(() => document.querySelector('.ebo-mode'), null, { timeout: 600000 }); await p.evaluate(() => { if (document.getElementById('menu')?.dataset.ebo !== 'mode') return; let m = ''; try { m = JSON.parse(localStorage.getItem('eb_match') || '{}').mode || '' } catch {} const c = document.querySelector(`.ebo-mode[data-mode="${m}"]`) || document.querySelector('.ebo-mode.last') || document.querySelector('.ebo-mode'); c.click() }) // mode-first menu (12 Dec)
     await p.click('#choices .choice[data-faction="water"]')
     await p.click('.ebq-start')
     await p.evaluate(() => window.__bastions.skipIntro())
