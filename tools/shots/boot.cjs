@@ -70,7 +70,7 @@ const server = http.createServer((req, res) => {
     const progs0 = await p.evaluate(() => window.__bastions.programList())
     const l0 = (await p.evaluate(() => window.__long.length))
     const s0 = Date.now()
-    await p.click('#choices .choice[data-faction="earth"]')
+    await p.waitForFunction((e) => !!window.__bastions && window.__bastions.menuSide(e), 'earth', { timeout: 180000, polling: 200 })
     await p.click('.ebq-start')
     await p.waitForFunction(() => window.__bastions.snapshot().state === 'play', null, { timeout: 300000, polling: 50 })
     const startMs = Date.now() - s0

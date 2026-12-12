@@ -55,7 +55,7 @@ async function shootView(browser, view) {
   }, [quality, map, MODE])
   await p.goto(`http://127.0.0.1:${PORT}/`)
   await p.waitForFunction(() => window.__bastions, null, { timeout: 300000 })
-  await p.click(`#choices .choice[data-faction="${process.env.ELEMENT || 'earth'}"]`, { timeout: 120000 })
+  await p.waitForFunction((e) => !!window.__bastions && window.__bastions.menuSide(e), `${process.env.ELEMENT || 'earth'}`, { timeout: 120000, polling: 200 })
   await p.click('.ebq-start', { timeout: 120000 })
   await p.waitForFunction(() => window.__bastions.snapshot().state === 'play', null, { timeout: 600000, polling: 200 })
   const B = (f, a) => p.evaluate(f, a)

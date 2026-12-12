@@ -2,6 +2,8 @@
 Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 
 ## Release summary (Step 40) — for Tim
+**Released (Tim typed deploy, 12 Dec) as its own mode:** the new fighting plays in the **Combat Depth** mode (Bastion Siege rules) and in **Duel**; Bastion Siege, Conquest, Last Stand and Fortress Siege keep the classic fighting, to compare. The menu now shows the six game modes first; a mode opens its options and you pick your side last.
+
 All 40 steps are done on the `combat-depth` branch. Nothing is live: main is untouched. Type **deploy** when you want it live.
 
 What the whole branch adds, in plain words:

@@ -30,6 +30,7 @@ const CSS = `
 #ebb-target .ebb-bal{height:4px}
 body.eb-phone #ebb-target{top:40px;width:150px;font-size:10px;padding:3px 6px}
 #ebb-vit{display:block;width:100%}
+body.eb-classic #ebb-vit,body.eb-classic #ebb-target{display:none!important}
 #ebb-surge{display:flex;gap:3px;margin-top:3px}
 #ebb-surge i{flex:1;height:5px;border-radius:2px;background:rgba(255,255,255,.12);position:relative;overflow:hidden}
 #ebb-surge i b{position:absolute;left:0;top:0;bottom:0;width:0;background:#c9a24a}

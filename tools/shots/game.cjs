@@ -10,7 +10,7 @@ const label = process.argv[2] || 'x'
   await p.addInitScript(() => { try { localStorage.setItem('eb_tutorial_seen', '1'); localStorage.setItem('eb_settings', JSON.stringify({ quality: 'medium' })) } catch {} })
   await p.goto(`http://127.0.0.1:${process.env.PORT || 47321}/`)
   await p.waitForFunction(() => window.__bastions)
-  await p.click('#choices .choice[data-faction="fire"]')
+  await p.waitForFunction((e) => !!window.__bastions && window.__bastions.menuSide(e), 'fire', { timeout: 180000, polling: 200 })
   await p.click('.ebq-start')
   await p.evaluate(() => window.__bastions.skipIntro())
   const frames = (n) => p.evaluate((n) => new Promise((res) => { let i = 0; const t0 = performance.now(); const f = () => { if (++i >= n) res(performance.now() - t0); else requestAnimationFrame(f) }; requestAnimationFrame(f) }), n)

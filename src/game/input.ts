@@ -86,6 +86,8 @@ export class Input {
   private lastLook = { x: 0, y: 0 }
   private attackHold = false
   private padHeavy = false // combat-depth 11
+  /** false in the classic modes: RT is a second punch again (game.ts sets it at match start) */
+  depthControls = true
   private blockHold = false
   private jumpHold = false
 
@@ -408,7 +410,7 @@ export class Input {
       this.lookDx += lookCurve(rx) * PAD.lookYaw * dt
       this.lookDy += lookCurve(ry) * PAD.lookPitch * dt
       // combat-depth 11: RT is the heavy (D13); X still punches
-      this.padHeavy = !!down[BUTTON.rt]
+      this.padHeavy = this.depthControls && !!down[BUTTON.rt]
       held.attack = actionDown(down, 'strike') && !this.padHeavy
       held.block = actionDown(down, 'block')
       held.ability = actionDown(down, 'element')

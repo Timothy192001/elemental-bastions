@@ -16,7 +16,7 @@ const want = (process.argv[3] || 'combo,blast,blade,gust,slam,hit,impact').split
   await p.addInitScript(() => { try { localStorage.setItem('eb_tutorial_seen', '1'); localStorage.setItem('eb_settings', JSON.stringify({ quality: 'medium', damageNumbers: false })) } catch {} })
   await p.goto(`http://127.0.0.1:${process.env.PORT || 47321}/`)
   await p.waitForFunction(() => window.__bastions)
-  await p.click('#choices .choice[data-faction="air"]')
+  await p.waitForFunction((e) => !!window.__bastions && window.__bastions.menuSide(e), 'air', { timeout: 180000, polling: 200 })
   await p.click('.ebq-start')
   await p.evaluate(() => window.__bastions.skipIntro())
   const frames = (n) => p.evaluate((n) => new Promise((res) => { let i = 0; const f = () => { if (++i >= n) res(); else requestAnimationFrame(f) }; requestAnimationFrame(f) }), n)

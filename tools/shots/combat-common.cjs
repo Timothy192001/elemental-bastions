@@ -44,7 +44,7 @@ async function startMatch({ map = 'bastions', mode = 'siege', element = 'earth',
   }, [quality, map, mode, skill || null, duel || null])
   await page.goto(`http://127.0.0.1:${server.address().port}/`)
   await page.waitForFunction(() => window.__bastions, null, { timeout: 300000 })
-  await page.click(`#choices .choice[data-faction="${element}"]`, { timeout: 300000 })
+  await page.waitForFunction((e) => !!window.__bastions && window.__bastions.menuSide(e), `${element}`, { timeout: 300000, polling: 200 })
   await page.click('.ebq-start', { timeout: 300000 })
   await page.waitForFunction(() => window.__bastions.snapshot().state === 'play', null, { timeout: 600000, polling: 200 })
   const B = (f, a) => page.evaluate(f, a)

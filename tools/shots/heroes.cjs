@@ -17,7 +17,7 @@ const bender = process.argv[4] || 'element'
   }, { bender, q: process.env.Q || 'low' })
   await p.goto(`http://127.0.0.1:${process.env.PORT || 47322}/`, { timeout: 180000 })
   await p.waitForFunction(() => window.__bastions, null, { timeout: 180000 })
-  await p.click(`#choices .choice[data-faction="${element}"]`, { timeout: 180000 })
+  await p.waitForFunction((e) => !!window.__bastions && window.__bastions.menuSide(e), `${element}`, { timeout: 180000, polling: 200 })
   console.log('blurb', await p.evaluate(() => document.querySelector('.ebq-blurb, [class*="blurb"]')?.textContent))
   await p.click('.ebq-start', { timeout: 600000 })
   await p.evaluate(() => window.__bastions.skipIntro())

@@ -82,6 +82,8 @@ export interface CombatEvent {
 export class CombatRunner {
   /** the player's combat target (-1 = none), refreshed every update */
   target = -1
+  /** the new fighting is on in this match (game.ts sets it every frame); off: no Balance, Shed Step or rewards */
+  depth = true
   /** recent events, newest last (tests and the HUD read it; capped) */
   readonly events: CombatEvent[] = []
   private time = 0
@@ -136,6 +138,7 @@ export class CombatRunner {
 
   /** Boost the fighter's next melee hit for `seconds`. */
   grantBonus(id: number, kind: string, seconds: number, dmg: number, bal: number, unblockable: boolean): void {
+    if (!this.depth) return
     this.bonus.set(id, { kind, left: seconds, dmg, bal, unblockable })
     this.event(kind + '-ready', id, -1)
   }
@@ -156,6 +159,7 @@ export class CombatRunner {
 
   /** Step 8: may this fighter shed now (in hit-stun, a pip left, not broken)? If so, spend the pip. */
   trySpendShed(id: number, hitStunned: boolean): boolean {
+    if (!this.depth) return false
     let s = this.shed.get(id)
     if (!s) {
       s = makeShed()
@@ -217,6 +221,7 @@ export class CombatRunner {
   }
 
   private land(b: BalanceState, victim: number, by: number, amount: number, how: 'hit' | 'block' | 'parry'): boolean {
+    if (!this.depth) return false
     if (!addBalance(b, amount, how)) return false
     this.event('broken', by, victim)
     this.host.broken(victim, b.brokenLen, by)

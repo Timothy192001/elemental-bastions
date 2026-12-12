@@ -10,8 +10,8 @@ const CSS = `
   width:74px;min-height:44px;font-family:var(--serif);font-size:15px;pointer-events:auto;z-index:3;touch-action:none;
   background:rgba(20,17,14,.72);border:1px solid var(--gold,#c9a24a);color:inherit;border-radius:10px}
 #ebb-heavy.ebb-down{background:rgba(201,162,74,.35)}
-body.eb-simple #ebb-heavy{display:none}
-body.eb-simple #btn-attack::before{content:'\\25B2 Heavy';position:absolute;left:0;right:0;top:6px;font-family:var(--sans,sans-serif);font-size:9.5px;line-height:1;opacity:.75}
+body.eb-simple #ebb-heavy,body.eb-classic #ebb-heavy,body.eb-classic #ebb-surge-btn{display:none!important}
+body.eb-simple:not(.eb-classic) #btn-attack::before{content:'\\25B2 Heavy';position:absolute;left:0;right:0;top:6px;font-family:var(--sans,sans-serif);font-size:9.5px;line-height:1;opacity:.75}
 `
 
 export interface HeavyTouch {

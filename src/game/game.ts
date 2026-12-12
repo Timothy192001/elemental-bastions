@@ -168,6 +168,8 @@ import { flareCancel } from './combo.ts' // combat-depth 15
 import {
   DEFAULT_MODE,
   MODES,
+  MODE_ORDER,
+  type ModeId,
   bastionOut,
   canReinforce,
   canRespawn,
@@ -186,6 +188,7 @@ import {
   type MatchSetup,
   type MatchView,
   type ModeDef,
+  usesDepth,
 } from './modes.ts'
 import { BODY, bodyGone, bodySink } from './bodies.ts'
 import { LEGION, hasWarlord, legionStats, pickLegion, slingSpot, bruteIgnores, warlordDue, WARLORD, warlordSlams, warlordSlamWait, type LegionKind } from './legion.ts'
@@ -612,6 +615,16 @@ function el<T extends HTMLElement>(id: string): T {
   return node as T
 }
 
+/** The menu's game mode tiles: a short tag, one line and a colour each. */
+const MENU_TILES: Record<ModeId, { tag: string; line: string; color: string }> = {
+  siege: { tag: 'Classic', line: 'Break the enemy cores; hold your own.', color: '#c9a14a' },
+  conquest: { tag: 'Classic', line: 'Hold the command posts; run them out of tickets.', color: '#56b4e9' },
+  stand: { tag: 'Classic · heroes', line: 'Five heroes hold the Heartstone against ten waves.', color: '#cc79a7' },
+  assault: { tag: 'Classic · war band', line: 'Fight up the Long Road and break the Hollow Throne.', color: '#a58bd6' },
+  depth: { tag: 'New fighting', line: 'Bastion Siege with Balance, heavies, Surge and Endings.', color: '#ff7a2a' },
+  duel: { tag: 'New fighting', line: 'You against one captain, in rounds. Dojo to practise.', color: '#e8d27a' },
+}
+
 export class Game {
   private renderer: THREE.WebGLRenderer
   private lodBuf = new THREE.Vector2()
@@ -922,6 +935,10 @@ export class Game {
   private breath = new Map<number, LastBreathState>()
   private ultLog: { by: number; kind: UltKind; el: ElementId; caught: number; t: number }[] = []
   private advantageOn = true // combat-depth 20: the Element advantage setting
+  /** The new fighting is on (Combat Depth and Duel modes, or a lab hook); every other mode plays the classic fighting. */
+  private get depth(): boolean {
+    return usesDepth(this.mode.id) || this.labOn
+  }
   private heavyPressAt = -99 // combat-depth 21
   private swirling = false
   // combat-depth 7: the perfect dodge's after-image and Shed Step's husks
@@ -1377,28 +1394,30 @@ export class Game {
   }
 
   private bindUi(): void {
+    // the menu shows every game mode; a mode opens its options, and the side is picked there last
     const choices = el<HTMLElement>('choices')
-    for (const id of ORDER) {
-      const def = ELEMENTS[id]
+    for (const m of MODE_ORDER) {
+      const tile = MENU_TILES[m]
       const btn = document.createElement('button')
       btn.type = 'button'
       btn.className = 'choice'
-      btn.style.setProperty('--c', hexCss(def.armor))
-      btn.dataset.faction = id
-      btn.innerHTML = `<span class="mark"></span><span class="en">${def.name}</span><strong>${def.bastion}</strong><em>${def.blurb}</em>`
-      btn.addEventListener('click', () => this.openSetup(id))
+      btn.style.setProperty('--c', tile.color)
+      btn.dataset.mode = m
+      btn.innerHTML = `<span class="mark"></span><span class="en">${tile.tag}</span><strong>${MODES[m].name}</strong><em>${tile.line}</em>`
+      btn.addEventListener('click', () => this.openMode(m))
       choices.append(btn)
     }
     const swatches = Object.fromEntries(ORDER.map((o) => [o, hexCss(ELEMENTS[o].armor)])) as Record<ElementId, string>
     this.setupPanel = new SetupPanel(choices.parentElement as HTMLElement, {
       colors: swatches,
       onStart: (id, setup) => {
+        this.setupFor = id
         this.menu.classList.remove('ebq-open')
         this.start(id, setup)
       },
       onBack: () => {
         this.menu.classList.remove('ebq-open')
-        document.querySelector<HTMLButtonElement>(`#choices .choice[data-faction="${this.setupFor}"]`)?.focus({ preventScroll: true })
+        document.querySelector<HTMLButtonElement>(`#choices .choice[data-mode="${this.setupPanel?.mode ?? this.setup.mode}"]`)?.focus({ preventScroll: true })
       },
     })
     const statsBtn = document.createElement('button')
@@ -1470,14 +1489,11 @@ export class Game {
     })
     window.addEventListener('keydown', (e) => {
       if (this.phase !== 'menu') return
-      const map: Record<string, ElementId> = {
-        Digit1: 'earth',
-        Digit2: 'fire',
-        Digit3: 'air',
-        Digit4: 'water',
-      }
-      const id = map[e.code]
-      if (id) this.openSetup(id)
+      if (this.setupPanel?.isOpen) return
+      // keys 1-6 pick a game mode
+      const n = /^Digit([1-9])$/.exec(e.code)
+      const m = n ? MODE_ORDER[Number(n[1]) - 1] : undefined
+      if (m) this.openMode(m)
     })
   }
 
@@ -2017,7 +2033,16 @@ export class Game {
     if (touch) enterPlayMode()
   }
 
-  /** After a bastion is picked on the menu: choose mode, teams and ally before the match. */
+  /** A game mode was picked on the menu: its options, then the side (the last side played, or Earth). */
+  private openMode(mode: ModeId): void {
+    if (this.phase !== 'menu') return
+    const side = this.setupPanel?.side ?? this.setupFor
+    this.menu.classList.add('ebq-open')
+    this.setupPanel?.openMode(mode, side, this.setup)
+    this.audio.ui()
+  }
+
+  /** The setup panel for side `id` in the last mode played (end screen, pause menu, test scripts). */
   private openSetup(id: ElementId): void {
     if (this.phase !== 'menu') return
     this.setupFor = id
@@ -3470,7 +3495,7 @@ export class Game {
         if (this.regenWait > 0) this.regenWait -= dt
         else if (f.hp < f.maxHp) f.hp = Math.min(f.maxHp, f.hp + STAT.regenPerSec * dt)
         const canAttack = !isDodging(f.mv) && !isDashing(f.mv) && !f.grd.holding && !stunned && !this.sOff // combat-depth 34: no attacks in a standoff
-        this.challengeInput(f, mag, dt) // combat-depth 34
+        if (this.depth) this.challengeInput(f, mag, dt) // combat-depth 34
         // Strike: a tap is a sword hit (buffered briefly so an early tap still chains); holding charges
         // a bend, and letting go throws it (direction held picks the move).
         if (!canAttack) cancelCharge(f.strike)
@@ -3492,8 +3517,8 @@ export class Game {
         this.heavyBuf = heavyEdge ? 0.25 : Math.max(0, this.heavyBuf - dt)
         const heavyGo = this.heavyBuf > 0 && canAttack && !this.pounding
         if (heavyGo) this.heavyBuf = 0
-        this.stepPlayerHeavy(f, heavyGo, dt)
-        this.stepPlayerSurge(f, canAttack && !this.pounding, dt) // combat-depth 23
+        this.stepPlayerHeavy(f, heavyGo && this.depth, dt)
+        if (this.depth) this.stepPlayerSurge(f, canAttack && !this.pounding, dt) // combat-depth 23
         // combat-depth 13: a Rising ender's recovery can be cut short by a light, to chase the launched foe
         const hvNow = this.heavyOf(f)
         if ((this.tapBuf > 0 || this.input.jumpEdge) && (hvNow.kind === 'rising' || hvNow.kind === 'surge') && hvNow.phase === 'recover') cancelHeavy(hvNow) // combat-depth 24: and the Surge Strike (wall splat juggle) // (and a jump, for the Drop: 14)
@@ -3765,8 +3790,8 @@ export class Game {
     // the class sets the sword's tempo (MASTER_PLAN 5.4): Shinobi cut faster, Vanguard slower
     stepCombo(c, hits, pressed, dt / CLASSES[f.cls].period)
     // combat-depth 16: Combo assist: the 4th light becomes the ender that suits the target
-    if (c.started === ASSIST.atHit - 1 && (this.assistForce ?? getSettings().comboAssist) && this.assistEnder(f)) return
-    if (c.started >= 0 && this.tryEnding(f)) return // combat-depth 28: a light on a Broken foe within 3 m
+    if (this.depth && c.started === ASSIST.atHit - 1 && (this.assistForce ?? getSettings().comboAssist) && this.assistEnder(f)) return
+    if (this.depth && c.started >= 0 && this.tryEnding(f)) return // combat-depth 28: a light on a Broken foe within 3 m
     if (c.started >= 0) {
       const h = hits[c.started]
       // Cut where you are looking, stepping into it.
@@ -6322,7 +6347,7 @@ export class Game {
       f.cooldown = f.period * 2
       return
     }
-    if (f.role !== 'player' && !forced) {
+    if (f.role !== 'player' && !forced && this.depth) {
       // combat-depth 34: no third parties: bots near a standoff hold back through it and 8 s after
       if ((this.sOff || this.holdBackUntil > this.matchTime) && this.sOff?.foe !== f) {
         const pl = this.player()
@@ -6341,7 +6366,7 @@ export class Game {
       }
     }
     // combat-depth 17: a bot captain may open with a charged heavy or end its chain with an ender
-    if (f.role !== 'player' && this.isBotCaptain(f)) {
+    if (f.role !== 'player' && this.depth && this.isBotCaptain(f)) {
       if (heavyBusy(this.heavyOf(f))) return
       const act = this.botAct(f)
       const lights = act.comboLeft > 0 ? act.comboLen - act.comboLeft : 0
@@ -6499,7 +6524,7 @@ export class Game {
   /** combat-depth 30: a glint on an enemy's attack (light / heavy by the time to contact; gold when unblockable) */
   private addTell(att: Fighter, hitIn: number, kind: TellKind = tellKind(hitIn)): void {
     const p = this.player()
-    if (!p || att === p || !this.foe(att.faction, p.faction)) return
+    if (!this.depth || !p || att === p || !this.foe(att.faction, p.faction)) return
     if (!tellSeen(Math.hypot(att.x - p.x, att.z - p.z), this.fight.target === att.id)) return
     this.tellF.set(att.id, att)
     this.tellVis.add(att.id, kind, att.bendEl, hitIn, this.matchTime)
@@ -6786,7 +6811,7 @@ export class Game {
       if ((Math.sin(victim.yaw) * dx + Math.cos(victim.yaw) * dz) / (Math.hypot(dx, dz) || 1) > SOLDIER_TYPES.shieldCos) guard = 'blocked'
     }
     // combat-depth 20: an aligned attacker (D5) makes the defender's parry window 0.03 s smaller
-    const aff = attacker && attacker !== victim ? affinity(attacker.bendEl, victim.bendEl, this.advantageOn) : 'neutral'
+    const aff = attacker && attacker !== victim ? affinity(attacker.bendEl, victim.bendEl, this.advantageOn && this.depth) : 'neutral'
     if (guard === 'parried' && aff === 'aligned' && victim.grd.sincePress > victim.grd.window + affinityParry(aff)) {
       guard = 'blocked'
       victim.grd.parried = false
@@ -6818,7 +6843,7 @@ export class Game {
     // combat-depth 5: a broken soldier takes more (a broken captain gets the Ending Strike, Step 28)
     const brokenK = !blocked && this.fight.isBroken(victim.id) && this.balanceKind(victim) !== 'captain' && this.balanceKind(victim) !== 'hero' ? BALANCE.brokenSoldierK : 1
     // combat-depth 19: a hit of another element on an aura sets off a reaction (D6)
-    const rc = !blocked && attacker && attacker !== victim && strike.damage > 0 && !this.swirling ? this.reactionFor(attacker, victim, !!hc) : null
+    const rc = this.depth && !blocked && attacker && attacker !== victim && strike.damage > 0 && !this.swirling ? this.reactionFor(attacker, victim, !!hc) : null
     if (rc === 'shatter') bonusBal += REACTION.shatter.balance
     // combat-depth 13: hits in one combo are counted; on a juggled (airborne) foe they scale down (100, 90, ... 30%)
     const jg = own && !blocked ? this.juggleOf(victim) : null
@@ -6892,7 +6917,7 @@ export class Game {
     }
     this.lastDamage = damage
     if (rc && attacker) this.reactionAfter(rc, attacker, victim, damage) // combat-depth 19
-    else if (!blocked && attacker && attacker !== victim && damage > 0 && !this.swirling) this.auraHit(attacker, victim) // combat-depth 18
+    else if (this.depth && !blocked && attacker && attacker !== victim && damage > 0 && !this.swirling) this.auraHit(attacker, victim) // combat-depth 18
     if (!blocked && attacker?.bendEl === 'air') this.airAt.set(victim.id, this.matchTime) // combat-depth 19: Firestorm
     // the Harmonist's hits (9.7): marked for assists; three or more in one move fill the Storm meter a little
     if (attacker && damage > 0 && this.isHarmonist(attacker) && this.foe(victim.faction, attacker.faction)) {
@@ -7161,7 +7186,7 @@ export class Game {
   }
 
   private addSurge(f: Fighter | null, ev: SurgeEvent): void {
-    if (!f || !f.alive || 'hordeI' in f) return
+    if (!this.depth || !f || !f.alive || 'hordeI' in f) return
     this.surgeV.set(f.id, gainSurge(this.surgeOf(f), ev))
   }
 
@@ -7685,7 +7710,7 @@ export class Game {
       }
       return
     }
-    if (this.rivalCalled || this.phase !== 'play' || (this.mode.id !== 'siege' && this.mode.id !== 'conquest') || this.labOn) return
+    if (this.rivalCalled || this.phase !== 'play' || this.mode.id !== 'depth' || this.labOn) return
     this.rivalCheckT -= dt
     if (this.rivalCheckT > 0) return
     this.rivalCheckT = 1
@@ -9268,8 +9293,10 @@ export class Game {
       for (const { f, s: a } of this.auras.values()) if (f.alive && a.kind) rims.add(f.x, f.z, a.kind, a.left, Math.hypot(f.x - cx, f.z - cz))
     }
     rims.end()
-    if (!me) {
+    document.body.classList.toggle('eb-classic', !this.depth)
+    if (!me || !this.depth) {
       this.fightHud.hide()
+      this.surgeTouch?.look('hidden', '')
       return
     }
     const t = this.fight.target >= 0 ? this.fighters.find((f) => f.id === this.fight.target && f.alive) : undefined
@@ -9981,7 +10008,7 @@ export class Game {
   /** combat-depth 21: a Lightning reaching `v` (D7): caught in the air by anyone; on the ground by a Fire fighter who
    * pressed heavy as it struck (the player; a Fire bot captain at its skill's chance), or a shogun bot sometimes. */
   private lightningRedirect(v: Fighter, c: Fighter): { to: Fighter | null; damage: number } | undefined {
-    if (!v.alive || 'hordeI' in v || !this.foe(v.faction, c.faction)) return undefined
+    if (!this.depth || !v.alive || 'hordeI' in v || !this.foe(v.faction, c.faction)) return undefined
     const airborne = !v.mv.grounded && v.mv.y > 0.3
     const sinceHeavy = v.role === 'player' ? this.matchTime - this.heavyPressAt : (this.isBotCaptain(v) && v.bendEl === 'fire' && Math.random() < BOT_COMBAT[this.skillName(v) as keyof typeof BOT_COMBAT].perfectParry ? 0 : 99)
     const shogun = v.role !== 'player' && this.skillName(v) === 'shogun'
@@ -10201,18 +10228,20 @@ export class Game {
     this.kitBusy = Math.max(0, this.kitBusy - dt)
     this.stepShot(p, dt)
     this.kit.update(dt)
-    this.checkDodges() // combat-depth 7
+    if (this.depth) this.checkDodges() // combat-depth 7
     this.stepJuggles(dt) // combat-depth 13
     this.stepDrop(dt) // combat-depth 14
     this.stepBotHeavies(dt) // combat-depth 17
     this.stepUlt(dt) // combat-depth 25
     if (this.ends.length) this.stepEndings(dt) // combat-depth 28
     if (this.perils.length) this.stepPerils(dt) // combat-depth 31
-    this.stepRival(dt) // combat-depth 32
+    if (this.depth) this.stepRival(dt) // combat-depth 32
     if (this.sOff || this.sOffAfter) this.stepStandoff(dt) // combat-depth 34
     if (this.awaken.size || this.grey.size) this.stepAwakenings(dt) // combat-depth 26
     this.stepAuras(dt) // combat-depth 18
     this.stepReactions(dt) // combat-depth 19
+    this.fight.depth = this.depth
+    this.input.depthControls = this.depth
     this.fight.update(dt) // combat-depth 3
     // Harmony Storm (9.6): the orbit fires at the foe nearest the camera's line
     const was = this.storm.active
@@ -12042,6 +12071,16 @@ export class Game {
           if (name === 'dash') self.input.dashEdge = true
           if (name === 'art') self.input.abilityEdge = true
           if (name === 'swap') self.input.swapEdge = true
+        },
+        /** menu: open the setup for side `id` in the remembered mode (what the old bastion buttons did; scripts) */
+        menuSide(id: ElementId) {
+          self.openSetup(id)
+          return true
+        },
+        /** menu: open a game mode's setup, as its tile does */
+        menuMode(m: ModeId) {
+          self.openMode(m)
+          return true
         },
         advanceSim(seconds: number, step = 1 / 30) {
           let t = 0

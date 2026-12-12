@@ -18,6 +18,7 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-12 — Combat depth released as its own mode, new menu (branch `combat-depth`, merged to `main` on Tim's "deploy").** Tim: deploy it as a separate game mode to compare, and a menu that shows the game modes first and the side last. New mode `depth` "Combat Depth" (Bastion Siege rules with the new fighting); Duel also uses it; Siege, Conquest, Last Stand and Fortress Siege play the classic fighting (`usesDepth`, `game.ts` `depth`). Menu: six mode tiles (Classic / New fighting); a tile opens its setup with a Your side row; keys 1-6. Scripts use the hook `menuSide(el)`. Small under-the-hood changes stay in every mode: the 2.8 s stun cap and the hit-stop cap.
 - **2026-12-12 — Combat depth, Step 40: Release candidate (READY FOR DEPLOY) (branch `combat-depth`).** Release candidate: all 40 steps recorded; summary at the top of COMBAT_PROGRESS.md. Waiting for Tim's 'deploy'; nothing pushed to main.
 - **2026-12-12 — Combat depth, Step 39: Phone and performance pass (branch `combat-depth`).** Phone and performance pass: `stun-cap.ts` / `stun-cap.test.ts` (wired in the stun tick), hook `soak(seconds, keep)`, script `tools/shots/soak.cjs conquest|stand`.
 - **2026-12-12 — Combat depth, Step 38: Phase G check (branch `combat-depth`).** Phase G check passed; `tools/shots/duel-shots.cjs` (Duel / Dojo / Fighting pictures), `combat-common.cjs` takes a `duel` setup; Duel hides the old top bar.

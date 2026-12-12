@@ -70,7 +70,7 @@ Desktop
   - Enemy and allied fighters use their element's techniques too, so watch for a bubbling patch of ground, a wheel of fire or a boulder lifting out of the earth
 - Scroll the wheel to step the camera in or out
 
-Fighting (the same on every device; How to play → **Fighting** lists your device's buttons, and each line has a Dojo drill: Play → Duel → Dojo)
+Fighting (the new fighting is played in the **Combat Depth** and **Duel** modes; the other modes keep the classic fighting so you can compare. The same on every device; How to play → **Fighting** lists your device's buttons, and each line has a Dojo drill: Play → Duel → Dojo)
 
 - **Light** J or click (X; tap Punch on a phone): up to four chain into a combo
 - **Heavy** L or U (RT; swipe up on Punch, or the Heavy button with full phone controls): slow and hard, shrugs off light hits; hold to charge. After 1-3 lights it is an ender: Rising (launch), Breaker (smashes guard) or your element's own

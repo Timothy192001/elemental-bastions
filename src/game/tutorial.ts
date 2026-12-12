@@ -236,7 +236,7 @@ export function showTutorial(opts: {
 
   addLine('Combo:', 'Keep striking for a four-hit combo. Each element ends it its own way: Earth slams the ground, Fire spins, Air launches you up, Water sweeps wide.')
   addLine('Bend:', 'Hold Strike to charge your element, let go to bend it. Hold forward, hold back, or jump first for a different move (fireballs, water jets, thrown rocks, air blasts and more).')
-  addLine('Tip:', 'Press Fighting below for blocks, parries, Balance, Surge and more.')
+  addLine('Tip:', 'Combat Depth and Duel play the new fighting: press Fighting below for blocks, parries, Balance, Surge and more.')
 
   // combat-depth 37: the Fighting chapter (fight-guide.ts), swapped in by a button
   const padOn = typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function' && [...navigator.getGamepads()].some((g) => g?.connected)

@@ -12,7 +12,7 @@ import type { StandPhase } from './stand.ts'
 import { normalizeDifficulty, type Difficulty } from './bot-skill.ts'
 import { normalizeBender, type BenderKind } from './harmonist.ts'
 
-export type ModeId = 'siege' | 'conquest' | 'stand' | 'assault' | 'duel'
+export type ModeId = 'siege' | 'conquest' | 'stand' | 'assault' | 'duel' | 'depth'
 
 /** How a match is decided. `cores`: knock every enemy bastion out (core broken, or troops spent).
  * `tickets`: run every enemy team out of tickets (posts.ts; MASTER_PLAN 5.2).
@@ -150,7 +150,19 @@ export const MODES: Record<ModeId, ModeDef> = {
     bots: { cap: 24, start: 0, pool: 9999, firstWave: 9999, playerEvery: 9999, rivalEvery: 9999 },
     teams: ['duo'],
   },
-  // combat-depth 35 (D12): you against one captain or rival in rounds, in the Ruined Plain's courtyard
+  // the new fighting as its own mode, on Bastion Siege's rules, to compare with the classic modes
+  depth: {
+    id: 'depth',
+    name: 'Combat Depth',
+    blurb: 'Bastion Siege with the new fighting: Balance and guard breaks, heavies and enders, Surge and Ultimates, Ending Strikes, peril attacks and a rival who hunts you.',
+    win: 'cores',
+    respawn: 'core',
+    respawnDelay: STAT.respawn,
+    timeLimit: null,
+    systems: { cores: true, building: true, summon: true, ore: true, posts: false, tickets: false },
+    bots: { cap: CAP.soldiers, start: 4, pool: 40, firstWave: 11, playerEvery: 14, rivalEvery: 10 },
+    teams: ['ffa', 'duo', 'solo'],
+  },  // combat-depth 35 (D12): you against one captain or rival in rounds, in the Ruined Plain's courtyard
   duel: {
     id: 'duel',
     name: 'Duel',
@@ -167,7 +179,13 @@ export const MODES: Record<ModeId, ModeDef> = {
 }
 
 /** Modes in the order the picker shows them. */
-export const MODE_ORDER: readonly ModeId[] = ['siege', 'conquest', 'stand', 'assault', 'duel']
+export const MODE_ORDER: readonly ModeId[] = ['siege', 'conquest', 'stand', 'assault', 'depth', 'duel']
+
+/** Modes that play with the new fighting (combat depth: Balance, heavies, Surge, Endings, perils, rivals);
+ *  every other mode keeps the classic fighting, so the two can be compared. */
+export function usesDepth(id: ModeId): boolean {
+  return id === 'depth' || id === 'duel'
+}
 
 export const DEFAULT_MODE: ModeId = 'siege'
 
