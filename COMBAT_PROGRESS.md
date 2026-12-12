@@ -23,7 +23,7 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 | 18 | Auras | DONE | (this commit) | aura.ts (pure, tested; code landed in commit 17): Scorched 4 s / Soaked 5 / Chilled 4 / Dusted 4 from every hit source (HIT_SOURCES), Air none; one aura per foe, each attacker re-applies at most every 0.5 s; world auras: rain and water Soak, lava Scorch, ice pools Chill, and a world aura never overwrites another element's. Rim in the aura's colour at the feet (aura-visuals.ts, 6 / 12 / 16 rims by tier). Lab aura: Water hit -> soaked 4.6 s, Earth -> dusted, Air -> none, Fire -> scorched 3.6 s (burn 2.8), rain keeps a Fire aura. |
 | 19 | Reactions | DONE (PARTIAL) | (this commit) | aura.ts REACTION / react (tested on every element-aura pair), reaction-words.ts (pooled words), sounds from element-sfx cues. Steam x1.5 and a cloud, Quench balance x2, Freeze 1.2 / 0.8 / 0.5 s then 4 s immune, Shatter +60% +40 balance, Melt x2, Magma pool, Mire, Swirl (spreads within 4 m, +25%), Firestorm (+1.5 m reach), Sandblast, Mudlock; 1 s cooldown per target (breaking a Freeze skips it: Freeze is shorter than the cooldown, found in the lab), +10 Surge banked for Step 23. Lab: Fire light 18.8 plain, 28.2 as STEAM; ice on soaked -> FREEZE, Earth heavy -> SHATTER 74.2 (46.4 plain); Earth on soaked -> MIRE. PARTIAL: the steam cloud does not break lock-on or bot aim yet (look-and-move's lock-on is not on this branch); Sandblast on the player is only a dust touch on the screen edge; Mudlock is a 0.6 s stun; Mire slows but does not stop rolls. |
 | 20 | Counter triangle | DONE | (this commit) | affinity.ts (pure, tested with the D5 sims): Water > Fire > Air > Earth > Water; aligned x1.12 damage, x1.25 balance, the defender's parry window -0.03 s (a late parry becomes a block); against x0.92. Numbers tuned from the plan's 1.15 / 1.35 / 0.9 because the 4-team sim gave Fire 35.5%. Sims (seed 12345): 1v1 earth 45.3%, fire 43.4%, air 59.2%, water 51.2% (all 40-60); 4-team 23.3 / 31.2 / 22.1 / 23.4% (all 18-32). Gold / grey chevron on the target card. Setting Element advantage is in the Controls tab (there is no Gameplay tab). Numbers written in COMBAT.md D5. |
-| 21 | Lightning redirect | TODO |  |  |
+| 21 | Lightning redirect | DONE | (this commit) | peril.ts REDIRECT / canRedirect / redirectTarget (tested); kit host redirect, kit-run fireBolt throws the bolt back from the catcher; a Fire captain on the ground who pressed heavy within 0.25 s also catches it, shogun bots half the time. The bolt flies back towards the caster (the catcher's facing mid-jump was a bad aim: the first lab run threw it off into nothing). Lab redirect (Water player, Fire dummy 6 m): jump + heavy -> REDIRECT, bolt back hits the dummy for 73.9, player unhurt; on the ground the player takes 50.6. Hook labCast(id). |
 | 22 | Phase D check | TODO |  |  |
 | 23 | Surge meter | TODO |  |  |
 | 24 | Surge Strike and Empowered moves | TODO |  |  |
@@ -44,7 +44,7 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 | 39 | Phone and performance pass | TODO |  |  |
 | 40 | Release candidate (READY FOR DEPLOY) | TODO |  |  |
 
-Done: 20/40
+Done: 21/40
 
 ## Phase C summary (Steps 11-17: attack) — for Tim
 What changed, in plain words:
