@@ -4,7 +4,7 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 ## Release summary (Step 40) — for Tim
 **Released (Tim typed deploy, 12 Dec) as its own mode:** the new fighting plays in the **Combat Depth** mode (Bastion Siege rules) and in **Duel**; Bastion Siege, Conquest, Last Stand and Fortress Siege keep the classic fighting, to compare. The menu now shows the six game modes first; a mode opens its options and you pick your side last.
 
-All 40 steps are done on the `combat-depth` branch and live since Tim's deploy (12 Dec). Later work (Step 42 on) is on `combat-depth` only until Tim types **deploy** again.
+All 40 steps are done on the `combat-depth` branch and live since Tim's deploy (12 Dec). Steps 42-43 (move wheel, Auto block, Block button, smoother Duel) went live on Tim's second deploy (12 Dec). Later work stays on `combat-depth` until Tim types **deploy** again.
 
 What the whole branch adds, in plain words:
 - **Defence** (Phase B): a Balance bar for everyone; blocks, parries and Perfect parries; Perfect dodges with a counter; Shed Step to blink out of a beating.
