@@ -50,3 +50,33 @@ export function guardPress(planPressIn: number, hitIn: number, kind: GuardKind):
 export function backsOff(c: BotCombat, balanceShare: number): boolean {
   return balanceShare >= c.backOff
 }
+
+/** combat-depth 17: bot captains' heavies (D3): after a chain of lights, the chance its last blow is an ender; the
+ * chance a heavy opens a chain charged (and how long it is held, s); shogun picks the ender that answers the foe. */
+export const BOT_HEAVY: Record<Difficulty, { ender: number; charged: number; hold: number; answer: boolean }> = {
+  recruit: { ender: 0.1, charged: 0, hold: 0.5, answer: false },
+  samurai: { ender: 0.25, charged: 0.1, hold: 0.6, answer: false },
+  shogun: { ender: 0.4, charged: 0.2, hold: 1.05, answer: true },
+}
+
+export type BotHeavyKind = 'neutral' | 'rising' | 'breaker' | 'ender'
+
+/**
+ * What a bot captain does instead of its next light, if anything. `lights`: lights landed in this chain so far;
+ * `chainEnds`: this blow would end the chain; `foe`: the target's class ('vanguard' / 'shinobi' / other) and whether
+ * it is blocking. Returns null (a plain light) or the heavy and how long to hold it.
+ */
+export function botHeavy(d: Difficulty, lights: number, chainEnds: boolean, foe: { cls: string; blocking: boolean } | null, roll: number, roll2: number): { kind: BotHeavyKind; hold: number } | null {
+  const c = BOT_HEAVY[d]
+  if (lights === 0) return roll < c.charged ? { kind: 'neutral', hold: c.hold } : null
+  if (!chainEnds || roll >= c.ender) return null
+  if (c.answer && foe) {
+    if (foe.blocking || foe.cls === 'vanguard') return { kind: 'breaker', hold: 0 }
+    if (foe.cls === 'shinobi') return { kind: 'rising', hold: 0 }
+  }
+  const n = Math.min(3, lights)
+  // lower skills mostly take the ender their light count gives, sometimes a plain one
+  if (!c.answer && roll2 < 0.3) return { kind: 'ender', hold: 0 }
+  return { kind: n >= 3 ? 'ender' : n === 2 ? 'breaker' : 'rising', hold: 0 }
+}
+

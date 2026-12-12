@@ -37,6 +37,8 @@ export interface TechHitOpts {
   /** where the blow came from (for the guard and the push); the caster when left out */
   from?: { x: number; z: number } | null
   unblockable?: boolean
+  /** combat-depth 18: one of Water's ice moves (Chills instead of Soaks) */
+  ice?: boolean
 }
 
 export interface TechHost {
@@ -433,7 +435,7 @@ export class TechniqueRunner {
       const o = this.touched(d.c, ox, oz, d.x, d.z, d.y, D.hit)
       const wall = this.host.hitStructures(d.c, d.x, d.z, D.hit, D.damage)
       if (o || wall || d.y <= g + 0.05 || d.went >= D.range) {
-        if (o) this.hit(o, d.c, D.damage, { slow: D.slow, knock: 2, from: { x: ox - d.vx * 0.05, z: oz - d.vz * 0.05 } })
+        if (o) this.hit(o, d.c, D.damage, { slow: D.slow, knock: 2, from: { x: ox - d.vx * 0.05, z: oz - d.vz * 0.05 }, ice: true }) // combat-depth 18
         const y = Math.max(d.y, g + 0.05)
         this.f.water.shatter(d.x, y, d.z, o ? 0.5 : 0.3, g)
         if (o || wall) this.f.audio.elementCues([{ cue: 'shatter', size: 0.5 }], 1, { x: d.x, y, z: d.z })

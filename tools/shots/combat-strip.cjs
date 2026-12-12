@@ -1,7 +1,7 @@
 // Combat depth (Steps 10, 17, 22, 29, 33, 38): a frame strip of a combat moment for the phase checks. Starts a match
 // (built game in dist/), clears the field, plays a named scene with the combat lab hooks and grabs 6 frames, then
 // joins them into one JPEG (python3 + PIL) in docs/combat/<name>.jpg (kept under 400 KB).
-// usage: node tools/shots/combat-strip.cjs <scene>   scenes: b-parry
+// usage: node tools/shots/combat-strip.cjs <scene>   scenes: b-parry, c-juggle
 // env: PORT (default 47432), PHONE=1, QUALITY (medium)
 const { startMatch } = require('./combat-common.cjs')
 const { execFileSync } = require('child_process')
@@ -29,6 +29,29 @@ const SCENES = {
       ['third: balance breaks', () => window.__bastions.advanceSim(2.02)],
       ['broken (mark)', () => window.__bastions.advanceSim(0.5)],
       ['punish', () => { window.__bastions.press('light', 0.0); window.__bastions.advanceSim(0.45) }],
+    ],
+  },
+  // Phase C: a light, the Rising ender launches the foe, the player jumps after it (the juggle), the Element Drop's
+  // grab and spin, the slam, the knockdown
+  'c-juggle': {
+    element: 'earth',
+    foe: 'fire',
+    setup: (foe) => {
+      const h = window.__bastions
+      h.combatLog(true)
+      h.spawnDummy(foe, 'stand', 1.6, 3000, 'samurai')
+      h.press('light', 0.05)
+      h.press('heavy', 0.42, 0.05)
+      h.press('jump', 1.02, 0.05)
+      h.press('heavy', 1.25, 0.05)
+    },
+    frames: [
+      ['light', () => window.__bastions.advanceSim(0.4)],
+      ['Rising ender: launch', () => window.__bastions.advanceSim(0.62)],
+      ['jump after it', () => window.__bastions.advanceSim(0.2)],
+      ['Element Drop: grab, spin', () => window.__bastions.advanceSim(0.3)],
+      ['the slam', () => window.__bastions.advanceSim(0.36)],
+      ['knockdown', () => window.__bastions.advanceSim(0.45)],
     ],
   },
 }

@@ -218,6 +218,14 @@ import { ASSIST, HIT_STOP, pickEnder } from './assist.ts' // combat-depth 16
 import { EVADE, SHED, botSheds, perfectDodge, shedSpot } from './evade.ts' // combat-depth 7, 8
 import { EvadeVisuals } from './evade-visuals.ts' // combat-depth 7
 import { BOT_COMBAT, backsOff, guardKind, guardPress } from './bot-combat.ts' // combat-depth 9
+import { botHeavy, type BotHeavyKind } from './bot-combat.ts' // combat-depth 17
+import { AURA, applyAura, applyWorld, auraFor, makeAura, stepAura, worldAura, type AuraState } from './aura.ts' // combat-depth 18
+import { REACTION, canReact, clearAura, firestorm, makeReact, react, reacted, reactionDamage, stepReact, type Reaction, type ReactState } from './aura.ts' // combat-depth 19
+import { ReactionWords } from './reaction-words.ts' // combat-depth 19
+import { affinity, affinityBalance, affinityDamage, affinityParry } from './affinity.ts' // combat-depth 20
+import { hitBalance } from './balance.ts' // combat-depth 20
+import { REDIRECT, canRedirect, redirectTarget } from './peril.ts' // combat-depth 21
+import { AuraRims } from './aura-visuals.ts' // combat-depth 18
 import { HEAVY, SOLDIER_TYPES, armourTakes, cancelHeavy, enderFor, heavyBusy, heavyHit, heavyMove, lightsDone, makeHeavy, startHeavy, stepHeavy, type HeavyKind, type HeavyState } from './heavy.ts' // combat-depth 11
 import { JUGGLE, juggleGravity, juggleHit, juggleHittable, juggleLaunch, makeJuggle, stepJuggle, useBound, useDrop, type JuggleState } from './juggle.ts' // combat-depth 13
 import { DROP, canDrop, dropHeight, dropPhase, dropSpin, dropTime } from './drop.ts' // combat-depth 14
@@ -284,6 +292,7 @@ interface Fighter {
   // seconds left soaked by a water hit, and of frost on the armour from an ice hit (MASTER_PLAN 6.2)
   soakT: number
   frostT: number
+  dustT: number // combat-depth 18: Dusted (Earth's aura)
   // seconds left of an air hit's gust whipping hair and cloth, and its push (m/s, world) (MASTER_PLAN 6.4)
   gustT: number
   gustX: number
@@ -831,6 +840,19 @@ export class Game {
   // combat-depth 5: the Balance bars (`ebb-`) and the Ending marks over broken fighters
   private fightHud!: CombatHud
   private endMarks!: EndingMarks
+  private auraRims!: AuraRims // combat-depth 18
+  private auras = new Map<number, { f: Fighter; s: AuraState }>() // combat-depth 18
+  private auraWorldT = 0
+  // combat-depth 19: reactions: per-target state, the last Air hit on each foe (Firestorm), steam / magma zones,
+  // the floating words, Surge earned before the meter exists (Step 23 takes it), a swirl under way
+  private reacts = new Map<number, ReactState>()
+  private airAt = new Map<number, number>()
+  private rzones: { kind: 'steam' | 'magma'; x: number; z: number; until: number; by: Fighter; puffT: number }[] = []
+  private words!: ReactionWords
+  surgeBank = new Map<number, number>()
+  private advantageOn = true // combat-depth 20: the Element advantage setting
+  private heavyPressAt = -99 // combat-depth 21
+  private swirling = false
   // combat-depth 7: the perfect dodge's after-image and Shed Step's husks
   private evadeVis!: EvadeVisuals
   // combat-depth 8: who hit each fighter last (and how many in a row), and bots waiting to shed this tick
@@ -850,6 +872,9 @@ export class Game {
   private heavyBuf = 0 // combat-depth 12
   private assisted = new Set<number>() // combat-depth 16: heavies the assist picked
   private assistForce: boolean | null = null
+  // combat-depth 17: bot captains with a heavy under way, and how long each holds it
+  private botHeavyFs = new Set<Fighter>()
+  private botHold = new Map<number, number>()
   private heavyCtx: { by: Fighter; hit: ReturnType<typeof heavyHit>; kind: HeavyKind } | null = null
   private lightStartT = -9
   // combat-depth 12: a vanguard's front block is open (after a Breaker) until this match time
@@ -1250,12 +1275,15 @@ export class Game {
     { const ht = initHeavyTouch(); this.input.heavyTouch = ht.held } // combat-depth 11
     this.fightHud = new CombatHud(document.getElementById('hud') as HTMLElement, document.getElementById('hpfill')?.parentElement ?? null) // combat-depth 5
     this.endMarks = new EndingMarks(this.scene) // combat-depth 5
+    this.auraRims = new AuraRims(this.scene) // combat-depth 18
+    this.words = new ReactionWords(el('hud')) // combat-depth 19
     this.evadeVis = new EvadeVisuals(this.scene) // combat-depth 7
     this.post.setTier(this.perf.tier)
     this.compileIntoScene()
     this.world.setPlantDetail(this.perf.tier)
     this.wfx.setTier(this.perf.tier)
     this.fire.setTier(this.perf.tier)
+    this.auraRims?.setTier(this.perf.tier) // combat-depth 18
     this.water.setTier(this.perf.tier)
     this.earth.setTier(this.perf.tier)
     this.air.setTier(this.perf.tier)
@@ -1477,6 +1505,7 @@ export class Game {
     this.feel.apply(raw)
     this.camera.updateMatrixWorld()
     this.combat.update(raw)
+    this.words.update(raw, this.camera, window.innerWidth, window.innerHeight) // combat-depth 19
     this.updateRadar()
     this.post.setSun(this.sunDir, this.sun.color)
     this.post.setHeat(this.world.heat, time, this.fire.heatSources())
@@ -1703,6 +1732,14 @@ export class Game {
     this.labDuel.clear()
     this.heavies.clear()
     this.juggles.clear() // combat-depth 13
+    this.botHeavyFs.clear()
+    this.auras.clear() // combat-depth 18
+    this.reacts.clear() // combat-depth 19
+    this.airAt.clear()
+    this.rzones.length = 0
+    this.surgeBank.clear()
+    this.words?.clear()
+    this.auraRims?.clear()
     this.drop = null
     this.risingAt = -99
     this.shieldOpen.clear()
@@ -2230,6 +2267,7 @@ export class Game {
       heatT: -1,
       soakT: 0,
       frostT: 0,
+      dustT: 0, // combat-depth 18
       gustT: 0,
       gustX: 0,
       gustZ: 0,
@@ -3197,6 +3235,7 @@ export class Game {
         if (f.downT >= downTime()) f.downT = -1
       }
       f.frostT = Math.max(0, f.frostT - dt)
+      f.dustT = Math.max(0, f.dustT - dt) // combat-depth 18
       f.guard = Math.max(0, f.guard - dt)
       f.hurt = Math.max(0, f.hurt - dt)
       f.commandT = Math.max(0, f.commandT - dt)
@@ -3326,6 +3365,7 @@ export class Game {
         this.tapBuf = Math.max(0, this.tapBuf - dt)
         // combat-depth 11: the heavy button (D3): a neutral heavy (held: charges), or after 1-3 lights an ender
         const heavyEdge = this.input.heavy && !this.heavyWas
+        if (heavyEdge) this.heavyPressAt = this.matchTime // combat-depth 21
         this.heavyWas = this.input.heavy
         // combat-depth 12: the press is buffered briefly, so a heavy pressed during a block recoil still comes out
         this.heavyBuf = heavyEdge ? 0.25 : Math.max(0, this.heavyBuf - dt)
@@ -3492,6 +3532,9 @@ export class Game {
         if (f.hp <= 0) this.fell(f, null)
       }
       if (h.kind === 'ice' && f.faction !== 'water') f.slowT = Math.max(f.slowT, 0.2)
+      // combat-depth 18: world auras: lava edges Scorch, ice pools Chill
+      const wa = worldAura({ lava: h.kind === 'lava', ice: h.kind === 'ice', water: false, rain: false })
+      if (wa) applyWorld(this.auraOf(f), wa, this.matchTime)
     }
   }
 
@@ -6151,6 +6194,20 @@ export class Game {
   private trySwing(f: Fighter, forced: boolean): void {
     if (!f.alive || f.swing >= 0 || f.cooldown > 0) return
     if (!forced && !this.aiWantsSwing(f)) return
+    // combat-depth 17: a bot captain may open with a charged heavy or end its chain with an ender
+    if (f.role !== 'player' && this.isBotCaptain(f)) {
+      if (heavyBusy(this.heavyOf(f))) return
+      const act = this.botAct(f)
+      const lights = act.comboLeft > 0 ? act.comboLen - act.comboLeft : 0
+      const tgt = this.minds.get(f)?.target ?? null
+      const plan = botHeavy(this.skillName(f) as keyof typeof BOT_COMBAT, lights, act.comboLeft === 1, tgt ? { cls: tgt.cls, blocking: tgt.grd.holding } : null, Math.random(), Math.random())
+      if (plan) {
+        this.botStartHeavy(f, plan.kind, plan.hold, tgt)
+        act.comboLeft = 0
+        f.cooldown = f.period * 1.5
+        return
+      }
+    }
     f.swing = 0
     f.cooldown = f.period
     f.hits.length = 0
@@ -6424,7 +6481,9 @@ export class Game {
     for (const other of this.fighters) {
       if (!other.alive || !this.foe(other.faction, f.faction)) continue
       const d = Math.hypot(other.x - f.x, other.z - f.z)
-      if (!inMeleeArc(f.x, f.z, f.yaw, other.x, other.z, reach + other.radius, minDot)) continue
+      // combat-depth 19: Firestorm: a Fire blow on a foe Air hit in the last second reaches further
+      const storm = f.bendEl === 'fire' && this.airAt.size > 0 && firestorm('fire', this.matchTime - (this.airAt.get(other.id) ?? -99)) ? REACTION.firestorm.reach : 0
+      if (!inMeleeArc(f.x, f.z, f.yaw, other.x, other.z, reach + storm + other.radius, minDot)) continue
       hits.push({
         d,
         apply: () => {
@@ -6550,6 +6609,13 @@ export class Game {
       const dz = src.z - victim.z
       if ((Math.sin(victim.yaw) * dx + Math.cos(victim.yaw) * dz) / (Math.hypot(dx, dz) || 1) > SOLDIER_TYPES.shieldCos) guard = 'blocked'
     }
+    // combat-depth 20: an aligned attacker (D5) makes the defender's parry window 0.03 s smaller
+    const aff = attacker && attacker !== victim ? affinity(attacker.bendEl, victim.bendEl, this.advantageOn) : 'neutral'
+    if (guard === 'parried' && aff === 'aligned' && victim.grd.sincePress > victim.grd.window + affinityParry(aff)) {
+      guard = 'blocked'
+      victim.grd.parried = false
+      victim.grd.blocked = true
+    }
     if (victim.role !== 'player' && guard !== 'hit') this.botStats[guard === 'parried' ? 'parries' : 'blocks']++
     if (guard === 'parried') {
       const perfect = wasPerfect(victim.grd) // combat-depth 6
@@ -6575,18 +6641,25 @@ export class Game {
     const classKnock = light && victim.legion === 'brute' ? 0 : (own ? CLASSES[attacker.cls].knockDealt : 1) * (hc?.kind === 'ender' ? 1 : CLASSES[victim.cls].knockTaken * (victim.legion ? legionStats(victim.legion).knockTaken : 1))
     // combat-depth 5: a broken soldier takes more (a broken captain gets the Ending Strike, Step 28)
     const brokenK = !blocked && this.fight.isBroken(victim.id) && this.balanceKind(victim) !== 'captain' && this.balanceKind(victim) !== 'hero' ? BALANCE.brokenSoldierK : 1
+    // combat-depth 19: a hit of another element on an aura sets off a reaction (D6)
+    const rc = !blocked && attacker && attacker !== victim && strike.damage > 0 && !this.swirling ? this.reactionFor(attacker, victim, !!hc) : null
+    if (rc === 'shatter') bonusBal += REACTION.shatter.balance
     // combat-depth 13: hits in one combo are counted; on a juggled (airborne) foe they scale down (100, 90, ... 30%)
     const jg = own && !blocked ? this.juggleOf(victim) : null
     const jShare = jg ? juggleHit(jg) : 1
     const jugK = jg && jg.airborne ? jShare : 1
-    const damage = (blocked ? strike.damage * GUARD.blockDamage : strike.damage) * classDmg * this.kit.takenK(victim.id) * brokenK * jugK
+    const damage = (blocked ? strike.damage * GUARD.blockDamage : strike.damage) * classDmg * this.kit.takenK(victim.id) * brokenK * jugK * (rc ? reactionDamage(rc) : 1) * affinityDamage(aff) // combat-depth 19 / 20
     const knock = (blocked ? strike.knock * GUARD.blockKnock : strike.knock) * classKnock * (jg?.airborne ? JUGGLE.airKnock : 1) // combat-depth 13
     victim.hp -= damage
     // combat-depth 5: Balance (D1): a clean hit fills the victim's bar, a blocked one 60% of that
     if (attacker && attacker !== victim && victim.hp > 0 && strike.damage > 0) {
       // combat-depth 11: a heavy puts its own balance on (a charged one blocked crushes the guard: x2)
       if (hc) this.fight.balanceAdd(this.balUnit(victim), attacker.id, (blocked ? BALANCE.blockShare * hc.hit.guardCrush : 1) * hc.hit.balance + bonusBal)
-      else if (!(blocked && light && victim.grd.rooted)) this.fight.balanceHit(this.balUnit(victim), attacker.id, attacker.bendEl, strike.damage, attacker.damage, blocked, bonusBal) // combat-depth 15: Stone Root
+      else if (!(blocked && light && victim.grd.rooted)) {
+        // combat-depth 15: Stone Root; combat-depth 19: Quench doubles the hit's balance
+        const affBal = aff === 'aligned' ? (affinityBalance(aff) - 1) * hitBalance(attacker.bendEl, strike.damage, attacker.damage) : 0 // combat-depth 20
+        for (let q = rc === 'quench' ? REACTION.quench.balance : 1; q > 0; q--) this.fight.balanceHit(this.balUnit(victim), attacker.id, attacker.bendEl, strike.damage, attacker.damage, blocked, q === 1 ? bonusBal + affBal : 0)
+      }
     }
     if (hc && !blocked && victim.hp > 0) this.heavyAfter(attacker as Fighter, victim, hc.hit.move, hc.kind)
     if (jg && victim.hp > 0) this.juggleAfter(attacker as Fighter, victim, jg, jugK)
@@ -6594,6 +6667,9 @@ export class Game {
     if (vh && heavyBusy(vh) && !blocked && !armoured && (vh.phase === 'charge' || vh.phase === 'startup')) cancelHeavy(vh)
     if (this.labOn) this.labLog(blocked ? 'blocked' : 'hit', attacker, victim, { dmg: damage, pressAgo: blocked ? victim.grd.sincePress : undefined }) // combat-depth 2
     this.lastDamage = damage
+    if (rc && attacker) this.reactionAfter(rc, attacker, victim, damage) // combat-depth 19
+    else if (!blocked && attacker && attacker !== victim && damage > 0 && !this.swirling) this.auraHit(attacker, victim) // combat-depth 18
+    if (!blocked && attacker?.bendEl === 'air') this.airAt.set(victim.id, this.matchTime) // combat-depth 19: Firestorm
     // the Harmonist's hits (9.7): marked for assists; three or more in one move fill the Storm meter a little
     if (attacker && damage > 0 && this.isHarmonist(attacker) && this.foe(victim.faction, attacker.faction)) {
       victim.harmT = this.matchTime
@@ -6833,7 +6909,7 @@ export class Game {
       broken: this.fight.isBroken(f.id),
       surge: null as number | null, // Step 23
       shedPips: this.fight.shedPips(f.id), // combat-depth 8
-      aura: { burn: +f.burnT.toFixed(2), soak: +f.soakT.toFixed(2), frost: +f.frostT.toFixed(2), gust: +f.gustT.toFixed(2) },
+      aura: { kind: this.auras.get(f.id)?.s.kind ?? null, left: +(this.auras.get(f.id)?.s.left ?? 0).toFixed(2), burn: +f.burnT.toFixed(2), soak: +f.soakT.toFixed(2), frost: +f.frostT.toFixed(2), dust: +f.dustT.toFixed(2), gust: +f.gustT.toFixed(2) }, // combat-depth 18
       comboStep: f.combo.step,
       blocking: f.grd.holding,
       stunT: +f.stunT.toFixed(2),
@@ -7697,6 +7773,15 @@ export class Game {
       }
     }
     marks.end()
+    // combat-depth 18: aura rims round the feet
+    const rims = this.auraRims
+    rims.begin()
+    if (this.auras.size > 0) {
+      const cx = this.camera.position.x
+      const cz = this.camera.position.z
+      for (const { f, s: a } of this.auras.values()) if (f.alive && a.kind) rims.add(f.x, f.z, a.kind, a.left, Math.hypot(f.x - cx, f.z - cz))
+    }
+    rims.end()
     if (!me) {
       this.fightHud.hide()
       return
@@ -7707,7 +7792,7 @@ export class Game {
       this.fight.balanceShare(me.id),
       this.fight.isBroken(me.id),
       this.fight.shedPips(me.id),
-      t ? { name: `${ELEMENTS[t.faction].name} ${this.balanceKind(t)}`, hp: t.hp / t.maxHp, balance: this.fight.balanceShare(t.id), broken: this.fight.isBroken(t.id) } : null,
+      t ? { name: `${ELEMENTS[t.faction].name} ${this.balanceKind(t)}`, hp: t.hp / t.maxHp, balance: this.fight.balanceShare(t.id), broken: this.fight.isBroken(t.id), edge: affinity(me.bendEl, t.bendEl, this.advantageOn) } : null, // combat-depth 20: edge
     )
   }
 
@@ -7851,7 +7936,7 @@ export class Game {
 
   /** combat-depth 13: an ender steps in to the target (lights push it away; Air's most of all), up to 3 m */
   private enderStep(f: Fighter): void {
-    const id = f.role === 'player' ? this.fight.target : -1
+    const id = f.role === 'player' ? this.fight.target : (this.minds.get(f)?.target?.id ?? -1)
     const t = id >= 0 ? this.fighters.find((o) => o.id === id && o.alive) : null
     if (!t) return
     const dx = t.x - f.x
@@ -7956,6 +8041,197 @@ export class Game {
         if (this.labOn) this.labLog('flip-out', null, f)
       }
       if (!jg.airborne && jg.flipT <= 0 && jg.since > JUGGLE.comboGap) this.juggles.delete(id)
+    }
+  }
+
+  /** combat-depth 18: a fighter's aura (made on its first one). */
+  private auraOf(f: Fighter): AuraState {
+    let e = this.auras.get(f.id)
+    if (!e || e.f !== f) {
+      e = { f, s: makeAura() }
+      this.auras.set(f.id, e)
+    }
+    return e.s
+  }
+
+  /** combat-depth 18: a clean hit leaves the attacker's element aura (Water's ice moves Chill: `iceHit`). */
+  private auraHit(by: Fighter, v: Fighter): void {
+    const kind = auraFor(by.bendEl, this.iceHit)
+    if (!kind) return
+    if (!applyAura(this.auraOf(v), kind, by.id, this.matchTime)) return
+    if (kind === 'dusted') v.dustT = AURA.time.dusted
+    if (this.labOn) this.labLog('aura', by, v, { note: kind })
+  }
+
+  /** combat-depth 18: auras run down; water and rain Soak (checked 4 times a second). */
+  private stepAuras(dt: number): void {
+    for (const [id, e] of this.auras) {
+      stepAura(e.s, dt)
+      if (!e.f.alive || (!e.s.kind && e.s.by.length === 0)) this.auras.delete(id)
+      else if (!e.s.kind && this.matchTime - e.s.by[e.s.by.length - 1].t > 2) this.auras.delete(id)
+    }
+    this.auraWorldT -= dt
+    if (this.auraWorldT > 0) return
+    this.auraWorldT = 0.25
+    const rain = this.weather === 'rain'
+    for (const f of this.fighters) {
+      if (!f.alive || f.mv.y > 0.25) continue
+      if (!rain && !this.world.wetAt(f.x, f.z)) continue
+      applyWorld(this.auraOf(f), 'soaked', this.matchTime)
+    }
+  }
+
+  /** combat-depth 19: the reaction this hit sets off, if any (and the target's cooldown allows it). */
+  private reactionFor(by: Fighter, v: Fighter, heavy: boolean): Reaction | null {
+    const aura = this.auras.get(v.id)?.s.kind ?? null
+    const rs = this.reacts.get(v.id)
+    const r = react(aura, (rs?.frozenLeft ?? 0) > 0, { el: by.bendEl, ice: this.iceHit, heavy })
+    if (!r) return null
+    if (rs && !canReact(rs, r, this.matchTime)) return null
+    return r
+  }
+
+  /** combat-depth 19: what a reaction does after its hit landed (D6), and how it reads (word, sound). */
+  private reactionAfter(r: Reaction, by: Fighter, v: Fighter, damage: number): void {
+    let rs = this.reacts.get(v.id)
+    if (!rs) {
+      rs = makeReact()
+      this.reacts.set(v.id, rs)
+    }
+    const bk = this.balanceKind(v)
+    const held = reacted(rs, r, this.matchTime, bk === 'rival' ? 'rival' : bk === 'captain' || bk === 'hero' || bk === 'warlord' ? 'captain' : 'soldier')
+    const a = this.auraOf(v)
+    const was = a.kind
+    clearAura(a)
+    const g = heightAt(v.x, v.z)
+    const near = !this.airFar(v.x, v.z)
+    if (r === 'steam' || r === 'melt') {
+      if (r === 'steam') this.rzones.push({ kind: 'steam', x: v.x, z: v.z, until: this.matchTime + REACTION.steam.time, by, puffT: 0 })
+      if (r === 'melt') v.frostT = 0
+      if (near) for (let i = 0; i < 8; i++) this.smokeFx.smoke(v.x + (Math.random() - 0.5) * 2, g + 0.6 + Math.random(), v.z + (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 1.2, 1.2, (Math.random() - 0.5) * 1.2, 2, 2.6, 0.92)
+    } else if (r === 'quench') {
+      v.burnT = 0
+      if (near) this.water.splash(v.x, g + 1, v.z, 0.8, g, false)
+    } else if (r === 'freeze') {
+      v.stunT = Math.max(v.stunT, held)
+      v.frostT = Math.max(v.frostT, held + 0.6)
+      v.swing = -1
+      cancelCombo(v.combo)
+      const hv = this.heavies.get(v.id)
+      if (hv) cancelHeavy(hv)
+    } else if (r === 'shatter') {
+      v.frostT = 0
+      if (near) this.water.shatter(v.x, g + 1, v.z, 1.2, g)
+    } else if (r === 'magma') {
+      this.rzones.push({ kind: 'magma', x: v.x, z: v.z, until: this.matchTime + REACTION.magma.time, by, puffT: 0 })
+      this.fire.crater(v.x, v.z, REACTION.magma.radius)
+      this.fire.ring(v.x, v.z, g, 'ground', REACTION.magma.radius)
+    } else if (r === 'mire') {
+      v.slowT = Math.max(v.slowT, REACTION.mire.time)
+      this.water.wetAt(v.x, v.z, 2.4)
+      this.earth.crater(v.x, v.z, 1.6)
+    } else if (r === 'swirl' && was) {
+      // the aura spreads to every foe within 4 m, with a quarter of the hit as that element
+      if (near) this.air.spiral(v.x, v.z)
+      this.swirling = true
+      for (const o of this.fighters) {
+        if (o === v || !o.alive || !this.foe(o.faction, by.faction) || Math.hypot(o.x - v.x, o.z - v.z) > REACTION.swirl.radius) continue
+        applyAura(this.auraOf(o), was, by.id, this.matchTime)
+        if (was === 'dusted') o.dustT = AURA.time.dusted
+        const el = was === 'scorched' ? 'fire' : was === 'dusted' ? 'earth' : 'water'
+        this.hurtFighter(o, by, resist(o.faction, { ...strikeFor(el, damage * REACTION.swirl.extra, false), knock: 2 }))
+      }
+      this.swirling = false
+    } else if (r === 'sandblast') {
+      // blinded: a bot cannot start a blow for a moment; on the player the dust edge
+      v.dustT = Math.max(v.dustT, REACTION.sandblast.blind)
+      if (v.role !== 'player') v.cooldown = Math.max(v.cooldown, REACTION.sandblast.blind)
+      else this.hurtFx.touch(0.3)
+    } else if (r === 'mudlock') {
+      v.stunT = Math.max(v.stunT, REACTION.mudlock.root)
+      this.earth.crater(v.x, v.z, 1.2)
+    }
+    this.words.show(r.toUpperCase(), REACTION.colour[r], v.x, g + v.mv.y + 2.5, v.z)
+    if (near) this.audio.elementCues(REACTION.sfx[r].map((cue) => ({ cue, size: 1 })), 1, by.role === 'player' ? undefined : this.soundAt(v))
+    this.surgeBank.set(by.id, (this.surgeBank.get(by.id) ?? 0) + REACTION.surge)
+    this.fight.event('reaction', by.id, v.id, r)
+    if (this.labOn) this.labLog('reaction', by, v, { note: r.toUpperCase() })
+  }
+
+  /** combat-depth 19: freezes thaw; steam clouds puff; magma pools burn and slow the foes of whoever made them. */
+  private stepReactions(dt: number): void {
+    for (const rs of this.reacts.values()) stepReact(rs, dt)
+    for (let i = this.rzones.length - 1; i >= 0; i--) {
+      const z = this.rzones[i]
+      if (this.matchTime >= z.until) {
+        this.rzones.splice(i, 1)
+        continue
+      }
+      z.puffT -= dt
+      const g = heightAt(z.x, z.z)
+      if (z.kind === 'steam') {
+        if (z.puffT <= 0 && !this.airFar(z.x, z.z)) {
+          z.puffT = 0.3
+          this.smokeFx.smoke(z.x + (Math.random() - 0.5) * 3, g + 0.4, z.z + (Math.random() - 0.5) * 3, 0, 0.8, 0, 1.6, 2.8, 0.92)
+        }
+        continue
+      }
+      if (z.puffT <= 0) {
+        z.puffT = 0.25
+        if (!this.airFar(z.x, z.z)) this.fx.emberFall(z.x + (Math.random() - 0.5) * 2, g + 0.2, z.z + (Math.random() - 0.5) * 2, 0, 1.5, 0, g)
+      }
+      for (const f of this.fighters) {
+        if (!f.alive || f.mv.y > 0.25 || !this.foe(f.faction, z.by.faction) || Math.hypot(f.x - z.x, f.z - z.z) > REACTION.magma.radius) continue
+        f.hp -= REACTION.magma.share * Math.min(f.maxHp, 100) * dt
+        f.hurt = Math.max(f.hurt, 0.05)
+        f.slowT = Math.max(f.slowT, 0.2)
+        if (f.hp <= 0) this.fell(f, z.by.alive ? z.by : null)
+      }
+    }
+  }
+
+  /** combat-depth 17: the bot captains (not crowd soldiers): they use heavies, enders and charged heavies. */
+  private isBotCaptain(f: Fighter): boolean {
+    const k = this.balanceKind(f)
+    return k === 'captain' || k === 'hero' || k === 'warlord' || k === 'rival'
+  }
+
+  private botStartHeavy(f: Fighter, kind: BotHeavyKind, hold: number, tgt: Fighter | null): void {
+    const hv = this.heavyOf(f)
+    this.assisted.delete(f.id)
+    startHeavy(hv, f.bendEl, kind)
+    this.botHold.set(f.id, hold)
+    this.botHeavyFs.add(f)
+    if (tgt) f.yaw = Math.atan2(tgt.x - f.x, tgt.z - f.z)
+    if (kind !== 'neutral') {
+      this.heavyClip(f, hv)
+      this.enderStep(f)
+    }
+    const m = heavyMove(f.bendEl, kind)
+    this.warnSwing(f, m.startup + hold)
+    this.fight.event('heavy', f.id, -1, kind)
+    if (this.labOn) this.labLog('bot-heavy', f, tgt, { note: `${kind} ${m.name}${hold > 0 ? ' charged' : ''}` })
+  }
+
+  /** combat-depth 17: bot captains' heavies tick (the player's run in stepPlayerHeavy). */
+  private stepBotHeavies(dt: number): void {
+    for (const f of this.botHeavyFs) {
+      const hv = this.heavyOf(f)
+      if (!f.alive || !heavyBusy(hv)) {
+        this.botHeavyFs.delete(f)
+        continue
+      }
+      if (f.stunT > 0) {
+        cancelHeavy(hv)
+        this.botHeavyFs.delete(f)
+        continue
+      }
+      const tgt = this.minds.get(f)?.target
+      if (tgt && (hv.phase === 'charge' || hv.phase === 'startup')) f.yaw = turnToward(f.yaw, Math.atan2(tgt.x - f.x, tgt.z - f.z), dt, 12, 10)
+      if (hv.phase === 'startup' && hv.kind !== 'neutral') this.enderStep(f)
+      stepHeavy(hv, hv.held < (this.botHold.get(f.id) ?? 0), dt)
+      if (hv.released) this.heavyClip(f, hv)
+      if (hv.connected) this.landHeavy(f, hv)
     }
   }
 
@@ -8162,7 +8438,10 @@ export class Game {
         strike.knock = o.knock ?? 0
         strike.burn = o.burn ? Math.max(strike.burn, 1) * o.burn : 0
         strike.slow = o.slow && v.faction !== 'water' ? Math.max(strike.slow, 2.3) * o.slow : 0
+        const wasIce = this.iceHit // combat-depth 18: Water's ice moves Chill
+        if (o.ice) this.iceHit = true
         this.hurtFighter(v, c, strike, o.from ?? null, !!o.unblockable)
+        this.iceHit = wasIce
         if (!v.alive) return
         if (o.stun) v.stunT = Math.max(v.stunT, o.stun * this.kitStunK(v, c))
         if (o.launch) launchUp(v.mv, o.launch)
@@ -8181,7 +8460,27 @@ export class Game {
       pressGrass: (x, z, k) => this.world.pressGrass(x, z, k),
       spike: (x, z, size) => this.sig.spike(x, z, size),
       stunK: (v, c) => this.kitStunK(v as Fighter, c as Fighter),
+      redirect: (v, c) => this.lightningRedirect(v as Fighter, c as Fighter), // combat-depth 21
     }
+  }
+
+  /** combat-depth 21: a Lightning reaching `v` (D7): caught in the air by anyone; on the ground by a Fire fighter who
+   * pressed heavy as it struck (the player; a Fire bot captain at its skill's chance), or a shogun bot sometimes. */
+  private lightningRedirect(v: Fighter, c: Fighter): { to: Fighter | null; damage: number } | undefined {
+    if (!v.alive || 'hordeI' in v || !this.foe(v.faction, c.faction)) return undefined
+    const airborne = !v.mv.grounded && v.mv.y > 0.3
+    const sinceHeavy = v.role === 'player' ? this.matchTime - this.heavyPressAt : (this.isBotCaptain(v) && v.bendEl === 'fire' && Math.random() < BOT_COMBAT[this.skillName(v) as keyof typeof BOT_COMBAT].perfectParry ? 0 : 99)
+    const shogun = v.role !== 'player' && this.skillName(v) === 'shogun'
+    if (!canRedirect(airborne, sinceHeavy, v.bendEl, shogun, Math.random())) return undefined
+    const foes = this.fighters.filter((o) => o.alive && this.foe(o.faction, v.faction))
+    // the bolt goes back the way it came: aim along catcher -> caster (the catcher may be facing anywhere mid-jump)
+    const back = Math.hypot(c.x - v.x, c.z - v.z) || 1
+    const i = redirectTarget((c.x - v.x) / back, (c.z - v.z) / back, foes.map((o) => ({ dx: o.x - v.x, dz: o.z - v.z })))
+    const to = i >= 0 ? foes[i] : null
+    this.fight.event('redirect', v.id, to?.id ?? -1)
+    if (this.labOn) this.labLog('redirect', v, to, { note: to ? 'bolt back' : 'thrown off' })
+    if (!this.airFar(v.x, v.z)) this.words.show('REDIRECT', 0xcfe8ff, v.x, heightAt(v.x, v.z) + v.mv.y + 2.5, v.z)
+    return { to, damage: KIT.lightning.damage * REDIRECT.damage }
   }
 
   /** A bot's stun or freeze on the player is shorter (BOT_KIT.onPlayer); everything else in full. */
@@ -8243,7 +8542,10 @@ export class Game {
         if (o.knock !== undefined) strike.knock = o.knock
         strike.burn = Math.max(c.bendEl === 'fire' ? strike.burn : 0, o.burn ?? 0)
         if (o.slow !== undefined) strike.slow = Math.max(v.faction === 'water' ? 0 : o.slow, 0)
+        const wasIce = this.iceHit // combat-depth 18: Water's ice moves Chill
+        if (o.ice) this.iceHit = true
         this.hurtFighter(v, c, strike, o.from ?? null, !!o.unblockable)
+        this.iceHit = wasIce
       },
       hitStructures: (caster, x, z, r, damage) => {
         const c = caster as Fighter
@@ -8379,6 +8681,9 @@ export class Game {
     this.checkDodges() // combat-depth 7
     this.stepJuggles(dt) // combat-depth 13
     this.stepDrop(dt) // combat-depth 14
+    this.stepBotHeavies(dt) // combat-depth 17
+    this.stepAuras(dt) // combat-depth 18
+    this.stepReactions(dt) // combat-depth 19
     this.fight.update(dt) // combat-depth 3
     // Harmony Storm (9.6): the orbit fires at the foe nearest the camera's line
     const was = this.storm.active
@@ -10118,6 +10423,8 @@ export class Game {
     if (s.timeOfDay !== this.timeOfDay && this.skyMat) this.applyTimeOfDay(s.timeOfDay)
     setCinematic(s.cinematic)
     this.combat.setEnabled(s.damageNumbers)
+    this.words?.setEnabled(s.damageNumbers) // combat-depth 19
+    this.advantageOn = s.elementAdvantage // combat-depth 20
     this.syncFpsHud(s.showFps)
     this.camScale = s.cameraDistance
     this.fovAdd = s.fieldOfView
@@ -10565,6 +10872,28 @@ export class Game {
           return { a: fa.id, b: fb.id, foes: self.foe(a, b) }
         },
         /** combat-depth 2: a practice dummy of `element`, `ahead` m (default `LAB.spawnAhead`) in front of the player. */
+        /** combat-depth 21: fighter `id` casts its control move (Fire: Lightning) at the player now */
+        labCast(id: number) {
+          const f = self.fighters.find((o) => o.id === id && o.alive)
+          const p = self.player()
+          if (!f || !p) return false
+          f.yaw = Math.atan2(p.x - f.x, p.z - f.z)
+          return self.botKit(f, p, 'control')
+        },
+        /** combat-depth 19: a hit of `element` (Water `ice` move) on fighter `id` from the player's spot, as if an ally
+         * of that element struck (the player's bending element stands in for the hit only) */
+        labStrike(id: number, element: ElementId, ice = false, damage = 10) {
+          const v = self.fighters.find((o) => o.id === id && o.alive)
+          const p = self.player()
+          if (!v || !p) return null
+          const was = p.bendEl
+          p.bendEl = element
+          self.iceHit = ice
+          self.hurtFighter(v, p, resist(v.faction, strikeFor(element, damage, false)), null, true)
+          self.iceHit = false
+          p.bendEl = was
+          return { aura: self.auras.get(id)?.s.kind ?? null, frozen: self.reacts.get(id)?.frozenLeft ?? 0 }
+        },
         /** combat-depth 16: force Combo assist on / off for this page (null = the setting) */
         labAssist(on: boolean | null) {
           self.assistForce = on

@@ -39,6 +39,8 @@ export interface TargetView {
   hp: number
   balance: number
   broken: boolean
+  /** combat-depth 20: the element advantage: a gold chevron when you beat them, grey when they beat you */
+  edge?: 'aligned' | 'against' | 'neutral'
 }
 
 export class CombatHud {
@@ -98,7 +100,11 @@ export class CombatHud {
     }
     if (target) {
       this.lost = 0
-      if (this.cardName.textContent !== target.name) this.cardName.textContent = target.name
+      const chev = target.edge === 'aligned' ? '\u25B2 ' : target.edge === 'against' ? '\u25BC ' : ''
+      if (this.cardName.textContent !== chev + target.name) {
+        this.cardName.textContent = chev + target.name
+        this.cardName.style.color = target.edge === 'aligned' ? '#f2c14e' : target.edge === 'against' ? '#9a9a9a' : ''
+      }
       const tag = target.broken ? 'BROKEN' : ''
       if (this.cardTag.textContent !== tag) this.cardTag.textContent = tag
       this.cardHp.style.width = `${Math.max(0, Math.min(1, target.hp)) * 100}%`

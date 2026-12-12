@@ -11,6 +11,8 @@ export interface Settings {
   simpleControls: boolean
   // combat-depth 16: Combo assist (assist.ts): mashing light picks the ender (default on phones)
   comboAssist: boolean
+  // combat-depth 20: Element advantage (affinity.ts): the counter triangle on / off
+  elementAdvantage: boolean
   // Sound mixer groups (MASTER_PLAN 4.1). Master scales all of them; mute wins over every slider.
   masterVolume: number
   musicVolume: number
@@ -49,6 +51,7 @@ const DEFAULTS: Settings = {
   invertY: false,
   simpleControls: true,
   comboAssist: assistDefault(deviceIsPhone()), // combat-depth 16
+  elementAdvantage: true, // combat-depth 20
   masterVolume: 1,
   musicVolume: 0.7,
   sfxVolume: 1,
@@ -124,6 +127,7 @@ function readSettings(): Settings {
       invertY: typeof values.invertY === 'boolean' ? values.invertY : DEFAULTS.invertY,
       simpleControls: typeof values.simpleControls === 'boolean' ? values.simpleControls : DEFAULTS.simpleControls,
       comboAssist: typeof values.comboAssist === 'boolean' ? values.comboAssist : DEFAULTS.comboAssist, // combat-depth 16
+      elementAdvantage: typeof values.elementAdvantage === 'boolean' ? values.elementAdvantage : DEFAULTS.elementAdvantage, // combat-depth 20
       masterVolume: boundedNumber(values.masterVolume, 0, 1, DEFAULTS.masterVolume),
       musicVolume: boundedNumber(values.musicVolume, 0, 1, DEFAULTS.musicVolume),
       sfxVolume: boundedNumber(values.sfxVolume, 0, 1, DEFAULTS.sfxVolume),
@@ -451,7 +455,7 @@ function makeSlider(
   return wrapper
 }
 
-function makeToggle(key: 'invertY' | 'simpleControls' | 'comboAssist' | 'showFps' | 'screenShake' | 'vibration' | 'damageNumbers' | 'reduceMotion' | 'cinematic', labelText: string): HTMLElement {
+function makeToggle(key: 'invertY' | 'simpleControls' | 'comboAssist' | 'elementAdvantage' | 'showFps' | 'screenShake' | 'vibration' | 'damageNumbers' | 'reduceMotion' | 'cinematic', labelText: string): HTMLElement {
   const wrapper = document.createElement('label')
   wrapper.className = 'ebs-setting ebs-toggle'
   const label = document.createElement('span')
@@ -559,6 +563,7 @@ export function openSettings(opts: { accent: string; onClose?: () => void }): vo
   const invert = makeToggle('invertY', 'Invert look')
   const simple = makeToggle('simpleControls', 'Simple phone controls (3 buttons, swipe for more)')
   const assist = makeToggle('comboAssist', 'Combo assist (picks the ender for you)') // combat-depth 16
+  const advantage = makeToggle('elementAdvantage', 'Element advantage (Water > Fire > Air > Earth > Water)') // combat-depth 20
   const fps = makeToggle('showFps', 'Show FPS')
   const shake = makeToggle('screenShake', 'Screen shake')
   const buzz = makeToggle('vibration', 'Vibration')
@@ -663,7 +668,7 @@ export function openSettings(opts: { accent: string; onClose?: () => void }): vo
   // Four tabs so the panel fits a phone held sideways without scrolling.
   const groups: Record<SettingsTab, HTMLElement[]> = {
     sound: [master, music, sfx, ambience, voice],
-    controls: [sensitivity, invert, simple, assist, buzz], // combat-depth 16: assist
+    controls: [sensitivity, invert, simple, assist, advantage, buzz], // combat-depth 16 / 20: assist, advantage
     display: [camFar, fov, fps, numbers, cine, quality, tod],
     access: [hud, calm, shake, shakeAmount, colors],
   }

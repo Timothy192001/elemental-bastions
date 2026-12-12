@@ -136,6 +136,72 @@ const SEQUENCES = {
       return { info, events: log.map((e) => `${e.t}s ${e.kind}${e.note ? ' ' + e.note : ''}${e.dmg !== undefined ? ' dmg ' + e.dmg : ''}`) }
     })
   },
+  // Step 21: a Fire dummy casts Lightning at the player (6 m); the player jumps into it and presses heavy: the bolt
+  // is caught and goes back into the dummy. Then the same on the ground with no heavy: the player is hit.
+  'redirect': async (B) => {
+    const d = await B(() => { window.__bastions.combatLog(true); return window.__bastions.spawnDummy('fire', 'stand', 6, 3000, 'samurai') })
+    return B((id) => {
+      const h = window.__bastions
+      const pick = () => h.combatLog(true).filter((e) => ['hit', 'redirect', 'blocked'].includes(e.kind)).map((e) => `${e.t}s ${e.kind} by ${e.by} on ${e.on}${e.dmg !== undefined ? ' ' + e.dmg : ''}${e.note ? ' ' + e.note : ''}`)
+      const p0 = h.snapshot().player.hp
+      const cast = h.labCast(id)
+      h.press('jump', 0.25, 0.05)
+      h.press('heavy', 0.45, 0.05)
+      h.advanceSim(1.5)
+      const air = pick()
+      const p1 = h.snapshot().player.hp
+      h.advanceSim(2)
+      h.labCast(id)
+      h.advanceSim(1.5)
+      const ground = pick()
+      return { cast, dummy: id, air, hpAfterAir: [p0, p1], ground, hpAfterGround: h.snapshot().player.hp, info: h.combatInfo() }
+    }, d.id)
+  },
+  // Step 19 (ELEMENT=fire for steam, earth for shatter; FOE=water so the dummy is a foe): a Water hit (labStrike
+  // stands in for a Water ally) then the player's light = STEAM x1.5 (compare the plain light first); an ice hit
+  // on a soaked foe = FREEZE, then the player's heavy = SHATTER
+  'reactions': async (B) => {
+    const d = await B((foe) => { window.__bastions.combatLog(true); return window.__bastions.spawnDummy(foe, 'stand', 2.0, 3000, 'samurai') }, FOE)
+    return B((id) => {
+      const h = window.__bastions
+      const pick = () => h.combatLog(true).filter((e) => ['hit', 'reaction', 'aura', 'heavy-start'].includes(e.kind)).map((e) => `${e.t}s ${e.kind}${e.dmg !== undefined ? ' ' + e.dmg : ''}${e.note ? ' ' + e.note : ''}`)
+      h.press('light', 0.05)
+      h.advanceSim(1.6)
+      const plain = pick()
+      // the player's own aura runs out first (4 s), so each test starts clean
+      h.advanceSim(4.5)
+      const soak = h.labStrike(id, 'water', false, 1)
+      h.advanceSim(1.1)
+      h.press('light', 0.05)
+      h.advanceSim(1.6)
+      const steam = pick()
+      h.advanceSim(4.5)
+      h.labStrike(id, 'water', false, 1)
+      h.advanceSim(1.1)
+      const ice = h.labStrike(id, 'water', true, 1)
+      h.press('heavy', 0.05, 0.05)
+      h.advanceSim(1.5)
+      const shatter = pick()
+      return { plain, soak, steam, ice, shatter, info: h.combatInfo() }
+    }, d.id)
+  },
+  // Step 18: one light on a dummy, then the target's aura (run once per ELEMENT: fire scorched, water soaked, earth
+  // dusted, air none); then the player stands in rain for 1 s (soaked by the world)
+  'aura': async (B) => {
+    await B((foe) => { window.__bastions.combatLog(true); return window.__bastions.spawnDummy(foe, 'stand', 2.0, 3000, 'samurai') }, FOE)
+    return B(() => {
+      const h = window.__bastions
+      h.press('light', 0.05)
+      h.advanceSim(0.7)
+      const afterHit = h.combatInfo().target?.aura
+      const log = h.combatLog(true).filter((e) => e.kind === 'aura' || e.kind === 'hit').map((e) => `${e.t}s ${e.kind}${e.note ? ' ' + e.note : ''}`)
+      h.weather('rain')
+      h.advanceSim(1)
+      const rain = h.combatInfo().target?.aura
+      h.weather('clear')
+      return { afterHit, log, rain, info: h.combatInfo() }
+    })
+  },
   // Step 16: Combo assist on: four light taps at a vanguard: lights 1-3 blocked, the 4th becomes the Breaker
   // (assist) and opens the shield
   'assist': async (B) => {

@@ -136,8 +136,9 @@ async function botDuel() {
       }
     }
     for (const e of all) {
-      if (!['parried', 'broken', 'perfect-dodge', 'shed', 'riposte', 'counter', 'blocked'].includes(e.kind)) continue
-      const key = `${e.side} ${e.kind}${e.kind === 'parried' ? ' ' + e.note : ''}`
+      if (!['parried', 'broken', 'perfect-dodge', 'shed', 'riposte', 'counter', 'blocked', 'bot-heavy', 'launch', 'juggle', 'flip-out', 'armour'].includes(e.kind)) continue
+      // (Step 17: a bot captain's heavy is counted by kind, 'charged' when held)
+      const key = `${e.side} ${e.kind}${e.kind === 'parried' ? ' ' + e.note : ''}${e.kind === 'bot-heavy' ? ' ' + e.note.split(' ')[0] + (e.note.endsWith('charged') ? ' charged' : '') : ''}`
       sides[key] = (sides[key] || 0) + 1
     }
     return { rounds, maxStun: +maxStun.toFixed(1), kinds: sides, events: all.length }

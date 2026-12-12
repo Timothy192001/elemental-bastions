@@ -37,6 +37,8 @@ export interface KitHitOpts {
   launch?: number
   from?: { x: number; z: number } | null
   unblockable?: boolean
+  /** combat-depth 18: one of Water's ice moves (Chills instead of Soaks) */
+  ice?: boolean
 }
 
 export interface KitHost {
@@ -53,6 +55,9 @@ export interface KitHost {
   spike(x: number, z: number, size: number): void
   /** the share of a stun or freeze this victim takes from this caster (a bot's on the player is shorter) */
   stunK(victim: KitUnit, caster: KitUnit): number
+  /** combat-depth 21: a Lightning reaching `victim`: undefined = it lands; otherwise it is caught and thrown back at
+   * `to` (null: nobody in front, it flies off where the catcher faces) */
+  redirect?(victim: KitUnit, caster: KitUnit): { to: KitUnit | null; damage: number } | undefined
 }
 
 export interface KitFx {
@@ -541,7 +546,7 @@ export class KitRunner {
       if (i < 0) return false
       this.count('prison')
       const v = foes[i]
-      this.hit(v, c, P.damage, { stun: P.stun, slow: 1, unblockable: true })
+      this.hit(v, c, P.damage, { stun: P.stun, slow: 1, unblockable: true, ice: true }) // combat-depth 18
       this.prisons = this.prisons.filter((p) => p.v.id !== v.id)
       this.prisons.push({ c, v, t: 0, life: P.stun * this.host.stunK(v, c) })
       const g = heightAt(v.x, v.z)
@@ -595,14 +600,28 @@ export class KitRunner {
     const L = KIT.lightning
     const foes = this.foes(c)
     const i = pickInCone(fx, fz, foes.map((o) => ({ dx: o.x - c.x, dz: o.z - c.z })), L.range, L.cone)
-    const v = i >= 0 ? foes[i] : null
-    const h = heightAt(c.x, c.z) + c.mv.y + HAND_Y
-    const sx = c.x + fx * 0.5
-    const sz = c.z + fz * 0.5
-    const ex = v ? v.x : c.x + fx * L.range
-    const ez = v ? v.z : c.z + fz * L.range
+    let v = i >= 0 ? foes[i] : null
+    let h = heightAt(c.x, c.z) + c.mv.y + HAND_Y
+    let sx = c.x + fx * 0.5
+    let sz = c.z + fz * 0.5
+    let damage: number = L.damage
+    // combat-depth 21: caught (D7): the bolt starts again from the catcher, at their target
+    let from: KitUnit = c
+    const back = v ? this.host.redirect?.(v, c) : undefined
+    if (v && back) {
+      from = v
+      h = heightAt(v.x, v.z) + v.mv.y + HAND_Y
+      sx = v.x
+      sz = v.z
+      damage = back.damage
+      fx = Math.sin(v.yaw)
+      fz = Math.cos(v.yaw)
+      v = back.to
+    }
+    const ex = v ? v.x : from.x + fx * L.range
+    const ez = v ? v.z : from.z + fz * L.range
     const eh = v ? heightAt(v.x, v.z) + v.mv.y + 1.2 : heightAt(ex, ez) + 1
-    if (v) this.hit(v, c, L.damage, { stun: L.stun, knock: 8, burn: 0.5, from: { x: c.x, z: c.z } })
+    if (v) this.hit(v, from, damage, { stun: L.stun, knock: 8, burn: 0.5, from: { x: from.x, z: from.z } })
     // the bolt: three jagged lines that flicker for a moment
     for (const line of this.shapes.bolts) {
       const pos = line.geometry.getAttribute('position') as THREE.BufferAttribute

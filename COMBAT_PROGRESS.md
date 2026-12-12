@@ -19,7 +19,7 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 | 14 | Element Drop | DONE (PARTIAL) | (this commit) | drop.ts (pure, tested) + juggle.ts useDrop. After a Rising, jump then heavy within 0.6 s near the airborne foe: grab, spin 1.5 turns up 0.8 m, slam (x2.2 damage, +50 balance, knockdown, hit-stop 0.12, once per combo). Earth crater + rock spikes and 0.8 s longer down; Fire fire ring + burning crater + burn; Air slam burst and a 3 m throw; Water wave + splash. Low tier: no spikes, and the effects use their own tier shares. Lab drop (Earth): light, Rising launch 2.2 m, drop-grab 0.3 s later, ELEMENT DROP 50.6 dmg (23 x 2.2), knockdown, broke the captain's balance. PARTIAL: Earth's bury to the waist is shown as a crater and spikes with a longer knockdown (the body is not sunk into the ground); the player plays Kata_StompPunch (no grab-spin clip exists). |
 | 15 | Fire Flare Cancel and Earth Stone Root | DONE | (this commit) | combo.ts FLARE / flareCancel: Fire only, a dash during a light's recovery (after its blade lands, not the finisher) keeps the chain once per combo; the next light starts 0.1 s in (comes 0.1 s sooner); the chain waits 0.5 s for it through the dash. guard.ts ROOT / stepRoot: Earth only, block held 1.0 s without moving (over 0.3 m/s) or being hit = Rooted: blocks from every side and lights blocked while rooted put no Balance on; moving or letting go ends it; a grit ring shows when it takes hold. Bots follow the same rules (rootStep runs for bots and the lab dummy). Tests in combo.test.ts / guard.test.ts pass. |
 | 16 | Combo assist and hit-stop table | DONE | (this commit) | assist.ts (pure, tested): pickEnder (Breaker v blocking / shield, Rising v shinobi / airborne, Element ender v brute), assisted enders x0.9; setting Combo assist in the Controls tab (on for touch phones, off on desktop). HIT_STOP table in assist.ts (light 0.04, heavy 0.07, charged 0.1, drop 0.12, perfect parry 0.1, ending 0.15); feel.ts caps every hit-stop at 0.15 (was 0.12) and its light / heavy hit-stops use the table; game.ts heavy / drop / perfect parry read the table. The table lives in assist.ts (new file) and feel.ts imports it, to keep the shared feel.ts edit to three flagged lines. Lab assist (assist forced on): 3 taps blocked by a vanguard, the 4th became 'breaker Twin Boulder Fist (assist)', shield-broken, 44.7 damage (x0.9). |
-| 17 | Bot captains use combos and heavies; Phase C check | TODO |  |  |
+| 17 | Bot captains use combos and heavies; Phase C check | DONE (PARTIAL) | (this commit) | bot-combat.ts BOT_HEAVY / botHeavy (pure, tested): bot captains (captain / hero / warlord / rival) open with a charged heavy (samurai 10%, shogun 20%), end a swing chain with an ender (recruit 10%, samurai 25%, shogun 40%) and hold a charge 0.5-1.05 s; shogun picks the ender that answers the foe's class. Game side isBotCaptain, botStartHeavy, stepBotHeavies; enderStep uses the bot's target. PARTIAL: bot captains keep the bot swing chain (comboLength) instead of the player's ComboState, so their lights are the old bot swings and the heavy is added at the chain's end; no bot Element Drop. Phase C check: tsc / test / build 0, boot checks on 3 maps pass, busy 15.1 ms (baseline 18.0), duel 5.15 ms, no errors; picture docs/combat/c-juggle.jpg; Phase C summary above. NOTE: this commit also carries the code of Steps 18-21 (auras, reactions, counter triangle, Lightning redirect: they share hurtFighter in game.ts); their rows record the checks. |
 | 18 | Auras | TODO |  |  |
 | 19 | Reactions | TODO |  |  |
 | 20 | Counter triangle | TODO |  |  |
@@ -44,7 +44,19 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 | 39 | Phone and performance pass | TODO |  |  |
 | 40 | Release candidate (READY FOR DEPLOY) | TODO |  |  |
 
-Done: 16/40
+Done: 17/40
+
+## Phase C summary (Steps 11-17: attack) — for Tim
+What changed, in plain words:
+- **Heavy attack**: L or U on a keyboard, RT on a controller, swipe up on Punch (Simple phone controls) or the new Heavy button (full controls). Tap it for a big slow hit; hold it to charge (glows at 0.5 s and 1 s) for twice or nearly three times the damage. Each element's heavy is different (Earth shoves, Fire burns, Water soaks and pulls, Air lifts).
+- **Enders**: punch 1-3 times then press heavy: after 1 punch a **Rising** blow throws him into the air, after 2 a **Breaker** that smashes shields and blocks, after 3 your element's big finisher.
+- **Juggles**: after a Rising blow, keep punching him in the air; each hit is a bit weaker, and after about 1.6 s he flips free, so it never becomes a lock.
+- **Element Drop**: after a Rising blow press heavy again (or jump, then heavy): you grab him, spin up and slam him into the ground for a huge hit.
+- **Fire Flare Cancel**: Fire can dash in the middle of a combo without losing it. **Earth Stone Root**: hold block still for 1 s and you block from every side.
+- **Combo assist** (Controls tab, on by default on phones): just keep tapping Punch and the game picks the right ender for you (Breaker on a blocker, Rising on a quick one), for slightly less damage.
+- **Bot captains** now open with charged heavies and end their chains with enders too (Shogun picks the one that suits you).
+- Picture: `docs/combat/c-juggle.jpg` (launch, the pair in the air, the slam, the broken mark).
+- Numbers: busy fight 15.1 ms a frame (baseline 18.0, same machine), duel 5.15 ms (baseline 6.65), no console errors. Details under "Baseline numbers".
 
 ## Phase B summary (Steps 4-10: defence) — for Tim
 What changed, in plain words:
@@ -61,6 +73,7 @@ What changed, in plain words:
 - busy.cjs medium bastions (desktop 1280x720, seed 7): frame 18.03 ms (sim 2.79, visuals 2.42, render 12.82), 578 draw calls, 2.40 M triangles, 263 particles, 185 alive, 12 full captains. The scene matches docs/look/BUSY.md (579 calls, 2.39 M triangles); the ms are higher because this machine is slower.
 - duel.cjs (FRAMES=3, samurai bot, Earth player v Fire captain, 60 s, desktop): frame median 6.65 ms, worst 14.63 (sim 0.35, visuals 0.87, render 5.35), 226 calls; events hit 20, blocked 3, parried 2; the scripted player (punch 3 s, block 1 s) lost (hp 0), the bot kept 29.6 / 56. No console errors.
 - After Phase B (Step 11 build, busy.cjs medium bastions, same seed): frame 22.48 ms (sim 3.16, visuals 2.94, render 16.38), 555 calls, 2.27 M triangles, 330 particles, 183 alive, 11 full. Calls and triangles are a little lower than the baseline; the higher ms is mostly render and came while other headless checks ran on the same machine at the same time, so it is noise rather than combat cost (combat sim adds well under 1 ms: sim 2.79 -> 3.16).
+- After Phase C (Step 17 build, busy.cjs medium bastions, seed 7): frame 15.10 ms (sim 2.50, visuals 1.91, render 10.69), 581 calls, 2.37 M triangles, 320 particles, 183 alive, 11 full, no errors. duel.cjs (FRAMES=3, 60 s): frame 5.15 ms, worst 23.4 (sim 0.27, visuals 0.60, render 4.27), 232 calls, events light 15, hit 16, aura 11, bot-heavy 1, heavy 1, perfect-dodge 1, no errors. Bot-only duel (BOTS=1, shogun, 120 s): charged heavies, Rising, Breaker and enders all seen; longest stun 3.0 s (was 2.2: juggles and enders add stun), no errors.
 - combat-lab.cjs: lights-on-block 8 blocked / 0 hits; parry-timing: press 0.033 s before = parried, 0.1 s before = parried, no press = hit 11.0, 0.267 s early and held = blocked 2.2; dodge 0.08 s before the blow = not hit.
 
 ## Overlap table
@@ -79,7 +92,7 @@ guard.ts, combo.ts, bend.ts, hurt.ts, react.ts, sim.ts or signature.ts, which is
 | 10 Phase B check | 4 busy-fight benchmark | DONE | Same busy.cjs numbers before / after |
 | 11 Heavy attacks (input) | 40 lock-on controls (Tab / middle click / Z / X, phone tap / flick), input.ts + touch-gesture.ts + gamepad.ts changed there | IN PROGRESS | Heavy = L / U, RT, swipe up on Punch; never middle mouse, Z, X or Tab. Small flagged edits in input.ts / touch-gesture.ts |
 | 12-16 Enders, juggles, drop, assist | 41 step-in, 45 wall impacts (`impact.ts`) | IN PROGRESS / DONE | Gale Palm uses their wall impact when it is on main, else a simple stop |
-| 17 Bot combos | 53 bot movement | IN PROGRESS | Only the attack choice; their movement untouched |
+| 17 Bot combos | 53 bot movement | IN PROGRESS (theirs) | Only the attack choice; their movement untouched |
 | 18-22 Auras, reactions, triangle, redirect | look steps on fx.ts, fire / water / earth / air visuals | various | We reuse visuals through their public calls; no shader or look changes |
 | 23-29 Surge, Ultimates, Endings | 39 fight stance camera, 52 cinematic moments (camera.ts) | IN PROGRESS | Ultimate camera only through an existing hook, else a tiny flagged override in game.ts; camera.ts untouched |
 | 30-33 Tells, perils, rivals | 37-41 lock-on target marker | DONE / IN PROGRESS | Glints and glyph rings are our own pooled sprites |
