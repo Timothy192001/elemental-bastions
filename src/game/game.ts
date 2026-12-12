@@ -41,7 +41,7 @@ import {
 } from './storm.ts'
 import { StormHud } from './storm-hud.ts'
 import { TechniqueRunner, type TechUnit } from './techniques-run.ts'
-import { REACT, downTilt, downTime, finishBlend, flinch, finishScale, hitSide, knocksDown, type HitSide } from './react.ts'
+import { HIT_SQUASH, REACT, downTilt, downTime, finishBlend, flinch, finishScale, hitSide, knocksDown, squashAt, squashScale, type HitSide } from './react.ts'
 import {
   SIGNATURE, angleDiff, fissureAim, flameTicks, inFlame, sigCost, stepEnergy, tornadoLevel, tornadoPull, turnToward as steerTo,
   whipAngle,
@@ -2461,6 +2461,7 @@ export class Game {
     // Everyone wears the rigged, motion-captured samurai of their element (the player's is loaded in
     // start() as before). Soldiers stand a touch smaller than captains.
     fig.root.scale.setScalar((hero ? 1 : 0.94) * CLASSES[cls].scale)
+    fig.root.userData.baseScale = fig.root.scale.x
     if (look) void tryWearGlb(fig, look)
     else if (!hero) {
       // drawn by the crowd (8.3); if its bake fails, the soldier wears its own full captain as before
@@ -2638,6 +2639,7 @@ export class Game {
     f.damage = (kind === 'warlord' ? def.soldierDamage : f.damage) * st.damage
     f.speed *= st.speed
     f.figure.root.scale.multiplyScalar(st.size)
+    f.figure.root.userData.baseScale = f.figure.root.scale.x
   }
 
   // ---------------- Fortress Siege (MASTER_PLAN 10.6; rules in assault.ts) ----------------
@@ -7150,6 +7152,23 @@ export class Game {
     f.damage = baseDamage
   }
 
+  /** Step 26.1: a puff from a big hit's point, of the attacker's element (dust when there is none). */
+  private hitPuff(v: Fighter, nx: number, nz: number, el: ElementId | null): void {
+    const x = v.x - nx * 0.35
+    const z = v.z - nz * 0.35
+    const y = heightAt(v.x, v.z) + v.mv.y + 1.15
+    for (let i = 0; i < HIT_SQUASH.puff; i++) {
+      const a = Math.random() * Math.PI * 2
+      const vx = -nx * 1.2 + Math.cos(a) * 0.9
+      const vz = -nz * 1.2 + Math.sin(a) * 0.9
+      const vy = 0.3 + Math.random() * 0.8
+      if (el === 'fire') this.fx.spark(x, y, z, vx * 2, vy * 2, vz * 2, heightAt(x, z))
+      else if (el === 'water') this.fx.spray(x, y, z, vx, vy, vz, 0.5, 10)
+      else if (el === 'air') this.smokeFx.mist(x, y, z, vx * 1.5, vy, vz * 1.5, 0.7, 16)
+      else this.smokeFx.smoke(x, y, z, vx, vy, vz, 0.8, 14, HIT_SQUASH.shade)
+    }
+  }
+
   private hurtFighter(
     victim: Fighter,
     attacker: Fighter | null,
@@ -7242,6 +7261,7 @@ export class Game {
       // second); light hits only flinch. Not again straight after one, so nobody is stun-locked.
       const weight = hitWeight(damage, victim.maxHp, knock, this.blowFinisher)
       victim.lastWeight = weight
+      if (weight >= HIT_SQUASH.minWeight) this.hitPuff(victim, dx / d, dz / d, attacker ? attacker.bendEl : null)
       if (this.hitLog.length >= 200) this.hitLog.shift()
       this.hitLog.push({ w: +weight.toFixed(2), dmg: +damage.toFixed(1), maxHp: victim.maxHp, knock: +knock.toFixed(1), fin: this.blowFinisher, player: victim.role === 'player', by: attacker?.role === 'player' })
       if (victim.hp > 0 && !stormArmour && staggers(weight, victim.sinceStagger, floored || victim.downT >= 0)) {
@@ -9632,6 +9652,11 @@ export class Game {
       const dh = Math.atan2(Math.sin(hip - f.hipYaw), Math.cos(hip - f.hipYaw))
       f.hipYaw += dh * (1 - Math.exp(-STRAFE.ease * animDt))
       fig.root.rotation.y = f.drawYaw + f.hipYaw
+      // Step 26.1: a big hit squashes the body for a moment (feet stay on the ground: the root is at the feet)
+      const base = (fig.root.userData.baseScale as number | undefined) ?? fig.root.scale.x
+      const sq = f.alive ? squashAt(f.hitT, f.lastWeight, this.reduceMotion) : 0
+      const [sw, sh] = squashScale(sq)
+      fig.root.scale.set(base * sw, base * sh, base * sw)
       // Step 27.1: a lent captain cross-fades with its crowd soldier as it is lent and handed back
       if (fig.crowd && fig.anim) {
         f.capFade = stepFade(f.capFade, animDt, !f.capLeaving)

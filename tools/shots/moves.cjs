@@ -5,7 +5,7 @@
 //           wall (Step 45, a foe thrown into stone), backpedal (Step 38, locked on, stick pulled back),
 //           dodge (Step 49, locked on: a dodge left, right, back and in; two pictures each),
 //           vault (Step 42, a run over the low ruin wall nearest the middle; the Ruined Plain unless MAP),
-//           sprint (Steps 23 / 34-36: run, sprint, let go), combo (Step 25, the face through a combo),
+//           sprint (Steps 23 / 34-36: run, sprint, let go), combo (Step 25, the face through a combo), bighit (Step 26: squash, puff, drag),
 //           stepin (Step 41, locked on, a strike from 4 m), landing (Step 48, a jump then a ground pound),
 //           bots (Step 53, where the armies meet after 20 s, fixed camera)
 // env MAP (map id; mode by map), START=x,z,yaw (flight and sprint)
@@ -19,13 +19,13 @@ const { sheet } = require('./look-sheet.cjs')
 const scene = process.argv[2]
 const element = process.argv[3] || 'air'
 if (!scene) {
-  console.log('usage: node moves.cjs <flight|slide|wall|backpedal|dodge|vault|sprint|combo|stepin|landing|bots> [element]')
+  console.log('usage: node moves.cjs <flight|slide|wall|backpedal|dodge|vault|sprint|combo|stepin|bighit|landing|bots> [element]')
   process.exit(1)
 }
 const PORT = process.env.PORT || 47321
 const OUT = process.env.OUT || path.join(__dirname, 'shots', 'moves')
 fs.mkdirSync(OUT, { recursive: true })
-const DEF = { flight: [8, 8], slide: [6, 4], wall: [6, 3], backpedal: [6, 9], dodge: [8, 5], vault: [8, 3], sprint: [12, 4], combo: [8, 4], stepin: [8, 2], landing: [12, 4], bots: [8, 6] }[scene] || [6, 6]
+const DEF = { flight: [8, 8], slide: [6, 4], wall: [6, 3], backpedal: [6, 9], dodge: [8, 5], vault: [8, 3], sprint: [12, 4], combo: [8, 4], stepin: [8, 2], bighit: [10, 2], landing: [12, 4], bots: [8, 6] }[scene] || [6, 6]
 const FRAMES = +(process.env.FRAMES || DEF[0])
 const STEP = +(process.env.STEP || DEF[1])
 
@@ -180,6 +180,18 @@ const STEP = +(process.env.STEP || DEF[1])
         b.pinCamera([pl.x + 1.7, 1.6, pl.z + 0.9], [pl.x, 1.45, pl.z + 0.2])
       })
       await frames(1)
+    })
+  } else if (scene === 'bighit') {
+    // Step 26: a heavy hit on the player from the foe in front: the squash, the puff at the hit point, the
+    // knockdown's slide and drag mark; side camera
+    title = `Step 26 · a heavy hit: squash, puff, knockdown drag (${element})`
+    await start(-60, -30)
+    await B(() => { const b = window.__bastions; b.warpFoe(-60, -27.5, true); b.stillFoes(3600, true); b.hold({ yaw: 0 }) })
+    await frames(15)
+    await B(() => { const b = window.__bastions; const pl = b.snapshot().player; b.pinCamera([pl.x + 5.5, 1.6, pl.z - 2], [pl.x, 0.9, pl.z - 1.5]) })
+    clip = { x: 240, y: 110, width: 800, height: 520 }
+    await shoot(async (i) => {
+      if (i === 0) log.push({ hurt: await B(() => window.__bastions.hurtPlayer(60, 28)) })
     })
   } else if (scene === 'stepin') {
     // Step 41: locked on, a strike from 4 m steps in to the foe; side camera
