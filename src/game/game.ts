@@ -214,6 +214,7 @@ import { REWARD, parryExtra } from './rewards.ts' // combat-depth 6
 import { wasPerfect } from './guard.ts' // combat-depth 6
 import { EVADE, SHED, botSheds, perfectDodge, shedSpot } from './evade.ts' // combat-depth 7, 8
 import { EvadeVisuals } from './evade-visuals.ts' // combat-depth 7
+import { BOT_COMBAT, backsOff, guardKind, guardPress } from './bot-combat.ts' // combat-depth 9
 import { LAB, PRESS_ACTIONS, dummyPlan, makePress, normalizeBehaviour, pressesAt, prunePresses, type DummyBehaviour, type Press, type PressAction } from './combat-lab.ts'
 import {
   cameraPull,
@@ -828,6 +829,8 @@ export class Game {
   // combat-depth 8: who hit each fighter last (and how many in a row), and bots waiting to shed this tick
   private lastHit = new Map<number, { by: number; n: number; t: number }>()
   private shedQueue: Fighter[] = []
+  // combat-depth 9: two bot captains fighting each other for the lab (`botDuel` hook)
+  private labDuel = new Set<number>()
   private hintT = 0
   private nextId = 1
   private startersMade = false
@@ -1673,6 +1676,7 @@ export class Game {
     this.fight.clear()
     this.evadeVis.clear() // combat-depth 7
     this.lastHit.clear()
+    this.labDuel.clear()
     this.shedQueue.length = 0
     this.stormOwner = null
     this.botStormTarget = null
@@ -3167,6 +3171,8 @@ export class Game {
       f.hurt = Math.max(0, f.hurt - dt)
       f.commandT = Math.max(0, f.commandT - dt)
       f.stunT = Math.max(0, f.stunT - dt)
+      // combat-depth 9: nothing stuns a broken fighter past the end of the break (no stun-locks)
+      if (this.fight.bal.size > 0 && f.stunT > 0 && this.fight.isBroken(f.id)) f.stunT = Math.min(f.stunT, this.fight.brokenLeft(f.id))
       f.bendCd = Math.max(0, f.bendCd - dt)
       f.techCd = Math.max(0, f.techCd - dt)
       f.kitCd = Math.max(0, f.kitCd - dt)
@@ -3311,7 +3317,8 @@ export class Game {
         if (point && Math.hypot(point.x - f.x, point.z - f.z) < f.reach + extra) speed = 0
         const act = this.botAct(f)
         // Guard: hold block from the planned press until the planned release (not while swinging or rolling).
-        const wantBlock = this.matchTime >= act.pressAt && this.matchTime < act.releaseAt && f.swing < 0 && !stunned && !isDodging(f.mv)
+        // combat-depth 9: a bot whose Balance is nearly full stops attacking and blocks to recover it
+        const wantBlock = ((this.matchTime >= act.pressAt && this.matchTime < act.releaseAt) || (this.fight.bal.size > 0 && backsOff(this.botCombat(f), this.fight.balanceShare(f.id)))) && f.swing < 0 && !stunned && !isDodging(f.mv)
         stepGuard(f.grd, wantBlock, dt, parryExtra(f.bendEl)) // combat-depth 6: Water's window is longer
         if (f.grd.holding) speed *= GUARD.blockMoveSlow
         // through a city's gate, never into its wall (MASTER_PLAN 8.2)
@@ -6108,6 +6115,9 @@ export class Game {
       act.comboLeft--
       const gap = f.period * BOT_CHAIN_GAP
       f.cooldown = act.comboLeft > 0 ? gap : f.period * act.comboLen - gap * (act.comboLen - 1)
+      // combat-depth 9: press a broken foe
+      const tgt = this.minds.get(f)?.target
+      if (tgt && this.fight.isBroken(tgt.id)) f.cooldown *= this.botCombat(f).pressBroken
     }
     this.warnSwing(f, 0.18)
   }
@@ -6225,9 +6235,19 @@ export class Game {
       if (this.matchTime < act.releaseAt) continue
       const plan = guardPlan(this.skillOf(v), hitIn, [Math.random(), Math.random(), Math.random()])
       if (!plan) continue
+      // combat-depth 9: by skill, a perfect dodge instead, or a guard timed as a perfect / normal parry or a block
+      const bc = this.botCombat(v)
+      if (Math.random() < bc.perfectDodge && !isDodging(v.mv) && v.mv.dodgeCd <= 0 && hitIn > 0.08 && plan.pressIn < hitIn - 0.06) {
+        const side = Math.random() < 0.5 ? 1 : -1
+        act.dodgeAt = this.matchTime + hitIn - 0.06
+        act.dodgeX = (-dz / (d || 1)) * side
+        act.dodgeZ = (dx / (d || 1)) * side
+        continue
+      }
       this.botStats.guards++
-      act.pressAt = this.matchTime + plan.pressIn
-      act.releaseAt = this.matchTime + plan.releaseIn
+      const press = guardPress(plan.pressIn, hitIn, guardKind(bc, Math.random()))
+      act.pressAt = this.matchTime + press
+      act.releaseAt = this.matchTime + Math.max(plan.releaseIn, Math.max(press, hitIn) + bc.keepBlock)
     }
   }
 
@@ -6329,6 +6349,7 @@ export class Game {
   private aiWantsSwing(f: Fighter): boolean {
     const mind = this.minds.get(f)
     if (mind && this.matchTime < mind.retreatUntil) return false
+    if (this.fight.bal.size > 0 && backsOff(this.botCombat(f), this.fight.balanceShare(f.id))) return false // combat-depth 9
     const focus = this.pickFocus(f)
     if (focus.kind === 'point') return false
     const point = this.focusPoint(focus)
@@ -6511,7 +6532,7 @@ export class Game {
       }
       victim.hitsN++
       victim.hitT = 0
-      const floored = victim.hp > 0 && !stormArmour && knocksDown(knock, false, victim.sinceDown)
+      const floored = victim.hp > 0 && !stormArmour && knocksDown(knock, false, victim.sinceDown) && !this.fight.isBroken(victim.id) // combat-depth 9
       if (floored) {
         victim.downT = 0
         victim.sinceDown = 0
@@ -7546,7 +7567,8 @@ export class Game {
         dropGuard(f.grd)
         f.cooldown = Math.max(f.cooldown, seconds)
         f.staggersN++
-        f.sinceStagger = 0
+        // no stagger chained onto the end of a break (the stagger guard counts from the break's end)
+        f.sinceStagger = -seconds
         f.staggerLen = seconds
         if (this.labOn) this.labLog('broken', null, f, { note: seconds.toFixed(2) })
         if (f.role === 'player') this.feel.addTrauma(0.3)
@@ -7606,6 +7628,11 @@ export class Game {
         break
       }
     }
+  }
+
+  /** combat-depth 9: the bot's combat numbers for its skill */
+  private botCombat(f: Fighter) {
+    return BOT_COMBAT[this.skillName(f) as keyof typeof BOT_COMBAT] ?? BOT_COMBAT.samurai
   }
 
   /** combat-depth 8: the bot skill's name (recruit / samurai / shogun) */
@@ -7677,7 +7704,7 @@ export class Game {
   // combat-depth 5: which Balance bar a fighter has
   private balanceKind(f: Fighter): BalanceKind {
     if (f.role === 'player') return this.mode.id === 'stand' ? 'hero' : 'captain'
-    if (this.labDummy && f.id === this.labDummy.id) return 'captain'
+    if ((this.labDummy && f.id === this.labDummy.id) || this.labDuel.has(f.id)) return 'captain'
     if (f.hero) return 'hero'
     if (f.legion === 'warlord') return 'warlord'
     if (f.legion === 'brute') return 'brute'
@@ -10081,6 +10108,26 @@ export class Game {
           const h = self.horde
           if (h) for (let i = 0; i < h.n; i++) if (h.state[i] < H_DEAD) hurtHorde(h, i, 9999, h.x[i], h.z[i], 0)
           return self.fighters.filter((f) => f.alive).length
+        },
+        /** combat-depth 9: two bot captains of elements `a` and `b` (foes) fighting each other `ahead` m in front of the player, `hp` each. */
+        botDuel(a: ElementId, b: ElementId, hp = 600, ahead = 14) {
+          self.labOn = true
+          const p = self.player()
+          if (!p) return null
+          for (const id of self.labDuel) {
+            const o = self.fighters.find((f) => f.id === id && f.alive)
+            if (o) self.fell(o, null)
+          }
+          self.labDuel.clear()
+          const cx = p.x + Math.sin(self.camYaw) * ahead
+          const cz = p.z + Math.cos(self.camYaw) * ahead
+          const fa = self.spawnFighter(a, 'skirmish', cx - 2, cz, Math.PI / 2)
+          const fb = self.spawnFighter(b, 'skirmish', cx + 2, cz, -Math.PI / 2)
+          for (const f of [fa, fb]) {
+            f.hp = f.maxHp = hp
+            self.labDuel.add(f.id)
+          }
+          return { a: fa.id, b: fb.id, foes: self.foe(a, b) }
         },
         /** combat-depth 2: a practice dummy of `element`, `ahead` m (default `LAB.spawnAhead`) in front of the player. */
         spawnDummy(element: ElementId, behaviour: DummyBehaviour = 'stand', ahead = LAB.spawnAhead, hp = 0) {

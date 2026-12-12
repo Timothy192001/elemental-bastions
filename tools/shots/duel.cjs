@@ -7,6 +7,9 @@
 // machines (software graphics: FRAMES=3). Progress every 10 s on stderr.
 // env: PORT (default 47431), PHONE=1 (844x390 touch phone), SKILL recruit | samurai | shogun, SECONDS (60),
 //      QUALITY (medium), ELEMENT (earth), FOE (fire), EVENTS=0 (counts only)
+// BOTS=1 (combat depth Step 9): no player fight; two bot captains (A, B: default fire, water) fight each other for
+//      SECONDS (default 180) by advanceSim only, a new pair when one falls. Prints breaks and parries per side and the
+//      longest stun anyone was held in (a stun-lock check: must stay under 3 s).
 const { startMatch } = require('./combat-common.cjs')
 
 const SECONDS = Number(process.env.SECONDS || 60)
@@ -19,6 +22,7 @@ const median = (xs) => {
 }
 
 ;(async () => {
+  if (process.env.BOTS === '1') return botDuel()
   const run = await startMatch({ element: ELEMENT, skill: process.env.SKILL || 'samurai', quality: process.env.QUALITY || 'medium', port: 47431 })
   const { B } = run
   await B((foe) => {
@@ -79,3 +83,66 @@ const median = (xs) => {
   await run.close()
   process.exit(run.errors.length ? 1 : 0)
 })()
+
+async function botDuel() {
+  const SECS = Number(process.env.SECONDS || 180)
+  const A = process.env.A || 'fire'
+  const Bel = process.env.B || 'water'
+  const run = await startMatch({ element: ELEMENT, skill: process.env.SKILL || 'samurai', quality: 'low', port: 47431 })
+  const { B } = run
+  const start = await B((ab) => {
+    const h = window.__bastions
+    h.labQuiet()
+    h.warp(0, -60)
+    h.hold({ yaw: 0 })
+    h.advanceSim(0.3)
+    h.combatLog(true)
+    return h.botDuel(ab[0], ab[1], 600, 14)
+  }, [A, Bel])
+  console.error('duel pair', JSON.stringify(start))
+  const r = await B(([secs, ab]) => {
+    const h = window.__bastions
+    const sides = {}
+    const stunRun = {}
+    let maxStun = 0
+    let rounds = 1
+    let ids = null
+    const all = []
+    const fresh = () => {
+      const p = h.botDuel(ab[0], ab[1], 600, 14)
+      ids = { [p.a]: ab[0], [p.b]: ab[1] }
+    }
+    fresh()
+    for (let t = 0; t < secs * 10; t++) {
+      h.setHealth(1)
+      h.advanceSim(0.1)
+      const f = h.fightInfo()
+      let dead = 0
+      for (const id of Object.keys(ids)) {
+        const u = h.unit ? h.unit(Number(id)) : null
+        const alive = u ? u.alive : true
+        if (!alive) dead++
+        const stun = u ? u.stunT : 0
+        stunRun[id] = stun > 0 ? (stunRun[id] || 0) + 0.1 : 0
+        if (stunRun[id] > maxStun) maxStun = stunRun[id]
+      }
+      for (const e of h.combatLog(true)) {
+        const sideId = e.kind === 'parried' || e.kind === 'broken' ? e.on : e.by
+        all.push({ kind: e.kind, note: e.note, side: ids[sideId] || '?' })
+      }
+      if (dead) {
+        rounds++
+        fresh()
+      }
+    }
+    for (const e of all) {
+      if (!['parried', 'broken', 'perfect-dodge', 'shed', 'riposte', 'counter', 'blocked'].includes(e.kind)) continue
+      const key = `${e.side} ${e.kind}${e.kind === 'parried' ? ' ' + e.note : ''}`
+      sides[key] = (sides[key] || 0) + 1
+    }
+    return { rounds, maxStun: +maxStun.toFixed(1), kinds: sides, events: all.length }
+  }, [SECS, [A, Bel]])
+  console.log(JSON.stringify({ ...r, errors: run.errors }))
+  await run.close()
+  process.exit(run.errors.length ? 1 : 0)
+}

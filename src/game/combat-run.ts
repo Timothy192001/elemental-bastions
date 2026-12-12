@@ -227,6 +227,11 @@ export class CombatRunner {
     return !!b && isBroken(b)
   }
 
+  /** seconds of the break left (0 = not broken) */
+  brokenLeft(id: number): number {
+    return this.bal.get(id)?.brokenT ?? 0
+  }
+
   /** 0..1 fill (0 for a fighter with no bar yet) */
   balanceShare(id: number): number {
     const b = this.bal.get(id)
