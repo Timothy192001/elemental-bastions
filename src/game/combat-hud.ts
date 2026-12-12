@@ -19,7 +19,7 @@ const CSS = `
 #ebb-pips{display:flex;gap:3px;margin-top:2px}
 #ebb-pips i{width:9px;height:3px;border-radius:2px;background:#9fd7ff;opacity:.9}
 #ebb-pips i.ebb-off{background:rgba(255,255,255,.15)}
-#ebb-target{position:absolute;left:50%;top:56px;transform:translateX(-50%);width:200px;padding:4px 8px;border-radius:6px;
+#ebb-target{position:absolute;left:50%;top:92px;transform:translateX(-50%);width:200px;padding:4px 8px;border-radius:6px;
   background:rgba(10,10,14,.55);color:#f4efe2;font:600 11px/1.2 system-ui,sans-serif;pointer-events:none;z-index:6;
   opacity:0;transition:opacity .15s}
 #ebb-target.ebb-on{opacity:1}

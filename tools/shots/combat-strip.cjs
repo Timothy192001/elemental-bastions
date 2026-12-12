@@ -1,0 +1,84 @@
+// Combat depth (Steps 10, 17, 22, 29, 33, 38): a frame strip of a combat moment for the phase checks. Starts a match
+// (built game in dist/), clears the field, plays a named scene with the combat lab hooks and grabs 6 frames, then
+// joins them into one JPEG (python3 + PIL) in docs/combat/<name>.jpg (kept under 400 KB).
+// usage: node tools/shots/combat-strip.cjs <scene>   scenes: b-parry
+// env: PORT (default 47432), PHONE=1, QUALITY (medium)
+const { startMatch } = require('./combat-common.cjs')
+const { execFileSync } = require('child_process')
+const fs = require('fs')
+const os = require('os')
+const path = require('path')
+
+// each scene: element, foe and a list of [label, function in the page that steps the game to that moment]
+const SCENES = {
+  // Phase B: three perfect parries on a dummy that swings every 2 s break its balance; the broken pose and mark
+  'b-parry': {
+    element: 'earth',
+    foe: 'fire',
+    setup: (foe) => {
+      const h = window.__bastions
+      h.combatLog(true)
+      h.spawnDummy(foe, 'attack2s', 2.2, 2000)
+      const land = (n) => 1 + n * 2 + 0.18
+      for (let n = 0; n < 3; n++) h.press('block', land(n) - 0.03, 0.25)
+    },
+    frames: [
+      ['the blow coming', () => window.__bastions.advanceSim(1.1)],
+      ['perfect parry', () => window.__bastions.advanceSim(0.1)],
+      ['second perfect parry', () => window.__bastions.advanceSim(2.0)],
+      ['third: balance breaks', () => window.__bastions.advanceSim(2.02)],
+      ['broken (mark)', () => window.__bastions.advanceSim(0.5)],
+      ['punish', () => { window.__bastions.press('light', 0.0); window.__bastions.advanceSim(0.45) }],
+    ],
+  },
+}
+
+;(async () => {
+  const name = process.argv[2] || 'b-parry'
+  const sc = SCENES[name]
+  if (!sc) throw new Error('no scene ' + name)
+  const run = await startMatch({ element: sc.element, quality: process.env.QUALITY || 'medium', port: 47432 })
+  const { B, page } = run
+  await B(() => { const h = window.__bastions; h.labQuiet(); h.warp(0, -34); h.hold({ yaw: 0 }); h.advanceSim(0.5) })
+  await B(sc.setup, sc.foe)
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'strip-'))
+  const files = []
+  const notes = []
+  for (let i = 0; i < sc.frames.length; i++) {
+    const [label, fn] = sc.frames[i]
+    await B(fn)
+    const info = await B(() => { const h = window.__bastions; h.frameCost(1, false); return { t: h.combatInfo().t, last: h.fightInfo().last.slice(-2).map((e) => e.kind) } })
+    const f = path.join(dir, `${i}.jpg`)
+    await page.screenshot({ path: f, type: 'jpeg', quality: 80 })
+    files.push(f)
+    notes.push(`${i + 1}. ${label} (t ${info.t}s; ${info.last.join(', ')})`)
+  }
+  const out = path.join(__dirname, '../../docs/combat', `${name}.jpg`)
+  const py = `
+import sys
+from PIL import Image, ImageDraw
+files = sys.argv[2:]
+labels = sys.argv[1].split('|')
+ims = [Image.open(f).convert('RGB') for f in files]
+w = 560
+ims = [im.resize((w, int(im.height * w / im.width))) for im in ims]
+h = ims[0].height
+sheet = Image.new('RGB', (w * 3, h * 2), (0, 0, 0))
+d = ImageDraw.Draw(sheet)
+for i, im in enumerate(ims):
+    x, y = (i % 3) * w, (i // 3) * h
+    sheet.paste(im, (x, y))
+    d.rectangle([x, y, x + w, y + 18], fill=(0, 0, 0))
+    d.text((x + 6, y + 3), labels[i], fill=(255, 230, 160))
+q = 82
+while True:
+    sheet.save('${out}', quality=q)
+    import os
+    if os.path.getsize('${out}') < 400 * 1024 or q < 40: break
+    q -= 8
+`
+  execFileSync('python3', ['-c', py, notes.join('|'), ...files])
+  console.log(JSON.stringify({ out, bytes: fs.statSync(out).size, notes, errors: run.errors }))
+  await run.close()
+  process.exit(run.errors.length ? 1 : 0)
+})()

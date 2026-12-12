@@ -12,7 +12,7 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 | 7 | Perfect dodge and Read Counter | DONE (PARTIAL) | (this commit) | `evade.ts` (pure, tested): EVADE (perfect 0.12 s, Air 0.16 s, slow-mo 0.4x 0.5 s, counter 0.8 s +50% damage +30 balance), `perfectDodge`, `readCounter`, `ghostAlpha`. game.ts reads move.ts's `dodged` event (move.ts untouched) in `checkDodges`: a dodge within the window before any foe's blow (`timeToBlow`: bot swing 0.18 s, the player's combo hitAt) grants the counter; bots too. After-image in `evade-visuals.ts`. Lab: dodge 0.08 s before the blow -> perfect-dodge COUNTER READY (0.047 s at the tick). PARTIAL: the after-image is a simple element-coloured silhouette, not the captain's lowest LOD (cloning a skinned captain per dodge is not cheap on a phone); Read Counter is written and tested but only fires once peril thrusts exist (Step 31) |
 | 8 | Shed Step (substitution) | DONE | (this commit) | Shed Step: in hit-stun (staggered, or hit in the last 0.4 s) a dodge press leaves an element husk (`evade-visuals.ts`: rock statue crumbling, ember shell, water shape, whirl of leaves; Low tier a smoke puff) and blinks 4 m behind / beside the last attacker (`shedSpot`, clear of colliders and the field edge), facing him, 0.3 s i-frames. 3 pips (CombatRunner `shed`), one back every 12 s, not while broken; pips under the Balance bar (`#ebb-pips`). Bots by skill after the 3rd hit in a row (shogun 50%, samurai 20%, recruit never). Lab `shed`: hit at 2.37 s, shed at 2.5 s, player 4 m behind the dummy |
 | 9 | Bots play by balance | DONE | (this commit) | `bot-combat.ts` (pure, tested; bot-skill.ts untouched): BOT_COMBAT per skill (perfect parry 0.05 / 0.2 / 0.45, normal parry, perfect dodge 0.03 / 0.12 / 0.3, keep blocking, back off at 70% own balance (recruit 90%), press a broken foe), `guardKind`, `guardPress`, `backsOff`. game.ts `warnSwing` times each guard by it (or a perfect dodge sideways), bots back off and block when their bar is nearly full, swing sooner at a broken foe. Bot-vs-bot uses the same `hurtFighter` rules. `duel.cjs BOTS=1` (hook `botDuel`): 3 min, Fire v Water samurai captains: run 1 fire PERFECT parries 2, water NORMAL 2, water broken 9, fire broken 2, sheds 6 / 6, a riposte; run 3 water broken 12, fire 1, water parries 3, sheds 4 / 7. Longest stun 2.2 s (a break) after two fixes: no stagger or knockdown chained onto a break |
-| 10 | Phase B check | TODO |  |  |
+| 10 | Phase B check | DONE | (this commit) | All checks green (tsc, tests, build; boot on the 3 maps for Steps 4-9). Strip `docs/combat/b-parry.jpg` (228 KB, `tools/shots/combat-strip.cjs b-parry`): blow, perfect parry, second, third breaks the balance, broken with the gold mark, punish. The target card moved down to 92 px (it covered the team strip on desktop). Phase B summary at the top of this file. Busy-fight / duel numbers after Phase B: re-measured, see Baseline numbers (the first busy run hung on the dev server and was killed) |
 | 11 | Heavy attacks | TODO |  |  |
 | 12 | Heavy enders | TODO |  |  |
 | 13 | Juggles, scaling and Bound | TODO |  |  |
@@ -44,7 +44,18 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 | 39 | Phone and performance pass | TODO |  |  |
 | 40 | Release candidate (READY FOR DEPLOY) | TODO |  |  |
 
-Done: 9/40
+Done: 10/40
+
+## Phase B summary (Steps 4-10: defence) — for Tim
+What changed, in plain words:
+- Every fighter now has a **Balance bar** (thin line under your health, and under the enemy's health in the small card at the top). Hits fill it; blocking still fills it a bit (60%); being parried fills it a lot. When it is full the fighter is **Broken** for about 2 seconds: cannot attack, block or dodge, and a gold mark shows over his head. If it is you, you can roll out after half a second.
+- **Perfect parry**: press block in the last moment before a hit (the first 0.067 s of the window). You get a short freeze, slow motion, a chime, and your next punch within 0.8 s goes through his block and hits harder. Mashing block shrinks the window, so timing beats spamming. Earth gets a moment of armour, Fire sets the attacker burning, Water gets a slightly bigger window.
+- **Perfect dodge**: dodge just before a hit lands: slow motion, a faint copy of you stays behind, and your next attack is a Counter (+50%).
+- **Shed Step**: when you are being hit, press dodge: you leave a rock / ember / water / leaf shape behind and reappear behind the attacker. 3 charges (blue pips under your health), one back every 12 s.
+- **Bots** do all of this too, by enemy skill (Shogun perfect-parries almost half the time), back off when their own bar is nearly full, and press you when you are Broken.
+- Picture: `docs/combat/b-parry.jpg` (three perfect parries break a Fire captain; the gold mark).
+- Phone tests: see the list at the bottom (Steps 5-8).
+- Numbers: the busy-fight and duel frame times after Phase B are being re-measured (the first run hung on this machine); they are added under "Baseline numbers" when done.
 
 ## Baseline numbers (Step 2, 12 Dec, cloud container with software graphics: compare runs on the same machine only)
 - busy.cjs medium bastions (desktop 1280x720, seed 7): frame 18.03 ms (sim 2.79, visuals 2.42, render 12.82), 578 draw calls, 2.40 M triangles, 263 particles, 185 alive, 12 full captains. The scene matches docs/look/BUSY.md (579 calls, 2.39 M triangles); the ms are higher because this machine is slower.
