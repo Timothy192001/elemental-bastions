@@ -25,7 +25,7 @@ if (!scene) {
 const PORT = process.env.PORT || 47321
 const OUT = process.env.OUT || path.join(__dirname, 'shots', 'moves')
 fs.mkdirSync(OUT, { recursive: true })
-const DEF = { flight: [8, 8], slide: [6, 4], wall: [6, 3], backpedal: [6, 9], dodge: [8, 5], vault: [8, 3], sprint: [12, 4], combo: [8, 4], stepin: [8, 3], landing: [12, 4], bots: [8, 6] }[scene] || [6, 6]
+const DEF = { flight: [8, 8], slide: [6, 4], wall: [6, 3], backpedal: [6, 9], dodge: [8, 5], vault: [8, 3], sprint: [12, 4], combo: [8, 4], stepin: [8, 2], landing: [12, 4], bots: [8, 6] }[scene] || [6, 6]
 const FRAMES = +(process.env.FRAMES || DEF[0])
 const STEP = +(process.env.STEP || DEF[1])
 
@@ -49,9 +49,9 @@ const STEP = +(process.env.STEP || DEF[1])
   await p.waitForFunction(() => window.__bastions.snapshot().state === 'play', null, { timeout: 600000, polling: 200 })
   const B = (f, a) => p.evaluate(f, a)
   await B(() => window.__bastions.skipIntro())
-  // let late loads finish on real time first (the scanned rocks swap in after the match starts; a fake clock
-  // installed too early left them as their stand-in shape)
+  // a few seconds of real time for late loads before the page clock is faked
   await p.waitForTimeout(+(process.env.SETTLE || 8000))
+  console.log(JSON.stringify({ rocks: await B(() => window.__bastions.lookInfo().rocks) }))
   await p.clock.install()
   const frames = async (n) => { for (let i = 0; i < n; i++) await p.clock.runFor(1000 / 30) }
   await p.addStyleTag({ content: '#hud, #touch, button, .ebm-radar, #ebx-brief, #fps, .eb-fps { visibility: hidden !important }' })
@@ -171,12 +171,13 @@ const STEP = +(process.env.STEP || DEF[1])
     await B(() => { const b = window.__bastions; b.warpFoe(-60, -28.2, true); b.stillFoes(3600, true); b.hold({ yaw: 0 }) })
     await frames(20)
     await B(() => window.__bastions.hold({ attack: true, yaw: 0 }))
-    clip = { x: 390, y: 60, width: 500, height: 420 }
+    // the camera off the player's left, away from the foe (in front of him the bending fills the lens)
+    clip = { x: 390, y: 150, width: 500, height: 420 }
     await shoot(async () => {
       await B(() => {
         const b = window.__bastions
         const pl = b.snapshot().player
-        b.pinCamera([pl.x - 1.1, 1.75, pl.z + 1.6], [pl.x, 1.55, pl.z])
+        b.pinCamera([pl.x + 1.7, 1.6, pl.z + 0.9], [pl.x, 1.45, pl.z + 0.2])
       })
       await frames(1)
     })
@@ -188,11 +189,14 @@ const STEP = +(process.env.STEP || DEF[1])
     await frames(15)
     await B(() => window.__bastions.lockOn(true))
     await frames(10)
-    await B(() => { const b = window.__bastions; b.pinCamera([-53, 2.2, -28], [-60, 1, -28]); b.hold({ attack: true, yaw: 0 }) })
-    await frames(2)
-    await B(() => window.__bastions.hold({ yaw: 0 }))
+    await B(() => window.__bastions.pinCamera([-53, 2.2, -28], [-60, 1, -28]))
     clip = { x: 240, y: 80, width: 800, height: 560 }
-    await shoot(async () => { log.push({ lock: await B(() => window.__bastions.lockInfo()) }) })
+    // the strike is pressed as the first picture is taken, so the step in shows from its start
+    await shoot(async (i) => {
+      if (i === 0) await B(() => window.__bastions.hold({ attack: true, yaw: 0 }))
+      if (i === 1) await B(() => window.__bastions.hold({ yaw: 0 }))
+      log.push({ lock: await B(() => window.__bastions.lockInfo()) })
+    })
   } else if (scene === 'landing') {
     // Step 48: a plain jump (soft), then a double jump and a punch (the ground pound: heavy)
     title = `Step 48 · landings: a jump, then a ground pound (${element})`
@@ -214,7 +218,7 @@ const STEP = +(process.env.STEP || DEF[1])
     await B(() => window.__bastions.advanceSim(20))
     await frames(5)
     const c = await B(() => window.__bastions.clash())
-    await B((c) => window.__bastions.pinCamera([c.x + 10, 5, c.z + 10], [c.x, 1, c.z]), c)
+    await B((c) => window.__bastions.pinCamera([c.x + 5, 3, c.z + 5], [c.x, 1, c.z]), c)
     clip = { x: 140, y: 40, width: 1000, height: 640 }
     await shoot()
     log.push({ clash: c, skill: await B(() => window.__bastions.botSkill && window.__bastions.botSkill()) })

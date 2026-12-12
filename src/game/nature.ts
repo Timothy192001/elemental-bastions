@@ -357,11 +357,19 @@ function loadRock(file: string): Promise<{ geo: THREE.BufferGeometry; mat: THREE
  * Swap an instanced stand-in rock (a radius-1 dodecahedron) for a scanned one once it loads, sized to
  * cover the same space: 2 m across, sunk a little into the ground. `tall` stretches it upward.
  */
+/** Scanned rock swaps asked for, done and failed (test hook `lookInfo().rocks`). */
+export const ROCK_SWAPS = { asked: 0, done: 0, failed: 0 }
+
 export function useScannedRock(target: THREE.InstancedMesh | THREE.InstancedMesh[], file: string, tall = 1, tint = 0xffffff, weather = false): void {
   const meshes = Array.isArray(target) ? target : [target]
   if (meshes.length === 0) return
+  ROCK_SWAPS.asked++
   void loadRock(file).then((r) => {
-    if (!r) return
+    if (!r) {
+      ROCK_SWAPS.failed++
+      return
+    }
+    ROCK_SWAPS.done++
     const geo = r.geo.clone()
     geo.scale(2, 2 * tall, 2)
     geo.computeBoundingBox()

@@ -1,7 +1,7 @@
 import { CITY_NIGHT } from './city-look.ts'
 import { windowGlow } from './city-weather.ts'
 import { lookFor } from './map-look.ts'
-import { GROUND_DETAIL } from './nature.ts'
+import { GROUND_DETAIL, ROCK_SWAPS } from './nature.ts'
 import * as THREE from 'three'
 import { ART_CLIP, BEND_CLIP, SIG_CLIP, kitClip } from './move-anim.ts'
 import { AudioBus, type SoundSpot } from './audio.ts'
@@ -11098,6 +11098,7 @@ export class Game {
           const k = tier === 'high' ? 2 : tier === 'medium' ? 1 : 0
           const cam = self.sun.shadow.camera as THREE.OrthographicCamera
           return {
+            rocks: { ...ROCK_SWAPS },
             tier,
             seeThrough: { mats: (self.scene.userData as { seeMats?: number }).seeMats ?? 0, on: +SEE.on.value.toFixed(2) },
             mode: self.perf.getMode(),
