@@ -457,6 +457,12 @@ export function crowdFigureLive(fig: Figure, live: boolean): void {
 
 export function disposeFigure(fig: Figure): void {
   for (const mat of fig.owned) mat.dispose()
+  // each skinned figure has its own skeleton, and three.js gives it a bone texture on the GPU (Step 97: 16 a
+  // match were never freed). Lent captains are returned before this, so only the figure's own are freed.
+  fig.root.traverse((o) => {
+    const sk = o as THREE.SkinnedMesh
+    if (sk.isSkinnedMesh) sk.skeleton.dispose()
+  })
   fig.root.removeFromParent()
 }
 
