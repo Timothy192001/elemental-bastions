@@ -14,7 +14,7 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 | 9 | Bots play by balance | DONE | (this commit) | `bot-combat.ts` (pure, tested; bot-skill.ts untouched): BOT_COMBAT per skill (perfect parry 0.05 / 0.2 / 0.45, normal parry, perfect dodge 0.03 / 0.12 / 0.3, keep blocking, back off at 70% own balance (recruit 90%), press a broken foe), `guardKind`, `guardPress`, `backsOff`. game.ts `warnSwing` times each guard by it (or a perfect dodge sideways), bots back off and block when their bar is nearly full, swing sooner at a broken foe. Bot-vs-bot uses the same `hurtFighter` rules. `duel.cjs BOTS=1` (hook `botDuel`): 3 min, Fire v Water samurai captains: run 1 fire PERFECT parries 2, water NORMAL 2, water broken 9, fire broken 2, sheds 6 / 6, a riposte; run 3 water broken 12, fire 1, water parries 3, sheds 4 / 7. Longest stun 2.2 s (a break) after two fixes: no stagger or knockdown chained onto a break |
 | 10 | Phase B check | DONE | (this commit) | All checks green (tsc, tests, build; boot on the 3 maps for Steps 4-9). Strip `docs/combat/b-parry.jpg` (228 KB, `tools/shots/combat-strip.cjs b-parry`): blow, perfect parry, second, third breaks the balance, broken with the gold mark, punish. The target card moved down to 92 px (it covered the team strip on desktop). Phase B summary at the top of this file. Busy-fight / duel numbers after Phase B: re-measured, see Baseline numbers (the first busy run hung on the dev server and was killed) |
 | 11 | Heavy attacks | DONE (PARTIAL) | (this commit) | `heavy.ts` (pure, tested): HEAVY per element (Boulder Palm 0.5 s + 1 hit of armour, Ember Knee 0.36 burn, Gale Palm 0.32 push 4 m, Tide Palm 0.42 pull + soak), charge stages 0.5 s x2.0 (guard crush) / 1.0 s x2.8 unblockable / auto 1.4 s, move 50% while charging, `lightsDone`. Input: L / U, the controller's RT (X still punches), phones: `heavy-input.ts` (full controls: Heavy button `#ebb-heavy` above the pad; Simple: swipe up on Punch, the light it began is cancelled) and `touch-gesture.ts` `punchAct` (tested). Clips picked from existing Kata_* (StompPunch, FrontKick, Palm, Chop; enders FlyKick, Cannon) via `f.cast` timed to the startup. Lab `heavy-armour`: Earth heavy tapped before the dummy's blow: 'armour' took it, heavy landed 41 dmg, 40 balance. PARTIAL: there is no key-rebinding screen in the game to add Heavy to; no realism-assets clip wanted yet |
-| 12 | Heavy enders | TODO |  |  |
+| 12 | Heavy enders | DONE (PARTIAL) | (this commit) | Enders: light x1-3 then heavy = Rising (launch 3.0 m, 2.78 m top in the lab), Breaker (45 balance, opens a vanguard's front block for 3 s: lab shows blocked lights, then shield-broken, then lights hit), Element ender (x1.2 damage, 0.9 s stagger, ignores knock resistance; earth shake / fire ring / air burst / water wave). Shinobi sidestep 30% of lights, brutes ignore light knock. Heavy press buffered 0.25 s so it survives a block recoil. PARTIAL: ender rows live in heavy.ts (heavyMove) instead of combo.ts so the light-combo dps test is untouched; ender clips reuse existing katas (Kata_FlyKick / Kata_Cannon / Kata_StompPunch) - no new animation. |
 | 13 | Juggles, scaling and Bound | TODO |  |  |
 | 14 | Element Drop | TODO |  |  |
 | 15 | Fire Flare Cancel and Earth Stone Root | TODO |  |  |
@@ -44,7 +44,7 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 | 39 | Phone and performance pass | TODO |  |  |
 | 40 | Release candidate (READY FOR DEPLOY) | TODO |  |  |
 
-Done: 11/40
+Done: 12/40
 
 ## Phase B summary (Steps 4-10: defence) — for Tim
 What changed, in plain words:

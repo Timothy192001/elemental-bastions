@@ -136,6 +136,45 @@ const SEQUENCES = {
       return { info, events: log.map((e) => `${e.t}s ${e.kind}${e.note ? ' ' + e.note : ''}${e.dmg !== undefined ? ' dmg ' + e.dmg : ''}`) }
     })
   },
+  // Step 12: lights on a vanguard are blocked by its front block; light, light, heavy = Breaker opens it, then lights
+  // land. Light then heavy on a shinobi = Rising, which pops it 3.0 m (the dummy's highest point is measured)
+  'enders': async (B) => {
+    const out = {}
+    await B((foe) => { window.__bastions.combatLog(true); return window.__bastions.spawnDummy(foe, 'stand', 2.2, 3000, 'vanguard') }, FOE)
+    out.vanguard = await B(() => {
+      const h = window.__bastions
+      h.press('light', 0.05)
+      h.advanceSim(1)
+      // light, light (pressed after the first lands, so it queues), then heavy after the 2nd lands: Breaker
+      h.press('light', 0.05)
+      h.press('light', 0.4, 0.15)
+      h.press('heavy', 1.15, 0.05)
+      h.advanceSim(2.4)
+      h.press('light', 0.05)
+      h.advanceSim(0.8)
+      return h.combatLog(true).filter((e) => e.kind !== 'swing').map((e) => `${e.t}s ${e.kind}${e.note ? ' ' + e.note : ''}`)
+    })
+    for (let tries = 0; tries < 4; tries++) {
+      await B(() => { window.__bastions.setHealth(1); window.__bastions.warp(0, -34); window.__bastions.hold({ yaw: 0 }); window.__bastions.advanceSim(0.6) })
+      const d = await B((foe) => { window.__bastions.combatLog(true); return window.__bastions.spawnDummy(foe, 'stand', 2.2, 3000, 'shinobi') }, FOE)
+      const r = await B((id) => {
+        const h = window.__bastions
+        h.press('light', 0.05)
+        h.press('heavy', 0.42, 0.05)
+        let top = 0
+        for (let i = 0; i < 40; i++) {
+          h.advanceSim(1 / 15)
+          const u = h.unit(id)
+          if (u && u.y > top) top = u.y
+        }
+        const log = h.combatLog(true).filter((e) => e.kind !== 'swing').map((e) => `${e.t}s ${e.kind}${e.note ? ' ' + e.note : ''}`)
+        return { top: +top.toFixed(2), log }
+      }, d.id)
+      out.shinobi = r
+      if (r.log.some((l) => l.includes('launch'))) break
+    }
+    return { info: await B(() => window.__bastions.combatInfo()), ...out }
+  },
   // a dodge just before the dummy's blow
   'dodge': async (B) => {
     await B((foe) => { window.__bastions.combatLog(true); return window.__bastions.spawnDummy(foe, 'attack2s', 2.2) }, FOE)

@@ -189,3 +189,14 @@ export function lightsDone(step: number, t: number, hitAt: number, graceT: numbe
   if (step >= 0) return t >= hitAt ? step + 1 : step
   return graceT > 0 && last >= 0 ? last + 1 : 0
 }
+
+/** Step 12: soldier types against lights and enders (D3). */
+export const SOLDIER_TYPES = {
+  /** a shinobi sidesteps this share of lights */
+  shinobiSidestep: 0.3,
+  /** a vanguard's front block (lights from within this cosine of its facing) stays open this long after a Breaker */
+  shieldCos: 0.3,
+  shieldOpen: 3,
+  /** the Element ender staggers anything but a rival this long */
+  enderStagger: 0.9,
+}

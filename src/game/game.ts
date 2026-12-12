@@ -215,7 +215,7 @@ import { wasPerfect } from './guard.ts' // combat-depth 6
 import { EVADE, SHED, botSheds, perfectDodge, shedSpot } from './evade.ts' // combat-depth 7, 8
 import { EvadeVisuals } from './evade-visuals.ts' // combat-depth 7
 import { BOT_COMBAT, backsOff, guardKind, guardPress } from './bot-combat.ts' // combat-depth 9
-import { HEAVY, armourTakes, cancelHeavy, enderFor, heavyBusy, heavyHit, heavyMove, lightsDone, makeHeavy, startHeavy, stepHeavy, type HeavyKind, type HeavyState } from './heavy.ts' // combat-depth 11
+import { HEAVY, SOLDIER_TYPES, armourTakes, cancelHeavy, enderFor, heavyBusy, heavyHit, heavyMove, lightsDone, makeHeavy, startHeavy, stepHeavy, type HeavyKind, type HeavyState } from './heavy.ts' // combat-depth 11
 import { initHeavyTouch } from './heavy-input.ts' // combat-depth 11
 import { LAB, PRESS_ACTIONS, dummyPlan, makePress, normalizeBehaviour, pressesAt, prunePresses, type DummyBehaviour, type Press, type PressAction } from './combat-lab.ts'
 import {
@@ -837,8 +837,11 @@ export class Game {
   // and when the player's last light started (a swipe-up on Punch cancels the light it began)
   private heavies = new Map<number, HeavyState>()
   private heavyWas = false
+  private heavyBuf = 0 // combat-depth 12
   private heavyCtx: { by: Fighter; hit: ReturnType<typeof heavyHit>; kind: HeavyKind } | null = null
   private lightStartT = -9
+  // combat-depth 12: a vanguard's front block is open (after a Breaker) until this match time
+  private shieldOpen = new Map<number, number>()
   private hintT = 0
   private nextId = 1
   private startersMade = false
@@ -1687,6 +1690,7 @@ export class Game {
     this.lastHit.clear()
     this.labDuel.clear()
     this.heavies.clear()
+    this.shieldOpen.clear()
     this.heavyCtx = null
     this.shedQueue.length = 0
     this.stormOwner = null
@@ -3307,11 +3311,16 @@ export class Game {
         // combat-depth 11: the heavy button (D3): a neutral heavy (held: charges), or after 1-3 lights an ender
         const heavyEdge = this.input.heavy && !this.heavyWas
         this.heavyWas = this.input.heavy
-        this.stepPlayerHeavy(f, heavyEdge && canAttack && !this.pounding, dt)
+        // combat-depth 12: the press is buffered briefly, so a heavy pressed during a block recoil still comes out
+        this.heavyBuf = heavyEdge ? 0.25 : Math.max(0, this.heavyBuf - dt)
+        const heavyGo = this.heavyBuf > 0 && canAttack && !this.pounding
+        if (heavyGo) this.heavyBuf = 0
+        this.stepPlayerHeavy(f, heavyGo, dt)
         const hvBusy = heavyBusy(this.heavyOf(f))
         if (hvBusy) this.tapBuf = 0
         this.stepPlayerCombo(f, this.tapBuf > 0 && !f.strike.charging && !hvBusy, dt)
         if (f.combo.started === 0) this.lightStartT = this.matchTime
+        if (f.combo.started >= 0 && this.labOn) this.labLog('light', f, null, { note: String(f.combo.started + 1) })
         if (f.combo.started >= 0 || f.combo.queued) this.tapBuf = 0
         if (f.strike.released) this.castBend(f, pickDir(this.input.forward, f.mv.grounded), f.strike.power)
       } else {
@@ -6486,9 +6495,32 @@ export class Game {
       victim.sinceStagger = 0
     }
     const src = from ?? attacker
-    const guard = src && !unblockable
+    // combat-depth 12: soldier types (D3): a shinobi sidesteps some lights; a vanguard's front block stops lights
+    // until a Breaker opens it; a Breaker goes through a vanguard's block
+    const light = !hc && from === null && !!attacker && (comboActive(attacker.combo) || attacker.swing >= 0)
+    if (light && victim.cls === 'shinobi' && victim.stunT <= 0 && victim.role !== 'player' && Math.random() < SOLDIER_TYPES.shinobiSidestep) {
+      const side = Math.random() < 0.5 ? 1 : -1
+      victim.kx += Math.cos(victim.yaw) * 3 * side
+      victim.kz -= Math.sin(victim.yaw) * 3 * side
+      if (this.labOn) this.labLog('sidestep', attacker, victim)
+      return
+    }
+    if (hc?.kind === 'breaker' && victim.cls === 'vanguard' && victim.role !== 'player') {
+      unblockable = true
+      if ((this.shieldOpen.get(victim.id) ?? -1) < this.matchTime) {
+        this.fight.event('shield-broken', attacker?.id ?? -1, victim.id)
+        if (this.labOn) this.labLog('shield-broken', attacker, victim)
+      }
+      this.shieldOpen.set(victim.id, this.matchTime + SOLDIER_TYPES.shieldOpen)
+    }
+    let guard = src && !unblockable
       ? resolveGuard(victim.grd, Math.sin(victim.yaw), Math.cos(victim.yaw), src.x - victim.x, src.z - victim.z)
       : 'hit'
+    if (guard === 'hit' && light && src && victim.cls === 'vanguard' && victim.role !== 'player' && !this.fight.isBroken(victim.id) && (this.shieldOpen.get(victim.id) ?? -1) < this.matchTime) {
+      const dx = src.x - victim.x
+      const dz = src.z - victim.z
+      if ((Math.sin(victim.yaw) * dx + Math.cos(victim.yaw) * dz) / (Math.hypot(dx, dz) || 1) > SOLDIER_TYPES.shieldCos) guard = 'blocked'
+    }
     if (victim.role !== 'player' && guard !== 'hit') this.botStats[guard === 'parried' ? 'parries' : 'blocks']++
     if (guard === 'parried') {
       const perfect = wasPerfect(victim.grd) // combat-depth 6
@@ -6510,7 +6542,8 @@ export class Game {
     const own = attacker && from === null
     // the Harmonist (9.5) hits a little softer with everything
     const classDmg = (own ? attacker.auraK : 1) * (attacker?.role === 'player' ? damageScale(this.harmonist) : attacker?.hero === 'harmonist' ? damageScale(true) : 1)
-    const classKnock = (own ? CLASSES[attacker.cls].knockDealt : 1) * CLASSES[victim.cls].knockTaken * (victim.legion ? legionStats(victim.legion).knockTaken : 1)
+    // combat-depth 12: the Element ender ignores knock resistance; a brute shrugs off a light's knock
+    const classKnock = light && victim.legion === 'brute' ? 0 : (own ? CLASSES[attacker.cls].knockDealt : 1) * (hc?.kind === 'ender' ? 1 : CLASSES[victim.cls].knockTaken * (victim.legion ? legionStats(victim.legion).knockTaken : 1))
     // combat-depth 5: a broken soldier takes more (a broken captain gets the Ending Strike, Step 28)
     const brokenK = !blocked && this.fight.isBroken(victim.id) && this.balanceKind(victim) !== 'captain' && this.balanceKind(victim) !== 'hero' ? BALANCE.brokenSoldierK : 1
     const damage = (blocked ? strike.damage * GUARD.blockDamage : strike.damage) * classDmg * this.kit.takenK(victim.id) * brokenK
@@ -6522,7 +6555,7 @@ export class Game {
       if (hc) this.fight.balanceAdd(this.balUnit(victim), attacker.id, (blocked ? BALANCE.blockShare * hc.hit.guardCrush : 1) * hc.hit.balance + bonusBal)
       else this.fight.balanceHit(this.balUnit(victim), attacker.id, attacker.bendEl, strike.damage, attacker.damage, blocked, bonusBal)
     }
-    if (hc && !blocked && victim.hp > 0) this.heavyAfter(attacker as Fighter, victim, hc.hit.move)
+    if (hc && !blocked && victim.hp > 0) this.heavyAfter(attacker as Fighter, victim, hc.hit.move, hc.kind)
     // combat-depth 11: a clean hit stops a heavy being wound up (unless its armour took it)
     if (vh && heavyBusy(vh) && !blocked && !armoured && (vh.phase === 'charge' || vh.phase === 'startup')) cancelHeavy(vh)
     if (this.labOn) this.labLog(blocked ? 'blocked' : 'hit', attacker, victim, { dmg: damage, pressAgo: blocked ? victim.grd.sincePress : undefined }) // combat-depth 2
@@ -6725,6 +6758,8 @@ export class Game {
     f.x += slid.vx * dt
     f.z += slid.vz * dt
     f.mv.vx = f.mv.vz = 0
+    // combat-depth 12: a launched dummy flies and falls like anyone (juggles)
+    if (!f.mv.grounded || f.mv.vy > 0) stepMove(f.mv, this.idleIntent, dt)
     f.moving = 0
     f.kx *= Math.exp(-3.2 * dt)
     f.kz *= Math.exp(-3.2 * dt)
@@ -7790,11 +7825,33 @@ export class Game {
     this.feel.hitStop(hv.stage === 2 ? 0.1 : 0.07)
     if (f.role === 'player') this.feel.addTrauma(hv.stage ? 0.3 : 0.18)
     this.punchBurst(f, 3)
+    if (hv.kind !== 'neutral') this.enderLook(f, hv.kind)
     if (this.labOn) this.labLog('heavy', f, null, { note: `${hv.kind} stage ${hv.stage}` })
   }
 
+  /** combat-depth 12: each ender's look, from the element visuals already in the game (they thin out on Low) */
+  private enderLook(f: Fighter, kind: HeavyKind): void {
+    const x = f.x + Math.sin(f.yaw) * 1.6
+    const z = f.z + Math.cos(f.yaw) * 1.6
+    const g = heightAt(x, z)
+    const el = f.bendEl
+    if (el === 'earth') {
+      if (kind === 'rising') this.sig.spike(x, z, 0.8)
+      else this.earthShake(x, z, kind === 'ender' ? 0.6 : 0.3)
+      if (kind === 'ender') for (let i = 0; i < 3; i++) this.sig.spike(f.x + Math.sin(f.yaw + i * 2.1) * 3, f.z + Math.cos(f.yaw + i * 2.1) * 3, 0.6)
+    } else if (el === 'fire') this.fire.ring(kind === 'breaker' ? x : f.x, kind === 'breaker' ? z : f.z, g, kind === 'breaker' ? 'ground' : 'spin', kind === 'ender' ? 3.5 : 1.5)
+    else if (el === 'air') this.airBurst(x, z, kind === 'ender' ? 'slam' : 'gust', kind === 'ender' ? 1 : 0.7)
+    else if (kind === 'breaker') this.water.wave(f.x, f.z, f.yaw, 'sweep', 2)
+    else this.water.splash(x, g + 0.5, z, kind === 'ender' ? 1.4 : 1.1, g, false)
+  }
+
   /** A clean heavy hit's extras: launch (Rising), burn, soak, push / pull. */
-  private heavyAfter(by: Fighter, v: Fighter, m: ReturnType<typeof heavyMove>): void {
+  private heavyAfter(by: Fighter, v: Fighter, m: ReturnType<typeof heavyMove>, kind: HeavyKind): void {
+    // combat-depth 12: the Element ender staggers anything but a rival
+    if (kind === 'ender' && this.balanceKind(v) !== 'rival') {
+      v.stunT = Math.max(v.stunT, SOLDIER_TYPES.enderStagger)
+      v.swing = -1
+    }
     if (m.launch > 0) {
       const up = this.balanceKind(v) === 'soldier' || v.cls === 'shinobi' ? HEAVY.risingLaunchSoldier : m.launch
       launchUp(v.mv, Math.sqrt(2 * 26 * up))
@@ -10251,7 +10308,7 @@ export class Game {
           return { a: fa.id, b: fb.id, foes: self.foe(a, b) }
         },
         /** combat-depth 2: a practice dummy of `element`, `ahead` m (default `LAB.spawnAhead`) in front of the player. */
-        spawnDummy(element: ElementId, behaviour: DummyBehaviour = 'stand', ahead = LAB.spawnAhead, hp = 0) {
+        spawnDummy(element: ElementId, behaviour: DummyBehaviour = 'stand', ahead = LAB.spawnAhead, hp = 0, cls?: ClassId) {
           self.labOn = true
           const p = self.player()
           if (!p || !ORDER.includes(element) || !self.foe(p.faction, element)) return null
@@ -10261,7 +10318,7 @@ export class Game {
           const yaw = self.camYaw
           const x = p.x + Math.sin(yaw) * ahead
           const z = p.z + Math.cos(yaw) * ahead
-          const f = self.spawnFighter(element, 'skirmish', x, z, yaw + Math.PI)
+          const f = self.spawnFighter(element, 'skirmish', x, z, yaw + Math.PI, undefined, cls ? { cls } : undefined)
           f.yaw = Math.atan2(p.x - x, p.z - z)
           if (hp > 0) f.hp = f.maxHp = hp // combat-depth 5: a sturdier dummy for balance tests
           self.labDummy = { id: f.id, behaviour: normalizeBehaviour(behaviour), t: 0, swings: 0, perils: 0, homeX: x, homeZ: z }
