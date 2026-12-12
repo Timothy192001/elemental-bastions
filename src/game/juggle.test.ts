@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { JUGGLE, comboScale, juggleGravity, juggleHit, juggleHittable, juggleLaunch, makeJuggle, stepJuggle, useBound } from './juggle.ts'
+import { JUGGLE, comboScale, juggleGravity, juggleHit, juggleHittable, juggleLaunch, makeJuggle, stepJuggle, useBound, useDrop } from './juggle.ts'
 
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} vs ${b}`)
 near(comboScale(1), 1)
@@ -55,5 +55,15 @@ near(comboScale(20), 0.3)
   stepJuggle(s, 2, true)
   juggleHit(s)
   assert.ok(useBound(s), 'a new combo gets one again')
+}
+// one Element Drop per combo
+{
+  const s = makeJuggle()
+  juggleHit(s)
+  assert.equal(useDrop(s), true)
+  assert.equal(useDrop(s), false)
+  stepJuggle(s, 2, true)
+  juggleHit(s)
+  assert.equal(useDrop(s), true)
 }
 console.log('juggle ok')

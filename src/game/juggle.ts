@@ -38,6 +38,8 @@ export interface JuggleState {
   /** seconds of low gravity left */
   lowG: number
   bounded: boolean
+  /** the Element Drop (Step 14) was used in this combo */
+  dropped: boolean
   /** seconds of flip-out i-frames left */
   flipT: number
   /** one-tick event */
@@ -45,7 +47,7 @@ export interface JuggleState {
 }
 
 export function makeJuggle(): JuggleState {
-  return { hits: 0, since: 99, airborne: false, airT: 0, airHits: 0, lowG: 0, bounded: false, flipT: 0, flipped: false }
+  return { hits: 0, since: 99, airborne: false, airT: 0, airHits: 0, lowG: 0, bounded: false, dropped: false, flipT: 0, flipped: false }
 }
 
 /** A hit lands: returns the damage share for it (and counts it). */
@@ -53,6 +55,7 @@ export function juggleHit(s: JuggleState): number {
   if (s.since > JUGGLE.comboGap && !s.airborne) {
     s.hits = 0
     s.bounded = false
+    s.dropped = false
   }
   s.hits++
   s.since = 0
@@ -76,6 +79,13 @@ export function juggleLaunch(s: JuggleState): void {
 export function useBound(s: JuggleState): boolean {
   if (s.bounded) return false
   s.bounded = true
+  return true
+}
+
+/** One Element Drop per combo (Step 14): true if allowed (and it is used). */
+export function useDrop(s: JuggleState): boolean {
+  if (s.dropped) return false
+  s.dropped = true
   return true
 }
 

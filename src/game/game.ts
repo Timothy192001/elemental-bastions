@@ -216,7 +216,8 @@ import { EVADE, SHED, botSheds, perfectDodge, shedSpot } from './evade.ts' // co
 import { EvadeVisuals } from './evade-visuals.ts' // combat-depth 7
 import { BOT_COMBAT, backsOff, guardKind, guardPress } from './bot-combat.ts' // combat-depth 9
 import { HEAVY, SOLDIER_TYPES, armourTakes, cancelHeavy, enderFor, heavyBusy, heavyHit, heavyMove, lightsDone, makeHeavy, startHeavy, stepHeavy, type HeavyKind, type HeavyState } from './heavy.ts' // combat-depth 11
-import { JUGGLE, juggleGravity, juggleHit, juggleHittable, juggleLaunch, makeJuggle, stepJuggle, useBound, type JuggleState } from './juggle.ts' // combat-depth 13
+import { JUGGLE, juggleGravity, juggleHit, juggleHittable, juggleLaunch, makeJuggle, stepJuggle, useBound, useDrop, type JuggleState } from './juggle.ts' // combat-depth 13
+import { DROP, canDrop, dropHeight, dropPhase, dropSpin, dropTime } from './drop.ts' // combat-depth 14
 import { initHeavyTouch } from './heavy-input.ts' // combat-depth 11
 import { LAB, PRESS_ACTIONS, dummyPlan, makePress, normalizeBehaviour, pressesAt, prunePresses, type DummyBehaviour, type Press, type PressAction } from './combat-lab.ts'
 import {
@@ -838,6 +839,10 @@ export class Game {
   // and when the player's last light started (a swipe-up on Punch cancels the light it began)
   private heavies = new Map<number, HeavyState>()
   private juggles = new Map<number, { f: Fighter; s: JuggleState }>() // combat-depth 13
+  // combat-depth 14: the player's last Rising launch (time, foe) and the Element Drop under way
+  private risingAt = -99
+  private risingOn = -1
+  private drop: { by: Fighter; v: Fighter; t: number; startY: number; yaw0: number } | null = null
   private heavyWas = false
   private heavyBuf = 0 // combat-depth 12
   private heavyCtx: { by: Fighter; hit: ReturnType<typeof heavyHit>; kind: HeavyKind } | null = null
@@ -1693,6 +1698,8 @@ export class Game {
     this.labDuel.clear()
     this.heavies.clear()
     this.juggles.clear() // combat-depth 13
+    this.drop = null
+    this.risingAt = -99
     this.shieldOpen.clear()
     this.heavyCtx = null
     this.shedQueue.length = 0
@@ -3321,8 +3328,8 @@ export class Game {
         this.stepPlayerHeavy(f, heavyGo, dt)
         // combat-depth 13: a Rising ender's recovery can be cut short by a light, to chase the launched foe
         const hvNow = this.heavyOf(f)
-        if (this.tapBuf > 0 && hvNow.kind === 'rising' && hvNow.phase === 'recover') cancelHeavy(hvNow)
-        const hvBusy = heavyBusy(hvNow)
+        if ((this.tapBuf > 0 || this.input.jumpEdge) && hvNow.kind === 'rising' && hvNow.phase === 'recover') cancelHeavy(hvNow) // (and a jump, for the Drop: 14)
+        const hvBusy = heavyBusy(hvNow) || this.drop !== null
         if (hvBusy) this.tapBuf = 0
         this.stepPlayerCombo(f, this.tapBuf > 0 && !f.strike.charging && !hvBusy, dt)
         if (f.combo.started === 0) this.lightStartT = this.matchTime
@@ -7796,6 +7803,8 @@ export class Game {
   /** The player's heavy: start on the press (an ender after lights), step it, play its clip and land it. */
   private stepPlayerHeavy(f: Fighter, pressed: boolean, dt: number): void {
     const hv = this.heavyOf(f)
+    // combat-depth 14: jump + heavy just after a Rising, near the airborne foe: the Element Drop
+    if (pressed && this.tryDrop(f)) return
     if (pressed && !heavyBusy(hv)) {
       const c = f.combo
       const hits = COMBOS[f.bendEl]
@@ -7879,7 +7888,6 @@ export class Game {
     else this.water.splash(x, g + 0.5, z, kind === 'ender' ? 1.4 : 1.1, g, false)
   }
 
-  /** A clean heavy hit's extras: launch (Rising), burn, soak, push / pull. */
   /** combat-depth 13: a fighter's juggle state (made on its first combo hit). */
   private juggleOf(f: Fighter): JuggleState {
     let e = this.juggles.get(f.id)
@@ -7935,6 +7943,103 @@ export class Game {
     }
   }
 
+  /** combat-depth 14: start the Element Drop if the player may (once per combo). */
+  private tryDrop(f: Fighter): boolean {
+    if (this.drop || f.role !== 'player') return false
+    const v = this.fighters.find((o) => o.id === this.risingOn && o.alive)
+    if (!v) return false
+    const flat = Math.hypot(v.x - f.x, v.z - f.z)
+    const up = heightAt(v.x, v.z) + v.mv.y - heightAt(f.x, f.z) - f.mv.y
+    if (!canDrop(this.matchTime - this.risingAt, !f.mv.grounded, !v.mv.grounded, flat, up)) return false
+    if (!useDrop(this.juggleOf(v))) return false
+    cancelHeavy(this.heavyOf(f))
+    cancelCombo(f.combo)
+    f.swing = -1
+    f.yaw = Math.atan2(v.x - f.x, v.z - f.z)
+    this.drop = { by: f, v, t: 0, startY: Math.max(f.mv.y, v.mv.y), yaw0: f.yaw }
+    f.cast = 'Kata_StompPunch'
+    f.castLead = dropTime()
+    f.castFaceT = Math.max(f.castFaceT, dropTime() + 0.2)
+    this.fight.event('drop-start', f.id, v.id)
+    if (this.labOn) this.labLog('drop-grab', f, v)
+    return true
+  }
+
+  /** combat-depth 14: the Drop: the pair is held together, spun up, then slammed to the ground. */
+  private stepDrop(dt: number): void {
+    const d = this.drop
+    if (!d) return
+    const { by: f, v } = d
+    if (!f.alive || !v.alive) {
+      this.drop = null
+      return
+    }
+    d.t += dt
+    const h = dropHeight(d.t, d.startY)
+    f.yaw = d.yaw0 + dropSpin(d.t)
+    for (const o of [f, v]) {
+      o.mv.y = h
+      o.mv.vy = 0
+      o.mv.vx = 0
+      o.mv.vz = 0
+      o.mv.grounded = false
+      o.kx = 0
+      o.kz = 0
+    }
+    v.x = f.x + Math.sin(f.yaw) * DROP.hold
+    v.z = f.z + Math.cos(f.yaw) * DROP.hold
+    v.stunT = Math.max(v.stunT, 0.3)
+    if (dropPhase(d.t) !== 'done') return
+    this.drop = null
+    for (const o of [f, v]) {
+      o.mv.y = 0
+      o.mv.grounded = true
+    }
+    const jg = this.juggleOf(v)
+    jg.airborne = false
+    const el = f.bendEl
+    this.hurtFighter(v, f, { damage: f.damage * DROP.damage, burn: el === 'fire' ? 3 : 0, burnDps: 4, slow: 0, knock: 0 }, null, true)
+    if (v.alive) {
+      this.fight.balanceAdd(this.balUnit(v), f.id, DROP.balance)
+      // a knockdown (Earth: held in the ground a little longer)
+      v.downT = 0
+      v.sinceDown = 0
+      v.stunT = Math.max(v.stunT, downTime() + (el === 'earth' ? DROP.earthBury : 0))
+      if (el === 'air') {
+        v.kx += Math.sin(f.yaw) * DROP.airThrow * 3.2
+        v.kz += Math.cos(f.yaw) * DROP.airThrow * 3.2
+      }
+    }
+    this.dropLook(f, v)
+    this.feel.hitStop(DROP.hitStop)
+    this.feel.addTrauma(0.4)
+    this.fight.event('drop', f.id, v.id, el)
+    if (this.labOn) {
+      this.labLog('ELEMENT DROP', f, v, { note: el })
+      if (v.alive) this.labLog('knockdown', f, v)
+    }
+  }
+
+  /** combat-depth 14: the Drop's landing per element (Low tier: the effects' own tier shares make it simpler). */
+  private dropLook(f: Fighter, v: Fighter): void {
+    const g = heightAt(v.x, v.z)
+    const el = f.bendEl
+    if (el === 'earth') {
+      this.earthShake(v.x, v.z, 0.7)
+      this.earth.crater(v.x, v.z, 2.2)
+      if (this.perf.tier !== 'low') for (let i = 0; i < 4; i++) this.sig.spike(v.x + Math.sin(i * 1.57) * 1.4, v.z + Math.cos(i * 1.57) * 1.4, 0.7)
+    } else if (el === 'fire') {
+      this.fire.ring(v.x, v.z, g, 'ground', 3)
+      this.fire.crater(v.x, v.z, 1.8)
+    } else if (el === 'air') {
+      this.airBurst(v.x, v.z, 'slam', 1)
+    } else {
+      this.water.wave(v.x, v.z, f.yaw, 'sweep', 2.5)
+      this.water.splash(v.x, g + 0.5, v.z, 1.6, g, false)
+    }
+  }
+
+  /** A clean heavy hit's extras: launch (Rising), burn, soak, push / pull. */
   private heavyAfter(by: Fighter, v: Fighter, m: ReturnType<typeof heavyMove>, kind: HeavyKind): void {
     // combat-depth 12: the Element ender staggers anything but a rival
     if (kind === 'ender' && this.balanceKind(v) !== 'rival') {
@@ -7945,6 +8050,10 @@ export class Game {
       const up = this.balanceKind(v) === 'soldier' || v.cls === 'shinobi' ? HEAVY.risingLaunchSoldier : m.launch
       launchUp(v.mv, Math.sqrt(2 * 26 * up))
       juggleLaunch(this.juggleOf(v)) // combat-depth 13
+      if (by.role === 'player') {
+        this.risingAt = this.matchTime
+        this.risingOn = v.id
+      }
       this.fight.event('launch', by.id, v.id, up.toFixed(1))
       if (this.labOn) this.labLog('launch', by, v, { note: up.toFixed(1) + ' m' })
     }
@@ -8213,6 +8322,7 @@ export class Game {
     this.kit.update(dt)
     this.checkDodges() // combat-depth 7
     this.stepJuggles(dt) // combat-depth 13
+    this.stepDrop(dt) // combat-depth 14
     this.fight.update(dt) // combat-depth 3
     // Harmony Storm (9.6): the orbit fires at the foe nearest the camera's line
     const was = this.storm.active

@@ -136,6 +136,22 @@ const SEQUENCES = {
       return { info, events: log.map((e) => `${e.t}s ${e.kind}${e.note ? ' ' + e.note : ''}${e.dmg !== undefined ? ' dmg ' + e.dmg : ''}`) }
     })
   },
+  // Step 14: light, heavy = Rising launches the dummy; jump, then heavy within 0.6 s near it: the ELEMENT DROP
+  // (grab, spin, slam) and a knockdown
+  'drop': async (B) => {
+    const d = await B((foe) => { window.__bastions.combatLog(true); return window.__bastions.spawnDummy(foe, 'stand', 1.6, 3000, 'samurai') }, FOE)
+    return B((id) => {
+      const h = window.__bastions
+      h.press('light', 0.05)
+      h.press('heavy', 0.42, 0.05)
+      h.press('jump', 1.02, 0.05)
+      h.press('heavy', 1.25, 0.05)
+      for (let i = 0; i < 50; i++) h.advanceSim(1 / 20)
+      const log = h.combatLog(true).filter((e) => e.kind !== 'swing').map((e) => `${e.t}s ${e.kind}${e.dmg !== undefined ? ' ' + e.dmg : ''}${e.note ? ' ' + e.note : ''}`)
+      const u = h.unit(id)
+      return { log, foe: u && { y: u.y, hp: u.hp }, info: h.combatInfo() }
+    }, d.id)
+  },
   // Step 13: (run with ELEMENT=air) light, heavy = Rising launches the dummy; 4 more lights juggle it (6 hits in all),
   // each scaled by the table while it is in the air; then it flips out
   'juggle': async (B) => {
