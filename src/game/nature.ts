@@ -1536,6 +1536,9 @@ export function buildNature(scene: THREE.Scene): Nature {
   const twigGeo = new THREE.CylinderGeometry(0.6, 1, 1, 4, 1)
   twigGeo.rotateX(Math.PI / 2)
   const twigMesh = new THREE.InstancedMesh(twigGeo, new THREE.MeshStandardMaterial({ color: 0x5a4330, roughness: 0.95 }), maxSide * maxSide)
+  // the scanned rock once it loads, like the bigger rocks: a flat-shaded pebble next to a low camera read as a
+  // faceted boulder in the close-up strips
+  useScannedRock(stoneMesh, 'rock_09', 1)
   for (const m of [stoneMesh, twigMesh]) {
     m.count = 0
     m.receiveShadow = true
