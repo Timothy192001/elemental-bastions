@@ -6,7 +6,7 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 | 1 | Branch, prompt file and progress | DONE | (this commit) | Prompt saved, this file, docs/combat/COMBAT.md; overlap table filled |
 | 2 | Combat lab and duel script | DONE | (this commit) | Hooks combatInfo / combatLog / labQuiet / spawnDummy / press (`combat-lab.ts`, tested); combat-lab.cjs and duel.cjs green; baseline below. No game behaviour changed (the lab only runs when a hook turns it on) |
 | 3 | Combat target adapter and CombatRunner shell | DONE | (this commit) | `combat-target.ts` (nearest foe to the screen centre within 8 m / 1.0 rad; a live lock wins; tested), `combat-run.ts` CombatRunner + CombatHost (tested). Built as `this.fight`, not `this.combat`: that name is already the damage numbers (combat-text.ts). It only picks the target for now; hook `fightInfo()`. lockon.ts is not on main yet, so `locked()` returns -1 (one line to swap) |
-| 4 | Balance rules | TODO |  |  |
+| 4 | Balance rules | DONE | (this commit) | `balance.ts` (pure, tested): bars per kind, light-hit numbers per element, blocks 60%, parries (normal / perfect, flurry +25% within 1.2 s), recovery after 1.0 s (enemies 0.6 s) at 16/s, x2 guarding, slower at low health; Broken times per kind, reset to 50%, player safety roll after 0.5 s. Not wired into play yet (Step 5) |
 | 5 | Balance in the fight | TODO |  |  |
 | 6 | Perfect parry and anti-mash | TODO |  |  |
 | 7 | Perfect dodge and Read Counter | TODO |  |  |
@@ -44,7 +44,7 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 | 39 | Phone and performance pass | TODO |  |  |
 | 40 | Release candidate (READY FOR DEPLOY) | TODO |  |  |
 
-Done: 3/40
+Done: 4/40
 
 ## Baseline numbers (Step 2, 12 Dec, cloud container with software graphics: compare runs on the same machine only)
 - busy.cjs medium bastions (desktop 1280x720, seed 7): frame 18.03 ms (sim 2.79, visuals 2.42, render 12.82), 578 draw calls, 2.40 M triangles, 263 particles, 185 alive, 12 full captains. The scene matches docs/look/BUSY.md (579 calls, 2.39 M triangles); the ms are higher because this machine is slower.
