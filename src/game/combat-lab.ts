@@ -67,7 +67,7 @@ export interface Press {
   at: number
   /** how long it is held (s) */
   hold: number
-  /** an edge (jump, dodge, surge) is sent once */
+  /** an edge (jump, dodge) is sent once; the others (surge too, since Step 23: tap / hold) are held */
   sent: boolean
 }
 
@@ -91,7 +91,7 @@ export function pressesAt(list: Press[], t: number): { held: Set<PressAction>; e
 }
 
 export function isEdge(a: PressAction): boolean {
-  return a === 'jump' || a === 'dodge' || a === 'surge'
+  return a === 'jump' || a === 'dodge'
 }
 
 /** Drop presses that are over. */

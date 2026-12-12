@@ -202,6 +202,29 @@ const SEQUENCES = {
       return { afterHit, log, rain, info: h.combatInfo() }
     })
   },
+  // Step 23: the Surge meter: 4 lights on a standing dummy (+4 each), then a tap (1 segment: strike), then the meter
+  // set to 300 by more hits is not needed: labSurge(v) sets it; a tap with 3 = ultimate, a hold 0.6 s = awaken
+  'surge': async (B) => {
+    await B((foe) => { window.__bastions.combatLog(true); return window.__bastions.spawnDummy(foe, 'stand', 2.0, 3000, 'samurai') }, FOE)
+    return B(() => {
+      const h = window.__bastions
+      const s0 = h.combatInfo().player.surge
+      for (let i = 0; i < 4; i++) h.press('light', 0.05 + i * 0.45, 0.12)
+      h.advanceSim(2.4)
+      const s1 = h.combatInfo().player.surge
+      const pick = () => h.combatLog(true).filter((e) => ['surge', 'surge-strike', 'empower', 'ultimate', 'awaken', 'hit', 'blocked', 'wall-splat', 'crumple'].includes(e.kind)).map((e) => `${e.t}s ${e.kind}${e.dmg !== undefined ? ' ' + e.dmg : ''}${e.note ? ' ' + e.note : ''}`)
+      pick()
+      h.press('surge', 0.3, 0.1)
+      h.advanceSim(1.6)
+      const tap1 = pick()
+      const s2 = h.combatInfo().player.surge
+      h.labSurge(300)
+      h.press('surge', 0.3, 0.7)
+      h.advanceSim(1.2)
+      const hold3 = pick()
+      return { s0, s1, s2, tap1, hold3, info: h.combatInfo() }
+    })
+  },
   // Step 16: Combo assist on: four light taps at a vanguard: lights 1-3 blocked, the 4th becomes the Breaker
   // (assist) and opens the shield
   'assist': async (B) => {

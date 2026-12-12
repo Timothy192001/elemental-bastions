@@ -45,7 +45,8 @@ export const PAD_MAP: Record<PadAction, readonly number[]> = {
 /** Plain-words controller help for the how-to-play card and README. */
 export const PAD_HELP: readonly string[] = [
   'Left stick runs (push it all the way, or click it, to sprint). Right stick looks.',
-  'A jumps (hold in the air to fly). B dodges (hold to roll). X or RT punches (hold to charge a bend).',
+  'A jumps (hold in the air to fly). B dodges (hold to roll). X punches (hold to charge a bend). RT is the heavy attack (hold to charge it).', // combat-depth 11 / 23
+  'LB and RB together: Surge (one segment: Surge Strike; hold it while you use a move: Empowered; three segments: Ultimate, hold for Awakening).',
   'Y is your attack move (hold the Blast to charge it). LB steps through the attacks. D-pad up is your skill (walls, stuns and more), D-pad down steps through them. RB dashes (pull the stick back to dash backward).',
   'Double jump, then punch: a ground pound.',
   'Harmonist: click the right stick to call Harmony Storm when its meter is full.',

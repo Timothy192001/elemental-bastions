@@ -209,7 +209,7 @@ import { GUARD, dropGuard, makeGuard, resetGuard, resolveGuard, stepGuard, type 
 // combat-depth 3: the combat runner (new combat rules run here, through a small host)
 import { CombatRunner, type CombatHost, type CombatUnit } from './combat-run.ts'
 import { BALANCE, type BalanceKind } from './balance.ts' // combat-depth 5
-import { CombatHud } from './combat-hud.ts' // combat-depth 5
+import { CombatHud, type SurgeView } from './combat-hud.ts' // combat-depth 5
 import { EndingMarks } from './combat-marks.ts' // combat-depth 5
 import { REWARD, parryExtra } from './rewards.ts' // combat-depth 6
 import { wasPerfect } from './guard.ts' // combat-depth 6
@@ -220,6 +220,8 @@ import { EvadeVisuals } from './evade-visuals.ts' // combat-depth 7
 import { BOT_COMBAT, backsOff, guardKind, guardPress } from './bot-combat.ts' // combat-depth 9
 import { botHeavy, type BotHeavyKind } from './bot-combat.ts' // combat-depth 17
 import { AURA, applyAura, applyWorld, auraFor, makeAura, stepAura, worldAura, type AuraState } from './aura.ts' // combat-depth 18
+import { SURGE, gainSurge, makeSurgeButton, segments, stepSurgeButton, type SurgeAct, type SurgeEvent } from './surge.ts' // combat-depth 23
+import { initSurgeTouch, type SurgeLook, type SurgeTouch } from './surge-input.ts' // combat-depth 23
 import { REACTION, canReact, clearAura, firestorm, makeReact, react, reacted, reactionDamage, stepReact, type Reaction, type ReactState } from './aura.ts' // combat-depth 19
 import { ReactionWords } from './reaction-words.ts' // combat-depth 19
 import { affinity, affinityBalance, affinityDamage, affinityParry } from './affinity.ts' // combat-depth 20
@@ -849,7 +851,10 @@ export class Game {
   private airAt = new Map<number, number>()
   private rzones: { kind: 'steam' | 'magma'; x: number; z: number; until: number; by: Fighter; puffT: number }[] = []
   private words!: ReactionWords
-  surgeBank = new Map<number, number>()
+  // combat-depth 23: the Surge meter (D4) by fighter id (SURGE.start until first changed), the player's button
+  private surgeV = new Map<number, number>()
+  private surgeBtn = makeSurgeButton()
+  private surgeTouch: SurgeTouch | null = null
   private advantageOn = true // combat-depth 20: the Element advantage setting
   private heavyPressAt = -99 // combat-depth 21
   private swirling = false
@@ -1273,6 +1278,7 @@ export class Game {
     this.post.setSize(window.innerWidth, window.innerHeight)
     this.hurtFx = new HurtOverlay(this.hurtEl, (share) => this.post.setDrain(share))
     { const ht = initHeavyTouch(); this.input.heavyTouch = ht.held } // combat-depth 11
+    { this.surgeTouch = initSurgeTouch(); this.input.surgeTouch = this.surgeTouch.held } // combat-depth 23
     this.fightHud = new CombatHud(document.getElementById('hud') as HTMLElement, document.getElementById('hpfill')?.parentElement ?? null) // combat-depth 5
     this.endMarks = new EndingMarks(this.scene) // combat-depth 5
     this.auraRims = new AuraRims(this.scene) // combat-depth 18
@@ -1737,7 +1743,8 @@ export class Game {
     this.reacts.clear() // combat-depth 19
     this.airAt.clear()
     this.rzones.length = 0
-    this.surgeBank.clear()
+    this.surgeV.clear() // combat-depth 23
+    this.surgeBtn = makeSurgeButton()
     this.words?.clear()
     this.auraRims?.clear()
     this.drop = null
@@ -3372,6 +3379,7 @@ export class Game {
         const heavyGo = this.heavyBuf > 0 && canAttack && !this.pounding
         if (heavyGo) this.heavyBuf = 0
         this.stepPlayerHeavy(f, heavyGo, dt)
+        this.stepPlayerSurge(f, canAttack && !this.pounding, dt) // combat-depth 23
         // combat-depth 13: a Rising ender's recovery can be cut short by a light, to chase the launched foe
         const hvNow = this.heavyOf(f)
         if ((this.tapBuf > 0 || this.input.jumpEdge) && hvNow.kind === 'rising' && hvNow.phase === 'recover') cancelHeavy(hvNow) // (and a jump, for the Drop: 14)
@@ -6666,6 +6674,11 @@ export class Game {
     // combat-depth 11: a clean hit stops a heavy being wound up (unless its armour took it)
     if (vh && heavyBusy(vh) && !blocked && !armoured && (vh.phase === 'charge' || vh.phase === 'startup')) cancelHeavy(vh)
     if (this.labOn) this.labLog(blocked ? 'blocked' : 'hit', attacker, victim, { dmg: damage, pressAgo: blocked ? victim.grd.sincePress : undefined }) // combat-depth 2
+    // combat-depth 23: Surge for landing, being blocked and taking hits (D4)
+    if (attacker && attacker !== victim && damage > 0 && this.foe(attacker.faction, victim.faction)) {
+      this.addSurge(attacker, blocked ? 'blocked' : hc ? 'heavyHit' : 'hit')
+      if (!blocked) this.addSurge(victim, 'taken')
+    }
     this.lastDamage = damage
     if (rc && attacker) this.reactionAfter(rc, attacker, victim, damage) // combat-depth 19
     else if (!blocked && attacker && attacker !== victim && damage > 0 && !this.swirling) this.auraHit(attacker, victim) // combat-depth 18
@@ -6888,11 +6901,11 @@ export class Game {
     const { held, edges } = pressesAt(this.labPresses, this.matchTime)
     const base = this.input.script ?? { forward: 0, strafe: 0, attack: false, block: false, jump: false, dodge: false, ability: false, skill: false }
     this.input.script = { ...base, attack: held.has('light'), block: held.has('block') }
-    this.input.script = { ...this.input.script, heavy: held.has('heavy') } // combat-depth 11
+    this.input.script = { ...this.input.script, heavy: held.has('heavy'), surge: held.has('surge') } // combat-depth 11 / 23
     for (const e of edges) {
       if (e === 'jump') this.input.jumpEdge = true
       else if (e === 'dodge') this.input.dodgeEdge = true
-      else if (e === 'heavy' || e === 'light' || e === 'block') continue
+      else if (e === 'heavy' || e === 'light' || e === 'block' || e === 'surge') continue
       else this.labLog('unsupported', this.player() ?? null, null, { note: e + ' (later step)' })
     }
     this.labPresses = prunePresses(this.labPresses, this.matchTime)
@@ -6907,7 +6920,7 @@ export class Game {
       maxHp: f.maxHp,
       balance: +(this.fight.balanceShare(f.id) * 100).toFixed(1), // combat-depth 5: % full
       broken: this.fight.isBroken(f.id),
-      surge: null as number | null, // Step 23
+      surge: Math.round(this.surgeOf(f)), // combat-depth 23
       shedPips: this.fight.shedPips(f.id), // combat-depth 8
       aura: { kind: this.auras.get(f.id)?.s.kind ?? null, left: +(this.auras.get(f.id)?.s.left ?? 0).toFixed(2), burn: +f.burnT.toFixed(2), soak: +f.soakT.toFixed(2), frost: +f.frostT.toFixed(2), dust: +f.dustT.toFixed(2), gust: +f.gustT.toFixed(2) }, // combat-depth 18
       comboStep: f.combo.step,
@@ -6920,11 +6933,35 @@ export class Game {
     }
   }
 
+  /** combat-depth 23: a fighter's Surge meter (D4) */
+  private surgeOf(f: Fighter): number {
+    return this.surgeV.get(f.id) ?? SURGE.start
+  }
+
+  private addSurge(f: Fighter | null, ev: SurgeEvent): void {
+    if (!f || !f.alive || 'hordeI' in f) return
+    this.surgeV.set(f.id, gainSurge(this.surgeOf(f), ev))
+  }
+
+  /** combat-depth 23: the player's Surge button (V, LB+RB, the round phone button): tap / hold (surge.ts) */
+  private stepPlayerSurge(f: Fighter, can: boolean, dt: number): void {
+    const v = this.surgeOf(f)
+    const act = stepSurgeButton(this.surgeBtn, this.input.surge, dt, { segs: segments(v), awakened: false, lastBreath: false, harmonist: this.harmonist })
+    if (act && can) this.surgeAct(f, act)
+  }
+
+  /** combat-depth 23: what a Surge press does (Steps 24-27 fill these in) */
+  private surgeAct(f: Fighter, act: Exclude<SurgeAct, null>): void {
+    this.fight.event('surge', f.id, -1, act)
+    if (this.labOn) this.labLog('surge', f, null, { note: act })
+  }
+
   private onParry(victim: Fighter, attacker: Fighter | null, melee: boolean, perfect = false): void {
     const mine = victim.role === 'player' || attacker?.role === 'player'
     this.audio.impact('parried', true, false, mine ? undefined : this.soundAt(victim))
     if (mine) this.audio.duck(0.7)
     victim.parries++
+    this.addSurge(victim, perfect ? 'perfectParry' : 'parry') // combat-depth 23
     // where the blades meet: in front of the defender at chest height; a bright burst of sparks and a flash
     const color = ELEMENTS[victim.faction].accent
     this.fx.parry(victim.x + Math.sin(victim.yaw) * 0.7, heightAt(victim.x, victim.z) + 1.3, victim.z + Math.cos(victim.yaw) * 0.7, color)
@@ -6995,6 +7032,7 @@ export class Game {
 
   private fell(victim: Fighter, attacker: Fighter | null): void {
     if (!victim.alive) return
+    if (attacker && attacker !== victim) this.addSurge(attacker, this.balanceKind(victim) === 'soldier' || this.balanceKind(victim) === 'vanguard' ? 'soldierKill' : 'captainKill') // combat-depth 23
     if (attacker && !this.foe(attacker.faction, this.element)) this.noteBlow(victim.x, heightAt(victim.x, victim.z) + 1, victim.z)
     victim.hp = 0
     victim.alive = false
@@ -7743,9 +7781,10 @@ export class Game {
       text: (_x, _y, _z, word) => this.fight.event('text', -1, -1, word),
       sfx: (cue) => this.fight.event('sfx', -1, -1, cue),
       // combat-depth 5: a full Balance bar: no attack, block or dodge for the break (the stagger pose shows it)
-      broken: (id, seconds) => {
+      broken: (id, seconds, by) => {
         const f = byId(id)
         if (!f || !f.alive) return
+        if (by !== undefined && by !== id) this.addSurge(byId(by) ?? null, 'breakBalance') // combat-depth 23
         f.stunT = Math.max(f.stunT, seconds)
         f.swing = -1
         cancelCombo(f.combo)
@@ -7793,7 +7832,28 @@ export class Game {
       this.fight.isBroken(me.id),
       this.fight.shedPips(me.id),
       t ? { name: `${ELEMENTS[t.faction].name} ${this.balanceKind(t)}`, hp: t.hp / t.maxHp, balance: this.fight.balanceShare(t.id), broken: this.fight.isBroken(t.id), edge: affinity(me.bendEl, t.bendEl, this.advantageOn) } : null, // combat-depth 20: edge
+      this.surgeView(me), // combat-depth 23
     )
+    this.surgeButtonLook(me)
+  }
+
+  /** combat-depth 23: the player's Surge row */
+  private surgeView(me: Fighter): SurgeView {
+    return { value: this.surgeOf(me), awakened: false, lastBreath: false }
+  }
+
+  /** combat-depth 23: the round phone button: hidden in the Harmony Storm, red with Last Breath ready */
+  private surgeButtonLook(me: Fighter): void {
+    const b = this.surgeTouch
+    if (!b) return
+    if (!me.alive || this.storm.active) {
+      b.look('hidden', '')
+      return
+    }
+    const sv = this.surgeView(me)
+    const segs = segments(sv.value)
+    const look: SurgeLook = sv.lastBreath ? 'breath' : sv.awakened ? 'awake' : segs >= 3 && !this.harmonist ? 'full' : segs >= 1 ? 'lit' : 'dim'
+    b.look(look, sv.awakened ? 'Release' : sv.lastBreath ? 'Last Breath' : segs >= 3 && !this.harmonist ? 'Ultimate' : 'Surge')
   }
 
   // combat-depth 7: a dodge started just before a foe's blow lands is PERFECT (D2b): the blow whiffs (the
@@ -7814,6 +7874,7 @@ export class Game {
         if (tth < 0 || !perfectDodge(tth, d.bendEl)) continue
         this.fight.grantBonus(d.id, 'counter', EVADE.counterTime, EVADE.counterDmg, EVADE.counterBal, false)
         this.fight.event('perfect-dodge', d.id, a.id, tth.toFixed(3))
+        this.addSurge(d, 'perfectDodge') // combat-depth 23
         if (this.labOn) this.labLog('perfect-dodge', d, a, { note: 'COUNTER READY' })
         if (d.role === 'player') {
           this.slowFight(EVADE.slowScale, EVADE.slowTime)
@@ -8153,7 +8214,7 @@ export class Game {
     }
     this.words.show(r.toUpperCase(), REACTION.colour[r], v.x, g + v.mv.y + 2.5, v.z)
     if (near) this.audio.elementCues(REACTION.sfx[r].map((cue) => ({ cue, size: 1 })), 1, by.role === 'player' ? undefined : this.soundAt(v))
-    this.surgeBank.set(by.id, (this.surgeBank.get(by.id) ?? 0) + REACTION.surge)
+    this.addSurge(by, 'reaction') // combat-depth 23 (REACTION.surge)
     this.fight.event('reaction', by.id, v.id, r)
     if (this.labOn) this.labLog('reaction', by, v, { note: r.toUpperCase() })
   }
@@ -10893,6 +10954,12 @@ export class Game {
           self.iceHit = false
           p.bendEl = was
           return { aura: self.auras.get(id)?.s.kind ?? null, frozen: self.reacts.get(id)?.frozenLeft ?? 0 }
+        },
+        /** combat-depth 23: set the player's Surge meter (0-300) */
+        labSurge(v: number) {
+          const p = self.player()
+          if (p) self.surgeV.set(p.id, Math.max(0, Math.min(SURGE.max, v)))
+          return p ? self.surgeOf(p) : null
         },
         /** combat-depth 16: force Combo assist on / off for this page (null = the setting) */
         labAssist(on: boolean | null) {

@@ -1,3 +1,4 @@
+import { makeChord, stepChord } from './surge.ts' // combat-depth 23
 import { GESTURE, elementAct, jumpAct, readGesture, type Gesture } from './touch-gesture.ts'
 import { BUTTON, PAD, actionDown, actionPressed, deadzone, isDown, lookCurve, navDir, navPick, navRepeat, type NavDir } from './gamepad.ts'
 
@@ -11,6 +12,11 @@ export class Input {
   // combat-depth 11: the heavy attack (L / U, the controller's RT; phones through heavy-input.ts `heavyTouch`)
   heavy = false
   heavyTouch: (() => boolean) | null = null
+  // combat-depth 23: the Surge button (V, the controller's LB+RB chord; phones through surge-input.ts `surgeTouch`)
+  surge = false
+  surgeTouch: (() => boolean) | null = null
+  private padSurge = false
+  private chord = makeChord()
   /** Block is held (K, or the Block button). */
   block = false
   sprint = false
@@ -69,7 +75,7 @@ export class Input {
   private navTimer = 0
   private padFocus: HTMLElement | null = null
   /** Set by the in-page test hook. Overrides the stick and keys while it is set. */
-  script: { forward: number; strafe: number; attack: boolean; heavy?: boolean; block?: boolean; jump?: boolean; dodge?: boolean; ability?: boolean; skill?: boolean } | null = null
+  script: { forward: number; strafe: number; attack: boolean; heavy?: boolean; surge?: boolean; block?: boolean; jump?: boolean; dodge?: boolean; ability?: boolean; skill?: boolean } | null = null
   private padSkill = false
 
   private keys = new Set<string>()
@@ -291,6 +297,7 @@ export class Input {
     const pad = this.padHeld
     this.attack = this.attackHold || this.keys.has('KeyJ') || pad.attack
     this.heavy = this.keys.has('KeyL') || this.keys.has('KeyU') || this.padHeavy || !!this.heavyTouch?.() // combat-depth 11
+    this.surge = this.keys.has('KeyV') || this.padSurge || !!this.surgeTouch?.() // combat-depth 23
     this.block = this.blockHold || this.keys.has('KeyK') || pad.block
     this.ability = this.abilityHold || this.keys.has('KeyE') || pad.ability
     this.skill = this.skillHold || this.keys.has('KeyF') || this.padSkill
@@ -302,6 +309,7 @@ export class Input {
       this.strafe = this.script.strafe
       this.attack = this.script.attack
       this.heavy = !!this.script.heavy // combat-depth 11
+      this.surge = !!this.script.surge // combat-depth 23
       this.block = !!this.script.block
       if (this.script.jump !== undefined) this.jumpHeld = this.script.jump
       if (this.script.dodge !== undefined) this.dodgeHeld = this.script.dodge
@@ -370,6 +378,7 @@ export class Input {
     const held = this.padHeld
     held.attack = held.block = held.ability = held.jump = held.dodge = false
     this.padHeavy = false // combat-depth 11
+    this.padSurge = false // combat-depth 23
     this.padSkill = false
     this.padMove.x = 0
     this.padMove.y = 0
@@ -408,11 +417,14 @@ export class Input {
       if (actionPressed(down, prev, 'jump')) this.jumpEdge = true
       if (actionPressed(down, prev, 'dodge')) this.dodgeEdge = true
       if (actionPressed(down, prev, 'element')) this.abilityEdge = true
-      if (actionPressed(down, prev, 'swap')) this.swapEdge = true
+      // combat-depth 23: LB alone swaps and RB alone dashes, LB+RB together is Surge (surge.ts stepChord)
+      const ch = stepChord(this.chord, actionDown(down, 'swap'), actionDown(down, 'dash'), actionPressed(down, prev, 'swap'), actionPressed(down, prev, 'dash'), dt)
+      this.padSurge = ch.surge
+      if (ch.swap) this.swapEdge = true
       this.padSkill = actionDown(down, 'skill')
       if (actionPressed(down, prev, 'skill')) this.skillEdge = true
       if (actionPressed(down, prev, 'skillSwap')) this.skillSwapEdge = true
-      if (actionPressed(down, prev, 'dash')) this.dashEdge = true
+      if (ch.dash) this.dashEdge = true
       if (actionPressed(down, prev, 'storm')) this.stormEdge = true
       if (actionPressed(down, prev, 'pause')) this.sendKey('KeyP', 'p')
     }

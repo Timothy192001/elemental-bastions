@@ -58,7 +58,7 @@ export interface CombatHost {
   text(x: number, y: number, z: number, word: string, color: string): void
   sfx(cue: string): void
   /** Step 5: the fighter's balance broke: stop it for `seconds` (no attack, block or dodge) */
-  broken(id: number, seconds: number): void
+  broken(id: number, seconds: number, by?: number): void
 }
 
 /** Step 6: a boost on a fighter's next melee hit, for `left` s */
@@ -201,7 +201,7 @@ export class CombatRunner {
   private land(b: BalanceState, victim: number, by: number, amount: number, how: 'hit' | 'block' | 'parry'): boolean {
     if (!addBalance(b, amount, how)) return false
     this.event('broken', by, victim)
-    this.host.broken(victim, b.brokenLen)
+    this.host.broken(victim, b.brokenLen, by)
     return true
   }
 

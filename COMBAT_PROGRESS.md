@@ -25,7 +25,7 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 | 20 | Counter triangle | DONE | (this commit) | affinity.ts (pure, tested with the D5 sims): Water > Fire > Air > Earth > Water; aligned x1.12 damage, x1.25 balance, the defender's parry window -0.03 s (a late parry becomes a block); against x0.92. Numbers tuned from the plan's 1.15 / 1.35 / 0.9 because the 4-team sim gave Fire 35.5%. Sims (seed 12345): 1v1 earth 45.3%, fire 43.4%, air 59.2%, water 51.2% (all 40-60); 4-team 23.3 / 31.2 / 22.1 / 23.4% (all 18-32). Gold / grey chevron on the target card. Setting Element advantage is in the Controls tab (there is no Gameplay tab). Numbers written in COMBAT.md D5. |
 | 21 | Lightning redirect | DONE | (this commit) | peril.ts REDIRECT / canRedirect / redirectTarget (tested); kit host redirect, kit-run fireBolt throws the bolt back from the catcher; a Fire captain on the ground who pressed heavy within 0.25 s also catches it, shogun bots half the time. The bolt flies back towards the caster (the catcher's facing mid-jump was a bad aim: the first lab run threw it off into nothing). Lab redirect (Water player, Fire dummy 6 m): jump + heavy -> REDIRECT, bolt back hits the dummy for 73.9, player unhurt; on the ground the player takes 50.6. Hook labCast(id). |
 | 22 | Phase D check | DONE | (this commit) | Phase D check: tsc / test / build 0; boot checks on 3 maps pass (no errors); busy 15.83 ms (Phase C 15.1); reactions lab STEAM x1.5, FREEZE then SHATTER 74.2, redirect 73.9; picture docs/combat/d-reactions.jpg (STEAM, QUENCH, MAGMA, SWIRL, FREEZE, SHATTER; combat-strip.cjs scene d-reactions); Phase D summary above. Rule 2: main still 4ac4f4f, nothing to merge. |
-| 23 | Surge meter | TODO |  |  |
+| 23 | Surge meter | DONE | (this commit) | surge.ts (pure, tested): 300 points in 3 segments, starts 100, no regen, every D4 gain (hit 4, heavy 8, taken 3, blocked 2, parry 15 / perfect 25, perfect dodge 20, balance break 30, captain kill 40, soldier 3, reaction 10). The button: tap = Surge Strike (1 segment) / Ultimate (3) / Release (awakened); hold 0.5 s = Awakening (3) or Last Breath (when ready). HUD: three gold segments under the Shed pips (combat-hud.ts; they now sit in their own block, which also fixes the Balance bar and pips collapsing on the phone HUD). Phone: round Surge button (surge-input.ts) over the skill button (Simple) or left of the pad (full), clear of the kill feed (checked at 844x390). Keyboard V; controller LB+RB within 0.08 s (surge.ts stepChord; LB alone still swaps and RB alone still dashes, a moment later). Harmonist: no Ultimate, the Storm stays. Lab surge: 100 -> 112 after the lights, tap -> strike, hold with 3 -> awaken. The acts do their moves from Step 24 on. |
 | 24 | Surge Strike and Empowered moves | TODO |  |  |
 | 25 | Ultimates | TODO |  |  |
 | 26 | Awakening | TODO |  |  |
@@ -44,7 +44,7 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 | 39 | Phone and performance pass | TODO |  |  |
 | 40 | Release candidate (READY FOR DEPLOY) | TODO |  |  |
 
-Done: 22/40
+Done: 23/40
 
 ## Phase D summary (Steps 18-22: elements) — for Tim
 What changed, in plain words:
@@ -114,6 +114,7 @@ guard.ts, combo.ts, bend.ts, hurt.ts, react.ts, sim.ts or signature.ts, which is
 - (Step 3, naming only) The combat runner is `this.fight` in the code because `this.combat` already meant the damage numbers. No effect on play.
 
 ## Phone tests for Tim
+- Step 23: NEEDS PHONE TEST: Step 23 Surge button: Does the round Surge button sit where your thumb reaches without covering Punch?
 - Step 22: NEEDS PHONE TEST: Step 22: Fight next to an ally of another element: do you see reaction words pop up, and can you tell what they did?
 - Step 19: NEEDS PHONE TEST: Step 19 Reactions: Fight next to an ally of another element: do you see reaction words pop up (STEAM, FREEZE...), and can you tell what they did?
 - Step 16: NEEDS PHONE TEST: Step 16 Combo assist: With Combo assist on, just tap Punch at a shield soldier: does it break his shield by itself?
