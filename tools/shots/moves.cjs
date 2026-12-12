@@ -118,7 +118,15 @@ const STEP = +(process.env.STEP || DEF[1])
     await B(() => window.__bastions.hold({ forward: -1, yaw: 0 }))
     await frames(6)
     clip = { x: 200, y: 120, width: 880, height: 520 }
-    await shoot()
+    // the camera follows from the side (a fixed one lost the player once he had backed ~1 m)
+    await shoot(async () => { await B(() => {
+      const b = window.__bastions
+      const pl = b.snapshot().player
+      const f = b.nearestFoe()
+      const mx = (pl.x + f.x) / 2
+      const mz = (pl.z + f.z) / 2
+      b.pinCamera([mx + 9, 4, mz], [mx, 0.9, mz])
+    }); await frames(1) })
   } else if (scene === 'dodge') {
     title = 'Step 49 · dodges round a locked foe: left, right, back, in'
     const P = [-60, -20]
