@@ -136,6 +136,19 @@ const SEQUENCES = {
       return { info, events: log.map((e) => `${e.t}s ${e.kind}${e.note ? ' ' + e.note : ''}${e.dmg !== undefined ? ' dmg ' + e.dmg : ''}`) }
     })
   },
+  // Step 16: Combo assist on: four light taps at a vanguard: lights 1-3 blocked, the 4th becomes the Breaker
+  // (assist) and opens the shield
+  'assist': async (B) => {
+    await B((foe) => { window.__bastions.labAssist(true); window.__bastions.combatLog(true); return window.__bastions.spawnDummy(foe, 'stand', 2.2, 3000, 'vanguard') }, FOE)
+    return B(() => {
+      const h = window.__bastions
+      for (let i = 0; i < 8; i++) h.press('light', 0.05 + i * 0.35, 0.12)
+      h.advanceSim(4)
+      h.labAssist(null)
+      const log = h.combatLog(true).filter((e) => e.kind !== 'swing').map((e) => `${e.t}s ${e.kind}${e.dmg !== undefined ? ' ' + e.dmg : ''}${e.note ? ' ' + e.note : ''}`)
+      return { log, info: h.combatInfo() }
+    })
+  },
   // Step 14: light, heavy = Rising launches the dummy; jump, then heavy within 0.6 s near it: the ELEMENT DROP
   // (grab, spin, slam) and a knockdown
   'drop': async (B) => {

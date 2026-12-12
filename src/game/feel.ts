@@ -1,9 +1,10 @@
 import * as THREE from 'three'
+import { HIT_STOP, HIT_STOP_MAX } from './assist.ts' // combat-depth 16
 import { shakes } from './camera.ts'
 
 const TRAUMA_DECAY_PER_SEC = 1.5
 const MAX_TRAUMA = 1.0
-const MAX_HIT_STOP_SEC = 0.12
+const MAX_HIT_STOP_SEC = HIT_STOP_MAX // combat-depth 16: the D3 table's cap (assist.ts), was 0.12
 const HIT_STOP_TIME_SCALE = 0.05
 const MAX_SHAKE_OFFSET = 0.35
 const MAX_SHAKE_ROLL_DEG = 3.0
@@ -102,11 +103,11 @@ export class GameFeel {
   public onHit(heavy: boolean): void {
     if (heavy) {
       this.addTrauma(0.45)
-      this.hitStop(0.055)
+      this.hitStop(HIT_STOP.heavy) // combat-depth 16: was 0.055
       this.buzz([18, 12, 26])
     } else {
       this.addTrauma(0.2)
-      this.hitStop(0.025)
+      this.hitStop(HIT_STOP.light) // combat-depth 16: was 0.025
       this.buzz(14)
     }
   }

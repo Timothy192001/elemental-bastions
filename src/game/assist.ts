@@ -1,0 +1,53 @@
+// Combat depth Step 16: combo assist and the hit-stop table (D3). Pure: no DOM, no Three. With "Combo assist" on
+// (default on phones, off on desktop), mashing light picks the ender for you: Breaker against a blocking or shield
+// foe, Rising against a shinobi or an airborne foe, the Element ender against a brute, otherwise the normal 4th
+// hit. Assisted enders deal x0.9 damage. Hit-stop per kind of hit, never adding up past 0.15 s.
+
+import type { HeavyKind } from './heavy.ts'
+
+export const ASSIST = {
+  /** damage multiplier on an ender the assist picked */
+  damage: 0.9,
+  /** the assist turns this light (1-based, the combo's 4th) into the ender */
+  atHit: 4,
+}
+
+export interface AssistTarget {
+  blocking: boolean
+  shield: boolean
+  shinobi: boolean
+  airborne: boolean
+  brute: boolean
+}
+
+/** The ender the assist would use instead of the 4th light (null = the normal 4th hit). */
+export function pickEnder(t: AssistTarget | null): Exclude<HeavyKind, 'neutral'> | null {
+  if (!t) return null
+  if (t.blocking || t.shield) return 'breaker'
+  if (t.shinobi || t.airborne) return 'rising'
+  if (t.brute) return 'ender'
+  return null
+}
+
+export type StopKind = 'light' | 'heavy' | 'charged' | 'drop' | 'perfectParry' | 'ending'
+
+export const HIT_STOP: Record<StopKind, number> = {
+  light: 0.04,
+  heavy: 0.07,
+  charged: 0.1,
+  drop: 0.12,
+  perfectParry: 0.1,
+  ending: 0.15,
+}
+
+export const HIT_STOP_MAX = 0.15
+
+/** The hit-stop to ask for when `left` s of one are still running: the new one replaces it, never past the cap. */
+export function hitStopFor(kind: StopKind, left: number): number {
+  return Math.min(HIT_STOP_MAX, Math.max(HIT_STOP[kind], left))
+}
+
+/** The setting's default: on for touch phones. */
+export function assistDefault(touch: boolean): boolean {
+  return touch
+}

@@ -1,5 +1,6 @@
 import { DEFAULT_TIME, isTimeOfDay, type TimeOfDay } from './sky.ts'
 import { normalizeTeamColors, type TeamColors } from './palette.ts'
+import { assistDefault } from './assist.ts' // combat-depth 16
 
 export type Quality = 'auto' | 'low' | 'medium' | 'high'
 
@@ -8,6 +9,8 @@ export interface Settings {
   invertY: boolean
   // Simple phone controls: three buttons (Punch, element, Jump) with swipes for the rest (touch-gesture.ts).
   simpleControls: boolean
+  // combat-depth 16: Combo assist (assist.ts): mashing light picks the ender (default on phones)
+  comboAssist: boolean
   // Sound mixer groups (MASTER_PLAN 4.1). Master scales all of them; mute wins over every slider.
   masterVolume: number
   musicVolume: number
@@ -45,6 +48,7 @@ const DEFAULTS: Settings = {
   lookSensitivity: 1,
   invertY: false,
   simpleControls: true,
+  comboAssist: assistDefault(deviceIsPhone()), // combat-depth 16
   masterVolume: 1,
   musicVolume: 0.7,
   sfxVolume: 1,
@@ -63,6 +67,15 @@ const DEFAULTS: Settings = {
   fieldOfView: 0,
   hudScale: 1,
   teamColors: 'element',
+}
+
+// combat-depth 16: a touch phone (the main pointer is coarse)
+function deviceIsPhone(): boolean {
+  try {
+    return window.matchMedia('(pointer: coarse)').matches
+  } catch {
+    return false
+  }
 }
 
 function deviceReducesMotion(): boolean {
@@ -110,6 +123,7 @@ function readSettings(): Settings {
       lookSensitivity: boundedNumber(values.lookSensitivity, 0.3, 2, DEFAULTS.lookSensitivity),
       invertY: typeof values.invertY === 'boolean' ? values.invertY : DEFAULTS.invertY,
       simpleControls: typeof values.simpleControls === 'boolean' ? values.simpleControls : DEFAULTS.simpleControls,
+      comboAssist: typeof values.comboAssist === 'boolean' ? values.comboAssist : DEFAULTS.comboAssist, // combat-depth 16
       masterVolume: boundedNumber(values.masterVolume, 0, 1, DEFAULTS.masterVolume),
       musicVolume: boundedNumber(values.musicVolume, 0, 1, DEFAULTS.musicVolume),
       sfxVolume: boundedNumber(values.sfxVolume, 0, 1, DEFAULTS.sfxVolume),
@@ -437,7 +451,7 @@ function makeSlider(
   return wrapper
 }
 
-function makeToggle(key: 'invertY' | 'simpleControls' | 'showFps' | 'screenShake' | 'vibration' | 'damageNumbers' | 'reduceMotion' | 'cinematic', labelText: string): HTMLElement {
+function makeToggle(key: 'invertY' | 'simpleControls' | 'comboAssist' | 'showFps' | 'screenShake' | 'vibration' | 'damageNumbers' | 'reduceMotion' | 'cinematic', labelText: string): HTMLElement {
   const wrapper = document.createElement('label')
   wrapper.className = 'ebs-setting ebs-toggle'
   const label = document.createElement('span')
@@ -544,6 +558,7 @@ export function openSettings(opts: { accent: string; onClose?: () => void }): vo
   const voice = makeSlider('voiceVolume', 'Voices', 0, 1, 0.01, pct)
   const invert = makeToggle('invertY', 'Invert look')
   const simple = makeToggle('simpleControls', 'Simple phone controls (3 buttons, swipe for more)')
+  const assist = makeToggle('comboAssist', 'Combo assist (picks the ender for you)') // combat-depth 16
   const fps = makeToggle('showFps', 'Show FPS')
   const shake = makeToggle('screenShake', 'Screen shake')
   const buzz = makeToggle('vibration', 'Vibration')
@@ -648,7 +663,7 @@ export function openSettings(opts: { accent: string; onClose?: () => void }): vo
   // Four tabs so the panel fits a phone held sideways without scrolling.
   const groups: Record<SettingsTab, HTMLElement[]> = {
     sound: [master, music, sfx, ambience, voice],
-    controls: [sensitivity, invert, simple, buzz],
+    controls: [sensitivity, invert, simple, assist, buzz], // combat-depth 16: assist
     display: [camFar, fov, fps, numbers, cine, quality, tod],
     access: [hud, calm, shake, shakeAmount, colors],
   }

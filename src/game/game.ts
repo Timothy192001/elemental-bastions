@@ -214,6 +214,7 @@ import { EndingMarks } from './combat-marks.ts' // combat-depth 5
 import { REWARD, parryExtra } from './rewards.ts' // combat-depth 6
 import { wasPerfect } from './guard.ts' // combat-depth 6
 import { stepRoot } from './guard.ts' // combat-depth 15
+import { ASSIST, HIT_STOP, pickEnder } from './assist.ts' // combat-depth 16
 import { EVADE, SHED, botSheds, perfectDodge, shedSpot } from './evade.ts' // combat-depth 7, 8
 import { EvadeVisuals } from './evade-visuals.ts' // combat-depth 7
 import { BOT_COMBAT, backsOff, guardKind, guardPress } from './bot-combat.ts' // combat-depth 9
@@ -847,6 +848,8 @@ export class Game {
   private drop: { by: Fighter; v: Fighter; t: number; startY: number; yaw0: number } | null = null
   private heavyWas = false
   private heavyBuf = 0 // combat-depth 12
+  private assisted = new Set<number>() // combat-depth 16: heavies the assist picked
+  private assistForce: boolean | null = null
   private heavyCtx: { by: Fighter; hit: ReturnType<typeof heavyHit>; kind: HeavyKind } | null = null
   private lightStartT = -9
   // combat-depth 12: a vanguard's front block is open (after a Breaker) until this match time
@@ -3596,6 +3599,8 @@ export class Game {
     const hits = COMBOS[f.bendEl]
     // the class sets the sword's tempo (MASTER_PLAN 5.4): Shinobi cut faster, Vanguard slower
     stepCombo(c, hits, pressed, dt / CLASSES[f.cls].period)
+    // combat-depth 16: Combo assist: the 4th light becomes the ender that suits the target
+    if (c.started === ASSIST.atHit - 1 && (this.assistForce ?? getSettings().comboAssist) && this.assistEnder(f)) return
     if (c.started >= 0) {
       const h = hits[c.started]
       // Cut where you are looking, stepping into it.
@@ -6848,7 +6853,7 @@ export class Game {
     const color = ELEMENTS[victim.faction].accent
     this.fx.parry(victim.x + Math.sin(victim.yaw) * 0.7, heightAt(victim.x, victim.z) + 1.3, victim.z + Math.cos(victim.yaw) * 0.7, color)
     if (victim.role === 'player') {
-      this.feel.hitStop(perfect ? REWARD.perfect.hitStop : PARRY_HIT_STOP) // combat-depth 6
+      this.feel.hitStop(perfect ? HIT_STOP.perfectParry : PARRY_HIT_STOP) // combat-depth 6 / 16
       this.feel.addTrauma(0.28)
     }
     // combat-depth 6: a perfect parry (D2): slow motion and a chime when the player is in it, a flash on the
@@ -7823,6 +7828,7 @@ export class Game {
       const kind = enderFor(done)
       cancelCombo(c)
       f.swing = -1
+      this.assisted.delete(f.id) // combat-depth 16: pressed by hand
       startHeavy(hv, f.bendEl, kind)
       this.fight.event('heavy', f.id, -1, kind)
       if (this.labOn) this.labLog('heavy-start', f, null, { note: `${kind} ${heavyMove(f.bendEl, kind).name}` })
@@ -7869,12 +7875,13 @@ export class Game {
   /** The heavy's blow: a wide-ish strike through connectSwing with the heavy's numbers. */
   private landHeavy(f: Fighter, hv: HeavyState): void {
     const hit = heavyHit(hv)
+    if (this.assisted.has(f.id)) hit.damage *= ASSIST.damage // combat-depth 16
     const m = hit.move
     const ch: ComboHit = { kind: 'slam', dur: m.active + m.recovery, hitAt: 0, damage: hit.damage, knock: m.knock / 6, reach: (m.reach - 1) * f.reach + 0.3, minDot: hv.kind === 'ender' ? -0.2 : 0.2, lunge: 0, move: 0, burn: m.burn > 0 ? 1.5 : 1, slow: 1, launch: 0, shake: 0.2 }
     this.heavyCtx = { by: f, hit, kind: hv.kind }
     this.connectSwing(f, ch)
     this.heavyCtx = null
-    this.feel.hitStop(hv.stage === 2 ? 0.1 : 0.07)
+    this.feel.hitStop(hv.stage === 2 ? HIT_STOP.charged : HIT_STOP.heavy) // combat-depth 16: the D3 table
     if (f.role === 'player') this.feel.addTrauma(hv.stage ? 0.3 : 0.18)
     this.punchBurst(f, 3)
     if (hv.kind !== 'neutral') this.enderLook(f, hv.kind)
@@ -7950,6 +7957,30 @@ export class Game {
       }
       if (!jg.airborne && jg.flipT <= 0 && jg.since > JUGGLE.comboGap) this.juggles.delete(id)
     }
+  }
+
+  /** combat-depth 16: Combo assist (D3): picks the ender for the target in place of the 4th light. */
+  private assistEnder(f: Fighter): boolean {
+    const t = this.fight.target >= 0 ? this.fighters.find((o) => o.id === this.fight.target && o.alive) : null
+    const kind = pickEnder(t ? {
+      blocking: t.grd.holding,
+      shield: t.cls === 'vanguard' && t.role !== 'player' && (this.shieldOpen.get(t.id) ?? -1) < this.matchTime,
+      shinobi: t.cls === 'shinobi',
+      airborne: !t.mv.grounded,
+      brute: t.legion === 'brute',
+    } : null)
+    if (!kind) return false
+    const hv = this.heavyOf(f)
+    if (heavyBusy(hv)) return false
+    cancelCombo(f.combo)
+    f.swing = -1
+    startHeavy(hv, f.bendEl, kind)
+    this.assisted.add(f.id)
+    this.fight.event('heavy', f.id, -1, kind)
+    if (this.labOn) this.labLog('heavy-start', f, null, { note: `${kind} ${heavyMove(f.bendEl, kind).name} (assist)` })
+    this.heavyClip(f, hv)
+    this.enderStep(f)
+    return true
   }
 
   /** combat-depth 15: Earth's Stone Root: held block, still and not hit for 1 s (guard.ts stepRoot). */
@@ -8036,7 +8067,7 @@ export class Game {
       }
     }
     this.dropLook(f, v)
-    this.feel.hitStop(DROP.hitStop)
+    this.feel.hitStop(HIT_STOP.drop) // combat-depth 16
     this.feel.addTrauma(0.4)
     this.fight.event('drop', f.id, v.id, el)
     if (this.labOn) {
@@ -10534,6 +10565,10 @@ export class Game {
           return { a: fa.id, b: fb.id, foes: self.foe(a, b) }
         },
         /** combat-depth 2: a practice dummy of `element`, `ahead` m (default `LAB.spawnAhead`) in front of the player. */
+        /** combat-depth 16: force Combo assist on / off for this page (null = the setting) */
+        labAssist(on: boolean | null) {
+          self.assistForce = on
+        },
         spawnDummy(element: ElementId, behaviour: DummyBehaviour = 'stand', ahead = LAB.spawnAhead, hp = 0, cls?: ClassId) {
           self.labOn = true
           const p = self.player()

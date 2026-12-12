@@ -18,7 +18,7 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 | 13 | Juggles, scaling and Bound | DONE | (this commit) | juggle.ts (pure, tested): keep-up 0.35 s, gravity x0.5 for 0.25 s, scaling 100/90/80/70/60... min 30% (applied while airborne), limit 1.6 s / 8 hits then flip-out with 0.3 s i-frames, one Bound per combo (Earth / Water finisher). game.ts: juggles map, juggleAfter, stepJuggles, knock x0.2 in the air, enderStep (enders close in), a light cuts a Rising recovery short. Captains play Hit_Knockback while juggled (they are held stunned). Lab ELEMENT=air juggle: light, Rising (launch 2.2 m), 4 air lights at x0.8 / 0.7 / 0.6 / 0.5 (11.2, 9.8, 10.2, 15 = the table), 6 hits, flip-out at 1.6 s air time. The lab dummy no longer Shed Steps unless it is the bot dummy. |
 | 14 | Element Drop | DONE (PARTIAL) | (this commit) | drop.ts (pure, tested) + juggle.ts useDrop. After a Rising, jump then heavy within 0.6 s near the airborne foe: grab, spin 1.5 turns up 0.8 m, slam (x2.2 damage, +50 balance, knockdown, hit-stop 0.12, once per combo). Earth crater + rock spikes and 0.8 s longer down; Fire fire ring + burning crater + burn; Air slam burst and a 3 m throw; Water wave + splash. Low tier: no spikes, and the effects use their own tier shares. Lab drop (Earth): light, Rising launch 2.2 m, drop-grab 0.3 s later, ELEMENT DROP 50.6 dmg (23 x 2.2), knockdown, broke the captain's balance. PARTIAL: Earth's bury to the waist is shown as a crater and spikes with a longer knockdown (the body is not sunk into the ground); the player plays Kata_StompPunch (no grab-spin clip exists). |
 | 15 | Fire Flare Cancel and Earth Stone Root | DONE | (this commit) | combo.ts FLARE / flareCancel: Fire only, a dash during a light's recovery (after its blade lands, not the finisher) keeps the chain once per combo; the next light starts 0.1 s in (comes 0.1 s sooner); the chain waits 0.5 s for it through the dash. guard.ts ROOT / stepRoot: Earth only, block held 1.0 s without moving (over 0.3 m/s) or being hit = Rooted: blocks from every side and lights blocked while rooted put no Balance on; moving or letting go ends it; a grit ring shows when it takes hold. Bots follow the same rules (rootStep runs for bots and the lab dummy). Tests in combo.test.ts / guard.test.ts pass. |
-| 16 | Combo assist and hit-stop table | TODO |  |  |
+| 16 | Combo assist and hit-stop table | DONE | (this commit) | assist.ts (pure, tested): pickEnder (Breaker v blocking / shield, Rising v shinobi / airborne, Element ender v brute), assisted enders x0.9; setting Combo assist in the Controls tab (on for touch phones, off on desktop). HIT_STOP table in assist.ts (light 0.04, heavy 0.07, charged 0.1, drop 0.12, perfect parry 0.1, ending 0.15); feel.ts caps every hit-stop at 0.15 (was 0.12) and its light / heavy hit-stops use the table; game.ts heavy / drop / perfect parry read the table. The table lives in assist.ts (new file) and feel.ts imports it, to keep the shared feel.ts edit to three flagged lines. Lab assist (assist forced on): 3 taps blocked by a vanguard, the 4th became 'breaker Twin Boulder Fist (assist)', shield-broken, 44.7 damage (x0.9). |
 | 17 | Bot captains use combos and heavies; Phase C check | TODO |  |  |
 | 18 | Auras | TODO |  |  |
 | 19 | Reactions | TODO |  |  |
@@ -44,7 +44,7 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 | 39 | Phone and performance pass | TODO |  |  |
 | 40 | Release candidate (READY FOR DEPLOY) | TODO |  |  |
 
-Done: 15/40
+Done: 16/40
 
 ## Phase B summary (Steps 4-10: defence) — for Tim
 What changed, in plain words:
@@ -91,6 +91,7 @@ guard.ts, combo.ts, bend.ts, hurt.ts, react.ts, sim.ts or signature.ts, which is
 - (Step 3, naming only) The combat runner is `this.fight` in the code because `this.combat` already meant the damage numbers. No effect on play.
 
 ## Phone tests for Tim
+- Step 16: NEEDS PHONE TEST: Step 16 Combo assist: With Combo assist on, just tap Punch at a shield soldier: does it break his shield by itself?
 - Step 14: NEEDS PHONE TEST: Step 14 Element Drop: Swipe up on Punch after one punch, tap Jump, swipe up again: does the slam feel huge?
 - Step 11: NEEDS PHONE TEST: "Swipe up on Punch (Simple controls) or press the new Heavy button (full controls): does a heavy come out every time, never a bend by mistake? Hold it: does it glow and hit much harder?"
 - Step 8: NEEDS PHONE TEST: "Get caught in an enemy combo and swipe on Jump: do you vanish (leaving a rock / ember / water / leaf shape) and reappear behind him? Watch the three little blue pips under your health."

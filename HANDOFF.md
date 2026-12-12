@@ -18,6 +18,7 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-12 — Combat depth, Step 16: Combo assist and hit-stop table (branch `combat-depth`).** Combat 16: Combo assist (assist.ts pickEnder, settings comboAssist, game.ts assistEnder) and the hit-stop table (HIT_STOP, feel.ts cap 0.15). Lab: combat-lab.cjs assist (hook labAssist).
 - **2026-12-12 — Combat depth, Step 15: Fire Flare Cancel and Earth Stone Root (branch `combat-depth`).** Combat 15: Flare Cancel (combo.ts flareCancel, game.ts dash code) and Stone Root (guard.ts stepRoot, game.ts rootStep, hurtFighter balance).
 - **2026-12-12 — Combat depth, Step 14: Element Drop (branch `combat-depth`).** Combat 14: Element Drop. drop.ts; game.ts tryDrop / stepDrop / dropLook, risingAt; juggle.ts useDrop. Lab: combat-lab.cjs drop.
 - **2026-12-12 — Combat depth, Step 13: Juggles, scaling and Bound (branch `combat-depth`).** Combat 13: juggles. juggle.ts (JUGGLE incl. airKnock 0.2); game.ts juggleOf / juggleAfter / stepJuggles (after checkDodges), enderStep, rising-recovery cancel, scaling in hurtFighter (jugK). Lab: ELEMENT=air combat-lab.cjs juggle.
