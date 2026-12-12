@@ -132,7 +132,7 @@ import { SQUAD_BANNER, bannerKind, holdBanner, poleFor, streamBack } from './squ
 import { SUN_SHADOW, shadowCentre, snapToTexel } from './sun-shadow.ts'
 import { localTint, type CitySpot as LightCity } from './local-light.ts'
 import { gradeFor } from './grade.ts'
-import { clearMarks, fadeMarks, markHit, newMarks, type Marks } from './marks.ts'
+import { MARKS, clearMarks, fadeMarks, markHit, newMarks, type Marks } from './marks.ts'
 import { TONE, easeExposure, eyeTarget, insideCity, isToneCurve, type ToneCurve } from './exposure.ts'
 import { ART_SFX, ELEMENT_SFX, FLIGHT_SFX, landCues, shotSize } from './element-sfx.ts'
 import { SPRINT_FX, footSound, paceFor, stepPuff, surfaceAt as footSurface, type Pace, type Surface } from './footsteps.ts'
@@ -10683,6 +10683,16 @@ export class Game {
           }
         },
         /** Test hook: the nearest foe hits the player for `damage` with `knock`, from where the foe stands. */
+        /** Look plan Step 22 pictures: mark the player's armour as if hit by `element` until the mark is at `share`
+         *  of its cap (fire scorch, water damp, earth dust); returns the marks. */
+        markPlayer(element: ElementId, share = 1) {
+          const p = self.player()
+          if (!p) return null
+          for (let i = 0; i < 200; i++) markHit(p.marks, element, share)
+          const k = element === 'fire' ? 'scorch' : element === 'water' ? 'damp' : element === 'earth' ? 'dust' : null
+          if (k) p.marks[k] = Math.min(p.marks[k], MARKS.cap * share)
+          return { ...p.marks }
+        },
         hurtPlayer(damage: number, knock = 2) {
           const p = self.player()
           if (!p) return null

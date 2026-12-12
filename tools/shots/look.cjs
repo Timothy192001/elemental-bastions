@@ -1,7 +1,7 @@
 // Look spots (look-and-move plan, Step 2): fixed-camera pictures of one map for before / after sheets.
 // usage: node look.cjs <label> [quality] [map]      quality low | medium | high (default medium), map id (default bastions)
 // env: VIEWS=desktop,phone (default both), ONLY=spot,spot (some spots), PORT (default 47321), TOD (time of day id),
-//      WEATHER (clear | rain), ELEMENT (the player's bastion, default earth), LOADWAIT (s to wait for play, 600), SPOTS (spot file name in spots/, e.g. phaseC)
+//      WEATHER (clear | rain), ELEMENT (the player's bastion, default earth), MARK=element[,share] (element marks on the player), LOADWAIT (s to wait for play, 600), SPOTS (spot file name in spots/, e.g. phaseC)
 // Needs the dev server (npm run dev). Run from this folder. Each picture: HUD hidden, the sim frozen (freezeSim) and the
 // camera pinned (pinCamera), so a before and an after of the same spot match exactly. Spots live in
 // spots/look-<map>.json: { name: { from, to, player?, run?, rel?, crowd? } }
@@ -103,6 +103,8 @@ async function shootView(browser, view) {
       base = [pl.x, pl.z]
     }
     await B(() => window.__bastions.freezeSim(true))
+    // MARK=element[,share]: element marks on the player's armour (Step 22 close-ups)
+    if (process.env.MARK) await B(([el, k]) => window.__bastions.markPlayer(el, k), [process.env.MARK.split(',')[0], +(process.env.MARK.split(',')[1] || 1)])
     const at = (v) => (s.rel ? [base[0] + v[0], v[1], base[1] + v[2]] : v)
     await B(([f, t]) => window.__bastions.pinCamera(f, t), [at(s.from), at(s.to)])
     await frames(3)
