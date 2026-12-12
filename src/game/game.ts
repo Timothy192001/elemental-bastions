@@ -83,7 +83,12 @@ import {
   setSettingsAccent,
   type Settings,
 } from './settings.ts'
-import { addHelpButton, showTutorial } from './tutorial.ts'
+// Tim 12 Dec (hook only): modes first on the menu, the controls guide, the move wheel
+import { addGuideButton, showControls, type GuideKind, type GuideNames } from './controls-guide.ts'
+import { ModeMenu } from './mode-menu.ts'
+import { mapForMode } from './menu-flow.ts'
+import { MoveWheel } from './move-wheel.ts'
+import { moveName, wheelMoves, type WheelMove } from './wheel.ts'
 import {
   disposeFigure,
   makeCrowd,
@@ -742,6 +747,8 @@ export class Game {
   private armyK = 1
   private setupPanel: SetupPanel | null = null
   private setupFor: ElementId = 'earth'
+  private modeMenu: ModeMenu | null = null
+  private wheel: MoveWheel | null = null
   /** What the player picked before the match (mode, teams, ally); remembered in `eb_match`. */
   private setup: MatchSetup = normalizeSetup(loadMatchSetup(), 'earth')
   /** The match as modes.ts sees it; `cores` is `coreState`, `fielded` is recounted each tick. */
@@ -1209,7 +1216,7 @@ export class Game {
     this.menu.hidden = false
     document.body.dataset.state = 'menu'
     addSettingsButton()
-    addHelpButton()
+    addGuideButton(() => this.guideArgs())
     requestAnimationFrame(this.frame)
   }
 
@@ -1235,6 +1242,7 @@ export class Game {
       },
       onBack: () => {
         this.menu.classList.remove('ebq-open')
+        this.modeMenu?.show('bastion')
         document.querySelector<HTMLButtonElement>(`#choices .choice[data-faction="${this.setupFor}"]`)?.focus({ preventScroll: true })
       },
     })
@@ -1248,6 +1256,21 @@ export class Game {
     statsBtn.addEventListener('click', () => openProgress({ accent: '#e2b84a' }))
     el('menu').append(statsBtn)
     el('menu').append(creditsButton()) // realism Stage 1 hook only: Credits screen (credits-panel.ts)
+    // the menu asks for the mode first, then the bastion, then the setup (mode-menu.ts; hook only)
+    this.modeMenu = new ModeMenu(this.menu, choices, {
+      last: () => this.setup.mode,
+      onMode: (mode) => {
+        this.setup = { ...this.setup, mode, map: mapForMode(mode, this.setup.map, mapList().map((m) => m.id)) }
+      },
+      active: () => this.phase === 'menu' && !this.menu.classList.contains('ebq-open') && !this.overlayOpen(),
+    })
+    // the move wheel: every move at once, tap to take it (move-wheel.ts; hook only)
+    this.wheel = new MoveWheel({
+      ready: () => this.phase === 'play' && !this.paused && !this.storm.active && !!this.player()?.alive && !this.overlayOpen(),
+      moves: () => wheelMoves(this.player()?.bendEl ?? this.element, this.element, this.harmonist),
+      now: () => ({ attack: this.slot, skill: this.slotB, harmonyI: this.harmonyI, harmonist: this.harmonist }),
+      pick: (m) => this.setMove(m),
+    })
     // the player account card sits above the bastion choices (account-panel.ts)
     choices.before(makeAccountCard())
     const strip = el<HTMLElement>('corestrip')
@@ -1575,11 +1598,8 @@ export class Game {
     this.snapCamera()
     const accent = hexCss(ELEMENTS[this.element].accent)
     setSettingsAccent(accent)
-    showTutorial({
-      touch: this.coarse(),
-      art: ART[this.element].name,
-      accent,
-    })
+    const g = this.guideArgs()
+    showControls(g.kind, g.names, accent)
   }
 
   start(id: ElementId, setup: unknown = this.setup): void {
@@ -1818,6 +1838,7 @@ export class Game {
 
   private setPaused(on: boolean): void {
     this.paused = on
+    if (on) this.wheel?.close()
     this.pauseEl.hidden = !on
     document.body.classList.toggle('ebf-paused', on)
     el('btn-pause').hidden = on
@@ -1871,6 +1892,8 @@ export class Game {
     this.showCount('')
     this.setupPanel?.close()
     this.menu.classList.remove('ebq-open')
+    this.wheel?.close()
+    this.modeMenu?.reset()
     this.clearDynamics()
     this.resetCores()
     for (const s of this.structures) {
@@ -7171,6 +7194,34 @@ export class Game {
     el('btn-art').textContent = this.slotButton(this.slot)
   }
 
+  /** The move wheel's pick (move-wheel.ts): a button takes that move straight away. */
+  private setMove(m: WheelMove): void {
+    const p = this.player()
+    if (m.button === 'attack') {
+      if (this.harmonist && p && m.harmony !== undefined) this.useHarmony(p, m.harmony)
+      else this.slot = m.slot
+      this.flameOn = false
+      this.shotHold = null
+      el('btn-art').textContent = this.slotButton(this.slot)
+    } else {
+      this.slotB = m.slot
+      if (this.shotHold?.button === 'skill') this.shotHold = null
+      el('btn-art2').textContent = this.slotButton(this.slotB)
+    }
+    this.audio.ui()
+  }
+
+  /** What the controls guide says for this match (controls-guide.ts). */
+  private guideArgs(): { kind: GuideKind; names: GuideNames; accent: string } {
+    const kind: GuideKind = this.coarse() ? (getSettings().simpleControls ? 'simple' : 'classic') : 'keys'
+    const el0 = this.player()?.bendEl ?? this.element
+    return {
+      kind,
+      names: { goal: this.objectiveText(), art: ART[this.element].name, attack: moveName(el0, this.slot, this.element), skill: moveName(this.element, this.slotB, this.element) },
+      accent: hexCss(ELEMENTS[this.element].accent),
+    }
+  }
+
   /** The skill button's own Swap (8.9): Bending Wall → control → utility → Art. */
   private swapSkill(back = false): void {
     this.slotB = nextKit('skill', this.slotB, back)
@@ -10085,6 +10136,10 @@ export class Game {
           return Object.entries(by).sort((a, b) => b[1].tris - a[1].tris).slice(0, 25)
         },
         /** Speed work: objects in the scene (all, inside hidden groups, with their matrix rebuilt each frame), by top-level child name. */
+        /** Test hook: the move wheel and the mode-first menu (Tim 12 Dec). */
+        wheelInfo() {
+          return { ...(self.wheel?.info() ?? {}), attack: self.slot, skill: self.slotB, menu: self.modeMenu?.info() ?? null }
+        },
         sceneInfo() {
           let all = 0, hidden = 0, updated = 0
           const tops: Record<string, number> = {}

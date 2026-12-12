@@ -12,7 +12,7 @@ that plan owns. Never pushed to main or to `look-and-move`.
 | 0 | Sync, audit and baseline | DONE | bd6c3d0 | Audit below; baseline sheets = docs/look/baseline (main's look is unchanged since, see docs/realism/00-baseline/README.md) |
 | 1 | Asset pipeline, credits and size guard | DONE | f3265cb | tools/assets, CREDITS.md, Credits screen, budget + credits tests |
 | 2 | Real materials (walls, roofs, timber, cliffs, ground) | DONE (far capital only) | b1c0f26 | Scanned stone / roof / plaster on the Ruined Plain's far capital. City walls and roofs belong to look-and-move 71-72: the sets are ready for them |
-| 3 | Japanese castle architecture from kit pieces | DONE (far capital keep) | (this commit) | CC0 AI-assisted castle kit from 3dassets.dev (host now allowed); a keep and 4 turrets replace the far capital's box palace. Hanamori Village still needs Tim's download |
+| 3 | Japanese castle architecture from kit pieces | DONE (far capital keep) | f5530ae, 4d5c657 | CC0 AI-assisted castle kit from 3dassets.dev (host now allowed); a keep and 4 turrets replace the far capital's box palace. Hanamori Village still needs Tim's download |
 | 4 | Mountains, cliffs, terrain, far view | DONE | 5ce8a92 | Sharper crests, strata, scanned rock on steep far land, higher snow line |
 | 5 | Trees, bamboo, flowers, grass | TODO | | look-and-move 66-69 already rebuilt trees and grass |
 | 6 | Soldiers that look like an army | TODO | | |
@@ -57,11 +57,22 @@ This cloud container renders with software WebGL on 4 CPU cores and is much slow
 docs/look/BUSY.md (the intro alone takes minutes), so compare stage numbers against this table, not BUSY.md.
 Draw calls and triangles are the steady measure.
 
-| Map | Frame ms | Calls | Triangles | Particles | Note |
+Each run is one seeded fight, but the armies still move differently from run to run, so calls and triangles
+swing by a few hundred either way. A stage is out of budget only if it is clearly worse on every run.
+
+| Map | Build | Frame ms | Calls | Triangles | Particles |
 |---|---|---|---|---|---|
-| Bastions | (running) | | | | |
-| Ruined Plain | (running) | | | | |
-| Hollow Citadel | (running) | | | | |
+| Bastions | main 4ac4f4f (before) | 19.83 | 591 | 2,418,283 | 229 |
+| Bastions | Stages 1, 2, 4 | 15.00 | 305 | 1,584,415 | 304 |
+| Ruined Plain | main 4ac4f4f (before) | 17.60 | 547 | 2,976,964 | 813 |
+| Ruined Plain | Stages 1-4 | 13.68 | 372 | 2,484,245 | 733 |
+| Hollow Citadel | main 4ac4f4f (before) | 21.64 | 798 | 2,491,208 | 164 |
+| Hollow Citadel | Stages 1-4 | 18.79 | 794 | 2,557,066 | 255 |
+
+Verdict: inside the budget on every map (no frame-time rise; draw calls not up). Only the Ruined Plain draws
+anything new (the far capital's real materials, the keep: +4 meshes, ~10k triangles, about 0.4% of a frame's
+triangles). Boot with START=1 on all three maps: no errors, 2 shader programs compiled after the start on each
+(not measured on main for comparison; the keep reuses the capital's materials, so it adds none). The 844x390 touch phone picks a captain through the real menu, moves (11 m) and fights.
 
 ## Stage 0 audit (main 4ac4f4f)
 
