@@ -19,7 +19,7 @@ import { PLANT_SHARE, STORM, WIND_GLSL } from './wind.ts'
 import { AIR } from './air-fx.ts'
 import { WET } from './weather.ts'
 import type { ConcreteTier } from './perf.ts'
-import { FIELD_COLORS, fieldAt, isFlower, lookFor } from './map-look.ts'
+import { FIELD_COLORS, fieldAt, isFlower, lookFor, sideTrees, spotHash } from './map-look.ts'
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0
@@ -853,8 +853,12 @@ export function buildNature(scene: THREE.Scene): Nature {
   // Look plan Step 79.1: on a dry map some trees are dead snags (bare trunk and branches); the crown is still
   // worked out so the random stream (and every plant after it) stays the same
   const snagK = currentMap().fortress ? 0 : (currentMap().ground?.dry ?? 0) * DRY_SNAGS
+  // Steps 90 / 94: trees per side of the map (Kagami Caldera); picked by spot hashes after the random draws, so
+  // every tree and plant stays where it was
+  const treeLook = lookFor(currentMap().id)
   const plantTree = (t: Tree, tr: () => number) => {
     const canopyBefore = canopy.length
+    const side = t.kind === 'sakura' ? null : sideTrees(treeLook, t.x, t.z)
     const y = heightAt(t.x, t.z) - 0.15
     const h = (t.kind === 'pine' ? 6.5 : t.kind === 'sakura' ? 4.2 : 4.6) * t.s
     q.setFromAxisAngle(up, t.rot)
@@ -867,17 +871,21 @@ export function buildNature(scene: THREE.Scene): Nature {
         const oz = (tr() - 0.5) * 2.2 * t.s
         const w = (2.4 - k * 0.42) * t.s
         const c = new THREE.Color(pineGreens[Math.floor(tr() * pineGreens.length)]).offsetHSL(0, 0, (tr() - 0.5) * 0.05)
+        if (side?.pine) c.setHex(side.pine[Math.floor(spotHash(t.x, t.z, 1 + k) * side.pine.length)]).offsetHSL(0, 0, (spotHash(t.x, t.z, 5 + k) - 0.5) * 0.05)
         canopy.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(t.x + ox, ly, t.z + oz), q, new THREE.Vector3(w, w * 0.42, w * 0.9)), c })
       }
     } else {
       // Autumn maple: a round crown of red, orange and gold. Cherry: a wide pale-pink crown.
       const cols = t.kind === 'sakura' ? sakuraColors : mapleColors
-      const base = cols[Math.floor(tr() * cols.length)]
+      let base = cols[Math.floor(tr() * cols.length)]
+      if (side?.maple) base = side.maple[Math.floor(spotHash(t.x, t.z, 1) * side.maple.length)]
       for (let k = 0; k < 5; k++) {
         const a = (k / 5) * Math.PI * 2 + tr()
         const rr = k === 0 ? 0 : 1.2 * t.s
         const w = (k === 0 ? 2.3 : 1.7) * t.s
         const c = new THREE.Color(base).offsetHSL((tr() - 0.5) * 0.03, 0, (tr() - 0.5) * 0.08)
+        // a scorched crown keeps only some of its outer pieces
+        if (k > 0 && side?.keep !== undefined && spotHash(t.x, t.z, 10 + k) > side.keep) continue
         canopy.push({
           m: new THREE.Matrix4().compose(
             new THREE.Vector3(t.x + Math.cos(a) * rr, y + h * (k === 0 ? 0.95 : 0.78), t.z + Math.sin(a) * rr),
@@ -890,6 +898,8 @@ export function buildNature(scene: THREE.Scene): Nature {
     }
     const sn = Math.sin(t.x * 12.9898 + t.z * 78.233) * 43758.5453
     if (t.kind !== 'sakura' && sn - Math.floor(sn) < snagK) canopy.length = canopyBefore
+    // some of a side's maples stand bare (Ashmark's burnt slopes)
+    if (t.kind === 'maple' && side?.bare && spotHash(t.x, t.z, 9) < side.bare) canopy.length = canopyBefore
   }
   for (const t of trees) plantTree(t, t.kind === 'sakura' ? bloomRand : rand)
 

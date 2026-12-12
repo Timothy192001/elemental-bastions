@@ -69,3 +69,23 @@ assert.equal(lookFor('ruined-plain'), LOOK_KEEP, 'other maps keep their colours 
   assert.equal(waySpots(segs, () => true).length, 0)
 }
 console.log('map-look tests passed')
+
+// Steps 90 / 94: trees per side of a map
+{
+  const { sideTrees, spotHash } = await import('./map-look.ts')
+  const cal = lookFor('kagami-caldera')
+  assert.equal(sideTrees(LOOK_BASTIONS, 120, 0), null, 'the Bastions have no tree sides')
+  assert.equal(sideTrees(cal, 20, 0), null, 'nothing near the centre')
+  const east = sideTrees(cal, -150, 10)
+  assert.ok(east && east.keep! < 1 && east.bare! > 0, 'east (-x) has scorched, thinned maples')
+  assert.ok(east!.maple!.every((c) => ((c >> 16) & 255) < 140), 'scorched crowns are dark')
+  const south = sideTrees(cal, 5, -150)
+  assert.ok(south && south.maple && !south.keep, 'south is gold and full')
+  assert.ok(sideTrees(cal, 0, 150)?.pine, 'north has its own pines')
+  assert.ok(sideTrees(cal, 150, 0)?.maple, 'west has its own maples')
+  for (const [x, z] of [[3, 4], [-120, 77], [0.5, -9]]) {
+    const h = spotHash(x, z, 2)
+    assert.ok(h >= 0 && h < 1)
+    assert.equal(h, spotHash(x, z, 2), 'steady')
+  }
+}

@@ -54,6 +54,42 @@ export interface MapLook {
   shrineTree?: { x: number; z: number; scale: number }
   /** Step 94: multiplies the time of day's distance fog (near and far) on this map (a wide crater sees further) */
   fogScale?: number
+  /** Steps 90 / 94: trees per side of the map (`sideTrees`): each side's direction from the centre and how its
+   *  trees look, for trees at least `from` m out */
+  treeSides?: { from: number; sides: { dir: [number, number]; trees: SideTrees }[] }
+}
+
+/** Steps 90 / 94: how the trees on one side look. Crown colours replace the kind's own (picked by a hash of the
+ *  tree's spot, never the plant random stream); `keep` is the share of a maple's outer crown pieces left (a
+ *  scorched, thinned crown), `bare` the share of those trees with no crown at all. */
+export interface SideTrees {
+  maple?: number[]
+  pine?: number[]
+  keep?: number
+  bare?: number
+}
+
+/** Steps 90 / 94: the side of the map a tree at (x, z) stands on (the side whose direction is nearest), or null
+ *  when the map has no tree sides or the tree is nearer the centre than `from`. */
+export function sideTrees(look: MapLook, x: number, z: number): SideTrees | null {
+  const t = look.treeSides
+  if (!t || Math.hypot(x, z) < t.from) return null
+  let best: SideTrees | null = null
+  let bestDot = -Infinity
+  for (const s of t.sides) {
+    const d = s.dir[0] * x + s.dir[1] * z
+    if (d > bestDot) {
+      bestDot = d
+      best = s.trees
+    }
+  }
+  return best
+}
+
+/** A steady 0..1 number for a spot and a salt (picks per tree without touching any random stream). */
+export function spotHash(x: number, z: number, salt = 0): number {
+  const s = Math.sin(x * 12.9898 + z * 78.233 + salt * 37.719) * 43758.5453
+  return s - Math.floor(s)
 }
 
 /** The Four Bastions' look (Step 83: the data lives on the map, `map-defs.ts` `BASTIONS.look`). */
