@@ -4,7 +4,7 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 ## Release summary (Step 40) — for Tim
 **Released (Tim typed deploy, 12 Dec) as its own mode:** the new fighting plays in the **Combat Depth** mode (Bastion Siege rules) and in **Duel**; Bastion Siege, Conquest, Last Stand and Fortress Siege keep the classic fighting, to compare. The menu now shows the six game modes first; a mode opens its options and you pick your side last.
 
-All 40 steps are done on the `combat-depth` branch. Nothing is live: main is untouched. Type **deploy** when you want it live.
+All 40 steps are done on the `combat-depth` branch and live since Tim's deploy (12 Dec). Later work (Step 42 on) is on `combat-depth` only until Tim types **deploy** again.
 
 What the whole branch adds, in plain words:
 - **Defence** (Phase B): a Balance bar for everyone; blocks, parries and Perfect parries; Perfect dodges with a counter; Shed Step to blink out of a beating.
@@ -64,6 +64,7 @@ What Tim must check on his phone: the list under "Phone tests for Tim" further d
 | 38 | Phase G check | DONE | (this commit) | Phase G check: tsc / test / build 0; Duel boots on the Ruined Plain with errors []; duel-shots.cjs (new) takes the round start, the opening standoff, a round, the Dojo read-out and the Fighting card on desktop and phone -> docs/combat/g-duel.jpg. Fixed from the pictures: in Duel the old top bar (objective, team chip showing 'NaN troops', match clock) sat under the Duel clock: now hidden; the fall line said 'The core calls you back': now 'K.O.'. The Fighting card fits a phone (scrolls inside the card). |
 | 39 | Phone and performance pass | DONE (PARTIAL) | (this commit) | stun-cap.ts (pure, tested): nobody is held stunned more than 2.8 s in a row, then 0.8 s immune (a 10-minute bot Conquest soak had found a 3.6 s chain before it). soak.cjs (new, hook soak()): bot Conquest worst hold 2.8 s, 4.4-7.1 ms a frame, errors []; Last Stand worst 2.9 s, 4.9-5.9 ms, errors []; bot v bot duels (9 rounds) worst 2.8 s. busy.cjs bastions seed 7: Low 11.2 ms, Medium 14.3 ms (Phase D 15.8), High 22.6 ms, errors [] on all. Duel desktop 5.4 / phone 5.5 ms (visuals 0.8-0.9 ms: effects under 1 ms). PARTIAL: the Conquest match was won at 6:38, not 10 min, and the Last Stand soak (the player standing idle) lost the Heartstone in wave 5, not 10; both ended the way a match should, without errors. |
 | 40 | Release candidate (READY FOR DEPLOY) | READY FOR DEPLOY | (this commit) | Rule 2: main 4ac4f4f, 0 commits ahead, nothing to merge. Offline cache VERSION bumped to bastions-2026-12-12-combat-depth. tsc, npm test and npm run build exit 0; Bastions Siege, Ruined Plain Last Stand, Hollow Citadel Fortress Siege and Ruined Plain Duel boot with errors []. Release summary at the top of this file. Not merged, not deployed: Tim types deploy. |
+| 42 | Move wheel and easier blocking (Tim, 12 Dec) | DONE | (this commit) | Not live yet (combat-depth only). `move-wheel.ts` (pure, tested) + `move-wheel-hud.ts`: hold the round Moves button (left edge; Z on a keyboard), slide to a move, let go: it goes on its button (attack moves on top, skill moves below, the Harmonist's eight); a tap leaves it open; the world runs at 0.35x while it is open. `guard-assist.ts` (pure, tested) + setting Auto block (Controls tab, on for phones): a blow from the front while you are not attacking is blocked for you (never a parry). `block-input.ts`: a round Block button left of Jump with Simple controls. Checked: phone touch hold / tap / pick, desktop Z and numbers, a dummy's hits blocked (2.7 dmg v 11), Duel phone layout; errors [] |
 
 Done: 40/40
 
@@ -135,6 +136,7 @@ guard.ts, combo.ts, bend.ts, hurt.ts, react.ts, sim.ts or signature.ts, which is
 - (Step 3, naming only) The combat runner is `this.fight` in the code because `this.combat` already meant the damage numbers. No effect on play.
 
 ## Phone tests for Tim
+- Step 42: NEEDS PHONE TEST: Hold the round Moves button on the left, slide to a move and let go: is it easy to pick the move you want? Then let an enemy swing at you while you stand still: does Auto block catch it, and is the round Block button by Jump easy to reach?
 - Step 38: NEEDS PHONE TEST: Play a Best of 3 Duel: does the top of the screen look tidy (just the two health bars, the clock and round pips), and does the K.O. read clearly?
 - Step 37: NEEDS PHONE TEST: Open How to play (the ? button) and press Fighting: are the lines short enough to read on your phone, and do they name your buttons?
 - Step 36: NEEDS PHONE TEST: In Duel, set Dojo to Attacks and practise parries: does the read-out (early / late / perfect) help you find the timing?

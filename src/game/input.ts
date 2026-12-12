@@ -12,6 +12,8 @@ export class Input {
   // combat-depth 11: the heavy attack (L / U, the controller's RT; phones through heavy-input.ts `heavyTouch`)
   heavy = false
   heavyTouch: (() => boolean) | null = null
+  // the phone's round Block button (block-input.ts, Simple controls)
+  blockTouch: (() => boolean) | null = null
   // combat-depth 23: the Surge button (V, the controller's LB+RB chord; phones through surge-input.ts `surgeTouch`)
   surge = false
   surgeTouch: (() => boolean) | null = null
@@ -300,7 +302,7 @@ export class Input {
     this.attack = this.attackHold || this.keys.has('KeyJ') || pad.attack
     this.heavy = this.keys.has('KeyL') || this.keys.has('KeyU') || this.padHeavy || !!this.heavyTouch?.() // combat-depth 11
     this.surge = this.keys.has('KeyV') || this.padSurge || !!this.surgeTouch?.() // combat-depth 23
-    this.block = this.blockHold || this.keys.has('KeyK') || pad.block
+    this.block = this.blockHold || this.keys.has('KeyK') || pad.block || !!this.blockTouch?.()
     this.ability = this.abilityHold || this.keys.has('KeyE') || pad.ability
     this.skill = this.skillHold || this.keys.has('KeyF') || this.padSkill
     this.jumpHeld = this.jumpHold || this.keys.has('Space') || pad.jump

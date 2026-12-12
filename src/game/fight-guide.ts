@@ -11,7 +11,7 @@ export type GuideLine = { label: string; text: string; tryIt: string }
 
 /** the buttons each device uses for each fighting action */
 export const GUIDE_KEYS: Record<GuideDevice, Record<'light' | 'heavy' | 'block' | 'dodge' | 'surge' | 'jump', string>> = {
-  simple: { light: 'tap Punch', heavy: 'swipe up on Punch', block: 'swipe down on Jump and hold', dodge: 'swipe Jump left or right', surge: 'the round Surge button', jump: 'Jump' },
+  simple: { light: 'tap Punch', heavy: 'swipe up on Punch', block: 'hold the round Block button (or swipe down on Jump and hold)', dodge: 'swipe Jump left or right', surge: 'the round Surge button', jump: 'Jump' },
   touch: { light: 'tap Punch', heavy: 'the Heavy button', block: 'hold Block', dodge: 'Dodge', surge: 'the round Surge button', jump: 'Jump' },
   keys: { light: 'J or click', heavy: 'L or U', block: 'hold K', dodge: 'C', surge: 'V', jump: 'Space' },
   pad: { light: 'X', heavy: 'RT', block: 'hold LT', dodge: 'B', surge: 'LB and RB together', jump: 'A' },
@@ -23,7 +23,7 @@ export function fightGuide(device: GuideDevice): GuideLine[] {
   return [
     { label: 'Light:', text: `${k.light} for quick hits; up to four chain into a combo.`, tryIt: 'Dojo: dummy on Stand, land four in a row.' },
     { label: 'Heavy:', text: `${k.heavy} for a slow, hard blow that shrugs off light hits. Hold it to charge (two stages). After 1-3 lights it becomes an ender: Rising (launches), Breaker (smashes guard) or your element's own.`, tryIt: 'Dojo: two lights, then Heavy.' },
-    { label: 'Block:', text: `${k.block} to block from the front. A block still costs Balance.`, tryIt: 'Dojo: dummy on Attacks, block every swing.' },
+    { label: 'Block:', text: `${cap(k.block)} to block from the front. A block still costs Balance. Auto block (Settings, Controls; on for phones) blocks for you while you are not attacking.`, tryIt: 'Dojo: dummy on Attacks, block every swing.' },
     { label: 'Parry:', text: `Start the block just before a hit lands to parry: no damage and the attacker loses Balance. Very late on the timing is a Perfect parry: a short slow-down and a free counter.`, tryIt: 'Dojo: dummy on Attacks; the read-out says early, late or perfect.' },
     { label: 'Dodge:', text: `${k.dodge} to sidestep; hold to roll. Dodge right as a blow arrives for a Perfect dodge: time slows and your next hit counters.`, tryIt: 'Dojo: dummy on Attacks, dodge through the swing.' },
     { label: 'Shed Step:', text: `Caught in a string of hits? ${cap(k.dodge)} while hurt spends a pip (three, they refill) to leave a husk behind and blink clear.`, tryIt: 'Dojo: dummy on Fights, Shed Step out of its combo.' },

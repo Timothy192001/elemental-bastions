@@ -101,6 +101,8 @@ Phone
   - **Skill button** (left of the attack button): tap to use it; swipe up or down to change move (Bending Wall → control → utility → Art)
   - Double jump, then tap Punch for the ground pound
   - **Jump**: tap to jump (twice to double jump, hold in the air to fly); swipe left or right to dodge that way (keep holding to roll); swipe up to dash (with the stick pulled back, dash backward); swipe down and hold to block (just before a hit to parry). Little arrows on the buttons show the swipes
+- **Block**: the round button left of Jump (hold it; press it just before a hit to parry). **Auto block** (Settings → Controls, on for phones) blocks blows from the front for you while you are not attacking
+- **Moves**: hold the round button on the left edge, slide toward any element move and let go to put it on its button (a quick tap leaves the wheel open to tap a move). On a keyboard, Z opens it
 - Turn off "Simple phone controls" in Settings → Controls to get every button back: Dodge, Jump, Block (hold), and Punch along the bottom right, with the skill button, Swap, Dash and the attack button above them (the attack button above Punch; swipe on the skill button to change its move). Pull the stick back while pressing Dash to dash backward
 
 ## What a match is

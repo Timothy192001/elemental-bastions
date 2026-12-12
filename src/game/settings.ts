@@ -1,3 +1,4 @@
+import { autoBlockDefault } from './guard-assist.ts'
 import { DEFAULT_TIME, isTimeOfDay, type TimeOfDay } from './sky.ts'
 import { normalizeTeamColors, type TeamColors } from './palette.ts'
 import { assistDefault } from './assist.ts' // combat-depth 16
@@ -11,6 +12,8 @@ export interface Settings {
   simpleControls: boolean
   // combat-depth 16: Combo assist (assist.ts): mashing light picks the ender (default on phones)
   comboAssist: boolean
+  // Auto block (guard-assist.ts): a blow from the front blocks itself while you do nothing else (default on phones)
+  autoBlock: boolean
   // combat-depth 20: Element advantage (affinity.ts): the counter triangle on / off
   elementAdvantage: boolean
   // Sound mixer groups (MASTER_PLAN 4.1). Master scales all of them; mute wins over every slider.
@@ -52,6 +55,7 @@ const DEFAULTS: Settings = {
   simpleControls: true,
   comboAssist: assistDefault(deviceIsPhone()), // combat-depth 16
   elementAdvantage: true, // combat-depth 20
+  autoBlock: autoBlockDefault(deviceIsPhone()),
   masterVolume: 1,
   musicVolume: 0.7,
   sfxVolume: 1,
@@ -128,6 +132,7 @@ function readSettings(): Settings {
       simpleControls: typeof values.simpleControls === 'boolean' ? values.simpleControls : DEFAULTS.simpleControls,
       comboAssist: typeof values.comboAssist === 'boolean' ? values.comboAssist : DEFAULTS.comboAssist, // combat-depth 16
       elementAdvantage: typeof values.elementAdvantage === 'boolean' ? values.elementAdvantage : DEFAULTS.elementAdvantage, // combat-depth 20
+      autoBlock: typeof values.autoBlock === 'boolean' ? values.autoBlock : DEFAULTS.autoBlock,
       masterVolume: boundedNumber(values.masterVolume, 0, 1, DEFAULTS.masterVolume),
       musicVolume: boundedNumber(values.musicVolume, 0, 1, DEFAULTS.musicVolume),
       sfxVolume: boundedNumber(values.sfxVolume, 0, 1, DEFAULTS.sfxVolume),
@@ -455,7 +460,7 @@ function makeSlider(
   return wrapper
 }
 
-function makeToggle(key: 'invertY' | 'simpleControls' | 'comboAssist' | 'elementAdvantage' | 'showFps' | 'screenShake' | 'vibration' | 'damageNumbers' | 'reduceMotion' | 'cinematic', labelText: string): HTMLElement {
+function makeToggle(key: 'invertY' | 'simpleControls' | 'comboAssist' | 'autoBlock' | 'elementAdvantage' | 'showFps' | 'screenShake' | 'vibration' | 'damageNumbers' | 'reduceMotion' | 'cinematic', labelText: string): HTMLElement {
   const wrapper = document.createElement('label')
   wrapper.className = 'ebs-setting ebs-toggle'
   const label = document.createElement('span')
@@ -563,6 +568,7 @@ export function openSettings(opts: { accent: string; onClose?: () => void }): vo
   const invert = makeToggle('invertY', 'Invert look')
   const simple = makeToggle('simpleControls', 'Simple phone controls (3 buttons, swipe for more)')
   const assist = makeToggle('comboAssist', 'Combo assist (picks the ender for you)') // combat-depth 16
+  const autoBlock = makeToggle('autoBlock', 'Auto block (blocks blows from the front while you are not attacking)')
   const advantage = makeToggle('elementAdvantage', 'Element advantage (Water > Fire > Air > Earth > Water)') // combat-depth 20
   const fps = makeToggle('showFps', 'Show FPS')
   const shake = makeToggle('screenShake', 'Screen shake')
@@ -668,7 +674,7 @@ export function openSettings(opts: { accent: string; onClose?: () => void }): vo
   // Four tabs so the panel fits a phone held sideways without scrolling.
   const groups: Record<SettingsTab, HTMLElement[]> = {
     sound: [master, music, sfx, ambience, voice],
-    controls: [sensitivity, invert, simple, assist, advantage, buzz], // combat-depth 16 / 20: assist, advantage
+    controls: [sensitivity, invert, simple, assist, autoBlock, advantage, buzz], // combat-depth 16 / 20: assist, advantage
     display: [camFar, fov, fps, numbers, cine, quality, tod],
     access: [hud, calm, shake, shakeAmount, colors],
   }

@@ -28,7 +28,7 @@ import { AirVisuals, airShotLook } from './air-visuals.ts'
 import { HurtOverlay } from './hurt-overlay.ts'
 import { arcAngle, hitWeight, hurtTier, staggerTime, staggers } from './hurt.ts'
 import { BOT_TECH, TECH, botTechWait, botTechnique, techFor, type TechId } from './techniques.ts'
-import { BOT_KIT, KIT, KIT_BUTTON, affordLevel, botKit, botKitWait, canPound, chargeCost, chargeLevel, kitCost, nextKit, wallLeft, type BotKitMove, type KitButton, type KitSlot } from './kit.ts'
+import { BOT_KIT, KIT, KIT_BUTTON, KIT_LISTS, KIT_NAME, affordLevel, botKit, botKitWait, canPound, chargeCost, chargeLevel, kitCost, nextKit, wallLeft, type BotKitMove, type KitButton, type KitSlot } from './kit.ts'
 import { KitRunner, type KitHost } from './kit-run.ts'
 import { CHEST, StormRunner } from './storm-run.ts'
 import {
@@ -230,6 +230,7 @@ import { ULTIMATE, flashTime, galeStep, phoenixHeight, ultCameraSpot, ultDamage,
 import { UltimateVisuals } from './ultimate-visuals.ts' // combat-depth 25
 import { TellVisuals } from './tell-visuals.ts' // combat-depth 30
 import { tellKind, tellSeen, type TellKind } from './tells.ts' // combat-depth 30
+import { autoBlocks } from './guard-assist.ts'
 import { makeStunCap, stepStunCap, type StunCap } from './stun-cap.ts' // combat-depth 39
 import { CAPTAIN_PERIL, PERIL, PERIL_NAME, headStomp, perilAnswer, perilOutcome, takeToken, type PerilKind } from './peril.ts' // combat-depth 31
 import { PerilVisuals } from './peril-visuals.ts' // combat-depth 31
@@ -243,6 +244,9 @@ import { dojoRead, type DojoRead } from './dojo.ts' // combat-depth 36
 import { DojoHud } from './dojo-hud.ts' // combat-depth 36
 import { ENDING, END_PARTICLES, canEnd, canGroundFinish, endDamage, endMove, type EndMove } from './finisher.ts' // combat-depth 28
 import { initSurgeTouch, type SurgeLook, type SurgeTouch } from './surge-input.ts' // combat-depth 23
+import { initBlockTouch } from './block-input.ts' // Tim 12 Dec: the phone Block button
+import { initMoveWheel, type MoveWheel } from './move-wheel-hud.ts' // Tim 12 Dec: the move wheel
+import { WHEEL, type WheelItem } from './move-wheel.ts'
 import { REACTION, canReact, clearAura, firestorm, makeReact, react, reacted, reactionDamage, stepReact, type Reaction, type ReactState } from './aura.ts' // combat-depth 19
 import { ReactionWords } from './reaction-words.ts' // combat-depth 19
 import { affinity, affinityBalance, affinityDamage, affinityParry } from './affinity.ts' // combat-depth 20
@@ -275,7 +279,7 @@ import { BACKDROP_FAR } from './backdrop.ts'
 import { buildWorld, createTower, createWall, type CoreNodes, type World } from './world.ts'
 import { CITY, doorBetween, doorOpen, gateSpot, routeTo, type CitySpot } from './base-plan.ts'
 import { createGate } from './cities.ts'
-import { HARMONY, damageScale, harmonyMove, inFlow, moveCost, nextHarmony, normalizeBender, pickBotStance } from './harmonist.ts'
+import { HARMONY, HARMONY_MOVES, damageScale, harmonyMove, inFlow, moveCost, nextHarmony, normalizeBender, pickBotStance } from './harmonist.ts'
 
 type Role = 'player' | 'defend' | 'march' | 'skirmish'
 type Command = { kind: 'core'; faction: ElementId } | { kind: 'unit'; id: number }
@@ -918,6 +922,9 @@ export class Game {
   private surgeV = new Map<number, number>()
   private surgeBtn = makeSurgeButton()
   private surgeTouch: SurgeTouch | null = null
+  // Tim 12 Dec: the move wheel (move-wheel-hud.ts); `wheelKeyed` = opened by Z, so the mouse is taken back on close
+  private wheel: MoveWheel | null = null
+  private wheelKeyed = false
   // combat-depth 24: Empowered moves: armed while the Surge button is down as a move starts; then x1.4 for a while
   private empowerArm = false
   private empowerUntil = new Map<number, number>()
@@ -935,6 +942,9 @@ export class Game {
   private breath = new Map<number, LastBreathState>()
   private ultLog: { by: number; kind: UltKind; el: ElementId; caught: number; t: number }[] = []
   private advantageOn = true // combat-depth 20: the Element advantage setting
+  /** Auto block setting (guard-assist.ts) and how many blows it has blocked (hook `combatInfo().autoBlocked`) */
+  private autoBlockOn = false
+  private autoBlocked = 0
   /** The new fighting is on (Combat Depth and Duel modes, or a lab hook); every other mode plays the classic fighting. */
   private get depth(): boolean {
     return usesDepth(this.mode.id) || this.labOn
@@ -1362,6 +1372,23 @@ export class Game {
     this.hurtFx = new HurtOverlay(this.hurtEl, (share) => this.post.setDrain(share))
     { const ht = initHeavyTouch(); this.input.heavyTouch = ht.held } // combat-depth 11
     { this.surgeTouch = initSurgeTouch(); this.input.surgeTouch = this.surgeTouch.held } // combat-depth 23
+    { const bt = initBlockTouch(); this.input.blockTouch = bt.held } // Tim 12 Dec: the phone Block button
+    this.wheel = initMoveWheel({
+      items: () => this.wheelItems(),
+      pick: (it) => this.wheelPick(it),
+      freeMouse: () => {
+        this.wheelKeyed = true
+        if (document.pointerLockElement) document.exitPointerLock()
+      },
+      closed: () => {
+        if (!this.wheelKeyed) return
+        this.wheelKeyed = false
+        if (this.phase === 'play' && !this.paused) {
+          try { void (this.renderer.domElement.requestPointerLock() as unknown as Promise<void> | undefined)?.catch?.(() => {}) } catch { /* the next click locks it */ }
+        }
+      },
+      canOpen: () => this.phase === 'play' && !this.paused && !this.overlayOpen() && !this.storm.active && !!this.player(),
+    })
     this.fightHud = new CombatHud(document.getElementById('hud') as HTMLElement, document.getElementById('hpfill')?.parentElement ?? null) // combat-depth 5
     this.endMarks = new EndingMarks(this.scene) // combat-depth 5
     this.tellVis = new TellVisuals(this.scene) // combat-depth 30
@@ -1480,7 +1507,7 @@ export class Game {
     })
     // leaving pointer lock (the browser takes Esc for that) or the app going to the background pauses
     document.addEventListener('pointerlockchange', () => {
-      if (!document.pointerLockElement && this.phase === 'play' && !this.overlayOpen()) {
+      if (!document.pointerLockElement && this.phase === 'play' && !this.overlayOpen() && !this.wheel?.isOpen()) {
         this.togglePause(true)
       }
     })
@@ -1517,6 +1544,7 @@ export class Game {
     this.takeEdges()
 
     const time = now / 1000
+    this.wheel?.show(this.phase === 'play' && !this.paused && !this.storm.active) // Tim 12 Dec
     if (this.phase === 'menu') this.updateMenuCamera(time)
     else if (this.phase === 'intro') {
       this.updateIntro(raw)
@@ -1555,6 +1583,8 @@ export class Game {
         dt *= this.fightSlowK
         this.fightSlowT -= raw
       }
+      // Tim 12 Dec: the world slows (never stops) while the move wheel is open
+      if (this.wheel?.isOpen()) dt *= WHEEL.slow
       if (this.stormSlowT > 0) {
         // Harmony Storm going in (9.6): a moment of slow motion
         dt *= STORM.slowMo.scale
@@ -2018,7 +2048,7 @@ export class Game {
         ? 'Left stick runs, right stick looks. X punches, A jumps, B dodges, RB dashes, LT blocks, Y attacks (LB swaps), D-pad up is your skill (down swaps).'
         : touch
         ? 'Stick to run. Drag the right side to look. Punch, Jump, an attack button and a skill button (swipe them to change move).'
-        : 'WASD runs. Mouse looks. Click punches. Q dashes (hold S to dash backward). E attacks (R swaps), F is your skill (T swaps). Double jump then punch to ground pound.',
+        : 'WASD runs. Mouse looks. Click punches. Q dashes (hold S to dash backward). E attacks (R swaps), F is your skill (T swaps), Z opens the move wheel. Double jump then punch to ground pound.',
     )
     this.hintT = 10
     this.audio.unlock()
@@ -6805,6 +6835,17 @@ export class Game {
     let guard = src && !unblockable
       ? resolveGuard(victim.grd, Math.sin(victim.yaw), Math.cos(victim.yaw), src.x - victim.x, src.z - victim.z)
       : 'hit'
+    // Auto block (guard-assist.ts): the player doing nothing else blocks a blow from the front by themselves
+    if (guard === 'hit' && src && !unblockable && victim.role === 'player' && this.autoBlockOn) {
+      const dx = src.x - victim.x
+      const dz = src.z - victim.z
+      const cosFront = (Math.sin(victim.yaw) * dx + Math.cos(victim.yaw) * dz) / (Math.hypot(dx, dz) || 1)
+      if (autoBlocks({ on: true, idle: this.playerIdle(victim), unblockable: false, cosFront })) {
+        guard = 'blocked'
+        victim.grd.blocked = true
+        this.autoBlocked++
+      }
+    }
     if (guard === 'hit' && light && src && victim.cls === 'vanguard' && victim.role !== 'player' && !this.fight.isBroken(victim.id) && (this.shieldOpen.get(victim.id) ?? -1) < this.matchTime) {
       const dx = src.x - victim.x
       const dz = src.z - victim.z
@@ -9081,6 +9122,46 @@ export class Game {
     el('btn-art2').textContent = this.slotButton(this.slotB)
   }
 
+  /** The move wheel's items (Tim 12 Dec): the attack button's moves (the Harmonist's eight), then the skill button's. */
+  private wheelItems(): WheelItem[] {
+    const p = this.player()
+    const e = p?.bendEl ?? this.element
+    const out: WheelItem[] = []
+    if (this.harmonist) {
+      HARMONY_MOVES.forEach((m, i) => out.push({ key: `h${i}`, button: 'attack', name: this.moveName(m.slot, m.el), on: i === this.harmonyI }))
+    } else {
+      for (const k of KIT_LISTS.attack) out.push({ key: k, button: 'attack', name: this.moveName(k, e), on: k === this.slot })
+    }
+    for (const k of KIT_LISTS.skill) out.push({ key: k, button: 'skill', name: this.moveName(k, e), on: k === this.slotB })
+    return out
+  }
+
+  private moveName(slot: KitSlot, e: ElementId): string {
+    const t = techFor(e, slot)
+    if (t) return TECH.name[t]
+    if (slot === 'sig') return SIGNATURE.name[e]
+    if (slot === 'art') return ART[this.element].name
+    if (slot === 'tech1' || slot === 'tech2') return slot
+    return KIT_NAME[slot][e]
+  }
+
+  /** A move picked on the wheel goes on its button, as if Swap had stepped to it. */
+  private wheelPick(it: WheelItem): void {
+    if (this.phase !== 'play' || this.storm.active) return
+    if (it.button === 'skill') {
+      this.slotB = it.key as KitSlot
+      if (this.shotHold?.button === 'skill') this.shotHold = null
+      el('btn-art2').textContent = this.slotButton(this.slotB)
+      return
+    }
+    const p = this.player()
+    if (this.harmonist && p && it.key.startsWith('h')) this.useHarmony(p, Number(it.key.slice(1)))
+    else this.slot = it.key as KitSlot
+    this.flameOn = false
+    this.shotHold = null
+    el('btn-art').textContent = this.slotButton(this.slot)
+  }
+
   private slotButton(slot: KitSlot): string {
     const e = this.player()?.bendEl ?? this.element
     const t = techFor(e, slot)
@@ -9098,6 +9179,14 @@ export class Game {
     else if (slot === 'tech1' || slot === 'tech2') this.startTechnique(slot)
     else if (slot === 'shot') this.startShot(button)
     else this.startKit(slot)
+  }
+
+  /** Is the player's body free (Auto block)? Not attacking, charging, casting, dodging, stunned or in the air. */
+  private playerIdle(p: Fighter): boolean {
+    return (
+      !this.input.attack && !this.input.heavy && p.swing <= 0 && p.stunT <= 0 && p.downT < 0 && !p.cast && !isDodging(p.mv) &&
+      p.mv.grounded && !this.shotHold && !this.pounding && !heavyBusy(this.heavyOf(p)) && this.kitBusy <= 0
+    )
   }
 
   private kitReady(p: Fighter | undefined): p is Fighter {
@@ -11989,6 +12078,7 @@ export class Game {
     this.combat.setEnabled(s.damageNumbers)
     this.words?.setEnabled(s.damageNumbers) // combat-depth 19
     this.advantageOn = s.elementAdvantage // combat-depth 20
+    this.autoBlockOn = s.autoBlock
     this.syncFpsHud(s.showFps)
     this.camScale = s.cameraDistance
     this.fovAdd = s.fieldOfView
@@ -12409,6 +12499,11 @@ export class Game {
           return self.fight.info()
         },
         /** combat-depth 2: the whole combat event log since the lab was turned on (and clear it with `clear`). */
+        /** Tim 12 Dec: Auto block on / off for this match (not saved) and how many blows it blocked; wheel open */
+        autoBlock(on?: boolean) {
+          if (on !== undefined) self.autoBlockOn = on
+          return { on: self.autoBlockOn, blocked: self.autoBlocked, wheel: !!self.wheel?.isOpen() }
+        },
         combatLog(clear = false) {
           self.labOn = true
           const out = self.combatLog.slice()
