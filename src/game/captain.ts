@@ -46,12 +46,12 @@ export const CUTS: Record<ElementId, Cut[]> = {
     { clip: 'Melee_Hook', from: 0, to: 0.47 },
     { clip: 'Kata_StompPunch', from: 0, to: 0.85 },
   ],
-  // quick and aggressive: jab, cross, front kick (the long thrust), the spinning kick
+  // quick and aggressive: jab, cross, front kick (the long thrust), the roundhouse kick (both kicks motion captured)
   fire: [
     { clip: 'Kata_Punch', from: 0, to: 0.57 },
     { clip: 'Punch_Cross', from: 0, to: 0.67 },
-    { clip: 'Kata_FrontKick', from: 0, to: 0.51 },
-    { clip: 'Kata_SpinKick', from: 0, to: 0.62 },
+    { clip: 'Kata_FrontKick', from: 0, to: 0.65 },
+    { clip: 'Kata_SpinKick', from: 0, to: 0.81 },
   ],
   // light and fast: jab, cross, open-palm gust, the flying kick that rises
   air: [
@@ -60,12 +60,12 @@ export const CUTS: Record<ElementId, Cut[]> = {
     { clip: 'Kata_Palm', from: 0, to: 0.62 },
     { clip: 'Kata_FlyKick', from: 0, to: 0.4 },
   ],
-  // flowing: open palm, hook, cross, then the low spinning sweep that sends the wave
+  // flowing: open palm, hook, cross, then the roundhouse kick that sends the wave
   water: [
     { clip: 'Kata_Palm', from: 0, to: 0.62 },
     { clip: 'Melee_Hook', from: 0, to: 0.47 },
     { clip: 'Punch_Cross', from: 0, to: 0.67 },
-    { clip: 'Kata_SpinKick', from: 0, to: 0.62 },
+    { clip: 'Kata_SpinKick', from: 0, to: 0.81 },
   ],
 }
 // The katana is no longer drawn (8.1): kept behind this switch in case a weapon class comes back.
