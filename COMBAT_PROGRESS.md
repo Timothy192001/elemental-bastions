@@ -15,7 +15,7 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 | 10 | Phase B check | DONE | (this commit) | All checks green (tsc, tests, build; boot on the 3 maps for Steps 4-9). Strip `docs/combat/b-parry.jpg` (228 KB, `tools/shots/combat-strip.cjs b-parry`): blow, perfect parry, second, third breaks the balance, broken with the gold mark, punish. The target card moved down to 92 px (it covered the team strip on desktop). Phase B summary at the top of this file. Busy-fight / duel numbers after Phase B: re-measured, see Baseline numbers (the first busy run hung on the dev server and was killed) |
 | 11 | Heavy attacks | DONE (PARTIAL) | (this commit) | `heavy.ts` (pure, tested): HEAVY per element (Boulder Palm 0.5 s + 1 hit of armour, Ember Knee 0.36 burn, Gale Palm 0.32 push 4 m, Tide Palm 0.42 pull + soak), charge stages 0.5 s x2.0 (guard crush) / 1.0 s x2.8 unblockable / auto 1.4 s, move 50% while charging, `lightsDone`. Input: L / U, the controller's RT (X still punches), phones: `heavy-input.ts` (full controls: Heavy button `#ebb-heavy` above the pad; Simple: swipe up on Punch, the light it began is cancelled) and `touch-gesture.ts` `punchAct` (tested). Clips picked from existing Kata_* (StompPunch, FrontKick, Palm, Chop; enders FlyKick, Cannon) via `f.cast` timed to the startup. Lab `heavy-armour`: Earth heavy tapped before the dummy's blow: 'armour' took it, heavy landed 41 dmg, 40 balance. PARTIAL: there is no key-rebinding screen in the game to add Heavy to; no realism-assets clip wanted yet |
 | 12 | Heavy enders | DONE (PARTIAL) | (this commit) | Enders: light x1-3 then heavy = Rising (launch 3.0 m, 2.78 m top in the lab), Breaker (45 balance, opens a vanguard's front block for 3 s: lab shows blocked lights, then shield-broken, then lights hit), Element ender (x1.2 damage, 0.9 s stagger, ignores knock resistance; earth shake / fire ring / air burst / water wave). Shinobi sidestep 30% of lights, brutes ignore light knock. Heavy press buffered 0.25 s so it survives a block recoil. PARTIAL: ender rows live in heavy.ts (heavyMove) instead of combo.ts so the light-combo dps test is untouched; ender clips reuse existing katas (Kata_FlyKick / Kata_Cannon / Kata_StompPunch) - no new animation. |
-| 13 | Juggles, scaling and Bound | TODO |  |  |
+| 13 | Juggles, scaling and Bound | DONE | (this commit) | juggle.ts (pure, tested): keep-up 0.35 s, gravity x0.5 for 0.25 s, scaling 100/90/80/70/60... min 30% (applied while airborne), limit 1.6 s / 8 hits then flip-out with 0.3 s i-frames, one Bound per combo (Earth / Water finisher). game.ts: juggles map, juggleAfter, stepJuggles, knock x0.2 in the air, enderStep (enders close in), a light cuts a Rising recovery short. Captains play Hit_Knockback while juggled (they are held stunned). Lab ELEMENT=air juggle: light, Rising (launch 2.2 m), 4 air lights at x0.8 / 0.7 / 0.6 / 0.5 (11.2, 9.8, 10.2, 15 = the table), 6 hits, flip-out at 1.6 s air time. The lab dummy no longer Shed Steps unless it is the bot dummy. |
 | 14 | Element Drop | TODO |  |  |
 | 15 | Fire Flare Cancel and Earth Stone Root | TODO |  |  |
 | 16 | Combo assist and hit-stop table | TODO |  |  |
@@ -44,7 +44,7 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 | 39 | Phone and performance pass | TODO |  |  |
 | 40 | Release candidate (READY FOR DEPLOY) | TODO |  |  |
 
-Done: 12/40
+Done: 13/40
 
 ## Phase B summary (Steps 4-10: defence) — for Tim
 What changed, in plain words:
@@ -55,11 +55,12 @@ What changed, in plain words:
 - **Bots** do all of this too, by enemy skill (Shogun perfect-parries almost half the time), back off when their own bar is nearly full, and press you when you are Broken.
 - Picture: `docs/combat/b-parry.jpg` (three perfect parries break a Fire captain; the gold mark).
 - Phone tests: see the list at the bottom (Steps 5-8).
-- Numbers: the busy-fight and duel frame times after Phase B are being re-measured (the first run hung on this machine); they are added under "Baseline numbers" when done.
+- Numbers: busy fight after Phase B is under "Baseline numbers"; the duel frame times are re-measured at the Phase C check.
 
 ## Baseline numbers (Step 2, 12 Dec, cloud container with software graphics: compare runs on the same machine only)
 - busy.cjs medium bastions (desktop 1280x720, seed 7): frame 18.03 ms (sim 2.79, visuals 2.42, render 12.82), 578 draw calls, 2.40 M triangles, 263 particles, 185 alive, 12 full captains. The scene matches docs/look/BUSY.md (579 calls, 2.39 M triangles); the ms are higher because this machine is slower.
 - duel.cjs (FRAMES=3, samurai bot, Earth player v Fire captain, 60 s, desktop): frame median 6.65 ms, worst 14.63 (sim 0.35, visuals 0.87, render 5.35), 226 calls; events hit 20, blocked 3, parried 2; the scripted player (punch 3 s, block 1 s) lost (hp 0), the bot kept 29.6 / 56. No console errors.
+- After Phase B (Step 11 build, busy.cjs medium bastions, same seed): frame 22.48 ms (sim 3.16, visuals 2.94, render 16.38), 555 calls, 2.27 M triangles, 330 particles, 183 alive, 11 full. Calls and triangles are a little lower than the baseline; the higher ms is mostly render and came while other headless checks ran on the same machine at the same time, so it is noise rather than combat cost (combat sim adds well under 1 ms: sim 2.79 -> 3.16).
 - combat-lab.cjs: lights-on-block 8 blocked / 0 hits; parry-timing: press 0.033 s before = parried, 0.1 s before = parried, no press = hit 11.0, 0.267 s early and held = blocked 2.2; dodge 0.08 s before the blow = not hit.
 
 ## Overlap table

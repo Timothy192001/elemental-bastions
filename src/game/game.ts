@@ -216,6 +216,7 @@ import { EVADE, SHED, botSheds, perfectDodge, shedSpot } from './evade.ts' // co
 import { EvadeVisuals } from './evade-visuals.ts' // combat-depth 7
 import { BOT_COMBAT, backsOff, guardKind, guardPress } from './bot-combat.ts' // combat-depth 9
 import { HEAVY, SOLDIER_TYPES, armourTakes, cancelHeavy, enderFor, heavyBusy, heavyHit, heavyMove, lightsDone, makeHeavy, startHeavy, stepHeavy, type HeavyKind, type HeavyState } from './heavy.ts' // combat-depth 11
+import { JUGGLE, juggleGravity, juggleHit, juggleHittable, juggleLaunch, makeJuggle, stepJuggle, useBound, type JuggleState } from './juggle.ts' // combat-depth 13
 import { initHeavyTouch } from './heavy-input.ts' // combat-depth 11
 import { LAB, PRESS_ACTIONS, dummyPlan, makePress, normalizeBehaviour, pressesAt, prunePresses, type DummyBehaviour, type Press, type PressAction } from './combat-lab.ts'
 import {
@@ -836,6 +837,7 @@ export class Game {
   // combat-depth 11: heavy attacks by fighter id, the heavy button last tick, the heavy whose blow is landing now,
   // and when the player's last light started (a swipe-up on Punch cancels the light it began)
   private heavies = new Map<number, HeavyState>()
+  private juggles = new Map<number, { f: Fighter; s: JuggleState }>() // combat-depth 13
   private heavyWas = false
   private heavyBuf = 0 // combat-depth 12
   private heavyCtx: { by: Fighter; hit: ReturnType<typeof heavyHit>; kind: HeavyKind } | null = null
@@ -1690,6 +1692,7 @@ export class Game {
     this.lastHit.clear()
     this.labDuel.clear()
     this.heavies.clear()
+    this.juggles.clear() // combat-depth 13
     this.shieldOpen.clear()
     this.heavyCtx = null
     this.shedQueue.length = 0
@@ -3316,7 +3319,10 @@ export class Game {
         const heavyGo = this.heavyBuf > 0 && canAttack && !this.pounding
         if (heavyGo) this.heavyBuf = 0
         this.stepPlayerHeavy(f, heavyGo, dt)
-        const hvBusy = heavyBusy(this.heavyOf(f))
+        // combat-depth 13: a Rising ender's recovery can be cut short by a light, to chase the launched foe
+        const hvNow = this.heavyOf(f)
+        if (this.tapBuf > 0 && hvNow.kind === 'rising' && hvNow.phase === 'recover') cancelHeavy(hvNow)
+        const hvBusy = heavyBusy(hvNow)
         if (hvBusy) this.tapBuf = 0
         this.stepPlayerCombo(f, this.tapBuf > 0 && !f.strike.charging && !hvBusy, dt)
         if (f.combo.started === 0) this.lightStartT = this.matchTime
@@ -6463,6 +6469,9 @@ export class Game {
     if (attacker) this.tallyHit(attacker.faction, victim.faction)
     if (!victim.alive || victim.guard > 0 || isInvulnerable(victim.mv)) return
     if (this.standSub && victim.role === 'player') return
+    // combat-depth 13: a foe flipping out of a juggle cannot be hit for a moment
+    const jgE = this.juggles.get(victim.id)
+    if (jgE && !juggleHittable(jgE.s)) return
     // Harmony Storm (9.6): half damage, and he is never pushed, floored or staggered
     const stormArmour = victim === this.stormOwner && this.storm.active
     if (stormArmour) strike = { ...strike, damage: stormDamage(strike.damage), knock: 0 }
@@ -6546,8 +6555,12 @@ export class Game {
     const classKnock = light && victim.legion === 'brute' ? 0 : (own ? CLASSES[attacker.cls].knockDealt : 1) * (hc?.kind === 'ender' ? 1 : CLASSES[victim.cls].knockTaken * (victim.legion ? legionStats(victim.legion).knockTaken : 1))
     // combat-depth 5: a broken soldier takes more (a broken captain gets the Ending Strike, Step 28)
     const brokenK = !blocked && this.fight.isBroken(victim.id) && this.balanceKind(victim) !== 'captain' && this.balanceKind(victim) !== 'hero' ? BALANCE.brokenSoldierK : 1
-    const damage = (blocked ? strike.damage * GUARD.blockDamage : strike.damage) * classDmg * this.kit.takenK(victim.id) * brokenK
-    const knock = (blocked ? strike.knock * GUARD.blockKnock : strike.knock) * classKnock
+    // combat-depth 13: hits in one combo are counted; on a juggled (airborne) foe they scale down (100, 90, ... 30%)
+    const jg = own && !blocked ? this.juggleOf(victim) : null
+    const jShare = jg ? juggleHit(jg) : 1
+    const jugK = jg && jg.airborne ? jShare : 1
+    const damage = (blocked ? strike.damage * GUARD.blockDamage : strike.damage) * classDmg * this.kit.takenK(victim.id) * brokenK * jugK
+    const knock = (blocked ? strike.knock * GUARD.blockKnock : strike.knock) * classKnock * (jg?.airborne ? JUGGLE.airKnock : 1) // combat-depth 13
     victim.hp -= damage
     // combat-depth 5: Balance (D1): a clean hit fills the victim's bar, a blocked one 60% of that
     if (attacker && attacker !== victim && victim.hp > 0 && strike.damage > 0) {
@@ -6556,6 +6569,7 @@ export class Game {
       else this.fight.balanceHit(this.balUnit(victim), attacker.id, attacker.bendEl, strike.damage, attacker.damage, blocked, bonusBal)
     }
     if (hc && !blocked && victim.hp > 0) this.heavyAfter(attacker as Fighter, victim, hc.hit.move, hc.kind)
+    if (jg && victim.hp > 0) this.juggleAfter(attacker as Fighter, victim, jg, jugK)
     // combat-depth 11: a clean hit stops a heavy being wound up (unless its armour took it)
     if (vh && heavyBusy(vh) && !blocked && !armoured && (vh.phase === 'charge' || vh.phase === 'startup')) cancelHeavy(vh)
     if (this.labOn) this.labLog(blocked ? 'blocked' : 'hit', attacker, victim, { dmg: damage, pressAgo: blocked ? victim.grd.sincePress : undefined }) // combat-depth 2
@@ -6599,7 +6613,7 @@ export class Game {
         const lh = this.lastHit.get(victim.id)
         const n = lh && lh.by === attacker.id && this.matchTime - lh.t < 1.0 ? lh.n + 1 : 1
         this.lastHit.set(victim.id, { by: attacker.id, n, t: this.matchTime })
-        if (victim.role !== 'player' && victim.hp > 0 && botSheds(this.skillName(victim), n, Math.random())) this.shedQueue.push(victim)
+        if (victim.role !== 'player' && victim.hp > 0 && !(this.labDummy?.id === victim.id && this.labDummy.behaviour !== 'bot') && botSheds(this.skillName(victim), n, Math.random())) this.shedQueue.push(victim)
       }
       victim.hitsN++
       victim.hitT = 0
@@ -7794,7 +7808,10 @@ export class Game {
       startHeavy(hv, f.bendEl, kind)
       this.fight.event('heavy', f.id, -1, kind)
       if (this.labOn) this.labLog('heavy-start', f, null, { note: `${kind} ${heavyMove(f.bendEl, kind).name}` })
-      if (kind !== 'neutral') this.heavyClip(f, hv)
+      if (kind !== 'neutral') {
+        this.heavyClip(f, hv)
+        this.enderStep(f)
+      }
     }
     if (!heavyBusy(hv)) return
     if (f.stunT > 0) {
@@ -7804,7 +7821,24 @@ export class Game {
     stepHeavy(hv, this.input.heavy, dt)
     if (hv.released) this.heavyClip(f, hv)
     if (hv.phase === 'charge' || hv.phase === 'startup') f.yaw = turnToward(f.yaw, this.camYaw, dt, 16, 14)
+    if (hv.phase === 'startup' && hv.kind !== 'neutral') this.enderStep(f) // combat-depth 13: keep closing in
     if (hv.connected) this.landHeavy(f, hv)
+  }
+
+  /** combat-depth 13: an ender steps in to the target (lights push it away; Air's most of all), up to 3 m */
+  private enderStep(f: Fighter): void {
+    const id = f.role === 'player' ? this.fight.target : -1
+    const t = id >= 0 ? this.fighters.find((o) => o.id === id && o.alive) : null
+    if (!t) return
+    const dx = t.x - f.x
+    const dz = t.z - f.z
+    const d = Math.hypot(dx, dz)
+    const go = Math.max(0, Math.min(3, d - 1.1))
+    if (d > 6) return
+    // the knock channel decays at 3.2 a second, so a push of 3.2 x m carries m metres; the foe's own knock is
+    // matched so a foe still sliding away is caught
+    f.kx = t.kx + (dx / d) * go * 3.2
+    f.kz = t.kz + (dz / d) * go * 3.2
   }
 
   private heavyClip(f: Fighter, hv: HeavyState): void {
@@ -7846,6 +7880,61 @@ export class Game {
   }
 
   /** A clean heavy hit's extras: launch (Rising), burn, soak, push / pull. */
+  /** combat-depth 13: a fighter's juggle state (made on its first combo hit). */
+  private juggleOf(f: Fighter): JuggleState {
+    let e = this.juggles.get(f.id)
+    if (!e || e.f !== f) {
+      e = { f, s: makeJuggle() }
+      this.juggles.set(f.id, e)
+    }
+    return e.s
+  }
+
+  /** combat-depth 13: after a clean hit: an airborne foe is kept up (and pushed less, so the lights still reach);
+   * an Earth or Water finisher on a juggled foe is the Bound (once a combo): it bounces off the ground, up again. */
+  private juggleAfter(by: Fighter, v: Fighter, jg: JuggleState, share: number): void {
+    if (!v.mv.grounded && v.mv.y > 0.3) juggleLaunch(jg)
+    if (!jg.airborne) return
+    if (this.labOn) this.labLog('juggle', by, v, { note: `hit ${jg.hits} x${share.toFixed(1)}` })
+    v.mv.vy = Math.max(v.mv.vy, 26 * JUGGLE.lowGravity * JUGGLE.keepUp)
+    v.stunT = Math.max(v.stunT, 0.3)
+    if (this.blowFinisher && (by.bendEl === 'earth' || by.bendEl === 'water') && useBound(jg)) {
+      v.mv.vy = Math.sqrt(2 * 26 * JUGGLE.boundUp)
+      v.mv.grounded = false
+      this.fight.event('bound', by.id, v.id)
+      if (this.labOn) this.labLog('bound', by, v)
+    }
+  }
+
+  /** combat-depth 13: juggles tick: low gravity just after a hit, and the flip-out after 1.6 s or 8 hits. */
+  private stepJuggles(dt: number): void {
+    for (const [id, e] of this.juggles) {
+      const { f, s: jg } = e
+      if (!f.alive) {
+        this.juggles.delete(id)
+        continue
+      }
+      stepJuggle(jg, dt, f.mv.grounded)
+      if (jg.airborne) {
+        // can't act while juggled; gravity is eased (move.ts pulls at 26 m/s2; this gives some back)
+        f.stunT = Math.max(f.stunT, 0.1)
+        const k = juggleGravity(jg)
+        if (k < 1 && !f.mv.grounded) f.mv.vy += 26 * (1 - k) * dt
+      }
+      if (jg.flipped) {
+        // a back flip out of the juggle, with a moment of i-frames
+        f.mv.vy = Math.max(f.mv.vy, 5)
+        f.mv.grounded = false
+        f.stunT = Math.min(f.stunT, 0.3)
+        f.kx -= Math.sin(f.yaw) * 3
+        f.kz -= Math.cos(f.yaw) * 3
+        this.fight.event('flip-out', f.id, -1)
+        if (this.labOn) this.labLog('flip-out', null, f)
+      }
+      if (!jg.airborne && jg.flipT <= 0 && jg.since > JUGGLE.comboGap) this.juggles.delete(id)
+    }
+  }
+
   private heavyAfter(by: Fighter, v: Fighter, m: ReturnType<typeof heavyMove>, kind: HeavyKind): void {
     // combat-depth 12: the Element ender staggers anything but a rival
     if (kind === 'ender' && this.balanceKind(v) !== 'rival') {
@@ -7855,6 +7944,7 @@ export class Game {
     if (m.launch > 0) {
       const up = this.balanceKind(v) === 'soldier' || v.cls === 'shinobi' ? HEAVY.risingLaunchSoldier : m.launch
       launchUp(v.mv, Math.sqrt(2 * 26 * up))
+      juggleLaunch(this.juggleOf(v)) // combat-depth 13
       this.fight.event('launch', by.id, v.id, up.toFixed(1))
       if (this.labOn) this.labLog('launch', by, v, { note: up.toFixed(1) + ' m' })
     }
@@ -8122,6 +8212,7 @@ export class Game {
     this.stepShot(p, dt)
     this.kit.update(dt)
     this.checkDodges() // combat-depth 7
+    this.stepJuggles(dt) // combat-depth 13
     this.fight.update(dt) // combat-depth 3
     // Harmony Storm (9.6): the orbit fires at the foe nearest the camera's line
     const was = this.storm.active

@@ -136,6 +136,25 @@ const SEQUENCES = {
       return { info, events: log.map((e) => `${e.t}s ${e.kind}${e.note ? ' ' + e.note : ''}${e.dmg !== undefined ? ' dmg ' + e.dmg : ''}`) }
     })
   },
+  // Step 13: (run with ELEMENT=air) light, heavy = Rising launches the dummy; 4 more lights juggle it (6 hits in all),
+  // each scaled by the table while it is in the air; then it flips out
+  'juggle': async (B) => {
+    const d = await B((foe) => { window.__bastions.combatLog(true); return window.__bastions.spawnDummy(foe, 'stand', 1.5, 3000, 'samurai') }, FOE)
+    return B((id) => {
+      const h = window.__bastions
+      h.press('light', 0.05)
+      h.press('heavy', 0.3, 0.05)
+      for (let i = 0; i < 6; i++) h.press('light', 0.72 + i * 0.28, 0.1)
+      let top = 0
+      for (let i = 0; i < 60; i++) {
+        h.advanceSim(1 / 20)
+        const u = h.unit(id)
+        if (u && u.y > top) top = u.y
+      }
+      const log = h.combatLog(true).filter((e) => e.kind !== 'swing').map((e) => `${e.t}s ${e.kind}${e.dmg !== undefined ? ' ' + e.dmg : ''}${e.note ? ' ' + e.note : ''}`)
+      return { top: +top.toFixed(2), log, info: h.combatInfo() }
+    }, d.id)
+  },
   // Step 12: lights on a vanguard are blocked by its front block; light, light, heavy = Breaker opens it, then lights
   // land. Light then heavy on a shinobi = Rising, which pops it 3.0 m (the dummy's highest point is measured)
   'enders': async (B) => {
