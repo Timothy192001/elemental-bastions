@@ -2,7 +2,7 @@
 // scene comes back to the same object count each time (World.dispose frees everything a map added), the heap does
 // not keep growing, and a match on the map already standing does not rebuild it.
 // Each round: end the match (forceEnd), Change setup, pick the next map on the Map row, Start, skip the intro, note
-// `mapInfo()`, the load time (start to play, s; software WebGL, so compare maps, not phones) and the JS heap. env PORT (a built game), ROUNDS (default 3), MAPS (comma list; default the Map row's).
+// `mapInfo()`, the load time (start to play, s; software WebGL, so compare maps, not phones) and the JS heap. env PORT (a built game), ROUNDS (default 3), MAPS (comma list; default the Map row's), LEAK=1 (after each match print `leakInfo()`: GPU resources that left the scene undisposed).
 const { chromium } = require('playwright')
 ;(async () => {
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--js-flags=--expose-gc'] })
@@ -51,6 +51,7 @@ const { chromium } = require('playwright')
       })
       rows.push({ round: r, slot: i + ':' + id, ...info, loadS, heapMB: await heapMB() })
       console.log(JSON.stringify(rows[rows.length - 1]))
+      if (process.env.LEAK) console.log('leak', JSON.stringify(await p.evaluate(() => window.__bastions.leakInfo && window.__bastions.leakInfo())))
     }
   }
   // the same object count in each slot of the round every round after the first (the first match sets up a few

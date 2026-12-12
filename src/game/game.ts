@@ -626,6 +626,9 @@ function el<T extends HTMLElement>(id: string): T {
   return node as T
 }
 
+/** Step 97 hook `leakInfo`: tagged GPU resources and their labels, dropped on dispose. */
+const leakTags = new Map<object, string>()
+
 export class Game {
   private renderer: THREE.WebGLRenderer
   private lodBuf = new THREE.Vector2()
@@ -10363,6 +10366,39 @@ export class Game {
         /** MASTER_PLAN 8.7: the map being played, every map's id, and how many worlds were rebuilt. */
         mapInfo() {
           return { map: currentMap().id, maps: mapList().map((m) => m.id), built: self.mapsBuilt, scene: self.scene.children.length, colliders: self.world.colliders.length, geometries: self.renderer.info.memory.geometries, textures: self.renderer.info.memory.textures }
+        },
+        /** Look plan Step 97: GPU resources that left the scene but were never disposed. Each call tags every geometry and
+         *  texture in the scene (with the names of the objects above it) and drops it on its dispose event; the
+         *  answer groups the tagged ones no longer in the scene by that label. Call it once per match. */
+        leakInfo() {
+          const seen = new Set<object>()
+          const label = (o: THREE.Object3D) => {
+            const names: string[] = []
+            for (let q: THREE.Object3D | null = o; q && q !== self.scene; q = q.parent) if (q.name) names.push(q.name)
+            return names.slice(0, 3).join('<') || o.type
+          }
+          const track = (r: { addEventListener: (t: 'dispose', f: () => void) => void }, kind: string, l: string) => {
+            seen.add(r)
+            if (leakTags.has(r)) return
+            leakTags.set(r, kind + ' ' + l)
+            r.addEventListener('dispose', () => leakTags.delete(r))
+          }
+          self.scene.traverse((o) => {
+            const m = o as THREE.Mesh
+            if (!m.geometry && !m.material) return
+            const l = label(o)
+            if (m.geometry) track(m.geometry, 'geo', l)
+            const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : []
+            for (const mat of mats) {
+              for (const v of Object.values(mat)) if (v && (v as THREE.Texture).isTexture) track(v as THREE.Texture, 'tex', l)
+              const u = (mat as THREE.ShaderMaterial).uniforms
+              if (u) for (const x of Object.values(u)) if (x && x.value && (x.value as THREE.Texture).isTexture) track(x.value as THREE.Texture, 'tex', l)
+            }
+          })
+          const groups: Record<string, number> = {}
+          for (const [r, l] of leakTags) if (!seen.has(r)) groups[l] = (groups[l] || 0) + 1
+          const top = Object.entries(groups).sort((a, b) => b[1] - a[1]).slice(0, 40)
+          return { tagged: leakTags.size, gone: Object.values(groups).reduce((a, b) => a + b, 0), top, memory: { ...self.renderer.info.memory } }
         },
         /** Add (or replace) a map from plain data, for trying a new map before it is in map-defs.ts. */
         addMap(def: MapDef) {
