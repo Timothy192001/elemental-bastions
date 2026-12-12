@@ -27,7 +27,7 @@ Plan: ELEMENTAL_BASTIONS_MASTER_PLAN.md   Branch: look-and-move
 | 22 | Dirt, wear and element marks | IN PROGRESS | | `marks.ts` (tested), drawn per captain. Close-up check pending. |
 | 23 | Hair and cloth motion | IN PROGRESS | | Hanging parts lag with the run and blow in the world wind (`HANG_AIR`), Air flutters harder. Strips pending. |
 | 24 | Character rim light and readability | DONE | | Rim by time of day, foes' team rim on phones, player warm rim, hit flash. Closed 12 Dec: phaseC close-ups and the crowd sheet (`docs/look/phaseC/crowd-vs-baseline.jpg`): every captain reads against the grass, gold and dusk. |
-| 25 | Faces in action | IN PROGRESS | | 25.2 eyes and head to the nearest foe (Step 37 notes the lock-on switch). Combo face strip pending. |
+| 25 | Faces in action | DONE | | 25.2 eyes and head to the nearest foe (Step 37 notes the lock-on switch). Combo face strip pending. 12 Dec: `docs/look/moves/combo-earth-strip.jpg`: the face through an Earth combo from beside the player (brows knit with the effort, eyes on the foe); the pale sphere is the Air foe's round wall blocking. |
 | 26 | Hit, stagger and down visuals | IN PROGRESS | | 26.1 in. |
 | 27 | LOD fade without pop | IN PROGRESS | | 27.1 dithered 0.3 s cross-fade captain ↔ crowd soldier both ways; 27.2 levels already by on-screen error and size (tested in `lod.test.ts`). Fade frames pending. |
 | 28 | Crowd soldiers look like the captains | DONE | | 28.2 height and colour variety. Closed 12 Dec: the crowd on every tier (`docs/look/phaseC/crowd-vs-baseline.jpg`) wears its captains' colours. |
