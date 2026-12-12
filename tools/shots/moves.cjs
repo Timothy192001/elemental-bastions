@@ -189,10 +189,11 @@ const STEP = +(process.env.STEP || DEF[1])
     await start(-60, -30)
     await B(() => { const b = window.__bastions; b.warpFoe(-60, -27.5, true); b.stillFoes(3600, true); b.hold({ yaw: 0 }) })
     await frames(15)
-    await B(() => { const b = window.__bastions; const pl = b.snapshot().player; b.pinCamera([pl.x + 5.5, 1.6, pl.z - 2], [pl.x, 0.9, pl.z - 1.5]) })
+    await B(() => { const b = window.__bastions; const pl = b.snapshot().player; b.pinCamera([pl.x + 6.5, 1.7, pl.z - 2.5], [pl.x, 0.8, pl.z - 2.5]) })
     clip = { x: 240, y: 110, width: 800, height: 520 }
     await shoot(async (i) => {
-      if (i === 0) log.push({ hurt: await B(() => window.__bastions.hurtPlayer(60, 28)) })
+      // the first picture before the hit; a knock just past the knockdown line (REACT.down knock 22)
+      if (i === 1) log.push({ hurt: await B(() => window.__bastions.hurtPlayer(60, 23)) })
     })
   } else if (scene === 'lodfade') {
     // Step 27: walking away from a still foe: the full captain hands over to a crowd soldier past the keep
