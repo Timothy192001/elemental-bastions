@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
-import { GUARD, dropGuard, makeGuard, resetGuard, resolveGuard, stepGuard } from './guard.ts'
+import { GUARD, dropGuard, makeGuard, parryWindowFor, resetGuard, resolveGuard, stepGuard } from './guard.ts'
+
+const near = (a: number, b: number, m = '') => assert.ok(Math.abs(a - b) < 1e-9, `${m} ${a} vs ${b}`)
 
 const DT = 1 / 60
 
@@ -34,19 +36,53 @@ const DT = 1 / 60
   assert.equal(resolveGuard(g, 0, 1, 0, 0), 'hit', 'no direction (lava) cannot be blocked')
 }
 
-// Mashing does not keep the parry open.
+// combat-depth 6: perfect vs normal; an early press is a block
 {
   const g = makeGuard()
-  stepGuard(g, true, DT) // opens a window
-  stepGuard(g, false, DT)
-  stepGuard(g, true, DT) // too soon: no new window
-  for (let t = 0; t < GUARD.parryWindow; t += DT) stepGuard(g, true, DT)
-  assert.equal(resolveGuard(g, 0, 1, 0, 1), 'blocked', 'a mashed re-press only blocks')
-
-  stepGuard(g, false, DT)
-  for (let t = 0; t < GUARD.parryRetry; t += DT) stepGuard(g, false, DT)
   stepGuard(g, true, DT)
-  assert.equal(resolveGuard(g, 0, 1, 0, 1), 'parried', 'after a rest, a fresh press parries again')
+  assert.equal(resolveGuard(g, 0, 1, 0, 1), 'parried')
+  assert.ok(g.perfect, 'a hit right after the press is a perfect parry')
+  const n = makeGuard()
+  stepGuard(n, true, DT)
+  for (let t = DT; t < 0.12; t += DT) stepGuard(n, true, DT)
+  assert.equal(resolveGuard(n, 0, 1, 0, 1), 'parried')
+  assert.ok(!n.perfect, '0.12 s after the press: normal parry')
+  const e = makeGuard()
+  for (let t = 0; t < 0.3; t += DT) stepGuard(e, true, DT)
+  assert.equal(resolveGuard(e, 0, 1, 0, 1), 'blocked', 'pressing early is safe: a block')
+}
+
+// combat-depth 6: mashing shrinks the window to 0.04 s; a parry or 0.5 s of rest puts it back
+{
+  const g = makeGuard()
+  stepGuard(g, true, DT)
+  near(g.window, GUARD.parryWindow)
+  for (let i = 1; i <= 6; i++) {
+    stepGuard(g, false, DT)
+    stepGuard(g, true, DT)
+  }
+  near(g.window, GUARD.minWindow)
+  near(g.perfectLen, 0)
+  for (let t = 0; t < GUARD.minWindow + DT; t += DT) stepGuard(g, true, DT)
+  assert.equal(resolveGuard(g, 0, 1, 0, 1), 'blocked', 'a mashed window is tiny')
+  stepGuard(g, false, DT)
+  for (let t = 0; t < GUARD.mashGap + DT; t += DT) stepGuard(g, false, DT)
+  stepGuard(g, true, DT)
+  near(g.window, GUARD.parryWindow, 'rest resets')
+  // one mash, then a parry resets it
+  stepGuard(g, false, DT)
+  stepGuard(g, true, DT)
+  near(g.window, GUARD.parryWindow - GUARD.mashStep)
+  assert.equal(resolveGuard(g, 0, 1, 0, 1), 'parried')
+  stepGuard(g, false, DT)
+  stepGuard(g, true, DT)
+  near(g.window, GUARD.parryWindow - GUARD.mashStep, 'the press after the parry: mash count started again at 1')
+  assert.equal(g.mash, 1)
+  // Water's window is 0.03 s longer
+  const w = makeGuard()
+  stepGuard(w, true, DT, 0.03)
+  near(w.window, GUARD.parryWindow + 0.03)
+  near(parryWindowFor(0).perfect, GUARD.perfectWindow)
 }
 
 // Holding the button from before does not count as a press.

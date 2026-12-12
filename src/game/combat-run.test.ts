@@ -68,3 +68,20 @@ units = [units[0], { ...foe2, alive: false }]
 r.update(1 / 30)
 assert.equal(r.bal.has(2), false)
 console.log('combat-run ok')
+{
+  // Step 6: bonus windows (riposte) and hit armour run out
+  const r2 = new CombatRunner(host)
+  r2.grantBonus(1, 'riposte', 0.8, 1.4, 20, true)
+  for (let i = 0; i < 12; i++) r2.update(1 / 30)
+  const b = r2.takeBonus(1)
+  assert.ok(b && b.dmg === 1.4 && b.unblockable)
+  assert.equal(r2.takeBonus(1), null, 'used once')
+  r2.grantBonus(1, 'riposte', 0.8, 1.4, 20, true)
+  for (let i = 0; i < 30; i++) r2.update(1 / 30)
+  assert.equal(r2.takeBonus(1), null, 'gone after 0.8 s')
+  r2.giveArmour(2, 0.6)
+  assert.ok(r2.hasArmour(2))
+  for (let i = 0; i < 20; i++) r2.update(1 / 30)
+  assert.ok(!r2.hasArmour(2))
+  console.log('combat-run bonus ok')
+}

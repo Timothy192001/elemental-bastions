@@ -57,7 +57,7 @@ const SEQUENCES = {
       const h = window.__bastions
       const info = h.combatInfo()
       const log = h.combatLog(true).filter((e) => e.kind !== 'swing')
-      return { info, events: log.map((e) => `${e.t}s ${e.kind}${e.pressAgo !== undefined ? ' press ' + e.pressAgo + 's before' : ''}${e.dmg !== undefined ? ' dmg ' + e.dmg : ''}`) }
+      return { info, events: log.map((e) => `${e.t}s ${e.kind}${e.note ? ' ' + e.note : ''}${e.pressAgo !== undefined ? ' press ' + e.pressAgo + 's before' : ''}${e.dmg !== undefined ? ' dmg ' + e.dmg : ''}`) }
     })
   },
   // Step 5: Earth lights on a blocking captain dummy until its balance breaks; how many, and how long broken

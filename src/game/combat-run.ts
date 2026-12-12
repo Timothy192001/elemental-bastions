@@ -60,6 +60,16 @@ export interface CombatHost {
   broken(id: number, seconds: number): void
 }
 
+/** Step 6: a boost on a fighter's next melee hit, for `left` s */
+export interface CombatBonus {
+  kind: string
+  left: number
+  /** damage multiplier, extra balance, and whether a block stops it */
+  dmg: number
+  bal: number
+  unblockable: boolean
+}
+
 export interface CombatEvent {
   t: number
   kind: string
@@ -77,6 +87,10 @@ export class CombatRunner {
   private foes: TargetFoe[] = []
 
   private host: CombatHost
+  /** Step 6: a fighter's next melee hit is boosted (riposte after a perfect parry, counter after a perfect dodge) */
+  readonly bonus = new Map<number, CombatBonus>()
+  /** Step 6: seconds of hit armour left (Earth's perfect parry): hits land but do not push or stagger */
+  readonly armour = new Map<number, number>()
   /** Step 5: balance bars by fighter id (made on the first balance damage) */
   readonly bal = new Map<number, BalanceState>()
 
@@ -87,6 +101,7 @@ export class CombatRunner {
   update(dt: number): void {
     this.time += dt
     this.stepBalances(dt)
+    this.stepTimers(dt)
     const p = this.host.player()
     if (!p || !p.alive) {
       this.target = -1
@@ -101,6 +116,41 @@ export class CombatRunner {
     const next = combatTarget(foes, p.x, p.z, this.host.camYaw(), this.host.locked())
     if (next !== this.target) this.event(next >= 0 ? 'target' : 'untarget', p.id, next >= 0 ? next : this.target)
     this.target = next
+  }
+
+  // Step 6: bonus windows and hit armour ---------------------------------------------------------------------------
+  private stepTimers(dt: number): void {
+    for (const [id, b] of this.bonus) {
+      b.left -= dt
+      if (b.left <= 0) this.bonus.delete(id)
+    }
+    for (const [id, t] of this.armour) {
+      if (t - dt <= 0) this.armour.delete(id)
+      else this.armour.set(id, t - dt)
+    }
+  }
+
+  /** Boost the fighter's next melee hit for `seconds`. */
+  grantBonus(id: number, kind: string, seconds: number, dmg: number, bal: number, unblockable: boolean): void {
+    this.bonus.set(id, { kind, left: seconds, dmg, bal, unblockable })
+    this.event(kind + '-ready', id, -1)
+  }
+
+  /** The fighter's boost, used up (null if none is live). */
+  takeBonus(id: number): CombatBonus | null {
+    const b = this.bonus.get(id)
+    if (!b) return null
+    this.bonus.delete(id)
+    this.event(b.kind, id, -1)
+    return b
+  }
+
+  giveArmour(id: number, seconds: number): void {
+    this.armour.set(id, Math.max(this.armour.get(id) ?? 0, seconds))
+  }
+
+  hasArmour(id: number): boolean {
+    return (this.armour.get(id) ?? 0) > 0
   }
 
   // Step 5: balance ----------------------------------------------------------------------------------------------
@@ -181,6 +231,8 @@ export class CombatRunner {
     this.target = -1
     this.events.length = 0
     this.bal.clear()
+    this.bonus.clear()
+    this.armour.clear()
     this.time = 0
   }
 

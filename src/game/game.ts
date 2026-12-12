@@ -210,6 +210,8 @@ import { CombatRunner, type CombatHost, type CombatUnit } from './combat-run.ts'
 import { BALANCE, type BalanceKind } from './balance.ts' // combat-depth 5
 import { CombatHud } from './combat-hud.ts' // combat-depth 5
 import { EndingMarks } from './combat-marks.ts' // combat-depth 5
+import { REWARD, parryExtra } from './rewards.ts' // combat-depth 6
+import { wasPerfect } from './guard.ts' // combat-depth 6
 import { LAB, PRESS_ACTIONS, dummyPlan, makePress, normalizeBehaviour, pressesAt, prunePresses, type DummyBehaviour, type Press, type PressAction } from './combat-lab.ts'
 import {
   cameraPull,
@@ -3191,7 +3193,7 @@ export class Game {
       if (f.role === 'player') {
         // Block: not while rolling, swinging or staggered. Holding it slows you down.
         const wantBlock = this.input.block && !isDodging(f.mv) && f.swing < 0 && !stunned
-        stepGuard(f.grd, wantBlock, dt)
+        stepGuard(f.grd, wantBlock, dt, parryExtra(f.bendEl)) // combat-depth 6: Water's window is longer
         if (f.grd.holding) speed *= GUARD.blockMoveSlow
         // Charging is a rooted horse stance: you can only shuffle.
         if (f.strike.charging) speed *= f.mv.grounded ? 0.2 : 0.6
@@ -3297,7 +3299,7 @@ export class Game {
         const act = this.botAct(f)
         // Guard: hold block from the planned press until the planned release (not while swinging or rolling).
         const wantBlock = this.matchTime >= act.pressAt && this.matchTime < act.releaseAt && f.swing < 0 && !stunned && !isDodging(f.mv)
-        stepGuard(f.grd, wantBlock, dt)
+        stepGuard(f.grd, wantBlock, dt, parryExtra(f.bendEl)) // combat-depth 6: Water's window is longer
         if (f.grd.holding) speed *= GUARD.blockMoveSlow
         // through a city's gate, never into its wall (MASTER_PLAN 8.2)
         const way = this.arena ? arenaWay(this.arena, f.x, f.z, dest.x, dest.z, f.detourT > 0 || (f.stuckT > 1.5 && dist > 8 && this.foe(f.faction, this.element))) : routeTo(f.x, f.z, dest.x, dest.z, this.citySpots)
@@ -6402,14 +6404,31 @@ export class Game {
     // Harmony Storm (9.6): half damage, and he is never pushed, floored or staggered
     const stormArmour = victim === this.stormOwner && this.storm.active
     if (stormArmour) strike = { ...strike, damage: stormDamage(strike.damage), knock: 0 }
+    // combat-depth 6: a riposte (after a perfect parry) or counter (after a perfect dodge) boosts the next melee hit
+    let bonusBal = 0
+    if (attacker && from === null && this.fight.bonus.size > 0) {
+      const b = this.fight.takeBonus(attacker.id)
+      if (b) {
+        strike = { ...strike, damage: strike.damage * b.dmg }
+        bonusBal = b.bal
+        if (b.unblockable) unblockable = true
+        if (this.labOn) this.labLog(b.kind, attacker, victim)
+      }
+    }
+    // combat-depth 6: Earth's absorb (hit armour after a perfect parry): the hit lands but does not push or stagger
+    if (this.fight.armour.size > 0 && this.fight.hasArmour(victim.id)) {
+      strike = { ...strike, knock: 0 }
+      victim.sinceStagger = 0
+    }
     const src = from ?? attacker
     const guard = src && !unblockable
       ? resolveGuard(victim.grd, Math.sin(victim.yaw), Math.cos(victim.yaw), src.x - victim.x, src.z - victim.z)
       : 'hit'
     if (victim.role !== 'player' && guard !== 'hit') this.botStats[guard === 'parried' ? 'parries' : 'blocks']++
     if (guard === 'parried') {
-      if (this.labOn) this.labLog('parried', attacker, victim, { pressAgo: victim.grd.sincePress }) // combat-depth 2
-      this.onParry(victim, attacker, from === null)
+      const perfect = wasPerfect(victim.grd) // combat-depth 6
+      if (this.labOn) this.labLog('parried', attacker, victim, { pressAgo: victim.grd.sincePress, note: perfect ? 'PERFECT' : 'NORMAL' }) // combat-depth 2
+      this.onParry(victim, attacker, from === null, perfect)
       return
     }
     // a Bending Wall (8.9) stops most of a blow from the side it covers
@@ -6433,7 +6452,7 @@ export class Game {
     const knock = (blocked ? strike.knock * GUARD.blockKnock : strike.knock) * classKnock
     victim.hp -= damage
     // combat-depth 5: Balance (D1): a clean hit fills the victim's bar, a blocked one 60% of that
-    if (attacker && attacker !== victim && victim.hp > 0 && strike.damage > 0) this.fight.balanceHit(this.balUnit(victim), attacker.id, attacker.bendEl, strike.damage, attacker.damage, blocked)
+    if (attacker && attacker !== victim && victim.hp > 0 && strike.damage > 0) this.fight.balanceHit(this.balUnit(victim), attacker.id, attacker.bendEl, strike.damage, attacker.damage, blocked, bonusBal)
     if (this.labOn) this.labLog(blocked ? 'blocked' : 'hit', attacker, victim, { dmg: damage, pressAgo: blocked ? victim.grd.sincePress : undefined }) // combat-depth 2
     this.lastDamage = damage
     // the Harmonist's hits (9.7): marked for assists; three or more in one move fill the Storm meter a little
@@ -6602,7 +6621,7 @@ export class Game {
     const plan = dummyPlan(d.behaviour, prev, d.t)
     const p = this.player()
     if (p && !stunned) f.yaw = Math.atan2(p.x - f.x, p.z - f.z)
-    stepGuard(f.grd, plan.block && !stunned && f.swing < 0, dt)
+    stepGuard(f.grd, plan.block && !stunned && f.swing < 0, dt, parryExtra(f.bendEl))
     if (plan.attack && !stunned && !f.grd.holding) {
       f.cooldown = 0
       this.trySwing(f, true)
@@ -6675,7 +6694,7 @@ export class Game {
     }
   }
 
-  private onParry(victim: Fighter, attacker: Fighter | null, melee: boolean): void {
+  private onParry(victim: Fighter, attacker: Fighter | null, melee: boolean, perfect = false): void {
     const mine = victim.role === 'player' || attacker?.role === 'player'
     this.audio.impact('parried', true, false, mine ? undefined : this.soundAt(victim))
     if (mine) this.audio.duck(0.7)
@@ -6684,16 +6703,32 @@ export class Game {
     const color = ELEMENTS[victim.faction].accent
     this.fx.parry(victim.x + Math.sin(victim.yaw) * 0.7, heightAt(victim.x, victim.z) + 1.3, victim.z + Math.cos(victim.yaw) * 0.7, color)
     if (victim.role === 'player') {
-      this.feel.hitStop(PARRY_HIT_STOP)
+      this.feel.hitStop(perfect ? REWARD.perfect.hitStop : PARRY_HIT_STOP) // combat-depth 6
       this.feel.addTrauma(0.28)
+    }
+    // combat-depth 6: a perfect parry (D2): slow motion and a chime when the player is in it, a flash on the
+    // defender's fists, a riposte window, and the element's flavour
+    if (perfect) {
+      if (mine) {
+        this.slowFight(REWARD.perfect.slowScale, REWARD.perfect.slowTime)
+        this.audio.chime()
+      }
+      if (this.fistTip(victim)) this.fx.parry(this.fistR.x, this.fistR.y, this.fistR.z, 0xffffff)
+      this.fight.grantBonus(victim.id, 'riposte', REWARD.perfect.riposteTime, REWARD.perfect.riposteDmg, REWARD.perfect.riposteBal, true)
+      if (victim.bendEl === 'earth') this.fight.giveArmour(victim.id, REWARD.earthArmour)
+      if (victim.bendEl === 'fire' && attacker && attacker.alive && melee) {
+        attacker.burnT = Math.max(attacker.burnT, REWARD.fireScorch)
+        attacker.burnDps = Math.max(attacker.burnDps, REWARD.fireScorchDps)
+      }
+      this.fight.event('perfect-parry', victim.id, attacker?.id ?? -1)
     }
     // Riposte: the defender's next swing comes sooner (for the player, the combo is ready at once).
     victim.cooldown *= 1 - GUARD.parryRiposte
     victim.combo.recoverT = 0
     // combat-depth 5: Balance (D1): the parried attacker +30, the defender +4 (perfect parries: Step 6)
-    this.fight.balanceParry(this.balUnit(victim), attacker && melee && attacker.alive ? this.balUnit(attacker) : null, false, false)
+    this.fight.balanceParry(this.balUnit(victim), attacker && melee && attacker.alive ? this.balUnit(attacker) : null, perfect, false)
     if (!attacker || !melee || !attacker.alive) return
-    attacker.stunT = Math.max(attacker.stunT, GUARD.parryStagger)
+    attacker.stunT = Math.max(attacker.stunT, perfect ? GUARD.perfectStagger : GUARD.parryStagger)
     attacker.swing = -1
     cancelCombo(attacker.combo)
     attacker.cooldown = Math.max(attacker.cooldown, GUARD.parryStagger)
@@ -7477,10 +7512,7 @@ export class Game {
       },
       shake: (k) => this.feel.addTrauma(k),
       hitStop: (sec) => this.feel.hitStop(sec),
-      slowMo: (scale, sec) => {
-        this.fightSlowK = this.reduceMotion ? Math.max(0.6, scale) : scale
-        this.fightSlowT = sec
-      },
+      slowMo: (scale, sec) => this.slowFight(scale, sec),
       // floating words and sounds arrive with the steps that use them (19: combat-text, element-sfx)
       text: (_x, _y, _z, word) => this.fight.event('text', -1, -1, word),
       sfx: (cue) => this.fight.event('sfx', -1, -1, cue),
@@ -7524,6 +7556,12 @@ export class Game {
       this.fight.isBroken(me.id),
       t ? { name: `${ELEMENTS[t.faction].name} ${this.balanceKind(t)}`, hp: t.hp / t.maxHp, balance: this.fight.balanceShare(t.id), broken: this.fight.isBroken(t.id) } : null,
     )
+  }
+
+  /** combat-depth 6: world slow motion for `sec` s of real time (Reduce motion: never below 0.6x) */
+  private slowFight(scale: number, sec: number): void {
+    this.fightSlowK = this.reduceMotion ? Math.max(0.6, scale) : scale
+    this.fightSlowT = sec
   }
 
   // combat-depth 5: which Balance bar a fighter has

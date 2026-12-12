@@ -3,14 +3,24 @@
 // Pure, like move.ts: no DOM, no three.js, no randomness. game.ts keeps one GuardState per fighter,
 // calls stepGuard every sim tick with whether block is held, and asks resolveGuard when a hit
 // lands. Holding block soaks most of a hit from the front. Pressing block just before a hit lands
-// is a parry: no damage, and a melee attacker is staggered. Mashing the button does not parry:
-// a new press only opens the window again after a short rest.
+// is a parry: no damage, and a melee attacker is staggered. Combat depth Step 6: the window has two
+// parts, PERFECT (the first `perfectWindow` s) and NORMAL (to `parryWindow`); mashing shrinks it
+// (each press soon after letting go takes `mashStep` off, down to `minWindow`), and a parry or a
+// rest of `mashGap` s puts it back.
 
 export const GUARD = {
   // Seconds after the block press during which a hit is parried.
   parryWindow: 0.18,
-  // A press only opens a new parry window this long after the last one opened.
-  parryRetry: 0.45,
+  // combat-depth 6: the first part of the window is a PERFECT parry
+  perfectWindow: 0.067,
+  // combat-depth 6: anti-mash (replaces the old 0.45 s parryRetry): a press within `mashGap` s of letting
+  // go, with no parry since, shrinks the window by `mashStep` (never under `minWindow`; the perfect part
+  // can shrink to nothing); a parry or `mashGap` s without a press resets it
+  mashGap: 0.5,
+  mashStep: 0.05,
+  minWindow: 0.04,
+  // a perfect parry staggers a melee attacker this long (a normal one `parryStagger`)
+  perfectStagger: 0.9,
   // Blocks hits from within this angle of straight ahead (half-angle, radians). 65° each side.
   blockHalfAngle: (65 * Math.PI) / 180,
   // Share of damage and knockback that gets through a block.
@@ -33,28 +43,56 @@ export interface GuardState {
   // One-tick events for sound and effects. Cleared every stepGuard.
   blocked: boolean
   parried: boolean
+  // combat-depth 6: the button as pressed (a dropped guard keeps it down), seconds since it was let go,
+  // presses mashed in a row, this window's length and its perfect part, and the one-tick perfect event
+  btn: boolean
+  sinceRelease: number
+  mash: number
+  window: number
+  perfectLen: number
+  perfect: boolean
 }
 
 export type GuardResult = 'hit' | 'blocked' | 'parried'
 
 export function makeGuard(): GuardState {
-  return { holding: false, parryT: 0, sincePress: 99, blocked: false, parried: false }
+  return { holding: false, parryT: 0, sincePress: 99, blocked: false, parried: false, btn: false, sinceRelease: 99, mash: 0, window: GUARD.parryWindow, perfectLen: GUARD.perfectWindow, perfect: false }
 }
 
 export function resetGuard(g: GuardState): void {
   Object.assign(g, makeGuard())
 }
 
-/** Call once per sim tick. held: is the block button down right now. */
-export function stepGuard(g: GuardState, held: boolean, dt: number): void {
+/** The parry window for the `mash`-th press in a row (`extra` s longer: Water). */
+export function parryWindowFor(mash: number, extra = 0): { window: number; perfect: number } {
+  return {
+    window: Math.max(GUARD.minWindow, GUARD.parryWindow + extra - GUARD.mashStep * mash),
+    perfect: Math.max(0, GUARD.perfectWindow - GUARD.mashStep * mash),
+  }
+}
+
+/** Call once per sim tick. held: is the block button down right now. extra: seconds added to the window (Water). */
+export function stepGuard(g: GuardState, held: boolean, dt: number, extra = 0): void {
   g.blocked = false
   g.parried = false
+  g.perfect = false
   g.parryT = Math.max(0, g.parryT - dt)
   g.sincePress += dt
-  if (held && !g.holding && g.sincePress >= GUARD.parryRetry) {
-    g.parryT = GUARD.parryWindow
+  if (!g.btn) {
+    g.sinceRelease += dt
+    if (g.sinceRelease >= GUARD.mashGap) g.mash = 0
+  }
+  if (held && !g.btn) {
+    // a fresh press: soon after letting go (no parry since) it is a mash and the window shrinks
+    if (g.sinceRelease < GUARD.mashGap) g.mash++
+    const w = parryWindowFor(g.mash, extra)
+    g.window = w.window
+    g.perfectLen = w.perfect
+    g.parryT = w.window
     g.sincePress = 0
   }
+  if (!held && g.btn) g.sinceRelease = 0
+  g.btn = held
   g.holding = held
 }
 
@@ -62,6 +100,11 @@ export function stepGuard(g: GuardState, held: boolean, dt: number): void {
 export function dropGuard(g: GuardState): void {
   g.holding = false
   g.parryT = 0
+}
+
+/** combat-depth 6: was the parry just resolved a perfect one? (read right after resolveGuard said 'parried') */
+export function wasPerfect(g: GuardState): boolean {
+  return g.perfect
 }
 
 /**
@@ -77,6 +120,9 @@ export function resolveGuard(g: GuardState, faceX: number, faceZ: number, fromX:
   if (cos < Math.cos(GUARD.blockHalfAngle)) return 'hit'
   if (g.parryT > 0) {
     g.parried = true
+    g.perfect = g.sincePress < g.perfectLen
+    // a successful parry puts the window back
+    g.mash = 0
     return 'parried'
   }
   g.blocked = true
