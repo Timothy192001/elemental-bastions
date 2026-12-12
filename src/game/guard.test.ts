@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { GUARD, dropGuard, makeGuard, parryWindowFor, resetGuard, resolveGuard, stepGuard } from './guard.ts'
+import { GUARD, dropGuard, makeGuard, parryWindowFor, resetGuard, resolveGuard, stepGuard, stepRoot, ROOT } from './guard.ts'
 
 const near = (a: number, b: number, m = '') => assert.ok(Math.abs(a - b) < 1e-9, `${m} ${a} vs ${b}`)
 
@@ -110,5 +110,27 @@ const DT = 1 / 60
 }
 
 assert.ok(GUARD.blockDamage > 0 && GUARD.blockDamage < 0.5, 'block soaks most of a hit, not all')
+
+// combat-depth 15: Stone Root: 1 s held still roots you (blocks from behind); moving, letting go or a hit first resets
+{
+  const g = makeGuard()
+  stepGuard(g, true, 0.016)
+  for (let t = 0; t < 0.9; t += 0.1) stepRoot(g, 0, 0.1)
+  assert.equal(g.rooted, false)
+  assert.equal(resolveGuard(g, 0, 1, 0, -1), 'hit', 'from behind before the root: hit')
+  assert.equal(g.stillT, 0, 'a hit starts the count again')
+  for (let t = 0; t < 1.05; t += 0.1) stepRoot(g, 0, 0.1)
+  assert.equal(g.rooted, true)
+  g.parryT = 0
+  assert.equal(resolveGuard(g, 0, 1, 0, -1), 'blocked', 'rooted: blocks from behind')
+  stepRoot(g, 2, 0.1)
+  assert.equal(g.rooted, false, 'moving ends it')
+  for (let t = 0; t < 1.05; t += 0.1) stepRoot(g, 0, 0.1)
+  assert.equal(g.rooted, true)
+  stepGuard(g, false, 0.016)
+  stepRoot(g, 0, 0.1)
+  assert.equal(g.rooted, false, 'letting go ends it')
+  assert.ok(ROOT.time === 1.0)
+}
 
 console.log('guard tests passed')

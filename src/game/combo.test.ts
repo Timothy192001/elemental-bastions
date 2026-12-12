@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { COMBOS, COMBO_TUNING, cancelCombo, comboActive, comboConnected, makeCombo, resetCombo, stepCombo, type ComboState } from './combo.ts'
+import { COMBOS, COMBO_TUNING, FLARE, cancelCombo, flareCancel, comboActive, comboConnected, makeCombo, resetCombo, stepCombo, type ComboState } from './combo.ts'
 import { ORDER } from './elements.ts'
 
 const DT = 1 / 60
@@ -104,6 +104,36 @@ assert.ok(avg('air') < avg('fire') && avg('fire') < avg('water') && avg('water')
   assert.deepEqual(n.started, [0], 'after a cancel the chain starts over')
   resetCombo(c)
   assert.deepEqual(c, makeCombo(), 'reset')
+}
+
+// --- combat-depth 15: Fire's Flare Cancel: recovery only, once per combo, next light FLARE.lead s sooner ---
+{
+  const hits = COMBOS.fire
+  const c = makeCombo()
+  stepCombo(c, hits, true, DT)
+  assert.equal(flareCancel(c, hits), false, 'not before the blade lands')
+  while (c.t < hits[0].hitAt) stepCombo(c, hits, false, DT)
+  assert.equal(flareCancel(c, hits), true, 'in the recovery')
+  assert.equal(comboActive(c), false)
+  // the dash takes 0.28 s; a press then still continues to hit 2, already FLARE.lead in
+  for (let t = 0; t < 0.28; t += DT) stepCombo(c, hits, false, DT)
+  stepCombo(c, hits, true, DT)
+  assert.equal(c.started, 1, 'the chain goes on')
+  assert.ok(Math.abs(c.t - FLARE.lead) < 1e-9, 'next light comes sooner')
+  while (c.t < hits[1].hitAt) stepCombo(c, hits, false, DT)
+  assert.equal(flareCancel(c, hits), false, 'once per combo')
+  // a new combo gets it again
+  cancelCombo(c)
+  c.graceT = 0
+  stepCombo(c, hits, true, DT)
+  assert.equal(c.started, 0)
+  while (c.t < hits[0].hitAt) stepCombo(c, hits, false, DT)
+  assert.equal(flareCancel(c, hits), true, 'a new combo has its own')
+  // never on the finisher
+  const f = makeCombo()
+  f.step = 3
+  f.t = hits[3].hitAt + 0.01
+  assert.equal(flareCancel(f, hits), false)
 }
 
 console.log('combo tests passed')

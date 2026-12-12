@@ -17,7 +17,7 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 | 12 | Heavy enders | DONE (PARTIAL) | (this commit) | Enders: light x1-3 then heavy = Rising (launch 3.0 m, 2.78 m top in the lab), Breaker (45 balance, opens a vanguard's front block for 3 s: lab shows blocked lights, then shield-broken, then lights hit), Element ender (x1.2 damage, 0.9 s stagger, ignores knock resistance; earth shake / fire ring / air burst / water wave). Shinobi sidestep 30% of lights, brutes ignore light knock. Heavy press buffered 0.25 s so it survives a block recoil. PARTIAL: ender rows live in heavy.ts (heavyMove) instead of combo.ts so the light-combo dps test is untouched; ender clips reuse existing katas (Kata_FlyKick / Kata_Cannon / Kata_StompPunch) - no new animation. |
 | 13 | Juggles, scaling and Bound | DONE | (this commit) | juggle.ts (pure, tested): keep-up 0.35 s, gravity x0.5 for 0.25 s, scaling 100/90/80/70/60... min 30% (applied while airborne), limit 1.6 s / 8 hits then flip-out with 0.3 s i-frames, one Bound per combo (Earth / Water finisher). game.ts: juggles map, juggleAfter, stepJuggles, knock x0.2 in the air, enderStep (enders close in), a light cuts a Rising recovery short. Captains play Hit_Knockback while juggled (they are held stunned). Lab ELEMENT=air juggle: light, Rising (launch 2.2 m), 4 air lights at x0.8 / 0.7 / 0.6 / 0.5 (11.2, 9.8, 10.2, 15 = the table), 6 hits, flip-out at 1.6 s air time. The lab dummy no longer Shed Steps unless it is the bot dummy. |
 | 14 | Element Drop | DONE (PARTIAL) | (this commit) | drop.ts (pure, tested) + juggle.ts useDrop. After a Rising, jump then heavy within 0.6 s near the airborne foe: grab, spin 1.5 turns up 0.8 m, slam (x2.2 damage, +50 balance, knockdown, hit-stop 0.12, once per combo). Earth crater + rock spikes and 0.8 s longer down; Fire fire ring + burning crater + burn; Air slam burst and a 3 m throw; Water wave + splash. Low tier: no spikes, and the effects use their own tier shares. Lab drop (Earth): light, Rising launch 2.2 m, drop-grab 0.3 s later, ELEMENT DROP 50.6 dmg (23 x 2.2), knockdown, broke the captain's balance. PARTIAL: Earth's bury to the waist is shown as a crater and spikes with a longer knockdown (the body is not sunk into the ground); the player plays Kata_StompPunch (no grab-spin clip exists). |
-| 15 | Fire Flare Cancel and Earth Stone Root | TODO |  |  |
+| 15 | Fire Flare Cancel and Earth Stone Root | DONE | (this commit) | combo.ts FLARE / flareCancel: Fire only, a dash during a light's recovery (after its blade lands, not the finisher) keeps the chain once per combo; the next light starts 0.1 s in (comes 0.1 s sooner); the chain waits 0.5 s for it through the dash. guard.ts ROOT / stepRoot: Earth only, block held 1.0 s without moving (over 0.3 m/s) or being hit = Rooted: blocks from every side and lights blocked while rooted put no Balance on; moving or letting go ends it; a grit ring shows when it takes hold. Bots follow the same rules (rootStep runs for bots and the lab dummy). Tests in combo.test.ts / guard.test.ts pass. |
 | 16 | Combo assist and hit-stop table | TODO |  |  |
 | 17 | Bot captains use combos and heavies; Phase C check | TODO |  |  |
 | 18 | Auras | TODO |  |  |
@@ -44,7 +44,7 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 | 39 | Phone and performance pass | TODO |  |  |
 | 40 | Release candidate (READY FOR DEPLOY) | TODO |  |  |
 
-Done: 14/40
+Done: 15/40
 
 ## Phase B summary (Steps 4-10: defence) — for Tim
 What changed, in plain words:

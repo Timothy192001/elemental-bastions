@@ -43,6 +43,10 @@ export const COMBO_TUNING = {
   finisherRecover: 0.32,
 } as const
 
+/** combat-depth 15: Fire's Flare Cancel (D3): a dash in a light's recovery ends it, once per combo; the next
+ * light starts `lead` s in (comes that much sooner), and the combo waits `grace` s for it (the dash takes 0.28 s). */
+export const FLARE = { lead: 0.1, grace: 0.5 } as const
+
 function hit(kind: StrikeKind, dur: number, hitAt: number, damage: number, extra: Partial<ComboHit> = {}): ComboHit {
   return {
     kind,
@@ -104,10 +108,13 @@ export interface ComboState {
   // One-tick events (-1 = none): the hit that started, the hit whose blade connected.
   started: number
   connected: number
+  // combat-depth 15: the Flare Cancel was used in this combo; head start for the next hit
+  flared: boolean
+  lead: number
 }
 
 export function makeCombo(): ComboState {
-  return { step: -1, t: 0, queued: false, last: -1, graceT: 0, recoverT: 0, started: -1, connected: -1 }
+  return { step: -1, t: 0, queued: false, last: -1, graceT: 0, recoverT: 0, started: -1, connected: -1, flared: false, lead: 0 }
 }
 
 /** Stop the combo where it is (dodge, stagger, death). A hit that has not connected is lost. */
@@ -134,8 +141,10 @@ export function comboConnected(c: ComboState, hits: readonly ComboHit[]): boolea
 }
 
 function start(c: ComboState, step: number): void {
+  if (step === 0) c.flared = false
   c.step = step
-  c.t = 0
+  c.t = c.lead
+  c.lead = 0
   c.queued = false
   c.graceT = 0
   c.started = step
@@ -176,4 +185,21 @@ export function stepCombo(c: ComboState, hits: readonly ComboHit[], pressed: boo
       c.recoverT = COMBO_TUNING.finisherRecover
     } else c.graceT = COMBO_TUNING.grace
   }
+}
+
+/**
+ * combat-depth 15: Fire's Flare Cancel: in the recovery of a light (its blade has landed) that is not the finisher,
+ * once per combo. Ends the hit at once and keeps the chain: the next press within FLARE.grace gives the next light,
+ * FLARE.lead s in. Returns false (nothing changes) when it is not allowed.
+ */
+export function flareCancel(c: ComboState, hits: readonly ComboHit[]): boolean {
+  if (c.step < 0 || c.flared || c.step >= hits.length - 1 || c.t < hits[c.step].hitAt) return false
+  c.flared = true
+  c.last = c.step
+  c.step = -1
+  c.t = 0
+  c.queued = false
+  c.graceT = FLARE.grace
+  c.lead = FLARE.lead
+  return true
 }

@@ -164,6 +164,7 @@ import {
   type ComboHit,
   type ComboState,
 } from './combo.ts'
+import { flareCancel } from './combo.ts' // combat-depth 15
 import {
   DEFAULT_MODE,
   MODES,
@@ -212,6 +213,7 @@ import { CombatHud } from './combat-hud.ts' // combat-depth 5
 import { EndingMarks } from './combat-marks.ts' // combat-depth 5
 import { REWARD, parryExtra } from './rewards.ts' // combat-depth 6
 import { wasPerfect } from './guard.ts' // combat-depth 6
+import { stepRoot } from './guard.ts' // combat-depth 15
 import { EVADE, SHED, botSheds, perfectDodge, shedSpot } from './evade.ts' // combat-depth 7, 8
 import { EvadeVisuals } from './evade-visuals.ts' // combat-depth 7
 import { BOT_COMBAT, backsOff, guardKind, guardPress } from './bot-combat.ts' // combat-depth 9
@@ -3236,6 +3238,7 @@ export class Game {
         // Block: not while rolling, swinging or staggered. Holding it slows you down.
         const wantBlock = this.input.block && !isDodging(f.mv) && f.swing < 0 && !stunned
         stepGuard(f.grd, wantBlock, dt, parryExtra(f.bendEl)) // combat-depth 6: Water's window is longer
+        this.rootStep(f, dt) // combat-depth 15
         if (f.grd.holding) speed *= GUARD.blockMoveSlow
         // Charging is a rooted horse stance: you can only shuffle.
         if (f.strike.charging) speed *= f.mv.grounded ? 0.2 : 0.6
@@ -3361,6 +3364,7 @@ export class Game {
         // combat-depth 9: a bot whose Balance is nearly full stops attacking and blocks to recover it
         const wantBlock = ((this.matchTime >= act.pressAt && this.matchTime < act.releaseAt) || (this.fight.bal.size > 0 && backsOff(this.botCombat(f), this.fight.balanceShare(f.id)))) && f.swing < 0 && !stunned && !isDodging(f.mv)
         stepGuard(f.grd, wantBlock, dt, parryExtra(f.bendEl)) // combat-depth 6: Water's window is longer
+        this.rootStep(f, dt) // combat-depth 15
         if (f.grd.holding) speed *= GUARD.blockMoveSlow
         // through a city's gate, never into its wall (MASTER_PLAN 8.2)
         const way = this.arena ? arenaWay(this.arena, f.x, f.z, dest.x, dest.z, f.detourT > 0 || (f.stuckT > 1.5 && dist > 8 && this.foe(f.faction, this.element))) : routeTo(f.x, f.z, dest.x, dest.z, this.citySpots)
@@ -3530,7 +3534,11 @@ export class Game {
     if (mv.dashed) {
       // a dash cuts the combo and a charge short, like a dodge, and snaps the body to face forward
       cancelCharge(f.strike)
-      cancelCombo(f.combo)
+      // combat-depth 15: Fire's Flare Cancel: a dash in a light's recovery keeps the chain (once per combo)
+      if (f.bendEl === 'fire' && flareCancel(f.combo, COMBOS.fire)) {
+        this.fight.event('flare', f.id, -1)
+        if (this.labOn) this.labLog('flare', f, null)
+      } else cancelCombo(f.combo)
       f.swing = -1
       f.yaw = this.camYaw
       this.dashStart(f)
@@ -6573,7 +6581,7 @@ export class Game {
     if (attacker && attacker !== victim && victim.hp > 0 && strike.damage > 0) {
       // combat-depth 11: a heavy puts its own balance on (a charged one blocked crushes the guard: x2)
       if (hc) this.fight.balanceAdd(this.balUnit(victim), attacker.id, (blocked ? BALANCE.blockShare * hc.hit.guardCrush : 1) * hc.hit.balance + bonusBal)
-      else this.fight.balanceHit(this.balUnit(victim), attacker.id, attacker.bendEl, strike.damage, attacker.damage, blocked, bonusBal)
+      else if (!(blocked && light && victim.grd.rooted)) this.fight.balanceHit(this.balUnit(victim), attacker.id, attacker.bendEl, strike.damage, attacker.damage, blocked, bonusBal) // combat-depth 15: Stone Root
     }
     if (hc && !blocked && victim.hp > 0) this.heavyAfter(attacker as Fighter, victim, hc.hit.move, hc.kind)
     if (jg && victim.hp > 0) this.juggleAfter(attacker as Fighter, victim, jg, jugK)
@@ -6755,6 +6763,7 @@ export class Game {
     const p = this.player()
     if (p && !stunned) f.yaw = Math.atan2(p.x - f.x, p.z - f.z)
     stepGuard(f.grd, plan.block && !stunned && f.swing < 0, dt, parryExtra(f.bendEl))
+    this.rootStep(f, dt) // combat-depth 15
     if (plan.attack && !stunned && !f.grd.holding) {
       f.cooldown = 0
       this.trySwing(f, true)
@@ -7940,6 +7949,22 @@ export class Game {
         if (this.labOn) this.labLog('flip-out', null, f)
       }
       if (!jg.airborne && jg.flipT <= 0 && jg.since > JUGGLE.comboGap) this.juggles.delete(id)
+    }
+  }
+
+  /** combat-depth 15: Earth's Stone Root: held block, still and not hit for 1 s (guard.ts stepRoot). */
+  private rootStep(f: Fighter, dt: number): void {
+    if (f.bendEl !== 'earth') {
+      f.grd.rooted = false
+      return
+    }
+    const was = f.grd.rooted
+    stepRoot(f.grd, Math.hypot(f.mv.vx, f.mv.vz), dt)
+    if (f.grd.rooted && !was) {
+      this.fight.event('rooted', f.id, -1)
+      if (this.labOn) this.labLog('rooted', f, null)
+      // a ring of grit kicked up round the boots
+      if (!this.airFar(f.x, f.z)) for (let i = 0; i < this.air.count(6); i++) this.air.dust(f.x + Math.sin(i) * 0.5, f.z + Math.cos(i) * 0.5, Math.sin(i) * 1.5, Math.cos(i) * 1.5, 0.6)
     }
   }
 

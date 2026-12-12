@@ -51,12 +51,15 @@ export interface GuardState {
   window: number
   perfectLen: number
   perfect: boolean
+  // combat-depth 15: Earth's Stone Root: seconds held still without a hit, and rooted (blocks from every side)
+  stillT: number
+  rooted: boolean
 }
 
 export type GuardResult = 'hit' | 'blocked' | 'parried'
 
 export function makeGuard(): GuardState {
-  return { holding: false, parryT: 0, sincePress: 99, blocked: false, parried: false, btn: false, sinceRelease: 99, mash: 0, window: GUARD.parryWindow, perfectLen: GUARD.perfectWindow, perfect: false }
+  return { holding: false, parryT: 0, sincePress: 99, blocked: false, parried: false, btn: false, sinceRelease: 99, mash: 0, window: GUARD.parryWindow, perfectLen: GUARD.perfectWindow, perfect: false, stillT: 0, rooted: false }
 }
 
 export function resetGuard(g: GuardState): void {
@@ -117,7 +120,9 @@ export function resolveGuard(g: GuardState, faceX: number, faceZ: number, fromX:
   const len = Math.hypot(fromX, fromZ)
   if (len < 1e-6) return 'hit'
   const cos = (faceX * fromX + faceZ * fromZ) / len
-  if (cos < Math.cos(GUARD.blockHalfAngle)) return 'hit'
+  // combat-depth 15: a hit before the root takes hold starts the count again
+  if (!g.rooted) g.stillT = 0
+  if (cos < Math.cos(GUARD.blockHalfAngle) && !g.rooted) return 'hit'
   if (g.parryT > 0) {
     g.parried = true
     g.perfect = g.sincePress < g.perfectLen
@@ -127,4 +132,21 @@ export function resolveGuard(g: GuardState, faceX: number, faceZ: number, fromX:
   }
   g.blocked = true
   return 'blocked'
+}
+
+/** combat-depth 15: Earth's Stone Root (D3): holding block this long, not moving and not hit, roots you. */
+export const ROOT = { time: 1.0, still: 0.3 } as const
+
+/**
+ * Step the Stone Root (Earth only; call after stepGuard). `speed`: how fast the fighter moves (m/s); anything over
+ * ROOT.still counts as moving and ends it, as does letting go of block.
+ */
+export function stepRoot(g: GuardState, speed: number, dt: number): void {
+  if (!g.holding || speed > ROOT.still) {
+    g.stillT = 0
+    g.rooted = false
+    return
+  }
+  g.stillT += dt
+  if (g.stillT >= ROOT.time) g.rooted = true
 }
