@@ -1,0 +1,77 @@
+# Elemental Bastions combat depth progress
+Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
+
+| Step | Title | Status | Commit | Note |
+|---|---|---|---|---|
+| 1 | Branch, prompt file and progress | DONE | (this commit) | Prompt saved, this file, docs/combat/COMBAT.md; overlap table filled |
+| 2 | Combat lab and duel script | TODO |  |  |
+| 3 | Combat target adapter and CombatRunner shell | TODO |  |  |
+| 4 | Balance rules | TODO |  |  |
+| 5 | Balance in the fight | TODO |  |  |
+| 6 | Perfect parry and anti-mash | TODO |  |  |
+| 7 | Perfect dodge and Read Counter | TODO |  |  |
+| 8 | Shed Step (substitution) | TODO |  |  |
+| 9 | Bots play by balance | TODO |  |  |
+| 10 | Phase B check | TODO |  |  |
+| 11 | Heavy attacks | TODO |  |  |
+| 12 | Heavy enders | TODO |  |  |
+| 13 | Juggles, scaling and Bound | TODO |  |  |
+| 14 | Element Drop | TODO |  |  |
+| 15 | Fire Flare Cancel and Earth Stone Root | TODO |  |  |
+| 16 | Combo assist and hit-stop table | TODO |  |  |
+| 17 | Bot captains use combos and heavies; Phase C check | TODO |  |  |
+| 18 | Auras | TODO |  |  |
+| 19 | Reactions | TODO |  |  |
+| 20 | Counter triangle | TODO |  |  |
+| 21 | Lightning redirect | TODO |  |  |
+| 22 | Phase D check | TODO |  |  |
+| 23 | Surge meter | TODO |  |  |
+| 24 | Surge Strike and Empowered moves | TODO |  |  |
+| 25 | Ultimates | TODO |  |  |
+| 26 | Awakening | TODO |  |  |
+| 27 | Last Breath | TODO |  |  |
+| 28 | Ending Strikes | TODO |  |  |
+| 29 | Phase E check | TODO |  |  |
+| 30 | Tells | TODO |  |  |
+| 31 | Peril attacks and attack tokens | TODO |  |  |
+| 32 | Rival captains | TODO |  |  |
+| 33 | Phase F check | TODO |  |  |
+| 34 | Standoff | TODO |  |  |
+| 35 | Duel mode | TODO |  |  |
+| 36 | Dojo | TODO |  |  |
+| 37 | How to play and tutorial | TODO |  |  |
+| 38 | Phase G check | TODO |  |  |
+| 39 | Phone and performance pass | TODO |  |  |
+| 40 | Release candidate (READY FOR DEPLOY) | TODO |  |  |
+
+Done: 1/40
+
+## Overlap table
+look-and-move (branch, not yet on main past its Step 6) changes 119 files under src/game, including game.ts, input.ts,
+settings.ts, captain.ts, move.ts, camera.ts, bot-skill.ts, touch-gesture.ts, gamepad.ts and feel.ts. It does NOT touch
+guard.ts, combo.ts, bend.ts, hurt.ts, react.ts, sim.ts or signature.ts, which is where most of our rules go.
+
+| Combat step | look-and-move steps on the same thing | Their status (11 Dec) | How we stay apart |
+|---|---|---|---|
+| 1-2 Groundwork, lab | 1-4 (groundwork, busy.cjs) | DONE, merged to main | We only read busy.cjs; new scripts duel.cjs / combat-lab.cjs |
+| 3 Target adapter, CombatRunner | 37 lock-on (`lockon.ts`), 41 step-in | 37 DONE, 41 IN PROGRESS (branch only) | `combat-target.ts` asks lockon when it is on our branch, else nearest foe in the melee arc |
+| 4-5 Balance, broken state, bar | 52 cinematic moments and shake | IN PROGRESS | Balance bar in our own `combat-hud.ts` (`ebc-`); shake only through feel.ts calls already there |
+| 6 Perfect parry | 52 shake, 55 move feel | IN PROGRESS / READY TO MERGE | guard.ts is not on their diff list; slow-mo through our own scale, not camera.ts |
+| 7-8 Perfect dodge, Shed Step | 44 slide, 46 jump arc, 49 dodge in fight stance (move.ts, lockon.ts) | 44/46 DONE, 49 IN PROGRESS | We never edit move.ts; we read its `dodged` event in game.ts |
+| 9 Bots and balance | 53 bot captains move like the player (`BOT_MOVE` in bot-skill.ts) | IN PROGRESS | New table in our own `bot-combat.ts`; bot-skill.ts untouched |
+| 10 Phase B check | 4 busy-fight benchmark | DONE | Same busy.cjs numbers before / after |
+| 11 Heavy attacks (input) | 40 lock-on controls (Tab / middle click / Z / X, phone tap / flick), input.ts + touch-gesture.ts + gamepad.ts changed there | IN PROGRESS | Heavy = L / U, RT, swipe up on Punch; never middle mouse, Z, X or Tab. Small flagged edits in input.ts / touch-gesture.ts |
+| 12-16 Enders, juggles, drop, assist | 41 step-in, 45 wall impacts (`impact.ts`) | IN PROGRESS / DONE | Gale Palm uses their wall impact when it is on main, else a simple stop |
+| 17 Bot combos | 53 bot movement | IN PROGRESS | Only the attack choice; their movement untouched |
+| 18-22 Auras, reactions, triangle, redirect | look steps on fx.ts, fire / water / earth / air visuals | various | We reuse visuals through their public calls; no shader or look changes |
+| 23-29 Surge, Ultimates, Endings | 39 fight stance camera, 52 cinematic moments (camera.ts) | IN PROGRESS | Ultimate camera only through an existing hook, else a tiny flagged override in game.ts; camera.ts untouched |
+| 30-33 Tells, perils, rivals | 37-41 lock-on target marker | DONE / IN PROGRESS | Glints and glyph rings are our own pooled sprites |
+| 34 Standoff | 39 camera, 3.3 wind (wind.ts) | IN PROGRESS | Wind and grass calm only through wind.ts's public values |
+| 35-38 Duel, Dojo, tutorial | Kagami Caldera map (their branch), tutorial.ts (they changed 6 lines) | IN PROGRESS | Duel arena on the Ruined Plain; tutorial gets a new appended chapter |
+| 39-40 Phone pass, release | 98 frame cost, 81 phone Low pass | IN PROGRESS | Same budgets (rule 8) |
+
+## Decisions Tim can change
+(none yet)
+
+## Phone tests for Tim
+(none yet)
