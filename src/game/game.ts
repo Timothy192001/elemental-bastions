@@ -10362,7 +10362,7 @@ export class Game {
         },
         /** MASTER_PLAN 8.7: the map being played, every map's id, and how many worlds were rebuilt. */
         mapInfo() {
-          return { map: currentMap().id, maps: mapList().map((m) => m.id), built: self.mapsBuilt, scene: self.scene.children.length, colliders: self.world.colliders.length }
+          return { map: currentMap().id, maps: mapList().map((m) => m.id), built: self.mapsBuilt, scene: self.scene.children.length, colliders: self.world.colliders.length, geometries: self.renderer.info.memory.geometries, textures: self.renderer.info.memory.textures }
         },
         /** Add (or replace) a map from plain data, for trying a new map before it is in map-defs.ts. */
         addMap(def: MapDef) {

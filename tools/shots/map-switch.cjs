@@ -47,7 +47,7 @@ const { chromium } = require('playwright')
       const info = await p.evaluate(() => {
         if (window.gc) window.gc()
         const m = window.__bastions.mapInfo()
-        return { map: m.map, mode: window.__bastions.snapshot().mode, built: m.built, scene: m.scene, colliders: m.colliders }
+        return { map: m.map, mode: window.__bastions.snapshot().mode, built: m.built, scene: m.scene, colliders: m.colliders, geometries: m.geometries, textures: m.textures }
       })
       rows.push({ round: r, slot: i + ':' + id, ...info, loadS, heapMB: await heapMB() })
       console.log(JSON.stringify(rows[rows.length - 1]))
