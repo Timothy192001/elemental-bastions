@@ -212,6 +212,8 @@ import { CombatHud } from './combat-hud.ts' // combat-depth 5
 import { EndingMarks } from './combat-marks.ts' // combat-depth 5
 import { REWARD, parryExtra } from './rewards.ts' // combat-depth 6
 import { wasPerfect } from './guard.ts' // combat-depth 6
+import { EVADE, perfectDodge } from './evade.ts' // combat-depth 7
+import { EvadeVisuals } from './evade-visuals.ts' // combat-depth 7
 import { LAB, PRESS_ACTIONS, dummyPlan, makePress, normalizeBehaviour, pressesAt, prunePresses, type DummyBehaviour, type Press, type PressAction } from './combat-lab.ts'
 import {
   cameraPull,
@@ -821,6 +823,8 @@ export class Game {
   // combat-depth 5: the Balance bars (`ebb-`) and the Ending marks over broken fighters
   private fightHud!: CombatHud
   private endMarks!: EndingMarks
+  // combat-depth 7: the perfect dodge's after-image and Shed Step's husks
+  private evadeVis!: EvadeVisuals
   private hintT = 0
   private nextId = 1
   private startersMade = false
@@ -1216,6 +1220,7 @@ export class Game {
     this.hurtFx = new HurtOverlay(this.hurtEl, (share) => this.post.setDrain(share))
     this.fightHud = new CombatHud(document.getElementById('hud') as HTMLElement, document.getElementById('hpfill')?.parentElement ?? null) // combat-depth 5
     this.endMarks = new EndingMarks(this.scene) // combat-depth 5
+    this.evadeVis = new EvadeVisuals(this.scene) // combat-depth 7
     this.post.setTier(this.perf.tier)
     this.compileIntoScene()
     this.world.setPlantDetail(this.perf.tier)
@@ -1663,6 +1668,7 @@ export class Game {
     this.stormSlowT = 0
     this.fightSlowT = 0 // combat-depth 3
     this.fight.clear()
+    this.evadeVis.clear() // combat-depth 7
     this.stormOwner = null
     this.botStormTarget = null
     this.botStormFire = false
@@ -7537,6 +7543,7 @@ export class Game {
 
   // combat-depth 5: the Balance bars and the Ending marks, every frame on real time
   private updateFightHud(raw: number, me: Fighter | null): void {
+    this.evadeVis.update(raw * (this.fightSlowT > 0 ? this.fightSlowK : 1)) // combat-depth 7
     const marks = this.endMarks
     marks.begin(raw)
     if (me && this.fight.bal.size > 0) {
@@ -7556,6 +7563,40 @@ export class Game {
       this.fight.isBroken(me.id),
       t ? { name: `${ELEMENTS[t.faction].name} ${this.balanceKind(t)}`, hp: t.hp / t.maxHp, balance: this.fight.balanceShare(t.id), broken: this.fight.isBroken(t.id) } : null,
     )
+  }
+
+  // combat-depth 7: a dodge started just before a foe's blow lands is PERFECT (D2b): the blow whiffs (the
+  // roll's i-frames), the world slows when the player is in it, an after-image stays behind, and the dodger's next
+  // attack within 0.8 s is a COUNTER (+50% damage, +30 balance). Bots get the counter too (same rules).
+  private checkDodges(): void {
+    for (const d of this.fighters) {
+      if (!d.alive || !d.mv.dodged) continue
+      for (const a of this.fighters) {
+        if (!a.alive || a === d || !this.foe(a.faction, d.faction)) continue
+        if (Math.hypot(a.x - d.x, a.z - d.z) > a.reach + 1.5) continue
+        const tth = this.timeToBlow(a)
+        if (tth < 0 || !perfectDodge(tth, d.bendEl)) continue
+        this.fight.grantBonus(d.id, 'counter', EVADE.counterTime, EVADE.counterDmg, EVADE.counterBal, false)
+        this.fight.event('perfect-dodge', d.id, a.id, tth.toFixed(3))
+        if (this.labOn) this.labLog('perfect-dodge', d, a, { note: 'COUNTER READY' })
+        if (d.role === 'player') {
+          this.slowFight(EVADE.slowScale, EVADE.slowTime)
+          this.evadeVis.afterImage(d.x, heightAt(d.x, d.z) + d.mv.y, d.z, d.yaw, d.bendEl)
+        }
+        break
+      }
+    }
+  }
+
+  /** combat-depth 7: seconds until this fighter's blow lands (-1 = no blow on the way) */
+  private timeToBlow(a: Fighter): number {
+    if (a.role === 'player') {
+      const c = a.combo
+      if (c.step < 0) return -1
+      const h = COMBOS[a.bendEl][c.step]
+      return c.t < h.hitAt ? h.hitAt - c.t : -1
+    }
+    return a.swing >= 0 && a.swing < 0.18 ? 0.18 - a.swing : -1
   }
 
   /** combat-depth 6: world slow motion for `sec` s of real time (Reduce motion: never below 0.6x) */
@@ -7806,6 +7847,7 @@ export class Game {
     this.kitBusy = Math.max(0, this.kitBusy - dt)
     this.stepShot(p, dt)
     this.kit.update(dt)
+    this.checkDodges() // combat-depth 7
     this.fight.update(dt) // combat-depth 3
     // Harmony Storm (9.6): the orbit fires at the foe nearest the camera's line
     const was = this.storm.active

@@ -97,6 +97,18 @@ const SEQUENCES = {
     }
     return { info: await B(() => window.__bastions.combatInfo()), ...out }
   },
+  // Step 7: a dodge 0.08 s before the dummy's blow is perfect (COUNTER READY), 0.3 s before is not
+  'perfect-dodge': async (B) => {
+    await B((foe) => { window.__bastions.combatLog(true); return window.__bastions.spawnDummy(foe, 'attack2s', 2.2) }, FOE)
+    await B(() => { window.__bastions.press('dodge', 1.18 - 0.08); window.__bastions.press('dodge', 3.18 - 0.3) })
+    await B(() => window.__bastions.advanceSim(4))
+    return B(() => {
+      const h = window.__bastions
+      const info = h.combatInfo()
+      const log = h.combatLog(true).filter((e) => e.kind !== 'swing')
+      return { info, events: log.map((e) => `${e.t}s ${e.kind}${e.note ? ' ' + e.note : ''}`), fight: h.fightInfo().last }
+    })
+  },
   // a dodge just before the dummy's blow
   'dodge': async (B) => {
     await B((foe) => { window.__bastions.combatLog(true); return window.__bastions.spawnDummy(foe, 'attack2s', 2.2) }, FOE)

@@ -9,7 +9,7 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 | 4 | Balance rules | DONE | (this commit) | `balance.ts` (pure, tested): bars per kind, light-hit numbers per element, blocks 60%, parries (normal / perfect, flurry +25% within 1.2 s), recovery after 1.0 s (enemies 0.6 s) at 16/s, x2 guarding, slower at low health; Broken times per kind, reset to 50%, player safety roll after 0.5 s. Not wired into play yet (Step 5) |
 | 5 | Balance in the fight | DONE (PARTIAL) | (this commit) | Every fighter has a Balance bar (kept in the CombatRunner, not on Fighter, so game.ts stays small): hits, blocks (60%) and parries (attacker +30, defender +4) fill it; full = Broken (stunT: no attack, block or dodge; the stagger pose), x1.5 damage on broken soldiers, player safety roll after 0.5 s. `combat-hud.ts` (`ebb-`): bar under the player's health, top-centre target card (health + balance; orange from 80%, red broken). `combat-marks.ts`: Ending mark sprite over broken fighters (pool 8). Lab: 9 clean Earth lights break a standing captain dummy, 17 on a blocking one (the 60% block rule: 9 x 12 = 108 is the clean count); broken 2.2 s, bar back to 50%. Enemy recovery delay 0.6 -> 0.9 s (Earth's own combo has 0.95 s gaps; a blocking foe recovered between hits). PARTIAL: the horde (Fortress Siege's hundreds of 1-2-hit ashigaru) has no bar, they die before one would matter; the broken pose reuses the stagger clip (no new Hit_Knockback slow + one-knee hold) |
 | 6 | Perfect parry and anti-mash | DONE (PARTIAL) | (this commit) | guard.ts: window split PERFECT (first 0.067 s) / NORMAL (to 0.18 s), early press = block, anti-mash (each press within 0.5 s of letting go shrinks the window 0.05 s, min 0.04 s; a parry or 0.5 s rest resets), `perfect` event; tests. Rewards (`rewards.ts`, tested): hit-stop 0.10 s, slow-mo 0.35x for 0.35 s (Reduce motion 0.6x), chime (`audio.chime`), white flash at the fist, attacker stagger 0.9 s, riposte window 0.8 s (+40% damage, +20 balance, unblockable) through `fight.grantBonus` / `takeBonus`. Flavours: Earth 0.6 s hit armour, Fire 2 s scorch, Water +0.03 s window. Lab: PERFECT at a press 0.05 s before the hit (logged 0.033 s, the 1/30 s tick), NORMAL at 0.12 s (0.1). PARTIAL: Water's shot redirect is not done (bend shots are flown in updateBends; sending one back needs shot ownership changes in game.ts that look-and-move also edits) |
-| 7 | Perfect dodge and Read Counter | TODO |  |  |
+| 7 | Perfect dodge and Read Counter | DONE (PARTIAL) | (this commit) | `evade.ts` (pure, tested): EVADE (perfect 0.12 s, Air 0.16 s, slow-mo 0.4x 0.5 s, counter 0.8 s +50% damage +30 balance), `perfectDodge`, `readCounter`, `ghostAlpha`. game.ts reads move.ts's `dodged` event (move.ts untouched) in `checkDodges`: a dodge within the window before any foe's blow (`timeToBlow`: bot swing 0.18 s, the player's combo hitAt) grants the counter; bots too. After-image in `evade-visuals.ts`. Lab: dodge 0.08 s before the blow -> perfect-dodge COUNTER READY (0.047 s at the tick). PARTIAL: the after-image is a simple element-coloured silhouette, not the captain's lowest LOD (cloning a skinned captain per dodge is not cheap on a phone); Read Counter is written and tested but only fires once peril thrusts exist (Step 31) |
 | 8 | Shed Step (substitution) | TODO |  |  |
 | 9 | Bots play by balance | TODO |  |  |
 | 10 | Phase B check | TODO |  |  |
@@ -44,7 +44,7 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 | 39 | Phone and performance pass | TODO |  |  |
 | 40 | Release candidate (READY FOR DEPLOY) | TODO |  |  |
 
-Done: 6/40
+Done: 7/40
 
 ## Baseline numbers (Step 2, 12 Dec, cloud container with software graphics: compare runs on the same machine only)
 - busy.cjs medium bastions (desktop 1280x720, seed 7): frame 18.03 ms (sim 2.79, visuals 2.42, render 12.82), 578 draw calls, 2.40 M triangles, 263 particles, 185 alive, 12 full captains. The scene matches docs/look/BUSY.md (579 calls, 2.39 M triangles); the ms are higher because this machine is slower.
@@ -79,5 +79,6 @@ guard.ts, combo.ts, bend.ts, hurt.ts, react.ts, sim.ts or signature.ts, which is
 - (Step 3, naming only) The combat runner is `this.fight` in the code because `this.combat` already meant the damage numbers. No effect on play.
 
 ## Phone tests for Tim
+- Step 7: NEEDS PHONE TEST: "Swipe left or right on Jump just as an enemy punch is about to land: does the world slow down and a faint copy of you stay behind? Punch straight after: does it hit harder?"
 - Step 6: NEEDS PHONE TEST: "Swipe down on Jump just before a punch lands: do you feel the freeze, the slow-down and the chime? Then punch straight back: does it go through his block?"
 - Step 5: NEEDS PHONE TEST: "Punch a blocking enemy captain until his guard breaks: can you see the bar under his health fill, turn orange, then red with a gold mark over his head?"
