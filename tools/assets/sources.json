@@ -403,6 +403,23 @@
         "models/rigged/Wind.glb"
       ],
       "note": "The rigged captains combine the samurai sculpts (see project:samurai-sculpts), this face and hair, and the UAL skeleton; built with Character Forge and tools/rigging/rig_samurai.py"
+    },
+    {
+      "id": "quaternius:ual2-standard-extra",
+      "name": "Universal Animation Library 2 (Standard): get-up clip",
+      "author": "Quaternius",
+      "source": "Quaternius",
+      "url": "https://quaternius.itch.io/universal-animation-library-2",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "fetched": "2026-12-12",
+      "aiAssisted": false,
+      "stage": "realism-7",
+      "usedFor": "LayToIdle: a knocked-down captain gets up from lying on the back (was the fall played backwards)",
+      "files": [
+        "models/rigged/captain_extra.glb"
+      ],
+      "note": "Downloaded by Tim (itch.io). Copied unchanged onto the captain skeleton by tools/models/extra_anims.py, packed by tools/models/pack_anims.py. Table in src/game/extra-clips.ts."
     }
   ]
 }

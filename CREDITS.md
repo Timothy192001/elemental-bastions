@@ -26,6 +26,7 @@ rips, or Mixamo files redistributed as standalone animations. Code licences: `TH
 | Grey Roof Tiles (texture) | Rob Tuytel | [Poly Haven](https://polyhaven.com/a/grey_roof_tiles) | 2026-12-11 | Far capital roofs (Stage 2) |
 | Plastered Wall 03 (texture) | Rob Tuytel | [Poly Haven](https://polyhaven.com/a/plastered_wall_03) | 2026-12-11 | Far capital plaster (Stage 2) |
 | Rock Boulder Cracked (texture) | Dario Barresi, Dimitrios Savva | [Poly Haven](https://polyhaven.com/a/rock_boulder_cracked) | 2026-12-11 | Mountain rock (Stage 4) |
+| Universal Animation Library 2 (Standard): LayToIdle clip | Quaternius | [itch.io](https://quaternius.itch.io/universal-animation-library-2) | 2026-12-12 | The get-up after a knockdown, `models/rigged/captain_extra.glb` (Stage 7) |
 
 ## Needs credit (CC BY)
 

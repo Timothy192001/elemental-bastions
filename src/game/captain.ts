@@ -9,6 +9,7 @@
 // speed-blended idle / walk / jog / sprint base, and one full-body action on top (jump, roll, block,
 // combo hit, hit reaction, death) that fades in and out. The rules stay where they are; this only
 // decides what the body looks like doing them.
+import { EXTRA_CLIPS, getupPace } from './extra-clips.ts'
 import { castOnTheMove, castPace } from './move-anim.ts'
 import * as THREE from 'three'
 import { REACT, downPhase, flinch, type HitSide } from './react.ts'
@@ -556,10 +557,15 @@ export class CaptainAnimator {
         if (a) this.start('down', a, Infinity, a.getClip().duration / (REACT.down.fall + 0.25))
       }
     } else if (down === 'rise') {
-      // ... and the same fall played backwards is the get-up
+      // ... the get-up: UAL2's LayToIdle (stage 7) when loaded, else the same fall played backwards
       if (this.overKey !== 'getup') {
-        const a = this.action('getup', 'Death01', 0, 30)
-        if (a) {
+        const g = EXTRA_CLIPS.getup
+        const up = this.clips.has(g.clip) ? this.action('getup-ual2', g.clip, g.from, g.to) : null
+        const a = up ?? this.action('getup', 'Death01', 0, 30)
+        if (up) {
+          const left = REACT.down.fall + REACT.down.lie + REACT.down.rise - s.downT
+          this.start('getup', up, left, getupPace(REACT.down.rise))
+        } else if (a) {
           const left = REACT.down.fall + REACT.down.lie + REACT.down.rise - s.downT
           this.start('getup', a, left, -a.getClip().duration / REACT.down.rise)
           a.time = a.getClip().duration
@@ -1606,7 +1612,14 @@ function loadAnims(): Promise<THREE.AnimationClip[]> {
     animPromise = loader
       .loadAsync('./models/rigged/captain_anims.glb')
       .then((g) => g.animations)
-      .catch(() => [])
+      .catch(() => [] as THREE.AnimationClip[])
+      // extra clips (realism stage 7, Quaternius UAL2, CC0): small, optional; a captain plays without them
+      .then((clips) =>
+        loader
+          .loadAsync(EXTRA_CLIPS.file)
+          .then((g) => clips.concat(g.animations))
+          .catch(() => clips),
+      )
   }
   return animPromise
 }

@@ -16,7 +16,7 @@ that plan owns. Never pushed to main or to `look-and-move`.
 | 4 | Mountains, cliffs, terrain, far view | DONE | 5ce8a92 | Sharper crests, strata, scanned rock on steep far land, higher snow line |
 | 5 | Trees, bamboo, flowers, grass | TODO | | look-and-move 66-69 already rebuilt trees and grass |
 | 6 | Soldiers that look like an army | TODO | | |
-| 7 | More melee and movement clips (CC0) | WAITS ON TIM | | Needs Quaternius UAL2 download |
+| 7 | More melee and movement clips (CC0) | DONE (get-up) | see git log | UAL2 Standard has 28 clips the game lacks, but no strafe, shove or cheer: most are farming, zombie, phone, shield and climbing. Took LayToIdle as the knockdown get-up (`captain_extra.glb`, 107 KB, `extra-clips.ts`); was the fall played backwards |
 | 8 | Element effects with depth | WAITS ON TIM | | Needs Kenney particle downloads |
 | 9 | Crowd flow, gates, assaults | TODO | | look-and-move 54 is building formations |
 | 10 | Phone optimisation, polish, credits | TODO | | |
