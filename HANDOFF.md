@@ -18,6 +18,16 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-12 — Combat depth, Step 37: How to play and tutorial (branch `combat-depth`).** How to play: `fight-guide.ts` / `fight-guide.test.ts`, tutorial.ts Fighting button, README, gamepad.ts PAD_HELP.
+- **2026-12-12 — Combat depth, Step 36: Dojo (branch `combat-depth`).** Dojo: `dojo.ts` / `dojo.test.ts`, `dojo-hud.ts`, game.ts `updateDojo`.
+- **2026-12-12 — Combat depth, Step 35: Duel mode (branch `combat-depth`).** Duel mode: `duel.ts` / `duel.test.ts`, `duel-hud.ts`, modes.ts 'duel', setup-panel.ts `renderDuel`, flow.ts duel end screen, game.ts `setupDuel` / `duelRound` / `stepDuelMode`. Script `MODE=duel tools/shots/duel.cjs`.
+- **2026-12-12 — Combat depth, Step 34: Standoff (branch `combat-depth`).** Standoff: `standoff.ts` / `standoff.test.ts`, `standoff-hud.ts`, game.ts `challengeInput` / `startStandoff` / `stepStandoff` / `resolveStandoff` / `stepStreak`. Lab `combat-lab.cjs standoff`.
+- **2026-12-12 — Combat depth, Step 33: Phase F check (branch `combat-depth`).** Phase F check passed (tells, perils, tokens, rivals).
+- **2026-12-12 — Combat depth, Step 32: Rival captains (branch `combat-depth`).** Rivals: `rival.ts` / `rival.test.ts`, account.ts `rivals` / `beatRival`, warlord-bar.ts rival styling, game.ts `stepRival` / `callRival`. Lab `combat-lab.cjs rival`.
+- **2026-12-12 — Combat depth, Step 31: Peril attacks and attack tokens (branch `combat-depth`).** Perils and attack tokens: peril.ts (`PERIL`, `perilOutcome`, `headStomp`, `TOKENS`), `peril-visuals.ts`, `audio.peril`, game.ts `botPeril` / `startPeril` / `stepPerils`. Lab `combat-lab.cjs peril`.
+- **2026-12-12 — Combat depth, Step 30: Tells (branch `combat-depth`).** Tells: `tells.ts` / `tells.test.ts`, `tell-visuals.ts`, game.ts `addTell` from `warnSwing` and `botStartHeavy`.
+- **2026-12-12 — Combat depth, Step 29: Phase E check (branch `combat-depth`).** Phase E check passed (Surge, Ultimates, Awakening, Last Breath, Endings).
+- **2026-12-12 — Combat depth, Step 28: Ending Strikes (branch `combat-depth`).** Ending Strikes: `finisher.ts` (pure, `finisher.test.ts`), game.ts `tryEnding` / `startEnding` / `stepEndings` / `tryGroundFinish`, red-gold diamond in combat-marks.ts. Lab `combat-lab.cjs ending`; strip `combat-strip.cjs e-end` -> docs/combat/e-endings.jpg.
 - **2026-12-12 — Combat depth, Step 27: Last Breath (branch `combat-depth`).** Last Breath: once a match under 30% health, hold Surge: 25% of the foe's health, back in 12 s if blocked or missed.
 - **2026-12-12 — Combat depth, Step 26: Awakening (branch `combat-depth`).** Awakening: hold Surge 0.5 s with 3 segments, +15% damage for 10 s, half Energy, grey health on blocks, Release = 70% Ultimate.
 - **2026-12-12 — Combat depth, Step 25: Ultimates (branch `combat-depth`).** Ultimates (ultimate.ts, ultimate-visuals.ts; game.ts startUlt / stepUlt / ultChoreo / ultBlow / endUlt / ultCamera). 30% of a captain, soldiers die, caster untouchable in the cinematic. Pictures docs/combat/e-ultimates.jpg. The code for Steps 26-28 was written alongside and lands in the same commit; each is recorded in its own row.

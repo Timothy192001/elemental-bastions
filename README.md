@@ -70,6 +70,19 @@ Desktop
   - Enemy and allied fighters use their element's techniques too, so watch for a bubbling patch of ground, a wheel of fire or a boulder lifting out of the earth
 - Scroll the wheel to step the camera in or out
 
+Fighting (the same on every device; How to play → **Fighting** lists your device's buttons, and each line has a Dojo drill: Play → Duel → Dojo)
+
+- **Light** J or click (X; tap Punch on a phone): up to four chain into a combo
+- **Heavy** L or U (RT; swipe up on Punch, or the Heavy button with full phone controls): slow and hard, shrugs off light hits; hold to charge. After 1-3 lights it is an ender: Rising (launch), Breaker (smashes guard) or your element's own
+- **Block / parry** hold K (LT): start it just before a hit to parry, very late for a Perfect parry (slow-down, free counter)
+- **Dodge** C (B): dodge right as a blow arrives for a Perfect dodge. Dodge while being hit: **Shed Step** (three pips) leaves a husk and blinks you clear
+- **Balance** the thin bar under health. Empty = Broken: a red diamond shows, punch it for an **Ending Strike**
+- **Surge** V (LB and RB together; the round Surge button): one segment = Surge Strike, three = your Ultimate; hold with three for Awakening, at low health for Last Breath
+- **Elements** a hit leaves a coloured ring; another element on it causes a reaction (STEAM, FREEZE ...). Water beats Fire, Fire beats Air, Air beats Earth, Earth beats Water
+- **Tells and perils** a star glints before a foe strikes (gold = cannot be blocked). A red ring under a foe is a peril: sidestep a thrust, jump a sweep
+- **Challenge** hold block still beside a lone captain (or tap Challenge on a phone): a standoff. Hold Punch and let go the moment he moves
+- **Duel** mode (Ruined Plain): one rival, rounds, and the Dojo practice dummy
+
 Controller (Xbox, PlayStation or any standard pad; plug it in or pair it, then press a button)
 
 - Left stick runs (push it all the way, or click it, to sprint). Right stick looks

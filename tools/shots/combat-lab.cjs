@@ -369,6 +369,86 @@ const SEQUENCES = {
     }, FOE)
     return { cap, sol, info: await B(() => window.__bastions.combatInfo()) }
   },
+  // Step 31: perils: each kind from a peril dummy, answered wrong (block) and right (jump / sidestep / Read Counter)
+  'peril': async (B) => {
+    const out = {}
+    const cases = [
+      ['thrust', 'block'], ['thrust', 'sidestep'], ['thrust', 'forward'],
+      ['sweep', 'block'], ['sweep', 'jump'], ['sweep', 'stomp'],
+      ['grab', 'block'], ['grab', 'sidestep'],
+      ['storm', 'none'], ['storm', 'jump'],
+    ]
+    for (const [kind, answer] of cases) {
+      out[`${kind}/${answer}`] = await B(({ kind, answer, foe }) => {
+        const h = window.__bastions
+        h.combatLog(true)
+        h.labPeril(kind)
+        h.setHealth(1)
+        const d = h.spawnDummy(foe, 'peril5s', kind === 'thrust' ? 6 : kind === 'storm' ? 5 : 2.2, 3000, 'samurai')
+        h.hold({ yaw: 0 })
+        // the dummy's peril starts at 1 s and lands 0.6 s later; answer 0.15 s before it lands
+        const at = 1.45
+        if (answer === 'block') h.press('block', 0.9, 1.0)
+        if (answer === 'jump' || answer === 'stomp') h.press('jump', at - 0.05)
+        if (answer === 'stomp') { h.hold({ yaw: 0, forward: 1 }); h.press('jump', at + 0.25) }
+        if (answer === 'sidestep') { h.hold({ yaw: 0, strafe: 1 }); h.press('dodge', at) }
+        if (answer === 'forward') { h.hold({ yaw: 0, forward: 1 }); h.press('dodge', at) }
+        const hp0 = h.combatInfo().player.hp
+        h.advanceSim(2.4)
+        h.hold({ yaw: 0 })
+        const log = h.combatLog(true).filter((e) => e.kind.startsWith('peril') || e.kind === 'head-stomp').map((e) => `${e.t}s ${e.kind} ${e.note || ''}`)
+        return { hpLost: +(hp0 - h.combatInfo().player.hp).toFixed(1), log, dummy: d.id }
+      }, { kind, answer, foe: FOE })
+      await B(() => { window.__bastions.advanceSim(1.5) })
+    }
+    await B(() => window.__bastions.labPeril(null))
+    return { ...out, tokens: await B(() => window.__bastions.tokenInfo()), info: await B(() => window.__bastions.combatInfo()) }
+  },
+  // Step 32: call the rival, take its first pip (it rises again), then its second (beaten)
+  'rival': async (B) => {
+    return B(() => {
+      const h = window.__bastions
+      h.combatLog(true)
+      const r = h.labRival()
+      if (!r) return { none: true }
+      h.advanceSim(0.5)
+      const first = h.rivalInfo()
+      h.labStrike(r.id, 'earth', false, r.maxHp * 3)
+      h.advanceSim(1)
+      const second = h.rivalInfo()
+      h.labStrike(r.id, 'earth', false, r.maxHp * 0.6)
+      h.advanceSim(0.2)
+      const phase = h.rivalInfo()
+      h.labStrike(r.id, 'earth', false, r.maxHp * 3)
+      h.advanceSim(0.5)
+      const log = h.combatLog(true).filter((e) => e.kind.startsWith('rival')).map((e) => `${e.t}s ${e.kind} ${e.note || ''}`)
+      return { called: r, first: first.rival, afterPip: second.rival, phase: phase.rival, end: h.rivalInfo(), log, info: h.combatInfo() }
+    })
+  },
+  // Step 34: standoff win (let go just after the foot slides) and loss (let go early)
+  'standoff': async (B) => {
+    const out = {}
+    for (const how of ['win', 'early', 'late']) {
+      out[how] = await B(({ how, foe }) => {
+        const h = window.__bastions
+        h.combatLog(true)
+        h.setHealth(1)
+        const d = h.spawnDummy(foe, 'stand', 8, 3000, 'samurai')
+        h.hold({ yaw: 0 })
+        const plan = h.labStandoff(d.id, how === 'win' ? 11 : 12)
+        if (!plan) return { none: true }
+        const hold = how === 'win' ? plan.slideAt + 0.08 : how === 'early' ? 0.6 : plan.slideAt + plan.window + 0.4
+        h.press('light', 0.01, hold)
+        const hp0 = h.combatInfo().player.hp
+        h.advanceSim(hold + 0.4)
+        const log = h.combatLog(true).filter((e) => e.kind.startsWith('standoff')).map((e) => `${e.t}s ${e.kind}${e.dmg !== undefined ? ' ' + e.dmg : ''} ${e.note || ''}`)
+        const u = h.unit(d.id)
+        return { plan, log, info: h.standoffInfo().log.slice(-1)[0], dummyHp: u && u.hp, playerLost: +(hp0 - h.combatInfo().player.hp).toFixed(1), broken: (h.fightInfo().bal[d.id] || {}).broken }
+      }, { how, foe: FOE })
+      await B(() => window.__bastions.advanceSim(2))
+    }
+    return { ...out, info: await B(() => window.__bastions.combatInfo()) }
+  },
   // Step 16: Combo assist on: four light taps at a vanguard: lights 1-3 blocked, the 4th becomes the Breaker
   // (assist) and opens the shield
   'assist': async (B) => {

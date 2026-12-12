@@ -56,6 +56,8 @@ export interface MatchRecord {
   linesTotal?: number
   bandLost?: number
   why?: 'throne' | 'tickets' | 'time' | null
+  /** combat-depth 35: the duel's rounds won / lost, the opponent, and the fight stats (D12) */
+  duel?: { won: number; lost: number; foe: string; perfectParries: number; perfectDodges: number; reactions: number; endings: number; bestCombo: number }
 }
 
 export interface StatRow {
@@ -88,6 +90,23 @@ export function endScreen(r: MatchRecord, winLine: string): EndScreen {
     { label: 'Times fallen', value: whole(r.deaths) },
     { label: 'Class', value: r.className },
   ]
+  if (r.mode === 'duel' && r.duel) {
+    const d = r.duel
+    return {
+      kicker: r.win ? 'Duel won' : 'Duel lost',
+      title: r.win ? `You beat ${d.foe}` : `${d.foe} wins`,
+      body: `Rounds ${d.won} to ${d.lost}.`,
+      rows: [
+        { label: 'Rounds', value: `${whole(d.won)} – ${whole(d.lost)}` },
+        { label: 'Perfect parries', value: whole(d.perfectParries) },
+        { label: 'Perfect dodges', value: whole(d.perfectDodges) },
+        { label: 'Reactions', value: whole(d.reactions) },
+        { label: 'Ending Strikes', value: whole(d.endings) },
+        { label: 'Best combo', value: whole(d.bestCombo) },
+        { label: 'Time', value: formatTime(r.seconds) },
+      ],
+    }
+  }
   if (r.mode === 'stand') {
     const held = whole(r.waves ?? 0)
     const best = r.best ? ` ${r.best}` : ''

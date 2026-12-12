@@ -166,6 +166,12 @@ export class CombatRunner {
     return true
   }
 
+  /** combat-depth 35: a new Duel round: Balance and Shed pips back to fresh */
+  resetFighter(id: number): void {
+    this.bal.delete(id)
+    this.shed.delete(id)
+  }
+
   /** combat-depth 28: an Ending Strike refills Shed pips */
   refillShed(id: number, pips: number): void {
     const s = this.shed.get(id)
@@ -259,7 +265,12 @@ export class CombatRunner {
     return true
   }
 
+  /** combat-depth 35: events the player made this match, by kind (the Duel's end screen) */
+  readonly mine = new Map<string, number>()
+  playerId = -1
+
   event(kind: string, by: number, on: number, note?: string): void {
+    if (by === this.playerId && by >= 0) this.mine.set(kind, (this.mine.get(kind) ?? 0) + 1)
     if (this.events.length >= 200) this.events.shift()
     const e: CombatEvent = { t: +this.time.toFixed(3), kind, by, on }
     if (note) e.note = note
@@ -267,6 +278,7 @@ export class CombatRunner {
   }
 
   clear(): void {
+    this.mine.clear()
     this.target = -1
     this.events.length = 0
     this.bal.clear()

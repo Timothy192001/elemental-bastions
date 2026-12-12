@@ -8,6 +8,8 @@
 // env: PORT (default 47431), PHONE=1 (844x390 touch phone), SKILL recruit | samurai | shogun, SECONDS (60),
 //      QUALITY (medium), ELEMENT (earth), FOE (fire), EVENTS=0 (counts only)
 // BOTS=1 (combat depth Step 9): no player fight; two bot captains (A, B: default fire, water) fight each other for
+// MODE=duel (combat depth Step 35): the real Duel mode (rounds, the opening standoff off), the same scripted player
+//      against the Duel's opponent; prints the rounds as they go.
 //      SECONDS (default 180) by advanceSim only, a new pair when one falls. Prints breaks and parries per side and the
 //      longest stun anyone was held in (a stun-lock check: must stay under 3 s).
 const { startMatch } = require('./combat-common.cjs')
@@ -23,9 +25,11 @@ const median = (xs) => {
 
 ;(async () => {
   if (process.env.BOTS === '1') return botDuel()
-  const run = await startMatch({ element: ELEMENT, skill: process.env.SKILL || 'samurai', quality: process.env.QUALITY || 'medium', port: 47431 })
+  const DUELMODE = process.env.MODE === 'duel'
+  const run = await startMatch({ element: ELEMENT, skill: process.env.SKILL || 'samurai', quality: process.env.QUALITY || 'medium', port: Number(process.env.PORT) || 47431, ...(DUELMODE ? { map: 'ruined-plain', mode: 'duel' } : {}) })
   const { B } = run
-  await B((foe) => {
+  if (DUELMODE) await B(() => { window.__bastions.combatLog(true); window.__bastions.duelSetup({ standoff: false }) })
+  else await B((foe) => {
     const h = window.__bastions
     h.labQuiet()
     h.warp(0, -34)
@@ -40,16 +44,23 @@ const median = (xs) => {
     const r = await B(([s, frames]) => {
       const h = window.__bastions
       const i = h.combatInfo()
-      if (!i.player || !i.target || i.target.hp <= 0) return { over: true }
+      const dm = h.duelInfo && h.duelInfo()
+      if (dm && dm.active) {
+        if (dm.status !== 'play') return { over: true }
+        i.target = dm.foe
+        i.player = dm.player
+      }
+      if (!i.player || !i.target || (!dm?.active && i.target.hp <= 0)) return { over: true }
       const yaw = Math.atan2(i.target.x - i.player.x, i.target.z - i.player.z)
       const dist = Math.hypot(i.target.x - i.player.x, i.target.z - i.player.z)
       const guard = s % 4 === 3
       h.hold({ yaw, forward: dist > 2.2 && !guard ? 1 : 0, attack: !guard, block: guard })
       const c = h.frameCost(frames, true)
       if (frames < 30) h.advanceSim((30 - frames) / 30)
-      return { sim: c.sim, visuals: c.visuals, render: c.render, calls: c.calls }
+      return { sim: c.sim, visuals: c.visuals, render: c.render, calls: c.calls, duel: dm && dm.active ? `${dm.phase} r${dm.round} ${dm.wins.join('-')} t${dm.t}` : '' }
     }, [s, FRAMES])
     if (r.over) break
+    if (r.duel && s % 5 === 0) console.error('duel', r.duel)
     blocks.push(r)
   }
   const out = await B(() => {
@@ -59,7 +70,7 @@ const median = (xs) => {
     const log = h.combatLog()
     const kinds = {}
     for (const e of log) kinds[e.kind] = (kinds[e.kind] || 0) + 1
-    return { info, log, kinds }
+    return { info, log, kinds, duel: h.duelInfo ? h.duelInfo() : null }
   })
   const m = (k) => +median(blocks.map((b) => b[k])).toFixed(2)
   const frame = blocks.map((b) => b.sim + b.visuals + b.render)
@@ -76,6 +87,7 @@ const median = (xs) => {
     player: out.info.player && { hp: out.info.player.hp, maxHp: out.info.player.maxHp },
     foe: out.info.target && { hp: out.info.target.hp, maxHp: out.info.target.maxHp },
     events: out.kinds,
+    duel: out.duel,
     errors: run.errors,
   }
   if (process.env.EVENTS !== '0') for (const e of out.log) console.log('event', JSON.stringify(e))

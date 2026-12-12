@@ -77,6 +77,29 @@ const SCENES = {
       ['after', () => window.__bastions.advanceSim(0.5)],
     ],
   },
+  // Step 28: an element's Ending Strike (ELEMENT env; `e-endings` joins the four rows): on a Broken captain dummy
+  // (35%, kneels) and then on a Broken soldier (it leaves as ash / mist / stone / wind)
+  'e-end': {
+    element: process.env.ELEMENT || 'fire',
+    foe: (process.env.ELEMENT || 'fire') === 'water' ? 'fire' : 'water',
+    setup: (foe) => {
+      const h = window.__bastions
+      h.combatLog(true)
+      window.__foeEl = foe
+      window.__dummy = h.spawnDummy(foe, 'stand', 2.2, 3000, 'samurai').id
+      h.labBreak(window.__dummy)
+      h.advanceSim(0.1)
+      h.press('light', 0.02, 0.1)
+    },
+    frames: [
+      ['captain: wind-up', () => window.__bastions.advanceSim(0.3)],
+      ['captain: the blow', () => window.__bastions.advanceSim(0.28)],
+      ['captain: after', () => window.__bastions.advanceSim(0.5)],
+      ['soldier: wind-up', () => { const h = window.__bastions; h.advanceSim(1.2); const pl = h.snapshot().player; h.warpFoe(pl.x + 3.5, pl.z + 1); const s = h.labSoldier(window.__foeEl, 2.2); h.labBreak(s.id); h.advanceSim(0.1); h.press('light', 0.02, 0.1); h.advanceSim(0.3) }],
+      ['soldier: the blow', () => window.__bastions.advanceSim(0.3)],
+      ['soldier: leaving', () => window.__bastions.advanceSim(0.35)],
+    ],
+  },
   'd-reactions': {
     element: 'earth',
     foe: 'water',

@@ -225,6 +225,18 @@ import { AWAKEN, startAwakening, stepAwakening, greyBack, greyFromBlock, type Aw
 import { SURGE, SURGE_STRIKE, canEmpower, gainSurge, makeSurgeButton, segments, spendSurge, stepSurgeButton, type SurgeAct, type SurgeEvent } from './surge.ts' // combat-depth 23-24
 import { ULTIMATE, flashTime, galeStep, phoenixHeight, ultCameraSpot, ultDamage, ultMove, ultTargets, type UltKind, type UltMove } from './ultimate.ts' // combat-depth 25
 import { UltimateVisuals } from './ultimate-visuals.ts' // combat-depth 25
+import { TellVisuals } from './tell-visuals.ts' // combat-depth 30
+import { tellKind, tellSeen, type TellKind } from './tells.ts' // combat-depth 30
+import { CAPTAIN_PERIL, PERIL, PERIL_NAME, headStomp, perilAnswer, perilOutcome, takeToken, type PerilKind } from './peril.ts' // combat-depth 31
+import { PerilVisuals } from './peril-visuals.ts' // combat-depth 31
+import { RIVAL, RIVALS, rivalCall, rivalFullName, rivalLine, rivalPeril, rivalPhase } from './rival.ts' // combat-depth 32
+import { recordRival } from './account-panel.ts' // combat-depth 32
+import { STANDOFF, canChallenge, judge, makePlan, streakCut, winDamage, type StandPlan, type StandResult, type StandSkill } from './standoff.ts' // combat-depth 34
+import { StandoffHud } from './standoff-hud.ts' // combat-depth 34
+import { DUEL, newDuel, parseFoe, ringPush, roundLabel, stepDuel, timeLeft, toWin, type DuelFoe, type DuelState } from './duel.ts' // combat-depth 35
+import { DuelHud } from './duel-hud.ts' // combat-depth 35
+import { dojoRead, type DojoRead } from './dojo.ts' // combat-depth 36
+import { DojoHud } from './dojo-hud.ts' // combat-depth 36
 import { ENDING, END_PARTICLES, canEnd, canGroundFinish, endDamage, endMove, type EndMove } from './finisher.ts' // combat-depth 28
 import { initSurgeTouch, type SurgeLook, type SurgeTouch } from './surge-input.ts' // combat-depth 23
 import { REACTION, canReact, clearAura, firestorm, makeReact, react, reacted, reactionDamage, stepReact, type Reaction, type ReactState } from './aura.ts' // combat-depth 19
@@ -719,7 +731,7 @@ export class Game {
   private skill: Skill = SKILL.samurai
   /** Bot skill for one fighter: Last Stand's ally heroes (9.3) fight at Samurai whatever the enemy skill. */
   private skillOf(f: Fighter): Skill {
-    return f.hero ? SKILL.samurai : f.legion === 'warlord' ? SKILL.shogun : this.skill
+    return f.hero ? SKILL.samurai : f.legion === 'warlord' || this.rival?.f === f ? SKILL.shogun : this.skill // combat-depth 32: rivals fight at shogun skill
   }
   private retreatTuning: BrainTuning = { ...BRAIN, retreatBelow: SKILL.samurai.retreatBelow }
   private acts = new WeakMap<Fighter, BotAct>()
@@ -847,6 +859,36 @@ export class Game {
   // combat-depth 5: the Balance bars (`ebb-`) and the Ending marks over broken fighters
   private fightHud!: CombatHud
   private endMarks!: EndingMarks
+  private tellVis!: TellVisuals // combat-depth 30
+  private perilVis!: PerilVisuals // combat-depth 31
+  private perils: { by: Fighter; v: Fighter; kind: PerilKind; name: string; t: number; yaw: number; x: number; z: number; done: boolean; outcome: string; jumps: number; ring: number; answer: number }[] = []
+  private perilCd = new Map<number, number>()
+  private tokens = new Map<number, number>()
+  // combat-depth 32: the rival captain this match (called once; never back once beaten)
+  private rival: { f: Fighter; el: ElementId; pips: number; phase: number; perils: number } | null = null
+  private rivalCalled = false
+  private rivalBeaten: ElementId | null = null
+  private rivalCheckT = 0
+  // combat-depth 34: the standoff (D8); `stand` is Last Stand's, so this one is `sOff`
+  private sOff: { foe: Fighter; plan: StandPlan; t: number; held: boolean; released: number | null; result: StandResult; px: number; pz: number; fx: number; fz: number; yaw: number; feintI: number; slid: boolean } | null = null
+  private sOffAfter: { until: number; cut: number; near: number; inAt: number; wasHeld: boolean } | null = null
+  private sOffHud: StandoffHud | null = null
+  private challengeHold = 0
+  private struckAt = new Map<number, number>()
+  private holdBackUntil = 0
+  private standoffLog: { result: StandResult; at: number; plan: StandPlan }[] = []
+  // combat-depth 35: the Duel (duel.ts) and its HUD; `duelFoe` is the opponent
+  private duel: DuelState | null = null
+  private duelFoe: Fighter | null = null
+  private duelPick: DuelFoe = { el: 'fire', rival: false }
+  private duelHud: DuelHud | null = null
+  private duelCallT = 0
+  private comboRun = { on: -1, n: 0, t: -9, best: 0 }
+  private dojoHud: DojoHud | null = null // combat-depth 36
+  private dojoLast: DojoRead | null = null
+  private dojoSeen = 0
+  private tellF = new Map<number, Fighter>()
+  private labPerilKind: PerilKind | null = null
   private auraRims!: AuraRims // combat-depth 18
   private auras = new Map<number, { f: Fighter; s: AuraState }>() // combat-depth 18
   private auraWorldT = 0
@@ -1302,6 +1344,8 @@ export class Game {
     { this.surgeTouch = initSurgeTouch(); this.input.surgeTouch = this.surgeTouch.held } // combat-depth 23
     this.fightHud = new CombatHud(document.getElementById('hud') as HTMLElement, document.getElementById('hpfill')?.parentElement ?? null) // combat-depth 5
     this.endMarks = new EndingMarks(this.scene) // combat-depth 5
+    this.tellVis = new TellVisuals(this.scene) // combat-depth 30
+    this.perilVis = new PerilVisuals(this.scene) // combat-depth 31
     this.auraRims = new AuraRims(this.scene) // combat-depth 18
     this.words = new ReactionWords(el('hud')) // combat-depth 19
     this.evadeVis = new EvadeVisuals(this.scene) // combat-depth 7
@@ -1773,6 +1817,28 @@ export class Game {
     this.breath.clear() // combat-depth 27
     this.grey.clear()
     this.ultVis?.clear()
+    this.tellVis?.clear() // combat-depth 30
+    this.perilVis?.clear() // combat-depth 31
+    this.perils.length = 0
+    this.perilCd.clear()
+    this.tokens.clear()
+    this.rival = null // combat-depth 32
+    this.rivalCalled = false
+    this.rivalBeaten = null
+    this.sOff = null // combat-depth 34
+    this.sOffAfter = null
+    this.challengeHold = 0
+    this.struckAt.clear()
+    this.holdBackUntil = 0
+    this.sOffHud?.hide()
+    this.duel = null // combat-depth 35
+    this.duelFoe = null
+    this.duelHud?.hide()
+    this.dojoHud?.hide()
+    this.dojoLast = null
+    this.dojoSeen = 0
+    this.comboRun = { on: -1, n: 0, t: -9, best: 0 }
+    this.tellF.clear()
     this.ultLog.length = 0
     this.surgeBtn = makeSurgeButton()
     this.words?.clear()
@@ -1900,6 +1966,8 @@ export class Game {
       this.seedHeroes(id)
     } else if (this.assault) this.seedAssault()
     else for (const faction of ORDER) this.seedArmy(faction)
+    if (this.mode.id === 'duel') this.setupDuel(player) // combat-depth 35
+    this.fight.playerId = player.id // combat-depth 35
     if (this.stand && !this.heroCards) this.heroCards = new HeroCards(this.hud)
     this.heroCards?.show(!!this.stand)
     recordEvent({ type: 'match_start', element: id })
@@ -2427,6 +2495,7 @@ export class Game {
       this.tickSpawns(dt)
       if (this.stand) this.stepStandMode(dt)
       if (this.assault) this.stepAssaultMode(dt)
+      if (this.duel) this.stepDuelMode(dt) // combat-depth 35
       this.countFielded()
       this.tickPosts(dt)
       this.checkEnd()
@@ -3392,7 +3461,8 @@ export class Game {
         f.bob += dt * (3 + mag * 9)
         if (this.regenWait > 0) this.regenWait -= dt
         else if (f.hp < f.maxHp) f.hp = Math.min(f.maxHp, f.hp + STAT.regenPerSec * dt)
-        const canAttack = !isDodging(f.mv) && !isDashing(f.mv) && !f.grd.holding && !stunned
+        const canAttack = !isDodging(f.mv) && !isDashing(f.mv) && !f.grd.holding && !stunned && !this.sOff // combat-depth 34: no attacks in a standoff
+        this.challengeInput(f, mag, dt) // combat-depth 34
         // Strike: a tap is a sword hit (buffered briefly so an early tap still chains); holding charges
         // a bend, and letting go throws it (direction held picks the move).
         if (!canAttack) cancelCharge(f.strike)
@@ -6244,6 +6314,24 @@ export class Game {
       f.cooldown = f.period * 2
       return
     }
+    if (f.role !== 'player' && !forced) {
+      // combat-depth 34: no third parties: bots near a standoff hold back through it and 8 s after
+      if ((this.sOff || this.holdBackUntil > this.matchTime) && this.sOff?.foe !== f) {
+        const pl = this.player()
+        if (pl && Math.hypot(pl.x - f.x, pl.z - f.z) < STANDOFF.holdBackRange) {
+          f.cooldown = 0.5
+          return
+        }
+      }
+      if (this.sOff?.foe === f) return
+      if (this.botPeril(f)) return // combat-depth 31
+      // combat-depth 31: attack tokens: only so many start a swing on the player at once; the rest wait their turn
+      const tg = this.minds.get(f)?.target
+      if (tg && tg.role === 'player' && !takeToken(this.tokens, f.id, this.matchTime, this.skillName(f))) {
+        f.cooldown = 0.25
+        return
+      }
+    }
     // combat-depth 17: a bot captain may open with a charged heavy or end its chain with an ender
     if (f.role !== 'player' && this.isBotCaptain(f)) {
       if (heavyBusy(this.heavyOf(f))) return
@@ -6400,7 +6488,17 @@ export class Game {
   }
 
   // A sword is coming down in `hitIn` seconds: bots in front of it in reach may plan a guard.
+  /** combat-depth 30: a glint on an enemy's attack (light / heavy by the time to contact; gold when unblockable) */
+  private addTell(att: Fighter, hitIn: number, kind: TellKind = tellKind(hitIn)): void {
+    const p = this.player()
+    if (!p || att === p || !this.foe(att.faction, p.faction)) return
+    if (!tellSeen(Math.hypot(att.x - p.x, att.z - p.z), this.fight.target === att.id)) return
+    this.tellF.set(att.id, att)
+    this.tellVis.add(att.id, kind, att.bendEl, hitIn, this.matchTime)
+  }
+
   private warnSwing(att: Fighter, hitIn: number, range = att.reach + 2.5, minDot = 0.2): void {
+    if (att.role !== 'player') this.addTell(att, hitIn) // combat-depth 30
     const fx = Math.sin(att.yaw)
     const fz = Math.cos(att.yaw)
     for (const v of this.fighters) {
@@ -6613,6 +6711,7 @@ export class Game {
     unblockable = false,
   ): void {
     if (attacker) this.tallyHit(attacker.faction, victim.faction)
+    if (attacker) this.struckAt.set(attacker.id, this.matchTime) // combat-depth 34: a challenge needs a quiet foe
     if (!victim.alive || victim.guard > 0 || isInvulnerable(victim.mv)) return
     if (this.ult && this.ult.phase === 'cine' && this.ult.by === victim) return // combat-depth 25: the caster is untouchable in the cinematic
     if (this.ends.length && this.ends.some((e) => e.by === victim)) return // combat-depth 28: i-frames through an Ending Strike
@@ -6737,6 +6836,14 @@ export class Game {
     // combat-depth 11: a clean hit stops a heavy being wound up (unless its armour took it)
     if (vh && heavyBusy(vh) && !blocked && !armoured && (vh.phase === 'charge' || vh.phase === 'startup')) cancelHeavy(vh)
     if (this.labOn) this.labLog(blocked ? 'blocked' : 'hit', attacker, victim, { dmg: damage, pressAgo: blocked ? victim.grd.sincePress : undefined }) // combat-depth 2
+    if (!blocked && attacker?.role === 'player') {
+      // combat-depth 35: the best combo (the Duel's end screen, the Dojo's counter)
+      const c = this.comboRun
+      c.n = c.on === victim.id && this.matchTime - c.t <= 1.2 ? c.n + 1 : 1
+      c.on = victim.id
+      c.t = this.matchTime
+      c.best = Math.max(c.best, c.n)
+    }
     // combat-depth 24: a blocked Surge Strike is safe: the striker slides back 2 m
     if (blocked && hc?.kind === 'surge' && attacker) {
       const bx = attacker.x - victim.x
@@ -6958,7 +7065,11 @@ export class Game {
     if (p && !stunned) f.yaw = Math.atan2(p.x - f.x, p.z - f.z)
     stepGuard(f.grd, plan.block && !stunned && f.swing < 0, dt, parryExtra(f.bendEl))
     this.rootStep(f, dt) // combat-depth 15
-    if (plan.attack && !stunned && !f.grd.holding) {
+    if (plan.attack && plan.peril && !stunned && p) {
+      // combat-depth 31: the peril dummy uses its element's captain peril (or the one a test picked)
+      const kind = this.labPerilKind ?? CAPTAIN_PERIL[f.bendEl]
+      if (this.startPeril(f, kind, p, PERIL_NAME[`captain-${f.bendEl}`])) d.perils++
+    } else if (plan.attack && !stunned && !f.grd.holding) {
       f.cooldown = 0
       this.trySwing(f, true)
       if (f.swing === 0) {
@@ -7460,7 +7571,7 @@ export class Game {
     if (v.alive) {
       const kind = this.balanceKind(v)
       const vk = e.soldier ? 'soldier' : kind === 'warlord' ? 'rival' : 'captain'
-      const dmg = endDamage(vk, v.hp, v.maxHp, 2)
+      const dmg = endDamage(vk, v.hp, v.maxHp, 1) // a rival's bar is one pip: the Ending takes it
       v.hp -= dmg
       v.hurt = 0.2
       v.hitsN++
@@ -7540,6 +7651,566 @@ export class Game {
           this.smokeFx.mist(x, y, z, ox, 3, oz, 0.8, 12)
       }
     }
+  }
+
+  // ---------------- combat-depth 32: rival captains (D11, rival.ts) ----------------
+
+  private stepRival(dt: number): void {
+    const rv = this.rival
+    if (rv) {
+      const f = rv.f
+      if (!f.alive) {
+        this.rival = null
+        return
+      }
+      const ph = rivalPhase(rv.pips, f.hp / f.maxHp)
+      if (ph > rv.phase) {
+        rv.phase = ph
+        f.stunT = Math.max(f.stunT, RIVAL.pose)
+        f.speed *= RIVAL.phaseSpeed
+        f.period /= RIVAL.phaseSpeed
+        this.announce(rivalLine(rv.el, ph as 2 | 3))
+        // phase 3: Last Breath and an Ultimate when the meter allows (the meter fills for it)
+        if (ph === 3) this.surgeV.set(f.id, Math.max(this.surgeOf(f), SURGE.max))
+        this.fight.event('rival-phase', f.id, -1, `${ph}`)
+        if (this.labOn) this.labLog('rival-phase', f, null, { note: `${ph}` })
+      }
+      return
+    }
+    if (this.rivalCalled || this.phase !== 'play' || (this.mode.id !== 'siege' && this.mode.id !== 'conquest') || this.labOn) return
+    this.rivalCheckT -= dt
+    if (this.rivalCheckT > 0) return
+    this.rivalCheckT = 1
+    if (rivalCall(this.matchTime, this.stats.kills)) this.callRival()
+  }
+
+  /** the enemy city's rival takes the field, 22 m from the player towards that city */
+  private callRival(el?: ElementId): Fighter | null {
+    const p = this.player()
+    if (!p) return null
+    const pick = el ?? ORDER.find((e) => this.foe(e, this.element) && this.coreState[e]?.alive) ?? ORDER.find((e) => this.foe(e, this.element))
+    if (!pick) return null
+    this.rivalCalled = true
+    const dx = LAYOUTS[pick].x - p.x
+    const dz = LAYOUTS[pick].z - p.z
+    const d = Math.hypot(dx, dz) || 1
+    const k = Math.min(RIVAL.spawnDist, d * 0.5)
+    const x = p.x + (dx / d) * k
+    const z = p.z + (dz / d) * k
+    const f = this.spawnFighter(pick, 'skirmish', x, z, Math.atan2(p.x - x, p.z - z), pick, { cls: 'samurai' })
+    f.maxHp *= RIVAL.hpK
+    f.hp = f.maxHp
+    f.damage *= RIVAL.damageK
+    this.rival = { f, el: pick, pips: RIVAL.pips, phase: 1, perils: 0 }
+    this.surgeV.set(f.id, 100)
+    this.announce(rivalLine(pick, 'enter'))
+    this.music.stinger('wave')
+    this.fight.event('rival', f.id, -1, rivalFullName(pick))
+    return f
+  }
+
+  // ---------------- combat-depth 35: Duel mode (D12, duel.ts) ----------------
+
+  private setupDuel(p: Fighter): void {
+    const d = this.setup.duel ?? { foe: 'fire', rounds: 3 as const, standoff: true, dojo: null }
+    this.duelPick = parseFoe(d.foe, ORDER.find((e) => e !== p.faction) ?? 'fire')
+    if (this.duelPick.el === p.faction && !this.foe(p.faction, this.duelPick.el)) this.duelPick = { el: ORDER.find((e) => e !== p.faction) ?? 'fire', rival: this.duelPick.rival }
+    this.duel = newDuel(d.rounds)
+    if (!this.duelHud) this.duelHud = new DuelHud(this.hud)
+    const el = this.duelPick.el
+    const s = DUEL.start
+    if (d.dojo) {
+      // the Dojo: the practice dummy with the behaviour picked in the setup
+      this.labOn = true
+      this.labQuiet = true
+      const f = this.spawnFighter(el, 'skirmish', s.x + DUEL.apart / 2, s.z, -Math.PI / 2, el, { cls: 'samurai' })
+      this.labDummy = { id: f.id, behaviour: normalizeBehaviour(d.dojo), t: 0, swings: 0, perils: 0, homeX: f.x, homeZ: f.z }
+      this.duelFoe = f
+    } else {
+      const f = this.spawnFighter(el, 'skirmish', s.x + DUEL.apart / 2, s.z, -Math.PI / 2, el, { cls: 'samurai' })
+      this.duelFoe = f
+      if (this.duelPick.rival) {
+        f.maxHp *= RIVAL.hpK
+        f.hp = f.maxHp
+        f.damage *= RIVAL.damageK
+        this.rival = { f, el, pips: 1, phase: 1, perils: 0 }
+        this.rivalCalled = true
+      }
+    }
+    this.duelRound(true)
+  }
+
+  /** both back to their marks, health full, Balance / Energy / Shed pips reset; Surge carries (D12) */
+  private duelRound(first: boolean): void {
+    const p = this.player()
+    const f = this.duelFoe
+    if (!p || !f) return
+    const s = DUEL.start
+    for (const [g, side] of [[p, -1], [f, 1]] as const) {
+      if (!g.alive || !first) this.reviveHero(g, 1)
+      g.hp = g.maxHp
+      g.x = s.x + (side * DUEL.apart) / 2
+      g.z = s.z
+      g.yaw = side < 0 ? Math.PI / 2 : -Math.PI / 2
+      this.fight.resetFighter(g.id)
+      this.grey.delete(g.id)
+      this.awaken.delete(g.id)
+    }
+    if (this.duelPick.rival && !this.rival && !this.labDummy) this.rival = { f, el: this.duelPick.el, pips: 1, phase: 1, perils: 0 }
+    this.energy = SIGNATURE.energy.max
+    this.camYaw = Math.PI / 2
+    this.duelHud?.say(this.duel ? roundLabel(this.duel) : '')
+  }
+
+  private stepDuelMode(dt: number): void {
+    const d = this.duel!
+    const p = this.player()
+    const f = this.duelFoe
+    if (!p || !f) return
+    const ps = p.alive ? p.hp / p.maxHp : 0
+    const fs = f.alive ? f.hp / f.maxHp : 0
+    const ev = this.labDummy ? null : stepDuel(d, dt, ps, fs)
+    if (this.labDummy && d.phase === 'intro') {
+      // the Dojo has no rounds: straight to practice
+      d.phase = 'fight'
+      this.duelHud?.say('Dojo')
+      this.duelCallT = 1.2
+    }
+    if (ev === 'hajime') {
+      this.duelHud?.say('Hajime!')
+      this.duelCallT = 1
+      if (this.setup.duel?.standoff !== false && f.alive) this.startStandoff(f)
+    } else if (ev === 'round-end') {
+      const w = d.lastWinner
+      this.duelHud?.say(w === 'draw' ? 'Draw' : (ps <= 0 || fs <= 0 ? 'K.O.' : 'Time') + (w === 'player' ? ' · You win the round' : ' · Round lost'))
+      this.duelCallT = DUEL.outro
+      this.sOff = null
+    } else if (ev === 'next') this.duelRound(false)
+    if (this.duelCallT > 0) {
+      this.duelCallT -= dt
+      if (this.duelCallT <= 0 && d.phase === 'fight') this.duelHud?.say('')
+    }
+    // before the fight and between rounds both stand still
+    if (d.phase !== 'fight') {
+      for (const g of [p, f]) if (g.alive) g.stunT = Math.max(g.stunT, 0.1)
+    }
+    // the soft ring: pushed back towards the middle, never out
+    for (const g of [p, f]) {
+      const dx = g.x - DUEL.centre.x
+      const dz = g.z - DUEL.centre.z
+      const dd = Math.hypot(dx, dz)
+      const push = ringPush(dd)
+      if (push > 0) {
+        g.kx -= (dx / dd) * push * dt * 3.2
+        g.kz -= (dz / dd) * push * dt * 3.2
+      }
+    }
+    const line = this.labDummy ? 'Dojo: practise on the dummy' : `${roundLabel(d)} · ${d.wins[0]} – ${d.wins[1]}`
+    this.view.duel = { status: d.phase === 'done' ? d.status : 'play', line }
+  }
+
+  private updateDuelHud(): void {
+    const d = this.duel
+    const p = this.player()
+    const f = this.duelFoe
+    if (!d || !p || !f || !this.duelHud) return
+    const col = (el: ElementId): string => `#${ELEMENTS[el].accent.toString(16).padStart(6, '0')}`
+    const foeName = this.duelPick.rival ? RIVALS[this.duelPick.el].name : this.labDummy ? 'Dummy' : `${ELEMENTS[this.duelPick.el].name} captain`
+    this.duelHud.update(
+      { name: 'You', hp: p.alive ? p.hp / p.maxHp : 0, balance: this.fight.balanceShare(p.id), surge: this.surgeOf(p), wins: d.wins[0], color: col(p.faction) },
+      { name: foeName, hp: f.alive ? f.hp / f.maxHp : 0, balance: this.fight.balanceShare(f.id), surge: this.surgeOf(f), wins: d.wins[1], color: col(this.duelPick.el) },
+      this.labDummy ? DUEL.roundTime : timeLeft(d),
+      toWin(d.rounds),
+    )
+    if (this.labDummy) this.updateDojo(p, f) // combat-depth 36
+  }
+
+  /** combat-depth 36: the Dojo read-out from the lab log, and its Reset button */
+  private updateDojo(p: Fighter, f: Fighter): void {
+    if (!this.dojoHud) this.dojoHud = new DojoHud(this.hud, GUARD.parryWindow, GUARD.perfectWindow)
+    const log = this.combatLog
+    for (let i = this.dojoSeen; i < log.length; i++) {
+      const e = log[i]
+      const toPlayer = e.on === p.id && e.by === f.id
+      if (!toPlayer && !(e.by === p.id && e.on === f.id)) continue
+      if (!['parried', 'blocked', 'hit'].includes(e.kind) && !e.kind.startsWith('peril-')) continue
+      this.dojoLast = dojoRead({ kind: e.kind, toPlayer, pressAgo: e.pressAgo, note: e.note, dmg: e.dmg }, GUARD.parryWindow, GUARD.perfectWindow)
+    }
+    this.dojoSeen = log.length
+    if (log.length >= 300) {
+      // the log is capped (oldest dropped): start over
+      log.length = 0
+      this.dojoSeen = 0
+    }
+    const c = this.comboRun
+    this.dojoHud.update(this.dojoLast, this.matchTime - c.t <= 1.2 ? c.n : 0, this.lastDamage, this.fight.balanceShare(f.id))
+    if (this.dojoHud.resetTapped) {
+      this.dojoHud.resetTapped = false
+      this.duelRound(false)
+      this.dojoLast = { line: 'Reset', tone: 'info', mark: -1 }
+    }
+  }
+
+  // ---------------- combat-depth 34: Challenge and standoff (D8, standoff.ts) ----------------
+
+  private standSkill(f: Fighter): StandSkill {
+    if (this.rival?.f === f) return 'rival'
+    const k = this.skillName(f)
+    return k === 'recruit' || k === 'shogun' ? k : 'samurai'
+  }
+
+  /** the foe a challenge would go to now, or null */
+  private challengeFoe(p: Fighter): Fighter | null {
+    if (this.sOff || this.ult || this.phase !== 'play') return null
+    const id = this.fight.target
+    const t = id >= 0 ? this.fighters.find((o) => o.id === id) : undefined
+    if (!t || !t.alive || this.fight.isBroken(t.id)) return null
+    const quiet = this.matchTime - (this.struckAt.get(t.id) ?? -99)
+    return canChallenge(Math.hypot(t.x - p.x, t.z - p.z), quiet, this.isBotCaptain(t)) ? t : null
+  }
+
+  /** the chip (phone), or block held 0.6 s standing still (keyboard / controller LT) */
+  private challengeInput(p: Fighter, mag: number, dt: number): void {
+    const foe = this.challengeFoe(p)
+    if (!this.sOffHud) this.sOffHud = new StandoffHud(this.hud)
+    this.sOffHud.chipShown(!!foe && !this.sOff)
+    const tapped = this.sOffHud.tapped
+    this.sOffHud.tapped = false
+    if (!foe) {
+      this.challengeHold = 0
+      return
+    }
+    this.challengeHold = this.input.block && mag < 0.1 ? this.challengeHold + dt : 0
+    if (tapped || this.challengeHold >= STANDOFF.holdStart) {
+      this.challengeHold = 0
+      this.startStandoff(foe)
+    }
+  }
+
+  private startStandoff(foe: Fighter, seed = Math.floor(Math.random() * 1e9)): boolean {
+    const p = this.player()
+    if (!p || !foe.alive || this.sOff) return false
+    const yaw = Math.atan2(foe.x - p.x, foe.z - p.z)
+    const fx = p.x + Math.sin(yaw) * STANDOFF.distance
+    const fz = p.z + Math.cos(yaw) * STANDOFF.distance
+    cancelCombo(p.combo)
+    cancelCharge(p.strike)
+    p.grd.holding = false
+    this.sOff = { foe, plan: makePlan(this.standSkill(foe), seed), t: 0, held: false, released: null, result: 'pending', px: p.x, pz: p.z, fx, fz, yaw, feintI: 0, slid: false }
+    this.holdBackUntil = this.matchTime + STANDOFF.holdBackAfter
+    this.audio.duck(0.9)
+    this.sOffHud?.say('Standoff', 'Hold Punch. Let go when the foot slides.')
+    this.fight.event('standoff', p.id, foe.id)
+    if (this.labOn) this.labLog('standoff', p, foe, { note: `slide ${this.sOff.plan.slideAt.toFixed(2)} feints ${this.sOff.plan.feints.length}` })
+    return true
+  }
+
+  private stepStandoff(dt: number): void {
+    const p = this.player()
+    const so = this.sOff
+    if (!so) {
+      this.stepStreak(dt)
+      return
+    }
+    const f = so.foe
+    if (!p || !p.alive || !f.alive) {
+      this.endStandoff()
+      return
+    }
+    so.t += dt
+    // both stand still, facing each other 5 m apart
+    p.x = so.px
+    p.z = so.pz
+    p.kx = p.kz = 0
+    p.yaw = so.yaw
+    f.x = so.fx
+    f.z = so.fz
+    f.kx = f.kz = 0
+    f.yaw = so.yaw + Math.PI
+    f.swing = -1
+    f.cooldown = Math.max(f.cooldown, 0.5)
+    f.grd.holding = false
+    // feints: a shout and a shoulder twitch (the glint flickers and dies), no foot movement
+    while (so.feintI < so.plan.feints.length && so.t >= so.plan.feints[so.feintI]) {
+      so.feintI++
+      this.addTell(f, 0.4, 'heavy')
+      this.tellVis.feint(f.id, this.matchTime)
+      f.hitT = 0.15
+      this.audio.swing()
+    }
+    // the real attack: the front foot slides first
+    if (!so.slid && so.t >= so.plan.slideAt) {
+      so.slid = true
+      so.fx -= Math.sin(so.yaw) * 0.35
+      so.fz -= Math.cos(so.yaw) * 0.35
+      f.cast = 'Kata_Cannon'
+      f.castLead = STANDOFF.slide
+      this.addTell(f, STANDOFF.slide, 'heavy')
+      this.audio.footstep({ surface: 'dirt', pace: 'run', step: 1, armour: 0.6, cloth: 0.5, wet: false })
+    }
+    const held = this.input.attack
+    if (held) so.held = true
+    else if (so.held && so.released === null) so.released = so.t
+    const r = judge(so.plan, so.released, so.t)
+    if (r !== 'pending') this.resolveStandoff(r)
+  }
+
+  private resolveStandoff(r: StandResult): void {
+    const so = this.sOff!
+    const p = this.player()!
+    const f = so.foe
+    so.result = r
+    this.standoffLog.push({ result: r, at: so.released ?? so.t, plan: so.plan })
+    if (this.standoffLog.length > 20) this.standoffLog.shift()
+    if (r === 'win') {
+      // "Clean Draw": a soldier dies; a captain loses 40% and is Broken; a rival 25%
+      const kind = this.balanceKind(f)
+      const vk = kind === 'soldier' || kind === 'vanguard' ? 'soldier' : kind === 'rival' ? 'rival' : 'captain'
+      const dmg = winDamage(vk, f.hp, f.maxHp)
+      f.hp -= dmg
+      f.hitsN++
+      f.hitT = 0
+      this.popup(f.x, heightAt(f.x, f.z) + 1.8, f.z, dmg, p.faction, false)
+      this.stats.damage += dmg
+      this.feel.hitStop(HIT_STOP.perfectParry)
+      this.feel.addTrauma(0.3)
+      this.audio.finisher(1.4)
+      this.punchBurst(p, 3)
+      this.sOffHud?.say('Clean Draw', '')
+      if (this.labOn) this.labLog('standoff-win', p, f, { dmg })
+      if (f.hp <= 0 || vk === 'soldier') this.fell(f, p)
+      else this.fight.balanceAdd({ id: f.id, kind, player: false }, p.id, 99999)
+      this.addSurge(p, 'perfectParry')
+      this.sOffAfter = { until: this.matchTime + 3, cut: 0, near: -1, inAt: -1, wasHeld: this.input.attack }
+    } else {
+      // lost: 20% health and a 0.8 s stagger, and the fight starts
+      p.hp -= p.maxHp * STANDOFF.loseShare
+      p.stunT = Math.max(p.stunT, STANDOFF.loseStagger)
+      this.playerHurt(0.8, f.x, f.z)
+      this.sOffHud?.say(r === 'feint' ? 'Fooled' : r === 'early' ? 'Too soon' : 'Too late', '')
+      if (this.labOn) this.labLog('standoff-lose', f, p, { note: r })
+      if (p.hp <= 0) this.fell(p, f)
+      f.cooldown = 0
+    }
+    this.fight.event(`standoff-${r}`, p.id, f.id)
+    this.sOff = null
+    setTimeout(() => this.sOffHud?.say(''), 1400)
+  }
+
+  /** after a win: up to 2 soldiers charge one after another; let go of Punch as each comes within 2.5 m */
+  private stepStreak(_dt: number): void {
+    const a = this.sOffAfter
+    const p = this.player()
+    if (!a || !p || this.matchTime > a.until || a.cut >= STANDOFF.streak) {
+      this.sOffAfter = null
+      return
+    }
+    let near: Fighter | null = null
+    let nd = Infinity
+    for (const o of this.fightersNear(p.x, p.z, STANDOFF.streakRange + 1)) {
+      const k = this.balanceKind(o)
+      if (!o.alive || !this.foe(o.faction, p.faction) || (k !== 'soldier' && k !== 'vanguard')) continue
+      const d = Math.hypot(o.x - p.x, o.z - p.z)
+      if (d < nd) {
+        nd = d
+        near = o
+      }
+    }
+    if (near && near.id !== a.near) {
+      a.near = near.id
+      a.inAt = this.matchTime
+    }
+    const held = this.input.attack
+    if (a.wasHeld && !held && near && streakCut(nd, this.matchTime - a.inAt)) {
+      a.cut++
+      a.until = this.matchTime + 3
+      this.punchBurst(p, 3)
+      this.audio.finisher(1)
+      if (this.labOn) this.labLog('standoff-streak', p, near, { note: `${a.cut}` })
+      this.fell(near, p)
+    }
+    a.wasHeld = held
+  }
+
+  private endStandoff(): void {
+    this.sOff = null
+    this.sOffHud?.say('')
+  }
+
+  // ---------------- combat-depth 31: peril attacks (D10, peril.ts) ----------------
+
+  /** a bot with a peril uses it when its target is in reach and its peril has cooled down */
+  private botPeril(f: Fighter): boolean {
+    const tgt = this.minds.get(f)?.target
+    if (!tgt || !tgt.alive || (this.perilCd.get(f.id) ?? 0) > this.matchTime) return false
+    let kind: PerilKind | null = null
+    let name = ''
+    let cd = PERIL.cooldown.captain
+    if (this.rival && this.rival.f === f) {
+      // combat-depth 32: the rival's two perils by turns, more often in later phases
+      const rp = rivalPeril(this.rival.el, this.rival.perils)
+      kind = rp.kind
+      name = rp.name
+      cd = RIVAL.perilEvery[this.rival.phase - 1]
+    } else if (f.legion === 'brute') {
+      kind = 'grab'
+      name = PERIL_NAME.brute
+      cd = PERIL.cooldown.brute
+    } else if (f.legion === 'warlord') {
+      kind = Math.random() < 0.5 ? 'sweep' : 'grab'
+      name = PERIL_NAME[`warlord-${kind}`]
+      cd = PERIL.cooldown.warlord
+    } else if (this.isBotCaptain(f) && this.skillName(f) === 'shogun') {
+      kind = CAPTAIN_PERIL[f.bendEl]
+      name = PERIL_NAME[`captain-${f.bendEl}`]
+    }
+    if (!kind) return false
+    const d = Math.hypot(tgt.x - f.x, tgt.z - f.z)
+    if (d > PERIL.reach[kind] * 0.85 || (kind === 'thrust' && d < 2.5)) return false
+    if (Math.random() > 0.35) {
+      this.perilCd.set(f.id, this.matchTime + 1.5) // not every chance: look again in a moment
+      return false
+    }
+    if (!this.startPeril(f, kind, tgt, name)) return false
+    if (this.rival?.f === f) this.rival.perils++
+    this.perilCd.set(f.id, this.matchTime + cd)
+    f.cooldown = PERIL.warn + 0.8
+    return true
+  }
+
+  private startPeril(f: Fighter, kind: PerilKind, v: Fighter, name: string): boolean {
+    if (!f.alive || !v.alive || this.perils.some((e) => e.by === f) || this.ends.some((e) => e.by === f || e.v === f)) return false
+    cancelCombo(f.combo)
+    f.swing = -1
+    const hv = this.heavyOf(f)
+    if (heavyBusy(hv)) cancelHeavy(hv)
+    const yaw = Math.atan2(v.x - f.x, v.z - f.z)
+    f.yaw = yaw
+    f.cast = kind === 'sweep' ? 'Kata_Tide' : kind === 'grab' ? 'Kata_Palm' : kind === 'storm' ? 'Kata_Lightning' : 'Kata_Cannon'
+    f.castLead = PERIL.warn
+    f.castFaceT = Math.max(f.castFaceT, PERIL.warn + 0.2)
+    const ring = this.perilVis.take()
+    // a bot victim may find the right answer, by its skill
+    const answer = v.role === 'player' ? -1 : Math.random() < (PERIL.botAnswer[this.skillName(v)] ?? 0.45) ? 1 : 0
+    this.perils.push({ by: f, v, kind, name, t: 0, yaw, x: f.x, z: f.z, done: false, outcome: '', jumps: v.mv.airJumpsUsed, ring, answer })
+    this.addTell(f, PERIL.warn, 'unblockable')
+    if (v.role === 'player' || f.role === 'player' || this.nearCamera(f.x, f.z)) this.audio.peril(v.role === 'player' ? undefined : this.soundAt(f))
+    this.fight.event('peril', f.id, v.id, `${kind} ${name}`)
+    if (this.labOn) this.labLog('peril', f, v, { note: `${kind} ${name}` })
+    return true
+  }
+
+  private stepPerils(dt: number): void {
+    for (let i = this.perils.length - 1; i >= 0; i--) {
+      const e = this.perils[i]
+      e.t += dt
+      const f = e.by
+      const v = e.v
+      if (!e.done) {
+        if (!f.alive || f.downT >= 0 || (this.fight.isBroken(f.id) && e.t < PERIL.warn)) {
+          this.endPeril(i)
+          continue
+        }
+        f.x = e.x
+        f.z = e.z
+        f.kx = f.kz = 0
+        if (e.t < PERIL.warn - 0.15 && v.alive) e.yaw = Math.atan2(v.x - f.x, v.z - f.z)
+        f.yaw = e.yaw
+        if (e.ring >= 0) this.perilVis.place(e.ring, f.x, heightAt(f.x, f.z), f.z, Math.min(1, e.t / PERIL.warn))
+        // a bot victim's answer, just before it lands
+        if (e.answer === 1 && e.t >= PERIL.warn - 0.18) {
+          e.answer = 2
+          if (perilAnswer(e.kind) === 'jump') launchUp(v.mv, 8)
+          else {
+            const act = this.botAct(v)
+            const dx = v.x - f.x
+            const dz = v.z - f.z
+            const d = Math.hypot(dx, dz) || 1
+            const side = Math.random() < 0.5 ? 1 : -1
+            act.dodgeAt = this.matchTime
+            act.dodgeX = (-dz / d) * side
+            act.dodgeZ = (dx / d) * side
+          }
+        }
+        if (e.t >= PERIL.warn) this.perilBlow(e)
+      } else if (e.kind === 'sweep' && e.outcome === 'avoided' && v.alive) {
+        // Head Stomp: jump again on top of the attacker within 0.4 s of the sweep
+        const since = e.t - PERIL.warn
+        if (headStomp(since, Math.hypot(v.x - f.x, v.z - f.z), v.mv.airJumpsUsed > e.jumps)) {
+          e.outcome = 'stomped'
+          this.fight.balanceAdd({ id: f.id, kind: this.balanceKind(f), player: f.role === 'player' }, v.id, PERIL.stompBalance)
+          launchUp(v.mv, PERIL.stompBounce)
+          this.feel.hitStop(0.06)
+          this.punchBurst(v, 2)
+          this.fight.event('head-stomp', v.id, f.id)
+          if (this.labOn) this.labLog('head-stomp', v, f, { note: e.name })
+        }
+      }
+      if (e.done && e.t >= PERIL.warn + PERIL.stompWindow + 0.05) this.endPeril(i)
+    }
+  }
+
+  private endPeril(i: number): void {
+    const e = this.perils[i]
+    if (e.ring >= 0) this.perilVis.give(e.ring)
+    this.perils.splice(i, 1)
+  }
+
+  private perilBlow(e: Game['perils'][number]): void {
+    e.done = true
+    if (e.ring >= 0) {
+      this.perilVis.give(e.ring)
+      e.ring = -1
+    }
+    const f = e.by
+    const v = e.v
+    const g = heightAt(v.x, v.z)
+    let dx = v.x - f.x
+    let dz = v.z - f.z
+    let dist = Math.hypot(dx, dz)
+    // the thrust dashes in: the attacker ends 1 m short of where the target stands (or at its reach)
+    if (e.kind === 'thrust') {
+      const go = Math.max(0, Math.min(PERIL.reach.thrust, dist - PERIL.thrustStop))
+      const ux = dx / (dist || 1)
+      const uz = dz / (dist || 1)
+      f.x += ux * go
+      f.z += uz * go
+      if (f.bendEl === 'fire') for (let k = 0; k < this.fire.count(10); k++) this.fx.flame(f.x - ux * k * 0.6, heightAt(f.x, f.z) + 1, f.z - uz * k * 0.6, 0, 0.5, 0, 0.35, 10)
+      else this.airBurst(f.x, f.z, 'gust', 0.5)
+      dx = v.x - f.x
+      dz = v.z - f.z
+      dist = Math.hypot(dx, dz)
+    }
+    // the look of the blow
+    if (e.kind === 'sweep') {
+      if (f.bendEl === 'water') this.water.wave(f.x, f.z, e.yaw, 'sweep', PERIL.reach.sweep)
+      else this.earthShake(f.x, f.z, 0.3)
+    } else if (e.kind === 'storm') {
+      this.fire.ring(v.x, v.z, g, 'ground', 1.4)
+      this.airBurst(v.x, v.z, 'slam', 0.6)
+    } else if (e.kind === 'grab' && f.bendEl === 'earth') this.sig.spike(v.x, v.z, 0.9)
+    const inReach = e.kind === 'storm' ? dist <= PERIL.reach.storm : e.kind === 'thrust' ? dist <= PERIL.thrustStop + 1.4 : dist <= PERIL.reach[e.kind]
+    const dodging = isDodging(v.mv)
+    const toAtt = { x: -dx / (dist || 1), z: -dz / (dist || 1) }
+    const dodgeDot = dodging ? v.mv.dodgeDirX * toAtt.x + v.mv.dodgeDirZ * toAtt.z : NaN
+    const out = !v.alive || !inReach ? 'avoided' : perilOutcome(e.kind, { airborne: v.mv.y > 0.35, dodging, dodgeDot, blocking: v.grd.holding })
+    e.outcome = out
+    const strike = resist(v.faction, strikeFor(f.bendEl, f.damage * PERIL.damage[e.kind], false))
+    if (out === 'hit') {
+      this.hurtFighter(v, f, strike, null, true)
+      if (v.alive) {
+        if (e.kind === 'grab') v.stunT = Math.max(v.stunT, PERIL.grabHold)
+        if (e.kind === 'sweep' && v.downT < 0) {
+          v.downT = 0
+          v.stunT = Math.max(v.stunT, downTime())
+        }
+      }
+    } else if (out === 'countered') {
+      if (e.kind === 'thrust') this.fight.balanceAdd({ id: f.id, kind: this.balanceKind(f), player: f.role === 'player' }, v.id, PERIL.counterBalance)
+      else this.hurtFighter(f, v, { ...strike, damage: strike.damage * REDIRECT.damage }, null, true) // the storm thrown back
+    }
+    this.fight.event(`peril-${out}`, f.id, v.id, e.kind)
+    if (this.labOn) this.labLog(`peril-${out}`, f, v, { note: `${e.kind} ${e.name}` })
   }
 
   private endUlt(): void {
@@ -7749,6 +8420,27 @@ export class Game {
 
   private fell(victim: Fighter, attacker: Fighter | null): void {
     if (!victim.alive) return
+    // combat-depth 32: a rival with a life pip left loses the pip instead (health back to full, a pose, a line)
+    const rv = this.rival
+    if (rv && rv.f === victim) {
+      if (rv.pips > 1) {
+        rv.pips--
+        victim.hp = victim.maxHp
+        victim.stunT = Math.max(victim.stunT, RIVAL.pose)
+        this.fight.endBreakOf(victim.id)
+        this.addSurge(victim, 'captainKill')
+        this.announce(`${RIVALS[rv.el].name} rises again!`)
+        this.fight.event('rival-pip', victim.id, attacker?.id ?? -1)
+        if (this.labOn) this.labLog('rival-pip', attacker, victim, { note: `${rv.pips} left` })
+        return
+      }
+      this.rivalBeaten = rv.el
+      this.rival = null
+      this.announce(rivalLine(rv.el, 'beaten'))
+      this.music.stinger('wave')
+      if (attacker && !this.foe(attacker.faction, this.element)) recordRival(rv.el)
+      if (this.labOn) this.labLog('rival-beaten', attacker, victim, { note: rivalFullName(rv.el) })
+    }
     if (attacker && attacker !== victim) this.addSurge(attacker, this.balanceKind(victim) === 'soldier' || this.balanceKind(victim) === 'vanguard' ? 'soldierKill' : 'captainKill') // combat-depth 23
     if (attacker && !this.foe(attacker.faction, this.element)) this.noteBlow(victim.x, heightAt(victim.x, victim.z) + 1, victim.z)
     victim.hp = 0
@@ -7910,6 +8602,9 @@ export class Game {
   }
 
   private showEnd(): void {
+    this.duelHud?.hide() // combat-depth 35
+    this.dojoHud?.hide()
+    this.sOffHud?.hide()
     this.combat.clear()
     this.phase = 'ended'
     document.body.dataset.state = 'ended'
@@ -7973,6 +8668,18 @@ export class Game {
         revives: this.standRevives,
         endless: this.stand?.endless,
         best: standLineBest,
+        duel: this.duel
+          ? {
+              won: this.duel.wins[0],
+              lost: this.duel.wins[1],
+              foe: this.duelPick.rival ? rivalFullName(this.duelPick.el) : `the ${ELEMENTS[this.duelPick.el].name} captain`,
+              perfectParries: this.fight.mine.get('perfect-parry') ?? 0,
+              perfectDodges: this.fight.mine.get('perfect-dodge') ?? 0,
+              reactions: this.fight.mine.get('reaction') ?? 0,
+              endings: this.fight.mine.get('ending') ?? 0,
+              bestCombo: this.comboRun.best,
+            }
+          : undefined, // combat-depth 35
       },
       win ? this.winLine() : '',
     )
@@ -8001,7 +8708,7 @@ export class Game {
       xpLine.className = 'eba-end'
       dl.parentElement!.after(xpLine)
     }
-    xpLine.textContent = `${got.account.name}: +${got.gained} XP · ${lv.rank}, level ${lv.level}${got.levelUp ? ' — level up!' : ''}`
+    xpLine.textContent = `${got.account.name}: +${got.gained} XP · ${lv.rank}, level ${lv.level}${got.levelUp ? ' — level up!' : ''}${this.rivalBeaten ? ` · Rival beaten: ${rivalFullName(this.rivalBeaten)}` : ''}` // combat-depth 32
     el<HTMLButtonElement>('rematch').focus({ preventScroll: true })
 
     if (win) this.audio.victory()
@@ -8523,6 +9230,19 @@ export class Game {
     this.evadeVis.update(raw * (this.fightSlowT > 0 ? this.fightSlowK : 1)) // combat-depth 7
     const marks = this.endMarks
     marks.begin(raw)
+    if (this.duel) this.updateDuelHud() // combat-depth 35
+    // combat-depth 30: the attack glints ride the attacker's striking side
+    this.tellVis.update(this.matchTime, (id, out) => {
+      const f = this.tellF.get(id)
+      if (!f || !f.alive || f.stunT > 0) {
+        this.tellF.delete(id)
+        return false
+      }
+      const fx = Math.sin(f.yaw)
+      const fz = Math.cos(f.yaw)
+      out.set(f.x + fx * 0.55 - fz * 0.22, heightAt(f.x, f.z) + f.mv.y + 1.3, f.z + fz * 0.55 + fx * 0.22)
+      return true
+    })
     if (me && this.fight.bal.size > 0) {
       for (const f of this.fighters) {
         if (f.alive && f !== me && this.fight.isBroken(f.id)) marks.add(f.x, heightAt(f.x, f.z) + f.mv.y, f.z)
@@ -8989,6 +9709,7 @@ export class Game {
     }
     const m = heavyMove(f.bendEl, kind)
     this.warnSwing(f, m.startup + hold)
+    if (hold >= HEAVY.stage2) this.addTell(f, m.startup + hold, 'unblockable') // combat-depth 30: a stage 2 charge glints gold
     this.fight.event('heavy', f.id, -1, kind)
     if (this.labOn) this.labLog('bot-heavy', f, tgt, { note: `${kind} ${m.name}${hold > 0 ? ' charged' : ''}` })
   }
@@ -9194,6 +9915,8 @@ export class Game {
   // combat-depth 5: which Balance bar a fighter has
   private balanceKind(f: Fighter): BalanceKind {
     if (f.role === 'player') return this.mode.id === 'stand' ? 'hero' : 'captain'
+    if (this.rival && this.rival.f === f) return 'rival' // combat-depth 32
+    if (this.duelFoe === f) return 'captain' // combat-depth 35
     if ((this.labDummy && f.id === this.labDummy.id) || this.labDuel.has(f.id)) return 'captain'
     if (f.hero) return 'hero'
     if (f.legion === 'warlord') return 'warlord'
@@ -9474,6 +10197,9 @@ export class Game {
     this.stepBotHeavies(dt) // combat-depth 17
     this.stepUlt(dt) // combat-depth 25
     if (this.ends.length) this.stepEndings(dt) // combat-depth 28
+    if (this.perils.length) this.stepPerils(dt) // combat-depth 31
+    this.stepRival(dt) // combat-depth 32
+    if (this.sOff || this.sOffAfter) this.stepStandoff(dt) // combat-depth 34
     if (this.awaken.size || this.grey.size) this.stepAwakenings(dt) // combat-depth 26
     this.stepAuras(dt) // combat-depth 18
     this.stepReactions(dt) // combat-depth 19
@@ -10872,6 +11598,11 @@ export class Game {
       if (!this.warlordBar) this.warlordBar = new WarlordBar(this.hud)
       const w = this.fighters.find((f) => f.alive && f.legion === 'warlord')
       this.warlordBar.update(w ? { hp: w.hp, maxHp: w.maxHp, el: w.bendEl, slam: this.warSlam?.f === w } : null)
+    } else if (this.rival) {
+      // combat-depth 32: the rival's bar (name, life pips, balance; flashes on a peril)
+      if (!this.warlordBar) this.warlordBar = new WarlordBar(this.hud)
+      const r = this.rival
+      this.warlordBar.update({ hp: r.f.hp, maxHp: r.f.maxHp, el: r.el, slam: this.perils.some((e) => e.by === r.f && !e.done), name: rivalFullName(r.el), pips: r.pips, pipsMax: RIVAL.pips, balance: this.fight.balanceShare(r.f.id) })
     } else {
       this.warlordBar?.hide()
     }
@@ -11679,6 +12410,53 @@ export class Game {
           if (!p) return null
           const f = self.spawnFighter(element, 'skirmish', p.x + Math.sin(self.camYaw) * ahead, p.z + Math.cos(self.camYaw) * ahead, self.camYaw + Math.PI)
           return { id: f.id, kind: self.balanceKind(f) }
+        },
+        /** combat-depth 32: call a rival now (element, default the first enemy city); returns its id */
+        labRival(el?: ElementId) {
+          self.rivalCalled = false
+          const f = self.callRival(el)
+          return f ? { id: f.id, name: rivalFullName(self.rival!.el), hp: f.hp, maxHp: f.maxHp } : null
+        },
+        /** combat-depth 32: jump the match clock to `t` s (the rival comes at 5:00) */
+        warpTime(t: number) {
+          self.matchTime = t
+          return self.matchTime
+        },
+        /** combat-depth 34: start a standoff with fighter `id` now (seeded) */
+        labStandoff(id: number, seed = 7) {
+          const f = self.fighters.find((o) => o.id === id && o.alive)
+          if (!f || !self.startStandoff(f, seed)) return null
+          return { ...self.sOff!.plan }
+        },
+        standoffInfo() {
+          const so = self.sOff
+          return { active: !!so, t: so ? +so.t.toFixed(3) : 0, log: self.standoffLog.map((e) => ({ result: e.result, at: +e.at.toFixed(3), slideAt: +e.plan.slideAt.toFixed(3) })) }
+        },
+        /** combat-depth 35: the duel now */
+        duelInfo() {
+          const d = self.duel
+          const p = self.player()
+          const f = self.duelFoe
+          if (!d || !p || !f) return { active: false }
+          return { active: true, phase: d.phase, round: d.round, wins: d.wins, t: +d.t.toFixed(1), status: d.status, view: self.view.duel?.status, standoff: !!self.sOff, player: { x: p.x, z: p.z, hp: +p.hp.toFixed(1), alive: p.alive }, foe: { id: f.id, x: f.x, z: f.z, hp: +f.hp.toFixed(1), maxHp: f.maxHp, alive: f.alive } }
+        },
+        /** combat-depth 35: change this duel's options now (standoff on / off) */
+        duelSetup(o: { standoff?: boolean }) {
+          if (self.setup.duel && o.standoff !== undefined) self.setup.duel.standoff = o.standoff
+          if (self.sOff && o.standoff === false) self.sOff = null
+          return self.setup.duel
+        },
+        rivalInfo() {
+          const r = self.rival
+          return { called: self.rivalCalled, beaten: self.rivalBeaten, rival: r ? { id: r.f.id, el: r.el, pips: r.pips, phase: r.phase, perils: r.perils, hp: +r.f.hp.toFixed(1), maxHp: r.f.maxHp, x: +r.f.x.toFixed(1), z: +r.f.z.toFixed(1) } : null }
+        },
+        /** combat-depth 31: the peril dummy's kind (null = its element's) */
+        labPeril(kind: PerilKind | null) {
+          self.labPerilKind = kind
+        },
+        /** combat-depth 31: attack tokens held now (attacker ids) */
+        tokenInfo() {
+          return [...self.tokens.keys()]
         },
         /** combat-depth 28: knock fighter `id` down now */
         labDown(id: number) {

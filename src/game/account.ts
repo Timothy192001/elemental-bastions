@@ -27,6 +27,8 @@ export interface Account {
   kills: number
   /** Last Stand records (9.7): the most waves held and the most foes defeated in one match, per hero. */
   stand: Partial<Record<HeroId, StandBest>>
+  /** combat-depth 32: rival captains beaten in a match (they unlock as Duel opponents) */
+  rivals?: ElementId[]
   /** Fortress Siege records (10.12) per war band name: the fastest win (s, 0 = not won yet), the most lines taken. */
   assault: Record<string, AssaultBest>
 }
@@ -127,7 +129,19 @@ export function normalizeAccount(value: unknown): Account | null {
     kills: count(v.kills),
     stand: normalizeStand(v.stand),
     assault: normalizeAssault(v.assault),
+    ...rivalsOf(v.rivals), // combat-depth 32
   }
+}
+
+function rivalsOf(value: unknown): { rivals?: ElementId[] } {
+  const list = Array.isArray(value) ? (['fire', 'water', 'earth', 'air'] as ElementId[]).filter((e) => (value as unknown[]).includes(e)) : []
+  return list.length ? { rivals: list } : {}
+}
+
+/** combat-depth 32: the account after beating element `el`'s rival (kept once) */
+export function beatRival(a: Account, el: ElementId): Account {
+  const have = a.rivals ?? []
+  return have.includes(el) ? a : { ...a, rivals: [...have, el] }
 }
 
 function normalizeAssault(value: unknown): Record<string, AssaultBest> {

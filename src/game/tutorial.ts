@@ -1,5 +1,6 @@
 import { PAD_HELP } from './gamepad.ts'
 import { getSettings } from './settings.ts'
+import { fightGuide, type GuideDevice } from './fight-guide.ts' // combat-depth 37
 
 /** The three-button phone layout is on (Settings → Controls). */
 function simpleControls(): boolean {
@@ -105,6 +106,8 @@ function ensureStyles(): void {
       cursor: pointer;
       touch-action: manipulation;
     }
+    .ebt-row { display: flex; gap: 10px; flex-wrap: wrap; }
+    .ebt-try { color: #b9ad94; font-style: italic; }
     .ebt-card button:hover {
       background: color-mix(in srgb, var(--ebt-accent, #e2b84a) 30%, #14110e);
     }
@@ -233,7 +236,36 @@ export function showTutorial(opts: {
 
   addLine('Combo:', 'Keep striking for a four-hit combo. Each element ends it its own way: Earth slams the ground, Fire spins, Air launches you up, Water sweeps wide.')
   addLine('Bend:', 'Hold Strike to charge your element, let go to bend it. Hold forward, hold back, or jump first for a different move (fireballs, water jets, thrown rocks, air blasts and more).')
-  addLine('Tip:', 'Defeating foes earns ore; spend it on summons and defenses.')
+  addLine('Tip:', 'Press Fighting below for blocks, parries, Balance, Surge and more.')
+
+  // combat-depth 37: the Fighting chapter (fight-guide.ts), swapped in by a button
+  const padOn = typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function' && [...navigator.getGamepads()].some((g) => g?.connected)
+  const device: GuideDevice = padOn ? 'pad' : opts.touch ? (simpleControls() ? 'simple' : 'touch') : 'keys'
+  const basics = [...lines.children]
+  const fightLines = fightGuide(device).map((g) => {
+    const line = document.createElement('p')
+    line.className = 'ebt-line'
+    const heading = document.createElement('span')
+    heading.className = 'ebt-label'
+    heading.textContent = `${g.label} `
+    const tryIt = document.createElement('em')
+    tryIt.className = 'ebt-try'
+    tryIt.textContent = ` ${g.tryIt}`
+    line.append(heading, document.createTextNode(g.text), tryIt)
+    return line
+  })
+  let fighting = false
+  const chapter = document.createElement('button')
+  chapter.type = 'button'
+  chapter.className = 'ebt-chapter'
+  chapter.textContent = 'Fighting'
+  chapter.addEventListener('click', () => {
+    fighting = !fighting
+    lines.replaceChildren(...(fighting ? fightLines : basics))
+    title.textContent = fighting ? 'Fighting' : 'How to play'
+    chapter.textContent = fighting ? 'Basics' : 'Fighting'
+    card.scrollTop = 0
+  })
 
   const gotIt = document.createElement('button')
   gotIt.type = 'button'
@@ -260,7 +292,10 @@ export function showTutorial(opts: {
   }
 
   gotIt.addEventListener('click', close)
-  card.append(title, lines, gotIt)
+  const row = document.createElement('div')
+  row.className = 'ebt-row'
+  row.append(gotIt, chapter)
+  card.append(title, lines, row)
   overlay.append(card)
   document.body.append(overlay)
   if (document.pointerLockElement) document.exitPointerLock()

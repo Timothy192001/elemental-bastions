@@ -12,14 +12,14 @@ import type { StandPhase } from './stand.ts'
 import { normalizeDifficulty, type Difficulty } from './bot-skill.ts'
 import { normalizeBender, type BenderKind } from './harmonist.ts'
 
-export type ModeId = 'siege' | 'conquest' | 'stand' | 'assault'
+export type ModeId = 'siege' | 'conquest' | 'stand' | 'assault' | 'duel'
 
 /** How a match is decided. `cores`: knock every enemy bastion out (core broken, or troops spent).
  * `tickets`: run every enemy team out of tickets (posts.ts; MASTER_PLAN 5.2).
  * `waves`: hold your core (the Heartstone) through every wave (stand.ts; MASTER_PLAN 9.2).
  * `throne`: take the fortress line by line and break the Hollow Throne before the tickets or the time run out
  * (assault.ts; Fortress Siege, MASTER_PLAN 10.6). */
-export type WinRule = 'cores' | 'tickets' | 'waves' | 'throne'
+export type WinRule = 'cores' | 'tickets' | 'waves' | 'throne' | 'duel' // combat-depth 35: duel.ts rounds
 
 /** Where a fallen player comes back. `core`: at home, and only while the home core stands.
  * `posts`: at the nearest post the team holds (home if none), while the team has tickets.
@@ -150,10 +150,24 @@ export const MODES: Record<ModeId, ModeDef> = {
     bots: { cap: 24, start: 0, pool: 9999, firstWave: 9999, playerEvery: 9999, rivalEvery: 9999 },
     teams: ['duo'],
   },
+  // combat-depth 35 (D12): you against one captain or rival in rounds, in the Ruined Plain's courtyard
+  duel: {
+    id: 'duel',
+    name: 'Duel',
+    blurb: 'You against one captain or rival, in rounds: 99 seconds each, best of three. Your Surge carries between rounds.',
+    win: 'duel',
+    respawn: 'revive',
+    respawnDelay: 0,
+    timeLimit: null,
+    systems: { cores: false, building: false, summon: false, ore: false, posts: false, tickets: false },
+    // nobody but the two of you: game.ts sets the opponent up (duel.ts)
+    bots: { cap: 0, start: 0, pool: 0, firstWave: 9999, playerEvery: 9999, rivalEvery: 9999 },
+    teams: ['ffa'],
+  },
 }
 
 /** Modes in the order the picker shows them. */
-export const MODE_ORDER: readonly ModeId[] = ['siege', 'conquest', 'stand', 'assault']
+export const MODE_ORDER: readonly ModeId[] = ['siege', 'conquest', 'stand', 'assault', 'duel']
 
 export const DEFAULT_MODE: ModeId = 'siege'
 
@@ -187,6 +201,9 @@ export interface MatchSetup {
   bender?: BenderKind
   /** Last Stand (9.7): Endless keeps the waves coming past the tenth, for a high score; missing means ten waves. */
   endless?: boolean
+  /** combat-depth 35 (D12): the duel's opponent ("fire" / "rival-water"), skill comes from `difficulty`, rounds 1 / 3 / 5,
+   * a standoff to open each round, and the Dojo's dummy behaviour (null = a real duel) */
+  duel?: { foe: string; rounds: 1 | 3 | 5; standoff: boolean; dojo: string | null }
 }
 
 // ---- Army size (step 3 of Tim's list: how many fighters per team) ------------------------------
@@ -290,6 +307,14 @@ function dist(a: ElementId, b: ElementId): number {
 /** A valid setup for `player` from anything (a saved object, partial input); fills in defaults. */
 export function normalizeSetup(raw: unknown, player: ElementId): MatchSetup {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  // combat-depth 35: a duel is always in the Ruined Plain's courtyard, you against one
+  if (r.mode === 'duel') {
+    const d = (r.duel && typeof r.duel === 'object' ? r.duel : {}) as Record<string, unknown>
+    const foe = typeof d.foe === 'string' && /^(rival-)?(fire|water|earth|air)$/.test(d.foe) ? d.foe : ORDER.find((e) => e !== player) ?? 'fire'
+    const rounds = d.rounds === 1 || d.rounds === 5 ? d.rounds : 3
+    const dojo = typeof d.dojo === 'string' && ['stand', 'block', 'attack2s', 'peril5s', 'bot'].includes(d.dojo) ? d.dojo : null
+    return { mode: 'duel', teams: 'ffa', ally: neighbours(player)[0], weather: normalizeWeather(r.weather), difficulty: normalizeDifficulty(r.difficulty), fighterClass: normalizeClass(r.fighterClass), army: 'standard', map: 'ruined-plain', bender: normalizeBender(r.bender), duel: { foe, rounds, standoff: d.standoff !== false, dojo } }
+  }
   const map = normalizeMap(r.map)
   // a map made for some modes only (the Ruined Plain's arena: Last Stand) plays the first of them otherwise
   const only = mapDefById(map).modes
@@ -312,6 +337,7 @@ export function normalizeSetup(raw: unknown, player: ElementId): MatchSetup {
 /** Are the teams fixed as your side against the other? (a two-sided map, or Last Stand) */
 export function sidesLocked(mode: ModeId, map: string): boolean {
   const def = mapDefById(map)
+  if (mode === 'duel') return false // combat-depth 35: you against one, everyone else hostile
   return mode === 'stand' || mode === 'assault' || def.sides === true || !!def.arena || !!def.fortress
 }
 
@@ -319,6 +345,7 @@ export function sidesLocked(mode: ModeId, map: string): boolean {
 export function modeOnMap(mode: ModeId, map: string): boolean {
   const def = mapDefById(map)
   if (def.modes && !def.modes.includes(mode)) return false
+  if (mode === 'duel') return !!def.arena // combat-depth 35
   return mode !== 'assault' || !!def.fortress
 }
 
@@ -359,6 +386,8 @@ export interface MatchView {
   stand?: { status: StandPhase; line: string }
   /** Fortress Siege (10.6): won / lost / on (assault.ts `AssaultState.phase`) and the objective line. */
   assault?: { status: 'play' | 'won' | 'lost'; line: string }
+  /** combat-depth 35: the duel (duel.ts) won / lost / on and the objective line */
+  duel?: { status: 'play' | 'won' | 'lost'; line: string }
 }
 
 /** Is a bastion out of the match: core broken, or troops spent with nobody left standing? */
@@ -401,6 +430,10 @@ export function modeStatus(mode: ModeDef, view: MatchView): MatchPhase {
       if (st === 'lost' || teamOut(view, view.teams[view.player])) return 'lose'
       return st === 'won' ? 'win' : 'play'
     }
+    case 'duel': {
+      const st = view.duel?.status
+      return st === 'won' ? 'win' : st === 'lost' ? 'lose' : 'play'
+    }
   }
 }
 
@@ -439,6 +472,8 @@ export function objectiveLine(mode: ModeDef, view: MatchView): string {
       return view.stand?.line ?? 'Hold the Heartstone.'
     case 'throne':
       return view.assault?.line ?? 'Break the Hollow Throne.'
+    case 'duel':
+      return view.duel?.line ?? 'Win the duel.'
   }
 }
 

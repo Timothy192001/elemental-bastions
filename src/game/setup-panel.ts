@@ -26,6 +26,9 @@ import { DIFFICULTY_NAMES, DIFFICULTY_ORDER, normalizeDifficulty } from './bot-s
 import { BENDER_NAMES, BENDER_ORDER, normalizeBender } from './harmonist.ts'
 import { getWarband, openArmyBuilder } from './army-builder.ts'
 import { warbandSize } from './warband.ts'
+import { duelFoes, foeKey } from './duel.ts' // combat-depth 35
+import { RIVALS } from './rival.ts' // combat-depth 35
+import { getAccount } from './account-panel.ts' // combat-depth 35
 
 /** Modes shown in the picker that are not playable yet. */
 const COMING: { name: string; note: string }[] = []
@@ -256,6 +259,9 @@ export class SetupPanel {
     }
     const duo = this.setup.teams === 'duo' && !stand && !assault
     this.allyWrap.hidden = !duo
+    ;(this.armyRow.previousElementSibling as HTMLElement).textContent = 'Army'
+    ;(this.allyRow.previousElementSibling as HTMLElement).textContent = 'Your ally'
+    if (this.setup.mode === 'duel') this.renderDuel() // combat-depth 35
     if (duo) {
       this.allyRow.replaceChildren(
         ...(locked ? [this.setup.ally] : neighbours(this.id)).map((a) => {
@@ -303,6 +309,35 @@ export class SetupPanel {
     const modeBlurb = stand && this.setup.endless ? mode.blurb.replace('ten waves', 'wave after wave, with no end,') : mode.blurb
     const sides = stand ? team : assault ? '' : ` ${TEAM_SETUPS[this.setup.teams].blurb}`
     this.blurb.textContent = `${c.name}: ${c.blurb} ${c.passive} ${modeBlurb}${sides}`
+  }
+
+  /** combat-depth 35 (D12): the Duel's rows: Opponent (in place of Teams), Rounds and the opening standoff (in place
+   * of Army), the Dojo's dummy (in place of Ally) */
+  private renderDuel(): void {
+    const d = this.setup.duel ?? { foe: 'fire', rounds: 3 as const, standoff: true, dojo: null }
+    const set = (change: Partial<typeof d>): void => this.pick({ duel: { ...d, ...change } })
+    ;(this.teamRow.previousElementSibling as HTMLElement).textContent = 'Opponent'
+    const beaten = getAccount().rivals ?? []
+    this.teamRow.replaceChildren(
+      ...duelFoes(beaten)
+        .filter((f) => f.el !== this.id)
+        .map((f) => {
+          const k = foeKey(f)
+          const b = this.option(`foe:${k}`, f.rival ? RIVALS[f.el].name : ELEMENTS[f.el].name, f.rival ? 'rival' : 'captain', k === d.foe, () => set({ foe: k }))
+          b.style.setProperty('--a', this.opts.colors[f.el])
+          b.classList.add('ebq-swatched')
+          return b
+        }),
+    )
+    ;(this.armyRow.previousElementSibling as HTMLElement).textContent = 'Rounds'
+    this.armyRow.replaceChildren(
+      ...([1, 3, 5] as const).map((n) => this.option(`rounds:${n}`, n === 1 ? 'One' : `Best of ${n}`, null, n === d.rounds, () => set({ rounds: n }))),
+      this.option('standoff', d.standoff ? 'Standoff on' : 'Standoff off', 'opens each round', d.standoff, () => set({ standoff: !d.standoff })),
+    )
+    this.allyWrap.hidden = false
+    ;(this.allyRow.previousElementSibling as HTMLElement).textContent = 'Dojo'
+    const dojo: [string | null, string][] = [[null, 'Off'], ['stand', 'Stand'], ['block', 'Block'], ['attack2s', 'Attacks'], ['peril5s', 'Perils'], ['bot', 'Fights']]
+    this.allyRow.replaceChildren(...dojo.map(([k, label]) => this.option(`dojo:${k ?? 'off'}`, label, null, k === d.dojo, () => set({ dojo: k }))))
   }
 
   private option(key: string, label: string, note: string | null, on: boolean, act: () => void): HTMLButtonElement {

@@ -10,6 +10,11 @@ export interface WarlordView {
   el: ElementId
   /** True while his War Slam is winding up. */
   slam: boolean
+  // combat-depth 32: a rival captain uses the same bar: own name, life pips, a balance bar under it
+  name?: string
+  pips?: number
+  pipsMax?: number
+  balance?: number
 }
 
 const CSS = `
@@ -20,6 +25,12 @@ const CSS = `
 .ebw-track { position: relative; height: 9px; margin-top: 3px; background: rgba(12, 10, 16, 0.78); border: 1px solid rgba(138, 79, 216, 0.75); border-radius: 5px; overflow: hidden; box-shadow: 0 0 10px rgba(138, 79, 216, 0.45); }
 .ebw-track i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #5d2fa8, #a978f0); transition: width 0.15s linear; }
 #ebw-bar.slam .ebw-track { animation: ebw-flash 0.25s steps(2) infinite; }
+/* combat-depth 32: rival pips and balance */
+.ebw-pips { color: #ffd56a; margin-left: 6px; letter-spacing: 0.2em; }
+.ebw-bal { position: relative; height: 3px; margin: 2px 8% 0; background: rgba(12, 10, 16, 0.7); border-radius: 2px; overflow: hidden; }
+.ebw-bal i { position: absolute; inset: 0 auto 0 0; background: #f0c05a; }
+#ebw-bar.rival .ebw-track { border-color: rgba(230, 180, 90, 0.8); box-shadow: 0 0 10px rgba(230, 170, 80, 0.45); }
+#ebw-bar.rival .ebw-track i { background: linear-gradient(90deg, #a8442f, #f0a060); }
 @keyframes ebw-flash { 50% { border-color: #ffd36a; box-shadow: 0 0 14px rgba(255, 190, 80, 0.8); } }
 @media (max-height: 500px) {
   #ebw-bar { top: max(64px, calc(env(safe-area-inset-top) + 60px)); width: min(300px, 40vw); }
@@ -32,9 +43,10 @@ export class WarlordBar {
   private root: HTMLDivElement
   private fill: HTMLElement
   private name: HTMLElement
-  private lastEl: ElementId | null = null
   private lastW = -1
   private lastSlam = false
+  private bal: HTMLElement // combat-depth 32
+  private lastKey = ''
 
   constructor(parent: HTMLElement) {
     if (!document.getElementById('ebw-css')) {
@@ -46,9 +58,10 @@ export class WarlordBar {
     this.root = document.createElement('div')
     this.root.id = 'ebw-bar'
     this.root.hidden = true
-    this.root.innerHTML = '<div class="ebw-name"></div><div class="ebw-track"><i></i></div>'
+    this.root.innerHTML = '<div class="ebw-name"></div><div class="ebw-track"><i></i></div><div class="ebw-bal" hidden><i></i></div>'
     this.name = this.root.querySelector('.ebw-name') as HTMLElement
     this.fill = this.root.querySelector('.ebw-track i') as HTMLElement
+    this.bal = this.root.querySelector('.ebw-bal') as HTMLElement
     parent.appendChild(this.root)
   }
 
@@ -59,12 +72,17 @@ export class WarlordBar {
       return
     }
     this.root.hidden = false
-    if (v.el !== this.lastEl) {
-      this.lastEl = v.el
+    const key = `${v.el}|${v.name ?? ''}|${v.pips ?? -1}`
+    if (key !== this.lastKey) {
+      this.lastKey = key
       const def = ELEMENTS[v.el]
       this.root.style.setProperty('--ebw-el', `#${def.accent.toString(16).padStart(6, '0')}`)
-      this.name.innerHTML = `${WARLORD.title} · <b>${def.name}</b>`
+      const pips = v.pips !== undefined ? `<span class="ebw-pips">${'◆'.repeat(v.pips)}${'◇'.repeat(Math.max(0, (v.pipsMax ?? v.pips) - v.pips))}</span>` : ''
+      this.name.innerHTML = v.name ? `<b>${v.name}</b>${pips}` : `${WARLORD.title} · <b>${def.name}</b>`
+      this.root.classList.toggle('rival', !!v.name)
+      this.bal.hidden = v.balance === undefined
     }
+    if (v.balance !== undefined) (this.bal.firstElementChild as HTMLElement).style.width = `${Math.round(Math.max(0, Math.min(1, v.balance)) * 100)}%`
     const w = Math.round(Math.max(0, Math.min(1, v.hp / Math.max(1, v.maxHp))) * 1000) / 10
     if (w !== this.lastW) {
       this.lastW = w

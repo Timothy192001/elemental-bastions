@@ -192,7 +192,7 @@ export const RUINED_PLAIN: MapDef = {
   plants: { trees: 0.2 },
   ground: { dry: 0.8 },
   arena: { half: AH, gate: 14 },
-  modes: ['stand'],
+  modes: ['stand', 'duel'], // combat-depth 35: the Duel's courtyard round the Heartstone
 }
 
 /**

@@ -739,6 +739,16 @@ export class AudioBus {
     })
   }
 
+  /** combat-depth 31: the peril warning: a sharp two-note chime (high, then a fourth lower) */
+  peril(at?: SoundSpot): void {
+    this.count('peril')
+    this.play(at, 'effects', () => {
+      this.tone(1760, 0.14, 'square', 0.022)
+      this.tone(2637, 0.08, 'sine', 0.012)
+      this.tone(1318, 0.22, 'square', 0.022, 0, 0.12)
+    })
+  }
+
   victory(): void {
     this.play(undefined, 'ui', () => {
       this.tone(392, 0.16, 'triangle', 0.04)
