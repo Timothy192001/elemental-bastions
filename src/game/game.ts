@@ -629,6 +629,9 @@ const MENU_TILES: Record<ModeId, { tag: string; line: string; color: string }> =
   duel: { tag: 'New fighting', line: 'You against one captain, in rounds. Dojo to practise.', color: '#e8d27a' },
 }
 
+/** smoothness pass: stick push that skips a standoff (before Punch is held) */
+const STANDOFF_SKIP = 0.5
+
 export class Game {
   private renderer: THREE.WebGLRenderer
   private lodBuf = new THREE.Vector2()
@@ -7803,6 +7806,7 @@ export class Game {
     } else {
       const f = this.spawnFighter(el, 'skirmish', s.x + DUEL.apart / 2, s.z, -Math.PI / 2, el, { cls: 'samurai' })
       this.duelFoe = f
+      f.damage *= DUEL.foeDamage // smoothness pass (Tim 12 Dec): no more one-second stun from every ordinary blow
       if (this.duelPick.rival) {
         f.maxHp *= RIVAL.hpK
         f.hp = f.maxHp
@@ -7973,7 +7977,7 @@ export class Game {
     this.sOff = { foe, plan: makePlan(this.standSkill(foe), seed), t: 0, held: false, released: null, result: 'pending', px: p.x, pz: p.z, fx, fz, yaw, feintI: 0, slid: false }
     this.holdBackUntil = this.matchTime + STANDOFF.holdBackAfter
     this.audio.duck(0.9)
-    this.sOffHud?.say('Standoff', 'Hold Punch. Let go when the foot slides.')
+    this.sOffHud?.say('Standoff', 'Hold Punch, let go when his foot slides. Move to skip.')
     this.fight.event('standoff', p.id, foe.id)
     if (this.labOn) this.labLog('standoff', p, foe, { note: `slide ${this.sOff.plan.slideAt.toFixed(2)} feints ${this.sOff.plan.feints.length}` })
     return true
@@ -8023,6 +8027,16 @@ export class Game {
       this.audio.footstep({ surface: 'dirt', pace: 'run', step: 1, armour: 0.6, cloth: 0.5, wet: false })
     }
     const held = this.input.attack
+    // smoothness pass (Tim, 12 Dec: Duel "not very good movement"): before Punch is held, pushing the stick,
+    // jumping or dodging skips the standoff with no penalty, so it never traps someone who just wants to fight
+    if (!held && !so.held && (Math.hypot(this.input.forward, this.input.strafe) > STANDOFF_SKIP || this.edge.jump || this.edge.dodge)) {
+      if (this.labOn) this.labLog('standoff-skip', p, f)
+      this.endStandoff()
+      this.sOffHud?.say('Standoff skipped', '')
+      setTimeout(() => this.sOffHud?.say(''), 1000)
+      f.cooldown = Math.max(f.cooldown, 0.6)
+      return
+    }
     if (held) so.held = true
     else if (so.held && so.released === null) so.released = so.t
     const r = judge(so.plan, so.released, so.t)

@@ -1,11 +1,11 @@
 import * as THREE from 'three'
-import { HIT_STOP, HIT_STOP_MAX } from './assist.ts' // combat-depth 16
+import { HIT_PAUSE, HIT_STOP, HIT_STOP_MAX, stopAllowed } from './assist.ts' // combat-depth 16
 import { shakes } from './camera.ts'
 
 const TRAUMA_DECAY_PER_SEC = 1.5
 const MAX_TRAUMA = 1.0
 const MAX_HIT_STOP_SEC = HIT_STOP_MAX // combat-depth 16: the D3 table's cap (assist.ts), was 0.12
-const HIT_STOP_TIME_SCALE = 0.05
+const HIT_STOP_TIME_SCALE = HIT_PAUSE.scale // smoothness pass (Tim 12 Dec): was 0.05, a near freeze
 const MAX_SHAKE_OFFSET = 0.35
 const MAX_SHAKE_ROLL_DEG = 3.0
 const REDUCED_MOTION_SHAKE_SCALE = 0.3
@@ -51,6 +51,8 @@ export class GameFeel {
 
   private trauma = 0
   private hitStopRemaining = 0
+  // seconds since the last hit-stop started (small ones do not chain: assist.ts `stopAllowed`)
+  private sinceStop = 99
   private noiseCursor = 0
   private lastBuzzMs = -Infinity
   private appliedRollRad = 0
@@ -71,7 +73,11 @@ export class GameFeel {
   public hitStop(seconds: number): void {
     if (!Number.isFinite(seconds) || seconds <= 0) return
     const capped = Math.min(MAX_HIT_STOP_SEC, seconds)
-    if (capped > this.hitStopRemaining) this.hitStopRemaining = capped
+    if (this.hitStopRemaining <= 0 && !stopAllowed(capped, this.sinceStop)) return
+    if (capped > this.hitStopRemaining) {
+      if (this.hitStopRemaining <= 0) this.sinceStop = 0
+      this.hitStopRemaining = capped
+    }
   }
 
   public timeScale(): number {
@@ -114,7 +120,7 @@ export class GameFeel {
 
   public onPlayerHurt(): void {
     this.addTrauma(0.55)
-    this.hitStop(0.06)
+    this.hitStop(HIT_PAUSE.hurt) // smoothness pass: was 0.06
     this.buzz([35, 20, 45])
   }
 
@@ -145,6 +151,7 @@ export class GameFeel {
     if (this.isApplied) this.remove()
     const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.25) : 0
     if (this.hitStopRemaining > 0) this.hitStopRemaining = Math.max(0, this.hitStopRemaining - safeDt)
+    this.sinceStop += safeDt
     if (this.trauma > 0 && safeDt > 0) this.trauma = Math.max(0, this.trauma - TRAUMA_DECAY_PER_SEC * safeDt)
     if (safeDt > 0) this.noiseCursor += safeDt * (11.5 + this.trauma * 10.0)
     if (!this.shakeEnabled || this.trauma <= 0) return

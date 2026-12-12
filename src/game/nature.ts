@@ -12,6 +12,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { BASE_POS, FIELD_LIMIT, LAYOUTS, ORDER, WORLD_HALF } from './elements.ts'
 import { usesLevels } from './ground-lod.ts'
+import { simplifyTo } from './lod.ts'
 import { CITY } from './base-plan.ts'
 import { HAZARDS, LAGOON, RIDGES, TERRAIN, heightAt, slopeAt, surfaceAt, valueNoise } from './terrain.ts'
 import { PLANT_SHARE, STORM, WIND_GLSL } from './wind.ts'
@@ -300,12 +301,21 @@ function loadRock(file: string): Promise<{ geo: THREE.BufferGeometry; mat: THREE
  * Swap an instanced stand-in rock (a radius-1 dodecahedron) for a scanned one once it loads, sized to
  * cover the same space: 2 m across, sunk a little into the ground. `tall` stretches it upward.
  */
-export function useScannedRock(target: THREE.InstancedMesh | THREE.InstancedMesh[], file: string, tall = 1, tint = 0xffffff): void {
+export function useScannedRock(target: THREE.InstancedMesh | THREE.InstancedMesh[], file: string, tall = 1, tint = 0xffffff, maxTris = 0): void {
   const meshes = Array.isArray(target) ? target : [target]
   if (meshes.length === 0) return
   void loadRock(file).then((r) => {
     if (!r) return
     const geo = r.geo.clone()
+    // smoothness pass (Tim, 12 Dec, Duel "laggy"): small rocks drawn hundreds of times (the ruins' rubble) take a
+    // simplified copy: the full scan is ~700 triangles a rock, drawn again for the shadow
+    if (maxTris > 0 && geo.index && geo.index.count / 3 > maxTris) {
+      const pos = geo.attributes.position
+      const nor = geo.attributes.normal
+      const uv = geo.attributes.uv
+      const s = simplifyTo({ positions: pos.array, index: geo.index.array, normals: nor?.array, uvs: uv?.array }, maxTris, 0.6)
+      geo.setIndex(new THREE.BufferAttribute(s.index, 1))
+    }
     geo.scale(2, 2 * tall, 2)
     geo.computeBoundingBox()
     const h = geo.boundingBox ? geo.boundingBox.max.y : 1

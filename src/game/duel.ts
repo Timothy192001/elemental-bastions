@@ -16,6 +16,12 @@ export interface DuelFoe {
 // ---- tuning ---------------------------------------------------------------
 export const DUEL = {
   roundTime: 99,
+  /**
+   * smoothness pass (Tim, 12 Dec): the duel foe's damage multiplier. A bot's swing is a full-damage blow (fine when
+   * bots swing rarely in a battle); a duel foe swings all the time, and at full damage each blow took a quarter to a
+   * third of the player's health and stunned for ~1 s. At 0.6 an ordinary blow stays under the stagger line.
+   */
+  foeDamage: 0.6,
   rounds: [1, 3, 5] as readonly DuelRounds[],
   defaultRounds: 3 as DuelRounds,
   /** seconds of "Round N" before "Hajime!" and the fight */

@@ -32,8 +32,9 @@ export function pickEnder(t: AssistTarget | null): Exclude<HeavyKind, 'neutral'>
 export type StopKind = 'light' | 'heavy' | 'charged' | 'drop' | 'perfectParry' | 'ending'
 
 export const HIT_STOP: Record<StopKind, number> = {
-  light: 0.04,
-  heavy: 0.07,
+  // smoothness pass (Tim, 12 Dec: Duel "very laggy"): light back to the pre-depth 0.025, heavy 0.07 -> 0.06
+  light: 0.025,
+  heavy: 0.06,
   charged: 0.1,
   drop: 0.12,
   perfectParry: 0.1,
@@ -45,6 +46,19 @@ export const HIT_STOP_MAX = 0.15
 /** The hit-stop to ask for when `left` s of one are still running: the new one replaces it, never past the cap. */
 export function hitStopFor(kind: StopKind, left: number): number {
   return Math.min(HIT_STOP_MAX, Math.max(HIT_STOP[kind], left))
+}
+
+/**
+ * Smoothness pass (Tim, 12 Dec): hit-stops slow the world rather than stop it, and small ones do not chain. In a
+ * duel nearly every blow involves the player, and back-to-back stops (a 4-hit combo, trading hits) read as lag.
+ * `scale`: the world's speed during a stop (was 0.05). `gap`: after a stop starts, small stops (under `big`) are
+ * skipped for this long; big moments (charged heavy, drop, perfect parry, Ending) always stop.
+ */
+export const HIT_PAUSE = { scale: 0.2, gap: 0.3, big: 0.1, hurt: 0.035 } as const
+
+/** May a stop of `sec` start `sinceLast` s after the last one started? */
+export function stopAllowed(sec: number, sinceLast: number): boolean {
+  return sec >= HIT_PAUSE.big || sinceLast >= HIT_PAUSE.gap
 }
 
 /** The setting's default: on for touch phones. */
