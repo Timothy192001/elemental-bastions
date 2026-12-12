@@ -53,6 +53,9 @@ then `PORT=47400 node <script>`.
   `TOD`, `WEATHER`, `ELEMENT`. About 8 minutes per view in a cloud container (software WebGL).
   `SPOTS=phaseC` reads `spots/phaseC.json` instead (Step 31: the captain front / side / back / face and the crowd; run
   once per `ELEMENT` and `TOD`, label `phaseC/<element>-<tod>`).
+- `flightcost.cjs [quality] [map]` (Step 98): the camera pinned 25 m over each fixed look spot of a map (the player warped
+  there, so ground levels and plant cells follow), `frameCost` at each; prints each spot and the worst calls / triangles /
+  render ms. The Caldera's `lake-low` is its lake view. `PORT`, `LOADWAIT`.
 - `loadtime.cjs` (Step 82): seconds from Start to the first frame of play on each map, a fresh page per map, fastest of
   `ROUNDS` (2). `MAPS`, `QUALITY`, `PORT`. Compare two builds in one session (software WebGL, not a phone).
 - `look-sheet.cjs <out.jpg> <title> <pictures...>` (Step 2.4): the contact sheet on its own (a blank page's canvas, no new packages).
