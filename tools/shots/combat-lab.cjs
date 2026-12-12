@@ -124,6 +124,18 @@ const SEQUENCES = {
       return { info, events: log.map((e) => `${e.t}s ${e.kind}`), playerZ: p.z, dummyZ: t && t.z, behind: !!t && p.z > t.z, spawnedZ: d.z }
     }, d)
   },
+  // Step 11: an Earth heavy tapped just before the dummy's blow: its armour takes the blow, the heavy still lands
+  'heavy-armour': async (B) => {
+    await B((foe) => { window.__bastions.combatLog(true); return window.__bastions.spawnDummy(foe, 'attack2s', 2.2, 2000) }, FOE)
+    await B(() => window.__bastions.press('heavy', 0.9, 0.05))
+    await B(() => window.__bastions.advanceSim(2))
+    return B(() => {
+      const h = window.__bastions
+      const info = h.combatInfo()
+      const log = h.combatLog(true).filter((e) => e.kind !== 'swing')
+      return { info, events: log.map((e) => `${e.t}s ${e.kind}${e.note ? ' ' + e.note : ''}${e.dmg !== undefined ? ' dmg ' + e.dmg : ''}`) }
+    })
+  },
   // a dodge just before the dummy's blow
   'dodge': async (B) => {
     await B((foe) => { window.__bastions.combatLog(true); return window.__bastions.spawnDummy(foe, 'attack2s', 2.2) }, FOE)

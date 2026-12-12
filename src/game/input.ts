@@ -8,6 +8,9 @@ export class Input {
   forward = 0
   strafe = 0
   attack = false
+  // combat-depth 11: the heavy attack (L / U, the controller's RT; phones through heavy-input.ts `heavyTouch`)
+  heavy = false
+  heavyTouch: (() => boolean) | null = null
   /** Block is held (K, or the Block button). */
   block = false
   sprint = false
@@ -66,7 +69,7 @@ export class Input {
   private navTimer = 0
   private padFocus: HTMLElement | null = null
   /** Set by the in-page test hook. Overrides the stick and keys while it is set. */
-  script: { forward: number; strafe: number; attack: boolean; block?: boolean; jump?: boolean; dodge?: boolean; ability?: boolean; skill?: boolean } | null = null
+  script: { forward: number; strafe: number; attack: boolean; heavy?: boolean; block?: boolean; jump?: boolean; dodge?: boolean; ability?: boolean; skill?: boolean } | null = null
   private padSkill = false
 
   private keys = new Set<string>()
@@ -76,6 +79,7 @@ export class Input {
   private lookId: number | null = null
   private lastLook = { x: 0, y: 0 }
   private attackHold = false
+  private padHeavy = false // combat-depth 11
   private blockHold = false
   private jumpHold = false
 
@@ -286,6 +290,7 @@ export class Input {
     this.sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || mag > PAD.sprintAt || this.padSprint
     const pad = this.padHeld
     this.attack = this.attackHold || this.keys.has('KeyJ') || pad.attack
+    this.heavy = this.keys.has('KeyL') || this.keys.has('KeyU') || this.padHeavy || !!this.heavyTouch?.() // combat-depth 11
     this.block = this.blockHold || this.keys.has('KeyK') || pad.block
     this.ability = this.abilityHold || this.keys.has('KeyE') || pad.ability
     this.skill = this.skillHold || this.keys.has('KeyF') || this.padSkill
@@ -296,6 +301,7 @@ export class Input {
       this.forward = this.script.forward
       this.strafe = this.script.strafe
       this.attack = this.script.attack
+      this.heavy = !!this.script.heavy // combat-depth 11
       this.block = !!this.script.block
       if (this.script.jump !== undefined) this.jumpHeld = this.script.jump
       if (this.script.dodge !== undefined) this.dodgeHeld = this.script.dodge
@@ -363,6 +369,7 @@ export class Input {
     const gp = this.readPad()
     const held = this.padHeld
     held.attack = held.block = held.ability = held.jump = held.dodge = false
+    this.padHeavy = false // combat-depth 11
     this.padSkill = false
     this.padMove.x = 0
     this.padMove.y = 0
@@ -391,7 +398,9 @@ export class Input {
       if (Math.hypot(lx, ly) < PAD.sprintKeep) this.padSprint = false
       this.lookDx += lookCurve(rx) * PAD.lookYaw * dt
       this.lookDy += lookCurve(ry) * PAD.lookPitch * dt
-      held.attack = actionDown(down, 'strike')
+      // combat-depth 11: RT is the heavy (D13); X still punches
+      this.padHeavy = !!down[BUTTON.rt]
+      held.attack = actionDown(down, 'strike') && !this.padHeavy
       held.block = actionDown(down, 'block')
       held.ability = actionDown(down, 'element')
       held.jump = actionDown(down, 'jump')

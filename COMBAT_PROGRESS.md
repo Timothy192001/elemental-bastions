@@ -13,7 +13,7 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 | 8 | Shed Step (substitution) | DONE | (this commit) | Shed Step: in hit-stun (staggered, or hit in the last 0.4 s) a dodge press leaves an element husk (`evade-visuals.ts`: rock statue crumbling, ember shell, water shape, whirl of leaves; Low tier a smoke puff) and blinks 4 m behind / beside the last attacker (`shedSpot`, clear of colliders and the field edge), facing him, 0.3 s i-frames. 3 pips (CombatRunner `shed`), one back every 12 s, not while broken; pips under the Balance bar (`#ebb-pips`). Bots by skill after the 3rd hit in a row (shogun 50%, samurai 20%, recruit never). Lab `shed`: hit at 2.37 s, shed at 2.5 s, player 4 m behind the dummy |
 | 9 | Bots play by balance | DONE | (this commit) | `bot-combat.ts` (pure, tested; bot-skill.ts untouched): BOT_COMBAT per skill (perfect parry 0.05 / 0.2 / 0.45, normal parry, perfect dodge 0.03 / 0.12 / 0.3, keep blocking, back off at 70% own balance (recruit 90%), press a broken foe), `guardKind`, `guardPress`, `backsOff`. game.ts `warnSwing` times each guard by it (or a perfect dodge sideways), bots back off and block when their bar is nearly full, swing sooner at a broken foe. Bot-vs-bot uses the same `hurtFighter` rules. `duel.cjs BOTS=1` (hook `botDuel`): 3 min, Fire v Water samurai captains: run 1 fire PERFECT parries 2, water NORMAL 2, water broken 9, fire broken 2, sheds 6 / 6, a riposte; run 3 water broken 12, fire 1, water parries 3, sheds 4 / 7. Longest stun 2.2 s (a break) after two fixes: no stagger or knockdown chained onto a break |
 | 10 | Phase B check | DONE | (this commit) | All checks green (tsc, tests, build; boot on the 3 maps for Steps 4-9). Strip `docs/combat/b-parry.jpg` (228 KB, `tools/shots/combat-strip.cjs b-parry`): blow, perfect parry, second, third breaks the balance, broken with the gold mark, punish. The target card moved down to 92 px (it covered the team strip on desktop). Phase B summary at the top of this file. Busy-fight / duel numbers after Phase B: re-measured, see Baseline numbers (the first busy run hung on the dev server and was killed) |
-| 11 | Heavy attacks | TODO |  |  |
+| 11 | Heavy attacks | DONE (PARTIAL) | (this commit) | `heavy.ts` (pure, tested): HEAVY per element (Boulder Palm 0.5 s + 1 hit of armour, Ember Knee 0.36 burn, Gale Palm 0.32 push 4 m, Tide Palm 0.42 pull + soak), charge stages 0.5 s x2.0 (guard crush) / 1.0 s x2.8 unblockable / auto 1.4 s, move 50% while charging, `lightsDone`. Input: L / U, the controller's RT (X still punches), phones: `heavy-input.ts` (full controls: Heavy button `#ebb-heavy` above the pad; Simple: swipe up on Punch, the light it began is cancelled) and `touch-gesture.ts` `punchAct` (tested). Clips picked from existing Kata_* (StompPunch, FrontKick, Palm, Chop; enders FlyKick, Cannon) via `f.cast` timed to the startup. Lab `heavy-armour`: Earth heavy tapped before the dummy's blow: 'armour' took it, heavy landed 41 dmg, 40 balance. PARTIAL: there is no key-rebinding screen in the game to add Heavy to; no realism-assets clip wanted yet |
 | 12 | Heavy enders | TODO |  |  |
 | 13 | Juggles, scaling and Bound | TODO |  |  |
 | 14 | Element Drop | TODO |  |  |
@@ -44,7 +44,7 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 | 39 | Phone and performance pass | TODO |  |  |
 | 40 | Release candidate (READY FOR DEPLOY) | TODO |  |  |
 
-Done: 10/40
+Done: 11/40
 
 ## Phase B summary (Steps 4-10: defence) — for Tim
 What changed, in plain words:
@@ -90,6 +90,7 @@ guard.ts, combo.ts, bend.ts, hurt.ts, react.ts, sim.ts or signature.ts, which is
 - (Step 3, naming only) The combat runner is `this.fight` in the code because `this.combat` already meant the damage numbers. No effect on play.
 
 ## Phone tests for Tim
+- Step 11: NEEDS PHONE TEST: "Swipe up on Punch (Simple controls) or press the new Heavy button (full controls): does a heavy come out every time, never a bend by mistake? Hold it: does it glow and hit much harder?"
 - Step 8: NEEDS PHONE TEST: "Get caught in an enemy combo and swipe on Jump: do you vanish (leaving a rock / ember / water / leaf shape) and reappear behind him? Watch the three little blue pips under your health."
 - Step 7: NEEDS PHONE TEST: "Swipe left or right on Jump just as an enemy punch is about to land: does the world slow down and a faint copy of you stay behind? Punch straight after: does it hit harder?"
 - Step 6: NEEDS PHONE TEST: "Swipe down on Jump just before a punch lands: do you feel the freeze, the slow-down and the chime? Then punch straight back: does it go through his block?"

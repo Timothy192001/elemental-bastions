@@ -215,6 +215,8 @@ import { wasPerfect } from './guard.ts' // combat-depth 6
 import { EVADE, SHED, botSheds, perfectDodge, shedSpot } from './evade.ts' // combat-depth 7, 8
 import { EvadeVisuals } from './evade-visuals.ts' // combat-depth 7
 import { BOT_COMBAT, backsOff, guardKind, guardPress } from './bot-combat.ts' // combat-depth 9
+import { HEAVY, armourTakes, cancelHeavy, enderFor, heavyBusy, heavyHit, heavyMove, lightsDone, makeHeavy, startHeavy, stepHeavy, type HeavyKind, type HeavyState } from './heavy.ts' // combat-depth 11
+import { initHeavyTouch } from './heavy-input.ts' // combat-depth 11
 import { LAB, PRESS_ACTIONS, dummyPlan, makePress, normalizeBehaviour, pressesAt, prunePresses, type DummyBehaviour, type Press, type PressAction } from './combat-lab.ts'
 import {
   cameraPull,
@@ -831,6 +833,12 @@ export class Game {
   private shedQueue: Fighter[] = []
   // combat-depth 9: two bot captains fighting each other for the lab (`botDuel` hook)
   private labDuel = new Set<number>()
+  // combat-depth 11: heavy attacks by fighter id, the heavy button last tick, the heavy whose blow is landing now,
+  // and when the player's last light started (a swipe-up on Punch cancels the light it began)
+  private heavies = new Map<number, HeavyState>()
+  private heavyWas = false
+  private heavyCtx: { by: Fighter; hit: ReturnType<typeof heavyHit>; kind: HeavyKind } | null = null
+  private lightStartT = -9
   private hintT = 0
   private nextId = 1
   private startersMade = false
@@ -1224,6 +1232,7 @@ export class Game {
     this.post = new PostFX(this.renderer, this.scene, this.camera)
     this.post.setSize(window.innerWidth, window.innerHeight)
     this.hurtFx = new HurtOverlay(this.hurtEl, (share) => this.post.setDrain(share))
+    { const ht = initHeavyTouch(); this.input.heavyTouch = ht.held } // combat-depth 11
     this.fightHud = new CombatHud(document.getElementById('hud') as HTMLElement, document.getElementById('hpfill')?.parentElement ?? null) // combat-depth 5
     this.endMarks = new EndingMarks(this.scene) // combat-depth 5
     this.evadeVis = new EvadeVisuals(this.scene) // combat-depth 7
@@ -1677,6 +1686,8 @@ export class Game {
     this.evadeVis.clear() // combat-depth 7
     this.lastHit.clear()
     this.labDuel.clear()
+    this.heavies.clear()
+    this.heavyCtx = null
     this.shedQueue.length = 0
     this.stormOwner = null
     this.botStormTarget = null
@@ -3214,6 +3225,7 @@ export class Game {
         if (f.grd.holding) speed *= GUARD.blockMoveSlow
         // Charging is a rooted horse stance: you can only shuffle.
         if (f.strike.charging) speed *= f.mv.grounded ? 0.2 : 0.6
+        if (this.heavies.get(f.id)?.phase === 'charge') speed *= HEAVY.chargeMove // combat-depth 11
         let forward = this.input.forward
         let strafe = this.input.strafe
         const mag = Math.hypot(forward, strafe)
@@ -3292,7 +3304,14 @@ export class Game {
         }
         if (f.strike.tapped) this.tapBuf = 0.3
         this.tapBuf = Math.max(0, this.tapBuf - dt)
-        this.stepPlayerCombo(f, this.tapBuf > 0 && !f.strike.charging, dt)
+        // combat-depth 11: the heavy button (D3): a neutral heavy (held: charges), or after 1-3 lights an ender
+        const heavyEdge = this.input.heavy && !this.heavyWas
+        this.heavyWas = this.input.heavy
+        this.stepPlayerHeavy(f, heavyEdge && canAttack && !this.pounding, dt)
+        const hvBusy = heavyBusy(this.heavyOf(f))
+        if (hvBusy) this.tapBuf = 0
+        this.stepPlayerCombo(f, this.tapBuf > 0 && !f.strike.charging && !hvBusy, dt)
+        if (f.combo.started === 0) this.lightStartT = this.matchTime
         if (f.combo.started >= 0 || f.combo.queued) this.tapBuf = 0
         if (f.strike.released) this.castBend(f, pickDir(this.input.forward, f.mv.grounded), f.strike.power)
       } else {
@@ -6449,6 +6468,18 @@ export class Game {
         if (this.labOn) this.labLog(b.kind, attacker, victim)
       }
     }
+    // combat-depth 11: the heavy landing now (stage 2 cannot be blocked); Earth's heavy has armour during its startup
+    const hc = this.heavyCtx && this.heavyCtx.by === attacker && from === null ? this.heavyCtx : null
+    if (hc?.hit.unblockable) unblockable = true
+    const vh = this.heavies.get(victim.id)
+    let armoured = false
+    if (vh && heavyBusy(vh) && armourTakes(vh)) {
+      armoured = true
+      strike = { ...strike, knock: 0 }
+      victim.sinceStagger = Math.min(victim.sinceStagger, 0)
+      this.fight.event('armour', victim.id, attacker?.id ?? -1)
+      if (this.labOn) this.labLog('armour', attacker, victim)
+    }
     // combat-depth 6: Earth's absorb (hit armour after a perfect parry): the hit lands but does not push or stagger
     if (this.fight.armour.size > 0 && this.fight.hasArmour(victim.id)) {
       strike = { ...strike, knock: 0 }
@@ -6486,7 +6517,14 @@ export class Game {
     const knock = (blocked ? strike.knock * GUARD.blockKnock : strike.knock) * classKnock
     victim.hp -= damage
     // combat-depth 5: Balance (D1): a clean hit fills the victim's bar, a blocked one 60% of that
-    if (attacker && attacker !== victim && victim.hp > 0 && strike.damage > 0) this.fight.balanceHit(this.balUnit(victim), attacker.id, attacker.bendEl, strike.damage, attacker.damage, blocked, bonusBal)
+    if (attacker && attacker !== victim && victim.hp > 0 && strike.damage > 0) {
+      // combat-depth 11: a heavy puts its own balance on (a charged one blocked crushes the guard: x2)
+      if (hc) this.fight.balanceAdd(this.balUnit(victim), attacker.id, (blocked ? BALANCE.blockShare * hc.hit.guardCrush : 1) * hc.hit.balance + bonusBal)
+      else this.fight.balanceHit(this.balUnit(victim), attacker.id, attacker.bendEl, strike.damage, attacker.damage, blocked, bonusBal)
+    }
+    if (hc && !blocked && victim.hp > 0) this.heavyAfter(attacker as Fighter, victim, hc.hit.move)
+    // combat-depth 11: a clean hit stops a heavy being wound up (unless its armour took it)
+    if (vh && heavyBusy(vh) && !blocked && !armoured && (vh.phase === 'charge' || vh.phase === 'startup')) cancelHeavy(vh)
     if (this.labOn) this.labLog(blocked ? 'blocked' : 'hit', attacker, victim, { dmg: damage, pressAgo: blocked ? victim.grd.sincePress : undefined }) // combat-depth 2
     this.lastDamage = damage
     // the Harmonist's hits (9.7): marked for assists; three or more in one move fill the Storm meter a little
@@ -6704,10 +6742,11 @@ export class Game {
     const { held, edges } = pressesAt(this.labPresses, this.matchTime)
     const base = this.input.script ?? { forward: 0, strafe: 0, attack: false, block: false, jump: false, dodge: false, ability: false, skill: false }
     this.input.script = { ...base, attack: held.has('light'), block: held.has('block') }
-    for (const a of held) if (a === 'heavy') this.labLog('unsupported', this.player() ?? null, null, { note: 'heavy (Step 11)' })
+    this.input.script = { ...this.input.script, heavy: held.has('heavy') } // combat-depth 11
     for (const e of edges) {
       if (e === 'jump') this.input.jumpEdge = true
       else if (e === 'dodge') this.input.dodgeEdge = true
+      else if (e === 'heavy' || e === 'light' || e === 'block') continue
       else this.labLog('unsupported', this.player() ?? null, null, { note: e + ' (later step)' })
     }
     this.labPresses = prunePresses(this.labPresses, this.matchTime)
@@ -7693,6 +7732,88 @@ export class Game {
       return c.t < h.hitAt ? h.hitAt - c.t : -1
     }
     return a.swing >= 0 && a.swing < 0.18 ? 0.18 - a.swing : -1
+  }
+
+  // combat-depth 11: heavy attacks ----------------------------------------------------------------------------------
+  private heavyOf(f: Fighter): HeavyState {
+    let h = this.heavies.get(f.id)
+    if (!h) {
+      h = makeHeavy(f.bendEl)
+      this.heavies.set(f.id, h)
+    }
+    return h
+  }
+
+  /** The player's heavy: start on the press (an ender after lights), step it, play its clip and land it. */
+  private stepPlayerHeavy(f: Fighter, pressed: boolean, dt: number): void {
+    const hv = this.heavyOf(f)
+    if (pressed && !heavyBusy(hv)) {
+      const c = f.combo
+      const hits = COMBOS[f.bendEl]
+      // a swipe up on Punch (phones) began a light on the touch: that light is cancelled before it lands
+      const fromSwipe = comboActive(c) && c.step === 0 && c.t < hits[0].hitAt && this.matchTime - this.lightStartT < 0.25
+      const done = fromSwipe ? 0 : lightsDone(c.step, c.t, c.step >= 0 ? hits[c.step].hitAt : 0, c.graceT, c.last)
+      const kind = enderFor(done)
+      cancelCombo(c)
+      f.swing = -1
+      startHeavy(hv, f.bendEl, kind)
+      this.fight.event('heavy', f.id, -1, kind)
+      if (this.labOn) this.labLog('heavy-start', f, null, { note: `${kind} ${heavyMove(f.bendEl, kind).name}` })
+      if (kind !== 'neutral') this.heavyClip(f, hv)
+    }
+    if (!heavyBusy(hv)) return
+    if (f.stunT > 0) {
+      cancelHeavy(hv)
+      return
+    }
+    stepHeavy(hv, this.input.heavy, dt)
+    if (hv.released) this.heavyClip(f, hv)
+    if (hv.phase === 'charge' || hv.phase === 'startup') f.yaw = turnToward(f.yaw, this.camYaw, dt, 16, 14)
+    if (hv.connected) this.landHeavy(f, hv)
+  }
+
+  private heavyClip(f: Fighter, hv: HeavyState): void {
+    const m = heavyMove(hv.el, hv.kind)
+    f.cast = m.clip
+    f.castLead = m.startup
+    f.castFaceT = Math.max(f.castFaceT, m.startup + 0.3)
+  }
+
+  /** The heavy's blow: a wide-ish strike through connectSwing with the heavy's numbers. */
+  private landHeavy(f: Fighter, hv: HeavyState): void {
+    const hit = heavyHit(hv)
+    const m = hit.move
+    const ch: ComboHit = { kind: 'slam', dur: m.active + m.recovery, hitAt: 0, damage: hit.damage, knock: m.knock / 6, reach: (m.reach - 1) * f.reach + 0.3, minDot: hv.kind === 'ender' ? -0.2 : 0.2, lunge: 0, move: 0, burn: m.burn > 0 ? 1.5 : 1, slow: 1, launch: 0, shake: 0.2 }
+    this.heavyCtx = { by: f, hit, kind: hv.kind }
+    this.connectSwing(f, ch)
+    this.heavyCtx = null
+    this.feel.hitStop(hv.stage === 2 ? 0.1 : 0.07)
+    if (f.role === 'player') this.feel.addTrauma(hv.stage ? 0.3 : 0.18)
+    this.punchBurst(f, 3)
+    if (this.labOn) this.labLog('heavy', f, null, { note: `${hv.kind} stage ${hv.stage}` })
+  }
+
+  /** A clean heavy hit's extras: launch (Rising), burn, soak, push / pull. */
+  private heavyAfter(by: Fighter, v: Fighter, m: ReturnType<typeof heavyMove>): void {
+    if (m.launch > 0) {
+      const up = this.balanceKind(v) === 'soldier' || v.cls === 'shinobi' ? HEAVY.risingLaunchSoldier : m.launch
+      launchUp(v.mv, Math.sqrt(2 * 26 * up))
+      this.fight.event('launch', by.id, v.id, up.toFixed(1))
+      if (this.labOn) this.labLog('launch', by, v, { note: up.toFixed(1) + ' m' })
+    }
+    if (m.burn > 0) {
+      v.burnT = Math.max(v.burnT, m.burn)
+      v.burnDps = Math.max(v.burnDps, 4)
+    }
+    if (m.soak) v.soakT = Math.max(v.soakT, 4)
+    if (m.push !== 0) {
+      const dx = v.x - by.x
+      const dz = v.z - by.z
+      const d = Math.hypot(dx, dz) || 1
+      // a push away (Air) or a pull toward (Water), as a knock that the slide carries
+      v.kx += (dx / d) * m.push * 3
+      v.kz += (dz / d) * m.push * 3
+    }
   }
 
   /** combat-depth 6: world slow motion for `sec` s of real time (Reduce motion: never below 0.6x) */

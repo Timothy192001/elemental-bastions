@@ -74,3 +74,20 @@ export function elementAct(g: Gesture): ElementAct {
       return null
   }
 }
+
+// combat-depth 11: the Punch button with Simple phone controls (D13): tap = light, swipe up = heavy, hold = bend
+// (charge a bend, as before). Read by heavy-input.ts (the swipe) and game.ts (the rest stays on `attack`).
+export type PunchAct = 'light' | 'heavy' | 'bend' | null
+
+export function punchAct(g: Gesture): PunchAct {
+  switch (g) {
+    case 'tap':
+      return 'light'
+    case 'up':
+      return 'heavy'
+    case 'hold':
+      return 'bend'
+    default:
+      return null
+  }
+}

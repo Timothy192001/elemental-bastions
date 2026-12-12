@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { GESTURE, elementAct, jumpAct, readGesture, swipeDir } from './touch-gesture.ts'
+import { GESTURE, elementAct, jumpAct, punchAct, readGesture, swipeDir } from './touch-gesture.ts'
 
 // A quick still tap is a tap; held still long enough it is a hold; until then it waits.
 assert.equal(readGesture(0, 0, 0.05, true), 'tap')
@@ -33,4 +33,9 @@ assert.equal(elementAct('up'), 'next')
 assert.equal(elementAct('down'), 'prev')
 assert.equal(elementAct('left'), null)
 
+// combat-depth 11: Punch: tap light, swipe up heavy, hold bend
+assert.equal(punchAct('tap'), 'light')
+assert.equal(punchAct('up'), 'heavy')
+assert.equal(punchAct('hold'), 'bend')
+assert.equal(punchAct('down'), null)
 console.log('touch-gesture tests passed')
