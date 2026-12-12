@@ -2,7 +2,8 @@
 // after every step that adds things to the scene.
 // usage: node busy.cjs [quality] [map]     quality low | medium | high (default medium), map id (default bastions)
 // env: SEED (default 7), RUNS (default 1), PORT (default 47321), PHONE=1 (844x390 touch screen; default 1280x720),
-//      JSON=1 (one JSON line per run only), LOADWAIT (s to wait for play, 600)
+//      JSON=1 (one JSON line per run only), LOADWAIT (s to wait for play, 600), BLOCKS (1 s blocks measured, 20;
+//      fewer for the slowest settings in software WebGL; with 8: the 3 s of flamethrower and 5 s of strikes)
 // Needs the dev server (npm run dev). The fight: the player (Fire) faces two armies of 25 meeting 10 m ahead, every
 // team filled to 50 (army hook; on the Ruined Plain and the Hollow Citadel their own mode's foes instead), 12 of them
 // drawn as full captains (fullCaptains), the player's flamethrower lighting the grass for the first 3 s, then strikes.
@@ -92,7 +93,7 @@ async function run(browser) {
   // the first 3 s: the flamethrower into the grass in front (a burning patch); then strikes into the fight
   await B(() => window.__bastions.hold({ forward: 0.3, ability: true, yaw: 0 }))
   const blocks = []
-  for (let s = 0; s < 20; s++) {
+  for (let s = 0; s < +(process.env.BLOCKS || 20); s++) {
     if (s === 3) await B(() => window.__bastions.hold({ attack: true, yaw: 0 }))
     const r = await B(() => {
       const h = window.__bastions

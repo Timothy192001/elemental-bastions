@@ -3,7 +3,9 @@
 // usage: node moves.cjs <scene> [element]
 //   scenes: flight (take-off, bank, landing; Step 47), slide (Step 44, sprint then dodge; SLOPE=1 downhill),
 //           wall (Step 45, a foe thrown into stone), backpedal (Step 38, locked on, stick pulled back),
-//           dodge (Step 49, locked on: a dodge left, right, back and in; two pictures each)
+//           dodge (Step 49, locked on: a dodge left, right, back and in; two pictures each),
+//           vault (Step 42, a run over the low ruin wall nearest the middle; the Ruined Plain unless MAP)
+// env MAP (map id; mode by map), START=x,z,yaw (flight only)
 // env: PORT (default 47321), QUALITY (medium), OUT (dir, default shots/moves), FRAMES, STEP (game frames apart)
 // Out: <OUT>/<scene>-<element>-strip.jpg and a line of numbers per frame on stdout.
 const { chromium } = require('playwright')
@@ -20,7 +22,7 @@ if (!scene) {
 const PORT = process.env.PORT || 47321
 const OUT = process.env.OUT || path.join(__dirname, 'shots', 'moves')
 fs.mkdirSync(OUT, { recursive: true })
-const DEF = { flight: [8, 8], slide: [6, 4], wall: [6, 3], backpedal: [6, 9], dodge: [8, 5] }[scene] || [6, 6]
+const DEF = { flight: [8, 8], slide: [6, 4], wall: [6, 3], backpedal: [6, 9], dodge: [8, 5], vault: [8, 3] }[scene] || [6, 6]
 const FRAMES = +(process.env.FRAMES || DEF[0])
 const STEP = +(process.env.STEP || DEF[1])
 
@@ -30,11 +32,13 @@ const STEP = +(process.env.STEP || DEF[1])
   const p = await ctx.newPage()
   const errors = []
   p.on('pageerror', (e) => errors.push('pageerror ' + e.message))
-  await p.addInitScript((Q) => {
+  const MAP = process.env.MAP || (scene === 'vault' ? 'ruined-plain' : 'bastions')
+  const MODE = { bastions: 'siege', 'ruined-plain': 'stand', 'hollow-citadel': 'assault', 'kagami-caldera': 'conquest' }[MAP] || 'siege'
+  await p.addInitScript(([Q, M, MODE]) => {
     localStorage.setItem('eb_tutorial_seen', '1')
     localStorage.setItem('eb_settings', JSON.stringify({ quality: Q }))
-    localStorage.setItem('eb_match', JSON.stringify({ map: 'bastions', mode: 'siege' }))
-  }, process.env.QUALITY || 'medium')
+    localStorage.setItem('eb_match', JSON.stringify({ map: M, mode: MODE }))
+  }, [process.env.QUALITY || 'medium', MAP, MODE])
   await p.goto(`http://127.0.0.1:${PORT}/`)
   await p.waitForFunction(() => window.__bastions, null, { timeout: 300000 })
   await p.click(`#choices .choice[data-faction="${element}"]`, { timeout: 120000 })
@@ -69,17 +73,35 @@ const STEP = +(process.env.STEP || DEF[1])
   let title = scene
   const start = (x, z) => B(([x, z]) => { const b = window.__bastions; b.warp(x, z); b.warpFoe(x + 40, z + 40, true); b.stillFoes(3600, true); b.hold({ yaw: 0 }) }, [x, z])
   if (scene === 'flight') {
-    title = `Step 47 · ${element} flight: take-off, bank, landing`
-    await start(-60, -30)
+    title = `Step 47 · ${element} flight: take-off, bank, landing${MAP !== 'bastions' ? ' (' + MAP + ')' : ''}`
+    // START=x,z,yaw: where the flight starts and the way it heads (yaw 0 = +z; e.g. 0,60,3.1416 over the caldera lake)
+    const [sx, sz, yaw] = process.env.START ? process.env.START.split(',').map(Number) : [-60, -30, 0]
+    await start(sx, sz)
     await frames(15)
-    await B(() => window.__bastions.hold({ forward: 1, yaw: 0 }))
+    await B((yaw) => window.__bastions.hold({ forward: 1, yaw }), yaw)
     await frames(12)
-    await B(() => { window.__bastions.act('jump'); window.__bastions.hold({ forward: 1, jump: true, yaw: 0 }) })
+    await B((yaw) => { window.__bastions.act('jump'); window.__bastions.hold({ forward: 1, jump: true, yaw }) }, yaw)
     clip = { x: 290, y: 60, width: 700, height: 520 }
     await shoot(async (i) => {
-      if (i === 3) await B(() => window.__bastions.hold({ forward: 1, strafe: 1, jump: true, yaw: 0 }))
-      if (i === 6) await B(() => window.__bastions.hold({ forward: 1, yaw: 0 }))
+      if (i === 3) await B((yaw) => window.__bastions.hold({ forward: 1, strafe: 1, jump: true, yaw }), yaw)
+      if (i === 6) await B((yaw) => window.__bastions.hold({ forward: 1, yaw }), yaw)
     })
+  } else if (scene === 'vault') {
+    title = 'Step 42 · vault over a low ruin wall'
+    // the low obstacle nearest the middle of the map, approached from the middle's side at a run
+    const o = await B(() => window.__bastions.nearestLow(0, 0))
+    if (!o) throw new Error('no low obstacles on ' + MAP)
+    const d = Math.hypot(o.x, o.z) || 1
+    const sx = o.x - (o.x / d) * 6
+    const sz = o.z - (o.z / d) * 6
+    const yaw = Math.atan2(o.x - sx, o.z - sz)
+    await start(sx, sz)
+    await frames(15)
+    await B(([sx, sz]) => window.__bastions.warp(sx, sz), [sx, sz])
+    await B((yaw) => window.__bastions.hold({ forward: 1, yaw }), yaw)
+    clip = { x: 240, y: 80, width: 800, height: 560 }
+    await shoot()
+    log.push({ vaults: await B(() => window.__bastions.traverseInfo().vaults) })
   } else if (scene === 'slide') {
     title = `Step 44 · slide from a sprint${process.env.SLOPE ? ' (downhill)' : ''}`
     const [x, z, yaw] = process.env.SLOPE ? (process.env.SLOPE.split(',').map(Number).length === 3 ? process.env.SLOPE.split(',').map(Number) : [-30, 10, 0]) : [-60, -30, 0]
@@ -115,7 +137,8 @@ const STEP = +(process.env.STEP || DEF[1])
     await frames(10)
     // fixed camera off to the side, wide enough for 3 m of backing away
     await B(([F]) => window.__bastions.pinCamera([F[0] + 9, 5, F[1] - 4], [F[0], 0.8, F[1] - 3.5]), [F])
-    await B(() => window.__bastions.hold({ forward: -1, yaw: 0 }))
+    // 0.7: a full push is a sprint, and a sprint leaves the fight stance (the player just runs off)
+    await B(() => window.__bastions.hold({ forward: -0.7, yaw: 0 }))
     await frames(6)
     clip = { x: 200, y: 120, width: 880, height: 520 }
     // the camera follows from the side (a fixed one lost the player once he had backed ~1 m)
