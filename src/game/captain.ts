@@ -9,6 +9,7 @@
 // speed-blended idle / walk / jog / sprint base, and one full-body action on top (jump, roll, block,
 // combo hit, hit reaction, death) that fades in and out. The rules stay where they are; this only
 // decides what the body looks like doing them.
+import { WORN_EDGE, edgeVertices } from './worn-edges.ts'
 import { castOnTheMove, castPace } from './move-anim.ts'
 import * as THREE from 'three'
 import { REACT, downPhase, flinch, type HitSide } from './react.ts'
@@ -3374,6 +3375,44 @@ function finishElement(root: THREE.Object3D, id: ElementId): void {
       c: mean.clone().multiplyScalar(0.45),
       k: smooth01(minY + 0.14, minY + 0.02, p.y) * 0.85,
     }))
+  // Look plan Step 20.2: the rims of the lacquer plates rubbed lighter (every element)
+  bakeEdges(root, /(torso|limb|leg|gauntlet)_lacquer/, 'worn')
+}
+
+/** Look plan Step 20.2: lighten the vertices on a plate's edge (`worn-edges.ts`), once per geometry. */
+function bakeEdges(root: THREE.Object3D, mats: RegExp, flag: string): void {
+  const W = WORN_EDGE
+  root.traverse((o) => {
+    const m = o as THREE.SkinnedMesh
+    if (!m.isSkinnedMesh || !mats.test(meshMat(m))) return
+    const g = m.geometry
+    if (g.userData[flag]) return
+    g.userData[flag] = true
+    const pos = g.getAttribute('position') as THREE.BufferAttribute
+    const nor = g.getAttribute('normal') as THREE.BufferAttribute
+    if (!pos || !nor) return
+    const read = (a: THREE.BufferAttribute) => {
+      const out = new Float32Array(a.count * 3)
+      for (let i = 0; i < a.count; i++) {
+        out[i * 3] = a.getX(i)
+        out[i * 3 + 1] = a.getY(i)
+        out[i * 3 + 2] = a.getZ(i)
+      }
+      return out
+    }
+    const edge = edgeVertices(g.index ? g.index.array : null, read(pos), read(nor))
+    const col = colorAttr(m)
+    for (let i = 0; i < col.count; i++) {
+      if (!edge[i]) continue
+      col.setXYZ(
+        i,
+        col.getX(i) * (1 + (W.lift * W.warm[0] - 1) * W.k),
+        col.getY(i) * (1 + (W.lift * W.warm[1] - 1) * W.k),
+        col.getZ(i) * (1 + (W.lift * W.warm[2] - 1) * W.k),
+      )
+    }
+    col.needsUpdate = true
+  })
 }
 
 /** Join meshes that share one material (fewer draw calls; nothing looks different). Once per model. */
