@@ -166,6 +166,18 @@ export class CombatRunner {
     return true
   }
 
+  /** combat-depth 28: an Ending Strike refills Shed pips */
+  refillShed(id: number, pips: number): void {
+    const s = this.shed.get(id)
+    if (s) s.pips = Math.min(3, s.pips + pips)
+  }
+
+  /** combat-depth 28: the Ending Strike ends the victim's break */
+  endBreakOf(id: number): void {
+    const b = this.bal.get(id)
+    if (b && isBroken(b)) endBreak(b)
+  }
+
   giveArmour(id: number, seconds: number): void {
     this.armour.set(id, Math.max(this.armour.get(id) ?? 0, seconds))
   }

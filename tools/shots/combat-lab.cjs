@@ -11,8 +11,8 @@ const want = process.argv.slice(2)
 
 const brief = (i) => ({
   t: i.t,
-  player: i.player && { hp: i.player.hp, balance: i.player.balance, surge: i.player.surge, stunT: i.player.stunT, airborne: i.player.airborne, blocking: i.player.blocking },
-  target: i.target && { id: i.target.id, hp: i.target.hp, balance: i.target.balance, aura: i.target.aura, stunT: i.target.stunT, blocking: i.target.blocking, airborne: i.target.airborne },
+  player: i.player && { y: i.player.y, awakened: i.player.awakened, lastBreath: i.player.lastBreath, hp: i.player.hp, balance: i.player.balance, surge: i.player.surge, stunT: i.player.stunT, airborne: i.player.airborne, blocking: i.player.blocking },
+  target: i.target && { id: i.target.id, grey: i.target.grey, hp: i.target.hp, balance: i.target.balance, aura: i.target.aura, stunT: i.target.stunT, blocking: i.target.blocking, airborne: i.target.airborne },
   lastParry: i.lastParry,
   comboHits: i.comboHits,
 })
@@ -275,6 +275,99 @@ const SEQUENCES = {
       const emp = pick()
       return { plain, emp, surge: h.combatInfo().player.surge, e0, info: h.combatInfo() }
     })
+  },
+  // Step 25: the player's Ultimate (meter set to 300, tap Surge) on a captain dummy 3 m ahead: the flash, the cinematic
+  // and the blow (30% of its health); run once per ELEMENT. Then the same with the dummy dodging in the flash: a miss.
+  'ultimate': async (B) => {
+    const d = await B((foe) => { window.__bastions.combatLog(true); return window.__bastions.spawnDummy(foe, 'stand', 3, 3000, 'samurai') }, FOE)
+    return B((id) => {
+      const h = window.__bastions
+      const pick = () => h.combatLog(true).filter((e) => ['ultimate', 'ultimate-miss', 'ultimate-end', 'hit'].includes(e.kind)).map((e) => `${e.t}s ${e.kind}${e.dmg !== undefined ? ' ' + e.dmg : ''}${e.note ? ' ' + e.note : ''}`)
+      h.labSurge(300)
+      const hp0 = h.unit(id).hp
+      h.press('surge', 0.05, 0.1)
+      const ys = []
+      for (let i = 0; i < 30; i++) {
+        h.advanceSim(0.1)
+        ys.push(+(h.combatInfo().player.y ?? 0).toFixed(1))
+      }
+      const log = pick()
+      const hp1 = h.unit(id) ? h.unit(id).hp : 0
+      return { log, foeHp: [hp0, hp1], surge: h.combatInfo().player.surge, playerY: ys.join(' '), info: h.combatInfo() }
+    }, d.id)
+  },
+  // Step 26: hold Surge with 3 segments = Awakening; three lights on a blocking Fire dummy leave grey health on it;
+  // then the dummy's Lightning hits the player: the dummy gets its grey health back
+  'awaken': async (B) => {
+    const d = await B(() => { window.__bastions.combatLog(true); return window.__bastions.spawnDummy('fire', 'block', 2.0, 3000, 'samurai') })
+    return B((id) => {
+      const h = window.__bastions
+      const pick = () => h.combatLog(true).filter((e) => ['awaken', 'awaken-end', 'blocked', 'hit', 'grey', 'grey-back'].includes(e.kind)).map((e) => `${e.t}s ${e.kind}${e.dmg !== undefined ? ' ' + e.dmg : ''}${e.note ? ' ' + e.note : ''}`)
+      h.labSurge(300)
+      h.press('surge', 0.05, 0.7)
+      h.advanceSim(0.9)
+      for (let i = 0; i < 3; i++) h.press('light', 0.05 + i * 0.45, 0.12)
+      h.advanceSim(1.8)
+      const a = h.combatInfo()
+      const greyAfterBlocks = { foeHp: a.target && a.target.hp, grey: h.unit(id) ? null : null }
+      const log1 = pick()
+      h.labCast(id)
+      h.advanceSim(1.5)
+      const b = h.combatInfo()
+      return { log1, log2: pick(), awakened: a.player.awakened, greyBefore: a.target && a.target.grey, hpBefore: a.target && a.target.hp, greyAfter: b.target && b.target.grey, hpAfter: b.target && b.target.hp, info: b }
+    }, d.id)
+  },
+  // Step 27: Last Breath: at 25% health with an empty meter, hold Surge: 25% of the dummy's health; holding again does
+  // nothing (once a match). On a blocking dummy it is blocked and comes back after 12 s.
+  'last-breath': async (B) => {
+    const d = await B((foe) => { window.__bastions.combatLog(true); return window.__bastions.spawnDummy(foe, 'stand', 2.0, 3000, 'samurai') }, FOE)
+    const r1 = await B((id) => {
+      const h = window.__bastions
+      const pick = () => h.combatLog(true).filter((e) => ['ultimate', 'ultimate-end', 'ultimate-miss', 'hit', 'blocked'].includes(e.kind)).map((e) => `${e.t}s ${e.kind}${e.dmg !== undefined ? ' ' + e.dmg : ''}${e.note ? ' ' + e.note : ''}`)
+      h.labSurge(0)
+      h.setHealth(0.25)
+      h.advanceSim(0.2)
+      const ready = h.combatInfo().player.lastBreath
+      h.press('surge', 0.05, 0.7)
+      h.advanceSim(2.4)
+      const landed = pick()
+      h.setHealth(0.25)
+      h.press('surge', 0.05, 0.7)
+      h.advanceSim(2)
+      return { ready, landed, again: pick(), readyAfter: h.combatInfo().player.lastBreath }
+    }, d.id)
+    return { ...r1, info: await B(() => window.__bastions.combatInfo()) }
+  },
+  // Step 28: Ending Strikes: break a captain dummy, tap light: 35% of its health, +30 Surge, a Shed pip back, the
+  // break ends; then a soldier: knocked down, heavy within 2 m = Grounded Finish (it dies)
+  'ending': async (B) => {
+    const d = await B((foe) => { window.__bastions.combatLog(true); return window.__bastions.spawnDummy(foe, 'stand', 2.2, 3000, 'samurai') }, FOE)
+    const cap = await B((id) => {
+      const h = window.__bastions
+      const pick = () => h.combatLog(true).filter((e) => ['ending', 'hit'].includes(e.kind)).map((e) => `${e.t}s ${e.kind}${e.dmg !== undefined ? ' ' + e.dmg : ''}${e.note ? ' ' + e.note : ''}`)
+      h.labSurge(100)
+      h.hold({ yaw: 0 })
+      const broke = h.labBreak(id)
+      h.advanceSim(0.1)
+      const before = h.fightInfo().bal[id]
+      const hp0 = h.unit(id).hp
+      h.press('light', 0.02, 0.1)
+      h.advanceSim(1.6)
+      const after = h.fightInfo().bal[id]
+      return { broke, brokenBefore: before && before.broken, brokenAfter: after && after.broken, hp: [hp0, h.unit(id).hp], surge: h.combatInfo().player.surge, log: pick() }
+    }, d.id)
+    const sol = await B((foe) => {
+      const h = window.__bastions
+      const f = h.labSoldier(foe, 1.5)
+      if (!f) return { none: true }
+      h.labDown(f.id)
+      h.hold({ yaw: 0 })
+      h.press('heavy', 0.02, 0.1)
+      h.advanceSim(1)
+      const u = h.unit(f.id)
+      return { id: f.id, kind: f.kind, alive: u ? u.alive : false, log: h.combatLog(true).filter((e) => e.kind === 'ending' || e.kind === 'hit').map((e) => `${e.t}s ${e.kind} ${e.note || ''}`) }
+    }, FOE)
+    return { cap, sol, info: await B(() => window.__bastions.combatInfo()) }
   },
   // Step 16: Combo assist on: four light taps at a vanguard: lights 1-3 blocked, the 4th becomes the Breaker
   // (assist) and opens the shield

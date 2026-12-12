@@ -56,6 +56,27 @@ const SCENES = {
   },
   // Phase D: six reactions on one dummy. labStrike stands in for an ally of each element: the first strike puts the
   // aura on, 1.1 s later (past the reaction cooldown) the second sets the reaction off; each frame is 0.25 s after it
+  // Phase E: an Ultimate per element (run with ELEMENT=fire / water / earth / air; `e-ultimates` joins the four rows):
+  // the flash, then five moments of the cinematic on a captain dummy and two soldiers
+  'e-ult': {
+    element: process.env.ELEMENT || 'fire',
+    foe: (process.env.ELEMENT || 'fire') === 'water' ? 'fire' : 'water',
+    setup: (foe) => {
+      const h = window.__bastions
+      h.combatLog(true)
+      h.spawnDummy(foe, 'stand', 3.2, 3000, 'samurai')
+      h.labSurge(300)
+      h.press('surge', 0.05, 0.1)
+    },
+    frames: [
+      ['flash', () => window.__bastions.advanceSim(0.2)],
+      ['cinematic 1', () => window.__bastions.advanceSim(0.35)],
+      ['cinematic 2', () => window.__bastions.advanceSim(0.35)],
+      ['cinematic 3', () => window.__bastions.advanceSim(0.35)],
+      ['the blow', () => window.__bastions.advanceSim(0.35)],
+      ['after', () => window.__bastions.advanceSim(0.5)],
+    ],
+  },
   'd-reactions': {
     element: 'earth',
     foe: 'water',
@@ -79,7 +100,7 @@ const SCENES = {
   const name = process.argv[2] || 'b-parry'
   const sc = SCENES[name]
   if (!sc) throw new Error('no scene ' + name)
-  const run = await startMatch({ element: sc.element, quality: process.env.QUALITY || 'medium', port: 47432 })
+  const run = await startMatch({ element: sc.element, quality: process.env.QUALITY || 'medium', port: Number(process.env.PORT) || 47432 })
   const { B, page } = run
   await B(() => { const h = window.__bastions; h.labQuiet(); h.warp(0, -34); h.hold({ yaw: 0 }); h.advanceSim(0.5) })
   await B(sc.setup, sc.foe)
@@ -95,7 +116,7 @@ const SCENES = {
     files.push(f)
     notes.push(`${i + 1}. ${label} (t ${info.t}s; ${info.last.join(', ')})`)
   }
-  const out = path.join(__dirname, '../../docs/combat', `${name}.jpg`)
+  const out = process.env.OUT || path.join(__dirname, '../../docs/combat', `${name}.jpg`)
   const py = `
 import sys
 from PIL import Image, ImageDraw

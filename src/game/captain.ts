@@ -186,6 +186,8 @@ export interface CaptainState {
   // Bending: holding a charge, a one-tick cast (a kata clip name, '' = none) and the seconds until
   // the bend fires (the kata's strike is timed to land then).
   charging: boolean
+  /** combat-depth 26: Awakening: the medallion glows the whole time */
+  awakened?: boolean
   cast: string
   castLead: number
   // Bend-flight: flying now, and how ('' = not flying).
@@ -804,7 +806,7 @@ export class CaptainAnimator {
 
   private glowEmblem(dt: number, s: CaptainState): void {
     if (this.emblems.length === 0) return
-    const want = s.charging ? 1 : this.overKey.startsWith('cast-') && this.overUntil > 0 ? 1.6 : 0
+    const want = s.charging || s.awakened ? 1 : this.overKey.startsWith('cast-') && this.overUntil > 0 ? 1.6 : 0
     this.glow += (want - this.glow) * (1 - Math.exp(-(want > this.glow ? 8 : 3) * dt))
     this.glowT += dt
     // the Harmonist's medallion (9.5) always glows faintly in the colour of the element in use

@@ -187,7 +187,7 @@ import {
   type MatchView,
   type ModeDef,
 } from './modes.ts'
-import { bodyGone, bodySink } from './bodies.ts'
+import { BODY, bodyGone, bodySink } from './bodies.ts'
 import { LEGION, hasWarlord, legionStats, pickLegion, slingSpot, bruteIgnores, warlordDue, WARLORD, warlordSlams, warlordSlamWait, type LegionKind } from './legion.ts'
 import { WarlordBar } from './warlord-bar.ts'
 import { legionCaptain } from './legion-look.ts'
@@ -220,7 +220,12 @@ import { EvadeVisuals } from './evade-visuals.ts' // combat-depth 7
 import { BOT_COMBAT, backsOff, guardKind, guardPress, botSurge } from './bot-combat.ts' // combat-depth 9
 import { botHeavy, type BotHeavyKind } from './bot-combat.ts' // combat-depth 17
 import { AURA, applyAura, applyWorld, auraFor, makeAura, stepAura, worldAura, type AuraState } from './aura.ts' // combat-depth 18
+import { lastBreathDone, lastBreathReady, makeLastBreath, type LastBreathState } from './surge.ts' // combat-depth 27
+import { AWAKEN, startAwakening, stepAwakening, greyBack, greyFromBlock, type Awakening } from './surge.ts' // combat-depth 26
 import { SURGE, SURGE_STRIKE, canEmpower, gainSurge, makeSurgeButton, segments, spendSurge, stepSurgeButton, type SurgeAct, type SurgeEvent } from './surge.ts' // combat-depth 23-24
+import { ULTIMATE, flashTime, galeStep, phoenixHeight, ultCameraSpot, ultDamage, ultMove, ultTargets, type UltKind, type UltMove } from './ultimate.ts' // combat-depth 25
+import { UltimateVisuals } from './ultimate-visuals.ts' // combat-depth 25
+import { ENDING, END_PARTICLES, canEnd, canGroundFinish, endDamage, endMove, type EndMove } from './finisher.ts' // combat-depth 28
 import { initSurgeTouch, type SurgeLook, type SurgeTouch } from './surge-input.ts' // combat-depth 23
 import { REACTION, canReact, clearAura, firestorm, makeReact, react, reacted, reactionDamage, stepReact, type Reaction, type ReactState } from './aura.ts' // combat-depth 19
 import { ReactionWords } from './reaction-words.ts' // combat-depth 19
@@ -860,6 +865,17 @@ export class Game {
   private empowerUntil = new Map<number, number>()
   /** combat-depth 24: a Surge Strike's wall splat / crumple stops the hit's own knockback */
   private knockCut: Fighter | null = null
+  // combat-depth 25: the Ultimate running now (one at a time on the field) and its looks
+  // combat-depth 28: Ending Strikes running (one per caster)
+  private ends: { by: Fighter; v: Fighter; m: EndMove; t: number; hit: boolean; x: number; z: number; vx: number; vz: number; yaw: number; soldier: boolean; puffT: number }[] = []
+  private ult: { by: Fighter; kind: UltKind; m: UltMove; t: number; phase: 'flash' | 'cine'; targets: Fighter[]; x: number; z: number; yaw: number; cx: number; cz: number; hit: boolean; landed: boolean; gale: number; puffT: number } | null = null
+  private ultVis!: UltimateVisuals
+  // combat-depth 26: Awakening by fighter id, and grey (recoverable) health: victim id -> { by: awakened attacker, hp }
+  private awaken = new Map<number, { f: Fighter; a: Awakening }>()
+  private grey = new Map<number, { by: number; hp: number }>()
+  /** combat-depth 27: Last Breath per fighter (once a match) */
+  private breath = new Map<number, LastBreathState>()
+  private ultLog: { by: number; kind: UltKind; el: ElementId; caught: number; t: number }[] = []
   private advantageOn = true // combat-depth 20: the Element advantage setting
   private heavyPressAt = -99 // combat-depth 21
   private swirling = false
@@ -1289,6 +1305,7 @@ export class Game {
     this.auraRims = new AuraRims(this.scene) // combat-depth 18
     this.words = new ReactionWords(el('hud')) // combat-depth 19
     this.evadeVis = new EvadeVisuals(this.scene) // combat-depth 7
+    this.ultVis = new UltimateVisuals(this.scene) // combat-depth 25
     this.post.setTier(this.perf.tier)
     this.compileIntoScene()
     this.world.setPlantDetail(this.perf.tier)
@@ -1750,6 +1767,13 @@ export class Game {
     this.rzones.length = 0
     this.surgeV.clear() // combat-depth 23
     this.empowerUntil.clear() // combat-depth 24
+    this.ult = null // combat-depth 25
+    this.ends.length = 0 // combat-depth 28
+    this.awaken.clear() // combat-depth 26
+    this.breath.clear() // combat-depth 27
+    this.grey.clear()
+    this.ultVis?.clear()
+    this.ultLog.length = 0
     this.surgeBtn = makeSurgeButton()
     this.words?.clear()
     this.auraRims?.clear()
@@ -3664,6 +3688,7 @@ export class Game {
     stepCombo(c, hits, pressed, dt / CLASSES[f.cls].period)
     // combat-depth 16: Combo assist: the 4th light becomes the ender that suits the target
     if (c.started === ASSIST.atHit - 1 && (this.assistForce ?? getSettings().comboAssist) && this.assistEnder(f)) return
+    if (c.started >= 0 && this.tryEnding(f)) return // combat-depth 28: a light on a Broken foe within 3 m
     if (c.started >= 0) {
       const h = hits[c.started]
       // Cut where you are looking, stepping into it.
@@ -5560,6 +5585,7 @@ export class Game {
     s.dodged = mv.dodged
     // the flamethrower holds the low power stance while it burns (MASTER_PLAN 7.1)
     s.charging = f.strike.charging || (hero && (this.flameOn || (this.shotHold !== null && this.shotHold.t > KIT.charge.tap)))
+    s.awakened = this.awaken.size > 0 && this.awaken.has(f.id) // combat-depth 26
     s.cast = f.cast
     s.castLead = f.castLead
     s.flying = mv.flying ? FLIGHT[f.faction].kind : this.storm.active && f === this.stormOwner ? 'spout' : ''
@@ -6214,6 +6240,10 @@ export class Game {
   private trySwing(f: Fighter, forced: boolean): void {
     if (!f.alive || f.swing >= 0 || f.cooldown > 0) return
     if (!forced && !this.aiWantsSwing(f)) return
+    if (f.role !== 'player' && this.tryEnding(f)) { // combat-depth 28: bots end a Broken foe too
+      f.cooldown = f.period * 2
+      return
+    }
     // combat-depth 17: a bot captain may open with a charged heavy or end its chain with an ender
     if (f.role !== 'player' && this.isBotCaptain(f)) {
       if (heavyBusy(this.heavyOf(f))) return
@@ -6221,7 +6251,17 @@ export class Game {
       const lights = act.comboLeft > 0 ? act.comboLen - act.comboLeft : 0
       const tgt = this.minds.get(f)?.target ?? null
       // combat-depth 24-27: Surge first (same meter and rules as the player)
-      const spend = tgt ? botSurge(this.skillName(f) as keyof typeof BOT_COMBAT, segments(this.surgeOf(f)), false, Math.hypot(tgt.x - f.x, tgt.z - f.z), Math.random()) : null
+      const spend = tgt ? botSurge(this.skillName(f) as keyof typeof BOT_COMBAT, segments(this.surgeOf(f)), this.breathReady(f), Math.hypot(tgt.x - f.x, tgt.z - f.z), Math.random()) : null
+      if (spend === 'lastBreath' && this.startUlt(f, 'lastBreath')) {
+        act.comboLeft = 0
+        f.cooldown = f.period * 2
+        return
+      }
+      if (spend === 'ultimate' && this.startUlt(f, 'ultimate')) {
+        act.comboLeft = 0
+        f.cooldown = f.period * 2
+        return
+      }
       if (spend === 'strike' && this.startSurgeStrike(f)) {
         act.comboLeft = 0
         f.cooldown = f.period * 1.5
@@ -6574,6 +6614,8 @@ export class Game {
   ): void {
     if (attacker) this.tallyHit(attacker.faction, victim.faction)
     if (!victim.alive || victim.guard > 0 || isInvulnerable(victim.mv)) return
+    if (this.ult && this.ult.phase === 'cine' && this.ult.by === victim) return // combat-depth 25: the caster is untouchable in the cinematic
+    if (this.ends.length && this.ends.some((e) => e.by === victim)) return // combat-depth 28: i-frames through an Ending Strike
     if (this.standSub && victim.role === 'player') return
     // combat-depth 13: a foe flipping out of a juggle cannot be hit for a moment
     const jgE = this.juggles.get(victim.id)
@@ -6676,7 +6718,8 @@ export class Game {
     const jShare = jg ? juggleHit(jg) : 1
     const jugK = jg && jg.airborne ? jShare : 1
     const empK = attacker && !light && !hc && this.empowerUntil.size > 0 && this.empowered(attacker) ? SURGE.empowerK : 1 // combat-depth 24
-    const damage = (blocked ? strike.damage * GUARD.blockDamage : strike.damage) * empK * classDmg * this.kit.takenK(victim.id) * brokenK * jugK * (rc ? reactionDamage(rc) : 1) * affinityDamage(aff) // combat-depth 19 / 20
+    const awK = attacker && this.awaken.size > 0 && this.awakened(attacker) ? AWAKEN.damage : 1 // combat-depth 26
+    const damage = (blocked ? strike.damage * GUARD.blockDamage : strike.damage) * empK * awK * classDmg * this.kit.takenK(victim.id) * brokenK * jugK * (rc ? reactionDamage(rc) : 1) * affinityDamage(aff) // combat-depth 19 / 20
     const knock = (blocked ? strike.knock * GUARD.blockKnock : strike.knock) * classKnock * (jg?.airborne ? JUGGLE.airKnock : 1) // combat-depth 13
     victim.hp -= damage
     // combat-depth 5: Balance (D1): a clean hit fills the victim's bar, a blocked one 60% of that
@@ -6702,6 +6745,30 @@ export class Game {
       attacker.kx += (bx / bd) * SURGE_STRIKE.blockPush * 3.2
       attacker.kz += (bz / bd) * SURGE_STRIKE.blockPush * 3.2
       if (this.labOn) this.labLog('surge-blocked', attacker, victim)
+    }
+    // combat-depth 26: an Awakened attacker's blocked hit takes the rest of the blow as grey health (back only by
+    // hitting the attacker); a fighter with grey health from this victim gets it back by hitting it
+    if (attacker && attacker !== victim && this.awaken.size > 0) {
+      if (blocked && this.awakened(attacker) && victim.hp > 0) {
+        const g = greyFromBlock(strike.damage * empK * awK * classDmg, damage)
+        const take = Math.min(g, victim.hp - 1)
+        if (take > 0) {
+          victim.hp -= take
+          const was = this.grey.get(victim.id)
+          this.grey.set(victim.id, { by: attacker.id, hp: (was?.by === attacker.id ? was.hp : 0) + take })
+          if (this.labOn) this.labLog('grey', attacker, victim, { dmg: take })
+        }
+      }
+    }
+    if (attacker && attacker !== victim && this.grey.size > 0 && !blocked) {
+      const g = this.grey.get(attacker.id)
+      if (g && g.by === victim.id) {
+        const back = greyBack(g.hp, damage)
+        attacker.hp = Math.min(attacker.maxHp, attacker.hp + back)
+        g.hp -= back
+        if (g.hp <= 0.01) this.grey.delete(attacker.id)
+        if (this.labOn) this.labLog('grey-back', attacker, victim, { dmg: back })
+      }
     }
     // combat-depth 23: Surge for landing, being blocked and taking hits (D4)
     if (attacker && attacker !== victim && damage > 0 && this.foe(attacker.faction, victim.faction)) {
@@ -6954,6 +7021,9 @@ export class Game {
       balance: +(this.fight.balanceShare(f.id) * 100).toFixed(1), // combat-depth 5: % full
       broken: this.fight.isBroken(f.id),
       surge: Math.round(this.surgeOf(f)), // combat-depth 23
+      grey: +(this.grey.get(f.id)?.hp ?? 0).toFixed(1), // combat-depth 26
+      awakened: this.awakened(f),
+      lastBreath: this.breathReady(f), // combat-depth 27
       shedPips: this.fight.shedPips(f.id), // combat-depth 8
       aura: { kind: this.auras.get(f.id)?.s.kind ?? null, left: +(this.auras.get(f.id)?.s.left ?? 0).toFixed(2), burn: +f.burnT.toFixed(2), soak: +f.soakT.toFixed(2), frost: +f.frostT.toFixed(2), dust: +f.dustT.toFixed(2), gust: +f.gustT.toFixed(2) }, // combat-depth 18
       comboStep: f.combo.step,
@@ -6979,7 +7049,7 @@ export class Game {
   /** combat-depth 23: the player's Surge button (V, LB+RB, the round phone button): tap / hold (surge.ts) */
   private stepPlayerSurge(f: Fighter, can: boolean, dt: number): void {
     const v = this.surgeOf(f)
-    const act = stepSurgeButton(this.surgeBtn, this.input.surge, dt, { segs: segments(v), awakened: false, lastBreath: false, harmonist: this.harmonist })
+    const act = stepSurgeButton(this.surgeBtn, this.input.surge, dt, { segs: segments(v), awakened: this.awakened(f), lastBreath: this.breathReady(f), harmonist: this.harmonist })
     if (act && can) this.surgeAct(f, act)
   }
 
@@ -6988,6 +7058,520 @@ export class Game {
     this.fight.event('surge', f.id, -1, act)
     if (this.labOn) this.labLog('surge', f, null, { note: act })
     if (act === 'strike') this.startSurgeStrike(f)
+    else if (act === 'ultimate') this.startUlt(f, 'ultimate')
+    else if (act === 'awaken') this.startAwaken(f)
+    else if (act === 'release') this.release(f)
+    else if (act === 'lastBreath') this.startUlt(f, 'lastBreath')
+  }
+
+  /** combat-depth 27: Last Breath (D4): ready once a match at or under 30% health (12 s after a miss or a block) */
+  private breathOf(f: Fighter): LastBreathState {
+    let b = this.breath.get(f.id)
+    if (!b) {
+      b = makeLastBreath()
+      this.breath.set(f.id, b)
+    }
+    return b
+  }
+
+  private breathReady(f: Fighter): boolean {
+    return f.alive && lastBreathReady(this.breathOf(f), f.hp / f.maxHp, this.matchTime)
+  }
+
+  // ---------------- combat-depth 26: Awakening (D4) ----------------
+
+  /** Hold Surge with 3 segments: 10 s Awakened (paused while a foe it hit is stunned or down, 16 s at most). */
+  private startAwaken(f: Fighter): boolean {
+    if (this.awaken.has(f.id)) return false
+    const left = spendSurge(this.surgeOf(f), 3)
+    if (left === null) return false
+    this.surgeV.set(f.id, left)
+    this.awaken.set(f.id, { f, a: startAwakening() })
+    this.punchBurst(f, 3)
+    this.audio.gong()
+    this.fight.event('awaken', f.id, -1)
+    if (this.labOn) this.labLog('awaken', f, null)
+    return true
+  }
+
+  /** Release: a 70% Ultimate that ends Awakening. */
+  private release(f: Fighter): void {
+    if (!this.awaken.has(f.id)) return
+    if (this.startUlt(f, 'release')) this.endAwaken(f)
+  }
+
+  private endAwaken(f: Fighter): void {
+    if (!this.awaken.delete(f.id)) return
+    this.fight.event('awaken-end', f.id, -1)
+    if (this.labOn) this.labLog('awaken-end', f, null)
+  }
+
+  private awakened(f: Fighter): boolean {
+    return this.awaken.size > 0 && this.awaken.has(f.id)
+  }
+
+  private stepAwakenings(dt: number): void {
+    for (const { f, a } of this.awaken.values()) {
+      if (!f.alive) {
+        this.awaken.delete(f.id)
+        continue
+      }
+      // the timer waits while a foe this fighter just hit is still reeling (stunned or on the ground)
+      const lh = this.fight.target >= 0 && f.role === 'player' ? this.fighters.find((o) => o.id === this.fight.target) : this.minds.get(f)?.target ?? null
+      const paused = !!lh && lh.alive && (lh.stunT > 0 || lh.downT >= 0) && (this.lastHit.get(lh.id)?.by === f.id)
+      if (stepAwakening(a, dt, paused)) this.endAwaken(f)
+    }
+    // grey health goes when its maker is gone
+    for (const [id, g] of this.grey) if (!this.awaken.has(g.by) || !this.fighters.some((o) => o.id === id && o.alive)) this.grey.delete(id)
+  }
+
+  // ---------------- combat-depth 25: Ultimates (D4) ----------------
+
+  /** Start an Ultimate (3 segments), a Release (Awakening, 70%) or Last Breath. One at a time on the field. */
+  private startUlt(f: Fighter, kind: UltKind): boolean {
+    if (this.ult || !f.alive || f.stunT > 0) return false
+    if (kind !== 'lastBreath' && (f.role === 'player' ? this.harmonist : f.hero === 'harmonist')) return false
+    if (kind === 'ultimate') {
+      const left = spendSurge(this.surgeOf(f), 3)
+      if (left === null) return false
+      this.surgeV.set(f.id, left)
+    }
+    cancelCombo(f.combo)
+    f.swing = -1
+    const hv = this.heavyOf(f)
+    if (heavyBusy(hv)) cancelHeavy(hv)
+    const m = ultMove(f.bendEl, kind)
+    const len = flashTime(kind)
+    this.ult = { by: f, kind, m, t: 0, phase: 'flash', targets: [], x: f.x, z: f.z, yaw: f.role === 'player' ? this.camYaw : f.yaw, cx: f.x, cz: f.z, hit: false, landed: false, gale: -1, puffT: 0 }
+    if (f.role === 'player') f.yaw = this.camYaw
+    this.ultVis.startFlash(f.x, heightAt(f.x, f.z), f.z, len, kind === 'lastBreath')
+    this.warnSwing(f, len) // bots see the flash too and may dodge it
+    this.audio.gong()
+    this.fight.event('ultimate', f.id, -1, `${kind} ${m.name}`)
+    if (this.labOn) this.labLog('ultimate', f, null, { note: `${kind} ${m.name}` })
+    return true
+  }
+
+  private stepUlt(dt: number): void {
+    const u = this.ult
+    if (!u) return
+    this.ultVis.update(dt)
+    const f = u.by
+    if (!f.alive) {
+      this.endUlt()
+      return
+    }
+    u.t += dt
+    if (u.phase === 'flash') {
+      f.kx = f.kz = 0
+      if (u.t < flashTime(u.kind)) return
+      // who is caught: everyone in the area not dodging right now
+      const fy = Math.sin(u.yaw)
+      const fz = Math.cos(u.yaw)
+      const foes = this.fighters.filter((o) => o.alive && o !== f && this.foe(o.faction, f.faction))
+      const pick = ultTargets(f.bendEl, u.kind, fy, fz, foes.map((o) => ({ dx: o.x - f.x, dz: o.z - f.z, dodging: isInvulnerable(o.mv) || isDodging(o.mv) })))
+      u.targets = pick.map((i) => foes[i])
+      this.ultLog.push({ by: f.id, kind: u.kind, el: f.bendEl, caught: u.targets.length, t: this.matchTime })
+      if (!u.targets.length) {
+        this.fight.event('ultimate-miss', f.id, -1)
+        if (this.labOn) this.labLog('ultimate-miss', f, null)
+        this.endUlt()
+        return
+      }
+      let sx = 0
+      let sz = 0
+      for (const v of u.targets) {
+        sx += v.x
+        sz += v.z
+      }
+      u.cx = sx / u.targets.length
+      u.cz = sz / u.targets.length
+      u.x = f.x
+      u.z = f.z
+      u.phase = 'cine'
+      u.t = 0
+      if (f.bendEl === 'water' && u.kind !== 'lastBreath') this.ultVis.startWhirl(f.x, heightAt(f.x, f.z), f.z, u.m.radius, u.m.cine)
+      return
+    }
+    // the cinematic: everyone else stands frozen; the caught are held in the move
+    for (const o of this.fighters) {
+      if (!o.alive || o === f) continue
+      o.stunT = Math.max(o.stunT, 0.12)
+      if (!u.targets.includes(o)) {
+        o.kx = 0
+        o.kz = 0
+      }
+    }
+    // tap to skip (the player's own Ultimate): straight to the blow and the end
+    const skip = f.role === 'player' && u.t > 0.2 && (this.tapBuf > 0 || this.input.jumpEdge)
+    this.ultChoreo(u, dt)
+    if (!u.hit && (u.t >= u.m.hitAt || skip)) this.ultBlow(u)
+    if (u.t >= u.m.cine || skip) this.endUlt()
+  }
+
+  /** each element's moves during the cinematic (looks from the element visuals already in the game) */
+  private ultChoreo(u: NonNullable<Game['ult']>, dt: number): void {
+    const f = u.by
+    const el = f.bendEl
+    u.puffT -= dt
+    const puff = u.puffT <= 0
+    if (puff) u.puffT = 0.08
+    if (u.kind === 'lastBreath') {
+      if (puff) this.punchBurst(f, 2)
+      return
+    }
+    if (el === 'fire') {
+      // Phoenix Dive: leap, then dive onto the middle of the caught
+      const up = u.m.hitAt * 0.55
+      const k = u.t <= up ? 0 : Math.min(1, (u.t - up) / (u.m.hitAt - up))
+      f.x = u.x + (u.cx - u.x) * k
+      f.z = u.z + (u.cz - u.z) * k
+      f.mv.y = phoenixHeight(Math.min(u.t, u.m.hitAt), u.m)
+      f.mv.vy = 0
+      f.mv.grounded = f.mv.y <= 0
+      if (puff && f.mv.y > 0.5) this.fx.flame(f.x, heightAt(f.x, f.z) + f.mv.y + 0.8, f.z, 0, -2, 0, 0.5, 1.4)
+    } else if (el === 'water') {
+      // Maelstrom: pulled in, frozen, then the burst
+      const pullEnd = u.m.cine * ULTIMATE.pullUntil
+      for (const v of u.targets) {
+        if (u.t < pullEnd) {
+          const dx = f.x - v.x
+          const dz = f.z - v.z
+          const d = Math.hypot(dx, dz) || 1
+          if (d > 1.6) {
+            v.x += (dx / d) * Math.min(d - 1.6, 6 * dt)
+            v.z += (dz / d) * Math.min(d - 1.6, 6 * dt)
+          }
+        } else v.frostT = Math.max(v.frostT, 1.2)
+      }
+      if (puff && u.t < pullEnd) this.water.splash(f.x + (Math.random() - 0.5) * u.m.radius, heightAt(f.x, f.z) + 0.3, f.z + (Math.random() - 0.5) * u.m.radius, 0.8, heightAt(f.x, f.z), true)
+    } else if (el === 'earth') {
+      // Mountain's Fall: a ring of spikes bursts up round the caster
+      if (u.gale < 0 && u.t >= 0.15) {
+        u.gale = 0
+        for (let i = 0; i < ULTIMATE.spikes; i++) {
+          const a = (i / ULTIMATE.spikes) * Math.PI * 2
+          const r = i % 2 ? u.m.radius * 0.55 : u.m.radius * 0.9
+          this.sig.spike(f.x + Math.sin(a) * r, f.z + Math.cos(a) * r, 1.2)
+        }
+        for (const v of u.targets) this.sig.spike(v.x, v.z, 1.3)
+        this.earthShake(f.x, f.z, 0.8)
+      }
+    } else {
+      // Heaven's Gale: blink to each caught foe in turn, a cut each
+      const i = galeStep(u.t, u.m, u.targets.length)
+      if (i !== u.gale) {
+        u.gale = i
+        if (i >= 0) {
+          const v = u.targets[i]
+          const a = Math.atan2(f.x - v.x, f.z - v.z) + 0.6
+          f.x = v.x + Math.sin(a) * 1.3
+          f.z = v.z + Math.cos(a) * 1.3
+          f.yaw = Math.atan2(v.x - f.x, v.z - f.z)
+          this.airBurst(v.x, v.z, 'gust', 0.6)
+          this.punchBurst(f, 3)
+        } else if (u.t > 0.3) {
+          f.x = u.x
+          f.z = u.z
+        }
+      }
+    }
+  }
+
+  /** the Ultimate's blow on everyone caught */
+  private ultBlow(u: NonNullable<Game['ult']>): void {
+    u.hit = true
+    const f = u.by
+    const el = f.bendEl
+    const g = heightAt(u.cx, u.cz)
+    if (u.kind === 'lastBreath') this.surgeLook(f)
+    else if (el === 'fire') {
+      f.mv.y = 0
+      f.mv.grounded = true
+      this.fire.ring(u.cx, u.cz, g, 'ground', u.m.radius)
+      this.fire.crater(u.cx, u.cz, 3.2)
+      this.fire.scorchAt(u.cx, u.cz, u.m.radius * 0.8, true)
+    } else if (el === 'water') {
+      for (const v of u.targets) this.water.shatter(v.x, heightAt(v.x, v.z) + 1, v.z, 1.2, heightAt(v.x, v.z))
+      this.water.wave(f.x, f.z, u.yaw, 'tidal', u.m.radius)
+    } else if (el === 'earth') this.earthShake(f.x, f.z, 1)
+    else {
+      f.x = u.x
+      f.z = u.z
+      this.airBurst(f.x, f.z, 'slam', 1.2)
+    }
+    if (f.role === 'player' || u.targets.some((v) => v.role === 'player')) this.feel.addTrauma(0.55)
+    this.feel.hitStop(HIT_STOP.ending)
+    let landed = false
+    for (const v of u.targets) {
+      if (!v.alive) continue
+      // Last Breath can be blocked (then it comes back in 12 s); an Ultimate that caught you cannot
+      if (u.kind === 'lastBreath' && v.grd.holding) {
+        const dx = f.x - v.x
+        const dz = f.z - v.z
+        const d = Math.hypot(dx, dz) || 1
+        if ((Math.sin(v.yaw) * dx + Math.cos(v.yaw) * dz) / d > 0.2) {
+          if (this.labOn) this.labLog('blocked', f, v, { dmg: 0, note: 'last breath' })
+          continue
+        }
+      }
+      const dmg = ultDamage(this.balanceKind(v), v.hp, v.maxHp, u.kind)
+      landed = true
+      v.hp -= dmg
+      v.hurt = 0.2
+      v.hitsN++
+      v.hitT = 0
+      this.lastDamage = dmg
+      if (f.role === 'player') this.stats.damage += Math.min(dmg, Math.max(0, v.hp + dmg))
+      this.popup(v.x, heightAt(v.x, v.z) + 1.8, v.z, dmg, f.faction, v.role === 'player')
+      if (this.labOn) this.labLog('hit', f, v, { dmg, note: u.kind })
+      if (v.role === 'player') this.playerHurt(0.8, f.x, f.z)
+      if (el === 'fire' && u.kind !== 'lastBreath') {
+        v.burnT = Math.max(v.burnT, ULTIMATE.burn)
+        v.burnDps = Math.max(v.burnDps, 4)
+      }
+      if (el === 'earth' && u.kind !== 'lastBreath') launchUp(v.mv, Math.sqrt(2 * 26 * ULTIMATE.launch))
+      if (el === 'air' && u.kind !== 'lastBreath') launchUp(v.mv, Math.sqrt(2 * 26 * 1.2))
+      if (v.hp <= 0) this.fell(v, f)
+      else this.addSurge(v, 'taken')
+    }
+    u.landed = landed
+  }
+
+  // ---------------- combat-depth 28: Ending Strikes (D9, finisher.ts) ----------------
+
+  /** the Broken foe a light from `f` would end now (nearest within 3 m), or null */
+  private endTarget(f: Fighter): Fighter | null {
+    let best: Fighter | null = null
+    let bd = Infinity
+    for (const v of this.fightersNear(f.x, f.z, ENDING.reach + 1)) {
+      if (!v.alive || v === f || !this.foe(f.faction, v.faction) || !this.fight.isBroken(v.id)) continue
+      if (this.ends.some((e) => e.v === v || e.by === v)) continue
+      const d = Math.hypot(v.x - f.x, v.z - f.z)
+      if (canEnd(true, d) && d < bd) {
+        bd = d
+        best = v
+      }
+    }
+    return best
+  }
+
+  private tryEnding(f: Fighter): boolean {
+    if (!f.alive || this.ends.some((e) => e.by === f) || (this.ult && this.ult.by === f)) return false
+    const v = this.endTarget(f)
+    if (!v) return false
+    this.startEnding(f, v, false)
+    return true
+  }
+
+  /** a heavy within 2 m of a knocked-down soldier: one stamp, 0.5 s */
+  private tryGroundFinish(f: Fighter): boolean {
+    if (!f.alive || this.ends.some((e) => e.by === f)) return false
+    for (const v of this.fightersNear(f.x, f.z, 3)) {
+      if (!v.alive || !this.foe(f.faction, v.faction) || this.ends.some((e) => e.v === v)) continue
+      const kind = this.balanceKind(v)
+      if (canGroundFinish(v.downT >= 0, kind === 'soldier' || kind === 'vanguard', Math.hypot(v.x - f.x, v.z - f.z))) {
+        this.startEnding(f, v, true)
+        return true
+      }
+    }
+    return false
+  }
+
+  private startEnding(f: Fighter, v: Fighter, grounded: boolean): void {
+    const m = endMove(f.bendEl, grounded)
+    cancelCombo(f.combo)
+    f.swing = -1
+    const hv = this.heavyOf(f)
+    if (heavyBusy(hv)) cancelHeavy(hv)
+    const yaw = Math.atan2(v.x - f.x, v.z - f.z)
+    f.yaw = yaw
+    f.cast = m.clip
+    f.castLead = m.blow
+    f.castFaceT = Math.max(f.castFaceT, m.time)
+    v.stunT = Math.max(v.stunT, m.time + 0.1)
+    v.yaw = yaw + Math.PI
+    const kind = this.balanceKind(v)
+    this.ends.push({ by: f, v, m, t: 0, hit: false, x: f.x, z: f.z, vx: v.x, vz: v.z, yaw, soldier: kind === 'soldier' || kind === 'vanguard', puffT: 0 })
+    if (f.role === 'player' || v.role === 'player') this.audio.duck(0.7)
+    this.fight.event('ending', f.id, v.id, m.name)
+    if (this.labOn) this.labLog('ending', f, v, { note: m.name })
+  }
+
+  private stepEndings(dt: number): void {
+    for (let i = this.ends.length - 1; i >= 0; i--) {
+      const e = this.ends[i]
+      e.t += dt
+      const f = e.by
+      // both stand still for the strike (the victim is held in place while it lives)
+      f.x = e.x
+      f.z = e.z
+      f.kx = f.kz = 0
+      f.yaw = e.yaw
+      if (e.v.alive && !e.hit) {
+        e.v.x = e.vx
+        e.v.z = e.vz
+        e.v.kx = e.v.kz = 0
+      }
+      if (!e.hit && e.t < e.m.blow) this.endingWindup(e, dt)
+      if (!e.hit && e.t >= e.m.blow) this.endingBlow(e)
+      if (e.hit && e.soldier) this.endingFade(e, dt)
+      if (e.t >= e.m.time || !f.alive) this.ends.splice(i, 1)
+    }
+  }
+
+  /** the build-up: fire glows in the palm, water spirals round the foe, the ground cracks, the wind gathers */
+  private endingWindup(e: Game['ends'][number], dt: number): void {
+    e.puffT -= dt
+    if (e.puffT > 0 || !this.nearCamera(e.vx, e.vz)) return
+    e.puffT = 0.06
+    const g = heightAt(e.vx, e.vz)
+    const el = e.by.bendEl
+    const a = e.t * 14
+    if (el === 'fire') this.fx.flame(e.vx, g + 1.2, e.vz, 0, 0.6, 0, 0.3, 10)
+    else if (el === 'water') this.smokeFx.mist(e.vx + Math.sin(a) * 0.7, g + 0.4 + e.t, e.vz + Math.cos(a) * 0.7, Math.cos(a) * 1.5, 0.8, -Math.sin(a) * 1.5, 0.5, 14)
+    else if (el === 'earth') this.fx.pebble(e.vx + Math.sin(a) * 0.6, g + 0.1, e.vz + Math.cos(a) * 0.6, g, 0, 0)
+    else this.fx.leaf(e.vx + Math.sin(a) * 0.8, g + 0.3 + e.t, e.vz + Math.cos(a) * 0.8, Math.cos(a) * 2, 1.5, -Math.sin(a) * 2)
+  }
+
+  private nearCamera(x: number, z: number): boolean {
+    return Math.hypot(x - this.camera.position.x, z - this.camera.position.z) < 45
+  }
+
+  private endingBlow(e: Game['ends'][number]): void {
+    e.hit = true
+    const f = e.by
+    const v = e.v
+    const el = f.bendEl
+    const g = heightAt(e.vx, e.vz)
+    this.feel.hitStop(HIT_STOP.ending)
+    if (f.role === 'player' || v.role === 'player') this.feel.addTrauma(0.35)
+    this.audio.finisher(1.2, f.role === 'player' ? undefined : this.soundAt(f))
+    // nearby foes 2 m from the victim are pushed back
+    for (const o of this.fightersNear(e.vx, e.vz, ENDING.push + 0.5)) {
+      if (o === v || o === f || !o.alive || !this.foe(f.faction, o.faction)) continue
+      const dx = o.x - e.vx
+      const dz = o.z - e.vz
+      const d = Math.hypot(dx, dz) || 1
+      if (d > ENDING.push) continue
+      o.kx += (dx / d) * ENDING.pushKnock
+      o.kz += (dz / d) * ENDING.pushKnock
+    }
+    if (v.alive) {
+      const kind = this.balanceKind(v)
+      const vk = e.soldier ? 'soldier' : kind === 'warlord' ? 'rival' : 'captain'
+      const dmg = endDamage(vk, v.hp, v.maxHp, 2)
+      v.hp -= dmg
+      v.hurt = 0.2
+      v.hitsN++
+      v.hitT = 0
+      this.lastDamage = dmg
+      if (f.role === 'player') this.stats.damage += dmg
+      this.popup(v.x, g + 1.8, v.z, dmg, f.faction, v.role === 'player')
+      if (this.labOn) this.labLog('hit', f, v, { dmg, note: `ending ${e.m.name}` })
+      if (v.role === 'player') this.playerHurt(0.8, f.x, f.z)
+      this.fight.endBreakOf(v.id)
+      if (v.hp <= 0 || e.soldier) {
+        this.fell(v, f)
+        // soldiers leave as ash / mist / stone / wind: the body is taken off at once, the effect carries on
+        if (e.soldier && v.role !== 'player' && !v.hero) v.deadT = BODY.stay + BODY.sink - 0.001
+      } else {
+        // captains: kneel smoking (Fire) / frozen kneeling (Water) / thrown out of the stone (Earth) / slammed down (Air)
+        v.downT = 0
+        v.stunT = Math.max(v.stunT, e.m.kneel)
+        if (el === 'fire') {
+          v.burnT = Math.max(v.burnT, 2)
+          v.burnDps = Math.max(v.burnDps, 3)
+        } else if (el === 'water') v.frostT = Math.max(v.frostT, e.m.kneel + 0.5)
+        else if (el === 'earth') {
+          launchUp(v.mv, Math.sqrt(2 * 26 * 1.2))
+          v.kx += Math.sin(e.yaw) * 6
+          v.kz += Math.cos(e.yaw) * 6
+        }
+      }
+    }
+    // the blow's look
+    if (el === 'fire') {
+      this.fire.ring(e.vx, e.vz, g, 'ground', 1.6)
+      this.fire.scorchAt(e.vx, e.vz, 1.4, false)
+    } else if (el === 'water') {
+      this.water.shatter(e.vx, g + 1, e.vz, 1, g)
+      this.water.wetAt(e.vx, e.vz, 1.6)
+    } else if (el === 'earth') {
+      this.sig.spike(e.vx, e.vz, e.soldier ? 1.4 : 1.0)
+      this.earthShake(e.vx, e.vz, 0.3)
+    } else this.airBurst(e.vx, e.vz, e.soldier ? 'gust' : 'slam', 0.8)
+    this.addSurge(f, 'ending')
+    this.fight.refillShed(f.id, ENDING.shedPips)
+    this.fight.event('ending-blow', f.id, v.id, e.m.name)
+  }
+
+  /** a soldier leaving: ash and embers blow away, mist drifts off, stone crumbles, wind carries it up */
+  private endingFade(e: Game['ends'][number], dt: number): void {
+    e.puffT -= dt
+    if (e.puffT > 0 || !this.nearCamera(e.vx, e.vz)) return
+    e.puffT = 0.05
+    const m = e.m
+    const k = 1 - Math.min(1, Math.max(0, (e.t - m.blow) / (m.time - m.blow)))
+    const n = Math.max(1, Math.round(this.fire.count(END_PARTICLES.high / 10) * k))
+    const g = heightAt(e.vx, e.vz)
+    const wx = Math.sin(e.yaw)
+    const wz = Math.cos(e.yaw)
+    for (let i = 0; i < n; i++) {
+      const y = g + 0.2 + Math.random() * 1.6
+      const ox = (Math.random() - 0.5) * 0.6
+      const oz = (Math.random() - 0.5) * 0.6
+      const x = e.vx + ox
+      const z = e.vz + oz
+      switch (m.soldier) {
+        case 'ash':
+          if (i % 2) this.fx.emberFall(x, y, z, wx * 1.5, 0.8, wz * 1.5, g)
+          else this.smokeFx.smoke(x, y, z, wx * 1.2, 0.7, wz * 1.2, 1.2, 12, 0.25)
+          break
+        case 'mist':
+          this.smokeFx.mist(x, y, z, wx * 0.6 + ox, 0.5, wz * 0.6 + oz, 1.2, 18)
+          if (i % 3 === 0) this.fx.glint(x, y, z, 0, 0.4, 0, 0.6, 6)
+          break
+        case 'stone':
+          this.fx.crumble(x, y, z, g)
+          break
+        default:
+          this.fx.leaf(x, y, z, ox * 2, 4 + Math.random() * 2, oz * 2)
+          this.smokeFx.mist(x, y, z, ox, 3, oz, 0.8, 12)
+      }
+    }
+  }
+
+  private endUlt(): void {
+    const u = this.ult
+    if (!u) return
+    this.ult = null
+    const f = u.by
+    f.mv.y = Math.max(0, f.mv.y)
+    if (u.phase === 'cine' && !u.hit) this.ultBlow(u)
+    if (u.kind === 'lastBreath') lastBreathDone(this.breathOf(f), u.landed, this.matchTime) // combat-depth 27
+    this.fight.event('ultimate-end', f.id, -1, u.landed ? 'landed' : 'missed')
+    if (this.labOn) this.labLog('ultimate-end', f, null, { note: u.landed ? 'landed' : 'missed' })
+  }
+
+  /** the side camera while the player's Ultimate (or one on the player) plays; none with Reduce motion */
+  private ultCamera(): void {
+    const u = this.ult
+    if (!u || u.phase !== 'cine' || this.reduceMotion || this.camPin) return
+    const p = this.player()
+    if (!p || (u.by !== p && !u.targets.includes(p))) return
+    const f = u.by
+    const spot = ultCameraSpot(u.yaw, u.t, u.m)
+    const mx = (u.x + u.cx) / 2
+    const mz = (u.z + u.cz) / 2
+    const cx = mx + spot.dx
+    const cz = mz + spot.dz
+    const k = Math.min(1, u.t / 0.15, (u.m.cine - u.t) / 0.15)
+    if (k <= 0) return
+    this.camera.position.lerp(this.cineAim.set(cx, Math.max(heightAt(cx, cz) + 0.8, heightAt(mx, mz) + spot.dy), cz), k)
+    const fwd = this.cineAim.set(0, 0, -1).applyQuaternion(this.camera.quaternion).multiplyScalar(6).add(this.camera.position)
+    fwd.lerp(this.cineLook.set(mx, heightAt(mx, mz) + 1.2 + f.mv.y * 0.5, mz), k)
+    this.camera.lookAt(fwd)
   }
 
   /** combat-depth 24: Surge Strike (D4): one segment; runs on the heavy machinery (heavy.ts kind 'surge'): two hits
@@ -7964,7 +8548,7 @@ export class Game {
       this.fight.balanceShare(me.id),
       this.fight.isBroken(me.id),
       this.fight.shedPips(me.id),
-      t ? { name: `${ELEMENTS[t.faction].name} ${this.balanceKind(t)}`, hp: t.hp / t.maxHp, balance: this.fight.balanceShare(t.id), broken: this.fight.isBroken(t.id), edge: affinity(me.bendEl, t.bendEl, this.advantageOn) } : null, // combat-depth 20: edge
+      t ? { name: `${ELEMENTS[t.faction].name} ${this.balanceKind(t)}`, hp: t.hp / t.maxHp, balance: this.fight.balanceShare(t.id), broken: this.fight.isBroken(t.id), edge: affinity(me.bendEl, t.bendEl, this.advantageOn), grey: (this.grey.get(t.id)?.hp ?? 0) / t.maxHp } : null, // combat-depth 20: edge; 26: grey
       this.surgeView(me), // combat-depth 23
     )
     this.surgeButtonLook(me)
@@ -7972,7 +8556,7 @@ export class Game {
 
   /** combat-depth 23: the player's Surge row */
   private surgeView(me: Fighter): SurgeView {
-    return { value: this.surgeOf(me), awakened: false, lastBreath: false }
+    return { value: this.surgeOf(me), awakened: this.awakened(me), lastBreath: this.breathReady(me) }
   }
 
   /** combat-depth 23: the round phone button: hidden in the Harmony Storm, red with Last Breath ready */
@@ -8098,6 +8682,7 @@ export class Game {
     const hv = this.heavyOf(f)
     // combat-depth 14: jump + heavy just after a Rising, near the airborne foe: the Element Drop
     if (pressed && this.tryDrop(f)) return
+    if (pressed && !heavyBusy(hv) && this.tryGroundFinish(f)) return // combat-depth 28
     if (pressed && !heavyBusy(hv)) {
       const c = f.combo
       const hits = COMBOS[f.bendEl]
@@ -8716,6 +9301,8 @@ export class Game {
   /** Energy for a move: more for the Harmonist, except the first move in flow after a switch. */
   private moveEnergy(base: number): number {
     if (this.empowerArm) return 0 // combat-depth 24: an Empowered move is free
+    const pa = this.awaken.size > 0 ? this.player() : undefined
+    if (pa && this.awakened(pa)) return moveCost(base, this.harmonist, inFlow(this.harmonySince, this.harmonyUsed)) * AWAKEN.energy // combat-depth 26
     return moveCost(base, this.harmonist, inFlow(this.harmonySince, this.harmonyUsed))
   }
 
@@ -8885,6 +9472,9 @@ export class Game {
     this.stepJuggles(dt) // combat-depth 13
     this.stepDrop(dt) // combat-depth 14
     this.stepBotHeavies(dt) // combat-depth 17
+    this.stepUlt(dt) // combat-depth 25
+    if (this.ends.length) this.stepEndings(dt) // combat-depth 28
+    if (this.awaken.size || this.grey.size) this.stepAwakenings(dt) // combat-depth 26
     this.stepAuras(dt) // combat-depth 18
     this.stepReactions(dt) // combat-depth 19
     this.fight.update(dt) // combat-depth 3
@@ -9884,6 +10474,7 @@ export class Game {
     this.camera.position.copy(this.camPos)
     this.camera.lookAt(aim)
     this.artCamera(look)
+    this.ultCamera() // combat-depth 25
     this.finishCamera()
     if (this.camPin) {
       this.camera.position.copy(this.camPin.from)
@@ -11075,6 +11666,28 @@ export class Game {
           return { a: fa.id, b: fb.id, foes: self.foe(a, b) }
         },
         /** combat-depth 2: a practice dummy of `element`, `ahead` m (default `LAB.spawnAhead`) in front of the player. */
+        /** combat-depth 28: fill fighter `id`'s Balance bar now (it is Broken) */
+        labBreak(id: number) {
+          const v = self.fighters.find((o) => o.id === id && o.alive)
+          const p = self.player()
+          if (!v || !p) return false
+          return self.fight.balanceAdd({ id: v.id, kind: self.balanceKind(v), player: false }, p.id, 99999)
+        },
+        /** combat-depth 28: a plain soldier of `element` `ahead` m in front of the player (not a dummy: balance kind soldier) */
+        labSoldier(element: ElementId, ahead = 1.5) {
+          const p = self.player()
+          if (!p) return null
+          const f = self.spawnFighter(element, 'skirmish', p.x + Math.sin(self.camYaw) * ahead, p.z + Math.cos(self.camYaw) * ahead, self.camYaw + Math.PI)
+          return { id: f.id, kind: self.balanceKind(f) }
+        },
+        /** combat-depth 28: knock fighter `id` down now */
+        labDown(id: number) {
+          const v = self.fighters.find((o) => o.id === id && o.alive)
+          if (!v) return false
+          v.downT = 0
+          v.stunT = Math.max(v.stunT, downTime())
+          return true
+        },
         /** combat-depth 21: fighter `id` casts its control move (Fire: Lightning) at the player now */
         labCast(id: number) {
           const f = self.fighters.find((o) => o.id === id && o.alive)

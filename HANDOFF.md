@@ -18,6 +18,9 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-12 — Combat depth, Step 27: Last Breath (branch `combat-depth`).** Last Breath: once a match under 30% health, hold Surge: 25% of the foe's health, back in 12 s if blocked or missed.
+- **2026-12-12 — Combat depth, Step 26: Awakening (branch `combat-depth`).** Awakening: hold Surge 0.5 s with 3 segments, +15% damage for 10 s, half Energy, grey health on blocks, Release = 70% Ultimate.
+- **2026-12-12 — Combat depth, Step 25: Ultimates (branch `combat-depth`).** Ultimates (ultimate.ts, ultimate-visuals.ts; game.ts startUlt / stepUlt / ultChoreo / ultBlow / endUlt / ultCamera). 30% of a captain, soldiers die, caster untouchable in the cinematic. Pictures docs/combat/e-ultimates.jpg. The code for Steps 26-28 was written alongside and lands in the same commit; each is recorded in its own row.
 - **2026-12-12 — Combat depth, Step 24: Surge Strike and Empowered moves (branch `combat-depth`).** Surge Strike (heavy kind 'surge': wall splat, crumple, safe on block) and Empowered moves; bots use Surge Strike. Lab: splat into 3 lights, blocked = +40 balance, Empowered x1.4.
 - **2026-12-12 — Combat depth, Step 23: Surge meter (branch `combat-depth`).** Surge meter (surge.ts, surge-input.ts, HUD segments, V / LB+RB / phone button).
 - **2026-12-12 — Combat depth, Step 22: Phase D check (branch `combat-depth`).** Phase D check done (busy 15.8 ms, boot checks pass, d-reactions.jpg, Phase D summary).
