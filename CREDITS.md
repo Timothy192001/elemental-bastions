@@ -27,6 +27,8 @@ rips, or Mixamo files redistributed as standalone animations. Code licences: `TH
 | Plastered Wall 03 (texture) | Rob Tuytel | [Poly Haven](https://polyhaven.com/a/plastered_wall_03) | 2026-12-11 | Far capital plaster (Stage 2) |
 | Rock Boulder Cracked (texture) | Dario Barresi, Dimitrios Savva | [Poly Haven](https://polyhaven.com/a/rock_boulder_cracked) | 2026-12-11 | Mountain rock (Stage 4) |
 | Universal Animation Library 2 (Standard): LayToIdle clip | Quaternius | [itch.io](https://quaternius.itch.io/universal-animation-library-2) | 2026-12-12 | The get-up after a knockdown, `models/rigged/captain_extra.glb` (Stage 7) |
+| Smoke Particles (sprites) | Kenney | [kenney.nl](https://kenney.nl/assets/smoke-particles) | 2026-12-12 | Smoke frames of the particle flipbook, `fx/flipbook.webp` (Stage 8) |
+| Particle Pack (sprites) | Kenney | [kenney.nl](https://kenney.nl/assets/particle-pack) | 2026-12-12 | Flame frames and smoke break-up of the same flipbook (Stage 8) |
 
 ## Needs credit (CC BY)
 

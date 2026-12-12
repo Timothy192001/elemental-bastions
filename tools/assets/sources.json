@@ -420,6 +420,40 @@
         "models/rigged/captain_extra.glb"
       ],
       "note": "Downloaded by Tim (itch.io). Copied unchanged onto the captain skeleton by tools/models/extra_anims.py, packed by tools/models/pack_anims.py. Table in src/game/extra-clips.ts."
+    },
+    {
+      "id": "kenney:smoke-particles",
+      "name": "Smoke Particles",
+      "author": "Kenney",
+      "source": "Kenney",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "fetched": "2026-12-12",
+      "aiAssisted": false,
+      "stage": "realism-8",
+      "url": "https://kenney.nl/assets/smoke-particles",
+      "usedFor": "The smoke frames of the particle flipbook (a white puff that grows and breaks up)",
+      "files": [
+        "fx/flipbook.webp"
+      ],
+      "note": "Downloaded by Tim (kenney.nl). Atlas built by tools/assets/flipbook.py (whitePuff00); shared file with kenney:particle-pack."
+    },
+    {
+      "id": "kenney:particle-pack",
+      "name": "Particle Pack",
+      "author": "Kenney",
+      "source": "Kenney",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "fetched": "2026-12-12",
+      "aiAssisted": false,
+      "stage": "realism-8",
+      "url": "https://kenney.nl/assets/particle-pack",
+      "usedFor": "The flame frames of the particle flipbook (flame_05, flame_06) and the noise that breaks up the smoke (smoke_03)",
+      "files": [
+        "fx/flipbook.webp"
+      ],
+      "note": "Downloaded by Tim (kenney.nl). Atlas built by tools/assets/flipbook.py; shared file with kenney:smoke-particles."
     }
   ]
 }
