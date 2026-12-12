@@ -29,7 +29,8 @@ const { chromium } = require('playwright')
   await p.click('#choices .choice[data-faction="earth"]', { timeout: 180000 })
   let first = true
   for (let r = 0; r < rounds; r++) {
-    for (const id of maps) {
+    for (let i = 0; i < maps.length; i++) {
+      const id = maps[i]
       if (!first) {
         await p.evaluate(() => window.__bastions.forceEnd('win'))
         await p.waitForSelector('#resetup', { state: 'visible', timeout: 120000 })
@@ -48,7 +49,7 @@ const { chromium } = require('playwright')
         const m = window.__bastions.mapInfo()
         return { map: m.map, mode: window.__bastions.snapshot().mode, built: m.built, scene: m.scene, colliders: m.colliders }
       })
-      rows.push({ round: r, slot: maps.indexOf(id) + ':' + id, ...info, loadS, heapMB: await heapMB() })
+      rows.push({ round: r, slot: i + ':' + id, ...info, loadS, heapMB: await heapMB() })
       console.log(JSON.stringify(rows[rows.length - 1]))
     }
   }
