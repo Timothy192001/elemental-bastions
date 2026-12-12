@@ -26,7 +26,7 @@ if (!scene) {
 const PORT = process.env.PORT || 47321
 const OUT = process.env.OUT || path.join(__dirname, 'shots', 'moves')
 fs.mkdirSync(OUT, { recursive: true })
-const DEF = { flight: [8, 8], slide: [6, 4], wall: [6, 3], backpedal: [6, 9], dodge: [8, 5], vault: [8, 3], sprint: [12, 4], combo: [8, 4], stepin: [8, 2], bighit: [10, 2], lodfade: [10, 1], seewall: [4, 2], landing: [12, 4], bots: [8, 6] }[scene] || [6, 6]
+const DEF = { flight: [8, 8], slide: [6, 4], wall: [6, 3], backpedal: [6, 9], dodge: [8, 5], vault: [8, 3], sprint: [12, 4], combo: [8, 4], stepin: [8, 2], bighit: [10, 2], lodfade: [12, 2], seewall: [4, 2], landing: [12, 4], bots: [8, 6] }[scene] || [6, 6]
 const FRAMES = +(process.env.FRAMES || DEF[0])
 const STEP = +(process.env.STEP || DEF[1])
 
@@ -196,23 +196,18 @@ const STEP = +(process.env.STEP || DEF[1])
       if (i === 1) log.push({ hurt: await B(() => window.__bastions.hurtPlayer(60, 23)) })
     })
   } else if (scene === 'lodfade') {
-    // Step 27: walking away from a still foe: the full captain hands over to a crowd soldier past the keep
-    // distance (fixed camera behind the player, 2.5 m further each picture)
-    title = `Step 27 · walking away from a captain: no pop (${element})`
+    // Step 27: a still foe seen from 4 m as its full captain is handed back to the crowd, frame by frame
+    title = `Step 27 · captain to crowd soldier, seen from 4 m (${element})`
     const F = [-60, -20]
-    await start(F[0], F[1] - 20)
-    await B((F) => { const b = window.__bastions; b.warpFoe(F[0], F[1], true); b.stillFoes(3600, true) }, F)
+    await start(F[0], F[1] - 6)
+    await B((F) => { const b = window.__bastions; b.warpFoe(F[0], F[1], true); b.stillFoes(3600, true); b.pinCamera([F[0] + 2.8, 1.7, F[1] - 2.8], [F[0], 1.0, F[1]]) }, F)
     await frames(15)
-    clip = { x: 340, y: 120, width: 600, height: 480 }
+    clip = { x: 390, y: 110, width: 500, height: 520 }
     await shoot(async (i) => {
-      await B(([F, d]) => {
-        const b = window.__bastions
-        b.warp(F[0], F[1] - d)
-        b.hold({ yaw: 0 })
-        b.pinCamera([F[0] + 0.8, 2.2, F[1] - d - 3], [F[0], 1.2, F[1]])
-      }, [F, 24 + i * 2.5])
-      await frames(12)
-      log.push({ dist: 24 + i * 2.5, lent: await B(() => window.__bastions.poolInfo().lent) })
+      // captains are lent by distance to the camera, which stays close here, so after two pictures the
+      // hook fullCaptains(0) hands every captain back, as walking away would: the fade is the same path
+      if (i === 2) await B(() => window.__bastions.fullCaptains(0))
+      log.push({ i, lent: await B(() => window.__bastions.poolInfo().lent) })
     })
   } else if (scene === 'seewall') {
     // Step 51: the player inside the Earth city with its back to the wall; the live camera behind stands
