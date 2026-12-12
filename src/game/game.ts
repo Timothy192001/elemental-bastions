@@ -205,6 +205,8 @@ import { CALLS, gateName, heartCall, newCalls, overrunCall, overrunText, standMo
 import { SetupPanel } from './setup-panel.ts'
 import { GUARD, dropGuard, makeGuard, resetGuard, resolveGuard, stepGuard, type GuardState } from './guard.ts'
 // combat-depth 2: the combat lab (test hook only: dummy, scripted presses, event log)
+// combat-depth 3: the combat runner (new combat rules run here, through a small host)
+import { CombatRunner, type CombatHost, type CombatUnit } from './combat-run.ts'
 import { LAB, PRESS_ACTIONS, dummyPlan, makePress, normalizeBehaviour, pressesAt, prunePresses, type DummyBehaviour, type Press, type PressAction } from './combat-lab.ts'
 import {
   cameraPull,
@@ -586,6 +588,11 @@ export class Game {
   private slot: KitSlot = 'shot'
   private slotB: KitSlot = 'wall'
   private kit!: KitRunner
+  // combat-depth 3: the combat runner (`this.combat` is the damage numbers, so this one is `fight`)
+  private fight!: CombatRunner
+  private fightUnits: CombatUnit[] = []
+  private fightSlowT = 0
+  private fightSlowK = 1
   /** Harmony Storm (9.6): the Harmonist's super mode, its meter (0..1, kept through a match) and HUD. */
   private storm!: StormRunner
   private stormMeter = 0
@@ -1106,6 +1113,7 @@ export class Game {
     this.tech = new TechniqueRunner(this.scene, this.techHost(), {
       fx: this.fx, smoke: this.smokeFx, fire: this.fire, water: this.water, earth: this.earth, air: this.air, audio: this.audio,
     })
+    this.fight = new CombatRunner(this.fightHost()) // combat-depth 3
     this.kit = new KitRunner(this.scene, this.kitHost(), {
       fx: this.fx, smoke: this.smokeFx, fire: this.fire, water: this.water, earth: this.earth, air: this.air, audio: this.audio,
     })
@@ -1378,6 +1386,11 @@ export class Game {
         this.finishT += raw
         if (this.finishT >= REACT.finish.time) this.finishT = -1
       }
+      if (this.fightSlowT > 0) {
+        // combat-depth 3: the combat runner's slow motion (perfect parry / dodge, later steps)
+        dt *= this.fightSlowK
+        this.fightSlowT -= raw
+      }
       if (this.stormSlowT > 0) {
         // Harmony Storm going in (9.6): a moment of slow motion
         dt *= STORM.slowMo.scale
@@ -1637,6 +1650,8 @@ export class Game {
     this.stormMeter = 0
     this.stormFire = false
     this.stormSlowT = 0
+    this.fightSlowT = 0 // combat-depth 3
+    this.fight.clear()
     this.stormOwner = null
     this.botStormTarget = null
     this.botStormFire = false
@@ -7386,6 +7401,67 @@ export class Game {
   }
 
   /** The kit's host: hits, heals and pushes reach the game's fighters. */
+  // combat-depth 3: what the combat runner may ask of the game
+  private fightHost(): CombatHost {
+    const unitOf = (f: Fighter, out?: CombatUnit): CombatUnit => {
+      const u = out ?? ({} as CombatUnit)
+      u.id = f.id
+      u.faction = f.faction
+      u.x = f.x
+      u.z = f.z
+      u.yaw = f.yaw
+      u.alive = f.alive
+      u.hp = f.hp
+      u.maxHp = f.maxHp
+      u.player = f.role === 'player'
+      return u
+    }
+    const byId = (id: number) => this.fighters.find((f) => f.id === id)
+    return {
+      units: () => {
+        const list = this.fightUnits
+        list.length = this.fighters.length
+        for (let i = 0; i < this.fighters.length; i++) list[i] = unitOf(this.fighters[i], list[i])
+        return list
+      },
+      player: () => {
+        const p = this.player()
+        return p ? unitOf(p) : null
+      },
+      foe: (a, b) => this.foe(a, b),
+      camYaw: () => this.camYaw,
+      locked: () => -1, // one line to swap for look-and-move's lock-on once it is merged
+      hurt: (victim, attacker, strike, o) => {
+        const v = byId(victim)
+        if (v) this.hurtFighter(v, attacker === null ? null : byId(attacker) ?? null, strike, null, !!o?.unblockable)
+      },
+      stagger: (id, seconds) => {
+        const f = byId(id)
+        if (f) f.stunT = Math.max(f.stunT, seconds)
+      },
+      launch: (id, up) => {
+        const f = byId(id)
+        if (f) launchUp(f.mv, up)
+      },
+      push: (id, x, z, k) => {
+        const f = byId(id)
+        if (!f) return
+        const d = Math.hypot(x, z) || 1
+        f.kx += (x / d) * k
+        f.kz += (z / d) * k
+      },
+      shake: (k) => this.feel.addTrauma(k),
+      hitStop: (sec) => this.feel.hitStop(sec),
+      slowMo: (scale, sec) => {
+        this.fightSlowK = this.reduceMotion ? Math.max(0.6, scale) : scale
+        this.fightSlowT = sec
+      },
+      // floating words and sounds arrive with the steps that use them (19: combat-text, element-sfx)
+      text: (_x, _y, _z, word) => this.fight.event('text', -1, -1, word),
+      sfx: (cue) => this.fight.event('sfx', -1, -1, cue),
+    }
+  }
+
   private kitHost(): KitHost {
     return {
       units: () => this.unitsNow(),
@@ -7612,6 +7688,7 @@ export class Game {
     this.kitBusy = Math.max(0, this.kitBusy - dt)
     this.stepShot(p, dt)
     this.kit.update(dt)
+    this.fight.update(dt) // combat-depth 3
     // Harmony Storm (9.6): the orbit fires at the foe nearest the camera's line
     const was = this.storm.active
     this.camera.getWorldDirection(this.stormAim)
@@ -9754,6 +9831,10 @@ export class Game {
             dummy: self.labDummy ? { ...self.labDummy, t: +self.labDummy.t.toFixed(2) } : null,
             log: log.slice(-12),
           }
+        },
+        /** combat-depth 3: the combat runner's target and its last events */
+        fightInfo() {
+          return self.fight.info()
         },
         /** combat-depth 2: the whole combat event log since the lab was turned on (and clear it with `clear`). */
         combatLog(clear = false) {

@@ -5,7 +5,7 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 |---|---|---|---|---|
 | 1 | Branch, prompt file and progress | DONE | (this commit) | Prompt saved, this file, docs/combat/COMBAT.md; overlap table filled |
 | 2 | Combat lab and duel script | DONE | (this commit) | Hooks combatInfo / combatLog / labQuiet / spawnDummy / press (`combat-lab.ts`, tested); combat-lab.cjs and duel.cjs green; baseline below. No game behaviour changed (the lab only runs when a hook turns it on) |
-| 3 | Combat target adapter and CombatRunner shell | TODO |  |  |
+| 3 | Combat target adapter and CombatRunner shell | DONE | (this commit) | `combat-target.ts` (nearest foe to the screen centre within 8 m / 1.0 rad; a live lock wins; tested), `combat-run.ts` CombatRunner + CombatHost (tested). Built as `this.fight`, not `this.combat`: that name is already the damage numbers (combat-text.ts). It only picks the target for now; hook `fightInfo()`. lockon.ts is not on main yet, so `locked()` returns -1 (one line to swap) |
 | 4 | Balance rules | TODO |  |  |
 | 5 | Balance in the fight | TODO |  |  |
 | 6 | Perfect parry and anti-mash | TODO |  |  |
@@ -44,7 +44,7 @@ Prompt: COMBAT_MASTER_PROMPT.md   Branch: combat-depth
 | 39 | Phone and performance pass | TODO |  |  |
 | 40 | Release candidate (READY FOR DEPLOY) | TODO |  |  |
 
-Done: 2/40
+Done: 3/40
 
 ## Baseline numbers (Step 2, 12 Dec, cloud container with software graphics: compare runs on the same machine only)
 - busy.cjs medium bastions (desktop 1280x720, seed 7): frame 18.03 ms (sim 2.79, visuals 2.42, render 12.82), 578 draw calls, 2.40 M triangles, 263 particles, 185 alive, 12 full captains. The scene matches docs/look/BUSY.md (579 calls, 2.39 M triangles); the ms are higher because this machine is slower.
@@ -76,7 +76,7 @@ guard.ts, combo.ts, bend.ts, hurt.ts, react.ts, sim.ts or signature.ts, which is
 | 39-40 Phone pass, release | 98 frame cost, 81 phone Low pass | IN PROGRESS | Same budgets (rule 8) |
 
 ## Decisions Tim can change
-(none yet)
+- (Step 3, naming only) The combat runner is `this.fight` in the code because `this.combat` already meant the damage numbers. No effect on play.
 
 ## Phone tests for Tim
 (none yet)

@@ -19,6 +19,16 @@ const brief = (i) => ({
 
 // each sequence: a name and a function (h = window.__bastions inside the page) returning what to print
 const SEQUENCES = {
+  // Step 3: the combat runner picks the dummy in front as the target, and drops it when the camera turns away
+  'target': async (B) => {
+    const d = await B((foe) => window.__bastions.spawnDummy(foe, 'stand'), FOE)
+    await B(() => window.__bastions.advanceSim(0.2))
+    const ahead = await B(() => window.__bastions.fightInfo().target)
+    await B(() => { window.__bastions.hold({ yaw: Math.PI }); window.__bastions.advanceSim(0.2) })
+    const away = await B(() => window.__bastions.fightInfo().target)
+    await B(() => { window.__bastions.hold({ yaw: 0 }); window.__bastions.advanceSim(0.2) })
+    return { info: await B(() => window.__bastions.combatInfo()), dummy: d.id, targetAhead: ahead, targetLookingAway: away, pass: ahead === d.id && away === -1 }
+  },
   // lights into a dummy that holds block the whole time
   'lights-on-block': async (B) => {
     await B((foe) => window.__bastions.spawnDummy(foe, 'block'), FOE)
