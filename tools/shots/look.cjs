@@ -22,7 +22,7 @@ if (!label) {
 }
 const quality = process.argv[3] || 'medium'
 const map = process.argv[4] || 'bastions'
-const MODE = { bastions: 'siege', 'ruined-plain': 'stand', 'hollow-citadel': 'assault' }[map] || 'siege'
+const MODE = { bastions: 'siege', 'ruined-plain': 'stand', 'hollow-citadel': 'assault', 'kagami-caldera': 'conquest' }[map] || 'siege'
 const PORT = process.env.PORT || 47321
 const VIEWS = {
   desktop: { viewport: { width: 1280, height: 720 } },
