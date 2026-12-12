@@ -947,7 +947,8 @@ export class Game {
     // the gates and gate towers stood where the last map's cities were: build them again for this one
     for (let i = this.structures.length - 1; i >= 0; i--) {
       if (!this.structures[i].starter) continue
-      this.scene.remove(this.structures[i].mesh)
+      // freed, not only taken out (Step 97: every switch left the gates, towers and cores on the GPU)
+      this.disposeObject(this.structures[i].mesh)
       this.structures.splice(i, 1)
     }
     this.startersMade = false
@@ -10002,7 +10003,10 @@ export class Game {
       for (const mat of list) mats.add(mat)
     })
     for (const geo of geos) geo.dispose()
-    for (const mat of mats) mat.dispose()
+    for (const mat of mats) {
+      for (const v of Object.values(mat)) if (v instanceof THREE.Texture) v.dispose()
+      mat.dispose()
+    }
     obj.removeFromParent()
   }
 

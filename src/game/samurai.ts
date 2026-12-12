@@ -122,6 +122,14 @@ function bake(geo: THREE.BufferGeometry, x: number, y: number, z: number, rx = 0
   return geo
 }
 
+/** One copy of each small figure part for every light figure (look plan Step 97: a fresh copy per figure was never
+ *  freed, so each match left ~280 geometries on the GPU). */
+function sharedGeo(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry {
+  let g = geoCache.get('part:' + key)
+  if (!g) geoCache.set('part:' + key, (g = make()))
+  return g
+}
+
 function bodyGeometry(id: ElementId, hero: boolean): THREE.BufferGeometry {
   const key = `${id}:${hero ? 'hero' : 'rank'}`
   const cached = geoCache.get(key)
@@ -263,7 +271,7 @@ export function makeFigure(id: ElementId, hero: boolean): Figure {
   gold.name = 'gold'
   const crest = new THREE.Mesh(crescentGeometry(), goldMat)
   crest.castShadow = true
-  const emblem = new THREE.Mesh(new THREE.OctahedronGeometry(0.07, 0), goldMat)
+  const emblem = new THREE.Mesh(sharedGeo('emblem', () => new THREE.OctahedronGeometry(0.07, 0)), goldMat)
   emblem.position.set(0, 1.5, 0.2)
   emblem.scale.set(1, 0.7, 0.45)
   gold.add(crest, emblem)
@@ -272,12 +280,12 @@ export function makeFigure(id: ElementId, hero: boolean): Figure {
   const sword = new THREE.Group()
   sword.name = 'sword'
   sword.position.set(0.42, 1.02, 0.18)
-  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.9, 0.02), bladeMat)
+  const blade = new THREE.Mesh(sharedGeo('blade', () => new THREE.BoxGeometry(0.055, 0.9, 0.02)), bladeMat)
   blade.position.y = -0.42
   blade.castShadow = true
-  const guard = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.045, 0.08), goldMat)
+  const guard = new THREE.Mesh(sharedGeo('guard', () => new THREE.BoxGeometry(0.22, 0.045, 0.08)), goldMat)
   guard.position.y = 0.02
-  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.2, 6), handleMat)
+  const handle = new THREE.Mesh(sharedGeo('handle', () => new THREE.CylinderGeometry(0.028, 0.032, 0.2, 6)), handleMat)
   handle.position.y = 0.14
   sword.add(blade, guard, handle)
   twist.add(sword)
@@ -288,7 +296,7 @@ export function makeFigure(id: ElementId, hero: boolean): Figure {
   for (const x of [-0.08, 0.1]) {
     const pivot = new THREE.Group()
     pivot.position.set(x, 1.62, -0.12)
-    const cloth = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.52, 0.016), ribbonMat)
+    const cloth = new THREE.Mesh(sharedGeo('ribbon', () => new THREE.BoxGeometry(0.07, 0.52, 0.016)), ribbonMat)
     cloth.position.y = -0.26
     pivot.add(cloth)
     twist.add(pivot)
@@ -302,8 +310,8 @@ export function makeFigure(id: ElementId, hero: boolean): Figure {
   const bgMat = new THREE.MeshBasicMaterial({ color: 0x1a120e })
   const fillMat = new THREE.MeshBasicMaterial({ color: el.accent })
   owned.push(bgMat, fillMat)
-  const bg = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 0.1), bgMat)
-  const bar = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.062), fillMat)
+  const bg = new THREE.Mesh(sharedGeo('barBg', () => new THREE.PlaneGeometry(0.84, 0.1)), bgMat)
+  const bar = new THREE.Mesh(sharedGeo('barFill', () => new THREE.PlaneGeometry(0.8, 0.062)), fillMat)
   bar.position.z = 0.01
   barGroup.add(bg, bar)
   twist.add(barGroup)
@@ -318,7 +326,7 @@ export function makeFigure(id: ElementId, hero: boolean): Figure {
       depthWrite: false,
     })
     owned.push(ringMat)
-    ring = new THREE.Mesh(new THREE.RingGeometry(0.74, 0.92, 28), ringMat)
+    ring = new THREE.Mesh(sharedGeo('heroRing', () => new THREE.RingGeometry(0.74, 0.92, 28)), ringMat)
     ring.rotation.x = -Math.PI / 2
     ring.position.y = 0.06
     ring.name = 'ring'
