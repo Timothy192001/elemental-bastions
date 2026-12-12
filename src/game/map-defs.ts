@@ -374,12 +374,14 @@ export const KAGAMI_CALDERA: MapDef = {
     shrineTree: { x: 5.5, z: 4.5, scale: 2.4 },
     // across the lake to the far terraces is 260 m: the dawn fog (75-400 m) would wash it out
     fogScale: 1.9,
-    // Steps 90 / 94: each side's trees (east = -x): Ashmark's scorched maples (thin rust and ash crowns, some
+    // Steps 90 / 94: each side's trees (east = -x): Ashmark's red and scorched maples (thinned crowns, some
     // bare), Stoneward's gold, Galehorn's silver-blue pines, Tidecrest's moss-green summer maples
+    // Step 94.3: slow cloud shadows over the crater on Medium / High
+    cloudShadow: 0.22,
     treeSides: {
       from: 70,
       sides: [
-        { dir: [-1, 0], trees: { maple: [0x5a2a1c, 0x6e3320, 0x47302a, 0x7a4a2a], pine: [0x2c3328, 0x33372c], keep: 0.5, bare: 0.3 } },
+        { dir: [-1, 0], trees: { maple: [0xa82a1c, 0xb8321f, 0x5a2a1c, 0x47302a], pine: [0x2c3328, 0x33372c], keep: 0.6, bare: 0.2 } },
         { dir: [0, -1], trees: { maple: [0xd9a13a, 0xe0b84a, 0xc98a2b, 0xb8862e] } },
         { dir: [0, 1], trees: { pine: [0x3e5552, 0x48605c, 0x36504c], maple: [0xb9b49a, 0xa8a48a] } },
         { dir: [1, 0], trees: { maple: [0x3f6a2e, 0x4c7a34, 0x365e2a], pine: [0x2a4a2c, 0x2f5530] } },

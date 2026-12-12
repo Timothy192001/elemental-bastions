@@ -967,6 +967,11 @@ export class Game {
     this.camera.updateProjectionMatrix()
     // look plan Step 83: the map's own time of day (if it has one), else the setting; and its grade
     if (this.skyMat) this.applyTimeOfDay(currentMap().look?.time ?? getSettings().timeOfDay)
+    // the map's ground switches (they were only set at start-up)
+    const look = lookFor(currentMap().id)
+    GROUND_DETAIL.bomb.value = this.perf.tier === 'low' ? 0 : look.bomb
+    GROUND_DETAIL.tri.value = look.triplanar ? 1 : 0
+    GROUND_DETAIL.cloud.value = this.perf.tier === 'low' ? 0 : look.cloudShadow ?? 0
   }
 
   private setWeather(w: Weather): void {
@@ -1321,6 +1326,7 @@ export class Game {
         this.air?.setTier(tier)
         this.marks?.setTier(tier)
         GROUND_DETAIL.bomb.value = tier === 'low' ? 0 : lookFor(currentMap().id).bomb
+        GROUND_DETAIL.cloud.value = tier === 'low' ? 0 : lookFor(currentMap().id).cloudShadow ?? 0
         COAT.strength.value = COAT.tier[tier]
       },
     })
@@ -1339,6 +1345,7 @@ export class Game {
     this.marks.setTier(this.perf.tier)
     GROUND_DETAIL.bomb.value = this.perf.tier === 'low' ? 0 : lookFor(currentMap().id).bomb
     GROUND_DETAIL.tri.value = lookFor(currentMap().id).triplanar ? 1 : 0
+    GROUND_DETAIL.cloud.value = this.perf.tier === 'low' ? 0 : lookFor(currentMap().id).cloudShadow ?? 0
     // look plan Step 63: marks never reach under a wall (distance to the nearest collider's edge)
     GroundDecals.clearAt = (x, z) => {
       let d = Infinity

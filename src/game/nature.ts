@@ -122,7 +122,14 @@ function flatNormal(): THREE.DataTexture {
 export const GROUND_DETAIL = {
   bomb: { value: 1 },
   tri: { value: 1 },
+  /** Step 94.3: cloud shadows drifting over the ground (the map's `look.cloudShadow` on Medium / High, 0 on Low) and
+   *  their clock (seconds; `nature.update`) */
+  cloud: { value: 0 },
+  cloudT: { value: 0 },
 }
+
+/** Step 94.3: the cloud shadows' size (noise scale per metre), drift (m/s along x and z) and how much sky they cover */
+export const CLOUD_SHADOW = { scale: 0.0042, drift: [2.4, 1.1], cover: [0.5, 0.72] }
 
 /** The ground detail textures, made once per page and shared by every ground material (look plan Step 97: they
  *  were painted again and the photos loaded again on every world build, and never freed, so each map switch left
@@ -182,6 +189,8 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
     shader.uniforms.uWet = WET
     shader.uniforms.uBomb = GROUND_DETAIL.bomb
     shader.uniforms.uTri = GROUND_DETAIL.tri
+    shader.uniforms.uCloud = GROUND_DETAIL.cloud
+    shader.uniforms.uCloudT = GROUND_DETAIL.cloudT
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWorldPos;\nvarying vec3 vWorldNormal;')
       .replace(
@@ -206,6 +215,8 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
         uniform float uDry;
         uniform float uBomb;
         uniform float uTri;
+        uniform float uCloud;
+        uniform float uCloudT;
         float gPuddle;
         float gDirtW;
         float gRockW;
@@ -277,6 +288,12 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
           diffuseColor.rgb = mix(diffuseColor.rgb, tinted, 0.88);
           // soaked ground is darker; a puddle is darker still (it shows the sky instead)
           diffuseColor.rgb *= mix(1.0, 0.68, uWet * (1.0 - gRockW * 0.3)) * mix(1.0, 0.4, gPuddle);
+          // Step 94.3: slow cloud shadows drifting across the land
+          if (uCloud > 0.0) {
+            vec2 cw = (w - vec2(${CLOUD_SHADOW.drift[0].toFixed(2)}, ${CLOUD_SHADOW.drift[1].toFixed(2)}) * uCloudT) * ${CLOUD_SHADOW.scale.toFixed(4)};
+            float cs = smoothstep(${CLOUD_SHADOW.cover[0].toFixed(2)}, ${CLOUD_SHADOW.cover[1].toFixed(2)}, texture2D(tPatch, cw + 0.29).r * 0.65 + texture2D(tPatch, cw * 2.3 + 0.71).r * 0.35);
+            diffuseColor.rgb *= 1.0 - uCloud * cs;
+          }
         }`,
       )
       .replace(
@@ -512,6 +529,9 @@ function leafLook(shader: { vertexShader: string; fragmentShader: string }): voi
 }
 
 /** Look plan Step 67: trees made of a branching trunk and crowns of alpha-cut leaf cards. Numbers here. */
+/** Step 69.1: ferns in the shade of trees: how many (computer / touch phone), how far from a trunk (m), size, colours */
+export const FERNS = { count: 160, phone: 90, near: [1.4, 4.5], size: [0.5, 0.95], colors: [0x5d8a3a, 0x4f7a32, 0x6a9640] }
+
 export const TREE_LOOK = {
   /** leaf cards in one crown piece, and their size (a crown piece is about 2 m across before its scale) */
   cards: coarse ? 14 : 20,
@@ -522,6 +542,19 @@ export const TREE_LOOK = {
   backLight: 0.32,
   /** a little light of their own, so the shade side is not black */
   fill: 0.1,
+  /** Step 67.1 (maps with their own look, not the old meadows): the share of maples that are gold ginkgos and of
+   *  pines that are tall cedars (picked by the tree's spot, so no plant moves); the cedar's height over a pine's,
+   *  its crown layers and their widest */
+  ginkgo: 0.22,
+  ginkgoColors: [0xe8b830, 0xf0c845, 0xd9a520, 0xc8961e],
+  cedar: 0.25,
+  cedarTall: 1.4,
+  cedarLayers: 6,
+  cedarWide: 2.6,
+  cedarColors: [0x24391f, 0x2b4223, 0x30482a],
+  /** bamboo clumps round the field: how many, stalks a clump, its spread (m), stalk height / thickness (in the
+   *  trunk's unit space), the leaf crown size, colours */
+  bamboo: { clumps: 26, stalks: 9, spread: 1.3, tall: 7.5, thin: 0.14, leaf: 0.9, stalk: 0x7d9446, leaves: [0x5f8a34, 0x6e9a3c, 0x557d30] },
 }
 
 /** A trunk 1 m tall (scaled per tree) with branches reaching out into the crown. */
@@ -702,8 +735,10 @@ class Cells {
   private readonly cx: number[] = []
   private readonly cz: number[] = []
   private share = 1
-  constructor(geo: THREE.BufferGeometry, mat: THREE.Material, items: readonly { m: THREE.Matrix4; c?: THREE.Color }[], private readonly far: number, big: boolean) {
-    const groups = new Map<string, { m: THREE.Matrix4; c?: THREE.Color }[]>()
+  // `b` (optional, per item): Step 67 leaf kind for the crown shader, 1 broad leaves / 0 needles (an instanced
+  // attribute `aBroad`, so each cell's mesh gets its own copy of the small geometry)
+  constructor(geo: THREE.BufferGeometry, mat: THREE.Material, items: readonly { m: THREE.Matrix4; c?: THREE.Color; b?: number }[], private readonly far: number, big: boolean) {
+    const groups = new Map<string, { m: THREE.Matrix4; c?: THREE.Color; b?: number }[]>()
     const at = new THREE.Vector3()
     for (const it of items) {
       at.setFromMatrixPosition(it.m)
@@ -713,7 +748,10 @@ class Cells {
       g.push(it)
     }
     for (const [key, g] of groups) {
-      const mesh = new THREE.InstancedMesh(geo, mat, g.length)
+      const broad = items.length > 0 && items[0].b !== undefined
+      const mg = broad ? geo.clone() : geo
+      if (broad) mg.setAttribute('aBroad', new THREE.InstancedBufferAttribute(new Float32Array(g.map((it) => it.b ?? 1)), 1))
+      const mesh = new THREE.InstancedMesh(mg, mat, g.length)
       g.forEach((it, i) => {
         mesh.setMatrixAt(i, it.m)
         if (it.c) mesh.setColorAt(i, it.c)
@@ -840,11 +878,13 @@ export function buildNature(scene: THREE.Scene): Nature {
 
   // Step 67: a branching trunk and crowns of leaf cards (two instanced meshes, as before)
   const trunkGeo = branchTrunk()
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3626, roughness: 0.95 })
+  // white, each trunk carries its colour (bark brown; Step 67.1 green bamboo stalks)
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 })
+  const bark = new THREE.Color(0x4a3626)
   const canopyGeo = leafCards(TREE_LOOK.cards, 7)
   const canopyMat = new THREE.MeshStandardMaterial({ roughness: 0.82, map: leafAtlas(), alphaTest: 0.4, side: THREE.DoubleSide })
-  const trunkMs: THREE.Matrix4[] = []
-  const canopy: { m: THREE.Matrix4; c: THREE.Color }[] = []
+  const trunkMs: { m: THREE.Matrix4; c: THREE.Color }[] = []
+  const canopy: { m: THREE.Matrix4; c: THREE.Color; b: number }[] = []
   const q = new THREE.Quaternion()
   const up = new THREE.Vector3(0, 1, 0)
   const pineGreens = [0x2f4a2a, 0x36522d, 0x2a4227]
@@ -859,10 +899,14 @@ export function buildNature(scene: THREE.Scene): Nature {
   const plantTree = (t: Tree, tr: () => number) => {
     const canopyBefore = canopy.length
     const side = t.kind === 'sakura' ? null : sideTrees(treeLook, t.x, t.z)
+    // Step 67.1: some pines are cedars, some maples ginkgos (not on the old meadows; a side's own trees win)
+    const variety = !treeLook.oldMeadow && !side
+    const cedar = variety && t.kind === 'pine' && spotHash(t.x, t.z, 21) < TREE_LOOK.cedar
+    const ginkgo = variety && t.kind === 'maple' && spotHash(t.x, t.z, 22) < TREE_LOOK.ginkgo
     const y = heightAt(t.x, t.z) - 0.15
-    const h = (t.kind === 'pine' ? 6.5 : t.kind === 'sakura' ? 4.2 : 4.6) * t.s
+    const h = (t.kind === 'pine' ? 6.5 : t.kind === 'sakura' ? 4.2 : 4.6) * t.s * (cedar ? TREE_LOOK.cedarTall : 1)
     q.setFromAxisAngle(up, t.rot)
-    trunkMs.push(new THREE.Matrix4().compose(new THREE.Vector3(t.x, y, t.z), q, new THREE.Vector3(t.s, h, t.s)))
+    trunkMs.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(t.x, y, t.z), q, new THREE.Vector3(t.s, h, t.s)), c: bark })
     if (t.kind === 'pine') {
       // Japanese black pine: flat, layered clouds of needles, offset like a bonsai.
       for (let k = 0; k < 4; k++) {
@@ -872,13 +916,25 @@ export function buildNature(scene: THREE.Scene): Nature {
         const w = (2.4 - k * 0.42) * t.s
         const c = new THREE.Color(pineGreens[Math.floor(tr() * pineGreens.length)]).offsetHSL(0, 0, (tr() - 0.5) * 0.05)
         if (side?.pine) c.setHex(side.pine[Math.floor(spotHash(t.x, t.z, 1 + k) * side.pine.length)]).offsetHSL(0, 0, (spotHash(t.x, t.z, 5 + k) - 0.5) * 0.05)
-        canopy.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(t.x + ox, ly, t.z + oz), q, new THREE.Vector3(w, w * 0.42, w * 0.9)), c })
+        if (!cedar) canopy.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(t.x + ox, ly, t.z + oz), q, new THREE.Vector3(w, w * 0.42, w * 0.9)), c, b: 0 })
+      }
+      // a cedar: a tall narrow cone of stacked needle layers round the trunk
+      if (cedar) {
+        const n = TREE_LOOK.cedarLayers
+        for (let k = 0; k < n; k++) {
+          const f = k / (n - 1)
+          const w = TREE_LOOK.cedarWide * (1 - f * 0.75) * t.s
+          const c = new THREE.Color(TREE_LOOK.cedarColors[k % TREE_LOOK.cedarColors.length]).offsetHSL(0, 0, (spotHash(t.x, t.z, 30 + k) - 0.5) * 0.04)
+          const a = k * 2.4 + t.rot
+          canopy.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(t.x + Math.cos(a) * 0.25 * t.s, y + h * (0.32 + f * 0.72), t.z + Math.sin(a) * 0.25 * t.s), q, new THREE.Vector3(w, w * 0.55, w)), c, b: 0 })
+        }
       }
     } else {
       // Autumn maple: a round crown of red, orange and gold. Cherry: a wide pale-pink crown.
       const cols = t.kind === 'sakura' ? sakuraColors : mapleColors
       let base = cols[Math.floor(tr() * cols.length)]
       if (side?.maple) base = side.maple[Math.floor(spotHash(t.x, t.z, 1) * side.maple.length)]
+      else if (ginkgo) base = TREE_LOOK.ginkgoColors[Math.floor(spotHash(t.x, t.z, 1) * TREE_LOOK.ginkgoColors.length)]
       for (let k = 0; k < 5; k++) {
         const a = (k / 5) * Math.PI * 2 + tr()
         const rr = k === 0 ? 0 : 1.2 * t.s
@@ -893,6 +949,7 @@ export function buildNature(scene: THREE.Scene): Nature {
             new THREE.Vector3(w, w * 0.8, w),
           ),
           c,
+          b: 1,
         })
       }
     }
@@ -914,14 +971,14 @@ export function buildNature(scene: THREE.Scene): Nature {
     const S = { ...T, x: at?.x ?? T.x, z: at?.z ?? T.z, girth: T.girth * k, height: T.height * k, crownFrom: T.crownFrom * k, wide: T.wide * k, collider: T.collider * k, ropeAt: T.ropeAt * k }
     const y = heightAt(S.x, S.z) - 0.3
     q.setFromAxisAngle(up, S.rot)
-    trunkMs.push(new THREE.Matrix4().compose(new THREE.Vector3(S.x, y, S.z), q, new THREE.Vector3(S.girth, S.height, S.girth)))
+    trunkMs.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(S.x, y, S.z), q, new THREE.Vector3(S.girth, S.height, S.girth)), c: bark })
     for (let k = 0; k < S.layers; k++) {
       const f = k / (S.layers - 1)
       const ly = y + S.crownFrom + f * (S.height * 1.02 - S.crownFrom)
       const w = S.wide * (1 - f * 0.72)
       const a = k * 2.4
       const c = new THREE.Color(pineGreens[k % pineGreens.length]).offsetHSL(0, 0, -0.03 + (k % 2) * 0.03)
-      canopy.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(S.x + Math.cos(a) * 0.9, ly, S.z + Math.sin(a) * 0.9), q, new THREE.Vector3(w, w * 0.5, w)), c })
+      canopy.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(S.x + Math.cos(a) * 0.9, ly, S.z + Math.sin(a) * 0.9), q, new THREE.Vector3(w, w * 0.5, w)), c, b: 0 })
     }
     colliders.push({ x: S.x, z: S.z, r: S.collider })
     // the sacred rope (shimenawa) round the trunk, with paper streamers; sized to the trunk where it is tied
@@ -942,6 +999,37 @@ export function buildNature(scene: THREE.Scene): Nature {
     scene.add(rope)
   }
   const big = usesLevels(WORLD_HALF)
+  // Step 67.1: bamboo clumps on the hills round the field (maps with their own look; own random stream; outside the
+  // field, so no colliders): thin green stalks drawn with the trunks, small leaf crowns with the crowns, so the
+  // trees stay two draw calls. Before the High-only extras, so every tier draws them.
+  if (!big && !mapNow.fortress && !mapNow.arena && !treeLook.oldMeadow) {
+    const B = TREE_LOOK.bamboo
+    const bRand = mulberry32(4242)
+    const stalk = new THREE.Color(B.stalk)
+    let made = 0
+    for (let tries = 0; tries < B.clumps * 40 && made < B.clumps; tries++) {
+      const [x, z] = plantSpot(bRand, reach - FIELD_LIMIT)
+      if (Math.max(Math.abs(x), Math.abs(z)) < FIELD_LIMIT + 3) continue
+      if (blocked(x, z, 14) || onRidge(x, z) || onRoadBed(x, z) || slopeAt(x, z) > 0.5) continue
+      if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < 3.5)) continue
+      made++
+      for (let i = 0; i < B.stalks; i++) {
+        const a = bRand() * Math.PI * 2
+        const r = Math.sqrt(bRand()) * B.spread
+        const sx = x + Math.cos(a) * r
+        const sz = z + Math.sin(a) * r
+        const tall = B.tall * (0.7 + bRand() * 0.45)
+        const lean = new THREE.Quaternion().setFromEuler(new THREE.Euler((bRand() - 0.5) * 0.16, bRand() * Math.PI * 2, (bRand() - 0.5) * 0.16))
+        const y = heightAt(sx, sz) - 0.1
+        trunkMs.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(sx, y, sz), lean, new THREE.Vector3(B.thin, tall, B.thin)), c: stalk })
+        for (let k = 0; k < 2; k++) {
+          const w = B.leaf * (0.8 + bRand() * 0.4)
+          const c = new THREE.Color(B.leaves[Math.floor(bRand() * B.leaves.length)])
+          canopy.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(sx + (bRand() - 0.5) * 0.6, y + tall * (0.78 + k * 0.17), sz + (bRand() - 0.5) * 0.6), lean, new THREE.Vector3(w, w * 1.2, w)), c, b: 1 })
+        }
+      }
+    }
+  }
   // Look plan Step 68.2: on High, more trees on the hills round the field (own random stream; outside the field, so
   // no colliders; drawn last, so lower tiers just draw fewer instances)
   const baseTrunks = trunkMs.length
@@ -961,7 +1049,7 @@ export function buildNature(scene: THREE.Scene): Nature {
     }
     for (const t of extra) plantTree(t, extraRand)
   }
-  const trunks = new Cells(trunkGeo, trunkMat, trunkMs.map((m) => ({ m })), NATURE_FAR.trees, big)
+  const trunks = new Cells(trunkGeo, trunkMat, trunkMs, NATURE_FAR.trees, big)
   const crowns = new Cells(canopyGeo, canopyMat, canopy, NATURE_FAR.trees, big)
   for (const set of [trunks, crowns])
     set.each((m) => {
@@ -970,23 +1058,21 @@ export function buildNature(scene: THREE.Scene): Nature {
       m.userData.onTerrain = true
       scene.add(m)
     })
-  // Crowns lean with the world wind (more in a gust) and their leaves flutter: maple and cherry
-  // crowns (red / pink: red channel well above green) flutter more than the stiff pine needles.
+  // Crowns lean with the world wind (more in a gust) and their leaves flutter: broad-leaf crowns (`aBroad` 1:
+  // maple, cherry, ginkgo) flutter more than the stiff pine and cedar needles.
   canopyMat.onBeforeCompile = (shader) => {
     shader.uniforms.uWind = wind
     shader.uniforms.uStorm = STORM
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nuniform float uWind;\n${WIND_GLSL}`)
+      .replace('#include <common>', `#include <common>\nuniform float uWind;\nattribute float aBroad;\n${WIND_GLSL}`)
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
         vec4 iw = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
         vec3 wv = (instanceMatrix * vec4(transformed, 1.0)).xyz;
         float cg = ebGust(iw.xz, uWind);
-        float leafy = 1.0;
-        #ifdef USE_INSTANCING_COLOR
-          leafy = smoothstep(1.05, 1.5, instanceColor.r / max(0.05, instanceColor.g));
-        #endif
+        // Step 67: the crown's leaf kind (1 broad leaves, 0 needles), set per crown piece
+        float leafy = aBroad;
         // sway: the crown top moves most; a slow rock plus the gust push
         float up = clamp(transformed.y * 0.5 + 0.5, 0.0, 1.0);
         float sway = (0.05 + cg * 0.22) * (0.6 + 0.4 * sin(uWind * 1.3 + iw.x * 0.11 + iw.z * 0.07));
@@ -1255,7 +1341,10 @@ export function buildNature(scene: THREE.Scene): Nature {
   // Step 69.1: leafy card bushes (the broad-leaf half of the tree leaf texture), not round blobs
   const bushMat = new THREE.MeshStandardMaterial({ roughness: 0.88, map: canopyMat.map, alphaTest: 0.4, side: THREE.DoubleSide })
   bushMat.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv.x = vMapUv.x * 0.5 + 0.5;')
+    // broad leaves for bushes, the needle half for ferns (Step 69.1; `aBroad` per instance)
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aBroad;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv.x = vMapUv.x * 0.5 + step(0.5, aBroad) * 0.5;')
     leafLook(shader)
     keepCardAlpha(shader)
     shader.fragmentShader = shader.fragmentShader.replace(
@@ -1265,7 +1354,7 @@ export function buildNature(scene: THREE.Scene): Nature {
   }
   bushMat.customProgramCacheKey = () => 'eb-bush-cards'
   const rockMat = new THREE.MeshStandardMaterial({ color: 0x7a7266, roughness: 0.95, flatShading: true })
-  const bushes: { m: THREE.Matrix4; c: THREE.Color }[] = []
+  const bushes: { m: THREE.Matrix4; c: THREE.Color; b: number }[] = []
   const rocks: { m: THREE.Matrix4; c: THREE.Color }[] = []
   for (let tries = 0; tries < (COUNT.bushes + COUNT.rocks) * 6 && (bushes.length < COUNT.bushes || rocks.length < COUNT.rocks); tries++) {
     const [x, z] = plantSpot(rand, 14)
@@ -1275,13 +1364,33 @@ export function buildNature(scene: THREE.Scene): Nature {
     const y = heightAt(x, z)
     if (rand() < 0.55 && bushes.length < COUNT.bushes && !onRidge(x, z)) {
       const c = new THREE.Color(rand() < 0.25 ? 0x8a5a2a : 0x4c6a30).offsetHSL(0, 0, (rand() - 0.5) * 0.08)
-      bushes.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(x, y + s * 0.3, z), q, new THREE.Vector3(s * 1.3, s * 0.8, s * 1.2)), c })
+      bushes.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(x, y + s * 0.3, z), q, new THREE.Vector3(s * 1.3, s * 0.8, s * 1.2)), c, b: 1 })
     } else if (rocks.length < COUNT.rocks) {
       // Step 69.2: more sizes (a few big boulders), sunk deeper the bigger they are; moss in Earth's land, soot in Fire's
       const rs = s < 0.7 ? s * 0.7 : s > 1.25 ? s * 1.6 : s
       const land = ORDER[landIndex(x, z)]
       const weather = new THREE.Color(1 + (land === 'fire' ? 0.8 : 0), 1 + (land === 'earth' ? 0.9 : land === 'water' ? 0.35 : 0), 1)
       rocks.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(x, y - rs * 0.34, z), q, new THREE.Vector3(rs, rs * 0.65, rs * 1.2)), c: weather })
+    }
+  }
+  // Step 69.1: ferns in the shade round trees (maps with their own look; own random stream): low flat fronds
+  if (!mapNow.fortress && !mapNow.arena && !treeLook.oldMeadow && trees.length > 0) {
+    const F = FERNS
+    const fRand = mulberry32(6161)
+    const want = coarse ? F.phone : F.count
+    let made = 0
+    for (let tries = 0; tries < want * 12 && made < want; tries++) {
+      const t = trees[Math.floor(fRand() * trees.length)]
+      const a = fRand() * Math.PI * 2
+      const r = F.near[0] + fRand() * (F.near[1] - F.near[0])
+      const x = t.x + Math.cos(a) * r
+      const z = t.z + Math.sin(a) * r
+      const s = F.size[0] + fRand() * (F.size[1] - F.size[0])
+      const c = new THREE.Color(F.colors[Math.floor(fRand() * F.colors.length)]).offsetHSL(0, 0, (fRand() - 0.5) * 0.06)
+      q.setFromAxisAngle(up, fRand() * Math.PI * 2)
+      if (blocked(x, z, 3) || onRoadBed(x, z) || slopeAt(x, z) > 0.6) continue
+      bushes.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(x, heightAt(x, z) + s * 0.12, z), q, new THREE.Vector3(s * 1.5, s * 0.42, s * 1.5)), c, b: 0 })
+      made++
     }
   }
   const bushMesh = new Cells(leafCards(TREE_LOOK.cards, 13), bushMat, bushes, NATURE_FAR.small, big)
@@ -1556,6 +1665,7 @@ export function buildNature(scene: THREE.Scene): Nature {
     colliders,
     update(time: number, cam: { x: number; y: number; z: number }) {
       wind.value = time
+      GROUND_DETAIL.cloudT.value = time
       camU.value.set(cam.x, cam.y, cam.z)
       // a big map's plant cells (10.13): only those near enough to see
       for (const set of [trunks, crowns, grassMesh, bushMesh, rockMesh]) set.update(cam.x, cam.z)
