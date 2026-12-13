@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { fortressColliders, fortressFeatures, type FortFeature } from './fortress.ts'
 import { HOLLOW_CITADEL } from './map-defs.ts'
-import { SIEGE, breakShare, breakables, cellOf, flowField, lineClear, siegeDamage, siegeGrid, stepAlong } from './siege-tools.ts'
+import { RAM, SIEGE, TOOLS, breakShare, breakables, canBoard, cellOf, crossingAt, crossingPos, crossingTime, flowField, lineClear, newRam, siegeDamage, siegeGrid, stepAlong, stepRam, toolTimes } from './siege-tools.ts'
 
 const def = HOLLOW_CITADEL.fortress
 if (!def) throw new Error('the Long Road map is a fortress map')
@@ -117,5 +117,92 @@ assert.ok(reaches(gridFor(['gate']), toInner, camp.x, camp.z), 'through the brok
 // a straight line through the shut gate is not clear; one along open ground is
 assert.ok(!lineClear(shut, gate.x, gate.z - 20, gate.x, gate.z + 20))
 assert.ok(lineClear(shut, camp.x - 5, camp.z, camp.x + 5, camp.z))
+
+
+// ---- the siege tools ----
+{
+  const free = (x: number, z: number) => shut.blocked[cellOf(shut, x, z)] === 0
+  const curtainWall = of('wall').find((w) => w.id === 'curtain')!
+  const cz = curtainWall.sections[0].az
+  const wallX = weak.x + 20
+  // a ladder from just outside the curtain wall, between the gate and a weak section
+  const lad = crossingAt(fs, 'ladder', wallX, cz - 6, free)
+  if (!lad) throw new Error('a ladder may go up the curtain wall')
+  assert.equal(lad.line, curtain)
+  assert.ok(lad.pts[0].z < cz && lad.pts[lad.pts.length - 1].z > cz, 'the ladder goes from outside to inside')
+  assert.ok(lad.pts[0].ground && lad.pts[lad.pts.length - 1].ground)
+  assert.ok(Math.max(...lad.pts.map((p) => p.y)) >= curtainWall.h, 'over the top')
+  assert.ok(free(lad.pts[0].x, lad.pts[0].z) && free(lad.pts[3].x, lad.pts[3].z), 'foot and landing on open ground')
+  // inside, the landing reaches the bailey (the Throne side) with the gate still shut
+  const land = lad.pts[lad.pts.length - 1]
+  const toBailey = flowField(shut, bailey[0].x, bailey[0].z)
+  assert.ok(reaches(shut, toBailey, land.x, land.z), 'from the landing the bailey is reachable')
+  // its time runs foot -> top -> landing, and positions follow it
+  assert.equal(lad.times[0], 0)
+  for (let i = 1; i < lad.times.length; i++) assert.ok(lad.times[i] > lad.times[i - 1])
+  const mid = crossingPos(lad, lad.times[1])
+  assert.ok(Math.abs(mid.y - curtainWall.h) < 0.01, 'at the top at the second time')
+  assert.ok(crossingPos(lad, crossingTime(lad) + 1).done)
+  assert.ok(!crossingPos(lad, 0.1).done)
+  assert.ok(crossingTime(lad) > 5 && crossingTime(lad) < 12, `a ladder climb takes ${crossingTime(lad).toFixed(1)} s`)
+  // too far out, or from the inside, or by a tower / the gatehouse: no ladder
+  assert.equal(crossingAt(fs, 'ladder', wallX, cz - 30, free), null, 'out of reach')
+  assert.equal(crossingAt(fs, 'ladder', wallX, cz + 8, free), null, 'not from the inside')
+  const gh = of('gatehouse').find((g) => g.line === curtain)!
+  const byGate = crossingAt(fs, 'ladder', gh.x, cz - 5, free)
+  assert.ok(!byGate || Math.abs(byGate.top.x - gh.x) > gh.gateW / 2 + gh.towerR, 'never up the gatehouse')
+  for (const t of of('tower').filter((t) => t.line === curtain)) {
+    const c = crossingAt(fs, 'ladder', t.x, cz - 5, free)
+    assert.ok(!c || Math.hypot(c.top.x - t.x, c.top.z - t.z) >= t.r + TOOLS.endGap - 0.01, `not up tower ${t.id}`)
+  }
+  // the ramp reaches from further out, its toe further out; the updraft only from close
+  const ramp = crossingAt(fs, 'ramp', wallX, cz - 14, free)
+  assert.ok(ramp && ramp.pts[0].z < lad.pts[0].z, 'the ramp starts further out')
+  assert.equal(crossingAt(fs, 'updraft', wallX, cz - 14, free), null)
+  const up = crossingAt(fs, 'updraft', wallX, cz - 4, free)
+  assert.ok(up && Math.abs(crossingTime(up) - TOOLS.updraft.time) < 1e-9)
+  assert.ok(up && Math.max(...up.pts.map((p) => p.y)) > curtainWall.h, 'the updraft throws over the top')
+  // the inner wall takes a ladder too (from the bailey side)
+  const inner = of('wall').find((w) => w.id === 'inner')!
+  const iz = inner.sections.find((s) => s.kind === 'normal' && s.az === s.bz)!
+  const il = crossingAt(fs, 'ladder', (iz.ax + iz.bx) / 2, iz.az - 6, () => true)
+  assert.ok(il && il.line === inner.line, 'a ladder up the inner wall')
+  // the ice bridge goes straight across the moat, ends on its banks
+  const moat = of('moat')[0]
+  const mz = moat.pts[0].z
+  const br = crossingAt(fs, 'bridge', wallX, mz - 8, () => true)
+  if (!br) throw new Error('a bridge over the moat')
+  assert.ok(br.pts[0].z < mz - moat.w / 2 && br.pts[1].z > mz + moat.w / 2, 'bank to bank')
+  assert.equal(crossingAt(fs, 'bridge', wallX, mz - 40, () => true), null, 'only near the moat')
+  // times
+  assert.equal(toolTimes('ladder').ready, 6)
+  assert.equal(toolTimes('ramp').life, 30)
+  assert.equal(toolTimes('bridge').life, 20)
+  // one climber at a time near the foot
+  assert.ok(canBoard(lad, []))
+  assert.ok(!canBoard(lad, [0.1]))
+  assert.ok(canBoard(lad, [lad.times[1]]))
+}
+
+// ---- the ram ----
+{
+  const r = newRam(0, 0, 0)
+  const to = { x: 0, z: 10 }
+  assert.equal(stepRam(r, 2, 1, to, 0, 10), 0)
+  assert.equal(r.z, 0, 'two cannot push it')
+  stepRam(r, 3, 1, to, 0, 10)
+  assert.ok(Math.abs(r.z - RAM.speed) < 1e-9, 'three push it')
+  let dealt = 0
+  let blows = 0
+  for (let t = 0; t < 30; t += 0.1) {
+    const d = stepRam(r, 4, 0.1, to, 0, 10)
+    if (d > 0) blows++
+    dealt += d
+  }
+  assert.ok(blows >= 10 && blows <= 14, `a blow every ${RAM.every} s at the gate (${blows})`)
+  assert.equal(dealt, blows * RAM.damage)
+  r.hp = 0
+  assert.equal(stepRam(r, 5, 5, to, 0, 10), 0, 'a burnt ram does nothing')
+}
 
 console.log('siege-tools tests passed')
