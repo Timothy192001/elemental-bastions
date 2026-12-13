@@ -21,7 +21,8 @@ const ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swif
       }, { map, mode })
       await p.goto(`http://127.0.0.1:${process.env.PORT || 47321}/`, { timeout: 180000 })
       await p.waitForFunction(() => window.__bastions, null, { timeout: 300000 })
-      await p.click('#choices .choice[data-faction="earth"]', { timeout: 180000 })
+      // the mode-first menu (merged from main): pick the side through the hook
+  await p.waitForFunction((e) => !!window.__bastions && window.__bastions.menuSide(e), 'earth', { timeout: 180000, polling: 200 })
       await p.click('.ebq-start', { timeout: 60000 })
       await p.waitForFunction(() => window.__bastions.snapshot().state === 'play', null, { timeout: 900000, polling: 250 })
       await p.evaluate(() => { window.__bastions.skipIntro(); window.__bastions.stillFoes(60); window.__bastions.advanceSim(4) })

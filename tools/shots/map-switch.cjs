@@ -26,7 +26,8 @@ const { chromium } = require('playwright')
   const maps = (process.env.MAPS || 'bastions,ruined-plain,bastions,hollow-citadel,kagami-caldera').split(',')
   const rounds = Number(process.env.ROUNDS || 3)
   const rows = []
-  await p.click('#choices .choice[data-faction="earth"]', { timeout: 180000 })
+  // the mode-first menu (merged from main): pick the side through the hook
+  await p.waitForFunction((e) => !!window.__bastions && window.__bastions.menuSide(e), 'earth', { timeout: 180000, polling: 200 })
   let first = true
   for (let r = 0; r < rounds; r++) {
     for (let i = 0; i < maps.length; i++) {

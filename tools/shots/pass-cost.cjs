@@ -31,7 +31,8 @@ const median = (xs) => {
   }, quality)
   await p.goto(`http://127.0.0.1:${PORT}/`)
   await p.waitForFunction(() => window.__bastions, null, { timeout: 300000 })
-  await p.click('#choices .choice[data-faction="fire"]', { timeout: 300000 })
+  // the mode-first menu (merged from main): pick the side through the hook
+  await p.waitForFunction((e) => !!window.__bastions && window.__bastions.menuSide(e), 'fire', { timeout: 300000, polling: 200 })
   await p.click('.ebq-start', { timeout: 300000 })
   await p.waitForFunction(() => window.__bastions.snapshot().state === 'play', null, { timeout: 600000, polling: 200 })
   const B = (f, a) => p.evaluate(f, a)

@@ -29,7 +29,8 @@ const mode = scene === 'minimap' ? 'conquest' : 'siege'
   }, [process.env.QUALITY || 'medium', map, mode])
   await p.goto(`http://127.0.0.1:${process.env.PORT || 47321}/`)
   await p.waitForFunction(() => window.__bastions)
-  await p.click('#choices .choice[data-faction="earth"]')
+  // the mode-first menu (merged from main): pick the side through the hook
+  await p.waitForFunction((e) => !!window.__bastions && window.__bastions.menuSide(e), 'earth', { timeout: 600000, polling: 200 })
   await p.click('.ebq-start')
   await p.waitForFunction(() => window.__bastions.snapshot().state === 'play', null, { timeout: +(process.env.LOADWAIT || 600) * 1000, polling: 500 })
   const B = (f, a) => p.evaluate(f, a)
