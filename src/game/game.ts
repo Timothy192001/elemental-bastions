@@ -1,4 +1,5 @@
 import { CITY_NIGHT } from './city-look.ts'
+import { newPacer, paceFrame } from './frame-pace.ts'
 import { windowGlow } from './city-weather.ts'
 import { lookFor } from './map-look.ts'
 import { GROUND_DETAIL, ROCK_SWAPS } from './nature.ts'
@@ -1131,6 +1132,7 @@ export class Game {
   /** Look plan Step 86: the map has a lake (deep water stops fighters on foot). */
   private lake = false
   private last = performance.now()
+  private pacer = newPacer()
   private spawnCd: Record<ElementId, number> = { earth: 11, fire: 11, air: 11, water: 11 }
   private camYaw = 0.4
   private camPitch = 0.4
@@ -1747,7 +1749,8 @@ export class Game {
     this.feel.remove()
     const elapsed = (now - this.last) / 1000
     this.last = now
-    const raw = Math.min(0.05, Math.max(0, elapsed))
+    // Tim 13 Dec "super fluid": steady steps of the screen's own refresh instead of the jittery timestamps
+    const raw = Math.min(0.05, paceFrame(this.pacer, Math.max(0, elapsed)))
     this.input.sample()
     const look = this.input.takeLook()
     this.takeEdges()
