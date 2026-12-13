@@ -42,6 +42,7 @@ import {
 } from './storm.ts'
 import { StormHud } from './storm-hud.ts'
 import { TechniqueRunner, type TechUnit } from './techniques-run.ts'
+import { Glances, type GlanceIn } from './glance-run.ts'
 import { HIT_SQUASH, REACT, downTilt, downTime, finishBlend, flinch, finishScale, hitSide, knocksDown, squashAt, squashScale, type HitSide } from './react.ts'
 import {
   SIGNATURE, angleDiff, fissureAim, flameTicks, inFlame, sigCost, stepEnergy, tornadoLevel, tornadoPull, turnToward as steerTo,
@@ -488,6 +489,8 @@ interface BendShot {
   trail: { flames: number; smoke: number; embers: number; light?: number; wet?: number }
   // it has already burst (hit something or the ground)
   done: boolean
+  // a guard turned it aside: its mesh went to the glances (Tim 13 Dec)
+  glanced?: boolean
 }
 
 interface PendingBend {
@@ -787,6 +790,10 @@ export class Game {
   private harmonyUsed = true
   // element techniques (MASTER_PLAN 8.5): two more moves per element on the Swap cycle
   private tech!: TechniqueRunner
+  /** Tim 13 Dec: blocked and parried element shots glance off the guard (deflect.ts, glance-run.ts) */
+  private glances!: Glances
+  /** how the last blow through hurtFighter met the guard: 'none' when it never got that far */
+  private lastGuard: 'none' | 'hit' | 'blocked' | 'parried' = 'none'
   private techBusy = 0
   /** techniques bots have used this match (test hook) */
   private botTechs = 0
@@ -1449,6 +1456,7 @@ export class Game {
       fx: this.fx, smoke: this.smokeFx, fire: this.fire, water: this.water, earth: this.earth, air: this.air, audio: this.audio,
     })
     this.fight = new CombatRunner(this.fightHost()) // combat-depth 3
+    this.glances = new Glances(this.fx, this.fire, heightAt, (x, z) => this.airFar(x, z))
     this.kit = new KitRunner(this.scene, this.kitHost(), {
       fx: this.fx, smoke: this.smokeFx, fire: this.fire, water: this.water, earth: this.earth, air: this.air, audio: this.audio,
     })
@@ -1780,6 +1788,11 @@ export class Game {
         dt *= this.fightSlowK
         this.fightSlowT -= raw
       }
+      // the controller's wheel runs on real time (Tim 13 Dec)
+      if (this.wheel) {
+        this.wheel.padStep(this.input.padWheel, raw)
+        this.input.wheelOpen = this.wheel.isOpen()
+      }
       // Tim 12 Dec: the world slows (never stops) while the move wheel is open
       if (this.wheel?.isOpen()) dt *= WHEEL.slow
       if (this.stormSlowT > 0) {
@@ -2090,6 +2103,7 @@ export class Game {
     this.sig.clear()
     this.tech.clear()
     this.kit.clear()
+    this.glances.clear()
     this.storm.clear()
     document.body.classList.remove('ebz-storm')
     el('btn-attack').textContent = 'Punch'
@@ -2878,6 +2892,7 @@ export class Game {
     this.air.update(dt, this.matchTime)
     this.sig.update(dt, this.matchTime)
     this.updateBends(dt)
+    this.glances.update(dt)
     this.fx.syncScale(this.renderer, this.camera)
     this.fx.update(dt)
     this.smokeFx.syncScale(this.renderer, this.camera)
@@ -5492,14 +5507,33 @@ export class Game {
       else if (!s.alive && b.owner.bendEl === 'earth' && !b.done) this.earthImpact(b, s.x, Math.max(s.y, heightAt(s.x, s.z) + 0.4), s.z)
       else if (!s.alive && b.owner.bendEl === 'air' && !b.done) this.airImpact(b, s.x, s.y, s.z, true)
       if (!s.alive) {
-        b.mesh.removeFromParent()
-        b.mesh.traverse((o: THREE.Object3D) => {
-          const mesh = o as THREE.Mesh
-          if (mesh.isMesh) mesh.geometry.dispose()
-        })
+        // a glancing shot's look now belongs to the glance, which frees it
+        if (!b.glanced) this.freeBendLook(b.mesh)
         this.bendShots.splice(i, 1)
       }
     }
+  }
+
+  private freeBendLook(mesh: THREE.Object3D): void {
+    mesh.removeFromParent()
+    mesh.traverse((o: THREE.Object3D) => {
+      const m = o as THREE.Mesh
+      if (m.isMesh) m.geometry.dispose()
+    })
+  }
+
+  /**
+   * Tim 13 Dec: if the blow just dealt through hurtFighter met a block or parry, the shot that carried it glances off
+   * the guard (deflect.ts): its look is handed to `glances` and true is returned, so the caller skips its burst.
+   */
+  private glanceOff(obj: THREE.Object3D | null, el: ElementId, x: number, y: number, z: number, vx: number, vz: number,
+    victim: { x: number; z: number }, done?: (o: THREE.Object3D) => void): boolean {
+    const g = this.lastGuard
+    this.lastGuard = 'none'
+    if (g !== 'blocked' && g !== 'parried') return false
+    const gi: GlanceIn = { obj, el, x, y, z, vx, vz, bx: victim.x, bz: victim.z, parried: g === 'parried', done }
+    this.glances.add(gi)
+    return true
   }
 
   private bendHits(b: BendShot): void {
@@ -5512,8 +5546,16 @@ export class Game {
       if (d > m.radius + other.radius || Math.abs(s.y - (heightAt(other.x, other.z) + other.mv.y + 1)) > 1.1 + m.radius) continue
       b.hit.add(other.id)
       this.iceHit = owner.bendEl === 'water' && b.dir === 'air'
+      this.lastGuard = 'none'
       this.bendHurt(owner, other, m, s)
       this.iceHit = false
+      // a guard turns it aside: it glances off instead of bursting
+      if (this.glanceOff(b.mesh, owner.bendEl, s.x, s.y, s.z, s.vx, s.vz, other, (o) => this.freeBendLook(o))) {
+        s.alive = false
+        b.done = true
+        b.glanced = true
+        return
+      }
       if (!m.pierce) {
         s.alive = false
         this.bendImpact(b, s.x, s.z, other)
@@ -7836,6 +7878,7 @@ export class Game {
       victim.grd.parried = false
       victim.grd.blocked = true
     }
+    this.lastGuard = guard
     if (victim.role !== 'player' && guard !== 'hit') this.botStats[guard === 'parried' ? 'parries' : 'blocks']++
     if (guard === 'parried') {
       const perfect = wasPerfect(victim.grd) // combat-depth 6
@@ -11434,6 +11477,7 @@ export class Game {
       units: () => this.unitsNow(),
       foe: (a, b) => this.foe(a, b),
       hit: (victim, caster, damage, o) => {
+        this.lastGuard = 'none'
         if (this.hitHordeUnit(victim, caster as Fighter, damage, o.knock ?? 4, o.from ?? null, o.stun ?? 0)) return
         const v = victim as Fighter
         const c = caster as Fighter
@@ -11460,6 +11504,7 @@ export class Game {
       },
       shake: (x, z, k) => this.earthShake(x, z, k),
       far: (x, z) => this.airFar(x, z),
+      glance: (obj, el, x, y, z, vx, vz, victim, done) => this.glanceOff(obj, el, x, y, z, vx, vz, victim, done),
       pressGrass: (x, z, k) => this.world.pressGrass(x, z, k),
       spike: (x, z, size) => this.sig.spike(x, z, size),
       stunK: (v, c) => this.kitStunK(v as Fighter, c as Fighter),
@@ -11547,6 +11592,7 @@ export class Game {
       units: () => this.unitsNow(),
       foe: (a, b) => this.foe(a, b),
       hit: (victim, caster, damage, o) => {
+        this.lastGuard = 'none'
         if (this.hitHordeUnit(victim, caster as Fighter, damage, o.knock ?? 4, o.from ?? null, 0)) return
         const v = victim as Fighter
         const c = caster as Fighter
@@ -11575,6 +11621,7 @@ export class Game {
       },
       shake: (x, z, k) => this.earthShake(x, z, k),
       far: (x, z) => this.airFar(x, z),
+      glance: (obj, el, x, y, z, vx, vz, victim, done) => this.glanceOff(obj, el, x, y, z, vx, vz, victim, done),
       pressGrass: (x, z, k) => this.world.pressGrass(x, z, k),
     }
   }
@@ -14099,6 +14146,8 @@ export class Game {
             comboHits: combo,
             dummy: self.labDummy ? { ...self.labDummy, t: +self.labDummy.t.toFixed(2) } : null,
             log: log.slice(-12),
+            // Tim 13 Dec: shots that glanced off a guard so far, and how many are glancing now
+            glances: { made: self.glances.made, live: self.glances.live() },
           }
         },
         /** combat-depth 3: the combat runner's target and its last events */

@@ -48,6 +48,7 @@ export const PAD_HELP: readonly string[] = [
   'A jumps (hold in the air to fly). B dodges (hold to roll). X punches (hold to charge a bend). RT is the heavy attack (hold to charge it).', // combat-depth 11 / 23
   'LB and RB together: Surge (one segment: Surge Strike; hold it while you use a move: Empowered; three segments: Ultimate, hold for Awakening).',
   'Y is your attack move (hold the Blast to charge it). LB steps through the attacks. D-pad up is your skill (walls, stuns and more), D-pad down steps through them. RB dashes (pull the stick back to dash backward).',
+  'Move wheel: hold D-pad left, point either stick at any move and let go to put it on its button. Tap D-pad left to leave it open: LB / RB step round it, A picks, B closes.',
   'Double jump, then punch: a ground pound.',
   'Click the right stick to lock on to a foe (again to let go); flick it left or right to switch target. (As the Harmonist with a full Storm meter, the click calls the Storm.)',
   'Harmonist: click the right stick to call Harmony Storm when its meter is full.',

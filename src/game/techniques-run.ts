@@ -52,6 +52,13 @@ export interface TechHost {
   /** far from the camera: skip the looks */
   far(x: number, z: number): boolean
   pressGrass(x: number, z: number, k: number): void
+  /**
+   * Tim 13 Dec: call right after `hit` on the one a shot struck. If that blow met a block or parry, the shot glances
+   * off the guard: `obj` (its look, or null) is taken over and `done(obj)` called when the glance ends; true then,
+   * and the caller skips its burst. (velocity in m/s)
+   */
+  glance?(obj: THREE.Object3D | null, el: ElementId, x: number, y: number, z: number, vx: number, vz: number,
+    victim: { x: number; z: number }, done?: (o: THREE.Object3D) => void): boolean
 }
 
 export interface TechFx {
@@ -376,7 +383,15 @@ export class TechniqueRunner {
       const wall = this.host.hitStructures(b.c, b.x, b.z, V.hit, V.damage)
       const grounded = b.y <= g + 0.1
       if (o || wall || grounded || b.went >= V.range) {
-        if (o) this.hit(o, b.c, V.damage, { burn: V.burn, knock: 3, from: { x: ox - dx, z: oz - dz } })
+        if (o) {
+          this.hit(o, b.c, V.damage, { burn: V.burn, knock: 3, from: { x: ox - dx, z: oz - dz } })
+          // blocked: it glances off the guard (Tim 13 Dec)
+          const obj = b.obj
+          if (this.host.glance?.(obj, 'fire', b.x, b.y, b.z, dx * V.speed, dz * V.speed, o, () => this.vis.give(obj))) {
+            this.balls.splice(i, 1)
+            continue
+          }
+        }
         // splash: a little burn to anyone else right beside it
         for (const s of this.foes(b.c)) {
           if (s === o) continue
@@ -435,7 +450,16 @@ export class TechniqueRunner {
       const o = this.touched(d.c, ox, oz, d.x, d.z, d.y, D.hit)
       const wall = this.host.hitStructures(d.c, d.x, d.z, D.hit, D.damage)
       if (o || wall || d.y <= g + 0.05 || d.went >= D.range) {
-        if (o) this.hit(o, d.c, D.damage, { slow: D.slow, knock: 2, from: { x: ox - d.vx * 0.05, z: oz - d.vz * 0.05 }, ice: true }) // combat-depth 18
+        if (o) {
+          this.hit(o, d.c, D.damage, { slow: D.slow, knock: 2, from: { x: ox - d.vx * 0.05, z: oz - d.vz * 0.05 }, ice: true }) // combat-depth 18
+          // blocked: it skitters off the guard as a trail of ice (the daggers are one instanced mesh)
+          if (this.host.glance?.(null, 'water', d.x, d.y, d.z, d.vx, d.vz, o)) {
+            this.f.water.shatter(d.x, d.y, d.z, 0.25, g)
+            this.f.audio.elementCues([{ cue: 'shatter', size: 0.35 }], 1, { x: d.x, y: d.y, z: d.z })
+            this.daggers.splice(i, 1)
+            continue
+          }
+        }
         const y = Math.max(d.y, g + 0.05)
         this.f.water.shatter(d.x, y, d.z, o ? 0.5 : 0.3, g)
         if (o || wall) this.f.audio.elementCues([{ cue: 'shatter', size: 0.5 }], 1, { x: d.x, y, z: d.z })
@@ -603,7 +627,16 @@ export class TechniqueRunner {
         const o = this.touched(b.c, ox, oz, b.x, b.z, b.y, B.size)
         const wall = this.host.hitStructures(b.c, b.x, b.z, B.size, B.damage)
         if (o || wall || b.y - B.size * 0.6 <= g) {
-          this.smash(b, o)
+          if (o && !wall) {
+            // the one it struck first: a guard turns the boulder aside and it rolls off (Tim 13 Dec)
+            this.hit(o, b.c, B.damage, { knock: B.knock, from: { x: b.x - b.vx * 0.05, z: b.z - b.vz * 0.05 } })
+            const obj = b.obj
+            if (this.host.glance?.(obj, 'earth', b.x, b.y, b.z, b.vx, b.vz, o, () => this.vis.give(obj))) {
+              this.boulders.splice(i, 1)
+              continue
+            }
+          }
+          this.smash(b, o, !!o && !wall)
           this.vis.give(b.obj)
           this.boulders.splice(i, 1)
           continue
@@ -616,10 +649,11 @@ export class TechniqueRunner {
     }
   }
 
-  private smash(b: Boulder, direct: TechUnit | null): void {
+  private smash(b: Boulder, direct: TechUnit | null, struckAlready = false): void {
     const B = TECH.boulder
     const g = heightAt(b.x, b.z)
     for (const o of this.foes(b.c)) {
+      if (struckAlready && o === direct) continue
       const d = Math.hypot(o.x - b.x, o.z - b.z)
       const k = o === direct ? 1 : blastShare(d - o.radius, B.blast)
       if (k <= 0 || Math.abs(heightAt(o.x, o.z) + o.mv.y - g) > 2.5) continue
@@ -739,6 +773,7 @@ export class TechniqueRunner {
         b.obj.scale.setScalar(Math.max(0.05, s))
       }
       // cuts everyone across its width, once each
+      let glanced = false
       for (const o of this.foes(b.c)) {
         if (b.hit.has(o.id)) continue
         const feet = heightAt(o.x, o.z) + o.mv.y
@@ -747,6 +782,16 @@ export class TechniqueRunner {
         b.hit.add(o.id)
         this.hit(o, b.c, A.damage, { knock: A.knock, from: { x: ox - b.dx, z: oz - b.dz } })
         this.f.air.burst(o.x, o.z, 4, 3, 3, 4)
+        // a guard turns the whole crescent aside (Tim 13 Dec)
+        const obj = b.obj
+        if (this.host.glance?.(obj, 'air', b.x, b.y, b.z, b.dx * A.speed, b.dz * A.speed, o, () => this.vis.give(obj))) {
+          glanced = true
+          break
+        }
+      }
+      if (glanced) {
+        this.blades.splice(i, 1)
+        continue
       }
       if (!this.host.far(b.x, b.z)) {
         // the cut is seen in what it moves: bent air, a lane of grass parted, leaves and grass bits

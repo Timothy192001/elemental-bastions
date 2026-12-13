@@ -51,3 +51,96 @@ export function wheelSpot(i: number, items: readonly WheelItem[], r: number): { 
   const a = wheelAngle(i, items)
   return { x: Math.cos(a) * r, y: Math.sin(a) * r }
 }
+
+/**
+ * The wheel on a controller (Tim, 13 Dec: "the same controls as the iPhone ... easier to cycle through the wheel").
+ * Like the phone's Moves button: hold D-pad left, point either stick at a move, let go to put it on its button.
+ * A quick tap leaves it open instead: point with a stick or step round with LB / RB (or D-pad up / down), A picks,
+ * B or D-pad left closes.
+ */
+export interface PadWheelIn {
+  /** D-pad left held, and pressed this frame */
+  hold: boolean
+  pressed: boolean
+  /** the stronger stick (x right, y down), -1..1 */
+  sx: number
+  sy: number
+  /** a step round the ring this frame: +1 clockwise, -1 back */
+  step: number
+  /** A pressed / B pressed this frame */
+  confirm: boolean
+  cancel: boolean
+}
+
+export interface PadWheelState {
+  open: boolean
+  /** opened by a tap: stays open until a pick or close */
+  tap: boolean
+  /** seconds the open press has been held */
+  held: number
+  hot: number
+}
+
+export type PadWheelEvent = { kind: 'open' } | { kind: 'tap' } | { kind: 'hot'; i: number } | { kind: 'pick'; i: number } | { kind: 'close' }
+
+export function newPadWheel(): PadWheelState {
+  return { open: false, tap: false, held: 0, hot: -1 }
+}
+
+/** One frame of the controller's wheel (`items`: the moves on it). Returns what happened (several can, in order). */
+export function stepPadWheel(s: PadWheelState, inp: PadWheelIn, dt: number, items: readonly WheelItem[]): PadWheelEvent[] {
+  const out: PadWheelEvent[] = []
+  const n = items.length
+  if (!s.open) {
+    if (inp.pressed && n > 0) {
+      s.open = true
+      s.tap = false
+      s.held = 0
+      s.hot = -1
+      out.push({ kind: 'open' })
+    }
+    return out
+  }
+  const close = () => {
+    s.open = false
+    s.tap = false
+    s.hot = -1
+    out.push({ kind: 'close' })
+  }
+  const hot = (i: number) => {
+    if (i === s.hot) return
+    s.hot = i
+    out.push({ kind: 'hot', i })
+  }
+  // a stick pushed far enough points at a move
+  if (Math.hypot(inp.sx, inp.sy) >= WHEEL.stickDead) hot(wheelPick(inp.sx * 100, inp.sy * 100, items, 1))
+  if (inp.step !== 0 && n > 0) hot(s.hot < 0 ? (inp.step > 0 ? 0 : n - 1) : (((s.hot + inp.step) % n) + n) % n)
+  if (!s.tap) {
+    s.held += dt
+    if (inp.cancel) {
+      close()
+      return out
+    }
+    if (!inp.hold) {
+      if (s.hot >= 0) {
+        const i = s.hot
+        close()
+        out.push({ kind: 'pick', i })
+      } else if (s.held < WHEEL.tapOpen) {
+        s.tap = true
+        out.push({ kind: 'tap' })
+      } else close()
+    }
+    return out
+  }
+  if (inp.cancel || inp.pressed) {
+    close()
+    return out
+  }
+  if (inp.confirm && s.hot >= 0) {
+    const i = s.hot
+    close()
+    out.push({ kind: 'pick', i })
+  }
+  return out
+}
