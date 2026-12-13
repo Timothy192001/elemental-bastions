@@ -1,6 +1,6 @@
 // usage: node fx-look.cjs <label> [elements]   -- element look pass: each element's big moves from a close
 // camera behind the caster's shoulder, three pictures per move, the HUD hidden. Saves
-// shots/fxl-<label>-<element>-<move>-<n>.png. Same match set-up as kit.cjs (PORT env for the server).
+// shots/fxl-<label>-<element>-<move>-<n>.png. Same match set-up as kit.cjs (PORT env for the server). WARM_MS: how long to wait for the menu warm-up (slow software graphics).
 const { chromium } = require('playwright')
 const label = process.argv[2] || 'x'
 const els = (process.argv[3] || 'fire,earth,air,water').split(',')
@@ -25,7 +25,7 @@ const only = process.env.MOVES ? process.env.MOVES.split(',') : null
     await p.addInitScript((q) => { try { localStorage.setItem('eb_tutorial_seen', '1'); localStorage.setItem('eb_settings', JSON.stringify({ quality: q, damageNumbers: false })) } catch {} }, process.env.QUALITY || 'high')
     await p.addInitScript((y) => { window.__fxY = y }, YAW)
     await p.goto(`http://127.0.0.1:${process.env.PORT || 47321}/`, { timeout: 180000 })
-    await p.waitForFunction(() => window.__bastions && window.__bastions.warmed(), null, { timeout: 300000 })
+    await p.waitForFunction(() => window.__bastions && window.__bastions.warmed(), null, { timeout: Number(process.env.WARM_MS || 300000) })
     // the mode-first menu (Combat 41): pick the side through the hook, then Start
     await p.waitForFunction((e) => !!window.__bastions && window.__bastions.menuSide(e), el, { timeout: 180000, polling: 200 })
     await p.click('.ebq-start', { timeout: 180000 })
