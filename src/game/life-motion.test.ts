@@ -42,7 +42,7 @@ assert.ok(windedHunch(0.6) > 0 && windedHunch(0.6) < windedHunch(1))
 assert.ok(Math.abs(windedHunch(1) - LIFE.breath.hunch) < 1e-9)
 
 // head lead: none standing, into the turn, capped
-assert.equal(headLead(3, 0), 0)
+assert.ok(headLead(1, 0) > 0 && headLead(1, 0) < headLead(1, 5), 'standing turns lead less')
 assert.ok(headLead(1, 5) > 0 && headLead(-1, 5) < 0)
 assert.equal(headLead(50, 5), LIFE.lead.max)
 
@@ -75,4 +75,18 @@ console.log('life-motion ok')
   }
   assert.ok(seen.size > 190, 'captains differ')
   console.log('persona ok')
+}
+
+// tired run: nothing fresh or standing; full when winded at a run; arms looser
+{
+  const { tiredRun, blinkGap, LIFE: L } = await import('./life-motion.ts')
+  assert.deepEqual(tiredRun(0, 7), { head: 0, shoulders: 0, lean: 0, pump: 1 })
+  assert.equal(tiredRun(1, 0).head, 0)
+  const t = tiredRun(1, 7)
+  assert.ok(Math.abs(t.head - L.tired.head) < 1e-9 && t.pump < 1 && t.pump > 0.7)
+  // blinks: calm 3-6 s, quicker winded and fighting
+  assert.equal(blinkGap(0, false, 0), 3)
+  assert.equal(blinkGap(0, false, 1), 6)
+  assert.ok(blinkGap(1, true, 0.5) < blinkGap(0, false, 0.5) / 2)
+  console.log('tired / blink ok')
 }
