@@ -163,6 +163,7 @@ class Retarget:
             d = (R0[bvh.idx[mc]] - R0[j]) if mc else np.array([0, 1.0, 0]) if u == 'Head' else (bvh.end[j] if not mirror else bvh.end[bvh.idx[mirror_name(m)]] * np.array([-1, 1, 1]))
             Fm[u] = frame(d, ref)
         sk = self.sk; pel = sk.i('pelvis'); hips = bvh.idx['Hips']
+        # The floor: the lowest toe in the clip (the floor drifts over a long take), so a clip must touch the ground.
         ground = min(P[:, bvh.idx['LeftToeBase'], 1].min(), P[:, bvh.idx['RightToeBase'], 1].min())
         h0 = P[0, hips]; h1 = P[-1, hips]
         frames = []
@@ -210,6 +211,11 @@ CLIPS = {
     'Kata_SpinKick': ('135_07', 0.64, 1.45, KICK, False),
     # side kick (yoko-geri), turned so the heel drives forward: Air's escape gust, hit at 0.25 s
     'Kata_Gust': ('135_11', 2.60, 3.30, dict(KICK, face=90), False),
+    # a running jump front kick (subject 75), right leg, the kick at 0.17 s: Air's rising kick, every air move
+    'Kata_FlyKick': ('75_16', 1.85, 2.25, dict(face=40), False),   # turned so the kick drives forward
+    # tai chi (subject 12), the opening: both arms float up in front to the shoulders, 4x its calm pace:
+    # Water raising its wall, the wall rising with the arms (move goes off at 0.25 s)
+    'Kata_WaterWall': ('12_04', 8.6, 10.7, dict(speed=4), False),
 }
 
 
