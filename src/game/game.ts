@@ -4587,7 +4587,7 @@ export class Game {
     const duel = this.mode.id === 'duel'
     const b = burstFor(f.bendEl, step)
     const n = Math.round(punchShare(b.n, this.fxTier()) * (duel ? DUEL_LOOK.burst : kick ? 1.4 : 1))
-    if (duel) blast(f.bendEl, this.tipNow.x, this.tipNow.y, this.tipNow.z, hitBlast(step, kick))
+    if (duel) blast(f.bendEl, this.tipNow.x, this.tipNow.y, this.tipNow.z, hitBlast(step, kick), DUEL_LOOK.hitFlash)
     const x = this.tipNow.x
     const y = this.tipNow.y
     const z = this.tipNow.z

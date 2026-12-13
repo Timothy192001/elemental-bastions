@@ -8,7 +8,9 @@ export const DUEL_LOOK = {
   /** the punch / kick burst's particles */
   burst: 2,
   /** a blast where each combo hit lands, by hit (0..3); kicks are bigger */
-  hit: [0.5, 0.6, 0.75, 1.25] as readonly number[],
+  hit: [0.45, 0.5, 0.65, 1.15] as readonly number[],
+  /** a melee blast's flash ball (share): small, so the two fighters are never hidden */
+  hitFlash: 0.4,
   kick: 1.35,
   /** a heavy's blast */
   heavy: 1.5,
