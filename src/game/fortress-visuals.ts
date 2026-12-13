@@ -692,9 +692,11 @@ function gateWreck(s: Sink, W: number, z0: number, z1: number, n: number, seed: 
 }
 
 /**
- * The gate in its frame `m` at break stage `st` (10.9): 0 whole; 1 holes knocked through the planks; 2 the middle
- * smashed, the portcullis's bars torn from below; 3 broken: stubs at the edges and hanging from the arch, the rest
- * on the ground.
+ * The gate in its frame `m` at break stage `st` (10.9): 0 whole; 1 holes knocked through the planks and the
+ * portcullis's middle bars bowed in, its crossbars buckled, one bar knocked out; 2 the middle smashed, the
+ * portcullis's bars torn from below and bent out; 3 broken: stubs at the edges and hanging from the arch, the rest
+ * on the ground. (Chat A, 13 Dec: from the drawbridge stages 1-2 read as whole while the portcullis hid the planks,
+ * so the damage now shows on the portcullis itself.)
  */
 function gateStage(gate: Sink, m: THREE.Matrix4, W: number, D: number, spring: number, crown: number, seed: number, st: number): void {
   gate.at(m)
@@ -703,28 +705,52 @@ function gateStage(gate: Sink, m: THREE.Matrix4, W: number, D: number, spring: n
   const pz = D / 2 - 1.0
   const gz = D / 2 - 2.6
   // the middle share torn out (portcullis and planks): none, none, 40%, nearly all
-  const torn = [0, 0, 0.42, 0.86][st]
+  const torn = [0, 0, 0.6, 0.86][st]
+  // stage 1: how far the middle bars are bowed in by the ram (m at the middle bar), and how wide the dent is
+  const bowW = (W / 2) * 0.45
+  const bowAt = (x: number) => (st === 1 && Math.abs(x) < bowW ? 0.25 + Math.cos((x / bowW) * Math.PI * 0.5) * 0.6 : 0)
+  const dentY = 2.1
   // the portcullis
   let bi = 0
   for (let x = -W / 2 + 0.35; x < W / 2; x += 0.7) {
     bi++
     const y = archY(x)
     let y0 = 0
-    if (Math.abs(x) < (W / 2) * torn) y0 = st === 3 ? y - 0.5 - r(bi) * 1.8 : 1.3 + r(bi) * 2.6
-    if (y0 <= 0) {
+    if (Math.abs(x) < (W / 2) * torn) y0 = st === 3 ? y - 0.5 - r(bi) * 1.8 : 2.0 + r(bi) * 2.6
+    const bow = bowAt(x)
+    // stage 1: one bar near the middle knocked clean out
+    if (st === 1 && Math.abs(x) < 0.4) continue
+    if (bow > 0.05) {
+      // pried apart and bowed in at the dent (a hole you can see from the front), the foot knocked loose
+      const side = x < 0 ? -1 : 1
+      const kx = x + side * bow * 0.9
+      const kz = pz - bow * 0.7
+      const ky = dentY + (r(bi) - 0.5) * 0.5
+      gate.add('plain', rod(x + side * bow * 0.3, 0.15, pz - bow * 0.3, kx, ky, kz, 0.09, 5), LOOK.iron, false)
+      gate.add('plain', rod(kx, ky, kz, x, y, pz, 0.09, 5), LOOK.iron, false)
+    } else if (y0 <= 0) {
       gate.add('plain', cyl(0.09, 0.09, y, 5).translate(x, y / 2, pz), LOOK.iron, false)
       gate.add('plain', new THREE.ConeGeometry(0.13, 0.4, 5).rotateX(Math.PI).translate(x, -0.05, pz), LOOK.iron, false)
     } else {
       gate.add('plain', cyl(0.09, 0.09, y - y0, 5).translate(x, (y + y0) / 2, pz), LOOK.iron, false)
       // the torn end bent out towards the attackers
-      const bl = 0.4 + r(bi + 50) * 0.9
-      gate.add('plain', rod(x, y0, pz, x + (r(bi + 60) - 0.5) * 0.6, y0 - bl * 0.7, pz + bl * 0.7, 0.08, 5), LOOK.iron, false)
+      const bl = 0.7 + r(bi + 50) * 1.2
+      gate.add('plain', rod(x, y0, pz, x + (r(bi + 60) - 0.5) * 0.9, y0 - bl * 0.6, pz + bl * 0.8, 0.08, 5), LOOK.iron, false)
     }
   }
   for (let y = 0.9; y < crown - 0.3; y += 1.2) {
     const hw = y <= spring ? W / 2 : Math.sqrt(Math.max(0, (W / 2) ** 2 - (y - spring) ** 2))
-    const gap = st === 3 ? (y > crown - 2.2 ? 0 : hw) : st === 2 && y < 4.2 ? (W / 2) * torn : 0
-    if (gap <= 0) gate.add('plain', new THREE.BoxGeometry(hw * 2, 0.15, 0.15).translate(0, y, pz), LOOK.iron, false)
+    const gap = st === 3 ? (y > crown - 2.2 ? 0 : hw) : st === 2 && y < 4.8 ? (W / 2) * torn : 0
+    if (st === 1 && Math.abs(y - dentY) < 1.4) {
+      // a crossbar near the dent: buckled in with the bars, in three pieces (sides straight, the middle pushed in)
+      const d = Math.max(0, 1 - Math.abs(y - dentY) / 1.4)
+      const zIn = pz - 0.75 * d
+      // snapped in the middle: each half bent in and down, the ends hanging apart
+      gate.add('plain', rod(-hw, y, pz, -bowW * 0.5, y - 0.1 * d, pz - 0.1 * d, 0.075, 4), LOOK.iron, false)
+      gate.add('plain', rod(-bowW * 0.5, y - 0.1 * d, pz - 0.1 * d, -0.35, y - 0.9 * d, zIn, 0.075, 4), LOOK.iron, false)
+      gate.add('plain', rod(0.35, y + 0.4 * d, zIn, bowW * 0.5, y + 0.1 * d, pz - 0.1 * d, 0.075, 4), LOOK.iron, false)
+      gate.add('plain', rod(bowW * 0.5, y + 0.1 * d, pz - 0.1 * d, hw, y, pz, 0.075, 4), LOOK.iron, false)
+    } else if (gap <= 0) gate.add('plain', new THREE.BoxGeometry(hw * 2, 0.15, 0.15).translate(0, y, pz), LOOK.iron, false)
     else if (gap < hw - 0.3) {
       for (const side of [-1, 1]) gate.add('plain', new THREE.BoxGeometry(hw - gap, 0.15, 0.15).translate((side * (hw + gap)) / 2, y, pz), LOOK.iron, false)
     }
