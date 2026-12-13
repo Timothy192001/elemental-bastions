@@ -4,10 +4,11 @@ import type { ElementId } from './elements.ts'
 import { flameColor } from './fire-fx.ts'
 
 const DEFAULT_POOL = 640
+// a touch screen (a phone or tablet): smaller biggest particles, see syncScale
+const COARSE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
 
 /** Look plan Step 57: soft particles. Sprites fade where they meet the ground under them (their own ground height,
- *  every tier; no depth texture needed) and close to the lens; smoke, dust and mist (the normal-blend bus) take the
- *  sun from its side, darker in shade, and the scene's fog. */
+ *  every tier; no depth texture needed) and close to the lens. */
 export const SOFT = {
   /** fade over this share of a sprite's size above its ground (at least `minFade` m) */
   ground: 0.45,
@@ -15,9 +16,6 @@ export const SOFT = {
   /** fade out sprites this close to the camera (m) */
   nearFrom: 0.35,
   nearTo: 1.1,
-  /** smoke lighting: ambient share, sun share, how round the puff looks */
-  ambient: 0.55,
-  sun: 0.65,
 }
 
 /** The ground fade (0..1) for a sprite pixel `above` m over its ground, sprite `diam` m across. */
@@ -65,130 +63,165 @@ export interface FxOptions {
   blend?: 'add' | 'normal'
 }
 
-/** Look plan Step 58: one small flipbook atlas made in code at load (4 x 4 cells of 128 px, 512 px in all, the
- *  phone size everywhere): cell 0 the old soft disc, cells 1-7 a smoke billow that grows and breaks up over its
- *  life, cells 8-15 a flame tongue licking upward (white-hot at the root, red at the tips, in the colour channels,
- *  so the particle's own colour ramp still rules). Smoke, dust and mist play 1-7, flames 8-15, the rest use 0. */
-export const FLIPBOOK = {
-  cells: 4,
-  cell: 128,
-  smoke: { first: 1, frames: 7, blobs: 10 },
-  flame: { first: 8, frames: 8, blobs: 7 },
-  /** flames run through their frames this many times over a life (they flicker); smoke once */
-  flameLoops: 1.6,
-  seed: 0x5eed,
+// The particle atlas (element look pass, 11 Dec): 4 x 2 cells of 64 px drawn once at load. Alpha is the
+// shape; the colour channels carry detail and shading that the shader multiplies in.
+//   0 soft round   1 / 2 billowing puffs (smoke, dust, mist)   3 flame tongue (tip up)
+//   4 streak (sparks, wind; turned along the particle's screen motion)   5 rock chip   6 leaf   7 droplet
+export const TILE = { soft: 0, puffA: 1, puffB: 2, flame: 3, streak: 4, chip: 5, leaf: 6, drop: 7 } as const
+const CELL = 64
+const COLS = 4
+const ROWS = 2
+
+function hash2(x: number, y: number, s: number): number {
+  const h = Math.sin(x * 127.1 + y * 311.7 + s * 74.7) * 43758.5453
+  return h - Math.floor(h)
+}
+/** Smooth value noise, tileable over `per` cells. */
+function vnoise(x: number, y: number, per: number, s: number): number {
+  const xi = Math.floor(x), yi = Math.floor(y)
+  const xf = x - xi, yf = y - yi
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf)
+  const w = (a: number, b: number) => hash2(((a % per) + per) % per, ((b % per) + per) % per, s)
+  const a = w(xi, yi), b = w(xi + 1, yi), c = w(xi, yi + 1), d = w(xi + 1, yi + 1)
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v
+}
+function fbm(x: number, y: number, s: number, oct = 4): number {
+  let sum = 0, amp = 0.5, f = 1, norm = 0
+  for (let o = 0; o < oct; o++) {
+    sum += vnoise(x * f, y * f, 64, s + o * 13) * amp
+    norm += amp
+    amp *= 0.5
+    f *= 2
+  }
+  return sum / norm
+}
+const sstep = (a: number, b: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
+  return t * t * (3 - 2 * t)
 }
 
-/** The atlas frame (cell + blend toward the next) a particle shows at `ageNorm` (0 new .. 1 gone).
- *  `kind` 0 = the plain disc, 1 = smoke, 2 = flame; `offset` 0..1 starts flames at different points. */
-export function flipFrame(kind: number, ageNorm: number, offset = 0): number {
-  if (kind === 0) return 0
-  const fb = kind === 1 ? FLIPBOOK.smoke : FLIPBOOK.flame
-  const last = fb.frames - 1
-  const t = Math.max(0, Math.min(1, ageNorm))
-  const f = kind === 1 ? t * last : ((t * FLIPBOOK.flameLoops + offset) % 1) * last
-  return fb.first + Math.min(last, f)
-}
-
-function rng(seed: number): () => number {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = a
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+/** The value of one atlas cell at u, v in 0..1 (v up): [shade 0..1, alpha 0..1]. */
+function atlasCell(tile: number, u: number, v: number, seed: number): [number, number] {
+  const dx = u - 0.5, dy = v - 0.5
+  const r = Math.sqrt(dx * dx + dy * dy) * 2
+  switch (tile) {
+    case TILE.soft: {
+      const a = r >= 1 ? 0 : Math.pow(1 - r, 1.6)
+      return [1, a]
+    }
+    case TILE.puffA:
+    case TILE.puffB: {
+      // lumpy billows: a few overlapping blobs plus noise eaten into the edge
+      const n = fbm(u * 4, v * 4, seed + tile * 7)
+      const lobes = fbm(u * 2.2 + 3, v * 2.2 + 1, seed + tile * 3, 2)
+      const edge = 1 - r * (0.9 + (1 - lobes) * 0.55)
+      // (the round window keeps the noise from reaching the cell's corners: no square puffs)
+      const a = sstep(0.0, 0.45, edge + (n - 0.5) * 0.5) * sstep(1.0, 0.78, r)
+      // shade: lit from above, darker in the folds
+      const shade = 0.55 + 0.25 * n + 0.2 * sstep(-0.4, 0.5, dy)
+      return [Math.min(1, shade), a]
+    }
+    case TILE.flame: {
+      // a tongue: wide and round at the bottom, licking to a wavy tip
+      const h = v
+      const wob = (fbm(v * 3, u * 0.5, seed + 31, 3) - 0.5) * 0.35 * h
+      const x = Math.abs(u - 0.5 - wob)
+      const width = 0.4 * Math.pow(Math.max(0, 1 - h), 0.5) * sstep(0.0, 0.3, h + 0.1)
+      const n = fbm(u * 5, v * 3 - seed, seed + 17, 3)
+      const body = sstep(width + 0.06, width * 0.2, x + (n - 0.5) * 0.14)
+      const a = body * sstep(0.02, 0.16, h) * (0.55 + 0.45 * n)
+      const core = sstep(width * 0.9, 0, x) * sstep(0.85, 0.15, h)
+      return [0.45 + 0.55 * core, a]
+    }
+    case TILE.streak: {
+      // a thin line along +u, brightest at the head (u = 0.85), tapering back to the tail
+      const along = u < 0.85 ? sstep(0.06, 0.85, u) : sstep(1, 0.85, u)
+      const across = Math.exp(-(dy * dy) / 0.006)
+      return [0.6 + 0.4 * along, along * across]
+    }
+    case TILE.chip: {
+      // an angular stone: a random polygon, its top-left faces lit
+      const ang = Math.atan2(dy, dx)
+      const k = 7
+      const sec = ((ang + Math.PI) / (Math.PI * 2)) * k
+      const i0 = Math.floor(sec)
+      const f = sec - i0
+      const rad = (j: number) => 0.62 + 0.36 * hash2(j % k, 3, seed)
+      const edge = rad(i0) * (1 - f) + rad(i0 + 1) * f
+      const a = sstep(edge + 0.03, edge - 0.04, r)
+      const facet = hash2(i0, 9, seed) * 0.3
+      const n = fbm(u * 6, v * 6, seed + 5, 3)
+      const shade = 0.45 + 0.35 * sstep(-0.5, 0.5, dy - dx * 0.6) + facet * 0.5 + (n - 0.5) * 0.25
+      return [Math.min(1, Math.max(0, shade)), a]
+    }
+    case TILE.leaf: {
+      // an almond leaf along the diagonal, a pale midrib
+      const c = Math.SQRT1_2
+      const lx = (dx + dy) * c, ly = (dy - dx) * c
+      const half = 0.17 * Math.max(0, 1 - Math.pow(Math.abs(lx) / 0.42, 2))
+      const a = sstep(half + 0.015, half - 0.015, Math.abs(ly)) * sstep(0.46, 0.4, Math.abs(lx))
+      const rib = Math.exp(-(ly * ly) / 0.0003)
+      const shade = 0.7 + 0.2 * sstep(-0.3, 0.3, ly) + rib * 0.25
+      return [Math.min(1, shade), a]
+    }
+    default: {
+      // droplet: a clear bead, a bright rim and a sun glint high on one side
+      const a = sstep(0.95, 0.75, r) * (0.55 + 0.45 * sstep(0.3, 0.9, r))
+      const g = Math.exp(-((dx + 0.14) ** 2 + (dy - 0.16) ** 2) / 0.006)
+      return [Math.min(1, 0.55 + 0.45 * sstep(0.4, 0.9, r) + g), Math.min(1, a + g * 0.8)]
+    }
   }
 }
 
-function blob(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, rgb: string, a: number): void {
-  const g = ctx.createRadialGradient(x, y, 0, x, y, r)
-  g.addColorStop(0, `rgba(${rgb}, ${a})`)
-  g.addColorStop(0.55, `rgba(${rgb}, ${a * 0.55})`)
-  g.addColorStop(1, `rgba(${rgb}, 0)`)
-  ctx.fillStyle = g
-  ctx.fillRect(x - r, y - r, r * 2, r * 2)
-}
-
-/** Fade a cell's edge to nothing so no frame ever touches its neighbours (mipmaps stay clean). */
-function maskCell(ctx: CanvasRenderingContext2D, ox: number, oy: number, c: number): void {
-  ctx.save()
-  ctx.globalCompositeOperation = 'destination-in'
-  const g = ctx.createRadialGradient(ox + c / 2, oy + c / 2, c * 0.3, ox + c / 2, oy + c / 2, c * 0.47)
-  g.addColorStop(0, 'rgba(255,255,255,1)')
-  g.addColorStop(1, 'rgba(255,255,255,0)')
-  ctx.fillStyle = g
-  ctx.fillRect(ox, oy, c, c)
-  ctx.restore()
-}
-
-function createFlipbookTexture(): THREE.CanvasTexture {
-  const { cells, cell: c } = FLIPBOOK
-  const canvas = document.createElement('canvas')
-  canvas.width = cells * c
-  canvas.height = cells * c
-  const ctx = canvas.getContext('2d')
-  if (ctx) {
-    const at = (n: number): [number, number] => [(n % cells) * c, Math.floor(n / cells) * c]
-    // 0: the soft disc every other particle uses
-    {
-      const g = ctx.createRadialGradient(c / 2, c / 2, 0, c / 2, c / 2, c / 2)
-      g.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)')
-      g.addColorStop(0.45, 'rgba(255, 255, 255, 0.72)')
-      g.addColorStop(0.8, 'rgba(255, 255, 255, 0.18)')
-      g.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)')
-      ctx.fillStyle = g
-      ctx.fillRect(0, 0, c, c)
-    }
-    // smoke: the same lumps each frame, drifting apart, growing and thinning (frame by frame, so it billows)
-    const sm = FLIPBOOK.smoke
-    const r1 = rng(FLIPBOOK.seed)
-    const lumps = Array.from({ length: sm.blobs }, () => ({
-      a: r1() * Math.PI * 2, d: 0.05 + r1() * 0.16, r: 0.13 + r1() * 0.1, shade: 205 + Math.floor(r1() * 50), up: r1(),
-    }))
-    for (let k = 0; k < sm.frames; k++) {
-      const t = k / (sm.frames - 1)
-      const [ox, oy] = at(sm.first + k)
-      for (const l of lumps) {
-        const d = (l.d + t * 0.14) * c
-        const x = ox + c / 2 + Math.cos(l.a + t * 0.6) * d
-        const y = oy + c / 2 + Math.sin(l.a + t * 0.6) * d * 0.85 - t * l.up * c * 0.05
-        // the top of a lump is lit, the underside in shade (the shader lights the whole puff from the sun too)
-        const v = Math.round(l.shade * (y < oy + c / 2 ? 1 : 0.86))
-        blob(ctx, x, y, (l.r + t * 0.07) * c, `${v}, ${v}, ${v}`, 0.6 - t * 0.22)
+function createAtlasTexture(): THREE.Texture {
+  const w = CELL * COLS, h = CELL * ROWS
+  const data = new Uint8Array(w * h * 4)
+  for (let tile = 0; tile < COLS * ROWS; tile++) {
+    const cx = (tile % COLS) * CELL
+    // row 0 of the texture data is the bottom (v = 0): tiles 0..3 on the bottom row
+    const cy = Math.floor(tile / COLS) * CELL
+    for (let y = 0; y < CELL; y++) {
+      for (let x = 0; x < CELL; x++) {
+        const [shade, a] = atlasCell(tile, (x + 0.5) / CELL, (y + 0.5) / CELL, 1 + tile)
+        const i = ((cy + y) * w + cx + x) * 4
+        const sv = Math.round(Math.min(1, Math.max(0, shade)) * 255)
+        data[i] = sv
+        data[i + 1] = sv
+        data[i + 2] = sv
+        data[i + 3] = Math.round(Math.min(1, Math.max(0, a)) * 255)
       }
-      maskCell(ctx, ox, oy, c)
-    }
-    // flames: a tongue of stacked lumps from the root up, swaying a little more each frame
-    const fl = FLIPBOOK.flame
-    const r2 = rng(FLIPBOOK.seed + 1)
-    const sway = Array.from({ length: fl.blobs }, () => r2() * Math.PI * 2)
-    for (let k = 0; k < fl.frames; k++) {
-      const ph = (k / fl.frames) * Math.PI * 2
-      const [ox, oy] = at(fl.first + k)
-      ctx.save()
-      ctx.globalCompositeOperation = 'lighter'
-      for (let j = 0; j < fl.blobs; j++) {
-        const u = j / (fl.blobs - 1)
-        const x = ox + c / 2 + Math.sin(ph + sway[j]) * c * 0.07 * u * (1 + u)
-        const y = oy + c * (0.72 - u * 0.5)
-        const r = c * (0.2 - u * 0.13)
-        // white-hot root, orange body, red tips (multiplies the particle's own colour)
-        const rgb = u < 0.3 ? '255, 250, 235' : u < 0.7 ? '255, 196, 140' : '255, 130, 95'
-        blob(ctx, x, y, r, rgb, 0.55 - u * 0.2)
-      }
-      ctx.restore()
-      maskCell(ctx, ox, oy, c)
     }
   }
-  const tex = new THREE.CanvasTexture(canvas)
-  // row 0 of the canvas at the top of the sprite (gl_PointCoord runs down the screen)
-  tex.flipY = false
-  tex.generateMipmaps = true
+  const tex = new THREE.DataTexture(data, w, h, THREE.RGBAFormat)
   tex.minFilter = THREE.LinearMipmapLinearFilter
   tex.magFilter = THREE.LinearFilter
+  tex.generateMipmaps = true
   tex.needsUpdate = true
   return tex
+}
+
+// Which atlas cell, and how fast it spins (radians a second), each particle kind takes.
+const TILE_OF = new Uint8Array(32)
+const SPIN_OF = new Float32Array(32)
+{
+  const set = (m: number, t: number, spin = 0) => { TILE_OF[m] = t; SPIN_OF[m] = spin }
+  set(MODE_EARTH_DUST, TILE.puffA, 0.6)
+  set(MODE_DUST, TILE.puffA, 0.5)
+  set(MODE_SMOKE, TILE.puffA, 0.7)
+  set(MODE_MIST, TILE.puffB, 0.3)
+  set(MODE_SPRAY, TILE.puffB, 1.2)
+  set(MODE_EARTH_CHIP, TILE.chip, 9)
+  set(MODE_GRIT, TILE.chip, 12)
+  set(MODE_CRYSTAL_CHIP, TILE.chip, 10)
+  set(MODE_FLAME, TILE.flame, 0)
+  set(MODE_FIRE_EMBER, TILE.streak)
+  set(MODE_SPARK, TILE.streak)
+  set(MODE_HIT_SPARK, TILE.streak)
+  set(MODE_AIR_STREAK, TILE.streak)
+  set(MODE_LEAF, TILE.leaf, 5)
+  set(MODE_DROP, TILE.drop)
+  set(MODE_WATER_UP, TILE.drop)
+  set(MODE_WATER_DOWN, TILE.drop)
 }
 
 export class FxBus {
@@ -197,7 +230,13 @@ export class FxBus {
   // zero for hit(), whose height is already a world height.
   private groundY = 0
   private readonly material: THREE.ShaderMaterial
-  private readonly texture: THREE.CanvasTexture
+  private readonly texture: THREE.Texture
+  private readonly misc: Float32Array
+  private readonly vel: Float32Array
+  private readonly miscAttr: THREE.BufferAttribute
+  private readonly velAttr: THREE.BufferAttribute
+  private readonly rot: Float32Array
+  private readonly spin: Float32Array
 
   private readonly positions: Float32Array
   private readonly colors: Float32Array
@@ -222,14 +261,12 @@ export class FxBus {
   // Height each particle lands on (drops, chips): the ground under it when it was made.
   private readonly floor: Float32Array
   private readonly floorAttr: THREE.BufferAttribute
-  // Step 58: the flipbook frame each particle shows (cell + blend)
-  private readonly frames: Float32Array
-  private readonly frameAttr: THREE.BufferAttribute
   private nextFloor: number | null = null
 
   private readonly scratchColor = new THREE.Color()
   private readonly sizeScratch = new THREE.Vector2()
   private cursor = 0
+  private maxPt = 0
   private readonly n: number
   /** Live particles after the last update (budget checks). */
   live = 0
@@ -253,7 +290,10 @@ export class FxBus {
     this.dirX = new Float32Array(POOL_SIZE)
     this.dirZ = new Float32Array(POOL_SIZE)
     this.floor = new Float32Array(POOL_SIZE)
-    this.frames = new Float32Array(POOL_SIZE)
+    this.misc = new Float32Array(POOL_SIZE * 2)
+    this.vel = new Float32Array(POOL_SIZE * 3)
+    this.rot = new Float32Array(POOL_SIZE)
+    this.spin = new Float32Array(POOL_SIZE)
 
     for (let i = 0; i < POOL_SIZE; i++) {
       this.positions[i * 3 + 1] = -9999
@@ -277,117 +317,132 @@ export class FxBus {
     this.alphaAttr = new THREE.BufferAttribute(this.alphas, 1)
     this.alphaAttr.setUsage(THREE.DynamicDrawUsage)
 
-    this.floorAttr = new THREE.BufferAttribute(this.floor, 1)
-    this.floorAttr.setUsage(THREE.DynamicDrawUsage)
-
-    this.frameAttr = new THREE.BufferAttribute(this.frames, 1)
-    this.frameAttr.setUsage(THREE.DynamicDrawUsage)
-
     geometry.setAttribute('position', this.posAttr)
     geometry.setAttribute('aColor', this.colAttr)
     geometry.setAttribute('aSize', this.sizeAttr)
     geometry.setAttribute('aAlpha', this.alphaAttr)
+    // Step 57: each particle's own ground height, for the soft fade where it meets the ground
+    this.floorAttr = new THREE.BufferAttribute(this.floor, 1)
+    this.floorAttr.setUsage(THREE.DynamicDrawUsage)
     geometry.setAttribute('aFloor', this.floorAttr)
-    geometry.setAttribute('aFrame', this.frameAttr)
+    this.miscAttr = new THREE.BufferAttribute(this.misc, 2)
+    this.miscAttr.setUsage(THREE.DynamicDrawUsage)
+    this.velAttr = new THREE.BufferAttribute(this.vel, 3)
+    this.velAttr.setUsage(THREE.DynamicDrawUsage)
+    geometry.setAttribute('aMisc', this.miscAttr)
+    geometry.setAttribute('aVel', this.velAttr)
     geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 2, 0), 140)
 
-    this.texture = createFlipbookTexture()
+    this.texture = createAtlasTexture()
 
-    const normal = opts.blend === 'normal'
+    const lit = opts.blend === 'normal'
     this.material = new THREE.ShaderMaterial({
-      uniforms: THREE.UniformsUtils.merge([
-        THREE.UniformsLib.fog,
-        {
-          uMap: { value: this.texture },
-          uScale: { value: 12 },
-          uSunV: { value: new THREE.Vector3(0, 1, 0) },
-          uSunCol: { value: new THREE.Color(1, 1, 1) },
-          uAmbCol: { value: new THREE.Color(1, 1, 1) },
-        },
-      ]),
-      defines: normal ? { EB_LIT: '' } : {},
-      // the smoke bus takes the scene's fog (the atmosphere's fog chunks); the glowing bus does not
-      fog: normal,
+      uniforms: {
+        uMap: { value: this.texture },
+        uScale: { value: 12 },
+        uMaxPt: { value: 96 },
+        uAspect: { value: 1.6 },
+      },
+      defines: lit ? { FX_LIT: 1 } : {},
       vertexShader: /* glsl */ `
-        #include <fog_pars_vertex>
         attribute vec3 aColor;
         attribute float aSize;
         attribute float aAlpha;
+        attribute vec2 aMisc;
+        attribute vec3 aVel;
         attribute float aFloor;
-        attribute float aFrame;
         uniform float uScale;
-        varying float vFrame;
-        varying float vFlip;
+        uniform float uMaxPt;
+        uniform float uAspect;
         varying vec3 vColor;
         varying float vAlpha;
+        varying vec2 vTile;
+        varying vec2 vRot;
+        varying float vGain;
         varying float vAbove;
         varying float vDiam;
         varying float vUpY;
         void main() {
           vColor = aColor;
-          vFrame = aFrame;
-          vFlip = float(gl_VertexID % 2);
+          float tile = aMisc.x;
+          vTile = vec2(mod(tile, ${COLS}.0), floor(tile / ${COLS}.0));
           vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
           float dist = max(1.0, -mvPosition.z);
-          // uScale = drawingBufferHeight*0.5/tan(fov/2)/60, already includes pixel ratio
-          gl_PointSize = clamp((aSize * uScale) / dist, 2.0, 96.0);
-          gl_Position = projectionMatrix * mvPosition;
-          // Step 57: the sprite is about aSize/60 m across (as drawn, before the clamp); its centre is vAbove m
-          // over its own ground; screen-up is world-up by the view's tilt (vUpY)
-          vDiam = gl_PointSize * dist / max(1.0, uScale) / 60.0;
+          // Step 57: the sprite is about aSize/60 m across; its centre is vAbove m over its own ground; screen-up is
+          // world-up by the view's tilt (vUpY); sprites right at the lens fade out
+          vDiam = aSize / 60.0;
           vAbove = position.y - aFloor;
           vUpY = clamp(viewMatrix[1][1], 0.2, 1.0);
           vAlpha = aAlpha * smoothstep(${SOFT.nearFrom.toFixed(2)}, ${SOFT.nearTo.toFixed(2)}, -mvPosition.z);
-          #include <fog_vertex>
+          // uScale = drawingBufferHeight*0.5/tan(fov/2)/60, already includes pixel ratio
+          float px = (aSize * uScale) / dist;
+          gl_Position = projectionMatrix * mvPosition;
+          float ang = aMisc.y;
+          bool streak = tile > ${TILE.streak}.5 - 1.0 && tile < ${TILE.streak}.5;
+          bool flame = tile > ${TILE.flame}.5 - 1.0 && tile < ${TILE.flame}.5;
+          if (streak || flame) {
+            // where the particle moves on screen
+            vec4 ahead = projectionMatrix * (modelViewMatrix * vec4(position + aVel * 0.06, 1.0));
+            vec2 d = (ahead.xy / ahead.w - gl_Position.xy / gl_Position.w) * vec2(uAspect, 1.0);
+            float len = length(d);
+            if (streak) {
+              // a streak lies along its motion, longer the faster it goes
+              ang = len > 1e-5 ? atan(d.y, d.x) : 0.0;
+              px *= 1.0 + clamp(len * 18.0, 0.0, 2.2);
+            } else {
+              // a flame's tip trails behind it when it is thrown fast (the jet), stands up when it drifts
+              vec2 up = vec2(0.0, 1.0);
+              vec2 back = len > 1e-5 ? -d / len : up;
+              vec2 dir = normalize(mix(up, back, clamp(len * 22.0, 0.0, 0.85)) + vec2(1e-4, 0.0));
+              ang += atan(dir.y, dir.x) - 1.5707963;
+              px *= 1.0 + clamp(len * 8.0, 0.0, 0.6);
+            }
+          }
+          vRot = vec2(cos(ang), sin(ang));
+          // flames overlap thickly in a jet: each gives less light, so the stream stays orange, not white
+          vGain = flame ? 0.7 : 1.0;
+          gl_PointSize = clamp(px, 2.0, uMaxPt);
         }
       `,
       fragmentShader: /* glsl */ `
-        #include <fog_pars_fragment>
         uniform sampler2D uMap;
-        uniform vec3 uSunV;
-        uniform vec3 uSunCol;
-        uniform vec3 uAmbCol;
         varying vec3 vColor;
         varying float vAlpha;
+        varying vec2 vTile;
+        varying vec2 vRot;
+        varying float vGain;
         varying float vAbove;
         varying float vDiam;
         varying float vUpY;
-        varying float vFrame;
-        varying float vFlip;
-        vec2 ebCell(float c, vec2 pc) {
-          return (vec2(mod(c, ${FLIPBOOK.cells}.0), floor(c / ${FLIPBOOK.cells}.0)) + pc) / ${FLIPBOOK.cells}.0;
-        }
         void main() {
-          // Step 58: two flipbook frames blended (half the sprites mirrored, so neighbours differ)
-          vec2 pc = vec2(mix(gl_PointCoord.x, 1.0 - gl_PointCoord.x, vFlip), gl_PointCoord.y);
-          float c0 = floor(vFrame + 0.001);
-          float bl = vFrame - c0;
-          float c1 = (c0 < 0.5 || c0 > ${(FLIPBOOK.flame.first + FLIPBOOK.flame.frames - 1.5).toFixed(1)} || abs(c0 - ${FLIPBOOK.smoke.first + FLIPBOOK.smoke.frames - 1}.0) < 0.5) ? c0 : c0 + 1.0;
-          vec4 tex = mix(texture2D(uMap, ebCell(c0, pc)), texture2D(uMap, ebCell(c1, pc)), bl);
-          // soft where it meets the ground: this pixel's height over the sprite's ground
-          float above = vAbove + (0.5 - gl_PointCoord.y) * vDiam * vUpY;
-          float h = max(${SOFT.minFade.toFixed(2)}, vDiam * ${SOFT.ground.toFixed(2)});
-          float a = tex.a * vAlpha * smoothstep(0.0, h, above);
+          // screen point coords with y up, turned back by the particle's angle
+          vec2 c = vec2(gl_PointCoord.x - 0.5, 0.5 - gl_PointCoord.y);
+          vec2 q = vec2(c.x * vRot.x + c.y * vRot.y, -c.x * vRot.y + c.y * vRot.x) + 0.5;
+          if (q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) discard;
+          vec2 uv = (vTile + clamp(q, 0.02, 0.98)) / vec2(${COLS}.0, ${ROWS}.0);
+          vec4 tex = texture2D(uMap, uv);
+          // Step 57: fade where this pixel of the sprite meets its ground (no hard line where a puff cuts the ground)
+          float above = vAbove + c.y * vDiam * vUpY;
+          float gh = max(${SOFT.minFade.toFixed(2)}, vDiam * ${SOFT.ground.toFixed(2)});
+          float gu = clamp(above / gh, 0.0, 1.0);
+          float a = tex.a * vAlpha * gu * gu * (3.0 - 2.0 * gu);
           if (a <= 0.004) discard;
-          vec3 col = vColor * tex.rgb;
-          #ifdef EB_LIT
-            // a round puff lit from the sun's side, darker in shade (the sun direction is in view space)
-            vec2 q = gl_PointCoord * 2.0 - 1.0;
-            vec3 n = normalize(vec3(q.x, -q.y, sqrt(max(0.0, 1.0 - dot(q, q))) + 0.35));
-            float lit = max(0.0, dot(n, uSunV));
-            col *= uAmbCol * ${SOFT.ambient.toFixed(2)} + uSunCol * lit * ${SOFT.sun.toFixed(2)};
+          #ifdef FX_LIT
+            // lit from above in screen space whatever the puff's turn: the sky side is brighter
+            vec3 col = vColor * (0.35 + 0.65 * tex.rgb) * mix(0.8, 1.06, clamp(0.5 + c.y * 1.4, 0.0, 1.0));
+          #else
+            // glows: the bright core runs a little hotter towards white
+            vec3 col = (vColor * tex.rgb + vec3(0.12) * tex.r * tex.r * vColor.r) * vGain;
           #endif
-          gl_FragColor = vec4(col, 1.0);
-          #include <fog_fragment>
-          gl_FragColor = vec4(gl_FragColor.rgb * a, a);
+          gl_FragColor = vec4(col * a, a);
         }
       `,
       transparent: true,
       depthWrite: false,
       depthTest: true,
       // the shader writes colour already multiplied by alpha
-      blending: opts.blend === 'normal' ? THREE.NormalBlending : THREE.AdditiveBlending,
-      premultipliedAlpha: opts.blend === 'normal',
+      blending: lit ? THREE.NormalBlending : THREE.AdditiveBlending,
+      premultipliedAlpha: lit,
     })
 
     this.points = new THREE.Points(geometry, this.material)
@@ -396,20 +451,20 @@ export class FxBus {
     scene.add(this.points)
   }
 
-  /** Step 57: the sun (direction toward it, world space) and the sky's light for the smoke bus. Once a frame. */
-  syncLight(camera: THREE.Camera, sunDir: THREE.Vector3, sun: THREE.Color, amb: THREE.Color): void {
-    const u = this.material.uniforms
-    ;(u.uSunV.value as THREE.Vector3).copy(sunDir).transformDirection(camera.matrixWorldInverse)
-    ;(u.uSunCol.value as THREE.Color).copy(sun)
-    ;(u.uAmbCol.value as THREE.Color).copy(amb)
-  }
-
   /** Keep point size readable at play-camera distance. Call once per frame. */
   syncScale(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera): void {
     renderer.getDrawingBufferSize(this.sizeScratch)
     const fov = (camera.fov * Math.PI) / 180
     this.material.uniforms.uScale.value =
       (this.sizeScratch.y * 0.5) / Math.tan(fov * 0.5) / 60
+    this.material.uniforms.uAspect.value = camera.aspect
+    if (this.maxPt === 0) {
+      // the biggest point the device draws, and no bigger than a sixth of the screen's height (fill cost)
+      const range = renderer.getContext().getParameter(renderer.getContext().ALIASED_POINT_SIZE_RANGE) as Float32Array | null
+      this.maxPt = Math.max(64, Math.min(range ? range[1] : 96, 256))
+    }
+    // a phone pays for every covered pixel: its biggest particle is a ninth of the screen's height
+    this.material.uniforms.uMaxPt.value = Math.max(64, Math.min(this.maxPt, this.sizeScratch.y / (COARSE ? 9 : 6)))
   }
 
   private allocIndex(): number {
@@ -459,6 +514,14 @@ export class FxBus {
 
     this.sizes[idx] = size
     this.alphas[idx] = 0.85
+    let tile = TILE_OF[pMode]
+    if (tile === TILE.puffA && (idx & 1) === 1) tile = TILE.puffB
+    this.misc[idx * 2] = tile
+    const flame = tile === TILE.flame
+    // flames stand nearly upright and sway; everything else starts at any angle
+    this.rot[idx] = flame ? (Math.random() - 0.5) * 0.5 : Math.random() * Math.PI * 2
+    this.spin[idx] = SPIN_OF[pMode] * (Math.random() < 0.5 ? -1 : 1) * (0.6 + Math.random() * 0.8)
+    this.misc[idx * 2 + 1] = this.rot[idx]
   }
 
   cast(kind: ElementId, x: number, z: number, yaw: number): void {
@@ -954,8 +1017,8 @@ export class FxBus {
         px += this.vx[i] * step
         py += this.vy[i] * step
         pz += this.vz[i] * step
-        this.sizes[i] = baseSz * (0.75 + ageNorm * 0.9)
-        this.alphas[i] = fade * 0.52
+        this.sizes[i] = baseSz * (0.8 + ageNorm * 1.3)
+        this.alphas[i] = fade * 0.4
       } else if (m === MODE_EARTH_CHIP) {
         this.vy[i] -= 14.5 * step
         px += this.vx[i] * step
@@ -1157,8 +1220,9 @@ export class FxBus {
           py = this.floor[i] + 0.15
           this.vy[i] = 0
         }
-        this.sizes[i] = baseSz * (0.55 + ageNorm * 1.5)
-        this.alphas[i] = Math.min(1, ageNorm * 8) * (1 - ageNorm) * (1 - ageNorm * 0.4) * 0.85
+        // (look pass) spreads wider and thinner, so a cloud of it reads as dust, not cotton balls
+        this.sizes[i] = baseSz * (0.7 + ageNorm * 2.0)
+        this.alphas[i] = Math.min(1, ageNorm * 8) * (1 - ageNorm) * (1 - ageNorm * 0.4) * 0.6
       } else if (m === MODE_LEAF) {
         // the air slows it; it falls slowly, swaying side to side and flickering as it turns
         const drag = Math.exp(-2.2 * step)
@@ -1202,14 +1266,19 @@ export class FxBus {
         this.alphas[i] = Math.min(1, ageNorm * 6) * (1 - ageNorm) * 0.5
       }
 
-      this.frames[i] = m === MODE_FLAME
-        ? flipFrame(2, ageNorm, (i * 0.618) % 1)
-        : m === MODE_SMOKE || m === MODE_DUST || m === MODE_MIST || m === MODE_EARTH_DUST
-          ? flipFrame(1, ageNorm)
-          : 0
       this.positions[i3] = px
       this.positions[i3 + 1] = py
       this.positions[i3 + 2] = pz
+      this.vel[i3] = this.vx[i]
+      this.vel[i3 + 1] = this.vy[i]
+      this.vel[i3 + 2] = this.vz[i]
+      if (this.misc[i * 2] === TILE.flame) {
+        // a flame tongue sways about upright, and leans the way it is blown
+        this.misc[i * 2 + 1] = this.rot[i] * 0.6 + Math.sin(this.phase[i] * 0.7) * 0.18
+      } else if (this.spin[i] !== 0) {
+        this.rot[i] += this.spin[i] * step
+        this.misc[i * 2 + 1] = this.rot[i]
+      }
     }
     this.live = live
 
@@ -1217,9 +1286,10 @@ export class FxBus {
       this.posAttr.needsUpdate = true
       this.sizeAttr.needsUpdate = true
       this.alphaAttr.needsUpdate = true
-      this.colAttr.needsUpdate = true
       this.floorAttr.needsUpdate = true
-      this.frameAttr.needsUpdate = true
+      this.colAttr.needsUpdate = true
+      this.miscAttr.needsUpdate = true
+      this.velAttr.needsUpdate = true
     }
   }
 }

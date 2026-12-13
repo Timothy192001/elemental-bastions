@@ -1,5 +1,5 @@
 // Look plan Step 40 check: the lock-on keys in a real page. Two foes stand in front of the player; Tab locks the one
-// nearest the view's centre, X / Z (right / left on screen) switch to the other and back, Tab lets go. Prints lockInfo after each press and
+// nearest the view's centre, B / X (right / left on screen; Z opens the move wheel) switch to the other and back, Tab lets go. Prints lockInfo after each press and
 // PASS / FAIL per check.
 // usage: node lockkeys.cjs      env: PORT (default 47321), LOADWAIT (s to wait for play, default 600)
 const { chromium } = require('playwright')
@@ -48,9 +48,9 @@ const { chromium } = require('playwright')
   const check = (name, ok) => { checks.push(ok); console.log((ok ? 'PASS ' : 'FAIL ') + name) }
   const a = await press('Tab')
   check('Tab locks a foe', a.held && a.target >= 0)
-  // X switches right, Z left (on screen): from the first target one of them reaches the other foe, the other comes back
-  const x1 = await press('x')
-  const [toOther, back] = x1.target !== a.target ? ['x', 'z'] : ['z', 'x']
+  // B switches right, X left (on screen): from the first target one of them reaches the other foe, the other comes back
+  const x1 = await press('b')
+  const [toOther, back] = x1.target !== a.target ? ['b', 'x'] : ['x', 'b']
   const b = x1.target !== a.target ? x1 : await press(toOther)
   check(`${toOther.toUpperCase()} switches to the foe on that side`, b.target >= 0 && b.target !== a.target)
   const c = await press(back)

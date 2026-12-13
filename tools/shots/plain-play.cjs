@@ -17,7 +17,7 @@ const map = process.argv[2] || 'ruined-plain'
   }, { map, mode: process.env.MODE || 'conquest' })
   await p.goto(`http://127.0.0.1:${process.env.PORT || 47322}/`, { timeout: 180000 })
   await p.waitForFunction(() => window.__bastions, null, { timeout: 180000 })
-  await p.click('#choices .choice[data-faction="earth"]', { timeout: 180000 })
+  await p.waitForFunction((e) => !!window.__bastions && window.__bastions.menuSide(e), 'earth', { timeout: 180000, polling: 200 })
   await p.click('.ebq-start', { timeout: 600000 })
   await p.evaluate(() => window.__bastions.skipIntro())
   const t0 = Date.now()

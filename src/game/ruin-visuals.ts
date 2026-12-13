@@ -678,7 +678,7 @@ export function buildRuins(scene: THREE.Scene): RuinLooks {
     mesh.receiveShadow = true
     mesh.computeBoundingSphere()
     put(mesh)
-    useScannedRock(mesh, 'rock_07', 0.8, 0xc9bda6)
+    useScannedRock(mesh, 'rock_07', 0.8, 0xc9bda6, false, 120) // simplified: hundreds of small heap rocks
   }
   // loose roof tiles: a short curved channel each
   if (tiles.length) {

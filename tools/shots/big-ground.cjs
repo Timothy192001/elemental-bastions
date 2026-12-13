@@ -51,7 +51,7 @@ const SPOTS = {
     await H('pinCamera', null)
   }
   if (!BIG) {
-    await p.click('#choices .choice[data-faction="fire"]', { timeout: 180000 })
+    await p.waitForFunction((e) => !!window.__bastions && window.__bastions.menuSide(e), 'fire', { timeout: 180000, polling: 200 })
     await p.click('.ebq-start', { timeout: 600000 })
     await H('skipIntro')
     await H('advanceSim', 0.5)

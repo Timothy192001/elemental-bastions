@@ -37,7 +37,7 @@ const server = http.createServer((req, res) => {
   await p.goto(`http://127.0.0.1:${port}/`, { timeout: 600000 })
   await p.waitForFunction(() => window.__bastions, null, { timeout: 600000 })
   if (!process.env.QUICK) await p.waitForFunction(() => window.__bastions.warmed(), null, { timeout: 900000, polling: 1000 })
-  await p.click('#choices .choice[data-faction="' + (process.env.EL || 'fire') + '"]', { timeout: 600000 })
+  await p.waitForFunction((e) => !!window.__bastions && window.__bastions.menuSide(e), '' + (process.env.EL || 'fire') + '', { timeout: 600000, polling: 200 })
   await p.click('.ebq-start', { timeout: 600000 })
   await p.evaluate(() => window.__bastions.skipIntro())
   // WARP=x,z: start the player there (Fortress Siege: a base on the Long Road), then a frame cost by the hook

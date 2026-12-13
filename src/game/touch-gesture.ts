@@ -87,3 +87,20 @@ export function readLookTouch(dx: number, dy: number, seconds: number, travelled
   if (seconds < LOOK_TOUCH.flickTime && Math.abs(dx) >= LOOK_TOUCH.flick && Math.abs(dx) > 2 * Math.abs(dy)) return dx > 0 ? 'right' : 'left'
   return 'look'
 }
+
+// combat-depth 11: the Punch button with Simple phone controls (D13): tap = light, swipe up = heavy, hold = bend
+// (charge a bend, as before). Read by heavy-input.ts (the swipe) and game.ts (the rest stays on `attack`).
+export type PunchAct = 'light' | 'heavy' | 'bend' | null
+
+export function punchAct(g: Gesture): PunchAct {
+  switch (g) {
+    case 'tap':
+      return 'light'
+    case 'up':
+      return 'heavy'
+    case 'hold':
+      return 'bend'
+    default:
+      return null
+  }
+}

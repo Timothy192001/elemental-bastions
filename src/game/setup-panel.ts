@@ -3,10 +3,10 @@
 // mode allows, who can be an ally) come from modes.ts. CSS prefix `ebq-`.
 
 import { HEROES, allyHeroes, playerHero } from './heroes.ts'
-import { ELEMENTS, type ElementId } from './elements.ts'
+import { ELEMENTS, ORDER, type ElementId } from './elements.ts'
 import {
-  MODES,
-  MODE_ORDER,
+  modeOnMap,
+  type ModeId,
   TEAM_ORDER,
   TEAM_SETUPS,
   armySizesFor,
@@ -26,9 +26,10 @@ import { DIFFICULTY_NAMES, DIFFICULTY_ORDER, normalizeDifficulty } from './bot-s
 import { BENDER_NAMES, BENDER_ORDER, normalizeBender } from './harmonist.ts'
 import { getWarband, openArmyBuilder } from './army-builder.ts'
 import { warbandSize } from './warband.ts'
+import { duelFoes, foeKey, parseFoe } from './duel.ts' // combat-depth 35
+import { RIVALS } from './rival.ts' // combat-depth 35
+import { getAccount } from './account-panel.ts' // combat-depth 35
 
-/** Modes shown in the picker that are not playable yet. */
-const COMING: { name: string; note: string }[] = []
 
 export interface SetupPanelOptions {
   /** Swatch colour per bastion (CSS). */
@@ -42,7 +43,7 @@ export class SetupPanel {
   private id: ElementId = 'earth'
   private setup: MatchSetup = normalizeSetup(null, 'earth')
   private readonly title: HTMLElement
-  private readonly modeRow: HTMLElement
+  private readonly sideRow: HTMLElement
   private readonly teamRow: HTMLElement
   private readonly armyRow: HTMLElement
   private readonly allyWrap: HTMLElement
@@ -69,8 +70,8 @@ export class SetupPanel {
           <div class="ebq-row" role="radiogroup" aria-label="Map" data-row="map"></div>
         </div>
         <div>
-          <p class="ebq-label">Mode</p>
-          <div class="ebq-row" role="radiogroup" aria-label="Mode" data-row="mode"></div>
+          <p class="ebq-label">Your side</p>
+          <div class="ebq-row" role="radiogroup" aria-label="Your side" data-row="side"></div>
         </div>
       </div>
       <p class="ebq-label">Teams</p>
@@ -105,7 +106,7 @@ export class SetupPanel {
         <button type="button" class="ebq-start">Start match</button>
       </div>`
     this.title = this.root.querySelector('.ebq-title') as HTMLElement
-    this.modeRow = this.root.querySelector('[data-row="mode"]') as HTMLElement
+    this.sideRow = this.root.querySelector('[data-row="side"]') as HTMLElement
     this.teamRow = this.root.querySelector('[data-row="teams"]') as HTMLElement
     this.armyRow = this.root.querySelector('[data-row="army"]') as HTMLElement
     this.allyWrap = this.root.querySelector('.ebq-ally') as HTMLElement
@@ -122,22 +123,49 @@ export class SetupPanel {
     parent.append(this.root)
   }
 
+  /** the side last picked in the panel */
+  get side(): ElementId {
+    return this.id
+  }
+
+  /** the mode being set up */
+  get mode(): ModeId {
+    return this.setup.mode
+  }
+
   get isOpen(): boolean {
     return !this.root.hidden
   }
 
-  /** Show the panel for bastion `id`, starting from the last choices. */
+  /** Show the panel for bastion `id`, starting from the last choices (their mode too). */
   open(id: ElementId, last: unknown): void {
     this.id = id
     this.setup = normalizeSetup(last, id)
-    this.root.style.setProperty('--c', this.opts.colors[id])
-    this.title.textContent = `${ELEMENTS[id].bastion} · ${ELEMENTS[id].name}`
     this.render()
     if (!this.isOpen) {
       this.root.hidden = false
       document.addEventListener('keydown', this.onKey)
     }
     this.startBtn.focus({ preventScroll: true })
+  }
+
+  /** The menu's way in: a game mode was picked; the side is chosen in the panel (last side, or Earth). */
+  openMode(mode: ModeId, side: ElementId, last: unknown): void {
+    const prev = (last && typeof last === 'object' ? last : {}) as Partial<MatchSetup>
+    const maps = mapList().filter((m) => modeOnMap(mode, m.id))
+    const want = normalizeMap(prev.map)
+    const map = mode === 'stand' && maps.some((m) => m.id === 'ruined-plain') ? 'ruined-plain' : maps.some((m) => m.id === want) ? want : maps[0]?.id ?? 'bastions'
+    this.open(side, { ...prev, mode, map })
+  }
+
+  /** combat-depth menu: change the side you play (keeps the other choices) */
+  private setSide(id: ElementId): void {
+    const d = this.setup.duel
+    const duel = d && parseFoe(d.foe, 'fire').el === id ? { ...d, foe: ORDER.find((e) => e !== id) ?? 'fire' } : d
+    this.id = id
+    this.setup = normalizeSetup({ ...this.setup, ...(duel ? { duel } : {}) }, id)
+    this.render()
+    this.root.querySelector<HTMLElement>(`[data-key="side:${id}"]`)?.focus({ preventScroll: true })
   }
 
   close(): void {
@@ -193,11 +221,15 @@ export class SetupPanel {
 
   private render(): void {
     const mode = getMode(this.setup.mode)
-    // the map (MASTER_PLAN 8.7): every map in map-defs.ts
+    const id = this.id
+    this.root.style.setProperty('--c', this.opts.colors[id])
+    this.title.textContent = `${mode.name} · ${ELEMENTS[id].bastion}`
+    // the map (MASTER_PLAN 8.7): the maps this mode is played on
     const map = normalizeMap(this.setup.map)
     this.mapRow.replaceChildren(
-      // a hidden map (Step 86) shows only while it is the one picked (a ?map= link)
-      ...mapList().filter((m) => !m.hidden || m.id === map).map((m) => {
+      // a hidden map (Step 86) shows only while it is the one picked (a ?map= link); main's mode-first menu shows
+      // only the maps the chosen mode is played on
+      ...mapList().filter((m) => modeOnMap(mode.id, m.id) && (!m.hidden || m.id === map)).map((m) => {
         const b = this.option(`map:${m.id}`, m.name, m.short ?? null, m.id === map, () => this.pick({ map: m.id }))
         b.title = m.blurb
         // look plan Step 84: the map's preview behind its name (baked by tools/shots/map-previews.cjs)
@@ -207,13 +239,12 @@ export class SetupPanel {
         return b
       }),
     )
-    this.modeRow.replaceChildren(
-      ...MODE_ORDER.map((m) =>
-        this.option(`mode:${m}`, MODES[m].name, null, m === this.setup.mode, () => this.pick({ mode: m })),
-      ),
-      ...COMING.map((c) => {
-        const b = this.option(`soon:${c.name}`, c.name, c.note, false, () => undefined)
-        b.disabled = true
+    // your side (the menu picks the mode first, the side last): the four bastions
+    this.sideRow.replaceChildren(
+      ...ORDER.map((e) => {
+        const b = this.option(`side:${e}`, ELEMENTS[e].name, ELEMENTS[e].bastion, e === id, () => this.setSide(e))
+        b.style.setProperty('--a', this.opts.colors[e])
+        b.classList.add('ebq-swatched')
         return b
       }),
     )
@@ -261,6 +292,9 @@ export class SetupPanel {
     }
     const duo = this.setup.teams === 'duo' && !stand && !assault
     this.allyWrap.hidden = !duo
+    ;(this.armyRow.previousElementSibling as HTMLElement).textContent = 'Army'
+    ;(this.allyRow.previousElementSibling as HTMLElement).textContent = 'Your ally'
+    if (this.setup.mode === 'duel') this.renderDuel() // combat-depth 35
     if (duo) {
       this.allyRow.replaceChildren(
         ...(locked ? [this.setup.ally] : neighbours(this.id)).map((a) => {
@@ -308,6 +342,38 @@ export class SetupPanel {
     const modeBlurb = stand && this.setup.endless ? mode.blurb.replace('ten waves', 'wave after wave, with no end,') : mode.blurb
     const sides = stand ? team : assault ? '' : ` ${TEAM_SETUPS[this.setup.teams].blurb}`
     this.blurb.textContent = `${c.name}: ${c.blurb} ${c.passive} ${modeBlurb}${sides}`
+  }
+
+  /** combat-depth 35 (D12): the Duel's rows: Opponent (in place of Teams), Rounds and the opening standoff (in place
+   * of Army), the Dojo's dummy (in place of Ally) */
+  private renderDuel(): void {
+    const d = this.setup.duel ?? { foe: 'fire', rounds: 3 as const, standoff: true, dojo: null }
+    const set = (change: Partial<typeof d>): void => this.pick({ duel: { ...d, ...change } })
+    ;(this.teamRow.previousElementSibling as HTMLElement).textContent = 'Opponent'
+    const beaten = getAccount().rivals ?? []
+    this.teamRow.replaceChildren(
+      ...duelFoes(beaten)
+        .filter((f) => f.el !== this.id)
+        .map((f) => {
+          const k = foeKey(f)
+          const b = this.option(`foe:${k}`, f.rival ? RIVALS[f.el].name : ELEMENTS[f.el].name, f.rival ? 'rival' : 'captain', k === d.foe, () => set({ foe: k }))
+          b.style.setProperty('--a', this.opts.colors[f.el])
+          b.classList.add('ebq-swatched')
+          return b
+        }),
+    )
+    ;(this.armyRow.previousElementSibling as HTMLElement).textContent = 'Rounds'
+    this.armyRow.replaceChildren(
+      ...([1, 3, 5] as const).map((n) => this.option(`rounds:${n}`, n === 1 ? 'One' : `Best of ${n}`, null, n === d.rounds, () => set({ rounds: n }))),
+      this.option('standoff', 'Standoff', d.standoff ? 'on' : 'off', d.standoff, () => set({ standoff: !d.standoff })),
+    )
+    this.allyWrap.hidden = false
+    ;(this.allyRow.previousElementSibling as HTMLElement).textContent = 'Dojo'
+    const dojo: [string | null, string][] = [[null, 'Off'], ['stand', 'Stand'], ['block', 'Block'], ['attack2s', 'Attacks'], ['peril5s', 'Perils'], ['bot', 'Fights']]
+    // one button that steps through the dummy's behaviours (six small buttons did not fit a phone)
+    const at = Math.max(0, dojo.findIndex(([k]) => k === d.dojo))
+    const next = dojo[(at + 1) % dojo.length][0]
+    this.allyRow.replaceChildren(this.option('dojo', dojo[at][1], d.dojo ? 'practice dummy · tap to change' : 'a real duel · tap for the Dojo', !!d.dojo, () => set({ dojo: next })))
   }
 
   private option(key: string, label: string, note: string | null, on: boolean, act: () => void): HTMLButtonElement {

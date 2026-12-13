@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict'
+import { ASSIST, HIT_PAUSE, HIT_STOP, HIT_STOP_MAX, assistDefault, hitStopFor, pickEnder, stopAllowed } from './assist.ts'
+
+const t = (o: Partial<{ blocking: boolean; shield: boolean; shinobi: boolean; airborne: boolean; brute: boolean }>) => ({ blocking: false, shield: false, shinobi: false, airborne: false, brute: false, ...o })
+assert.equal(pickEnder(t({ blocking: true })), 'breaker')
+assert.equal(pickEnder(t({ shield: true, shinobi: true })), 'breaker')
+assert.equal(pickEnder(t({ shinobi: true })), 'rising')
+assert.equal(pickEnder(t({ airborne: true })), 'rising')
+assert.equal(pickEnder(t({ brute: true })), 'ender')
+assert.equal(pickEnder(t({})), null)
+assert.equal(pickEnder(null), null)
+assert.equal(ASSIST.damage, 0.9)
+assert.equal(HIT_STOP.light, 0.025)
+assert.equal(hitStopFor('light', 0), 0.025)
+// smoothness pass: small stops do not chain; big moments always stop; the world slows, it never freezes
+assert.equal(stopAllowed(HIT_STOP.light, 0.1), false, 'a second light stop right after the first is skipped')
+assert.equal(stopAllowed(HIT_STOP.light, HIT_PAUSE.gap), true)
+assert.equal(stopAllowed(HIT_STOP.perfectParry, 0), true, 'a perfect parry always stops')
+assert.equal(stopAllowed(HIT_STOP.ending, 0.05), true)
+assert.ok(HIT_PAUSE.scale >= 0.15, 'slow, not frozen')
+assert.ok(HIT_PAUSE.hurt < 0.06)
+assert.equal(hitStopFor('ending', 0.1), HIT_STOP_MAX)
+assert.equal(hitStopFor('drop', 0.14), 0.14, 'a longer one running is kept')
+assert.ok(hitStopFor('ending', 1) <= HIT_STOP_MAX, 'never past the cap')
+assert.ok(assistDefault(true) && !assistDefault(false))
+console.log('assist ok')

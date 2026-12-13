@@ -25,7 +25,7 @@ The 100-step look and movement plan (`ELEMENTAL_BASTIONS_MASTER_PLAN.md`, progre
 ### Movement and fights (Steps 32-55)
 - Quicker starts and stops, a softer stick on phones, a sprint you can feel.
 - **Fight stance / lock-on** (Tab, middle click, R3; on a phone it locks by itself in a fight): circle the foe, backpedal,
-  switch targets with Z / X or a flick; the camera keeps you both in frame.
+  switch targets with X / B or a flick; the camera keeps you both in frame.
 - **Vault** over low walls at a run, **slide** from a sprint (dodge while sprinting), harder **wall impacts**, landings
   that change with the fall, dodges that read in fight stance, flight that banks and tumbles when the meter runs out.
 - The phone camera follows gently (Settings > Controls > Camera follow).

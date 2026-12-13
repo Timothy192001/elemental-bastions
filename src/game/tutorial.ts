@@ -1,5 +1,6 @@
 import { PAD_HELP } from './gamepad.ts'
 import { getSettings } from './settings.ts'
+import { fightGuide, type GuideDevice } from './fight-guide.ts' // combat-depth 37
 
 /** The three-button phone layout is on (Settings → Controls). */
 function simpleControls(): boolean {
@@ -105,6 +106,8 @@ function ensureStyles(): void {
       cursor: pointer;
       touch-action: manipulation;
     }
+    .ebt-row { display: flex; gap: 10px; flex-wrap: wrap; }
+    .ebt-try { color: #b9ad94; font-style: italic; }
     .ebt-card button:hover {
       background: color-mix(in srgb, var(--ebt-accent, #e2b84a) 30%, #14110e);
     }
@@ -212,17 +215,17 @@ export function showTutorial(opts: {
   if (opts.touch && simpleControls()) {
     addLine(
       'Touch:',
-      'Three buttons. Left stick moves; drag the right side to look. Punch: tap for a 4-hit bending combo, hold to charge a bend. Element button: tap to use your move, swipe up or down on it to change move (Art, signature, two techniques). Jump: tap to jump (twice to double jump; hold in the air to bend-fly); swipe it left or right to dodge (keep holding to roll), up to dash (stick pulled back dashes backward), down and hold to block (just before a hit to parry). Tap a foe to lock on (tap the ground to let go; flick left or right to switch). Run at a low wall to vault it; dodge while sprinting to slide. Settings → Controls can bring back every button.',
+      'Three buttons. Left stick moves; drag the right side to look. Punch: tap for a 4-hit bending combo, hold to charge a bend. Element button: tap to use your move, swipe up or down on it to change move (Art, signature, two techniques). Jump: tap to jump (twice to double jump; hold in the air to bend-fly); swipe it left or right to dodge (keep holding to roll), up to dash (stick pulled back dashes backward), down and hold to block (just before a hit to parry); the round Block button by Jump blocks too (hold it). Hold the round Moves button on the left and slide to any move to put it on its button. Tap a foe to lock on (tap the ground to let go; flick left or right to switch). Run at a low wall to vault it; dodge while sprinting to slide. Settings → Controls can bring back every button.',
     )
   } else if (opts.touch) {
     addLine(
       'Touch:',
-      'Left stick moves; drag the right side to look. Jump (twice to double jump; hold it in the air to bend-fly), Dodge, hold Block (tap it just before a hit to parry), Punch (tap for a 4-hit bending combo, hold to charge a bend), Dash (forward, or backward with the stick pulled back), an attack button (Element Shot: tap, or hold to charge; Swap steps it through the Jab, your signature move and two techniques) and a skill button (Bending Wall, a control move, a utility move and your Art; swipe it to change). Double jump, then Punch: ground pound. Tap a foe to lock on (tap the ground to let go; flick left or right on the look side to switch). Run at a low wall to vault it; dodge while sprinting to slide.',
+      'Left stick moves; drag the right side to look. Jump (twice to double jump; hold it in the air to bend-fly), Dodge, hold Block (tap it just before a hit to parry), Punch (tap for a 4-hit bending combo, hold to charge a bend), Dash (forward, or backward with the stick pulled back), an attack button (Element Shot: tap, or hold to charge; Swap steps it through the Jab, your signature move and two techniques) and a skill button (Bending Wall, a control move, a utility move and your Art; swipe it to change). Hold the round Moves button on the left and slide to any move to pick it. Double jump, then Punch: ground pound. Tap a foe to lock on (tap the ground to let go; flick left or right on the look side to switch). Run at a low wall to vault it; dodge while sprinting to slide.',
     )
   } else {
     addLine(
       'Keyboard:',
-      `WASD/arrows move; mouse looks (click the field first); Shift sprints; Space jumps (twice to double jump; hold it in the air to bend-fly); C dodges; Q dashes (hold S or the down arrow to dash backward); J or click punches (hold to charge a bend); hold K to block (press it just before a hit to parry); E attacks (tap for an Element Shot, hold to charge it); R steps E through the Jab, your signature move and two techniques (hold E for the flamethrower); F uses your skill (Bending Wall, a control move, a utility move, ${opts.art}); T steps F through them; double jump, then punch to ground pound; Tab or middle click locks on to a foe (Z / X switch target); run at a low wall to vault it; C while sprinting slides;`,
+      `WASD/arrows move; mouse looks (click the field first); Shift sprints; Space jumps (twice to double jump; hold it in the air to bend-fly); C dodges; Q dashes (hold S or the down arrow to dash backward); J or click punches (hold to charge a bend); hold K to block (press it just before a hit to parry); E attacks (tap for an Element Shot, hold to charge it); R steps E through the Jab, your signature move and two techniques (hold E for the flamethrower); F uses your skill (Bending Wall, a control move, a utility move, ${opts.art}); T steps F through them; Z opens the move wheel (click a move or press its number); double jump, then punch to ground pound; Tab or middle click locks on to a foe (X / B switch target); run at a low wall to vault it; C while sprinting slides;`,
     )
   }
 
@@ -233,7 +236,36 @@ export function showTutorial(opts: {
 
   addLine('Combo:', 'Keep striking for a four-hit combo. Each element ends it its own way: Earth slams the ground, Fire spins, Air launches you up, Water sweeps wide.')
   addLine('Bend:', 'Hold Strike to charge your element, let go to bend it. Hold forward, hold back, or jump first for a different move (fireballs, water jets, thrown rocks, air blasts and more).')
-  addLine('Tip:', 'Defeating foes earns ore; spend it on summons and defenses.')
+  addLine('Tip:', 'Combat Depth and Duel play the new fighting: press Fighting below for blocks, parries, Balance, Surge and more.')
+
+  // combat-depth 37: the Fighting chapter (fight-guide.ts), swapped in by a button
+  const padOn = typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function' && [...navigator.getGamepads()].some((g) => g?.connected)
+  const device: GuideDevice = padOn ? 'pad' : opts.touch ? (simpleControls() ? 'simple' : 'touch') : 'keys'
+  const basics = [...lines.children]
+  const fightLines = fightGuide(device).map((g) => {
+    const line = document.createElement('p')
+    line.className = 'ebt-line'
+    const heading = document.createElement('span')
+    heading.className = 'ebt-label'
+    heading.textContent = `${g.label} `
+    const tryIt = document.createElement('em')
+    tryIt.className = 'ebt-try'
+    tryIt.textContent = ` ${g.tryIt}`
+    line.append(heading, document.createTextNode(g.text), tryIt)
+    return line
+  })
+  let fighting = false
+  const chapter = document.createElement('button')
+  chapter.type = 'button'
+  chapter.className = 'ebt-chapter'
+  chapter.textContent = 'Fighting'
+  chapter.addEventListener('click', () => {
+    fighting = !fighting
+    lines.replaceChildren(...(fighting ? fightLines : basics))
+    title.textContent = fighting ? 'Fighting' : 'How to play'
+    chapter.textContent = fighting ? 'Basics' : 'Fighting'
+    card.scrollTop = 0
+  })
 
   const gotIt = document.createElement('button')
   gotIt.type = 'button'
@@ -260,7 +292,10 @@ export function showTutorial(opts: {
   }
 
   gotIt.addEventListener('click', close)
-  card.append(title, lines, gotIt)
+  const row = document.createElement('div')
+  row.className = 'ebt-row'
+  row.append(gotIt, chapter)
+  card.append(title, lines, row)
   overlay.append(card)
   document.body.append(overlay)
   if (document.pointerLockElement) document.exitPointerLock()

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import {
+  beatRival,
   ACCOUNT,
   ASSAULT_BANDS,
   assaultBestLine,
@@ -169,6 +170,16 @@ function seq(start = 0.123): () => number {
   else assert.ok(false, 'the code loads')
   assert.deepEqual(normalizeAccount({ ...a, assault: undefined })?.assault, {}, 'old accounts load with no siege records')
   assert.deepEqual(normalizeAccount({ ...a, assault: { X: { seconds: -1, lines: 'y' } } })?.assault, { X: { seconds: 0, lines: 0 } })
+}
+
+// combat-depth 32: rivals beaten
+{
+  const a = newAccount(seq(), 'fire', new Date('2026-12-12T10:00:00Z'))
+  const b = beatRival(beatRival(a, 'water'), 'water')
+  assert.deepEqual(b.rivals, ['water'])
+  assert.deepEqual(normalizeAccount({ ...b })?.rivals, ['water'])
+  assert.deepEqual(normalizeAccount({ ...a, rivals: ['x', 'air'] })?.rivals, ['air'])
+  assert.equal(normalizeAccount({ ...a, rivals: undefined })?.rivals, undefined)
 }
 
 console.log('account tests passed')

@@ -50,12 +50,12 @@ export const CUTS: Record<ElementId, Cut[]> = {
     { clip: 'Melee_Hook', from: 0, to: 0.47 },
     { clip: 'Kata_StompPunch', from: 0, to: 0.85 },
   ],
-  // quick and aggressive: jab, cross, front kick (the long thrust), the spinning kick
+  // quick and aggressive: jab, cross, front kick (the long thrust), the roundhouse kick (both kicks motion captured)
   fire: [
     { clip: 'Kata_Punch', from: 0, to: 0.57 },
     { clip: 'Punch_Cross', from: 0, to: 0.67 },
-    { clip: 'Kata_FrontKick', from: 0, to: 0.51 },
-    { clip: 'Kata_SpinKick', from: 0, to: 0.62 },
+    { clip: 'Kata_FrontKick', from: 0, to: 0.65 },
+    { clip: 'Kata_SpinKick', from: 0, to: 0.81 },
   ],
   // light and fast: jab, cross, open-palm gust, the flying kick that rises
   air: [
@@ -64,12 +64,12 @@ export const CUTS: Record<ElementId, Cut[]> = {
     { clip: 'Kata_Palm', from: 0, to: 0.62 },
     { clip: 'Kata_FlyKick', from: 0, to: 0.4 },
   ],
-  // flowing: open palm, hook, cross, then the low spinning sweep that sends the wave
+  // flowing: open palm, hook, cross, then the roundhouse kick that sends the wave
   water: [
     { clip: 'Kata_Palm', from: 0, to: 0.62 },
     { clip: 'Melee_Hook', from: 0, to: 0.47 },
     { clip: 'Punch_Cross', from: 0, to: 0.67 },
-    { clip: 'Kata_SpinKick', from: 0, to: 0.62 },
+    { clip: 'Kata_SpinKick', from: 0, to: 0.81 },
   ],
 }
 // The katana is no longer drawn (8.1): kept behind this switch in case a weapon class comes back.
@@ -198,6 +198,8 @@ export interface CaptainState {
   // Bending: holding a charge, a one-tick cast (a kata clip name, '' = none) and the seconds until
   // the bend fires (the kata's strike is timed to land then).
   charging: boolean
+  /** combat-depth 26: Awakening: the medallion glows the whole time */
+  awakened?: boolean
   cast: string
   castLead: number
   // Bend-flight: flying now, and how ('' = not flying).
@@ -845,7 +847,7 @@ export class CaptainAnimator {
 
   private glowEmblem(dt: number, s: CaptainState): void {
     if (this.emblems.length === 0) return
-    const want = s.charging ? 1 : this.overKey.startsWith('cast-') && this.overUntil > 0 ? 1.6 : 0
+    const want = s.charging || s.awakened ? 1 : this.overKey.startsWith('cast-') && this.overUntil > 0 ? 1.6 : 0
     this.glow += (want - this.glow) * (1 - Math.exp(-(want > this.glow ? 8 : 3) * dt))
     this.glowT += dt
     // the Harmonist's medallion (9.5) always glows faintly in the colour of the element in use

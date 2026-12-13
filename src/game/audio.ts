@@ -729,6 +729,26 @@ export class AudioBus {
     })
   }
 
+  /** combat-depth 6: the perfect parry's chime, a short bright bell over the parry ring. */
+  chime(): void {
+    this.count('chime')
+    this.play(undefined, 'effects', () => {
+      this.tone(1568, 0.55, 'sine', 0.03, -4)
+      this.tone(1568 * 2.76, 0.32, 'sine', 0.012)
+      this.tone(2349, 0.4, 'triangle', 0.01)
+    })
+  }
+
+  /** combat-depth 31: the peril warning: a sharp two-note chime (high, then a fourth lower) */
+  peril(at?: SoundSpot): void {
+    this.count('peril')
+    this.play(at, 'effects', () => {
+      this.tone(1760, 0.14, 'square', 0.022)
+      this.tone(2637, 0.08, 'sine', 0.012)
+      this.tone(1318, 0.22, 'square', 0.022, 0, 0.12)
+    })
+  }
+
   victory(): void {
     this.play(undefined, 'ui', () => {
       this.tone(392, 0.16, 'triangle', 0.04)

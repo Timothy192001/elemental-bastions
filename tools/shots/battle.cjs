@@ -18,7 +18,7 @@ const mode = process.argv[4] || 'siege'
   }, [size, mode, process.env.Q || 'medium', process.env.TEAMS || 'ffa'])
   await p.goto(`http://127.0.0.1:${process.env.PORT || 47321}/`)
   await p.waitForFunction(() => window.__bastions)
-  await p.click('#choices .choice[data-faction="fire"]', { timeout: 180000 })
+  await p.waitForFunction((e) => !!window.__bastions && window.__bastions.menuSide(e), 'fire', { timeout: 180000, polling: 200 })
   await p.click('.ebq-start', { timeout: 180000 })
   await p.evaluate(() => { window.__bastions.skipIntro(); window.__bastions.freezeSim(true) })
   for (let i = 0; i < 200; i++) {

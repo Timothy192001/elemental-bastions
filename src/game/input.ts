@@ -1,5 +1,6 @@
 import { touchLookGain } from './camera.ts'
 import { STICK, moveVector } from './stick.ts'
+import { makeChord, stepChord } from './surge.ts' // combat-depth 23
 import { GESTURE, elementAct, jumpAct, readGesture, readLookTouch, type Gesture } from './touch-gesture.ts'
 import { BUTTON, PAD, actionDown, actionPressed, deadzone, isDown, lookCurve, navDir, navPick, navRepeat, newFlick, stepFlick, type NavDir } from './gamepad.ts'
 
@@ -10,6 +11,16 @@ export class Input {
   forward = 0
   strafe = 0
   attack = false
+  // combat-depth 11: the heavy attack (L / U, the controller's RT; phones through heavy-input.ts `heavyTouch`)
+  heavy = false
+  heavyTouch: (() => boolean) | null = null
+  // the phone's round Block button (block-input.ts, Simple controls)
+  blockTouch: (() => boolean) | null = null
+  // combat-depth 23: the Surge button (V, the controller's LB+RB chord; phones through surge-input.ts `surgeTouch`)
+  surge = false
+  surgeTouch: (() => boolean) | null = null
+  private padSurge = false
+  private chord = makeChord()
   /** Block is held (K, or the Block button). */
   block = false
   sprint = false
@@ -30,7 +41,7 @@ export class Input {
   /** Harmony Storm (9.6): G, right stick click, the phone's Storm button: call it, or land early. */
   stormEdge = false
   // Look plan Step 40: lock on / let go (Tab, middle click, right-stick click), switch target (-1 left, 1 right:
-  // Z / X, a right-stick flick, a sideways flick on the look area), a tap on the look area (screen px, null = none)
+  // X / B, a right-stick flick, a sideways flick on the look area), a tap on the look area (screen px, null = none)
   lockEdge = false
   switchDir: -1 | 0 | 1 = 0
   tapAt: { x: number; y: number } | null = null
@@ -77,7 +88,7 @@ export class Input {
   private navTimer = 0
   private padFocus: HTMLElement | null = null
   /** Set by the in-page test hook. Overrides the stick and keys while it is set. */
-  script: { forward: number; strafe: number; attack: boolean; block?: boolean; jump?: boolean; dodge?: boolean; ability?: boolean; skill?: boolean; sprint?: boolean } | null = null
+  script: { forward: number; strafe: number; attack: boolean; heavy?: boolean; surge?: boolean; block?: boolean; jump?: boolean; dodge?: boolean; ability?: boolean; skill?: boolean; sprint?: boolean } | null = null
   private padSkill = false
 
   private keys = new Set<string>()
@@ -92,6 +103,9 @@ export class Input {
   }
   private lastLook = { x: 0, y: 0 }
   private attackHold = false
+  private padHeavy = false // combat-depth 11
+  /** false in the classic modes: RT is a second punch again (game.ts sets it at match start) */
+  depthControls = true
   private blockHold = false
   private jumpHold = false
 
@@ -307,7 +321,9 @@ export class Input {
     this.sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || mag > PAD.sprintAt || this.padSprint
     const pad = this.padHeld
     this.attack = this.attackHold || this.keys.has('KeyJ') || pad.attack
-    this.block = this.blockHold || this.keys.has('KeyK') || pad.block
+    this.heavy = this.keys.has('KeyL') || this.keys.has('KeyU') || this.padHeavy || !!this.heavyTouch?.() // combat-depth 11
+    this.surge = this.keys.has('KeyV') || this.padSurge || !!this.surgeTouch?.() // combat-depth 23
+    this.block = this.blockHold || this.keys.has('KeyK') || pad.block || !!this.blockTouch?.()
     this.ability = this.abilityHold || this.keys.has('KeyE') || pad.ability
     this.skill = this.skillHold || this.keys.has('KeyF') || this.padSkill
     this.jumpHeld = this.jumpHold || this.keys.has('Space') || pad.jump
@@ -317,6 +333,8 @@ export class Input {
       this.forward = this.script.forward
       this.strafe = this.script.strafe
       this.attack = this.script.attack
+      this.heavy = !!this.script.heavy // combat-depth 11
+      this.surge = !!this.script.surge // combat-depth 23
       this.block = !!this.script.block
       if (this.script.jump !== undefined) this.jumpHeld = this.script.jump
       if (this.script.dodge !== undefined) this.dodgeHeld = this.script.dodge
@@ -388,6 +406,8 @@ export class Input {
     const gp = this.readPad()
     const held = this.padHeld
     held.attack = held.block = held.ability = held.jump = held.dodge = false
+    this.padHeavy = false // combat-depth 11
+    this.padSurge = false // combat-depth 23
     this.padSkill = false
     this.padMove.x = 0
     this.padMove.y = 0
@@ -420,7 +440,9 @@ export class Input {
       if (flick && this.lockedLook) this.switchDir = flick
       if (!this.lockedLook) this.lookDx += lookCurve(rx) * PAD.lookYaw * dt
       this.lookDy += lookCurve(ry) * PAD.lookPitch * dt
-      held.attack = actionDown(down, 'strike')
+      // combat-depth 11: RT is the heavy (D13); X still punches
+      this.padHeavy = this.depthControls && !!down[BUTTON.rt]
+      held.attack = actionDown(down, 'strike') && !this.padHeavy
       held.block = actionDown(down, 'block')
       held.ability = actionDown(down, 'element')
       held.jump = actionDown(down, 'jump')
@@ -428,11 +450,14 @@ export class Input {
       if (actionPressed(down, prev, 'jump')) this.jumpEdge = true
       if (actionPressed(down, prev, 'dodge')) this.dodgeEdge = true
       if (actionPressed(down, prev, 'element')) this.abilityEdge = true
-      if (actionPressed(down, prev, 'swap')) this.swapEdge = true
+      // combat-depth 23: LB alone swaps and RB alone dashes, LB+RB together is Surge (surge.ts stepChord)
+      const ch = stepChord(this.chord, actionDown(down, 'swap'), actionDown(down, 'dash'), actionPressed(down, prev, 'swap'), actionPressed(down, prev, 'dash'), dt)
+      this.padSurge = ch.surge
+      if (ch.swap) this.swapEdge = true
       this.padSkill = actionDown(down, 'skill')
       if (actionPressed(down, prev, 'skill')) this.skillEdge = true
       if (actionPressed(down, prev, 'skillSwap')) this.skillSwapEdge = true
-      if (actionPressed(down, prev, 'dash')) this.dashEdge = true
+      if (ch.dash) this.dashEdge = true
       // the right-stick click calls the Harmony Storm when there is one to call; the game decides (Step 40.3)
       if (actionPressed(down, prev, 'storm')) {
         this.stormEdge = true
@@ -541,8 +566,9 @@ export class Input {
       e.preventDefault()
       this.lockEdge = true
     }
-    if (e.code === 'KeyZ') this.switchDir = -1
-    if (e.code === 'KeyX') this.switchDir = 1
+    // Z opens the move wheel (move-wheel-hud.ts), so the lock switch is X (to the left) / B (to the right)
+    if (e.code === 'KeyX') this.switchDir = -1
+    if (e.code === 'KeyB') this.switchDir = 1
     if (e.code === 'Escape' && document.pointerLockElement) document.exitPointerLock()
   }
 

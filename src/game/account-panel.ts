@@ -6,6 +6,7 @@
 import { ELEMENTS, ORDER, type ElementId } from './elements.ts'
 import {
   afterMatch,
+  beatRival,
   decodeAccount,
   encodeAccount,
   levelFor,
@@ -47,6 +48,11 @@ function saveAccount(a: Account): void {
 }
 
 /** Add a finished match to the account. */
+/** combat-depth 32: note a rival beaten */
+export function recordRival(el: ElementId): void {
+  saveAccount(beatRival(getAccount(), el))
+}
+
 export function recordMatch(r: MatchResult): ReturnType<typeof afterMatch> {
   const out = afterMatch(getAccount(), r)
   saveAccount(out.account)

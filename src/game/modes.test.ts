@@ -362,4 +362,25 @@ const view = (player: ElementId, broken: ElementId[] = [], s: MatchSetup = setup
   equal(lost.kicker, 'Out of time')
 }
 
+// combat-depth 35: Duel: always the Ruined Plain's courtyard, free-for-all, rounds / opponent normalized; won / lost from the view
+{
+  const d = normalizeSetup({ mode: 'duel', map: 'bastions', duel: { foe: 'rival-water', rounds: 5, standoff: false } }, 'fire')
+  equal(d.mode, 'duel')
+  equal(d.map, 'ruined-plain')
+  equal(d.teams, 'ffa')
+  equal(d.duel?.foe, 'rival-water')
+  equal(d.duel?.rounds, 5)
+  equal(d.duel?.standoff, false)
+  equal(d.duel?.dojo, null)
+  const bad = normalizeSetup({ mode: 'duel', duel: { foe: 'lava', rounds: 4, dojo: 'peril5s' } }, 'fire')
+  equal(bad.duel?.foe, ORDER.find((e) => e !== 'fire'))
+  equal(bad.duel?.rounds, 3)
+  equal(bad.duel?.dojo, 'peril5s')
+  const duel = getMode('duel')
+  const v = freshView(duel, d, 'fire')
+  equal(modeStatus(duel, v), 'play')
+  equal(modeStatus(duel, { ...v, duel: { status: 'won', line: '' } }), 'win')
+  equal(modeStatus(duel, { ...v, duel: { status: 'lost', line: '' } }), 'lose')
+}
+
 console.log('modes tests passed')

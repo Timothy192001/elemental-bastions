@@ -27,12 +27,13 @@ import { WATER, bladeFx as waterBladeFx, bladeShowing as waterShowing, dripRate,
 import { WaterVisuals, syncWaterLight } from './water-visuals.ts'
 import { EARTH, alongPath, bladeFx as earthBladeFx, shakeAt, wallRise } from './earth-fx.ts'
 import { EarthVisuals, rockGeometry, rockMaterial, stoneWall } from './earth-visuals.ts'
+import { fireballMaterial } from './technique-visuals.ts'
 import { AIR, bladeFx as airBladeFx, hitLift, pressesAlong, streakStrength } from './air-fx.ts'
 import { AirVisuals, airShotLook } from './air-visuals.ts'
 import { HurtOverlay } from './hurt-overlay.ts'
 import { arcAngle, hitWeight, hurtTier, staggerTime, staggers } from './hurt.ts'
 import { BOT_TECH, TECH, botTechWait, botTechnique, techFor, type TechId } from './techniques.ts'
-import { BOT_KIT, KIT, KIT_BUTTON, affordLevel, botKit, botKitWait, canPound, chargeCost, chargeLevel, kitCost, nextKit, wallLeft, type BotKitMove, type KitButton, type KitSlot } from './kit.ts'
+import { BOT_KIT, KIT, KIT_BUTTON, KIT_LISTS, KIT_NAME, affordLevel, botKit, botKitWait, canPound, chargeCost, chargeLevel, kitCost, nextKit, wallLeft, type BotKitMove, type KitButton, type KitSlot } from './kit.ts'
 import { KitRunner, type KitHost } from './kit-run.ts'
 import { CHEST, StormRunner } from './storm-run.ts'
 import {
@@ -189,9 +190,12 @@ import {
   type ComboHit,
   type ComboState,
 } from './combo.ts'
+import { flareCancel } from './combo.ts' // combat-depth 15
 import {
   DEFAULT_MODE,
   MODES,
+  MODE_ORDER,
+  type ModeId,
   bastionOut,
   canReinforce,
   canRespawn,
@@ -210,8 +214,9 @@ import {
   type MatchSetup,
   type MatchView,
   type ModeDef,
+  usesDepth,
 } from './modes.ts'
-import { bodyGone, bodySink } from './bodies.ts'
+import { BODY, bodyGone, bodySink } from './bodies.ts'
 import { LEGION, hasWarlord, legionStats, pickLegion, slingSpot, bruteIgnores, warlordDue, WARLORD, warlordSlams, warlordSlamWait, type LegionKind } from './legion.ts'
 import { WarlordBar } from './warlord-bar.ts'
 import { legionCaptain } from './legion-look.ts'
@@ -229,6 +234,56 @@ import { STAND, aliveCap, bledOut, endlessSize, newStand, revived, reviveStep, s
 import { CALLS, gateName, heartCall, newCalls, overrunCall, overrunText, standMood, waveCall, type CallState } from './stand-calls.ts'
 import { SetupPanel } from './setup-panel.ts'
 import { GUARD, dropGuard, makeGuard, resetGuard, resolveGuard, stepGuard, type GuardState } from './guard.ts'
+// combat-depth 2: the combat lab (test hook only: dummy, scripted presses, event log)
+// combat-depth 3: the combat runner (new combat rules run here, through a small host)
+import { CombatRunner, type CombatHost, type CombatUnit } from './combat-run.ts'
+import { BALANCE, type BalanceKind } from './balance.ts' // combat-depth 5
+import { CombatHud, type SurgeView } from './combat-hud.ts' // combat-depth 5
+import { EndingMarks } from './combat-marks.ts' // combat-depth 5
+import { REWARD, parryExtra } from './rewards.ts' // combat-depth 6
+import { wasPerfect } from './guard.ts' // combat-depth 6
+import { stepRoot } from './guard.ts' // combat-depth 15
+import { ASSIST, HIT_STOP, pickEnder } from './assist.ts' // combat-depth 16
+import { EVADE, SHED, botSheds, perfectDodge, shedSpot } from './evade.ts' // combat-depth 7, 8
+import { EvadeVisuals } from './evade-visuals.ts' // combat-depth 7
+import { BOT_COMBAT, backsOff, guardKind, guardPress, botSurge } from './bot-combat.ts' // combat-depth 9
+import { botHeavy, type BotHeavyKind } from './bot-combat.ts' // combat-depth 17
+import { AURA, applyAura, applyWorld, auraFor, makeAura, stepAura, worldAura, type AuraState } from './aura.ts' // combat-depth 18
+import { lastBreathDone, lastBreathReady, makeLastBreath, type LastBreathState } from './surge.ts' // combat-depth 27
+import { AWAKEN, startAwakening, stepAwakening, greyBack, greyFromBlock, type Awakening } from './surge.ts' // combat-depth 26
+import { SURGE, SURGE_STRIKE, canEmpower, gainSurge, makeSurgeButton, segments, spendSurge, stepSurgeButton, type SurgeAct, type SurgeEvent } from './surge.ts' // combat-depth 23-24
+import { ULTIMATE, flashTime, galeStep, phoenixHeight, ultCameraSpot, ultDamage, ultMove, ultTargets, type UltKind, type UltMove } from './ultimate.ts' // combat-depth 25
+import { UltimateVisuals } from './ultimate-visuals.ts' // combat-depth 25
+import { TellVisuals } from './tell-visuals.ts' // combat-depth 30
+import { tellKind, tellSeen, type TellKind } from './tells.ts' // combat-depth 30
+import { autoBlocks } from './guard-assist.ts'
+import { makeStunCap, stepStunCap, type StunCap } from './stun-cap.ts' // combat-depth 39
+import { CAPTAIN_PERIL, PERIL, PERIL_NAME, headStomp, perilAnswer, perilOutcome, takeToken, type PerilKind } from './peril.ts' // combat-depth 31
+import { PerilVisuals } from './peril-visuals.ts' // combat-depth 31
+import { RIVAL, RIVALS, rivalCall, rivalFullName, rivalLine, rivalPeril, rivalPhase } from './rival.ts' // combat-depth 32
+import { recordRival } from './account-panel.ts' // combat-depth 32
+import { STANDOFF, canChallenge, judge, makePlan, streakCut, winDamage, type StandPlan, type StandResult, type StandSkill } from './standoff.ts' // combat-depth 34
+import { StandoffHud } from './standoff-hud.ts' // combat-depth 34
+import { DUEL, newDuel, parseFoe, ringPush, roundLabel, stepDuel, timeLeft, toWin, type DuelFoe, type DuelState } from './duel.ts' // combat-depth 35
+import { DuelHud } from './duel-hud.ts' // combat-depth 35
+import { dojoRead, type DojoRead } from './dojo.ts' // combat-depth 36
+import { DojoHud } from './dojo-hud.ts' // combat-depth 36
+import { ENDING, END_PARTICLES, canEnd, canGroundFinish, endDamage, endMove, type EndMove } from './finisher.ts' // combat-depth 28
+import { initSurgeTouch, type SurgeLook, type SurgeTouch } from './surge-input.ts' // combat-depth 23
+import { initBlockTouch } from './block-input.ts' // Tim 12 Dec: the phone Block button
+import { initMoveWheel, type MoveWheel } from './move-wheel-hud.ts' // Tim 12 Dec: the move wheel
+import { WHEEL, type WheelItem } from './move-wheel.ts'
+import { REACTION, canReact, clearAura, firestorm, makeReact, react, reacted, reactionDamage, stepReact, type Reaction, type ReactState } from './aura.ts' // combat-depth 19
+import { ReactionWords } from './reaction-words.ts' // combat-depth 19
+import { affinity, affinityBalance, affinityDamage, affinityParry } from './affinity.ts' // combat-depth 20
+import { hitBalance } from './balance.ts' // combat-depth 20
+import { REDIRECT, canRedirect, redirectTarget } from './peril.ts' // combat-depth 21
+import { AuraRims } from './aura-visuals.ts' // combat-depth 18
+import { HEAVY, SOLDIER_TYPES, armourTakes, cancelHeavy, enderFor, heavyBusy, heavyHit, heavyMove, lightsDone, makeHeavy, startHeavy, stepHeavy, type HeavyKind, type HeavyState } from './heavy.ts' // combat-depth 11
+import { JUGGLE, juggleGravity, juggleHit, juggleHittable, juggleLaunch, makeJuggle, stepJuggle, useBound, useDrop, type JuggleState } from './juggle.ts' // combat-depth 13
+import { DROP, canDrop, dropHeight, dropPhase, dropSpin, dropTime } from './drop.ts' // combat-depth 14
+import { initHeavyTouch } from './heavy-input.ts' // combat-depth 11
+import { LAB, PRESS_ACTIONS, dummyPlan, makePress, normalizeBehaviour, pressesAt, prunePresses, type DummyBehaviour, type Press, type PressAction } from './combat-lab.ts'
 import {
   cameraPull,
   clamp,
@@ -251,7 +306,7 @@ import { BACKDROP_FAR } from './backdrop.ts'
 import { buildWorld, createTower, createWall, groundColorAt, type CoreNodes, type World } from './world.ts'
 import { CITY, doorBetween, doorOpen, gateSpot, routeTo, type CitySpot } from './base-plan.ts'
 import { createGate } from './cities.ts'
-import { HARMONY, damageScale, harmonyMove, inFlow, moveCost, nextHarmony, normalizeBender, pickBotStance } from './harmonist.ts'
+import { HARMONY, HARMONY_MOVES, damageScale, harmonyMove, inFlow, moveCost, nextHarmony, normalizeBender, pickBotStance } from './harmonist.ts'
 
 type Role = 'player' | 'defend' | 'march' | 'skirmish'
 type Command = { kind: 'core'; faction: ElementId } | { kind: 'unit'; id: number }
@@ -322,6 +377,7 @@ interface Fighter {
   animYaw: number
   /** look plan Step 29: a crowd soldier's stride phase in cycles of its moving clip (random start, so lines do not step together) */
   gait: number
+  dustT: number // combat-depth 18: Dusted (Earth's aura)
   // seconds left of an air hit's gust whipping hair and cloth, and its push (m/s, world) (MASTER_PLAN 6.4)
   gustT: number
   gustX: number
@@ -629,6 +685,18 @@ function el<T extends HTMLElement>(id: string): T {
 /** Step 97 hook `leakInfo`: tagged GPU resources and their labels, dropped on dispose. */
 const leakTags = new Map<object, string>()
 const texWatch = { on: false, live: new Set<THREE.Texture>() }
+/** The menu's game mode tiles: a short tag, one line and a colour each. */
+const MENU_TILES: Record<ModeId, { tag: string; line: string; color: string }> = {
+  siege: { tag: 'Classic', line: 'Break the enemy cores; hold your own.', color: '#c9a14a' },
+  conquest: { tag: 'Classic', line: 'Hold the command posts; run them out of tickets.', color: '#56b4e9' },
+  stand: { tag: 'Classic · heroes', line: 'Five heroes hold the Heartstone against ten waves.', color: '#cc79a7' },
+  assault: { tag: 'Classic · war band', line: 'Fight up the Long Road and break the Hollow Throne.', color: '#a58bd6' },
+  depth: { tag: 'New fighting', line: 'Bastion Siege with Balance, heavies, Surge and Endings.', color: '#ff7a2a' },
+  duel: { tag: 'New fighting', line: 'You against one captain, in rounds. Dojo to practise.', color: '#e8d27a' },
+}
+
+/** smoothness pass: stick push that skips a standoff (before Punch is held) */
+const STANDOFF_SKIP = 0.5
 
 export class Game {
   private renderer: THREE.WebGLRenderer
@@ -650,6 +718,11 @@ export class Game {
   private slot: KitSlot = 'shot'
   private slotB: KitSlot = 'wall'
   private kit!: KitRunner
+  // combat-depth 3: the combat runner (`this.combat` is the damage numbers, so this one is `fight`)
+  private fight!: CombatRunner
+  private fightUnits: CombatUnit[] = []
+  private fightSlowT = 0
+  private fightSlowK = 1
   /** Harmony Storm (9.6): the Harmonist's super mode, its meter (0..1, kept through a match) and HUD. */
   private storm!: StormRunner
   private stormMeter = 0
@@ -770,7 +843,7 @@ export class Game {
     return sk === SKILL.shogun ? 'shogun' : sk === SKILL.recruit ? 'recruit' : 'samurai'
   }
   private skillOf(f: Fighter): Skill {
-    return f.hero ? SKILL.samurai : f.legion === 'warlord' ? SKILL.shogun : this.skill
+    return f.hero ? SKILL.samurai : f.legion === 'warlord' || this.rival?.f === f ? SKILL.shogun : this.skill // combat-depth 32: rivals fight at shogun skill
   }
   private retreatTuning: BrainTuning = { ...BRAIN, retreatBelow: SKILL.samurai.retreatBelow }
   private acts = new WeakMap<Fighter, BotAct>()
@@ -901,10 +974,119 @@ export class Game {
   private regenWait = 0
   // getting hit (MASTER_PLAN 8.4): the hit being dealt is a combo finisher; the player's damage graphics
   private blowFinisher = false
+  // combat-depth 2: the combat lab. Off (and free) until a test hook turns it on.
+  private labOn = false
+  private labQuiet = false
+  private labDummy: { id: number; behaviour: DummyBehaviour; t: number; swings: number; perils: number; homeX: number; homeZ: number } | null = null
+  private labPresses: Press[] = []
+  private combatLog: { t: number; kind: string; by: number; on: number; dmg?: number; pressAgo?: number; note?: string }[] = []
   // army size per team (MASTER_PLAN 8.3; null = the mode's cap)
   private lastDamage = 0
   private hitLog: { w: number; dmg: number; maxHp: number; knock: number; fin: boolean; player: boolean; by: boolean }[] = []
   private hurtFx!: HurtOverlay
+  // combat-depth 5: the Balance bars (`ebb-`) and the Ending marks over broken fighters
+  private fightHud!: CombatHud
+  private endMarks!: EndingMarks
+  private tellVis!: TellVisuals // combat-depth 30
+  private perilVis!: PerilVisuals // combat-depth 31
+  private perils: { by: Fighter; v: Fighter; kind: PerilKind; name: string; t: number; yaw: number; x: number; z: number; done: boolean; outcome: string; jumps: number; ring: number; answer: number }[] = []
+  private perilCd = new Map<number, number>()
+  private tokens = new Map<number, number>()
+  // combat-depth 32: the rival captain this match (called once; never back once beaten)
+  private rival: { f: Fighter; el: ElementId; pips: number; phase: number; perils: number } | null = null
+  private rivalCalled = false
+  private rivalBeaten: ElementId | null = null
+  private rivalCheckT = 0
+  // combat-depth 34: the standoff (D8); `stand` is Last Stand's, so this one is `sOff`
+  private sOff: { foe: Fighter; plan: StandPlan; t: number; held: boolean; released: number | null; result: StandResult; px: number; pz: number; fx: number; fz: number; yaw: number; feintI: number; slid: boolean } | null = null
+  private sOffAfter: { until: number; cut: number; near: number; inAt: number; wasHeld: boolean } | null = null
+  private sOffHud: StandoffHud | null = null
+  private challengeHold = 0
+  private struckAt = new Map<number, number>()
+  private holdBackUntil = 0
+  private standoffLog: { result: StandResult; at: number; plan: StandPlan }[] = []
+  /** combat-depth 39: per fighter, how long held stunned in a row (stun-cap.ts) */
+  private stunCaps = new Map<number, StunCap>()
+  // combat-depth 35: the Duel (duel.ts) and its HUD; `duelFoe` is the opponent
+  private duel: DuelState | null = null
+  private duelFoe: Fighter | null = null
+  private duelPick: DuelFoe = { el: 'fire', rival: false }
+  private duelHud: DuelHud | null = null
+  private duelCallT = 0
+  private comboRun = { on: -1, n: 0, t: -9, best: 0 }
+  private dojoHud: DojoHud | null = null // combat-depth 36
+  private dojoLast: DojoRead | null = null
+  private dojoSeen = 0
+  private tellF = new Map<number, Fighter>()
+  private labPerilKind: PerilKind | null = null
+  private auraRims!: AuraRims // combat-depth 18
+  private auras = new Map<number, { f: Fighter; s: AuraState }>() // combat-depth 18
+  private auraWorldT = 0
+  // combat-depth 19: reactions: per-target state, the last Air hit on each foe (Firestorm), steam / magma zones,
+  // the floating words, Surge earned before the meter exists (Step 23 takes it), a swirl under way
+  private reacts = new Map<number, ReactState>()
+  private airAt = new Map<number, number>()
+  private rzones: { kind: 'steam' | 'magma'; x: number; z: number; until: number; by: Fighter; puffT: number }[] = []
+  private words!: ReactionWords
+  // combat-depth 23: the Surge meter (D4) by fighter id (SURGE.start until first changed), the player's button
+  private surgeV = new Map<number, number>()
+  private surgeBtn = makeSurgeButton()
+  private surgeTouch: SurgeTouch | null = null
+  // Tim 12 Dec: the move wheel (move-wheel-hud.ts); `wheelKeyed` = opened by Z, so the mouse is taken back on close
+  private wheel: MoveWheel | null = null
+  private wheelKeyed = false
+  // combat-depth 24: Empowered moves: armed while the Surge button is down as a move starts; then x1.4 for a while
+  private empowerArm = false
+  private empowerUntil = new Map<number, number>()
+  /** combat-depth 24: a Surge Strike's wall splat / crumple stops the hit's own knockback */
+  private knockCut: Fighter | null = null
+  // combat-depth 25: the Ultimate running now (one at a time on the field) and its looks
+  // combat-depth 28: Ending Strikes running (one per caster)
+  private ends: { by: Fighter; v: Fighter; m: EndMove; t: number; hit: boolean; x: number; z: number; vx: number; vz: number; yaw: number; soldier: boolean; puffT: number }[] = []
+  private ult: { by: Fighter; kind: UltKind; m: UltMove; t: number; phase: 'flash' | 'cine'; targets: Fighter[]; x: number; z: number; yaw: number; cx: number; cz: number; hit: boolean; landed: boolean; gale: number; puffT: number } | null = null
+  private ultVis!: UltimateVisuals
+  // combat-depth 26: Awakening by fighter id, and grey (recoverable) health: victim id -> { by: awakened attacker, hp }
+  private awaken = new Map<number, { f: Fighter; a: Awakening }>()
+  private grey = new Map<number, { by: number; hp: number }>()
+  /** combat-depth 27: Last Breath per fighter (once a match) */
+  private breath = new Map<number, LastBreathState>()
+  private ultLog: { by: number; kind: UltKind; el: ElementId; caught: number; t: number }[] = []
+  private advantageOn = true // combat-depth 20: the Element advantage setting
+  /** Auto block setting (guard-assist.ts) and how many blows it has blocked (hook `combatInfo().autoBlocked`) */
+  private autoBlockOn = false
+  private autoBlocked = 0
+  /** The new fighting is on (Combat Depth and Duel modes, or a lab hook); every other mode plays the classic fighting. */
+  private get depth(): boolean {
+    return usesDepth(this.mode.id) || this.labOn
+  }
+  private heavyPressAt = -99 // combat-depth 21
+  private swirling = false
+  // combat-depth 7: the perfect dodge's after-image and Shed Step's husks
+  private evadeVis!: EvadeVisuals
+  // combat-depth 8: who hit each fighter last (and how many in a row), and bots waiting to shed this tick
+  private lastHit = new Map<number, { by: number; n: number; t: number }>()
+  private shedQueue: Fighter[] = []
+  // combat-depth 9: two bot captains fighting each other for the lab (`botDuel` hook)
+  private labDuel = new Set<number>()
+  // combat-depth 11: heavy attacks by fighter id, the heavy button last tick, the heavy whose blow is landing now,
+  // and when the player's last light started (a swipe-up on Punch cancels the light it began)
+  private heavies = new Map<number, HeavyState>()
+  private juggles = new Map<number, { f: Fighter; s: JuggleState }>() // combat-depth 13
+  // combat-depth 14: the player's last Rising launch (time, foe) and the Element Drop under way
+  private risingAt = -99
+  private risingOn = -1
+  private drop: { by: Fighter; v: Fighter; t: number; startY: number; yaw0: number } | null = null
+  private heavyWas = false
+  private heavyBuf = 0 // combat-depth 12
+  private assisted = new Set<number>() // combat-depth 16: heavies the assist picked
+  private assistForce: boolean | null = null
+  // combat-depth 17: bot captains with a heavy under way, and how long each holds it
+  private botHeavyFs = new Set<Fighter>()
+  private botHold = new Map<number, number>()
+  private heavyCtx: { by: Fighter; hit: ReturnType<typeof heavyHit>; kind: HeavyKind } | null = null
+  private lightStartT = -9
+  // combat-depth 12: a vanguard's front block is open (after a Breaker) until this match time
+  private shieldOpen = new Map<number, number>()
   private hintT = 0
   private nextId = 1
   private startersMade = false
@@ -1237,6 +1419,7 @@ export class Game {
     this.tech = new TechniqueRunner(this.scene, this.techHost(), {
       fx: this.fx, smoke: this.smokeFx, fire: this.fire, water: this.water, earth: this.earth, air: this.air, audio: this.audio,
     })
+    this.fight = new CombatRunner(this.fightHost()) // combat-depth 3
     this.kit = new KitRunner(this.scene, this.kitHost(), {
       fx: this.fx, smoke: this.smokeFx, fire: this.fire, water: this.water, earth: this.earth, air: this.air, audio: this.audio,
     })
@@ -1334,11 +1517,39 @@ export class Game {
     this.post.setGrade(gradeFor(this.timeOfDay, this.weather, currentMap().look?.grade))
     this.post.setSize(window.innerWidth, window.innerHeight)
     this.hurtFx = new HurtOverlay(this.hurtEl, (share) => this.post.setDrain(share))
+    { const ht = initHeavyTouch(); this.input.heavyTouch = ht.held } // combat-depth 11
+    { this.surgeTouch = initSurgeTouch(); this.input.surgeTouch = this.surgeTouch.held } // combat-depth 23
+    { const bt = initBlockTouch(); this.input.blockTouch = bt.held } // Tim 12 Dec: the phone Block button
+    this.wheel = initMoveWheel({
+      items: () => this.wheelItems(),
+      pick: (it) => this.wheelPick(it),
+      freeMouse: () => {
+        this.wheelKeyed = true
+        if (document.pointerLockElement) document.exitPointerLock()
+      },
+      closed: () => {
+        if (!this.wheelKeyed) return
+        this.wheelKeyed = false
+        if (this.phase === 'play' && !this.paused) {
+          try { void (this.renderer.domElement.requestPointerLock() as unknown as Promise<void> | undefined)?.catch?.(() => {}) } catch { /* the next click locks it */ }
+        }
+      },
+      canOpen: () => this.phase === 'play' && !this.paused && !this.overlayOpen() && !this.storm.active && !!this.player(),
+    })
+    this.fightHud = new CombatHud(document.getElementById('hud') as HTMLElement, document.getElementById('hpfill')?.parentElement ?? null) // combat-depth 5
+    this.endMarks = new EndingMarks(this.scene) // combat-depth 5
+    this.tellVis = new TellVisuals(this.scene) // combat-depth 30
+    this.perilVis = new PerilVisuals(this.scene) // combat-depth 31
+    this.auraRims = new AuraRims(this.scene) // combat-depth 18
+    this.words = new ReactionWords(el('hud')) // combat-depth 19
+    this.evadeVis = new EvadeVisuals(this.scene) // combat-depth 7
+    this.ultVis = new UltimateVisuals(this.scene) // combat-depth 25
     this.post.setTier(this.perf.tier)
     this.compileIntoScene()
     this.world.setPlantDetail(this.perf.tier)
     this.wfx.setTier(this.perf.tier)
     this.fire.setTier(this.perf.tier)
+    this.auraRims?.setTier(this.perf.tier) // combat-depth 18
     this.water.setTier(this.perf.tier)
     this.earth.setTier(this.perf.tier)
     this.air.setTier(this.perf.tier)
@@ -1369,22 +1580,24 @@ export class Game {
   }
 
   private bindUi(): void {
+    // the menu shows every game mode; a mode opens its options, and the side is picked there last
     const choices = el<HTMLElement>('choices')
-    for (const id of ORDER) {
-      const def = ELEMENTS[id]
+    for (const m of MODE_ORDER) {
+      const tile = MENU_TILES[m]
       const btn = document.createElement('button')
       btn.type = 'button'
       btn.className = 'choice'
-      btn.style.setProperty('--c', hexCss(def.armor))
-      btn.dataset.faction = id
-      btn.innerHTML = `<span class="mark"></span><span class="en">${def.name}</span><strong>${def.bastion}</strong><em>${def.blurb}</em>`
-      btn.addEventListener('click', () => this.openSetup(id))
+      btn.style.setProperty('--c', tile.color)
+      btn.dataset.mode = m
+      btn.innerHTML = `<span class="mark"></span><span class="en">${tile.tag}</span><strong>${MODES[m].name}</strong><em>${tile.line}</em>`
+      btn.addEventListener('click', () => this.openMode(m))
       choices.append(btn)
     }
     const swatches = Object.fromEntries(ORDER.map((o) => [o, hexCss(ELEMENTS[o].armor)])) as Record<ElementId, string>
     this.setupPanel = new SetupPanel(choices.parentElement as HTMLElement, {
       colors: swatches,
       onStart: (id, setup) => {
+        this.setupFor = id
         this.menu.classList.remove('ebq-open')
         // look plan Step 84.3: a new map takes a while to build, so a card with its name and a tip shows first
         const next = normalizeMap(setup.map ?? DEFAULT_MAP)
@@ -1399,7 +1612,7 @@ export class Game {
       },
       onBack: () => {
         this.menu.classList.remove('ebq-open')
-        document.querySelector<HTMLButtonElement>(`#choices .choice[data-faction="${this.setupFor}"]`)?.focus({ preventScroll: true })
+        document.querySelector<HTMLButtonElement>(`#choices .choice[data-mode="${this.setupPanel?.mode ?? this.setup.mode}"]`)?.focus({ preventScroll: true })
       },
     })
     const statsBtn = document.createElement('button')
@@ -1462,7 +1675,7 @@ export class Game {
     })
     // leaving pointer lock (the browser takes Esc for that) or the app going to the background pauses
     document.addEventListener('pointerlockchange', () => {
-      if (!document.pointerLockElement && this.phase === 'play' && !this.overlayOpen()) {
+      if (!document.pointerLockElement && this.phase === 'play' && !this.overlayOpen() && !this.wheel?.isOpen()) {
         this.togglePause(true)
       }
     })
@@ -1471,14 +1684,11 @@ export class Game {
     })
     window.addEventListener('keydown', (e) => {
       if (this.phase !== 'menu') return
-      const map: Record<string, ElementId> = {
-        Digit1: 'earth',
-        Digit2: 'fire',
-        Digit3: 'air',
-        Digit4: 'water',
-      }
-      const id = map[e.code]
-      if (id) this.openSetup(id)
+      if (this.setupPanel?.isOpen) return
+      // keys 1-6 pick a game mode
+      const n = /^Digit([1-9])$/.exec(e.code)
+      const m = n ? MODE_ORDER[Number(n[1]) - 1] : undefined
+      if (m) this.openMode(m)
     })
   }
 
@@ -1502,6 +1712,7 @@ export class Game {
     this.takeEdges()
 
     const time = now / 1000
+    this.wheel?.show(this.phase === 'play' && !this.paused && !this.storm.active) // Tim 12 Dec
     if (this.phase === 'menu') this.updateMenuCamera(time)
     else if (this.phase === 'intro') {
       this.updateIntro(raw)
@@ -1535,6 +1746,13 @@ export class Game {
         this.finishT += raw
         if (this.finishT >= REACT.finish.time) this.finishT = -1
       }
+      if (this.fightSlowT > 0) {
+        // combat-depth 3: the combat runner's slow motion (perfect parry / dodge, later steps)
+        dt *= this.fightSlowK
+        this.fightSlowT -= raw
+      }
+      // Tim 12 Dec: the world slows (never stops) while the move wheel is open
+      if (this.wheel?.isOpen()) dt *= WHEEL.slow
       if (this.stormSlowT > 0) {
         // Harmony Storm going in (9.6): a moment of slow motion
         dt *= STORM.slowMo.scale
@@ -1566,6 +1784,7 @@ export class Game {
     {
       const me = this.phase === 'play' ? this.player() : null
       this.hurtFx.update(raw, me ? me.hp / me.maxHp : 1, !!me?.alive)
+      this.updateFightHud(raw, me ?? null) // combat-depth 5
     }
     if (this.hintT > 0) {
       this.hintT -= raw
@@ -1579,6 +1798,7 @@ export class Game {
     this.feel.apply(raw)
     this.camera.updateMatrixWorld()
     this.combat.update(raw)
+    this.words.update(raw, this.camera, window.innerWidth, window.innerHeight) // combat-depth 19
     this.updateRadar()
     this.post.setSun(this.sunDir, this.sun.color)
     this.post.setHeat(this.world.heat, time, this.fire.heatSources())
@@ -1843,6 +2063,58 @@ export class Game {
     this.stormMeter = 0
     this.stormFire = false
     this.stormSlowT = 0
+    this.fightSlowT = 0 // combat-depth 3
+    this.fight.clear()
+    this.evadeVis.clear() // combat-depth 7
+    this.lastHit.clear()
+    this.labDuel.clear()
+    this.heavies.clear()
+    this.juggles.clear() // combat-depth 13
+    this.botHeavyFs.clear()
+    this.auras.clear() // combat-depth 18
+    this.reacts.clear() // combat-depth 19
+    this.airAt.clear()
+    this.rzones.length = 0
+    this.surgeV.clear() // combat-depth 23
+    this.empowerUntil.clear() // combat-depth 24
+    this.ult = null // combat-depth 25
+    this.ends.length = 0 // combat-depth 28
+    this.awaken.clear() // combat-depth 26
+    this.breath.clear() // combat-depth 27
+    this.grey.clear()
+    this.ultVis?.clear()
+    this.tellVis?.clear() // combat-depth 30
+    this.perilVis?.clear() // combat-depth 31
+    this.perils.length = 0
+    this.perilCd.clear()
+    this.tokens.clear()
+    this.rival = null // combat-depth 32
+    this.rivalCalled = false
+    this.rivalBeaten = null
+    this.sOff = null // combat-depth 34
+    this.sOffAfter = null
+    this.stunCaps.clear() // combat-depth 39
+    this.challengeHold = 0
+    this.struckAt.clear()
+    this.holdBackUntil = 0
+    this.sOffHud?.hide()
+    this.duel = null // combat-depth 35
+    this.duelFoe = null
+    this.duelHud?.hide()
+    this.dojoHud?.hide()
+    this.dojoLast = null
+    this.dojoSeen = 0
+    this.comboRun = { on: -1, n: 0, t: -9, best: 0 }
+    this.tellF.clear()
+    this.ultLog.length = 0
+    this.surgeBtn = makeSurgeButton()
+    this.words?.clear()
+    this.auraRims?.clear()
+    this.drop = null
+    this.risingAt = -99
+    this.shieldOpen.clear()
+    this.heavyCtx = null
+    this.shedQueue.length = 0
     this.stormOwner = null
     this.botStormTarget = null
     this.botStormFire = false
@@ -1890,6 +2162,11 @@ export class Game {
     this.hitCounts = { enemy: 0, allied: 0 }
     this.matchTime = 0
     this.minds = new WeakMap()
+    // combat-depth 2: no lab dummy or scripted presses carry into a new match
+    this.labDummy = null
+    this.labQuiet = false
+    this.labPresses = []
+    this.combatLog.length = 0
     this.squads.clear()
     this.squadBy.clear()
     this.squadLag.clear()
@@ -1964,6 +2241,8 @@ export class Game {
       this.seedHeroes(id)
     } else if (this.assault) this.seedAssault()
     else for (const faction of ORDER) this.seedArmy(faction)
+    if (this.mode.id === 'duel') this.setupDuel(player) // combat-depth 35
+    this.fight.playerId = player.id // combat-depth 35
     if (this.stand && !this.heroCards) this.heroCards = new HeroCards(this.hud)
     this.heroCards?.show(!!this.stand)
     recordEvent({ type: 'match_start', element: id })
@@ -1994,7 +2273,7 @@ export class Game {
         ? 'Left stick runs, right stick looks. X punches, A jumps, B dodges, RB dashes, LT blocks, Y attacks (LB swaps), D-pad up is your skill (down swaps).'
         : touch
         ? 'Stick to run. Drag the right side to look. Punch, Jump, an attack button and a skill button (swipe them to change move).'
-        : 'WASD runs. Mouse looks. Click punches. Q dashes (hold S to dash backward). E attacks (R swaps), F is your skill (T swaps). Double jump then punch to ground pound.',
+        : 'WASD runs. Mouse looks. Click punches. Q dashes (hold S to dash backward). E attacks (R swaps), F is your skill (T swaps), Z opens the move wheel. Double jump then punch to ground pound.',
     )
     this.hintT = 10
     this.audio.unlock()
@@ -2009,7 +2288,16 @@ export class Game {
     if (touch) enterPlayMode()
   }
 
-  /** After a bastion is picked on the menu: choose mode, teams and ally before the match. */
+  /** A game mode was picked on the menu: its options, then the side (the last side played, or Earth). */
+  private openMode(mode: ModeId): void {
+    if (this.phase !== 'menu') return
+    const side = this.setupPanel?.side ?? this.setupFor
+    this.menu.classList.add('ebq-open')
+    this.setupPanel?.openMode(mode, side, this.setup)
+    this.audio.ui()
+  }
+
+  /** The setup panel for side `id` in the last mode played (end screen, pause menu, test scripts). */
   private openSetup(id: ElementId): void {
     if (this.phase !== 'menu') return
     this.setupFor = id
@@ -2392,6 +2680,7 @@ export class Game {
       tumbleT: -1,
       animYaw: 0,
       gait: Math.random(),
+      dustT: 0, // combat-depth 18
       gustT: 0,
       gustX: 0,
       gustZ: 0,
@@ -2498,8 +2787,14 @@ export class Game {
       // in Harmony Storm both element buttons throw the air blast
       if (this.storm.active && (this.edge.art || this.edge.skill)) this.storm.blast()
       else {
+        // combat-depth 24: with the Surge button held (and a segment), the move is Empowered
+        const pl = this.edge.art || this.edge.skill ? this.player() : undefined
+        const emp = !!pl && canEmpower(this.surgeBtn, this.surgeOf(pl))
+        this.empowerArm = emp && !!this.edge.art
         if (this.edge.art) this.useSlot(this.slot, 'attack')
+        this.empowerArm = emp && !!this.edge.skill && !this.surgeBtn.used
         if (this.edge.skill) this.useSlot(this.slotB, 'skill')
+        this.empowerArm = false
       }
       this.matchTime += dt
       this.stats.time += dt
@@ -2514,6 +2809,7 @@ export class Game {
       this.tickSpawns(dt)
       if (this.stand) this.stepStandMode(dt)
       if (this.assault) this.stepAssaultMode(dt)
+      if (this.duel) this.stepDuelMode(dt) // combat-depth 35
       this.countFielded()
       this.tickPosts(dt)
       this.checkEnd()
@@ -2531,7 +2827,6 @@ export class Game {
     this.fx.syncScale(this.renderer, this.camera)
     this.fx.update(dt)
     this.smokeFx.syncScale(this.renderer, this.camera)
-    this.smokeFx.syncLight(this.camera, this.sunDir, this.sun.color, this.hemi.color)
     syncWaterLight(this.sunDir, this.sun.color, this.hemi.color, this.hemi.groundColor)
     this.smokeFx.update(dt)
     this.fire.update(dt, this.matchTime)
@@ -2555,6 +2850,7 @@ export class Game {
   }
 
   private tickSpawns(dt: number): void {
+    if (this.labQuiet) return // combat-depth 2: a lab fight has no reinforcements
     if (this.stand) {
       this.standSpawn(dt)
       return
@@ -3378,6 +3674,7 @@ export class Game {
         if (f.downT >= downTime()) f.downT = -1
       }
       f.frostT = Math.max(0, f.frostT - dt)
+      f.dustT = Math.max(0, f.dustT - dt) // combat-depth 18
       f.guard = Math.max(0, f.guard - dt)
       f.hurt = Math.max(0, f.hurt - dt)
       f.commandT = Math.max(0, f.commandT - dt)
@@ -3389,6 +3686,12 @@ export class Game {
         f.tumbleT += dt
         if (f.tumbleT >= FLIGHT_FEEL.tumble || f.mv.grounded) f.tumbleT = -1
       }
+      // combat-depth 9: nothing stuns a broken fighter past the end of the break (no stun-locks)
+      if (this.fight.bal.size > 0 && f.stunT > 0 && this.fight.isBroken(f.id)) f.stunT = Math.min(f.stunT, this.fight.brokenLeft(f.id))
+      // combat-depth 39: the stun-lock cap: never held more than 2.8 s in a row
+      let cap = this.stunCaps.get(f.id)
+      if (!cap) this.stunCaps.set(f.id, (cap = makeStunCap()))
+      if (stepStunCap(cap, f.stunT > 0, dt)) f.stunT = 0
       f.bendCd = Math.max(0, f.bendCd - dt)
       f.techCd = Math.max(0, f.techCd - dt)
       f.kitCd = Math.max(0, f.kitCd - dt)
@@ -3413,6 +3716,11 @@ export class Game {
       const stunned = f.stunT > 0
       if (stunned) speed = 0
 
+      // combat-depth 2: a lab dummy (test hook / Dojo) runs its scripted behaviour instead of the bot brain
+      if (this.labDummy && f.id === this.labDummy.id && this.labDummy.behaviour !== 'bot') {
+        this.stepLabDummy(f, dt, stunned)
+        continue
+      }
       if (this.storm.active && f === this.stormOwner) {
         // Harmony Storm (9.6): he floats and flies; nothing stuns or floors him (the player, or Kanade 9.7)
         this.stormMove(f, dt)
@@ -3421,10 +3729,12 @@ export class Game {
       if (f.role === 'player') {
         // Block: not while rolling, swinging or staggered. Holding it slows you down.
         const wantBlock = this.input.block && !isDodging(f.mv) && f.swing < 0 && !stunned
-        stepGuard(f.grd, wantBlock, dt)
+        stepGuard(f.grd, wantBlock, dt, parryExtra(f.bendEl)) // combat-depth 6: Water's window is longer
+        this.rootStep(f, dt) // combat-depth 15
         if (f.grd.holding) speed *= GUARD.blockMoveSlow
         // Charging is a rooted horse stance: you can only shuffle.
         if (f.strike.charging) speed *= f.mv.grounded ? 0.2 : 0.6
+        if (this.heavies.get(f.id)?.phase === 'charge') speed *= HEAVY.chargeMove // combat-depth 11
         let forward = this.input.forward
         let strafe = this.input.strafe
         const mag = Math.hypot(forward, strafe)
@@ -3453,7 +3763,14 @@ export class Game {
         } else this.orbitHold = -1
         this.slopeSpeed(f, it)
         it.jump = this.edge.jump && !stunned
-        it.dodge = this.edge.dodge && !stunned
+        // combat-depth 8: Shed Step: a dodge press in hit-stun leaves a husk and blinks behind the attacker
+        if (this.edge.dodge && this.tryShed(f)) this.edge.dodge = false
+        // combat-depth 5: a broken player can roll out of the break after 0.5 s (safety roll, short i-frames)
+        if (this.edge.dodge && stunned && this.fight.safetyRoll(f.id)) {
+          f.stunT = 0
+          f.guard = Math.max(f.guard, BALANCE.safetyIframes)
+        }
+        it.dodge = this.edge.dodge && f.stunT <= 0
         // Step 44: a dodge from a sprint becomes a slide; the ground's rise along the way slows or speeds it
         it.slide = sprinting
         {
@@ -3518,7 +3835,8 @@ export class Game {
         f.bob += dt * (3 + mag * 9)
         if (this.regenWait > 0) this.regenWait -= dt
         else if (f.hp < f.maxHp) f.hp = Math.min(f.maxHp, f.hp + STAT.regenPerSec * dt)
-        const canAttack = !isDodging(f.mv) && !isDashing(f.mv) && !isSliding(f.mv) && !f.grd.holding && !stunned
+        const canAttack = !isDodging(f.mv) && !isDashing(f.mv) && !isSliding(f.mv) && !f.grd.holding && !stunned && !this.sOff // combat-depth 34: no attacks in a standoff
+        if (this.depth) this.challengeInput(f, mag, dt) // combat-depth 34
         // Strike: a tap is a sword hit (buffered briefly so an early tap still chains); holding charges
         // a bend, and letting go throws it (direction held picks the move).
         if (!canAttack) cancelCharge(f.strike)
@@ -3532,7 +3850,24 @@ export class Game {
         }
         if (f.strike.tapped) this.tapBuf = 0.3
         this.tapBuf = Math.max(0, this.tapBuf - dt)
-        this.stepPlayerCombo(f, this.tapBuf > 0 && !f.strike.charging, dt)
+        // combat-depth 11: the heavy button (D3): a neutral heavy (held: charges), or after 1-3 lights an ender
+        const heavyEdge = this.input.heavy && !this.heavyWas
+        if (heavyEdge) this.heavyPressAt = this.matchTime // combat-depth 21
+        this.heavyWas = this.input.heavy
+        // combat-depth 12: the press is buffered briefly, so a heavy pressed during a block recoil still comes out
+        this.heavyBuf = heavyEdge ? 0.25 : Math.max(0, this.heavyBuf - dt)
+        const heavyGo = this.heavyBuf > 0 && canAttack && !this.pounding
+        if (heavyGo) this.heavyBuf = 0
+        this.stepPlayerHeavy(f, heavyGo && this.depth, dt)
+        if (this.depth) this.stepPlayerSurge(f, canAttack && !this.pounding, dt) // combat-depth 23
+        // combat-depth 13: a Rising ender's recovery can be cut short by a light, to chase the launched foe
+        const hvNow = this.heavyOf(f)
+        if ((this.tapBuf > 0 || this.input.jumpEdge) && (hvNow.kind === 'rising' || hvNow.kind === 'surge') && hvNow.phase === 'recover') cancelHeavy(hvNow) // combat-depth 24: and the Surge Strike (wall splat juggle) // (and a jump, for the Drop: 14)
+        const hvBusy = heavyBusy(hvNow) || this.drop !== null
+        if (hvBusy) this.tapBuf = 0
+        this.stepPlayerCombo(f, this.tapBuf > 0 && !f.strike.charging && !hvBusy, dt)
+        if (f.combo.started === 0) this.lightStartT = this.matchTime
+        if (f.combo.started >= 0 && this.labOn) this.labLog('light', f, null, { note: String(f.combo.started + 1) })
         this.stepLock(f, dt)
         if (f.combo.started >= 0 || f.combo.queued) this.tapBuf = 0
         if (f.strike.released) this.castBend(f, pickDir(this.input.forward, f.mv.grounded), f.strike.power)
@@ -3569,8 +3904,10 @@ export class Game {
         }
         const act = this.botAct(f)
         // Guard: hold block from the planned press until the planned release (not while swinging or rolling).
-        const wantBlock = this.matchTime >= act.pressAt && this.matchTime < act.releaseAt && f.swing < 0 && !stunned && !isDodging(f.mv)
-        stepGuard(f.grd, wantBlock, dt)
+        // combat-depth 9: a bot whose Balance is nearly full stops attacking and blocks to recover it
+        const wantBlock = ((this.matchTime >= act.pressAt && this.matchTime < act.releaseAt) || (this.fight.bal.size > 0 && backsOff(this.botCombat(f), this.fight.balanceShare(f.id)))) && f.swing < 0 && !stunned && !isDodging(f.mv)
+        stepGuard(f.grd, wantBlock, dt, parryExtra(f.bendEl)) // combat-depth 6: Water's window is longer
+        this.rootStep(f, dt) // combat-depth 15
         if (f.grd.holding) speed *= GUARD.blockMoveSlow
         // through a city's gate, never into its wall (MASTER_PLAN 8.2)
         let way = this.arena ? arenaWay(this.arena, f.x, f.z, dest.x, dest.z, f.detourT > 0 || (f.stuckT > 1.5 && dist > 8 && this.foe(f.faction, this.element))) : routeTo(f.x, f.z, dest.x, dest.z, this.citySpots)
@@ -3744,6 +4081,9 @@ export class Game {
         if (f.hp <= 0) this.fell(f, null)
       }
       if (h.kind === 'ice' && f.faction !== 'water') f.slowT = Math.max(f.slowT, 0.2)
+      // combat-depth 18: world auras: lava edges Scorch, ice pools Chill
+      const wa = worldAura({ lava: h.kind === 'lava', ice: h.kind === 'ice', water: false, rain: false })
+      if (wa) applyWorld(this.auraOf(f), wa, this.matchTime)
     }
   }
 
@@ -3791,7 +4131,11 @@ export class Game {
     if (mv.dashed) {
       // a dash cuts the combo and a charge short, like a dodge, and snaps the body to face forward
       cancelCharge(f.strike)
-      cancelCombo(f.combo)
+      // combat-depth 15: Fire's Flare Cancel: a dash in a light's recovery keeps the chain (once per combo)
+      if (f.bendEl === 'fire' && flareCancel(f.combo, COMBOS.fire)) {
+        this.fight.event('flare', f.id, -1)
+        if (this.labOn) this.labLog('flare', f, null)
+      } else cancelCombo(f.combo)
       f.swing = -1
       f.yaw = this.camYaw
       this.dashStart(f)
@@ -3857,6 +4201,9 @@ export class Game {
     const hits = COMBOS[f.bendEl]
     // the class sets the sword's tempo (MASTER_PLAN 5.4): Shinobi cut faster, Vanguard slower
     stepCombo(c, hits, pressed, dt / CLASSES[f.cls].period)
+    // combat-depth 16: Combo assist: the 4th light becomes the ender that suits the target
+    if (this.depth && c.started === ASSIST.atHit - 1 && (this.assistForce ?? getSettings().comboAssist) && this.assistEnder(f)) return
+    if (this.depth && c.started >= 0 && this.tryEnding(f)) return // combat-depth 28: a light on a Broken foe within 3 m
     if (c.started >= 0) {
       const h = hits[c.started]
       // Cut where you are looking (at the lock-on target when locked), stepping into it; Step 41: a foe
@@ -4850,9 +5197,9 @@ export class Game {
       )
     const g = new THREE.Group()
     if (f.bendEl === 'fire') {
-      g.add(new THREE.Mesh(new THREE.SphereGeometry(r * 0.55, 12, 8), add(0xfff0b0, 1)))
-      g.add(new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), add(0xff5a14, 0.7)))
-      g.add(new THREE.Mesh(new THREE.SphereGeometry(r * 1.45, 12, 8), add(0xff2a00, 0.25)))
+      // a boiling ball of flame (element look pass) in a ragged, dimmer shell of fire
+      g.add(new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), this.bendMat('fireball', () => fireballMaterial(1, false))))
+      g.add(new THREE.Mesh(new THREE.SphereGeometry(r * 1.45, 16, 12), this.bendMat('fireball-shell', () => fireballMaterial(0.55, true))))
     } else if (f.bendEl === 'water') {
       const body = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), add(0x48b4ff, 0.75))
       const core = new THREE.Mesh(new THREE.SphereGeometry(r * 0.5, 10, 8), add(0xe8f8ff, 0.9))
@@ -6110,6 +6457,7 @@ export class Game {
     s.dodged = mv.dodged
     // the flamethrower holds the low power stance while it burns (MASTER_PLAN 7.1)
     s.charging = f.strike.charging || (hero && (this.flameOn || (this.shotHold !== null && this.shotHold.t > KIT.charge.tap)))
+    s.awakened = this.awaken.size > 0 && this.awaken.has(f.id) // combat-depth 26
     s.cast = f.cast
     s.castLead = f.castLead
     s.flying = mv.flying ? FLIGHT[f.faction].kind : this.storm.active && f === this.stormOwner ? 'spout' : ''
@@ -6790,6 +7138,59 @@ export class Game {
   private trySwing(f: Fighter, forced: boolean): void {
     if (!f.alive || f.swing >= 0 || f.cooldown > 0) return
     if (!forced && !this.aiWantsSwing(f)) return
+    if (f.role !== 'player' && this.tryEnding(f)) { // combat-depth 28: bots end a Broken foe too
+      f.cooldown = f.period * 2
+      return
+    }
+    if (f.role !== 'player' && !forced && this.depth) {
+      // combat-depth 34: no third parties: bots near a standoff hold back through it and 8 s after
+      if ((this.sOff || this.holdBackUntil > this.matchTime) && this.sOff?.foe !== f) {
+        const pl = this.player()
+        if (pl && Math.hypot(pl.x - f.x, pl.z - f.z) < STANDOFF.holdBackRange) {
+          f.cooldown = 0.5
+          return
+        }
+      }
+      if (this.sOff?.foe === f) return
+      if (this.botPeril(f)) return // combat-depth 31
+      // combat-depth 31: attack tokens: only so many start a swing on the player at once; the rest wait their turn
+      const tg = this.minds.get(f)?.target
+      if (tg && tg.role === 'player' && !takeToken(this.tokens, f.id, this.matchTime, this.skillName(f))) {
+        f.cooldown = 0.25
+        return
+      }
+    }
+    // combat-depth 17: a bot captain may open with a charged heavy or end its chain with an ender
+    if (f.role !== 'player' && this.depth && this.isBotCaptain(f)) {
+      if (heavyBusy(this.heavyOf(f))) return
+      const act = this.botAct(f)
+      const lights = act.comboLeft > 0 ? act.comboLen - act.comboLeft : 0
+      const tgt = this.minds.get(f)?.target ?? null
+      // combat-depth 24-27: Surge first (same meter and rules as the player)
+      const spend = tgt ? botSurge(this.skillName(f) as keyof typeof BOT_COMBAT, segments(this.surgeOf(f)), this.breathReady(f), Math.hypot(tgt.x - f.x, tgt.z - f.z), Math.random()) : null
+      if (spend === 'lastBreath' && this.startUlt(f, 'lastBreath')) {
+        act.comboLeft = 0
+        f.cooldown = f.period * 2
+        return
+      }
+      if (spend === 'ultimate' && this.startUlt(f, 'ultimate')) {
+        act.comboLeft = 0
+        f.cooldown = f.period * 2
+        return
+      }
+      if (spend === 'strike' && this.startSurgeStrike(f)) {
+        act.comboLeft = 0
+        f.cooldown = f.period * 1.5
+        return
+      }
+      const plan = botHeavy(this.skillName(f) as keyof typeof BOT_COMBAT, lights, act.comboLeft === 1, tgt ? { cls: tgt.cls, blocking: tgt.grd.holding } : null, Math.random(), Math.random())
+      if (plan) {
+        this.botStartHeavy(f, plan.kind, plan.hold, tgt)
+        act.comboLeft = 0
+        f.cooldown = f.period * 1.5
+        return
+      }
+    }
     f.swing = 0
     f.cooldown = f.period
     f.hits.length = 0
@@ -6808,6 +7209,9 @@ export class Game {
       act.comboLeft--
       const gap = f.period * BOT_CHAIN_GAP
       f.cooldown = act.comboLeft > 0 ? gap : f.period * act.comboLen - gap * (act.comboLen - 1)
+      // combat-depth 9: press a broken foe
+      const tgt = this.minds.get(f)?.target
+      if (tgt && this.fight.isBroken(tgt.id)) f.cooldown *= this.botCombat(f).pressBroken
     }
     // Step 41.3: bots step in too, as far as their skill allows
     if (f.role !== 'player') {
@@ -6963,7 +7367,17 @@ export class Game {
   }
 
   // A sword is coming down in `hitIn` seconds: bots in front of it in reach may plan a guard.
+  /** combat-depth 30: a glint on an enemy's attack (light / heavy by the time to contact; gold when unblockable) */
+  private addTell(att: Fighter, hitIn: number, kind: TellKind = tellKind(hitIn)): void {
+    const p = this.player()
+    if (!this.depth || !p || att === p || !this.foe(att.faction, p.faction)) return
+    if (!tellSeen(Math.hypot(att.x - p.x, att.z - p.z), this.fight.target === att.id)) return
+    this.tellF.set(att.id, att)
+    this.tellVis.add(att.id, kind, att.bendEl, hitIn, this.matchTime)
+  }
+
   private warnSwing(att: Fighter, hitIn: number, range = att.reach + 2.5, minDot = 0.2): void {
+    if (att.role !== 'player') this.addTell(att, hitIn) // combat-depth 30
     const fx = Math.sin(att.yaw)
     const fz = Math.cos(att.yaw)
     for (const v of this.fighters) {
@@ -6976,9 +7390,19 @@ export class Game {
       if (this.matchTime < act.releaseAt) continue
       const plan = guardPlan(this.skillOf(v), hitIn, [Math.random(), Math.random(), Math.random()])
       if (!plan) continue
+      // combat-depth 9: by skill, a perfect dodge instead, or a guard timed as a perfect / normal parry or a block
+      const bc = this.botCombat(v)
+      if (Math.random() < bc.perfectDodge && !isDodging(v.mv) && v.mv.dodgeCd <= 0 && hitIn > 0.08 && plan.pressIn < hitIn - 0.06) {
+        const side = Math.random() < 0.5 ? 1 : -1
+        act.dodgeAt = this.matchTime + hitIn - 0.06
+        act.dodgeX = (-dz / (d || 1)) * side
+        act.dodgeZ = (dx / (d || 1)) * side
+        continue
+      }
       this.botStats.guards++
-      act.pressAt = this.matchTime + plan.pressIn
-      act.releaseAt = this.matchTime + plan.releaseIn
+      const press = guardPress(plan.pressIn, hitIn, guardKind(bc, Math.random()))
+      act.pressAt = this.matchTime + press
+      act.releaseAt = this.matchTime + Math.max(plan.releaseIn, Math.max(press, hitIn) + bc.keepBlock)
     }
   }
 
@@ -7080,6 +7504,7 @@ export class Game {
   private aiWantsSwing(f: Fighter): boolean {
     const mind = this.minds.get(f)
     if (mind && this.matchTime < mind.retreatUntil) return false
+    if (this.fight.bal.size > 0 && backsOff(this.botCombat(f), this.fight.balanceShare(f.id))) return false // combat-depth 9
     const focus = this.pickFocus(f)
     if (focus.kind === 'point') return false
     const point = this.focusPoint(focus)
@@ -7100,7 +7525,9 @@ export class Game {
     for (const other of this.fighters) {
       if (!other.alive || !this.foe(other.faction, f.faction)) continue
       const d = Math.hypot(other.x - f.x, other.z - f.z)
-      if (!inMeleeArc(f.x, f.z, f.yaw, other.x, other.z, reach + other.radius, minDot)) continue
+      // combat-depth 19: Firestorm: a Fire blow on a foe Air hit in the last second reaches further
+      const storm = f.bendEl === 'fire' && this.airAt.size > 0 && firestorm('fire', this.matchTime - (this.airAt.get(other.id) ?? -99)) ? REACTION.firestorm.reach : 0
+      if (!inMeleeArc(f.x, f.z, f.yaw, other.x, other.z, reach + storm + other.radius, minDot)) continue
       hits.push({
         d,
         apply: () => {
@@ -7180,18 +7607,95 @@ export class Game {
     unblockable = false,
   ): void {
     if (attacker) this.tallyHit(attacker.faction, victim.faction)
+    if (attacker) this.struckAt.set(attacker.id, this.matchTime) // combat-depth 34: a challenge needs a quiet foe
     if (!victim.alive || victim.guard > 0 || isInvulnerable(victim.mv)) return
+    if (this.ult && this.ult.phase === 'cine' && this.ult.by === victim) return // combat-depth 25: the caster is untouchable in the cinematic
+    if (this.ends.length && this.ends.some((e) => e.by === victim)) return // combat-depth 28: i-frames through an Ending Strike
     if (this.standSub && victim.role === 'player') return
+    // combat-depth 13: a foe flipping out of a juggle cannot be hit for a moment
+    const jgE = this.juggles.get(victim.id)
+    if (jgE && !juggleHittable(jgE.s)) return
     // Harmony Storm (9.6): half damage, and he is never pushed, floored or staggered
     const stormArmour = victim === this.stormOwner && this.storm.active
     if (stormArmour) strike = { ...strike, damage: stormDamage(strike.damage), knock: 0 }
+    // combat-depth 6: a riposte (after a perfect parry) or counter (after a perfect dodge) boosts the next melee hit
+    let bonusBal = 0
+    if (attacker && from === null && this.fight.bonus.size > 0) {
+      const b = this.fight.takeBonus(attacker.id)
+      if (b) {
+        strike = { ...strike, damage: strike.damage * b.dmg }
+        bonusBal = b.bal
+        if (b.unblockable) unblockable = true
+        if (this.labOn) this.labLog(b.kind, attacker, victim)
+      }
+    }
+    // combat-depth 11: the heavy landing now (stage 2 cannot be blocked); Earth's heavy has armour during its startup
+    const hc = this.heavyCtx && this.heavyCtx.by === attacker && from === null ? this.heavyCtx : null
+    if (hc?.hit.unblockable) unblockable = true
+    const vh = this.heavies.get(victim.id)
+    let armoured = false
+    if (vh && heavyBusy(vh) && armourTakes(vh)) {
+      armoured = true
+      strike = { ...strike, knock: 0 }
+      victim.sinceStagger = Math.min(victim.sinceStagger, 0)
+      this.fight.event('armour', victim.id, attacker?.id ?? -1)
+      if (this.labOn) this.labLog('armour', attacker, victim)
+    }
+    // combat-depth 6: Earth's absorb (hit armour after a perfect parry): the hit lands but does not push or stagger
+    if (this.fight.armour.size > 0 && this.fight.hasArmour(victim.id)) {
+      strike = { ...strike, knock: 0 }
+      victim.sinceStagger = 0
+    }
     const src = from ?? attacker
-    const guard = src && !unblockable
+    // combat-depth 12: soldier types (D3): a shinobi sidesteps some lights; a vanguard's front block stops lights
+    // until a Breaker opens it; a Breaker goes through a vanguard's block
+    const light = !hc && from === null && !!attacker && (comboActive(attacker.combo) || attacker.swing >= 0)
+    if (light && victim.cls === 'shinobi' && victim.stunT <= 0 && victim.role !== 'player' && Math.random() < SOLDIER_TYPES.shinobiSidestep) {
+      const side = Math.random() < 0.5 ? 1 : -1
+      victim.kx += Math.cos(victim.yaw) * 3 * side
+      victim.kz -= Math.sin(victim.yaw) * 3 * side
+      if (this.labOn) this.labLog('sidestep', attacker, victim)
+      return
+    }
+    if (hc?.kind === 'breaker' && victim.cls === 'vanguard' && victim.role !== 'player') {
+      unblockable = true
+      if ((this.shieldOpen.get(victim.id) ?? -1) < this.matchTime) {
+        this.fight.event('shield-broken', attacker?.id ?? -1, victim.id)
+        if (this.labOn) this.labLog('shield-broken', attacker, victim)
+      }
+      this.shieldOpen.set(victim.id, this.matchTime + SOLDIER_TYPES.shieldOpen)
+    }
+    let guard = src && !unblockable
       ? resolveGuard(victim.grd, Math.sin(victim.yaw), Math.cos(victim.yaw), src.x - victim.x, src.z - victim.z)
       : 'hit'
+    // Auto block (guard-assist.ts): the player doing nothing else blocks a blow from the front by themselves
+    if (guard === 'hit' && src && !unblockable && victim.role === 'player' && this.autoBlockOn) {
+      const dx = src.x - victim.x
+      const dz = src.z - victim.z
+      const cosFront = (Math.sin(victim.yaw) * dx + Math.cos(victim.yaw) * dz) / (Math.hypot(dx, dz) || 1)
+      if (autoBlocks({ on: true, idle: this.playerIdle(victim), unblockable: false, cosFront })) {
+        guard = 'blocked'
+        victim.grd.blocked = true
+        this.autoBlocked++
+      }
+    }
+    if (guard === 'hit' && light && src && victim.cls === 'vanguard' && victim.role !== 'player' && !this.fight.isBroken(victim.id) && (this.shieldOpen.get(victim.id) ?? -1) < this.matchTime) {
+      const dx = src.x - victim.x
+      const dz = src.z - victim.z
+      if ((Math.sin(victim.yaw) * dx + Math.cos(victim.yaw) * dz) / (Math.hypot(dx, dz) || 1) > SOLDIER_TYPES.shieldCos) guard = 'blocked'
+    }
+    // combat-depth 20: an aligned attacker (D5) makes the defender's parry window 0.03 s smaller
+    const aff = attacker && attacker !== victim ? affinity(attacker.bendEl, victim.bendEl, this.advantageOn && this.depth) : 'neutral'
+    if (guard === 'parried' && aff === 'aligned' && victim.grd.sincePress > victim.grd.window + affinityParry(aff)) {
+      guard = 'blocked'
+      victim.grd.parried = false
+      victim.grd.blocked = true
+    }
     if (victim.role !== 'player' && guard !== 'hit') this.botStats[guard === 'parried' ? 'parries' : 'blocks']++
     if (guard === 'parried') {
-      this.onParry(victim, attacker, from === null)
+      const perfect = wasPerfect(victim.grd) // combat-depth 6
+      if (this.labOn) this.labLog('parried', attacker, victim, { pressAgo: victim.grd.sincePress, note: perfect ? 'PERFECT' : 'NORMAL' }) // combat-depth 2
+      this.onParry(victim, attacker, from === null, perfect)
       return
     }
     // a Bending Wall (8.9) stops most of a blow from the side it covers
@@ -7208,13 +7712,89 @@ export class Game {
     const own = attacker && from === null
     // the Harmonist (9.5) hits a little softer with everything
     const classDmg = (own ? attacker.auraK : 1) * (attacker?.role === 'player' ? damageScale(this.harmonist) : attacker?.hero === 'harmonist' ? damageScale(true) : 1)
-    const classKnock = (own ? CLASSES[attacker.cls].knockDealt : 1) * CLASSES[victim.cls].knockTaken * (victim.legion ? legionStats(victim.legion).knockTaken : 1)
-    const damage = (blocked ? strike.damage * GUARD.blockDamage : strike.damage) * classDmg * this.kit.takenK(victim.id)
-    const knock = (blocked ? strike.knock * GUARD.blockKnock : strike.knock) * classKnock
+    // combat-depth 12: the Element ender ignores knock resistance; a brute shrugs off a light's knock
+    const classKnock = light && victim.legion === 'brute' ? 0 : (own ? CLASSES[attacker.cls].knockDealt : 1) * (hc?.kind === 'ender' ? 1 : CLASSES[victim.cls].knockTaken * (victim.legion ? legionStats(victim.legion).knockTaken : 1))
+    // combat-depth 5: a broken soldier takes more (a broken captain gets the Ending Strike, Step 28)
+    const brokenK = !blocked && this.fight.isBroken(victim.id) && this.balanceKind(victim) !== 'captain' && this.balanceKind(victim) !== 'hero' ? BALANCE.brokenSoldierK : 1
+    // combat-depth 19: a hit of another element on an aura sets off a reaction (D6)
+    const rc = this.depth && !blocked && attacker && attacker !== victim && strike.damage > 0 && !this.swirling ? this.reactionFor(attacker, victim, !!hc) : null
+    if (rc === 'shatter') bonusBal += REACTION.shatter.balance
+    // combat-depth 13: hits in one combo are counted; on a juggled (airborne) foe they scale down (100, 90, ... 30%)
+    const jg = own && !blocked ? this.juggleOf(victim) : null
+    const jShare = jg ? juggleHit(jg) : 1
+    const jugK = jg && jg.airborne ? jShare : 1
+    const empK = attacker && !light && !hc && this.empowerUntil.size > 0 && this.empowered(attacker) ? SURGE.empowerK : 1 // combat-depth 24
+    const awK = attacker && this.awaken.size > 0 && this.awakened(attacker) ? AWAKEN.damage : 1 // combat-depth 26
+    const damage = (blocked ? strike.damage * GUARD.blockDamage : strike.damage) * empK * awK * classDmg * this.kit.takenK(victim.id) * brokenK * jugK * (rc ? reactionDamage(rc) : 1) * affinityDamage(aff) // combat-depth 19 / 20
+    const knock = (blocked ? strike.knock * GUARD.blockKnock : strike.knock) * classKnock * (jg?.airborne ? JUGGLE.airKnock : 1) // combat-depth 13
     victim.hp -= damage
+    // combat-depth 5: Balance (D1): a clean hit fills the victim's bar, a blocked one 60% of that
+    if (attacker && attacker !== victim && victim.hp > 0 && strike.damage > 0) {
+      // combat-depth 11: a heavy puts its own balance on (a charged one blocked crushes the guard: x2)
+      if (hc) this.fight.balanceAdd(this.balUnit(victim), attacker.id, (blocked ? BALANCE.blockShare * hc.hit.guardCrush : 1) * hc.hit.balance + bonusBal)
+      else if (!(blocked && light && victim.grd.rooted)) {
+        // combat-depth 15: Stone Root; combat-depth 19: Quench doubles the hit's balance
+        const affBal = aff === 'aligned' ? (affinityBalance(aff) - 1) * hitBalance(attacker.bendEl, strike.damage, attacker.damage) : 0 // combat-depth 20
+        for (let q = rc === 'quench' ? REACTION.quench.balance : 1; q > 0; q--) this.fight.balanceHit(this.balUnit(victim), attacker.id, attacker.bendEl, strike.damage, attacker.damage, blocked, q === 1 ? bonusBal + affBal : 0)
+      }
+    }
+    if (hc && !blocked && victim.hp > 0) this.heavyAfter(attacker as Fighter, victim, hc.hit.move, hc.kind)
+    if (jg && victim.hp > 0) this.juggleAfter(attacker as Fighter, victim, jg, jugK)
+    // combat-depth 11: a clean hit stops a heavy being wound up (unless its armour took it)
+    if (vh && heavyBusy(vh) && !blocked && !armoured && (vh.phase === 'charge' || vh.phase === 'startup')) cancelHeavy(vh)
+    if (this.labOn) this.labLog(blocked ? 'blocked' : 'hit', attacker, victim, { dmg: damage, pressAgo: blocked ? victim.grd.sincePress : undefined }) // combat-depth 2
+    if (!blocked && attacker?.role === 'player') {
+      // combat-depth 35: the best combo (the Duel's end screen, the Dojo's counter)
+      const c = this.comboRun
+      c.n = c.on === victim.id && this.matchTime - c.t <= 1.2 ? c.n + 1 : 1
+      c.on = victim.id
+      c.t = this.matchTime
+      c.best = Math.max(c.best, c.n)
+    }
+    // combat-depth 24: a blocked Surge Strike is safe: the striker slides back 2 m
+    if (blocked && hc?.kind === 'surge' && attacker) {
+      const bx = attacker.x - victim.x
+      const bz = attacker.z - victim.z
+      const bd = Math.hypot(bx, bz) || 1
+      attacker.kx += (bx / bd) * SURGE_STRIKE.blockPush * 3.2
+      attacker.kz += (bz / bd) * SURGE_STRIKE.blockPush * 3.2
+      if (this.labOn) this.labLog('surge-blocked', attacker, victim)
+    }
+    // combat-depth 26: an Awakened attacker's blocked hit takes the rest of the blow as grey health (back only by
+    // hitting the attacker); a fighter with grey health from this victim gets it back by hitting it
+    if (attacker && attacker !== victim && this.awaken.size > 0) {
+      if (blocked && this.awakened(attacker) && victim.hp > 0) {
+        const g = greyFromBlock(strike.damage * empK * awK * classDmg, damage)
+        const take = Math.min(g, victim.hp - 1)
+        if (take > 0) {
+          victim.hp -= take
+          const was = this.grey.get(victim.id)
+          this.grey.set(victim.id, { by: attacker.id, hp: (was?.by === attacker.id ? was.hp : 0) + take })
+          if (this.labOn) this.labLog('grey', attacker, victim, { dmg: take })
+        }
+      }
+    }
+    if (attacker && attacker !== victim && this.grey.size > 0 && !blocked) {
+      const g = this.grey.get(attacker.id)
+      if (g && g.by === victim.id) {
+        const back = greyBack(g.hp, damage)
+        attacker.hp = Math.min(attacker.maxHp, attacker.hp + back)
+        g.hp -= back
+        if (g.hp <= 0.01) this.grey.delete(attacker.id)
+        if (this.labOn) this.labLog('grey-back', attacker, victim, { dmg: back })
+      }
+    }
+    // combat-depth 23: Surge for landing, being blocked and taking hits (D4)
+    if (attacker && attacker !== victim && damage > 0 && this.foe(attacker.faction, victim.faction)) {
+      this.addSurge(attacker, blocked ? 'blocked' : hc ? 'heavyHit' : 'hit')
+      if (!blocked) this.addSurge(victim, 'taken')
+    }
     this.lastDamage = damage
     // look plan Step 22: the attacker's element marks the one hit (scorch, damp, dust)
     if (attacker && damage > 0) markHit(victim.marks, attacker.bendEl, damage / Math.max(1, victim.maxHp))
+    if (rc && attacker) this.reactionAfter(rc, attacker, victim, damage) // combat-depth 19
+    else if (this.depth && !blocked && attacker && attacker !== victim && damage > 0 && !this.swirling) this.auraHit(attacker, victim) // combat-depth 18
+    if (!blocked && attacker?.bendEl === 'air') this.airAt.set(victim.id, this.matchTime) // combat-depth 19: Firestorm
     // the Harmonist's hits (9.7): marked for assists; three or more in one move fill the Storm meter a little
     if (attacker && damage > 0 && this.isHarmonist(attacker) && this.foe(victim.faction, attacker.faction)) {
       victim.harmT = this.matchTime
@@ -7242,16 +7822,27 @@ export class Game {
     const dz = victim.z - az
     const d = Math.hypot(dx, dz) || 1
     // a blocked hit always skids the defender back a little (MASTER_PLAN 2.6)
-    const push = blocked ? Math.max(knock, GUARD_SKID) : knock
+    let push = blocked ? Math.max(knock, GUARD_SKID) : knock
+    if (this.knockCut === victim) {
+      push *= 0.1 // combat-depth 24: wall splat / crumple
+      this.knockCut = null
+    }
     victim.kx += (dx / d) * push
     victim.kz += (dz / d) * push
     if (!blocked) {
       // hit reactions (MASTER_PLAN 6.6): flinch away from the side the hit came from; a hard hit puts a
       // captain on the ground for a moment (then they get up, and cannot be floored again straight away)
       victim.hitSideV = hitSide(victim.yaw, -dx, -dz)
+      // combat-depth 8: hits in a row from the same attacker (a bot may Shed Step out after the 3rd)
+      if (attacker) {
+        const lh = this.lastHit.get(victim.id)
+        const n = lh && lh.by === attacker.id && this.matchTime - lh.t < 1.0 ? lh.n + 1 : 1
+        this.lastHit.set(victim.id, { by: attacker.id, n, t: this.matchTime })
+        if (victim.role !== 'player' && victim.hp > 0 && !(this.labDummy?.id === victim.id && this.labDummy.behaviour !== 'bot') && botSheds(this.skillName(victim), n, Math.random())) this.shedQueue.push(victim)
+      }
       victim.hitsN++
       victim.hitT = 0
-      const floored = victim.hp > 0 && !stormArmour && knocksDown(knock, false, victim.sinceDown)
+      const floored = victim.hp > 0 && !stormArmour && knocksDown(knock, false, victim.sinceDown) && !this.fight.isBroken(victim.id) // combat-depth 9
       if (floored) {
         victim.downT = 0
         victim.sinceDown = 0
@@ -7364,23 +7955,1352 @@ export class Game {
   }
 
   // A hit landed inside the defender's parry window: no damage; a melee attacker is staggered.
-  private onParry(victim: Fighter, attacker: Fighter | null, melee: boolean): void {
+  // combat-depth 2: the combat lab --------------------------------------------------------------------------------
+  private labLog(kind: string, by: Fighter | null, on: Fighter | null, extra: { dmg?: number; pressAgo?: number; note?: string } = {}): void {
+    if (this.combatLog.length >= 300) this.combatLog.shift()
+    const e: { t: number; kind: string; by: number; on: number; dmg?: number; pressAgo?: number; note?: string } = { t: +this.matchTime.toFixed(3), kind, by: by?.id ?? -1, on: on?.id ?? -1 }
+    if (extra.dmg !== undefined) e.dmg = +extra.dmg.toFixed(2)
+    if (extra.pressAgo !== undefined) e.pressAgo = +extra.pressAgo.toFixed(3)
+    if (extra.note) e.note = extra.note
+    this.combatLog.push(e)
+  }
+
+  /** A lab dummy's tick: face the player, block / swing by its behaviour, get pushed by hits; never walks. */
+  private stepLabDummy(f: Fighter, dt: number, stunned: boolean): void {
+    const d = this.labDummy!
+    const prev = d.t
+    d.t += dt
+    const plan = dummyPlan(d.behaviour, prev, d.t)
+    const p = this.player()
+    if (p && !stunned) f.yaw = Math.atan2(p.x - f.x, p.z - f.z)
+    stepGuard(f.grd, plan.block && !stunned && f.swing < 0, dt, parryExtra(f.bendEl))
+    this.rootStep(f, dt) // combat-depth 15
+    if (plan.attack && plan.peril && !stunned && p) {
+      // combat-depth 31: the peril dummy uses its element's captain peril (or the one a test picked)
+      const kind = this.labPerilKind ?? CAPTAIN_PERIL[f.bendEl]
+      if (this.startPeril(f, kind, p, PERIL_NAME[`captain-${f.bendEl}`])) d.perils++
+    } else if (plan.attack && !stunned && !f.grd.holding) {
+      f.cooldown = 0
+      this.trySwing(f, true)
+      if (f.swing === 0) {
+        d.swings++
+        if (plan.peril) d.perils++
+        this.labLog(plan.peril ? 'peril-swing' : 'swing', f, p ?? null)
+      }
+    }
+    // walks back to its spot once a knock has died down, so a test can keep hitting it where it was put
+    let wx = 0
+    let wz = 0
+    const hx = d.homeX - f.x
+    const hz = d.homeZ - f.z
+    const away = Math.hypot(hx, hz)
+    if (!stunned && away > 0.15 && Math.hypot(f.kx, f.kz) < 1) {
+      const sp = Math.min(LAB.walkBack, away / dt)
+      wx = (hx / away) * sp
+      wz = (hz / away) * sp
+    }
+    const slid = slideVelocity(f.x, f.z, f.kx + wx, f.kz + wz, f.radius, this.nearCircles(f.x, f.z))
+    f.x += slid.vx * dt
+    f.z += slid.vz * dt
+    f.mv.vx = f.mv.vz = 0
+    // combat-depth 12: a launched dummy flies and falls like anyone (juggles)
+    if (!f.mv.grounded || f.mv.vy > 0) stepMove(f.mv, this.idleIntent, dt)
+    f.moving = 0
+    f.kx *= Math.exp(-3.2 * dt)
+    f.kz *= Math.exp(-3.2 * dt)
+    if (f.swing >= 0) {
+      const was = f.swing
+      f.swing += dt
+      if (was < 0.18 && f.swing >= 0.18) this.connectSwing(f)
+      if (f.swing >= SWING) f.swing = -1
+    }
+  }
+
+  /** Scripted presses (`__bastions.press`) into the input script, once per sim tick. */
+  private applyLabPresses(): void {
+    if (!this.labPresses.length) return
+    const { held, edges } = pressesAt(this.labPresses, this.matchTime)
+    const base = this.input.script ?? { forward: 0, strafe: 0, attack: false, block: false, jump: false, dodge: false, ability: false, skill: false }
+    this.input.script = { ...base, attack: held.has('light'), block: held.has('block') }
+    this.input.script = { ...this.input.script, heavy: held.has('heavy'), surge: held.has('surge') } // combat-depth 11 / 23
+    for (const e of edges) {
+      if (e === 'jump') this.input.jumpEdge = true
+      else if (e === 'dodge') this.input.dodgeEdge = true
+      else if (e === 'heavy' || e === 'light' || e === 'block' || e === 'surge') continue
+      else this.labLog('unsupported', this.player() ?? null, null, { note: e + ' (later step)' })
+    }
+    this.labPresses = prunePresses(this.labPresses, this.matchTime)
+  }
+
+  private labFighterInfo(f: Fighter | undefined | null) {
+    if (!f) return null
+    return {
+      id: f.id,
+      element: f.faction,
+      hp: +f.hp.toFixed(1),
+      maxHp: f.maxHp,
+      balance: +(this.fight.balanceShare(f.id) * 100).toFixed(1), // combat-depth 5: % full
+      broken: this.fight.isBroken(f.id),
+      surge: Math.round(this.surgeOf(f)), // combat-depth 23
+      grey: +(this.grey.get(f.id)?.hp ?? 0).toFixed(1), // combat-depth 26
+      awakened: this.awakened(f),
+      lastBreath: this.breathReady(f), // combat-depth 27
+      shedPips: this.fight.shedPips(f.id), // combat-depth 8
+      aura: { kind: this.auras.get(f.id)?.s.kind ?? null, left: +(this.auras.get(f.id)?.s.left ?? 0).toFixed(2), burn: +f.burnT.toFixed(2), soak: +f.soakT.toFixed(2), frost: +f.frostT.toFixed(2), dust: +f.dustT.toFixed(2), gust: +f.gustT.toFixed(2) }, // combat-depth 18
+      comboStep: f.combo.step,
+      blocking: f.grd.holding,
+      stunT: +f.stunT.toFixed(2),
+      airborne: f.mv.y > 0.25,
+      y: +f.mv.y.toFixed(2),
+      x: +f.x.toFixed(2),
+      z: +f.z.toFixed(2),
+    }
+  }
+
+  /** combat-depth 23: a fighter's Surge meter (D4) */
+  private surgeOf(f: Fighter): number {
+    return this.surgeV.get(f.id) ?? SURGE.start
+  }
+
+  private addSurge(f: Fighter | null, ev: SurgeEvent): void {
+    if (!this.depth || !f || !f.alive || 'hordeI' in f) return
+    this.surgeV.set(f.id, gainSurge(this.surgeOf(f), ev))
+  }
+
+  /** combat-depth 23: the player's Surge button (V, LB+RB, the round phone button): tap / hold (surge.ts) */
+  private stepPlayerSurge(f: Fighter, can: boolean, dt: number): void {
+    const v = this.surgeOf(f)
+    const act = stepSurgeButton(this.surgeBtn, this.input.surge, dt, { segs: segments(v), awakened: this.awakened(f), lastBreath: this.breathReady(f), harmonist: this.harmonist })
+    if (act && can) this.surgeAct(f, act)
+  }
+
+  /** combat-depth 23: what a Surge press does (Steps 24-27 fill these in) */
+  private surgeAct(f: Fighter, act: Exclude<SurgeAct, null>): void {
+    this.fight.event('surge', f.id, -1, act)
+    if (this.labOn) this.labLog('surge', f, null, { note: act })
+    if (act === 'strike') this.startSurgeStrike(f)
+    else if (act === 'ultimate') this.startUlt(f, 'ultimate')
+    else if (act === 'awaken') this.startAwaken(f)
+    else if (act === 'release') this.release(f)
+    else if (act === 'lastBreath') this.startUlt(f, 'lastBreath')
+  }
+
+  /** combat-depth 27: Last Breath (D4): ready once a match at or under 30% health (12 s after a miss or a block) */
+  private breathOf(f: Fighter): LastBreathState {
+    let b = this.breath.get(f.id)
+    if (!b) {
+      b = makeLastBreath()
+      this.breath.set(f.id, b)
+    }
+    return b
+  }
+
+  private breathReady(f: Fighter): boolean {
+    return f.alive && lastBreathReady(this.breathOf(f), f.hp / f.maxHp, this.matchTime)
+  }
+
+  // ---------------- combat-depth 26: Awakening (D4) ----------------
+
+  /** Hold Surge with 3 segments: 10 s Awakened (paused while a foe it hit is stunned or down, 16 s at most). */
+  private startAwaken(f: Fighter): boolean {
+    if (this.awaken.has(f.id)) return false
+    const left = spendSurge(this.surgeOf(f), 3)
+    if (left === null) return false
+    this.surgeV.set(f.id, left)
+    this.awaken.set(f.id, { f, a: startAwakening() })
+    this.punchBurst(f, 3)
+    this.audio.gong()
+    this.fight.event('awaken', f.id, -1)
+    if (this.labOn) this.labLog('awaken', f, null)
+    return true
+  }
+
+  /** Release: a 70% Ultimate that ends Awakening. */
+  private release(f: Fighter): void {
+    if (!this.awaken.has(f.id)) return
+    if (this.startUlt(f, 'release')) this.endAwaken(f)
+  }
+
+  private endAwaken(f: Fighter): void {
+    if (!this.awaken.delete(f.id)) return
+    this.fight.event('awaken-end', f.id, -1)
+    if (this.labOn) this.labLog('awaken-end', f, null)
+  }
+
+  private awakened(f: Fighter): boolean {
+    return this.awaken.size > 0 && this.awaken.has(f.id)
+  }
+
+  private stepAwakenings(dt: number): void {
+    for (const { f, a } of this.awaken.values()) {
+      if (!f.alive) {
+        this.awaken.delete(f.id)
+        continue
+      }
+      // the timer waits while a foe this fighter just hit is still reeling (stunned or on the ground)
+      const lh = this.fight.target >= 0 && f.role === 'player' ? this.fighters.find((o) => o.id === this.fight.target) : this.minds.get(f)?.target ?? null
+      const paused = !!lh && lh.alive && (lh.stunT > 0 || lh.downT >= 0) && (this.lastHit.get(lh.id)?.by === f.id)
+      if (stepAwakening(a, dt, paused)) this.endAwaken(f)
+    }
+    // grey health goes when its maker is gone
+    for (const [id, g] of this.grey) if (!this.awaken.has(g.by) || !this.fighters.some((o) => o.id === id && o.alive)) this.grey.delete(id)
+  }
+
+  // ---------------- combat-depth 25: Ultimates (D4) ----------------
+
+  /** Start an Ultimate (3 segments), a Release (Awakening, 70%) or Last Breath. One at a time on the field. */
+  private startUlt(f: Fighter, kind: UltKind): boolean {
+    if (this.ult || !f.alive || f.stunT > 0) return false
+    if (kind !== 'lastBreath' && (f.role === 'player' ? this.harmonist : f.hero === 'harmonist')) return false
+    if (kind === 'ultimate') {
+      const left = spendSurge(this.surgeOf(f), 3)
+      if (left === null) return false
+      this.surgeV.set(f.id, left)
+    }
+    cancelCombo(f.combo)
+    f.swing = -1
+    const hv = this.heavyOf(f)
+    if (heavyBusy(hv)) cancelHeavy(hv)
+    const m = ultMove(f.bendEl, kind)
+    const len = flashTime(kind)
+    this.ult = { by: f, kind, m, t: 0, phase: 'flash', targets: [], x: f.x, z: f.z, yaw: f.role === 'player' ? this.camYaw : f.yaw, cx: f.x, cz: f.z, hit: false, landed: false, gale: -1, puffT: 0 }
+    if (f.role === 'player') f.yaw = this.camYaw
+    this.ultVis.startFlash(f.x, heightAt(f.x, f.z), f.z, len, kind === 'lastBreath')
+    this.warnSwing(f, len) // bots see the flash too and may dodge it
+    this.audio.gong()
+    this.fight.event('ultimate', f.id, -1, `${kind} ${m.name}`)
+    if (this.labOn) this.labLog('ultimate', f, null, { note: `${kind} ${m.name}` })
+    return true
+  }
+
+  private stepUlt(dt: number): void {
+    const u = this.ult
+    if (!u) return
+    this.ultVis.update(dt)
+    const f = u.by
+    if (!f.alive) {
+      this.endUlt()
+      return
+    }
+    u.t += dt
+    if (u.phase === 'flash') {
+      f.kx = f.kz = 0
+      if (u.t < flashTime(u.kind)) return
+      // who is caught: everyone in the area not dodging right now
+      const fy = Math.sin(u.yaw)
+      const fz = Math.cos(u.yaw)
+      const foes = this.fighters.filter((o) => o.alive && o !== f && this.foe(o.faction, f.faction))
+      const pick = ultTargets(f.bendEl, u.kind, fy, fz, foes.map((o) => ({ dx: o.x - f.x, dz: o.z - f.z, dodging: isInvulnerable(o.mv) || isDodging(o.mv) })))
+      u.targets = pick.map((i) => foes[i])
+      this.ultLog.push({ by: f.id, kind: u.kind, el: f.bendEl, caught: u.targets.length, t: this.matchTime })
+      if (!u.targets.length) {
+        this.fight.event('ultimate-miss', f.id, -1)
+        if (this.labOn) this.labLog('ultimate-miss', f, null)
+        this.endUlt()
+        return
+      }
+      let sx = 0
+      let sz = 0
+      for (const v of u.targets) {
+        sx += v.x
+        sz += v.z
+      }
+      u.cx = sx / u.targets.length
+      u.cz = sz / u.targets.length
+      u.x = f.x
+      u.z = f.z
+      u.phase = 'cine'
+      u.t = 0
+      if (f.bendEl === 'water' && u.kind !== 'lastBreath') this.ultVis.startWhirl(f.x, heightAt(f.x, f.z), f.z, u.m.radius, u.m.cine)
+      return
+    }
+    // the cinematic: everyone else stands frozen; the caught are held in the move
+    for (const o of this.fighters) {
+      if (!o.alive || o === f) continue
+      o.stunT = Math.max(o.stunT, 0.12)
+      if (!u.targets.includes(o)) {
+        o.kx = 0
+        o.kz = 0
+      }
+    }
+    // tap to skip (the player's own Ultimate): straight to the blow and the end
+    const skip = f.role === 'player' && u.t > 0.2 && (this.tapBuf > 0 || this.input.jumpEdge)
+    this.ultChoreo(u, dt)
+    if (!u.hit && (u.t >= u.m.hitAt || skip)) this.ultBlow(u)
+    if (u.t >= u.m.cine || skip) this.endUlt()
+  }
+
+  /** each element's moves during the cinematic (looks from the element visuals already in the game) */
+  private ultChoreo(u: NonNullable<Game['ult']>, dt: number): void {
+    const f = u.by
+    const el = f.bendEl
+    u.puffT -= dt
+    const puff = u.puffT <= 0
+    if (puff) u.puffT = 0.08
+    if (u.kind === 'lastBreath') {
+      if (puff) this.punchBurst(f, 2)
+      return
+    }
+    if (el === 'fire') {
+      // Phoenix Dive: leap, then dive onto the middle of the caught
+      const up = u.m.hitAt * 0.55
+      const k = u.t <= up ? 0 : Math.min(1, (u.t - up) / (u.m.hitAt - up))
+      f.x = u.x + (u.cx - u.x) * k
+      f.z = u.z + (u.cz - u.z) * k
+      f.mv.y = phoenixHeight(Math.min(u.t, u.m.hitAt), u.m)
+      f.mv.vy = 0
+      f.mv.grounded = f.mv.y <= 0
+      if (puff && f.mv.y > 0.5) this.fx.flame(f.x, heightAt(f.x, f.z) + f.mv.y + 0.8, f.z, 0, -2, 0, 0.5, 1.4)
+    } else if (el === 'water') {
+      // Maelstrom: pulled in, frozen, then the burst
+      const pullEnd = u.m.cine * ULTIMATE.pullUntil
+      for (const v of u.targets) {
+        if (u.t < pullEnd) {
+          const dx = f.x - v.x
+          const dz = f.z - v.z
+          const d = Math.hypot(dx, dz) || 1
+          if (d > 1.6) {
+            v.x += (dx / d) * Math.min(d - 1.6, 6 * dt)
+            v.z += (dz / d) * Math.min(d - 1.6, 6 * dt)
+          }
+        } else v.frostT = Math.max(v.frostT, 1.2)
+      }
+      if (puff && u.t < pullEnd) this.water.splash(f.x + (Math.random() - 0.5) * u.m.radius, heightAt(f.x, f.z) + 0.3, f.z + (Math.random() - 0.5) * u.m.radius, 0.8, heightAt(f.x, f.z), true)
+    } else if (el === 'earth') {
+      // Mountain's Fall: a ring of spikes bursts up round the caster
+      if (u.gale < 0 && u.t >= 0.15) {
+        u.gale = 0
+        for (let i = 0; i < ULTIMATE.spikes; i++) {
+          const a = (i / ULTIMATE.spikes) * Math.PI * 2
+          const r = i % 2 ? u.m.radius * 0.55 : u.m.radius * 0.9
+          this.sig.spike(f.x + Math.sin(a) * r, f.z + Math.cos(a) * r, 1.2)
+        }
+        for (const v of u.targets) this.sig.spike(v.x, v.z, 1.3)
+        this.earthShake(f.x, f.z, 0.8)
+      }
+    } else {
+      // Heaven's Gale: blink to each caught foe in turn, a cut each
+      const i = galeStep(u.t, u.m, u.targets.length)
+      if (i !== u.gale) {
+        u.gale = i
+        if (i >= 0) {
+          const v = u.targets[i]
+          const a = Math.atan2(f.x - v.x, f.z - v.z) + 0.6
+          f.x = v.x + Math.sin(a) * 1.3
+          f.z = v.z + Math.cos(a) * 1.3
+          f.yaw = Math.atan2(v.x - f.x, v.z - f.z)
+          this.airBurst(v.x, v.z, 'gust', 0.6)
+          this.punchBurst(f, 3)
+        } else if (u.t > 0.3) {
+          f.x = u.x
+          f.z = u.z
+        }
+      }
+    }
+  }
+
+  /** the Ultimate's blow on everyone caught */
+  private ultBlow(u: NonNullable<Game['ult']>): void {
+    u.hit = true
+    const f = u.by
+    const el = f.bendEl
+    const g = heightAt(u.cx, u.cz)
+    if (u.kind === 'lastBreath') this.surgeLook(f)
+    else if (el === 'fire') {
+      f.mv.y = 0
+      f.mv.grounded = true
+      this.fire.ring(u.cx, u.cz, g, 'ground', u.m.radius)
+      this.fire.crater(u.cx, u.cz, 3.2)
+      this.fire.scorchAt(u.cx, u.cz, u.m.radius * 0.8, true)
+    } else if (el === 'water') {
+      for (const v of u.targets) this.water.shatter(v.x, heightAt(v.x, v.z) + 1, v.z, 1.2, heightAt(v.x, v.z))
+      this.water.wave(f.x, f.z, u.yaw, 'tidal', u.m.radius)
+    } else if (el === 'earth') this.earthShake(f.x, f.z, 1)
+    else {
+      f.x = u.x
+      f.z = u.z
+      this.airBurst(f.x, f.z, 'slam', 1.2)
+    }
+    if (f.role === 'player' || u.targets.some((v) => v.role === 'player')) this.feel.addTrauma(0.55)
+    this.feel.hitStop(HIT_STOP.ending)
+    let landed = false
+    for (const v of u.targets) {
+      if (!v.alive) continue
+      // Last Breath can be blocked (then it comes back in 12 s); an Ultimate that caught you cannot
+      if (u.kind === 'lastBreath' && v.grd.holding) {
+        const dx = f.x - v.x
+        const dz = f.z - v.z
+        const d = Math.hypot(dx, dz) || 1
+        if ((Math.sin(v.yaw) * dx + Math.cos(v.yaw) * dz) / d > 0.2) {
+          if (this.labOn) this.labLog('blocked', f, v, { dmg: 0, note: 'last breath' })
+          continue
+        }
+      }
+      const dmg = ultDamage(this.balanceKind(v), v.hp, v.maxHp, u.kind)
+      landed = true
+      v.hp -= dmg
+      v.hurt = 0.2
+      v.hitsN++
+      v.hitT = 0
+      this.lastDamage = dmg
+      if (f.role === 'player') this.stats.damage += Math.min(dmg, Math.max(0, v.hp + dmg))
+      this.popup(v.x, heightAt(v.x, v.z) + 1.8, v.z, dmg, f.faction, v.role === 'player')
+      if (this.labOn) this.labLog('hit', f, v, { dmg, note: u.kind })
+      if (v.role === 'player') this.playerHurt(0.8, f.x, f.z)
+      if (el === 'fire' && u.kind !== 'lastBreath') {
+        v.burnT = Math.max(v.burnT, ULTIMATE.burn)
+        v.burnDps = Math.max(v.burnDps, 4)
+      }
+      if (el === 'earth' && u.kind !== 'lastBreath') launchUp(v.mv, Math.sqrt(2 * 26 * ULTIMATE.launch))
+      if (el === 'air' && u.kind !== 'lastBreath') launchUp(v.mv, Math.sqrt(2 * 26 * 1.2))
+      if (v.hp <= 0) this.fell(v, f)
+      else this.addSurge(v, 'taken')
+    }
+    u.landed = landed
+  }
+
+  // ---------------- combat-depth 28: Ending Strikes (D9, finisher.ts) ----------------
+
+  /** the Broken foe a light from `f` would end now (nearest within 3 m), or null */
+  private endTarget(f: Fighter): Fighter | null {
+    let best: Fighter | null = null
+    let bd = Infinity
+    for (const v of this.fightersNear(f.x, f.z, ENDING.reach + 1)) {
+      if (!v.alive || v === f || !this.foe(f.faction, v.faction) || !this.fight.isBroken(v.id)) continue
+      if (this.ends.some((e) => e.v === v || e.by === v)) continue
+      const d = Math.hypot(v.x - f.x, v.z - f.z)
+      if (canEnd(true, d) && d < bd) {
+        bd = d
+        best = v
+      }
+    }
+    return best
+  }
+
+  private tryEnding(f: Fighter): boolean {
+    if (!f.alive || this.ends.some((e) => e.by === f) || (this.ult && this.ult.by === f)) return false
+    const v = this.endTarget(f)
+    if (!v) return false
+    this.startEnding(f, v, false)
+    return true
+  }
+
+  /** a heavy within 2 m of a knocked-down soldier: one stamp, 0.5 s */
+  private tryGroundFinish(f: Fighter): boolean {
+    if (!f.alive || this.ends.some((e) => e.by === f)) return false
+    for (const v of this.fightersNear(f.x, f.z, 3)) {
+      if (!v.alive || !this.foe(f.faction, v.faction) || this.ends.some((e) => e.v === v)) continue
+      const kind = this.balanceKind(v)
+      if (canGroundFinish(v.downT >= 0, kind === 'soldier' || kind === 'vanguard', Math.hypot(v.x - f.x, v.z - f.z))) {
+        this.startEnding(f, v, true)
+        return true
+      }
+    }
+    return false
+  }
+
+  private startEnding(f: Fighter, v: Fighter, grounded: boolean): void {
+    const m = endMove(f.bendEl, grounded)
+    cancelCombo(f.combo)
+    f.swing = -1
+    const hv = this.heavyOf(f)
+    if (heavyBusy(hv)) cancelHeavy(hv)
+    const yaw = Math.atan2(v.x - f.x, v.z - f.z)
+    f.yaw = yaw
+    f.cast = m.clip
+    f.castLead = m.blow
+    f.castFaceT = Math.max(f.castFaceT, m.time)
+    v.stunT = Math.max(v.stunT, m.time + 0.1)
+    v.yaw = yaw + Math.PI
+    const kind = this.balanceKind(v)
+    this.ends.push({ by: f, v, m, t: 0, hit: false, x: f.x, z: f.z, vx: v.x, vz: v.z, yaw, soldier: kind === 'soldier' || kind === 'vanguard', puffT: 0 })
+    if (f.role === 'player' || v.role === 'player') this.audio.duck(0.7)
+    this.fight.event('ending', f.id, v.id, m.name)
+    if (this.labOn) this.labLog('ending', f, v, { note: m.name })
+  }
+
+  private stepEndings(dt: number): void {
+    for (let i = this.ends.length - 1; i >= 0; i--) {
+      const e = this.ends[i]
+      e.t += dt
+      const f = e.by
+      // both stand still for the strike (the victim is held in place while it lives)
+      f.x = e.x
+      f.z = e.z
+      f.kx = f.kz = 0
+      f.yaw = e.yaw
+      if (e.v.alive && !e.hit) {
+        e.v.x = e.vx
+        e.v.z = e.vz
+        e.v.kx = e.v.kz = 0
+      }
+      if (!e.hit && e.t < e.m.blow) this.endingWindup(e, dt)
+      if (!e.hit && e.t >= e.m.blow) this.endingBlow(e)
+      if (e.hit && e.soldier) this.endingFade(e, dt)
+      if (e.t >= e.m.time || !f.alive) this.ends.splice(i, 1)
+    }
+  }
+
+  /** the build-up: fire glows in the palm, water spirals round the foe, the ground cracks, the wind gathers */
+  private endingWindup(e: Game['ends'][number], dt: number): void {
+    e.puffT -= dt
+    if (e.puffT > 0 || !this.nearCamera(e.vx, e.vz)) return
+    e.puffT = 0.06
+    const g = heightAt(e.vx, e.vz)
+    const el = e.by.bendEl
+    const a = e.t * 14
+    if (el === 'fire') this.fx.flame(e.vx, g + 1.2, e.vz, 0, 0.6, 0, 0.3, 10)
+    else if (el === 'water') this.smokeFx.mist(e.vx + Math.sin(a) * 0.7, g + 0.4 + e.t, e.vz + Math.cos(a) * 0.7, Math.cos(a) * 1.5, 0.8, -Math.sin(a) * 1.5, 0.5, 14)
+    else if (el === 'earth') this.fx.pebble(e.vx + Math.sin(a) * 0.6, g + 0.1, e.vz + Math.cos(a) * 0.6, g, 0, 0)
+    else this.fx.leaf(e.vx + Math.sin(a) * 0.8, g + 0.3 + e.t, e.vz + Math.cos(a) * 0.8, Math.cos(a) * 2, 1.5, -Math.sin(a) * 2)
+  }
+
+  private nearCamera(x: number, z: number): boolean {
+    return Math.hypot(x - this.camera.position.x, z - this.camera.position.z) < 45
+  }
+
+  private endingBlow(e: Game['ends'][number]): void {
+    e.hit = true
+    const f = e.by
+    const v = e.v
+    const el = f.bendEl
+    const g = heightAt(e.vx, e.vz)
+    this.feel.hitStop(HIT_STOP.ending)
+    if (f.role === 'player' || v.role === 'player') this.feel.addTrauma(0.35)
+    this.audio.finisher(1.2, f.role === 'player' ? undefined : this.soundAt(f))
+    // nearby foes 2 m from the victim are pushed back
+    for (const o of this.fightersNear(e.vx, e.vz, ENDING.push + 0.5)) {
+      if (o === v || o === f || !o.alive || !this.foe(f.faction, o.faction)) continue
+      const dx = o.x - e.vx
+      const dz = o.z - e.vz
+      const d = Math.hypot(dx, dz) || 1
+      if (d > ENDING.push) continue
+      o.kx += (dx / d) * ENDING.pushKnock
+      o.kz += (dz / d) * ENDING.pushKnock
+    }
+    if (v.alive) {
+      const kind = this.balanceKind(v)
+      const vk = e.soldier ? 'soldier' : kind === 'warlord' ? 'rival' : 'captain'
+      const dmg = endDamage(vk, v.hp, v.maxHp, 1) // a rival's bar is one pip: the Ending takes it
+      v.hp -= dmg
+      v.hurt = 0.2
+      v.hitsN++
+      v.hitT = 0
+      this.lastDamage = dmg
+      if (f.role === 'player') this.stats.damage += dmg
+      this.popup(v.x, g + 1.8, v.z, dmg, f.faction, v.role === 'player')
+      if (this.labOn) this.labLog('hit', f, v, { dmg, note: `ending ${e.m.name}` })
+      if (v.role === 'player') this.playerHurt(0.8, f.x, f.z)
+      this.fight.endBreakOf(v.id)
+      if (v.hp <= 0 || e.soldier) {
+        this.fell(v, f)
+        // soldiers leave as ash / mist / stone / wind: the body is taken off at once, the effect carries on
+        if (e.soldier && v.role !== 'player' && !v.hero) v.deadT = BODY.stay + BODY.sink - 0.001
+      } else {
+        // captains: kneel smoking (Fire) / frozen kneeling (Water) / thrown out of the stone (Earth) / slammed down (Air)
+        v.downT = 0
+        v.stunT = Math.max(v.stunT, e.m.kneel)
+        if (el === 'fire') {
+          v.burnT = Math.max(v.burnT, 2)
+          v.burnDps = Math.max(v.burnDps, 3)
+        } else if (el === 'water') v.frostT = Math.max(v.frostT, e.m.kneel + 0.5)
+        else if (el === 'earth') {
+          launchUp(v.mv, Math.sqrt(2 * 26 * 1.2))
+          v.kx += Math.sin(e.yaw) * 6
+          v.kz += Math.cos(e.yaw) * 6
+        }
+      }
+    }
+    // the blow's look
+    if (el === 'fire') {
+      this.fire.ring(e.vx, e.vz, g, 'ground', 1.6)
+      this.fire.scorchAt(e.vx, e.vz, 1.4, false)
+    } else if (el === 'water') {
+      this.water.shatter(e.vx, g + 1, e.vz, 1, g)
+      this.water.wetAt(e.vx, e.vz, 1.6)
+    } else if (el === 'earth') {
+      this.sig.spike(e.vx, e.vz, e.soldier ? 1.4 : 1.0)
+      this.earthShake(e.vx, e.vz, 0.3)
+    } else this.airBurst(e.vx, e.vz, e.soldier ? 'gust' : 'slam', 0.8)
+    this.addSurge(f, 'ending')
+    this.fight.refillShed(f.id, ENDING.shedPips)
+    this.fight.event('ending-blow', f.id, v.id, e.m.name)
+  }
+
+  /** a soldier leaving: ash and embers blow away, mist drifts off, stone crumbles, wind carries it up */
+  private endingFade(e: Game['ends'][number], dt: number): void {
+    e.puffT -= dt
+    if (e.puffT > 0 || !this.nearCamera(e.vx, e.vz)) return
+    e.puffT = 0.05
+    const m = e.m
+    const k = 1 - Math.min(1, Math.max(0, (e.t - m.blow) / (m.time - m.blow)))
+    const n = Math.max(1, Math.round(this.fire.count(END_PARTICLES.high / 10) * k))
+    const g = heightAt(e.vx, e.vz)
+    const wx = Math.sin(e.yaw)
+    const wz = Math.cos(e.yaw)
+    for (let i = 0; i < n; i++) {
+      const y = g + 0.2 + Math.random() * 1.6
+      const ox = (Math.random() - 0.5) * 0.6
+      const oz = (Math.random() - 0.5) * 0.6
+      const x = e.vx + ox
+      const z = e.vz + oz
+      switch (m.soldier) {
+        case 'ash':
+          if (i % 2) this.fx.emberFall(x, y, z, wx * 1.5, 0.8, wz * 1.5, g)
+          else this.smokeFx.smoke(x, y, z, wx * 1.2, 0.7, wz * 1.2, 1.2, 12, 0.25)
+          break
+        case 'mist':
+          this.smokeFx.mist(x, y, z, wx * 0.6 + ox, 0.5, wz * 0.6 + oz, 1.2, 18)
+          if (i % 3 === 0) this.fx.glint(x, y, z, 0, 0.4, 0, 0.6, 6)
+          break
+        case 'stone':
+          this.fx.crumble(x, y, z, g)
+          break
+        default:
+          this.fx.leaf(x, y, z, ox * 2, 4 + Math.random() * 2, oz * 2)
+          this.smokeFx.mist(x, y, z, ox, 3, oz, 0.8, 12)
+      }
+    }
+  }
+
+  // ---------------- combat-depth 32: rival captains (D11, rival.ts) ----------------
+
+  private stepRival(dt: number): void {
+    const rv = this.rival
+    if (rv) {
+      const f = rv.f
+      if (!f.alive) {
+        this.rival = null
+        return
+      }
+      const ph = rivalPhase(rv.pips, f.hp / f.maxHp)
+      if (ph > rv.phase) {
+        rv.phase = ph
+        f.stunT = Math.max(f.stunT, RIVAL.pose)
+        f.speed *= RIVAL.phaseSpeed
+        f.period /= RIVAL.phaseSpeed
+        this.announce(rivalLine(rv.el, ph as 2 | 3))
+        // phase 3: Last Breath and an Ultimate when the meter allows (the meter fills for it)
+        if (ph === 3) this.surgeV.set(f.id, Math.max(this.surgeOf(f), SURGE.max))
+        this.fight.event('rival-phase', f.id, -1, `${ph}`)
+        if (this.labOn) this.labLog('rival-phase', f, null, { note: `${ph}` })
+      }
+      return
+    }
+    if (this.rivalCalled || this.phase !== 'play' || this.mode.id !== 'depth' || this.labOn) return
+    this.rivalCheckT -= dt
+    if (this.rivalCheckT > 0) return
+    this.rivalCheckT = 1
+    if (rivalCall(this.matchTime, this.stats.kills)) this.callRival()
+  }
+
+  /** the enemy city's rival takes the field, 22 m from the player towards that city */
+  private callRival(el?: ElementId): Fighter | null {
+    const p = this.player()
+    if (!p) return null
+    const pick = el ?? ORDER.find((e) => this.foe(e, this.element) && this.coreState[e]?.alive) ?? ORDER.find((e) => this.foe(e, this.element))
+    if (!pick) return null
+    this.rivalCalled = true
+    const dx = LAYOUTS[pick].x - p.x
+    const dz = LAYOUTS[pick].z - p.z
+    const d = Math.hypot(dx, dz) || 1
+    const k = Math.min(RIVAL.spawnDist, d * 0.5)
+    const x = p.x + (dx / d) * k
+    const z = p.z + (dz / d) * k
+    const f = this.spawnFighter(pick, 'skirmish', x, z, Math.atan2(p.x - x, p.z - z), pick, { cls: 'samurai' })
+    f.maxHp *= RIVAL.hpK
+    f.hp = f.maxHp
+    f.damage *= RIVAL.damageK
+    this.rival = { f, el: pick, pips: RIVAL.pips, phase: 1, perils: 0 }
+    this.surgeV.set(f.id, 100)
+    this.announce(rivalLine(pick, 'enter'))
+    this.music.stinger('wave')
+    this.fight.event('rival', f.id, -1, rivalFullName(pick))
+    return f
+  }
+
+  // ---------------- combat-depth 35: Duel mode (D12, duel.ts) ----------------
+
+  private setupDuel(p: Fighter): void {
+    const d = this.setup.duel ?? { foe: 'fire', rounds: 3 as const, standoff: true, dojo: null }
+    this.duelPick = parseFoe(d.foe, ORDER.find((e) => e !== p.faction) ?? 'fire')
+    if (this.duelPick.el === p.faction && !this.foe(p.faction, this.duelPick.el)) this.duelPick = { el: ORDER.find((e) => e !== p.faction) ?? 'fire', rival: this.duelPick.rival }
+    this.duel = newDuel(d.rounds)
+    if (!this.duelHud) this.duelHud = new DuelHud(this.hud)
+    const el = this.duelPick.el
+    const s = DUEL.start
+    if (d.dojo) {
+      // the Dojo: the practice dummy with the behaviour picked in the setup
+      this.labOn = true
+      this.labQuiet = true
+      const f = this.spawnFighter(el, 'skirmish', s.x + DUEL.apart / 2, s.z, -Math.PI / 2, el, { cls: 'samurai' })
+      this.labDummy = { id: f.id, behaviour: normalizeBehaviour(d.dojo), t: 0, swings: 0, perils: 0, homeX: f.x, homeZ: f.z }
+      this.duelFoe = f
+    } else {
+      const f = this.spawnFighter(el, 'skirmish', s.x + DUEL.apart / 2, s.z, -Math.PI / 2, el, { cls: 'samurai' })
+      this.duelFoe = f
+      f.damage *= DUEL.foeDamage // smoothness pass (Tim 12 Dec): no more one-second stun from every ordinary blow
+      if (this.duelPick.rival) {
+        f.maxHp *= RIVAL.hpK
+        f.hp = f.maxHp
+        f.damage *= RIVAL.damageK
+        this.rival = { f, el, pips: 1, phase: 1, perils: 0 }
+        this.rivalCalled = true
+      }
+    }
+    this.duelRound(true)
+  }
+
+  /** both back to their marks, health full, Balance / Energy / Shed pips reset; Surge carries (D12) */
+  private duelRound(first: boolean): void {
+    const p = this.player()
+    const f = this.duelFoe
+    if (!p || !f) return
+    const s = DUEL.start
+    for (const [g, side] of [[p, -1], [f, 1]] as const) {
+      if (!g.alive || !first) this.reviveHero(g, 1)
+      g.hp = g.maxHp
+      g.x = s.x + (side * DUEL.apart) / 2
+      g.z = s.z
+      g.yaw = side < 0 ? Math.PI / 2 : -Math.PI / 2
+      this.fight.resetFighter(g.id)
+      this.grey.delete(g.id)
+      this.awaken.delete(g.id)
+    }
+    if (this.duelPick.rival && !this.rival && !this.labDummy) this.rival = { f, el: this.duelPick.el, pips: 1, phase: 1, perils: 0 }
+    this.energy = SIGNATURE.energy.max
+    this.camYaw = Math.PI / 2
+    this.duelHud?.say(this.duel ? roundLabel(this.duel) : '')
+  }
+
+  private stepDuelMode(dt: number): void {
+    const d = this.duel!
+    const p = this.player()
+    const f = this.duelFoe
+    if (!p || !f) return
+    const ps = p.alive ? p.hp / p.maxHp : 0
+    const fs = f.alive ? f.hp / f.maxHp : 0
+    const ev = this.labDummy ? null : stepDuel(d, dt, ps, fs)
+    if (this.labDummy && d.phase === 'intro') {
+      // the Dojo has no rounds: straight to practice
+      d.phase = 'fight'
+      this.duelHud?.say('Dojo')
+      this.duelCallT = 1.2
+    }
+    if (ev === 'hajime') {
+      this.duelHud?.say('Hajime!')
+      this.duelCallT = 1
+      if (this.setup.duel?.standoff !== false && f.alive) this.startStandoff(f)
+    } else if (ev === 'round-end') {
+      const w = d.lastWinner
+      this.duelHud?.say(w === 'draw' ? 'Draw' : (ps <= 0 || fs <= 0 ? 'K.O.' : 'Time') + (w === 'player' ? ' · You win the round' : ' · Round lost'))
+      this.duelCallT = DUEL.outro
+      this.sOff = null
+    } else if (ev === 'next') this.duelRound(false)
+    if (this.duelCallT > 0) {
+      this.duelCallT -= dt
+      if (this.duelCallT <= 0 && d.phase === 'fight') this.duelHud?.say('')
+    }
+    // before the fight and between rounds both stand still
+    if (d.phase !== 'fight') {
+      for (const g of [p, f]) if (g.alive) g.stunT = Math.max(g.stunT, 0.1)
+    }
+    // the soft ring: pushed back towards the middle, never out
+    for (const g of [p, f]) {
+      const dx = g.x - DUEL.centre.x
+      const dz = g.z - DUEL.centre.z
+      const dd = Math.hypot(dx, dz)
+      const push = ringPush(dd)
+      if (push > 0) {
+        g.kx -= (dx / dd) * push * dt * 3.2
+        g.kz -= (dz / dd) * push * dt * 3.2
+      }
+    }
+    const line = this.labDummy ? 'Dojo: practise on the dummy' : `${roundLabel(d)} · ${d.wins[0]} – ${d.wins[1]}`
+    this.view.duel = { status: d.phase === 'done' ? d.status : 'play', line }
+  }
+
+  private updateDuelHud(): void {
+    const d = this.duel
+    const p = this.player()
+    const f = this.duelFoe
+    if (!d || !p || !f || !this.duelHud) return
+    const col = (el: ElementId): string => `#${ELEMENTS[el].accent.toString(16).padStart(6, '0')}`
+    const foeName = this.duelPick.rival ? RIVALS[this.duelPick.el].name : this.labDummy ? 'Dummy' : `${ELEMENTS[this.duelPick.el].name} captain`
+    this.duelHud.update(
+      { name: 'You', hp: p.alive ? p.hp / p.maxHp : 0, balance: this.fight.balanceShare(p.id), surge: this.surgeOf(p), wins: d.wins[0], color: col(p.faction) },
+      { name: foeName, hp: f.alive ? f.hp / f.maxHp : 0, balance: this.fight.balanceShare(f.id), surge: this.surgeOf(f), wins: d.wins[1], color: col(this.duelPick.el) },
+      this.labDummy ? DUEL.roundTime : timeLeft(d),
+      toWin(d.rounds),
+    )
+    if (this.labDummy) this.updateDojo(p, f) // combat-depth 36
+  }
+
+  /** combat-depth 36: the Dojo read-out from the lab log, and its Reset button */
+  private updateDojo(p: Fighter, f: Fighter): void {
+    if (!this.dojoHud) this.dojoHud = new DojoHud(this.hud, GUARD.parryWindow, GUARD.perfectWindow)
+    const log = this.combatLog
+    for (let i = this.dojoSeen; i < log.length; i++) {
+      const e = log[i]
+      const toPlayer = e.on === p.id && e.by === f.id
+      if (!toPlayer && !(e.by === p.id && e.on === f.id)) continue
+      if (!['parried', 'blocked', 'hit'].includes(e.kind) && !e.kind.startsWith('peril-')) continue
+      this.dojoLast = dojoRead({ kind: e.kind, toPlayer, pressAgo: e.pressAgo, note: e.note, dmg: e.dmg }, GUARD.parryWindow, GUARD.perfectWindow)
+    }
+    this.dojoSeen = log.length
+    if (log.length >= 300) {
+      // the log is capped (oldest dropped): start over
+      log.length = 0
+      this.dojoSeen = 0
+    }
+    const c = this.comboRun
+    this.dojoHud.update(this.dojoLast, this.matchTime - c.t <= 1.2 ? c.n : 0, this.lastDamage, this.fight.balanceShare(f.id))
+    if (this.dojoHud.resetTapped) {
+      this.dojoHud.resetTapped = false
+      this.duelRound(false)
+      this.dojoLast = { line: 'Reset', tone: 'info', mark: -1 }
+    }
+  }
+
+  // ---------------- combat-depth 34: Challenge and standoff (D8, standoff.ts) ----------------
+
+  private standSkill(f: Fighter): StandSkill {
+    if (this.rival?.f === f) return 'rival'
+    const k = this.skillName(f)
+    return k === 'recruit' || k === 'shogun' ? k : 'samurai'
+  }
+
+  /** the foe a challenge would go to now, or null */
+  private challengeFoe(p: Fighter): Fighter | null {
+    if (this.sOff || this.ult || this.phase !== 'play') return null
+    const id = this.fight.target
+    const t = id >= 0 ? this.fighters.find((o) => o.id === id) : undefined
+    if (!t || !t.alive || this.fight.isBroken(t.id)) return null
+    const quiet = this.matchTime - (this.struckAt.get(t.id) ?? -99)
+    return canChallenge(Math.hypot(t.x - p.x, t.z - p.z), quiet, this.isBotCaptain(t)) ? t : null
+  }
+
+  /** the chip (phone), or block held 0.6 s standing still (keyboard / controller LT) */
+  private challengeInput(p: Fighter, mag: number, dt: number): void {
+    const foe = this.challengeFoe(p)
+    if (!this.sOffHud) this.sOffHud = new StandoffHud(this.hud)
+    this.sOffHud.chipShown(!!foe && !this.sOff)
+    const tapped = this.sOffHud.tapped
+    this.sOffHud.tapped = false
+    if (!foe) {
+      this.challengeHold = 0
+      return
+    }
+    this.challengeHold = this.input.block && mag < 0.1 ? this.challengeHold + dt : 0
+    if (tapped || this.challengeHold >= STANDOFF.holdStart) {
+      this.challengeHold = 0
+      this.startStandoff(foe)
+    }
+  }
+
+  private startStandoff(foe: Fighter, seed = Math.floor(Math.random() * 1e9)): boolean {
+    const p = this.player()
+    if (!p || !foe.alive || this.sOff) return false
+    const yaw = Math.atan2(foe.x - p.x, foe.z - p.z)
+    const fx = p.x + Math.sin(yaw) * STANDOFF.distance
+    const fz = p.z + Math.cos(yaw) * STANDOFF.distance
+    cancelCombo(p.combo)
+    cancelCharge(p.strike)
+    p.grd.holding = false
+    this.sOff = { foe, plan: makePlan(this.standSkill(foe), seed), t: 0, held: false, released: null, result: 'pending', px: p.x, pz: p.z, fx, fz, yaw, feintI: 0, slid: false }
+    this.holdBackUntil = this.matchTime + STANDOFF.holdBackAfter
+    this.audio.duck(0.9)
+    this.sOffHud?.say('Standoff', 'Hold Punch, let go when his foot slides. Move to skip.')
+    this.fight.event('standoff', p.id, foe.id)
+    if (this.labOn) this.labLog('standoff', p, foe, { note: `slide ${this.sOff.plan.slideAt.toFixed(2)} feints ${this.sOff.plan.feints.length}` })
+    return true
+  }
+
+  private stepStandoff(dt: number): void {
+    const p = this.player()
+    const so = this.sOff
+    if (!so) {
+      this.stepStreak(dt)
+      return
+    }
+    const f = so.foe
+    if (!p || !p.alive || !f.alive) {
+      this.endStandoff()
+      return
+    }
+    so.t += dt
+    // both stand still, facing each other 5 m apart
+    p.x = so.px
+    p.z = so.pz
+    p.kx = p.kz = 0
+    p.yaw = so.yaw
+    f.x = so.fx
+    f.z = so.fz
+    f.kx = f.kz = 0
+    f.yaw = so.yaw + Math.PI
+    f.swing = -1
+    f.cooldown = Math.max(f.cooldown, 0.5)
+    f.grd.holding = false
+    // feints: a shout and a shoulder twitch (the glint flickers and dies), no foot movement
+    while (so.feintI < so.plan.feints.length && so.t >= so.plan.feints[so.feintI]) {
+      so.feintI++
+      this.addTell(f, 0.4, 'heavy')
+      this.tellVis.feint(f.id, this.matchTime)
+      f.hitT = 0.15
+      this.audio.swing()
+    }
+    // the real attack: the front foot slides first
+    if (!so.slid && so.t >= so.plan.slideAt) {
+      so.slid = true
+      so.fx -= Math.sin(so.yaw) * 0.35
+      so.fz -= Math.cos(so.yaw) * 0.35
+      f.cast = 'Kata_Cannon'
+      f.castLead = STANDOFF.slide
+      this.addTell(f, STANDOFF.slide, 'heavy')
+      this.audio.footstep({ surface: 'dirt', pace: 'run', step: 1, armour: 0.6, cloth: 0.5, wet: false })
+    }
+    const held = this.input.attack
+    // smoothness pass (Tim, 12 Dec: Duel "not very good movement"): before Punch is held, pushing the stick,
+    // jumping or dodging skips the standoff with no penalty, so it never traps someone who just wants to fight
+    if (!held && !so.held && (Math.hypot(this.input.forward, this.input.strafe) > STANDOFF_SKIP || this.edge.jump || this.edge.dodge)) {
+      if (this.labOn) this.labLog('standoff-skip', p, f)
+      this.endStandoff()
+      this.sOffHud?.say('Standoff skipped', '')
+      setTimeout(() => this.sOffHud?.say(''), 1000)
+      f.cooldown = Math.max(f.cooldown, 0.6)
+      return
+    }
+    if (held) so.held = true
+    else if (so.held && so.released === null) so.released = so.t
+    const r = judge(so.plan, so.released, so.t)
+    if (r !== 'pending') this.resolveStandoff(r)
+  }
+
+  private resolveStandoff(r: StandResult): void {
+    const so = this.sOff!
+    const p = this.player()!
+    const f = so.foe
+    so.result = r
+    this.standoffLog.push({ result: r, at: so.released ?? so.t, plan: so.plan })
+    if (this.standoffLog.length > 20) this.standoffLog.shift()
+    if (r === 'win') {
+      // "Clean Draw": a soldier dies; a captain loses 40% and is Broken; a rival 25%
+      const kind = this.balanceKind(f)
+      const vk = kind === 'soldier' || kind === 'vanguard' ? 'soldier' : kind === 'rival' ? 'rival' : 'captain'
+      const dmg = winDamage(vk, f.hp, f.maxHp)
+      f.hp -= dmg
+      f.hitsN++
+      f.hitT = 0
+      this.popup(f.x, heightAt(f.x, f.z) + 1.8, f.z, dmg, p.faction, false)
+      this.stats.damage += dmg
+      this.feel.hitStop(HIT_STOP.perfectParry)
+      this.feel.addTrauma(0.3)
+      this.audio.finisher(1.4)
+      this.punchBurst(p, 3)
+      this.sOffHud?.say('Clean Draw', '')
+      if (this.labOn) this.labLog('standoff-win', p, f, { dmg })
+      if (f.hp <= 0 || vk === 'soldier') this.fell(f, p)
+      else this.fight.balanceAdd({ id: f.id, kind, player: false }, p.id, 99999)
+      this.addSurge(p, 'perfectParry')
+      this.sOffAfter = { until: this.matchTime + 3, cut: 0, near: -1, inAt: -1, wasHeld: this.input.attack }
+    } else {
+      // lost: 20% health and a 0.8 s stagger, and the fight starts
+      p.hp -= p.maxHp * STANDOFF.loseShare
+      p.stunT = Math.max(p.stunT, STANDOFF.loseStagger)
+      this.playerHurt(0.8, f.x, f.z)
+      this.sOffHud?.say(r === 'feint' ? 'Fooled' : r === 'early' ? 'Too soon' : 'Too late', '')
+      if (this.labOn) this.labLog('standoff-lose', f, p, { note: r })
+      if (p.hp <= 0) this.fell(p, f)
+      f.cooldown = 0
+    }
+    this.fight.event(`standoff-${r}`, p.id, f.id)
+    this.sOff = null
+    setTimeout(() => this.sOffHud?.say(''), 1400)
+  }
+
+  /** after a win: up to 2 soldiers charge one after another; let go of Punch as each comes within 2.5 m */
+  private stepStreak(_dt: number): void {
+    const a = this.sOffAfter
+    const p = this.player()
+    if (!a || !p || this.matchTime > a.until || a.cut >= STANDOFF.streak) {
+      this.sOffAfter = null
+      return
+    }
+    let near: Fighter | null = null
+    let nd = Infinity
+    for (const o of this.fightersNear(p.x, p.z, STANDOFF.streakRange + 1)) {
+      const k = this.balanceKind(o)
+      if (!o.alive || !this.foe(o.faction, p.faction) || (k !== 'soldier' && k !== 'vanguard')) continue
+      const d = Math.hypot(o.x - p.x, o.z - p.z)
+      if (d < nd) {
+        nd = d
+        near = o
+      }
+    }
+    if (near && near.id !== a.near) {
+      a.near = near.id
+      a.inAt = this.matchTime
+    }
+    const held = this.input.attack
+    if (a.wasHeld && !held && near && streakCut(nd, this.matchTime - a.inAt)) {
+      a.cut++
+      a.until = this.matchTime + 3
+      this.punchBurst(p, 3)
+      this.audio.finisher(1)
+      if (this.labOn) this.labLog('standoff-streak', p, near, { note: `${a.cut}` })
+      this.fell(near, p)
+    }
+    a.wasHeld = held
+  }
+
+  private endStandoff(): void {
+    this.sOff = null
+    this.sOffHud?.say('')
+  }
+
+  // ---------------- combat-depth 31: peril attacks (D10, peril.ts) ----------------
+
+  /** a bot with a peril uses it when its target is in reach and its peril has cooled down */
+  private botPeril(f: Fighter): boolean {
+    const tgt = this.minds.get(f)?.target
+    if (!tgt || !tgt.alive || (this.perilCd.get(f.id) ?? 0) > this.matchTime) return false
+    let kind: PerilKind | null = null
+    let name = ''
+    let cd = PERIL.cooldown.captain
+    if (this.rival && this.rival.f === f) {
+      // combat-depth 32: the rival's two perils by turns, more often in later phases
+      const rp = rivalPeril(this.rival.el, this.rival.perils)
+      kind = rp.kind
+      name = rp.name
+      cd = RIVAL.perilEvery[this.rival.phase - 1]
+    } else if (f.legion === 'brute') {
+      kind = 'grab'
+      name = PERIL_NAME.brute
+      cd = PERIL.cooldown.brute
+    } else if (f.legion === 'warlord') {
+      kind = Math.random() < 0.5 ? 'sweep' : 'grab'
+      name = PERIL_NAME[`warlord-${kind}`]
+      cd = PERIL.cooldown.warlord
+    } else if (this.isBotCaptain(f) && this.skillName(f) === 'shogun') {
+      kind = CAPTAIN_PERIL[f.bendEl]
+      name = PERIL_NAME[`captain-${f.bendEl}`]
+    }
+    if (!kind) return false
+    const d = Math.hypot(tgt.x - f.x, tgt.z - f.z)
+    if (d > PERIL.reach[kind] * 0.85 || (kind === 'thrust' && d < 2.5)) return false
+    if (Math.random() > 0.35) {
+      this.perilCd.set(f.id, this.matchTime + 1.5) // not every chance: look again in a moment
+      return false
+    }
+    if (!this.startPeril(f, kind, tgt, name)) return false
+    if (this.rival?.f === f) this.rival.perils++
+    this.perilCd.set(f.id, this.matchTime + cd)
+    f.cooldown = PERIL.warn + 0.8
+    return true
+  }
+
+  private startPeril(f: Fighter, kind: PerilKind, v: Fighter, name: string): boolean {
+    if (!f.alive || !v.alive || this.perils.some((e) => e.by === f) || this.ends.some((e) => e.by === f || e.v === f)) return false
+    cancelCombo(f.combo)
+    f.swing = -1
+    const hv = this.heavyOf(f)
+    if (heavyBusy(hv)) cancelHeavy(hv)
+    const yaw = Math.atan2(v.x - f.x, v.z - f.z)
+    f.yaw = yaw
+    f.cast = kind === 'sweep' ? 'Kata_Tide' : kind === 'grab' ? 'Kata_Palm' : kind === 'storm' ? 'Kata_Lightning' : 'Kata_Cannon'
+    f.castLead = PERIL.warn
+    f.castFaceT = Math.max(f.castFaceT, PERIL.warn + 0.2)
+    const ring = this.perilVis.take()
+    // a bot victim may find the right answer, by its skill
+    const answer = v.role === 'player' ? -1 : Math.random() < (PERIL.botAnswer[this.skillName(v)] ?? 0.45) ? 1 : 0
+    this.perils.push({ by: f, v, kind, name, t: 0, yaw, x: f.x, z: f.z, done: false, outcome: '', jumps: v.mv.airJumpsUsed, ring, answer })
+    this.addTell(f, PERIL.warn, 'unblockable')
+    if (v.role === 'player' || f.role === 'player' || this.nearCamera(f.x, f.z)) this.audio.peril(v.role === 'player' ? undefined : this.soundAt(f))
+    this.fight.event('peril', f.id, v.id, `${kind} ${name}`)
+    if (this.labOn) this.labLog('peril', f, v, { note: `${kind} ${name}` })
+    return true
+  }
+
+  private stepPerils(dt: number): void {
+    for (let i = this.perils.length - 1; i >= 0; i--) {
+      const e = this.perils[i]
+      e.t += dt
+      const f = e.by
+      const v = e.v
+      if (!e.done) {
+        if (!f.alive || f.downT >= 0 || (this.fight.isBroken(f.id) && e.t < PERIL.warn)) {
+          this.endPeril(i)
+          continue
+        }
+        f.x = e.x
+        f.z = e.z
+        f.kx = f.kz = 0
+        if (e.t < PERIL.warn - 0.15 && v.alive) e.yaw = Math.atan2(v.x - f.x, v.z - f.z)
+        f.yaw = e.yaw
+        if (e.ring >= 0) this.perilVis.place(e.ring, f.x, heightAt(f.x, f.z), f.z, Math.min(1, e.t / PERIL.warn))
+        // a bot victim's answer, just before it lands
+        if (e.answer === 1 && e.t >= PERIL.warn - 0.18) {
+          e.answer = 2
+          if (perilAnswer(e.kind) === 'jump') launchUp(v.mv, 8)
+          else {
+            const act = this.botAct(v)
+            const dx = v.x - f.x
+            const dz = v.z - f.z
+            const d = Math.hypot(dx, dz) || 1
+            const side = Math.random() < 0.5 ? 1 : -1
+            act.dodgeAt = this.matchTime
+            act.dodgeX = (-dz / d) * side
+            act.dodgeZ = (dx / d) * side
+          }
+        }
+        if (e.t >= PERIL.warn) this.perilBlow(e)
+      } else if (e.kind === 'sweep' && e.outcome === 'avoided' && v.alive) {
+        // Head Stomp: jump again on top of the attacker within 0.4 s of the sweep
+        const since = e.t - PERIL.warn
+        if (headStomp(since, Math.hypot(v.x - f.x, v.z - f.z), v.mv.airJumpsUsed > e.jumps)) {
+          e.outcome = 'stomped'
+          this.fight.balanceAdd({ id: f.id, kind: this.balanceKind(f), player: f.role === 'player' }, v.id, PERIL.stompBalance)
+          launchUp(v.mv, PERIL.stompBounce)
+          this.feel.hitStop(0.06)
+          this.punchBurst(v, 2)
+          this.fight.event('head-stomp', v.id, f.id)
+          if (this.labOn) this.labLog('head-stomp', v, f, { note: e.name })
+        }
+      }
+      if (e.done && e.t >= PERIL.warn + PERIL.stompWindow + 0.05) this.endPeril(i)
+    }
+  }
+
+  private endPeril(i: number): void {
+    const e = this.perils[i]
+    if (e.ring >= 0) this.perilVis.give(e.ring)
+    this.perils.splice(i, 1)
+  }
+
+  private perilBlow(e: Game['perils'][number]): void {
+    e.done = true
+    if (e.ring >= 0) {
+      this.perilVis.give(e.ring)
+      e.ring = -1
+    }
+    const f = e.by
+    const v = e.v
+    const g = heightAt(v.x, v.z)
+    let dx = v.x - f.x
+    let dz = v.z - f.z
+    let dist = Math.hypot(dx, dz)
+    // the thrust dashes in: the attacker ends 1 m short of where the target stands (or at its reach)
+    if (e.kind === 'thrust') {
+      const go = Math.max(0, Math.min(PERIL.reach.thrust, dist - PERIL.thrustStop))
+      const ux = dx / (dist || 1)
+      const uz = dz / (dist || 1)
+      f.x += ux * go
+      f.z += uz * go
+      if (f.bendEl === 'fire') for (let k = 0; k < this.fire.count(10); k++) this.fx.flame(f.x - ux * k * 0.6, heightAt(f.x, f.z) + 1, f.z - uz * k * 0.6, 0, 0.5, 0, 0.35, 10)
+      else this.airBurst(f.x, f.z, 'gust', 0.5)
+      dx = v.x - f.x
+      dz = v.z - f.z
+      dist = Math.hypot(dx, dz)
+    }
+    // the look of the blow
+    if (e.kind === 'sweep') {
+      if (f.bendEl === 'water') this.water.wave(f.x, f.z, e.yaw, 'sweep', PERIL.reach.sweep)
+      else this.earthShake(f.x, f.z, 0.3)
+    } else if (e.kind === 'storm') {
+      this.fire.ring(v.x, v.z, g, 'ground', 1.4)
+      this.airBurst(v.x, v.z, 'slam', 0.6)
+    } else if (e.kind === 'grab' && f.bendEl === 'earth') this.sig.spike(v.x, v.z, 0.9)
+    const inReach = e.kind === 'storm' ? dist <= PERIL.reach.storm : e.kind === 'thrust' ? dist <= PERIL.thrustStop + 1.4 : dist <= PERIL.reach[e.kind]
+    const dodging = isDodging(v.mv)
+    const toAtt = { x: -dx / (dist || 1), z: -dz / (dist || 1) }
+    const dodgeDot = dodging ? v.mv.dodgeDirX * toAtt.x + v.mv.dodgeDirZ * toAtt.z : NaN
+    const out = !v.alive || !inReach ? 'avoided' : perilOutcome(e.kind, { airborne: v.mv.y > 0.35, dodging, dodgeDot, blocking: v.grd.holding })
+    e.outcome = out
+    const strike = resist(v.faction, strikeFor(f.bendEl, f.damage * PERIL.damage[e.kind], false))
+    if (out === 'hit') {
+      this.hurtFighter(v, f, strike, null, true)
+      if (v.alive) {
+        if (e.kind === 'grab') v.stunT = Math.max(v.stunT, PERIL.grabHold)
+        if (e.kind === 'sweep' && v.downT < 0) {
+          v.downT = 0
+          v.stunT = Math.max(v.stunT, downTime())
+        }
+      }
+    } else if (out === 'countered') {
+      if (e.kind === 'thrust') this.fight.balanceAdd({ id: f.id, kind: this.balanceKind(f), player: f.role === 'player' }, v.id, PERIL.counterBalance)
+      else this.hurtFighter(f, v, { ...strike, damage: strike.damage * REDIRECT.damage }, null, true) // the storm thrown back
+    }
+    this.fight.event(`peril-${out}`, f.id, v.id, e.kind)
+    if (this.labOn) this.labLog(`peril-${out}`, f, v, { note: `${e.kind} ${e.name}` })
+  }
+
+  private endUlt(): void {
+    const u = this.ult
+    if (!u) return
+    this.ult = null
+    const f = u.by
+    f.mv.y = Math.max(0, f.mv.y)
+    if (u.phase === 'cine' && !u.hit) this.ultBlow(u)
+    if (u.kind === 'lastBreath') lastBreathDone(this.breathOf(f), u.landed, this.matchTime) // combat-depth 27
+    this.fight.event('ultimate-end', f.id, -1, u.landed ? 'landed' : 'missed')
+    if (this.labOn) this.labLog('ultimate-end', f, null, { note: u.landed ? 'landed' : 'missed' })
+  }
+
+  /** the side camera while the player's Ultimate (or one on the player) plays; none with Reduce motion */
+  private ultCamera(): void {
+    const u = this.ult
+    if (!u || u.phase !== 'cine' || this.reduceMotion || this.camPin) return
+    const p = this.player()
+    if (!p || (u.by !== p && !u.targets.includes(p))) return
+    const f = u.by
+    const spot = ultCameraSpot(u.yaw, u.t, u.m)
+    const mx = (u.x + u.cx) / 2
+    const mz = (u.z + u.cz) / 2
+    const cx = mx + spot.dx
+    const cz = mz + spot.dz
+    const k = Math.min(1, u.t / 0.15, (u.m.cine - u.t) / 0.15)
+    if (k <= 0) return
+    this.camera.position.lerp(this.cineAim.set(cx, Math.max(heightAt(cx, cz) + 0.8, heightAt(mx, mz) + spot.dy), cz), k)
+    const fwd = this.cineAim.set(0, 0, -1).applyQuaternion(this.camera.quaternion).multiplyScalar(6).add(this.camera.position)
+    fwd.lerp(this.cineLook.set(mx, heightAt(mx, mz) + 1.2 + f.mv.y * 0.5, mz), k)
+    this.camera.lookAt(fwd)
+  }
+
+  /** combat-depth 24: Surge Strike (D4): one segment; runs on the heavy machinery (heavy.ts kind 'surge'): two hits
+   * of armour in the 0.42 s startup, closes in up to 3 m, x2.0, 60 balance, knocks down. Bots use it too. */
+  private startSurgeStrike(f: Fighter): boolean {
+    const hv = this.heavyOf(f)
+    if (heavyBusy(hv) || (f.role === 'player' && this.drop)) return false
+    const left = spendSurge(this.surgeOf(f), 1)
+    if (left === null) return false
+    this.surgeV.set(f.id, left)
+    cancelCombo(f.combo)
+    f.swing = -1
+    this.assisted.delete(f.id)
+    startHeavy(hv, f.bendEl, 'surge')
+    this.heavyClip(f, hv)
+    this.enderStep(f)
+    if (f.role !== 'player') {
+      this.botHold.set(f.id, 0)
+      this.botHeavyFs.add(f)
+      this.warnSwing(f, SURGE_STRIKE.startup)
+    }
+    this.punchBurst(f, 2)
+    this.fight.event('surge-strike', f.id, -1)
+    if (this.labOn) this.labLog('surge-strike', f, null, { note: heavyMove(f.bendEl, 'surge').name })
+    return true
+  }
+
+  /** combat-depth 24: after a clean Surge Strike: a foe with a wall or tree right behind it is splatted (a free
+   * juggle), a Broken foe or one with its Balance bar 80% full crumples (1.2 s); otherwise it is knocked down. */
+  private surgeAfter(by: Fighter, v: Fighter): void {
+    const dx = v.x - by.x
+    const dz = v.z - by.z
+    const d = Math.hypot(dx, dz) || 1
+    const ux = dx / d
+    const uz = dz / d
+    let wall = false
+    for (const c of this.nearCircles(v.x, v.z)) {
+      const ox = c.x - v.x
+      const oz = c.z - v.z
+      const along = ox * ux + oz * uz
+      if (along <= 0) continue
+      if (Math.abs(ox * uz - oz * ux) < c.r + 0.3 && along - c.r < SURGE_STRIKE.wallRange) {
+        wall = true
+        break
+      }
+    }
+    if (wall) {
+      this.knockCut = v
+      v.sinceDown = 0 // no knockdown: the splat is a free juggle
+      launchUp(v.mv, Math.sqrt(2 * 26 * SURGE_STRIKE.wallPop))
+      juggleLaunch(this.juggleOf(v))
+      v.stunT = Math.max(v.stunT, 0.8)
+      if (by.role === 'player') {
+        this.risingAt = this.matchTime
+        this.risingOn = v.id
+      }
+      this.earthShake(v.x, v.z, 0.4)
+      this.fight.event('wall-splat', by.id, v.id)
+      if (this.labOn) this.labLog('wall-splat', by, v)
+    } else if (this.fight.isBroken(v.id) || this.fight.balanceShare(v.id) >= SURGE_STRIKE.crumpleShare) {
+      this.knockCut = v
+      v.sinceDown = 0
+      v.stunT = Math.max(v.stunT, SURGE_STRIKE.crumpleTime)
+      v.swing = -1
+      this.fight.event('crumple', by.id, v.id)
+      if (this.labOn) this.labLog('crumple', by, v)
+    }
+  }
+
+  /** combat-depth 24: each element's Surge Strike look (element visuals already in the game) */
+  private surgeLook(f: Fighter): void {
+    const x = f.x + Math.sin(f.yaw) * 1.4
+    const z = f.z + Math.cos(f.yaw) * 1.4
+    const g = heightAt(x, z)
+    if (f.bendEl === 'earth') {
+      this.sig.spike(x, z, 0.9)
+      this.earthShake(x, z, 0.5)
+    } else if (f.bendEl === 'fire') this.fire.ring(x, z, g, 'spin', 2.2)
+    else if (f.bendEl === 'air') this.airBurst(x, z, 'gust', 1)
+    else this.water.wave(f.x, f.z, f.yaw, 'sweep', 2.5)
+  }
+
+  /** combat-depth 24: an element move started while the Surge button is held: Empowered (free, x1.4) */
+  private empowered(f: Fighter): boolean {
+    const t = this.empowerUntil.get(f.id)
+    return t !== undefined && t > this.matchTime
+  }
+
+  private useEmpower(): void {
+    const p = this.player()
+    if (!p) return
+    const left = spendSurge(this.surgeOf(p), 1)
+    if (left === null) return
+    this.surgeV.set(p.id, left)
+    this.surgeBtn.used = true
+    this.empowerUntil.set(p.id, this.matchTime + 3)
+    this.punchBurst(p, 2)
+    this.fight.event('empower', p.id, -1)
+    if (this.labOn) this.labLog('empower', p, null)
+  }
+
+  private onParry(victim: Fighter, attacker: Fighter | null, melee: boolean, perfect = false): void {
     const mine = victim.role === 'player' || attacker?.role === 'player'
     this.audio.impact('parried', true, false, mine ? undefined : this.soundAt(victim))
     if (mine) this.audio.duck(0.7)
     victim.parries++
+    this.addSurge(victim, perfect ? 'perfectParry' : 'parry') // combat-depth 23
     // where the blades meet: in front of the defender at chest height; a bright burst of sparks and a flash
     const color = ELEMENTS[victim.faction].accent
     this.fx.parry(victim.x + Math.sin(victim.yaw) * 0.7, heightAt(victim.x, victim.z) + 1.3, victim.z + Math.cos(victim.yaw) * 0.7, color)
     if (victim.role === 'player') {
-      this.feel.hitStop(PARRY_HIT_STOP)
+      this.feel.hitStop(perfect ? HIT_STOP.perfectParry : PARRY_HIT_STOP) // combat-depth 6 / 16
       this.feel.addTrauma(0.28)
+    }
+    // combat-depth 6: a perfect parry (D2): slow motion and a chime when the player is in it, a flash on the
+    // defender's fists, a riposte window, and the element's flavour
+    if (perfect) {
+      if (mine) {
+        this.slowFight(REWARD.perfect.slowScale, REWARD.perfect.slowTime)
+        this.audio.chime()
+      }
+      if (this.fistTip(victim)) this.fx.parry(this.fistR.x, this.fistR.y, this.fistR.z, 0xffffff)
+      this.fight.grantBonus(victim.id, 'riposte', REWARD.perfect.riposteTime, REWARD.perfect.riposteDmg, REWARD.perfect.riposteBal, true)
+      if (victim.bendEl === 'earth') this.fight.giveArmour(victim.id, REWARD.earthArmour)
+      if (victim.bendEl === 'fire' && attacker && attacker.alive && melee) {
+        attacker.burnT = Math.max(attacker.burnT, REWARD.fireScorch)
+        attacker.burnDps = Math.max(attacker.burnDps, REWARD.fireScorchDps)
+      }
+      this.fight.event('perfect-parry', victim.id, attacker?.id ?? -1)
     }
     // Riposte: the defender's next swing comes sooner (for the player, the combo is ready at once).
     victim.cooldown *= 1 - GUARD.parryRiposte
     victim.combo.recoverT = 0
+    // combat-depth 5: Balance (D1): the parried attacker +30, the defender +4 (perfect parries: Step 6)
+    this.fight.balanceParry(this.balUnit(victim), attacker && melee && attacker.alive ? this.balUnit(attacker) : null, perfect, false)
     if (!attacker || !melee || !attacker.alive) return
-    attacker.stunT = GUARD.parryStagger
+    attacker.stunT = Math.max(attacker.stunT, perfect ? GUARD.perfectStagger : GUARD.parryStagger)
     attacker.swing = -1
     cancelCombo(attacker.combo)
     attacker.cooldown = Math.max(attacker.cooldown, GUARD.parryStagger)
@@ -7421,6 +9341,28 @@ export class Game {
 
   private fell(victim: Fighter, attacker: Fighter | null): void {
     if (!victim.alive) return
+    // combat-depth 32: a rival with a life pip left loses the pip instead (health back to full, a pose, a line)
+    const rv = this.rival
+    if (rv && rv.f === victim) {
+      if (rv.pips > 1) {
+        rv.pips--
+        victim.hp = victim.maxHp
+        victim.stunT = Math.max(victim.stunT, RIVAL.pose)
+        this.fight.endBreakOf(victim.id)
+        this.addSurge(victim, 'captainKill')
+        this.announce(`${RIVALS[rv.el].name} rises again!`)
+        this.fight.event('rival-pip', victim.id, attacker?.id ?? -1)
+        if (this.labOn) this.labLog('rival-pip', attacker, victim, { note: `${rv.pips} left` })
+        return
+      }
+      this.rivalBeaten = rv.el
+      this.rival = null
+      this.announce(rivalLine(rv.el, 'beaten'))
+      this.music.stinger('wave')
+      if (attacker && !this.foe(attacker.faction, this.element)) recordRival(rv.el)
+      if (this.labOn) this.labLog('rival-beaten', attacker, victim, { note: rivalFullName(rv.el) })
+    }
+    if (attacker && attacker !== victim) this.addSurge(attacker, this.balanceKind(victim) === 'soldier' || this.balanceKind(victim) === 'vanguard' ? 'soldierKill' : 'captainKill') // combat-depth 23
     if (attacker && !this.foe(attacker.faction, this.element)) this.noteBlow(victim.x, heightAt(victim.x, victim.z) + 1, victim.z)
     victim.hp = 0
     victim.alive = false
@@ -7464,6 +9406,8 @@ export class Game {
           ? 'You are down. A teammate can bring you back, or hold on until the wave is beaten.'
           : this.assault
           ? 'You fell. It cost a ticket; you come back at the war band\'s furthest spawn.'
+          : this.duel // combat-depth 38
+          ? 'K.O.'
           : 'You fell. The core calls you back.',
       )
       this.hintT = 3
@@ -7586,6 +9530,9 @@ export class Game {
   }
 
   private showEnd(): void {
+    this.duelHud?.hide() // combat-depth 35
+    this.dojoHud?.hide()
+    this.sOffHud?.hide()
     this.combat.clear()
     this.phase = 'ended'
     document.body.dataset.state = 'ended'
@@ -7649,6 +9596,18 @@ export class Game {
         revives: this.standRevives,
         endless: this.stand?.endless,
         best: standLineBest,
+        duel: this.duel
+          ? {
+              won: this.duel.wins[0],
+              lost: this.duel.wins[1],
+              foe: this.duelPick.rival ? rivalFullName(this.duelPick.el) : `the ${ELEMENTS[this.duelPick.el].name} captain`,
+              perfectParries: this.fight.mine.get('perfect-parry') ?? 0,
+              perfectDodges: this.fight.mine.get('perfect-dodge') ?? 0,
+              reactions: this.fight.mine.get('reaction') ?? 0,
+              endings: this.fight.mine.get('ending') ?? 0,
+              bestCombo: this.comboRun.best,
+            }
+          : undefined, // combat-depth 35
       },
       win ? this.winLine() : '',
     )
@@ -7677,7 +9636,7 @@ export class Game {
       xpLine.className = 'eba-end'
       dl.parentElement!.after(xpLine)
     }
-    xpLine.textContent = `${got.account.name}: +${got.gained} XP · ${lv.rank}, level ${lv.level}${got.levelUp ? ' — level up!' : ''}`
+    xpLine.textContent = `${got.account.name}: +${got.gained} XP · ${lv.rank}, level ${lv.level}${got.levelUp ? ' — level up!' : ''}${this.rivalBeaten ? ` · Rival beaten: ${rivalFullName(this.rivalBeaten)}` : ''}` // combat-depth 32
     el<HTMLButtonElement>('rematch').focus({ preventScroll: true })
 
     if (win) this.audio.victory()
@@ -8035,6 +9994,46 @@ export class Game {
     el('btn-art2').textContent = this.slotButton(this.slotB)
   }
 
+  /** The move wheel's items (Tim 12 Dec): the attack button's moves (the Harmonist's eight), then the skill button's. */
+  private wheelItems(): WheelItem[] {
+    const p = this.player()
+    const e = p?.bendEl ?? this.element
+    const out: WheelItem[] = []
+    if (this.harmonist) {
+      HARMONY_MOVES.forEach((m, i) => out.push({ key: `h${i}`, button: 'attack', name: this.moveName(m.slot, m.el), on: i === this.harmonyI }))
+    } else {
+      for (const k of KIT_LISTS.attack) out.push({ key: k, button: 'attack', name: this.moveName(k, e), on: k === this.slot })
+    }
+    for (const k of KIT_LISTS.skill) out.push({ key: k, button: 'skill', name: this.moveName(k, e), on: k === this.slotB })
+    return out
+  }
+
+  private moveName(slot: KitSlot, e: ElementId): string {
+    const t = techFor(e, slot)
+    if (t) return TECH.name[t]
+    if (slot === 'sig') return SIGNATURE.name[e]
+    if (slot === 'art') return ART[this.element].name
+    if (slot === 'tech1' || slot === 'tech2') return slot
+    return KIT_NAME[slot][e]
+  }
+
+  /** A move picked on the wheel goes on its button, as if Swap had stepped to it. */
+  private wheelPick(it: WheelItem): void {
+    if (this.phase !== 'play' || this.storm.active) return
+    if (it.button === 'skill') {
+      this.slotB = it.key as KitSlot
+      if (this.shotHold?.button === 'skill') this.shotHold = null
+      el('btn-art2').textContent = this.slotButton(this.slotB)
+      return
+    }
+    const p = this.player()
+    if (this.harmonist && p && it.key.startsWith('h')) this.useHarmony(p, Number(it.key.slice(1)))
+    else this.slot = it.key as KitSlot
+    this.flameOn = false
+    this.shotHold = null
+    el('btn-art').textContent = this.slotButton(this.slot)
+  }
+
   private slotButton(slot: KitSlot): string {
     const e = this.player()?.bendEl ?? this.element
     const t = techFor(e, slot)
@@ -8052,6 +10051,14 @@ export class Game {
     else if (slot === 'tech1' || slot === 'tech2') this.startTechnique(slot)
     else if (slot === 'shot') this.startShot(button)
     else this.startKit(slot)
+  }
+
+  /** Is the player's body free (Auto block)? Not attacking, charging, casting, dodging, stunned or in the air. */
+  private playerIdle(p: Fighter): boolean {
+    return (
+      !this.input.attack && !this.input.heavy && p.swing <= 0 && p.stunT <= 0 && p.downT < 0 && !p.cast && !isDodging(p.mv) &&
+      p.mv.grounded && !this.shotHold && !this.pounding && !heavyBusy(this.heavyOf(p)) && this.kitBusy <= 0
+    )
   }
 
   private kitReady(p: Fighter | undefined): p is Fighter {
@@ -8134,6 +10141,793 @@ export class Game {
   }
 
   /** The kit's host: hits, heals and pushes reach the game's fighters. */
+  // combat-depth 3: what the combat runner may ask of the game
+  private fightHost(): CombatHost {
+    const unitOf = (f: Fighter, out?: CombatUnit): CombatUnit => {
+      const u = out ?? ({} as CombatUnit)
+      u.id = f.id
+      u.faction = f.faction
+      u.x = f.x
+      u.z = f.z
+      u.yaw = f.yaw
+      u.alive = f.alive
+      u.hp = f.hp
+      u.maxHp = f.maxHp
+      u.player = f.role === 'player'
+      u.kind = this.balanceKind(f) // combat-depth 5
+      u.guarding = f.grd.holding
+      u.attacking = f.swing >= 0
+      u.staggered = f.stunT > 0
+      return u
+    }
+    const byId = (id: number) => this.fighters.find((f) => f.id === id)
+    return {
+      units: () => {
+        const list = this.fightUnits
+        list.length = this.fighters.length
+        for (let i = 0; i < this.fighters.length; i++) list[i] = unitOf(this.fighters[i], list[i])
+        return list
+      },
+      player: () => {
+        const p = this.player()
+        return p ? unitOf(p) : null
+      },
+      foe: (a, b) => this.foe(a, b),
+      camYaw: () => this.camYaw,
+      locked: () => -1, // one line to swap for look-and-move's lock-on once it is merged
+      hurt: (victim, attacker, strike, o) => {
+        const v = byId(victim)
+        if (v) this.hurtFighter(v, attacker === null ? null : byId(attacker) ?? null, strike, null, !!o?.unblockable)
+      },
+      stagger: (id, seconds) => {
+        const f = byId(id)
+        if (f) f.stunT = Math.max(f.stunT, seconds)
+      },
+      launch: (id, up) => {
+        const f = byId(id)
+        if (f) launchUp(f.mv, up)
+      },
+      push: (id, x, z, k) => {
+        const f = byId(id)
+        if (!f) return
+        const d = Math.hypot(x, z) || 1
+        f.kx += (x / d) * k
+        f.kz += (z / d) * k
+      },
+      shake: (k) => this.feel.addTrauma(k),
+      hitStop: (sec) => this.feel.hitStop(sec),
+      slowMo: (scale, sec) => this.slowFight(scale, sec),
+      // floating words and sounds arrive with the steps that use them (19: combat-text, element-sfx)
+      text: (_x, _y, _z, word) => this.fight.event('text', -1, -1, word),
+      sfx: (cue) => this.fight.event('sfx', -1, -1, cue),
+      // combat-depth 5: a full Balance bar: no attack, block or dodge for the break (the stagger pose shows it)
+      broken: (id, seconds, by) => {
+        const f = byId(id)
+        if (!f || !f.alive) return
+        if (by !== undefined && by !== id) this.addSurge(byId(by) ?? null, 'breakBalance') // combat-depth 23
+        f.stunT = Math.max(f.stunT, seconds)
+        f.swing = -1
+        cancelCombo(f.combo)
+        dropGuard(f.grd)
+        f.cooldown = Math.max(f.cooldown, seconds)
+        f.staggersN++
+        // no stagger chained onto the end of a break (the stagger guard counts from the break's end)
+        f.sinceStagger = -seconds
+        f.staggerLen = seconds
+        if (this.labOn) this.labLog('broken', null, f, { note: seconds.toFixed(2) })
+        if (f.role === 'player') this.feel.addTrauma(0.3)
+        else if (this.player() && this.fight.target === f.id) this.feel.hitStop(0.05)
+      },
+    }
+  }
+
+  // combat-depth 5: the Balance bars and the Ending marks, every frame on real time
+  private updateFightHud(raw: number, me: Fighter | null): void {
+    this.evadeVis.update(raw * (this.fightSlowT > 0 ? this.fightSlowK : 1)) // combat-depth 7
+    const marks = this.endMarks
+    marks.begin(raw)
+    if (this.duel) this.updateDuelHud() // combat-depth 35
+    // combat-depth 30: the attack glints ride the attacker's striking side
+    this.tellVis.update(this.matchTime, (id, out) => {
+      const f = this.tellF.get(id)
+      if (!f || !f.alive || f.stunT > 0) {
+        this.tellF.delete(id)
+        return false
+      }
+      const fx = Math.sin(f.yaw)
+      const fz = Math.cos(f.yaw)
+      out.set(f.x + fx * 0.55 - fz * 0.22, heightAt(f.x, f.z) + f.mv.y + 1.3, f.z + fz * 0.55 + fx * 0.22)
+      return true
+    })
+    if (me && this.fight.bal.size > 0) {
+      for (const f of this.fighters) {
+        if (f.alive && f !== me && this.fight.isBroken(f.id)) marks.add(f.x, heightAt(f.x, f.z) + f.mv.y, f.z)
+      }
+    }
+    marks.end()
+    // combat-depth 18: aura rims round the feet
+    const rims = this.auraRims
+    rims.begin()
+    if (this.auras.size > 0) {
+      const cx = this.camera.position.x
+      const cz = this.camera.position.z
+      for (const { f, s: a } of this.auras.values()) if (f.alive && a.kind) rims.add(f.x, f.z, a.kind, a.left, Math.hypot(f.x - cx, f.z - cz))
+    }
+    rims.end()
+    document.body.classList.toggle('eb-classic', !this.depth)
+    if (!me || !this.depth) {
+      this.fightHud.hide()
+      this.surgeTouch?.look('hidden', '')
+      return
+    }
+    const t = this.fight.target >= 0 ? this.fighters.find((f) => f.id === this.fight.target && f.alive) : undefined
+    this.fightHud.update(
+      raw,
+      this.fight.balanceShare(me.id),
+      this.fight.isBroken(me.id),
+      this.fight.shedPips(me.id),
+      t ? { name: `${ELEMENTS[t.faction].name} ${this.balanceKind(t)}`, hp: t.hp / t.maxHp, balance: this.fight.balanceShare(t.id), broken: this.fight.isBroken(t.id), edge: affinity(me.bendEl, t.bendEl, this.advantageOn), grey: (this.grey.get(t.id)?.hp ?? 0) / t.maxHp } : null, // combat-depth 20: edge; 26: grey
+      this.surgeView(me), // combat-depth 23
+    )
+    this.surgeButtonLook(me)
+  }
+
+  /** combat-depth 23: the player's Surge row */
+  private surgeView(me: Fighter): SurgeView {
+    return { value: this.surgeOf(me), awakened: this.awakened(me), lastBreath: this.breathReady(me) }
+  }
+
+  /** combat-depth 23: the round phone button: hidden in the Harmony Storm, red with Last Breath ready */
+  private surgeButtonLook(me: Fighter): void {
+    const b = this.surgeTouch
+    if (!b) return
+    if (!me.alive || this.storm.active) {
+      b.look('hidden', '')
+      return
+    }
+    const sv = this.surgeView(me)
+    const segs = segments(sv.value)
+    const look: SurgeLook = sv.lastBreath ? 'breath' : sv.awakened ? 'awake' : segs >= 3 && !this.harmonist ? 'full' : segs >= 1 ? 'lit' : 'dim'
+    b.look(look, sv.awakened ? 'Release' : sv.lastBreath ? 'Last Breath' : segs >= 3 && !this.harmonist ? 'Ultimate' : 'Surge')
+  }
+
+  // combat-depth 7: a dodge started just before a foe's blow lands is PERFECT (D2b): the blow whiffs (the
+  // roll's i-frames), the world slows when the player is in it, an after-image stays behind, and the dodger's next
+  // attack within 0.8 s is a COUNTER (+50% damage, +30 balance). Bots get the counter too (same rules).
+  private checkDodges(): void {
+    // combat-depth 8: bots that chose to shed on a hit this tick
+    while (this.shedQueue.length) {
+      const f = this.shedQueue.pop() as Fighter
+      if (f.alive) this.tryShed(f)
+    }
+    for (const d of this.fighters) {
+      if (!d.alive || !d.mv.dodged) continue
+      for (const a of this.fighters) {
+        if (!a.alive || a === d || !this.foe(a.faction, d.faction)) continue
+        if (Math.hypot(a.x - d.x, a.z - d.z) > a.reach + 1.5) continue
+        const tth = this.timeToBlow(a)
+        if (tth < 0 || !perfectDodge(tth, d.bendEl)) continue
+        this.fight.grantBonus(d.id, 'counter', EVADE.counterTime, EVADE.counterDmg, EVADE.counterBal, false)
+        this.fight.event('perfect-dodge', d.id, a.id, tth.toFixed(3))
+        this.addSurge(d, 'perfectDodge') // combat-depth 23
+        if (this.labOn) this.labLog('perfect-dodge', d, a, { note: 'COUNTER READY' })
+        if (d.role === 'player') {
+          this.slowFight(EVADE.slowScale, EVADE.slowTime)
+          this.evadeVis.afterImage(d.x, heightAt(d.x, d.z) + d.mv.y, d.z, d.yaw, d.bendEl)
+        }
+        break
+      }
+    }
+  }
+
+  /** combat-depth 9: the bot's combat numbers for its skill */
+  private botCombat(f: Fighter) {
+    return BOT_COMBAT[this.skillName(f) as keyof typeof BOT_COMBAT] ?? BOT_COMBAT.samurai
+  }
+
+  /** combat-depth 8: the bot skill's name (recruit / samurai / shogun) */
+  private skillName(f: Fighter): string {
+    const sk = this.skillOf(f)
+    return (Object.keys(SKILL) as (keyof typeof SKILL)[]).find((k) => SKILL[k] === sk) ?? 'samurai'
+  }
+
+  /** combat-depth 8: in hit-stun = staggered (not broken) or hit in the last 0.4 s */
+  private hitStunned(f: Fighter): boolean {
+    return (f.stunT > 0 && !this.fight.isBroken(f.id)) || (f.hitsN > 0 && f.hitT < 0.4)
+  }
+
+  /**
+   * combat-depth 8: Shed Step (D2b): out of hit-stun, with a pip, not broken: leave an element husk where you stood
+   * and blink 4 m behind (or beside) the last attacker, facing him, with 0.3 s of i-frames. False = nothing happened.
+   */
+  private tryShed(f: Fighter): boolean {
+    if (!this.hitStunned(f)) return false
+    const lh = this.lastHit.get(f.id)
+    const a = lh ? this.fighters.find((o) => o.id === lh.by && o.alive) : undefined
+    if (!a || this.matchTime - (lh?.t ?? -99) > 1.5) return false
+    const free = (x: number, z: number) => {
+      if (Math.abs(x) > FIELD_LIMIT - 2 || Math.abs(z) > FIELD_LIMIT - 2) return false
+      for (const c of this.nearCircles(x, z)) if (Math.hypot(c.x - x, c.z - z) < c.r + f.radius + 0.2) return false
+      return true
+    }
+    const spot = shedSpot(a.x, a.z, a.yaw, free)
+    if (!spot || !this.fight.trySpendShed(f.id, true)) return false
+    const near = f.role === 'player' || Math.hypot(f.x - this.camera.position.x, f.z - this.camera.position.z) < 40
+    const gy = heightAt(f.x, f.z) + f.mv.y
+    if (near) {
+      if (this.perf.tier === 'low') for (let i = 0; i < 6; i++) this.smokeFx.smoke(f.x, gy + 0.9, f.z, (Math.random() - 0.5) * 2, 0.8, (Math.random() - 0.5) * 2, 0.7, 18, 0.5)
+      else this.evadeVis.husk(f.x, gy, f.z, f.yaw, f.bendEl)
+    }
+    f.x = spot.x
+    f.z = spot.z
+    f.yaw = Math.atan2(a.x - f.x, a.z - f.z)
+    f.kx = 0
+    f.kz = 0
+    f.stunT = 0
+    f.swing = -1
+    cancelCombo(f.combo)
+    f.guard = Math.max(f.guard, SHED.iframes)
+    this.lastHit.delete(f.id)
+    this.fight.event('shed', f.id, a.id)
+    if (this.labOn) this.labLog('shed', f, a)
+    if (f.role === 'player') this.feel.addTrauma(0.12)
+    return true
+  }
+
+  /** combat-depth 7: seconds until this fighter's blow lands (-1 = no blow on the way) */
+  private timeToBlow(a: Fighter): number {
+    if (a.role === 'player') {
+      const c = a.combo
+      if (c.step < 0) return -1
+      const h = COMBOS[a.bendEl][c.step]
+      return c.t < h.hitAt ? h.hitAt - c.t : -1
+    }
+    return a.swing >= 0 && a.swing < 0.18 ? 0.18 - a.swing : -1
+  }
+
+  // combat-depth 11: heavy attacks ----------------------------------------------------------------------------------
+  private heavyOf(f: Fighter): HeavyState {
+    let h = this.heavies.get(f.id)
+    if (!h) {
+      h = makeHeavy(f.bendEl)
+      this.heavies.set(f.id, h)
+    }
+    return h
+  }
+
+  /** The player's heavy: start on the press (an ender after lights), step it, play its clip and land it. */
+  private stepPlayerHeavy(f: Fighter, pressed: boolean, dt: number): void {
+    const hv = this.heavyOf(f)
+    // combat-depth 14: jump + heavy just after a Rising, near the airborne foe: the Element Drop
+    if (pressed && this.tryDrop(f)) return
+    if (pressed && !heavyBusy(hv) && this.tryGroundFinish(f)) return // combat-depth 28
+    if (pressed && !heavyBusy(hv)) {
+      const c = f.combo
+      const hits = COMBOS[f.bendEl]
+      // a swipe up on Punch (phones) began a light on the touch: that light is cancelled before it lands
+      const fromSwipe = comboActive(c) && c.step === 0 && c.t < hits[0].hitAt && this.matchTime - this.lightStartT < 0.25
+      const done = fromSwipe ? 0 : lightsDone(c.step, c.t, c.step >= 0 ? hits[c.step].hitAt : 0, c.graceT, c.last)
+      const kind = enderFor(done)
+      cancelCombo(c)
+      f.swing = -1
+      this.assisted.delete(f.id) // combat-depth 16: pressed by hand
+      startHeavy(hv, f.bendEl, kind)
+      this.fight.event('heavy', f.id, -1, kind)
+      if (this.labOn) this.labLog('heavy-start', f, null, { note: `${kind} ${heavyMove(f.bendEl, kind).name}` })
+      if (kind !== 'neutral') {
+        this.heavyClip(f, hv)
+        this.enderStep(f)
+      }
+    }
+    if (!heavyBusy(hv)) return
+    if (f.stunT > 0) {
+      cancelHeavy(hv)
+      return
+    }
+    stepHeavy(hv, this.input.heavy, dt)
+    if (hv.released) this.heavyClip(f, hv)
+    if (hv.phase === 'charge' || hv.phase === 'startup') f.yaw = turnToward(f.yaw, this.camYaw, dt, 16, 14)
+    if (hv.phase === 'startup' && hv.kind !== 'neutral') this.enderStep(f) // combat-depth 13: keep closing in
+    if (hv.connected) this.landHeavy(f, hv)
+  }
+
+  /** combat-depth 13: an ender steps in to the target (lights push it away; Air's most of all), up to 3 m */
+  private enderStep(f: Fighter): void {
+    const id = f.role === 'player' ? this.fight.target : (this.minds.get(f)?.target?.id ?? -1)
+    const t = id >= 0 ? this.fighters.find((o) => o.id === id && o.alive) : null
+    if (!t) return
+    const dx = t.x - f.x
+    const dz = t.z - f.z
+    const d = Math.hypot(dx, dz)
+    const go = Math.max(0, Math.min(3, d - 1.1))
+    if (d > 6) return
+    // the knock channel decays at 3.2 a second, so a push of 3.2 x m carries m metres; the foe's own knock is
+    // matched so a foe still sliding away is caught
+    f.kx = t.kx + (dx / d) * go * 3.2
+    f.kz = t.kz + (dz / d) * go * 3.2
+  }
+
+  private heavyClip(f: Fighter, hv: HeavyState): void {
+    const m = heavyMove(hv.el, hv.kind)
+    f.cast = m.clip
+    f.castLead = m.startup
+    f.castFaceT = Math.max(f.castFaceT, m.startup + 0.3)
+  }
+
+  /** The heavy's blow: a wide-ish strike through connectSwing with the heavy's numbers. */
+  private landHeavy(f: Fighter, hv: HeavyState): void {
+    const hit = heavyHit(hv)
+    if (this.assisted.has(f.id)) hit.damage *= ASSIST.damage // combat-depth 16
+    const m = hit.move
+    const ch: ComboHit = { kind: 'slam', dur: m.active + m.recovery, hitAt: 0, damage: hit.damage, knock: m.knock / 6, reach: (m.reach - 1) * f.reach + 0.3, minDot: hv.kind === 'ender' ? -0.2 : 0.2, lunge: 0, move: 0, burn: m.burn > 0 ? 1.5 : 1, slow: 1, launch: 0, shake: 0.2 }
+    this.heavyCtx = { by: f, hit, kind: hv.kind }
+    this.connectSwing(f, ch)
+    this.heavyCtx = null
+    this.feel.hitStop(hv.stage === 2 ? HIT_STOP.charged : HIT_STOP.heavy) // combat-depth 16: the D3 table
+    if (f.role === 'player') this.feel.addTrauma(hv.stage ? 0.3 : 0.18)
+    this.punchBurst(f, 3)
+    if (hv.kind === 'surge') this.surgeLook(f) // combat-depth 24
+    else if (hv.kind !== 'neutral') this.enderLook(f, hv.kind)
+    if (this.labOn) this.labLog('heavy', f, null, { note: `${hv.kind} stage ${hv.stage}` })
+  }
+
+  /** combat-depth 12: each ender's look, from the element visuals already in the game (they thin out on Low) */
+  private enderLook(f: Fighter, kind: HeavyKind): void {
+    const x = f.x + Math.sin(f.yaw) * 1.6
+    const z = f.z + Math.cos(f.yaw) * 1.6
+    const g = heightAt(x, z)
+    const el = f.bendEl
+    if (el === 'earth') {
+      if (kind === 'rising') this.sig.spike(x, z, 0.8)
+      else this.earthShake(x, z, kind === 'ender' ? 0.6 : 0.3)
+      if (kind === 'ender') for (let i = 0; i < 3; i++) this.sig.spike(f.x + Math.sin(f.yaw + i * 2.1) * 3, f.z + Math.cos(f.yaw + i * 2.1) * 3, 0.6)
+    } else if (el === 'fire') this.fire.ring(kind === 'breaker' ? x : f.x, kind === 'breaker' ? z : f.z, g, kind === 'breaker' ? 'ground' : 'spin', kind === 'ender' ? 3.5 : 1.5)
+    else if (el === 'air') this.airBurst(x, z, kind === 'ender' ? 'slam' : 'gust', kind === 'ender' ? 1 : 0.7)
+    else if (kind === 'breaker') this.water.wave(f.x, f.z, f.yaw, 'sweep', 2)
+    else this.water.splash(x, g + 0.5, z, kind === 'ender' ? 1.4 : 1.1, g, false)
+  }
+
+  /** combat-depth 13: a fighter's juggle state (made on its first combo hit). */
+  private juggleOf(f: Fighter): JuggleState {
+    let e = this.juggles.get(f.id)
+    if (!e || e.f !== f) {
+      e = { f, s: makeJuggle() }
+      this.juggles.set(f.id, e)
+    }
+    return e.s
+  }
+
+  /** combat-depth 13: after a clean hit: an airborne foe is kept up (and pushed less, so the lights still reach);
+   * an Earth or Water finisher on a juggled foe is the Bound (once a combo): it bounces off the ground, up again. */
+  private juggleAfter(by: Fighter, v: Fighter, jg: JuggleState, share: number): void {
+    if (!v.mv.grounded && v.mv.y > 0.3) juggleLaunch(jg)
+    if (!jg.airborne) return
+    if (this.labOn) this.labLog('juggle', by, v, { note: `hit ${jg.hits} x${share.toFixed(1)}` })
+    v.mv.vy = Math.max(v.mv.vy, 26 * JUGGLE.lowGravity * JUGGLE.keepUp)
+    v.stunT = Math.max(v.stunT, 0.3)
+    if (this.blowFinisher && (by.bendEl === 'earth' || by.bendEl === 'water') && useBound(jg)) {
+      v.mv.vy = Math.sqrt(2 * 26 * JUGGLE.boundUp)
+      v.mv.grounded = false
+      this.fight.event('bound', by.id, v.id)
+      if (this.labOn) this.labLog('bound', by, v)
+    }
+  }
+
+  /** combat-depth 13: juggles tick: low gravity just after a hit, and the flip-out after 1.6 s or 8 hits. */
+  private stepJuggles(dt: number): void {
+    for (const [id, e] of this.juggles) {
+      const { f, s: jg } = e
+      if (!f.alive) {
+        this.juggles.delete(id)
+        continue
+      }
+      stepJuggle(jg, dt, f.mv.grounded)
+      if (jg.airborne) {
+        // can't act while juggled; gravity is eased (move.ts pulls at 26 m/s2; this gives some back)
+        f.stunT = Math.max(f.stunT, 0.1)
+        const k = juggleGravity(jg)
+        if (k < 1 && !f.mv.grounded) f.mv.vy += 26 * (1 - k) * dt
+      }
+      if (jg.flipped) {
+        // a back flip out of the juggle, with a moment of i-frames
+        f.mv.vy = Math.max(f.mv.vy, 5)
+        f.mv.grounded = false
+        f.stunT = Math.min(f.stunT, 0.3)
+        f.kx -= Math.sin(f.yaw) * 3
+        f.kz -= Math.cos(f.yaw) * 3
+        this.fight.event('flip-out', f.id, -1)
+        if (this.labOn) this.labLog('flip-out', null, f)
+      }
+      if (!jg.airborne && jg.flipT <= 0 && jg.since > JUGGLE.comboGap) this.juggles.delete(id)
+    }
+  }
+
+  /** combat-depth 18: a fighter's aura (made on its first one). */
+  private auraOf(f: Fighter): AuraState {
+    let e = this.auras.get(f.id)
+    if (!e || e.f !== f) {
+      e = { f, s: makeAura() }
+      this.auras.set(f.id, e)
+    }
+    return e.s
+  }
+
+  /** combat-depth 18: a clean hit leaves the attacker's element aura (Water's ice moves Chill: `iceHit`). */
+  private auraHit(by: Fighter, v: Fighter): void {
+    const kind = auraFor(by.bendEl, this.iceHit)
+    if (!kind) return
+    if (!applyAura(this.auraOf(v), kind, by.id, this.matchTime)) return
+    if (kind === 'dusted') v.dustT = AURA.time.dusted
+    if (this.labOn) this.labLog('aura', by, v, { note: kind })
+  }
+
+  /** combat-depth 18: auras run down; water and rain Soak (checked 4 times a second). */
+  private stepAuras(dt: number): void {
+    for (const [id, e] of this.auras) {
+      stepAura(e.s, dt)
+      if (!e.f.alive || (!e.s.kind && e.s.by.length === 0)) this.auras.delete(id)
+      else if (!e.s.kind && this.matchTime - e.s.by[e.s.by.length - 1].t > 2) this.auras.delete(id)
+    }
+    this.auraWorldT -= dt
+    if (this.auraWorldT > 0) return
+    this.auraWorldT = 0.25
+    const rain = this.weather === 'rain'
+    for (const f of this.fighters) {
+      if (!f.alive || f.mv.y > 0.25) continue
+      if (!rain && !this.world.wetAt(f.x, f.z)) continue
+      applyWorld(this.auraOf(f), 'soaked', this.matchTime)
+    }
+  }
+
+  /** combat-depth 19: the reaction this hit sets off, if any (and the target's cooldown allows it). */
+  private reactionFor(by: Fighter, v: Fighter, heavy: boolean): Reaction | null {
+    const aura = this.auras.get(v.id)?.s.kind ?? null
+    const rs = this.reacts.get(v.id)
+    const r = react(aura, (rs?.frozenLeft ?? 0) > 0, { el: by.bendEl, ice: this.iceHit, heavy })
+    if (!r) return null
+    if (rs && !canReact(rs, r, this.matchTime)) return null
+    return r
+  }
+
+  /** combat-depth 19: what a reaction does after its hit landed (D6), and how it reads (word, sound). */
+  private reactionAfter(r: Reaction, by: Fighter, v: Fighter, damage: number): void {
+    let rs = this.reacts.get(v.id)
+    if (!rs) {
+      rs = makeReact()
+      this.reacts.set(v.id, rs)
+    }
+    const bk = this.balanceKind(v)
+    const held = reacted(rs, r, this.matchTime, bk === 'rival' ? 'rival' : bk === 'captain' || bk === 'hero' || bk === 'warlord' ? 'captain' : 'soldier')
+    const a = this.auraOf(v)
+    const was = a.kind
+    clearAura(a)
+    const g = heightAt(v.x, v.z)
+    const near = !this.airFar(v.x, v.z)
+    if (r === 'steam' || r === 'melt') {
+      if (r === 'steam') this.rzones.push({ kind: 'steam', x: v.x, z: v.z, until: this.matchTime + REACTION.steam.time, by, puffT: 0 })
+      if (r === 'melt') v.frostT = 0
+      if (near) for (let i = 0; i < 8; i++) this.smokeFx.smoke(v.x + (Math.random() - 0.5) * 2, g + 0.6 + Math.random(), v.z + (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 1.2, 1.2, (Math.random() - 0.5) * 1.2, 2, 2.6, 0.92)
+    } else if (r === 'quench') {
+      v.burnT = 0
+      if (near) this.water.splash(v.x, g + 1, v.z, 0.8, g, false)
+    } else if (r === 'freeze') {
+      v.stunT = Math.max(v.stunT, held)
+      v.frostT = Math.max(v.frostT, held + 0.6)
+      v.swing = -1
+      cancelCombo(v.combo)
+      const hv = this.heavies.get(v.id)
+      if (hv) cancelHeavy(hv)
+    } else if (r === 'shatter') {
+      v.frostT = 0
+      if (near) this.water.shatter(v.x, g + 1, v.z, 1.2, g)
+    } else if (r === 'magma') {
+      this.rzones.push({ kind: 'magma', x: v.x, z: v.z, until: this.matchTime + REACTION.magma.time, by, puffT: 0 })
+      this.fire.crater(v.x, v.z, REACTION.magma.radius)
+      this.fire.ring(v.x, v.z, g, 'ground', REACTION.magma.radius)
+    } else if (r === 'mire') {
+      v.slowT = Math.max(v.slowT, REACTION.mire.time)
+      this.water.wetAt(v.x, v.z, 2.4)
+      this.earth.crater(v.x, v.z, 1.6)
+    } else if (r === 'swirl' && was) {
+      // the aura spreads to every foe within 4 m, with a quarter of the hit as that element
+      if (near) this.air.spiral(v.x, v.z)
+      this.swirling = true
+      for (const o of this.fighters) {
+        if (o === v || !o.alive || !this.foe(o.faction, by.faction) || Math.hypot(o.x - v.x, o.z - v.z) > REACTION.swirl.radius) continue
+        applyAura(this.auraOf(o), was, by.id, this.matchTime)
+        if (was === 'dusted') o.dustT = AURA.time.dusted
+        const el = was === 'scorched' ? 'fire' : was === 'dusted' ? 'earth' : 'water'
+        this.hurtFighter(o, by, resist(o.faction, { ...strikeFor(el, damage * REACTION.swirl.extra, false), knock: 2 }))
+      }
+      this.swirling = false
+    } else if (r === 'sandblast') {
+      // blinded: a bot cannot start a blow for a moment; on the player the dust edge
+      v.dustT = Math.max(v.dustT, REACTION.sandblast.blind)
+      if (v.role !== 'player') v.cooldown = Math.max(v.cooldown, REACTION.sandblast.blind)
+      else this.hurtFx.touch(0.3)
+    } else if (r === 'mudlock') {
+      v.stunT = Math.max(v.stunT, REACTION.mudlock.root)
+      this.earth.crater(v.x, v.z, 1.2)
+    }
+    this.words.show(r.toUpperCase(), REACTION.colour[r], v.x, g + v.mv.y + 2.5, v.z)
+    if (near) this.audio.elementCues(REACTION.sfx[r].map((cue) => ({ cue, size: 1 })), 1, by.role === 'player' ? undefined : this.soundAt(v))
+    this.addSurge(by, 'reaction') // combat-depth 23 (REACTION.surge)
+    this.fight.event('reaction', by.id, v.id, r)
+    if (this.labOn) this.labLog('reaction', by, v, { note: r.toUpperCase() })
+  }
+
+  /** combat-depth 19: freezes thaw; steam clouds puff; magma pools burn and slow the foes of whoever made them. */
+  private stepReactions(dt: number): void {
+    for (const rs of this.reacts.values()) stepReact(rs, dt)
+    for (let i = this.rzones.length - 1; i >= 0; i--) {
+      const z = this.rzones[i]
+      if (this.matchTime >= z.until) {
+        this.rzones.splice(i, 1)
+        continue
+      }
+      z.puffT -= dt
+      const g = heightAt(z.x, z.z)
+      if (z.kind === 'steam') {
+        if (z.puffT <= 0 && !this.airFar(z.x, z.z)) {
+          z.puffT = 0.3
+          this.smokeFx.smoke(z.x + (Math.random() - 0.5) * 3, g + 0.4, z.z + (Math.random() - 0.5) * 3, 0, 0.8, 0, 1.6, 2.8, 0.92)
+        }
+        continue
+      }
+      if (z.puffT <= 0) {
+        z.puffT = 0.25
+        if (!this.airFar(z.x, z.z)) this.fx.emberFall(z.x + (Math.random() - 0.5) * 2, g + 0.2, z.z + (Math.random() - 0.5) * 2, 0, 1.5, 0, g)
+      }
+      for (const f of this.fighters) {
+        if (!f.alive || f.mv.y > 0.25 || !this.foe(f.faction, z.by.faction) || Math.hypot(f.x - z.x, f.z - z.z) > REACTION.magma.radius) continue
+        f.hp -= REACTION.magma.share * Math.min(f.maxHp, 100) * dt
+        f.hurt = Math.max(f.hurt, 0.05)
+        f.slowT = Math.max(f.slowT, 0.2)
+        if (f.hp <= 0) this.fell(f, z.by.alive ? z.by : null)
+      }
+    }
+  }
+
+  /** combat-depth 17: the bot captains (not crowd soldiers): they use heavies, enders and charged heavies. */
+  private isBotCaptain(f: Fighter): boolean {
+    const k = this.balanceKind(f)
+    return k === 'captain' || k === 'hero' || k === 'warlord' || k === 'rival'
+  }
+
+  private botStartHeavy(f: Fighter, kind: BotHeavyKind, hold: number, tgt: Fighter | null): void {
+    const hv = this.heavyOf(f)
+    this.assisted.delete(f.id)
+    startHeavy(hv, f.bendEl, kind)
+    this.botHold.set(f.id, hold)
+    this.botHeavyFs.add(f)
+    if (tgt) f.yaw = Math.atan2(tgt.x - f.x, tgt.z - f.z)
+    if (kind !== 'neutral') {
+      this.heavyClip(f, hv)
+      this.enderStep(f)
+    }
+    const m = heavyMove(f.bendEl, kind)
+    this.warnSwing(f, m.startup + hold)
+    if (hold >= HEAVY.stage2) this.addTell(f, m.startup + hold, 'unblockable') // combat-depth 30: a stage 2 charge glints gold
+    this.fight.event('heavy', f.id, -1, kind)
+    if (this.labOn) this.labLog('bot-heavy', f, tgt, { note: `${kind} ${m.name}${hold > 0 ? ' charged' : ''}` })
+  }
+
+  /** combat-depth 17: bot captains' heavies tick (the player's run in stepPlayerHeavy). */
+  private stepBotHeavies(dt: number): void {
+    for (const f of this.botHeavyFs) {
+      const hv = this.heavyOf(f)
+      if (!f.alive || !heavyBusy(hv)) {
+        this.botHeavyFs.delete(f)
+        continue
+      }
+      if (f.stunT > 0) {
+        cancelHeavy(hv)
+        this.botHeavyFs.delete(f)
+        continue
+      }
+      const tgt = this.minds.get(f)?.target
+      if (tgt && (hv.phase === 'charge' || hv.phase === 'startup')) f.yaw = turnToward(f.yaw, Math.atan2(tgt.x - f.x, tgt.z - f.z), dt, 12, 10)
+      if (hv.phase === 'startup' && hv.kind !== 'neutral') this.enderStep(f)
+      stepHeavy(hv, hv.held < (this.botHold.get(f.id) ?? 0), dt)
+      if (hv.released) this.heavyClip(f, hv)
+      if (hv.connected) this.landHeavy(f, hv)
+    }
+  }
+
+  /** combat-depth 16: Combo assist (D3): picks the ender for the target in place of the 4th light. */
+  private assistEnder(f: Fighter): boolean {
+    const t = this.fight.target >= 0 ? this.fighters.find((o) => o.id === this.fight.target && o.alive) : null
+    const kind = pickEnder(t ? {
+      blocking: t.grd.holding,
+      shield: t.cls === 'vanguard' && t.role !== 'player' && (this.shieldOpen.get(t.id) ?? -1) < this.matchTime,
+      shinobi: t.cls === 'shinobi',
+      airborne: !t.mv.grounded,
+      brute: t.legion === 'brute',
+    } : null)
+    if (!kind) return false
+    const hv = this.heavyOf(f)
+    if (heavyBusy(hv)) return false
+    cancelCombo(f.combo)
+    f.swing = -1
+    startHeavy(hv, f.bendEl, kind)
+    this.assisted.add(f.id)
+    this.fight.event('heavy', f.id, -1, kind)
+    if (this.labOn) this.labLog('heavy-start', f, null, { note: `${kind} ${heavyMove(f.bendEl, kind).name} (assist)` })
+    this.heavyClip(f, hv)
+    this.enderStep(f)
+    return true
+  }
+
+  /** combat-depth 15: Earth's Stone Root: held block, still and not hit for 1 s (guard.ts stepRoot). */
+  private rootStep(f: Fighter, dt: number): void {
+    if (f.bendEl !== 'earth') {
+      f.grd.rooted = false
+      return
+    }
+    const was = f.grd.rooted
+    stepRoot(f.grd, Math.hypot(f.mv.vx, f.mv.vz), dt)
+    if (f.grd.rooted && !was) {
+      this.fight.event('rooted', f.id, -1)
+      if (this.labOn) this.labLog('rooted', f, null)
+      // a ring of grit kicked up round the boots
+      if (!this.airFar(f.x, f.z)) for (let i = 0; i < this.air.count(6); i++) this.air.dust(f.x + Math.sin(i) * 0.5, f.z + Math.cos(i) * 0.5, Math.sin(i) * 1.5, Math.cos(i) * 1.5, 0.6)
+    }
+  }
+
+  /** combat-depth 14: start the Element Drop if the player may (once per combo). */
+  private tryDrop(f: Fighter): boolean {
+    if (this.drop || f.role !== 'player') return false
+    const v = this.fighters.find((o) => o.id === this.risingOn && o.alive)
+    if (!v) return false
+    const flat = Math.hypot(v.x - f.x, v.z - f.z)
+    const up = heightAt(v.x, v.z) + v.mv.y - heightAt(f.x, f.z) - f.mv.y
+    if (!canDrop(this.matchTime - this.risingAt, !f.mv.grounded, !v.mv.grounded, flat, up)) return false
+    if (!useDrop(this.juggleOf(v))) return false
+    cancelHeavy(this.heavyOf(f))
+    cancelCombo(f.combo)
+    f.swing = -1
+    f.yaw = Math.atan2(v.x - f.x, v.z - f.z)
+    this.drop = { by: f, v, t: 0, startY: Math.max(f.mv.y, v.mv.y), yaw0: f.yaw }
+    f.cast = 'Kata_StompPunch'
+    f.castLead = dropTime()
+    f.castFaceT = Math.max(f.castFaceT, dropTime() + 0.2)
+    this.fight.event('drop-start', f.id, v.id)
+    if (this.labOn) this.labLog('drop-grab', f, v)
+    return true
+  }
+
+  /** combat-depth 14: the Drop: the pair is held together, spun up, then slammed to the ground. */
+  private stepDrop(dt: number): void {
+    const d = this.drop
+    if (!d) return
+    const { by: f, v } = d
+    if (!f.alive || !v.alive) {
+      this.drop = null
+      return
+    }
+    d.t += dt
+    const h = dropHeight(d.t, d.startY)
+    f.yaw = d.yaw0 + dropSpin(d.t)
+    for (const o of [f, v]) {
+      o.mv.y = h
+      o.mv.vy = 0
+      o.mv.vx = 0
+      o.mv.vz = 0
+      o.mv.grounded = false
+      o.kx = 0
+      o.kz = 0
+    }
+    v.x = f.x + Math.sin(f.yaw) * DROP.hold
+    v.z = f.z + Math.cos(f.yaw) * DROP.hold
+    v.stunT = Math.max(v.stunT, 0.3)
+    if (dropPhase(d.t) !== 'done') return
+    this.drop = null
+    for (const o of [f, v]) {
+      o.mv.y = 0
+      o.mv.grounded = true
+    }
+    const jg = this.juggleOf(v)
+    jg.airborne = false
+    const el = f.bendEl
+    this.hurtFighter(v, f, { damage: f.damage * DROP.damage, burn: el === 'fire' ? 3 : 0, burnDps: 4, slow: 0, knock: 0 }, null, true)
+    if (v.alive) {
+      this.fight.balanceAdd(this.balUnit(v), f.id, DROP.balance)
+      // a knockdown (Earth: held in the ground a little longer)
+      v.downT = 0
+      v.sinceDown = 0
+      v.stunT = Math.max(v.stunT, downTime() + (el === 'earth' ? DROP.earthBury : 0))
+      if (el === 'air') {
+        v.kx += Math.sin(f.yaw) * DROP.airThrow * 3.2
+        v.kz += Math.cos(f.yaw) * DROP.airThrow * 3.2
+      }
+    }
+    this.dropLook(f, v)
+    this.feel.hitStop(HIT_STOP.drop) // combat-depth 16
+    this.feel.addTrauma(0.4)
+    this.fight.event('drop', f.id, v.id, el)
+    if (this.labOn) {
+      this.labLog('ELEMENT DROP', f, v, { note: el })
+      if (v.alive) this.labLog('knockdown', f, v)
+    }
+  }
+
+  /** combat-depth 14: the Drop's landing per element (Low tier: the effects' own tier shares make it simpler). */
+  private dropLook(f: Fighter, v: Fighter): void {
+    const g = heightAt(v.x, v.z)
+    const el = f.bendEl
+    if (el === 'earth') {
+      this.earthShake(v.x, v.z, 0.7)
+      this.earth.crater(v.x, v.z, 2.2)
+      if (this.perf.tier !== 'low') for (let i = 0; i < 4; i++) this.sig.spike(v.x + Math.sin(i * 1.57) * 1.4, v.z + Math.cos(i * 1.57) * 1.4, 0.7)
+    } else if (el === 'fire') {
+      this.fire.ring(v.x, v.z, g, 'ground', 3)
+      this.fire.crater(v.x, v.z, 1.8)
+    } else if (el === 'air') {
+      this.airBurst(v.x, v.z, 'slam', 1)
+    } else {
+      this.water.wave(v.x, v.z, f.yaw, 'sweep', 2.5)
+      this.water.splash(v.x, g + 0.5, v.z, 1.6, g, false)
+    }
+  }
+
+  /** A clean heavy hit's extras: launch (Rising), burn, soak, push / pull. */
+  private heavyAfter(by: Fighter, v: Fighter, m: ReturnType<typeof heavyMove>, kind: HeavyKind): void {
+    if (kind === 'surge') this.surgeAfter(by, v) // combat-depth 24
+    // combat-depth 12: the Element ender staggers anything but a rival
+    if (kind === 'ender' && this.balanceKind(v) !== 'rival') {
+      v.stunT = Math.max(v.stunT, SOLDIER_TYPES.enderStagger)
+      v.swing = -1
+    }
+    if (m.launch > 0) {
+      const up = this.balanceKind(v) === 'soldier' || v.cls === 'shinobi' ? HEAVY.risingLaunchSoldier : m.launch
+      launchUp(v.mv, Math.sqrt(2 * 26 * up))
+      juggleLaunch(this.juggleOf(v)) // combat-depth 13
+      if (by.role === 'player') {
+        this.risingAt = this.matchTime
+        this.risingOn = v.id
+      }
+      this.fight.event('launch', by.id, v.id, up.toFixed(1))
+      if (this.labOn) this.labLog('launch', by, v, { note: up.toFixed(1) + ' m' })
+    }
+    if (m.burn > 0) {
+      v.burnT = Math.max(v.burnT, m.burn)
+      v.burnDps = Math.max(v.burnDps, 4)
+    }
+    if (m.soak) v.soakT = Math.max(v.soakT, 4)
+    if (m.push !== 0) {
+      const dx = v.x - by.x
+      const dz = v.z - by.z
+      const d = Math.hypot(dx, dz) || 1
+      // a push away (Air) or a pull toward (Water), as a knock that the slide carries
+      v.kx += (dx / d) * m.push * 3
+      v.kz += (dz / d) * m.push * 3
+    }
+  }
+
+  /** combat-depth 6: world slow motion for `sec` s of real time (Reduce motion: never below 0.6x) */
+  private slowFight(scale: number, sec: number): void {
+    this.fightSlowK = this.reduceMotion ? Math.max(0.6, scale) : scale
+    this.fightSlowT = sec
+  }
+
+  // combat-depth 5: which Balance bar a fighter has
+  private balanceKind(f: Fighter): BalanceKind {
+    if (f.role === 'player') return this.mode.id === 'stand' ? 'hero' : 'captain'
+    if (this.rival && this.rival.f === f) return 'rival' // combat-depth 32
+    if (this.duelFoe === f) return 'captain' // combat-depth 35
+    if ((this.labDummy && f.id === this.labDummy.id) || this.labDuel.has(f.id)) return 'captain'
+    if (f.hero) return 'hero'
+    if (f.legion === 'warlord') return 'warlord'
+    if (f.legion === 'brute') return 'brute'
+    if (f.cls === 'vanguard') return 'vanguard'
+    return 'soldier'
+  }
+
+  /** combat-depth 5: the snapshot the runner's balance calls take */
+  private balUnit(f: Fighter): { id: number; kind: BalanceKind; player: boolean } {
+    return { id: f.id, kind: this.balanceKind(f), player: f.role === 'player' }
+  }
+
   private kitHost(): KitHost {
     return {
       units: () => this.unitsNow(),
@@ -8146,7 +10940,10 @@ export class Game {
         strike.knock = o.knock ?? 0
         strike.burn = o.burn ? Math.max(strike.burn, 1) * o.burn : 0
         strike.slow = o.slow && v.faction !== 'water' ? Math.max(strike.slow, 2.3) * o.slow : 0
+        const wasIce = this.iceHit // combat-depth 18: Water's ice moves Chill
+        if (o.ice) this.iceHit = true
         this.hurtFighter(v, c, strike, o.from ?? null, !!o.unblockable)
+        this.iceHit = wasIce
         if (!v.alive) return
         if (o.stun) v.stunT = Math.max(v.stunT, o.stun * this.kitStunK(v, c))
         if (o.launch) launchUp(v.mv, o.launch)
@@ -8165,7 +10962,27 @@ export class Game {
       pressGrass: (x, z, k) => this.world.pressGrass(x, z, k),
       spike: (x, z, size) => this.sig.spike(x, z, size),
       stunK: (v, c) => this.kitStunK(v as Fighter, c as Fighter),
+      redirect: (v, c) => this.lightningRedirect(v as Fighter, c as Fighter), // combat-depth 21
     }
+  }
+
+  /** combat-depth 21: a Lightning reaching `v` (D7): caught in the air by anyone; on the ground by a Fire fighter who
+   * pressed heavy as it struck (the player; a Fire bot captain at its skill's chance), or a shogun bot sometimes. */
+  private lightningRedirect(v: Fighter, c: Fighter): { to: Fighter | null; damage: number } | undefined {
+    if (!this.depth || !v.alive || 'hordeI' in v || !this.foe(v.faction, c.faction)) return undefined
+    const airborne = !v.mv.grounded && v.mv.y > 0.3
+    const sinceHeavy = v.role === 'player' ? this.matchTime - this.heavyPressAt : (this.isBotCaptain(v) && v.bendEl === 'fire' && Math.random() < BOT_COMBAT[this.skillName(v) as keyof typeof BOT_COMBAT].perfectParry ? 0 : 99)
+    const shogun = v.role !== 'player' && this.skillName(v) === 'shogun'
+    if (!canRedirect(airborne, sinceHeavy, v.bendEl, shogun, Math.random())) return undefined
+    const foes = this.fighters.filter((o) => o.alive && this.foe(o.faction, v.faction))
+    // the bolt goes back the way it came: aim along catcher -> caster (the catcher may be facing anywhere mid-jump)
+    const back = Math.hypot(c.x - v.x, c.z - v.z) || 1
+    const i = redirectTarget((c.x - v.x) / back, (c.z - v.z) / back, foes.map((o) => ({ dx: o.x - v.x, dz: o.z - v.z })))
+    const to = i >= 0 ? foes[i] : null
+    this.fight.event('redirect', v.id, to?.id ?? -1)
+    if (this.labOn) this.labLog('redirect', v, to, { note: to ? 'bolt back' : 'thrown off' })
+    if (!this.airFar(v.x, v.z)) this.words.show('REDIRECT', 0xcfe8ff, v.x, heightAt(v.x, v.z) + v.mv.y + 2.5, v.z)
+    return { to, damage: KIT.lightning.damage * REDIRECT.damage }
   }
 
   /** A bot's stun or freeze on the player is shorter (BOT_KIT.onPlayer); everything else in full. */
@@ -8204,10 +11021,19 @@ export class Game {
 
   /** Energy for a move: more for the Harmonist, except the first move in flow after a switch. */
   private moveEnergy(base: number): number {
+    if (this.empowerArm) return 0 // combat-depth 24: an Empowered move is free
+    const pa = this.awaken.size > 0 ? this.player() : undefined
+    if (pa && this.awakened(pa)) return moveCost(base, this.harmonist, inFlow(this.harmonySince, this.harmonyUsed)) * AWAKEN.energy // combat-depth 26
     return moveCost(base, this.harmonist, inFlow(this.harmonySince, this.harmonyUsed))
   }
 
   private spendMove(base: number): void {
+    if (this.empowerArm) {
+      // combat-depth 24: the move started: it is Empowered (one Surge segment, no Energy)
+      this.empowerArm = false
+      this.useEmpower()
+      return
+    }
     this.spendEnergy(this.moveEnergy(base))
     this.harmonyUsed = true
   }
@@ -8227,7 +11053,10 @@ export class Game {
         if (o.knock !== undefined) strike.knock = o.knock
         strike.burn = Math.max(c.bendEl === 'fire' ? strike.burn : 0, o.burn ?? 0)
         if (o.slow !== undefined) strike.slow = Math.max(v.faction === 'water' ? 0 : o.slow, 0)
+        const wasIce = this.iceHit // combat-depth 18: Water's ice moves Chill
+        if (o.ice) this.iceHit = true
         this.hurtFighter(v, c, strike, o.from ?? null, !!o.unblockable)
+        this.iceHit = wasIce
       },
       hitStructures: (caster, x, z, r, damage) => {
         const c = caster as Fighter
@@ -8360,6 +11189,21 @@ export class Game {
     this.kitBusy = Math.max(0, this.kitBusy - dt)
     this.stepShot(p, dt)
     this.kit.update(dt)
+    if (this.depth) this.checkDodges() // combat-depth 7
+    this.stepJuggles(dt) // combat-depth 13
+    this.stepDrop(dt) // combat-depth 14
+    this.stepBotHeavies(dt) // combat-depth 17
+    this.stepUlt(dt) // combat-depth 25
+    if (this.ends.length) this.stepEndings(dt) // combat-depth 28
+    if (this.perils.length) this.stepPerils(dt) // combat-depth 31
+    if (this.depth) this.stepRival(dt) // combat-depth 32
+    if (this.sOff || this.sOffAfter) this.stepStandoff(dt) // combat-depth 34
+    if (this.awaken.size || this.grey.size) this.stepAwakenings(dt) // combat-depth 26
+    this.stepAuras(dt) // combat-depth 18
+    this.stepReactions(dt) // combat-depth 19
+    this.fight.depth = this.depth
+    this.input.depthControls = this.depth
+    this.fight.update(dt) // combat-depth 3
     // Harmony Storm (9.6): the orbit fires at the foe nearest the camera's line
     const was = this.storm.active
     this.camera.getWorldDirection(this.stormAim)
@@ -9379,6 +12223,7 @@ export class Game {
     this.camera.lookAt(aim)
     this.artCamera(look)
     this.coreCamera(look, dt)
+    this.ultCamera() // combat-depth 25
     this.finishCamera()
     if (this.camPin) {
       this.camera.position.copy(this.camPin.from)
@@ -9835,6 +12680,11 @@ export class Game {
       if (!this.warlordBar) this.warlordBar = new WarlordBar(this.hud)
       const w = this.fighters.find((f) => f.alive && f.legion === 'warlord')
       this.warlordBar.update(w ? { hp: w.hp, maxHp: w.maxHp, el: w.bendEl, slam: this.warSlam?.f === w } : null)
+    } else if (this.rival) {
+      // combat-depth 32: the rival's bar (name, life pips, balance; flashes on a peril)
+      if (!this.warlordBar) this.warlordBar = new WarlordBar(this.hud)
+      const r = this.rival
+      this.warlordBar.update({ hp: r.f.hp, maxHp: r.f.maxHp, el: r.el, slam: this.perils.some((e) => e.by === r.f && !e.done), name: rivalFullName(r.el), pips: r.pips, pipsMax: RIVAL.pips, balance: this.fight.balanceShare(r.f.id) })
     } else {
       this.warlordBar?.hide()
     }
@@ -10190,6 +13040,9 @@ export class Game {
     if (tod !== this.timeOfDay && this.skyMat) this.applyTimeOfDay(tod)
     setCinematic(s.cinematic)
     this.combat.setEnabled(s.damageNumbers)
+    this.words?.setEnabled(s.damageNumbers) // combat-depth 19
+    this.advantageOn = s.elementAdvantage // combat-depth 20
+    this.autoBlockOn = s.autoBlock
     this.syncFpsHud(s.showFps)
     this.camScale = s.cameraDistance
     this.fovAdd = s.fieldOfView
@@ -10274,9 +13127,20 @@ export class Game {
           if (name === 'art') self.input.abilityEdge = true
           if (name === 'swap') self.input.swapEdge = true
         },
+        /** menu: open the setup for side `id` in the remembered mode (what the old bastion buttons did; scripts) */
+        menuSide(id: ElementId) {
+          self.openSetup(id)
+          return true
+        },
+        /** menu: open a game mode's setup, as its tile does */
+        menuMode(m: ModeId) {
+          self.openMode(m)
+          return true
+        },
         advanceSim(seconds: number, step = 1 / 30) {
           let t = 0
           while (t < seconds && self.phase === 'play') {
+            self.applyLabPresses() // combat-depth 2
             // scripted input (hold / act) reaches the sim as in a real frame; one-shot presses once
             self.input.sample()
             self.takeEdges()
@@ -10642,6 +13506,249 @@ export class Game {
         /** Test hook: read the controller once without drawing a frame (menus act at once; in a match use advanceSim). */
         padSample() {
           self.input.sample()
+        },
+        /** combat-depth 2: player and target (lab dummy, else nearest foe) combat state, plus the event log's tail. */
+        combatInfo() {
+          self.labOn = true
+          const p = self.player()
+          const dummy = self.labDummy ? self.fighters.find((o) => o.id === self.labDummy!.id && o.alive) : undefined
+          const target = dummy ?? (p ? self.nearestFighterNear(p.faction, p.x, p.z, 60) : null)
+          const log = self.combatLog
+          const lastParry = [...log].reverse().find((e) => e.kind === 'parried' && e.on === p?.id)
+          // hits in a row by the player on the target, none more than 1.2 s apart
+          let combo = 0
+          let lastT = Infinity
+          for (let i = log.length - 1; i >= 0; i--) {
+            const e = log[i]
+            if (e.kind !== 'hit' || e.by !== p?.id || e.on !== target?.id) continue
+            if (lastT - e.t > 1.2 && combo > 0) break
+            combo++
+            lastT = e.t
+          }
+          return {
+            t: +self.matchTime.toFixed(3),
+            player: self.labFighterInfo(p),
+            target: self.labFighterInfo(target),
+            lastParry: lastParry ? { t: lastParry.t, pressAgo: lastParry.pressAgo } : null,
+            comboHits: combo,
+            dummy: self.labDummy ? { ...self.labDummy, t: +self.labDummy.t.toFixed(2) } : null,
+            log: log.slice(-12),
+          }
+        },
+        /** combat-depth 3: the combat runner's target and its last events */
+        fightInfo() {
+          return self.fight.info()
+        },
+        /** combat-depth 2: the whole combat event log since the lab was turned on (and clear it with `clear`). */
+        /** Tim 12 Dec: Auto block on / off for this match (not saved) and how many blows it blocked; wheel open */
+        autoBlock(on?: boolean) {
+          if (on !== undefined) self.autoBlockOn = on
+          return { on: self.autoBlockOn, blocked: self.autoBlocked, wheel: !!self.wheel?.isOpen() }
+        },
+        combatLog(clear = false) {
+          self.labOn = true
+          const out = self.combatLog.slice()
+          if (clear) self.combatLog.length = 0
+          return out
+        },
+        /** combat-depth 2: an empty field for a lab fight: every other fighter and the horde gone, no reinforcements. */
+        labQuiet() {
+          self.labOn = true
+          self.labQuiet = true
+          const p = self.player()
+          for (const f of self.fighters) if (f.alive && f !== p) self.fell(f, null)
+          const h = self.horde
+          if (h) for (let i = 0; i < h.n; i++) if (h.state[i] < H_DEAD) hurtHorde(h, i, 9999, h.x[i], h.z[i], 0)
+          return self.fighters.filter((f) => f.alive).length
+        },
+        /** combat-depth 9: two bot captains of elements `a` and `b` (foes) fighting each other `ahead` m in front of the player, `hp` each. */
+        botDuel(a: ElementId, b: ElementId, hp = 600, ahead = 14) {
+          self.labOn = true
+          const p = self.player()
+          if (!p) return null
+          for (const id of self.labDuel) {
+            const o = self.fighters.find((f) => f.id === id && f.alive)
+            if (o) self.fell(o, null)
+          }
+          self.labDuel.clear()
+          const cx = p.x + Math.sin(self.camYaw) * ahead
+          const cz = p.z + Math.cos(self.camYaw) * ahead
+          const fa = self.spawnFighter(a, 'skirmish', cx - 2, cz, Math.PI / 2)
+          const fb = self.spawnFighter(b, 'skirmish', cx + 2, cz, -Math.PI / 2)
+          for (const f of [fa, fb]) {
+            f.hp = f.maxHp = hp
+            self.labDuel.add(f.id)
+          }
+          return { a: fa.id, b: fb.id, foes: self.foe(a, b) }
+        },
+        /** combat-depth 2: a practice dummy of `element`, `ahead` m (default `LAB.spawnAhead`) in front of the player. */
+        /** combat-depth 28: fill fighter `id`'s Balance bar now (it is Broken) */
+        labBreak(id: number) {
+          const v = self.fighters.find((o) => o.id === id && o.alive)
+          const p = self.player()
+          if (!v || !p) return false
+          return self.fight.balanceAdd({ id: v.id, kind: self.balanceKind(v), player: false }, p.id, 99999)
+        },
+        /** combat-depth 28: a plain soldier of `element` `ahead` m in front of the player (not a dummy: balance kind soldier) */
+        labSoldier(element: ElementId, ahead = 1.5) {
+          const p = self.player()
+          if (!p) return null
+          const f = self.spawnFighter(element, 'skirmish', p.x + Math.sin(self.camYaw) * ahead, p.z + Math.cos(self.camYaw) * ahead, self.camYaw + Math.PI)
+          return { id: f.id, kind: self.balanceKind(f) }
+        },
+        /** combat-depth 32: call a rival now (element, default the first enemy city); returns its id */
+        labRival(el?: ElementId) {
+          self.rivalCalled = false
+          const f = self.callRival(el)
+          return f ? { id: f.id, name: rivalFullName(self.rival!.el), hp: f.hp, maxHp: f.maxHp } : null
+        },
+        /** combat-depth 32: jump the match clock to `t` s (the rival comes at 5:00) */
+        warpTime(t: number) {
+          self.matchTime = t
+          return self.matchTime
+        },
+        /** combat-depth 34: start a standoff with fighter `id` now (seeded) */
+        labStandoff(id: number, seed = 7) {
+          const f = self.fighters.find((o) => o.id === id && o.alive)
+          if (!f || !self.startStandoff(f, seed)) return null
+          return { ...self.sOff!.plan }
+        },
+        standoffInfo() {
+          const so = self.sOff
+          return { active: !!so, t: so ? +so.t.toFixed(3) : 0, log: self.standoffLog.map((e) => ({ result: e.result, at: +e.at.toFixed(3), slideAt: +e.plan.slideAt.toFixed(3) })) }
+        },
+        /** combat-depth 35: the duel now */
+        duelInfo() {
+          const d = self.duel
+          const p = self.player()
+          const f = self.duelFoe
+          if (!d || !p || !f) return { active: false }
+          return { active: true, phase: d.phase, round: d.round, wins: d.wins, t: +d.t.toFixed(1), status: d.status, view: self.view.duel?.status, standoff: !!self.sOff, player: { x: p.x, z: p.z, hp: +p.hp.toFixed(1), alive: p.alive }, foe: { id: f.id, x: f.x, z: f.z, hp: +f.hp.toFixed(1), maxHp: f.maxHp, alive: f.alive } }
+        },
+        /** combat-depth 35: change this duel's options now (standoff on / off) */
+        duelSetup(o: { standoff?: boolean }) {
+          if (self.setup.duel && o.standoff !== undefined) self.setup.duel.standoff = o.standoff
+          if (self.sOff && o.standoff === false) self.sOff = null
+          return self.setup.duel
+        },
+        rivalInfo() {
+          const r = self.rival
+          return { called: self.rivalCalled, beaten: self.rivalBeaten, rival: r ? { id: r.f.id, el: r.el, pips: r.pips, phase: r.phase, perils: r.perils, hp: +r.f.hp.toFixed(1), maxHp: r.f.maxHp, x: +r.f.x.toFixed(1), z: +r.f.z.toFixed(1) } : null }
+        },
+        /** combat-depth 31: the peril dummy's kind (null = its element's) */
+        labPeril(kind: PerilKind | null) {
+          self.labPerilKind = kind
+        },
+        /** combat-depth 31: attack tokens held now (attacker ids) */
+        tokenInfo() {
+          return [...self.tokens.keys()]
+        },
+        /** combat-depth 28: knock fighter `id` down now */
+        labDown(id: number) {
+          const v = self.fighters.find((o) => o.id === id && o.alive)
+          if (!v) return false
+          v.downT = 0
+          v.stunT = Math.max(v.stunT, downTime())
+          return true
+        },
+        /** combat-depth 21: fighter `id` casts its control move (Fire: Lightning) at the player now */
+        labCast(id: number) {
+          const f = self.fighters.find((o) => o.id === id && o.alive)
+          const p = self.player()
+          if (!f || !p) return false
+          f.yaw = Math.atan2(p.x - f.x, p.z - f.z)
+          return self.botKit(f, p, 'control')
+        },
+        /** combat-depth 19: a hit of `element` (Water `ice` move) on fighter `id` from the player's spot, as if an ally
+         * of that element struck (the player's bending element stands in for the hit only) */
+        labStrike(id: number, element: ElementId, ice = false, damage = 10) {
+          const v = self.fighters.find((o) => o.id === id && o.alive)
+          const p = self.player()
+          if (!v || !p) return null
+          const was = p.bendEl
+          p.bendEl = element
+          self.iceHit = ice
+          self.hurtFighter(v, p, resist(v.faction, strikeFor(element, damage, false)), null, true)
+          self.iceHit = false
+          p.bendEl = was
+          return { aura: self.auras.get(id)?.s.kind ?? null, frozen: self.reacts.get(id)?.frozenLeft ?? 0 }
+        },
+        /** combat-depth 24: stand fighter `id` just in front of the nearest tree / wall / rock collider, the player
+         * 2.4 m further out facing it (the Surge Strike's wall splat) */
+        labNearWall(id: number) {
+          const p = self.player()
+          const v = self.fighters.find((o) => o.id === id && o.alive)
+          if (!p || !v) return null
+          let best: { x: number; z: number; r: number } | null = null
+          let bd = 80
+          for (const c of self.circles) {
+            if (c.r < 0.5 || c.r > 6) continue
+            const d = Math.hypot(c.x - p.x, c.z - p.z)
+            if (d < bd) {
+              bd = d
+              best = c
+            }
+          }
+          if (!best) return null
+          const ux = (p.x - best.x) / (bd || 1)
+          const uz = (p.z - best.z) / (bd || 1)
+          v.x = best.x + ux * (best.r + 0.7)
+          v.z = best.z + uz * (best.r + 0.7)
+          v.kx = v.kz = 0
+          p.x = v.x + ux * 2.4
+          p.z = v.z + uz * 2.4
+          p.kx = p.kz = 0
+          p.yaw = Math.atan2(-ux, -uz)
+          v.yaw = Math.atan2(ux, uz)
+          self.camYaw = p.yaw
+          if (self.labDummy?.id === id) {
+            self.labDummy.homeX = v.x
+            self.labDummy.homeZ = v.z
+          }
+          return { r: best.r, dist: +bd.toFixed(1), yaw: p.yaw }
+        },
+        /** combat-depth 24: the player's element button (attack) or skill button goes off now, with `slot` chosen */
+        labMove(button: 'attack' | 'skill', slot?: KitSlot) {
+          if (button === 'attack') {
+            if (slot) self.slot = slot
+            self.input.abilityEdge = true
+          } else {
+            if (slot) self.slotB = slot
+            self.input.skillEdge = true
+          }
+        },
+        /** combat-depth 23: set the player's Surge meter (0-300) */
+        labSurge(v: number) {
+          const p = self.player()
+          if (p) self.surgeV.set(p.id, Math.max(0, Math.min(SURGE.max, v)))
+          return p ? self.surgeOf(p) : null
+        },
+        /** combat-depth 16: force Combo assist on / off for this page (null = the setting) */
+        labAssist(on: boolean | null) {
+          self.assistForce = on
+        },
+        spawnDummy(element: ElementId, behaviour: DummyBehaviour = 'stand', ahead = LAB.spawnAhead, hp = 0, cls?: ClassId) {
+          self.labOn = true
+          const p = self.player()
+          if (!p || !ORDER.includes(element) || !self.foe(p.faction, element)) return null
+          // one dummy at a time: the last one leaves
+          const old = self.labDummy ? self.fighters.find((o) => o.id === self.labDummy!.id && o.alive) : undefined
+          if (old) self.fell(old, null)
+          const yaw = self.camYaw
+          const x = p.x + Math.sin(yaw) * ahead
+          const z = p.z + Math.cos(yaw) * ahead
+          const f = self.spawnFighter(element, 'skirmish', x, z, yaw + Math.PI, undefined, cls ? { cls } : undefined)
+          f.yaw = Math.atan2(p.x - x, p.z - z)
+          if (hp > 0) f.hp = f.maxHp = hp // combat-depth 5: a sturdier dummy for balance tests
+          self.labDummy = { id: f.id, behaviour: normalizeBehaviour(behaviour), t: 0, swings: 0, perils: 0, homeX: x, homeZ: z }
+          return { id: f.id, x: +x.toFixed(2), z: +z.toFixed(2), behaviour: self.labDummy.behaviour }
+        },
+        /** combat-depth 2: a scripted press at match time now + `atSeconds` (held `hold` s); played by advanceSim. */
+        press(action: PressAction, atSeconds = 0, hold?: number) {
+          self.labOn = true
+          if (!PRESS_ACTIONS.includes(action)) return false
+          self.labPresses.push(makePress(action, self.matchTime + atSeconds, hold))
+          return true
         },
         nearestFoe() {
           const p = self.player()
@@ -11328,6 +14435,31 @@ export class Game {
           }
         },
         /** Last Stand test: kill every foe on the field at once. */
+        /** combat-depth 39: run the sim `seconds` in 0.1 s steps and report the longest any fighter was held
+         *  stunned (down, staggered, grabbed, frozen) in one go; `keep` tops the player's health up */
+        soak(seconds: number, keep = true) {
+          const held = new Map<number, number>()
+          let max = 0
+          let who = ''
+          let over = 0
+          for (let t = 0; t < seconds && self.phase === 'play'; t += 0.1) {
+            if (keep) {
+              const p = self.player()
+              if (p && p.alive) p.hp = p.maxHp
+            }
+            this.advanceSim(0.1)
+            for (const f of self.fighters) {
+              const h = f.alive && f.stunT > 0 ? (held.get(f.id) ?? 0) + 0.1 : 0
+              if (h > 3 && (held.get(f.id) ?? 0) <= 3) over++
+              held.set(f.id, h)
+              if (h > max) {
+                max = h
+                who = `${f.role} ${f.faction} ${f.legion ?? ''}`.trim()
+              }
+            }
+          }
+          return { max: +max.toFixed(1), who, over3: over, t: +self.matchTime.toFixed(1), phase: self.phase }
+        },
         /** Last Stand: jump to just before wave n (its break ends next tick). */
         standWave(n: number, cap: number | null = null) {
           const st = self.stand

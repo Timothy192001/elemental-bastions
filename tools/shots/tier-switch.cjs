@@ -28,7 +28,7 @@ const server = http.createServer((req, res) => {
   }, process.env.MAP || 'bastions')
   await p.goto(`http://127.0.0.1:${port}/`)
   await p.waitForFunction(() => window.__bastions && window.__bastions.warmed(), null, { timeout: 900000, polling: 200 })
-  await p.click('#choices .choice[data-faction="earth"]')
+  await p.waitForFunction((e) => !!window.__bastions && window.__bastions.menuSide(e), 'earth', { timeout: 180000, polling: 200 })
   await p.click('.ebq-start')
   await p.evaluate(() => window.__bastions.skipIntro())
   const frames = (n) => p.evaluate((n) => new Promise((res) => { let k = 0, worst = 0, last = performance.now(); const f = (now) => { worst = Math.max(worst, now - last); last = now; if (++k >= n) res(Math.round(worst)); else requestAnimationFrame(f) }; requestAnimationFrame(f) }), n)

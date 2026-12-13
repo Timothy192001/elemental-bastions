@@ -19,7 +19,7 @@ const want = (process.argv[3] || 'combo,blast,jet,tidal,spear,hit,impact').split
   await p.addInitScript((q) => { try { localStorage.setItem('eb_tutorial_seen', '1'); localStorage.setItem('eb_settings', JSON.stringify({ quality: q, damageNumbers: false })) } catch {} }, process.env.QUALITY || 'medium')
   await p.goto(`http://127.0.0.1:${process.env.PORT || 47321}/`)
   await p.waitForFunction(() => window.__bastions)
-  await p.click('#choices .choice[data-faction="water"]')
+  await p.waitForFunction((e) => !!window.__bastions && window.__bastions.menuSide(e), 'water', { timeout: 180000, polling: 200 })
   await p.click('.ebq-start')
   await p.evaluate(() => window.__bastions.skipIntro())
   if (process.env.TOD) await p.evaluate((t) => window.__bastions.timeOfDay(t), process.env.TOD)

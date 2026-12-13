@@ -47,7 +47,7 @@ const sum = (list) => list.reduce((n, l) => n + l.bytes, 0)
   const play = async (label) => {
     await p.waitForFunction(() => window.__bastions, null, { timeout: 120000 })
     await p.waitForFunction(() => window.__bastions.warmed(), null, { timeout: 300000 })
-    await p.click('#choices .choice[data-faction="water"]')
+    await p.waitForFunction((e) => !!window.__bastions && window.__bastions.menuSide(e), 'water', { timeout: 180000, polling: 200 })
     await p.click('.ebq-start')
     await p.evaluate(() => window.__bastions.skipIntro())
     await p.evaluate(() => window.__bastions.advanceSim(2))

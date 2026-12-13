@@ -38,7 +38,7 @@ Desktop
 - Click a bastion, or press 1–4
 - Click the field to look (Esc releases the mouse)
 - WASD or arrows to run, Shift to sprint
-- Tab or middle click to lock on to the foe nearest the middle of the view (again to let go); Z / X switch to the next foe left / right. Locked on, you face your foe and circle them, and the camera keeps you both in view. On a phone, tap a foe to lock on and flick sideways on the look side to switch; on a controller, click and flick the right stick. Settings → Controls → Fight stance: Auto (locks on in a close fight by itself, the phone default), Lock-on only, Off.
+- Tab or middle click to lock on to the foe nearest the middle of the view (again to let go); X / B switch to the next foe left / right (Z opens the move wheel). Locked on, you face your foe and circle them, and the camera keeps you both in view. On a phone, tap a foe to lock on and flick sideways on the look side to switch; on a controller, click and flick the right stick. Settings → Controls → Fight stance: Auto (locks on in a close fight by itself, the phone default), Lock-on only, Off.
 - Click or J to punch. There are no swords: everyone fights bare-handed and bends. Keep punching for a four-hit combo that is different for each element, with the element on your fists: Earth grows a rock shell over each fist (jab, cross, hook, then a stomp-punch that slams the ground all around you); Fire's fists burn and each punch throws a cone of flame (jab, cross, front kick, then a spinning kick that burns longer); Air's forearms swirl with wind and each punch is a gust (jab, cross, open palm, then a flying kick that throws you into the air); Water wraps each fist in water and each punch flings a splash (palm, hook, cross, then a low spinning sweep that sends a wave and slows longer). A dodge or a dash cuts the combo short.
 - Q to dash: a burst forward, or backward if you hold S (or the stick back). You keep facing forward either way. Your element pushes you: it bursts out behind you on a forward dash and in front of you on a backward one (Fire jets of flame, Water a jet of water, Earth a slab of rock bursting out of the ground, Air a gust). One dash in the air, then wait for it to come back. Jump during a dash to carry the speed.
 - Run at a low broken wall or rubble heap (knee to chest high) and you vault over it by yourself. Dodge while sprinting to slide along the ground.
@@ -72,6 +72,19 @@ Desktop
   - Enemy and allied fighters use their element's techniques too, so watch for a bubbling patch of ground, a wheel of fire or a boulder lifting out of the earth
 - Scroll the wheel to step the camera in or out
 
+Fighting (the new fighting is played in the **Combat Depth** and **Duel** modes; the other modes keep the classic fighting so you can compare. The same on every device; How to play → **Fighting** lists your device's buttons, and each line has a Dojo drill: Play → Duel → Dojo)
+
+- **Light** J or click (X; tap Punch on a phone): up to four chain into a combo
+- **Heavy** L or U (RT; swipe up on Punch, or the Heavy button with full phone controls): slow and hard, shrugs off light hits; hold to charge. After 1-3 lights it is an ender: Rising (launch), Breaker (smashes guard) or your element's own
+- **Block / parry** hold K (LT): start it just before a hit to parry, very late for a Perfect parry (slow-down, free counter)
+- **Dodge** C (B): dodge right as a blow arrives for a Perfect dodge. Dodge while being hit: **Shed Step** (three pips) leaves a husk and blinks you clear
+- **Balance** the thin bar under health. Empty = Broken: a red diamond shows, punch it for an **Ending Strike**
+- **Surge** V (LB and RB together; the round Surge button): one segment = Surge Strike, three = your Ultimate; hold with three for Awakening, at low health for Last Breath
+- **Elements** a hit leaves a coloured ring; another element on it causes a reaction (STEAM, FREEZE ...). Water beats Fire, Fire beats Air, Air beats Earth, Earth beats Water
+- **Tells and perils** a star glints before a foe strikes (gold = cannot be blocked). A red ring under a foe is a peril: sidestep a thrust, jump a sweep
+- **Challenge** hold block still beside a lone captain (or tap Challenge on a phone): a standoff. Hold Punch and let go the moment he moves
+- **Duel** mode (Ruined Plain): one rival, rounds, and the Dojo practice dummy
+
 Controller (Xbox, PlayStation or any standard pad; plug it in or pair it, then press a button)
 
 - Left stick runs (push it all the way, or click it, to sprint). Right stick looks
@@ -90,6 +103,8 @@ Phone
   - **Skill button** (left of the attack button): tap to use it; swipe up or down to change move (Bending Wall → control → utility → Art)
   - Double jump, then tap Punch for the ground pound
   - **Jump**: tap to jump (twice to double jump, hold in the air to fly); swipe left or right to dodge that way (keep holding to roll); swipe up to dash (with the stick pulled back, dash backward); swipe down and hold to block (just before a hit to parry). Little arrows on the buttons show the swipes
+- **Block**: the round button left of Jump (hold it; press it just before a hit to parry). **Auto block** (Settings → Controls, on for phones) blocks blows from the front for you while you are not attacking
+- **Moves**: hold the round button on the left edge, slide toward any element move and let go to put it on its button (a quick tap leaves the wheel open to tap a move). On a keyboard, Z opens it
 - Turn off "Simple phone controls" in Settings → Controls to get every button back: Dodge, Jump, Block (hold), and Punch along the bottom right, with the skill button, Swap, Dash and the attack button above them (the attack button above Punch; swipe on the skill button to change its move). Pull the stick back while pressing Dash to dash backward
 
 ## What a match is

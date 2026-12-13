@@ -585,7 +585,8 @@ body.eb-simple #btn-art::after { content: '\25BE'; bottom: 4px; }
   .choice .mark { width: 10px; height: 10px; margin-bottom: 2px; }
   .choice .en { font-size: 9px; }
   .choice strong { font-size: 17px; }
-  .choice em { font-size: 11px; line-height: 1.15; }
+  .choice em { display: none; } /* six mode tiles: name and tag only on a short phone */
+  .choice strong { font-size: 16px; }
   .help { margin-top: 7px; font-size: 11px; line-height: 1.2; }
   .ebq-setup { gap: 3px; }
   .ebq-for { font-size: 17px; margin-bottom: 0; }
@@ -607,6 +608,8 @@ body.eb-simple #btn-art::after { content: '\25BE'; bottom: 4px; }
   :is([data-row="army"], [data-row="ally"]) .ebq-opt small { display: none; }
   /* Step 84: on a short phone the map previews keep the row's height; the short line drops */
   .ebq-map small { display: none; }
+  /* the Duel has the most rows (Opponent, Rounds, Dojo): its blurb gives way so Start stays on screen */
+  .ebq-setup:has([data-key^="foe:"]) .ebq-blurb { display: none; }
   :is([data-row="army"], [data-row="ally"], [data-row="bender"]) .ebq-opt { min-height: 28px; }
   /* with the Bending row (9.5, paired with the ally row in 2 v 2) the blurb keeps one line */
   .ebq-setup .ebq-blurb { -webkit-line-clamp: 1; line-clamp: 1; min-height: 0; margin: 1px 0 0; }
