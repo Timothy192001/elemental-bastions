@@ -154,6 +154,7 @@ import {
 import { HordeVisuals } from './horde-visuals.ts'
 import { blast, setBlastShake, shakeFor as blastShakeFor } from './impact-visuals.ts'
 import { blastShake, setPowerBoost } from './move-power.ts'
+import { MIGHT, mightK, mightTarget } from './element-might.ts'
 import { DUEL_LOOK, hitBlast } from './duel-look.ts'
 import { ARMY as CROWD_ARMY, armySpot, cellKey, cellsAround, crowdPose, pickFull, gaitCycles, thinkInterval, type CrowdLook } from './army.ts'
 import { CAMERA, CORE_CAM, LOCK_CAM, RECENTER, coreCamSpot, wantsCoreCam, cameraFloor, lockSwing, lookAhead, makeCamFeel, recenterYaw, stepCamFeel, type CamAssist } from './camera.ts'
@@ -2871,9 +2872,11 @@ export class Game {
       this.matchTime += dt
       this.stats.time += dt
       this.artCd = Math.max(0, this.artCd - dt)
+      this.mightOn++ // Tim 13 Dec: element hits are mightier (element-might.ts)
       this.stepArt(dt)
       this.stepWarSlam(dt)
       this.stepSignature(dt)
+      this.mightOn--
       // the element on the fists (8.1): on game time, so it keeps pace with the fight at any frame rate
       this.updateFists(this.player(), dt)
       this.expireArt(dt)
@@ -2895,7 +2898,9 @@ export class Game {
     // before the shots, which set this frame's moving air pockets
     this.air.update(dt, this.matchTime)
     this.sig.update(dt, this.matchTime)
+    this.mightOn++
     this.updateBends(dt)
+    this.mightOn--
     this.fx.syncScale(this.renderer, this.camera)
     this.fx.update(dt)
     this.smokeFx.syncScale(this.renderer, this.camera)
@@ -3234,6 +3239,15 @@ export class Game {
   }
 
   /** Is this fighter on the war band's side (you or your squads), the side the horde fights? */
+  /** Element might (Tim 13 Dec): above 0 while an element move's hits land (Arts, signature moves, techniques, kit, shots). */
+  private mightOn = 0
+
+  /** The damage multiplier for a hit by `by` on `victim` (null = a horde soldier): only element hits by the player's side. */
+  private mightFor(by: Fighter | null, victim: Fighter | null, always = false): number {
+    if ((this.mightOn <= 0 && !always) || !by || this.foe(by.faction, this.element)) return 1
+    return mightK(true, victim ? mightTarget(this.balanceKind(victim)) : 'horde')
+  }
+
   private onBandSide(f: Fighter | null): f is Fighter {
     return !!f && !this.foe(f.faction, this.element)
   }
@@ -3254,7 +3268,7 @@ export class Game {
   /** A blast from `by` at (x, z): every horde soldier within `r` (Arts, slams, blasts). */
   private hordeArea(by: Fighter | null, x: number, z: number, r: number, damage: number, knock = 8): number {
     if (!this.horde || !this.onBandSide(by)) return 0
-    const res = hitArea(this.horde, x, z, r, damage, knock)
+    const res = hitArea(this.horde, x, z, r, damage * this.mightFor(by, null), knock)
     this.hordeFell(by, res.kills)
     return res.hits
   }
@@ -5613,7 +5627,7 @@ export class Game {
       })
       if (first >= 0) {
         b.hit.add(HORDE_ID + first)
-        if (hurtHorde(h, first, m.damage, s.x - s.vx * 0.05, s.z - s.vz * 0.05, 6)) this.hordeFell(owner, 1)
+        if (hurtHorde(h, first, m.damage * this.mightFor(owner, null, true), s.x - s.vx * 0.05, s.z - s.vz * 0.05, 6)) this.hordeFell(owner, 1)
         if (!m.pierce) {
           s.alive = false
           this.bendImpact(b, s.x, s.z, null)
@@ -5681,7 +5695,9 @@ export class Game {
     strike.burn = m.burn > 0 ? strike.burn * m.burn : 0
     strike.slow = m.slow > 0 ? Math.max(strike.slow, 2.3) * m.slow : 0
     if (m.damage <= 0) return
+    this.mightOn++
     this.hurtFighter(victim, owner, resist(victim.faction, strike), from)
+    this.mightOn--
     if (owner.role === 'player') this.commandAllies({ kind: 'unit', id: victim.id })
   }
 
@@ -7842,6 +7858,8 @@ export class Game {
     // Harmony Storm (9.6): half damage, and he is never pushed, floored or staggered
     const stormArmour = victim === this.stormOwner && this.storm.active
     if (stormArmour) strike = { ...strike, damage: stormDamage(strike.damage), knock: 0 }
+    const mk = this.mightFor(attacker, victim) // Tim 13 Dec: element hits by your side hit harder, most on plain soldiers
+    if (mk !== 1) strike = { ...strike, damage: strike.damage * mk }
     // combat-depth 6: a riposte (after a perfect parry) or counter (after a perfect dodge) boosts the next melee hit
     let bonusBal = 0
     if (attacker && from === null && this.fight.bonus.size > 0) {
@@ -11513,7 +11531,7 @@ export class Game {
       units: () => this.unitsNow(),
       foe: (a, b) => this.foe(a, b),
       hit: (victim, caster, damage, o) => {
-        if (this.hitHordeUnit(victim, caster as Fighter, damage, o.knock ?? 4, o.from ?? null, o.stun ?? 0)) return
+        if (this.hitHordeUnit(victim, caster as Fighter, damage * this.mightFor(caster as Fighter, null, true), o.knock ?? 4, o.from ?? null, o.stun ?? 0)) return
         const v = victim as Fighter
         const c = caster as Fighter
         const strike = resist(v.faction, strikeFor(c.bendEl, damage, false))
@@ -11522,7 +11540,9 @@ export class Game {
         strike.slow = o.slow && v.faction !== 'water' ? Math.max(strike.slow, 2.3) * o.slow : 0
         const wasIce = this.iceHit // combat-depth 18: Water's ice moves Chill
         if (o.ice) this.iceHit = true
+        this.mightOn++
         this.hurtFighter(v, c, strike, o.from ?? null, !!o.unblockable)
+        this.mightOn--
         this.iceHit = wasIce
         if (!v.alive) return
         if (o.stun) v.stunT = Math.max(v.stunT, o.stun * this.kitStunK(v, c))
@@ -11603,8 +11623,9 @@ export class Game {
   private moveEnergy(base: number): number {
     if (this.empowerArm) return 0 // combat-depth 24: an Empowered move is free
     const pa = this.awaken.size > 0 ? this.player() : undefined
-    if (pa && this.awakened(pa)) return moveCost(base, this.harmonist, inFlow(this.harmonySince, this.harmonyUsed)) * AWAKEN.energy // combat-depth 26
-    return moveCost(base, this.harmonist, inFlow(this.harmonySince, this.harmonyUsed))
+    // Tim 13 Dec: the element bar lasts longer (element-might.ts)
+    if (pa && this.awakened(pa)) return moveCost(base, this.harmonist, inFlow(this.harmonySince, this.harmonyUsed)) * AWAKEN.energy * MIGHT.energy.cost // combat-depth 26
+    return moveCost(base, this.harmonist, inFlow(this.harmonySince, this.harmonyUsed)) * MIGHT.energy.cost
   }
 
   private spendMove(base: number): void {
@@ -11626,7 +11647,7 @@ export class Game {
       units: () => this.unitsNow(),
       foe: (a, b) => this.foe(a, b),
       hit: (victim, caster, damage, o) => {
-        if (this.hitHordeUnit(victim, caster as Fighter, damage, o.knock ?? 4, o.from ?? null, 0)) return
+        if (this.hitHordeUnit(victim, caster as Fighter, damage * this.mightFor(caster as Fighter, null, true), o.knock ?? 4, o.from ?? null, 0)) return
         const v = victim as Fighter
         const c = caster as Fighter
         const strike = resist(v.faction, strikeFor(c.bendEl, damage, false))
@@ -11635,7 +11656,9 @@ export class Game {
         if (o.slow !== undefined) strike.slow = Math.max(v.faction === 'water' ? 0 : o.slow, 0)
         const wasIce = this.iceHit // combat-depth 18: Water's ice moves Chill
         if (o.ice) this.iceHit = true
+        this.mightOn++
         this.hurtFighter(v, c, strike, o.from ?? null, !!o.unblockable)
+        this.mightOn--
         this.iceHit = wasIce
       },
       hitStructures: (caster, x, z, r, damage) => {
@@ -11756,7 +11779,7 @@ export class Game {
   }
 
   private stepSignature(dt: number): void {
-    this.energy = stepEnergy(this.energy, dt, this.energyIdle)
+    this.energy = stepEnergy(this.energy, dt * MIGHT.energy.regen, this.energyIdle) // Tim 13 Dec: refills faster
     this.energyIdle += dt
     const p = this.player()
     this.stepFlame(p, dt)
@@ -12014,7 +12037,7 @@ export class Game {
       this.flameOn = false
       return
     }
-    this.spendEnergy(f.drain * dt * (this.harmonist ? HARMONY.costMul : 1))
+    this.spendEnergy(f.drain * dt * (this.harmonist ? HARMONY.costMul : 1) * MIGHT.energy.cost)
     p.yaw = this.camYaw
     p.castFaceT = 0.2
     const fx = Math.sin(p.yaw)
@@ -12477,7 +12500,7 @@ export class Game {
         if (inArt(shape, h.x[i] - player.x, h.z[i] - player.z, fx, fz)) got.push(i)
       })
       let kills = 0
-      for (const i of got) if (hurtHorde(h, i, 12, player.x, player.z, 18)) kills++
+      for (const i of got) if (hurtHorde(h, i, 12 * this.mightFor(player, null, true), player.x, player.z, 18)) kills++
       this.hordeFell(player, kills)
     }
   }
