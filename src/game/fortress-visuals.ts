@@ -170,6 +170,96 @@ export function frame(x: number, y: number, z: number, ox: number, oz: number): 
 type Kind = 'stone' | 'plain' | 'glow'
 
 /** Parts for one chunk (or one breakable part of it): per material, plus the far copies. */
+// Detail pass (Tim 13 Dec: "realistic ... down to the minor detail"): weathered stone. Each stone vertex keeps
+// the ground's height under it (`aGround`), so the shader knows how high above its footing each pixel is:
+// grime and damp darken the foot, rain streaks run down from the tops, moss and lichen sit on ledges and the
+// lowest courses, and the edges of each block catch a little dust. Cool and dark, to suit the Hollow.
+export const STONE_WEATHER = {
+  /** darker footing: how much, and how high (m) */
+  grime: 0.5,
+  grimeH: 3.2,
+  /** rain streaks down the faces */
+  streak: 0.38,
+  /** moss on faces that look up, and on the lowest band */
+  mossUp: 0.75,
+  mossLow: 0.7,
+  moss: [0.2, 0.27, 0.1] as const,
+  /** pale lichen patches high up */
+  lichen: 0.32,
+}
+const GROUND_CELL = 0.5
+const groundCache = new Map<number, number>()
+function groundAtCached(x: number, z: number): number {
+  const ix = Math.round(x / GROUND_CELL)
+  const iz = Math.round(z / GROUND_CELL)
+  const key = ix * 100003 + iz
+  let h = groundCache.get(key)
+  if (h === undefined) {
+    h = heightAt(ix * GROUND_CELL, iz * GROUND_CELL)
+    groundCache.set(key, h)
+  }
+  return h
+}
+/** `aGround`: the ground's height under each vertex (world coordinates). */
+function groundUnder(g: THREE.BufferGeometry): void {
+  const pos = g.getAttribute('position') as THREE.BufferAttribute
+  const a = new Float32Array(pos.count)
+  for (let i = 0; i < pos.count; i++) a[i] = groundAtCached(pos.getX(i), pos.getZ(i))
+  g.setAttribute('aGround', new THREE.BufferAttribute(a, 1))
+}
+
+/** The weathering on the castle's textured stone (chained after any earlier patch; own program key). */
+export function weatherFortStone(mat: THREE.MeshStandardMaterial): void {
+  const w = STONE_WEATHER
+  const f = (v: number) => v.toFixed(3)
+  const prev = mat.onBeforeCompile
+  mat.onBeforeCompile = (sh, r) => {
+    prev?.call(mat, sh, r)
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aGround;\nvarying vec3 vFsW;\nvarying float vFsH;\nvarying float vFsUp;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vFsW = (modelMatrix * vec4(position, 1.0)).xyz;
+        vFsH = vFsW.y - aGround;
+        vFsUp = normalize(mat3(modelMatrix) * normal).y;`,
+      )
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vFsW;
+        varying float vFsH;
+        varying float vFsUp;
+        float fsH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float fsN(vec2 p) {
+          vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(fsH(i), fsH(i + vec2(1.0, 0.0)), f.x), mix(fsH(i + vec2(0.0, 1.0)), fsH(i + vec2(1.0, 1.0)), f.x), f.y);
+        }`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        {
+          float along = vFsW.x + vFsW.z;
+          // streaks: thin vertical runs, broken up lower down
+          float st = fsN(vec2(along * 2.6, vFsW.y * 0.25)) * 0.7 + fsN(vec2(along * 7.0, vFsW.y * 0.6)) * 0.3;
+          float blot = fsN(vec2(along * 0.45, vFsW.y * 0.45)) * 0.6 + fsN(vec2(along * 0.9, vFsW.y * 0.9)) * 0.4;
+          float low = 1.0 - smoothstep(0.0, ${f(w.grimeH)}, vFsH);
+          float dark = ${f(w.grime)} * low * (0.6 + 0.4 * blot) + ${f(w.streak)} * smoothstep(0.58, 0.9, st) * smoothstep(0.2, 2.0, vFsH);
+          float moss = ${f(w.mossUp)} * smoothstep(0.55, 0.9, vFsUp) * smoothstep(0.35, 0.7, blot)
+            + ${f(w.mossLow)} * (1.0 - smoothstep(0.2, 1.4, vFsH)) * smoothstep(0.25, 0.55, blot);
+          float lichen = ${f(w.lichen)} * smoothstep(2.0, 6.0, vFsH) * smoothstep(0.68, 0.84, (fsN(vec2(along * 1.4, vFsW.y * 1.4)) * 0.7 + fsN(vec2(along * 4.1, vFsW.y * 4.1)) * 0.3));
+          diffuseColor.rgb *= 1.0 - min(0.8, dark);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${w.moss.map(f).join(', ')}), min(0.85, moss));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.64, 0.58), lichen);
+        }`,
+      )
+  }
+  const key = mat.customProgramCacheKey.bind(mat)
+  mat.customProgramCacheKey = () => key() + '|fort-weather'
+}
+
 export class Sink {
   stone: THREE.BufferGeometry[] = []
   plain: THREE.BufferGeometry[] = []
@@ -189,6 +279,7 @@ export class Sink {
     const ng = clean(g)
     const col = ng.getAttribute('color') as THREE.BufferAttribute
     for (let i = 0; i < col.count; i++) col.setXYZ(i, c.r, c.g, c.b)
+    if (kind === 'stone') groundUnder(ng)
     this[kind].push(ng)
     if (!far || !this.farTo) return
     if (kind === 'glow') {
@@ -245,6 +336,17 @@ export function mergeAll(list: THREE.BufferGeometry[]): THREE.BufferGeometry {
       o += a.count * size
     }
     out.setAttribute(name, new THREE.BufferAttribute(arr, size))
+  }
+  // the stone's ground heights (weatherFortStone), when every part has them
+  if (list.every((g) => g.getAttribute('aGround'))) {
+    const arr = new Float32Array(n)
+    let o = 0
+    for (const g of list) {
+      const a = g.getAttribute('aGround') as THREE.BufferAttribute
+      arr.set(a.array as Float32Array, o)
+      o += a.count
+    }
+    out.setAttribute('aGround', new THREE.BufferAttribute(arr, 1))
   }
   return out
 }
@@ -1185,12 +1287,14 @@ export function buildFortress(scene: THREE.Scene, fs: readonly FortFeature[]): F
     t.anisotropy = 4
   }
   const glow = new THREE.MeshBasicMaterial({ vertexColors: true })
+  groundCache.clear()
   const mats: Mats = {
     stone: new THREE.MeshStandardMaterial({ map, normalMap: normal, roughness: 0.92, vertexColors: true }),
     plain: new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.05, vertexColors: true }),
     glow,
     far: new THREE.MeshStandardMaterial({ roughness: 0.9, vertexColors: true }),
   }
+  weatherFortStone(mats.stone as THREE.MeshStandardMaterial)
   const chunks = new Map<ChunkName, Sink>(CHUNKS.map((n) => [n, new Sink('self')]))
   const ch = (n: ChunkName) => {
     let s = chunks.get(n)
