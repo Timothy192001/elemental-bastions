@@ -13923,6 +13923,11 @@ export class Game {
         fortFeatures() {
           return self.assault ? self.fort : null
         },
+        /** The props the base art made solid (count, and every n-th one's circle) for checks. */
+        fortSolids(every = 50) {
+          const all = self.world.fortress?.solids ?? []
+          return { n: all.length, some: all.filter((_, i) => i % every === 0) }
+        },
         /** The ground height here and the player's feet over it (bridge decks). */
         groundHere(x: number, z: number) {
           const p = self.player()
