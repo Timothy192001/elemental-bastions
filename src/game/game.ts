@@ -151,7 +151,8 @@ import {
   rankSpots, spawnHorde, splitHorde, stepHorde, arrowsFlying, type Horde, type HordeFoe,
 } from './horde.ts'
 import { HordeVisuals } from './horde-visuals.ts'
-import { blast } from './impact-visuals.ts'
+import { blast, setBlastShake, shakeFor as blastShakeFor } from './impact-visuals.ts'
+import { blastShake } from './move-power.ts'
 import { ARMY as CROWD_ARMY, armySpot, cellKey, cellsAround, crowdPose, pickFull, gaitCycles, thinkInterval, type CrowdLook } from './army.ts'
 import { CAMERA, CORE_CAM, LOCK_CAM, RECENTER, coreCamSpot, wantsCoreCam, cameraFloor, lockSwing, lookAhead, makeCamFeel, recenterYaw, stepCamFeel, type CamAssist } from './camera.ts'
 import { DEFAULT_TIME, SKIES, bounceColor, sunDirection, type TimeOfDay } from './sky.ts'
@@ -1294,6 +1295,8 @@ export class Game {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
     this.camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.12, 700)
     this.feel = new GameFeel(this.camera)
+    // Tim 13 Dec: the player's own element blasts kick the camera (move-power.ts blastShake; Screen shake setting applies)
+    setBlastShake((a) => this.feel.addTrauma(a))
     this.input = new Input(
       canvas,
       () => this.phase === 'play',
@@ -5576,6 +5579,7 @@ export class Game {
     else this.airImpact(b, x, y, z, false)
     this.world.ripple(x, z, RIPPLES.shot)
     blast(b.owner.bendEl, x, y, z, b.size * (m.blast > 0 ? 1.1 : 0.7)) // Tim 13 Dec: element blasts (impact-visuals.ts)
+    if (b.owner.role === 'player' && (b.owner.bendEl === 'fire' || b.owner.bendEl === 'water' || b.owner.bendEl === 'earth' || b.owner.bendEl === 'air')) blastShakeFor(blastShake(b.owner.bendEl, b.size * (m.blast > 0 ? 1.1 : 0.7)))
     if (m.blast <= 0) return
     this.iceHit = b.owner.bendEl === 'water' && b.dir === 'air'
     for (const other of this.fighters) {
