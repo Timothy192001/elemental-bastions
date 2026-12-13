@@ -10,7 +10,8 @@
 // combo hit, hit reaction, death) that fades in and out. The rules stay where they are; this only
 // decides what the body looks like doing them.
 import { WORN_EDGE, edgeVertices } from './worn-edges.ts'
-import { castOnTheMove, castPace } from './move-anim.ts'
+import { KATA_HIT, LEG_CLIPS, castOnTheMove, castPace } from './move-anim.ts'
+import { FLOW, cutHit, settleAt, strikeWarp } from './attack-flow.ts'
 import * as THREE from 'three'
 import { REACT, downPhase, flinch, type HitSide } from './react.ts'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
@@ -358,6 +359,16 @@ export class CaptainAnimator {
   }
   private overW = 0
   private overUntil = 0 // seconds of the current one-shot left (Infinity = until state changes)
+  // fluid strikes (attack-flow.ts): the strike clip being re-timed, its even-paced clock, pace, length and strike time
+  private warpA: THREE.AnimationAction | null = null
+  private warpT = 0
+  private warpRate = 1
+  private warpLen = 0
+  private warpHit = 0
+  private warpLeg = false
+  private struck = true
+  /** seconds since the last strike landed (-1: none lately), for the chest's follow-through */
+  private settleT = -1
   private landT = 0
   private hurtT = 0
   // hit reactions (6.6): the flinch spring's time and side, the block recoil's time
@@ -573,6 +584,7 @@ export class CaptainAnimator {
   private start(key: string, a: THREE.AnimationAction | null, seconds: number, timeScale = 1): void {
     if (!a) return
     this.upperCast = false
+    this.unwarp()
     // Cross-fade: the old action fades out on its own while the new one takes its weight, so one
     // move flows into the next instead of snapping through the base pose.
     if (this.over && this.over !== a) this.over.fadeOut(CROSS)
@@ -679,6 +691,7 @@ export class CaptainAnimator {
         const scale = castPace(s.cast, s.castLead)
         this.start(`cast-${s.cast}`, a, a.getClip().duration / scale - 0.05, scale)
         this.upperCast = moving && name !== s.cast
+        this.warp(a, KATA_HIT[s.cast] ?? -1, LEG_CLIPS.has(s.cast))
       }
     } else if (s.charging && s.comboStep < 0) {
       // Gathering power: a low horse stance on the ground, a tucked circle of the hands in the air.
@@ -692,6 +705,7 @@ export class CaptainAnimator {
       const key = `${this.element}-${s.comboStep}-${cut.clip}`
       const a = this.action(key, cut.clip, cut.from, cut.to)
       this.start(key, a, s.comboDur, (cut.to - cut.from) / Math.max(0.1, s.comboDur))
+      this.warp(a, cutHit(cut.clip, cut.from, cut.to, KATA_HIT), cut.clip.includes('Kick'))
     } else if (s.comboStep < 0 && s.blocking) {
       if (this.overKey !== 'block') {
         const a = this.action('block', 'Sword_Block', 0, 0.5)
@@ -821,6 +835,7 @@ export class CaptainAnimator {
       this.procBones.forEach((b, i) => b.quaternion.copy(this.procSaved[i]))
       pelvis?.position.copy(this.pelvisSaved)
     }
+    this.stepWarp(dt, s)
     this.mixer.update(dt)
     this.procBones.forEach((b, i) => this.procSaved[i].copy(b.quaternion))
     if (pelvis) this.pelvisSaved.copy(pelvis.position)
@@ -833,6 +848,7 @@ export class CaptainAnimator {
     this.applyLean(dt, s)
     this.applyIdle(dt, standing, s)
     this.applyJump(dt, s)
+    if (!this.lite) this.applySettle()
     this.applyGuard(dt, s)
     // drawn at the crowd level (step 3): the touches too small to see that far off are skipped
     if (!this.lite) this.plantFeet(dt, s)
@@ -1143,6 +1159,60 @@ export class CaptainAnimator {
       this.turnWorld(b.Head, UP, st.glanceYaw * 0.65 * k)
       this.turnWorld(b.Head, left, -st.glancePitch * k)
     }
+  }
+
+  /** Fluid strikes (attack-flow.ts): re-time this strike clip round its strike (`hit` seconds into it; -1 = none). */
+  private warp(a: THREE.AnimationAction | null, hit: number, leg: boolean): void {
+    if (!a || hit <= 0) return
+    const len = a.getClip().duration
+    const h = hit / len
+    if (h <= FLOW.hitShare[0] || h >= FLOW.hitShare[1]) return
+    this.warpA = a
+    this.warpT = 0
+    this.warpRate = a.timeScale
+    this.warpLen = len
+    this.warpHit = hit
+    this.warpLeg = leg
+    this.struck = false
+    a.timeScale = 0
+    a.time = 0
+  }
+
+  /** Hand a re-timed clip back to the mixer's own even clock (it keeps moving while it fades out). */
+  private unwarp(): void {
+    if (!this.warpA) return
+    this.warpA.timeScale = this.warpRate
+    this.warpA = null
+  }
+
+  private stepWarp(dt: number, s: CaptainState): void {
+    if (this.settleT >= 0) {
+      this.settleT += dt
+      if (this.settleT > FLOW.leanRise + FLOW.leanFade) this.settleT = -1
+    }
+    const a = this.warpA
+    if (!a) return
+    if (this.over !== a || this.overUntil <= 0) {
+      this.unwarp()
+      return
+    }
+    this.warpT = Math.min(this.warpLen, this.warpT + dt * this.warpRate)
+    a.time = this.warpLen * strikeWarp(this.warpT / this.warpLen, this.warpHit / this.warpLen)
+    if (!this.struck && this.warpT >= this.warpHit) {
+      // the weight goes into the blow: the hips sink on the landing-dip spring, the chest follows through
+      this.struck = true
+      if (s.grounded && !s.flying) this.dipV += this.warpLeg ? FLOW.legDip : FLOW.dip
+      this.settleT = 0
+    }
+  }
+
+  /** The chest following the strike through (attack-flow.ts `settleAt`). */
+  private applySettle(): void {
+    const k = this.settleT < 0 ? 0 : settleAt(this.settleT) * this.overW
+    if (k < 0.01) return
+    this.root.getWorldQuaternion(_q)
+    const left = _a.set(1, 0, 0).applyQuaternion(_q)
+    this.turnWorld(this.idleBones.spine_03, left, FLOW.lean * k)
   }
 
   // Jumps (MASTER_PLAN 2.4). The crouch: hips drop, the body folds forward a little and the arms go
