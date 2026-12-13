@@ -144,7 +144,8 @@ const out = process.argv[2] || '/tmp'
     over = Math.max(over, bots)
     console.log(`+${s + 10}s gate ${g.hp}/${g.max} | tools ${i.tools.map((q) => `${q.id}${q.ready ? '' : '…'}@${q.foot}`).join(' ')} | climbing ${i.climbing.length} | inside ${bots}/${i.bots.length} | ram ${i.ram ? `${i.ram.x},${i.ram.z} p${i.ram.pushers}` : '-'}`)
   }
-  check(made > 0, 'the war band made tools')
+  // the first tool comes once soldiers have stood at a part a while: only checked on a run of 50 s or more
+  if (secs >= 50) check(made > 0, 'the war band made tools')
   check(over > 0, `war band soldiers over the wall (${over})`)
   check(ramMoved || !(await info()).breaches.find((q) => q.id === 'gate').alive, 'the ram rolled (or the gate is down)')
   console.log('looks', JSON.stringify((await info()).looks))
