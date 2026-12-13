@@ -245,9 +245,6 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
             vec2 rw = mat2(0.7071, -0.7071, 0.7071, 0.7071) * w;
             g = mix(g, mix(texture2D(tGrass, rw * 0.29 + 0.41).rgb, g, 0.3), bm);
             d = mix(d, mix(texture2D(tDirt, rw * 0.25 + 0.17).rgb, d, 0.3), bm);
-            // Tim 13 Dec: rock too; a slope's rock read as big even tiles
-            float bm2 = smoothstep(0.3, 0.7, texture2D(tPatch, w * 0.037 + 0.71).r) * uBomb;
-            r = mix(r, texture2D(tRock, rw * 0.13 + 0.53).rgb * 0.6 + r * 0.4, bm2);
           }
           if (gNear > 0.0) {
             g = mix(g, g * (texture2D(tGrass, w * 0.93 + 0.37).rgb * 1.6 + 0.2), 0.45 * gNear);
@@ -272,6 +269,16 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
             vec3 rx = mix(texture2D(tRock, vWorldPos.zy * 0.17).rgb, texture2D(tRock, vWorldPos.zy * 0.035).rgb, 0.4);
             vec3 rz = mix(texture2D(tRock, vWorldPos.xy * 0.17).rgb, texture2D(tRock, vWorldPos.xy * 0.035).rgb, 0.4);
             r = r * an.y + rx * an.x + rz * an.z;
+          }
+          // Tim 13 Dec: the rock breaks up too (a slope's rock read as big even tiles); after the triplanar pick, a
+          // turned copy along the face's own plane, blended in by a noise
+          if (uBomb > 0.0 && gRockW > 0.01) {
+            vec3 an2 = abs(vWorldNormal);
+            vec2 pw = an2.y > max(an2.x, an2.z) ? w : (an2.x > an2.z ? vWorldPos.zy : vWorldPos.xy);
+            float bm2 = smoothstep(0.3, 0.7, texture2D(tPatch, pw * 0.037 + 0.71).r) * uBomb;
+            vec2 rp = mat2(0.8, -0.6, 0.6, 0.8) * pw;
+            r = mix(r, texture2D(tRock, rp * 0.11 + 0.53).rgb * 0.65 + r * 0.35, bm2);
+            r *= mix(0.88, 1.08, texture2D(tPatch, pw * 0.083 + 0.19).r);
           }
           if (uDry > 0.0) {
             // sun-bleached grass, the soil pale and dusty, mud only in the deepest dips
