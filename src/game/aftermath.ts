@@ -111,7 +111,7 @@ export class Aftermath {
       for (let i = 0; i < f.air.count(18 * s, 'dust'); i++) {
         const a = (i / 18) * Math.PI * 2 + rnd(0.2)
         const sp = 7 + Math.random() * 4
-        this.glow.mist(x + Math.cos(a) * 0.6, g + 0.4 + Math.random() * 1.2, z + Math.sin(a) * 0.6, Math.cos(a) * sp, 0.4, Math.sin(a) * sp, 0.5 + Math.random() * 0.3, (18 + Math.random() * 14) * s)
+        this.haze.mist(x + Math.cos(a) * 0.6, g + 0.4 + Math.random() * 1.2, z + Math.sin(a) * 0.6, Math.cos(a) * sp, 0.4, Math.sin(a) * sp, 0.5 + Math.random() * 0.3, (18 + Math.random() * 14) * s)
       }
     }
   }
