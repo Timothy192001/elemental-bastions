@@ -43,12 +43,13 @@ interface Cut {
 // The stagger flinch (8.4) plays Hit_Head at this speed (0.43 s clip → about 0.6 s).
 const STAGGER_PLAY = 0.72
 
-export const CUTS: Record<ElementId, Cut[]> = {
-  // heavy, rooted: jab, cross, a front kick, then the stomp-and-punch that slams the ground
+// The combos everywhere but the Duel.
+const BASE_CUTS: Record<ElementId, Cut[]> = {
+  // heavy, rooted: jab, cross, hook, then the stomp-and-punch that slams the ground
   earth: [
     { clip: 'Kata_Punch', from: 0, to: 0.48 },
     { clip: 'Punch_Cross', from: 0, to: 0.54 },
-    { clip: 'Kata_FrontKick', from: 0, to: 0.56 }, // Tim 13 Dec: kicks in every element's combo
+    { clip: 'Melee_Hook', from: 0, to: 0.47 },
     { clip: 'Kata_StompPunch', from: 0, to: 0.85 },
   ],
   // quick and aggressive: jab, cross, front kick (the long thrust), the roundhouse kick (both kicks motion captured)
@@ -58,20 +59,33 @@ export const CUTS: Record<ElementId, Cut[]> = {
     { clip: 'Kata_FrontKick', from: 0, to: 0.65 },
     { clip: 'Kata_SpinKick', from: 0, to: 0.81 },
   ],
-  // light and fast: jab, a side kick, open-palm gust, the flying kick that rises
+  // light and fast: jab, cross, open-palm gust, the flying kick that rises
   air: [
     { clip: 'Kata_Punch', from: 0, to: 0.6 },
-    { clip: 'Kata_Gust', from: 0, to: 0.65 },
+    { clip: 'Punch_Cross', from: 0, to: 0.7 },
     { clip: 'Kata_Palm', from: 0, to: 0.62 },
     { clip: 'Kata_FlyKick', from: 0, to: 0.4 },
   ],
-  // flowing: open palm, a front kick, cross, then the roundhouse kick that sends the wave
+  // flowing: open palm, hook, cross, then the roundhouse kick that sends the wave
   water: [
     { clip: 'Kata_Palm', from: 0, to: 0.62 },
-    { clip: 'Kata_FrontKick', from: 0, to: 0.65 },
+    { clip: 'Melee_Hook', from: 0, to: 0.47 },
     { clip: 'Punch_Cross', from: 0, to: 0.67 },
     { clip: 'Kata_SpinKick', from: 0, to: 0.81 },
   ],
+}
+// Duel mode only (Tim 13 Dec: "add kicks ... only for the duel mode"): a kick in every element's combo, each
+// window cut so the kick lands at the same share of it as the hit does in the combo.
+const DUEL_CUTS: Record<ElementId, Cut[]> = {
+  earth: [BASE_CUTS.earth[0], BASE_CUTS.earth[1], { clip: 'Kata_FrontKick', from: 0, to: 0.56 }, BASE_CUTS.earth[3]],
+  fire: BASE_CUTS.fire,
+  air: [BASE_CUTS.air[0], { clip: 'Kata_Gust', from: 0, to: 0.65 }, BASE_CUTS.air[2], BASE_CUTS.air[3]],
+  water: [BASE_CUTS.water[0], { clip: 'Kata_FrontKick', from: 0, to: 0.65 }, BASE_CUTS.water[2], BASE_CUTS.water[3]],
+}
+export let CUTS: Record<ElementId, Cut[]> = BASE_CUTS
+/** The Duel's combos (with kicks) or everyone else's; game.ts sets it at each match start. */
+export function setDuelCuts(on: boolean): void {
+  CUTS = on ? DUEL_CUTS : BASE_CUTS
 }
 const KICKS = new Set(['Kata_FrontKick', 'Kata_SpinKick', 'Kata_FlyKick', 'Kata_Gust'])
 /** Whether combo hit `step` of `el` is a kick (its burst comes out of the foot). */
@@ -667,7 +681,7 @@ export class CaptainAnimator {
       }
     } else if (s.comboStep >= 0 && s.comboStep !== this.lastStep) {
       const cut = CUTS[this.element][s.comboStep]
-      const key = `${this.element}-${s.comboStep}`
+      const key = `${this.element}-${s.comboStep}-${cut.clip}`
       const a = this.action(key, cut.clip, cut.from, cut.to)
       this.start(key, a, s.comboDur, (cut.to - cut.from) / Math.max(0.1, s.comboDur))
     } else if (s.comboStep < 0 && s.blocking) {

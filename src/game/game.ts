@@ -144,7 +144,7 @@ import { RAIN, normalizeWeather, pickWeather, weatherLook, type Weather } from '
 import { WeatherFX } from './weather-fx.ts'
 import { makeMotion, type MotionPose } from './rig.ts'
 import { YAW_EASE, animInterval, easeYaw, wrapAngle, yawRate } from './smooth.ts'
-import { CAPTAIN_BUILDS, COAT, CROWD_LEVEL, RIM, cutIsKick, harmonizeCaptain, loadCaptain, makeCaptainState, preloadCaptain, restartCaptain, type Captain } from './captain.ts'
+import { CAPTAIN_BUILDS, COAT, CROWD_LEVEL, RIM, cutIsKick, setDuelCuts, harmonizeCaptain, loadCaptain, makeCaptainState, preloadCaptain, restartCaptain, type Captain } from './captain.ts'
 import { Crowd } from './crowd.ts'
 import {
   HORDE, H_DEAD, H_HOLD, H_MARCH, clearHorde, countNear, eachNear, hitArc, hitArea, hordeCap, hurtHorde, nearestHorde, newHorde, orderLine,
@@ -2282,6 +2282,7 @@ export class Game {
     if (this.mode.id === 'duel') this.setupDuel(player) // combat-depth 35
     // Tim 13 Dec: one on one, so the elements go big (duel-look.ts)
     setPowerBoost(this.mode.id === 'duel' ? DUEL_LOOK.count : 1, this.mode.id === 'duel' ? DUEL_LOOK.blast : 1)
+    setDuelCuts(this.mode.id === 'duel') // kicks in every combo, Duel only
     this.fight.playerId = player.id // combat-depth 35
     if (this.stand && !this.heroCards) this.heroCards = new HeroCards(this.hud)
     this.heroCards?.show(!!this.stand)
@@ -4582,11 +4583,11 @@ export class Game {
   // grass ahead and blows the dust. The finisher (hit 4) throws a bigger one.
   private punchBurst(f: Fighter, step: number): void {
     this.fistTip(f)
-    // a kick's burst comes out of the kicking foot (Tim 13 Dec: kicks in every combo)
-    const kick = f.combo.step === step && cutIsKick(f.bendEl as ElementId, step) && !!f.figure.anim?.animator.kickFoot(this.tipNow)
+    // Duel (Tim 13 Dec): a kick's burst comes out of the kicking foot
+    const kick = this.mode.id === 'duel' && f.combo.step === step && cutIsKick(f.bendEl as ElementId, step) && !!f.figure.anim?.animator.kickFoot(this.tipNow)
     const duel = this.mode.id === 'duel'
     const b = burstFor(f.bendEl, step)
-    const n = Math.round(punchShare(b.n, this.fxTier()) * (duel ? DUEL_LOOK.burst : kick ? 1.4 : 1))
+    const n = Math.round(punchShare(b.n, this.fxTier()) * (duel ? DUEL_LOOK.burst : 1))
     if (duel) blast(f.bendEl, this.tipNow.x, this.tipNow.y, this.tipNow.z, hitBlast(step, kick), DUEL_LOOK.hitFlash)
     const x = this.tipNow.x
     const y = this.tipNow.y
