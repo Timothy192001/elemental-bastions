@@ -7,7 +7,7 @@
 // `setImpacts` is called by TechniqueVisuals (built in game.ts); the runners and element visuals call `blast()`,
 // which does nothing until then (and in node tests).
 import * as THREE from 'three'
-import { BLAST_SIZE, blastAt, type BlastLook, type PowerEl } from './move-power.ts'
+import { BLAST_SIZE, blastAt, powerBoost, type BlastLook, type PowerEl } from './move-power.ts'
 import { surfaceAt } from './terrain.ts'
 
 const POOL = 10
@@ -179,6 +179,7 @@ export class ImpactVisuals {
 
   /** Set off a blast of `el` at (x, y, z): `size` 1 = a technique's hit. Small ones are skipped. */
   blast(el: PowerEl, x: number, y: number, z: number, size: number): void {
+    size *= powerBoost().blast
     if (!(size >= BLAST_SIZE.min)) return
     const list = this.pools[el]
     let b = list.find((p) => !p.used)

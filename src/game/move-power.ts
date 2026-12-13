@@ -66,11 +66,22 @@ export const POWER: Record<PowerEl, { count: number; size: number; blast: BlastS
 }
 
 /** No blast drawn under this size (a jab's spark), none bigger than this (a whole-screen wall of flame). */
-export const BLAST_SIZE = { min: 0.3, max: 2.4 }
+export const BLAST_SIZE = { min: 0.3, max: 3.2 }
 
 /** A particle count raised for the element, never past `cap`. */
+// Duel mode (Tim 13 Dec: "just one on one ... really exaggerate"): one fighter a side leaves room for more.
+// game.ts sets it at each match start (1, 1 outside a duel).
+const BOOST = { count: 1, blast: 1 }
+export function setPowerBoost(count: number, blast: number): void {
+  BOOST.count = count
+  BOOST.blast = blast
+}
+export function powerBoost(): { readonly count: number; readonly blast: number } {
+  return BOOST
+}
+
 export function powerCount(el: PowerEl, n: number, cap = 400): number {
-  return Math.min(cap, Math.round(n * POWER[el].count))
+  return Math.min(cap, Math.round(n * POWER[el].count * BOOST.count))
 }
 
 /** How a blast looks `t` s after it went off, `size` 1 = a technique's hit. All zero once it is over. */

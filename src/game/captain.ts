@@ -44,11 +44,11 @@ interface Cut {
 const STAGGER_PLAY = 0.72
 
 export const CUTS: Record<ElementId, Cut[]> = {
-  // heavy, rooted: jab, cross, hook, then the stomp-and-punch that slams the ground
+  // heavy, rooted: jab, cross, a front kick, then the stomp-and-punch that slams the ground
   earth: [
     { clip: 'Kata_Punch', from: 0, to: 0.48 },
     { clip: 'Punch_Cross', from: 0, to: 0.54 },
-    { clip: 'Melee_Hook', from: 0, to: 0.47 },
+    { clip: 'Kata_FrontKick', from: 0, to: 0.56 }, // Tim 13 Dec: kicks in every element's combo
     { clip: 'Kata_StompPunch', from: 0, to: 0.85 },
   ],
   // quick and aggressive: jab, cross, front kick (the long thrust), the roundhouse kick (both kicks motion captured)
@@ -58,23 +58,31 @@ export const CUTS: Record<ElementId, Cut[]> = {
     { clip: 'Kata_FrontKick', from: 0, to: 0.65 },
     { clip: 'Kata_SpinKick', from: 0, to: 0.81 },
   ],
-  // light and fast: jab, cross, open-palm gust, the flying kick that rises
+  // light and fast: jab, a side kick, open-palm gust, the flying kick that rises
   air: [
     { clip: 'Kata_Punch', from: 0, to: 0.6 },
-    { clip: 'Punch_Cross', from: 0, to: 0.7 },
+    { clip: 'Kata_Gust', from: 0, to: 0.65 },
     { clip: 'Kata_Palm', from: 0, to: 0.62 },
     { clip: 'Kata_FlyKick', from: 0, to: 0.4 },
   ],
-  // flowing: open palm, hook, cross, then the roundhouse kick that sends the wave
+  // flowing: open palm, a front kick, cross, then the roundhouse kick that sends the wave
   water: [
     { clip: 'Kata_Palm', from: 0, to: 0.62 },
-    { clip: 'Melee_Hook', from: 0, to: 0.47 },
+    { clip: 'Kata_FrontKick', from: 0, to: 0.65 },
     { clip: 'Punch_Cross', from: 0, to: 0.67 },
     { clip: 'Kata_SpinKick', from: 0, to: 0.81 },
   ],
 }
+const KICKS = new Set(['Kata_FrontKick', 'Kata_SpinKick', 'Kata_FlyKick', 'Kata_Gust'])
+/** Whether combo hit `step` of `el` is a kick (its burst comes out of the foot). */
+export function cutIsKick(el: ElementId, step: number): boolean {
+  const c = CUTS[el]?.[step]
+  return !!c && KICKS.has(c.clip)
+}
 // The katana is no longer drawn (8.1): kept behind this switch in case a weapon class comes back.
 const KATANA = false
+const KICK_A = new THREE.Vector3()
+const KICK_B = new THREE.Vector3()
 
 // Speeds (m/s) at which each locomotion clip looks right at normal playback.
 // Standing still is a karate fighting stance (Kata_Kamae_Loop), if the file has it.
@@ -822,6 +830,16 @@ export class CaptainAnimator {
   /** The boot bones (left, right), for contact shadows (realism pass). */
   feet(): THREE.Object3D[] {
     return this.legs.map((l) => l.foot)
+  }
+
+  /** The kicking foot's world position (the higher one), false unless one is raised 15 cm above the other. */
+  kickFoot(out: THREE.Vector3): boolean {
+    if (this.legs.length < 2) return false
+    const a = this.legs[0].foot.getWorldPosition(KICK_A)
+    const b = this.legs[1].foot.getWorldPosition(KICK_B)
+    if (Math.abs(a.y - b.y) < 0.15) return false
+    out.copy(a.y > b.y ? a : b)
+    return true
   }
 
   // Fists (MASTER_PLAN 8.1): the forearm bones, found on first use.

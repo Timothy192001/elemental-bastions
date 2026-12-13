@@ -144,7 +144,7 @@ import { RAIN, normalizeWeather, pickWeather, weatherLook, type Weather } from '
 import { WeatherFX } from './weather-fx.ts'
 import { makeMotion, type MotionPose } from './rig.ts'
 import { YAW_EASE, animInterval, easeYaw, wrapAngle, yawRate } from './smooth.ts'
-import { CAPTAIN_BUILDS, COAT, CROWD_LEVEL, RIM, harmonizeCaptain, loadCaptain, makeCaptainState, preloadCaptain, restartCaptain, type Captain } from './captain.ts'
+import { CAPTAIN_BUILDS, COAT, CROWD_LEVEL, RIM, cutIsKick, harmonizeCaptain, loadCaptain, makeCaptainState, preloadCaptain, restartCaptain, type Captain } from './captain.ts'
 import { Crowd } from './crowd.ts'
 import {
   HORDE, H_DEAD, H_HOLD, H_MARCH, clearHorde, countNear, eachNear, hitArc, hitArea, hordeCap, hurtHorde, nearestHorde, newHorde, orderLine,
@@ -152,7 +152,8 @@ import {
 } from './horde.ts'
 import { HordeVisuals } from './horde-visuals.ts'
 import { blast, setBlastShake, shakeFor as blastShakeFor } from './impact-visuals.ts'
-import { blastShake } from './move-power.ts'
+import { blastShake, setPowerBoost } from './move-power.ts'
+import { DUEL_LOOK, hitBlast } from './duel-look.ts'
 import { ARMY as CROWD_ARMY, armySpot, cellKey, cellsAround, crowdPose, pickFull, gaitCycles, thinkInterval, type CrowdLook } from './army.ts'
 import { CAMERA, CORE_CAM, LOCK_CAM, RECENTER, coreCamSpot, wantsCoreCam, cameraFloor, lockSwing, lookAhead, makeCamFeel, recenterYaw, stepCamFeel, type CamAssist } from './camera.ts'
 import { DEFAULT_TIME, SKIES, bounceColor, sunDirection, type TimeOfDay } from './sky.ts'
@@ -2279,6 +2280,8 @@ export class Game {
     } else if (this.assault) this.seedAssault()
     else for (const faction of ORDER) this.seedArmy(faction)
     if (this.mode.id === 'duel') this.setupDuel(player) // combat-depth 35
+    // Tim 13 Dec: one on one, so the elements go big (duel-look.ts)
+    setPowerBoost(this.mode.id === 'duel' ? DUEL_LOOK.count : 1, this.mode.id === 'duel' ? DUEL_LOOK.blast : 1)
     this.fight.playerId = player.id // combat-depth 35
     if (this.stand && !this.heroCards) this.heroCards = new HeroCards(this.hud)
     this.heroCards?.show(!!this.stand)
@@ -4579,8 +4582,12 @@ export class Game {
   // grass ahead and blows the dust. The finisher (hit 4) throws a bigger one.
   private punchBurst(f: Fighter, step: number): void {
     this.fistTip(f)
+    // a kick's burst comes out of the kicking foot (Tim 13 Dec: kicks in every combo)
+    const kick = f.combo.step === step && cutIsKick(f.bendEl as ElementId, step) && !!f.figure.anim?.animator.kickFoot(this.tipNow)
+    const duel = this.mode.id === 'duel'
     const b = burstFor(f.bendEl, step)
-    const n = punchShare(b.n, this.fxTier())
+    const n = Math.round(punchShare(b.n, this.fxTier()) * (duel ? DUEL_LOOK.burst : kick ? 1.4 : 1))
+    if (duel) blast(f.bendEl, this.tipNow.x, this.tipNow.y, this.tipNow.z, hitBlast(step, kick))
     const x = this.tipNow.x
     const y = this.tipNow.y
     const z = this.tipNow.z
