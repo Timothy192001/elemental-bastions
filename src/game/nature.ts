@@ -136,7 +136,7 @@ export const GROUND_DETAIL = {
    *  field's half-size it covers, and how dark full shading makes the ground */
   ao: { value: blackTexel() as THREE.Texture },
   aoHalf: { value: 1 },
-  aoK: { value: 0.55 },
+  aoK: { value: 0.6 },
 }
 
 export function blackTexel(): THREE.DataTexture {

@@ -12,7 +12,7 @@ export const CONTACT_AO = {
   band: 0.9,
   grow: 0.22,
   /** how dark right at the edge (0..1) and inside */
-  edge: 0.62,
+  edge: 0.75,
   /** circles bigger than this are field edges and cliffs, not things standing on the ground */
   maxR: 9,
   /** circles smaller than this are posts and stakes: a lighter ring */
