@@ -2227,6 +2227,8 @@ export class Game {
   private bandOf = new WeakMap<Fighter, number>()
   private bandLost = 0
   private garrison: { id: string; line: number; x: number; z: number; members: Fighter[]; wait: number; hordeWait: number }[] = []
+  /** posts owed an elite bender: one spawns a tick (a fighter builds its figure; a whole line at once stutters a phone) */
+  private eliteDue: number[] = []
   /**
    * The horde (10.7; horde.ts, horde-visuals.ts): hundreds of ashigaru that are not Fighters. `hordePost[i]` is the
    * garrison post slot i belongs to; `hordeFoes` / `hordeFoeOf` are the war band and you as the horde sees you;
@@ -2694,6 +2696,7 @@ export class Game {
     this.bandOf = new WeakMap()
     this.bandLost = 0
     this.garrison = []
+    this.eliteDue = []
     this.zoneViews = []
     this.view.assault = undefined
     if (this.horde) clearHorde(this.horde)
@@ -2755,6 +2758,9 @@ export class Game {
       // posts further up the road sleep until the war band nears their line (10.17)
       if (postAwake(st, g.line)) this.wakePost(this.garrison.length - 1)
     }
+    // at the start (still loading) the first posts' elites all stand at once
+    for (const k of this.eliteDue) this.spawnGarrison(this.garrison[k])
+    this.eliteDue = []
   }
 
   /** One soldier of squad `k` walks out of the war band's furthest spawn (`i` places it in the squad's file). */
@@ -2784,7 +2790,7 @@ export class Game {
     const post = this.garrison[k]
     const want = postDefenders(st, post.line)
     this.spawnHordeAt(k, want.horde)
-    for (let i = post.members.filter((f) => f.alive).length; i < want.elite; i++) this.spawnGarrison(post)
+    for (let i = post.members.filter((f) => f.alive).length; i < want.elite; i++) this.eliteDue.push(k)
   }
 
   /** `n` horde soldiers for post `k` (swords in the front ranks, bows behind), placed clear of walls. */
@@ -2956,6 +2962,9 @@ export class Game {
     const st = this.assault as AssaultState
     const was = st.line
     this.stepHordeTick(dt)
+    // woken posts' elites, one a tick, while their line still stands
+    const due = this.eliteDue.shift()
+    if (due !== undefined && this.garrison[due].line >= st.line) this.spawnGarrison(this.garrison[due])
     for (const e of stepAssault(st, dt, (z) => this.zoneCount(z))) {
       if (e.type === 'zone' && e.id !== 'armoury') {
         this.hint(`We hold ${zoneName(e.id)}.`)
