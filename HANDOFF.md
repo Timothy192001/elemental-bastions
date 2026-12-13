@@ -20,6 +20,11 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-13 — Realism pass 3: fine movement (Tim: "continue the fine details and movements").** Measured the earth captain in the hand-lab at 1.4 / 3 / 4.6 / 7.6 m/s against the reference's runner (`run-feel.ts`, `captain.ts`):
+  - Toes: the clips never bend the ball of the foot, so at push-off the whole boot tipped over its toe tip with the toes 30-65 degrees into the ground and the ball 6-10 cm up. New `rollToes` (before `plantFeet`, every full captain on the ground): with the tip within `TOE.near`-`TOE.far` (3.5-9 cm) of the ground, the ball joint bends the toes up by the angle they point down (at most 55 degrees). Measured after: 0 degrees with the tip down at every speed. Lifted feet keep the clip.
+  - Shoulders: the run clips rock the shoulder line +-17-21 degrees side to side; the reference's runner barely rolls. `applyGait` keeps `RUN_FEEL.rollKeep` 0.4 of it by turning the spine about the body's forward axis (shared like the untwist): now +-7-12. The walk is untouched (`gaitWeight` 0).
+  - Sprint chest lift `sprintTrim` 11 -> 16 degrees (the 31-degree sprint lean read as a dive).
+  - Checks: tsc, `npm test`, build; boot (Bastions Siege, built): errors [], 4 programs after Start, as before.
 - **2026-12-13 — Realism pass 2: the night closes in (Tim: "continue matching the video").** The reference's night keeps the survivor and the grass at their feet readable while the wood past ~20 m sinks to black. Now in Moonlit night:
   - **Darkness with distance:** `SkyLook.fogClose` lets a near-black fog start close (night: 8 m to 70 m, colour `0x0b1019`); rain and mist only bring it closer and keep it dark (`weather.ts`). The 40 m clear rule (`ATMOSPHERE.clearNear`) still holds for every other look; night's floor is `ATMOSPHERE.closeNear` 6 m.
   - **Light from the camera's side on fighters** (`captain.ts` `RIM.viewFill`, `SkyLook.viewFill` 0.45 at night, 0 otherwise): what faces the camera is lit, fading out by 30 m, like a lantern just behind you. A uniform in the rim patch, so crowd soldiers get it too and nothing new compiles.

@@ -26,7 +26,7 @@ import { LANDING, type LandKind, heavyPose } from './landing.ts'
 import { FLIGHT_FEEL, bankFor, glideBob, launchSpin, launchWeight, pitchFor, tumbleAngle } from './flight-feel.ts'
 import { EXPRESSIONS, pickExpression, type ExprShape, type FaceExpr } from './face-expr.ts'
 import { makeIdle, stepIdle, glanceLead } from './idle.ts'
-import { RUN_FEEL, chestLift, followMean, gaitWeight, hipShift, maxRise, untwist } from './run-feel.ts'
+import { RUN_FEEL, chestLift, followMean, gaitWeight, hipShift, maxRise, toeLift, unroll, untwist } from './run-feel.ts'
 import { FINGERS, SHAPES, blendCurls, copyCurls, pickHandShapes, type HandCurls, type HandShape } from './hand-pose.ts'
 
 const FILE: Record<ElementId, string> = { fire: 'Fire', water: 'Water', earth: 'Earth', air: 'Wind' }
@@ -802,6 +802,7 @@ export class CaptainAnimator {
     this.applyJump(dt, s)
     this.applyGuard(dt, s)
     // drawn at the crowd level (step 3): the touches too small to see that far off are skipped
+    if (!this.lite) this.rollToes(s)
     if (!this.lite) this.plantFeet(dt, s)
     this.applySpin(dt, s)
     if (this.lite) return
@@ -967,6 +968,12 @@ export class CaptainAnimator {
     const lift = chestLift(jogW, sprintW) * this.gaitW * legsFree
     this.root.getWorldQuaternion(_q)
     const left = _e.set(1, 0, 0).applyQuaternion(_q)
+    // the shoulders' side-to-side rock: left clavicle above the right is a roll toward the right
+    cl.getWorldPosition(_a)
+    cr.getWorldPosition(_b)
+    const across = (_a.x - _b.x) * left.x + (_a.z - _b.z) * left.z
+    const roll = unroll(Math.atan2(_a.y - _b.y, Math.max(0.05, Math.abs(across))), this.gaitW)
+    const fwd = _d.set(0, 0, 1).applyQuaternion(_q)
     for (const { bone, share } of this.gaitSpine) {
       if (!bone.parent) continue
       bone.parent.getWorldQuaternion(_q2).invert()
@@ -976,6 +983,48 @@ export class CaptainAnimator {
         _v.copy(left).applyQuaternion(_q2).normalize()
         bone.quaternion.premultiply(_e2q.setFromAxisAngle(_v, -lift * share))
       }
+      // a turn about forward raises the left side (+x)
+      if (Math.abs(roll) > 1e-4) {
+        _v.copy(fwd).applyQuaternion(_q2).normalize()
+        bone.quaternion.premultiply(_e2q.setFromAxisAngle(_v, roll * share))
+      }
+    }
+  }
+
+  // Toe roll (realism pass 3, run-feel.ts `TOE`): the clips never bend the ball of the foot, so a boot pushing
+  // off pitched down whole and its toes dug in. With the toe tip near the ground the toes are bent up to
+  // lie level: the foot hinges at the ball, the heel rises. Before plantFeet, which then finds the boot's
+  // lowest point on the flattened toes.
+  private toes: { ball: THREE.Object3D; tip: THREE.Object3D }[] | null = null
+
+  private rollToes(s: CaptainState): void {
+    if (!this.toes) {
+      this.toes = []
+      for (const side of ['l', 'r']) {
+        const ball = this.root.getObjectByName(`ball_${side}`)
+        const tip = this.root.getObjectByName(`ball_leaf_${side}`)
+        if (ball && tip) this.toes.push({ ball, tip })
+      }
+    }
+    if (!s.alive || !s.grounded || s.flying || this.toes.length === 0) return
+    const gy = s.groundAt ?? (() => s.baseY)
+    for (const { ball, tip } of this.toes) {
+      if (!ball.parent) continue
+      ball.updateWorldMatrix(true, true)
+      ball.getWorldPosition(_a)
+      tip.getWorldPosition(_b)
+      _c.subVectors(_b, _a)
+      const flat = Math.hypot(_c.x, _c.z)
+      if (flat < 1e-4) continue
+      const lift = toeLift(Math.atan2(-_c.y, flat), _b.y - gy(_b.x, _b.z))
+      if (lift < 1e-3) continue
+      // about the horizontal axis across the toes: a positive turn raises the tip
+      _v.set(_c.x, 0, _c.z).normalize()
+      _d.set(-_v.z, 0, _v.x)
+      ball.getWorldQuaternion(_q)
+      _q.premultiply(_e2q.setFromAxisAngle(_d, lift))
+      ball.parent.getWorldQuaternion(_q2).invert()
+      ball.quaternion.copy(_q2.multiply(_q))
     }
   }
 

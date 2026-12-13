@@ -21,9 +21,11 @@ export const RUN_FEEL = {
   reach: 0.985,
   /** share of the shoulders' turn against the hips kept */
   twistKeep: 0.55,
+  /** share of the shoulders' side-to-side roll kept (the run clips rock them +-17-21 degrees; a runner +-5-8) */
+  rollKeep: 0.4,
   /** degrees the chest is lifted back at full jog / full sprint weight (the clips hunch over) */
   jogTrim: 2,
-  sprintTrim: 11,
+  sprintTrim: 16,
   /** how the twist correction is shared down the spine */
   spine: [
     ['spine_01', 0.3],
@@ -76,4 +78,33 @@ export function wrapAngle(a: number): number {
 /** Radians to lift the chest back, from the run blend's jog and sprint weights. */
 export function chestLift(jogW: number, sprintW: number): number {
   return ((jogW * RUN_FEEL.jogTrim + sprintW * RUN_FEEL.sprintTrim) * Math.PI) / 180
+}
+
+/** The roll (radians, about the body's forward axis) that leaves `rollKeep` of the shoulders' roll at weight `w`. */
+export function unroll(roll: number, w: number): number {
+  return -roll * (1 - RUN_FEEL.rollKeep) * w
+}
+
+/**
+ * Toe roll (realism pass 3: "from the toes"). The clips never bend the ball of the foot, so at push-off the
+ * whole rigid boot pitched down and the toes dug into the ground. A real foot hinges at the ball: the heel
+ * rises, the toes stay flat. While the toe tip is near the ground, the toes are bent up by the angle they
+ * point below level; lifted off the ground the foot hangs as the clip has it. Measured in the hand-lab: at
+ * a run the clip's toes point up to 89 degrees down with the tip on the ground and the ball 10 cm up.
+ */
+export const TOE = {
+  /** toe tip height above the ground (m) under which the toes are fully flattened */
+  near: 0.035,
+  /** ...and over which they are left alone */
+  far: 0.09,
+  /** the most the toes bend up (degrees) */
+  max: 55,
+}
+
+/** Radians to bend the toes up: `down` is how far (radians) the toes point below level, `h` the toe tip's height. */
+export function toeLift(down: number, h: number): number {
+  if (down <= 0) return 0
+  const t = Math.max(0, Math.min(1, (h - TOE.near) / (TOE.far - TOE.near)))
+  const k = 1 - t * t * (3 - 2 * t)
+  return Math.min(down, (TOE.max * Math.PI) / 180) * k
 }
