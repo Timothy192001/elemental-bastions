@@ -151,6 +151,7 @@ import {
   rankSpots, spawnHorde, splitHorde, stepHorde, arrowsFlying, type Horde, type HordeFoe,
 } from './horde.ts'
 import { HordeVisuals } from './horde-visuals.ts'
+import { blast } from './impact-visuals.ts'
 import { ARMY as CROWD_ARMY, armySpot, cellKey, cellsAround, crowdPose, pickFull, gaitCycles, thinkInterval, type CrowdLook } from './army.ts'
 import { CAMERA, CORE_CAM, LOCK_CAM, RECENTER, coreCamSpot, wantsCoreCam, cameraFloor, lockSwing, lookAhead, makeCamFeel, recenterYaw, stepCamFeel, type CamAssist } from './camera.ts'
 import { DEFAULT_TIME, SKIES, bounceColor, sunDirection, type TimeOfDay } from './sky.ts'
@@ -5574,6 +5575,7 @@ export class Game {
     else if (b.owner.faction === 'earth') this.earthImpact(b, x, y, z)
     else this.airImpact(b, x, y, z, false)
     this.world.ripple(x, z, RIPPLES.shot)
+    blast(b.owner.bendEl, x, y, z, b.size * (m.blast > 0 ? 1.1 : 0.7)) // Tim 13 Dec: element blasts (impact-visuals.ts)
     if (m.blast <= 0) return
     this.iceHit = b.owner.bendEl === 'water' && b.dir === 'air'
     for (const other of this.fighters) {
