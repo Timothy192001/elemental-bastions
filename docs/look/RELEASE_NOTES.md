@@ -30,12 +30,15 @@ The 100-step look and movement plan (`ELEMENTAL_BASTIONS_MASTER_PLAN.md`, progre
   that change with the fall, dodges that read in fight stance, flight that banks and tumbles when the meter runs out.
 - The phone camera follows gently (Settings > Controls > Camera follow).
 - Bots circle, strafe and (on Shogun) slide like you.
+- Big hits squash the body for a moment and throw a puff of the attacker's element; knockdowns leave a drag mark.
+- See yourself through walls: a soft dithered hole opens in any wall, roof or tree between the camera and you.
 - Strips: `docs/look/moves/`.
 
 ### Effects (Phase D, Steps 56-64)
 - Particles fade softly into the ground; flipbook smoke and flame; water and ice in the new light; earth dust takes the
   ground's colour; air you can see as ripples and grass waves; fire lights that never pop; ground marks that fit the slope.
-- Audit of all 40 moves: `docs/look/EFFECTS.md`.
+- Water orbs catch the sun as round soft glints.
+- Audit of all 40 moves: `docs/look/EFFECTS.md`. Release pictures: `docs/look/effects-rc/`.
 
 ### Maps (Phases E-G, Steps 65-84)
 - The Four Bastions: new ground, grass fields, trees, bushes and rocks, roads with stone lanterns, weathered walls and
@@ -57,6 +60,13 @@ The 100-step look and movement plan (`ELEMENTAL_BASTIONS_MASTER_PLAN.md`, progre
 - Switching maps no longer leaks GPU memory (Step 97).
 - Nothing compiles a shader in the middle of a match: every new look is built at load and every tier change is a value.
 
+## Release pictures
+- Every map on Low / Medium / High, desktop and phone: `docs/look/rc/`; maps against the old look:
+  `docs/look/release/maps-vs-baseline-medium-desktop.jpg`.
+- Captains close up with worn edges and element marks: `docs/look/release/captains-close-marks.jpg`.
+- Movement strips: `docs/look/moves/`; a 100-a-side battle on a phone: `docs/look/release/battle-100-*`.
+- The game still runs offline after one visit (`tools/shots/offline.cjs`).
+
 ## How to try each
 - Lock-on: start a match, walk up to a foe, press Tab (or just fight on a phone). Backpedal with the stick pulled back.
 - Slide: sprint (Shift or push the stick all the way), then dodge. Vault: run at a low ruin wall on the Ruined Plain.
@@ -64,7 +74,11 @@ The 100-step look and movement plan (`ELEMENTAL_BASTIONS_MASTER_PLAN.md`, progre
 
 ## Known limits
 - Mantle up ledges (Step 43) is not in the game: there is no climbable ledge geometry yet.
-- No new strafe / shove / cheer clips for the crowd; the far trees are thinned cards, not baked impostors.
+- No new strafe / shove / cheer clips for the crowd; the far trees are thinned cards, not baked impostors; no tree
+  levels of detail (67.3).
+- The caldera's north rim has no wind of its own (the world has one wind).
+- The Hollow Citadel's own art (Step 80) is left to the Fortress Siege work; it shares the new ground, plants and sky.
+- Up close (4 m) a crowd soldier's baked colours look patchy; in play the hand-over from a full captain is past 34 m.
 - Load times grew 9-13% per map (software WebGL; within the plan's 20% limit). A 100-a-side battle ran with no errors.
 - Numbers are measured with software WebGL in a cloud machine: they compare builds, not phones.
 

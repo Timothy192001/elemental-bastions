@@ -2,7 +2,7 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Latest (12 Dec 2026, cloud session): the look and movement plan is on branch `look-and-move` as a release candidate** (newest log entry, `docs/look/RELEASE_NOTES.md`); not merged until Tim says "merge".
+> **Latest (13 Dec 2026, cloud session): the look and movement plan is on branch `look-and-move` as a release candidate, Step 100 READY TO MERGE** (newest log entry, `docs/look/RELEASE_NOTES.md`); not merged until Tim says "merge".
 >
 > **Earlier (10 Dec 2026, cloud session): a speed pass** (see the newest log entry): less work per frame and per tick in big battles, and phones no longer re-download the 16 MB of models after each update. Then the menu warm-up compiles its shaders in the background (`compileAsync`) instead of freezing the page. `public/sw.js` `VERSION` is `bastions-2026-12-10-warm-bots`.
 >
@@ -20,6 +20,12 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-13 — Release candidate finished (branch `look-and-move`, not merged).** Step 100 READY TO MERGE (with 18, 31, 55, 64, 82, 96). Every step but 80 is DONE in `PROGRESS.md`; Step 80 (the Hollow Citadel's own art) is left to the Fortress Siege chats.
+  - **New since 12 Dec:** trees by side on Kagami Caldera (`MapLook.treeSides`), ginkgo / cedar / bamboo and ferns, drifting cloud shadows (`CLOUD_SHADOW`), worn plate edges (`worn-edges.ts`), big hits squash and puff (`react.ts` `HIT_SQUASH`), round water uses smooth normals (the orb's sun glint showed pale squares), near pebbles use the scanned rock.
+  - **Pictures:** `docs/look/rc/` (both maps on every tier, desktop and phone), `docs/look/effects-rc/` (Steps 57-62), `docs/look/release/` (captain close-ups with marks, ground marks over a fight, the core-break camera, a 50-a-side crowd, the caldera radar), `docs/look/moves/` (combo face, step-in, bots fighting, heavy hit, captain-to-crowd fade, see-through wall).
+  - **Checks:** `tools/shots/lockkeys.cjs` all PASS (Tab / Z / X / Tab); `offline.cjs` plays with the network cut; `tsc`, `npm test`, `npm run build` green.
+  - **New tools:** `lockkeys.cjs`, `capclose.cjs`, `extras.cjs` (decals / corebreak / crowd / minimap), `moves.cjs` scenes bighit / lodfade / seewall; hook `seeThrough(on, withPin)`, `lookInfo().rocks`.
+  - **At merge:** bump `VERSION` in `public/sw.js`. Phone tests for Tim: `docs/look/RELEASE_NOTES.md`.
 - **2026-12-12 — Look plan checks and the release candidate (branch `look-and-move`, not merged).** READY TO MERGE: Steps 18 (light), 31 (characters), 55, 82 (map graphics), 96; Step 100 see `PROGRESS.md`. Pictures: `docs/look/phaseB/` (every map and tier against `docs/look/baseline/`), `docs/look/phaseC/captains.jpg` and `crowd-vs-baseline.jpg`, `docs/look/bastions-final/` (Step 78), `docs/look/lowpass/` (Step 81), movement strips `docs/look/moves/`, release set `docs/look/release/`. Release notes: `docs/look/RELEASE_NOTES.md`.
   - **Step 81 fix:** Kagami Caldera's lake drew a solid white rim on the beach on Low (the lake's mesh runs 1.2 m past the waterline and counted as full foam). `surfaces.ts` now fades the water and its foam out past the shore line (`wPast`); no shader key change.
   - **Busy fight, every map (Step 98, `docs/look/BUSY.md`), calls / triangles against the baseline:** Ruined Plain low 256 / 1.51 M (277 / 1.54), medium 383 / 2.49 M (473 / 2.82), high 414 / 4.19 M (678 / 5.22); Hollow Citadel low 580 / 1.54 M (563 / 1.52), medium 842 / 2.27 M (798 / 2.56), high 1504 / 4.98 M (1517 / 4.94); Bastions (Step 64) 421 / 605 / 1121 against 428 / 579 / 1082. No errors. 100 a side: up to 296 alive, ~650 calls, 2.6 M triangles, sim 4.6 ms a tick. Flight cost (new `tools/shots/flightcost.cjs`, worst calls): Bastions 394, Plain 180, Citadel 491, Caldera 473. Auto on a phone (`tiers.cjs PHONE=1`): settles on Medium, never rises. Milliseconds are not comparable this day (the container ran 2-3x slower).
