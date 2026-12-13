@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { fortressColliders, fortressFeatures, type FortFeature } from './fortress.ts'
 import { HOLLOW_CITADEL } from './map-defs.ts'
-import { RAM, SIEGE, TOOLS, breakShare, breakables, canBoard, cellOf, crossingAt, crossingPos, crossingTime, flowField, lineClear, newRam, siegeDamage, siegeGrid, stepAlong, stepRam, toolTimes } from './siege-tools.ts'
+import { RAM, SIEGE, TOOLS, breakShare, breakables, canBoard, inMoatWater, cellOf, crossingAt, crossingPos, crossingTime, flowField, lineClear, newRam, siegeDamage, siegeGrid, stepAlong, stepRam, toolTimes } from './siege-tools.ts'
 
 const def = HOLLOW_CITADEL.fortress
 if (!def) throw new Error('the Long Road map is a fortress map')
@@ -174,6 +174,9 @@ assert.ok(lineClear(shut, camp.x - 5, camp.z, camp.x + 5, camp.z))
   if (!br) throw new Error('a bridge over the moat')
   assert.ok(br.pts[0].z < mz - moat.w / 2 && br.pts[1].z > mz + moat.w / 2, 'bank to bank')
   assert.equal(crossingAt(fs, 'bridge', wallX, mz - 40, () => true), null, 'only near the moat')
+  assert.ok(inMoatWater(fs, wallX, mz) && !inMoatWater(fs, wallX, mz - moat.w), 'wading in the moat only')
+  const db = of('bridge')[0]
+  assert.ok(!inMoatWater(fs, db.x, db.z), 'not on the drawbridge')
   // times
   assert.equal(toolTimes('ladder').ready, 6)
   assert.equal(toolTimes('ramp').life, 30)

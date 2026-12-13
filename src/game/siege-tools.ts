@@ -4,7 +4,8 @@
  * breaks its colliders open (`fortress.ts` `fortressColliders(features, open)`). And the way round: a coarse
  * grid over the colliders with a flow field per goal, so a bot walks through whatever is open (a gate, a breach,
  * a village gateway, a trench crossing) instead of into a wall, and knows when nothing open leads there.
- * Ladders, the ram, the Earth ramp, the ice bridge and the Air updraft come next (`siege-visuals.ts` draws them).
+ * Then the siege tools: where a ladder, an Earth ramp, an Air updraft or an ice bridge may go, the way over it and
+ * its times, and the ram (`siege-visuals.ts` draws them).
  * No three.js here; tests in `siege-tools.test.ts`.
  */
 import type { FortFeature } from './fortress.ts'
@@ -473,12 +474,12 @@ export function toolTimes(kind: ToolKind): { ready: number; life: number } {
 }
 
 /** Where a climber is `t` seconds after starting up a crossing (y above `base` unless on the ground), and done. */
-export function crossingPos(c: Crossing, t: number): { x: number; z: number; y: number; ground: boolean; done: boolean } {
+export function crossingPos(c: Crossing, t: number): { x: number; z: number; y: number; ground: boolean; done: boolean; leg: number; share: number } {
   const { pts, times } = c
   const end = times[times.length - 1]
   if (t >= end) {
     const p = pts[pts.length - 1]
-    return { x: p.x, z: p.z, y: p.y, ground: p.ground, done: true }
+    return { x: p.x, z: p.z, y: p.y, ground: p.ground, done: true, leg: pts.length - 2, share: 1 }
   }
   let i = 0
   while (i + 2 < times.length && t >= times[i + 1]) i++
@@ -493,7 +494,27 @@ export function crossingPos(c: Crossing, t: number): { x: number; z: number; y: 
     y: a.y + (b.y - a.y) * fall,
     ground: a.ground && b.ground,
     done: false,
+    leg: i,
+    share: fall,
   }
+}
+
+/** True in the moat's water (wading: `TOOLS.wade`), not on the drawbridge. */
+export function inMoatWater(fs: readonly FortFeature[], x: number, z: number): boolean {
+  for (const f of fs) {
+    if (f.k === 'bridge' && Math.abs(x - f.x) < f.w / 2 && Math.abs(z - f.z) < f.len / 2) return false
+  }
+  for (const f of fs) {
+    if (f.k !== 'moat') continue
+    for (let i = 0; i + 1 < f.pts.length; i++) {
+      const a = f.pts[i]
+      const b = f.pts[i + 1]
+      const l2 = (b.x - a.x) ** 2 + (b.z - a.z) ** 2 || 1
+      const t = Math.max(0, Math.min(1, ((x - a.x) * (b.x - a.x) + (z - a.z) * (b.z - a.z)) / l2))
+      if (Math.hypot(x - a.x - (b.x - a.x) * t, z - a.z - (b.z - a.z) * t) < f.w / 2) return true
+    }
+  }
+  return false
 }
 
 /** Seconds of a crossing from the foot to the landing. */

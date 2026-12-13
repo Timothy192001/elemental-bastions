@@ -200,7 +200,11 @@ import {
   throneOpen, zoneName, zoneOpen, type AssaultState, type ZoneState,
 } from './assault.ts'
 import { fortLines, fortressColliders, fortressFeatures, type FortFeature } from './fortress.ts'
-import { SIEGE, breakShare, breakables, flowField, lineClear, siegeDamage, siegeGrid, stepAlong, type SiegeGrid } from './siege-tools.ts'
+import {
+  RAM, SIEGE, TOOLS, breakShare, breakables, canBoard, cellOf, crossingAt, crossingPos, flowField, inMoatWater, lineClear, newRam, siegeDamage, siegeGrid,
+  stepAlong, stepRam, toolTimes, type Crossing, type RamState, type SiegeGrid, type ToolKind,
+} from './siege-tools.ts'
+import { SIEGE_LOOK, SiegeVisuals } from './siege-visuals.ts'
 import { breakCue } from './siege-sfx.ts'
 import { WARBAND, fieldShares, type Squad, type SquadOrder } from './warband.ts'
 import { getWarband } from './army-builder.ts'
@@ -524,6 +528,19 @@ const HORDE_ID = 1_000_000
 const _flyPos = new THREE.Vector3()
 const _flyLook = new THREE.Vector3()
 const FLY_LAND = 1.6
+
+/** A siege tool standing on the field (10.9): its crossing, the height of each point, and its times. */
+interface SiegeTool {
+  id: string
+  c: Crossing
+  /** world height at each of the crossing's points */
+  ys: number[]
+  born: number
+  ready: number
+  /** when it goes (born + ready + life) */
+  until: number
+  by: Fighter | null
+}
 
 type Focus =
   | { kind: 'core'; faction: ElementId }
@@ -2243,6 +2260,19 @@ export class Game {
   private siegeFields = new Map<number, Int16Array>()
   private siegeBuilt = 0
   /**
+   * 10.9 siege tools: ladders, Earth ramps, Air updrafts and ice bridges standing now (`siege-tools.ts` rules,
+   * chat B's `siege-visuals.ts` looks), who is climbing one (`climbs`: the tool and seconds up it), the tool a war
+   * band bot is making for (`boardWant`), when a part's attackers may make the next tool (`toolNext`), and the ram.
+   */
+  private siegeVis: SiegeVisuals | null = null
+  private tools: SiegeTool[] = []
+  private toolN = 0
+  private climbs = new Map<Fighter, { tool: SiegeTool; t: number }>()
+  private boardWant = new WeakMap<Fighter, SiegeTool>()
+  private toolNext = new Map<string, number>()
+  private toolThinkT = 0
+  private ram: { st: RamState; b: Structure; id: string; crew: Fighter[]; crewT: number; pushers: number } | null = null
+  /**
    * The horde (10.7; horde.ts, horde-visuals.ts): hundreds of ashigaru that are not Fighters. `hordePost[i]` is the
    * garrison post slot i belongs to; `hordeFoes` / `hordeFoeOf` are the war band and you as the horde sees you;
    * `hordeUnits` are stand-ins (one per slot) so the move kit, techniques and the Storm can hit them like
@@ -2714,6 +2744,12 @@ export class Game {
     this.siegeOpen = new Set()
     this.siegeG = null
     this.siegeFields.clear()
+    this.siegeVis?.clear()
+    this.tools = []
+    this.climbs.clear()
+    this.boardWant = new WeakMap()
+    this.toolNext.clear()
+    this.ram = null
     this.zoneViews = []
     this.view.assault = undefined
     if (this.horde) clearHorde(this.horde)
@@ -2732,6 +2768,7 @@ export class Game {
     if (!this.hordeVis) this.hordeVis = new HordeVisuals(this.scene, this.crowd)
     void this.hordeVis.prepare()
     this.fort = fortressFeatures(def)
+    if (!this.siegeVis) this.siegeVis = new SiegeVisuals(this.scene)
     const st = (this.assault = newAssault(this.fort, fortLines(def)))
     // 10.9: the gates and weak sections, whole again; the walls block until one breaks (fillCircles)
     for (const b of breakables(this.fort)) {
@@ -3000,6 +3037,7 @@ export class Game {
     const was = st.line
     this.siegeBuilt = 0
     this.stepHordeTick(dt)
+    this.stepSiegeTools(dt)
     // woken posts' elites, one a tick, while their line still stands
     const due = this.eliteDue.shift()
     if (due !== undefined && this.garrison[due].line >= st.line) this.spawnGarrison(this.garrison[due])
@@ -3168,16 +3206,23 @@ export class Game {
       }
     }
     // a goal behind a shut gate or an unbroken wall (10.9): break the nearest way in first
-    const go = (x: number, z: number): Focus => {
-      const b = this.breachFor(f, x, z)
-      return b ? { kind: 'struct', id: b.id } : { kind: 'point', x, z }
+    const go = (x: number, z: number): Focus => this.wayIn(f, x, z) ?? { kind: 'point', x, z }
+    // the ram's crew push it (10.9), only turning on a foe right at them
+    if (this.ram && this.ram.crew.includes(f)) {
+      if (seen && Math.hypot(seen.x - f.x, seen.z - f.z) < 5 && open(seen.x, seen.z)) return fight(seen)
+      const r = this.ram.st
+      const i = this.ram.crew.indexOf(f)
+      const back = SIEGE_LOOK.ram.len / 2 + 0.8
+      const side = (i - (this.ram.crew.length - 1) / 2) * 1.3
+      const fx = Math.sin(r.yaw)
+      const fz = Math.cos(r.yaw)
+      return { kind: 'point', x: r.x - fx * back + fz * side, z: r.z - fz * back - fx * side }
     }
     // at the Throne: break it
     if (throneOpen(st)) {
       const t = LAYOUTS[this.throneOwner]
       if (Math.hypot(t.x - f.x, t.z - f.z) < 40 && this.coreState[this.throneOwner].alive) {
-        const b = this.breachFor(f, t.x, t.z)
-        return b ? { kind: 'struct', id: b.id } : { kind: 'core', faction: this.throneOwner }
+        return this.wayIn(f, t.x, t.z) ?? { kind: 'core', faction: this.throneOwner }
       }
     }
     const order = b?.order ?? 'push'
@@ -3494,9 +3539,13 @@ export class Game {
       if (!f.alive) continue
       this.applyHazard(f, dt)
       if (!f.alive) continue
+      // 10.9: up a ladder or ramp, carried by an updraft, over an ice bridge: the way moves you
+      if (this.assault && this.stepClimb(f, dt)) continue
 
       let speed = f.speed * this.kit.speedK(f.id)
       if (f.slowT > 0) speed *= 0.58
+      // 10.9: wading through the moat
+      if (this.assault && f.mv.y < 0.3 && inMoatWater(this.fort, f.x, f.z)) speed *= TOOLS.wade
       if (f.role === 'player') {
         if (comboActive(f.combo)) speed *= COMBOS[f.bendEl][f.combo.step].move
       } else if (f.swing >= 0) speed *= 0.42
@@ -8748,12 +8797,19 @@ export class Game {
   }
 
   /** A war band bot whose goal is shut off (10.9): the nearest gate or weak section it can reach, to break; else null. */
-  private breachFor(f: Fighter, x: number, z: number): Structure | null {
+  /**
+   * A goal behind a shut gate or an unbroken wall (10.9): the nearest way in the bot can get to, a part to break
+   * (struck from its approach spot) or a ready siege tool whose landing leads on to the goal (walk to its foot; it
+   * is set as the tool to board). Null when the goal is in a straight clear line or its field reaches the bot.
+   */
+  private wayIn(f: Fighter, x: number, z: number): Focus | null {
+    this.boardWant.delete(f)
     const g = this.siegeGridNow()
     if (!g || lineClear(g, f.x, f.z, x, z)) return null
     const field = this.siegeField(x, z)
     if (!field || stepAlong(g, field, f.x, f.z, 0)) return null
-    let best: Structure | null = null
+    let best: Focus | null = null
+    let tool: SiegeTool | null = null
     let bestD = Infinity
     for (const s of this.structures) {
       if (s.kind !== 'breach' || !s.alive) continue
@@ -8761,10 +8817,259 @@ export class Game {
       if (d >= bestD) continue
       const to = this.siegeField(s.aimX, s.aimZ)
       if (!to || !stepAlong(g, to, f.x, f.z, 0)) continue
-      best = s
+      best = { kind: 'struct', id: s.id }
+      tool = null
       bestD = d
     }
+    for (const t of this.tools) {
+      // a tool still rising counts (walk up to it); one about to go does not
+      if (this.matchTime > t.until - 3) continue
+      const foot = t.c.pts[0]
+      const land = t.c.pts[t.c.pts.length - 1]
+      // a tool is worth a detour over a long walk to a gate still standing
+      const d = Math.hypot(foot.x - f.x, foot.z - f.z) - 12
+      if (d >= bestD || !stepAlong(g, field, land.x, land.z, 0)) continue
+      const to = this.siegeField(foot.x, foot.z)
+      if (!to || !stepAlong(g, to, f.x, f.z, 0)) continue
+      best = { kind: 'point', x: foot.x, z: foot.z }
+      tool = t
+      bestD = d
+    }
+    if (tool) this.boardWant.set(f, tool)
     return best
+  }
+
+  /** Make a siege tool of `kind` for someone at (x, z) (10.9), if one may go there and fewer than its cap stand. */
+  private makeTool(kind: ToolKind, x: number, z: number, by: Fighter | null): SiegeTool | null {
+    if (!this.assault || !this.siegeVis) return null
+    if (this.tools.filter((t) => t.c.kind === kind).length >= TOOLS[kind].max) return null
+    const g = this.siegeGridNow()
+    const c = crossingAt(this.fort, kind, x, z, (px, pz) => !g || g.blocked[cellOf(g, px, pz)] === 0)
+    if (!c) return null
+    // the wall's own ground under its top; ground points on the ground where they are
+    const base = heightAt(c.top.x, c.top.z)
+    const ys = c.pts.map((p) => (p.ground ? heightAt(p.x, p.z) : base + p.y))
+    const tt = toolTimes(kind)
+    const t: SiegeTool = { id: `${kind}-${++this.toolN}`, c, ys, born: this.matchTime, ready: tt.ready, until: this.matchTime + tt.ready + tt.life, by }
+    const foot = c.pts[0]
+    const v = this.siegeVis
+    if (kind === 'ladder') v.ladder(t.id, foot, { x: c.pts[1].x, y: ys[1], z: c.pts[1].z })
+    else if (kind === 'ramp') v.ramp(t.id, foot, { x: c.pts[1].x, y: ys[1], z: c.pts[1].z })
+    else if (kind === 'bridge') v.bridge(t.id, { x: foot.x, y: ys[0], z: foot.z }, { x: c.pts[1].x, y: ys[1], z: c.pts[1].z })
+    else v.updraft(t.id, foot.x, foot.z)
+    this.tools.push(t)
+    const at = { x: foot.x, z: foot.z, y: ys[0] + 1 }
+    if (kind === 'ramp') this.audio.siege('grind', 1.2, at)
+    else if (kind === 'bridge') this.audio.siege('iceForm', 1, at)
+    else if (kind === 'updraft') this.audio.siege('draft', 1, at)
+    else this.audio.siege('creak', 0.8, at)
+    return t
+  }
+
+  /** The player's element power by a wall or the moat (10.9): Earth raises a ramp, Air an updraft, Water an ice bridge. */
+  private siegePower(p: Fighter): boolean {
+    if (!this.assault) return false
+    const el = p.bendEl
+    const kind: ToolKind | null = el === 'earth' ? 'ramp' : el === 'air' ? 'updraft' : el === 'water' ? 'bridge' : null
+    if (!kind) return false
+    const t = this.makeTool(kind, p.x, p.z, p)
+    if (!t) return false
+    p.cast = kitClip(el === 'earth' ? 'wall' : 'utility', el) ?? p.cast
+    p.castFaceT = 0.45
+    p.castLead = 0.05
+    if (kind === 'updraft') {
+      // up it goes, with the war band within reach
+      this.board(p, t)
+      for (const b of this.band) for (const m of b.members) if (m.alive && m !== p && !this.climbs.has(m) && Math.hypot(m.x - p.x, m.z - p.z) < TOOLS.updraft.carry) this.board(m, t)
+    }
+    this.hint(kind === 'ramp' ? 'An earth ramp rises to the wall top.' : kind === 'bridge' ? 'Ice bridges the moat.' : 'The updraft throws you over the wall!')
+    this.hintT = 2
+    return true
+  }
+
+  private board(f: Fighter, t: SiegeTool): void {
+    this.climbs.set(f, { tool: t, t: 0 })
+    this.boardWant.delete(f)
+    f.kx = 0
+    f.kz = 0
+    if (f.mv.flying) stopFlight(f.mv)
+  }
+
+  /**
+   * A fighter on a siege tool's way (10.9): placed along it, true while it is. Off one, the player boards a ready
+   * tool by walking into its foot towards the wall; a war band bot boards the one it was making for.
+   */
+  private stepClimb(f: Fighter, dt: number): boolean {
+    const on = this.climbs.get(f)
+    if (!on) {
+      if (!this.tools.length) return false
+      const want = f.role === 'player' ? null : this.boardWant.get(f)
+      for (const t of this.tools) {
+        if (f.role !== 'player' && t !== want) continue
+        if (this.matchTime < t.born + t.ready || this.matchTime > t.until) continue
+        const foot = t.c.pts[0]
+        const d = Math.hypot(foot.x - f.x, foot.z - f.z)
+        if (f.role === 'player') {
+          if (d > TOOLS.board) continue
+          // pushing towards the wall (or across the moat)
+          const fx = Math.sin(this.camYaw)
+          const fz = Math.cos(this.camYaw)
+          const wx = fx * this.input.forward - Math.cos(this.camYaw) * this.input.strafe
+          const wz = fz * this.input.forward + Math.sin(this.camYaw) * this.input.strafe
+          if (-(wx * t.c.nx + wz * t.c.nz) < 0.4) continue
+        } else if (d > Math.max(TOOLS.board, f.reach + 0.9)) continue
+        const ahead: number[] = []
+        for (const o of this.climbs.values()) if (o.tool === t) ahead.push(o.t)
+        if (t.c.kind !== 'updraft' && !canBoard(t.c, ahead)) continue
+        this.board(f, t)
+        return this.stepClimb(f, dt)
+      }
+      return false
+    }
+    on.t += dt
+    const t = on.tool
+    const p = crossingPos(t.c, on.t)
+    const y = t.ys[p.leg] + (t.ys[p.leg + 1] - t.ys[p.leg]) * p.share
+    f.x = p.x
+    f.z = p.z
+    const g = heightAt(f.x, f.z)
+    f.mv.vx = 0
+    f.mv.vz = 0
+    f.mv.vy = 0
+    f.kx = 0
+    f.kz = 0
+    f.yaw = Math.atan2(-t.c.nx, -t.c.nz)
+    f.moving = t.c.kind === 'ladder' && p.leg === 0 ? 0.5 : 1
+    f.bob += dt * 8
+    if (p.done) {
+      this.climbs.delete(f)
+      f.mv.y = 0
+      f.mv.grounded = true
+      if (t.c.kind !== 'bridge') {
+        this.fx.land(f.x, f.z, 0.8, false)
+        if (f.role === 'player') this.feel.addTrauma(0.2)
+        this.footstep(f, 'land')
+      }
+      return false
+    }
+    f.mv.y = Math.max(0, y - g)
+    f.mv.grounded = f.mv.y < 0.05
+    return true
+  }
+
+  /** Siege tools and the ram each tick (10.9): their looks, their end, the war band making tools at a part it is breaking. */
+  private stepSiegeTools(dt: number): void {
+    const v = this.siegeVis
+    if (!v) return
+    const now = this.matchTime
+    for (const [f] of this.climbs) if (!f.alive) this.climbs.delete(f)
+    for (let i = this.tools.length - 1; i >= 0; i--) {
+      const t = this.tools[i]
+      const age = now - t.born
+      const k = t.ready > 0 ? Math.min(1, age / t.ready) : 1
+      const fade = Math.min(1, Math.max(0, (t.until - now) / 1.5))
+      if (t.c.kind === 'ladder') v.raise(t.id, k)
+      else if (t.c.kind === 'ramp') v.rampRise(t.id, Math.min(k, fade))
+      else if (t.c.kind === 'bridge') v.bridgeGrow(t.id, Math.min(k, fade))
+      else v.draftLevel(t.id, Math.min(1, age / 0.3, fade))
+      let riders = false
+      for (const o of this.climbs.values()) if (o.tool === t) riders = true
+      if (now >= t.until && !riders) {
+        v.drop(t.id)
+        this.tools.splice(i, 1)
+      }
+    }
+    v.update(now)
+    this.stepRamTick(dt)
+    // once a second: war band soldiers breaking a part make a tool by it (a ladder; Earth a ramp, Air an updraft)
+    this.toolThinkT -= dt
+    if (this.toolThinkT > 0) return
+    this.toolThinkT = 1
+    for (const s of this.structures) {
+      if (s.kind !== 'breach' || !s.alive || !s.breakId) continue
+      if (now < (this.toolNext.get(s.breakId) ?? 0)) continue
+      let maker: Fighter | null = null
+      let n = 0
+      for (const b of this.band) {
+        for (const m of b.members) {
+          if (!m.alive || this.climbs.has(m) || Math.hypot(m.x - s.aimX, m.z - s.aimZ) > 10) continue
+          n++
+          if (!maker || (maker.bendEl !== 'earth' && m.bendEl === 'earth')) maker = m
+        }
+      }
+      if (n < 2 || !maker) continue
+      if (this.tools.some((t) => t.c.kind !== 'bridge' && t.c.kind !== 'updraft' && Math.hypot(t.c.top.x - s.x, t.c.top.z - s.z) < 30)) continue
+      const ox = s.aimX - s.x
+      const oz = s.aimZ - s.z
+      const ol = Math.hypot(ox, oz) || 1
+      const ux = -oz / ol
+      const uz = ox / ol
+      const kinds: ToolKind[] = maker.bendEl === 'earth' ? ['ramp', 'ladder'] : maker.bendEl === 'air' ? ['updraft', 'ladder'] : ['ladder']
+      let made: SiegeTool | null = null
+      for (const kind of kinds) {
+        for (const off of kind === 'updraft' ? [0] : [0, 12, -12, 20, -20]) {
+          made = this.makeTool(kind, s.aimX + ux * off, s.aimZ + uz * off, maker)
+          if (made) break
+        }
+        if (made) break
+      }
+      this.toolNext.set(s.breakId, now + (made ? 20 : 6))
+      if (made?.c.kind === 'updraft') {
+        for (const b of this.band) for (const m of b.members) if (m.alive && !this.climbs.has(m) && Math.hypot(m.x - made.c.pts[0].x, m.z - made.c.pts[0].z) < TOOLS.updraft.carry + 2) this.board(m, made)
+      }
+    }
+  }
+
+  /** The ram (10.9): rolled from the war band's spawn to the gate being fought for by 3+ of its crew, then struck every 2 s. */
+  private stepRamTick(dt: number): void {
+    const st = this.assault
+    const v = this.siegeVis
+    if (!st || !v) return
+    if (!this.ram) {
+      const b = this.structures.find((s) => s.kind === 'breach' && s.alive && s.wood && this.fort.some((f) => f.k === 'wall' && f.line === st.line && f.sections.some((q) => q.id === s.breakId)))
+      if (!b) return
+      const sp = bandSpawn(st, this.fort)
+      const d = Math.hypot(b.aimX - sp.x, b.aimZ - sp.z) || 1
+      const x = sp.x + ((b.aimX - sp.x) / d) * 8
+      const z = sp.z + ((b.aimZ - sp.z) / d) * 8
+      const id = `ram-${b.breakId}`
+      this.ram = { st: newRam(x, z, Math.atan2(b.aimX - x, b.aimZ - z)), b, id, crew: [], crewT: 0, pushers: 0 }
+      v.ram(id)
+    }
+    const r = this.ram
+    if (!r.b.alive) {
+      v.drop(r.id)
+      this.ram = null
+      return
+    }
+    // the crew: the four of the war band nearest it
+    r.crewT -= dt
+    if (r.crewT <= 0) {
+      r.crewT = 3
+      const near: { f: Fighter; d: number }[] = []
+      for (const b of this.band) for (const m of b.members) if (m.alive && !this.climbs.has(m)) near.push({ f: m, d: Math.hypot(m.x - r.st.x, m.z - r.st.z) })
+      near.sort((a, b) => a.d - b.d)
+      r.crew = near.slice(0, 4).map((n) => n.f)
+    }
+    let pushers = 0
+    const pl = this.player()
+    for (const b of this.band) for (const m of b.members) if (m.alive && Math.hypot(m.x - r.st.x, m.z - r.st.z) < RAM.reach + SIEGE_LOOK.ram.len / 2) pushers++
+    if (pl?.alive && Math.hypot(pl.x - r.st.x, pl.z - r.st.z) < RAM.reach + SIEGE_LOOK.ram.len / 2) pushers++
+    r.pushers = pushers
+    const g = this.siegeGridNow()
+    let to = { x: r.b.aimX, z: r.b.aimZ }
+    if (g && !lineClear(g, r.st.x, r.st.z, to.x, to.z)) {
+      const fl = this.siegeField(to.x, to.z)
+      to = (fl && stepAlong(g, fl, r.st.x, r.st.z)) || to
+    }
+    const dmg = stepRam(r.st, pushers, dt, to, r.b.aimX, r.b.aimZ)
+    if (dmg > 0) {
+      this.audio.siege('ramBoom', 1.3, { x: r.b.x, z: r.b.z, y: heightAt(r.b.x, r.b.z) + 2 })
+      if (pl && Math.hypot(pl.x - r.st.x, pl.z - r.st.z) < 25) this.feel.addTrauma(0.25)
+      this.damageBreach(r.b, dmg, null)
+    }
+    const swing = r.st.cool < 0.6 && r.st.swing <= 0 ? -(1 - r.st.cool / 0.6) : r.st.swing
+    v.ramAt(r.id, r.st.x, r.st.z, r.st.yaw, swing)
   }
 
   private hurtCore(id: ElementId, attacker: Fighter): void {
@@ -9416,6 +9721,8 @@ export class Game {
   private startKit(slot: 'jab' | 'wall' | 'control' | 'utility'): void {
     const p = this.player()
     if (!this.kitReady(p)) return
+    // Fortress Siege (10.9): a skill move by a wall or the moat makes your element's siege tool instead
+    if (slot !== 'jab' && this.siegePower(p)) return
     const el = p.bendEl
     const cost = kitCost(slot, el)
     if (this.kitBusy > 0 || this.energy < this.moveEnergy(cost)) {
@@ -11659,6 +11966,9 @@ export class Game {
       await this.tech.vis.warm(this.renderer, this.scene, this.camera)
       await this.kit.warm(this.renderer, this.camera)
       await this.storm.vis.warm(this.renderer, this.scene, this.camera)
+      // the siege tools' looks (10.9)
+      if (!this.siegeVis) this.siegeVis = new SiegeVisuals(this.scene)
+      await this.siegeVis.warm(this.renderer, this.scene, this.camera)
       this.warmed = true
       if (this.wantsLegion()) await this.warmLegion()
     } catch {
@@ -12535,7 +12845,17 @@ export class Game {
               }
             })),
             fields: self.siegeFields.size,
+            tools: self.tools.map((t) => ({ id: t.id, kind: t.c.kind, at: t.c.at, ready: self.matchTime >= t.born + t.ready, left: +Math.max(0, t.until - self.matchTime).toFixed(1), foot: [Math.round(t.c.pts[0].x), Math.round(t.c.pts[0].z)], by: t.by?.role ?? null })),
+            climbing: [...self.climbs.entries()].map(([f, o]) => ({ who: f.role, tool: o.tool.id, t: +o.t.toFixed(1), x: Math.round(f.x), z: Math.round(f.z), y: +f.mv.y.toFixed(1) })),
+            ram: self.ram ? { at: self.ram.b.breakId, x: Math.round(self.ram.st.x), z: Math.round(self.ram.st.z), pushers: self.ram.pushers, crew: self.ram.crew.length } : null,
+            looks: self.siegeVis?.info() ?? null,
           }
+        },
+        /** Fortress Siege (10.9): make a siege tool where the player stands (as a band soldier would; not the element power). */
+        siegeTool(kind: ToolKind) {
+          const p = self.player()
+          if (!p) return null
+          return self.makeTool(kind, p.x, p.z, null)?.id ?? null
         },
         /** Fortress Siege: every war band soldier to round (x, z) (checks that should not wait for the march). */
         warpBand(x: number, z: number) {
