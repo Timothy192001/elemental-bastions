@@ -110,12 +110,19 @@ function farHeight(x: number, z: number, bd: Backdrop | null): number {
 const FOG_FROM = 'float fogDist = length( fogRel );'
 const FOG_MIX = 'gl_FragColor.rgb = mix( gl_FragColor.rgb, distCol, fogFar01 );'
 
+/** Shared by every far-haze material (uniforms: the time of day changes them, no rebuild). `dim` darkens the
+ *  far land (the skyline's colours are unlit, so a night needs it); `cap` is the most haze over it. Day: 1, 0.5.
+ *  Set from `SkyLook.farDim` in game.ts `applyTimeOfDay` (realism pass: moonlit night). */
+export const FAR_LOOK = { dim: { value: 1 }, cap: { value: 0.5 } }
+
 export function farHaze<T extends THREE.Material>(m: T): T {
   m.onBeforeCompile = (sh) => {
     const chunk = THREE.ShaderChunk.fog_fragment
       .replace(FOG_FROM, 'float fogDist = length( fogRel ); fogDist = min( fogDist, 120.0 ) + max( fogDist - 120.0, 0.0 ) * 0.12;')
-      .replace(FOG_MIX, 'gl_FragColor.rgb = mix( gl_FragColor.rgb, distCol, min( fogFar01, 0.5 ) );')
-    sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', chunk)
+      .replace(FOG_MIX, 'gl_FragColor.rgb *= uFarDim; gl_FragColor.rgb = mix( gl_FragColor.rgb, distCol, min( fogFar01, uFarCap ) );')
+    sh.uniforms.uFarDim = FAR_LOOK.dim
+    sh.uniforms.uFarCap = FAR_LOOK.cap
+    sh.fragmentShader = 'uniform float uFarDim;\nuniform float uFarCap;\n' + sh.fragmentShader.replace('#include <fog_fragment>', chunk)
   }
   m.customProgramCacheKey = () => 'eb-far-haze'
   return m

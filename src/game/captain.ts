@@ -3357,6 +3357,10 @@ export const RIM = {
   /** look plan Step 26.1: the white rim flash on a clean hit: seconds, strength at full weight */
   flashTime: 0.14,
   flash: 1.1,
+  /** realism pass: light from the camera's side (strength; 0 by day, `SkyLook.viewFill` at night), on what faces
+   *  the camera, fading out by `viewFar` m from it, like a lantern carried just behind you */
+  viewFill: { value: 0 },
+  viewFar: 30,
 }
 
 const RIM_FRAG = `
@@ -3369,6 +3373,10 @@ const RIM_FRAG = `
   #endif
   totalEmissiveRadiance += uRimCol * mix(diffuseColor.rgb, vec3(1.0), 0.5) * pow(1.0 - ebNv, ${RIM.pow.toFixed(1)}) * ${RIM.k.toFixed(3)} * ebBack;
   totalEmissiveRadiance += uTeamRim.rgb * pow(1.0 - ebNv, ${RIM.teamPow.toFixed(2)}) * uTeamRim.w;
+  if (uViewFill > 0.0) {
+    float ebFar = clamp(1.0 - length(vViewPosition) / ${RIM.viewFar.toFixed(1)}, 0.0, 1.0);
+    totalEmissiveRadiance += uRimCol * diffuseColor.rgb * (0.35 + 0.65 * ebNv) * ebFar * ebFar * uViewFill;
+  }
 }`
 
 function addRim(mat: THREE.MeshStandardMaterial, team: { value: THREE.Vector4 }, fade: { value: number }): void {
@@ -3379,10 +3387,11 @@ function addRim(mat: THREE.MeshStandardMaterial, team: { value: THREE.Vector4 },
   mat.onBeforeCompile = (sh, r) => {
     prev.call(mat, sh, r)
     sh.uniforms.uRimCol = RIM.color
+    sh.uniforms.uViewFill = RIM.viewFill
     sh.uniforms.uTeamRim = team
     // Step 27.1: a lent captain dithers in (and out) against its crowd soldier; 1 = whole
     sh.uniforms.uCapFade = fade
-    sh.fragmentShader = ('uniform vec3 uRimCol;\nuniform vec4 uTeamRim;\nuniform float uCapFade;\n' + DITHER_GLSL + sh.fragmentShader)
+    sh.fragmentShader = ('uniform vec3 uRimCol;\nuniform float uViewFill;\nuniform vec4 uTeamRim;\nuniform float uCapFade;\n' + DITHER_GLSL + sh.fragmentShader)
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (uCapFade < 0.999 && ebDither() >= uCapFade) discard;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + RIM_FRAG)
   }

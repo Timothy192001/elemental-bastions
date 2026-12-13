@@ -40,6 +40,16 @@ export interface SkyLook {
   haze: number
   // Light through grass blades (share of their colour added as glow; nature.ts BLADE_GLOW). Default 0.16.
   bladeGlow?: number
+  // Night only (realism pass): the fog colour is near black, so the fog may start close and reads as darkness
+  // swallowing the distance, not as haze over the fighters (the 40 m clear rule in atmosphere.ts is for day).
+  fogClose?: boolean
+  // A soft light from the camera's side on fighters, fading out by 30 m from the camera (captain.ts
+  // `RIM.viewFill`): how the reference's night keeps the survivor readable against a black wood. Default 0.
+  viewFill?: number
+  // Lamps, paper windows and lava glow fully lit whatever the sun's (here the moon's) height (city-look.ts CITY_NIGHT).
+  lampsOn?: boolean
+  // The far land's brightness (backdrop.ts FAR_LOOK: the skyline's colours are unlit). Default 1.
+  farDim?: number
 }
 
 export const SKIES: Record<TimeOfDay, SkyLook> = {
@@ -134,9 +144,14 @@ export const SKIES: Record<TimeOfDay, SkyLook> = {
     hemiGround: 0x322b26,
     hemiIntensity: 4,
     envIntensity: 3,
-    fogColor: 0x182032,
-    fogNear: 50,
-    fogFar: 300,
+    // the dark closes in: fighters near you read, the field past ~60 m sinks into blue-black
+    fogColor: 0x0b1019,
+    fogNear: 8,
+    fogFar: 70,
+    fogClose: true,
+    viewFill: 0.45,
+    lampsOn: true,
+    farDim: 0.16,
     exposure: 1.5,
     bladeGlow: 0.015,
     horizon: [0.11, 0.13, 0.2],

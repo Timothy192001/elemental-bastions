@@ -59,7 +59,13 @@ console.log('atmosphere tests passed')
   for (const [id, look] of Object.entries(SKIES)) {
     for (const w of ['clear', 'rain'] as const) {
       const l = weatherLook(look, w)
-      assert.ok(l.fogNear >= ATMOSPHERE.clearNear, `${id} ${w} fog starts at ${l.fogNear}`)
+      if (look.fogClose) {
+        // night: a close fog only when it is dark enough to read as darkness, never right on top of you
+        const c = l.fogColor
+        const lum = (0.3 * ((c >> 16) & 255) + 0.59 * ((c >> 8) & 255) + 0.11 * (c & 255)) / 255
+        assert.ok(lum < 0.08, `${id} ${w} close fog is dark (${lum.toFixed(3)})`)
+        assert.ok(l.fogNear >= ATMOSPHERE.closeNear, `${id} ${w} night fog starts at ${l.fogNear}`)
+      } else assert.ok(l.fogNear >= ATMOSPHERE.clearNear, `${id} ${w} fog starts at ${l.fogNear}`)
     }
   }
   const floor = ATMOSPHERE.valleyY + 1.6

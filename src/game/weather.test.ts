@@ -34,7 +34,8 @@ for (const look of Object.values(SKIES)) {
   const m = weatherLook(look, 'mist')
   assert.ok(m.sunIntensity < look.sunIntensity && m.sunIntensity > weatherLook(look, 'rain').sunIntensity, 'soft sun')
   assert.ok(m.hemiIntensity > look.hemiIntensity, 'more fill')
-  assert.ok(m.fogFar < look.fogFar && m.fogNear >= 45 && m.fogNear < m.fogFar)
+  // (a dark night fog, `fogClose`, may come closer: it reads as darkness, checked in atmosphere.test.ts)
+  assert.ok(m.fogFar < look.fogFar && (look.fogClose ? m.fogNear < look.fogNear : m.fogNear >= 45) && m.fogNear < m.fogFar)
   assert.equal(m.sunAzimuth, look.sunAzimuth)
   for (const v of [...m.horizon, ...m.zenith, ...m.mid]) assert.ok(v >= 0 && v <= 1)
 }

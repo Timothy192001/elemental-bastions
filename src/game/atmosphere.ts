@@ -27,6 +27,8 @@ export const ATMOSPHERE = {
   awayCool: 0.25,
   // Step 12.3: no fog at all on anything this close, whatever the weather (distance fog starts further out)
   clearNear: 40,
+  // realism pass: a dark night fog (`SkyLook.fogClose`) may start this close
+  closeNear: 6,
 }
 
 const lin = (v: number) => Math.pow(v, 2.2)

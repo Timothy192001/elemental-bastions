@@ -310,7 +310,7 @@ import { DEFAULT_MAP, arenaHeart, currentMap, fortressHeart, getMap, mapList, no
 import { HOLLOW_CITADEL, MAP_DEFS, mapFromQuery } from './map-defs.ts'
 import { hideLoading, showLoading } from './loading-card.ts'
 import { ARENA, arenaGates, arenaSpawn, arenaWay, type ArenaDef } from './arena.ts'
-import { BACKDROP_FAR } from './backdrop.ts'
+import { BACKDROP_FAR, FAR_LOOK } from './backdrop.ts'
 import { buildWorld, createTower, createWall, groundColorAt, type CoreNodes, type World } from './world.ts'
 import { CITY, doorBetween, doorOpen, gateSpot, routeTo, type CitySpot } from './base-plan.ts'
 import { createGate } from './cities.ts'
@@ -1844,7 +1844,7 @@ export class Game {
     this.timeOfDay = id
     const [dx, dy, dz] = sunDirection(look)
     this.sunDir.set(dx, dy, dz)
-    CITY_NIGHT.value = windowGlow(dy)
+    CITY_NIGHT.value = look.lampsOn ? 1 : windowGlow(dy)
     this.skyUniforms.uSun.value.copy(this.sunDir)
     this.skyUniforms.uHorizon.value.fromArray(look.horizon)
     this.skyUniforms.uMid.value.fromArray(look.mid)
@@ -1878,6 +1878,9 @@ export class Game {
     this.eyeExposure = 0
     this.adaptEye(0)
     BLADE_GLOW.value = look.bladeGlow ?? 0.16
+    RIM.viewFill.value = look.viewFill ?? 0
+    FAR_LOOK.dim.value = look.farDim ?? 1
+    FAR_LOOK.cap.value = look.fogClose ? 0.8 : 0.5
     this.buildSkyEnvironment(look.envIntensity)
   }
 

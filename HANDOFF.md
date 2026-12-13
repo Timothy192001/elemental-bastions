@@ -20,6 +20,12 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-13 — Realism pass 2: the night closes in (Tim: "continue matching the video").** The reference's night keeps the survivor and the grass at their feet readable while the wood past ~20 m sinks to black. Now in Moonlit night:
+  - **Darkness with distance:** `SkyLook.fogClose` lets a near-black fog start close (night: 8 m to 70 m, colour `0x0b1019`); rain and mist only bring it closer and keep it dark (`weather.ts`). The 40 m clear rule (`ATMOSPHERE.clearNear`) still holds for every other look; night's floor is `ATMOSPHERE.closeNear` 6 m.
+  - **Light from the camera's side on fighters** (`captain.ts` `RIM.viewFill`, `SkyLook.viewFill` 0.45 at night, 0 otherwise): what faces the camera is lit, fading out by 30 m, like a lantern just behind you. A uniform in the rim patch, so crowd soldiers get it too and nothing new compiles.
+  - **Far land:** the skyline's unlit colours glowed pale at night; `backdrop.ts` `FAR_LOOK` (dim, haze cap; uniforms) darkens them (`SkyLook.farDim` 0.16) into silhouettes.
+  - **Lamps on:** windows, stone lanterns and lava glow keyed off the sun's height, and the moon is 38 degrees up, so night counted as day; `SkyLook.lampsOn` sets `CITY_NIGHT` to 1.
+  - Dusk checked unchanged (same camera, mean pixel difference 1.7 / 255: drifting leaves).
 - **2026-12-13 — Realism pass: the running body, contact shadows, skin, a moonlit night (branch `look/realism-pass`, merged to `main` on Tim's "merge it to main and deploy").** Tim sent a clip of a third-person survival game at night and asked to match how real the character looks and moves, toes to neck (not the clothes). Compared frame by frame (reference frames stay out of the repo) and measured in the hand-lab:
   - **Hips, knees, waist, chest** (`run-feel.ts`, `captain.ts` `applyGait`): the jog clip bobbed the hips 25 cm a stride and the head 23 cm, crouched deep at each footfall and twisted the shoulders +-38 degrees; a real runner is 6-10 cm and about 15-20 degrees. Now: jog hips 12 cm / head 10 cm / twist +-22, sprint hips 6 cm / twist +-18, the sprint's chest lifted 11 degrees out of its hunch. Legs are re-solved to the clip's ankles, so feet land where they did. Walk unchanged.
   - **Toes** (`contact-shadow.ts`): a soft contact shadow under each boot of a full captain, fading as the foot lifts (one draw call; main's `blob-shadows.ts` keeps the body's).
