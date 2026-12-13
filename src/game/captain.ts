@@ -26,7 +26,7 @@ import { LANDING, type LandKind, heavyPose } from './landing.ts'
 import { FLIGHT_FEEL, bankFor, glideBob, launchSpin, launchWeight, pitchFor, tumbleAngle } from './flight-feel.ts'
 import { EXPRESSIONS, pickExpression, type ExprShape, type FaceExpr } from './face-expr.ts'
 import { makeIdle, stepIdle, glanceLead } from './idle.ts'
-import { LIFE, breathDepth, breathRate, headLead, postureSway, stepExertion, windedHunch } from './life-motion.ts'
+import { LIFE, breathDepth, breathRate, headLead, persona, postureSway, stepExertion, windedHunch } from './life-motion.ts'
 import { RUN_FEEL, chestLift, followMean, gaitWeight, hipShift, maxRise, untwist } from './run-feel.ts'
 import { FINGERS, SHAPES, blendCurls, copyCurls, pickHandShapes, type HandCurls, type HandShape } from './hand-pose.ts'
 
@@ -407,6 +407,8 @@ export class CaptainAnimator {
   private windW = 0
   private leadNow = 0
   private readonly swaySeed = Math.random() * 6.28
+  private readonly me = persona(this.swaySeed)
+  private mannerW = 0
   private idleBones: Record<'pelvis' | 'spine_01' | 'spine_03' | 'clavicle_l' | 'clavicle_r' | 'neck_01' | 'Head' | 'hand_l' | 'hand_r', THREE.Object3D | null> = {
     pelvis: null, spine_01: null, spine_03: null, clavicle_l: null, clavicle_r: null, neck_01: null, Head: null, hand_l: null, hand_r: null,
   }
@@ -803,7 +805,7 @@ export class CaptainAnimator {
     const busy = s.comboStep >= 0 || s.blocking || s.hurt || s.stunned || s.charging || !!s.cast || this.overW >= 0.5
     const fighting = s.comboStep >= 0 || !!s.cast || s.charging || this.overKey.startsWith('cast-')
     this.exert = stepExertion(this.exert, dt, { speed: s.speed, grounded: s.grounded && !s.flying, fighting, hurt: s.hurt || s.stunned || s.staggered })
-    stepIdle(this.idle, dt, { standing, busy, foeDist: s.foeDist, rate: breathRate(this.exert) })
+    stepIdle(this.idle, dt, { standing, busy, foeDist: s.foeDist, rate: breathRate(this.exert) * this.me.breath })
     const relax = this.relaxAct ? this.idle.relax * RELAX_DEPTH : 0
     this.relaxAct?.setEffectiveWeight(w[0] * baseW * relax)
     this.base.forEach((a, i) => {
@@ -826,6 +828,7 @@ export class CaptainAnimator {
     // realism pass: a calmer, longer-backed run (run-feel.ts); the feet stay where the clip put them
     if (!this.lite) this.applyGait(dt, s, w[2], w[3])
     this.applyLook(dt, s)
+    this.applyManner(dt, s)
     this.pumpArms(dt, s)
     this.applyLean(dt, s)
     this.applyIdle(dt, standing, s)
@@ -1106,7 +1109,9 @@ export class CaptainAnimator {
     // weight shift: hips toward the loaded foot, the free hip dropping a little, the spine upright
     if (b.pelvis?.parent && k >= 0.01) {
       // (and the slow sway of a body that never stands quite still)
-      const [swayF, swayS] = postureSway(st.t, this.swaySeed)
+      const [swayF0, swayS0] = postureSway(st.t, this.swaySeed)
+      const swayF = swayF0 * this.me.sway
+      const swayS = swayS0 * this.me.sway
       b.pelvis.getWorldPosition(_d).addScaledVector(left, (st.shift + swayS) * k).addScaledVector(fwd, swayF * k)
       b.pelvis.position.copy(b.pelvis.parent.worldToLocal(_d))
       const roll = st.shift * SHIFT_ROLL * k
@@ -1338,11 +1343,14 @@ export class CaptainAnimator {
       for (const a of this.arms) a.mean.copy(a.bone.quaternion)
       this.armsInit = true
     }
-    const k = 1 + 0.35 * Math.max(0, Math.min(1, (s.speed - 6) / 3)) * (s.grounded && !s.flying ? 1 - this.overW : 0)
+    const onFoot = s.grounded && !s.flying ? 1 - this.overW : 0
+    // (and each captain's own swing, bigger or smaller: life-motion.ts persona)
+    const own = 1 + (this.me.pump - 1) * Math.max(0, Math.min(1, (s.speed - 1) / 2)) * onFoot
+    const k = (1 + 0.35 * Math.max(0, Math.min(1, (s.speed - 6) / 3)) * onFoot) * own
     for (const a of this.arms) {
       // the average follows the clip slowly (over about a stride), so a pose change is not amplified
       a.mean.slerp(a.bone.quaternion, 1 - Math.exp(-3 * dt))
-      if (k > 1.001) a.bone.quaternion.copy(_e2q.copy(a.mean).slerp(a.bone.quaternion, k))
+      if (Math.abs(k - 1) > 0.001) a.bone.quaternion.copy(_e2q.copy(a.mean).slerp(a.bone.quaternion, k))
     }
   }
 
@@ -1377,6 +1385,22 @@ export class CaptainAnimator {
     this.turnWorld(b.neck_01, UP, this.leadNow * LIFE.lead.neck)
     this.turnWorld(b.Head, UP, this.leadNow * (1 - LIFE.lead.neck))
     b.neck_01?.updateMatrixWorld(true)
+  }
+
+  // Each captain's carriage (life-motion.ts persona): the chest a little forward or upright, the head
+  // carried a touch to one side. Faded under full-body actions so the katas and hits keep their shape.
+  private applyManner(dt: number, s: CaptainState): void {
+    const want = s.alive && !s.dodging && !s.flying ? 1 - this.overW : 0
+    this.mannerW += (want - this.mannerW) * (1 - Math.exp(-4 * dt))
+    const k = this.mannerW
+    if (k < 0.01) return
+    const b = this.idleBones
+    this.root.getWorldQuaternion(_q)
+    const left = _a.set(1, 0, 0).applyQuaternion(_q)
+    const fwd = _b.set(0, 0, 1).applyQuaternion(_q)
+    this.turnWorld(b.spine_03, left, this.me.lean * k)
+    this.turnWorld(b.neck_01, left, -this.me.lean * 0.7 * k)
+    this.turnWorld(b.Head, fwd, this.me.tilt * k)
   }
 
   private applyLook(dt: number, s: CaptainState): void {
