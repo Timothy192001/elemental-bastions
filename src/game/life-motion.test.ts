@@ -59,3 +59,20 @@ assert.ok(maxS <= LIFE.sway.side + 1e-9 && maxS > LIFE.sway.side * 0.5, `side ${
 assert.ok(postureSway(3, 0)[0] !== postureSway(3, 2)[0])
 
 console.log('life-motion ok')
+
+// persona: deterministic, inside its bounds, and captains differ
+{
+  const { PERSONA, persona } = await import('./life-motion.ts')
+  assert.deepEqual(persona(3.7), persona(3.7))
+  const seen = new Set<string>()
+  for (let i = 0; i < 200; i++) {
+    const p = persona(i * 0.731 + 0.1)
+    assert.ok(Math.abs(p.lean) <= PERSONA.lean && Math.abs(p.tilt) <= PERSONA.tilt)
+    assert.ok(p.pump >= PERSONA.pump[0] && p.pump <= PERSONA.pump[1])
+    assert.ok(p.breath >= PERSONA.breath[0] && p.breath <= PERSONA.breath[1])
+    assert.ok(p.sway >= PERSONA.sway[0] && p.sway <= PERSONA.sway[1])
+    seen.add(p.lean.toFixed(4))
+  }
+  assert.ok(seen.size > 190, 'captains differ')
+  console.log('persona ok')
+}

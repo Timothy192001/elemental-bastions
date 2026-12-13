@@ -97,7 +97,7 @@ export function stepIdle(st: IdleState, dt: number, inp: IdleInput, rand: () => 
   st.relax += (want - st.relax) * (1 - Math.exp(-dt / tc))
 
   // breathing: a slower breath when relaxed; in quickly, out a little longer
-  const period = (IDLE.breathGuard + (IDLE.breathCalm - IDLE.breathGuard) * st.relax) / Math.max(1, inp.rate ?? 1)
+  const period = (IDLE.breathGuard + (IDLE.breathCalm - IDLE.breathGuard) * st.relax) / Math.max(0.5, inp.rate ?? 1)
   st.breathPhase = (st.breathPhase + dt / period) % 1
   const p = st.breathPhase
   st.breath = p < 0.42 ? smooth(p / 0.42) : 1 - smooth((p - 0.42) / 0.58)

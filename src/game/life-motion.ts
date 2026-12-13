@@ -94,3 +94,36 @@ export function postureSway(t: number, seed: number): [number, number] {
   const side = (S.side * (Math.sin(t * b + seed * 1.7) + 0.4 * Math.sin(t * c * 1.3 + seed))) / 1.4
   return [fore, side]
 }
+
+// Each captain's own manner, so a group of them never moves as clones: a slightly forward or upright
+// carriage, a head carried a touch to one side, a bigger or smaller arm swing, its own breathing pace and
+// sway. Small on purpose (never the stride's timing: that would make the feet skate).
+export const PERSONA = {
+  lean: 0.045, // radians of carriage, forward (+) or upright (-), at most
+  tilt: 0.05, // radians of head tilt either way, at most
+  pump: [0.85, 1.15] as const, // arm swing multiplier
+  breath: [0.85, 1.2] as const, // breath pace multiplier
+  sway: [0.7, 1.4] as const, // postural sway multiplier
+}
+
+export interface Persona {
+  lean: number
+  tilt: number
+  pump: number
+  breath: number
+  sway: number
+}
+
+/** A captain's manner from a seed (the same seed gives the same manner). */
+export function persona(seed: number): Persona {
+  let x = Math.floor(Math.abs(seed) * 2654435761) % 2147483647 || 1
+  const r = () => (x = (x * 48271) % 2147483647) / 2147483647
+  const between = (a: readonly [number, number]) => a[0] + (a[1] - a[0]) * r()
+  return {
+    lean: (r() * 2 - 1) * PERSONA.lean,
+    tilt: (r() * 2 - 1) * PERSONA.tilt,
+    pump: between(PERSONA.pump),
+    breath: between(PERSONA.breath),
+    sway: between(PERSONA.sway),
+  }
+}
