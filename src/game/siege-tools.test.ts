@@ -75,9 +75,22 @@ const open2 = gridFor(['gate', 'inner-gate'])
 const f2 = flowField(open2, camp.x, camp.z)
 for (const z of zones) assert.ok(reaches(open2, f2, z.x, z.z), `both gates down: ${z.id} reachable`)
 
+// a goal just inside the shut gate (even on a blocked cell) is not reachable from outside: the field never
+// starts on the far side of the wall
+for (const [gx, gz] of [[gate.x + 2, gate.z + 10], [gate.x, gate.z + 6], [gate.x - 6, gate.z + 12]]) {
+  const f = flowField(shut, gx, gz)
+  assert.ok(!reaches(shut, f, camp.x, camp.z), `a goal at ${gx},${gz} behind the shut gate is sealed`)
+  assert.ok(!reaches(shut, f, gate.x, gate.z - 14), `nor from just in front of the gate`)
+}
 // a field to a shut gate: the open cells in front of it are reachable, so bots can walk up and hit it
-const toGate = flowField(shut, gate.x, gate.z)
+for (const p of parts) {
+  assert.ok(p.oz < p.z, `${p.id}: its attackers stand on the camp's (south) side`)
+  assert.equal(shut.blocked[cellOf(shut, p.ox, p.oz)], 0, `${p.id}: its attack spot is open ground`)
+}
+const toGate = flowField(shut, gate.ox, gate.oz)
 assert.ok(reaches(shut, toGate, camp.x, camp.z), 'the camp has a way to the shut gate')
+const toInner = flowField(gridFor(['gate']), parts.find((q) => q.id === 'inner-gate')!.ox, parts.find((q) => q.id === 'inner-gate')!.oz)
+assert.ok(reaches(gridFor(['gate']), toInner, camp.x, camp.z), 'through the broken gate to the inner gate')
 
 // walking down a field from the camp gets to the zone, each step to an open cell
 {
@@ -87,9 +100,11 @@ assert.ok(reaches(shut, toGate, camp.x, camp.z), 'the camp has a way to the shut
   let z = camp.z
   let steps = 0
   while (Math.hypot(target.x - x, target.z - z) > SIEGE.cell * 3 && steps < 5000) {
-    const p = stepAlong(shut, field, x, z, 1)
+    const p = stepAlong(shut, field, x, z)
     if (!p) throw new Error('a step every time')
     assert.equal(shut.blocked[cellOf(shut, p.x, p.z)], 0)
+    // the point to walk to is always in a straight clear line (never past a gap's edge)
+    if (steps > 0) assert.ok(lineClear(shut, x, z, p.x, p.z), `a clear line from ${x},${z} to ${p.x},${p.z}`)
     x = p.x
     z = p.z
     steps++

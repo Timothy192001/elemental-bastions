@@ -13,6 +13,8 @@ import type { Circle } from './sim.ts'
 export type BreakKind = 'gate' | 'weak'
 
 export const SIEGE = {
+  /** metres in front of a part's outer face where its attackers stand */
+  approach: 3,
   /** health by part: the curtain's gate, the inner gate, a weak wall section */
   hp: { gate: 2400, 'inner-gate': 3200, weak: 2000 } as Record<string, number>,
   /** Fire on wood (the gates) and Earth on stone (the weak sections) */
@@ -42,16 +44,33 @@ export interface Breakable {
   z: number
   r: number
   hp: number
+  /** where the attackers stand to break it: in front of its outer face (the camp's side) */
+  ox: number
+  oz: number
 }
 
 /** Every part of the fortress that can be broken, from its features (gates and weak sections of the walls). */
 export function breakables(fs: readonly FortFeature[]): Breakable[] {
   const out: Breakable[] = []
+  const camp = fs.find((f) => f.k === 'camp') ?? { x: 0, z: -1e4 }
   for (const ft of fs) {
     if (ft.k !== 'wall') continue
     for (const s of ft.sections) {
       if (s.kind !== 'gate' && s.kind !== 'weak') continue
+      const mx = (s.ax + s.bx) / 2
+      const mz = (s.az + s.bz) / 2
+      const len = Math.hypot(s.bx - s.ax, s.bz - s.az) || 1
+      // the face's normal, turned to the camp's side
+      let nx = -(s.bz - s.az) / len
+      let nz = (s.bx - s.ax) / len
+      if (nx * (camp.x - mx) + nz * (camp.z - mz) < 0) {
+        nx = -nx
+        nz = -nz
+      }
+      const off = ft.th / 2 + SIEGE.approach
       out.push({
+        ox: mx + nx * off,
+        oz: mz + nz * off,
         id: s.id,
         kind: s.kind,
         wood: s.kind === 'gate',
@@ -141,16 +160,19 @@ export function flowField(g: SiegeGrid, tx: number, tz: number): Int16Array {
     dist[t] = 0
     queue[tail++] = t
   } else {
-    // the open cells within a few cells of a blocked goal
+    // a blocked goal (a shut gate, a part of a wall, a zone's middle on a building): the open cells of the nearest
+    // ring round it that has any, never more (a wider ring would reach over a wall to its other side)
     const ti = t % n
     const tj = Math.floor(t / n)
-    const reach = 3
-    for (let j = Math.max(0, tj - reach); j <= Math.min(n - 1, tj + reach); j++) {
-      for (let i = Math.max(0, ti - reach); i <= Math.min(n - 1, ti + reach); i++) {
-        const c = j * n + i
-        if (blocked[c] || dist[c] >= 0) continue
-        dist[c] = 0
-        queue[tail++] = c
+    for (let ring = 1; ring <= 4 && !tail; ring++) {
+      for (let j = Math.max(0, tj - ring); j <= Math.min(n - 1, tj + ring); j++) {
+        for (let i = Math.max(0, ti - ring); i <= Math.min(n - 1, ti + ring); i++) {
+          if (Math.max(Math.abs(i - ti), Math.abs(j - tj)) !== ring) continue
+          const c = j * n + i
+          if (blocked[c] || dist[c] >= 0) continue
+          dist[c] = 0
+          queue[tail++] = c
+        }
       }
     }
   }
@@ -180,9 +202,10 @@ export function flowField(g: SiegeGrid, tx: number, tz: number): Int16Array {
 }
 
 /**
- * Where to walk next from (x, z) down a flow field: a point up to `ahead` cells along the way, or null when no
- * open way leads to the goal from here. Standing in a blocked cell (pressed against a wall) uses the best open
- * cell next to it.
+ * Where to walk next from (x, z) down a flow field: the furthest of the next `ahead` cells along the way that a
+ * straight walk from here reaches without crossing a blocked cell (so never round a corner or past a gap), or
+ * null when no open way leads to the goal from here. Standing in a blocked cell (pressed against a wall) uses the
+ * best open cell next to it.
  */
 export function stepAlong(g: SiegeGrid, field: Int16Array, x: number, z: number, ahead: number = SIEGE.ahead): { x: number; z: number } | null {
   const { n } = g
@@ -205,6 +228,7 @@ export function stepAlong(g: SiegeGrid, field: Int16Array, x: number, z: number,
     if (best < 0) return null
     c = best
   }
+  let pick = c
   for (let s = 0; s < ahead && field[c] > 0; s++) {
     const i = c % n
     const j = Math.floor(c / n)
@@ -220,8 +244,11 @@ export function stepAlong(g: SiegeGrid, field: Int16Array, x: number, z: number,
     }
     if (best === c) break
     c = best
+    const m = cellMid(g, c)
+    if (s === 0 || lineClear(g, x, z, m.x, m.z)) pick = c
+    else break
   }
-  return cellMid(g, c)
+  return cellMid(g, pick)
 }
 
 /** True when the straight line from a to b crosses no blocked cell (sampled every half cell). */

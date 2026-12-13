@@ -2739,7 +2739,7 @@ export class Game {
       this.structures.push({
         id: this.nextId++, faction: this.throneOwner, kind: 'breach', x: b.x, z: b.z, yaw: 0, hp: b.hp, maxHp: b.hp, radius: b.r,
         mesh: new THREE.Group(), alive: true, cooldown: 0, starter: false, art: false, ttl: 0, flash: 0, tw: makeTower(), tgt: -1,
-        aimX: b.x, aimZ: b.z, mark: -1, open: 0, breakId: b.id, wood: b.wood, stage: 0,
+        aimX: b.ox, aimZ: b.oz, mark: -1, open: 0, breakId: b.id, wood: b.wood, stage: 0,
       })
     }
     // nobody runs out of troops: the war band's tickets and the lines decide it
@@ -2796,7 +2796,7 @@ export class Game {
     for (const s of this.structures) {
       if (s.kind !== 'breach') continue
       this.siegeBuilt = 0
-      this.siegeField(s.x, s.z)
+      this.siegeField(s.aimX, s.aimZ)
     }
   }
 
@@ -3151,12 +3151,15 @@ export class Game {
     }
     const k = this.bandOf.get(f)
     const b = k === undefined ? null : this.band[k]
-    if (seen && Math.hypot(seen.x - f.x, seen.z - f.z) < 18) return fight(seen)
+    // only what it can get at: not a foe on the far side of a wall or palisade (10.9)
+    const grid = this.siegeGridNow()
+    const open = (x: number, z: number) => !grid || lineClear(grid, f.x, f.z, x, z)
+    if (seen && Math.hypot(seen.x - f.x, seen.z - f.z) < 18 && open(seen.x, seen.z)) return fight(seen)
     mind.target = null
     // no fighter near: the nearest of the horde (10.7), stepping up to sword's reach
     if (this.horde) {
       const i = nearestHorde(this.horde, f.x, f.z, 16)
-      if (i >= 0) {
+      if (i >= 0 && open(this.horde.x[i], this.horde.z[i])) {
         const hx = this.horde.x[i]
         const hz = this.horde.z[i]
         const d = Math.hypot(hx - f.x, hz - f.z) || 1
@@ -6319,7 +6322,8 @@ export class Game {
       return t ? { x: t.x, z: t.z } : null
     }
     const s = this.structures.find((st) => st.id === focus.id && st.alive)
-    return s ? { x: s.x, z: s.z } : null
+    // a fortress gate or weak section is struck from in front of its outer face (10.9)
+    return s ? (s.kind === 'breach' ? { x: s.aimX, z: s.aimZ } : { x: s.x, z: s.z }) : null
   }
 
   /**
@@ -6763,7 +6767,7 @@ export class Game {
   /** A fortress gate or weak section is wide (10.9): a bot at any part of it is close enough to strike. */
   private breachPad(id: number): number {
     const s = this.structures.find((q) => q.id === id)
-    return s?.kind === 'breach' ? s.radius * 0.85 + 2 : 0
+    return s?.kind === 'breach' ? s.radius * 0.85 : 0
   }
 
   private connectSwing(f: Fighter, combo: ComboHit | null = null): void {
@@ -8753,9 +8757,9 @@ export class Game {
     let bestD = Infinity
     for (const s of this.structures) {
       if (s.kind !== 'breach' || !s.alive) continue
-      const d = Math.hypot(s.x - f.x, s.z - f.z)
+      const d = Math.hypot(s.aimX - f.x, s.aimZ - f.z)
       if (d >= bestD) continue
-      const to = this.siegeField(s.x, s.z)
+      const to = this.siegeField(s.aimX, s.aimZ)
       if (!to || !stepAlong(g, to, f.x, f.z, 0)) continue
       best = s
       bestD = d
@@ -12518,6 +12522,18 @@ export class Game {
             spawn: bandSpawn(st, self.fort, self.player() ?? undefined).id,
             breaches: self.structures.filter((s) => s.kind === 'breach').map((s) => ({ id: s.breakId, hp: Math.round(s.hp), max: s.maxHp, stage: s.stage ?? 0, alive: s.alive, x: Math.round(s.x), z: Math.round(s.z) })),
             open: [...self.siegeOpen],
+            /** each war band soldier: where, what it is after (unit / point / struct / core), how stuck */
+            bots: self.band.flatMap((b) => b.members.filter((m) => m.alive).map((m) => {
+              const fo = self.minds.get(m) ? self.pickFocus(m) : null
+              const pt = fo ? self.focusPoint(fo) : null
+              const g = self.siegeG
+              const fl = pt && g ? self.siegeFields.get(Math.round(pt.x / SIEGE.goalBucket + 500) * 1000 + Math.round(pt.z / SIEGE.goalBucket + 500)) : undefined
+              const way = pt ? self.siegeWay(m, pt) : null
+              return {
+                x: Math.round(m.x), z: Math.round(m.z), order: b.order, focus: fo?.kind ?? null, to: pt ? [Math.round(pt.x), Math.round(pt.z)] : null, stuck: +m.stuckT.toFixed(1),
+                clear: pt && g ? lineClear(g, m.x, m.z, pt.x, pt.z) : null, field: fl ? (stepAlong(g as SiegeGrid, fl, m.x, m.z, 0) ? 'reach' : 'shut') : 'none', way: way ? [Math.round(way.x), Math.round(way.z)] : null,
+              }
+            })),
             fields: self.siegeFields.size,
           }
         },
