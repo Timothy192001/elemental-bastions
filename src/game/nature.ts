@@ -245,6 +245,9 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
             vec2 rw = mat2(0.7071, -0.7071, 0.7071, 0.7071) * w;
             g = mix(g, mix(texture2D(tGrass, rw * 0.29 + 0.41).rgb, g, 0.3), bm);
             d = mix(d, mix(texture2D(tDirt, rw * 0.25 + 0.17).rgb, d, 0.3), bm);
+            // Tim 13 Dec: rock too; a slope's rock read as big even tiles
+            float bm2 = smoothstep(0.3, 0.7, texture2D(tPatch, w * 0.037 + 0.71).r) * uBomb;
+            r = mix(r, texture2D(tRock, rw * 0.13 + 0.53).rgb * 0.6 + r * 0.4, bm2);
           }
           if (gNear > 0.0) {
             g = mix(g, g * (texture2D(tGrass, w * 0.93 + 0.37).rgb * 1.6 + 0.2), 0.45 * gNear);
