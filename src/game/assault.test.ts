@@ -3,7 +3,7 @@ import { featuresOf, fortLines, fortressFeatures, FORT } from './fortress.ts'
 import { HORDE } from './horde.ts'
 import {
   ASSAULT, assaultDeath, assaultGoal, assaultLine, bandSpawn, captureRate, garrisonSpawns, linePips, lineZones, newAssault,
-  lineBonus, openSpawns, playerSpawn, postAwake, postDefenders, postSize, spawnName, spawnOpen, stepAssault, throneBroken, throneOpen, zoneName, zoneOpen, type AssaultState, type ZoneState,
+  SPAWN_INFO, frontPoint, lineBonus, openSpawns, playerSpawn, spawnDetails, spawnTone, suggestSpawn, postAwake, postDefenders, postSize, spawnName, spawnOpen, stepAssault, throneBroken, throneOpen, zoneName, zoneOpen, type AssaultState, type ZoneState,
 } from './assault.ts'
 
 const fs = fortressFeatures({ seed: 11 })
@@ -272,6 +272,37 @@ const run = (s: AssaultState, secs: number, c: (z: ZoneState) => { att: number; 
   assert.equal(playerSpawn(s, fs, 'fort-east').id, 'fort-west', 'a spawn not yet open falls back to the furthest')
   assert.equal(playerSpawn(s, fs, 'nowhere').id, 'fort-west', 'an unknown pick falls back too')
   for (const q of open) assert.ok(Number.isFinite(q.x) && Number.isFinite(q.z))
+}
+
+// the picker's detail: how each base stands, how far it is from the fight, which one it suggests
+{
+  assert.equal(spawnTone(0, 0), 'quiet')
+  assert.equal(spawnTone(0, 4), 'held')
+  assert.equal(spawnTone(1, 4), 'contested', 'a foe or two near is a fight')
+  assert.equal(spawnTone(5, 2), 'attack', 'more foes than friends, three or more: under attack')
+  assert.equal(spawnTone(5, 6), 'contested', 'outnumbered foes are only a fight')
+  const s = newAssault(fs)
+  run(s, 11, counts({ 'fort-west': 1, 'fort-east': 1 }))
+  assert.equal(s.line, 2, 'both forts taken: the redoubt is the fight')
+  const front = frontPoint(s)!
+  assert.ok(front, 'a front while the match runs')
+  const open = openSpawns(s, fs)
+  const quiet = spawnDetails(s, open, () => ({ foes: 0, allies: 0 }))
+  const camp = quiet.find((d) => d.id === 'camp')!
+  const fort = quiet.filter((d) => d.id !== 'camp')[0]
+  const nearest = [...quiet].sort((a, b) => a.toFront - b.toFront)[0]
+  for (const d of quiet) {
+    const q = open.find((o) => o.id === d.id)!
+    assert.equal(d.toFront, Math.round(Math.hypot(front.x - q.x, front.z - q.z)), `${d.id}: metres to the fight`)
+    assert.equal(d.run, Math.round(d.toFront / SPAWN_INFO.run), `${d.id}: the run`)
+  }
+  assert.equal(camp.along, 0, 'the camp starts the strip')
+  assert.ok(fort.along > 0 && fort.along <= 1, `the fort sits up the strip (${fort.along})`)
+  assert.equal(suggestSpawn(quiet), nearest.id, 'quiet: the nearest to the fight')
+  const hot = spawnDetails(s, open, (x, z) => (Math.hypot(x - open[0].x, z - open[0].z) > 1 ? { foes: 6, allies: 1 } : { foes: 0, allies: 3 }))
+  for (const d of hot) if (d.id !== 'camp') assert.equal(d.tone, 'attack')
+  assert.equal(suggestSpawn(hot), 'camp', 'every fort under attack: the camp')
+  assert.equal(suggestSpawn([]), null)
 }
 
 console.log('assault tests passed')

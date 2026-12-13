@@ -225,9 +225,10 @@ import { BODY, bodyGone, bodySink } from './bodies.ts'
 import { LEGION, hasWarlord, legionStats, pickLegion, slingSpot, bruteIgnores, warlordDue, WARLORD, warlordSlams, warlordSlamWait, type LegionKind } from './legion.ts'
 import { WarlordBar } from './warlord-bar.ts'
 import { initSpawnPicker, type SpawnPicker } from './spawn-picker.ts'
+import type { SpawnDetail } from './assault.ts'
 import { legionCaptain } from './legion-look.ts'
 import {
-  ASSAULT, assaultDeath, assaultGoal, assaultLine, bandSpawn, garrisonSpawns, openSpawns, playerSpawn, spawnName, linePips, newAssault, postAwake, postDefenders, stepAssault, throneBroken,
+  ASSAULT, assaultDeath, assaultGoal, assaultLine, bandSpawn, garrisonSpawns, openSpawns, playerSpawn, spawnDetails, spawnName, stripAlong, suggestSpawn, linePips, newAssault, postAwake, postDefenders, stepAssault, throneBroken,
   throneOpen, zoneName, zoneOpen, type AssaultState, type ZoneState,
 } from './assault.ts'
 import { fortLines, fortressColliders, fortressFeatures, type FortFeature } from './fortress.ts'
@@ -998,6 +999,8 @@ export class Game {
   /** Fortress Siege: where the player comes back (a band spawn id; null = the furthest open) and the card that picks it */
   private spawnChoice: string | null = null
   private spawnPicker: SpawnPicker | null = null
+  private pickT = 0
+  private pickDetails: SpawnDetail[] | null = null
   /** Slams landed this match (test hook). */
   private warSlams = 0
   private readonly cineAim = new THREE.Vector3()
@@ -3011,12 +3014,43 @@ export class Game {
     const down = !!(this.assault && player && !player.alive && this.phase === 'play')
     if (!down) {
       this.spawnPicker?.hide()
+      this.pickDetails = null
       return
     }
     if (!this.spawnPicker) this.spawnPicker = initSpawnPicker(this.hud, (id) => this.spawnPick(id))
-    const spots = openSpawns(this.assault!, this.fort)
+    const st = this.assault!
+    const spots = openSpawns(st, this.fort)
     if (this.spawnChoice && !spots.some((s) => s.id === this.spawnChoice)) this.spawnChoice = null // lost: back to the furthest
-    this.spawnPicker.update(spots, this.spawnChoice, this.mode.respawnDelay - player!.deadT)
+    // the detail: counted four times a second, not every frame
+    this.pickT -= 1
+    if (this.pickT <= 0 || !this.pickDetails || this.pickDetails.length !== spots.length) {
+      this.pickT = 15
+      this.pickDetails = spawnDetails(st, spots, (x, z, r) => this.countAround(x, z, r))
+    }
+    const details = this.pickDetails
+    const line = st.lines[st.line]
+    this.spawnPicker.update({
+      spots,
+      details,
+      chosen: this.spawnChoice,
+      suggest: suggestSpawn(details),
+      left: this.mode.respawnDelay - player!.deadT,
+      front: line ? line.name : 'The Hollow Throne',
+      fell: stripAlong(st, spots, player!.z),
+    })
+  }
+
+  /** Foes (garrison fighters and horde soldiers) and war band fighters within r of a point, for the spawn picker. */
+  private countAround(x: number, z: number, r: number): { foes: number; allies: number } {
+    let foes = this.horde ? countNear(this.horde, x, z, r) : 0
+    let allies = 0
+    const r2 = r * r
+    for (const f of this.fighters) {
+      if (!f.alive || f.role === 'player' || (f.x - x) ** 2 + (f.z - z) ** 2 > r2) continue
+      if (this.foe(f.faction, this.element)) foes++
+      else allies++
+    }
+    return { foes, allies }
   }
 
   /** Pick where the player comes back (null = the furthest open spawn). False for a spawn the war band does not hold. */
@@ -13919,6 +13953,7 @@ export class Game {
           return {
             spawns: openSpawns(st, self.fort).map((q) => q.id),
             spawnChoice: self.spawnChoice,
+            spawnDetail: self.pickDetails,
             picker: !!self.spawnPicker?.shown,
             me: (() => { const p = self.player(); return p ? { x: +p.x.toFixed(1), z: +p.z.toFixed(1), alive: p.alive } : null })(),
             line: st.line,
