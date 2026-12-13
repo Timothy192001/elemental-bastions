@@ -26,7 +26,7 @@ import { LANDING, type LandKind, heavyPose } from './landing.ts'
 import { FLIGHT_FEEL, bankFor, glideBob, launchSpin, launchWeight, pitchFor, tumbleAngle } from './flight-feel.ts'
 import { EXPRESSIONS, pickExpression, type ExprShape, type FaceExpr } from './face-expr.ts'
 import { makeIdle, stepIdle, glanceLead } from './idle.ts'
-import { LIFE, breathDepth, breathRate, headLead, persona, postureSway, stepExertion, windedHunch } from './life-motion.ts'
+import { LIFE, blinkGap, breathDepth, breathRate, headLead, persona, postureSway, stepExertion, tiredRun, windedHunch } from './life-motion.ts'
 import { RUN_FEEL, chestLift, followMean, gaitWeight, hipShift, maxRise, untwist } from './run-feel.ts'
 import { FINGERS, SHAPES, blendCurls, copyCurls, pickHandShapes, type HandCurls, type HandShape } from './hand-pose.ts'
 
@@ -849,7 +849,7 @@ export class CaptainAnimator {
     this.glowEmblem(dt, s)
     if (this.face) {
       const casting = this.overKey.startsWith('cast-') && this.overUntil > 0
-      this.face.update(dt, s, this.look, casting, glanceLead(this.idle) * this.standW)
+      this.face.update(dt, s, this.look, casting, glanceLead(this.idle) * this.standW, this.exert)
     }
   }
 
@@ -1346,7 +1346,9 @@ export class CaptainAnimator {
     const onFoot = s.grounded && !s.flying ? 1 - this.overW : 0
     // (and each captain's own swing, bigger or smaller: life-motion.ts persona)
     const own = 1 + (this.me.pump - 1) * Math.max(0, Math.min(1, (s.speed - 1) / 2)) * onFoot
-    const k = (1 + 0.35 * Math.max(0, Math.min(1, (s.speed - 6) / 3)) * onFoot) * own
+    // (a winded runner's arms swing looser and lower)
+    const tired = 1 + (tiredRun(this.exert, s.speed).pump - 1) * onFoot
+    const k = (1 + 0.35 * Math.max(0, Math.min(1, (s.speed - 6) / 3)) * onFoot) * own * tired
     for (const a of this.arms) {
       // the average follows the clip slowly (over about a stride), so a pose change is not amplified
       a.mean.slerp(a.bone.quaternion, 1 - Math.exp(-3 * dt))
@@ -1398,9 +1400,16 @@ export class CaptainAnimator {
     this.root.getWorldQuaternion(_q)
     const left = _a.set(1, 0, 0).applyQuaternion(_q)
     const fwd = _b.set(0, 0, 1).applyQuaternion(_q)
-    this.turnWorld(b.spine_03, left, this.me.lean * k)
-    this.turnWorld(b.neck_01, left, -this.me.lean * 0.7 * k)
+    // a winded runner (life-motion.ts tiredRun): leaning on, chin leading, shoulders riding up
+    const t = tiredRun(this.exert, s.grounded ? s.speed : 0)
+    this.turnWorld(b.spine_03, left, (this.me.lean + t.lean) * k)
+    this.turnWorld(b.neck_01, left, (t.head - this.me.lean * 0.7) * k)
+    this.turnWorld(b.Head, left, -t.head * 0.8 * k)
     this.turnWorld(b.Head, fwd, this.me.tilt * k)
+    if (t.shoulders > 0.001) {
+      this.turnWorld(b.clavicle_l, fwd, t.shoulders * k)
+      this.turnWorld(b.clavicle_r, fwd, -t.shoulders * k)
+    }
   }
 
   private applyLook(dt: number, s: CaptainState): void {
@@ -4132,6 +4141,7 @@ class FaceRig {
   private blinkT = 0
   private nextBlink = 1 + Math.random() * 3
   private blinks = 0
+  private lastHits = 0
   private eyeYaw = 0
   private eyePitch = 0
   private dartYaw = 0
@@ -4164,7 +4174,13 @@ class FaceRig {
     return f.eyes.length || f.lidsUp.length || f.brows.length ? f : null
   }
 
-  update(dt: number, s: CaptainState, headLook: number, casting: boolean, glance = 0): void {
+  update(dt: number, s: CaptainState, headLook: number, casting: boolean, glance = 0, exert = 0): void {
+    // a hit makes the eyes shut for a moment (a startle blink), unless one is already under way
+    if (s.hits !== this.lastHits) {
+      if (s.hits > this.lastHits && this.blinkT < this.nextBlink) this.blinkT = Math.max(this.blinkT, this.nextBlink - LIFE.blink.startle)
+      this.lastHits = s.hits
+    }
+    const fighting = s.comboStep >= 0 || s.blocking || casting || s.foeDist < 6
     // expression (a wince is held a moment after the hit)
     let want = pickExpression(s, casting)
     this.hold = Math.max(0, this.hold - dt)
@@ -4186,7 +4202,8 @@ class FaceRig {
       if (t >= 0.16) {
         this.blinkT = 0
         this.blinks++
-        this.nextBlink = Math.random() < 0.17 && this.blinks % 2 === 1 ? 0.12 : 3 + Math.random() * 3
+        // (quicker when winded or fighting: life-motion.ts blinkGap)
+        this.nextBlink = Math.random() < 0.17 && this.blinks % 2 === 1 ? 0.12 : blinkGap(exert, fighting, Math.random())
       }
     }
     blink = blink * blink * (3 - 2 * blink)

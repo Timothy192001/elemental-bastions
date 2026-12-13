@@ -29,8 +29,22 @@ export const LIFE = {
   lead: {
     time: 0.16, // seconds of turning the head looks ahead
     max: 0.32, // radians at most
-    fromSpeed: 1, // m/s: standing turns are the idle's (stepping) business
+    fromSpeed: 1, // m/s: full lead from here
+    standing: 0.55, // share of the lead turning on the spot (the feet step round after the head)
     neck: 0.4, // share of the lead on the neck, the rest on the head
+  },
+  tired: {
+    runFrom: 3.2, // m/s: a tired body shows it from a jog up
+    head: 0.1, // radians the head pokes forward (the neck turns it back up: the chin leads)
+    shoulders: 0.07, // radians the shoulders ride up
+    lean: 0.05, // radians more trunk lean
+    pump: 0.22, // share of the arm swing lost (loose, low arms)
+  },
+  blink: {
+    gap: [3, 6] as const, // seconds between blinks, calm
+    effort: 1.3, // blinks come this much more often at full exertion
+    fighting: 0.5, // ... and this much more often in a fight
+    startle: 0.05, // seconds after a hit before the startle blink
   },
   sway: {
     fore: 0.009, // metres front to back
@@ -79,7 +93,7 @@ export function windedHunch(exert: number): number {
 /** How far the head looks into a turn (radians, + = to the body's left), from the turn rate (rad/s). */
 export function headLead(turnRate: number, speed: number): number {
   const L = LIFE.lead
-  const on = clamp((speed - L.fromSpeed) / L.fromSpeed, 0, 1)
+  const on = L.standing + (1 - L.standing) * clamp(speed / L.fromSpeed, 0, 1)
   return clamp(turnRate * L.time, -L.max, L.max) * on
 }
 
@@ -126,4 +140,25 @@ export function persona(seed: number): Persona {
     breath: between(PERSONA.breath),
     sway: between(PERSONA.sway),
   }
+}
+
+export interface TiredRun {
+  head: number // radians the neck pokes forward
+  shoulders: number // radians the shoulders ride up
+  lean: number // radians of extra trunk lean
+  pump: number // arm swing multiplier (below 1)
+}
+
+/** How a winded runner carries itself (all 0 / 1 when fresh or standing). */
+export function tiredRun(exert: number, speed: number): TiredRun {
+  const T = LIFE.tired
+  const k = clamp(exert, 0, 1) * clamp((speed - T.runFrom) / 1.5, 0, 1)
+  return { head: T.head * k, shoulders: T.shoulders * k, lean: T.lean * k, pump: 1 - T.pump * k }
+}
+
+/** Seconds to the next blink: quicker with exertion and in a fight; `u` is a 0..1 roll. */
+export function blinkGap(exert: number, fighting: boolean, u: number): number {
+  const B = LIFE.blink
+  const base = B.gap[0] + (B.gap[1] - B.gap[0]) * clamp(u, 0, 1)
+  return base / (1 + B.effort * clamp(exert, 0, 1) + (fighting ? B.fighting : 0))
 }
