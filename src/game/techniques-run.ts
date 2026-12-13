@@ -64,6 +64,8 @@ export interface TechFx {
   audio: AudioBus
 }
 
+import { blast } from './impact-visuals.ts'
+
 const rnd = (a: number): number => (Math.random() - 0.5) * 2 * a
 const HAND_Y = 1.35
 
@@ -245,6 +247,7 @@ export class TechniqueRunner {
     this.wheels.push({ obj: this.vis.take('wheel'), c, x, z, dx: fx, dz: fz, went: 0, hit: new Set(), light: {}, marked: 0 })
     this.f.fire.flash(x, g + 1, z, 1)
     this.f.fire.scorchAt(x, z, 1.2)
+    blast('fire', x, g + 1, z, 0.8)
     this.f.audio.elementCues(ELEMENT_SFX.fire.back.cast, 1.1, { x, y: g, z })
     this.host.shake(x, z, 0.2)
     for (let i = 0; i < this.f.fire.count(18); i++) this.f.fx.spark(x, g + 0.1, z, rnd(4), 2 + Math.random() * 4, rnd(4), g)
@@ -326,6 +329,7 @@ export class TechniqueRunner {
     for (let i = 0; i < this.f.fire.count(10 * size); i++) this.f.fx.spark(x, y, z, rnd(6), 2 + Math.random() * 5, rnd(6), g)
     for (let i = 0; i < this.f.fire.count(4 * size); i++) this.f.smoke.smoke(x + rnd(0.5), y, z + rnd(0.5), rnd(1), 1 + Math.random(), rnd(1), 1.4, 20 + Math.random() * 14 * size, 0.35)
     this.f.fire.flash(x, y, z, 1.2 * size)
+    blast('fire', x, y, z, size * 1.7)
     if (y - g < 1.4) this.f.fire.scorchAt(x, z, 0.7 * size)
   }
 
@@ -438,6 +442,7 @@ export class TechniqueRunner {
         if (o) this.hit(o, d.c, D.damage, { slow: D.slow, knock: 2, from: { x: ox - d.vx * 0.05, z: oz - d.vz * 0.05 }, ice: true }) // combat-depth 18
         const y = Math.max(d.y, g + 0.05)
         this.f.water.shatter(d.x, y, d.z, o ? 0.5 : 0.3, g)
+        if (o || wall) blast('water', d.x, y, d.z, 0.5)
         if (o || wall) this.f.audio.elementCues([{ cue: 'shatter', size: 0.5 }], 1, { x: d.x, y, z: d.z })
         this.daggers.splice(i, 1)
       }
@@ -496,6 +501,7 @@ export class TechniqueRunner {
         this.host.hitStructures(s.c, s.x, s.z, G.radius, G.damage)
         this.f.water.splash(s.x, g + 0.4, s.z, 1.6, g, true)
         this.f.water.wetAt(s.x, s.z, G.radius * 2.4)
+        blast('water', s.x, g + 1, s.z, 1.9)
         this.f.audio.elementCues([{ cue: 'splash', size: 1.6 }, { cue: 'hiss', size: 1, delay: 0.03 }], 1, { x: s.x, y: g, z: s.z })
         this.host.shake(s.x, s.z, 0.3)
       }
@@ -544,6 +550,7 @@ export class TechniqueRunner {
     this.f.earth.crater(x, z, 1.4)
     this.f.earth.chunksAt(x, g + 0.1, z, 6, 0.14, 2, 4)
     this.f.earth.dustBurst(x, z, EARTH.dust.small, 0.8, 0.8)
+    blast('earth', x, g, z, 0.7)
     this.f.audio.elementCues(ELEMENT_SFX.earth.neutral.cast, 1, { x, y: g, z })
     this.host.shake(x, z, 0.15)
   }
@@ -630,7 +637,8 @@ export class TechniqueRunner {
     this.f.earth.chunksAt(b.x, Math.max(b.y, g + 0.3), b.z, 12, 0.22, 5, 6, b.vx * 0.04, b.vz * 0.04)
     this.f.earth.dustBurst(b.x, b.z, EARTH.dust.big, 1.4, 1.3)
     this.f.earth.grit(b.x, g + 0.3, b.z, 14, 4.5, 5)
-    this.host.shake(b.x, b.z, 0.45)
+    blast('earth', b.x, g, b.z, 1.7)
+    this.host.shake(b.x, b.z, 0.6)
     this.host.pressGrass(b.x, b.z, 1)
     this.f.audio.elementCues(ELEMENT_SFX.earth.neutral.land ?? [], 1.2, { x: b.x, y: g, z: b.z })
   }
@@ -690,6 +698,7 @@ export class TechniqueRunner {
         const g = heightAt(cx, cz)
         if (!this.host.far(cx, cz)) {
           this.f.earth.crack(cx, cz, 1.8 + Math.random() * 0.6, yaw + rnd(0.4))
+          if (q.laid % 3 === 1) blast('earth', cx, g, cz, 0.6)
           if (q.laid % 2 === 0) this.f.earth.dustBurst(cx, cz, 3, 0.8, 0.8)
           this.f.earth.grit(cx, g + 0.2, cz, 3, 2.5, 4)
           this.host.pressGrass(cx, cz, 1)
@@ -747,6 +756,7 @@ export class TechniqueRunner {
         b.hit.add(o.id)
         this.hit(o, b.c, A.damage, { knock: A.knock, from: { x: ox - b.dx, z: oz - b.dz } })
         this.f.air.burst(o.x, o.z, 4, 3, 3, 4)
+        blast('air', o.x, feet + 1, o.z, 0.8)
       }
       if (!this.host.far(b.x, b.z)) {
         // the cut is seen in what it moves: bent air, a lane of grass parted, leaves and grass bits
@@ -782,6 +792,7 @@ export class TechniqueRunner {
     this.f.air.ripple(h.x, h.y, h.z, 'blast', 0.7)
     // the recoil of the thrust blows dust out round the caster's feet
     this.f.air.burst(c.x, c.z, 3, 4, 2, 3)
+    blast('air', c.x, h.y, c.z, 0.45)
   }
 
   private stepCannons(dt: number): void {
@@ -831,7 +842,8 @@ export class TechniqueRunner {
     this.f.air.ripple(b.x, b.y, b.z, 'blast', 1.4)
     this.f.air.wave(b.x, b.z, 1.4)
     this.f.air.burst(b.x, b.z, 9, 14, 8, 12)
-    this.host.shake(b.x, b.z, 0.3)
+    blast('air', b.x, b.y, b.z, 1.8)
+    this.host.shake(b.x, b.z, 0.4)
     this.f.audio.elementCues([{ cue: 'thump', size: 1.5 }, { cue: 'rustle', size: 1, delay: 0.05 }], 1, { x: b.x, y: g, z: b.z })
   }
 }

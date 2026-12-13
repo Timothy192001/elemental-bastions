@@ -4,6 +4,7 @@
 //
 // Particles go to two FxBus pools: `glow` (additive: flames, embers, sparks) and `smoke` (normal
 // blend, so smoke can be grey and darken what is behind it).
+import { powerCount } from './move-power.ts'
 import * as THREE from 'three'
 import type { FxBus } from './fx.ts'
 import {
@@ -242,7 +243,8 @@ export class FireVisuals {
 
   /** How many of a burst to draw on this tier. */
   count(n: number): number {
-    return share(n, this.tier)
+    // Tim, 13 Dec: every fire move draws more (move-power.ts)
+    return share(powerCount('fire', n), this.tier)
   }
 
   clear(): void {

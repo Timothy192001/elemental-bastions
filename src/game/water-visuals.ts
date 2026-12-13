@@ -5,6 +5,7 @@
 // game.ts says when.
 //
 // Particles go to two FxBus pools: `fx` (additive: spray, drops, glints) and `mist` (normal blend).
+import { powerCount } from './move-power.ts'
 import * as THREE from 'three'
 import type { FxBus } from './fx.ts'
 import { GroundDecals } from './ground-decals.ts'
@@ -392,7 +393,8 @@ export class WaterVisuals {
 
   /** How many of a burst to draw on this tier. */
   count(n: number): number {
-    return share(n, this.tier)
+    // Tim, 13 Dec: every water move draws more (move-power.ts)
+    return share(powerCount('water', n), this.tier)
   }
 
   clear(): void {

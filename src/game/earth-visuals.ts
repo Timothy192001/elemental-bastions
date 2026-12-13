@@ -3,6 +3,7 @@
 // ground that fade; dust that rolls out low and settles. The numbers are in earth-fx.ts; game.ts says when.
 //
 // Particles (dust, grit) go to the normal-blend FxBus `dust`, so they read as solid, not glowing.
+import { powerCount } from './move-power.ts'
 import * as THREE from 'three'
 import type { FxBus } from './fx.ts'
 import { GroundDecals } from './ground-decals.ts'
@@ -228,7 +229,8 @@ export class EarthVisuals {
 
   /** How many of a burst to draw on this tier. */
   count(n: number): number {
-    return share(n, this.tier)
+    // Tim, 13 Dec: every earth move draws more (move-power.ts)
+    return share(powerCount('earth', n), this.tier)
   }
 
   clear(): void {

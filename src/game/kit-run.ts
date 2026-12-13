@@ -71,6 +71,8 @@ export interface KitFx {
   audio: AudioBus
 }
 
+import { blast } from './impact-visuals.ts'
+
 const rnd = (a: number): number => (Math.random() - 0.5) * 2 * a
 const HAND_Y = 1.3
 
@@ -374,6 +376,8 @@ export class KitRunner {
         }
         if (j.power > 0.5) this.splashAround(j, struck)
         if (near) this.burst(j.el, j.x, j.y, j.z, 0.6 + j.power)
+        // the Element Shot (not the jab) lands with its element's blast, bigger the longer it was charged
+        if (near && j.power > 0) blast(j.el, j.x, j.y, j.z, 0.55 + j.power * 1.2)
         this.dropJab(j)
         this.jabs.splice(i, 1)
       }
@@ -437,6 +441,7 @@ export class KitRunner {
     const x = c.x + fx * KIT.wall.ahead
     const z = c.z + fz * KIT.wall.ahead
     const g = heightAt(x, z)
+    blast(el, x, g + 1, z, el === 'air' ? 0.7 : 0.9)
     if (el === 'earth') {
       this.f.earth.crack(x, z, 2.5, yaw + Math.PI / 2)
       this.f.earth.dustBurst(x, z, 14, 3)
@@ -559,6 +564,7 @@ export class KitRunner {
       this.prisons.push({ c, v, t: 0, life: P.stun * this.host.stunK(v, c) })
       const g = heightAt(v.x, v.z)
       this.f.water.splash(v.x, g + 0.4, v.z, 0.9, g, true)
+      blast('water', v.x, g + 1, v.z, 1.1)
       this.f.audio.elementCues(ELEMENT_SFX.water.air.cast, 0.9)
       return true
     }
@@ -574,7 +580,8 @@ export class KitRunner {
       this.later(P.delay, () => {
         this.host.spike(x, z, 1.5)
         this.f.earth.chunksAt(x, heightAt(x, z) + 0.5, z, 6, 0.4, 5, 6)
-        this.host.shake(x, z, 0.4)
+        blast('earth', x, heightAt(x, z), z, 1.2)
+        this.host.shake(x, z, 0.5)
         for (const o of this.foes(c)) {
           if (Math.hypot(o.x - x, o.z - z) > P.radius + o.radius) continue
           this.hit(o, c, P.damage, { launch: P.launch, stun: P.stun, knock: 3, from: { x, z }, unblockable: true })
@@ -596,6 +603,7 @@ export class KitRunner {
     const ax = c.x + fx * U.range * 0.5
     const az = c.z + fz * U.range * 0.5
     this.f.air.burst(ax, az, 6, 10, 14, 10)
+    blast('air', ax, heightAt(ax, az) + 1, az, 1.3)
     this.f.air.ripple(ax, heightAt(ax, az) + 1, az, 'slam', 0.8)
     this.f.air.wave(ax, az, 0.9)
     this.f.audio.elementCues(ELEMENT_SFX.air.back.cast, 1)
@@ -645,6 +653,7 @@ export class KitRunner {
     }
     this.bolt = { t: 0, line: this.shapes.bolts }
     this.f.fire.flash(ex, eh, ez, 2.2, 14)
+    blast('fire', ex, eh, ez, 1.3)
     this.f.fire.flash(sx, h, sz, 1.2)
     for (let k = 0; k < 14; k++) this.f.fx.spark(ex, eh, ez, rnd(6), Math.random() * 5, rnd(6), heightAt(ex, ez))
     this.host.shake(ex, ez, 0.45)
@@ -662,6 +671,7 @@ export class KitRunner {
       b.jetHit = new Set()
       this.host.push(c, Math.sin(yaw) * J.push, Math.cos(yaw) * J.push)
       this.f.fire.flash(c.x, g + 0.5, c.z, 1.2)
+      blast('fire', c.x, g + 0.5, c.z, 0.6)
       this.f.audio.elementCues(ELEMENT_SFX.fire.forward.cast, 1)
     } else if (el === 'water') {
       this.count('heal')
@@ -674,11 +684,13 @@ export class KitRunner {
       b.armour = KIT.armour.time
       this.f.earth.chunksAt(c.x, g + 0.2, c.z, 8, 0.25, 3, 4)
       this.f.earth.dustBurst(c.x, c.z, 10, 2)
+      blast('earth', c.x, g, c.z, 0.7)
       this.f.audio.elementCues(ELEMENT_SFX.earth.neutral.cast, 0.7)
     } else {
       this.count('scooter')
       b.scooter = KIT.scooter.time
       this.f.air.burst(c.x, c.z, 4, 6, 6, 6)
+      blast('air', c.x, g + 0.5, c.z, 0.6)
       this.f.audio.elementCues(ELEMENT_SFX.air.forward.cast, 0.8)
     }
   }
@@ -785,7 +797,8 @@ export class KitRunner {
       })
     }
     const R = P.radius * P.reachK[el]
-    this.host.shake(x, z, 0.6)
+    this.host.shake(x, z, 0.75)
+    blast(el, x, g + 0.5, z, 2.2)
     this.host.pressGrass(x, z, 1)
     const f = this.f
     if (el === 'air') {

@@ -4,6 +4,7 @@
 // the nearly invisible shot shapes. The numbers are in air-fx.ts; game.ts says when.
 //
 // Particles (leaves, dust, grass bits) go to the normal-blend FxBus `bus`.
+import { powerCount } from './move-power.ts'
 import * as THREE from 'three'
 import type { FxBus } from './fx.ts'
 import { AIR, lowRipple, rippleAt, share, shareOf, spiralPoint, streakAlpha, streakOnTier, type AirTier } from './air-fx.ts'
@@ -125,9 +126,11 @@ export class AirVisuals {
     this.tier = tier
   }
 
-  /** How many of a burst to draw on this tier (`what`: Low keeps the dust and grass bits, Step 61). */
+  /** How many of a burst to draw on this tier (`what`: Low keeps the dust and grass bits, Step 61). Tim, 13 Dec: every
+   *  air move draws more (move-power.ts). */
   count(n: number, what?: 'dust' | 'bits' | 'leaves'): number {
-    return what ? shareOf(n, this.tier, what) : share(n, this.tier)
+    const k = powerCount('air', n)
+    return what ? shareOf(k, this.tier, what) : share(k, this.tier)
   }
 
   clear(): void {
