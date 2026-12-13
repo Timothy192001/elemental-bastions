@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { CROWD, clusterSimplify, pickLod, simplifyTo, sphereSeen, wantsCrowd } from './lod.ts'
+import { CROWD, LOD_FADE, clusterSimplify, ditherAt, pickLod, simplifyTo, sphereSeen, stepFade, wantsCrowd } from './lod.ts'
 
 // A grid of n x n quads in the xz plane (1 m square), all facing up.
 function grid(n: number) {
@@ -120,6 +120,37 @@ for (let t = 0; t < idx.length; t += 3) {
   assert.equal(sphereSeen(planes, -0.5, 0, 0, 1), true, 'touching the edge counts')
   assert.equal(sphereSeen(planes, -3, 0, 0, 1), false)
   assert.equal(sphereSeen(planes, 3, 0, -9, 1), false)
+}
+
+// Step 27: levels by screen size: the same distance goes to the crowd sooner on a smaller screen
+{
+  const big = 900, small = 390
+  let dBig = 1, dSmall = 1
+  while (!wantsCrowd(dBig, big, false)) dBig++
+  while (!wantsCrowd(dSmall, small, false)) dSmall++
+  assert.ok(dSmall < dBig, `small screen goes to the crowd sooner (${dSmall} m vs ${dBig} m)`)
+  // hysteresis: once in the crowd, it stays a little nearer before coming back
+  assert.equal(wantsCrowd(dBig - 0.5, big, true), true)
+}
+
+// Step 27.1: the cross-fade takes LOD_FADE.time both ways and stays in 0..1
+{
+  let s = 0
+  let t = 0
+  while (s < 1) {
+    s = stepFade(s, 1 / 60, true)
+    t += 1 / 60
+  }
+  assert.ok(Math.abs(t - LOD_FADE.time) < 0.03, `fade in ${t}`)
+  assert.equal(stepFade(1, 5, true), 1)
+  assert.equal(stepFade(0.2, 5, false), 0)
+  assert.equal(stepFade(0.5, -1, true), 0.5)
+  // the pattern spreads evenly: at share k about k of the pixels show the captain, and none show both
+  for (const k of [0.25, 0.5, 0.75]) {
+    let cap = 0
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) if (ditherAt(x + 0.5, y + 0.5) < k) cap++
+    assert.ok(Math.abs(cap / 4096 - k) < 0.04, `share ${k}: ${cap / 4096}`)
+  }
 }
 
 console.log('lod tests passed')

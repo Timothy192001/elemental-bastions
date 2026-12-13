@@ -5,6 +5,7 @@
 import * as THREE from 'three'
 import { TRACKS, markAlpha, type Mark } from './tracks.ts'
 import { HAZARDS, inMoat, surfaceAt } from './terrain.ts'
+import { decalCap, nextSlot, type DecalTier } from './decals.ts'
 
 function markAtlas(): THREE.CanvasTexture {
   // left half: a boot print (sole and heel); right half: a soft scuffed streak
@@ -53,6 +54,8 @@ export class GroundMarks {
   private readonly alpha: THREE.InstancedBufferAttribute
   private readonly kind: THREE.InstancedBufferAttribute
   private next = 0
+  // Step 63: slots used on this tier
+  private cap = TRACKS.maxMarks
   /** Marks laid since the last clear (for tests). */
   laid = { foot: 0, drag: 0, skipped: 0 }
   private readonly m = new THREE.Matrix4()
@@ -130,13 +133,18 @@ export class GroundMarks {
     this.p.set(mark.x, y + 0.03, mark.z)
     this.s.set(foot ? 0.2 : 0.45, 1, foot ? 0.36 : mark.len + 0.25)
     this.m.compose(this.p, this.q, this.s)
-    const i = this.next
-    this.next = (this.next + 1) % TRACKS.maxMarks
+    const i = this.next % this.cap
+    this.next = nextSlot(i, this.cap)
     this.mesh.setMatrixAt(i, this.m)
     this.birth[i] = time
     this.kind.setX(i, foot ? 0 : 1)
     this.mesh.instanceMatrix.needsUpdate = true
     this.kind.needsUpdate = true
+  }
+
+  /** Step 63: use a tier's share of the pool. */
+  setTier(tier: DecalTier): void {
+    this.cap = decalCap(TRACKS.maxMarks, tier)
   }
 
   update(time: number): void {

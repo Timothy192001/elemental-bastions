@@ -49,6 +49,7 @@ export const PAD_HELP: readonly string[] = [
   'LB and RB together: Surge (one segment: Surge Strike; hold it while you use a move: Empowered; three segments: Ultimate, hold for Awakening).',
   'Y is your attack move (hold the Blast to charge it). LB steps through the attacks. D-pad up is your skill (walls, stuns and more), D-pad down steps through them. RB dashes (pull the stick back to dash backward).',
   'Double jump, then punch: a ground pound.',
+  'Click the right stick to lock on to a foe (again to let go); flick it left or right to switch target. (As the Harmonist with a full Storm meter, the click calls the Storm.)',
   'Harmonist: click the right stick to call Harmony Storm when its meter is full.',
   'LT blocks (tap just before a hit to parry; hold it still by a lone captain to Challenge). B while being hit: Shed Step. X on a red diamond: Ending Strike. Menu button pauses.', // combat-depth 37
   'In menus: the D-pad or left stick moves, A presses, B goes back.',
@@ -160,4 +161,31 @@ export function navPick(from: NavRect, items: readonly NavRect[], dir: NavDir): 
     }
   }
   return best
+}
+
+/** Look plan Step 40.3: a flick of the right stick left / right switches the lock-on target. */
+export const FLICK = { on: 0.85, off: 0.35, time: 0.2 }
+export interface FlickState {
+  /** seconds since the stick was last near the middle (Infinity = not yet) */
+  since: number
+  /** a flick fired and the stick has not come back yet */
+  fired: boolean
+}
+export function newFlick(): FlickState {
+  return { since: Infinity, fired: false }
+}
+/** One frame of the right stick's x: -1 / 1 on a flick (out past `on` within `time` of the middle), else 0. */
+export function stepFlick(s: FlickState, x: number, dt: number): -1 | 0 | 1 {
+  const a = Math.abs(x)
+  if (a < FLICK.off) {
+    s.since = 0
+    s.fired = false
+    return 0
+  }
+  s.since += dt
+  if (!s.fired && a >= FLICK.on && s.since <= FLICK.time) {
+    s.fired = true
+    return x > 0 ? 1 : -1
+  }
+  return 0
 }

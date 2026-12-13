@@ -50,3 +50,19 @@ import { letterbox } from './cinematic.ts'
 }
 
 console.log('atmosphere tests passed')
+
+// look plan Step 12.3: nothing within 40 m is fogged: the distance fog starts past it in every sky and in
+// rain, and the valley mist at 40 m stays faint even from the valley floor
+{
+  const { SKIES } = await import('./sky.ts')
+  const { weatherLook } = await import('./weather.ts')
+  for (const [id, look] of Object.entries(SKIES)) {
+    for (const w of ['clear', 'rain'] as const) {
+      const l = weatherLook(look, w)
+      assert.ok(l.fogNear >= ATMOSPHERE.clearNear, `${id} ${w} fog starts at ${l.fogNear}`)
+    }
+  }
+  const floor = ATMOSPHERE.valleyY + 1.6
+  assert.ok(heightFog(floor, 0, ATMOSPHERE.clearNear) < 0.25, 'valley mist at 40 m')
+  assert.ok(ATMOSPHERE.sunWarm > 0 && ATMOSPHERE.sunWarm <= 0.6 && ATMOSPHERE.awayCool <= 0.4)
+}

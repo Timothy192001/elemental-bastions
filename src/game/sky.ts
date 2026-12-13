@@ -77,8 +77,8 @@ export const SKIES: Record<TimeOfDay, SkyLook> = {
     sunIntensity: 2.4,
     hemiSky: 0xc4cfe0,
     hemiGround: 0x7d7262,
-    hemiIntensity: 0.7,
-    envIntensity: 0.85,
+    hemiIntensity: 0.8,
+    envIntensity: 0.9,
     fogColor: 0xd9d6d6,
     fogNear: 75,
     fogFar: 400,
@@ -101,8 +101,9 @@ export const SKIES: Record<TimeOfDay, SkyLook> = {
     sunIntensity: 1.3,
     hemiSky: 0x8f97ad,
     hemiGround: 0x5a4a40,
-    hemiIntensity: 0.9,
-    envIntensity: 0.9,
+    // look plan Step 8: more fill at dusk (was 0.9 / 0.9) so a fighter in shade still reads on a phone
+    hemiIntensity: 1.2,
+    envIntensity: 1.05,
     fogColor: 0x8e7f82,
     fogNear: 80,
     fogFar: 410,
@@ -130,11 +131,11 @@ export const SKIES: Record<TimeOfDay, SkyLook> = {
     // the sky fill is what lets you see at night: the sky-made environment map is nearly black and adds
     // no fill, so ground in a wall's moon shadow needs this much to read
     hemiSky: 0x8a98bb,
-    hemiGround: 0x2e2c30,
+    hemiGround: 0x322b26,
     hemiIntensity: 4,
     envIntensity: 3,
     fogColor: 0x182032,
-    fogNear: 45,
+    fogNear: 50,
     fogFar: 300,
     exposure: 1.5,
     bladeGlow: 0.015,
@@ -154,6 +155,21 @@ export function sunDirection(look: SkyLook): [number, number, number] {
   const e = (look.sunElevation * Math.PI) / 180
   const a = (look.sunAzimuth * Math.PI) / 180
   return [Math.cos(e) * Math.sin(a), Math.sin(e), Math.cos(e) * Math.cos(a)]
+}
+
+/** Look plan Step 8: how bright the ground bounce is in the sky-made light map, as a share of `hemiGround`. */
+export const BOUNCE = { strength: 0.8 }
+
+/** The warm ground bounce under the horizon in the sky-made light map (display values 0..1). */
+export function bounceColor(look: SkyLook): RGB {
+  const h = look.hemiGround
+  const k = BOUNCE.strength
+  return [(((h >> 16) & 255) / 255) * k, (((h >> 8) & 255) / 255) * k, ((h & 255) / 255) * k]
+}
+
+/** Light reaching a shaded side (sky fill + light map) as a share of the sun's (Step 8: shade reads, never black). */
+export function shadeShare(look: SkyLook): number {
+  return (look.hemiIntensity + look.envIntensity) / look.sunIntensity
 }
 
 /** How long a shadow is compared with the height of what casts it, on flat ground. */

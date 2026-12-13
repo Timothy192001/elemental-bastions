@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {
-  EARTH, alongPath, bladeFx, bounce, chunkScale, dustColor, markAlpha, shakeAt, share, spikeHeight, spikeLife, spikeSpot, wallRise,
+  EARTH, GROUND_TINT, alongPath, dustFromGround, gritFromGround, rockTint, bladeFx, bounce, chunkScale, dustColor, markAlpha, shakeAt, share, spikeHeight, spikeLife, spikeSpot, wallRise,
 } from './earth-fx.ts'
 import { COMBOS } from './combo.ts'
 
@@ -82,3 +82,25 @@ assert.ok((soil >> 16) - (soil & 255) > (stone >> 16) - (stone & 255), 'soil dus
 // the heavy hit's stagger is short: it cannot lock someone between the slow Earth cuts
 assert.ok(EARTH.hit.stagger < COMBOS.earth[0].dur - COMBOS.earth[0].hitAt)
 console.log('earth-fx tests passed')
+
+// Step 60: dust and rock take the ground's colour
+{
+  const ch = (h: number) => [(h >> 16) & 255, (h >> 8) & 255, h & 255]
+  const red = 0x8a4a2e, grey = 0x707274, sand = 0xc8b48a
+  const dr = ch(dustFromGround(red)), dg = ch(dustFromGround(grey)), ds = ch(dustFromGround(sand))
+  assert.ok(dr[0] - dr[2] > dg[0] - dg[2] + 20, 'red-brown ground gives warmer dust than grey ground')
+  assert.ok(ds[0] + ds[1] + ds[2] > dg[0] + dg[1] + dg[2], 'sand dust is paler than grey dust')
+  for (const g of [red, grey, sand]) {
+    const d = ch(dustFromGround(g)), c = ch(g)
+    assert.ok(d[0] + d[1] + d[2] >= c[0] + c[1] + c[2], 'dust is lighter than its ground')
+    const t = ch(rockTint(g))
+    assert.ok(Math.max(...t) <= 255 && Math.min(...t) > 60, 'the rock tint keeps the rock visible')
+    const gr = ch(gritFromGround(g, 0.5))
+    assert.ok(gr[0] + gr[1] + gr[2] < c[0] + c[1] + c[2], 'grit is darker than its ground')
+  }
+  const tr = ch(rockTint(red))
+  assert.ok(tr[0] > tr[2], 'rock over red ground leans red')
+  const tg = ch(rockTint(grey))
+  assert.ok(Math.abs(tg[0] - tg[2]) < 12, 'rock over grey ground stays grey')
+  assert.ok(GROUND_TINT.dustMix > 0 && GROUND_TINT.dustMix <= 1)
+}

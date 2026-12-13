@@ -81,3 +81,20 @@ assert.ok(!holdsPost(9, [7, 3, 9]))
 assert.ok(!holdsPost(2, [7, 3, 9]), 'not in the ring')
 
 console.log('squad tests passed')
+
+// look plan Step 54: wedge to line, arriving, stepping round bodies
+{
+  const { formationSlot, lineSpread, arriveK, bodyK, CROWD_FLOW, SQUAD: SQ, wedgeSlot: wedge } = await import('./squad.ts')
+  assert.deepEqual(formationSlot(3, 0), wedge(3), 'spread 0 is the wedge')
+  const line = [1, 2, 3, 4, 5].map((r) => formationSlot(r, 1))
+  for (const l of line) assert.ok(l.back <= SQ.lineBack * 2 + 1e-9, 'a line stands abreast')
+  assert.ok(new Set(line.map((l) => l.right.toFixed(2))).size === 5, 'no two in the same spot')
+  assert.equal(lineSpread(SQ.lineFrom + 5), 0)
+  assert.equal(lineSpread(SQ.formUntil), 1)
+  assert.equal(arriveK(10), 1)
+  assert.equal(arriveK(0), CROWD_FLOW.arriveMin)
+  assert.ok(arriveK(1) < arriveK(2))
+  assert.equal(bodyK(5), 1)
+  assert.ok(bodyK(0.2) < 0.9)
+  console.log('squad flow tests passed')
+}

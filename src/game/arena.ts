@@ -1,4 +1,4 @@
-// The Ruined Plain's arena (Last Stand): one great square of broken Earth Kingdom walls with an entrance
+// The Ruined Plain's arena (Last Stand): one great square of broken Stoneward walls with an entrance
 // in the middle of each side, corner keeps and gatehouse towers, the walls battered and caved in along
 // their length. Pure and seeded: the pieces are ruin pieces (ruins.ts), so they are drawn by
 // ruin-visuals.ts and bumped into through the same colliders. Also where the ruined houses go inside

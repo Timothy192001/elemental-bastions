@@ -75,3 +75,22 @@ assert.equal(navPick(from, items, 'left'), 3)
 assert.equal(navPick(from, items, 'up'), -1)
 
 console.log('gamepad tests passed')
+
+// Step 40.3: right stick flicks
+{
+  const { newFlick, stepFlick } = await import('./gamepad.ts')
+  const s = newFlick()
+  assert.equal(stepFlick(s, 0, 1 / 60), 0)
+  assert.equal(stepFlick(s, 0.6, 1 / 60), 0)
+  assert.equal(stepFlick(s, 0.95, 1 / 60), 1, 'a quick push right flicks right')
+  assert.equal(stepFlick(s, 1, 1 / 60), 0, 'once per flick')
+  assert.equal(stepFlick(s, 0.1, 1 / 60), 0)
+  assert.equal(stepFlick(s, -0.9, 1 / 60), -1)
+  // a slow push is a look, not a flick
+  const slow = newFlick()
+  stepFlick(slow, 0, 1 / 60)
+  let got = 0
+  for (let i = 0; i < 40; i++) got ||= stepFlick(slow, Math.min(1, 0.36 + i * 0.02), 1 / 60)
+  assert.equal(got, 0)
+  console.log('gamepad flick tests passed')
+}

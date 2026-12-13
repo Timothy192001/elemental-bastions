@@ -16,8 +16,9 @@ import { LEGION_FRAG, LEGION_SURF } from './legion-look.ts'
 import * as THREE from 'three'
 import type { ElementId } from './elements.ts'
 import { ORDER } from './elements.ts'
-import { ARMY, CROWD_CLIPS, bakeFrames, frameAt, type ClipSpan, type CrowdClip } from './army.ts'
+import { ARMY, CROWD_CLIPS, CROWD_LOOPS, bakeFrames, frameAt, type ClipSpan, type CrowdClip } from './army.ts'
 import { CUTS, captainClips, loadCaptain, runLodJob } from './captain.ts'
+import { DITHER_GLSL } from './lod.ts'
 
 /** Most soldiers of one element drawn at once. */
 const CAPACITY = 320
@@ -59,6 +60,8 @@ interface Band {
   matrix: THREE.InstancedBufferAttribute
   anim: THREE.InstancedBufferAttribute
   glow: THREE.InstancedBufferAttribute
+  /** Step 27.1: the lent captain's share while it cross-fades (this soldier's pixels under it are left out) */
+  fade: THREE.InstancedBufferAttribute
   count: number
   tris: number
 }
@@ -69,6 +72,8 @@ interface Baked {
   /** near (shadows on) and far (past ARMY.farFrom: fewer triangles, no shadow) */
   bands: Band[]
   verts: number
+  /** bytes of the two vertex animation textures (Step 29: kept under 4 MB on phones) */
+  vatBytes: number
   /** per baked frame, `GRIPS` matrices (16 floats each) in the soldier's own space: see `gripAt` */
   grips: Float32Array
 }
@@ -160,7 +165,8 @@ export class Crowd {
    * armour glow colour (linear, already scaled; 0 = none) and the Hollow Legion's tint (0 = none, 1 = full;
    * legion-look.ts). False if off screen or not baked.
    */
-  add(id: ElementId, x: number, y: number, z: number, yaw: number, scale: number, clip: CrowdClip, t: number, r: number, g: number, bl: number, legion = 0): boolean {
+  // `seed` (0..1, stable per soldier; look plan Step 28.2): height ±4% and a ±5% colour shift (0.5 = none)
+  add(id: ElementId, x: number, y: number, z: number, yaw: number, scale: number, clip: CrowdClip, t: number, r: number, g: number, bl: number, legion = 0, seed = 0.5, fade = 0): boolean {
     const baked = this.els.get(id)
     if (!baked) return false
     const far = Math.hypot(x - this.eye.x, z - this.eye.z) > this.farFrom
@@ -178,7 +184,7 @@ export class Crowd {
     const e = b.matrix.array as Float32Array
     const o = i * 16
     e[o] = c; e[o + 1] = 0; e[o + 2] = -s; e[o + 3] = 0
-    e[o + 4] = 0; e[o + 5] = scale; e[o + 6] = 0; e[o + 7] = 0
+    e[o + 4] = 0; e[o + 5] = scale * (1 + (seed - 0.5) * CROWD_VARIETY.height * 2); e[o + 6] = 0; e[o + 7] = 0
     e[o + 8] = s; e[o + 9] = 0; e[o + 10] = c; e[o + 11] = 0
     e[o + 12] = x; e[o + 13] = y; e[o + 14] = z; e[o + 15] = 1
     const f = frameAt(baked.spans[clip], t)
@@ -191,6 +197,7 @@ export class Crowd {
     gl[i * 3] = r
     gl[i * 3 + 1] = g
     gl[i * 3 + 2] = bl
+    ;(b.fade.array as Float32Array)[i] = fade
     this.drawn++
     return true
   }
@@ -203,7 +210,7 @@ export class Crowd {
         m.visible = b.count > 0
       }
       if (b.count === 0) continue
-      for (const [attr, size] of [[b.matrix, 16], [b.anim, 4], [b.glow, 3]] as const) {
+      for (const [attr, size] of [[b.matrix, 16], [b.anim, 4], [b.glow, 3], [b.fade, 1]] as const) {
         attr.clearUpdateRanges()
         attr.addUpdateRange(0, b.count * size)
         attr.needsUpdate = true
@@ -238,10 +245,12 @@ export class Crowd {
     }
   }
 
-  info(): { baked: ElementId[]; drawn: number; near: number; far: number; culled: number; parts: number; tris: number; farTris: number; verts: number } {
+  info(): { baked: ElementId[]; drawn: number; near: number; far: number; culled: number; parts: number; tris: number; farTris: number; verts: number; vatBytes: number; frames: number } {
     const baked = ORDER.filter((id) => this.els.has(id))
-    let parts = 0, tris = 0, farTris = 0, verts = 0, near = 0, far = 0
+    let parts = 0, tris = 0, farTris = 0, verts = 0, near = 0, far = 0, vatBytes = 0, frames = 0
     for (const b of this.els.values()) {
+      vatBytes = Math.max(vatBytes, b.vatBytes)
+      frames = Math.max(frames, ...Object.values(b.spans).map((sp) => sp.start + sp.frames))
       parts += b.bands[0].meshes.length
       tris = Math.max(tris, b.bands[0].tris)
       farTris = Math.max(farTris, b.bands[1].tris)
@@ -249,7 +258,7 @@ export class Crowd {
       near += b.bands[0].count
       far += b.bands[1].count
     }
-    return { baked, drawn: this.drawn, near, far, culled: this.culled, parts, tris, farTris, verts }
+    return { baked, drawn: this.drawn, near, far, culled: this.culled, parts, tris, farTris, verts, vatBytes, frames }
   }
 }
 
@@ -283,6 +292,10 @@ async function bake(id: ElementId): Promise<Baked | null> {
     punch: punchSrc ? THREE.AnimationUtils.subclip(punchSrc, 'crowd-punch', Math.round(cut.from * 30), Math.round(cut.to * 30), 30) : undefined,
     hit: byName.get('Hit_Head'),
     death: byName.get('Death01'),
+    // look plan Step 29: walk and sprint so the feet match the ground speed, and a stumble for staggers
+    walk: byName.get('Walk_Loop'),
+    sprint: byName.get('Sprint_Loop'),
+    stumble: byName.get('Hit_Chest') ?? byName.get('Hit_Head'),
   }
   for (const c of CROWD_CLIPS) if (!source[c]) return null
 
@@ -390,7 +403,7 @@ async function bake(id: ElementId): Promise<Baked | null> {
   let frames = 0
   for (const c of CROWD_CLIPS) {
     const clip = source[c]!
-    const loop = c === 'idle' || c === 'run'
+    const loop = CROWD_LOOPS.includes(c)
     dur[c] = clip.duration
     spans[c] = { start: frames, frames: bakeFrames(clip.duration, loop), loop }
     frames += spans[c].frames
@@ -479,8 +492,9 @@ async function bake(id: ElementId): Promise<Baked | null> {
     const matrix = new THREE.InstancedBufferAttribute(new Float32Array(CAPACITY * 16), 16)
     const anim = new THREE.InstancedBufferAttribute(new Float32Array(CAPACITY * 4), 4)
     const glow = new THREE.InstancedBufferAttribute(new Float32Array(CAPACITY * 3), 3)
-    for (const a of [matrix, anim, glow]) a.setUsage(THREE.DynamicDrawUsage)
-    return { meshes: [], matrix, anim, glow, count: 0, tris: 0 }
+    const fade = new THREE.InstancedBufferAttribute(new Float32Array(CAPACITY), 1)
+    for (const a of [matrix, anim, glow, fade]) a.setUsage(THREE.DynamicDrawUsage)
+    return { meshes: [], matrix, anim, glow, fade, count: 0, tris: 0 }
   })
   for (const part of parts) {
     const g = part.mesh.geometry
@@ -506,6 +520,7 @@ async function bake(id: ElementId): Promise<Baked | null> {
       for (const [name, attr] of Object.entries(geo.attributes)) lg.setAttribute(name, attr)
       lg.setAttribute('aAnim', band.anim)
       lg.setAttribute('aGlow', band.glow)
+      lg.setAttribute('aFade', band.fade)
       const index = level === 0 ? part.index : part.far
       lg.setIndex(new THREE.BufferAttribute(index, 1))
       band.tris += index.length / 3
@@ -524,7 +539,7 @@ async function bake(id: ElementId): Promise<Baked | null> {
       band.meshes.push(mesh)
     })
   }
-  return { spans, dur, bands, verts, grips }
+  return { spans, dur, bands, verts, grips, vatBytes: (posData.byteLength + nrmData.byteLength) }
 }
 
 const _ga = new THREE.Vector3(), _gb = new THREE.Vector3(), _gc = new THREE.Vector3(), _gd = new THREE.Vector3()
@@ -566,6 +581,10 @@ function bakeGrips(b: Record<string, THREE.Object3D | undefined>, out: Float32Ar
 }
 
 /** The captain's material, reading the vertex from the baked textures (its own shader looks kept). */
+const CROWD_MARKS = { value: new THREE.Vector4(0, 0, 0, 0) } // Vector4() starts with w = 1 (full frost)
+const CROWD_RIM = { value: new THREE.Vector4(0, 0, 0, 0) }
+const CROWD_WHOLE = { value: 1 }
+
 function crowdMaterial(src: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
   const mat = src.clone()
   const prev = src.onBeforeCompile
@@ -573,19 +592,36 @@ function crowdMaterial(src: THREE.MeshStandardMaterial): THREE.MeshStandardMater
   mat.onBeforeCompile = (sh, r) => {
     prev.call(src, sh, r)
     Object.assign(sh.uniforms, mat.userData.vat)
+    // the captain's per-captain layers (Steps 22, 24, 27) read their own uniforms; the crowd keeps fixed ones,
+    // never the baked template captain's: no marks, no team rim / flash, whole (it fades through aFade instead)
+    if (sh.uniforms.uMarks) sh.uniforms.uMarks = CROWD_MARKS
+    if (sh.uniforms.uTeamRim) sh.uniforms.uTeamRim = CROWD_RIM
+    if (sh.uniforms.uCapFade) sh.uniforms.uCapFade = CROWD_WHOLE
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\n' + VAT_HEAD + 'attribute vec3 aGlow;\nvarying vec3 vEbGlow;\nvarying float ebLeg;')
+      .replace('#include <common>', '#include <common>\n' + VAT_HEAD + 'attribute vec3 aGlow;\nattribute float aFade;\nvarying float vEbFade;\nvarying vec3 vEbGlow;\nvarying float ebLeg;\nvarying float vEbVar;')
       .replace('#include <beginnormal_vertex>', VAT_NRM)
-      .replace('#include <begin_vertex>', VAT_POS + 'vEbGlow = aGlow;\nebLeg = aAnim.w;')
+      .replace('#include <begin_vertex>', VAT_POS + 'vEbGlow = aGlow;\nvEbFade = aFade;\nebLeg = aAnim.w;\nvEbVar = instanceMatrix[1][1] / max(1e-4, length(instanceMatrix[0].xyz));')
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vEbGlow;\nvarying float ebLeg;')
-      .replace('#include <map_fragment>', '#include <map_fragment>\n' + LEGION_FRAG)
+      .replace('#include <common>', '#include <common>\nvarying vec3 vEbGlow;\nvarying float vEbFade;\nvarying float ebLeg;\nvarying float vEbVar;\n' + (sh.fragmentShader.includes('float ebDither()') ? '' : DITHER_GLSL))
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vEbFade > 0.0 && ebDither() < vEbFade) discard;')
+      .replace('#include <map_fragment>', '#include <map_fragment>\n' + LEGION_FRAG + VARIETY_FRAG)
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + LEGION_SURF)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vEbGlow;')
   }
   mat.customProgramCacheKey = () => key + '|crowd'
   return mat
 }
+
+/** Look plan Step 28.2: small differences between crowd soldiers, from a stable seed per soldier. */
+export const CROWD_VARIETY = { height: 0.04, colour: 0.05 }
+// the soldier's height ratio (1 ± 4%) is its seed: a ±5% colour shift from it, none at exactly 1 (the horde)
+const VARIETY_FRAG = `
+{
+  float ebOn = step(0.0005, abs(vEbVar - 1.0));
+  float ebH = fract(sin(vEbVar * 9187.31) * 4373.17);
+  vec3 ebShift = vec3(ebH, fract(ebH * 7.31), fract(ebH * 3.17)) - 0.5;
+  diffuseColor.rgb *= 1.0 + ebShift * ${(CROWD_VARIETY.colour * 2).toFixed(3)} * ebOn;
+}`
 
 function depthMaterial(uniforms: Record<string, THREE.IUniform>): THREE.MeshDepthMaterial {
   const mat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })

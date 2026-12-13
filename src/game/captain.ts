@@ -9,6 +9,7 @@
 // speed-blended idle / walk / jog / sprint base, and one full-body action on top (jump, roll, block,
 // combo hit, hit reaction, death) that fades in and out. The rules stay where they are; this only
 // decides what the body looks like doing them.
+import { WORN_EDGE, edgeVertices } from './worn-edges.ts'
 import { castOnTheMove, castPace } from './move-anim.ts'
 import * as THREE from 'three'
 import { REACT, downPhase, flinch, type HitSide } from './react.ts'
@@ -18,8 +19,11 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import type { ElementId } from './elements.ts'
 import { MOVE, type FlightKind } from './move.ts'
-import { pickLod, simplifyTo, wantsCrowd, type ClusterInput } from './lod.ts'
+import { STORM, WIND, gustAt } from './wind.ts'
+import { DITHER_GLSL, pickLod, simplifyTo, wantsCrowd, type ClusterInput } from './lod.ts'
 import { dashLean } from './punch-fx.ts'
+import { LANDING, type LandKind, heavyPose } from './landing.ts'
+import { FLIGHT_FEEL, bankFor, glideBob, launchSpin, launchWeight, pitchFor, tumbleAngle } from './flight-feel.ts'
 import { EXPRESSIONS, pickExpression, type ExprShape, type FaceExpr } from './face-expr.ts'
 import { makeIdle, stepIdle, glanceLead } from './idle.ts'
 import { RUN_FEEL, chestLift, followMean, gaitWeight, hipShift, maxRise, untwist } from './run-feel.ts'
@@ -47,12 +51,12 @@ export const CUTS: Record<ElementId, Cut[]> = {
     { clip: 'Melee_Hook', from: 0, to: 0.47 },
     { clip: 'Kata_StompPunch', from: 0, to: 0.85 },
   ],
-  // quick and aggressive: jab, cross, front kick (the long thrust), the spinning kick
+  // quick and aggressive: jab, cross, front kick (the long thrust), the roundhouse kick (both kicks motion captured)
   fire: [
     { clip: 'Kata_Punch', from: 0, to: 0.57 },
     { clip: 'Punch_Cross', from: 0, to: 0.67 },
-    { clip: 'Kata_FrontKick', from: 0, to: 0.51 },
-    { clip: 'Kata_SpinKick', from: 0, to: 0.62 },
+    { clip: 'Kata_FrontKick', from: 0, to: 0.65 },
+    { clip: 'Kata_SpinKick', from: 0, to: 0.81 },
   ],
   // light and fast: jab, cross, open-palm gust, the flying kick that rises
   air: [
@@ -61,12 +65,12 @@ export const CUTS: Record<ElementId, Cut[]> = {
     { clip: 'Kata_Palm', from: 0, to: 0.62 },
     { clip: 'Kata_FlyKick', from: 0, to: 0.4 },
   ],
-  // flowing: open palm, hook, cross, then the low spinning sweep that sends the wave
+  // flowing: open palm, hook, cross, then the roundhouse kick that sends the wave
   water: [
     { clip: 'Kata_Palm', from: 0, to: 0.62 },
     { clip: 'Melee_Hook', from: 0, to: 0.47 },
     { clip: 'Punch_Cross', from: 0, to: 0.67 },
-    { clip: 'Kata_SpinKick', from: 0, to: 0.62 },
+    { clip: 'Kata_SpinKick', from: 0, to: 0.81 },
   ],
 }
 // The katana is no longer drawn (8.1): kept behind this switch in case a weapon class comes back.
@@ -118,6 +122,8 @@ const LOOK_BONES: [string, number][] = [
   ['Head', 0.35],
 ]
 const LOOK_MAX = 1.25 // radians either way
+// Look plan Step 44: the slide's pose: lean back about the hips (rad, negative = back) and sink (m)
+export const SLIDE_POSE = { lean: -0.62, drop: 0.32 }
 const UP = new THREE.Vector3(0, 1, 0)
 const _q = new THREE.Quaternion()
 const _q2 = new THREE.Quaternion()
@@ -140,6 +146,10 @@ const FLY_EASE_IN = 5 // per second: how fast the flight body comes in ...
 const FLY_EASE_OUT = 3 // ... and goes when the flight ends (a smooth drop-out)
 const STREAM_PER_MS = 0.075 // radians of trailing per m/s of airflow ...
 const STREAM_MAX = 1.05 // ... up to this
+/** Look plan Step 23: air past the hanging armour and hair on the ground. `run` share of the body's own speed
+ *  (they lag back when running and dashing), the world wind (m/s of air at a full gust, more in a storm), and
+ *  how much harder the Air captain's parts flutter. */
+export const HANG_AIR = { run: 0.35, wind: 7, calm: 1.5, storm: 0.6, airFlutter: 1.4 }
 const FLY_CLIP: Record<FlightKind, string> = {
   jet: 'Kata_Fly_Jet_Loop',
   glide: 'Kata_Fly_Glide_Loop',
@@ -178,6 +188,8 @@ export interface CaptainState {
   // MASTER_PLAN 2.4: in a ground jump's crouch, and how hard the last landing was (0..1).
   crouching: boolean
   landImpact: number
+  /** Step 48: the landing's kind (landing.ts): a run-out keeps running with a dip, heavy is the three-point landing */
+  landKind: LandKind
   dodged: boolean
   // Where the player looks relative to the body (radians, + = to the figure's left), and terrain
   // height under a world point for planting the feet (both optional: bots skip them).
@@ -211,6 +223,17 @@ export interface CaptainState {
   // The bending dash (8.1): seconds into it (-1 = not dashing), and whether it goes backward.
   dashT: number
   dashBack: boolean
+  // Look plan Step 38: in the fight stance the legs turn toward the move and the upper body turns back
+  // by `twist` (radians, about up); `backpedal` runs the stride backward.
+  twist: number
+  /** Step 47: seconds since this flight began (-1 not flying), turning rate (rad/s, + right), seconds since the
+   *  flight meter ran out (-1 none: the tumble) */
+  flightT: number
+  turnRate: number
+  tumble: number
+  backpedal: boolean
+  // Step 44: sliding along the ground (the body leans back about the hips, feet first, and sinks)
+  sliding: boolean
 }
 
 export function makeCaptainState(): CaptainState {
@@ -240,6 +263,7 @@ export function makeCaptainState(): CaptainState {
     heavyLanding: false,
     crouching: false,
     landImpact: 0,
+    landKind: 'soft',
     dodged: false,
     charging: false,
     cast: '',
@@ -258,6 +282,12 @@ export function makeCaptainState(): CaptainState {
     staggered: false,
     dashT: -1,
     dashBack: false,
+    twist: 0,
+    flightT: -1,
+    turnRate: 0,
+    tumble: -1,
+    backpedal: false,
+    sliding: false,
     groundAt: null,
     baseY: 0,
   }
@@ -319,6 +349,7 @@ export class CaptainAnimator {
   private swordT = 0
   private gait = 0
   private look = 0
+  private twist = 0
   private plantW = 0
   private hipDrop = 0
   // 2.1 locomotion layer: lean, steady head, arm pump, foot locks
@@ -373,8 +404,13 @@ export class CaptainAnimator {
   private spinStyle: 'flip' | 'twist' = 'flip'
   private flyW = 0 // 0..1: eased in when a flight starts, out when it ends
   private flyTilt = 0 // current forward pitch from flying (radians)
+  private slideW = 0 // Step 44: how far into the slide pose (0..1)
+  private bank = 0 // Step 47: current roll into a turn in flight
+  private heavyT = -1 // Step 48: seconds into the three-point landing (-1 none)
+  private flyClock = 0
   private flyKind: FlightKind = 'jet'
   private air = new THREE.Vector3() // airflow past the body in the world (m/s), for the hanging parts
+  private windT = Math.random() * 20 // own wind clock (Step 23)
   private spun = false // the flip / twist turned the root last frame (undone at the start of the next)
   private rootQ0 = new THREE.Quaternion()
   private rootP0 = new THREE.Vector3()
@@ -646,7 +682,11 @@ export class CaptainAnimator {
     } else if (s.landed && s.comboStep < 0) {
       // A hard landing (a double jump's fall or more) drops into the clip's deep crouch; a soft one is
       // a knee bend (the hips dip on a spring, the legs bend over the planted feet).
-      if (s.landImpact >= HARD_LANDING) {
+      if (s.landKind === 'runout') {
+        // Step 48: keep running, a dip in the stride
+        this.dipV += 0.6 + (LANDING.runDip / 0.12) * 1.2 * s.landImpact
+      } else if (s.landKind === 'heavy' || s.landImpact >= HARD_LANDING) {
+        if (s.landKind === 'heavy') this.heavyT = 0
         this.landT = 0.35
         this.start('land', this.action('land', 'Jump_Land', 0, 0.6), this.landT, 1.6)
       } else {
@@ -725,7 +765,8 @@ export class CaptainAnimator {
       const ref = LOCO[m0].ground * (1 - uu) + LOCO[m1].ground * uu
       const len = a0.getClip().duration * (1 - uu) + a1.getClip().duration * uu
       const rate = Math.min(GAIT_RATE[1], Math.max(GAIT_RATE[0], v / ref))
-      this.gait = (this.gait + (dt * rate) / len) % 1
+      // (a backpedal runs the stride clock backward: Step 38)
+      this.gait = (((this.gait + ((s.backpedal ? -1 : 1) * dt * rate) / len) % 1) + 1) % 1
     }
     // a cast on the move leaves the legs to the run
     const baseW = this.upperCast ? 1 : 1 - this.overW
@@ -768,7 +809,7 @@ export class CaptainAnimator {
     this.poseHands(dt, s)
     if (this.hang.length > 0) {
       this.root.updateMatrixWorld(true)
-      this.airflow(s)
+      this.airflow(s, dt)
       for (const sp of this.hang) sp.update(dt, this.air)
     }
     this.glowEmblem(dt, s)
@@ -1123,11 +1164,15 @@ export class CaptainAnimator {
     this.flyW += ((flyOn ? 1 : 0) - this.flyW) * (1 - Math.exp(-(flyOn ? FLY_EASE_IN : FLY_EASE_OUT) * dt))
     const fast = Math.min(1, s.speed / FLY_TILT_SPEED)
     // climbing hard (a jet take-off) stands the body up a little; falling out leans it on
-    const want = FLY_TILT[this.flyKind] * fast * (1 - 0.35 * Math.max(0, Math.min(1, s.vy / 6)))
+    // Step 47: and dives lean further in, climbs lean back
+    const want = FLY_TILT[this.flyKind] * fast * (1 - 0.35 * Math.max(0, Math.min(1, s.vy / 6))) + pitchFor(s.vy) * fast
     // the dash (8.1) leans into a forward burst and back against a backward one, quickly
     const dashing = s.alive && s.dashT >= 0
-    const dashWant = dashing ? dashLean(s.dashBack) : 0
-    this.flyTilt += (want * this.flyW + dashWant - this.flyTilt) * (1 - Math.exp(-(dashing ? 16 : 6) * dt))
+    // Step 44: a slide leans well back, feet first (procedural: there is no slide clip)
+    const sliding = s.alive && s.sliding && s.grounded
+    this.slideW += ((sliding ? 1 : 0) - this.slideW) * (1 - Math.exp(-(sliding ? 18 : 9) * dt))
+    const dashWant = dashing ? dashLean(s.dashBack) : this.slideW * SLIDE_POSE.lean
+    this.flyTilt += (want * this.flyW + dashWant - this.flyTilt) * (1 - Math.exp(-(dashing || sliding ? 16 : 6) * dt))
     let turn = false
     _e2q.identity()
     if (this.spinT >= 0) {
@@ -1164,11 +1209,40 @@ export class CaptainAnimator {
         turn = true
       }
     }
-    if (Math.abs(this.flyTilt) > 0.002) {
-      _q.setFromAxisAngle(_a.set(1, 0, 0), this.flyTilt)
+    // Step 47: the take-off pose (0.2 s), the bank into turns, the tumble when the meter runs out, the glide's bob
+    const launch = flyOn ? launchWeight(s.flightT) : 0
+    const lp = FLIGHT_FEEL.launch[this.flyKind]
+    const spin = flyOn ? launchSpin(this.flyKind, s.flightT) : 0
+    const bankWant = flyOn ? bankFor(s.turnRate, s.speed) : 0
+    this.bank += (bankWant - this.bank) * (1 - Math.exp(-FLIGHT_FEEL.bankEase * dt))
+    const tumble = s.alive ? tumbleAngle(s.tumble) : 0
+    this.flyClock += dt
+    const bob = this.flyKind === 'glide' ? glideBob(this.flyClock) * this.flyW : 0
+    // Step 48: the three-point landing crouches low and leans over the planted hand
+    let heavy = 0
+    if (this.heavyT >= 0) {
+      this.heavyT += dt
+      heavy = s.alive ? heavyPose(this.heavyT) : 0
+      if (this.heavyT >= LANDING.pose.time) this.heavyT = -1
+    }
+    const lift = bob - lp.drop * launch - LANDING.pose.drop * heavy
+    if (spin) {
+      _q.setFromAxisAngle(_a.set(0, 1, 0), spin)
       _e2q.multiply(_q)
       turn = true
     }
+    const pitch = this.flyTilt + lp.pitch * launch + tumble + LANDING.pose.lean * heavy
+    if (Math.abs(pitch) > 0.002) {
+      _q.setFromAxisAngle(_a.set(1, 0, 0), pitch)
+      _e2q.multiply(_q)
+      turn = true
+    }
+    if (Math.abs(this.bank) > 0.002) {
+      _q.setFromAxisAngle(_a.set(0, 0, 1), this.bank * this.flyW)
+      _e2q.multiply(_q)
+      turn = true
+    }
+    if (Math.abs(lift) > 0.001) turn = true
     if (!turn) return
     // turn about the hips: new position = pivot + R (old position - pivot), all in the parent's space
     this.rootQ0.copy(this.root.quaternion)
@@ -1178,22 +1252,26 @@ export class CaptainAnimator {
     const pp = _c.copy(this.pivot).multiply(this.root.scale).applyQuaternion(this.rootQ0).add(p0)
     this.root.position.copy(pp).add(_d.subVectors(p0, pp).applyQuaternion(_e2q))
     this.root.quaternion.premultiply(_e2q)
+    if (this.slideW > 0.01) this.root.position.y -= SLIDE_POSE.drop * this.slideW * this.root.scale.y
+    if (Math.abs(lift) > 0.001) this.root.position.y += lift * this.root.scale.y
   }
 
   // The air streaming past a flyer: straight back from where the body faces, at its speed, plus the
   // rush of a climb or a fall. Zero on the ground, so the springs hang as before.
-  private airflow(s: CaptainState): void {
-    if (this.flyW < 0.01) {
-      // on the ground only an air hit's gust moves the air (MASTER_PLAN 6.4)
-      this.air.set(s.gustX, 0, s.gustZ)
-      return
-    }
+  private airflow(s: CaptainState, dt: number): void {
     const p = this.root.parent ?? this.root
     const e = p.matrixWorld.elements
     const fl = Math.hypot(e[8], e[10]) || 1
-    this.air.set((-e[8] / fl) * s.speed, -s.vy, (-e[10] / fl) * s.speed).multiplyScalar(this.flyW)
-    this.air.x += s.gustX
-    this.air.z += s.gustZ
+    // in flight the full rush of air; on the ground a share of the run (Step 23), eased between
+    const k = HANG_AIR.run + (1 - HANG_AIR.run) * this.flyW
+    this.air.set((-e[8] / fl) * s.speed * k, -s.vy * this.flyW, (-e[10] / fl) * s.speed * k)
+    // the world wind blows the parts too (the same gusts that bend the grass), and an air hit's gust (6.4)
+    this.windT += Math.min(dt, 0.1)
+    const g = gustAt(e[12], e[14], this.windT)
+    const w = (HANG_AIR.calm + g * HANG_AIR.wind) * (1 + STORM.value * HANG_AIR.storm)
+    this.air.x += WIND.dirX * w + s.gustX
+    this.air.z += WIND.dirZ * w + s.gustZ
+    if (this.element === 'air') this.air.multiplyScalar(HANG_AIR.airFlutter)
   }
 
   // Arms swing wider and faster at a sprint: each arm bone is pushed further from its average swing.
@@ -1240,7 +1318,11 @@ export class CaptainAnimator {
     const behind = ay <= 1.05 ? 1 : ay >= 1.75 ? 0 : 1 - (ay - 1.05) / 0.7
     const want = busy ? 0 : Math.max(-LOOK_MAX, Math.min(LOOK_MAX, s.lookYaw)) * behind * (1 - 0.6 * this.overW)
     this.look += (want - this.look) * (1 - Math.exp(-7 * dt))
-    if (Math.abs(this.look) < 0.002 || this.lookBones.length === 0) return
+    // Step 38: the strafe's counter-turn of the upper body (not faded behind, not dropped while busy)
+    const twistWant = s.alive && !s.dodging && !s.flying ? s.twist : 0
+    this.twist += (twistWant - this.twist) * (1 - Math.exp(-12 * dt))
+    const turn = this.look + this.twist
+    if (Math.abs(turn) < 0.002 || this.lookBones.length === 0) return
     // (no whole-skeleton refresh: the getWorld* reads below refresh their own parents; smoothness pass)
     // Turning about the world's up axis: in each bone's parent space that axis is parent^-1 * up.
     // Turning about up leaves up unchanged, so every parent's (pre-turn) rotation still gives it.
@@ -1248,7 +1330,7 @@ export class CaptainAnimator {
       if (!bone.parent) continue
       bone.parent.getWorldQuaternion(_q).invert()
       _v.copy(UP).applyQuaternion(_q).normalize()
-      _q2.setFromAxisAngle(_v, this.look * share)
+      _q2.setFromAxisAngle(_v, turn * share)
       bone.quaternion.premultiply(_q2)
     }
   }
@@ -1260,7 +1342,7 @@ export class CaptainAnimator {
   // on, lifted out if the clip pushes the sole into the ground, and settled down if it hovers just
   // above it. Six points under each sole (heel, toe, edges; `solePoints`) are what touch the ground.
   private plantFeet(dt: number, s: CaptainState): void {
-    const want = s.alive && s.grounded && !s.dodging && !s.flying ? 1 : 0
+    const want = s.alive && s.grounded && !s.dodging && !s.flying && !s.sliding ? 1 : 0
     this.plantW += (want - this.plantW) * (1 - Math.exp(-10 * dt))
     this.stepGap = Math.max(0, this.stepGap - dt)
     this.root.position.y = 0
@@ -3114,62 +3196,203 @@ function patchShader(mat: THREE.MeshStandardMaterial, key: string, afterMap: str
   mat.needsUpdate = true
 }
 
-// Skin (realism pass, plan step 19): light wraps a little past the shadow line and turns red there, as it does
-// through real skin (blood under it scatters it), and shaded skin stays warm instead of going grey. Done inside
-// three's own light loop, so each light's shadow still applies and firelight warms faces too. No textures.
-export const SKIN = {
-  /** how far past the shadow line the light wraps (0 = plain, 1 = all the way round) */
-  wrap: 0.5,
-  /** the colour of the light that comes back out of the skin near the shadow line */
-  scatter: [1.0, 0.36, 0.22] as [number, number, number],
-  strength: 0.75,
-  /** sky / ambient light on skin, warmed */
-  shade: [1.07, 0.98, 0.93] as [number, number, number],
-  /** a touch of sheen (the models' skin is fully rough) */
-  roughness: 0.78,
-}
-const SKIN_FN = `
-uniform vec3 ebSkinTint;
-void ebSkin( const in IncidentLight L, const in vec3 n, const in PhysicalMaterial m, inout ReflectedLight r ) {
-  float ndl = dot( n, L.direction );
-  float w = max( 0.0, ( ndl + ${SKIN.wrap.toFixed(3)} ) / ${(1 + SKIN.wrap).toFixed(3)} );
-  float past = max( 0.0, w * w - max( ndl, 0.0 ) * 0.5 ) * ( 1.0 - smoothstep( 0.2, 0.85, ndl ) );
-  r.directDiffuse += L.color * past * ebSkinTint * BRDF_Lambert( m.diffuseColor );
-}
-`
-const SKIN_V3 = (c: [number, number, number]) => `vec3(${c.map((x) => x.toFixed(3)).join(', ')})`
-
-function patchSkin(mat: THREE.MeshStandardMaterial): void {
-  if (mat.userData.skin) return
-  mat.userData.skin = true
-  mat.roughness = Math.min(mat.roughness, SKIN.roughness)
-  const tint = new THREE.Vector3(...SKIN.scatter).multiplyScalar(SKIN.strength)
-  const prev = mat.onBeforeCompile
-  mat.onBeforeCompile = (sh, r) => {
-    prev?.call(mat, sh, r)
-    sh.uniforms.ebSkinTint = { value: tint }
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>\n' + SKIN_FN)
-      .replace(
-        '#include <lights_fragment_begin>',
-        THREE.ShaderChunk.lights_fragment_begin.replaceAll(
-          'RE_Direct( directLight,',
-          'ebSkin( directLight, geometryNormal, material, reflectedLight );\n\t\tRE_Direct( directLight,',
-        ),
-      )
-      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n\treflectedLight.indirectDiffuse *= ' + SKIN_V3(SKIN.shade) + ';')
-  }
-  const prevKey = mat.customProgramCacheKey.bind(mat)
-  mat.customProgramCacheKey = () => prevKey() + '|eb-skin'
-  mat.needsUpdate = true
-}
-
 const VIEW_NV = 'float ebNv = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);'
 const SILVER = 'float ebL = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(ebL) * vec3(0.96, 0.99, 1.04) * 1.25, 0.85);'
 const PEARL = VIEW_NV + ' diffuseColor.rgb *= 0.86 + 0.22 * cos(6.2832 * (vec3(0.0, 0.33, 0.67) + (1.0 - ebNv) * 1.4 + 0.15));'
 const AIR_SHEEN = VIEW_NV + ' totalEmissiveRadiance += vec3(0.75, 0.86, 1.0) * pow(1.0 - ebNv, 3.0) * 0.14;'
 // orange (red high, green about half of red) glows; red lacquer and yellow gold do not
 const EMBER = 'float ebR = max(diffuseColor.r, 0.001); float ebG = diffuseColor.g / ebR; totalEmissiveRadiance += vec3(1.0, 0.36, 0.06) * smoothstep(0.12, 0.3, diffuseColor.r) * smoothstep(0.2, 0.32, ebG) * (1.0 - smoothstep(0.5, 0.62, ebG)) * 0.45;'
+
+/** Look plan Step 19: skin. Light bleeds a little past the shadow edge with a red tint (wrap lighting from the
+ *  sun, directional light 0), and a faint warm rim at grazing angles (ears, nose, cheeks). No texture, no
+ *  draw call; the crowd and the Harmonist chain onto this patch as they do for the others. */
+export const SKIN = { wrap: 0.45, scatter: [1.0, 0.42, 0.3] as [number, number, number], scatterK: 0.55, rim: [1.0, 0.62, 0.48] as [number, number, number], rimK: 0.07, rimPow: 3 }
+
+function patchSkin(mat: THREE.MeshStandardMaterial): void {
+  if (mat.userData.patch) return
+  mat.userData.patch = 'eb-skin'
+  const f = (v: number) => v.toFixed(4)
+  const sc = SKIN.scatter.map(f).join(', ')
+  const rim = SKIN.rim.map(f).join(', ')
+  mat.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        { float ebNv = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+          totalEmissiveRadiance += diffuseColor.rgb * vec3(${rim}) * pow(1.0 - ebNv, ${f(SKIN.rimPow)}) * ${f(SKIN.rimK)}; }`,
+      )
+      .replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+        #if NUM_DIR_LIGHTS > 0
+        { float ebNL = dot(normal, directionalLights[0].direction);
+          float ebWrap = max(0.0, (ebNL + ${f(SKIN.wrap)}) / ${f(1 + SKIN.wrap)}) - max(0.0, ebNL);
+          // directLight is the sun after three's light loop (the directional loop runs last), shadow included
+          reflectedLight.directDiffuse += directLight.color * ebWrap * diffuseColor.rgb * vec3(${sc}) * ${f(SKIN.scatterK)} * RECIPROCAL_PI; }
+        #endif`,
+      )
+  }
+  mat.customProgramCacheKey = () => 'eb-skin'
+  mat.needsUpdate = true
+}
+
+/** Look plan Step 20.1: a clear coat over the lacquer: a tight second sun highlight on the smooth (unbumped)
+ *  surface, stronger at grazing angles, only where the sun reaches (its shadow is in three's `directLight`).
+ *  `strength` is one value shared by every coated material: the quality tier sets it (Low 0), so a tier
+ *  change never rebuilds a shader. */
+export const COAT = { strength: { value: 1 }, tier: { low: 0, medium: 0.7, high: 1 }, shine: 320, base: 0.06, k: 3.2 }
+
+const COAT_FRAG = `
+#if NUM_DIR_LIGHTS > 0
+if (uCoat > 0.0) {
+  vec3 ebV = normalize(vViewPosition);
+  vec3 ebN = normalize(nonPerturbedNormal);
+  vec3 ebLd = directionalLights[0].direction;
+  vec3 ebH = normalize(ebLd + ebV);
+  float ebNL = max(dot(ebN, ebLd), 0.0);
+  float ebF = ${COAT.base.toFixed(3)} + (1.0 - ${COAT.base.toFixed(3)}) * pow(1.0 - clamp(dot(ebV, ebH), 0.0, 1.0), 5.0);
+  float ebS = pow(max(dot(ebN, ebH), 0.0), ${COAT.shine.toFixed(1)}) * ebNL * ebF;
+  reflectedLight.directSpecular += directLight.color * ebS * ${COAT.k.toFixed(2)} * uCoat;
+}
+#endif`
+
+/** Look plan Step 21: cloth gets a soft velvet sheen at grazing angles and no shine; leather a broad, slightly
+ *  greasy highlight. Sun only (with its shadow), added after three's light loop like the coat. */
+export const CLOTH = { sheen: 0.32, sheenPow: 2.2, minRough: 0.82 }
+export const LEATHER = { shine: 36, k: 0.16 }
+
+const CLOTH_FRAG = `
+#if NUM_DIR_LIGHTS > 0
+{
+  vec3 ebV = normalize(vViewPosition);
+  float ebNL = max(dot(normal, directionalLights[0].direction), 0.0);
+  float ebRim = pow(1.0 - clamp(dot(normal, ebV), 0.0, 1.0), ${CLOTH.sheenPow.toFixed(2)});
+  reflectedLight.directDiffuse += directLight.color * diffuseColor.rgb * ebRim * (0.25 + 0.75 * ebNL) * ${CLOTH.sheen.toFixed(3)} * RECIPROCAL_PI;
+}
+#endif`
+
+const LEATHER_FRAG = `
+#if NUM_DIR_LIGHTS > 0
+{
+  vec3 ebV = normalize(vViewPosition);
+  vec3 ebH = normalize(directionalLights[0].direction + ebV);
+  float ebNL = max(dot(normal, directionalLights[0].direction), 0.0);
+  reflectedLight.directSpecular += directLight.color * pow(max(dot(normal, ebH), 0.0), ${LEATHER.shine.toFixed(1)}) * ebNL * ${LEATHER.k.toFixed(3)};
+}
+#endif`
+
+/** Chain one more lighting layer onto a material's shader (after three's light loop), with its own key. */
+function addLightLayer(mat: THREE.MeshStandardMaterial, key: string, frag: string, uniforms: Record<string, { value: unknown }> = {}): void {
+  const tag = 'layer_' + key
+  if (mat.userData[tag]) return
+  mat.userData[tag] = true
+  const prev = mat.onBeforeCompile
+  const prevKey = mat.customProgramCacheKey()
+  const decl = Object.keys(uniforms).map((u) => `uniform float ${u};\n`).join('')
+  mat.onBeforeCompile = (sh, r) => {
+    prev.call(mat, sh, r)
+    for (const [u, v] of Object.entries(uniforms)) sh.uniforms[u] = v
+    sh.fragmentShader = decl + sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + frag)
+  }
+  mat.customProgramCacheKey = () => prevKey + '|' + key
+  mat.needsUpdate = true
+}
+
+/** Look plan Step 22: element marks on this captain (scorch, damp, dust, frost; 0..1 each), one vec4 per captain
+ *  (`root.userData.marksU`), set every frame by the game from the fighter it is drawing. */
+const MARKS_COL = `
+{
+  #ifdef USE_MAP
+    vec2 ebQ = vMapUv * 24.0;
+    vec2 ebI = floor(ebQ); vec2 ebF = fract(ebQ); ebF = ebF * ebF * (3.0 - 2.0 * ebF);
+    float ebA = fract(sin(dot(ebI, vec2(12.9898, 78.233))) * 43758.5453);
+    float ebB = fract(sin(dot(ebI + vec2(1.0, 0.0), vec2(12.9898, 78.233))) * 43758.5453);
+    float ebC = fract(sin(dot(ebI + vec2(0.0, 1.0), vec2(12.9898, 78.233))) * 43758.5453);
+    float ebD = fract(sin(dot(ebI + vec2(1.0, 1.0), vec2(12.9898, 78.233))) * 43758.5453);
+    float ebPatch = 0.45 + 0.55 * mix(mix(ebA, ebB, ebF.x), mix(ebC, ebD, ebF.x), ebF.y);
+  #else
+    float ebPatch = 0.75;
+  #endif
+  diffuseColor.rgb *= 1.0 - uMarks.x * 0.7 * ebPatch;
+  diffuseColor.rgb *= 1.0 - uMarks.y * 0.3;
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6, 0.56, 0.5), uMarks.z * 0.55 * ebPatch);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.88, 1.0), uMarks.w * 0.45);
+}`
+const MARKS_ROUGH = `
+roughnessFactor = mix(roughnessFactor, 0.28, uMarks.y * 0.6 + uMarks.w * 0.3);
+roughnessFactor = mix(roughnessFactor, 1.0, uMarks.z * 0.5);`
+
+function addMarks(mat: THREE.MeshStandardMaterial, u: { value: THREE.Vector4 }): void {
+  if (mat.userData.marks) return
+  mat.userData.marks = true
+  const prev = mat.onBeforeCompile
+  const prevKey = mat.customProgramCacheKey()
+  mat.onBeforeCompile = (sh, r) => {
+    prev.call(mat, sh, r)
+    sh.uniforms.uMarks = u
+    sh.fragmentShader =
+      'uniform vec4 uMarks;\n' +
+      sh.fragmentShader
+        .replace('#include <map_fragment>', '#include <map_fragment>\n' + MARKS_COL)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + MARKS_ROUGH)
+  }
+  mat.customProgramCacheKey = () => prevKey + '|eb-marks'
+  mat.needsUpdate = true
+}
+
+/** Look plan Step 24: a soft rim light on every fighter, tinted by the time of day (`RIM.color`, one value for
+ *  all, set with the sky) and strongest where the sun is behind them, so they stand off the ground on a small
+ *  screen; plus a per-captain rim (`root.userData.rimU`: rgb, strength) for team colour on foes and a warm one
+ *  on the player. */
+export const RIM = {
+  color: { value: new THREE.Color(1, 0.8, 0.55) },
+  k: 0.32,
+  pow: 3,
+  tod: { gold: [1.0, 0.78, 0.5], dawn: [1.0, 0.84, 0.8], dusk: [0.72, 0.8, 1.0], night: [0.6, 0.7, 1.0] } as Record<string, [number, number, number]>,
+  team: 0.55,
+  teamPow: 2.2,
+  player: [1.0, 0.7, 0.42] as [number, number, number],
+  playerK: 0.3,
+  /** look plan Step 26.1: the white rim flash on a clean hit: seconds, strength at full weight */
+  flashTime: 0.14,
+  flash: 1.1,
+}
+
+const RIM_FRAG = `
+{
+  vec3 ebV = normalize(vViewPosition);
+  float ebNv = clamp(dot(normal, ebV), 0.0, 1.0);
+  float ebBack = 0.6;
+  #if NUM_DIR_LIGHTS > 0
+    ebBack = 0.45 + 0.55 * max(0.0, -dot(ebV, directionalLights[0].direction));
+  #endif
+  totalEmissiveRadiance += uRimCol * mix(diffuseColor.rgb, vec3(1.0), 0.5) * pow(1.0 - ebNv, ${RIM.pow.toFixed(1)}) * ${RIM.k.toFixed(3)} * ebBack;
+  totalEmissiveRadiance += uTeamRim.rgb * pow(1.0 - ebNv, ${RIM.teamPow.toFixed(2)}) * uTeamRim.w;
+}`
+
+function addRim(mat: THREE.MeshStandardMaterial, team: { value: THREE.Vector4 }, fade: { value: number }): void {
+  if (mat.userData.rim) return
+  mat.userData.rim = true
+  const prev = mat.onBeforeCompile
+  const prevKey = mat.customProgramCacheKey()
+  mat.onBeforeCompile = (sh, r) => {
+    prev.call(mat, sh, r)
+    sh.uniforms.uRimCol = RIM.color
+    sh.uniforms.uTeamRim = team
+    // Step 27.1: a lent captain dithers in (and out) against its crowd soldier; 1 = whole
+    sh.uniforms.uCapFade = fade
+    sh.fragmentShader = ('uniform vec3 uRimCol;\nuniform vec4 uTeamRim;\nuniform float uCapFade;\n' + DITHER_GLSL + sh.fragmentShader)
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (uCapFade < 0.999 && ebDither() >= uCapFade) discard;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + RIM_FRAG)
+  }
+  mat.customProgramCacheKey = () => prevKey + '|eb-rim'
+  mat.needsUpdate = true
+}
+
+function addCoat(mat: THREE.MeshStandardMaterial): void {
+  addLightLayer(mat, 'eb-coat', COAT_FRAG, { uCoat: COAT.strength })
+}
 
 /** Lacquer colour shifts toward each element's palette in MASTER_PLAN (multiplies the texture). */
 const LACQUER_TINT: Partial<Record<ElementId, [number, number, number]>> = {
@@ -3178,6 +3401,12 @@ const LACQUER_TINT: Partial<Record<ElementId, [number, number, number]>> = {
 }
 
 function finishElement(root: THREE.Object3D, id: ElementId): void {
+  const marksU = { value: new THREE.Vector4(0, 0, 0, 0) } // not Vector4(): its w = 1 is full frost
+  root.userData.marksU = marksU
+  const rimU = { value: new THREE.Vector4(0, 0, 0, 0) }
+  root.userData.rimU = rimU
+  const fadeU = { value: 1 }
+  root.userData.fadeU = fadeU
   const mats = new Set<THREE.MeshStandardMaterial>()
   root.traverse((o) => {
     const m = o as THREE.Mesh
@@ -3187,7 +3416,6 @@ function finishElement(root: THREE.Object3D, id: ElementId): void {
     if (mat.userData.finish) continue
     mat.userData.finish = true
     const name = mat.name ?? ''
-    if (/(face|hand)_skin/.test(name)) patchSkin(mat)
     const tint = LACQUER_TINT[id]
     if (tint && /lacquer/.test(name)) mat.color.multiply(new THREE.Color(...tint))
     // the sash and cloth follow the lacquer, a little less
@@ -3197,12 +3425,21 @@ function finishElement(root: THREE.Object3D, id: ElementId): void {
       if (id === 'air') patchShader(mat, 'eb-trim-silver', SILVER, '')
       if (id === 'water') patchShader(mat, 'eb-trim-pearl', SILVER + ' ' + PEARL, '')
     }
+    if (/face_skin|hand_skin/.test(name)) patchSkin(mat)
     if (/emblem/.test(name) && id === 'earth') mat.color.multiply(new THREE.Color(0.55, 1.0, 0.7)) // jade
     if (/emblem/.test(name) && id === 'water') patchShader(mat, 'eb-emblem-pearl', SILVER + ' ' + PEARL, '')
     if (/(torso|limb)_lacquer/.test(name)) {
       if (id === 'air') patchShader(mat, 'eb-lacquer-air', '', AIR_SHEEN)
       if (id === 'fire') patchShader(mat, 'eb-lacquer-fire', '', EMBER)
     }
+    if (/lacquer/.test(name)) addCoat(mat)
+    if (/fabric|torso_cloth/.test(name)) {
+      mat.roughness = Math.max(mat.roughness, CLOTH.minRough)
+      addLightLayer(mat, 'eb-cloth', CLOTH_FRAG)
+    }
+    if (/leather/.test(name)) addLightLayer(mat, 'eb-leather', LEATHER_FRAG)
+    if (/lacquer|fabric|torso_cloth|leather/.test(name)) addMarks(mat, marksU)
+    if (mat.isMeshStandardMaterial) addRim(mat, rimU, fadeU)
   }
   const ASH = new THREE.Color(0.075, 0.07, 0.068)
   const MUD = new THREE.Color(0.075, 0.048, 0.024)
@@ -3225,6 +3462,44 @@ function finishElement(root: THREE.Object3D, id: ElementId): void {
       c: mean.clone().multiplyScalar(0.45),
       k: smooth01(minY + 0.14, minY + 0.02, p.y) * 0.85,
     }))
+  // Look plan Step 20.2: the rims of the lacquer plates rubbed lighter (every element)
+  bakeEdges(root, /(torso|limb|leg|gauntlet)_lacquer/, 'worn')
+}
+
+/** Look plan Step 20.2: lighten the vertices on a plate's edge (`worn-edges.ts`), once per geometry. */
+function bakeEdges(root: THREE.Object3D, mats: RegExp, flag: string): void {
+  const W = WORN_EDGE
+  root.traverse((o) => {
+    const m = o as THREE.SkinnedMesh
+    if (!m.isSkinnedMesh || !mats.test(meshMat(m))) return
+    const g = m.geometry
+    if (g.userData[flag]) return
+    g.userData[flag] = true
+    const pos = g.getAttribute('position') as THREE.BufferAttribute
+    const nor = g.getAttribute('normal') as THREE.BufferAttribute
+    if (!pos || !nor) return
+    const read = (a: THREE.BufferAttribute) => {
+      const out = new Float32Array(a.count * 3)
+      for (let i = 0; i < a.count; i++) {
+        out[i * 3] = a.getX(i)
+        out[i * 3 + 1] = a.getY(i)
+        out[i * 3 + 2] = a.getZ(i)
+      }
+      return out
+    }
+    const edge = edgeVertices(g.index ? g.index.array : null, read(pos), read(nor))
+    const col = colorAttr(m)
+    for (let i = 0; i < col.count; i++) {
+      if (!edge[i]) continue
+      col.setXYZ(
+        i,
+        col.getX(i) * (1 + (W.lift * W.warm[0] - 1) * W.k),
+        col.getY(i) * (1 + (W.lift * W.warm[1] - 1) * W.k),
+        col.getZ(i) * (1 + (W.lift * W.warm[2] - 1) * W.k),
+      )
+    }
+    col.needsUpdate = true
+  })
 }
 
 /** Join meshes that share one material (fewer draw calls; nothing looks different). Once per model. */

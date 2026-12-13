@@ -59,3 +59,7 @@ assert.equal(foeKey({ el: 'water', rival: true }), 'rival-water')
 assert.deepEqual(parseFoe('rival-air', 'fire'), { el: 'air', rival: true })
 assert.deepEqual(parseFoe('nope', 'fire'), { el: 'fire', rival: false })
 console.log('duel ok')
+
+// smoothness pass: a duel foe's ordinary blow (bot swing = full damage) stays under hurt.ts's stagger line (22%) on
+// the frailest captain (Air, 100 hp) from the hardest hitter (Fire, 24 damage, x1.12 element advantage)
+assert.ok(24 * 1.12 * DUEL.foeDamage / 100 < 0.22, 'an ordinary duel blow does not stagger')

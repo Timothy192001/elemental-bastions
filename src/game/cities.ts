@@ -1,6 +1,6 @@
 // The bastion cities (MASTER_PLAN 8.2): walls, wall towers, the gatehouse, houses, the palace and the
 // avenue decorations for each element, in the spirit of the four nations' cities:
-//  - Earth (Stoneward): a Ba Sing Se style ring of towering granite walls with square merlons, square
+//  - Earth (Stoneward): a great capital's ring of towering granite walls with square merlons, square
 //    wall towers topped by pavilions under green glazed roofs, tan plaster houses with green roofs,
 //    and a palace on a three-step stone podium with three tiers of green roofs and gold ridge ornaments.
 //  - Fire (Ashmark): dark basalt walls crowned with pointed flame merlons over a red lacquer band, red
@@ -18,6 +18,7 @@ import * as THREE from 'three'
 import type { ElementId } from './elements.ts'
 import { CITY, STONE_LOOK, at, cityLots, gateHouses, palaceSpot, wallRuns, wallTowerAngles, type Lot } from './base-plan.ts'
 import { Parts, box, roof, tint } from './city-geo.ts'
+import { woodLook } from './city-look.ts'
 
 export interface CityParts {
   stone: Parts
@@ -44,8 +45,8 @@ export const PALETTE: Record<
 > = {
   earth: { plaster: 0xd9caa4, plaster2: 0xc8b48a, roof: 0x3c7a3a, roof2: 0x4f8f45, pillar: 0x5b3d26, trim: 0x2f5f2c, trim2: 0xc9a24a, glow: 0xffd28a, gold: 0xc9a24a },
   fire: { plaster: 0x92291d, plaster2: 0x7a2118, roof: 0x2a2324, roof2: 0x3a2d2c, pillar: 0x4a1410, trim: 0x8b1a12, trim2: 0xd8a43a, glow: 0xffa040, gold: 0xd8a43a },
-  air: { plaster: 0xf2eee4, plaster2: 0xe6e0d2, roof: 0x2e60aa, roof2: 0x3a72bd, pillar: 0xc9772a, trim: 0x2e60aa, trim2: 0xe8902e, glow: 0xffe2a8, gold: 0xe0b040 },
-  water: { plaster: 0xeef5fa, plaster2: 0xdbe9f2, roof: 0x22528f, roof2: 0x2d66a8, pillar: 0x9cc5e3, trim: 0x2a5f9e, trim2: 0xbfe3f5, glow: 0x9fe8ff, gold: 0xbfd6e6 },
+  air: { plaster: 0xf2eee4, plaster2: 0xe6e0d2, roof: 0x3d6494, roof2: 0x4a75a6, pillar: 0xc9772a, trim: 0x2e60aa, trim2: 0xe8902e, glow: 0xffe2a8, gold: 0xe0b040 },
+  water: { plaster: 0xeef5fa, plaster2: 0xdbe9f2, roof: 0x2f4c6c, roof2: 0x3a5d80, pillar: 0x9cc5e3, trim: 0x2a5f9e, trim2: 0xbfe3f5, glow: 0x9fe8ff, gold: 0xbfd6e6 },
 }
 
 // ---------- frames ----------
@@ -122,7 +123,7 @@ function drawWall(id: ElementId, yaw: number, P: CityParts): void {
           P.stone.add(tint(put(box(1.2, 1.4, 0.75), f, lx, H + 1.1, T / 2 - 0.05), look.color, mossy))
         }
         P.stone.add(tint(put(box(chord, 0.75, 0.4), f, 0, H + 0.75, -T / 2 + 0.2), look.color, mossy))
-        // a band of dark stone a little below the top, like the coursing on Ba Sing Se's walls
+        // a band of dark stone a little below the top, like the coursing on a great capital's walls
         P.stone.add(tint(put(box(chord + 0.05, 0.35, T + 0.12), f, 0, H - 2.2, 0), look.cap))
       } else if (id === 'fire') {
         // the red lacquer band, a dark coping and pointed flame merlons
@@ -137,7 +138,7 @@ function drawWall(id: ElementId, yaw: number, P: CityParts): void {
           P.stone.add(tint(put(sp, f, lx, H + 1.2, T / 2 - 0.2), look.color))
         }
       } else if (id === 'air') {
-        // a rounded coping and the blue and orange bands of the air nomads
+        // a rounded coping and the blue and orange bands of the sky monks
         const cap = cyl(T / 2 + 0.18, T / 2 + 0.18, chord + 0.1, 12)
         cap.rotateZ(Math.PI / 2)
         P.stone.add(tint(put(cap, f, 0, H, 0), look.cap))
@@ -301,7 +302,8 @@ function drawGatehouse(id: ElementId, yaw: number, P: CityParts): void {
 }
 
 const GATE_LOOK: Record<ElementId, { color: number; metal: number; rough: number; band: number; emblem: number }> = {
-  earth: { color: 0x6a655a, metal: 0, rough: 0.9, band: 0x2f5f2c, emblem: 0xc9a24a },
+  // Step 71.2: Earth's door is heavy dark oak with iron bands (was grey stone-coloured)
+  earth: { color: 0x3f3226, metal: 0, rough: 0.85, band: 0x2a2b27, emblem: 0xc9a24a },
   fire: { color: 0x2c2626, metal: 0.65, rough: 0.45, band: 0x8b1a12, emblem: 0xd8a43a },
   air: { color: 0x8a5a34, metal: 0, rough: 0.7, band: 0xe8902e, emblem: 0xf0c23a },
   water: { color: 0xbfe0f2, metal: 0.05, rough: 0.12, band: 0x2a5f9e, emblem: 0xe8f6ff },
@@ -315,7 +317,9 @@ const GATE_LOOK: Record<ElementId, { color: number; metal: number; rough: number
 export function createGate(faction: ElementId): THREE.Group {
   const look = GATE_LOOK[faction]
   const group = new THREE.Group()
-  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: look.rough, metalness: look.metal })
+  const plain = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: look.rough, metalness: look.metal })
+  // Step 71.2: timber doors show their grain
+  const mat = faction === 'earth' || faction === 'air' ? woodLook(plain) : plain
   const W = CITY.gateHalf
   const Hd = 7.6
   for (const side of [-1, 1]) {
@@ -487,8 +491,8 @@ function drawPalace(id: ElementId, yaw: number, P: CityParts, X: CityExtras): vo
         X.flames.push({ x: f.x + w.x, y: 2.65, z: f.z + w.z, s: 1.8 })
       }
     } else {
-      // green banners of the Earth Kingdom hang down the podium
-      for (const sx of [-1, 1]) P.cloth.add(put(new THREE.PlaneGeometry(1.6, 4.2), f, sx * (hw * 0.42), y + 2.6, -hd / 2 - 0.9))
+      // green banners of the Stoneward hang down the podium
+      for (const sx of [-1, 1]) P.cloth.add(put(bannerPlane(1.6, 4.2), f, sx * (hw * 0.42), y + 2.6, -hd / 2 - 0.9))
     }
     return
   }
@@ -515,9 +519,9 @@ function drawPalace(id: ElementId, yaw: number, P: CityParts, X: CityExtras): vo
     })
     P.roof.add(tint(put(cone(2.4, 9, 12), f, 0, y + 4.5, 0), pal.roof))
     P.metal.add(tint(put(cone(0.22, 2.2, 6), f, 0, y + 9.8, 0), pal.gold))
-    // orange banners of the air nomads at the doors
+    // orange banners of the sky monks at the doors
     P.trim.add(tint(put(box(2.2, 3.2, 0.2), f, 0, 2.2 + 1.6, -6.8 - 0.05), pal.pillar))
-    for (const sx of [-1, 1]) P.cloth.add(put(new THREE.PlaneGeometry(1.4, 3.8), f, sx * 3.4, 2.2 + 3.6, -6.9))
+    for (const sx of [-1, 1]) P.cloth.add(put(bannerPlane(1.4, 3.8), f, sx * 3.4, 2.2 + 3.6, -6.9))
     return
   }
   // water: the ice palace, a great dome on a drum, a central spire and four lesser ones
@@ -540,7 +544,7 @@ function drawPalace(id: ElementId, yaw: number, P: CityParts, X: CityExtras): vo
     const wa = Math.PI + (w - 2.5) * 0.32
     P.glow.add(tint(put(box(0.9, 1.6, 0.1), f, Math.sin(wa) * 6.25, 2.2 + 2.2, Math.cos(wa) * 6.25, wa), pal.glow))
   }
-  for (const sx of [-1, 1]) P.cloth.add(put(new THREE.PlaneGeometry(1.4, 3.6), f, sx * 3.2, 2.2 + 2.4, -D / 2 - 0.1))
+  for (const sx of [-1, 1]) P.cloth.add(put(bannerPlane(1.4, 3.6), f, sx * 3.2, 2.2 + 2.4, -D / 2 - 0.1))
 }
 
 // ---------- the avenue, gutters, canals ----------
@@ -575,7 +579,7 @@ function drawStreets(id: ElementId, yaw: number, P: CityParts, X: CityExtras): v
         // a pole with an orange banner
         P.trim.add(tint(put(cyl(0.06, 0.08, 4.2, 6), f, 0, 2.1, 0), 0x6a4a2a))
         P.trim.add(tint(put(box(0.06, 0.06, 1.2), f, 0, 4.05, -side * 0.0), 0x6a4a2a))
-        P.cloth.add(put(new THREE.PlaneGeometry(0.9, 2.2).rotateY(Math.PI / 2), f, 0, 2.85, 0))
+        P.cloth.add(put(bannerPlane(0.9, 2.2).rotateY(Math.PI / 2), f, 0, 2.85, 0))
       } else {
         // an ice lantern with a cold blue light
         P.ice.add(tint(put(cyl(0.22, 0.3, 1.5, 6), f, 0, 0.75, 0), 0xdcedf8))
@@ -610,6 +614,11 @@ function drawStreets(id: ElementId, yaw: number, P: CityParts, X: CityExtras): v
 }
 
 // ---------- banner cloth ----------
+
+/** A hanging banner: enough rows and columns for the wind to ripple it (bases.ts `BANNER_WAVE`; uv.y 1 is the top). */
+export function bannerPlane(w: number, h: number): THREE.PlaneGeometry {
+  return new THREE.PlaneGeometry(w, h, 3, Math.max(4, Math.round(h * 1.6)))
+}
 
 /** A banner texture: the nation's colour and a simple emblem in gold. */
 export function bannerCloth(id: ElementId): THREE.CanvasTexture {
@@ -675,13 +684,13 @@ function drawBanners(id: ElementId, yaw: number, P: CityParts): void {
   for (const h of gateHouses(yaw)) {
     const f: Frame = { x: h.x, z: h.z, a: h.a }
     const out = (CITY.wallThick + 2.6) / 2 + 0.12
-    P.cloth.add(put(new THREE.PlaneGeometry(2.4, H * 0.62), f, 0, H * 0.55, out))
+    P.cloth.add(put(bannerPlane(2.4, H * 0.62), f, 0, H * 0.55, out))
   }
   // more down the outer wall either side of the gate
   for (const s of [-1, 1]) {
     const a = yaw + s * ((CITY.gateHalf + CITY.gateHouse + 5) / CITY.wallR)
     const f = frameAt(a, CITY.wallR)
-    P.cloth.add(put(new THREE.PlaneGeometry(2.0, H * 0.5), f, 0, H * 0.6, CITY.wallThick / 2 + 0.1))
+    P.cloth.add(put(bannerPlane(2.0, H * 0.5), f, 0, H * 0.6, CITY.wallThick / 2 + 0.1))
   }
 }
 

@@ -3,6 +3,7 @@
 // real frame exactly 1/60 s of game and animation time and stops while a picture is taken, so the poses land
 // at the asked times however slow headless Chrome is (the normal loop runs the animation on wall time).
 // Skill moves (8.9) as <element>-<wall|control|utility>, e.g. fire-wall,water-control (the skill button).
+// The punch-and-kick combo as combo-<element> (attack held: all four hits), e.g. T=0.9,1.05,1.5,1.7 combo-fire.
 const { chromium } = require('playwright')
 // swaps from the Element Shot on the attack button's list (8.9: shot, jab, signature, technique 1, technique 2)
 const moves = { wheel: ['fire', 3], boulder: ['earth', 3], quake: ['earth', 4], blade: ['air', 3], cannon: ['air', 4], daggers: ['water', 3], geyser: ['water', 4], volley: ['fire', 4] }
@@ -10,8 +11,9 @@ const want = (process.argv[2] || 'wheel,boulder').split(',')
 ;(async () => {
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
   for (const mv of want) {
-    const kit = mv.includes('-') ? mv.split('-') : null
-    const [el, swaps] = kit ? [kit[0], { wall: 0, control: 1, utility: 2 }[kit[1]]] : moves[mv]
+    const combo = mv.startsWith('combo-') ? mv.slice(6) : null
+    const kit = !combo && mv.includes('-') ? mv.split('-') : null
+    const [el, swaps] = combo ? [combo, 0] : kit ? [kit[0], { wall: 0, control: 1, utility: 2 }[kit[1]]] : moves[mv]
     const p = await b.newPage({ viewport: { width: 700, height: 500 } })
     p.on('pageerror', (e) => console.log('ERR', e.message))
     // a fixed clock: every real frame is exactly 1/60 s of game and animation time, however slow
@@ -22,7 +24,7 @@ const want = (process.argv[2] || 'wheel,boulder').split(',')
       window.requestAnimationFrame = (cb) => raf((ts) => { if (ts !== last) { last = ts; if (!window.__still) fake += 1000 / 60 } cb(fake) })
     })
     await p.addInitScript(() => { localStorage.setItem('eb_tutorial_seen', '1'); localStorage.setItem('eb_settings', JSON.stringify({ quality: 'medium', damageNumbers: false })) })
-    await p.goto('http://127.0.0.1:47321/', { timeout: 180000 })
+    await p.goto(`http://127.0.0.1:${process.env.PORT || 47321}/`, { timeout: 180000 })
     await p.waitForFunction(() => window.__bastions, null, { timeout: 180000 })
     await p.waitForFunction((e) => !!window.__bastions && window.__bastions.menuSide(e), `${el}`, { timeout: 180000, polling: 200 })
     await p.click('.ebq-start', { timeout: 180000 })
@@ -42,13 +44,20 @@ const want = (process.argv[2] || 'wheel,boulder').split(',')
     await frames(6)
     for (let i = 0; i < swaps; i++) { await p.evaluate((k) => window.__bastions.act(k ? 'swapSkill' : 'swap'), !!kit); await frames(1) }
     if (run) { await p.evaluate((yaw) => window.__bastions.hold({ yaw, forward: true }), yaw); await frames(30) }
-    await p.evaluate((k) => window.__bastions.act(k ? 'skill' : 'art'), !!kit)
+    // the combo: tap attack (one frame down, then up) every 12 frames, so each hit queues the next
+    if (combo) await p.evaluate((a) => { let n = 0; const tap = () => { const B = window.__bastions; if (!window.__still) { B.hold({ yaw: a[0], forward: a[1] ? 1 : 0, attack: n % 12 === 0 }); n++ } requestAnimationFrame(tap) }; tap() }, [yaw, run])
+    else await p.evaluate((k) => window.__bastions.act(k ? 'skill' : 'art'), !!kit)
     const T = (process.env.T || '0.15,0.3,0.45,0.6').split(',').map(Number)
     let at = 0
     for (let i = 0; i < T.length; i++) {
       await frames(Math.max(1, Math.round((T[i] - at) * 60)))
       at = T[i]
       await p.evaluate(() => { window.__still = true })
+      // the combo lunges forward: keep the same three-quarter view on wherever the captain is now
+      if (combo) {
+        await p.evaluate((a) => { const B = window.__bastions; const q = B.punchInfo(); const [fx, fz, rx, rz] = a; B.pinCamera([q.x + fx * 3.4 + rx * 2.6, 1.7, q.z + fz * 3.4 + rz * 2.6], [q.x, 1.0, q.z]) }, [fx, fz, rx, rz])
+        await p.evaluate(() => { window.__still = false }); await frames(1); await p.evaluate(() => { window.__still = true })
+      }
       const a = await p.evaluate(() => window.__bastions.sigInfo().action)
       await p.evaluate(() => { window.__still = true })
       await p.screenshot({ path: `shots/pose-${mv}${run ? '-run' : ''}-${i}.png` })

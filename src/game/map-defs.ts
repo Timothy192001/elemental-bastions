@@ -5,6 +5,7 @@
 // `node --experimental-strip-types tools/maps/snapshot.ts <id>` prints its fingerprint.
 import type { ElementId } from './elements.ts'
 import type { ModeId } from './modes.ts'
+import type { MapLook } from './map-look.ts'
 
 export interface Ridge {
   ax: number
@@ -24,7 +25,30 @@ export interface FlatZone {
 
 export type HazardZone = FlatZone & { kind: 'lava' | 'ice' }
 
+/**
+ * Look plan Step 86: a crater bowl (Kagami Caldera), heights in m with the shore at 0, distances from the centre.
+ * The lake's bed falls to `floor`; the beach rises from the lake's surface at `lake` m to 0 at `shore` m; the inner
+ * slope rises to `top` at `rimFrom` (`bow` 1 = steeper near the shore, 0 = straight); the rim rises a further
+ * `rimLow`..`rimHigh` (high at the north, +z) by `rimTo`, cut down by `notch` at its compass angle (radians,
+ * atan2(x, z)). Takes the place of the square rim (`rimHeight` should be 0). Maths in `caldera.ts`.
+ */
+export interface Bowl {
+  lake: number
+  surface: number
+  floor: number
+  shore: number
+  top: number
+  bow: number
+  rimFrom: number
+  rimTo: number
+  rimLow: number
+  rimHigh: number
+  notch?: { angle: number; width: number; depth: number }
+}
+
 export interface MapTerrain {
+  /** Look plan Step 86: a crater bowl under the hills (Kagami Caldera). */
+  bowl?: Bowl
   /** Rolling hills: layers of smooth noise (height in m, wavelength in m). */
   hills: { amp: number; wave: number }[]
   /** Where in the endless noise this map's hills come from (a different seed = different hills). */
@@ -59,6 +83,34 @@ export interface MapDef {
   lagoon: { r: number; dry: number } | null
   /** Name of the Conquest post in the centre. */
   centrePost: string
+  /**
+   * Look plan Step 86: a lake in the middle (centre 0, 0; Kagami Caldera), apart from the Water city's `lagoon`.
+   * `r` its radius, `surface` the water's height, `shallow` how deep fighters may wade (deeper water stops them on
+   * foot; flight crosses it), `island` the dry island in the middle (radius), `causeway` the raised paths along each
+   * city's line from the shore to the island (half width, top above the surface).
+   */
+  lake?: {
+    r: number
+    surface: number
+    shallow: number
+    island: number
+    islandTop: number
+    /** `wade`: one city's causeway lies under the water (its top `wadeTop` m over the surface, below 0: stepping stones) */
+    causeway: { half: number; top: number; wade?: ElementId; wadeTop?: number }
+  }
+  /**
+   * Look plan Step 91: stepped terraces (rice paddies) cut into a slope: a sector at compass `angle` (radians,
+   * atan2(x, z)) `half` wide, from `r0` to `r1` m out from the centre; flat bands `band` m deep, each `rise` m above
+   * the last (the steps can be vaulted). Maths in `caldera.ts` `stepsGround`.
+   */
+  steps?: { angle: number; half: number; r0: number; r1: number; band: number; rise: number }[]
+  /** Look plan Step 86: kept off the setup's Map row (a link with `?map=<id>` still opens it). */
+  hidden?: boolean
+  /** Look plan Step 84: the one line under the map's preview in the setup's Map row. */
+  short?: string
+  /** Look plan Step 83: the map's look (ground colours per city's land, grass fields, tile break-up, and optionally a
+   *  fixed time of day, a colour grade and its landmarks; `map-look.ts` `MapLook`). Without one a map keeps the old look. */
+  look?: MapLook
   /** How far out a city's Conquest gate post stands, as a share of its distance from the centre (default 0.52). */
   postShare?: number
   /** Demolished buildings scattered over the open ground (ruins.ts): how many sites, and the layout seed. */
@@ -93,11 +145,53 @@ export interface MapDef {
 /** Distance from the centre to each city in the first map (it doubled in December 2026; it was 52). */
 const D = 104
 
+/** The old look (Steps 65-66 before): ground colours and green-to-gold grass drifts. */
+export const KEEP_LOOK: MapLook = {
+  land: {
+    earth: { ground: [92, 112, 58], groundAlt: [124, 108, 74] },
+    fire: { ground: [96, 48, 34], groundAlt: [52, 30, 26] },
+    air: { ground: [178, 188, 186], groundAlt: [148, 158, 166] },
+    water: { ground: [38, 108, 132], groundAlt: [22, 72, 104] },
+  },
+  bomb: 1,
+  triplanar: true,
+  // the old meadows: green to gold drifts only
+  fields: {
+    earth: [{ kind: 'green', share: 0.5 }, { kind: 'gold', share: 0.5 }],
+    fire: [{ kind: 'green', share: 0.5 }, { kind: 'gold', share: 0.5 }],
+    air: [{ kind: 'green', share: 0.5 }, { kind: 'gold', share: 0.5 }],
+    water: [{ kind: 'green', share: 0.5 }, { kind: 'gold', share: 0.5 }],
+  },
+  fieldSize: 46,
+  oldMeadow: true,
+}
+
 /** The Four Bastions: the first map, four walled cities on the corners of a hilly square. */
 export const BASTIONS: MapDef = {
   id: 'bastions',
+  // look plan Phase F: Fire red-brown and ash grey, Earth rich brown and moss, Air pale stone and short silver-green
+  // grass, Water dark wet loam (the lagoon keeps its own colours)
+  look: {
+    land: {
+      earth: { ground: [80, 100, 50], groundAlt: [108, 84, 54] },
+      fire: { ground: [112, 62, 42], groundAlt: [88, 82, 78] },
+      air: { ground: [146, 160, 134], groundAlt: [178, 174, 160] },
+      water: { ground: [60, 70, 46], groundAlt: [44, 46, 38] },
+    },
+    bomb: 1,
+    triplanar: true,
+    fields: {
+      earth: [{ kind: 'green', share: 0.5 }, { kind: 'gold', share: 0.3 }, { kind: 'white', share: 0.2 }],
+      fire: [{ kind: 'gold', share: 0.6 }, { kind: 'red', share: 0.25 }, { kind: 'green', share: 0.15 }],
+      air: [{ kind: 'silver', share: 0.6 }, { kind: 'white', share: 0.25 }, { kind: 'gold', share: 0.15 }],
+      water: [{ kind: 'green', share: 0.6 }, { kind: 'gold', share: 0.15 }, { kind: 'white', share: 0.15 }, { kind: 'red', share: 0.1 }],
+    },
+    fieldSize: 46,
+    landmarks: ['Shrine cedar', 'Stoneward gate', 'Ashmark forge', 'Galehorn pagoda', 'Tidecrest falls'],
+  },
   name: 'The Four Bastions',
   blurb: 'Four walled cities on the corners of rolling hills, with a shrine at the crossroads.',
+  short: 'Four cities, rolling hills',
   worldHalf: 180,
   fieldLimit: 156,
   bases: {
@@ -146,14 +240,16 @@ const AH = 92
 const CAMP = 122
 
 /**
- * The Ruined Plain: a fallen Earth Kingdom fortress, one great square of broken walls with an entrance in
+ * The Ruined Plain: a fallen Stoneward fortress, one great square of broken walls with an entrance in
  * each side, ruined houses along the walls and an open ground in the middle round the Heartstone, under the
  * walls of a great earth city on the northern horizon. Last Stand only.
  */
 export const RUINED_PLAIN: MapDef = {
   id: 'ruined-plain',
+  look: KEEP_LOOK,
   name: 'The Ruined Plain',
   blurb: 'A fallen Stoneward fortress: four broken walls round an open ground, under a great earth city on the horizon. Last Stand.',
+  short: 'A broken fort · Last Stand',
   worldHalf: 152,
   fieldLimit: 130,
   // the cities' cores wait outside the four entrances (hidden); the player's moves to the centre
@@ -201,8 +297,10 @@ export const RUINED_PLAIN: MapDef = {
  */
 export const HOLLOW_CITADEL: MapDef = {
   id: 'hollow-citadel',
+  look: KEEP_LOOK,
   name: 'The Hollow Citadel',
   blurb: 'A kilometre of war: a border tower, a ford, two hill forts, a walled village and a Legion camp, then the trenches, the star fort and a giant castle\'s walls. Break the Hollow Throne. Fortress Siege.',
+  short: 'The long road · Fortress Siege',
   worldHalf: 800,
   fieldLimit: 786,
   // hidden core spots: the war band's at its camp, the Legion's at the Hollow Throne (fortress.ts), two spares in the far corners
@@ -238,12 +336,131 @@ export const HOLLOW_CITADEL: MapDef = {
   modes: ['assault'],
 }
 
+/** Kagami Caldera's city distance from the centre (look plan Phase H; the design is docs/maps/kagami-caldera.md). */
+const KC = 132
+
+/**
+ * Kagami Caldera (look plan Phase H): a crater lake high in the mountains at sunrise, the Mirror Shrine on its island,
+ * the four cities on terraces cut into the inner slopes (east = -x, toward the dawn sun: Fire; north = +z: Air).
+ * Siege and Conquest. On the Map row since Step 96.
+ */
+export const KAGAMI_CALDERA: MapDef = {
+  id: 'kagami-caldera',
+  name: 'Kagami Caldera',
+  blurb: 'A crater lake above the clouds at sunrise: four cities on terraces round the water, the Mirror Shrine on its island.',
+  short: 'A crater lake · four terraces',
+  // Step 88 starts the caldera's own look (Step 94 finishes it): sunrise, the four sides' ground and colour fields,
+  // the Mirror Shrine's giant cedar on the island
+  look: {
+    land: {
+      earth: { ground: [96, 96, 50], groundAlt: [128, 104, 62] },
+      fire: { ground: [104, 58, 42], groundAlt: [58, 50, 48] },
+      air: { ground: [150, 160, 142], groundAlt: [182, 180, 170] },
+      water: { ground: [50, 72, 44], groundAlt: [36, 50, 36] },
+    },
+    bomb: 1,
+    triplanar: true,
+    fields: {
+      earth: [{ kind: 'gold', share: 0.6 }, { kind: 'green', share: 0.3 }, { kind: 'white', share: 0.1 }],
+      fire: [{ kind: 'red', share: 0.45 }, { kind: 'gold', share: 0.4 }, { kind: 'green', share: 0.15 }],
+      air: [{ kind: 'silver', share: 0.7 }, { kind: 'white', share: 0.2 }, { kind: 'green', share: 0.1 }],
+      water: [{ kind: 'green', share: 0.8 }, { kind: 'white', share: 0.1 }, { kind: 'gold', share: 0.1 }],
+    },
+    fieldSize: 40,
+    time: 'dawn',
+    // Step 94: pink-gold light, blue-violet shade
+    grade: { saturation: 1.08, shadow: [0.95, 0.95, 1.1], high: [1.08, 0.99, 0.95], vignette: 0.28 },
+    landmarks: ['Mirror Shrine cedar', 'Sky Arch', 'Ember Vent', 'Thousand Steps', 'Spillway Falls'],
+    shrineTree: { x: 5.5, z: 4.5, scale: 2.4 },
+    // across the lake to the far terraces is 260 m: the dawn fog (75-400 m) would wash it out
+    fogScale: 1.9,
+    // Steps 90 / 94: each side's trees (east = -x): Ashmark's red and scorched maples (thinned crowns, some
+    // bare), Stoneward's gold, Galehorn's silver-blue pines, Tidecrest's moss-green summer maples
+    // Step 94.3: slow cloud shadows over the crater on Medium / High
+    cloudShadow: 0.22,
+    treeSides: {
+      from: 70,
+      sides: [
+        { dir: [-1, 0], trees: { maple: [0xa82a1c, 0xb8321f, 0x5a2a1c, 0x47302a], pine: [0x2c3328, 0x33372c], keep: 0.6, bare: 0.2 } },
+        { dir: [0, -1], trees: { maple: [0xd9a13a, 0xe0b84a, 0xc98a2b, 0xb8862e] } },
+        { dir: [0, 1], trees: { pine: [0x3e5552, 0x48605c, 0x36504c], maple: [0xb9b49a, 0xa8a48a] } },
+        { dir: [1, 0], trees: { maple: [0x3f6a2e, 0x4c7a34, 0x365e2a], pine: [0x2a4a2c, 0x2f5530] } },
+      ],
+    },
+  },
+  worldHalf: 280,
+  fieldLimit: 184,
+  bases: {
+    earth: { x: 0, z: -KC },
+    fire: { x: -KC, z: 0 },
+    air: { x: 0, z: KC },
+    water: { x: KC, z: 0 },
+  },
+  terrain: {
+    // a little roughness on the bowl (the bowl itself is the big shape)
+    hills: [
+      { amp: 1.1, wave: 46 },
+      { amp: 0.35, wave: 13 },
+    ],
+    seed: { x: -61.7, z: 23.9 },
+    plateauHeight: 8,
+    plateauRadius: 52,
+    plateauRamp: 25,
+    rimHeight: 0,
+    rimInset: 0,
+    rimWidth: 1,
+    bowl: {
+      lake: 42,
+      surface: -1.5,
+      floor: -4.5,
+      shore: 54,
+      top: 12,
+      bow: 1,
+      rimFrom: 196,
+      rimTo: 270,
+      rimLow: 35,
+      rimHigh: 55,
+      // the Spillway notch in the west (+x)
+      notch: { angle: Math.PI / 2, width: 26, depth: 24 },
+    },
+  },
+  ridges: [],
+  // Step 90: Ashmark's side still steams: small hot pools on the east slopes, off the paths
+  hazards: [
+    { x: -78, z: 30, r: 2.6, kind: 'lava' },
+    { x: -74, z: -30, r: 2.2, kind: 'lava' },
+    { x: -160, z: 62, r: 2.4, kind: 'lava' },
+    { x: -150, z: -70, r: 2.0, kind: 'lava' },
+  ],
+  lagoon: null,
+  // Step 91: the Thousand Steps, paddies either side behind Stoneward (south)
+  steps: [
+    { angle: 2.52, half: 0.16, r0: 148, r1: 190, band: 6, rise: 1.2 },
+    { angle: -2.52, half: 0.16, r0: 148, r1: 190, band: 6, rise: 1.2 },
+  ],
+  lake: { r: 42, surface: -1.5, shallow: 0.6, island: 12, islandTop: 0.6, causeway: { half: 3.2, top: 0.5, wade: 'water', wadeTop: -0.3 } },
+  centrePost: 'Mirror Shrine',
+  postShare: 0.52,
+  modes: ['siege', 'conquest'],
+}
+
 /** Every map, in the order the match setup lists them. */
-export const MAP_DEFS: MapDef[] = [BASTIONS, RUINED_PLAIN, HOLLOW_CITADEL]
+export const MAP_DEFS: MapDef[] = [BASTIONS, RUINED_PLAIN, HOLLOW_CITADEL, KAGAMI_CALDERA]
 
 /** A saved map id that still exists, or the first map's id. */
 export function normalizeMap(id: unknown): string {
   return (MAP_DEFS.find((m) => m.id === id) ?? BASTIONS).id
+}
+
+/**
+ * Look plan Step 84: the map a page link asks for (`?map=<id>`), or null when it names no built-in map.
+ * Starts the match setup on that map, for testing and for sharing a link.
+ */
+export function mapFromQuery(search: string): string | null {
+  const m = /[?&]map=([^&#]*)/.exec(search)
+  if (!m) return null
+  const id = decodeURIComponent(m[1])
+  return MAP_DEFS.some((d) => d.id === id) ? id : null
 }
 
 /** A built-in map by id (the first map for an unknown id). Maps added at run time (`registerMap`) are not here. */

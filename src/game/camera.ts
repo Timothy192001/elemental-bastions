@@ -61,6 +61,8 @@ export interface CamInput {
   fwdX: number
   fwdZ: number
   reduceMotion: boolean
+  // Step 39: the foe is the lock-on target (framed at any range up to LOCK_CAM.range, backing off by lockPull)
+  locked?: boolean
 }
 
 const ease = (rate: number, dt: number) => 1 - Math.exp(-rate * Math.max(0, dt))
@@ -76,7 +78,7 @@ export function frames(dx: number, dz: number, fwdX: number, fwdZ: number): bool
 /** Step the camera feel one frame. */
 export function stepCamFeel(st: CamFeel, dt: number, it: CamInput): void {
   const sprint = clamp01((it.speed - CAMERA.sprintFrom) / (CAMERA.sprintFull - CAMERA.sprintFrom))
-  const hasFoe = it.foeX !== null && it.foeZ !== null && frames(it.foeX, it.foeZ, it.fwdX, it.fwdZ)
+  const hasFoe = it.foeX !== null && it.foeZ !== null && (it.locked ? Math.hypot(it.foeX, it.foeZ) <= LOCK_CAM.range : frames(it.foeX, it.foeZ, it.fwdX, it.fwdZ))
   // framing: ease the weight; while a foe is framed, keep its offset (so easing out does not jump)
   st.frameW += ((hasFoe ? 1 : 0) - st.frameW) * ease(CAMERA.frameEase, dt)
   if (hasFoe) {
@@ -88,7 +90,8 @@ export function stepCamFeel(st: CamFeel, dt: number, it: CamInput): void {
     st.shiftZ = (dz / d) * shift
   }
   const foeD = Math.hypot(st.shiftX, st.shiftZ) / CAMERA.frameShare
-  const frameZoom = Math.min(CAMERA.frameMaxZoom, foeD * CAMERA.framePerM) * st.frameW
+  const lockD = it.locked && hasFoe ? Math.hypot(it.foeX as number, it.foeZ as number) : 0
+  const frameZoom = Math.max(Math.min(CAMERA.frameMaxZoom, foeD * CAMERA.framePerM), lockPull(lockD)) * st.frameW
   const wantZoom = it.flying ? CAMERA.flyZoom : sprint * CAMERA.sprintZoom
   // the zoom follows the largest wish (flight / sprint, or a fight)
   const target = Math.max(wantZoom, frameZoom)
@@ -126,4 +129,119 @@ export function cameraFloor(
 /** Camera shake: only big hits count (each hit's trauma must reach CAMERA.shakeMin). */
 export function shakes(trauma: number): boolean {
   return trauma >= CAMERA.shakeMin
+}
+
+/**
+ * Look plan Step 39: the camera in the fight stance. It swings round to keep you and the lock-on target in
+ * frame (the target `offset` radians off the centre line, on the side away from the shoulder), never faster
+ * than `maxTurn` rad/s (`reduceTurn` with Reduce Motion), easing in at `ease`; a look by hand pauses it for
+ * `handPause` s. It backs off `perM` m per metre past `pullFrom` (at most `maxPull`).
+ */
+export const LOCK_CAM = { offset: 0.16, maxTurn: 2.2, reduceTurn: 1.1, ease: 3.2, handPause: 0.7, pullFrom: 5, perM: 0.16, maxPull: 2.6, range: 24 }
+
+/** The camera yaw after one frame of the lock-on swing (`bearing`: yaw from the player to the target). */
+export function lockSwing(camYaw: number, bearing: number, dt: number, reduceMotion: boolean): number {
+  const want = bearing + LOCK_CAM.offset
+  const diff = Math.atan2(Math.sin(want - camYaw), Math.cos(want - camYaw))
+  const max = (reduceMotion ? LOCK_CAM.reduceTurn : LOCK_CAM.maxTurn) * Math.max(0, dt)
+  const step = diff * ease(LOCK_CAM.ease, dt)
+  return camYaw + Math.max(-max, Math.min(max, step))
+}
+
+/** How far the camera backs off for a lock-on target `dist` m away. */
+export function lockPull(dist: number): number {
+  return Math.min(LOCK_CAM.maxPull, Math.max(0, dist - LOCK_CAM.pullFrom) * LOCK_CAM.perM)
+}
+
+/** Look plan Step 50: phone camera help. `CamAssist` is the setting (Controls tab "Camera follow"). */
+export type CamAssist = 'off' | 'gentle' | 'strong'
+
+export function normalizeAssist(v: unknown): CamAssist {
+  return v === 'off' || v === 'strong' ? v : 'gentle'
+}
+
+export const RECENTER = {
+  /** seconds without touching the look area before the camera starts to follow */
+  wait: 1.5,
+  /** running at least this fast (m/s) */
+  minSpeed: 3,
+  /** how fast it eases behind the run (share of the gap a second) and its cap (rad/s), per setting */
+  ease: { off: 0, gentle: 0.9, strong: 2.2 } as Record<CamAssist, number>,
+  maxTurn: { off: 0, gentle: 0.7, strong: 1.6 } as Record<CamAssist, number>,
+  /** never swing round for a run toward the camera: only when the run is within this of the view (rad) */
+  within: 2.2,
+  /** look-ahead: the camera aims this many seconds of the run ahead, at most `aheadMax` m, eased */
+  ahead: 0.12,
+  aheadMax: 1.2,
+  aheadEase: 3,
+}
+
+/** The camera's yaw after easing behind a run (`runYaw`, atan2(vx, vz)); unchanged while looking by hand. */
+export function recenterYaw(camYaw: number, runYaw: number, idle: number, speed: number, mode: CamAssist, dt: number): number {
+  if (mode === 'off' || idle < RECENTER.wait || speed < RECENTER.minSpeed) return camYaw
+  let d = runYaw - camYaw
+  d = Math.atan2(Math.sin(d), Math.cos(d))
+  if (Math.abs(d) > RECENTER.within) return camYaw
+  // eases in over the first half second after the wait, so it never starts with a jerk
+  const k = Math.min(1, (idle - RECENTER.wait) / 0.5)
+  const max = RECENTER.maxTurn[mode] * dt * k
+  const step = Math.max(-max, Math.min(max, d * (1 - Math.exp(-RECENTER.ease[mode] * dt))))
+  return camYaw + step
+}
+
+/** Where the camera aims ahead of the run (m along x, z). */
+export function lookAhead(vx: number, vz: number): [number, number] {
+  const x = vx * RECENTER.ahead
+  const z = vz * RECENTER.ahead
+  const m = Math.hypot(x, z)
+  if (m <= RECENTER.aheadMax) return [x, z]
+  return [(x / m) * RECENTER.aheadMax, (z / m) * RECENTER.aheadMax]
+}
+
+/** Step 50.3: touch look gain by finger speed: slow drags precise, fast flicks turn far. `px` moved in `ms`. */
+export const TOUCH_LOOK = { slow: 0.8, fast: 1.7, from: 250, to: 2200 }
+
+export function touchLookGain(px: number, ms: number): number {
+  const speed = Math.abs(px) / Math.max(1, ms) * 1000
+  const u = Math.max(0, Math.min(1, (speed - TOUCH_LOOK.from) / (TOUCH_LOOK.to - TOUCH_LOOK.from)))
+  return TOUCH_LOOK.slow + (TOUCH_LOOK.fast - TOUCH_LOOK.slow) * u * u * (3 - 2 * u)
+}
+
+/** Look plan Step 52.3: shakes do not stack past a cap. A new shake on top of one already running adds only
+ *  `stack` of the smaller one to the larger, never past `cap`. */
+export const SHAKE = { cap: 0.85, stack: 0.35 }
+
+export function stackTrauma(cur: number, add: number): number {
+  if (!(add > 0)) return cur
+  const hi = Math.max(cur, add)
+  const lo = Math.min(cur, add)
+  return Math.min(SHAKE.cap, hi + lo * SHAKE.stack)
+}
+
+/** Look plan Step 52.2: a short low camera when a core breaks near you: 1 s, skippable, not with Reduce Motion.
+ *  The camera drops low beside the line from you to the core and looks up at it. */
+export const CORE_CAM = { time: 1.0, ease: 0.25, range: 70, back: 6.5, side: 2.4, height: 0.7, lookUp: 2.6 }
+
+/** Where the core-break camera sits (x, y above the ground there, z) and looks (x, y above the core's ground, z). */
+export function coreCamSpot(px: number, pz: number, cx: number, cz: number, t: number): { x: number; y: number; z: number; lx: number; ly: number; lz: number } {
+  let dx = cx - px
+  let dz = cz - pz
+  const d = Math.hypot(dx, dz) || 1
+  dx /= d
+  dz /= d
+  // from the core back toward you, a little to the side, drifting sideways over the shot
+  const back = Math.min(CORE_CAM.back, d * 0.8)
+  const side = CORE_CAM.side * (0.7 + 0.6 * Math.min(1, t / CORE_CAM.time))
+  return {
+    x: cx - dx * back + -dz * side,
+    y: CORE_CAM.height,
+    z: cz - dz * back + dx * side,
+    lx: cx,
+    ly: CORE_CAM.lookUp,
+    lz: cz,
+  }
+}
+
+export function wantsCoreCam(dist: number, reduceMotion: boolean, pinned: boolean): boolean {
+  return !reduceMotion && !pinned && dist <= CORE_CAM.range
 }

@@ -1,4 +1,6 @@
+import { lookFor } from './map-look.ts'
 import * as THREE from 'three'
+import { seeThroughWorld } from './see-through.ts'
 import {
   ELEMENTS,
   FIELD_LIMIT,
@@ -14,17 +16,21 @@ import type { ConcreteTier } from './perf.ts'
 import { buildNature, detailGround, useScannedRock } from './nature.ts'
 import { RUINS, ruinAt } from './ruins.ts'
 import { buildRuins } from './ruin-visuals.ts'
-import { buildFortress } from './fortress-visuals.ts'
+import { buildFortress, type FortressLooks } from './fortress-visuals.ts'
 import { fortressFeatures } from './fortress.ts'
 import { buildBackdrop } from './backdrop.ts'
+import { buildFarRidges } from './skyline.ts'
+import { buildLife } from './life.ts'
 import { ROAD, roadX } from './outposts.ts'
 import { currentMap } from './maps.ts'
 import { buildGroundChunks, type GroundChunks } from './ground-chunks.ts'
 import { GROUND_LOD, usesLevels } from './ground-lod.ts'
-import { HAZARDS as TERRAIN_HAZARDS, LAGOON, LAGOON_DRY, heightAt, naturalHeight, ridgeColliders, RIDGES } from './terrain.ts'
+import { BOWL, HAZARDS as TERRAIN_HAZARDS, LAGOON, LAGOON_DRY, edgeCircles, heightAt, naturalHeight, ridgeColliders, RIDGES } from './terrain.ts'
 import { distToSegment } from './sim.ts'
 import { CITY, STONE_LOOK } from './base-plan.ts'
 import { buildBases } from './bases.ts'
+import { buildRoadLanterns } from './road-props.ts'
+import { buildCaldera } from './caldera-visuals.ts'
 import { buildSurfaces } from './surfaces.ts'
 
 export interface Hazard {
@@ -58,6 +64,8 @@ export interface World {
   pressGrass(x: number, z: number, strength: number): void
   /** Flatten the grass in a ring rolling out from (x, z) (an air slam or gust, MASTER_PLAN 6.4). */
   waveGrass(x: number, z: number, strength: number): void
+  /** Look plan Step 77.1: a big blast at (x, z) (0..1) scatters the birds near it. */
+  startle(x: number, z: number, strength: number): void
   /** The player standing in the grass: blades part around them (strength 0..1). */
   treadGrass(x: number, z: number, strength: number): void
   /** Something touched the lagoon at (x, z): a ripple ring if it is open water (MASTER_PLAN 3.6). */
@@ -72,6 +80,8 @@ export interface World {
   primeGround(x: number, z: number): void
   /** The ground chunks: count per level, triangles, levels built, chunks waiting for theirs (10.15). */
   groundInfo(): ReturnType<GroundChunks['info']>
+  /** The fortress's breakable looks on a fortress map (10.9: `setBreak(id, share)`), else null. */
+  fortress: FortressLooks | null
   /** Take everything this world added out of the scene and free its GPU memory (a map switch, MASTER_PLAN 8.7). */
   dispose(): void
 }
@@ -211,8 +221,8 @@ function flags(x: number, z: number, size: number, rot: number): void {
 }
 
 function paintEarth(x: number, z: number, nl: number, nm: number): void {
-  const g = ELEMENTS.earth.ground
-  const a = ELEMENTS.earth.groundAlt
+  const g = lookFor(currentMap().id).land.earth.ground
+  const a = lookFor(currentMap().id).land.earth.groundAlt
   const body = nl * 0.4
   pr = g[0] + (a[0] - g[0]) * body
   pg = g[1] + (a[1] - g[1]) * body
@@ -248,8 +258,8 @@ function paintEarth(x: number, z: number, nl: number, nm: number): void {
 }
 
 function paintFire(x: number, z: number, nl: number, nm: number): void {
-  const g = ELEMENTS.fire.ground
-  const a = ELEMENTS.fire.groundAlt
+  const g = lookFor(currentMap().id).land.fire.ground
+  const a = lookFor(currentMap().id).land.fire.groundAlt
   voronoi(x * 0.3 + 7.7, z * 0.3 - 3.3)
   const edge = vF2 - vF1
   const ox = clamp01(nl * 1.3 - 0.15)
@@ -282,8 +292,8 @@ function paintFire(x: number, z: number, nl: number, nm: number): void {
 }
 
 function paintAir(x: number, z: number, nl: number, nm: number): void {
-  const g = ELEMENTS.air.ground
-  const a = ELEMENTS.air.groundAlt
+  const g = lookFor(currentMap().id).land.air.ground
+  const a = lookFor(currentMap().id).land.air.groundAlt
   pr = g[0] + (a[0] - g[0]) * nl * 0.55
   pg = g[1] + (a[1] - g[1]) * nl * 0.55
   pb = g[2] + (a[2] - g[2]) * nl * 0.55
@@ -319,8 +329,8 @@ function paintAir(x: number, z: number, nl: number, nm: number): void {
 }
 
 function paintWater(x: number, z: number, nl: number, nm: number): void {
-  const g = ELEMENTS.water.ground
-  const a = ELEMENTS.water.groundAlt
+  const g = lookFor(currentMap().id).land.water.ground
+  const a = lookFor(currentMap().id).land.water.groundAlt
   const R = LAGOON.r
   const dx = x - LAGOON.x
   const dz = z - LAGOON.z
@@ -398,6 +408,37 @@ const MORTAR_COLORS: [number, number, number][] = [
  * phone), so a 128 x 128 version is painted at once and the full one in short slices between frames,
  * then swapped in. `cancel()` stops it (the world is being replaced).
  */
+// Look plan Step 60: the painted ground's pixels, kept so effects can take the colour of the ground they come from
+// (the biggest painting done so far; sRGB bytes, rows along z)
+let groundPx: { data: Uint8ClampedArray; size: number; world: number } | null = null
+
+/** The painted ground colour (0xRRGGBB, sRGB) at (x, z); a plain soil brown before the ground is painted. */
+export function groundColorAt(x: number, z: number): number {
+  const g = groundPx
+  if (!g) return 0x8a7a5e
+  const fx = Math.max(0, Math.min(g.size - 1, Math.round((x / g.world + 0.5) * (g.size - 1))))
+  const fz = Math.max(0, Math.min(g.size - 1, Math.round((z / g.world + 0.5) * (g.size - 1))))
+  const o = (fz * g.size + fx) * 4
+  return (g.data[o] << 16) | (g.data[o + 1] << 8) | g.data[o + 2]
+}
+
+/** A 256 px (at most) copy of a painting's colours for `groundColorAt` (1 MB at most, not the whole picture). */
+function keepColors(data: Uint8ClampedArray, size: number): { data: Uint8ClampedArray; size: number; world: number } {
+  const n = Math.min(256, size)
+  const step = size / n
+  const out = new Uint8ClampedArray(n * n * 4)
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const o = ((Math.floor(y * step) * size) + Math.floor(x * step)) * 4
+      const d = (y * n + x) * 4
+      out[d] = data[o]
+      out[d + 1] = data[o + 1]
+      out[d + 2] = data[o + 2]
+    }
+  }
+  return { data: out, size: n, world: WORLD_HALF * 2 }
+}
+
 function paintGround(): { tex: THREE.CanvasTexture; full(onDone: (tex: THREE.CanvasTexture) => void): () => void } {
   // a big map (10.15, the Long Road's 1.6 km) keeps about the same metres a pixel on a computer: 2048 px;
   // a phone stays at 1024 (16 MB more texture memory is too much there)
@@ -447,6 +488,7 @@ function paintCanvas(size: number): { rows: Generator<void>; finish(): void; tex
     finish() {
       ctx.putImageData(img, 0, 0)
       tex.needsUpdate = true
+      if (!groundPx || groundPx.size < Math.min(size, 256) || groundPx.world !== WORLD_HALF * 2) groundPx = keepColors(img.data, size)
     },
     tex,
   }
@@ -567,10 +609,24 @@ function* paintRows(size: number, data: Uint8ClampedArray): Generator<void> {
             rg += ROAD_COLORS[i][1] * S[i]
             rb += ROAD_COLORS[i][2] * S[i]
           }
-          const rut = 1 - smooth(0, 0.5, Math.abs(rd - 1.15))
-          const tone = 0.94 + gFine * 0.12 - rut * 0.08
-          mixTo(rr * tone, rg * tone, rb * tone, 0.55 * smooth(0, 0.75, k))
+          // Step 70: two cart ruts worn into it (darker, a pale ridge between)
+          const rut = 1 - smooth(0, 0.38, Math.abs(rd - 1.15))
+          const crown = 1 - smooth(0, 0.5, rd)
+          const tone = 0.94 + gFine * 0.12 - rut * 0.2 + crown * 0.05
+          mixTo(rr * tone, rg * tone, rb * tone, 0.6 * smooth(0, 0.75, k))
+          // stepping stones out from each city's gate onto its road
+          if (!noCities && S[7] < CITY.wallR + 18) {
+            const step = (1 - smooth(CITY.wallR + 7, CITY.wallR + 18, S[7] + (rag - 0.5) * 3)) * (1 - smooth(1.7, 2.7, rd))
+            if (step > 0) {
+              flags(x, z, 1.15, 0.4)
+              mixTo(150 * fS, 142 * fS, 128 * fS, step * 0.75 * (1 - fM))
+              mixTo(70, 62, 52, step * 0.6 * fM)
+            }
+          }
         }
+        // worn, paler grass along the shoulders
+        const edge = smooth(3.2, 4.6, rd) * (1 - smooth(5.2, 7.2, rd))
+        if (edge > 0) mixTo(pr * 1.1 + 8, pg * 1.05 + 5, pb * 0.9, edge * 0.32)
       }
 
       // central plaza: flagstones with an element-coloured inlay ring
@@ -688,6 +744,8 @@ function* paintRows(size: number, data: Uint8ClampedArray): Generator<void> {
         } else {
           mixTo(226, 242, 248, (1 - smooth(0, h.r * 0.5, e)) * 0.5)
           if (gFine > 0.9) mixTo(250, 253, 255, (1 - smooth(0, h.r * 0.5, e)) * 0.8)
+          // Step 76.2: frost creeps out onto the grass in fingers
+          mixTo(214, 232, 240, (1 - smooth(0, h.r * 0.95, e)) * smooth(0.42, 0.68, noise(x * 0.55 + h.z, z * 0.55 - h.x)) * 0.45)
         }
       }
 
@@ -1124,6 +1182,7 @@ export function buildWorld(scene: THREE.Scene): World {
     was?.dispose()
   })
   detailGround(groundMat)
+  groundMat.userData.solid = true // never see-through (Step 51)
   const ground = buildGroundChunks(WORLD_HALF, groundMat, heightAt)
   scene.add(ground.group)
   const groundBudget = matchMedia('(pointer: coarse)').matches ? GROUND_LOD.builds.touch : GROUND_LOD.builds.desktop
@@ -1272,7 +1331,7 @@ export function buildWorld(scene: THREE.Scene): World {
   }
 
   // The lagoon, lava pools and ice pools (surfaces.ts).
-  const surfaces = buildSurfaces(scene, LAGOON, LAGOON_DRY, HAZARDS)
+  const surfaces = buildSurfaces(scene, LAGOON, LAGOON_DRY, HAZARDS, BOWL.lake ?? null)
 
   const rand = mulberry32(11)
   const scatter = (
@@ -1402,20 +1461,32 @@ export function buildWorld(scene: THREE.Scene): World {
   // Ridges: rocky outcrops along each crest, and colliders so fighters go around them.
   addRidgeRocks(scene)
   for (const c of ridgeColliders()) colliders.push(c)
+  // look plan Step 86: a bowl map's round field edge
+  for (const c of edgeCircles()) colliders.push(c)
+  // look plan Step 88: the Mirror Shrine's island and the causeways on a lake map
+  const caldera = BOWL.lake ? buildCaldera(scene, BOWL.lake, BOWL.steps) : null
+  if (caldera) for (const c of caldera.colliders) colliders.push(c)
   // Trees, grass, bushes and rocks (already at terrain height); tree trunks block movement.
   const nature = buildNature(scene)
   for (const c of nature.colliders) colliders.push(c)
   // The bastions' walls, landmarks and props (bases.ts).
   const bases = cityless ? null : buildBases(scene)
   if (bases) for (const c of bases.colliders) colliders.push(c)
+  // Stone lanterns along the roads (look plan Step 70; no colliders, placed at world height).
+  if (!cityless) buildRoadLanterns(scene)
   // The Ruined Plain's fallen buildings (MASTER_PLAN 8.8; none on maps without ruins).
   buildRuins(scene)
   for (const site of RUINS) for (const c of site.colliders) colliders.push(c)
   // The Hollow Citadel's castle (Fortress Siege 10.4; placed at world height itself).
   const fortDef = currentMap().fortress
-  if (fortDef) buildFortress(scene, fortressFeatures(fortDef))
+  const fortLooks = fortDef ? buildFortress(scene, fortressFeatures(fortDef)) : null
   // The land past the rim and, on some maps, a great city on the horizon (scenery only).
   buildBackdrop(scene, currentMap().backdrop ?? null)
+  // Look plan Step 75.3: layered far mountains in haze on maps with no backdrop (not the citadel's road)
+  const farRidges = !currentMap().backdrop && !currentMap().fortress
+  if (farRidges) buildFarRidges(scene)
+  // Step 77: birds over the field and, past the far ridges, a distant battle
+  const life = buildLife(scene, farRidges)
 
   // Everything above was placed on flat ground at y = 0: lift it onto the terrain.
   for (const child of scene.children) {
@@ -1438,6 +1509,10 @@ export function buildWorld(scene: THREE.Scene): World {
   }
 
   const added = scene.children.filter((c) => !before.has(c))
+  // Step 51: tall world parts get a dithered hole round the camera's sight line to the player (see-through.ts)
+  let seeMats = 0
+  for (const o of added) if (o !== ground.group) seeMats += seeThroughWorld(o)
+  ;(scene.userData as { seeMats?: number }).seeMats = seeMats
 
   return {
     dispose() {
@@ -1451,6 +1526,7 @@ export function buildWorld(scene: THREE.Scene): World {
     },
     primeGround: (x: number, z: number) => ground.prime(x, z),
     groundInfo: () => ground.info(),
+    fortress: fortLooks,
     colliders,
     hazards: HAZARDS,
     cores,
@@ -1471,6 +1547,10 @@ export function buildWorld(scene: THREE.Scene): World {
     },
     waveGrass(x: number, z: number, strength: number) {
       nature.wave(x, z, strength)
+      life.startle(x, z, strength)
+    },
+    startle(x: number, z: number, strength: number) {
+      life.startle(x, z, strength)
     },
     treadGrass(x: number, z: number, strength: number) {
       nature.tread(x, z, strength)
@@ -1484,12 +1564,17 @@ export function buildWorld(scene: THREE.Scene): World {
     heat: surfaces.heat,
     setPlantDetail(tier: ConcreteTier) {
       nature.setDetail(tier)
+      life.setTier(tier)
+      // look plan Step 14.3: Low has no bloom, so the brazier flames get soft halos there
+      bases?.setHalos(tier === 'low')
     },
     update(time: number, cam: { x: number; y: number; z: number }) {
       ground.update(cam.x, cam.z, groundBudget)
       nature.update(time, cam)
+      life.update(time)
       bases?.update(time, cam)
       surfaces.update(time)
+      caldera?.update(time)
       for (const crystal of crystals) {
         crystal.rotation.y = time * 0.6
         crystal.position.y = 2.15 + Math.sin(time * 2) * 0.06

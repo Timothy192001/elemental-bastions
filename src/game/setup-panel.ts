@@ -227,9 +227,15 @@ export class SetupPanel {
     // the map (MASTER_PLAN 8.7): the maps this mode is played on
     const map = normalizeMap(this.setup.map)
     this.mapRow.replaceChildren(
-      ...mapList().filter((m) => modeOnMap(mode.id, m.id)).map((m) => {
-        const b = this.option(`map:${m.id}`, m.name, null, m.id === map, () => this.pick({ map: m.id }))
+      // a hidden map (Step 86) shows only while it is the one picked (a ?map= link); main's mode-first menu shows
+      // only the maps the chosen mode is played on
+      ...mapList().filter((m) => modeOnMap(mode.id, m.id) && (!m.hidden || m.id === map)).map((m) => {
+        const b = this.option(`map:${m.id}`, m.name, m.short ?? null, m.id === map, () => this.pick({ map: m.id }))
         b.title = m.blurb
+        // look plan Step 84: the map's preview behind its name (baked by tools/shots/map-previews.cjs)
+        b.classList.add('ebq-map')
+        // a url() in a custom property resolves against the stylesheet that uses it (dist/assets/), so give it a full URL
+        b.style.setProperty('--pv', `url("${new URL(`maps/${m.id}.jpg`, document.baseURI).href}")`)
         return b
       }),
     )

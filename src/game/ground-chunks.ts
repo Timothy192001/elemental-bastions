@@ -17,7 +17,8 @@ export interface GroundChunks {
   /** Build every level the chunks around (x, z) want, now (match start: no coarse ground under the player). */
   prime(x: number, z: number): void
   dispose(): void
-  info(): { chunks: number; levels: number[]; triangles: number; built: number; waiting: number }
+  /** `meshes`: ground meshes drawn now (chunks plus merged far blocks), before view culling */
+  info(): { chunks: number; levels: number[]; triangles: number; built: number; waiting: number; meshes: number }
 }
 
 interface Chunk {
@@ -27,6 +28,50 @@ interface Chunk {
   want: number
   geos: (THREE.BufferGeometry | undefined)[]
   d: number
+}
+
+interface Super {
+  level: number
+  members: Chunk[]
+  mesh: THREE.Mesh
+}
+
+/** [level, block side in chunks]: finest first */
+const MERGE: readonly [number, number][] = [
+  [2, 2],
+  [3, 4],
+]
+
+/** Join chunk geometries (position, normal, uv, index) into one. */
+function joinGeos(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  let verts = 0
+  let idx = 0
+  for (const g of geos) {
+    verts += g.getAttribute('position').count
+    idx += g.index?.count ?? 0
+  }
+  const pos = new Float32Array(verts * 3)
+  const nor = new Float32Array(verts * 3)
+  const uv = new Float32Array(verts * 2)
+  const ind = verts > 65535 ? new Uint32Array(idx) : new Uint16Array(idx)
+  let v = 0
+  let k = 0
+  for (const g of geos) {
+    const n = g.getAttribute('position').count
+    pos.set(g.getAttribute('position').array as Float32Array, v * 3)
+    nor.set(g.getAttribute('normal').array as Float32Array, v * 3)
+    uv.set(g.getAttribute('uv').array as Float32Array, v * 2)
+    const src = g.index?.array ?? []
+    for (let i = 0; i < src.length; i++) ind[k++] = src[i] + v
+    v += n
+  }
+  const out = new THREE.BufferGeometry()
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+  out.setAttribute('normal', new THREE.BufferAttribute(nor, 3))
+  out.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
+  out.setIndex(new THREE.BufferAttribute(ind, 1))
+  out.computeBoundingSphere()
+  return out
 }
 
 export function buildGroundChunks(half: number, mat: THREE.Material, height: (x: number, z: number) => number): GroundChunks {
@@ -126,6 +171,44 @@ export function buildGroundChunks(half: number, mat: THREE.Material, height: (x:
     return { spot, mesh, level, want: level, geos, d: 0 }
   })
 
+  // far chunks are drawn merged (phone draw calls, Tim's Long Road): 2 x 2 chunks as one mesh once all four are
+  // at level 2 or coarser, 4 x 4 as one once all sixteen are at 3 or coarser. Their geometries are the kept
+  // levels joined, so a merged block looks exactly like its chunks; inner skirts stay (hidden under the ground).
+  const side = Math.round(Math.sqrt(chunks.length))
+  const supers: Super[] = []
+  if (lod) {
+    for (const [level, f] of MERGE) {
+      const blocks = new Map<number, Chunk[]>()
+      chunks.forEach((c, i) => {
+        const key = Math.floor((i % side) / f) * 1000 + Math.floor(Math.floor(i / side) / f)
+        const list = blocks.get(key) ?? []
+        list.push(c)
+        blocks.set(key, list)
+      })
+      for (const members of blocks.values()) {
+        if (members.length < 2) continue
+        const mesh = new THREE.Mesh(joinGeos(members.map((c) => c.geos[level] as THREE.BufferGeometry)), mat)
+        mesh.receiveShadow = true
+        mesh.matrixAutoUpdate = false
+        mesh.updateMatrix()
+        mesh.visible = false
+        group.add(mesh)
+        supers.push({ level, members, mesh })
+      }
+    }
+  }
+  const mergeFar = () => {
+    for (const c of chunks) c.mesh.visible = true
+    // coarsest blocks first: a chunk inside a shown 4 x 4 block is never drawn by a 2 x 2 one
+    for (let k = supers.length - 1; k >= 0; k--) {
+      const s = supers[k]
+      let on = true
+      for (const c of s.members) if (c.level < s.level || !c.mesh.visible) on = false
+      s.mesh.visible = on
+      if (on) for (const c of s.members) c.mesh.visible = false
+    }
+  }
+
   const show = (c: Chunk, level: number) => {
     if (c.level === level) return
     c.mesh.geometry = c.geos[level] as THREE.BufferGeometry
@@ -140,6 +223,10 @@ export function buildGroundChunks(half: number, mat: THREE.Material, height: (x:
   const order: Chunk[] = []
   const update = (x: number, z: number, budget: number) => {
     if (!lod) return
+    update1(x, z, budget)
+    mergeFar()
+  }
+  const update1 = (x: number, z: number, budget: number) => {
     order.length = 0
     for (const c of chunks) {
       c.d = chunkDistance(c.spot, x, z)
@@ -163,18 +250,28 @@ export function buildGroundChunks(half: number, mat: THREE.Material, height: (x:
     prime: (x, z) => update(x, z, Infinity),
     dispose() {
       for (const c of chunks) for (const g of c.geos) g?.dispose()
+      for (const s of supers) s.mesh.geometry.dispose()
       group.removeFromParent()
     },
     info() {
       let tris = 0
       let waiting = 0
+      let meshes = 0
       const levels = GROUND_LOD.cells.map(() => 0)
       for (const c of chunks) {
         levels[c.level]++
-        tris += (c.mesh.geometry.index?.count ?? 0) / 3
+        if (c.mesh.visible) {
+          tris += (c.mesh.geometry.index?.count ?? 0) / 3
+          meshes++
+        }
         if (c.want !== c.level) waiting++
       }
-      return { chunks: chunks.length, levels, triangles: tris, built, waiting }
+      for (const s of supers) {
+        if (!s.mesh.visible) continue
+        tris += (s.mesh.geometry.index?.count ?? 0) / 3
+        meshes++
+      }
+      return { chunks: chunks.length, levels, triangles: tris, built, waiting, meshes }
     },
   }
 }

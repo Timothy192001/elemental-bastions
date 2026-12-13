@@ -9,15 +9,18 @@ import { plantBlocker } from './fortress-visuals.ts'
 import { ROAD, outsideValley, roadHalf, roadX } from './outposts.ts'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
-import { BASE_POS, FIELD_LIMIT, LAYOUTS, ORDER, WORLD_HALF } from './elements.ts'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { BASE_POS, FIELD_LIMIT, LAYOUTS, ORDER, WORLD_HALF, landIndex } from './elements.ts'
 import { usesLevels } from './ground-lod.ts'
+import { simplifyTo } from './lod.ts'
 import { CITY } from './base-plan.ts'
-import { HAZARDS, LAGOON, RIDGES, TERRAIN, heightAt, slopeAt, surfaceAt, valueNoise } from './terrain.ts'
+import { BOWL, HAZARDS, LAGOON, RIDGES, TERRAIN, heightAt, slopeAt, surfaceAt, valueNoise } from './terrain.ts'
+import { stepAt } from './caldera.ts'
 import { PLANT_SHARE, STORM, WIND_GLSL } from './wind.ts'
 import { AIR } from './air-fx.ts'
 import { WET } from './weather.ts'
 import type { ConcreteTier } from './perf.ts'
+import { FIELD_COLORS, fieldAt, isFlower, lookFor, sideTrees, spotHash } from './map-look.ts'
 
 /** Light through the grass blades (a share of their colour, added as glow). Set by the time of day (sky.ts
  * `bladeGlow`): sunlight shines through thin blades, moonlight hardly does. */
@@ -43,8 +46,7 @@ const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)
 const COUNT = coarse
   ? { pines: 80, maples: 45, grass: 8000, bushes: 160, rocks: 150 }
   : { pines: 150, maples: 90, grass: 11000, bushes: 260, rocks: 220 }
-// Leafy crowns: a lumpy, smooth-shaded ball per clump (more subdivided on desktop).
-const CLUMP_DETAIL = coarse ? 1 : 2
+// Leafy crowns (Step 67): clusters of leaf cards, see TREE_LOOK.
 
 // ---------------- tileable detail textures ----------------
 
@@ -119,7 +121,27 @@ function flatNormal(): THREE.DataTexture {
  * pattern (base zones, paths, lava cracks); grass, dirt and rock detail is laid over it by world
  * position: rock on steep slopes and ridges, dirt in worn patches, grass elsewhere.
  */
-export function detailGround(mat: THREE.MeshStandardMaterial): void {
+/** Look plan Step 65: shared ground-shader switches. `bomb` breaks up the tiling (a second, turned copy of the
+ *  grass and dirt blended in by a large noise; 0 on Low, the map's `look.bomb` on Medium / High: a uniform, never a
+ *  new program); `tri` turns on triplanar rock on steep ground. Set by `game.ts` with the quality tier. */
+export const GROUND_DETAIL = {
+  bomb: { value: 1 },
+  tri: { value: 1 },
+  /** Step 94.3: cloud shadows drifting over the ground (the map's `look.cloudShadow` on Medium / High, 0 on Low) and
+   *  their clock (seconds; `nature.update`) */
+  cloud: { value: 0 },
+  cloudT: { value: 0 },
+}
+
+/** Step 94.3: the cloud shadows' size (noise scale per metre), drift (m/s along x and z) and how much sky they cover */
+export const CLOUD_SHADOW = { scale: 0.0042, drift: [2.4, 1.1], cover: [0.5, 0.72] }
+
+/** The ground detail textures, made once per page and shared by every ground material (look plan Step 97: they
+ *  were painted again and the photos loaded again on every world build, and never freed, so each map switch left
+ *  eleven textures on the GPU). The procedural ones stand in until each photo arrives. */
+let detailTex: Record<'tGrass' | 'tDirt' | 'tRock' | 'tPatch' | 'nGrass' | 'nDirt' | 'nRock', { value: THREE.Texture }> | null = null
+function groundDetailTextures(): NonNullable<typeof detailTex> {
+  if (detailTex) return detailTex
   const size = coarse ? 256 : 512
   const grass = detailTexture(size, 11, (n, f) => [70 + 60 * n + 40 * f, 96 + 70 * n + 30 * f, 38 + 30 * n])
   const dirt = detailTexture(size, 23, (n, f) => [112 + 50 * n + 40 * f, 88 + 40 * n + 30 * f, 62 + 30 * n + 20 * f])
@@ -131,7 +153,7 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
   const patches = detailTexture(128, 53, (n) => [255 * n, 255 * n, 255 * n])
   patches.colorSpace = THREE.NoColorSpace
   const flat = flatNormal()
-  const u = {
+  const t = {
     tGrass: { value: grass as THREE.Texture },
     tDirt: { value: dirt as THREE.Texture },
     tRock: { value: rock as THREE.Texture },
@@ -139,30 +161,41 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
     nGrass: { value: flat as THREE.Texture },
     nDirt: { value: flat as THREE.Texture },
     nRock: { value: flat as THREE.Texture },
+  }
+  // Load the photos; each swaps in when ready (in every ground material at once: they share these uniforms).
+  const loader = new THREE.TextureLoader()
+  const load = (file: string, color: boolean, slot: { value: THREE.Texture }) => {
+    loader.load(`./textures/${file}.jpg`, (tex) => {
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping
+      tex.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace
+      tex.anisotropy = coarse ? 4 : 8
+      slot.value = tex
+    })
+  }
+  load(`${PHOTO.grass}_col`, true, t.tGrass)
+  load(`${PHOTO.dirt}_col`, true, t.tDirt)
+  load(`${PHOTO.rock}_col`, true, t.tRock)
+  load(`${PHOTO.grass}_nor`, false, t.nGrass)
+  load(`${PHOTO.dirt}_nor`, false, t.nDirt)
+  load(`${PHOTO.rock}_nor`, false, t.nRock)
+  detailTex = t
+  return t
+}
+
+export function detailGround(mat: THREE.MeshStandardMaterial): void {
+  const u = {
+    ...groundDetailTextures(),
     uBump: { value: PHOTO.bump },
     // a dry grassland map (MASTER_PLAN 8.8): bleached grass, few mud patches; 0 on the first map
     uDry: { value: currentMap().ground?.dry ?? 0 },
   }
-  // Load the photos; each swaps in when ready.
-  const loader = new THREE.TextureLoader()
-  const load = (file: string, color: boolean, slot: { value: THREE.Texture }) => {
-    loader.load(`./textures/${file}.jpg`, (t) => {
-      t.wrapS = t.wrapT = THREE.RepeatWrapping
-      t.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace
-      t.anisotropy = coarse ? 4 : 8
-      slot.value = t
-    })
-  }
-  load(`${PHOTO.grass}_col`, true, u.tGrass)
-  load(`${PHOTO.dirt}_col`, true, u.tDirt)
-  load(`${PHOTO.rock}_col`, true, u.tRock)
-  load(`${PHOTO.grass}_nor`, false, u.nGrass)
-  load(`${PHOTO.dirt}_nor`, false, u.nDirt)
-  load(`${PHOTO.rock}_nor`, false, u.nRock)
-
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, u)
     shader.uniforms.uWet = WET
+    shader.uniforms.uBomb = GROUND_DETAIL.bomb
+    shader.uniforms.uTri = GROUND_DETAIL.tri
+    shader.uniforms.uCloud = GROUND_DETAIL.cloud
+    shader.uniforms.uCloudT = GROUND_DETAIL.cloudT
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWorldPos;\nvarying vec3 vWorldNormal;')
       .replace(
@@ -185,6 +218,10 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
         uniform float uBump;
         uniform float uWet;
         uniform float uDry;
+        uniform float uBomb;
+        uniform float uTri;
+        uniform float uCloud;
+        uniform float uCloudT;
         float gPuddle;
         float gDirtW;
         float gRockW;
@@ -202,6 +239,13 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
           vec3 g = mix(texture2D(tGrass, w * 0.31).rgb, texture2D(tGrass, w * 0.053).rgb, 0.28);
           vec3 d = mix(texture2D(tDirt, w * 0.27).rgb, texture2D(tDirt, w * 0.047).rgb, 0.28);
           vec3 r = mix(texture2D(tRock, w * 0.17).rgb, texture2D(tRock, w * 0.035).rgb, 0.4);
+          // Step 65.1: a second copy turned 45 degrees and shifted, blended in by a large noise: no tile repeats
+          if (uBomb > 0.0) {
+            float bm = smoothstep(0.36, 0.64, texture2D(tPatch, w * 0.061 + 0.33).r) * uBomb;
+            vec2 rw = mat2(0.7071, -0.7071, 0.7071, 0.7071) * w;
+            g = mix(g, mix(texture2D(tGrass, rw * 0.29 + 0.41).rgb, g, 0.3), bm);
+            d = mix(d, mix(texture2D(tDirt, rw * 0.25 + 0.17).rgb, d, 0.3), bm);
+          }
           if (gNear > 0.0) {
             g = mix(g, g * (texture2D(tGrass, w * 0.93 + 0.37).rgb * 1.6 + 0.2), 0.45 * gNear);
             d = mix(d, d * (texture2D(tDirt, w * 0.87 + 0.21).rgb * 1.6 + 0.2), 0.45 * gNear);
@@ -218,6 +262,14 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
           // rain (MASTER_PLAN 3.7): the dips turn to mud, standing puddles in the flattest low spots
           gWetW = max(gWetW, uWet * clamp(low * 1.4 + smoothstep(0.62, 0.8, patch2) * 0.8, 0.0, 1.0) * (1.0 - smoothstep(0.03, 0.09, slope)));
           gPuddle = uWet * smoothstep(0.72, 0.86, patch2 + low * 0.45) * (1.0 - smoothstep(0.012, 0.045, slope));
+          // Step 65.2: rock on steep ground projected from the side it faces, so cliffs do not stretch
+          if (uTri > 0.0 && gRockW > 0.01) {
+            vec3 an = pow(abs(normalize(vWorldNormal)), vec3(4.0));
+            an /= (an.x + an.y + an.z);
+            vec3 rx = mix(texture2D(tRock, vWorldPos.zy * 0.17).rgb, texture2D(tRock, vWorldPos.zy * 0.035).rgb, 0.4);
+            vec3 rz = mix(texture2D(tRock, vWorldPos.xy * 0.17).rgb, texture2D(tRock, vWorldPos.xy * 0.035).rgb, 0.4);
+            r = r * an.y + rx * an.x + rz * an.z;
+          }
           if (uDry > 0.0) {
             // sun-bleached grass, the soil pale and dusty, mud only in the deepest dips
             float gl = dot(g, vec3(0.3, 0.59, 0.11));
@@ -241,6 +293,12 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
           diffuseColor.rgb = mix(diffuseColor.rgb, tinted, 0.88);
           // soaked ground is darker; a puddle is darker still (it shows the sky instead)
           diffuseColor.rgb *= mix(1.0, 0.68, uWet * (1.0 - gRockW * 0.3)) * mix(1.0, 0.4, gPuddle);
+          // Step 94.3: slow cloud shadows drifting across the land
+          if (uCloud > 0.0) {
+            vec2 cw = (w - vec2(${CLOUD_SHADOW.drift[0].toFixed(2)}, ${CLOUD_SHADOW.drift[1].toFixed(2)}) * uCloudT) * ${CLOUD_SHADOW.scale.toFixed(4)};
+            float cs = smoothstep(${CLOUD_SHADOW.cover[0].toFixed(2)}, ${CLOUD_SHADOW.cover[1].toFixed(2)}, texture2D(tPatch, cw + 0.29).r * 0.65 + texture2D(tPatch, cw * 2.3 + 0.71).r * 0.35);
+            diffuseColor.rgb *= 1.0 - uCloud * cs;
+          }
         }`,
       )
       .replace(
@@ -304,12 +362,29 @@ function loadRock(file: string): Promise<{ geo: THREE.BufferGeometry; mat: THREE
  * Swap an instanced stand-in rock (a radius-1 dodecahedron) for a scanned one once it loads, sized to
  * cover the same space: 2 m across, sunk a little into the ground. `tall` stretches it upward.
  */
-export function useScannedRock(target: THREE.InstancedMesh | THREE.InstancedMesh[], file: string, tall = 1, tint = 0xffffff): void {
+/** Scanned rock swaps asked for, done and failed (test hook `lookInfo().rocks`). */
+export const ROCK_SWAPS = { asked: 0, done: 0, failed: 0 }
+
+export function useScannedRock(target: THREE.InstancedMesh | THREE.InstancedMesh[], file: string, tall = 1, tint = 0xffffff, weather = false, maxTris = 0): void {
   const meshes = Array.isArray(target) ? target : [target]
   if (meshes.length === 0) return
+  ROCK_SWAPS.asked++
   void loadRock(file).then((r) => {
-    if (!r) return
+    if (!r) {
+      ROCK_SWAPS.failed++
+      return
+    }
+    ROCK_SWAPS.done++
     const geo = r.geo.clone()
+    // smoothness pass (Tim, 12 Dec, Duel "laggy"): small rocks drawn hundreds of times (the ruins' rubble) take a
+    // simplified copy: the full scan is ~700 triangles a rock, drawn again for the shadow
+    if (maxTris > 0 && geo.index && geo.index.count / 3 > maxTris) {
+      const pos = geo.attributes.position
+      const nor = geo.attributes.normal
+      const uv = geo.attributes.uv
+      const s = simplifyTo({ positions: pos.array, index: geo.index.array, normals: nor?.array, uvs: uv?.array }, maxTris, 0.6)
+      geo.setIndex(new THREE.BufferAttribute(s.index, 1))
+    }
     geo.scale(2, 2 * tall, 2)
     geo.computeBoundingBox()
     const h = geo.boundingBox ? geo.boundingBox.max.y : 1
@@ -321,6 +396,7 @@ export function useScannedRock(target: THREE.InstancedMesh | THREE.InstancedMesh
     mat.metalnessMap = null
     mat.metalness = 0
     mat.aoMapIntensity = 0.6
+    if (weather) weatherRock(mat)
     // one geometry and material for every mesh (a big map's rock cells share them, 10.13)
     const oldGeo = new Set(meshes.map((m) => m.geometry))
     const oldMat = new Set(meshes.map((m) => m.material as THREE.Material))
@@ -333,6 +409,41 @@ export function useScannedRock(target: THREE.InstancedMesh | THREE.InstancedMesh
     for (const g of oldGeo) g.dispose()
     for (const m of oldMat) m.dispose()
   })
+}
+
+/** Look plan Step 69.2: moss on the tops of rocks in Earth's land and soot in Fire's. Each rock's amount rides on
+ *  its instance colour above 1 (green: moss, red: soot), which is then dropped so the rock keeps its own colour. */
+export const ROCK_WEATHER = { moss: 0x4f6a2c, mossTop: [0.3, 0.8], soot: 0.55 }
+
+function weatherRock(mat: THREE.MeshStandardMaterial): void {
+  const moss = new THREE.Color(ROCK_WEATHER.moss)
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uMoss = { value: moss }
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vEbRock;')
+      .replace(
+        '#include <color_vertex>',
+        `#include <color_vertex>
+        #ifdef USE_INSTANCING_COLOR
+          vEbRock = vec2(max(0.0, instanceColor.g - 1.0), max(0.0, instanceColor.r - 1.0));
+          vColor = vec3(1.0);
+        #else
+          vEbRock = vec2(0.0);
+        #endif`,
+      )
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vEbRock;\nuniform vec3 uMoss;')
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        {
+          float ebTop = smoothstep(${ROCK_WEATHER.mossTop[0].toFixed(2)}, ${ROCK_WEATHER.mossTop[1].toFixed(2)}, dot(normalize(vNormal), normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)));
+          diffuseColor.rgb = mix(diffuseColor.rgb, uMoss * (0.7 + 0.5 * diffuseColor.g), clamp(vEbRock.x * ebTop, 0.0, 1.0));
+          diffuseColor.rgb *= 1.0 - vEbRock.y * ${ROCK_WEATHER.soot.toFixed(2)} * (0.5 + 0.5 * (1.0 - ebTop));
+        }`,
+      )
+  }
+  mat.customProgramCacheKey = () => 'eb-rock-weather'
 }
 
 // ---------------- placement ----------------
@@ -355,6 +466,9 @@ function blocked(x: number, z: number, pad: number): boolean {
   }
   if (Math.hypot(x - LAGOON.x, z - LAGOON.z) < LAGOON.r + 2) return true
   for (const h of HAZARDS) if (Math.hypot(x - h.x, z - h.z) < h.r + 3) return true
+  // look plan Step 88 / 91: nothing grows in a lake (or on its island: the shrine's cedar stands alone) or the paddies
+  if (BOWL.lake && Math.hypot(x, z) < BOWL.lake.r + 2 + pad * 0.5) return true
+  for (const t of BOWL.steps) if (stepAt(t, x, z)) return true
   return false
 }
 
@@ -383,29 +497,6 @@ function onRidge(x: number, z: number): boolean {
     if (Math.hypot(x - (r.ax + abx * t), z - (r.az + abz * t)) < r.width * 0.8) return true
   }
   return false
-}
-
-/**
- * A leafy clump: a sphere pushed in and out by a little noise (the same push wherever faces share a
- * corner, so it stays closed), with smooth normals: soft, lumpy foliage instead of a faceted gem.
- */
-function leafClump(detail: number, seed: number): THREE.BufferGeometry {
-  const ico = new THREE.IcosahedronGeometry(1, detail)
-  ico.deleteAttribute('normal')
-  ico.deleteAttribute('uv')
-  const g = mergeVertices(ico, 1e-4)
-  const p = g.getAttribute('position') as THREE.BufferAttribute
-  const v = new THREE.Vector3()
-  for (let i = 0; i < p.count; i++) {
-    v.fromBufferAttribute(p, i)
-    const n = valueNoise(v.x * 1.7 + seed, v.z * 1.7 - v.y * 1.3) * 0.6 + valueNoise(v.x * 3.9 - v.y * 2.1, v.z * 3.9 + seed) * 0.4
-    v.multiplyScalar(1 + n * 0.22)
-    // a flatter underside, like a crown that hangs over its own shade
-    if (v.y < 0) v.y *= 0.82
-    p.setXYZ(i, v.x, v.y, v.z)
-  }
-  g.computeVertexNormals()
-  return g
 }
 
 /**
@@ -459,6 +550,194 @@ function leafLook(shader: { vertexShader: string; fragmentShader: string }): voi
     )
 }
 
+/** Look plan Step 67: trees made of a branching trunk and crowns of alpha-cut leaf cards. Numbers here. */
+/** Step 69.1: ferns in the shade of trees: how many (computer / touch phone), how far from a trunk (m), size, colours */
+export const FERNS = { count: 160, phone: 90, near: [1.4, 4.5], size: [0.5, 0.95], colors: [0x5d8a3a, 0x4f7a32, 0x6a9640] }
+
+export const TREE_LOOK = {
+  /** leaf cards in one crown piece, and their size (a crown piece is about 2 m across before its scale) */
+  cards: coarse ? 14 : 20,
+  card: 1.05,
+  /** branches off the trunk (in the trunk's unit space: the trunk is scaled by the tree's height) */
+  branches: 4,
+  /** light through the leaves when the sun is behind them */
+  backLight: 0.32,
+  /** a little light of their own, so the shade side is not black */
+  fill: 0.1,
+  /** Step 67.1 (maps with their own look, not the old meadows): the share of maples that are gold ginkgos and of
+   *  pines that are tall cedars (picked by the tree's spot, so no plant moves); the cedar's height over a pine's,
+   *  its crown layers and their widest */
+  ginkgo: 0.22,
+  ginkgoColors: [0xe8b830, 0xf0c845, 0xd9a520, 0xc8961e],
+  cedar: 0.25,
+  cedarTall: 1.4,
+  cedarLayers: 6,
+  cedarWide: 2.6,
+  cedarColors: [0x24391f, 0x2b4223, 0x30482a],
+  /** bamboo clumps round the field: how many, stalks a clump, its spread (m), stalk height / thickness (in the
+   *  trunk's unit space), the leaf crown size, colours */
+  bamboo: { clumps: 26, stalks: 9, spread: 1.3, tall: 7.5, thin: 0.14, leaf: 0.9, stalk: 0x7d9446, leaves: [0x5f8a34, 0x6e9a3c, 0x557d30] },
+}
+
+/** A trunk 1 m tall (scaled per tree) with branches reaching out into the crown. */
+function branchTrunk(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = []
+  const main = new THREE.CylinderGeometry(0.16, 0.32, 1, 7, 3)
+  main.translate(0, 0.5, 0)
+  // a gentle bend up the trunk
+  const mp = main.getAttribute('position') as THREE.BufferAttribute
+  for (let i = 0; i < mp.count; i++) mp.setX(i, mp.getX(i) + Math.sin(mp.getY(i) * 2.2) * 0.12)
+  main.computeVertexNormals()
+  parts.push(main)
+  for (let k = 0; k < TREE_LOOK.branches; k++) {
+    const a = k * 2.4 + 0.6
+    const y0 = 0.5 + k * 0.1
+    const len = 1.15 - k * 0.12
+    const b = new THREE.CylinderGeometry(0.05, 0.11, 1, 5, 1, true)
+    b.translate(0, 0.5, 0)
+    // lay it out along (cos a, rise, sin a): mostly sideways in unit space (the trunk's scale stretches up)
+    const dir = new THREE.Vector3(Math.cos(a), 0.09, Math.sin(a)).normalize()
+    b.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir))
+    b.scale(len, len, len)
+    b.translate(Math.sin(y0 * 2.2) * 0.12, y0, 0)
+    parts.push(b)
+  }
+  const g = mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)))
+  return g as THREE.BufferGeometry
+}
+
+/** One crown piece: `n` leaf cards round a unit ball, each facing out a little, normals pointing out from the
+ *  middle (so the piece lights like a soft ball, not like flat cards). */
+function leafCards(n: number, seed: number): THREE.BufferGeometry {
+  const r = mulberry32(seed)
+  const pos: number[] = []
+  const nrm: number[] = []
+  const uv: number[] = []
+  const v = new THREE.Vector3()
+  const t1 = new THREE.Vector3()
+  const t2 = new THREE.Vector3()
+  const c = new THREE.Vector3()
+  const up = new THREE.Vector3(0, 1, 0)
+  for (let i = 0; i < n; i++) {
+    // spread over the ball (fibonacci), pushed in a little at random
+    const y = 1 - ((i + 0.5) / n) * 2
+    const rr = Math.sqrt(1 - y * y)
+    const a = i * 2.39996 + r() * 0.5
+    v.set(Math.cos(a) * rr, y * 0.85, Math.sin(a) * rr)
+    c.copy(v).multiplyScalar(0.45 + r() * 0.3)
+    // the card faces out, turned at random about its facing
+    t1.crossVectors(v, Math.abs(v.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : up).normalize()
+    t2.crossVectors(v, t1).normalize()
+    const turn = r() * Math.PI * 2
+    const ex = t1.clone().multiplyScalar(Math.cos(turn)).addScaledVector(t2, Math.sin(turn))
+    const ey = t1.clone().multiplyScalar(-Math.sin(turn)).addScaledVector(t2, Math.cos(turn))
+    const h = (TREE_LOOK.card * (0.8 + r() * 0.4)) / 2
+    const corners = [[-1, -1, 0, 0], [1, -1, 1, 0], [1, 1, 1, 1], [-1, -1, 0, 0], [1, 1, 1, 1], [-1, 1, 0, 1]]
+    for (const [sx, sy, u, w] of corners) {
+      const px = c.x + ex.x * sx * h + ey.x * sy * h
+      const py = c.y + ex.y * sx * h + ey.y * sy * h
+      const pz = c.z + ex.z * sx * h + ey.z * sy * h
+      pos.push(px, py, pz)
+      // the normal points out from the crown's middle through this corner
+      const len = Math.hypot(px, py, pz) || 1
+      nrm.push(px / len, py / len, pz / len)
+      uv.push(u, w)
+    }
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3))
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+  return g
+}
+
+/** The leaf texture: left half pine needle tufts, right half broad leaves (maple, cherry); white, tinted per tree. */
+/**
+ * Step 67 fix: alpha-tested leaf cards lose their leaves in the small mipmaps (the alpha averages below the cut),
+ * so far trees read as bare sticks. Raise the alpha with the mip level being sampled so far crowns stay full.
+ */
+export const CARD_KEEP = { perMip: 0.3 }
+/** Look plan Step 79.1: share of trees left as dead snags on a fully dry map (times `MapDef.ground.dry`). */
+export const DRY_SNAGS = 0.4
+/** Look plan Step 68.2: extra trees on the hills round the field, drawn on High only. */
+export const TREE_TIERS = { highExtra: 70 }
+
+/** Look plan Step 76.2: grass round an ice pool is frosted at its tips (from the edge out to `reach` m). */
+export const ICE_FROST = { reach: 7, color: 0xdcebf2, most: 0.75 }
+function frostAt(x: number, z: number): number {
+  let f = 0
+  for (const h of HAZARDS) {
+    if (h.kind !== 'ice') continue
+    const e = Math.hypot(x - h.x, z - h.z) - h.r
+    if (e < ICE_FROST.reach) f = Math.max(f, 1 - Math.max(0, e) / ICE_FROST.reach)
+  }
+  return f * f * ICE_FROST.most
+}
+const frostCol = new THREE.Color(ICE_FROST.color)
+
+/** Look plan Step 75.2: the shrine's giant cedar (m): spot (beside the centre post, between the roads), trunk, crown. */
+export const SHRINE_TREE = { x: 0, z: 8.5, rot: 0.7, girth: 4.2, height: 24, crownFrom: 9, wide: 9, layers: 8, collider: 1.5, ropeAt: 3.2 }
+function keepCardAlpha(shader: { fragmentShader: string }): void {
+  shader.fragmentShader = shader.fragmentShader.replace(
+    '#include <map_fragment>',
+    `#include <map_fragment>
+    #ifdef USE_MAP
+    {
+      vec2 ebTs = vec2(textureSize(map, 0));
+      vec2 ebDx = dFdx(vMapUv * ebTs);
+      vec2 ebDy = dFdy(vMapUv * ebTs);
+      float ebMip = max(0.0, 0.5 * log2(max(dot(ebDx, ebDx), dot(ebDy, ebDy))));
+      diffuseColor.a *= 1.0 + ebMip * ${CARD_KEEP.perMip.toFixed(2)};
+    }
+    #endif`,
+  )
+}
+
+function leafAtlas(): THREE.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 256
+  c.height = 128
+  const g = c.getContext('2d') as CanvasRenderingContext2D
+  const r = mulberry32(4242)
+  // needles: fans of thin strokes
+  for (let i = 0; i < 26; i++) {
+    const x = 10 + r() * 108
+    const y = 10 + r() * 108
+    const base = r() * Math.PI * 2
+    const sh = 150 + r() * 105
+    g.strokeStyle = `rgb(${sh},${sh},${sh})`
+    g.lineWidth = 1.4
+    for (let k = 0; k < 9; k++) {
+      const a = base + (k - 4) * 0.16
+      const l = 10 + r() * 9
+      g.beginPath()
+      g.moveTo(x, y)
+      g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l)
+      g.stroke()
+    }
+  }
+  // broad leaves: pointed ovals in clusters
+  for (let i = 0; i < 70; i++) {
+    const x = 128 + 10 + r() * 108
+    const y = 10 + r() * 108
+    const sh = 150 + r() * 105
+    g.fillStyle = `rgb(${sh},${sh},${sh})`
+    g.save()
+    g.translate(x, y)
+    g.rotate(r() * Math.PI * 2)
+    g.beginPath()
+    g.moveTo(-8, 0)
+    g.quadraticCurveTo(0, -5, 9, 0)
+    g.quadraticCurveTo(0, 5, -8, 0)
+    g.fill()
+    g.restore()
+  }
+  const t = new THREE.CanvasTexture(c)
+  t.colorSpace = THREE.SRGBColorSpace
+  t.anisotropy = 4
+  return t
+}
+
 // Groves: trees gather where this low-frequency noise is high.
 function grove(x: number, z: number): number {
   return valueNoise(x / 38 + 3.7, z / 38 - 8.1) * 0.7 + valueNoise(x / 13, z / 13) * 0.3
@@ -478,8 +757,10 @@ class Cells {
   private readonly cx: number[] = []
   private readonly cz: number[] = []
   private share = 1
-  constructor(geo: THREE.BufferGeometry, mat: THREE.Material, items: readonly { m: THREE.Matrix4; c?: THREE.Color }[], private readonly far: number, big: boolean) {
-    const groups = new Map<string, { m: THREE.Matrix4; c?: THREE.Color }[]>()
+  // `b` (optional, per item): Step 67 leaf kind for the crown shader, 1 broad leaves / 0 needles (an instanced
+  // attribute `aBroad`, so each cell's mesh gets its own copy of the small geometry)
+  constructor(geo: THREE.BufferGeometry, mat: THREE.Material, items: readonly { m: THREE.Matrix4; c?: THREE.Color; b?: number }[], private readonly far: number, big: boolean) {
+    const groups = new Map<string, { m: THREE.Matrix4; c?: THREE.Color; b?: number }[]>()
     const at = new THREE.Vector3()
     for (const it of items) {
       at.setFromMatrixPosition(it.m)
@@ -489,7 +770,10 @@ class Cells {
       g.push(it)
     }
     for (const [key, g] of groups) {
-      const mesh = new THREE.InstancedMesh(geo, mat, g.length)
+      const broad = items.length > 0 && items[0].b !== undefined
+      const mg = broad ? geo.clone() : geo
+      if (broad) mg.setAttribute('aBroad', new THREE.InstancedBufferAttribute(new Float32Array(g.map((it) => it.b ?? 1)), 1))
+      const mesh = new THREE.InstancedMesh(mg, mat, g.length)
       g.forEach((it, i) => {
         mesh.setMatrixAt(i, it.m)
         if (it.c) mesh.setColorAt(i, it.c)
@@ -522,6 +806,15 @@ class Cells {
       m.visible = this.share > 0 && dx * dx + dz * dz < r * r
     })
   }
+}
+
+/** Look plan Step 66: the grass field. Scattered tufts shrink away between `farFrom` and `farTo` m from the camera
+ *  (the painted ground shows the field's colour past them); round the camera 2 m cells within `near.r` cells (per
+ *  tier) are filled with up to `near.perCell` taller tufts each, refilled when the camera moves `near.step` m. */
+export const GRASS_FIELD = {
+  farFrom: 70,
+  farTo: 115,
+  near: { cell: 2, step: 4, r: { low: 3, medium: 5, high: 7 }, perCell: 3, max: 15 * 15 * 3, size: [0.5, 0.95], tall: [0.7, 1.2] },
 }
 
 /** How far each kind is drawn on a big map (m): grass only round you, trees to the haze (rocks and bushes nearer on a phone). */
@@ -593,6 +886,7 @@ export function buildNature(scene: THREE.Scene): Nature {
         const x = b.x + Math.cos(face + da) * r
         const z = b.z + Math.sin(face + da) * r
         if (Math.hypot(x - LAGOON.x, z - LAGOON.z) < LAGOON.r + 4) continue
+        if (BOWL.lake && blocked(x, z, 0)) continue
         if (HAZARDS.some((h) => Math.hypot(x - h.x, z - h.z) < h.r + 5) || onRidge(x, z) || slopeAt(x, z) > 0.6) continue
         if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < 3.5)) continue
         const t: Tree = { x, z, s: 1.05 + bloomRand() * 0.25, kind: 'sakura', rot: bloomRand() * Math.PI * 2 }
@@ -604,24 +898,37 @@ export function buildNature(scene: THREE.Scene): Nature {
     }
   }
 
-  const trunkGeo = new THREE.CylinderGeometry(0.16, 0.32, 1, 7)
-  trunkGeo.translate(0, 0.5, 0)
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3626, roughness: 0.95 })
-  const canopyGeo = leafClump(CLUMP_DETAIL, 7)
-  const canopyMat = new THREE.MeshStandardMaterial({ roughness: 0.88 })
-  const trunkMs: THREE.Matrix4[] = []
-  const canopy: { m: THREE.Matrix4; c: THREE.Color }[] = []
+  // Step 67: a branching trunk and crowns of leaf cards (two instanced meshes, as before)
+  const trunkGeo = branchTrunk()
+  // white, each trunk carries its colour (bark brown; Step 67.1 green bamboo stalks)
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 })
+  const bark = new THREE.Color(0x4a3626)
+  const canopyGeo = leafCards(TREE_LOOK.cards, 7)
+  const canopyMat = new THREE.MeshStandardMaterial({ roughness: 0.82, map: leafAtlas(), alphaTest: 0.4, side: THREE.DoubleSide })
+  const trunkMs: { m: THREE.Matrix4; c: THREE.Color }[] = []
+  const canopy: { m: THREE.Matrix4; c: THREE.Color; b: number }[] = []
   const q = new THREE.Quaternion()
   const up = new THREE.Vector3(0, 1, 0)
   const pineGreens = [0x2f4a2a, 0x36522d, 0x2a4227]
   const mapleColors = [0xb8321f, 0xc94a1e, 0xd9822b, 0xe0a83a, 0xa82a1c]
   const sakuraColors = [0xe89ab4, 0xf0b0c4, 0xdc88a6]
-  for (const t of trees) {
-    const tr = t.kind === 'sakura' ? bloomRand : rand
+  // Look plan Step 79.1: on a dry map some trees are dead snags (bare trunk and branches); the crown is still
+  // worked out so the random stream (and every plant after it) stays the same
+  const snagK = currentMap().fortress ? 0 : (currentMap().ground?.dry ?? 0) * DRY_SNAGS
+  // Steps 90 / 94: trees per side of the map (Kagami Caldera); picked by spot hashes after the random draws, so
+  // every tree and plant stays where it was
+  const treeLook = lookFor(currentMap().id)
+  const plantTree = (t: Tree, tr: () => number) => {
+    const canopyBefore = canopy.length
+    const side = t.kind === 'sakura' ? null : sideTrees(treeLook, t.x, t.z)
+    // Step 67.1: some pines are cedars, some maples ginkgos (not on the old meadows; a side's own trees win)
+    const variety = !treeLook.oldMeadow && !side
+    const cedar = variety && t.kind === 'pine' && spotHash(t.x, t.z, 21) < TREE_LOOK.cedar
+    const ginkgo = variety && t.kind === 'maple' && spotHash(t.x, t.z, 22) < TREE_LOOK.ginkgo
     const y = heightAt(t.x, t.z) - 0.15
-    const h = (t.kind === 'pine' ? 6.5 : t.kind === 'sakura' ? 4.2 : 4.6) * t.s
+    const h = (t.kind === 'pine' ? 6.5 : t.kind === 'sakura' ? 4.2 : 4.6) * t.s * (cedar ? TREE_LOOK.cedarTall : 1)
     q.setFromAxisAngle(up, t.rot)
-    trunkMs.push(new THREE.Matrix4().compose(new THREE.Vector3(t.x, y, t.z), q, new THREE.Vector3(t.s, h, t.s)))
+    trunkMs.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(t.x, y, t.z), q, new THREE.Vector3(t.s, h, t.s)), c: bark })
     if (t.kind === 'pine') {
       // Japanese black pine: flat, layered clouds of needles, offset like a bonsai.
       for (let k = 0; k < 4; k++) {
@@ -630,17 +937,33 @@ export function buildNature(scene: THREE.Scene): Nature {
         const oz = (tr() - 0.5) * 2.2 * t.s
         const w = (2.4 - k * 0.42) * t.s
         const c = new THREE.Color(pineGreens[Math.floor(tr() * pineGreens.length)]).offsetHSL(0, 0, (tr() - 0.5) * 0.05)
-        canopy.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(t.x + ox, ly, t.z + oz), q, new THREE.Vector3(w, w * 0.42, w * 0.9)), c })
+        if (side?.pine) c.setHex(side.pine[Math.floor(spotHash(t.x, t.z, 1 + k) * side.pine.length)]).offsetHSL(0, 0, (spotHash(t.x, t.z, 5 + k) - 0.5) * 0.05)
+        if (!cedar) canopy.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(t.x + ox, ly, t.z + oz), q, new THREE.Vector3(w, w * 0.42, w * 0.9)), c, b: 0 })
+      }
+      // a cedar: a tall narrow cone of stacked needle layers round the trunk
+      if (cedar) {
+        const n = TREE_LOOK.cedarLayers
+        for (let k = 0; k < n; k++) {
+          const f = k / (n - 1)
+          const w = TREE_LOOK.cedarWide * (1 - f * 0.75) * t.s
+          const c = new THREE.Color(TREE_LOOK.cedarColors[k % TREE_LOOK.cedarColors.length]).offsetHSL(0, 0, (spotHash(t.x, t.z, 30 + k) - 0.5) * 0.04)
+          const a = k * 2.4 + t.rot
+          canopy.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(t.x + Math.cos(a) * 0.25 * t.s, y + h * (0.32 + f * 0.72), t.z + Math.sin(a) * 0.25 * t.s), q, new THREE.Vector3(w, w * 0.55, w)), c, b: 0 })
+        }
       }
     } else {
       // Autumn maple: a round crown of red, orange and gold. Cherry: a wide pale-pink crown.
       const cols = t.kind === 'sakura' ? sakuraColors : mapleColors
-      const base = cols[Math.floor(tr() * cols.length)]
+      let base = cols[Math.floor(tr() * cols.length)]
+      if (side?.maple) base = side.maple[Math.floor(spotHash(t.x, t.z, 1) * side.maple.length)]
+      else if (ginkgo) base = TREE_LOOK.ginkgoColors[Math.floor(spotHash(t.x, t.z, 1) * TREE_LOOK.ginkgoColors.length)]
       for (let k = 0; k < 5; k++) {
         const a = (k / 5) * Math.PI * 2 + tr()
         const rr = k === 0 ? 0 : 1.2 * t.s
         const w = (k === 0 ? 2.3 : 1.7) * t.s
         const c = new THREE.Color(base).offsetHSL((tr() - 0.5) * 0.03, 0, (tr() - 0.5) * 0.08)
+        // a scorched crown keeps only some of its outer pieces
+        if (k > 0 && side?.keep !== undefined && spotHash(t.x, t.z, 10 + k) > side.keep) continue
         canopy.push({
           m: new THREE.Matrix4().compose(
             new THREE.Vector3(t.x + Math.cos(a) * rr, y + h * (k === 0 ? 0.95 : 0.78), t.z + Math.sin(a) * rr),
@@ -648,12 +971,107 @@ export function buildNature(scene: THREE.Scene): Nature {
             new THREE.Vector3(w, w * 0.8, w),
           ),
           c,
+          b: 1,
         })
       }
     }
+    const sn = Math.sin(t.x * 12.9898 + t.z * 78.233) * 43758.5453
+    if (t.kind !== 'sakura' && sn - Math.floor(sn) < snagK) canopy.length = canopyBefore
+    // some of a side's maples stand bare (Ashmark's burnt slopes)
+    if (t.kind === 'maple' && side?.bare && spotHash(t.x, t.z, 9) < side.bare) canopy.length = canopyBefore
+  }
+  for (const t of trees) plantTree(t, t.kind === 'sakura' ? bloomRand : rand)
+
+  // Look plan Step 75.2: the shrine's giant old cedar beside the centre post, seen from every city (no random
+  // numbers used, so every other plant stays where it was; its trunk blocks like any tree's)
+  const mapNow = currentMap()
+  if (!mapNow.arena && !mapNow.fortress && !lookFor(mapNow.id).oldMeadow) {
+    // Step 88: a map may move it and make it bigger (Kagami Caldera's giant on the Mirror Shrine's island)
+    const at = lookFor(mapNow.id).shrineTree
+    const k = at?.scale ?? 1
+    const T = SHRINE_TREE
+    const S = { ...T, x: at?.x ?? T.x, z: at?.z ?? T.z, girth: T.girth * k, height: T.height * k, crownFrom: T.crownFrom * k, wide: T.wide * k, collider: T.collider * k, ropeAt: T.ropeAt * k }
+    const y = heightAt(S.x, S.z) - 0.3
+    q.setFromAxisAngle(up, S.rot)
+    trunkMs.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(S.x, y, S.z), q, new THREE.Vector3(S.girth, S.height, S.girth)), c: bark })
+    for (let k = 0; k < S.layers; k++) {
+      const f = k / (S.layers - 1)
+      const ly = y + S.crownFrom + f * (S.height * 1.02 - S.crownFrom)
+      const w = S.wide * (1 - f * 0.72)
+      const a = k * 2.4
+      const c = new THREE.Color(pineGreens[k % pineGreens.length]).offsetHSL(0, 0, -0.03 + (k % 2) * 0.03)
+      canopy.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(S.x + Math.cos(a) * 0.9, ly, S.z + Math.sin(a) * 0.9), q, new THREE.Vector3(w, w * 0.5, w)), c, b: 0 })
+    }
+    colliders.push({ x: S.x, z: S.z, r: S.collider })
+    // the sacred rope (shimenawa) round the trunk, with paper streamers; sized to the trunk where it is tied
+    // (branchTrunk: radius 0.32 at the foot to 0.16 at the top, bent sideways by sin(y * 2.2) * 0.12)
+    const ropeU = S.ropeAt / S.height
+    const ropeR = (0.32 - 0.16 * ropeU) * S.girth + 0.1
+    const bend = Math.sin(ropeU * 2.2) * 0.12 * S.girth
+    const rope = new THREE.Mesh(
+      mergeGeometries([
+        new THREE.TorusGeometry(ropeR, 0.16 * Math.sqrt(k), 6, 28).rotateX(Math.PI / 2),
+        ...[0, 1, 2, 3, 4, 5].map((i) => new THREE.PlaneGeometry(0.22 * k, 0.6 * k).translate(0, -0.4 * k, ropeR + 0.03).rotateY((i / 6) * Math.PI * 2)),
+      ]) as THREE.BufferGeometry,
+      new THREE.MeshStandardMaterial({ color: 0xe6dcc2, roughness: 0.9, side: THREE.DoubleSide }),
+    )
+    rope.position.set(S.x + Math.cos(S.rot) * bend, y + S.ropeAt, S.z - Math.sin(S.rot) * bend)
+    rope.castShadow = true
+    rope.userData.onTerrain = true
+    scene.add(rope)
   }
   const big = usesLevels(WORLD_HALF)
-  const trunks = new Cells(trunkGeo, trunkMat, trunkMs.map((m) => ({ m })), NATURE_FAR.trees, big)
+  // Step 67.1: bamboo clumps on the hills round the field (maps with their own look; own random stream; outside the
+  // field, so no colliders): thin green stalks drawn with the trunks, small leaf crowns with the crowns, so the
+  // trees stay two draw calls. Before the High-only extras, so every tier draws them.
+  if (!big && !mapNow.fortress && !mapNow.arena && !treeLook.oldMeadow) {
+    const B = TREE_LOOK.bamboo
+    const bRand = mulberry32(4242)
+    const stalk = new THREE.Color(B.stalk)
+    let made = 0
+    for (let tries = 0; tries < B.clumps * 40 && made < B.clumps; tries++) {
+      const [x, z] = plantSpot(bRand, reach - FIELD_LIMIT)
+      if (Math.max(Math.abs(x), Math.abs(z)) < FIELD_LIMIT + 3) continue
+      if (blocked(x, z, 14) || onRidge(x, z) || onRoadBed(x, z) || slopeAt(x, z) > 0.5) continue
+      if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < 3.5)) continue
+      made++
+      for (let i = 0; i < B.stalks; i++) {
+        const a = bRand() * Math.PI * 2
+        const r = Math.sqrt(bRand()) * B.spread
+        const sx = x + Math.cos(a) * r
+        const sz = z + Math.sin(a) * r
+        const tall = B.tall * (0.7 + bRand() * 0.45)
+        const lean = new THREE.Quaternion().setFromEuler(new THREE.Euler((bRand() - 0.5) * 0.16, bRand() * Math.PI * 2, (bRand() - 0.5) * 0.16))
+        const y = heightAt(sx, sz) - 0.1
+        trunkMs.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(sx, y, sz), lean, new THREE.Vector3(B.thin, tall, B.thin)), c: stalk })
+        for (let k = 0; k < 2; k++) {
+          const w = B.leaf * (0.8 + bRand() * 0.4)
+          const c = new THREE.Color(B.leaves[Math.floor(bRand() * B.leaves.length)])
+          canopy.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(sx + (bRand() - 0.5) * 0.6, y + tall * (0.78 + k * 0.17), sz + (bRand() - 0.5) * 0.6), lean, new THREE.Vector3(w, w * 1.2, w)), c, b: 1 })
+        }
+      }
+    }
+  }
+  // Look plan Step 68.2: on High, more trees on the hills round the field (own random stream; outside the field, so
+  // no colliders; drawn last, so lower tiers just draw fewer instances)
+  const baseTrunks = trunkMs.length
+  const baseCrowns = canopy.length
+  if (!big && !mapNow.fortress) {
+    const extraRand = mulberry32(5150)
+    const extra: Tree[] = []
+    for (let tries = 0; tries < TREE_TIERS.highExtra * 25 && extra.length < TREE_TIERS.highExtra; tries++) {
+      const [x, z] = plantSpot(extraRand, reach - FIELD_LIMIT)
+      const kind = extraRand() < 0.6 ? 'pine' : 'maple'
+      const s = 0.8 + extraRand() * 0.6
+      const rot = extraRand() * Math.PI * 2
+      if (Math.max(Math.abs(x), Math.abs(z)) < FIELD_LIMIT + 3) continue
+      if (blocked(x, z, 14) || onRidge(x, z) || onRoadBed(x, z) || slopeAt(x, z) > 0.55) continue
+      if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < 4.5) || extra.some((t) => Math.hypot(t.x - x, t.z - z) < 4.5)) continue
+      extra.push({ x, z, s, kind, rot })
+    }
+    for (const t of extra) plantTree(t, extraRand)
+  }
+  const trunks = new Cells(trunkGeo, trunkMat, trunkMs, NATURE_FAR.trees, big)
   const crowns = new Cells(canopyGeo, canopyMat, canopy, NATURE_FAR.trees, big)
   for (const set of [trunks, crowns])
     set.each((m) => {
@@ -662,23 +1080,21 @@ export function buildNature(scene: THREE.Scene): Nature {
       m.userData.onTerrain = true
       scene.add(m)
     })
-  // Crowns lean with the world wind (more in a gust) and their leaves flutter: maple and cherry
-  // crowns (red / pink: red channel well above green) flutter more than the stiff pine needles.
+  // Crowns lean with the world wind (more in a gust) and their leaves flutter: broad-leaf crowns (`aBroad` 1:
+  // maple, cherry, ginkgo) flutter more than the stiff pine and cedar needles.
   canopyMat.onBeforeCompile = (shader) => {
     shader.uniforms.uWind = wind
     shader.uniforms.uStorm = STORM
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nuniform float uWind;\n${WIND_GLSL}`)
+      .replace('#include <common>', `#include <common>\nuniform float uWind;\nattribute float aBroad;\n${WIND_GLSL}`)
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
         vec4 iw = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
         vec3 wv = (instanceMatrix * vec4(transformed, 1.0)).xyz;
         float cg = ebGust(iw.xz, uWind);
-        float leafy = 1.0;
-        #ifdef USE_INSTANCING_COLOR
-          leafy = smoothstep(1.05, 1.5, instanceColor.r / max(0.05, instanceColor.g));
-        #endif
+        // Step 67: the crown's leaf kind (1 broad leaves, 0 needles), set per crown piece
+        float leafy = aBroad;
         // sway: the crown top moves most; a slow rock plus the gust push
         float up = clamp(transformed.y * 0.5 + 0.5, 0.0, 1.0);
         float sway = (0.05 + cg * 0.22) * (0.6 + 0.4 * sin(uWind * 1.3 + iw.x * 0.11 + iw.z * 0.07));
@@ -686,14 +1102,32 @@ export function buildNature(scene: THREE.Scene): Nature {
         // flutter: each little patch of leaves shivers, faster and stronger in a gust
         float fl = sin(uWind * (7.0 + cg * 5.0) + dot(wv, vec3(1.9, 2.7, 1.3))) * (0.025 + cg * 0.05) * (0.35 + 0.65 * leafy);
         vec3 wOff = push + vec3(0.0, fl, 0.0) + vec3(EB_WIND_DIR.x, 0.0, EB_WIND_DIR.y) * fl * 0.6;
-        transformed += inverse(mat3(instanceMatrix)) * wOff;`,
+        transformed += inverse(mat3(instanceMatrix)) * wOff;
+        // Step 67: pines read the needle half of the leaf texture, maples and cherries the broad leaves
+        vMapUv.x = vMapUv.x * 0.5 + step(0.5, leafy) * 0.5;`,
       )
     leafLook(shader)
+    keepCardAlpha(shader)
+    // light through the leaves: bright when the sun is behind them (back-lit), and a little fill in the shade
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <emissivemap_fragment>',
+      `#include <emissivemap_fragment>
+      {
+        vec3 ebV = normalize(vViewPosition);
+        float ebBack = 0.0;
+        #if NUM_DIR_LIGHTS > 0
+          ebBack = pow(max(dot(ebV, -directionalLights[0].direction), 0.0), 3.0);
+        #endif
+        totalEmissiveRadiance += diffuseColor.rgb * (${TREE_LOOK.fill.toFixed(2)} + ${TREE_LOOK.backLight.toFixed(2)} * ebBack);
+      }`,
+    )
   }
 
   // ---- grass: crossed blade cards, wind-swept, gold and green (pampas meadows) ----
+  // Step 66: the left half is grass blades, the right half flower stems with white heads (the flower fields; the
+  // heads take the field's colour, the stems stay green: see the grass shader)
   const bladeCanvas = document.createElement('canvas')
-  bladeCanvas.width = 64
+  bladeCanvas.width = 128
   bladeCanvas.height = 128
   const bctx = bladeCanvas.getContext('2d') as CanvasRenderingContext2D
   // Thin blades that taper to a point and curve over (filled shapes, not even-width strokes):
@@ -718,6 +1152,33 @@ export function buildNature(scene: THREE.Scene): Nature {
     bctx.quadraticCurveTo(mx + half * 0.7, my, x0 + half, 128)
     bctx.closePath()
     bctx.fill()
+  }
+  for (let i = 0; i < 9; i++) {
+    const x0 = 64 + 8 + Math.random() * 48
+    const lean = (Math.random() - 0.5) * 18
+    const hgt = 54 + Math.random() * 56
+    const tx = x0 + lean
+    const ty = 128 - hgt
+    bctx.strokeStyle = `rgb(${120 + Math.random() * 30},${120 + Math.random() * 30},${120 + Math.random() * 30})`
+    bctx.lineWidth = 1.6
+    bctx.beginPath()
+    bctx.moveTo(x0, 128)
+    bctx.quadraticCurveTo(x0 + lean * 0.2, 128 - hgt * 0.5, tx, ty)
+    bctx.stroke()
+    // a leaf or two down the stem
+    bctx.fillStyle = 'rgb(130,130,130)'
+    bctx.beginPath()
+    bctx.ellipse(x0 + lean * 0.1 + 3, 128 - hgt * 0.3, 4, 1.4, -0.6, 0, Math.PI * 2)
+    bctx.fill()
+    // the head: a few petals round a pale middle (pure white: the shader colours it)
+    bctx.fillStyle = 'rgb(255,255,255)'
+    const r = 3.2 + Math.random() * 2.4
+    for (let k = 0; k < 5; k++) {
+      const a = (k / 5) * Math.PI * 2
+      bctx.beginPath()
+      bctx.arc(tx + Math.cos(a) * r * 0.6, ty + Math.sin(a) * r * 0.6, r * 0.62, 0, Math.PI * 2)
+      bctx.fill()
+    }
   }
   const bladeTex = new THREE.CanvasTexture(bladeCanvas)
   bladeTex.colorSpace = THREE.SRGBColorSpace
@@ -751,11 +1212,18 @@ export function buildNature(scene: THREE.Scene): Nature {
     shader.uniforms.uTread = treadU
     shader.uniforms.uBladeGlow = BLADE_GLOW
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nuniform float uWind;\nuniform vec4 uPush[${PUSHES}];\nuniform vec4 uWave[${WAVES}];\nuniform vec4 uTread;\nvarying float vGust;\n${WIND_GLSL}`)
+      .replace('#include <common>', `#include <common>\nuniform float uWind;\nuniform vec4 uPush[${PUSHES}];\nuniform vec4 uWave[${WAVES}];\nuniform vec4 uTread;\nvarying float vGust;\nvarying float vEbFlower;\n${WIND_GLSL}`)
+      // Step 66: a flower tuft's colour comes with 2 added to red; it reads the flower half of the texture
+      .replace('#include <color_vertex>', `#include <color_vertex>
+        vEbFlower = step(1.5, instanceColor.r);
+        vColor.r -= 2.0 * vEbFlower;
+        vMapUv.x = vMapUv.x * 0.5 + vEbFlower * 0.5;`)
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
         vec4 gw = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+        // Step 66.1: far tufts shrink away (no specks); the painted ground carries the field's colour out there
+        transformed *= 1.0 - smoothstep(${GRASS_FIELD.farFrom.toFixed(1)}, ${GRASS_FIELD.farTo.toFixed(1)}, distance(gw.xz, cameraPosition.xz));
         // One world wind (wind.ts): every blade leans the same way, rolling waves run through the
         // meadow and gust bands sweep across it; a little per-blade flutter on top.
         float gg = ebGust(gw.xz, uWind);
@@ -807,19 +1275,35 @@ export function buildNature(scene: THREE.Scene): Nature {
       )
     // a gust turns the blades so their pale undersides catch the light: the band shows as a silver wave
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vGust;')
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.25 + vec3(0.05, 0.05, 0.03), vGust * 0.55);')
+      .replace('#include <common>', '#include <common>\nvarying float vGust;\nvarying float vEbFlower;')
+      .replace('#include <map_fragment>', '#include <map_fragment>\nfloat ebHead = vEbFlower * smoothstep(0.78, 0.95, diffuseColor.g);')
+      .replace('#include <color_fragment>', 'diffuseColor.rgb *= mix(mix(vColor, vec3(0.36, 0.48, 0.2), vEbFlower), vColor, ebHead);\ndiffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.25 + vec3(0.05, 0.05, 0.03), vGust * 0.55);')
       // thin blades let light through: lit from behind they glow a little instead of going black
       .replace('#include <common>', '#include <common>\nuniform float uBladeGlow;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * uBladeGlow;')
   }
   const grassMs: { m: THREE.Matrix4; c: THREE.Color }[] = []
+  // Step 66.2: colour fields per city's land (map-look.ts); maps without their own look keep the old drifts
+  const look = lookFor(currentMap().id)
+  const oldMeadow = !!look.oldMeadow
+  const fieldColor = (x: number, z: number, jitter: number): THREE.Color => {
+    const n = 0.5 + valueNoise(x / look.fieldSize + 3.1, z / look.fieldSize - 7.7) * 0.62 + jitter * 0.03
+    const kind = fieldAt(look.fields[ORDER[landIndex(x, z)]], n)
+    const c = new THREE.Color(FIELD_COLORS[kind])
+    c.offsetHSL(0, 0, jitter * 0.05)
+    if (isFlower(kind)) c.r += 2
+    return c
+  }
+  // Step 66.1: the first GRASS_FIELD.near slots are the tufts round the camera (refilled as it moves), so the near
+  // field is thick without another draw call; maps split into cells keep only the scattered grass
+  const nearSlots = big ? 0 : GRASS_FIELD.near.max
+  for (let i = 0; i < nearSlots; i++) grassMs.push({ m: new THREE.Matrix4().makeScale(0, 0, 0), c: new THREE.Color(0x6f8a3a) })
   const gold = new THREE.Color(0xc9a24e)
   const green = new THREE.Color(0x6f8a3a)
   const dryK = currentMap().ground?.dry ?? 0
   const grassTall = 1 - dryK * 0.45
   const straw = new THREE.Color(0xe0c98a)
-  for (let tries = 0; tries < COUNT.grass * 4 && grassMs.length < COUNT.grass; tries++) {
+  for (let tries = 0; tries < COUNT.grass * 4 && grassMs.length < COUNT.grass + nearSlots; tries++) {
     const [x, z] = plantSpot(rand, 8)
     if (blocked(x, z, 4) || onRidge(x, z) || onRoadBed(x, z)) continue
     // Meadows: grass gathers in drifts.
@@ -828,11 +1312,47 @@ export function buildNature(scene: THREE.Scene): Nature {
     const s = 0.6 + rand() * 0.9
     q.setFromAxisAngle(up, rand() * Math.PI)
     const m = new THREE.Matrix4().compose(new THREE.Vector3(x, heightAt(x, z) - 0.05, z), q, new THREE.Vector3(s * 1.3, s * (0.8 + rand() * 0.7) * grassTall, s * 1.3))
-    const c = green.clone().lerp(gold, Math.min(1, Math.max(0, 0.5 + meadow * 0.8 + (rand() - 0.5) * 0.3)))
+    const jitter = rand() - 0.5
+    const c = oldMeadow ? green.clone().lerp(gold, Math.min(1, Math.max(0, 0.5 + meadow * 0.8 + jitter * 0.3))) : fieldColor(x, z, jitter)
     // a dry map (MapDef.ground.dry): thinner, shorter, paler straw tufts
     if (dryK > 0 && tries % 5 < 2) continue
     if (dryK > 0) c.lerp(straw, dryK * 0.6)
+    const fr = frostAt(x, z)
+    if (fr > 0) c.lerp(frostCol, fr)
     grassMs.push({ m, c })
+  }
+  // Step 69.1: reeds along the lagoon's shore (tall, narrow, olive tufts; their own random stream)
+  if (LAGOON.r > 0 && !oldMeadow) {
+    const reedRand = mulberry32(9071)
+    const reed = new THREE.Color(0x7d8a4a)
+    for (let i = 0; i < (coarse ? 110 : 180); i++) {
+      const a = reedRand() * Math.PI * 2
+      const d = LAGOON.r + 0.4 + reedRand() * 3.2
+      const x = LAGOON.x + Math.cos(a) * d
+      const z = LAGOON.z + Math.sin(a) * d
+      if (HAZARDS.some((h) => Math.hypot(x - h.x, z - h.z) < h.r + 2) || onRoadBed(x, z)) continue
+      const sz = 0.55 + reedRand() * 0.4
+      q.setFromAxisAngle(up, reedRand() * Math.PI)
+      const c = reed.clone().offsetHSL(0, 0, (reedRand() - 0.5) * 0.08)
+      grassMs.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(x, surfaceAt(x, z) - 0.05, z), q, new THREE.Vector3(sz * 0.7, sz * (2.4 + reedRand()), sz * 0.7)), c })
+    }
+  }
+  // Step 88: reeds round the caldera lake's shore too (own stream), off the causeways
+  if (BOWL.lake && !oldMeadow) {
+    const L = BOWL.lake
+    const reedRand = mulberry32(9088)
+    const reed = new THREE.Color(0x7d8a4a)
+    for (let i = 0; i < (coarse ? 140 : 240); i++) {
+      const a = reedRand() * Math.PI * 2
+      const d = L.r - 1.5 + reedRand() * 3.5
+      const x = Math.sin(a) * d
+      const z = Math.cos(a) * d
+      if (ORDER.some((id) => { const b = BASE_POS[id]; const bd = Math.hypot(b.x, b.z) || 1; return x * b.x + z * b.z > 0 && Math.abs((x * b.z - z * b.x) / bd) < L.causeway.half + 2 })) continue
+      const sz = 0.55 + reedRand() * 0.4
+      q.setFromAxisAngle(up, reedRand() * Math.PI)
+      const c = reed.clone().offsetHSL(0, 0, (reedRand() - 0.5) * 0.08)
+      grassMs.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(x, Math.max(surfaceAt(x, z), L.surface - 0.4) - 0.05, z), q, new THREE.Vector3(sz * 0.7, sz * (2.4 + reedRand()), sz * 0.7)), c })
+    }
   }
   const grassMesh = new Cells(grassGeo, grassMat, grassMs, NATURE_FAR.grass, big)
   grassMesh.each((m) => {
@@ -842,12 +1362,24 @@ export function buildNature(scene: THREE.Scene): Nature {
   })
 
   // ---- bushes and rocks ----
-  const bushMat = new THREE.MeshStandardMaterial({ roughness: 0.9 })
-  bushMat.onBeforeCompile = (shader) => leafLook(shader)
-  bushMat.customProgramCacheKey = () => 'eb-bush-leaf'
+  // Step 69.1: leafy card bushes (the broad-leaf half of the tree leaf texture), not round blobs
+  const bushMat = new THREE.MeshStandardMaterial({ roughness: 0.88, map: canopyMat.map, alphaTest: 0.4, side: THREE.DoubleSide })
+  bushMat.onBeforeCompile = (shader) => {
+    // broad leaves for bushes, the needle half for ferns (Step 69.1; `aBroad` per instance)
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aBroad;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv.x = vMapUv.x * 0.5 + step(0.5, aBroad) * 0.5;')
+    leafLook(shader)
+    keepCardAlpha(shader)
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <emissivemap_fragment>',
+      `#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * ${TREE_LOOK.fill.toFixed(2)};`,
+    )
+  }
+  bushMat.customProgramCacheKey = () => 'eb-bush-cards'
   const rockMat = new THREE.MeshStandardMaterial({ color: 0x7a7266, roughness: 0.95, flatShading: true })
-  const bushes: { m: THREE.Matrix4; c: THREE.Color }[] = []
-  const rocks: THREE.Matrix4[] = []
+  const bushes: { m: THREE.Matrix4; c: THREE.Color; b: number }[] = []
+  const rocks: { m: THREE.Matrix4; c: THREE.Color }[] = []
   for (let tries = 0; tries < (COUNT.bushes + COUNT.rocks) * 6 && (bushes.length < COUNT.bushes || rocks.length < COUNT.rocks); tries++) {
     const [x, z] = plantSpot(rand, 14)
     if (blocked(x, z, 6) || onRoadBed(x, z)) continue
@@ -856,14 +1388,38 @@ export function buildNature(scene: THREE.Scene): Nature {
     const y = heightAt(x, z)
     if (rand() < 0.55 && bushes.length < COUNT.bushes && !onRidge(x, z)) {
       const c = new THREE.Color(rand() < 0.25 ? 0x8a5a2a : 0x4c6a30).offsetHSL(0, 0, (rand() - 0.5) * 0.08)
-      bushes.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(x, y + s * 0.3, z), q, new THREE.Vector3(s * 1.3, s * 0.8, s * 1.2)), c })
+      bushes.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(x, y + s * 0.3, z), q, new THREE.Vector3(s * 1.3, s * 0.8, s * 1.2)), c, b: 1 })
     } else if (rocks.length < COUNT.rocks) {
-      rocks.push(new THREE.Matrix4().compose(new THREE.Vector3(x, y - s * 0.25, z), q, new THREE.Vector3(s, s * 0.65, s * 1.2)))
+      // Step 69.2: more sizes (a few big boulders), sunk deeper the bigger they are; moss in Earth's land, soot in Fire's
+      const rs = s < 0.7 ? s * 0.7 : s > 1.25 ? s * 1.6 : s
+      const land = ORDER[landIndex(x, z)]
+      const weather = new THREE.Color(1 + (land === 'fire' ? 0.8 : 0), 1 + (land === 'earth' ? 0.9 : land === 'water' ? 0.35 : 0), 1)
+      rocks.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(x, y - rs * 0.34, z), q, new THREE.Vector3(rs, rs * 0.65, rs * 1.2)), c: weather })
     }
   }
-  const bushMesh = new Cells(leafClump(1, 13), bushMat, bushes, NATURE_FAR.small, big)
-  const rockMesh = new Cells(new THREE.DodecahedronGeometry(1, 0), rockMat, rocks.map((m) => ({ m })), NATURE_FAR.small, big)
-  useScannedRock(rockMesh.meshes, 'rock_09', 1.7, 0xffffff)
+  // Step 69.1: ferns in the shade round trees (maps with their own look; own random stream): low flat fronds
+  if (!mapNow.fortress && !mapNow.arena && !treeLook.oldMeadow && trees.length > 0) {
+    const F = FERNS
+    const fRand = mulberry32(6161)
+    const want = coarse ? F.phone : F.count
+    let made = 0
+    for (let tries = 0; tries < want * 12 && made < want; tries++) {
+      const t = trees[Math.floor(fRand() * trees.length)]
+      const a = fRand() * Math.PI * 2
+      const r = F.near[0] + fRand() * (F.near[1] - F.near[0])
+      const x = t.x + Math.cos(a) * r
+      const z = t.z + Math.sin(a) * r
+      const s = F.size[0] + fRand() * (F.size[1] - F.size[0])
+      const c = new THREE.Color(F.colors[Math.floor(fRand() * F.colors.length)]).offsetHSL(0, 0, (fRand() - 0.5) * 0.06)
+      q.setFromAxisAngle(up, fRand() * Math.PI * 2)
+      if (blocked(x, z, 3) || onRoadBed(x, z) || slopeAt(x, z) > 0.6) continue
+      bushes.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(x, heightAt(x, z) + s * 0.12, z), q, new THREE.Vector3(s * 1.5, s * 0.42, s * 1.5)), c, b: 0 })
+      made++
+    }
+  }
+  const bushMesh = new Cells(leafCards(TREE_LOOK.cards, 13), bushMat, bushes, NATURE_FAR.small, big)
+  const rockMesh = new Cells(new THREE.DodecahedronGeometry(1, 0), rockMat, rocks, NATURE_FAR.small, big)
+  useScannedRock(rockMesh.meshes, 'rock_09', 1.7, 0xffffff, true)
   for (const set of [bushMesh, rockMesh])
     set.each((m) => {
       m.castShadow = !coarse
@@ -996,6 +1552,9 @@ export function buildNature(scene: THREE.Scene): Nature {
   const twigGeo = new THREE.CylinderGeometry(0.6, 1, 1, 4, 1)
   twigGeo.rotateX(Math.PI / 2)
   const twigMesh = new THREE.InstancedMesh(twigGeo, new THREE.MeshStandardMaterial({ color: 0x5a4330, roughness: 0.95 }), maxSide * maxSide)
+  // the scanned rock once it loads, like the bigger rocks: a flat-shaded pebble next to a low camera read as a
+  // faceted boulder in the close-up strips
+  useScannedRock(stoneMesh, 'rock_09', 1)
   for (const m of [stoneMesh, twigMesh]) {
     m.count = 0
     m.receiveShadow = true
@@ -1010,6 +1569,7 @@ export function buildNature(scene: THREE.Scene): Nature {
   }
   const bare = (x: number, z: number) => {
     if (Math.hypot(x - LAGOON.x, z - LAGOON.z) < LAGOON.r * 0.8) return true
+    if (BOWL.lake && Math.hypot(x, z) < BOWL.lake.r) return true
     for (const h of HAZARDS) if (Math.hypot(x - h.x, z - h.z) < h.r + 0.6) return true
     for (const id of ORDER) if (Math.hypot(x - LAYOUTS[id].x, z - LAYOUTS[id].z) < CITY.wallR + 2) return true
     return false
@@ -1067,9 +1627,58 @@ export function buildNature(scene: THREE.Scene): Nature {
     twigMesh.instanceMatrix.needsUpdate = true
   }
 
+  // ---- Step 66.1: thick, taller grass round the camera, in the first slots of the grass mesh ----
+  const NEAR = GRASS_FIELD.near
+  let nearR: number = NEAR.r.high
+  let ncx = Number.NaN
+  let ncz = Number.NaN
+  const nearMesh = nearSlots > 0 ? grassMesh.meshes[0] : null
+  const nc = new THREE.Color()
+  const fillNear = (cx: number, cz: number) => {
+    if (!nearMesh) return
+    ncx = cx
+    ncz = cz
+    let n = 0
+    const mid = Math.round((cx * NEAR.step) / NEAR.cell)
+    const midZ = Math.round((cz * NEAR.step) / NEAR.cell)
+    for (let ix = mid - nearR; ix <= mid + nearR; ix++) {
+      for (let iz = midZ - nearR; iz <= midZ + nearR; iz++) {
+        const k = Math.floor(cellHash(ix, iz, 101) * (NEAR.perCell + 0.6))
+        for (let j = 0; j < k && n < nearSlots; j++) {
+          const x = (ix + cellHash(ix, iz, 110 + j)) * NEAR.cell
+          const z = (iz + cellHash(ix, iz, 120 + j)) * NEAR.cell
+          if (bare(x, z) || blocked(x, z, 4) || onRidge(x, z) || onRoadBed(x, z)) continue
+          if (valueNoise(x / 22 - 5.5, z / 22 + 9.2) < 0) continue
+          const h = cellHash(ix, iz, 130 + j)
+          const sz = NEAR.size[0] + h * (NEAR.size[1] - NEAR.size[0])
+          lq.setFromAxisAngle(up, cellHash(ix, iz, 140 + j) * Math.PI)
+          lp.set(x, surfaceAt(x, z) - 0.05, z)
+          ls.set(sz * 1.3, sz * (NEAR.tall[0] + cellHash(ix, iz, 150 + j) * (NEAR.tall[1] - NEAR.tall[0])) * grassTall, sz * 1.3)
+          nearMesh.setMatrixAt(n, lm.compose(lp, lq, ls))
+          nearMesh.setColorAt(n, nc.copy(oldMeadow ? green : fieldColor(x, z, h - 0.5)).lerp(frostCol, frostAt(x, z)))
+          n++
+        }
+      }
+    }
+    lm.makeScale(0, 0, 0)
+    for (let i = n; i < nearSlots; i++) nearMesh.setMatrixAt(i, lm)
+    nearMesh.instanceMatrix.clearUpdateRanges()
+    nearMesh.instanceMatrix.addUpdateRange(0, nearSlots * 16)
+    nearMesh.instanceMatrix.needsUpdate = true
+    if (nearMesh.instanceColor) {
+      nearMesh.instanceColor.clearUpdateRanges()
+      nearMesh.instanceColor.addUpdateRange(0, nearSlots * 3)
+      nearMesh.instanceColor.needsUpdate = true
+    }
+  }
+
   const setDetail = (tier: ConcreteTier) => {
     const sh = PLANT_SHARE[tier]
+    nearR = NEAR.r[tier]
+    ncx = Number.NaN
     grassMesh.setShare(sh.grass)
+    trunks.setShare(tier === 'high' ? 1 : baseTrunks / trunkMs.length)
+    crowns.setShare(tier === 'high' ? 1 : baseCrowns / canopy.length)
     bushMesh.setShare(sh.small)
     rockMesh.setShare(sh.small)
     leaves.count = sh.leaves
@@ -1083,12 +1692,16 @@ export function buildNature(scene: THREE.Scene): Nature {
     colliders,
     update(time: number, cam: { x: number; y: number; z: number }) {
       wind.value = time
+      GROUND_DETAIL.cloudT.value = time
       camU.value.set(cam.x, cam.y, cam.z)
       // a big map's plant cells (10.13): only those near enough to see
       for (const set of [trunks, crowns, grassMesh, bushMesh, rockMesh]) set.update(cam.x, cam.z)
       const cx = Math.floor(cam.x / CELL)
       const cz = Math.floor(cam.z / CELL)
       if (cx !== lcx || cz !== lcz) fillLitter(cx, cz)
+      const gx = Math.floor(cam.x / NEAR.step)
+      const gz = Math.floor(cam.z / NEAR.step)
+      if (gx !== ncx || gz !== ncz) fillNear(gx, gz)
     },
     tread(x: number, z: number, strength: number) {
       treadU.value.set(x, z, 1.3, Math.max(0, Math.min(1, strength)))

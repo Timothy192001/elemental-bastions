@@ -1,7 +1,7 @@
 // Look spots (look-and-move plan, Step 2): fixed-camera pictures of one map for before / after sheets.
 // usage: node look.cjs <label> [quality] [map]      quality low | medium | high (default medium), map id (default bastions)
 // env: VIEWS=desktop,phone (default both), ONLY=spot,spot (some spots), PORT (default 47321), TOD (time of day id),
-//      WEATHER (clear | rain), ELEMENT (the player's bastion, default earth)
+//      WEATHER (clear | rain), ELEMENT (the player's bastion, default earth), MARK=element[,share] (element marks on the player), LOADWAIT (s to wait for play, 600), SPOTS (spot file name in spots/, e.g. phaseC)
 // Needs the dev server (npm run dev). Run from this folder. Each picture: HUD hidden, the sim frozen (freezeSim) and the
 // camera pinned (pinCamera), so a before and an after of the same spot match exactly. Spots live in
 // spots/look-<map>.json: { name: { from, to, player?, run?, rel?, crowd? } }
@@ -22,14 +22,14 @@ if (!label) {
 }
 const quality = process.argv[3] || 'medium'
 const map = process.argv[4] || 'bastions'
-const MODE = { bastions: 'siege', 'ruined-plain': 'stand', 'hollow-citadel': 'assault' }[map] || 'siege'
+const MODE = { bastions: 'siege', 'ruined-plain': 'stand', 'hollow-citadel': 'assault', 'kagami-caldera': 'conquest' }[map] || 'siege'
 const PORT = process.env.PORT || 47321
 const VIEWS = {
   desktop: { viewport: { width: 1280, height: 720 } },
   phone: { viewport: { width: 844, height: 390 }, hasTouch: true },
 }
 const views = (process.env.VIEWS || 'desktop,phone').split(',')
-const spotFile = path.join(__dirname, 'spots', `look-${map}.json`)
+const spotFile = path.join(__dirname, 'spots', process.env.SPOTS ? `${process.env.SPOTS}.json` : `look-${map}.json`)
 let spots = JSON.parse(fs.readFileSync(spotFile, 'utf8'))
 if (process.env.ONLY) {
   const only = process.env.ONLY.split(',')
@@ -57,7 +57,7 @@ async function shootView(browser, view) {
   await p.waitForFunction(() => window.__bastions, null, { timeout: 300000 })
   await p.waitForFunction((e) => !!window.__bastions && window.__bastions.menuSide(e), `${process.env.ELEMENT || 'earth'}`, { timeout: 120000, polling: 200 })
   await p.click('.ebq-start', { timeout: 120000 })
-  await p.waitForFunction(() => window.__bastions.snapshot().state === 'play', null, { timeout: 600000, polling: 200 })
+  await p.waitForFunction(() => window.__bastions.snapshot().state === 'play', null, { timeout: +(process.env.LOADWAIT || 600) * 1000, polling: 200 })
   const B = (f, a) => p.evaluate(f, a)
   const on = await B(() => window.__bastions.mapInfo().map)
   if (on !== map) throw new Error(`asked for map ${map} but the match is on ${on}`)
@@ -66,6 +66,7 @@ async function shootView(browser, view) {
   const frames = async (n) => { for (let i = 0; i < n; i++) await p.clock.runFor(1000 / 30) }
   if (process.env.TOD) await B((t) => window.__bastions.timeOfDay(t), process.env.TOD)
   if (process.env.WEATHER) await B((w) => window.__bastions.weather(w), process.env.WEATHER)
+  if (process.env.TONE) await B((t) => window.__bastions.toneCurve(t), process.env.TONE)
   await p.addStyleTag({ content: '#hud, #touch, button, .ebm-radar, #ebx-brief, #ebr-cards, #ebw-bar, #ebz-row, #fps, .eb-fps { visibility: hidden !important }' })
   // the bots stand still for the pictures (they would walk out of the spots between frames)
   await B(() => window.__bastions.stillFoes && window.__bastions.stillFoes(3600))
@@ -102,6 +103,8 @@ async function shootView(browser, view) {
       base = [pl.x, pl.z]
     }
     await B(() => window.__bastions.freezeSim(true))
+    // MARK=element[,share]: element marks on the player's armour (Step 22 close-ups)
+    if (process.env.MARK) await B(([el, k]) => window.__bastions.markPlayer(el, k), [process.env.MARK.split(',')[0], +(process.env.MARK.split(',')[1] || 1)])
     const at = (v) => (s.rel ? [base[0] + v[0], v[1], base[1] + v[2]] : v)
     await B(([f, t]) => window.__bastions.pinCamera(f, t), [at(s.from), at(s.to)])
     await frames(3)

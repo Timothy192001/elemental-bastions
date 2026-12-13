@@ -6,7 +6,7 @@
 import * as THREE from 'three'
 import type { FxBus } from './fx.ts'
 import { GroundDecals } from './ground-decals.ts'
-import { EARTH, bounce, chunkScale, dustColor, markAlpha, share, spikeHeight, spikeLife, spikeSpot, type EarthTier } from './earth-fx.ts'
+import { EARTH, bounce, chunkScale, dustFromGround, gritFromGround, rockTint, markAlpha, share, spikeHeight, spikeLife, spikeSpot, type EarthTier } from './earth-fx.ts'
 import { surfaceAt } from './terrain.ts'
 
 // The scanned rock texture (public/textures/rock_face_*, CC0, see public/textures/LICENSE.txt), shared
@@ -23,35 +23,61 @@ export function rockMaterial(): THREE.MeshStandardMaterial {
     t.wrapT = THREE.RepeatWrapping
     t.repeat.set(1.5, 1.5)
   }
-  rockMat = new THREE.MeshStandardMaterial({ map, normalMap: normal, color: 0xb0a090, roughness: 0.94, metalness: 0, flatShading: true })
+  rockMat = new THREE.MeshStandardMaterial({ map, normalMap: normal, color: 0xa39d92, roughness: 0.94, metalness: 0, flatShading: true })
   return rockMat
 }
 
-/** A lumpy rock: an icosahedron with its corners pushed in and out (fixed seed per shape). */
-export function rockGeometry(radius: number, seed = 1): THREE.BufferGeometry {
-  const geo = new THREE.IcosahedronGeometry(radius, 1)
+/**
+ * A broken rock (element look pass, 11 Dec): an icosahedron pushed out by smooth 3D noise, then cut by
+ * three to five planes so it has the flat split faces of real rubble. Fixed seed per shape. Small rocks
+ * (under 0.3 m, drawn by the hundred) stay at the coarse mesh; bigger ones get four times the faces.
+ */
+export function rockGeometry(radius: number, seed = 1, detail = radius < 0.3 ? 1 : 2): THREE.BufferGeometry {
+  const geo = new THREE.IcosahedronGeometry(1, detail)
   const pos = geo.attributes.position as THREE.BufferAttribute
   let s = seed * 9301 + 49297
   const rnd = () => {
     s = (s * 16807) % 2147483647
     return s / 2147483647
   }
-  // the same corner appears in several faces: push each distinct corner once
-  const seen = new Map<string, number>()
+  // a few random lumps: their sum is the rock's smooth bulge
+  const lumps: [number, number, number, number][] = []
+  for (let i = 0; i < 6; i++) {
+    const a = rnd() * Math.PI * 2, y = rnd() * 2 - 1, r = Math.sqrt(1 - y * y)
+    lumps.push([Math.cos(a) * r, y, Math.sin(a) * r, (rnd() - 0.35) * 0.35])
+  }
+  // the split faces
+  const cuts: [number, number, number, number][] = []
+  const nCuts = 3 + Math.floor(rnd() * 3)
+  for (let i = 0; i < nCuts; i++) {
+    const a = rnd() * Math.PI * 2, y = rnd() * 1.6 - 0.8, r = Math.sqrt(1 - y * y)
+    cuts.push([Math.cos(a) * r, y, Math.sin(a) * r, 0.5 + rnd() * 0.22])
+  }
+  // the same corner appears in several faces: move each distinct corner once
+  const seen = new Map<string, [number, number, number]>()
   const v = new THREE.Vector3()
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i)
     const key = `${v.x.toFixed(3)},${v.y.toFixed(3)},${v.z.toFixed(3)}`
-    let k = seen.get(key)
-    if (k === undefined) {
-      k = 0.72 + rnd() * 0.5
-      seen.set(key, k)
+    let p = seen.get(key)
+    if (!p) {
+      let k = 0.86
+      for (const [lx, ly, lz, w] of lumps) k += w * Math.pow(Math.max(0, v.x * lx + v.y * ly + v.z * lz), 3)
+      // craggy grain: each corner in or out a little, so the faces break up and catch the light differently
+      k *= 0.88 + rnd() * 0.24
+      let x = v.x * k, y = v.y * k * 0.8, z = v.z * k
+      for (const [nx, ny, nz, d] of cuts) {
+        const over = x * nx + y * ny + z * nz - d
+        if (over > 0) { x -= nx * over; y -= ny * over; z -= nz * over }
+      }
+      // (the cuts take some size off: give it back so the rock still fills its hit radius)
+      p = [x * radius * 1.12, y * radius * 1.12, z * radius * 1.12]
+      seen.set(key, p)
     }
-    v.multiplyScalar(k)
-    v.y *= 0.8
-    pos.setXYZ(i, v.x, v.y, v.z)
+    pos.setXYZ(i, p[0], p[1], p[2])
   }
   geo.computeVertexNormals()
+  geo.computeBoundingSphere()
   return geo
 }
 
@@ -137,6 +163,8 @@ interface Chunk {
   size: number
   t: number
   resting: boolean
+  /** the colour of the ground it came from (Step 60), multiplies the rock */
+  tint: number
 }
 
 interface SpikeRing {
@@ -157,6 +185,7 @@ export class EarthVisuals {
   private time = 0
   private readonly marks: GroundDecals
   private readonly chunkMesh: THREE.InstancedMesh
+  private readonly tintCol = new THREE.Color()
   private readonly chunks: Chunk[] = []
   private readonly spikeMesh: THREE.InstancedMesh
   private readonly rings: SpikeRing[] = []
@@ -177,6 +206,8 @@ export class EarthVisuals {
     const most = Math.max(EARTH.chunks.low, EARTH.chunks.medium, EARTH.chunks.high)
     this.chunkMesh = new THREE.InstancedMesh(rockGeometry(1, 3), rockMaterial(), most)
     this.chunkMesh.castShadow = true
+    // per-chunk colour from the start (white), so the program never changes when the first tint arrives
+    for (let i = 0; i < most; i++) this.chunkMesh.setColorAt(i, this.tintCol.setHex(0xffffff))
     const spikeMat = rockMaterial().clone()
     spikeMat.color.setHex(0xc4bcae)
     this.spikeMesh = new THREE.InstancedMesh(spikeGeometry(), spikeMat, EARTH.spikes.count * MAX_RINGS)
@@ -192,6 +223,7 @@ export class EarthVisuals {
 
   setTier(tier: EarthTier): void {
     this.tier = tier
+    this.marks.setTier(tier)
   }
 
   /** How many of a burst to draw on this tier. */
@@ -228,10 +260,14 @@ export class EarthVisuals {
 
   // ---------------- dust and grit ----------------
 
+  /** Look plan Step 60: the painted ground's colour at a point (set by the game from `world.ts` `groundColorAt`);
+   *  dust, grit and rock chunks take it. */
+  groundTint: (x: number, z: number) => number = () => 0x8a7a5e
+
   /** A burst of dust rolling out round (x, z): `n` puffs (before the tier share), out to about `reach` m. */
   dustBurst(x: number, z: number, n: number, reach: number, size = 1): void {
     const g = surfaceAt(x, z)
-    const col = dustColor(0)
+    const col = dustFromGround(this.groundTint(x, z))
     const k = this.count(n)
     for (let i = 0; i < k; i++) {
       const a = Math.random() * Math.PI * 2
@@ -245,17 +281,18 @@ export class EarthVisuals {
   /** One dust puff (a trail, a kick off a foot or a blade). */
   puff(x: number, y: number, z: number, vx: number, vy: number, vz: number, size = 1): void {
     const g = surfaceAt(x, z)
-    this.dust.dust(x, y, z, vx, vy, vz, 1 + Math.random() * 0.8, (18 + Math.random() * 14) * size, dustColor(0), g)
+    this.dust.dust(x, y, z, vx, vy, vz, 1 + Math.random() * 0.8, (18 + Math.random() * 14) * size, dustFromGround(this.groundTint(x, z)), g)
     this.made.dust++
   }
 
   /** Small chips thrown out of the ground (grit particles, not meshes). */
   grit(x: number, y: number, z: number, n: number, speed: number, up = 3): void {
     const g = surfaceAt(x, z)
+    const ground = this.groundTint(x, z)
     for (let i = 0; i < this.count(n); i++) {
       const a = Math.random() * Math.PI * 2
       const sp = speed * (0.4 + Math.random() * 0.8)
-      this.dust.grit(x, y, z, Math.cos(a) * sp, up * (0.5 + Math.random()), Math.sin(a) * sp, g)
+      this.dust.grit(x, y, z, Math.cos(a) * sp, up * (0.5 + Math.random()), Math.sin(a) * sp, g, gritFromGround(ground, Math.random()))
     }
   }
 
@@ -267,6 +304,7 @@ export class EarthVisuals {
    */
   chunksAt(x: number, y: number, z: number, n: number, size: number, speed: number, up: number, dirX = 0, dirZ = 0): void {
     const k = Math.min(EARTH.chunks[this.tier], Math.max(1, Math.round(n * EARTH.tierShare[this.tier])))
+    const tint = rockTint(this.groundTint(x, z))
     for (let i = 0; i < k; i++) {
       const a = Math.random() * Math.PI * 2
       const sp = speed * (0.4 + Math.random() * 0.8)
@@ -285,6 +323,7 @@ export class EarthVisuals {
         size: size * (0.45 + Math.random() * 0.6),
         t: 0,
         resting: false,
+        tint,
       }
       if (this.chunks.length >= EARTH.chunks[this.tier]) this.chunks.shift()
       this.chunks.push(c)
@@ -363,8 +402,10 @@ export class EarthVisuals {
         this.m4.compose(this.p, this.q, this.s)
       }
       this.chunkMesh.setMatrixAt(i, this.m4)
+      if (c) this.chunkMesh.setColorAt(i, this.tintCol.setHex(c.tint))
     }
     this.chunkMesh.instanceMatrix.needsUpdate = true
+    if (this.chunkMesh.instanceColor) this.chunkMesh.instanceColor.needsUpdate = true
     this.chunksShown = this.chunks.length
   }
 
