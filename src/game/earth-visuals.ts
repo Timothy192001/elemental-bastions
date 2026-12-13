@@ -9,23 +9,69 @@ import type { FxBus } from './fx.ts'
 import { GroundDecals } from './ground-decals.ts'
 import { EARTH, bounce, chunkScale, dustFromGround, gritFromGround, rockTint, markAlpha, share, spikeHeight, spikeLife, spikeSpot, type EarthTier } from './earth-fx.ts'
 import { surfaceAt } from './terrain.ts'
+import { ROCK_LOOK, chunkShape, creaseNormals, faceUvs, rockShade, spikeSoil } from './rock-look.ts'
 
-// The scanned rock texture (public/textures/rock_face_*, CC0, see public/textures/LICENSE.txt), shared
+// The scanned rock texture (public/textures/rock_boulder_dry_*, CC0, see public/textures/LICENSE.txt), shared
 // by every rock: chunks, spikes, thrown rocks and boulders.
 let rockMat: THREE.MeshStandardMaterial | null = null
 export function rockMaterial(): THREE.MeshStandardMaterial {
   if (rockMat) return rockMat
   const loader = new THREE.TextureLoader()
-  const map = loader.load('./textures/rock_face_col.jpg')
+  const map = loader.load('./textures/rock_boulder_dry_col.jpg')
   map.colorSpace = THREE.SRGBColorSpace
-  const normal = loader.load('./textures/rock_face_nor.jpg')
+  const normal = loader.load('./textures/rock_boulder_dry_nor.jpg')
   for (const t of [map, normal]) {
     t.wrapS = THREE.RepeatWrapping
     t.wrapT = THREE.RepeatWrapping
     t.repeat.set(1.5, 1.5)
+    t.anisotropy = 4
   }
-  rockMat = new THREE.MeshStandardMaterial({ map, normalMap: normal, color: 0xa39d92, roughness: 0.94, metalness: 0, flatShading: true })
+  rockMat = new THREE.MeshStandardMaterial({ map, normalMap: normal, color: ROCK_LOOK.color, roughness: 0.93, metalness: 0 })
+  rockMat.normalScale.set(1.15, 1.15)
+  patchRock(rockMat)
   return rockMat
+}
+
+const g3 = (v: number): string => v.toFixed(3)
+
+/**
+ * The rock's finer look (rock-look.ts): the scanned stone sampled three ways in the rock's own space
+ * (no seams, the grain moves with the rock), a slow tone swing so no two rocks match, darker hollows,
+ * paler fresh split faces and soil caked on the lower side, all from the geometry's `aRock`. A mesh
+ * without `aRock` reads zeros: plain stone. A mesh without normals (the siege ramp's deck before its
+ * first rise) falls back to its faces' own facing. Call it again on a clone (clones drop the patch).
+ */
+export function patchRock(mat: THREE.MeshStandardMaterial): void {
+  const L = ROCK_LOOK
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 aRock;\nvarying vec3 vRock;\nvarying vec3 vRockP;\nvarying vec3 vRockN;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRock = aRock;\nvRockP = position;\nvRockN = normal;')
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRock;\nvarying vec3 vRockP;\nvarying vec3 vRockN;')
+      .replace(
+        '#include <map_fragment>',
+        `{
+          vec3 rw = pow(abs(vRockN) + 1e-3, vec3(4.0));
+          rw /= rw.x + rw.y + rw.z;
+          vec3 rp = vRockP * ${g3(L.triScale)};
+          vec4 rc = texture2D(map, rp.zy) * rw.x + texture2D(map, rp.xz + 0.37) * rw.y + texture2D(map, rp.xy + 0.71) * rw.z;
+          diffuseColor *= rc;
+          float tone = sin(dot(vRockP, vec3(2.1, 3.7, 1.3))) * sin(dot(vRockP, vec3(-3.1, 1.9, 2.7)) + 1.3);
+          diffuseColor.rgb *= 1.0 + ${g3(L.toneSwing)} * tone * vec3(1.0, 0.94, 0.86);
+          diffuseColor.rgb *= 1.0 - ${g3(L.hollowDark)} * vRock.x;
+          diffuseColor.rgb *= 1.0 + ${g3(L.freshLift)} * vRock.y;
+          // soil: patchy, thickest in the stone's own dark grain
+          float soil = clamp(vRock.z * (1.25 - dot(rc.rgb, vec3(0.6))) * 1.2, 0.0, 1.0);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${L.soil.map(g3).join(', ')}), soil);
+        }`,
+      )
+      .replace(
+        'vec3 normal = normalize( vNormal );',
+        'float ebNl = length( vNormal );\n\tvec3 normal = ebNl > 1e-5 ? vNormal / ebNl : normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) );',
+      )
+  }
+  mat.customProgramCacheKey = () => 'eb-rock'
 }
 
 /**
@@ -55,8 +101,9 @@ export function rockGeometry(radius: number, seed = 1, detail = radius < 0.3 ? 1
     cuts.push([Math.cos(a) * r, y, Math.sin(a) * r, 0.5 + rnd() * 0.22])
   }
   // the same corner appears in several faces: move each distinct corner once
-  const seen = new Map<string, [number, number, number]>()
+  const seen = new Map<string, [number, number, number, number, number, number]>()
   const v = new THREE.Vector3()
+  const shade = new Float32Array(pos.count * 3)
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i)
     const key = `${v.x.toFixed(3)},${v.y.toFixed(3)},${v.z.toFixed(3)}`
@@ -65,21 +112,41 @@ export function rockGeometry(radius: number, seed = 1, detail = radius < 0.3 ? 1
       let k = 0.86
       for (const [lx, ly, lz, w] of lumps) k += w * Math.pow(Math.max(0, v.x * lx + v.y * ly + v.z * lz), 3)
       // craggy grain: each corner in or out a little, so the faces break up and catch the light differently
-      k *= 0.88 + rnd() * 0.24
+      const grain = 0.88 + rnd() * 0.24
+      k *= grain
       let x = v.x * k, y = v.y * k * 0.8, z = v.z * k
+      let fresh = 0
       for (const [nx, ny, nz, d] of cuts) {
         const over = x * nx + y * ny + z * nz - d
-        if (over > 0) { x -= nx * over; y -= ny * over; z -= nz * over }
+        if (over > 0) { x -= nx * over; y -= ny * over; z -= nz * over; fresh = 1 }
       }
       // (the cuts take some size off: give it back so the rock still fills its hit radius)
-      p = [x * radius * 1.12, y * radius * 1.12, z * radius * 1.12]
+      // hollows: how far the grain pushed this corner in
+      p = [x * radius * 1.12, y * radius * 1.12, z * radius * 1.12, grain, fresh, v.y]
       seen.set(key, p)
     }
     pos.setXYZ(i, p[0], p[1], p[2])
+    const sh = rockShade(p[3] - 0.06, p[4] > 0, p[5])
+    shade[i * 3] = sh[0]
+    shade[i * 3 + 1] = sh[1]
+    shade[i * 3 + 2] = sh[2]
   }
-  geo.computeVertexNormals()
-  geo.computeBoundingSphere()
+  // a corner is fresh only if every face round it is a split face: mark split faces by their three corners
+  for (let t = 0; t < pos.count; t += 3) {
+    const f = Math.min(shade[t * 3 + 1], shade[t * 3 + 4], shade[t * 3 + 7])
+    for (let c = 0; c < 3; c++) shade[(t + c) * 3 + 1] = f
+  }
+  finishRock(geo, shade)
   return geo
+}
+
+/** Crease normals, per-face texture coordinates and the shading attribute on a non-indexed rock. */
+function finishRock(geo: THREE.BufferGeometry, shade: Float32Array): void {
+  const p = geo.attributes.position.array as Float32Array
+  geo.setAttribute('normal', new THREE.BufferAttribute(creaseNormals(p), 3))
+  geo.setAttribute('uv', new THREE.BufferAttribute(faceUvs(p), 2))
+  geo.setAttribute('aRock', new THREE.BufferAttribute(shade, 3))
+  geo.computeBoundingSphere()
 }
 
 // Crack (left cell) and crater (right cell), drawn in the alpha channel; GroundDecals darkens by it.
@@ -166,6 +233,10 @@ interface Chunk {
   resting: boolean
   /** the colour of the ground it came from (Step 60), multiplies the rock */
   tint: number
+  /** its own proportions (finer details): flakes, shards and lumps, not one rock at many sizes */
+  sx: number
+  sy: number
+  sz: number
 }
 
 interface SpikeRing {
@@ -210,7 +281,8 @@ export class EarthVisuals {
     // per-chunk colour from the start (white), so the program never changes when the first tint arrives
     for (let i = 0; i < most; i++) this.chunkMesh.setColorAt(i, this.tintCol.setHex(0xffffff))
     const spikeMat = rockMaterial().clone()
-    spikeMat.color.setHex(0xc4bcae)
+    spikeMat.color.setHex(0xa29c92)
+    patchRock(spikeMat)
     this.spikeMesh = new THREE.InstancedMesh(spikeGeometry(), spikeMat, EARTH.spikes.count * MAX_RINGS)
     this.spikeMesh.castShadow = true
     this.m4.makeScale(0, 0, 0)
@@ -326,6 +398,7 @@ export class EarthVisuals {
         t: 0,
         resting: false,
         tint,
+        ...chunkShape(Math.random(), Math.random()),
       }
       if (this.chunks.length >= EARTH.chunks[this.tier]) this.chunks.shift()
       this.chunks.push(c)
@@ -400,7 +473,8 @@ export class EarthVisuals {
         // sinking into the ground at the end of its life
         const k = chunkScale(c.t)
         this.p.set(c.x, c.y - (1 - k) * c.size * 0.6, c.z)
-        this.s.setScalar(c.size * (0.4 + 0.6 * k))
+        const sc = c.size * (0.4 + 0.6 * k)
+        this.s.set(sc * c.sx, sc * c.sy, sc * c.sz)
         this.m4.compose(this.p, this.q, this.s)
       }
       this.chunkMesh.setMatrixAt(i, this.m4)
@@ -460,22 +534,31 @@ export class EarthVisuals {
 
 // A rough rock spike: a five-sided cone with its base at y = 0 and point at y = 1, corners pushed about.
 export function spikeGeometry(): THREE.BufferGeometry {
-  const geo = new THREE.ConeGeometry(1, 1, 6, 5)
-  geo.translate(0, 0.5, 0)
+  const cone = new THREE.ConeGeometry(1, 1, 6, 5)
+  cone.translate(0, 0.5, 0)
+  const geo = cone.toNonIndexed()
+  cone.dispose()
+  geo.deleteAttribute('uv')
   const pos = geo.attributes.position as THREE.BufferAttribute
-  const uv = geo.attributes.uv as THREE.BufferAttribute
+  const shade = new Float32Array(pos.count * 3)
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i)
     const y = pos.getY(i)
     const z = pos.getZ(i)
     // jagged, broken faces: each corner pushed in or out by a hash of where it is
     const h = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453
-    const k = 1 + (h - Math.floor(h) - 0.5) * 0.55 * (1 - y * 0.6)
+    const jag = h - Math.floor(h) - 0.5
+    const k = 1 + jag * 0.55 * (1 - y * 0.6)
     pos.setXYZ(i, x * k, y, z * k)
-    // texture around the spike at about the same scale as up it, so the rock grain shows
-    uv.setXY(i, uv.getX(i) * 1.2, uv.getY(i) * 2.4)
+    // pushed-in corners are the hollows; the foot came up through the soil
+    shade[i * 3] = Math.max(0, -jag) * 1.1
+    shade[i * 3 + 2] = spikeSoil(y)
   }
-  geo.computeVertexNormals()
+  // the spike is stretched about 3x up its height when drawn: texture it a little finer round than up
+  const scaled = new Float32Array(pos.array as Float32Array)
+  for (let i = 1; i < scaled.length; i += 3) scaled[i] *= 2.4
+  finishRock(geo, shade)
+  geo.setAttribute('uv', new THREE.BufferAttribute(faceUvs(scaled, 1.1), 2))
   return geo
 }
 
@@ -488,6 +571,7 @@ export function stoneWall(): THREE.Group {
   const g = new THREE.Group()
   const n = EARTH.wall.segments
   const mat = rockMaterial().clone()
+  patchRock(mat)
   for (let i = 0; i < n; i++) {
     const block = new THREE.Mesh(rockGeometry(1, 11 + i), mat)
     const w = 3.3 / n
