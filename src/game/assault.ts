@@ -271,6 +271,42 @@ export function bandSpawn(s: AssaultState, fs: readonly FortFeature[], near?: { 
   return best ?? { id: 'camp', x: 0, z: 0, line: 0 }
 }
 
+/** A forward spawn the player may come back at, with the name shown on its button. */
+export interface SpawnSpot {
+  id: string
+  x: number
+  z: number
+  line: FortLine
+  name: string
+}
+
+/** Every open war band spawn, camp first, then up the road (the spawn picker's buttons; Tim, 13 Dec). */
+export function openSpawns(s: AssaultState, fs: readonly FortFeature[]): SpawnSpot[] {
+  return featuresOf(fs, 'spawn')
+    .filter((sp) => sp.side === 'band' && spawnOpen(s, sp.id))
+    .map((sp) => ({ id: sp.id, x: sp.x, z: sp.z, line: sp.line, name: spawnName(sp.id) }))
+    .sort((a, b) => a.line - b.line || a.id.localeCompare(b.id))
+}
+
+/** A spawn's name: "The camp", else its zone's ("The border tower"). */
+export function spawnName(id: string): string {
+  if (id === 'camp') return 'The camp'
+  const n = zoneName(ASSAULT.spawnAfter[id] ?? id)
+  return n.charAt(0).toUpperCase() + n.slice(1)
+}
+
+/**
+ * Where the player comes back: the spawn they picked while it is still open, else the war band's furthest
+ * (`bandSpawn`, nearest to where they fell among equals). `chosen` null = always the furthest.
+ */
+export function playerSpawn(s: AssaultState, fs: readonly FortFeature[], chosen: string | null, near?: { x: number; z: number }): { id: string; x: number; z: number; line: FortLine } {
+  if (chosen && spawnOpen(s, chosen)) {
+    const sp = featuresOf(fs, 'spawn').find((q) => q.side === 'band' && q.id === chosen)
+    if (sp) return { id: sp.id, x: sp.x, z: sp.z, line: sp.line }
+  }
+  return bandSpawn(s, fs, near)
+}
+
 /** The garrison's spawns still in the fight: those on the line being fought for and the lines behind it. */
 export function garrisonSpawns(s: AssaultState, fs: readonly FortFeature[]): { id: string; x: number; z: number; line: FortLine }[] {
   return featuresOf(fs, 'spawn')

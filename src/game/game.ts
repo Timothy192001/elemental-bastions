@@ -223,9 +223,10 @@ import {
 import { BODY, bodyGone, bodySink } from './bodies.ts'
 import { LEGION, hasWarlord, legionStats, pickLegion, slingSpot, bruteIgnores, warlordDue, WARLORD, warlordSlams, warlordSlamWait, type LegionKind } from './legion.ts'
 import { WarlordBar } from './warlord-bar.ts'
+import { initSpawnPicker, type SpawnPicker } from './spawn-picker.ts'
 import { legionCaptain } from './legion-look.ts'
 import {
-  ASSAULT, assaultDeath, assaultGoal, assaultLine, bandSpawn, garrisonSpawns, linePips, newAssault, postAwake, postDefenders, stepAssault, throneBroken,
+  ASSAULT, assaultDeath, assaultGoal, assaultLine, bandSpawn, garrisonSpawns, openSpawns, playerSpawn, spawnName, linePips, newAssault, postAwake, postDefenders, stepAssault, throneBroken,
   throneOpen, zoneName, zoneOpen, type AssaultState, type ZoneState,
 } from './assault.ts'
 import { fortLines, fortressColliders, fortressFeatures, type FortFeature } from './fortress.ts'
@@ -993,6 +994,9 @@ export class Game {
   /** When each warlord may slam next (match time). */
   private warSlamAt = new WeakMap<Fighter, number>()
   private warlordBar: WarlordBar | null = null
+  /** Fortress Siege: where the player comes back (a band spawn id; null = the furthest open) and the card that picks it */
+  private spawnChoice: string | null = null
+  private spawnPicker: SpawnPicker | null = null
   /** Slams landed this match (test hook). */
   private warSlams = 0
   private readonly cineAim = new THREE.Vector3()
@@ -2998,9 +3002,33 @@ export class Game {
 
   // ---------------- Fortress Siege (MASTER_PLAN 10.6; rules in assault.ts) ----------------
 
+  /** The spawn picker (Tim, 13 Dec): while the player is down in Fortress Siege, choose the held base to come back at. */
+  private updateSpawnPicker(player: Fighter | undefined): void {
+    const down = !!(this.assault && player && !player.alive && this.phase === 'play')
+    if (!down) {
+      this.spawnPicker?.hide()
+      return
+    }
+    if (!this.spawnPicker) this.spawnPicker = initSpawnPicker(this.hud, (id) => this.spawnPick(id))
+    const spots = openSpawns(this.assault!, this.fort)
+    if (this.spawnChoice && !spots.some((s) => s.id === this.spawnChoice)) this.spawnChoice = null // lost: back to the furthest
+    this.spawnPicker.update(spots, this.spawnChoice, this.mode.respawnDelay - player!.deadT)
+  }
+
+  /** Pick where the player comes back (null = the furthest open spawn). False for a spawn the war band does not hold. */
+  spawnPick(id: string | null): boolean {
+    if (!this.assault) return false
+    if (id !== null && !openSpawns(this.assault, this.fort).some((s) => s.id === id)) return false
+    this.spawnChoice = id
+    this.hint(id === null ? 'You will come back at the furthest base.' : `You will come back at ${spawnName(id).replace(/^The /, 'the ')}.`)
+    this.hintT = 2
+    return true
+  }
+
   /** A new Fortress Siege match: the lines, the zones' banners, the pips over the objective. */
   private setupAssault(): void {
     this.assault = null
+    this.spawnChoice = null
     this.band = []
     this.bandOf = new WeakMap()
     this.bandLost = 0
@@ -6710,8 +6738,8 @@ export class Game {
     const lay = LAYOUTS[f.faction]
     // Conquest: back at the held post nearest where you fell
     const post = this.posts ? spawnPost(this.posts.views, this.view.teams[f.faction], f.x, f.z) : null
-    // Fortress Siege: at the war band's furthest open spawn
-    const fwd = this.assault ? bandSpawn(this.assault, this.fort, f) : null
+    // Fortress Siege: at the spawn the player picked while down (spawn-picker.ts), else the war band's furthest open one
+    const fwd = this.assault ? (f.role === 'player' ? playerSpawn(this.assault, this.fort, this.spawnChoice, f) : bandSpawn(this.assault, this.fort, f)) : null
     const spot = resolveCircle(fwd ? fwd.x : post ? post.x + 1.5 : lay.spawn.x, fwd ? fwd.z : post ? post.z + 1.5 : lay.spawn.z, f.radius, this.world.colliders)
     f.x = spot.x
     f.z = spot.z
@@ -6738,7 +6766,7 @@ export class Game {
     f.bendCd = 0
     f.slam = null
     this.camYaw = f.yaw
-    this.hint(fwd ? (fwd.id === 'camp' ? 'You are back at the camp.' : `You are back at ${zoneName(fwd.id === 'inner-gate' ? 'inner-yard' : fwd.id)}.`) : post ? `You are back at ${post.name}.` : 'You are back at the core.')
+    this.hint(fwd ? (fwd.id === 'camp' ? 'You are back at the camp.' : `You are back at ${zoneName(ASSAULT.spawnAfter[fwd.id] ?? fwd.id)}.`) : post ? `You are back at ${post.name}.` : 'You are back at the core.')
     this.hintT = 2.5
   }
 
@@ -9556,7 +9584,7 @@ export class Game {
         this.stand
           ? 'You are down. A teammate can bring you back, or hold on until the wave is beaten.'
           : this.assault
-          ? 'You fell. It cost a ticket; you come back at the war band\'s furthest spawn.'
+          ? 'You fell. It cost a ticket; pick where you come back.'
           : this.duel // combat-depth 38
           ? 'K.O.'
           : 'You fell. The core calls you back.',
@@ -13178,6 +13206,7 @@ export class Game {
 
   private updateHud(): void {
     const player = this.player()
+    this.updateSpawnPicker(player)
     // Harmony Storm (9.6): the meter, and the phone's Storm button
     if (this.harmonist && !this.stormHud) this.stormHud = new StormHud(() => { this.input.stormEdge = true })
     this.stormHud?.update({ on: this.harmonist && this.phase === 'play', meter: this.stormMeter, left: this.storm.active ? stormLeft(this.storm.t) / STORM.time : -1 })
@@ -13880,6 +13909,10 @@ export class Game {
           if (!st) return null
           const throne = self.coreState[self.throneOwner]
           return {
+            spawns: openSpawns(st, self.fort).map((q) => q.id),
+            spawnChoice: self.spawnChoice,
+            picker: !!self.spawnPicker?.shown,
+            me: (() => { const p = self.player(); return p ? { x: +p.x.toFixed(1), z: +p.z.toFixed(1), alive: p.alive } : null })(),
             line: st.line,
             lines: st.linesTaken,
             lastLine: st.lastLine,
@@ -13932,6 +13965,10 @@ export class Game {
         groundHere(x: number, z: number) {
           const p = self.player()
           return { h: heightAt(x, z), feet: p ? heightAt(p.x, p.z) + p.mv.y : 0 }
+        },
+        /** Fortress Siege spawn picker: where the player comes back (null = furthest); false for a base not held */
+        spawnPick(id: string | null) {
+          return self.spawnPick(id)
         },
         siegeTool(kind: ToolKind) {
           const p = self.player()

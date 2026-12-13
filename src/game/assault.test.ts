@@ -3,7 +3,7 @@ import { featuresOf, fortLines, fortressFeatures, FORT } from './fortress.ts'
 import { HORDE } from './horde.ts'
 import {
   ASSAULT, assaultDeath, assaultGoal, assaultLine, bandSpawn, captureRate, garrisonSpawns, linePips, lineZones, newAssault,
-  lineBonus, postAwake, postDefenders, postSize, spawnOpen, stepAssault, throneBroken, throneOpen, zoneName, zoneOpen, type AssaultState, type ZoneState,
+  lineBonus, openSpawns, playerSpawn, postAwake, postDefenders, postSize, spawnName, spawnOpen, stepAssault, throneBroken, throneOpen, zoneName, zoneOpen, type AssaultState, type ZoneState,
 } from './assault.ts'
 
 const fs = fortressFeatures({ seed: 11 })
@@ -256,6 +256,22 @@ const run = (s: AssaultState, secs: number, c: (z: ZoneState) => { att: number; 
   }
   assert.ok(most <= HORDE.cap.phone * 0.75, `two awake lines hold ${most} horde soldiers, a phone holds ${HORDE.cap.phone}`)
   assert.ok(most >= HORDE.cap.phone * 0.5, `two awake lines hold ${most}: room for more`)
+}
+
+// the spawn picker (Tim, 13 Dec): every open band spawn, camp first; a picked spawn holds while it is open
+{
+  const s = newAssault(fs)
+  assert.deepEqual(openSpawns(s, fs).map((q) => q.id), ['camp'], 'only the camp at the start')
+  assert.equal(spawnName('camp'), 'The camp')
+  run(s, 11, counts({ 'fort-west': 1 }))
+  const open = openSpawns(s, fs)
+  assert.deepEqual(open.map((q) => q.id), ['camp', 'fort-west'], 'the taken fort joins the list, in road order')
+  assert.ok(open[1].name.length > 3 && open[1].name[0] === open[1].name[0].toUpperCase(), `named: ${open[1].name}`)
+  assert.equal(playerSpawn(s, fs, null).id, 'fort-west', 'no pick: the furthest')
+  assert.equal(playerSpawn(s, fs, 'camp').id, 'camp', 'a pick holds')
+  assert.equal(playerSpawn(s, fs, 'fort-east').id, 'fort-west', 'a spawn not yet open falls back to the furthest')
+  assert.equal(playerSpawn(s, fs, 'nowhere').id, 'fort-west', 'an unknown pick falls back too')
+  for (const q of open) assert.ok(Number.isFinite(q.x) && Number.isFinite(q.z))
 }
 
 console.log('assault tests passed')
