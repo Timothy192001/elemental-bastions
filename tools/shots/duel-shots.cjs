@@ -1,63 +1,33 @@
-// Combat depth Step 38: pictures of Duel mode (the opening standoff, a round in play, the round's end), the Dojo
-// read-out and How to play's Fighting chapter. Built game in dist/. Writes <OUT>-N-<name>.jpg.
-// env: PORT (47439), PHONE=1 (844x390 touch phone), OUT (prefix, default /tmp/g-duel), ELEMENT (earth), FOE (fire)
+// Tim 13 Dec: pictures of the Duel's exaggerated fighting (duel-look.ts): the player's combo with its kicks and
+// blasts, and the Element Shot, against the Duel's foe, from a fixed side camera. Built game in dist/.
+// env: ELEMENT (fire), FOE (water), PORT (47432), QUALITY (high), FRAMES (frames between pictures, 4), N (12),
+//      MOVE attack | ability (the held button), LABEL. Output shots/duel-<label>-<n>.png
 const { startMatch } = require('./combat-common.cjs')
-const OUT = process.env.OUT || '/tmp/g-duel'
-const ELEMENT = process.env.ELEMENT || 'earth'
-const FOE = process.env.FOE || 'fire'
 ;(async () => {
-  const shots = []
-  const snap = async (page, B, name) => {
-    await B(() => { window.__bastions.frameCost(1, false) })
-    const path = `${OUT}-${shots.length + 1}-${name}.jpg`
-    await page.screenshot({ path, type: 'jpeg', quality: 80 })
-    shots.push(path)
+  const el = process.env.ELEMENT || 'fire'
+  const run = await startMatch({ element: el, map: 'ruined-plain', mode: 'duel', quality: process.env.QUALITY || 'high', port: 47432, duel: { foe: process.env.FOE || 'water', rounds: 3, standoff: false, dojo: null } })
+  const { B, page } = run
+  await page.addStyleTag({ content: '#hud, .ebc-feed, .ebm-radar, #eb-fps, #touch, #ebf-count, #btn-pause, .ebd-hud, [class^="ebd-"] { visibility: hidden !important }' })
+  await B(() => window.__bastions.duelSetup({ standoff: false }))
+  await B(() => window.__bastions.advanceSim(4))
+  const d = await B(() => window.__bastions.duelInfo())
+  // bring them face to face, 2.2 m apart, and look from the side
+  const yaw = Math.atan2(d.foe.x - d.player.x, d.foe.z - d.player.z)
+  const fx = Math.sin(yaw), fz = Math.cos(yaw)
+  const px = d.foe.x - fx * 2.2, pz = d.foe.z - fz * 2.2
+  await B((a) => { const H = window.__bastions; H.warp(a.px, a.pz); H.stillFoes(60) }, { px, pz })
+  const mx = (px + d.foe.x) / 2, mz = (pz + d.foe.z) / 2
+  // the ground's height under the camera spot: pin the camera 50 m up, read how far above the ground it is
+  const cx = mx - fz * 7, cz = mz + fx * 7
+  const g = await B((a) => { const H = window.__bastions; H.pinCamera([a.cx, 50, a.cz], [a.mx, 0, a.mz]); H.frameCost(1); return 50 - H.snapshot().camera.aboveGround }, { cx, cz, mx, mz })
+  const label = process.env.LABEL || el
+  const move = process.env.MOVE || 'attack'
+  await B((a) => { const H = window.__bastions; H.hold({ yaw: a.yaw, [a.move]: true }) }, { yaw, move })
+  const N = Number(process.env.N || 12), F = Number(process.env.FRAMES || 4)
+  for (let i = 0; i < N; i++) {
+    await B((a) => { const H = window.__bastions; H.pinCamera([a.cx, a.g + 2.6, a.cz], [a.mx, a.g + 1.3, a.mz]); return H.frameCost(a.F) }, { mx, mz, cx, cz, g, F })
+    await page.screenshot({ path: `shots/duel-${label}-${i}.png` })
   }
-  // 1. Duel, Best of 3 with the opening standoff
-  let run = await startMatch({ element: ELEMENT, port: Number(process.env.PORT) || 47439, map: 'ruined-plain', mode: 'duel', duel: { foe: FOE, rounds: 3, standoff: true, dojo: null } })
-  let { B, page } = run
-  await B(() => { window.__bastions.hold({}); window.__bastions.advanceSim(0.6) })
-  await snap(page, B, 'round-start')
-  await B(() => { window.__bastions.hold({ attack: true }); window.__bastions.advanceSim(1.2) })
-  await snap(page, B, 'standoff')
-  const d = await B(() => { const h = window.__bastions; h.advanceSim(4); h.hold({}); return h.duelInfo() })
-  for (let s = 0; s < 6; s++) {
-    await B(() => {
-      const h = window.__bastions
-      const i = h.duelInfo()
-      if (!i.player || !i.foe) return
-      const yaw = Math.atan2(i.foe.x - i.player.x, i.foe.z - i.player.z)
-      const dist = Math.hypot(i.foe.x - i.player.x, i.foe.z - i.player.z)
-      h.hold({ yaw, forward: dist > 2.2 ? 1 : 0, attack: true })
-      h.advanceSim(1)
-    })
-  }
-  await snap(page, B, 'fight')
-  const info = await B(() => window.__bastions.duelInfo())
-  console.log('duel', JSON.stringify({ before: d.phase, after: { phase: info.phase, round: info.round, wins: info.wins, status: info.status } }))
-  const errors = [...run.errors]
+  console.log(JSON.stringify({ errors: run.errors.slice(0, 5), duel: await B(() => window.__bastions.duelInfo()) }))
   await run.close()
-  // 2. the Dojo: the dummy attacks every 2 s; the player blocks a little early, then parries
-  run = await startMatch({ element: ELEMENT, port: Number(process.env.PORT) || 47439, map: 'ruined-plain', mode: 'duel', duel: { foe: FOE, rounds: 1, standoff: false, dojo: 'attack2s' } })
-  ;({ B, page } = run)
-  await B(() => {
-    const h = window.__bastions
-    h.hold({})
-    h.advanceSim(0.5)
-    for (let k = 0; k < 4; k++) h.press('block', 0.6 + k * 2 + 0.25 + k * 0.05, 0.4)
-    h.advanceSim(8.5)
-  })
-  await snap(page, B, 'dojo')
-  // 3. How to play, Fighting chapter
-  await page.evaluate(() => { document.getElementById('ebt-help')?.click() })
-  await page.waitForSelector('.ebt-chapter', { timeout: 10000 })
-  await page.click('.ebt-chapter')
-  await page.screenshot({ path: `${OUT}-${shots.length + 1}-fighting.jpg`, type: 'jpeg', quality: 80 })
-  shots.push(`${OUT}-${shots.length + 1}-fighting.jpg`)
-  const fit = await page.evaluate(() => { const c = document.querySelector('.ebt-card'); const r = c.getBoundingClientRect(); return { h: Math.round(r.height), scroll: c.scrollHeight, vh: innerHeight } })
-  console.log('card', JSON.stringify(fit))
-  errors.push(...run.errors)
-  await run.close()
-  console.log('shots', JSON.stringify(shots))
-  console.log(JSON.stringify({ errors }))
 })()
