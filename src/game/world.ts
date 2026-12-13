@@ -13,11 +13,12 @@ import {
   type ElementId,
 } from './elements.ts'
 import type { ConcreteTier } from './perf.ts'
-import { buildNature, detailGround, useScannedRock } from './nature.ts'
+import { GROUND_DETAIL, blackTexel, buildNature, detailGround, useScannedRock } from './nature.ts'
+import { aoSize, contactMap } from './contact-ao.ts'
 import { RUINS, ruinAt } from './ruins.ts'
 import { buildRuins } from './ruin-visuals.ts'
 import { buildFortress, type FortressLooks } from './fortress-visuals.ts'
-import { fortressFeatures } from './fortress.ts'
+import { fortressColliders, fortressFeatures } from './fortress.ts'
 import { buildBackdrop } from './backdrop.ts'
 import { buildFarRidges } from './skyline.ts'
 import { buildLife } from './life.ts'
@@ -1479,9 +1480,21 @@ export function buildWorld(scene: THREE.Scene): World {
   for (const site of RUINS) for (const c of site.colliders) colliders.push(c)
   // The Hollow Citadel's castle (Fortress Siege 10.4; placed at world height itself).
   const fortDef = currentMap().fortress
-  const fortLooks = fortDef ? buildFortress(scene, fortressFeatures(fortDef)) : null
+  const fortFeats = fortDef ? fortressFeatures(fortDef) : null
+  const fortLooks = fortFeats ? buildFortress(scene, fortFeats) : null
   // the props its art drew solid (yard stores, farmhouses, carts, fences, the hills' stakes)
   if (fortLooks) for (const c of fortLooks.solids) colliders.push(c)
+  // Tim 13 Dec: soft contact shading on the ground at the foot of everything solid (contact-ao.ts); a fortress's
+  // walls and gates are the game's colliders, not the world's, so they are added here for the look only
+  const aoHalf = WORLD_HALF
+  const aoPx = aoSize(aoHalf, matchMedia('(pointer: coarse)').matches)
+  const aoCircles = fortFeats ? colliders.concat(fortressColliders(fortFeats)) : colliders
+  const aoTex = new THREE.DataTexture(contactMap(aoCircles, aoHalf, aoPx), aoPx, aoPx, THREE.RedFormat)
+  aoTex.magFilter = THREE.LinearFilter
+  aoTex.minFilter = THREE.LinearFilter
+  aoTex.needsUpdate = true
+  GROUND_DETAIL.ao.value = aoTex
+  GROUND_DETAIL.aoHalf.value = aoHalf
   // The land past the rim and, on some maps, a great city on the horizon (scenery only).
   buildBackdrop(scene, currentMap().backdrop ?? null)
   // Look plan Step 75.3: layered far mountains in haze on maps with no backdrop (not the citadel's road)
@@ -1519,6 +1532,8 @@ export function buildWorld(scene: THREE.Scene): World {
   return {
     dispose() {
       stopPaint()
+      if (GROUND_DETAIL.ao.value === aoTex) GROUND_DETAIL.ao.value = blackTexel()
+      aoTex.dispose()
       ground.dispose()
       for (const o of added) {
         scene.remove(o)

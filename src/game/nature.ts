@@ -131,6 +131,18 @@ export const GROUND_DETAIL = {
    *  their clock (seconds; `nature.update`) */
   cloud: { value: 0 },
   cloudT: { value: 0 },
+  /** Tim 13 Dec: contact shading where walls, trunks, rocks and houses meet the ground (`contact-ao.ts`; one byte a
+   *  texel over the whole field, set by `world.ts` once its colliders are known; a black texel until then), the
+   *  field's half-size it covers, and how dark full shading makes the ground */
+  ao: { value: blackTexel() as THREE.Texture },
+  aoHalf: { value: 1 },
+  aoK: { value: 0.55 },
+}
+
+export function blackTexel(): THREE.DataTexture {
+  const t = new THREE.DataTexture(new Uint8Array([0]), 1, 1, THREE.RedFormat)
+  t.needsUpdate = true
+  return t
 }
 
 /** Step 94.3: the cloud shadows' size (noise scale per metre), drift (m/s along x and z) and how much sky they cover */
@@ -196,6 +208,9 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
     shader.uniforms.uTri = GROUND_DETAIL.tri
     shader.uniforms.uCloud = GROUND_DETAIL.cloud
     shader.uniforms.uCloudT = GROUND_DETAIL.cloudT
+    shader.uniforms.tAo = GROUND_DETAIL.ao
+    shader.uniforms.uAoHalf = GROUND_DETAIL.aoHalf
+    shader.uniforms.uAoK = GROUND_DETAIL.aoK
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWorldPos;\nvarying vec3 vWorldNormal;')
       .replace(
@@ -222,6 +237,9 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
         uniform float uTri;
         uniform float uCloud;
         uniform float uCloudT;
+        uniform sampler2D tAo;
+        uniform float uAoHalf;
+        uniform float uAoK;
         float gPuddle;
         float gDirtW;
         float gRockW;
@@ -309,6 +327,8 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
             float cs = smoothstep(${CLOUD_SHADOW.cover[0].toFixed(2)}, ${CLOUD_SHADOW.cover[1].toFixed(2)}, texture2D(tPatch, cw + 0.29).r * 0.65 + texture2D(tPatch, cw * 2.3 + 0.71).r * 0.35);
             diffuseColor.rgb *= 1.0 - uCloud * cs;
           }
+          // Tim 13 Dec: soft contact shading at the foot of walls, trunks, rocks and houses
+          diffuseColor.rgb *= 1.0 - uAoK * texture2D(tAo, w / (2.0 * uAoHalf) + 0.5).r;
         }`,
       )
       .replace(
