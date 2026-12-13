@@ -12521,6 +12521,21 @@ export class Game {
             fields: self.siegeFields.size,
           }
         },
+        /** Fortress Siege: every war band soldier to round (x, z) (checks that should not wait for the march). */
+        warpBand(x: number, z: number) {
+          let n = 0
+          for (const b of self.band) {
+            for (const f of b.members) {
+              if (!f.alive) continue
+              const a = n * 2.399
+              const at = resolveCircle(x + Math.cos(a) * (1.5 + Math.sqrt(n)), z + Math.sin(a) * (1.5 + Math.sqrt(n)), f.radius, self.nearCircles(x, z))
+              f.x = at.x
+              f.z = at.z
+              n++
+            }
+          }
+          return n
+        },
         /** Fortress Siege (10.9): take a share of a gate's or weak section's health (1 breaks it). */
         siegeBreak(id: string, share: number) {
           const s = self.structures.find((q) => q.kind === 'breach' && q.breakId === id)

@@ -46,8 +46,9 @@ const out = process.argv[2] || '/tmp'
   const at1 = (await H('snapshot')).player
   console.log('walking into the shut gate: z', at1.z.toFixed(1), '(wall line at', gate.z + ')')
   await H('hold', {})
-  // the war band, left to it (the player stands back by the redoubt)
+  // the war band, left to it (the player stands back by the redoubt); NEAR=1 starts it before the outer works
   await H('warp', gate.x + 30, gate.z - 70)
+  if (process.env.NEAR) console.log('band moved', await H('warpBand', gate.x, gate.z - 230))
   const secs = Number(process.env.SECONDS || 150)
   let iN = i0
   for (let t = 0; t < secs; t += 15) {

@@ -22,10 +22,10 @@ export const SIEGE = {
   cell: 4,
   pad: 0.35,
   /** goals in the same square this many metres wide share one flow field */
-  goalBucket: 8,
+  goalBucket: 16,
   /** flow fields kept (the oldest is dropped) and built in one frame at most */
-  fields: 24,
-  fieldsPerFrame: 1,
+  fields: 32,
+  fieldsPerFrame: 2,
   /** how far ahead (cells) a bot looks along its field for the point to walk to */
   ahead: 3,
 } as const
