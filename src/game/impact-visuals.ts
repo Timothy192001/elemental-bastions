@@ -14,13 +14,13 @@ const POOL = 10
 
 const COLORS: Record<PowerEl, [number, number, number]> = {
   // core, body, edge
-  fire: [0xfff0b8, 0xff7a12, 0xa81a00],
+  fire: [0xfff4c0, 0xff8a18, 0xd03a00],
   water: [0xffffff, 0x8fe6ff, 0x1c78d0],
-  earth: [0xe0caa4, 0x9a7650, 0x54402c],
+  earth: [0xfff0d4, 0xd8b585, 0x8c6a46],
   air: [0xffffff, 0xe2fbf6, 0x9ad8ce],
 }
 // how strongly each part shows (air is wind: fainter, but still there)
-const STRENGTH: Record<PowerEl, number> = { fire: 1.15, water: 1, earth: 0.85, air: 0.6 }
+const STRENGTH: Record<PowerEl, number> = { fire: 1.15, water: 1, earth: 1.1, air: 0.6 }
 const EL_ID: Record<PowerEl, number> = { fire: 0, water: 1, earth: 2, air: 3 }
 
 const NOISE = /* glsl */ `
@@ -74,11 +74,15 @@ const FRAG = /* glsl */ `
       heat = band * (1.0 - smoothstep(0.6, 1.0, d - w));
     } else if (uPart < 1.5) {
       // column: streaks racing up (fire, water), rolling dust (earth), slanted wind lines (air)
-      vec2 st = vec2(vUv.x * 7.0 + uSeed, vUv.y * 2.5 - uTime * 3.0);
-      if (uEl > 2.5) st = vec2(vUv.x * 5.0 + vUv.y * 3.0 - uTime * 6.0 + uSeed, vUv.y * 1.5);
-      else if (uEl > 1.5) st = vec2(vUv.x * 4.0 + uSeed, vUv.y * 1.6 - uTime * 0.8);
-      float n = ebF(st);
-      float streak = uEl > 2.5 ? smoothstep(0.45, 0.75, ebF(vec2(st.x * 1.6, st.y * 0.6))) : smoothstep(0.25, 0.85, n);
+      // round the column the noise wraps (no seam): x and y of a circle, slid along by height and time
+      float ang = vUv.x * 6.2832;
+      float k = 1.1;
+      float slide = vUv.y * 2.5 - uTime * 3.0;
+      if (uEl > 2.5) { ang += vUv.y * 2.4 - uTime * 5.0; k = 1.3; slide = vUv.y * 1.5; }
+      else if (uEl > 1.5) { k = 0.7; slide = vUv.y * 1.6 - uTime * 0.8; }
+      vec2 st = vec2(cos(ang), sin(ang)) * k + vec2(uSeed, slide);
+      float n = ebF(st + vec2(slide * 0.7, 0.0));
+      float streak = uEl > 2.5 ? smoothstep(0.42, 0.72, ebF(st * 1.6 + vec2(0.0, slide))) : smoothstep(0.25, 0.85, n);
       float up = smoothstep(0.0, 0.12, vUv.y) * (1.0 - smoothstep(0.45 + n * 0.45, 1.0, vUv.y));
       float rim = uEl > 0.5 && uEl < 1.5 ? 0.55 + 0.45 * (1.0 - vFace) : 0.35 + 0.65 * vFace;
       a = streak * up * rim;
