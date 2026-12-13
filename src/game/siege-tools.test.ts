@@ -86,6 +86,8 @@ for (const [gx, gz] of [[gate.x + 2, gate.z + 10], [gate.x, gate.z + 6], [gate.x
 for (const p of parts) {
   assert.ok(p.oz < p.z, `${p.id}: its attackers stand on the camp's (south) side`)
   assert.equal(shut.blocked[cellOf(shut, p.ox, p.oz)], 0, `${p.id}: its attack spot is open ground`)
+  // a blow from its attack spot (and a few metres either side) lands on it
+  assert.ok(Math.hypot(p.ox - p.x, p.oz - p.z) + 2.5 < p.hitR + 2, `${p.id}: struck from its spot`)
 }
 const toGate = flowField(shut, gate.ox, gate.oz)
 assert.ok(reaches(shut, toGate, camp.x, camp.z), 'the camp has a way to the shut gate')

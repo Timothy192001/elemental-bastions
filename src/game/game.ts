@@ -2737,7 +2737,7 @@ export class Game {
     for (const b of breakables(this.fort)) {
       this.world.fortress?.setBreak(b.id, 0)
       this.structures.push({
-        id: this.nextId++, faction: this.throneOwner, kind: 'breach', x: b.x, z: b.z, yaw: 0, hp: b.hp, maxHp: b.hp, radius: b.r,
+        id: this.nextId++, faction: this.throneOwner, kind: 'breach', x: b.x, z: b.z, yaw: 0, hp: b.hp, maxHp: b.hp, radius: b.hitR,
         mesh: new THREE.Group(), alive: true, cooldown: 0, starter: false, art: false, ttl: 0, flash: 0, tw: makeTower(), tgt: -1,
         aimX: b.ox, aimZ: b.oz, mark: -1, open: 0, breakId: b.id, wood: b.wood, stage: 0,
       })
@@ -6764,10 +6764,10 @@ export class Game {
     return Math.hypot(point.x - f.x, point.z - f.z) <= f.reach + extra
   }
 
-  /** A fortress gate or weak section is wide (10.9): a bot at any part of it is close enough to strike. */
+  /** A fortress gate or weak section (10.9): struck from its approach spot; a little slack round it for the crowd. */
   private breachPad(id: number): number {
     const s = this.structures.find((q) => q.id === id)
-    return s?.kind === 'breach' ? s.radius * 0.85 : 0
+    return s?.kind === 'breach' ? 0.6 : 0
   }
 
   private connectSwing(f: Fighter, combo: ComboHit | null = null): void {

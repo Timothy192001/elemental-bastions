@@ -47,6 +47,8 @@ export interface Breakable {
   /** where the attackers stand to break it: in front of its outer face (the camp's side) */
   ox: number
   oz: number
+  /** how far from its middle a blow still lands on it: half its width, half the wall's thickness and the approach */
+  hitR: number
 }
 
 /** Every part of the fortress that can be broken, from its features (gates and weak sections of the walls). */
@@ -71,6 +73,7 @@ export function breakables(fs: readonly FortFeature[]): Breakable[] {
       out.push({
         ox: mx + nx * off,
         oz: mz + nz * off,
+        hitR: Math.hypot(s.bx - s.ax, s.bz - s.az) / 2 + off,
         id: s.id,
         kind: s.kind,
         wood: s.kind === 'gate',
