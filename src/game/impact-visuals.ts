@@ -7,7 +7,7 @@
 // `setImpacts` is called by TechniqueVisuals (built in game.ts); the runners and element visuals call `blast()`,
 // which does nothing until then (and in node tests).
 import * as THREE from 'three'
-import { BLAST_SIZE, blastAt, type BlastLook, type PowerEl } from './move-power.ts'
+import { BLAST_SIZE, blastAt, powerBoost, type BlastLook, type PowerEl } from './move-power.ts'
 import { surfaceAt } from './terrain.ts'
 
 const POOL = 10
@@ -135,6 +135,8 @@ interface Blast {
   flashM: THREE.ShaderMaterial
   t: number
   size: number
+  /** share of the flash ball's size (melee hits keep it small so the fighters still show) */
+  flashK: number
   used: boolean
 }
 
@@ -172,13 +174,14 @@ export class ImpactVisuals {
           m.receiveShadow = false
         }
         scene.add(group)
-        this.pools[el].push({ el, group, ring, col, flash, ringM, colM, flashM, t: 0, size: 1, used: false })
+        this.pools[el].push({ el, group, ring, col, flash, ringM, colM, flashM, t: 0, size: 1, flashK: 1, used: false })
       }
     }
   }
 
   /** Set off a blast of `el` at (x, y, z): `size` 1 = a technique's hit. Small ones are skipped. */
-  blast(el: PowerEl, x: number, y: number, z: number, size: number): void {
+  blast(el: PowerEl, x: number, y: number, z: number, size: number, flashK = 1): void {
+    size *= powerBoost().blast
     if (!(size >= BLAST_SIZE.min)) return
     const list = this.pools[el]
     let b = list.find((p) => !p.used)
@@ -187,6 +190,7 @@ export class ImpactVisuals {
     b.used = true
     b.t = 0
     b.size = Math.min(BLAST_SIZE.max, size)
+    b.flashK = flashK
     b.group.visible = true
     b.ring.position.set(x, g + 0.08, z)
     b.col.position.set(x, g - 0.2, z)
@@ -207,7 +211,7 @@ export class ImpactVisuals {
     b.col.rotation.y = l.spin
     b.colM.uniforms.uAlpha.value = l.colA * k
     b.col.visible = l.colA > 0.003
-    b.flash.scale.setScalar(Math.max(0.01, l.flashR))
+    b.flash.scale.setScalar(Math.max(0.01, l.flashR * b.flashK))
     b.flashM.uniforms.uAlpha.value = l.flashA * k
     b.flash.visible = l.flashA > 0.003
     if (l.done) {
@@ -276,9 +280,9 @@ export function impacts(): ImpactVisuals | null {
 }
 
 /** Set off an element blast (no-op before the game builds the visuals). */
-export function blast(el: string, x: number, y: number, z: number, size: number): void {
+export function blast(el: string, x: number, y: number, z: number, size: number, flashK = 1): void {
   if (!IMPACTS) return
-  if (el === 'fire' || el === 'water' || el === 'earth' || el === 'air') IMPACTS.blast(el, x, y, z, size)
+  if (el === 'fire' || el === 'water' || el === 'earth' || el === 'air') IMPACTS.blast(el, x, y, z, size, flashK)
 }
 
 /** Optional: who shakes the camera for a player's own blast (game side may set it). */

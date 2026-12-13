@@ -43,7 +43,8 @@ interface Cut {
 // The stagger flinch (8.4) plays Hit_Head at this speed (0.43 s clip → about 0.6 s).
 const STAGGER_PLAY = 0.72
 
-export const CUTS: Record<ElementId, Cut[]> = {
+// The combos everywhere but the Duel.
+const BASE_CUTS: Record<ElementId, Cut[]> = {
   // heavy, rooted: jab, cross, hook, then the stomp-and-punch that slams the ground
   earth: [
     { clip: 'Kata_Punch', from: 0, to: 0.48 },
@@ -73,8 +74,29 @@ export const CUTS: Record<ElementId, Cut[]> = {
     { clip: 'Kata_SpinKick', from: 0, to: 0.81 },
   ],
 }
+// Duel mode only (Tim 13 Dec: "add kicks ... only for the duel mode"): a kick in every element's combo, each
+// window cut so the kick lands at the same share of it as the hit does in the combo.
+const DUEL_CUTS: Record<ElementId, Cut[]> = {
+  earth: [BASE_CUTS.earth[0], BASE_CUTS.earth[1], { clip: 'Kata_FrontKick', from: 0, to: 0.56 }, BASE_CUTS.earth[3]],
+  fire: BASE_CUTS.fire,
+  air: [BASE_CUTS.air[0], { clip: 'Kata_Gust', from: 0, to: 0.65 }, BASE_CUTS.air[2], BASE_CUTS.air[3]],
+  water: [BASE_CUTS.water[0], { clip: 'Kata_FrontKick', from: 0, to: 0.65 }, BASE_CUTS.water[2], BASE_CUTS.water[3]],
+}
+export let CUTS: Record<ElementId, Cut[]> = BASE_CUTS
+/** The Duel's combos (with kicks) or everyone else's; game.ts sets it at each match start. */
+export function setDuelCuts(on: boolean): void {
+  CUTS = on ? DUEL_CUTS : BASE_CUTS
+}
+const KICKS = new Set(['Kata_FrontKick', 'Kata_SpinKick', 'Kata_FlyKick', 'Kata_Gust'])
+/** Whether combo hit `step` of `el` is a kick (its burst comes out of the foot). */
+export function cutIsKick(el: ElementId, step: number): boolean {
+  const c = CUTS[el]?.[step]
+  return !!c && KICKS.has(c.clip)
+}
 // The katana is no longer drawn (8.1): kept behind this switch in case a weapon class comes back.
 const KATANA = false
+const KICK_A = new THREE.Vector3()
+const KICK_B = new THREE.Vector3()
 
 // Speeds (m/s) at which each locomotion clip looks right at normal playback.
 // Standing still is a karate fighting stance (Kata_Kamae_Loop), if the file has it.
@@ -659,7 +681,7 @@ export class CaptainAnimator {
       }
     } else if (s.comboStep >= 0 && s.comboStep !== this.lastStep) {
       const cut = CUTS[this.element][s.comboStep]
-      const key = `${this.element}-${s.comboStep}`
+      const key = `${this.element}-${s.comboStep}-${cut.clip}`
       const a = this.action(key, cut.clip, cut.from, cut.to)
       this.start(key, a, s.comboDur, (cut.to - cut.from) / Math.max(0.1, s.comboDur))
     } else if (s.comboStep < 0 && s.blocking) {
@@ -822,6 +844,16 @@ export class CaptainAnimator {
   /** The boot bones (left, right), for contact shadows (realism pass). */
   feet(): THREE.Object3D[] {
     return this.legs.map((l) => l.foot)
+  }
+
+  /** The kicking foot's world position (the higher one), false unless one is raised 15 cm above the other. */
+  kickFoot(out: THREE.Vector3): boolean {
+    if (this.legs.length < 2) return false
+    const a = this.legs[0].foot.getWorldPosition(KICK_A)
+    const b = this.legs[1].foot.getWorldPosition(KICK_B)
+    if (Math.abs(a.y - b.y) < 0.15) return false
+    out.copy(a.y > b.y ? a : b)
+    return true
   }
 
   // Fists (MASTER_PLAN 8.1): the forearm bones, found on first use.
