@@ -79,7 +79,8 @@ THREE.ShaderChunk.fog_fragment = /* glsl */ `
       ? ${f(A.falloff)} * ( fogE0 - fogE1 ) / fogDy
       : fogE0 );
     float fogLow = 1.0 - exp( - max( 0.0, fogAmt ) );
-    vec3 mistCol = mix( fogColor, vec3( 1.0 ), ${f(A.mistWhite)} );
+    // (the whitening fades with a dark fog colour, so a night valley does not glow grey; daylight is unchanged)
+    vec3 mistCol = mix( fogColor, vec3( 1.0 ), ${f(A.mistWhite)} * clamp( dot( fogColor, vec3( 0.3, 0.59, 0.11 ) ) * 4.0, 0.0, 1.0 ) );
     // both together: first the valley mist, then the distance haze over it
     gl_FragColor.rgb = mix( gl_FragColor.rgb, mistCol, fogLow );
     gl_FragColor.rgb = mix( gl_FragColor.rgb, distCol, fogFar01 );

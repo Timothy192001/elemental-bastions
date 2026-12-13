@@ -22,6 +22,7 @@ import { pickLod, simplifyTo, wantsCrowd, type ClusterInput } from './lod.ts'
 import { dashLean } from './punch-fx.ts'
 import { EXPRESSIONS, pickExpression, type ExprShape, type FaceExpr } from './face-expr.ts'
 import { makeIdle, stepIdle, glanceLead } from './idle.ts'
+import { RUN_FEEL, chestLift, followMean, gaitWeight, hipShift, maxRise, untwist } from './run-feel.ts'
 import { FINGERS, SHAPES, blendCurls, copyCurls, pickHandShapes, type HandCurls, type HandShape } from './hand-pose.ts'
 
 const FILE: Record<ElementId, string> = { fire: 'Fire', water: 'Water', earth: 'Earth', air: 'Wind' }
@@ -751,6 +752,8 @@ export class CaptainAnimator {
     this.procBones.forEach((b, i) => this.procSaved[i].copy(b.quaternion))
     if (pelvis) this.pelvisSaved.copy(pelvis.position)
     this.procDirty = true
+    // realism pass: a calmer, longer-backed run (run-feel.ts); the feet stay where the clip put them
+    if (!this.lite) this.applyGait(dt, s, w[2], w[3])
     this.applyLook(dt, s)
     this.pumpArms(dt, s)
     this.applyLean(dt, s)
@@ -773,6 +776,11 @@ export class CaptainAnimator {
       const casting = this.overKey.startsWith('cast-') && this.overUntil > 0
       this.face.update(dt, s, this.look, casting, glanceLead(this.idle) * this.standW)
     }
+  }
+
+  /** The boot bones (left, right), for contact shadows (realism pass). */
+  feet(): THREE.Object3D[] {
+    return this.legs.map((l) => l.foot)
   }
 
   // Fists (MASTER_PLAN 8.1): the forearm bones, found on first use.
@@ -853,6 +861,83 @@ export class CaptainAnimator {
 
   // Upper body leans into speeding up (back when braking) and into turns, like a runner: up to about
   // 8 degrees. Acceleration comes from the speed's change, the turn from the root's facing.
+  // Realism pass (run-feel.ts): how much of the run corrections is on, the hips' middle height, the spine bones.
+  private gaitW = 0
+  private hipMean = -1
+  private gaitSpine: { bone: THREE.Object3D; share: number }[] | null = null
+  private gaitTwist: THREE.Object3D[] | null = null
+
+  // The run's body, toes to neck (realism pass): the hips rise and fall less and sit higher at each footfall
+  // (the legs are re-solved to the ankles the clip chose, so the stride and footfalls are unchanged), the
+  // shoulders turn less against the hips, and the sprint's chest is lifted out of its hunch.
+  private applyGait(dt: number, s: CaptainState, jogW: number, sprintW: number): void {
+    const moving = s.alive && s.grounded && !s.dodging && !s.flying && this.sideT < 0
+    const legsFree = this.upperCast ? 1 : 1 - this.overW
+    const want = moving ? gaitWeight(s.speed) * legsFree : 0
+    this.gaitW += (want - this.gaitW) * (1 - Math.exp(-8 * dt))
+    const pelvis = this.idleBones.pelvis
+    if (!pelvis?.parent || this.legs.length < 2) return
+    const base = this.root.parent ?? this.root
+    base.getWorldPosition(_a)
+    pelvis.getWorldPosition(_b)
+    const h = _b.y - _a.y
+    if (this.hipMean < 0 || this.gaitW < 0.01) this.hipMean = h
+    this.hipMean = followMean(this.hipMean, h, dt)
+    if (this.gaitW < 0.01) return
+    // ---- hips ----
+    let shift = hipShift(h, this.hipMean, this.gaitW)
+    if (shift > 0) {
+      for (const l of this.legs) {
+        const H = l.thigh.getWorldPosition(_c)
+        const K = l.calf.getWorldPosition(_d)
+        const len = H.distanceTo(K) + K.distanceTo(l.foot.getWorldPosition(_v))
+        l.foot.getWorldPosition(_v)
+        shift = Math.min(shift, Math.max(0, maxRise(H.x, H.y, H.z, _v.x, _v.y, _v.z, len)))
+      }
+    }
+    if (Math.abs(shift) > 0.002) {
+      const ankles = this.legs.map((l) => l.foot.getWorldPosition(new THREE.Vector3()))
+      _b.y += shift
+      pelvis.parent.worldToLocal(_b)
+      pelvis.position.copy(_b)
+      pelvis.updateMatrixWorld(true)
+      this.legs.forEach((l, i) => this.legIK(l, ankles[i]))
+    }
+    // ---- waist and chest ----
+    if (!this.gaitSpine) {
+      this.gaitSpine = []
+      for (const [name, share] of RUN_FEEL.spine) {
+        const b = this.root.getObjectByName(name)
+        if (b) this.gaitSpine.push({ bone: b, share })
+      }
+      const tw = ['clavicle_l', 'clavicle_r', 'thigh_l', 'thigh_r'].map((n) => this.root.getObjectByName(n))
+      this.gaitTwist = tw.every((b) => b) ? (tw as THREE.Object3D[]) : []
+    }
+    if (this.gaitSpine.length === 0 || !this.gaitTwist || this.gaitTwist.length < 4) return
+    const [cl, cr, tl, tr] = this.gaitTwist
+    cl.getWorldPosition(_a)
+    cr.getWorldPosition(_b)
+    const shoulders = Math.atan2(_b.z - _a.z, _b.x - _a.x)
+    tl.getWorldPosition(_a)
+    tr.getWorldPosition(_b)
+    const hips = Math.atan2(_b.z - _a.z, _b.x - _a.x)
+    // atan2(z, x) turns the other way from a turn about +y
+    const turn = -untwist(wrapAngle(shoulders - hips), this.gaitW)
+    const lift = chestLift(jogW, sprintW) * this.gaitW * legsFree
+    this.root.getWorldQuaternion(_q)
+    const left = _e.set(1, 0, 0).applyQuaternion(_q)
+    for (const { bone, share } of this.gaitSpine) {
+      if (!bone.parent) continue
+      bone.parent.getWorldQuaternion(_q2).invert()
+      _v.copy(UP).applyQuaternion(_q2).normalize()
+      bone.quaternion.premultiply(_e2q.setFromAxisAngle(_v, turn * share))
+      if (lift > 1e-4) {
+        _v.copy(left).applyQuaternion(_q2).normalize()
+        bone.quaternion.premultiply(_e2q.setFromAxisAngle(_v, -lift * share))
+      }
+    }
+  }
+
   private applyLean(dt: number, s: CaptainState): void {
     if (this.leanBones.length === 0 || dt <= 0) return
     this.root.getWorldQuaternion(_q)
@@ -3029,6 +3114,56 @@ function patchShader(mat: THREE.MeshStandardMaterial, key: string, afterMap: str
   mat.needsUpdate = true
 }
 
+// Skin (realism pass, plan step 19): light wraps a little past the shadow line and turns red there, as it does
+// through real skin (blood under it scatters it), and shaded skin stays warm instead of going grey. Done inside
+// three's own light loop, so each light's shadow still applies and firelight warms faces too. No textures.
+export const SKIN = {
+  /** how far past the shadow line the light wraps (0 = plain, 1 = all the way round) */
+  wrap: 0.5,
+  /** the colour of the light that comes back out of the skin near the shadow line */
+  scatter: [1.0, 0.36, 0.22] as [number, number, number],
+  strength: 0.75,
+  /** sky / ambient light on skin, warmed */
+  shade: [1.07, 0.98, 0.93] as [number, number, number],
+  /** a touch of sheen (the models' skin is fully rough) */
+  roughness: 0.78,
+}
+const SKIN_FN = `
+uniform vec3 ebSkinTint;
+void ebSkin( const in IncidentLight L, const in vec3 n, const in PhysicalMaterial m, inout ReflectedLight r ) {
+  float ndl = dot( n, L.direction );
+  float w = max( 0.0, ( ndl + ${SKIN.wrap.toFixed(3)} ) / ${(1 + SKIN.wrap).toFixed(3)} );
+  float past = max( 0.0, w * w - max( ndl, 0.0 ) * 0.5 ) * ( 1.0 - smoothstep( 0.2, 0.85, ndl ) );
+  r.directDiffuse += L.color * past * ebSkinTint * BRDF_Lambert( m.diffuseColor );
+}
+`
+const SKIN_V3 = (c: [number, number, number]) => `vec3(${c.map((x) => x.toFixed(3)).join(', ')})`
+
+function patchSkin(mat: THREE.MeshStandardMaterial): void {
+  if (mat.userData.skin) return
+  mat.userData.skin = true
+  mat.roughness = Math.min(mat.roughness, SKIN.roughness)
+  const tint = new THREE.Vector3(...SKIN.scatter).multiplyScalar(SKIN.strength)
+  const prev = mat.onBeforeCompile
+  mat.onBeforeCompile = (sh, r) => {
+    prev?.call(mat, sh, r)
+    sh.uniforms.ebSkinTint = { value: tint }
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>\n' + SKIN_FN)
+      .replace(
+        '#include <lights_fragment_begin>',
+        THREE.ShaderChunk.lights_fragment_begin.replaceAll(
+          'RE_Direct( directLight,',
+          'ebSkin( directLight, geometryNormal, material, reflectedLight );\n\t\tRE_Direct( directLight,',
+        ),
+      )
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n\treflectedLight.indirectDiffuse *= ' + SKIN_V3(SKIN.shade) + ';')
+  }
+  const prevKey = mat.customProgramCacheKey.bind(mat)
+  mat.customProgramCacheKey = () => prevKey() + '|eb-skin'
+  mat.needsUpdate = true
+}
+
 const VIEW_NV = 'float ebNv = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);'
 const SILVER = 'float ebL = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(ebL) * vec3(0.96, 0.99, 1.04) * 1.25, 0.85);'
 const PEARL = VIEW_NV + ' diffuseColor.rgb *= 0.86 + 0.22 * cos(6.2832 * (vec3(0.0, 0.33, 0.67) + (1.0 - ebNv) * 1.4 + 0.15));'
@@ -3052,6 +3187,7 @@ function finishElement(root: THREE.Object3D, id: ElementId): void {
     if (mat.userData.finish) continue
     mat.userData.finish = true
     const name = mat.name ?? ''
+    if (/(face|hand)_skin/.test(name)) patchSkin(mat)
     const tint = LACQUER_TINT[id]
     if (tint && /lacquer/.test(name)) mat.color.multiply(new THREE.Color(...tint))
     // the sash and cloth follow the lacquer, a little less

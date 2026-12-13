@@ -2,7 +2,7 @@
 // Pure data and maths (no Three.js), so it can be tested; game.ts turns a preset into lights,
 // fog, the sky shader's colours and the sky-made environment map.
 
-export type TimeOfDay = 'gold' | 'dawn' | 'dusk'
+export type TimeOfDay = 'gold' | 'dawn' | 'dusk' | 'night'
 
 /** The default (Tim can change it: see "Decisions Tim can change" in MASTER_PLAN.md). */
 export const DEFAULT_TIME: TimeOfDay = 'gold'
@@ -38,6 +38,8 @@ export interface SkyLook {
   cloudCover: number
   // Low mist along the horizon (0..1).
   haze: number
+  // Light through grass blades (share of their colour added as glow; nature.ts BLADE_GLOW). Default 0.16.
+  bladeGlow?: number
 }
 
 export const SKIES: Record<TimeOfDay, SkyLook> = {
@@ -114,6 +116,37 @@ export const SKIES: Record<TimeOfDay, SkyLook> = {
     cloudCover: 0.85,
     haze: 0.33,
   },
+  // Moonlit night (realism pass, Tim 13 Dec): a low cold moon for the key light, a near-black sky, deep blue
+  // shade and dark fog, so the cities' lit windows, braziers and fire carry the warm side of the picture.
+  // The moon stands in for the sun (same light, same shadows), so nothing new compiles.
+  night: {
+    name: 'Moonlit night',
+    // high enough that a city wall's moon shadow does not swallow the streets behind it
+    sunElevation: 38,
+    sunAzimuth: -35,
+    // moonlight is nearly neutral (a strongly blue light left brown ground black): the blue comes from the sky
+    sunColor: 0xc9d3ee,
+    sunIntensity: 1.8,
+    // the sky fill is what lets you see at night: the sky-made environment map is nearly black and adds
+    // no fill, so ground in a wall's moon shadow needs this much to read
+    hemiSky: 0x8a98bb,
+    hemiGround: 0x2e2c30,
+    hemiIntensity: 4,
+    envIntensity: 3,
+    fogColor: 0x182032,
+    fogNear: 45,
+    fogFar: 300,
+    exposure: 1.5,
+    bladeGlow: 0.015,
+    horizon: [0.11, 0.13, 0.2],
+    mid: [0.05, 0.065, 0.12],
+    zenith: [0.012, 0.02, 0.055],
+    glow: [0.6, 0.68, 0.85],
+    cloudLit: [0.3, 0.35, 0.47],
+    cloudShade: [0.05, 0.06, 0.09],
+    cloudCover: 0.35,
+    haze: 0.12,
+  },
 }
 
 /** Unit vector from the ground toward the sun. */
@@ -129,5 +162,5 @@ export function shadowLength(look: SkyLook): number {
 }
 
 export function isTimeOfDay(v: unknown): v is TimeOfDay {
-  return v === 'gold' || v === 'dawn' || v === 'dusk'
+  return v === 'gold' || v === 'dawn' || v === 'dusk' || v === 'night'
 }

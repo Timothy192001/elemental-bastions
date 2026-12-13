@@ -1,0 +1,79 @@
+// Realism pass (Tim, 13 Dec: match a real survival game's running body, toes to neck). Pure rules, no Three.js.
+//
+// Measured on the captains in the hand-lab (tools/hand-lab, 4.6 m/s jog): the clip bobs the hips 25 cm a
+// stride and the head 23 cm, crouches deep at each footfall, twists the shoulders +-38 degrees against the
+// hips, and the sprint bends the chest about 25 degrees further forward than the walk. A real runner's hips
+// rise and fall 6-10 cm, the shoulders counter-turn about 15-20 degrees and the back stays long. These rules
+// say how much of the clip to keep; captain.ts `applyGait` applies them and re-plants the feet with leg IK,
+// so the stride and the footfalls do not change.
+
+export const RUN_FEEL = {
+  /** speeds (m/s) between which the corrections fade in: none at a walk, full from a jog */
+  from: 1.6,
+  full: 3.4,
+  /** share of the clip's hip rise and fall kept (1 = the clip as made) */
+  bounceKeep: 0.42,
+  /** how fast the stride's middle height is followed (per second; about a stride) */
+  meanRate: 3,
+  /** a hip shift is never more than this (m), up or down */
+  maxShift: 0.09,
+  /** a leg is never stretched past this share of its full length to keep the foot where the clip put it */
+  reach: 0.985,
+  /** share of the shoulders' turn against the hips kept */
+  twistKeep: 0.55,
+  /** degrees the chest is lifted back at full jog / full sprint weight (the clips hunch over) */
+  jogTrim: 2,
+  sprintTrim: 11,
+  /** how the twist correction is shared down the spine */
+  spine: [
+    ['spine_01', 0.3],
+    ['spine_02', 0.35],
+    ['spine_03', 0.35],
+  ] as [string, number][],
+}
+
+/** 0 at a walk, rising to 1 at a jog (smooth). */
+export function gaitWeight(speed: number): number {
+  const t = Math.max(0, Math.min(1, (speed - RUN_FEEL.from) / (RUN_FEEL.full - RUN_FEEL.from)))
+  return t * t * (3 - 2 * t)
+}
+
+/** Follow the hips' middle height: an exponential average over about a stride. */
+export function followMean(mean: number, h: number, dt: number): number {
+  return mean + (h - mean) * (1 - Math.exp(-RUN_FEEL.meanRate * dt))
+}
+
+/**
+ * How far to move the hips (m, + = up) so only `bounceKeep` of their rise and fall round the stride's
+ * middle is left, at gait weight `w`. Clamped to `maxShift`.
+ */
+export function hipShift(h: number, mean: number, w: number): number {
+  const want = (mean + (h - mean) * RUN_FEEL.bounceKeep - h) * w
+  return Math.max(-RUN_FEEL.maxShift, Math.min(RUN_FEEL.maxShift, want))
+}
+
+/**
+ * The most the hips may rise (m) before a leg from hip (hx, hy, hz) to ankle (fx, fy, fz) of length `len`
+ * would have to stretch past `reach`. Infinity when the leg is far from straight either way.
+ */
+export function maxRise(hx: number, hy: number, hz: number, fx: number, fy: number, fz: number, len: number): number {
+  const L = len * RUN_FEEL.reach
+  const d2 = (hx - fx) ** 2 + (hz - fz) ** 2
+  if (d2 >= L * L) return 0
+  return Math.sqrt(L * L - d2) - (hy - fy)
+}
+
+/** The turn (radians, about world up) that leaves `twistKeep` of the shoulders' twist, at gait weight `w`. */
+export function untwist(twist: number, w: number): number {
+  return -twist * (1 - RUN_FEEL.twistKeep) * w
+}
+
+/** Wrap an angle to -pi..pi. */
+export function wrapAngle(a: number): number {
+  return Math.atan2(Math.sin(a), Math.cos(a))
+}
+
+/** Radians to lift the chest back, from the run blend's jog and sprint weights. */
+export function chestLift(jogW: number, sprintW: number): number {
+  return ((jogW * RUN_FEEL.jogTrim + sprintW * RUN_FEEL.sprintTrim) * Math.PI) / 180
+}

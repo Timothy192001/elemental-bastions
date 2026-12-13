@@ -133,6 +133,8 @@ import { DEFAULT_TIME, SKIES, sunDirection, type TimeOfDay } from './sky.ts'
 import './atmosphere.ts'
 import { setCinematic } from './cinematic.ts'
 import { heightAt, inMoat, surfaceAt } from './terrain.ts'
+import { ContactShadows } from './contact-shadow.ts'
+import { BLADE_GLOW } from './nature.ts'
 import { swatchHex, teamHex, type TeamColors } from './palette.ts'
 import { FLOW, canPause, countdownDone, countdownLabel, endScreen } from './flow.ts'
 import { CLASSES, STEADY_REGEN, applyClass, auraDamage, normalizeClass, pickBotClass, type ClassId } from './classes.ts'
@@ -1061,6 +1063,9 @@ export class Game {
   private animAcc = new WeakMap<Fighter, number>()
   // Armies (MASTER_PLAN 8.3): far soldiers are drawn by the crowd; the nearest get a pooled full captain
   private crowd = new Crowd(this.scene)
+  // realism pass: soft contact shadows under bodies and boots (contact-shadow.ts)
+  private contact = new ContactShadows(this.scene, window.matchMedia('(pointer: coarse)').matches)
+  private contactAt = new THREE.Vector3()
   private capFree = new Map<ElementId, Captain[]>()
   private capMaking = new Map<ElementId, number>()
   private capFresh = new WeakSet<Fighter>()
@@ -1634,6 +1639,7 @@ export class Game {
     fog.far = look.fogFar
     ;(this.scene.background as THREE.Color).setHex(look.fogColor)
     this.renderer.toneMappingExposure = look.exposure
+    BLADE_GLOW.value = look.bladeGlow ?? 0.16
     this.buildSkyEnvironment(look.envIntensity)
   }
 
@@ -5619,6 +5625,27 @@ export class Game {
     if (h < 1e-3) return false
     const len = Math.min(14, (1.8 * h) / Math.max(0.05, this.sunDir.y))
     return sphereSeen(this.viewPlanes, f.x - (this.sunDir.x / h) * len, y - 0.9, f.z - (this.sunDir.z / h) * len, 1.6)
+  }
+
+  /** Realism pass: soft contact shadows under a fighter's body and, for a full captain, under each boot. */
+  private contactFor(f: Fighter): void {
+    const fade = this.contact.near(f.x, f.z)
+    if (fade <= 0) return
+    const fig = f.figure
+    const gy = surfaceAt(f.x, f.z)
+    const sink = f.alive ? 0 : bodySink(f.deadT)
+    if (sink > 0.25) return
+    const size = fig.root.scale.y
+    const above = Math.max(0, f.mv.y)
+    // a body lying on the ground darkens a longer patch under it
+    this.contact.body(f.x, gy, f.z, above, fade * (1 - sink * 4), f.alive ? size : size * 1.5)
+    const anim = fig.anim
+    if (!anim || !anim.root.visible || !fig.root.visible || anim.animator.lite) return
+    for (const foot of anim.animator.feet()) {
+      foot.updateWorldMatrix(true, false)
+      this.contactAt.setFromMatrixPosition(foot.matrixWorld)
+      this.contact.foot(this.contactAt.x, this.contactAt.y, this.contactAt.z, f.drawYaw, surfaceAt(this.contactAt.x, this.contactAt.z), fade, size)
+    }
   }
 
   private animateCaptain(f: Fighter, dt: number): void {
@@ -11464,6 +11491,7 @@ export class Game {
     this.lendCaptains()
     this.camera.updateMatrixWorld()
     this.crowd.begin(this.camera)
+    this.contact.begin(this.camera)
     for (const f of this.fighters) {
       const fig = f.figure
       // a fallen body sinks into the ground after a few seconds (9.4, bodies.ts)
@@ -11472,6 +11500,7 @@ export class Game {
       fig.root.rotation.y = f.drawYaw
       if (fig.crowd && !fig.anim) {
         this.drawCrowd(f, time, animDt)
+        this.contactFor(f)
         continue
       }
       const roll = this.motionFor(f)
@@ -11544,7 +11573,9 @@ export class Game {
       if (f.alive && f.burnT > 0 && animDt > 0) this.burnWisps(f, animDt)
       this.soakLook(f, animDt)
       if (fig.ring) fig.ring.rotation.z = time * 0.6
+      this.contactFor(f)
     }
+    this.contact.end()
 
     // the horde (10.7): crowd soldiers with their swords, bows, hats and arrows
     if (this.horde && this.hordeVis) this.hordeVis.draw(this.horde, surfaceAt)
@@ -12142,7 +12173,7 @@ export class Game {
           if (w === 'clear' || w === 'rain') self.setWeather(w)
           return self.weather
         },
-        // Test hook: switch the time of day ('gold' | 'dawn' | 'dusk') for screenshots.
+        // Test hook: switch the time of day ('gold' | 'dawn' | 'dusk' | 'night') for screenshots.
         timeOfDay(id: TimeOfDay) {
           if (SKIES[id]) self.applyTimeOfDay(id)
           return self.timeOfDay
@@ -12210,6 +12241,17 @@ export class Game {
           registerMap(def)
         },
         /** The ground's chunks (10.15): count per level, triangles, levels built, chunks waiting. */
+        /** realism pass: contact shadows shown this frame, and the first few (x, y, z, alpha) */
+        contactInfo() {
+          const m = self.contact.mesh
+          const e = new THREE.Matrix4()
+          const first: number[][] = []
+          for (let i = 0; i < Math.min(3, m.count); i++) {
+            m.getMatrixAt(i, e)
+            first.push([+e.elements[12].toFixed(2), +e.elements[13].toFixed(2), +e.elements[14].toFixed(2), +(m.geometry.getAttribute('aAlpha') as THREE.BufferAttribute).getX(i).toFixed(2)])
+          }
+          return { ...self.contact.info(), inScene: m.parent === self.scene, visible: m.visible, first }
+        },
         groundInfo() {
           return self.world.groundInfo()
         },

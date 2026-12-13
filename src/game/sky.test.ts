@@ -9,8 +9,9 @@ for (const [id, look] of Object.entries(SKIES)) {
   const [x, y, z] = sunDirection(look)
   assert.ok(Math.abs(Math.hypot(x, y, z) - 1) < 1e-9, id)
   assert.ok(y > 0, `${id}: sun above the horizon`)
-  // every preset is a low sun: shadows at least three times as long as what casts them
-  assert.ok(shadowLength(look) >= 3, `${id}: long shadows`)
+  // every day preset is a low sun: shadows at least three times as long as what casts them (the night's moon
+  // stands higher, or a city wall's moon shadow swallows the streets behind it)
+  if (id !== 'night') assert.ok(shadowLength(look) >= 3, `${id}: long shadows`)
   // fog starts before it ends, colours are 0..1
   assert.ok(look.fogNear < look.fogFar)
   for (const c of [look.horizon, look.mid, look.zenith, look.glow, look.cloudLit, look.cloudShade]) for (const v of c) assert.ok(v >= 0 && v <= 1, id)
@@ -24,6 +25,15 @@ for (const [id, look] of Object.entries(SKIES)) {
   const [x, , z] = sunDirection(g)
   assert.ok(x > 0 && z > 0)
   assert.ok(g.sunElevation >= 10 && g.sunElevation <= 25)
+}
+// moonlit night (realism pass): a cold key light, darker than any day sky, and dark fog
+{
+  const n = SKIES.night
+  // slightly cool, not strongly blue (a blue light leaves brown ground black; the sky and fog carry the blue)
+  assert.ok((n.sunColor & 255) > ((n.sunColor >> 16) & 255), 'moonlight is cool')
+  for (const id of ['gold', 'dawn', 'dusk'] as const) assert.ok(Math.max(...n.mid) < Math.min(...SKIES[id].mid), id)
+  assert.ok(Math.max(...n.zenith) < 0.1 && Math.max(...n.horizon) < 0.25)
+  assert.ok(isTimeOfDay('night'))
 }
 assert.ok(!isTimeOfDay('noon'))
 console.log('sky tests passed')

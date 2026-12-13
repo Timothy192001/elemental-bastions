@@ -19,6 +19,10 @@ import { AIR } from './air-fx.ts'
 import { WET } from './weather.ts'
 import type { ConcreteTier } from './perf.ts'
 
+/** Light through the grass blades (a share of their colour, added as glow). Set by the time of day (sky.ts
+ * `bladeGlow`): sunlight shines through thin blades, moonlight hardly does. */
+export const BLADE_GLOW = { value: 0.16 }
+
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0
   return () => {
@@ -745,6 +749,7 @@ export function buildNature(scene: THREE.Scene): Nature {
     shader.uniforms.uPush = pushes
     shader.uniforms.uWave = waves
     shader.uniforms.uTread = treadU
+    shader.uniforms.uBladeGlow = BLADE_GLOW
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\nuniform float uWind;\nuniform vec4 uPush[${PUSHES}];\nuniform vec4 uWave[${WAVES}];\nuniform vec4 uTread;\nvarying float vGust;\n${WIND_GLSL}`)
       .replace(
@@ -805,7 +810,8 @@ export function buildNature(scene: THREE.Scene): Nature {
       .replace('#include <common>', '#include <common>\nvarying float vGust;')
       .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.25 + vec3(0.05, 0.05, 0.03), vGust * 0.55);')
       // thin blades let light through: lit from behind they glow a little instead of going black
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * 0.16;')
+      .replace('#include <common>', '#include <common>\nuniform float uBladeGlow;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * uBladeGlow;')
   }
   const grassMs: { m: THREE.Matrix4; c: THREE.Color }[] = []
   const gold = new THREE.Color(0xc9a24e)

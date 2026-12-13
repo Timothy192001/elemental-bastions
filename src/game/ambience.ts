@@ -29,8 +29,8 @@ applyMapAmbience()
 
 export const AMB = {
   // birds by time of day (dawn chorus, quieter at dusk), cicadas the other way round
-  birds: { dawn: 1, gold: 0.6, dusk: 0.25 } as Record<TimeOfDay, number>,
-  cicadas: { dawn: 0.1, gold: 0.65, dusk: 1 } as Record<TimeOfDay, number>,
+  birds: { dawn: 1, gold: 0.6, dusk: 0.25, night: 0.04 } as Record<TimeOfDay, number>,
+  cicadas: { dawn: 0.1, gold: 0.65, dusk: 1, night: 0.8 } as Record<TimeOfDay, number>,
   wind: { base: 0.35, rain: 0.3, perMetre: 0.04, air: 0.2 },
   // distances (m): full level inside `near`, gone past `far`
   lagoon: { near: 0, far: 26 },

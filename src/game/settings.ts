@@ -620,6 +620,7 @@ export function openSettings(opts: { accent: string; onClose?: () => void }): vo
     { value: 'gold', label: 'Golden hour' },
     { value: 'dawn', label: 'Dawn mist' },
     { value: 'dusk', label: 'Overcast dusk' },
+    { value: 'night', label: 'Moonlit night' },
   ]
   for (const option of todLabels) {
     const button = document.createElement('button')
