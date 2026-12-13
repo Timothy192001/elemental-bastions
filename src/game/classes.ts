@@ -1,4 +1,4 @@
-// Pure class rules (MASTER_PLAN 5.4): four Battlefront-style roles, dressed as samurai. A class changes a
+// Pure class rules (MASTER_PLAN 5.4): four shooter-style roles, dressed as samurai. A class changes a
 // fighter's numbers and gives it one passive; it adds no buttons (the move list is Phase 6). Every class keeps
 // the sword, its element's bending and its element art.
 
@@ -10,7 +10,7 @@ export const DEFAULT_CLASS: ClassId = 'samurai'
 export interface ClassDef {
   id: ClassId
   name: string
-  /** the Battlefront role it plays */
+  /** the team role it plays */
   role: 'Soldier' | 'Heavy' | 'Scout' | 'Officer'
   blurb: string
   /** what the passive does, in plain words */

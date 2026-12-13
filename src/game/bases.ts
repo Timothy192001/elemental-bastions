@@ -18,8 +18,20 @@ import { CITY, STONE_LOOK, angleDiff, at, cityColliders, hugSpots, landmarks, wa
 import { Parts, box, place, roof, tint } from './city-geo.ts'
 import { bannerCloth, drawCity, type CityParts } from './cities.ts'
 import { plasterLook, roofLook, windowLook, woodLook } from './city-look.ts'
-import { heightAt } from './terrain.ts'
+import { LAGOON, LAGOON_DRY, heightAt } from './terrain.ts'
 import { STORM, WIND_GLSL } from './wind.ts'
+import { weatherGlsl } from './city-weather.ts'
+import { CITY_SMOKE, chimneySpots, plazaLanterns, propSpots } from './city-props.ts'
+import { lanternMesh } from './road-props.ts'
+import { smokeMesh, type Plume } from './smoke-visuals.ts'
+import { buildCityProps } from './city-dressing.ts'
+
+/** Look plan Step 71.2: the gate braziers (m along the wall past the opening's edge, out past the gatehouse front). */
+export const GATE_FIRE = { along: 1.4, out: 0.9 }
+/** Look plan Step 74.1: the Fire forge's smoke column (`smoke-visuals.ts` plume). */
+export const FORGE_SMOKE = { h: 30, r: 1.3, dark: 0.6, alpha: 0.5 }
+/** Look plan Step 74.4: low mist over the moat (additive, so a dim colour). */
+export const MOAT_MIST = { sources: 36, count: 110, color: 0x35424a, look: { life: 9, rise: 1.4, spread: 9, size: 7, drift: 3 } }
 
 // ---------- shared textures ----------
 
@@ -46,7 +58,7 @@ function elementStone(id: ElementId, repeatX = 1, repeatY = 1): THREE.MeshStanda
   const map = repeatX === 1 && repeatY === 1 ? t.map : t.map.clone()
   const normal = repeatX === 1 && repeatY === 1 ? t.normal : t.normal.clone()
   if (map !== t.map) for (const x of [map, normal]) x.repeat.set(repeatX, repeatY)
-  return new THREE.MeshStandardMaterial({
+  const mat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     map,
     normalMap: normal,
@@ -54,9 +66,59 @@ function elementStone(id: ElementId, repeatX = 1, repeatY = 1): THREE.MeshStanda
     metalness: 0,
     vertexColors: true,
   })
+  return weatherStone(mat, id)
 }
 
+/**
+ * Look plan Step 71: weathering on the stone (`city-weather.ts`): grime at the footing, rain streaks, moss on
+ * Earth, soot high on Fire, algae and salt on Water, Air clean. Height is the part's own y (the city floor is 0).
+ */
+function weatherStone(mat: THREE.MeshStandardMaterial, id: ElementId): THREE.MeshStandardMaterial {
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vEbW;\nvarying float vEbH;\nvarying float vEbUp;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vEbH = position.y;
+        vEbW = (modelMatrix * vec4(position, 1.0)).xyz;
+        vEbUp = normalize(mat3(modelMatrix) * normal).y;`,
+      )
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vEbW;
+        varying float vEbH;
+        varying float vEbUp;
+        float ebH2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float ebN2(vec2 p) {
+          vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(ebH2(i), ebH2(i + vec2(1.0, 0.0)), f.x), mix(ebH2(i + vec2(0.0, 1.0)), ebH2(i + vec2(1.0, 1.0)), f.x), f.y);
+        }
+        ${weatherGlsl(id)}`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        {
+          float ebn = ebN2(vec2((vEbW.x + vEbW.z) * 1.3, vEbW.y * 0.12)) * 0.6 + ebN2(vEbW.xz * 0.35 + vEbW.y * 0.2) * 0.4;
+          vec3 ebw = ebWeather(vEbH, vEbUp, ebn);
+          diffuseColor.rgb = mix(diffuseColor.rgb, EB_MOSS, ebw.y);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.87, 0.83), ebw.z);
+          diffuseColor.rgb *= 1.0 - ebw.x;
+        }`,
+      )
+  }
+  mat.customProgramCacheKey = () => `eb-wall-weather-${id}`
+  return mat
+}
+
+/** One soft glow for every city part that uses it (Step 97: a fresh one per call sat in shader uniforms and was
+ *  never freed, five a world build). */
+let glowTex: THREE.CanvasTexture | null = null
 function glowTexture(): THREE.CanvasTexture {
+  if (glowTex) return glowTex
   const c = document.createElement('canvas')
   c.width = c.height = 64
   const g = c.getContext('2d') as CanvasRenderingContext2D
@@ -68,6 +130,7 @@ function glowTexture(): THREE.CanvasTexture {
   g.fillRect(0, 0, 64, 64)
   const t = new THREE.CanvasTexture(c)
   t.colorSpace = THREE.SRGBColorSpace
+  glowTex = t
   return t
 }
 
@@ -192,7 +255,22 @@ export function risers(
 export interface BaseDecor {
   colliders: { x: number; z: number; r: number }[]
   update(time: number, cam: { x: number; y: number; z: number }): void
+  /** Look plan Step 14.3: soft halos round every brazier flame, for Low (which has no bloom). */
+  setHalos(on: boolean): void
 }
+
+/** Look plan Step 14.3: Low's stand-in for bloom: a soft additive halo round each brazier flame. */
+/** Look plan Step 30.1: city banners ripple and sway with the world wind (vertex shader; the top edge stays pinned). */
+export const BANNER_WAVE = {
+  /** ripple across the cloth (m at the hem), and how much a gust adds */
+  ripple: 0.06, gustRipple: 0.08,
+  /** sideways swing at the hem (m) in calm air and added by a gust */
+  sway: 0.08, gustSway: 0.22,
+  /** ripple speed and waves down the cloth */
+  speed: 2.4, waves: 2.2,
+}
+
+export const HALO = { size: 2.4, alpha: 0.32, color: 0xff9a40, lift: 0.7 }
 
 /** Build every bastion city into the scene (MASTER_PLAN 8.2). Static meshes sit at y = 0 at the base
  *  centre (world.ts lifts them onto the plateau); moving ones are placed at their world height. */
@@ -212,10 +290,16 @@ export function buildBases(scene: THREE.Scene): BaseDecor {
     side: THREE.DoubleSide,
   })
 
+  // Look plan Step 74: plaza lanterns and smoke plumes, gathered over the four cities
+  const plazaSpots: { x: number; y: number; z: number; yaw: number }[] = []
+  const plumes: Plume[] = []
   for (const id of ['earth', 'fire', 'air', 'water'] as ElementId[]) {
     const lay = LAYOUTS[id]
     const look = STONE_LOOK[id]
     const groundY = heightAt(lay.x, lay.z)
+    for (const p of plazaLanterns(lay.yaw)) plazaSpots.push({ x: lay.x + p.x, y: groundY, z: lay.z + p.z, yaw: p.yaw })
+    const sm = CITY_SMOKE[id]
+    for (const c of chimneySpots(id, lay.yaw)) plumes.push({ x: lay.x + c.x, y: groundY + c.y, z: lay.z + c.z, h: sm.h, r: sm.r, dark: 0.15, alpha: sm.alpha })
     const root = new THREE.Group()
     root.position.set(lay.x, 0, lay.z)
     scene.add(root)
@@ -242,6 +326,18 @@ export function buildBases(scene: THREE.Scene): BaseDecor {
       colliders.push({ x: lay.x + c.x, z: lay.z + c.z, r: c.r })
     }
     for (const fl of extras.flames) flameSpots.push({ x: lay.x + fl.x, y: groundY + fl.y, z: lay.z + fl.z, s: fl.s, phase: fl.x * 0.7 + fl.z })
+    // Look plan Step 71.2: a lit brazier either side of the gate, out in front of the gatehouse towers
+    for (const side of [-1, 1]) {
+      const along = side * (CITY.gateHalf + GATE_FIRE.along)
+      const out = CITY.wallR + (CITY.wallThick + 2.6) / 2 + GATE_FIRE.out
+      const bx = Math.sin(lay.yaw) * out + Math.cos(lay.yaw) * along
+      const bz = Math.cos(lay.yaw) * out - Math.sin(lay.yaw) * along
+      stone.add(tint(place(box(1.0, 0.3, 1.0), bx, 0.15, bz, lay.yaw), look.cap))
+      stone.add(tint(place(new THREE.CylinderGeometry(0.24, 0.32, 1.3, 8), bx, 0.95, bz), look.color))
+      P.metal.add(tint(place(new THREE.CylinderGeometry(0.62, 0.34, 0.4, 10), bx, 1.78, bz), 0x3a2a22))
+      P.metal.add(tint(place(new THREE.CylinderGeometry(0.55, 0.55, 0.06, 10), bx, 1.96, bz), 0x200d06))
+      flameSpots.push({ x: lay.x + bx, y: groundY + 1.94, z: lay.z + bz, s: 1.25, phase: side * 2.1 + lay.yaw })
+    }
 
     const fwd = lay.yaw
 
@@ -287,6 +383,8 @@ export function buildBases(scene: THREE.Scene): BaseDecor {
         mouth.userData.onTerrain = true
         scene.add(mouth)
         flameSpots.push({ x: lay.x + l.x + Math.sin(l.a) * 0.6, y: groundY + 5.8, z: lay.z + l.z + Math.cos(l.a) * 0.6, s: 0.8, phase: 2 })
+        // Step 74.1: the forge's smoke, dark and tall
+        plumes.push({ x: lay.x + l.x + Math.sin(l.a) * 0.6, y: groundY + 6.4, z: lay.z + l.z + Math.cos(l.a) * 0.6, h: FORGE_SMOKE.h, r: FORGE_SMOKE.r, dark: FORGE_SMOKE.dark, alpha: FORGE_SMOKE.alpha })
         for (const c of l.colliders) colliders.push({ x: lay.x + c.x, z: lay.z + c.z, r: c.r })
       }
       // embers rise from every flame in the city
@@ -531,7 +629,7 @@ export function buildBases(scene: THREE.Scene): BaseDecor {
       ],
       [P.lava, lavaMat, false],
       [P.water, new THREE.MeshStandardMaterial({ color: 0x2f86b8, vertexColors: true, roughness: 0.05, metalness: 0.25 }), false],
-      [P.cloth, new THREE.MeshStandardMaterial({ map: cloth, roughness: 0.85, side: THREE.DoubleSide }), true],
+      [P.cloth, bannerWave(new THREE.MeshStandardMaterial({ map: cloth, roughness: 0.85, side: THREE.DoubleSide }), wind), true],
     ]
     for (const [parts, mat, shadow] of mats) {
       const m = parts.mesh(mat, shadow)
@@ -540,6 +638,32 @@ export function buildBases(scene: THREE.Scene): BaseDecor {
       root.add(m)
     }
   }
+
+  // Step 74.5: the plaza lanterns (glow at dusk); Steps 74.1 / 77.2: forge and kitchen smoke, one mesh
+  if (plazaSpots.length) lanternMesh(scene, plazaSpots)
+  const smoke = smokeMesh(plumes)
+  if (smoke) {
+    smoke.userData.onTerrain = true
+    smoke.userData.noAO = true
+    scene.add(smoke)
+  }
+  // Step 74.4: mist drifting low over Tidecrest's moat
+  if (LAGOON.r > 0) {
+    const mistSrc: THREE.Vector3[] = []
+    const wy = heightAt(LAGOON.x + LAGOON.r - 4, LAGOON.z)
+    for (let k = 0; k < MOAT_MIST.sources; k++) {
+      const a = (k / MOAT_MIST.sources) * Math.PI * 2
+      const r = (LAGOON.r + LAGOON_DRY.r) / 2
+      mistSrc.push(new THREE.Vector3(LAGOON.x + Math.sin(a) * r, wy + 0.4, LAGOON.z + Math.cos(a) * r))
+    }
+    scene.add(risers('moat-mist', mistSrc, MOAT_MIST.count, MOAT_MIST.color, MOAT_MIST.look, wind))
+  }
+
+  // Look plan Step 73: barrels, carts, stalls, racks, washing and scaffolding in each city (no colliders)
+  buildCityProps(
+    scene,
+    (['earth', 'fire', 'air', 'water'] as ElementId[]).map((id) => ({ id, x: LAYOUTS[id].x, y: heightAt(LAYOUTS[id].x, LAYOUTS[id].z), z: LAYOUTS[id].z, spots: propSpots(id, LAYOUTS[id].yaw) })),
+  )
 
   // every brazier flame in one instanced mesh (two crossed quads each), flickered on the CPU
   const q1 = new THREE.PlaneGeometry(0.85, 1.4)
@@ -557,9 +681,28 @@ export function buildBases(scene: THREE.Scene): BaseDecor {
   const fs = new THREE.Vector3()
   const fp = new THREE.Vector3()
   const yAxis = new THREE.Vector3(0, 1, 0)
+  // Low's halos: always in the scene (drawn count 0 on other tiers), so the tier change compiles nothing
+  const halos = new THREE.InstancedMesh(
+    new THREE.PlaneGeometry(HALO.size, HALO.size),
+    new THREE.MeshBasicMaterial({ map: glow, color: HALO.color, transparent: true, opacity: HALO.alpha, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: true }),
+    Math.max(1, flameSpots.length),
+  )
+  halos.count = 0
+  halos.userData.onTerrain = true
+  halos.userData.noAO = true
+  halos.frustumCulled = false
+  halos.renderOrder = 2
+  scene.add(halos)
+  let halosOn = false
+  const eye = new THREE.Vector3()
+  const up = new THREE.Vector3(0, 1, 0)
 
   return {
     colliders,
+    setHalos(on: boolean) {
+      halosOn = on
+      halos.count = on ? flameSpots.length : 0
+    },
     update(time: number, cam: { x: number; y: number; z: number }) {
       wind.value = time
       for (let i = 0; i < flameSpots.length; i++) {
@@ -571,6 +714,19 @@ export function buildBases(scene: THREE.Scene): BaseDecor {
         flames.setMatrixAt(i, fm.compose(fp, fq, fs))
       }
       flames.instanceMatrix.needsUpdate = true
+      if (halosOn) {
+        eye.set(cam.x, cam.y, cam.z)
+        for (let i = 0; i < flameSpots.length; i++) {
+          const f = flameSpots[i]
+          const k = (0.9 + Math.sin(time * 9 + f.phase) * 0.06) * f.s
+          fp.set(f.x, f.y + HALO.lift * f.s, f.z)
+          fm.lookAt(fp, eye, up)
+          fm.scale(fs.set(k, k, k))
+          fm.setPosition(fp)
+          halos.setMatrixAt(i, fm)
+        }
+        halos.instanceMatrix.needsUpdate = true
+      }
       for (const m of lavaMats) (m as THREE.MeshBasicMaterial).color.setRGB(1, 0.42 + Math.sin(time * 2.1) * 0.08, 0.1)
       for (const c of chimes) {
         c.obj.rotation.z = Math.sin(time * 2.3 + c.phase) * 0.18
@@ -580,4 +736,30 @@ export function buildBases(scene: THREE.Scene): BaseDecor {
       void cam
     },
   }
+}
+
+/** City banners move in the wind: a ripple running down the cloth and a sideways swing, both growing towards the hem. */
+function bannerWave(mat: THREE.MeshStandardMaterial, wind: { value: number }): THREE.MeshStandardMaterial {
+  const B = BANNER_WAVE
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uWind = wind
+    sh.uniforms.uStorm = STORM
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', `#include <common>\nuniform float uWind;\n${WIND_GLSL}`)
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        {
+          float hang = 1.0 - uv.y;
+          float bg = ebGust(position.xz, uWind);
+          float ph = uWind * ${B.speed.toFixed(3)} + position.x * 0.37 + position.z * 0.29;
+          float rip = sin(ph * 3.0 - hang * ${(B.waves * 6.2832).toFixed(3)} + uv.x * 2.4) * (${B.ripple.toFixed(3)} + bg * ${B.gustRipple.toFixed(3)});
+          vec3 side = normalize(cross(objectNormal, vec3(0.0, 1.0, 0.0)) + 1e-4);
+          float sw = (sin(ph) * ${B.sway.toFixed(3)} + bg * ${B.gustSway.toFixed(3)}) * hang * hang;
+          transformed += objectNormal * rip * hang + side * sw;
+        }`,
+      )
+  }
+  mat.customProgramCacheKey = () => 'eb-city-banner'
+  return mat
 }

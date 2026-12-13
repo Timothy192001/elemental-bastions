@@ -75,6 +75,19 @@ export function elementAct(g: Gesture): ElementAct {
   }
 }
 
+/**
+ * Look plan Step 40.1: a touch on the look area. A tap (moved under `tap` px, under `tapTime` s) locks on to the
+ * foe under it or lets go; a quick sideways flick (over `flick` px in under `flickTime` s, mostly sideways)
+ * switches the target; anything else is just looking.
+ */
+export const LOOK_TOUCH = { tap: 12, tapTime: 0.25, flick: 55, flickTime: 0.22 }
+export type LookTouch = 'tap' | 'left' | 'right' | 'look'
+export function readLookTouch(dx: number, dy: number, seconds: number, travelled: number): LookTouch {
+  if (travelled < LOOK_TOUCH.tap && seconds < LOOK_TOUCH.tapTime) return 'tap'
+  if (seconds < LOOK_TOUCH.flickTime && Math.abs(dx) >= LOOK_TOUCH.flick && Math.abs(dx) > 2 * Math.abs(dy)) return dx > 0 ? 'right' : 'left'
+  return 'look'
+}
+
 // combat-depth 11: the Punch button with Simple phone controls (D13): tap = light, swipe up = heavy, hold = bend
 // (charge a bend, as before). Read by heavy-input.ts (the swipe) and game.ts (the rest stays on `attack`).
 export type PunchAct = 'light' | 'heavy' | 'bend' | null

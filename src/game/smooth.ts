@@ -12,6 +12,17 @@ export function wrapAngle(a: number): number {
 }
 
 /** The drawn facing `cur` one step of `dt` seconds closer to `want`, the short way round. */
+/** Look plan Step 34.2: the body turns more slowly the faster it moves (sharp at a walk, wide arcs at a sprint):
+ *  the ease rate falls from 1x at `slowBelow` m/s to `fastK` x at `fastAbove`. */
+export const TURN_BY_SPEED = { slowBelow: 2, fastAbove: 9, fastK: 0.55 }
+
+/** The yaw ease rate for a body moving at `speed` m/s. */
+export function yawRate(base: number, speed: number): number {
+  const T = TURN_BY_SPEED
+  const u = Math.min(1, Math.max(0, (speed - T.slowBelow) / (T.fastAbove - T.slowBelow)))
+  return base * (1 - u * (1 - T.fastK))
+}
+
 export function easeYaw(cur: number, want: number, dt: number, rate: number): number {
   if (!(dt > 0)) return cur
   const d = wrapAngle(want - cur)

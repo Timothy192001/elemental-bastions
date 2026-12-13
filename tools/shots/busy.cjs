@@ -2,7 +2,8 @@
 // after every step that adds things to the scene.
 // usage: node busy.cjs [quality] [map]     quality low | medium | high (default medium), map id (default bastions)
 // env: SEED (default 7), RUNS (default 1), PORT (default 47321), PHONE=1 (844x390 touch screen; default 1280x720),
-//      JSON=1 (one JSON line per run only)
+//      JSON=1 (one JSON line per run only), LOADWAIT (s to wait for play, 600), BLOCKS (1 s blocks measured, 20;
+//      fewer for the slowest settings in software WebGL; with 8: the 3 s of flamethrower and 5 s of strikes)
 // Needs the dev server (npm run dev). The fight: the player (Fire) faces two armies of 25 meeting 10 m ahead, every
 // team filled to 50 (army hook; on the Ruined Plain and the Hollow Citadel their own mode's foes instead), 12 of them
 // drawn as full captains (fullCaptains), the player's flamethrower lighting the grass for the first 3 s, then strikes.
@@ -13,9 +14,9 @@ const { chromium } = require('playwright')
 
 const quality = process.argv[2] || 'medium'
 const map = process.argv[3] || 'bastions'
-const MODE = { bastions: 'siege', 'ruined-plain': 'stand', 'hollow-citadel': 'assault' }[map] || 'siege'
+const MODE = { bastions: 'siege', 'ruined-plain': 'stand', 'hollow-citadel': 'assault', 'kagami-caldera': 'siege' }[map] || 'siege'
 // where the fight happens: open ground on each map, the player looking at +z
-const SPOT = { bastions: [0, -34], 'ruined-plain': [0, -40], 'hollow-citadel': [30, -712] }[map] || [0, -34]
+const SPOT = { bastions: [0, -34], 'ruined-plain': [0, -40], 'hollow-citadel': [30, -712], 'kagami-caldera': [0, -66] }[map] || [0, -34]
 const SEED = Number(process.env.SEED || 7)
 const RUNS = Number(process.env.RUNS || 1)
 const PORT = process.env.PORT || 47321
@@ -57,7 +58,7 @@ async function run(browser) {
   await p.waitForFunction(() => window.__bastions, null, { timeout: 300000 })
   await p.waitForFunction((e) => !!window.__bastions && window.__bastions.menuSide(e), 'fire', { timeout: 300000, polling: 200 })
   await p.click('.ebq-start', { timeout: 300000 })
-  await p.waitForFunction(() => window.__bastions.snapshot().state === 'play', null, { timeout: 600000, polling: 200 })
+  await p.waitForFunction(() => window.__bastions.snapshot().state === 'play', null, { timeout: +(process.env.LOADWAIT || 600) * 1000, polling: 200 })
   const B = (f, a) => p.evaluate(f, a)
   const on = await B(() => window.__bastions.mapInfo().map)
   if (on !== map) throw new Error(`asked for map ${map} but the match is on ${on}`)
@@ -92,7 +93,7 @@ async function run(browser) {
   // the first 3 s: the flamethrower into the grass in front (a burning patch); then strikes into the fight
   await B(() => window.__bastions.hold({ forward: 0.3, ability: true, yaw: 0 }))
   const blocks = []
-  for (let s = 0; s < 20; s++) {
+  for (let s = 0; s < +(process.env.BLOCKS || 20); s++) {
     if (s === 3) await B(() => window.__bastions.hold({ attack: true, yaw: 0 }))
     const r = await B(() => {
       const h = window.__bastions

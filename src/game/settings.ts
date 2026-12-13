@@ -1,6 +1,9 @@
+import { normalizeStance, type StanceMode } from './lockon.ts'
+import { normalizeAssist, type CamAssist } from './camera.ts'
 import { autoBlockDefault } from './guard-assist.ts'
 import { DEFAULT_TIME, isTimeOfDay, type TimeOfDay } from './sky.ts'
 import { normalizeTeamColors, type TeamColors } from './palette.ts'
+import { TONE, isToneCurve, type ToneCurve } from './exposure.ts'
 import { assistDefault } from './assist.ts' // combat-depth 16
 
 export type Quality = 'auto' | 'low' | 'medium' | 'high'
@@ -40,6 +43,12 @@ export interface Settings {
   fieldOfView: number
   hudScale: number
   teamColors: TeamColors
+  /** look plan Step 37.2: the fight stance (lockon.ts): auto (default on phones), manual (default on a computer), off */
+  fightStance: StanceMode
+  /** look plan Step 50: the camera follows the run when you leave the look area alone (camera.ts RECENTER) */
+  camAssist: CamAssist
+  // Hidden (no control in the panel; look plan Step 10.1): the tone curve, 'aces' / 'agx' / 'neutral'.
+  toneCurve: ToneCurve
 }
 
 export type SettingsTab = 'sound' | 'controls' | 'display' | 'access'
@@ -74,6 +83,17 @@ const DEFAULTS: Settings = {
   fieldOfView: 0,
   hudScale: 1,
   teamColors: 'element',
+  toneCurve: TONE.pick,
+  fightStance: deviceTouch() ? 'auto' : 'manual',
+  camAssist: deviceTouch() ? 'gentle' : 'off',
+}
+
+function deviceTouch(): boolean {
+  try {
+    return typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+  } catch {
+    return false
+  }
 }
 
 // combat-depth 16: a touch phone (the main pointer is coarse)
@@ -153,6 +173,9 @@ function readSettings(): Settings {
       fieldOfView: boundedNumber(values.fieldOfView, -8, 17, DEFAULTS.fieldOfView),
       hudScale: boundedNumber(values.hudScale, 0.85, 1.25, DEFAULTS.hudScale),
       teamColors: normalizeTeamColors(values.teamColors),
+      toneCurve: isToneCurve(values.toneCurve) ? values.toneCurve : DEFAULTS.toneCurve,
+      fightStance: values.fightStance === undefined ? DEFAULTS.fightStance : normalizeStance(values.fightStance),
+      camAssist: values.camAssist === undefined ? DEFAULTS.camAssist : normalizeAssist(values.camAssist),
     }
   } catch {
     return copySettings(DEFAULTS)
@@ -500,6 +523,12 @@ function renderPanel(panel: HTMLElement): void {
   for (const button of panel.querySelectorAll<HTMLButtonElement>('.ebs-color-choice')) {
     button.setAttribute('aria-pressed', String(button.dataset.colors === settings.teamColors))
   }
+  for (const button of panel.querySelectorAll<HTMLButtonElement>('.ebs-stance-choice')) {
+    button.setAttribute('aria-pressed', String(button.dataset.stance === settings.fightStance))
+  }
+  for (const button of panel.querySelectorAll<HTMLButtonElement>('.ebs-assist-choice')) {
+    button.setAttribute('aria-pressed', String(button.dataset.assist === settings.camAssist))
+  }
 }
 
 function setQuality(quality: Quality): void {
@@ -642,6 +671,66 @@ export function openSettings(opts: { accent: string; onClose?: () => void }): vo
   }
   tod.append(todTitle, todOptions)
 
+  // Fight stance (look plan Step 37.2): when the captain squares up to a foe.
+  const stance = document.createElement('div')
+  stance.className = 'ebs-quality'
+  const stanceTitle = document.createElement('span')
+  stanceTitle.className = 'ebs-quality-title'
+  stanceTitle.textContent = 'Fight stance (face your foe)'
+  const stanceOptions = document.createElement('div')
+  stanceOptions.className = 'ebs-quality-options'
+  stanceOptions.style.gridTemplateColumns = 'repeat(3, minmax(0, 1fr))'
+  stanceOptions.setAttribute('role', 'group')
+  stanceOptions.setAttribute('aria-label', 'Fight stance')
+  for (const option of [
+    { value: 'auto' as const, label: 'Auto' },
+    { value: 'manual' as const, label: 'Lock-on only' },
+    { value: 'off' as const, label: 'Off' },
+  ]) {
+    const button = document.createElement('button')
+    button.className = 'ebs-quality-choice ebs-stance-choice'
+    button.type = 'button'
+    button.textContent = option.label
+    button.dataset.stance = option.value
+    button.setAttribute('aria-pressed', 'false')
+    button.addEventListener('click', () => {
+      persistAndNotify({ ...currentSettings(), fightStance: option.value })
+      renderPanel(panel)
+    })
+    stanceOptions.append(button)
+  }
+  stance.append(stanceTitle, stanceOptions)
+
+  // Camera follow (look plan Step 50): eases behind your run when you leave the look area alone.
+  const camFollow = document.createElement('div')
+  camFollow.className = 'ebs-quality'
+  const assistTitle = document.createElement('span')
+  assistTitle.className = 'ebs-quality-title'
+  assistTitle.textContent = 'Camera follow (when you run)'
+  const assistOptions = document.createElement('div')
+  assistOptions.className = 'ebs-quality-options'
+  assistOptions.style.gridTemplateColumns = 'repeat(3, minmax(0, 1fr))'
+  assistOptions.setAttribute('role', 'group')
+  assistOptions.setAttribute('aria-label', 'Camera follow')
+  for (const option of [
+    { value: 'off' as const, label: 'Off' },
+    { value: 'gentle' as const, label: 'Gentle' },
+    { value: 'strong' as const, label: 'Strong' },
+  ]) {
+    const button = document.createElement('button')
+    button.className = 'ebs-quality-choice ebs-assist-choice'
+    button.type = 'button'
+    button.textContent = option.label
+    button.dataset.assist = option.value
+    button.setAttribute('aria-pressed', 'false')
+    button.addEventListener('click', () => {
+      persistAndNotify({ ...currentSettings(), camAssist: option.value })
+      renderPanel(panel)
+    })
+    assistOptions.append(button)
+  }
+  camFollow.append(assistTitle, assistOptions)
+
   // Team colours: the elements' own, or a set that stays apart for colour blindness (palette.ts).
   const colors = document.createElement('div')
   colors.className = 'ebs-quality'
@@ -674,7 +763,7 @@ export function openSettings(opts: { accent: string; onClose?: () => void }): vo
   // Four tabs so the panel fits a phone held sideways without scrolling.
   const groups: Record<SettingsTab, HTMLElement[]> = {
     sound: [master, music, sfx, ambience, voice],
-    controls: [sensitivity, invert, simple, assist, autoBlock, advantage, buzz], // combat-depth 16 / 20: assist, advantage
+    controls: [sensitivity, invert, simple, assist, autoBlock, advantage, buzz, stance, camFollow], // combat-depth 16 / 20: assist, advantage
     display: [camFar, fov, fps, numbers, cine, quality, tod],
     access: [hud, calm, shake, shakeAmount, colors],
   }

@@ -1,3 +1,7 @@
+import { CITY_NIGHT } from './city-look.ts'
+import { windowGlow } from './city-weather.ts'
+import { lookFor } from './map-look.ts'
+import { GROUND_DETAIL, ROCK_SWAPS } from './nature.ts'
 import * as THREE from 'three'
 import { ART_CLIP, BEND_CLIP, SIG_CLIP, kitClip } from './move-anim.ts'
 import { AudioBus, type SoundSpot } from './audio.ts'
@@ -20,7 +24,7 @@ import { FxBus } from './fx.ts'
 import { FIRE, bladeFx, bladeShowing, heatGlow, perFrame, tipGlow } from './fire-fx.ts'
 import { FireVisuals } from './fire-visuals.ts'
 import { WATER, bladeFx as waterBladeFx, bladeShowing as waterShowing, dripRate, frostLevel, soakLevel } from './water-fx.ts'
-import { WaterVisuals } from './water-visuals.ts'
+import { WaterVisuals, syncWaterLight } from './water-visuals.ts'
 import { EARTH, alongPath, bladeFx as earthBladeFx, shakeAt, wallRise } from './earth-fx.ts'
 import { EarthVisuals, rockGeometry, rockMaterial, stoneWall } from './earth-visuals.ts'
 import { fireballMaterial } from './technique-visuals.ts'
@@ -38,7 +42,7 @@ import {
 } from './storm.ts'
 import { StormHud } from './storm-hud.ts'
 import { TechniqueRunner, type TechUnit } from './techniques-run.ts'
-import { REACT, downTilt, downTime, finishBlend, flinch, finishScale, hitSide, knocksDown, type HitSide } from './react.ts'
+import { HIT_SQUASH, REACT, downTilt, downTime, finishBlend, flinch, finishScale, hitSide, knocksDown, squashAt, squashScale, type HitSide } from './react.ts'
 import {
   SIGNATURE, angleDiff, fissureAim, flameTicks, inFlame, sigCost, stepEnergy, tornadoLevel, tornadoPull, turnToward as steerTo,
   whipAngle,
@@ -49,6 +53,7 @@ import { DASH_FX, FIST, burstFor, coneDir, fistLevel, pushLevel, share as punchS
 import { ART_FX, cineBlend, cineSpot, inArt, wantsCine, warnLevel, ART_CINE } from './art-fx.ts'
 import {
   ART,
+  BASE_POS,
   ELEMENTS,
   FIELD_LIMIT,
   LAYOUTS,
@@ -67,11 +72,11 @@ import { Soundscape } from './soundscape.ts'
 import { Posts, type PostUnit, type PostView } from './posts.ts'
 import { CONQUEST_POSTS, pickPost, spawnPost, startOwners, startTickets } from './conquest.ts'
 import { PostVisuals } from './post-visuals.ts'
-import { SKILL, comboLength, dodgeShot, guardPlan, normalizeDifficulty, pickRivalCore, wantsFlight, type Skill } from './bot-skill.ts'
+import { BOT_MOVE, SKILL, comboLength, dodgeShot, guardPlan, normalizeDifficulty, pickRivalCore, strafePick, wantsFlight, wantsSlide, wanderAngle, type Difficulty, type Skill } from './bot-skill.ts'
 import { PerfGovernor } from './perf.ts'
 import { PostFX } from './post.ts'
 import { openProgress, recordEvent } from './progress.ts'
-import { sphereSeen } from './lod.ts'
+import { sphereSeen, stepFade } from './lod.ts'
 import { makeAccountCard, recordMatch } from './account-panel.ts'
 import { assaultBestLine, levelFor, standBestLine } from './account.ts'
 import { assaultMood, flyoverAt, flyoverDone, flyoverPath, flyoverTime, lineCall, lineKind, newAssaultCalls, throneCall, ticketCall, wantsFlyover, type AssaultCalls, type FlyKey } from './assault-calls.ts'
@@ -100,6 +105,7 @@ import {
   MOVE,
   isDashing,
   isDodging,
+  isSliding,
   dodgeDuration,
   isInvulnerable,
   launchUp,
@@ -112,32 +118,51 @@ import {
   type MoveState,
 } from './move.ts'
 import { GroundMarks } from './ground-marks.ts'
+import { GroundDecals } from './ground-decals.ts'
+import { BlobShadows } from './blob-shadows.ts'
+import { SquadBanners } from './squad-banner-visuals.ts'
+import { MOVE_FEEL, slopeSpeedK } from './move-feel.ts'
+import { IMPACT, impactLevel, shakeFor, slamStun, stripInto, wallImpact } from './impact.ts'
+import { FLIGHT_FEEL, trailLevel } from './flight-feel.ts'
+import { SEE, SEE_THROUGH } from './see-through.ts'
+import { type LandKind, groundReaction } from './landing.ts'
+import { VAULT, findVault, vaultHeight, type LowObstacle } from './traverse.ts'
+import { RUINS } from './ruins.ts'
+import { LOCK, STEP_IN, STRAFE, newStance, stepInDistance, stepInTime, orbitWant, pickTarget, shouldDrop, stepStance, strafeLegs, switchTarget, stanceDodgeDir, type LockFoe, type StanceMode } from './lockon.ts'
+import { SQUAD_BANNER, bannerKind, holdBanner, poleFor, streamBack } from './squad-banners.ts'
+import { SUN_SHADOW, shadowCentre, snapToTexel } from './sun-shadow.ts'
+import { localTint, type CitySpot as LightCity } from './local-light.ts'
+import { gradeFor } from './grade.ts'
+import { MARKS, clearMarks, fadeMarks, markHit, newMarks, type Marks } from './marks.ts'
+import { TONE, easeExposure, eyeTarget, insideCity, isToneCurve, type ToneCurve } from './exposure.ts'
 import { ART_SFX, ELEMENT_SFX, FLIGHT_SFX, landCues, shotSize } from './element-sfx.ts'
-import { footSound, paceFor, surfaceAt as footSurface, type Pace } from './footsteps.ts'
+import { SPRINT_FX, footSound, paceFor, stepPuff, surfaceAt as footSurface, type Pace, type Surface } from './footsteps.ts'
 import { TRACKS, makeTrackState, stepTracks, type Mark, type TrackState } from './tracks.ts'
 import { RIPPLES, makeWade, stepWade, type WadeState } from './ripples.ts'
 import { PLANT_SHARE } from './wind.ts'
 import { RAIN, normalizeWeather, pickWeather, weatherLook, type Weather } from './weather.ts'
 import { WeatherFX } from './weather-fx.ts'
 import { makeMotion, type MotionPose } from './rig.ts'
-import { YAW_EASE, animInterval, easeYaw } from './smooth.ts'
-import { CAPTAIN_BUILDS, CROWD_LEVEL, harmonizeCaptain, loadCaptain, makeCaptainState, preloadCaptain, restartCaptain, type Captain } from './captain.ts'
+import { YAW_EASE, animInterval, easeYaw, wrapAngle, yawRate } from './smooth.ts'
+import { CAPTAIN_BUILDS, COAT, CROWD_LEVEL, RIM, harmonizeCaptain, loadCaptain, makeCaptainState, preloadCaptain, restartCaptain, type Captain } from './captain.ts'
 import { Crowd } from './crowd.ts'
 import {
   HORDE, H_DEAD, H_HOLD, H_MARCH, clearHorde, countNear, eachNear, hitArc, hitArea, hordeCap, hurtHorde, nearestHorde, newHorde, orderLine,
   rankSpots, spawnHorde, splitHorde, stepHorde, arrowsFlying, type Horde, type HordeFoe,
 } from './horde.ts'
 import { HordeVisuals } from './horde-visuals.ts'
-import { ARMY as CROWD_ARMY, armySpot, cellKey, cellsAround, crowdPose, pickFull, strideStep, thinkInterval, type CrowdLook } from './army.ts'
-import { CAMERA, cameraFloor, makeCamFeel, stepCamFeel } from './camera.ts'
-import { DEFAULT_TIME, SKIES, sunDirection, type TimeOfDay } from './sky.ts'
+import { ARMY as CROWD_ARMY, armySpot, cellKey, cellsAround, crowdPose, pickFull, gaitCycles, thinkInterval, type CrowdLook } from './army.ts'
+import { CAMERA, CORE_CAM, LOCK_CAM, RECENTER, coreCamSpot, wantsCoreCam, cameraFloor, lockSwing, lookAhead, makeCamFeel, recenterYaw, stepCamFeel, type CamAssist } from './camera.ts'
+import { DEFAULT_TIME, SKIES, bounceColor, sunDirection, type TimeOfDay } from './sky.ts'
 import './atmosphere.ts'
 import { setCinematic } from './cinematic.ts'
-import { heightAt, inMoat, surfaceAt } from './terrain.ts'
+import { BOWL, heightAt, inDeepLake, inMoat, surfaceAt } from './terrain.ts'
+import { LAKE_MIST } from './surfaces.ts'
+import { lakeMist, lakeWay } from './caldera.ts'
 import { swatchHex, teamHex, type TeamColors } from './palette.ts'
 import { FLOW, canPause, countdownDone, countdownLabel, endScreen } from './flow.ts'
 import { CLASSES, STEADY_REGEN, applyClass, auraDamage, normalizeClass, pickBotClass, type ClassId } from './classes.ts'
-import { SQUAD, formSquads, holdsPost, leaderPace, leaderWaypoint, slotPoint, type Marcher, type SquadSlot } from './squad.ts'
+import { SQUAD, arriveK, bodyK, formSquads, holdsPost, leaderPace, leaderWaypoint, lineSpread, slotPoint, type Marcher, type SquadSlot } from './squad.ts'
 import { LOB_GRAVITY as LOB_G, STARTER_DAMAGE, TOWERS, leadAim, lobVelocity, makeTower, splashShare, stepTower, windupGlow, type TowerState } from './towers.ts'
 import {
   BENDS,
@@ -279,11 +304,12 @@ import {
   strikeFor,
   type Circle,
 } from './sim.ts'
-import { DEFAULT_MAP, arenaHeart, currentMap, fortressHeart, mapList, registerMap, useMap, type MapDef } from './maps.ts'
-import { HOLLOW_CITADEL, MAP_DEFS } from './map-defs.ts'
+import { DEFAULT_MAP, arenaHeart, currentMap, fortressHeart, getMap, mapList, normalizeMap, registerMap, useMap, type MapDef } from './maps.ts'
+import { HOLLOW_CITADEL, MAP_DEFS, mapFromQuery } from './map-defs.ts'
+import { hideLoading, showLoading } from './loading-card.ts'
 import { ARENA, arenaGates, arenaSpawn, arenaWay, type ArenaDef } from './arena.ts'
 import { BACKDROP_FAR } from './backdrop.ts'
-import { buildWorld, createTower, createWall, type CoreNodes, type World } from './world.ts'
+import { buildWorld, createTower, createWall, groundColorAt, type CoreNodes, type World } from './world.ts'
 import { CITY, doorBetween, doorOpen, gateSpot, routeTo, type CitySpot } from './base-plan.ts'
 import { createGate } from './cities.ts'
 import { HARMONY, HARMONY_MOVES, damageScale, harmonyMove, inFlow, moveCost, nextHarmony, normalizeBender, pickBotStance } from './harmonist.ts'
@@ -292,6 +318,9 @@ type Role = 'player' | 'defend' | 'march' | 'skirmish'
 type Command = { kind: 'core'; faction: ElementId } | { kind: 'unit'; id: number }
 
 interface Fighter {
+  /** Look plan Step 86: the last spot this fighter stood out of deep lake water. */
+  dryX?: number
+  dryZ?: number
   id: number
   faction: ElementId
   // the element this fighter bends with (moves, fists, effects): its faction, except a Harmonist
@@ -326,6 +355,34 @@ interface Fighter {
   // seconds left soaked by a water hit, and of frost on the armour from an ice hit (MASTER_PLAN 6.2)
   soakT: number
   frostT: number
+  // element marks building up over the fight (look plan Step 22, marks.ts)
+  marks: Marks
+  /** look plan Step 30.2: match time until which this squad leader carries the tall banner */
+  bannerUntil: number
+  /** look plan Step 27.1: a lent captain's share in its cross-fade with the crowd soldier (1 = whole), and
+   *  whether it is fading back out to be returned to the pool */
+  capFade: number
+  capLeaving: boolean
+  // look plan Step 38: the legs' turn off the facing while strafing (eased), and a backpedal
+  hipYaw: number
+  strafeBack: boolean
+  // look plan Step 41: the step-in slide toward a strike's target (m/s) and the seconds left of it
+  stepVx: number
+  stepVz: number
+  stepT: number
+  /** Step 45: seconds before this fighter can hit a wall again */
+  wallCd: number
+  /** Step 47: seconds into this flight (-1 not flying), seconds into the tumble after the meter ran out (-1 none),
+   *  and the drawn yaw at the last animation step (for the bank) */
+  flyT: number
+  /** Step 53: a bot's current circling pick (-1 / 0 / 1), seconds to the next, and its slide roll */
+  strafeSide: number
+  strafePickT: number
+  slideRoll: number
+  tumbleT: number
+  animYaw: number
+  /** look plan Step 29: a crowd soldier's stride phase in cycles of its moving clip (random start, so lines do not step together) */
+  gait: number
   dustT: number // combat-depth 18: Dusted (Earth's aura)
   // seconds left of an air hit's gust whipping hair and cloth, and its push (m/s, world) (MASTER_PLAN 6.4)
   gustT: number
@@ -603,7 +660,12 @@ const GUARD_SKID = 2.2
 const PARRY_HIT_STOP = 0.06
 
 // With the sky lighting everything (environment map), the flat fill lights are turned down.
+/** Step 44: the slide's spray: a puff every `every` s, `puff` particles, a wet streak `wetLen` m on wet ground. */
+export const SLIDE_FX = { every: 0.07, puff: 2, wetLen: 1.2 }
+
 const ENV_LIGHT = { ambient: 0.06 }
+/** Step 54.3: most bodies soldiers step round (the dead lie 4 s, bodies.ts) */
+const BODY_MAX = 48
 
 // Turn toward an angle with an eased finish: k = how quickly it closes the gap (1/s), maxRate = rad/s.
 function turnToward(cur: number, target: number, dt: number, k: number, maxRate: number): number {
@@ -644,6 +706,9 @@ function el<T extends HTMLElement>(id: string): T {
   return node as T
 }
 
+/** Step 97 hook `leakInfo`: tagged GPU resources and their labels, dropped on dispose. */
+const leakTags = new Map<object, string>()
+const texWatch = { on: false, live: new Set<THREE.Texture>() }
 /** The menu's game mode tiles: a short tag, one line and a colour each. */
 const MENU_TILES: Record<ModeId, { tag: string; line: string; color: string }> = {
   siege: { tag: 'Classic', line: 'Break the enemy cores; hold your own.', color: '#c9a14a' },
@@ -761,6 +826,26 @@ export class Game {
   private treadK = 0
   // Footprints and drag marks (MASTER_PLAN 3.4)
   private marks!: GroundMarks
+  private blobs!: BlobShadows
+  private banners!: SquadBanners
+  // Step 39: the faint diamond over the lock-on target (always in the scene, parked far below when unused,
+  // so its program compiles at load) and seconds since the player last turned the view by hand
+  private lockMark!: THREE.Mesh
+  private handLookT = 99
+  private capLeavingN = new Map<ElementId, number>()
+  private sprintWas = false
+  // look plan Step 37: lock-on target (fighter id, -1 none), how long it has been out of sight, the stance, a lock
+  // asked for by the controls (Step 40), the stance setting and the time since the player last fought
+  private lockId = -1
+  private lockHidden = 0
+  private lockHeld = false
+  private stanceMode: StanceMode = 'auto'
+  private stance = newStance()
+  private fightAgo = Infinity
+  private lockFoes: LockFoe[] = []
+  // Step 38: the target the player strafes round this tick (null = moving freely) and the held distance
+  private strafeLock: Fighter | null = null
+  private orbitHold = -1
   private tracks = new WeakMap<Fighter, TrackState>()
   // lagoon ripples from wading fighters (MASTER_PLAN 3.6)
   private wades = new WeakMap<Fighter, WadeState>()
@@ -776,6 +861,11 @@ export class Game {
   // bot skill for this match (MASTER_PLAN 5.1) and each bot's planned moves
   private skill: Skill = SKILL.samurai
   /** Bot skill for one fighter: Last Stand's ally heroes (9.3) fight at Samurai whatever the enemy skill. */
+  /** The skill level name a bot plays at (Step 53's movement table). */
+  private levelOf(f: Fighter): Difficulty {
+    const sk = this.skillOf(f)
+    return sk === SKILL.shogun ? 'shogun' : sk === SKILL.recruit ? 'recruit' : 'samurai'
+  }
   private skillOf(f: Fighter): Skill {
     return f.hero ? SKILL.samurai : f.legion === 'warlord' || this.rival?.f === f ? SKILL.shogun : this.skill // combat-depth 32: rivals fight at shogun skill
   }
@@ -827,6 +917,19 @@ export class Game {
   private circles: Circle[] = []
   /** the cities on the map, for routing through their gates, and each gate's shut circles (world frame) */
   private citySpots: CitySpot[] = citySpotsNow()
+  // look plan Step 9.2: the cities whose own light tints the fill near them, and the time of day's fill colours
+  private lightCities: LightCity[] = []
+  private readonly hemiSkyBase = new THREE.Color()
+  private readonly hemiGroundBase = new THREE.Color()
+  private readonly tintOut = { sky: [1, 1, 1] as [number, number, number], ground: [1, 1, 1] as [number, number, number] }
+  // look plan Step 10: the tone curve, the time of day's exposure, and the eye's eased exposure now
+  private toneCurve: ToneCurve = TONE.pick
+  // look plan Step 24: team rims on foes (null = phones only), and a colour reused for it
+  private teamRimOn: boolean | null = null
+  private coarseRim: boolean | null = null
+  private readonly rimCol = new THREE.Color()
+  private baseExposure = 1.08
+  private eyeExposure = 0
   /** worlds built after the first (map switches), for the test hook */
   private mapsBuilt = 0
   private gateShut = gateShutNow()
@@ -875,6 +978,9 @@ export class Game {
   private lastBlow = { x: 0, y: 0, z: 0, t: -99 }
   private finishT = -1
   private artCine: { t: number; yaw: number } | null = null
+  /** Step 52.2: the short low camera on a core break near you */
+  private coreCine: { t: number; x: number; z: number } | null = null
+  private coreCines = 0
   private artWarn: THREE.Mesh | null = null
   private artCone: THREE.Mesh | null = null
   /** The warlord's War Slam winding up (9.4 extra): its own slot and ring, so it never blocks the player's Art. */
@@ -1010,6 +1116,8 @@ export class Game {
   private startersMade = false
   /** The arena this match is played in (the Ruined Plain), or null on a map of cities. */
   private arena: ArenaDef | null = null
+  /** Look plan Step 86: the map has a lake (deep water stops fighters on foot). */
+  private lake = false
   private last = performance.now()
   private spawnCd: Record<ElementId, number> = { earth: 11, fire: 11, air: 11, water: 11 }
   private camYaw = 0.4
@@ -1030,7 +1138,7 @@ export class Game {
   private sun!: THREE.DirectionalLight
   private post!: PostFX
   private sky!: THREE.Mesh
-  private skyUniforms!: Record<'uSun' | 'uHorizon' | 'uMid' | 'uZenith' | 'uGlow' | 'uCloudLit' | 'uCloudShade', { value: THREE.Vector3 }> &
+  private skyUniforms!: Record<'uSun' | 'uHorizon' | 'uMid' | 'uZenith' | 'uGlow' | 'uCloudLit' | 'uCloudShade' | 'uGround', { value: THREE.Vector3 }> &
     Record<'uTime' | 'uCover' | 'uHaze', { value: number }>
   private skyMat!: THREE.ShaderMaterial
   private hemi!: THREE.HemisphereLight
@@ -1046,7 +1154,8 @@ export class Game {
     // the gates and gate towers stood where the last map's cities were: build them again for this one
     for (let i = this.structures.length - 1; i >= 0; i--) {
       if (!this.structures[i].starter) continue
-      this.scene.remove(this.structures[i].mesh)
+      // freed, not only taken out (Step 97: every switch left the gates, towers and cores on the GPU)
+      this.disposeObject(this.structures[i].mesh)
       this.structures.splice(i, 1)
     }
     this.startersMade = false
@@ -1056,11 +1165,19 @@ export class Game {
     this.citySpots = citySpotsNow()
     this.gateShut = gateShutNow()
     this.marks.clear()
+    this.blobs?.clear()
     this.mapsBuilt++
     // a backdrop on the horizon needs a longer view
     // and a big map (10.15) needs to see down its whole length
     this.camera.far = Math.max(currentMap().backdrop ? BACKDROP_FAR : 700, Math.min(2000, WORLD_HALF * 2))
     this.camera.updateProjectionMatrix()
+    // look plan Step 83: the map's own time of day (if it has one), else the setting; and its grade
+    if (this.skyMat) this.applyTimeOfDay(currentMap().look?.time ?? getSettings().timeOfDay)
+    // the map's ground switches (they were only set at start-up)
+    const look = lookFor(currentMap().id)
+    GROUND_DETAIL.bomb.value = this.perf.tier === 'low' ? 0 : look.bomb
+    GROUND_DETAIL.tri.value = look.triplanar ? 1 : 0
+    GROUND_DETAIL.cloud.value = this.perf.tier === 'low' ? 0 : look.cloudShadow ?? 0
   }
 
   private setWeather(w: Weather): void {
@@ -1090,6 +1207,10 @@ export class Game {
     dodgeSide: 0,
     dash: false,
     storm: false,
+    // Step 40: lock on / let go, switch target, a tap on the look area
+    lock: false,
+    switchDir: 0 as -1 | 0 | 1,
+    tapAt: null as { x: number; y: number } | null,
   }
   private moveIntent: MoveIntent = { wantX: 0, wantZ: 0, jump: false, dodge: false, faceX: 0, faceZ: 1 }
   private figRoll: FigureRoll = { dirX: 0, dirZ: 1, angle: 0 }
@@ -1100,6 +1221,8 @@ export class Game {
   // Armies (MASTER_PLAN 8.3): far soldiers are drawn by the crowd; the nearest get a pooled full captain
   private crowd = new Crowd(this.scene)
   private capFree = new Map<ElementId, Captain[]>()
+  /** the sky-made light map's render target (buildSkyEnvironment), freed when it is rebuilt */
+  private envTarget: THREE.WebGLRenderTarget | null = null
   private capMaking = new Map<ElementId, number>()
   private capFresh = new WeakSet<Fighter>()
   private crowdList: Fighter[] = []
@@ -1159,7 +1282,7 @@ export class Game {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, coarse ? 1.25 : 1.6))
     this.renderer.setSize(window.innerWidth, window.innerHeight, false)
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping
+    this.setToneCurve(getSettings().toneCurve)
     this.renderer.toneMappingExposure = 1.08
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
@@ -1220,6 +1343,7 @@ export class Game {
       uCloudShade: v3(),
       uCover: { value: 0.45 },
       uHaze: { value: 0.25 },
+      uGround: v3(),
     }
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
@@ -1233,7 +1357,7 @@ export class Game {
       fragmentShader: `
         uniform vec3 uSun;
         uniform float uTime;
-        uniform vec3 uHorizon; uniform vec3 uMid; uniform vec3 uZenith; uniform vec3 uGlow;
+        uniform vec3 uGround; uniform vec3 uHorizon; uniform vec3 uMid; uniform vec3 uZenith; uniform vec3 uGlow;
         uniform vec3 uCloudLit; uniform vec3 uCloudShade;
         uniform float uCover; uniform float uHaze;
         varying vec3 vP;
@@ -1275,7 +1399,8 @@ export class Game {
           // the sun's disc, hidden behind a full overcast (rain)
           col = mix(col, vec3(1.0, 0.95, 0.85), smoothstep(0.9993, 0.9998, sd) * (1.0 - smoothstep(0.85, 0.96, uCover)));
           #ifdef ENV
-          col = mix(col, uHorizon * vec3(0.4, 0.36, 0.3), smoothstep(0.0, -0.12, h));
+          // look plan Step 8: below the horizon the light map is the warm ground bounce (sky.ts bounceColor)
+          col = mix(col, uGround, smoothstep(0.0, -0.12, h));
           #endif
           gl_FragColor = vec4(pow(col, vec3(2.2)) * 1.12, 1.0);
           #include <tonemapping_fragment>
@@ -1289,6 +1414,18 @@ export class Game {
 
     this.world = buildWorld(this.scene)
     this.marks = new GroundMarks(this.scene)
+    this.blobs = new BlobShadows(this.scene)
+    this.banners = new SquadBanners(this.scene)
+    this.lockMark = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.13, 0),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, depthWrite: false, fog: false }),
+    )
+    this.lockMark.scale.set(1, 1.7, 1)
+    this.lockMark.position.set(0, -1e4, 0)
+    this.lockMark.frustumCulled = false
+    this.lockMark.renderOrder = 3
+    this.lockMark.name = 'eb-lock-mark'
+    this.scene.add(this.lockMark)
     this.wfx = new WeatherFX(this.scene, (x, z) => this.world.wetAt(x, z))
     this.fire = new FireVisuals(
       this.scene,
@@ -1299,6 +1436,7 @@ export class Game {
     )
     this.water = new WaterVisuals(this.scene, this.fx, this.smokeFx, (x, z) => this.world.wetAt(x, z))
     this.earth = new EarthVisuals(this.scene, this.smokeFx)
+    this.earth.groundTint = groundColorAt
     this.sig = new SignatureVisuals(this.scene)
     this.fists = new FistVisuals(this.scene, this.water)
     this.air = new AirVisuals(this.scene, this.smokeFx, (x, z, k) => this.world.waveGrass(x, z, k))
@@ -1393,9 +1531,14 @@ export class Game {
         this.water?.setTier(tier)
         this.earth?.setTier(tier)
         this.air?.setTier(tier)
+        this.marks?.setTier(tier)
+        GROUND_DETAIL.bomb.value = tier === 'low' ? 0 : lookFor(currentMap().id).bomb
+        GROUND_DETAIL.cloud.value = tier === 'low' ? 0 : lookFor(currentMap().id).cloudShadow ?? 0
+        COAT.strength.value = COAT.tier[tier]
       },
     })
     this.post = new PostFX(this.renderer, this.scene, this.camera)
+    this.post.setGrade(gradeFor(this.timeOfDay, this.weather, currentMap().look?.grade))
     this.post.setSize(window.innerWidth, window.innerHeight)
     this.hurtFx = new HurtOverlay(this.hurtEl, (share) => this.post.setDrain(share))
     { const ht = initHeavyTouch(); this.input.heavyTouch = ht.held } // combat-depth 11
@@ -1434,6 +1577,18 @@ export class Game {
     this.water.setTier(this.perf.tier)
     this.earth.setTier(this.perf.tier)
     this.air.setTier(this.perf.tier)
+    this.marks.setTier(this.perf.tier)
+    GROUND_DETAIL.bomb.value = this.perf.tier === 'low' ? 0 : lookFor(currentMap().id).bomb
+    GROUND_DETAIL.tri.value = lookFor(currentMap().id).triplanar ? 1 : 0
+    GROUND_DETAIL.cloud.value = this.perf.tier === 'low' ? 0 : lookFor(currentMap().id).cloudShadow ?? 0
+    // look plan Step 63: marks never reach under a wall (distance to the nearest collider's edge)
+    GroundDecals.clearAt = (x, z) => {
+      let d = Infinity
+      for (const c of this.nearCircles(x, z)) d = Math.min(d, Math.hypot(c.x - x, c.z - z) - c.r)
+      return Math.max(0, d)
+    }
+    // look plan Step 20.1: the lacquer's clear coat by tier (a shared uniform, never a shader change)
+    COAT.strength.value = COAT.tier[this.perf.tier]
     initPhoneHud()
     this.applySettings(getSettings())
     onSettingsChange((s) => this.applySettings(s))
@@ -1468,7 +1623,16 @@ export class Game {
       onStart: (id, setup) => {
         this.setupFor = id
         this.menu.classList.remove('ebq-open')
-        this.start(id, setup)
+        // look plan Step 84.3: a new map takes a while to build, so a card with its name and a tip shows first
+        const next = normalizeMap(setup.map ?? DEFAULT_MAP)
+        if (next === currentMap().id) {
+          this.start(id, setup)
+          return
+        }
+        void showLoading(getMap(next).name).then(() => {
+          this.start(id, setup)
+          hideLoading()
+        })
       },
       onBack: () => {
         this.menu.classList.remove('ebq-open')
@@ -1629,6 +1793,10 @@ export class Game {
       this.updateHud()
     }
 
+    this.tintLight()
+    this.adaptEye(raw)
+    // look plan Step 87.4: the caldera lake's morning mist thins with the match clock
+    if (this.lake) LAKE_MIST.value = lakeMist(this.matchTime)
     this.world.update(time, this.camera.position)
     this.wfx.update(time, this.camera.position)
     // marks age with the match clock (stops in hit-stop and menus)
@@ -1671,6 +1839,7 @@ export class Game {
     this.timeOfDay = id
     const [dx, dy, dz] = sunDirection(look)
     this.sunDir.set(dx, dy, dz)
+    CITY_NIGHT.value = windowGlow(dy)
     this.skyUniforms.uSun.value.copy(this.sunDir)
     this.skyUniforms.uHorizon.value.fromArray(look.horizon)
     this.skyUniforms.uMid.value.fromArray(look.mid)
@@ -1680,19 +1849,56 @@ export class Game {
     this.skyUniforms.uCloudShade.value.fromArray(look.cloudShade)
     this.skyUniforms.uCover.value = look.cloudCover
     this.skyUniforms.uHaze.value = look.haze
+    this.skyUniforms.uGround.value.fromArray(bounceColor(look))
     this.sun.color.setHex(look.sunColor)
     this.sun.intensity = look.sunIntensity
     this.hemi.color.setHex(look.hemiSky)
     this.hemi.groundColor.setHex(look.hemiGround)
+    this.hemiSkyBase.copy(this.hemi.color)
+    this.hemiGroundBase.copy(this.hemi.groundColor)
     this.hemi.intensity = look.hemiIntensity
     this.ambient.intensity = ENV_LIGHT.ambient
     const fog = this.scene.fog as THREE.Fog
     fog.color.setHex(look.fogColor)
-    fog.near = look.fogNear
-    fog.far = look.fogFar
+    // look plan Step 94: a wide map can push its distance fog out (`look.fogScale`; uniforms only)
+    const fogK = currentMap().look?.fogScale ?? 1
+    fog.near = look.fogNear * fogK
+    fog.far = look.fogFar * fogK
     ;(this.scene.background as THREE.Color).setHex(look.fogColor)
-    this.renderer.toneMappingExposure = look.exposure
+    this.baseExposure = look.exposure
+    // look plan Step 24: the fighters' rim light follows the time of day
+    RIM.color.value.setRGB(...(RIM.tod[id] ?? RIM.tod.gold))
+    // look plan Step 11: the colour grade follows the time of day and the weather (uniforms only)
+    this.post?.setGrade(gradeFor(id, this.weather, currentMap().look?.grade))
+    this.eyeExposure = 0
+    this.adaptEye(0)
     this.buildSkyEnvironment(look.envIntensity)
+  }
+
+  /** Look plan Step 10.1: the tone curve (only the composer's output pass reads it, so no material rebuilds). */
+  private setToneCurve(curve: ToneCurve): void {
+    this.toneCurve = isToneCurve(curve) ? curve : TONE.pick
+    this.renderer.toneMapping =
+      this.toneCurve === 'agx' ? THREE.AgXToneMapping : this.toneCurve === 'neutral' ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping
+    this.eyeExposure = 0
+    this.adaptEye(0)
+  }
+
+  /** Look plan Step 10.2: the exposure eases up inside a city's walls and back down outside (exposure.ts). */
+  private adaptEye(dt: number): void {
+    const p = this.camera?.position
+    const enclosed = p && this.phase !== 'menu' ? insideCity(p.x, p.z, this.lightCities) : 0
+    const target = eyeTarget(this.baseExposure, this.toneCurve, enclosed)
+    this.eyeExposure = this.eyeExposure > 0 ? easeExposure(this.eyeExposure, target, dt) : target
+    this.renderer.toneMappingExposure = this.eyeExposure
+  }
+
+  /** Look plan Step 9.2: the fill light takes the colour of the city the camera is in (local-light.ts). */
+  private tintLight(): void {
+    const p = this.camera.position
+    const t = localTint(p.x, p.z, this.lightCities, this.tintOut)
+    this.hemi.color.setRGB(this.hemiSkyBase.r * t.sky[0], this.hemiSkyBase.g * t.sky[1], this.hemiSkyBase.b * t.sky[2])
+    this.hemi.groundColor.setRGB(this.hemiGroundBase.r * t.ground[0], this.hemiGroundBase.g * t.ground[1], this.hemiGroundBase.b * t.ground[2])
   }
 
   // Image-based light from our own sky: armour, steel and water reflect it, and shadowed sides pick
@@ -1703,14 +1909,18 @@ export class Game {
     envMat.defines = { ...envMat.defines, ENV: 1 }
     envMat.toneMapped = false
     const envScene = new THREE.Scene()
-    envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 24, 16), envMat))
+    const ball = new THREE.SphereGeometry(50, 24, 16)
+    envScene.add(new THREE.Mesh(ball, envMat))
     const pmrem = new THREE.PMREMGenerator(this.renderer)
     const env = pmrem.fromScene(envScene, 0.02, 0.1, 200)
     pmrem.dispose()
     envMat.dispose()
-    const old = this.scene.environment
+    ball.dispose()
+    const old = this.envTarget
     this.scene.environment = env.texture
-    if (old) old.dispose()
+    this.envTarget = env
+    // the whole old target, not only its texture (Step 97)
+    old?.dispose()
     this.scene.environmentIntensity = intensity
   }
 
@@ -1834,6 +2044,7 @@ export class Game {
     this.loadMap(this.setup.map ?? DEFAULT_MAP)
     // an arena (the Ruined Plain): the Heartstone, your core, stands in the middle; the others wait hidden outside
     this.arena = arenaHeart(id) ? currentMap().arena ?? null : null
+    this.lake = !!currentMap().lake
     // a fortress map (10.1) has no cities: Fortress Siege (10.6) puts a foe's core before the keep as the
     // Hollow Throne and the war band's spawns at the camp
     const fortress = !!currentMap().fortress
@@ -1846,6 +2057,7 @@ export class Game {
     // Throne's health and hit circle
     this.world.placeCores((o) => (fortress ? false : !this.arena || o === id))
     this.citySpots = this.arena || fortress ? [] : citySpotsNow()
+    this.lightCities = this.citySpots.length ? ORDER.map((id) => ({ el: id, x: LAYOUTS[id].x, z: LAYOUTS[id].z })) : []
     this.gateShut = gateShutNow()
     this.circlesKey = NaN
     // army size (step 3): soldiers per bastion from the side's size; the mode's numbers scale with it
@@ -1861,6 +2073,7 @@ export class Game {
     this.setWeather(pickWeather(normalizeWeather(this.setup.weather), Math.random()))
     this.clearDynamics()
     this.marks.clear()
+    this.blobs?.clear()
     this.fire.clear()
     this.water.clear()
     this.earth.clear()
@@ -1991,6 +2204,13 @@ export class Game {
       this.minimapFaction = id
     }
     this.minimap.setAllies(ORDER.filter((o) => o !== id && !this.foe(o, id)))
+    // look plan Step 95.3: the lake, the island and the causeways on the radar
+    const lk = currentMap().lake
+    this.minimap.setWater(
+      lk ? [{ x: 0, z: 0, r: lk.r }] : [],
+      lk ? [{ x: 0, z: 0, r: lk.island }] : [],
+      lk ? ORDER.map((o) => { const b = LAYOUTS[o]; const d = Math.hypot(b.x, b.z) || 1; return { x1: (b.x / d) * lk.island, z1: (b.z / d) * lk.island, x2: (b.x / d) * (lk.r + 4), z2: (b.z / d) * (lk.r + 4), w: lk.causeway.half * 2 } }) : [],
+    )
     this.minimap.setVisible(false)
     this.radarShown = false
     this.attackers = new Map()
@@ -2010,6 +2230,7 @@ export class Game {
     this.energyIdle = 99
     this.lastBlow.t = -99
     this.artCine = null
+    this.coreCine = null
     if (this.artWarn) this.artWarn.visible = false
     if (this.artCone) this.artCone.visible = false
     this.warSlam = null
@@ -2201,6 +2422,13 @@ export class Game {
 
   private clearDynamics(): void {
     this.clearBends()
+    this.lockId = -1
+    this.lockHeld = false
+    this.stance = newStance()
+    this.strafeLock = null
+    this.orbitHold = -1
+    this.vault = null
+    this.fightAgo = Infinity
     for (const f of this.fighters) {
       this.returnCaptain(f)
       disposeFigure(f.figure)
@@ -2480,6 +2708,23 @@ export class Game {
       heatT: -1,
       soakT: 0,
       frostT: 0,
+      marks: newMarks(),
+      bannerUntil: 0,
+      capFade: 1,
+      capLeaving: false,
+      hipYaw: 0,
+      strafeBack: false,
+      stepVx: 0,
+      stepVz: 0,
+      stepT: 0,
+      wallCd: 0,
+      flyT: -1,
+      strafeSide: 0,
+      strafePickT: 0,
+      slideRoll: 1,
+      tumbleT: -1,
+      animYaw: 0,
+      gait: Math.random(),
       dustT: 0, // combat-depth 18
       gustT: 0,
       gustX: 0,
@@ -2550,6 +2795,7 @@ export class Game {
     // Everyone wears the rigged, motion-captured samurai of their element (the player's is loaded in
     // start() as before). Soldiers stand a touch smaller than captains.
     fig.root.scale.setScalar((hero ? 1 : 0.94) * CLASSES[cls].scale)
+    fig.root.userData.baseScale = fig.root.scale.x
     if (look) void tryWearGlb(fig, look)
     else if (!hero) {
       // drawn by the crowd (8.3); if its bake fails, the soldier wears its own full captain as before
@@ -2577,7 +2823,12 @@ export class Game {
       if (this.edge.swapBack && calm) this.swapSlot(true)
       if (this.edge.skillSwap && calm) this.swapSkill()
       if (this.edge.skillSwapBack && calm) this.swapSkill(true)
-      if (this.edge.storm) this.toggleStorm()
+      // the right-stick click (storm + lock) calls the storm only when there is one to call (Step 40.3)
+      const stormCall = this.harmonist && (this.storm.active || canStart(this.stormMeter, false))
+      if (this.edge.storm && (!this.edge.lock || stormCall)) this.toggleStorm()
+      else if (this.edge.lock) this.toggleLock()
+      if (this.edge.switchDir) this.switchLock(this.edge.switchDir)
+      if (this.edge.tapAt) this.tapLock(this.edge.tapAt.x, this.edge.tapAt.y)
       // in Harmony Storm both element buttons throw the air blast
       if (this.storm.active && (this.edge.art || this.edge.skill)) this.storm.blast()
       else {
@@ -2621,6 +2872,7 @@ export class Game {
     this.fx.syncScale(this.renderer, this.camera)
     this.fx.update(dt)
     this.smokeFx.syncScale(this.renderer, this.camera)
+    syncWaterLight(this.sunDir, this.sun.color, this.hemi.color, this.hemi.groundColor)
     this.smokeFx.update(dt)
     this.fire.update(dt, this.matchTime)
     this.water.update(dt, this.matchTime)
@@ -2728,6 +2980,7 @@ export class Game {
     f.damage = (kind === 'warlord' ? def.soldierDamage : f.damage) * st.damage
     f.speed *= st.speed
     f.figure.root.scale.multiplyScalar(st.size)
+    f.figure.root.userData.baseScale = f.figure.root.scale.x
   }
 
   // ---------------- Fortress Siege (MASTER_PLAN 10.6; rules in assault.ts) ----------------
@@ -3460,6 +3713,7 @@ export class Game {
     f.slowT = 0
     f.soakT = 0
     f.frostT = 0
+    clearMarks(f.marks)
     f.kx = 0
     f.kz = 0
     f.swing = -1
@@ -3491,6 +3745,15 @@ export class Game {
 
   private updateFighters(dt: number): void {
     this.fillFighterGrid()
+    // Step 54.3: where the fallen lie (soldiers step round them); at most BODY_MAX
+    let nb = 0
+    for (const f of this.fighters) {
+      if (f.alive || nb >= BODY_MAX) continue
+      this.bodyPts[nb * 2] = f.x
+      this.bodyPts[nb * 2 + 1] = f.z
+      nb++
+    }
+    this.bodyN = nb
     for (const f of this.fighters) {
       if (!f.alive) {
         f.deadT += dt
@@ -3504,6 +3767,7 @@ export class Game {
       if (f.heatT >= 0) f.heatT = f.heatT + dt > FIRE.heat.time ? -1 : f.heatT + dt
       f.slowT = Math.max(0, f.slowT - dt)
       f.soakT = Math.max(0, f.soakT - dt)
+      fadeMarks(f.marks, dt)
       f.gustT = Math.max(0, f.gustT - dt)
       f.sinceDown += dt
       f.sinceStagger += dt
@@ -3518,6 +3782,13 @@ export class Game {
       f.hurt = Math.max(0, f.hurt - dt)
       f.commandT = Math.max(0, f.commandT - dt)
       f.stunT = Math.max(0, f.stunT - dt)
+      f.wallCd = Math.max(0, f.wallCd - dt)
+      f.flyT = f.mv.flying ? (f.flyT < 0 ? 0 : f.flyT + dt) : -1
+      if (f.mv.flightSpent) f.tumbleT = 0
+      else if (f.tumbleT >= 0) {
+        f.tumbleT += dt
+        if (f.tumbleT >= FLIGHT_FEEL.tumble || f.mv.grounded) f.tumbleT = -1
+      }
       // combat-depth 9: nothing stuns a broken fighter past the end of the break (no stun-locks)
       if (this.fight.bal.size > 0 && f.stunT > 0 && this.fight.isBroken(f.id)) f.stunT = Math.min(f.stunT, this.fight.brokenLeft(f.id))
       // combat-depth 39: the stun-lock cap: never held more than 2.8 s in a row
@@ -3574,7 +3845,11 @@ export class Game {
         let forward = this.input.forward
         let strafe = this.input.strafe
         const mag = Math.hypot(forward, strafe)
-        if (this.input.sprint && mag > 0.2) speed *= 1.32
+        if (this.input.sprint && mag > 0.2) speed *= MOVE_FEEL.sprint
+        // Step 36.1: a sprint's first push throws up a puff at the feet
+        const sprinting = this.input.sprint && mag > 0.2 && f.mv.grounded && !stunned
+        if (sprinting && !this.sprintWas) this.sprintPuff(f, f.x, f.z, footSurface(f.x, f.z, (a, b) => this.world.wetAt(a, b)), SPRINT_FX.burst)
+        this.sprintWas = sprinting
         const fx = Math.sin(this.camYaw)
         const fz = Math.cos(this.camYaw)
         // Screen-right for this camera is (-cos yaw, sin yaw) (see CLAUDE.md); it used to be the
@@ -3584,6 +3859,16 @@ export class Game {
         const it = this.moveIntent
         it.wantX = (fx * forward + rx * strafe) * speed
         it.wantZ = (fz * forward + rz * strafe) * speed
+        // Step 38: in the fight stance (not sprinting) circle the target at the held distance, a bit slower
+        const lock = this.stance.on && !sprinting && !f.mv.flying ? this.lockTarget() : null
+        this.strafeLock = lock
+        if (lock && mag > 0.2) {
+          const o = orbitWant(f.x, f.z, lock.x, lock.z, it.wantX * STRAFE.speed, it.wantZ * STRAFE.speed, this.orbitHold, dt)
+          it.wantX = o.x
+          it.wantZ = o.z
+          this.orbitHold = o.hold
+        } else this.orbitHold = -1
+        this.slopeSpeed(f, it)
         it.jump = this.edge.jump && !stunned
         // combat-depth 8: Shed Step: a dodge press in hit-stun leaves a husk and blinks behind the attacker
         if (this.edge.dodge && this.tryShed(f)) this.edge.dodge = false
@@ -3593,10 +3878,23 @@ export class Game {
           f.guard = Math.max(f.guard, BALANCE.safetyIframes)
         }
         it.dodge = this.edge.dodge && f.stunT <= 0
+        // Step 44: a dodge from a sprint becomes a slide; the ground's rise along the way slows or speeds it
+        it.slide = sprinting
+        {
+          const v = Math.hypot(f.mv.vx, f.mv.vz)
+          it.slope = v > 0.5 ? (heightAt(f.x + (f.mv.vx / v) * 0.8, f.z + (f.mv.vz / v) * 0.8) - heightAt(f.x, f.z)) / 0.8 : 0
+        }
         // Simple phone controls: a dodge swiped left / right on Jump goes to that side of the screen.
         if (it.dodge && this.edge.dodgeSide !== 0) {
           it.wantX = rx * this.edge.dodgeSide * Math.max(speed, 1)
           it.wantZ = rz * this.edge.dodgeSide * Math.max(speed, 1)
+        } else if (it.dodge && lock && !sprinting) {
+          // Step 49: in the fight stance a dodge goes by the stick relative to the target (left, right, back, in)
+          const d = stanceDodgeDir(f.x, f.z, lock.x, lock.z, forward, strafe)
+          if (d) {
+            it.wantX = d[0] * Math.max(speed, 1)
+            it.wantZ = d[1] * Math.max(speed, 1)
+          }
         }
         it.dodgeHeld = this.input.dodgeHeld
         // Hold Jump in the air to bend-fly (each element its own way, move.ts FLIGHT).
@@ -3618,10 +3916,17 @@ export class Game {
         this.edge.dodge = false
         this.edge.dodgeSide = 0
         this.edge.dash = false
-        this.stepPlayerMove(f, dt)
-        const slid = slideVelocity(f.x, f.z, f.mv.vx + f.kx, f.mv.vz + f.kz, f.radius, this.nearCircles(f.x, f.z))
-        f.x += slid.vx * dt
-        f.z += slid.vz * dt
+        // Step 42: running into a low wall vaults it (the vault carries you; nothing else moves you meanwhile)
+        if (!this.stepVault(f, dt)) {
+          this.stepPlayerMove(f, dt)
+          const [sx, sz] = this.stepInVel(f, dt)
+          this.wallHit(f, this.nearCircles(f.x, f.z))
+          const slid = slideVelocity(f.x, f.z, f.mv.vx + f.kx + sx, f.mv.vz + f.kz + sz, f.radius, this.nearCircles(f.x, f.z))
+          f.x += slid.vx * dt
+          f.z += slid.vz * dt
+          if (mag > 0.5 && !stunned && !comboActive(f.combo) && !f.strike.charging) this.tryVault(f)
+          this.slideSpray(f, dt)
+        }
         f.moving = mag
         f.lean = -strafe // lean into the sideways step (screen-right is the figure's -x)
         // Face where you are going, like a person running; face where the camera looks only while
@@ -3629,13 +3934,15 @@ export class Game {
         f.castFaceT = Math.max(0, f.castFaceT - dt)
         const fighting = comboActive(f.combo) || f.strike.charging || f.grd.holding || f.castFaceT > 0 || stunned || isDashing(f.mv)
         const sp = Math.hypot(f.mv.vx, f.mv.vz)
-        if (fighting) f.yaw = turnToward(f.yaw, this.camYaw, dt, 16, 14)
+        const lockOn = this.strafeLock && !isDashing(f.mv) && !(isDodging(f.mv) && f.mv.dodgeRoll) && !stunned ? this.strafeLock : null
+        if (lockOn) f.yaw = turnToward(f.yaw, Math.atan2(lockOn.x - f.x, lockOn.z - f.z), dt, 14, 12)
+        else if (fighting) f.yaw = turnToward(f.yaw, this.camYaw, dt, 16, 14)
         // (a sidestep keeps the facing: it is a step aside, not a turn)
         else if (sp > 0.5 && !(isDodging(f.mv) && !f.mv.dodgeRoll && !f.mv.dodgeAir)) f.yaw = turnToward(f.yaw, Math.atan2(f.mv.vx, f.mv.vz), dt, f.mv.flying ? 5 : 11, f.mv.grounded ? 11 : 7)
         f.bob += dt * (3 + mag * 9)
         if (this.regenWait > 0) this.regenWait -= dt
         else if (f.hp < f.maxHp) f.hp = Math.min(f.maxHp, f.hp + STAT.regenPerSec * dt)
-        const canAttack = !isDodging(f.mv) && !isDashing(f.mv) && !f.grd.holding && !stunned && !this.sOff // combat-depth 34: no attacks in a standoff
+        const canAttack = !isDodging(f.mv) && !isDashing(f.mv) && !isSliding(f.mv) && !f.grd.holding && !stunned && !this.sOff // combat-depth 34: no attacks in a standoff
         if (this.depth) this.challengeInput(f, mag, dt) // combat-depth 34
         // Strike: a tap is a sword hit (buffered briefly so an early tap still chains); holding charges
         // a bend, and letting go throws it (direction held picks the move).
@@ -3668,6 +3975,7 @@ export class Game {
         this.stepPlayerCombo(f, this.tapBuf > 0 && !f.strike.charging && !hvBusy, dt)
         if (f.combo.started === 0) this.lightStartT = this.matchTime
         if (f.combo.started >= 0 && this.labOn) this.labLog('light', f, null, { note: String(f.combo.started + 1) })
+        this.stepLock(f, dt)
         if (f.combo.started >= 0 || f.combo.queued) this.tapBuf = 0
         if (f.strike.released) this.castBend(f, pickDir(this.input.forward, f.mv.grounded), f.strike.power)
       } else {
@@ -3690,6 +3998,17 @@ export class Game {
         }
         const extra = focus.kind === 'core' ? 1.55 : focus.kind === 'struct' ? 1.05 + this.breachPad(focus.id) : 0.45
         if (point && Math.hypot(point.x - f.x, point.z - f.z) < f.reach + extra) speed = 0
+        // Step 54: slow coming onto a spot (not a foe), and stepping round the fallen
+        if (focus.kind !== 'unit' && !inSquad) speed *= arriveK(dist)
+        if (this.bodyN > 0 && speed > 0) {
+          let bd = Infinity
+          for (let i = 0; i < this.bodyN; i++) {
+            const ex = this.bodyPts[i * 2] - f.x
+            const ez = this.bodyPts[i * 2 + 1] - f.z
+            if (Math.abs(ex) < 1 && Math.abs(ez) < 1) bd = Math.min(bd, Math.hypot(ex, ez))
+          }
+          speed *= bodyK(bd)
+        }
         const act = this.botAct(f)
         // Guard: hold block from the planned press until the planned release (not while swinging or rolling).
         // combat-depth 9: a bot whose Balance is nearly full stops attacking and blocks to recover it
@@ -3698,11 +4017,14 @@ export class Game {
         this.rootStep(f, dt) // combat-depth 15
         if (f.grd.holding) speed *= GUARD.blockMoveSlow
         // through a city's gate, never into its wall (MASTER_PLAN 8.2)
-        const way = this.arena
+        let way = this.arena
           ? arenaWay(this.arena, f.x, f.z, dest.x, dest.z, f.detourT > 0 || (f.stuckT > 1.5 && dist > 8 && this.foe(f.faction, this.element)))
           : this.assault
             ? this.siegeWay(f, dest)
             : routeTo(f.x, f.z, dest.x, dest.z, this.citySpots)
+        // look plan Step 95: round the caldera lake or along a causeway, never into open water (not in flight)
+        const lakeTo = BOWL.lake && !f.mv.flying ? lakeWay(BOWL.lake, BASE_POS, f.x, f.z, way.x, way.z) : null
+        if (lakeTo) way = lakeTo
         // one collider lookup for steering and sliding: the bot does not move in between (shared list, nothing else reads it here)
         const nearWalls = this.nearCircles(f.x, f.z)
         const vel = desiredVelocity(f.x, f.z, way.x, way.z, speed, f.radius, nearWalls)
@@ -3710,8 +4032,40 @@ export class Game {
         const it = this.botIntent
         it.wantX = vel.vx
         it.wantZ = vel.vz
+        // Step 53: run lines wander a little; near a foe, circle it (better bots more often); Shogun slides in
+        const lvl = this.levelOf(f)
+        const foeNear = focus.kind === 'unit' && point && !stunned && f.swing < 0 && !f.grd.holding
+        const pd = point ? Math.hypot(point.x - f.x, point.z - f.z) : Infinity
+        f.strafePickT -= dt
+        if (f.strafePickT <= 0) {
+          f.strafePickT = BOT_MOVE.every * (0.7 + 0.6 * Math.random())
+          f.strafeSide = strafePick(lvl, Math.random(), Math.random())
+          f.slideRoll = Math.random()
+        }
+        if (foeNear && point && f.strafeSide !== 0 && pd < f.reach + BOT_MOVE.band + 0.5) {
+          // the tangent round the foe, holding the distance (the player's circle-strafe, lockon.ts)
+          const ux = (f.x - point.x) / (pd || 1)
+          const uz = (f.z - point.z) / (pd || 1)
+          const sp = f.speed * BOT_MOVE.pace
+          const o = orbitWant(f.x, f.z, point.x, point.z, -uz * f.strafeSide * sp, ux * f.strafeSide * sp, Math.max(pd, f.reach * 0.9), dt)
+          it.wantX = o.x
+          it.wantZ = o.z
+        } else if (speed > 0 && dist > BOT_MOVE.wanderFrom) {
+          const a = wanderAngle(this.matchTime, f.id, dist)
+          const c = Math.cos(a)
+          const sn = Math.sin(a)
+          it.wantX = vel.vx * c + vel.vz * sn
+          it.wantZ = -vel.vx * sn + vel.vz * c
+        }
+        this.slopeSpeed(f, it)
         it.jump = false
         it.dodge = false
+        it.slide = false
+        if (foeNear && wantsSlide(lvl, pd, Math.hypot(f.mv.vx, f.mv.vz), MOVE.slideFrom, f.slideRoll)) {
+          it.slide = true
+          it.dodge = true
+          f.slideRoll = 1
+        }
         it.jumpHeld = false
         it.flight = f.figure.anim ? FLIGHT[f.faction] : null
         it.faceX = Math.sin(f.yaw)
@@ -3728,7 +4082,9 @@ export class Game {
           vx += -vel.vz * side * 0.85
           vz += vel.vx * side * 0.85
         }
-        const slid = slideVelocity(f.x, f.z, vx + f.kx, vz + f.kz, f.radius, nearWalls)
+        const [sx, sz] = this.stepInVel(f, dt)
+        this.wallHit(f, nearWalls)
+        const slid = slideVelocity(f.x, f.z, vx + f.kx + sx, vz + f.kz + sz, f.radius, nearWalls)
         f.x += slid.vx * dt
         f.z += slid.vz * dt
         const aim = point ?? dest
@@ -3809,6 +4165,18 @@ export class Game {
       const next = resolveCircle(f.x, f.z, f.radius, this.nearCircles(f.x, f.z), FIELD_LIMIT)
       f.x = next.x
       f.z = next.z
+      // look plan Step 86: deep lake water stops a fighter on foot at its edge (flight and jumps cross it)
+      if (this.lake) {
+        if (!f.mv.flying && f.mv.y < 0.6 && inDeepLake(f.x, f.z)) {
+          if (f.dryX !== undefined && f.dryZ !== undefined && !inDeepLake(f.dryX, f.dryZ)) {
+            f.x = f.dryX
+            f.z = f.dryZ
+          }
+        } else if (!inDeepLake(f.x, f.z)) {
+          f.dryX = f.x
+          f.dryZ = f.z
+        }
+      }
     }
   }
 
@@ -3845,10 +4213,12 @@ export class Game {
     this.classDodge(f)
     if (this.pounding && (mv.landed || mv.grounded)) {
       this.pounding = false
+      mv.landKind = 'heavy' // Step 48: the three-point landing
       this.kit.pound(f, f.bendEl, f.x, f.z)
       this.feel.addTrauma(0.5)
       this.audio.duck(0.9)
     }
+    if (mv.landed && f.slam) mv.landKind = 'heavy'
     if (mv.landed && f.slam) {
       // Air slam lands: the hit comes down with you.
       this.areaBend(f, f.x, f.z, f.slam)
@@ -3906,9 +4276,17 @@ export class Game {
       // MASTER_PLAN 2.4: water splashes on any landing in the lagoon; on land a hard landing (or a
       // landing roll) kicks up dust; the grass around the feet is pressed flat and springs back.
       const water = inMoat(f.x, f.z, 1.5)
-      if (water && mv.landImpact > 0.15) this.fx.land(f.x, f.z, mv.landImpact, true)
-      else if (!water && (mv.landImpact >= 0.9 || mv.landRolled)) this.fx.land(f.x, f.z, mv.landImpact, false)
-      if (!water) this.world.pressGrass(f.x, f.z, 0.35 + 0.65 * mv.landImpact)
+      // Step 48: the ground reacts by landing kind, scaled by fall speed: a dust ring, pressed grass, Earth cracks
+      const kind = mv.landKind
+      const re = groundReaction(kind, mv.landImpact)
+      if (water && mv.landImpact > 0.15) this.fx.land(f.x, f.z, kind === 'heavy' ? 1 : mv.landImpact, true)
+      else if (!water && (mv.landImpact >= 0.9 || mv.landRolled || kind === 'heavy')) this.fx.land(f.x, f.z, kind === 'heavy' ? 1 : mv.landImpact, false)
+      if (!water) {
+        this.world.pressGrass(f.x, f.z, re.grass)
+        if (re.dust > 0) this.earth.dustBurst(f.x, f.z, re.dust, re.ring, kind === 'heavy' ? 1.3 : 1)
+        if (re.crack > 0 && f.bendEl === 'earth') this.earth.crack(f.x, f.z, re.crack, f.yaw)
+      }
+      this.landings[kind]++
     }
   }
 
@@ -3939,8 +4317,11 @@ export class Game {
     if (this.depth && c.started >= 0 && this.tryEnding(f)) return // combat-depth 28: a light on a Broken foe within 3 m
     if (c.started >= 0) {
       const h = hits[c.started]
-      // Cut where you are looking, stepping into it.
-      f.yaw = this.camYaw
+      // Cut where you are looking (at the lock-on target when locked), stepping into it; Step 41: a foe
+      // 1.5-4 m away draws a short slide in to striking range during the wind-up
+      const target = this.stepInTarget(f, this.camYaw)
+      f.yaw = target && this.lockId === target.id ? Math.atan2(target.x - f.x, target.z - f.z) : this.camYaw
+      if (target) this.startStepIn(f, target, h.reach * f.reach, h.hitAt * CLASSES[f.cls].period, 1)
       const push = h.lunge * 3.2
       f.kx += Math.sin(f.yaw) * push
       f.kz += Math.cos(f.yaw) * push
@@ -3983,6 +4364,10 @@ export class Game {
     this.edge.dodgeSide = this.input.dodgeSide
     this.edge.dash = this.input.dashEdge
     this.edge.storm = this.input.stormEdge
+    this.edge.lock = this.input.lockEdge
+    this.edge.switchDir = this.input.switchDir
+    this.edge.tapAt = this.input.tapAt
+    this.input.lockedLook = !!this.strafeLock
     this.input.clearEdges()
   }
 
@@ -4215,7 +4600,7 @@ export class Game {
     } else {
       this.air.ripple(x + fx * 0.5, y, z + fz * 0.5, 'gust', step >= 3 ? 0.9 : 0.55)
       this.world.pressGrass(ex, ez, step >= 3 ? 1 : 0.7)
-      for (let i = 0; i < this.air.count(3); i++) this.air.dust(ex + (Math.random() - 0.5), ez + (Math.random() - 0.5), fx * 4, fz * 4, 0.8)
+      for (let i = 0; i < this.air.count(3, 'dust'); i++) this.air.dust(ex + (Math.random() - 0.5), ez + (Math.random() - 0.5), fx * 4, fz * 4, 0.8)
     }
   }
 
@@ -4576,15 +4961,15 @@ export class Game {
     if (kind === 'streak') {
       const x = f.x + fx * 1.2
       const z = f.z + fz * 1.2
-      for (let i = 0; i < this.air.count(2); i++) this.air.dust(x, z, fx * 3, fz * 3, 0.7)
+      for (let i = 0; i < this.air.count(2, 'dust'); i++) this.air.dust(x, z, fx * 3, fz * 3, 0.7)
     } else if (kind === 'puff') {
       const x = f.x + fx * AIR.puff.ahead
       const z = f.z + fz * AIR.puff.ahead
       const g = heightAt(x, z)
-      for (let i = 0; i < this.air.count(AIR.puff.bits); i++) {
+      for (let i = 0; i < this.air.count(AIR.puff.bits, 'bits'); i++) {
         this.air.bit(x + (Math.random() - 0.5) * 0.8, g + 0.1, z + (Math.random() - 0.5) * 0.8, fx * 4 + (Math.random() - 0.5) * 3, 2 + Math.random() * 2.5, fz * 4 + (Math.random() - 0.5) * 3)
       }
-      for (let i = 0; i < this.air.count(AIR.puff.dust); i++) this.air.dust(x, z, fx * 3.5 + (Math.random() - 0.5) * 2, fz * 3.5 + (Math.random() - 0.5) * 2, 0.9)
+      for (let i = 0; i < this.air.count(AIR.puff.dust, 'dust'); i++) this.air.dust(x, z, fx * 3.5 + (Math.random() - 0.5) * 2, fz * 3.5 + (Math.random() - 0.5) * 2, 0.9)
       this.world.pressGrass(x, z, 1)
     } else if (kind === 'trail') {
       // the dash's wake: dust and grass pressed flat along the path behind
@@ -4592,7 +4977,7 @@ export class Game {
         const x = f.x - fx * i * 0.9
         const z = f.z - fz * i * 0.9
         this.world.pressGrass(x, z, 1 - i * 0.2)
-        for (let j = 0; j < this.air.count(2); j++) this.air.dust(x, z, fx * 2 + (Math.random() - 0.5) * 2, fz * 2 + (Math.random() - 0.5) * 2, 0.9)
+        for (let j = 0; j < this.air.count(2, 'dust'); j++) this.air.dust(x, z, fx * 2 + (Math.random() - 0.5) * 2, fz * 2 + (Math.random() - 0.5) * 2, 0.9)
       }
       this.air.ripple(f.x, heightAt(f.x, f.z) + 1, f.z, 'gust', 0.6)
     } else {
@@ -4619,14 +5004,14 @@ export class Game {
     const sp = Math.max(0.1, Math.hypot(s.vx, s.vz))
     const dx = s.vx / sp
     const dz = s.vz / sp
-    const d = alongPath(metres, this.air.count(AIR.swept.dustPerMetre), t.smoke)
+    const d = alongPath(metres, this.air.count(AIR.swept.dustPerMetre, 'dust'), t.smoke)
     t.smoke = d.carry
     for (let i = 0; i < d.n; i++) this.air.dust(s.x, s.z, dx * 5 + (Math.random() - 0.5) * 2, dz * 5 + (Math.random() - 0.5) * 2, 0.9)
     const l = alongPath(metres, this.air.count(AIR.swept.leavesPerMetre), t.flames)
     t.flames = l.carry
     for (let i = 0; i < l.n; i++) this.air.leaf(s.x, g + 0.4, s.z, dx * 6 + (Math.random() - 0.5) * 2, 1.5 + Math.random() * 2, dz * 6 + (Math.random() - 0.5) * 2)
     if (blade) {
-      const c = alongPath(metres, this.air.count(AIR.swept.bitsPerMetre), t.embers)
+      const c = alongPath(metres, this.air.count(AIR.swept.bitsPerMetre, 'bits'), t.embers)
       t.embers = c.carry
       for (let i = 0; i < c.n; i++) this.air.bit(s.x, g + 0.15, s.z, -dz * (Math.random() - 0.5) * 6, 1.5 + Math.random() * 2, dx * (Math.random() - 0.5) * 6)
     }
@@ -4661,6 +5046,8 @@ export class Game {
 
   /** Camera shake from an earth event at (x, z): full close to the player, fading with distance. */
   private earthShake(x: number, z: number, strength: number): void {
+    // look plan Step 77.1: the birds overhead scatter from a big blow
+    this.world.startle(x, z, Math.min(1, strength))
     const p = this.player()
     if (!p || !p.alive) return
     const k = shakeAt(strength, Math.hypot(p.x - x, p.z - z))
@@ -5420,6 +5807,160 @@ export class Game {
     const surface = footSurface(x, z, (px, pz) => this.world.wetAt(px, pz))
     const fs = footSound(surface, pace, mine, this.weather === 'rain')
     this.audio.footstep(fs, mine ? undefined : { x, y: heightAt(x, z) + 0.1, z })
+    if (pace === 'sprint') this.sprintPuff(f, x, z, surface, SPRINT_FX.steps)
+  }
+
+  /** Look plan Step 36: dust (or a splash) kicked up behind a sprinting foot, near the camera, not on Low. */
+  // ---------------- Step 42: vaulting low obstacles ----------------
+  private vault: { t: number; dur: number; fromX: number; fromZ: number; toX: number; toZ: number; top: number; lift: number } | null = null
+  private vaults = 0
+  private wallHits = 0
+  private streakAcc = 0
+  private bodyPts = new Float32Array(BODY_MAX * 2)
+  private bodyN = 0
+  private camAssist: CamAssist = 'off'
+  private seeOff = false // test hook seeThrough(false)
+  private seeForce = false // test hook seeThrough(true, true): keep the cut with a fixed camera (pictures)
+  private aheadX = 0
+  private aheadZ = 0
+  private landings: Record<LandKind, number> = { soft: 0, hard: 0, roll: 0, runout: 0, heavy: 0 }
+
+  /** Step 45: a fighter knocked back into a wall, rock or tree hits it: the knockback stops there, a short
+   *  slam (stun and a flinch from behind), dust and grit, a crack at the foot of stone, a thud, a shake near. */
+  private wallHit(f: Fighter, circles: readonly Circle[]): void {
+    if (f.wallCd > 0 || !f.alive || Math.hypot(f.kx, f.kz) < IMPACT.minSpeed) return
+    const k = slideVelocity(f.x, f.z, f.kx, f.kz, f.radius, circles)
+    const hit = wallImpact(f.kx, f.kz, k.vx, k.vz)
+    if (!hit) return
+    ;[f.kx, f.kz] = stripInto(f.kx, f.kz, hit.nx, hit.nz)
+    f.wallCd = IMPACT.cool
+    const lv = impactLevel(hit.speed)
+    f.stunT = Math.max(f.stunT, slamStun(lv))
+    f.hitSideV = 'back'
+    f.hitsN++
+    f.hitT = 0
+    this.wallHits++
+    const wx = f.x - hit.nx * (f.radius + 0.15)
+    const wz = f.z - hit.nz * (f.radius + 0.15)
+    let stone = false
+    let best = Infinity
+    for (const c of circles) {
+      const d = Math.hypot(c.x - wx, c.z - wz) - c.r
+      if (d < best) {
+        best = d
+        stone = c.r >= IMPACT.stoneFrom
+      }
+    }
+    if (stone) this.earth.crack(wx, wz, IMPACT.crack * (0.5 + 0.5 * lv), Math.atan2(hit.nx, hit.nz))
+    this.earth.dustBurst(wx, wz, Math.round(IMPACT.dust * (0.4 + 0.6 * lv)), 1.2, 1)
+    this.earth.grit(wx, 1 + heightAt(wx, wz), wz, Math.round(IMPACT.grit * (0.5 + 0.5 * lv)), 3)
+    this.audio.hit(f.role === 'player' ? undefined : this.soundAt(f))
+    const p = this.player()
+    const shake = p ? shakeFor(lv, Math.hypot(p.x - f.x, p.z - f.z)) : 0
+    if (shake > 0) this.feel.addTrauma(shake)
+  }
+  private slideFxT = 0
+  private slides = 0
+
+  /** Step 44: spray off the ground while the player slides (dust, grass bits, water on wet ground). */
+  private slideSpray(f: Fighter, dt: number): void {
+    const mv = f.mv
+    if (mv.slid) {
+      this.slides++
+      this.audio.jump()
+    }
+    if (!isSliding(mv)) {
+      this.slideFxT = 0
+      return
+    }
+    this.slideFxT -= dt
+    if (this.slideFxT > 0) return
+    this.slideFxT = SLIDE_FX.every
+    const surf = footSurface(f.x, f.z, (a, b) => this.world.wetAt(a, b))
+    const ax = f.x + mv.slideDirX * 0.5
+    const az = f.z + mv.slideDirZ * 0.5
+    this.sprintPuff(f, ax, az, surf, SLIDE_FX.puff)
+    if (surf === 'water') this.water.wetLine(f.x, f.z, SLIDE_FX.wetLen, Math.atan2(mv.slideDirX, mv.slideDirZ))
+    if (f.bendEl === 'air') this.air.burst(ax, az, 2, 2, 1, 0)
+  }
+  private lowNear: LowObstacle[] = []
+
+  /** Start a vault if the player runs into a low obstacle (ruins' low walls and heaps). */
+  private tryVault(f: Fighter): void {
+    const mv = f.mv
+    if (!mv.grounded || isDodging(mv) || isDashing(mv) || mv.flying || this.vault || RUINS.length === 0) return
+    const speed = Math.hypot(mv.vx, mv.vz)
+    if (speed < VAULT.minSpeed) return
+    const near = this.lowNear
+    near.length = 0
+    for (const site of RUINS) {
+      if (Math.hypot(site.x - f.x, site.z - f.z) > site.r + 4) continue
+      for (const o of site.low) if (Math.abs(o.x - f.x) < 3 && Math.abs(o.z - f.z) < 3) near.push(o)
+    }
+    if (near.length === 0) return
+    const blocked = (x: number, z: number) => this.nearCircles(x, z).some((c) => Math.hypot(c.x - x, c.z - z) < c.r + f.radius)
+    const plan = findVault(f.x, f.z, mv.vx, mv.vz, speed, f.radius, near, blocked)
+    if (!plan) return
+    const air = f.bendEl === 'air'
+    const dur = Math.max(air ? VAULT.air.time : VAULT.time, plan.dist / Math.max(speed, 1) * 0.9)
+    this.vault = { t: 0, dur, fromX: f.x, fromZ: f.z, toX: plan.toX, toZ: plan.toZ, top: plan.top, lift: air ? VAULT.air.lift : VAULT.lift }
+    this.vaults++
+    cancelCharge(f.strike)
+    // element flavour: Earth kicks off the stone in a burst of dust, Air leaves a puff of wind
+    const surf = footSurface(f.x, f.z, (a, b) => this.world.wetAt(a, b))
+    this.sprintPuff(f, f.x + (plan.toX - f.x) * 0.3, f.z + (plan.toZ - f.z) * 0.3, f.bendEl === 'earth' ? 'dirt' : surf, f.bendEl === 'earth' ? SPRINT_FX.burst + 4 : air ? 3 : 2)
+    if (air) this.air.burst(f.x, f.z, 3, 4, 2, 0)
+    this.audio.jump()
+  }
+
+  /** One tick of a vault in progress; false when not vaulting. */
+  private stepVault(f: Fighter, dt: number): boolean {
+    const v = this.vault
+    if (!v) return false
+    if (!f.alive || f.stunT > 0) {
+      this.vault = null
+      return false
+    }
+    v.t += dt
+    const s = Math.min(1, v.t / v.dur)
+    const nx = v.fromX + (v.toX - v.fromX) * s
+    const nz = v.fromZ + (v.toZ - v.fromZ) * s
+    const mv = f.mv
+    mv.vx = (nx - f.x) / Math.max(dt, 1e-4)
+    mv.vz = (nz - f.z) / Math.max(dt, 1e-4)
+    f.x = nx
+    f.z = nz
+    f.kx = f.kz = 0
+    mv.y = vaultHeight(s, v.top, v.lift)
+    mv.vy = 0
+    mv.grounded = s >= 1
+    if (s >= 1) {
+      this.vault = null
+      mv.y = 0
+      mv.landed = true
+      this.footstep(f, 'land')
+      if (f.bendEl === 'earth') this.sprintPuff(f, f.x, f.z, 'dirt', 4)
+    }
+    return true
+  }
+
+  private sprintPuff(f: Fighter, x: number, z: number, surface: Surface, n: number): void {
+    if (this.perf.tier === 'low') return
+    const cam = this.camera.position
+    if ((x - cam.x) ** 2 + (z - cam.z) ** 2 > SPRINT_FX.near * SPRINT_FX.near) return
+    const kind = stepPuff(surface, this.weather === 'rain')
+    if (kind === 'none') return
+    const g = heightAt(x, z)
+    if (kind === 'splash') {
+      this.fx.splash(x, z, g)
+      return
+    }
+    const hex = SPRINT_FX.dust[surface] ?? 0x8a7a66
+    const bx = -f.mv.vx * 0.12
+    const bz = -f.mv.vz * 0.12
+    for (let i = 0; i < n; i++) {
+      this.smokeFx.dust(x + (Math.random() - 0.5) * 0.3, g + 0.08, z + (Math.random() - 0.5) * 0.3, bx + (Math.random() - 0.5) * 0.6, 0.35 + Math.random() * 0.4, bz + (Math.random() - 0.5) * 0.6, 0.7 + Math.random() * 0.4, 0.5 + Math.random() * 0.35, hex, g)
+    }
   }
 
   private updateTracks(time: number): void {
@@ -5442,7 +5983,9 @@ export class Game {
         this.tracks.set(f, s)
       }
       const grounded = f.mv.y < 0.05 && !f.mv.flying
-      const skidding = isDodging(f.mv) || Math.hypot(f.kx, f.kz) > 2.5
+      // Step 26.2: a knocked-down body sliding to a stop drags too (the push has faded by the time it lands)
+      const sliding = f.downT >= 0 && f.downT < REACT.down.fall + REACT.down.lie * 0.5 && Math.hypot(f.kx, f.kz) > 0.6
+      const skidding = isDodging(f.mv) || isSliding(f.mv) || Math.hypot(f.kx, f.kz) > 2.5 || sliding
       const speed = trackDt > 0 && s.started ? Math.hypot(f.x - s.x, f.z - s.z) / trackDt : 0
       const before = this.newMarks.length
       stepTracks(s, f.x, f.z, grounded, skidding, this.newMarks)
@@ -5496,6 +6039,24 @@ export class Game {
     this.updateSlabFall(props.slab, dt)
     if (!this.slabFall) props.slab.visible = kind === 'surf' && flying
     if (!kind || dt <= 0) return
+    // Step 47: a speed streak only near top speed, off both shoulders, in the element's colour
+    const sp = Math.hypot(p.mv.vx, p.mv.vz)
+    const streak = flying ? trailLevel(sp, FLIGHT[p.faction].speed) : 0
+    if (streak > 0) {
+      this.streakAcc += dt * FLIGHT_FEEL.trailRate * streak
+      const side = 0.35
+      const sx = (-p.mv.vz / Math.max(sp, 1e-3)) * side
+      const sz = (p.mv.vx / Math.max(sp, 1e-3)) * side
+      for (; this.streakAcc >= 1; this.streakAcc--) {
+        const r = Math.random() < 0.5 ? 1 : -1
+        this.fx.trail(p.faction, p.x + sx * r, footY + 1.2, p.z + sz * r, -p.mv.vx * 0.5, 0, -p.mv.vz * 0.5)
+      }
+    }
+    // Step 47.3: Air's glide skims spray off water below it
+    if (kind === 'glide' && flying && p.mv.y < FLIGHT_FEEL.skim && inMoat(p.x, p.z, 0.5) && Math.random() < FLIGHT_FEEL.skimRate * dt * k) {
+      const lowK = 1 - p.mv.y / FLIGHT_FEEL.skim
+      this.fx.spray(p.x - p.mv.vx * 0.05, g + 0.05, p.z - p.mv.vz * 0.05, -p.mv.vx * 0.25 + (Math.random() - 0.5) * 2, 1.5 + 2.5 * lowK, -p.mv.vz * 0.25 + (Math.random() - 0.5) * 2, 0.6, 0.5 + 0.5 * lowK)
+    }
     this.trailAcc += dt * TRAIL_RATE * k
     const n = Math.floor(this.trailAcc)
     this.trailAcc -= n
@@ -5620,7 +6181,15 @@ export class Game {
     const tier = this.perf.tier === 'high' ? 2 : this.perf.tier === 'medium' ? 1 : 0
     const pick = pickFull(dist, was, this.fullForce ?? CROWD_ARMY.full[tier], this.fullForce !== null ? Infinity : CROWD_ARMY.fullRange, CROWD_ARMY.keep)
     const want = new Set<number>(pick)
-    for (let i = 0; i < list.length; i++) if (was[i] && !want.has(i)) this.returnCaptain(list[i])
+    // Step 27.1: a captain no longer wanted fades back into its crowd soldier, then goes back to the pool
+    const leaving = this.capLeavingN
+    leaving.clear()
+    for (let i = 0; i < list.length; i++) {
+      const f = list[i]
+      if (!was[i]) continue
+      f.capLeaving = !want.has(i)
+      if (f.capLeaving) leaving.set(f.skin, (leaving.get(f.skin) ?? 0) + 1)
+    }
     // smoothness pass: each lend builds the captain a fresh animator; a wave arriving used to lend ten in
     // one frame (a stutter as enemies spawn in). A few a frame, nearest first; the crowd draws the rest meanwhile.
     let lends = LENDS_PER_FRAME
@@ -5632,7 +6201,7 @@ export class Game {
         if (lends <= 0) continue
         lends--
         this.lendCaptain(f, free.pop()!)
-      } else this.makeCaptain(f.skin)
+      } else if (!leaving.get(f.skin)) this.makeCaptain(f.skin)
     }
   }
 
@@ -5643,6 +6212,11 @@ export class Game {
     crowdFigureLive(f.figure, true)
     f.figure.anim = cap
     f.figure.bodyMat = cap.material
+    // Step 27.1: dithers in over LOD_FADE.time while the crowd soldier dithers out
+    f.capFade = 0
+    f.capLeaving = false
+    const fu = cap.root.userData.fadeU as { value: number } | undefined
+    if (fu) fu.value = 0
     this.capFresh.add(f)
     this.animAcc.delete(f)
   }
@@ -5654,6 +6228,10 @@ export class Game {
     if (!cap || !fig.crowd) return
     cap.root.removeFromParent()
     crowdFigureLive(fig, false)
+    const fu = cap.root.userData.fadeU as { value: number } | undefined
+    if (fu) fu.value = 1
+    f.capFade = 1
+    f.capLeaving = false
     fig.anim = null
     fig.bodyMat = fig.owned[0] as THREE.MeshStandardMaterial
     const free = this.capFree.get(cap.id) ?? []
@@ -5696,12 +6274,150 @@ export class Game {
   }
 
   /** A crowd soldier this frame: its baked clip and frame, its armour glow. */
-  private drawCrowd(f: Fighter, time: number, dt: number): void {
+  /** Look plan Step 37: the fight stance and its lock-on target, once a tick for the player. */
+  private stepLock(p: Fighter, dt: number): void {
+    const attacking = this.input.attack || p.swing >= 0 || p.strike.charging
+    this.fightAgo = attacking || p.hitT < 0.05 ? 0 : this.fightAgo + dt
+    if (p.hitT < LOCK.fightFor) this.fightAgo = Math.min(this.fightAgo, p.hitT)
+    const foes = this.lockFoes
+    foes.length = 0
+    let nearest = Infinity
+    for (const o of this.fightersNear(p.x, p.z, LOCK.drop)) {
+      if (o === p || !o.alive || !this.foe(p.faction, o.faction)) continue
+      const d = Math.hypot(o.x - p.x, o.z - p.z)
+      if (d > LOCK.drop) continue
+      nearest = Math.min(nearest, d)
+      // line of sight is not checked yet (walls): `hidden` stays false
+      foes.push({ id: o.id, x: o.x, z: o.z, alive: true, hidden: false })
+    }
+    stepStance(this.stance, this.stanceMode, nearest, this.fightAgo < LOCK.fightFor, this.lockHeld, dt)
+    if (!this.stance.on) {
+      this.lockId = -1
+      this.lockHidden = 0
+      return
+    }
+    const cur = foes.find((o) => o.id === this.lockId)
+    this.lockHidden = cur?.hidden ? this.lockHidden + dt : 0
+    if (this.lockId < 0 || shouldDrop(cur, p.x, p.z, this.lockHidden)) {
+      this.lockId = pickTarget(foes, p.x, p.z, this.camYaw)
+      this.lockHidden = 0
+      if (this.lockId < 0 && this.lockHeld) this.lockHeld = false
+    }
+  }
+
+  /** Step 40: lock on to the foe nearest the centre of the view, or let go. */
+  private toggleLock(): void {
+    const p = this.player()
+    if (!p?.alive) return
+    if (this.stanceMode === 'off') {
+      this.hint('Fight stance is off (Settings, Controls)')
+      this.hintT = 1.6
+      return
+    }
+    if (this.lockId >= 0 && this.stance.on) {
+      this.letGoLock()
+      return
+    }
+    const id = pickTarget(this.lockFoes, p.x, p.z, this.camYaw)
+    if (id < 0) {
+      this.audio.deny()
+      return
+    }
+    this.lockHeld = true
+    this.lockId = id
+    this.stance.on = true
+  }
+
+  /** Let go of the lock; in Auto the stance stays off until the next fight starts it again. */
+  private letGoLock(): void {
+    this.lockHeld = false
+    this.lockId = -1
+    this.stance.on = false
+    this.stance.away = Infinity
+    this.fightAgo = Infinity
+  }
+
+  /** Step 40: the next foe left (-1) or right (1) of the target on screen. */
+  private switchLock(dir: -1 | 1): void {
+    const p = this.player()
+    if (!p || this.lockId < 0 || !this.stance.on) return
+    this.lockId = switchTarget(this.lockFoes, this.lockId, dir, p.x, p.z, this.camYaw)
+  }
+
+  /** Step 40.1: a tap on the look area locks on to the foe drawn under it (within 48 px), or lets go. */
+  private tapLock(sx: number, sy: number): void {
+    const p = this.player()
+    if (!p?.alive || this.stanceMode === 'off') return
+    const rect = this.renderer.domElement.getBoundingClientRect()
+    const v = this.tapV
+    let best: Fighter | null = null
+    let bestD = 48
+    for (const o of this.fighters) {
+      if (!o.alive || !this.foe(p.faction, o.faction)) continue
+      if (Math.hypot(o.x - p.x, o.z - p.z) > LOCK.range) continue
+      // the middle of the body
+      v.set(o.x, heightAt(o.x, o.z) + o.mv.y + 1.0 * (o.figure.root.scale.y || 1), o.z).project(this.camera)
+      if (v.z < -1 || v.z > 1) continue
+      const d = Math.hypot(rect.left + (v.x * 0.5 + 0.5) * rect.width - sx, rect.top + (-v.y * 0.5 + 0.5) * rect.height - sy)
+      if (d < bestD) {
+        bestD = d
+        best = o
+      }
+    }
+    if (best) {
+      this.lockHeld = true
+      this.lockId = best.id
+      this.stance.on = true
+    } else if (this.lockId >= 0) this.letGoLock()
+  }
+  private tapV = new THREE.Vector3()
+  // test hook only: foes held by `stillFoes(s, true)` are drawn standing, not stunned
+  private uprightStill = false
+
+  /** The player's lock-on target, if any. */
+  private lockTarget(): Fighter | null {
+    if (this.lockId < 0) return null
+    return this.fighters.find((o) => o.id === this.lockId && o.alive) ?? null
+  }
+
+  /** Look plan Step 35.2: slower up a slope, faster down it (on the ground; the rule is move-feel.ts `slopeSpeedK`). */
+  private slopeSpeed(f: Fighter, it: MoveIntent): void {
+    if (!f.mv.grounded) return
+    const w = Math.hypot(it.wantX, it.wantZ)
+    if (w < 0.5) return
+    const ux = it.wantX / w
+    const uz = it.wantZ / w
+    const rise = (heightAt(f.x + ux * 0.8, f.z + uz * 0.8) - heightAt(f.x, f.z)) / 0.8
+    const k = slopeSpeedK(rise)
+    it.wantX *= k
+    it.wantZ *= k
+  }
+
+  /** Look plan Step 30.2: officers and squad leaders carry a tall banner in their side's colour. */
+  private drawBanners(time: number): void {
+    const b = this.banners
+    b.begin()
+    const cam = this.camera.position
+    const far2 = SQUAD_BANNER.far * SQUAD_BANNER.far
+    for (const f of this.fighters) {
+      if (!f.alive || f.role === 'player' || f.downT > 0) continue
+      const kind = bannerKind(f.cls, f.bannerUntil, this.matchTime)
+      if (!kind) continue
+      const dx = f.x - cam.x
+      const dz = f.z - cam.z
+      if (dx * dx + dz * dz > far2) continue
+      const speed = Math.hypot(f.mv.vx, f.mv.vz)
+      b.add(f.x, heightAt(f.x, f.z) + f.mv.y, f.z, f.drawYaw, f.figure.root.scale.x, poleFor(kind), this.teamColor(this.view.teams[f.faction]), streamBack(speed))
+    }
+    b.end(time)
+  }
+
+  private drawCrowd(f: Fighter, time: number, dt: number, fade = 0): void {
     const dur = this.crowd.clipLengths(f.skin)
     if (!dur) return
     const s = this.crowdLook
     const speed = Math.hypot(f.mv.vx, f.mv.vz)
-    if (dt > 0 && speed > 0.6) f.bob += strideStep(speed, dt)
+    if (dt > 0 && speed > 0.6) f.gait += gaitCycles(speed, dt, dur)
     s.alive = f.alive
     s.deadT = f.deadT
     s.downT = f.downT
@@ -5710,7 +6426,7 @@ export class Game {
     s.hitT = f.hitT
     s.swing = f.swing >= 0 ? Math.min(1, f.swing / SWING) : -1
     s.speed = speed
-    s.stride = f.bob
+    s.stride = f.gait
     s.idle = time + f.id * 0.37
     const pose = crowdPose(s, dur)
     // the same armour glows as a full captain's (heat, burning, frost, a hit's pale flash)
@@ -5733,7 +6449,7 @@ export class Game {
       k = 1
     }
     const root = f.figure.root
-    this.crowd.add(f.skin, root.position.x, root.position.y, root.position.z, f.drawYaw, root.scale.x, pose.clip, pose.t, g.r * k, g.g * k, g.b * k, f.legion ? LEGION.tint[f.legion] : 0)
+    this.crowd.add(f.skin, root.position.x, root.position.y, root.position.z, f.drawYaw, root.scale.x, pose.clip, pose.t, g.r * k, g.g * k, g.b * k, f.legion ? LEGION.tint[f.legion] : 0, (f.id * 0.6180339) % 1, fade)
     if (f.alive && f.burnT > 0 && dt > 0) this.burnWisps(f, dt)
     this.soakLook(f, dt)
   }
@@ -5773,6 +6489,22 @@ export class Game {
     if (((f.role === 'player' && this.harmonist) || f.hero === 'harmonist') && anim.root.userData.harmEl !== f.bendEl) harmonizeCaptain(anim, f.bendEl)
     // the Hollow Legion's look on a lent or worn captain (9.4); off again when the captain goes back to the pool
     legionCaptain(anim, f.legion ? LEGION.tint[f.legion] : 0)
+    // element marks (look plan Step 22): this captain shows the fighter it is drawing now (lent captains too)
+    const marksU = anim.root.userData.marksU as { value: THREE.Vector4 } | undefined
+    if (marksU) marksU.value.set(f.marks.scorch, f.marks.damp, f.marks.dust, frostLevel(f.frostT))
+    // look plan Step 24: foes wear a thin rim in their team colour (phones; hook teamRim for desktop), the player a warm one
+    const rimU = anim.root.userData.rimU as { value: THREE.Vector4 } | undefined
+    if (rimU) {
+      const me = this.player()
+      if (f.role === 'player') rimU.value.set(RIM.player[0], RIM.player[1], RIM.player[2], RIM.playerK)
+      else if (me && this.foe(f.faction, me.faction) && (this.teamRimOn ?? (this.coarseRim ??= this.coarse()))) {
+        this.rimCol.setHex(this.teamColor(this.view.teams[f.faction]))
+        rimU.value.set(this.rimCol.r, this.rimCol.g, this.rimCol.b, RIM.team)
+      } else rimU.value.w = 0
+      // look plan Step 26.1: a clean, weighty hit flashes a short white rim (never the whole body)
+      const flash = f.hitT < RIM.flashTime ? (1 - f.hitT / RIM.flashTime) * Math.min(1, f.lastWeight * 2) * RIM.flash : 0
+      if (flash > rimU.value.w) rimU.value.set(1, 1, 1, flash)
+    }
     // Mesh detail by distance: coarser versions once their error is under ~1.5 px. (The Harmonist never takes
     // the merged crowd level: it is painted from the element textures and would lose the black outfit.)
     this.renderer.getDrawingBufferSize(this.lodBuf)
@@ -5799,7 +6531,8 @@ export class Game {
     const s = this.capState
     const mv = f.mv
     s.alive = f.alive
-    s.speed = Math.hypot(mv.vx, mv.vz)
+    s.sliding = isSliding(mv)
+    s.speed = s.sliding ? 0 : Math.hypot(mv.vx, mv.vz)
     s.grounded = mv.grounded
     s.vy = mv.vy
     s.dodging = isDodging(mv)
@@ -5810,7 +6543,8 @@ export class Game {
     s.dodgeX = mv.dodgeDirX
     s.dodgeZ = mv.dodgeDirZ
     s.blocking = f.grd.holding
-    s.stunned = f.stunT > 0
+    // (the test hook `stillFoes(s, true)` keeps the held foes standing: pictures only)
+    s.stunned = f.stunT > 0 && !(this.uprightStill && f.role !== 'player')
     s.guardHits = f.guardHits
     s.parries = f.parries
     s.hurt = f.hurt > 0.1
@@ -5830,6 +6564,7 @@ export class Game {
     s.heavyLanding = mv.landImpact >= 1
     s.crouching = mv.crouchT >= 0
     s.landImpact = mv.landImpact
+    s.landKind = mv.landKind
     s.dodged = mv.dodged
     // the flamethrower holds the low power stance while it burns (MASTER_PLAN 7.1)
     s.charging = f.strike.charging || (hero && (this.flameOn || (this.shotHold !== null && this.shotHold.t > KIT.charge.tap)))
@@ -5837,13 +6572,27 @@ export class Game {
     s.cast = f.cast
     s.castLead = f.castLead
     s.flying = mv.flying ? FLIGHT[f.faction].kind : this.storm.active && f === this.stormOwner ? 'spout' : ''
+    // Step 47: flight time (take-off pose), turning rate (bank; + = right, yaw falls turning right), tumble
+    s.flightT = mv.flying ? f.flyT : -1
+    s.turnRate = dt > 0 ? -wrapAngle(f.drawYaw - f.animYaw) / dt : 0
+    f.animYaw = f.drawYaw
+    s.tumble = f.tumbleT
     // The player's head follows the camera; feet settle onto the slope (player only, for cost).
-    s.lookYaw = hero ? Math.atan2(Math.sin(this.camYaw - f.yaw), Math.cos(this.camYaw - f.yaw)) : 0
     s.groundAt = hero ? heightAt : null
     s.baseY = heightAt(f.x, f.z) - (f.alive ? 0 : bodySink(f.deadT))
     // an enemy within 15 m keeps the idle guard up (MASTER_PLAN 2.3)
-    const foe = this.nearestFighterNear(f.faction, f.x, f.z, 15)
-    s.foeDist = foe ? Math.hypot(foe.x - f.x, foe.z - f.z) : Infinity
+    const near = this.nearestFighterNear(f.faction, f.x, f.z, 15)
+    s.foeDist = near ? Math.hypot(near.x - f.x, near.z - f.z) : Infinity
+    // Step 37.4: the player looks at the lock-on target when there is one
+    const foe = (hero && this.lockTarget()) || near
+    // look plan Step 25.2: head and eyes turn to the nearest foe (Step 37 makes it the lock-on target);
+    // with none near, the player's follow the camera and a bot's look ahead
+    const lookTo = foe ? Math.atan2(foe.x - f.x, foe.z - f.z) : hero ? this.camYaw : f.drawYaw
+    // Step 38: the upper body turns back from the strafing legs; the head looks on from the chest
+    s.twist = Math.max(-1.3, Math.min(1.3, -f.hipYaw * 0.8))
+    s.backpedal = f.strafeBack
+    const chest = f.drawYaw + f.hipYaw + s.twist
+    s.lookYaw = Math.atan2(Math.sin(lookTo - chest), Math.cos(lookTo - chest))
     // an air hit's gust whips the hair and hanging armour (MASTER_PLAN 6.4)
     const gk = f.gustT > 0 ? f.gustT / AIR.hit.gust : 0
     s.gustX = f.gustX * gk
@@ -5943,6 +6692,7 @@ export class Game {
     f.slowT = 0
     f.soakT = 0
     f.frostT = 0
+    clearMarks(f.marks)
     f.kx = 0
     f.kz = 0
     f.swing = -1
@@ -6286,6 +7036,11 @@ export class Game {
       this.squadBy.set(f.id, f)
     }
     this.squads = formSquads(marchers)
+    // look plan Step 30.2: a squad's leader takes up the tall banner (and keeps it a while)
+    for (const [id, slot] of this.squads) {
+      const f = this.squadBy.get(id)
+      if (f) f.bannerUntil = holdBanner(slot.rank, slot.size, f.bannerUntil, this.matchTime)
+    }
     this.squadLag.clear()
     for (const [id, slot] of this.squads) {
       if (slot.rank === 0) continue
@@ -6293,7 +7048,7 @@ export class Game {
       const lead = this.squadBy.get(slot.leaderId)
       if (!f || !lead) continue
       const head = this.squadHeading(lead)
-      const p = slotPoint(lead.x, lead.z, head.x, head.z, slot.rank)
+      const p = slotPoint(lead.x, lead.z, head.x, head.z, slot.rank, this.squadSpread(lead))
       const lag = Math.hypot(p.x - f.x, p.z - f.z)
       this.squadLag.set(slot.leaderId, Math.max(this.squadLag.get(slot.leaderId) ?? 0, lag))
     }
@@ -6318,6 +7073,12 @@ export class Game {
   }
 
   /** Where a marching bot in a squad walks (and the share of its speed), or null if it is not in formation. */
+  /** Step 54.2: how far a squad's wedge has spread into a line (by its leader's distance to the goal). */
+  private squadSpread(lead: Fighter): number {
+    const lm = this.minds.get(lead)
+    return lm && lm.goal ? lineSpread(Math.hypot(lead.x - lm.goalX, lead.z - lm.goalZ)) : 0
+  }
+
   private squadMove(f: Fighter): { x: number; z: number; pace: number } | null {
     const slot = this.squads.get(f.id)
     if (!slot || slot.size < 2) return null
@@ -6332,7 +7093,7 @@ export class Game {
       return { x: w.x, z: w.z, pace: leaderPace(this.squadLag.get(f.id) ?? 0) }
     }
     const head = this.squadHeading(lead)
-    const p = slotPoint(lead.x, lead.z, head.x, head.z, slot.rank)
+    const p = slotPoint(lead.x, lead.z, head.x, head.z, slot.rank, this.squadSpread(lead))
     // aim a little ahead of the slot so the follower keeps walking with the squad instead of stopping on it
     const hl = Math.hypot(head.x, head.z) || 1
     return { x: p.x + (head.x / hl) * 1.5, z: p.z + (head.z / hl) * 1.5, pace: 1 }
@@ -6564,7 +7325,58 @@ export class Game {
       const tgt = this.minds.get(f)?.target
       if (tgt && this.fight.isBroken(tgt.id)) f.cooldown *= this.botCombat(f).pressBroken
     }
+    // Step 41.3: bots step in too, as far as their skill allows
+    if (f.role !== 'player') {
+      const t = this.stepInTarget(f, f.yaw)
+      if (t) this.startStepIn(f, t, f.reach, 0.18, this.stepInShare(f))
+    }
     this.warnSwing(f, 0.18)
+  }
+
+  /** Step 41: the foe a strike steps in to: the lock-on target, else the nearest foe within reach of a step in front. */
+  private stepInTarget(f: Fighter, facing: number): Fighter | null {
+    if (!f.mv.grounded || f.stunT > 0) return null
+    if (f.role === 'player') {
+      const lock = this.stance.on ? this.lockTarget() : null
+      if (lock) return lock
+    }
+    let best: Fighter | null = null
+    let bestD = STEP_IN.to
+    for (const o of this.fightersNear(f.x, f.z, STEP_IN.to)) {
+      if (o === f || !o.alive || !this.foe(f.faction, o.faction)) continue
+      const d = Math.hypot(o.x - f.x, o.z - f.z)
+      if (d > bestD) continue
+      const off = Math.atan2(Math.sin(Math.atan2(o.x - f.x, o.z - f.z) - facing), Math.cos(Math.atan2(o.x - f.x, o.z - f.z) - facing))
+      if (Math.abs(off) > STEP_IN.cone) continue
+      bestD = d
+      best = o
+    }
+    return best
+  }
+
+  private startStepIn(f: Fighter, t: Fighter, reach: number, hitAt: number, share: number): void {
+    const d = Math.hypot(t.x - f.x, t.z - f.z)
+    const go = stepInDistance(d, reach, share)
+    if (go <= 0.02) return
+    const time = stepInTime(hitAt)
+    f.stepVx = ((t.x - f.x) / d) * (go / time)
+    f.stepVz = ((t.z - f.z) / d) * (go / time)
+    f.stepT = time
+    if (f.role === 'player') this.stepIns++
+  }
+
+  /** The step-in's velocity this tick (zero when none). */
+  private stepInVel(f: Fighter, dt: number): [number, number] {
+    if (f.stepT <= 0) return [0, 0]
+    // share of this tick still inside the slide, so the distance comes out right at any frame rate
+    const k = Math.min(1, f.stepT / Math.max(dt, 1e-6))
+    f.stepT -= dt
+    return [f.stepVx * k, f.stepVz * k]
+  }
+  private stepIns = 0
+  private stepInShare(f: Fighter): number {
+    const sk = this.skillOf(f)
+    return sk === SKILL.shogun ? STEP_IN.bot.shogun : sk === SKILL.recruit ? STEP_IN.bot.recruit : STEP_IN.bot.samurai
   }
 
   // Conquest set-up for a new match (nothing in other modes).
@@ -6886,6 +7698,23 @@ export class Game {
     f.damage = baseDamage
   }
 
+  /** Step 26.1: a puff from a big hit's point, of the attacker's element (dust when there is none). */
+  private hitPuff(v: Fighter, nx: number, nz: number, el: ElementId | null): void {
+    const x = v.x - nx * 0.35
+    const z = v.z - nz * 0.35
+    const y = heightAt(v.x, v.z) + v.mv.y + 1.15
+    for (let i = 0; i < HIT_SQUASH.puff; i++) {
+      const a = Math.random() * Math.PI * 2
+      const vx = -nx * 1.2 + Math.cos(a) * 0.9
+      const vz = -nz * 1.2 + Math.sin(a) * 0.9
+      const vy = 0.3 + Math.random() * 0.8
+      if (el === 'fire') this.fx.spark(x, y, z, vx * 2, vy * 2, vz * 2, heightAt(x, z))
+      else if (el === 'water') this.fx.spray(x, y, z, vx, vy, vz, 0.5, 10)
+      else if (el === 'air') this.smokeFx.mist(x, y, z, vx * 1.5, vy, vz * 1.5, 0.7, 16)
+      else this.smokeFx.smoke(x, y, z, vx, vy, vz, 0.8, 14, HIT_SQUASH.shade)
+    }
+  }
+
   private hurtFighter(
     victim: Fighter,
     attacker: Fighter | null,
@@ -7079,6 +7908,8 @@ export class Game {
       if (!blocked) this.addSurge(victim, 'taken')
     }
     this.lastDamage = damage
+    // look plan Step 22: the attacker's element marks the one hit (scorch, damp, dust)
+    if (attacker && damage > 0) markHit(victim.marks, attacker.bendEl, damage / Math.max(1, victim.maxHp))
     if (rc && attacker) this.reactionAfter(rc, attacker, victim, damage) // combat-depth 19
     else if (this.depth && !blocked && attacker && attacker !== victim && damage > 0 && !this.swirling) this.auraHit(attacker, victim) // combat-depth 18
     if (!blocked && attacker?.bendEl === 'air') this.airAt.set(victim.id, this.matchTime) // combat-depth 19: Firestorm
@@ -7140,6 +7971,7 @@ export class Game {
       // second); light hits only flinch. Not again straight after one, so nobody is stun-locked.
       const weight = hitWeight(damage, victim.maxHp, knock, this.blowFinisher)
       victim.lastWeight = weight
+      if (weight >= HIT_SQUASH.minWeight) this.hitPuff(victim, dx / d, dz / d, attacker ? attacker.bendEl : null)
       if (this.hitLog.length >= 200) this.hitLog.shift()
       this.hitLog.push({ w: +weight.toFixed(2), dmg: +damage.toFixed(1), maxHp: victim.maxHp, knock: +knock.toFixed(1), fin: this.blowFinisher, player: victim.role === 'player', by: attacker?.role === 'player' })
       if (victim.hp > 0 && !stormArmour && staggers(weight, victim.sinceStagger, floored || victim.downT >= 0)) {
@@ -7199,7 +8031,7 @@ export class Game {
         for (let i = 0; i < this.air.count(AIR.hit.leaves); i++) {
           this.air.leaf(victim.x, g + 1 + Math.random() * 0.8, victim.z, (dx / d) * 4 + (Math.random() - 0.5) * 2, 1 + Math.random() * 2, (dz / d) * 4 + (Math.random() - 0.5) * 2)
         }
-        for (let i = 0; i < this.air.count(AIR.hit.dust); i++) {
+        for (let i = 0; i < this.air.count(AIR.hit.dust, 'dust'); i++) {
           this.air.dust(victim.x + (Math.random() - 0.5) * 0.6, victim.z + (Math.random() - 0.5) * 0.6, (dx / d) * 3, (dz / d) * 3, 0.8)
         }
         this.air.ripple(victim.x, g + 1.1, victim.z, 'blast', 0.5)
@@ -9127,6 +9959,11 @@ export class Game {
     this.audio.shatter(this.coreSpot(id))
     this.audio.duck(1)
     this.feel.onCoreDestroyed()
+    const pc = this.player()
+    if (pc && pc.alive && this.phase === 'play' && !this.artCine && wantsCoreCam(Math.hypot(LAYOUTS[id].x - pc.x, LAYOUTS[id].z - pc.z), this.reduceMotion, !!this.camPin)) {
+      this.coreCine = { t: 0, x: LAYOUTS[id].x, z: LAYOUTS[id].z }
+      this.coreCines++
+    }
     this.fx.coreShatter(LAYOUTS[id].x, LAYOUTS[id].z, ELEMENTS[id].accent)
     if (id === this.element) this.music.stinger('coreLost')
   }
@@ -9568,6 +10405,26 @@ export class Game {
 
   // The Art's camera moment (MASTER_PLAN 6.5): the first Art of a match swings the camera round to the
   // front of the caster for about a second, then back. Looking around or striking skips it.
+  /** Step 52.2: the core-break camera: low beside the line to the broken core, looking up; 1 s, a look or a
+   *  strike skips it, the match's end takes over. */
+  private coreCamera(look: { dx: number; dy: number }, dt: number): void {
+    const c = this.coreCine
+    if (!c) return
+    const p = this.player()
+    c.t += dt
+    if (!p || !p.alive || this.phase !== 'play' || c.t >= CORE_CAM.time || Math.abs(look.dx) + Math.abs(look.dy) > 24 || this.input.attack) {
+      this.coreCine = null
+      return
+    }
+    const k = cineBlend(c.t, { ...ART_CINE, time: CORE_CAM.time, ease: CORE_CAM.ease })
+    if (k <= 0) return
+    const s = coreCamSpot(p.x, p.z, c.x, c.z, c.t)
+    this.camera.position.lerp(this.cineAim.set(s.x, heightAt(s.x, s.z) + s.y, s.z), k)
+    const fwd = this.cineAim.set(0, 0, -1).applyQuaternion(this.camera.quaternion).multiplyScalar(6).add(this.camera.position)
+    fwd.lerp(this.cineLook.set(s.lx, heightAt(s.lx, s.lz) + s.ly, s.lz), k)
+    this.camera.lookAt(fwd)
+  }
+
   private artCamera(look: { dx: number; dy: number }): void {
     const c = this.artCine
     if (!c) return
@@ -11790,8 +12647,26 @@ export class Game {
     const p = this.player()
     const fwdX = Math.sin(this.camYaw)
     const fwdZ = Math.cos(this.camYaw)
-    const foe = p && p.alive ? this.nearestFighterNear(p.faction, p.x, p.z, CAMERA.frameRange) : null
+    // Step 39: locked on (and not sprinting free), swing round to keep both in frame unless looking by hand
+    this.handLookT = Math.abs(look.dx) + Math.abs(look.dy) > 0.5 ? 0 : this.handLookT + dt
+    const lock = p && p.alive && this.stance.on ? this.strafeLock : null
+    if (lock && p && this.phase === 'play' && this.handLookT > LOCK_CAM.handPause) {
+      this.camYaw = lockSwing(this.camYaw, Math.atan2(lock.x - p.x, lock.z - p.z), dt, this.reduceMotion)
+    }
+    // Step 50: running and leaving the look area alone, the camera eases behind the run (setting Camera follow)
+    const run = p && p.alive && !lock && !p.mv.flying ? Math.hypot(p.mv.vx, p.mv.vz) : 0
+    if (p && run > 0 && this.phase === 'play' && !this.input.lookTouching && !this.reduceMotion) {
+      this.camYaw = recenterYaw(this.camYaw, Math.atan2(p.mv.vx, p.mv.vz), this.handLookT, run, this.camAssist, dt)
+    }
+    // ... and aims a little ahead of where you run
+    const [ax, az] = p && run > 0 && this.phase === 'play' ? lookAhead(p.mv.vx, p.mv.vz) : [0, 0]
+    const ak = 1 - Math.exp(-RECENTER.aheadEase * dt)
+    this.aheadX += (ax - this.aheadX) * ak
+    this.aheadZ += (az - this.aheadZ) * ak
+    this.placeLockMark(lock, dt)
+    const foe = lock ?? (p && p.alive ? this.nearestFighterNear(p.faction, p.x, p.z, CAMERA.frameRange) : null)
     stepCamFeel(this.camFeel, dt, {
+      locked: !!lock,
       speed: p && p.alive ? Math.hypot(p.mv.vx, p.mv.vz) : 0,
       flying: !!p?.mv.flying,
       foeX: foe && p ? foe.x - p.x : null,
@@ -11805,6 +12680,10 @@ export class Game {
       this.camera.updateProjectionMatrix()
     }
     const dest = this.desiredCamera()
+    dest.pos.x += this.aheadX
+    dest.pos.z += this.aheadZ
+    dest.look.x += this.aheadX
+    dest.look.z += this.aheadZ
     // a small lag behind the player, like a camera operator following
     this.camPos.lerp(dest.pos, 1 - Math.exp(-CAMERA.lag * Math.max(0.001, dt)))
     // ... but never into a wall, a tree or the ground on the way (no lag on these)
@@ -11817,16 +12696,37 @@ export class Game {
     this.camera.position.copy(this.camPos)
     this.camera.lookAt(aim)
     this.artCamera(look)
+    this.coreCamera(look, dt)
     this.ultCamera() // combat-depth 25
     this.finishCamera()
     if (this.camPin) {
       this.camera.position.copy(this.camPin.from)
       this.camera.lookAt(this.camPin.to)
     }
+    // Step 51: the sight line to the player for the see-through hole (off for fixed test cameras and menus)
+    const seeOn = p && p.alive && (!this.camPin || this.seeForce) && !this.seeOff && (this.phase === 'play' || this.phase === 'ending') ? 1 : 0
+    SEE.on.value += (seeOn - SEE.on.value) * (1 - Math.exp(-SEE_THROUGH.ease * Math.max(dt, 1 / 60)))
+    if (SEE.on.value < 0.01 && !seeOn) SEE.on.value = 0
+    SEE.a.value.copy(this.camera.position)
+    if (p) SEE.b.value.set(p.x, heightAt(p.x, p.z) + p.mv.y + 1.3, p.z)
     // The ear: the player's head for distance (so your own sounds are full), the camera's facing for left / right.
     const ear = this.player()
     if (ear) this.audio.setListener(ear.x, heightAt(ear.x, ear.z) + ear.mv.y + 1.6, ear.z, this.camYaw)
     else this.audio.setListener(this.camera.position.x, this.camera.position.y, this.camera.position.z, this.camYaw)
+  }
+
+  /** Step 39.2: the faint diamond over the lock-on target, in the player's element colour. */
+  private placeLockMark(lock: Fighter | null, dt: number): void {
+    const m = this.lockMark
+    if (!lock) {
+      m.position.y = -1e4
+      return
+    }
+    const p = this.player()
+    if (p) (m.material as THREE.MeshBasicMaterial).color.set(ELEMENTS[p.bendEl].accent)
+    const top = 2.25 * (lock.figure.root.scale.y || 1)
+    m.position.set(lock.x, heightAt(lock.x, lock.z) + lock.mv.y + top + Math.sin(this.matchTime * 3) * 0.05, lock.z)
+    m.rotation.y += dt * 1.6
   }
 
   private desiredCamera(): { pos: THREE.Vector3; look: THREE.Vector3 } {
@@ -12045,12 +12945,51 @@ export class Game {
     this.lendCaptains()
     this.camera.updateMatrixWorld()
     this.crowd.begin(this.camera)
+    // look plan Step 7.3: soft blob shadows under everyone while no shadow map is drawn (Low)
+    // Low: a blob shadow under every fighter; with real shadows, a faint contact shadow under the feet (Step 16.2)
+    this.blobs.on = true
+    this.blobs.contact = this.perf.shadowsDrawn
+    this.blobs.begin()
+    for (const f of this.fighters) {
+      if (f.alive) this.blobs.add(f.x, f.z, f.figure.root.scale.x, f.mv.y)
+    }
+    const hb = this.horde
+    if (hb && this.blobs.on) {
+      for (let i = 0; i < hb.n; i++) if (hb.state[i] < H_DEAD) this.blobs.add(hb.x[i], hb.z[i], 1, 0)
+    }
+    this.blobs.end()
+    this.drawBanners(time)
     for (const f of this.fighters) {
       const fig = f.figure
       // a fallen body sinks into the ground after a few seconds (9.4, bodies.ts)
       fig.root.position.set(f.x, heightAt(f.x, f.z) + f.mv.y - (f.alive ? 0 : bodySink(f.deadT)), f.z)
-      f.drawYaw = easeYaw(f.drawYaw, f.yaw, animDt, f.role === 'player' ? YAW_EASE.player : YAW_EASE.bot)
-      fig.root.rotation.y = f.drawYaw
+      f.drawYaw = easeYaw(f.drawYaw, f.yaw, animDt, yawRate(f.role === 'player' ? YAW_EASE.player : YAW_EASE.bot, Math.hypot(f.mv.vx, f.mv.vz)))
+      // Step 38: strafing in the fight stance turns the legs toward the move (or backpedals)
+      let hip = 0
+      f.strafeBack = false
+      if (f.role === 'player' && this.strafeLock && f.mv.grounded && Math.hypot(f.mv.vx, f.mv.vz) > STRAFE.minSpeed) {
+        const legs = strafeLegs(Math.atan2(f.mv.vx, f.mv.vz) - f.drawYaw)
+        hip = legs.hip
+        f.strafeBack = legs.back
+      }
+      const dh = Math.atan2(Math.sin(hip - f.hipYaw), Math.cos(hip - f.hipYaw))
+      f.hipYaw += dh * (1 - Math.exp(-STRAFE.ease * animDt))
+      fig.root.rotation.y = f.drawYaw + f.hipYaw
+      // Step 26.1: a big hit squashes the body for a moment (feet stay on the ground: the root is at the feet)
+      const base = (fig.root.userData.baseScale as number | undefined) ?? fig.root.scale.x
+      const sq = f.alive ? squashAt(f.hitT, f.lastWeight, this.reduceMotion) : 0
+      const [sw, sh] = squashScale(sq)
+      fig.root.scale.set(base * sw, base * sh, base * sw)
+      // Step 27.1: a lent captain cross-fades with its crowd soldier as it is lent and handed back
+      if (fig.crowd && fig.anim) {
+        f.capFade = stepFade(f.capFade, animDt, !f.capLeaving)
+        if (f.capLeaving && f.capFade <= 0) this.returnCaptain(f)
+        else {
+          const fu = fig.anim.root.userData.fadeU as { value: number } | undefined
+          if (fu) fu.value = f.capFade
+          if (f.capFade < 1) this.drawCrowd(f, time, 0, f.capFade)
+        }
+      }
       if (fig.crowd && !fig.anim) {
         this.drawCrowd(f, time, animDt)
         continue
@@ -12397,14 +13336,17 @@ export class Game {
 
   private followSun(): void {
     const wide = this.phase === 'menu' || this.phase === 'intro'
-    const span = wide ? 110 : 42
+    // look plan Step 7: a smaller box pushed ahead along the view (sharper shadows near the captain),
+    // its centre snapped to whole shadow-map texels so the edges do not crawl while running (sun-shadow.ts)
+    const span = wide ? SUN_SHADOW.wide : this.coarse() ? SUN_SHADOW.spanPhone : SUN_SHADOW.span
     const focus = wide ? null : this.player()
-    const x = focus?.x ?? 0
-    const z = focus?.z ?? 0
+    // a pinned test camera (pictures) gets its shadows round what it looks at, as play gets them round the view
+    const pin = wide ? null : this.camPin
+    const c = pin ? { x: pin.to.x, z: pin.to.z } : focus ? shadowCentre(focus.x, focus.z, this.camYaw) : { x: 0, z: 0 }
+    const at = snapToTexel({ x: c.x, y: heightAt(c.x, c.z), z: c.z }, this.sunDir, span, this.sun.shadow.mapSize.x)
     // the sun sits far along its direction so long, low-sun shadows still fit the shadow box
-    const gy = heightAt(x, z)
-    this.sun.position.set(x + this.sunDir.x * 120, gy + this.sunDir.y * 120, z + this.sunDir.z * 120)
-    this.sun.target.position.set(x, gy, z)
+    this.sun.position.set(at.x + this.sunDir.x * 120, at.y + this.sunDir.y * 120, at.z + this.sunDir.z * 120)
+    this.sun.target.position.set(at.x, at.y, at.z)
     const cam = this.sun.shadow.camera as THREE.OrthographicCamera
     cam.left = -span
     cam.right = span
@@ -12428,7 +13370,10 @@ export class Game {
       for (const mat of list) mats.add(mat)
     })
     for (const geo of geos) geo.dispose()
-    for (const mat of mats) mat.dispose()
+    for (const mat of mats) {
+      for (const v of Object.values(mat)) if (v instanceof THREE.Texture) v.dispose()
+      mat.dispose()
+    }
     obj.removeFromParent()
   }
 
@@ -12555,6 +13500,8 @@ export class Game {
     this.input.invertY = s.invertY
     if (this.input.simple !== s.simpleControls) this.input.dropGestures()
     this.input.simple = s.simpleControls
+    this.stanceMode = s.fightStance
+    this.camAssist = s.camAssist
     document.body.classList.toggle('eb-simple', s.simpleControls)
     this.audio.setLevels(s)
     this.music.setVolume(s.musicVolume)
@@ -12565,7 +13512,9 @@ export class Game {
     this.feel.intensity = s.shakeIntensity
     this.feel.reduceMotion = s.reduceMotion
     this.reduceMotion = s.reduceMotion
-    if (s.timeOfDay !== this.timeOfDay && this.skyMat) this.applyTimeOfDay(s.timeOfDay)
+    // look plan Step 83: a map with a fixed time of day keeps it
+    const tod = currentMap().look?.time ?? s.timeOfDay
+    if (tod !== this.timeOfDay && this.skyMat) this.applyTimeOfDay(tod)
     setCinematic(s.cinematic)
     this.combat.setEnabled(s.damageNumbers)
     this.words?.setEnabled(s.damageNumbers) // combat-depth 19
@@ -12629,7 +13578,7 @@ export class Game {
           // and the countdown (MASTER_PLAN 5.5), if it has started
           if (self.phase === 'play' && self.countT >= 0 && self.countT < FLOW.count) self.countT = FLOW.count + FLOW.goHold
         },
-        hold(opts: { forward?: number; strafe?: number; attack?: boolean; block?: boolean; jump?: boolean; dodge?: boolean; ability?: boolean; skill?: boolean; yaw?: number }) {
+        hold(opts: { forward?: number; strafe?: number; attack?: boolean; block?: boolean; jump?: boolean; dodge?: boolean; ability?: boolean; skill?: boolean; sprint?: boolean; yaw?: number }) {
           self.input.script = {
             forward: opts.forward ?? 0,
             strafe: opts.strafe ?? 0,
@@ -12639,6 +13588,7 @@ export class Game {
             dodge: !!opts.dodge,
             ability: !!opts.ability,
             skill: !!opts.skill,
+            sprint: opts.sprint,
           }
           if (typeof opts.yaw === 'number') self.camYaw = opts.yaw
         },
@@ -12719,10 +13669,25 @@ export class Game {
           if (typeof pitch === 'number') self.camPitch = pitch
         },
         // Test hook: the nearest living foe of the player (for camera framing checks).
-        // Test hook: switch the weather ('clear' | 'rain') for screenshots.
+        // Test hook: switch the weather ('clear' | 'rain' | 'mist') for screenshots.
         weather(w: Weather) {
-          if (w === 'clear' || w === 'rain') self.setWeather(w)
+          if (w === 'clear' || w === 'rain' || w === 'mist') self.setWeather(w)
           return self.weather
+        },
+        // Test hook (look plan Step 24): team-colour rims on foes on (true), off (false) or phones only (null).
+        teamRim(on: boolean | null) {
+          self.teamRimOn = on
+          return on
+        },
+        // Test hook (look plan Step 13): switch one post pass ('sunShafts', 'bloom', ...) off or on for timing.
+        passOn(name: string, on: boolean) {
+          return self.post.setPassOn(name, on)
+        },
+        // Test hook (look plan Step 10): switch the tone curve for this page ('aces' | 'agx' | 'neutral');
+        // returns the curve and the exposure the eye has now.
+        toneCurve(id?: ToneCurve) {
+          if (id && isToneCurve(id)) self.setToneCurve(id)
+          return { curve: self.toneCurve, exposure: self.eyeExposure, base: self.baseExposure }
         },
         // Test hook: switch the time of day ('gold' | 'dawn' | 'dusk') for screenshots.
         timeOfDay(id: TimeOfDay) {
@@ -12785,7 +13750,61 @@ export class Game {
         },
         /** MASTER_PLAN 8.7: the map being played, every map's id, and how many worlds were rebuilt. */
         mapInfo() {
-          return { map: currentMap().id, maps: mapList().map((m) => m.id), built: self.mapsBuilt, scene: self.scene.children.length, colliders: self.world.colliders.length }
+          return { map: currentMap().id, maps: mapList().map((m) => m.id), built: self.mapsBuilt, scene: self.scene.children.length, colliders: self.world.colliders.length, geometries: self.renderer.info.memory.geometries, textures: self.renderer.info.memory.textures }
+        },
+        /** Look plan Step 97: GPU resources that left the scene but were never disposed. Each call tags every geometry and
+         *  texture in the scene (with the names of the objects above it) and drops it on its dispose event; the
+         *  answer groups the tagged ones no longer in the scene by that label. Call it once per match. */
+        leakInfo() {
+          const seen = new Set<object>()
+          const label = (o: THREE.Object3D) => {
+            const names: string[] = []
+            for (let q: THREE.Object3D | null = o; q && q !== self.scene; q = q.parent) if (q.name) names.push(q.name)
+            return names.slice(0, 3).join('<') || o.type
+          }
+          const track = (r: { addEventListener: (t: 'dispose', f: () => void) => void }, kind: string, l: string) => {
+            seen.add(r)
+            if (leakTags.has(r)) return
+            leakTags.set(r, kind + ' ' + l)
+            r.addEventListener('dispose', () => leakTags.delete(r))
+          }
+          self.scene.traverse((o) => {
+            const m = o as THREE.Mesh
+            if (!m.geometry && !m.material) return
+            const l = label(o)
+            if (m.geometry) track(m.geometry, 'geo', l)
+            const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : []
+            for (const mat of mats) {
+              for (const v of Object.values(mat)) if (v && (v as THREE.Texture).isTexture) track(v as THREE.Texture, 'tex', l)
+              const u = (mat as THREE.ShaderMaterial).uniforms
+              if (u) for (const x of Object.values(u)) if (x && x.value && (x.value as THREE.Texture).isTexture) track(x.value as THREE.Texture, 'tex', l)
+            }
+          })
+          // every texture three.js uploads from the first call on (it listens for 'dispose' when it uploads one),
+          // grouped by kind and size, so textures that are never in the scene show up too
+          if (!texWatch.on) {
+            texWatch.on = true
+            const add = THREE.Texture.prototype.addEventListener
+            THREE.Texture.prototype.addEventListener = function (this: THREE.Texture, type: string, f: never) {
+              if (type === 'dispose' && !texWatch.live.has(this)) {
+                texWatch.live.add(this)
+                add.call(this, 'dispose' as never, (() => texWatch.live.delete(this)) as never)
+              }
+              return add.call(this, type as never, f)
+            } as typeof add
+          }
+          const kinds: Record<string, number> = {}
+          for (const t of texWatch.live) {
+            const x = t as THREE.Texture & { isCanvasTexture?: boolean; isDataTexture?: boolean; isData3DTexture?: boolean; isDepthTexture?: boolean; isRenderTargetTexture?: boolean }
+            const img = t.image as { width?: number; height?: number } | undefined
+            const kind = x.isRenderTargetTexture ? 'target' : x.isDepthTexture ? 'depth' : x.isCanvasTexture ? 'canvas' : x.isData3DTexture ? 'data3d' : x.isDataTexture ? 'data' : 'image'
+            const k = `${kind} ${img?.width ?? '?'}x${img?.height ?? '?'}${t.name ? ' ' + t.name : ''}`
+            kinds[k] = (kinds[k] || 0) + 1
+          }
+          const groups: Record<string, number> = {}
+          for (const [r, l] of leakTags) if (!seen.has(r)) groups[l] = (groups[l] || 0) + 1
+          const top = Object.entries(groups).sort((a, b) => b[1] - a[1]).slice(0, 40)
+          return { tagged: leakTags.size, gone: Object.values(groups).reduce((a, b) => a + b, 0), top, uploaded: texWatch.live.size, kinds, memory: { ...self.renderer.info.memory } }
         },
         /** Add (or replace) a map from plain data, for trying a new map before it is in map-defs.ts. */
         addMap(def: MapDef) {
@@ -12916,6 +13935,11 @@ export class Game {
         stormPress() {
           self.toggleStorm()
         },
+        /** Step 56 effects audit: Energy back to full, the kit's wait cleared. */
+        fillEnergy() {
+          self.energy = SIGNATURE.energy.max
+          self.kitBusy = 0
+        },
         kitInfo() {
           const p = self.player()
           return {
@@ -12946,6 +13970,8 @@ export class Game {
             pending: self.pendingArt ? { t: self.pendingArt.t, element: self.pendingArt.f.faction } : null,
             warn: !!(self.artWarn?.visible || self.artCone?.visible),
             cine: self.artCine ? self.artCine.t : null,
+            coreCine: self.coreCine ? +self.coreCine.t.toFixed(2) : null,
+            coreCines: self.coreCines,
             seen: self.artSeen,
             cd: self.artCd,
             reduceMotion: self.reduceMotion,
@@ -13258,6 +14284,10 @@ export class Game {
           const f = self.fighters.find((o) => o.id === id)
           return f ? { id: f.id, x: f.x, z: f.z, hp: f.hp, y: f.mv.y, stunT: f.stunT, alive: f.alive } : null
         },
+        /** Test hook (look plan Step 95): every live bot's id, side and place, for the stuck-fighter check. */
+        fighterSpots() {
+          return self.fighters.filter((f) => f.alive && f.role !== 'player').map((f) => ({ id: f.id, f: f.faction, x: +f.x.toFixed(2), z: +f.z.toFixed(2) }))
+        },
         /** Test hook: move the player's nearest foe to a map point (open ground for pictures). */
         warpFoe(x: number, z: number, fresh = false) {
           const p = self.player()
@@ -13267,6 +14297,34 @@ export class Game {
           f.z = z
           if (fresh) f.hp = f.maxHp
           return { x, z, id: f.id }
+        },
+        /** Step 51 pictures: the see-through hole on (default) or off. */
+        seeThrough(on: boolean, withPin = false) {
+          self.seeOff = !on
+          self.seeForce = on && withPin
+        },
+        /** Step 45 pictures: give the foe nearest the player a knockback (m/s). */
+        knockFoe(vx: number, vz: number) {
+          const p = self.player()
+          const f = p ? self.nearestFighterNear(p.faction, p.x, p.z, 400) : null
+          if (!f) return null
+          f.kx = vx
+          f.kz = vz
+          return { id: f.id, x: f.x, z: f.z }
+        },
+        /** Step 45 pictures: the stone collider (0.9 m or wider) nearest (x, z) as { x, z, r }. */
+        nearestWall(x: number, z: number) {
+          let best: Circle | null = null
+          let bd = Infinity
+          for (const c of self.circles) {
+            if (c.r < IMPACT.stoneFrom) continue
+            const d = Math.hypot(c.x - x, c.z - z) - c.r
+            if (d < bd) {
+              bd = d
+              best = c
+            }
+          }
+          return best && { x: best.x, z: best.z, r: best.r }
         },
         /** Test hook (MASTER_PLAN 8.4): the player's hurt state, the damage graphics, recent hits' weights. */
         hurtInfo() {
@@ -13283,6 +14341,16 @@ export class Game {
           }
         },
         /** Test hook: the nearest foe hits the player for `damage` with `knock`, from where the foe stands. */
+        /** Look plan Step 22 pictures: mark the player's armour as if hit by `element` until the mark is at `share`
+         *  of its cap (fire scorch, water damp, earth dust); returns the marks. */
+        markPlayer(element: ElementId, share = 1) {
+          const p = self.player()
+          if (!p) return null
+          for (let i = 0; i < 200; i++) markHit(p.marks, element, share)
+          const k = element === 'fire' ? 'scorch' : element === 'water' ? 'damp' : element === 'earth' ? 'dust' : null
+          if (k) p.marks[k] = Math.min(p.marks[k], MARKS.cap * share)
+          return { ...p.marks }
+        },
         hurtPlayer(damage: number, knock = 2) {
           const p = self.player()
           if (!p) return null
@@ -13413,9 +14481,61 @@ export class Game {
           return out
         },
         /** Test hook: stun every foe of the player for `seconds` (they stand still and do not hit back). */
-        stillFoes(seconds: number) {
+        /** Look plan Step 37: the fight stance and lock-on target (id -1 = none). */
+        lockInfo() {
+          const t = self.lockTarget()
+          const p = self.player()
+          return { mode: self.stanceMode, stance: self.stance.on, held: self.lockHeld, target: self.lockId, x: t?.x ?? null, z: t?.z ?? null, dist: t && p ? Math.hypot(t.x - p.x, t.z - p.z) : null, hidden: self.lockHidden, stepIns: self.stepIns, mark: +self.lockMark.position.y.toFixed(2) }
+        },
+        /** Look plan Steps 42-43: vaults made, one in progress, low obstacles in the ruins. */
+        traverseInfo() {
+          let low = 0
+          for (const site of RUINS) low += site.low.length
+          const p = self.player()
+          return { vaults: self.vaults, vaulting: !!self.vault, low, y: +(p?.mv.y ?? 0).toFixed(2), slides: self.slides, wallHits: self.wallHits, landings: { ...self.landings }, sliding: !!p && isSliding(p.mv), slideV: +(p?.mv.slideV ?? 0).toFixed(2) }
+        },
+        /** Step 42 strip: a run-up that vaults (the game's own `findVault` and landing test): the vaultable low obstacle
+         *  nearest (x, z) with a heading whose 6 m run-up is open, as { o, yaw, sx, sz }, or null. */
+        vaultSpot(x: number, z: number) {
+          const p = self.player()
+          const rad = p ? p.radius : 0.5
+          const blocked = (bx: number, bz: number) => self.nearCircles(bx, bz).some((c) => Math.hypot(c.x - bx, c.z - bz) < c.r + rad)
+          const lows: LowObstacle[] = []
+          for (const site of RUINS) for (const o of site.low) if (o.h >= VAULT.minH && o.h <= VAULT.maxH && o.r * 2 <= VAULT.maxDepth) lows.push(o)
+          lows.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))
+          for (const o of lows.slice(0, 40)) {
+            for (let k = 0; k < 16; k++) {
+              const yaw = (k / 16) * Math.PI * 2
+              const ux = Math.sin(yaw)
+              const uz = Math.cos(yaw)
+              const back = o.r + rad + 0.5
+              const fx = o.x - ux * back
+              const fz = o.z - uz * back
+              let open = true
+              for (let d = back; d <= 7 && open; d += 0.5) if (blocked(o.x - ux * d, o.z - uz * d)) open = false
+              if (!open) continue
+              const near = lows.filter((l) => Math.abs(l.x - fx) < 3 && Math.abs(l.z - fz) < 3)
+              if (findVault(fx, fz, ux, uz, 8, rad, near, blocked)) return { o, yaw, sx: o.x - ux * 6, sz: o.z - uz * 6 }
+            }
+          }
+          return null
+        },
+        /** Step 42 pictures: the vaultable low obstacle (VAULT height and depth) nearest (x, z) as { x, z, r, h }. */
+        nearestLow(x: number, z: number) {
+          let best: LowObstacle | null = null
+          for (const site of RUINS) for (const o of site.low) if (o.h >= VAULT.minH && o.h <= VAULT.maxH && o.r * 2 <= VAULT.maxDepth) if (!best || Math.hypot(o.x - x, o.z - z) < Math.hypot(best.x - x, best.z - z)) best = o
+          return best
+        },
+        /** Test hook: lock on (true: pick a target now; the manual stance holds it) or let go. */
+        lockOn(on: boolean) {
+          self.lockHeld = on
+          if (!on) self.lockId = -1
+          return self.lockId
+        },
+        stillFoes(seconds: number, upright = false) {
           const p = self.player()
           if (!p) return 0
+          self.uprightStill = upright
           let n = 0
           for (const f of self.fighters) {
             if (f.alive && f !== p && self.foe(p.faction, f.faction)) {
@@ -13512,6 +14632,8 @@ export class Game {
           const at = (f: Fighter) => ({ x: f.x, y: heightAt(f.x, f.z) + f.mv.y, z: f.z, faction: f.faction })
           return {
             difficulty: self.setup.difficulty,
+            circling: bots.filter((f) => f.strafeSide !== 0).length,
+            sliding: bots.filter((f) => isSliding(f.mv)).length,
             ...self.botStats,
             heals: +self.botStats.heals.toFixed(1),
             flying: bots.filter((f) => f.mv.flying).map(at),
@@ -13634,7 +14756,9 @@ export class Game {
           const k = tier === 'high' ? 2 : tier === 'medium' ? 1 : 0
           const cam = self.sun.shadow.camera as THREE.OrthographicCamera
           return {
+            rocks: { ...ROCK_SWAPS },
             tier,
+            seeThrough: { mats: (self.scene.userData as { seeMats?: number }).seeMats ?? 0, on: +SEE.on.value.toFixed(2) },
             mode: self.perf.getMode(),
             pixelRatio: self.renderer.getPixelRatio(),
             shadows: { built: self.renderer.shadowMap.enabled, drawn: self.renderer.shadowMap.autoUpdate, mapSize: self.sun.shadow.mapSize.width, box: +(cam.right - cam.left).toFixed(1), far: +cam.far.toFixed(1) },
@@ -13647,6 +14771,12 @@ export class Game {
             iceShards: WATER.shards[tier],
             rain: { drops: RAIN.drops[tier], splashes: RAIN.splashes[tier] },
             particlesLive: self.fx.live + self.smokeFx.live,
+            blobShadows: { on: self.blobs.on, contact: self.blobs.contact, drawn: self.blobs.drawn },
+            squadBanners: self.banners.count,
+            toneCurve: self.toneCurve,
+            sunDir: [+self.sunDir.x.toFixed(3), +self.sunDir.y.toFixed(3), +self.sunDir.z.toFixed(3)],
+            exposure: self.eyeExposure,
+            grade: self.post.gradeNow(),
           }
         },
         /** Look-and-move plan Step 6: switch the quality setting for this page ('auto' | 'low' | 'medium' | 'high'), not saved. */
@@ -13961,12 +15091,16 @@ const MATCH_KEY = 'eb_match'
 
 /** The last pre-match choices (mode, teams, ally), or null. Validated by `normalizeSetup`. */
 function loadMatchSetup(): unknown {
+  let last: unknown = null
   try {
     const raw = localStorage.getItem(MATCH_KEY)
-    return raw ? JSON.parse(raw) : null
+    last = raw ? JSON.parse(raw) : null
   } catch {
-    return null
+    last = null
   }
+  // look plan Step 84.2: a link with ?map=<id> starts the setup on that map
+  const asked = mapFromQuery(location.search)
+  return asked ? { ...(last && typeof last === 'object' ? last : {}), map: asked } : last
 }
 
 /** The cities on the map being played, for routing through their gates. */

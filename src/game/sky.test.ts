@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { DEFAULT_TIME, SKIES, isTimeOfDay, shadowLength, sunDirection } from './sky.ts'
+import { DEFAULT_TIME, SKIES, bounceColor, isTimeOfDay, shadeShare, shadowLength, sunDirection } from './sky.ts'
 
 // the default is golden hour (MASTER_PLAN 3.1)
 assert.equal(DEFAULT_TIME, 'gold')
@@ -26,4 +26,15 @@ for (const [id, look] of Object.entries(SKIES)) {
   assert.ok(g.sunElevation >= 10 && g.sunElevation <= 25)
 }
 assert.ok(!isTimeOfDay('noon'))
+// Step 8: shade is lit by sky and ground (never black), and the bounce from below is warmer than the sky fill
+for (const [id, look] of Object.entries(SKIES)) {
+  const share = shadeShare(look)
+  assert.ok(share >= 0.3, `${id}: shade gets at least 30% of the sun's light (${share.toFixed(2)})`)
+  const [r, , b] = bounceColor(look)
+  assert.ok(r > b, `${id}: ground bounce is warm`)
+  const sky = look.hemiSky
+  assert.ok((sky & 255) >= ((sky >> 16) & 255), `${id}: sky fill is cool`)
+  for (const c of bounceColor(look)) assert.ok(c >= 0 && c <= 1)
+}
+
 console.log('sky tests passed')

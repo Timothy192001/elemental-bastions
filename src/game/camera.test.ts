@@ -69,4 +69,82 @@ const run = (it: CamInput, seconds: number) => {
   assert.ok(!shakes(0.2))
   assert.ok(shakes(0.45))
 }
+// Step 39: the lock-on swing keeps both in frame, never whips, slower with Reduce Motion; far targets pull back
+{
+  const { lockSwing, lockPull, LOCK_CAM } = await import('./camera.ts')
+  const dt = 1 / 60
+  let yaw = 0
+  let fastest = 0
+  for (let i = 0; i < 240; i++) {
+    const n = lockSwing(yaw, Math.PI * 0.9, dt, false)
+    fastest = Math.max(fastest, Math.abs(n - yaw) / dt)
+    yaw = n
+  }
+  assert.ok(fastest <= LOCK_CAM.maxTurn + 1e-9, `turn speed ${fastest}`)
+  const off = Math.atan2(Math.sin(yaw - Math.PI * 0.9), Math.cos(yaw - Math.PI * 0.9))
+  assert.ok(Math.abs(off - LOCK_CAM.offset) < 0.02, 'the target ends a little off centre')
+  let slow = 0
+  for (let i = 0; i < 30; i++) slow = lockSwing(slow, Math.PI * 0.9, dt, true)
+  let quick = 0
+  for (let i = 0; i < 30; i++) quick = lockSwing(quick, Math.PI * 0.9, dt, false)
+  assert.ok(slow < quick, 'Reduce Motion swings slower')
+  // the short way round across +-pi
+  assert.ok(lockSwing(3.0, -3.0 - LOCK_CAM.offset, dt, false) > 3.0)
+  assert.equal(lockPull(3), 0)
+  assert.ok(lockPull(12) > 0.5 && lockPull(100) === LOCK_CAM.maxPull)
+  // a locked target 15 m off is still framed (the plain framing stops at 8 m) and backs the camera off
+  const st = makeCamFeel()
+  for (let i = 0; i < 300; i++) stepCamFeel(st, dt, { speed: 0, flying: false, foeX: 0, foeZ: 15, fwdX: 0, fwdZ: 1, reduceMotion: false, locked: true })
+  assert.ok(st.frameW > 0.95 && st.zoom > 1.2, `locked framing ${st.frameW} ${st.zoom}`)
+}
 console.log('camera tests passed')
+
+// Step 50: phone camera help
+{
+  const { recenterYaw, lookAhead, touchLookGain, RECENTER, TOUCH_LOOK, normalizeAssist } = await import('./camera.ts')
+  // looking by hand recently, standing, or Off: no change
+  assert.equal(recenterYaw(0, 1, 0.5, 8, 'gentle', 1 / 30), 0)
+  assert.equal(recenterYaw(0, 1, 5, 1, 'gentle', 1 / 30), 0)
+  assert.equal(recenterYaw(0, 1, 5, 8, 'off', 1 / 30), 0)
+  // running right of the view: eases toward it, slowly, Strong faster than Gentle, never past it
+  let g = 0
+  let s = 0
+  for (let i = 0; i < 30; i++) {
+    g = recenterYaw(g, 1, 5, 8, 'gentle', 1 / 30)
+    s = recenterYaw(s, 1, 5, 8, 'strong', 1 / 30)
+  }
+  assert.ok(g > 0.1 && g < 0.8, `gentle follows slowly (${g.toFixed(2)})`)
+  assert.ok(s > g && s <= 1, 'strong follows faster')
+  // a run straight at the camera does not swing it round
+  assert.equal(recenterYaw(0, Math.PI, 5, 8, 'strong', 1 / 30), 0)
+  // starts softly just after the wait
+  const first = recenterYaw(0, 1, RECENTER.wait + 0.05, 8, 'strong', 1 / 30)
+  assert.ok(first < recenterYaw(0, 1, 5, 8, 'strong', 1 / 30))
+  // look-ahead along the run, capped
+  const [ax, az] = lookAhead(0, 5)
+  assert.ok(ax === 0 && az > 0.5)
+  assert.ok(Math.hypot(...lookAhead(30, 30)) <= RECENTER.aheadMax + 1e-9)
+  // touch: slow drags under 1x, fast flicks well over
+  assert.equal(touchLookGain(2, 16), TOUCH_LOOK.slow)
+  assert.equal(touchLookGain(60, 16), TOUCH_LOOK.fast)
+  assert.ok(touchLookGain(15, 16) > TOUCH_LOOK.slow && touchLookGain(15, 16) < TOUCH_LOOK.fast)
+  assert.equal(normalizeAssist('nope'), 'gentle')
+  console.log('camera phone-help tests passed')
+}
+
+// Step 52: shake cap and the core-break camera
+{
+  const { stackTrauma, SHAKE, coreCamSpot, wantsCoreCam, CORE_CAM } = await import('./camera.ts')
+  assert.equal(stackTrauma(0, 0.5), 0.5, 'a lone shake is itself')
+  assert.ok(stackTrauma(0.5, 0.5) < 1 && stackTrauma(0.5, 0.5) > 0.5, 'two add up, but not fully')
+  let t = 0
+  for (let i = 0; i < 20; i++) t = stackTrauma(t, 0.6)
+  assert.equal(t, SHAKE.cap, 'never past the cap however many')
+  assert.equal(stackTrauma(0.7, 0), 0.7)
+  // the camera sits low between you and the core, and looks up at it
+  const s = coreCamSpot(0, 0, 0, 30, 0.5)
+  assert.ok(s.z < 30 && s.z > 20, 'in front of the core, on your side')
+  assert.ok(s.y < 1 && s.ly > s.y, 'low, looking up')
+  assert.ok(wantsCoreCam(20, false, false) && !wantsCoreCam(20, true, false) && !wantsCoreCam(CORE_CAM.range + 1, false, false) && !wantsCoreCam(5, false, true))
+  console.log('camera shake and core-cam tests passed')
+}

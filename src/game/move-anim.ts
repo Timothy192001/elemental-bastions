@@ -14,7 +14,7 @@ export const KATA_HIT: Record<string, number> = {
   Kata_Palm: 0.27,
   Kata_FrontKick: 0.26, // motion capture (tools/rigging/mocap.py)
   Kata_SpinKick: 0.31, // motion capture: a roundhouse kick
-  Kata_FlyKick: 0.12,
+  Kata_FlyKick: 0.17, // motion capture: a jump front kick
   Kata_StompPunch: 0.55,
   // element techniques (MASTER_PLAN 8.5): the same as TECH.lead, so they play at their own pace
   Kata_AxeKick: 0.34,
@@ -27,7 +27,7 @@ export const KATA_HIT: Record<string, number> = {
   Kata_Cannon: 0.4,
   // skill moves (8.9): one clip each, striking early (the move goes off at once)
   Kata_FireWall: 0.16,
-  Kata_WaterWall: 0.2,
+  Kata_WaterWall: 0.25, // motion capture: the tai chi opening
   Kata_EarthWall: 0.2,
   Kata_AirWall: 0.2,
   Kata_Lightning: 0.42,

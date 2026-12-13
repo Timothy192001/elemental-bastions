@@ -1,6 +1,8 @@
+import { touchLookGain } from './camera.ts'
+import { STICK, moveVector } from './stick.ts'
 import { makeChord, stepChord } from './surge.ts' // combat-depth 23
-import { GESTURE, elementAct, jumpAct, readGesture, type Gesture } from './touch-gesture.ts'
-import { BUTTON, PAD, actionDown, actionPressed, deadzone, isDown, lookCurve, navDir, navPick, navRepeat, type NavDir } from './gamepad.ts'
+import { GESTURE, elementAct, jumpAct, readGesture, readLookTouch, type Gesture } from './touch-gesture.ts'
+import { BUTTON, PAD, actionDown, actionPressed, deadzone, isDown, lookCurve, navDir, navPick, navRepeat, newFlick, stepFlick, type NavDir } from './gamepad.ts'
 
 /** What the controller drives right now: the fight, or menus and dialogs. */
 export type PadMode = 'play' | 'menu'
@@ -38,6 +40,15 @@ export class Input {
   skillSwapBackEdge = false
   /** Harmony Storm (9.6): G, right stick click, the phone's Storm button: call it, or land early. */
   stormEdge = false
+  // Look plan Step 40: lock on / let go (Tab, middle click, right-stick click), switch target (-1 left, 1 right:
+  // X / B, a right-stick flick, a sideways flick on the look area), a tap on the look area (screen px, null = none)
+  lockEdge = false
+  switchDir: -1 | 0 | 1 = 0
+  tapAt: { x: number; y: number } | null = null
+  /** set by the game while locked on: the right stick's sideways push switches targets instead of turning */
+  lockedLook = false
+  private flick = newFlick()
+  private lookStart = { x: 0, y: 0, t: 0, travel: 0 }
   /** Simple phone controls: a dodge swiped on the Jump button goes to this screen side (-1 left, 1 right, 0 = by the stick). */
   dodgeSide = 0
   /** Simple phone controls (setting): Punch, the element button and Jump; the rest are swipes (touch-gesture.ts). */
@@ -77,7 +88,7 @@ export class Input {
   private navTimer = 0
   private padFocus: HTMLElement | null = null
   /** Set by the in-page test hook. Overrides the stick and keys while it is set. */
-  script: { forward: number; strafe: number; attack: boolean; heavy?: boolean; surge?: boolean; block?: boolean; jump?: boolean; dodge?: boolean; ability?: boolean; skill?: boolean } | null = null
+  script: { forward: number; strafe: number; attack: boolean; heavy?: boolean; surge?: boolean; block?: boolean; jump?: boolean; dodge?: boolean; ability?: boolean; skill?: boolean; sprint?: boolean } | null = null
   private padSkill = false
 
   private keys = new Set<string>()
@@ -85,6 +96,11 @@ export class Input {
   private stickOrigin = { x: 0, y: 0 }
   private stickVec = { x: 0, y: 0 }
   private lookId: number | null = null
+  private lookMoveAt = 0
+  /** Step 50: a finger is on the look area now (the camera never follows the run then) */
+  get lookTouching(): boolean {
+    return this.lookId !== null
+  }
   private lastLook = { x: 0, y: 0 }
   private attackHold = false
   private padHeavy = false // combat-depth 11
@@ -282,18 +298,23 @@ export class Input {
   sample(): void {
     this.pollPad()
     this.stepGestures()
-    let f = -this.padMove.y
-    let s = this.padMove.x
-    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) f += 1
-    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) f -= 1
-    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) s += 1
-    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) s -= 1
-    f += -this.stickVec.y
-    s += this.stickVec.x
-    const mag = Math.hypot(f, s)
-    if (mag > 1) {
-      f /= mag
-      s /= mag
+    let kf = 0
+    let ks = 0
+    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) kf += 1
+    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) kf -= 1
+    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) ks += 1
+    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) ks -= 1
+    // look plan Step 33: sticks go through the move curve (radial dead zone, soft start, full outer zone);
+    // the sprint still reads the raw push, as before
+    const mag = Math.hypot(kf - this.padMove.y - this.stickVec.y, ks + this.padMove.x + this.stickVec.x)
+    const [px, py] = moveVector(this.padMove.x, this.padMove.y, STICK.padDead, STICK.padFull)
+    const [tx, ty] = moveVector(this.stickVec.x, this.stickVec.y)
+    let f = kf - py - ty
+    let s = ks + px + tx
+    const cm = Math.hypot(f, s)
+    if (cm > 1) {
+      f /= cm
+      s /= cm
     }
     this.forward = f
     this.strafe = s
@@ -319,6 +340,7 @@ export class Input {
       if (this.script.dodge !== undefined) this.dodgeHeld = this.script.dodge
       if (this.script.ability !== undefined) this.ability = this.script.ability
       if (this.script.skill !== undefined) this.skill = this.script.skill
+      if (this.script.sprint !== undefined) this.sprint = this.script.sprint
     }
   }
 
@@ -331,6 +353,9 @@ export class Input {
     this.skillSwapEdge = false
     this.skillSwapBackEdge = false
     this.stormEdge = false
+    this.lockEdge = false
+    this.switchDir = 0
+    this.tapAt = null
     this.jumpEdge = false
     this.dodgeEdge = false
     this.dodgeSide = 0
@@ -405,11 +430,15 @@ export class Input {
     } else {
       this.navLast = null
       if (this.padFocus) this.setFocus(null)
-      this.padMove.x = lx
-      this.padMove.y = ly
+      // raw: the move curve (stick.ts) applies its own radial dead zone
+      this.padMove.x = Math.max(-1, Math.min(1, gp.axes[0] ?? 0))
+      this.padMove.y = Math.max(-1, Math.min(1, gp.axes[1] ?? 0))
       if (actionPressed(down, prev, 'sprint')) this.padSprint = true
       if (Math.hypot(lx, ly) < PAD.sprintKeep) this.padSprint = false
-      this.lookDx += lookCurve(rx) * PAD.lookYaw * dt
+      // Step 40.3: locked on, a flick switches the target and the camera follows the lock, not the stick's x
+      const flick = stepFlick(this.flick, gp.axes[2] ?? 0, dt)
+      if (flick && this.lockedLook) this.switchDir = flick
+      if (!this.lockedLook) this.lookDx += lookCurve(rx) * PAD.lookYaw * dt
       this.lookDy += lookCurve(ry) * PAD.lookPitch * dt
       // combat-depth 11: RT is the heavy (D13); X still punches
       this.padHeavy = this.depthControls && !!down[BUTTON.rt]
@@ -429,7 +458,11 @@ export class Input {
       if (actionPressed(down, prev, 'skill')) this.skillEdge = true
       if (actionPressed(down, prev, 'skillSwap')) this.skillSwapEdge = true
       if (ch.dash) this.dashEdge = true
-      if (actionPressed(down, prev, 'storm')) this.stormEdge = true
+      // the right-stick click calls the Harmony Storm when there is one to call; the game decides (Step 40.3)
+      if (actionPressed(down, prev, 'storm')) {
+        this.stormEdge = true
+        this.lockEdge = true
+      }
       if (actionPressed(down, prev, 'pause')) this.sendKey('KeyP', 'p')
     }
     this.padPrev = down
@@ -529,6 +562,13 @@ export class Input {
     if (e.code === 'KeyF') this.skillEdge = true
     if (e.code === 'KeyT') this.skillSwapEdge = true
     if (e.code === 'KeyG') this.stormEdge = true
+    if (e.code === 'Tab') {
+      e.preventDefault()
+      this.lockEdge = true
+    }
+    // Z opens the move wheel (move-wheel-hud.ts), so the lock switch is X (to the left) / B (to the right)
+    if (e.code === 'KeyX') this.switchDir = -1
+    if (e.code === 'KeyB') this.switchDir = 1
     if (e.code === 'Escape' && document.pointerLockElement) document.exitPointerLock()
   }
 
@@ -558,6 +598,11 @@ export class Input {
       e.preventDefault()
       this.abilityEdge = true
       this.abilityHold = true
+      return
+    }
+    if (e.button === 1) {
+      e.preventDefault()
+      this.lockEdge = true
       return
     }
     if (e.button !== 0) return
@@ -615,10 +660,10 @@ export class Input {
       x /= mag
       y /= mag
     }
-    const dead = 0.14
-    this.stickVec.x = Math.abs(x) < dead ? 0 : x
-    this.stickVec.y = Math.abs(y) < dead ? 0 : y
-    this.placeStick(this.stickVec.x * radius, this.stickVec.y * radius)
+    // raw push (the knob follows the thumb); the move curve in `sample` makes the speed (Step 33)
+    this.stickVec.x = x
+    this.stickVec.y = y
+    this.placeStick(x * radius, y * radius)
   }
 
   private onStickEnd = (e: TouchEvent): void => {
@@ -650,19 +695,36 @@ export class Input {
     if (!t || this.lookId !== null) return
     this.lookId = t.identifier
     this.lastLook = { x: t.clientX, y: t.clientY }
+    this.lookStart = { x: t.clientX, y: t.clientY, t: performance.now(), travel: 0 }
+    this.lookMoveAt = performance.now()
   }
 
   private onLookMove = (e: TouchEvent): void => {
     const t = this.findTouch(e, this.lookId)
     if (!t) return
     e.preventDefault()
-    this.lookDx += t.clientX - this.lastLook.x
-    this.lookDy += t.clientY - this.lastLook.y
+    // Step 50.3: slow drags precise, fast flicks turn far (camera.ts touchLookGain)
+    const ddx = t.clientX - this.lastLook.x
+    const ddy = t.clientY - this.lastLook.y
+    const now = performance.now()
+    const gain = touchLookGain(Math.hypot(ddx, ddy), now - this.lookMoveAt)
+    this.lookMoveAt = now
+    this.lookDx += ddx * gain
+    this.lookDy += ddy * gain
+    this.lookStart.travel += Math.hypot(t.clientX - this.lastLook.x, t.clientY - this.lastLook.y)
     this.lastLook = { x: t.clientX, y: t.clientY }
   }
 
   private onLookEnd = (e: TouchEvent): void => {
-    if ([...e.changedTouches].some((t) => t.identifier === this.lookId)) this.lookId = null
+    const t = [...e.changedTouches].find((c) => c.identifier === this.lookId)
+    if (!t) return
+    this.lookId = null
+    // Step 40.1: a tap locks on to the foe under it (or lets go); a quick sideways flick switches targets
+    const st = this.lookStart
+    const kind = readLookTouch(t.clientX - st.x, t.clientY - st.y, (performance.now() - st.t) / 1000, st.travel)
+    if (kind === 'tap') this.tapAt = { x: t.clientX, y: t.clientY }
+    else if (kind === 'left') this.switchDir = -1
+    else if (kind === 'right') this.switchDir = 1
   }
 
   private findTouch(e: TouchEvent, id: number | null): Touch | null {

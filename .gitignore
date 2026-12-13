@@ -28,3 +28,9 @@ tools/shots/shots/
 /shots/
 dist-prof
 dist-old
+
+# single frames of movement strips (only the -strip.jpg sheets are kept)
+docs/look/moves/*-[0-9].jpg
+docs/look/moves/*-[0-9][0-9].jpg
+docs/look/release/*-[0-9].jpg
+docs/look/release/*-[0-9][0-9].jpg

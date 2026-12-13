@@ -6,6 +6,24 @@ import { flameColor } from './fire-fx.ts'
 const DEFAULT_POOL = 640
 // a touch screen (a phone or tablet): smaller biggest particles, see syncScale
 const COARSE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+
+/** Look plan Step 57: soft particles. Sprites fade where they meet the ground under them (their own ground height,
+ *  every tier; no depth texture needed) and close to the lens. */
+export const SOFT = {
+  /** fade over this share of a sprite's size above its ground (at least `minFade` m) */
+  ground: 0.45,
+  minFade: 0.12,
+  /** fade out sprites this close to the camera (m) */
+  nearFrom: 0.35,
+  nearTo: 1.1,
+}
+
+/** The ground fade (0..1) for a sprite pixel `above` m over its ground, sprite `diam` m across. */
+export function groundFade(above: number, diam: number): number {
+  const h = Math.max(SOFT.minFade, diam * SOFT.ground)
+  const u = Math.max(0, Math.min(1, above / h))
+  return u * u * (3 - 2 * u)
+}
 const DEFAULT_SIZE = 28
 
 const MODE_OFF = 0
@@ -242,6 +260,7 @@ export class FxBus {
   private readonly dirZ: Float32Array
   // Height each particle lands on (drops, chips): the ground under it when it was made.
   private readonly floor: Float32Array
+  private readonly floorAttr: THREE.BufferAttribute
   private nextFloor: number | null = null
 
   private readonly scratchColor = new THREE.Color()
@@ -302,6 +321,10 @@ export class FxBus {
     geometry.setAttribute('aColor', this.colAttr)
     geometry.setAttribute('aSize', this.sizeAttr)
     geometry.setAttribute('aAlpha', this.alphaAttr)
+    // Step 57: each particle's own ground height, for the soft fade where it meets the ground
+    this.floorAttr = new THREE.BufferAttribute(this.floor, 1)
+    this.floorAttr.setUsage(THREE.DynamicDrawUsage)
+    geometry.setAttribute('aFloor', this.floorAttr)
     this.miscAttr = new THREE.BufferAttribute(this.misc, 2)
     this.miscAttr.setUsage(THREE.DynamicDrawUsage)
     this.velAttr = new THREE.BufferAttribute(this.vel, 3)
@@ -327,6 +350,7 @@ export class FxBus {
         attribute float aAlpha;
         attribute vec2 aMisc;
         attribute vec3 aVel;
+        attribute float aFloor;
         uniform float uScale;
         uniform float uMaxPt;
         uniform float uAspect;
@@ -335,13 +359,21 @@ export class FxBus {
         varying vec2 vTile;
         varying vec2 vRot;
         varying float vGain;
+        varying float vAbove;
+        varying float vDiam;
+        varying float vUpY;
         void main() {
           vColor = aColor;
-          vAlpha = aAlpha;
           float tile = aMisc.x;
           vTile = vec2(mod(tile, ${COLS}.0), floor(tile / ${COLS}.0));
           vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
           float dist = max(1.0, -mvPosition.z);
+          // Step 57: the sprite is about aSize/60 m across; its centre is vAbove m over its own ground; screen-up is
+          // world-up by the view's tilt (vUpY); sprites right at the lens fade out
+          vDiam = aSize / 60.0;
+          vAbove = position.y - aFloor;
+          vUpY = clamp(viewMatrix[1][1], 0.2, 1.0);
+          vAlpha = aAlpha * smoothstep(${SOFT.nearFrom.toFixed(2)}, ${SOFT.nearTo.toFixed(2)}, -mvPosition.z);
           // uScale = drawingBufferHeight*0.5/tan(fov/2)/60, already includes pixel ratio
           float px = (aSize * uScale) / dist;
           gl_Position = projectionMatrix * mvPosition;
@@ -379,6 +411,9 @@ export class FxBus {
         varying vec2 vTile;
         varying vec2 vRot;
         varying float vGain;
+        varying float vAbove;
+        varying float vDiam;
+        varying float vUpY;
         void main() {
           // screen point coords with y up, turned back by the particle's angle
           vec2 c = vec2(gl_PointCoord.x - 0.5, 0.5 - gl_PointCoord.y);
@@ -386,7 +421,11 @@ export class FxBus {
           if (q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) discard;
           vec2 uv = (vTile + clamp(q, 0.02, 0.98)) / vec2(${COLS}.0, ${ROWS}.0);
           vec4 tex = texture2D(uMap, uv);
-          float a = tex.a * vAlpha;
+          // Step 57: fade where this pixel of the sprite meets its ground (no hard line where a puff cuts the ground)
+          float above = vAbove + c.y * vDiam * vUpY;
+          float gh = max(${SOFT.minFade.toFixed(2)}, vDiam * ${SOFT.ground.toFixed(2)});
+          float gu = clamp(above / gh, 0.0, 1.0);
+          float a = tex.a * vAlpha * gu * gu * (3.0 - 2.0 * gu);
           if (a <= 0.004) discard;
           #ifdef FX_LIT
             // lit from above in screen space whatever the puff's turn: the sky side is brighter
@@ -1247,6 +1286,7 @@ export class FxBus {
       this.posAttr.needsUpdate = true
       this.sizeAttr.needsUpdate = true
       this.alphaAttr.needsUpdate = true
+      this.floorAttr.needsUpdate = true
       this.colAttr.needsUpdate = true
       this.miscAttr.needsUpdate = true
       this.velAttr.needsUpdate = true

@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { HIT_PAUSE, HIT_STOP, HIT_STOP_MAX, stopAllowed } from './assist.ts' // combat-depth 16
-import { shakes } from './camera.ts'
+import { shakes, stackTrauma } from './camera.ts'
 
 const TRAUMA_DECAY_PER_SEC = 1.5
 const MAX_TRAUMA = 1.0
@@ -67,7 +67,8 @@ export class GameFeel {
   public addTrauma(amount: number): void {
     // camera shake is only for big hits (MASTER_PLAN 2.8): small knocks do not shake at all
     if (!Number.isFinite(amount) || !shakes(amount)) return
-    this.trauma = Math.min(MAX_TRAUMA, this.trauma + amount)
+    // look plan Step 52.3: shakes on top of each other add only a share, up to a cap
+    this.trauma = Math.min(MAX_TRAUMA, stackTrauma(this.trauma, amount))
   }
 
   public hitStop(seconds: number): void {

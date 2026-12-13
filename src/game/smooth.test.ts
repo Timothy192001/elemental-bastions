@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { YAW_EASE, animInterval, easeYaw, wrapAngle } from './smooth.ts'
+import { TURN_BY_SPEED, yawRate, YAW_EASE, animInterval, easeYaw, wrapAngle } from './smooth.ts'
 
 // no time, no change
 assert.equal(easeYaw(0.3, 2, 0, YAW_EASE.bot), 0.3)
@@ -29,4 +29,9 @@ assert.equal(animInterval(10, true), 0)
 assert.ok(animInterval(30, true) <= 1 / 30)
 assert.ok(animInterval(80, true) <= 1 / 20)
 assert.equal(animInterval(10, false), 1 / 6)
+// Step 34.2: slower turning at speed, never faster than standing, never under fastK
+assert.equal(yawRate(20, 0), 20)
+assert.equal(yawRate(20, TURN_BY_SPEED.slowBelow), 20)
+assert.ok(Math.abs(yawRate(20, 50) - 20 * TURN_BY_SPEED.fastK) < 1e-9)
+assert.ok(yawRate(20, 5) < 20 && yawRate(20, 5) > yawRate(20, 8))
 console.log('smooth tests passed')

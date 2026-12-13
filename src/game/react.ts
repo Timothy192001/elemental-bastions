@@ -107,3 +107,19 @@ export function downTilt(t: number, flat = 1.25): number {
   const u = Math.min(1, (t - d.fall - d.lie) / d.rise)
   return flat * (1 - u * u * (3 - 2 * u))
 }
+
+/** Look plan Step 26.1: a big hit squashes the body for a moment (height down, width out, volume about the same)
+ *  and puffs dust or the attacker's element from the hit point. Only hits of at least `minWeight` (hurt.ts
+ *  `hitWeight`); never with Reduce Motion. `puff` is particles per hit, `shade` the dust's grey. */
+export const HIT_SQUASH = { minWeight: 0.35, amount: 0.09, time: 0.16, puff: 6, shade: 0.55 }
+
+/** How much the body is squashed `t` s after a hit of `weight` (0 = not at all, up to `HIT_SQUASH.amount`). */
+export function squashAt(t: number, weight: number, reduceMotion: boolean): number {
+  if (reduceMotion || weight < HIT_SQUASH.minWeight || t < 0 || t >= HIT_SQUASH.time) return 0
+  return HIT_SQUASH.amount * Math.min(1, weight) * Math.sin((Math.PI * t) / HIT_SQUASH.time)
+}
+
+/** The scale a squash gives: [width, height] (width grows by half the height lost). */
+export function squashScale(s: number): [number, number] {
+  return [1 + s * 0.5, 1 - s]
+}

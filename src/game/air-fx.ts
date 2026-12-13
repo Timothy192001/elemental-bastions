@@ -40,7 +40,42 @@ export const AIR = {
   tierShare: { low: 0.5, medium: 1, high: 1.25 } as Record<AirTier, number>,
   maxPerEffect: 300,
   far: 60,
+  // Look plan Step 61, the Low tier (no screen ripple): air must still read on a phone. The streak is clearer
+  // (at least `streakMin`, times `streakK`, capped at `streakMax`); dust and grass bits are not halved (leaves
+  // still are); a ripple becomes a low ring of dust (`ring` puffs at `speed` m/s) and a stronger grass wave.
+  low: {
+    streakMin: 0.28,
+    streakK: 1.5,
+    streakMax: 0.6,
+    share: { dust: 1, bits: 1, leaves: 0.5 },
+    ring: { blast: 8, slam: 14, gust: 10 },
+    speed: { blast: 5, slam: 8, gust: 6.5 },
+    wave: 1.4,
+    /** only for ripples this close to the ground (m) */
+    near: 2.6,
+  },
 } as const
+
+/** The streak strength actually drawn on `tier`: Low makes it clearer (it has no ripple to carry the move). */
+export function streakOnTier(k: number, tier: AirTier): number {
+  if (tier !== 'low' || k <= 0) return k
+  const L = AIR.low
+  return Math.min(L.streakMax, Math.max(L.streakMin, k * L.streakK))
+}
+
+/** How many of a burst of `what` to draw on `tier` (Low keeps the dust and grass, halves the leaves). */
+export function shareOf(n: number, tier: AirTier, what: 'dust' | 'bits' | 'leaves'): number {
+  if (n <= 0) return 0
+  const k = tier === 'low' ? AIR.low.share[what] : AIR.tierShare[tier]
+  return Math.max(1, Math.min(AIR.maxPerEffect, Math.round(n * k)))
+}
+
+/** On Low, what a ripple of `kind` becomes on the ground (`height` m above it): a dust ring and a grass wave,
+ *  or nothing when it is high in the air or on another tier. */
+export function lowRipple(kind: 'blast' | 'slam' | 'gust', tier: AirTier, height: number): { dust: number; speed: number; wave: number } | null {
+  if (tier !== 'low' || height > AIR.low.near) return null
+  return { dust: AIR.low.ring[kind], speed: AIR.low.speed[kind], wave: AIR.low.wave }
+}
 
 /** What the blade does on combo cut `step` (0..3). */
 export function bladeFx(step: number): AirBlade {

@@ -48,3 +48,21 @@ assert.equal(downTilt(REACT.down.fall + 0.01), 1.25)
 assert.ok(Math.abs(downTilt(downTime())) < 1e-9)
 assert.ok(downTilt(0.1) < downTilt(0.3))
 console.log('react tilt tests passed')
+
+// Step 26.1: the squash on a big hit
+import { HIT_SQUASH, squashAt, squashScale } from './react.ts'
+{
+  const mid = HIT_SQUASH.time / 2
+  assert.equal(squashAt(mid, HIT_SQUASH.minWeight - 0.01, false), 0, 'light hits do not squash')
+  assert.equal(squashAt(mid, 1, true), 0, 'never with Reduce Motion')
+  assert.equal(squashAt(HIT_SQUASH.time, 1, false), 0, 'over after its time')
+  assert.equal(squashAt(0, 1, false), 0, 'starts from nothing (no pop)')
+  const peak = squashAt(mid, 1, false)
+  assert.ok(Math.abs(peak - HIT_SQUASH.amount) < 1e-9, 'peaks at the amount halfway')
+  assert.ok(squashAt(mid, 0.5, false) < peak, 'a lighter big hit squashes less')
+  assert.ok(squashAt(mid, 3, false) <= HIT_SQUASH.amount + 1e-9, 'capped')
+  const [w, h] = squashScale(peak)
+  assert.ok(h < 1 && w > 1, 'shorter and wider')
+  assert.ok(Math.abs(w * w * h - 1) < 0.02, 'volume about the same')
+}
+console.log('react squash ok')

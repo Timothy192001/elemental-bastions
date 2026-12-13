@@ -174,13 +174,13 @@ function flight(s: MoveState, dt = DT, extra?: (t: number) => Partial<MoveIntent
   assert.ok(g.vx > 5.5 && g.vx < 7, `builds up to a run like a person, not instantly (got ${g.vx.toFixed(2)})`)
   for (let i = 0; i < 8; i++) stepMove(g, intent({ wantX: 7 }), DT)
   assert.equal(g.vx, 7, 'reaches the wanted speed in about a quarter second')
-  // Stopping and cutting are quicker than starting.
+  // A stop skids a little (look plan Step 34: about a quarter second from a run, 0.3-0.4 s from a sprint).
   let stopT = 0
   while (g.vx > 0 && stopT < 1) {
     stepMove(g, intent(), DT)
     stopT += DT
   }
-  assert.ok(stopT > 0.1 && stopT < 0.2, `stops in a few steps (${stopT.toFixed(2)} s)`)
+  assert.ok(stopT > 0.18 && stopT < 0.3, `stops a run with a short skid (${stopT.toFixed(2)} s)`)
   const c = makeMoveState()
   for (let i = 0; i < 30; i++) stepMove(c, intent({ wantX: 7 }), DT)
   for (let i = 0; i < 6; i++) stepMove(c, intent({ wantZ: 7 }), DT)
@@ -541,4 +541,85 @@ function fly(el: keyof typeof FLIGHT, secs: number, want = { wantX: 0, wantZ: 0 
   assert.ok(!isDashing(j) && !j.grounded && Math.hypot(j.vx, j.vz) > 4, 'dash-jump carries the speed')
 }
 
+// Step 44: a dodge at a sprint slides 0.6-0.8 s on the flat, longer downhill, shorter uphill; same invulnerable window
+{
+  const { isSliding, isInvulnerable } = await import('./move.ts')
+  const slideFor = (slope: number): { t: number; d: number; invT: number } => {
+    const s = makeMoveState()
+    const sprint = 6.5 * 1.32
+    for (let i = 0; i < 60; i++) stepMove(s, intent({ wantZ: sprint }), DT)
+    stepMove(s, intent({ wantZ: sprint, dodge: true, slide: true, slope }), DT)
+    assert.ok(isSliding(s), 'sliding')
+    let t = DT
+    let d = 0
+    let invT = isInvulnerable(s) ? DT : 0
+    while (isSliding(s) && t < 3) {
+      stepMove(s, intent({ wantZ: sprint, slide: true, slope }), DT)
+      d += s.vz * DT
+      t += DT
+      if (isInvulnerable(s)) invT += DT
+    }
+    return { t, d, invT }
+  }
+  const flat = slideFor(0)
+  assert.ok(flat.t >= 0.6 && flat.t <= 0.8, `flat slide ${flat.t.toFixed(2)} s`)
+  const down = slideFor(-0.36)
+  const up = slideFor(0.36)
+  assert.ok(down.t > flat.t && down.d > flat.d, 'longer downhill')
+  assert.ok(up.t < flat.t, 'shorter uphill')
+  assert.ok(Math.abs(flat.invT - (MOVE.dodgeITo - MOVE.dodgeIFrom)) < 0.05, `invulnerable ${flat.invT.toFixed(2)} s, like a roll`)
+  // a dodge at a run (not a sprint) is still the roll
+  const r = makeMoveState()
+  for (let i = 0; i < 60; i++) stepMove(r, intent({ wantZ: 5 }), DT)
+  stepMove(r, intent({ wantZ: 5, dodge: true, slide: true }), DT)
+  assert.ok(!isSliding(r) && isDodging(r), 'a run dodges')
+  // a jump ends the slide and keeps the speed
+  const j = makeMoveState()
+  for (let i = 0; i < 60; i++) stepMove(j, intent({ wantZ: 8.5 }), DT)
+  stepMove(j, intent({ wantZ: 8.5, dodge: true, slide: true }), DT)
+  for (let i = 0; i < 10; i++) stepMove(j, intent({ wantZ: 8.5, slide: true }), DT)
+  stepMove(j, intent({ wantZ: 8.5, jump: true, slide: true }), DT)
+  assert.ok(!isSliding(j), 'a jump ends it')
+}
+
+// Step 46: a hang at the top, 60% air steering, the double jump turns toward the stick
+{
+  assert.ok(Math.abs(MOVE.airAccel / MOVE.groundAccel - 0.6) < 0.01, 'air steering is 60% of the ground')
+  const s = makeMoveState()
+  stepMove(s, intent({ jump: true }), DT)
+  let top = 0
+  let nearTop = 0
+  let fastRise = 0
+  for (let i = 0; i < 200 && !(s.grounded && i > 5); i++) {
+    stepMove(s, intent(), DT)
+    top = Math.max(top, s.y)
+    if (!s.grounded && Math.abs(s.vy) < MOVE.hangV) nearTop++
+    else if (!s.grounded && s.vy > MOVE.hangV) fastRise++
+  }
+  assert.ok(nearTop * DT > 0.1, `hangs near the top (${(nearTop * DT).toFixed(2)} s)`)
+  assert.ok(fastRise * DT < 0.32, 'the rise is quick')
+  // running north, double jump with the stick east: now heading east
+  const d = makeMoveState()
+  d.vz = 7
+  stepMove(d, intent({ wantZ: 7, jump: true }), DT)
+  for (let i = 0; i < 12; i++) stepMove(d, intent({ wantZ: 7 }), DT)
+  assert.ok(!d.grounded)
+  stepMove(d, intent({ wantX: 7, jump: true }), DT)
+  assert.ok(d.doubleJumped || d.airJumpsUsed === 1, 'double jumped')
+  assert.ok(d.vx > 5 && Math.abs(d.vz) < 0.5, `turned east (${d.vx.toFixed(2)}, ${d.vz.toFixed(2)})`)
+}
+
 console.log('move tests passed')
+
+// look plan Step 55: a held dodge starts as the sidestep and becomes the roll, but still covers the roll's length
+{
+  const s = makeMoveState()
+  stepMove(s, intent({ dodge: true, dodgeHeld: true, wantX: 7 }), DT)
+  let x = s.vx * DT
+  let n = 0
+  while (isDodging(s) && n++ < 400) {
+    stepMove(s, intent({ dodgeHeld: true, wantX: 7 }), DT)
+    x += s.vx * DT
+  }
+  assert.ok(x > 3.5 && x < 5, `held roll covers 3.5-5 m (got ${x.toFixed(2)})`)
+}
