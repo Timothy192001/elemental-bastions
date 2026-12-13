@@ -480,6 +480,11 @@ export function fortressColliders(fs: readonly FortFeature[], open: ReadonlySet<
         }
         break
       }
+      case 'rock':
+        // the rock's back face is a sheer drop: on the Long Road the valley runs on past it, and nobody climbs
+        // round behind the inner wall's U into the inner ward
+        along(out, ft.x0, ft.z1, ft.x1, ft.z1, 2)
+        break
       case 'gatehouse':
         for (const side of [-1, 1]) out.push({ x: ft.x + side * (ft.gateW / 2 + ft.towerR), z: ft.z, r: ft.towerR })
         break

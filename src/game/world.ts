@@ -14,7 +14,7 @@ import type { ConcreteTier } from './perf.ts'
 import { buildNature, detailGround, useScannedRock } from './nature.ts'
 import { RUINS, ruinAt } from './ruins.ts'
 import { buildRuins } from './ruin-visuals.ts'
-import { buildFortress } from './fortress-visuals.ts'
+import { buildFortress, type FortressLooks } from './fortress-visuals.ts'
 import { fortressFeatures } from './fortress.ts'
 import { buildBackdrop } from './backdrop.ts'
 import { ROAD, roadX } from './outposts.ts'
@@ -72,6 +72,8 @@ export interface World {
   primeGround(x: number, z: number): void
   /** The ground chunks: count per level, triangles, levels built, chunks waiting for theirs (10.15). */
   groundInfo(): ReturnType<GroundChunks['info']>
+  /** The fortress's breakable looks on a fortress map (10.9: `setBreak(id, share)`), else null. */
+  fortress: FortressLooks | null
   /** Take everything this world added out of the scene and free its GPU memory (a map switch, MASTER_PLAN 8.7). */
   dispose(): void
 }
@@ -1413,7 +1415,7 @@ export function buildWorld(scene: THREE.Scene): World {
   for (const site of RUINS) for (const c of site.colliders) colliders.push(c)
   // The Hollow Citadel's castle (Fortress Siege 10.4; placed at world height itself).
   const fortDef = currentMap().fortress
-  if (fortDef) buildFortress(scene, fortressFeatures(fortDef))
+  const fortLooks = fortDef ? buildFortress(scene, fortressFeatures(fortDef)) : null
   // The land past the rim and, on some maps, a great city on the horizon (scenery only).
   buildBackdrop(scene, currentMap().backdrop ?? null)
 
@@ -1451,6 +1453,7 @@ export function buildWorld(scene: THREE.Scene): World {
     },
     primeGround: (x: number, z: number) => ground.prime(x, z),
     groundInfo: () => ground.info(),
+    fortress: fortLooks,
     colliders,
     hazards: HAZARDS,
     cores,

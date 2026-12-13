@@ -199,7 +199,9 @@ import {
   ASSAULT, assaultDeath, assaultGoal, assaultLine, bandSpawn, garrisonSpawns, linePips, newAssault, postAwake, postDefenders, stepAssault, throneBroken,
   throneOpen, zoneName, zoneOpen, type AssaultState, type ZoneState,
 } from './assault.ts'
-import { fortLines, fortressFeatures, type FortFeature } from './fortress.ts'
+import { fortLines, fortressColliders, fortressFeatures, type FortFeature } from './fortress.ts'
+import { SIEGE, breakShare, breakables, flowField, lineClear, siegeDamage, siegeGrid, stepAlong, type SiegeGrid } from './siege-tools.ts'
+import { breakCue } from './siege-sfx.ts'
 import { WARBAND, fieldShares, type Squad, type SquadOrder } from './warband.ts'
 import { getWarband } from './army-builder.ts'
 import { HeroCards, type HeroCardView } from './hero-cards.ts'
@@ -437,8 +439,13 @@ interface PendingBend {
 interface Structure {
   id: number
   faction: ElementId
-  /** 'gate': a city's door (MASTER_PLAN 8.2), broken down to get in; opens for its own side */
-  kind: 'wall' | 'tower' | 'gate'
+  /** 'gate': a city's door (MASTER_PLAN 8.2), broken down to get in; opens for its own side. 'breach': a
+   * fortress gate or weak wall section (10.9, siege-tools.ts): no mesh of its own (the fortress draws it) */
+  kind: 'wall' | 'tower' | 'gate' | 'breach'
+  /** breach: the fortress's id for it, wood (Fire x3) or stone (Earth x2), the break stage shown */
+  breakId?: string
+  wood?: boolean
+  stage?: number
   x: number
   z: number
   yaw: number
@@ -2229,6 +2236,12 @@ export class Game {
   private garrison: { id: string; line: number; x: number; z: number; members: Fighter[]; wait: number; hordeWait: number }[] = []
   /** posts owed an elite bender: one spawns a tick (a fighter builds its figure; a whole line at once stutters a phone) */
   private eliteDue: number[] = []
+  /** 10.9: fortress parts broken open, the way-finding grid over the colliders and its flow fields per goal */
+  private siegeOpen = new Set<string>()
+  private siegeG: SiegeGrid | null = null
+  private siegeGKey = NaN
+  private siegeFields = new Map<number, Int16Array>()
+  private siegeBuilt = 0
   /**
    * The horde (10.7; horde.ts, horde-visuals.ts): hundreds of ashigaru that are not Fighters. `hordePost[i]` is the
    * garrison post slot i belongs to; `hordeFoes` / `hordeFoeOf` are the war band and you as the horde sees you;
@@ -2697,6 +2710,10 @@ export class Game {
     this.bandLost = 0
     this.garrison = []
     this.eliteDue = []
+    for (let i = this.structures.length - 1; i >= 0; i--) if (this.structures[i].kind === 'breach') this.structures.splice(i, 1)
+    this.siegeOpen = new Set()
+    this.siegeG = null
+    this.siegeFields.clear()
     this.zoneViews = []
     this.view.assault = undefined
     if (this.horde) clearHorde(this.horde)
@@ -2716,6 +2733,15 @@ export class Game {
     void this.hordeVis.prepare()
     this.fort = fortressFeatures(def)
     const st = (this.assault = newAssault(this.fort, fortLines(def)))
+    // 10.9: the gates and weak sections, whole again; the walls block until one breaks (fillCircles)
+    for (const b of breakables(this.fort)) {
+      this.world.fortress?.setBreak(b.id, 0)
+      this.structures.push({
+        id: this.nextId++, faction: this.throneOwner, kind: 'breach', x: b.x, z: b.z, yaw: 0, hp: b.hp, maxHp: b.hp, radius: b.r,
+        mesh: new THREE.Group(), alive: true, cooldown: 0, starter: false, art: false, ttl: 0, flash: 0, tw: makeTower(), tgt: -1,
+        aimX: b.x, aimZ: b.z, mark: -1, open: 0, breakId: b.id, wood: b.wood, stage: 0,
+      })
+    }
     // nobody runs out of troops: the war band's tickets and the lines decide it
     for (const o of ORDER) this.view.troops[o] = 9999
     this.view.tickets = ORDER.map(() => 9999)
@@ -2761,6 +2787,17 @@ export class Game {
     // at the start (still loading) the first posts' elites all stand at once
     for (const k of this.eliteDue) this.spawnGarrison(this.garrison[k])
     this.eliteDue = []
+    // and the way-finding grid with the fields to the first line's zones and the breakable parts (10.9)
+    for (const z of st.zones) {
+      if (!zoneOpen(st, z)) continue
+      this.siegeBuilt = 0
+      this.siegeField(z.x, z.z)
+    }
+    for (const s of this.structures) {
+      if (s.kind !== 'breach') continue
+      this.siegeBuilt = 0
+      this.siegeField(s.x, s.z)
+    }
   }
 
   /** One soldier of squad `k` walks out of the war band's furthest spawn (`i` places it in the squad's file). */
@@ -2961,6 +2998,7 @@ export class Game {
   private stepAssaultMode(dt: number): void {
     const st = this.assault as AssaultState
     const was = st.line
+    this.siegeBuilt = 0
     this.stepHordeTick(dt)
     // woken posts' elites, one a tick, while their line still stands
     const due = this.eliteDue.shift()
@@ -3126,10 +3164,18 @@ export class Game {
         return { kind: 'point', x: f.x + ((hx - f.x) / d) * stop, z: f.z + ((hz - f.z) / d) * stop }
       }
     }
+    // a goal behind a shut gate or an unbroken wall (10.9): break the nearest way in first
+    const go = (x: number, z: number): Focus => {
+      const b = this.breachFor(f, x, z)
+      return b ? { kind: 'struct', id: b.id } : { kind: 'point', x, z }
+    }
     // at the Throne: break it
     if (throneOpen(st)) {
       const t = LAYOUTS[this.throneOwner]
-      if (Math.hypot(t.x - f.x, t.z - f.z) < 40 && this.coreState[this.throneOwner].alive) return { kind: 'core', faction: this.throneOwner }
+      if (Math.hypot(t.x - f.x, t.z - f.z) < 40 && this.coreState[this.throneOwner].alive) {
+        const b = this.breachFor(f, t.x, t.z)
+        return b ? { kind: 'struct', id: b.id } : { kind: 'core', faction: this.throneOwner }
+      }
     }
     const order = b?.order ?? 'push'
     const pl = this.player()
@@ -3139,17 +3185,17 @@ export class Game {
       const back = 3 + ((f.id % 3) * 1.4)
       const fx = Math.sin(this.camYaw)
       const fz = Math.cos(this.camYaw)
-      return { kind: 'point', x: pl.x - fx * back - fz * side, z: pl.z - fz * back + fx * side }
+      return go(pl.x - fx * back - fz * side, pl.z - fz * back + fx * side)
     }
     // hold: guard the war band's furthest spawn, a little up the valley from it (orders come in 10.10)
     if (order === 'hold') {
       const sp = bandSpawn(st, this.fort)
       const ahead = sp.id === 'camp' ? 14 : 8
-      return { kind: 'point', x: sp.x + (((k ?? 0) % 2) - 0.5) * 6 + Math.cos(a) * 2.5, z: sp.z + ahead + Math.sin(a) * 2.5 }
+      return go(sp.x + (((k ?? 0) % 2) - 0.5) * 6 + Math.cos(a) * 2.5, sp.z + ahead + Math.sin(a) * 2.5)
     }
     const g = assaultGoal(st, f)
     const r = g.r * Math.sqrt(hash01(f.id, 7))
-    return { kind: 'point', x: g.x + Math.cos(a) * r, z: g.z + Math.sin(a) * r }
+    return go(g.x + Math.cos(a) * r, g.z + Math.sin(a) * r)
   }
 
   /** Last Stand: the waves, the breaks, downed heroes, and the match's status for modes.ts. */
@@ -3590,7 +3636,7 @@ export class Game {
             z: dest.z + (dx / dist) * f.lane * 1.7,
           }
         }
-        const extra = focus.kind === 'core' ? 1.55 : focus.kind === 'struct' ? 1.05 : 0.45
+        const extra = focus.kind === 'core' ? 1.55 : focus.kind === 'struct' ? 1.05 + this.breachPad(focus.id) : 0.45
         if (point && Math.hypot(point.x - f.x, point.z - f.z) < f.reach + extra) speed = 0
         const act = this.botAct(f)
         // Guard: hold block from the planned press until the planned release (not while swinging or rolling).
@@ -3600,7 +3646,11 @@ export class Game {
         this.rootStep(f, dt) // combat-depth 15
         if (f.grd.holding) speed *= GUARD.blockMoveSlow
         // through a city's gate, never into its wall (MASTER_PLAN 8.2)
-        const way = this.arena ? arenaWay(this.arena, f.x, f.z, dest.x, dest.z, f.detourT > 0 || (f.stuckT > 1.5 && dist > 8 && this.foe(f.faction, this.element))) : routeTo(f.x, f.z, dest.x, dest.z, this.citySpots)
+        const way = this.arena
+          ? arenaWay(this.arena, f.x, f.z, dest.x, dest.z, f.detourT > 0 || (f.stuckT > 1.5 && dist > 8 && this.foe(f.faction, this.element)))
+          : this.assault
+            ? this.siegeWay(f, dest)
+            : routeTo(f.x, f.z, dest.x, dest.z, this.citySpots)
         // one collider lookup for steering and sliding: the bot does not move in between (shared list, nothing else reads it here)
         const nearWalls = this.nearCircles(f.x, f.z)
         const vel = desiredVelocity(f.x, f.z, way.x, way.z, speed, f.radius, nearWalls)
@@ -6706,8 +6756,14 @@ export class Game {
     if (focus.kind === 'point') return false
     const point = this.focusPoint(focus)
     if (!point) return false
-    const extra = focus.kind === 'core' ? 1.7 : focus.kind === 'struct' ? 1.15 : 0.5
+    const extra = focus.kind === 'core' ? 1.7 : focus.kind === 'struct' ? 1.15 + this.breachPad(focus.id) : 0.5
     return Math.hypot(point.x - f.x, point.z - f.z) <= f.reach + extra
+  }
+
+  /** A fortress gate or weak section is wide (10.9): a bot at any part of it is close enough to strike. */
+  private breachPad(id: number): number {
+    const s = this.structures.find((q) => q.id === id)
+    return s?.kind === 'breach' ? s.radius * 0.85 + 2 : 0
   }
 
   private connectSwing(f: Fighter, combo: ComboHit | null = null): void {
@@ -8592,6 +8648,14 @@ export class Game {
   }
 
   private hurtStructure(s: Structure, attacker: Fighter): void {
+    if (s.kind === 'breach') {
+      this.tallyHit(attacker.faction, s.faction)
+      const dmg = siegeDamage({ wood: !!s.wood }, attacker.bendEl, strikeFor(attacker.faction, attacker.damage, true).damage)
+      this.popup(s.x, heightAt(s.x, s.z) + 2.4, s.z, dmg, attacker.faction)
+      this.audio.hit(attacker.role === 'player' ? undefined : { x: s.x, z: s.z, y: heightAt(s.x, s.z) + 2 })
+      this.damageBreach(s, dmg, attacker)
+      return
+    }
     this.tallyHit(attacker.faction, s.faction)
     const strike = strikeFor(attacker.faction, attacker.damage, true)
     s.hp -= strike.damage
@@ -8615,6 +8679,88 @@ export class Game {
         this.feel.onStructureDestroyed()
       }
     }
+  }
+
+  /** A fortress part takes damage (10.9): its look's stage and sound, and once broken the way through opens. */
+  private damageBreach(s: Structure, dmg: number, by: Fighter | null): void {
+    if (!s.alive || !s.breakId) return
+    s.hp = Math.max(0, s.hp - dmg)
+    s.flash = 0.15
+    const id = s.breakId
+    const stage = this.world.fortress?.setBreak(id, breakShare(s.hp, s.maxHp)) ?? -1
+    const at = { x: s.x, z: s.z, y: heightAt(s.x, s.z) + 3 }
+    if (stage > (s.stage ?? 0)) {
+      s.stage = stage
+      const cue = breakCue(id, stage)
+      if (cue) this.audio.siege(cue, s.wood ? 1 : 1.4, at)
+    }
+    if (s.hp > 0) return
+    s.alive = false
+    this.siegeOpen.add(id)
+    this.fx.coreShatter(s.x, s.z, ELEMENTS[s.faction].accent)
+    this.announce(id === 'inner-gate' ? 'The inner gate is down! On to the Throne!' : id === 'gate' ? 'The gate is broken! Into the bailey!' : 'The wall is breached! Through the gap!')
+    const pl = this.player()
+    if (by?.role === 'player' || (pl && Math.hypot(s.x - pl.x, s.z - pl.z) < 30)) this.feel.onStructureDestroyed()
+  }
+
+  /** The way-finding grid over the colliders now (10.9; rebuilt when they change), or null off a fortress. */
+  private siegeGridNow(): SiegeGrid | null {
+    if (!this.assault) return null
+    this.fillCircles()
+    if (!this.siegeG || this.siegeGKey !== this.circlesKey) {
+      this.siegeG = siegeGrid(this.circles, WORLD_HALF)
+      this.siegeGKey = this.circlesKey
+      this.siegeFields.clear()
+    }
+    return this.siegeG
+  }
+
+  /** The flow field to a goal (shared by goals in the same few metres); null if none is kept and this tick's builds are spent. */
+  private siegeField(x: number, z: number): Int16Array | null {
+    const g = this.siegeGridNow()
+    if (!g) return null
+    const b = SIEGE.goalBucket
+    const key = Math.round(x / b + 500) * 1000 + Math.round(z / b + 500)
+    const kept = this.siegeFields.get(key)
+    if (kept) {
+      this.siegeFields.delete(key)
+      this.siegeFields.set(key, kept)
+      return kept
+    }
+    if (this.siegeBuilt >= SIEGE.fieldsPerFrame) return null
+    this.siegeBuilt++
+    const field = flowField(g, x, z)
+    this.siegeFields.set(key, field)
+    if (this.siegeFields.size > SIEGE.fields) this.siegeFields.delete(this.siegeFields.keys().next().value as number)
+    return field
+  }
+
+  /** Where a bot walks next towards dest on a fortress: straight while nothing is in the way, else round by the open way. */
+  private siegeWay(f: Fighter, dest: { x: number; z: number }): { x: number; z: number } {
+    const g = this.siegeGridNow()
+    if (!g || lineClear(g, f.x, f.z, dest.x, dest.z)) return dest
+    const field = this.siegeField(dest.x, dest.z)
+    return (field && stepAlong(g, field, f.x, f.z)) || dest
+  }
+
+  /** A war band bot whose goal is shut off (10.9): the nearest gate or weak section it can reach, to break; else null. */
+  private breachFor(f: Fighter, x: number, z: number): Structure | null {
+    const g = this.siegeGridNow()
+    if (!g || lineClear(g, f.x, f.z, x, z)) return null
+    const field = this.siegeField(x, z)
+    if (!field || stepAlong(g, field, f.x, f.z, 0)) return null
+    let best: Structure | null = null
+    let bestD = Infinity
+    for (const s of this.structures) {
+      if (s.kind !== 'breach' || !s.alive) continue
+      const d = Math.hypot(s.x - f.x, s.z - f.z)
+      if (d >= bestD) continue
+      const to = this.siegeField(s.x, s.z)
+      if (!to || !stepAlong(g, to, f.x, f.z, 0)) continue
+      best = s
+      bestD = d
+    }
+    return best
   }
 
   private hurtCore(id: ElementId, attacker: Fighter): void {
@@ -8862,8 +9008,10 @@ export class Game {
     this.circlesKey = key
     this.circles.length = 0
     for (const c of this.world.colliders) this.circles.push(c)
+    // a fortress (10.9): its walls, shut until a gate or weak section breaks
+    if (this.assault) for (const c of fortressColliders(this.fort, this.siegeOpen)) this.circles.push(c)
     for (const s of this.structures) {
-      if (!s.alive) continue
+      if (!s.alive || s.kind === 'breach') continue
       if (s.kind !== 'gate') this.circles.push({ x: s.x, z: s.z, r: s.radius })
       // a shut (or not yet open) door fills its opening
       else if (s.open < 0.6) for (const c of this.gateShut[s.faction]) this.circles.push(c)
@@ -8876,17 +9024,23 @@ export class Game {
   // a fighter's movement only looks at the circles near it. Each circle goes in every cell its box touches;
   // a query reads the 3 x 3 cells round a point, which covers every circle that can reach a fighter there.
   private static readonly GRID_CELL = 12
-  private static readonly GRID_N = 40
-  private gridCells: number[][] = Array.from({ length: Game.GRID_N * Game.GRID_N }, () => [])
+  /** cells per side: 40 (480 m) on the small maps, the whole map on a big one (the Long Road's 1.6 km) */
+  private gridN = 40
+  private gridCells: number[][] = Array.from({ length: 40 * 40 }, () => [])
   private gridStamp = new Uint32Array(1024)
   private gridMark = 0
   private nearBuf: Circle[] = []
 
   private gridCell(v: number): number {
-    return clamp(Math.floor(v / Game.GRID_CELL) + Game.GRID_N / 2, 0, Game.GRID_N - 1)
+    return clamp(Math.floor(v / Game.GRID_CELL) + this.gridN / 2, 0, this.gridN - 1)
   }
 
   private gridCircles(): void {
+    const n = Math.max(40, 2 * Math.ceil(WORLD_HALF / Game.GRID_CELL) + 2)
+    if (n !== this.gridN) {
+      this.gridN = n
+      this.gridCells = Array.from({ length: n * n }, () => [])
+    }
     for (const cell of this.gridCells) cell.length = 0
     if (this.gridStamp.length < this.circles.length) this.gridStamp = new Uint32Array(this.circles.length * 2)
     for (let i = 0; i < this.circles.length; i++) {
@@ -8895,7 +9049,7 @@ export class Game {
       const x1 = this.gridCell(c.x + c.r)
       const z0 = this.gridCell(c.z - c.r)
       const z1 = this.gridCell(c.z + c.r)
-      for (let gx = x0; gx <= x1; gx++) for (let gz = z0; gz <= z1; gz++) this.gridCells[gx * Game.GRID_N + gz].push(i)
+      for (let gx = x0; gx <= x1; gx++) for (let gz = z0; gz <= z1; gz++) this.gridCells[gx * this.gridN + gz].push(i)
     }
   }
 
@@ -8907,9 +9061,9 @@ export class Game {
     const mark = ++this.gridMark
     const cx = this.gridCell(x)
     const cz = this.gridCell(z)
-    for (let gx = Math.max(0, cx - 1); gx <= Math.min(Game.GRID_N - 1, cx + 1); gx++) {
-      for (let gz = Math.max(0, cz - 1); gz <= Math.min(Game.GRID_N - 1, cz + 1); gz++) {
-        for (const i of this.gridCells[gx * Game.GRID_N + gz]) {
+    for (let gx = Math.max(0, cx - 1); gx <= Math.min(this.gridN - 1, cx + 1); gx++) {
+      for (let gz = Math.max(0, cz - 1); gz <= Math.min(this.gridN - 1, cz + 1); gz++) {
+        for (const i of this.gridCells[gx * this.gridN + gz]) {
           if (this.gridStamp[i] === mark) continue
           this.gridStamp[i] = mark
           out.push(this.circles[i])
@@ -12362,7 +12516,17 @@ export class Game {
               : null,
             throne: { owner: self.throneOwner, hp: Math.round(throne.hp), alive: throne.alive, open: throneOpen(st), x: LAYOUTS[self.throneOwner].x, z: LAYOUTS[self.throneOwner].z },
             spawn: bandSpawn(st, self.fort, self.player() ?? undefined).id,
+            breaches: self.structures.filter((s) => s.kind === 'breach').map((s) => ({ id: s.breakId, hp: Math.round(s.hp), max: s.maxHp, stage: s.stage ?? 0, alive: s.alive, x: Math.round(s.x), z: Math.round(s.z) })),
+            open: [...self.siegeOpen],
+            fields: self.siegeFields.size,
           }
+        },
+        /** Fortress Siege (10.9): take a share of a gate's or weak section's health (1 breaks it). */
+        siegeBreak(id: string, share: number) {
+          const s = self.structures.find((q) => q.kind === 'breach' && q.breakId === id)
+          if (!s) return false
+          self.damageBreach(s, s.maxHp * share, null)
+          return true
         },
         /** Fortress Siege: take every zone before line n at once (a test jump to a later line). */
         assaultLineTo(n: number) {

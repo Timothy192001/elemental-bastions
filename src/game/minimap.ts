@@ -12,7 +12,7 @@ export interface MapUnit {
 export interface MapStructure {
   id: number
   faction: ElementId
-  kind: 'wall' | 'tower' | 'core' | 'gate'
+  kind: 'wall' | 'tower' | 'core' | 'gate' | 'breach'
   x: number
   z: number
   alive: boolean
