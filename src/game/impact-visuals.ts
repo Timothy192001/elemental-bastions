@@ -268,6 +268,15 @@ export class ImpactVisuals {
   }
 }
 
+/** What a blast leaves behind (aftermath.ts), set by the technique runner. */
+export interface AfterSink {
+  start(el: PowerEl, x: number, y: number, z: number, size: number): void
+}
+let AFTER: AfterSink | null = null
+export function setAftermath(a: AfterSink | null): void {
+  AFTER = a
+}
+
 let IMPACTS: ImpactVisuals | null = null
 let SHAKE: ((amount: number) => void) | null = null
 
@@ -282,7 +291,11 @@ export function impacts(): ImpactVisuals | null {
 /** Set off an element blast (no-op before the game builds the visuals). */
 export function blast(el: string, x: number, y: number, z: number, size: number, flashK = 1): void {
   if (!IMPACTS) return
-  if (el === 'fire' || el === 'water' || el === 'earth' || el === 'air') IMPACTS.blast(el, x, y, z, size, flashK)
+  if (el === 'fire' || el === 'water' || el === 'earth' || el === 'air') {
+    IMPACTS.blast(el, x, y, z, size, flashK)
+    // a melee hit (small flash) leaves only its burst, not a lingering cloud
+    AFTER?.start(el, x, y, z, size * powerBoost().blast * (flashK < 1 ? 0.5 : 1))
+  }
 }
 
 /** Optional: who shakes the camera for a player's own blast (game side may set it). */

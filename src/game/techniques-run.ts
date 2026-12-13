@@ -64,7 +64,8 @@ export interface TechFx {
   audio: AudioBus
 }
 
-import { blast } from './impact-visuals.ts'
+import { blast, setAftermath } from './impact-visuals.ts'
+import { Aftermath } from './aftermath.ts'
 
 const rnd = (a: number): number => (Math.random() - 0.5) * 2 * a
 const HAND_Y = 1.35
@@ -99,7 +100,11 @@ export class TechniqueRunner {
 
   constructor(scene: THREE.Scene, private readonly host: TechHost, private readonly f: TechFx) {
     this.vis = new TechniqueVisuals(scene)
+    this.after = new Aftermath(scene, f)
+    setAftermath(this.after)
   }
+  /** what blasts leave behind (aftermath.ts) */
+  readonly after: Aftermath
 
   /**
    * How many techniques are under way (waiting to go off, flying, rising or running): bots hold theirs
@@ -121,6 +126,7 @@ export class TechniqueRunner {
   }
 
   clear(): void {
+    this.after.clear()
     this.pending = []
     this.wheels = []
     this.balls = []
@@ -186,6 +192,7 @@ export class TechniqueRunner {
 
   update(dt: number): void {
     this.time += dt
+    this.after.update(dt)
     for (let i = this.pending.length - 1; i >= 0; i--) {
       const p = this.pending[i]
       if (this.time < p.at) continue
