@@ -26,6 +26,7 @@ import { LANDING, type LandKind, heavyPose } from './landing.ts'
 import { FLIGHT_FEEL, bankFor, glideBob, launchSpin, launchWeight, pitchFor, tumbleAngle } from './flight-feel.ts'
 import { EXPRESSIONS, pickExpression, type ExprShape, type FaceExpr } from './face-expr.ts'
 import { makeIdle, stepIdle, glanceLead } from './idle.ts'
+import { LIFE, breathDepth, breathRate, headLead, postureSway, stepExertion, windedHunch } from './life-motion.ts'
 import { RUN_FEEL, chestLift, followMean, gaitWeight, hipShift, maxRise, untwist } from './run-feel.ts'
 import { FINGERS, SHAPES, blendCurls, copyCurls, pickHandShapes, type HandCurls, type HandShape } from './hand-pose.ts'
 
@@ -401,6 +402,11 @@ export class CaptainAnimator {
   readonly idle = makeIdle()
   private relaxAct: THREE.AnimationAction | null = null
   private standW = 0
+  // lifelike details (life-motion.ts): exertion, the winded breath on the move, the head's lead, sway
+  private exert = 0
+  private windW = 0
+  private leadNow = 0
+  private readonly swaySeed = Math.random() * 6.28
   private idleBones: Record<'pelvis' | 'spine_01' | 'spine_03' | 'clavicle_l' | 'clavicle_r' | 'neck_01' | 'Head' | 'hand_l' | 'hand_r', THREE.Object3D | null> = {
     pelvis: null, spine_01: null, spine_03: null, clavicle_l: null, clavicle_r: null, neck_01: null, Head: null, hand_l: null, hand_r: null,
   }
@@ -795,7 +801,9 @@ export class CaptainAnimator {
     // idle rules (2.3): the guard relaxes after a calm spell; breathing, weight shift, glances
     const standing = s.alive && s.grounded && s.speed <= STAND_SPEED && !s.dodging && !s.flying && this.overW < 0.5
     const busy = s.comboStep >= 0 || s.blocking || s.hurt || s.stunned || s.charging || !!s.cast || this.overW >= 0.5
-    stepIdle(this.idle, dt, { standing, busy, foeDist: s.foeDist })
+    const fighting = s.comboStep >= 0 || !!s.cast || s.charging || this.overKey.startsWith('cast-')
+    this.exert = stepExertion(this.exert, dt, { speed: s.speed, grounded: s.grounded && !s.flying, fighting, hurt: s.hurt || s.stunned || s.staggered })
+    stepIdle(this.idle, dt, { standing, busy, foeDist: s.foeDist, rate: breathRate(this.exert) })
     const relax = this.relaxAct ? this.idle.relax * RELAX_DEPTH : 0
     this.relaxAct?.setEffectiveWeight(w[0] * baseW * relax)
     this.base.forEach((a, i) => {
@@ -820,7 +828,7 @@ export class CaptainAnimator {
     this.applyLook(dt, s)
     this.pumpArms(dt, s)
     this.applyLean(dt, s)
-    this.applyIdle(dt, standing)
+    this.applyIdle(dt, standing, s)
     this.applyJump(dt, s)
     this.applyGuard(dt, s)
     // drawn at the crowd level (step 3): the touches too small to see that far off are skipped
@@ -828,6 +836,7 @@ export class CaptainAnimator {
     this.applySpin(dt, s)
     if (this.lite) return
     this.steadyHead(dt, s)
+    this.leadHead(dt, s)
     this.poseHands(dt, s)
     if (this.hang.length > 0) {
       this.root.updateMatrixWorld(true)
@@ -1079,10 +1088,15 @@ export class CaptainAnimator {
   // and the shoulders rise with each breath, the hips move over one foot then the other (the planted
   // feet stay put, the legs bend to follow), the guard hands and sword tip wander a little and the head
   // now and then glances around. Rules and timing in idle.ts.
-  private applyIdle(dt: number, standing: boolean): void {
+  private applyIdle(dt: number, standing: boolean, s: CaptainState): void {
     this.standW += ((standing ? 1 - this.overW : 0) - this.standW) * (1 - Math.exp(-5 * dt))
     const k = this.standW
-    if (k < 0.01) return
+    // winded on the move: part of the quick, deep breath still shows over the run (life-motion.ts)
+    const onFoot = s.alive && s.grounded && !s.flying && !s.dodging ? 1 - this.overW : 0
+    const windWant = LIFE.breath.moving * Math.min(1, this.exert * 2) * onFoot
+    this.windW += (windWant - this.windW) * (1 - Math.exp(-3 * dt))
+    const kb = Math.max(k, this.windW)
+    if (kb < 0.01) return
     const st = this.idle
     const b = this.idleBones
     // (no whole-skeleton refresh: the getWorld* reads below refresh their own parents; smoothness pass)
@@ -1090,18 +1104,29 @@ export class CaptainAnimator {
     const left = _a.set(1, 0, 0).applyQuaternion(_q)
     const fwd = _b.set(0, 0, 1).applyQuaternion(_q)
     // weight shift: hips toward the loaded foot, the free hip dropping a little, the spine upright
-    if (b.pelvis?.parent) {
-      b.pelvis.getWorldPosition(_d).addScaledVector(left, st.shift * k)
+    if (b.pelvis?.parent && k >= 0.01) {
+      // (and the slow sway of a body that never stands quite still)
+      const [swayF, swayS] = postureSway(st.t, this.swaySeed)
+      b.pelvis.getWorldPosition(_d).addScaledVector(left, (st.shift + swayS) * k).addScaledVector(fwd, swayF * k)
       b.pelvis.position.copy(b.pelvis.parent.worldToLocal(_d))
       const roll = st.shift * SHIFT_ROLL * k
       this.turnWorld(b.pelvis, fwd, roll)
       this.turnWorld(b.spine_01, fwd, -roll)
     }
-    // breathing (deeper in the fighting stance)
-    const br = st.breath * k * (1 - 0.25 * st.relax)
+    // winded, standing: the spine folds forward a little, the head comes back up to keep the eyes level
+    const hunch = windedHunch(this.exert) * k
+    if (hunch > 0.001) {
+      this.turnWorld(b.spine_01, left, hunch * 0.45)
+      this.turnWorld(b.spine_03, left, hunch * 0.55)
+      this.turnWorld(b.neck_01, left, -hunch * LIFE.breath.headBack)
+    }
+    // breathing (deeper in the fighting stance; quicker and deeper still when winded, the shoulders heaving)
+    const br = st.breath * kb * (1 - 0.25 * st.relax) * breathDepth(this.exert)
+    const heave = 1 + 0.3 * this.exert
     this.turnWorld(b.spine_03, left, -BREATH_CHEST * br)
-    this.turnWorld(b.clavicle_l, fwd, BREATH_SHOULDER * br)
-    this.turnWorld(b.clavicle_r, fwd, -BREATH_SHOULDER * br)
+    this.turnWorld(b.clavicle_l, fwd, BREATH_SHOULDER * br * heave)
+    this.turnWorld(b.clavicle_r, fwd, -BREATH_SHOULDER * br * heave)
+    if (k < 0.01) return
     // guard hands and sword tip wander
     this.turnWorld(b.hand_r, UP, st.tipYaw * k)
     this.turnWorld(b.hand_r, left, st.tipPitch * k)
@@ -1339,6 +1364,19 @@ export class CaptainAnimator {
     h.parent.getWorldQuaternion(_q2).invert()
     h.quaternion.copy(_q2.multiply(_q))
     h.updateMatrixWorld(true)
+  }
+
+  // The head leads a turn (life-motion.ts): a runner looks where it is going a moment before the body
+  // gets there. After steadyHead, so the steadying does not drag it back.
+  private leadHead(dt: number, s: CaptainState): void {
+    const on = s.alive && s.grounded && !s.dodging && !s.flying ? 1 - this.overW : 0
+    const want = headLead(this.turnRate, s.speed) * on
+    this.leadNow += (want - this.leadNow) * (1 - Math.exp(-10 * dt))
+    if (Math.abs(this.leadNow) < 0.003) return
+    const b = this.idleBones
+    this.turnWorld(b.neck_01, UP, this.leadNow * LIFE.lead.neck)
+    this.turnWorld(b.Head, UP, this.leadNow * (1 - LIFE.lead.neck))
+    b.neck_01?.updateMatrixWorld(true)
   }
 
   private applyLook(dt: number, s: CaptainState): void {
