@@ -1,6 +1,6 @@
 // usage: node fx-look.cjs <label> [elements]   -- element look pass: each element's big moves from a close
 // camera behind the caster's shoulder, three pictures per move, the HUD hidden. Saves
-// shots/fxl-<label>-<element>-<move>-<n>.png. Same match set-up as kit.cjs (PORT env for the server). WARM_MS: how long to wait for the menu warm-up (slow software graphics).
+// shots/fxl-<label>-<element>-<move>-<n>.png. Same match set-up as kit.cjs (PORT env for the server). WARM_MS: how long to wait for the menu warm-up (slow software graphics). TIMES: picture times for every move (e.g. 0.6,1.5,3).
 const { chromium } = require('playwright')
 const label = process.argv[2] || 'x'
 const els = (process.argv[3] || 'fire,earth,air,water').split(',')
@@ -50,7 +50,8 @@ const only = process.env.MOVES ? process.env.MOVES.split(',') : null
       await B((a) => window.__bastions.pinCamera(a[0], a[1]), [[s.x - fx * 3.6 - fz * 2.2, 2.1, s.z - fz * 3.6 + fx * 2.2], [s.x + fx * 5, 1.1, s.z + fz * 5]])
     }
     const shot = async (name) => { await frames(2); await p.screenshot({ path: `shots/fxl-${label}-${el}-${name}.png` }) }
-    for (const [name, button, swaps, held, times] of MOVES) {
+    for (const [name, button, swaps, held, times0] of MOVES) {
+      const times = process.env.TIMES ? process.env.TIMES.split(",").map(Number) : times0
       if (only && !only.includes(name)) continue
       await setup(8)
       const swap = button === 'art' ? 'swap' : 'swapSkill'

@@ -453,6 +453,15 @@ export class FxBus {
   }
 
   /** Keep point size readable at play-camera distance. Call once per frame. */
+  /** Take another bus's screen scale (a bus with no renderer of its own, e.g. aftermath.ts). */
+  copyScale(from: FxBus): void {
+    const a = this.material.uniforms
+    const b = from.material.uniforms
+    a.uScale.value = b.uScale.value
+    a.uAspect.value = b.uAspect.value
+    a.uMaxPt.value = b.uMaxPt.value
+  }
+
   syncScale(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera): void {
     renderer.getDrawingBufferSize(this.sizeScratch)
     const fov = (camera.fov * Math.PI) / 180
