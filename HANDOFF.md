@@ -2,7 +2,7 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Latest (13 Dec 2026, cloud session): the look and movement plan is on branch `look-and-move` as a release candidate, Step 100 READY TO MERGE** (newest log entry, `docs/look/RELEASE_NOTES.md`); not merged until Tim says "merge".
+> **Latest (13 Dec 2026, cloud session): the look and movement plan is merged into `main`** (Tim said "merge"; `docs/look/RELEASE_NOTES.md`). Main's newer combat-depth and element-look work came in first; the lock-on switch is now X / B because Z opens the move wheel.
 >
 > **Earlier (10 Dec 2026, cloud session): a speed pass** (see the newest log entry): less work per frame and per tick in big battles, and phones no longer re-download the 16 MB of models after each update. Then the menu warm-up compiles its shaders in the background (`compileAsync`) instead of freezing the page. `public/sw.js` `VERSION` is `bastions-2026-12-10-warm-bots`.
 >
