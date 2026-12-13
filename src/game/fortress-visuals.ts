@@ -14,7 +14,7 @@ import * as THREE from 'three'
 import { clean } from './city-geo.ts'
 import { buildOutworks } from './outworks-visuals.ts'
 import { buildOutposts, valleyPlots } from './outposts-visuals.ts'
-import { footprint, type FortFeature, type WallSection } from './fortress.ts'
+import { footprint, lineCircles, rectCircles, type Circle, type FortFeature, type WallSection } from './fortress.ts'
 import { heightAt, naturalHeight, surfaceAt } from './terrain.ts'
 
 export const FORT_ART = {
@@ -1064,13 +1064,14 @@ function drawbridge(s: Sink, ft: Extract<FortFeature, { k: 'bridge' }>, gateFron
   const z1 = ft.z + ft.len / 2
   let n = 0
   for (let z = z0 + 0.3; z < z1; z += 0.6) {
-    const y = heightAt(ft.x, z) + 0.3
+    // flush with the ground you walk on (its top 0.06 m up), so feet stand on the planks, not in them
+    const y = heightAt(ft.x, z) - 0.03
     const g = new THREE.BoxGeometry(ft.w, 0.18, 0.56)
     g.rotateY((hash(n) - 0.5) * 0.02)
     s.add('plain', g.translate(ft.x, y, z), pick(LOOK.wood, n++))
   }
-  const yA = heightAt(ft.x, z0) + 0.3
-  const yB = heightAt(ft.x, z1) + 0.3
+  const yA = heightAt(ft.x, z0) + 0.02
+  const yB = heightAt(ft.x, z1) + 0.02
   for (const side of [-1, 1]) {
     const x = ft.x + side * (ft.w / 2 + 0.15)
     s.add('plain', rod(x, yA, z0, x, yB, z1, 0.25, 4), LOOK.wood[1])
@@ -1140,8 +1141,27 @@ export interface FortressLooks {
   breaksReady(): boolean
   /** swing a battery's catapult arm (10.5; 'battery-west' / 'battery-east'): false if there is none */
   fire(id: string): boolean
+  /** solid props the art drew (yard stores, farmhouses, carts, fences, stakes): circles for the colliders */
+  solids: Circle[]
   /** chunks (one LOD each): their names and draw calls near and far */
   info(): { slowestStageMs: number; chunks: { name: string; near: number; far: number; nearTris: number; farTris: number; showing: 'near' | 'far' | 'vfar' | 'gone' }[]; calls: number }
+}
+
+// Solid props (Tim, 13 Dec: "make me not be able to walk through it"): the base art says where its yard stores,
+// farmhouses, carts, fences, stakes and stalls stand while it draws them; `buildFortress` hands the circles to
+// world.ts, which adds them to the map's colliders (fighters, bots, the horde and the way-finding all see them).
+let solids: Circle[] = []
+/** a round solid prop at world (x, z) */
+export function solid(x: number, z: number, r: number): void {
+  solids.push({ x, z, r })
+}
+/** a solid box (centre, half sizes, yaw as `frame` / the features use it) */
+export function solidRect(x: number, z: number, hw: number, hd: number, yaw: number): void {
+  for (const c of rectCircles(x, z, hw, hd, yaw)) solids.push(c)
+}
+/** a solid fence or rail from a to b, `r` thick */
+export function solidLine(ax: number, az: number, bx: number, bz: number, r: number): void {
+  for (const c of lineCircles(ax, az, bx, bz, r)) solids.push(c)
 }
 
 /** A breakable part's look by the share of its health lost: 0 whole, 1 from a quarter, 2 from 60%, 3 broken. */
@@ -1155,6 +1175,7 @@ type ChunkName = string
 
 /** Draw the castle (MASTER_PLAN 10.4): call once per world build on a fortress map. */
 export function buildFortress(scene: THREE.Scene, fs: readonly FortFeature[]): FortressLooks {
+  solids = []
   const loader = new THREE.TextureLoader()
   const map = loader.load('./textures/japanese_stone_wall_col.jpg')
   map.colorSpace = THREE.SRGBColorSpace
@@ -1483,6 +1504,7 @@ export function buildFortress(scene: THREE.Scene, fs: readonly FortFeature[]): F
   setTimeout(() => idle(step), 0)
   return {
     breakables,
+    solids,
     breaksReady: () => deferred.length === 0,
     setBreak,
     breakIds: () => [...staged.keys()],

@@ -1,7 +1,7 @@
 // Tests for outposts.ts (Fortress Siege 10.16): the Long Road's valley and its five small bases, joined to the
 // Hollow Citadel by fortress.ts.
 import assert from 'node:assert/strict'
-import { FORT, featuresOf, footprint, fortLines, fortressColliders, fortressFeatures, type Circle, type FortFeature } from './fortress.ts'
+import { FORT, deckLift, featuresOf, footprint, fortLines, fortressColliders, fortressFeatures, type Circle, type FortFeature } from './fortress.ts'
 import { ROAD, ROAD_LINES_N, outsideValley, roadFeatures, roadX, valleyRow } from './outposts.ts'
 import { HOLLOW_CITADEL } from './map-defs.ts'
 import { mapProblem, useMap } from './maps.ts'
@@ -194,7 +194,20 @@ assert.ok(wallTop > floor + ROAD.wall.h * 0.7, `the valley wall stands (${wallTo
 for (const h of featuresOf(fs, 'hill')) assert.ok(heightAt(h.x, h.z) > heightAt(h.x, h.z - h.r - 6) + h.h * 0.7, `${h.id} is a hill`)
 const sxm = roadX(ROAD.ford.streamZ) + 40
 assert.ok(heightAt(sxm, ROAD.ford.streamZ) < heightAt(sxm, ROAD.ford.streamZ - 15) - ROAD.ford.depth, 'the stream is cut in')
-assert.ok(Math.abs(heightAt(br.x, br.z) - heightAt(br.x, br.z - 12)) < 0.6, 'the bridge carries the road over')
+// the bridge carries the road over on its humped deck (Tim, 13 Dec: walked on, not through): the planks' height
+// is the ground's, rising from flush at each end to rise + hump in the middle, and only on the bridge
+const deck = br.deck!
+const bank = heightAt(br.x, br.z - br.len / 2 - 2)
+assert.ok(deck && deck.rise > 0.2 && deck.hump > 0.2, 'the ford bridge has a deck')
+assert.ok(Math.abs(heightAt(br.x, br.z) - bank - (deck.rise + deck.hump)) < 0.25, `the deck's top in the middle (${(heightAt(br.x, br.z) - bank).toFixed(2)} over the bank)`)
+assert.ok(Math.abs(heightAt(br.x, br.z - br.len / 2 + 0.05) - heightAt(br.x, br.z - br.len / 2 - 0.3)) < 0.12, 'flush with the bank at its end')
+for (let z = br.z - br.len / 2 - 1; z < br.z + br.len / 2 + 1; z += 0.5) {
+  const step = Math.abs(heightAt(br.x, z + 0.5) - heightAt(br.x, z))
+  assert.ok(step < 0.2, `no step on the deck at z ${z.toFixed(1)}`)
+}
+assert.ok(heightAt(br.x + br.w / 2 + 2, br.z) < heightAt(br.x, br.z) - 0.6, 'the stream beside it is lower than the deck')
+assert.equal(deckLift({ x: 0, z: 0, hx: 4, hz: 8, rise: 0.35, hump: 0.45 }, 5, 0), 0, 'nothing past its side')
+assert.equal(deckLift({ x: 0, z: 0, hx: 4, hz: 8, rise: 0.35, hump: 0.45 }, 0, 9), 0, 'nothing past its end')
 // slopes a fighter walks: the road climbs nowhere steeper than 1 in 4
 for (let z = ROAD.camp.z; z < -170; z += 4) {
   const a = heightAt(roadX(z), z)

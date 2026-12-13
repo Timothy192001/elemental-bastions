@@ -1480,6 +1480,8 @@ export function buildWorld(scene: THREE.Scene): World {
   // The Hollow Citadel's castle (Fortress Siege 10.4; placed at world height itself).
   const fortDef = currentMap().fortress
   const fortLooks = fortDef ? buildFortress(scene, fortressFeatures(fortDef)) : null
+  // the props its art drew solid (yard stores, farmhouses, carts, fences, the hills' stakes)
+  if (fortLooks) for (const c of fortLooks.solids) colliders.push(c)
   // The land past the rim and, on some maps, a great city on the horizon (scenery only).
   buildBackdrop(scene, currentMap().backdrop ?? null)
   // Look plan Step 75.3: layered far mountains in haze on maps with no backdrop (not the citadel's road)

@@ -13,11 +13,11 @@
 // and this file imports it back), so the colour lists below are plain numbers.
 
 import * as THREE from 'three'
-import { LOOK, Sink, banner, brazier, bx, cyl, featureBlocker, frame, gable, hash, pick, rod, slateRoof, tower } from './fortress-visuals.ts'
+import { LOOK, Sink, banner, brazier, bx, cyl, featureBlocker, frame, gable, hash, pick, rod, slateRoof, solid, solidLine, solidRect, tower } from './fortress-visuals.ts'
 import { CANVAS, CHAR, EMBER, EMBER_CORE, RAW, ROPE, STONE_BALL, WOOD, campFire, cart, gy, nearOnly, type F, type WorksKit } from './outworks-visuals.ts'
 import type { FortFeature, Pt } from './fortress.ts'
 import { outsideValley, roadX, valleyWalls } from './outposts.ts'
-import { naturalHeight } from './terrain.ts'
+import { heightAt, naturalHeight } from './terrain.ts'
 import { smokeMesh, type Plume } from './smoke-visuals.ts'
 
 const THATCH = [0x8b7650, 0x7d6a48, 0x96805a, 0x85704b]
@@ -158,6 +158,7 @@ function borderYard(s: Sink, fs: readonly FortFeature[], seed: number): Pt | nul
     }
     n.world()
   })
+  solidRect(x0 + 3.45, cz - 2.5, 1.5, 1, 0)
   for (let i = 0; i < 6; i++) {
     const x = x0 + 2.5 + (i % 3) * 0.95
     const z = cz - 3 + Math.floor(i / 3) * 1
@@ -175,6 +176,7 @@ function borderYard(s: Sink, fs: readonly FortFeature[], seed: number): Pt | nul
   }
   const tx = cx + 6
   const tz = cz + 6
+  solidRect(tx, tz, 1.3, 0.45, 0)
   s.add('plain', bx(2.6, 0.5, 0.8).translate(tx, gy(tx, tz) + 0.25, tz), pick(WOOD, seed + 9))
   s.add('plain', new THREE.BoxGeometry(2.4, 0.05, 0.6).translate(tx, gy(tx, tz) + 0.46, tz), STREAM, false)
   return { x: cx, z: cz }
@@ -266,13 +268,11 @@ function fordBanks(s: Sink, ft: F<'stream'>, bridge: F<'bridge'> | undefined, se
 }
 
 function fordBridge(s: Sink, ft: F<'bridge'>, seed: number): void {
-  // along z (yaw 0): planks laid across, a gentle hump, two stringers under it, posts into the stream, rails
+  // along z (yaw 0): planks laid across, a gentle hump, two stringers under it, posts into the stream, rails. The
+  // hump is the ground's own (fortress.ts `deckLift`, in heightAt), so the planks lie where everyone walks.
   const along = ft.len
   const count = Math.round(along / 0.42)
-  const top = (z: number) => {
-    const t = (z - (ft.z - along / 2)) / along
-    return Math.max(gy(ft.x - ft.w / 2, z), gy(ft.x + ft.w / 2, z), gy(ft.x, z)) + 0.35 + Math.sin(Math.PI * Math.max(0, Math.min(1, t))) * 0.45
-  }
+  const top = (z: number) => heightAt(ft.x, Math.max(ft.z - along / 2, Math.min(ft.z + along / 2, z))) + 0.03
   s.world()
   for (let i = 0; i < count; i++) {
     const z = ft.z - along / 2 + (i + 0.5) * (along / count)
@@ -317,6 +317,8 @@ function hillStakes(s: Sink, hill: F<'hill'>, gateX: number, seed: number): void
     const z = hill.z + oz * r
     // the way up to the gate (south) stays open
     if (oz < 0 && Math.abs(x - gateX) < 4) continue
+    // the ring is solid: a circle where the stakes lean out over the slope
+    solid(x + ox * 0.7, z + oz * 0.7, 0.85)
     const y = gy(x, z)
     // crossed stakes leaning out and down the slope: a cheval-de-frise of sharpened poles
     for (const k of [-1, 1]) {
@@ -528,6 +530,7 @@ function villageSquare(s: Sink, cx: number, cz: number, seed: number): void {
   const wx = cx - 9
   const wz = cz + 6
   const wyy = gy(wx, wz)
+  solid(wx, wz, 1.35)
   s.add('stone', cyl(1.1, 1.2, 1, 14).translate(wx, wyy + 0.3, wz), pick(LOOK.stone, seed))
   s.add('plain', new THREE.CircleGeometry(0.85, 14).rotateX(-Math.PI / 2).translate(wx, wyy + 0.55, wz), 0x0f1312, false)
   for (const side of [-1, 1]) s.add('plain', rod(wx + side * 1.05, wyy + 0.6, wz, wx + side * 1.05, wyy + 2.6, wz, 0.08, 5), pick(TIMBER, seed + side))
@@ -539,12 +542,14 @@ function villageSquare(s: Sink, cx: number, cz: number, seed: number): void {
     const x = cx + 9 + i * 4.2
     const z = cz - 8.5
     const y = gy(x, z)
+    solidRect(x, z, 1.65, 1, 0)
     for (const [dx, dz] of [[-1.5, -0.8], [1.5, -0.8], [-1.5, 0.8], [1.5, 0.8]]) s.add('plain', rod(x + dx, y - 0.2, z + dz, x + dx, y + 2.2 - (dz > 0 ? 0.3 : 0), z + dz, 0.05, 4), pick(WOOD, seed + i + dx), false)
     s.add('plain', new THREE.BoxGeometry(3.3, 0.06, 2).rotateX(-0.15).translate(x, y + 2.05, z), pick(CANVAS, seed + i))
     s.add('plain', bx(3, 0.1, 1.2).translate(x, y + 0.85, z - 0.2), pick(WOOD, seed + i * 2), false)
     for (let q = 0; q < 3; q++) s.add('plain', cyl(0.28, 0.2, 0.3, 8).translate(x - 1 + q, y + 1.05, z - 0.2), pick(RAW, seed + q + i), false)
   }
   // rice bales stacked by the east wall of the square
+  solidRect(cx + 5.6, cz + 9, 2, 0.45, 0)
   for (let i = 0; i < 7; i++) {
     const x = cx + 4 + (i % 4) * 0.95 - (i >= 4 ? -0.45 : 0)
     const z = cz + 9
@@ -665,7 +670,9 @@ function horsePen(s: Sink, x: number, z: number, seed: number): void {
       const pz = a.z + ((b.z - a.z) * q) / n
       s.add('plain', rod(px, gy(px, pz) - 0.3, pz, px, gy(px, pz) + 1.3, pz, 0.08, 5), pick(WOOD, seed + q + i), q % 2 === 0)
     }
-    // the west side has a gap (the way in) in its rails
+    // the west side has a gap (the way in) in its rails; the rest of the fence is solid
+    if (i === 3) solidLine(a.x, a.z, (a.x + b.x) / 2, (a.z + b.z) / 2 + 1, 0.3)
+    else solidLine(a.x, a.z, b.x, b.z, 0.3)
     for (const hy of [0.55, 1.15]) {
       if (i === 3) {
         const m = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }
@@ -693,6 +700,7 @@ function vanguardCamp(s: Sink, cx: number, cz: number, seed: number): void {
     const x = cx + dx
     const z = cz + dz
     const y = gy(x, z)
+    solid(x, z, 0.9)
     s.add('plain', cyl(0.75, 0.75, 1.1, 14).rotateZ(Math.PI / 2).translate(x, y + 1.1, z), 0x5a2a1e)
     for (const e of [-0.56, 0.56]) s.add('plain', new THREE.CircleGeometry(0.72, 14).rotateY((e * Math.PI) / 1.12).translate(x + e, y + 1.1, z), LOOK.bone, false)
     for (const e of [-0.4, 0.4]) s.add('plain', rod(x + e, y, z - 0.5, x + e, y + 0.8, z, 0.05, 4), pick(TIMBER, seed + e), false)
@@ -701,6 +709,7 @@ function vanguardCamp(s: Sink, cx: number, cz: number, seed: number): void {
     const x = cx + rx
     const z = cz + rz
     const y = gy(x, z)
+    solidRect(x, z, 1.45, 0.4, ry)
     s.at(frame(x, 0, z, Math.sin(ry), Math.cos(ry)))
     for (const lx of [-1.3, 1.3]) s.add('plain', bx(0.12, 1.4, 0.12).translate(lx, y + 0.7, 0), pick(TIMBER, seed + lx), false)
     s.add('plain', bx(2.8, 0.1, 0.1).translate(0, y + 1.25, 0), pick(TIMBER, seed + 4), false)
@@ -722,6 +731,7 @@ function vanguardCamp(s: Sink, cx: number, cz: number, seed: number): void {
     s.world()
   }
   // the commander's stores
+  solidRect(cx - 12.05, cz + 10.5, 1.5, 1, 0)
   for (let i = 0; i < 6; i++) {
     const x = cx - 13 + (i % 3) * 0.95
     const z = cz + 10 + Math.floor(i / 3)
@@ -736,6 +746,7 @@ function vanguardCamp(s: Sink, cx: number, cz: number, seed: number): void {
 /** A stone lantern (a tōrō) by the road at world (x, z). */
 function stoneLantern(s: Sink, x: number, z: number, seed: number): void {
   const y = gy(x, z)
+  solid(x, z, 0.55)
   const c = pick(LANTERN_STONE, seed)
   s.add('plain', cyl(0.42, 0.5, 0.3, 6).translate(x, y + 0.1, z), c)
   s.add('plain', cyl(0.15, 0.18, 1.0, 8).translate(x, y + 0.75, z), c)
@@ -749,6 +760,7 @@ function stoneLantern(s: Sink, x: number, z: number, seed: number): void {
 /** A wooden road marker: a square post with a little roof, leaning a bit. */
 function marker(s: Sink, x: number, z: number, seed: number): void {
   const y = gy(x, z)
+  solid(x, z, 0.25)
   const lean = (hash(seed) - 0.5) * 0.25
   s.add('plain', rod(x, y - 0.4, z, x + lean, y + 1.9, z, 0.12, 4), pick(TIMBER, seed))
   s.add('plain', new THREE.ConeGeometry(0.32, 0.3, 4).rotateY(Math.PI / 4).translate(x + lean, y + 2.05, z), pick(WOOD, seed + 1), false)
@@ -946,6 +958,7 @@ function paddy(s: Sink, p: Plot, seed: number): void {
 function farmstead(s: Sink, p: Plot, seed: number): void {
   const house: F<'building'> = { k: 'building', line: 0, id: 'farm', kind: 'house', x: p.x - p.hx * 0.25, z: p.z + p.hz * 0.2, w: 8, d: 6, h: 4.8, yaw: p.yaw }
   farmhouse(s, house, { x: 0, z: -1 }, seed)
+  solidRect(house.x, house.z, house.w / 2, house.d / 2, house.yaw)
   s.world()
   // a broken fence of posts and rails round the yard (some posts gone)
   const corners: Pt[] = [{ x: p.x - p.hx, z: p.z - p.hz }, { x: p.x + p.hx, z: p.z - p.hz }, { x: p.x + p.hx, z: p.z + p.hz }, { x: p.x - p.hx, z: p.z + p.hz }]
@@ -965,6 +978,8 @@ function farmstead(s: Sink, p: Plot, seed: number): void {
       const x1 = a.x + (b.x - a.x) * t1
       const z1 = a.z + (b.z - a.z) * t1
       s.add('plain', rod(x0, gy(x0, z0) - 0.3, z0, x0, gy(x0, z0) + 1.1, z0, 0.07, 4), pick(WOOD, q))
+      // a standing rail is solid; where it is down (or the post is gone) the yard can be walked into
+      if (hash(q * 3) < 0.7) solidLine(x0, z0, x1, z1, 0.3)
       if (hash(q * 3) < 0.7) s.add('plain', rod(x0, gy(x0, z0) + 0.8, z0, x1, gy(x1, z1) + 0.8 - (hash(q * 5) < 0.2 ? 0.7 : 0), z1, 0.045, 4), pick(RAW, q), false)
     }
   }
@@ -972,6 +987,7 @@ function farmstead(s: Sink, p: Plot, seed: number): void {
   const hx = p.x + p.hx * 0.55
   const hz = p.z - p.hz * 0.4
   const hy = gy(hx, hz)
+  solid(hx, hz, 1.3)
   s.add('plain', new THREE.ConeGeometry(1.3, 2.6, 9).translate(hx, hy + 1.3, hz), pick(THATCH, seed + 1))
   s.add('plain', rod(hx, hy + 2.4, hz, hx, hy + 3.2, hz, 0.05, 4), pick(TIMBER, seed), false)
   cart(s, p.x + p.hx * 0.5, p.z + p.hz * 0.45, p.yaw + 1.2, hash(seed * 3) < 0.5, seed + 2)

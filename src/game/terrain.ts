@@ -6,7 +6,7 @@
 import { BASE_POS, FIELD_LIMIT, ORDER_IDS, WORLD_HALF, type ElementId } from './elements.ts'
 import { BASTIONS, type Bowl, type HazardZone, type MapDef, type Ridge } from './map-defs.ts'
 import { bowlHeight, edgeColliders, lakeGround, stepsGround, tooDeep } from './caldera.ts'
-import { fortressFeatures, fortressGround, type GroundShape } from './fortress.ts'
+import { DECK, deckLift, fortressFeatures, fortressGround, type GroundShape } from './fortress.ts'
 import { outsideValley } from './outposts.ts'
 
 export type { FlatZone, Ridge } from './map-defs.ts'
@@ -101,6 +101,11 @@ function setGroundShapes(list: GroundShape[]): void {
       x1 = Math.max(sh.ax, sh.bx) + sh.half
       z0 = Math.min(sh.az, sh.bz) - sh.half
       z1 = Math.max(sh.az, sh.bz) + sh.half
+    } else if (sh.t === 'deck') {
+      x0 = sh.x - sh.hx - DECK.skirt
+      x1 = sh.x + sh.hx + DECK.skirt
+      z0 = sh.z - sh.hz
+      z1 = sh.z + sh.hz
     } else if (sh.t === 'fill') {
       x0 = sh.x - sh.hx - sh.edge
       x1 = sh.x + sh.hx + sh.edge
@@ -162,6 +167,8 @@ function shapeHeight(x: number, z: number, h: number): number {
       } else if (sh.t === 'fill') {
         const m = Math.max(Math.abs(x - sh.x) - sh.hx, Math.abs(z - sh.z) - sh.hz)
         fill = Math.max(fill, m <= 0 ? 1 : m >= sh.edge ? 0 : 1 - smooth01(m / sh.edge))
+      } else if (sh.t === 'deck') {
+        raise = Math.max(raise, deckLift(sh, x, z))
       } else if (sh.t === 'raise') {
         // the rock: full height a little inside its edges
         const m = Math.max(sh.x0 - x, x - sh.x1, sh.z0 - z, z - sh.z1)

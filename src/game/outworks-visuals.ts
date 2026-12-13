@@ -13,7 +13,7 @@
 // Nothing here may run at module load: fortress-visuals.ts imports this file and this file imports it back.
 
 import * as THREE from 'three'
-import { LOOK, Sink, banner, brazier, bx, cyl, frame, hash, mergeAll, pick, rod, slateRoof, type Mats } from './fortress-visuals.ts'
+import { LOOK, Sink, banner, brazier, bx, cyl, frame, hash, mergeAll, pick, rod, slateRoof, solidLine, solidRect, type Mats } from './fortress-visuals.ts'
 import type { FortFeature, Pt } from './fortress.ts'
 import { heightAt, surfaceAt } from './terrain.ts'
 import { crestSvg, getWarband } from './army-builder.ts'
@@ -726,6 +726,7 @@ function camp(k: WorksKit, ft: F<'camp'>, seed: number): void {
   const tx = ft.x
   const tz = ft.z - 3
   s.world()
+  solidRect(tx, tz, 1.7, 1.15, 0)
   s.add('plain', bx(3.2, 0.12, 2.1).translate(tx, base + 0.82, tz), pick(WOOD, seed))
   for (const [dx, dz] of [[-1.4, -0.85], [1.4, -0.85], [-1.4, 0.85], [1.4, 0.85]]) s.add('plain', bx(0.12, 0.8, 0.12).translate(tx + dx, base + 0.4, tz + dz), pick(WOOD, seed + 1), false)
   s.add('plain', bx(2.6, 0.02, 1.6).translate(tx, base + 0.89, tz), 0xcbb994, false)
@@ -744,6 +745,7 @@ function camp(k: WorksKit, ft: F<'camp'>, seed: number): void {
     [1.6, half.z, half.x, half.z],
   ]
   for (const [ax, az, bx2, bz2] of runs) {
+    solidLine(tx + ax, tz + az, tx + bx2, tz + bz2, 0.3)
     const len = Math.hypot(bx2 - ax, bz2 - az)
     const n = Math.max(1, Math.round(len / 3))
     for (let i = 0; i < n; i++) {
@@ -790,6 +792,7 @@ function camp(k: WorksKit, ft: F<'camp'>, seed: number): void {
     const Wd = big ? 3.8 : 2.8
     const Ht = big ? 2.6 : 2.1
     s.at(frame(x, 0, z, -Math.sin(a), -Math.cos(a)))
+    solidRect(x, z, Wd / 2, L / 2, a + Math.PI)
     // a ridge tent: ridge from the door to the back (local z), the canvas to the ground
     const sh = new THREE.Shape()
     sh.moveTo(-Wd / 2, 0)
@@ -819,6 +822,7 @@ function camp(k: WorksKit, ft: F<'camp'>, seed: number): void {
     const x = ft.x + rx
     const z = ft.z + rz
     const y = gy(x, z)
+    solidRect(x, z, 1.45, 0.4, ry)
     s.at(frame(x, 0, z, Math.sin(ry), Math.cos(ry)))
     for (const lx of [-1.3, 1.3]) s.add('plain', bx(0.12, 1.4, 0.12).translate(lx, y + 0.7, 0), pick(WOOD, seed + lx), false)
     s.add('plain', bx(2.8, 0.1, 0.1).translate(0, y + 1.25, 0), pick(WOOD, seed + 4), false)
@@ -829,6 +833,7 @@ function camp(k: WorksKit, ft: F<'camp'>, seed: number): void {
     }
     s.world()
   }
+  solidRect(ft.x - 11, ft.z - 11, 1.6, 1.6, 0)
   for (let i = 0; i < 7; i++) {
     const x = ft.x - 12 + (i % 3) * 0.95 + hash(seed + i) * 0.2
     const z = ft.z - 12 + Math.floor(i / 3) * 1.0
@@ -887,6 +892,7 @@ function camp(k: WorksKit, ft: F<'camp'>, seed: number): void {
 /** A two-wheeled cart at world (x, z), turned `yaw`; broken: one wheel off, the bed tipped, the load spilled. */
 export function cart(s: Sink, x: number, z: number, yaw: number, broken: boolean, seed: number): void {
   const y = gy(x, z)
+  solidRect(x, z, 1, 1.7, yaw)
   s.at(frame(x, 0, z, Math.sin(yaw), Math.cos(yaw)))
   const tip = broken ? 0.28 : 0
   const bed = bx(1.8, 0.14, 3.0).rotateZ(tip).translate(0, y + 0.8 - tip * 0.9, 0)

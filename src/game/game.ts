@@ -13919,6 +13919,15 @@ export class Game {
           }
         },
         /** Fortress Siege (10.9): make a siege tool where the player stands (as a band soldier would; not the element power). */
+        /** Fortress Siege: the map's feature list (checks of what is solid and walkable). */
+        fortFeatures() {
+          return self.assault ? self.fort : null
+        },
+        /** The ground height here and the player's feet over it (bridge decks). */
+        groundHere(x: number, z: number) {
+          const p = self.player()
+          return { h: heightAt(x, z), feet: p ? heightAt(p.x, p.z) + p.mv.y : 0 }
+        },
         siegeTool(kind: ToolKind) {
           const p = self.player()
           if (!p) return null

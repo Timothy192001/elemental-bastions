@@ -119,7 +119,7 @@ console.log('surfaceAt ok')
   }
   // crossings and the drawbridge are not cut
   for (const c of featuresOf(fs, 'crossing')) assert.ok(Math.abs(naturalHeight(c.x, c.z) - heightAt(c.x, c.z)) < 0.05, `crossing at ${c.x}, ${c.z}`)
-  const br = featuresOf(fs, 'bridge')[0]
+  const br = featuresOf(fs, 'bridge').find((b) => !b.deck)!
   assert.ok(Math.abs(naturalHeight(br.x, br.z) - heightAt(br.x, br.z)) < 0.05, 'the drawbridge')
   // the moat is cut its water depth plus half a metre
   const mz = featuresOf(fs, 'moat')[0].pts[0].z
