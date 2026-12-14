@@ -14,11 +14,12 @@ body[data-state='play'].ebo-pad #ebo-strip{display:flex}
 .ebo-key.sq{border-radius:6px;min-width:22px;height:22px;font-size:12px}
 .ebo-name{min-width:96px}
 .ebo-arrows{opacity:.8;font-size:12px;letter-spacing:2px}
-#ebo-card{margin:10px auto 0;max-width:560px;display:none;grid-template-columns:auto 1fr;gap:4px 12px;text-align:left;font:500 13px/1.3 system-ui,sans-serif;color:#eadfc4;
+#ebo-card{margin:10px auto 0;max-width:780px;display:none;grid-template-columns:auto 1fr auto 1fr;gap:3px 10px;text-align:left;font:500 13px/1.3 system-ui,sans-serif;color:#eadfc4;
   background:rgba(14,10,6,.55);border:1px solid rgba(214,180,106,.3);border-radius:12px;padding:10px 14px}
 body.ebo-pad #ebo-card{display:grid}
+@media (max-height:500px){body.ebo-pad #ebf-pause{grid-auto-flow:column;place-content:center;gap:10px}body.ebo-pad .ebf-sheet{width:min(400px,100%)}#ebo-card{margin:0;max-width:340px;grid-template-columns:auto 1fr;padding:6px 10px;gap:1px 8px;font-size:11px}#ebo-card h4{grid-column:1/3;font-size:11px;margin-bottom:2px}}
 #ebo-card b{color:#ffd76a;font-weight:700;white-space:nowrap;text-align:right}
-#ebo-card h4{grid-column:1/3;margin:0 0 4px;font:700 13px/1.2 system-ui,sans-serif;color:#f6e2a6;text-align:center;letter-spacing:.05em}
+#ebo-card h4{grid-column:1/5;margin:0 0 4px;font:700 13px/1.2 system-ui,sans-serif;color:#f6e2a6;text-align:center;letter-spacing:.05em}
 `
 
 export interface PadHud {

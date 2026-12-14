@@ -1784,7 +1784,8 @@ export class Game {
     const raw = Math.min(0.05, paceFrame(this.pacer, Math.max(0, elapsed)))
     this.input.sample()
     const look = this.input.takeLook()
-    this.takeEdges()
+    // test hook freezeSim: a press stays for advanceSim instead of being spent on a frame that does not step
+    if (!(this.simFrozen && this.phase === 'play')) this.takeEdges()
 
     const time = now / 1000
     this.wheel?.show(this.phase === 'play' && !this.paused && !this.storm.active) // Tim 12 Dec
