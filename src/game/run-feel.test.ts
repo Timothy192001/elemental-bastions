@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { RUN_FEEL, chestLift, followMean, gaitWeight, hipShift, maxRise, untwist, wrapAngle } from './run-feel.ts'
+import { RUN_FEEL, chestLift, followMean, gaitWeight, hipShift, maxRise, untwist, wrapAngle, strideSpeed } from './run-feel.ts'
 
 // no change at a walk, full at a jog
 assert.equal(gaitWeight(1.4), 0)
@@ -40,5 +40,19 @@ assert.ok(Math.abs(wrapAngle(3 * Math.PI) - Math.PI) < 1e-9 || Math.abs(wrapAngl
 // chest: the sprint is lifted most
 assert.ok(chestLift(0, 1) > chestLift(1, 0))
 assert.equal(chestLift(0, 0), 0)
+
+// the stride's own speed: quick to catch up, a step or two to wind down, and it does reach a stand
+{
+  let up = 0
+  for (let i = 0; i < 12; i++) up = strideSpeed(up, 7.5, 1 / 60) // 0.2 s
+  assert.ok(up > 7.5 * 0.9, `up ${up}`)
+  let down = 7.5
+  for (let i = 0; i < 12; i++) down = strideSpeed(down, 0, 1 / 60)
+  assert.ok(down > 7.5 * 0.15 && down < 7.5 * 0.4, `down ${down}`)
+  for (let i = 0; i < 60; i++) down = strideSpeed(down, 0, 1 / 60)
+  assert.equal(down, 0)
+  // never past the real speed either way
+  assert.ok(strideSpeed(3, 5, 1) <= 5 && strideSpeed(5, 3, 1) >= 3)
+}
 
 console.log('run-feel tests passed')

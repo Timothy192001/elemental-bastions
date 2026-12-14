@@ -11,7 +11,8 @@
 // decides what the body looks like doing them.
 import { WORN_EDGE, edgeVertices } from './worn-edges.ts'
 import { KATA_HIT, LEG_CLIPS, castOnTheMove, castPace } from './move-anim.ts'
-import { FLOW, cutHit, settleAt, strikeWarp } from './attack-flow.ts'
+import { HIT_SWAY, headExtra, kickSway, makeSway, stepSway, swayResting } from './hit-sway.ts'
+import { BLEND, CARRY, FLOW, carryStep, cutHit, handOver, settleAt, springTo, strikeWarp } from './attack-flow.ts'
 import * as THREE from 'three'
 import { REACT, downPhase, flinch, type HitSide } from './react.ts'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
@@ -28,7 +29,7 @@ import { FLIGHT_FEEL, bankFor, glideBob, launchSpin, launchWeight, pitchFor, tum
 import { EXPRESSIONS, pickExpression, type ExprShape, type FaceExpr } from './face-expr.ts'
 import { makeIdle, stepIdle, glanceLead } from './idle.ts'
 import { LIFE, blinkGap, breathDepth, breathRate, headLead, persona, postureSway, stepExertion, tiredRun, windedHunch } from './life-motion.ts'
-import { RUN_FEEL, chestLift, followMean, gaitWeight, hipShift, maxRise, untwist } from './run-feel.ts'
+import { RUN_FEEL, chestLift, followMean, gaitWeight, hipShift, maxRise, strideSpeed, untwist } from './run-feel.ts'
 import { FINGERS, SHAPES, blendCurls, copyCurls, pickHandShapes, type HandCurls, type HandShape } from './hand-pose.ts'
 
 const FILE: Record<ElementId, string> = { fire: 'Fire', water: 'Water', earth: 'Earth', air: 'Wind' }
@@ -329,8 +330,6 @@ const HARD_LANDING = 0.9 // landImpact from which a landing is a hard crouch (a 
 // the soft landing's knee bend: a spring on the hips' drop, kicked by the landing
 const DIP_K = 130
 const DIP_C = 17
-const FADE_IN = 12 // per second
-const FADE_OUT = 6
 // Seconds for one full-body action to cross-fade into the next.
 const CROSS = 0.16
 
@@ -361,6 +360,24 @@ export class CaptainAnimator {
   private overUntil = 0 // seconds of the current one-shot left (Infinity = until state changes)
   // fluid strikes (attack-flow.ts): the strike clip being re-timed, its even-paced clock, pace, length and strike time
   private warpA: THREE.AnimationAction | null = null
+  // the move being handed over from (attack-flow.ts `handOver`), its weight share and upper-body flag then
+  private prevAct: THREE.AnimationAction | null = null
+  private prevT = 0
+  private prevUpper = 1
+  private overWV = 0
+  private sway = makeSway()
+  private spine02: THREE.Object3D | null = null
+  private strideV = 0
+  private inShare = 1
+  // the forward step carried into the next move (attack-flow.ts `carryStep`), in the body's frame: applied as
+  // carryG * (carryBase + carryD * share), share being the new move's hand-over (or the fade back to the stance)
+  private carryBase = new THREE.Vector2()
+  private carryD = new THREE.Vector2()
+  private carryG = 0
+  private carryGV = 0
+  private carryOut = false
+  private carryNow = new THREE.Vector2()
+  private pelvisTracks = new Map<THREE.AnimationClip, THREE.Interpolant | null>()
   private warpT = 0
   private warpRate = 1
   private warpLen = 0
@@ -587,7 +604,18 @@ export class CaptainAnimator {
     this.unwarp()
     // Cross-fade: the old action fades out on its own while the new one takes its weight, so one
     // move flows into the next instead of snapping through the base pose.
-    if (this.over && this.over !== a) this.over.fadeOut(CROSS)
+    this.beginCarry(this.over, a)
+    if (this.over && this.over !== a) {
+      // hand over: the old move eases out as this one eases in (both by `handOver`), so nothing jumps.
+      // A third move during a hand-over: the oldest, already mostly gone, fades out by itself.
+      if (this.prevAct && this.prevAct !== a) this.prevAct.fadeOut(CROSS)
+      if (this.prevAct === a) this.prevAct = null
+      if (this.overW > 0.02) {
+        this.prevUpper = this.over.getEffectiveWeight() / Math.max(1e-3, this.overW)
+        this.prevAct = this.over
+        this.prevT = 0
+      } else this.over.stop()
+    }
     a.reset()
     a.timeScale = timeScale
     a.setEffectiveWeight(1)
@@ -619,11 +647,16 @@ export class CaptainAnimator {
       if (s.hits > this.lastHits) {
         this.flinchT = 0
         this.flinchSide = s.hitSide
+        // the blow bends the body above its planted feet (hit-sway.ts), harder for a stagger
+        if (s.alive) kickSway(this.sway, s.hitSide, s.staggered || s.stunned ? HIT_SWAY.heavy : 1)
       }
       this.lastHits = s.hits
     }
     if (s.recoils !== this.lastRecoils) {
-      if (s.recoils > this.lastRecoils) this.recoilT = 0
+      if (s.recoils > this.lastRecoils) {
+        this.recoilT = 0
+        kickSway(this.sway, 'front', HIT_SWAY.blocked)
+      }
       this.lastRecoils = s.recoils
     }
     const down = s.alive ? downPhase(s.downT) : 'up'
@@ -761,13 +794,29 @@ export class CaptainAnimator {
     if (this.overKey === 'down' && !this.downNow) this.overUntil = 0
     if (this.overKey.startsWith('dash-') && s.dashT < 0) this.overUntil = 0
     const overActive = this.over !== null && this.overUntil > 0
-    this.overW += ((overActive ? 1 : 0) - this.overW) * Math.min(1, dt * (overActive ? FADE_IN : FADE_OUT))
+    if (!overActive && this.over && !this.carryOut) this.beginCarry(this.over, null)
+    // a spring, not a straight ease: the move comes in and lets go without a kick on the first frame
+    ;[this.overW, this.overWV] = springTo(this.overW, this.overWV, overActive ? 1 : 0, overActive ? BLEND.inRate : BLEND.outRate, dt)
+    this.overW = Math.max(0, Math.min(1, this.overW))
     if (!overActive && this.overW < 0.02 && this.over) {
       this.over.stop()
       this.over = null
       this.overKey = ''
+      this.overW = 0
+      this.overWV = 0
     }
-    if (this.over) this.over.setEffectiveWeight(this.overW * (this.upperCast ? UPPER_W : 1))
+    let inShare = 1
+    if (this.prevAct) {
+      this.prevT += dt
+      inShare = handOver(this.prevT)
+      if (inShare >= 1 || !this.over) {
+        this.prevAct.stop()
+        this.prevAct = null
+        inShare = 1
+      } else this.prevAct.setEffectiveWeight(this.overW * this.prevUpper * (1 - inShare))
+    }
+    this.inShare = inShare
+    if (this.over) this.over.setEffectiveWeight(this.overW * (this.upperCast ? UPPER_W : 1) * inShare)
 
     // Katana: drawn for sword moves and blocking, sheathed a little after (bending is bare-handed).
     if (s.comboStep >= 0 || s.blocking) this.swordT = SWORD_HOLD
@@ -786,7 +835,10 @@ export class CaptainAnimator {
       // (held until the leftover speed is gone, so no run cycle flickers in)
       if ((!s.dodging && s.speed <= STAND_SPEED) || this.sideT > 0.6 || s.dodgeRoll || s.dodgeAir || !s.grounded || !s.alive) this.sideT = -1
     }
-    const v = s.grounded && this.sideT < 0 ? s.speed : 0
+    // the stride reads the body's speed a little behind (run-feel.ts `strideSpeed`): a stop winds down over a step
+    this.strideV = strideSpeed(this.strideV, s.grounded && this.sideT < 0 && s.alive ? s.speed : 0, dt)
+    if (!s.grounded || this.sideT >= 0 || !s.alive || s.dodging) this.strideV = s.grounded && this.sideT < 0 && s.alive ? s.speed : 0
+    const v = this.strideV
     const w = [0, 0, 0, 0]
     let lo = 0
     let u = 0
@@ -840,6 +892,7 @@ export class CaptainAnimator {
     this.procBones.forEach((b, i) => this.procSaved[i].copy(b.quaternion))
     if (pelvis) this.pelvisSaved.copy(pelvis.position)
     this.procDirty = true
+    this.applyCarry(dt, s)
     // realism pass: a calmer, longer-backed run (run-feel.ts); the feet stay where the clip put them
     if (!this.lite) this.applyGait(dt, s, w[2], w[3])
     this.applyLook(dt, s)
@@ -849,6 +902,7 @@ export class CaptainAnimator {
     this.applyIdle(dt, standing, s)
     this.applyJump(dt, s)
     if (!this.lite) this.applySettle()
+    this.applySway(dt, s)
     this.applyGuard(dt, s)
     // drawn at the crowd level (step 3): the touches too small to see that far off are skipped
     if (!this.lite) this.plantFeet(dt, s)
@@ -974,7 +1028,7 @@ export class CaptainAnimator {
   private applyGait(dt: number, s: CaptainState, jogW: number, sprintW: number): void {
     const moving = s.alive && s.grounded && !s.dodging && !s.flying && this.sideT < 0
     const legsFree = this.upperCast ? 1 : 1 - this.overW
-    const want = moving ? gaitWeight(s.speed) * legsFree : 0
+    const want = moving ? gaitWeight(this.strideV) * legsFree : 0
     this.gaitW += (want - this.gaitW) * (1 - Math.exp(-8 * dt))
     const pelvis = this.idleBones.pelvis
     if (!pelvis?.parent || this.legs.length < 2) return
@@ -1161,6 +1215,74 @@ export class CaptainAnimator {
     }
   }
 
+  /** The pelvis's place (its parent's space) in a clip at a time, or null when the clip does not move it. */
+  private pelvisIn(clip: THREE.AnimationClip, time: number, out: THREE.Vector3): THREE.Vector3 | null {
+    let it = this.pelvisTracks.get(clip)
+    if (it === undefined) {
+      const name = this.idleBones.pelvis?.name
+      const tr = name ? clip.tracks.find((t) => t.name === `${name}.position`) : undefined
+      it = tr ? tr.createInterpolant() : null
+      this.pelvisTracks.set(clip, it)
+    }
+    if (!it) return null
+    const v = it.evaluate(Math.max(0, Math.min(clip.duration, time)))
+    return out.set(v[0], v[1], v[2])
+  }
+
+  /** A strike or cast is handing over to `to` (null: fading back to the run / stance): carry its forward step. */
+  private beginCarry(from: THREE.AnimationAction | null, to: THREE.AnimationAction | null): void {
+    // whatever is carried now becomes the base, so nothing jumps
+    this.carryBase.copy(this.carryNow)
+    this.carryD.set(0, 0)
+    this.carryG = this.carryNow.lengthSq() > 1e-8 ? 1 : 0
+    this.carryGV = 0
+    this.carryOut = to === null
+    const pelvis = this.idleBones.pelvis
+    const key = this.overKey
+    const strike = key.startsWith('cast-') || key.startsWith(`${this.element}-`)
+    if (!from || !pelvis?.parent || !strike || this.upperCast || this.overW < 0.3) return
+    const clip = from.getClip()
+    const now = this.pelvisIn(clip, from.time, _a)
+    const next = to ? this.pelvisIn(to.getClip(), 0, _b) : this.pelvisIn(clip, 0, _b)
+    if (!now || !next) return
+    // into the body's frame (x sideways, z forward)
+    pelvis.parent.localToWorld(now)
+    pelvis.parent.localToWorld(next)
+    this.root.worldToLocal(now)
+    this.root.worldToLocal(next)
+    const [x, z] = carryStep((now.x - next.x) * this.overW, (now.z - next.z) * this.overW)
+    if (x === 0 && z === 0) return
+    this.carryD.set(x, z)
+    this.carryG = 1
+  }
+
+  /** Move the hips (and the body on them) by the carried step; the feet are planted afterwards as ever. */
+  private applyCarry(dt: number, s: CaptainState): void {
+    if (this.carryG <= 0) {
+      this.carryNow.set(0, 0)
+      return
+    }
+    ;[this.carryG, this.carryGV] = springTo(this.carryG, this.carryGV, 0, CARRY.rate, dt)
+    const share = this.carryOut ? 1 - this.overW : this.inShare
+    const grounded = s.alive && s.grounded && !s.flying ? 1 : 0
+    if (this.carryG < 0.003 || !grounded) {
+      this.carryG = 0
+      this.carryNow.set(0, 0)
+      return
+    }
+    this.carryNow.set(this.carryBase.x + this.carryD.x * share, this.carryBase.y + this.carryD.y * share).multiplyScalar(this.carryG)
+    const pelvis = this.idleBones.pelvis
+    if (!pelvis?.parent) return
+    // body frame -> world -> the pelvis's parent space
+    _a.set(0, 0, 0)
+    _b.set(this.carryNow.x, 0, this.carryNow.y)
+    this.root.localToWorld(_a)
+    this.root.localToWorld(_b)
+    pelvis.parent.worldToLocal(_a)
+    pelvis.parent.worldToLocal(_b)
+    pelvis.position.add(_b.sub(_a))
+  }
+
   /** Fluid strikes (attack-flow.ts): re-time this strike clip round its strike (`hit` seconds into it; -1 = none). */
   private warp(a: THREE.AnimationAction | null, hit: number, leg: boolean): void {
     if (!a || hit <= 0) return
@@ -1204,6 +1326,49 @@ export class CaptainAnimator {
       if (s.grounded && !s.flying) this.dipV += this.warpLeg ? FLOW.legDip : FLOW.dip
       this.settleT = 0
     }
+  }
+
+  /** A blow bends the spine above the planted feet and whips the head after it (hit-sway.ts). */
+  private applySway(dt: number, s: CaptainState): void {
+    const w = this.sway
+    if (!s.alive || this.downNow) {
+      if (!swayResting(w)) this.sway = makeSway()
+      return
+    }
+    stepSway(w, dt)
+    if (swayResting(w)) return
+    const b = this.idleBones
+    if (!this.spine02) this.spine02 = this.root.getObjectByName('spine_02') ?? null
+    this.root.getWorldQuaternion(_q)
+    const left = _a.set(1, 0, 0).applyQuaternion(_q)
+    const fwd = _b.set(0, 0, 1).applyQuaternion(_q)
+    // the hips give a little the other way (the chest goes back, the hips forward); the feet are planted after
+    const pelvis = b.pelvis
+    if (pelvis?.parent && !this.lite) {
+      const back = -w.pitch.t * HIT_SWAY.hips
+      const side = w.roll.t * HIT_SWAY.hips // the chest tips right: the hips go left (+x)
+      pelvis.getWorldPosition(_c)
+      _e.copy(_c).addScaledVector(fwd, back).addScaledVector(left, side)
+      pelvis.parent.worldToLocal(_c)
+      pelvis.parent.worldToLocal(_e)
+      pelvis.position.add(_e.sub(_c))
+    }
+    const bones = [b.spine_01, this.spine02, b.spine_03]
+    bones.forEach((bone, i) => {
+      const k = HIT_SWAY.spine[i]
+      this.turnWorld(bone, left, w.pitch.t * k)
+      this.turnWorld(bone, fwd, w.roll.t * k)
+      this.turnWorld(bone, UP, w.twist.t * k)
+    })
+    // the head rides the chest, then whips past it
+    const hp = headExtra(w.pitch)
+    const hr = headExtra(w.roll)
+    const ht = headExtra(w.twist)
+    this.turnWorld(b.neck_01, left, hp * 0.4)
+    this.turnWorld(b.Head, left, hp * 0.6)
+    this.turnWorld(b.neck_01, fwd, hr * 0.5)
+    this.turnWorld(b.Head, fwd, hr * 0.5)
+    this.turnWorld(b.Head, UP, ht)
   }
 
   /** The chest following the strike through (attack-flow.ts `settleAt`). */
@@ -1325,20 +1490,25 @@ export class CaptainAnimator {
       this.flinchT += dt
       if (this.flinchT >= REACT.flinch.time || !s.alive || this.downNow) this.flinchT = -1
       else {
-        const f = flinch(this.flinchSide, this.flinchT)
-        _q.setFromEuler(_eul.set(f.pitch, f.twist, f.roll, 'YXZ'))
-        _e2q.multiply(_q)
-        turn = true
+        // (the body's bend is hit-sway.ts now; only the crowd level, which has no spine to bend, tips whole)
+        if (this.lite) {
+          const f = flinch(this.flinchSide, this.flinchT)
+          _q.setFromEuler(_eul.set(f.pitch, f.twist, f.roll, 'YXZ'))
+          _e2q.multiply(_q)
+          turn = true
+        }
       }
     }
     if (this.recoilT >= 0) {
       this.recoilT += dt
       if (this.recoilT >= REACT.flinch.time || !s.alive) this.recoilT = -1
       else {
-        const f = flinch('front', this.recoilT, REACT.recoil.lean / REACT.flinch.lean)
-        _q.setFromAxisAngle(_a.set(1, 0, 0), f.pitch)
-        _e2q.multiply(_q)
-        turn = true
+        if (this.lite) {
+          const f = flinch('front', this.recoilT, REACT.recoil.lean / REACT.flinch.lean)
+          _q.setFromAxisAngle(_a.set(1, 0, 0), f.pitch)
+          _e2q.multiply(_q)
+          turn = true
+        }
       }
     }
     // Step 47: the take-off pose (0.2 s), the bank into turns, the tumble when the meter runs out, the glide's bob
@@ -1584,7 +1754,7 @@ export class CaptainAnimator {
       // When the body has turned too far from it, or the stance wants it elsewhere, it takes a small
       // lifted step there (one foot at a time): turning in place becomes a shuffle, a stop ends in a
       // planted step into the stance.
-      this.footLock(i, l, pts, gy, dt, s.speed <= STAND_SPEED || this.sideT >= 0)
+      this.footLock(i, l, pts, gy, dt, this.strideV <= STAND_SPEED || this.sideT >= 0)
     })
   }
 
