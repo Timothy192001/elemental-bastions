@@ -1,0 +1,76 @@
+// Visible wind for Air (Tim, 14 Dec: "make it better"), pure. Air's moves were nearly invisible: a bent
+// picture and some dust. Wind lines are the thin pale streaks you read wind by: a few coil round an air
+// shot's path as it flies, and a gust (a blast, slam or escape gust) sweeps a ring of them outward in curls.
+// Each line is the trail of a moving head; these rules move the heads and fade the trails.
+// `air-visuals.ts` draws every line as one camera-facing ribbon mesh.
+
+export const WIND_LINES = {
+  /** most lines alive at once per quality tier */
+  max: { low: 8, medium: 18, high: 28 } as Record<'low' | 'medium' | 'high', number>,
+  /** points kept per trail (the ribbon's length in frames' worth of head positions) */
+  points: 14,
+  /** seconds between kept points (a steady length whatever the frame rate) */
+  step: 1 / 45,
+  /** ribbon width in metres at its thickest */
+  width: 0.05,
+  /** brightness at its strongest (additive white) */
+  alpha: 0.55,
+  /** lines coiling round a shot: how many, radius as a share of the shot's, turns a second */
+  shot: { lines: 3, radius: 1.15, spin: 2.6, life: 0.45 },
+  /** a gust's lines: how many, start radius, how far they sweep out, curl, rise, seconds */
+  gust: { lines: 7, r0: 0.6, reach: 4.2, curl: 1.6, rise: 0.9, time: 0.55, life: 0.3 },
+  /** a shot is the same one from frame to frame if it is within this many metres of where it was */
+  match: 3.5,
+} as const
+
+/** How bright a line is `age` s into a life of `time` s of moving plus `life` s of fading out. */
+export function lineAlpha(age: number, time: number, life: number): number {
+  if (age < 0) return 0
+  const fadeIn = Math.min(1, age / 0.06)
+  if (age <= time) return fadeIn
+  const out = 1 - (age - time) / Math.max(1e-6, life)
+  return Math.max(0, Math.min(fadeIn, out))
+}
+
+/** Taper along a trail: 0 at both ends, 1 in the middle-front (`u` 0 = head, 1 = tail). */
+export function lineTaper(u: number): number {
+  const c = Math.max(0, Math.min(1, u))
+  return Math.min(1, c / 0.12) * Math.pow(1 - c, 0.7)
+}
+
+/**
+ * A head coiling round a shot: the point `phase` (0..1 round) at radius `r` about centre (cx, cy, cz),
+ * travelling along unit direction (dx, dy, dz), `t` s into its life. The coil is in the plane across the
+ * travel; its up axis is world up unless the shot flies straight up.
+ */
+export function coilPoint(
+  cx: number, cy: number, cz: number,
+  dx: number, dy: number, dz: number,
+  r: number, phase: number, t: number,
+): [number, number, number] {
+  // two axes across the travel
+  let ux = 0, uy = 1, uz = 0
+  if (Math.abs(dy) > 0.95) { ux = 1; uy = 0 }
+  // a = normalize(cross(d, u)), b = cross(a, d)
+  let ax = dy * uz - dz * uy, ay = dz * ux - dx * uz, az = dx * uy - dy * ux
+  const al = Math.hypot(ax, ay, az) || 1
+  ax /= al; ay /= al; az /= al
+  const bx = ay * dz - az * dy, by = az * dx - ax * dz, bz = ax * dy - ay * dx
+  const ang = (phase + t * WIND_LINES.shot.spin) * Math.PI * 2
+  const c = Math.cos(ang) * r, s = Math.sin(ang) * r
+  return [cx + ax * c + bx * s, cy + ay * c + by * s, cz + az * c + bz * s]
+}
+
+/**
+ * A gust line's head: line `i` of `n` sweeping out from (x, y, z), `t` s into the gust's `time` s, at
+ * strength `k`. It starts near the middle, eases out to the gust's reach while curling to one side and
+ * rising a little, so the ring reads as air pushed outward and turning over.
+ */
+export function gustPoint(x: number, y: number, z: number, i: number, n: number, t: number, k = 1): [number, number, number] {
+  const G = WIND_LINES.gust
+  const s = Math.max(0, Math.min(1, t / G.time))
+  const e = 1 - Math.pow(1 - s, 3)
+  const r = G.r0 + (G.reach * Math.min(1.5, k) - G.r0) * e
+  const a = ((i + 0.5) / n) * Math.PI * 2 + G.curl * e
+  return [x + Math.sin(a) * r, y + G.rise * e * (0.6 + 0.4 * ((i * 7) % 3) / 2), z + Math.cos(a) * r]
+}
