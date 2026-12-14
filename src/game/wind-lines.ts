@@ -16,9 +16,9 @@ export const WIND_LINES = {
   /** brightness at its strongest (additive white) */
   alpha: 0.55,
   /** lines coiling round a shot: how many, radius as a share of the shot's, turns a second */
-  shot: { lines: 3, radius: 1.15, spin: 2.6, life: 0.45 },
+  shot: { lines: 3, radius: 1.15, spin: 4, life: 0.45, length: 2.4 },
   /** a gust's lines: how many, start radius, how far they sweep out, curl, rise, seconds */
-  gust: { lines: 7, r0: 0.6, reach: 4.2, curl: 1.6, rise: 0.9, time: 0.55, life: 0.3 },
+  gust: { lines: 7, r0: 0.6, reach: 4.2, curl: 1.6, rise: 0.9, time: 0.55, life: 0.3, length: 2.8 },
   /** a shot is the same one from frame to frame if it is within this many metres of where it was */
   match: 3.5,
 } as const
@@ -73,4 +73,25 @@ export function gustPoint(x: number, y: number, z: number, i: number, n: number,
   const r = G.r0 + (G.reach * Math.min(1.5, k) - G.r0) * e
   const a = ((i + 0.5) / n) * Math.PI * 2 + G.curl * e
   return [x + Math.sin(a) * r, y + G.rise * e * (0.6 + 0.4 * ((i * 7) % 3) / 2), z + Math.cos(a) * r]
+}
+
+/**
+ * Cut a trail (x y z per point, newest first) to at most `most` metres along it, the last piece shortened
+ * to fit, so a line round a fast shot stays a short curl and never a long wire across the screen.
+ */
+export function trimTrail(pts: number[], most: number): void {
+  let run = 0
+  for (let i = 3; i < pts.length; i += 3) {
+    const dx = pts[i] - pts[i - 3], dy = pts[i + 1] - pts[i - 2], dz = pts[i + 2] - pts[i - 1]
+    const d = Math.hypot(dx, dy, dz)
+    if (run + d > most) {
+      const k = d > 0 ? (most - run) / d : 0
+      pts[i] = pts[i - 3] + dx * k
+      pts[i + 1] = pts[i - 2] + dy * k
+      pts[i + 2] = pts[i - 1] + dz * k
+      pts.length = i + 3
+      return
+    }
+    run += d
+  }
 }

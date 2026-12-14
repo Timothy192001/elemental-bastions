@@ -9,7 +9,7 @@ import * as THREE from 'three'
 import type { FxBus } from './fx.ts'
 import { AIR, lowRipple, rippleAt, share, shareOf, spiralPoint, streakAlpha, streakOnTier, type AirTier } from './air-fx.ts'
 import { surfaceAt } from './terrain.ts'
-import { WIND_LINES, coilPoint, gustPoint, lineAlpha, lineTaper } from './wind-lines.ts'
+import { WIND_LINES, coilPoint, gustPoint, lineAlpha, lineTaper, trimTrail } from './wind-lines.ts'
 
 export interface AirRipple {
   x: number
@@ -519,6 +519,7 @@ export class AirVisuals {
       } else {
         l.pts[0] = h[0]; l.pts[1] = h[1]; l.pts[2] = h[2]
       }
+      trimTrail(l.pts, l.shot ? WIND_LINES.shot.length : WIND_LINES.gust.length)
     }
     this.drawLines()
   }

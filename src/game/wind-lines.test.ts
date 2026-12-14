@@ -1,6 +1,6 @@
 // Tests for wind-lines.ts (node --experimental-strip-types)
 import assert from 'node:assert/strict'
-import { WIND_LINES, coilPoint, gustPoint, lineAlpha, lineTaper } from './wind-lines.ts'
+import { WIND_LINES, coilPoint, gustPoint, lineAlpha, lineTaper, trimTrail } from './wind-lines.ts'
 
 const near = (a: number, b: number, e = 1e-6) => Math.abs(a - b) < e
 
@@ -46,5 +46,16 @@ for (const [dx, dy, dz] of [[0, 0, 1], [1, 0, 0], [0.6, 0.0, 0.8], [0, 1, 0]]) {
 }
 
 assert.ok(WIND_LINES.max.low < WIND_LINES.max.medium && WIND_LINES.max.medium < WIND_LINES.max.high)
+
+// a trail is cut to its length, the last piece shortened to fit; a short one is left alone
+{
+  const pts = [0, 0, 0, 1, 0, 0, 2, 0, 0, 3, 0, 0, 4, 0, 0]
+  trimTrail(pts, 2.5)
+  assert.equal(pts.length, 12)
+  assert.ok(near(pts[9], 2.5))
+  const short = [0, 0, 0, 0, 1, 0]
+  trimTrail(short, 2.5)
+  assert.equal(short.length, 6)
+}
 
 console.log('wind-lines tests passed')
