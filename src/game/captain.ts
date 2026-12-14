@@ -11,6 +11,7 @@
 // decides what the body looks like doing them.
 import { WORN_EDGE, edgeVertices } from './worn-edges.ts'
 import { KATA_HIT, LEG_CLIPS, castOnTheMove, castPace } from './move-anim.ts'
+import { HIT_SWAY, headExtra, kickSway, makeSway, stepSway, swayResting } from './hit-sway.ts'
 import { BLEND, CARRY, FLOW, carryStep, cutHit, handOver, settleAt, springTo, strikeWarp } from './attack-flow.ts'
 import * as THREE from 'three'
 import { REACT, downPhase, flinch, type HitSide } from './react.ts'
@@ -364,6 +365,8 @@ export class CaptainAnimator {
   private prevT = 0
   private prevUpper = 1
   private overWV = 0
+  private sway = makeSway()
+  private spine02: THREE.Object3D | null = null
   private strideV = 0
   private inShare = 1
   // the forward step carried into the next move (attack-flow.ts `carryStep`), in the body's frame: applied as
@@ -644,11 +647,16 @@ export class CaptainAnimator {
       if (s.hits > this.lastHits) {
         this.flinchT = 0
         this.flinchSide = s.hitSide
+        // the blow bends the body above its planted feet (hit-sway.ts), harder for a stagger
+        if (s.alive) kickSway(this.sway, s.hitSide, s.staggered || s.stunned ? HIT_SWAY.heavy : 1)
       }
       this.lastHits = s.hits
     }
     if (s.recoils !== this.lastRecoils) {
-      if (s.recoils > this.lastRecoils) this.recoilT = 0
+      if (s.recoils > this.lastRecoils) {
+        this.recoilT = 0
+        kickSway(this.sway, 'front', HIT_SWAY.blocked)
+      }
       this.lastRecoils = s.recoils
     }
     const down = s.alive ? downPhase(s.downT) : 'up'
@@ -894,6 +902,7 @@ export class CaptainAnimator {
     this.applyIdle(dt, standing, s)
     this.applyJump(dt, s)
     if (!this.lite) this.applySettle()
+    this.applySway(dt, s)
     this.applyGuard(dt, s)
     // drawn at the crowd level (step 3): the touches too small to see that far off are skipped
     if (!this.lite) this.plantFeet(dt, s)
@@ -1319,6 +1328,49 @@ export class CaptainAnimator {
     }
   }
 
+  /** A blow bends the spine above the planted feet and whips the head after it (hit-sway.ts). */
+  private applySway(dt: number, s: CaptainState): void {
+    const w = this.sway
+    if (!s.alive || this.downNow) {
+      if (!swayResting(w)) this.sway = makeSway()
+      return
+    }
+    stepSway(w, dt)
+    if (swayResting(w)) return
+    const b = this.idleBones
+    if (!this.spine02) this.spine02 = this.root.getObjectByName('spine_02') ?? null
+    this.root.getWorldQuaternion(_q)
+    const left = _a.set(1, 0, 0).applyQuaternion(_q)
+    const fwd = _b.set(0, 0, 1).applyQuaternion(_q)
+    // the hips give a little the other way (the chest goes back, the hips forward); the feet are planted after
+    const pelvis = b.pelvis
+    if (pelvis?.parent && !this.lite) {
+      const back = -w.pitch.t * HIT_SWAY.hips
+      const side = w.roll.t * HIT_SWAY.hips // the chest tips right: the hips go left (+x)
+      pelvis.getWorldPosition(_c)
+      _e.copy(_c).addScaledVector(fwd, back).addScaledVector(left, side)
+      pelvis.parent.worldToLocal(_c)
+      pelvis.parent.worldToLocal(_e)
+      pelvis.position.add(_e.sub(_c))
+    }
+    const bones = [b.spine_01, this.spine02, b.spine_03]
+    bones.forEach((bone, i) => {
+      const k = HIT_SWAY.spine[i]
+      this.turnWorld(bone, left, w.pitch.t * k)
+      this.turnWorld(bone, fwd, w.roll.t * k)
+      this.turnWorld(bone, UP, w.twist.t * k)
+    })
+    // the head rides the chest, then whips past it
+    const hp = headExtra(w.pitch)
+    const hr = headExtra(w.roll)
+    const ht = headExtra(w.twist)
+    this.turnWorld(b.neck_01, left, hp * 0.4)
+    this.turnWorld(b.Head, left, hp * 0.6)
+    this.turnWorld(b.neck_01, fwd, hr * 0.5)
+    this.turnWorld(b.Head, fwd, hr * 0.5)
+    this.turnWorld(b.Head, UP, ht)
+  }
+
   /** The chest following the strike through (attack-flow.ts `settleAt`). */
   private applySettle(): void {
     const k = this.settleT < 0 ? 0 : settleAt(this.settleT) * this.overW
@@ -1438,20 +1490,25 @@ export class CaptainAnimator {
       this.flinchT += dt
       if (this.flinchT >= REACT.flinch.time || !s.alive || this.downNow) this.flinchT = -1
       else {
-        const f = flinch(this.flinchSide, this.flinchT)
-        _q.setFromEuler(_eul.set(f.pitch, f.twist, f.roll, 'YXZ'))
-        _e2q.multiply(_q)
-        turn = true
+        // (the body's bend is hit-sway.ts now; only the crowd level, which has no spine to bend, tips whole)
+        if (this.lite) {
+          const f = flinch(this.flinchSide, this.flinchT)
+          _q.setFromEuler(_eul.set(f.pitch, f.twist, f.roll, 'YXZ'))
+          _e2q.multiply(_q)
+          turn = true
+        }
       }
     }
     if (this.recoilT >= 0) {
       this.recoilT += dt
       if (this.recoilT >= REACT.flinch.time || !s.alive) this.recoilT = -1
       else {
-        const f = flinch('front', this.recoilT, REACT.recoil.lean / REACT.flinch.lean)
-        _q.setFromAxisAngle(_a.set(1, 0, 0), f.pitch)
-        _e2q.multiply(_q)
-        turn = true
+        if (this.lite) {
+          const f = flinch('front', this.recoilT, REACT.recoil.lean / REACT.flinch.lean)
+          _q.setFromAxisAngle(_a.set(1, 0, 0), f.pitch)
+          _e2q.multiply(_q)
+          turn = true
+        }
       }
     }
     // Step 47: the take-off pose (0.2 s), the bank into turns, the tumble when the meter runs out, the glide's bob

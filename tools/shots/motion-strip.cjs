@@ -21,6 +21,7 @@ const PLANS = {
   stop: [[1.5, { speed: 5.5 }, 1], [0.0667, { speed: 2.6 }, 1], [1.4, { speed: 0 }]],
   combo: [[0.5, { speed: 0 }], [0.42, { comboStep: 0, comboDur: 0.42 }], [0.4, { comboStep: 1, comboDur: 0.4 }], [0.46, { comboStep: 2, comboDur: 0.46 }], [0.7, { comboStep: 3, comboDur: 0.7 }], [0.7, { comboStep: -1 }]],
   cast: [[0.8, { speed: 0 }], [1.2, { speed: 0, cast: 'Kata_Punch', castLead: 0.2 }], [0.6, { speed: 0 }]],
+  hit: [[0.4, { speed: 0 }], [1.0, { hits: 1, hitSide: 'front' }], [1.0, { hits: 2, hitSide: 'left' }], [0.6, { hits: 3, hitSide: 'front', staggered: true }]],
   turn: [[1.2, { speed: 5.5 }, 1], [1.2, { speed: 5.5 }, 1, 2.2], [0.6, { speed: 5.5 }, 1]],
 }
 
