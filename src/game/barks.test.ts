@@ -2,7 +2,9 @@
 import assert from 'node:assert/strict'
 import { BARK, bedCount, cancelBark, newBarks, normalizeChatter, pickBark, voiceKind, type BarkAsk } from './barks.ts'
 
-const ask = (o: Partial<BarkAsk> = {}): BarkAsk => ({ event: 'push', side: 'ally', seed: 1, now: 10, dist: 10, chatter: 'lots', roll: 0, pick: 0, ...o })
+function ask(o: Partial<BarkAsk> = {}): BarkAsk {
+  return { event: 'push', side: 'ally', seed: 1, now: 10, dist: 10, chatter: 'lots', roll: 0, pick: 0, ...o }
+}
 
 // a push makes someone shout a push line, with the war cry to fall back on
 {
