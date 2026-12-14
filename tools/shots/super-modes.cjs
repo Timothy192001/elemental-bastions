@@ -144,7 +144,7 @@ const EL = process.env.EL || 'fire'
     await press(9)
     await run(0.2, 0.1)
     await p.screenshot({ path: `${out}/pad-pause.png` })
-  } else {
+  } else if (MODE === 'awaken') {
     const info = async (label) => console.log(label, JSON.stringify(await B(() => window.__bastions.awakenInfo())))
     await info('before')
     await B(() => window.__bastions.awakenNow())
