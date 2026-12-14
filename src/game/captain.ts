@@ -28,7 +28,7 @@ import { FLIGHT_FEEL, bankFor, glideBob, launchSpin, launchWeight, pitchFor, tum
 import { EXPRESSIONS, pickExpression, type ExprShape, type FaceExpr } from './face-expr.ts'
 import { makeIdle, stepIdle, glanceLead } from './idle.ts'
 import { LIFE, blinkGap, breathDepth, breathRate, headLead, persona, postureSway, stepExertion, tiredRun, windedHunch } from './life-motion.ts'
-import { RUN_FEEL, chestLift, followMean, gaitWeight, hipShift, maxRise, untwist } from './run-feel.ts'
+import { RUN_FEEL, chestLift, followMean, gaitWeight, hipShift, maxRise, strideSpeed, untwist } from './run-feel.ts'
 import { FINGERS, SHAPES, blendCurls, copyCurls, pickHandShapes, type HandCurls, type HandShape } from './hand-pose.ts'
 
 const FILE: Record<ElementId, string> = { fire: 'Fire', water: 'Water', earth: 'Earth', air: 'Wind' }
@@ -364,6 +364,7 @@ export class CaptainAnimator {
   private prevT = 0
   private prevUpper = 1
   private overWV = 0
+  private strideV = 0
   private inShare = 1
   // the forward step carried into the next move (attack-flow.ts `carryStep`), in the body's frame: applied as
   // carryG * (carryBase + carryD * share), share being the new move's hand-over (or the fade back to the stance)
@@ -826,7 +827,10 @@ export class CaptainAnimator {
       // (held until the leftover speed is gone, so no run cycle flickers in)
       if ((!s.dodging && s.speed <= STAND_SPEED) || this.sideT > 0.6 || s.dodgeRoll || s.dodgeAir || !s.grounded || !s.alive) this.sideT = -1
     }
-    const v = s.grounded && this.sideT < 0 ? s.speed : 0
+    // the stride reads the body's speed a little behind (run-feel.ts `strideSpeed`): a stop winds down over a step
+    this.strideV = strideSpeed(this.strideV, s.grounded && this.sideT < 0 && s.alive ? s.speed : 0, dt)
+    if (!s.grounded || this.sideT >= 0 || !s.alive || s.dodging) this.strideV = s.grounded && this.sideT < 0 && s.alive ? s.speed : 0
+    const v = this.strideV
     const w = [0, 0, 0, 0]
     let lo = 0
     let u = 0
@@ -1015,7 +1019,7 @@ export class CaptainAnimator {
   private applyGait(dt: number, s: CaptainState, jogW: number, sprintW: number): void {
     const moving = s.alive && s.grounded && !s.dodging && !s.flying && this.sideT < 0
     const legsFree = this.upperCast ? 1 : 1 - this.overW
-    const want = moving ? gaitWeight(s.speed) * legsFree : 0
+    const want = moving ? gaitWeight(this.strideV) * legsFree : 0
     this.gaitW += (want - this.gaitW) * (1 - Math.exp(-8 * dt))
     const pelvis = this.idleBones.pelvis
     if (!pelvis?.parent || this.legs.length < 2) return
@@ -1693,7 +1697,7 @@ export class CaptainAnimator {
       // When the body has turned too far from it, or the stance wants it elsewhere, it takes a small
       // lifted step there (one foot at a time): turning in place becomes a shuffle, a stop ends in a
       // planted step into the stance.
-      this.footLock(i, l, pts, gy, dt, s.speed <= STAND_SPEED || this.sideT >= 0)
+      this.footLock(i, l, pts, gy, dt, this.strideV <= STAND_SPEED || this.sideT >= 0)
     })
   }
 
