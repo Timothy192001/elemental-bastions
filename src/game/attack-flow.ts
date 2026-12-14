@@ -62,3 +62,56 @@ export function cutHit(clip: string, from: number, to: number, kata: Record<stri
   if (at === undefined || at <= from || at >= to) return -1
   return at - from
 }
+
+// ---- Blends between moves (Tim 14 Dec: "make it life like") ----
+// A new move used to start at full weight while the old one was still at full weight: the mixer averaged the two,
+// so on the first frame the body jumped half way to the new pose (a kick's lunge snapped 0.37 m back in one frame).
+// Now the new move eases in while the old one eases out (`handOver`), and an action's own weight over the run or
+// stance moves on a critically damped spring (`springTo`): it leaves at rest and arrives at rest, no first-frame kick.
+
+export const BLEND = {
+  /** one move into the next (s) */
+  cross: 0.2,
+  /** the spring that brings a move in over the run / stance, and lets it go (rad/s; 95% in 4.74 / w seconds) */
+  inRate: 19,
+  outRate: 10,
+}
+
+/** The new move's share of a hand-over `t` seconds in (smoothstep: no jump in pose or speed at either end). */
+export function handOver(t: number, len = BLEND.cross): number {
+  const u = Math.max(0, Math.min(1, t / len))
+  return u * u * (3 - 2 * u)
+}
+
+/** One step of a critically damped spring toward `target`: [value, velocity]. Exact for any dt. */
+export function springTo(x: number, v: number, target: number, w: number, dt: number): [number, number] {
+  const d = x - target
+  const e = Math.exp(-w * dt)
+  const c = v + w * d
+  return [target + (d + c * dt) * e, (v - w * c * dt) * e]
+}
+
+// ---- Carrying a step into the next move ----
+// A kick or a lunging punch steps the hips forward; the next move (or the stance after the combo) starts from the
+// clip's own centre, so the body used to be reeled back to where it began while the game's lunge pushed it on.
+// Now that forward step is carried (`carryStep`): the hips stay where the step took them and ease back to the
+// centre slowly (`CARRY.rate`), while the lunge brings the rest of the body up under them.
+
+export const CARRY = {
+  /** the spring the carried step eases out on (rad/s; ~0.9 s to 95%) */
+  rate: 5.2,
+  /** forward / sideways limits (m); a backward step is not carried (it would fight the lunge) */
+  ahead: 0.8,
+  side: 0.3,
+  /** steps smaller than this are not worth carrying (m) */
+  least: 0.04,
+}
+
+/** The step to carry, in the body's own frame (x sideways, z forward), from the hips' offset between two poses. */
+export function carryStep(dx: number, dz: number): [number, number] {
+  if (dz <= 0) return [0, 0]
+  const z = Math.min(CARRY.ahead, dz)
+  const x = Math.max(-CARRY.side, Math.min(CARRY.side, dx))
+  if (Math.hypot(x, z) < CARRY.least) return [0, 0]
+  return [x, z]
+}
