@@ -288,6 +288,7 @@ import { DojoHud } from './dojo-hud.ts' // combat-depth 36
 import { ENDING, END_PARTICLES, canEnd, canGroundFinish, endDamage, endMove, type EndMove } from './finisher.ts' // combat-depth 28
 import { initSurgeTouch, type SurgeLook, type SurgeTouch } from './surge-input.ts' // combat-depth 23
 import { initBlockTouch } from './block-input.ts' // Tim 12 Dec: the phone Block button
+import { initPadHud, type PadHud } from './pad-hud.ts' // Tim 14 Dec: the controller's moves on screen
 import { initMoveWheel, type MoveWheel } from './move-wheel-hud.ts' // Tim 12 Dec: the move wheel
 import { WHEEL, type WheelItem } from './move-wheel.ts'
 import { REACTION, canReact, clearAura, firestorm, makeReact, react, reacted, reactionDamage, stepReact, type Reaction, type ReactState } from './aura.ts' // combat-depth 19
@@ -1077,6 +1078,7 @@ export class Game {
   private surgeTouch: SurgeTouch | null = null
   // Tim 12 Dec: the move wheel (move-wheel-hud.ts); `wheelKeyed` = opened by Z, so the mouse is taken back on close
   private wheel: MoveWheel | null = null
+  private padHud: PadHud | null = null
   private wheelKeyed = false
   // combat-depth 24: Empowered moves: armed while the Surge button is down as a move starts; then x1.4 for a while
   private empowerArm = false
@@ -1573,6 +1575,7 @@ export class Game {
     { const ht = initHeavyTouch(); this.input.heavyTouch = ht.held } // combat-depth 11
     { this.surgeTouch = initSurgeTouch(); this.input.surgeTouch = this.surgeTouch.held } // combat-depth 23
     { const bt = initBlockTouch(); this.input.blockTouch = bt.held } // Tim 12 Dec: the phone Block button
+    this.padHud = initPadHud(this.pauseEl)
     this.wheel = initMoveWheel({
       items: () => this.wheelItems(),
       pick: (it) => this.wheelPick(it),
@@ -13348,6 +13351,14 @@ export class Game {
   }
 
   private updateHud(): void {
+    if (this.padHud) {
+      const p = this.player()
+      const e = p?.bendEl ?? this.element
+      const live = this.input.padActive && (this.phase === 'play') && !!p
+      const att = !live ? '' : this.storm.active ? 'Volley' : this.harmonist ? this.moveName(HARMONY_MOVES[this.harmonyI].slot, HARMONY_MOVES[this.harmonyI].el) : this.moveName(this.slot, e)
+      const sk = !live ? '' : this.storm.active ? 'Air blast' : this.moveName(this.slotB, e)
+      this.padHud.update(live, this.input.padName, att, sk)
+    }
     const player = this.player()
     this.updateSpawnPicker(player)
     // Harmony Storm (9.6): the meter, and the phone's Storm button
@@ -14278,7 +14289,7 @@ export class Game {
           return self.marks.laid
         },
         /** Test hook: drive a fake controller ({ axes: [lx, ly, rx, ry], buttons: [17 booleans] }); null hands back to the real pads. */
-        pad(state: { axes: number[]; buttons: boolean[] } | null) {
+        pad(state: { id?: string; axes: number[]; buttons: boolean[] } | null) {
           self.input.padScript = state
         },
         padInfo() {

@@ -15,6 +15,9 @@ import { ELEMENT_SFX } from './element-sfx.ts'
 import { AWAKEN_FX, auraLevel, echoDamage, rgb, shockKnock, trailDrops, trailLevel } from './awaken.ts'
 
 const rnd = (a: number): number => (Math.random() - 0.5) * 2 * a
+const UP = new THREE.Vector3(0, 1, 0)
+const TILT_N = new THREE.Vector3()
+const SPIN_Q = new THREE.Quaternion()
 const EL_ID: Record<ElementId, number> = { fire: 0, water: 1, earth: 2, air: 3 }
 /** at most this many awakened bodies drawn at once (there are few: the player and some captains) */
 const SLOTS = 4
@@ -232,8 +235,12 @@ export class AwakenRunner {
     // the ground ring: only near the ground (fades out as the body rises off it)
     const up = Math.max(0, 1 - c.mv.y / 3)
     s.glyph.visible = up > 0.02
-    s.glyph.position.set(c.x, g + 0.04, c.z)
-    s.glyph.rotation.y = s.t * 0.9
+    s.glyph.position.set(c.x, g + 0.07, c.z)
+    // laid on the slope (flat, it sank into a hillside and showed as a broken arc)
+    const dx = heightAt(c.x + 0.8, c.z) - heightAt(c.x - 0.8, c.z)
+    const dz = heightAt(c.x, c.z + 0.8) - heightAt(c.x, c.z - 0.8)
+    TILT_N.set(-dx / 1.6, 1, -dz / 1.6).normalize()
+    s.glyph.quaternion.setFromUnitVectors(UP, TILT_N).multiply(SPIN_Q.setFromAxisAngle(UP, s.t * 0.9))
     const gr = 2.6 + 0.15 * Math.sin(s.t * 2.1)
     s.glyph.scale.set(gr, 1, gr)
     s.glyphU.uTime.value = s.t
@@ -511,10 +518,10 @@ function shellMaterial(u: Record<string, { value: unknown }>): THREE.ShaderMater
         float fres = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.2);
         float top = 1.0 - smoothstep(0.55, 1.0, y);
         float bottom = smoothstep(0.0, 0.12, y);
-        float a = uLevel * bottom * top * (flow * (0.35 + 0.9 * fres) + fres * 0.25);
+        float a = uLevel * bottom * top * (flow * (0.6 + 1.3 * fres) + fres * 0.45 + 0.05);
         vec3 col = mix(uA, uB, smoothstep(0.1, 0.6, flow));
         col = mix(col, uC, smoothstep(0.7, 1.0, flow) * 0.8);
-        gl_FragColor = vec4(col * a * 1.25, 1.0);
+        gl_FragColor = vec4(col * a * 1.6, 1.0);
       }`,
   })
 }
