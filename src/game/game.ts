@@ -14862,7 +14862,9 @@ export class Game {
         /** Tim 14 Dec: the Awakening's look and moves (auras, trail marks, shocks / echoes / trail hits) */
         awakenInfo() {
           const p = self.player()
-          return { ...self.awakenRun.info(), awakened: p ? self.awakened(p) : false, hp: p?.hp ?? 0 }
+          let near = 99
+          if (p) for (const o of self.fighters) if (o.alive && self.foe(o.faction, p.faction)) near = Math.min(near, Math.hypot(o.x - p.x, o.z - p.z))
+          return { ...self.awakenRun.info(), awakened: p ? self.awakened(p) : false, hp: p?.hp ?? 0, stun: p ? +p.stunT.toFixed(2) : 0, swing: p?.swing ?? -1, dashT: p ? +p.mv.dashT.toFixed(2) : -1, dodgeT: p ? +p.mv.dodgeT.toFixed(2) : -1, near: +near.toFixed(2), dealt: self.stats.damage }
         },
         /** Tim 14 Dec: Element Charges (live, made: charges / hits / by bots) and the player's cool-down */
         chargeInfo() {
