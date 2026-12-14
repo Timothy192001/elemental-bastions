@@ -12,6 +12,7 @@
 import { WORN_EDGE, edgeVertices } from './worn-edges.ts'
 import { KATA_HIT, LEG_CLIPS, castOnTheMove, castPace } from './move-anim.ts'
 import { HIT_SWAY, headExtra, kickSway, makeSway, stepSway, swayResting } from './hit-sway.ts'
+import { ABSORB, absorbNow, landOn, makeAbsorb, stepAbsorb } from './land-absorb.ts'
 import { BLEND, CARRY, FLOW, carryStep, cutHit, handOver, settleAt, springTo, strikeWarp } from './attack-flow.ts'
 import * as THREE from 'three'
 import { REACT, downPhase, flinch, type HitSide } from './react.ts'
@@ -366,6 +367,7 @@ export class CaptainAnimator {
   private prevUpper = 1
   private overWV = 0
   private sway = makeSway()
+  private absorb = makeAbsorb()
   private spine02: THREE.Object3D | null = null
   private strideV = 0
   private inShare = 1
@@ -767,7 +769,8 @@ export class CaptainAnimator {
         this.landT = 0.35
         this.start('land', this.action('land', 'Jump_Land', 0, 0.6), this.landT, 1.6)
       } else {
-        this.dipV += 0.7 + 1.6 * s.landImpact
+        // the knees take the fall: deeper and longer the faster the fall (land-absorb.ts)
+        landOn(this.absorb, s.landImpact * MOVE.hardLandSpeed)
         if (this.overKey === 'jump' || this.overKey === 'air' || this.overKey === 'flip' || this.overKey === 'twist') this.overUntil = 0
       }
     } else if (
@@ -1388,18 +1391,24 @@ export class CaptainAnimator {
     else if (this.armT >= 0) this.armT += dt
     if (this.armT > 0.6 || !s.alive) this.armT = -1
     this.crouchK += ((s.crouching && s.alive ? 1 : 0) - this.crouchK) * (1 - Math.exp(-(s.crouching ? 45 : 25) * dt))
-    if (!s.grounded) this.dip = this.dipV = 0
-    else {
+    if (!s.grounded || !s.alive) {
+      this.dip = this.dipV = 0
+      this.absorb.t = -1
+    } else {
+      stepAbsorb(this.absorb, dt)
       this.dipV += (-DIP_K * this.dip - DIP_C * this.dipV) * dt
       this.dip += this.dipV * dt
     }
     const side = this.sideT >= 0 ? SIDESTEP_DIP * Math.sin(Math.PI * Math.min(1, this.sideT / MOVE.stepTime)) : 0
-    const drop = Math.max(-0.02, Math.min(0.2, this.dip)) + CROUCH_DEPTH * this.crouchK + side
+    const sink = absorbNow(this.absorb)
+    const drop = Math.min(0.34, Math.max(-0.02, Math.min(0.2, this.dip)) + CROUCH_DEPTH * this.crouchK + side + sink)
+    // the head lags the chest's fold, then dips after it and lifts to look ahead
+    const headLag = sink > 0 ? absorbNow(this.absorb, ABSORB.headLag) - sink : 0
     // arms: back in the crouch, then a swing forward and up (peaks 0.12 s after push-off)
     const t = this.armT
     const up = t < 0 ? 0 : t < 0.12 ? Math.sin((t / 0.12) * Math.PI * 0.5) : Math.max(0, 1 - (t - 0.12) / 0.45)
     const arm = 0.55 * this.crouchK - 1.25 * up * up * (3 - 2 * up)
-    if (Math.abs(drop) < 0.002 && Math.abs(arm) < 0.005) return
+    if (Math.abs(drop) < 0.002 && Math.abs(arm) < 0.005 && sink === 0) return
     const b = this.idleBones
     // (no whole-skeleton refresh: the getWorld* reads below refresh their own parents; smoothness pass)
     this.root.getWorldQuaternion(_q)
@@ -1411,6 +1420,18 @@ export class CaptainAnimator {
       this.turnWorld(b.spine_01, left, drop * 1.8)
     }
     for (const a of this.arms) if (a.bone.name.startsWith('upperarm')) this.turnWorld(a.bone, left, arm)
+    if (sink > 0.002 && s.grounded) {
+      // the chest folds over the knees (with the dip's own 1.8 above), the head keeps its eyes ahead but
+      // lags, and the arms come forward and out for balance
+      this.turnWorld(b.spine_03, left, sink * ABSORB.fold)
+      this.turnWorld(b.neck_01, left, -sink * 1.2 + headLag * ABSORB.headDip)
+      const fwd = _d.set(0, 0, 1).applyQuaternion(_q)
+      for (const a of this.arms) {
+        if (!a.bone.name.startsWith('upperarm')) continue
+        this.turnWorld(a.bone, left, -sink * ABSORB.armFwd)
+        this.turnWorld(a.bone, fwd, (a.bone.name.endsWith('_l') ? 1 : -1) * sink * ABSORB.armOut)
+      }
+    }
   }
 
   // Block and parry (MASTER_PLAN 2.6). Blocking is the block clip's low guard. A hit on the guard: the body rocks back on a spring and the boots skid
