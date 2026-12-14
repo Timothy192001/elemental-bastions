@@ -5,6 +5,7 @@ import { FOOT, type FootSound, type Surface } from './footsteps.ts'
 import type { StrikeKind } from './rig.ts'
 import { MIX, falloff, hillBetween, muffled, pitchVary, type Ear, type Falloff, type MixGroup, type MixVolumes } from './mix.ts'
 import { Mixer } from './mixer.ts'
+import { BANK, CUE_LAYERS, LOAD_ORDER, SOUND_FILES, cueScale, pickVariant, soundPath, spreadRate, stepKey, type Layer, type SoundKey } from './sound-bank.ts'
 
 const MUTE_KEY = 'eb_muted'
 const MAX_VOICES = 24
@@ -65,6 +66,12 @@ export class AudioBus {
   // The player's flight sound, looping while the flight lasts (MASTER_PLAN 4.4).
   private loop: { kind: FlightLoop; nodes: AudioNode[]; src: AudioScheduledSourceNode[]; gain: GainNode } | null = null
   muted = false
+  // Recorded sounds (sound-bank.ts): loaded after the first tap, by key; the last variation played per key.
+  private buffers = new Map<SoundKey, AudioBuffer[]>()
+  private lastPick = new Map<SoundKey, number>()
+  private loading = false
+  /** recordings loaded / asked for, and recordings played (test hook) */
+  readonly recorded = { loaded: 0, wanted: 0, played: 0, failed: 0 }
 
   constructor() {
     this.muted = readMute()
@@ -203,6 +210,7 @@ export class AudioBus {
       this.mixer = new Mixer(this.ctx)
       this.applyLevels()
     }
+    this.loadRecordings()
     if (this.ctx.state === 'suspended') void this.ctx.resume()
   }
 
@@ -294,6 +302,85 @@ export class AudioBus {
     this.release(delay + attack + dur)
   }
 
+  // Fetches and decodes every recording, the fight's first, a few at a time (never blocks the game).
+  private loadRecordings(): void {
+    const ctx = this.ctx
+    if (!ctx || this.loading || typeof fetch !== 'function') return
+    this.loading = true
+    const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? './'
+    const jobs: { key: SoundKey; i: number }[] = []
+    for (const key of LOAD_ORDER) for (let i = 0; i < SOUND_FILES[key]; i++) jobs.push({ key, i })
+    this.recorded.wanted = jobs.length
+    const decode = (data: ArrayBuffer): Promise<AudioBuffer> =>
+      new Promise((ok, fail) => {
+        // the callback form too: older Safari has no promise from decodeAudioData
+        const p = ctx.decodeAudioData(data, ok, fail) as Promise<AudioBuffer> | undefined
+        if (p && typeof p.then === 'function') p.then(ok, fail)
+      })
+    const one = async (job: { key: SoundKey; i: number }): Promise<void> => {
+      try {
+        const res = await fetch(base + soundPath(job.key, job.i))
+        if (!res.ok) throw new Error(String(res.status))
+        const buf = await decode(await res.arrayBuffer())
+        const list = this.buffers.get(job.key) ?? []
+        list.push(buf)
+        this.buffers.set(job.key, list)
+        this.recorded.loaded++
+      } catch {
+        this.recorded.failed++
+      }
+    }
+    let next = 0
+    const lane = async (): Promise<void> => {
+      while (next < jobs.length) await one(jobs[next++])
+    }
+    for (let i = 0; i < 4; i++) void lane()
+  }
+
+  /** One recording at a place (or here), e.g. the Lightning's crack or the Healing Water's shimmer. */
+  recording(key: SoundKey, gain = 0.2, at?: SoundSpot, rate = 1, delay = 0): void {
+    this.count(`rec:${key}${at ? '' : '/me'}`)
+    this.play(at, 'effects', () => void this.sample(key, gain, rate, delay))
+  }
+
+  /** Has `key` any recording loaded? */
+  hasRecording(key: SoundKey): boolean {
+    return (this.buffers.get(key)?.length ?? 0) > 0
+  }
+
+  // Plays one recording of `key` through the current place's falloff (call inside `play`). Returns false
+  // when none is loaded, so the caller plays its synthesized version instead.
+  private sample(key: SoundKey, gain: number, rate = 1, delay = 0): boolean {
+    const list = this.buffers.get(key)
+    if (!this.ctx || this.muted || !list || list.length === 0) return false
+    if (!this.acquire()) return true
+    const i = pickVariant(list.length, this.lastPick.get(key) ?? -1, Math.random())
+    this.lastPick.set(key, i)
+    const buf = list[i]
+    const t = this.ctx.currentTime + delay
+    const src = this.ctx.createBufferSource()
+    src.buffer = buf
+    const r = spreadRate(rate, Math.random())
+    src.playbackRate.value = r
+    const amp = this.ctx.createGain()
+    this.route(src, amp, gain, t)
+    src.start(t)
+    this.release(delay + buf.duration / r)
+    this.recorded.played++
+    return true
+  }
+
+  // Several layers; true if the first played.
+  private layers(list: readonly Layer[], k = 1, rate = 1, delay = 0): boolean {
+    let ok = false
+    for (let i = 0; i < list.length; i++) {
+      const l = list[i]
+      const played = this.sample(l.key, l.gain * k, (l.rate ?? 1) * rate, delay + (l.delay ?? 0))
+      if (i === 0) ok = played
+    }
+    return ok
+  }
+
   private count(key: string): void {
     this.tally[key] = (this.tally[key] ?? 0) + 1
   }
@@ -302,6 +389,11 @@ export class AudioBus {
 
   // The ground layer of one step on each surface: a filtered noise scuff plus a low body thump.
   private ground(surface: Surface, k: number, wet: boolean): void {
+    const rec = stepKey(surface)
+    if (rec && this.sample(rec.key, rec.gain * k, surface === 'grass' ? 1.08 : surface === 'lavaRock' ? 0.9 : 1)) {
+      if (wet && surface !== 'water') this.burst(0.06, 0.02 * k, 1600, { q: 3, delay: 0.01 })
+      return
+    }
     switch (surface) {
       case 'grass': // a soft, airy rustle of blades over a muffled thump
         this.burst(0.12, 0.05 * k, 2600, { type: 'highpass', q: 0.5, attack: 0.015 })
@@ -374,8 +466,10 @@ export class AudioBus {
       // bare-handed bending (MASTER_PLAN 8.1): a fist or a kick moves air lower and rounder than a
       // blade, with no thin edge hiss; a short low push of air under it
       const swell = w.dur * 0.5
-      this.burst(w.dur - swell, w.gain * 1.1, w.freq * 0.55, { q: 1.1, attack: swell, sweep: w.sweep })
-      this.burst(w.dur * 0.7, w.gain * 0.6, 320, { type: 'lowpass', q: 0.7, attack: swell * 0.8 })
+      // recorded: a swish (light) or a heavier swoosh, pitched by how fast the limb moves
+      const rec = this.sample(w.heavy ? 'swoosh' : 'swish', w.gain * BANK.whoosh, Math.min(1.25, Math.max(0.8, w.freq / 1400)), swell * 0.6)
+      if (!rec) this.burst(w.dur - swell, w.gain * 1.1, w.freq * 0.55, { q: 1.1, attack: swell, sweep: w.sweep })
+      this.burst(w.dur * 0.7, w.gain * (rec ? 0.35 : 0.6), 320, { type: 'lowpass', q: 0.7, attack: swell * 0.8 })
       if (w.heavy) this.burst(w.dur * 0.9, w.gain * 0.9, 200, { type: 'lowpass', q: 0.7, attack: swell })
     })
   }
@@ -387,13 +481,18 @@ export class AudioBus {
     const L = impactLayers(kind, armoured, heavy)
     this.play(at, 'effects', () => {
       if (L.body > 0) {
-        this.tone(heavy ? 92 : 115, heavy ? 0.13 : 0.09, 'sine', 0.06 * L.body, -55)
-        this.burst(0.06, 0.06 * L.body, 900, { type: 'lowpass', q: 0.8 })
+        // recorded: a fist landing on a body; the synthesized low thump stays under it, quieter
+        const rec = this.sample(heavy ? 'hit-heavy' : 'hit-light', (heavy ? BANK.hit.heavy : BANK.hit.light) * L.body)
+        this.tone(heavy ? 92 : 115, heavy ? 0.13 : 0.09, 'sine', (rec ? 0.03 : 0.06) * L.body, -55)
+        if (!rec) this.burst(0.06, 0.06 * L.body, 900, { type: 'lowpass', q: 0.8 })
       }
+      if (kind === 'blocked') this.sample('block', BANK.block * (heavy ? 1.2 : 1), heavy ? 0.85 : 1)
+      if (kind === 'parried') this.sample('clink', BANK.parry)
       this.wet = L.reverb
       if (L.metal > 0) {
         // a fist on lacquered armour or a guarding forearm (8.1): a dull clack, not a sword's clang
         const m = L.metal * 0.45
+        if (kind === 'clean') this.sample('clink', BANK.hit.armour * L.metal, 0.8)
         this.burst(0.03, 0.05 * m, 1900, { type: 'bandpass', q: 1.2 })
         this.tone(520, 0.06, 'triangle', 0.016 * m, -30)
         this.tone(780, 0.05, 'triangle', 0.01 * m, -40)
@@ -413,6 +512,8 @@ export class AudioBus {
     this.count('finisher')
     const k = Math.min(1.3, Math.max(0.4, strength))
     this.play(at, 'effects', () => {
+      this.sample('hit-heavy', BANK.hit.heavy * 1.2 * k, 0.82)
+      this.sample('blast', 0.08 * k, 1, 0.01)
       this.tone(SWORD.thudHz, 0.38, 'sine', 0.06 * k, -SWORD.thudDrop)
       this.tone(SWORD.thudHz * 0.66, 0.45, 'sine', 0.035 * k, -12)
       this.burst(0.3, 0.045 * k, 220, { type: 'lowpass', q: 0.7 })
@@ -439,6 +540,7 @@ export class AudioBus {
   staggered(at?: SoundSpot): void {
     this.count('staggered')
     this.play(at, 'effects', () => {
+      this.sample('thwack', 0.16, 0.8)
       this.tone(62, 0.3, 'sine', 0.075, -30)
       this.burst(0.09, 0.04, 380, { type: 'lowpass', q: 0.8 })
       this.burst(0.16, 0.03, 900, { type: 'bandpass', q: 1.4, delay: 0.04, sweep: 0.6 })
@@ -451,17 +553,25 @@ export class AudioBus {
   }
 
   dodge(at?: SoundSpot): void {
-    this.play(at, 'effects', () => this.burst(0.2, 0.045, 520))
+    this.play(at, 'effects', () => {
+      if (!this.sample('swoosh', BANK.dodge, 0.75)) this.burst(0.2, 0.045, 520)
+    })
   }
 
 
 
   land(heavy: boolean, at?: SoundSpot): void {
-    this.play(at, 'effects', () => this.tone(heavy ? 70 : 110, heavy ? 0.16 : 0.08, 'sine', heavy ? 0.07 : 0.035, -40))
+    this.play(at, 'effects', () => {
+      const rec = this.sample('thud', heavy ? BANK.land.heavy : BANK.land.soft, heavy ? 0.8 : 1)
+      if (heavy) this.sample('stones', 0.06, 1, 0.03)
+      this.tone(heavy ? 70 : 110, heavy ? 0.16 : 0.08, 'sine', (heavy ? 0.07 : 0.035) * (rec ? 0.6 : 1), -40)
+    })
   }
 
   hit(at?: SoundSpot): void {
-    this.play(at, 'effects', () => this.tone(160, 0.09, 'square', 0.03, -80))
+    this.play(at, 'effects', () => {
+      if (!this.sample('block', 0.12, 0.75)) this.tone(160, 0.09, 'square', 0.03, -80)
+    })
   }
 
   burn(at?: SoundSpot): void {
@@ -474,6 +584,10 @@ export class AudioBus {
 
   shatter(at?: SoundSpot): void {
     this.play(at, 'effects', () => {
+      if (this.sample('stones', 0.18, 0.85)) {
+        this.sample('earth-hit', 0.1, 0.8, 0.02)
+        return
+      }
       this.tone(180, 0.4, 'sawtooth', 0.04, -120)
       this.burst(0.3, 0.05, 400)
     })
@@ -517,6 +631,11 @@ export class AudioBus {
     const low = 1 / (0.75 + 0.25 * k) // bigger is lower
     const d = delay
     this.play(at, 'effects', () => {
+      const rec = CUE_LAYERS[cue]
+      if (rec) {
+        const c = cueScale(size)
+        if (this.layers(rec.layers, BANK.cue * c.gain, c.rate, d) && !rec.keepSynth) return
+      }
       switch (cue) {
         case 'ignite': // whoomp: air sucked in, then the flame catching
           this.burst(0.22 * k, 0.07 * g, 260 * low, { type: 'lowpass', q: 1.2, attack: 0.08, sweep: 3.5, delay: d })

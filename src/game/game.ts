@@ -14983,6 +14983,7 @@ export class Game {
             reduction: mx ? mx.reduction() : 0,
             duck: mx ? mx.duckLevel() : 1,
             sounds: { ...self.audio.tally },
+            recorded: { ...self.audio.recorded },
           }
         },
         // Plays many loud tones at once (the limiter must keep the output under clipping) and ducks the music.

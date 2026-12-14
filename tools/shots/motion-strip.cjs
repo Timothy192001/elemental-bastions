@@ -22,6 +22,9 @@ const PLANS = {
   combo: [[0.5, { speed: 0 }], [0.42, { comboStep: 0, comboDur: 0.42 }], [0.4, { comboStep: 1, comboDur: 0.4 }], [0.46, { comboStep: 2, comboDur: 0.46 }], [0.7, { comboStep: 3, comboDur: 0.7 }], [0.7, { comboStep: -1 }]],
   cast: [[0.8, { speed: 0 }], [1.2, { speed: 0, cast: 'Kata_Punch', castLead: 0.2 }], [0.6, { speed: 0 }]],
   hit: [[0.4, { speed: 0 }], [1.0, { hits: 1, hitSide: 'front' }], [1.0, { hits: 2, hitSide: 'left' }], [0.6, { hits: 3, hitSide: 'front', staggered: true }]],
+  runcast: [[0.8, { speed: 5.5 }, 1], [1.1, { speed: 5.5, cast: 'Kata_Punch', castLead: 0.2 }, 1], [0.6, { speed: 5.5 }, 1]],
+  land: [[0.5, { speed: 0 }], [0.5, { speed: 0, grounded: false, vy: -6 }], [1.2, { speed: 0, grounded: true, landed: true, landImpact: 0.66, landKind: 'soft', vy: 0 }]],
+  runland: [[0.6, { speed: 5.5 }, 1], [0.45, { speed: 5.5, grounded: false, vy: -5 }, 1], [1.0, { speed: 5.5, grounded: true, landed: true, landImpact: 0.5, landKind: 'runout', vy: 0 }, 1]],
   turn: [[1.2, { speed: 5.5 }, 1], [1.2, { speed: 5.5 }, 1, 2.2], [0.6, { speed: 5.5 }, 1]],
 }
 
@@ -42,7 +45,7 @@ const PLANS = {
     let first = true
     if (SEQ === 'combo' && patch.comboStep >= 0) await page.evaluate((m) => window.lab.lunge(m), LUNGE[EL][patch.comboStep])
     for (let s = 0; s < secs - 1e-6; s += STEP) {
-      const p = first ? patch : { ...patch, cast: '' }
+      const p = first ? patch : { ...patch, cast: '', landed: false, dodged: false }
       first = false
       await page.evaluate(([p, d, tr, st]) => {
         const lab = window.lab
