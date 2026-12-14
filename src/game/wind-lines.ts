@@ -12,11 +12,11 @@ export const WIND_LINES = {
   /** seconds between kept points (a steady length whatever the frame rate) */
   step: 1 / 45,
   /** ribbon width in metres at its thickest */
-  width: 0.05,
+  width: 0.09,
   /** brightness at its strongest (additive white) */
-  alpha: 0.55,
+  alpha: 0.85,
   /** lines coiling round a shot: how many, radius as a share of the shot's, turns a second */
-  shot: { lines: 3, radius: 1.15, spin: 4, life: 0.45, length: 2.4 },
+  shot: { lines: 3, radius: 1.15, spin: 4, life: 0.45, length: 3.2 },
   /** a gust's lines: how many, start radius, how far they sweep out, curl, rise, seconds */
   gust: { lines: 7, r0: 0.6, reach: 4.2, curl: 1.6, rise: 0.9, time: 0.55, life: 0.3, length: 2.8 },
   /** a shot is the same one from frame to frame if it is within this many metres of where it was */

@@ -474,7 +474,7 @@ export class AirVisuals {
       for (let i = 0; i < S.lines && this.room(); i++) {
         const phase = i / S.lines + Math.random() * 0.1
         const [hx, hy, hz] = coilPoint(s.x, s.y, s.z, s.dx, s.dy, s.dz, s.r * S.radius, phase, 0)
-        const l = this.newLine(hx, hy, hz, Math.min(1, m.k + 0.2), Infinity, S.life)
+        const l = this.newLine(hx, hy, hz, Math.min(1, m.k + 0.4), Infinity, S.life)
         l.shot = s
         l.phase = phase
         s.lines.push(l)
