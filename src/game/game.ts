@@ -1478,7 +1478,6 @@ export class Game {
     this.awakenRun = new AwakenRunner(this.scene, this.kitHost(), {
       fx: this.fx, smoke: this.smokeFx, fire: this.fire, water: this.water, earth: this.earth, air: this.air, audio: this.audio,
     })
-    this.awakenRun.setTier(this.perf.tier)
     this.slash = new THREE.Mesh(
       new THREE.TorusGeometry(1.05, 0.05, 4, 14, 1.4),
       new THREE.MeshBasicMaterial({
@@ -1608,6 +1607,7 @@ export class Game {
     this.earth.setTier(this.perf.tier)
     this.air.setTier(this.perf.tier)
     this.marks.setTier(this.perf.tier)
+    this.awakenRun.setTier(this.perf.tier)
     GROUND_DETAIL.bomb.value = this.perf.tier === 'low' ? 0 : lookFor(currentMap().id).bomb
     GROUND_DETAIL.tri.value = lookFor(currentMap().id).triplanar ? 1 : 0
     GROUND_DETAIL.cloud.value = this.perf.tier === 'low' ? 0 : lookFor(currentMap().id).cloudShadow ?? 0
