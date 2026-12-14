@@ -550,6 +550,7 @@ export class KitRunner {
         this.later(i * (L.windup / 12), () => this.f.fx.glint(c.x + fx * 0.5 + rnd(0.4), h + rnd(0.3), c.z + fz * 0.5 + rnd(0.4), 0, 0, 0, 0.15, 6))
       }
       // the player can turn during the wind-up to aim; a bot's bolt goes where it faced when it began
+      this.later(L.windup, () => this.f.audio.recording('zap', 0.24, { x: c.x, y: heightAt(c.x, c.z) + c.mv.y + 1.4, z: c.z }))
       this.later(L.windup, () => this.fireBolt(c, lockAim ? fx : Math.sin(c.yaw), lockAim ? fz : Math.cos(c.yaw)))
       return true
     }
@@ -679,6 +680,7 @@ export class KitRunner {
       b.healRate = (c.maxHp * KIT.heal.share) / KIT.heal.time
       this.f.water.gather(c.x, g + c.mv.y + 1.2, c.z, 0.4)
       this.f.audio.elementCues(ELEMENT_SFX.water.neutral.cast, 0.6)
+      this.f.audio.recording('heal', 0.2, { x: c.x, y: g + 1.2, z: c.z }, 1, 0.1)
     } else if (el === 'earth') {
       this.count('armour')
       b.armour = KIT.armour.time
