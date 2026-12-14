@@ -23,10 +23,10 @@ const EL = process.env.EL || 'fire'
       localStorage.setItem('eb_match', JSON.stringify({ map: 'bastions', mode: 'siege', bender, army: 25, teams: 'ffa' }))
     } catch {}
   }, [process.env.Q || 'medium', bender])
-  await p.goto(`http://127.0.0.1:${process.env.PORT || 47321}/`, { timeout: 180000 })
-  await p.waitForFunction(() => window.__bastions, null, { timeout: 180000 })
+  await p.goto(`http://127.0.0.1:${process.env.PORT || 47321}/`, { timeout: 1500000 })
+  await p.waitForFunction(() => window.__bastions, null, { timeout: 1500000 })
   const side = MODE === 'storm' ? 'fire' : EL
-  await p.waitForFunction((e) => !!window.__bastions && window.__bastions.menuSide(e), side, { timeout: 180000, polling: 200 })
+  await p.waitForFunction((e) => !!window.__bastions && window.__bastions.menuSide(e), side, { timeout: 1500000, polling: 200 })
   await p.click(`[data-key="bender:${bender}"]`, { timeout: 60000 }).catch(() => {})
   await p.click('.ebq-start', { timeout: 600000 })
   await p.evaluate(() => window.__bastions.skipIntro())
