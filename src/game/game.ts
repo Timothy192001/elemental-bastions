@@ -267,6 +267,8 @@ import { AURA, applyAura, applyWorld, auraFor, makeAura, stepAura, worldAura, ty
 import { lastBreathDone, lastBreathReady, makeLastBreath, type LastBreathState } from './surge.ts' // combat-depth 27
 import { AwakenRunner } from './awaken-run.ts' // Tim 14 Dec: the Awakening's look and moves
 import { AWAKEN_FX } from './awaken.ts'
+import { GuardWalls, type GuardView } from './guard-wall.ts' // Tim 14 Dec: blocking raises the element's wall
+import { GUARD_LOOK } from './guard-look.ts'
 import { AWAKEN, startAwakening, stepAwakening, greyBack, greyFromBlock, type Awakening } from './surge.ts' // combat-depth 26
 import { SURGE, SURGE_STRIKE, canEmpower, gainSurge, makeSurgeButton, segments, spendSurge, stepSurgeButton, type SurgeAct, type SurgeEvent } from './surge.ts' // combat-depth 23-24
 import { ULTIMATE, flashTime, galeStep, phoenixHeight, ultCameraSpot, ultDamage, ultMove, ultTargets, type UltKind, type UltMove } from './ultimate.ts' // combat-depth 25
@@ -762,6 +764,9 @@ export class Game {
   /** Harmony Storm (9.6): the Harmonist's super mode, its meter (0..1, kept through a match) and HUD. */
   private storm!: StormRunner
   private awakenRun!: AwakenRunner
+  private guardWalls!: GuardWalls
+  private guardList: GuardView[] = []
+  private guardWas = new Set<number>()
   private stormMeter = 0
   private stormHud: StormHud | null = null
   /** Punch held in the storm (fires the orbit). */
@@ -1480,6 +1485,9 @@ export class Game {
     this.awakenRun = new AwakenRunner(this.scene, this.kitHost(), {
       fx: this.fx, smoke: this.smokeFx, fire: this.fire, water: this.water, earth: this.earth, air: this.air, audio: this.audio,
     })
+    this.guardWalls = new GuardWalls(this.scene, {
+      fx: this.fx, smoke: this.smokeFx, fire: this.fire, water: this.water, earth: this.earth, air: this.air, audio: this.audio,
+    })
     this.slash = new THREE.Mesh(
       new THREE.TorusGeometry(1.05, 0.05, 4, 14, 1.4),
       new THREE.MeshBasicMaterial({
@@ -2143,6 +2151,8 @@ export class Game {
     this.ends.length = 0 // combat-depth 28
     this.awaken.clear() // combat-depth 26
     this.awakenRun?.clear()
+    this.guardWalls?.clear()
+    this.guardWas.clear()
     this.breath.clear() // combat-depth 27
     this.grey.clear()
     this.ultVis?.clear()
@@ -7957,6 +7967,7 @@ export class Game {
       const perfect = wasPerfect(victim.grd) // combat-depth 6
       if (this.labOn) this.labLog('parried', attacker, victim, { pressAgo: victim.grd.sincePress, note: perfect ? 'PERFECT' : 'NORMAL' }) // combat-depth 2
       this.onParry(victim, attacker, from === null, perfect)
+      this.guardWalls.struck(victim.id, true)
       return
     }
     // a Bending Wall (8.9) stops most of a blow from the side it covers
@@ -7969,6 +7980,7 @@ export class Game {
       }
     }
     const blocked = guard === 'blocked'
+    if (blocked) this.guardWalls.struck(victim.id, false)
     // classes (MASTER_PLAN 5.4): an officer's aura on the attacker, heavy blows and heavy armour (not tower shots)
     const own = attacker && from === null
     // the Harmonist (9.5) hits a little softer with everything
@@ -8403,6 +8415,30 @@ export class Game {
     list.length = 0
     for (const { f, a } of this.awaken.values()) if (f.alive) list.push({ c: f, el: f.bendEl, left: Math.min(a.left, AWAKEN.cap - a.total), dashing: isDashing(f.mv) || isDodging(f.mv) })
     this.awakenRun.update(dt, list)
+  }
+
+  /** Tim 14 Dec: the element wall in front of each blocking fighter near the camera (guard-wall.ts). */
+  private stepGuardWalls(dt: number): void {
+    const list = this.guardList
+    list.length = 0
+    const cx = this.camera.position.x
+    const cz = this.camera.position.z
+    const far2 = GUARD_LOOK.far * GUARD_LOOK.far
+    const was = this.guardWas
+    for (const f of this.fighters) {
+      const up = f.alive && f.grd.holding && f.stunT <= 0
+      if (!up && !was.has(f.id)) continue
+      if (!f.alive || (f.x - cx) ** 2 + (f.z - cz) ** 2 > far2) {
+        was.delete(f.id)
+        continue
+      }
+      list.push({ id: f.id, el: f.bendEl, x: f.x, z: f.z, g: heightAt(f.x, f.z), y: f.mv.y, yaw: f.yaw, up })
+    }
+    if (list.length > 1) list.sort((a, b) => (a.x - cx) ** 2 + (a.z - cz) ** 2 - ((b.x - cx) ** 2 + (b.z - cz) ** 2))
+    this.guardWalls.update(dt, list)
+    was.clear()
+    // keep reporting a let-go guard while its wall falls
+    for (const v of list) if (v.up || this.guardWalls.standing(v.id)) was.add(v.id)
   }
 
   private stepAwakenings(dt: number): void {
@@ -11835,6 +11871,7 @@ export class Game {
     if (this.sOff || this.sOffAfter) this.stepStandoff(dt) // combat-depth 34
     if (this.awaken.size || this.grey.size) this.stepAwakenings(dt) // combat-depth 26
     this.stepAwakenLooks(dt)
+    this.stepGuardWalls(dt)
     this.stepAuras(dt) // combat-depth 18
     this.stepReactions(dt) // combat-depth 19
     this.fight.depth = this.depth
@@ -13073,6 +13110,7 @@ export class Game {
       await this.kit.warm(this.renderer, this.camera)
       await this.storm.vis.warm(this.renderer, this.scene, this.camera)
       await this.awakenRun.warm(this.renderer, this.scene, this.camera)
+      await this.guardWalls.warm(this.renderer, this.scene, this.camera)
       // the siege tools' looks (10.9)
       if (!this.siegeVis) this.siegeVis = new SiegeVisuals(this.scene)
       await this.siegeVis.warm(this.renderer, this.scene, this.camera)
@@ -14516,6 +14554,10 @@ export class Game {
         awakenInfo() {
           const p = self.player()
           return { ...self.awakenRun.info(), awakened: p ? self.awakened(p) : false, hp: p?.hp ?? 0 }
+        },
+        /** Tim 14 Dec: the element walls of raised guards */
+        guardInfo() {
+          return self.guardWalls.info()
         },
         /** Tim 14 Dec: awaken the player now (fills the Surge meter first) */
         awakenNow() {
