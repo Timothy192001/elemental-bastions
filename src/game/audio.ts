@@ -5,7 +5,7 @@ import { FOOT, type FootSound, type Surface } from './footsteps.ts'
 import type { StrikeKind } from './rig.ts'
 import { MIX, falloff, hillBetween, muffled, pitchVary, type Ear, type Falloff, type MixGroup, type MixVolumes } from './mix.ts'
 import { Mixer } from './mixer.ts'
-import type { BattleBed, BattleEvent, GruntKind, Speaker, VoiceLine } from './voice-lines.ts'
+import { VOICE, barkSound, bedLevel, gruntSound, type BattleBed, type BattleEvent, type GruntKind, type Speaker, type VoiceLine, type VoiceSound } from './voice-lines.ts'
 import { BANK, CUE_LAYERS, LOAD_ORDER, SOUND_FILES, cueScale, pickVariant, soundPath, spreadRate, stepKey, type Layer, type SoundKey } from './sound-bank.ts'
 
 const MUTE_KEY = 'eb_muted'
@@ -75,6 +75,12 @@ export class AudioBus {
   readonly recorded = { loaded: 0, wanted: 0, played: 0, failed: 0 }
   /** the last battle bed given (sound plan Step 5) */
   bed: BattleBed = { near: 0, far: 0 }
+  private bedLoop: { src: AudioBufferSourceNode; lp: BiquadFilterNode; amp: GainNode } | null = null
+  // when each voice now sounding ends, and each speaker's (by seed)
+  private voiceEnds: number[] = []
+  private speaking = new Map<number, number>()
+  // the length in seconds of the last recording `sample` started
+  private lastLen = 0
 
   constructor() {
     this.muted = readMute()
@@ -347,34 +353,94 @@ export class AudioBus {
   }
 
   // ── Voices in battle (sound plan Step 4; contract in voice-lines.ts). Chat A's barks.ts decides who
-  // shouts what; these play it. Until the voice recordings land they count the call and play nothing.
+  // shouts what; these play it, on the Voices bus, at most VOICE.most at once, one sound per speaker.
 
-  /** A fighter shouts a line. False when nothing was played (no recording yet, too far, over budget),
-   *  so the caller may try someone else. */
+  /** A fighter shouts a line. False when nothing was played (no recording for the line yet, not loaded,
+   *  too far, too many voices, that speaker still shouting), so the caller may try someone else. */
   bark(line: VoiceLine, who: Speaker, at?: SoundSpot): boolean {
-    void at
     this.count(`bark:${line}:${who.kind}`)
-    return false
+    const v = barkSound(line, who)
+    return v ? this.voice(v, who, at) : false
   }
 
   /** A wordless body sound: the effort of a strike, a cry of pain, a death cry, a winded breath.
    *  `weight` 0..1 (a light jab to a finisher, a scratch to a killing blow). */
-  grunt(kind: GruntKind, weight: number, seed: number, at?: SoundSpot): void {
-    void weight
-    void seed
-    void at
+  grunt(kind: GruntKind, weight: number, who: Speaker, at?: SoundSpot): boolean {
     this.count(`grunt:${kind}`)
+    const v = gruntSound(kind, weight, who)
+    return v ? this.voice(v, who, at, kind === 'cry') : false
   }
 
   /** The battle's crowd bed, once a frame: how many fight near the listener and further off. */
   battleBed(bed: BattleBed): void {
     this.bed = bed
+    const ctx = this.ctx
+    if (!ctx) return
+    const lv = bedLevel(bed)
+    if (!this.bedLoop) {
+      if (lv.gain <= 0.001 || !this.hasRecording('crowd-loop') || !this.mixer) return
+      const src = ctx.createBufferSource()
+      src.buffer = this.buffers.get('crowd-loop')![0]
+      src.loop = true
+      const lp = ctx.createBiquadFilter()
+      lp.type = 'lowpass'
+      lp.Q.value = 0.5
+      const amp = ctx.createGain()
+      amp.gain.value = 0
+      src.connect(lp)
+      lp.connect(amp)
+      amp.connect(this.mixer.input('ambience'))
+      src.start(ctx.currentTime, Math.random() * src.buffer.duration * 0.9)
+      this.bedLoop = { src, lp, amp }
+    }
+    const t = ctx.currentTime
+    const ease = VOICE.bed.ease
+    this.bedLoop.amp.gain.setTargetAtTime(this.muted ? 0 : lv.gain, t, ease / 3)
+    this.bedLoop.lp.frequency.setTargetAtTime(lv.lowpass, t, ease / 3)
   }
 
   /** A one-off the whole field hears: a horn, war drums, a cheer, a groan, a volley of arrows. */
   event(kind: BattleEvent, at?: SoundSpot): void {
-    void at
     this.count(`event:${kind}`)
+    switch (kind) {
+      case 'horn':
+        return this.play(at, 'effects', () => void this.sample('horn', 0.34))
+      case 'conch':
+        return this.play(at, 'effects', () => void this.sample('horn', 0.3, 0.8))
+      case 'drums':
+        return this.play(at, 'music', () => void this.sample('drums', 0.5))
+      case 'cheer':
+        return this.play(at, 'voice', () => void this.sample('crowd', 0.3, 1.04))
+      case 'groan':
+        return this.play(at, 'voice', () => void this.sample('crowd', 0.24, 0.82, 0, 1400))
+      case 'volley':
+        return this.play(at, 'effects', () => {
+          for (let i = 0; i < 5; i++) this.sample('swish', 0.07, 1.25 + i * 0.05, i * 0.045 + Math.random() * 0.03)
+        })
+      case 'bell':
+        return this.gong()
+    }
+  }
+
+  // Plays a voice sound for a speaker on the Voices bus, inside the voice budget.
+  private voice(v: VoiceSound, who: Speaker, at: SoundSpot | undefined, always = false): boolean {
+    if (!this.ctx || this.muted || !this.hasRecording(v.key)) return false
+    const now = this.ctx.currentTime
+    this.voiceEnds = this.voiceEnds.filter((e) => e > now)
+    const mine = !at
+    if (!mine && !always && this.voiceEnds.length >= VOICE.most) return false
+    const busy = this.speaking.get(who.seed)
+    if (busy !== undefined && busy > now && !always) return false
+    let played = false
+    this.play(at, 'voice', () => {
+      played = this.sample(v.key, v.gain, v.rate, 0, v.lowpass)
+    })
+    if (!played) return false
+    const len = this.lastLen
+    this.voiceEnds.push(now + len)
+    this.speaking.set(who.seed, now + len)
+    if (this.speaking.size > 200) for (const [k, e] of this.speaking) if (e <= now) this.speaking.delete(k)
+    return true
   }
 
   /** Has `key` any recording loaded? */
@@ -384,7 +450,7 @@ export class AudioBus {
 
   // Plays one recording of `key` through the current place's falloff (call inside `play`). Returns false
   // when none is loaded, so the caller plays its synthesized version instead.
-  private sample(key: SoundKey, gain: number, rate = 1, delay = 0): boolean {
+  private sample(key: SoundKey, gain: number, rate = 1, delay = 0, lowpass = 0): boolean {
     const list = this.buffers.get(key)
     if (!this.ctx || this.muted || !list || list.length === 0) return false
     if (!this.acquire()) return true
@@ -397,8 +463,18 @@ export class AudioBus {
     const r = spreadRate(rate, Math.random())
     src.playbackRate.value = r
     const amp = this.ctx.createGain()
-    this.route(src, amp, gain, t)
+    let head: AudioNode = src
+    if (lowpass > 0) {
+      const lp = this.ctx.createBiquadFilter()
+      lp.type = 'lowpass'
+      lp.frequency.value = lowpass
+      lp.Q.value = 0.6
+      src.connect(lp)
+      head = lp
+    }
+    this.route(head, amp, gain, t)
     src.start(t)
+    this.lastLen = buf.duration / r
     this.release(delay + buf.duration / r)
     this.recorded.played++
     return true
