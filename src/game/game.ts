@@ -73,7 +73,7 @@ import { Soundscape } from './soundscape.ts'
 import { Posts, type PostUnit, type PostView } from './posts.ts'
 import { CONQUEST_POSTS, pickPost, spawnPost, startOwners, startTickets } from './conquest.ts'
 import { PostVisuals } from './post-visuals.ts'
-import { BOT_MOVE, SKILL, comboLength, dodgeShot, guardPlan, normalizeDifficulty, pickRivalCore, strafePick, wantsFlight, wantsSlide, wanderAngle, type Difficulty, type Skill } from './bot-skill.ts'
+import { BOT_MOVE, SKILL, comboLength, dodgeShot, guardPlan, normalizeDifficulty, pickRivalCore, strafePick, wantsFlight, wanderAngle, type Difficulty, type Skill } from './bot-skill.ts'
 import { PerfGovernor } from './perf.ts'
 import { PostFX } from './post.ts'
 import { openProgress, recordEvent } from './progress.ts'
@@ -107,6 +107,7 @@ import {
   isDashing,
   isDodging,
   isSliding,
+  isCharging,
   dodgeDuration,
   isInvulnerable,
   launchUp,
@@ -269,6 +270,8 @@ import { AwakenRunner } from './awaken-run.ts' // Tim 14 Dec: the Awakening's lo
 import { AWAKEN_FX } from './awaken.ts'
 import { GuardWalls, type GuardView } from './guard-wall.ts' // Tim 14 Dec: blocking raises the element's wall
 import { GUARD_LOOK } from './guard-look.ts'
+import { ChargeRunner } from './element-charge-run.ts' // Tim 14 Dec: the slide became the Element Charge
+import { CHARGE, botCharges } from './element-charge.ts'
 import { AWAKEN, startAwakening, stepAwakening, greyBack, greyFromBlock, type Awakening } from './surge.ts' // combat-depth 26
 import { SURGE, SURGE_STRIKE, canEmpower, gainSurge, makeSurgeButton, segments, spendSurge, stepSurgeButton, type SurgeAct, type SurgeEvent } from './surge.ts' // combat-depth 23-24
 import { ULTIMATE, flashTime, galeStep, phoenixHeight, ultCameraSpot, ultDamage, ultMove, ultTargets, type UltKind, type UltMove } from './ultimate.ts' // combat-depth 25
@@ -393,6 +396,8 @@ interface Fighter {
   strafeSide: number
   strafePickT: number
   slideRoll: number
+  /** Tim 14 Dec: seconds before this fighter's next Element Charge */
+  chargeCd: number
   tumbleT: number
   animYaw: number
   /** look plan Step 29: a crowd soldier's stride phase in cycles of its moving clip (random start, so lines do not step together) */
@@ -765,6 +770,7 @@ export class Game {
   private storm!: StormRunner
   private awakenRun!: AwakenRunner
   private guardWalls!: GuardWalls
+  private charge!: ChargeRunner
   private guardList: GuardView[] = []
   private guardWas = new Set<number>()
   private stormMeter = 0
@@ -1488,6 +1494,9 @@ export class Game {
     this.guardWalls = new GuardWalls(this.scene, {
       fx: this.fx, smoke: this.smokeFx, fire: this.fire, water: this.water, earth: this.earth, air: this.air, audio: this.audio,
     })
+    this.charge = new ChargeRunner(this.scene, this.kitHost(), {
+      fx: this.fx, smoke: this.smokeFx, fire: this.fire, water: this.water, earth: this.earth, air: this.air, audio: this.audio,
+    }, (v) => this.disarm(v as Fighter))
     this.slash = new THREE.Mesh(
       new THREE.TorusGeometry(1.05, 0.05, 4, 14, 1.4),
       new THREE.MeshBasicMaterial({
@@ -2152,6 +2161,7 @@ export class Game {
     this.awaken.clear() // combat-depth 26
     this.awakenRun?.clear()
     this.guardWalls?.clear()
+    this.charge?.clear()
     this.guardWas.clear()
     this.breath.clear() // combat-depth 27
     this.grey.clear()
@@ -2774,6 +2784,7 @@ export class Game {
       strafeSide: 0,
       strafePickT: 0,
       slideRoll: 1,
+      chargeCd: 0,
       tumbleT: -1,
       animYaw: 0,
       gait: Math.random(),
@@ -4003,8 +4014,10 @@ export class Game {
           f.guard = Math.max(f.guard, BALANCE.safetyIframes)
         }
         it.dodge = this.edge.dodge && f.stunT <= 0
-        // Step 44: a dodge from a sprint becomes a slide; the ground's rise along the way slows or speeds it
-        it.slide = sprinting
+        // Tim 14 Dec: a dodge from a sprint is the Element Charge (the slide is gone); cooling down, a plain dodge
+        f.chargeCd = Math.max(0, f.chargeCd - dt)
+        it.slide = sprinting && f.chargeCd <= 0
+        it.charge = it.slide
         {
           const v = Math.hypot(f.mv.vx, f.mv.vz)
           it.slope = v > 0.5 ? (heightAt(f.x + (f.mv.vx / v) * 0.8, f.z + (f.mv.vz / v) * 0.8) - heightAt(f.x, f.z)) / 0.8 : 0
@@ -4186,8 +4199,12 @@ export class Game {
         it.jump = false
         it.dodge = false
         it.slide = false
-        if (foeNear && wantsSlide(lvl, pd, Math.hypot(f.mv.vx, f.mv.vz), MOVE.slideFrom, f.slideRoll)) {
+        it.charge = false
+        // Tim 14 Dec: bots charge through too (the Element Charge replaced the Shogun's slide in)
+        f.chargeCd = Math.max(0, f.chargeCd - dt)
+        if (foeNear && f.figure.anim && botCharges(pd, f.chargeCd, f.slideRoll)) {
           it.slide = true
+          it.charge = true
           it.dodge = true
           f.slideRoll = 1
         }
@@ -4199,6 +4216,7 @@ export class Game {
         else stopFlight(f.mv)
         stepMove(f.mv, it, dt)
         this.classDodge(f)
+        if (f.mv.slid && f.mv.charging) this.startCharge(f)
         if (f.mv.flightStarted || f.mv.flying) this.botFlightFx(f, dt)
         let vx = f.mv.vx
         let vz = f.mv.vz
@@ -4336,6 +4354,7 @@ export class Game {
     }
     stepMove(mv, this.moveIntent, dt)
     this.classDodge(f)
+    if (mv.slid && mv.charging) this.startCharge(f)
     if (this.pounding && (mv.landed || mv.grounded)) {
       this.pounding = false
       mv.landKind = 'heavy' // Step 48: the three-point landing
@@ -5998,6 +6017,7 @@ export class Game {
   /** Step 44: spray off the ground while the player slides (dust, grass bits, water on wet ground). */
   private slideSpray(f: Fighter, dt: number): void {
     const mv = f.mv
+    if (mv.charging) return // Tim 14 Dec: a charge has its own look (element-charge-run.ts)
     if (mv.slid) {
       this.slides++
       this.audio.jump()
@@ -6682,7 +6702,7 @@ export class Game {
     const s = this.capState
     const mv = f.mv
     s.alive = f.alive
-    s.sliding = isSliding(mv)
+    s.sliding = isSliding(mv) && !mv.charging // Tim 14 Dec: a charge is upright, shown as the dash
     s.speed = s.sliding ? 0 : Math.hypot(mv.vx, mv.vz)
     s.grounded = mv.grounded
     s.vy = mv.vy
@@ -6755,8 +6775,8 @@ export class Game {
     s.staggerLen = f.staggerLen
     s.staggered = f.sinceStagger < f.staggerLen
     s.recoils = f.recoilsN
-    s.dashT = mv.dashT
-    s.dashBack = mv.dashBack
+    s.dashT = mv.charging && mv.slideT >= 0 ? mv.slideT : mv.dashT
+    s.dashBack = mv.charging ? false : mv.dashBack
     // a pooled captain just lent to this soldier takes its hit counters as seen (no flinch on arrival)
     if (this.capFresh.has(f)) {
       this.capFresh.delete(f)
@@ -8415,6 +8435,27 @@ export class Game {
     list.length = 0
     for (const { f, a } of this.awaken.values()) if (f.alive) list.push({ c: f, el: f.bendEl, left: Math.min(a.left, AWAKEN.cap - a.total), dashing: isDashing(f.mv) || isDodging(f.mv) })
     this.awakenRun.update(dt, list)
+  }
+
+  /** Tim 14 Dec: the Element Charge begins (a dodge at a sprint): cool-down, look, the hits (element-charge-run.ts). */
+  private startCharge(f: Fighter): void {
+    f.chargeCd = CHARGE.cd
+    dropGuard(f.grd)
+    cancelCharge(f.strike)
+    cancelCombo(f.combo)
+    f.swing = -1
+    this.charge.start(f, f.bendEl, f.mv.slideDirX, f.mv.slideDirZ, f.role !== 'player')
+  }
+
+  /** A foe the charge went through drops what it was doing: swing, combo, heavy, charged bend, guard. */
+  private disarm(v: Fighter): void {
+    if ('hordeI' in v || !v.alive) return
+    v.swing = -1
+    cancelCombo(v.combo)
+    cancelCharge(v.strike)
+    dropGuard(v.grd)
+    const h = this.heavies.get(v.id)
+    if (h && heavyBusy(h)) cancelHeavy(h)
   }
 
   /** Tim 14 Dec: the element wall in front of each blocking fighter near the camera (guard-wall.ts). */
@@ -11872,6 +11913,7 @@ export class Game {
     if (this.awaken.size || this.grey.size) this.stepAwakenings(dt) // combat-depth 26
     this.stepAwakenLooks(dt)
     this.stepGuardWalls(dt)
+    this.charge.update(dt, (c) => isCharging((c as Fighter).mv))
     this.stepAuras(dt) // combat-depth 18
     this.stepReactions(dt) // combat-depth 19
     this.fight.depth = this.depth
@@ -13111,6 +13153,7 @@ export class Game {
       await this.storm.vis.warm(this.renderer, this.scene, this.camera)
       await this.awakenRun.warm(this.renderer, this.scene, this.camera)
       await this.guardWalls.warm(this.renderer, this.scene, this.camera)
+      await this.charge.warm(this.renderer, this.scene, this.camera)
       // the siege tools' looks (10.9)
       if (!this.siegeVis) this.siegeVis = new SiegeVisuals(this.scene)
       await this.siegeVis.warm(this.renderer, this.scene, this.camera)
@@ -14554,6 +14597,11 @@ export class Game {
         awakenInfo() {
           const p = self.player()
           return { ...self.awakenRun.info(), awakened: p ? self.awakened(p) : false, hp: p?.hp ?? 0 }
+        },
+        /** Tim 14 Dec: Element Charges (live, made: charges / hits / by bots) and the player's cool-down */
+        chargeInfo() {
+          const p = self.player()
+          return { ...self.charge.info(), cd: p ? +p.chargeCd.toFixed(2) : 0, charging: !!p && isCharging(p.mv) }
         },
         /** Tim 14 Dec: the element walls of raised guards */
         guardInfo() {
