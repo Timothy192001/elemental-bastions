@@ -5,6 +5,7 @@ import { DEFAULT_TIME, isTimeOfDay, type TimeOfDay } from './sky.ts'
 import { normalizeTeamColors, type TeamColors } from './palette.ts'
 import { TONE, isToneCurve, type ToneCurve } from './exposure.ts'
 import { assistDefault } from './assist.ts' // combat-depth 16
+import { normalizeChatter, type Chatter } from './barks.ts'
 
 export type Quality = 'auto' | 'low' | 'medium' | 'high'
 
@@ -25,6 +26,8 @@ export interface Settings {
   sfxVolume: number
   ambienceVolume: number
   voiceVolume: number
+  /** battle shouts and war cries (barks.ts): off / some / lots */
+  battleChatter: Chatter
   quality: Quality
   showFps: boolean
   screenShake: boolean
@@ -70,6 +73,7 @@ const DEFAULTS: Settings = {
   sfxVolume: 1,
   ambienceVolume: 0.8,
   voiceVolume: 1,
+  battleChatter: 'lots',
   quality: 'auto',
   showFps: false,
   screenShake: true,
@@ -158,6 +162,7 @@ function readSettings(): Settings {
       sfxVolume: boundedNumber(values.sfxVolume, 0, 1, DEFAULTS.sfxVolume),
       ambienceVolume: boundedNumber(values.ambienceVolume, 0, 1, DEFAULTS.ambienceVolume),
       voiceVolume: boundedNumber(values.voiceVolume, 0, 1, DEFAULTS.voiceVolume),
+      battleChatter: normalizeChatter(values.battleChatter),
       quality: isQuality(values.quality) ? values.quality : DEFAULTS.quality,
       showFps: typeof values.showFps === 'boolean' ? values.showFps : DEFAULTS.showFps,
       screenShake:
@@ -529,6 +534,9 @@ function renderPanel(panel: HTMLElement): void {
   for (const button of panel.querySelectorAll<HTMLButtonElement>('.ebs-assist-choice')) {
     button.setAttribute('aria-pressed', String(button.dataset.assist === settings.camAssist))
   }
+  for (const button of panel.querySelectorAll<HTMLButtonElement>('.ebs-chatter-choice')) {
+    button.setAttribute('aria-pressed', String(button.dataset.chatter === settings.battleChatter))
+  }
 }
 
 function setQuality(quality: Quality): void {
@@ -594,6 +602,35 @@ export function openSettings(opts: { accent: string; onClose?: () => void }): vo
   const sfx = makeSlider('sfxVolume', 'Effects', 0, 1, 0.01, pct)
   const ambience = makeSlider('ambienceVolume', 'Ambience', 0, 1, 0.01, pct)
   const voice = makeSlider('voiceVolume', 'Voices', 0, 1, 0.01, pct)
+  // Battle chatter (sound plan Step 4): how often fighters shout orders and war cries
+  const chatter = document.createElement('div')
+  chatter.className = 'ebs-quality'
+  const chatterTitle = document.createElement('span')
+  chatterTitle.className = 'ebs-quality-title'
+  chatterTitle.textContent = 'Battle chatter (shouts and war cries)'
+  const chatterOptions = document.createElement('div')
+  chatterOptions.className = 'ebs-quality-options'
+  chatterOptions.style.gridTemplateColumns = 'repeat(3, minmax(0, 1fr))'
+  chatterOptions.setAttribute('role', 'group')
+  chatterOptions.setAttribute('aria-label', 'Battle chatter')
+  for (const option of [
+    { value: 'off' as const, label: 'Off' },
+    { value: 'some' as const, label: 'Some' },
+    { value: 'lots' as const, label: 'Lots' },
+  ]) {
+    const button = document.createElement('button')
+    button.className = 'ebs-quality-choice ebs-chatter-choice'
+    button.type = 'button'
+    button.textContent = option.label
+    button.dataset.chatter = option.value
+    button.setAttribute('aria-pressed', 'false')
+    button.addEventListener('click', () => {
+      persistAndNotify({ ...currentSettings(), battleChatter: option.value })
+      renderPanel(panel)
+    })
+    chatterOptions.append(button)
+  }
+  chatter.append(chatterTitle, chatterOptions)
   const invert = makeToggle('invertY', 'Invert look')
   const simple = makeToggle('simpleControls', 'Simple phone controls (3 buttons, swipe for more)')
   const assist = makeToggle('comboAssist', 'Combo assist (picks the ender for you)') // combat-depth 16
@@ -763,7 +800,7 @@ export function openSettings(opts: { accent: string; onClose?: () => void }): vo
 
   // Four tabs so the panel fits a phone held sideways without scrolling.
   const groups: Record<SettingsTab, HTMLElement[]> = {
-    sound: [master, music, sfx, ambience, voice],
+    sound: [master, music, sfx, ambience, voice, chatter],
     controls: [sensitivity, invert, simple, assist, autoBlock, advantage, buzz, stance, camFollow], // combat-depth 16 / 20: assist, advantage
     display: [camFar, fov, fps, numbers, cine, quality, tod],
     access: [hud, calm, shake, shakeAmount, colors],

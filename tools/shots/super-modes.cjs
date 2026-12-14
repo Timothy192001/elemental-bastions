@@ -1,7 +1,8 @@
 // usage: node super-modes.cjs [outDir] -- the bigger super modes (Tim, 14 Dec). MODE=storm (default): the
 // Harmonist's storm with its new moves (volley, comet dive, rush, ward, the arcs), stormInfo() after each.
 // MODE=awaken: a captain of EL (fire / water / earth / air) awakened among foes: the shock, the aura, an
-// echoing combo, a dash trail; awakenInfo() after each. A fixed close camera, no HUD (HUD=1 keeps it).
+// echoing combo, a dash trail; awakenInfo() after each. MODE=charge / guard / pad: the Element Charge, the
+// element guard walls, the controller strip and card. MODE=voices: the player's calls and battle voices (voiceInfo()). A fixed close camera, no HUD (HUD=1 keeps it).
 // PORT (default 47321), W / H (default 844 x 390), Q quality (medium).
 const { chromium } = require('playwright')
 const out = process.argv[2] || '/tmp'
@@ -153,6 +154,8 @@ const EL = process.env.EL || 'fire'
     await run(1.2)
     await shot('aura')
     await shot('aura-front', 3.14, 4.5)
+    // the shock knocked them down; once up they would fight back, so hold them again (standing)
+    await B(() => window.__bastions.stillFoes(60, true))
     // the camera back behind him, looking at the foes, so the punches go their way
     await B(() => window.__bastions.pinCamera(null))
     await B((y) => window.__bastions.hold({ attack: true, yaw: y }), yaw)
@@ -170,6 +173,24 @@ const EL = process.env.EL || 'fire'
     await B(() => window.__bastions.hold({}))
     await info('dash')
     await shot('trail', 2.6, 7)
+  } else if (MODE === 'voices') {
+    // the player's calls and the battle voices: allies of the player's side near, foes ahead, a free fight
+    const vi = async (label) => console.log(label, JSON.stringify(await B(() => window.__bastions.voiceInfo())))
+    const mates = []
+    for (let i = 0; i < 5; i++) mates.push([me.x - Math.sin(yaw) * 3 + (i - 2) * 1.5, me.z - Math.cos(yaw) * 3, yaw])
+    await B(([el, s]) => window.__bastions.placeBots(el, s), [side, mates])
+    await B(() => window.__bastions.stillFoes(0))
+    await vi('start')
+    const n = await B(() => window.__bastions.callOrder('charge'))
+    await run(0.2, 0.05)
+    await vi('charge ' + n)
+    await run(4, 0.1)
+    await vi('after 4 s')
+    await B(() => window.__bastions.callOrder('help'))
+    await run(0.2, 0.05)
+    await vi('help')
+    await run(8, 0.1)
+    await vi('after 12 s')
   }
   console.log('errors', errors.length, errors.slice(0, 5))
   await b.close()

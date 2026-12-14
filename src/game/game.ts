@@ -272,6 +272,8 @@ import { GuardWalls, type GuardView } from './guard-wall.ts' // Tim 14 Dec: bloc
 import { GUARD_LOOK } from './guard-look.ts'
 import { ChargeRunner } from './element-charge-run.ts' // Tim 14 Dec: the slide became the Element Charge
 import { CHARGE, botCharges } from './element-charge.ts'
+import { bedCount, cancelBark, newBarks, pickBark, voiceKind, type BarkEvent } from './barks.ts'
+import type { Speaker } from './voice-lines.ts'
 import { AWAKEN, startAwakening, stepAwakening, greyBack, greyFromBlock, type Awakening } from './surge.ts' // combat-depth 26
 import { SURGE, SURGE_STRIKE, canEmpower, gainSurge, makeSurgeButton, segments, spendSurge, stepSurgeButton, type SurgeAct, type SurgeEvent } from './surge.ts' // combat-depth 23-24
 import { ULTIMATE, flashTime, galeStep, phoenixHeight, ultCameraSpot, ultDamage, ultMove, ultTargets, type UltKind, type UltMove } from './ultimate.ts' // combat-depth 25
@@ -398,6 +400,8 @@ interface Fighter {
   slideRoll: number
   /** Tim 14 Dec: seconds before this fighter's next Element Charge */
   chargeCd: number
+  /** the player's last call this fighter heard and follows (Tim 14 Dec: "help me", "charge") */
+  orderN?: number
   tumbleT: number
   animYaw: number
   /** look plan Step 29: a crowd soldier's stride phase in cycles of its moving clip (random start, so lines do not step together) */
@@ -1090,6 +1094,16 @@ export class Game {
   // Tim 12 Dec: the move wheel (move-wheel-hud.ts); `wheelKeyed` = opened by Z, so the mouse is taken back on close
   private wheel: MoveWheel | null = null
   private padHud: PadHud | null = null
+  // Battle voices (sound plan Step 4): barks.ts decides who shouts what, audio.ts plays it
+  private barkSt = newBarks()
+  private voiceMade = { shouts: 0, fallbacks: 0, quiet: 0, grunts: 0, events: 0, orders: 0, answered: 0, lines: {} as Record<string, number> }
+  private bedAt = 0
+  // the player's calls (Tim 14 Dec): "Charge!" with the Element Charge, "Help me!" when hurt; allies near answer and go
+  private order: { kind: 'charge' | 'help'; n: number; until: number; x: number; z: number } | null = null
+  private orderNo = 0
+  private orderCd = 0
+  private volleyAt = 0
+  private pushGoal = new Map<number, string>()
   private wheelKeyed = false
   // combat-depth 24: Empowered moves: armed while the Surge button is down as a move starts; then x1.4 for a while
   private empowerArm = false
@@ -2075,6 +2089,7 @@ export class Game {
     // the phone's short start card (the goal and the element note), in place of the text on screen
     showBrief(this.hud, this.objectiveText(), this.traitText())
     this.audio.drawSword()
+    this.audio.event('drums') // sound plan Step 5: war drums as the match begins
     this.camYaw = player.yaw
     document.body.dataset.state = 'play'
     this.fillCircles()
@@ -2161,6 +2176,12 @@ export class Game {
     this.ends.length = 0 // combat-depth 28
     this.awaken.clear() // combat-depth 26
     this.awakenRun?.clear()
+    this.barkSt = newBarks()
+    this.order = null
+    this.orderCd = 0
+    this.volleyAt = 0
+    this.pushGoal.clear()
+    this.bedAt = 0
     this.guardWalls?.clear()
     this.charge?.clear()
     this.guardWas.clear()
@@ -3020,7 +3041,13 @@ export class Game {
       this.warlordWave = st.wave
       const camp = openCamps[Math.floor(Math.random() * openCamps.length)]
       const at = this.hordeSpot(LAYOUTS[camp], 0)
-      this.makeLegion(this.spawnFighter(camp, 'march', at.x, at.z, at.yaw, camp), 'warlord')
+      const lord = this.spawnFighter(camp, 'march', at.x, at.z, at.yaw, camp)
+      this.makeLegion(lord, 'warlord')
+      this.battleEvent('horn', lord.x, lord.z)
+      this.shout('warlord', lord, true)
+      const seen = this.player()
+      const spotter = seen ? this.nearestOfSide(this.element, seen.x, seen.z, 40) : null
+      if (spotter) this.shout('warlord', spotter, true)
       this.hint('A warlord leads this wave. Bring him down!')
       this.hintT = 3
     }
@@ -3344,6 +3371,7 @@ export class Game {
     }
     this.hordeFoes.length = n
     this.hordeFoeOf.length = n
+    const loosed = h.arrowsLoosed
     stepHorde(h, dt, this.hordeFoes, {
       ground: heightAt,
       collide: (p, r) => {
@@ -3352,6 +3380,19 @@ export class Game {
         p.z = q.z
       },
     })
+    // a volley from the walls: their officer's "Loose!" and the whistle of arrows near the ear (at most every 5 s)
+    if (h.arrowsLoosed - loosed >= 2 && this.matchTime >= this.volleyAt) {
+      const ear = this.earAt()
+      const i = nearestHorde(h, ear.x, ear.z, 45)
+      if (i >= 0) {
+        this.volleyAt = this.matchTime + 5
+        const at = { x: h.x[i], y: heightAt(h.x[i], h.z[i]) + 1.6, z: h.z[i] }
+        if (getSettings().battleChatter !== 'off' && this.audio.bark('loose', { kind: 'foe', seed: 900000 + i }, at)) this.voiceMade.shouts++
+        this.battleEvent('volley', h.x[i], h.z[i])
+        const mate = this.nearestOfSide(this.element, ear.x, ear.z, 20)
+        if (mate) this.shout('volley', mate)
+      }
+    }
     for (let k = 0; k < h.hitCount; k++) {
       const e = h.hits[k]
       const v = this.hordeFoeOf[e.foe]
@@ -3649,6 +3690,7 @@ export class Game {
     if (t.started) {
       // the announcer (9.7): the wave's number big, a line under it and the gong
       const call = waveCall(t.started, STAND.waves.length, hasWarlord(t.started), st.endless)
+      this.battleEvent('horn')
       this.standBanner = call.title
       this.standBannerT = 2.4
       this.announce(call.line)
@@ -6967,6 +7009,12 @@ export class Game {
       friendly: this.friendlyFn,
     })
 
+    // Tim 14 Dec: an ally who heard the player's call ("Charge!" / "Help me!") goes
+    if (this.order && f.orderN === this.order.n && now < this.order.until) {
+      const go = this.orderFocus(f, mind)
+      if (go) return go
+    }
+
     // Fortress Siege (10.6): the garrison holds its posts; the war band follows, holds or pushes
     if (this.assault) return this.assaultThink(f, mind, seen.target)
 
@@ -7212,6 +7260,14 @@ export class Game {
     for (const [id, slot] of this.squads) {
       const f = this.squadBy.get(id)
       if (f) f.bannerUntil = holdBanner(slot.rank, slot.size, f.bannerUntil, this.matchTime)
+      // sound plan Step 4: a squad's leader calls the push when it sets off for a new goal
+      if (f && slot.rank === 0 && slot.size >= 3) {
+        const goal = this.minds.get(f)?.goal ?? ''
+        if (this.pushGoal.get(f.id) !== goal) {
+          this.pushGoal.set(f.id, goal)
+          this.shout('push', f)
+        }
+      }
     }
     this.squadLag.clear()
     for (const [id, slot] of this.squads) {
@@ -7414,6 +7470,188 @@ export class Game {
     return { x: f.x, y: heightAt(f.x, f.z) + f.mv.y + 1.1, z: f.z }
   }
 
+  // ---------------- Battle voices (sound plan Step 4) ----------------
+
+  private speakerOf(f: Fighter): Speaker {
+    return { kind: voiceKind({ hero: !!f.hero || f.role === 'player', legion: f.legion ?? null, playerSide: !this.foe(f.faction, this.element) }), seed: f.id }
+  }
+
+  /** Where the ear is: the player, or the camera when there is none. */
+  private earAt(): { x: number; z: number } {
+    const p = this.player()
+    return p ? p : { x: this.camera.position.x, z: this.camera.position.z }
+  }
+
+  /** `f` may shout about `ev` (barks.ts decides; a line with no recording yet tries the wordless fallback). */
+  private shout(ev: BarkEvent, f: Fighter, sure = false): boolean {
+    if (this.phase !== 'play') return false
+    const ear = this.earAt()
+    const side = this.foe(f.faction, this.element) ? 'foe' : 'ally'
+    const pick = pickBark(this.barkSt, {
+      event: ev, side, seed: f.id, now: this.matchTime, dist: Math.hypot(f.x - ear.x, f.z - ear.z),
+      chatter: getSettings().battleChatter, roll: sure ? 0 : Math.random(), pick: Math.random(),
+    })
+    if (!pick) return false
+    const who = this.speakerOf(f)
+    const at = f.role === 'player' ? undefined : this.soundAt(f)
+    const said = this.audio.bark(pick.line, who, at) ? pick.line : pick.fallback && this.audio.bark(pick.fallback, who, at) ? pick.fallback : null
+    if (!said) {
+      cancelBark(this.barkSt, f.id, pick.line)
+      this.voiceMade.quiet++
+      return false
+    }
+    if (said !== pick.line) this.voiceMade.fallbacks++
+    this.voiceMade.shouts++
+    this.voiceMade.lines[`${ev}:${said}`] = (this.voiceMade.lines[`${ev}:${said}`] ?? 0) + 1
+    return true
+  }
+
+  /** A wordless body sound from `f` (pain, a death cry, the effort of a strike), only near the ear. */
+  private grunt(kind: 'effort' | 'pain' | 'cry' | 'breath', weight: number, f: Fighter): void {
+    if (this.phase !== 'play') return
+    const ear = this.earAt()
+    if (f.role !== 'player' && Math.hypot(f.x - ear.x, f.z - ear.z) > 32) return
+    if (this.audio.grunt(kind, weight, this.speakerOf(f), f.role === 'player' ? undefined : this.soundAt(f))) this.voiceMade.grunts++
+  }
+
+  /** A one-off the whole field hears (horn, drums, cheer, groan, bell, conch). */
+  private battleEvent(kind: 'horn' | 'drums' | 'cheer' | 'groan' | 'volley' | 'bell' | 'conch', x?: number, z?: number): void {
+    if (this.phase !== 'play' && this.phase !== 'intro') return
+    this.audio.event(kind, x === undefined || z === undefined ? undefined : { x, y: heightAt(x, z) + 2, z })
+    this.voiceMade.events++
+  }
+
+  /** The nearest living fighter on `side`'s side (not the player) within `r` of a point. */
+  private nearestOfSide(side: ElementId, x: number, z: number, r: number, not?: Fighter): Fighter | null {
+    let best: Fighter | null = null
+    let bd = r
+    for (const f of this.fightersNear(x, z, r)) {
+      if (!f.alive || f === not || f.role === 'player' || this.foe(f.faction, side)) continue
+      const d = Math.hypot(f.x - x, f.z - z)
+      if (d < bd) {
+        bd = d
+        best = f
+      }
+    }
+    return best
+  }
+
+  /** Voices of a blow (from hurtFighter): pain, the attacker's kiai on a heavy, a cry for help as health runs low. */
+  private hitVoices(victim: Fighter, attacker: Fighter | null, damage: number, blocked: boolean, heavy: boolean): void {
+    if (damage <= 0) return
+    if (attacker && attacker !== victim && attacker.alive) {
+      if (heavy) this.shout('strike', attacker)
+      else if (Math.random() < 0.2) this.grunt('effort', 0.4, attacker)
+    }
+    if (blocked || victim.hp <= 0) return
+    if (Math.random() < 0.45) this.grunt('pain', Math.min(1, (damage / victim.maxHp) * 3), victim)
+    const was = victim.hp + damage
+    const low = victim.maxHp * 0.3
+    if (was > low && victim.hp <= low) {
+      if (victim.role === 'player') this.callOrder('help')
+      else this.shout('hurt', victim)
+    }
+  }
+
+  /** Voices of a fall (from fell): the death cry, a friend's "Man down!", the killer's cheer. */
+  private fallVoices(victim: Fighter, attacker: Fighter | null): void {
+    this.grunt('cry', 1, victim)
+    const friend = this.nearestOfSide(victim.faction, victim.x, victim.z, 15, victim)
+    if (friend) this.shout('allyDown', friend)
+    if (attacker && attacker.alive && attacker.role !== 'player') this.shout('kill', attacker)
+  }
+
+  /**
+   * The player's call (Tim 14 Dec: "help me", "charge"): the player shouts it and allies within 30 m answer
+   * ("Yes, lord!") and go: on a charge for the foe nearest where the player is going, on a call for help for
+   * whoever is on the player, else to the player. A short line on screen says it too.
+   */
+  private callOrder(kind: 'charge' | 'help'): void {
+    const p = this.player()
+    if (!p?.alive || this.matchTime < this.orderCd) return
+    this.orderCd = this.matchTime + 6
+    const n = ++this.orderNo
+    const ahead = kind === 'charge' ? 7 : 0
+    this.order = { kind, n, until: this.matchTime + (kind === 'charge' ? 7 : 6), x: p.x + Math.sin(p.yaw) * ahead, z: p.z + Math.cos(p.yaw) * ahead }
+    const me = this.speakerOf(p)
+    if (getSettings().battleChatter !== 'off') {
+      if (this.audio.bark(kind === 'charge' ? 'charge' : 'helpMe', me) || (kind === 'charge' && this.audio.bark('warCry', me))) this.voiceMade.shouts++
+    }
+    let heard = 0
+    let answered = 0
+    for (const f of this.fightersNear(p.x, p.z, 30)) {
+      if (!f.alive || f === p || f.role === 'player' || this.foe(f.faction, this.element)) continue
+      if (Math.hypot(f.x - p.x, f.z - p.z) > 30) continue
+      f.orderN = n
+      heard++
+      const m = this.minds.get(f)
+      if (m) m.nextThink = 0
+      if (answered < 2 && this.shout('order', f, true)) answered++
+    }
+    this.voiceMade.orders++
+    this.voiceMade.answered += heard
+    if (heard > 0) {
+      this.hint(kind === 'charge' ? '"Charge!" Your soldiers charge with you.' : '"Help me!" Your soldiers come to you.')
+      this.hintT = 1.8
+    }
+  }
+
+  /** Where an ally who heard the player's call goes, or null to think as usual. */
+  private orderFocus(f: Fighter, mind: BotMind): Focus | null {
+    const o = this.order
+    const p = this.player()
+    if (!o || !p?.alive) return null
+    let best: Fighter | null = null
+    let bd = o.kind === 'charge' ? 16 : 8
+    for (const e of this.fightersNear(o.x, o.z, bd)) {
+      if (!e.alive || !this.foe(e.faction, f.faction)) continue
+      const d = Math.hypot(e.x - (o.kind === 'charge' ? o.x : p.x), e.z - (o.kind === 'charge' ? o.z : p.z))
+      if (d < bd) {
+        bd = d
+        best = e
+      }
+    }
+    if (best) {
+      if (mind.target !== best) {
+        mind.slotBase = slotBase(f, best)
+        mind.closing = false
+      }
+      mind.target = best
+      mind.slot = slotOffset(f.id, mind.slotBase, this.attackers.get(best.id) ?? [])
+      return { kind: 'unit', id: best.id }
+    }
+    if (o.kind === 'help' || Math.hypot(p.x - f.x, p.z - f.z) > 7) {
+      mind.target = null
+      const a = f.id * 2.399
+      return { kind: 'point', x: p.x + Math.cos(a) * 2.5, z: p.z + Math.sin(a) * 2.5 }
+    }
+    return null
+  }
+
+  /** The battle bed (audio.battleBed) four times a second: fighters in a fight near the ear and further off. */
+  private stepBattleBed(): void {
+    if (this.phase !== 'play' || this.paused) {
+      if (this.bedAt >= 0) this.audio.battleBed({ near: 0, far: 0 })
+      this.bedAt = -1
+      return
+    }
+    if (this.bedAt >= 0 && this.matchTime < this.bedAt) return
+    this.bedAt = this.matchTime + 0.25
+    const ear = this.earAt()
+    const busy: { d: number }[] = []
+    for (const f of this.fighters) {
+      if (!f.alive || (f.swing < 0 && f.hitT > 1.5)) continue
+      busy.push({ d: Math.hypot(f.x - ear.x, f.z - ear.z) })
+    }
+    const bed = bedCount(busy)
+    if (this.horde) {
+      const near = countNear(this.horde, ear.x, ear.z, 20)
+      bed.near += Math.round(near * 0.5)
+      bed.far += Math.round((countNear(this.horde, ear.x, ear.z, 120) - near) * 0.25)
+    }
+    this.audio.battleBed(bed)
+  }
+
   private coreSpot(id: ElementId): SoundSpot {
     const l = LAYOUTS[id]
     return { x: l.x, y: heightAt(l.x, l.z) + 2, z: l.z }
@@ -7606,6 +7844,12 @@ export class Game {
     for (const e of posts.update(dt, units)) {
       if (e.type === 'captured') {
         const p = posts.views.find((v) => v.id === e.postId)!
+        {
+          const side = ORDER.find((o) => this.view.teams[o] === e.team)
+          const taker = side ? this.nearestOfSide(side, p.x, p.z, 25) : null
+          if (taker) this.shout('postTaken', taker, true)
+          if (e.team === mine) this.battleEvent('conch', p.x, p.z)
+        }
         if (e.team === mine) {
           this.stats.posts++
           this.hint(`${p.name} is ours.`)
@@ -7614,6 +7858,9 @@ export class Game {
         }
       } else if (e.type === 'neutralized' && e.from === mine) {
         const p = posts.views.find((v) => v.id === e.postId)!
+        const loser = this.nearestOfSide(this.element, p.x, p.z, 40)
+        if (loser) this.shout('postLost', loser, true)
+        this.battleEvent('bell', p.x, p.z)
         this.hint(`${p.name} is lost.`)
         this.hintT = 2.5
         this.minimap?.ping(p.x, p.z, '#ff5a36')
@@ -8234,6 +8481,7 @@ export class Game {
       this.feel.onHit(victim.hp <= 0)
       if (victim.hp <= 0) this.audio.duck(0.6)
     }
+    this.hitVoices(victim, attacker, damage, blocked, !!hc)
     if (victim.hp <= 0) this.fell(victim, attacker)
   }
 
@@ -8441,6 +8689,8 @@ export class Game {
   /** Tim 14 Dec: the Element Charge begins (a dodge at a sprint): cool-down, look, the hits (element-charge-run.ts). */
   private startCharge(f: Fighter): void {
     f.chargeCd = CHARGE.cd
+    if (f.role === 'player') this.callOrder('charge')
+    else this.shout('push', f)
     dropGuard(f.grd)
     cancelCharge(f.strike)
     cancelCombo(f.combo)
@@ -9720,6 +9970,7 @@ export class Game {
     victim.alive = false
     victim.deadT = 0.001
     victim.figure.barGroup.visible = false
+    this.fallVoices(victim, attacker)
     this.posts?.onDeath(this.view.teams[victim.faction])
     // Fortress Siege: every fall of the war band costs a ticket
     if (this.assault && !this.foe(victim.faction, this.element)) {
@@ -9812,9 +10063,12 @@ export class Game {
       s.stage = stage
       const cue = breakCue(id, stage)
       if (cue) this.audio.siege(cue, s.wood ? 1 : 1.4, at)
+      if (by && by.alive) this.shout('gateBreaking', by, true)
     }
     if (s.hp > 0) return
     s.alive = false
+    if (by && by.alive) this.shout('gateOpen', by, true)
+    this.battleEvent(this.foe(s.faction, this.element) ? 'cheer' : 'groan', s.x, s.z)
     this.siegeOpen.add(id)
     this.fx.coreShatter(s.x, s.z, ELEMENTS[s.faction].accent)
     this.announce(id === 'inner-gate' ? 'The inner gate is down! On to the Throne!' : id === 'gate' ? 'The gate is broken! Into the bailey!' : 'The wall is breached! Through the gap!')
@@ -13433,6 +13687,7 @@ export class Game {
   }
 
   private updateHud(): void {
+    this.stepBattleBed()
     if (this.padHud) {
       const p = this.player()
       const e = p?.bendEl ?? this.element
@@ -13876,6 +14131,16 @@ export class Game {
             cd: p?.bendCd ?? 0,
             player: p ? { x: p.x, z: p.z, yaw: p.yaw } : null,
           }
+        },
+        /** Battle voices (sound plan Step 4): shouts said, fallbacks, quiet (no recording), grunts, events, the player's calls. */
+        voiceInfo() {
+          return { ...self.voiceMade, lines: { ...self.voiceMade.lines }, order: self.order ? { ...self.order } : null, following: self.fighters.filter((f) => f.alive && self.order && f.orderN === self.order.n).length, bed: { ...self.audio.bed } }
+        },
+        /** Battle voices: the player's call now ('charge' / 'help'), ignoring its cool-down. */
+        callOrder(kind: 'charge' | 'help') {
+          self.orderCd = 0
+          self.callOrder(kind)
+          return self.order?.n ?? 0
         },
         /** Stop (true) or restart the game clock in rendered frames; advanceSim still steps it. */
         freezeSim(on: boolean) {
