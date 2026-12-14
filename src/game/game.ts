@@ -265,6 +265,8 @@ import { BOT_COMBAT, backsOff, guardKind, guardPress, botSurge } from './bot-com
 import { botHeavy, type BotHeavyKind } from './bot-combat.ts' // combat-depth 17
 import { AURA, applyAura, applyWorld, auraFor, makeAura, stepAura, worldAura, type AuraState } from './aura.ts' // combat-depth 18
 import { lastBreathDone, lastBreathReady, makeLastBreath, type LastBreathState } from './surge.ts' // combat-depth 27
+import { AwakenRunner } from './awaken-run.ts' // Tim 14 Dec: the Awakening's look and moves
+import { AWAKEN_FX } from './awaken.ts'
 import { AWAKEN, startAwakening, stepAwakening, greyBack, greyFromBlock, type Awakening } from './surge.ts' // combat-depth 26
 import { SURGE, SURGE_STRIKE, canEmpower, gainSurge, makeSurgeButton, segments, spendSurge, stepSurgeButton, type SurgeAct, type SurgeEvent } from './surge.ts' // combat-depth 23-24
 import { ULTIMATE, flashTime, galeStep, phoenixHeight, ultCameraSpot, ultDamage, ultMove, ultTargets, type UltKind, type UltMove } from './ultimate.ts' // combat-depth 25
@@ -758,6 +760,7 @@ export class Game {
   private fightSlowK = 1
   /** Harmony Storm (9.6): the Harmonist's super mode, its meter (0..1, kept through a match) and HUD. */
   private storm!: StormRunner
+  private awakenRun!: AwakenRunner
   private stormMeter = 0
   private stormHud: StormHud | null = null
   /** Punch held in the storm (fires the orbit). */
@@ -1472,6 +1475,10 @@ export class Game {
     this.storm = new StormRunner(this.scene, this.kitHost(), {
       fx: this.fx, smoke: this.smokeFx, fire: this.fire, water: this.water, earth: this.earth, air: this.air, audio: this.audio,
     })
+    this.awakenRun = new AwakenRunner(this.scene, this.kitHost(), {
+      fx: this.fx, smoke: this.smokeFx, fire: this.fire, water: this.water, earth: this.earth, air: this.air, audio: this.audio,
+    })
+    this.awakenRun.setTier(this.perf.tier)
     this.slash = new THREE.Mesh(
       new THREE.TorusGeometry(1.05, 0.05, 4, 14, 1.4),
       new THREE.MeshBasicMaterial({
@@ -1554,6 +1561,7 @@ export class Game {
         this.earth?.setTier(tier)
         this.air?.setTier(tier)
         this.marks?.setTier(tier)
+        this.awakenRun?.setTier(tier)
         GROUND_DETAIL.bomb.value = tier === 'low' ? 0 : lookFor(currentMap().id).bomb
         GROUND_DETAIL.cloud.value = tier === 'low' ? 0 : lookFor(currentMap().id).cloudShadow ?? 0
         COAT.strength.value = COAT.tier[tier]
@@ -2131,6 +2139,7 @@ export class Game {
     this.ult = null // combat-depth 25
     this.ends.length = 0 // combat-depth 28
     this.awaken.clear() // combat-depth 26
+    this.awakenRun?.clear()
     this.breath.clear() // combat-depth 27
     this.grey.clear()
     this.ultVis?.clear()
@@ -3916,6 +3925,7 @@ export class Game {
       if (this.assault && this.stepClimb(f, dt)) continue
 
       let speed = f.speed * this.kit.speedK(f.id)
+      if (this.awaken.size > 0 && this.awakened(f)) speed *= AWAKEN_FX.speed // Tim 14 Dec
       if (f.slowT > 0) speed *= 0.58
       // 10.9: wading through the moat
       if (this.assault && f.mv.y < 0.3 && inMoatWater(this.fort, f.x, f.z)) speed *= TOOLS.wade
@@ -7973,7 +7983,8 @@ export class Game {
     const jugK = jg && jg.airborne ? jShare : 1
     const empK = attacker && !light && !hc && this.empowerUntil.size > 0 && this.empowered(attacker) ? SURGE.empowerK : 1 // combat-depth 24
     const awK = attacker && this.awaken.size > 0 && this.awakened(attacker) ? AWAKEN.damage : 1 // combat-depth 26
-    const damage = (blocked ? strike.damage * GUARD.blockDamage : strike.damage) * empK * awK * classDmg * this.kit.takenK(victim.id) * brokenK * jugK * (rc ? reactionDamage(rc) : 1) * affinityDamage(aff) // combat-depth 19 / 20
+    const awT = this.awaken.size > 0 && this.awakened(victim) ? AWAKEN_FX.taken : 1 // Tim 14 Dec: harder to stop while awakened
+    const damage = (blocked ? strike.damage * GUARD.blockDamage : strike.damage) * empK * awK * awT * classDmg * this.kit.takenK(victim.id) * brokenK * jugK * (rc ? reactionDamage(rc) : 1) * affinityDamage(aff) // combat-depth 19 / 20
     const knock = (blocked ? strike.knock * GUARD.blockKnock : strike.knock) * classKnock * (jg?.airborne ? JUGGLE.airKnock : 1) // combat-depth 13
     victim.hp -= damage
     // combat-depth 5: Balance (D1): a clean hit fills the victim's bar, a blocked one 60% of that
@@ -7991,6 +8002,8 @@ export class Game {
     // combat-depth 11: a clean hit stops a heavy being wound up (unless its armour took it)
     if (vh && heavyBusy(vh) && !blocked && !armoured && (vh.phase === 'charge' || vh.phase === 'startup')) cancelHeavy(vh)
     if (this.labOn) this.labLog(blocked ? 'blocked' : 'hit', attacker, victim, { dmg: damage, pressAgo: blocked ? victim.grd.sincePress : undefined }) // combat-depth 2
+    // Tim 14 Dec: an awakened melee blow echoes as a burst of the element round the foe struck
+    if (awK > 1 && own && (light || hc) && !blocked && damage > 0 && !this.awakenRun.echoing) this.awakenRun.blow(attacker, attacker.bendEl, victim, damage)
     if (!blocked && attacker?.role === 'player') {
       // combat-depth 35: the best combo (the Duel's end screen, the Dojo's counter)
       const c = this.comboRun
@@ -8357,6 +8370,7 @@ export class Game {
     this.surgeV.set(f.id, left)
     this.awaken.set(f.id, { f, a: startAwakening() })
     this.punchBurst(f, 3)
+    this.awakenRun.begin(f, f.bendEl) // the shock going in
     this.audio.gong()
     this.fight.event('awaken', f.id, -1)
     if (this.labOn) this.labLog('awaken', f, null)
@@ -8377,6 +8391,15 @@ export class Game {
 
   private awakened(f: Fighter): boolean {
     return this.awaken.size > 0 && this.awaken.has(f.id)
+  }
+
+  /** Tim 14 Dec: the aura, the ground ring, the particles and the dash trail of each awakened fighter. */
+  private awakeList: { c: Fighter; el: ElementId; left: number; dashing: boolean }[] = []
+  private stepAwakenLooks(dt: number): void {
+    const list = this.awakeList
+    list.length = 0
+    for (const { f, a } of this.awaken.values()) if (f.alive) list.push({ c: f, el: f.bendEl, left: Math.min(a.left, AWAKEN.cap - a.total), dashing: isDashing(f.mv) || isDodging(f.mv) })
+    this.awakenRun.update(dt, list)
   }
 
   private stepAwakenings(dt: number): void {
@@ -11808,6 +11831,7 @@ export class Game {
     if (this.depth) this.stepRival(dt) // combat-depth 32
     if (this.sOff || this.sOffAfter) this.stepStandoff(dt) // combat-depth 34
     if (this.awaken.size || this.grey.size) this.stepAwakenings(dt) // combat-depth 26
+    this.stepAwakenLooks(dt)
     this.stepAuras(dt) // combat-depth 18
     this.stepReactions(dt) // combat-depth 19
     this.fight.depth = this.depth
@@ -13045,6 +13069,7 @@ export class Game {
       await this.tech.vis.warm(this.renderer, this.scene, this.camera)
       await this.kit.warm(this.renderer, this.camera)
       await this.storm.vis.warm(this.renderer, this.scene, this.camera)
+      await this.awakenRun.warm(this.renderer, this.scene, this.camera)
       // the siege tools' looks (10.9)
       if (!this.siegeVis) this.siegeVis = new SiegeVisuals(this.scene)
       await this.siegeVis.warm(this.renderer, this.scene, this.camera)
@@ -14475,6 +14500,18 @@ export class Game {
             if (slot) self.slotB = slot
             self.input.skillEdge = true
           }
+        },
+        /** Tim 14 Dec: the Awakening's look and moves (auras, trail marks, shocks / echoes / trail hits) */
+        awakenInfo() {
+          const p = self.player()
+          return { ...self.awakenRun.info(), awakened: p ? self.awakened(p) : false, hp: p?.hp ?? 0 }
+        },
+        /** Tim 14 Dec: awaken the player now (fills the Surge meter first) */
+        awakenNow() {
+          const p = self.player()
+          if (!p) return false
+          self.surgeV.set(p.id, SURGE.max)
+          return self.startAwaken(p)
         },
         /** combat-depth 23: set the player's Surge meter (0-300) */
         labSurge(v: number) {
