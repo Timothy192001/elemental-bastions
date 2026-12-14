@@ -35,8 +35,8 @@ export const STORM = {
   multiAt: 3,
   /** Rising into the storm. */
   rise: 1.2,
-  /** In the storm. */
-  time: 15,
+  /** In the storm (Tim 14 Dec: longer and stronger). */
+  time: 18,
   /** The landing slam's drop. */
   slam: 0.45,
   /** Hover height above the ground: rest, the lowest and the highest (Jump held climbs). */
@@ -54,14 +54,14 @@ export const STORM = {
   /** Pieces on each ring. */
   perRing: 4,
   /** A fired piece grows back after this long. */
-  regrow: 1.5,
+  regrow: 1.2,
   /** Holding Punch fires this often. */
-  every: 0.15,
+  every: 0.12,
   /** The shots: speed (m/s), damage, knock, burn / slow seconds, splash radius, how far they reach. */
   shot: {
-    earth: { speed: 30, damage: 26, knock: 24, burn: 0, slow: 0, splash: 1.8 },
-    fire: { speed: 40, damage: 20, knock: 8, burn: 2.4, slow: 0, splash: 1.6 },
-    water: { speed: 36, damage: 16, knock: 10, burn: 0, slow: 2.2, splash: 2.2 },
+    earth: { speed: 32, damage: 36, knock: 26, burn: 0, slow: 0, splash: 2.3 },
+    fire: { speed: 42, damage: 28, knock: 10, burn: 3, slow: 0, splash: 2.1 },
+    water: { speed: 38, damage: 22, knock: 12, burn: 0, slow: 2.6, splash: 2.7 },
   } as Record<OrbitEl, { speed: number; damage: number; knock: number; burn: number; slow: number; splash: number }>,
   range: 42,
   /** Aim: the foe nearest the camera's line within this half-angle (cos) and range. */
@@ -69,7 +69,7 @@ export const STORM = {
   /** How hard a shot bends toward its target (radians a second). */
   seek: 5,
   /** The air blast (the element button): radius, shove, damage, wait. */
-  blast: { r: 10, knock: 30, damage: 14, cd: 1.1 },
+  blast: { r: 11, knock: 32, damage: 22, cd: 1.0 },
   /** Damage taken in the storm. */
   taken: 0.5,
   /** Going in: a shock that knocks down everyone within this (knock 24 lands a knockdown). */
@@ -77,7 +77,19 @@ export const STORM = {
   /** The first moments slow down (not with Reduce Motion). */
   slowMo: { time: 0.3, scale: 0.35 },
   /** The landing slam: pieces land on a ring this far out; each hits round where it lands. */
-  slamRing: { r: 4.2, hit: 2.6, damage: 30, knock: 22 },
+  slamRing: { r: 4.6, hit: 3, damage: 44, knock: 24 },
+  // ---- the moves inside the storm (Tim 14 Dec: "more moves inside of it") ----
+  /** Storm Volley (attack element button): every ready piece fires at once in a fan at the aimed foe. */
+  volley: { cd: 3.2, spread: 0.11, damageK: 1.1 },
+  /**
+   * Comet Dive (heavy): he drops out of the sky onto the aimed spot (at most `reach` m out), all four elements
+   * burst there, then he climbs back up. `down` / `hold` / `up` seconds; hit radius, damage, knock, launch.
+   */
+  dive: { cd: 5, reach: 16, down: 0.42, hold: 0.18, up: 0.55, r: 5.5, damage: 70, knock: 28, launch: 7 },
+  /** Gale Rush (dash): a burst of flight `dist` m along the stick (or the aim); foes he passes are hit. */
+  rush: { cd: 1.2, time: 0.28, dist: 10, r: 2, damage: 26, knock: 20 },
+  /** Element Ward (block held): the rings close in tight and spin fast; he takes far less damage. */
+  ward: { taken: 0.2, ring: 0.55, spin: 2.4, ease: 7 },
   /** A bot Harmonist calls the storm with this many foes within `near` m, or the Heartstone under `heart`. */
   bot: {
     foes: 10, near: 20, heart: 0.4,
@@ -204,9 +216,92 @@ export function grown(timer: number): number {
   return 1 - Math.max(0, Math.min(1, timer / STORM.regrow))
 }
 
-/** Damage he takes in the storm. */
-export function stormDamage(damage: number): number {
-  return Math.max(0, damage) * STORM.taken
+/** Damage he takes in the storm (`ward` = Element Ward held). */
+export function stormDamage(damage: number, ward = false): number {
+  return Math.max(0, damage) * (ward ? STORM.ward.taken : STORM.taken)
+}
+
+/** The fan of a Storm Volley: `n` yaws spread evenly round `yaw`, the middle one straight on. */
+export function volleyYaws(n: number, yaw: number): number[] {
+  const out: number[] = []
+  for (let i = 0; i < n; i++) out.push(yaw + (i - (n - 1) / 2) * STORM.volley.spread)
+  return out
+}
+
+export type DivePhase = 'down' | 'hold' | 'up'
+
+/** Comet Dive phase `t` s in (null when over). */
+export function divePhase(t: number): DivePhase | null {
+  const D = STORM.dive
+  if (t < 0) return null
+  if (t < D.down) return 'down'
+  if (t < D.down + D.hold) return 'hold'
+  if (t < D.down + D.hold + D.up) return 'up'
+  return null
+}
+
+/** Total time of a Comet Dive. */
+export function diveTime(): number {
+  return STORM.dive.down + STORM.dive.hold + STORM.dive.up
+}
+
+/** Where the dive lands: the aimed spot, pulled in to `reach` m from where he starts. */
+export function diveSpot(x: number, z: number, tx: number, tz: number): { x: number; z: number } {
+  const d = Math.hypot(tx - x, tz - z)
+  if (d <= STORM.dive.reach || d < 1e-6) return { x: tx, z: tz }
+  const k = STORM.dive.reach / d
+  return { x: x + (tx - x) * k, z: z + (tz - z) * k }
+}
+
+/**
+ * The diver at `t`: share of the way from start to landing spot (ease in, so he picks up speed) and his
+ * height above the ground from `h0` (falls to 0 on `down`, stays on `hold`, climbs back to `h0` on `up`).
+ */
+export function diveAt(t: number, h0: number): { along: number; h: number } {
+  const D = STORM.dive
+  const ph = divePhase(t)
+  if (ph === 'down') {
+    const u = t / D.down
+    return { along: u * u * (3 - 2 * u), h: h0 * (1 - u * u) }
+  }
+  if (ph === 'hold') return { along: 1, h: 0 }
+  if (ph === 'up') {
+    const u = (t - D.down - D.hold) / D.up
+    const e = 1 - (1 - u) * (1 - u)
+    return { along: 1, h: h0 * e }
+  }
+  return { along: 1, h: h0 }
+}
+
+/** The dive's hit on a foe `d` m from where it lands (full at the centre, half at the edge, none past it). */
+export function diveHit(d: number): number {
+  const D = STORM.dive
+  if (d > D.r) return 0
+  return D.damage * (1 - 0.5 * Math.max(0, d) / D.r)
+}
+
+/** Gale Rush speed (m/s) at `t` s in: fast at the start, easing off, `dist` m in all. */
+export function rushSpeed(t: number): number {
+  const R = STORM.rush
+  if (t < 0 || t >= R.time) return 0
+  // speed falls linearly to 0: distance = v0 * time / 2
+  const v0 = (2 * R.dist) / R.time
+  return v0 * (1 - t / R.time)
+}
+
+/** Distance from (px, pz) to the segment (ax, az)-(bx, bz) on the ground. */
+export function segDist(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
+  const dx = bx - ax
+  const dz = bz - az
+  const l2 = dx * dx + dz * dz
+  const u = l2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2)) : 0
+  return Math.hypot(px - (ax + dx * u), pz - (az + dz * u))
+}
+
+/** Element Ward: the rings' radius share and spin step toward `on`, eased (no snapping). */
+export function wardStep(k: number, on: boolean, dt: number): number {
+  const target = on ? 1 : 0
+  return k + (target - k) * (1 - Math.exp(-STORM.ward.ease * Math.max(0, dt)))
 }
 
 /** Where the slam's `n` pieces land round (x, z): evenly round a ring, starting at `yaw`. */
@@ -281,4 +376,60 @@ export const STORM_COLORS: Record<OrbitEl | 'air', number> = { earth: 0x8dff78, 
 /** The element a piece bends as (for sounds and hit looks). */
 export function pieceElement(i: number): ElementId {
   return pieceEl(i)
+}
+
+/** The crackling arcs that link the rings' pieces (Tim 14 Dec: "more visual"). */
+export const ARCS = {
+  /** most arcs at once and points along each */
+  max: 18,
+  points: 9,
+  /** sideways jitter as a share of the arc's length, and how often the jag changes (s) */
+  jag: 0.16,
+  flick: 0.05,
+  /** half width (m) at the middle, brightness */
+  width: 0.045,
+  alpha: 0.9,
+  /** only pieces this close link (m) */
+  reach: 2.4,
+} as const
+
+/** A small repeatable random in -1..1 from a seed (no Math.random, so an arc holds its shape between flicks). */
+export function jitter(seed: number): number {
+  const s = Math.sin(seed * 127.1 + 311.7) * 43758.5453
+  return (s - Math.floor(s)) * 2 - 1
+}
+
+/**
+ * A jagged arc from a to b: `n` points, the ends exactly on a and b, the middle ones pushed sideways by up to
+ * `jag` of the length (most in the middle), shaped by `seed`. Flat list x y z per point.
+ */
+export function arcPath(ax: number, ay: number, az: number, bx: number, by: number, bz: number, n: number, seed: number): number[] {
+  const out: number[] = []
+  const dx = bx - ax
+  const dy = by - ay
+  const dz = bz - az
+  const len = Math.hypot(dx, dy, dz) || 1
+  // two axes across the arc
+  let px = -dz
+  let py = 0
+  let pz = dx
+  let pl = Math.hypot(px, py, pz)
+  if (pl < 1e-6) {
+    px = 1
+    pz = 0
+    pl = 1
+  }
+  px /= pl
+  pz /= pl
+  const qx = (dy * pz - dz * py) / len
+  const qy = (dz * px - dx * pz) / len
+  const qz = (dx * py - dy * px) / len
+  for (let i = 0; i < n; i++) {
+    const u = n > 1 ? i / (n - 1) : 0
+    const env = Math.sin(u * Math.PI) * ARCS.jag * len
+    const j1 = i === 0 || i === n - 1 ? 0 : jitter(seed + i * 3.1) * env
+    const j2 = i === 0 || i === n - 1 ? 0 : jitter(seed + i * 5.7 + 9) * env
+    out.push(ax + dx * u + px * j1 + qx * j2, ay + dy * u + py * j1 + qy * j2, az + dz * u + pz * j1 + qz * j2)
+  }
+  return out
 }

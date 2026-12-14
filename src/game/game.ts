@@ -770,6 +770,8 @@ export class Game {
   private stormSlamY = 0
   /** Who is in the storm: the player, or Kanade (the bot Harmonist, 9.7). */
   private stormOwner: Fighter | null = null
+  /** heavy held last frame in the storm (the Comet Dive goes on the press) */
+  private stormHeavyWas = false
   /** Kanade's storm: when he next looks for it, his target, aim and trigger. */
   private botStormThinkT = 0
   private botStormT = 0
@@ -2857,8 +2859,12 @@ export class Game {
       else if (this.edge.lock) this.toggleLock()
       if (this.edge.switchDir) this.switchLock(this.edge.switchDir)
       if (this.edge.tapAt) this.tapLock(this.edge.tapAt.x, this.edge.tapAt.y)
-      // in Harmony Storm both element buttons throw the air blast
-      if (this.storm.active && (this.edge.art || this.edge.skill)) this.storm.blast()
+      // in Harmony Storm the attack element button fires the Storm Volley, the skill button the air blast
+      // (Tim 14 Dec: more moves inside the storm; heavy = Comet Dive, dash = Gale Rush, block = Element Ward)
+      if (this.storm.active && (this.edge.art || this.edge.skill)) {
+        if (this.edge.art && this.stormOwner === this.player()) this.storm.volley(this.camYaw, this.stormPitch())
+        if (this.edge.skill) this.storm.blast()
+      }
       else {
         // combat-depth 24: with the Surge button held (and a segment), the move is Empowered
         const pl = this.edge.art || this.edge.skill ? this.player() : undefined
@@ -7857,7 +7863,7 @@ export class Game {
     if (jgE && !juggleHittable(jgE.s)) return
     // Harmony Storm (9.6): half damage, and he is never pushed, floored or staggered
     const stormArmour = victim === this.stormOwner && this.storm.active
-    if (stormArmour) strike = { ...strike, damage: stormDamage(strike.damage), knock: 0 }
+    if (stormArmour) strike = { ...strike, damage: stormDamage(strike.damage, this.storm.warding), knock: 0 }
     const mk = this.mightFor(attacker, victim) // Tim 13 Dec: element hits by your side hit harder, most on plain soldiers
     if (mk !== 1) strike = { ...strike, damage: strike.damage * mk }
     // combat-depth 6: a riposte (after a perfect parry) or counter (after a perfect dodge) boosts the next melee hit
@@ -11825,6 +11831,12 @@ export class Game {
     this.stormZoom += ((this.storm.active && !bot ? 2.4 : 0) - this.stormZoom) * (1 - Math.exp(-2 * dt))
   }
 
+  /** The camera's pitch (for aiming the storm's moves). */
+  private stormPitch(): number {
+    this.camera.getWorldDirection(this.stormAim)
+    return Math.asin(Math.max(-1, Math.min(1, this.stormAim.y)))
+  }
+
   // Harmony Storm (9.6): G / right stick click / the phone's Storm button. Calls the storm with a full
   // meter; in the storm it lands early.
   private toggleStorm(): void {
@@ -11855,7 +11867,7 @@ export class Game {
     this.stormSlamY = 0
     this.music.stinger('storm')
     // both element buttons throw the air blast while it lasts
-    el('btn-art').textContent = 'Air blast'
+    el('btn-art').textContent = 'Volley'
     el('btn-art2').textContent = 'Air blast'
     el('btn-attack').textContent = 'Fire'
     document.body.classList.add('ebz-storm')
@@ -11863,7 +11875,9 @@ export class Game {
     this.feel.addTrauma(0.55)
     this.audio.duck(0.9)
     this.audio.finisher(1.2)
-    this.hint('Harmony Storm! Punch fires the elements, the element button blasts, G lands.')
+    this.hint(window.matchMedia('(pointer: coarse)').matches
+      ? 'Harmony Storm! Punch streams, Volley fires all, swipe up on Punch to dive, swipe up on Jump to rush.'
+      : 'Harmony Storm! Punch streams · E volley · F blast · L comet dive · Q rush · K ward · G lands.')
     this.hintT = 3
   }
 
@@ -11907,13 +11921,42 @@ export class Game {
       wantZ = dir.z * top
       aimYaw = this.botStormYaw
     }
+    // the moves inside the storm (Tim 14 Dec): Gale Rush (dash), Comet Dive (heavy), Element Ward (block held)
+    if (player && ph === 'storm') {
+      if (this.edge.dash) {
+        // along the stick, or straight ahead along the look
+        const fx = Math.sin(this.camYaw)
+        const fz = Math.cos(this.camYaw)
+        const dx = mag > 0.2 ? wantX : fx
+        const dz = mag > 0.2 ? wantZ : fz
+        this.storm.rush(dx, dz)
+      }
+      const heavyEdge = this.input.heavy && !this.stormHeavyWas
+      if (heavyEdge) this.storm.dive(this.camYaw, this.stormPitch())
+      this.storm.ward(this.input.block)
+    }
+    this.stormHeavyWas = this.input.heavy
     const k = 1 - Math.exp(-5 * dt)
     mv.vx += (wantX - mv.vx) * k
     mv.vz += (wantZ - mv.vz) * k
-    const slid = slideVelocity(f.x, f.z, mv.vx, mv.vz, f.radius, this.nearCircles(f.x, f.z))
-    f.x += slid.vx * dt
-    f.z += slid.vz * dt
-    if (ph === 'rise') mv.y = Math.max(mv.y, riseHeight(this.storm.t))
+    const rush = this.storm.rushing()
+    const dive = this.storm.diving()
+    if (dive) {
+      // the Comet Dive carries him: down onto the spot, a beat on the ground, back up
+      const slid = slideVelocity(f.x, f.z, (dive.x - f.x) / Math.max(dt, 1e-3), (dive.z - f.z) / Math.max(dt, 1e-3), f.radius, this.nearCircles(f.x, f.z))
+      f.x += slid.vx * dt
+      f.z += slid.vz * dt
+      mv.vx = 0
+      mv.vz = 0
+    } else {
+      const vx = mv.vx + (rush ? rush.vx : 0)
+      const vz = mv.vz + (rush ? rush.vz : 0)
+      const slid = slideVelocity(f.x, f.z, vx, vz, f.radius, this.nearCircles(f.x, f.z))
+      f.x += slid.vx * dt
+      f.z += slid.vz * dt
+    }
+    if (dive) mv.y = dive.h
+    else if (ph === 'rise') mv.y = Math.max(mv.y, riseHeight(this.storm.t))
     else if (ph === 'storm') mv.y = hoverStep(mv.y, player && this.input.jumpHeld, dt)
     else if (ph === 'slam') {
       const u = Math.min(1, (this.storm.t - STORM.rise - STORM.time) / STORM.slam)
@@ -12026,6 +12069,13 @@ export class Game {
     const ty = heightAt(t.x, t.z) + t.mv.y + 1
     this.botStormPitch = Math.atan2(ty - my, Math.max(0.5, d))
     this.botStormFire = ph === 'storm' && botStormFires(d)
+    if (ph === 'storm' && this.botStormT === STORM.bot.retarget) {
+      // Kanade uses the storm's moves too: a volley at a far target, a comet dive onto a crowd
+      if (d < STORM.range * 0.7 && Math.random() < 0.5) this.storm.volley(this.botStormYaw, this.botStormPitch)
+      let crowd = 0
+      for (const o of this.fighters) if (o.alive && this.foe(o.faction, f.faction) && Math.hypot(o.x - t.x, o.z - t.z) < STORM.dive.r) crowd++
+      if (crowd >= 4 && d < STORM.dive.reach) this.storm.dive(this.botStormYaw, this.botStormPitch)
+    }
     return botStormSteer(f.x, f.z, t.x, t.z, hx, hz)
   }
 
@@ -13277,7 +13327,13 @@ export class Game {
     this.updateSpawnPicker(player)
     // Harmony Storm (9.6): the meter, and the phone's Storm button
     if (this.harmonist && !this.stormHud) this.stormHud = new StormHud(() => { this.input.stormEdge = true })
-    this.stormHud?.update({ on: this.harmonist && this.phase === 'play', meter: this.stormMeter, left: this.storm.active ? stormLeft(this.storm.t) / STORM.time : -1 })
+    {
+      const cd = this.storm.active ? this.storm.cooldowns() : null
+      this.stormHud?.update({
+        on: this.harmonist && this.phase === 'play', meter: this.stormMeter, left: this.storm.active ? stormLeft(this.storm.t) / STORM.time : -1,
+        cd: cd ? { volley: cd.volley / STORM.volley.cd, dive: cd.dive / STORM.dive.cd, rush: cd.rush / STORM.rush.cd, blast: cd.blast / STORM.blast.cd } : undefined,
+      })
+    }
     if (this.stand && this.heroCards) {
       const list = this.heroCardList
       list.length = 0
@@ -14098,6 +14154,17 @@ export class Game {
         /** The air blast now (as the element button does in the storm). */
         stormBlast() {
           return self.storm.blast()
+        },
+        /** Tim 14 Dec: the storm's other moves by name (volley / dive / rush; ward on|off). */
+        stormAct(what: 'volley' | 'dive' | 'rush' | 'ward' | 'unward') {
+          const o = self.stormOwner
+          if (!o) return false
+          const pitch = self.stormPitch()
+          if (what === 'volley') return self.storm.volley(self.camYaw, pitch)
+          if (what === 'dive') return self.storm.dive(self.camYaw, pitch)
+          if (what === 'rush') return self.storm.rush(Math.sin(self.camYaw), Math.cos(self.camYaw))
+          self.storm.ward(what === 'ward')
+          return true
         },
         /** Press the storm key once (calls or lands the storm now). */
         stormPress() {
