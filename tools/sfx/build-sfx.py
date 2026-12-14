@@ -1,8 +1,9 @@
 """Builds public/sfx from CC0 recordings (Tim 14 Dec: "real recorded sounds").
 
-Usage: python3 -I tools/sfx/build-sfx.py <raw dir>
+Usage: python3 -I tools/sfx/build-sfx.py <raw dir> [<raw dir> ...]
 
-<raw dir> holds the OpenGameArt downloads, unpacked under x/ (see CREDITS in BANK below; every pack is
+Each <raw dir> holds OpenGameArt downloads, unpacked under x/ (a glob is looked for in every raw dir; long
+recordings cut at silences by a splitter live under x/<name>/seg-NN.wav) (see CREDITS in BANK below; every pack is
 CC0 1.0). Each sound key gets up to N variations: trimmed of lead-in silence, cut to `most` seconds with a
 short fade, mono 44.1 kHz, peak-normalised to `peak` dBFS, MP3 64 kbit/s (every phone browser decodes
 MP3). Writes public/sfx/<key>-<i>.mp3, public/sfx/CREDITS.txt and src/game/sound-files.ts (how many
@@ -19,7 +20,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 OUT = os.path.join(REPO, 'public', 'sfx')
 
-# key: (source globs under the raw dir, most seconds, peak dBFS, credit)
+# key: (source globs under the raw dir, most seconds, peak dBFS, credit[, options])
+# A glob may end in '@a-b' (seconds): only that slice of each file. Options: 'cap' most variations (10),
+# 'kbps' MP3 bit rate (64), 'loop' a seamless loop (no trim; the tail crossfaded into the head, `most` long).
+V = 'x/RPG_Male_Adventurer/**/'
 K = 'x/150gameeffectsounds/**/'
 BANK = {
     # bodies: fists and feet landing
@@ -58,6 +62,22 @@ BANK = {
     # skill moves
     'zap': ([K + 'Lightning Spell Impact [1-5]_s06.wav'], 1.2, -2, 'lentikula'),
     'heal': ([K + 'Healing Spell Impact [1-5]_s08.wav'], 1.4, -4, 'lentikula'),
+    # voices (sound plan Step 3-4): one voice for the heroes, other voices for the rest
+    'effort': ([V + 'attack[0-8].wav'], 0.6, -3, 'adventurer'),
+    'effort-big': ([V + 'attackbig[0-5].wav'], 1.1, -2, 'adventurer'),
+    'pain': ([V + 'hurt[0-46-9].wav'], 0.8, -3, 'adventurer'),
+    'pain-crowd': (['x/painsounds/*.ogg', 'x/slightscreams/slightscream-0[1-9].flac', 'x/manhurt/seg-0[135].wav', 'hurt_01.mp3'], 0.8, -3,
+                   'emopreben+qubodup-scream+manhurt+ezduzziteh', {'cap': 14}),
+    'cry': ([V + 'death[01].wav', 'x/deathgrunts/seg-0[1-468].wav', 'x/deathgrunts/seg-09.wav', 'x/deathgrunts/seg-1[0246].wav',
+             'x/deathgrunts/seg-19.wav'], 1.9, -3, 'adventurer+bard', {'cap': 14}),
+    'yes': ([V + 'yes[01].wav'], 0.8, -3, 'adventurer'),
+    'victory': ([V + 'victory[01].wav'], 1.6, -3, 'adventurer'),
+    # the battle: crowds, cheers, drums and horns
+    'cheer': (['cheers_1.ogg'], 2.0, -3, 'auravoice'),
+    'crowd': (['crowd_shouting.ogg@1-8', 'crowd_shouting.ogg@9-16', 'crowd_shouting.ogg@18-25'], 7.0, -3, 'starninjas-crowd', {'kbps': 48}),
+    'crowd-loop': (['crowd_shouting.ogg@2-15'], 12.0, -4, 'starninjas-crowd', {'loop': True, 'kbps': 48}),
+    'drums': (['horde_war_drums_by_william_hector.wav'], 14.77, -2, 'hector', {'loop': True, 'kbps': 48}),
+    'horn': (['theircoming3.ogg', 'theircoming.ogg@0-6.5'], 6.5, -3, 'stumpystrust', {'kbps': 48}),
 }
 
 CREDITS = {
@@ -83,6 +103,16 @@ CREDITS = {
     'rpg80': '80 CC0 RPG SFX (opengameart.org/content/80-cc0-rpg-sfx), CC0',
     'rumble': 'Rumble FX (opengameart.org/content/rumble-fx), CC0',
     'air-whoosh': 'Air whoosh (opengameart.org/content/air-whoosh), CC0',
+    'adventurer': 'wolfwoot, Voice clip pack: male adventurer (opengameart.org/content/voice-clip-pack-male-adventurer-rpg), CC0',
+    'emopreben': 'Emopreben, Pain sounds (opengameart.org/content/pain-sounds-by-emopreben), CC0',
+    'qubodup-scream': 'qubodup, 15 vocal male strain/hurt/pain/jump sounds (opengameart.org/content/15-vocal-male-strainhurtpainjump-sounds), CC0',
+    'manhurt': 'Man hurt sounds (opengameart.org/content/man-hurt-sounds), CC0',
+    'ezduzziteh': 'Hurt sound effects (opengameart.org/content/hurt-sound-effects), CC0',
+    'bard': 'TheBardOfBlasphemy, Grunts: male death and pain (opengameart.org/content/grunts-male-death-and-pain), CC0',
+    'auravoice': 'AuraVoice, Cheers (opengameart.org/content/cheers-0), CC0',
+    'starninjas-crowd': 'StarNinjas, Crowd shouting/speaking ambience (opengameart.org/content/crowd-shoutingspeaking-ambience), CC0',
+    'hector': 'William Hector, Horde war drums loop (opengameart.org/content/horde-war-drums-loop), CC0',
+    'stumpystrust': "Their coming: generic horn sound (opengameart.org/content/their-coming-generic-horn-sound), CC0",
     'wind': 'Short wind sound (opengameart.org/content/short-wind-sound) and Wind (opengameart.org/content/wind1), CC0',
 }
 
@@ -93,6 +123,26 @@ def decode(path):
     raw = subprocess.run(['ffmpeg', '-v', 'quiet', '-i', path, '-ac', '1', '-ar', str(RATE), '-f', 'f32le', '-'],
                          capture_output=True, check=True).stdout
     return np.frombuffer(raw, dtype=np.float32).astype(np.float64)
+
+
+def looped(x, most):
+    # a seamless loop `most` seconds long: the next 0.4 s crossfaded (equal power) into the head
+    n = min(len(x), int(most * RATE))
+    fade = min(int(0.4 * RATE), len(x) - n) if len(x) > n else int(0.4 * RATE)
+    y = x[:n].copy()
+    if len(x) >= n + fade:
+        tail = x[n:n + fade]
+    else:
+        tail = y[-fade:].copy()
+        y = y[:-fade]
+    k = np.linspace(0, np.pi / 2, fade)
+    y[:fade] = y[:fade] * np.sin(k) + tail * np.cos(k)
+    return y - y.mean()
+
+
+def slice_of(x, spec):
+    a, b = (float(v) for v in spec.split('-'))
+    return x[int(a * RATE):int(b * RATE)]
 
 
 def shape(x, most):
@@ -115,26 +165,32 @@ def shape(x, most):
 
 
 def main():
-    raw = os.path.abspath(sys.argv[1])
+    raws = [os.path.abspath(a) for a in sys.argv[1:]]
     os.makedirs(OUT, exist_ok=True)
     counts = {}
     used = set()
-    for key, (globs, most, peak, credit) in BANK.items():
+    for key, (globs, most, peak, credit, *more) in BANK.items():
+        opts = more[0] if more else {}
         for old in glob.glob(os.path.join(OUT, f'{key}-*.mp3')):
             os.remove(old)
         files = []
         for g in globs:
-            files += sorted(glob.glob(os.path.join(raw, g), recursive=True))
-        files = list(dict.fromkeys(files))[:10]
+            g, _, part = g.partition('@')
+            for raw in raws:
+                files += [(f, part) for f in sorted(glob.glob(os.path.join(raw, g), recursive=True))]
+        files = list(dict.fromkeys(files))[:opts.get('cap', 10)]
         n = 0
-        for src in files:
-            x = shape(decode(src), most)
+        for src, part in files:
+            x = decode(src)
+            if part:
+                x = slice_of(x, part)
+            x = looped(x, most) if opts.get('loop') else shape(x, most)
             if x is None or len(x) < RATE * 0.03:
                 continue
             x *= (10 ** (peak / 20)) / np.abs(x).max()
             dst = os.path.join(OUT, f'{key}-{n}.mp3')
             subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f64le', '-ar', str(RATE), '-ac', '1', '-i', '-',
-                            '-codec:a', 'libmp3lame', '-b:a', '64k', dst], input=x.tobytes(), check=True)
+                            '-codec:a', 'libmp3lame', '-b:a', f"{opts.get('kbps', 64)}k", dst], input=x.tobytes(), check=True)
             n += 1
         if n == 0:
             raise SystemExit(f'no sources for {key}')

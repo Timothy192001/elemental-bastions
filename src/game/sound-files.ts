@@ -26,6 +26,18 @@ export const SOUND_FILES = {
   'gust': 4,
   'zap': 5,
   'heal': 5,
+  'effort': 9,
+  'effort-big': 6,
+  'pain': 9,
+  'pain-crowd': 14,
+  'cry': 14,
+  'yes': 2,
+  'victory': 2,
+  'cheer': 1,
+  'crowd': 3,
+  'crowd-loop': 1,
+  'drums': 1,
+  'horn': 2,
 } as const
 
 export type SoundKey = keyof typeof SOUND_FILES

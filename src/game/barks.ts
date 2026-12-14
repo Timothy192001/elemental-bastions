@@ -6,14 +6,7 @@
 // (`audio.bark`); when a spoken line has no recording yet it answers false and the event's wordless `fallback`
 // is tried instead.
 
-// The line ids and voice kinds are chat B's `voice-lines.ts` (not on main yet): the same unions, kept here until it
-// lands, then imported from there instead.
-export type VoiceLine =
-  | 'charge' | 'forward' | 'withMe' | 'takeThem' | 'holdLine' | 'standFast' | 'followMe' | 'yesLord'
-  | 'helpMe' | 'onMe' | 'manDown' | 'revive' | 'captainSpotted' | 'warlord' | 'archers' | 'loose'
-  | 'gateBreaking' | 'gateOpen' | 'postTaken' | 'postLost' | 'fallBack' | 'regroup'
-  | 'cheer' | 'kiai' | 'warCry' | 'roar'
-export type VoiceKind = 'ally' | 'foe' | 'brute' | 'warlord' | 'hero'
+import type { VoiceKind, VoiceLine } from './voice-lines.ts'
 
 /** Things that happen in battle that someone may shout about. */
 export type BarkEvent =

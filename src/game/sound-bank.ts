@@ -100,4 +100,7 @@ export const LOAD_ORDER: readonly SoundKey[] = [
   'hit-light', 'hit-heavy', 'swish', 'swoosh', 'block', 'step-stone', 'step-soft', 'thud',
   'fire-hit', 'water-hit', 'earth-hit', 'wind-hit', 'fire-catch', 'splash', 'stones', 'boom',
   'clink', 'thwack', 'blast', 'ice', 'shatter', 'rumble', 'gust', 'step-water', 'zap', 'heal',
+  // voices and the battle (voice-lines.ts) after the fight's sounds
+  'effort', 'pain', 'pain-crowd', 'cry', 'effort-big', 'yes', 'victory', 'cheer', 'horn', 'crowd',
+  'crowd-loop', 'drums',
 ]
