@@ -5,6 +5,7 @@ import { FOOT, type FootSound, type Surface } from './footsteps.ts'
 import type { StrikeKind } from './rig.ts'
 import { MIX, falloff, hillBetween, muffled, pitchVary, type Ear, type Falloff, type MixGroup, type MixVolumes } from './mix.ts'
 import { Mixer } from './mixer.ts'
+import type { BattleBed, BattleEvent, GruntKind, Speaker, VoiceLine } from './voice-lines.ts'
 import { BANK, CUE_LAYERS, LOAD_ORDER, SOUND_FILES, cueScale, pickVariant, soundPath, spreadRate, stepKey, type Layer, type SoundKey } from './sound-bank.ts'
 
 const MUTE_KEY = 'eb_muted'
@@ -72,6 +73,8 @@ export class AudioBus {
   private loading = false
   /** recordings loaded / asked for, and recordings played (test hook) */
   readonly recorded = { loaded: 0, wanted: 0, played: 0, failed: 0 }
+  /** the last battle bed given (sound plan Step 5) */
+  bed: BattleBed = { near: 0, far: 0 }
 
   constructor() {
     this.muted = readMute()
@@ -341,6 +344,37 @@ export class AudioBus {
   recording(key: SoundKey, gain = 0.2, at?: SoundSpot, rate = 1, delay = 0): void {
     this.count(`rec:${key}${at ? '' : '/me'}`)
     this.play(at, 'effects', () => void this.sample(key, gain, rate, delay))
+  }
+
+  // ── Voices in battle (sound plan Step 4; contract in voice-lines.ts). Chat A's barks.ts decides who
+  // shouts what; these play it. Until the voice recordings land they count the call and play nothing.
+
+  /** A fighter shouts a line. False when nothing was played (no recording yet, too far, over budget),
+   *  so the caller may try someone else. */
+  bark(line: VoiceLine, who: Speaker, at?: SoundSpot): boolean {
+    void at
+    this.count(`bark:${line}:${who.kind}`)
+    return false
+  }
+
+  /** A wordless body sound: the effort of a strike, a cry of pain, a death cry, a winded breath.
+   *  `weight` 0..1 (a light jab to a finisher, a scratch to a killing blow). */
+  grunt(kind: GruntKind, weight: number, seed: number, at?: SoundSpot): void {
+    void weight
+    void seed
+    void at
+    this.count(`grunt:${kind}`)
+  }
+
+  /** The battle's crowd bed, once a frame: how many fight near the listener and further off. */
+  battleBed(bed: BattleBed): void {
+    this.bed = bed
+  }
+
+  /** A one-off the whole field hears: a horn, war drums, a cheer, a groan, a volley of arrows. */
+  event(kind: BattleEvent, at?: SoundSpot): void {
+    void at
+    this.count(`event:${kind}`)
   }
 
   /** Has `key` any recording loaded? */
