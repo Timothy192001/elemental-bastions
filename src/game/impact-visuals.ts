@@ -293,8 +293,9 @@ export function blast(el: string, x: number, y: number, z: number, size: number,
   if (!IMPACTS) return
   if (el === 'fire' || el === 'water' || el === 'earth' || el === 'air') {
     IMPACTS.blast(el, x, y, z, size, flashK)
-    // a melee hit (small flash) leaves only its burst, not a lingering cloud
-    AFTER?.start(el, x, y, z, size * powerBoost().blast * (flashK < 1 ? 0.5 : 1))
+    // a melee hit (small flash) leaves nothing behind: the aftermath's opening burst alone is dozens of big
+    // particles, and in a Duel every punch set one off (Tim 15 Dec: "it's very laggy")
+    if (flashK >= 1) AFTER?.start(el, x, y, z, size * powerBoost().blast)
   }
 }
 
