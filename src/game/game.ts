@@ -156,7 +156,7 @@ import { HordeVisuals } from './horde-visuals.ts'
 import { blast, setBlastShake, shakeFor as blastShakeFor } from './impact-visuals.ts'
 import { blastShake, setPowerBoost } from './move-power.ts'
 import { MIGHT, mightK, mightTarget } from './element-might.ts'
-import { DUEL_LOOK, hitBlast } from './duel-look.ts'
+import { DUEL_LOOK, hitBlast, wantsHitBlast } from './duel-look.ts'
 import { ARMY as CROWD_ARMY, armySpot, cellKey, cellsAround, crowdPose, pickFull, gaitCycles, thinkInterval, type CrowdLook } from './army.ts'
 import { CAMERA, CORE_CAM, LOCK_CAM, RECENTER, coreCamSpot, wantsCoreCam, cameraFloor, lockSwing, lookAhead, makeCamFeel, recenterYaw, stepCamFeel, type CamAssist } from './camera.ts'
 import { DEFAULT_TIME, SKIES, bounceColor, sunDirection, type TimeOfDay } from './sky.ts'
@@ -2505,6 +2505,7 @@ export class Game {
   }
 
   private clearDynamics(): void {
+    this.duelBlastAt.clear()
     this.clearBends()
     this.lockId = -1
     this.lockHeld = false
@@ -4751,6 +4752,9 @@ export class Game {
   // Fire: a short cone of flame and a flash. Water: a spray that splashes where it ends. Earth:
   // grit, dust and a few chunks of rock thrown ahead. Air: a gust that ripples the air, flattens the
   // grass ahead and blows the dust. The finisher (hit 4) throws a bigger one.
+  /** Duel: when each fighter last set off a combo blast (DUEL_LOOK.gap) */
+  private duelBlastAt = new Map<number, number>()
+
   private punchBurst(f: Fighter, step: number): void {
     this.fistTip(f)
     // Duel (Tim 13 Dec): a kick's burst comes out of the kicking foot
@@ -4758,7 +4762,10 @@ export class Game {
     const duel = this.mode.id === 'duel'
     const b = burstFor(f.bendEl, step)
     const n = Math.round(punchShare(b.n, this.fxTier()) * (duel ? DUEL_LOOK.burst : 1))
-    if (duel) blast(f.bendEl, this.tipNow.x, this.tipNow.y, this.tipNow.z, hitBlast(step, kick), DUEL_LOOK.hitFlash)
+    if (duel && wantsHitBlast(step, kick, this.matchTime - (this.duelBlastAt.get(f.id) ?? -99))) {
+      this.duelBlastAt.set(f.id, this.matchTime)
+      blast(f.bendEl, this.tipNow.x, this.tipNow.y, this.tipNow.z, hitBlast(step, kick), DUEL_LOOK.hitFlash)
+    }
     const x = this.tipNow.x
     const y = this.tipNow.y
     const z = this.tipNow.z
@@ -6758,7 +6765,10 @@ export class Game {
     s.dodgeZ = mv.dodgeDirZ
     s.blocking = f.grd.holding
     // (the test hook `stillFoes(s, true)` keeps the held foes standing: pictures only)
-    s.stunned = f.stunT > 0 && !(this.uprightStill && f.role !== 'player')
+    // Duel (Tim 15 Dec: "the characters keep falling to the ground"): before Hajime and between rounds both are
+    // held still with a tiny stun, which used to play the knockdown fall; they stand in their stance instead
+    const duelHeld = !!this.duel && this.duel.phase !== 'fight' && f.alive
+    s.stunned = f.stunT > 0 && !duelHeld && !(this.uprightStill && f.role !== 'player')
     s.guardHits = f.guardHits
     s.parries = f.parries
     s.hurt = f.hurt > 0.1
