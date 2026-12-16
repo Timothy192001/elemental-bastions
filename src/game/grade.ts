@@ -21,6 +21,15 @@ export interface Grade {
 
 /** Golden hour: warm highlights, teal-leaning shadows, not brown. Dawn: pink-gold and blue. Dusk: cool, so the lanterns stand out warm. */
 export const GRADES: Record<TimeOfDay, Grade> = {
+  noon: {
+    saturation: 0.92,
+    contrast: 1.08,
+    tint: [1.02, 1.0, 0.95],
+    shadow: [0.95, 1.0, 1.04],
+    high: [1.04, 1.02, 0.95],
+    vignette: 0.22,
+    lut: 0,
+  },
   gold: {
     saturation: 1.1,
     contrast: 1.06,

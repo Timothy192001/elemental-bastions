@@ -111,7 +111,7 @@ console.log('maps tests passed')
   dark.land.earth.ground = [300, 0, 0]
   assert.match(lookProblem(dark) ?? '', /earth land/)
   const when = structuredClone(B.look!) as unknown as { time: string }
-  when.time = 'noon'
+  when.time = 'midnight'
   assert.match(lookProblem(when as never) ?? '', /time of day/)
   console.log('map look block tests passed')
 }

@@ -12,7 +12,7 @@ import type { StandPhase } from './stand.ts'
 import { normalizeDifficulty, type Difficulty } from './bot-skill.ts'
 import { normalizeBender, type BenderKind } from './harmonist.ts'
 
-export type ModeId = 'siege' | 'conquest' | 'stand' | 'assault' | 'duel' | 'depth' | 'trial'
+export type ModeId = 'siege' | 'conquest' | 'stand' | 'assault' | 'duel' | 'depth' | 'trial' | 'arena'
 
 /** How a match is decided. `cores`: knock every enemy bastion out (core broken, or troops spent).
  * `tickets`: run every enemy team out of tickets (posts.ts; MASTER_PLAN 5.2).
@@ -190,14 +190,33 @@ export const MODES: Record<ModeId, ModeDef> = {
     bots: { cap: 0, start: 0, pool: 0, firstWave: 9999, playerEvery: 9999, rivalEvery: 9999 },
     teams: ['ffa'],
   },
+  // Arena Duel (Tim 16 Dec, "Flow Elements" style): a fast arcade 1v1 on an open steppe; Trial's realistic
+  // people, the Duel's rules. Its own code lives in src/game/arena/.
+  arena: {
+    id: 'arena',
+    name: 'Arena Duel',
+    blurb: 'A fast arcade duel on an open steppe: run, dodge and bend the earth against one rival.',
+    win: 'duel',
+    respawn: 'revive',
+    respawnDelay: 0,
+    timeLimit: null,
+    systems: { cores: false, building: false, summon: false, ore: false, posts: false, tickets: false },
+    bots: { cap: 0, start: 0, pool: 0, firstWave: 9999, playerEvery: 9999, rivalEvery: 9999 },
+    teams: ['ffa'],
+  },
 }
 
 /** Modes in the order the picker shows them. */
-export const MODE_ORDER: readonly ModeId[] = ['siege', 'conquest', 'stand', 'assault', 'depth', 'duel', 'trial']
+export const MODE_ORDER: readonly ModeId[] = ['siege', 'conquest', 'stand', 'assault', 'depth', 'duel', 'trial', 'arena']
 
 /** The Duel's rules: you against one, in rounds (the Duel, and the Trial on its own arena). */
 export function isDuelMode(id: ModeId): boolean {
-  return id === 'duel' || id === 'trial'
+  return id === 'duel' || id === 'trial' || id === 'arena'
+}
+
+/** Modes that play with Trial's realistic people. */
+export function usesTrialLook(id: ModeId): boolean {
+  return id === 'trial' || id === 'arena'
 }
 
 /** Modes that play with the new fighting (combat depth: Balance, heavies, Surge, Endings, perils, rivals);
@@ -345,13 +364,14 @@ function dist(a: ElementId, b: ElementId): number {
 export function normalizeSetup(raw: unknown, player: ElementId): MatchSetup {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   // combat-depth 35: a duel is always in the Ruined Plain's courtyard, you against one
-  if (r.mode === 'duel' || r.mode === 'trial') {
+  if (r.mode === 'duel' || r.mode === 'trial' || r.mode === 'arena') {
     const d = (r.duel && typeof r.duel === 'object' ? r.duel : {}) as Record<string, unknown>
     const foe = typeof d.foe === 'string' && /^(rival-)?(fire|water|earth|air)$/.test(d.foe) ? d.foe : ORDER.find((e) => e !== player) ?? 'fire'
     const rounds = d.rounds === 1 || d.rounds === 5 ? d.rounds : 3
     const dojo = typeof d.dojo === 'string' && ['stand', 'block', 'attack2s', 'peril5s', 'bot'].includes(d.dojo) ? d.dojo : null
     const trial = r.mode === 'trial'
-    return { mode: trial ? 'trial' : 'duel', teams: 'ffa', ally: neighbours(player)[0], weather: normalizeWeather(r.weather), difficulty: normalizeDifficulty(r.difficulty), fighterClass: normalizeClass(r.fighterClass), army: 'standard', map: trial ? 'drowned-field' : 'ruined-plain', bender: normalizeBender(r.bender), duel: { foe, rounds, standoff: d.standoff !== false, dojo: trial ? null : dojo } }
+    const arena = r.mode === 'arena'
+    return { mode: arena ? 'arena' : trial ? 'trial' : 'duel', teams: 'ffa', ally: neighbours(player)[0], weather: normalizeWeather(r.weather), difficulty: normalizeDifficulty(r.difficulty), fighterClass: normalizeClass(r.fighterClass), army: 'standard', map: arena ? 'steppe' : trial ? 'drowned-field' : 'ruined-plain', bender: normalizeBender(r.bender), duel: { foe, rounds, standoff: d.standoff !== false, dojo: trial || arena ? null : dojo } }
   }
   const map = normalizeMap(r.map)
   // a map made for some modes only (the Ruined Plain's arena: Last Stand) plays the first of them otherwise
@@ -383,8 +403,9 @@ export function sidesLocked(mode: ModeId, map: string): boolean {
 export function modeOnMap(mode: ModeId, map: string): boolean {
   const def = mapDefById(map)
   if (def.modes && !def.modes.includes(mode)) return false
-  if (mode === 'duel') return !!def.arena && !def.trial // combat-depth 35
+  if (mode === 'duel') return !!def.arena && !def.trial && !def.steppe // combat-depth 35
   if (mode === 'trial') return !!def.trial
+  if (mode === 'arena') return !!def.steppe
   return mode !== 'assault' || !!def.fortress
 }
 

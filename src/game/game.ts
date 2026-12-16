@@ -147,6 +147,7 @@ import { RAIN, normalizeWeather, pickWeather, weatherLook, type Weather } from '
 import { WeatherFX } from './weather-fx.ts'
 import { makeMotion, type MotionPose } from './rig.ts'
 import { YAW_EASE, animInterval, easeYaw, wrapAngle, yawRate } from './smooth.ts'
+import { ARENA_CAM, frameFoe, swingYaw, yawToward } from './arena/arena-cam.ts'
 import { CAPTAIN_BUILDS, COAT, CROWD_LEVEL, RIM, cutIsKick, setDuelCuts, harmonizeCaptain, loadCaptain, makeCaptainState, preloadCaptain, restartCaptain, trialLook, useTrialLook, type Captain } from './captain.ts'
 import { Crowd } from './crowd.ts'
 import {
@@ -226,6 +227,7 @@ import {
   type ModeDef,
   usesDepth,
   isDuelMode,
+  usesTrialLook,
 } from './modes.ts'
 import { BODY, bodyGone, bodySink } from './bodies.ts'
 import { LEGION, hasWarlord, legionStats, pickLegion, slingSpot, bruteIgnores, warlordDue, WARLORD, warlordSlams, warlordSlamWait, type LegionKind } from './legion.ts'
@@ -748,6 +750,7 @@ const MENU_TILES: Record<ModeId, { tag: string; line: string; color: string }> =
   depth: { tag: 'New fighting', line: 'Bastion Siege with Balance, heavies, Surge and Endings.', color: '#ff7a2a' },
   duel: { tag: 'New fighting', line: 'You against one captain, in rounds. Dojo to practise.', color: '#e8d27a' },
   trial: { tag: 'Trial · new look', line: 'Realistic samurai duel on the Drowned Field.', color: '#8fb3a0' },
+  arena: { tag: 'Arena · arcade', line: 'Fast 1v1 earth-bending duel on an open steppe.', color: '#d9b45a' },
 }
 
 /** smoothness pass: stick push that skips a standoff (before Punch is held) */
@@ -1191,6 +1194,10 @@ export class Game {
   // Settings (5.5): camera distance multiplier, field-of-view offset in degrees, team colour set.
   private camScale = 1
   private fovAdd = 0
+  // Arena Duel camera (arena/arena-cam.ts): eased aim shift toward the rival and extra distance
+  private arenaX = 0
+  private arenaZ = 0
+  private arenaExtra = 0
   private teamColors: TeamColors = 'element'
   // Closest the camera may zoom (the camClose test hook lowers it for close-up screenshots).
   private camMin = 5.2
@@ -2155,7 +2162,7 @@ export class Game {
     saveMatchSetup(this.setup)
     // Trial (Tim 16 Dec): the captains wear Fogline's people (captain.ts useTrialLook); pooled captains of the
     // other look are dropped so no soldier borrows one
-    const trial = this.setup.mode === 'trial'
+    const trial = usesTrialLook(this.setup.mode)
     if (trial !== trialLook()) {
       useTrialLook(trial)
       this.capFree.clear()
@@ -2176,7 +2183,7 @@ export class Game {
     // a fortress draws its own Hollow Throne (fortress-visuals.ts), so no core shows there; the core stays the
     // Throne's health and hit circle
     // Trial's field has no Heartstone: every core stays hidden at its corner
-    this.world.placeCores((o) => (fortress || currentMap().trial ? false : !this.arena || o === id))
+    this.world.placeCores((o) => (fortress || currentMap().trial || currentMap().steppe ? false : !this.arena || o === id))
     this.citySpots = this.arena || fortress ? [] : citySpotsNow()
     this.lightCities = this.citySpots.length ? ORDER.map((id) => ({ el: id, x: LAYOUTS[id].x, z: LAYOUTS[id].z })) : []
     this.gateShut = gateShutNow()
@@ -2379,6 +2386,11 @@ export class Game {
     this.camYaw = lay.yaw
     this.camPitch = 0.4
     this.camDist = 6.7
+    if (this.mode.id === 'arena') {
+      this.camPitch = ARENA_CAM.pitch
+      this.camDist = ARENA_CAM.dist
+    }
+    this.arenaX = this.arenaZ = this.arenaExtra = 0
     el('btn-art').classList.add('sig')
     this.harmonist = normalizeBender(this.setup.bender) === 'harmonist'
     this.harmonyI = 0
@@ -2400,7 +2412,7 @@ export class Game {
     const duelish = isDuelMode(this.mode.id)
     if (duelish) this.setupDuel(player) // combat-depth 35 (and Trial)
     const tf = this.duelFoe as Fighter | null // set by setupDuel
-    this.trialBeat = this.mode.id === 'trial' && tf ? newBeat(tf.reach, this.skillName(tf), Math.random) : null
+    this.trialBeat = usesTrialLook(this.mode.id) && tf ? newBeat(tf.reach, this.skillName(tf), Math.random) : null
     this.trialBusy = this.trialBlocked = this.trialWhiff = false
     this.trialStats = { swings: 0, elements: 0, enters: 0, punishes: 0, flights: 0 }
     // Tim 13 Dec: one on one, so the elements go big (duel-look.ts); not in the Trial (Tim 16 Dec: "less spammy")
@@ -2459,7 +2471,7 @@ export class Game {
     const side = this.setupPanel?.side ?? this.setupFor
     this.menu.classList.add('ebq-open')
     this.setupPanel?.openMode(mode, side, this.setup)
-    if (mode === 'trial') void this.preloadTrial()
+    if (usesTrialLook(mode)) void this.preloadTrial()
     this.audio.ui()
   }
 
@@ -13346,7 +13358,18 @@ export class Game {
     }
     // Step 50: running and leaving the look area alone, the camera eases behind the run (setting Camera follow)
     const run = p && p.alive && !lock && !p.mv.flying ? Math.hypot(p.mv.vx, p.mv.vz) : 0
-    if (p && run > 0 && this.phase === 'play' && !this.input.lookTouching && !this.reduceMotion) {
+    const arenaCam = this.mode.id === 'arena'
+    if (arenaCam && p && this.duelFoe?.alive) {
+      // Arena Duel: swing behind the player toward the rival, keep both in frame (unless looking by hand)
+      const f = this.duelFoe
+      const fr = frameFoe(f.x - p.x, f.z - p.z)
+      const e = 1 - Math.exp(-4 * dt)
+      this.arenaX += (fr.shiftX - this.arenaX) * e
+      this.arenaZ += (fr.shiftZ - this.arenaZ) * e
+      this.arenaExtra += (fr.extra - this.arenaExtra) * e
+      if (this.phase === 'play' && this.handLookT > ARENA_CAM.handPause) this.camYaw = swingYaw(this.camYaw, yawToward(p.x, p.z, f.x, f.z), dt)
+    }
+    if (!arenaCam && p && run > 0 && this.phase === 'play' && !this.input.lookTouching && !this.reduceMotion) {
       this.camYaw = recenterYaw(this.camYaw, Math.atan2(p.mv.vx, p.mv.vz), this.handLookT, run, this.camAssist, dt)
     }
     // ... and aims a little ahead of where you run
@@ -13366,8 +13389,9 @@ export class Game {
       fwdZ,
       reduceMotion: this.reduceMotion,
     })
-    if (Math.abs(this.camera.fov - this.camFeel.fov - this.fovAdd) > 0.01) {
-      this.camera.fov = this.camFeel.fov + this.fovAdd
+    const fovWant = this.camFeel.fov + this.fovAdd + (arenaCam ? ARENA_CAM.fovAdd : 0)
+    if (Math.abs(this.camera.fov - fovWant) > 0.01) {
+      this.camera.fov = fovWant
       this.camera.updateProjectionMatrix()
     }
     const dest = this.desiredCamera()
@@ -13430,7 +13454,7 @@ export class Game {
     const py = (p ? heightAt(p.x, p.z) : 0) + (ly < 1.5 ? ly * 0.5 : 0.75 + (ly - 1.5))
     const yaw = this.camYaw
     const pitch = this.camPitch
-    const dist = this.camDist * this.camScale + this.camFeel.zoom + this.stormZoom
+    const dist = this.camDist * this.camScale + this.camFeel.zoom + this.stormZoom + this.arenaExtra
     const horiz = Math.cos(pitch) * dist
     // over the right shoulder
     let cx = px - Math.sin(yaw) * horiz + Math.cos(yaw) * CAMERA.shoulder
@@ -13443,7 +13467,7 @@ export class Game {
     cz = pz + (cz - pz) * scale
     // aim a little ahead of the player, and part of the way toward a foe in a fight
     const fw = this.camFeel.frameW
-    this.lookTarget.set(px + Math.sin(yaw) * 0.8 + this.camFeel.shiftX * fw, py + 1.25, pz + Math.cos(yaw) * 0.8 + this.camFeel.shiftZ * fw)
+    this.lookTarget.set(px + Math.sin(yaw) * 0.8 + this.camFeel.shiftX * fw + this.arenaX, py + 1.25, pz + Math.cos(yaw) * 0.8 + this.camFeel.shiftZ * fw + this.arenaZ)
     // Keep the camera above the hills behind the player and the line of sight clear of them.
     const floor = cameraFloor(this.lookTarget.x, this.lookTarget.y, this.lookTarget.z, cx, cz, heightAt)
     this.desiredPos.set(cx, Math.max(floor, py + Math.max(0.85, 1.45 + Math.sin(pitch) * dist * scale)), cz)
@@ -13574,7 +13598,7 @@ export class Game {
       // one on one (Duel, Trial) needs nothing past here: its match may start now (launch)
       this.warmMoves = true
       // Trial remembered: its own captains fetched and built now, so Start finds them ready
-      if (this.rememberedMode() === 'trial') this.preloadTrial()
+      if (usesTrialLook(this.rememberedMode() as ModeId)) this.preloadTrial()
       // the crowd (8.3): each element's soldier baked and its shaders compiled before Start (after the moves
       // since the loading screen: a one-on-one match never waits for it)
       k = 0
@@ -13672,7 +13696,7 @@ export class Game {
       mark('warm')
       // the captains this match wears (Trial's people are their own models)
       matchStage('captains')
-      const trial = s.mode === 'trial'
+      const trial = usesTrialLook(s.mode)
       if (trial !== trialLook()) {
         useTrialLook(trial)
         this.capFree.clear()

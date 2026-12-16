@@ -145,6 +145,8 @@ export interface MapDef {
    * hollows cut into the ground and Fogline's field kit, the rope ring and samurai touches drawn by trial-visuals.ts.
    */
   trial?: boolean
+  /** Arena Duel's open steppe (src/game/arena/): no walls, cities or Heartstone, only the ground and sky. */
+  steppe?: boolean
 }
 
 /** Distance from the centre to each city in the first map (it doubled in December 2026; it was 52). */
@@ -505,7 +507,62 @@ export const DROWNED_FIELD: MapDef = {
   modes: ['trial'],
 }
 
-export const MAP_DEFS: MapDef[] = [BASTIONS, RUINED_PLAIN, HOLLOW_CITADEL, KAGAMI_CALDERA, DROWNED_FIELD]
+/**
+ * The Steppe (Arena Duel): a big open dry plain of olive grass and brown dirt, low rolling hills and mountains
+ * round the edge, bright clear noon. Only Arena Duel is played here.
+ */
+export const STEPPE: MapDef = {
+  id: 'steppe',
+  look: {
+    ...KEEP_LOOK,
+    land: {
+      earth: { ground: [122, 138, 50], groundAlt: [156, 128, 64] },
+      fire: { ground: [122, 138, 50], groundAlt: [156, 128, 64] },
+      air: { ground: [122, 138, 50], groundAlt: [156, 128, 64] },
+      water: { ground: [122, 138, 50], groundAlt: [156, 128, 64] },
+    },
+    time: 'noon',
+    grade: { saturation: 0.92, contrast: 1.08 },
+    fogScale: 1.2,
+    landmarks: ['the open steppe', 'the ring of hills'],
+  },
+  name: 'The Steppe',
+  blurb: 'A wide dry plain of olive grass and dirt under a clear sky, ringed by low hills. Arena Duel.',
+  short: 'Open plain · Arena Duel',
+  worldHalf: 200,
+  fieldLimit: 150,
+  bases: {
+    earth: { x: 0, z: -120 },
+    fire: { x: 120, z: 0 },
+    air: { x: -120, z: 0 },
+    water: { x: 0, z: 120 },
+  },
+  terrain: {
+    hills: [
+      { amp: 1.6, wave: 90 },
+      { amp: 0.5, wave: 30 },
+      { amp: 0.15, wave: 9 },
+    ],
+    seed: { x: 71.3, z: 18.6 },
+    plateauHeight: 0,
+    plateauRadius: 0,
+    plateauRamp: 1,
+    rimHeight: 30,
+    rimInset: 30,
+    rimWidth: 110,
+  },
+  ridges: [],
+  hazards: [],
+  lagoon: null,
+  centrePost: 'The Steppe',
+  plants: { trees: 0 },
+  ground: { dry: 0.15 },
+  arena: { half: 60, gate: 14 },
+  steppe: true,
+  modes: ['arena'],
+}
+
+export const MAP_DEFS: MapDef[] = [BASTIONS, RUINED_PLAIN, HOLLOW_CITADEL, KAGAMI_CALDERA, DROWNED_FIELD, STEPPE]
 
 /** A saved map id that still exists, or the first map's id. */
 export function normalizeMap(id: unknown): string {

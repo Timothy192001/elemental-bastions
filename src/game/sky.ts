@@ -2,7 +2,7 @@
 // Pure data and maths (no Three.js), so it can be tested; game.ts turns a preset into lights,
 // fog, the sky shader's colours and the sky-made environment map.
 
-export type TimeOfDay = 'gold' | 'dawn' | 'dusk' | 'night'
+export type TimeOfDay = 'noon' | 'gold' | 'dawn' | 'dusk' | 'night'
 
 /** The default (Tim can change it: see "Decisions Tim can change" in MASTER_PLAN.md). */
 export const DEFAULT_TIME: TimeOfDay = 'gold'
@@ -55,6 +55,30 @@ export interface SkyLook {
 export const SKIES: Record<TimeOfDay, SkyLook> = {
   // Late afternoon gold: a warm low sun, blue overhead turning amber at the horizon, soft clouds
   // lit gold on the sun side, long warm shadows.
+  // Clear noon (Arena Duel): a high bright sun, deep blue sky and white clouds, short crisp shadows.
+  noon: {
+    name: 'Clear noon',
+    sunElevation: 50,
+    sunAzimuth: 35,
+    sunColor: 0xfff1dc,
+    sunIntensity: 4.2,
+    hemiSky: 0xb4cdee,
+    hemiGround: 0x8c8456,
+    hemiIntensity: 0.75,
+    envIntensity: 0.9,
+    fogColor: 0xa9c8ee,
+    fogNear: 200,
+    fogFar: 900,
+    exposure: 1.28,
+    horizon: [0.78, 0.86, 0.95],
+    mid: [0.5, 0.7, 0.92],
+    zenith: [0.2, 0.46, 0.86],
+    glow: [0.95, 0.9, 0.8],
+    cloudLit: [1.0, 1.0, 1.0],
+    cloudShade: [0.72, 0.76, 0.84],
+    cloudCover: 0.55,
+    haze: 0.1,
+  },
   gold: {
     name: 'Late afternoon gold',
     sunElevation: 17,
@@ -193,5 +217,5 @@ export function shadowLength(look: SkyLook): number {
 }
 
 export function isTimeOfDay(v: unknown): v is TimeOfDay {
-  return v === 'gold' || v === 'dawn' || v === 'dusk' || v === 'night'
+  return v === 'noon' || v === 'gold' || v === 'dawn' || v === 'dusk' || v === 'night'
 }
