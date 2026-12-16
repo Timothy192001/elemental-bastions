@@ -14,7 +14,10 @@ export const ARENA_MOVE = {
     stopMin: 16,
     turnTime: 0.2,
     airAccel: 26,
-    jumpSpeed: 9.2,
+    jumpSpeed: 9.6,
+    gravity: 34, // a quicker rise and a firmer fall: grounded, not floaty
+    fallGravity: 52,
+    hangG: 0.8,
     stepTime: 0.2, // the tap dodge is a quick dash to the side
     stepDistance: 3.6,
     dodgeCooldown: 0.3,

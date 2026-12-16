@@ -2139,7 +2139,7 @@ export class Game {
     this.countT = this.introT >= 100 ? FLOW.count + FLOW.goHold : 0
     el('btn-pause').hidden = false
     // the phone's short start card (the goal and the element note), in place of the text on screen
-    showBrief(this.hud, this.objectiveText(), this.traitText())
+    if (this.mode.id !== 'arena') showBrief(this.hud, this.objectiveText(), this.traitText())
     this.audio.drawSword()
     this.audio.event('drums') // sound plan Step 5: war drums as the match begins
     this.camYaw = player.yaw
@@ -4531,6 +4531,7 @@ export class Game {
       f.swing = -1
       f.flipT = -1
       this.audio.dodge()
+      if (this.mode.id === 'arena') this.sprintPuff(f, f.x, f.z, footSurface(f.x, f.z, (a, b) => this.world.wetAt(a, b)), 6) // dust kicked up by the dash
       this.footstep(f, 'roll')
     }
     if (mv.dashed) {

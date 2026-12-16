@@ -12,9 +12,9 @@ export const FAR_RIDGES = [
 ]
 /** Arena Duel's steppe: rolling grassy hills in olive and yellow-green, no pine band. */
 export const STEPPE_RIDGES = [
-  { r: 330, lo: 14, hi: 34, color: 0x8a9440, seed: 1.7, trees: false },
-  { r: 460, lo: 30, hi: 78, color: 0x93a14f, seed: 4.1, trees: false },
-  { r: 620, lo: 60, hi: 140, color: 0x9fae7a, seed: 8.3, trees: false },
+  { r: 330, lo: 14, hi: 34, color: 0x6f8f3c, seed: 1.7, trees: false },
+  { r: 460, lo: 30, hi: 78, color: 0x7a9a4a, seed: 4.1, trees: false },
+  { r: 620, lo: 60, hi: 140, color: 0x88a56a, seed: 8.3, trees: false },
 ]
 export const SKYLINE = { segments: 256, foot: -30, snowFrom: 0.82 }
 /** Look plan Step 68: the nearest ridge is forested: tree tips (m tall, about every `every` m) along its top. */

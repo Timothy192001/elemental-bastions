@@ -853,3 +853,5 @@ body.ebf-paused :is(.ebs-settings-button, .ebt-help) { display: none !important;
 
 /* Arena Duel (m2.5): no Challenge chip, no hint text over the field */
 body.eb-arena #ebb-challenge { display: none !important; }
+/* Arena Duel: no red hit-direction arcs (they read as a stray red streak in the sky) */
+body.eb-arena .ebh-arcs, body.eb-arena .ebh-arc { display: none !important; }

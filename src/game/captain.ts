@@ -2592,9 +2592,9 @@ export function harmonizeCaptain(c: Captain, el: ElementId): void {
 // rival in a blue tunic. Gold trim, skin and the medallion stay.
 const OUTFITS: Record<string, [RegExp, number, number | null][]> = {
   robe: [
-    [/(torso|limb|leg|gauntlet)_lacquer/, 0x9a7640, 0.85],
-    [/(^|_)fabric$|torso_cloth/, 0xc2a874, 0.92],
-    [/leather$|leg_sole/, 0xb09a68, 0.92],
+    [/(torso|limb|leg|gauntlet)_lacquer/, 0x8a6430, 0.85],
+    [/(^|_)fabric$|torso_cloth/, 0xb08f55, 0.92],
+    [/leather$|leg_sole/, 0x5a3f22, 0.92],
   ],
   tunic: [
     [/(torso|limb|leg|gauntlet)_lacquer/, 0x2f6fc4, 0.7],

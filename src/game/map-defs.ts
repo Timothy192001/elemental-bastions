@@ -516,10 +516,10 @@ export const STEPPE: MapDef = {
   look: {
     ...KEEP_LOOK,
     land: {
-      earth: { ground: [122, 138, 50], groundAlt: [156, 128, 64] },
-      fire: { ground: [122, 138, 50], groundAlt: [156, 128, 64] },
-      air: { ground: [122, 138, 50], groundAlt: [156, 128, 64] },
-      water: { ground: [122, 138, 50], groundAlt: [156, 128, 64] },
+      earth: { ground: [100, 136, 52], groundAlt: [138, 118, 62] },
+      fire: { ground: [100, 136, 52], groundAlt: [138, 118, 62] },
+      air: { ground: [100, 136, 52], groundAlt: [138, 118, 62] },
+      water: { ground: [100, 136, 52], groundAlt: [138, 118, 62] },
     },
     time: 'noon',
     grade: { saturation: 0.92, contrast: 1.08 },
