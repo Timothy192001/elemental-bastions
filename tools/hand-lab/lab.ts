@@ -202,6 +202,39 @@ const lab = {
   render() {
     renderer.render(scene, camera)
   },
+  /** Show or hide the captain's meshes whose mesh or material name matches (detail checks). */
+  hide(pattern: string, hidden = true) {
+    const re = new RegExp(pattern)
+    let n = 0
+    cap!.root.traverse((o) => {
+      const m = o as THREE.Mesh
+      if (!m.isMesh) return
+      const mat = m.material as THREE.Material
+      if (re.test(m.name) || re.test(mat.name)) {
+        m.visible = !hidden
+        n++
+      }
+    })
+    return n
+  },
+  /** Put the next frame at the bottom of a blink (eyelid checks). */
+  blinkNow() {
+    const f = (cap!.animator as unknown as { face: { blinkT: number; nextBlink: number } | null }).face
+    if (f) f.blinkT = f.nextBlink + 0.06 - lab.dt
+    return !!f
+  },
+  /** The captain's root (detail checks from the console). */
+  root() {
+    return cap!.root
+  },
+  /** A bone's face data and place (detail checks). */
+  boneData(name: string) {
+    const b = cap!.root.getObjectByName(name)
+    if (!b) return null
+    const f = { ...(b.userData.face ?? {}) } as Record<string, unknown>
+    delete f.x; delete f.y; delete f.z
+    return { ...f, pos: b.getWorldPosition(new THREE.Vector3()).toArray().map((n) => +n.toFixed(4)) }
+  },
   bones() {
     const out: string[] = []
     cap!.root.traverse((o) => { if ((o as THREE.Bone).isBone) out.push(o.name) })

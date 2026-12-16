@@ -2358,11 +2358,12 @@ function buildCaptain(proto: THREE.Object3D, clips: THREE.AnimationClip[], id: E
     // dark-brown hair: warm up the near-black hair colour (multiply, never replace: the base colour darkens the texture)
     const m = o as THREE.Mesh
     const mat = m.isMesh ? (m.material as THREE.MeshStandardMaterial) : null
-    if (mat && /hair/.test(mat.name) && !mat.userData.brown) {
+    if (mat && /hair/.test(mat.name) && !mat.userData.brown && !TRIAL_LOOK) {
       mat.color.multiply(new THREE.Color(HAIR_BROWN[0], HAIR_BROWN[1], HAIR_BROWN[2]))
       mat.userData.brown = true
     }
   })
+  if (TRIAL_LOOK) trialFinish(root, id)
   const right = hands.find((h) => h.side === 'r')
   const sword = KATANA ? attachKatana(root, right) : null
   const animator = new CaptainAnimator(root, clips, id)
@@ -2376,6 +2377,145 @@ function buildCaptain(proto: THREE.Object3D, clips: THREE.AnimationClip[], id: E
     fitCache.set(key, h.fitted())
   }
   return { root, animator, material, lod: new CaptainLod(root, material), clips, id }
+}
+
+// ---- Trial people's finish (Tim 16 Dec: "pristine, every minor detail in the characters especially") ----
+// The Forge heads came with one red-brown iris for all four, hard cut-out hair, brows and lashes (alpha
+// test at 0.4: ragged hairlines and stick lashes) and a heavy hair normal map that made the hair read like
+// clay. Done on each captain's own material clones; the recoloured eye texture is made once per element.
+
+/** Each Trial captain's iris (sRGB), after their Forge soldier: Hale hazel, Lin dark brown, Okafor deep brown, Byrne grey-blue. */
+export const TRIAL_IRIS: Record<ElementId, number> = { fire: 0x7a5c34, water: 0x5c3f27, earth: 0x4a3120, air: 0x5f7486 }
+const irisCache = new Map<ElementId, THREE.Texture>()
+
+function trialIris(src: THREE.Texture, id: ElementId): THREE.Texture | null {
+  const hit = irisCache.get(id)
+  if (hit) return hit
+  const img = src.image as (CanvasImageSource & { width: number; height: number }) | undefined
+  if (!img || !img.width || typeof document === 'undefined') return null
+  const c = document.createElement('canvas')
+  c.width = img.width
+  c.height = img.height
+  const g = c.getContext('2d', { willReadFrequently: true })
+  if (!g) return null
+  g.drawImage(img, 0, 0)
+  const d = g.getImageData(0, 0, c.width, c.height)
+  const t = new THREE.Color(TRIAL_IRIS[id])
+  const tr = t.r * 255, tg = t.g * 255, tb = t.b * 255
+  const px = d.data
+  for (let i = 0; i < px.length; i += 4) {
+    const r = px[i], gr = px[i + 1], b = px[i + 2]
+    const mx = Math.max(r, gr, b), mn = Math.min(r, gr, b)
+    const sat = mx > 0 ? (mx - mn) / mx : 0
+    // the iris is the saturated red ring; the whites (and their faint veins) stay
+    const k = Math.min(1, Math.max(0, (sat - 0.35) / 0.25)) * (r >= gr && r >= b ? 1 : 0)
+    if (k <= 0) continue
+    // keep the texture's own pattern: its brightness drives the new colour (a lighter ring round the pupil)
+    const l = Math.min(1.6, (0.3 * r + 0.59 * gr + 0.11 * b) / 27) // 27: the texture iris's middle brightness
+    px[i] = r + (Math.min(255, tr * l) - r) * k
+    px[i + 1] = gr + (Math.min(255, tg * l) - gr) * k
+    px[i + 2] = b + (Math.min(255, tb * l) - b) * k
+  }
+  g.putImageData(d, 0, 0)
+  const tex = new THREE.CanvasTexture(c)
+  tex.flipY = src.flipY
+  tex.colorSpace = src.colorSpace
+  tex.wrapS = src.wrapS
+  tex.wrapT = src.wrapT
+  tex.anisotropy = src.anisotropy
+  tex.needsUpdate = true
+  irisCache.set(id, tex)
+  return tex
+}
+
+/** The average colour of a texture's opaque texels (linear), or null if it cannot be read. */
+function hairColor(map: THREE.Texture | null): THREE.Color | null {
+  const img = map?.image as CanvasImageSource | undefined
+  if (!img || typeof document === 'undefined') return null
+  const c = document.createElement('canvas')
+  c.width = c.height = 32
+  const g = c.getContext('2d', { willReadFrequently: true })
+  if (!g) return null
+  g.drawImage(img, 0, 0, 32, 32)
+  const d = g.getImageData(0, 0, 32, 32).data
+  let r = 0, gr = 0, b = 0, w = 0
+  for (let i = 0; i < d.length; i += 4) {
+    const a = d[i + 3] / 255
+    if (a < 0.5) continue
+    r += d[i] * a
+    gr += d[i + 1] * a
+    b += d[i + 2] * a
+    w += a
+  }
+  if (w <= 0) return null
+  return new THREE.Color().setRGB(r / w / 255, gr / w / 255, b / w / 255, THREE.SRGBColorSpace)
+}
+
+function trialFinish(root: THREE.Object3D, id: ElementId): void {
+  // the hands keep the samurai's bright pink sheen, made for his pale skin: on a darker Forge face it washed
+  // them out to tan. They take the face's own sheen.
+  let faceSheen: THREE.Color | null = null
+  root.traverse((o) => {
+    const mat = (o as THREE.Mesh).isMesh ? ((o as THREE.Mesh).material as THREE.MeshPhysicalMaterial) : null
+    if (mat && /face_skin$/.test(mat.name) && mat.sheenColor) faceSheen = mat.sheenColor.clone()
+  })
+  root.traverse((o) => {
+    const mat = (o as THREE.Mesh).isMesh ? ((o as THREE.Mesh).material as THREE.MeshPhysicalMaterial) : null
+    if (mat && faceSheen && /hand_skin$/.test(mat.name) && mat.sheenColor) mat.sheenColor.copy(faceSheen)
+  })
+  root.traverse((o) => {
+    const m = o as THREE.Mesh
+    if (!m.isMesh) return
+    const mat = m.material as THREE.MeshPhysicalMaterial
+    const n = mat.name ?? ''
+    if (/_eyes$/.test(n) && mat.map) {
+      const tex = trialIris(mat.map, id)
+      if (tex) mat.map = tex
+      // a wet eye: a sharp highlight, no sheen
+      mat.roughness = 0.08
+    } else if (/_(hair|brows|lashes)$/.test(n) && !m.userData.fringe) {
+      // two passes: the solid core cut out at 0.5 writes depth (so overlapping layers sort themselves),
+      // then a soft fringe blended over the face and the core without writing depth (no ragged hairline,
+      // no stick lashes). The fringe shares the geometry, so the levels of detail swap both.
+      mat.alphaTest = 0.5
+      mat.transparent = false
+      if (/_hair$/.test(n)) {
+        // the scan's clumpy normal map read as clay: keep half of it, a little glossier, a soft sheen along the strands
+        if (mat.normalMap) mat.normalScale.set(0.5, 0.5)
+        mat.roughness = 0.55
+        if (mat.sheen !== undefined) {
+          mat.sheen = Math.max(mat.sheen, 0.35)
+          mat.sheenRoughness = 0.45
+          // the sheen in the hair's own colour (a grey one turned brown hair ashen)
+          const hc = hairColor(mat.map)
+          if (hc) mat.sheenColor.copy(hc).multiplyScalar(1.6)
+        }
+      }
+      mat.needsUpdate = true
+      const sk = m as THREE.SkinnedMesh
+      if (sk.isSkinnedMesh && m.parent) {
+        const soft = mat.clone()
+        soft.alphaTest = 0.03
+        soft.transparent = true
+        soft.depthWrite = false
+        soft.name = n + '_fringe'
+        const f = new THREE.SkinnedMesh(sk.geometry, soft)
+        f.name = m.name + '_fringe'
+        f.userData.fringe = true
+        f.frustumCulled = m.frustumCulled
+        f.castShadow = false
+        f.receiveShadow = m.receiveShadow
+        f.renderOrder = 2
+        f.position.copy(m.position)
+        f.quaternion.copy(m.quaternion)
+        f.scale.copy(m.scale)
+        m.parent.add(f)
+        f.bind(sk.skeleton, sk.bindMatrix)
+        f.bindMode = sk.bindMode
+      }
+      mat.needsUpdate = true
+    }
+  })
 }
 
 // ---- The Harmonist's look (MASTER_PLAN 9.5) ----------------------------------------------------
@@ -3182,14 +3322,24 @@ function addHangBones(scene: THREE.Object3D): void {
           if (Math.sign(v.x - hp.x) === side) eyePicks.push({ m, i, p: v.clone() })
         }
       if (eyePicks.length < 20) continue
-      const C = mean(eyePicks.map((q) => q.p))
+      let C = mean(eyePicks.map((q) => q.p))
       // the eyeball's radius: the median distance (a few cornea vertices stand further out)
       const ds = eyePicks.map((q) => q.p.distanceTo(C)).sort((a, b) => a - b)
-      const eyeR = ds[Math.floor(ds.length / 2)]
+      let eyeR = ds[Math.floor(ds.length / 2)]
+      // Trial (Tim 16 Dec, "pristine ... especially the characters"): a Forge eye is only the front cap of
+      // the eyeball, so its mean sits well forward of the real middle and the blink shells stood in front of
+      // the face as a grey film. A sphere fitted through the cap finds the eyeball's true middle and size.
+      const fit = fitSphere(eyePicks.map((q) => q.p))
+      let capEye = false
+      if (TRIAL_LOOK && fit && fit.c.distanceTo(C) > eyeR * 0.25 && fit.r > eyeR && fit.r < eyeR * 2.5) {
+        C = fit.c
+        eyeR = fit.r
+        capEye = true
+      }
       const eye = plain(`eye_${tag}`, C, { kind: 'eye' })
       made.push({ bone: eye, from: ['Head'], picks: eyePicks.map((q) => ({ m: q.m, i: q.i, share: 1 })) })
       // lids: face skin around the eye, rolled about the eye's centre so it slides over the eyeball
-      const up: { m: THREE.SkinnedMesh; i: number; share: number; e: number; r: number }[] = []
+      const up: { m: THREE.SkinnedMesh; i: number; share: number; e: number; r: number; x: number }[] = []
       const lo: typeof up = []
       for (const m of skinM)
         for (let i = 0; i < m.geometry.getAttribute('position').count; i++) {
@@ -3204,11 +3354,13 @@ function addHangBones(scene: THREE.Object3D): void {
           const e = Math.atan2(d.y, d.z)
           const wu = ring * front * smooth(-eyeR * 0.1, eyeR * 0.25, d.y)
           const wl = ring * front * smooth(eyeR * 0.1, -eyeR * 0.3, d.y) * 0.9
-          if (wu > 0.02) up.push({ m, i, share: wu, e, r })
-          if (wl > 0.02) lo.push({ m, i, share: wl, e, r })
+          if (wu > 0.02) up.push({ m, i, share: wu, e, r, x: d.x })
+          if (wl > 0.02) lo.push({ m, i, share: wl, e, r, x: d.x })
         }
       // the lid margins: the lowest point of the upper lid, the highest of the lower, near the eyeball
-      const near = (l: typeof up) => l.filter((q) => q.r < eyeR * 1.25 && q.share > 0.5)
+      // (a Forge face also rolls its lids back into the socket, inside the eyeball: only the skin outside it is the margin,
+      // read over the middle of the eye; the corners dip and the shells curve down to them by themselves)
+      const near = (l: typeof up) => l.filter((q) => q.r < eyeR * 1.25 && q.share > 0.5 && (!capEye || (q.r > eyeR * 0.98 && Math.abs(q.x) < eyeR * 0.4)))
       const nu = near(up)
       const nl = near(lo)
       const eUp = nu.length ? Math.min(...nu.map((q) => q.e)) : 0.35
@@ -3229,6 +3381,8 @@ function addHangBones(scene: THREE.Object3D): void {
             m.getVertexPosition(i, v)
             m.localToWorld(v)
             const d = v.distanceTo(target)
+            // (a Forge face: only the skin outside the eyeball, never the lid's pink inner roll)
+            if (capEye && v.distanceTo(C) < eyeR * 1.08) continue
             if (d < bd && uv) {
               bd = d
               best = { uv: [uv.getX(i), uv.getY(i)], col: col ? [col.getX(i), col.getY(i), col.getZ(i)] : [1, 1, 1] }
@@ -4609,6 +4763,42 @@ class FaceRig {
 // Lid shells: per model, one cap per lid (bone-local geometry, shared by clones), skin-coloured from the
 // face texture, with a darker lash line along the edge.
 const lidCache = new Map<string, THREE.BufferGeometry>()
+/** Least-squares sphere through points (x² + y² + z² + Dx + Ey + Fz + G = 0); null if they are degenerate. */
+export function fitSphere(pts: readonly THREE.Vector3[]): { c: THREE.Vector3; r: number } | null {
+  if (pts.length < 4) return null
+  const o = mean(pts as THREE.Vector3[])
+  const A = Array.from({ length: 4 }, () => [0, 0, 0, 0])
+  const b = [0, 0, 0, 0]
+  for (const q of pts) {
+    const x = q.x - o.x, y = q.y - o.y, z = q.z - o.z
+    const row = [x, y, z, 1]
+    const rhs = -(x * x + y * y + z * z)
+    for (let i = 0; i < 4; i++) {
+      b[i] += row[i] * rhs
+      for (let j = 0; j < 4; j++) A[i][j] += row[i] * row[j]
+    }
+  }
+  // Gaussian elimination with partial pivoting
+  for (let c = 0; c < 4; c++) {
+    let p = c
+    for (let r = c + 1; r < 4; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r
+    if (Math.abs(A[p][c]) < 1e-14) return null
+    ;[A[c], A[p]] = [A[p], A[c]]
+    ;[b[c], b[p]] = [b[p], b[c]]
+    for (let r = 0; r < 4; r++) {
+      if (r === c) continue
+      const f = A[r][c] / A[c][c]
+      for (let k = c; k < 4; k++) A[r][k] -= f * A[c][k]
+      b[r] -= f * b[c]
+    }
+  }
+  const [D, E, F, G] = b.map((v, i) => v / A[i][i])
+  const cx = -D / 2, cy = -E / 2, cz = -F / 2
+  const r2 = cx * cx + cy * cy + cz * cz - G
+  if (!(r2 > 0)) return null
+  return { c: new THREE.Vector3(cx + o.x, cy + o.y, cz + o.z), r: Math.sqrt(r2) }
+}
+
 function lidShellGeometry(lid: THREE.Object3D): THREE.BufferGeometry {
   const f = lid.userData.face as { kind: string; edge: number; eyeR: number; x: number[]; y: number[]; z: number[]; uv: number[]; col: number[] }
   const X = new THREE.Vector3().fromArray(f.x)
@@ -4722,6 +4912,18 @@ function addLidShells(root: THREE.Object3D, id: ElementId): void {
   })
   const mat = skin ? (skin as THREE.Material).clone() : new THREE.MeshStandardMaterial({ color: 0xc89a7c, roughness: 0.55 })
   ;(mat as THREE.MeshStandardMaterial).vertexColors = true
+  // Trial (16 Dec close-ups): one texel for the whole shell, so a normal map read at a single point has no
+  // slope to work from, and with the sheen and full shine the smooth cap lit a closed lid pale grey-pink.
+  // The samurai's own lids are left as they were.
+  if (TRIAL_LOOK) {
+    const pm = mat as THREE.MeshPhysicalMaterial
+    pm.normalMap = null
+    if (pm.isMeshPhysicalMaterial) {
+      pm.sheen = 0
+      pm.specularIntensity = 0.3
+    }
+    pm.roughness = Math.max(pm.roughness, 0.8)
+  }
   mat.side = THREE.DoubleSide
   mat.name = `${id}_lid`
   const mesh = new THREE.SkinnedMesh(g, mat)
