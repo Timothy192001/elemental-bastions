@@ -2,7 +2,7 @@
 // Open http://127.0.0.1:47321/tools/hand-lab/ and drive it from the console / Playwright via window.lab.
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
-import { loadCaptain, makeCaptainState, type Captain } from '../../src/game/captain.ts'
+import { loadCaptain, makeCaptainState, useTrialLook, type Captain } from '../../src/game/captain.ts'
 import type { ElementId } from '../../src/game/elements.ts'
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
@@ -45,6 +45,10 @@ function light(kind: 'day' | 'dusk'): void {
 
 const lab = {
   ready: false,
+  /** Trial mode's people (Fogline faces in samurai armour); call before load. */
+  trial(on: boolean) {
+    useTrialLook(on)
+  },
   async load(id: ElementId) {
     if (cap) holder.remove(cap.root)
     cap = await loadCaptain(id)

@@ -2132,7 +2132,18 @@ function solePoints(root: THREE.Object3D): SolePoint[][] {
 // Character Forge models are meshopt-compressed (a third of the size), so the loader needs the decoder.
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
 let animPromise: Promise<THREE.AnimationClip[]> | null = null
-const modelPromise = new Map<ElementId, Promise<THREE.Group | null>>()
+const modelPromise = new Map<string, Promise<THREE.Group | null>>()
+
+/** Trial mode (Tim 16 Dec): captains wear the same samurai armour with a Fogline Forge face, hands and hair
+ *  (public/models/trial/<Element>.glb, made by tools/rigging/trial_people.mjs). Set before captains load. */
+let TRIAL_LOOK = false
+export function useTrialLook(on: boolean): void {
+  TRIAL_LOOK = on
+}
+export function trialLook(): boolean {
+  return TRIAL_LOOK
+}
+const lookKey = (id: ElementId) => (TRIAL_LOOK ? 'trial/' : 'rigged/') + id
 
 function loadAnims(): Promise<THREE.AnimationClip[]> {
   if (!animPromise) {
@@ -2145,10 +2156,11 @@ function loadAnims(): Promise<THREE.AnimationClip[]> {
 }
 
 function loadModel(id: ElementId): Promise<THREE.Group | null> {
-  let p = modelPromise.get(id)
+  const key = lookKey(id)
+  let p = modelPromise.get(key)
   if (!p) {
     p = loader
-      .loadAsync(`./models/rigged/${FILE[id]}.glb`)
+      .loadAsync(`./models/${TRIAL_LOOK ? 'trial' : 'rigged'}/${FILE[id]}.glb`)
       .then((g) => {
         const scene = g.scene as THREE.Group
         addHangBones(scene)
@@ -2158,7 +2170,7 @@ function loadModel(id: ElementId): Promise<THREE.Group | null> {
         return scene
       })
       .catch(() => null)
-    modelPromise.set(id, p)
+    modelPromise.set(key, p)
   }
   return p
 }
@@ -4510,7 +4522,7 @@ class FaceRig {
 
 // Lid shells: per model, one cap per lid (bone-local geometry, shared by clones), skin-coloured from the
 // face texture, with a darker lash line along the edge.
-const lidCache = new Map<ElementId, THREE.BufferGeometry>()
+const lidCache = new Map<string, THREE.BufferGeometry>()
 function lidShellGeometry(lid: THREE.Object3D): THREE.BufferGeometry {
   const f = lid.userData.face as { kind: string; edge: number; eyeR: number; x: number[]; y: number[]; z: number[]; uv: number[]; col: number[] }
   const X = new THREE.Vector3().fromArray(f.x)
@@ -4574,7 +4586,8 @@ function addLidShells(root: THREE.Object3D, id: ElementId): void {
   if (lids.length === 0) return
   root.updateMatrixWorld(true)
   const toRoot = root.matrixWorld.clone().invert()
-  let g = lidCache.get(id)
+  const lidKey = lookKey(id)
+  let g = lidCache.get(lidKey)
   if (!g) {
     const pos: number[] = []
     const nor: number[] = []
@@ -4613,7 +4626,7 @@ function addLidShells(root: THREE.Object3D, id: ElementId): void {
     g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4))
     g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4))
     g.setIndex(idx)
-    lidCache.set(id, g)
+    lidCache.set(lidKey, g)
   }
   // the captain's own face skin material (same texture, sheen and lighting), seen from both sides
   let skin: THREE.Material | null = null
