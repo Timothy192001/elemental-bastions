@@ -1,4 +1,4 @@
-import type { SoundKey } from './sound-files.ts'
+import { SOUND_FILES, type SoundKey } from './sound-files.ts'
 
 /** Voices in battle (sound plan Step 4; Tim 14 Dec: "war cries, battle commands"), pure: the lines a
  *  fighter can shout and the kinds of voice. Chat A's `barks.ts` decides who shouts which line and when;
@@ -91,12 +91,21 @@ export const VOICE = {
   bed: { farShare: 0.35, full: 14, gain: 0.15, ease: 1.5, lpFar: 900, lpNear: 7000 },
 }
 
-/** What a voice sound plays: a recording key, loudness, a pitch and a low-pass (0 = none). */
+/** What a voice sound plays: a recording key, loudness, a pitch and a low-pass (0 = none); `pick` is the
+ *  variation to play (a spoken order: one speaker always speaks in the same voice), else any. */
 export interface VoiceSound {
   key: SoundKey
   gain: number
   rate: number
   lowpass: number
+  pick?: number
+}
+
+/** The spoken orders' recordings (made by tools/sfx/make-orders.py): key per line, or null for a line
+ *  that is not spoken (wordless lines, and `yesLord`, which plays the recorded "yes"). */
+export function sayKey(line: VoiceLine): SoundKey | null {
+  const k = `say-${line}`
+  return k in SOUND_FILES ? (k as SoundKey) : null
 }
 
 function sound(key: SoundKey, gain: number, who: Speaker, rateK = 1): VoiceSound {
@@ -104,8 +113,8 @@ function sound(key: SoundKey, gain: number, who: Speaker, rateK = 1): VoiceSound
   return { key, gain, rate: v.rate * rateK, lowpass: v.dark > 0 ? VOICE.dark / v.dark : 0 }
 }
 
-/** The recording a shouted line plays, or null while that line has none (spoken orders wait for their
- *  recordings; the caller then gets false from `audio.bark`). */
+/** The recording a shouted line plays: spoken orders in one of the generated voices (by seed), wordless
+ *  lines from the recorded packs. Null only for a line with no recording. */
 export function barkSound(line: VoiceLine, who: Speaker): VoiceSound | null {
   const hero = who.kind === 'hero'
   const big = who.kind === 'brute' || who.kind === 'warlord'
@@ -119,12 +128,26 @@ export function barkSound(line: VoiceLine, who: Speaker): VoiceSound | null {
       return sound('effort-big', g.effortBig * 1.2, who, big ? 0.82 : 0.9)
     case 'warCry':
       return hero ? sound('effort-big', g.effortBig * 1.1, who) : sound('crowd', g.crowd, who)
-    case 'charge':
-      return hero ? null : sound('crowd', g.crowd, who)
+    case 'charge': {
+      // a hero shouts it; a soldier's charge is half the time the crowd's yell
+      const key = sayKey('charge')
+      if (hero || !key || who.seed % 2 === 0) {
+        if (!key) return hero ? null : sound('crowd', g.crowd, who)
+        const v = sound(key, g.bark, who)
+        v.pick = Math.abs(Math.floor(who.seed)) % SOUND_FILES[key]
+        return v
+      }
+      return sound('crowd', g.crowd, who)
+    }
     case 'yesLord':
       return sound('yes', g.yes, who)
-    default:
-      return null
+    default: {
+      const key = sayKey(line)
+      if (!key) return null
+      const v = sound(key, g.bark, who)
+      v.pick = Math.abs(Math.floor(who.seed)) % SOUND_FILES[key]
+      return v
+    }
   }
 }
 

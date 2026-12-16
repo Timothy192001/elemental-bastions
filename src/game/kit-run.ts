@@ -52,6 +52,13 @@ export interface KitHost {
   shake(x: number, z: number, strength: number): void
   far(x: number, z: number): boolean
   pressGrass(x: number, z: number, k: number): void
+  /**
+   * Tim 13 Dec: call right after `hit` on the one a shot struck. If that blow met a block or parry, the shot glances
+   * off the guard: `obj` (its look, or null) is taken over and `done(obj)` called when the glance ends; true then,
+   * and the caller skips its burst. (velocity in m/s)
+   */
+  glance?(obj: THREE.Object3D | null, el: ElementId, x: number, y: number, z: number, vx: number, vz: number,
+    victim: { x: number; z: number }, done?: (o: THREE.Object3D) => void): boolean
   /** a rock spike bursting up out of the ground (the fissure's, signature-visuals.ts) */
   spike(x: number, z: number, size: number): void
   /** the share of a stun or freeze this victim takes from this caster (a bot's on the player is shorter) */
@@ -373,6 +380,11 @@ export class KitRunner {
           this.hit(struck, j.c, J.damage * (1 + j.power * 2.4), {
             knock: J.knock * (1 + j.power * 0.8), stun: J.stun * (1 + j.power), slow: J.slow, burn: J.burn * k, from: { x: ax, z: az },
           })
+          // blocked: it glances off the guard, no burst, no splash
+          if (this.host.glance?.(j.obj, j.el, j.x, j.y, j.z, j.dx * sp, j.dz * sp, struck, () => this.dropJab(j))) {
+            this.jabs.splice(i, 1)
+            continue
+          }
         }
         if (j.power > 0.5) this.splashAround(j, struck)
         if (near) this.burst(j.el, j.x, j.y, j.z, 0.6 + j.power)

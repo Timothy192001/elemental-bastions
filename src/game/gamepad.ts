@@ -52,6 +52,7 @@ export const PAD_HELP: readonly string[] = [
   'A jumps (hold in the air to fly). B dodges (hold to roll). X punches (hold to charge a bend). RT is the heavy attack (hold to charge it).', // combat-depth 11 / 23
   'LB and RB together: Surge (one segment: Surge Strike; hold it while you use a move: Empowered; three segments: Ultimate, hold for Awakening).',
   'Y is your attack move (hold the Blast to charge it). D-pad left / right change the attack move (its name shows bottom right). D-pad up is your skill (walls, stuns and more), D-pad down changes the skill. RB dashes (pull the stick back to dash backward).',
+  'Move wheel: hold D-pad left (a tap still steps back), point either stick at any move and let go to put it on its button. Or tap Create / View to open it: LB / RB step round it, A picks, B closes.',
   'Double jump, then punch: a ground pound.',
   'Click the right stick to lock on to a foe (again to let go); flick it left or right to switch target. (As the Harmonist with a full Storm meter, the click calls the Storm.)',
   'Harmonist: click the right stick to call Harmony Storm when its meter is full.',
@@ -205,9 +206,9 @@ export function padStyle(id: string): PadStyle {
 }
 
 /** What each button is called on each style (shown on the controller card and the move strip). */
-export const PAD_NAMES: Record<PadStyle, Record<'a' | 'b' | 'x' | 'y' | 'lb' | 'rb' | 'lt' | 'rt' | 'l3' | 'r3' | 'up' | 'down' | 'left' | 'right' | 'start', string>> = {
-  ps: { a: '✕', b: '○', x: '□', y: '△', lb: 'L1', rb: 'R1', lt: 'L2', rt: 'R2', l3: 'L3', r3: 'R3', up: '↑', down: '↓', left: '←', right: '→', start: 'Options' },
-  xbox: { a: 'A', b: 'B', x: 'X', y: 'Y', lb: 'LB', rb: 'RB', lt: 'LT', rt: 'RT', l3: 'LS', r3: 'RS', up: '↑', down: '↓', left: '←', right: '→', start: 'Menu' },
+export const PAD_NAMES: Record<PadStyle, Record<'a' | 'b' | 'x' | 'y' | 'lb' | 'rb' | 'lt' | 'rt' | 'l3' | 'r3' | 'up' | 'down' | 'left' | 'right' | 'start' | 'back', string>> = {
+  ps: { a: '✕', b: '○', x: '□', y: '△', lb: 'L1', rb: 'R1', lt: 'L2', rt: 'R2', l3: 'L3', r3: 'R3', up: '↑', down: '↓', left: '←', right: '→', start: 'Options', back: 'Create' },
+  xbox: { a: 'A', b: 'B', x: 'X', y: 'Y', lb: 'LB', rb: 'RB', lt: 'LT', rt: 'RT', l3: 'LS', r3: 'RS', up: '↑', down: '↓', left: '←', right: '→', start: 'Menu', back: 'View' },
 }
 
 /** The controller card (pause menu and help): each line is [buttons, what they do]. */
@@ -218,6 +219,7 @@ export function padCard(style: PadStyle): [string, string][] {
     [`${n.rt}`, 'Heavy attack (hold to charge)'],
     [`${n.y}`, 'Use your attack move'],
     [`${n.left} ${n.right}`, 'Change attack move'],
+    [`hold ${n.left} / ${n.back}`, 'Move wheel: point a stick at any move'],
     [`${n.up}`, 'Use your skill move'],
     [`${n.down}`, 'Change skill move'],
     [`${n.lt}`, 'Block: your element wall (tap just before a hit to parry)'],

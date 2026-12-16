@@ -8,7 +8,6 @@ import type { ElementId } from './elements.ts'
 import type { KitFx, KitHost, KitUnit } from './kit-run.ts'
 import { heightAt } from './terrain.ts'
 import { blast as elementBlast } from './impact-visuals.ts'
-import { ELEMENT_SFX } from './element-sfx.ts'
 import { CHARGE, chargeShove, inPath } from './element-charge.ts'
 import { rockGeometry, rockMaterial } from './earth-visuals.ts'
 
@@ -70,7 +69,7 @@ export class ChargeRunner {
     if (this.host.far(c.x, c.z)) return
     const g = heightAt(c.x, c.z) + c.mv.y
     const yaw = Math.atan2(ux, uz)
-    this.fxs.audio.elementCues(ELEMENT_SFX[el].forward.cast, 1.1)
+    this.fxs.audio.charge(el, { x: c.x, y: g + 1, z: c.z })
     if (el === 'earth') {
       this.fxs.earth.crack(c.x, c.z, 1.6, yaw)
       this.fxs.earth.dustBurst(c.x, c.z, this.fxs.earth.count(12), 1.8)

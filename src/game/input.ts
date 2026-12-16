@@ -1,6 +1,7 @@
 import { touchLookGain } from './camera.ts'
 import { STICK, moveVector } from './stick.ts'
 import { makeChord, stepChord } from './surge.ts' // combat-depth 23
+import type { PadWheelIn } from './move-wheel.ts'
 import { GESTURE, elementAct, jumpAct, readGesture, readLookTouch, type Gesture } from './touch-gesture.ts'
 import { BUTTON, PAD, actionDown, actionPressed, deadzone, isDown, lookCurve, navDir, navPick, navRepeat, newFlick, stepFlick, type NavDir } from './gamepad.ts'
 
@@ -92,6 +93,11 @@ export class Input {
   /** Set by the in-page test hook. Overrides the stick and keys while it is set. */
   script: { forward: number; strafe: number; attack: boolean; heavy?: boolean; surge?: boolean; block?: boolean; jump?: boolean; dodge?: boolean; ability?: boolean; skill?: boolean; sprint?: boolean } | null = null
   private padSkill = false
+  /** Tim 13 Dec: the controller's move wheel (move-wheel.ts stepPadWheel): D-pad left, the stronger stick, LB / RB or
+   * D-pad up / down to step, A, B. Read each frame by game.ts. */
+  readonly padWheel: PadWheelIn = { hold: false, pressed: false, toggle: false, sx: 0, sy: 0, step: 0, confirm: false, cancel: false }
+  /** set by game.ts while the move wheel is open: the controller drives only the wheel then */
+  wheelOpen = false
 
   private keys = new Set<string>()
   private stickId: number | null = null
@@ -413,6 +419,9 @@ export class Input {
     this.padSkill = false
     this.padMove.x = 0
     this.padMove.y = 0
+    const pw = this.padWheel
+    pw.hold = pw.pressed = pw.toggle = pw.confirm = pw.cancel = false
+    pw.sx = pw.sy = pw.step = 0
     if (!gp) {
       this.padPrev.length = 0
       this.padSprint = false
@@ -433,6 +442,23 @@ export class Input {
     } else {
       this.navLast = null
       if (this.padFocus) this.setFocus(null)
+      // the move wheel (Tim 13 Dec): D-pad left held (a tap steps back a move) or Share / View opens it; while open the
+      // controller only drives the wheel (move-wheel.ts stepPadWheel, run by game.ts)
+      const tap = (b: number) => !!down[b] && !prev[b]
+      pw.hold = !!down[BUTTON.left]
+      pw.pressed = tap(BUTTON.left)
+      pw.toggle = tap(BUTTON.back)
+      const right = Math.hypot(rx, ry) >= Math.hypot(lx, ly)
+      pw.sx = right ? rx : lx
+      pw.sy = right ? ry : ly
+      pw.step = tap(BUTTON.rb) || tap(BUTTON.down) ? 1 : tap(BUTTON.lb) || tap(BUTTON.up) ? -1 : 0
+      pw.confirm = tap(BUTTON.a)
+      pw.cancel = tap(BUTTON.b)
+      if (this.wheelOpen) {
+        this.padSprint = false
+        this.padPrev = down
+        return
+      }
       // raw: the move curve (stick.ts) applies its own radial dead zone
       this.padMove.x = Math.max(-1, Math.min(1, gp.axes[0] ?? 0))
       this.padMove.y = Math.max(-1, Math.min(1, gp.axes[1] ?? 0))
@@ -460,9 +486,9 @@ export class Input {
       this.padSkill = actionDown(down, 'skill')
       if (actionPressed(down, prev, 'skill')) this.skillEdge = true
       if (actionPressed(down, prev, 'skillSwap')) this.skillSwapEdge = true
-      // Tim 14 Dec: the D-pad steps through the attack moves
+      // Tim 14 Dec: the D-pad steps through the attack moves (D-pad left's step back comes from the move wheel's
+      // tap, so that holding it can open the wheel instead)
       if (actionPressed(down, prev, 'nextMove')) this.swapEdge = true
-      if (actionPressed(down, prev, 'prevMove')) this.swapBackEdge = true
       if (ch.dash) this.dashEdge = true
       // the right-stick click calls the Harmony Storm when there is one to call; the game decides (Step 40.3)
       if (actionPressed(down, prev, 'storm')) {
