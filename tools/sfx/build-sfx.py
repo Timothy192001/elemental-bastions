@@ -79,6 +79,12 @@ BANK = {
     'drums': (['horde_war_drums_by_william_hector.wav'], 14.77, -2, 'hector', {'loop': True, 'kbps': 48}),
     'horn': (['theircoming3.ogg', 'theircoming.ogg@0-6.5'], 6.5, -3, 'stumpystrust', {'kbps': 48}),
 }
+# spoken orders, made by tools/sfx/make-orders.py (variation v = voice v)
+ORDERS = ['charge', 'forward', 'withMe', 'takeThem', 'holdLine', 'standFast', 'followMe', 'helpMe', 'onMe', 'manDown',
+          'revive', 'captainSpotted', 'warlord', 'archers', 'loose', 'gateBreaking', 'gateOpen', 'postTaken', 'postLost',
+          'fallBack', 'regroup']
+for _line in ORDERS:
+    BANK['say-' + _line] = ([f'x/say/{_line}-[0-9].wav'], 2.2, -3, 'kokoro', {'kbps': 48})
 
 CREDITS = {
     'kenney': 'Kenney, Impact Sounds / Sci-fi Sounds (kenney.nl), CC0 1.0, via "150 CC0 combat sound effects" (opengameart.org/content/150-combat-sound-effects)',
@@ -103,6 +109,7 @@ CREDITS = {
     'rpg80': '80 CC0 RPG SFX (opengameart.org/content/80-cc0-rpg-sfx), CC0',
     'rumble': 'Rumble FX (opengameart.org/content/rumble-fx), CC0',
     'air-whoosh': 'Air whoosh (opengameart.org/content/air-whoosh), CC0',
+    'kokoro': 'Spoken orders: generated with Kokoro-82M (hexgrad, Apache 2.0) by tools/sfx/make-orders.py',
     'adventurer': 'wolfwoot, Voice clip pack: male adventurer (opengameart.org/content/voice-clip-pack-male-adventurer-rpg), CC0',
     'emopreben': 'Emopreben, Pain sounds (opengameart.org/content/pain-sounds-by-emopreben), CC0',
     'qubodup-scream': 'qubodup, 15 vocal male strain/hurt/pain/jump sounds (opengameart.org/content/15-vocal-male-strainhurtpainjump-sounds), CC0',
@@ -198,7 +205,7 @@ def main():
         used.update(credit.split('+'))
         print(f'{key:12s} {n:2d} from {len(files)}')
     with open(os.path.join(OUT, 'CREDITS.txt'), 'w') as f:
-        f.write('Sound effects in this folder are CC0 1.0 (public domain) recordings, trimmed, mixed to mono and\n')
+        f.write('Sound effects in this folder are CC0 1.0 (public domain) recordings (the spoken orders are generated, see below), trimmed, mixed to mono and\n')
         f.write('normalised by tools/sfx/build-sfx.py. Attribution is not required; credited with thanks:\n\n')
         for c in sorted(used):
             f.write(f'- {CREDITS[c]}\n')

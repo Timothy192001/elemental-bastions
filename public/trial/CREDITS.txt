@@ -1,0 +1,12 @@
+Trial mode assets (Tim, 16 Dec 2026), copied from the Fogline project. All CC0 (public domain).
+
+public/models/trial/<Element>.glb: each element's captain (this game's samurai armour, skeleton and hands) with a
+  Fogline Character Forge soldier's head, eyes, brows, lashes and hair moved onto it by tools/rigging/trial_people.mjs.
+  The Forge bodies are MakeHuman / MPFB (CC0). Faces: Fire soldier_1 (Private Hale), Water soldier_6 (Private Lin),
+  Earth soldier_3 (Private Okafor), Air soldier_4 (Lance Corporal Byrne).
+
+public/trial/fl_field.glb: shattered trees, broken fences and ruined farmhouses, modelled in Blender for Fogline's
+  terrain pass (Fogline tools/terrain/kit.py); textures from Poly Haven bark_brown_02, broken_brick_wall,
+  weathered_planks (https://polyhaven.com, CC0).
+public/trial/tr_wet_col.jpg, tr_wet_nor.jpg: Poly Haven mud_forest (https://polyhaven.com/a/mud_forest), CC0.
+public/trial/tr_grass_col.jpg: Poly Haven withered_grass (https://polyhaven.com/a/withered_grass), CC0.

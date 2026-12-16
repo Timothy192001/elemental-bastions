@@ -30,6 +30,7 @@ import { FLIGHT_FEEL, bankFor, glideBob, launchSpin, launchWeight, pitchFor, tum
 import { EXPRESSIONS, pickExpression, type ExprShape, type FaceExpr } from './face-expr.ts'
 import { makeIdle, stepIdle, glanceLead } from './idle.ts'
 import { LIFE, blinkGap, breathDepth, breathRate, headLead, persona, postureSway, stepExertion, tiredRun, windedHunch } from './life-motion.ts'
+import { elementGait } from './element-gait.ts'
 import { RUN_FEEL, chestLift, followMean, gaitWeight, hipShift, maxRise, strideSpeed, toeLift, unroll, untwist } from './run-feel.ts'
 import { FINGERS, SHAPES, blendCurls, copyCurls, pickHandShapes, type HandCurls, type HandShape } from './hand-pose.ts'
 
@@ -432,6 +433,10 @@ export class CaptainAnimator {
   readonly idle = makeIdle()
   private relaxAct: THREE.AnimationAction | null = null
   private standW = 0
+  /** Trial look: the element's own carriage (element-gait.ts) */
+  private readonly trialGait = TRIAL_LOOK
+  private elGaitW = 0
+  private gaitClock = 0
   // lifelike details (life-motion.ts): exertion, the winded breath on the move, the head's lead, sway
   private exert = 0
   private windW = 0
@@ -906,6 +911,7 @@ export class CaptainAnimator {
     this.applyJump(dt, s)
     if (!this.lite) this.applySettle()
     this.applySway(dt, s)
+    if (this.trialGait) this.applyElementGait(dt, s)
     this.applyGuard(dt, s)
     // drawn at the crowd level (step 3): the touches too small to see that far off are skipped
     if (!this.lite) this.rollToes(s)
@@ -1701,6 +1707,37 @@ export class CaptainAnimator {
 
   // Each captain's carriage (life-motion.ts persona): the chest a little forward or upright, the head
   // carried a touch to one side. Faded under full-body actions so the katas and hits keep their shape.
+  // Trial: each element carries its body its own way (element-gait.ts), over the shared clips.
+  private applyElementGait(dt: number, s: CaptainState): void {
+    this.gaitClock += dt
+    const want = s.alive && s.grounded && !s.dodging && !s.flying ? 1 - this.overW * 0.7 : 0
+    this.elGaitW += (want - this.elGaitW) * (1 - Math.exp(-5 * dt))
+    const k = this.elGaitW
+    if (k < 0.01) return
+    const g = elementGait(this.element, this.strideV, this.gait, this.gaitClock, this.standW)
+    const b = this.idleBones
+    this.root.getWorldQuaternion(_q)
+    const left = _a.set(1, 0, 0).applyQuaternion(_q)
+    const fwd = _b.set(0, 0, 1).applyQuaternion(_q)
+    const pelvis = b.pelvis
+    if (pelvis?.parent && Math.abs(g.drop) > 1e-4) {
+      pelvis.getWorldPosition(_c)
+      _e.copy(_c)
+      _e.y -= g.drop * k
+      pelvis.parent.worldToLocal(_c)
+      pelvis.parent.worldToLocal(_e)
+      pelvis.position.add(_e.sub(_c))
+    }
+    // the hips roll, the waist takes it back so the chest stays over them
+    this.turnWorld(pelvis, fwd, g.roll * k)
+    this.turnWorld(b.spine_01, fwd, -g.roll * 0.8 * k)
+    this.turnWorld(b.spine_01, left, g.lean * 0.4 * k)
+    this.turnWorld(b.spine_03, left, (g.lean * 0.6 - g.chest) * k)
+    this.turnWorld(b.neck_01, left, g.head * k)
+    this.turnWorld(b.clavicle_l, fwd, g.shoulders * k)
+    this.turnWorld(b.clavicle_r, fwd, -g.shoulders * k)
+  }
+
   private applyManner(dt: number, s: CaptainState): void {
     const want = s.alive && !s.dodging && !s.flying ? 1 - this.overW : 0
     this.mannerW += (want - this.mannerW) * (1 - Math.exp(-4 * dt))
@@ -2181,7 +2218,18 @@ function solePoints(root: THREE.Object3D): SolePoint[][] {
 // Character Forge models are meshopt-compressed (a third of the size), so the loader needs the decoder.
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
 let animPromise: Promise<THREE.AnimationClip[]> | null = null
-const modelPromise = new Map<ElementId, Promise<THREE.Group | null>>()
+const modelPromise = new Map<string, Promise<THREE.Group | null>>()
+
+/** Trial mode (Tim 16 Dec): captains wear the same samurai armour with a Fogline Forge face, hands and hair
+ *  (public/models/trial/<Element>.glb, made by tools/rigging/trial_people.mjs). Set before captains load. */
+let TRIAL_LOOK = false
+export function useTrialLook(on: boolean): void {
+  TRIAL_LOOK = on
+}
+export function trialLook(): boolean {
+  return TRIAL_LOOK
+}
+const lookKey = (id: ElementId) => (TRIAL_LOOK ? 'trial/' : 'rigged/') + id
 
 function loadAnims(): Promise<THREE.AnimationClip[]> {
   if (!animPromise) {
@@ -2194,10 +2242,11 @@ function loadAnims(): Promise<THREE.AnimationClip[]> {
 }
 
 function loadModel(id: ElementId): Promise<THREE.Group | null> {
-  let p = modelPromise.get(id)
+  const key = lookKey(id)
+  let p = modelPromise.get(key)
   if (!p) {
     p = loader
-      .loadAsync(`./models/rigged/${FILE[id]}.glb`)
+      .loadAsync(`./models/${TRIAL_LOOK ? 'trial' : 'rigged'}/${FILE[id]}.glb`)
       .then((g) => {
         const scene = g.scene as THREE.Group
         addHangBones(scene)
@@ -2207,7 +2256,7 @@ function loadModel(id: ElementId): Promise<THREE.Group | null> {
         return scene
       })
       .catch(() => null)
-    modelPromise.set(id, p)
+    modelPromise.set(key, p)
   }
   return p
 }
@@ -4559,7 +4608,7 @@ class FaceRig {
 
 // Lid shells: per model, one cap per lid (bone-local geometry, shared by clones), skin-coloured from the
 // face texture, with a darker lash line along the edge.
-const lidCache = new Map<ElementId, THREE.BufferGeometry>()
+const lidCache = new Map<string, THREE.BufferGeometry>()
 function lidShellGeometry(lid: THREE.Object3D): THREE.BufferGeometry {
   const f = lid.userData.face as { kind: string; edge: number; eyeR: number; x: number[]; y: number[]; z: number[]; uv: number[]; col: number[] }
   const X = new THREE.Vector3().fromArray(f.x)
@@ -4623,7 +4672,8 @@ function addLidShells(root: THREE.Object3D, id: ElementId): void {
   if (lids.length === 0) return
   root.updateMatrixWorld(true)
   const toRoot = root.matrixWorld.clone().invert()
-  let g = lidCache.get(id)
+  const lidKey = lookKey(id)
+  let g = lidCache.get(lidKey)
   if (!g) {
     const pos: number[] = []
     const nor: number[] = []
@@ -4662,7 +4712,7 @@ function addLidShells(root: THREE.Object3D, id: ElementId): void {
     g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4))
     g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4))
     g.setIndex(idx)
-    lidCache.set(id, g)
+    lidCache.set(lidKey, g)
   }
   // the captain's own face skin material (same texture, sheen and lighting), seen from both sides
   let skin: THREE.Material | null = null

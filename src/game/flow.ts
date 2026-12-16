@@ -90,7 +90,7 @@ export function endScreen(r: MatchRecord, winLine: string): EndScreen {
     { label: 'Times fallen', value: whole(r.deaths) },
     { label: 'Class', value: r.className },
   ]
-  if (r.mode === 'duel' && r.duel) {
+  if ((r.mode === 'duel' || r.mode === 'trial') && r.duel) {
     const d = r.duel
     return {
       kicker: r.win ? 'Duel won' : 'Duel lost',

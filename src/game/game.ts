@@ -147,7 +147,7 @@ import { RAIN, normalizeWeather, pickWeather, weatherLook, type Weather } from '
 import { WeatherFX } from './weather-fx.ts'
 import { makeMotion, type MotionPose } from './rig.ts'
 import { YAW_EASE, animInterval, easeYaw, wrapAngle, yawRate } from './smooth.ts'
-import { CAPTAIN_BUILDS, COAT, CROWD_LEVEL, RIM, cutIsKick, setDuelCuts, harmonizeCaptain, loadCaptain, makeCaptainState, preloadCaptain, restartCaptain, type Captain } from './captain.ts'
+import { CAPTAIN_BUILDS, COAT, CROWD_LEVEL, RIM, cutIsKick, setDuelCuts, harmonizeCaptain, loadCaptain, makeCaptainState, preloadCaptain, restartCaptain, trialLook, useTrialLook, type Captain } from './captain.ts'
 import { Crowd } from './crowd.ts'
 import {
   HORDE, H_DEAD, H_HOLD, H_MARCH, clearHorde, countNear, eachNear, hitArc, hitArea, hordeCap, hurtHorde, nearestHorde, newHorde, orderLine,
@@ -224,6 +224,7 @@ import {
   type MatchView,
   type ModeDef,
   usesDepth,
+  isDuelMode,
 } from './modes.ts'
 import { BODY, bodyGone, bodySink } from './bodies.ts'
 import { LEGION, hasWarlord, legionStats, pickLegion, slingSpot, bruteIgnores, warlordDue, WARLORD, warlordSlams, warlordSlamWait, type LegionKind } from './legion.ts'
@@ -743,6 +744,7 @@ const MENU_TILES: Record<ModeId, { tag: string; line: string; color: string }> =
   assault: { tag: 'Classic · war band', line: 'Fight up the Long Road and break the Hollow Throne.', color: '#a58bd6' },
   depth: { tag: 'New fighting', line: 'Bastion Siege with Balance, heavies, Surge and Endings.', color: '#ff7a2a' },
   duel: { tag: 'New fighting', line: 'You against one captain, in rounds. Dojo to practise.', color: '#e8d27a' },
+  trial: { tag: 'Trial · new look', line: 'Realistic samurai duel on the Drowned Field.', color: '#8fb3a0' },
 }
 
 /** smoothness pass: stick push that skips a standoff (before Punch is held) */
@@ -1784,7 +1786,7 @@ export class Game {
     window.addEventListener('keydown', (e) => {
       if (this.phase !== 'menu') return
       if (this.setupPanel?.isOpen) return
-      // keys 1-6 pick a game mode
+      // keys 1-7 pick a game mode
       const n = /^Digit([1-9])$/.exec(e.code)
       const m = n ? MODE_ORDER[Number(n[1]) - 1] : undefined
       if (m) this.openMode(m)
@@ -2127,6 +2129,13 @@ export class Game {
     this.element = id
     this.setup = normalizeSetup(setup, id)
     saveMatchSetup(this.setup)
+    // Trial (Tim 16 Dec): the captains wear Fogline's people (captain.ts useTrialLook); pooled captains of the
+    // other look are dropped so no soldier borrows one
+    const trial = this.setup.mode === 'trial'
+    if (trial !== trialLook()) {
+      useTrialLook(trial)
+      this.capFree.clear()
+    }
     // the map (MASTER_PLAN 8.7): rebuilt only when it differs from the one standing
     this.loadMap(this.setup.map ?? DEFAULT_MAP)
     // an arena (the Ruined Plain): the Heartstone, your core, stands in the middle; the others wait hidden outside
@@ -2142,7 +2151,8 @@ export class Game {
     }
     // a fortress draws its own Hollow Throne (fortress-visuals.ts), so no core shows there; the core stays the
     // Throne's health and hit circle
-    this.world.placeCores((o) => (fortress ? false : !this.arena || o === id))
+    // Trial's field has no Heartstone: every core stays hidden at its corner
+    this.world.placeCores((o) => (fortress || currentMap().trial ? false : !this.arena || o === id))
     this.citySpots = this.arena || fortress ? [] : citySpotsNow()
     this.lightCities = this.citySpots.length ? ORDER.map((id) => ({ el: id, x: LAYOUTS[id].x, z: LAYOUTS[id].z })) : []
     this.gateShut = gateShutNow()
@@ -2363,10 +2373,11 @@ export class Game {
       this.seedHeroes(id)
     } else if (this.assault) this.seedAssault()
     else for (const faction of ORDER) this.seedArmy(faction)
-    if (this.mode.id === 'duel') this.setupDuel(player) // combat-depth 35
+    const duelish = isDuelMode(this.mode.id)
+    if (duelish) this.setupDuel(player) // combat-depth 35 (and Trial)
     // Tim 13 Dec: one on one, so the elements go big (duel-look.ts)
-    setPowerBoost(this.mode.id === 'duel' ? DUEL_LOOK.count : 1, this.mode.id === 'duel' ? DUEL_LOOK.blast : 1)
-    setDuelCuts(this.mode.id === 'duel') // kicks in every combo, Duel only
+    setPowerBoost(duelish ? DUEL_LOOK.count : 1, duelish ? DUEL_LOOK.blast : 1)
+    setDuelCuts(duelish) // kicks in every combo, Duel (and Trial) only
     this.fight.playerId = player.id // combat-depth 35
     if (this.stand && !this.heroCards) this.heroCards = new HeroCards(this.hud)
     this.heroCards?.show(!!this.stand)
@@ -4776,8 +4787,8 @@ export class Game {
   private punchBurst(f: Fighter, step: number): void {
     this.fistTip(f)
     // Duel (Tim 13 Dec): a kick's burst comes out of the kicking foot
-    const kick = this.mode.id === 'duel' && f.combo.step === step && cutIsKick(f.bendEl as ElementId, step) && !!f.figure.anim?.animator.kickFoot(this.tipNow)
-    const duel = this.mode.id === 'duel'
+    const kick = isDuelMode(this.mode.id) && f.combo.step === step && cutIsKick(f.bendEl as ElementId, step) && !!f.figure.anim?.animator.kickFoot(this.tipNow)
+    const duel = isDuelMode(this.mode.id)
     const b = burstFor(f.bendEl, step)
     const n = Math.round(punchShare(b.n, this.fxTier()) * (duel ? DUEL_LOOK.burst : 1))
     if (duel && wantsHitBlast(step, kick, this.matchTime - (this.duelBlastAt.get(f.id) ?? -99))) {
@@ -6494,6 +6505,7 @@ export class Game {
    */
   private prefillCaptains(): void {
     if (!this.warmed || this.phase === 'menu' || this.phase === 'ended') return
+    if (isDuelMode(this.mode.id)) return // you against one: no soldiers to lend captains to
     const quiet = this.phase === 'intro' || (this.countT >= 0 && !countdownDone(this.countT)) || this.stand?.phase === 'break'
     if (!quiet) return
     const tier = this.perf.tier === 'high' ? 2 : this.perf.tier === 'medium' ? 1 : 0
@@ -6511,9 +6523,11 @@ export class Game {
     const making = this.capMaking.get(id) ?? 0
     if (making > 0) return
     this.capMaking.set(id, making + 1)
+    const look = trialLook()
     void loadCaptain(id)
       .then((cap) => {
-        if (!cap) return
+        // a captain built for the other look (Trial's people) never joins the pool
+        if (!cap || look !== trialLook()) return
         const free = this.capFree.get(id) ?? []
         free.push(cap)
         this.capFree.set(id, free)

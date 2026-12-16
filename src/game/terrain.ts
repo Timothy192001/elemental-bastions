@@ -7,6 +7,7 @@ import { BASE_POS, FIELD_LIMIT, ORDER_IDS, WORLD_HALF, type ElementId } from './
 import { BASTIONS, type Bowl, type HazardZone, type MapDef, type Ridge } from './map-defs.ts'
 import { bowlHeight, edgeColliders, lakeGround, stepsGround, tooDeep } from './caldera.ts'
 import { DECK, deckLift, fortressFeatures, fortressGround, type GroundShape } from './fortress.ts'
+import { trialGround, trialLayout } from './trial-field.ts'
 import { outsideValley } from './outposts.ts'
 
 export type { FlatZone, Ridge } from './map-defs.ts'
@@ -60,7 +61,7 @@ export function applyMapTerrain(def: MapDef): void {
   LAGOON.z = LAGOON_DRY.z = BASE_POS.water.z
   LAGOON.r = def.lagoon?.r ?? 0
   LAGOON_DRY.r = def.lagoon?.dry ?? 0
-  setGroundShapes(def.fortress ? fortressGround(fortressFeatures(def.fortress)) : [])
+  setGroundShapes(def.fortress ? fortressGround(fortressFeatures(def.fortress)) : def.trial ? trialGround(trialLayout()) : [])
 }
 
 // ---- Fortress ground (MASTER_PLAN 10.2): trenches and the moat cut in, crossings filled back, the inner ward's

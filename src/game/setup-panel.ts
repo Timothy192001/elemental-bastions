@@ -294,7 +294,7 @@ export class SetupPanel {
     this.allyWrap.hidden = !duo
     ;(this.armyRow.previousElementSibling as HTMLElement).textContent = 'Army'
     ;(this.allyRow.previousElementSibling as HTMLElement).textContent = 'Your ally'
-    if (this.setup.mode === 'duel') this.renderDuel() // combat-depth 35
+    if (this.setup.mode === 'duel' || this.setup.mode === 'trial') this.renderDuel() // combat-depth 35 (and Trial)
     if (duo) {
       this.allyRow.replaceChildren(
         ...(locked ? [this.setup.ally] : neighbours(this.id)).map((a) => {
@@ -367,7 +367,9 @@ export class SetupPanel {
       ...([1, 3, 5] as const).map((n) => this.option(`rounds:${n}`, n === 1 ? 'One' : `Best of ${n}`, null, n === d.rounds, () => set({ rounds: n }))),
       this.option('standoff', 'Standoff', d.standoff ? 'on' : 'off', d.standoff, () => set({ standoff: !d.standoff })),
     )
-    this.allyWrap.hidden = false
+    // Trial has no Dojo: a real duel on its own field
+    this.allyWrap.hidden = this.setup.mode === 'trial'
+    if (this.setup.mode === 'trial') return
     ;(this.allyRow.previousElementSibling as HTMLElement).textContent = 'Dojo'
     const dojo: [string | null, string][] = [[null, 'Off'], ['stand', 'Stand'], ['block', 'Block'], ['attack2s', 'Attacks'], ['peril5s', 'Perils'], ['bot', 'Fights']]
     // one button that steps through the dummy's behaviours (six small buttons did not fit a phone)

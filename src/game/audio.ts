@@ -5,8 +5,9 @@ import { FOOT, type FootSound, type Surface } from './footsteps.ts'
 import type { StrikeKind } from './rig.ts'
 import { MIX, falloff, hillBetween, muffled, pitchVary, type Ear, type Falloff, type MixGroup, type MixVolumes } from './mix.ts'
 import { Mixer } from './mixer.ts'
+import type { ElementId } from './elements.ts'
 import { VOICE, barkSound, bedLevel, gruntSound, type BattleBed, type BattleEvent, type GruntKind, type Speaker, type VoiceLine, type VoiceSound } from './voice-lines.ts'
-import { BANK, CUE_LAYERS, LOAD_ORDER, SOUND_FILES, cueScale, pickVariant, soundPath, spreadRate, stepKey, type Layer, type SoundKey } from './sound-bank.ts'
+import { BANK, CHARGE_LAYERS, CUE_LAYERS, GUARD_LAYERS, LOAD_ORDER, SOUND_FILES, cueScale, pickVariant, soundPath, spreadRate, stepKey, type Layer, type SoundKey } from './sound-bank.ts'
 
 const MUTE_KEY = 'eb_muted'
 const MAX_VOICES = 24
@@ -331,8 +332,9 @@ export class AudioBus {
         const res = await fetch(base + soundPath(job.key, job.i))
         if (!res.ok) throw new Error(String(res.status))
         const buf = await decode(await res.arrayBuffer())
+        // kept at its own index (a spoken order's voice is its variation number); holes until loaded
         const list = this.buffers.get(job.key) ?? []
-        list.push(buf)
+        list[job.i] = buf
         this.buffers.set(job.key, list)
         this.recorded.loaded++
       } catch {
@@ -355,8 +357,8 @@ export class AudioBus {
   // ── Voices in battle (sound plan Step 4; contract in voice-lines.ts). Chat A's barks.ts decides who
   // shouts what; these play it, on the Voices bus, at most VOICE.most at once, one sound per speaker.
 
-  /** A fighter shouts a line. False when nothing was played (no recording for the line yet, not loaded,
-   *  too far, too many voices, that speaker still shouting), so the caller may try someone else. */
+  /** A fighter shouts a line. False when nothing was played (not loaded yet, too far, too many voices,
+   *  that speaker still shouting), so the caller may try someone else. */
   bark(line: VoiceLine, who: Speaker, at?: SoundSpot): boolean {
     this.count(`bark:${line}:${who.kind}`)
     const v = barkSound(line, who)
@@ -433,7 +435,7 @@ export class AudioBus {
     if (busy !== undefined && busy > now && !always) return false
     let played = false
     this.play(at, 'voice', () => {
-      played = this.sample(v.key, v.gain, v.rate, 0, v.lowpass)
+      played = this.sample(v.key, v.gain, v.rate, 0, v.lowpass, v.pick ?? -1)
     })
     if (!played) return false
     const len = this.lastLen
@@ -450,13 +452,17 @@ export class AudioBus {
 
   // Plays one recording of `key` through the current place's falloff (call inside `play`). Returns false
   // when none is loaded, so the caller plays its synthesized version instead.
-  private sample(key: SoundKey, gain: number, rate = 1, delay = 0, lowpass = 0): boolean {
-    const list = this.buffers.get(key)
+  private sample(key: SoundKey, gain: number, rate = 1, delay = 0, lowpass = 0, pick = -1): boolean {
+    const all = this.buffers.get(key)
+    const list = all ? all.filter((b) => b) : null
     if (!this.ctx || this.muted || !list || list.length === 0) return false
     if (!this.acquire()) return true
-    const i = pickVariant(list.length, this.lastPick.get(key) ?? -1, Math.random())
-    this.lastPick.set(key, i)
-    const buf = list[i]
+    let buf = pick >= 0 ? all![pick] : undefined
+    if (!buf) {
+      const i = pickVariant(list.length, this.lastPick.get(key) ?? -1, Math.random())
+      this.lastPick.set(key, i)
+      buf = list[i]
+    }
     const t = this.ctx.currentTime + delay
     const src = this.ctx.createBufferSource()
     src.buffer = buf
@@ -734,6 +740,28 @@ export class AudioBus {
   }
 
   // One element cue. size 1 = normal; bigger is louder, longer and lower.
+  /** An Element Charge setting off (recordings; the element's synth cues until they load). */
+  charge(el: ElementId, at?: SoundSpot): void {
+    this.count(`charge:${el}${at ? '' : '/me'}`)
+    const c = CHARGE_LAYERS[el]
+    let rec = false
+    this.play(at, 'effects', () => {
+      rec = this.layers(c.layers, BANK.cue * 1.1)
+    })
+    if (!rec) for (const cue of c.cues) this.element(cue, 1, at)
+  }
+
+  /** An element guard wall going up as a block starts. */
+  guardWall(el: ElementId, at?: SoundSpot): void {
+    this.count(`guard:${el}${at ? '' : '/me'}`)
+    const c = GUARD_LAYERS[el]
+    let rec = false
+    this.play(at, 'effects', () => {
+      rec = this.layers(c.layers, BANK.cue)
+    })
+    if (!rec) this.element(c.cues[0], 0.6, at)
+  }
+
   element(cue: Cue, size = 1, at?: SoundSpot, delay = 0): void {
     this.count(`el:${cue}${at ? '' : '/me'}`)
     const k = Math.min(2, Math.max(0.3, size))

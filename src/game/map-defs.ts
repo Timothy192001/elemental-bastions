@@ -140,6 +140,11 @@ export interface MapDef {
    * north (the keep); the shape is `FORT` in fortress.ts, only the seed is here. The `bases` are hidden core spots.
    */
   fortress?: { seed: number; road?: boolean }
+  /**
+   * Trial mode's arena (Tim 16 Dec; trial-field.ts): an arena with no walls, ruins or Heartstone, its craters and
+   * hollows cut into the ground and Fogline's field kit, the rope ring and samurai touches drawn by trial-visuals.ts.
+   */
+  trial?: boolean
 }
 
 /** Distance from the centre to each city in the first map (it doubled in December 2026; it was 52). */
@@ -445,7 +450,62 @@ export const KAGAMI_CALDERA: MapDef = {
 }
 
 /** Every map, in the order the match setup lists them. */
-export const MAP_DEFS: MapDef[] = [BASTIONS, RUINED_PLAIN, HOLLOW_CITADEL, KAGAMI_CALDERA]
+/**
+ * The Drowned Field (Trial mode, Tim 16 Dec: "the new map design ... a really cool arena"): Fogline's misty mud
+ * field round a samurai duelling ring. Only Trial is played here. The cores wait hidden at its corners.
+ */
+export const DROWNED_FIELD: MapDef = {
+  id: 'drowned-field',
+  look: {
+    ...KEEP_LOOK,
+    land: {
+      earth: { ground: [74, 66, 48], groundAlt: [58, 50, 38] },
+      fire: { ground: [74, 66, 48], groundAlt: [58, 50, 38] },
+      air: { ground: [74, 66, 48], groundAlt: [58, 50, 38] },
+      water: { ground: [74, 66, 48], groundAlt: [58, 50, 38] },
+    },
+    time: 'dawn',
+    fogScale: 0.42,
+    landmarks: ['the rope ring', 'the two torii', 'the burnt farmhouses'],
+  },
+  name: 'The Drowned Field',
+  blurb: 'A misty mud field of flooded shell craters, shattered trees and burnt farmhouses, round a samurai duelling ring. Trial.',
+  short: 'Mist and mud · Trial',
+  worldHalf: 104,
+  fieldLimit: 86,
+  bases: {
+    earth: { x: 0, z: -66 },
+    fire: { x: 66, z: 0 },
+    air: { x: -66, z: 0 },
+    water: { x: 0, z: 66 },
+  },
+  terrain: {
+    // a low rolling field, a little rough; the craters and hollows are cut in (trial-field.ts)
+    hills: [
+      { amp: 1.1, wave: 70 },
+      { amp: 0.35, wave: 22 },
+      { amp: 0.12, wave: 7 },
+    ],
+    seed: { x: 14.2, z: -37.9 },
+    plateauHeight: 0,
+    plateauRadius: 0,
+    plateauRamp: 1,
+    rimHeight: 9,
+    rimInset: 6,
+    rimWidth: 18,
+  },
+  ridges: [],
+  hazards: [],
+  lagoon: null,
+  centrePost: 'The Rope Ring',
+  plants: { trees: 0 },
+  ground: { dry: 1 },
+  arena: { half: 40, gate: 14 },
+  trial: true,
+  modes: ['trial'],
+}
+
+export const MAP_DEFS: MapDef[] = [BASTIONS, RUINED_PLAIN, HOLLOW_CITADEL, KAGAMI_CALDERA, DROWNED_FIELD]
 
 /** A saved map id that still exists, or the first map's id. */
 export function normalizeMap(id: unknown): string {

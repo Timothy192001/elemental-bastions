@@ -573,7 +573,9 @@ body.eb-simple #btn-art::after { content: '\25BE'; bottom: 4px; }
   .panel {
     height: 100%;
     max-height: none;
-    overflow: hidden;
+    overflow-x: hidden;
+    overflow-y: auto; /* seven mode tiles (Trial) run past a short phone: the list scrolls */
+    overscroll-behavior: contain;
     padding: max(10px, env(safe-area-inset-top)) 18px max(10px, env(safe-area-inset-bottom));
     border-radius: 0;
   }
@@ -585,7 +587,7 @@ body.eb-simple #btn-art::after { content: '\25BE'; bottom: 4px; }
   .choice .mark { width: 10px; height: 10px; margin-bottom: 2px; }
   .choice .en { font-size: 9px; }
   .choice strong { font-size: 17px; }
-  .choice em { display: none; } /* six mode tiles: name and tag only on a short phone */
+  .choice em { display: none; } /* mode tiles: name and tag only on a short phone */
   .choice strong { font-size: 16px; }
   .help { margin-top: 7px; font-size: 11px; line-height: 1.2; }
   .ebq-setup { gap: 3px; }
