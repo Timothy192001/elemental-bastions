@@ -156,6 +156,7 @@ import {
 import { HordeVisuals } from './horde-visuals.ts'
 import { blast, setBlastShake, shakeFor as blastShakeFor } from './impact-visuals.ts'
 import { blastShake, setPowerBoost } from './move-power.ts'
+import { TRIAL_RHYTHM, beatElement, beatSwings, beatWant, elementThrown, newBeat, stepBeat, type TrialBeat } from './trial-rhythm.ts'
 import { MIGHT, mightK, mightTarget } from './element-might.ts'
 import { DUEL_LOOK, hitBlast, wantsHitBlast } from './duel-look.ts'
 import { ARMY as CROWD_ARMY, armySpot, cellKey, cellsAround, crowdPose, pickFull, gaitCycles, thinkInterval, type CrowdLook } from './army.ts'
@@ -1078,6 +1079,12 @@ export class Game {
   // combat-depth 35: the Duel (duel.ts) and its HUD; `duelFoe` is the opponent
   private duel: DuelState | null = null
   private duelFoe: Fighter | null = null
+  // Trial (Tim 16 Dec: "less spammy ... like two people are actually fighting"): the foe fights in beats (trial-rhythm.ts)
+  private trialBeat: TrialBeat | null = null
+  private trialBusy = false
+  private trialBlocked = false
+  private trialWhiff = false
+  private trialStats = { swings: 0, elements: 0, enters: 0, punishes: 0, flights: 0 }
   private duelPick: DuelFoe = { el: 'fire', rival: false }
   private duelHud: DuelHud | null = null
   private duelCallT = 0
@@ -2375,8 +2382,13 @@ export class Game {
     else for (const faction of ORDER) this.seedArmy(faction)
     const duelish = isDuelMode(this.mode.id)
     if (duelish) this.setupDuel(player) // combat-depth 35 (and Trial)
-    // Tim 13 Dec: one on one, so the elements go big (duel-look.ts)
-    setPowerBoost(duelish ? DUEL_LOOK.count : 1, duelish ? DUEL_LOOK.blast : 1)
+    const tf = this.duelFoe as Fighter | null // set by setupDuel
+    this.trialBeat = this.mode.id === 'trial' && tf ? newBeat(tf.reach, this.skillName(tf), Math.random) : null
+    this.trialBusy = this.trialBlocked = this.trialWhiff = false
+    this.trialStats = { swings: 0, elements: 0, enters: 0, punishes: 0, flights: 0 }
+    // Tim 13 Dec: one on one, so the elements go big (duel-look.ts); not in the Trial (Tim 16 Dec: "less spammy")
+    const big = this.mode.id === 'duel'
+    setPowerBoost(big ? DUEL_LOOK.count : TRIAL_RHYTHM.powerCount, big ? DUEL_LOOK.blast : TRIAL_RHYTHM.powerBlast)
     setDuelCuts(duelish) // kicks in every combo, Duel (and Trial) only
     this.fight.playerId = player.id // combat-depth 35
     if (this.stand && !this.heroCards) this.heroCards = new HeroCards(this.hud)
@@ -4253,7 +4265,26 @@ export class Game {
           f.strafeSide = strafePick(lvl, Math.random(), Math.random())
           f.slideRoll = Math.random()
         }
-        if (foeNear && point && f.strafeSide !== 0 && pd < f.reach + BOT_MOVE.band + 0.5) {
+        const beat = this.trialBeat && f === this.duelFoe ? this.trialBeat : null
+        if (beat && point) {
+          const busy = f.swing >= 0 || heavyBusy(this.heavyOf(f))
+          const phase = beat.phase
+          stepBeat(beat, { dt, dist: pd, reach: f.reach, skill: this.skillName(f), swung: busy && !this.trialBusy, blocked: this.trialBlocked, whiffed: this.trialWhiff }, Math.random)
+          if (beat.phase === 'enter' && phase !== 'enter') {
+            this.trialStats.enters++
+            if (this.trialWhiff) this.trialStats.punishes++
+          }
+          this.trialBusy = busy
+          this.trialBlocked = false
+          this.trialWhiff = false
+        }
+        const want = beat && point && !stunned ? beatWant(beat, pd, (f.x - point.x) / (pd || 1), (f.z - point.z) / (pd || 1), f.speed) : null
+        if (want) {
+          it.wantX = want.x
+          it.wantZ = want.z
+        } else if (beat) {
+          // stepping in: straight at the foe (the usual chase)
+        } else if (foeNear && point && f.strafeSide !== 0 && pd < f.reach + BOT_MOVE.band + 0.5) {
           // the tangent round the foe, holding the distance (the player's circle-strafe, lockon.ts)
           const ux = (f.x - point.x) / (pd || 1)
           const uz = (f.z - point.z) / (pd || 1)
@@ -4275,17 +4306,18 @@ export class Game {
         it.charge = false
         // Tim 14 Dec: bots charge through too (the Element Charge replaced the Shogun's slide in)
         f.chargeCd = Math.max(0, f.chargeCd - dt)
-        if (foeNear && f.figure.anim && botCharges(pd, f.chargeCd, f.slideRoll)) {
+        if (foeNear && f.figure.anim && (!beat || beat.phase === 'enter') && botCharges(pd, f.chargeCd, f.slideRoll)) {
           it.slide = true
           it.charge = true
           it.dodge = true
           f.slideRoll = 1
         }
         it.jumpHeld = false
-        it.flight = f.figure.anim ? FLIGHT[f.faction] : null
+        it.flight = f.figure.anim && !beat ? FLIGHT[f.faction] : null // no flying in the Trial
         it.faceX = Math.sin(f.yaw)
         it.faceZ = Math.cos(f.yaw)
         if (!stunned) this.botMoves(f, act, it, point ?? dest, dt)
+        if (beat && it.flight === null && f.mv.flying) stopFlight(f.mv)
         else stopFlight(f.mv)
         stepMove(f.mv, it, dt)
         this.classDodge(f)
@@ -4788,7 +4820,7 @@ export class Game {
     this.fistTip(f)
     // Duel (Tim 13 Dec): a kick's burst comes out of the kicking foot
     const kick = isDuelMode(this.mode.id) && f.combo.step === step && cutIsKick(f.bendEl as ElementId, step) && !!f.figure.anim?.animator.kickFoot(this.tipNow)
-    const duel = isDuelMode(this.mode.id)
+    const duel = this.mode.id === 'duel' // the Trial keeps plain bursts and no blast on each blow
     const b = burstFor(f.bendEl, step)
     const n = Math.round(punchShare(b.n, this.fxTier()) * (duel ? DUEL_LOOK.burst : 1))
     if (duel && wantsHitBlast(step, kick, this.matchTime - (this.duelBlastAt.get(f.id) ?? -99))) {
@@ -5879,6 +5911,26 @@ export class Game {
       }
     }
     if (!target) return
+    // the Trial's foe throws an element move only while measuring, from range, and seldom (a wall to block is always fine)
+    const beat = this.trialBeat && f === this.duelFoe ? this.trialBeat : null
+    if (beat && !beatElement(beat, best)) {
+      if (f.kitCd <= 0 && this.kit.live() < BOT_KIT.live && botKit(f.bendEl, best, f.hp / f.maxHp, Math.random()) === 'wall') this.botKit(f, target, 'wall')
+      return
+    }
+    if (beat) {
+      // counted (and the next one held back) only when a move really went off: every move sets bendCd
+      const cd = f.bendCd
+      this.botBendAt(f, target, best)
+      if (f.bendCd > cd) {
+        elementThrown(beat, Math.random)
+        this.trialStats.elements++
+      }
+      return
+    }
+    this.botBendAt(f, target, best)
+  }
+
+  private botBendAt(f: Fighter, target: Fighter, best: number): void {
     // the warlord's War Slam when a foe is close (9.4 extra)
     if (f.legion === 'warlord' && this.startWarSlam(f, best)) return
     // a skill move (8.9): heal or armour up when hurt, a wall when pressed close, the control move in its band.
@@ -7797,6 +7849,7 @@ export class Game {
         if (act.comboLen > 1) this.botStats.chains++
       }
       this.botStats.swings++
+      if (this.trialBeat && f === this.duelFoe) this.trialStats.swings++
       act.comboLeft--
       const gap = f.period * BOT_CHAIN_GAP
       f.cooldown = act.comboLeft > 0 ? gap : f.period * act.comboLen - gap * (act.comboLen - 1)
@@ -8088,6 +8141,7 @@ export class Game {
         act.flyUntil = this.matchTime + it.flight.duration
         act.flyJumpT = 0
         this.botStats.flights++
+        if (f === this.duelFoe && this.trialBeat) this.trialStats.flights++
       }
     }
     if (act.flyUntil > this.matchTime) {
@@ -8102,6 +8156,7 @@ export class Game {
   }
 
   private aiWantsSwing(f: Fighter): boolean {
+    if (this.trialBeat && f === this.duelFoe && !beatSwings(this.trialBeat)) return false
     const mind = this.minds.get(f)
     if (mind && this.matchTime < mind.retreatUntil) return false
     if (this.fight.bal.size > 0 && backsOff(this.botCombat(f), this.fight.balanceShare(f.id))) return false // combat-depth 9
@@ -8176,6 +8231,10 @@ export class Game {
     // Wide finishers (slam, spin, sweep) can catch more people at once.
     const cleave = combo && combo.minDot < 0 ? STAT.cleave + 2 : STAT.cleave
     for (const hit of hits.slice(0, cleave)) hit.apply()
+    if (this.trialBeat) {
+      if (f.role === 'player' && hits.length === 0) this.trialWhiff = true
+      else if (f === this.duelFoe && hits.length > 0 && (this.lastGuard === 'blocked' || this.lastGuard === 'parried')) this.trialBlocked = true
+    }
     // the horde (10.7): a cut mows through the ashigaru in its arc, a few at a time
     if (this.horde && this.onBandSide(f)) {
       const raw = strikeFor(f.bendEl, f.damage, false)
@@ -14901,6 +14960,11 @@ export class Game {
           const f = self.duelFoe
           if (!d || !p || !f) return { active: false }
           return { active: true, phase: d.phase, round: d.round, wins: d.wins, t: +d.t.toFixed(1), status: d.status, view: self.view.duel?.status, standoff: !!self.sOff, player: { x: p.x, z: p.z, hp: +p.hp.toFixed(1), alive: p.alive }, foe: { id: f.id, x: f.x, z: f.z, hp: +f.hp.toFixed(1), maxHp: f.maxHp, alive: f.alive } }
+        },
+        /** Trial (Tim 16 Dec): the foe's fight rhythm: its beat and counts */
+        trialInfo() {
+          const b = self.trialBeat
+          return { on: !!b, phase: b?.phase ?? null, hold: b ? +b.hold.toFixed(2) : 0, elemT: b ? +b.elemT.toFixed(2) : 0, ...self.trialStats, techs: self.botTechs, kits: self.botKits, bot: { ...self.botStats } }
         },
         /** combat-depth 35: change this duel's options now (standoff on / off) */
         duelSetup(o: { standoff?: boolean }) {
