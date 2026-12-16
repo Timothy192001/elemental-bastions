@@ -328,7 +328,9 @@ import {
 } from './sim.ts'
 import { DEFAULT_MAP, arenaHeart, currentMap, fortressHeart, getMap, mapList, normalizeMap, registerMap, useMap, type MapDef } from './maps.ts'
 import { HOLLOW_CITADEL, MAP_DEFS, mapFromQuery } from './map-defs.ts'
-import { hideLoading, showLoading } from './loading-card.ts'
+import { bootStage, liftLoad, loadingUp, matchStage, showMatchLoad } from './loading-screen.ts'
+import { LOAD, captainsFor, settled } from './load-plan.ts'
+import { wearing } from './samurai.ts'
 import { ARENA, arenaGates, arenaSpawn, arenaWay, type ArenaDef } from './arena.ts'
 import { BACKDROP_FAR, FAR_LOOK } from './backdrop.ts'
 import { buildWorld, createTower, createWall, groundColorAt, type CoreNodes, type World } from './world.ts'
@@ -1684,7 +1686,22 @@ export class Game {
     document.body.dataset.state = 'menu'
     addSettingsButton()
     addHelpButton()
+    // Tim 16 Dec (loading screen): the field's shaders compile in the background before its first frame; that
+    // frame used to compile them all at once and froze the page for seconds (12.6 s of a boot here)
+    void this.compileQuiet()
     requestAnimationFrame(this.frame)
+  }
+
+  /** Compiles everything in the scene in the background (parallel where the browser can); no frame is drawn meanwhile. */
+  private async compileQuiet(): Promise<void> {
+    this.compiling++
+    try {
+      await this.renderer.compileAsync(this.scene, this.camera)
+    } catch {
+      /* only a head start */
+    } finally {
+      this.compiling--
+    }
   }
 
   private bindUi(): void {
@@ -1707,16 +1724,8 @@ export class Game {
       onStart: (id, setup) => {
         this.setupFor = id
         this.menu.classList.remove('ebq-open')
-        // look plan Step 84.3: a new map takes a while to build, so a card with its name and a tip shows first
-        const next = normalizeMap(setup.map ?? DEFAULT_MAP)
-        if (next === currentMap().id) {
-          this.start(id, setup)
-          return
-        }
-        void showLoading(getMap(next).name).then(() => {
-          this.start(id, setup)
-          hideLoading()
-        })
+        // Tim 16 Dec: every match starts behind the loading screen (launch)
+        void this.launch(id, setup)
       },
       onBack: () => {
         this.menu.classList.remove('ebq-open')
@@ -1754,7 +1763,7 @@ export class Game {
     })
     el<HTMLButtonElement>('rematch').addEventListener('click', () => {
       this.phase = 'ended'
-      this.start(this.element, this.setup)
+      void this.launch(this.element, this.setup)
     })
     el<HTMLButtonElement>('rechoose').addEventListener('click', () => this.showMenu())
     el<HTMLButtonElement>('resetup').addEventListener('click', () => this.changeSetup())
@@ -1824,7 +1833,14 @@ export class Game {
     const time = now / 1000
     this.wheel?.show(this.phase === 'play' && !this.paused && !this.storm.active) // Tim 12 Dec
     if (this.phase === 'menu') this.updateMenuCamera(time)
-    else if (this.phase === 'intro') {
+    else if (this.loadHold) {
+      // behind the loading screen (launch): the match is set up and drawn, but its clock does not run yet
+      if (this.phase === 'intro') this.updateIntro(0)
+      else this.updateCamera(0, { dx: 0, dy: 0, wheel: 0 })
+      this.updateVisuals(time)
+      this.holdFrames++
+      this.holdMs = elapsed * 1000
+    } else if (this.phase === 'intro') {
       this.updateIntro(raw)
       this.updateVisuals(time)
       this.updateHud()
@@ -1918,7 +1934,8 @@ export class Game {
     this.post.setSun(this.sunDir, this.sun.color)
     this.post.setHeat(this.world.heat, time, this.fire.heatSources())
     this.post.setRipples(this.air.ripples())
-    this.post.render()
+    // while the whole scene compiles in the background (compileQuiet) a frame would compile it all at once instead
+    if (this.compiling === 0) this.post.render()
     this.perf.frame(elapsed)
   }
 
@@ -2038,7 +2055,7 @@ export class Game {
   private updateIntro(dt: number): void {
     const player = this.player()
     if (!player) return
-    if (this.wantsSkip()) {
+    if (!this.loadHold && this.wantsSkip()) {
       this.finishIntro(player)
       return
     }
@@ -2442,6 +2459,7 @@ export class Game {
     const side = this.setupPanel?.side ?? this.setupFor
     this.menu.classList.add('ebq-open')
     this.setupPanel?.openMode(mode, side, this.setup)
+    if (mode === 'trial') void this.preloadTrial()
     this.audio.ui()
   }
 
@@ -2499,7 +2517,7 @@ export class Game {
     else if (what === 'restart') {
       this.setPaused(false)
       this.phase = 'ended'
-      this.start(this.element, this.setup)
+      void this.launch(this.element, this.setup)
     } else if (what === 'setup') {
       this.setPaused(false)
       this.changeSetup()
@@ -13492,10 +13510,13 @@ export class Game {
     // it, and every captain, soldier and move then compiled in the first seconds of the match, on the main
     // thread; the intro fly-over and the count give it a few more seconds, and anything left still beats a
     // freeze at its first use.
+    const look = trialLook()
     try {
       await wait(800)
+      let k = 0
       for (const id of ORDER) {
         await preloadCaptain(id)
+        this.warmAt('captains', ++k / 8)
         await wait(60)
       }
       const group = new THREE.Group()
@@ -13507,8 +13528,10 @@ export class Game {
           group.add(c.root)
           caps.push(c)
         }
+        this.warmAt('captains', ++k / 8)
         await frames(1)
       }
+      this.warmAt('shaders', 0)
       this.scene.add(group)
       try {
         // compile in the background first (compileAsync), so the two drawn frames find the shaders ready
@@ -13516,6 +13539,7 @@ export class Game {
         for (const c of caps) c.lod.set(this.lodMin)
         await this.renderer.compileAsync(this.scene, this.camera)
         await frames(2)
+        this.warmAt('shaders', 0.5)
         for (const c of caps) c.lod.set(CROWD_LEVEL)
         await this.renderer.compileAsync(this.scene, this.camera)
         await frames(2)
@@ -13523,33 +13547,207 @@ export class Game {
         this.scene.remove(group)
       }
       // and they are not thrown away: they start the pool lent to soldiers near the camera
+      // (not if a match switched the captains' look meanwhile: Trial's people never join the plain pool)
+      if (look !== trialLook()) caps.length = 0
       for (const c of caps) {
         c.root.removeFromParent()
         const free = this.capFree.get(c.id) ?? []
         free.push(c)
         this.capFree.set(c.id, free)
       }
-      // the crowd (8.3): each element's soldier baked and its shaders compiled before Start
-      for (const id of ORDER) {
-        await this.crowd.prepare(id)
-        await frames(1)
-      }
-      await this.crowd.warm(this.renderer, this.scene, this.camera)
+      this.warmAt('moves', 0)
       // the element techniques' shapes (8.5): compiled now rather than on each move's first use
       await this.tech.vis.warm(this.renderer, this.scene, this.camera)
+      this.warmAt('moves', 0.25)
       await this.kit.warm(this.renderer, this.camera)
+      this.warmAt('moves', 0.4)
       await this.storm.vis.warm(this.renderer, this.scene, this.camera)
+      this.warmAt('moves', 0.55)
       await this.awakenRun.warm(this.renderer, this.scene, this.camera)
+      this.warmAt('moves', 0.7)
       await this.guardWalls.warm(this.renderer, this.scene, this.camera)
       await this.charge.warm(this.renderer, this.scene, this.camera)
+      this.warmAt('moves', 0.85)
       // the siege tools' looks (10.9)
       if (!this.siegeVis) this.siegeVis = new SiegeVisuals(this.scene)
       await this.siegeVis.warm(this.renderer, this.scene, this.camera)
+      // one on one (Duel, Trial) needs nothing past here: its match may start now (launch)
+      this.warmMoves = true
+      // Trial remembered: its own captains fetched and built now, so Start finds them ready
+      if (this.rememberedMode() === 'trial') this.preloadTrial()
+      // the crowd (8.3): each element's soldier baked and its shaders compiled before Start (after the moves
+      // since the loading screen: a one-on-one match never waits for it)
+      k = 0
+      for (const id of ORDER) {
+        this.warmAt('crowd', k++ / 5)
+        await this.crowd.prepare(id)
+        await frames(1)
+      }
+      this.warmAt('crowd', 0.8)
+      await this.crowd.warm(this.renderer, this.scene, this.camera)
       this.warmed = true
+      this.warmAt('done', 0)
       if (this.wantsLegion()) await this.warmLegion()
     } catch {
       /* warming is only a head start */
+      this.warmFailed = true
     }
+  }
+
+  // ---- the loading screen (Tim 16 Dec: load-plan.ts, loading-screen.ts) ----
+  /** where the menu warm-up has got to (the boot screen's bar follows it) */
+  private warmStage: 'captains' | 'shaders' | 'crowd' | 'moves' | 'done' = 'captains'
+  private warmInner = 0
+  private warmFailed = false
+  /** the warm-up has compiled the moves (all one on one needs) */
+  private warmMoves = false
+  /** the match is set up behind the loading screen: drawn, but its clock does not run */
+  private loadHold = false
+  private holdFrames = 0
+  private holdMs = 0
+  private launching = false
+  /** background compiles running (compileQuiet): frames are not drawn meanwhile */
+  private compiling = 0
+  /** hook `loadInfo()`: how the last loads went (seconds) */
+  private loadLog: { kind: 'boot' | 'match'; mode?: string; map?: string; total: number; stages: Record<string, number>; capped: boolean }[] = []
+
+  private warmAt(stage: 'captains' | 'shaders' | 'crowd' | 'moves' | 'done', inner: number): void {
+    this.warmStage = stage
+    this.warmInner = inner
+    if (this.phase === 'menu' && loadingUp()) bootStage(stage, inner)
+  }
+
+  private warmDone(): boolean {
+    return this.warmed || this.warmFailed
+  }
+
+  private sleep(ms: number): Promise<void> {
+    return new Promise((r) => setTimeout(r, ms))
+  }
+
+  /**
+   * The page's first load: the screen (up since the first byte) waits for the menu warm-up (captains loaded,
+   * shaders compiled, the crowd baked, the moves' shapes compiled), so nothing freezes once the menu shows;
+   * at most `LOAD.bootCap` s, then the rest goes on behind the menu as before.
+   */
+  async bootLoad(): Promise<void> {
+    const t0 = performance.now()
+    bootStage(this.warmStage, this.warmInner)
+    while (!this.warmDone() && performance.now() - t0 < LOAD.bootCap * 1000) await this.sleep(100)
+    // one more drawn frame of the menu under the screen, then lift
+    await new Promise<void>((r) => requestAnimationFrame(() => r()))
+    this.loadLog.push({ kind: 'boot', total: +((performance.now() - t0) / 1000).toFixed(2), stages: {}, capped: !this.warmDone() })
+  }
+
+  /**
+   * Every match start (Tim 16 Dec: "a visual ... and in the background it's loading everything up ... for every
+   * mode"): the screen goes up, then the map is built, the warm-up finished, the captains the match needs
+   * loaded, the match set up and its shaders compiled, and a few frames drawn while the captains come in;
+   * then the screen lifts on the intro. Every step is behind the screen, so nothing hitches in view.
+   */
+  private async launch(id: ElementId, setup: unknown): Promise<void> {
+    if (this.launching || this.phase === 'play' || this.phase === 'intro' || this.phase === 'ending') return
+    this.launching = true
+    const t0 = performance.now()
+    const stages: Record<string, number> = {}
+    const mark = (k: string) => (stages[k] = +((performance.now() - t0) / 1000).toFixed(2))
+    const s = normalizeSetup(setup, id)
+    let capped = false
+    try {
+      await showMatchLoad(getMap(normalizeMap(s.map ?? DEFAULT_MAP)).name, getMode(s.mode).name)
+      // the field (a new map builds in one long step; the screen keeps moving on CSS)
+      this.loadMap(s.map ?? DEFAULT_MAP)
+      await this.compileQuiet()
+      mark('field')
+      matchStage('warm')
+      await new Promise<void>((r) => requestAnimationFrame(() => r()))
+      // the menu warm-up (the plain captains, the crowd, the moves' shaders) finishes first
+      const w0 = performance.now()
+      const enough = () => this.warmDone() || (isDuelMode(s.mode) && this.warmMoves)
+      while (!enough() && performance.now() - w0 < LOAD.warmCap * 1000) {
+        matchStage('warm', Math.min(0.95, (performance.now() - w0) / (LOAD.warmCap * 1000)))
+        await this.sleep(100)
+      }
+      if (!enough()) capped = true
+      mark('warm')
+      // the captains this match wears (Trial's people are their own models)
+      matchStage('captains')
+      const trial = s.mode === 'trial'
+      if (trial !== trialLook()) {
+        useTrialLook(trial)
+        this.capFree.clear()
+      }
+      const duelish = isDuelMode(s.mode)
+      const need = captainsFor(duelish, id, duelish ? s.duel?.foe ?? null : null, ORDER) as ElementId[]
+      let got = 0
+      await Promise.all(need.map((e) => preloadCaptain(e).then(() => matchStage('captains', ++got / need.length))))
+      mark('captains')
+      if (s.mode === 'stand' || s.mode === 'assault') {
+        matchStage('muster')
+        await this.warmLegion()
+        mark('muster')
+      }
+      // the match itself, held still behind the screen
+      this.loadHold = true
+      this.holdFrames = 0
+      this.start(id, s)
+      if (this.phase === 'menu') return // the start was refused
+      matchStage('shaders')
+      await this.compileQuiet()
+      mark('shaders')
+      // the captains come in and the first frames settle (texture uploads, the ground's levels)
+      matchStage('settle')
+      this.holdFrames = 0
+      let inAt = 0
+      for (;;) {
+        const now = performance.now()
+        const waited = (now - t0) / 1000
+        const pending = this.captainsPending()
+        if (pending > 0) inAt = 0
+        else if (!inAt) inAt = now
+        const v = { pending, frames: this.holdFrames, lastMs: this.holdMs, waited, quiet: inAt ? (now - inAt) / 1000 : 0 }
+        if (settled(v)) {
+          if (waited >= LOAD.matchCap) capped = true
+          break
+        }
+        matchStage('settle', Math.min(0.95, this.holdFrames / LOAD.settleMax))
+        await new Promise<void>((r) => requestAnimationFrame(() => r()))
+      }
+      mark('settle')
+    } finally {
+      this.loadHold = false
+      this.launching = false
+      this.loadLog.push({ kind: 'match', mode: s.mode, map: s.map, total: +((performance.now() - t0) / 1000).toFixed(2), stages, capped })
+      if (this.loadLog.length > 12) this.loadLog.shift()
+      await liftLoad()
+    }
+  }
+
+  /** Captain models still loading for fighters on the field (worn by a fighter, or built for the lend pool). */
+  private captainsPending(): number {
+    let n = wearing()
+    for (const v of this.capMaking.values()) n += v
+    return n
+  }
+
+  /** the mode of the remembered setup (`eb_match`), or '' */
+  private rememberedMode(): string {
+    try {
+      return (JSON.parse(localStorage.getItem('eb_match') ?? '{}') as { mode?: string }).mode ?? ''
+    } catch {
+      return ''
+    }
+  }
+
+  private trialPreload: Promise<void> | null = null
+  /** Fetch and build the four Trial captains in the background (menu: Trial remembered or its tile opened). */
+  private preloadTrial(): Promise<void> {
+    if (!this.trialPreload) {
+      this.trialPreload = Promise.all(ORDER.map((e) => preloadCaptain(e, true)))
+        .then(() => undefined)
+        .catch(() => undefined)
+    }
+    return this.trialPreload
   }
 
   /** Last Stand or Fortress Siege (the Legion garrison) is chosen (being played, or the remembered setup on the menu). */
@@ -14960,6 +15158,10 @@ export class Game {
           const f = self.duelFoe
           if (!d || !p || !f) return { active: false }
           return { active: true, phase: d.phase, round: d.round, wins: d.wins, t: +d.t.toFixed(1), status: d.status, view: self.view.duel?.status, standoff: !!self.sOff, player: { x: p.x, z: p.z, hp: +p.hp.toFixed(1), alive: p.alive }, foe: { id: f.id, x: f.x, z: f.z, hp: +f.hp.toFixed(1), maxHp: f.maxHp, alive: f.alive } }
+        },
+        /** The loading screen (Tim 16 Dec): is it up, is a match held behind it, and how the last loads went */
+        loadInfo() {
+          return { up: loadingUp(), hold: self.loadHold, launching: self.launching, warmed: self.warmed, warm: { stage: self.warmStage, inner: +self.warmInner.toFixed(2) }, pending: self.captainsPending(), log: self.loadLog }
         },
         /** Trial (Tim 16 Dec): the foe's fight rhythm: its beat and counts */
         trialInfo() {

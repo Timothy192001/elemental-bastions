@@ -1,0 +1,2 @@
+Loading screen art (fight-1..4.jpg): stills taken in Elemental Bastions itself (Trial mode, tools/shots/loading-art.cjs).
+The Trial characters and arena kit include CC0 Fogline assets; see public/trial/CREDITS.txt.

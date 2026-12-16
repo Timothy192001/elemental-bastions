@@ -529,7 +529,22 @@ function buildRig(): FigureRig {
   return { bones, pose: makePose() }
 }
 
+/** Captains being put on fighters right now (the loading screen waits for none: game.ts `captainsPending`). */
+let wearingN = 0
+export function wearing(): number {
+  return wearingN
+}
+
 export async function tryWearGlb(fig: Figure, id: ElementId): Promise<boolean> {
+  wearingN++
+  try {
+    return await wearGlb(fig, id)
+  } finally {
+    wearingN--
+  }
+}
+
+async function wearGlb(fig: Figure, id: ElementId): Promise<boolean> {
   // Prefer the rigged, animated captain; fall back to the static GLB with the invented rig.
   try {
     const cap = await loadCaptain(id)

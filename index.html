@@ -18,13 +18,54 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect fill='%2314110e' width='32' height='32'/%3E%3Cpath fill='%23e2b84a' d='M16 3l4 9h9l-7 6 3 9-9-6-9 6 3-9-7-6h9z'/%3E%3C/svg%3E"
     />
+    <!-- the loading screen (load-plan.ts / loading-screen.ts): painted from the first byte, before the game's script
+         arrives; the art moves on CSS alone, so it keeps moving while the page is busy building -->
+    <link rel="preload" as="image" href="./loading/fight-1.jpg" fetchpriority="high" />
+    <style>
+      #boot { position: fixed; inset: 0; z-index: 80; overflow: hidden; background: #0d0b09; color: #f3e6c8; font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; opacity: 1; transition: opacity 0.45s ease; pointer-events: all; }
+      #boot.ebl-out { opacity: 0; pointer-events: none; }
+      #boot[hidden] { display: none !important; }
+      #boot .ebl-art { position: absolute; inset: -4%; background: #0d0b09 center / cover no-repeat; opacity: 0; will-change: opacity, transform; animation: ebl-show 16s linear infinite, ebl-drift 16s ease-in-out infinite; }
+      #boot .ebl-a1 { background-image: url(./loading/fight-1.jpg); animation-delay: -1s, -1s; }
+      #boot .ebl-a2 { background-image: url(./loading/fight-2.jpg); animation-delay: 3s, 3s; }
+      #boot .ebl-a3 { background-image: url(./loading/fight-3.jpg); animation-delay: 7s, 7s; }
+      #boot .ebl-a4 { background-image: url(./loading/fight-4.jpg); animation-delay: 11s, 11s; }
+      @keyframes ebl-show { 0% { opacity: 0 } 6% { opacity: 1 } 25% { opacity: 1 } 31% { opacity: 0 } 100% { opacity: 0 } }
+      @keyframes ebl-drift { 0% { transform: scale(1.02) translate3d(-1%, 0.5%, 0) } 31% { transform: scale(1.1) translate3d(1.2%, -0.6%, 0) } 100% { transform: scale(1.1) translate3d(1.2%, -0.6%, 0) } }
+      #boot .ebl-shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(10, 8, 6, 0.55) 0%, rgba(10, 8, 6, 0) 28%, rgba(10, 8, 6, 0) 52%, rgba(10, 8, 6, 0.88) 100%), radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(5, 4, 3, 0.6) 100%); }
+      #boot .ebl-panel { position: absolute; left: max(22px, env(safe-area-inset-left)); right: max(22px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom)); display: grid; gap: 6px; max-width: 640px; }
+      #boot .ebl-kicker { margin: 0; font-size: 11px; letter-spacing: 0.26em; text-transform: uppercase; color: #e2b84a; }
+      #boot .ebl-name { margin: 0; font-size: clamp(24px, 4.6vw, 42px); line-height: 1.05; letter-spacing: 0.04em; text-shadow: 0 2px 14px rgba(0, 0, 0, 0.7); }
+      #boot .ebl-bar { position: relative; height: 3px; margin-top: 8px; background: rgba(243, 230, 200, 0.16); border-radius: 2px; overflow: hidden; }
+      #boot .ebl-bar i { position: absolute; inset: 0; transform-origin: 0 50%; transform: scaleX(0.03); background: linear-gradient(90deg, #a8812c, #e2b84a 70%, #fff1c4); transition: transform 0.5s ease-out; }
+      #boot .ebl-bar b { position: absolute; top: 0; bottom: 0; width: 30%; background: linear-gradient(90deg, transparent, rgba(255, 244, 210, 0.55), transparent); animation: ebl-run 1.4s linear infinite; }
+      @keyframes ebl-run { from { transform: translate3d(-100%, 0, 0) } to { transform: translate3d(340%, 0, 0) } }
+      #boot .ebl-step { margin: 0; font-family: system-ui, sans-serif; font-size: 12px; letter-spacing: 0.06em; color: #d9c8a3; }
+      #boot .ebl-tip { margin: 2px 0 0; max-width: 36em; font-family: system-ui, sans-serif; font-size: 13px; line-height: 1.4; color: rgba(243, 230, 200, 0.78); }
+      #boot .ebl-tip:empty { display: none; }
+      @media (max-height: 430px) { #boot .ebl-tip { font-size: 12px; } #boot .ebl-name { font-size: clamp(22px, 4vw, 32px); } }
+      @media (prefers-reduced-motion: reduce) { #boot .ebl-art { animation-name: ebl-show; animation-duration: 24s; } #boot .ebl-bar b { animation: none; } }
+    </style>
   </head>
   <body>
     <canvas id="view"></canvas>
     <div id="vignette"></div>
     <div id="hurt"></div>
 
-    <div id="boot">Raising the bastions…</div>
+    <div id="boot" role="status" aria-live="polite">
+      <div class="ebl-art ebl-a1"></div>
+      <div class="ebl-art ebl-a2"></div>
+      <div class="ebl-art ebl-a3"></div>
+      <div class="ebl-art ebl-a4"></div>
+      <div class="ebl-shade"></div>
+      <div class="ebl-panel">
+        <p class="ebl-kicker">Elemental Bastions</p>
+        <p class="ebl-name">Raising the bastions</p>
+        <div class="ebl-bar"><i></i><b></b></div>
+        <p class="ebl-step">Opening the gates…</p>
+        <p class="ebl-tip"></p>
+      </div>
+    </div>
 
     <div id="menu" hidden>
       <section class="panel">

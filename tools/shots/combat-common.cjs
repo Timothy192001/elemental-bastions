@@ -27,7 +27,9 @@ async function startMatch({ map = 'bastions', mode = 'siege', element = 'earth',
   const server = await serve(Number(process.env.PORT || port))
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
   const phone = !!process.env.PHONE
-  const ctx = await browser.newContext(phone ? { viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true } : { viewport: { width: 1280, height: 720 } })
+  // VIEW=WxH sets the viewport (with PHONE=1 too: a touch screen of that size, e.g. for pictures without the bars)
+  const [vw, vh] = (process.env.VIEW || (phone ? '844x390' : '1280x720')).split('x').map(Number)
+  const ctx = await browser.newContext(phone ? { viewport: { width: vw, height: vh }, isMobile: true, hasTouch: true } : { viewport: { width: vw, height: vh } })
   const page = await ctx.newPage()
   const errors = []
   page.on('pageerror', (e) => errors.push('pageerror ' + e.message))

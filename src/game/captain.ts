@@ -2241,18 +2241,26 @@ function loadAnims(): Promise<THREE.AnimationClip[]> {
   return animPromise
 }
 
-function loadModel(id: ElementId): Promise<THREE.Group | null> {
-  const key = lookKey(id)
+function loadModel(id: ElementId, trial = TRIAL_LOOK): Promise<THREE.Group | null> {
+  const key = (trial ? 'trial/' : 'rigged/') + id
   let p = modelPromise.get(key)
   if (!p) {
     p = loader
-      .loadAsync(`./models/${TRIAL_LOOK ? 'trial' : 'rigged'}/${FILE[id]}.glb`)
+      .loadAsync(`./models/${trial ? 'trial' : 'rigged'}/${FILE[id]}.glb`)
       .then((g) => {
         const scene = g.scene as THREE.Group
-        addHangBones(scene)
-        mergeSameMaterial(scene)
-        dropSwords(scene)
-        buildLods(scene)
+        // the build steps read the look; a model fetched for the other look (the menu's Trial preload) is
+        // built under its own look, then the global is put back
+        const was = TRIAL_LOOK
+        TRIAL_LOOK = trial
+        try {
+          addHangBones(scene)
+          mergeSameMaterial(scene)
+          dropSwords(scene)
+          buildLods(scene)
+        } finally {
+          TRIAL_LOOK = was
+        }
         return scene
       })
       .catch(() => null)
@@ -2261,9 +2269,10 @@ function loadModel(id: ElementId): Promise<THREE.Group | null> {
   return p
 }
 
-/** Load a model and its animations ahead of time and wait for its levels of detail (menu warm-up). */
-export async function preloadCaptain(id: ElementId): Promise<void> {
-  const [proto] = await Promise.all([loadModel(id), loadAnims()])
+/** Load a model and its animations ahead of time and wait for its levels of detail (menu warm-up).
+ *  `trial` picks the look to fetch (default: the current one), so the menu can fetch Trial models early. */
+export async function preloadCaptain(id: ElementId, trial = TRIAL_LOOK): Promise<void> {
+  const [proto] = await Promise.all([loadModel(id, trial), loadAnims()])
   if (proto) await lodsReady(proto)
 }
 
