@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { BUTTON, PAD, PAD_MAP, actionDown, actionPressed, deadzone, isDown, lookCurve, navDir, navPick, navRepeat } from './gamepad.ts'
+import { BUTTON, PAD, PAD_MAP, padStyle, padCard, PAD_NAMES, actionDown, actionPressed, deadzone, isDown, lookCurve, navDir, navPick, navRepeat } from './gamepad.ts'
 
 // dead zone: rest noise ignored, edge starts at 0, full push stays full, direction kept
 assert.deepEqual(deadzone(0.1, 0.05), [0, 0])
@@ -94,3 +94,13 @@ console.log('gamepad tests passed')
   assert.equal(got, 0)
   console.log('gamepad flick tests passed')
 }
+
+// Tim 14 Dec: the D-pad steps through the moves; PlayStation pads show shapes
+assert.deepEqual(PAD_MAP.nextMove, [BUTTON.right])
+assert.deepEqual(PAD_MAP.prevMove, [BUTTON.left])
+assert.deepEqual(PAD_MAP.block, [BUTTON.lt])
+assert.equal(padStyle('DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)'), 'ps')
+assert.equal(padStyle('Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)'), 'xbox')
+assert.equal(PAD_NAMES.ps.y, '△')
+assert.ok(padCard('ps').some(([b, w]) => b === '← →' && /attack move/.test(w)))
+

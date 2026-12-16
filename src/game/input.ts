@@ -76,8 +76,10 @@ export class Input {
   padConnected = false
   /** The controller was the last thing used (hints follow it). */
   padActive = false
+  /** the controller's name from the browser (padStyle reads PlayStation or Xbox from it) */
+  padName = ''
   /** Test hook: a fake controller state ({ axes, buttons }) used instead of the real pads. */
-  padScript: { axes: number[]; buttons: boolean[] } | null = null
+  padScript: { id?: string; axes: number[]; buttons: boolean[] } | null = null
   private padPrev: boolean[] = []
   private padIndex = -1
   private padSprint = false
@@ -380,9 +382,9 @@ export class Input {
     act.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: Math.min(1, strong + 0.3) }).catch(() => {})
   }
 
-  private readPad(): { axes: readonly number[]; buttons: readonly { pressed: boolean; value: number }[] } | null {
+  private readPad(): { id?: string; axes: readonly number[]; buttons: readonly { pressed: boolean; value: number }[] } | null {
     if (this.padScript) {
-      return { axes: this.padScript.axes, buttons: this.padScript.buttons.map((p) => ({ pressed: p, value: p ? 1 : 0 })) }
+      return { id: this.padScript.id, axes: this.padScript.axes, buttons: this.padScript.buttons.map((p) => ({ pressed: p, value: p ? 1 : 0 })) }
     }
     if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return null
     const pads = navigator.getGamepads()
@@ -417,6 +419,7 @@ export class Input {
       return
     }
     this.padConnected = true
+    this.padName = gp.id ?? ''
     const down: boolean[] = []
     for (let i = 0; i < Math.max(17, gp.buttons.length); i++) down[i] = isDown(gp.buttons[i], i)
     const prev = this.padPrev
@@ -457,6 +460,9 @@ export class Input {
       this.padSkill = actionDown(down, 'skill')
       if (actionPressed(down, prev, 'skill')) this.skillEdge = true
       if (actionPressed(down, prev, 'skillSwap')) this.skillSwapEdge = true
+      // Tim 14 Dec: the D-pad steps through the attack moves
+      if (actionPressed(down, prev, 'nextMove')) this.swapEdge = true
+      if (actionPressed(down, prev, 'prevMove')) this.swapBackEdge = true
       if (ch.dash) this.dashEdge = true
       // the right-stick click calls the Harmony Storm when there is one to call; the game decides (Step 40.3)
       if (actionPressed(down, prev, 'storm')) {

@@ -4,7 +4,7 @@
 
 /** Tips shown while a map builds (one at random). Plain hints about the game, no franchise names. */
 export const LOAD_TIPS: readonly string[] = [
-  'Sprint and dodge to slide under a swing.',
+  'Sprint and dodge: the Element Charge bursts through foes and knocks their attacks away.',
   'Hold the element button to charge a bigger shot.',
   'A timed block parries: the attacker staggers.',
   'Lock on with Tab (or tap the foe) to circle them.',

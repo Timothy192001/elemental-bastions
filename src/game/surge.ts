@@ -56,10 +56,12 @@ export const SURGE_STRIKE = {
 
 /** Awakening (D4). */
 export const AWAKEN = {
-  time: 10,
-  cap: 16,
-  damage: 1.15,
-  energy: 0.5,
+  // Tim 14 Dec: "more visual and more powerful": longer, harder hitting, cheaper moves (awaken.ts adds the
+  // aura, the echoes on every blow, the dash trail and the shock going in)
+  time: 12,
+  cap: 18,
+  damage: 1.4,
+  energy: 0.3,
   /** Release: an Ultimate at this share of damage that ends Awakening */
   release: 0.7,
 }

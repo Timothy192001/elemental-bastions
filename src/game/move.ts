@@ -98,6 +98,13 @@ export const MOVE = {
   slideSlopeG: 6.5,
   slideEnd: 2.8,
   slideMax: 1.15,
+  // Tim 14 Dec: the slide became the Element Charge (element-charge.ts): a dodge at a sprint drives forward at
+  // chargeSpeed m/s, slowing by chargeDecel m/s², for chargeTime s (about 6.5 m), upright, through foes
+  chargeSpeed: 14.5,
+  /** a charge needs at least this run speed (a bot's run reaches it; a slide needed slideFrom) */
+  chargeFrom: 3.5,
+  chargeDecel: 5,
+  chargeTime: 0.5,
 } as const
 
 // ---- Bend-flight: each element "flies" its own way ----
@@ -187,6 +194,8 @@ export interface MoveState {
   slideDirX: number
   slideDirZ: number
   slideV: number
+  /** Tim 14 Dec: this slide is an Element Charge */
+  charging: boolean
   // Bend-flight: flying now, the meter (0..1), seconds flying, seconds Jump has been held in the air.
   flying: boolean
   flightMeter: number
@@ -231,6 +240,8 @@ export interface MoveIntent {
   // Step 44: a dodge now slides (the game sets it at a sprint), and the ground's rise per metre along the move
   slide?: boolean
   slope?: number
+  /** Tim 14 Dec: the dodge at a sprint is an Element Charge instead of a slide */
+  charge?: boolean
 }
 
 export function makeMoveState(): MoveState {
@@ -271,6 +282,7 @@ export function makeMoveState(): MoveState {
     slideDirX: 0,
     slideDirZ: 1,
     slideV: 0,
+    charging: false,
     flying: false,
     flightMeter: 1,
     flightT: 0,
@@ -374,11 +386,17 @@ export function isSliding(s: MoveState): boolean {
   return s.slideT >= 0
 }
 
-function startSlide(s: MoveState): void {
+/** Is an Element Charge running (Tim 14 Dec)? */
+export function isCharging(s: MoveState): boolean {
+  return s.slideT >= 0 && s.charging
+}
+
+function startSlide(s: MoveState, charge = false): void {
   const v = Math.hypot(s.vx, s.vz) || 1
   s.slideDirX = s.vx / v
   s.slideDirZ = s.vz / v
-  s.slideV = v
+  s.slideV = charge ? Math.max(v, MOVE.chargeSpeed) : v
+  s.charging = charge
   s.slideT = 0
   s.slid = true
   s.crouchT = -1
@@ -386,6 +404,7 @@ function startSlide(s: MoveState): void {
 
 function endSlide(s: MoveState): void {
   s.slideT = -1
+  s.charging = false
   s.slideEnded = true
   s.dodgeCd = MOVE.dodgeCooldown
 }
@@ -543,8 +562,8 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
   if (it.jump) s.bufferT = MOVE.buffer
 
   // Step 44: a dodge at a sprint on the ground slides instead
-  const slideNow = !!it.dodge && !!it.slide && s.grounded && s.slideT < 0 && s.dodgeT < 0 && s.dashT < 0 && s.dodgeCd <= 0 && !s.flying && Math.hypot(s.vx, s.vz) >= MOVE.slideFrom
-  if (slideNow) startSlide(s)
+  const slideNow = !!it.dodge && !!it.slide && s.grounded && s.slideT < 0 && s.dodgeT < 0 && s.dashT < 0 && s.dodgeCd <= 0 && !s.flying && Math.hypot(s.vx, s.vz) >= (it.charge ? MOVE.chargeFrom : MOVE.slideFrom)
+  if (slideNow) startSlide(s, !!it.charge)
   // a jump or leaving the ground ends a slide (the jump keeps its speed)
   if (s.slideT >= 0 && (s.bufferT > 0 || !s.grounded)) endSlide(s)
   // Start a dodge.
@@ -622,11 +641,11 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
     s.vz = approach(s.vz, it.wantZ * k, a)
   } else if (s.slideT >= 0) {
     // Step 44: the slide slows by friction, less downhill
-    s.slideV -= (MOVE.slideDecel + (it.slope ?? 0) * MOVE.slideSlopeG) * dt
+    s.slideV -= (s.charging ? MOVE.chargeDecel : MOVE.slideDecel + (it.slope ?? 0) * MOVE.slideSlopeG) * dt
     s.slideT += dt
     s.vx = s.slideDirX * Math.max(0, s.slideV)
     s.vz = s.slideDirZ * Math.max(0, s.slideV)
-    if (s.slideV <= MOVE.slideEnd || s.slideT >= MOVE.slideMax) endSlide(s)
+    if (s.charging ? s.slideT >= MOVE.chargeTime : s.slideV <= MOVE.slideEnd || s.slideT >= MOVE.slideMax) endSlide(s)
   } else if (s.dashT >= 0) {
     // Exact distance this tick, whatever the frame rate (like the dodge).
     const t0 = s.dashT

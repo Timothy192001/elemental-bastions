@@ -20,6 +20,12 @@ const CSS = `
 #ebz-btn.on { display: block; }
 #ebz-btn.live { animation: none; box-shadow: 0 0 18px rgba(170, 215, 255, 0.9); }
 #ebz-btn:active { transform: scale(0.94); }
+#ebz-moves { display: none; gap: 4px; margin: 3px 0 2px; grid-column: 1 / -1; }
+#ebz-row.live + #ebz-moves { display: flex; }
+#ebz-moves span { position: relative; overflow: hidden; flex: 1; text-align: center; font: 600 10px/1.6 system-ui, sans-serif;
+  color: #fff6de; border-radius: 4px; background: rgba(20, 16, 30, 0.6); border: 1px solid rgba(255, 230, 170, 0.55); }
+#ebz-moves span i { position: absolute; inset: 0; right: auto; background: rgba(0, 0, 0, 0.55); }
+#ebz-moves span.ready { box-shadow: 0 0 6px rgba(255, 220, 150, 0.75); }
 @keyframes ebz-pulse { 50% { box-shadow: 0 0 28px rgba(255, 200, 120, 1); } }
 @media (max-height: 500px) { #vitals:has(#ebz-row.on) #trait { display: none; } }
 body:not(.eb-simple) #ebz-btn { right: max(12px, env(safe-area-inset-right)); bottom: 168px; width: 64px; height: 64px; }
@@ -35,13 +41,22 @@ export interface StormHudView {
   meter: number
   /** In the storm: share of its time left (0..1), or -1 when not in it. */
   left: number
+  /** In the storm: each move's wait left as a share (0 = ready). */
+  cd?: { volley: number; dive: number; rush: number; blast: number }
 }
+
+const MOVES: [keyof NonNullable<StormHudView['cd']>, string, string][] = [
+  ['volley', 'Volley', 'E'], ['blast', 'Blast', 'F'], ['dive', 'Dive', 'L'], ['rush', 'Rush', 'Q'],
+]
 
 export class StormHud {
   private row: HTMLDivElement | null = null
   private fill: HTMLElement | null = null
   private name: HTMLElement | null = null
   private btn: HTMLButtonElement | null = null
+  private moves: HTMLDivElement | null = null
+  private chips: HTMLElement[] = []
+  private lastCd = ''
   private last = ''
 
   constructor(private readonly onPress: () => void) {
@@ -61,6 +76,13 @@ export class StormHud {
       vitals.insertBefore(this.row, trait)
       this.fill = this.row.querySelector('#ebz-fill')
       this.name = this.row.querySelector('#ebz-name')
+      // the storm's moves and their waits, shown under the bar while it lasts
+      this.moves = document.createElement('div')
+      this.moves.id = 'ebz-moves'
+      const coarse = window.matchMedia('(pointer: coarse)').matches
+      this.moves.innerHTML = MOVES.map(([, n, k]) => `<span>${coarse ? n : `${n} ${k}`}<i></i></span>`).join('')
+      vitals.insertBefore(this.moves, trait)
+      this.chips = Array.from(this.moves.querySelectorAll('span'))
     }
     const touch = document.getElementById('touch')
     if (touch) {
@@ -80,6 +102,21 @@ export class StormHud {
 
   update(v: StormHudView): void {
     const live = v.left >= 0
+    if (live && v.cd) {
+      const cd = v.cd
+      const key = MOVES.map(([m]) => Math.round(cd[m] * 20)).join(',')
+      if (key !== this.lastCd) {
+        this.lastCd = key
+        MOVES.forEach(([m], i) => {
+          const c = this.chips[i]
+          if (!c) return
+          const w = Math.max(0, Math.min(1, cd[m]))
+          c.classList.toggle('ready', w <= 0)
+          const bar = c.firstElementChild as HTMLElement | null
+          if (bar) bar.style.width = `${(w * 100).toFixed(0)}%`
+        })
+      }
+    }
     const full = !live && v.meter >= 1
     const share = live ? v.left : v.meter
     const label = !v.on ? '' : full ? 'Storm ready' : 'Storm'
