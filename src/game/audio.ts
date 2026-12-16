@@ -5,8 +5,9 @@ import { FOOT, type FootSound, type Surface } from './footsteps.ts'
 import type { StrikeKind } from './rig.ts'
 import { MIX, falloff, hillBetween, muffled, pitchVary, type Ear, type Falloff, type MixGroup, type MixVolumes } from './mix.ts'
 import { Mixer } from './mixer.ts'
+import type { ElementId } from './elements.ts'
 import { VOICE, barkSound, bedLevel, gruntSound, type BattleBed, type BattleEvent, type GruntKind, type Speaker, type VoiceLine, type VoiceSound } from './voice-lines.ts'
-import { BANK, CUE_LAYERS, LOAD_ORDER, SOUND_FILES, cueScale, pickVariant, soundPath, spreadRate, stepKey, type Layer, type SoundKey } from './sound-bank.ts'
+import { BANK, CHARGE_LAYERS, CUE_LAYERS, GUARD_LAYERS, LOAD_ORDER, SOUND_FILES, cueScale, pickVariant, soundPath, spreadRate, stepKey, type Layer, type SoundKey } from './sound-bank.ts'
 
 const MUTE_KEY = 'eb_muted'
 const MAX_VOICES = 24
@@ -739,6 +740,28 @@ export class AudioBus {
   }
 
   // One element cue. size 1 = normal; bigger is louder, longer and lower.
+  /** An Element Charge setting off (recordings; the element's synth cues until they load). */
+  charge(el: ElementId, at?: SoundSpot): void {
+    this.count(`charge:${el}${at ? '' : '/me'}`)
+    const c = CHARGE_LAYERS[el]
+    let rec = false
+    this.play(at, 'effects', () => {
+      rec = this.layers(c.layers, BANK.cue * 1.1)
+    })
+    if (!rec) for (const cue of c.cues) this.element(cue, 1, at)
+  }
+
+  /** An element guard wall going up as a block starts. */
+  guardWall(el: ElementId, at?: SoundSpot): void {
+    this.count(`guard:${el}${at ? '' : '/me'}`)
+    const c = GUARD_LAYERS[el]
+    let rec = false
+    this.play(at, 'effects', () => {
+      rec = this.layers(c.layers, BANK.cue)
+    })
+    if (!rec) this.element(c.cues[0], 0.6, at)
+  }
+
   element(cue: Cue, size = 1, at?: SoundSpot, delay = 0): void {
     this.count(`el:${cue}${at ? '' : '/me'}`)
     const k = Math.min(2, Math.max(0.3, size))

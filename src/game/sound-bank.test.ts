@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { CUE_LAYERS, LOAD_ORDER, SOUND_FILES, cueScale, pickVariant, soundPath, spreadRate, stepKey, type SoundKey } from './sound-bank.ts'
+import { CHARGE_LAYERS, CUE_LAYERS, GUARD_LAYERS, LOAD_ORDER, SOUND_FILES, cueScale, pickVariant, soundPath, spreadRate, stepKey, type SoundKey } from './sound-bank.ts'
 
 // every recorded sound is loaded, once
 const keys = Object.keys(SOUND_FILES) as SoundKey[]
@@ -9,6 +9,15 @@ for (const k of LOAD_ORDER) assert.ok(SOUND_FILES[k] > 0, `${k} has recordings`)
 
 // every cue layer names a sound that exists
 for (const [cue, c] of Object.entries(CUE_LAYERS)) for (const l of c!.layers) assert.ok(l.key in SOUND_FILES, `${cue} -> ${l.key}`)
+// the Element Charge and guard walls: every element, real sounds, and a guard quieter than a charge
+for (const el of ['fire', 'water', 'earth', 'air'] as const) {
+  for (const t of [CHARGE_LAYERS, GUARD_LAYERS]) {
+    assert.ok(t[el].layers.length > 0 && t[el].cues.length > 0, el)
+    for (const l of t[el].layers) assert.ok(l.key in SOUND_FILES, `${el} -> ${l.key}`)
+  }
+  const sum = (ls: { gain: number }[]) => ls.reduce((a, l) => a + l.gain, 0)
+  assert.ok(sum(GUARD_LAYERS[el].layers) < sum(CHARGE_LAYERS[el].layers), `${el} guard quieter`)
+}
 for (const s of ['grass', 'dirt', 'stone', 'water', 'lavaRock'] as const) assert.ok(stepKey(s)!.key in SOUND_FILES)
 assert.equal(stepKey('wood'), null, 'wood keeps its synthesized knock')
 

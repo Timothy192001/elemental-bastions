@@ -164,6 +164,7 @@ export class GuardWalls {
     const x = v.x + s * GUARD_LOOK.reach
     const z = v.z + c * GUARD_LOOK.reach
     const feet = v.g + v.y
+    this.fxs.audio.guardWall(v.el, { x, y: feet + 1, z })
     if (v.el === 'earth') {
       this.fxs.earth.dustBurst(x, z, this.fxs.earth.count(8), 1.2, 0.8)
       this.fxs.earth.chunksAt(x, feet + 0.2, z, this.fxs.earth.count(3), 0.18, 3, 3, s, c)
