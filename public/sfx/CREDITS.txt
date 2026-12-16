@@ -1,4 +1,4 @@
-Sound effects in this folder are CC0 1.0 (public domain) recordings, trimmed, mixed to mono and
+Sound effects in this folder are CC0 1.0 (public domain) recordings (the spoken orders are generated, see below), trimmed, mixed to mono and
 normalised by tools/sfx/build-sfx.py. Attribution is not required; credited with thanks:
 
 - wolfwoot, Voice clip pack: male adventurer (opengameart.org/content/voice-clip-pack-male-adventurer-rpg), CC0
@@ -15,6 +15,7 @@ normalised by tools/sfx/build-sfx.py. Attribution is not required; credited with
 - William Hector, Horde war drums loop (opengameart.org/content/horde-war-drums-loop), CC0
 - Flare ignition (opengameart.org/content/flare-ignition), CC0
 - Kenney, Impact Sounds / Sci-fi Sounds (kenney.nl), CC0 1.0, via "150 CC0 combat sound effects" (opengameart.org/content/150-combat-sound-effects)
+- Spoken orders: generated with Kokoro-82M (hexgrad, Apache 2.0) by tools/sfx/make-orders.py
 - Kronbits, 200 Free SFX, CC0 1.0, via the same 150 pack
 - LEGIT Audio, Fire staff sound effects (opengameart.org/content/fire-staff-sound-effects), CC0
 - lentikula, Basic / Druid / Healing Spell Impacts, CC0 1.0, via the same 150 pack

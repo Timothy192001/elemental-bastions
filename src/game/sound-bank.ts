@@ -103,4 +103,9 @@ export const LOAD_ORDER: readonly SoundKey[] = [
   // voices and the battle (voice-lines.ts) after the fight's sounds
   'effort', 'pain', 'pain-crowd', 'cry', 'effort-big', 'yes', 'victory', 'cheer', 'horn', 'crowd',
   'crowd-loop', 'drums',
+  // spoken orders (tools/sfx/make-orders.py), the commonest first
+  'say-charge', 'say-holdLine', 'say-withMe', 'say-fallBack', 'say-forward', 'say-takeThem', 'say-helpMe',
+  'say-manDown', 'say-revive', 'say-regroup', 'say-standFast', 'say-followMe', 'say-onMe', 'say-archers',
+  'say-loose', 'say-warlord', 'say-captainSpotted', 'say-gateBreaking', 'say-gateOpen', 'say-postTaken',
+  'say-postLost',
 ]
