@@ -14739,6 +14739,65 @@ export class Game {
             glances: { made: self.glances.made, live: self.glances.live() },
           }
         },
+        /**
+         * Tim 16 Dec ("invisible walls"): every collider the fighters bump into now, checked for something drawn
+         * there: rays from above at the circle's middle and round its edge must strike a visible mesh standing at
+         * least `tall` m above the ground. Returns the bare ones with where they came from.
+         */
+        colliderAudit(tall = 0.9, max = 400) {
+          const circles = self.fillCircles()
+          const parts = self.world.colliderParts
+          const nWorld = self.world.colliders.length
+          const nFort = self.assault ? fortressColliders(self.fort, self.siegeOpen).length : 0
+          const partOf = (i: number): string => {
+            if (i >= nWorld) return i < nWorld + nFort ? 'fortress' : 'structure'
+            let name = '?'
+            for (const [from, p] of parts) if (i >= from) name = p
+            return name
+          }
+          const solid: THREE.Object3D[] = []
+          self.scene.traverseVisible((o) => {
+            const m = o as THREE.Mesh
+            if (!m.isMesh || (o as THREE.SkinnedMesh).isSkinnedMesh) return
+            const mat = (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.Material | undefined
+            if (!mat || mat.visible === false || (mat.transparent && mat.opacity < 0.2)) return
+            solid.push(o)
+          })
+          const ray = new THREE.Raycaster()
+          const down = new THREE.Vector3(0, -1, 0)
+          const from = new THREE.Vector3()
+          const bare: { i: number; part: string; x: number; z: number; r: number; top: number }[] = []
+          const counts: Record<string, { all: number; bare: number }> = {}
+          for (let i = 0; i < circles.length; i++) {
+            const c = circles[i]
+            const part = partOf(i)
+            const k = (counts[part] ??= { all: 0, bare: 0 })
+            k.all++
+            const g = heightAt(c.x, c.z)
+            let top = -Infinity
+            const spots: [number, number][] = [[0, 0]]
+            for (let a = 0; a < 6; a++) spots.push([Math.cos(a * 1.047) * c.r * 0.7, Math.sin(a * 1.047) * c.r * 0.7])
+            for (const [dx, dz] of spots) {
+              from.set(c.x + dx, g + 40, c.z + dz)
+              ray.set(from, down)
+              ray.far = 60
+              const hit = ray.intersectObjects(solid, false)
+              for (const h of hit) {
+                const gy = heightAt(h.point.x, h.point.z)
+                if (h.point.y - gy >= tall) {
+                  top = Math.max(top, h.point.y - gy)
+                  break
+                }
+              }
+              if (top >= tall) break
+            }
+            if (top < tall) {
+              k.bare++
+              if (bare.length < max) bare.push({ i, part, x: +c.x.toFixed(1), z: +c.z.toFixed(1), r: +c.r.toFixed(2), top: top === -Infinity ? -1 : +top.toFixed(2) })
+            }
+          }
+          return { total: circles.length, counts, bare }
+        },
         /** combat-depth 3: the combat runner's target and its last events */
         fightInfo() {
           return self.fight.info()

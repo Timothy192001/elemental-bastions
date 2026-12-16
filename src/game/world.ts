@@ -1,4 +1,5 @@
 import { lookFor } from './map-look.ts'
+import { ridgeRockColliders, ridgeRocks } from './ridge-rocks.ts'
 import * as THREE from 'three'
 import { seeThroughWorld } from './see-through.ts'
 import {
@@ -26,7 +27,7 @@ import { ROAD, roadX } from './outposts.ts'
 import { currentMap } from './maps.ts'
 import { buildGroundChunks, type GroundChunks } from './ground-chunks.ts'
 import { GROUND_LOD, usesLevels } from './ground-lod.ts'
-import { BOWL, HAZARDS as TERRAIN_HAZARDS, LAGOON, LAGOON_DRY, edgeCircles, heightAt, naturalHeight, ridgeColliders, RIDGES } from './terrain.ts'
+import { BOWL, HAZARDS as TERRAIN_HAZARDS, LAGOON, LAGOON_DRY, edgeCircles, heightAt, naturalHeight } from './terrain.ts'
 import { distToSegment } from './sim.ts'
 import { CITY, STONE_LOOK } from './base-plan.ts'
 import { buildBases } from './bases.ts'
@@ -54,6 +55,8 @@ export interface CoreNodes {
 
 export interface World {
   colliders: { x: number; z: number; r: number }[]
+  /** which part of the world added each run of colliders: [first index, part] (the hook `colliderAudit`) */
+  colliderParts: [number, string][]
   hazards: Hazard[]
   cores: Record<ElementId, CoreNodes>
   /** Move each core (and its collider) to its city spot in LAYOUTS now, and show the ones `show` keeps (arena). */
@@ -1127,34 +1130,16 @@ const PAD_ROUGH: Record<ElementId, number> = { earth: 0.95, fire: 0.85, air: 0.6
 
 // Grey-brown boulders heaped along each ridge crest (already at terrain height).
 function addRidgeRocks(scene: THREE.Scene): void {
-  const rand = mulberry32(4242)
   const geo = new THREE.DodecahedronGeometry(1, 0)
   const mat = new THREE.MeshStandardMaterial({ color: 0x6f675c, roughness: 0.95, flatShading: true })
   const spots: THREE.Matrix4[] = []
   const q = new THREE.Quaternion()
   const e = new THREE.Euler()
-  for (const r of RIDGES) {
-    const len = Math.hypot(r.bx - r.ax, r.bz - r.az)
-    const n = Math.ceil(len / 2.2)
-    for (let i = 0; i <= n; i++) {
-      const t = i / n
-      for (let k = 0; k < 2; k++) {
-        const side = (rand() * 2 - 1) * r.width * 0.45
-        const nx = -(r.bz - r.az) / len
-        const nz = (r.bx - r.ax) / len
-        const x = r.ax + (r.bx - r.ax) * t + nx * side
-        const z = r.az + (r.bz - r.az) * t + nz * side
-        const size = (1.2 + rand() * 1.8) * (r.width / 6)
-        e.set(rand() * 3, rand() * 3, rand() * 3)
-        q.setFromEuler(e)
-        const m = new THREE.Matrix4().compose(
-          new THREE.Vector3(x, heightAt(x, z) - size * 0.35, z),
-          q,
-          new THREE.Vector3(size * (0.8 + rand() * 0.6), size * (0.6 + rand() * 0.5), size * (0.8 + rand() * 0.6)),
-        )
-        spots.push(m)
-      }
-    }
+  // ridge-rocks.ts: the same rocks the colliders are made from
+  for (const k of ridgeRocks()) {
+    e.set(k.rx, k.ry, k.rz)
+    q.setFromEuler(e)
+    spots.push(new THREE.Matrix4().compose(new THREE.Vector3(k.x, k.y, k.z), q, new THREE.Vector3(k.size * k.sx, k.size * k.sy, k.size * k.sz)))
   }
   const mesh = new THREE.InstancedMesh(geo, mat, spots.length)
   spots.forEach((m, i) => mesh.setMatrixAt(i, m))
@@ -1170,6 +1155,11 @@ function addRidgeRocks(scene: THREE.Scene): void {
 
 export function buildWorld(scene: THREE.Scene): World {
   const colliders: { x: number; z: number; r: number }[] = []
+  const colliderParts: [number, string][] = []
+  const part = (name: string): void => {
+    colliderParts.push([colliders.length, name])
+  }
+  part('cores')
   const banners: { pivot: THREE.Object3D; phase: number }[] = []
 
   const before = new Set(scene.children)
@@ -1390,6 +1380,7 @@ export function buildWorld(scene: THREE.Scene): World {
     opacity: 0.88,
   })
 
+  part('land-props')
   const rocks: Prop[] = []
   const trunks: Prop[] = []
   const crowns: Prop[] = []
@@ -1461,15 +1452,21 @@ export function buildWorld(scene: THREE.Scene): World {
 
   // Ridges: rocky outcrops along each crest, and colliders so fighters go around them.
   addRidgeRocks(scene)
-  for (const c of ridgeColliders()) colliders.push(c)
+  // Tim 16 Dec: the ridge's tall rocks block, one each; the gaps between them are open (ridge-rocks.ts)
+  part('ridges')
+  for (const c of ridgeRockColliders()) colliders.push(c)
+  part('edge')
   // look plan Step 86: a bowl map's round field edge
   for (const c of edgeCircles()) colliders.push(c)
   // look plan Step 88: the Mirror Shrine's island and the causeways on a lake map
   const caldera = BOWL.lake ? buildCaldera(scene, BOWL.lake, BOWL.steps) : null
+  part('caldera')
   if (caldera) for (const c of caldera.colliders) colliders.push(c)
   // Trees, grass, bushes and rocks (already at terrain height); tree trunks block movement.
   const nature = buildNature(scene)
+  part('nature')
   for (const c of nature.colliders) colliders.push(c)
+  part('cities')
   // The bastions' walls, landmarks and props (bases.ts).
   const bases = cityless ? null : buildBases(scene)
   if (bases) for (const c of bases.colliders) colliders.push(c)
@@ -1477,13 +1474,16 @@ export function buildWorld(scene: THREE.Scene): World {
   if (!cityless) buildRoadLanterns(scene)
   // The Ruined Plain's fallen buildings (MASTER_PLAN 8.8; none on maps without ruins).
   buildRuins(scene)
+  part('ruins')
   for (const site of RUINS) for (const c of site.colliders) colliders.push(c)
   // The Hollow Citadel's castle (Fortress Siege 10.4; placed at world height itself).
   const fortDef = currentMap().fortress
   const fortFeats = fortDef ? fortressFeatures(fortDef) : null
   const fortLooks = fortFeats ? buildFortress(scene, fortFeats) : null
   // the props its art drew solid (yard stores, farmhouses, carts, fences, the hills' stakes)
+  part('fortress-props')
   if (fortLooks) for (const c of fortLooks.solids) colliders.push(c)
+  part('end')
   // Tim 13 Dec: soft contact shading on the ground at the foot of everything solid (contact-ao.ts); a fortress's
   // walls and gates are the game's colliders, not the world's, so they are added here for the look only
   const aoHalf = WORLD_HALF
@@ -1545,6 +1545,7 @@ export function buildWorld(scene: THREE.Scene): World {
     groundInfo: () => ground.info(),
     fortress: fortLooks,
     colliders,
+    colliderParts,
     hazards: HAZARDS,
     cores,
     placeCores(show: (id: ElementId) => boolean) {

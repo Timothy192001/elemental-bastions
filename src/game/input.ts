@@ -226,7 +226,16 @@ export class Input {
     const el = document.getElementById(id)
     if (!el) return
     el.addEventListener('pointerdown', (e) => {
-      if ((!this.simple && !always) || this.gestures.has(id)) return
+      if (!this.simple && !always) return
+      // Tim 16 Dec ("it didn't even let me use my element button ... or scroll through"): a press whose
+      // release never came (an overlay opened, the button hid, the browser dropped the touch) used to keep its
+      // entry here, and every later press on the button was ignored. A new finger now lets go of the old one.
+      const old = this.gestures.get(id)
+      if (old) {
+        if (old.pointer === e.pointerId && old.g === 'wait') return
+        this.gestures.delete(id)
+        if (old.g !== 'wait') old.fn(old.g, false)
+      }
       e.preventDefault()
       try {
         el.setPointerCapture(e.pointerId)
@@ -254,6 +263,13 @@ export class Input {
     }
     el.addEventListener('pointerup', up)
     el.addEventListener('pointercancel', up)
+    // the capture lost without a pointerup (the button hidden or moved mid-press) counts as a let-go too
+    el.addEventListener('lostpointercapture', (e) => {
+      const s = this.gestures.get(id)
+      if (!s || s.pointer !== e.pointerId) return
+      this.gestures.delete(id)
+      if (s.g !== 'wait') s.fn(s.g, false)
+    })
   }
 
   /** A still finger held long enough becomes a hold. */
