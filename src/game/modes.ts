@@ -366,7 +366,7 @@ export function normalizeSetup(raw: unknown, player: ElementId): MatchSetup {
   // combat-depth 35: a duel is always in the Ruined Plain's courtyard, you against one
   if (r.mode === 'duel' || r.mode === 'trial' || r.mode === 'arena') {
     const d = (r.duel && typeof r.duel === 'object' ? r.duel : {}) as Record<string, unknown>
-    const foe = typeof d.foe === 'string' && /^(rival-)?(fire|water|earth|air)$/.test(d.foe) ? d.foe : ORDER.find((e) => e !== player) ?? 'fire'
+    const foe = typeof d.foe === 'string' && /^(rival-)?(fire|water|earth|air)$/.test(d.foe) ? d.foe : r.mode === 'arena' ? (player === 'water' ? 'fire' : 'water') : ORDER.find((e) => e !== player) ?? 'fire'
     const rounds = d.rounds === 1 || d.rounds === 5 ? d.rounds : 3
     const dojo = typeof d.dojo === 'string' && ['stand', 'block', 'attack2s', 'peril5s', 'bot'].includes(d.dojo) ? d.dojo : null
     const trial = r.mode === 'trial'

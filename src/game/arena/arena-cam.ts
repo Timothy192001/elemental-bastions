@@ -2,8 +2,8 @@
 // The look of the reference clip: a third-person camera that tracks the opponent instead of the mouse.
 export const ARENA_CAM = {
   /** pitch above the horizon (rad) and distance behind the player (m), before the foe pushes it out */
-  pitch: 0.42,
-  dist: 9,
+  pitch: 0.46,
+  dist: 7.4,
   /** extra field of view (degrees) on top of the usual 58 */
   fovAdd: 12,
   /** the camera swings behind the player toward the foe at this rate (per second) */

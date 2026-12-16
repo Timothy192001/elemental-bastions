@@ -147,6 +147,7 @@ import { RAIN, normalizeWeather, pickWeather, weatherLook, type Weather } from '
 import { WeatherFX } from './weather-fx.ts'
 import { makeMotion, type MotionPose } from './rig.ts'
 import { YAW_EASE, animInterval, easeYaw, wrapAngle, yawRate } from './smooth.ts'
+import { ARENA_MOVE, applyArenaMove } from './arena/arena-move.ts'
 import { ARENA_CAM, frameFoe, swingYaw, yawToward } from './arena/arena-cam.ts'
 import { CAPTAIN_BUILDS, COAT, CROWD_LEVEL, RIM, cutIsKick, setDuelCuts, harmonizeCaptain, loadCaptain, makeCaptainState, preloadCaptain, restartCaptain, trialLook, useTrialLook, type Captain } from './captain.ts'
 import { Crowd } from './crowd.ts'
@@ -1198,6 +1199,7 @@ export class Game {
   private arenaX = 0
   private arenaZ = 0
   private arenaExtra = 0
+  private arenaPuffT = 0
   private teamColors: TeamColors = 'element'
   // Closest the camera may zoom (the camClose test hook lowers it for close-up screenshots).
   private camMin = 5.2
@@ -2391,6 +2393,7 @@ export class Game {
       this.camDist = ARENA_CAM.dist
     }
     this.arenaX = this.arenaZ = this.arenaExtra = 0
+    applyArenaMove(this.mode.id === 'arena') // arcade run, dodge-dash and jump (arena/arena-move.ts)
     el('btn-art').classList.add('sig')
     this.harmonist = normalizeBender(this.setup.bender) === 'harmonist'
     this.harmonyI = 0
@@ -4097,6 +4100,15 @@ export class Game {
         let strafe = this.input.strafe
         const mag = Math.hypot(forward, strafe)
         if (this.input.sprint && mag > 0.2) speed *= MOVE_FEEL.sprint
+        if (this.mode.id === 'arena') {
+          speed *= ARENA_MOVE.runK
+          // dust kicked up by the feet while running
+          this.arenaPuffT -= dt
+          if (this.arenaPuffT <= 0 && f.mv.grounded && Math.hypot(f.mv.vx, f.mv.vz) > ARENA_MOVE.puffFrom) {
+            this.arenaPuffT = ARENA_MOVE.puffEvery
+            this.sprintPuff(f, f.x, f.z, footSurface(f.x, f.z, (a, b) => this.world.wetAt(a, b)), 3)
+          }
+        }
         // Step 36.1: a sprint's first push throws up a puff at the feet
         const sprinting = this.input.sprint && mag > 0.2 && f.mv.grounded && !stunned
         if (sprinting && !this.sprintWas) this.sprintPuff(f, f.x, f.z, footSurface(f.x, f.z, (a, b) => this.world.wetAt(a, b)), SPRINT_FX.burst)
@@ -6635,6 +6647,13 @@ export class Game {
       foes.push({ id: o.id, x: o.x, z: o.z, alive: true, hidden: false })
     }
     stepStance(this.stance, this.stanceMode, nearest, this.fightAgo < LOCK.fightFor, this.lockHeld, dt)
+    // Arena Duel: always locked on to the rival, so you run, strafe and back-pedal facing them
+    if (this.mode.id === 'arena' && this.duelFoe?.alive) {
+      this.stance.on = true
+      this.lockId = this.duelFoe.id
+      this.lockHidden = 0
+      return
+    }
     if (!this.stance.on) {
       this.lockId = -1
       this.lockHidden = 0
