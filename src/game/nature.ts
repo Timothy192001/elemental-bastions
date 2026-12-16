@@ -127,6 +127,8 @@ function flatNormal(): THREE.DataTexture {
 export const GROUND_DETAIL = {
   bomb: { value: 1 },
   tri: { value: 1 },
+  /** Arena Duel's steppe: olive-yellow grass, less bare dirt, no mud (1 on that map, else 0) */
+  steppe: { value: 0 },
   /** Step 94.3: cloud shadows drifting over the ground (the map's `look.cloudShadow` on Medium / High, 0 on Low) and
    *  their clock (seconds; `nature.update`) */
   cloud: { value: 0 },
@@ -205,6 +207,7 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
     Object.assign(shader.uniforms, u)
     shader.uniforms.uWet = WET
     shader.uniforms.uBomb = GROUND_DETAIL.bomb
+    shader.uniforms.uSteppe = GROUND_DETAIL.steppe
     shader.uniforms.uTri = GROUND_DETAIL.tri
     shader.uniforms.uCloud = GROUND_DETAIL.cloud
     shader.uniforms.uCloudT = GROUND_DETAIL.cloudT
@@ -234,6 +237,7 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
         uniform float uWet;
         uniform float uDry;
         uniform float uBomb;
+        uniform float uSteppe;
         uniform float uTri;
         uniform float uCloud;
         uniform float uCloudT;
@@ -305,6 +309,14 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
             d = mix(d, d * vec3(1.18, 1.1, 0.98), uDry * 0.6);
             gWetW *= 1.0 - uDry * 0.9;
             gDirtW *= 1.0 - uDry * 0.3;
+          }
+          if (uSteppe > 0.0) {
+            // olive / yellow-green grass with mottled brown dirt patches (less tan, less bare)
+            float gl2 = dot(g, vec3(0.3, 0.59, 0.11));
+            g = mix(g, gl2 * vec3(1.18, 1.3, 0.5) + vec3(0.012, 0.022, 0.0), uSteppe * 0.8);
+            d = mix(d, d * vec3(0.92, 0.78, 0.62), uSteppe * 0.7);
+            gDirtW = mix(gDirtW, smoothstep(0.58, 0.72, patchy) * 0.8, uSteppe);
+            gWetW *= 1.0 - uSteppe;
           }
           vec3 mud = d * vec3(0.52, 0.44, 0.36);
           vec3 detail = mix(mix(mix(g, d, gDirtW), mud, gWetW), r, gRockW);

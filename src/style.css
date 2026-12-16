@@ -850,3 +850,6 @@ body.ebf-paused :is(.ebs-settings-button, .ebt-help) { display: none !important;
   outline-offset: 3px;
   box-shadow: 0 0 0 6px rgba(243, 210, 122, 0.25) !important;
 }
+
+/* Arena Duel (m2.5): no Challenge chip, no hint text over the field */
+body.eb-arena #ebb-challenge { display: none !important; }

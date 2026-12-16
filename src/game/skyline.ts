@@ -10,6 +10,12 @@ export const FAR_RIDGES = [
   { r: 460, lo: 55, hi: 135, color: 0x5d6b70, seed: 4.1, trees: false },
   { r: 620, lo: 95, hi: 210, color: 0x7f8c99, seed: 8.3, trees: false },
 ]
+/** Arena Duel's steppe: rolling grassy hills in olive and yellow-green, no pine band. */
+export const STEPPE_RIDGES = [
+  { r: 330, lo: 14, hi: 34, color: 0x8a9440, seed: 1.7, trees: false },
+  { r: 460, lo: 30, hi: 78, color: 0x93a14f, seed: 4.1, trees: false },
+  { r: 620, lo: 60, hi: 140, color: 0x9fae7a, seed: 8.3, trees: false },
+]
 export const SKYLINE = { segments: 256, foot: -30, snowFrom: 0.82 }
 /** Look plan Step 68: the nearest ridge is forested: tree tips (m tall, about every `every` m) along its top. */
 export const TREELINE = { every: 5, tall: 7, segmentsPer: 4 }
@@ -39,30 +45,31 @@ export function ridgeShape(seed: number, a: number): number {
   return Math.min(1, Math.max(0, t * t * (3 - 2 * t)))
 }
 
-export function ridgeHeight(layer: number, a: number): number {
-  const L = FAR_RIDGES[layer]
+export function ridgeHeight(layer: number, a: number, set: typeof FAR_RIDGES = FAR_RIDGES): number {
+  const L = set[layer]
   return L.lo + (L.hi - L.lo) * ridgeShape(L.seed, a)
 }
 
 /** Build the layers round (cx, cz) at ground height y0; returns what was added. */
-export function buildFarRidges(scene: THREE.Scene, y0 = 0): THREE.Object3D[] {
+export function buildFarRidges(scene: THREE.Scene, y0 = 0, steppe = false): THREE.Object3D[] {
+  const layers = steppe ? STEPPE_RIDGES : FAR_RIDGES
   if (!hazeChunkOk()) return []
   const out: THREE.Object3D[] = []
-  FAR_RIDGES.forEach((L, li) => {
+  layers.forEach((L, li) => {
     const n = SKYLINE.segments * (L.trees ? TREELINE.segmentsPer : 1)
     const pos = new Float32Array((n + 1) * 2 * 3)
     const col = new Float32Array((n + 1) * 2 * 3)
     const idx: number[] = []
     const base = new THREE.Color(L.color)
-    const top = base.clone().lerp(new THREE.Color(0xdfe6ec), li === FAR_RIDGES.length - 1 ? 0.25 : 0.12)
+    const top = base.clone().lerp(new THREE.Color(0xdfe6ec), li === layers.length - 1 ? 0.25 : 0.12)
     for (let i = 0; i <= n; i++) {
       const a = (i / n) * Math.PI * 2
       const tip = L.trees ? treeTip(a, L.r) : 0
-      const h = ridgeHeight(li, a) + tip
+      const h = ridgeHeight(li, a, layers) + tip
       const x = Math.sin(a) * L.r
       const z = Math.cos(a) * L.r
       pos.set([x, y0 + SKYLINE.foot, z, x, y0 + h, z], i * 6)
-      const snow = li === FAR_RIDGES.length - 1 ? Math.max(0, (ridgeShape(L.seed, a) - SKYLINE.snowFrom) / (1 - SKYLINE.snowFrom)) : 0
+      const snow = !steppe && li === layers.length - 1 ? Math.max(0, (ridgeShape(L.seed, a) - SKYLINE.snowFrom) / (1 - SKYLINE.snowFrom)) : 0
       const c = top.clone().lerp(new THREE.Color(0xf2f4f6), snow * 0.7)
       if (L.trees) c.copy(base).multiplyScalar(0.85 + (tip / TREELINE.tall) * 0.1)
       col.set([base.r * 0.8, base.g * 0.8, base.b * 0.8, c.r, c.g, c.b], i * 6)

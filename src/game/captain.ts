@@ -2586,6 +2586,62 @@ export function harmonizeCaptain(c: Captain, el: ElementId): void {
   c.animator.stance = EMBLEM_GLOW[el]
 }
 
+// ---- Arena Duel outfits (milestone 2.5) --------------------------------------------------------------
+// Original martial-arts clothes on the Trial bodies, through a colour uniform like the Harmonist's black (the
+// texture's shading is kept, multiplied in): the earth fighter in tan / beige robes with wrapped feet, the water
+// rival in a blue tunic. Gold trim, skin and the medallion stay.
+const OUTFITS: Record<string, [RegExp, number, number | null][]> = {
+  robe: [
+    [/(torso|limb|leg|gauntlet)_lacquer/, 0x9a7640, 0.85],
+    [/(^|_)fabric$|torso_cloth/, 0xc2a874, 0.92],
+    [/leather$|leg_sole/, 0xb09a68, 0.92],
+  ],
+  tunic: [
+    [/(torso|limb|leg|gauntlet)_lacquer/, 0x2f6fc4, 0.7],
+    [/(^|_)fabric$|torso_cloth/, 0x4f93e0, 0.85],
+    [/leather$|leg_sole/, 0x24416e, 0.9],
+  ],
+}
+const OUTFIT_FRAG = `
+  float ebOl = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+  diffuseColor.rgb = uOutfit * (0.25 + 1.05 * ebOl);`
+
+/** Dress a captain in an Arena Duel outfit (once per captain). */
+export function outfitCaptain(c: Captain, kind: 'robe' | 'tunic'): void {
+  const root = c.root
+  if (root.userData.outfit === kind) return
+  root.userData.outfit = kind
+  const mats = new Set<THREE.MeshStandardMaterial>()
+  root.traverse((o) => {
+    const m = o as THREE.Mesh
+    if (m.isMesh && m.material && !Array.isArray(m.material)) mats.add(m.material as THREE.MeshStandardMaterial)
+  })
+  for (const mat of mats) {
+    if (mat.userData.outfitDone) continue
+    const part = OUTFITS[kind].find(([re]) => re.test(mat.name ?? ''))
+    if (!part) continue
+    mat.userData.outfitDone = true
+    const tint = new THREE.Color(part[1])
+    const prev = mat.onBeforeCompile
+    const prevKey = mat.customProgramCacheKey()
+    mat.onBeforeCompile = (sh, r) => {
+      prev.call(mat, sh, r)
+      sh.uniforms.uOutfit = { value: tint }
+      sh.fragmentShader = 'uniform vec3 uOutfit;\n' + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n' + OUTFIT_FRAG)
+    }
+    mat.customProgramCacheKey = () => prevKey + '|eb-outfit'
+    mat.color.setRGB(1, 1, 1)
+    if (part[2] !== null) {
+      mat.metalness = 0
+      mat.metalnessMap = null
+      mat.roughness = part[2]
+      mat.roughnessMap = null
+      mat.envMapIntensity = 0.45
+    }
+    mat.needsUpdate = true
+  }
+}
+
 // A drawn katana in the right hand: the handle lies across the palm in the crease at the base of the
 // fingers (so the fingers can wrap it), the guard just past the index finger, the blade out past the
 // thumb side.

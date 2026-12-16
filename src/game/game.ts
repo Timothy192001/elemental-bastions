@@ -149,7 +149,7 @@ import { makeMotion, type MotionPose } from './rig.ts'
 import { YAW_EASE, animInterval, easeYaw, wrapAngle, yawRate } from './smooth.ts'
 import { ARENA_MOVE, applyArenaMove } from './arena/arena-move.ts'
 import { ARENA_CAM, frameFoe, swingYaw, yawToward } from './arena/arena-cam.ts'
-import { CAPTAIN_BUILDS, COAT, CROWD_LEVEL, RIM, cutIsKick, setDuelCuts, harmonizeCaptain, loadCaptain, makeCaptainState, preloadCaptain, restartCaptain, trialLook, useTrialLook, type Captain } from './captain.ts'
+import { CAPTAIN_BUILDS, COAT, CROWD_LEVEL, RIM, cutIsKick, setDuelCuts, harmonizeCaptain, outfitCaptain, loadCaptain, makeCaptainState, preloadCaptain, restartCaptain, trialLook, useTrialLook, type Captain } from './captain.ts'
 import { Crowd } from './crowd.ts'
 import {
   HORDE, H_DEAD, H_HOLD, H_MARCH, clearHorde, countNear, eachNear, hitArc, hitArea, hordeCap, hurtHorde, nearestHorde, newHorde, orderLine,
@@ -1251,6 +1251,7 @@ export class Game {
     const look = lookFor(currentMap().id)
     GROUND_DETAIL.bomb.value = this.perf.tier === 'low' ? 0 : look.bomb
     GROUND_DETAIL.tri.value = look.triplanar ? 1 : 0
+    GROUND_DETAIL.steppe.value = currentMap().steppe ? 1 : 0
     GROUND_DETAIL.cloud.value = this.perf.tier === 'low' ? 0 : look.cloudShadow ?? 0
   }
 
@@ -2169,6 +2170,7 @@ export class Game {
       useTrialLook(trial)
       this.capFree.clear()
     }
+    for (const [k, v] of this.capFree) this.capFree.set(k, v.filter((c) => !c.root.userData.outfit))
     // the map (MASTER_PLAN 8.7): rebuilt only when it differs from the one standing
     this.loadMap(this.setup.map ?? DEFAULT_MAP)
     // an arena (the Ruined Plain): the Heartstone, your core, stands in the middle; the others wait hidden outside
@@ -2455,6 +2457,7 @@ export class Game {
         ? 'Stick to run. Drag the right side to look. Punch, Jump, an attack button and a skill button (swipe them to change move).'
         : 'WASD runs. Mouse looks. Click punches. Q dashes (hold S to dash backward). E attacks (R swaps), F is your skill (T swaps), Z opens the move wheel. Double jump then punch to ground pound.',
     )
+    if (this.mode.id === 'arena') this.hint('') // Arena Duel: no tutorial text mid-screen
     this.hintT = 10
     this.audio.unlock()
     this.audio.ui()
@@ -6587,6 +6590,7 @@ export class Game {
     f.capLeaving = false
     fig.anim = null
     fig.bodyMat = fig.owned[0] as THREE.MeshStandardMaterial
+    if (cap.root.userData.outfit) return // Arena Duel's clothes: never pooled for another mode
     const free = this.capFree.get(cap.id) ?? []
     free.push(cap)
     this.capFree.set(cap.id, free)
@@ -6868,6 +6872,8 @@ export class Game {
     if (!anim) return
     // the Harmonist's all-element look (9.5); the medallion and the punches follow the element in use
     if (((f.role === 'player' && this.harmonist) || f.hero === 'harmonist') && anim.root.userData.harmEl !== f.bendEl) harmonizeCaptain(anim, f.bendEl)
+    // Arena Duel's own clothes (m2.5): tan robes for the earth fighter, a blue tunic for the water rival
+    if (this.mode.id === 'arena' && (f.skin === 'earth' || f.skin === 'water')) outfitCaptain(anim, f.skin === 'earth' ? 'robe' : 'tunic')
     // the Hollow Legion's look on a lent or worn captain (9.4); off again when the captain goes back to the pool
     legionCaptain(anim, f.legion ? LEGION.tint[f.legion] : 0)
     // element marks (look plan Step 22): this captain shows the fighter it is drawing now (lent captains too)
@@ -11395,6 +11401,7 @@ export class Game {
     }
     rims.end()
     document.body.classList.toggle('eb-classic', !this.depth)
+    document.body.classList.toggle('eb-arena', this.mode.id === 'arena')
     if (!me || !this.depth) {
       this.fightHud.hide()
       this.surgeTouch?.look('hidden', '')
@@ -14212,7 +14219,7 @@ export class Game {
       })
     }
     const fine = !this.coarse()
-    this.lookmsg.hidden = !(this.phase === 'play' && fine && !this.input.pointerLocked && !this.input.padActive)
+    this.lookmsg.hidden = this.mode.id === 'arena' || !(this.phase === 'play' && fine && !this.input.pointerLocked && !this.input.padActive)
   }
 
   private objectiveText(): string {

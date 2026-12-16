@@ -517,6 +517,7 @@ function* paintRows(size: number, data: Uint8ClampedArray): Generator<void> {
   const fortress = !!currentMap().fortress
   const roadMap = !!currentMap().fortress?.road
   const noCities = fortress || !!currentMap().arena
+  const steppe = !!currentMap().steppe // Arena Duel: one grassy biome, no plaza or roads
   const field = new Float32Array(CN * CN * CH)
   for (let cy = 0; cy < CN; cy++) {
     for (let cx = 0; cx < CN; cx++) {
@@ -574,6 +575,10 @@ function* paintRows(size: number, data: Uint8ClampedArray): Generator<void> {
       }
       const x = (px / (size - 1) - 0.5) * world
       const z = (py / (size - 1) - 0.5) * world
+      if (steppe) {
+        S[0] = 1
+        S[1] = S[2] = S[3] = 0
+      }
       const nl = S[5]
       const nm = S[6]
       gFine = hash2(Math.floor(x * 3.3), Math.floor(z * 3.3))
@@ -638,7 +643,7 @@ function* paintRows(size: number, data: Uint8ClampedArray): Generator<void> {
 
       // central plaza: flagstones with an element-coloured inlay ring
       const cd = Math.sqrt(x * x + z * z)
-      if (cd < 17 && !fortress) {
+      if (cd < 17 && !fortress && !steppe) {
         const k = 1 - smooth(11.5, 16.5, cd + (noise(x * 0.4, z * 0.4) - 0.5) * 3)
         if (k > 0) {
           flags(x, z, 1.5, 0.3)
@@ -1504,9 +1509,9 @@ export function buildWorld(scene: THREE.Scene): World {
   buildBackdrop(scene, currentMap().backdrop ?? null)
   // Look plan Step 75.3: layered far mountains in haze on maps with no backdrop (not the citadel's road)
   const farRidges = !currentMap().backdrop && !currentMap().fortress
-  if (farRidges) buildFarRidges(scene)
+  if (farRidges) buildFarRidges(scene, 0, !!currentMap().steppe)
   // Step 77: birds over the field and, past the far ridges, a distant battle
-  const life = buildLife(scene, farRidges)
+  const life = buildLife(scene, farRidges && !currentMap().steppe)
 
   // Everything above was placed on flat ground at y = 0: lift it onto the terrain.
   for (const child of scene.children) {
