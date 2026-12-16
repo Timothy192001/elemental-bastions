@@ -32,6 +32,9 @@
       #boot .ebl-a4 { background-image: url(./loading/fight-4.jpg); animation-delay: 11s, 11s; }
       @keyframes ebl-show { 0% { opacity: 0 } 6% { opacity: 1 } 25% { opacity: 1 } 31% { opacity: 0 } 100% { opacity: 0 } }
       @keyframes ebl-drift { 0% { transform: scale(1.02) translate3d(-1%, 0.5%, 0) } 31% { transform: scale(1.1) translate3d(1.2%, -0.6%, 0) } 100% { transform: scale(1.1) translate3d(1.2%, -0.6%, 0) } }
+      #boot .ebl-film { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 0.9s ease; pointer-events: none; }
+      #boot .ebl-film.on { opacity: 1; }
+      #boot.ebl-filmed .ebl-art { animation-play-state: paused; visibility: hidden; }
       #boot .ebl-shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(10, 8, 6, 0.55) 0%, rgba(10, 8, 6, 0) 28%, rgba(10, 8, 6, 0) 52%, rgba(10, 8, 6, 0.88) 100%), radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(5, 4, 3, 0.6) 100%); }
       #boot .ebl-panel { position: absolute; left: max(22px, env(safe-area-inset-left)); right: max(22px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom)); display: grid; gap: 6px; max-width: 640px; }
       #boot .ebl-kicker { margin: 0; font-size: 11px; letter-spacing: 0.26em; text-transform: uppercase; color: #e2b84a; }
@@ -57,6 +60,24 @@
       <div class="ebl-art ebl-a2"></div>
       <div class="ebl-art ebl-a3"></div>
       <div class="ebl-art ebl-a4"></div>
+      <video class="ebl-film" muted loop playsinline disablepictureinpicture preload="none" poster="./loading/fight-1.jpg" data-src="./loading/trailer.mp4" aria-hidden="true"></video>
+      <script>
+        // the trailer (Tim 16 Dec): plays over the stills once it can; never with Save-Data or reduced motion
+        ;(function () {
+          var v = document.querySelector('#boot .ebl-film')
+          if (!v) return
+          var c = navigator.connection
+          if ((c && c.saveData) || matchMedia('(prefers-reduced-motion: reduce)').matches) return v.remove()
+          v.addEventListener('playing', function () {
+            v.classList.add('on')
+            setTimeout(function () { var b = document.getElementById('boot'); if (b && v.classList.contains('on')) b.classList.add('ebl-filmed') }, 950)
+          })
+          v.src = v.getAttribute('data-src')
+          v.preload = 'auto'
+          var p = v.play()
+          if (p && p.catch) p.catch(function () {})
+        })()
+      </script>
       <div class="ebl-shade"></div>
       <div class="ebl-panel">
         <p class="ebl-kicker">Elemental Bastions</p>

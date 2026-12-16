@@ -354,6 +354,10 @@ export class CaptainAnimator {
   get actionKey(): string {
     return this.overKey
   }
+  /** The clip of the full-body action playing now (test hook: a stun must never play a fall). */
+  get playingClip(): string {
+    return this.overUntil > 0 && this.over ? this.over.getClip().name : ''
+  }
   /** The full-body action playing now (test hook: which kata a technique started). */
   get playing(): string {
     return this.overUntil > 0 ? this.overKey : ''
@@ -786,9 +790,12 @@ export class CaptainAnimator {
       this.hurtT <= 0 &&
       this.overUntil <= 0
     ) {
-      // (while a stagger stops them, its flinch holds: the knockback clip below is a full fall)
+      // A stun (a blow bounced off a block, the Element Charge's disarm, Lightning, Ice Prison) is shown on the
+      // feet: Hit_Knockback is a full fall onto the back, and played here it put both duellists on the ground
+      // every time a blow was blocked (Tim 16 Dec: "on the duel mode and the trial both player fall to the
+      // ground"). A real knockdown has its own fall and get-up above (`downT`).
       this.hurtT = 0.5
-      this.start('hurt', this.action('hurt', s.stunned ? 'Hit_Knockback' : 'Hit_Chest'), s.stunned ? 0.6 : 0.3, 1.2)
+      this.start('hurt', this.action(s.stunned ? 'stun' : 'hurt', s.stunned ? 'Hit_Head' : 'Hit_Chest'), s.stunned ? 0.45 : 0.3, 1.2)
     }
     this.lastStep = s.comboStep
 

@@ -1310,6 +1310,8 @@ export class Game {
   private pendingBends: PendingBend[] = []
   private tapBuf = 0
   private simFrozen = false
+  /** test hook filmLook: the frame loop stands aside while a capture steps and draws each frame itself */
+  private filmHold = false
   private chargeOrb: THREE.Mesh | null = null
   // Bend-flight props for the player: fire jet flames, water spout, earth slab, launch pillars.
   private flyProps: {
@@ -1820,6 +1822,11 @@ export class Game {
 
   private frame = (now: number): void => {
     requestAnimationFrame(this.frame)
+    // test hook filmLook: frames are stepped and drawn one by one by the capture (trailer.cjs) instead
+    if (this.filmHold) {
+      this.last = now
+      return
+    }
     this.feel.remove()
     const elapsed = (now - this.last) / 1000
     this.last = now
@@ -15157,7 +15164,7 @@ export class Game {
           const p = self.player()
           const f = self.duelFoe
           if (!d || !p || !f) return { active: false }
-          return { active: true, phase: d.phase, round: d.round, wins: d.wins, t: +d.t.toFixed(1), status: d.status, view: self.view.duel?.status, standoff: !!self.sOff, player: { x: p.x, z: p.z, hp: +p.hp.toFixed(1), alive: p.alive }, foe: { id: f.id, x: f.x, z: f.z, hp: +f.hp.toFixed(1), maxHp: f.maxHp, alive: f.alive } }
+          return { active: true, phase: d.phase, round: d.round, wins: d.wins, t: +d.t.toFixed(1), status: d.status, view: self.view.duel?.status, standoff: !!self.sOff, player: { id: p.id, x: p.x, z: p.z, hp: +p.hp.toFixed(1), alive: p.alive }, foe: { id: f.id, x: f.x, z: f.z, hp: +f.hp.toFixed(1), maxHp: f.maxHp, alive: f.alive } }
         },
         /** The loading screen (Tim 16 Dec): is it up, is a match held behind it, and how the last loads went */
         loadInfo() {
@@ -15324,7 +15331,7 @@ export class Game {
         /** Test hook: one fighter by id (health, stun, height, place). */
         unit(id: number) {
           const f = self.fighters.find((o) => o.id === id)
-          return f ? { id: f.id, x: f.x, z: f.z, hp: f.hp, y: f.mv.y, stunT: f.stunT, alive: f.alive } : null
+          return f ? { id: f.id, x: f.x, z: f.z, hp: f.hp, y: f.mv.y, stunT: f.stunT, downT: f.downT, alive: f.alive, act: f.figure.anim?.animator.playing ?? null, clip: f.figure.anim?.animator.playingClip ?? null, grounded: f.mv.grounded } : null
         },
         /** Test hook (look plan Step 95): every live bot's id, side and place, for the stuck-fighter check. */
         fighterSpots() {
@@ -15401,6 +15408,15 @@ export class Game {
           return { hp: p.hp, stunT: p.stunT, staggers: p.staggersN }
         },
         /** Test hook: set the player's health share (0..1). */
+        /** Test hook (trailer capture): hide the lock-on diamond while filming */
+        filmLook(on: boolean) {
+          self.lockMark.visible = !on
+          self.filmHold = on
+        },
+        /** Test hook (trailer capture): both duellists back to full health, so a filmed fight never ends */
+        duelHeal() {
+          for (const f of [self.player(), self.duelFoe as Fighter | null]) if (f && f.alive) f.hp = f.maxHp
+        },
         setHealth(share: number) {
           const p = self.player()
           if (p) p.hp = p.maxHp * share
@@ -15460,7 +15476,8 @@ export class Game {
           return { builds: CAPTAIN_BUILDS.slice(), free, lent, programs: self.renderer.info.programs?.length ?? 0, fighters: self.fighters.length }
         },
         /** Test hook (MASTER_PLAN 8.3): average ms per frame of the sim, the visuals and the render over `n` frames. */
-        frameCost(n = 30, simulate = true) {
+        /** `at`: the visuals' clock in seconds (frame-by-frame capture, so time-driven shaders run at game pace) */
+        frameCost(n = 30, simulate = true, at?: number) {
           const info = self.renderer.info
           let sim = 0
           let vis = 0
@@ -15474,7 +15491,7 @@ export class Game {
             if (simulate) self.updateSim(1 / 30, 1 / 30)
             const t1 = performance.now()
             self.updateCamera(1 / 30, { dx: 0, dy: 0, wheel: 0 })
-            self.updateVisuals(t1 / 1000)
+            self.updateVisuals(at !== undefined ? at + i / 30 : t1 / 1000)
             self.camera.updateMatrixWorld()
             const t2 = performance.now()
             info.reset()

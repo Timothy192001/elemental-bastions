@@ -13,6 +13,14 @@ function part(sel: string): HTMLElement | null {
   return root()?.querySelector<HTMLElement>(sel) ?? null
 }
 
+/** The trailer (index.html starts it on the first load): running while the screen is up, paused while it is not. */
+function film(on: boolean): void {
+  const v = part('.ebl-film') as HTMLVideoElement | null
+  if (!v || !v.src) return
+  if (on) void v.play().catch(() => {})
+  else v.pause()
+}
+
 function setBar(share: number, jump = false): void {
   shown = jump ? share : barShare(shown, share)
   const bar = part('.ebl-bar i')
@@ -72,6 +80,7 @@ export async function showMatchLoad(map: string, mode: string): Promise<void> {
   el.hidden = false
   void el.offsetWidth
   el.classList.remove('ebl-out')
+  film(true)
   await frames(2)
 }
 
@@ -90,7 +99,10 @@ export function liftLoad(): Promise<void> {
   el.classList.add('ebl-out')
   return new Promise((res) =>
     setTimeout(() => {
-      if (!up) el.hidden = true
+      if (!up) {
+        el.hidden = true
+        film(false)
+      }
       res()
     }, LOAD.fade * 1000 + 50),
   )

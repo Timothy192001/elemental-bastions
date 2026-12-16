@@ -1,5 +1,5 @@
 // Offline cache. Bump VERSION when you ship a new build so phones drop old files.
-const VERSION = 'bastions-2026-12-16-loading-screen'
+const VERSION = 'bastions-2026-12-16-trailer'
 
 // The character models (~16 MB of .glb) live in their own cache that outlives VERSION: a new build used to
 // throw them away and phones downloaded all of them again, though they rarely change. Each model is checked
@@ -80,6 +80,9 @@ function remember(cache, req, res) {
 self.addEventListener('fetch', (event) => {
   const req = event.request
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return
+  // video (the loading screen's trailer) is fetched in ranges; Safari will not play a whole-file answer to a range
+  // request, so it goes straight to the network (and the browser's own cache)
+  if (/\.(mp4|webm)$/.test(new URL(req.url).pathname)) return
   const isPage = req.mode === 'navigate'
   if (!isPage && isModel(new URL(req.url))) {
     event.respondWith(model(req))
