@@ -1,19 +1,21 @@
 // Trial mode people (Tim 16 Dec: "take the new Fogline design for the characters ... but put the elemental
 // samurai outfits on them"). Each element's captain keeps his samurai armour, skeleton, bind pose and
-// clips; his face, hands, eyes, brows and hair are swapped for a Fogline Forge soldier's (MakeHuman CC0
-// bodies, via Tim's Character Forge): the head and neck and both hands are cut out of the soldier's skin
-// (triangles whose corners are carried mostly by Head / neck_01 / hand / finger bones) and moved, with his
-// eyes, brows, lashes and hair, from the soldier's bind pose to the captain's, each vertex with its own
-// bones (linear blend skinning with M = captainBind * soldierInverseBind per bone), normals too. Both use
+// clips; his face, eyes, brows and hair are swapped for a Fogline Forge soldier's (MakeHuman CC0
+// bodies, via Tim's Character Forge): the head and neck are cut out of the soldier's skin (triangles
+// whose corners are carried mostly by Head / neck_01) and moved, with his eyes, brows, lashes and hair,
+// from the soldier's bind pose to the captain's, each vertex with its own bones (linear blend skinning
+// with M = captainBind * soldierInverseBind per bone), normals too, and the head grown by HEAD (1.08) to
+// the taller captain. The captain keeps his own hands (the soldier's poked through the gauntlets),
+// tinted to the new face's skin colour (linear-space ratio of the averaged skin texels). Both use
 // the same 65 UAL bones. The reverse of Fogline's tools/forge/eb_soldier.mjs.
 //
 //   node tools/rigging/trial_people.mjs <captain.glb> <fogline soldier_N.glb> <out.glb>
 // Needs @gltf-transform/core, /extensions, /functions and meshoptimizer where it runs (Fogline has them).
-// Part names stay the captain's (fire_face_skin, fire_hand_skin, fire_eyes, fire_brows, fire_hair) so
+// Part names stay the captain's (fire_face_skin, fire_eyes, fire_brows, fire_hair) so
 // captain.ts's skin, face rig, hand rig and hair code treat them as before; the lashes are fire_lashes.
 import { NodeIO } from '@gltf-transform/core'
 import { ALL_EXTENSIONS, EXTMeshoptCompression, KHRMeshQuantization } from '@gltf-transform/extensions'
-import { prune, dequantize, mergeDocuments, unpartition, weld, meshopt } from '@gltf-transform/functions'
+import { prune, dequantize, mergeDocuments, unpartition, weld, reorder } from '@gltf-transform/functions'
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer'
 import sharp from 'sharp'
 
@@ -189,8 +191,12 @@ for (const a of root.listAccessors()) a.setExtras({})
 await doc.transform(prune(), unpartition(), weld())
 let all = 0
 for (const p of capMesh.listPrimitives()) all += p.getIndices().getCount() / 3
-// meshopt-compressed like the captains (the game's loader has the decoder)
-await doc.transform(meshopt({ encoder: MeshoptEncoder, level: 'medium' }))
+// meshopt-compressed like the captains (the game's loader has the decoder), but with filters only: plain
+// quantization folds a scale into the skin's inverse bind matrices, and the bones captain.ts adds at load
+// (addHangBones: shoulder and waist guards) take their inverse from the bone alone, so those parts were
+// drawn stretched. The filters keep float positions with no node or bind change.
+await doc.transform(reorder({ encoder: MeshoptEncoder, level: 'medium' }))
+doc.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.FILTER })
 await io.write(out, doc)
 console.log('trial person', tris, 'new triangles,', all, 'in all ->', out)
 

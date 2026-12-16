@@ -32,6 +32,7 @@ import { CITY, STONE_LOOK } from './base-plan.ts'
 import { buildBases } from './bases.ts'
 import { buildRoadLanterns } from './road-props.ts'
 import { buildCaldera } from './caldera-visuals.ts'
+import { buildTrialField, type TrialLooks } from './trial-visuals.ts'
 import { buildSurfaces } from './surfaces.ts'
 
 export interface Hazard {
@@ -83,6 +84,8 @@ export interface World {
   groundInfo(): ReturnType<GroundChunks['info']>
   /** The fortress's breakable looks on a fortress map (10.9: `setBreak(id, share)`), else null. */
   fortress: FortressLooks | null
+  /** Trial's field (trial-visuals.ts) on the Drowned Field, else null. */
+  trial: TrialLooks | null
   /** Take everything this world added out of the scene and free its GPU memory (a map switch, MASTER_PLAN 8.7). */
   dispose(): void
 }
@@ -1467,6 +1470,8 @@ export function buildWorld(scene: THREE.Scene): World {
   // look plan Step 88: the Mirror Shrine's island and the causeways on a lake map
   const caldera = BOWL.lake ? buildCaldera(scene, BOWL.lake, BOWL.steps) : null
   if (caldera) for (const c of caldera.colliders) colliders.push(c)
+  // Trial's Drowned Field (Tim 16 Dec): craters' water, mud, the rope ring, torii, banners and Fogline's kit
+  const trialLooks = currentMap().trial ? buildTrialField(scene) : null
   // Trees, grass, bushes and rocks (already at terrain height); tree trunks block movement.
   const nature = buildNature(scene)
   for (const c of nature.colliders) colliders.push(c)
@@ -1544,6 +1549,7 @@ export function buildWorld(scene: THREE.Scene): World {
     primeGround: (x: number, z: number) => ground.prime(x, z),
     groundInfo: () => ground.info(),
     fortress: fortLooks,
+    trial: trialLooks,
     colliders,
     hazards: HAZARDS,
     cores,
@@ -1592,6 +1598,7 @@ export function buildWorld(scene: THREE.Scene): World {
       bases?.update(time, cam)
       surfaces.update(time)
       caldera?.update(time)
+      trialLooks?.update(time)
       for (const crystal of crystals) {
         crystal.rotation.y = time * 0.6
         crystal.position.y = 2.15 + Math.sin(time * 2) * 0.06
