@@ -100,6 +100,31 @@ const SCENES = {
       ['soldier: leaving', () => window.__bastions.advanceSim(0.35)],
     ],
   },
+  // Tim 13 Dec: an Element Shot into a dummy holding block glances off the guard and shrinks away (deflect.ts)
+  'e-glance': {
+    element: 'fire',
+    foe: 'water',
+    setup: (foe) => {
+      const h = window.__bastions
+      h.combatLog(true)
+      window.__dummy = h.spawnDummy(foe, 'block', 7, 5000, 'samurai').id
+      h.advanceSim(0.6)
+      const d = h.unit(window.__dummy)
+      // a side view of the lane between the player and the dummy
+      h.pinCamera([d.x + 6.5, 2.4, d.z - 3.5], [d.x - 0.5, 1.2, d.z - 2.5])
+      // the attack button's Blast, charged a little: hold, then let go
+      h.hold({ yaw: 0, ability: true }); h.act('art'); h.advanceSim(0.35)
+      h.hold({ yaw: 0 }); h.advanceSim(1 / 30)
+    },
+    frames: [
+      ['shot away', () => window.__bastions.advanceSim(0.06)],
+      ['meets the guard', () => window.__bastions.advanceSim(0.1)],
+      ['glancing off', () => window.__bastions.advanceSim(0.1)],
+      ['sliding away', () => window.__bastions.advanceSim(0.12)],
+      ['shrinking', () => window.__bastions.advanceSim(0.15)],
+      ['gone', () => window.__bastions.advanceSim(0.3)],
+    ],
+  },
   'd-reactions': {
     element: 'earth',
     foe: 'water',
@@ -133,11 +158,11 @@ const SCENES = {
   for (let i = 0; i < sc.frames.length; i++) {
     const [label, fn] = sc.frames[i]
     await B(fn)
-    const info = await B(() => { const h = window.__bastions; h.frameCost(1, false); return { t: h.combatInfo().t, last: h.fightInfo().last.slice(-2).map((e) => e.kind + (e.note ? ' ' + e.note : '')) } })
+    const info = await B(() => { const h = window.__bastions; h.frameCost(1, false); const ci = h.combatInfo(); return { t: ci.t, g: ci.glances, last: h.fightInfo().last.slice(-2).map((e) => e.kind + (e.note ? ' ' + e.note : '')) } })
     const f = path.join(dir, `${i}.jpg`)
     await page.screenshot({ path: f, type: 'jpeg', quality: 80 })
     files.push(f)
-    notes.push(`${i + 1}. ${label} (t ${info.t}s; ${info.last.join(', ')})`)
+    notes.push(`${i + 1}. ${label} (t ${info.t}s; ${info.last.join(', ')}; glances ${JSON.stringify(info.g)})`)
   }
   const out = process.env.OUT || path.join(__dirname, '../../docs/combat', `${name}.jpg`)
   const py = `

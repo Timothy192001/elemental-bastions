@@ -89,7 +89,7 @@ Controller (Xbox, PlayStation or any standard pad; plug it in or pair it, then p
 
 - Left stick runs (push it all the way, or click it, to sprint). Right stick looks
 - A jumps (hold in the air to fly). B dodges (hold to roll). X or RT punches (hold to charge a bend)
-- Y (Triangle) uses your attack move (hold it to charge the shot or for the flamethrower); D-pad left / right change the attack move (LB still steps through them too). D-pad up uses your skill move; D-pad down changes it. The moves on each show bottom right while you play a controller, and the whole controller card shows on the pause screen. RB dashes (pull the stick back to dash backward). LT (L2) blocks: your element's wall rises in front of you (tap it just before a hit to parry). Double jump and press X for the ground pound
+- Y (Triangle) uses your attack move (hold it to charge the shot or for the flamethrower); D-pad left / right change the attack move (LB still steps through them too). D-pad up uses your skill move; D-pad down changes it. The moves on each show bottom right while you play a controller, and the whole controller card shows on the pause screen. RB dashes (pull the stick back to dash backward). LT (L2) blocks: your element's wall rises in front of you (tap it just before a hit to parry). Double jump and press X for the ground pound Hold D-pad left for the move wheel instead (a tap still steps back): point either stick at any move and let go; or tap Share / View to open it, LB / RB step round, A picks, B closes.
 - The Menu / Options button pauses
 - In menus the D-pad or left stick moves between buttons, A presses, B goes back. The controller rumbles on big hits (turn it off with Vibration in Settings)
 - PlayStation names: A = Cross, B = Circle, X = Square, Y = Triangle, LB / RB = L1 / R1, LT / RT = L2 / R2
@@ -104,7 +104,7 @@ Phone
   - Double jump, then tap Punch for the ground pound
   - **Jump**: tap to jump (twice to double jump, hold in the air to fly); swipe left or right to dodge that way (keep holding to roll); swipe up to dash (with the stick pulled back, dash backward); swipe down and hold to block (just before a hit to parry). Little arrows on the buttons show the swipes
 - **Block**: the round button left of Jump (hold it; press it just before a hit to parry). **Auto block** (Settings → Controls, on for phones) blocks blows from the front for you while you are not attacking
-- **Moves**: hold the round button on the left edge, slide toward any element move and let go to put it on its button (a quick tap leaves the wheel open to tap a move). On a keyboard, Z opens it
+- **Moves**: hold the round button on the left edge, slide toward any element move and let go to put it on its button (a quick tap leaves the wheel open to tap a move). On a keyboard, Z opens it. On a controller, hold D-pad left, point either stick at a move and let go (tap D-pad left to leave it open: LB / RB step round, A picks, B closes)
 - Turn off "Simple phone controls" in Settings → Controls to get every button back: Dodge, Jump, Block (hold), and Punch along the bottom right, with the skill button, Swap, Dash and the attack button above them (the attack button above Punch; swipe on the skill button to change its move). Pull the stick back while pressing Dash to dash backward
 
 ## What a match is

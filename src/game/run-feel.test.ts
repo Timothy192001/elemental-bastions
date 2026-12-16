@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { RUN_FEEL, chestLift, followMean, gaitWeight, hipShift, maxRise, untwist, wrapAngle, strideSpeed } from './run-feel.ts'
+import { RUN_FEEL, TOE, chestLift, followMean, gaitWeight, hipShift, maxRise, strideSpeed, toeLift, unroll, untwist, wrapAngle } from './run-feel.ts'
 
 // no change at a walk, full at a jog
 assert.equal(gaitWeight(1.4), 0)
@@ -40,6 +40,17 @@ assert.ok(Math.abs(wrapAngle(3 * Math.PI) - Math.PI) < 1e-9 || Math.abs(wrapAngl
 // chest: the sprint is lifted most
 assert.ok(chestLift(0, 1) > chestLift(1, 0))
 assert.equal(chestLift(0, 0), 0)
+
+// shoulders: most of the roll is taken out, none at a walk
+assert.ok(Math.abs(unroll(0.3, 1) + 0.3 * (1 - RUN_FEEL.rollKeep)) < 1e-12)
+assert.equal(unroll(0.3, 0), -0)
+
+// toes: flat on the ground, left alone in the air, never past the limit, never bent down
+assert.ok(Math.abs(toeLift(0.4, 0.02) - 0.4) < 1e-12, 'a toe pointing down on the ground lies flat')
+assert.equal(toeLift(0.4, 0.3), 0, 'a lifted foot keeps the clip')
+assert.ok(toeLift(0.4, (TOE.near + TOE.far) / 2) > 0 && toeLift(0.4, (TOE.near + TOE.far) / 2) < 0.4)
+assert.ok(Math.abs(toeLift(2, 0) - (TOE.max * Math.PI) / 180) < 1e-12)
+assert.equal(toeLift(-0.2, 0), 0)
 
 // the stride's own speed: quick to catch up, a step or two to wind down, and it does reach a stand
 {

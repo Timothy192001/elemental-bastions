@@ -3,9 +3,12 @@
 //  - Phone / mouse: press and hold the round Moves button at the left edge, slide toward a move, let go: it goes on its
 //    button. A quick tap leaves the wheel open; tap a move, or anywhere else to close.
 //  - Keyboard: Z opens it (the game lets go of the mouse); click a move or press its number; Z or Esc closes.
+//  - Controller (Tim 13 Dec): hold D-pad left, point either stick at a move, let go (a quick tap steps back a move:
+//    `host.back`). Share / View opens it to browse: point or step round with LB / RB (D-pad up / down), A picks, B or
+//    Share closes (`padStep`, every frame).
 // game.ts gives the items and does the switch; it also slows the world while `isOpen()`.
 
-import { WHEEL, wheelPick, wheelSpot, type WheelItem } from './move-wheel.ts'
+import { WHEEL, newPadWheel, stepPadWheel, wheelPick, wheelSpot, type PadWheelIn, type WheelItem } from './move-wheel.ts'
 
 const CSS = `
 #ebu-btn{position:absolute;display:none;pointer-events:auto;touch-action:none;z-index:7;width:50px;height:50px;border-radius:50%;
@@ -42,6 +45,8 @@ export interface MoveWheelHost {
   closed(): void
   /** Z may open it now (a match is being played, nothing else open) */
   canOpen(): boolean
+  /** controller: a quick tap of D-pad left steps the attack move back */
+  back(): void
 }
 
 export interface MoveWheel {
@@ -51,6 +56,8 @@ export interface MoveWheel {
   /** Z on the keyboard */
   toggleKey(): void
   close(): void
+  /** the controller, every frame with the real (unslowed) frame time */
+  padStep(inp: PadWheelIn, dt: number): void
 }
 
 export function initMoveWheel(host: MoveWheelHost): MoveWheel {
@@ -82,6 +89,8 @@ export function initMoveWheel(host: MoveWheelHost): MoveWheel {
   let sx = 0
   let sy = 0
   let t0 = 0
+  const pad = newPadWheel()
+  let byPad = false
 
   const radius = () => Math.max(96, Math.min(170, Math.min(window.innerWidth, window.innerHeight) * 0.36))
 
@@ -109,7 +118,9 @@ export function initMoveWheel(host: MoveWheelHost): MoveWheel {
       ring.appendChild(d)
       els.push(d)
     })
-    mid.innerHTML = '<b>Moves</b>Top: attack button<br>Bottom: skill button'
+    mid.innerHTML = byPad
+      ? '<b>Moves</b>Stick: point, let go: pick<br>Top: Triangle / Y &middot; Bottom: D-pad up'
+      : '<b>Moves</b>Top: attack button<br>Bottom: skill button'
   }
 
   const setHot = (i: number) => {
@@ -128,6 +139,10 @@ export function initMoveWheel(host: MoveWheelHost): MoveWheel {
   }
 
   const close = () => {
+    pad.open = false
+    pad.tap = false
+    pad.hot = -1
+    byPad = false
     open = false
     tapMode = false
     setHot(-1)
@@ -221,5 +236,31 @@ export function initMoveWheel(host: MoveWheelHost): MoveWheel {
       }
     },
     close,
+    padStep: (inp, dt) => {
+      // the wheel opened by touch or key is left to them
+      if (open && !byPad) return
+      if (!pad.open && !pad.pending) {
+        if (!inp.pressed && !inp.toggle) return
+        // no wheel now (paused, storm ...): D-pad left still steps back at once, as it always did
+        if (!host.canOpen()) {
+          if (inp.pressed) host.back()
+          return
+        }
+      }
+      const evs = stepPadWheel(pad, inp, dt, pad.open && open ? items : host.items())
+      for (const ev of evs) {
+        if (ev.kind === 'open') {
+          byPad = true
+          show(false)
+        } else if (ev.kind === 'back') host.back()
+        else if (ev.kind === 'tap') {
+          tapMode = true
+          wheel.className = 'ebu-open ebu-tap'
+          mid.innerHTML = '<b>Moves</b>Stick or L1 / R1: choose<br>Cross / A: pick &middot; Circle / B: close'
+        } else if (ev.kind === 'hot') setHot(ev.i)
+        else if (ev.kind === 'pick') choose(ev.i)
+        else if (ev.kind === 'close') close()
+      }
+    },
   }
 }
