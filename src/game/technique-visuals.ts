@@ -9,6 +9,7 @@ import { TECH } from './techniques.ts'
 import { waterMaterial } from './water-visuals.ts'
 import { rockGeometry, rockMaterial } from './earth-visuals.ts'
 import { airShotLook } from './air-visuals.ts'
+import { ImpactVisuals, setImpacts } from './impact-visuals.ts'
 
 const WHEELS = 6
 const BALLS = 20
@@ -190,8 +191,13 @@ export class TechniqueVisuals {
 
   // the fire shot's two materials (drawn by game.ts bendLook), shown only while warming so they compile
   private readonly warmers: THREE.Mesh[] = []
+  /** the element blasts every move sets off (impact-visuals.ts; Tim 13 Dec) */
+  readonly impacts: ImpactVisuals
+  private lastTime = -1
 
   constructor(scene: THREE.Scene) {
+    this.impacts = new ImpactVisuals(scene)
+    setImpacts(this.impacts)
     for (const [lv, shell] of [[1, false], [0.55, true]] as const) {
       const w = new THREE.Mesh(new THREE.SphereGeometry(0.3, 8, 6), fireballMaterial(lv, shell))
       w.visible = false
@@ -208,44 +214,45 @@ export class TechniqueVisuals {
         return { obj, used: false }
       })
     const W = TECH.wheel
+    // Tim, 13 Dec: every shape drawn bigger and heavier than its hit size (move-power.ts has the blasts)
     this.pools = {
       // the wheel: a thick ring of flame standing on edge, a thinner hot ring inside, a hot hub
       wheel: make(WHEELS, () => {
         const g = new THREE.Group()
         const spin = new THREE.Group()
         spin.name = 'spin'
-        spin.add(new THREE.Mesh(new THREE.TorusGeometry(W.radius, 0.22, 10, 48), this.wheelMat))
-        spin.add(new THREE.Mesh(new THREE.TorusGeometry(W.radius * 0.9, 0.1, 6, 40), this.wheelInner))
+        spin.add(new THREE.Mesh(new THREE.TorusGeometry(W.radius, 0.34, 12, 48), this.wheelMat))
+        spin.add(new THREE.Mesh(new THREE.TorusGeometry(W.radius * 0.88, 0.16, 6, 40), this.wheelInner))
         g.add(spin)
         return g
       }),
-      ball: make(BALLS, () => new THREE.Mesh(new THREE.SphereGeometry(0.26, 14, 10), this.coreMat)),
+      ball: make(BALLS, () => new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 12), this.coreMat)),
       // the geyser: a tall open column, wider at the foot, with a dome of water boiling over the top
       geyser: make(GEYSERS, () => {
         const g = new THREE.Group()
-        const col = new THREE.CylinderGeometry(0.75, 1.15, 1, 18, 6, true)
+        const col = new THREE.CylinderGeometry(1.0, 1.55, 1, 20, 6, true)
         col.translate(0, 0.5, 0)
         const body = new THREE.Mesh(col, this.geyserMat)
         body.name = 'col'
         g.add(body)
-        const cap = new THREE.Mesh(new THREE.SphereGeometry(1.25, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), this.geyserMat)
+        const cap = new THREE.Mesh(new THREE.SphereGeometry(1.7, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), this.geyserMat)
         cap.name = 'cap'
         g.add(cap)
         return g
       }),
-      boulder: make(BOULDERS, (i) => new THREE.Mesh(rockGeometry(TECH.boulder.size, 7 + i * 5), rockMaterial())),
-      blade: make(BLADES, () => airShotLook(true, TECH.blade.width * 0.55)),
-      cannon: make(CANNONS, () => airShotLook(false, TECH.cannon.hit * 0.45)),
+      boulder: make(BOULDERS, (i) => new THREE.Mesh(rockGeometry(TECH.boulder.size * 1.25, 7 + i * 5), rockMaterial())),
+      blade: make(BLADES, () => airShotLook(true, TECH.blade.width * 0.8)),
+      cannon: make(CANNONS, () => airShotLook(false, TECH.cannon.hit * 0.65)),
     }
     // ice daggers: long cut crystals, point first
     const dagger = new THREE.OctahedronGeometry(1, 0)
-    dagger.scale(0.065, 0.065, 0.7)
+    dagger.scale(0.09, 0.09, 0.95)
     this.daggers = new THREE.InstancedMesh(dagger, this.iceMat, DAGGERS)
     this.daggers.count = 0
     this.daggers.frustumCulled = false
     scene.add(this.daggers)
     // earth wave slabs: jagged rock pushed up out of the ground
-    this.slabs = new THREE.InstancedMesh(rockGeometry(0.7, 3), rockMaterial(), SLABS)
+    this.slabs = new THREE.InstancedMesh(rockGeometry(0.9, 3), rockMaterial(), SLABS)
     this.slabs.count = 0
     this.slabs.frustumCulled = false
     this.slabs.castShadow = true
@@ -352,6 +359,7 @@ export class TechniqueVisuals {
         shown.push(p)
       }
     }
+    const hideBlasts = this.impacts.warmShow()
     for (const w of this.warmers) {
       w.visible = true
       w.position.set(0, -400, 0)
@@ -368,12 +376,17 @@ export class TechniqueVisuals {
       // (a match may have started meanwhile: leave anything a move has taken)
       for (const p of shown) if (!p.used) p.obj.visible = false
       for (const w of this.warmers) w.visible = false
+      hideBlasts()
       if (this.daggers.count === 1) this.daggers.count = 0
       if (this.slabs.count === 1) this.slabs.count = 0
     }
   }
 
   update(time: number): void {
+    // the blasts age on the runner's clock (it only runs while the sim does)
+    const dt = this.lastTime < 0 || time < this.lastTime ? 0 : Math.min(0.1, time - this.lastTime)
+    this.lastTime = time
+    this.impacts.update(dt)
     this.wheelMat.uniforms.uTime.value = time
     this.wheelInner.uniforms.uTime.value = time
     this.coreMat.uniforms.uTime.value = time
@@ -390,5 +403,6 @@ export class TechniqueVisuals {
     }
     this.daggers.count = 0
     this.slabs.count = 0
+    this.impacts.clear()
   }
 }

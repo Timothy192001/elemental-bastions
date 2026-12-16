@@ -131,6 +131,18 @@ export const GROUND_DETAIL = {
    *  their clock (seconds; `nature.update`) */
   cloud: { value: 0 },
   cloudT: { value: 0 },
+  /** Tim 13 Dec: contact shading where walls, trunks, rocks and houses meet the ground (`contact-ao.ts`; one byte a
+   *  texel over the whole field, set by `world.ts` once its colliders are known; a black texel until then), the
+   *  field's half-size it covers, and how dark full shading makes the ground */
+  ao: { value: blackTexel() as THREE.Texture },
+  aoHalf: { value: 1 },
+  aoK: { value: 0.6 },
+}
+
+export function blackTexel(): THREE.DataTexture {
+  const t = new THREE.DataTexture(new Uint8Array([0]), 1, 1, THREE.RedFormat)
+  t.needsUpdate = true
+  return t
 }
 
 /** Step 94.3: the cloud shadows' size (noise scale per metre), drift (m/s along x and z) and how much sky they cover */
@@ -196,6 +208,9 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
     shader.uniforms.uTri = GROUND_DETAIL.tri
     shader.uniforms.uCloud = GROUND_DETAIL.cloud
     shader.uniforms.uCloudT = GROUND_DETAIL.cloudT
+    shader.uniforms.tAo = GROUND_DETAIL.ao
+    shader.uniforms.uAoHalf = GROUND_DETAIL.aoHalf
+    shader.uniforms.uAoK = GROUND_DETAIL.aoK
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWorldPos;\nvarying vec3 vWorldNormal;')
       .replace(
@@ -222,6 +237,9 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
         uniform float uTri;
         uniform float uCloud;
         uniform float uCloudT;
+        uniform sampler2D tAo;
+        uniform float uAoHalf;
+        uniform float uAoK;
         float gPuddle;
         float gDirtW;
         float gRockW;
@@ -270,6 +288,16 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
             vec3 rz = mix(texture2D(tRock, vWorldPos.xy * 0.17).rgb, texture2D(tRock, vWorldPos.xy * 0.035).rgb, 0.4);
             r = r * an.y + rx * an.x + rz * an.z;
           }
+          // Tim 13 Dec: the rock breaks up too (a slope's rock read as big even tiles); after the triplanar pick, a
+          // turned copy along the face's own plane, blended in by a noise
+          if (uBomb > 0.0 && gRockW > 0.01) {
+            vec3 an2 = abs(vWorldNormal);
+            vec2 pw = an2.y > max(an2.x, an2.z) ? w : (an2.x > an2.z ? vWorldPos.zy : vWorldPos.xy);
+            float bm2 = smoothstep(0.3, 0.7, texture2D(tPatch, pw * 0.037 + 0.71).r) * uBomb;
+            vec2 rp = mat2(0.8, -0.6, 0.6, 0.8) * pw;
+            r = mix(r, texture2D(tRock, rp * 0.11 + 0.53).rgb * 0.65 + r * 0.35, bm2);
+            r *= mix(0.88, 1.08, texture2D(tPatch, pw * 0.083 + 0.19).r);
+          }
           if (uDry > 0.0) {
             // sun-bleached grass, the soil pale and dusty, mud only in the deepest dips
             float gl = dot(g, vec3(0.3, 0.59, 0.11));
@@ -299,6 +327,8 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
             float cs = smoothstep(${CLOUD_SHADOW.cover[0].toFixed(2)}, ${CLOUD_SHADOW.cover[1].toFixed(2)}, texture2D(tPatch, cw + 0.29).r * 0.65 + texture2D(tPatch, cw * 2.3 + 0.71).r * 0.35);
             diffuseColor.rgb *= 1.0 - uCloud * cs;
           }
+          // Tim 13 Dec: soft contact shading at the foot of walls, trunks, rocks and houses
+          diffuseColor.rgb *= 1.0 - uAoK * texture2D(tAo, w / (2.0 * uAoHalf) + 0.5).r;
         }`,
       )
       .replace(
@@ -1127,61 +1157,83 @@ export function buildNature(scene: THREE.Scene): Nature {
   // Step 66: the left half is grass blades, the right half flower stems with white heads (the flower fields; the
   // heads take the field's colour, the stems stay green: see the grass shader)
   const bladeCanvas = document.createElement('canvas')
-  bladeCanvas.width = 128
-  bladeCanvas.height = 128
+  // Tim 13 Dec ("realistic down to the minor detail"): 512 px, not 128. A near tuft is a metre tall on screen, and the
+  // old texture stretched each blade into a soft 8 px ribbon; now blades are thin, many, and each has a midrib.
+  const BT = 512
+  const BK = BT / 128
+  bladeCanvas.width = BT
+  bladeCanvas.height = BT
   const bctx = bladeCanvas.getContext('2d') as CanvasRenderingContext2D
   // Thin blades that taper to a point and curve over (filled shapes, not even-width strokes):
-  // from a distance a card reads as a tuft, not a block.
-  for (let i = 0; i < 22; i++) {
-    const x0 = 6 + Math.random() * 52
-    const lean = (Math.random() - 0.5) * 34
-    const hgt = 60 + Math.random() * 64
-    const shade = 160 + Math.random() * 90
-    const half = 0.9 + Math.random() * 1.1
+  // from a distance a card reads as a tuft, not a block. Back blades first, darker; front ones paler and wider.
+  const BLADES = 46
+  for (let i = 0; i < BLADES; i++) {
+    const front = i / BLADES
+    const x0 = (5 + Math.random() * 54) * BK
+    const lean = (Math.random() - 0.5) * 38 * BK
+    const hgt = (44 + Math.random() * 80) * BK
+    const shade = 135 + front * 70 + Math.random() * 45
+    const half = (0.55 + Math.random() * 0.8 + front * 0.35) * BK
     const tx = x0 + lean
-    const ty = 128 - hgt
+    const ty = BT - hgt
     const mx = x0 + lean * 0.25
-    const my = 128 - hgt * 0.55
-    const grad = bctx.createLinearGradient(0, 128, 0, ty)
-    grad.addColorStop(0, `rgb(${shade * 0.55},${shade * 0.55},${shade * 0.55})`)
-    grad.addColorStop(1, `rgb(${shade},${shade},${shade})`)
+    const my = BT - hgt * 0.55
+    const grad = bctx.createLinearGradient(0, BT, 0, ty)
+    grad.addColorStop(0, `rgb(${shade * 0.45},${shade * 0.45},${shade * 0.45})`)
+    grad.addColorStop(0.55, `rgb(${shade * 0.85},${shade * 0.85},${shade * 0.85})`)
+    grad.addColorStop(1, `rgb(${Math.min(255, shade * 1.05)},${Math.min(255, shade * 1.05)},${Math.min(255, shade * 1.05)})`)
     bctx.fillStyle = grad
     bctx.beginPath()
-    bctx.moveTo(x0 - half, 128)
+    bctx.moveTo(x0 - half, BT)
     bctx.quadraticCurveTo(mx - half * 0.7, my, tx, ty)
-    bctx.quadraticCurveTo(mx + half * 0.7, my, x0 + half, 128)
+    bctx.quadraticCurveTo(mx + half * 0.7, my, x0 + half, BT)
     bctx.closePath()
     bctx.fill()
+    // the midrib: a pale line up the blade's middle, the detail a close look picks out
+    bctx.strokeStyle = `rgba(255,255,255,${0.18 + Math.random() * 0.14})`
+    bctx.lineWidth = Math.max(1, half * 0.35)
+    bctx.beginPath()
+    bctx.moveTo(x0, BT - 2)
+    bctx.quadraticCurveTo(mx, my, x0 + (tx - x0) * 0.92, BT - hgt * 0.92)
+    bctx.stroke()
+    // a few blades end in a dry, browner tip
+    if (Math.random() < 0.3) {
+      bctx.fillStyle = `rgba(90,80,60,0.35)`
+      bctx.beginPath()
+      bctx.ellipse(x0 + (tx - x0) * 0.93, BT - hgt * 0.93, half * 0.5, hgt * 0.06, Math.atan2(tx - x0, hgt) , 0, Math.PI * 2)
+      bctx.fill()
+    }
   }
   for (let i = 0; i < 9; i++) {
-    const x0 = 64 + 8 + Math.random() * 48
-    const lean = (Math.random() - 0.5) * 18
-    const hgt = 54 + Math.random() * 56
+    const x0 = (64 + 8 + Math.random() * 48) * BK
+    const lean = (Math.random() - 0.5) * 18 * BK
+    const hgt = (54 + Math.random() * 56) * BK
     const tx = x0 + lean
-    const ty = 128 - hgt
+    const ty = BT - hgt
     bctx.strokeStyle = `rgb(${120 + Math.random() * 30},${120 + Math.random() * 30},${120 + Math.random() * 30})`
-    bctx.lineWidth = 1.6
+    bctx.lineWidth = 1.3 * BK
     bctx.beginPath()
-    bctx.moveTo(x0, 128)
-    bctx.quadraticCurveTo(x0 + lean * 0.2, 128 - hgt * 0.5, tx, ty)
+    bctx.moveTo(x0, BT)
+    bctx.quadraticCurveTo(x0 + lean * 0.2, BT - hgt * 0.5, tx, ty)
     bctx.stroke()
     // a leaf or two down the stem
     bctx.fillStyle = 'rgb(130,130,130)'
     bctx.beginPath()
-    bctx.ellipse(x0 + lean * 0.1 + 3, 128 - hgt * 0.3, 4, 1.4, -0.6, 0, Math.PI * 2)
+    bctx.ellipse(x0 + lean * 0.1 + 3 * BK, BT - hgt * 0.3, 4 * BK, 1.2 * BK, -0.6, 0, Math.PI * 2)
     bctx.fill()
     // the head: a few petals round a pale middle (pure white: the shader colours it)
     bctx.fillStyle = 'rgb(255,255,255)'
-    const r = 3.2 + Math.random() * 2.4
+    const r = (3.2 + Math.random() * 2.4) * BK
     for (let k = 0; k < 5; k++) {
       const a = (k / 5) * Math.PI * 2
       bctx.beginPath()
-      bctx.arc(tx + Math.cos(a) * r * 0.6, ty + Math.sin(a) * r * 0.6, r * 0.62, 0, Math.PI * 2)
+      bctx.ellipse(tx + Math.cos(a) * r * 0.62, ty + Math.sin(a) * r * 0.62, r * 0.6, r * 0.38, a, 0, Math.PI * 2)
       bctx.fill()
     }
   }
   const bladeTex = new THREE.CanvasTexture(bladeCanvas)
   bladeTex.colorSpace = THREE.SRGBColorSpace
+  bladeTex.anisotropy = 4
   const card = new THREE.PlaneGeometry(1, 1, 1, 2)
   card.translate(0, 0.5, 0)
   const cards = [card, card.clone().rotateY(Math.PI / 3), card.clone().rotateY((2 * Math.PI) / 3)]
@@ -1555,7 +1607,50 @@ export function buildNature(scene: THREE.Scene): Nature {
   // the scanned rock once it loads, like the bigger rocks: a flat-shaded pebble next to a low camera read as a
   // faceted boulder in the close-up strips
   useScannedRock(stoneMesh, 'rock_09', 1)
-  for (const m of [stoneMesh, twigMesh]) {
+  // Tim 13 Dec ("realistic down to the minor detail"): fallen leaves among the stones, small curled cards in dry
+  // browns, ochres and faded greens (a leaf shape with a midrib and veins, alpha-tested; one draw call)
+  const litterLeafCanvas = document.createElement('canvas')
+  litterLeafCanvas.width = 64
+  litterLeafCanvas.height = 64
+  {
+    const c = litterLeafCanvas.getContext('2d') as CanvasRenderingContext2D
+    c.fillStyle = 'rgb(225,225,225)'
+    c.beginPath()
+    c.moveTo(32, 2)
+    c.bezierCurveTo(54, 14, 54, 44, 32, 62)
+    c.bezierCurveTo(10, 44, 10, 14, 32, 2)
+    c.fill()
+    c.strokeStyle = 'rgb(150,150,150)'
+    c.lineWidth = 1.6
+    c.beginPath()
+    c.moveTo(32, 4)
+    c.lineTo(32, 62)
+    c.stroke()
+    c.lineWidth = 0.9
+    for (let i = 0; i < 5; i++) {
+      const y = 14 + i * 9
+      c.beginPath()
+      c.moveTo(32, y + 6)
+      c.lineTo(20 + i, y)
+      c.moveTo(32, y + 6)
+      c.lineTo(44 - i, y)
+      c.stroke()
+    }
+  }
+  const litterLeafTex = new THREE.CanvasTexture(litterLeafCanvas)
+  litterLeafTex.colorSpace = THREE.SRGBColorSpace
+  // a leaf curls up at its edges a little: a card bent along its midrib
+  const leafGeo = new THREE.PlaneGeometry(1, 1.4, 2, 1)
+  {
+    const lp0 = leafGeo.getAttribute('position')
+    for (let i = 0; i < lp0.count; i++) lp0.setZ(i, Math.abs(lp0.getX(i)) * 0.35)
+    leafGeo.rotateX(-Math.PI / 2)
+    leafGeo.computeVertexNormals()
+  }
+  const LEAVES_PER_CELL = 3.2
+  const leafMesh = new THREE.InstancedMesh(leafGeo, new THREE.MeshStandardMaterial({ map: litterLeafTex, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.85 }), Math.ceil(maxSide * maxSide * LEAVES_PER_CELL))
+  const leafCols = [0x8a5a2b, 0x9c6a2e, 0x6e4a26, 0xa88a3c, 0x7a7038, 0x5c4a2a, 0x8f3f22]
+  for (const m of [stoneMesh, twigMesh, leafMesh]) {
     m.count = 0
     m.receiveShadow = true
     m.frustumCulled = false
@@ -1620,6 +1715,30 @@ export function buildNature(scene: THREE.Scene): Nature {
         }
       }
     }
+    // leaves: thicker where a patch of the field gathers them (a slow noise), none on bare ground
+    let nl = 0
+    for (let ix = cx - litterR; ix <= cx + litterR && litterR > 0; ix++) {
+      for (let iz = cz - litterR; iz <= cz + litterR; iz++) {
+        const drift = valueNoise(ix * 0.21 + 4.3, iz * 0.21 - 1.7)
+        const want = Math.floor(cellHash(ix, iz, 200) * LEAVES_PER_CELL * (0.35 + Math.max(0, drift) * 1.6))
+        for (let k = 0; k < want && nl < leafMesh.instanceMatrix.count; k++) {
+          const x = (ix + cellHash(ix, iz, 210 + k)) * CELL
+          const z = (iz + cellHash(ix, iz, 220 + k)) * CELL
+          if (bare(x, z)) continue
+          const sz = 0.045 + cellHash(ix, iz, 230 + k) * 0.05
+          le.set((cellHash(ix, iz, 240 + k) - 0.5) * 0.5, cellHash(ix, iz, 250 + k) * 6.28, (cellHash(ix, iz, 260 + k) - 0.5) * 0.5, 'YXZ')
+          lq.setFromEuler(le)
+          lp.set(x, surfaceAt(x, z) + 0.012, z)
+          ls.set(sz, sz, sz)
+          leafMesh.setMatrixAt(nl, lm.compose(lp, lq, ls))
+          leafMesh.setColorAt(nl, lc.setHex(leafCols[Math.floor(cellHash(ix, iz, 270 + k) * leafCols.length)]).multiplyScalar(0.8 + cellHash(ix, iz, 280 + k) * 0.35))
+          nl++
+        }
+      }
+    }
+    leafMesh.count = nl
+    leafMesh.instanceMatrix.needsUpdate = true
+    if (leafMesh.instanceColor) leafMesh.instanceColor.needsUpdate = true
     stoneMesh.count = ns
     twigMesh.count = nt
     stoneMesh.instanceMatrix.needsUpdate = true

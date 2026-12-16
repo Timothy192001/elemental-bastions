@@ -1,4 +1,5 @@
 import { CITY_NIGHT } from './city-look.ts'
+import { newPacer, paceFrame } from './frame-pace.ts'
 import { windowGlow } from './city-weather.ts'
 import { lookFor } from './map-look.ts'
 import { GROUND_DETAIL, ROCK_SWAPS } from './nature.ts'
@@ -73,7 +74,7 @@ import { Soundscape } from './soundscape.ts'
 import { Posts, type PostUnit, type PostView } from './posts.ts'
 import { CONQUEST_POSTS, pickPost, spawnPost, startOwners, startTickets } from './conquest.ts'
 import { PostVisuals } from './post-visuals.ts'
-import { BOT_MOVE, SKILL, comboLength, dodgeShot, guardPlan, normalizeDifficulty, pickRivalCore, strafePick, wantsFlight, wantsSlide, wanderAngle, type Difficulty, type Skill } from './bot-skill.ts'
+import { BOT_MOVE, SKILL, comboLength, dodgeShot, guardPlan, normalizeDifficulty, pickRivalCore, strafePick, wantsFlight, wanderAngle, type Difficulty, type Skill } from './bot-skill.ts'
 import { PerfGovernor } from './perf.ts'
 import { PostFX } from './post.ts'
 import { openProgress, recordEvent } from './progress.ts'
@@ -107,6 +108,7 @@ import {
   isDashing,
   isDodging,
   isSliding,
+  isCharging,
   dodgeDuration,
   isInvulnerable,
   launchUp,
@@ -145,13 +147,17 @@ import { RAIN, normalizeWeather, pickWeather, weatherLook, type Weather } from '
 import { WeatherFX } from './weather-fx.ts'
 import { makeMotion, type MotionPose } from './rig.ts'
 import { YAW_EASE, animInterval, easeYaw, wrapAngle, yawRate } from './smooth.ts'
-import { CAPTAIN_BUILDS, COAT, CROWD_LEVEL, RIM, harmonizeCaptain, loadCaptain, makeCaptainState, preloadCaptain, restartCaptain, type Captain } from './captain.ts'
+import { CAPTAIN_BUILDS, COAT, CROWD_LEVEL, RIM, cutIsKick, setDuelCuts, harmonizeCaptain, loadCaptain, makeCaptainState, preloadCaptain, restartCaptain, type Captain } from './captain.ts'
 import { Crowd } from './crowd.ts'
 import {
   HORDE, H_DEAD, H_HOLD, H_MARCH, clearHorde, countNear, eachNear, hitArc, hitArea, hordeCap, hurtHorde, nearestHorde, newHorde, orderLine,
   rankSpots, spawnHorde, splitHorde, stepHorde, arrowsFlying, type Horde, type HordeFoe,
 } from './horde.ts'
 import { HordeVisuals } from './horde-visuals.ts'
+import { blast, setBlastShake, shakeFor as blastShakeFor } from './impact-visuals.ts'
+import { blastShake, setPowerBoost } from './move-power.ts'
+import { MIGHT, mightK, mightTarget } from './element-might.ts'
+import { DUEL_LOOK, hitBlast, wantsHitBlast } from './duel-look.ts'
 import { ARMY as CROWD_ARMY, armySpot, cellKey, cellsAround, crowdPose, pickFull, gaitCycles, thinkInterval, type CrowdLook } from './army.ts'
 import { CAMERA, CORE_CAM, LOCK_CAM, RECENTER, coreCamSpot, wantsCoreCam, cameraFloor, lockSwing, lookAhead, makeCamFeel, recenterYaw, stepCamFeel, type CamAssist } from './camera.ts'
 import { DEFAULT_TIME, SKIES, bounceColor, sunDirection, type TimeOfDay } from './sky.ts'
@@ -222,9 +228,11 @@ import {
 import { BODY, bodyGone, bodySink } from './bodies.ts'
 import { LEGION, hasWarlord, legionStats, pickLegion, slingSpot, bruteIgnores, warlordDue, WARLORD, warlordSlams, warlordSlamWait, type LegionKind } from './legion.ts'
 import { WarlordBar } from './warlord-bar.ts'
+import { initSpawnPicker, type SpawnPicker } from './spawn-picker.ts'
+import type { SpawnDetail } from './assault.ts'
 import { legionCaptain } from './legion-look.ts'
 import {
-  ASSAULT, assaultDeath, assaultGoal, assaultLine, bandSpawn, garrisonSpawns, linePips, newAssault, postAwake, postDefenders, stepAssault, throneBroken,
+  ASSAULT, assaultDeath, assaultGoal, assaultLine, bandSpawn, garrisonSpawns, openSpawns, playerSpawn, spawnDetails, spawnName, stripAlong, suggestSpawn, linePips, newAssault, postAwake, postDefenders, stepAssault, throneBroken,
   throneOpen, zoneName, zoneOpen, type AssaultState, type ZoneState,
 } from './assault.ts'
 import { fortLines, fortressColliders, fortressFeatures, type FortFeature } from './fortress.ts'
@@ -259,6 +267,14 @@ import { BOT_COMBAT, backsOff, guardKind, guardPress, botSurge } from './bot-com
 import { botHeavy, type BotHeavyKind } from './bot-combat.ts' // combat-depth 17
 import { AURA, applyAura, applyWorld, auraFor, makeAura, stepAura, worldAura, type AuraState } from './aura.ts' // combat-depth 18
 import { lastBreathDone, lastBreathReady, makeLastBreath, type LastBreathState } from './surge.ts' // combat-depth 27
+import { AwakenRunner } from './awaken-run.ts' // Tim 14 Dec: the Awakening's look and moves
+import { AWAKEN_FX } from './awaken.ts'
+import { GuardWalls, type GuardView } from './guard-wall.ts' // Tim 14 Dec: blocking raises the element's wall
+import { GUARD_LOOK } from './guard-look.ts'
+import { ChargeRunner } from './element-charge-run.ts' // Tim 14 Dec: the slide became the Element Charge
+import { CHARGE, botCharges } from './element-charge.ts'
+import { bedCount, cancelBark, newBarks, pickBark, voiceKind, type BarkEvent } from './barks.ts'
+import type { Speaker } from './voice-lines.ts'
 import { AWAKEN, startAwakening, stepAwakening, greyBack, greyFromBlock, type Awakening } from './surge.ts' // combat-depth 26
 import { SURGE, SURGE_STRIKE, canEmpower, gainSurge, makeSurgeButton, segments, spendSurge, stepSurgeButton, type SurgeAct, type SurgeEvent } from './surge.ts' // combat-depth 23-24
 import { ULTIMATE, flashTime, galeStep, phoenixHeight, ultCameraSpot, ultDamage, ultMove, ultTargets, type UltKind, type UltMove } from './ultimate.ts' // combat-depth 25
@@ -280,6 +296,7 @@ import { DojoHud } from './dojo-hud.ts' // combat-depth 36
 import { ENDING, END_PARTICLES, canEnd, canGroundFinish, endDamage, endMove, type EndMove } from './finisher.ts' // combat-depth 28
 import { initSurgeTouch, type SurgeLook, type SurgeTouch } from './surge-input.ts' // combat-depth 23
 import { initBlockTouch } from './block-input.ts' // Tim 12 Dec: the phone Block button
+import { initPadHud, type PadHud } from './pad-hud.ts' // Tim 14 Dec: the controller's moves on screen
 import { initMoveWheel, type MoveWheel } from './move-wheel-hud.ts' // Tim 12 Dec: the move wheel
 import { WHEEL, type WheelItem } from './move-wheel.ts'
 import { REACTION, canReact, clearAura, firestorm, makeReact, react, reacted, reactionDamage, stepReact, type Reaction, type ReactState } from './aura.ts' // combat-depth 19
@@ -382,6 +399,10 @@ interface Fighter {
   strafeSide: number
   strafePickT: number
   slideRoll: number
+  /** Tim 14 Dec: seconds before this fighter's next Element Charge */
+  chargeCd: number
+  /** the player's last call this fighter heard and follows (Tim 14 Dec: "help me", "charge") */
+  orderN?: number
   tumbleT: number
   animYaw: number
   /** look plan Step 29: a crowd soldier's stride phase in cycles of its moving clip (random start, so lines do not step together) */
@@ -754,6 +775,11 @@ export class Game {
   private fightSlowK = 1
   /** Harmony Storm (9.6): the Harmonist's super mode, its meter (0..1, kept through a match) and HUD. */
   private storm!: StormRunner
+  private awakenRun!: AwakenRunner
+  private guardWalls!: GuardWalls
+  private charge!: ChargeRunner
+  private guardList: GuardView[] = []
+  private guardWas = new Set<number>()
   private stormMeter = 0
   private stormHud: StormHud | null = null
   /** Punch held in the storm (fires the orbit). */
@@ -766,6 +792,8 @@ export class Game {
   private stormSlamY = 0
   /** Who is in the storm: the player, or Kanade (the bot Harmonist, 9.7). */
   private stormOwner: Fighter | null = null
+  /** heavy held last frame in the storm (the Comet Dive goes on the press) */
+  private stormHeavyWas = false
   /** Kanade's storm: when he next looks for it, his target, aim and trigger. */
   private botStormThinkT = 0
   private botStormT = 0
@@ -998,6 +1026,11 @@ export class Game {
   /** When each warlord may slam next (match time). */
   private warSlamAt = new WeakMap<Fighter, number>()
   private warlordBar: WarlordBar | null = null
+  /** Fortress Siege: where the player comes back (a band spawn id; null = the furthest open) and the card that picks it */
+  private spawnChoice: string | null = null
+  private spawnPicker: SpawnPicker | null = null
+  private pickT = 0
+  private pickDetails: SpawnDetail[] | null = null
   /** Slams landed this match (test hook). */
   private warSlams = 0
   private readonly cineAim = new THREE.Vector3()
@@ -1067,6 +1100,17 @@ export class Game {
   private surgeTouch: SurgeTouch | null = null
   // Tim 12 Dec: the move wheel (move-wheel-hud.ts); `wheelKeyed` = opened by Z, so the mouse is taken back on close
   private wheel: MoveWheel | null = null
+  private padHud: PadHud | null = null
+  // Battle voices (sound plan Step 4): barks.ts decides who shouts what, audio.ts plays it
+  private barkSt = newBarks()
+  private voiceMade = { shouts: 0, fallbacks: 0, quiet: 0, grunts: 0, events: 0, orders: 0, answered: 0, lines: {} as Record<string, number> }
+  private bedAt = 0
+  // the player's calls (Tim 14 Dec): "Charge!" with the Element Charge, "Help me!" when hurt; allies near answer and go
+  private order: { kind: 'charge' | 'help'; n: number; until: number; x: number; z: number } | null = null
+  private orderNo = 0
+  private orderCd = 0
+  private volleyAt = 0
+  private pushGoal = new Map<number, string>()
   private wheelKeyed = false
   // combat-depth 24: Empowered moves: armed while the Surge button is down as a move starts; then x1.4 for a while
   private empowerArm = false
@@ -1128,6 +1172,7 @@ export class Game {
   /** Look plan Step 86: the map has a lake (deep water stops fighters on foot). */
   private lake = false
   private last = performance.now()
+  private pacer = newPacer()
   private spawnCd: Record<ElementId, number> = { earth: 11, fire: 11, air: 11, water: 11 }
   private camYaw = 0.4
   private camPitch = 0.4
@@ -1300,6 +1345,8 @@ export class Game {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
     this.camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.12, 700)
     this.feel = new GameFeel(this.camera)
+    // Tim 13 Dec: the player's own element blasts kick the camera (move-power.ts blastShake; Screen shake setting applies)
+    setBlastShake((a) => this.feel.addTrauma(a))
     this.input = new Input(
       canvas,
       () => this.phase === 'play',
@@ -1463,6 +1510,15 @@ export class Game {
     this.storm = new StormRunner(this.scene, this.kitHost(), {
       fx: this.fx, smoke: this.smokeFx, fire: this.fire, water: this.water, earth: this.earth, air: this.air, audio: this.audio,
     })
+    this.awakenRun = new AwakenRunner(this.scene, this.kitHost(), {
+      fx: this.fx, smoke: this.smokeFx, fire: this.fire, water: this.water, earth: this.earth, air: this.air, audio: this.audio,
+    })
+    this.guardWalls = new GuardWalls(this.scene, {
+      fx: this.fx, smoke: this.smokeFx, fire: this.fire, water: this.water, earth: this.earth, air: this.air, audio: this.audio,
+    })
+    this.charge = new ChargeRunner(this.scene, this.kitHost(), {
+      fx: this.fx, smoke: this.smokeFx, fire: this.fire, water: this.water, earth: this.earth, air: this.air, audio: this.audio,
+    }, (v) => this.disarm(v as Fighter))
     this.slash = new THREE.Mesh(
       new THREE.TorusGeometry(1.05, 0.05, 4, 14, 1.4),
       new THREE.MeshBasicMaterial({
@@ -1545,6 +1601,7 @@ export class Game {
         this.earth?.setTier(tier)
         this.air?.setTier(tier)
         this.marks?.setTier(tier)
+        this.awakenRun?.setTier(tier)
         GROUND_DETAIL.bomb.value = tier === 'low' ? 0 : lookFor(currentMap().id).bomb
         GROUND_DETAIL.cloud.value = tier === 'low' ? 0 : lookFor(currentMap().id).cloudShadow ?? 0
         COAT.strength.value = COAT.tier[tier]
@@ -1557,6 +1614,7 @@ export class Game {
     { const ht = initHeavyTouch(); this.input.heavyTouch = ht.held } // combat-depth 11
     { this.surgeTouch = initSurgeTouch(); this.input.surgeTouch = this.surgeTouch.held } // combat-depth 23
     { const bt = initBlockTouch(); this.input.blockTouch = bt.held } // Tim 12 Dec: the phone Block button
+    this.padHud = initPadHud(this.pauseEl)
     this.wheel = initMoveWheel({
       items: () => this.wheelItems(),
       pick: (it) => this.wheelPick(it),
@@ -1572,6 +1630,9 @@ export class Game {
         }
       },
       canOpen: () => this.phase === 'play' && !this.paused && !this.overlayOpen() && !this.storm.active && !!this.player(),
+      back: () => {
+        this.input.swapBackEdge = true
+      },
     })
     this.fightHud = new CombatHud(document.getElementById('hud') as HTMLElement, document.getElementById('hpfill')?.parentElement ?? null) // combat-depth 5
     this.endMarks = new EndingMarks(this.scene) // combat-depth 5
@@ -1591,6 +1652,7 @@ export class Game {
     this.earth.setTier(this.perf.tier)
     this.air.setTier(this.perf.tier)
     this.marks.setTier(this.perf.tier)
+    this.awakenRun.setTier(this.perf.tier)
     GROUND_DETAIL.bomb.value = this.perf.tier === 'low' ? 0 : lookFor(currentMap().id).bomb
     GROUND_DETAIL.tri.value = lookFor(currentMap().id).triplanar ? 1 : 0
     GROUND_DETAIL.cloud.value = this.perf.tier === 'low' ? 0 : lookFor(currentMap().id).cloudShadow ?? 0
@@ -1743,10 +1805,12 @@ export class Game {
     this.feel.remove()
     const elapsed = (now - this.last) / 1000
     this.last = now
-    const raw = Math.min(0.05, Math.max(0, elapsed))
+    // Tim 13 Dec "super fluid": steady steps of the screen's own refresh instead of the jittery timestamps
+    const raw = Math.min(0.05, paceFrame(this.pacer, Math.max(0, elapsed)))
     this.input.sample()
     const look = this.input.takeLook()
-    this.takeEdges()
+    // test hook freezeSim: a press stays for advanceSim instead of being spent on a frame that does not step
+    if (!(this.simFrozen && this.phase === 'play')) this.takeEdges()
 
     const time = now / 1000
     this.wheel?.show(this.phase === 'play' && !this.paused && !this.storm.active) // Tim 12 Dec
@@ -2041,6 +2105,7 @@ export class Game {
     // the phone's short start card (the goal and the element note), in place of the text on screen
     showBrief(this.hud, this.objectiveText(), this.traitText())
     this.audio.drawSword()
+    this.audio.event('drums') // sound plan Step 5: war drums as the match begins
     this.camYaw = player.yaw
     document.body.dataset.state = 'play'
     this.fillCircles()
@@ -2127,6 +2192,16 @@ export class Game {
     this.ult = null // combat-depth 25
     this.ends.length = 0 // combat-depth 28
     this.awaken.clear() // combat-depth 26
+    this.awakenRun?.clear()
+    this.barkSt = newBarks()
+    this.order = null
+    this.orderCd = 0
+    this.volleyAt = 0
+    this.pushGoal.clear()
+    this.bedAt = 0
+    this.guardWalls?.clear()
+    this.charge?.clear()
+    this.guardWas.clear()
     this.breath.clear() // combat-depth 27
     this.grey.clear()
     this.ultVis?.clear()
@@ -2289,6 +2364,9 @@ export class Game {
     } else if (this.assault) this.seedAssault()
     else for (const faction of ORDER) this.seedArmy(faction)
     if (this.mode.id === 'duel') this.setupDuel(player) // combat-depth 35
+    // Tim 13 Dec: one on one, so the elements go big (duel-look.ts)
+    setPowerBoost(this.mode.id === 'duel' ? DUEL_LOOK.count : 1, this.mode.id === 'duel' ? DUEL_LOOK.blast : 1)
+    setDuelCuts(this.mode.id === 'duel') // kicks in every combo, Duel only
     this.fight.playerId = player.id // combat-depth 35
     if (this.stand && !this.heroCards) this.heroCards = new HeroCards(this.hud)
     this.heroCards?.show(!!this.stand)
@@ -2444,6 +2522,7 @@ export class Game {
   }
 
   private clearDynamics(): void {
+    this.duelBlastAt.clear()
     this.clearBends()
     this.lockId = -1
     this.lockHeld = false
@@ -2745,6 +2824,7 @@ export class Game {
       strafeSide: 0,
       strafePickT: 0,
       slideRoll: 1,
+      chargeCd: 0,
       tumbleT: -1,
       animYaw: 0,
       gait: Math.random(),
@@ -2852,8 +2932,12 @@ export class Game {
       else if (this.edge.lock) this.toggleLock()
       if (this.edge.switchDir) this.switchLock(this.edge.switchDir)
       if (this.edge.tapAt) this.tapLock(this.edge.tapAt.x, this.edge.tapAt.y)
-      // in Harmony Storm both element buttons throw the air blast
-      if (this.storm.active && (this.edge.art || this.edge.skill)) this.storm.blast()
+      // in Harmony Storm the attack element button fires the Storm Volley, the skill button the air blast
+      // (Tim 14 Dec: more moves inside the storm; heavy = Comet Dive, dash = Gale Rush, block = Element Ward)
+      if (this.storm.active && (this.edge.art || this.edge.skill)) {
+        if (this.edge.art && this.stormOwner === this.player()) this.storm.volley(this.camYaw, this.stormPitch())
+        if (this.edge.skill) this.storm.blast()
+      }
       else {
         // combat-depth 24: with the Surge button held (and a segment), the move is Empowered
         const pl = this.edge.art || this.edge.skill ? this.player() : undefined
@@ -2867,9 +2951,11 @@ export class Game {
       this.matchTime += dt
       this.stats.time += dt
       this.artCd = Math.max(0, this.artCd - dt)
+      this.mightOn++ // Tim 13 Dec: element hits are mightier (element-might.ts)
       this.stepArt(dt)
       this.stepWarSlam(dt)
       this.stepSignature(dt)
+      this.mightOn--
       // the element on the fists (8.1): on game time, so it keeps pace with the fight at any frame rate
       this.updateFists(this.player(), dt)
       this.expireArt(dt)
@@ -2891,7 +2977,9 @@ export class Game {
     // before the shots, which set this frame's moving air pockets
     this.air.update(dt, this.matchTime)
     this.sig.update(dt, this.matchTime)
+    this.mightOn++
     this.updateBends(dt)
+    this.mightOn--
     this.glances.update(dt)
     this.fx.syncScale(this.renderer, this.camera)
     this.fx.update(dt)
@@ -2972,7 +3060,13 @@ export class Game {
       this.warlordWave = st.wave
       const camp = openCamps[Math.floor(Math.random() * openCamps.length)]
       const at = this.hordeSpot(LAYOUTS[camp], 0)
-      this.makeLegion(this.spawnFighter(camp, 'march', at.x, at.z, at.yaw, camp), 'warlord')
+      const lord = this.spawnFighter(camp, 'march', at.x, at.z, at.yaw, camp)
+      this.makeLegion(lord, 'warlord')
+      this.battleEvent('horn', lord.x, lord.z)
+      this.shout('warlord', lord, true)
+      const seen = this.player()
+      const spotter = seen ? this.nearestOfSide(this.element, seen.x, seen.z, 40) : null
+      if (spotter) this.shout('warlord', spotter, true)
       this.hint('A warlord leads this wave. Bring him down!')
       this.hintT = 3
     }
@@ -3009,9 +3103,64 @@ export class Game {
 
   // ---------------- Fortress Siege (MASTER_PLAN 10.6; rules in assault.ts) ----------------
 
+  /** The spawn picker (Tim, 13 Dec): while the player is down in Fortress Siege, choose the held base to come back at. */
+  private updateSpawnPicker(player: Fighter | undefined): void {
+    const down = !!(this.assault && player && !player.alive && this.phase === 'play')
+    if (!down) {
+      this.spawnPicker?.hide()
+      this.pickDetails = null
+      return
+    }
+    if (!this.spawnPicker) this.spawnPicker = initSpawnPicker(this.hud, (id) => this.spawnPick(id))
+    const st = this.assault!
+    const spots = openSpawns(st, this.fort)
+    if (this.spawnChoice && !spots.some((s) => s.id === this.spawnChoice)) this.spawnChoice = null // lost: back to the furthest
+    // the detail: counted four times a second, not every frame
+    this.pickT -= 1
+    if (this.pickT <= 0 || !this.pickDetails || this.pickDetails.length !== spots.length) {
+      this.pickT = 15
+      this.pickDetails = spawnDetails(st, spots, (x, z, r) => this.countAround(x, z, r))
+    }
+    const details = this.pickDetails
+    const line = st.lines[st.line]
+    this.spawnPicker.update({
+      spots,
+      details,
+      chosen: this.spawnChoice,
+      suggest: suggestSpawn(details),
+      left: this.mode.respawnDelay - player!.deadT,
+      front: line ? line.name : 'The Hollow Throne',
+      fell: stripAlong(st, spots, player!.z),
+    })
+  }
+
+  /** Foes (garrison fighters and horde soldiers) and war band fighters within r of a point, for the spawn picker. */
+  private countAround(x: number, z: number, r: number): { foes: number; allies: number } {
+    let foes = this.horde ? countNear(this.horde, x, z, r) : 0
+    let allies = 0
+    const r2 = r * r
+    for (const f of this.fighters) {
+      if (!f.alive || f.role === 'player' || (f.x - x) ** 2 + (f.z - z) ** 2 > r2) continue
+      if (this.foe(f.faction, this.element)) foes++
+      else allies++
+    }
+    return { foes, allies }
+  }
+
+  /** Pick where the player comes back (null = the furthest open spawn). False for a spawn the war band does not hold. */
+  spawnPick(id: string | null): boolean {
+    if (!this.assault) return false
+    if (id !== null && !openSpawns(this.assault, this.fort).some((s) => s.id === id)) return false
+    this.spawnChoice = id
+    this.hint(id === null ? 'You will come back at the furthest base.' : `You will come back at ${spawnName(id).replace(/^The /, 'the ')}.`)
+    this.hintT = 2
+    return true
+  }
+
   /** A new Fortress Siege match: the lines, the zones' banners, the pips over the objective. */
   private setupAssault(): void {
     this.assault = null
+    this.spawnChoice = null
     this.band = []
     this.bandOf = new WeakMap()
     this.bandLost = 0
@@ -3176,6 +3325,15 @@ export class Game {
   }
 
   /** Is this fighter on the war band's side (you or your squads), the side the horde fights? */
+  /** Element might (Tim 13 Dec): above 0 while an element move's hits land (Arts, signature moves, techniques, kit, shots). */
+  private mightOn = 0
+
+  /** The damage multiplier for a hit by `by` on `victim` (null = a horde soldier): only element hits by the player's side. */
+  private mightFor(by: Fighter | null, victim: Fighter | null, always = false): number {
+    if ((this.mightOn <= 0 && !always) || !by || this.foe(by.faction, this.element)) return 1
+    return mightK(true, victim ? mightTarget(this.balanceKind(victim)) : 'horde')
+  }
+
   private onBandSide(f: Fighter | null): f is Fighter {
     return !!f && !this.foe(f.faction, this.element)
   }
@@ -3196,7 +3354,7 @@ export class Game {
   /** A blast from `by` at (x, z): every horde soldier within `r` (Arts, slams, blasts). */
   private hordeArea(by: Fighter | null, x: number, z: number, r: number, damage: number, knock = 8): number {
     if (!this.horde || !this.onBandSide(by)) return 0
-    const res = hitArea(this.horde, x, z, r, damage, knock)
+    const res = hitArea(this.horde, x, z, r, damage * this.mightFor(by, null), knock)
     this.hordeFell(by, res.kills)
     return res.hits
   }
@@ -3232,6 +3390,7 @@ export class Game {
     }
     this.hordeFoes.length = n
     this.hordeFoeOf.length = n
+    const loosed = h.arrowsLoosed
     stepHorde(h, dt, this.hordeFoes, {
       ground: heightAt,
       collide: (p, r) => {
@@ -3240,6 +3399,19 @@ export class Game {
         p.z = q.z
       },
     })
+    // a volley from the walls: their officer's "Loose!" and the whistle of arrows near the ear (at most every 5 s)
+    if (h.arrowsLoosed - loosed >= 2 && this.matchTime >= this.volleyAt) {
+      const ear = this.earAt()
+      const i = nearestHorde(h, ear.x, ear.z, 45)
+      if (i >= 0) {
+        this.volleyAt = this.matchTime + 5
+        const at = { x: h.x[i], y: heightAt(h.x[i], h.z[i]) + 1.6, z: h.z[i] }
+        if (getSettings().battleChatter !== 'off' && this.audio.bark('loose', { kind: 'foe', seed: 900000 + i }, at)) this.voiceMade.shouts++
+        this.battleEvent('volley', h.x[i], h.z[i])
+        const mate = this.nearestOfSide(this.element, ear.x, ear.z, 20)
+        if (mate) this.shout('volley', mate)
+      }
+    }
     for (let k = 0; k < h.hitCount; k++) {
       const e = h.hits[k]
       const v = this.hordeFoeOf[e.foe]
@@ -3537,6 +3709,7 @@ export class Game {
     if (t.started) {
       // the announcer (9.7): the wave's number big, a line under it and the gong
       const call = waveCall(t.started, STAND.waves.length, hasWarlord(t.started), st.endless)
+      this.battleEvent('horn')
       this.standBanner = call.title
       this.standBannerT = 2.4
       this.announce(call.line)
@@ -3838,6 +4011,7 @@ export class Game {
       if (this.assault && this.stepClimb(f, dt)) continue
 
       let speed = f.speed * this.kit.speedK(f.id)
+      if (this.awaken.size > 0 && this.awakened(f)) speed *= AWAKEN_FX.speed // Tim 14 Dec
       if (f.slowT > 0) speed *= 0.58
       // 10.9: wading through the moat
       if (this.assault && f.mv.y < 0.3 && inMoatWater(this.fort, f.x, f.z)) speed *= TOOLS.wade
@@ -3902,8 +4076,10 @@ export class Game {
           f.guard = Math.max(f.guard, BALANCE.safetyIframes)
         }
         it.dodge = this.edge.dodge && f.stunT <= 0
-        // Step 44: a dodge from a sprint becomes a slide; the ground's rise along the way slows or speeds it
-        it.slide = sprinting
+        // Tim 14 Dec: a dodge from a sprint is the Element Charge (the slide is gone); cooling down, a plain dodge
+        f.chargeCd = Math.max(0, f.chargeCd - dt)
+        it.slide = sprinting && f.chargeCd <= 0
+        it.charge = it.slide
         {
           const v = Math.hypot(f.mv.vx, f.mv.vz)
           it.slope = v > 0.5 ? (heightAt(f.x + (f.mv.vx / v) * 0.8, f.z + (f.mv.vz / v) * 0.8) - heightAt(f.x, f.z)) / 0.8 : 0
@@ -4085,8 +4261,12 @@ export class Game {
         it.jump = false
         it.dodge = false
         it.slide = false
-        if (foeNear && wantsSlide(lvl, pd, Math.hypot(f.mv.vx, f.mv.vz), MOVE.slideFrom, f.slideRoll)) {
+        it.charge = false
+        // Tim 14 Dec: bots charge through too (the Element Charge replaced the Shogun's slide in)
+        f.chargeCd = Math.max(0, f.chargeCd - dt)
+        if (foeNear && f.figure.anim && botCharges(pd, f.chargeCd, f.slideRoll)) {
           it.slide = true
+          it.charge = true
           it.dodge = true
           f.slideRoll = 1
         }
@@ -4098,6 +4278,7 @@ export class Game {
         else stopFlight(f.mv)
         stepMove(f.mv, it, dt)
         this.classDodge(f)
+        if (f.mv.slid && f.mv.charging) this.startCharge(f)
         if (f.mv.flightStarted || f.mv.flying) this.botFlightFx(f, dt)
         let vx = f.mv.vx
         let vz = f.mv.vz
@@ -4235,6 +4416,7 @@ export class Game {
     }
     stepMove(mv, this.moveIntent, dt)
     this.classDodge(f)
+    if (mv.slid && mv.charging) this.startCharge(f)
     if (this.pounding && (mv.landed || mv.grounded)) {
       this.pounding = false
       mv.landKind = 'heavy' // Step 48: the three-point landing
@@ -4588,10 +4770,20 @@ export class Game {
   // Fire: a short cone of flame and a flash. Water: a spray that splashes where it ends. Earth:
   // grit, dust and a few chunks of rock thrown ahead. Air: a gust that ripples the air, flattens the
   // grass ahead and blows the dust. The finisher (hit 4) throws a bigger one.
+  /** Duel: when each fighter last set off a combo blast (DUEL_LOOK.gap) */
+  private duelBlastAt = new Map<number, number>()
+
   private punchBurst(f: Fighter, step: number): void {
     this.fistTip(f)
+    // Duel (Tim 13 Dec): a kick's burst comes out of the kicking foot
+    const kick = this.mode.id === 'duel' && f.combo.step === step && cutIsKick(f.bendEl as ElementId, step) && !!f.figure.anim?.animator.kickFoot(this.tipNow)
+    const duel = this.mode.id === 'duel'
     const b = burstFor(f.bendEl, step)
-    const n = punchShare(b.n, this.fxTier())
+    const n = Math.round(punchShare(b.n, this.fxTier()) * (duel ? DUEL_LOOK.burst : 1))
+    if (duel && wantsHitBlast(step, kick, this.matchTime - (this.duelBlastAt.get(f.id) ?? -99))) {
+      this.duelBlastAt.set(f.id, this.matchTime)
+      blast(f.bendEl, this.tipNow.x, this.tipNow.y, this.tipNow.z, hitBlast(step, kick), DUEL_LOOK.hitFlash)
+    }
     const x = this.tipNow.x
     const y = this.tipNow.y
     const z = this.tipNow.z
@@ -5578,7 +5770,7 @@ export class Game {
       })
       if (first >= 0) {
         b.hit.add(HORDE_ID + first)
-        if (hurtHorde(h, first, m.damage, s.x - s.vx * 0.05, s.z - s.vz * 0.05, 6)) this.hordeFell(owner, 1)
+        if (hurtHorde(h, first, m.damage * this.mightFor(owner, null, true), s.x - s.vx * 0.05, s.z - s.vz * 0.05, 6)) this.hordeFell(owner, 1)
         if (!m.pierce) {
           s.alive = false
           this.bendImpact(b, s.x, s.z, null)
@@ -5616,6 +5808,8 @@ export class Game {
     else if (b.owner.faction === 'earth') this.earthImpact(b, x, y, z)
     else this.airImpact(b, x, y, z, false)
     this.world.ripple(x, z, RIPPLES.shot)
+    blast(b.owner.bendEl, x, y, z, b.size * (m.blast > 0 ? 1.1 : 0.7)) // Tim 13 Dec: element blasts (impact-visuals.ts)
+    if (b.owner.role === 'player' && (b.owner.bendEl === 'fire' || b.owner.bendEl === 'water' || b.owner.bendEl === 'earth' || b.owner.bendEl === 'air')) blastShakeFor(blastShake(b.owner.bendEl, b.size * (m.blast > 0 ? 1.1 : 0.7)))
     if (m.blast <= 0) return
     this.iceHit = b.owner.bendEl === 'water' && b.dir === 'air'
     for (const other of this.fighters) {
@@ -5644,7 +5838,9 @@ export class Game {
     strike.burn = m.burn > 0 ? strike.burn * m.burn : 0
     strike.slow = m.slow > 0 ? Math.max(strike.slow, 2.3) * m.slow : 0
     if (m.damage <= 0) return
+    this.mightOn++
     this.hurtFighter(victim, owner, resist(victim.faction, strike), from)
+    this.mightOn--
     if (owner.role === 'player') this.commandAllies({ kind: 'unit', id: victim.id })
   }
 
@@ -5916,6 +6112,7 @@ export class Game {
   /** Step 44: spray off the ground while the player slides (dust, grass bits, water on wet ground). */
   private slideSpray(f: Fighter, dt: number): void {
     const mv = f.mv
+    if (mv.charging) return // Tim 14 Dec: a charge has its own look (element-charge-run.ts)
     if (mv.slid) {
       this.slides++
       this.audio.jump()
@@ -6600,7 +6797,7 @@ export class Game {
     const s = this.capState
     const mv = f.mv
     s.alive = f.alive
-    s.sliding = isSliding(mv)
+    s.sliding = isSliding(mv) && !mv.charging // Tim 14 Dec: a charge is upright, shown as the dash
     s.speed = s.sliding ? 0 : Math.hypot(mv.vx, mv.vz)
     s.grounded = mv.grounded
     s.vy = mv.vy
@@ -6613,7 +6810,10 @@ export class Game {
     s.dodgeZ = mv.dodgeDirZ
     s.blocking = f.grd.holding
     // (the test hook `stillFoes(s, true)` keeps the held foes standing: pictures only)
-    s.stunned = f.stunT > 0 && !(this.uprightStill && f.role !== 'player')
+    // Duel (Tim 15 Dec: "the characters keep falling to the ground"): before Hajime and between rounds both are
+    // held still with a tiny stun, which used to play the knockdown fall; they stand in their stance instead
+    const duelHeld = !!this.duel && this.duel.phase !== 'fight' && f.alive
+    s.stunned = f.stunT > 0 && !duelHeld && !(this.uprightStill && f.role !== 'player')
     s.guardHits = f.guardHits
     s.parries = f.parries
     s.hurt = f.hurt > 0.1
@@ -6673,8 +6873,8 @@ export class Game {
     s.staggerLen = f.staggerLen
     s.staggered = f.sinceStagger < f.staggerLen
     s.recoils = f.recoilsN
-    s.dashT = mv.dashT
-    s.dashBack = mv.dashBack
+    s.dashT = mv.charging && mv.slideT >= 0 ? mv.slideT : mv.dashT
+    s.dashBack = mv.charging ? false : mv.dashBack
     // a pooled captain just lent to this soldier takes its hit counters as seen (no flinch on arrival)
     if (this.capFresh.has(f)) {
       this.capFresh.delete(f)
@@ -6746,8 +6946,8 @@ export class Game {
     const lay = LAYOUTS[f.faction]
     // Conquest: back at the held post nearest where you fell
     const post = this.posts ? spawnPost(this.posts.views, this.view.teams[f.faction], f.x, f.z) : null
-    // Fortress Siege: at the war band's furthest open spawn
-    const fwd = this.assault ? bandSpawn(this.assault, this.fort, f) : null
+    // Fortress Siege: at the spawn the player picked while down (spawn-picker.ts), else the war band's furthest open one
+    const fwd = this.assault ? (f.role === 'player' ? playerSpawn(this.assault, this.fort, this.spawnChoice, f) : bandSpawn(this.assault, this.fort, f)) : null
     const spot = resolveCircle(fwd ? fwd.x : post ? post.x + 1.5 : lay.spawn.x, fwd ? fwd.z : post ? post.z + 1.5 : lay.spawn.z, f.radius, this.world.colliders)
     f.x = spot.x
     f.z = spot.z
@@ -6774,7 +6974,7 @@ export class Game {
     f.bendCd = 0
     f.slam = null
     this.camYaw = f.yaw
-    this.hint(fwd ? (fwd.id === 'camp' ? 'You are back at the camp.' : `You are back at ${zoneName(fwd.id === 'inner-gate' ? 'inner-yard' : fwd.id)}.`) : post ? `You are back at ${post.name}.` : 'You are back at the core.')
+    this.hint(fwd ? (fwd.id === 'camp' ? 'You are back at the camp.' : `You are back at ${zoneName(ASSAULT.spawnAfter[fwd.id] ?? fwd.id)}.`) : post ? `You are back at ${post.name}.` : 'You are back at the core.')
     this.hintT = 2.5
   }
 
@@ -6863,6 +7063,12 @@ export class Game {
       seed: Math.floor(now),
       friendly: this.friendlyFn,
     })
+
+    // Tim 14 Dec: an ally who heard the player's call ("Charge!" / "Help me!") goes
+    if (this.order && f.orderN === this.order.n && now < this.order.until) {
+      const go = this.orderFocus(f, mind)
+      if (go) return go
+    }
 
     // Fortress Siege (10.6): the garrison holds its posts; the war band follows, holds or pushes
     if (this.assault) return this.assaultThink(f, mind, seen.target)
@@ -7109,6 +7315,14 @@ export class Game {
     for (const [id, slot] of this.squads) {
       const f = this.squadBy.get(id)
       if (f) f.bannerUntil = holdBanner(slot.rank, slot.size, f.bannerUntil, this.matchTime)
+      // sound plan Step 4: a squad's leader calls the push when it sets off for a new goal
+      if (f && slot.rank === 0 && slot.size >= 3) {
+        const goal = this.minds.get(f)?.goal ?? ''
+        if (this.pushGoal.get(f.id) !== goal) {
+          this.pushGoal.set(f.id, goal)
+          this.shout('push', f)
+        }
+      }
     }
     this.squadLag.clear()
     for (const [id, slot] of this.squads) {
@@ -7311,6 +7525,188 @@ export class Game {
     return { x: f.x, y: heightAt(f.x, f.z) + f.mv.y + 1.1, z: f.z }
   }
 
+  // ---------------- Battle voices (sound plan Step 4) ----------------
+
+  private speakerOf(f: Fighter): Speaker {
+    return { kind: voiceKind({ hero: !!f.hero || f.role === 'player', legion: f.legion ?? null, playerSide: !this.foe(f.faction, this.element) }), seed: f.id }
+  }
+
+  /** Where the ear is: the player, or the camera when there is none. */
+  private earAt(): { x: number; z: number } {
+    const p = this.player()
+    return p ? p : { x: this.camera.position.x, z: this.camera.position.z }
+  }
+
+  /** `f` may shout about `ev` (barks.ts decides; a line with no recording yet tries the wordless fallback). */
+  private shout(ev: BarkEvent, f: Fighter, sure = false): boolean {
+    if (this.phase !== 'play') return false
+    const ear = this.earAt()
+    const side = this.foe(f.faction, this.element) ? 'foe' : 'ally'
+    const pick = pickBark(this.barkSt, {
+      event: ev, side, seed: f.id, now: this.matchTime, dist: Math.hypot(f.x - ear.x, f.z - ear.z),
+      chatter: getSettings().battleChatter, roll: sure ? 0 : Math.random(), pick: Math.random(),
+    })
+    if (!pick) return false
+    const who = this.speakerOf(f)
+    const at = f.role === 'player' ? undefined : this.soundAt(f)
+    const said = this.audio.bark(pick.line, who, at) ? pick.line : pick.fallback && this.audio.bark(pick.fallback, who, at) ? pick.fallback : null
+    if (!said) {
+      cancelBark(this.barkSt, f.id, pick.line)
+      this.voiceMade.quiet++
+      return false
+    }
+    if (said !== pick.line) this.voiceMade.fallbacks++
+    this.voiceMade.shouts++
+    this.voiceMade.lines[`${ev}:${said}`] = (this.voiceMade.lines[`${ev}:${said}`] ?? 0) + 1
+    return true
+  }
+
+  /** A wordless body sound from `f` (pain, a death cry, the effort of a strike), only near the ear. */
+  private grunt(kind: 'effort' | 'pain' | 'cry' | 'breath', weight: number, f: Fighter): void {
+    if (this.phase !== 'play') return
+    const ear = this.earAt()
+    if (f.role !== 'player' && Math.hypot(f.x - ear.x, f.z - ear.z) > 32) return
+    if (this.audio.grunt(kind, weight, this.speakerOf(f), f.role === 'player' ? undefined : this.soundAt(f))) this.voiceMade.grunts++
+  }
+
+  /** A one-off the whole field hears (horn, drums, cheer, groan, bell, conch). */
+  private battleEvent(kind: 'horn' | 'drums' | 'cheer' | 'groan' | 'volley' | 'bell' | 'conch', x?: number, z?: number): void {
+    if (this.phase !== 'play' && this.phase !== 'intro') return
+    this.audio.event(kind, x === undefined || z === undefined ? undefined : { x, y: heightAt(x, z) + 2, z })
+    this.voiceMade.events++
+  }
+
+  /** The nearest living fighter on `side`'s side (not the player) within `r` of a point. */
+  private nearestOfSide(side: ElementId, x: number, z: number, r: number, not?: Fighter): Fighter | null {
+    let best: Fighter | null = null
+    let bd = r
+    for (const f of this.fightersNear(x, z, r)) {
+      if (!f.alive || f === not || f.role === 'player' || this.foe(f.faction, side)) continue
+      const d = Math.hypot(f.x - x, f.z - z)
+      if (d < bd) {
+        bd = d
+        best = f
+      }
+    }
+    return best
+  }
+
+  /** Voices of a blow (from hurtFighter): pain, the attacker's kiai on a heavy, a cry for help as health runs low. */
+  private hitVoices(victim: Fighter, attacker: Fighter | null, damage: number, blocked: boolean, heavy: boolean): void {
+    if (damage <= 0) return
+    if (attacker && attacker !== victim && attacker.alive) {
+      if (heavy) this.shout('strike', attacker)
+      else if (Math.random() < 0.2) this.grunt('effort', 0.4, attacker)
+    }
+    if (blocked || victim.hp <= 0) return
+    if (Math.random() < 0.45) this.grunt('pain', Math.min(1, (damage / victim.maxHp) * 3), victim)
+    const was = victim.hp + damage
+    const low = victim.maxHp * 0.3
+    if (was > low && victim.hp <= low) {
+      if (victim.role === 'player') this.callOrder('help')
+      else this.shout('hurt', victim)
+    }
+  }
+
+  /** Voices of a fall (from fell): the death cry, a friend's "Man down!", the killer's cheer. */
+  private fallVoices(victim: Fighter, attacker: Fighter | null): void {
+    this.grunt('cry', 1, victim)
+    const friend = this.nearestOfSide(victim.faction, victim.x, victim.z, 15, victim)
+    if (friend) this.shout('allyDown', friend)
+    if (attacker && attacker.alive && attacker.role !== 'player') this.shout('kill', attacker)
+  }
+
+  /**
+   * The player's call (Tim 14 Dec: "help me", "charge"): the player shouts it and allies within 30 m answer
+   * ("Yes, lord!") and go: on a charge for the foe nearest where the player is going, on a call for help for
+   * whoever is on the player, else to the player. A short line on screen says it too.
+   */
+  private callOrder(kind: 'charge' | 'help'): void {
+    const p = this.player()
+    if (!p?.alive || this.matchTime < this.orderCd) return
+    this.orderCd = this.matchTime + 6
+    const n = ++this.orderNo
+    const ahead = kind === 'charge' ? 7 : 0
+    this.order = { kind, n, until: this.matchTime + (kind === 'charge' ? 7 : 6), x: p.x + Math.sin(p.yaw) * ahead, z: p.z + Math.cos(p.yaw) * ahead }
+    const me = this.speakerOf(p)
+    if (getSettings().battleChatter !== 'off') {
+      if (this.audio.bark(kind === 'charge' ? 'charge' : 'helpMe', me) || (kind === 'charge' && this.audio.bark('warCry', me))) this.voiceMade.shouts++
+    }
+    let heard = 0
+    let answered = 0
+    for (const f of this.fightersNear(p.x, p.z, 30)) {
+      if (!f.alive || f === p || f.role === 'player' || this.foe(f.faction, this.element)) continue
+      if (Math.hypot(f.x - p.x, f.z - p.z) > 30) continue
+      f.orderN = n
+      heard++
+      const m = this.minds.get(f)
+      if (m) m.nextThink = 0
+      if (answered < 2 && this.shout('order', f, true)) answered++
+    }
+    this.voiceMade.orders++
+    this.voiceMade.answered += heard
+    if (heard > 0) {
+      this.hint(kind === 'charge' ? '"Charge!" Your soldiers charge with you.' : '"Help me!" Your soldiers come to you.')
+      this.hintT = 1.8
+    }
+  }
+
+  /** Where an ally who heard the player's call goes, or null to think as usual. */
+  private orderFocus(f: Fighter, mind: BotMind): Focus | null {
+    const o = this.order
+    const p = this.player()
+    if (!o || !p?.alive) return null
+    let best: Fighter | null = null
+    let bd = o.kind === 'charge' ? 16 : 8
+    for (const e of this.fightersNear(o.x, o.z, bd)) {
+      if (!e.alive || !this.foe(e.faction, f.faction)) continue
+      const d = Math.hypot(e.x - (o.kind === 'charge' ? o.x : p.x), e.z - (o.kind === 'charge' ? o.z : p.z))
+      if (d < bd) {
+        bd = d
+        best = e
+      }
+    }
+    if (best) {
+      if (mind.target !== best) {
+        mind.slotBase = slotBase(f, best)
+        mind.closing = false
+      }
+      mind.target = best
+      mind.slot = slotOffset(f.id, mind.slotBase, this.attackers.get(best.id) ?? [])
+      return { kind: 'unit', id: best.id }
+    }
+    if (o.kind === 'help' || Math.hypot(p.x - f.x, p.z - f.z) > 7) {
+      mind.target = null
+      const a = f.id * 2.399
+      return { kind: 'point', x: p.x + Math.cos(a) * 2.5, z: p.z + Math.sin(a) * 2.5 }
+    }
+    return null
+  }
+
+  /** The battle bed (audio.battleBed) four times a second: fighters in a fight near the ear and further off. */
+  private stepBattleBed(): void {
+    if (this.phase !== 'play' || this.paused) {
+      if (this.bedAt >= 0) this.audio.battleBed({ near: 0, far: 0 })
+      this.bedAt = -1
+      return
+    }
+    if (this.bedAt >= 0 && this.matchTime < this.bedAt) return
+    this.bedAt = this.matchTime + 0.25
+    const ear = this.earAt()
+    const busy: { d: number }[] = []
+    for (const f of this.fighters) {
+      if (!f.alive || (f.swing < 0 && f.hitT > 1.5)) continue
+      busy.push({ d: Math.hypot(f.x - ear.x, f.z - ear.z) })
+    }
+    const bed = bedCount(busy)
+    if (this.horde) {
+      const near = countNear(this.horde, ear.x, ear.z, 20)
+      bed.near += Math.round(near * 0.5)
+      bed.far += Math.round((countNear(this.horde, ear.x, ear.z, 120) - near) * 0.25)
+    }
+    this.audio.battleBed(bed)
+  }
+
   private coreSpot(id: ElementId): SoundSpot {
     const l = LAYOUTS[id]
     return { x: l.x, y: heightAt(l.x, l.z) + 2, z: l.z }
@@ -7503,6 +7899,12 @@ export class Game {
     for (const e of posts.update(dt, units)) {
       if (e.type === 'captured') {
         const p = posts.views.find((v) => v.id === e.postId)!
+        {
+          const side = ORDER.find((o) => this.view.teams[o] === e.team)
+          const taker = side ? this.nearestOfSide(side, p.x, p.z, 25) : null
+          if (taker) this.shout('postTaken', taker, true)
+          if (e.team === mine) this.battleEvent('conch', p.x, p.z)
+        }
         if (e.team === mine) {
           this.stats.posts++
           this.hint(`${p.name} is ours.`)
@@ -7511,6 +7913,9 @@ export class Game {
         }
       } else if (e.type === 'neutralized' && e.from === mine) {
         const p = posts.views.find((v) => v.id === e.postId)!
+        const loser = this.nearestOfSide(this.element, p.x, p.z, 40)
+        if (loser) this.shout('postLost', loser, true)
+        this.battleEvent('bell', p.x, p.z)
         this.hint(`${p.name} is lost.`)
         this.hintT = 2.5
         this.minimap?.ping(p.x, p.z, '#ff5a36')
@@ -7804,7 +8209,9 @@ export class Game {
     if (jgE && !juggleHittable(jgE.s)) return
     // Harmony Storm (9.6): half damage, and he is never pushed, floored or staggered
     const stormArmour = victim === this.stormOwner && this.storm.active
-    if (stormArmour) strike = { ...strike, damage: stormDamage(strike.damage), knock: 0 }
+    if (stormArmour) strike = { ...strike, damage: stormDamage(strike.damage, this.storm.warding), knock: 0 }
+    const mk = this.mightFor(attacker, victim) // Tim 13 Dec: element hits by your side hit harder, most on plain soldiers
+    if (mk !== 1) strike = { ...strike, damage: strike.damage * mk }
     // combat-depth 6: a riposte (after a perfect parry) or counter (after a perfect dodge) boosts the next melee hit
     let bonusBal = 0
     if (attacker && from === null && this.fight.bonus.size > 0) {
@@ -7884,6 +8291,7 @@ export class Game {
       const perfect = wasPerfect(victim.grd) // combat-depth 6
       if (this.labOn) this.labLog('parried', attacker, victim, { pressAgo: victim.grd.sincePress, note: perfect ? 'PERFECT' : 'NORMAL' }) // combat-depth 2
       this.onParry(victim, attacker, from === null, perfect)
+      this.guardWalls.struck(victim.id, true)
       return
     }
     // a Bending Wall (8.9) stops most of a blow from the side it covers
@@ -7896,6 +8304,7 @@ export class Game {
       }
     }
     const blocked = guard === 'blocked'
+    if (blocked) this.guardWalls.struck(victim.id, false)
     // classes (MASTER_PLAN 5.4): an officer's aura on the attacker, heavy blows and heavy armour (not tower shots)
     const own = attacker && from === null
     // the Harmonist (9.5) hits a little softer with everything
@@ -7913,7 +8322,8 @@ export class Game {
     const jugK = jg && jg.airborne ? jShare : 1
     const empK = attacker && !light && !hc && this.empowerUntil.size > 0 && this.empowered(attacker) ? SURGE.empowerK : 1 // combat-depth 24
     const awK = attacker && this.awaken.size > 0 && this.awakened(attacker) ? AWAKEN.damage : 1 // combat-depth 26
-    const damage = (blocked ? strike.damage * GUARD.blockDamage : strike.damage) * empK * awK * classDmg * this.kit.takenK(victim.id) * brokenK * jugK * (rc ? reactionDamage(rc) : 1) * affinityDamage(aff) // combat-depth 19 / 20
+    const awT = this.awaken.size > 0 && this.awakened(victim) ? AWAKEN_FX.taken : 1 // Tim 14 Dec: harder to stop while awakened
+    const damage = (blocked ? strike.damage * GUARD.blockDamage : strike.damage) * empK * awK * awT * classDmg * this.kit.takenK(victim.id) * brokenK * jugK * (rc ? reactionDamage(rc) : 1) * affinityDamage(aff) // combat-depth 19 / 20
     const knock = (blocked ? strike.knock * GUARD.blockKnock : strike.knock) * classKnock * (jg?.airborne ? JUGGLE.airKnock : 1) // combat-depth 13
     victim.hp -= damage
     // combat-depth 5: Balance (D1): a clean hit fills the victim's bar, a blocked one 60% of that
@@ -7931,6 +8341,8 @@ export class Game {
     // combat-depth 11: a clean hit stops a heavy being wound up (unless its armour took it)
     if (vh && heavyBusy(vh) && !blocked && !armoured && (vh.phase === 'charge' || vh.phase === 'startup')) cancelHeavy(vh)
     if (this.labOn) this.labLog(blocked ? 'blocked' : 'hit', attacker, victim, { dmg: damage, pressAgo: blocked ? victim.grd.sincePress : undefined }) // combat-depth 2
+    // Tim 14 Dec: an awakened melee blow echoes as a burst of the element round the foe struck
+    if (awK > 1 && own && (light || hc) && !blocked && damage > 0 && !this.awakenRun.echoing) this.awakenRun.blow(attacker, attacker.bendEl, victim, damage)
     if (!blocked && attacker?.role === 'player') {
       // combat-depth 35: the best combo (the Duel's end screen, the Dojo's counter)
       const c = this.comboRun
@@ -8125,6 +8537,7 @@ export class Game {
       this.feel.onHit(victim.hp <= 0)
       if (victim.hp <= 0) this.audio.duck(0.6)
     }
+    this.hitVoices(victim, attacker, damage, blocked, !!hc)
     if (victim.hp <= 0) this.fell(victim, attacker)
   }
 
@@ -8297,6 +8710,7 @@ export class Game {
     this.surgeV.set(f.id, left)
     this.awaken.set(f.id, { f, a: startAwakening() })
     this.punchBurst(f, 3)
+    this.awakenRun.begin(f, f.bendEl) // the shock going in
     this.audio.gong()
     this.fight.event('awaken', f.id, -1)
     if (this.labOn) this.labLog('awaken', f, null)
@@ -8317,6 +8731,62 @@ export class Game {
 
   private awakened(f: Fighter): boolean {
     return this.awaken.size > 0 && this.awaken.has(f.id)
+  }
+
+  /** Tim 14 Dec: the aura, the ground ring, the particles and the dash trail of each awakened fighter. */
+  private awakeList: { c: Fighter; el: ElementId; left: number; dashing: boolean }[] = []
+  private stepAwakenLooks(dt: number): void {
+    const list = this.awakeList
+    list.length = 0
+    for (const { f, a } of this.awaken.values()) if (f.alive) list.push({ c: f, el: f.bendEl, left: Math.min(a.left, AWAKEN.cap - a.total), dashing: isDashing(f.mv) || isDodging(f.mv) })
+    this.awakenRun.update(dt, list)
+  }
+
+  /** Tim 14 Dec: the Element Charge begins (a dodge at a sprint): cool-down, look, the hits (element-charge-run.ts). */
+  private startCharge(f: Fighter): void {
+    f.chargeCd = CHARGE.cd
+    if (f.role === 'player') this.callOrder('charge')
+    else this.shout('push', f)
+    dropGuard(f.grd)
+    cancelCharge(f.strike)
+    cancelCombo(f.combo)
+    f.swing = -1
+    this.charge.start(f, f.bendEl, f.mv.slideDirX, f.mv.slideDirZ, f.role !== 'player')
+  }
+
+  /** A foe the charge went through drops what it was doing: swing, combo, heavy, charged bend, guard. */
+  private disarm(v: Fighter): void {
+    if ('hordeI' in v || !v.alive) return
+    v.swing = -1
+    cancelCombo(v.combo)
+    cancelCharge(v.strike)
+    dropGuard(v.grd)
+    const h = this.heavies.get(v.id)
+    if (h && heavyBusy(h)) cancelHeavy(h)
+  }
+
+  /** Tim 14 Dec: the element wall in front of each blocking fighter near the camera (guard-wall.ts). */
+  private stepGuardWalls(dt: number): void {
+    const list = this.guardList
+    list.length = 0
+    const cx = this.camera.position.x
+    const cz = this.camera.position.z
+    const far2 = GUARD_LOOK.far * GUARD_LOOK.far
+    const was = this.guardWas
+    for (const f of this.fighters) {
+      const up = f.alive && f.grd.holding && f.stunT <= 0
+      if (!up && !was.has(f.id)) continue
+      if (!f.alive || (f.x - cx) ** 2 + (f.z - cz) ** 2 > far2) {
+        was.delete(f.id)
+        continue
+      }
+      list.push({ id: f.id, el: f.bendEl, x: f.x, z: f.z, g: heightAt(f.x, f.z), y: f.mv.y, yaw: f.yaw, up })
+    }
+    if (list.length > 1) list.sort((a, b) => (a.x - cx) ** 2 + (a.z - cz) ** 2 - ((b.x - cx) ** 2 + (b.z - cz) ** 2))
+    this.guardWalls.update(dt, list)
+    was.clear()
+    // keep reporting a let-go guard while its wall falls
+    for (const v of list) if (v.up || this.guardWalls.standing(v.id)) was.add(v.id)
   }
 
   private stepAwakenings(dt: number): void {
@@ -9556,6 +10026,7 @@ export class Game {
     victim.alive = false
     victim.deadT = 0.001
     victim.figure.barGroup.visible = false
+    this.fallVoices(victim, attacker)
     this.posts?.onDeath(this.view.teams[victim.faction])
     // Fortress Siege: every fall of the war band costs a ticket
     if (this.assault && !this.foe(victim.faction, this.element)) {
@@ -9593,7 +10064,7 @@ export class Game {
         this.stand
           ? 'You are down. A teammate can bring you back, or hold on until the wave is beaten.'
           : this.assault
-          ? 'You fell. It cost a ticket; you come back at the war band\'s furthest spawn.'
+          ? 'You fell. It cost a ticket; pick where you come back.'
           : this.duel // combat-depth 38
           ? 'K.O.'
           : 'You fell. The core calls you back.',
@@ -9648,9 +10119,12 @@ export class Game {
       s.stage = stage
       const cue = breakCue(id, stage)
       if (cue) this.audio.siege(cue, s.wood ? 1 : 1.4, at)
+      if (by && by.alive) this.shout('gateBreaking', by, true)
     }
     if (s.hp > 0) return
     s.alive = false
+    if (by && by.alive) this.shout('gateOpen', by, true)
+    this.battleEvent(this.foe(s.faction, this.element) ? 'cheer' : 'groan', s.x, s.z)
     this.siegeOpen.add(id)
     this.fx.coreShatter(s.x, s.z, ELEMENTS[s.faction].accent)
     this.announce(id === 'inner-gate' ? 'The inner gate is down! On to the Throne!' : id === 'gate' ? 'The gate is broken! Into the bailey!' : 'The wall is breached! Through the gap!')
@@ -11478,7 +11952,7 @@ export class Game {
       foe: (a, b) => this.foe(a, b),
       hit: (victim, caster, damage, o) => {
         this.lastGuard = 'none'
-        if (this.hitHordeUnit(victim, caster as Fighter, damage, o.knock ?? 4, o.from ?? null, o.stun ?? 0)) return
+        if (this.hitHordeUnit(victim, caster as Fighter, damage * this.mightFor(caster as Fighter, null, true), o.knock ?? 4, o.from ?? null, o.stun ?? 0)) return
         const v = victim as Fighter
         const c = caster as Fighter
         const strike = resist(v.faction, strikeFor(c.bendEl, damage, false))
@@ -11487,7 +11961,9 @@ export class Game {
         strike.slow = o.slow && v.faction !== 'water' ? Math.max(strike.slow, 2.3) * o.slow : 0
         const wasIce = this.iceHit // combat-depth 18: Water's ice moves Chill
         if (o.ice) this.iceHit = true
+        this.mightOn++
         this.hurtFighter(v, c, strike, o.from ?? null, !!o.unblockable)
+        this.mightOn--
         this.iceHit = wasIce
         if (!v.alive) return
         if (o.stun) v.stunT = Math.max(v.stunT, o.stun * this.kitStunK(v, c))
@@ -11569,8 +12045,9 @@ export class Game {
   private moveEnergy(base: number): number {
     if (this.empowerArm) return 0 // combat-depth 24: an Empowered move is free
     const pa = this.awaken.size > 0 ? this.player() : undefined
-    if (pa && this.awakened(pa)) return moveCost(base, this.harmonist, inFlow(this.harmonySince, this.harmonyUsed)) * AWAKEN.energy // combat-depth 26
-    return moveCost(base, this.harmonist, inFlow(this.harmonySince, this.harmonyUsed))
+    // Tim 13 Dec: the element bar lasts longer (element-might.ts)
+    if (pa && this.awakened(pa)) return moveCost(base, this.harmonist, inFlow(this.harmonySince, this.harmonyUsed)) * AWAKEN.energy * MIGHT.energy.cost // combat-depth 26
+    return moveCost(base, this.harmonist, inFlow(this.harmonySince, this.harmonyUsed)) * MIGHT.energy.cost
   }
 
   private spendMove(base: number): void {
@@ -11593,7 +12070,7 @@ export class Game {
       foe: (a, b) => this.foe(a, b),
       hit: (victim, caster, damage, o) => {
         this.lastGuard = 'none'
-        if (this.hitHordeUnit(victim, caster as Fighter, damage, o.knock ?? 4, o.from ?? null, 0)) return
+        if (this.hitHordeUnit(victim, caster as Fighter, damage * this.mightFor(caster as Fighter, null, true), o.knock ?? 4, o.from ?? null, 0)) return
         const v = victim as Fighter
         const c = caster as Fighter
         const strike = resist(v.faction, strikeFor(c.bendEl, damage, false))
@@ -11602,7 +12079,9 @@ export class Game {
         if (o.slow !== undefined) strike.slow = Math.max(v.faction === 'water' ? 0 : o.slow, 0)
         const wasIce = this.iceHit // combat-depth 18: Water's ice moves Chill
         if (o.ice) this.iceHit = true
+        this.mightOn++
         this.hurtFighter(v, c, strike, o.from ?? null, !!o.unblockable)
+        this.mightOn--
         this.iceHit = wasIce
       },
       hitStructures: (caster, x, z, r, damage) => {
@@ -11724,7 +12203,7 @@ export class Game {
   }
 
   private stepSignature(dt: number): void {
-    this.energy = stepEnergy(this.energy, dt, this.energyIdle)
+    this.energy = stepEnergy(this.energy, dt * MIGHT.energy.regen, this.energyIdle) // Tim 13 Dec: refills faster
     this.energyIdle += dt
     const p = this.player()
     this.stepFlame(p, dt)
@@ -11747,6 +12226,9 @@ export class Game {
     if (this.depth) this.stepRival(dt) // combat-depth 32
     if (this.sOff || this.sOffAfter) this.stepStandoff(dt) // combat-depth 34
     if (this.awaken.size || this.grey.size) this.stepAwakenings(dt) // combat-depth 26
+    this.stepAwakenLooks(dt)
+    this.stepGuardWalls(dt)
+    this.charge.update(dt, (c) => isCharging((c as Fighter).mv))
     this.stepAuras(dt) // combat-depth 18
     this.stepReactions(dt) // combat-depth 19
     this.fight.depth = this.depth
@@ -11768,6 +12250,12 @@ export class Game {
       this.stormOwner = null
     }
     this.stormZoom += ((this.storm.active && !bot ? 2.4 : 0) - this.stormZoom) * (1 - Math.exp(-2 * dt))
+  }
+
+  /** The camera's pitch (for aiming the storm's moves). */
+  private stormPitch(): number {
+    this.camera.getWorldDirection(this.stormAim)
+    return Math.asin(Math.max(-1, Math.min(1, this.stormAim.y)))
   }
 
   // Harmony Storm (9.6): G / right stick click / the phone's Storm button. Calls the storm with a full
@@ -11800,7 +12288,7 @@ export class Game {
     this.stormSlamY = 0
     this.music.stinger('storm')
     // both element buttons throw the air blast while it lasts
-    el('btn-art').textContent = 'Air blast'
+    el('btn-art').textContent = 'Volley'
     el('btn-art2').textContent = 'Air blast'
     el('btn-attack').textContent = 'Fire'
     document.body.classList.add('ebz-storm')
@@ -11808,7 +12296,9 @@ export class Game {
     this.feel.addTrauma(0.55)
     this.audio.duck(0.9)
     this.audio.finisher(1.2)
-    this.hint('Harmony Storm! Punch fires the elements, the element button blasts, G lands.')
+    this.hint(window.matchMedia('(pointer: coarse)').matches
+      ? 'Harmony Storm! Punch streams, Volley fires all, swipe up on Punch to dive, swipe up on Jump to rush.'
+      : 'Harmony Storm! Punch streams · E volley · F blast · L comet dive · Q rush · K ward · G lands.')
     this.hintT = 3
   }
 
@@ -11852,13 +12342,42 @@ export class Game {
       wantZ = dir.z * top
       aimYaw = this.botStormYaw
     }
+    // the moves inside the storm (Tim 14 Dec): Gale Rush (dash), Comet Dive (heavy), Element Ward (block held)
+    if (player && ph === 'storm') {
+      if (this.edge.dash) {
+        // along the stick, or straight ahead along the look
+        const fx = Math.sin(this.camYaw)
+        const fz = Math.cos(this.camYaw)
+        const dx = mag > 0.2 ? wantX : fx
+        const dz = mag > 0.2 ? wantZ : fz
+        this.storm.rush(dx, dz)
+      }
+      const heavyEdge = this.input.heavy && !this.stormHeavyWas
+      if (heavyEdge) this.storm.dive(this.camYaw, this.stormPitch())
+      this.storm.ward(this.input.block)
+    }
+    this.stormHeavyWas = this.input.heavy
     const k = 1 - Math.exp(-5 * dt)
     mv.vx += (wantX - mv.vx) * k
     mv.vz += (wantZ - mv.vz) * k
-    const slid = slideVelocity(f.x, f.z, mv.vx, mv.vz, f.radius, this.nearCircles(f.x, f.z))
-    f.x += slid.vx * dt
-    f.z += slid.vz * dt
-    if (ph === 'rise') mv.y = Math.max(mv.y, riseHeight(this.storm.t))
+    const rush = this.storm.rushing()
+    const dive = this.storm.diving()
+    if (dive) {
+      // the Comet Dive carries him: down onto the spot, a beat on the ground, back up
+      const slid = slideVelocity(f.x, f.z, (dive.x - f.x) / Math.max(dt, 1e-3), (dive.z - f.z) / Math.max(dt, 1e-3), f.radius, this.nearCircles(f.x, f.z))
+      f.x += slid.vx * dt
+      f.z += slid.vz * dt
+      mv.vx = 0
+      mv.vz = 0
+    } else {
+      const vx = mv.vx + (rush ? rush.vx : 0)
+      const vz = mv.vz + (rush ? rush.vz : 0)
+      const slid = slideVelocity(f.x, f.z, vx, vz, f.radius, this.nearCircles(f.x, f.z))
+      f.x += slid.vx * dt
+      f.z += slid.vz * dt
+    }
+    if (dive) mv.y = dive.h
+    else if (ph === 'rise') mv.y = Math.max(mv.y, riseHeight(this.storm.t))
     else if (ph === 'storm') mv.y = hoverStep(mv.y, player && this.input.jumpHeld, dt)
     else if (ph === 'slam') {
       const u = Math.min(1, (this.storm.t - STORM.rise - STORM.time) / STORM.slam)
@@ -11971,6 +12490,13 @@ export class Game {
     const ty = heightAt(t.x, t.z) + t.mv.y + 1
     this.botStormPitch = Math.atan2(ty - my, Math.max(0.5, d))
     this.botStormFire = ph === 'storm' && botStormFires(d)
+    if (ph === 'storm' && this.botStormT === STORM.bot.retarget) {
+      // Kanade uses the storm's moves too: a volley at a far target, a comet dive onto a crowd
+      if (d < STORM.range * 0.7 && Math.random() < 0.5) this.storm.volley(this.botStormYaw, this.botStormPitch)
+      let crowd = 0
+      for (const o of this.fighters) if (o.alive && this.foe(o.faction, f.faction) && Math.hypot(o.x - t.x, o.z - t.z) < STORM.dive.r) crowd++
+      if (crowd >= 4 && d < STORM.dive.reach) this.storm.dive(this.botStormYaw, this.botStormPitch)
+    }
     return botStormSteer(f.x, f.z, t.x, t.z, hx, hz)
   }
 
@@ -11982,7 +12508,7 @@ export class Game {
       this.flameOn = false
       return
     }
-    this.spendEnergy(f.drain * dt * (this.harmonist ? HARMONY.costMul : 1))
+    this.spendEnergy(f.drain * dt * (this.harmonist ? HARMONY.costMul : 1) * MIGHT.energy.cost)
     p.yaw = this.camYaw
     p.castFaceT = 0.2
     const fx = Math.sin(p.yaw)
@@ -12445,7 +12971,7 @@ export class Game {
         if (inArt(shape, h.x[i] - player.x, h.z[i] - player.z, fx, fz)) got.push(i)
       })
       let kills = 0
-      for (const i of got) if (hurtHorde(h, i, 12, player.x, player.z, 18)) kills++
+      for (const i of got) if (hurtHorde(h, i, 12 * this.mightFor(player, null, true), player.x, player.z, 18)) kills++
       this.hordeFell(player, kills)
     }
   }
@@ -12940,6 +13466,9 @@ export class Game {
       await this.tech.vis.warm(this.renderer, this.scene, this.camera)
       await this.kit.warm(this.renderer, this.camera)
       await this.storm.vis.warm(this.renderer, this.scene, this.camera)
+      await this.awakenRun.warm(this.renderer, this.scene, this.camera)
+      await this.guardWalls.warm(this.renderer, this.scene, this.camera)
+      await this.charge.warm(this.renderer, this.scene, this.camera)
       // the siege tools' looks (10.9)
       if (!this.siegeVis) this.siegeVis = new SiegeVisuals(this.scene)
       await this.siegeVis.warm(this.renderer, this.scene, this.camera)
@@ -13218,10 +13747,26 @@ export class Game {
   }
 
   private updateHud(): void {
+    this.stepBattleBed()
+    if (this.padHud) {
+      const p = this.player()
+      const e = p?.bendEl ?? this.element
+      const live = this.input.padActive && (this.phase === 'play') && !!p
+      const att = !live ? '' : this.storm.active ? 'Volley' : this.harmonist ? this.moveName(HARMONY_MOVES[this.harmonyI].slot, HARMONY_MOVES[this.harmonyI].el) : this.moveName(this.slot, e)
+      const sk = !live ? '' : this.storm.active ? 'Air blast' : this.moveName(this.slotB, e)
+      this.padHud.update(live, this.input.padName, att, sk)
+    }
     const player = this.player()
+    this.updateSpawnPicker(player)
     // Harmony Storm (9.6): the meter, and the phone's Storm button
     if (this.harmonist && !this.stormHud) this.stormHud = new StormHud(() => { this.input.stormEdge = true })
-    this.stormHud?.update({ on: this.harmonist && this.phase === 'play', meter: this.stormMeter, left: this.storm.active ? stormLeft(this.storm.t) / STORM.time : -1 })
+    {
+      const cd = this.storm.active ? this.storm.cooldowns() : null
+      this.stormHud?.update({
+        on: this.harmonist && this.phase === 'play', meter: this.stormMeter, left: this.storm.active ? stormLeft(this.storm.t) / STORM.time : -1,
+        cd: cd ? { volley: cd.volley / STORM.volley.cd, dive: cd.dive / STORM.dive.cd, rush: cd.rush / STORM.rush.cd, blast: cd.blast / STORM.blast.cd } : undefined,
+      })
+    }
     if (this.stand && this.heroCards) {
       const list = this.heroCardList
       list.length = 0
@@ -13647,6 +14192,16 @@ export class Game {
             player: p ? { x: p.x, z: p.z, yaw: p.yaw } : null,
           }
         },
+        /** Battle voices (sound plan Step 4): shouts said, fallbacks, quiet (no recording), grunts, events, the player's calls. */
+        voiceInfo() {
+          return { ...self.voiceMade, lines: { ...self.voiceMade.lines }, order: self.order ? { ...self.order } : null, following: self.fighters.filter((f) => f.alive && self.order && f.orderN === self.order.n).length, bed: { ...self.audio.bed } }
+        },
+        /** Battle voices: the player's call now ('charge' / 'help'), ignoring its cool-down. */
+        callOrder(kind: 'charge' | 'help') {
+          self.orderCd = 0
+          self.callOrder(kind)
+          return self.order?.n ?? 0
+        },
         /** Stop (true) or restart the game clock in rendered frames; advanceSim still steps it. */
         freezeSim(on: boolean) {
           self.simFrozen = on
@@ -13921,6 +14476,11 @@ export class Game {
           if (!st) return null
           const throne = self.coreState[self.throneOwner]
           return {
+            spawns: openSpawns(st, self.fort).map((q) => q.id),
+            spawnChoice: self.spawnChoice,
+            spawnDetail: self.pickDetails,
+            picker: !!self.spawnPicker?.shown,
+            me: (() => { const p = self.player(); return p ? { x: +p.x.toFixed(1), z: +p.z.toFixed(1), alive: p.alive } : null })(),
             line: st.line,
             lines: st.linesTaken,
             lastLine: st.lastLine,
@@ -13960,6 +14520,24 @@ export class Game {
           }
         },
         /** Fortress Siege (10.9): make a siege tool where the player stands (as a band soldier would; not the element power). */
+        /** Fortress Siege: the map's feature list (checks of what is solid and walkable). */
+        fortFeatures() {
+          return self.assault ? self.fort : null
+        },
+        /** The props the base art made solid (count, and every n-th one's circle) for checks. */
+        fortSolids(every = 50) {
+          const all = self.world.fortress?.solids ?? []
+          return { n: all.length, some: all.filter((_, i) => i % every === 0) }
+        },
+        /** The ground height here and the player's feet over it (bridge decks). */
+        groundHere(x: number, z: number) {
+          const p = self.player()
+          return { h: heightAt(x, z), feet: p ? heightAt(p.x, p.z) + p.mv.y : 0 }
+        },
+        /** Fortress Siege spawn picker: where the player comes back (null = furthest); false for a base not held */
+        spawnPick(id: string | null) {
+          return self.spawnPick(id)
+        },
         siegeTool(kind: ToolKind) {
           const p = self.player()
           if (!p) return null
@@ -14019,6 +14597,17 @@ export class Game {
         /** The air blast now (as the element button does in the storm). */
         stormBlast() {
           return self.storm.blast()
+        },
+        /** Tim 14 Dec: the storm's other moves by name (volley / dive / rush; ward on|off). */
+        stormAct(what: 'volley' | 'dive' | 'rush' | 'ward' | 'unward') {
+          const o = self.stormOwner
+          if (!o) return false
+          const pitch = self.stormPitch()
+          if (what === 'volley') return self.storm.volley(self.camYaw, pitch)
+          if (what === 'dive') return self.storm.dive(self.camYaw, pitch)
+          if (what === 'rush') return self.storm.rush(Math.sin(self.camYaw), Math.cos(self.camYaw))
+          self.storm.ward(what === 'ward')
+          return true
         },
         /** Press the storm key once (calls or lands the storm now). */
         stormPress() {
@@ -14107,7 +14696,7 @@ export class Game {
           return self.marks.laid
         },
         /** Test hook: drive a fake controller ({ axes: [lx, ly, rx, ry], buttons: [17 booleans] }); null hands back to the real pads. */
-        pad(state: { axes: number[]; buttons: boolean[] } | null) {
+        pad(state: { id?: string; axes: number[]; buttons: boolean[] } | null) {
           self.input.padScript = state
         },
         padInfo() {
@@ -14331,6 +14920,29 @@ export class Game {
             if (slot) self.slotB = slot
             self.input.skillEdge = true
           }
+        },
+        /** Tim 14 Dec: the Awakening's look and moves (auras, trail marks, shocks / echoes / trail hits) */
+        awakenInfo() {
+          const p = self.player()
+          let near = 99
+          if (p) for (const o of self.fighters) if (o.alive && self.foe(o.faction, p.faction)) near = Math.min(near, Math.hypot(o.x - p.x, o.z - p.z))
+          return { ...self.awakenRun.info(), awakened: p ? self.awakened(p) : false, hp: p?.hp ?? 0, stun: p ? +p.stunT.toFixed(2) : 0, swing: p?.swing ?? -1, dashT: p ? +p.mv.dashT.toFixed(2) : -1, dodgeT: p ? +p.mv.dodgeT.toFixed(2) : -1, near: +near.toFixed(2), dealt: self.stats.damage }
+        },
+        /** Tim 14 Dec: Element Charges (live, made: charges / hits / by bots) and the player's cool-down */
+        chargeInfo() {
+          const p = self.player()
+          return { ...self.charge.info(), cd: p ? +p.chargeCd.toFixed(2) : 0, charging: !!p && isCharging(p.mv) }
+        },
+        /** Tim 14 Dec: the element walls of raised guards */
+        guardInfo() {
+          return self.guardWalls.info()
+        },
+        /** Tim 14 Dec: awaken the player now (fills the Surge meter first) */
+        awakenNow() {
+          const p = self.player()
+          if (!p) return false
+          self.surgeV.set(p.id, SURGE.max)
+          return self.startAwaken(p)
         },
         /** combat-depth 23: set the player's Surge meter (0-300) */
         labSurge(v: number) {
@@ -14802,6 +15414,7 @@ export class Game {
             reduction: mx ? mx.reduction() : 0,
             duck: mx ? mx.duckLevel() : 1,
             sounds: { ...self.audio.tally },
+            recorded: { ...self.audio.recorded },
           }
         },
         // Plays many loud tones at once (the limiter must keep the output under clipping) and ducks the music.

@@ -5,6 +5,7 @@
 // game.ts says when.
 //
 // Particles go to two FxBus pools: `fx` (additive: spray, drops, glints) and `mist` (normal blend).
+import { powerCount } from './move-power.ts'
 import * as THREE from 'three'
 import type { FxBus } from './fx.ts'
 import { GroundDecals } from './ground-decals.ts'
@@ -42,6 +43,18 @@ export const WATER_LOOK = {
   iceGlint: [220, 2.6],
   /** ice rim light toward the sky's colour */
   iceRim: 0.55,
+  /** finer details (Tim, 13 Dec): how far a moving ripple tilts round water's normal */
+  ripple: 0.14,
+  /** round water: a clear middle (alpha share of uBody) and a mirror rim */
+  clearMiddle: 0.62,
+  /** sun light carried through water and ice toward you when you look toward the sun */
+  through: 0.42,
+  /** the water orb's surface wobble (share of its radius) */
+  wobble: 0.07,
+  /** ice: share of the sky mirrored at the edges, thin crack planes inside, frost toward the edges */
+  iceMirror: 0.55,
+  iceCracks: 0.55,
+  iceFrost: 0.35,
 }
 
 const f3 = (n: number): string => n.toFixed(3)
@@ -54,7 +67,7 @@ export function syncWaterLight(sunDir: THREE.Vector3, sun: THREE.Color, sky: THR
   WATER_LIGHT.uGndCol.value.copy(ground)
 }
 
-export function waterMaterial(look: WaterLook, foamV: boolean, vertAlpha: boolean, body: number): THREE.ShaderMaterial {
+export function waterMaterial(look: WaterLook | 'orb', foamV: boolean, vertAlpha: boolean, body: number): THREE.ShaderMaterial {
   const defines: Record<string, string> = {}
   if (look === 'ice') defines.ICE = ''
   if (foamV) defines.FOAM_V = ''
@@ -62,6 +75,7 @@ export function waterMaterial(look: WaterLook, foamV: boolean, vertAlpha: boolea
   // Round water (the blast orb, the whip, the storm's orbs) uses its mesh's smooth normals: the screen-derivative
   // normal is flat per triangle, so the sun glint lit single faces as pale squares on the orb.
   if (look === 'water' && !vertAlpha) defines.SMOOTH_N = ''
+  if (look === 'orb') { defines.SMOOTH_N = ''; defines.WOBBLE = '' }
   return new THREE.ShaderMaterial({
     defines,
     uniforms: {
@@ -82,9 +96,18 @@ export function waterMaterial(look: WaterLook, foamV: boolean, vertAlpha: boolea
       #ifdef SMOOTH_N
       varying vec3 vNrm;
       #endif
+      #ifdef WOBBLE
+      uniform float uTime;
+      #endif
       void main() {
         vUv = uv;
         vec4 p = vec4(position, 1.0);
+        #ifdef WOBBLE
+        // a held ball of water is never still: slow travelling lobes over its surface
+        vec3 q = normalize(position);
+        float wob = sin(q.x * 3.1 + uTime * 5.3) * sin(q.y * 2.7 - uTime * 4.1) + 0.6 * sin(q.z * 4.3 + q.x * 1.7 + uTime * 6.7);
+        p.xyz += normal * length(position) * ${f3(WATER_LOOK.wobble)} * wob;
+        #endif
         #ifdef SMOOTH_N
         vec3 nn = normal;
         #ifdef USE_INSTANCING
@@ -133,6 +156,15 @@ export function waterMaterial(look: WaterLook, foamV: boolean, vertAlpha: boolea
         #endif
         vec3 v = normalize(cameraPosition - vWorld);
         if (dot(n, v) < 0.0) n = -n;
+        #ifndef ICE
+        // finer details: small moving ripples tilt the surface, so the sky and sun break up across it like
+        // liquid instead of sliding over a glass ball
+        vec3 wq = vWorld * 4.2;
+        n = normalize(n + ${f3(WATER_LOOK.ripple)} * vec3(
+          sin(wq.y * 1.3 + wq.z * 0.7 + uTime * 7.0) + 0.5 * sin(wq.z * 2.9 - uTime * 9.0),
+          sin(wq.x * 1.1 - wq.z * 1.4 + uTime * 6.0),
+          sin(wq.x * 0.9 + wq.y * 1.7 - uTime * 8.0) + 0.5 * sin(wq.x * 3.1 + uTime * 5.0)));
+        #endif
         float fres = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
         vec3 r = reflect(-v, n);
         // Step 59: the sky (or the ground, looking down) mirrored at a glancing angle; the body lit by sun and sky
@@ -143,18 +175,37 @@ export function waterMaterial(look: WaterLook, foamV: boolean, vertAlpha: boolea
         vec3 col;
         float a;
         float spec;
+        // sun light coming through the body toward you (looking toward the sun)
+        float thru = pow(max(dot(-v, uSunW), 0.0), 4.0) * (1.0 - fres);
         #ifdef ICE
-          col = vec3(0.62, 0.84, 0.95) * light;
-          col = mix(col, sky * 1.15 + 0.1, fres * 0.9);
+          // finer details: clear blue ice, deeper where you look through more of it, with thin white
+          // crack planes inside and frosted edges, instead of a flat pale shape
+          float face = clamp(dot(n, v), 0.0, 1.0);
+          col = mix(vec3(0.66, 0.86, 0.95), vec3(0.3, 0.6, 0.78), face) * light;
+          vec3 ip = vWorld * 2.3;
+          float crk = abs(noise(ip.xy + ip.z * 0.61) - 0.5) + abs(noise(ip.zy * 1.37 - ip.x * 0.43) - 0.5) * 0.7;
+          float cracks = (1.0 - smoothstep(0.015, 0.06, crk)) * ${f3(WATER_LOOK.iceCracks)};
+          col = mix(col, vec3(0.93, 0.97, 1.0) * max(0.8, min(1.0, shade)), cracks);
+          col = mix(col, sky * 0.95, fres * ${f3(WATER_LOOK.iceMirror)});
+          // frost: matte white grain toward the edges
+          float frost = fres * (0.55 + 0.45 * noise(vWorld.xz * 14.0 + vWorld.y * 9.0)) * ${f3(WATER_LOOK.iceFrost)};
+          col = mix(col, vec3(0.9, 0.94, 0.97) * max(0.75, min(1.0, shade)), frost);
           // a cold rim toward the sky's colour, and a sharp, small highlight off the facets
-          col += uSkyCol * fres * ${f3(WATER_LOOK.iceRim)};
-          a = uBody + fres * 0.55;
+          col += uSkyCol * fres * ${f3(WATER_LOOK.iceRim * 0.5)};
+          col += uSunCol * vec3(0.7, 0.92, 1.0) * thru * ${f3(WATER_LOOK.through)};
+          a = uBody * (0.8 + 0.2 * face) + fres * 0.45 + cracks * 0.3 + frost * 0.4;
           spec = pow(max(dot(r, uSunW), 0.0), ${f3(WATER_LOOK.iceGlint[0])}) * ${f3(WATER_LOOK.iceGlint[1])};
         #else
           float rip = noise(vWorld.xz * 2.6 + vec2(uTime * 1.7, -uTime * 1.3)) * 0.6 + noise(vWorld.xy * 5.0 - uTime * 2.2) * 0.4;
           col = mix(vec3(0.24, 0.66, 0.72), vec3(0.06, 0.34, 0.44), 0.3 + 0.5 * rip) * light;
           col = mix(col, sky, fres * ${f3(WATER_LOOK.mirror)});
+          col += uSunCol * vec3(0.6, 1.0, 0.92) * thru * ${f3(WATER_LOOK.through)};
+          #ifdef SMOOTH_N
+          // round water: clear through the middle, a bright mirror at the rim
+          a = uBody * ${f3(WATER_LOOK.clearMiddle)} + fres * 0.65;
+          #else
           a = uBody + fres * 0.4;
+          #endif
           float foam = uFoam * (0.6 + 0.4 * rip);
           #ifdef FOAM_V
             foam = max(foam, smoothstep(0.62, 0.92, vUv.y) * (0.55 + 0.45 * noise(vec2(vUv.x * 70.0 - uTime * 2.0, vUv.y * 9.0 + uTime * 3.0))));
@@ -307,7 +358,7 @@ export class WaterVisuals {
       shine: { sun: WATER_LIGHT.uSunW, sunCol: WATER_LIGHT.uSunCol, sky: WATER_LIGHT.uSkyCol, glint: 0.55, sheen: 0.22 },
     })
     this.mats = {
-      water: waterMaterial('water', false, false, 0.62),
+      water: waterMaterial('orb', false, false, 0.7),
       jet: waterMaterial('jet', false, false, 0.55),
       ice: waterMaterial('ice', false, false, 0.4),
       ribbon: waterMaterial('water', true, true, 0.45),
@@ -392,7 +443,8 @@ export class WaterVisuals {
 
   /** How many of a burst to draw on this tier. */
   count(n: number): number {
-    return share(n, this.tier)
+    // Tim, 13 Dec: every water move draws more (move-power.ts)
+    return share(powerCount('water', n), this.tier)
   }
 
   clear(): void {

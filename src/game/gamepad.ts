@@ -22,7 +22,7 @@ export const BUTTON = {
   right: 15,
 } as const
 
-export type PadAction = 'jump' | 'dodge' | 'strike' | 'element' | 'block' | 'swap' | 'dash' | 'pause' | 'sprint' | 'skill' | 'skillSwap' | 'storm'
+export type PadAction = 'jump' | 'dodge' | 'strike' | 'element' | 'block' | 'swap' | 'dash' | 'pause' | 'sprint' | 'skill' | 'skillSwap' | 'storm' | 'nextMove' | 'prevMove'
 
 /** Which buttons do what in a match. Several buttons can share an action. */
 export const PAD_MAP: Record<PadAction, readonly number[]> = {
@@ -38,6 +38,10 @@ export const PAD_MAP: Record<PadAction, readonly number[]> = {
   // the second element button (8.9): D-pad up uses the skill, D-pad down steps through the skills
   skill: [BUTTON.up],
   skillSwap: [BUTTON.down],
+  // Tim 14 Dec ("cycle through my moves"): D-pad right / left step forward / back through the attack moves
+  // (Y / Triangle uses the one chosen; LB still steps forward too)
+  nextMove: [BUTTON.right],
+  prevMove: [BUTTON.left],
   // Harmony Storm (9.6): click the right stick to call it once the meter is full, and again to land
   storm: [BUTTON.r3],
 }
@@ -47,12 +51,12 @@ export const PAD_HELP: readonly string[] = [
   'Left stick runs (push it all the way, or click it, to sprint). Right stick looks.',
   'A jumps (hold in the air to fly). B dodges (hold to roll). X punches (hold to charge a bend). RT is the heavy attack (hold to charge it).', // combat-depth 11 / 23
   'LB and RB together: Surge (one segment: Surge Strike; hold it while you use a move: Empowered; three segments: Ultimate, hold for Awakening).',
-  'Y is your attack move (hold the Blast to charge it). LB steps through the attacks. D-pad up is your skill (walls, stuns and more), D-pad down steps through them. RB dashes (pull the stick back to dash backward).',
-  'Move wheel: hold D-pad left, point either stick at any move and let go to put it on its button. Tap D-pad left to leave it open: LB / RB step round it, A picks, B closes.',
+  'Y is your attack move (hold the Blast to charge it). D-pad left / right change the attack move (its name shows bottom right). D-pad up is your skill (walls, stuns and more), D-pad down changes the skill. RB dashes (pull the stick back to dash backward).',
+  'Move wheel: hold D-pad left (a tap still steps back), point either stick at any move and let go to put it on its button. Or tap Create / View to open it: LB / RB step round it, A picks, B closes.',
   'Double jump, then punch: a ground pound.',
   'Click the right stick to lock on to a foe (again to let go); flick it left or right to switch target. (As the Harmonist with a full Storm meter, the click calls the Storm.)',
   'Harmonist: click the right stick to call Harmony Storm when its meter is full.',
-  'LT blocks (tap just before a hit to parry; hold it still by a lone captain to Challenge). B while being hit: Shed Step. X on a red diamond: Ending Strike. Menu button pauses.', // combat-depth 37
+  'LT holds your guard: your element wall rises in front of you (tap it just before a hit to parry; hold it still by a lone captain to Challenge). B while being hit: Shed Step. X on a red diamond: Ending Strike. Menu button pauses.', // combat-depth 37
   'In menus: the D-pad or left stick moves, A presses, B goes back.',
 ]
 
@@ -189,4 +193,42 @@ export function stepFlick(s: FlickState, x: number, dt: number): -1 | 0 | 1 {
     return x > 0 ? 1 : -1
   }
   return 0
+}
+
+/** Which face-button names to show: PlayStation shapes or Xbox letters (Tim 14 Dec: a PS5 pad on a PC). */
+export type PadStyle = 'ps' | 'xbox'
+
+/** The style from the browser's controller name (Sony's vendor id 054c, DualSense / DualShock / "Wireless Controller"). */
+export function padStyle(id: string): PadStyle {
+  const s = id.toLowerCase()
+  if (/xbox|045e|xinput/.test(s)) return 'xbox'
+  return /054c|dualsense|dualshock|playstation|wireless controller|ps[345]/.test(s) ? 'ps' : 'xbox'
+}
+
+/** What each button is called on each style (shown on the controller card and the move strip). */
+export const PAD_NAMES: Record<PadStyle, Record<'a' | 'b' | 'x' | 'y' | 'lb' | 'rb' | 'lt' | 'rt' | 'l3' | 'r3' | 'up' | 'down' | 'left' | 'right' | 'start' | 'back', string>> = {
+  ps: { a: '✕', b: '○', x: '□', y: '△', lb: 'L1', rb: 'R1', lt: 'L2', rt: 'R2', l3: 'L3', r3: 'R3', up: '↑', down: '↓', left: '←', right: '→', start: 'Options', back: 'Create' },
+  xbox: { a: 'A', b: 'B', x: 'X', y: 'Y', lb: 'LB', rb: 'RB', lt: 'LT', rt: 'RT', l3: 'LS', r3: 'RS', up: '↑', down: '↓', left: '←', right: '→', start: 'Menu', back: 'View' },
+}
+
+/** The controller card (pause menu and help): each line is [buttons, what they do]. */
+export function padCard(style: PadStyle): [string, string][] {
+  const n = PAD_NAMES[style]
+  return [
+    [`${n.x}`, 'Punch (hold to charge)'],
+    [`${n.rt}`, 'Heavy attack (hold to charge)'],
+    [`${n.y}`, 'Use your attack move'],
+    [`${n.left} ${n.right}`, 'Change attack move'],
+    [`hold ${n.left} / ${n.back}`, 'Move wheel: point a stick at any move'],
+    [`${n.up}`, 'Use your skill move'],
+    [`${n.down}`, 'Change skill move'],
+    [`${n.lt}`, 'Block: your element wall (tap just before a hit to parry)'],
+    [`${n.a}`, 'Jump (hold in the air to fly)'],
+    [`${n.b}`, 'Dodge (hold to roll); while sprinting: Element Charge'],
+    [`${n.rb}`, 'Dash'],
+    [`${n.lb} + ${n.rb}`, 'Surge (hold for Awakening)'],
+    [`${n.l3}`, 'Sprint'],
+    [`${n.r3}`, 'Lock on (Harmonist: Harmony Storm)'],
+    [`${n.start}`, 'Pause'],
+  ]
 }

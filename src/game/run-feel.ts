@@ -108,3 +108,23 @@ export function toeLift(down: number, h: number): number {
   const k = 1 - t * t * (3 - 2 * t)
   return Math.min(down, (TOE.max * Math.PI) / 180) * k
 }
+
+// ---- The stride's own sense of speed (Tim 14 Dec: "like watching a movie") ----
+// The game brakes a runner to a stand in about 0.13 s and gets one up to a run as fast; the run cycle, weighted
+// straight from that speed, scissored its legs shut in a few frames. The body now reads its speed through
+// `strideSpeed`, a little behind the real one: speeding up catches up quickly, slowing down winds the stride
+// down over a step or two, the way a runner's legs carry the body's momentum to a stop.
+export const STRIDE_EASE = {
+  /** how fast the stride follows the body up (to the speed) and down (to a stop), 1/s */
+  up: 16,
+  down: 7.5,
+  /** below this the stride is at a stand (m/s): snaps to 0 so the stance settles */
+  rest: 0.05,
+}
+
+/** One step of the stride's speed toward the body's real speed. */
+export function strideSpeed(shown: number, real: number, dt: number): number {
+  const k = real > shown ? STRIDE_EASE.up : STRIDE_EASE.down
+  const next = real + (shown - real) * Math.exp(-k * dt)
+  return next < STRIDE_EASE.rest && real < STRIDE_EASE.rest ? 0 : next
+}

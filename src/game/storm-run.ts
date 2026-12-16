@@ -6,9 +6,11 @@ import type { KitFx, KitHost, KitUnit } from './kit-run.ts'
 import { ELEMENT_SFX } from './element-sfx.ts'
 import { heightAt } from './terrain.ts'
 import {
-  PIECES, STORM, blastKnock, grown, nextShot, orbitPoint, pieceEl, pieceSlot, regrow, slamHit, slamRing, spinK, stormPhase,
-  type OrbitEl, type StormPhase,
+  PIECES, STORM, blastKnock, diveAt, diveHit, divePhase, diveSpot, grown, nextShot, orbitPoint, pieceEl, pieceSlot, regrow, rushSpeed,
+  segDist, slamHit, slamRing, spinK, stormPhase, volleyYaws, wardStep, ARCS, STORM_COLORS, arcPath,
+  type DivePhase, type OrbitEl, type StormPhase,
 } from './storm.ts'
+import { blast as elementBlast } from './impact-visuals.ts'
 import { StormVisuals, SLOTS, type PieceView } from './storm-visuals.ts'
 
 const rnd = (a: number): number => (Math.random() - 0.5) * 2 * a
@@ -28,6 +30,8 @@ interface Shot {
   target: KitUnit | null
   spin: number
   light: { light?: number }
+  /** damage share (the volley hits a little harder) */
+  dk: number
 }
 
 interface Diver {
@@ -62,9 +66,31 @@ export class StormRunner {
   private dustT = 0
   private readonly fireLight: { light?: number } = {}
   private readonly views: Record<OrbitEl, PieceView[]> = { earth: [], fire: [], water: [] }
+  /** this frame's orbit pieces only (not shots), for the arcs */
+  private readonly orbit: Record<OrbitEl, PieceView[]> = { earth: [], fire: [], water: [] }
+  private arcClock = 0
   private readonly pool: PieceView[] = []
   private readonly aim = new THREE.Vector3()
-  made = { storms: 0, shots: 0, hits: 0, blasts: 0, slams: 0, shocked: 0 }
+  // the moves inside the storm (Tim 14 Dec): Storm Volley, Comet Dive, Gale Rush, Element Ward
+  private volleyCd = 0
+  private diveCd = 0
+  private rushCd = 0
+  /** Comet Dive: seconds in (-1 = not diving), from / to on the ground, the height it started at */
+  private diveT = -1
+  private dive0 = { x: 0, z: 0, h: 0 }
+  private dive1 = { x: 0, z: 0 }
+  private diveStruck = false
+  /** Gale Rush: seconds in (-1 = not rushing), its way, who it has hit, where he was last frame */
+  private rushT = -1
+  private rushDir = { x: 0, z: 1 }
+  private readonly rushHit = new Set<KitUnit>()
+  private rushLast = { x: 0, z: 0 }
+  /** Element Ward: held this frame, and its eased share (the rings close in and whirl) */
+  private wardOn = false
+  wardK = 0
+  /** extra orbit spin a move adds (eases back) */
+  private whirl = 0
+  made = { storms: 0, shots: 0, hits: 0, blasts: 0, slams: 0, shocked: 0, volleys: 0, dives: 0, diveHits: 0, rushes: 0, rushHits: 0 }
 
   constructor(scene: THREE.Scene, private readonly host: KitHost, private readonly f: KitFx) {
     this.vis = new StormVisuals(scene)
@@ -89,6 +115,14 @@ export class StormRunner {
     this.timers.fill(0)
     this.ready.fill(true)
     this.divers.length = 0
+    this.volleyCd = 0
+    this.diveCd = 0
+    this.rushCd = 0
+    this.diveT = -1
+    this.rushT = -1
+    this.wardOn = false
+    this.wardK = 0
+    this.whirl = 0
     this.made.storms++
     // the shock: everyone close is knocked off their feet
     const S = STORM.shock
@@ -151,6 +185,12 @@ export class StormRunner {
     this.speedK += (spinK(speed) - this.speedK) * (1 - Math.exp(-3 * dt))
     this.blastCd = Math.max(0, this.blastCd - dt)
     this.blastT = Math.max(0, this.blastT - dt)
+    this.volleyCd = Math.max(0, this.volleyCd - dt)
+    this.diveCd = Math.max(0, this.diveCd - dt)
+    this.rushCd = Math.max(0, this.rushCd - dt)
+    this.wardK = wardStep(this.wardK, this.wardOn && this.phase === 'storm', dt)
+    this.whirl *= Math.exp(-2.5 * dt)
+    this.orbitT += dt * (this.wardK * STORM.ward.spin + this.whirl)
     this.stepShots(dt)
     const c = this.c
     if (this.t < 0 || !c) {
@@ -171,7 +211,13 @@ export class StormRunner {
     }
     if (ph === 'storm') {
       this.fireT = Math.max(0, this.fireT - dt)
-      if (fire && this.fireT <= 0 && this.fireOne(c, aimYaw, aimPitch)) this.fireT = STORM.every
+      // no stream while warding (the rings are a shield) or in the middle of a dive
+      if (fire && this.fireT <= 0 && this.wardK < 0.5 && this.diveT < 0 && this.fireOne(c, aimYaw, aimPitch)) this.fireT = STORM.every
+      this.stepDive(c, dt)
+      this.stepRush(c, dt)
+    } else {
+      this.diveT = -1
+      this.rushT = -1
     }
     if (ph === 'slam') this.stepSlam(c)
     if (ph === null) {
@@ -179,6 +225,8 @@ export class StormRunner {
       this.t = -1
       this.divers.length = 0
       this.vis.setLevel(0)
+      this.vis.beginArcs()
+      this.vis.endArcs()
       this.drawPieces(null)
       return null
     }
@@ -196,7 +244,7 @@ export class StormRunner {
     const { ring, slot } = pieceSlot(i)
     const p = orbitPoint(ring, slot, this.orbitT)
     // while rising, the pieces gather in from far out
-    const k = this.phase === 'rise' ? 1 + 2.4 * (1 - Math.min(1, this.t / STORM.rise)) ** 2 : 1
+    const k = (this.phase === 'rise' ? 1 + 2.4 * (1 - Math.min(1, this.t / STORM.rise)) ** 2 : 1) * (1 - (1 - STORM.ward.ring) * this.wardK)
     out.x = c.x + p.x * k
     out.y = heightAt(c.x, c.z) + c.mv.y + CHEST + p.y * k
     out.z = c.z + p.z * k
@@ -208,13 +256,13 @@ export class StormRunner {
     const next = nextShot(this.cursor, this.ready)
     if (!next) return false
     this.cursor = next.cursor
-    const i = next.piece
-    const el = pieceEl(i)
-    this.piecePos(c, i, this.tmp)
-    const { x, y, z } = this.tmp
-    this.timers[i] = STORM.regrow
-    this.ready[i] = false
-    // aim: the foe nearest the camera's line, else straight along it
+    const target = this.aimTarget(c, yaw, pitch)
+    this.launch(c, next.piece, target, 0, 1)
+    return true
+  }
+
+  /** The foe nearest the camera's line (yaw / pitch) within the aim cone and range, or null. Sets `aim`. */
+  private aimTarget(c: KitUnit, yaw: number, pitch: number): KitUnit | null {
     const cp = Math.cos(pitch)
     this.aim.set(Math.sin(yaw) * cp, Math.sin(pitch), Math.cos(yaw) * cp).normalize()
     let target: KitUnit | null = null
@@ -233,6 +281,16 @@ export class StormRunner {
         target = o
       }
     }
+    return target
+  }
+
+  /** Fire piece `i` at `target` (or along the aim), turned `turn` radians round the up axis, damage x `dk`. */
+  private launch(c: KitUnit, i: number, target: KitUnit | null, turn: number, dk: number): void {
+    const el = pieceEl(i)
+    this.piecePos(c, i, this.tmp)
+    const { x, y, z } = this.tmp
+    this.timers[i] = STORM.regrow
+    this.ready[i] = false
     let dx = this.aim.x
     let dy = this.aim.y
     let dz = this.aim.z
@@ -245,12 +303,216 @@ export class StormRunner {
       dy /= l
       dz /= l
     }
+    if (turn !== 0) {
+      const cs = Math.cos(turn)
+      const sn = Math.sin(turn)
+      const rx = dx * cs + dz * sn
+      dz = -dx * sn + dz * cs
+      dx = rx
+    }
     const sp = STORM.shot[el].speed
-    this.shots.push({ piece: i, el, x, y, z, vx: dx * sp, vy: dy * sp, vz: dz * sp, went: 0, target, spin: Math.random() * 6, light: {} })
+    this.shots.push({ piece: i, el, x, y, z, vx: dx * sp, vy: dy * sp, vz: dz * sp, went: 0, target: turn === 0 ? target : null, spin: Math.random() * 6, light: {}, dk })
     this.made.shots++
     this.f.audio.elementCues(ELEMENT_SFX[el].neutral.cast, 0.7, { x, y, z })
     if (el === 'fire') this.f.fire.flash(x, y, z, 0.5)
+  }
+
+  // ---------------- Storm Volley ----------------
+
+  /** Every piece in its ring fires at once, fanned round the aim. */
+  volley(yaw: number, pitch: number): boolean {
+    const c = this.c
+    if (!c || this.phase !== 'storm' || this.volleyCd > 0 || this.diveT >= 0) return false
+    const live: number[] = []
+    for (let i = 0; i < PIECES; i++) if (this.ready[i]) live.push(i)
+    if (live.length < 3) return false
+    this.volleyCd = STORM.volley.cd
+    const target = this.aimTarget(c, yaw, pitch)
+    // fan the shots by the order they sit round him, so they cross nothing on the way out
+    const turns = volleyYaws(live.length, 0)
+    live.forEach((i, k) => this.launch(c, i, target, turns[k], STORM.volley.damageK))
+    this.made.volleys++
+    this.whirl = 6
+    const y = heightAt(c.x, c.z) + c.mv.y + CHEST
+    this.blastT = 0.25
+    this.f.air.ripple(c.x, y, c.z, 'gust', 1.2)
+    this.f.fire.flash(c.x, y, c.z, 1.6)
+    this.host.shake(c.x, c.z, 0.3)
+    for (const el of ELS) this.f.audio.elementCues(ELEMENT_SFX[el].neutral.cast, 1.1)
     return true
+  }
+
+  // ---------------- Comet Dive ----------------
+
+  /** Drop onto the aimed spot (where the camera's line meets the ground, or the aimed foe). */
+  dive(yaw: number, pitch: number): boolean {
+    const c = this.c
+    if (!c || this.phase !== 'storm' || this.diveCd > 0 || this.diveT >= 0) return false
+    const target = this.aimTarget(c, yaw, pitch)
+    let tx: number
+    let tz: number
+    if (target) {
+      tx = target.x
+      tz = target.z
+    } else {
+      // where the look meets the ground from his height, at least 5 m out
+      const h = c.mv.y + CHEST
+      const down = Math.max(0.2, -Math.sin(pitch))
+      const reach = Math.max(5, Math.min(STORM.dive.reach, h / down))
+      tx = c.x + Math.sin(yaw) * reach
+      tz = c.z + Math.cos(yaw) * reach
+    }
+    const spot = diveSpot(c.x, c.z, tx, tz)
+    this.dive0 = { x: c.x, z: c.z, h: c.mv.y }
+    this.dive1 = spot
+    this.diveT = 0
+    this.diveStruck = false
+    this.diveCd = STORM.dive.cd
+    this.made.dives++
+    this.whirl = 4
+    this.f.audio.elementCues(ELEMENT_SFX.fire.neutral.cast, 1.2)
+    return true
+  }
+
+  /** Where the diver is this frame (null when not diving): game.ts moves him there. */
+  diving(): { x: number; z: number; h: number; phase: DivePhase } | null {
+    if (this.diveT < 0) return null
+    const ph = divePhase(this.diveT)
+    if (!ph) return null
+    const a = diveAt(this.diveT, this.dive0.h)
+    return {
+      x: this.dive0.x + (this.dive1.x - this.dive0.x) * a.along,
+      z: this.dive0.z + (this.dive1.z - this.dive0.z) * a.along,
+      h: Math.max(0.02, a.h),
+      phase: ph,
+    }
+  }
+
+  private stepDive(c: KitUnit, dt: number): void {
+    if (this.diveT < 0) return
+    this.diveT += dt
+    const ph = divePhase(this.diveT)
+    if (ph === null) {
+      this.diveT = -1
+      return
+    }
+    const at = this.diving()
+    if (!at) return
+    const g = heightAt(at.x, at.z)
+    if (ph === 'down' && !this.host.far(at.x, at.z)) {
+      // the comet's tail: flame, steam and grit streaming up behind him
+      const y = g + at.h + CHEST
+      const f = this.f
+      for (let i = 0; i < 3; i++) f.fx.flame(at.x + rnd(0.4), y + rnd(0.4), at.z + rnd(0.4), rnd(1), 4 + Math.random() * 3, rnd(1), 0.32, 18)
+      if (Math.random() < 0.5) f.smoke.mist(at.x, y + 0.6, at.z, rnd(0.5), 2.5, rnd(0.5), 0.8, 26)
+      if (Math.random() < 0.5) f.fx.grit(at.x, y, at.z, rnd(2), 3, rnd(2), g)
+      f.air.pocket(at.x, y, at.z, 1.6, 1)
+    }
+    if (ph !== 'down' && !this.diveStruck) {
+      this.diveStruck = true
+      this.diveImpact(c, this.dive1.x, this.dive1.z)
+    }
+  }
+
+  private diveImpact(c: KitUnit, x: number, z: number): void {
+    const D = STORM.dive
+    for (const o of this.foes(c)) {
+      const dmg = diveHit(Math.max(0, Math.hypot(o.x - x, o.z - z) - o.radius))
+      if (dmg <= 0) continue
+      this.host.hit(o, c, dmg, { knock: D.knock, launch: D.launch, burn: 2, slow: 1.5, from: { x, z }, unblockable: true })
+      this.made.diveHits++
+    }
+    const g = heightAt(x, z)
+    const f = this.f
+    // all four elements burst at once: a flame pillar, a water crown, a dust bowl and an air funnel
+    for (const el of ['fire', 'water', 'earth', 'air'] as const) elementBlast(el, x, g, z, 1.25)
+    f.fire.ring(x, z, g, 'ground', D.r + 0.5)
+    f.fire.crater(x, z, 2.4)
+    f.earth.crater(x, z, 3.4)
+    f.earth.crack(x, z, D.r, Math.random() * Math.PI)
+    f.earth.chunksAt(x, g + 0.3, z, f.earth.count(14), 0.6, 8, 9)
+    f.earth.dustBurst(x, z, 30, D.r + 2)
+    f.water.wave(x, z, c.yaw, 'sweep', D.r + 1)
+    f.water.splash(x, g + 0.4, z, 1.6, g, true)
+    f.air.ripple(x, g + 1, z, 'slam', 2)
+    f.air.burst(x, z, 16, 20, 18, 20)
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2
+      this.host.spike(x + Math.sin(a) * (D.r * 0.6), z + Math.cos(a) * (D.r * 0.6), 0.9)
+    }
+    this.host.shake(x, z, 1)
+    this.host.pressGrass(x, z, 1)
+    for (const el of ELS) f.audio.elementCues(ELEMENT_SFX[el].neutral.land ?? ELEMENT_SFX[el].neutral.cast, 1.6, { x, y: g, z })
+    f.audio.elementCues(ELEMENT_SFX.air.neutral.cast, 1.4, { x, y: g, z })
+  }
+
+  // ---------------- Gale Rush ----------------
+
+  /** Burst along (dx, dz); returns false while it cannot. */
+  rush(dx: number, dz: number): boolean {
+    const c = this.c
+    if (!c || this.phase !== 'storm' || this.rushCd > 0 || this.diveT >= 0) return false
+    const l = Math.hypot(dx, dz)
+    if (l < 1e-3) return false
+    this.rushDir = { x: dx / l, z: dz / l }
+    this.rushT = 0
+    this.rushCd = STORM.rush.cd
+    this.rushHit.clear()
+    this.rushLast = { x: c.x, z: c.z }
+    this.made.rushes++
+    this.whirl = 5
+    this.f.audio.elementCues(ELEMENT_SFX.air.neutral.cast, 1.2)
+    return true
+  }
+
+  /** The rush's velocity this frame (null when not rushing): game.ts adds it to his flight. */
+  rushing(): { vx: number; vz: number } | null {
+    if (this.rushT < 0) return null
+    const v = rushSpeed(this.rushT)
+    return { vx: this.rushDir.x * v, vz: this.rushDir.z * v }
+  }
+
+  private stepRush(c: KitUnit, dt: number): void {
+    if (this.rushT < 0) return
+    const R = STORM.rush
+    // hits along the way he came this frame
+    for (const o of this.foes(c)) {
+      if (this.rushHit.has(o)) continue
+      if (segDist(o.x, o.z, this.rushLast.x, this.rushLast.z, c.x, c.z) > R.r + o.radius) continue
+      this.rushHit.add(o)
+      // thrown to the side he was passed on
+      const side = (o.x - c.x) * this.rushDir.z - (o.z - c.z) * this.rushDir.x >= 0 ? 1 : -1
+      const from = { x: o.x - this.rushDir.z * side - this.rushDir.x, z: o.z + this.rushDir.x * side - this.rushDir.z }
+      this.host.hit(o, c, R.damage, { knock: R.knock, launch: 3, from, unblockable: true })
+      this.made.rushHits++
+      this.f.air.burst(o.x, o.z, 6, 4, 3, 2)
+    }
+    if (!this.host.far(c.x, c.z)) {
+      const g = heightAt(c.x, c.z)
+      const y = g + c.mv.y + CHEST
+      this.f.air.pocket(c.x, y, c.z, 1.4, 1)
+      this.f.air.dust(c.x, c.z, -this.rushDir.x * 6, -this.rushDir.z * 6, 1.2)
+    }
+    this.rushLast = { x: c.x, z: c.z }
+    this.rushT += dt
+    if (this.rushT >= R.time) this.rushT = -1
+  }
+
+  // ---------------- Element Ward ----------------
+
+  /** Block held this frame. */
+  ward(on: boolean): void {
+    this.wardOn = on
+  }
+
+  /** Damage taken right now in the storm is cut by the ward (as a share 0..1 of the storm's own cut). */
+  get warding(): boolean {
+    return this.wardK > 0.5
+  }
+
+  /** Cool-downs for the HUD (0 = ready). */
+  cooldowns(): { volley: number; dive: number; rush: number; blast: number } {
+    return { volley: this.volleyCd, dive: this.diveCd, rush: this.rushCd, blast: this.blastCd }
   }
 
   private stepShots(dt: number): void {
@@ -309,14 +571,14 @@ export class StormRunner {
     const S = STORM.shot[s.el]
     const from = { x: s.x - s.vx * 0.05, z: s.z - s.vz * 0.05 }
     if (struck) {
-      this.host.hit(struck, c, S.damage, { knock: S.knock, burn: S.burn, slow: S.slow, from, launch: s.el === 'earth' ? 3 : 0 })
+      this.host.hit(struck, c, S.damage * s.dk, { knock: S.knock, burn: S.burn, slow: S.slow, from, launch: s.el === 'earth' ? 3 : 0 })
       this.made.hits++
     }
     for (const o of this.foes(c)) {
       if (o === struck) continue
       const d = Math.hypot(o.x - s.x, o.z - s.z)
       if (d > S.splash + o.radius) continue
-      this.host.hit(o, c, S.damage * 0.45, { knock: S.knock * 0.5, burn: S.burn * 0.5, slow: S.slow, from: { x: s.x, z: s.z } })
+      this.host.hit(o, c, S.damage * 0.45 * s.dk, { knock: S.knock * 0.5, burn: S.burn * 0.5, slow: S.slow, from: { x: s.x, z: s.z } })
     }
     if (!this.host.far(s.x, s.z)) this.burst(s.el, s.x, Math.max(s.y, heightAt(s.x, s.z) + 0.2), s.z, 1.1)
   }
@@ -412,6 +674,7 @@ export class StormRunner {
     for (const el of ELS) {
       for (const v of this.views[el]) this.pool.push(v)
       this.views[el].length = 0
+      this.orbit[el].length = 0
     }
     const grow = this.phase === 'rise' ? Math.min(1, this.t / (STORM.rise * 0.7)) : 1
     if (c && this.phase !== 'slam') {
@@ -424,6 +687,7 @@ export class StormRunner {
         v.s = s
         v.spin = this.orbitT * 2 + i
         this.views[el].push(v)
+        if (s > 0.15) this.orbit[el].push(v)
       }
     }
     if (c && this.phase === 'slam') {
@@ -461,9 +725,12 @@ export class StormRunner {
     const fade = ph === 'slam' ? 1 - Math.min(1, (this.t - STORM.rise - STORM.time) / STORM.slam) : 1
     const level = rise * fade
     const swell = 1 + (this.blastT > 0 ? Math.sin((1 - this.blastT / 0.35) * Math.PI) * 0.9 : 0)
-    this.vis.setLevel(level, this.blastT > 0 ? this.blastT / 0.35 : ph === 'rise' && this.t < 0.25 ? 1 - this.t / 0.25 : 0)
+    const flash = this.blastT > 0 ? this.blastT / 0.35 : ph === 'rise' && this.t < 0.25 ? 1 - this.t / 0.25 : 0
+    // the ward lights the bubble up as a shield
+    this.vis.setLevel(Math.min(1.6, level * (1 + this.wardK * 0.6)), Math.max(flash, this.wardK * 0.45))
     this.vis.placeBubble(c.x, y, c.z, (0.4 + 0.6 * rise) * swell)
     this.vis.placeGround(c.x, g, c.z, c.mv.y)
+    this.drawArcs(c.x, y, c.z, level, dt)
     const f = this.f
     if (this.host.far(c.x, c.z)) return
     // the bent air of the bubble (screen ripple on Medium / High)
@@ -492,6 +759,49 @@ export class StormRunner {
     }
   }
 
+  /**
+   * Crackling arcs: each rock links to the nearest fire piece, each fire piece to the nearest water orb (the
+   * rings cross, so links come and go as they turn); with the Ward up the water orbs arc into his chest too.
+   * The jag changes every ARCS.flick s; a move's whirl and the ward make them brighter.
+   */
+  private drawArcs(cx: number, cy: number, cz: number, level: number, dt: number): void {
+    this.arcClock += dt
+    const seed = Math.floor(this.arcClock / ARCS.flick)
+    this.vis.beginArcs()
+    if (level > 0.2 && this.phase !== 'slam') {
+      const k = level * Math.min(1, 0.55 + this.wardK * 0.5 + this.whirl * 0.1)
+      const reach = ARCS.reach
+      const link = (from: PieceView[], to: PieceView[], ca: number, cb: number, salt: number): void => {
+        for (let i = 0; i < from.length; i++) {
+          const a = from[i]
+          let best: PieceView | null = null
+          let bd: number = reach
+          for (const b of to) {
+            const d = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
+            if (d < bd) {
+              bd = d
+              best = b
+            }
+          }
+          if (!best) continue
+          // each arc flickers on and off on its own beat
+          if (((seed + i * 7 + salt) % 5) === 0) continue
+          const pts = arcPath(a.x, a.y, a.z, best.x, best.y, best.z, ARCS.points, seed * 13 + i * 31 + salt)
+          this.vis.addArc(pts, ca, cb, k * (1 - bd / reach * 0.5))
+        }
+      }
+      link(this.orbit.earth, this.orbit.fire, STORM_COLORS.earth, STORM_COLORS.fire, 1)
+      link(this.orbit.fire, this.orbit.water, STORM_COLORS.fire, STORM_COLORS.water, 2)
+      if (this.wardK > 0.3) {
+        this.orbit.water.forEach((a, i) => {
+          const pts = arcPath(a.x, a.y, a.z, cx, cy, cz, ARCS.points, seed * 17 + i * 5 + 3)
+          this.vis.addArc(pts, STORM_COLORS.water, STORM_COLORS.air, this.wardK * level)
+        })
+      }
+    }
+    this.vis.endArcs()
+  }
+
   clear(): void {
     this.t = -1
     this.c = null
@@ -500,13 +810,19 @@ export class StormRunner {
     this.timers.fill(0)
     this.ready.fill(true)
     this.vis.hide()
-    this.made = { storms: 0, shots: 0, hits: 0, blasts: 0, slams: 0, shocked: 0 }
+    this.made = { storms: 0, shots: 0, hits: 0, blasts: 0, slams: 0, shocked: 0, volleys: 0, dives: 0, diveHits: 0, rushes: 0, rushHits: 0 }
+    this.diveT = -1
+    this.rushT = -1
+    this.wardK = 0
+    this.wardOn = false
   }
 
   info(): Record<string, unknown> {
     return {
       t: +this.t.toFixed(2), phase: this.phase, ready: this.ready.filter(Boolean).length, shots: this.shots.length,
       blastCd: +this.blastCd.toFixed(2), made: { ...this.made }, vis: this.vis.info(),
+      ward: +this.wardK.toFixed(2), diving: this.diveT >= 0, rushing: this.rushT >= 0,
+      cd: { volley: +this.volleyCd.toFixed(2), dive: +this.diveCd.toFixed(2), rush: +this.rushCd.toFixed(2) },
     }
   }
 }

@@ -61,6 +61,11 @@ const lab = {
   dt: 1 / 60,
   /** Drive the captain over the ground in `step` (on), turning at `turn` rad/s. */
   drive: { on: false, turn: 0 },
+  /** The game's combo lunge: a push along the facing that fades like `f.kx` (3.2 a second); `lunge(m)` travels m. */
+  glide: 0,
+  lunge(m: number) {
+    lab.glide = m * 3.2
+  },
   /** Step the animator `seconds` in small steps with the given state changes. */
   step(seconds: number, patch: Partial<typeof state> = {}) {
     Object.assign(state, patch)
@@ -72,6 +77,13 @@ const lab = {
         r.rotation.y += lab.drive.turn * dt
         r.position.x += Math.sin(r.rotation.y) * state.speed * dt
         r.position.z += Math.cos(r.rotation.y) * state.speed * dt
+      }
+      if (lab.glide !== 0) {
+        const r = cap!.root
+        r.position.x += Math.sin(r.rotation.y) * lab.glide * dt
+        r.position.z += Math.cos(r.rotation.y) * lab.glide * dt
+        lab.glide *= Math.exp(-3.2 * dt)
+        if (Math.abs(lab.glide) < 0.01) lab.glide = 0
       }
       cap!.animator.update(dt, state)
       state.cast = ''

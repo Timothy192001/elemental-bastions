@@ -14,7 +14,7 @@ import * as THREE from 'three'
 import { clean } from './city-geo.ts'
 import { buildOutworks } from './outworks-visuals.ts'
 import { buildOutposts, valleyPlots } from './outposts-visuals.ts'
-import { footprint, type FortFeature, type WallSection } from './fortress.ts'
+import { footprint, lineCircles, rectCircles, type Circle, type FortFeature, type WallSection } from './fortress.ts'
 import { heightAt, naturalHeight, surfaceAt } from './terrain.ts'
 
 export const FORT_ART = {
@@ -170,6 +170,96 @@ export function frame(x: number, y: number, z: number, ox: number, oz: number): 
 type Kind = 'stone' | 'plain' | 'glow'
 
 /** Parts for one chunk (or one breakable part of it): per material, plus the far copies. */
+// Detail pass (Tim 13 Dec: "realistic ... down to the minor detail"): weathered stone. Each stone vertex keeps
+// the ground's height under it (`aGround`), so the shader knows how high above its footing each pixel is:
+// grime and damp darken the foot, rain streaks run down from the tops, moss and lichen sit on ledges and the
+// lowest courses, and the edges of each block catch a little dust. Cool and dark, to suit the Hollow.
+export const STONE_WEATHER = {
+  /** darker footing: how much, and how high (m) */
+  grime: 0.5,
+  grimeH: 3.2,
+  /** rain streaks down the faces */
+  streak: 0.38,
+  /** moss on faces that look up, and on the lowest band */
+  mossUp: 0.75,
+  mossLow: 0.7,
+  moss: [0.2, 0.27, 0.1] as const,
+  /** pale lichen patches high up */
+  lichen: 0.32,
+}
+const GROUND_CELL = 0.5
+const groundCache = new Map<number, number>()
+function groundAtCached(x: number, z: number): number {
+  const ix = Math.round(x / GROUND_CELL)
+  const iz = Math.round(z / GROUND_CELL)
+  const key = ix * 100003 + iz
+  let h = groundCache.get(key)
+  if (h === undefined) {
+    h = heightAt(ix * GROUND_CELL, iz * GROUND_CELL)
+    groundCache.set(key, h)
+  }
+  return h
+}
+/** `aGround`: the ground's height under each vertex (world coordinates). */
+function groundUnder(g: THREE.BufferGeometry): void {
+  const pos = g.getAttribute('position') as THREE.BufferAttribute
+  const a = new Float32Array(pos.count)
+  for (let i = 0; i < pos.count; i++) a[i] = groundAtCached(pos.getX(i), pos.getZ(i))
+  g.setAttribute('aGround', new THREE.BufferAttribute(a, 1))
+}
+
+/** The weathering on the castle's textured stone (chained after any earlier patch; own program key). */
+export function weatherFortStone(mat: THREE.MeshStandardMaterial): void {
+  const w = STONE_WEATHER
+  const f = (v: number) => v.toFixed(3)
+  const prev = mat.onBeforeCompile
+  mat.onBeforeCompile = (sh, r) => {
+    prev?.call(mat, sh, r)
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aGround;\nvarying vec3 vFsW;\nvarying float vFsH;\nvarying float vFsUp;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vFsW = (modelMatrix * vec4(position, 1.0)).xyz;
+        vFsH = vFsW.y - aGround;
+        vFsUp = normalize(mat3(modelMatrix) * normal).y;`,
+      )
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vFsW;
+        varying float vFsH;
+        varying float vFsUp;
+        float fsH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float fsN(vec2 p) {
+          vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(fsH(i), fsH(i + vec2(1.0, 0.0)), f.x), mix(fsH(i + vec2(0.0, 1.0)), fsH(i + vec2(1.0, 1.0)), f.x), f.y);
+        }`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        {
+          float along = vFsW.x + vFsW.z;
+          // streaks: thin vertical runs, broken up lower down
+          float st = fsN(vec2(along * 2.6, vFsW.y * 0.25)) * 0.7 + fsN(vec2(along * 7.0, vFsW.y * 0.6)) * 0.3;
+          float blot = fsN(vec2(along * 0.45, vFsW.y * 0.45)) * 0.6 + fsN(vec2(along * 0.9, vFsW.y * 0.9)) * 0.4;
+          float low = 1.0 - smoothstep(0.0, ${f(w.grimeH)}, vFsH);
+          float dark = ${f(w.grime)} * low * (0.6 + 0.4 * blot) + ${f(w.streak)} * smoothstep(0.58, 0.9, st) * smoothstep(0.2, 2.0, vFsH);
+          float moss = ${f(w.mossUp)} * smoothstep(0.55, 0.9, vFsUp) * smoothstep(0.35, 0.7, blot)
+            + ${f(w.mossLow)} * (1.0 - smoothstep(0.2, 1.4, vFsH)) * smoothstep(0.25, 0.55, blot);
+          float lichen = ${f(w.lichen)} * smoothstep(2.0, 6.0, vFsH) * smoothstep(0.68, 0.84, (fsN(vec2(along * 1.4, vFsW.y * 1.4)) * 0.7 + fsN(vec2(along * 4.1, vFsW.y * 4.1)) * 0.3));
+          diffuseColor.rgb *= 1.0 - min(0.8, dark);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${w.moss.map(f).join(', ')}), min(0.85, moss));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.64, 0.58), lichen);
+        }`,
+      )
+  }
+  const key = mat.customProgramCacheKey.bind(mat)
+  mat.customProgramCacheKey = () => key() + '|fort-weather'
+}
+
 export class Sink {
   stone: THREE.BufferGeometry[] = []
   plain: THREE.BufferGeometry[] = []
@@ -189,6 +279,7 @@ export class Sink {
     const ng = clean(g)
     const col = ng.getAttribute('color') as THREE.BufferAttribute
     for (let i = 0; i < col.count; i++) col.setXYZ(i, c.r, c.g, c.b)
+    if (kind === 'stone') groundUnder(ng)
     this[kind].push(ng)
     if (!far || !this.farTo) return
     if (kind === 'glow') {
@@ -245,6 +336,17 @@ export function mergeAll(list: THREE.BufferGeometry[]): THREE.BufferGeometry {
       o += a.count * size
     }
     out.setAttribute(name, new THREE.BufferAttribute(arr, size))
+  }
+  // the stone's ground heights (weatherFortStone), when every part has them
+  if (list.every((g) => g.getAttribute('aGround'))) {
+    const arr = new Float32Array(n)
+    let o = 0
+    for (const g of list) {
+      const a = g.getAttribute('aGround') as THREE.BufferAttribute
+      arr.set(a.array as Float32Array, o)
+      o += a.count
+    }
+    out.setAttribute('aGround', new THREE.BufferAttribute(arr, 1))
   }
   return out
 }
@@ -692,9 +794,11 @@ function gateWreck(s: Sink, W: number, z0: number, z1: number, n: number, seed: 
 }
 
 /**
- * The gate in its frame `m` at break stage `st` (10.9): 0 whole; 1 holes knocked through the planks; 2 the middle
- * smashed, the portcullis's bars torn from below; 3 broken: stubs at the edges and hanging from the arch, the rest
- * on the ground.
+ * The gate in its frame `m` at break stage `st` (10.9): 0 whole; 1 holes knocked through the planks and the
+ * portcullis's middle bars bowed in, its crossbars buckled, one bar knocked out; 2 the middle smashed, the
+ * portcullis's bars torn from below and bent out; 3 broken: stubs at the edges and hanging from the arch, the rest
+ * on the ground. (Chat A, 13 Dec: from the drawbridge stages 1-2 read as whole while the portcullis hid the planks,
+ * so the damage now shows on the portcullis itself.)
  */
 function gateStage(gate: Sink, m: THREE.Matrix4, W: number, D: number, spring: number, crown: number, seed: number, st: number): void {
   gate.at(m)
@@ -703,28 +807,52 @@ function gateStage(gate: Sink, m: THREE.Matrix4, W: number, D: number, spring: n
   const pz = D / 2 - 1.0
   const gz = D / 2 - 2.6
   // the middle share torn out (portcullis and planks): none, none, 40%, nearly all
-  const torn = [0, 0, 0.42, 0.86][st]
+  const torn = [0, 0, 0.6, 0.86][st]
+  // stage 1: how far the middle bars are bowed in by the ram (m at the middle bar), and how wide the dent is
+  const bowW = (W / 2) * 0.45
+  const bowAt = (x: number) => (st === 1 && Math.abs(x) < bowW ? 0.25 + Math.cos((x / bowW) * Math.PI * 0.5) * 0.6 : 0)
+  const dentY = 2.1
   // the portcullis
   let bi = 0
   for (let x = -W / 2 + 0.35; x < W / 2; x += 0.7) {
     bi++
     const y = archY(x)
     let y0 = 0
-    if (Math.abs(x) < (W / 2) * torn) y0 = st === 3 ? y - 0.5 - r(bi) * 1.8 : 1.3 + r(bi) * 2.6
-    if (y0 <= 0) {
+    if (Math.abs(x) < (W / 2) * torn) y0 = st === 3 ? y - 0.5 - r(bi) * 1.8 : 2.0 + r(bi) * 2.6
+    const bow = bowAt(x)
+    // stage 1: one bar near the middle knocked clean out
+    if (st === 1 && Math.abs(x) < 0.4) continue
+    if (bow > 0.05) {
+      // pried apart and bowed in at the dent (a hole you can see from the front), the foot knocked loose
+      const side = x < 0 ? -1 : 1
+      const kx = x + side * bow * 0.9
+      const kz = pz - bow * 0.7
+      const ky = dentY + (r(bi) - 0.5) * 0.5
+      gate.add('plain', rod(x + side * bow * 0.3, 0.15, pz - bow * 0.3, kx, ky, kz, 0.09, 5), LOOK.iron, false)
+      gate.add('plain', rod(kx, ky, kz, x, y, pz, 0.09, 5), LOOK.iron, false)
+    } else if (y0 <= 0) {
       gate.add('plain', cyl(0.09, 0.09, y, 5).translate(x, y / 2, pz), LOOK.iron, false)
       gate.add('plain', new THREE.ConeGeometry(0.13, 0.4, 5).rotateX(Math.PI).translate(x, -0.05, pz), LOOK.iron, false)
     } else {
       gate.add('plain', cyl(0.09, 0.09, y - y0, 5).translate(x, (y + y0) / 2, pz), LOOK.iron, false)
       // the torn end bent out towards the attackers
-      const bl = 0.4 + r(bi + 50) * 0.9
-      gate.add('plain', rod(x, y0, pz, x + (r(bi + 60) - 0.5) * 0.6, y0 - bl * 0.7, pz + bl * 0.7, 0.08, 5), LOOK.iron, false)
+      const bl = 0.7 + r(bi + 50) * 1.2
+      gate.add('plain', rod(x, y0, pz, x + (r(bi + 60) - 0.5) * 0.9, y0 - bl * 0.6, pz + bl * 0.8, 0.08, 5), LOOK.iron, false)
     }
   }
   for (let y = 0.9; y < crown - 0.3; y += 1.2) {
     const hw = y <= spring ? W / 2 : Math.sqrt(Math.max(0, (W / 2) ** 2 - (y - spring) ** 2))
-    const gap = st === 3 ? (y > crown - 2.2 ? 0 : hw) : st === 2 && y < 4.2 ? (W / 2) * torn : 0
-    if (gap <= 0) gate.add('plain', new THREE.BoxGeometry(hw * 2, 0.15, 0.15).translate(0, y, pz), LOOK.iron, false)
+    const gap = st === 3 ? (y > crown - 2.2 ? 0 : hw) : st === 2 && y < 4.8 ? (W / 2) * torn : 0
+    if (st === 1 && Math.abs(y - dentY) < 1.4) {
+      // a crossbar near the dent: buckled in with the bars, in three pieces (sides straight, the middle pushed in)
+      const d = Math.max(0, 1 - Math.abs(y - dentY) / 1.4)
+      const zIn = pz - 0.75 * d
+      // snapped in the middle: each half bent in and down, the ends hanging apart
+      gate.add('plain', rod(-hw, y, pz, -bowW * 0.5, y - 0.1 * d, pz - 0.1 * d, 0.075, 4), LOOK.iron, false)
+      gate.add('plain', rod(-bowW * 0.5, y - 0.1 * d, pz - 0.1 * d, -0.35, y - 0.9 * d, zIn, 0.075, 4), LOOK.iron, false)
+      gate.add('plain', rod(0.35, y + 0.4 * d, zIn, bowW * 0.5, y + 0.1 * d, pz - 0.1 * d, 0.075, 4), LOOK.iron, false)
+      gate.add('plain', rod(bowW * 0.5, y + 0.1 * d, pz - 0.1 * d, hw, y, pz, 0.075, 4), LOOK.iron, false)
+    } else if (gap <= 0) gate.add('plain', new THREE.BoxGeometry(hw * 2, 0.15, 0.15).translate(0, y, pz), LOOK.iron, false)
     else if (gap < hw - 0.3) {
       for (const side of [-1, 1]) gate.add('plain', new THREE.BoxGeometry(hw - gap, 0.15, 0.15).translate((side * (hw + gap)) / 2, y, pz), LOOK.iron, false)
     }
@@ -1038,13 +1166,14 @@ function drawbridge(s: Sink, ft: Extract<FortFeature, { k: 'bridge' }>, gateFron
   const z1 = ft.z + ft.len / 2
   let n = 0
   for (let z = z0 + 0.3; z < z1; z += 0.6) {
-    const y = heightAt(ft.x, z) + 0.3
+    // flush with the ground you walk on (its top 0.06 m up), so feet stand on the planks, not in them
+    const y = heightAt(ft.x, z) - 0.03
     const g = new THREE.BoxGeometry(ft.w, 0.18, 0.56)
     g.rotateY((hash(n) - 0.5) * 0.02)
     s.add('plain', g.translate(ft.x, y, z), pick(LOOK.wood, n++))
   }
-  const yA = heightAt(ft.x, z0) + 0.3
-  const yB = heightAt(ft.x, z1) + 0.3
+  const yA = heightAt(ft.x, z0) + 0.02
+  const yB = heightAt(ft.x, z1) + 0.02
   for (const side of [-1, 1]) {
     const x = ft.x + side * (ft.w / 2 + 0.15)
     s.add('plain', rod(x, yA, z0, x, yB, z1, 0.25, 4), LOOK.wood[1])
@@ -1114,8 +1243,27 @@ export interface FortressLooks {
   breaksReady(): boolean
   /** swing a battery's catapult arm (10.5; 'battery-west' / 'battery-east'): false if there is none */
   fire(id: string): boolean
+  /** solid props the art drew (yard stores, farmhouses, carts, fences, stakes): circles for the colliders */
+  solids: Circle[]
   /** chunks (one LOD each): their names and draw calls near and far */
   info(): { slowestStageMs: number; chunks: { name: string; near: number; far: number; nearTris: number; farTris: number; showing: 'near' | 'far' | 'vfar' | 'gone' }[]; calls: number }
+}
+
+// Solid props (Tim, 13 Dec: "make me not be able to walk through it"): the base art says where its yard stores,
+// farmhouses, carts, fences, stakes and stalls stand while it draws them; `buildFortress` hands the circles to
+// world.ts, which adds them to the map's colliders (fighters, bots, the horde and the way-finding all see them).
+let solids: Circle[] = []
+/** a round solid prop at world (x, z) */
+export function solid(x: number, z: number, r: number): void {
+  solids.push({ x, z, r })
+}
+/** a solid box (centre, half sizes, yaw as `frame` / the features use it) */
+export function solidRect(x: number, z: number, hw: number, hd: number, yaw: number): void {
+  for (const c of rectCircles(x, z, hw, hd, yaw)) solids.push(c)
+}
+/** a solid fence or rail from a to b, `r` thick */
+export function solidLine(ax: number, az: number, bx: number, bz: number, r: number): void {
+  for (const c of lineCircles(ax, az, bx, bz, r)) solids.push(c)
 }
 
 /** A breakable part's look by the share of its health lost: 0 whole, 1 from a quarter, 2 from 60%, 3 broken. */
@@ -1129,6 +1277,7 @@ type ChunkName = string
 
 /** Draw the castle (MASTER_PLAN 10.4): call once per world build on a fortress map. */
 export function buildFortress(scene: THREE.Scene, fs: readonly FortFeature[]): FortressLooks {
+  solids = []
   const loader = new THREE.TextureLoader()
   const map = loader.load('./textures/japanese_stone_wall_col.jpg')
   map.colorSpace = THREE.SRGBColorSpace
@@ -1138,12 +1287,14 @@ export function buildFortress(scene: THREE.Scene, fs: readonly FortFeature[]): F
     t.anisotropy = 4
   }
   const glow = new THREE.MeshBasicMaterial({ vertexColors: true })
+  groundCache.clear()
   const mats: Mats = {
     stone: new THREE.MeshStandardMaterial({ map, normalMap: normal, roughness: 0.92, vertexColors: true }),
     plain: new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.05, vertexColors: true }),
     glow,
     far: new THREE.MeshStandardMaterial({ roughness: 0.9, vertexColors: true }),
   }
+  weatherFortStone(mats.stone as THREE.MeshStandardMaterial)
   const chunks = new Map<ChunkName, Sink>(CHUNKS.map((n) => [n, new Sink('self')]))
   const ch = (n: ChunkName) => {
     let s = chunks.get(n)
@@ -1457,6 +1608,7 @@ export function buildFortress(scene: THREE.Scene, fs: readonly FortFeature[]): F
   setTimeout(() => idle(step), 0)
   return {
     breakables,
+    solids,
     breaksReady: () => deferred.length === 0,
     setBreak,
     breakIds: () => [...staged.keys()],

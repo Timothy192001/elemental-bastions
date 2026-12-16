@@ -3,8 +3,9 @@
 //  - Phone / mouse: press and hold the round Moves button at the left edge, slide toward a move, let go: it goes on its
 //    button. A quick tap leaves the wheel open; tap a move, or anywhere else to close.
 //  - Keyboard: Z opens it (the game lets go of the mouse); click a move or press its number; Z or Esc closes.
-//  - Controller (Tim 13 Dec): hold D-pad left, point either stick at a move, let go. A quick tap leaves it open: point
-//    or step round with LB / RB (D-pad up / down), A picks, B or D-pad left closes (`padStep`, every frame).
+//  - Controller (Tim 13 Dec): hold D-pad left, point either stick at a move, let go (a quick tap steps back a move:
+//    `host.back`). Share / View opens it to browse: point or step round with LB / RB (D-pad up / down), A picks, B or
+//    Share closes (`padStep`, every frame).
 // game.ts gives the items and does the switch; it also slows the world while `isOpen()`.
 
 import { WHEEL, newPadWheel, stepPadWheel, wheelPick, wheelSpot, type PadWheelIn, type WheelItem } from './move-wheel.ts'
@@ -44,6 +45,8 @@ export interface MoveWheelHost {
   closed(): void
   /** Z may open it now (a match is being played, nothing else open) */
   canOpen(): boolean
+  /** controller: a quick tap of D-pad left steps the attack move back */
+  back(): void
 }
 
 export interface MoveWheel {
@@ -116,7 +119,7 @@ export function initMoveWheel(host: MoveWheelHost): MoveWheel {
       els.push(d)
     })
     mid.innerHTML = byPad
-      ? '<b>Moves</b>Stick: point, let go: pick<br>Top: Y &middot; Bottom: D-pad up'
+      ? '<b>Moves</b>Stick: point, let go: pick<br>Top: Triangle / Y &middot; Bottom: D-pad up'
       : '<b>Moves</b>Top: attack button<br>Bottom: skill button'
   }
 
@@ -236,16 +239,24 @@ export function initMoveWheel(host: MoveWheelHost): MoveWheel {
     padStep: (inp, dt) => {
       // the wheel opened by touch or key is left to them
       if (open && !byPad) return
-      if (!pad.open && !(inp.pressed && host.canOpen())) return
+      if (!pad.open && !pad.pending) {
+        if (!inp.pressed && !inp.toggle) return
+        // no wheel now (paused, storm ...): D-pad left still steps back at once, as it always did
+        if (!host.canOpen()) {
+          if (inp.pressed) host.back()
+          return
+        }
+      }
       const evs = stepPadWheel(pad, inp, dt, pad.open && open ? items : host.items())
       for (const ev of evs) {
         if (ev.kind === 'open') {
           byPad = true
           show(false)
-        } else if (ev.kind === 'tap') {
+        } else if (ev.kind === 'back') host.back()
+        else if (ev.kind === 'tap') {
           tapMode = true
           wheel.className = 'ebu-open ebu-tap'
-          mid.innerHTML = '<b>Moves</b>Stick or LB / RB: choose<br>A: pick &middot; B: close'
+          mid.innerHTML = '<b>Moves</b>Stick or L1 / R1: choose<br>Cross / A: pick &middot; Circle / B: close'
         } else if (ev.kind === 'hot') setHot(ev.i)
         else if (ev.kind === 'pick') choose(ev.i)
         else if (ev.kind === 'close') close()

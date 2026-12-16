@@ -1,5 +1,5 @@
 /**
- * The move wheel, pure: hold the Moves button (phone), Z (keyboard) or D-pad left (controller) and a ring of every
+ * The move wheel, pure: hold the Moves button (phone), Z (keyboard) or D-pad left / Share (controller) and a ring of every
  * element move shows; push toward one and let go to put it on its button. Attack-button moves fill the top half,
  * skill-button moves the bottom half, so a move is always found in the same place.
  */
@@ -53,15 +53,22 @@ export function wheelSpot(i: number, items: readonly WheelItem[], r: number): { 
 }
 
 /**
- * The wheel on a controller (Tim, 13 Dec: "the same controls as the iPhone ... easier to cycle through the wheel").
- * Like the phone's Moves button: hold D-pad left, point either stick at a move, let go to put it on its button.
- * A quick tap leaves it open instead: point with a stick or step round with LB / RB (or D-pad up / down), A picks,
- * B or D-pad left closes.
+ * The wheel on a controller (Tim, 13 Dec: "the same controls as the iPhone ... easier to cycle through the wheel";
+ * since 14 Dec D-pad left / right also step through the attack moves). Hold D-pad left: the wheel opens; point either
+ * stick at a move and let go to put it on its button. A quick tap of D-pad left still steps back one move (`back`).
+ * Share / View opens it to browse: point or step round with LB / RB (or D-pad up / down), A picks, B closes.
  */
+export const PAD_WHEEL = {
+  /** D-pad left held this long (s) opens the wheel; let go sooner and it steps back one move */
+  holdOpen: 0.28,
+} as const
+
 export interface PadWheelIn {
   /** D-pad left held, and pressed this frame */
   hold: boolean
   pressed: boolean
+  /** Share / View pressed this frame: open (or close) the wheel to browse */
+  toggle: boolean
   /** the stronger stick (x right, y down), -1..1 */
   sx: number
   sy: number
@@ -74,17 +81,25 @@ export interface PadWheelIn {
 
 export interface PadWheelState {
   open: boolean
-  /** opened by a tap: stays open until a pick or close */
+  /** opened to browse (Share / View): stays open until a pick or close */
   tap: boolean
-  /** seconds the open press has been held */
+  /** D-pad left is down and the wheel not open yet: a tap or a hold? */
+  pending: boolean
+  /** seconds D-pad left has been held */
   held: number
   hot: number
 }
 
-export type PadWheelEvent = { kind: 'open' } | { kind: 'tap' } | { kind: 'hot'; i: number } | { kind: 'pick'; i: number } | { kind: 'close' }
+export type PadWheelEvent =
+  | { kind: 'open' }
+  | { kind: 'tap' }
+  | { kind: 'back' }
+  | { kind: 'hot'; i: number }
+  | { kind: 'pick'; i: number }
+  | { kind: 'close' }
 
 export function newPadWheel(): PadWheelState {
-  return { open: false, tap: false, held: 0, hot: -1 }
+  return { open: false, tap: false, pending: false, held: 0, hot: -1 }
 }
 
 /** One frame of the controller's wheel (`items`: the moves on it). Returns what happened (several can, in order). */
@@ -92,10 +107,31 @@ export function stepPadWheel(s: PadWheelState, inp: PadWheelIn, dt: number, item
   const out: PadWheelEvent[] = []
   const n = items.length
   if (!s.open) {
-    if (inp.pressed && n > 0) {
+    if (inp.toggle && n > 0) {
+      s.open = true
+      s.tap = true
+      s.pending = false
+      s.hot = -1
+      out.push({ kind: 'open' }, { kind: 'tap' })
+      return out
+    }
+    if (inp.pressed) {
+      s.pending = true
+      s.held = 0
+      return out
+    }
+    if (!s.pending) return out
+    if (!inp.hold) {
+      // a quick tap: one move back, as before the wheel
+      s.pending = false
+      out.push({ kind: 'back' })
+      return out
+    }
+    s.held += dt
+    if (s.held >= PAD_WHEEL.holdOpen && n > 0) {
+      s.pending = false
       s.open = true
       s.tap = false
-      s.held = 0
       s.hot = -1
       out.push({ kind: 'open' })
     }
@@ -104,6 +140,7 @@ export function stepPadWheel(s: PadWheelState, inp: PadWheelIn, dt: number, item
   const close = () => {
     s.open = false
     s.tap = false
+    s.pending = false
     s.hot = -1
     out.push({ kind: 'close' })
   }
@@ -116,7 +153,6 @@ export function stepPadWheel(s: PadWheelState, inp: PadWheelIn, dt: number, item
   if (Math.hypot(inp.sx, inp.sy) >= WHEEL.stickDead) hot(wheelPick(inp.sx * 100, inp.sy * 100, items, 1))
   if (inp.step !== 0 && n > 0) hot(s.hot < 0 ? (inp.step > 0 ? 0 : n - 1) : (((s.hot + inp.step) % n) + n) % n)
   if (!s.tap) {
-    s.held += dt
     if (inp.cancel) {
       close()
       return out
@@ -126,14 +162,11 @@ export function stepPadWheel(s: PadWheelState, inp: PadWheelIn, dt: number, item
         const i = s.hot
         close()
         out.push({ kind: 'pick', i })
-      } else if (s.held < WHEEL.tapOpen) {
-        s.tap = true
-        out.push({ kind: 'tap' })
       } else close()
     }
     return out
   }
-  if (inp.cancel || inp.pressed) {
+  if (inp.cancel || inp.toggle) {
     close()
     return out
   }

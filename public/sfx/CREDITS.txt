@@ -1,0 +1,36 @@
+Sound effects in this folder are CC0 1.0 (public domain) recordings, trimmed, mixed to mono and
+normalised by tools/sfx/build-sfx.py. Attribution is not required; credited with thanks:
+
+- wolfwoot, Voice clip pack: male adventurer (opengameart.org/content/voice-clip-pack-male-adventurer-rpg), CC0
+- Air whoosh (opengameart.org/content/air-whoosh), CC0
+- AuraVoice, Cheers (opengameart.org/content/cheers-0), CC0
+- TheBardOfBlasphemy, Grunts: male death and pain (opengameart.org/content/grunts-male-death-and-pain), CC0
+- Cosmo Myzrail Gorynych, CoMiGo's Bleeps and Bloops, CC0 1.0, via the same 150 pack
+- Dull explosion (opengameart.org/content/dull-explosion), CC0
+- Emopreben, Pain sounds (opengameart.org/content/pain-sounds-by-emopreben), CC0
+- Hurt sound effects (opengameart.org/content/hurt-sound-effects), CC0
+- 6 short water splashes (opengameart.org/content/6-short-water-splashes), CC0
+- Fantozzi's footsteps grass/sand & stone (opengameart.org/content/fantozzis-footsteps-grasssand-stone), CC0
+- Catching fire (opengameart.org/content/catching-fire), CC0
+- William Hector, Horde war drums loop (opengameart.org/content/horde-war-drums-loop), CC0
+- Flare ignition (opengameart.org/content/flare-ignition), CC0
+- Kenney, Impact Sounds / Sci-fi Sounds (kenney.nl), CC0 1.0, via "150 CC0 combat sound effects" (opengameart.org/content/150-combat-sound-effects)
+- Kronbits, 200 Free SFX, CC0 1.0, via the same 150 pack
+- LEGIT Audio, Fire staff sound effects (opengameart.org/content/fire-staff-sound-effects), CC0
+- lentikula, Basic / Druid / Healing Spell Impacts, CC0 1.0, via the same 150 pack
+- Man hurt sounds (opengameart.org/content/man-hurt-sounds), CC0
+- Metal impact sounds (opengameart.org/content/metal-impact-sounds), CC0
+- qubodup, Punch (opengameart.org/content/punch), CC0
+- qubodup, 15 vocal male strain/hurt/pain/jump sounds (opengameart.org/content/15-vocal-male-strainhurtpainjump-sounds), CC0
+- 80 CC0 RPG SFX (opengameart.org/content/80-cc0-rpg-sfx), CC0
+- Rumble FX (opengameart.org/content/rumble-fx), CC0
+- Water splash and sand footsteps (opengameart.org/content/water-splash-and-sand-footsteps), CC0
+- 10 impact/shield blocks (opengameart.org/content/10-impactshield-blocks), CC0
+- StarNinjas, Crowd shouting/speaking ambience (opengameart.org/content/crowd-shoutingspeaking-ambience), CC0
+- Their coming: generic horn sound (opengameart.org/content/their-coming-generic-horn-sound), CC0
+- Swishes sound pack (opengameart.org/content/swishes-sound-pack), CC0
+- Swish - bamboo stick weapon swhoshes (opengameart.org/content/swish-bamboo-stick-weapon-swhoshes), CC0
+- Thwack sounds (opengameart.org/content/thwack-sounds), CC0
+- 12 wet towel hitting/falling/punching floor sounds (opengameart.org/content/12-wet-towel-hittingfallingpunching-floor-sounds), CC0
+- 40 CC0 water / splash / slime SFX (opengameart.org/content/40-cc0-water-splash-slime-sfx), CC0
+- Short wind sound (opengameart.org/content/short-wind-sound) and Wind (opengameart.org/content/wind1), CC0

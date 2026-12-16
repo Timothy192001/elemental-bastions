@@ -261,3 +261,17 @@ console.log('horde.test.ts ok')
   assert.equal(h.line[b], 2)
   console.log('horde: lines up to 15 ok')
 }
+
+// ---- the whole Long Road: soldiers far from the map's middle can be hit (the grid was 600 m) ----
+{
+  for (const [x, z] of [[0, 520], [0, -700], [420, 300], [-790, 790]]) {
+    const h = newHorde(4, 'samurai', 5)
+    const i = spawnHorde(h, 'sword', 1, x, z + 1.5, 0)
+    assert.ok(i >= 0)
+    const r = hitArc(h, x, z, 0, 2.2, 0.3, 5, 3, 3)
+    assert.equal(r.hits, 1, `a punch at (${x}, ${z}) reaches the soldier in front`)
+    assert.equal(hitArea(h, x, z, 4, 5).hits, 1, `a blast at (${x}, ${z})`)
+    assert.equal(countNear(h, x, z, 4), 1)
+  }
+  console.log('horde: hits anywhere on a 1.6 km map ok')
+}

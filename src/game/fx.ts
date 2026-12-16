@@ -1,3 +1,4 @@
+import { POWER } from './move-power.ts'
 import * as THREE from 'three'
 import { heightAt } from './terrain.ts'
 import type { ElementId } from './elements.ts'
@@ -452,6 +453,15 @@ export class FxBus {
   }
 
   /** Keep point size readable at play-camera distance. Call once per frame. */
+  /** Take another bus's screen scale (a bus with no renderer of its own, e.g. aftermath.ts). */
+  copyScale(from: FxBus): void {
+    const a = this.material.uniforms
+    const b = from.material.uniforms
+    a.uScale.value = b.uScale.value
+    a.uAspect.value = b.uAspect.value
+    a.uMaxPt.value = b.uMaxPt.value
+  }
+
   syncScale(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera): void {
     renderer.getDrawingBufferSize(this.sizeScratch)
     const fov = (camera.fov * Math.PI) / 180
@@ -888,13 +898,13 @@ export class FxBus {
   flame(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, start = 0): void {
     this.groundY = 0
     // dirX holds the ramp start for flames (they have no travel direction)
-    this.spawnOne(MODE_FLAME, x, y, z, vx, vy, vz, life, size, 0xfff0c0, Math.random() * 6.28, start, 0)
+    this.spawnOne(MODE_FLAME, x, y, z, vx, vy, vz, life, size * POWER.fire.size, 0xfff0c0, Math.random() * 6.28, start, 0)
   }
 
   /** A flame thrown hard (the flamethrower): keeps most of its speed and rises less, so the stream reaches. */
   jet(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, start = 0): void {
     this.groundY = 0
-    this.spawnOne(MODE_FLAME, x, y, z, vx, vy, vz, life, size, 0xfff0c0, Math.random() * 6.28, start, 1)
+    this.spawnOne(MODE_FLAME, x, y, z, vx, vy, vz, life, size * POWER.fire.size, 0xfff0c0, Math.random() * 6.28, start, 1)
   }
 
   /** A bright spark that falls and bounces on the ground. */
@@ -927,14 +937,14 @@ export class FxBus {
   droplet(x: number, y: number, z: number, vx: number, vy: number, vz: number, floor: number, size = 4 + Math.random() * 3, life = 2.5): void {
     this.groundY = 0
     this.nextFloor = floor
-    this.spawnOne(MODE_DROP, x, y, z, vx, vy, vz, life, size, Math.random() < 0.4 ? 0xeefaff : 0x7cd2e8, Math.random() * 6.28)
+    this.spawnOne(MODE_DROP, x, y, z, vx, vy, vz, life, size * POWER.water.size, Math.random() < 0.4 ? 0xeefaff : 0x7cd2e8, Math.random() * 6.28)
     this.nextFloor = null
   }
 
   /** Fine spray: fast at first, slowed by the air, spreading and fading (white-blue). */
   spray(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number): void {
     this.groundY = 0
-    this.spawnOne(MODE_SPRAY, x, y, z, vx, vy, vz, life, size, Math.random() < 0.5 ? 0xf2fcff : 0xb8e8f4, Math.random() * 6.28)
+    this.spawnOne(MODE_SPRAY, x, y, z, vx, vy, vz, life, size * POWER.water.size, Math.random() < 0.5 ? 0xf2fcff : 0xb8e8f4, Math.random() * 6.28)
   }
 
   /** A drift of mist (use on a normal-blend bus): pale, hangs in the air, spreads and thins. */
@@ -949,7 +959,7 @@ export class FxBus {
   dust(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, hex = 0x8a7a66, floor = y - 0.3): void {
     this.groundY = 0
     this.nextFloor = floor
-    this.spawnOne(MODE_DUST, x, y, z, vx, vy, vz, life, size, hex, Math.random() * 6.28)
+    this.spawnOne(MODE_DUST, x, y, z, vx, vy, vz, life, size * POWER.earth.size, hex, Math.random() * 6.28)
     this.nextFloor = null
   }
 
@@ -958,7 +968,7 @@ export class FxBus {
     this.groundY = 0
     this.nextFloor = floor
     const c = hex ?? [0x4a3e32, 0x6b5a48, 0x7d6d5a][Math.floor(Math.random() * 3)]
-    this.spawnOne(MODE_GRIT, x, y, z, vx, vy, vz, 0.9 + Math.random() * 0.7, 3 + Math.random() * 3, c, Math.random() * 6.28)
+    this.spawnOne(MODE_GRIT, x, y, z, vx, vy, vz, 0.9 + Math.random() * 0.7, (3 + Math.random() * 3) * POWER.earth.size, c, Math.random() * 6.28)
     this.nextFloor = null
   }
 
@@ -966,7 +976,7 @@ export class FxBus {
   leafFall(x: number, y: number, z: number, vx: number, vy: number, vz: number, floor: number, hex: number): void {
     this.groundY = 0
     this.nextFloor = floor
-    this.spawnOne(MODE_LEAF, x, y, z, vx, vy, vz, 1.6 + Math.random() * 1.2, 4.5 + Math.random() * 3, hex, Math.random() * 6.28)
+    this.spawnOne(MODE_LEAF, x, y, z, vx, vy, vz, 1.6 + Math.random() * 1.2, (4.5 + Math.random() * 3) * POWER.air.size, hex, Math.random() * 6.28)
     this.nextFloor = null
   }
 

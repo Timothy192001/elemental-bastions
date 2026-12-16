@@ -77,8 +77,10 @@ export class Input {
   padConnected = false
   /** The controller was the last thing used (hints follow it). */
   padActive = false
+  /** the controller's name from the browser (padStyle reads PlayStation or Xbox from it) */
+  padName = ''
   /** Test hook: a fake controller state ({ axes, buttons }) used instead of the real pads. */
-  padScript: { axes: number[]; buttons: boolean[] } | null = null
+  padScript: { id?: string; axes: number[]; buttons: boolean[] } | null = null
   private padPrev: boolean[] = []
   private padIndex = -1
   private padSprint = false
@@ -93,7 +95,7 @@ export class Input {
   private padSkill = false
   /** Tim 13 Dec: the controller's move wheel (move-wheel.ts stepPadWheel): D-pad left, the stronger stick, LB / RB or
    * D-pad up / down to step, A, B. Read each frame by game.ts. */
-  readonly padWheel: PadWheelIn = { hold: false, pressed: false, sx: 0, sy: 0, step: 0, confirm: false, cancel: false }
+  readonly padWheel: PadWheelIn = { hold: false, pressed: false, toggle: false, sx: 0, sy: 0, step: 0, confirm: false, cancel: false }
   /** set by game.ts while the move wheel is open: the controller drives only the wheel then */
   wheelOpen = false
 
@@ -386,9 +388,9 @@ export class Input {
     act.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: Math.min(1, strong + 0.3) }).catch(() => {})
   }
 
-  private readPad(): { axes: readonly number[]; buttons: readonly { pressed: boolean; value: number }[] } | null {
+  private readPad(): { id?: string; axes: readonly number[]; buttons: readonly { pressed: boolean; value: number }[] } | null {
     if (this.padScript) {
-      return { axes: this.padScript.axes, buttons: this.padScript.buttons.map((p) => ({ pressed: p, value: p ? 1 : 0 })) }
+      return { id: this.padScript.id, axes: this.padScript.axes, buttons: this.padScript.buttons.map((p) => ({ pressed: p, value: p ? 1 : 0 })) }
     }
     if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return null
     const pads = navigator.getGamepads()
@@ -418,7 +420,7 @@ export class Input {
     this.padMove.x = 0
     this.padMove.y = 0
     const pw = this.padWheel
-    pw.hold = pw.pressed = pw.confirm = pw.cancel = false
+    pw.hold = pw.pressed = pw.toggle = pw.confirm = pw.cancel = false
     pw.sx = pw.sy = pw.step = 0
     if (!gp) {
       this.padPrev.length = 0
@@ -426,6 +428,7 @@ export class Input {
       return
     }
     this.padConnected = true
+    this.padName = gp.id ?? ''
     const down: boolean[] = []
     for (let i = 0; i < Math.max(17, gp.buttons.length); i++) down[i] = isDown(gp.buttons[i], i)
     const prev = this.padPrev
@@ -439,17 +442,19 @@ export class Input {
     } else {
       this.navLast = null
       if (this.padFocus) this.setFocus(null)
-      // the move wheel (Tim 13 Dec): D-pad left opens it; while open the controller only drives the wheel
+      // the move wheel (Tim 13 Dec): D-pad left held (a tap steps back a move) or Share / View opens it; while open the
+      // controller only drives the wheel (move-wheel.ts stepPadWheel, run by game.ts)
       const tap = (b: number) => !!down[b] && !prev[b]
       pw.hold = !!down[BUTTON.left]
       pw.pressed = tap(BUTTON.left)
+      pw.toggle = tap(BUTTON.back)
       const right = Math.hypot(rx, ry) >= Math.hypot(lx, ly)
       pw.sx = right ? rx : lx
       pw.sy = right ? ry : ly
       pw.step = tap(BUTTON.rb) || tap(BUTTON.down) ? 1 : tap(BUTTON.lb) || tap(BUTTON.up) ? -1 : 0
       pw.confirm = tap(BUTTON.a)
       pw.cancel = tap(BUTTON.b)
-      if (this.wheelOpen || pw.pressed) {
+      if (this.wheelOpen) {
         this.padSprint = false
         this.padPrev = down
         return
@@ -481,6 +486,9 @@ export class Input {
       this.padSkill = actionDown(down, 'skill')
       if (actionPressed(down, prev, 'skill')) this.skillEdge = true
       if (actionPressed(down, prev, 'skillSwap')) this.skillSwapEdge = true
+      // Tim 14 Dec: the D-pad steps through the attack moves (D-pad left's step back comes from the move wheel's
+      // tap, so that holding it can open the wheel instead)
+      if (actionPressed(down, prev, 'nextMove')) this.swapEdge = true
       if (ch.dash) this.dashEdge = true
       // the right-stick click calls the Harmony Storm when there is one to call; the game decides (Step 40.3)
       if (actionPressed(down, prev, 'storm')) {

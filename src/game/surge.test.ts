@@ -88,7 +88,7 @@ assert.deepEqual(tap(3, { harmonist: true }, 0.7), ['strike'])
     over = stepAwakening(a, 0.1, false)
     t += 0.1
   }
-  assert.ok(Math.abs(t - AWAKEN.time) < 0.11, '10 s')
+  assert.ok(Math.abs(t - AWAKEN.time) < 0.11, 'its time')
   const b = startAwakening()
   t = 0
   over = false
@@ -96,7 +96,7 @@ assert.deepEqual(tap(3, { harmonist: true }, 0.7), ['strike'])
     over = stepAwakening(b, 0.1, true)
     t += 0.1
   }
-  assert.ok(Math.abs(t - AWAKEN.cap) < 0.11, 'paused all the time: the 16 s cap')
+  assert.ok(Math.abs(t - AWAKEN.cap) < 0.11, 'paused all the time: the cap')
   assert.equal(greyFromBlock(20, 3), 17)
   assert.equal(greyBack(17, 30), 17)
   assert.equal(greyBack(17, 5), 5)

@@ -4,6 +4,7 @@
 //
 // Particles go to two FxBus pools: `glow` (additive: flames, embers, sparks) and `smoke` (normal
 // blend, so smoke can be grey and darken what is behind it).
+import { powerCount } from './move-power.ts'
 import * as THREE from 'three'
 import type { FxBus } from './fx.ts'
 import {
@@ -141,19 +142,32 @@ function flameBandMaterial(): THREE.ShaderMaterial {
       void main() {
         // flames scroll upward; x wraps round the ring (64 tongues' worth of detail)
         vec2 p = vec2(vUv.x * 40.0 + uSeed, vUv.y * 2.0 - uTime * 3.2);
+        // finer details (Tim, 13 Dec): the tongues sway and curl, a slow lean that runs up each flame
+        float sway = (noise(vec2(vUv.x * 9.0 + uSeed, vUv.y * 1.3 - uTime * 1.1)) - 0.5) * 1.6 * vUv.y;
+        p.x += sway;
         float n = noise(p) * 0.6 + noise(p * 2.3 + 7.0) * 0.3 + noise(p * 5.1 + 3.0) * 0.1;
         // tongue height: where the flame ends at this point round the ring
         float top = 0.35 + 0.65 * n;
         float y = vUv.y;
         float body = smoothstep(top, top - 0.35, y) * smoothstep(0.0, 0.08, y);
-        float a = body * uLevel;
+        // licks that tear off a tongue's tip and rise on their own above it
+        vec2 lp = vec2(p.x * 1.7, vUv.y * 3.4 - uTime * 4.6);
+        float lick = smoothstep(0.62, 0.8, noise(lp) * 0.7 + noise(lp * 2.7 + 5.0) * 0.3);
+        lick *= smoothstep(top - 0.1, top + 0.05, y) * smoothstep(1.0, 0.7, y);
+        float a = max(body, lick * 0.75) * uLevel;
         if (a < 0.01) discard;
         // colour by how close to the tongue's tip: hot core low down, dark red at the tips
         float h = clamp(y / max(top, 0.05), 0.0, 1.0);
+        h = max(h, lick * 0.75);
         vec3 core = vec3(1.0, 0.92, 0.6);
         vec3 orange = vec3(1.0, 0.45, 0.08);
         vec3 red = vec3(0.55, 0.1, 0.03);
         vec3 col = h < 0.4 ? mix(core, orange, h / 0.4) : mix(orange, red, (h - 0.4) / 0.6);
+        // the burning wisps inside a flame: brighter and darker streaks that rise with it
+        float grain = noise(vec2(p.x * 3.0, p.y * 4.0 - uTime * 2.0));
+        col *= 0.82 + 0.36 * grain;
+        // a thin blue-white seat where the fire meets the ground
+        col = mix(col, vec3(0.55, 0.7, 1.0), smoothstep(0.05, 0.0, y) * 0.5);
         gl_FragColor = vec4(col * a * 1.25, a);
       }`,
     transparent: true,
@@ -242,7 +256,8 @@ export class FireVisuals {
 
   /** How many of a burst to draw on this tier. */
   count(n: number): number {
-    return share(n, this.tier)
+    // Tim, 13 Dec: every fire move draws more (move-power.ts)
+    return share(powerCount('fire', n), this.tier)
   }
 
   clear(): void {

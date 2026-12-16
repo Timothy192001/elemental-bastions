@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { RUN_FEEL, TOE, chestLift, followMean, gaitWeight, hipShift, maxRise, toeLift, unroll, untwist, wrapAngle } from './run-feel.ts'
+import { RUN_FEEL, TOE, chestLift, followMean, gaitWeight, hipShift, maxRise, strideSpeed, toeLift, unroll, untwist, wrapAngle } from './run-feel.ts'
 
 // no change at a walk, full at a jog
 assert.equal(gaitWeight(1.4), 0)
@@ -51,5 +51,19 @@ assert.equal(toeLift(0.4, 0.3), 0, 'a lifted foot keeps the clip')
 assert.ok(toeLift(0.4, (TOE.near + TOE.far) / 2) > 0 && toeLift(0.4, (TOE.near + TOE.far) / 2) < 0.4)
 assert.ok(Math.abs(toeLift(2, 0) - (TOE.max * Math.PI) / 180) < 1e-12)
 assert.equal(toeLift(-0.2, 0), 0)
+
+// the stride's own speed: quick to catch up, a step or two to wind down, and it does reach a stand
+{
+  let up = 0
+  for (let i = 0; i < 12; i++) up = strideSpeed(up, 7.5, 1 / 60) // 0.2 s
+  assert.ok(up > 7.5 * 0.9, `up ${up}`)
+  let down = 7.5
+  for (let i = 0; i < 12; i++) down = strideSpeed(down, 0, 1 / 60)
+  assert.ok(down > 7.5 * 0.15 && down < 7.5 * 0.4, `down ${down}`)
+  for (let i = 0; i < 60; i++) down = strideSpeed(down, 0, 1 / 60)
+  assert.equal(down, 0)
+  // never past the real speed either way
+  assert.ok(strideSpeed(3, 5, 1) <= 5 && strideSpeed(5, 3, 1) >= 3)
+}
 
 console.log('run-feel tests passed')

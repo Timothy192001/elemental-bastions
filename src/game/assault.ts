@@ -271,6 +271,133 @@ export function bandSpawn(s: AssaultState, fs: readonly FortFeature[], near?: { 
   return best ?? { id: 'camp', x: 0, z: 0, line: 0 }
 }
 
+/** A forward spawn the player may come back at, with the name shown on its button. */
+export interface SpawnSpot {
+  id: string
+  x: number
+  z: number
+  line: FortLine
+  name: string
+}
+
+/** Every open war band spawn, camp first, then up the road (the spawn picker's buttons; Tim, 13 Dec). */
+export function openSpawns(s: AssaultState, fs: readonly FortFeature[]): SpawnSpot[] {
+  return featuresOf(fs, 'spawn')
+    .filter((sp) => sp.side === 'band' && spawnOpen(s, sp.id))
+    .map((sp) => ({ id: sp.id, x: sp.x, z: sp.z, line: sp.line, name: spawnName(sp.id) }))
+    .sort((a, b) => a.line - b.line || a.id.localeCompare(b.id))
+}
+
+/**
+ * The spawn picker's detail (Tim, 13 Dec: "make it more detailed"): for each held base how far it is from the fight,
+ * who is round it and how it stands. `near` is the radius counted round a base, `attack` the foes that make it
+ * "under attack" (when they outnumber the war band there), `run` the player's pace for the run-time guess.
+ */
+export const SPAWN_INFO = { near: 40, attack: 3, run: 7 }
+
+export type SpawnTone = 'quiet' | 'held' | 'contested' | 'attack'
+
+export const SPAWN_TONE_TEXT: Record<SpawnTone, string> = {
+  quiet: 'Quiet',
+  held: 'Held',
+  contested: 'Fighting',
+  attack: 'Under attack',
+}
+
+/** How a base stands from the foes and the war band's fighters within `SPAWN_INFO.near`. */
+export function spawnTone(foes: number, allies: number): SpawnTone {
+  if (foes >= SPAWN_INFO.attack && foes > allies) return 'attack'
+  if (foes > 0) return 'contested'
+  return allies > 0 ? 'held' : 'quiet'
+}
+
+/** The fight's middle: the zones being fought for (not taken), else null (the match is over). */
+export function frontPoint(s: AssaultState): { x: number; z: number } | null {
+  let x = 0
+  let z = 0
+  let n = 0
+  for (const q of s.zones) {
+    if (!zoneOpen(s, q) || q.id === 'armoury') continue
+    x += q.x
+    z += q.z
+    n++
+  }
+  if (!n) {
+    // the last line: the Throne
+    const t = s.zones.find((q) => q.kind === 'throne')
+    return t && s.phase === 'play' ? { x: t.x, z: t.z } : null
+  }
+  return { x: x / n, z: z / n }
+}
+
+export interface SpawnDetail {
+  id: string
+  /** metres from the base to the front in a straight line, and the run there in seconds */
+  toFront: number
+  run: number
+  foes: number
+  allies: number
+  tone: SpawnTone
+  /** 0 at the camp .. 1 at the front, along the way up (z): where the base sits on the picker's strip */
+  along: number
+}
+
+/** Each held base's detail; `count(x, z, r)` gives foes and war band fighters round a point. */
+export function spawnDetails(
+  s: AssaultState,
+  spots: readonly SpawnSpot[],
+  count: (x: number, z: number, r: number) => { foes: number; allies: number },
+): SpawnDetail[] {
+  const front = frontPoint(s)
+  return spots.map((q) => {
+    const c = count(q.x, q.z, SPAWN_INFO.near)
+    const toFront = front ? Math.hypot(front.x - q.x, front.z - q.z) : 0
+    return {
+      id: q.id,
+      toFront: Math.round(toFront),
+      run: Math.round(toFront / SPAWN_INFO.run),
+      foes: c.foes,
+      allies: c.allies,
+      tone: spawnTone(c.foes, c.allies),
+      along: stripAlong(s, spots, q.z),
+    }
+  })
+}
+
+/** Where a point sits on the picker's strip (0 the rearmost base .. 1 the front), by how far up the way (z) it is. */
+export function stripAlong(s: AssaultState, spots: readonly SpawnSpot[], z: number): number {
+  const front = frontPoint(s)
+  const z0 = spots.length ? Math.min(...spots.map((q) => q.z)) : 0
+  const z1 = front ? front.z : Math.max(z0 + 1, ...spots.map((q) => q.z))
+  return z1 > z0 ? Math.min(1, Math.max(0, (z - z0) / (z1 - z0))) : 0
+}
+
+/** The base the picker suggests: the nearest to the front that is not under attack (the camp if every one is). */
+export function suggestSpawn(details: readonly SpawnDetail[]): string | null {
+  let best: SpawnDetail | null = null
+  for (const d of details) if (d.tone !== 'attack' && (!best || d.toFront < best.toFront)) best = d
+  return best ? best.id : details.find((d) => d.id === 'camp')?.id ?? details[0]?.id ?? null
+}
+
+/** A spawn's name: "The camp", else its zone's ("The border tower"). */
+export function spawnName(id: string): string {
+  if (id === 'camp') return 'The camp'
+  const n = zoneName(ASSAULT.spawnAfter[id] ?? id)
+  return n.charAt(0).toUpperCase() + n.slice(1)
+}
+
+/**
+ * Where the player comes back: the spawn they picked while it is still open, else the war band's furthest
+ * (`bandSpawn`, nearest to where they fell among equals). `chosen` null = always the furthest.
+ */
+export function playerSpawn(s: AssaultState, fs: readonly FortFeature[], chosen: string | null, near?: { x: number; z: number }): { id: string; x: number; z: number; line: FortLine } {
+  if (chosen && spawnOpen(s, chosen)) {
+    const sp = featuresOf(fs, 'spawn').find((q) => q.side === 'band' && q.id === chosen)
+    if (sp) return { id: sp.id, x: sp.x, z: sp.z, line: sp.line }
+  }
+  return bandSpawn(s, fs, near)
+}
+
 /** The garrison's spawns still in the fight: those on the line being fought for and the lines behind it. */
 export function garrisonSpawns(s: AssaultState, fs: readonly FortFeature[]): { id: string; x: number; z: number; line: FortLine }[] {
   return featuresOf(fs, 'spawn')

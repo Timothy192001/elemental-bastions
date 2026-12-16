@@ -41,7 +41,7 @@ export const ROAD = {
   camp: { z: -760, r: 26 },
   road: { w: 7, end: -160 },
   border: { z: -680, yard: 36, gap: 8, fenceH: 2.4, tower: { dx: 9, dz: 8, r: 4.5, h: 18 }, hall: { dx: -8, dz: 7, w: 10, d: 6, h: 4 } },
-  ford: { streamZ: -605, streamW: 12, depth: 0.8, wobble: 2.5, bridgeW: 8, fortZ: -572, size: 30, wallH: 5, gateW: 6 },
+  ford: { streamZ: -605, streamW: 12, depth: 0.8, wobble: 2.5, bridgeW: 8, deck: { rise: 0.35, hump: 0.45 }, fortZ: -572, size: 30, wallH: 5, gateW: 6 },
   hills: { z: -460, dx: 80, r: 36, h: 8, size: 22, wallH: 4.5, gateW: 5 },
   village: { z: -383, w: 84, d: 58, wallH: 5, th: 1.6, gateW: 8, towerR: 3, towerH: 8, house: { w: 8, d: 6, h: 5 } },
   vanguard: { z: -292, r: 32, gap: 5, fenceH: 2.8, tents: 10, tentR: 20, tent: { w: 6, d: 5, h: 3 }, signal: { dx: -19, dz: 19, r: 3, h: 14 } },
@@ -213,7 +213,7 @@ export function roadFeatures(seed: number): FortFeature[] {
   // the bridge's stretch runs straight across
   for (const p of spts) if (Math.abs(p.x - sx) < 14) p.z = F.streamZ
   f.push({ k: 'stream', line: 2, id: 'ford-stream', pts: spts, w: F.streamW, depth: F.depth })
-  f.push({ k: 'bridge', line: 2, x: sx, z: F.streamZ, w: F.bridgeW, len: F.streamW + 4, yaw: 0 })
+  f.push({ k: 'bridge', line: 2, x: sx, z: F.streamZ, w: F.bridgeW, len: F.streamW + 4, yaw: 0, deck: F.deck })
   smallFort(f, 2, 'ford-stockade', roadX(F.fortZ), F.fortZ, F.size, F.wallH, F.gateW, 1)
 
   // 3. the Twin Hill Forts: an earth hill either side of the road, a wooden fort on each

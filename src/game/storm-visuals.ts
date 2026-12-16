@@ -5,7 +5,7 @@
 import * as THREE from 'three'
 import { rockGeometry, rockMaterial } from './earth-visuals.ts'
 import { waterMaterial } from './water-visuals.ts'
-import { STORM, type OrbitEl } from './storm.ts'
+import { ARCS, STORM, type OrbitEl } from './storm.ts'
 
 /** Instances per element: the four in orbit plus pieces in flight or diving in the slam. */
 export const SLOTS = 12
@@ -245,6 +245,13 @@ export class StormVisuals {
   private readonly v = new THREE.Vector3()
   private readonly sc = new THREE.Vector3()
   private time = 0
+  // crackling arcs between the rings' pieces (one camera-facing ribbon mesh, additive)
+  private readonly arcs: THREE.Mesh
+  private readonly aPos: THREE.BufferAttribute
+  private readonly aTan: THREE.BufferAttribute
+  private readonly aCol: THREE.BufferAttribute
+  private readonly aLook: THREE.BufferAttribute
+  private arcN = 0
 
   constructor(scene: THREE.Scene) {
     const R = STORM.bubble.r
@@ -289,8 +296,90 @@ export class StormVisuals {
     this.bubble.frustumCulled = false
     this.inner.frustumCulled = false
     this.bands.frustumCulled = false
+    // the arcs: ARCS.max ribbons of ARCS.points pairs of vertices each
+    const np = ARCS.points
+    const nv = ARCS.max * np * 2
+    const ag = new THREE.BufferGeometry()
+    this.aPos = new THREE.BufferAttribute(new Float32Array(nv * 3), 3)
+    this.aTan = new THREE.BufferAttribute(new Float32Array(nv * 3), 3)
+    this.aCol = new THREE.BufferAttribute(new Float32Array(nv * 3), 3)
+    this.aLook = new THREE.BufferAttribute(new Float32Array(nv * 2), 2)
+    for (const a of [this.aPos, this.aTan, this.aCol, this.aLook]) a.setUsage(THREE.DynamicDrawUsage)
+    const idx: number[] = []
+    for (let l = 0; l < ARCS.max; l++) {
+      for (let i = 0; i < np - 1; i++) {
+        const a = (l * np + i) * 2
+        idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2)
+      }
+    }
+    ag.setAttribute('position', this.aPos)
+    ag.setAttribute('aTan', this.aTan)
+    ag.setAttribute('aCol', this.aCol)
+    ag.setAttribute('aLook', this.aLook)
+    ag.setIndex(idx)
+    ag.setDrawRange(0, 0)
+    this.arcs = new THREE.Mesh(ag, arcMaterial())
+    this.arcs.frustumCulled = false
+    this.arcs.renderOrder = 6
+    this.arcs.visible = false
+    this.group.add(this.arcs)
     this.setLevel(0)
     scene.add(this.group)
+  }
+
+  /** Start this frame's arcs. */
+  beginArcs(): void {
+    this.arcN = 0
+  }
+
+  /** One crackling arc along `pts` (x y z per point, ARCS.points of them) from colour `ca` to `cb`, brightness `k`. */
+  addArc(pts: readonly number[], ca: number, cb: number, k: number): void {
+    if (this.arcN >= ARCS.max) return
+    const np = ARCS.points
+    const n = pts.length / 3
+    if (n !== np) return
+    const pos = this.aPos.array as Float32Array
+    const tan = this.aTan.array as Float32Array
+    const col = this.aCol.array as Float32Array
+    const look = this.aLook.array as Float32Array
+    const r0 = ((ca >> 16) & 255) / 255, g0 = ((ca >> 8) & 255) / 255, b0 = (ca & 255) / 255
+    const r1 = ((cb >> 16) & 255) / 255, g1 = ((cb >> 8) & 255) / 255, b1 = (cb & 255) / 255
+    const base = this.arcN * np
+    for (let i = 0; i < np; i++) {
+      const p = i * 3
+      const q = Math.min(i + 1, np - 1) * 3
+      const o = Math.max(i - 1, 0) * 3
+      let tx = pts[q] - pts[o], ty = pts[q + 1] - pts[o + 1], tz = pts[q + 2] - pts[o + 2]
+      const tl = Math.hypot(tx, ty, tz) || 1
+      tx /= tl; ty /= tl; tz /= tl
+      const u = i / (np - 1)
+      // a hot white core in the middle, the elements' colours at the ends
+      const mid = Math.sin(u * Math.PI)
+      const r = (r0 + (r1 - r0) * u) * (1 - mid * 0.5) + mid * 0.5
+      const g = (g0 + (g1 - g0) * u) * (1 - mid * 0.5) + mid * 0.5
+      const b = (b0 + (b1 - b0) * u) * (1 - mid * 0.5) + mid * 0.5
+      const w = ARCS.width * (0.35 + 0.65 * mid)
+      for (let e = 0; e < 2; e++) {
+        const v = (base + i) * 2 + e
+        pos[v * 3] = pts[p]; pos[v * 3 + 1] = pts[p + 1]; pos[v * 3 + 2] = pts[p + 2]
+        tan[v * 3] = tx; tan[v * 3 + 1] = ty; tan[v * 3 + 2] = tz
+        col[v * 3] = r; col[v * 3 + 1] = g; col[v * 3 + 2] = b
+        look[v * 2] = e === 0 ? -w : w
+        look[v * 2 + 1] = k * ARCS.alpha
+      }
+    }
+    this.arcN++
+  }
+
+  /** Finish this frame's arcs. */
+  endArcs(): void {
+    this.arcs.visible = this.arcN > 0
+    this.arcs.geometry.setDrawRange(0, this.arcN * (ARCS.points - 1) * 6)
+    if (!this.arcN) return
+    this.aPos.needsUpdate = true
+    this.aTan.needsUpdate = true
+    this.aCol.needsUpdate = true
+    this.aLook.needsUpdate = true
   }
 
   /** How much of the bubble shows (0 hides the bubble and bands). */
@@ -372,18 +461,21 @@ export class StormVisuals {
   hide(): void {
     this.setLevel(0)
     for (const m of [this.rocks, this.fireCore, this.fireShell, this.water]) m.count = 0
+    this.beginArcs()
+    this.endArcs()
   }
 
   /** Compile every storm shader during the menu warm-up so the first storm does not stall a phone. */
   async warm(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): Promise<void> {
     this.setLevel(1)
     for (const m of [this.rocks, this.fireCore, this.fireShell, this.water]) m.count = 1
+    this.arcs.visible = true
     await renderer.compileAsync(scene, camera)
     this.hide()
   }
 
-  info(): { bubble: boolean; rocks: number; fire: number; water: number } {
-    return { bubble: this.bubble.visible, rocks: this.rocks.count, fire: this.fireCore.count, water: this.water.count }
+  info(): { bubble: boolean; rocks: number; fire: number; water: number; arcs: number } {
+    return { bubble: this.bubble.visible, rocks: this.rocks.count, fire: this.fireCore.count, water: this.water.count, arcs: this.arcN }
   }
 }
 
@@ -419,4 +511,45 @@ function mergeGeos(list: THREE.BufferGeometry[]): THREE.BufferGeometry {
   }
   out.setIndex(new THREE.BufferAttribute(index, 1))
   return out
+}
+
+/** The arcs' material: each ribbon turned to the camera in the vertex shader, soft across, additive. */
+function arcMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    vertexShader: /* glsl */ `
+      attribute vec3 aTan;
+      attribute vec3 aCol;
+      attribute vec2 aLook;
+      varying vec3 vCol;
+      varying float vA;
+      varying float vS;
+      void main() {
+        vec3 p = position;
+        vec3 v = normalize(cameraPosition - p);
+        vec3 s = cross(aTan, v);
+        float l = length(s);
+        s = l > 1e-4 ? s / l : vec3(0.0, 1.0, 0.0);
+        float w = abs(aLook.x) * max(1.0, distance(cameraPosition, p) * 0.01);
+        p += s * sign(aLook.x) * w;
+        vCol = aCol;
+        vA = aLook.y;
+        vS = sign(aLook.x);
+        gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      varying vec3 vCol;
+      varying float vA;
+      varying float vS;
+      void main() {
+        float c = 1.0 - abs(vS);
+        float a = vA * smoothstep(0.0, 0.7, c);
+        // the core burns whiter than the glow round it
+        vec3 col = mix(vCol, vec3(1.0), smoothstep(0.55, 1.0, c) * 0.6);
+        gl_FragColor = vec4(col * a * 1.6, a);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+  })
 }

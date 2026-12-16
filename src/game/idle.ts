@@ -26,6 +26,7 @@ export interface IdleInput {
   standing: boolean // standing still on the ground, no full-body action
   busy: boolean // attacking, blocking, hurt, charging or casting
   foeDist: number // metres to the nearest enemy (Infinity = none)
+  rate?: number // breaths run this many times faster (winded: life-motion.ts breathRate)
 }
 
 export interface IdleState {
@@ -96,7 +97,7 @@ export function stepIdle(st: IdleState, dt: number, inp: IdleInput, rand: () => 
   st.relax += (want - st.relax) * (1 - Math.exp(-dt / tc))
 
   // breathing: a slower breath when relaxed; in quickly, out a little longer
-  const period = IDLE.breathGuard + (IDLE.breathCalm - IDLE.breathGuard) * st.relax
+  const period = (IDLE.breathGuard + (IDLE.breathCalm - IDLE.breathGuard) * st.relax) / Math.max(0.5, inp.rate ?? 1)
   st.breathPhase = (st.breathPhase + dt / period) % 1
   const p = st.breathPhase
   st.breath = p < 0.42 ? smooth(p / 0.42) : 1 - smooth((p - 0.42) / 0.58)

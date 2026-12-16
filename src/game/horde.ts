@@ -191,7 +191,9 @@ export interface Horde {
   gridOk: boolean
 }
 
-const GW = 200 // grid cells a side (600 m at 3 m)
+// grid cells a side: 1680 m at 3 m, the whole Long Road (1.6 km; was 600 m, so a soldier more than 300 m from the
+// map's middle was out of every hit's search and could not be hurt: Tim, 13 Dec)
+const GW = 560
 const GH = GW / 2
 
 export function newHorde(slots: number, skill: Difficulty = 'samurai', seed = 1): Horde {
@@ -355,8 +357,10 @@ function fillGrid(h: Horde): void {
 export function eachNear(h: Horde, x: number, z: number, r: number, fn: (i: number) => void): void {
   if (!h.gridOk) fillGrid(h)
   const C = HORDE.cell
-  const x0 = Math.max(0, Math.floor((x - r) / C) + GH), x1 = Math.min(GW - 1, Math.floor((x + r) / C) + GH)
-  const z0 = Math.max(0, Math.floor((z - r) / C) + GH), z1 = Math.min(GW - 1, Math.floor((z + r) / C) + GH)
+  // clamped at both ends, like cellOf, so a search past the grid's edge still reads the edge cells
+  const cl = (v: number) => Math.min(GW - 1, Math.max(0, v))
+  const x0 = cl(Math.floor((x - r) / C) + GH), x1 = cl(Math.floor((x + r) / C) + GH)
+  const z0 = cl(Math.floor((z - r) / C) + GH), z1 = cl(Math.floor((z + r) / C) + GH)
   for (let cx = x0; cx <= x1; cx++)
     for (let cz = z0; cz <= z1; cz++) for (let i = h.head[cx * GW + cz]; i >= 0; i = h.next[i]) if (h.state[i] < H_DEAD) fn(i)
 }

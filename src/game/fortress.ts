@@ -65,7 +65,7 @@ export type FortFeature =
   /** the flooded moat along `pts` (waist deep: you wade at half speed), `w` wide */
   | { k: 'moat'; line: FortLine; pts: Pt[]; w: number; depth: number }
   /** the drawbridge over the moat */
-  | { k: 'bridge'; line: FortLine; x: number; z: number; w: number; len: number; yaw: number }
+  | { k: 'bridge'; line: FortLine; x: number; z: number; w: number; len: number; yaw: number; deck?: { rise: number; hump: number } }
   /** a wall: its sections in order, height and thickness */
   | { k: 'wall'; line: FortLine; id: 'curtain' | 'inner' | 'village'; sections: WallSection[]; h: number; th: number }
   /** a tower on a wall (round, roofed), `h` tall */
@@ -378,6 +378,20 @@ function along(out: Circle[], ax: number, az: number, bx: number, bz: number, r:
   for (let i = 0; i <= n; i++) out.push({ x: ax + ((bx - ax) * i) / n, z: az + ((bz - az) * i) / n, r })
 }
 
+/** Circles filling a rectangle (centre, half sizes, turned by yaw): for solid props drawn by the base art. */
+export function rectCircles(cx: number, cz: number, hw: number, hd: number, yaw: number): Circle[] {
+  const out: Circle[] = []
+  fillRect(out, cx, cz, hw, hd, yaw)
+  return out
+}
+
+/** Circles along a line (a fence or a rail): for solid props drawn by the base art. */
+export function lineCircles(ax: number, az: number, bx: number, bz: number, r: number): Circle[] {
+  const out: Circle[] = []
+  along(out, ax, az, bx, bz, r)
+  return out
+}
+
 /** Circles filling a rectangle (centre, half sizes, turned by yaw). */
 function fillRect(out: Circle[], cx: number, cz: number, hw: number, hd: number, yaw: number): void {
   const r = Math.min(2.5, Math.min(hw, hd))
@@ -562,6 +576,7 @@ export const segmentYaw = yawOf
  * - `cut`: a channel along a segment (trench, moat), `depth` deep across its floor, sloping up over `side` m to
  *   ground level at `half` m from the line;
  * - `fill`: a crossing or bridge: no cut inside the rectangle (centre, half sizes along x / z), blended over `edge`;
+ * - `deck`: a plank bridge's deck you walk on (`deckLift`): `rise` over the banks, humped `hump` more in the middle;
  * - `raise`: the inner ward's rock: `h` up inside the rectangle, steep edges `edge` wide, and its ramp road;
  * - `cliff`: the valley sides: `h` up past the line x = ±`x` north of `z`, over `edge` m;
  * - `pad`: flat ground at the hills' height at the centre, under a fort, the redoubt, a battery, the camp.
@@ -569,11 +584,31 @@ export const segmentYaw = yawOf
 export type GroundShape =
   | { t: 'cut'; ax: number; az: number; bx: number; bz: number; half: number; side: number; depth: number }
   | { t: 'fill'; x: number; z: number; hx: number; hz: number; edge: number }
+  | { t: 'deck'; x: number; z: number; hx: number; hz: number; rise: number; hump: number }
   | { t: 'raise'; x0: number; x1: number; z0: number; z1: number; h: number; edge: number; ramp: { x: number; w: number; z0: number; z1: number } }
   | { t: 'cliff'; x: number; z: number; h: number; edge: number }
   | { t: 'pad'; x: number; z: number; r: number; edge: number }
   | { t: 'valley'; pts: { x: number; z: number; half: number }[]; h: number; edge: number }
   | { t: 'hill'; x: number; z: number; r: number; h: number }
+
+/** The deck's ramp at each end and the skirt past its sides (m). */
+export const DECK = { ramp: 2.5, skirt: 0.5 }
+
+/**
+ * How far a plank bridge's deck stands over the banks at (x, z) (a `deck` ground shape, along z): `rise` up a ramp
+ * from each end, plus the hump, highest in the middle; nothing past its sides or ends. Added to the ground's height,
+ * so everyone walks over the bridge on its planks (Tim, 13 Dec: "the wood bridges ... solid").
+ */
+export function deckLift(d: { x: number; z: number; hx: number; hz: number; rise: number; hump: number }, x: number, z: number): number {
+  const along = Math.abs(z - d.z)
+  const side = Math.abs(x - d.x)
+  if (along >= d.hz || side >= d.hx + DECK.skirt) return 0
+  const t = (z - d.z + d.hz) / (2 * d.hz)
+  const ramp = Math.min(1, (d.hz - along) / DECK.ramp)
+  const lift = d.rise * ramp * ramp * (3 - 2 * ramp) + d.hump * Math.sin(Math.PI * t)
+  // its sides drop off over a short skirt (the ground mesh's slope under the edge planks)
+  return side <= d.hx ? lift : lift * (1 - (side - d.hx) / DECK.skirt)
+}
 
 export function fortressGround(fs: readonly FortFeature[]): GroundShape[] {
   const G = FORT.ground
@@ -591,6 +626,7 @@ export function fortressGround(fs: readonly FortFeature[]): GroundShape[] {
       for (let i = 0; i + 1 < f.pts.length; i++) out.push({ t: 'cut', ax: f.pts[i].x, az: f.pts[i].z, bx: f.pts[i + 1].x, bz: f.pts[i + 1].z, half: f.w / 2, side: G.side, depth })
     } else if (f.k === 'crossing' || f.k === 'bridge') {
       out.push({ t: 'fill', x: f.x, z: f.z, hx: f.w / 2, hz: f.len / 2, edge: G.fillEdge })
+      if (f.k === 'bridge' && f.deck) out.push({ t: 'deck', x: f.x, z: f.z, hx: f.w / 2, hz: f.len / 2, rise: f.deck.rise, hump: f.deck.hump })
     } else if (f.k === 'rock') {
       out.push({ t: 'raise', x0: f.x0, x1: f.x1, z0: f.z0, z1: f.z1, h: f.h, edge: G.rockEdge, ramp: f.ramp })
     } else if (f.k === 'fort') {
