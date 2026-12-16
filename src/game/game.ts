@@ -1775,7 +1775,7 @@ export class Game {
     window.addEventListener('keydown', (e) => {
       if (this.phase !== 'menu') return
       if (this.setupPanel?.isOpen) return
-      // keys 1-6 pick a game mode
+      // keys 1-7 pick a game mode
       const n = /^Digit([1-9])$/.exec(e.code)
       const m = n ? MODE_ORDER[Number(n[1]) - 1] : undefined
       if (m) this.openMode(m)
