@@ -12,7 +12,7 @@ import type { StandPhase } from './stand.ts'
 import { normalizeDifficulty, type Difficulty } from './bot-skill.ts'
 import { normalizeBender, type BenderKind } from './harmonist.ts'
 
-export type ModeId = 'siege' | 'conquest' | 'stand' | 'assault' | 'duel' | 'depth'
+export type ModeId = 'siege' | 'conquest' | 'stand' | 'assault' | 'duel' | 'depth' | 'trial'
 
 /** How a match is decided. `cores`: knock every enemy bastion out (core broken, or troops spent).
  * `tickets`: run every enemy team out of tickets (posts.ts; MASTER_PLAN 5.2).
@@ -176,15 +176,34 @@ export const MODES: Record<ModeId, ModeDef> = {
     bots: { cap: 0, start: 0, pool: 0, firstWave: 9999, playerEvery: 9999, rivalEvery: 9999 },
     teams: ['ffa'],
   },
+  // Trial (Tim 16 Dec): the Duel's rounds with the Fogline people in samurai armour, each element moving its own
+  // way, on its own arena (the Drowned Field, map-defs.ts TRIAL_FIELD)
+  trial: {
+    id: 'trial',
+    name: 'Trial',
+    blurb: 'A duel on the Drowned Field: realistic samurai, each element moving its own way, in fog, mud and flooded craters. Best of three.',
+    win: 'duel',
+    respawn: 'revive',
+    respawnDelay: 0,
+    timeLimit: null,
+    systems: { cores: false, building: false, summon: false, ore: false, posts: false, tickets: false },
+    bots: { cap: 0, start: 0, pool: 0, firstWave: 9999, playerEvery: 9999, rivalEvery: 9999 },
+    teams: ['ffa'],
+  },
 }
 
 /** Modes in the order the picker shows them. */
-export const MODE_ORDER: readonly ModeId[] = ['siege', 'conquest', 'stand', 'assault', 'depth', 'duel']
+export const MODE_ORDER: readonly ModeId[] = ['siege', 'conquest', 'stand', 'assault', 'depth', 'duel', 'trial']
+
+/** The Duel's rules: you against one, in rounds (the Duel, and the Trial on its own arena). */
+export function isDuelMode(id: ModeId): boolean {
+  return id === 'duel' || id === 'trial'
+}
 
 /** Modes that play with the new fighting (combat depth: Balance, heavies, Surge, Endings, perils, rivals);
  *  every other mode keeps the classic fighting, so the two can be compared. */
 export function usesDepth(id: ModeId): boolean {
-  return id === 'depth' || id === 'duel'
+  return id === 'depth' || isDuelMode(id)
 }
 
 export const DEFAULT_MODE: ModeId = 'siege'
@@ -326,12 +345,13 @@ function dist(a: ElementId, b: ElementId): number {
 export function normalizeSetup(raw: unknown, player: ElementId): MatchSetup {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   // combat-depth 35: a duel is always in the Ruined Plain's courtyard, you against one
-  if (r.mode === 'duel') {
+  if (r.mode === 'duel' || r.mode === 'trial') {
     const d = (r.duel && typeof r.duel === 'object' ? r.duel : {}) as Record<string, unknown>
     const foe = typeof d.foe === 'string' && /^(rival-)?(fire|water|earth|air)$/.test(d.foe) ? d.foe : ORDER.find((e) => e !== player) ?? 'fire'
     const rounds = d.rounds === 1 || d.rounds === 5 ? d.rounds : 3
     const dojo = typeof d.dojo === 'string' && ['stand', 'block', 'attack2s', 'peril5s', 'bot'].includes(d.dojo) ? d.dojo : null
-    return { mode: 'duel', teams: 'ffa', ally: neighbours(player)[0], weather: normalizeWeather(r.weather), difficulty: normalizeDifficulty(r.difficulty), fighterClass: normalizeClass(r.fighterClass), army: 'standard', map: 'ruined-plain', bender: normalizeBender(r.bender), duel: { foe, rounds, standoff: d.standoff !== false, dojo } }
+    const trial = r.mode === 'trial'
+    return { mode: trial ? 'trial' : 'duel', teams: 'ffa', ally: neighbours(player)[0], weather: normalizeWeather(r.weather), difficulty: normalizeDifficulty(r.difficulty), fighterClass: normalizeClass(r.fighterClass), army: 'standard', map: trial ? 'drowned-field' : 'ruined-plain', bender: normalizeBender(r.bender), duel: { foe, rounds, standoff: d.standoff !== false, dojo: trial ? null : dojo } }
   }
   const map = normalizeMap(r.map)
   // a map made for some modes only (the Ruined Plain's arena: Last Stand) plays the first of them otherwise
@@ -355,7 +375,7 @@ export function normalizeSetup(raw: unknown, player: ElementId): MatchSetup {
 /** Are the teams fixed as your side against the other? (a two-sided map, or Last Stand) */
 export function sidesLocked(mode: ModeId, map: string): boolean {
   const def = mapDefById(map)
-  if (mode === 'duel') return false // combat-depth 35: you against one, everyone else hostile
+  if (isDuelMode(mode)) return false // combat-depth 35: you against one, everyone else hostile
   return mode === 'stand' || mode === 'assault' || def.sides === true || !!def.arena || !!def.fortress
 }
 
@@ -363,7 +383,8 @@ export function sidesLocked(mode: ModeId, map: string): boolean {
 export function modeOnMap(mode: ModeId, map: string): boolean {
   const def = mapDefById(map)
   if (def.modes && !def.modes.includes(mode)) return false
-  if (mode === 'duel') return !!def.arena // combat-depth 35
+  if (mode === 'duel') return !!def.arena && !def.trial // combat-depth 35
+  if (mode === 'trial') return !!def.trial
   return mode !== 'assault' || !!def.fortress
 }
 

@@ -173,6 +173,8 @@ export function fortressHeart(side: readonly ElementId[], owner: ElementId): { c
 export function arenaHeart(player: ElementId): boolean {
   if (!current.arena) return false
   applyMapLayout(current)
+  // Trial's field (trial-field.ts): no Heartstone; the cores stay hidden at the corners
+  if (current.trial) return true
   BASE_POS[player].x = 0
   BASE_POS[player].z = 0
   // the player starts just south of the Heartstone, looking north at it and the great city beyond
