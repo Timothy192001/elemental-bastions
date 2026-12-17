@@ -603,6 +603,11 @@ export class WaterVisuals {
     }
   }
 
+  /** A fighter at (x, z): a tall crystal it runs into shatters down to its stub (no crystal stands inside a body). */
+  iceClear(x: number, z: number): void {
+    this.ice.breakNear(x, z, REMAINS.crystal.bodyClear)
+  }
+
   /** A cluster of `n` crystals `lo`-`hi` m tall round (x, z) (the ice spear landing; the Ice Prison's stubs). */
   iceCluster(x: number, z: number, n: number, lo: number, hi: number, spread: number): void {
     if (!(remainsLife('crystal') > 0)) return
@@ -822,6 +827,8 @@ export class WaterVisuals {
     for (const m of Object.values(this.mats)) m.uniforms.uTime.value = time
     this.updateRibbon()
     this.ice.update(time)
+    // a tall crystal the camera comes close to shatters down to its stub (it would fill the screen)
+    this.ice.breakNear(this.viewX, this.viewZ, REMAINS.crystal.viewClear)
     // waves: lay the sheet, throw foam off the crest, wet the ground behind
     for (let i = this.waves.length - 1; i >= 0; i--) {
       const w = this.waves[i]

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { REMAINS, chunkStays, crystalHeight, holdFor, lifeSpread, lingerAlpha, marksRow, remainsCap, remainsScale, standTime, within } from './remains.ts'
+import { REMAINS, breaksNear, chunkStays, crystalHeight, holdFor, lifeSpread, lingerAlpha, marksRow, remainsCap, remainsScale, standTime, within } from './remains.ts'
 import { markAlpha } from './earth-fx.ts'
 import { wetAlpha } from './water-fx.ts'
 
@@ -58,3 +58,14 @@ assert.equal(holdFor(0.9, 0.16, 0.45, 1), 0.9)
 assert.ok(Math.abs(0.16 + holdFor(0.9, 0.16, 0.45, 2.5) + 0.45 - (0.16 + 0.9 + 0.45) * 2.5) < 1e-9)
 
 console.log('remains tests passed')
+
+// a tall crystal breaks when the camera or a body comes close, measured from its side; never from far off
+{
+  const C = REMAINS.crystal
+  assert.ok(breaksNear(0, 0, 0.3, C.viewClear))
+  assert.ok(breaksNear(C.viewClear + 0.3 - 0.01, 0, 0.3, C.viewClear))
+  assert.ok(!breaksNear(C.viewClear + 0.3 + 0.01, 0, 0.3, C.viewClear))
+  assert.ok(!breaksNear(1.5, 1.5, 0.3, C.bodyClear), 'a body 2 m off leaves it standing')
+  assert.ok(C.bodyClear < C.viewClear && C.bodyClear > 0)
+  console.log('remains break-near tests passed')
+}

@@ -37,6 +37,11 @@ export const REMAINS = {
     stand: [6, 10] as const,
     /** a stub's height (m) */
     stub: [0.3, 0.9] as const,
+    /** a tall crystal still standing shatters down to its stub at once when the camera comes this close (m,
+     *  across the ground, past the crystal's own half-width): no crystal ever fills the screen as a pale slab */
+    viewClear: 2,
+    /** ...or when a fighter runs into it (nothing left behind has a collider: a body never passes through ice) */
+    bodyClear: 0.45,
   },
   /** nothing taller than this (m) stays past its stand time: fighters run over what is left */
   low: 0.9,
@@ -111,4 +116,13 @@ export function lingerAlpha(age: number, k: number, alpha: (age: number) => numb
 export function holdFor(hold: number, rise: number, sink: number, k: number): number {
   if (!(k > 1)) return hold
   return (rise + hold + sink) * k - rise - sink
+}
+
+/**
+ * Does a tall crystal standing at (dx, dz) from a point (the camera, a fighter), `halfWide` m across its own
+ * middle, break now? True inside `clear` m of its side, measured across the ground.
+ */
+export function breaksNear(dx: number, dz: number, halfWide: number, clear: number): boolean {
+  const reach = clear + Math.max(0, halfWide)
+  return dx * dx + dz * dz <= reach * reach
 }

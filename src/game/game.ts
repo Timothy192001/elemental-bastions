@@ -160,7 +160,7 @@ import { bulwarkCollider, constructOn, fireballRadius, nearOnSpan, remainsLife, 
 import { REMAINS, marksRow, within } from './remains.ts'
 // a one-on-one's Bulwark crumbles down to its stumps over its last 0.45 s (remains.ts)
 const BULWARK_CRUMBLE = 0.45
-import { TRIAL_RHYTHM, beatElement, beatOrder, beatSwings, beatWant, callEta, elementThrown, newBeat, stepBeat, trialMovePick, type CallKind, type MoveSize, type TrialBeat } from './trial-rhythm.ts'
+import { TRIAL_RHYTHM, beatElement, beatOrder, beatSwings, beatWant, callEta, elementThrown, newBeat, stepBeat, trialMovePick, type BeatSense, type CallKind, type MoveSize, type TrialBeat } from './trial-rhythm.ts'
 import { duelCostK, energyDelay, energyRegenK } from './duel-pace.ts'
 import { MIGHT, mightK, mightTarget } from './element-might.ts'
 import { DUEL_LOOK, hitBlast, wantsHitBlast } from './duel-look.ts'
@@ -1111,6 +1111,9 @@ export class Game {
   /** the foe's Element Shot, wound up: it leaves at `at` */
   private trialShot: { at: number; power: number } | null = null
   private trialFocus: { kind: 'unit'; id: number } = { kind: 'unit', id: -1 }
+  /** reused every tick (no garbage per frame): the beat's sense, the foe's place in the ring */
+  private readonly trialSenseOut: BeatSense = { dt: 0, dist: 0, reach: 0, skill: '', swung: false, blocked: false, whiffed: false, el: 'fire', call: null, wallReady: false, landed: false, missed: false }
+  private readonly trialEdge = { x: 0, z: 0, r: 0 }
   /** the Trial foe stands its ground until then (a whole-body cast: move-anim.ts rootTime) */
   private trialRootUntil = -1
   /** duel modes: the player's Energy pace (duel-pace.ts) */
@@ -3103,6 +3106,8 @@ export class Game {
     this.earth.viewZ = this.camera.position.z
     this.water.viewX = this.camera.position.x
     this.water.viewZ = this.camera.position.z
+    // a one-on-one: a tall crystal a fighter runs into shatters to its stub (remains.ts; nothing has a collider)
+    if (constructOn()) for (const f of this.fighters) if (f.alive) this.water.iceClear(f.x, f.z)
     this.earth.update(dt, this.matchTime)
     this.updateRisingWalls(dt)
     this.pulseMusic(dt)
@@ -4364,8 +4369,16 @@ export class Game {
         if (beat && point) {
           const busy = f.swing >= 0 || heavyBusy(this.heavyOf(f))
           const phase = beat.phase
+          // (one reused sense object: this runs every tick)
           const sense = this.trialSense(f, pd)
-          stepBeat(beat, { dt, dist: pd, reach: f.reach, skill: this.skillName(f), swung: busy && !this.trialBusy, blocked: this.trialBlocked, whiffed: this.trialWhiff, ...sense }, Math.random)
+          sense.dt = dt
+          sense.dist = pd
+          sense.reach = f.reach
+          sense.skill = this.skillName(f)
+          sense.swung = busy && !this.trialBusy
+          sense.blocked = this.trialBlocked
+          sense.whiffed = this.trialWhiff
+          stepBeat(beat, sense, Math.random)
           if (beat.phase === 'enter' && phase !== 'enter') {
             this.trialStats.enters++
             if (this.trialWhiff) this.trialStats.punishes++
@@ -4378,7 +4391,7 @@ export class Game {
           this.stepTrialShot(f)
         }
         const want = beat && point && !stunned
-          ? beatWant(beat, pd, (f.x - point.x) / (pd || 1), (f.z - point.z) / (pd || 1), f.speed, { x: f.x - DUEL.centre.x, z: f.z - DUEL.centre.z, r: DUEL.ring })
+          ? beatWant(beat, pd, (f.x - point.x) / (pd || 1), (f.z - point.z) / (pd || 1), f.speed, this.trialEdgeAt(f))
           : null
         if (want) {
           // a whole-body cast stands its ground (move-anim.ts rootTime)
@@ -6118,7 +6131,7 @@ export class Game {
   // ---------------- Trial fight flow (Tim 17 Dec): call and answer, from range (trial-rhythm.ts) ----------------
 
   /** What the Trial's foe senses this tick beyond the beat's own: the player's call, its wall, landed and missed moves. */
-  private trialSense(f: Fighter, pd: number): { el: ElementId; call: { kind: CallKind; eta: number } | null; wallReady: boolean; landed: boolean; missed: boolean } {
+  private trialSense(f: Fighter, pd: number): BeatSense {
     const p = this.player()
     const call = this.trialCall
     this.trialCall = null
@@ -6142,7 +6155,22 @@ export class Game {
         this.trialNote('punish-due', '', pd)
       }
     }
-    return { el: f.bendEl, call, wallReady: f.bendCd <= 0 && f.mv.grounded && this.kit.live() < BOT_KIT.live, landed, missed }
+    const o = this.trialSenseOut
+    o.el = f.bendEl
+    o.call = call
+    o.wallReady = f.bendCd <= 0 && f.mv.grounded && this.kit.live() < BOT_KIT.live
+    o.landed = landed
+    o.missed = missed
+    return o
+  }
+
+  /** The Trial foe's place in the ring for `beatWant` (one reused object: read every tick). */
+  private trialEdgeAt(f: Fighter): { x: number; z: number; r: number } {
+    const e = this.trialEdge
+    e.x = f.x - DUEL.centre.x
+    e.z = f.z - DUEL.centre.z
+    e.r = DUEL.ring
+    return e
   }
 
   /** Carry out the beat's answer once the foe's reaction time is over: a side-step, its wall, or a counter. */
@@ -7089,10 +7117,13 @@ export class Game {
       if (flash > rimU.value.w) rimU.value.set(1, 1, 1, flash)
     }
     // Mesh detail by distance: coarser versions once their error is under ~1.5 px. (The Harmonist never takes
-    // the merged crowd level: it is painted from the element textures and would lose the black outfit.)
+    // the merged crowd level: it is painted from the element textures and would lose the black outfit. Nor does a
+    // one-on-one's foe: the Trial's foe now fights from 9.5-13.5 m and the camera sits behind the player, far
+    // enough on a phone screen for the merged crowd level, a stiff low-detail soldier with a lite animator,
+    // for the only opponent on the field.)
     this.renderer.getDrawingBufferSize(this.lodBuf)
     if (this.lodForce !== null) anim.lod.set(this.lodForce)
-    else anim.lod.update(this.camera.position, (this.lodScale * this.lodBuf.y) / (2 * Math.tan((this.camera.fov * Math.PI) / 360)), anim.root, this.lodMin, this.crowdOn && f.role !== 'player' && f.hero !== 'harmonist')
+    else anim.lod.update(this.camera.position, (this.lodScale * this.lodBuf.y) / (2 * Math.tan((this.camera.fov * Math.PI) / 360)), anim.root, this.lodMin, this.crowdOn && f.role !== 'player' && f.hero !== 'harmonist' && f !== this.duelFoe)
     // Level of detail: fighters far from the camera update their animation less often.
     const hero = f.role === 'player'
     // Big armies: a captain out of view (body and shadow) is not drawn at all (the meshes skip
@@ -13269,6 +13300,9 @@ export class Game {
     if (standing.length >= 2) standing[0].ttl = 0
     const x = player.x + fx * 2.5
     const z = player.z + fz * 2.5
+    // the crack along its foot goes down BEFORE the wall's collider exists: marks never reach under a collider
+    // (GroundDecals.clearAt), so a crack laid after it was always refused and never showed
+    if (player.faction === 'earth') this.earth.crack(x, z, 3.4 * wide('bulwark'), player.yaw + Math.PI / 2)
     this.addStructure(player.faction, 'wall', x, z, false, true, player.yaw)
     if (player.faction === 'earth') {
       // the stone wall rises out of the ground in segments, middle first, with dust (MASTER_PLAN 6.3)
@@ -13294,7 +13328,6 @@ export class Game {
         this.earth.dustBurst(wx, wz, 3, 0.6, 0.8)
         this.earth.grit(wx, heightAt(wx, wz) + 0.2, wz, 3, 2, 3)
       }
-      this.earth.crack(x, z, 3.4 * kw, player.yaw + Math.PI / 2)
       this.earthShake(x, z, 0.18)
     } else {
       this.spawnPulse(x, z, player.faction, 2.2, 0.35)
@@ -13915,6 +13948,20 @@ export class Game {
       await this.charge.warm(this.renderer, this.scene, this.camera)
       // the Tornado's funnel shader (also the duel modes' dust devils and the Wind Shield's whirl)
       await this.sig.warm(this.renderer, this.scene, this.camera)
+      // the sun's shadow pass for a plain stone block (the Bulwark's and the kit Stone Wall's: not instanced, with a
+      // map, front side). A field with no caster of that kind (the Trial's) compiled its depth program at the first
+      // wall of the match; one block drawn 6 m under the shadow box's middle for two frames compiles it here
+      // (compile() does not build shadow programs, only a drawn shadow pass does)
+      {
+        const block = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), rockMaterial())
+        block.castShadow = true
+        block.position.copy(this.sun.target.position).y -= 6
+        this.scene.add(block)
+        this.renderer.shadowMap.needsUpdate = true
+        await frames(2)
+        this.scene.remove(block)
+        block.geometry.dispose()
+      }
       this.warmAt('moves', 0.85)
       // the siege tools' looks (10.9)
       if (!this.siegeVis) this.siegeVis = new SiegeVisuals(this.scene)
@@ -16261,6 +16308,22 @@ export class Game {
         /** Speed work: every shader program compiled so far (its material name / type and the end of its key). */
         programList() {
           return (self.renderer.info.programs ?? []).map((p) => `${p.name}|${String((p as unknown as { cacheKey: string }).cacheKey).slice(-60)}`)
+        },
+        /** Review 17 Dec: the programs compiled from index `from` on, with their whole cache keys (find what compiled mid-match). */
+        programKeys(from = 0) {
+          return (self.renderer.info.programs ?? []).slice(from).map((p) => ({ name: p.name, key: String((p as unknown as { cacheKey: string }).cacheKey) }))
+        },
+        /** Review 17 Dec: the meshes drawn into the sun's shadow now (what can need a depth program), one line each. */
+        shadowCasters() {
+          const out: string[] = []
+          self.scene.traverseVisible((o) => {
+            const m = o as THREE.Mesh
+            if (!m.isMesh || !m.castShadow) return
+            const mat = (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.MeshStandardMaterial
+            const im = o as THREE.InstancedMesh
+            out.push(`${mat.type}|${mat.name}|${String(o.userData.construct ?? o.name)}|inst=${!!im.isInstancedMesh}|skin=${!!(o as THREE.SkinnedMesh).isSkinnedMesh}|map=${!!mat.map}|aT=${mat.alphaTest}|side=${mat.side}|clip=${!!mat.clippingPlanes}`)
+          })
+          return [...new Set(out)]
         },
         /** Test hook: renderer counts for the last frame. */
         /** Look-and-move plan Step 6.2: what the quality tier turns on right now (docs/look/TIERS.md lists the same). */

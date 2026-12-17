@@ -5,7 +5,7 @@
 // a material and instancing set-up that is already drawn (and so compiled in the menu warm-up) by its owner:
 // no shader program is ever built mid-match.
 import * as THREE from 'three'
-import { remainsScale } from './remains.ts'
+import { breaksNear, remainsScale } from './remains.ts'
 
 export interface RemainsPiece {
   /** middle of the piece when whole */
@@ -110,6 +110,26 @@ export class RemainsPool {
       const sy = s.phase >= 2 ? s.stubSy : s.sy
       fn(s.x, s.y, s.z, sy * s.half * 2)
     }
+  }
+
+  /**
+   * Pieces still standing whole (a tall crystal before its stand is over) within `clear` m of (x, z), past their
+   * own half-width, break down to their stubs now (`onBreak` shatters them). The camera and the fighters call it
+   * each tick: nothing has a collider, so a tall piece never stands inside a body or fills the screen. Returns
+   * how many broke.
+   */
+  breakNear(x: number, z: number, clear: number): number {
+    let n = 0
+    for (let i = 0; i < this.used; i++) {
+      const s = this.slots[i]
+      if (!s || s.phase < 0 || s.phase > 1 || !(s.stand > 0)) continue
+      if (!breaksNear(s.x - x, s.z - z, Math.max(s.sx, s.sz), clear)) continue
+      s.phase = 2
+      this.write(i, s, this.time - s.born)
+      this.onBreak?.(s.x, s.y, s.z, Math.max(s.sx, s.sz) * 2)
+      n++
+    }
+    return n
   }
 
   update(time: number): void {
