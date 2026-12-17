@@ -1110,6 +1110,7 @@ export class Game {
   private trialLand: { until: number; hp: number } | null = null
   /** the foe's Element Shot, wound up: it leaves at `at` */
   private trialShot: { at: number; power: number } | null = null
+  private trialFocus: { kind: 'unit'; id: number } = { kind: 'unit', id: -1 }
   /** the Trial foe stands its ground until then (a whole-body cast: move-anim.ts rootTime) */
   private trialRootUntil = -1
   /** duel modes: the player's Energy pace (duel-pace.ts) */
@@ -7342,6 +7343,14 @@ export class Game {
 
   // ---- REPLACES pickFocus(f: Fighter): Focus ----
   private pickFocus(f: Fighter): Focus {
+    // the Trial's foe always fights the player, however far (its battle brain lets a far foe go and wanders off)
+    if (this.trialBeat && f === this.duelFoe) {
+      const p = this.player()
+      if (p?.alive) {
+        if (this.trialFocus.id !== p.id) this.trialFocus = { kind: 'unit', id: p.id }
+        return this.trialFocus
+      }
+    }
     if (f.command && f.commandT > 0) {
       const held = this.minds.get(f)
       if (held) held.target = null

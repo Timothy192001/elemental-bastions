@@ -119,7 +119,7 @@ export const TRIAL_RHYTHM = {
   punishAfter: 2.6,
   /** the foe's element moves hit for this share in the Trial (they come about three times as often as before 17 Dec,
    *  its blows a quarter as often: the damage it deals a minute stays near what it was) */
-  elementDamage: 0.5,
+  elementDamage: 0.6,
 
   /** the player's call: how long until it can land (s): the cast lead, then the flight at this speed (m/s) */
   callSpeed: 24,
