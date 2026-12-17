@@ -141,3 +141,65 @@ export function pressesAlong(metres: number, carry: number, step: number = AIR.p
 export function hitLift(knock: number): number {
   return knock >= AIR.hit.strong ? AIR.hit.lift : 0
 }
+
+// ---------------- what air leaves on the field (duel modes, construct-look.ts) ----------------
+// Air had no mark of any kind. In a one-on-one a whirl or blast leaves a scoured ring of pale, dry, flattened
+// ground the size of its TRUE hit area (the shield's 2.4 m, the Air Cannon's 4.6 m, the pound's reach), drawn
+// with the earth marks' pale dust-skirt cell (no new decal pool, no new shader), and a few small clods blown
+// out to its downwind rim that stay as rubble (remains.ts). Passing wind (the Wind Blade, the Gale, the
+// Tornado's path) leaves streaks of the same pale ground along its way.
+export const AIR_MARKS = {
+  /** the dust-skirt cell's ring sits at this share of the decal's half-size (its texture: 22..56 of 64 px) */
+  ringAt: 0.62,
+  /** a scoured ring's decal never larger than this (m; bigger rings shrink on rough ground anyway) */
+  most: 11,
+  /** clods blown out per ring (before the earth tier share), and their size */
+  clods: { least: 3, most: 6, size: 0.34 },
+  /** the Wind Blade: one streak every `every` m of its path, `len` m long, `wide` m across */
+  streak: { every: 5, len: 4.5, wide: 1.3 },
+  /** the Tornado's track: one mark every `every` m of its path */
+  track: { every: 2.2, size: 2.8 },
+} as const
+
+/** The pale ring decal's size (m across) for a hit ring of radius `r` m: its ring lands on that radius. */
+export function scourSize(r: number): number {
+  if (!(r > 0)) return 0
+  return Math.min(AIR_MARKS.most, (2 * r) / AIR_MARKS.ringAt)
+}
+
+/**
+ * The pale marks for a scoured ring of radius `r` m: one ring decal when it fits under `AIR_MARKS.most`, else
+ * (a big ring would not lie flat on rough ground, decals.ts fitDecal) patches round the circle, each `size` m
+ * across, middles on the ring. Offsets from the ring's middle; `turn` (radians) turns the patches.
+ */
+export function scourParts(r: number, turn = 0): { x: number; z: number; size: number }[] {
+  if (!(r > 0)) return []
+  const whole = (2 * r) / AIR_MARKS.ringAt
+  if (whole <= AIR_MARKS.most) return [{ x: 0, z: 0, size: whole }]
+  const size = 3.4
+  const n = Math.min(12, Math.ceil((2 * Math.PI * r) / (size * 0.9)))
+  return Array.from({ length: n }, (_, i) => {
+    const a = turn + (i / n) * Math.PI * 2
+    return { x: Math.sin(a) * r, z: Math.cos(a) * r, size }
+  })
+}
+
+/** How many clods a ring of radius `r` m blows out (bigger rings more), within AIR_MARKS.clods. */
+export function clodCount(r: number): number {
+  const c = AIR_MARKS.clods
+  return Math.max(c.least, Math.min(c.most, Math.round(1.5 + r)))
+}
+
+/**
+ * Where clod `i` of `n` lands: on the ring's rim, bunched on the downwind side (dx, dz: the way the wind went; 0, 0
+ * = all round). `roll` 0..1 spreads it. Returns the spot's offset from the ring's middle.
+ */
+export function clodSpot(i: number, n: number, r: number, dx: number, dz: number, roll: number): { x: number; z: number } {
+  const L = Math.hypot(dx, dz)
+  const base = L > 0 ? Math.atan2(dx, dz) : 0
+  // downwind: within +-60 degrees of the wind's way; all round: spread evenly
+  const spread = L > 0 ? (Math.PI * 2) / 3 : Math.PI * 2
+  const a = base + ((i + 0.5) / Math.max(1, n) - 0.5) * spread + (roll - 0.5) * 0.3
+  const d = r * (0.9 + 0.25 * roll)
+  return { x: Math.sin(a) * d, z: Math.cos(a) * d }
+}

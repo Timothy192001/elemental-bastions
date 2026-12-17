@@ -18,6 +18,9 @@ import { sweptHit } from './techniques.ts'
 import { KIT, inCone, jabRadius, pickInCone, poundDamage, wallAhead, wallCoverDist, wallCovers, wallHalf, wallTouches } from './kit.ts'
 import { constructOn, remainsLife, tall, wide } from './construct-look.ts'
 import { REMAINS, within } from './remains.ts'
+import { elementWallMaterial } from './guard-wall.ts'
+import { GUARD_LOOK } from './guard-look.ts'
+import { funnelMaterial } from './signature-visuals.ts'
 
 export interface KitUnit {
   id: number
@@ -99,8 +102,21 @@ const WALL_CRUMBLE = 0.4
 const WALL_STUMP = 0.13
 
 interface Jab { el: ElementId; c: KitUnit; obj: THREE.Object3D; x: number; y: number; z: number; lift: number; dx: number; dz: number; went: number; power: number }
-interface Wall { el: ElementId; c: KitUnit; fx: number; fz: number; t: number; life: number; obj: THREE.Object3D | null; touched: Map<number, number>; crumbled?: boolean }
-interface Buff { armour: number; scooter: number; heal: number; healRate: number; jet: number; jetHit: Set<number> }
+interface Wall {
+  el: ElementId; c: KitUnit; fx: number; fz: number; t: number; life: number; obj: THREE.Object3D | null; touched: Map<number, number>; crumbled?: boolean
+  /** duel modes' Fire Wall: where its last scar was laid, how many it laid, when a blow last struck it */
+  scarX?: number; scarZ?: number; scars?: number; struckT?: number
+  /** duel modes' Wind Shield: its whirling wall */
+  whirl?: THREE.Mesh | null
+}
+interface Buff { armour: number; scooter: number; heal: number; healRate: number; jet: number; jetHit: Set<number>; jetX?: number; jetZ?: number }
+/** Duel modes' Fire Wall: a standing curtain of flame (the guard's element wall shader) */
+interface Curtain { mesh: THREE.Mesh; u: ReturnType<typeof elementWallMaterial>['u'] }
+// the curtain's colours dimmed (additive flame on a bright sunlit field must not wash out to white)
+const CURTAIN_DIM = 0.72
+// a burnt scar along the Fire Wall's foot at the cast and every SCAR_STEP m it moves, at most SCAR_MOST a wall
+const SCAR_STEP = 1.5
+const SCAR_MOST = 6
 interface Prison { c: KitUnit; v: KitUnit; t: number; life: number }
 interface Pending { at: number; fn: () => void }
 
@@ -124,6 +140,10 @@ export class KitRunner {
     scooter: THREE.Object3D[]
     /** POOL sets of ARMOUR_PLATES rock plates */
     armour: THREE.InstancedMesh
+    /** duel modes: POOL Fire Wall curtains */
+    curtains: Curtain[]
+    /** duel modes: POOL Wind Shield whirls (the Tornado funnel's dusty shader on an open cylinder) */
+    whirls: THREE.Mesh[]
   }
   // the fire shot: a boiling ball of flame in a ragged shell (element look pass; the same shader as the
   // technique fireballs, so it is compiled in the menu warm-up)
@@ -175,6 +195,12 @@ export class KitRunner {
       place.updateMatrix()
       this.iceLocal.push(place.matrix.clone())
     }
+    // duel modes' Fire Wall: a 1 x 1 m panel standing on its foot (scaled to the wall's width and 4 m tall)
+    const curtainGeo = new THREE.PlaneGeometry(1, 1, 16, 4)
+    curtainGeo.translate(0, 0.5, 0)
+    // duel modes' Wind Shield: an open cylinder 1 m round and 1 m tall (scaled to the shield's radius, 4 m tall)
+    const whirlGeo = new THREE.CylinderGeometry(1, 1.12, 1, 32, 4, true)
+    whirlGeo.translate(0, 0.5, 0)
     // lightning: three jagged lines, white-blue and added on
     const boltMat = new THREE.LineBasicMaterial({ color: 0xcfe8ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })
     const bolts = [0, 1, 2].map(() => {
@@ -196,6 +222,20 @@ export class KitRunner {
       airShield: pool(() => airShotLook(false, KIT.wall.airR)),
       ice: hide(ice),
       bolts,
+      whirls: pool(() => {
+        const m = new THREE.Mesh(whirlGeo, funnelMaterial(false))
+        m.renderOrder = 4
+        m.userData.construct = 'wind-shield'
+        ;(m.material as THREE.ShaderMaterial).uniforms.uSeed.value = Math.random() * 9
+        return m
+      }),
+      curtains: Array.from({ length: POOL }, () => {
+        const { mat, u } = elementWallMaterial('fire', CURTAIN_DIM)
+        const mesh = hide(new THREE.Mesh(curtainGeo, mat))
+        mesh.renderOrder = 6
+        mesh.userData.construct = 'fire-curtain'
+        return { mesh, u }
+      }),
       scooter: pool(() => airShotLook(false, 0.55)),
       armour: hide(armour),
     }
@@ -204,7 +244,7 @@ export class KitRunner {
   /** Compile every shape's shaders now (the menu warm-up), so a move's first use does not stall a phone. */
   async warm(renderer: THREE.WebGLRenderer, camera: THREE.Camera): Promise<void> {
     const S = this.shapes
-    const all = [...S.earthWall, ...S.waterWall, ...S.airShield, S.ice, ...S.scooter, S.armour, ...S.bolts]
+    const all = [...S.earthWall, ...S.waterWall, ...S.airShield, S.ice, ...S.scooter, S.armour, ...S.bolts, ...S.curtains.map((c) => c.mesh), ...S.whirls]
     const gen = this.clears
     for (const o of all) o.visible = true
     S.armour.count = ARMOUR_PLATES
@@ -304,6 +344,8 @@ export class KitRunner {
 
   /** A wall stopping a blow: a flash of its element where it was struck. */
   wallStruck(c: KitUnit, el: ElementId, sx: number, sz: number): void {
+    // a duel Fire Wall's curtain flares where it eats a blow (20% still gets through: kit.ts KIT.wall.block)
+    for (const w of this.walls) if (w.c.id === c.id && w.el === el) w.struckT = this.time
     const d = Math.hypot(sx - c.x, sz - c.z) || 1
     const r = el === 'air' ? KIT.wall.airR : wallAhead()
     const x = c.x + ((sx - c.x) / d) * r
@@ -471,7 +513,9 @@ export class KitRunner {
     const fx = Math.sin(yaw)
     const fz = Math.cos(yaw)
     // a free shape from the element's pool (none free: the wall still works, unseen)
-    const list = el === 'earth' ? this.shapes.earthWall : el === 'water' ? this.shapes.waterWall : el === 'air' ? this.shapes.airShield : null
+    // (fire: no shape in other modes, only flames; in duel modes a standing curtain of flame, construct-look.ts)
+    const curtains = el === 'fire' && constructOn() ? this.shapes.curtains.map((k) => k.mesh) : null
+    const list = el === 'earth' ? this.shapes.earthWall : el === 'water' ? this.shapes.waterWall : el === 'air' ? this.shapes.airShield : curtains
     const obj = list?.find((o) => !o.visible) ?? null
     if (obj) obj.visible = true
     const ahead = wallAhead()
@@ -481,7 +525,10 @@ export class KitRunner {
       obj.position.set(c.x + fx * ahead, heightAt(c.x, c.z) - this.wallBury(), c.z + fz * ahead)
       obj.rotation.y = yaw
     }
-    this.walls.push({ el, c, fx, fz, t: 0, life: KIT.wall.life[el], obj, touched: new Map() })
+    // a one-on-one's Wind Shield: a whirling wall of dust round the caster as well (construct-look.ts)
+    const whirl = el === 'air' && constructOn() ? this.shapes.whirls.find((o) => !o.visible) ?? null : null
+    if (whirl) whirl.visible = true
+    this.walls.push({ el, c, fx, fz, t: 0, life: KIT.wall.life[el], obj, touched: new Map(), whirl })
     const x = c.x + fx * ahead
     const z = c.z + fz * ahead
     const g = heightAt(x, z)
@@ -505,6 +552,14 @@ export class KitRunner {
       this.f.audio.elementCues(ELEMENT_SFX.water.back.cast, 0.9)
     } else if (el === 'fire') {
       this.f.fire.flash(x, g + 1, z, 1.2)
+      // a one-on-one: the wall burns a scar along its foot (and more as it moves: stepWalls)
+      if (constructOn()) {
+        this.f.fire.scorchLine(x, z, 1.6, wallHalf() * 2, yaw + Math.PI / 2)
+        const w = this.walls[this.walls.length - 1]
+        w.scarX = x
+        w.scarZ = z
+        w.scars = 1
+      }
       this.f.audio.elementCues(ELEMENT_SFX.fire.back.cast, 0.9)
     } else {
       this.f.air.burst(c.x, c.z, 5, 8, 10, 8)
@@ -514,6 +569,9 @@ export class KitRunner {
 
   /** A wall goes. `broken`: it ended in the fight (not a clear), so in a one-on-one a Stone Wall breaks. */
   private dropWall(w: Wall, broken = false): void {
+    if (w.whirl) w.whirl.visible = false
+    // a one-on-one: the Wind Shield leaves a scoured ring where it stood (its true 2.4 m) with clods blown out of it
+    if (broken && w.el === 'air' && w.c.alive) this.f.air.scourRing(w.c.x, w.c.z, KIT.wall.airR)
     if (broken && w.el === 'water' && w.obj?.visible && remainsLife('crystal') > 0) this.freezeWall(w.obj)
     if (broken && w.el === 'earth' && w.obj?.visible && remainsLife('rubble') > 0) {
       // (a wall that ended on its own has crumbled down already and thrown its rubble: `stepWalls`)
@@ -633,6 +691,17 @@ export class KitRunner {
         }
         if (!this.host.far(x, z) && Math.random() < 0.5) this.f.fx.droplet(x + rnd(2 * kw) * w.fz, g + 2.4 * kh, z + rnd(2 * kw) * -w.fx, rnd(0.5), 0.5, rnd(0.5), g)
       } else if (w.el === 'air' && w.obj) {
+        if (w.whirl) {
+          // its whirling wall: up in 0.2 s, 4 m tall, the shield's own radius (the rule), dust thinning at the top
+          const up = Math.min(1, w.t / 0.2) * Math.min(1, (w.life - w.t) / 0.3)
+          const H = GUARD_LOOK.height * tall('shield')
+          w.whirl.position.set(c.x, g + c.mv.y - 0.15, c.z)
+          w.whirl.scale.set(KIT.wall.airR, H * (0.3 + 0.7 * up), KIT.wall.airR)
+          w.whirl.rotation.y -= dt * 3.2
+          const u = (w.whirl.material as THREE.ShaderMaterial).uniforms
+          u.uTime.value = this.time
+          u.uLevel.value = 0.62 * up
+        }
         w.obj.position.set(c.x, g + c.mv.y + 1, c.z)
         w.obj.scale.setScalar(0.3 + 0.7 * rise)
         w.obj.rotation.y += dt * 4
@@ -641,13 +710,35 @@ export class KitRunner {
           const R = KIT.wall.airR
           this.f.air.leaf(c.x + Math.sin(a) * R, g + 0.3 + Math.random() * 2, c.z + Math.cos(a) * R, Math.cos(a) * 5, 1, -Math.sin(a) * 5)
         }
-      } else if (w.el === 'fire' && !this.host.far(x, z)) {
-        // a wall of fire: flames all along it, every frame
-        for (let k = 0; k < 6; k++) {
-          const s = rnd(wallHalf())
-          this.f.fx.flame(x + w.fz * s, g + 0.2 + Math.random() * 0.6, z - w.fx * s, rnd(0.4), 2.6 + Math.random() * 2.2, rnd(0.4), 0.5, 16 + Math.random() * 10)
+      } else if (w.el === 'fire') {
+        const cur = w.obj ? this.shapes.curtains.find((k) => k.mesh === w.obj) : undefined
+        const H = GUARD_LOOK.height * tall('flamewall')
+        if (cur) {
+          // the duel curtain: stands on the ground in front, turns with the caster, up in 0.15 s
+          const gx = heightAt(x, z)
+          cur.mesh.position.set(x, gx - 0.05, z)
+          cur.mesh.rotation.set(0, yaw, 0)
+          cur.mesh.scale.set(wallHalf() * 2 * 1.05, H, 1)
+          cur.u.uLevel.value = Math.min(1, w.t / 0.15) * Math.min(1, (w.life - w.t) / 0.3)
+          cur.u.uTime.value = this.time
+          cur.u.uFlash.value = w.struckT !== undefined ? Math.max(0, 1 - (this.time - w.struckT) / 0.3) : 0
+          // and a scar every SCAR_STEP m it is carried
+          if (w.scarX !== undefined && w.scarZ !== undefined && (w.scars ?? 0) < SCAR_MOST && Math.hypot(x - w.scarX, z - w.scarZ) >= SCAR_STEP) {
+            this.f.fire.scorchLine(x, z, 1.6, wallHalf() * 2, yaw + Math.PI / 2)
+            w.scarX = x
+            w.scarZ = z
+            w.scars = (w.scars ?? 0) + 1
+          }
         }
-        if (Math.random() < 0.3) this.f.fire.heat(x, g + 1, z, 2.2, 2.5)
+        if (!this.host.far(x, z)) {
+          // a wall of fire: flames all along it, every frame (with a curtain, two of them tear off its top)
+          for (let k = 0; k < 6; k++) {
+            const s = rnd(wallHalf())
+            const top = cur && k < 2 ? H * (0.7 + Math.random() * 0.3) : 0.2 + Math.random() * 0.6
+            this.f.fx.flame(x + w.fz * s, g + top, z - w.fx * s, rnd(0.4), 2.6 + Math.random() * 2.2, rnd(0.4), 0.5, 16 + Math.random() * 10)
+          }
+          if (Math.random() < 0.3) this.f.fire.heat(x, g + 1, z, 2.2, cur ? H : 2.5)
+        }
       }
       // what touching the wall does to foes
       for (const o of this.foes(c)) {
@@ -741,6 +832,14 @@ export class KitRunner {
     const az = c.z + fz * U.range * 0.5
     this.f.air.burst(ax, az, 6, 10, 14, 10)
     blast('air', ax, heightAt(ax, az) + 1, az, 1.3)
+    // a one-on-one: a dust devil rises in the middle of the fan and drifts on; the fan's true reach (8 m, wide) is
+    // scoured in three streaks from the caster's feet out along it
+    this.f.air.devil(ax, az, 1.3, fx, fz)
+    for (const a of [-0.55, 0, 0.55]) {
+      const dx = Math.sin(yaw + a)
+      const dz = Math.cos(yaw + a)
+      this.f.air.scourStreak(c.x + dx * U.range * 0.55, c.z + dz * U.range * 0.55, U.range * 0.8, yaw + a, 1.1)
+    }
     this.f.air.ripple(ax, heightAt(ax, az) + 1, az, 'slam', 0.8)
     this.f.air.wave(ax, az, 0.9)
     this.f.audio.elementCues(ELEMENT_SFX.air.back.cast, 1)
@@ -791,6 +890,16 @@ export class KitRunner {
     this.bolt = { t: 0, line: this.shapes.bolts }
     this.f.fire.flash(ex, eh, ez, 2.2, 14)
     blast('fire', ex, eh, ez, 1.3)
+    // a one-on-one: the strike scorches the ground under it, forks of burnt grass run out, and fire stands there a moment
+    const eg = heightAt(ex, ez)
+    if (constructOn() && eh - eg < 2.6) {
+      this.f.fire.crater(ex, ez, 1.2)
+      for (let k = 0; k < 3; k++) {
+        const a = Math.random() * Math.PI * 2
+        this.f.fire.scorchLine(ex + Math.sin(a) * 1.5, ez + Math.cos(a) * 1.5, 0.4, 2.6, a)
+      }
+      this.f.fire.pillar(ex, ez, 1.3)
+    }
     this.f.fire.flash(sx, h, sz, 1.2)
     for (let k = 0; k < 14; k++) this.f.fx.spark(ex, eh, ez, rnd(6), Math.random() * 5, rnd(6), heightAt(ex, ez))
     this.host.shake(ex, ez, 0.45)
@@ -806,6 +915,8 @@ export class KitRunner {
       const J = KIT.jet
       b.jet = J.time
       b.jetHit = new Set()
+      b.jetX = c.x
+      b.jetZ = c.z
       this.host.push(c, Math.sin(yaw) * J.push, Math.cos(yaw) * J.push)
       this.f.fire.flash(c.x, g + 0.5, c.z, 1.2)
       blast('fire', c.x, g + 0.5, c.z, 0.6)
@@ -871,6 +982,17 @@ export class KitRunner {
       if (b.jet > 0) {
         b.jet -= dt
         if (near) for (let k = 0; k < 3; k++) this.f.fx.flame(c.x + rnd(0.3), g + c.mv.y + 0.3, c.z + rnd(0.3), rnd(1), 0.6, rnd(1), 0.35, 12)
+        // a one-on-one: a burnt streak every 1.2 m of the dash, along it
+        if (constructOn() && b.jetX !== undefined && b.jetZ !== undefined && c.mv.y < 0.6) {
+          const dx = c.x - b.jetX
+          const dz = c.z - b.jetZ
+          const d = Math.hypot(dx, dz)
+          if (d >= 1.2) {
+            this.f.fire.scorchLine(b.jetX + dx * 0.5, b.jetZ + dz * 0.5, 0.9, d + 0.4, Math.atan2(dx, dz))
+            b.jetX = c.x
+            b.jetZ = c.z
+          }
+        }
         for (const o of this.foes(c)) {
           if (b.jetHit.has(o.id) || Math.hypot(o.x - c.x, o.z - c.z) > KIT.jet.radius + o.radius) continue
           b.jetHit.add(o.id)
@@ -947,6 +1069,8 @@ export class KitRunner {
     this.host.pressGrass(x, z, 1)
     const f = this.f
     if (el === 'air') {
+      // a one-on-one: the ground scoured out to where the pound really reaches, clods thrown to its rim
+      f.air.scourRing(x, z, R)
       f.air.burst(x, z, 12, 16, 20, 16)
       f.air.ripple(x, g + 0.6, z, 'slam', 1.4)
       f.air.wave(x, z, 1.2)

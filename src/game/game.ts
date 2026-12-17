@@ -29,7 +29,7 @@ import { WaterVisuals, syncWaterLight } from './water-visuals.ts'
 import { EARTH, alongPath, bladeFx as earthBladeFx, shakeAt, wallRise } from './earth-fx.ts'
 import { EarthVisuals, rockGeometry, rockMaterial, stoneWall } from './earth-visuals.ts'
 import { fireballMaterial } from './technique-visuals.ts'
-import { AIR, bladeFx as airBladeFx, hitLift, pressesAlong, streakStrength } from './air-fx.ts'
+import { AIR, AIR_MARKS, bladeFx as airBladeFx, hitLift, pressesAlong, streakStrength } from './air-fx.ts'
 import { AirVisuals, airShotLook } from './air-visuals.ts'
 import { HurtOverlay } from './hurt-overlay.ts'
 import { arcAngle, hitWeight, hurtTier, staggerTime, staggers } from './hurt.ts'
@@ -1533,6 +1533,13 @@ export class Game {
     this.sig.onSpikeEnd = (x, z, size) => this.earth.spikeEnd(x, z, size)
     this.fists = new FistVisuals(this.scene, this.water)
     this.air = new AirVisuals(this.scene, this.smokeFx, (x, z, k) => this.world.waveGrass(x, z, k))
+    // a one-on-one: what air leaves goes to pools that already exist (air-visuals.ts `leave`): pale scoured ground in
+    // the earth marks, clods that come to rest kept as rubble, dust devils from the Tornado's funnel
+    this.air.leave = {
+      mark: (x, z, size, len, yaw) => this.earth.scour(x, z, size, len, yaw),
+      clod: (x, z, size, dx, dz) => this.earth.chunksAt(x, heightAt(x, z) + 0.7, z, 1, size, 1.2, 1.6, dx * 0.6, dz * 0.6, 1),
+      devil: (x, z, size, dx, dz) => this.sig.devil(x, z, size, dx, dz),
+    }
     this.tech = new TechniqueRunner(this.scene, this.techHost(), {
       fx: this.fx, smoke: this.smokeFx, fire: this.fire, water: this.water, earth: this.earth, air: this.air, audio: this.audio,
     })
@@ -1685,6 +1692,7 @@ export class Game {
     this.water.setTier(this.perf.tier)
     this.earth.setTier(this.perf.tier)
     this.air.setTier(this.perf.tier)
+    this.sig.setTier(this.perf.tier)
     this.marks.setTier(this.perf.tier)
     this.awakenRun.setTier(this.perf.tier)
     GROUND_DETAIL.bomb.value = this.perf.tier === 'low' ? 0 : lookFor(currentMap().id).bomb
@@ -5134,9 +5142,15 @@ export class Game {
         this.fx.emberFall(x + Math.cos(a) * 0.5, g + 0.2, z + Math.sin(a) * 0.5, Math.cos(a) * sp, 0.6 + Math.random(), Math.sin(a) * sp, g)
       }
       this.fire.ring(x, z, g, 'ground', blast * 1.2)
+      // a one-on-one: fire stands in the crater a moment (fire-visuals.ts pillar; nothing in other modes)
+      this.fire.pillar(x, z, blast)
       const p = this.player()
       if (p) this.feel.addTrauma(0.35 * Math.max(0, 1 - Math.hypot(p.x - x, p.z - z) / 28))
-    } else if (low) this.fire.scorchAt(x, z, m.blast > 0 ? blast * 0.75 : 0.7)
+    } else if (low) {
+      this.fire.scorchAt(x, z, m.blast > 0 ? blast * 0.75 : 0.7)
+      // a one-on-one: a Fireball that bursts low leaves fire standing a moment
+      if (m.blast > 0) this.fire.pillar(x, z, blast)
+    }
   }
 
   /** Further from the camera than fire particles are worth drawing. */
@@ -5351,6 +5365,8 @@ export class Game {
     if (this.airFar(x, z)) return
     this.air.ripple(x, heightAt(x, z) + 0.8, z, kind, k)
     this.air.wave(x, z, k)
+    // a one-on-one: the slam / gust scours a ring of its true reach (BENDS.air: slam 3 m, gust 2.5 m)
+    this.air.scourRing(x, z, kind === 'slam' ? 3 : 2.5)
     this.air.burst(x, z, kind === 'slam' ? 7 : 5, kind === 'slam' ? 12 : 8, kind === 'slam' ? 8 : 5, kind === 'slam' ? 14 : 8)
   }
 
@@ -12889,6 +12905,8 @@ export class Game {
       const tw: Twister = list[i]
       tw.age += dt
       if (tw.age >= T.life || !p) {
+        // a one-on-one: a ring of scoured ground and clods where it dies
+        if (p) this.air.scourRing(tw.x, tw.z, SIGNATURE.tornado.radius)
         list.splice(i, 1)
         continue
       }
@@ -12952,6 +12970,18 @@ export class Game {
         const tz = -Math.sin(a) * 7 - Math.cos(a) * 1.5
         if (k % 2 === 0) this.air.dust(x, z, tx, tz, 1.2)
         else this.air.leaf(x, g + 0.3, z, tx, 4 + Math.random() * 4, tz)
+      }
+      // a one-on-one: a track of scoured ground along its path (air-fx.ts AIR_MARKS.track)
+      if (constructOn()) {
+        const T = AIR_MARKS.track
+        if (tw.markX === undefined || tw.markZ === undefined) {
+          tw.markX = tw.x
+          tw.markZ = tw.z
+        } else if (Math.hypot(tw.x - tw.markX, tw.z - tw.markZ) >= T.every) {
+          this.air.scourStreak((tw.x + tw.markX) / 2, (tw.z + tw.markZ) / 2, T.size, Math.atan2(tw.x - tw.markX, tw.z - tw.markZ), T.size)
+          tw.markX = tw.x
+          tw.markZ = tw.z
+        }
       }
       if (Math.floor(tw.age / 0.6) !== Math.floor((tw.age - dt) / 0.6)) {
         this.air.wave(tw.x, tw.z, 0.5 * level)
@@ -13121,6 +13151,11 @@ export class Game {
       const z = player.z + fz * i * 2.2
       this.air.ripple(x, heightAt(x, z) + 1, z, 'gust', 1 - i * 0.2)
       this.air.wave(x, z, 0.8)
+    }
+    // a one-on-one: the gale scours three streaks down its cone (7.2 m, about 145 degrees: ART_FX.air)
+    {
+      const yaw = Math.atan2(fx, fz)
+      for (const a of [-0.7, 0, 0.7]) this.air.scourStreak(player.x + Math.sin(yaw + a) * 4, player.z + Math.cos(yaw + a) * 4, 5.5, yaw + a, 1.2)
     }
     for (let i = 0; i < this.air.count(24); i++) {
       const side = (Math.random() - 0.5) * 4
@@ -13694,6 +13729,8 @@ export class Game {
       this.warmAt('moves', 0.7)
       await this.guardWalls.warm(this.renderer, this.scene, this.camera)
       await this.charge.warm(this.renderer, this.scene, this.camera)
+      // the Tornado's funnel shader (also the duel modes' dust devils and the Wind Shield's whirl)
+      await this.sig.warm(this.renderer, this.scene, this.camera)
       this.warmAt('moves', 0.85)
       // the siege tools' looks (10.9)
       if (!this.siegeVis) this.siegeVis = new SiegeVisuals(this.scene)

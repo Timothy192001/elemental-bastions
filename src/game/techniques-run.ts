@@ -74,6 +74,7 @@ export interface TechFx {
 import { blast, setAftermath } from './impact-visuals.ts'
 import { Aftermath } from './aftermath.ts'
 import { constructOn, lingerK, remainsLife, wide } from './construct-look.ts'
+import { AIR_MARKS } from './air-fx.ts'
 import { REMAINS, marksRow, within } from './remains.ts'
 
 const rnd = (a: number): number => (Math.random() - 0.5) * 2 * a
@@ -86,7 +87,7 @@ interface Geyser { obj: THREE.Object3D | null; c: TechUnit; x: number; z: number
 interface Boulder { obj: THREE.Object3D | null; c: TechUnit; x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; flying: boolean; spin: number; ax: number; az: number }
 interface Quake { c: TechUnit; x: number; z: number; dx: number; dz: number; went: number; laid: number; hit: Set<number> }
 interface Slab extends SlabView { t: number; stump: boolean }
-interface Blade { obj: THREE.Object3D | null; c: TechUnit; x: number; y: number; z: number; dx: number; dz: number; went: number; hit: Set<number> }
+interface Blade { obj: THREE.Object3D | null; c: TechUnit; x: number; y: number; z: number; dx: number; dz: number; went: number; hit: Set<number>; marked?: number }
 interface Cannon { obj: THREE.Object3D | null; c: TechUnit; x: number; y: number; z: number; dx: number; dz: number; went: number }
 interface Pending { at: number; fn: () => void }
 
@@ -324,16 +325,23 @@ export class TechniqueRunner {
         this.f.fire.carry(w.light, w.x, cy, w.z)
         this.f.fire.heat(w.x, cy, w.z, 1.6, 2)
       }
-      while (w.marked + 1 <= w.went) {
-        w.marked++
+      // a one-on-one: one long burnt track every 2 m (9 marks, not 17 blotches: they stay 52 s and must fit the pool)
+      const every = constructOn() ? 2 : 1
+      while (w.marked + every <= w.went) {
+        w.marked += every
         const mx = w.x - w.dx * (w.went - w.marked)
         const mz = w.z - w.dz * (w.went - w.marked)
-        this.f.fire.scorchAt(mx, mz, 0.55 + Math.random() * 0.25)
+        if (every > 1) this.f.fire.scorchLine(mx - w.dx, mz - w.dz, 1.3, 2.6, Math.atan2(w.dx, w.dz))
+        else this.f.fire.scorchAt(mx, mz, 0.55 + Math.random() * 0.25)
         this.host.pressGrass(mx, mz, 0.8)
       }
       if (w.went >= W.range || drowned) {
         if (drowned) this.f.smoke.mist(w.x, g + 0.5, w.z, 0, 1.5, 0, 1.5, 40)
-        else this.burst(w.x, cy, w.z, 0.9)
+        else {
+          this.burst(w.x, cy, w.z, 0.9)
+          // a one-on-one: fire stands where the wheel breaks (fire-visuals.ts pillar; nothing in other modes)
+          this.f.fire.pillar(w.x, w.z, 0.9 * 1.7)
+        }
         this.f.audio.elementCues(drowned ? [{ cue: 'sizzle', size: 1 }] : ELEMENT_SFX.fire.neutral.land ?? [], 0.8, { x: w.x, y: g, z: w.z })
         this.vis.give(w.obj)
         this.wheels.splice(i, 1)
@@ -860,6 +868,12 @@ export class TechniqueRunner {
           if (Math.random() < 10 * dt) this.f.air.dust(b.x, b.z, b.dx * 3, b.dz * 3, 0.8)
         }
       }
+      // a one-on-one: the cut scours a streak of pale ground along its path, one every 5 m it skims low
+      const S = AIR_MARKS.streak
+      if (constructOn() && b.went - (b.marked ?? 0) >= S.every) {
+        b.marked = b.went
+        if (b.y - g < 1.4) this.f.air.scourStreak(b.x - b.dx * S.len * 0.5, b.z - b.dz * S.len * 0.5, S.len, Math.atan2(b.dx, b.dz))
+      }
       const wall = this.host.hitStructures(b.c, b.x, b.z, A.width * 0.5, A.damage)
       if (wall || b.went >= A.range) {
         if (wall) this.f.air.ripple(b.x, b.y, b.z, 'blast', 0.6)
@@ -932,6 +946,12 @@ export class TechniqueRunner {
     this.f.air.wave(b.x, b.z, 1.4)
     this.f.air.burst(b.x, b.z, 9, 14, 8, 12)
     blast('air', b.x, b.y, b.z, 1.8)
+    // a one-on-one: the ground scoured to the blast's true reach with clods thrown downwind, and a dust devil a
+    // little beyond the burst (clear of whoever it hit), drifting on the way the shot went
+    if (b.y - g < 2.5) {
+      this.f.air.scourRing(b.x, b.z, C.blast, b.dx, b.dz)
+      this.f.air.devil(b.x + b.dx * 2.2, b.z + b.dz * 2.2, 1.8, b.dx, b.dz)
+    }
     this.host.shake(b.x, b.z, 0.4)
     this.f.audio.elementCues([{ cue: 'thump', size: 1.5 }, { cue: 'rustle', size: 1, delay: 0.05 }], 1, { x: b.x, y: g, z: b.z })
   }

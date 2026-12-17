@@ -7,7 +7,7 @@ import { SIGNATURE, funnelRadius, spikeRise, tornadoLevel, whipPoint } from './s
 import { waterMaterial } from './water-visuals.ts'
 import { rockGeometry, rockMaterial, spikeGeometry } from './earth-visuals.ts'
 import { surfaceAt } from './terrain.ts'
-import { lingerK, spikeSize } from './construct-look.ts'
+import { devilScale, lingerK, remainsLife, spikeSize } from './construct-look.ts'
 import { holdFor } from './remains.ts'
 
 const WHIP_SEGS = 30
@@ -17,6 +17,14 @@ const WHIP_SIDES = 8
 const SPIKES = 16
 const TWISTERS = 2
 const DEBRIS = 26
+// duel modes: dust devils standing where a big air move landed (the Tornado's funnel, smaller and harmless)
+const DEVILS = 3
+const DEVIL_MOST: Record<'low' | 'medium' | 'high', number> = { low: 1, medium: 2, high: 3 }
+/** a dust devil: up in `rise` s, thins out over `fade` s; at most this thick (it is spent wind: pale, thin) and
+ *  drifts this fast (m/s), never steering */
+const DEVIL_LOOK = { rise: 0.2, fade: 0.6, level: 0.8, drift: 1 }
+
+interface Devil { mesh: THREE.Mesh; x: number; z: number; vx: number; vz: number; h: number; w: number; t: number; life: number }
 
 export interface Twister {
   x: number
@@ -26,6 +34,9 @@ export interface Twister {
   /** for game.ts: damage tick carry and the foe it chases */
   acc: number
   target: number
+  /** duel modes: where its track of scoured ground was last marked */
+  markX?: number
+  markZ?: number
 }
 
 const _v = new THREE.Vector3()
@@ -39,7 +50,7 @@ const _e = new THREE.Euler()
 
 // The tornado funnel: an open, flaring tube whose dusty streaks spin round it and run upward. It sways
 // (the top lags the foot) and fades in at the foot and out at the top.
-function funnelMaterial(inner: boolean): THREE.ShaderMaterial {
+export function funnelMaterial(inner: boolean): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: { uTime: { value: 0 }, uLevel: { value: 1 }, uSway: { value: new THREE.Vector2() }, uSeed: { value: 0 } },
     vertexShader: /* glsl */ `
@@ -120,6 +131,9 @@ export class SignatureVisuals {
   private readonly debris: THREE.InstancedMesh
   /** Live tornadoes (game.ts moves them; this draws them). */
   readonly twisters: Twister[] = []
+  private readonly devils: Devil[] = []
+  private devilMost = DEVIL_MOST.medium
+  readonly made = { devils: 0 }
 
   constructor(scene: THREE.Scene) {
     // whip tube: (segs + 1) rings of `sides` corners
@@ -175,6 +189,16 @@ export class SignatureVisuals {
       ;(inner.material as THREE.ShaderMaterial).uniforms.uSeed.value = i * 3.7 + 1.3
       this.funnels.push({ outer, inner, tw: null, px: 0, pz: 0 })
     }
+    for (let i = 0; i < DEVILS; i++) {
+      const mesh = new THREE.Mesh(fg, funnelMaterial(false))
+      mesh.visible = false
+      mesh.frustumCulled = false
+      mesh.renderOrder = 4
+      mesh.userData.construct = 'dust-devil'
+      ;(mesh.material as THREE.ShaderMaterial).uniforms.uSeed.value = 11 + i * 5.3
+      scene.add(mesh)
+      this.devils.push({ mesh, x: 0, z: 0, vx: 0, vz: 0, h: 0, w: 0, t: -1, life: 0 })
+    }
     // debris whirling round the funnels: small rocks, sod and splinters
     this.debris = new THREE.InstancedMesh(rockGeometry(0.12, 7), rock, DEBRIS * TWISTERS)
     this.debris.castShadow = true
@@ -183,7 +207,58 @@ export class SignatureVisuals {
     scene.add(this.debris)
   }
 
+  /** Quality tier: how many dust devils may stand at once (1 / 2 / 3). */
+  setTier(tier: 'low' | 'medium' | 'high'): void {
+    this.devilMost = DEVIL_MOST[tier]
+  }
+
+  /** Compile the funnel shader now (the menu warm-up), so the first Tornado or dust devil does not stall a phone. */
+  async warm(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): Promise<void> {
+    const m = this.devils[0].mesh
+    const was = m.visible
+    m.visible = true
+    try {
+      await renderer.compileAsync(scene, camera)
+    } finally {
+      if (this.devils[0].t < 0) m.visible = was
+    }
+  }
+
+  /**
+   * Duel modes: a dust devil where a big air move landed (`size`: the air blast's), drifting off along (dx, dz).
+   * The Tornado's funnel at `devilScale(size)` of its size (about 4.5-6.3 m tall), up in 0.2 s, standing
+   * `remainsLife('devil')` s and thinning away. Harmless spent wind: pale, thin, no whirling rocks, never steers
+   * (construct-look.ts). Nothing in other modes; at most 1 / 2 / 3 at once by tier (the oldest goes).
+   */
+  devil(x: number, z: number, size: number, dx = 0, dz = 0): void {
+    const sc = devilScale(size)
+    const life = remainsLife('devil')
+    if (!(sc.h > 0) || !(life > 0)) return
+    let live = 0
+    for (const d of this.devils) if (d.t >= 0) live++
+    let d = live < this.devilMost ? this.devils.find((v) => v.t < 0) : undefined
+    if (!d) {
+      // the oldest standing one gives way
+      d = this.devils.filter((v) => v.t >= 0).reduce((a, b) => (a.t > b.t ? a : b), this.devils[0])
+    }
+    const L = Math.hypot(dx, dz) || 1
+    d.x = x
+    d.z = z
+    d.vx = dx ? (dx / L) * DEVIL_LOOK.drift : 0
+    d.vz = dz ? (dz / L) * DEVIL_LOOK.drift : 0
+    d.h = sc.h
+    d.w = sc.w
+    d.t = 0
+    d.life = life
+    d.mesh.visible = true
+    this.made.devils++
+  }
+
   clear(): void {
+    for (const d of this.devils) {
+      d.t = -1
+      d.mesh.visible = false
+    }
     this.whip.visible = false
     for (const s of this.spikes) s.t = -1
     this.spikeMesh.count = 0
@@ -361,9 +436,48 @@ export class SignatureVisuals {
     }
     this.debris.count = d
     if (d > 0) this.debris.instanceMatrix.needsUpdate = true
+    this.updateDevils(dt, time)
   }
 
-  info(): { whip: boolean; spikes: number; tornadoes: number } {
-    return { whip: this.whip.visible, spikes: this.spikes.filter((s) => s.t >= 0).length, tornadoes: this.twisters.length }
+  private updateDevils(dt: number, time: number): void {
+    for (const v of this.devils) {
+      if (v.t < 0) continue
+      v.t += dt
+      const L = DEVIL_LOOK
+      const end = L.rise + v.life + L.fade
+      if (v.t >= end) {
+        v.t = -1
+        v.mesh.visible = false
+        continue
+      }
+      v.x += v.vx * dt
+      v.z += v.vz * dt
+      const up = Math.min(1, v.t / L.rise)
+      const k = up * Math.min(1, (end - v.t) / L.fade)
+      const m = v.mesh
+      m.position.set(v.x, surfaceAt(v.x, v.z) - 0.15, v.z)
+      // it shoots up out of the ground: the height leads, the width follows
+      m.scale.set(v.w * (0.5 + 0.5 * up), v.h * (0.35 + 0.65 * up), v.w * (0.5 + 0.5 * up))
+      m.rotation.y = -time * 3.8
+      const mat = m.material as THREE.ShaderMaterial
+      mat.uniforms.uTime.value = time
+      mat.uniforms.uLevel.value = L.level * k
+      const c = Math.cos(time * 3.8)
+      const sn = Math.sin(time * 3.8)
+      const lx = -v.vx * 0.3
+      const lz = -v.vz * 0.3
+      mat.uniforms.uSway.value.set(lx * c - lz * sn, lx * sn + lz * c)
+    }
+  }
+
+  /** Dust devils standing now (test hook). */
+  devilsUp(): number {
+    let n = 0
+    for (const d of this.devils) if (d.t >= 0) n++
+    return n
+  }
+
+  info(): { whip: boolean; spikes: number; tornadoes: number; devils: number; devilsMade: number } {
+    return { whip: this.whip.visible, spikes: this.spikes.filter((s) => s.t >= 0).length, tornadoes: this.twisters.length, devils: this.devilsUp(), devilsMade: this.made.devils }
   }
 }

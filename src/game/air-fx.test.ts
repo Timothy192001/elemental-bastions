@@ -78,3 +78,41 @@ console.log('air-fx tests passed')
   const r = lowRipple('slam', 'low', 0.5)
   assert.ok(r && r.dust > 0 && r.speed > 0 && r.wave > 1)
 }
+
+// duel modes: what air leaves (writer 3): the pale ring lands on the true hit radius, clods on the downwind rim
+{
+  const { AIR_MARKS, scourSize, scourParts, clodCount, clodSpot } = await import('./air-fx.ts')
+  {
+    const size = scourSize(2.4)
+    assert.ok(Math.abs((size / 2) * AIR_MARKS.ringAt - 2.4) < 1e-9, 'the shield ring at 2.4 m')
+    assert.deepEqual(scourParts(2.4), [{ x: 0, z: 0, size }])
+  }
+  // a big ring (the Air Cannon's 4.6 m, the pound's 6.3 m): patches with their middles on the true radius, all round
+  for (const r of [4.6, 6.3]) {
+    const parts = scourParts(r)
+    assert.ok(parts.length >= 6 && parts.length <= 12, `${r}: ${parts.length} patches`)
+    for (const p of parts) assert.ok(Math.abs(Math.hypot(p.x, p.z) - r) < 1e-9)
+    assert.ok(parts.every((p) => p.size <= AIR_MARKS.most))
+  }
+  assert.deepEqual(scourParts(0), [])
+  assert.equal(scourSize(20), AIR_MARKS.most, 'never past the cap')
+  assert.equal(scourSize(0), 0)
+  for (const r of [1, 2.4, 4.6, 6.3, 20]) {
+    const n = clodCount(r)
+    assert.ok(n >= AIR_MARKS.clods.least && n <= AIR_MARKS.clods.most)
+  }
+  // downwind: every clod within 70 degrees of the wind's way, on the rim
+  const n = 5
+  for (let i = 0; i < n; i++) {
+    for (const roll of [0, 0.5, 1]) {
+      const p = clodSpot(i, n, 4, 1, 0, roll)
+      const d = Math.hypot(p.x, p.z)
+      assert.ok(d >= 4 * 0.9 - 1e-9 && d <= 4 * 1.15 + 1e-9, 'on the rim')
+      assert.ok(p.x / d > Math.cos((70 * Math.PI) / 180), 'downwind')
+    }
+  }
+  // no wind: all round
+  const xs = Array.from({ length: 6 }, (_, i) => clodSpot(i, 6, 3, 0, 0, 0.5))
+  assert.ok(xs.some((p) => p.x > 1) && xs.some((p) => p.x < -1) && xs.some((p) => p.z > 1) && xs.some((p) => p.z < -1))
+  console.log('air-fx marks tests passed')
+}

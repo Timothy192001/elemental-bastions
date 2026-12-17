@@ -7,7 +7,8 @@
 import { powerCount } from './move-power.ts'
 import * as THREE from 'three'
 import type { FxBus } from './fx.ts'
-import { AIR, lowRipple, rippleAt, share, shareOf, spiralPoint, streakAlpha, streakOnTier, type AirTier } from './air-fx.ts'
+import { AIR, AIR_MARKS, clodCount, clodSpot, lowRipple, rippleAt, scourParts, share, shareOf, spiralPoint, streakAlpha, streakOnTier, type AirTier } from './air-fx.ts'
+import { constructOn } from './construct-look.ts'
 import { surfaceAt } from './terrain.ts'
 import { WIND_LINES, coilPoint, gustPoint, lineAlpha, lineTaper, trimTrail } from './wind-lines.ts'
 
@@ -100,7 +101,17 @@ export class AirVisuals {
   private readonly sAlpha: THREE.BufferAttribute
   private readonly out: AirRipple[] = []
   /** Counts for the test hook. */
-  readonly made = { streaks: 0, ripples: 0, waves: 0, leaves: 0, bits: 0, dust: 0, spirals: 0, lowRings: 0, windLines: 0 }
+  readonly made = { streaks: 0, ripples: 0, waves: 0, leaves: 0, bits: 0, dust: 0, spirals: 0, lowRings: 0, windLines: 0, scours: 0, clods: 0, devils: 0 }
+  /**
+   * Duel modes: what air leaves on the field, wired by the game to pools that already exist: pale scoured ground
+   * in the earth marks pool (its dust-skirt cell), clods that stay as rubble (remains.ts), dust devils (the
+   * Tornado's funnel, signature-visuals.ts). No-ops until set; nothing at all with the look off.
+   */
+  leave: {
+    mark(x: number, z: number, size: number, len: number, yaw: number): void
+    clod(x: number, z: number, size: number, dx: number, dz: number): void
+    devil(x: number, z: number, size: number, dx: number, dz: number): void
+  } = { mark() {}, clod() {}, devil() {} }
   // wind lines (wind-lines.ts): every line one camera-facing ribbon in one mesh
   private readonly lines: WindLine[] = []
   private readonly shots: ShotTrack[] = []
@@ -232,6 +243,36 @@ export class AirVisuals {
   count(n: number, what?: 'dust' | 'bits' | 'leaves'): number {
     const k = powerCount('air', n)
     return what ? shareOf(k, this.tier, what) : share(k, this.tier)
+  }
+
+  /**
+   * Duel modes: a whirl or blast scoured the ground in a ring of its TRUE hit radius `r` m (air-fx.ts AIR_MARKS):
+   * pale flattened ground, and a few clods blown out to the downwind rim (dx, dz: the way the wind went).
+   */
+  scourRing(x: number, z: number, r: number, dx = 0, dz = 0): void {
+    if (!constructOn() || !(r > 0)) return
+    for (const p of scourParts(r, Math.random() * Math.PI)) this.leave.mark(x + p.x, z + p.z, p.size, p.size, Math.random() * Math.PI * 2)
+    this.made.scours++
+    const n = clodCount(r)
+    for (let i = 0; i < n; i++) {
+      const s = clodSpot(i, n, r, dx, dz, Math.random())
+      this.leave.clod(x + s.x, z + s.z, AIR_MARKS.clods.size, dx, dz)
+      this.made.clods++
+    }
+  }
+
+  /** Duel modes: a streak of pale scoured ground `len` m long along `yaw` (three.js rotation.y), where wind passed. */
+  scourStreak(x: number, z: number, len: number, yaw: number, wide: number = AIR_MARKS.streak.wide): void {
+    if (!constructOn()) return
+    this.leave.mark(x, z, wide, len, yaw)
+    this.made.scours++
+  }
+
+  /** Duel modes: a dust devil where a big air move landed (signature-visuals.ts `devil`). */
+  devil(x: number, z: number, size: number, dx = 0, dz = 0): void {
+    if (!constructOn()) return
+    this.leave.devil(x, z, size, dx, dz)
+    this.made.devils++
   }
 
   clear(): void {

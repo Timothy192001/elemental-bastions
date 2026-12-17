@@ -311,7 +311,7 @@ export class EarthVisuals {
   private markK = 1
   private readonly markFade = (age: number): number => markAlpha(age / this.markK)
   /** Counts for the test hook. */
-  readonly made = { chunks: 0, spikes: 0, cracks: 0, craters: 0, dust: 0, rubble: 0, stumps: 0 }
+  readonly made = { chunks: 0, spikes: 0, cracks: 0, craters: 0, dust: 0, rubble: 0, stumps: 0, scours: 0 }
   /** What stays on the field in a one-on-one (remains.ts): rubble that came to rest, wall, spike and slab stumps.
    *  One static instanced rock mesh (the chunks' material and set-up, so no new program). */
   readonly rubble: RemainsPool
@@ -376,6 +376,12 @@ export class EarthVisuals {
   crack(x: number, z: number, size: number, yaw: number, len = size * 1.25): void {
     this.marks.add(x, z, size, 0, this.time, len, yaw)
     this.made.cracks++
+  }
+
+  /** Pale scoured ground `size` m across (`len` m along `yaw`): the dust-skirt cell alone (duel modes' air marks). */
+  scour(x: number, z: number, size: number, len = size, yaw = Math.random() * Math.PI * 2): void {
+    this.marks.add(x, z, size, 2, this.time, len, yaw)
+    this.made.scours++
   }
 
   /** A crater `size` m across (a one-on-one: pale dust thrown out round a big one). */
