@@ -6,6 +6,7 @@ import * as THREE from 'three'
 import type { ElementId } from './elements.ts'
 import type { KitFx } from './kit-run.ts'
 import { GUARD_LOOK, guardFlash, guardLevel, slabRise, slabSpot } from './guard-look.ts'
+import { tall, wide } from './construct-look.ts'
 import { rockGeometry, rockMaterial } from './earth-visuals.ts'
 
 const EL_ID: Record<ElementId, number> = { fire: 0, water: 1, earth: 2, air: 3 }
@@ -67,6 +68,7 @@ export class GuardWalls {
     }
     this.rocks = new THREE.InstancedMesh(rockGeometry(1, 7), rockMaterial(), G.most * G.slabs)
     this.rocks.count = 0
+    this.rocks.userData.construct = 'guard-slabs'
     this.rocks.castShadow = true
     this.rocks.frustumCulled = false
     scene.add(this.rocks)
@@ -115,15 +117,18 @@ export class GuardWalls {
         // rock slabs: rise out of the ground in an arc in front
         const c = Math.cos(v.yaw)
         const sn = Math.sin(v.yaw)
+        // a one-on-one (construct-look.ts): a little taller and wider, never tall enough to hide the foe
+        const kh = tall('guard')
+        const kw = wide('guard')
         for (let i = 0; i < G.slabs; i++) {
-          const sp = slabSpot(i)
+          const sp = slabSpot(i, G.slabs, G.reach * kw)
           const r = slabRise(s.level, i)
           const wx = v.x + sp.x * c + sp.z * sn
           const wz = v.z - sp.x * sn + sp.z * c
-          const h = G.height * (i === 1 ? 1 : 0.85)
+          const h = G.height * kh * (i === 1 ? 1 : 0.85)
           this.dummy.position.set(wx, feet - h * 0.5 + h * r * 0.98 - 0.15, wz)
           this.dummy.rotation.set(0.12 * (i - 1) * 0.5 - 0.08, v.yaw + sp.yaw + 0.2 * (i - 1), 0.05 * (i - 1))
-          this.dummy.scale.set(0.42, h * 0.5, 0.26)
+          this.dummy.scale.set(0.42 * kw, h * 0.5, 0.26 * kw)
           this.dummy.updateMatrix()
           this.rocks.setMatrixAt(rock++, this.dummy.matrix)
         }

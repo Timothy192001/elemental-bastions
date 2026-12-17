@@ -26,11 +26,14 @@ export function guardLevel(prev: number, up: boolean, dt: number): number {
   return up ? Math.min(1, prev + dt / G.rise) : Math.max(0, prev - dt / G.fall)
 }
 
-/** Earth slab i of n across the arc in front: its spot in the fighter's frame (x right, z ahead) and its turn. */
-export function slabSpot(i: number, n: number = GUARD_LOOK.slabs): { x: number; z: number; yaw: number } {
+/**
+ * Earth slab i of n across the arc in front: its spot in the fighter's frame (x right, z ahead) and its turn.
+ * `reach` m out (wider slabs stand further out, so they overlap no more than the usual ones).
+ */
+export function slabSpot(i: number, n: number = GUARD_LOOK.slabs, reach: number = GUARD_LOOK.reach): { x: number; z: number; yaw: number } {
   const G = GUARD_LOOK
   const a = n > 1 ? (i / (n - 1) - 0.5) * G.arc * 0.8 : 0
-  return { x: Math.sin(a) * G.reach, z: Math.cos(a) * G.reach, yaw: a }
+  return { x: Math.sin(a) * reach, z: Math.cos(a) * reach, yaw: a }
 }
 
 /** How far slab i is out of the ground at a wall level: the middle first, the sides a moment later; eased. */

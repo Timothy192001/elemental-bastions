@@ -6,6 +6,7 @@
 //
 // Particles go to two FxBus pools: `fx` (additive: spray, drops, glints) and `mist` (normal blend).
 import { powerCount } from './move-power.ts'
+import { tall } from './construct-look.ts'
 import * as THREE from 'three'
 import type { FxBus } from './fx.ts'
 import { GroundDecals } from './ground-decals.ts'
@@ -418,6 +419,7 @@ export class WaterVisuals {
       mesh.frustumCulled = false
       mesh.visible = false
       mesh.renderOrder = 5
+      mesh.userData.construct = 'wave'
       scene.add(mesh)
       this.wavePool.push(mesh)
     }
@@ -516,7 +518,8 @@ export class WaterVisuals {
       r0,
       r1: sweep ? WATER.sweep.r1 : reach,
       time: sweep ? WATER.sweep.time : WATER.tidal.time,
-      height: sweep ? WATER.sweep.height : WATER.tidal.front,
+      // a one-on-one (construct-look.ts): the crest stands taller, read here where the wave is laid
+      height: (sweep ? WATER.sweep.height : WATER.tidal.front) * tall('wave'),
       tidal: !sweep,
       t: 0,
       acc: 0,

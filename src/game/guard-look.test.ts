@@ -19,6 +19,12 @@ const s = [0, 1, 2].map((i) => slabSpot(i))
 assert.ok(near(s[1].x, 0) && near(s[1].z, GUARD_LOOK.reach))
 assert.ok(near(s[0].x, -s[2].x) && s[0].x < 0)
 for (const p of s) assert.ok(near(Math.hypot(p.x, p.z), GUARD_LOOK.reach))
+// wider slabs (a one-on-one) stand further out at the same angles, so they overlap no more than before
+const wideS = [0, 1, 2].map((i) => slabSpot(i, GUARD_LOOK.slabs, GUARD_LOOK.reach * 1.2))
+for (let i = 0; i < 3; i++) {
+  assert.ok(near(wideS[i].yaw, s[i].yaw))
+  assert.ok(near(wideS[i].x, s[i].x * 1.2) && near(wideS[i].z, s[i].z * 1.2))
+}
 
 // the middle slab leads, all are fully up at level 1 and down at 0, and rising never goes backward
 assert.ok(slabRise(0.3, 1) > slabRise(0.3, 0))

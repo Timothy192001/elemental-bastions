@@ -10,6 +10,7 @@ import { waterMaterial } from './water-visuals.ts'
 import { rockGeometry, rockMaterial } from './earth-visuals.ts'
 import { airShotLook } from './air-visuals.ts'
 import { ImpactVisuals, setImpacts } from './impact-visuals.ts'
+import { constructOn, tall, wide } from './construct-look.ts'
 
 const WHEELS = 6
 const BALLS = 20
@@ -183,6 +184,8 @@ export class TechniqueVisuals {
   private readonly iceMat = waterMaterial('ice', false, false, 0.7)
   private readonly daggers: THREE.InstancedMesh
   private readonly slabs: THREE.InstancedMesh
+  /** how far the slab rock reaches above / below its middle before scaling (m) */
+  private readonly slabHalf: number
   private readonly m = new THREE.Matrix4()
   private readonly q = new THREE.Quaternion()
   private readonly e = new THREE.Euler(0, 0, 0, 'YXZ')
@@ -253,6 +256,10 @@ export class TechniqueVisuals {
     scene.add(this.daggers)
     // earth wave slabs: jagged rock pushed up out of the ground
     this.slabs = new THREE.InstancedMesh(rockGeometry(0.9, 3), rockMaterial(), SLABS)
+    this.slabs.geometry.computeBoundingBox()
+    const box = this.slabs.geometry.boundingBox!
+    this.slabHalf = Math.max(box.max.y, -box.min.y)
+    this.slabs.userData.construct = 'earth-wave'
     this.slabs.count = 0
     this.slabs.frustumCulled = false
     this.slabs.castShadow = true
@@ -331,14 +338,26 @@ export class TechniqueVisuals {
   setSlabs(list: readonly SlabView[]): void {
     let n = 0
     const H = TECH.quake.height
+    // a one-on-one (construct-look.ts): taller and wider, read here where the slabs are placed
+    const big = constructOn()
+    const kh = tall('slab')
+    const kw = wide('slab')
     for (const sl of list) {
       if (n >= SLABS) break
       if (sl.rise <= 0.01) continue
       // jagged rock pushed up from under the ground, leaning out from the wave's line
       this.e.set(sl.tilt, sl.yaw, sl.tilt * 0.6)
       this.q.setFromEuler(this.e)
-      const h = H * sl.rise * sl.size
-      this.m.compose(this.p.set(sl.x, sl.y - H * 0.55 * sl.size + h * 0.75, sl.z), this.q, this.s.set(sl.size * 1.1, sl.size * 1.5, sl.size))
+      if (big) {
+        // the tall slab starts with its tip at ground level and stands, fully up, as high in proportion as the
+        // usual one (its middle H x 0.2 above the ground): the usual start would show 1 m of rock at once
+        const half = this.slabHalf * sl.size * 1.5 * kh
+        this.p.set(sl.x, sl.y - half + sl.rise * (half + H * 0.2 * sl.size * kh), sl.z)
+      } else {
+        const h = H * sl.rise * sl.size
+        this.p.set(sl.x, sl.y - H * 0.55 * sl.size + h * 0.75, sl.z)
+      }
+      this.m.compose(this.p, this.q, this.s.set(sl.size * 1.1 * kw, sl.size * 1.5 * kh, sl.size * kw))
       this.slabs.setMatrixAt(n++, this.m)
     }
     this.slabs.count = n

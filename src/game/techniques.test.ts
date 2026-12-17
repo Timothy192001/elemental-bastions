@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { SIGNATURE } from './signature.ts'
+import { CONSTRUCT, setConstructLook } from './construct-look.ts'
+import { measureFeel } from './move-feel.ts'
 import {
-  BOT_TECH, botTechWait, botTechnique, SLOT_ORDER, TECH, TECHS, aimAt, blastShare, fanYaws, geyserLevel, inBand, lobUp, nextMoveSlot, prevMoveSlot, slabRise, sweptHit, techFor,
+  BOT_TECH, botTechWait, botTechnique, SLOT_ORDER, TECH, TECHS, aimAt, blastShare, fanYaws, geyserLevel, inBand, lobUp, nextMoveSlot, prevMoveSlot, quakeClear, slabRise, sweptHit, techFor,
   wheelSpin, type TechId,
 } from './techniques.ts'
 
@@ -90,6 +92,24 @@ assert.ok(geyserLevel(G.warn + G.rise + G.hold + G.fall * 0.5) > 0)
 assert.equal(geyserLevel(G.warn + G.rise + G.hold + G.fall + 0.01), -1)
 
 // earth wave slabs: burst up quickly, sink, gone at the end of their life
+// jumping the Earth Wave: a plain jump clears the usual slabs; where they stand x1.6 taller (a one-on-one)
+// it takes a double jump, and the line stays comfortably under a double jump's top
+{
+  const feel = measureFeel(7)
+  const apex = feel.jumpHeight
+  const doubleApex = feel.jumpHeight + feel.doubleJumpHeight
+  setConstructLook(false)
+  assert.equal(quakeClear(), 1.2)
+  assert.ok(quakeClear() < apex, `a plain jump (${apex.toFixed(2)} m) clears the usual wave`)
+  setConstructLook(true)
+  const big = quakeClear()
+  assert.ok(big > apex, `the tall wave (${big} m) is not cleared by a plain jump (${apex.toFixed(2)} m)`)
+  assert.ok(big <= doubleApex - 0.45, `and sits well under a double jump (${doubleApex.toFixed(2)} m)`)
+  assert.ok(big <= TECH.quake.clear * CONSTRUCT.slab.h + 1e-9, 'never more than the slabs grew by')
+  assert.equal(big, TECH.quake.clearMax)
+  setConstructLook(false)
+  assert.equal(quakeClear(), TECH.quake.clear)
+}
 assert.equal(slabRise(0), 0)
 assert.ok(slabRise(0.12) > 0.99)
 assert.ok(slabRise(0.4) > 0 && slabRise(0.4) < 1)

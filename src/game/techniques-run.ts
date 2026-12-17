@@ -15,7 +15,7 @@ import { EARTH } from './earth-fx.ts'
 import { heightAt, inMoat } from './terrain.ts'
 import { turnToward } from './signature.ts'
 import {
-  TECH, aimAt, blastShare, fanYaws, geyserLevel, inBand, lobUp, slabRise, sweptHit, wheelSpin, type TechId,
+  TECH, aimAt, blastShare, fanYaws, geyserLevel, inBand, lobUp, quakeClear, slabRise, sweptHit, wheelSpin, type TechId,
 } from './techniques.ts'
 import { TechniqueVisuals, type DaggerView, type SlabView } from './technique-visuals.ts'
 
@@ -707,9 +707,10 @@ export class TechniqueRunner {
       const from = q.went
       const step = Q.speed * dt
       q.went += step
-      // throw down everyone the front passes under this step
+      // throw down everyone the front passes under this step (not a foe who has jumped clear of the slabs)
+      const clear = quakeClear()
       for (const o of this.foes(q.c)) {
-        if (q.hit.has(o.id) || o.mv.y > 1.2) continue
+        if (q.hit.has(o.id) || o.mv.y > clear) continue
         if (!inBand(o.x - q.x, o.z - q.z, q.dx, q.dz, from - o.radius, q.went + o.radius, Q.width + o.radius)) continue
         q.hit.add(o.id)
         const ax = q.x + q.dx * (q.went - 1.5)

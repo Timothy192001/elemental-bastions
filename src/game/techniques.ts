@@ -20,6 +20,7 @@
 // Each has its own hand-posed karate clip (tools/rigging/kata.py) that lands when the move fires.
 // Pure: no DOM, no three.js, no randomness. technique-visuals.ts draws them; techniques-run.ts runs them.
 import type { ElementId } from './elements.ts'
+import { tall } from './construct-look.ts'
 
 export type TechId = 'wheel' | 'volley' | 'daggers' | 'geyser' | 'boulder' | 'quake' | 'blade' | 'cannon'
 
@@ -76,8 +77,10 @@ export const TECH = {
   boulder: { liftAt: 0.16, speed: 19, range: 22, gravity: 16, size: 0.85, blast: 3.2, damage: 46, knock: 16 },
   // Earth Wave: the front runs out `range` m at `speed` m/s; a `width` m half-wide band; everyone it
   // passes under takes `damage`, is thrown up at `launch` m/s and pushed on with `knock`. Slabs of rock
-  // `every` m, `height` m tall at the crest; a slab lives `life` s.
-  quake: { speed: 12, range: 18, width: 2.3, damage: 26, launch: 6.5, knock: 10, every: 0.8, height: 1.3, life: 0.75 },
+  // `every` m, `height` m tall at the crest; a slab lives `life` s. A foe whose feet are more than `clear` m
+  // off the ground is jumped clear of it; where the slabs stand taller (a one-on-one, construct-look.ts) the
+  // clearance rises with them, but never past `clearMax` (a double jump tops out near 2.2 m: move-feel.ts).
+  quake: { speed: 12, range: 18, width: 2.3, damage: 26, launch: 6.5, knock: 10, every: 0.8, height: 1.3, life: 0.75, clear: 1.2, clearMax: 1.7 },
   // Wind Blade: flies `speed` m/s for `range` m; `width` m half-wide (a crescent), cuts everyone it
   // passes once for `damage` and a `knock`.
   blade: { speed: 34, range: 28, width: 1.7, damage: 28, knock: 7 },
@@ -198,6 +201,15 @@ export function slabRise(t: number): number {
   const up = 0.12
   if (t < up) return Math.sin((t / up) * Math.PI * 0.5)
   return Math.cos(((t - up) / (life - up)) * Math.PI * 0.5)
+}
+
+/**
+ * How high off the ground (m) a foe's feet must be for the Earth Wave to pass under them. 1.2 m (a plain jump)
+ * with the usual slabs; where they stand x1.6 taller it takes a double jump (1.7 m).
+ */
+export function quakeClear(): number {
+  const q = TECH.quake
+  return Math.max(q.clear, Math.min(q.clearMax, q.clear * tall('slab')))
 }
 
 /** The wheel's spin (radians) after rolling `went` m: rolls without sliding. */
