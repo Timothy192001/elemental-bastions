@@ -1365,22 +1365,27 @@ export function buildNature(scene: THREE.Scene): Nature {
   const gold = new THREE.Color(0xc9a24e)
   const green = new THREE.Color(0x6f8a3a)
   const dryK = currentMap().ground?.dry ?? 0
-  const grassTall = 1 - dryK * 0.45
+  // Arena Duel's steppe: short, dense olive turf instead of tall dry tufts
+  const steppeTurf = !!currentMap().steppe
+  const turfA = new THREE.Color(0x7f9f3a)
+  const turfB = new THREE.Color(0xa6bd52)
+  const turfColor = (jitter: number): THREE.Color => turfA.clone().lerp(turfB, Math.min(1, Math.max(0, 0.5 + jitter * 1.1)))
+  const grassTall = steppeTurf ? 0.55 : 1 - dryK * 0.45
   const straw = new THREE.Color(0xe0c98a)
   for (let tries = 0; tries < COUNT.grass * 4 && grassMs.length < COUNT.grass + nearSlots; tries++) {
     const [x, z] = plantSpot(rand, 8)
     if (blocked(x, z, 4) || onRidge(x, z) || onRoadBed(x, z)) continue
     // Meadows: grass gathers in drifts.
     const meadow = valueNoise(x / 22 - 5.5, z / 22 + 9.2)
-    if (meadow < -0.15 + rand() * 0.3) continue
+    if (meadow < (steppeTurf ? -0.6 : -0.15) + rand() * 0.3) continue
     const s = 0.6 + rand() * 0.9
     q.setFromAxisAngle(up, rand() * Math.PI)
     const m = new THREE.Matrix4().compose(new THREE.Vector3(x, heightAt(x, z) - 0.05, z), q, new THREE.Vector3(s * 1.3, s * (0.8 + rand() * 0.7) * grassTall, s * 1.3))
     const jitter = rand() - 0.5
-    const c = oldMeadow ? green.clone().lerp(gold, Math.min(1, Math.max(0, 0.5 + meadow * 0.8 + jitter * 0.3))) : fieldColor(x, z, jitter)
+    const c = steppeTurf ? turfColor(jitter) : oldMeadow ? green.clone().lerp(gold, Math.min(1, Math.max(0, 0.5 + meadow * 0.8 + jitter * 0.3))) : fieldColor(x, z, jitter)
     // a dry map (MapDef.ground.dry): thinner, shorter, paler straw tufts
-    if (dryK > 0 && tries % 5 < 2) continue
-    if (dryK > 0) c.lerp(straw, dryK * 0.6)
+    if (dryK > 0 && !steppeTurf && tries % 5 < 2) continue
+    if (dryK > 0 && !steppeTurf) c.lerp(straw, dryK * 0.6)
     const fr = frostAt(x, z)
     if (fr > 0) c.lerp(frostCol, fr)
     grassMs.push({ m, c })
@@ -1779,14 +1784,14 @@ export function buildNature(scene: THREE.Scene): Nature {
           const x = (ix + cellHash(ix, iz, 110 + j)) * NEAR.cell
           const z = (iz + cellHash(ix, iz, 120 + j)) * NEAR.cell
           if (bare(x, z) || blocked(x, z, 4) || onRidge(x, z) || onRoadBed(x, z)) continue
-          if (valueNoise(x / 22 - 5.5, z / 22 + 9.2) < 0) continue
+          if (valueNoise(x / 22 - 5.5, z / 22 + 9.2) < (steppeTurf ? -0.6 : 0)) continue
           const h = cellHash(ix, iz, 130 + j)
           const sz = NEAR.size[0] + h * (NEAR.size[1] - NEAR.size[0])
           lq.setFromAxisAngle(up, cellHash(ix, iz, 140 + j) * Math.PI)
           lp.set(x, surfaceAt(x, z) - 0.05, z)
           ls.set(sz * 1.3, sz * (NEAR.tall[0] + cellHash(ix, iz, 150 + j) * (NEAR.tall[1] - NEAR.tall[0])) * grassTall, sz * 1.3)
           nearMesh.setMatrixAt(n, lm.compose(lp, lq, ls))
-          nearMesh.setColorAt(n, nc.copy(oldMeadow ? green : fieldColor(x, z, h - 0.5)).lerp(frostCol, frostAt(x, z)))
+          nearMesh.setColorAt(n, nc.copy(steppeTurf ? turfColor(h - 0.5) : oldMeadow ? green : fieldColor(x, z, h - 0.5)).lerp(frostCol, frostAt(x, z)))
           n++
         }
       }

@@ -12,9 +12,9 @@ export const FAR_RIDGES = [
 ]
 /** Arena Duel's steppe: rolling grassy hills in olive and yellow-green, no pine band. */
 export const STEPPE_RIDGES = [
-  { r: 330, lo: 14, hi: 34, color: 0x6f8f3c, seed: 1.7, trees: false },
-  { r: 460, lo: 30, hi: 78, color: 0x7a9a4a, seed: 4.1, trees: false },
-  { r: 620, lo: 60, hi: 140, color: 0x88a56a, seed: 8.3, trees: false },
+  { r: 330, lo: 14, hi: 34, color: 0x7ba23e, seed: 1.7, trees: false },
+  { r: 460, lo: 30, hi: 78, color: 0x8db552, seed: 4.1, trees: false },
+  { r: 620, lo: 60, hi: 140, color: 0x9dbf7a, seed: 8.3, trees: false },
 ]
 export const SKYLINE = { segments: 256, foot: -30, snowFrom: 0.82 }
 /** Look plan Step 68: the nearest ridge is forested: tree tips (m tall, about every `every` m) along its top. */
@@ -72,6 +72,14 @@ export function buildFarRidges(scene: THREE.Scene, y0 = 0, steppe = false): THRE
       const snow = !steppe && li === layers.length - 1 ? Math.max(0, (ridgeShape(L.seed, a) - SKYLINE.snowFrom) / (1 - SKYLINE.snowFrom)) : 0
       const c = top.clone().lerp(new THREE.Color(0xf2f4f6), snow * 0.7)
       if (L.trees) c.copy(base).multiplyScalar(0.85 + (tip / TREELINE.tall) * 0.1)
+      if (steppe) {
+        // rolling contours: soft light / shade patches along the ridge, lighter sage on top, darker olive in the folds
+        const v = 0.5 + 0.5 * Math.sin(a * 23 + L.seed * 3) * Math.sin(a * 9 - L.seed) + 0.25 * Math.sin(a * 41 + L.seed)
+        const k = 0.9 + 0.22 * Math.min(1, Math.max(0, v))
+        c.multiplyScalar(k).lerp(new THREE.Color(0xc6d8a2), 0.18 * Math.min(1, Math.max(0, v)))
+        const f = 0.72 + 0.1 * v
+        col.set([base.r * f, base.g * f, base.b * f, c.r, c.g, c.b], i * 6)
+      } else
       col.set([base.r * 0.8, base.g * 0.8, base.b * 0.8, c.r, c.g, c.b], i * 6)
       if (i < n) {
         const k = i * 2
