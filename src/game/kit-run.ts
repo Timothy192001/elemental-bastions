@@ -262,6 +262,14 @@ export class KitRunner {
     }
   }
 
+  /** Duel modes' Fire Wall curtain and Wind Shield whirl are not drawn on Low (no post, the weakest fill rate):
+   *  Low keeps the walls' particles as in every other mode. */
+  private bigShapes = true
+
+  setTier(tier: 'low' | 'medium' | 'high'): void {
+    this.bigShapes = tier !== 'low'
+  }
+
   /** Counts clear() calls, so a warm-up that awaited across a match start leaves the shapes alone. */
   private clears = 0
 
@@ -514,7 +522,7 @@ export class KitRunner {
     const fz = Math.cos(yaw)
     // a free shape from the element's pool (none free: the wall still works, unseen)
     // (fire: no shape in other modes, only flames; in duel modes a standing curtain of flame, construct-look.ts)
-    const curtains = el === 'fire' && constructOn() ? this.shapes.curtains.map((k) => k.mesh) : null
+    const curtains = el === 'fire' && constructOn() && this.bigShapes ? this.shapes.curtains.map((k) => k.mesh) : null
     const list = el === 'earth' ? this.shapes.earthWall : el === 'water' ? this.shapes.waterWall : el === 'air' ? this.shapes.airShield : curtains
     const obj = list?.find((o) => !o.visible) ?? null
     if (obj) obj.visible = true
@@ -526,7 +534,7 @@ export class KitRunner {
       obj.rotation.y = yaw
     }
     // a one-on-one's Wind Shield: a whirling wall of dust round the caster as well (construct-look.ts)
-    const whirl = el === 'air' && constructOn() ? this.shapes.whirls.find((o) => !o.visible) ?? null : null
+    const whirl = el === 'air' && constructOn() && this.bigShapes ? this.shapes.whirls.find((o) => !o.visible) ?? null : null
     if (whirl) whirl.visible = true
     this.walls.push({ el, c, fx, fz, t: 0, life: KIT.wall.life[el], obj, touched: new Map(), whirl })
     const x = c.x + fx * ahead

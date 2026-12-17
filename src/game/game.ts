@@ -1641,6 +1641,8 @@ export class Game {
         this.water?.setTier(tier)
         this.earth?.setTier(tier)
         this.air?.setTier(tier)
+        this.sig?.setTier(tier)
+        this.kit?.setTier(tier)
         this.marks?.setTier(tier)
         this.awakenRun?.setTier(tier)
         GROUND_DETAIL.bomb.value = tier === 'low' ? 0 : lookFor(currentMap().id).bomb
@@ -1693,6 +1695,7 @@ export class Game {
     this.earth.setTier(this.perf.tier)
     this.air.setTier(this.perf.tier)
     this.sig.setTier(this.perf.tier)
+    this.kit.setTier(this.perf.tier)
     this.marks.setTier(this.perf.tier)
     this.awakenRun.setTier(this.perf.tier)
     GROUND_DETAIL.bomb.value = this.perf.tier === 'low' ? 0 : lookFor(currentMap().id).bomb
