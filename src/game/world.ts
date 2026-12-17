@@ -1508,7 +1508,8 @@ export function buildWorld(scene: THREE.Scene): World {
   const farRidges = !currentMap().backdrop && !currentMap().fortress
   if (farRidges) buildFarRidges(scene)
   // Step 77: birds over the field and, past the far ridges, a distant battle
-  const life = buildLife(scene, farRidges)
+  // (not over the Trial's field: a duel, and the far flashes read as red smudges on a midday sky)
+  const life = buildLife(scene, farRidges && !currentMap().trial)
 
   // Everything above was placed on flat ground at y = 0: lift it onto the terrain.
   for (const child of scene.children) {

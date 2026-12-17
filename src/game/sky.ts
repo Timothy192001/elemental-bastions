@@ -117,6 +117,9 @@ export const SKIES: Record<TimeOfDay, SkyLook> = {
     cloudEdge: 0.14,
     cloudAlpha: 0.95,
     cloudLift: 0.0625,
+    // the far ridges' colours are unlit and were made for a low sun: in full daylight they stand as sunlit forest
+    // and pale blue mountains, not a dark wall round the field
+    farDim: 2.4,
   },
   // Dawn mist: a pale sun just over the hills on the other side, pink-gold horizon, thick low mist.
   dawn: {
