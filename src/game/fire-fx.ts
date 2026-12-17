@@ -40,10 +40,31 @@ export const FIRE = {
   burst: { embers: 26, sparks: 18, smoke: 10, flames: 22 },
   // Meteor shockwave: embers thrown out along the ground, and how long the crater glows.
   meteor: { embers: 60, craterGlow: 3.5 },
-  // Scorch marks: full for `full` s, gone at `life` s (MASTER_PLAN: fade after 8 s).
-  scorch: { full: 5, life: 8, max: 28 },
-  // Grass catches: small flames on the scorched grass for this long, this many per square metre.
-  grassBurn: { time: 1.6, perSqM: 0.9, max: 14 },
+  // Scorch marks: full for `full` s, gone at `life` s (MASTER_PLAN: fade after 8 s). Duel modes stretch both by
+  // construct-look.ts lingerK('scorch') (gone at 52 s); the pool was 28 and one Fire Wheel laid 19, so marks at full
+  // strength were overwritten: 96 now (tiers 48 / 72 / 96 through decals.ts).
+  scorch: { full: 5, life: 8, max: 96 },
+  // The crater glow's pool (Meteor, and in duel modes every burn scar's embers): 24, a tier's share used.
+  glowMax: 24,
+  // Grass catches: small flames on the scorched grass for this long, this many per square metre. At most `most`
+  // patches burn at once (the oldest goes out first; a held Flamethrower adds 5-6 a second).
+  grassBurn: { time: 1.6, perSqM: 0.9, max: 14, most: 24 },
+  // Duel modes: a burn scar of `minR` m or more keeps smouldering (construct-look.ts remainsLife('smoulder') s):
+  // a FEW slow wisps of thin smoke and now and then an ember. `scars` smoulder at once per tier (the oldest stops);
+  // one wisp every `every` s while young, thinning to none; at most `wisps` live wisps of this kind at once, and
+  // none while the shared smoke bus is busier than `busy` (its cap of 260 is never raised: a busy moment drops
+  // the wisps first). Embers: one every `ember` s per scar for the first `emberFor` s.
+  smoulder: {
+    minR: 0.9,
+    scars: { low: 3, medium: 6, high: 6 } as Record<FireTier, number>,
+    every: 1.4,
+    wisps: 18,
+    life: 3.2,
+    size: [14, 22] as const,
+    busy: 200,
+    ember: 2.5,
+    emberFor: 12,
+  },
   // A real light: brightness and reach (m) of a flash; how fast it flickers.
   // `rise` s to come up (a light never pops on), `fall` s for a carried light to go out once let go.
   light: { flash: 26, reach: 9, shot: 9, shotReach: 6, flashTime: 0.35, flicker: 0.28, rise: 0.05, fall: 0.18 },
@@ -124,6 +145,26 @@ export function scorchAlpha(age: number): number {
   if (age <= full) return 1
   const u = (age - full) / (life - full)
   return 1 - u * u * (3 - 2 * u)
+}
+
+/** A scorch mark's darkness with its life stretched `k` times (duel modes: construct-look.ts lingerK('scorch')). */
+export function scorchAlphaK(age: number, k: number): number {
+  return scorchAlpha(k > 0 ? age / k : age)
+}
+
+/**
+ * How strongly a smouldering scar gives off wisps (0..1) `age` s into its `life` s: steady for the first third,
+ * then thinning to nothing (it never stops at once).
+ */
+export function smoulderLevel(age: number, life: number): number {
+  if (!(life > 0) || age < 0 || age >= life) return 0
+  const u = age / life
+  return u < 1 / 3 ? 1 : 1 - (u - 1 / 3) / (2 / 3)
+}
+
+/** May one more smoulder wisp go out now? `own` wisps of this kind live, `bus` particles live on the smoke bus. */
+export function wispRoom(own: number, bus: number): boolean {
+  return own < FIRE.smoulder.wisps && bus < FIRE.smoulder.busy
 }
 
 /** How brightly a crater glows (0..1): hot at once, cooling over `time` s. */

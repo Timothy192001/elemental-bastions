@@ -8,9 +8,10 @@ import { powerCount } from './move-power.ts'
 import * as THREE from 'three'
 import type { FxBus } from './fx.ts'
 import {
-  FIRE, carryLevel, craterGlow, discPoint, flashLevel, flicker, grassFlames, perFrame, ringCount, ringFlame, ringRadius, scorchAlpha, share,
-  type FireTier,
+  FIRE, carryLevel, craterGlow, discPoint, flashLevel, flicker, grassFlames, perFrame, ringCount, ringFlame, ringRadius, scorchAlphaK, share,
+  smoulderLevel, wispRoom, type FireTier,
 } from './fire-fx.ts'
+import { constructOn, lingerK, pillarHeight, remainsLife, tall } from './construct-look.ts'
 import { HAZARDS, inMoat, surfaceAt } from './terrain.ts'
 import { GroundDecals } from './ground-decals.ts'
 
@@ -43,6 +44,38 @@ interface Ring {
   band: THREE.Mesh | null
 }
 
+/** Duel modes: fire standing where a big fire move landed (a flame band), tall round the hit, then burning low. */
+interface Pillar {
+  x: number
+  z: number
+  g: number
+  r: number
+  h: number
+  t: number
+  tall: number
+  band: THREE.Mesh
+}
+
+/** Duel modes: a burn scar that keeps smouldering (a few thin wisps, now and then an ember). */
+interface Smoulder {
+  x: number
+  z: number
+  r: number
+  t: number
+  life: number
+  wisp: number
+  ember: number
+}
+
+/** Standing fire: up in `rise` s, tall for its time, down to `low` m over `sink` s, low for `lowFor` s, out over `out` s. */
+const PILLAR = { rise: 0.15, sink: 0.6, low: 0.45, lowFor: 4, out: 0.6, most: { low: 2, medium: 4, high: 6 } as Record<FireTier, number> }
+/** flame bands for the rings and the standing fire */
+const BANDS = 8
+/** the scorch cells' colours: blotch and ring plain dark (every mode, as before), then charred brown (duel modes) */
+const SCORCH_TINTS = [[0, 0, 0, 1], [0, 0, 0, 1], [0.055, 0.042, 0.032, 1], [0.055, 0.042, 0.032, 1]] as const
+/** a duel scar's embers start this far into the glow's cooling (a warm glow, not a fresh crater's blaze) */
+const EMBER_START = 0.3
+
 interface GrassFire {
   x: number
   z: number
@@ -65,10 +98,11 @@ interface LightJob {
   held: number
 }
 
-// Scorch atlas: left half a burnt blotch (blasts), right half a burnt ring (flame rings).
+// Scorch atlas: a burnt blotch (blasts) and a burnt ring (flame rings), then the same two again (cells 2 and 3:
+// duel modes lay these in charred brown, not black, so a scar that stays reads as burnt ground on a bright field).
 function scorchAtlas(): THREE.CanvasTexture {
   const c = document.createElement('canvas')
-  c.width = 256
+  c.width = 512
   c.height = 128
   const g = c.getContext('2d') as CanvasRenderingContext2D
   g.clearRect(0, 0, 256, 128)
@@ -110,6 +144,7 @@ function scorchAtlas(): THREE.CanvasTexture {
     const d = 44 + (rnd() - 0.5) * 12
     blot(192 + Math.cos(a) * d, 64 + Math.sin(a) * d, 7 + rnd() * 9, 0.55 + rnd() * 0.35)
   }
+  g.drawImage(c, 0, 0, 256, 128, 256, 0, 256, 128)
   const t = new THREE.CanvasTexture(c)
   t.colorSpace = THREE.SRGBColorSpace
   return t
@@ -186,13 +221,23 @@ export class FireVisuals {
   private readonly rings: Ring[] = []
   private readonly bands: THREE.Mesh[] = []
   private readonly grass: GrassFire[] = []
+  private readonly pillars: Pillar[] = []
+  private readonly smoulders: Smoulder[] = []
+  /** birth times of the live smoulder wisps (a ring of FIRE.smoulder.wisps) */
+  private readonly wispBorn = new Float32Array(FIRE.smoulder.wisps).fill(-1000)
+  private wispNext = 0
+  /** the scorch / ember stretch this frame (duel modes, construct-look.ts) */
+  private scorchK = 1
+  private emberTime: number = FIRE.meteor.craterGlow
+  private readonly scorchFade = (age: number): number => scorchAlphaK(age, this.scorchK)
+  private readonly glowFade = (age: number): number => craterGlow(age, this.emberTime)
   private readonly lights: THREE.PointLight[] = []
   private readonly jobs: (LightJob | null)[] = []
   private readonly heatList: HeatSource[] = []
   private readonly carried: HeatSource[] = []
   private carriedN = 0
   /** Counts for the test hook. */
-  readonly made = { scorch: 0, rings: 0, flashes: 0, grass: 0 }
+  readonly made = { scorch: 0, rings: 0, flashes: 0, grass: 0, pillars: 0, smoulders: 0, wisps: 0, embers: 0 }
 
   constructor(
     scene: THREE.Scene,
@@ -204,11 +249,11 @@ export class FireVisuals {
     private readonly isGrass: (x: number, z: number) => boolean,
   ) {
     const atlas = scorchAtlas()
-    this.scorch = new GroundDecals(scene, FIRE.scorch.max, atlas, { strength: 0.55, key: 'eb-scorch' })
-    this.glow = new GroundDecals(scene, 6, atlas, { glow: true, strength: 1.6, key: 'eb-scorch-glow' })
+    this.scorch = new GroundDecals(scene, FIRE.scorch.max, atlas, { strength: 0.55, key: 'eb-scorch', cells: 4, tints: SCORCH_TINTS })
+    this.glow = new GroundDecals(scene, FIRE.glowMax, atlas, { glow: true, strength: 1.6, key: 'eb-scorch-glow', cells: 4 })
     // Step 62: on Low (no lights) a flash lays a short warm glow on the ground instead (built on every tier, so
     // nothing compiles when the tier changes)
-    this.flashGlow = new GroundDecals(scene, 6, atlas, { glow: true, strength: 0.9, key: 'eb-flash-glow' })
+    this.flashGlow = new GroundDecals(scene, 6, atlas, { glow: true, strength: 0.9, key: 'eb-flash-glow', cells: 4 })
     // a fixed pool of lights, always in the scene (turning lights on and off would rebuild every lit
     // material's shader); idle ones sit at zero brightness
     const most = Math.max(FIRE.lights.low, FIRE.lights.medium, FIRE.lights.high)
@@ -224,7 +269,7 @@ export class FireVisuals {
     // flame bands for the rings: an open cylinder 1 m round and 1 m tall, scaled each frame
     const geo = new THREE.CylinderGeometry(1, 1, 1, 64, 1, true)
     geo.translate(0, 0.5, 0)
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < BANDS; i++) {
       const band = new THREE.Mesh(geo, flameBandMaterial())
       band.visible = false
       band.frustumCulled = false
@@ -238,6 +283,7 @@ export class FireVisuals {
   setTier(tier: FireTier): void {
     this.tier = tier
     this.scorch.setTier(tier)
+    this.glow.setTier(tier)
     const n = FIRE.lights[tier]
     this.lights.forEach((l, i) => {
       // a light once shown stays in the scene (dark when unused): hiding it would change the light count and
@@ -264,6 +310,10 @@ export class FireVisuals {
     this.rings.length = 0
     for (const b of this.bands) b.visible = false
     this.grass.length = 0
+    for (const p of this.pillars) p.band.visible = false
+    this.pillars.length = 0
+    this.smoulders.length = 0
+    this.wispBorn.fill(-1000)
     this.scorch.clear()
     this.glow.clear()
     this.flashGlow.clear()
@@ -340,13 +390,65 @@ export class FireVisuals {
   /** A burnt patch `r` m across on the ground (not in water or on lava); grass round it catches. */
   scorchAt(x: number, z: number, r: number, ring = false): void {
     if (!this.open(x, z)) return
-    this.scorch.add(x, z, r * 2, ring ? 1 : 0, this.time)
+    if (this.scorch.add(x, z, r * 2, (ring ? 1 : 0) + this.charred(), this.time) < 0) return
     this.made.scorch++
+    this.burnAfter(x, z, r, ring)
+  }
+
+  /** A long burnt track `width` m across and `len` m long along `yaw` (three.js rotation.y; a wheel's path, a wall's
+   *  foot, a bolt's fork, a dash). One mark instead of a row of blotches. */
+  scorchLine(x: number, z: number, width: number, len: number, yaw: number): void {
+    if (!this.open(x, z)) return
+    if (this.scorch.add(x, z, width, this.charred(), this.time, len, yaw) < 0) return
+    this.made.scorch++
+    this.burnAfter(x, z, Math.min(width, len) * 0.5, false)
+  }
+
+  /** Duel modes lay the charred-brown cells (2, 3); every other mode the plain dark ones, exactly as before. */
+  private charred(): number {
+    return constructOn() ? 2 : 0
+  }
+
+  /** What a fresh scar does next: grass catches; in duel modes a big one glows with embers and smoulders. */
+  private burnAfter(x: number, z: number, r: number, ring: boolean): void {
     const flames = grassFlames(ring ? r * 0.6 : r, this.isGrass(x, z), this.tier)
     if (flames > 0) {
-      this.grass.push({ x, z, r, t: 0, carry: 0, rate: flames / FIRE.grassBurn.time * 3 })
+      // duel modes: the same flames spread over a longer burn (construct-look.ts lingerK('burn'))
+      const time = FIRE.grassBurn.time * lingerK('burn')
+      if (this.grass.length >= FIRE.grassBurn.most) this.grass.shift()
+      this.grass.push({ x, z, r, t: 0, carry: 0, rate: flames / time * 3 })
       this.made.grass++
     }
+    if (!constructOn() || r < FIRE.smoulder.minR) return
+    // embers glowing in the scar's middle, cooling over about 11 s (the crater glow's curve)
+    this.glow.add(x, z, ring ? r * 2 : Math.min(r * 1.2, 3.2), ring ? 1 : 0, this.time - this.emberTime * EMBER_START)
+    const life = remainsLife('smoulder')
+    if (!(life > 0)) return
+    if (this.smoulders.length >= FIRE.smoulder.scars[this.tier]) this.smoulders.shift()
+    this.smoulders.push({ x, z, r, t: 0, life: life * (0.8 + Math.random() * 0.4), wisp: Math.random() * FIRE.smoulder.every, ember: Math.random() * FIRE.smoulder.ember })
+    this.made.smoulders++
+  }
+
+  /**
+   * Duel modes: fire standing where a big fire move landed (Lightning's strike, the Fire Wheel's end, a Meteor or
+   * Fireball, the ground pound). A flame band `pillarHeight(size)` m tall (2-3 fighters) inside the blast column,
+   * up in 0.15 s; tall only round the hit (it does not burn: construct-look.ts remainsLife('pillar')), then low
+   * flames over its scar for 4 s. Nothing in other modes, or when the band pool or the tier's share is busy.
+   */
+  pillar(x: number, z: number, size: number): void {
+    const h = pillarHeight(size)
+    if (!(h > 0) || !this.open(x, z)) return
+    if (this.pillars.length >= PILLAR.most[this.tier]) return
+    const band = this.freeBand()
+    if (!band) return
+    band.visible = true
+    ;(band.material as THREE.ShaderMaterial).uniforms.uSeed.value = Math.random() * 100
+    this.pillars.push({ x, z, g: surfaceAt(x, z), r: 0.5 + 0.4 * Math.min(size, 2.2), h, t: 0, tall: remainsLife('pillar'), band })
+    this.made.pillars++
+  }
+
+  private freeBand(): THREE.Mesh | null {
+    return this.bands.find((b) => !b.visible && !this.rings.some((r) => r.band === b) && !this.pillars.some((p) => p.band === b)) ?? null
   }
 
   /** The meteor's crater: a scorch with a glowing middle that cools. */
@@ -368,8 +470,10 @@ export class FireVisuals {
       y: ground + spec.y,
       r0: spec.r0,
       r1,
-      time: spec.time,
-      height: spec.height,
+      time: kind === 'ground' && constructOn() ? spec.time * 0.6 : spec.time,
+      // duel modes: the band stands twice as tall (construct-look.ts) and a ground ring reaches its edge in 0.33 s, closer
+      // to the moment its hit lands (the hit is at the cast)
+      height: spec.height * tall('flamering'),
       t: 0,
       acc: 0,
       // the spin's flames reach the grass round you; the ground ring burns where it ends
@@ -377,7 +481,7 @@ export class FireVisuals {
       scorched: false,
       ground,
       onGround: kind === 'ground',
-      band: this.bands.find((b) => !b.visible && !this.rings.some((r) => r.band === b)) ?? null,
+      band: this.freeBand(),
     })
     const band = this.rings[this.rings.length - 1].band
     if (band) {
@@ -463,11 +567,14 @@ export class FireVisuals {
         this.rings.splice(i, 1)
       }
     }
-    // grass catching: small flames for a moment, then a little smoke
+    this.updatePillars(dt, time)
+    this.updateSmoulders(dt)
+    // grass catching: small flames for a moment, then a little smoke (duel modes: a longer, lower burn)
+    const burnTime = FIRE.grassBurn.time * lingerK('burn')
     for (let i = this.grass.length - 1; i >= 0; i--) {
       const g = this.grass[i]
       g.t += dt
-      const left = 1 - g.t / FIRE.grassBurn.time
+      const left = 1 - g.t / burnTime
       if (left <= 0) {
         this.grass.splice(i, 1)
         continue
@@ -484,8 +591,11 @@ export class FireVisuals {
       }
     }
     // scorch fade and the crater glow
-    this.scorch.fade(time, scorchAlpha)
-    this.glow.fade(time, (age) => craterGlow(age, FIRE.meteor.craterGlow))
+    // duel modes: scars stay x6.5 (full 32 s, gone at 52 s), embers glow about 11 s (construct-look.ts)
+    this.scorchK = lingerK('scorch')
+    this.emberTime = FIRE.meteor.craterGlow * lingerK('ember')
+    this.scorch.fade(time, this.scorchFade)
+    this.glow.fade(time, this.glowFade)
     this.flashGlow.fade(time, (age) => flashLevel(age, FIRE.lowGlow.time))
     // lights
     const n = FIRE.lights[this.tier]
@@ -510,8 +620,93 @@ export class FireVisuals {
     }
   }
 
+  private updatePillars(dt: number, time: number): void {
+    for (let i = this.pillars.length - 1; i >= 0; i--) {
+      const p = this.pillars[i]
+      p.t += dt
+      const P = PILLAR
+      const t = p.t
+      const end = P.rise + p.tall + P.sink + P.lowFor + P.out
+      if (t >= end) {
+        p.band.visible = false
+        this.pillars.splice(i, 1)
+        continue
+      }
+      // height: up fast, tall round the hit, down to a low burn, then out
+      let h: number
+      let lv = 1
+      if (t < P.rise) h = p.h * (0.25 + 0.75 * (t / P.rise))
+      else if (t < P.rise + p.tall) h = p.h
+      else if (t < P.rise + p.tall + P.sink) {
+        const u = (t - P.rise - p.tall) / P.sink
+        h = p.h + (P.low - p.h) * (1 - (1 - u) * (1 - u))
+      } else {
+        h = P.low
+        lv = Math.min(0.6, (end - t) / P.out)
+      }
+      // a little under full: additive flame on a bright field must not burn out to white
+      lv *= 0.82
+      const u = p.band.material as THREE.ShaderMaterial
+      u.uniforms.uTime.value = time
+      u.uniforms.uLevel.value = lv
+      p.band.position.set(p.x, p.g - 0.1, p.z)
+      const rr = h > 1 ? p.r : p.r * 1.4
+      p.band.scale.set(rr, h, rr)
+      // a few tongues tearing off the top while it stands tall
+      if (h > 1.5 && Math.random() < dt * 14) {
+        const a = Math.random() * Math.PI * 2
+        this.fx.flame(p.x + Math.cos(a) * p.r * 0.7, p.g + h * 0.8, p.z + Math.sin(a) * p.r * 0.7, Math.cos(a) * 0.4, 2 + Math.random() * 2, Math.sin(a) * 0.4, 0.35, 14 + Math.random() * 8)
+      }
+    }
+  }
+
+  private updateSmoulders(dt: number): void {
+    if (this.smoulders.length === 0) return
+    const S = FIRE.smoulder
+    let own = 0
+    for (let i = 0; i < this.wispBorn.length; i++) if (this.time - this.wispBorn[i] < S.life) own++
+    for (let i = this.smoulders.length - 1; i >= 0; i--) {
+      const m = this.smoulders[i]
+      m.t += dt
+      const lv = smoulderLevel(m.t, m.life)
+      if (lv <= 0) {
+        this.smoulders.splice(i, 1)
+        continue
+      }
+      m.wisp -= dt * lv
+      if (m.wisp <= 0) {
+        m.wisp += S.every * (0.7 + Math.random() * 0.6)
+        if (wispRoom(own, this.smoke.live)) {
+          const [ox, oz] = discPoint(m.r * 0.7, Math.random(), Math.random())
+          const px = m.x + ox
+          const pz = m.z + oz
+          // thin pale-grey smoke, rising slowly and leaning a little with the breeze
+          this.smoke.smoke(px, surfaceAt(px, pz) + 0.15, pz, 0.25 + Math.random() * 0.2, 0.45 + Math.random() * 0.3, 0.1 + Math.random() * 0.2,
+            S.life, S.size[0] + Math.random() * (S.size[1] - S.size[0]), 0.62)
+          this.wispBorn[this.wispNext] = this.time
+          this.wispNext = (this.wispNext + 1) % this.wispBorn.length
+          own++
+          this.made.wisps++
+        }
+      }
+      if (m.t < S.emberFor) {
+        m.ember -= dt
+        if (m.ember <= 0) {
+          m.ember += S.ember * (0.6 + Math.random() * 0.8)
+          const [ox, oz] = discPoint(m.r * 0.6, Math.random(), Math.random())
+          const g = surfaceAt(m.x + ox, m.z + oz)
+          this.fx.emberFall(m.x + ox, g + 0.1, m.z + oz, (Math.random() - 0.5) * 0.6, 0.8 + Math.random() * 0.8, (Math.random() - 0.5) * 0.6, g)
+          this.made.embers++
+        }
+      }
+    }
+  }
+
   /** Live counts (test hook). */
-  info(): { rings: number; grass: number; lightsOn: number } {
-    return { rings: this.rings.length, grass: this.grass.length, lightsOn: this.lights.filter((l) => l.visible && l.intensity > 0).length }
+  info(): { rings: number; grass: number; lightsOn: number; pillars: number; smoulders: number; scorch: number; emberMarks: number } {
+    return {
+      rings: this.rings.length, grass: this.grass.length, lightsOn: this.lights.filter((l) => l.visible && l.intensity > 0).length,
+      pillars: this.pillars.length, smoulders: this.smoulders.length, scorch: this.scorch.showing(), emberMarks: this.glow.showing(),
+    }
   }
 }

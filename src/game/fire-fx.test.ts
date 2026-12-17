@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { COMBOS } from './combo.ts'
 import {
   FIRE, bladeFx, carryLevel, bladeShowing, craterGlow, discPoint, flameColor, flashLevel, flicker, grassFlames, heatGlow, perFrame, ringCount,
-  ringFlame, ringRadius, scorchAlpha, share, tipGlow,
+  ringFlame, ringRadius, scorchAlpha, scorchAlphaK, share, smoulderLevel, tipGlow, wispRoom,
 } from './fire-fx.ts'
 
 const close = (a: number, b: number, eps = 1e-6) => Math.abs(a - b) <= eps
@@ -147,3 +147,34 @@ assert.ok(carryLevel(0, 0.1) < 0.05, 'a carried light starts dark')
 assert.equal(carryLevel(1, 0.1), 1)
 assert.ok(carryLevel(1, -FIRE.light.fall / 2) > 0.4 && carryLevel(1, -FIRE.light.fall / 2) < 0.6, 'and fades out when let go')
 assert.equal(carryLevel(1, -FIRE.light.fall), 0)
+
+// ---- duel modes: scars that stay, embers, smoulder (writer 3) ----
+{
+  assert.equal(scorchAlphaK(30, 6.5), 1, 'a duel scar is still full at 30 s')
+  assert.ok(scorchAlphaK(45, 6.5) > 0 && scorchAlphaK(45, 6.5) < 1, 'fading at 45 s')
+  assert.equal(scorchAlphaK(52, 6.5), 0, 'gone at 52 s')
+  for (let t = 0; t < 60; t += 0.5) assert.equal(scorchAlphaK(t, 1), scorchAlpha(t), 'k 1 is the old fade')
+  assert.ok(FIRE.scorch.max >= 72, 'room for a fight of scars')
+  // the smoulder thins out, never cuts off
+  const L = 40
+  assert.equal(smoulderLevel(0, L), 1)
+  assert.equal(smoulderLevel(L / 3 - 0.01, L), 1)
+  let prev = 1
+  for (let t = L / 3; t < L; t += 0.5) {
+    const v = smoulderLevel(t, L)
+    assert.ok(v <= prev + 1e-9 && v >= 0)
+    assert.ok(prev - v < 0.05, 'no sudden stop')
+    prev = v
+  }
+  assert.equal(smoulderLevel(L, L), 0)
+  assert.equal(smoulderLevel(5, 0), 0, 'no smoulder with the look off')
+  // a hard cap on its own wisps, and the shared bus's cap is respected first
+  assert.ok(wispRoom(0, 0))
+  assert.ok(!wispRoom(FIRE.smoulder.wisps, 0))
+  assert.ok(!wispRoom(0, FIRE.smoulder.busy))
+  assert.ok(FIRE.smoulder.busy < 260 && FIRE.smoulder.wisps <= 30, 'well inside the smoke bus')
+  // what the wisps add at most: scars x (life / every) can never pass the cap
+  assert.ok(FIRE.smoulder.scars.medium * (FIRE.smoulder.life / FIRE.smoulder.every) <= FIRE.smoulder.wisps)
+  assert.ok(FIRE.grassBurn.most >= 12 && FIRE.grassBurn.most <= 32)
+  console.log('fire-fx duel linger tests passed')
+}

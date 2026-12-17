@@ -215,6 +215,17 @@ export class GuardWalls {
   }
 }
 
+/** The guard's element wall shader on another shape (the duel Fire Wall's curtain, kit-run.ts): the same program
+ *  (identical source), so nothing new compiles; colours dimmed by `dim` (additive on a bright field). */
+export function elementWallMaterial(el: ElementId, dim = 1): { mat: THREE.ShaderMaterial; u: Slot['u'] } {
+  const [a, b, c] = COLORS[el]
+  const u = {
+    uTime: { value: 0 }, uLevel: { value: 0 }, uFlash: { value: 0 }, uEl: { value: EL_ID[el] },
+    uA: { value: new THREE.Color(a).multiplyScalar(dim) }, uB: { value: new THREE.Color(b).multiplyScalar(dim) }, uC: { value: new THREE.Color(c).multiplyScalar(dim) },
+  }
+  return { mat: wallMaterial(u), u }
+}
+
 const NOISE = /* glsl */ `
   float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float vn(vec2 p) {
