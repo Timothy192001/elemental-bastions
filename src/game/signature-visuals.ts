@@ -7,10 +7,13 @@ import { SIGNATURE, funnelRadius, spikeRise, tornadoLevel, whipPoint } from './s
 import { waterMaterial } from './water-visuals.ts'
 import { rockGeometry, rockMaterial, spikeGeometry } from './earth-visuals.ts'
 import { surfaceAt } from './terrain.ts'
+import { spikeSize } from './construct-look.ts'
 
 const WHIP_SEGS = 30
 const WHIP_SIDES = 8
-const SPIKES = 3
+// Fissure / Earth Pillar spikes standing at once: one instanced mesh (they were 3 separate meshes; a pound, a
+// pillar and a dash slab in the same second used to steal each other's spike)
+const SPIKES = 16
 const TWISTERS = 2
 const DEBRIS = 26
 
@@ -30,6 +33,8 @@ const _b = new THREE.Vector3()
 const _m = new THREE.Matrix4()
 const _q = new THREE.Quaternion()
 const _s = new THREE.Vector3()
+const _p = new THREE.Vector3()
+const _e = new THREE.Euler()
 
 // The tornado funnel: an open, flaring tube whose dusty streaks spin round it and run upward. It sways
 // (the top lags the foot) and fades in at the foot and out at the top.
@@ -105,7 +110,8 @@ export class SignatureVisuals {
   private readonly whipMat: THREE.ShaderMaterial
   private readonly pts: THREE.Vector3[] = Array.from({ length: WHIP_SEGS + 1 }, () => new THREE.Vector3())
   // ---- fissure spikes ----
-  private readonly spikes: { mesh: THREE.Mesh; t: number; x: number; z: number; g: number; tilt: number; size: number }[] = []
+  private readonly spikes: { t: number; x: number; z: number; g: number; tilt: number; yaw: number; size: number }[] = []
+  private readonly spikeMesh: THREE.InstancedMesh
   // ---- tornadoes ----
   private readonly funnels: { outer: THREE.Mesh; inner: THREE.Mesh; tw: Twister | null; px: number; pz: number }[] = []
   private readonly debris: THREE.InstancedMesh
@@ -142,14 +148,14 @@ export class SignatureVisuals {
     scene.add(this.whip)
 
     const rock = rockMaterial()
-    const sg = spikeGeometry()
-    for (let i = 0; i < SPIKES; i++) {
-      const mesh = new THREE.Mesh(sg, rock)
-      mesh.castShadow = true
-      mesh.visible = false
-      scene.add(mesh)
-      this.spikes.push({ mesh, t: -1, x: 0, z: 0, g: 0, tilt: 0, size: 1 })
-    }
+    // the same material as the tornado's debris below (also instanced), so no shader of its own
+    this.spikeMesh = new THREE.InstancedMesh(spikeGeometry(), rock, SPIKES)
+    this.spikeMesh.castShadow = true
+    this.spikeMesh.count = 0
+    this.spikeMesh.frustumCulled = false
+    this.spikeMesh.userData.construct = 'spike'
+    scene.add(this.spikeMesh)
+    for (let i = 0; i < SPIKES; i++) this.spikes.push({ t: -1, x: 0, z: 0, g: 0, tilt: 0, yaw: 0, size: 1 })
 
     const fg = funnelGeometry()
     for (let i = 0; i < TWISTERS; i++) {
@@ -176,10 +182,8 @@ export class SignatureVisuals {
 
   clear(): void {
     this.whip.visible = false
-    for (const s of this.spikes) {
-      s.t = -1
-      s.mesh.visible = false
-    }
+    for (const s of this.spikes) s.t = -1
+    this.spikeMesh.count = 0
     this.twisters.length = 0
     for (const f of this.funnels) {
       f.tw = null
@@ -249,13 +253,13 @@ export class SignatureVisuals {
     let s = this.spikes.find((k) => k.t < 0)
     if (!s) s = this.spikes.reduce((a, b) => (a.t > b.t ? a : b))
     s.t = 0
-    s.size = size
+    // in a one-on-one a spike stands taller and fatter (construct-look.ts), read here, where it is placed
+    s.size = spikeSize(size)
     s.x = x
     s.z = z
     s.g = surfaceAt(x, z)
     s.tilt = (Math.random() - 0.5) * 0.3
-    s.mesh.rotation.set(s.tilt, Math.random() * Math.PI * 2, -s.tilt * 0.6)
-    s.mesh.visible = true
+    s.yaw = Math.random() * Math.PI * 2
   }
 
   // ---------------- tornado ----------------
@@ -273,21 +277,25 @@ export class SignatureVisuals {
   update(dt: number, time: number): void {
     this.whipMat.uniforms.uTime.value = time
     const f = SIGNATURE.fissure
+    let shown = 0
     for (const s of this.spikes) {
       if (s.t < 0) continue
       s.t += dt
       const k = spikeRise(s.t)
       if (k < 0) {
         s.t = -1
-        s.mesh.visible = false
         continue
       }
       // a fat, tall spike, buried a little so its foot sits in the ground; it shakes as it bursts out
       const shake = s.t < f.rise + 0.1 ? Math.sin(s.t * 90) * 0.05 : 0
       const sz = s.size
-      s.mesh.position.set(s.x + shake * sz, s.g - 0.4 * sz - (1 - k) * f.height * sz, s.z)
-      s.mesh.scale.set(0.95 * sz, (f.height + 0.4) * sz, 0.95 * sz)
+      _p.set(s.x + shake * sz, s.g - 0.4 * sz - (1 - k) * f.height * sz, s.z)
+      _q.setFromEuler(_e.set(s.tilt, s.yaw, -s.tilt * 0.6))
+      _s.set(0.95 * sz, (f.height + 0.4) * sz, 0.95 * sz)
+      this.spikeMesh.setMatrixAt(shown++, _m.compose(_p, _q, _s))
     }
+    if (shown > 0 || this.spikeMesh.count > 0) this.spikeMesh.instanceMatrix.needsUpdate = true
+    this.spikeMesh.count = shown
     // tornadoes: each funnel follows its twister
     let d = 0
     for (let i = 0; i < this.funnels.length; i++) {

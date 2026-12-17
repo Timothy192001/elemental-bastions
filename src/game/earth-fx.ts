@@ -26,6 +26,11 @@ export const EARTH = {
   pebbles: { count: 12, ahead: 1.2 },
   // The slam's ring of spikes: how many, ring radius, height, base width; rise, hold and sink times (s).
   spikes: { count: 10, radius: 2.1, height: 1.35, width: 0.3, rise: 0.12, hold: 0.85, sink: 0.45, stagger: 0.025 },
+  // Spike rings standing at once (the ground pound's two rings and the Fissure's side spikes need more than two).
+  rings: 4,
+  // A tall ring stands between a close camera and the fighter inside it: the spikes within `from` radians of the
+  // line to a viewer nearer than `near` m keep only `low` of their height, back to full by `to` radians.
+  open: { near: 10, from: 0.5, to: 1.0, low: 0.35 },
   // Rock chunks (meshes): how long one lasts, and how many on each tier at once.
   chunk: { life: 2.4, fade: 0.5, bounce: 0.32, friction: 0.6 },
   chunks: { low: 16, medium: 32, high: 48 } as Record<EarthTier, number>,
@@ -34,7 +39,8 @@ export const EARTH = {
   // Dust per burst for each size of event.
   dust: { small: 6, medium: 12, big: 22 },
   // Wall rising in segments: how many, time each takes to rise, delay between them; crumble at the end.
-  wall: { segments: 5, rise: 0.32, stagger: 0.06 },
+  // (stagger was 0.06: the whole wall is now up in 0.38 s instead of 0.44 s)
+  wall: { segments: 5, rise: 0.32, stagger: 0.03 },
   // The rolling boulder: dust and grass pressed per metre rolled; a bounce over bumps.
   boulder: { dustPerMetre: 2.2, chipsPerMetre: 1.2 },
   // Camera shake: full within `near` m of the player, nothing past `far`.
@@ -90,6 +96,22 @@ export function spikeHeight(t: number, i = 0): number {
 export function spikeLife(n: number = EARTH.spikes.count): number {
   const { rise, hold, sink, stagger } = EARTH.spikes
   return rise + hold + sink + (n - 1) * stagger
+}
+
+/**
+ * The share of its height a ring spike keeps for a viewer: 1 everywhere, except toward a viewer close to the ring,
+ * where the ring parts (low spikes) so it never hides the fighter inside it or stands in the lens. `spike` and
+ * `view` are headings from the ring's middle (radians, atan2(x, z)); `dist` is the viewer's distance from it (m).
+ */
+export function spikeOpen(spike: number, view: number, dist: number): number {
+  const o = EARTH.open
+  if (dist >= o.near) return 1
+  let d = Math.abs(spike - view) % (Math.PI * 2)
+  if (d > Math.PI) d = Math.PI * 2 - d
+  if (d >= o.to) return 1
+  if (d <= o.from) return o.low
+  const u = (d - o.from) / (o.to - o.from)
+  return o.low + (1 - o.low) * u * u * (3 - 2 * u)
 }
 
 /** A rock chunk's size share at `t` s: full, then sinking away over the last `fade` s. */

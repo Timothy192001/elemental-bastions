@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {
-  EARTH, GROUND_TINT, alongPath, dustFromGround, gritFromGround, rockTint, bladeFx, bounce, chunkScale, dustColor, markAlpha, shakeAt, share, spikeHeight, spikeLife, spikeSpot, wallRise,
+  EARTH, GROUND_TINT, alongPath, dustFromGround, gritFromGround, rockTint, bladeFx, bounce, chunkScale, dustColor, markAlpha, shakeAt, share, spikeHeight, spikeLife, spikeOpen, spikeSpot, wallRise,
 } from './earth-fx.ts'
 import { COMBOS } from './combo.ts'
 
@@ -37,6 +37,35 @@ assert.equal(spikeHeight(spikeLife(1) + 0.01), 0)
 assert.ok(spikeHeight(0.05, 0) > spikeHeight(0.05, 4))
 assert.equal(spikeHeight(spikeLife() + 0.01, EARTH.spikes.count - 1), 0)
 assert.ok(spikeLife() < 2, 'spikes are gone well before the next slam can come')
+// a short ring (the Fissure's four side spikes) is gone sooner than a full one, never later
+assert.ok(spikeLife(4) < spikeLife())
+// the pound's two rings, a slam's and a Fissure's side spikes can all stand at once
+assert.ok(EARTH.rings >= 4)
+// a tall ring parts toward a close viewer: low spikes on the viewer's side, full height round the back and the
+// sides, the change smooth; a far viewer (a side-on camera, the foe's view across the field) sees the whole ring
+{
+  const o = EARTH.open
+  assert.equal(spikeOpen(0, 0, 6.7), o.low)
+  assert.equal(spikeOpen(0.3, 0, 6.7), o.low)
+  assert.equal(spikeOpen(-0.3, 0, 6.7), o.low)
+  assert.equal(spikeOpen(Math.PI, 0, 6.7), 1)
+  assert.equal(spikeOpen(Math.PI / 2, 0, 6.7), 1)
+  assert.equal(spikeOpen(-Math.PI / 2, 0, 6.7), 1)
+  // headings wrap: 3.1 and -3.1 rad are neighbours
+  assert.equal(spikeOpen(3.1, -3.1, 6.7), o.low)
+  assert.equal(spikeOpen(0.2 + Math.PI * 6, 0, 6.7), o.low)
+  let prev: number = o.low
+  for (let a = o.from; a <= o.to + 1e-9; a += 0.02) {
+    const k = spikeOpen(a, 0, 6.7)
+    assert.ok(k >= prev - 1e-9 && k >= o.low && k <= 1, 'rises smoothly from low to full')
+    assert.ok(Math.abs(k - spikeOpen(-a, 0, 6.7)) < 1e-9, 'the same both sides')
+    prev = k
+  }
+  for (const a of [0, 0.4, 1, 2, 3]) assert.equal(spikeOpen(a, 0, o.near), 1)
+  for (const a of [0, 0.4, 1, 2, 3]) assert.equal(spikeOpen(a, 0, 40), 1)
+  // the chase camera sits about 6.7 m behind the player: well inside `near`
+  assert.ok(o.near > 6.7 * 1.3 && o.low > 0.2 && o.low < 0.5)
+}
 
 // chunks: full size, then shrink into the ground at the end of their life
 assert.equal(chunkScale(0.1), 1)
@@ -63,6 +92,9 @@ assert.equal(shakeAt(0.5, 40), 0)
 assert.ok(wallRise(0.1, 2) > wallRise(0.1, 0))
 for (let i = 0; i < EARTH.wall.segments; i++) assert.equal(wallRise(0.5, i), 1)
 assert.equal(wallRise(0, 2), 0)
+// since the constructs pass the whole wall is up in 0.4 s (the stagger went from 0.06 to 0.03 s a segment)
+for (let i = 0; i < EARTH.wall.segments; i++) assert.equal(wallRise(0.4, i), 1)
+assert.ok(wallRise(0.03, 0) === 0 && wallRise(0.07, 0) > 0, 'the end segments still start after the middle')
 
 // dust along a rolling path carries fractions so none are lost
 let carry = 0

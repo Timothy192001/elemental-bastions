@@ -7,7 +7,8 @@ import { powerCount } from './move-power.ts'
 import * as THREE from 'three'
 import type { FxBus } from './fx.ts'
 import { GroundDecals } from './ground-decals.ts'
-import { EARTH, bounce, chunkScale, dustFromGround, gritFromGround, rockTint, markAlpha, share, spikeHeight, spikeLife, spikeSpot, type EarthTier } from './earth-fx.ts'
+import { EARTH, bounce, chunkScale, dustFromGround, gritFromGround, rockTint, markAlpha, share, spikeHeight, spikeLife, spikeOpen, spikeSpot, type EarthTier } from './earth-fx.ts'
+import { constructOn, tall, wide } from './construct-look.ts'
 import { surfaceAt } from './terrain.ts'
 import { ROCK_LOOK, chunkShape, creaseNormals, faceUvs, rockShade, spikeSoil } from './rock-look.ts'
 
@@ -242,6 +243,8 @@ interface Chunk {
 interface SpikeRing {
   x: number
   z: number
+  /** how many spikes (at most EARTH.spikes.count) */
+  n: number
   ground: number[]
   angles: number[]
   dists: number[]
@@ -250,7 +253,7 @@ interface SpikeRing {
   t: number
 }
 
-const MAX_RINGS = 2
+const MAX_RINGS = EARTH.rings
 
 export class EarthVisuals {
   private tier: EarthTier = 'medium'
@@ -285,6 +288,7 @@ export class EarthVisuals {
     patchRock(spikeMat)
     this.spikeMesh = new THREE.InstancedMesh(spikeGeometry(), spikeMat, EARTH.spikes.count * MAX_RINGS)
     this.spikeMesh.castShadow = true
+    this.spikeMesh.userData.construct = 'spike-ring'
     this.m4.makeScale(0, 0, 0)
     for (const mesh of [this.chunkMesh, this.spikeMesh]) {
       for (let i = 0; i < mesh.count; i++) mesh.setMatrixAt(i, this.m4)
@@ -408,12 +412,19 @@ export class EarthVisuals {
 
   // ---------------- spikes ----------------
 
-  /** The combo slam's ring of rock spikes bursting up round (x, z). */
-  spikes(x: number, z: number, scale = 1): void {
-    const n = EARTH.spikes.count
-    const ring: SpikeRing = { x, z, ground: [], angles: [], dists: [], tilt: [], size: [], t: 0 }
+  /** Where the picture is seen from (the camera, set by the game each tick): a tall ring parts toward it. */
+  viewX = 0
+  viewZ = 1e6
+
+  /**
+   * The combo slam's ring of rock spikes bursting up round (x, z): spikes `scale` times the usual size on a ring
+   * of `radius` m (the usual ring grown by `scale` unless given), `count` of them (at most EARTH.spikes.count).
+   */
+  spikes(x: number, z: number, scale = 1, radius = EARTH.spikes.radius * scale, count: number = EARTH.spikes.count): void {
+    const n = Math.max(1, Math.min(EARTH.spikes.count, Math.round(count)))
+    const ring: SpikeRing = { x, z, n, ground: [], angles: [], dists: [], tilt: [], size: [], t: 0 }
     for (let i = 0; i < n; i++) {
-      const s = spikeSpot(i, n, EARTH.spikes.radius * scale, Math.random())
+      const s = spikeSpot(i, n, radius, Math.random())
       ring.angles.push(s.angle)
       ring.dists.push(s.dist)
       ring.ground.push(surfaceAt(x + Math.sin(s.angle) * s.dist, z + Math.cos(s.angle) * s.dist))
@@ -489,12 +500,17 @@ export class EarthVisuals {
     if (this.rings.length === 0 && this.spikesShown === 0) return
     for (let i = this.rings.length - 1; i >= 0; i--) {
       this.rings[i].t += dt
-      if (this.rings[i].t >= spikeLife()) this.rings.splice(i, 1)
+      if (this.rings[i].t >= spikeLife(this.rings[i].n)) this.rings.splice(i, 1)
     }
-    const per = EARTH.spikes.count
+    // a one-on-one (construct-look.ts): the spikes stand far taller and thicker, and part toward a close camera
+    const big = constructOn()
+    const kh = tall('ring')
+    const kw = wide('ring')
     let k = 0
     for (const r of this.rings) {
-      for (let j = 0; j < per; j++, k++) {
+      const view = big ? Math.atan2(this.viewX - r.x, this.viewZ - r.z) : 0
+      const viewD = big ? Math.hypot(this.viewX - r.x, this.viewZ - r.z) : 0
+      for (let j = 0; j < r.n; j++, k++) {
         const h = spikeHeight(r.t, j)
         if (h <= 0) {
           this.m4.makeScale(0, 0, 0)
@@ -507,27 +523,32 @@ export class EarthVisuals {
           this.q2.setFromAxisAngle(this.up, a * 3.1)
           this.q.multiply(this.q2)
           const size = r.size[j]
-          const tall = EARTH.spikes.height * size
-          // the spike's base sits a little below the ground; it pushes up out of it
-          this.p.set(r.x + Math.sin(a) * d, r.ground[j] - tall * (1 - h) - 0.1, r.z + Math.cos(a) * d)
-          this.s.set(EARTH.spikes.width * size, tall, EARTH.spikes.width * size)
+          const high = EARTH.spikes.height * size * kh * (big ? spikeOpen(a, view, viewD) : 1)
+          const fat = EARTH.spikes.width * size * kw
+          // the spike's base sits a little below the ground; it pushes up out of it. A fat leaning spike's foot
+          // would lift clear of the ground on its high side, so the big ones go deeper by that much.
+          // (plus the 8% it overshoots by as it bursts up)
+          const sink = big ? fat * 1.3 * Math.sin(r.tilt[j]) + high * 0.08 : 0
+          this.p.set(r.x + Math.sin(a) * d, r.ground[j] - (high + sink) * (1 - h) - 0.1 - sink, r.z + Math.cos(a) * d)
+          this.s.set(fat, high + sink, fat)
           this.m4.compose(this.p, this.q, this.s)
         }
         this.spikeMesh.setMatrixAt(k, this.m4)
       }
     }
+    const n = k
     for (; k < this.spikesShown; k++) {
       this.m4.makeScale(0, 0, 0)
       this.spikeMesh.setMatrixAt(k, this.m4)
     }
     this.spikeMesh.instanceMatrix.needsUpdate = true
-    this.spikesShown = this.rings.length * per
+    this.spikesShown = n
   }
 
   /** Live counts (test hook). */
   info(): { chunks: number; spikes: number } {
     let spikes = 0
-    for (const r of this.rings) for (let j = 0; j < EARTH.spikes.count; j++) if (spikeHeight(r.t, j) > 0) spikes++
+    for (const r of this.rings) for (let j = 0; j < r.n; j++) if (spikeHeight(r.t, j) > 0) spikes++
     return { chunks: this.chunks.length, spikes }
   }
 }
@@ -585,5 +606,6 @@ export function stoneWall(): THREE.Group {
     block.userData.top = block.position.y
     g.add(block)
   }
+  g.userData.construct = 'stone-wall'
   return g
 }
