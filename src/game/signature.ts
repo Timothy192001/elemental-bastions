@@ -36,9 +36,9 @@ export const SIGNATURE = {
 } as const
 
 /** The energy after `dt` s; `idle` is how long since a signature move last used energy. */
-export function stepEnergy(energy: number, dt: number, idle: number): number {
+export function stepEnergy(energy: number, dt: number, idle: number, delay: number = SIGNATURE.energy.delay): number {
   const e = SIGNATURE.energy
-  if (idle < e.delay) return energy
+  if (idle < delay) return energy
   return Math.min(e.max, energy + e.regen * dt)
 }
 

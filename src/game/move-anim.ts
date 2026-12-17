@@ -114,3 +114,14 @@ export const LEG_CLIPS = new Set([
 export function castOnTheMove(clip: string): boolean {
   return !LEG_CLIPS.has(clip)
 }
+
+/** A rooted cast (Trial 17 Dec): a whole-body cast holds its ground to the strike and this follow-through after it,
+ *  at most `rootMax` s, so a bot's feet do not skate under a stomp it throws on the run. */
+export const ROOT_CAST = { follow: 0.25, rootMax: 0.9 }
+
+/** Seconds a fighter casting `clip` (landing `lead` s in) stands its ground: 0 for an arm move cast on the run. */
+export function rootTime(clip: string, lead: number): number {
+  if (castOnTheMove(clip)) return 0
+  const hit = KATA_HIT[clip] ?? 0.2
+  return Math.min(ROOT_CAST.rootMax, hit / castPace(clip, lead) + ROOT_CAST.follow)
+}

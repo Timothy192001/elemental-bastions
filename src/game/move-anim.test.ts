@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { ART_CLIP, BEND_CLIP, CAST, KATA_HIT, KIT_CLIP, SIG_CLIP, LEG_CLIPS, bendClip, castOnTheMove, castPace, kitClip } from './move-anim.ts'
+import { ART_CLIP, BEND_CLIP, CAST, KATA_HIT, KIT_CLIP, SIG_CLIP, LEG_CLIPS, bendClip, castOnTheMove, castPace, kitClip, rootTime, ROOT_CAST } from './move-anim.ts'
 
 const ELS = ['fire', 'water', 'earth', 'air'] as const
 
@@ -44,5 +44,11 @@ assert.equal(castPace('Spell_Simple_Shoot', 0.2), 1)
 assert.ok(castOnTheMove('Kata_Punch') && castOnTheMove('Kata_WaterJet') && castOnTheMove('Kata_Lightning'))
 assert.ok(!castOnTheMove('Kata_FrontKick') && !castOnTheMove('Kata_AxeKick') && !castOnTheMove('Kata_EarthWall'))
 for (const c of LEG_CLIPS) assert.ok(KATA_HIT[c] > 0, c)
+// a stomp cast holds its ground to the strike and a little after; an arm move runs on
+assert.equal(rootTime('Kata_Punch', 0.1), 0)
+for (const c of LEG_CLIPS) {
+  const r = rootTime(c, 0.1)
+  assert.ok(r > ROOT_CAST.follow && r <= ROOT_CAST.rootMax, `${c} ${r}`)
+}
 
 console.log('move-anim ok')

@@ -4,7 +4,7 @@ import { windowGlow } from './city-weather.ts'
 import { lookFor } from './map-look.ts'
 import { GROUND_DETAIL, ROCK_SWAPS } from './nature.ts'
 import * as THREE from 'three'
-import { ART_CLIP, BEND_CLIP, SIG_CLIP, kitClip } from './move-anim.ts'
+import { ART_CLIP, BEND_CLIP, SIG_CLIP, kitClip, rootTime } from './move-anim.ts'
 import { AudioBus, type SoundSpot } from './audio.ts'
 import {
   BRAIN,
@@ -160,7 +160,8 @@ import { bulwarkCollider, constructOn, fireballRadius, nearOnSpan, remainsLife, 
 import { REMAINS, marksRow, within } from './remains.ts'
 // a one-on-one's Bulwark crumbles down to its stumps over its last 0.45 s (remains.ts)
 const BULWARK_CRUMBLE = 0.45
-import { TRIAL_RHYTHM, beatElement, beatSwings, beatWant, elementThrown, newBeat, stepBeat, type TrialBeat } from './trial-rhythm.ts'
+import { TRIAL_RHYTHM, beatElement, beatOrder, beatSwings, beatWant, callEta, elementThrown, newBeat, stepBeat, trialMovePick, type CallKind, type MoveSize, type TrialBeat } from './trial-rhythm.ts'
+import { duelCostK, energyDelay, energyRegenK } from './duel-pace.ts'
 import { MIGHT, mightK, mightTarget } from './element-might.ts'
 import { DUEL_LOOK, hitBlast, wantsHitBlast } from './duel-look.ts'
 import { ARMY as CROWD_ARMY, armySpot, cellKey, cellsAround, crowdPose, pickFull, gaitCycles, thinkInterval, type CrowdLook } from './army.ts'
@@ -715,6 +716,8 @@ function turnToward(cur: number, target: number, dt: number, k: number, maxRate:
 
 // Bending is karate: which kata (tools/rigging/kata.py) throws each element's bend (move-anim.ts).
 const KATA = BEND_CLIP
+/** the Trial foe's Element Shot is wound up this long before it leaves (a tell the player can read) */
+const TRIAL_SHOT_WINDUP = 0.32
 
 // Bend-flight look: per-frame trail particles per emitter, and the earth launch pillar's life.
 const TRAIL_RATE = 38
@@ -1096,7 +1099,21 @@ export class Game {
   private trialBusy = false
   private trialBlocked = false
   private trialWhiff = false
-  private trialStats = { swings: 0, elements: 0, enters: 0, punishes: 0, flights: 0 }
+  private trialStats = { swings: 0, elements: 0, enters: 0, punishes: 0, flights: 0, big: 0, small: 0, walls: 0, steps: 0, counters: 0, rushes: 0, follows: 0, misses: 0 }
+  /** Trial 17 Dec: the foe's element moves and answers, newest last (test hook `trialInfo().log`, at most 200) */
+  private trialLog: { t: number; kind: string; what: string; d: number }[] = []
+  /** the player's element move this tick, for the foe's answer (kind, seconds until it can land) */
+  private trialCall: { kind: CallKind; eta: number } | null = null
+  /** the player's last big move: did it land on the foe by `until`? (a miss is punished) */
+  private trialMiss: { until: number; hp: number } | null = null
+  /** the foe's last big move: did it land on the player by `until`? (a hit is followed up) */
+  private trialLand: { until: number; hp: number } | null = null
+  /** the foe's Element Shot, wound up: it leaves at `at` */
+  private trialShot: { at: number; power: number } | null = null
+  /** the Trial foe stands its ground until then (a whole-body cast: move-anim.ts rootTime) */
+  private trialRootUntil = -1
+  /** duel modes: the player's Energy pace (duel-pace.ts) */
+  private duelish = false
   private duelPick: DuelFoe = { el: 'fire', rival: false }
   private duelHud: DuelHud | null = null
   private duelCallT = 0
@@ -2444,7 +2461,13 @@ export class Game {
     const tf = this.duelFoe as Fighter | null // set by setupDuel
     this.trialBeat = this.mode.id === 'trial' && tf ? newBeat(tf.reach, this.skillName(tf), Math.random) : null
     this.trialBusy = this.trialBlocked = this.trialWhiff = false
-    this.trialStats = { swings: 0, elements: 0, enters: 0, punishes: 0, flights: 0 }
+    this.trialStats = { swings: 0, elements: 0, enters: 0, punishes: 0, flights: 0, big: 0, small: 0, walls: 0, steps: 0, counters: 0, rushes: 0, follows: 0, misses: 0 }
+    this.trialLog = []
+    this.trialCall = this.trialMiss = this.trialLand = this.trialShot = null
+    this.trialRootUntil = -1
+    this.duelish = duelish
+    // Trial 17 Dec: one tap of the Attack button is a big move (the first technique); the swipes still reach the rest
+    if (this.trialBeat) this.slot = 'tech1'
     // Tim 13 Dec: one on one, so the elements go big (duel-look.ts); not in the Trial (Tim 16 Dec: "less spammy")
     const big = this.mode.id === 'duel'
     setPowerBoost(big ? DUEL_LOOK.count : TRIAL_RHYTHM.powerCount, big ? DUEL_LOOK.blast : TRIAL_RHYTHM.powerBlast)
@@ -4268,7 +4291,10 @@ export class Game {
         if (f.combo.started >= 0 && this.labOn) this.labLog('light', f, null, { note: String(f.combo.started + 1) })
         this.stepLock(f, dt)
         if (f.combo.started >= 0 || f.combo.queued) this.tapBuf = 0
-        if (f.strike.released) this.castBend(f, pickDir(this.input.forward, f.mv.grounded), f.strike.power)
+        if (f.strike.released) {
+          this.castBend(f, pickDir(this.input.forward, f.mv.grounded), f.strike.power)
+          this.trialPlayerCall('shot', 0.1, false)
+        }
       } else {
         if (f.command && f.commandT > 0 && !this.focusPoint(f.command)) f.commandT = 0
         const focus = this.pickFocus(f)
@@ -4337,19 +4363,27 @@ export class Game {
         if (beat && point) {
           const busy = f.swing >= 0 || heavyBusy(this.heavyOf(f))
           const phase = beat.phase
-          stepBeat(beat, { dt, dist: pd, reach: f.reach, skill: this.skillName(f), swung: busy && !this.trialBusy, blocked: this.trialBlocked, whiffed: this.trialWhiff }, Math.random)
+          const sense = this.trialSense(f, pd)
+          stepBeat(beat, { dt, dist: pd, reach: f.reach, skill: this.skillName(f), swung: busy && !this.trialBusy, blocked: this.trialBlocked, whiffed: this.trialWhiff, ...sense }, Math.random)
           if (beat.phase === 'enter' && phase !== 'enter') {
             this.trialStats.enters++
             if (this.trialWhiff) this.trialStats.punishes++
+            if (beat.rush) this.trialNote('rush', '', pd)
           }
           this.trialBusy = busy
           this.trialBlocked = false
           this.trialWhiff = false
+          if (!stunned) this.trialOrder(f, beat, act, pd)
+          this.stepTrialShot(f)
         }
-        const want = beat && point && !stunned ? beatWant(beat, pd, (f.x - point.x) / (pd || 1), (f.z - point.z) / (pd || 1), f.speed) : null
+        const want = beat && point && !stunned
+          ? beatWant(beat, pd, (f.x - point.x) / (pd || 1), (f.z - point.z) / (pd || 1), f.speed, { x: f.x - DUEL.centre.x, z: f.z - DUEL.centre.z, r: DUEL.ring })
+          : null
         if (want) {
-          it.wantX = want.x
-          it.wantZ = want.z
+          // a whole-body cast stands its ground (move-anim.ts rootTime)
+          const rooted = this.matchTime < this.trialRootUntil ? 0.08 : 1
+          it.wantX = want.x * rooted
+          it.wantZ = want.z * rooted
         } else if (beat) {
           // stepping in: straight at the foe (the usual chase)
         } else if (foeNear && point && f.strafeSide !== 0 && pd < f.reach + BOT_MOVE.band + 0.5) {
@@ -4374,7 +4408,7 @@ export class Game {
         it.charge = false
         // Tim 14 Dec: bots charge through too (the Element Charge replaced the Shogun's slide in)
         f.chargeCd = Math.max(0, f.chargeCd - dt)
-        if (foeNear && f.figure.anim && (!beat || beat.phase === 'enter') && botCharges(pd, f.chargeCd, f.slideRoll)) {
+        if (foeNear && f.figure.anim && (!beat || beat.phase === 'enter') && botCharges(beat?.rush ? Math.min(pd, 8) : pd, f.chargeCd, f.slideRoll)) {
           it.slide = true
           it.charge = true
           it.dodge = true
@@ -4407,7 +4441,10 @@ export class Game {
         // Look where you run until the target is close, then square up to it.
         const bsp = Math.hypot(vx, vz)
         const near = point ? Math.hypot(point.x - f.x, point.z - f.z) < f.reach + 3 : false
-        const face = !near && bsp > 0.8 ? Math.atan2(vx, vz) : Math.atan2(aim.x - f.x, aim.z - f.z)
+        // the Trial foe turns to its target while a cast plays (castFaceT), so the move leaves where the body points
+        if (beat) f.castFaceT = Math.max(0, f.castFaceT - dt)
+        const castTurn = !!beat && f.castFaceT > 0
+        const face = !near && !castTurn && bsp > 0.8 ? Math.atan2(vx, vz) : Math.atan2(aim.x - f.x, aim.z - f.z)
         f.yaw = turnToward(f.yaw, face, dt, 7, 8)
         f.moving = Math.min(1, Math.hypot(vx, vz) / Math.max(0.1, f.speed))
         f.lean = 0
@@ -5990,7 +6027,9 @@ export class Game {
     const sk = this.skillOf(f)
     f.bendThinkT = sk.bendThink * (0.8 + Math.random() * 0.4)
     let target: Fighter | null = null
-    let best = sk.bendRange
+    const beat = this.trialBeat && f === this.duelFoe ? this.trialBeat : null
+    // the Trial's foe looks further: never mute at range (Tim 17 Dec)
+    let best = beat ? TRIAL_RHYTHM.range.seek : sk.bendRange
     for (const other of this.fighters) {
       if (!other.alive || !this.foe(other.faction, f.faction)) continue
       const d = Math.hypot(other.x - f.x, other.z - f.z)
@@ -6000,20 +6039,11 @@ export class Game {
       }
     }
     if (!target) return
-    // the Trial's foe throws an element move only while measuring, from range, and seldom (a wall to block is always fine)
-    const beat = this.trialBeat && f === this.duelFoe ? this.trialBeat : null
-    if (beat && !beatElement(beat, best)) {
-      if (f.kitCd <= 0 && this.kit.live() < BOT_KIT.live && botKit(f.bendEl, best, f.hp / f.maxHp, Math.random()) === 'wall') this.botKit(f, target, 'wall')
-      return
-    }
+    // the Trial's foe (Tim 17 Dec): the beat is the only scheduler: one big move every few seconds, one small one
+    // between, never two inside TRIAL_RHYTHM.minGap, alternating its moves (trial-rhythm.ts)
     if (beat) {
-      // counted (and the next one held back) only when a move really went off: every move sets bendCd
-      const cd = f.bendCd
-      this.botBendAt(f, target, best)
-      if (f.bendCd > cd) {
-        elementThrown(beat, Math.random)
-        this.trialStats.elements++
-      }
+      const size = beatElement(beat, best)
+      if (size && this.trialMove(f, target, best, size)) elementThrown(beat, Math.random, size, this.skillName(f))
       return
     }
     this.botBendAt(f, target, best)
@@ -6082,6 +6112,137 @@ export class Game {
     f.techCd = botTechWait(!!f.figure.anim, pace, Math.random())
     this.botTechs++
     this.tech.start(f as TechUnit, id, f.yaw)
+  }
+
+  // ---------------- Trial fight flow (Tim 17 Dec): call and answer, from range (trial-rhythm.ts) ----------------
+
+  /** What the Trial's foe senses this tick beyond the beat's own: the player's call, its wall, landed and missed moves. */
+  private trialSense(f: Fighter, pd: number): { el: ElementId; call: { kind: CallKind; eta: number } | null; wallReady: boolean; landed: boolean; missed: boolean } {
+    const p = this.player()
+    const call = this.trialCall
+    this.trialCall = null
+    let landed = false
+    let missed = false
+    const land = this.trialLand
+    if (land && p) {
+      if (p.hp < land.hp - 0.5) {
+        landed = true
+        this.trialLand = null
+        this.trialStats.follows++
+      } else if (this.matchTime > land.until) this.trialLand = null
+    }
+    const miss = this.trialMiss
+    if (miss) {
+      if (f.hp < miss.hp - 0.5) this.trialMiss = null
+      else if (this.matchTime > miss.until) {
+        missed = true
+        this.trialMiss = null
+        this.trialStats.misses++
+        this.trialNote('punish-due', '', pd)
+      }
+    }
+    return { el: f.bendEl, call, wallReady: f.bendCd <= 0 && f.mv.grounded && this.kit.live() < BOT_KIT.live, landed, missed }
+  }
+
+  /** Carry out the beat's answer once the foe's reaction time is over: a side-step, its wall, or a counter. */
+  private trialOrder(f: Fighter, beat: TrialBeat, act: BotAct, pd: number): void {
+    const o = beatOrder(beat)
+    const p = this.player()
+    if (!o || !p) return
+    if (o === 'step') {
+      if (isDodging(f.mv) || f.mv.dodgeCd > 0 || act.dodgeAt >= 0) return
+      const ux = (f.x - p.x) / (pd || 1)
+      const uz = (f.z - p.z) / (pd || 1)
+      // across the line of fire, a little away from the player; towards the side it circles
+      const side = beat.side
+      const dx = -uz * side + ux * 0.35
+      const dz = ux * side + uz * 0.35
+      const n = Math.hypot(dx, dz) || 1
+      act.dodgeAt = this.matchTime
+      act.dodgeX = dx / n
+      act.dodgeZ = dz / n
+      this.trialStats.steps++
+      this.trialNote('step', '', pd)
+      return
+    }
+    if (f.bendCd > 0 || !f.mv.grounded) return
+    if (o === 'wall') {
+      if (this.kit.live() >= BOT_KIT.live || !this.botKit(f, p, 'wall')) return
+      elementThrown(beat, Math.random, 'answer')
+      this.trialRoot(f)
+      this.trialStats.walls++
+      this.trialStats.elements++
+      this.trialNote('wall', 'wall', pd)
+      return
+    }
+    if (this.trialMove(f, p, pd, 'small', true)) elementThrown(beat, Math.random, 'answer')
+  }
+
+  /**
+   * The Trial foe's element move of a size (trial-rhythm.ts `trialMovePick`: in band, never the same twice running):
+   * a technique, its control skill, or its Element Shot (wound up for TRIAL_SHOT_WINDUP s first, so it can be read).
+   * False when nothing went off.
+   */
+  private trialMove(f: Fighter, target: Fighter, dist: number, size: MoveSize, counter = false): boolean {
+    const beat = this.trialBeat
+    if (!beat) return false
+    const pick = trialMovePick(f.bendEl, dist, size, beat.last[size], Math.random())
+    if (!pick) return false
+    const m = pick.m
+    if (m.kind === 'tech') {
+      if (this.tech.live() >= BOT_TECH.live) return false
+      this.botTechnique(f, target, m.id)
+    } else if (m.kind === 'kit') {
+      if (this.kit.live() >= BOT_KIT.live || !this.botKit(f, target, m.move)) return false
+    } else {
+      if (this.trialShot) return false
+      f.yaw = Math.atan2(target.x - f.x, target.z - f.z)
+      f.cast = KATA[f.bendEl].forward
+      f.castLead = TRIAL_SHOT_WINDUP
+      f.castFaceT = TRIAL_SHOT_WINDUP + 0.3
+      f.bendCd = Math.max(f.bendCd, TRIAL_SHOT_WINDUP + KIT.busy.jab)
+      this.trialShot = { at: this.matchTime + TRIAL_SHOT_WINDUP, power: m.power }
+    }
+    beat.last[size] = pick.key
+    this.trialRoot(f)
+    this.trialStats.elements++
+    if (counter) this.trialStats.counters++
+    else this.trialStats[size]++
+    if (size === 'big' && !counter) this.trialLand = { until: this.matchTime + 2.4, hp: target.hp }
+    this.trialNote(counter ? 'counter' : size, pick.key, dist)
+    return true
+  }
+
+  /** A whole-body cast holds the foe's ground to its strike and follow-through (no skating under a stomp). */
+  private trialRoot(f: Fighter): void {
+    const r = f.cast ? rootTime(f.cast, f.castLead) : 0
+    if (r > 0) this.trialRootUntil = Math.max(this.trialRootUntil, this.matchTime + r)
+  }
+
+  /** The Trial foe's wound-up Element Shot leaves now, at the player. */
+  private stepTrialShot(f: Fighter): void {
+    const s = this.trialShot
+    if (!s || this.matchTime < s.at) return
+    this.trialShot = null
+    const p = this.player()
+    if (!f.alive || !p || f.stunT > 0) return
+    f.yaw = Math.atan2(p.x - f.x, p.z - f.z)
+    this.kit.jab(f, f.bendEl, f.yaw, s.power)
+  }
+
+  /** The player started an element move: the Trial's foe may answer it; a big one that misses is punished. */
+  private trialPlayerCall(kind: CallKind, lead: number, big: boolean): void {
+    const f = this.duelFoe
+    const p = this.player()
+    if (!this.trialBeat || !f || !p || !f.alive) return
+    const eta = callEta(kind, lead, Math.hypot(f.x - p.x, f.z - p.z))
+    this.trialCall = { kind, eta }
+    if (big) this.trialMiss = { until: this.matchTime + eta + 0.8, hp: f.hp }
+  }
+
+  private trialNote(kind: string, what: string, d: number): void {
+    if (this.trialLog.length >= 200) this.trialLog.shift()
+    this.trialLog.push({ t: +this.matchTime.toFixed(2), kind, what, d: +d.toFixed(1) })
   }
 
   private updateChargeOrb(player: Fighter | undefined): void {
@@ -11022,6 +11183,7 @@ export class Game {
     this.audio.duck(0.6)
     this.audio.elementCues(ART_SFX[player.faction])
     if (shape.area !== 'wall') this.warnSwing(player, shape.windup, shape.reach, shape.minDot)
+    if (shape.area !== 'wall') this.trialPlayerCall('construct', shape.windup, true)
     this.artWindup(player, fx, fz)
     if (wantsCine(this.artSeen, this.reduceMotion) && !this.camPin) this.artCine = { t: 0, yaw }
     this.artSeen = true
@@ -11293,6 +11455,7 @@ export class Game {
     p.castLead = 0.05
     p.castFaceT = 0.45
     this.kit.jab(p, p.bendEl, this.camYaw, 0.2 + 0.8 * level)
+    this.trialPlayerCall('shot', 0.05, level > 0.6)
     if (level > 0.6) this.feel.addTrauma(0.15 + 0.2 * level)
     recordEvent({ type: 'art_used', element: this.element })
   }
@@ -11315,6 +11478,7 @@ export class Game {
     p.castLead = 0.05
     if (slot === 'jab') {
       this.kit.jab(p, el, yaw, 0)
+      this.trialPlayerCall('shot', 0.05, false)
       p.cast = KATA[el].neutral
     } else if (slot === 'wall') {
       this.kit.wall(p, el, yaw)
@@ -11327,6 +11491,7 @@ export class Game {
       }
       p.cast = kitClip('control', el) ?? p.cast
       p.castLead = el === 'fire' ? TECH.lead.cannon : 0.1
+      this.trialPlayerCall(el === 'fire' ? 'shot' : 'construct', el === 'fire' ? KIT.lightning.windup : 0.1, true)
       p.castFaceT = el === 'fire' ? KIT.lightning.windup + 0.2 : 0.5
     } else {
       this.kit.utility(p, el, yaw)
@@ -12134,6 +12299,7 @@ export class Game {
         if (this.hitHordeUnit(victim, caster as Fighter, damage * this.mightFor(caster as Fighter, null, true), o.knock ?? 4, o.from ?? null, o.stun ?? 0)) return
         const v = victim as Fighter
         const c = caster as Fighter
+        if (c === this.duelFoe && this.trialBeat) damage *= TRIAL_RHYTHM.elementDamage // Trial 17 Dec: more moves, each softer
         const strike = resist(v.faction, strikeFor(c.bendEl, damage, false))
         strike.knock = o.knock ?? 0
         strike.burn = o.burn ? Math.max(strike.burn, 1) * o.burn : 0
@@ -12226,7 +12392,7 @@ export class Game {
     const pa = this.awaken.size > 0 ? this.player() : undefined
     // Tim 13 Dec: the element bar lasts longer (element-might.ts)
     if (pa && this.awakened(pa)) return moveCost(base, this.harmonist, inFlow(this.harmonySince, this.harmonyUsed)) * AWAKEN.energy * MIGHT.energy.cost // combat-depth 26
-    return moveCost(base, this.harmonist, inFlow(this.harmonySince, this.harmonyUsed)) * MIGHT.energy.cost
+    return moveCost(base, this.harmonist, inFlow(this.harmonySince, this.harmonyUsed)) * MIGHT.energy.cost * duelCostK(base, this.duelish)
   }
 
   private spendMove(base: number): void {
@@ -12252,6 +12418,7 @@ export class Game {
         if (this.hitHordeUnit(victim, caster as Fighter, damage * this.mightFor(caster as Fighter, null, true), o.knock ?? 4, o.from ?? null, 0)) return
         const v = victim as Fighter
         const c = caster as Fighter
+        if (c === this.duelFoe && this.trialBeat) damage *= TRIAL_RHYTHM.elementDamage // Trial 17 Dec: more moves, each softer
         const strike = resist(v.faction, strikeFor(c.bendEl, damage, false))
         if (o.knock !== undefined) strike.knock = o.knock
         strike.burn = Math.max(c.bendEl === 'fire' ? strike.burn : 0, o.burn ?? 0)
@@ -12325,6 +12492,7 @@ export class Game {
     recordEvent({ type: 'art_used', element: this.element })
     this.tech.start(p as TechUnit, id, yaw)
     this.warnSwing(p, TECH.lead[id] + 0.15, 14, 0.5)
+    this.trialPlayerCall(id === 'geyser' || id === 'quake' ? 'construct' : 'shot', TECH.lead[id], true)
   }
 
   private spendEnergy(n: number): void {
@@ -12347,6 +12515,7 @@ export class Game {
     recordEvent({ type: 'art_used', element: this.element })
     if (id === 'fire') {
       this.flameOn = true
+      this.trialPlayerCall('shot', 0.25, false)
       this.harmonyUsed = true
       this.flameAcc = 0
       this.flameSfx = 0
@@ -12355,6 +12524,7 @@ export class Game {
     }
     this.spendMove(sigCost(id))
     p.castFaceT = 0.6
+    this.trialPlayerCall('construct', id === 'water' ? SIGNATURE.whip.windup : id === 'earth' ? SIGNATURE.fissure.stomp : 0.15, true)
     if (id === 'water') {
       p.cast = SIG_CLIP.water
       p.castLead = SIGNATURE.whip.windup
@@ -12383,7 +12553,8 @@ export class Game {
   }
 
   private stepSignature(dt: number): void {
-    this.energy = stepEnergy(this.energy, dt * MIGHT.energy.regen, this.energyIdle) // Tim 13 Dec: refills faster
+    // Tim 13 Dec: refills faster; duel modes sooner and faster still (duel-pace.ts)
+    this.energy = stepEnergy(this.energy, dt * energyRegenK(this.duelish), this.energyIdle, energyDelay(this.duelish))
     this.energyIdle += dt
     const p = this.player()
     this.stepFlame(p, dt)
@@ -15443,7 +15614,10 @@ export class Game {
         /** Trial (Tim 16 Dec): the foe's fight rhythm: its beat and counts */
         trialInfo() {
           const b = self.trialBeat
-          return { on: !!b, phase: b?.phase ?? null, hold: b ? +b.hold.toFixed(2) : 0, elemT: b ? +b.elemT.toFixed(2) : 0, ...self.trialStats, techs: self.botTechs, kits: self.botKits, bot: { ...self.botStats } }
+          return {
+            on: !!b, phase: b?.phase ?? null, stance: b?.stance ?? null, hold: b ? +b.hold.toFixed(2) : 0, bigT: b ? +b.bigT.toFixed(2) : 0,
+            order: b?.order?.kind ?? null, ...self.trialStats, techs: self.botTechs, kits: self.botKits, bot: { ...self.botStats }, log: self.trialLog.slice(),
+          }
         },
         /** combat-depth 35: change this duel's options now (standoff on / off) */
         duelSetup(o: { standoff?: boolean }) {
