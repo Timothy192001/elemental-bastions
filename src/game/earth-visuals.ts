@@ -8,7 +8,9 @@ import * as THREE from 'three'
 import type { FxBus } from './fx.ts'
 import { GroundDecals } from './ground-decals.ts'
 import { EARTH, bounce, chunkScale, dustFromGround, gritFromGround, rockTint, markAlpha, share, spikeHeight, spikeLife, spikeOpen, spikeSpot, type EarthTier } from './earth-fx.ts'
-import { constructOn, lingerK, tall, wide } from './construct-look.ts'
+import { constructOn, lingerK, remainsLife, tall, wide } from './construct-look.ts'
+import { REMAINS, chunkStays, holdFor, lifeSpread, remainsCap, within } from './remains.ts'
+import { RemainsPool } from './remains-pool.ts'
 import { surfaceAt } from './terrain.ts'
 import { ROCK_LOOK, chunkShape, creaseNormals, faceUvs, rockShade, spikeSoil } from './rock-look.ts'
 
@@ -238,6 +240,8 @@ interface Chunk {
   sx: number
   sy: number
   sz: number
+  /** the event's budget of pieces that may stay on the field once they come to rest (duel modes; remains.ts) */
+  keep: { left: number } | null
 }
 
 interface SpikeRing {
@@ -251,9 +255,16 @@ interface SpikeRing {
   tilt: number[]
   size: number[]
   t: number
+  /** how long each spike stands (longer in a one-on-one) */
+  hold: number
+  /** stumps it leaves when it starts to sink (0 = none) */
+  stumps: number
 }
 
 const MAX_RINGS = EARTH.rings
+/** the remains' rock (rockGeometry(1)): about this many metres across and half as tall again per unit scale */
+const ROCK_ACROSS = REMAINS.rockAcross
+const ROCK_HALF_Y = 0.85
 
 export class EarthVisuals {
   private tier: EarthTier = 'medium'
@@ -276,7 +287,10 @@ export class EarthVisuals {
   private markK = 1
   private readonly markFade = (age: number): number => markAlpha(age / this.markK)
   /** Counts for the test hook. */
-  readonly made = { chunks: 0, spikes: 0, cracks: 0, craters: 0, dust: 0 }
+  readonly made = { chunks: 0, spikes: 0, cracks: 0, craters: 0, dust: 0, rubble: 0, stumps: 0 }
+  /** What stays on the field in a one-on-one (remains.ts): rubble that came to rest, wall, spike and slab stumps.
+   *  One static instanced rock mesh (the chunks' material and set-up, so no new program). */
+  readonly rubble: RemainsPool
 
   constructor(scene: THREE.Scene, private readonly dust: FxBus) {
     this.marks = new GroundDecals(scene, EARTH.mark.max, markAtlas(), { strength: 0.62, key: 'eb-earth-mark' })
@@ -291,6 +305,10 @@ export class EarthVisuals {
     this.spikeMesh = new THREE.InstancedMesh(spikeGeometry(), spikeMat, EARTH.spikes.count * MAX_RINGS)
     this.spikeMesh.castShadow = true
     this.spikeMesh.userData.construct = 'spike-ring'
+    // the remains: the coarse (80 triangle) cut of the chunks' own rock, so a resting chunk keeps its shape
+    this.rubble = new RemainsPool(scene, rockGeometry(1, 3, 1), rockMaterial(), REMAINS.rubble.cap.high, REMAINS.rubble.sink, true)
+    this.rubble.mesh.castShadow = true
+    this.rubble.mesh.userData.construct = 'rubble'
     this.m4.makeScale(0, 0, 0)
     for (const mesh of [this.chunkMesh, this.spikeMesh]) {
       for (let i = 0; i < mesh.count; i++) mesh.setMatrixAt(i, this.m4)
@@ -303,6 +321,9 @@ export class EarthVisuals {
   setTier(tier: EarthTier): void {
     this.tier = tier
     this.marks.setTier(tier)
+    this.rubble.setCap(remainsCap('rubble', tier))
+    // Low has no sun shadows; Medium / High draw the remains in the shadow pass too
+    this.rubble.mesh.castShadow = tier !== 'low'
   }
 
   /** How many of a burst to draw on this tier. */
@@ -314,6 +335,7 @@ export class EarthVisuals {
   clear(): void {
     this.chunks.length = 0
     this.rings.length = 0
+    this.rubble.clear()
     this.marks.clear()
     this.m4.makeScale(0, 0, 0)
     for (const mesh of [this.chunkMesh, this.spikeMesh]) {
@@ -382,9 +404,11 @@ export class EarthVisuals {
    * Rock chunks thrown from (x, y, z): `n` of them (before the tier), about `size` m across, flying out
    * at about `speed` m/s and `up` m/s upward; aimed along (dirX, dirZ) when given, else all round.
    */
-  chunksAt(x: number, y: number, z: number, n: number, size: number, speed: number, up: number, dirX = 0, dirZ = 0): void {
+  chunksAt(x: number, y: number, z: number, n: number, size: number, speed: number, up: number, dirX = 0, dirZ = 0, keep = 0): void {
     const k = Math.min(EARTH.chunks[this.tier], Math.max(1, Math.round(n * EARTH.tierShare[this.tier])))
     const tint = rockTint(this.groundTint(x, z))
+    // in a one-on-one up to `keep` of them (at most REMAINS.rubble.perEvent) stay where they come to rest
+    const kept = keep > 0 && remainsLife('rubble') > 0 ? { left: Math.min(keep, REMAINS.rubble.perEvent) } : null
     for (let i = 0; i < k; i++) {
       const a = Math.random() * Math.PI * 2
       const sp = speed * (0.4 + Math.random() * 0.8)
@@ -405,11 +429,68 @@ export class EarthVisuals {
         resting: false,
         tint,
         ...chunkShape(Math.random(), Math.random()),
+        keep: kept,
       }
       if (this.chunks.length >= EARTH.chunks[this.tier]) this.chunks.shift()
       this.chunks.push(c)
     }
     this.made.chunks += k
+  }
+
+  // ---------------- what stays (duel modes, remains.ts) ----------------
+
+  /** A resting chunk written once into the remains: same place, turn and size, lives `remainsLife('rubble')`. */
+  private keepChunk(c: Chunk): void {
+    this.ax.set(c.ax, c.ay, c.az).normalize()
+    this.q.setFromAxisAngle(this.ax, c.angle)
+    const sc = c.size
+    this.rubble.add({
+      x: c.x, y: c.y, z: c.z, q: this.q, sx: sc * c.sx, sy: sc * c.sy, sz: sc * c.sz, stubSy: sc * c.sy,
+      rise: 0, stand: 0, life: lifeSpread('rubble', remainsLife('rubble'), Math.random()), half: ROCK_HALF_Y,
+    }, c.tint)
+    this.made.rubble++
+  }
+
+  /**
+   * A low stump of rock standing on the ground at (x, z): `w` m along `yaw`, `d` m across, `h` m tall (kept under
+   * the low line: fighters run over it). Nothing in other modes. Lives `remainsLife('rubble')`.
+   */
+  stump(x: number, z: number, w: number, d: number, h: number, yaw: number): void {
+    const life = remainsLife('rubble')
+    if (!(life > 0)) return
+    const tall = Math.min(REMAINS.low, h)
+    const g = surfaceAt(x, z)
+    this.q.setFromAxisAngle(this.up, yaw)
+    this.q2.setFromAxisAngle(this.ax.set(1, 0, 0), (Math.random() - 0.5) * 0.12)
+    this.q.multiply(this.q2)
+    const sy = tall / (ROCK_HALF_Y * 2)
+    this.rubble.add({
+      // its foot a little under the ground, so it never floats on a slope
+      x, y: g + tall * 0.5 - Math.min(0.15, tall * 0.25), z, q: this.q, sx: w / ROCK_ACROSS, sy, sz: d / ROCK_ACROSS, stubSy: sy,
+      rise: 0, stand: 0, life: lifeSpread('rubble', life, Math.random()), half: ROCK_HALF_Y,
+    }, rockTint(this.groundTint(x, z)))
+    this.made.stumps++
+  }
+
+  /** A spike ring starts to sink: a few of its spikes break off at the foot and stay as stumps. */
+  private ringStumps(r: SpikeRing): void {
+    const kw = wide('ring')
+    for (let k = 0; k < r.stumps; k++) {
+      const j = Math.floor(Math.random() * r.n)
+      const a = r.angles[j]
+      const d = r.dists[j]
+      const fat = EARTH.spikes.width * r.size[j] * kw * 2.2
+      this.stump(r.x + Math.sin(a) * d, r.z + Math.cos(a) * d, fat, fat * 0.8, within(REMAINS.rubble.stump, Math.random()), a)
+    }
+  }
+
+  /** A big spike (the Fissure's, the Earth Pillar's) starts to sink: its foot breaks off as a stump, chunks fly. */
+  spikeEnd(x: number, z: number, size: number): void {
+    if (!(remainsLife('rubble') > 0) || size < 1) return
+    const g = surfaceAt(x, z)
+    this.stump(x, z, 1.5 * size, 1.3 * size, within(REMAINS.rubble.stump, 0.5 + Math.random() * 0.5), Math.random() * Math.PI * 2)
+    this.chunksAt(x, g + 1.4 * size, z, 4, 0.34, 2.5, 2, 0, 0, 3)
+    this.dustBurst(x, z, EARTH.dust.small, 1, 0.9)
   }
 
   // ---------------- spikes ----------------
@@ -424,7 +505,11 @@ export class EarthVisuals {
    */
   spikes(x: number, z: number, scale = 1, radius = EARTH.spikes.radius * scale, count: number = EARTH.spikes.count): void {
     const n = Math.max(1, Math.min(EARTH.spikes.count, Math.round(count)))
-    const ring: SpikeRing = { x, z, n, ground: [], angles: [], dists: [], tilt: [], size: [], t: 0 }
+    // a one-on-one: the spikes stand x2.5 as long and leave stumps where they stood (construct-look.ts, remains.ts)
+    const S = EARTH.spikes
+    const hold = holdFor(S.hold, S.rise, S.sink, lingerK('stand'))
+    const stumps = remainsLife('rubble') > 0 ? (scale >= 1.2 ? 3 : scale >= 0.8 ? 1 : 0) : 0
+    const ring: SpikeRing = { x, z, n, ground: [], angles: [], dists: [], tilt: [], size: [], t: 0, hold, stumps }
     for (let i = 0; i < n; i++) {
       const s = spikeSpot(i, n, radius, Math.random())
       ring.angles.push(s.angle)
@@ -445,6 +530,7 @@ export class EarthVisuals {
     this.time = time
     this.updateChunks(dt)
     this.updateSpikes(dt)
+    this.rubble.update(time)
     // a one-on-one: the marks stay x4 as long (construct-look.ts lingerK; full 32 s, gone at 56 s)
     this.markK = lingerK('marks')
     this.marks.fade(time, this.markFade)
@@ -473,7 +559,16 @@ export class EarthVisuals {
         c.vx *= b.keep
         c.vz *= b.keep
         c.spin *= 0.6
-        if (b.rest && Math.hypot(c.vx, c.vz) < 0.8) c.resting = true
+        if (b.rest && Math.hypot(c.vx, c.vz) < 0.8) {
+          c.resting = true
+          // a one-on-one: a big enough piece stays on the field (written once into the static remains mesh)
+          if (c.keep && chunkStays(c.size, c.keep.left, remainsLife('rubble') > 0)) {
+            c.keep.left--
+            this.keepChunk(c)
+            this.chunks.splice(i, 1)
+            continue
+          }
+        }
         // a small puff of dust where it lands hard
         if (!b.rest && Math.random() < 0.5) this.puff(c.x, floor, c.z, c.vx * 0.2, 0.3, c.vz * 0.2, 0.5)
       }
@@ -503,8 +598,13 @@ export class EarthVisuals {
   private updateSpikes(dt: number): void {
     if (this.rings.length === 0 && this.spikesShown === 0) return
     for (let i = this.rings.length - 1; i >= 0; i--) {
-      this.rings[i].t += dt
-      if (this.rings[i].t >= spikeLife(this.rings[i].n)) this.rings.splice(i, 1)
+      const r = this.rings[i]
+      const was = r.t
+      r.t += dt
+      // as the spikes start to sink, a few break off at the foot and stay as stumps
+      const sinkAt = EARTH.spikes.rise + r.hold
+      if (r.stumps > 0 && was < sinkAt && r.t >= sinkAt) this.ringStumps(r)
+      if (r.t >= spikeLife(r.n, r.hold)) this.rings.splice(i, 1)
     }
     // a one-on-one (construct-look.ts): the spikes stand far taller and thicker, and part toward a close camera
     const big = constructOn()
@@ -515,7 +615,7 @@ export class EarthVisuals {
       const view = big ? Math.atan2(this.viewX - r.x, this.viewZ - r.z) : 0
       const viewD = big ? Math.hypot(this.viewX - r.x, this.viewZ - r.z) : 0
       for (let j = 0; j < r.n; j++, k++) {
-        const h = spikeHeight(r.t, j)
+        const h = spikeHeight(r.t, j, r.hold)
         if (h <= 0) {
           this.m4.makeScale(0, 0, 0)
         } else {
@@ -550,10 +650,10 @@ export class EarthVisuals {
   }
 
   /** Live counts (test hook). */
-  info(): { chunks: number; spikes: number } {
+  info(): { chunks: number; spikes: number; rubble: number } {
     let spikes = 0
-    for (const r of this.rings) for (let j = 0; j < r.n; j++) if (spikeHeight(r.t, j) > 0) spikes++
-    return { chunks: this.chunks.length, spikes }
+    for (const r of this.rings) for (let j = 0; j < r.n; j++) if (spikeHeight(r.t, j, r.hold) > 0) spikes++
+    return { chunks: this.chunks.length, spikes, rubble: this.rubble.live() }
   }
 }
 

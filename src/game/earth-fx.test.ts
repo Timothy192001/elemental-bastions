@@ -136,3 +136,8 @@ console.log('earth-fx tests passed')
   assert.ok(Math.abs(tg[0] - tg[2]) < 12, 'rock over grey ground stays grey')
   assert.ok(GROUND_TINT.dustMix > 0 && GROUND_TINT.dustMix <= 1)
 }
+
+// a longer stand (a one-on-one): the spikes stand for the hold given, then sink as before
+assert.equal(spikeHeight(EARTH.spikes.rise + 2, 0, 2.2), 1)
+assert.equal(spikeHeight(spikeLife(1, 2.2) + 0.01, 0, 2.2), 0)
+assert.ok(spikeLife(1, 2.2) > spikeLife(1))

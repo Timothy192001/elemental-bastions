@@ -195,12 +195,20 @@ export function geyserLevel(t: number): number {
 }
 
 /** An Earth Wave slab's height (0..1 of the crest) `t` s after it bursts up; 0 once it has sunk. */
-export function slabRise(t: number): number {
-  const life = TECH.quake.life
+export function slabRise(t: number, life: number = TECH.quake.life): number {
   if (t <= 0 || t >= life) return 0
   const up = 0.12
   if (t < up) return Math.sin((t / up) * Math.PI * 0.5)
-  return Math.cos(((t - up) / (life - up)) * Math.PI * 0.5)
+  // a longer stand (a one-on-one) holds full height and sinks over the usual sink time at the end
+  const from = slabSinkAt(life)
+  if (t < from) return 1
+  return Math.cos(((t - from) / (life - from)) * Math.PI * 0.5)
+}
+
+/** When an Earth Wave slab living `life` s starts to sink (at once after rising, with the usual life). */
+export function slabSinkAt(life: number = TECH.quake.life): number {
+  const up = 0.12
+  return Math.max(up, life - (TECH.quake.life - up))
 }
 
 /**

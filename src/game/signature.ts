@@ -122,16 +122,17 @@ export function fissureAim(fx: number, fz: number, foes: readonly { dx: number; 
   return { dirX: best.dx / best.d, dirZ: best.dz / best.d, len: best.d, index: best.i }
 }
 
-/** The spike's height (0..1 of full) `t` s after it starts to rise; -1 once it is gone. */
-export function spikeRise(t: number): number {
+/** The spike's height (0..1 of full) `t` s after it starts to rise; -1 once it is gone. `hold`: how long it
+ *  stands (longer in a one-on-one). */
+export function spikeRise(t: number, hold: number = SIGNATURE.fissure.hold): number {
   const f = SIGNATURE.fissure
   if (t < 0) return 0
   if (t < f.rise) {
     const u = t / f.rise
     return 1 - (1 - u) * (1 - u) * (1 - u)
   }
-  if (t < f.rise + f.hold) return 1
-  if (t < f.rise + f.hold + f.sink) return 1 - (t - f.rise - f.hold) / f.sink
+  if (t < f.rise + hold) return 1
+  if (t < f.rise + hold + f.sink) return 1 - (t - f.rise - hold) / f.sink
   return -1
 }
 

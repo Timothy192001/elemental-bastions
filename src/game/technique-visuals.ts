@@ -17,7 +17,7 @@ const BALLS = 20
 const DAGGERS = 49
 const GEYSERS = 4
 const BOULDERS = 6
-const SLABS = 120
+const SLABS = 160 // two Earth Waves standing x2.5 as long in a one-on-one: about 132 at once
 const BLADES = 6
 const CANNONS = 6
 

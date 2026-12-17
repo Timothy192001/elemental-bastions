@@ -156,8 +156,10 @@ import {
 import { HordeVisuals } from './horde-visuals.ts'
 import { blast, setBlastShake, shakeFor as blastShakeFor } from './impact-visuals.ts'
 import { blastShake, setPowerBoost } from './move-power.ts'
-import { bulwarkCollider, constructOn, nearOnSpan, rockRadius, setConstructLook, spanCircles, tall, wide } from './construct-look.ts'
-import { REMAINS, marksRow } from './remains.ts'
+import { bulwarkCollider, constructOn, nearOnSpan, remainsLife, rockRadius, setConstructLook, spanCircles, tall, wide } from './construct-look.ts'
+import { REMAINS, marksRow, within } from './remains.ts'
+// a one-on-one's Bulwark crumbles down to its stumps over its last 0.45 s (remains.ts)
+const BULWARK_CRUMBLE = 0.45
 import { TRIAL_RHYTHM, beatElement, beatSwings, beatWant, elementThrown, newBeat, stepBeat, type TrialBeat } from './trial-rhythm.ts'
 import { MIGHT, mightK, mightTarget } from './element-might.ts'
 import { DUEL_LOOK, hitBlast, wantsHitBlast } from './duel-look.ts'
@@ -849,6 +851,8 @@ export class Game {
   private readonly whipTip = new THREE.Vector3()
   // Earth stone walls rising out of the ground in segments (MASTER_PLAN 6.3)
   private risingWalls: { mesh: THREE.Object3D; t: number }[] = []
+  /** scratch point for the remains (Bulwark stumps) */
+  private readonly remV = new THREE.Vector3()
   // the player's blade tip last frame, for the water ribbon and flung drops
   private wPrev = new THREE.Vector3()
   private wHas = false
@@ -1525,6 +1529,8 @@ export class Game {
     this.earth = new EarthVisuals(this.scene, this.smokeFx)
     this.earth.groundTint = groundColorAt
     this.sig = new SignatureVisuals(this.scene)
+    // a one-on-one: a big spike leaves its stump as it starts to sink (remains.ts)
+    this.sig.onSpikeEnd = (x, z, size) => this.earth.spikeEnd(x, z, size)
     this.fists = new FistVisuals(this.scene, this.water)
     this.air = new AirVisuals(this.scene, this.smokeFx, (x, z, k) => this.world.waveGrass(x, z, k))
     this.tech = new TechniqueRunner(this.scene, this.techHost(), {
@@ -12850,7 +12856,7 @@ export class Game {
       // shape shows the true danger area
       if (constructOn()) this.earth.spikes(x, z, 0.5, F.radius - 0.4, 4)
       this.earth.crater(x, z, 2.6)
-      this.earth.chunksAt(x, g + 0.4, z, 10, 0.24, 4.5, 7)
+      this.earth.chunksAt(x, g + 0.4, z, 10, 0.24, 4.5, 7, 0, 0, 3)
       this.earth.dustBurst(x, z, EARTH.dust.big, 1.4, 1.2)
       this.earth.grit(x, g + 0.3, z, 16, 4, 6)
       this.earthShake(x, z, 0.4)
@@ -13190,8 +13196,14 @@ export class Game {
       const structure = this.structures[i]
       if (!structure.art) continue
       if (structure.alive) structure.ttl -= dt
+      const stone = structure.faction === 'earth' && structure.kind === 'wall' && structure.alive
+      // a one-on-one (remains.ts): over its last moments the wall crumbles down to its stumps, its top thrown off
+      // as rubble in dust, and the stumps stay on the field
+      const breaks = stone && remainsLife('rubble') > 0 && !this.risingWalls.some((w) => w.mesh === structure.mesh)
+      if (breaks && structure.ttl < BULWARK_CRUMBLE) this.crumbleBulwark(structure)
       if (structure.alive && structure.ttl > 0) continue
-      if (structure.faction === 'earth' && structure.kind === 'wall' && structure.alive) {
+      if (breaks) this.bulwarkStumps(structure)
+      else if (stone) {
         // the stone wall crumbles back into rubble and dust (MASTER_PLAN 6.3)
         const g = heightAt(structure.x, structure.z)
         this.earth.chunksAt(structure.x, g + 0.8, structure.z, 8, 0.32, 2, 2)
@@ -13200,6 +13212,42 @@ export class Game {
       this.risingWalls = this.risingWalls.filter((w) => w.mesh !== structure.mesh)
       this.disposeObject(structure.mesh)
       this.structures.splice(i, 1)
+    }
+  }
+
+  /** A one-on-one's Bulwark crumbling down over its last BULWARK_CRUMBLE s (its blocks sink to stump height). */
+  private crumbleBulwark(st: Structure): void {
+    const mesh = st.mesh
+    const u = Math.max(0, Math.min(1, 1 - st.ttl / BULWARK_CRUMBLE))
+    if (!mesh.userData.crumbled) {
+      mesh.userData.crumbled = true
+      mesh.updateMatrixWorld(true)
+      for (const b of mesh.children) {
+        b.getWorldPosition(this.remV)
+        const g = heightAt(this.remV.x, this.remV.z)
+        this.earth.chunksAt(this.remV.x, g + 1.4 * mesh.scale.y, this.remV.z, 2, 0.42, 2.2, 1.5, 0, 0, 2)
+        this.earth.dustBurst(this.remV.x, this.remV.z, 3, 1.1, 1.1)
+      }
+      this.earthShake(st.x, st.z, 0.2)
+      this.audio.elementCues(ELEMENT_SFX.earth.neutral.land ?? [], 0.8, { x: st.x, y: heightAt(st.x, st.z), z: st.z })
+    }
+    for (const c of mesh.children) {
+      const top = c.userData.top as number | undefined
+      if (top === undefined) continue
+      // the block's middle is `top` up; it goes down until 13% of it shows
+      c.position.y = top - u * u * top * 2 * 0.87
+    }
+  }
+
+  /** The Bulwark's five blocks stay as low stumps (remains.ts). */
+  private bulwarkStumps(st: Structure): void {
+    const mesh = st.mesh
+    mesh.updateMatrixWorld(true)
+    for (const b of mesh.children) {
+      b.getWorldPosition(this.remV)
+      const w = b.scale.x * mesh.scale.x * REMAINS.rockAcross
+      const d = b.scale.z * mesh.scale.z * REMAINS.rockAcross
+      this.earth.stump(this.remV.x, this.remV.z, w * 0.9, d * 0.85, within(REMAINS.rubble.stump, Math.random()), mesh.rotation.y + (Math.random() - 0.5) * 0.3)
     }
   }
 

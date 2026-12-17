@@ -40,8 +40,8 @@ export const REMAINS = {
   },
   /** nothing taller than this (m) stays past its stand time: fighters run over what is left */
   low: 0.9,
-  /** a rock remains mesh is this many times its scale across (rockGeometry(1): about 0.9 each way of the middle) */
-  rockAcross: 1.8,
+  /** a rock remains mesh is this many times its scale across (rockGeometry(1): about 1 m each way of the middle, 0.85 m up and down) */
+  rockAcross: 2,
   /** Earth Wave: one long crack every `markEvery` rows; Fissure: every `markEvery` steps; each `markLen` x the gap */
   markEvery: 2,
   markLen: 1.4,

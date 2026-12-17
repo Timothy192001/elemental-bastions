@@ -7,7 +7,8 @@ import { SIGNATURE, funnelRadius, spikeRise, tornadoLevel, whipPoint } from './s
 import { waterMaterial } from './water-visuals.ts'
 import { rockGeometry, rockMaterial, spikeGeometry } from './earth-visuals.ts'
 import { surfaceAt } from './terrain.ts'
-import { spikeSize } from './construct-look.ts'
+import { lingerK, spikeSize } from './construct-look.ts'
+import { holdFor } from './remains.ts'
 
 const WHIP_SEGS = 30
 const WHIP_SIDES = 8
@@ -110,7 +111,9 @@ export class SignatureVisuals {
   private readonly whipMat: THREE.ShaderMaterial
   private readonly pts: THREE.Vector3[] = Array.from({ length: WHIP_SEGS + 1 }, () => new THREE.Vector3())
   // ---- fissure spikes ----
-  private readonly spikes: { t: number; x: number; z: number; g: number; tilt: number; yaw: number; size: number }[] = []
+  private readonly spikes: { t: number; x: number; z: number; g: number; tilt: number; yaw: number; size: number; hold: number }[] = []
+  /** A big spike starts to sink (a one-on-one: the game leaves its stump, `EarthVisuals.spikeEnd`). */
+  onSpikeEnd: ((x: number, z: number, size: number) => void) | null = null
   private readonly spikeMesh: THREE.InstancedMesh
   // ---- tornadoes ----
   private readonly funnels: { outer: THREE.Mesh; inner: THREE.Mesh; tw: Twister | null; px: number; pz: number }[] = []
@@ -155,7 +158,7 @@ export class SignatureVisuals {
     this.spikeMesh.frustumCulled = false
     this.spikeMesh.userData.construct = 'spike'
     scene.add(this.spikeMesh)
-    for (let i = 0; i < SPIKES; i++) this.spikes.push({ t: -1, x: 0, z: 0, g: 0, tilt: 0, yaw: 0, size: 1 })
+    for (let i = 0; i < SPIKES; i++) this.spikes.push({ t: -1, x: 0, z: 0, g: 0, tilt: 0, yaw: 0, size: 1, hold: SIGNATURE.fissure.hold })
 
     const fg = funnelGeometry()
     for (let i = 0; i < TWISTERS; i++) {
@@ -255,6 +258,9 @@ export class SignatureVisuals {
     s.t = 0
     // in a one-on-one a spike stands taller and fatter (construct-look.ts), read here, where it is placed
     s.size = spikeSize(size)
+    // and stands x2.5 as long, bursting up and sinking as fast as before
+    const F = SIGNATURE.fissure
+    s.hold = holdFor(F.hold, F.rise, F.sink, lingerK('stand'))
     s.x = x
     s.z = z
     s.g = surfaceAt(x, z)
@@ -280,8 +286,10 @@ export class SignatureVisuals {
     let shown = 0
     for (const s of this.spikes) {
       if (s.t < 0) continue
+      const was = s.t
       s.t += dt
-      const k = spikeRise(s.t)
+      if (was < f.rise + s.hold && s.t >= f.rise + s.hold) this.onSpikeEnd?.(s.x, s.z, s.size)
+      const k = spikeRise(s.t, s.hold)
       if (k < 0) {
         s.t = -1
         continue

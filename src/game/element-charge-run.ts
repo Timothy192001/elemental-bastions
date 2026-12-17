@@ -198,7 +198,8 @@ export class ChargeRunner {
     const z = c.z + r.uz * 0.8
     const g = heightAt(x, z)
     if (r.el === 'earth') {
-      this.fxs.earth.chunksAt(x, g + 1, z, this.fxs.earth.count(9), 0.35, 7, 3, r.ux, r.uz)
+      // (a one-on-one: up to 5 pieces of the burst boulder stay where they land, remains.ts)
+      this.fxs.earth.chunksAt(x, g + 1, z, this.fxs.earth.count(9), 0.35, 7, 3, r.ux, r.uz, 5)
       this.fxs.earth.dustBurst(x, z, this.fxs.earth.count(10), 1.6)
     } else if (r.el === 'fire') this.fxs.fire.ring(x, z, g, 'ground', 1.6)
     else if (r.el === 'water') this.fxs.water.splash(x, g + 0.4, z, 0.8, g, false)

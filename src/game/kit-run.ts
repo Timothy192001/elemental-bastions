@@ -16,7 +16,8 @@ import { ELEMENT_SFX } from './element-sfx.ts'
 import { heightAt } from './terrain.ts'
 import { sweptHit } from './techniques.ts'
 import { KIT, inCone, jabRadius, pickInCone, poundDamage, wallAhead, wallCoverDist, wallCovers, wallHalf, wallTouches } from './kit.ts'
-import { constructOn, tall, wide } from './construct-look.ts'
+import { constructOn, remainsLife, tall, wide } from './construct-look.ts'
+import { REMAINS, within } from './remains.ts'
 
 export interface KitUnit {
   id: number
@@ -93,9 +94,12 @@ const PRISON_ICE = 9
 /** the Water Wall's sheet: its height, and how far the pooled Stone Wall starts under the ground (m) */
 const SHEET_H = 2.6
 const WALL_BURY = 2.2
+// a one-on-one's Stone Wall crumbles down over its last 0.4 s to the share of its height its stumps stand
+const WALL_CRUMBLE = 0.4
+const WALL_STUMP = 0.13
 
 interface Jab { el: ElementId; c: KitUnit; obj: THREE.Object3D; x: number; y: number; z: number; lift: number; dx: number; dz: number; went: number; power: number }
-interface Wall { el: ElementId; c: KitUnit; fx: number; fz: number; t: number; life: number; obj: THREE.Object3D | null; touched: Map<number, number> }
+interface Wall { el: ElementId; c: KitUnit; fx: number; fz: number; t: number; life: number; obj: THREE.Object3D | null; touched: Map<number, number>; crumbled?: boolean }
 interface Buff { armour: number; scooter: number; heal: number; healRate: number; jet: number; jetHit: Set<number> }
 interface Prison { c: KitUnit; v: KitUnit; t: number; life: number }
 interface Pending { at: number; fn: () => void }
@@ -130,6 +134,7 @@ export class KitRunner {
   private readonly rockMat = rockMaterial()
   private readonly m4 = new THREE.Matrix4()
   private readonly m4b = new THREE.Matrix4()
+  private readonly wp = new THREE.Vector3()
   /** each Ice Prison crystal's place in its prison's own frame */
   private readonly iceLocal: THREE.Matrix4[] = []
   /** counts for the test hook */
@@ -461,7 +466,7 @@ export class KitRunner {
   /** Bending Wall: up for its element's time in front of the caster (Air: round them). */
   wall(c: KitUnit, el: ElementId, yaw: number): void {
     this.count('wall')
-    for (const w of this.walls) if (w.c.id === c.id) this.dropWall(w)
+    for (const w of this.walls) if (w.c.id === c.id) this.dropWall(w, true)
     this.walls = this.walls.filter((w) => w.c.id !== c.id)
     const fx = Math.sin(yaw)
     const fz = Math.cos(yaw)
@@ -507,8 +512,47 @@ export class KitRunner {
     }
   }
 
-  private dropWall(w: Wall): void {
+  /** A wall goes. `broken`: it ended in the fight (not a clear), so in a one-on-one a Stone Wall breaks. */
+  private dropWall(w: Wall, broken = false): void {
+    if (broken && w.el === 'earth' && w.obj?.visible && remainsLife('rubble') > 0) {
+      // (a wall that ended on its own has crumbled down already and thrown its rubble: `stepWalls`)
+      if (!w.crumbled) this.breakWall(w.obj, true)
+      this.wallStumps(w.obj)
+    }
     if (w.obj) w.obj.visible = false
+  }
+
+  /**
+   * A one-on-one (remains.ts): the Stone Wall does not sink back whole. Its top breaks off as flying rubble in a
+   * burst of dust and its five blocks stay as low stumps (0.4-0.7 m: fighters run over them) for a minute.
+   */
+  private breakWall(obj: THREE.Object3D, fx: boolean): void {
+    if (!fx) return
+    const E = this.f.earth
+    obj.updateMatrixWorld(true)
+    const sc = obj.scale
+    for (const b of obj.children) {
+      b.getWorldPosition(this.wp)
+      const g = heightAt(this.wp.x, this.wp.z)
+      // the top of each block breaks off and tumbles down beside it
+      E.chunksAt(this.wp.x, g + 1.4 * sc.y, this.wp.z, 2, 0.42, 2.2, 1.5, 0, 0, 2)
+      E.dustBurst(this.wp.x, this.wp.z, 3, 1.1, 1.1)
+    }
+    this.host.shake(obj.position.x, obj.position.z, 0.25)
+    this.f.audio.elementCues(ELEMENT_SFX.earth.neutral.land ?? [], 0.8, { x: obj.position.x, y: heightAt(obj.position.x, obj.position.z), z: obj.position.z })
+  }
+
+  /** The broken wall's five blocks stay as low stumps where they stood. */
+  private wallStumps(obj: THREE.Object3D): void {
+    obj.updateMatrixWorld(true)
+    const yaw = obj.rotation.y
+    const sc = obj.scale
+    for (const b of obj.children) {
+      b.getWorldPosition(this.wp)
+      const w = b.scale.x * sc.x * REMAINS.rockAcross
+      const d = b.scale.z * sc.z * REMAINS.rockAcross
+      this.f.earth.stump(this.wp.x, this.wp.z, w * 0.9, d * 0.85, within(REMAINS.rubble.stump, Math.random()), yaw + (Math.random() - 0.5) * 0.3)
+    }
   }
 
   /** How far under the ground the Stone Wall starts and ends: all of its height, so it never pops in or out. */
@@ -522,7 +566,7 @@ export class KitRunner {
       w.t += dt
       const c = w.c
       if (!c.alive || w.t >= w.life) {
-        this.dropWall(w)
+        this.dropWall(w, true)
         this.walls.splice(i, 1)
         continue
       }
@@ -534,7 +578,18 @@ export class KitRunner {
         w.fx = Math.sin(c.yaw)
         w.fz = Math.cos(c.yaw)
       }
-      const rise = Math.min(1, w.t / 0.25) * Math.min(1, (w.life - w.t) / 0.3)
+      // a one-on-one's Stone Wall stands whole to the end and then breaks (`breakWall`) instead of sinking
+      // (over its last WALL_CRUMBLE s it crumbles down to stump height, throwing its top off as rubble and dust)
+      const breaks = w.el === 'earth' && remainsLife('rubble') > 0
+      let rise = Math.min(1, w.t / 0.25) * Math.min(1, (w.life - w.t) / 0.3)
+      if (breaks && w.obj) {
+        const u = Math.max(0, Math.min(1, (w.t - (w.life - WALL_CRUMBLE)) / WALL_CRUMBLE))
+        if (u > 0 && !w.crumbled) {
+          w.crumbled = true
+          this.breakWall(w.obj, true)
+        }
+        rise = Math.min(1, w.t / 0.25) * (1 - u * u * (1 - WALL_STUMP))
+      }
       const yaw = Math.atan2(w.fx, w.fz)
       const g = heightAt(c.x, c.z)
       if (w.el === 'earth' && w.obj) {
@@ -543,7 +598,7 @@ export class KitRunner {
         w.obj.position.y = heightAt(wx, wz) - this.wallBury() * (1 - rise)
         w.obj.rotation.y = yaw
         // the wall stays put: once you step out from behind it, it no longer covers you
-        if (Math.hypot(c.x - wx, c.z - wz) > wallCoverDist()) w.t = Math.max(w.t, w.life - 0.3)
+        if (Math.hypot(c.x - wx, c.z - wz) > wallCoverDist()) w.t = Math.max(w.t, w.life - (breaks ? WALL_CRUMBLE : 0.3))
       } else if (w.el === 'water' && w.obj) {
         const kw = wide('sheet')
         const kh = tall('sheet')
@@ -883,7 +938,8 @@ export class KitRunner {
       for (let k = 0; k < 5; k++) {
         const a = (k / 5) * Math.PI * 2 + rnd(0.3)
         const rr = R * (0.45 + Math.random() * 0.3)
-        f.earth.chunksAt(x + Math.sin(a) * rr, g + 0.2, z + Math.cos(a) * rr, 2, 0.7 + Math.random() * 0.3, 2, 6)
+        // (a one-on-one: one boulder of each heave stays where it lands, remains.ts)
+        f.earth.chunksAt(x + Math.sin(a) * rr, g + 0.2, z + Math.cos(a) * rr, 2, 0.7 + Math.random() * 0.3, 2, 6, 0, 0, 1)
       }
       f.earth.dustBurst(x, z, 26, R)
     } else if (el === 'fire') {

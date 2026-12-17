@@ -79,8 +79,8 @@ export function spikeSpot(i: number, n: number, radius: number, jitter: number):
  * A spike's height share at `t` s after the slam (0 before it starts, bursting up, holding, sinking
  * back into the ground). Spike `i` starts `i * stagger` s late, so the ring bursts round in a wave.
  */
-export function spikeHeight(t: number, i = 0): number {
-  const { rise, hold, sink, stagger } = EARTH.spikes
+export function spikeHeight(t: number, i = 0, hold: number = EARTH.spikes.hold): number {
+  const { rise, sink, stagger } = EARTH.spikes
   const u = t - i * stagger
   if (u <= 0) return 0
   if (u < rise) {
@@ -93,9 +93,9 @@ export function spikeHeight(t: number, i = 0): number {
   return v >= 1 ? 0 : 1 - v * v
 }
 
-/** How long the whole spike ring lasts. */
-export function spikeLife(n: number = EARTH.spikes.count): number {
-  const { rise, hold, sink, stagger } = EARTH.spikes
+/** How long the whole spike ring lasts (`hold`: how long each spike stands; longer in a one-on-one). */
+export function spikeLife(n: number = EARTH.spikes.count, hold: number = EARTH.spikes.hold): number {
+  const { rise, sink, stagger } = EARTH.spikes
   return rise + hold + sink + (n - 1) * stagger
 }
 

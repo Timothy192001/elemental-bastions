@@ -3,7 +3,7 @@ import { SIGNATURE } from './signature.ts'
 import { CONSTRUCT, setConstructLook } from './construct-look.ts'
 import { measureFeel } from './move-feel.ts'
 import {
-  BOT_TECH, botTechWait, botTechnique, SLOT_ORDER, TECH, TECHS, aimAt, blastShare, fanYaws, geyserLevel, inBand, lobUp, nextMoveSlot, prevMoveSlot, quakeClear, slabRise, sweptHit, techFor,
+  BOT_TECH, botTechWait, botTechnique, SLOT_ORDER, TECH, TECHS, aimAt, blastShare, fanYaws, geyserLevel, inBand, lobUp, nextMoveSlot, prevMoveSlot, quakeClear, slabRise, slabSinkAt, sweptHit, techFor,
   wheelSpin, type TechId,
 } from './techniques.ts'
 
@@ -114,6 +114,11 @@ assert.equal(slabRise(0), 0)
 assert.ok(slabRise(0.12) > 0.99)
 assert.ok(slabRise(0.4) > 0 && slabRise(0.4) < 1)
 assert.equal(slabRise(TECH.quake.life), 0)
+// a one-on-one: standing x2.5 as long, full height until it sinks over the usual time
+assert.equal(slabRise(1.0, TECH.quake.life * 2.5), 1)
+assert.ok(slabRise(TECH.quake.life * 2.5 - 0.1, TECH.quake.life * 2.5) > 0)
+assert.equal(slabRise(TECH.quake.life * 2.5, TECH.quake.life * 2.5), 0)
+assert.equal(slabSinkAt(), 0.12)
 
 // the wheel rolls without sliding: one turn per circumference
 assert.ok(Math.abs(wheelSpin(2 * Math.PI * TECH.wheel.radius) - 2 * Math.PI) < 1e-9)

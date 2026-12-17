@@ -15,7 +15,7 @@ import { EARTH } from './earth-fx.ts'
 import { heightAt, inMoat } from './terrain.ts'
 import { turnToward } from './signature.ts'
 import {
-  TECH, aimAt, blastShare, fanYaws, geyserLevel, inBand, lobUp, quakeClear, slabRise, sweptHit, wheelSpin, type TechId,
+  TECH, aimAt, blastShare, fanYaws, geyserLevel, inBand, lobUp, quakeClear, slabRise, slabSinkAt, sweptHit, wheelSpin, type TechId,
 } from './techniques.ts'
 import { TechniqueVisuals, type DaggerView, type SlabView } from './technique-visuals.ts'
 
@@ -73,8 +73,8 @@ export interface TechFx {
 
 import { blast, setAftermath } from './impact-visuals.ts'
 import { Aftermath } from './aftermath.ts'
-import { constructOn, wide } from './construct-look.ts'
-import { REMAINS, marksRow } from './remains.ts'
+import { constructOn, lingerK, remainsLife, wide } from './construct-look.ts'
+import { REMAINS, marksRow, within } from './remains.ts'
 
 const rnd = (a: number): number => (Math.random() - 0.5) * 2 * a
 const HAND_Y = 1.35
@@ -85,7 +85,7 @@ interface Dagger extends DaggerView { c: TechUnit; vx: number; vy: number; vz: n
 interface Geyser { obj: THREE.Object3D | null; c: TechUnit; x: number; z: number; t: number; burst: boolean }
 interface Boulder { obj: THREE.Object3D | null; c: TechUnit; x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; flying: boolean; spin: number; ax: number; az: number }
 interface Quake { c: TechUnit; x: number; z: number; dx: number; dz: number; went: number; laid: number; hit: Set<number> }
-interface Slab extends SlabView { t: number }
+interface Slab extends SlabView { t: number; stump: boolean }
 interface Blade { obj: THREE.Object3D | null; c: TechUnit; x: number; y: number; z: number; dx: number; dz: number; went: number; hit: Set<number> }
 interface Cannon { obj: THREE.Object3D | null; c: TechUnit; x: number; y: number; z: number; dx: number; dz: number; went: number }
 interface Pending { at: number; fn: () => void }
@@ -677,7 +677,9 @@ export class TechniqueRunner {
     }
     this.host.hitStructures(b.c, b.x, b.z, B.blast * 0.5, B.damage * 0.6)
     this.f.earth.crater(b.x, b.z, 2.2)
-    this.f.earth.chunksAt(b.x, Math.max(b.y, g + 0.3), b.z, 12, 0.22, 5, 6, b.vx * 0.04, b.vz * 0.04)
+    // a one-on-one: bigger pieces, and up to 8 of them stay where they land (remains.ts)
+    if (constructOn()) this.f.earth.chunksAt(b.x, Math.max(b.y, g + 0.3), b.z, 12, 0.4, 5, 6, b.vx * 0.04, b.vz * 0.04, 8)
+    else this.f.earth.chunksAt(b.x, Math.max(b.y, g + 0.3), b.z, 12, 0.22, 5, 6, b.vx * 0.04, b.vz * 0.04)
     this.f.earth.dustBurst(b.x, b.z, EARTH.dust.big, 1.4, 1.3)
     this.f.earth.grit(b.x, g + 0.3, b.z, 14, 4.5, 5)
     blast('earth', b.x, g, b.z, 1.7)
@@ -735,7 +737,8 @@ export class TechniqueRunner {
           const z = q.z + q.dz * d + q.dx * off
           if (inMoat(x, z, 0)) continue
           const g = heightAt(x, z)
-          this.slabs.push({ x, y: g, z, yaw: yaw + rnd(0.6), rise: 0, tilt: s * 0.28 + rnd(0.12), size: grow * (s === 0 ? 1 : 0.8) * (0.85 + Math.random() * 0.3), t: 0 })
+          // (a one-on-one: the middle slab of every second row leaves a stump where it stood, remains.ts)
+          this.slabs.push({ x, y: g, z, yaw: yaw + rnd(0.6), rise: 0, tilt: s * 0.28 + rnd(0.12), size: grow * (s === 0 ? 1 : 0.8) * (0.85 + Math.random() * 0.3), t: 0, stump: s === 0 && marksRow(q.laid) && remainsLife('rubble') > 0 })
         }
         const cx = q.x + q.dx * d
         const cz = q.z + q.dz * d
@@ -755,11 +758,20 @@ export class TechniqueRunner {
       }
       if (q.went >= Q.range) this.quakes.splice(i, 1)
     }
+    // a one-on-one: the slabs stand x2.5 as long (construct-look.ts lingerK), rising and sinking as fast as before
+    const life = Q.life * lingerK('stand')
     for (let i = this.slabs.length - 1; i >= 0; i--) {
       const s = this.slabs[i]
+      const was = s.t
       s.t += dt
-      s.rise = slabRise(s.t)
-      if (s.t >= Q.life) this.slabs.splice(i, 1)
+      s.rise = slabRise(s.t, life)
+      const sinkAt = slabSinkAt(life)
+      if (s.stump && was < sinkAt && s.t >= sinkAt) {
+        const w = s.size * 0.9 * 2 * wide('slab')
+        this.f.earth.stump(s.x, s.z, w, w * 0.8, within(REMAINS.rubble.stump, Math.random()), s.yaw)
+        if (!this.host.far(s.x, s.z)) this.f.earth.dustBurst(s.x, s.z, 2, 0.6, 0.8)
+      }
+      if (s.t >= life) this.slabs.splice(i, 1)
     }
     this.vis.setSlabs(this.slabs)
   }
