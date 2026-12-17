@@ -1,7 +1,7 @@
 // Tests for construct-look.ts (node --experimental-strip-types)
 import assert from 'node:assert/strict'
 import {
-  CONSTRUCT, FIGHTER, constructOn, lingerK, remainsLife, rockRadius, setConstructLook, spikeSize, tall, wide,
+  BULWARK, CONSTRUCT, FIGHTER, bulwarkCollider, constructOn, lingerK, nearOnSpan, remainsLife, rockRadius, setConstructLook, spanCircles, spikeSize, tall, wide,
   type ConstructKind,
 } from './construct-look.ts'
 
@@ -93,8 +93,49 @@ for (const t of BASE.guard.tops) within(t * tall('guard'), 1.55, 1.95, 'guard sl
 assert.ok(BASE.guard.tops[1] * tall('guard') < 3.5 * 0.6, 'guard slabs are nowhere near wall height')
 within(BASE.guard.slabWidth * wide('guard'), 0.95, 1.1, 'guard slab width')
 
+// ---- the Earth Art's wall as an obstacle: three circles along the 5.4 m wall, not one in the middle ----
+{
+  const col = bulwarkCollider()
+  const drawnHalf = BULWARK.half * wide('bulwark')
+  assert.equal(col.radius, BULWARK.radius)
+  // the outer circles' rims end at the drawn wall's ends (within 10 cm), and never past them
+  assert.ok(Math.abs(col.span + col.radius - drawnHalf) < 0.1, `collider ${col.span + col.radius} v wall ${drawnHalf}`)
+  // neighbouring circles overlap: nobody slips between them
+  const mids = spanCircles(10, 20, 0, col.span)
+  assert.equal(mids.length, BULWARK.circles)
+  for (let i = 1; i < mids.length; i++) assert.ok(Math.hypot(mids[i].x - mids[i - 1].x, mids[i].z - mids[i - 1].z) < col.radius * 2)
+  // yaw 0: the wall runs along x
+  assert.ok(Math.abs(mids[0].x - (10 - col.span)) < 1e-9 && Math.abs(mids[2].x - (10 + col.span)) < 1e-9)
+  for (const m of mids) assert.ok(Math.abs(m.z - 20) < 1e-9)
+  // turned a quarter (three.js rotation.y): the wall runs along -z / +z
+  const turned = spanCircles(0, 0, Math.PI / 2, col.span)
+  assert.ok(Math.abs(turned[0].x) < 1e-9 && Math.abs(Math.abs(turned[0].z) - col.span) < 1e-9)
+  // it blocks far less empty air in front than one circle wide enough to cover the wall would
+  assert.ok(col.radius < drawnHalf * 0.4)
+  // shots and blows measure to the wall's line: beside the middle the nearest point is straight across,
+  // past an end it is the end; a shot 1 m off the wall's end is NOT stopped by a 0.95 m wall
+  const p = nearOnSpan(0, 0, 0, col.span, 1, 3)
+  assert.ok(Math.abs(p.x - 1) < 1e-9 && Math.abs(p.z) < 1e-9)
+  const end = nearOnSpan(0, 0, 0, col.span, 9, 0)
+  assert.ok(Math.abs(end.x - col.span) < 1e-9 && Math.abs(end.z) < 1e-9)
+  const far = nearOnSpan(0, 0, 0, col.span, -9, 2)
+  assert.ok(Math.abs(far.x + col.span) < 1e-9)
+  // a shot (radius 0.5) at the wall's drawn end is stopped; the old single 1.4 m circle let it through
+  const shot = { x: drawnHalf - 0.3, z: 0.4 }
+  const n = nearOnSpan(0, 0, 0, col.span, shot.x, shot.z)
+  assert.ok(Math.hypot(n.x - shot.x, n.z - shot.z) <= col.radius + 0.5)
+  assert.ok(Math.hypot(shot.x, shot.z) > BULWARK.off + 0.5)
+  // the same object can be reused (no garbage each shot each tick)
+  const out = { x: 0, z: 0 }
+  assert.equal(nearOnSpan(1, 2, 0.3, 0, 5, 5, out), out)
+  assert.deepEqual(out, { x: 1, z: 2 })
+}
+
 // ---- and off again: a match in another mode after a duel is back to normal ----
 setConstructLook(false)
+assert.deepEqual(bulwarkCollider(), { span: 0, radius: 1.4 })
+assert.deepEqual(spanCircles(3, 4, 1, 0), [{ x: 3, z: 4 }])
+assert.deepEqual(nearOnSpan(3, 4, 1, 0, 9, 9), { x: 3, z: 4 })
 for (const k of KINDS) assert.equal(tall(k) * wide(k), 1)
 assert.equal(lingerK('stand'), 1)
 assert.equal(remainsLife('rubble'), 0)

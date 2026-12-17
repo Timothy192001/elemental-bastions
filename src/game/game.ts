@@ -156,7 +156,7 @@ import {
 import { HordeVisuals } from './horde-visuals.ts'
 import { blast, setBlastShake, shakeFor as blastShakeFor } from './impact-visuals.ts'
 import { blastShake, setPowerBoost } from './move-power.ts'
-import { setConstructLook } from './construct-look.ts'
+import { bulwarkCollider, constructOn, nearOnSpan, rockRadius, setConstructLook, spanCircles, tall, wide } from './construct-look.ts'
 import { TRIAL_RHYTHM, beatElement, beatSwings, beatWant, elementThrown, newBeat, stepBeat, type TrialBeat } from './trial-rhythm.ts'
 import { MIGHT, mightK, mightTarget } from './element-might.ts'
 import { DUEL_LOOK, hitBlast, wantsHitBlast } from './duel-look.ts'
@@ -526,6 +526,8 @@ interface PendingBend {
   t: number
   yaw: number
   rock: THREE.Mesh | null
+  /** how much further out the shot starts (m): a rock grown by the duel look must not start inside its thrower */
+  out: number
 }
 
 interface Structure {
@@ -544,6 +546,8 @@ interface Structure {
   hp: number
   maxHp: number
   radius: number
+  /** a long wall (the Earth Art's in a one-on-one): its line reaches this far each way from the middle (m) */
+  span?: number
   mesh: THREE.Group
   alive: boolean
   cooldown: number
@@ -3040,6 +3044,9 @@ export class Game {
     this.smokeFx.update(dt)
     this.fire.update(dt, this.matchTime)
     this.water.update(dt, this.matchTime)
+    // a tall spike ring parts toward the camera (earth-fx.ts `spikeOpen`)
+    this.earth.viewX = this.camera.position.x
+    this.earth.viewZ = this.camera.position.z
     this.earth.update(dt, this.matchTime)
     this.updateRisingWalls(dt)
     this.pulseMusic(dt)
@@ -5611,6 +5618,7 @@ export class Game {
       const rock = new THREE.Mesh(rockGeometry(r * 1.05, 1 + Math.floor(Math.random() * 50)), rockMaterial())
       rock.castShadow = true
       rock.scale.set(1, 0.9, 1.1)
+      rock.userData.construct = 'bend-rock'
       g.add(rock)
     } else {
       // air (MASTER_PLAN 6.4): nearly invisible; the ripple, dust and grass show where it is
@@ -5622,6 +5630,14 @@ export class Game {
   private castBend(f: Fighter, dir: BendDir, power: number): void {
     const base = BENDS[f.bendEl][dir]
     const m = charged(base, power)
+    // a one-on-one (construct-look.ts): a thrown rock is bigger, and the ONE radius is both what is drawn and
+    // what hits, for the player and the foe alike
+    let out = 0
+    if (f.bendEl === 'earth' && m.kind === 'projectile') {
+      const r = rockRadius(m.radius)
+      out = r - m.radius
+      m.radius = r
+    }
     const hero = f.role === 'player'
     f.bendCd = m.cooldown * (hero ? 1 : 2.5)
     f.cast = KATA[f.bendEl][dir]
@@ -5641,8 +5657,9 @@ export class Game {
         // Earth bending: a rock tears up out of the ground in front of you, then you throw it.
         rock = new THREE.Mesh(rockGeometry(m.radius * 1.05, 1 + Math.floor(Math.random() * 50)), rockMaterial())
         rock.castShadow = true
-        const rx = f.x + fx * 1.2
-        const rz = f.z + fz * 1.2
+        rock.userData.construct = 'bend-rock'
+        const rx = f.x + fx * (1.2 + out)
+        const rz = f.z + fz * (1.2 + out)
         rock.position.set(rx, heightAt(rx, rz) - m.radius, rz)
         this.scene.add(rock)
         // a stomp tears it out of the ground (MASTER_PLAN 6.3): a crater, chips and dust where it was
@@ -5657,7 +5674,7 @@ export class Game {
         // water drawn up out of the ground and the air into the hands before the throw
         this.water.gather(f.x + fx * 0.8, heightAt(f.x, f.z) + f.mv.y + 1.35, f.z + fz * 0.8, m.windup)
       }
-      this.pendingBends.push({ f, move: m, dir, t: m.windup, yaw, rock })
+      this.pendingBends.push({ f, move: m, dir, t: m.windup, yaw, rock, out })
     } else if (m.kind === 'ring') {
       this.areaBend(f, f.x, f.z, m)
       if (f.bendEl === 'fire') {
@@ -5707,8 +5724,8 @@ export class Game {
     if (fly && (f.role === 'player' || Math.random() < 0.4)) this.audio.elementCues(fly, size, f.role === 'player' ? undefined : this.soundAt(f))
     for (let i = 0; i < m.count; i++) {
       const fan = (i - (m.count - 1) / 2) * m.spread
-      const sx = p.rock && i === 0 ? p.rock.position.x : f.x + fx * 0.8
-      const sz = p.rock && i === 0 ? p.rock.position.z : f.z + fz * 0.8
+      const sx = p.rock && i === 0 ? p.rock.position.x : f.x + fx * (0.8 + p.out)
+      const sz = p.rock && i === 0 ? p.rock.position.z : f.z + fz * (0.8 + p.out)
       const sy = p.rock && i === 0 ? p.rock.position.y : heightAt(f.x, f.z) + f.mv.y + 1.35 + high
       const shot = launchShot(m, sx, sy, sz, p.yaw, fan)
       // Thrown rocks fly with a little lift so they arc.
@@ -5851,8 +5868,9 @@ export class Game {
       }
     }
     for (const st of this.structures) {
-      if (!st.alive || !this.foe(st.faction, owner.faction) || s.y - heightAt(st.x, st.z) > 2.8) continue
-      if (Math.hypot(st.x - s.x, st.z - s.z) > m.radius + st.radius) continue
+      if (!st.alive || !this.foe(st.faction, owner.faction) || s.y - heightAt(st.x, st.z) > this.structTop(st)) continue
+      const sp = this.structSpot(st, s.x, s.z)
+      if (Math.hypot(sp.x - s.x, sp.z - s.z) > m.radius + st.radius) continue
       this.withDamage(owner, m.damage, () => this.hurtStructure(st, owner))
       s.alive = false
       this.bendImpact(b, s.x, s.z, null)
@@ -7601,6 +7619,18 @@ export class Game {
     }
   }
 
+  private readonly spanPt = { x: 0, z: 0 }
+
+  /** Where a structure is nearest to (x, z): its middle, or the nearest point of a long wall's line. */
+  private structSpot(s: Structure, x: number, z: number): { x: number; z: number } {
+    return nearOnSpan(s.x, s.z, s.yaw, s.span ?? 0, x, z, this.spanPt)
+  }
+
+  /** A shot flying higher than this above a structure's foot passes over it (m): the tall wall stops more. */
+  private structTop(s: Structure): number {
+    return s.span ? 2.8 + 1.72 * (tall('bulwark') - 1) : 2.8
+  }
+
   private nearestStruct(from: Fighter, range: number): Structure | null {
     let best: Structure | null = null
     let bestD = range
@@ -8239,8 +8269,9 @@ export class Game {
       if (!s.alive) continue
       if (s.faction !== f.faction && !this.foe(s.faction, f.faction)) continue
       if (s.faction === f.faction && (f.role !== 'player' || s.kind === 'gate')) continue
-      const d = Math.hypot(s.x - f.x, s.z - f.z)
-      if (!inMeleeArc(f.x, f.z, f.yaw, s.x, s.z, reach + s.radius, minDot)) continue
+      const sp = this.structSpot(s, f.x, f.z)
+      const d = Math.hypot(sp.x - f.x, sp.z - f.z)
+      if (!inMeleeArc(f.x, f.z, f.yaw, sp.x, sp.z, reach + s.radius, minDot)) continue
       hits.push({
         d,
         apply: () => this.hurtStructure(s, f),
@@ -10788,7 +10819,7 @@ export class Game {
     let h = this.world.colliders.length * 7 + this.structures.length
     for (const s of this.structures) {
       const shut = s.kind === 'gate' && s.open < 0.6 ? 2 : 0
-      h = (h * 31 + (s.alive ? 1 : 0) + shut + s.x * 0.37 + s.z * 0.73 + s.radius * 3.1) % 1e9
+      h = (h * 31 + (s.alive ? 1 : 0) + shut + s.x * 0.37 + s.z * 0.73 + s.radius * 3.1 + (s.span ?? 0) * 1.7) % 1e9
     }
     return h
   }
@@ -10804,7 +10835,11 @@ export class Game {
     if (this.assault) for (const c of fortressColliders(this.fort, this.siegeOpen)) this.circles.push(c)
     for (const s of this.structures) {
       if (!s.alive || s.kind === 'breach') continue
-      if (s.kind !== 'gate') this.circles.push({ x: s.x, z: s.z, r: s.radius })
+      if (s.kind !== 'gate') {
+        // a long wall blocks along its whole length: a row of circles, not one in the middle
+        if (s.span) for (const c of spanCircles(s.x, s.z, s.yaw, s.span)) this.circles.push({ x: c.x, z: c.z, r: s.radius })
+        else this.circles.push({ x: s.x, z: s.z, r: s.radius })
+      }
       // a shut (or not yet open) door fills its opening
       else if (s.open < 0.6) for (const c of this.gateShut[s.faction]) this.circles.push(c)
     }
@@ -12191,7 +12226,8 @@ export class Game {
         let any = false
         for (const st of this.structures) {
           if (!st.alive || !this.foe(st.faction, c.faction)) continue
-          if (Math.hypot(st.x - x, st.z - z) > st.radius + r) continue
+          const sp = this.structSpot(st, x, z)
+          if (Math.hypot(sp.x - x, sp.z - z) > st.radius + r) continue
           this.withDamage(c, damage / Math.max(1, c.damage), () => this.hurtStructure(st, c))
           any = true
         }
@@ -12668,7 +12704,8 @@ export class Game {
       }
       for (const st of this.structures) {
         if (!st.alive || !this.foe(st.faction, p.faction)) continue
-        if (!inFlame(st.x - nx, st.z - nz, fx, fz, st.radius)) continue
+        const sp = this.structSpot(st, nx, nz)
+        if (!inFlame(sp.x - nx, sp.z - nz, fx, fz, st.radius)) continue
         this.withDamage(p, (f.dps * f.tick) / Math.max(1, p.damage), () => this.hurtStructure(st, p))
       }
     }
@@ -12791,6 +12828,9 @@ export class Game {
       const z = c.z
       const g = heightAt(x, z)
       this.sig.spike(x, z)
+      // a one-on-one: small spikes round the big one, out to where it really hits (F.radius), so the standing
+      // shape shows the true danger area
+      if (constructOn()) this.earth.spikes(x, z, 0.5, F.radius - 0.4, 4)
       this.earth.crater(x, z, 2.6)
       this.earth.chunksAt(x, g + 0.4, z, 10, 0.24, 4.5, 7)
       this.earth.dustBurst(x, z, EARTH.dust.big, 1.4, 1.2)
@@ -12992,6 +13032,12 @@ export class Game {
       // the stone wall rises out of the ground in segments, middle first, with dust (MASTER_PLAN 6.3)
       const st = this.structures[this.structures.length - 1]
       const wall = stoneWall()
+      // a one-on-one (construct-look.ts): the wall towers, 5.4 m long, and blocks along its whole length
+      const kw = wide('bulwark')
+      wall.scale.set(kw, tall('bulwark'), kw)
+      const col = bulwarkCollider()
+      st.radius = col.radius
+      st.span = col.span
       wall.position.copy(st.mesh.position)
       wall.rotation.copy(st.mesh.rotation)
       this.disposeObject(st.mesh)
@@ -13001,12 +13047,12 @@ export class Game {
       this.updateRisingWalls(0)
       for (let i = 0; i < EARTH.wall.segments; i++) {
         const u = (i + 0.5) / EARTH.wall.segments - 0.5
-        const wx = x + Math.cos(player.yaw) * u * 3.2
-        const wz = z - Math.sin(player.yaw) * u * 3.2
+        const wx = x + Math.cos(player.yaw) * u * 3.2 * kw
+        const wz = z - Math.sin(player.yaw) * u * 3.2 * kw
         this.earth.dustBurst(wx, wz, 3, 0.6, 0.8)
         this.earth.grit(wx, heightAt(wx, wz) + 0.2, wz, 3, 2, 3)
       }
-      this.earth.crack(x, z, 3.4, player.yaw + Math.PI / 2)
+      this.earth.crack(x, z, 3.4 * kw, player.yaw + Math.PI / 2)
       this.earthShake(x, z, 0.18)
     } else {
       this.spawnPulse(x, z, player.faction, 2.2, 0.35)
@@ -14947,6 +14993,85 @@ export class Game {
             lifted: self.fighters.filter((f) => f.alive && f.role !== 'player' && f.mv.y > 0.3).length,
             combo: p ? { step: p.combo.step, t: p.combo.t } : null,
           }
+        },
+        /**
+         * Constructs pass (construct-look.ts): every visible shape tagged `userData.construct`, measured vertex
+         * by vertex in the world (instances included): its height above the ground under its middle, its
+         * length along `yaw` (three.js rotation.y: along (cos, -sin)) and across it, and its box on screen (px).
+         * `people`: each fighter's feet and 1.8 m head line on screen, the measure the shapes are judged against.
+         */
+        constructBounds(yaw = 0) {
+          const v = new THREE.Vector3()
+          const sv = new THREE.Vector3()
+          const m = new THREE.Matrix4()
+          const ux = Math.cos(yaw)
+          const uz = -Math.sin(yaw)
+          const W = self.renderer.domElement.clientWidth
+          const H = self.renderer.domElement.clientHeight
+          const seen = (o: THREE.Object3D): boolean => {
+            for (let q: THREE.Object3D | null = o; q; q = q.parent) if (!q.visible) return false
+            return true
+          }
+          const px = (x: number, y: number, z: number): [number, number] => {
+            sv.set(x, y, z).project(self.camera)
+            return [(sv.x * 0.5 + 0.5) * W, (0.5 - sv.y * 0.5) * H]
+          }
+          const out: Record<string, number | string>[] = []
+          self.scene.traverse((root) => {
+            const tag = root.userData.construct as string | undefined
+            if (!tag || !seen(root)) return
+            const b = { n: 0, x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity, z0: Infinity, z1: -Infinity, a0: Infinity, a1: -Infinity, c0: Infinity, c1: -Infinity, sx0: Infinity, sx1: -Infinity, sy0: Infinity, sy1: -Infinity }
+            root.traverse((o) => {
+              const mesh = o as THREE.Mesh
+              if (!mesh.isMesh || !seen(mesh)) return
+              const pos = mesh.geometry.getAttribute('position')
+              if (!pos) return
+              mesh.updateWorldMatrix(true, false)
+              const im = mesh as THREE.InstancedMesh
+              const count = im.isInstancedMesh ? im.count : 1
+              for (let i = 0; i < count; i++) {
+                if (im.isInstancedMesh) {
+                  im.getMatrixAt(i, m)
+                  m.premultiply(mesh.matrixWorld)
+                } else m.copy(mesh.matrixWorld)
+                if (Math.abs(m.determinant()) < 1e-9) continue
+                for (let k = 0; k < pos.count; k++) {
+                  v.fromBufferAttribute(pos, k).applyMatrix4(m)
+                  b.n++
+                  b.x0 = Math.min(b.x0, v.x)
+                  b.x1 = Math.max(b.x1, v.x)
+                  b.y0 = Math.min(b.y0, v.y)
+                  b.y1 = Math.max(b.y1, v.y)
+                  b.z0 = Math.min(b.z0, v.z)
+                  b.z1 = Math.max(b.z1, v.z)
+                  const a = v.x * ux + v.z * uz
+                  const c = v.x * -uz + v.z * ux
+                  b.a0 = Math.min(b.a0, a)
+                  b.a1 = Math.max(b.a1, a)
+                  b.c0 = Math.min(b.c0, c)
+                  b.c1 = Math.max(b.c1, c)
+                  const s = px(v.x, v.y, v.z)
+                  b.sx0 = Math.min(b.sx0, s[0])
+                  b.sx1 = Math.max(b.sx1, s[0])
+                  b.sy0 = Math.min(b.sy0, s[1])
+                  b.sy1 = Math.max(b.sy1, s[1])
+                }
+              }
+            })
+            if (!b.n) return
+            const cx = (b.x0 + b.x1) / 2
+            const cz = (b.z0 + b.z1) / 2
+            const g = heightAt(cx, cz)
+            const r = (n: number) => Math.round(n * 100) / 100
+            out.push({ tag, x: r(cx), z: r(cz), ground: r(g), top: r(b.y1 - g), bottom: r(b.y0 - g), along: r(b.a1 - b.a0), across: r(b.c1 - b.c0), sx0: r(b.sx0), sx1: r(b.sx1), sy0: r(b.sy0), sy1: r(b.sy1) })
+          })
+          const people = self.fighters.filter((f) => f.alive).map((f) => {
+            const feet = heightAt(f.x, f.z) + f.mv.y
+            const lo = px(f.x, feet, f.z)
+            const hi = px(f.x, feet + 1.8, f.z)
+            return { id: f.id, role: f.role, x: Math.round(f.x * 100) / 100, z: Math.round(f.z * 100) / 100, feetY: Math.round(lo[1] * 10) / 10, headY: Math.round(hi[1] * 10) / 10, sx: Math.round(lo[0] * 10) / 10 }
+          })
+          return { shapes: out, people, view: [W, H] }
         },
         earthInfo() {
           const p = self.player()

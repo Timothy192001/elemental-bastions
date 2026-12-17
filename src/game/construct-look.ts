@@ -87,3 +87,48 @@ export function spikeSize(size: number): number {
 export function rockRadius(r: number): number {
   return Math.max(r, Math.min(CONSTRUCT.rockMax, r * wide('rock')))
 }
+
+/**
+ * The Earth Art's wall as an obstacle. Off: the one circle it always was (1.4 m). On: the wall is 5.4 m long,
+ * and one circle either leaves its ends open or blocks metres of empty air in front of it, so it becomes
+ * `circles` circles of `radius` m along the wall, the outer ones `span` m from the middle. Shots and blows
+ * measure to that line (`nearOnSpan`), not to the middle.
+ */
+export const BULWARK = { off: 1.4, radius: 0.95, circles: 3, half: 1.695 }
+
+export function bulwarkCollider(): { span: number; radius: number } {
+  if (!ON) return { span: 0, radius: BULWARK.off }
+  // the outer circles' rims end where the drawn wall ends
+  return { span: Math.max(0, BULWARK.half * CONSTRUCT.bulwark.w - BULWARK.radius), radius: BULWARK.radius }
+}
+
+/**
+ * The point of a wall's line nearest (x, z). The wall is centred on (cx, cz), turned `yaw` (three.js rotation.y:
+ * its length runs along (cos yaw, -sin yaw)) and reaches `span` m each way; span 0 gives the middle.
+ */
+export function nearOnSpan(cx: number, cz: number, yaw: number, span: number, x: number, z: number, out: { x: number; z: number } = { x: 0, z: 0 }): { x: number; z: number } {
+  if (!(span > 0)) {
+    out.x = cx
+    out.z = cz
+    return out
+  }
+  const ux = Math.cos(yaw)
+  const uz = -Math.sin(yaw)
+  const along = Math.max(-span, Math.min(span, (x - cx) * ux + (z - cz) * uz))
+  out.x = cx + ux * along
+  out.z = cz + uz * along
+  return out
+}
+
+/** The middles of the `n` circles along a wall's line (one, the middle, when span is 0). */
+export function spanCircles(cx: number, cz: number, yaw: number, span: number, n: number = BULWARK.circles): { x: number; z: number }[] {
+  if (!(span > 0) || n < 2) return [{ x: cx, z: cz }]
+  const ux = Math.cos(yaw)
+  const uz = -Math.sin(yaw)
+  const out: { x: number; z: number }[] = []
+  for (let i = 0; i < n; i++) {
+    const a = (i / (n - 1)) * 2 * span - span
+    out.push({ x: cx + ux * a, z: cz + uz * a })
+  }
+  return out
+}
