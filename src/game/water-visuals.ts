@@ -580,6 +580,9 @@ export class WaterVisuals {
    */
   iceRing(x: number, z: number, r: number, n: number, gap: number): void {
     if (!(remainsLife('crystal') > 0)) return
+    // a new geyser bursts the tall ice still standing from the last one here: rings never pile up into a thicket
+    // that hides the fighter inside (a foe throwing Geysers at a player who stands still)
+    this.ice.breakNear(x, z, r + 0.5)
     this.frost(x, z, r * 2.6)
     const view = Math.atan2(this.viewX - x, this.viewZ - z)
     const open = 0.65
