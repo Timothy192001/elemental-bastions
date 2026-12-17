@@ -152,10 +152,11 @@ function finishRock(geo: THREE.BufferGeometry, shade: Float32Array): void {
   geo.computeBoundingSphere()
 }
 
-// Crack (left cell) and crater (right cell), drawn in the alpha channel; GroundDecals darkens by it.
+// Crack (cell 0), crater (cell 1) and the pale dust thrown round a big crater (cell 2, a one-on-one), drawn in the
+// alpha channel; GroundDecals lays each cell's colour (EARTH_MARK_TINTS) by it.
 function markAtlas(): THREE.CanvasTexture {
   const c = document.createElement('canvas')
-  c.width = 256
+  c.width = 384
   c.height = 128
   const g = c.getContext('2d') as CanvasRenderingContext2D
   let seed = 23
@@ -214,10 +215,33 @@ function markAtlas(): THREE.CanvasTexture {
     branch(0, 0, rnd() * Math.PI * 2, 50, 2.2, 1)
     g.restore()
   }
+  // dust skirt: a soft broken ring of pale dirt thrown out round a crater (its middle is left to the crater)
+  const sx = 320
+  for (let i = 0; i < 90; i++) {
+    const a = rnd() * Math.PI * 2
+    const d = 22 + rnd() * 34
+    const r = 3 + rnd() * 9
+    const grd = g.createRadialGradient(sx + Math.cos(a) * d, 64 + Math.sin(a) * d, 0, sx + Math.cos(a) * d, 64 + Math.sin(a) * d, r)
+    const k = (0.25 + rnd() * 0.45) * (1 - Math.max(0, d - 44) / 14)
+    grd.addColorStop(0, `rgba(255,255,255,${k})`)
+    grd.addColorStop(1, 'rgba(255,255,255,0)')
+    g.fillStyle = grd
+    g.beginPath()
+    g.arc(sx + Math.cos(a) * d, 64 + Math.sin(a) * d, r, 0, Math.PI * 2)
+    g.fill()
+  }
   const tex = new THREE.CanvasTexture(c)
   tex.colorSpace = THREE.SRGBColorSpace
   return tex
 }
+
+/** What each earth mark cell lays on the ground (linear colour, strength share): cracks and craters torn dark
+ *  earth (brown, not black: it reads as soil on bright grass), the crater's skirt pale dry dust. */
+const EARTH_MARK_TINTS = [
+  [0.05, 0.032, 0.018, 1],
+  [0.05, 0.032, 0.018, 1],
+  [0.5, 0.43, 0.31, 0.7],
+] as const
 
 interface Chunk {
   x: number
@@ -293,7 +317,7 @@ export class EarthVisuals {
   readonly rubble: RemainsPool
 
   constructor(scene: THREE.Scene, private readonly dust: FxBus) {
-    this.marks = new GroundDecals(scene, EARTH.mark.max, markAtlas(), { strength: 0.62, key: 'eb-earth-mark' })
+    this.marks = new GroundDecals(scene, EARTH.mark.max, markAtlas(), { strength: 0.62, key: 'eb-earth-mark', cells: 3, tints: EARTH_MARK_TINTS })
     const most = Math.max(EARTH.chunks.low, EARTH.chunks.medium, EARTH.chunks.high)
     this.chunkMesh = new THREE.InstancedMesh(rockGeometry(1, 3), rockMaterial(), most)
     this.chunkMesh.castShadow = true
@@ -354,8 +378,9 @@ export class EarthVisuals {
     this.made.cracks++
   }
 
-  /** A crater `size` m across. */
+  /** A crater `size` m across (a one-on-one: pale dust thrown out round a big one). */
   crater(x: number, z: number, size: number): void {
+    if (size >= 2 && constructOn()) this.marks.add(x, z, size * 1.9, 2, this.time)
     this.marks.add(x, z, size, 1, this.time)
     this.made.craters++
   }
@@ -650,10 +675,10 @@ export class EarthVisuals {
   }
 
   /** Live counts (test hook). */
-  info(): { chunks: number; spikes: number; rubble: number } {
+  info(): { chunks: number; spikes: number; rubble: number; marks: number } {
     let spikes = 0
     for (const r of this.rings) for (let j = 0; j < r.n; j++) if (spikeHeight(r.t, j, r.hold) > 0) spikes++
-    return { chunks: this.chunks.length, spikes, rubble: this.rubble.live() }
+    return { chunks: this.chunks.length, spikes, rubble: this.rubble.live(), marks: this.marks.showing() }
   }
 }
 

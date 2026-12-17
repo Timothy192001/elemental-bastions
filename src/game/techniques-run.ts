@@ -474,6 +474,8 @@ export class TechniqueRunner {
           }
         }
         const y = Math.max(d.y, g + 0.05)
+        // a one-on-one: a dagger that misses stays stuck in the ground where it came down (remains.ts)
+        if (!o && !wall && d.y <= g + 0.05) this.f.water.stuckDagger(d.x, d.z, d.yaw)
         this.f.water.shatter(d.x, y, d.z, o ? 0.5 : 0.3, g)
         if (o || wall) blast('water', d.x, y, d.z, 0.5)
         if (o || wall) this.f.audio.elementCues([{ cue: 'shatter', size: 0.5 }], 1, { x: d.x, y, z: d.z })
@@ -534,6 +536,9 @@ export class TechniqueRunner {
         this.host.hitStructures(s.c, s.x, s.z, G.radius, G.damage)
         this.f.water.splash(s.x, g + 0.4, s.z, 1.6, g, true)
         this.f.water.wetAt(s.x, s.z, G.radius * 2.4)
+        // a one-on-one: the spray freezes into a ring of tall crystals on the hit circle, open toward the caster;
+        // they stand 6-10 s, then shatter down to stubs (remains.ts)
+        this.f.water.iceRing(s.x, s.z, G.radius, 6, Math.atan2(s.c.x - s.x, s.c.z - s.z))
         blast('water', s.x, g + 1, s.z, 1.9)
         this.f.audio.elementCues([{ cue: 'splash', size: 1.6 }, { cue: 'hiss', size: 1, delay: 0.03 }], 1, { x: s.x, y: g, z: s.z })
         this.host.shake(s.x, s.z, 0.3)

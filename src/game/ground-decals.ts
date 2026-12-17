@@ -16,6 +16,11 @@ export interface DecalOptions {
   strength: number
   /** Shader program key: one per decal look (three.js reuses programs with the same key). */
   key: string
+  /** Atlas cells side by side (default 2: left and right half). */
+  cells?: number
+  /** Per cell: the colour the mark lays over the ground (linear r, g, b; default black, a plain darkening) and a
+   *  multiplier on `strength` (a). A pale cell (dust, frost) lightens the ground toward its colour. */
+  tints?: readonly (readonly [number, number, number, number])[]
 }
 
 // One instanced set of flat quads on the ground; each has a fade (aAlpha) and an atlas cell (aKind).
@@ -60,21 +65,35 @@ export class GroundDecals {
     this.z = new Float32Array(max)
     // Scorch only darkens the ground (like the footprints in ground-marks.ts, so it reads the same in
     // any light); the crater glow adds light.
+    // The mark is laid "over" the ground with premultiplied alpha: ground x (1 - a) + colour x a. A black cell (the
+    // default) darkens exactly as before; a coloured one (torn earth, pale dust, frost) tints toward its colour.
+    // Far away the fog takes the mark's colour, so a mark fades into the haze with the ground under it.
     const mat = new THREE.MeshBasicMaterial({
       map,
       color: glow ? 0xff5a10 : 0xffffff,
       transparent: true,
       depthWrite: false,
       fog: !glow,
+      premultipliedAlpha: !glow,
       blending: glow ? THREE.AdditiveBlending : THREE.CustomBlending,
       blendEquation: THREE.AddEquation,
-      blendSrc: THREE.ZeroFactor,
+      blendSrc: THREE.OneFactor,
       blendDst: THREE.OneMinusSrcAlphaFactor,
       polygonOffset: true,
       polygonOffsetFactor: -3,
       polygonOffsetUnits: -6,
     })
     const strength = opts.strength.toFixed(3)
+    const cells = Math.max(1, opts.cells ?? 2)
+    const cw = (1 / cells).toFixed(5)
+    const sample = `float shape = texture2D(map, vec2(vMapUv.x * ${cw} + vDecK * ${cw}, vMapUv.y)).a;`
+    const f = (v: number) => v.toFixed(4)
+    const tints = opts.tints ?? []
+    let tint = 'vec4(0.0, 0.0, 0.0, 1.0)'
+    for (let i = tints.length - 1; i >= 0; i--) {
+      const t = tints[i]
+      tint = `(vDecK < ${(i + 0.5).toFixed(1)} ? vec4(${f(t[0])}, ${f(t[1])}, ${f(t[2])}, ${f(t[3])}) : ${tint})`
+    }
     mat.onBeforeCompile = (shader) => {
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nattribute float aAlpha;\nattribute float aKind;\nvarying float vDecA;\nvarying float vDecK;')
@@ -84,12 +103,13 @@ export class GroundDecals {
         .replace(
           '#include <map_fragment>',
           glow
-            ? `float shape = texture2D(map, vec2(vMapUv.x * 0.5 + vDecK * 0.5, vMapUv.y)).a;
+            ? `${sample}
           float hot = shape * shape;
           diffuseColor.rgb *= hot * vDecA * ${strength};
           diffuseColor.rgb += vec3(1.0, 0.75, 0.35) * hot * hot * vDecA;`
-            : `float shape = texture2D(map, vec2(vMapUv.x * 0.5 + vDecK * 0.5, vMapUv.y)).a;
-          diffuseColor.a *= shape * vDecA * ${strength};`,
+            : `${sample}
+          vec4 decTint = ${tint};
+          diffuseColor = vec4(decTint.rgb, clamp(shape * vDecA * ${strength} * decTint.a, 0.0, 1.0));`,
         )
     }
     mat.customProgramCacheKey = () => opts.key
@@ -127,7 +147,7 @@ vShW = (shM * vec4(transformed, 1.0)).xyz;
 vShN = normalize(mat3(shM) * vec3(0.0, 1.0, 0.0));`)
         shader.fragmentShader = shader.fragmentShader
           .replace('#include <common>', '#include <common>\nuniform vec3 uShSun;\nuniform vec3 uShSunCol;\nuniform vec3 uShSky;\nvarying float vDecA;\nvarying float vDecK;\nvarying vec3 vShW;\nvarying vec3 vShN;')
-          .replace('#include <map_fragment>', `float shape = texture2D(map, vec2(vMapUv.x * 0.5 + vDecK * 0.5, vMapUv.y)).a;
+          .replace('#include <map_fragment>', `${sample}
           vec3 shV = normalize(cameraPosition - vShW);
           float shF = pow(1.0 - clamp(dot(vShN, shV), 0.0, 1.0), 4.0);
           float shG = pow(max(dot(reflect(-shV, vShN), normalize(uShSun)), 0.0), 48.0);
@@ -145,7 +165,7 @@ vShN = normalize(mat3(shM) * vec3(0.0, 1.0, 0.0));`)
 
   /** Lay a decal (oldest reused) at (x, z), `size` m across (`len` m long along `yaw`; random turn when
    *  omitted), lying on the drawn ground. */
-  add(x: number, z: number, size: number, kind: 0 | 1, time: number, len = size, yaw = Math.random() * Math.PI * 2): number {
+  add(x: number, z: number, size: number, kind: number, time: number, len = size, yaw = Math.random() * Math.PI * 2): number {
     // Step 63: lie flat (shrink over bumps and bends) and stay out from under walls; -1 = not laid
     const k = fitDecal(x, z, size, len, surfaceAt, GroundDecals.clearAt)
     if (k <= 0) return -1
@@ -193,6 +213,11 @@ vShN = normalize(mat3(shM) * vec3(0.0, 1.0, 0.0));`)
     this.alpha.needsUpdate = true
     this.live = live
     return live
+  }
+
+  /** Marks showing at the last fade (test hook). */
+  showing(): number {
+    return this.live
   }
 
   clear(): void {

@@ -514,6 +514,7 @@ export class KitRunner {
 
   /** A wall goes. `broken`: it ended in the fight (not a clear), so in a one-on-one a Stone Wall breaks. */
   private dropWall(w: Wall, broken = false): void {
+    if (broken && w.el === 'water' && w.obj?.visible && remainsLife('crystal') > 0) this.freezeWall(w.obj)
     if (broken && w.el === 'earth' && w.obj?.visible && remainsLife('rubble') > 0) {
       // (a wall that ended on its own has crumbled down already and thrown its rubble: `stepWalls`)
       if (!w.crumbled) this.breakWall(w.obj, true)
@@ -540,6 +541,25 @@ export class KitRunner {
     }
     this.host.shake(obj.position.x, obj.position.z, 0.25)
     this.f.audio.elementCues(ELEMENT_SFX.earth.neutral.land ?? [], 0.8, { x: obj.position.x, y: heightAt(obj.position.x, obj.position.z), z: obj.position.z })
+  }
+
+  /**
+   * A one-on-one: the Water Wall freezes for a moment as it goes. A line of short crystals rises along its arc,
+   * shatters half a second later and leaves low stubs (look only: the cover rule and its time are unchanged).
+   */
+  private freezeWall(obj: THREE.Object3D): void {
+    obj.updateMatrixWorld(true)
+    const pts: { x: number; z: number }[] = []
+    const n = 8
+    for (let i = 0; i < n; i++) {
+      // the sheet: radius 3 round (0, -3), from -0.75 to 0.75 radians (kit-run's CylinderGeometry)
+      const a = -0.7 + (1.4 * (i + 0.5)) / n
+      this.wp.set(Math.sin(a) * 3, 0, Math.cos(a) * 3 - 3).applyMatrix4(obj.matrixWorld)
+      pts.push({ x: this.wp.x, z: this.wp.z })
+    }
+    this.f.water.iceLine(pts, obj.rotation.y)
+    const mid = pts[n >> 1]
+    this.f.audio.elementCues([{ cue: 'crack', size: 0.8 }], 0.8, { x: mid.x, y: heightAt(mid.x, mid.z), z: mid.z })
   }
 
   /** The broken wall's five blocks stay as low stumps where they stood. */
@@ -890,6 +910,8 @@ export class KitRunner {
       const g = heightAt(p.v.x, p.v.z)
       if (p.t >= p.life || !p.v.alive) {
         this.f.water.shatter(p.v.x, g + 1, p.v.z, 1, g)
+        // a one-on-one: the prison breaks down to a ring of low stubs where it stood (remains.ts)
+        this.f.water.iceCluster(p.v.x, p.v.z, 5, 0.3, 0.8, 0.7 * kw)
         this.prisons.splice(i, 1)
         continue
       }

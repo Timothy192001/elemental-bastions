@@ -3066,6 +3066,8 @@ export class Game {
     // a tall spike ring parts toward the camera (earth-fx.ts `spikeOpen`)
     this.earth.viewX = this.camera.position.x
     this.earth.viewZ = this.camera.position.z
+    this.water.viewX = this.camera.position.x
+    this.water.viewZ = this.camera.position.z
     this.earth.update(dt, this.matchTime)
     this.updateRisingWalls(dt)
     this.pulseMusic(dt)
@@ -5550,6 +5552,8 @@ export class Game {
     if (b.dir === 'air') {
       this.water.shatter(x, y, z, size, g)
       if (low) this.water.wetAt(x, z, 1.4)
+      // a one-on-one: the ice spear leaves a cluster of crystals where it lands (remains.ts)
+      if (low) this.water.iceCluster(x, z, 3, 1.2, 2.4, 0.6)
     } else this.water.splash(x, y, z, b.dir === 'forward' ? size * 0.6 : size * 1.3, g, low)
   }
 
@@ -15162,6 +15166,36 @@ export class Game {
             soaked,
             frosted,
             combo: p ? { step: p.combo.step, t: p.combo.t } : null,
+          }
+        },
+        /**
+         * What stays on the field in a one-on-one (remains.ts, read-only): pieces of rubble / stumps and ice standing,
+         * how many of each are inside the camera's view and within `near` m of it, tall ones (over 0.9 m), and the
+         * ground marks showing.
+         */
+        remainsInfo(near = 60) {
+          const cam = self.camera
+          cam.updateMatrixWorld()
+          const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse))
+          const v = new THREE.Vector3()
+          const count = (pool: { each: (fn: (x: number, y: number, z: number, h: number) => void) => void }) => {
+            let all = 0
+            let seen = 0
+            let tall = 0
+            pool.each((x, y, z, h) => {
+              all++
+              if (h > 0.9) tall++
+              if (fr.containsPoint(v.set(x, y, z)) && v.distanceTo(cam.position) < near) seen++
+            })
+            return { all, seen, tall }
+          }
+          return {
+            look: constructOn(),
+            rubble: count(self.earth.rubble),
+            ice: count(self.water.ice),
+            marks: self.earth.info().marks,
+            wet: self.water.wetShowing(),
+            made: { rubble: self.earth.made.rubble, stumps: self.earth.made.stumps, crystals: self.water.made.crystals },
           }
         },
         /** Footprints / drag marks laid since the match began (MASTER_PLAN 3.4). */

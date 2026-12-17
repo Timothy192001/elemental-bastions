@@ -6,7 +6,9 @@
 //
 // Particles go to two FxBus pools: `fx` (additive: spray, drops, glints) and `mist` (normal blend).
 import { powerCount } from './move-power.ts'
-import { lingerK, tall } from './construct-look.ts'
+import { lingerK, remainsLife, tall } from './construct-look.ts'
+import { REMAINS, lifeSpread, remainsCap, standTime, within } from './remains.ts'
+import { RemainsPool } from './remains-pool.ts'
 import * as THREE from 'three'
 import type { FxBus } from './fx.ts'
 import { GroundDecals } from './ground-decals.ts'
@@ -227,10 +229,11 @@ export function waterMaterial(look: WaterLook | 'orb', foamV: boolean, vertAlpha
   })
 }
 
-// Wet atlas: left half a splash-shaped wet patch, right half a streak (the jet's line), drawn along v.
+// Wet atlas: cell 0 a splash-shaped wet patch, cell 1 a streak (the jet's line, drawn along v), cell 2 frost
+// (a one-on-one: pale rime where ice lands).
 function wetAtlas(): THREE.CanvasTexture {
   const c = document.createElement('canvas')
-  c.width = 256
+  c.width = 384
   c.height = 128
   const g = c.getContext('2d') as CanvasRenderingContext2D
   let seed = 11
@@ -260,10 +263,34 @@ function wetAtlas(): THREE.CanvasTexture {
     const y = 6 + (i / 39) * 116
     blot(192 + (rnd() - 0.5) * 10, y, 9 + rnd() * 8, 0.55 + rnd() * 0.3)
   }
+  // frost: a feathery pale patch, thick in the middle, fern-like scratches out to its edge
+  blot(320, 64, 30, 0.55)
+  for (let i = 0; i < 46; i++) {
+    const a = rnd() * Math.PI * 2
+    const d = 8 + rnd() * 44
+    blot(320 + Math.cos(a) * d, 64 + Math.sin(a) * d, 2 + rnd() * 7, 0.35 + rnd() * 0.4)
+  }
+  g.strokeStyle = 'rgba(255,255,255,0.7)'
+  g.lineWidth = 1.5
+  for (let i = 0; i < 18; i++) {
+    const a = rnd() * Math.PI * 2
+    g.beginPath()
+    g.moveTo(320 + Math.cos(a) * 10, 64 + Math.sin(a) * 10)
+    g.lineTo(320 + Math.cos(a + (rnd() - 0.5) * 0.4) * (40 + rnd() * 18), 64 + Math.sin(a + (rnd() - 0.5) * 0.4) * (40 + rnd() * 18))
+    g.stroke()
+  }
   const t = new THREE.CanvasTexture(c)
   t.colorSpace = THREE.SRGBColorSpace
   return t
 }
+
+/** What each wet cell lays on the ground (linear colour, strength share): wet ground and streaks darken; frost is
+ *  pale blue-white rime. */
+const WET_TINTS = [
+  [0, 0, 0, 1],
+  [0, 0, 0, 1],
+  [0.72, 0.82, 0.9, 1.5],
+] as const
 
 interface Sample {
   bx: number
@@ -344,7 +371,13 @@ export class WaterVisuals {
   private readonly p = new THREE.Vector3()
   private readonly s = new THREE.Vector3()
   /** Counts for the test hook. */
-  readonly made = { ribbons: 0, waves: 0, wet: 0, splashes: 0, shards: 0, gathers: 0 }
+  readonly made = { ribbons: 0, waves: 0, wet: 0, splashes: 0, shards: 0, gathers: 0, crystals: 0 }
+  /** Ice that stays on the field in a one-on-one (remains.ts): crystals that stand a few seconds, then shatter
+   *  down to low stubs. One static instanced mesh with the ice shader the daggers, shards and Ice Prison use. */
+  readonly ice: RemainsPool
+  private readonly iq = new THREE.Quaternion()
+  private readonly iq2 = new THREE.Quaternion()
+  private readonly iax = new THREE.Vector3()
 
   constructor(
     scene: THREE.Scene,
@@ -356,6 +389,8 @@ export class WaterVisuals {
     this.wetMarks = new GroundDecals(scene, WATER.wet.max, wetAtlas(), {
       strength: 0.42,
       key: 'eb-wet',
+      cells: 3,
+      tints: WET_TINTS,
       shine: { sun: WATER_LIGHT.uSunW, sunCol: WATER_LIGHT.uSunCol, sky: WATER_LIGHT.uSkyCol, glint: 0.55, sheen: 0.22 },
     })
     this.mats = {
@@ -432,11 +467,21 @@ export class WaterVisuals {
     this.shardMesh.frustumCulled = false
     this.shardMesh.renderOrder = 5
     scene.add(this.shardMesh)
+    // the ice that stays: cut crystals (the Ice Prison's octahedron), a little more solid than the shards
+    this.ice = new RemainsPool(scene, new THREE.OctahedronGeometry(1, 0), waterMaterial('ice', false, false, 0.75), REMAINS.crystal.cap.high, REMAINS.crystal.sink, false)
+    this.ice.mesh.renderOrder = 5
+    this.ice.mesh.userData.construct = 'ice-remains'
+    // a tall crystal's stand is over: it shatters down to its stub
+    this.ice.onBreak = (x, y, z, size) => {
+      const g = surfaceAt(x, z)
+      this.shatter(x, Math.max(g + 0.4, y), z, Math.min(0.6, 0.25 + size * 0.4), g)
+    }
   }
 
   setTier(tier: WaterTier): void {
     this.tier = tier
     this.wetMarks.setTier(tier)
+    this.ice.setCap(remainsCap('crystal', tier))
   }
 
   get quality(): WaterTier {
@@ -456,6 +501,7 @@ export class WaterVisuals {
     this.waves.length = 0
     this.shards.length = 0
     this.wetMarks.clear()
+    this.ice.clear()
     this.m4.makeScale(0, 0, 0)
     for (let i = 0; i < this.shardMesh.count; i++) this.shardMesh.setMatrixAt(i, this.m4)
     this.shardMesh.instanceMatrix.needsUpdate = true
@@ -475,11 +521,115 @@ export class WaterVisuals {
     this.made.wet++
   }
 
+  /** Wet / frost marks showing (test hook). */
+  wetShowing(): number {
+    return this.wetMarks.showing()
+  }
+
+  /** Frost `size` m across where ice lands (a one-on-one; it lasts as long as wet ground). */
+  frost(x: number, z: number, size: number): void {
+    if (!(remainsLife('crystal') > 0) || !this.open(x, z)) return
+    this.wetMarks.add(x, z, size, 2, this.time)
+    this.made.wet++
+  }
+
   /** A wet streak `len` m long along heading `yaw` (the jet's line). */
   wetLine(x: number, z: number, len: number, yaw: number): void {
     if (!this.open(x, z)) return
     this.wetMarks.add(x, z, 0.75, 1, this.time, len, yaw)
     this.made.wet++
+  }
+
+  // ---------------- ice that stays (duel modes, remains.ts) ----------------
+
+  /**
+   * A crystal of ice standing out of the ground at (x, z): `high` m tall, `wide` m across, leaning `lean` radians
+   * toward heading `toward` (atan2(x, z)). It grows in 0.15 s (`rise`, 0 = there at once); a tall one stands
+   * `stand` s (6-10 s by default), then shatters down to a low stub; a low one just stays. Nothing in other modes.
+   */
+  crystal(x: number, z: number, high: number, wide: number, toward: number, lean: number, rise: number = REMAINS.crystal.rise, stand = -1): void {
+    const life = remainsLife('crystal')
+    if (!(life > 0) || !this.open(x, z)) return
+    const g = surfaceAt(x, z)
+    // lean: turn about the level axis at right angles to the heading
+    this.iax.set(Math.cos(toward), 0, -Math.sin(toward))
+    this.iq.setFromAxisAngle(this.iax, lean)
+    this.iq2.setFromAxisAngle(this.iax.set(0, 1, 0), Math.random() * Math.PI)
+    this.iq.multiply(this.iq2)
+    const st = stand >= 0 ? stand : standTime(high, Math.random())
+    const stub = st > 0 ? Math.min(high, within(REMAINS.crystal.stub, Math.random())) : high
+    const sy = high / 2
+    // the middle: half its length up the leaning axis, its foot a little in the ground
+    const up = this.iax.set(0, 1, 0).applyQuaternion(this.iq)
+    const mid = sy - Math.min(0.25, high * 0.15)
+    this.ice.add({
+      x: x + up.x * mid, y: g + up.y * mid, z: z + up.z * mid, q: this.iq, sx: wide / 2, sy, sz: wide / 2, stubSy: stub / 2,
+      rise, stand: st, life: Math.max(st + REMAINS.crystal.sink + 1, lifeSpread('crystal', life, Math.random())), half: 1,
+    })
+    this.made.crystals++
+  }
+
+  /** Where the picture is seen from (the camera, set by the game each tick): a ring of ice opens toward it. */
+  viewX = 0
+  viewZ = 1e6
+
+  /**
+   * A ring of `n` tall crystals on a circle of `r` m round (x, z), leaning out, with two gaps: toward heading
+   * `gap` (the caster) and toward the camera, so the ring never walls the view off from the fighter inside it.
+   * Mist as they burst up.
+   */
+  iceRing(x: number, z: number, r: number, n: number, gap: number): void {
+    if (!(remainsLife('crystal') > 0)) return
+    this.frost(x, z, r * 2.6)
+    const view = Math.atan2(this.viewX - x, this.viewZ - z)
+    const open = 0.65
+    const away = (a: number, b: number) => {
+      const d = Math.abs(((a - b) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI)
+      return d > open
+    }
+    // spots round the circle clear of both gaps, then n of them spread evenly
+    const spots: number[] = []
+    for (let i = 0; i < 36; i++) {
+      const a = gap + (i / 36) * Math.PI * 2
+      if (away(a, gap) && away(a, view)) spots.push(a)
+    }
+    const k = Math.min(n, spots.length)
+    for (let j = 0; j < k; j++) {
+      const a = spots[Math.floor(((j + 0.5) / k) * spots.length)] + (Math.random() - 0.5) * 0.15
+      const cx = x + Math.sin(a) * r
+      const cz = z + Math.cos(a) * r
+      this.crystal(cx, cz, 1.5 + Math.random() * 2, 0.45 + Math.random() * 0.3, a, 0.2 + Math.random() * 0.2)
+      if (j % 2 === 0) this.mist.mist(cx, surfaceAt(cx, cz) + 0.4, cz, Math.sin(a) * 1.5, 0.6, Math.cos(a) * 1.5, 1.4, 26)
+    }
+  }
+
+  /** A cluster of `n` crystals `lo`-`hi` m tall round (x, z) (the ice spear landing; the Ice Prison's stubs). */
+  iceCluster(x: number, z: number, n: number, lo: number, hi: number, spread: number): void {
+    if (!(remainsLife('crystal') > 0)) return
+    this.frost(x, z, 1 + spread * 2.4)
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + Math.random() * 0.8
+      const d = spread * (0.4 + Math.random() * 0.6)
+      this.crystal(x + Math.sin(a) * d, z + Math.cos(a) * d, lo + Math.random() * (hi - lo), 0.28 + Math.random() * 0.25, a, 0.15 + Math.random() * 0.3)
+    }
+    this.mist.mist(x, surfaceAt(x, z) + 0.4, z, 0, 0.6, 0, 1.4, 28)
+  }
+
+  /** An ice dagger stuck in the ground where it came down at (x, z), flying along `yaw`, its tail up. */
+  stuckDagger(x: number, z: number, yaw: number): void {
+    if (!(remainsLife('crystal') > 0)) return
+    // the dagger is 1.9 m long: buried a third, its tail leaning back the way it came at about 60 degrees
+    this.crystal(x, z, 1.25, 0.18, yaw + Math.PI, 0.95 + Math.random() * 0.25, 0, 0)
+    this.frost(x, z, 0.9)
+  }
+
+  /** The water wall freezing as it goes: a line of short crystals along its arc that shatter into low stubs. */
+  iceLine(points: readonly { x: number; z: number }[], toward: number): void {
+    if (!(remainsLife('crystal') > 0)) return
+    for (let i = 1; i < points.length; i += 3) this.frost(points[i].x, points[i].z, 2.2)
+    for (const p of points) {
+      this.crystal(p.x, p.z, 1.1 + Math.random() * 0.9, 0.35 + Math.random() * 0.2, toward + (Math.random() - 0.5) * 0.6, 0.1 + Math.random() * 0.2, 0.12, 0.5 + Math.random() * 0.3)
+    }
   }
 
   // ---------------- blade ribbon ----------------
@@ -671,6 +821,7 @@ export class WaterVisuals {
     this.time = time
     for (const m of Object.values(this.mats)) m.uniforms.uTime.value = time
     this.updateRibbon()
+    this.ice.update(time)
     // waves: lay the sheet, throw foam off the crest, wet the ground behind
     for (let i = this.waves.length - 1; i >= 0; i--) {
       const w = this.waves[i]
