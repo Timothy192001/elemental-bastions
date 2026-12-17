@@ -12716,7 +12716,8 @@ export class Game {
     // light, heat shimmer, scorched ground where it licks the grass
     this.fire.carry(this.flameKey, nx + fx * 3, ny, nz + fz * 3)
     this.fire.heat(nx + fx * 4.5, ny - 0.3, nz + fz * 4.5, 2.2, 2.2)
-    if (Math.random() < 5 * dt) {
+    // (a one-on-one: half as many marks, they stay 52 s and must not push the fight's other scars out of the pool)
+    if (Math.random() < (constructOn() ? 2.5 : 5) * dt) {
       const d = 3 + Math.random() * (f.reach - 3)
       const sx = nx + fx * d + rx * (Math.random() - 0.5) * d * 0.5
       const sz = nz + fz * d + rz * (Math.random() - 0.5) * d * 0.5

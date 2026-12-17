@@ -140,6 +140,8 @@ export class GuardWalls {
       sl.mesh.visible = true
       sl.mesh.position.set(v.x, feet - 0.05, v.z)
       sl.mesh.rotation.set(0, v.yaw, 0)
+      // a one-on-one: as wide as Earth's slabs stand (construct-look.ts guard), never taller: head height
+      sl.mesh.scale.set(wide('guard'), 1, wide('guard'))
       const [a, b, cc] = COLORS[v.el]
       sl.u.uA.value.setHex(a)
       sl.u.uB.value.setHex(b)
@@ -166,8 +168,8 @@ export class GuardWalls {
     this.made.walls++
     const c = Math.cos(v.yaw)
     const s = Math.sin(v.yaw)
-    const x = v.x + s * GUARD_LOOK.reach
-    const z = v.z + c * GUARD_LOOK.reach
+    const x = v.x + s * GUARD_LOOK.reach * wide('guard')
+    const z = v.z + c * GUARD_LOOK.reach * wide('guard')
     const feet = v.g + v.y
     this.fxs.audio.guardWall(v.el, { x, y: feet + 1, z })
     if (v.el === 'earth') {
@@ -186,8 +188,8 @@ export class GuardWalls {
     const c = Math.cos(v.yaw)
     const s = Math.sin(v.yaw)
     const side = (Math.random() - 0.5) * 1.6
-    const x = v.x + s * GUARD_LOOK.reach + c * side
-    const z = v.z + c * GUARD_LOOK.reach - s * side
+    const x = v.x + s * GUARD_LOOK.reach * wide('guard') + c * side
+    const z = v.z + c * GUARD_LOOK.reach * wide('guard') - s * side
     if (v.el === 'fire') this.fxs.fx.flame(x, feet + 0.1, z, 0, 2.2, 0, 0.45, 14 + Math.random() * 8)
     else if (v.el === 'water') this.fxs.smoke.mist(x, feet + 0.1, z, s * 0.3, 0.2, c * 0.3, 1, 14)
     else this.fxs.fx.leaf(x, feet + 0.3, z, c * 3, 1.6, -s * 3)

@@ -73,8 +73,9 @@ const PILLAR = { rise: 0.15, sink: 0.6, low: 0.45, lowFor: 4, out: 0.6, most: { 
 const BANDS = 8
 /** the scorch cells' colours: blotch and ring plain dark (every mode, as before), then charred brown (duel modes) */
 const SCORCH_TINTS = [[0, 0, 0, 1], [0, 0, 0, 1], [0.055, 0.042, 0.032, 1], [0.055, 0.042, 0.032, 1]] as const
-/** a duel scar's embers start this far into the glow's cooling (a warm glow, not a fresh crater's blaze) */
-const EMBER_START = 0.3
+/** a duel scar's embers start this far into the glow's cooling (a warm glow, not a fresh crater's blaze); a ring's
+ *  (the Burst's 9.5 m, the pound's) further still: a whole ring at once must not read as a neon hoop on bright grass */
+const EMBER_START = { blot: 0.35, ring: 0.55 }
 
 interface GrassFire {
   x: number
@@ -421,7 +422,7 @@ export class FireVisuals {
     }
     if (!constructOn() || r < FIRE.smoulder.minR) return
     // embers glowing in the scar's middle, cooling over about 11 s (the crater glow's curve)
-    this.glow.add(x, z, ring ? r * 2 : Math.min(r * 1.2, 3.2), ring ? 1 : 0, this.time - this.emberTime * EMBER_START)
+    this.glow.add(x, z, ring ? r * 2 : Math.min(r * 1.2, 3.2), ring ? 1 : 0, this.time - this.emberTime * (ring ? EMBER_START.ring : EMBER_START.blot))
     const life = remainsLife('smoulder')
     if (!(life > 0)) return
     if (this.smoulders.length >= FIRE.smoulder.scars[this.tier]) this.smoulders.shift()
