@@ -18,6 +18,7 @@ import {
   TECH, aimAt, blastShare, fanYaws, geyserLevel, inBand, lobUp, slabRise, sweptHit, wheelSpin, type TechId,
 } from './techniques.ts'
 import { TechniqueVisuals, type DaggerView, type SlabView } from './technique-visuals.ts'
+import { SLABS, slabBlock } from './arena/arena-earth.ts'
 
 export interface TechUnit {
   id: number
@@ -458,6 +459,16 @@ export class TechniqueRunner {
       d.pitch = Math.atan2(d.vy, D.speed)
       const g = heightAt(d.x, d.z)
       if (!this.host.far(d.x, d.z) && Math.random() < 14 * dt) this.f.smoke.mist(d.x, d.y, d.z, rnd(0.3), 0, rnd(0.3), 0.5, 8)
+      // Arena Duel: a standing slab stops the dagger where it touches it
+      const stop = SLABS.length ? slabBlock(ox, oz, d.x, d.z, D.hit, d.c.faction, D.damage) : null
+      if (stop) {
+        d.x = stop.x
+        d.z = stop.z
+        this.f.water.shatter(d.x, d.y, d.z, 0.35, g)
+        this.f.audio.elementCues([{ cue: 'shatter', size: 0.5 }], 1, { x: d.x, y: d.y, z: d.z })
+        this.daggers.splice(i, 1)
+        continue
+      }
       const o = this.touched(d.c, ox, oz, d.x, d.z, d.y, D.hit)
       const wall = this.host.hitStructures(d.c, d.x, d.z, D.hit, D.damage)
       if (o || wall || d.y <= g + 0.05 || d.went >= D.range) {

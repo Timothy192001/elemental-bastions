@@ -148,6 +148,8 @@ import { WeatherFX } from './weather-fx.ts'
 import { makeMotion, type MotionPose } from './rig.ts'
 import { YAW_EASE, animInterval, easeYaw, wrapAngle, yawRate } from './smooth.ts'
 import { ARENA_MOVE, applyArenaMove } from './arena/arena-move.ts'
+import { ArenaEarth } from './arena/arena-earth-run.ts'
+import { SLABS, slabBlock } from './arena/arena-earth.ts'
 import { ARENA_CAM, frameFoe, swingYaw, yawToward } from './arena/arena-cam.ts'
 import { CAPTAIN_BUILDS, COAT, CROWD_LEVEL, RIM, cutIsKick, setDuelCuts, harmonizeCaptain, outfitCaptain, loadCaptain, makeCaptainState, preloadCaptain, restartCaptain, trialLook, useTrialLook, type Captain } from './captain.ts'
 import { Crowd } from './crowd.ts'
@@ -777,6 +779,8 @@ export class Game {
   private slot: KitSlot = 'shot'
   private slotB: KitSlot = 'wall'
   private kit!: KitRunner
+  /** Arena Duel's rock throw and slab shield (arena/arena-earth-run.ts) */
+  private arenaEarth!: ArenaEarth
   // combat-depth 3: the combat runner (`this.combat` is the damage numbers, so this one is `fight`)
   private fight!: CombatRunner
   private fightUnits: CombatUnit[] = []
@@ -1528,6 +1532,9 @@ export class Game {
     this.kit = new KitRunner(this.scene, this.kitHost(), {
       fx: this.fx, smoke: this.smokeFx, fire: this.fire, water: this.water, earth: this.earth, air: this.air, audio: this.audio,
     })
+    this.arenaEarth = new ArenaEarth(this.scene, this.kitHost(), {
+      fx: this.fx, smoke: this.smokeFx, fire: this.fire, water: this.water, earth: this.earth, air: this.air, audio: this.audio,
+    })
     this.storm = new StormRunner(this.scene, this.kitHost(), {
       fx: this.fx, smoke: this.smokeFx, fire: this.fire, water: this.water, earth: this.earth, air: this.air, audio: this.audio,
     })
@@ -2213,6 +2220,7 @@ export class Game {
     this.sig.clear()
     this.tech.clear()
     this.kit.clear()
+    this.arenaEarth.clear()
     this.glances.clear()
     this.storm.clear()
     document.body.classList.remove('ebz-storm')
@@ -5756,7 +5764,18 @@ export class Game {
     for (let i = this.bendShots.length - 1; i >= 0; i--) {
       const b = this.bendShots[i]
       const s = b.shot
+      const px = s.x
+      const pz = s.z
       stepShot(s, dt, heightAt)
+      // Arena Duel: a standing slab stops the shot where it touches it
+      if (SLABS.length && s.alive) {
+        const stop = slabBlock(px, pz, s.x, s.z, b.move.radius, b.owner.faction, 30 * Math.max(0.5, b.move.damage))
+        if (stop) {
+          s.x = stop.x
+          s.z = stop.z
+          s.alive = false
+        }
+      }
       b.spin += dt
       b.mesh.position.set(s.x, s.y, s.z)
       if (b.owner.bendEl === 'earth') {
@@ -11159,6 +11178,7 @@ export class Game {
     if (slot === 'sig') return SIGNATURE.name[e]
     if (slot === 'art') return ART[this.element].name
     if (slot === 'tech1' || slot === 'tech2') return slot
+    if (this.mode.id === 'arena' && e === 'earth' && (slot === 'shot' || slot === 'wall')) return slot === 'shot' ? 'Rock Throw' : 'Slab Shield'
     return KIT_NAME[slot][e]
   }
 
@@ -11186,6 +11206,7 @@ export class Game {
     if (slot === 'sig') return SIGNATURE.button[e]
     if (slot === 'art') return ART[this.element].button
     if (slot === 'tech1' || slot === 'tech2') return ''
+    if (this.mode.id === 'arena' && e === 'earth' && (slot === 'shot' || slot === 'wall')) return slot === 'shot' ? 'Rock' : 'Slab'
     return KIT_BUTTON[slot][e]
   }
 
@@ -11223,16 +11244,24 @@ export class Game {
 
   private stepShot(p: Fighter | undefined, dt: number): void {
     const h = this.shotHold
-    if (!h) return
+    if (!h) {
+      if (p && this.arenaEarth.hasHeld(p)) this.arenaEarth.cancel(p) // the hold was dropped (swap, stun): the rocks fall
+      return
+    }
     if (!this.kitReady(p)) {
       this.shotHold = null
+      if (p) this.arenaEarth.cancel(p)
       return
     }
     h.t += dt
+    const rock = this.mode.id === 'arena' && p.bendEl === 'earth' // Arena Duel: the Element Shot is the Rock Throw
     p.yaw = this.camYaw
     p.castFaceT = Math.max(p.castFaceT, 0.2)
     const held = h.button === 'attack' ? this.input.ability : this.input.skill
-    if (held && h.t < KIT.charge.max) return
+    if (held && h.t < KIT.charge.max) {
+      if (rock) this.arenaEarth.hold(p, chargeLevel(h.t), this.camYaw, dt)
+      return
+    }
     this.shotHold = null
     // as strong as held for, and as the Energy left can pay for
     const per = this.moveEnergy(1)
@@ -11242,7 +11271,8 @@ export class Game {
     p.cast = KATA[p.bendEl].forward
     p.castLead = 0.05
     p.castFaceT = 0.45
-    this.kit.jab(p, p.bendEl, this.camYaw, 0.2 + 0.8 * level)
+    if (rock) this.arenaEarth.release(p, level, this.camYaw)
+    else this.kit.jab(p, p.bendEl, this.camYaw, 0.2 + 0.8 * level)
     if (level > 0.6) this.feel.addTrauma(0.15 + 0.2 * level)
     recordEvent({ type: 'art_used', element: this.element })
   }
@@ -11267,7 +11297,8 @@ export class Game {
       this.kit.jab(p, el, yaw, 0)
       p.cast = KATA[el].neutral
     } else if (slot === 'wall') {
-      this.kit.wall(p, el, yaw)
+      if (this.mode.id === 'arena' && el === 'earth') this.arenaEarth.slab(p, yaw) // Arena Duel: the Slab Shield
+      else this.kit.wall(p, el, yaw)
       p.cast = kitClip('wall', el) ?? p.cast
     } else if (slot === 'control') {
       if (!this.kit.control(p, el, yaw)) {
@@ -12346,6 +12377,7 @@ export class Game {
     this.kitBusy = Math.max(0, this.kitBusy - dt)
     this.stepShot(p, dt)
     this.kit.update(dt)
+    this.arenaEarth.update(dt)
     if (this.depth) this.checkDodges() // combat-depth 7
     this.stepJuggles(dt) // combat-depth 13
     this.stepDrop(dt) // combat-depth 14
@@ -15940,6 +15972,32 @@ export class Game {
           return Object.entries(by).sort((a, b) => b[1].tris - a[1].tris).slice(0, 25)
         },
         /** Speed work: objects in the scene (all, inside hidden groups, with their matrix rebuilt each frame), by top-level child name. */
+        /** Arena Duel (m4): rocks, slabs and what they have blocked. */
+        arenaInfo() {
+          return self.arenaEarth.info()
+        },
+        /** Test hook: throw rocks at charge level 0..1 as the player. */
+        arenaRock(level = 0.5) {
+          const p = self.player()
+          if (!p) return
+          self.arenaEarth.hold(p, level, self.camYaw, 0.35)
+          self.arenaEarth.release(p, level, self.camYaw)
+        },
+        /** Test hook: raise the slab in front of the player. */
+        arenaSlab() {
+          const p = self.player()
+          if (p) self.arenaEarth.slab(p, self.camYaw)
+        },
+        /** Test hook: the rival fires a water shot at the player ('jab' | 'shot' | 'dagger' | 'spear'). */
+        arenaFoeShot(kind = 'shot') {
+          const p = self.player()
+          const f = self.duelFoe
+          if (!p || !f) return
+          const yaw = Math.atan2(p.x - f.x, p.z - f.z)
+          f.yaw = yaw
+          if (kind === 'dagger') self.tech.start(f as never, 'daggers' as never, yaw)
+          else self.kit.jab(f, 'water', yaw, kind === 'jab' ? 0 : 0.6)
+        },
         sceneInfo() {
           let all = 0, hidden = 0, updated = 0
           const tops: Record<string, number> = {}

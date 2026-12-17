@@ -15,6 +15,7 @@ import type { AudioBus } from './audio.ts'
 import { ELEMENT_SFX } from './element-sfx.ts'
 import { heightAt } from './terrain.ts'
 import { sweptHit } from './techniques.ts'
+import { SLABS, slabBlock } from './arena/arena-earth.ts'
 import { KIT, inCone, pickInCone, poundDamage, wallCovers } from './kit.ts'
 
 export interface KitUnit {
@@ -365,6 +366,17 @@ export class KitRunner {
       if (near) this.trail(j)
       let struck: KitUnit | null = null
       const r = J.radius * (1 + j.power * 1.3)
+      // Arena Duel: a standing slab stops the shot where it touches it
+      const stop = SLABS.length ? slabBlock(ax, az, j.x, j.z, r, j.c.faction, J.damage * (1 + j.power * 2.4)) : null
+      if (stop) {
+        j.x = stop.x
+        j.z = stop.z
+        j.obj.position.set(j.x, j.y, j.z)
+        if (near) this.burst(j.el, j.x, j.y, j.z, 0.6 + j.power)
+        this.dropJab(j)
+        this.jabs.splice(i, 1)
+        continue
+      }
       for (const o of this.host.units()) {
         if (!o.alive || !this.host.foe(o.faction, j.c.faction)) continue
         const feet = heightAt(o.x, o.z) + o.mv.y
