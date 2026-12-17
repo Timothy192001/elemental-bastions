@@ -21,6 +21,7 @@
 //
 // Pure: no DOM, no three.js, no randomness.
 import type { ElementId } from './elements.ts'
+import { rockRadius, wide } from './construct-look.ts'
 
 /** What a button holds. 'sig' / 'tech1' / 'tech2' / 'art' are the older moves. */
 export type KitSlot = 'shot' | 'jab' | 'sig' | 'tech1' | 'tech2' | 'wall' | 'control' | 'utility' | 'art'
@@ -78,8 +79,9 @@ export const KIT = {
     life: { fire: 3.5, water: 3.5, earth: 4.5, air: 3 } as Record<ElementId, number>,
     block: { fire: 0.8, water: 0.85, earth: 1, air: 0.7 } as Record<ElementId, number>,
     round: { fire: false, water: false, earth: false, air: true } as Record<ElementId, boolean>,
-    // how far in front the wall stands, its half width; fire burns and water pushes foes who touch it
-    ahead: 1.6, half: 2.2, burnDps: 26, push: 13, airPush: 9, airR: 2.4,
+    // how far in front the wall stands, its half width and half depth (the zone a foe touches); fire burns and
+    // water pushes foes who touch it; an Earth wall stops covering a caster more than `leave` m past its end
+    ahead: 1.6, half: 2.2, deep: 0.9, leave: 1.5, burnDps: 26, push: 13, airPush: 9, airR: 2.4,
   },
   lightning: { windup: 0.55, range: 32, cone: 0.93, damage: 55, stun: 1.0 },
   prison: { range: 15, cone: 0.7, damage: 8, stun: 1.8 },
@@ -147,6 +149,47 @@ export function wallCovers(el: ElementId, fx: number, fz: number, dx: number, dz
   const d = Math.hypot(dx, dz)
   if (d < 1e-6) return true
   return (fx * dx + fz * dz) / d > 0
+}
+
+// The straight Bending Wall acts as wide as it is drawn. In a one-on-one the wall is drawn x1.3 wider and deeper
+// (construct-look.ts `wide('wall')`), so the zone a foe touches, how far the caster may step from an Earth wall
+// before it stops covering them, and how far in front it stands (a deeper wall must not rise through the
+// caster's own feet) all grow by the same number. Every other mode reads the plain `KIT.wall` numbers.
+
+/** Half the wall's width (m): the touch zone along it, and the fire wall's spread of flames. */
+export function wallHalf(): number {
+  return KIT.wall.half * wide('wall')
+}
+
+/** Half the wall's depth (m): the touch zone across it. */
+export function wallDeep(): number {
+  return KIT.wall.deep * wide('wall')
+}
+
+/** How far in front of the caster the wall stands (m). */
+export function wallAhead(): number {
+  return KIT.wall.ahead * wide('wall')
+}
+
+/** An Earth wall stays where it rose: it covers its caster only within this distance of its middle (m). */
+export function wallCoverDist(): number {
+  return wallHalf() + KIT.wall.leave
+}
+
+/** Is a foe at (dx, dz) from the wall's middle, the wall facing (fx, fz), touching it? `r` = the foe's radius. */
+export function wallTouches(dx: number, dz: number, fx: number, fz: number, r: number): boolean {
+  const along = Math.abs(dx * fz - dz * fx)
+  const across = Math.abs(dx * fx + dz * fz)
+  return along <= wallHalf() + r && across <= wallDeep() + r
+}
+
+/**
+ * A jab's or Element Shot's radius at charge `power` (0 = the jab). The same number draws the shot and finds its
+ * hits. Earth's rock is bigger in a one-on-one (construct-look.ts `rockRadius`): look and hit grow together.
+ */
+export function jabRadius(el: ElementId, power: number): number {
+  const r = KIT.jab[el].radius * (1 + power * 1.3)
+  return el === 'earth' ? rockRadius(r) : r
 }
 
 /** What gets through a wall: the share of damage left. */

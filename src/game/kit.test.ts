@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import {
   BOT_KIT, botKit, botKitWait,
   KIT, KIT_BUTTON, KIT_LISTS, KIT_NAME, affordLevel, canPound, chargeCost, chargeLevel, inCone, kitCost, nextKit, pickInCone, poundDamage,
-  wallCovers, wallLeft,
+  jabRadius, wallAhead, wallCoverDist, wallCovers, wallDeep, wallHalf, wallLeft, wallTouches,
 } from './kit.ts'
+import { CONSTRUCT, setConstructLook } from './construct-look.ts'
 
 const ELS = ['fire', 'water', 'earth', 'air'] as const
 
@@ -100,5 +101,48 @@ for (const e of ELS) {
 assert.ok(botKitWait(true, 1, 0.5) < botKitWait(false, 1, 0.5))
 assert.ok(botKitWait(true, 2, 0.5) > botKitWait(true, 1, 0.5))
 assert.ok(BOT_KIT.onPlayer > 0 && BOT_KIT.onPlayer < 1)
+
+// ---- the straight wall acts as wide as it is drawn (construct-look.ts) ----
+// off (every mode but the Trial and the Duel): the plain numbers, exactly as before
+setConstructLook(false)
+assert.equal(wallHalf(), 2.2)
+assert.equal(wallDeep(), 0.9)
+assert.equal(wallAhead(), 1.6)
+assert.equal(wallCoverDist(), 3.7)
+// the wall faces +z, so it runs along x: a foe 2.5 m along it touches it (2.2 + its 0.4 radius), 2.7 m does not
+assert.ok(wallTouches(2.5, 0, 0, 1, 0.4))
+assert.ok(!wallTouches(2.7, 0, 0, 1, 0.4))
+assert.ok(wallTouches(0, 1.2, 0, 1, 0.4) && wallTouches(0, -1.2, 0, 1, 0.4))
+assert.ok(!wallTouches(0, 1.4, 0, 1, 0.4))
+// turned a quarter: it runs along z
+assert.ok(wallTouches(0, 2.5, 1, 0, 0.4) && !wallTouches(2.5, 0, 1, 0, 0.4))
+for (const e of ELS) {
+  assert.equal(jabRadius(e, 0), KIT.jab[e].radius)
+  assert.ok(Math.abs(jabRadius(e, 1) - KIT.jab[e].radius * 2.3) < 1e-9)
+}
+const jabOff = ELS.map((e) => [jabRadius(e, 0), jabRadius(e, 0.5), jabRadius(e, 1)])
+// on (a one-on-one): the zone, the cover distance and the distance in front all follow the drawn width
+setConstructLook(true)
+const kw = CONSTRUCT.wall.w
+assert.ok(Math.abs(wallHalf() - 2.2 * kw) < 1e-9 && Math.abs(wallDeep() - 0.9 * kw) < 1e-9)
+assert.ok(Math.abs(wallAhead() - 1.6 * kw) < 1e-9 && Math.abs(wallCoverDist() - (2.2 * kw + 1.5)) < 1e-9)
+// the drawn stone wall is 4.74 m wide before scaling: the zone reaches at least nine tenths of the way to its end
+const drawnHalf = (4.74 / 2) * kw
+assert.ok(wallHalf() >= drawnHalf * 0.9 && wallHalf() <= drawnHalf, `zone ${wallHalf()} v drawn ${drawnHalf}`)
+// a foe at the drawn wall's end touches it now; the old zone would have let them stand in it
+assert.ok(wallTouches(drawnHalf, 0, 0, 1, 0.4))
+assert.ok(!wallTouches(drawnHalf + 0.5, 0, 0, 1, 0.4))
+// the deeper wall stands further out: its near face is no closer to the caster than the plain wall's was
+assert.ok(wallAhead() - wallDeep() >= 1.6 - 0.9)
+// only Earth's rock grows, look and hit together (one number), and never past the cap
+ELS.forEach((e, i) => {
+  const on = [jabRadius(e, 0), jabRadius(e, 0.5), jabRadius(e, 1)]
+  if (e === 'earth') {
+    assert.ok(on[0] > jabOff[i][0] && on[1] > jabOff[i][1], 'the rock is bigger')
+    for (let j = 0; j < 3; j++) assert.ok(on[j] >= jabOff[i][j] && on[j] <= Math.max(jabOff[i][j], CONSTRUCT.rockMax) + 1e-9)
+  } else assert.deepEqual(on, jabOff[i])
+})
+setConstructLook(false)
+assert.equal(wallHalf(), 2.2)
 
 console.log('kit tests passed')

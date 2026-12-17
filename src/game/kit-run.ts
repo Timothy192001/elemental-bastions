@@ -15,7 +15,8 @@ import type { AudioBus } from './audio.ts'
 import { ELEMENT_SFX } from './element-sfx.ts'
 import { heightAt } from './terrain.ts'
 import { sweptHit } from './techniques.ts'
-import { KIT, inCone, pickInCone, poundDamage, wallCovers } from './kit.ts'
+import { KIT, inCone, jabRadius, pickInCone, poundDamage, wallAhead, wallCoverDist, wallCovers, wallHalf, wallTouches } from './kit.ts'
+import { constructOn, tall, wide } from './construct-look.ts'
 
 export interface KitUnit {
   id: number
@@ -87,6 +88,11 @@ const HAND_Y = 1.3
 const POOL = 4
 /** rock plates in one suit of Stone Armour */
 const ARMOUR_PLATES = 10
+/** crystals in one Ice Prison */
+const PRISON_ICE = 9
+/** the Water Wall's sheet: its height, and how far the pooled Stone Wall starts under the ground (m) */
+const SHEET_H = 2.6
+const WALL_BURY = 2.2
 
 interface Jab { el: ElementId; c: KitUnit; obj: THREE.Object3D; x: number; y: number; z: number; lift: number; dx: number; dz: number; went: number; power: number }
 interface Wall { el: ElementId; c: KitUnit; fx: number; fz: number; t: number; life: number; obj: THREE.Object3D | null; touched: Map<number, number> }
@@ -108,7 +114,8 @@ export class KitRunner {
     earthWall: THREE.Group[]
     waterWall: THREE.Mesh[]
     airShield: THREE.Object3D[]
-    ice: THREE.Group[]
+    /** POOL Ice Prisons of PRISON_ICE crystals, one draw call */
+    ice: THREE.InstancedMesh
     bolts: THREE.Line[]
     scooter: THREE.Object3D[]
     /** POOL sets of ARMOUR_PLATES rock plates */
@@ -122,6 +129,9 @@ export class KitRunner {
   private readonly rockGeo = rockGeometry(1, 23)
   private readonly rockMat = rockMaterial()
   private readonly m4 = new THREE.Matrix4()
+  private readonly m4b = new THREE.Matrix4()
+  /** each Ice Prison crystal's place in its prison's own frame */
+  private readonly iceLocal: THREE.Matrix4[] = []
   /** counts for the test hook */
   readonly made: Record<string, number> = {}
   hits = 0
@@ -137,27 +147,28 @@ export class KitRunner {
     const earthWall = (): THREE.Group => {
       const w = stoneWall()
       w.scale.set(1.4, 1.45, 1.4)
+      w.userData.construct = 'kit-wall'
       return w
     }
     // the water wall: a curved standing sheet of water, open toward the caster
-    const sheet = new THREE.CylinderGeometry(3, 3, 2.6, 28, 4, true, -0.75, 1.5)
-    sheet.translate(0, 1.3, -3)
+    const sheet = new THREE.CylinderGeometry(3, 3, SHEET_H, 28, 4, true, -0.75, 1.5)
+    sheet.translate(0, SHEET_H / 2, -3)
     const sheetMat = waterMaterial('jet', true, false, 0.55)
-    // ice prison: cut crystals round the foe
+    // ice prison: cut crystals round the foe. One instanced mesh for every prison (it was nine meshes a prison);
+    // the same ice shader the daggers and shards are drawn with, so no new program
     const iceMat = waterMaterial('ice', false, false, 0.7)
-    const crystal = new THREE.OctahedronGeometry(1, 0)
-    const ice = (): THREE.Group => {
-      const g = new THREE.Group()
-      for (let i = 0; i < 9; i++) {
-        const a = (i / 9) * Math.PI * 2
-        const c = new THREE.Mesh(crystal, iceMat)
-        const tall = 1.1 + (i % 3) * 0.35
-        c.scale.set(0.32, tall, 0.32)
-        c.position.set(Math.sin(a) * 0.55, tall * 0.55, Math.cos(a) * 0.55)
-        c.rotation.set(Math.cos(a) * 0.3, a, -Math.sin(a) * 0.3)
-        g.add(c)
-      }
-      return g
+    const ice = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1, 0), iceMat, PRISON_ICE * POOL)
+    ice.count = 0
+    ice.userData.construct = 'ice-prison'
+    const place = new THREE.Object3D()
+    for (let i = 0; i < PRISON_ICE; i++) {
+      const a = (i / PRISON_ICE) * Math.PI * 2
+      const high = 1.1 + (i % 3) * 0.35
+      place.scale.set(0.32, high, 0.32)
+      place.position.set(Math.sin(a) * 0.55, high * 0.55, Math.cos(a) * 0.55)
+      place.rotation.set(Math.cos(a) * 0.3, a, -Math.sin(a) * 0.3)
+      place.updateMatrix()
+      this.iceLocal.push(place.matrix.clone())
     }
     // lightning: three jagged lines, white-blue and added on
     const boltMat = new THREE.LineBasicMaterial({ color: 0xcfe8ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })
@@ -172,9 +183,13 @@ export class KitRunner {
     armour.count = 0
     this.shapes = {
       earthWall: pool(earthWall),
-      waterWall: pool(() => new THREE.Mesh(sheet, sheetMat)),
+      waterWall: pool(() => {
+        const m = new THREE.Mesh(sheet, sheetMat)
+        m.userData.construct = 'water-wall'
+        return m
+      }),
       airShield: pool(() => airShotLook(false, KIT.wall.airR)),
-      ice: pool(ice),
+      ice: hide(ice),
       bolts,
       scooter: pool(() => airShotLook(false, 0.55)),
       armour: hide(armour),
@@ -184,10 +199,11 @@ export class KitRunner {
   /** Compile every shape's shaders now (the menu warm-up), so a move's first use does not stall a phone. */
   async warm(renderer: THREE.WebGLRenderer, camera: THREE.Camera): Promise<void> {
     const S = this.shapes
-    const all = [...S.earthWall, ...S.waterWall, ...S.airShield, ...S.ice, ...S.scooter, S.armour, ...S.bolts]
+    const all = [...S.earthWall, ...S.waterWall, ...S.airShield, S.ice, ...S.scooter, S.armour, ...S.bolts]
     const gen = this.clears
     for (const o of all) o.visible = true
     S.armour.count = ARMOUR_PLATES
+    S.ice.count = PRISON_ICE
     try {
       // compiled in the background (compileAsync), so the menu does not freeze while it links
       await renderer.compileAsync(this.scene, camera)
@@ -196,6 +212,7 @@ export class KitRunner {
       if (gen === this.clears) {
         for (const o of all) o.visible = false
         S.armour.count = 0
+        S.ice.count = 0
       }
     }
   }
@@ -214,7 +231,9 @@ export class KitRunner {
     this.prisons = []
     this.bolt = null
     for (const b of this.shapes.bolts) b.visible = false
-    for (const o of [...this.shapes.ice, ...this.shapes.scooter]) o.visible = false
+    for (const o of this.shapes.scooter) o.visible = false
+    this.shapes.ice.visible = false
+    this.shapes.ice.count = 0
     this.shapes.armour.visible = false
     this.shapes.armour.count = 0
   }
@@ -281,7 +300,7 @@ export class KitRunner {
   /** A wall stopping a blow: a flash of its element where it was struck. */
   wallStruck(c: KitUnit, el: ElementId, sx: number, sz: number): void {
     const d = Math.hypot(sx - c.x, sz - c.z) || 1
-    const r = el === 'air' ? KIT.wall.airR : KIT.wall.ahead
+    const r = el === 'air' ? KIT.wall.airR : wallAhead()
     const x = c.x + ((sx - c.x) / d) * r
     const z = c.z + ((sz - c.z) / d) * r
     const y = heightAt(x, z) + c.mv.y + 1.2
@@ -297,13 +316,14 @@ export class KitRunner {
   /** A jab (power 0) or an Element Shot (power > 0: bigger, harder, slower). */
   jab(c: KitUnit, el: ElementId, yaw: number, power = 0): void {
     this.count(power > 0 ? 'shot' : 'jab')
-    const J = KIT.jab[el]
-    const r = J.radius * (1 + power * 1.3)
+    const r = jabRadius(el, power)
     const obj = this.jabLook(el, r)
     const fx = Math.sin(yaw)
     const fz = Math.cos(yaw)
-    const x = c.x + fx * 0.7
-    const z = c.z + fz * 0.7
+    // (a rock grown by the duel look leaves from that much further out, clear of the body)
+    const out = 0.7 + (r - KIT.jab[el].radius * (1 + power * 1.3))
+    const x = c.x + fx * out
+    const z = c.z + fz * out
     const y = heightAt(c.x, c.z) + c.mv.y + HAND_Y
     obj.position.set(x, y, z)
     obj.rotation.set(0, yaw, 0)
@@ -328,6 +348,7 @@ export class KitRunner {
       const m = new THREE.Mesh(this.rockGeo, this.rockMat)
       m.scale.setScalar(r)
       m.castShadow = true
+      m.userData.construct = 'rock-shot'
       return m
     }
     return airShotLook(false, r)
@@ -364,7 +385,7 @@ export class KitRunner {
       const near = !this.host.far(j.x, j.z)
       if (near) this.trail(j)
       let struck: KitUnit | null = null
-      const r = J.radius * (1 + j.power * 1.3)
+      const r = jabRadius(j.el, j.power)
       for (const o of this.host.units()) {
         if (!o.alive || !this.host.foe(o.faction, j.c.faction)) continue
         const feet = heightAt(o.x, o.z) + o.mv.y
@@ -448,15 +469,28 @@ export class KitRunner {
     const list = el === 'earth' ? this.shapes.earthWall : el === 'water' ? this.shapes.waterWall : el === 'air' ? this.shapes.airShield : null
     const obj = list?.find((o) => !o.visible) ?? null
     if (obj) obj.visible = true
-    if (el === 'earth' && obj) obj.position.set(c.x + fx * KIT.wall.ahead, heightAt(c.x, c.z) - 2.2, c.z + fz * KIT.wall.ahead)
+    const ahead = wallAhead()
+    if (el === 'earth' && obj) {
+      // the pooled wall is sized where it is placed: taller and wider in a one-on-one (construct-look.ts)
+      obj.scale.set(1.4 * wide('wall'), 1.45 * tall('wall'), 1.4 * wide('wall'))
+      obj.position.set(c.x + fx * ahead, heightAt(c.x, c.z) - this.wallBury(), c.z + fz * ahead)
+      obj.rotation.y = yaw
+    }
     this.walls.push({ el, c, fx, fz, t: 0, life: KIT.wall.life[el], obj, touched: new Map() })
-    const x = c.x + fx * KIT.wall.ahead
-    const z = c.z + fz * KIT.wall.ahead
+    const x = c.x + fx * ahead
+    const z = c.z + fz * ahead
     const g = heightAt(x, z)
     blast(el, x, g + 1, z, el === 'air' ? 0.7 : 0.9)
     if (el === 'earth') {
-      this.f.earth.crack(x, z, 2.5, yaw + Math.PI / 2)
-      this.f.earth.dustBurst(x, z, 14, 3)
+      this.f.earth.crack(x, z, 2.5 * wide('wall'), yaw + Math.PI / 2)
+      if (constructOn()) {
+        // the same 14 puffs, laid along the wide wall's five blocks instead of all at its middle
+        const span = wallHalf() * 2
+        for (let i = 0; i < 5; i++) {
+          const u = (i + 0.5) / 5 - 0.5
+          this.f.earth.dustBurst(x + fz * u * span, z - fx * u * span, i === 2 ? 2 : 3, 1.3)
+        }
+      } else this.f.earth.dustBurst(x, z, 14, 3)
       this.host.shake(x, z, 0.35)
       this.f.audio.elementCues(ELEMENT_SFX.earth.back.cast, 0.9)
     } else if (el === 'water') {
@@ -475,6 +509,11 @@ export class KitRunner {
     if (w.obj) w.obj.visible = false
   }
 
+  /** How far under the ground the Stone Wall starts and ends: all of its height, so it never pops in or out. */
+  private wallBury(): number {
+    return constructOn() ? 2.5 * tall('wall') : WALL_BURY
+  }
+
   private stepWalls(dt: number): void {
     for (let i = this.walls.length - 1; i >= 0; i--) {
       const w = this.walls[i]
@@ -486,8 +525,9 @@ export class KitRunner {
         continue
       }
       // a fire or water wall turns with you, an earth wall stays where it rose
-      const x = (w.el === 'earth' ? (w.obj?.position.x ?? c.x) : c.x + w.fx * KIT.wall.ahead)
-      const z = (w.el === 'earth' ? (w.obj?.position.z ?? c.z) : c.z + w.fz * KIT.wall.ahead)
+      const ahead = wallAhead()
+      const x = (w.el === 'earth' ? (w.obj?.position.x ?? c.x) : c.x + w.fx * ahead)
+      const z = (w.el === 'earth' ? (w.obj?.position.z ?? c.z) : c.z + w.fz * ahead)
       if (w.el !== 'earth' && w.el !== 'air') {
         w.fx = Math.sin(c.yaw)
         w.fz = Math.cos(c.yaw)
@@ -498,14 +538,23 @@ export class KitRunner {
       if (w.el === 'earth' && w.obj) {
         const wx = w.obj.position.x
         const wz = w.obj.position.z
-        w.obj.position.y = heightAt(wx, wz) - 2.2 * (1 - rise)
+        w.obj.position.y = heightAt(wx, wz) - this.wallBury() * (1 - rise)
         w.obj.rotation.y = yaw
         // the wall stays put: once you step out from behind it, it no longer covers you
-        if (Math.hypot(c.x - wx, c.z - wz) > KIT.wall.half + 1.5) w.t = Math.max(w.t, w.life - 0.3)
+        if (Math.hypot(c.x - wx, c.z - wz) > wallCoverDist()) w.t = Math.max(w.t, w.life - 0.3)
       } else if (w.el === 'water' && w.obj) {
-        w.obj.position.set(c.x, g + c.mv.y - 2.6 * (1 - rise), c.z)
-        w.obj.rotation.y = yaw + Math.PI
-        if (!this.host.far(x, z) && Math.random() < 0.5) this.f.fx.droplet(x + rnd(2) * w.fz, g + 2.4, z + rnd(2) * -w.fx, rnd(0.5), 0.5, rnd(0.5), g)
+        const kw = wide('sheet')
+        const kh = tall('sheet')
+        w.obj.scale.set(kw, kh, kw)
+        if (constructOn()) {
+          // a one-on-one: the tall sheet stands out in front of its caster and curves back round them
+          w.obj.position.set(x, g + c.mv.y - SHEET_H * kh * (1 - rise), z)
+          w.obj.rotation.y = yaw
+        } else {
+          w.obj.position.set(c.x, g + c.mv.y - SHEET_H * (1 - rise), c.z)
+          w.obj.rotation.y = yaw + Math.PI
+        }
+        if (!this.host.far(x, z) && Math.random() < 0.5) this.f.fx.droplet(x + rnd(2 * kw) * w.fz, g + 2.4 * kh, z + rnd(2 * kw) * -w.fx, rnd(0.5), 0.5, rnd(0.5), g)
       } else if (w.el === 'air' && w.obj) {
         w.obj.position.set(c.x, g + c.mv.y + 1, c.z)
         w.obj.scale.setScalar(0.3 + 0.7 * rise)
@@ -518,7 +567,7 @@ export class KitRunner {
       } else if (w.el === 'fire' && !this.host.far(x, z)) {
         // a wall of fire: flames all along it, every frame
         for (let k = 0; k < 6; k++) {
-          const s = rnd(KIT.wall.half)
+          const s = rnd(wallHalf())
           this.f.fx.flame(x + w.fz * s, g + 0.2 + Math.random() * 0.6, z - w.fx * s, rnd(0.4), 2.6 + Math.random() * 2.2, rnd(0.4), 0.5, 16 + Math.random() * 10)
         }
         if (Math.random() < 0.3) this.f.fire.heat(x, g + 1, z, 2.2, 2.5)
@@ -532,9 +581,7 @@ export class KitRunner {
           if (d < KIT.wall.airR + o.radius && d > 0.01) this.host.push(o, ((o.x - c.x) / d) * KIT.wall.airPush, ((o.z - c.z) / d) * KIT.wall.airPush)
           continue
         }
-        const along = Math.abs(dx * w.fz - dz * w.fx)
-        const across = dx * w.fx + dz * w.fz
-        if (along > KIT.wall.half + o.radius || Math.abs(across) > 0.9 + o.radius) continue
+        if (!wallTouches(dx, dz, w.fx, w.fz, o.radius)) continue
         const last = w.touched.get(o.id) ?? -9
         if (w.el === 'fire' && this.time - last > 0.4) {
           w.touched.set(o.id, this.time)
@@ -776,6 +823,9 @@ export class KitRunner {
 
   private stepPrisons(dt: number): void {
     const ice = this.shapes.ice
+    // the crystals stand taller and wider in a one-on-one (construct-look.ts)
+    const kw = wide('crystal')
+    const kh = tall('crystal')
     let shown = 0
     for (let i = this.prisons.length - 1; i >= 0; i--) {
       const p = this.prisons[i]
@@ -787,13 +837,15 @@ export class KitRunner {
         continue
       }
       if (shown < POOL) {
-        const o = ice[shown++]
-        o.visible = true
-        o.position.set(p.v.x, g + p.v.mv.y - 0.1, p.v.z)
-        o.scale.set(1, Math.min(1, p.t / 0.15), 1)
+        // the prison's frame (it grows up out of the ground in 0.15 s), then each crystal's place in it
+        this.m4b.makeScale(kw, kh * Math.min(1, p.t / 0.15), kw).setPosition(p.v.x, g + p.v.mv.y - 0.1, p.v.z)
+        for (let n = 0; n < PRISON_ICE; n++) ice.setMatrixAt(shown * PRISON_ICE + n, this.m4.multiplyMatrices(this.m4b, this.iceLocal[n]))
+        shown++
       }
     }
-    for (let k = shown; k < POOL; k++) ice[k].visible = false
+    ice.count = shown * PRISON_ICE
+    ice.visible = shown > 0
+    if (shown > 0) ice.instanceMatrix.needsUpdate = true
   }
 
   /** The ground pound lands: a burst of the element round (x, z) and a hit on everyone near. */
@@ -823,6 +875,8 @@ export class KitRunner {
       f.earth.crater(x, z, 2.6)
       for (let k = 0; k < 4; k++) f.earth.crack(x, z, 3 + Math.random() * 2, (k / 4) * Math.PI + rnd(0.3))
       f.earth.spikes(x, z, 1.3)
+      // a one-on-one: a second ring out near where the pound really reaches, so the standing rock shows the hit
+      if (constructOn()) f.earth.spikes(x, z, 1.3, R * 0.8)
       // boulders heave up out of the ground round you
       for (let k = 0; k < 5; k++) {
         const a = (k / 5) * Math.PI * 2 + rnd(0.3)
