@@ -79,7 +79,7 @@ import { PerfGovernor } from './perf.ts'
 import { PostFX } from './post.ts'
 import { openProgress, recordEvent } from './progress.ts'
 import { sphereSeen, stepFade } from './lod.ts'
-import { getAccount, makeAccountCard, recordMatch } from './account-panel.ts'
+import { makeAccountCard, recordMatch } from './account-panel.ts'
 import { assaultBestLine, levelFor, standBestLine } from './account.ts'
 import { assaultMood, flyoverAt, flyoverDone, flyoverPath, flyoverTime, lineCall, lineKind, newAssaultCalls, throneCall, ticketCall, wantsFlyover, type AssaultCalls, type FlyKey } from './assault-calls.ts'
 import {
@@ -159,8 +159,6 @@ import { blastShake, setPowerBoost } from './move-power.ts'
 import { TRIAL_RHYTHM, beatElement, beatSwings, beatWant, elementThrown, newBeat, stepBeat, type TrialBeat } from './trial-rhythm.ts'
 import { MIGHT, mightK, mightTarget } from './element-might.ts'
 import { DUEL_LOOK, hitBlast, wantsHitBlast } from './duel-look.ts'
-import { NO_CINE_GRADE, TRIAL_CINE, barsTarget, introShot, momentCamera, momentDepth, momentScale, momentShot, pickMoment, stepBars, trialGrade, twoShotYaw, type CineKind } from './trial-cine.ts'
-import { TrialBars } from './trial-bars.ts'
 import { ARMY as CROWD_ARMY, armySpot, cellKey, cellsAround, crowdPose, pickFull, gaitCycles, thinkInterval, type CrowdLook } from './army.ts'
 import { CAMERA, CORE_CAM, LOCK_CAM, RECENTER, coreCamSpot, wantsCoreCam, cameraFloor, lockSwing, lookAhead, makeCamFeel, recenterYaw, stepCamFeel, type CamAssist } from './camera.ts'
 import { DEFAULT_TIME, SKIES, bounceColor, sunDirection, type TimeOfDay } from './sky.ts'
@@ -1085,21 +1083,6 @@ export class Game {
   private duelFoe: Fighter | null = null
   // Trial (Tim 16 Dec: "less spammy ... like two people are actually fighting"): the foe fights in beats (trial-rhythm.ts)
   private trialBeat: TrialBeat | null = null
-  // Trial cinematics (Tim 17 Dec, trial-cine.ts): the moment playing (real seconds in), when the last began,
-  // the bars, the lens narrowing now, the counters last seen per fighter, the moments played per kind
-  private tc = {
-    kind: null as CineKind | null,
-    t: 0,
-    lastAt: -99,
-    clock: 0,
-    bars: 0,
-    fov: 0,
-    gradeOn: false,
-    phase: '' as string,
-    seen: new Map<number, { parries: number; staggers: number; down: boolean; hits: number }>(),
-    played: { parry: 0, stagger: 0, down: 0, heavy: 0, ko: 0 } as Record<CineKind, number>,
-  }
-  private trialBars: TrialBars | null = null
   private trialBusy = false
   private trialBlocked = false
   private trialWhiff = false
@@ -1913,8 +1896,6 @@ export class Game {
         dt *= STORM.slowMo.scale
         this.stormSlowT -= raw
       }
-      // Trial cinematics: a held moment slows the world (never on top of another slow motion)
-      if (this.cineOn()) dt = this.trialMoment(raw, dt)
       // test hook freezeSim: pictures render the frame without moving the game on
       if (!this.simFrozen) this.updateSim(dt * this.feel.timeScale(), raw)
       this.updateCamera(dt, look)
@@ -1960,7 +1941,6 @@ export class Game {
     this.post.setSun(this.sunDir, this.sun.color)
     this.post.setHeat(this.world.heat, time, this.fire.heatSources())
     this.post.setRipples(this.air.ripples())
-    this.trialLook(raw, time)
     // while the whole scene compiles in the background (compileQuiet) a frame would compile it all at once instead
     if (this.compiling === 0) this.post.render()
     this.perf.frame(elapsed)
@@ -2237,11 +2217,6 @@ export class Game {
     this.stormFire = false
     this.stormSlowT = 0
     this.fightSlowT = 0 // combat-depth 3
-    this.tc.kind = null
-    this.tc.lastAt = -99
-    this.tc.seen.clear()
-    this.tc.phase = ''
-    for (const k of Object.keys(this.tc.played) as CineKind[]) this.tc.played[k] = 0
     this.fight.clear()
     this.evadeVis.clear() // combat-depth 7
     this.lastHit.clear()
@@ -12913,131 +12888,6 @@ export class Game {
     }
   }
 
-  // ---------------- Trial cinematics (Tim 17 Dec: "make the trial mode fights look even more cinematic") ----------------
-
-  /** The cinematics run in a Trial and a Duel (Tim 17 Dec: "make the duel mode look more cinematic too"), not the Dojo. */
-  private cineOn(): boolean {
-    return isDuelMode(this.mode.id) && !!this.duel && !this.labDummy
-  }
-
-  /** A name over the bottom bar: the Trial's faces by element; in a Duel your account's name, and the rival's or the element's captain. */
-  private cineName(el: string, you: boolean): string {
-    if (this.mode.id === 'trial') return TRIAL_CINE.names[el] ?? (you ? 'You' : 'Foe')
-    if (you) return getAccount().name || 'You'
-    return this.duelPick.rival ? RIVALS[this.duelPick.el].name : `${ELEMENTS[this.duelPick.el].name} captain`
-  }
-
-  /** Reads this frame's events off the two fighters' counters, starts a moment, and returns the slowed `dt`. */
-  private trialMoment(raw: number, dt: number): number {
-    const c = this.tc
-    c.clock += raw
-    const p = this.player()
-    const f = this.duelFoe
-    const d = this.duel
-    if (!p || !f || !d || this.labDummy) return dt
-    const ev = { parry: false, stagger: false, down: false, weight: 0, ko: false }
-    for (const g of [p, f]) {
-      const was = c.seen.get(g.id)
-      const now = { parries: g.parries, staggers: g.staggersN, down: g.downT >= 0, hits: g.hitsN }
-      if (was) {
-        if (now.parries > was.parries) ev.parry = true
-        if (now.staggers > was.staggers) ev.stagger = true
-        if (now.down && !was.down) ev.down = true
-        if (now.hits > was.hits) ev.weight = Math.max(ev.weight, g.lastWeight)
-      }
-      c.seen.set(g.id, now)
-    }
-    // the round's last blow: the fight ends with someone down
-    if (c.phase === 'fight' && d.phase === 'outro' && (!p.alive || p.hp <= 0 || !f.alive || f.hp <= 0)) ev.ko = true
-    c.phase = d.phase
-    if (d.phase !== 'fight' && !ev.ko) return dt
-    const kind = pickMoment(ev, c.clock, c.lastAt)
-    if (kind && (!c.kind || TRIAL_CINE.moments[kind].prio >= TRIAL_CINE.moments[c.kind].prio)) {
-      c.kind = kind
-      c.t = 0
-      c.lastAt = c.clock
-      c.played[kind]++
-    }
-    if (!c.kind) return dt
-    const k = momentScale(c.kind, c.t, this.reduceMotion)
-    return Math.min(dt, raw * k)
-  }
-
-  /** Ages the moment, and sets the bars, the names, the lens and the grade (every frame, real time). */
-  private trialLook(raw: number, time: number): void {
-    const c = this.tc
-    const trial = this.cineOn() && (this.phase === 'play' || this.phase === 'ending')
-    if (!trial) {
-      if (c.bars > 0 || c.gradeOn) {
-        c.bars = 0
-        c.fov = 0
-        c.kind = null
-        this.trialBars?.set(0)
-        this.trialBars?.showNames(null)
-        this.post.setCine(NO_CINE_GRADE, time)
-        c.gradeOn = false
-      }
-      return
-    }
-    if (!this.trialBars) this.trialBars = new TrialBars()
-    let depth = 0
-    if (c.kind) {
-      // the moment runs on real time, but not while paused
-      if (!this.paused && !this.overlayOpen()) c.t += raw
-      depth = momentDepth(c.kind, c.t)
-      c.fov = momentCamera(c.kind, c.t, this.reduceMotion).fov
-      if (c.t >= TRIAL_CINE.moments[c.kind].time) {
-        c.kind = null
-        c.fov = 0
-      }
-    }
-    const d = this.duel!
-    // the countdown before the first round counts as the intro
-    const counting = this.countT >= 0 && !countdownDone(this.countT)
-    c.bars = stepBars(c.bars, barsTarget(counting ? 'intro' : d.phase, !!c.kind), raw)
-    this.trialBars.set(c.bars)
-    const p = this.player()
-    const named = (counting || d.phase === 'intro') && !!p && !this.labDummy
-    this.trialBars.showNames(
-      named && p
-        ? [
-            { name: this.cineName(p.faction, true), line: `${ELEMENTS[p.faction as ElementId].name} · You`, color: `#${ELEMENTS[p.faction as ElementId].accent.toString(16).padStart(6, '0')}` },
-            { name: this.cineName(this.duelPick.el, false), line: `${ELEMENTS[this.duelPick.el].name} · ${roundLabel(d)}`, color: `#${ELEMENTS[this.duelPick.el].accent.toString(16).padStart(6, '0')}` },
-          ]
-        : null,
-    )
-    this.post.setCine(trialGrade(depth), time)
-    c.gradeOn = true
-  }
-
-  /** The round intro's circling two-shot, and the moment's ease in on the two fighters (after the usual camera). */
-  private trialCamera(): void {
-    const c = this.tc
-    const d = this.duel
-    const p = this.player()
-    const f = this.duelFoe
-    if (!this.cineOn() || !d || !p || !f || this.camPin || this.reduceMotion) return
-    const gy = (heightAt(p.x, p.z) + heightAt(f.x, f.z)) / 2
-    if (d.phase === 'intro' && this.phase === 'play') {
-      const { shot, blend } = introShot(d.phaseT / DUEL.intro, p.x, p.z, f.x, f.z, gy)
-      const k = 1 - blend
-      const aim = this.cineAim.set(0, 0, -1).applyQuaternion(this.camera.quaternion).multiplyScalar(6).add(this.camera.position)
-      aim.lerp(this.cineLook.set(shot.lx, shot.ly, shot.lz), k)
-      this.camera.position.lerp(this.finishPos.set(shot.x, Math.max(shot.y, heightAt(shot.x, shot.z) + 0.6), shot.z), k)
-      this.camera.lookAt(aim)
-      return
-    }
-    if (!c.kind) return
-    const { punch } = momentCamera(c.kind, c.t, false)
-    if (punch <= 0) return
-    // swing to the side-on close two-shot of the pair (on the side the camera is), and turn to their middle
-    const shot = momentShot(p.x, p.z, f.x, f.z, this.camera.position.x, this.camera.position.z, gy)
-    const aim = this.cineAim.set(0, 0, -1).applyQuaternion(this.camera.quaternion).multiplyScalar(6).add(this.camera.position)
-    aim.lerp(this.cineLook.set(shot.lx, shot.ly + Math.max(p.mv.y, f.mv.y) * 0.4, shot.lz), Math.min(1, punch * 1.4))
-    this.camera.position.lerp(this.finishPos.set(shot.x, Math.max(shot.y, heightAt(shot.x, shot.z) + 0.7), shot.z), punch)
-    this.camera.lookAt(aim)
-  }
-
   // The winning blow's close-up: the camera eases in toward where it happened, from the side it was
   // already on, and back out as the slow motion ends.
   private finishCamera(): void {
@@ -13499,9 +13349,7 @@ export class Game {
     this.handLookT = Math.abs(look.dx) + Math.abs(look.dy) > 0.5 ? 0 : this.handLookT + dt
     const lock = p && p.alive && this.stance.on ? this.strafeLock : null
     if (lock && p && this.phase === 'play' && this.handLookT > LOCK_CAM.handPause) {
-      const toFoe = Math.atan2(lock.x - p.x, lock.z - p.z)
-      // Trial: hold both a little more side on (the two-shot)
-      this.camYaw = lockSwing(this.camYaw, this.cineOn() ? twoShotYaw(this.camYaw, toFoe) : toFoe, dt, this.reduceMotion)
+      this.camYaw = lockSwing(this.camYaw, Math.atan2(lock.x - p.x, lock.z - p.z), dt, this.reduceMotion)
     }
     // Step 50: running and leaving the look area alone, the camera eases behind the run (setting Camera follow)
     const run = p && p.alive && !lock && !p.mv.flying ? Math.hypot(p.mv.vx, p.mv.vz) : 0
@@ -13525,8 +13373,8 @@ export class Game {
       fwdZ,
       reduceMotion: this.reduceMotion,
     })
-    if (Math.abs(this.camera.fov - this.camFeel.fov - this.fovAdd + this.tc.fov) > 0.01) {
-      this.camera.fov = this.camFeel.fov + this.fovAdd - this.tc.fov
+    if (Math.abs(this.camera.fov - this.camFeel.fov - this.fovAdd) > 0.01) {
+      this.camera.fov = this.camFeel.fov + this.fovAdd
       this.camera.updateProjectionMatrix()
     }
     const dest = this.desiredCamera()
@@ -13549,7 +13397,6 @@ export class Game {
     this.coreCamera(look, dt)
     this.ultCamera() // combat-depth 25
     this.finishCamera()
-    this.trialCamera()
     if (this.camPin) {
       this.camera.position.copy(this.camPin.from)
       this.camera.lookAt(this.camPin.to)
@@ -15327,18 +15174,6 @@ export class Game {
         trialInfo() {
           const b = self.trialBeat
           return { on: !!b, phase: b?.phase ?? null, hold: b ? +b.hold.toFixed(2) : 0, elemT: b ? +b.elemT.toFixed(2) : 0, ...self.trialStats, techs: self.botTechs, kits: self.botKits, bot: { ...self.botStats } }
-        },
-        /** Trial cinematics (Tim 17 Dec): the moment playing, the bars, the lens, moments played per kind */
-        trialCineInfo() {
-          const c = self.tc
-          return { kind: c.kind, t: +c.t.toFixed(2), bars: +c.bars.toFixed(3), fov: +c.fov.toFixed(2), grade: c.gradeOn, played: { ...c.played }, ui: self.trialBars?.info() ?? null }
-        },
-        /** Trial cinematics: play moment `kind` now (pictures) */
-        trialMomentNow(kind: CineKind) {
-          self.tc.kind = kind
-          self.tc.t = 0
-          self.tc.lastAt = self.tc.clock
-          return kind
         },
         /** combat-depth 35: change this duel's options now (standoff on / off) */
         duelSetup(o: { standoff?: boolean }) {
