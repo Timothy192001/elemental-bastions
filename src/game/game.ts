@@ -79,7 +79,7 @@ import { PerfGovernor } from './perf.ts'
 import { PostFX } from './post.ts'
 import { openProgress, recordEvent } from './progress.ts'
 import { sphereSeen, stepFade } from './lod.ts'
-import { makeAccountCard, recordMatch } from './account-panel.ts'
+import { getAccount, makeAccountCard, recordMatch } from './account-panel.ts'
 import { assaultBestLine, levelFor, standBestLine } from './account.ts'
 import { assaultMood, flyoverAt, flyoverDone, flyoverPath, flyoverTime, lineCall, lineKind, newAssaultCalls, throneCall, ticketCall, wantsFlyover, type AssaultCalls, type FlyKey } from './assault-calls.ts'
 import {
@@ -1914,7 +1914,7 @@ export class Game {
         this.stormSlowT -= raw
       }
       // Trial cinematics: a held moment slows the world (never on top of another slow motion)
-      if (this.mode.id === 'trial') dt = this.trialMoment(raw, dt)
+      if (this.cineOn()) dt = this.trialMoment(raw, dt)
       // test hook freezeSim: pictures render the frame without moving the game on
       if (!this.simFrozen) this.updateSim(dt * this.feel.timeScale(), raw)
       this.updateCamera(dt, look)
@@ -12915,6 +12915,18 @@ export class Game {
 
   // ---------------- Trial cinematics (Tim 17 Dec: "make the trial mode fights look even more cinematic") ----------------
 
+  /** The cinematics run in a Trial and a Duel (Tim 17 Dec: "make the duel mode look more cinematic too"), not the Dojo. */
+  private cineOn(): boolean {
+    return isDuelMode(this.mode.id) && !!this.duel && !this.labDummy
+  }
+
+  /** A name over the bottom bar: the Trial's faces by element; in a Duel your account's name, and the rival's or the element's captain. */
+  private cineName(el: string, you: boolean): string {
+    if (this.mode.id === 'trial') return TRIAL_CINE.names[el] ?? (you ? 'You' : 'Foe')
+    if (you) return getAccount().name || 'You'
+    return this.duelPick.rival ? RIVALS[this.duelPick.el].name : `${ELEMENTS[this.duelPick.el].name} captain`
+  }
+
   /** Reads this frame's events off the two fighters' counters, starts a moment, and returns the slowed `dt`. */
   private trialMoment(raw: number, dt: number): number {
     const c = this.tc
@@ -12954,7 +12966,7 @@ export class Game {
   /** Ages the moment, and sets the bars, the names, the lens and the grade (every frame, real time). */
   private trialLook(raw: number, time: number): void {
     const c = this.tc
-    const trial = this.mode.id === 'trial' && !!this.duel && (this.phase === 'play' || this.phase === 'ending')
+    const trial = this.cineOn() && (this.phase === 'play' || this.phase === 'ending')
     if (!trial) {
       if (c.bars > 0 || c.gradeOn) {
         c.bars = 0
@@ -12989,8 +13001,8 @@ export class Game {
     this.trialBars.showNames(
       named && p
         ? [
-            { name: TRIAL_CINE.names[p.faction] ?? 'You', line: `${ELEMENTS[p.faction as ElementId].name} · You`, color: `#${ELEMENTS[p.faction as ElementId].accent.toString(16).padStart(6, '0')}` },
-            { name: TRIAL_CINE.names[this.duelPick.el] ?? 'Foe', line: `${ELEMENTS[this.duelPick.el].name} · ${roundLabel(d)}`, color: `#${ELEMENTS[this.duelPick.el].accent.toString(16).padStart(6, '0')}` },
+            { name: this.cineName(p.faction, true), line: `${ELEMENTS[p.faction as ElementId].name} · You`, color: `#${ELEMENTS[p.faction as ElementId].accent.toString(16).padStart(6, '0')}` },
+            { name: this.cineName(this.duelPick.el, false), line: `${ELEMENTS[this.duelPick.el].name} · ${roundLabel(d)}`, color: `#${ELEMENTS[this.duelPick.el].accent.toString(16).padStart(6, '0')}` },
           ]
         : null,
     )
@@ -13004,7 +13016,7 @@ export class Game {
     const d = this.duel
     const p = this.player()
     const f = this.duelFoe
-    if (this.mode.id !== 'trial' || !d || !p || !f || this.camPin || this.reduceMotion || this.labDummy) return
+    if (!this.cineOn() || !d || !p || !f || this.camPin || this.reduceMotion) return
     const gy = (heightAt(p.x, p.z) + heightAt(f.x, f.z)) / 2
     if (d.phase === 'intro' && this.phase === 'play') {
       const { shot, blend } = introShot(d.phaseT / DUEL.intro, p.x, p.z, f.x, f.z, gy)
@@ -13489,7 +13501,7 @@ export class Game {
     if (lock && p && this.phase === 'play' && this.handLookT > LOCK_CAM.handPause) {
       const toFoe = Math.atan2(lock.x - p.x, lock.z - p.z)
       // Trial: hold both a little more side on (the two-shot)
-      this.camYaw = lockSwing(this.camYaw, this.mode.id === 'trial' ? twoShotYaw(this.camYaw, toFoe) : toFoe, dt, this.reduceMotion)
+      this.camYaw = lockSwing(this.camYaw, this.cineOn() ? twoShotYaw(this.camYaw, toFoe) : toFoe, dt, this.reduceMotion)
     }
     // Step 50: running and leaving the look area alone, the camera eases behind the run (setting Camera follow)
     const run = p && p.alive && !lock && !p.mv.flying ? Math.hypot(p.mv.vx, p.mv.vz) : 0

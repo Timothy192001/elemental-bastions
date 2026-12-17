@@ -20,6 +20,8 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-17 — The Duel gets the same cinematics (Tim: "make the duel mode look more cinematic too").** Everything from the Trial entry below now also runs in the Duel (not the Dojo practice): slow-motion moments with the side-on close-up and bars, the round intro's circling shot with names (your account's name against the rival's name or "Fire captain" and so on), the lock-on two-shot, the grade and film grain. Checked headless with `MODE=duel tools/shots/trial-cine.cjs`.
+
 - **2026-12-17 — Trial fights shot like a film (Tim: "make the trial mode fights look even more cinematic").** Trial only; the Duel is unchanged. `trial-cine.ts` (rules, tested) and `trial-bars.ts`:
   - Moments: a parry, a stagger, a knockdown, a heavy clean hit and the blow that ends a round are held for a beat: the world slows (to 0.3-0.45x, the round's last blow 0.18x for 1.5 s), the camera eases in on the two fighters and the lens narrows a few degrees, black bars close in, and the frame darkens and loses a little colour at its edges. At most one every 3.2 s so it stays special; the round's last blow always plays. It never stacks on the existing perfect-parry / dodge slow motion.
   - Round intro: before each "Hajime!" (and during the first round's 3-2-1) the bars are up, the camera circles the pair side on and settles behind your shoulder, and each fighter's name (Okafor, Hale, Lin, Byrne) and element sit over the bottom bar.
