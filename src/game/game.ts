@@ -156,6 +156,7 @@ import {
 import { HordeVisuals } from './horde-visuals.ts'
 import { blast, setBlastShake, shakeFor as blastShakeFor } from './impact-visuals.ts'
 import { blastShake, setPowerBoost } from './move-power.ts'
+import { setConstructLook } from './construct-look.ts'
 import { TRIAL_RHYTHM, beatElement, beatSwings, beatWant, elementThrown, newBeat, stepBeat, type TrialBeat } from './trial-rhythm.ts'
 import { MIGHT, mightK, mightTarget } from './element-might.ts'
 import { DUEL_LOOK, hitBlast, wantsHitBlast } from './duel-look.ts'
@@ -2413,6 +2414,9 @@ export class Game {
     // Tim 13 Dec: one on one, so the elements go big (duel-look.ts); not in the Trial (Tim 16 Dec: "less spammy")
     const big = this.mode.id === 'duel'
     setPowerBoost(big ? DUEL_LOOK.count : TRIAL_RHYTHM.powerCount, big ? DUEL_LOOK.blast : TRIAL_RHYTHM.powerBlast)
+    // Tim 17 Dec: one on one, the Earth and Water / Ice constructs tower over the fighters (construct-look.ts);
+    // every other mode gets the neutral sizes back
+    setConstructLook(duelish)
     setDuelCuts(duelish) // kicks in every combo, Duel (and Trial) only
     this.fight.playerId = player.id // combat-depth 35
     if (this.stand && !this.heroCards) this.heroCards = new HeroCards(this.hud)

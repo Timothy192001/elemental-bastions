@@ -1,0 +1,89 @@
+// How big Earth and Water / Ice constructs stand next to a fighter (Tim 17 Dec: in a one-on-one the things a
+// fighter raises should tower over them: two to four fighter heights tall, several fighter widths wide, up in a
+// fraction of a second, and then stay on the field as rubble and crystals). Pure: no DOM, no three.js.
+//
+// One table, one switch. game.ts `start()` calls `setConstructLook(isDuelMode(mode))`, so the Trial and the Duel
+// get the big look and every other mode gets the neutral values back (1 for a multiplier, 0 for "no remains"),
+// exactly like `move-power.ts` `setPowerBoost`. The pooled shapes are built once in constructors and the menu
+// warm-up, long before a match starts, so every reader reads where a shape is PLACED (a cast, a per-frame
+// update), never where a pool is built.
+//
+// Why a table and not one number: the constructs start from very different sizes (the Earth Art's wall needs
+// x2.5 to reach 3.5 m, the Fissure's spike x1.25, the tossed boulder and the Geyser nothing), so one multiplier
+// cannot land them all at two to four fighter heights.
+
+export type ConstructKind = 'wall' | 'bulwark' | 'guard' | 'slab' | 'spike' | 'ring' | 'rock' | 'crystal' | 'sheet' | 'wave'
+export type LingerKind = 'marks' | 'wet' | 'stand'
+export type RemainsKind = 'rubble' | 'crystal'
+
+/** A fighter's height (m): the measure every size here is judged against. */
+export const FIGHTER = 1.8
+
+export const CONSTRUCT = {
+  /** height / width multipliers while the duel look is on; 1 in every other mode */
+  wall: { h: 1.75, w: 1.3 }, //    kit Stone Wall 2.0-2.5 m tall, 4.7 m wide  -> 3.6-4.4 m tall, 6.2 m wide
+  bulwark: { h: 2.5, w: 1.6 }, //  Earth Art wall 1.4-1.7 m tall, 3.4 m wide  -> 3.5-4.3 m tall, 5.4 m wide
+  guard: { h: 1.3, w: 1.2 }, //    guard slabs 1.2-1.5 m -> 1.6-1.9 m: head height, never over it (they stand
+  //                               between the player's camera and the foe for as long as block is held)
+  slab: { h: 1.6, w: 1.15 }, //    Earth Wave slabs 1.0-1.7 m -> 1.6-2.7 m (the jump over it rises with it)
+  spike: { h: 1.25, w: 1.25 }, //  Fissure spike 3.2 m -> 4.0 m; nothing past the Earth Pillar's 4.8 m
+  ring: { h: 2.4, w: 1.8 }, //     combo spike ring 0.8-1.5 m -> 2.0-3.5 m; the ground pound's -> 2.7-4.7 m
+  rock: { h: 1.3, w: 1.3 }, //     Rock Shot 0.7-1.6 m across -> 0.9-2.05 m; bend rocks 1.4-1.8 m -> 1.8-2.2 m
+  crystal: { h: 1.7, w: 1.5 }, //  Ice Prison 1.6-2.6 m tall -> 2.65-4.4 m, 1.7 -> 2.6 m across
+  sheet: { h: 1.5, w: 1.5 }, //    Water Wall 2.6 m tall, 4.1 m wide -> 3.9 m tall, 6.1 m wide
+  wave: { h: 1.5, w: 1 }, //       tidal crest 1.6 -> 2.4 m, the sweep wave 0.75 -> 1.1 m
+  /**
+   * What stays on the field. `rubble` / `crystal`: seconds a piece of remains lives (the pools reuse their oldest
+   * slot, so a long life simply means "stays until pushed out"). `marks` / `wet` / `stand`: multipliers on
+   * today's times (ground cracks and craters, wet ground, how long a spike or slab stands before it goes).
+   */
+  linger: { rubble: 60, crystal: 45, marks: 4, wet: 4, stand: 2.5 },
+  /** a spike's size is never raised past this (the Earth Pillar's own: 4.8 m) */
+  spikeMax: 1.5,
+  /** a thrown rock's radius is never raised past this (about 2.2 m across) */
+  rockMax: 1.12,
+} as const
+
+let ON = false
+
+/** The duel look on (Trial, Duel) or off (every other mode). Set at each match start. */
+export function setConstructLook(on: boolean): void {
+  ON = on
+}
+
+export function constructOn(): boolean {
+  return ON
+}
+
+/** Height multiplier for a kind of construct (1 when the look is off). */
+export function tall(k: ConstructKind): number {
+  return ON ? CONSTRUCT[k].h : 1
+}
+
+/** Width (and depth) multiplier for a kind of construct (1 when the look is off). */
+export function wide(k: ConstructKind): number {
+  return ON ? CONSTRUCT[k].w : 1
+}
+
+/** How many times longer marks, wet ground and standing spikes / slabs last (1 when the look is off). */
+export function lingerK(k: LingerKind): number {
+  return ON ? CONSTRUCT.linger[k] : 1
+}
+
+/** Seconds a piece of remains lives; 0 = no remains at all (the look is off). */
+export function remainsLife(k: RemainsKind): number {
+  return ON ? CONSTRUCT.linger[k] : 0
+}
+
+/** A rock spike's drawn size: grown by the look, never past the Earth Pillar's; one already bigger stays as it is. */
+export function spikeSize(size: number): number {
+  return Math.max(size, Math.min(CONSTRUCT.spikeMax, size * tall('spike')))
+}
+
+/**
+ * A thrown rock's radius (the Rock Shot and Jab, the bend rocks). ONE number feeds both the rock that is drawn
+ * and the rock that hits, so a bigger rock never passes through a shoulder it looks like it struck.
+ */
+export function rockRadius(r: number): number {
+  return Math.max(r, Math.min(CONSTRUCT.rockMax, r * wide('rock')))
+}
