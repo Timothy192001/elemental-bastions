@@ -2,11 +2,12 @@
 // one group at world height (`userData.onTerrain`), so a map switch frees it with the rest of the world:
 // - Fogline's field kit (public/trial/fl_field.glb, CC0): shattered trees, broken fence runs, burnt farmhouses,
 //   merged per material (a few draw calls), loaded after the field is up
-// - flooded craters: still brown water in each crater, its edge traced where the ground rises over the water
-// - wet mud (Poly Haven mud_forest, CC0) laid over the hollows and round each crater's lip, glossy, faded at the edge
+// - flooded craters: still water in each crater that mirrors the sky, its edge traced where the ground rises over it
+// - torn earth (Poly Haven mud_forest, CC0) round each crater's lip, faded at the edge
 // - the samurai duelling ground: the sacred rope (shimenawa) on posts round the ring with paper zigzags (shide),
 //   two red torii, nobori banners in the four elements' colours, iron braziers with flickering flames, stone lanterns
-// - low mist lying over the field
+// Since 17 Dec the field stands under a clear midday sun (Tim: the misty look read grey and dim on his phone): the
+// mist sheets, the ring's black mud floor and the hollows' mud are gone; the grass is painted by world.ts.
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -82,18 +83,17 @@ export function buildTrialField(scene: THREE.Scene): TrialLooks {
     g.computeVertexNormals()
     return g
   }
-  for (const h of layout.hollows) mudParts.push(disc(h.x, h.z, h.r * 1.15, 0.05))
+  // torn brown earth round each crater's lip (the hollows are grass dips; the ring's floor is the painted ground)
   for (const k of layout.craters) mudParts.push(disc(k.x, k.z, k.r * 1.3, 0.05))
-  // the ring's floor is trampled mud too
-  mudParts.push(disc(0, 0, 21, 0.04))
   const mudGeo = mergeGeometries(mudParts, false)!
   for (const p of mudParts) p.dispose()
   const mudMat = new THREE.MeshStandardMaterial({
     map: wetCol,
     normalMap: wetNor,
     normalScale: new THREE.Vector2(0.8, 0.8),
-    color: 0x9a8c7a,
-    roughness: 0.42,
+    // the photo is very dark (it was a black mirror under the old grey sky): lifted to read as dry brown earth
+    color: new THREE.Color(2.6, 2.6, 2.4),
+    roughness: 0.8,
     metalness: 0,
     vertexColors: true,
     transparent: true,
@@ -108,7 +108,7 @@ export function buildTrialField(scene: THREE.Scene): TrialLooks {
   mud.name = 'trial-mud'
   group.add(mud)
 
-  // ---- crater water: still, dark brown, a mirror for the sky ----
+  // ---- crater water: still, clear and dark, a mirror for the blue sky ----
   const waterParts: THREE.BufferGeometry[] = []
   for (const k of layout.craters) {
     const floor = heightAt(k.x, k.z)
@@ -134,7 +134,7 @@ export function buildTrialField(scene: THREE.Scene): TrialLooks {
     for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0)
     waterParts.push(g)
   }
-  const waterMat = new THREE.MeshStandardMaterial({ color: 0x2a2418, roughness: 0.06, metalness: 0.1, envMapIntensity: 1.1 })
+  const waterMat = new THREE.MeshStandardMaterial({ color: 0x24403c, roughness: 0.06, metalness: 0.1, envMapIntensity: 1.1 })
   const waterU = { uTime: { value: 0 } }
   waterMat.onBeforeCompile = (sh) => {
     // a slow ripple in the reflection, so the water lives
@@ -321,35 +321,6 @@ export function buildTrialField(scene: THREE.Scene): TrialLooks {
   cloth.name = 'trial-banners'
   group.add(cloth)
 
-  // ---- low mist: a few huge soft sheets drifting just over the ground ----
-  const mistTex = (() => {
-    const c = document.createElement('canvas')
-    c.width = c.height = 128
-    const g = c.getContext('2d')!
-    const grd = g.createRadialGradient(64, 64, 4, 64, 64, 64)
-    grd.addColorStop(0, 'rgba(255,255,255,0.55)')
-    grd.addColorStop(1, 'rgba(255,255,255,0)')
-    g.fillStyle = grd
-    g.fillRect(0, 0, 128, 128)
-    return new THREE.CanvasTexture(c)
-  })()
-  const mistMat = new THREE.MeshBasicMaterial({ map: mistTex, color: 0xc9cfd2, transparent: true, opacity: 0.32, depthWrite: false, fog: true })
-  const mists: THREE.Mesh[] = []
-  for (let i = 0; i < 14; i++) {
-    const a = (i / 14) * Math.PI * 2
-    const d = 26 + (i % 3) * 12
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(34, 34), mistMat)
-    m.rotation.x = -Math.PI / 2
-    const x = Math.sin(a) * d
-    const z = Math.cos(a) * d
-    m.position.set(x, heightAt(x, z) + 0.7 + (i % 2) * 0.5, z)
-    m.userData.home = [x, z, a]
-    m.renderOrder = 2
-    m.name = 'trial-mist'
-    group.add(m)
-    mists.push(m)
-  }
-
   // ---- Fogline's field kit: loaded after the field stands, merged per material ----
   let kitMeshes = 0
   void new GLTFLoader()
@@ -388,9 +359,17 @@ export function buildTrialField(scene: THREE.Scene): TrialLooks {
         for (const x of list) x.dispose()
         if (!geo) continue
         const sm = mat as THREE.MeshStandardMaterial
-        sm.envMapIntensity = 0.35
-        // damp, a little darker in the mist
-        sm.color.multiplyScalar(0.85)
+        sm.envMapIntensity = 0.5
+        if (sm.name === 'brick') {
+          // the brick photo is a strong orange in full sun: weathered and soot-stained instead (burnt farmhouses)
+          sm.onBeforeCompile = (sh) => {
+            sh.fragmentShader = sh.fragmentShader.replace(
+              '#include <map_fragment>',
+              '#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), 0.35) * vec3(0.8, 0.72, 0.64);',
+            )
+          }
+          sm.customProgramCacheKey = () => 'eb-trial-brick'
+        }
         const mesh = new THREE.Mesh(geo, sm)
         mesh.name = 'trial-kit'
         mesh.castShadow = true
@@ -413,11 +392,6 @@ export function buildTrialField(scene: THREE.Scene): TrialLooks {
         const k = 0.85 + 0.15 * Math.sin(time * 13 + i * 2.1) * Math.sin(time * 7.3 + i)
         f.scale.set(1, k, 1)
         f.position.y = (f.userData.base as number) + (k - 1) * 0.3
-      }
-      for (const m of mists) {
-        const [x, z, a] = m.userData.home as [number, number, number]
-        m.position.x = x + Math.sin(time * 0.05 + a) * 4
-        m.position.z = z + Math.cos(time * 0.04 + a) * 4
       }
     },
     info() {

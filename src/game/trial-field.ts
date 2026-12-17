@@ -58,8 +58,6 @@ export const TRIAL = {
   ],
   lanterns: 6,
   lanternR: 29,
-  /** fog: the field closes in (multiplies the time of day's distance fog) */
-  fog: 0.42,
 } as const
 
 export type TrialProp = 'snag_a' | 'snag_b' | 'snag_c' | 'fence' | 'ruin_a' | 'ruin_b'

@@ -515,6 +515,8 @@ function* paintRows(size: number, data: Uint8ClampedArray): Generator<void> {
   // channel 9: how far the fortress shaped the ground (10.2): + dug (trenches, the moat), - raised (the rock, cliffs)
   const CH = 10
   const fortress = !!currentMap().fortress
+  // the Trial's field is one meadow: every land is painted as grass and earth, and it has no flagstone plaza
+  const trialMap = !!currentMap().trial
   const roadMap = !!currentMap().fortress?.road
   const noCities = fortress || !!currentMap().arena
   const field = new Float32Array(CN * CN * CH)
@@ -592,7 +594,7 @@ function* paintRows(size: number, data: Uint8ClampedArray): Generator<void> {
           best = i
         }
         if (w < 0.05) continue
-        BIOME_PAINTERS[i](x, z, nl, nm)
+        ;(trialMap ? paintEarth : BIOME_PAINTERS[i])(x, z, nl, nm)
         r += pr * w
         g += pg * w
         b += pb * w
@@ -638,7 +640,7 @@ function* paintRows(size: number, data: Uint8ClampedArray): Generator<void> {
 
       // central plaza: flagstones with an element-coloured inlay ring
       const cd = Math.sqrt(x * x + z * z)
-      if (cd < 17 && !fortress) {
+      if (cd < 17 && !fortress && !trialMap) {
         const k = 1 - smooth(11.5, 16.5, cd + (noise(x * 0.4, z * 0.4) - 0.5) * 3)
         if (k > 0) {
           flags(x, z, 1.5, 0.3)

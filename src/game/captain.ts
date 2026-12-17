@@ -3981,7 +3981,7 @@ export const RIM = {
   color: { value: new THREE.Color(1, 0.8, 0.55) },
   k: 0.32,
   pow: 3,
-  tod: { gold: [1.0, 0.78, 0.5], dawn: [1.0, 0.84, 0.8], dusk: [0.72, 0.8, 1.0], night: [0.6, 0.7, 1.0] } as Record<string, [number, number, number]>,
+  tod: { gold: [1.0, 0.78, 0.5], noon: [1.0, 0.97, 0.9], dawn: [1.0, 0.84, 0.8], dusk: [0.72, 0.8, 1.0], night: [0.6, 0.7, 1.0] } as Record<string, [number, number, number]>,
   team: 0.55,
   teamPow: 2.2,
   player: [1.0, 0.7, 0.42] as [number, number, number],

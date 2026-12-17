@@ -313,6 +313,8 @@ export class SetupPanel {
         this.option(`weather:${w}`, WEATHER_NAMES[w], null, w === weather, () => this.pick({ weather: w })),
       ),
     )
+    // the Trial always plays under its own clear sky (modes.ts normalizeSetup), so it has no Weather row
+    ;(this.weatherRow.parentElement as HTMLElement).hidden = this.setup.mode === 'trial'
     const skill = normalizeDifficulty(this.setup.difficulty)
     this.skillRow.replaceChildren(
       ...DIFFICULTY_ORDER.map((d) =>

@@ -124,8 +124,9 @@ export interface MapDef {
   sides?: boolean
   /** Share of the usual trees (1 = as on the first map). */
   plants?: { trees: number }
-  /** Ground look: `dry` 0..1 bleaches the grass and dries the mud (a grassland in late summer). */
-  ground?: { dry: number }
+  /** Ground look: `dry` 0..1 bleaches the grass and dries the mud (a grassland in late summer). `lush` 0..1 keeps
+   *  a dry map's short, thinned tufts but turns the ground photo and the tufts a sunlit green instead of straw. */
+  ground?: { dry: number; lush?: number }
   /**
    * An arena (Last Stand on the Ruined Plain): no walled cities. One great square of ruined walls, `half` m from
    * the centre to each wall, with an entrance `gate` m wide in the middle of each side; the Heartstone stands at
@@ -451,26 +452,39 @@ export const KAGAMI_CALDERA: MapDef = {
 
 /** Every map, in the order the match setup lists them. */
 /**
- * The Drowned Field (Trial mode, Tim 16 Dec: "the new map design ... a really cool arena"): Fogline's misty mud
- * field round a samurai duelling ring. Only Trial is played here. The cores wait hidden at its corners.
+ * The Drowned Field (Trial mode, Tim 16 Dec: "the new map design ... a really cool arena"): a rolling field of
+ * flooded shell craters round a samurai duelling ring, with Fogline's field kit. Since 17 Dec it plays under a
+ * clear midday sun on sunlit grass (Tim: the misty look read grey and dim on his phone). Only Trial is played
+ * here. The cores wait hidden at its corners.
  */
 export const DROWNED_FIELD: MapDef = {
   id: 'drowned-field',
   look: {
     ...KEEP_LOOK,
     land: {
-      earth: { ground: [74, 66, 48], groundAlt: [58, 50, 38] },
-      fire: { ground: [74, 66, 48], groundAlt: [58, 50, 38] },
-      air: { ground: [74, 66, 48], groundAlt: [58, 50, 38] },
-      water: { ground: [74, 66, 48], groundAlt: [58, 50, 38] },
+      earth: { ground: [104, 126, 54], groundAlt: [126, 132, 60] },
+      fire: { ground: [104, 126, 54], groundAlt: [126, 132, 60] },
+      air: { ground: [104, 126, 54], groundAlt: [126, 132, 60] },
+      water: { ground: [104, 126, 54], groundAlt: [126, 132, 60] },
     },
-    time: 'dawn',
-    fogScale: 0.42,
+    // a summer meadow: green grass with drifts of white flowers and a little gold
+    oldMeadow: false,
+    fields: {
+      earth: [{ kind: 'green', share: 0.8 }, { kind: 'white', share: 0.1 }, { kind: 'gold', share: 0.1 }],
+      fire: [{ kind: 'green', share: 0.8 }, { kind: 'white', share: 0.1 }, { kind: 'gold', share: 0.1 }],
+      air: [{ kind: 'green', share: 0.8 }, { kind: 'white', share: 0.1 }, { kind: 'gold', share: 0.1 }],
+      water: [{ kind: 'green', share: 0.8 }, { kind: 'white', share: 0.1 }, { kind: 'gold', share: 0.1 }],
+    },
+    time: 'noon',
+    // midday's fog starts at 90 m here: the whole field stays clear and the far forested ridges take a light
+    // blue haze instead of standing black against the sky
+    fogScale: 0.5,
+    cloudShadow: 0.18,
     landmarks: ['the rope ring', 'the two torii', 'the burnt farmhouses'],
   },
   name: 'The Drowned Field',
-  blurb: 'A misty mud field of flooded shell craters, shattered trees and burnt farmhouses, round a samurai duelling ring. Trial.',
-  short: 'Mist and mud · Trial',
+  blurb: 'A sunlit field of flooded shell craters, shattered trees and burnt farmhouses, round a samurai duelling ring. Trial.',
+  short: 'Sunlit field · Trial',
   worldHalf: 104,
   fieldLimit: 86,
   bases: {
@@ -499,7 +513,8 @@ export const DROWNED_FIELD: MapDef = {
   lagoon: null,
   centrePost: 'The Rope Ring',
   plants: { trees: 0 },
-  ground: { dry: 1 },
+  // dry keeps the tufts short and thinned so the fighters stand clear of them; lush keeps everything green
+  ground: { dry: 1, lush: 1 },
   arena: { half: 40, gate: 14 },
   trial: true,
   modes: ['trial'],

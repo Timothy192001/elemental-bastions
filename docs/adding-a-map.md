@@ -60,7 +60,7 @@ Every map can carry a `look` block (`MapLook` in `map-look.ts`; `mapProblem` che
 - `fields`: for each land, the grass colour fields and their shares (kinds `green`, `gold`, `red`, `white`, `silver`; shares add up to 1; `white` and `red` are flower fields), and `fieldSize` (m across).
 - `bomb` (0..1): tile break-up on the ground on Medium / High; `triplanar`: rock on steep ground without stretching.
 - `oldMeadow`: keep the old green-to-gold drifts (no flower fields, reeds or shrine cedar). `KEEP_LOOK` in `map-defs.ts` is the old look with this set; the Ruined Plain and the Hollow Citadel use it.
-- `time` (optional): `gold`, `dawn` or `dusk`; the map always plays at this time (it overrides the player's setting on this map).
+- `time` (optional): `gold`, `dawn`, `dusk`, `night` or `noon` (clear midday: a high sun, short shadows, blue sky; only the Trial's field uses it so far, and it has not been tried on a city map); the map always plays at this time (it overrides the player's setting on this map).
 - `grade` (optional): colour grade numbers that replace the time of day's (`grade.ts` `GradeOverride`: saturation, contrast, tint, vignette and so on).
 - `landmarks` (optional): the names of what a player steers by on this map.
 

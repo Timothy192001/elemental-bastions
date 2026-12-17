@@ -383,4 +383,16 @@ const view = (player: ElementId, broken: ElementId[] = [], s: MatchSetup = setup
   equal(modeStatus(duel, { ...v, duel: { status: 'lost', line: '' } }), 'lose')
 }
 
+// Trial: the Duel's rules on its own field, always under its own clear sky (17 Dec), never the Dojo
+{
+  const t = normalizeSetup({ mode: 'trial', map: 'bastions', weather: 'mist', duel: { foe: 'water', rounds: 1, dojo: 'stand' } }, 'earth')
+  equal(t.mode, 'trial')
+  equal(t.map, 'drowned-field')
+  equal(t.weather, 'clear')
+  equal(t.duel?.dojo, null)
+  equal(normalizeSetup({ mode: 'trial', weather: 'random' }, 'fire').weather, 'clear')
+  // the Duel keeps the weather that was picked
+  equal(normalizeSetup({ mode: 'duel', weather: 'mist' }, 'fire').weather, 'mist')
+}
+
 console.log('modes tests passed')
