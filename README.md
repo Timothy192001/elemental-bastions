@@ -84,7 +84,7 @@ Fighting (the new fighting is played in the **Combat Depth** and **Duel** modes;
 - **Tells and perils** a star glints before a foe strikes (gold = cannot be blocked). A red ring under a foe is a peril: sidestep a thrust, jump a sweep
 - **Challenge** hold block still beside a lone captain (or tap Challenge on a phone): a standoff. Hold Punch and let go the moment he moves
 - **Duel** mode (Ruined Plain): one rival, rounds, and the Dojo practice dummy
-- **Trial** mode (Drowned Field, a trial look): the Duel with lifelike faces on the samurai armour, each element moving its own way, in a rope ring on a foggy, flooded battlefield
+- **Trial** mode (Drowned Field, a trial look): the Duel with lifelike faces on the samurai armour, each element moving its own way, in a rope ring on a sunlit field of flooded craters
 
 Controller (Xbox, PlayStation or any standard pad; plug it in or pair it, then press a button)
 

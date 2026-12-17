@@ -1209,7 +1209,7 @@ export class Game {
   private post!: PostFX
   private sky!: THREE.Mesh
   private skyUniforms!: Record<'uSun' | 'uHorizon' | 'uMid' | 'uZenith' | 'uGlow' | 'uCloudLit' | 'uCloudShade' | 'uGround', { value: THREE.Vector3 }> &
-    Record<'uTime' | 'uCover' | 'uHaze', { value: number }>
+    Record<'uTime' | 'uCover' | 'uHaze' | 'uCloudEdge' | 'uCloudAlpha' | 'uCloudLift', { value: number }>
   private skyMat!: THREE.ShaderMaterial
   private hemi!: THREE.HemisphereLight
   private ambient!: THREE.AmbientLight
@@ -1421,6 +1421,10 @@ export class Game {
       uCover: { value: 0.45 },
       uHaze: { value: 0.25 },
       uGround: v3(),
+      // cloud shape (sky.ts cloudEdge / cloudAlpha / cloudLift): the defaults are every sky's old look
+      uCloudEdge: { value: 0.3 },
+      uCloudAlpha: { value: 0.8 },
+      uCloudLift: { value: 0 },
     }
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
@@ -1437,6 +1441,7 @@ export class Game {
         uniform vec3 uGround; uniform vec3 uHorizon; uniform vec3 uMid; uniform vec3 uZenith; uniform vec3 uGlow;
         uniform vec3 uCloudLit; uniform vec3 uCloudShade;
         uniform float uCover; uniform float uHaze;
+        uniform float uCloudEdge; uniform float uCloudAlpha; uniform float uCloudLift;
         varying vec3 vP;
         float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float noise(vec2 p){
@@ -1464,12 +1469,16 @@ export class Game {
           if (h > 0.02) {
             vec2 uv = d.xz / (h + 0.22) * 1.5 + vec2(uTime * 0.006, uTime * 0.002);
             float c = fbm(uv);
+            #if OCT == 2
+            // two noise layers (phones) sum lower than three: a sky may ask for the missing layer's mean back
+            c += uCloudLift;
+            #endif
             float lo = mix(0.72, 0.3, uCover);
-            float cover = smoothstep(lo, lo + 0.3, c) * smoothstep(0.02, 0.22, h);
+            float cover = smoothstep(lo, lo + uCloudEdge, c) * smoothstep(0.02, 0.22, h);
             // clouds: soft, lit warm on the side facing the sun, cool and grey away from it
             float lit = clamp(smoothstep(0.4, 0.85, c) * 0.5 + pow(sd, 3.0) * 0.8 + toward * 0.2, 0.0, 1.0);
             vec3 cloud = mix(uCloudShade, uCloudLit, lit);
-            col = mix(col, cloud, cover * 0.8);
+            col = mix(col, cloud, cover * uCloudAlpha);
           }
           // low mist on the horizon
           col = mix(col, mix(uHorizon, vec3(0.92), 0.4), uHaze * smoothstep(0.16, 0.0, abs(h)));
@@ -1969,6 +1978,9 @@ export class Game {
     this.skyUniforms.uCloudShade.value.fromArray(look.cloudShade)
     this.skyUniforms.uCover.value = look.cloudCover
     this.skyUniforms.uHaze.value = look.haze
+    this.skyUniforms.uCloudEdge.value = look.cloudEdge ?? 0.3
+    this.skyUniforms.uCloudAlpha.value = look.cloudAlpha ?? 0.8
+    this.skyUniforms.uCloudLift.value = look.cloudLift ?? 0
     this.skyUniforms.uGround.value.fromArray(bounceColor(look))
     this.sun.color.setHex(look.sunColor)
     this.sun.intensity = look.sunIntensity

@@ -2,7 +2,7 @@
 // Pure data and maths (no Three.js), so it can be tested; game.ts turns a preset into lights,
 // fog, the sky shader's colours and the sky-made environment map.
 
-export type TimeOfDay = 'gold' | 'dawn' | 'dusk' | 'night'
+export type TimeOfDay = 'gold' | 'noon' | 'dawn' | 'dusk' | 'night'
 
 /** The default (Tim can change it: see "Decisions Tim can change" in MASTER_PLAN.md). */
 export const DEFAULT_TIME: TimeOfDay = 'gold'
@@ -50,6 +50,13 @@ export interface SkyLook {
   lampsOn?: boolean
   // The far land's brightness (backdrop.ts FAR_LOOK: the skyline's colours are unlit). Default 1.
   farDim?: number
+  // Cloud shape in the sky shader (clear midday's cumulus). Defaults keep every other sky as it was:
+  // `cloudEdge` 0.3 (how soft a cloud's edge is: smaller = crisper puffs), `cloudAlpha` 0.8 (how solid),
+  // `cloudLift` 0 (added to the cloud noise where the sky runs two noise layers (phones), which otherwise
+  // show about a third of a desktop's clouds).
+  cloudEdge?: number
+  cloudAlpha?: number
+  cloudLift?: number
 }
 
 export const SKIES: Record<TimeOfDay, SkyLook> = {
@@ -77,6 +84,42 @@ export const SKIES: Record<TimeOfDay, SkyLook> = {
     cloudShade: [0.66, 0.66, 0.74],
     cloudCover: 0.45,
     haze: 0.12,
+  },
+  // Clear midday (Tim 17 Dec, the Trial: "bright ... sunny"): a high white sun, deep blue overhead, white
+  // cumulus, only a light blue haze far off. Short crisp shadows under the fighters.
+  noon: {
+    name: 'Clear midday',
+    sunElevation: 56,
+    sunAzimuth: 150,
+    sunColor: 0xfff4e0,
+    sunIntensity: 4.2,
+    hemiSky: 0xbcd6ff,
+    hemiGround: 0x8c9a5a,
+    hemiIntensity: 0.9,
+    envIntensity: 1.0,
+    fogColor: 0xcfe2f5,
+    fogNear: 180,
+    fogFar: 900,
+    exposure: 1.0,
+    // tufts stand upright, so a high sun lights them less than the ground: more light through the blades keeps
+    // them from reading as dark clumps on bright grass
+    bladeGlow: 0.55,
+    horizon: [0.74, 0.86, 0.97],
+    mid: [0.42, 0.64, 0.93],
+    zenith: [0.15, 0.36, 0.8],
+    glow: [1, 0.95, 0.8],
+    cloudLit: [1, 1, 1],
+    // away from the sun the shader draws clouds mostly in the shade colour: kept near white so they read as
+    // white cumulus all round the sky, with a soft blue-grey underside
+    cloudShade: [0.78, 0.85, 0.95],
+    cloudCover: 0.52,
+    haze: 0.08,
+    cloudEdge: 0.14,
+    cloudAlpha: 0.95,
+    cloudLift: 0.0625,
+    // the far ridges' colours are unlit and were made for a low sun: in full daylight they stand as sunlit forest
+    // and pale blue mountains, not a dark wall round the field
+    farDim: 2.4,
   },
   // Dawn mist: a pale sun just over the hills on the other side, pink-gold horizon, thick low mist.
   dawn: {
@@ -193,5 +236,5 @@ export function shadowLength(look: SkyLook): number {
 }
 
 export function isTimeOfDay(v: unknown): v is TimeOfDay {
-  return v === 'gold' || v === 'dawn' || v === 'dusk' || v === 'night'
+  return v === 'gold' || v === 'noon' || v === 'dawn' || v === 'dusk' || v === 'night'
 }

@@ -200,6 +200,7 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
     uBump: { value: PHOTO.bump },
     // a dry grassland map (MASTER_PLAN 8.8): bleached grass, few mud patches; 0 on the first map
     uDry: { value: currentMap().ground?.dry ?? 0 },
+    uLush: { value: currentMap().ground?.lush ?? 0 },
   }
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, u)
@@ -233,6 +234,7 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
         uniform float uBump;
         uniform float uWet;
         uniform float uDry;
+        uniform float uLush;
         uniform float uBomb;
         uniform float uTri;
         uniform float uCloud;
@@ -298,10 +300,12 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
             r = mix(r, texture2D(tRock, rp * 0.11 + 0.53).rgb * 0.65 + r * 0.35, bm2);
             r *= mix(0.88, 1.08, texture2D(tPatch, pw * 0.083 + 0.19).r);
           }
+          // a lush map (MapDef.ground.lush): the brown-olive grass photo turned a sunlit yellow-green
+          g = mix(g, dot(g, vec3(0.3, 0.59, 0.11)) * vec3(2.15, 2.5, 0.7), uLush * 0.75);
           if (uDry > 0.0) {
-            // sun-bleached grass, the soil pale and dusty, mud only in the deepest dips
+            // sun-bleached grass (not on a lush map), the soil pale and dusty, mud only in the deepest dips
             float gl = dot(g, vec3(0.3, 0.59, 0.11));
-            g = mix(g, gl * vec3(1.42, 1.18, 0.66) + vec3(0.03, 0.02, 0.0), uDry * 0.7);
+            g = mix(g, gl * vec3(1.42, 1.18, 0.66) + vec3(0.03, 0.02, 0.0), uDry * 0.7 * (1.0 - uLush));
             d = mix(d, d * vec3(1.18, 1.1, 0.98), uDry * 0.6);
             gWetW *= 1.0 - uDry * 0.9;
             gDirtW *= 1.0 - uDry * 0.3;
@@ -1353,8 +1357,10 @@ export function buildNature(scene: THREE.Scene): Nature {
   const gold = new THREE.Color(0xc9a24e)
   const green = new THREE.Color(0x6f8a3a)
   const dryK = currentMap().ground?.dry ?? 0
+  const lushK = currentMap().ground?.lush ?? 0
   const grassTall = 1 - dryK * 0.45
   const straw = new THREE.Color(0xe0c98a)
+  const sunlit = new THREE.Color(0xa9c060)
   for (let tries = 0; tries < COUNT.grass * 4 && grassMs.length < COUNT.grass + nearSlots; tries++) {
     const [x, z] = plantSpot(rand, 8)
     if (blocked(x, z, 4) || onRidge(x, z) || onRoadBed(x, z)) continue
@@ -1368,7 +1374,9 @@ export function buildNature(scene: THREE.Scene): Nature {
     const c = oldMeadow ? green.clone().lerp(gold, Math.min(1, Math.max(0, 0.5 + meadow * 0.8 + jitter * 0.3))) : fieldColor(x, z, jitter)
     // a dry map (MapDef.ground.dry): thinner, shorter, paler straw tufts
     if (dryK > 0 && tries % 5 < 2) continue
-    if (dryK > 0) c.lerp(straw, dryK * 0.6)
+    if (dryK > 0) c.lerp(straw, dryK * 0.6 * (1 - lushK))
+    // a lush map: sunlit yellow-green tufts that sit in the ground's colour
+    if (lushK > 0 && c.r < 2) c.lerp(sunlit, lushK * 0.4)
     const fr = frostAt(x, z)
     if (fr > 0) c.lerp(frostCol, fr)
     grassMs.push({ m, c })
@@ -1439,6 +1447,8 @@ export function buildNature(scene: THREE.Scene): Nature {
     q.setFromAxisAngle(up, rand() * Math.PI * 2)
     const y = heightAt(x, z)
     if (rand() < 0.55 && bushes.length < COUNT.bushes && !onRidge(x, z)) {
+      // the Trial's duelling ground stays open: seen from above a leaf-card bush is a dark tangle under the fighters
+      if (mapNow.trial && x * x + z * z < 38 * 38) continue
       const c = new THREE.Color(rand() < 0.25 ? 0x8a5a2a : 0x4c6a30).offsetHSL(0, 0, (rand() - 0.5) * 0.08)
       bushes.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(x, y + s * 0.3, z), q, new THREE.Vector3(s * 1.3, s * 0.8, s * 1.2)), c, b: 1 })
     } else if (rocks.length < COUNT.rocks) {
@@ -1774,7 +1784,9 @@ export function buildNature(scene: THREE.Scene): Nature {
           lp.set(x, surfaceAt(x, z) - 0.05, z)
           ls.set(sz * 1.3, sz * (NEAR.tall[0] + cellHash(ix, iz, 150 + j) * (NEAR.tall[1] - NEAR.tall[0])) * grassTall, sz * 1.3)
           nearMesh.setMatrixAt(n, lm.compose(lp, lq, ls))
-          nearMesh.setColorAt(n, nc.copy(oldMeadow ? green : fieldColor(x, z, h - 0.5)).lerp(frostCol, frostAt(x, z)))
+          nc.copy(oldMeadow ? green : fieldColor(x, z, h - 0.5))
+          if (lushK > 0 && nc.r < 2) nc.lerp(sunlit, lushK * 0.4)
+          nearMesh.setColorAt(n, nc.lerp(frostCol, frostAt(x, z)))
           n++
         }
       }

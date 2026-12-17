@@ -30,6 +30,16 @@ export const GRADES: Record<TimeOfDay, Grade> = {
     vignette: 0.32,
     lut: 0,
   },
+  // clear midday: clean and neutral, a light vignette, the smallest split the rules allow
+  noon: {
+    saturation: 1.12,
+    contrast: 1.05,
+    tint: [1, 1, 1],
+    shadow: [0.98, 1, 1.03],
+    high: [1.02, 1, 0.98],
+    vignette: 0.12,
+    lut: 0,
+  },
   dawn: {
     saturation: 1.06,
     contrast: 1.04,

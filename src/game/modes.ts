@@ -181,7 +181,7 @@ export const MODES: Record<ModeId, ModeDef> = {
   trial: {
     id: 'trial',
     name: 'Trial',
-    blurb: 'A duel on the Drowned Field: realistic samurai, each element moving its own way, in fog, mud and flooded craters. Best of three.',
+    blurb: 'A duel on the Drowned Field: realistic samurai, each element moving its own way, on a sunlit field of flooded craters. Best of three.',
     win: 'duel',
     respawn: 'revive',
     respawnDelay: 0,
@@ -350,8 +350,9 @@ export function normalizeSetup(raw: unknown, player: ElementId): MatchSetup {
     const foe = typeof d.foe === 'string' && /^(rival-)?(fire|water|earth|air)$/.test(d.foe) ? d.foe : ORDER.find((e) => e !== player) ?? 'fire'
     const rounds = d.rounds === 1 || d.rounds === 5 ? d.rounds : 3
     const dojo = typeof d.dojo === 'string' && ['stand', 'block', 'attack2s', 'peril5s', 'bot'].includes(d.dojo) ? d.dojo : null
+    // the Trial always plays under its own clear midday sky (17 Dec): a remembered rain or mist would grey it again
     const trial = r.mode === 'trial'
-    return { mode: trial ? 'trial' : 'duel', teams: 'ffa', ally: neighbours(player)[0], weather: normalizeWeather(r.weather), difficulty: normalizeDifficulty(r.difficulty), fighterClass: normalizeClass(r.fighterClass), army: 'standard', map: trial ? 'drowned-field' : 'ruined-plain', bender: normalizeBender(r.bender), duel: { foe, rounds, standoff: d.standoff !== false, dojo: trial ? null : dojo } }
+    return { mode: trial ? 'trial' : 'duel', teams: 'ffa', ally: neighbours(player)[0], weather: trial ? 'clear' : normalizeWeather(r.weather), difficulty: normalizeDifficulty(r.difficulty), fighterClass: normalizeClass(r.fighterClass), army: 'standard', map: trial ? 'drowned-field' : 'ruined-plain', bender: normalizeBender(r.bender), duel: { foe, rounds, standoff: d.standoff !== false, dojo: trial ? null : dojo } }
   }
   const map = normalizeMap(r.map)
   // a map made for some modes only (the Ruined Plain's arena: Last Stand) plays the first of them otherwise

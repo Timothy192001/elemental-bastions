@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { AMB_LAYERS, ambienceAt, near, nearestBase, oneShotChance, type AmbPlace } from './ambience.ts'
+import { AMB, AMB_LAYERS, ambienceAt, near, nearestBase, oneShotChance, type AmbPlace } from './ambience.ts'
+import { SKIES } from './sky.ts'
 import { BASE_POS, LAYOUTS } from './elements.ts'
 import { landmarks } from './base-plan.ts'
 import { HAZARDS, LAGOON } from './terrain.ts'
@@ -55,5 +56,9 @@ assert.equal(at(0, 0).flags, 0)
 assert.equal(nearestBase(BASE_POS.water.x - 5, BASE_POS.water.z), 'water')
 assert.equal(oneShotChance('birds', 0, 0.016), 0)
 assert.ok(oneShotChance('lava', 1, 0.016) > 0 && oneShotChance('lava', 1, 0.016) < 0.1)
+// every time of day has its bird and cicada level (the tables are casts: a missing one would play as NaN)
+for (const id of Object.keys(SKIES) as (keyof typeof SKIES)[]) {
+  assert.ok(Number.isFinite(AMB.birds[id]) && Number.isFinite(AMB.cicadas[id]), id)
+}
 
 console.log('ambience tests passed')
