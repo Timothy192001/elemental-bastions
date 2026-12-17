@@ -108,6 +108,8 @@ interface Wall {
   scarX?: number; scarZ?: number; scars?: number; struckT?: number
   /** duel modes' Wind Shield: its whirling wall */
   whirl?: THREE.Mesh | null
+  /** duel modes' Fire Wall: its curtain (found once at the cast, not every frame) */
+  cur?: Curtain
 }
 interface Buff { armour: number; scooter: number; heal: number; healRate: number; jet: number; jetHit: Set<number>; jetX?: number; jetZ?: number }
 /** Duel modes' Fire Wall: a standing curtain of flame (the guard's element wall shader) */
@@ -536,7 +538,8 @@ export class KitRunner {
     // a one-on-one's Wind Shield: a whirling wall of dust round the caster as well (construct-look.ts)
     const whirl = el === 'air' && constructOn() && this.bigShapes ? this.shapes.whirls.find((o) => !o.visible) ?? null : null
     if (whirl) whirl.visible = true
-    this.walls.push({ el, c, fx, fz, t: 0, life: KIT.wall.life[el], obj, touched: new Map(), whirl })
+    const cur = curtains && obj ? this.shapes.curtains.find((k) => k.mesh === obj) : undefined
+    this.walls.push({ el, c, fx, fz, t: 0, life: KIT.wall.life[el], obj, touched: new Map(), whirl, cur })
     const x = c.x + fx * ahead
     const z = c.z + fz * ahead
     const g = heightAt(x, z)
@@ -719,7 +722,7 @@ export class KitRunner {
           this.f.air.leaf(c.x + Math.sin(a) * R, g + 0.3 + Math.random() * 2, c.z + Math.cos(a) * R, Math.cos(a) * 5, 1, -Math.sin(a) * 5)
         }
       } else if (w.el === 'fire') {
-        const cur = w.obj ? this.shapes.curtains.find((k) => k.mesh === w.obj) : undefined
+        const cur = w.cur
         const H = GUARD_LOOK.height * tall('flamewall')
         if (cur) {
           // the duel curtain: stands on the ground in front, turns with the caster, up in 0.15 s

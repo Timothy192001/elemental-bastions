@@ -225,21 +225,29 @@ export function quakeClear(): number {
  * radius. A one-on-one grows both by the same `wide('wheel')` (construct-look.ts), so a 4 m wheel never rolls
  * visibly through a shoulder it does not hit. Both fighters' wheels; every other mode keeps 1.15 / 1.25 m.
  */
-export function wheelSize(): { radius: number; hit: number } {
+export function wheelSize(): { readonly radius: number; readonly hit: number } {
   const k = wide('wheel')
-  return { radius: TECH.wheel.radius * k, hit: TECH.wheel.hit * k }
+  // one shared answer, written in place: it is read every frame for every live wheel (no garbage per frame)
+  WHEEL_SIZE.radius = TECH.wheel.radius * k
+  WHEEL_SIZE.hit = TECH.wheel.hit * k
+  return WHEEL_SIZE
 }
+const WHEEL_SIZE = { radius: 0, hit: 0 }
 
 /** The wheel's spin (radians) after rolling `went` m: rolls without sliding (on the wheel's drawn radius). */
 export function wheelSpin(went: number): number {
-  return went / wheelSize().radius
+  return went / (TECH.wheel.radius * wide('wheel'))
 }
 
 /** A Fire Volley ball's drawn scale (on its 0.42 m sphere) and hit radius: ONE number grows both (construct-look.ts). */
-export function volleyBall(): { scale: number; hit: number } {
+export function volleyBall(): { readonly scale: number; readonly hit: number } {
   const k = wide('fireball')
-  return { scale: k, hit: TECH.volley.hit * k }
+  // one shared answer, written in place (read every frame for every live ball)
+  VOLLEY_BALL.scale = k
+  VOLLEY_BALL.hit = TECH.volley.hit * k
+  return VOLLEY_BALL
 }
+const VOLLEY_BALL = { scale: 1, hit: 0 }
 
 // ---------------- bots (MASTER_PLAN 8.5) ----------------
 

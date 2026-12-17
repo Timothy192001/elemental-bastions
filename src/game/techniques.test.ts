@@ -162,11 +162,12 @@ console.log('techniques bot tests passed')
 
 // a one-on-one: the Fire Wheel and the Volley's balls grow, and their hits grow by the same number
 {
-  const off = wheelSize()
+  // (the answers are shared objects written in place: copy them to keep them)
+  const off = { ...wheelSize() }
   assert.deepEqual(off, { radius: TECH.wheel.radius, hit: TECH.wheel.hit })
   assert.deepEqual(volleyBall(), { scale: 1, hit: TECH.volley.hit })
   setConstructLook(true)
-  const on = wheelSize()
+  const on = { ...wheelSize() }
   assert.ok(on.radius > off.radius && on.hit > off.hit)
   assert.ok(Math.abs(on.radius / off.radius - on.hit / off.hit) < 1e-9, 'look and hit grow together')
   // the drawn wheel (radius + 0.34 m tube) is two fighters tall and more
@@ -176,6 +177,7 @@ console.log('techniques bot tests passed')
   const vb = volleyBall()
   assert.ok(Math.abs(vb.hit / TECH.volley.hit - vb.scale) < 1e-9 && vb.scale > 1)
   setConstructLook(false)
-  assert.deepEqual(wheelSize(), off)
+  assert.deepEqual({ ...wheelSize() }, off)
+  assert.equal(wheelSize(), wheelSize(), 'no new object per call (read every frame)')
   console.log('techniques wheel / volley size tests passed')
 }
