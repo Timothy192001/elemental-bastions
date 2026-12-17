@@ -43,6 +43,9 @@ const GradeShader = {
     // a map's own grade as a small lookup table (look plan Step 11.2); uLutK 0 skips it
     uLut: { value: null as THREE.Data3DTexture | null },
     uLutK: { value: 0 },
+    // Trial cinematics (trial-cine.ts): fine film grain, 0 = none
+    uGrain: { value: 0 },
+    uGrainT: { value: 0 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -60,6 +63,8 @@ const GradeShader = {
     uniform vec3 uHigh;
     uniform highp sampler3D uLut;
     uniform float uLutK;
+    uniform float uGrain;
+    uniform float uGrainT;
     varying vec2 vUv;
     void main() {
       vec4 c = texture2D(tDiffuse, vUv);
@@ -76,6 +81,13 @@ const GradeShader = {
       if (uLutK > 0.0) {
         vec3 lc = clamp(col, 0.0, 1.0) * ${((LUT_SIZE - 1) / LUT_SIZE).toFixed(6)} + ${(0.5 / LUT_SIZE).toFixed(6)};
         col = mix(col, texture(uLut, lc).rgb, uLutK);
+      }
+      if (uGrain > 0.0) {
+        // film grain: a hash per pixel that changes every frame, strongest in the mid tones
+        vec2 gp = floor(gl_FragCoord.xy) + fract(uGrainT * 7.31) * 113.0;
+        float n = fract(sin(dot(gp, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+        float mid = 1.0 - abs(dot(col, vec3(0.333)) - 0.5) * 1.4;
+        col += n * uGrain * mid;
       }
       gl_FragColor = vec4(clamp(col, 0.0, 1.0), c.a);
     }`,
@@ -220,7 +232,7 @@ export class PostFX {
   setDrain(share: number): void {
     if (Math.abs(share - this.drain) < 0.004) return
     this.drain = share
-    for (const g of this.grades) g.uniforms.uSat.value = this.grade.saturation * (1 - share)
+    for (const g of this.grades) g.uniforms.uSat.value = this.grade.saturation * this.cine.saturation * (1 - share)
   }
 
   /** Look plan Step 11: the colour grade for the time of day / weather / map (`grade.ts` `gradeFor`), and an
@@ -234,15 +246,31 @@ export class PostFX {
     for (const p of this.grades) this.applyGrade(p)
   }
 
+  /**
+   * Trial cinematics (trial-cine.ts): numbers on top of the grade, set every frame (uniforms only). `vignette`
+   * is added, `contrast` and `saturation` multiply, `grain` is the film grain (0 = none); `time` moves the grain.
+   */
+  setCine(c: { vignette: number; contrast: number; saturation: number; grain: number }, time: number): void {
+    this.cine = c
+    for (const p of this.grades) {
+      this.applyGrade(p)
+      p.uniforms.uGrainT.value = time
+    }
+  }
+
+  private cine = { vignette: 0, contrast: 1, saturation: 1, grain: 0 }
+
   private applyGrade(p: ShaderPass): void {
     const g = this.grade
     const u = p.uniforms
-    u.uSat.value = g.saturation * (1 - this.drain)
-    u.uContrast.value = g.contrast
+    const c = this.cine
+    u.uSat.value = g.saturation * c.saturation * (1 - this.drain)
+    u.uContrast.value = g.contrast * c.contrast
+    u.uGrain.value = c.grain
     ;(u.uTint.value as THREE.Vector3).set(...g.tint)
     ;(u.uShadow.value as THREE.Vector3).set(...g.shadow)
     ;(u.uHigh.value as THREE.Vector3).set(...g.high)
-    u.uVig.value = g.vignette
+    u.uVig.value = g.vignette + c.vignette
     u.uLutK.value = g.lut
   }
 
