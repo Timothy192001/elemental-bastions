@@ -482,7 +482,9 @@ export class KitRunner {
     const g = heightAt(x, z)
     blast(el, x, g + 1, z, el === 'air' ? 0.7 : 0.9)
     if (el === 'earth') {
-      this.f.earth.crack(x, z, 2.5 * wide('wall'), yaw + Math.PI / 2)
+      // a one-on-one: one long crack the whole wall's length along its foot (not a 2.5 m one under a 6 m wall)
+      if (constructOn()) this.f.earth.crack(x, z, 2.2, yaw + Math.PI / 2, wallHalf() * 2 * 1.1)
+      else this.f.earth.crack(x, z, 2.5, yaw + Math.PI / 2)
       if (constructOn()) {
         // the same 14 puffs, laid along the wide wall's five blocks instead of all at its middle
         const span = wallHalf() * 2

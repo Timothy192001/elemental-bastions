@@ -6,7 +6,7 @@
 //
 // Particles go to two FxBus pools: `fx` (additive: spray, drops, glints) and `mist` (normal blend).
 import { powerCount } from './move-power.ts'
-import { tall } from './construct-look.ts'
+import { lingerK, tall } from './construct-look.ts'
 import * as THREE from 'three'
 import type { FxBus } from './fx.ts'
 import { GroundDecals } from './ground-decals.ts'
@@ -687,14 +687,17 @@ export class WaterVisuals {
       if (rad >= w.wetNext && w.wetNext <= w.r1) {
         // a row of wet patches across the arc where the wave has passed
         const len = w.arc * rad
-        const step = w.tidal ? 2.1 : 1.6
+        // a one-on-one: the patches stay x4 as long, so half as many, twice the size (the Tide laid 37 a cast,
+        // and two casts would push every older patch out of the pool)
+        const k = lingerK('wet') > 1 ? 2 : 1
+        const step = (w.tidal ? 2.1 : 1.6) * k
         const n = Math.max(1, Math.round(len / step))
         for (let j = 0; j < n; j++) {
           const off = w.arc >= Math.PI * 2 - 1e-3 ? (j / n) * w.arc : ((j + 0.5) / n - 0.5) * w.arc * 0.9
           const head = w.facing + off
-          this.wetAt(w.x + Math.sin(head) * (rad - 0.3), w.z + Math.cos(head) * (rad - 0.3), w.tidal ? 2.5 : 1.9)
+          this.wetAt(w.x + Math.sin(head) * (rad - 0.3 * k), w.z + Math.cos(head) * (rad - 0.3 * k), (w.tidal ? 2.5 : 1.9) * k)
         }
-        w.wetNext += w.wetStep
+        w.wetNext += w.wetStep * k
       }
       if (w.acc >= 1 / 30 && lift > 0.2) {
         w.acc = 0
@@ -758,10 +761,14 @@ export class WaterVisuals {
       this.shardMesh.instanceMatrix.needsUpdate = true
       this.shardsShown = this.shards.length
     }
-    this.wetMarks.fade(time, wetAlpha)
+    // a one-on-one: wet ground stays x4 as long (construct-look.ts lingerK; full 24 s, gone at 40 s)
+    this.wetK = lingerK('wet')
+    this.wetMarks.fade(time, this.wetFade)
   }
 
   private shardsShown = 0
+  private wetK = 1
+  private readonly wetFade = (age: number): number => wetAlpha(age / this.wetK)
 
   private updateRibbon(): void {
     const list = this.samples

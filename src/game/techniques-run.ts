@@ -73,6 +73,8 @@ export interface TechFx {
 
 import { blast, setAftermath } from './impact-visuals.ts'
 import { Aftermath } from './aftermath.ts'
+import { constructOn, wide } from './construct-look.ts'
+import { REMAINS, marksRow } from './remains.ts'
 
 const rnd = (a: number): number => (Math.random() - 0.5) * 2 * a
 const HAND_Y = 1.35
@@ -739,7 +741,12 @@ export class TechniqueRunner {
         const cz = q.z + q.dz * d
         const g = heightAt(cx, cz)
         if (!this.host.far(cx, cz)) {
-          this.f.earth.crack(cx, cz, 1.8 + Math.random() * 0.6, yaw + rnd(0.4))
+          if (!constructOn()) this.f.earth.crack(cx, cz, 1.8 + Math.random() * 0.6, yaw + rnd(0.4))
+          else if (marksRow(q.laid)) {
+            // a one-on-one: the marks stay x4 as long, so one long crack every second row, over both rows
+            const back = Q.every * 0.5
+            this.f.earth.crack(cx - q.dx * back, cz - q.dz * back, (1.8 + Math.random() * 0.6) * wide('slab'), yaw + rnd(0.15), Q.every * REMAINS.markEvery * REMAINS.markLen)
+          }
           if (q.laid % 3 === 1) blast('earth', cx, g, cz, 0.6)
           if (q.laid % 2 === 0) this.f.earth.dustBurst(cx, cz, 3, 0.8, 0.8)
           this.f.earth.grit(cx, g + 0.2, cz, 3, 2.5, 4)

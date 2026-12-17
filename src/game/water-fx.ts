@@ -40,7 +40,7 @@ export const WATER = {
   // Ice spear: shards it breaks into, and how long they tumble.
   ice: { shards: 16, shardLife: 1.5, glint: 10 },
   // Wet ground: full for `full` s, gone at `life` s; at most `max` marks.
-  wet: { full: 6, life: 10, max: 40 },
+  wet: { full: 6, life: 10, max: 80 },
   // A soaked fighter: seconds wet, drips a second at the start, how much darker the cloth gets, how
   // much glossier, and the short slow any water hit gives (s).
   soak: { time: 5, drips: 7, darken: 0.32, gloss: 0.35, slow: 0.35 },

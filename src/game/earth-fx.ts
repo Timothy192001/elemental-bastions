@@ -34,8 +34,9 @@ export const EARTH = {
   // Rock chunks (meshes): how long one lasts, and how many on each tier at once.
   chunk: { life: 2.4, fade: 0.5, bounce: 0.32, friction: 0.6 },
   chunks: { low: 16, medium: 32, high: 48 } as Record<EarthTier, number>,
-  // Cracks and craters on the ground: full for `full` s, gone at `life` s; at most `max` marks.
-  mark: { full: 8, life: 14, max: 36 },
+  // Cracks and craters on the ground: full for `full` s, gone at `life` s; at most `max` marks (tiers 48 / 72 / 96:
+  // in a one-on-one they stay x4 as long, remains.ts).
+  mark: { full: 8, life: 14, max: 96 },
   // Dust per burst for each size of event.
   dust: { small: 6, medium: 12, big: 22 },
   // Wall rising in segments: how many, time each takes to rise, delay between them; crumble at the end.

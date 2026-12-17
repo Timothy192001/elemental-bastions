@@ -8,7 +8,7 @@ import * as THREE from 'three'
 import type { FxBus } from './fx.ts'
 import { GroundDecals } from './ground-decals.ts'
 import { EARTH, bounce, chunkScale, dustFromGround, gritFromGround, rockTint, markAlpha, share, spikeHeight, spikeLife, spikeOpen, spikeSpot, type EarthTier } from './earth-fx.ts'
-import { constructOn, tall, wide } from './construct-look.ts'
+import { constructOn, lingerK, tall, wide } from './construct-look.ts'
 import { surfaceAt } from './terrain.ts'
 import { ROCK_LOOK, chunkShape, creaseNormals, faceUvs, rockShade, spikeSoil } from './rock-look.ts'
 
@@ -273,6 +273,8 @@ export class EarthVisuals {
   private readonly s = new THREE.Vector3()
   private chunksShown = 0
   private spikesShown = 0
+  private markK = 1
+  private readonly markFade = (age: number): number => markAlpha(age / this.markK)
   /** Counts for the test hook. */
   readonly made = { chunks: 0, spikes: 0, cracks: 0, craters: 0, dust: 0 }
 
@@ -324,9 +326,9 @@ export class EarthVisuals {
 
   // ---------------- marks on the ground ----------------
 
-  /** A crack in the ground `size` m across, its long side along `yaw`. */
-  crack(x: number, z: number, size: number, yaw: number): void {
-    this.marks.add(x, z, size, 0, this.time, size * 1.25, yaw)
+  /** A crack in the ground `size` m across, its long side (`len` m) along `yaw`. */
+  crack(x: number, z: number, size: number, yaw: number, len = size * 1.25): void {
+    this.marks.add(x, z, size, 0, this.time, len, yaw)
     this.made.cracks++
   }
 
@@ -443,7 +445,9 @@ export class EarthVisuals {
     this.time = time
     this.updateChunks(dt)
     this.updateSpikes(dt)
-    this.marks.fade(time, markAlpha)
+    // a one-on-one: the marks stay x4 as long (construct-look.ts lingerK; full 32 s, gone at 56 s)
+    this.markK = lingerK('marks')
+    this.marks.fade(time, this.markFade)
   }
 
   private updateChunks(dt: number): void {

@@ -157,6 +157,7 @@ import { HordeVisuals } from './horde-visuals.ts'
 import { blast, setBlastShake, shakeFor as blastShakeFor } from './impact-visuals.ts'
 import { blastShake, setPowerBoost } from './move-power.ts'
 import { bulwarkCollider, constructOn, nearOnSpan, rockRadius, setConstructLook, spanCircles, tall, wide } from './construct-look.ts'
+import { REMAINS, marksRow } from './remains.ts'
 import { TRIAL_RHYTHM, beatElement, beatSwings, beatWant, elementThrown, newBeat, stepBeat, type TrialBeat } from './trial-rhythm.ts'
 import { MIGHT, mightK, mightTarget } from './element-might.ts'
 import { DUEL_LOOK, hitBlast, wantsHitBlast } from './duel-look.ts'
@@ -12827,7 +12828,12 @@ export class Game {
         const x = c.x - c.dirX * back - c.dirZ * wob
         const z = c.z - c.dirZ * back + c.dirX * wob
         const g = heightAt(x, z)
-        this.earth.crack(x, z, 1.5 + Math.random() * 0.5, yaw + (Math.random() - 0.5) * 0.5)
+        if (!constructOn()) this.earth.crack(x, z, 1.5 + Math.random() * 0.5, yaw + (Math.random() - 0.5) * 0.5)
+        else if (marksRow(c.laid)) {
+          // a one-on-one: the marks stay x4 as long, so one long crack every second step, over both steps
+          const half = F.step * 0.5
+          this.earth.crack(x + c.dirX * half, z + c.dirZ * half, 1.6 + Math.random() * 0.4, yaw + (Math.random() - 0.5) * 0.2, F.step * REMAINS.markEvery * REMAINS.markLen)
+        }
         this.earth.grit(x, g + 0.1, z, 2, 2, 3.5)
         if (c.laid % 2 === 0) this.earth.puff(x, g + 0.2, z, (Math.random() - 0.5) * 1.5, 0.8 + Math.random(), (Math.random() - 0.5) * 1.5, 0.8)
         if (c.laid % 3 === 0) this.earth.chunksAt(x, g + 0.1, z, 1, 0.1, 1.2, 3)
