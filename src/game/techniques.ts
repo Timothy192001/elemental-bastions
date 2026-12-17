@@ -20,7 +20,7 @@
 // Each has its own hand-posed karate clip (tools/rigging/kata.py) that lands when the move fires.
 // Pure: no DOM, no three.js, no randomness. technique-visuals.ts draws them; techniques-run.ts runs them.
 import type { ElementId } from './elements.ts'
-import { tall } from './construct-look.ts'
+import { tall, wide } from './construct-look.ts'
 
 export type TechId = 'wheel' | 'volley' | 'daggers' | 'geyser' | 'boulder' | 'quake' | 'blade' | 'cannon'
 
@@ -220,9 +220,25 @@ export function quakeClear(): number {
   return Math.max(q.clear, Math.min(q.clearMax, q.clear * tall('slab')))
 }
 
-/** The wheel's spin (radians) after rolling `went` m: rolls without sliding. */
+/**
+ * The Fire Wheel's size where it rolls: its drawn radius (the wheel's middle stands this high) and its hit
+ * radius. A one-on-one grows both by the same `wide('wheel')` (construct-look.ts), so a 4 m wheel never rolls
+ * visibly through a shoulder it does not hit. Both fighters' wheels; every other mode keeps 1.15 / 1.25 m.
+ */
+export function wheelSize(): { radius: number; hit: number } {
+  const k = wide('wheel')
+  return { radius: TECH.wheel.radius * k, hit: TECH.wheel.hit * k }
+}
+
+/** The wheel's spin (radians) after rolling `went` m: rolls without sliding (on the wheel's drawn radius). */
 export function wheelSpin(went: number): number {
-  return went / TECH.wheel.radius
+  return went / wheelSize().radius
+}
+
+/** A Fire Volley ball's drawn scale (on its 0.42 m sphere) and hit radius: ONE number grows both (construct-look.ts). */
+export function volleyBall(): { scale: number; hit: number } {
+  const k = wide('fireball')
+  return { scale: k, hit: TECH.volley.hit * k }
 }
 
 // ---------------- bots (MASTER_PLAN 8.5) ----------------

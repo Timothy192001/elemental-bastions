@@ -21,7 +21,7 @@
 //
 // Pure: no DOM, no three.js, no randomness.
 import type { ElementId } from './elements.ts'
-import { rockRadius, wide } from './construct-look.ts'
+import { fireballRadius, rockRadius, wide } from './construct-look.ts'
 
 /** What a button holds. 'sig' / 'tech1' / 'tech2' / 'art' are the older moves. */
 export type KitSlot = 'shot' | 'jab' | 'sig' | 'tech1' | 'tech2' | 'wall' | 'control' | 'utility' | 'art'
@@ -189,7 +189,7 @@ export function wallTouches(dx: number, dz: number, fx: number, fz: number, r: n
  */
 export function jabRadius(el: ElementId, power: number): number {
   const r = KIT.jab[el].radius * (1 + power * 1.3)
-  return el === 'earth' ? rockRadius(r) : r
+  return el === 'earth' ? rockRadius(r) : el === 'fire' ? fireballRadius(r) : r
 }
 
 /** What gets through a wall: the share of damage left. */

@@ -134,12 +134,13 @@ assert.ok(wallTouches(drawnHalf, 0, 0, 1, 0.4))
 assert.ok(!wallTouches(drawnHalf + 0.5, 0, 0, 1, 0.4))
 // the deeper wall stands further out: its near face is no closer to the caster than the plain wall's was
 assert.ok(wallAhead() - wallDeep() >= 1.6 - 0.9)
-// only Earth's rock grows, look and hit together (one number), and never past the cap
+// Earth's rock and Fire's ball grow, look and hit together (one number), and never past their caps
 ELS.forEach((e, i) => {
   const on = [jabRadius(e, 0), jabRadius(e, 0.5), jabRadius(e, 1)]
-  if (e === 'earth') {
-    assert.ok(on[0] > jabOff[i][0] && on[1] > jabOff[i][1], 'the rock is bigger')
-    for (let j = 0; j < 3; j++) assert.ok(on[j] >= jabOff[i][j] && on[j] <= Math.max(jabOff[i][j], CONSTRUCT.rockMax) + 1e-9)
+  if (e === 'earth' || e === 'fire') {
+    const cap = e === 'earth' ? CONSTRUCT.rockMax : CONSTRUCT.fireballMax
+    assert.ok(on[0] > jabOff[i][0] && on[1] > jabOff[i][1], `the ${e} shot is bigger`)
+    for (let j = 0; j < 3; j++) assert.ok(on[j] >= jabOff[i][j] && on[j] <= Math.max(jabOff[i][j], cap) + 1e-9)
   } else assert.deepEqual(on, jabOff[i])
 })
 setConstructLook(false)

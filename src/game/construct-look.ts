@@ -12,9 +12,11 @@
 // x2.5 to reach 3.5 m, the Fissure's spike x1.25, the tossed boulder and the Geyser nothing), so one multiplier
 // cannot land them all at two to four fighter heights.
 
-export type ConstructKind = 'wall' | 'bulwark' | 'guard' | 'slab' | 'spike' | 'ring' | 'rock' | 'crystal' | 'sheet' | 'wave'
-export type LingerKind = 'marks' | 'wet' | 'stand'
-export type RemainsKind = 'rubble' | 'crystal'
+export type ConstructKind =
+  | 'wall' | 'bulwark' | 'guard' | 'slab' | 'spike' | 'ring' | 'rock' | 'crystal' | 'sheet' | 'wave'
+  | 'flamewall' | 'flamering' | 'pillar' | 'wheel' | 'fireball' | 'shield'
+export type LingerKind = 'marks' | 'wet' | 'stand' | 'scorch' | 'ember' | 'burn'
+export type RemainsKind = 'rubble' | 'crystal' | 'pillar' | 'smoulder' | 'devil'
 
 /** A fighter's height (m): the measure every size here is judged against. */
 export const FIGHTER = 1.8
@@ -32,16 +34,34 @@ export const CONSTRUCT = {
   crystal: { h: 1.7, w: 1.5 }, //  Ice Prison 1.6-2.6 m tall -> 2.65-4.4 m, 1.7 -> 2.6 m across
   sheet: { h: 1.5, w: 1.5 }, //    Water Wall 2.6 m tall, 4.1 m wide -> 3.9 m tall, 6.1 m wide
   wave: { h: 1.5, w: 1 }, //       tidal crest 1.6 -> 2.4 m, the sweep wave 0.75 -> 1.1 m
+  // ---- Fire and Air (Tim 17 Dec, the same treatment) ----
+  flamewall: { h: 2.2, w: 1 }, //  kit Fire Wall: a standing curtain GUARD_LOOK.height 1.85 -> 4.1 m (its width is
+  //                               the kit wall's, already x1.3 through `wallHalf()`)
+  flamering: { h: 2, w: 1 }, //    flame rings 0.7 / 1.25 m tall -> 1.4 / 2.5 m; the reach is the hit, unchanged
+  pillar: { h: 2, w: 1 }, //       standing fire where a big fire move lands: 1.8 m x sqrt(blast) -> 3.6 m, at most 5.4 m
+  wheel: { h: 1.35, w: 1.35 }, //  Fire Wheel 2.98 -> 4.0 m tall; its hit radius grows the same (`techniques.ts`)
+  fireball: { h: 1.25, w: 1.25 }, // Fireball 1.3 -> 1.6 m, Volley 0.84 -> 1.05 m, full fire Shot 2.1 -> 2.6 m (look = hit)
+  shield: { h: 2.2, w: 1 }, //     Wind Shield: a whirling wall 1.85 -> 4.1 m tall round the caster (radius is the rule)
   /**
    * What stays on the field. `rubble` / `crystal`: seconds a piece of remains lives (the pools reuse their oldest
    * slot, so a long life simply means "stays until pushed out"). `marks` / `wet` / `stand`: multipliers on
    * today's times (ground cracks and craters, wet ground, how long a spike or slab stands before it goes).
    */
-  linger: { rubble: 60, crystal: 45, marks: 4, wet: 4, stand: 2.5 },
+  linger: {
+    rubble: 60, crystal: 45, marks: 4, wet: 4, stand: 2.5,
+    // fire: scorch x6.5 (full 32.5 s, gone at 52 s); the ember glow x3.2 (3.5 -> 11 s); small ground flames x5 (1.6 -> 8 s)
+    scorch: 6.5, ember: 3.2, burn: 5,
+    // s: standing fire stays tall this long (then burns low); a burn scar smoulders this long; a dust devil stands
+    pillar: 1.4, smoulder: 40, devil: 3.5,
+  },
   /** a spike's size is never raised past this (the Earth Pillar's own: 4.8 m) */
   spikeMax: 1.5,
   /** a thrown rock's radius is never raised past this (about 2.2 m across) */
   rockMax: 1.12,
+  /** a fireball's radius is never raised past this (2 m across; the full fire Element Shot's 0.95 m -> 1 m) */
+  fireballMax: 1,
+  /** standing fire is never taller than this (m: three fighters) */
+  pillarMax: 5.4,
 } as const
 
 let ON = false
@@ -65,7 +85,7 @@ export function wide(k: ConstructKind): number {
   return ON ? CONSTRUCT[k].w : 1
 }
 
-/** How many times longer marks, wet ground and standing spikes / slabs last (1 when the look is off). */
+/** How many times longer marks, wet ground, scorch, embers and standing spikes / slabs last (1 when the look is off). */
 export function lingerK(k: LingerKind): number {
   return ON ? CONSTRUCT.linger[k] : 1
 }
@@ -86,6 +106,30 @@ export function spikeSize(size: number): number {
  */
 export function rockRadius(r: number): number {
   return Math.max(r, Math.min(CONSTRUCT.rockMax, r * wide('rock')))
+}
+
+/**
+ * A fireball's radius (the fire Jab and Element Shot, the Fireball and Meteor bends, the Volley's balls). Like
+ * `rockRadius`: ONE number is the ball drawn and the ball that hits.
+ */
+export function fireballRadius(r: number): number {
+  return Math.max(r, Math.min(CONSTRUCT.fireballMax, r * wide('fireball')))
+}
+
+/** Standing fire's height (m) where a fire blast of `size` lands (0 with the look off: no standing fire). */
+export function pillarHeight(size: number): number {
+  if (!ON || !(size > 0)) return 0
+  return Math.min(CONSTRUCT.pillarMax, 1.8 * Math.sqrt(size) * tall('pillar'))
+}
+
+/** A dust devil where a big air move lands: the Tornado's funnel at this share of its height and width. */
+export const DEVIL = { h: 0.6, w: 0.45, most: 1.4 } as const
+
+/** A dust devil's height and width share of the Tornado's for an air blast of `size` (0 with the look off). */
+export function devilScale(size: number): { h: number; w: number } {
+  if (!ON || !(size > 0)) return { h: 0, w: 0 }
+  const k = Math.min(DEVIL.most, Math.sqrt(size))
+  return { h: DEVIL.h * k, w: DEVIL.w * k }
 }
 
 /**

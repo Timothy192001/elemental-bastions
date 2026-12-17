@@ -156,7 +156,7 @@ import {
 import { HordeVisuals } from './horde-visuals.ts'
 import { blast, setBlastShake, shakeFor as blastShakeFor } from './impact-visuals.ts'
 import { blastShake, setPowerBoost } from './move-power.ts'
-import { bulwarkCollider, constructOn, nearOnSpan, remainsLife, rockRadius, setConstructLook, spanCircles, tall, wide } from './construct-look.ts'
+import { bulwarkCollider, constructOn, fireballRadius, nearOnSpan, remainsLife, rockRadius, setConstructLook, spanCircles, tall, wide } from './construct-look.ts'
 import { REMAINS, marksRow, within } from './remains.ts'
 // a one-on-one's Bulwark crumbles down to its stumps over its last 0.45 s (remains.ts)
 const BULWARK_CRUMBLE = 0.45
@@ -5656,8 +5656,8 @@ export class Game {
     // a one-on-one (construct-look.ts): a thrown rock is bigger, and the ONE radius is both what is drawn and
     // what hits, for the player and the foe alike
     let out = 0
-    if (f.bendEl === 'earth' && m.kind === 'projectile') {
-      const r = rockRadius(m.radius)
+    if ((f.bendEl === 'earth' || f.bendEl === 'fire') && m.kind === 'projectile') {
+      const r = f.bendEl === 'earth' ? rockRadius(m.radius) : fireballRadius(m.radius)
       out = r - m.radius
       m.radius = r
     }

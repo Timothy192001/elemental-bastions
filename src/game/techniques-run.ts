@@ -15,7 +15,7 @@ import { EARTH } from './earth-fx.ts'
 import { heightAt, inMoat } from './terrain.ts'
 import { turnToward } from './signature.ts'
 import {
-  TECH, aimAt, blastShare, fanYaws, geyserLevel, inBand, lobUp, quakeClear, slabRise, slabSinkAt, sweptHit, wheelSpin, type TechId,
+  TECH, aimAt, blastShare, fanYaws, geyserLevel, inBand, lobUp, quakeClear, slabRise, slabSinkAt, sweptHit, volleyBall, wheelSize, wheelSpin, type TechId,
 } from './techniques.ts'
 import { TechniqueVisuals, type DaggerView, type SlabView } from './technique-visuals.ts'
 
@@ -257,8 +257,10 @@ export class TechniqueRunner {
     if (!c.alive) return
     const fx = Math.sin(yaw)
     const fz = Math.cos(yaw)
-    const x = c.x + fx * 1.2
-    const z = c.z + fz * 1.2
+    // (a wheel grown by the duel look starts that much further out, so its back rim stays clear of the body)
+    const out = 1.2 + (wheelSize().radius - TECH.wheel.radius)
+    const x = c.x + fx * out
+    const z = c.z + fz * out
     const g = heightAt(x, z)
     this.wheels.push({ obj: this.vis.take('wheel'), c, x, z, dx: fx, dz: fz, went: 0, hit: new Set(), light: {}, marked: 0 })
     this.f.fire.flash(x, g + 1, z, 1)
@@ -280,19 +282,24 @@ export class TechniqueRunner {
       w.z += w.dz * step
       w.went += step
       const g = heightAt(w.x, w.z)
-      const cy = g + W.radius
+      // a one-on-one: a 4 m wheel, and its hit grows with it (techniques.ts wheelSize)
+      const ws = wheelSize()
+      const cy = g + ws.radius
       const fade = Math.min(1, (W.range - w.went) / 2.5)
       // dies in water
       const drowned = inMoat(w.x, w.z, 1)
-      if (w.obj) this.vis.wheel(w.obj, w.x, cy, w.z, Math.atan2(w.dx, w.dz), wheelSpin(w.went), Math.max(0, fade))
+      if (w.obj) {
+        this.vis.wheel(w.obj, w.x, cy, w.z, Math.atan2(w.dx, w.dz), wheelSpin(w.went), Math.max(0, fade))
+        w.obj.scale.setScalar(ws.radius / W.radius)
+      }
       // hits: everyone it rolls through, once; the wheel keeps going
-      const o = this.touched(w.c, ox, oz, w.x, w.z, cy, W.hit, w.hit)
+      const o = this.touched(w.c, ox, oz, w.x, w.z, cy, ws.hit, w.hit)
       if (o) {
         w.hit.add(o.id)
         this.hit(o, w.c, W.damage, { knock: W.knock, burn: W.burn, from: { x: ox - w.dx, z: oz - w.dz } })
         this.burst(o.x, heightAt(o.x, o.z) + o.mv.y + 1, o.z, 0.8)
       }
-      if (this.host.hitStructures(w.c, w.x, w.z, W.hit, W.damage)) w.went = W.range
+      if (this.host.hitStructures(w.c, w.x, w.z, ws.hit, W.damage)) w.went = W.range
       if (!this.host.far(w.x, w.z)) {
         // flames thrown off the rim (fastest at the top, as a rolling wheel's rim is), sparks scraping
         // the ground under it, a trail of burnt grass, smoke and the light it carries
@@ -304,9 +311,9 @@ export class TechniqueRunner {
           const a = spin + Math.random() * Math.PI * 2
           const ca = Math.cos(a)
           const sa = Math.sin(a)
-          const px = w.x + rx * ca * W.radius
-          const py = cy + sa * W.radius
-          const pz = w.z + rz * ca * W.radius
+          const px = w.x + rx * ca * ws.radius
+          const py = cy + sa * ws.radius
+          const pz = w.z + rz * ca * ws.radius
           // rim velocity of a rolling wheel: tangent × speed, plus the wheel's own speed
           const tv = W.speed * 0.35
           this.f.fx.flame(px + rnd(0.15), py, pz + rnd(0.15), -rx * sa * tv + w.dx * W.speed * 0.4 + rnd(0.6), ca * tv * 0.5 + 1.4, -rz * sa * tv + w.dz * W.speed * 0.4 + rnd(0.6), 0.22 + Math.random() * 0.18, 8 + Math.random() * 9, Math.random() * 0.1)
@@ -383,7 +390,12 @@ export class TechniqueRunner {
       // ease toward the target's chest height
       if (t) b.y += (heightAt(t.x, t.z) + t.mv.y + 1.1 - b.y) * Math.min(1, dt * 3)
       b.went += step
-      if (b.obj) b.obj.position.set(b.x, b.y, b.z)
+      // a one-on-one: a bigger ball, and the same number is its hit (techniques.ts volleyBall)
+      const vb = volleyBall()
+      if (b.obj) {
+        b.obj.position.set(b.x, b.y, b.z)
+        b.obj.scale.setScalar(vb.scale)
+      }
       const g = heightAt(b.x, b.z)
       if (!this.host.far(b.x, b.z)) {
         for (let k = 0; k < this.f.fire.count(3); k++) {
@@ -392,8 +404,8 @@ export class TechniqueRunner {
         if (Math.random() < 10 * dt) this.f.smoke.smoke(b.x, b.y, b.z, -dx, 0.5, -dz, 0.9, 10 + Math.random() * 6, 0.35)
         this.f.fire.carry(b.light, b.x, b.y, b.z)
       }
-      const o = this.touched(b.c, ox, oz, b.x, b.z, b.y, V.hit)
-      const wall = this.host.hitStructures(b.c, b.x, b.z, V.hit, V.damage)
+      const o = this.touched(b.c, ox, oz, b.x, b.z, b.y, vb.hit)
+      const wall = this.host.hitStructures(b.c, b.x, b.z, vb.hit, V.damage)
       const grounded = b.y <= g + 0.1
       if (o || wall || grounded || b.went >= V.range) {
         if (o) {

@@ -1,7 +1,7 @@
 // Tests for construct-look.ts (node --experimental-strip-types)
 import assert from 'node:assert/strict'
 import {
-  BULWARK, CONSTRUCT, FIGHTER, bulwarkCollider, constructOn, lingerK, nearOnSpan, remainsLife, rockRadius, setConstructLook, spanCircles, spikeSize, tall, wide,
+  BULWARK, CONSTRUCT, DEVIL, FIGHTER, bulwarkCollider, constructOn, devilScale, fireballRadius, lingerK, nearOnSpan, pillarHeight, remainsLife, rockRadius, setConstructLook, spanCircles, spikeSize, tall, wide,
   type ConstructKind,
 } from './construct-look.ts'
 
@@ -141,5 +141,45 @@ assert.equal(lingerK('stand'), 1)
 assert.equal(remainsLife('rubble'), 0)
 assert.equal(spikeSize(1), 1)
 assert.equal(rockRadius(0.7), 0.7)
+
+// ---- Fire and Air (writer 3): off is neutral, on lands two to four fighters tall ----
+{
+  const FA: ConstructKind[] = ['flamewall', 'flamering', 'pillar', 'wheel', 'fireball', 'shield']
+  for (const k of FA) assert.equal(tall(k) * wide(k), 1, `${k} off`)
+  for (const k of ['scorch', 'ember', 'burn'] as const) assert.equal(lingerK(k), 1, `${k} off`)
+  for (const k of ['pillar', 'smoulder', 'devil'] as const) assert.equal(remainsLife(k), 0, `${k} off`)
+  assert.equal(fireballRadius(0.45), 0.45)
+  assert.equal(pillarHeight(1), 0, 'no standing fire off')
+  assert.deepEqual(devilScale(1.8), { h: 0, w: 0 }, 'no dust devil off')
+  setConstructLook(true)
+  for (const k of FA) assert.ok(tall(k) >= 1 && wide(k) >= 1, `${k} never shrinks`)
+  // the Fire Wall's curtain and the Wind Shield's wall (on the guard panel's 1.85 m): two fighters and more
+  within(1.85 * tall('flamewall'), 2 * FIGHTER, 4 * FIGHTER, 'Fire Wall curtain')
+  within(1.85 * tall('shield'), 2 * FIGHTER, 4 * FIGHTER, 'Wind Shield wall')
+  // the Fire Wheel (torus 1.15 + 0.34 tube, standing on edge): 4 m, over two fighters
+  within(2 * (1.15 + 0.34) * tall('wheel'), 2 * FIGHTER, 4 * FIGHTER, 'Fire Wheel')
+  // flame rings: the ground ring's 1.25 m band to 2.5 m, under the 3 m that would wall off the screen (report flag G)
+  within(1.25 * tall('flamering'), 2.2, 3, 'ground flame ring')
+  // standing fire: two to three fighters for the usual blasts, never past the cap
+  within(pillarHeight(1), 2 * FIGHTER, 3 * FIGHTER, 'pillar at size 1')
+  within(pillarHeight(1.53), 2 * FIGHTER, 3 * FIGHTER, 'pillar at the wheel end')
+  assert.equal(pillarHeight(9), CONSTRUCT.pillarMax)
+  assert.equal(pillarHeight(0), 0)
+  // fireballs: one radius for look and hit, grown, never past the cap, never shrunk
+  assert.equal(fireballRadius(0.45), 0.45 * 1.25)
+  assert.equal(fireballRadius(0.35), 0.35 * 1.25)
+  assert.equal(fireballRadius(0.95), CONSTRUCT.fireballMax)
+  assert.equal(fireballRadius(1.3), 1.3, 'a ball already past the cap keeps its size')
+  // dust devils: the Tornado (7.5 m) at 0.6: 4.5 m at size 1, never past 1.4x that
+  within(7.5 * devilScale(1).h, 2 * FIGHTER, 4 * FIGHTER, 'dust devil at size 1')
+  within(7.5 * devilScale(1.8).h, 2 * FIGHTER, 4 * FIGHTER, 'dust devil at the cannon')
+  assert.ok(devilScale(9).h <= DEVIL.h * DEVIL.most + 1e-9)
+  // what stays: scorch 52 s (40-60), embers glow about 11 s (8-12), the ground smoulders 40 s
+  within(8 * lingerK('scorch'), 40, 60, 'scorch gone at')
+  within(3.5 * lingerK('ember'), 8, 12, 'ember glow')
+  within(remainsLife('smoulder'), 40, 60, 'smoulder')
+  assert.ok(remainsLife('pillar') < 2, 'standing fire is tall only round the hit (it does not burn)')
+  setConstructLook(false)
+}
 
 console.log('construct-look tests passed')
