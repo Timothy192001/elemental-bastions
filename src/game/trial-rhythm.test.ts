@@ -322,4 +322,8 @@ for (const el of ['fire', 'water', 'earth', 'air'] as const) {
 }
 assert.equal(trialMovePick('earth', 30, 'big', '', 0.5), null, 'nothing past every band')
 
+// the foe's element hits are softened in the Trial, Fire's most
+for (const el of ['fire', 'water', 'earth', 'air'] as const) assert.ok(R.elementDamage[el] > 0 && R.elementDamage[el] < 1)
+assert.ok(R.elementDamage.fire <= R.elementDamage.earth)
+
 console.log('trial-rhythm tests passed')

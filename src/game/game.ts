@@ -12308,7 +12308,7 @@ export class Game {
         if (this.hitHordeUnit(victim, caster as Fighter, damage * this.mightFor(caster as Fighter, null, true), o.knock ?? 4, o.from ?? null, o.stun ?? 0)) return
         const v = victim as Fighter
         const c = caster as Fighter
-        if (c === this.duelFoe && this.trialBeat) damage *= TRIAL_RHYTHM.elementDamage // Trial 17 Dec: more moves, each softer
+        if (c === this.duelFoe && this.trialBeat) damage *= TRIAL_RHYTHM.elementDamage[c.bendEl] // Trial 17 Dec: more moves, each softer
         const strike = resist(v.faction, strikeFor(c.bendEl, damage, false))
         strike.knock = o.knock ?? 0
         strike.burn = o.burn ? Math.max(strike.burn, 1) * o.burn : 0
@@ -12427,7 +12427,7 @@ export class Game {
         if (this.hitHordeUnit(victim, caster as Fighter, damage * this.mightFor(caster as Fighter, null, true), o.knock ?? 4, o.from ?? null, 0)) return
         const v = victim as Fighter
         const c = caster as Fighter
-        if (c === this.duelFoe && this.trialBeat) damage *= TRIAL_RHYTHM.elementDamage // Trial 17 Dec: more moves, each softer
+        if (c === this.duelFoe && this.trialBeat) damage *= TRIAL_RHYTHM.elementDamage[c.bendEl] // Trial 17 Dec: more moves, each softer
         const strike = resist(v.faction, strikeFor(c.bendEl, damage, false))
         if (o.knock !== undefined) strike.knock = o.knock
         strike.burn = Math.max(c.bendEl === 'fire' ? strike.burn : 0, o.burn ?? 0)

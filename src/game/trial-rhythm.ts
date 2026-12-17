@@ -118,8 +118,9 @@ export const TRIAL_RHYTHM = {
   punishChance: { recruit: 0.25, samurai: 0.45, shogun: 0.65 } as BySkill<number>,
   punishAfter: 2.6,
   /** the foe's element moves hit for this share in the Trial (they come about three times as often as before 17 Dec,
-   *  its blows a quarter as often: the damage it deals a minute stays near what it was) */
-  elementDamage: 0.6,
+   *  its blows a quarter as often: the damage it deals a minute stays near what it was; Fire's Wheel, burns and
+   *  homing balls land most on a fighter on the run, so Fire's share is lower) */
+  elementDamage: { fire: 0.45, water: 0.6, earth: 0.6, air: 0.6 } as Record<ElementId, number>,
 
   /** the player's call: how long until it can land (s): the cast lead, then the flight at this speed (m/s) */
   callSpeed: 24,
@@ -487,8 +488,8 @@ const shot = (band: Range, power: number, w = 1): MoveRow => ({ key: 'shot', m: 
  */
 export const TRIAL_MOVES: Record<ElementId, { big: readonly MoveRow[]; small: readonly MoveRow[] }> = {
   // Lightning strikes the target it picked after a 0.55 s wind-up: hard to escape on a phone, so it comes seldom
-  // (the Volley's five balls home in and nearly always land on a fighter on the run: a seldom big move)
-  fire: { big: [tech('wheel', [3, 17]), control([8, 26], 0.5), tech('volley', [4, 18], 0.25)], small: [shot([3, 22], 0.35)] },
+  // (no Volley: its five balls home in and land on a fighter on the run nearly every time, nothing to read or dodge)
+  fire: { big: [tech('wheel', [3, 17]), control([8, 26])], small: [shot([3, 22], 0.35)] },
   water: { big: [tech('geyser', [4, 16]), control([3, 14])], small: [tech('daggers', [3, 18]), shot([3, 20], 0.35)] },
   earth: { big: [tech('boulder', [5, 18]), tech('quake', [2, 16]), control([4, 15])], small: [shot([3, 19], 0.4)] },
   air: { big: [tech('cannon', [3, 18]), tech('blade', [4, 20])], small: [shot([3, 22], 0.35)] },
