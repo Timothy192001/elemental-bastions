@@ -15,3 +15,14 @@ export function tideMove(turn: number, distance: number, canUseKit: boolean, inc
   if (canUseKit && turn % 3 === 1 && distance < 15) return 'control'
   return turn % 2 ? 'forward' : 'neutral'
 }
+
+// Seven launch lanes. Keep the combined damage budget of the original three stones.
+export const stoneFan = [
+  { side: 0, radius: .72, lift: 2.35, delay: 0 },
+  { side: -1, radius: .48, lift: 1.35, delay: .08 },
+  { side: 1, radius: .53, lift: 1.55, delay: .13 },
+  { side: -2, radius: .57, lift: 2.65, delay: .21 },
+  { side: 2, radius: .42, lift: 2.45, delay: .25 },
+  { side: -3, radius: .36, lift: 1.62, delay: .32 },
+  { side: 3, radius: .45, lift: 1.85, delay: .37 },
+] as const
