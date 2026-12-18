@@ -3,6 +3,8 @@ import { newPacer, paceFrame } from './frame-pace.ts'
 import { windowGlow } from './city-weather.ts'
 import { lookFor } from './map-look.ts'
 import { GROUND_DETAIL, ROCK_SWAPS } from './nature.ts'
+import { TideIce, iceBarricade } from './tide-ice.ts'
+import { stoneFan, tideStride, tideMove } from './trial-two.ts'
 import * as THREE from 'three'
 import { ART_CLIP, BEND_CLIP, SIG_CLIP, kitClip } from './move-anim.ts'
 import { AudioBus, type SoundSpot } from './audio.ts'
@@ -520,6 +522,7 @@ interface BendShot {
 }
 
 interface PendingBend {
+  lane?: typeof stoneFan[number]
   f: Fighter
   move: BendMove
   dir: BendDir
@@ -1088,6 +1091,13 @@ export class Game {
   private duelFoe: Fighter | null = null
   // Trial (Tim 16 Dec: "less spammy ... like two people are actually fighting"): the foe fights in beats (trial-rhythm.ts)
   private trialBeat: TrialBeat | null = null
+  private tideIce?: TideIce
+  private trialTwo = false
+  private meadowLoaded = false
+  private tideTime = 0
+  private tideTurn = 0
+  private surgeYaw = 0
+  private tideNext = 0
   private trialBusy = false
   private trialBlocked = false
   private trialWhiff = false
@@ -1220,7 +1230,9 @@ export class Game {
    * same map starts as fast as before. Call before the match's structures and fighters are placed.
    */
   private loadMap(id: string): void {
-    if (!useMap(id)) return
+    const changed = useMap(id)
+    const meadow = this.trialTwo && !!currentMap().trial
+    if (!changed && this.meadowLoaded === meadow) return
     // the gates and gate towers stood where the last map's cities were: build them again for this one
     for (let i = this.structures.length - 1; i >= 0; i--) {
       if (!this.structures[i].starter) continue
@@ -1230,7 +1242,8 @@ export class Game {
     }
     this.startersMade = false
     this.world.dispose()
-    this.world = buildWorld(this.scene)
+    this.world = buildWorld(this.scene, meadow)
+    this.meadowLoaded = meadow
     this.world.setPlantDetail(this.perf.tier)
     this.citySpots = citySpotsNow()
     this.gateShut = gateShutNow()
@@ -1734,6 +1747,19 @@ export class Game {
       btn.addEventListener('click', () => this.openMode(m))
       choices.append(btn)
     }
+    const tide = document.createElement('button')
+    tide.type = 'button'
+    tide.className = 'choice'
+    tide.style.setProperty('--c', '#80ceef')
+    tide.innerHTML = '<span class="mark"></span><span class="en">Earth vs Water</span><strong>Trial 2</strong><em>Stone and Tide · Quick duel · Hold and release strike to throw rocks.</em>'
+    tide.addEventListener('click', () => {
+      if (this.phase !== 'menu' || this.launching) return
+      this.trialTwo = true
+      this.audio.ui()
+      void this.launch('earth', { mode: 'trial', fighterClass: 'samurai', difficulty: this.setup.difficulty,
+        duel: { foe: 'water', rounds: 3, standoff: false } })
+    })
+    choices.append(tide)
     const swatches = Object.fromEntries(ORDER.map((o) => [o, hexCss(ELEMENTS[o].armor)])) as Record<ElementId, string>
     this.setupPanel = new SetupPanel(choices.parentElement as HTMLElement, {
       colors: swatches,
@@ -1818,10 +1844,11 @@ export class Game {
     window.addEventListener('keydown', (e) => {
       if (this.phase !== 'menu') return
       if (this.setupPanel?.isOpen) return
-      // keys 1-7 pick a game mode
+      // keys 1-8 pick a game mode
       const n = /^Digit([1-9])$/.exec(e.code)
       const m = n ? MODE_ORDER[Number(n[1]) - 1] : undefined
-      if (m) this.openMode(m)
+      if (e.code === 'Digit8') tide.click()
+      else if (m) this.openMode(m)
     })
   }
 
@@ -1873,14 +1900,14 @@ export class Game {
     } else if (this.phase === 'play' && this.countT >= 0 && !countdownDone(this.countT)) {
       // the countdown: look around, nothing moves yet
       this.countT += raw
-      this.showCount(countdownLabel(this.countT))
+      this.showCount(this.trialTwo && countdownLabel(this.countT) === FLOW.goWord ? 'Fight!' : countdownLabel(this.countT))
       this.updateCamera(raw, look)
       this.updateVisuals(time)
       this.updateHud()
     } else if (this.phase === 'play' || this.phase === 'ending') {
       if (this.countT >= 0 && this.countT < FLOW.count + FLOW.goHold + 0.5) {
         this.countT += raw
-        this.showCount(countdownLabel(this.countT))
+        this.showCount(this.trialTwo && countdownLabel(this.countT) === FLOW.goWord ? 'Fight!' : countdownLabel(this.countT))
       } else if (this.standBannerT > 0) {
         // Last Stand: "Wave 3" over the field for a moment as each wave starts
         this.standBannerT -= raw
@@ -2153,7 +2180,8 @@ export class Game {
     this.countT = this.introT >= 100 ? FLOW.count + FLOW.goHold : 0
     el('btn-pause').hidden = false
     // the phone's short start card (the goal and the element note), in place of the text on screen
-    showBrief(this.hud, this.objectiveText(), this.traitText())
+    if (this.trialTwo) showBrief(this.hud, 'Defeat the Water captain', 'Hold Strike and release to throw. Back + release raises stone cover. Dodge the blue rings.')
+    else showBrief(this.hud, this.objectiveText(), this.traitText())
     this.audio.drawSword()
     this.audio.event('drums') // sound plan Step 5: war drums as the match begins
     this.camYaw = player.yaw
@@ -2165,7 +2193,7 @@ export class Game {
     this.snapCamera()
     const accent = hexCss(ELEMENTS[this.element].accent)
     setSettingsAccent(accent)
-    showTutorial({
+    if (!this.trialTwo) showTutorial({
       touch: this.coarse(),
       art: ART[this.element].name,
       accent,
@@ -2174,9 +2202,10 @@ export class Game {
 
   start(id: ElementId, setup: unknown = this.setup): void {
     if (this.phase === 'play' || this.phase === 'intro' || this.phase === 'ending') return
+    document.body.classList.toggle('eb-tide', this.trialTwo)
     this.element = id
     this.setup = normalizeSetup(setup, id)
-    saveMatchSetup(this.setup)
+    if (!this.trialTwo) saveMatchSetup(this.setup)
     // Trial (Tim 16 Dec): the captains wear Fogline's people (captain.ts useTrialLook); pooled captains of the
     // other look are dropped so no soldier borrows one
     const trial = this.setup.mode === 'trial'
@@ -2401,8 +2430,8 @@ export class Game {
     const lay = LAYOUTS[id]
     const player = this.spawnFighter(id, 'player', lay.spawn.x, lay.spawn.z, lay.yaw)
     this.camYaw = lay.yaw
-    this.camPitch = 0.4
-    this.camDist = 6.7
+    this.camPitch = this.trialTwo ? 0.24 : 0.4
+    this.camDist = this.trialTwo ? 5.8 : 6.7
     el('btn-art').classList.add('sig')
     this.harmonist = normalizeBender(this.setup.bender) === 'harmonist'
     this.harmonyI = 0
@@ -2483,6 +2512,8 @@ export class Game {
   /** A game mode was picked on the menu: its options, then the side (the last side played, or Earth). */
   private openMode(mode: ModeId): void {
     if (this.phase !== 'menu') return
+    if (this.launching) return
+    this.trialTwo = false
     const side = this.setupPanel?.side ?? this.setupFor
     this.menu.classList.add('ebq-open')
     this.setupPanel?.openMode(mode, side, this.setup)
@@ -2567,6 +2598,7 @@ export class Game {
   }
 
   private showMenu(): void {
+    this.trialTwo = false
     this.setPaused(false)
     this.countT = -1
     this.showCount('')
@@ -2578,6 +2610,7 @@ export class Game {
       if (!s.starter) continue
       s.mesh.visible = false
     }
+    document.body.classList.remove('eb-tide')
     this.phase = 'menu'
     this.menu.hidden = false
     this.fieldnote.hidden = false
@@ -4326,7 +4359,9 @@ export class Game {
           this.trialBlocked = false
           this.trialWhiff = false
         }
-        const want = beat && point && !stunned ? beatWant(beat, pd, (f.x - point.x) / (pd || 1), (f.z - point.z) / (pd || 1), f.speed) : null
+        const want = this.trialTwo && beat && point && !stunned
+          ? tideStride(this.tideTime, f.x - point.x, f.z - point.z, f.speed)
+          : beat && point && !stunned ? beatWant(beat, pd, (f.x - point.x) / (pd || 1), (f.z - point.z) / (pd || 1), f.speed) : null
         if (want) {
           it.wantX = want.x
           it.wantZ = want.z
@@ -4373,6 +4408,10 @@ export class Game {
         if (f.mv.flightStarted || f.mv.flying) this.botFlightFx(f, dt)
         let vx = f.mv.vx
         let vz = f.mv.vz
+        if (this.trialTwo && f === this.duelFoe && !stunned && this.tideTime % 24 >= 19 && this.tideTime % 24 < 19.95) {
+          vx = 12 * Math.sin(this.surgeYaw)
+          vz = 12 * Math.cos(this.surgeYaw)
+        }
         if (f.stuckT > 0.5 && f.role !== 'defend') {
           const side = Math.sin(this.matchTime * 2.2 + f.id) > 0 ? 1 : -1
           vx += -vel.vz * side * 0.85
@@ -5642,11 +5681,18 @@ export class Game {
   private castBend(f: Fighter, dir: BendDir, power: number): void {
     const base = BENDS[f.bendEl][dir]
     const m = charged(base, power)
+    if (this.trialTwo && f.role === 'player' && f.bendEl === 'earth' && dir === 'neutral') {
+      m.count = stoneFan.length
+      m.damage *= 1.44 / m.count
+      m.knock *= 1.65 / m.count
+      m.blast *= 0.34
+      m.windup = 0.79
+    }
     // a one-on-one (construct-look.ts): a thrown rock is bigger, and the ONE radius is both what is drawn and
     // what hits, for the player and the foe alike
     let out = 0
     if (f.bendEl === 'earth' && m.kind === 'projectile') {
-      const r = rockRadius(m.radius)
+      const r = rockRadius(m.radius) * (this.trialTwo && f.role === 'player' && dir === 'neutral' ? stoneFan[0].radius : 1)
       out = r - m.radius
       m.radius = r
     }
@@ -5659,7 +5705,12 @@ export class Game {
       // element sounds (MASTER_PLAN 4.4): the cast; the flight and landing follow in fireBend / bendImpact
       this.audio.elementCues(ELEMENT_SFX[f.bendEl][dir].cast, shotSize(m.radius, m.blast, base), hero ? undefined : this.soundAt(f))
     }
-    const yaw = hero ? this.camYaw : f.yaw
+    let yaw = hero ? this.camYaw : f.yaw
+    if (this.trialTwo && hero && this.duelFoe?.alive && dir === 'neutral' && this.handLookT > 0.35) {
+      const bearing = Math.atan2(this.duelFoe.x-f.x, this.duelFoe.z-f.z)
+      const arc = Math.atan2(Math.sin(bearing-yaw), Math.cos(bearing-yaw))
+      if (Math.abs(arc) < 0.28) yaw = bearing
+    }
     if (hero) f.yaw = yaw
     const fx = Math.sin(yaw)
     const fz = Math.cos(yaw)
@@ -5686,7 +5737,28 @@ export class Game {
         // water drawn up out of the ground and the air into the hands before the throw
         this.water.gather(f.x + fx * 0.8, heightAt(f.x, f.z) + f.mv.y + 1.35, f.z + fz * 0.8, m.windup)
       }
-      this.pendingBends.push({ f, move: m, dir, t: m.windup, yaw, rock, out })
+      if (this.trialTwo && rock && m.count === stoneFan.length) {
+        const center = rock
+        this.earth.crack(center.position.x, center.position.z, 5.2, yaw + Math.PI / 2)
+        this.earthShake(center.position.x, center.position.z, 0.14)
+        for (const lane of stoneFan) {
+          const side = lane.side
+          const radius = m.radius * lane.radius / stoneFan[0].radius
+          const stone = side === 0 ? center : new THREE.Mesh(rockGeometry(radius, side + 12), rockMaterial())
+          if (side) {
+            const dx = side * 1.23, back = 0.15 * side * side
+            const x = center.position.x + fz * dx - fx * back
+            const z = center.position.z - fx * dx - fz * back
+            stone.position.set(x, heightAt(x,z) - radius, z)
+            stone.castShadow = true
+            this.scene.add(stone)
+            this.earth.crack(x,z,1.5,yaw + side * 0.4)
+            this.earth.grit(x, heightAt(x,z), z, 5, 2, 3)
+          }
+          const move = { ...m, radius, count: 1, windup: m.windup + lane.delay }
+          this.pendingBends.push({ f, move, dir, t: move.windup, yaw: yaw - side * 0.074, rock: stone, out, lane })
+        }
+      } else this.pendingBends.push({ f, move: m, dir, t: m.windup, yaw, rock, out })
     } else if (m.kind === 'ring') {
       this.areaBend(f, f.x, f.z, m)
       if (f.bendEl === 'fire') {
@@ -5753,12 +5825,19 @@ export class Game {
   private updateBends(dt: number): void {
     for (let i = this.pendingBends.length - 1; i >= 0; i--) {
       const p = this.pendingBends[i]
+      if (this.trialTwo && (!p.f.alive || p.f.stunT > 0 || this.duel?.phase !== 'fight')) {
+        if (p.rock) this.freeBendLook(p.rock)
+        this.pendingBends.splice(i, 1)
+        continue
+      }
       p.t -= dt
       if (p.rock) {
         // The rock rises to chest height during the wind-up.
         const u = 1 - Math.max(0, p.t) / Math.max(0.01, p.move.windup)
-        p.rock.position.y = heightAt(p.rock.position.x, p.rock.position.z) - p.move.radius + (1.4 + p.move.radius) * u * (2 - u)
-        p.rock.rotation.x += dt * 3
+        const rise = p.lane ? clamp((u - 0.12) / 0.61, 0, 1) : u
+        p.rock.position.y = heightAt(p.rock.position.x, p.rock.position.z) - p.move.radius + ((p.lane?.lift ?? 1.4) + p.move.radius) * rise * (2 - rise)
+        p.rock.rotation.x += dt * (p.lane ? 1.5 + p.lane.side * 0.3 : 3)
+        if (p.lane) p.rock.rotation.z += dt * p.lane.side * 0.6
       }
       if (p.t <= 0) {
         this.pendingBends.splice(i, 1)
@@ -5833,6 +5912,24 @@ export class Game {
     const s = b.shot
     const m = b.move
     const owner = b.owner
+    if (this.trialTwo) {
+      // Resolve cover before fighters, including a fighter pressed against the back face.
+      for (const st of this.structures) {
+        if (!st.art || !st.alive || st.kind !== 'wall' || st.faction === owner.faction) continue
+        const near = this.structSpot(st,s.x,s.z)
+        if (s.y - heightAt(st.x,st.z) > this.structTop(st) ||
+            Math.hypot(near.x-s.x,near.z-s.z) > m.radius + st.radius) continue
+        this.withDamage(owner,m.damage,()=>this.hurtStructure(st,owner))
+        s.alive = false
+        b.done = true
+        if (owner.bendEl === 'water') this.water.splash(s.x,s.y,s.z,1.2,heightAt(s.x,s.z),false)
+        else {
+          this.earthImpact(b,s.x,s.y,s.z)
+          if (st.faction === 'water') this.water.shatter(s.x,s.y,s.z,0.7,heightAt(s.x,s.z))
+        }
+        return
+      }
+    }
     for (const other of this.fighters) {
       if (!other.alive || !this.foe(other.faction, owner.faction) || b.hit.has(other.id)) continue
       const d = Math.hypot(other.x - s.x, other.z - s.z)
@@ -5955,6 +6052,31 @@ export class Game {
   }
 
   private botBend(f: Fighter, dt: number): void {
+    if (this.trialTwo && f === this.duelFoe) {
+      const target = this.player()
+      const incoming = this.pendingBends.some(p => p.f === target && p.lane && p.move.windup - p.t > 0.3)
+      const counter = incoming && f.kitCd <= 0 && this.kit.live() < BOT_KIT.live
+      if (!target?.alive || this.duel?.phase !== 'fight' || (!counter && this.tideTime < this.tideNext) ||
+          f.bendCd > 0 || !f.mv.grounded || f.swing >= 0 || heavyBusy(this.heavyOf(f))) return
+      const dist = Math.hypot(target.x - f.x, target.z - f.z)
+      if (dist > 21) return
+      const move = tideMove(this.tideTurn, dist, f.kitCd <= 0 && this.kit.live() < BOT_KIT.live, incoming)
+      f.yaw = Math.atan2(target.x - f.x, target.z - f.z)
+      if (move === 'control') {
+        this.tideIce ??= new TideIce()
+        this.tideIce.begin(this.scene, target.x, target.z, f.yaw, heightAt)
+        f.cast = KATA.water.air
+        f.castLead = 0.82
+        f.castFaceT = f.bendCd = 1.1
+        f.kitCd = 2.4
+        this.water.gather(f.x, heightAt(f.x,f.z)+1, f.z, 0.82)
+      } else if (move === 'wall') {
+        if (!this.botKit(f, target, move)) this.castBend(f, 'neutral', 1)
+      } else this.castBend(f, move, 1)
+      this.tideNext = this.tideTime + [3.4, 2.8, 4.2, 3.1][this.tideTurn++ % 4]
+      this.trialStats.elements++
+      return
+    }
     f.bendThinkT -= dt
     if (f.bendThinkT > 0 || f.bendCd > 0 || !f.mv.grounded) return
     const sk = this.skillOf(f)
@@ -6020,7 +6142,21 @@ export class Game {
   private botKit(f: Fighter, target: Fighter, move: BotKitMove): boolean {
     const el = f.bendEl
     f.yaw = Math.atan2(target.x - f.x, target.z - f.z)
-    if (move === 'wall') this.kit.wall(f, el, f.yaw)
+    if (this.trialTwo && move === 'wall' && el === 'water') {
+      const x = f.x + Math.sin(f.yaw)*2.6, z = f.z + Math.cos(f.yaw)*2.6
+      this.addStructure('water','wall',x,z,false,true,f.yaw)
+      const st = this.structures[this.structures.length-1]
+      const ice = iceBarricade()
+      ice.position.copy(st.mesh.position)
+      ice.rotation.y = f.yaw
+      this.disposeObject(st.mesh)
+      st.mesh = ice
+      st.span = 3.75
+      st.radius = 0.42
+      st.ttl = 4.6
+      this.scene.add(ice)
+      this.water.splash(x,ice.position.y+0.25,z,1.8,ice.position.y,false)
+    } else if (move === 'wall') this.kit.wall(f, el, f.yaw)
     else if (move === 'control') {
       if (!this.kit.control(f, el, f.yaw, true)) {
         f.kitCd = 1
@@ -6077,8 +6213,12 @@ export class Game {
   }
 
   private clearBends(): void {
-    for (const b of this.bendShots) b.mesh.removeFromParent()
-    for (const p of this.pendingBends) p.rock?.removeFromParent()
+    for (const b of this.bendShots) {
+      if (this.trialTwo && !b.glanced) this.freeBendLook(b.mesh)
+      else b.mesh.removeFromParent()
+    }
+    this.tideIce?.clear()
+    for (const p of this.pendingBends) if (p.rock) this.freeBendLook(p.rock)
     this.bendShots = []
     this.pendingBends = []
     if (this.chargeOrb) this.chargeOrb.visible = false
@@ -7640,6 +7780,7 @@ export class Game {
 
   /** A shot flying higher than this above a structure's foot passes over it (m): the tall wall stops more. */
   private structTop(s: Structure): number {
+    if (this.trialTwo && s.art && s.faction === 'water') return 4.3 * s.mesh.scale.y
     return s.span ? 2.8 + 1.72 * (tall('bulwark') - 1) : 2.8
   }
 
@@ -9452,6 +9593,7 @@ export class Game {
       }
     }
     this.duelRound(true)
+    if (this.trialTwo && this.duel) this.duel.phaseT = DUEL.intro
   }
 
   /** both back to their marks, health full, Balance / Energy / Shed pips reset; Surge carries (D12) */
@@ -9463,7 +9605,7 @@ export class Game {
     for (const [g, side] of [[p, -1], [f, 1]] as const) {
       if (!g.alive || !first) this.reviveHero(g, 1)
       g.hp = g.maxHp
-      g.x = s.x + (side * DUEL.apart) / 2
+      g.x = s.x + side * (this.trialTwo ? 7 : DUEL.apart / 2)
       g.z = s.z
       g.yaw = side < 0 ? Math.PI / 2 : -Math.PI / 2
       this.fight.resetFighter(g.id)
@@ -9473,7 +9615,15 @@ export class Game {
     if (this.duelPick.rival && !this.rival && !this.labDummy) this.rival = { f, el: this.duelPick.el, pips: 1, phase: 1, perils: 0 }
     this.energy = SIGNATURE.energy.max
     this.camYaw = Math.PI / 2
-    this.duelHud?.say(this.duel ? roundLabel(this.duel) : '')
+    if (this.trialTwo) {
+      this.clearBends()
+      f.kitCd = 0
+      for (const st of this.structures) if (st.art) st.ttl = 0
+      this.expireArt(0)
+    }
+    this.tideTime = this.tideTurn = 0
+    this.tideNext = 1.35
+    this.duelHud?.say(this.trialTwo ? 'Trial 2 · Stone and Tide' : this.duel ? roundLabel(this.duel) : '')
   }
 
   private stepDuelMode(dt: number): void {
@@ -9481,6 +9631,31 @@ export class Game {
     const p = this.player()
     const f = this.duelFoe
     if (!p || !f) return
+    if (this.trialTwo && d.phase === 'fight') {
+      const before = this.tideTime % 24
+      this.tideTime += dt
+      const beat = this.tideTime % 24
+      if (before < 18.2 && beat >= 18.2) {
+        this.surgeYaw = Math.atan2(p.x-f.x,p.z-f.z)
+        this.water.gather(f.x,heightAt(f.x,f.z)+1.8,f.z,0.8)
+        f.bendCd = Math.max(f.bendCd,1.75)
+      }
+      if (beat >= 19 && beat < 19.95 && f.stunT <= 0 && f.alive) {
+        if (before < 19) this.water.wave(f.x,f.z,this.surgeYaw,'tidal',3.1)
+        if (Math.floor(before*12)!==Math.floor(beat*12)) {
+          const y = heightAt(f.x,f.z)
+          this.water.splash(f.x,y+0.5,f.z,1.3,y,true)
+        }
+      }
+      if (p.alive && f.alive && this.tideIce?.step(dt,p,(x,z) => {
+        const g = heightAt(x,z)
+        this.water.splash(x,g+0.25,z,0.85,g,true)
+      })) {
+        this.iceHit = true
+        this.bendHurt(f,p,BENDS.water.air,f)
+        this.iceHit = false
+      }
+    }
     const ps = p.alive ? p.hp / p.maxHp : 0
     const fs = f.alive ? f.hp / f.maxHp : 0
     const ev = this.labDummy ? null : stepDuel(d, dt, ps, fs)
@@ -9491,10 +9666,11 @@ export class Game {
       this.duelCallT = 1.2
     }
     if (ev === 'hajime') {
-      this.duelHud?.say('Hajime!')
+      this.duelHud?.say(this.trialTwo ? (d.round === 1 ? '' : 'Fight!') : 'Hajime!')
       this.duelCallT = 1
       if (this.setup.duel?.standoff !== false && f.alive) this.startStandoff(f)
     } else if (ev === 'round-end') {
+      if (this.trialTwo) this.clearBends()
       const w = d.lastWinner
       this.duelHud?.say(w === 'draw' ? 'Draw' : (ps <= 0 || fs <= 0 ? 'K.O.' : 'Time') + (w === 'player' ? ' · You win the round' : ' · Round lost'))
       this.duelCallT = DUEL.outro
@@ -11287,7 +11463,8 @@ export class Game {
       this.kit.jab(p, el, yaw, 0)
       p.cast = KATA[el].neutral
     } else if (slot === 'wall') {
-      this.kit.wall(p, el, yaw)
+      if (this.trialTwo && el === 'earth') this.castBulwark(p, Math.sin(yaw), Math.cos(yaw))
+      else this.kit.wall(p, el, yaw)
       p.cast = kitClip('wall', el) ?? p.cast
     } else if (slot === 'control') {
       if (!this.kit.control(p, el, yaw)) {
@@ -13184,6 +13361,9 @@ export class Game {
       const structure = this.structures[i]
       if (!structure.art) continue
       if (structure.alive) structure.ttl -= dt
+      if (this.trialTwo && structure.faction === 'water' && structure.kind === 'wall') {
+        structure.mesh.scale.y = Math.max(0, Math.min(1,(4.6-structure.ttl)/0.21,structure.ttl/0.35))
+      }
       if (structure.alive && structure.ttl > 0) continue
       if (structure.faction === 'earth' && structure.kind === 'wall' && structure.alive) {
         // the stone wall crumbles back into rubble and dust (MASTER_PLAN 6.3)
@@ -13409,9 +13589,10 @@ export class Game {
     const fwdZ = Math.cos(this.camYaw)
     // Step 39: locked on (and not sprinting free), swing round to keep both in frame unless looking by hand
     this.handLookT = Math.abs(look.dx) + Math.abs(look.dy) > 0.5 ? 0 : this.handLookT + dt
-    const lock = p && p.alive && this.stance.on ? this.strafeLock : null
-    if (lock && p && this.phase === 'play' && this.handLookT > LOCK_CAM.handPause) {
-      this.camYaw = lockSwing(this.camYaw, Math.atan2(lock.x - p.x, lock.z - p.z), dt, this.reduceMotion)
+    const follow = this.trialTwo && this.duelFoe?.alive && p?.alive ? this.duelFoe : null
+    const lock = follow ?? (p && p.alive && this.stance.on ? this.strafeLock : null)
+    if (lock && p && this.phase === 'play' && !this.input.lookTouching && this.handLookT > (follow ? 0.35 : LOCK_CAM.handPause)) {
+      this.camYaw = lockSwing(this.camYaw, Math.atan2(lock.x - p.x, lock.z - p.z) - (follow ? LOCK_CAM.offset : 0), dt, this.reduceMotion)
     }
     // Step 50: running and leaving the look area alone, the camera eases behind the run (setting Camera follow)
     const run = p && p.alive && !lock && !p.mv.flying ? Math.hypot(p.mv.vx, p.mv.vz) : 0
@@ -13423,7 +13604,7 @@ export class Game {
     const ak = 1 - Math.exp(-RECENTER.aheadEase * dt)
     this.aheadX += (ax - this.aheadX) * ak
     this.aheadZ += (az - this.aheadZ) * ak
-    this.placeLockMark(lock, dt)
+    this.placeLockMark(follow ? this.strafeLock : lock, dt)
     const foe = lock ?? (p && p.alive ? this.nearestFighterNear(p.faction, p.x, p.z, CAMERA.frameRange) : null)
     stepCamFeel(this.camFeel, dt, {
       locked: !!lock,
@@ -13513,6 +13694,11 @@ export class Game {
     // aim a little ahead of the player, and part of the way toward a foe in a fight
     const fw = this.camFeel.frameW
     this.lookTarget.set(px + Math.sin(yaw) * 0.8 + this.camFeel.shiftX * fw, py + 1.25, pz + Math.cos(yaw) * 0.8 + this.camFeel.shiftZ * fw)
+    if (this.trialTwo) {
+      const offset = Math.min(1.05, this.camera.aspect * 0.95)
+      this.lookTarget.x -= Math.cos(yaw) * offset
+      this.lookTarget.z += Math.sin(yaw) * offset
+    }
     // Keep the camera above the hills behind the player and the line of sight clear of them.
     const floor = cameraFloor(this.lookTarget.x, this.lookTarget.y, this.lookTarget.z, cx, cz, heightAt)
     this.desiredPos.set(cx, Math.max(floor, py + Math.max(0.85, 1.45 + Math.sin(pitch) * dist * scale)), cz)
@@ -13785,6 +13971,7 @@ export class Game {
       mark('settle')
     } finally {
       this.loadHold = false
+      if (String(this.phase) === 'menu') this.trialTwo = false
       this.launching = false
       this.loadLog.push({ kind: 'match', mode: s.mode, map: s.map, total: +((performance.now() - t0) / 1000).toFixed(2), stages, capped })
       if (this.loadLog.length > 12) this.loadLog.shift()

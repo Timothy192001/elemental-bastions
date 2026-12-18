@@ -1158,7 +1158,7 @@ function addRidgeRocks(scene: THREE.Scene): void {
   scene.add(mesh)
 }
 
-export function buildWorld(scene: THREE.Scene): World {
+export function buildWorld(scene: THREE.Scene, openMeadow = false): World {
   const colliders: { x: number; z: number; r: number }[] = []
   const colliderParts: [number, string][] = []
   const part = (name: string): void => {
@@ -1468,7 +1468,7 @@ export function buildWorld(scene: THREE.Scene): World {
   part('caldera')
   if (caldera) for (const c of caldera.colliders) colliders.push(c)
   // Trial's Drowned Field (Tim 16 Dec): craters' water, mud, the rope ring, torii, banners and Fogline's kit
-  const trialLooks = currentMap().trial ? buildTrialField(scene) : null
+  const trialLooks = currentMap().trial ? buildTrialField(scene, openMeadow) : null
   // Trees, grass, bushes and rocks (already at terrain height); tree trunks block movement.
   const nature = buildNature(scene)
   part('nature')
