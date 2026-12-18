@@ -35,3 +35,14 @@ for(let i=0;i<7200;i++){
   assert.ok(Math.hypot(x,z)<=5.00001)
 }
 console.log('Trial 2 timing, dodge, one-hit limit, cleanup and movement passed')
+
+import { stoneFan } from '../src/game/trial-two.ts'
+assert.equal(stoneFan.length,7)
+assert.equal(new Set(stoneFan.map(l=>l.side)).size,7)
+assert.equal(new Set(stoneFan.map(l=>l.delay)).size,7)
+for (const lane of stoneFan) {
+  assert.ok(lane.lift > lane.radius)
+  assert.ok(lane.delay >= 0 && lane.delay < 0.5)
+  // At ten metres, each launch line still crosses the visible ice span.
+  assert.ok(Math.abs(lane.side*1.23 - Math.tan(lane.side*.074)*10) < 3.75)
+}
