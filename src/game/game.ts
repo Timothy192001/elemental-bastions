@@ -2197,6 +2197,7 @@ export class Game {
 
   start(id: ElementId, setup: unknown = this.setup): void {
     if (this.phase === 'play' || this.phase === 'intro' || this.phase === 'ending') return
+    document.body.classList.toggle('eb-tide', this.trialTwo)
     this.element = id
     this.setup = normalizeSetup(setup, id)
     if (!this.trialTwo) saveMatchSetup(this.setup)
@@ -2604,6 +2605,7 @@ export class Game {
       if (!s.starter) continue
       s.mesh.visible = false
     }
+    document.body.classList.remove('eb-tide')
     this.phase = 'menu'
     this.menu.hidden = false
     this.fieldnote.hidden = false
@@ -5699,7 +5701,12 @@ export class Game {
       // element sounds (MASTER_PLAN 4.4): the cast; the flight and landing follow in fireBend / bendImpact
       this.audio.elementCues(ELEMENT_SFX[f.bendEl][dir].cast, shotSize(m.radius, m.blast, base), hero ? undefined : this.soundAt(f))
     }
-    const yaw = hero ? this.camYaw : f.yaw
+    let yaw = hero ? this.camYaw : f.yaw
+    if (this.trialTwo && hero && this.duelFoe?.alive && dir === 'neutral' && this.handLookT > 0.35) {
+      const bearing = Math.atan2(this.duelFoe.x-f.x, this.duelFoe.z-f.z)
+      const arc = Math.atan2(Math.sin(bearing-yaw), Math.cos(bearing-yaw))
+      if (Math.abs(arc) < 0.28) yaw = bearing
+    }
     if (hero) f.yaw = yaw
     const fx = Math.sin(yaw)
     const fz = Math.cos(yaw)
@@ -6191,7 +6198,10 @@ export class Game {
   }
 
   private clearBends(): void {
-    for (const b of this.bendShots) b.mesh.removeFromParent()
+    for (const b of this.bendShots) {
+      if (this.trialTwo && !b.glanced) this.freeBendLook(b.mesh)
+      else b.mesh.removeFromParent()
+    }
     this.tideIce?.clear()
     for (const p of this.pendingBends) if (p.rock) this.freeBendLook(p.rock)
     this.bendShots = []
@@ -11438,7 +11448,8 @@ export class Game {
       this.kit.jab(p, el, yaw, 0)
       p.cast = KATA[el].neutral
     } else if (slot === 'wall') {
-      this.kit.wall(p, el, yaw)
+      if (this.trialTwo && el === 'earth') this.castBulwark(p, Math.sin(yaw), Math.cos(yaw))
+      else this.kit.wall(p, el, yaw)
       p.cast = kitClip('wall', el) ?? p.cast
     } else if (slot === 'control') {
       if (!this.kit.control(p, el, yaw)) {
@@ -13563,9 +13574,10 @@ export class Game {
     const fwdZ = Math.cos(this.camYaw)
     // Step 39: locked on (and not sprinting free), swing round to keep both in frame unless looking by hand
     this.handLookT = Math.abs(look.dx) + Math.abs(look.dy) > 0.5 ? 0 : this.handLookT + dt
-    const lock = p && p.alive && this.stance.on ? this.strafeLock : null
-    if (lock && p && this.phase === 'play' && this.handLookT > LOCK_CAM.handPause) {
-      this.camYaw = lockSwing(this.camYaw, Math.atan2(lock.x - p.x, lock.z - p.z), dt, this.reduceMotion)
+    const follow = this.trialTwo && this.duelFoe?.alive && p?.alive ? this.duelFoe : null
+    const lock = follow ?? (p && p.alive && this.stance.on ? this.strafeLock : null)
+    if (lock && p && this.phase === 'play' && !this.input.lookTouching && this.handLookT > (follow ? 0.35 : LOCK_CAM.handPause)) {
+      this.camYaw = lockSwing(this.camYaw, Math.atan2(lock.x - p.x, lock.z - p.z) - (follow ? LOCK_CAM.offset : 0), dt, this.reduceMotion)
     }
     // Step 50: running and leaving the look area alone, the camera eases behind the run (setting Camera follow)
     const run = p && p.alive && !lock && !p.mv.flying ? Math.hypot(p.mv.vx, p.mv.vz) : 0
@@ -13577,7 +13589,7 @@ export class Game {
     const ak = 1 - Math.exp(-RECENTER.aheadEase * dt)
     this.aheadX += (ax - this.aheadX) * ak
     this.aheadZ += (az - this.aheadZ) * ak
-    this.placeLockMark(lock, dt)
+    this.placeLockMark(follow ? this.strafeLock : lock, dt)
     const foe = lock ?? (p && p.alive ? this.nearestFighterNear(p.faction, p.x, p.z, CAMERA.frameRange) : null)
     stepCamFeel(this.camFeel, dt, {
       locked: !!lock,
