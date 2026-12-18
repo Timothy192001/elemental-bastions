@@ -3,6 +3,7 @@ import { newPacer, paceFrame } from './frame-pace.ts'
 import { windowGlow } from './city-weather.ts'
 import { lookFor } from './map-look.ts'
 import { GROUND_DETAIL, ROCK_SWAPS } from './nature.ts'
+import { tideStride, tideMove } from './trial-two.ts'
 import * as THREE from 'three'
 import { ART_CLIP, BEND_CLIP, SIG_CLIP, kitClip } from './move-anim.ts'
 import { AudioBus, type SoundSpot } from './audio.ts'
@@ -1088,6 +1089,10 @@ export class Game {
   private duelFoe: Fighter | null = null
   // Trial (Tim 16 Dec: "less spammy ... like two people are actually fighting"): the foe fights in beats (trial-rhythm.ts)
   private trialBeat: TrialBeat | null = null
+  private trialTwo = false
+  private tideTime = 0
+  private tideTurn = 0
+  private tideNext = 0
   private trialBusy = false
   private trialBlocked = false
   private trialWhiff = false
@@ -1734,6 +1739,19 @@ export class Game {
       btn.addEventListener('click', () => this.openMode(m))
       choices.append(btn)
     }
+    const tide = document.createElement('button')
+    tide.type = 'button'
+    tide.className = 'choice'
+    tide.style.setProperty('--c', '#80ceef')
+    tide.innerHTML = '<span class="mark"></span><span class="en">Earth vs Water</span><strong>Trial 2</strong><em>Stone and Tide · Quick duel · Hold and release strike to throw rocks.</em>'
+    tide.addEventListener('click', () => {
+      if (this.phase !== 'menu' || this.launching) return
+      this.trialTwo = true
+      this.audio.ui()
+      void this.launch('earth', { mode: 'trial', fighterClass: 'samurai', difficulty: this.setup.difficulty,
+        duel: { foe: 'water', rounds: 3, standoff: false } })
+    })
+    choices.append(tide)
     const swatches = Object.fromEntries(ORDER.map((o) => [o, hexCss(ELEMENTS[o].armor)])) as Record<ElementId, string>
     this.setupPanel = new SetupPanel(choices.parentElement as HTMLElement, {
       colors: swatches,
@@ -1818,10 +1836,11 @@ export class Game {
     window.addEventListener('keydown', (e) => {
       if (this.phase !== 'menu') return
       if (this.setupPanel?.isOpen) return
-      // keys 1-7 pick a game mode
+      // keys 1-8 pick a game mode
       const n = /^Digit([1-9])$/.exec(e.code)
       const m = n ? MODE_ORDER[Number(n[1]) - 1] : undefined
-      if (m) this.openMode(m)
+      if (e.code === 'Digit8') tide.click()
+      else if (m) this.openMode(m)
     })
   }
 
@@ -2176,7 +2195,7 @@ export class Game {
     if (this.phase === 'play' || this.phase === 'intro' || this.phase === 'ending') return
     this.element = id
     this.setup = normalizeSetup(setup, id)
-    saveMatchSetup(this.setup)
+    if (!this.trialTwo) saveMatchSetup(this.setup)
     // Trial (Tim 16 Dec): the captains wear Fogline's people (captain.ts useTrialLook); pooled captains of the
     // other look are dropped so no soldier borrows one
     const trial = this.setup.mode === 'trial'
@@ -2483,6 +2502,8 @@ export class Game {
   /** A game mode was picked on the menu: its options, then the side (the last side played, or Earth). */
   private openMode(mode: ModeId): void {
     if (this.phase !== 'menu') return
+    if (this.launching) return
+    this.trialTwo = false
     const side = this.setupPanel?.side ?? this.setupFor
     this.menu.classList.add('ebq-open')
     this.setupPanel?.openMode(mode, side, this.setup)
@@ -2567,6 +2588,7 @@ export class Game {
   }
 
   private showMenu(): void {
+    this.trialTwo = false
     this.setPaused(false)
     this.countT = -1
     this.showCount('')
@@ -4326,7 +4348,9 @@ export class Game {
           this.trialBlocked = false
           this.trialWhiff = false
         }
-        const want = beat && point && !stunned ? beatWant(beat, pd, (f.x - point.x) / (pd || 1), (f.z - point.z) / (pd || 1), f.speed) : null
+        const want = this.trialTwo && beat && point && !stunned
+          ? tideStride(this.tideTime, f.x - point.x, f.z - point.z, f.speed)
+          : beat && point && !stunned ? beatWant(beat, pd, (f.x - point.x) / (pd || 1), (f.z - point.z) / (pd || 1), f.speed) : null
         if (want) {
           it.wantX = want.x
           it.wantZ = want.z
@@ -5642,6 +5666,14 @@ export class Game {
   private castBend(f: Fighter, dir: BendDir, power: number): void {
     const base = BENDS[f.bendEl][dir]
     const m = charged(base, power)
+    if (this.trialTwo && f.role === 'player' && f.bendEl === 'earth' && dir === 'neutral') {
+      m.count = 3
+      m.spread = 0.135
+      m.damage *= 0.48
+      m.knock *= 0.55
+      m.blast *= 0.6
+      m.windup = 0.48
+    }
     // a one-on-one (construct-look.ts): a thrown rock is bigger, and the ONE radius is both what is drawn and
     // what hits, for the player and the foe alike
     let out = 0
@@ -5735,7 +5767,9 @@ export class Game {
     const fly = ELEMENT_SFX[f.bendEl][p.dir].fly
     if (fly && (f.role === 'player' || Math.random() < 0.4)) this.audio.elementCues(fly, size, f.role === 'player' ? undefined : this.soundAt(f))
     for (let i = 0; i < m.count; i++) {
-      const fan = (i - (m.count - 1) / 2) * m.spread
+      const fan = this.trialTwo && p.rock && m.count === 3
+        ? [0, -m.spread, m.spread][i]
+        : (i - (m.count - 1) / 2) * m.spread
       const sx = p.rock && i === 0 ? p.rock.position.x : f.x + fx * (0.8 + p.out)
       const sz = p.rock && i === 0 ? p.rock.position.z : f.z + fz * (0.8 + p.out)
       const sy = p.rock && i === 0 ? p.rock.position.y : heightAt(f.x, f.z) + f.mv.y + 1.35 + high
@@ -5955,6 +5989,22 @@ export class Game {
   }
 
   private botBend(f: Fighter, dt: number): void {
+    if (this.trialTwo && f === this.duelFoe) {
+      const target = this.player()
+      if (!target?.alive || this.duel?.phase !== 'fight' || this.tideTime < this.tideNext ||
+          f.bendCd > 0 || !f.mv.grounded || f.swing >= 0 || heavyBusy(this.heavyOf(f))) return
+      const dist = Math.hypot(target.x - f.x, target.z - f.z)
+      if (dist > 21) return
+      const incoming = this.pendingBends.some(p => p.f === target && p.rock != null)
+      const move = tideMove(this.tideTurn, dist, f.kitCd <= 0 && this.kit.live() < BOT_KIT.live, incoming)
+      f.yaw = Math.atan2(target.x - f.x, target.z - f.z)
+      if (move === 'wall' || move === 'control') {
+        if (!this.botKit(f, target, move)) this.castBend(f, 'neutral', 1)
+      } else this.castBend(f, move, 1)
+      this.tideNext = this.tideTime + [3.4, 2.8, 4.2, 3.1][this.tideTurn++ % 4]
+      this.trialStats.elements++
+      return
+    }
     f.bendThinkT -= dt
     if (f.bendThinkT > 0 || f.bendCd > 0 || !f.mv.grounded) return
     const sk = this.skillOf(f)
@@ -9463,7 +9513,7 @@ export class Game {
     for (const [g, side] of [[p, -1], [f, 1]] as const) {
       if (!g.alive || !first) this.reviveHero(g, 1)
       g.hp = g.maxHp
-      g.x = s.x + (side * DUEL.apart) / 2
+      g.x = s.x + side * (this.trialTwo ? 7 : DUEL.apart / 2)
       g.z = s.z
       g.yaw = side < 0 ? Math.PI / 2 : -Math.PI / 2
       this.fight.resetFighter(g.id)
@@ -9473,7 +9523,9 @@ export class Game {
     if (this.duelPick.rival && !this.rival && !this.labDummy) this.rival = { f, el: this.duelPick.el, pips: 1, phase: 1, perils: 0 }
     this.energy = SIGNATURE.energy.max
     this.camYaw = Math.PI / 2
-    this.duelHud?.say(this.duel ? roundLabel(this.duel) : '')
+    this.tideTime = this.tideTurn = 0
+    this.tideNext = 1.35
+    this.duelHud?.say(this.trialTwo ? 'Trial 2 · Stone and Tide' : this.duel ? roundLabel(this.duel) : '')
   }
 
   private stepDuelMode(dt: number): void {
@@ -9481,6 +9533,7 @@ export class Game {
     const p = this.player()
     const f = this.duelFoe
     if (!p || !f) return
+    if (this.trialTwo && d.phase === 'fight') this.tideTime += dt
     const ps = p.alive ? p.hp / p.maxHp : 0
     const fs = f.alive ? f.hp / f.maxHp : 0
     const ev = this.labDummy ? null : stepDuel(d, dt, ps, fs)
@@ -13785,6 +13838,7 @@ export class Game {
       mark('settle')
     } finally {
       this.loadHold = false
+      if (String(this.phase) === 'menu') this.trialTwo = false
       this.launching = false
       this.loadLog.push({ kind: 'match', mode: s.mode, map: s.map, total: +((performance.now() - t0) / 1000).toFixed(2), stages, capped })
       if (this.loadLog.length > 12) this.loadLog.shift()
