@@ -1,0 +1,18 @@
+# Trial 2 · Stone and Tide
+
+Use these prompts in sequence on this branch. Each time, inspect the existing implementation first, keep unrelated modes unchanged, run npm test and npm run build, and record a playable before/after comparison. The timestamps describe a 73.2-second reference. Use them as test scenarios. The player can change the outcome. Timing, bindings, health and AI parameters are estimates. No recording is bundled.
+
+## Starting point
+
+Select Trial 2 or press 8 from the menu. Earth fights Water using Trial's field and characters. Hold Strike and release from neutral for three rocks. Release moving backward for cover, forward for a rolling boulder. The Water bot circles, rushes periodically and uses its kit. Review src/game/game.ts and src/game/trial-two.ts. The following passes include outstanding work.
+
+1. **00–03 · Frame the opening.** Add a clear 3, 2, 1, Fight cue synchronized with duel state. Frame the pale fighter low and left with the blue opponent over the far shoulder. Keep the horizon near the upper third. Use a sunlit grassy basin, distant tan ridges, scattered boulders and small dark puddles. Exclude phone and social overlays. Verify landscape and portrait safe areas.
+2. **03–09 · Lift and release.** Replace the single windup mesh with a fan of irregular suspended stones torn from cracked soil. Raise all three from separate points, emit grit at each origin, then launch each from its displayed position. Cancel on interruption and clean up on restart. Hold to aim, release to commit. Verify each visible stone owns exactly one hit volume.
+3. **09–18 · Force lateral movement.** Give Water a marked ground target and a rising ice fan. Let Earth sidestep after the mark appears. Grow blue translucent wedges with pale edges outward in sequence. Stop tracking once committed. Test stationary, early dodge and late dodge outcomes.
+4. **18–27 · Trade cover for time.** Raise uneven dark basalt columns across the aim line with dust and chips. Block jets and rocks at the visible faces. Leave the ends open for flanking. Show Water gathering into a tall foaming column before the next attack. Confirm no hits through solid cover.
+5. **27–36 · Counter the rush.** Drive the water column forward, let a timed earth eruption interrupt it, and leave a long blue ice barricade across the lane. Align collider growth with the visual. Test crossing behind the rush and hitting the exposed flank.
+6. **36–45 · Reposition.** Build staggered stone cover high enough to hide the player. Fade only camera-obstructing surfaces. Move the opponent around cover and fire a narrow water jet through a clear lane. Show damage numbers only on confirmed hits.
+7. **45–54 · Reopen the field.** Chain a spreading ice ridge into spray, then give Earth a second multi-rock opening. Decay expired obstacles, settle dust and keep the distant opponent readable. Ensure particles cannot inflict damage.
+8. **54–63 · Vary the defense.** Alternate a short slab, a long ice wall and a tilted wedge. Make placement depend on player heading and available ground. Reject overlap with either fighter. Test corners and slopes.
+9. **63–73.2 · Resolve close pressure.** Send ice spikes toward a fresh wall, scatter ice fragments, then let Water close for a spray burst. Keep a visible dodge window. The clip cuts during impact. Use the game's normal KO, timer, round and replay flow without assuming a winner.
+10. **Acceptance.** Play three full rematches using mouse and touch. Verify Trial still throws one neutral rock, Trial 2 throws three, and switching modes clears timers, meshes, walls and targeting. Measure frame times on a phone. Attach screenshots at opening, windup, ice, cover and rush. Report what still differs before merging.
