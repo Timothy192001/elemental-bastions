@@ -850,3 +850,14 @@ body.ebf-paused :is(.ebs-settings-button, .ebt-help) { display: none !important;
   outline-offset: 3px;
   box-shadow: 0 0 0 6px rgba(243, 210, 122, 0.25) !important;
 }
+
+/* Trial 2 has one opponent and no strategic objectives. Keep the sightline open. */
+body.eb-tide #hud .ebm-minimap, body.eb-tide #minimap { display: none !important; }
+body.eb-tide.eb-simple #pad { grid-template-columns: repeat(2, clamp(64px, 11vw, 84px)); gap: 8px; }
+body.eb-tide.eb-simple #pad button {
+  min-height: 64px;
+  border-radius: 50%;
+  font-size: 15px;
+  background: rgba(14, 18, 22, 0.55);
+}
+body.eb-tide.eb-simple #pad #btn-art, body.eb-tide.eb-simple #pad #btn-art2 { min-height: 56px; }
