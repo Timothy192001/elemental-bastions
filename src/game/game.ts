@@ -1093,6 +1093,7 @@ export class Game {
   private trialBeat: TrialBeat | null = null
   private tideIce?: TideIce
   private trialTwo = false
+  private meadowLoaded = false
   private tideTime = 0
   private tideTurn = 0
   private surgeYaw = 0
@@ -1229,7 +1230,9 @@ export class Game {
    * same map starts as fast as before. Call before the match's structures and fighters are placed.
    */
   private loadMap(id: string): void {
-    if (!useMap(id)) return
+    const changed = useMap(id)
+    const meadow = this.trialTwo && !!currentMap().trial
+    if (!changed && this.meadowLoaded === meadow) return
     // the gates and gate towers stood where the last map's cities were: build them again for this one
     for (let i = this.structures.length - 1; i >= 0; i--) {
       if (!this.structures[i].starter) continue
@@ -1239,7 +1242,8 @@ export class Game {
     }
     this.startersMade = false
     this.world.dispose()
-    this.world = buildWorld(this.scene)
+    this.world = buildWorld(this.scene, meadow)
+    this.meadowLoaded = meadow
     this.world.setPlantDetail(this.perf.tier)
     this.citySpots = citySpotsNow()
     this.gateShut = gateShutNow()
