@@ -11,8 +11,9 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { useScannedRock } from './nature.ts'
 import { heightAt } from './terrain.ts'
-import { TRIAL, ropeDrop, ropePosts, trialLayout, type TrialProp } from './trial-field.ts'
+import { TRIAL, mulberry, ropeDrop, ropePosts, trialLayout, type TrialProp } from './trial-field.ts'
 
 export interface TrialLooks {
   group: THREE.Group
@@ -25,7 +26,39 @@ const BASE = (): string => (import.meta as unknown as { env?: { BASE_URL?: strin
 /** Element colours for the banners (fire, water, earth, air). */
 const BANNER = [0xb8321e, 0x2a5f9e, 0x3f7a35, 0xd9d6c8]
 
-export function buildTrialField(scene: THREE.Scene): TrialLooks {
+/** The old farmhouse sites are clear of pools and well outside the fight. */
+function addMeadowRocks(group: THREE.Group): void {
+  const random = mulberry(TRIAL.seed)
+  const sizes = [1, 0.58, 0.32]
+  const rocks = new THREE.InstancedMesh(
+    new THREE.DodecahedronGeometry(1),
+    new THREE.MeshStandardMaterial({ color: 0x82796a, roughness: 0.95 }),
+    TRIAL.ruins.length * sizes.length,
+  )
+  const stone = new THREE.Object3D()
+  let index = 0
+  for (const site of TRIAL.ruins) {
+    const radius = 1.7 + random() * 1.2
+    for (const scale of sizes) {
+      const angle = site.yaw + random() * Math.PI * 2
+      const offset = scale === 1 ? 0 : radius * (1 + random() * 0.5)
+      const x = site.x + Math.sin(angle) * offset
+      const z = site.z + Math.cos(angle) * offset
+      const r = radius * scale
+      stone.position.set(x, heightAt(x, z), z)
+      stone.rotation.set(0, angle, random() * 0.4 - 0.2)
+      stone.scale.set(r, r * (0.65 + random() * 0.45), r * 0.85)
+      stone.updateMatrix()
+      rocks.setMatrixAt(index++, stone.matrix)
+    }
+  }
+  rocks.name = 'trial-outcrops'
+  rocks.castShadow = rocks.receiveShadow = true
+  useScannedRock(rocks, 'rock_09', 1.7)
+  group.add(rocks)
+}
+
+export function buildTrialField(scene: THREE.Scene, openMeadow = false): TrialLooks {
   const group = new THREE.Group()
   group.name = 'trial-field'
   group.userData.onTerrain = true
@@ -153,6 +186,16 @@ export function buildTrialField(scene: THREE.Scene): TrialLooks {
   water.receiveShadow = true
   water.name = 'trial-water'
   group.add(water)
+
+  // Trial 2 keeps the flooded hollows. Skip building the ring and fetching the ruined field kit.
+  if (openMeadow) {
+    addMeadowRocks(group)
+    return {
+      group,
+      update(time) { waterU.uTime.value = time },
+      info: () => ({ kit: 0, craters: layout.craters.length, flames: 0 }),
+    }
+  }
 
   // ---- the samurai duelling ground (vertex-coloured parts merged into one mesh) ----
   const parts: THREE.BufferGeometry[] = []
