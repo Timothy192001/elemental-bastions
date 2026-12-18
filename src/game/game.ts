@@ -4,7 +4,7 @@ import { windowGlow } from './city-weather.ts'
 import { lookFor } from './map-look.ts'
 import { GROUND_DETAIL, ROCK_SWAPS } from './nature.ts'
 import { TideIce, iceBarricade } from './tide-ice.ts'
-import { tideStride, tideMove } from './trial-two.ts'
+import { stoneFan, tideStride, tideMove } from './trial-two.ts'
 import * as THREE from 'three'
 import { ART_CLIP, BEND_CLIP, SIG_CLIP, kitClip } from './move-anim.ts'
 import { AudioBus, type SoundSpot } from './audio.ts'
@@ -522,6 +522,7 @@ interface BendShot {
 }
 
 interface PendingBend {
+  lane?: typeof stoneFan[number]
   f: Fighter
   move: BendMove
   dir: BendDir
@@ -5677,18 +5678,17 @@ export class Game {
     const base = BENDS[f.bendEl][dir]
     const m = charged(base, power)
     if (this.trialTwo && f.role === 'player' && f.bendEl === 'earth' && dir === 'neutral') {
-      m.count = 3
-      m.spread = 0.135
-      m.damage *= 0.48
-      m.knock *= 0.55
-      m.blast *= 0.6
-      m.windup = 0.48
+      m.count = stoneFan.length
+      m.damage *= 1.44 / m.count
+      m.knock *= 1.65 / m.count
+      m.blast *= 0.34
+      m.windup = 0.79
     }
     // a one-on-one (construct-look.ts): a thrown rock is bigger, and the ONE radius is both what is drawn and
     // what hits, for the player and the foe alike
     let out = 0
     if (f.bendEl === 'earth' && m.kind === 'projectile') {
-      const r = rockRadius(m.radius)
+      const r = rockRadius(m.radius) * (this.trialTwo && f.role === 'player' && dir === 'neutral' ? stoneFan[0].radius : 1)
       out = r - m.radius
       m.radius = r
     }
@@ -5733,21 +5733,26 @@ export class Game {
         // water drawn up out of the ground and the air into the hands before the throw
         this.water.gather(f.x + fx * 0.8, heightAt(f.x, f.z) + f.mv.y + 1.35, f.z + fz * 0.8, m.windup)
       }
-      if (this.trialTwo && rock && m.count === 3) {
-        // One pending shot per stone, with its own mesh and trajectory.
+      if (this.trialTwo && rock && m.count === stoneFan.length) {
         const center = rock
-        for (const side of [-1, 0, 1]) {
-          const stone = side === 0 ? center : new THREE.Mesh(rockGeometry(m.radius, side + 12), rockMaterial())
+        this.earth.crack(center.position.x, center.position.z, 5.2, yaw + Math.PI / 2)
+        this.earthShake(center.position.x, center.position.z, 0.14)
+        for (const lane of stoneFan) {
+          const side = lane.side
+          const radius = m.radius * lane.radius / stoneFan[0].radius
+          const stone = side === 0 ? center : new THREE.Mesh(rockGeometry(radius, side + 12), rockMaterial())
           if (side) {
-            const dx = side * (2 * m.radius + 0.22)
-            const x = center.position.x + fz * dx, z = center.position.z - fx * dx
-            stone.position.set(x, heightAt(x,z) - m.radius, z)
+            const dx = side * 1.23, back = 0.15 * side * side
+            const x = center.position.x + fz * dx - fx * back
+            const z = center.position.z - fx * dx - fz * back
+            stone.position.set(x, heightAt(x,z) - radius, z)
             stone.castShadow = true
             this.scene.add(stone)
-            this.earth.grit(x, heightAt(x,z), z, 6, 2, 3)
+            this.earth.crack(x,z,1.5,yaw + side * 0.4)
+            this.earth.grit(x, heightAt(x,z), z, 5, 2, 3)
           }
-          const move = { ...m, count: 1, windup: m.windup + Math.abs(side) * 0.075 }
-          this.pendingBends.push({ f, move, dir, t: move.windup, yaw: yaw - side * 0.085, rock: stone, out })
+          const move = { ...m, radius, count: 1, windup: m.windup + lane.delay }
+          this.pendingBends.push({ f, move, dir, t: move.windup, yaw: yaw - side * 0.074, rock: stone, out, lane })
         }
       } else this.pendingBends.push({ f, move: m, dir, t: m.windup, yaw, rock, out })
     } else if (m.kind === 'ring') {
@@ -5825,8 +5830,10 @@ export class Game {
       if (p.rock) {
         // The rock rises to chest height during the wind-up.
         const u = 1 - Math.max(0, p.t) / Math.max(0.01, p.move.windup)
-        p.rock.position.y = heightAt(p.rock.position.x, p.rock.position.z) - p.move.radius + (1.4 + p.move.radius) * u * (2 - u)
-        p.rock.rotation.x += dt * 3
+        const rise = p.lane ? clamp((u - 0.12) / 0.61, 0, 1) : u
+        p.rock.position.y = heightAt(p.rock.position.x, p.rock.position.z) - p.move.radius + ((p.lane?.lift ?? 1.4) + p.move.radius) * rise * (2 - rise)
+        p.rock.rotation.x += dt * (p.lane ? 1.5 + p.lane.side * 0.3 : 3)
+        if (p.lane) p.rock.rotation.z += dt * p.lane.side * 0.6
       }
       if (p.t <= 0) {
         this.pendingBends.splice(i, 1)
@@ -5912,7 +5919,10 @@ export class Game {
         s.alive = false
         b.done = true
         if (owner.bendEl === 'water') this.water.splash(s.x,s.y,s.z,1.2,heightAt(s.x,s.z),false)
-        else this.earthImpact(b,s.x,s.y,s.z)
+        else {
+          this.earthImpact(b,s.x,s.y,s.z)
+          if (st.faction === 'water') this.water.shatter(s.x,s.y,s.z,0.7,heightAt(s.x,s.z))
+        }
         return
       }
     }
@@ -6040,11 +6050,12 @@ export class Game {
   private botBend(f: Fighter, dt: number): void {
     if (this.trialTwo && f === this.duelFoe) {
       const target = this.player()
-      if (!target?.alive || this.duel?.phase !== 'fight' || this.tideTime < this.tideNext ||
+      const incoming = this.pendingBends.some(p => p.f === target && p.lane && p.move.windup - p.t > 0.3)
+      const counter = incoming && f.kitCd <= 0 && this.kit.live() < BOT_KIT.live
+      if (!target?.alive || this.duel?.phase !== 'fight' || (!counter && this.tideTime < this.tideNext) ||
           f.bendCd > 0 || !f.mv.grounded || f.swing >= 0 || heavyBusy(this.heavyOf(f))) return
       const dist = Math.hypot(target.x - f.x, target.z - f.z)
       if (dist > 21) return
-      const incoming = this.pendingBends.some(p => p.f === target && p.rock != null)
       const move = tideMove(this.tideTurn, dist, f.kitCd <= 0 && this.kit.live() < BOT_KIT.live, incoming)
       f.yaw = Math.atan2(target.x - f.x, target.z - f.z)
       if (move === 'control') {
