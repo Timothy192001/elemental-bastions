@@ -2,6 +2,7 @@ import { touchLookGain } from './camera.ts'
 import { STICK, moveVector } from './stick.ts'
 import { makeChord, stepChord } from './surge.ts' // combat-depth 23
 import type { PadWheelIn } from './move-wheel.ts'
+import { BEND_HOST, type BendHost } from './bending-input.ts'
 import { GESTURE, elementAct, jumpAct, readGesture, readLookTouch, type Gesture } from './touch-gesture.ts'
 import { BUTTON, PAD, actionDown, actionPressed, deadzone, isDown, lookCurve, navDir, navPick, navRepeat, newFlick, stepFlick, type NavDir } from './gamepad.ts'
 
@@ -114,6 +115,10 @@ export class Input {
   private padHeavy = false // combat-depth 11
   /** false in the classic modes: RT is a second punch again (game.ts sets it at match start) */
   depthControls = true
+  /** Trial 2 is being played (bending-input.ts sets it): its twelve moves have the pad's shoulders and face buttons and
+   * the keys round WASD, so none of their usual jobs is done here. Moving, looking, Punch, Jump and pause stay. */
+  bending = false
+  bendPad: BendHost['bendPad'] = null
   private blockHold = false
   private jumpHold = false
 
@@ -122,6 +127,7 @@ export class Input {
     private shouldLock: () => boolean = () => false,
     private padMode: () => PadMode = () => 'play',
   ) {
+    BEND_HOST.input = this
     window.addEventListener('gamepadconnected', (e) => {
       this.padConnected = true
       this.padIndex = (e as GamepadEvent).gamepad.index
@@ -167,7 +173,7 @@ export class Input {
       this.blockHold = down
     })
     this.bindHold('btn-jump', (down) => {
-      if (this.simple) return
+      if (this.simple && !this.bending) return // Trial 2 has no swipes: Jump acts on touch-down
       if (down) this.jumpEdge = true
       this.jumpHold = down
     })
@@ -226,7 +232,7 @@ export class Input {
     const el = document.getElementById(id)
     if (!el) return
     el.addEventListener('pointerdown', (e) => {
-      if (!this.simple && !always) return
+      if ((!this.simple || this.bending) && !always) return
       // Tim 16 Dec ("it didn't even let me use my element button ... or scroll through"): a press whose
       // release never came (an overlay opened, the button hid, the browser dropped the touch) used to keep its
       // entry here, and every later press on the button was ignored. A new finger now lets go of the old one.
@@ -352,6 +358,7 @@ export class Input {
     this.skill = this.skillHold || this.keys.has('KeyF') || this.padSkill
     this.jumpHeld = this.jumpHold || this.keys.has('Space') || pad.jump
     this.dodgeHeld = this.dodgeHold || this.keys.has('KeyC') || pad.dodge
+    if (this.bending) this.heavy = this.surge = this.block = this.ability = this.skill = this.dodgeHeld = false
     this.pointerLocked = document.pointerLockElement === this.canvas
     if (this.script) {
       this.forward = this.script.forward
@@ -485,6 +492,19 @@ export class Input {
       if (flick && this.lockedLook) this.switchDir = flick
       if (!this.lockedLook) this.lookDx += lookCurve(rx) * PAD.lookYaw * dt
       this.lookDy += lookCurve(ry) * PAD.lookPitch * dt
+      if (this.bending) {
+        // Trial 2: the shoulders and face buttons are its moves (bending-input.ts); no move wheel, skills or dashes
+        pw.hold = pw.pressed = pw.toggle = pw.confirm = pw.cancel = false
+        pw.sx = pw.sy = pw.step = 0
+        const b = this.bendPad?.(down, prev, !!(lx || ly || rx || ry))
+        held.attack = !!b?.attack
+        held.jump = !!b?.jump
+        if (b?.jumpEdge) this.jumpEdge = true
+        if (actionPressed(down, prev, 'storm')) this.lockEdge = true
+        if (actionPressed(down, prev, 'pause')) this.sendKey('KeyP', 'p')
+        this.padPrev = down
+        return
+      }
       // combat-depth 11: RT is the heavy (D13); X still punches
       this.padHeavy = this.depthControls && !!down[BUTTON.rt]
       held.attack = actionDown(down, 'strike') && !this.padHeavy
@@ -603,6 +623,7 @@ export class Input {
       e.preventDefault()
     }
     if (e.code === 'Space') this.jumpEdge = true
+    if (this.bending && e.code !== 'Tab' && e.code !== 'Escape') return // Trial 2's moves have the rest (bending-input.ts)
     if (e.code === 'KeyC') this.dodgeEdge = true
     if (e.code === 'KeyQ') this.dashEdge = true
     if (e.code === 'KeyE') this.abilityEdge = true
@@ -644,6 +665,7 @@ export class Input {
     this.padActive = false
     if (e.button === 2) {
       e.preventDefault()
+      if (this.bending) return
       this.abilityEdge = true
       this.abilityHold = true
       return
