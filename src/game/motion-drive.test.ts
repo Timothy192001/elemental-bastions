@@ -12,6 +12,7 @@ import { ROLES, isRole, type RoleId } from './motion-roles.ts'
 import type { MotionClip, MotionEvent, MotionInput, MotionLibrary, MotionPlace } from './motion-types.ts'
 import { ART_CLIP, BEND_CLIP, KATA_HIT, KIT_CLIP, SIG_CLIP } from './move-anim.ts'
 import { MOVE } from './move.ts'
+import { REACT } from './react.ts'
 import { TECH } from './techniques.ts'
 
 const ELS: ElementId[] = ['earth', 'water', 'fire', 'air']
@@ -84,7 +85,7 @@ const clipOf = (name: string, seconds: number, strike: number, fingers = false):
 }
 /** A library whose `real` roles strike at 40% of their length, with every kata of the game beside them. */
 function library(real: readonly RoleId[] = []): MotionLibrary & { version: number } {
-  const roles = new Map(ROLES.map((r) => [r.id, clipOf(r.id, r.seconds, r.seconds * 0.4)]))
+  const roles = new Map(ROLES.map((r) => [r.id, { ...clipOf(r.id, r.seconds, r.seconds * 0.4), role: r.id }]))
   const katas = new Map([...names, 'Kata_Horse_Loop', 'Kata_Charge_Air_Loop', 'Kata_Fly_Jet_Loop'].map((n) => [n, clipOf(n, 0.9, KATA_HIT[n] ?? 0.27)]))
   return { rest: {} as MotionLibrary['rest'], version: 1, get: (r) => roles.get(r)!, named: (n) => katas.get(n) ?? null, real: (r) => real.includes(r) }
 }
@@ -181,6 +182,19 @@ for (const el of ELS) {
   s.comboStep = -1
   d.update(1 / 60, s)
   assert.equal(h.input.move, null, 'the combo over, the body is free')
+}
+{
+  // a bot's single swing lands when the game says, not at its element's share of it
+  const lib = library(['earth.gauntlets.hook'])
+  const h = listener(lib)
+  const d = new MotionDrive(h.body, 'earth')
+  const s = standing()
+  d.update(1 / 60, s)
+  s.comboStep = 0
+  s.comboDur = DRIVE.swing.dur
+  s.comboT = DRIVE.swing.hitAt
+  d.update(1 / 60, s)
+  near(h.input.move!.t, lib.get('earth.gauntlets.hook').strike, 1e-6, "a bot's blow")
 }
 {
   // where the export brings no jab the game's own cut plays
@@ -307,7 +321,8 @@ const node = (x: number, y: number, z: number, yaw: number, k = 1): number[] => 
   s.downT = 0
   const fell = go()
   assert.equal(fell.length, 1)
-  assert.equal(fell[0].kind, 'knockdown')
+  const { fall, lie, rise } = REACT.down
+  assert.deepEqual(fell[0], { kind: 'knockdown', lie, seconds: fall + lie + rise }, 'down for as long as the game says')
   s.downT = 0.2
   assert.deepEqual(go(), [], 'down once')
   s.downT = -1
@@ -377,6 +392,50 @@ assert.ok(landingFall({ landImpact: 0.1, landKind: 'heavy' }) > MOVE.hardLandSpe
   d.update(1 / 60, s)
   assert.notEqual(h.input.move, null, 'the next one shows')
   assert.notEqual(h.input.move!.serial, serial)
+}
+
+// a slab ridden round a bend: the lean the export brings, on the same beat of the loop, without a new start
+{
+  const lib = library(['stone.ride.surf', 'stone.ride.leanL', 'stone.ride.leanR'])
+  const h = listener(lib)
+  const d = new MotionDrive(h.body, 'earth')
+  const s = standing()
+  d.update(1 / 60, s)
+  const ride = (clip: string, lean: number): string => {
+    s.bend = { clip, t: 0.5, serial: 3, lift: 0.2, lean }
+    d.update(1 / 60, s)
+    return h.input.move!.clip
+  }
+  assert.equal(ride('stone.ride.surf', 0), 'stone.ride.surf')
+  const { serial } = h.input.move!
+  assert.equal(ride('stone.ride.surf', 0.3), 'stone.ride.surf')
+  assert.equal(ride('stone.ride.surf', 0.6), 'stone.ride.leanL')
+  assert.equal(h.input.move!.serial, serial)
+  near(h.input.move!.t / lib.get('stone.ride.leanL').clip.duration, 0.5 / lib.get('stone.ride.surf').clip.duration, 1e-6, 'the same beat')
+  assert.equal(ride('stone.ride.surf', 0.3), 'stone.ride.leanL', 'does not flicker')
+  assert.equal(ride('stone.ride.surf', -0.6), 'stone.ride.leanR')
+  assert.equal(ride('stone.ride.mount', -0.6), 'stone.ride.mount', 'only while it surfs')
+  const plain = listener(library(['stone.ride.surf']))
+  const e = new MotionDrive(plain.body, 'earth')
+  e.update(1 / 60, s)
+  s.bend = { clip: 'stone.ride.surf', t: 0.5, serial: 3, lift: 0.2, lean: 1 }
+  e.update(1 / 60, s)
+  assert.equal(plain.input.move!.clip, 'stone.ride.surf', 'without the leans it surfs on')
+}
+
+// stone let go after power was gathered is the charged slab
+for (const [held, clip] of [[0.8, 'earth.slab.charged'], [0.1, 'earth.slab']] as const) {
+  const lib = library(ROLES.map((r) => r.id))
+  const h = listener(lib)
+  const d = new MotionDrive(h.body, 'earth')
+  const s = standing()
+  s.charging = true
+  for (let t = 0; t < held; t += 1 / 60) d.update(1 / 60, s)
+  s.charging = false
+  s.cast = 'Kata_Cannon'
+  s.castLead = 0.6
+  d.update(1 / 60, s)
+  assert.equal(h.input.move!.clip, clip, `held ${held} s`)
 }
 
 // flight, gathering power and a slide are held as long as they last

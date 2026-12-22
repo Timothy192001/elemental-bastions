@@ -136,27 +136,56 @@ function sameBody(a: RigRest, b: RigRest): boolean {
   return true
 }
 
+/** What one character plays besides the game's own clips: what character-forge exported for it (`forgeSources(id)` and
+ *  `forgeManifest(id)` in motion-loader.ts), the ones that count first in front. */
+export interface Wardrobe {
+  /** null = the game's own captains */
+  id: string | null
+  sources: readonly LibrarySource[]
+  manifest: Manifest | null
+}
+
 /**
- * The libraries of everyone who fights with the same clips: one for each build of body, so a whole field of fighters
- * shares a handful. A pack that arrives late goes to all of them (`add`), and every body notices by itself.
+ * The libraries of everyone who fights with the same clips: one for each build of body and each character's own clips,
+ * so a whole field of fighters shares a handful. What arrives late goes into the ones that are there (`fill`), and every
+ * body notices by itself.
  */
 export class LibraryShelf {
-  private readonly made: { own: LibrarySource | null; lib: FullLibrary }[] = []
-  private readonly sources: { source: LibrarySource; manifest: Manifest | null }[] = []
+  private made: { id: string | null; has: Set<LibrarySource>; lib: FullLibrary }[] = []
+  private readonly game: LibrarySource[] = []
 
-  add(source: LibrarySource, manifest: Manifest | null = null): void {
-    this.sources.push({ source, manifest })
-    for (const m of this.made) m.lib.add(source, manifest)
+  /** The game's own clips, for every body. */
+  add(source: LibrarySource): void {
+    this.game.push(source)
+    for (const m of this.made) m.lib.add(source)
   }
 
-  /** The library for a body; `own` are the clips inside that character's own file, for it alone. */
-  for(rest: RigRest, own: LibrarySource | null = null): FullLibrary {
-    const had = this.made.find((m) => m.own?.clips[0] === own?.clips[0] && sameBody(m.lib.rest, rest))
+  /** The library for a body, with what its character brings. */
+  for(rest: RigRest, more: Wardrobe | null = null): FullLibrary {
+    const id = more?.id ?? null
+    if (more) this.fill(more)
+    const had = this.made.find((m) => m.id === id && sameBody(m.lib.rest, rest))
     if (had) return had.lib
-    const lib = buildLibrary(rest, own ? [own] : [])
-    for (const s of this.sources) lib.add(s.source, s.manifest)
-    this.made.push({ own, lib })
+    const lib = buildLibrary(rest, [...(more?.sources ?? []), ...this.game], more?.manifest)
+    this.made.push({ id, has: new Set(more?.sources), lib })
     return lib
+  }
+
+  /** What a character brings has changed: new packs join its libraries; when some were taken away, they are made afresh
+   *  (put its bodies on again with `wearMotion`). */
+  fill(more: Wardrobe): void {
+    this.made = this.made.filter((m) => {
+      if (m.id !== more.id) return true
+      for (const s of m.has) if (!more.sources.includes(s)) return false
+      // (the last one to join counts first)
+      for (let i = more.sources.length - 1; i >= 0; i--) {
+        const s = more.sources[i]
+        if (m.has.has(s)) continue
+        m.has.add(s)
+        m.lib.add(s, more.manifest)
+      }
+      return true
+    })
   }
 
   /** Get clips ready for about `budgetMs` (while a loading screen is up); true once every library has all of them. */
@@ -248,6 +277,15 @@ export class MotionBody {
   }
 }
 
+/** A shelf with the game's own clips on it. Any captain will do: they are all built like the body the clips were made on. */
+export function captainShelf(cap: Captain): LibraryShelf | null {
+  const at = measureBody(cap.root)
+  if (!at) return null
+  const shelf = new LibraryShelf()
+  shelf.add(librarySource(cap.clips, at.rest, at.scale, 'game'))
+  return shelf
+}
+
 // what was measured on a body, and what it wears (a pooled captain is put on and taken off again and again)
 const WORN = new WeakMap<THREE.Object3D, { rest: RigRest; drive: MotionDrive | null }>()
 
@@ -255,14 +293,14 @@ const WORN = new WeakMap<THREE.Object3D, { rest: RigRest; drive: MotionDrive | n
  * Put a captain (or any body with a captain's animator, V68 too) on the motion library: from its next `update` on, its
  * drive poses the whole body. `restartCaptain` takes it off again. Null, and nothing changed, when it lacks a bone.
  */
-export function wearMotion(cap: Captain, shelf: LibraryShelf, own: LibrarySource | null = null): MotionDrive | null {
+export function wearMotion(cap: Captain, shelf: LibraryShelf, more: Wardrobe | null = null): MotionDrive | null {
   let had = WORN.get(cap.root)
   if (!had) {
     const rest = bodyRest(cap.root)
     if (!rest) return null
     WORN.set(cap.root, (had = { rest, drive: null }))
   }
-  const lib = shelf.for(had.rest, own)
+  const lib = shelf.for(had.rest, more)
   if (had.drive?.body.lib === lib) had.drive.reset()
   else had.drive = new MotionDrive(new MotionBody(cap.root, had.rest, lib), cap.id)
   had.drive.element = cap.id

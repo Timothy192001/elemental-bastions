@@ -11,11 +11,12 @@
 // the captain's animator and motion-drive.ts, as a match does, instead of straight into the graph.
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
-import { captainClips, loadCaptain, makeCaptainState, useTrialLook, type Captain } from '../../src/game/captain.ts'
-import { loadBendPack, loadV68, v68Body } from '../../src/game/bending-body.ts'
+import { loadCaptain, makeCaptainState, useTrialLook, type Captain } from '../../src/game/captain.ts'
+import { loadBendPack } from '../../src/game/bending-body.ts'
 import type { ElementId } from '../../src/game/elements.ts'
-import { LibraryShelf, librarySource, measureBody, missingBones, wearMotion, type MotionBody } from '../../src/game/motion-body.ts'
+import { captainShelf, measureBody, missingBones, wearMotion, type LibraryShelf, type MotionBody } from '../../src/game/motion-body.ts'
 import type { MotionDrive } from '../../src/game/motion-drive.ts'
+import { forgeBody, forgeManifest, forgeReady, forgeSources, forgeStatus, loadForge } from '../../src/game/motion-loader.ts'
 import { samplePose } from '../../src/game/motion-clip.ts'
 import { makePose } from '../../src/game/motion-pose.ts'
 import { BONE } from '../../src/game/motion-rig.ts'
@@ -97,26 +98,22 @@ async function makeDoll(key: string): Promise<Doll> {
   await loadBendPack()
   let cap: Captain | null
   if (key.startsWith('v68')) {
-    const s = await loadV68()
-    cap = v68Body()
-    if (!cap) throw new Error(`no V68: ${JSON.stringify(s)}`)
+    await forgeReady('v68')
+    cap = forgeBody('v68')
+    if (!cap) throw new Error(`no V68: ${JSON.stringify(forgeStatus())}`)
   } else {
     const old = key.startsWith('old:')
     useTrialLook(!old)
     cap = await loadCaptain((old ? key.slice(4) : key) as ElementId)
     if (!cap) throw new Error(`no captain ${key}`)
   }
-  const at = measureBody(cap.root)
-  if (!at) throw new Error(`${key} lacks ${missingBones(cap.root).join(', ')}`)
-  if (!shelf) {
-    // every captain is built alike, and so is the body their clips were made on
-    const plain = key.startsWith('v68') ? measureBody((await loadCaptain('earth'))!.root)! : at
-    shelf = new LibraryShelf()
-    shelf.add(librarySource(await captainClips(), plain.rest, plain.scale, 'game'))
-  }
-  // a character's own clips are for it alone
-  const own = key.startsWith('v68') ? librarySource(cap.clips.filter((c) => /^Bend/.test(c.name)), at.rest, at.scale, 'character') : null
-  const drive = wearMotion(cap, shelf, own)!
+  if (!measureBody(cap.root)) throw new Error(`${key} lacks ${missingBones(cap.root).join(', ')}`)
+  // the game's own clips for everyone, and what character-forge brought for this one
+  shelf ??= captainShelf(key.startsWith('v68') ? (await loadCaptain('earth'))! : cap)
+  await loadForge()
+  const id = key.startsWith('v68') ? 'v68' : null
+  await forgeReady(id)
+  const drive = wearMotion(cap, shelf!, { id, sources: forgeSources(id), manifest: forgeManifest(id) })!
   const root = new THREE.Group()
   root.add(cap.root)
   root.visible = false

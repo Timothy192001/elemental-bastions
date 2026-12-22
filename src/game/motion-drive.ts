@@ -39,6 +39,12 @@ export const DRIVE = {
   hit: 0.55,
   recoil: 0.45,
   stun: 0.7,
+  /** a bot's only blow (`SWING` in game.ts), the same for every element */
+  swing: { dur: 0.46, hitAt: 0.18 },
+  /** a slab ridden into a turn: the body leans past the first share of it, until it is back under the second */
+  lean: [0.35, 0.25],
+  /** a blow let go this soon after gathering power (s), when it was gathered this long, is the charged one */
+  charged: [0.12, 0.35],
   /** seconds after a roll's own time that it takes to stand up again */
   rollOut: 0.22,
   /** a wish holds this long (s) without being told again; faster than this (m/s) an untold one is a sprint */
@@ -245,10 +251,15 @@ export class MotionDrive {
   private stunned = false
   private sinceHit = 9
   private lastStep = -1
+  /** seconds power has been gathered, and since it was let go */
+  private gathered = 0
+  private sinceGather = 9
   private lastDash = -1
   private dashSaid = 0
   private bendSerial = NaN
   private bendClip = ''
+  /** 1 = leaning to its left, -1 = to its right */
+  private leaning = 0
   private broken = NaN
   private found = new Map<string, { clip: string; strike: number; length: number } | null>()
   private version = -1
@@ -256,6 +267,11 @@ export class MotionDrive {
   constructor(body: MotionBody, element: ElementId = 'earth') {
     this.body = body
     this.element = element
+  }
+
+  /** The clip that leads the upper body now, and its second: the effects an export marks go off by it. */
+  get shown(): { readonly clip: MotionClip | null; readonly t: number } {
+    return this.body.graph.shown
   }
 
   /** Where it wants to go (in the world, each -1..1), told by whoever steers it: starts, stops and turns are read from
@@ -311,7 +327,8 @@ export class MotionDrive {
     this.alive = true
     this.lastStep = this.lastDash = -1
     this.bendSerial = this.broken = NaN
-    this.legs = this.fingers = this.look = 0
+    this.legs = this.fingers = this.look = this.leaning = 0
+    this.sinceGather = 9
     this.body.event({ kind: 'reset' })
   }
 
@@ -391,7 +408,7 @@ export class MotionDrive {
       // fall, lie and kip-up take exactly as long as the game keeps them down
       const d = REACT.down
       this.breakMove(s)
-      this.tell({ kind: 'knockdown', lie: d.lie })
+      this.tell({ kind: 'knockdown', lie: d.lie, seconds: d.fall + d.lie + d.rise })
       this.sinceHit = 0
       this.seenHits(s)
     } else if (s.staggers > this.staggers) {
@@ -491,13 +508,20 @@ export class MotionDrive {
   private moves(dt: number, s: CaptainState): void {
     const step = s.alive && this.alive ? s.comboStep : -1
     const held = !s.alive || s.downT >= 0 || s.staggered
+    const [after, atLeast] = DRIVE.charged
+    if (s.charging) {
+      this.gathered = this.sinceGather > after ? dt : this.gathered + dt
+      this.sinceGather = 0
+    } else this.sinceGather += dt
     if (s.cast && !held) {
-      const f = this.clipFor(s.cast, kataRole(s.cast, this.element), s.castLead)
+      const big = this.element === 'earth' && s.cast === 'Kata_Cannon' && this.sinceGather <= after && this.gathered >= atLeast && this.body.lib.real('earth.slab.charged')
+      const f = this.clipFor(s.cast, big ? 'earth.slab.charged' : kataRole(s.cast, this.element), s.castLead)
       if (f) this.begin('cast', s.cast, f.clip, strikePlan(f.strike, f.length, s.castLead))
     } else if (step >= 0 && !held && (step !== this.lastStep || this.own?.kind !== 'combo') && !(this.own?.kind === 'cast' && step === this.lastStep)) {
       const blows = COMBOS[this.element]
       const hit = blows[step % blows.length]
-      const lead = (hit.hitAt / hit.dur) * s.comboDur
+      const bot = step === 0 && Math.abs(s.comboDur - DRIVE.swing.dur) < 1e-3
+      const lead = bot ? DRIVE.swing.hitAt : (hit.hitAt / hit.dur) * s.comboDur
       const role = COMBO_ROLE[this.element][step % 4]
       const f = this.clipFor(this.cut || 'Kata_Punch', role, lead)
       if (f) this.begin('combo', `${step}`, f.clip, strikePlan(f.strike, f.length, lead, s.comboDur))
@@ -542,6 +566,7 @@ export class MotionDrive {
       this.own = null
       this.show.clip = b.clip
       this.show.t = b.t
+      this.lean(b.clip, b.lean ?? 0)
       this.show.serial = this.serial
       this.show.legs = this.legs = b.legs ?? 0
       this.show.lift = b.lift
@@ -556,6 +581,18 @@ export class MotionDrive {
       this.bendSerial = NaN
       o.move = null
     }
+  }
+
+  /** Riding a slab round a bend: the surf clip gives way to the lean that fits, on the same beat of its loop. */
+  private lean(clip: string, turn: number): void {
+    const [into, out] = DRIVE.lean
+    this.leaning = turn > (this.leaning > 0 ? out : into) ? 1 : turn < -(this.leaning < 0 ? out : into) ? -1 : 0
+    if (!this.leaning) return
+    const role: RoleId = this.leaning > 0 ? 'stone.ride.leanL' : 'stone.ride.leanR'
+    const surf = this.clipOf(clip)
+    if (surf?.role !== 'stone.ride.surf' || !this.body.lib.real(role)) return
+    this.show.t = (this.show.t / surf.clip.duration) * this.body.lib.get(role).clip.duration
+    this.show.clip = role
   }
 
   // ---- how it carries itself ----
