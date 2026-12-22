@@ -11,15 +11,15 @@ export const SIM = {
   start: 7,
   ring: 22,
   round: 99,
-  walk: 5.2,
-  sprint: 6.9,
+  walk: FIGHT.walk,
+  sprint: FIGHT.sprint,
   /** how fast the legs reach a new speed (share a second) */
   grip: 11,
   jump: 6.4,
   gravity: 17,
   /** a shove dies away at this rate, as in the game */
   drag: 3.2,
-  punch: { reach: 1.95, damage: 7, knock: 2.2, every: 0.42, breaks: 6 },
+  punch: FIGHT.punch,
 }
 
 /** What a fighter wants this tick (the opponent's brain answers in the same words). */

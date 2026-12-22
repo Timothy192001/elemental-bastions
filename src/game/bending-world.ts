@@ -168,6 +168,8 @@ export interface BendWorld {
   /** blows and happenings since the caller last emptied them */
   hits: BendHit[]
   fx: BendFx[]
+  /** per fighter: blows their cover has taken since the world was cleared */
+  stops: Record<number, number>
 }
 
 /** Every size, speed and number of a blow. */
@@ -211,13 +213,14 @@ export function mulberry(seed: number): () => number {
 }
 
 export function newBendWorld(seed = 1): BendWorld {
-  return { things: [], nextId: 1, time: 0, rnd: mulberry(seed), hits: [], fx: [] }
+  return { things: [], nextId: 1, time: 0, rnd: mulberry(seed), hits: [], fx: [], stops: {} }
 }
 
 export function clearBendWorld(w: BendWorld): void {
   w.things.length = 0
   w.hits.length = 0
   w.fx.length = 0
+  w.stops = {}
 }
 
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v)
@@ -482,6 +485,7 @@ function makeRoom(w: BendWorld, by: number, kind: ThingKind, most: number): void
 /** A blow lands on cover: it cracks, and breaks at 0. Returns true when it broke. */
 export function hurtCover(w: BendWorld, t: BendThing, amount: number, shake = 0): boolean {
   if (!isCover(t)) return false
+  w.stops[t.by] = (w.stops[t.by] ?? 0) + 1
   t.hp -= amount
   if (t.kind === 'face') t.power += amount // Earth Block keeps what it takes (see `push`)
   if (t.hp > 0) {

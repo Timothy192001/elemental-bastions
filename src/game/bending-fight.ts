@@ -3,7 +3,7 @@
 // and what a blow does to a move under way. Pure: no DOM, no three.js. The game (`bending-run.ts`) and the balance
 // runs (`bending-sim.ts`) both go through here, so a simulated fight follows the same rules as a played one.
 
-import { armoured, chillBy, newBend, newBendStep, planBook, released, resetBend, stepBend, struck, thaw, untouchable, type BendCtx, type BendState, type BendStep, type PlanBook } from './bending.ts'
+import { armoured, chillBy, isHeld, newBend, newBendStep, planBook, released, resetBend, stepBend, struck, thaw, untouchable, type BendCtx, type BendState, type BendStep, type PlanBook } from './bending.ts'
 import { FPS, markFrame, pathAt, type BendMark, type BendMoveId, type PathAt } from './bending-moves.ts'
 import { SHAPE, castMark, driveRide, forward, freezeOn, meltPrison, rideAt, stopMove, type BendBody, type BendHit, type BendWorld } from './bending-world.ts'
 
@@ -28,6 +28,11 @@ export const FIGHT = {
   lead: { player: 0.65, recruit: 0.15, samurai: 0.45, shogun: 0.75 },
   /** water slows the legs: for this long (s), to this share of the usual speed */
   soak: { time: 1.4, slow: 0.72 },
+  /** how fast both fighters walk, and run with Sprint held (m/s) */
+  walk: 5.2,
+  sprint: 6.9,
+  /** a punch: how far it reaches (m), what it does, the harm it does to cover, seconds between the foe's */
+  punch: { reach: 1.95, damage: 7, knock: 2.2, breaks: 6, every: 0.42 },
 } as const
 
 export interface BendFighter {
@@ -241,6 +246,16 @@ export function hopRide(f: BendFighter): boolean {
   if (s.frame < markFrame(s.plan, 'go') || s.frame > markFrame(s.plan, 'brake')) return false
   f.hopV = SHAPE.ride.hop
   return true
+}
+
+/**
+ * The move a player's buttons ask for this tick, or null. Held in ice or stunned hard, the buttons that would throw
+ * the wave or jump tear free instead; every other move still counts as asked for (and is refused, so the HUD says why).
+ */
+export function askedMove(s: BendState, ctx: BendCtx, moves: readonly BendMoveId[], jump: boolean): BendMoveId | null {
+  const last = moves.length ? moves[moves.length - 1] : null
+  if (!isHeld(s, ctx)) return last === 'break-free' ? null : last
+  return jump || moves.includes('tidal-rush') || moves.includes('break-free') ? 'break-free' : last
 }
 
 export interface BlowEffect {
