@@ -155,6 +155,8 @@ interface Facts {
   combo: readonly [number, number] | null
   stamina: number | null
   cooldown: number | null
+  shake: number | null
+  hitStop: number | null
 }
 
 /** `extras.events` as Blender's exporter writes it: { "20": "wedge" } or [{ frame: 20, name: "wedge" }]; frame 1 = the start. */
@@ -184,12 +186,12 @@ function planOf(key: string): BendPlan | null {
 }
 
 function factsOf(e: Entry, manifest: ManifestClip | null, seconds: number): Facts {
-  const none: Facts = { fx: [], hit: null, cancel: null, combo: null, stamina: null, cooldown: null }
+  const none: Facts = { fx: [], hit: null, cancel: null, combo: null, stamina: null, cooldown: null, shake: null, hitStop: null }
   if (manifest) {
-    const { hit, cancel, combo, stamina, cooldown } = manifest
+    const { hit, cancel, combo, stamina, cooldown, shake = null, hitStop = null } = manifest
     const fx = manifest.fx.length ? [...manifest.fx].sort((a, b) => a.t - b.t) : eventsOf(e.src.extras)
-    if (fx.length) return { fx, hit, cancel, combo, stamina, cooldown }
-    Object.assign(none, { hit, cancel, combo, stamina, cooldown })
+    if (fx.length) return { fx, hit, cancel, combo, stamina, cooldown, shake, hitStop }
+    Object.assign(none, { hit, cancel, combo, stamina, cooldown, shake, hitStop })
   } else {
     const fx = eventsOf(e.src.extras)
     if (fx.length) return { ...none, fx }
@@ -220,6 +222,7 @@ interface Known extends Facts {
 /** What is known of a clip, for the same move mirrored. */
 const known = (m: MotionClip, role: RoleId | null): Known => ({
   role, from: 'made', strike: m.strike, fx: [...m.fx], hit: m.hit, cancel: m.cancel, combo: m.combo, stamina: m.stamina, cooldown: m.cooldown,
+  shake: m.shake ?? null, hitStop: m.hitStop ?? null,
 })
 
 function motionClip(clip: PoseClip, rest: RigRest, k: Known): MotionClip {
@@ -244,6 +247,8 @@ function motionClip(clip: PoseClip, rest: RigRest, k: Known): MotionClip {
     combo: k.combo,
     stamina: k.stamina,
     cooldown: k.cooldown,
+    shake: k.shake,
+    hitStop: k.hitStop,
     strike,
   }
 }
@@ -324,6 +329,7 @@ export function buildLibrary(rest: RigRest, sources: readonly LibrarySource[], m
         return motionClip(fit(cut.clip, e.rest), rest, {
           role, from, strike: cut.strike, fx: cut.fx,
           hit: inside(f.hit), cancel: inside(f.cancel), combo: inside(f.combo), stamina: f.stamina, cooldown: f.cooldown,
+          shake: f.shake, hitStop: f.hitStop,
         })
       }
     return null
@@ -351,7 +357,7 @@ export function buildLibrary(rest: RigRest, sources: readonly LibrarySource[], m
       })
       set.set(role, s)
     }
-    return motionClip(fit(s.clip, on), rest, { role, from: 'made', strike: s.strike, fx: [...s.fx], hit: null, cancel: null, combo: s.combo, stamina: null, cooldown: null })
+    return motionClip(fit(s.clip, on), rest, { role, from: 'made', strike: s.strike, fx: [...s.fx], hit: null, cancel: null, combo: s.combo, stamina: null, cooldown: null, shake: null, hitStop: null })
   }
 
   const get = (role: RoleId): MotionClip => {

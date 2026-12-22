@@ -9,7 +9,7 @@
  * pitch + = bent forward, roll + = leaning to its right.
  */
 import { BEND_MOVES, cleanClipName, pathAt } from './bending-moves.ts'
-import { align, blankClip, clipFeet, closeLoop, cutClip, FPS, framePose, mirrorClip, putPose, samplePose, sampleRoot, type PoseClip } from './motion-clip.ts'
+import { align, blankClip, clipFeet, closeLoop, cutClip, FPS, framePose, mirrorClip, putPose, samplePose, type PoseClip } from './motion-clip.ts'
 import { LEG_BONES, placeBall, solveLeg } from './motion-legs.ts'
 import { clamp, clamp01, mix, quatAxis, quatBetween, quatCopy, quatInvMul, quatMix, quatMul, quatNormalize, quatTurn, ramp, smooth, type Nums } from './motion-math.ts'
 import { copyPose, layerPose, makeJoints, makePose, mixPose, placeJoints, restPose, turnBone, type Joints, type Pose } from './motion-pose.ts'
@@ -450,8 +450,6 @@ function settle(c: PoseClip, rest: RigRest, stand = true): PoseClip {
   }
   return align(c)
 }
-
-const cutAt = (c: PoseClip, name: string, from: number, to: number, seconds?: number): PoseClip => cutClip(c, name, from, to, seconds)
 
 /** A clip's pose at a time, copied. */
 const poseAt = (c: PoseClip, t: number): Pose => samplePose(makePose(), c, t)
@@ -899,6 +897,42 @@ function dash(k: Kit, id: RoleId, way: 'f' | 'b' | 'l' | 'r'): PoseClip {
   })
 }
 
+/** A soft slide away, the arms drawing the mist closed behind it. */
+function mistStep(k: Kit): PoseClip {
+  const T = 0.7
+  const idle = poseAt(ready(k), 0)
+  const at = prints(idle, k.rest)
+  const [dx, dz] = [-0.75, -1.25]
+  const go = curve([0, 0], [0.08, 0.02], [0.24, 0.36], [0.44, 0.86], [0.56, 0.98], [T, 1])
+  const steps = at.map((f, i) => {
+    const [off, on] = i ? [0.05, 0.36] : [0.2, 0.52]
+    return [{ from: 0, to: off, x: f.x, z: f.z, yaw: f.yaw }, { from: on, to: T, x: f.x + dx, z: f.z + dz, yaw: f.yaw }]
+  })
+  const style: StepStyle = { lift: 0.05, off: 24, on: 14 }
+  const body = curve([0, 0, 0, 0, 0], [0.12, -0.12, 9, 0, 0.6], [0.32, -0.13, -4, -26, 1], [0.5, -0.1, 3, 14, 0.8], [T, 0, 0, 0, 0])
+  return make('water.mist', T, false, (p, t, root) => {
+    const u = go(t)[0]
+    root[0] = dx * u
+    root[2] = dz * u
+    const [down, pitch, yaw, arms] = body(t)
+    copyPose(p, idle)
+    p.hips[1] += down / k.rest.leg
+    turnBy(p, BONE.pelvis, yaw * 0.5, pitch * 0.3, 0)
+    bend(p, yaw * 0.5, pitch * 0.7, 0)
+    nod(p, -yaw * 0.8, -pitch * 0.6)
+    placeJoints(J, p, k.rest, FINGER_START)
+    const w = (t / T) * Math.PI * 2
+    for (const s of [0, 1] as const) {
+      const x = s ? -1 : 1
+      const h = (s ? BONE.handR : BONE.handL) * 3
+      // out from the hips, up and round, together in front of the face, down
+      const to = [x * (0.2 + 0.26 * Math.sin(w * 0.8 + 0.3)), 1.18 + down + 0.3 * -Math.cos(w * 0.9), 0.34 - 0.08 * Math.sin(w)]
+      solveArm(p, J, s, [mix(J.pos[h], to[0], arms), mix(J.pos[h + 1], to[1], arms), mix(J.pos[h + 2], to[2], arms)], [x, -0.6, -0.2])
+    }
+    standOn(p, k.rest, root, step(steps[0], t, style), step(steps[1], t, style), 0.7)
+  })
+}
+
 /** Under the blow: the knees fold, the trunk dips and slips to the side, the hands stay up. */
 function duck(k: Kit): PoseClip {
   const idle = poseAt(ready(k), 0)
@@ -1206,6 +1240,354 @@ const GUARDS: Record<'earth' | 'water' | 'fire' | 'air', (k: Kit) => PoseClip> =
     }, (w, s) => ({ hips: add(s.hips, [0.01 * Math.sin(w), 0.006 * Math.cos(w), 0.008 * Math.cos(w)]), chest: [-54 + 4 * Math.sin(w), -9, 2 * Math.sin(w)], handL: add(s.handL!, [0.05 * Math.sin(w), 0.035 * Math.cos(w), 0]), handR: add(s.handR!, [0.05 * Math.sin(w + 2.4), 0.04 * Math.cos(w + 2.4), 0]) })),
 }
 
+/** Part of the way from one standing figure to another: the body is mixed, each foot goes from its one place to its
+ *  other, lifted over the ground when they are apart. */
+function between(p: Pose, a: Pose, b: Pose, w: number, rest: RigRest): Pose {
+  if (w <= 0) return copyPose(p, a)
+  if (w >= 1) return copyPose(p, b)
+  const fa = prints(a, rest)
+  const ka = [kneeYaw(J, 0), kneeYaw(J, 1)]
+  const fb = prints(b, rest)
+  const kb = [kneeYaw(J, 0), kneeYaw(J, 1)]
+  mixPose(p, a, b, w)
+  placeJoints(J, p, rest, FINGER_START)
+  for (const s of [0, 1] as const) {
+    const f = mixFoot(fa[s], fb[s], w)
+    f.up = Math.max(0, f.up) + Math.min(0.08, 0.3 * Math.hypot(fa[s].x - fb[s].x, fa[s].z - fb[s].z)) * Math.sin(Math.PI * w)
+    setFoot(p, J, rest, s, f, mix(ka[s], kb[s], w))
+  }
+  return p
+}
+
+/** A clip that comes out of the pose `first` and goes into the pose `last`. */
+function ended(c: PoseClip, rest: RigRest, first: Pose | null, into: number, last: Pose | null, out: number): PoseClip {
+  const x = makePose()
+  return over(c, (p, t) => {
+    const a = first ? 1 - ramp(t, 0, into) : 0
+    if (a > 0) between(p, copyPose(x, p), first!, a, rest)
+    const b = last ? ramp(t, c.duration - out, c.duration) : 0
+    if (b > 0) between(p, copyPose(x, p), last!, b, rest)
+  })
+}
+
+type Keys = readonly (readonly [number, number])[]
+/** A kata on a move's own clock, out of the ready stance and back into it. */
+function kata(k: Kit, c: PoseClip, name: string, keys: Keys, into = 0.18, out = 0.3): PoseClip {
+  const r = poseAt(ready(k), 0)
+  return settle(ended(timed(c, name, false, ...keys), k.rest, r, into, r, out), k.rest, false)
+}
+
+/** A whole Bend move, as it is. */
+const whole = (k: Kit, name: string, role: string, ...or: string[]): PoseClip => {
+  const c = k.clip(name, ...or)
+  return cutClip(c, role, 0, c.duration)
+}
+
+/** The body of one clip over the legs of another. */
+function layered(name: string, seconds: number, legs: (t: number) => Pose, body: (t: number) => Pose, w: (t: number) => number, more?: (p: Pose, t: number) => void): PoseClip {
+  const a = makePose()
+  const b = makePose()
+  return make(name, seconds, false, (p, t) => {
+    copyPose(a, legs(t))
+    copyPose(b, body(t))
+    layerPose(p, a, b, w(t))
+    more?.(p, t)
+  })
+}
+
+const GAUNTLETS = 'Bend_E04_RockGauntlets_UppercutHammer_v01'
+const RIDE = 'BendWS_S03_StoneRide_v02'
+
+/** The left hook between the uppercut and the hammer, on the gauntlets' own legs. */
+function hook(k: Kit): PoseClip {
+  const g = k.clip(GAUNTLETS, COMBAT)
+  const from = poseAt(g, frame(34))
+  const to = poseAt(g, frame(30))
+  const m = mirrorClip(k.clip('Melee_Hook'), 'hook')
+  const time = curve([0, 0.02], [0.17, 0.17], [0.29, 0.27], [0.42, 0.33], [0.7, 0.47])
+  const x = makePose()
+  const y = makePose()
+  const w = curve([0, 0], [0.14, 0.95], [0.34, 0.95], [0.7, 0])
+  const hip = curve([0, 0, 0, 0], [0.16, 24, -0.05, 0], [0.3, -26, -0.1, 0.08], [0.45, -18, -0.07, 0.05], [0.7, 0, 0, 0])
+  return layered('earth.gauntlets.hook', 0.7, (t) => between(x, from, to, ramp(t, 0.3, 0.7), k.rest), (t) => hands(samplePose(y, m, time(t)[0]), from), (t) => w(t)[0], (p, t) => {
+    const [yaw, down, fwd] = hip(t)
+    overFeet(p, k.rest, () => {
+      turnBy(p, BONE.pelvis, yaw, 0, 0)
+      bend(p, 0, -22 * w(t)[0] * ramp(t, 0.2, 0.32), 0)
+      nod(p, 0, 12 * w(t)[0] * ramp(t, 0.2, 0.32))
+      p.hips[1] += down / k.rest.leg
+      p.hips[2] += fwd / k.rest.leg
+    })
+  })
+}
+
+/** Standing on the slab: knees and hips take up the ground, the arms keep the balance; `lean` degrees to the left (+). */
+function riding(k: Kit, id: RoleId, lean: number): PoseClip {
+  const base = poseAt(k.clip(RIDE, 'Kata_Fly_Surf_Loop'), 1.2)
+  const s = Math.sign(lean)
+  const a = Math.abs(lean)
+  return make(id, 1, true, (p, t) => {
+    const w = t * Math.PI * 2
+    copyPose(p, base)
+    overFeet(p, k.rest, () => {
+      p.hips[1] += (-0.03 - a * 0.002 + 0.016 * Math.sin(2 * w)) / k.rest.leg
+      p.hips[0] += (s * a * 0.0058 + 0.02 * Math.sin(w)) / k.rest.leg
+      p.hips[2] += (0.012 * Math.cos(2 * w)) / k.rest.leg
+      turnBy(p, BONE.pelvis, 0, 0, -lean * 0.35 - 2 * Math.sin(w))
+      bend(p, lean * 0.4, 3 * Math.sin(2 * w + 0.8), -lean * 0.75 + 3.5 * Math.sin(w - 0.4))
+      nod(p, lean * 0.3, -2 * Math.sin(2 * w + 0.5), lean * 0.75 - 2 * Math.sin(w - 0.8))
+      // the arm on the inside dips to the ground, the other one rises against it
+      turnBy(p, BONE.armL, 0, 4 * Math.sin(w), -lean * 0.9 + 5 * Math.sin(w - 0.9))
+      turnBy(p, BONE.armR, 0, -4 * Math.sin(w), -lean * 0.9 + 5 * Math.sin(w - 0.9))
+    })
+  })
+}
+
+/** On the crest of a wave: low and side-on, rolling with the swell. */
+function waveSurf(k: Kit): PoseClip {
+  const base = poseAt(k.clip('Kata_Fly_Surf_Loop', 'Kata_Fly_Spout_Loop'), 0)
+  return make('water.surf', 1.2, true, (p, t) => {
+    const w = (t / 1.2) * Math.PI * 2
+    copyPose(p, base)
+    overFeet(p, k.rest, () => {
+      p.hips[1] += (0.05 + 0.03 * Math.sin(w)) / k.rest.leg
+      p.hips[0] += (0.03 * Math.sin(w + 1)) / k.rest.leg
+      p.hips[2] += (0.035 * Math.cos(w)) / k.rest.leg
+      turnBy(p, BONE.pelvis, -14, 3 * Math.cos(w), 5 * Math.sin(w + 0.6))
+      bend(p, 6 * Math.sin(w), 6 + 5 * Math.sin(w - 0.6), 7 * Math.sin(w + 0.3))
+      nod(p, 10, -5 - 4 * Math.sin(w - 0.9), -8 * Math.sin(w))
+      turnBy(p, BONE.armL, 0, 9 * Math.sin(w - 0.8), 13 * Math.sin(w - 1.1))
+      turnBy(p, BONE.armR, 0, -9 * Math.sin(w - 0.8), -13 * Math.sin(w - 1.1))
+      turnBy(p, BONE.foreL, 0, 0, 12 * Math.sin(w - 1.9))
+      turnBy(p, BONE.foreR, 0, 0, -12 * Math.sin(w - 1.9))
+    })
+  })
+}
+
+/** The jet held and swept from the right to the left over feet that stay. */
+function jetSweep(k: Kit): PoseClip {
+  const c = k.clip('BendWS_W01_WaterJet_v02', 'Kata_WaterJet')
+  const u = c.duration / 1.4
+  const o = timed(c, 'water.jet.sweep', false, [0, 0], [0.5, frame(16) * u], [0.62, frame(21) * u], [1.2, frame(28) * u], [1.6, c.duration])
+  const yaw = curve([0, 0], [0.42, -34], [0.62, -40], [1.15, 40], [1.26, 38], [1.6, 0])
+  return over(o, (p, t) => {
+    const a = yaw(t)[0]
+    overFeet(p, k.rest, () => {
+      turnBy(p, BONE.pelvis, a * 0.4, 0, 0)
+      bend(p, a * 0.6, 0, a * 0.06)
+      nod(p, a * 0.12, 0)
+      p.hips[1] -= (0.045 * ramp(t, 0.35, 0.62) * (1 - ramp(t, 1.2, 1.5))) / k.rest.leg
+      p.hips[0] += (a * 0.0009) / k.rest.leg
+    })
+  })
+}
+
+/** Pulled back to the hip and held there while it charges, then thrown with the whole body. */
+function chargedSlab(k: Kit): PoseClip {
+  const c = k.clip('Bend_E03_SlabShot_v01', 'Kata_Cannon')
+  const o = timed(c, 'earth.slab.charged', false, [0, 0], [0.24, frame(6)], [0.55, frame(13)], [0.86, frame(15)], [1.02, frame(20)], [1.6, c.duration])
+  const coil = curve([0, 0], [0.3, 0.2], [0.62, 1], [0.88, 1.1], [1.0, -0.55], [1.14, -0.35], [1.6, 0])
+  return over(o, (p, t) => {
+    const w = coil(t)[0]
+    // it shakes with what it is holding
+    const shake = Math.sin(t * 62) * 0.006 * ramp(t, 0.5, 0.8) * (1 - ramp(t, 0.86, 0.94))
+    overFeet(p, k.rest, () => {
+      p.hips[1] -= (0.085 * Math.abs(w)) / k.rest.leg
+      p.hips[2] -= (0.06 * w) / k.rest.leg
+      p.hips[0] += shake / k.rest.leg
+      turnBy(p, BONE.pelvis, -10 * w, 0, 0)
+      bend(p, -16 * w, 3 * w, 0)
+      nod(p, 22 * w, -2 * w)
+    })
+  })
+}
+
+/** Out of a crouch flat into the air on two jets, and a skid to land. */
+function jetDash(k: Kit): PoseClip {
+  const T = 0.6
+  const idle = poseAt(ready(k), 0)
+  const jet = poseAt(k.clip('Kata_Fly_Jet_Loop', 'Sword_Dash'), 0)
+  const go = curve([0, 0], [0.07, 0.02], [0.16, 0.24], [0.34, 0.76], [0.44, 0.94], [T, 1])
+  const at = prints(idle, k.rest)
+  const w = curve([0, 0], [0.08, 0.15], [0.17, 1], [0.32, 1], [0.44, 0.12], [T, 0])
+  const body = curve([0, 0, 0], [0.07, -0.2, 18], [0.17, 0.02, 12], [0.33, 0.02, 6], [0.44, -0.24, -12], [0.52, -0.16, -4], [T, 0, 0])
+  return make('fire.dash', T, false, (p, t, root) => {
+    root[2] = 4 * go(t)[0]
+    const [down, pitch] = body(t)
+    mixPose(p, idle, jet, w(t)[0])
+    p.hips[1] += down / k.rest.leg
+    bend(p, 0, pitch, 0)
+    nod(p, 0, -pitch * 0.7)
+    placeJoints(J, p, k.rest, FINGER_START)
+    const own = [footing(J, k.rest, 0), footing(J, k.rest, 1)]
+    for (const s of [0, 1] as const) {
+      const off = s ? 0.12 : 0.07
+      const hold = { ...seen(at[s], root), tip: 0.7 * ramp(t, 0.02, off) }
+      const land = { ...at[s], z: at[s].z + 0.1 * (1 - ramp(t, 0.42, T)), tip: -0.3 * (1 - ramp(t, 0.44, 0.52)) }
+      const air = { ...own[s], up: Math.max(0.1, own[s].up) }
+      const f = t < 0.3 ? mixFoot(hold, air, ramp(t, off - 0.02, off + 0.1)) : mixFoot(air, land, ramp(t, 0.31, 0.43))
+      setFoot(p, J, k.rest, s, f, f.yaw * 0.5)
+    }
+  })
+}
+
+/** Once round on the ball of the right foot, the arms out, the left leg flying low. */
+function cyclone(k: Kit): PoseClip {
+  const T = 1.1
+  const idle = poseAt(ready(k), 0)
+  const wide = poseAt(k.clip('Kata_AirWall', 'Kata_Fly_Spout_Loop'), 0.38)
+  const at = prints(idle, k.rest)
+  const yaw = curve([0, 0], [0.2, -0.06], [0.42, 0.18], [0.72, 0.82], [0.88, 0.98], [T, 1])
+  const w = curve([0, 0], [0.22, 0.25], [0.45, 1], [0.7, 1], [T, 0])
+  const pin = at[1]
+  return make('air.cyclone', T, false, (p, t, root) => {
+    const a = yaw(t)[0] * Math.PI * 2
+    const u = w(t)[0]
+    mixPose(p, idle, wide, u)
+    p.hips[1] += (-0.09 * ramp(t, 0.05, 0.25) * (1 - ramp(t, 0.3, 0.45)) - 0.05 * ramp(t, 0.72, 0.85) * (1 - ramp(t, 0.9, T))) / k.rest.leg
+    bend(p, 0, -4 * u, 4 * u)
+    // the standing foot comes in under the body and the body goes round it
+    const f: Footing = { x: mix(pin.x, -0.05, u), z: mix(pin.z, 0, u), yaw: mix(pin.yaw, -0.1, u), up: 0, tip: 0.55 * u + 0.25 * (1 - u) * ramp(t, 0.1, 0.3) * (1 - ramp(t, 0.85, T)) }
+    const c = Math.cos(a)
+    const s = Math.sin(a)
+    root[3] = a
+    root[0] = pin.x - (f.x * c + f.z * s)
+    root[2] = pin.z - (-f.x * s + f.z * c)
+    const l: Footing = { x: mix(at[0].x, 0.26, u), z: mix(at[0].z, -0.34, u), yaw: mix(at[0].yaw, 0.7, u), up: 0.2 * u, tip: 0.7 * u }
+    placeJoints(J, p, k.rest, FINGER_START)
+    setFoot(p, J, k.rest, 0, l, l.yaw)
+    setFoot(p, J, k.rest, 1, f, f.yaw)
+  })
+}
+
+/** Sitting on a spinning ball of air, the arms for balance. */
+function scooter(k: Kit): PoseClip {
+  const sit = poseAt(k.clip('Kata_Charge_Air_Loop', 'NinjaJump_Idle_Loop'), 0)
+  const arms = poseAt(k.clip('Kata_Fly_Surf_Loop', 'Kata_Fly_Spout_Loop'), 0)
+  return make('air.scooter', 1, true, (p, t) => {
+    const w = t * Math.PI * 2
+    copyPose(p, sit)
+    mixPose(p, p, arms, 0.75, MASK.arms)
+    p.hips[1] += (0.02 * Math.sin(2 * w)) / k.rest.leg
+    p.hips[0] += (0.025 * Math.sin(w)) / k.rest.leg
+    turnBy(p, BONE.pelvis, 0, 9 + 2 * Math.cos(2 * w), 4 * Math.sin(w))
+    bend(p, 4 * Math.sin(w), 5 - 2 * Math.cos(2 * w), 5 * Math.sin(w + 0.4))
+    nod(p, 0, -12, -7 * Math.sin(w + 0.2))
+    turnBy(p, BONE.armL, 0, 0, -9 + 8 * Math.sin(w - 0.8))
+    turnBy(p, BONE.armR, 0, 0, 9 + 8 * Math.sin(w - 0.8))
+    turnBy(p, BONE.calfL, 0, 6 * Math.sin(w), 0)
+    turnBy(p, BONE.calfR, 0, -6 * Math.sin(w), 0)
+  })
+}
+
+/** Down out of the air, both palms into the ground, and up again. */
+function airSlam(k: Kit): PoseClip {
+  const c = k.clip('NinjaJump_Land', 'Jump_Land')
+  const r = poseAt(ready(k), 0)
+  const o = timed(c, 'air.slam', false, [0, 0], [0.3, 0.05], [0.42, 0.18], [0.72, 0.32], [1.1, 0.85])
+  const body = curve([0, 0, 0, 0], [0.24, 0, -10, 1], [0.42, 1, 26, 0], [0.7, 0.9, 20, 0], [0.92, 0, 0, 0], [1.1, 0, 0, 0])
+  over(o, (p, t) => {
+    const [w, pitch, high] = body(t)
+    p.hips[1] += (0.34 * (1 - ramp(t, 0.24, 0.4))) / k.rest.leg
+    overFeet(p, k.rest, () => {
+      bend(p, 0, pitch, 0)
+      nod(p, 0, -pitch * 0.8)
+      if (w > 0) p.hips[1] -= (0.07 * w) / k.rest.leg
+    })
+    placeJoints(J, p, k.rest, FINGER_START)
+    for (const s of [0, 1] as const) {
+      const x = s ? -1 : 1
+      const h = (s ? BONE.handR : BONE.handL) * 3
+      const own = [J.pos[h], J.pos[h + 1], J.pos[h + 2]]
+      const up = [0.26 * x, 1.75 + p.hips[1] * k.rest.leg, 0.1]
+      const down = [0.2 * x, 0.09, 0.42]
+      const at = (i: number): number => mix(mix(own[i], up[i], clamp01(high)), down[i], clamp01(w))
+      solveArm(p, J, s, [at(0), at(1), at(2)], [x, -0.2 + high, -0.4])
+    }
+  })
+  return settle(ended(o, k.rest, null, 0, r, 0.32), k.rest, false)
+}
+
+/** Everything thrown out in front, then hauled in to the hip. */
+function vacuum(k: Kit): PoseClip {
+  const c = k.clip('Kata_Cannon', 'Kata_Palm')
+  const r = poseAt(ready(k), 0)
+  const o = timed(c, 'air.vacuum', false, [0, 0.36], [0.26, 0.52], [0.42, 0.5], [0.66, 0.3], [0.86, 0.22], [1.1, 0.12])
+  over(o, (p, t) => {
+    const pull = ramp(t, 0.42, 0.68) * (1 - ramp(t, 0.8, 1.1))
+    const out = ramp(t, 0.05, 0.28) * (1 - ramp(t, 0.4, 0.6))
+    overFeet(p, k.rest, () => {
+      p.hips[2] += (0.07 * out - 0.12 * pull) / k.rest.leg
+      p.hips[1] -= (0.05 * out + 0.07 * pull) / k.rest.leg
+      turnBy(p, BONE.pelvis, -14 * pull, 0, 0)
+      bend(p, -20 * pull, 7 * out - 9 * pull, 0)
+      nod(p, 30 * pull, -5 * out + 6 * pull)
+    })
+  })
+  return settle(ended(o, k.rest, r, 0.2, r, 0.3), k.rest, false)
+}
+
+/** One big turn of both hands with the whole body behind it: what came in goes round and out again. */
+function deflect(k: Kit): PoseClip {
+  const r = poseAt(ready(k), 0)
+  const arms = hands(poseAt(ready(k), 0), poseAt(k.clip('Kata_Palm'), 0.3))
+  const s: Stance = { arms, left: [0.13, 0.26, 10], right: [-0.16, -0.2, -52], hips: [0, -0.15, -0.02], pelvis: [-20, 2, 0], chest: [-24, 4, 0] }
+  const turn = curve([0, 0], [0.16, 0.12], [0.5, 0.95], [0.8, 1.05])
+  const yaw = curve([0, -24, 0], [0.18, -44, -0.03], [0.44, 26, 0.03], [0.6, 18, 0.05], [0.8, -20, 0])
+  const o = make('air.deflect', 0.8, false, (p, t) => {
+    const w = turn(t)[0] * Math.PI * 2 + 2.3
+    const [a, side] = yaw(t)
+    const push = ramp(t, 0.4, 0.52)
+    const hl: V3 = [0.07 + 0.25 * Math.cos(w) + side, 1.24 + 0.27 * Math.sin(w), 0.4 + 0.12 * push]
+    const hr: V3 = [-0.05 - 0.24 * Math.cos(w) + side, 1.22 - 0.26 * Math.sin(w), 0.36 + 0.14 * push]
+    stand(p, k.rest, { ...s, hips: add(s.hips, [side, -0.02 * Math.sin(Math.PI * clamp01(t / 0.6)), 0.05 * push]), pelvis: [a * 0.6, 2, 0], chest: [a, 4, -a * 0.1], head: [0, 0], handL: hl, handR: hr, elbowL: [0.9, -0.6, -0.1], elbowR: [-0.9, -0.6, -0.1] })
+  })
+  return settle(ended(o, k.rest, r, 0.16, r, 0.26), k.rest)
+}
+
+/** Two slow circles gather the charge between the hands, then it is drawn and let go. */
+function lightning(k: Kit): PoseClip {
+  const r = poseAt(ready(k), 0)
+  const c = k.clip('Kata_Lightning', 'Kata_Palm')
+  const s: Stance = { arms: poseAt(ready(k), 0), left: [0.13, 0.25, 8], right: [-0.15, -0.2, -48], hips: [0, -0.12, 0], pelvis: [-16, 3, 0], chest: [-20, 4, 0] }
+  const p1 = makePose()
+  const p2 = makePose()
+  const time = curve([0, 0.12], [0.6, 0.16], [0.8, 0.3], [0.94, 0.42], [1.04, 0.52], [1.3, 0.87])
+  const o = make('fire.lightning', 1.3, false, (p, t) => {
+    samplePose(p, c, time(t)[0])
+    const w = 1 - ramp(t, 0.5, 0.74)
+    if (w <= 0) return
+    const a = 1.2 + t * 9.6
+    const b = Math.sin(t * 9.6)
+    stand(p1, k.rest, {
+      ...s, chest: [-20 + 12 * b, 4, 0], hips: add(s.hips, [0.015 * b, 0, 0]),
+      handL: [0.13 + 0.2 * Math.cos(a), 1.22 + 0.22 * Math.sin(a), 0.4], handR: [-0.13 - 0.2 * Math.cos(a + 0.5), 1.2 - 0.22 * Math.sin(a + 0.5), 0.36], elbowL: [1, -0.7, 0], elbowR: [-1, -0.7, 0],
+    })
+    between(p, copyPose(p2, p), p1, w, k.rest)
+  })
+  return settle(ended(o, k.rest, r, 0.2, r, 0.24), k.rest, false)
+}
+
+/** Fist into palm, a bow with the eyes down, and up again. */
+function salute(k: Kit): PoseClip {
+  const T = 2
+  const r = poseAt(ready(k), 0)
+  const arms = hands(poseAt(k.clip('Kata_Palm'), 0.3), poseAt(k.clip('Kata_Kamae_Loop'), 0))
+  const s: Stance = { arms, left: [0.075, 0.01, 10], right: [-0.075, 0, -10], hips: [0, -0.004, 0], pelvis: [0, 0, 0], chest: [0, 0, 0] }
+  const bow = curve([0, 0], [0.55, 0], [0.95, 1], [1.2, 1], [1.6, 0], [T, 0])
+  const o = make('air.emote', T, false, (p, t) => {
+    const b = bow(t)[0]
+    const lift = ramp(t, 0.1, 0.5)
+    const a = b * 34 * RAD
+    // the hands stay in front of the breastbone as it goes down
+    const y = 0.32 * Math.cos(a) - 0.3 * Math.sin(a)
+    const z = 0.32 * Math.sin(a) + 0.3 * Math.cos(a)
+    const at = (x: number, d: number): V3 => [x, 0.97 + y - (1 - lift) * 0.1, z - 0.06 * b + d]
+    stand(p, k.rest, { ...s, hips: [0, -0.004 - 0.01 * b, -0.07 * b], pelvis: [0, 16 * b, 0], chest: [0, 34 * b, 0], head: [0, 40 * b], handL: at(0.075, 0.01), handR: at(-0.085, 0), elbowL: [1, -0.45, -0.2], elbowR: [-1, -0.45, -0.2] })
+  })
+  return settle(ended(o, k.rest, r, 0.42, r, 0.4), k.rest)
+}
+
 const RECIPES: Partial<Record<RoleId, Recipe>> = {
   // ---- locomotion
   'idle.earth': (k) => ({ clip: STANCES.earth(k) }),
@@ -1268,6 +1650,127 @@ const RECIPES: Partial<Record<RoleId, Recipe>> = {
     return { clip: cutClip(c, 'breakfree', 0, c.duration), fx: [['crack', frame(8)], ['burst', frame(32)]], strike: frame(32) }
   },
   recover: (k) => ({ clip: recover(k), strike: 0.4 }),
+  // ---- earth
+  'earth.splitstone': (k) => ({ clip: whole(k, 'Bend_E01_Splitstone_v01', 'earth.splitstone', 'Kata_LiftThrow'), fx: [['wedge', frame(20)], ['split', frame(24)]] }),
+  'earth.wall': (k) => ({ clip: whole(k, 'Bend_E02_StoneWall_v01', 'earth.wall', 'Kata_EarthWall'), fx: [['stomp', frame(14)], ['wall', frame(22)]], strike: frame(22) }),
+  'earth.slab': (k) => ({ clip: whole(k, 'Bend_E03_SlabShot_v01', 'earth.slab', 'Kata_Cannon'), fx: [['slab', frame(6)], ['launch', frame(20)]], strike: frame(20) }),
+  'earth.slab.charged': (k) => ({ clip: chargedSlab(k), fx: [['slab', 0.24], ['launch', 1.02]], strike: 1.02 }),
+  'earth.gauntlets': (k) => ({ clip: cutClip(k.clip(GAUNTLETS, 'Kata_Armour'), 'earth.gauntlets', 0, frame(20)), fx: [['gloves', frame(13)]], combo: 0.5 }),
+  'earth.gauntlets.uppercut': (k) => ({ clip: cutClip(k.clip(GAUNTLETS, 'Kata_PillarRise'), 'earth.gauntlets.uppercut', frame(15), frame(34)), fx: [['uppercut', frame(11)]], combo: 0.4 }),
+  'earth.gauntlets.hook': (k) => ({ clip: hook(k), fx: [['hook', 0.29]], combo: 0.4 }),
+  'earth.gauntlets.hammer': (k) => ({ clip: cutClip(k.clip(GAUNTLETS, 'Kata_LiftThrow'), 'earth.gauntlets.hammer', frame(30), frame(58)), fx: [['hammer', frame(12)], ['off', frame(20)]] }),
+  'stone.block': (k) => ({ clip: whole(k, 'Bend_S01_EarthBlock_v01', 'stone.block', 'Kata_EarthWall'), fx: [['block', frame(12)], ['push', frame(30)], ['off', frame(36)]] }),
+  'stone.spikes': (k) => ({ clip: whole(k, 'Bend_S02_MountainSpikes_v01', 'stone.spikes', 'Kata_GroundWave'), fx: [['spikes', frame(18)], ['wave2', frame(29)]] }),
+  'stone.spikes.line': (k) => ({ clip: kata(k, k.clip('Kata_StompPunch'), 'stone.spikes.line', [[0, 0], [0.34, 0.17], [0.52, 0.33], [0.8, 0.41], [0.98, 0.58], [1.22, 0.66], [1.6, 0.87]], 0.26, 0.4), fx: [['spikes', 0.52], ['wave2', 0.96]] }),
+  'stone.ride.mount': (k) => ({ clip: cutClip(k.clip(RIDE, 'Kata_EarthWall'), 'stone.ride.mount', 0, frame(21)), fx: [['ride', frame(14)]] }),
+  'stone.ride.surf': (k) => ({ clip: riding(k, 'stone.ride.surf', 0) }),
+  'stone.ride.leanL': (k) => ({ clip: riding(k, 'stone.ride.leanL', 24) }),
+  'stone.ride.leanR': (k) => ({ clip: riding(k, 'stone.ride.leanR', -24) }),
+  'stone.ride.dismount': (k) => {
+    const c = k.clip(RIDE, 'Jump_Land')
+    return { clip: cutClip(c, 'stone.ride.dismount', c.duration - frame(28), c.duration), fx: [['land', frame(15)]] }
+  },
+  'earth.stomp': (k) => {
+    const c = joined('earth.stomp', [{ c: k.clip('Kata_StompPunch'), from: 0, to: 0.36, seconds: 0.4 }, { c: k.clip('Kata_Armour'), from: 0.2, to: 0.7, seconds: 0.6 }], 0.12)
+    const r = poseAt(ready(k), 0)
+    return { clip: settle(ended(c, k.rest, r, 0.16, r, 0.34), k.rest, false), fx: [['stomp', 0.37]] }
+  },
+  'earth.boulder': (k) => ({ clip: kata(k, k.clip('Kata_LiftThrow'), 'earth.boulder', [[0, 0], [0.34, 0.2], [0.5, 0.26], [0.82, 0.52], [0.96, 0.57], [1.1, 0.7], [1.4, 1.03]], 0.24, 0.3), fx: [['lift', 0.5], ['throw', 1.06]], strike: 1.06 }),
+  'earth.fissure': (k) => ({ clip: kata(k, k.clip('Kata_AxeKick'), 'earth.fissure', [[0, 0], [0.3, 0.17], [0.42, 0.25], [0.56, 0.39], [0.92, 0.5], [1.3, 0.73]], 0.2, 0.34), fx: [['crack', 0.55]] }),
+  'earth.pillar': (k) => ({ clip: kata(k, k.clip('Kata_Rise'), 'earth.pillar', [[0, 0], [0.3, 0.2], [0.46, 0.32], [0.64, 0.5], [0.88, 0.66], [1.2, 0.93]], 0.2, 0.3), fx: [['pillar', 0.62]] }),
+  'earth.shield': (k) => {
+    const c = joined('earth.shield', [{ c: k.clip('Kata_EarthWall'), from: 0, to: 0.52, seconds: 0.68 }, { c: k.clip('Kata_Cannon'), from: 0.3, to: 0.83, seconds: 0.62 }], 0.2)
+    const r = poseAt(ready(k), 0)
+    return { clip: settle(ended(c, k.rest, r, 0.2, r, 0.28), k.rest, false), fx: [['wall', 0.42], ['push', 0.93]], strike: 0.42 }
+  },
+  'earth.finisher': (k) => {
+    const c = timed(k.clip('Sword_Heavy_Combo', 'Kata_LiftThrow'), 'earth.finisher', false, [0, 1.85], [0.5, 2.13], [0.72, 2.3], [0.92, 2.46], [1.04, 2.61], [1.2, 2.9], [1.5, 3.1], [2, 3.7])
+    const r = poseAt(ready(k), 0)
+    return { clip: settle(ended(c, k.rest, r, 0.36, r, 0.4), k.rest, false), fx: [['slam', 1.06]] }
+  },
+  // ---- water and ice
+  'water.jet': (k) => ({ clip: whole(k, 'BendWS_W01_WaterJet_v02', 'water.jet', 'Kata_WaterJet'), fx: [['gather', frame(8)], ['jet', frame(21)], ['off', frame(29)]], strike: frame(21) }),
+  'water.jet.sweep': (k) => ({ clip: jetSweep(k), fx: [['gather', 0.25], ['jet', 0.62], ['off', 1.22]], strike: 0.62 }),
+  'ice.wall': (k) => ({ clip: whole(k, 'BendWS_W02_IceWall_v02', 'ice.wall', 'Kata_WaterWall'), fx: [['gather', frame(8)], ['waterWall', frame(20)], ['freeze', frame(30)]], strike: frame(30) }),
+  'ice.spikes': (k) => ({ clip: whole(k, 'BendWS_W03_IceSpikes_v02', 'ice.spikes', 'Kata_Barrage'), fx: [['gather', frame(6)], ['right', frame(16)], ['left', frame(21)], ['right', frame(26)]], strike: frame(16) }),
+  'ice.spikes.barrage': (k) => {
+    const c = k.clip('BendWS_W03_IceSpikes_v02', 'Kata_Barrage')
+    const u = c.duration / 1.5
+    const at = (f: number) => frame(f) * u
+    return {
+      clip: joined('ice.spikes.barrage', [{ c, from: 0, to: at(29), seconds: 0.78 }, { c, from: at(13), to: c.duration, seconds: 0.92 }], 0.1),
+      fx: [['gather', 0.14], ['right', 0.42], ['left', 0.56], ['right', 0.7], ['right', 0.86], ['left', 1.0], ['right', 1.14]],
+      strike: 0.42,
+    }
+  },
+  'water.tide.sphere': (k) => ({ clip: cutClip(k.clip('BendWS_W04_TidalRush_v02', 'Kata_Tide'), 'water.tide.sphere', 0, frame(24)), fx: [['sphere', frame(5)]], combo: 0.5 }),
+  'water.tide.surge': (k) => ({ clip: cutClip(k.clip('BendWS_W04_TidalRush_v02', 'Kata_Tide'), 'water.tide.surge', frame(18), frame(54)), fx: [['rush', frame(10)]] }),
+  'water.whip.1': (k) => ({ clip: settle(ended(timed(k.clip('Sword_Regular_A'), 'water.whip.1', false, [0, 0.02], [0.19, 0.17], [0.31, 0.3], [0.6, 0.43]), k.rest, poseAt(ready(k), 0), 0.14, null, 0), k.rest, false), fx: [['lash', 0.27]], combo: 0.34 }),
+  'water.whip.2': (k) => ({ clip: settle(timed(k.clip('Sword_Regular_B'), 'water.whip.2', false, [0, 0], [0.2, 0.18], [0.33, 0.31], [0.6, 0.5]), k.rest, false), fx: [['lash', 0.27]], combo: 0.35 }),
+  'water.whip.3': (k) => {
+    const b = k.clip('Sword_Regular_B')
+    const c = timed(k.clip('Sword_Heavy_Combo'), 'water.whip.3', false, [0, 0.9], [0.2, 1.03], [0.33, 1.15], [0.6, 1.21])
+    return { clip: settle(ended(c, k.rest, poseAt(b, 0.5), 0.18, null, 0), k.rest, false), fx: [['lash', 0.28]], combo: 0.36 }
+  },
+  'water.whip.4': (k) => {
+    const c = timed(k.clip('Sword_Regular_C'), 'water.whip.4', false, [0, 0.2], [0.24, 0.42], [0.36, 0.58], [0.44, 0.68], [0.6, 0.85], [0.87, 1.2])
+    return { clip: settle(ended(c, k.rest, poseAt(k.clip('Sword_Heavy_Combo'), 1.21), 0.16, poseAt(ready(k), 0), 0.24), k.rest, false), fx: [['lash', 0.42]] }
+  },
+  'ice.nova': (k) => ({ clip: kata(k, k.clip('Kata_GroundWave'), 'ice.nova', [[0, 0], [0.26, 0.15], [0.44, 0.31], [0.8, 0.48], [1.2, 0.8]], 0.2, 0.32), fx: [['freeze', 0.45]] }),
+  'water.surf': (k) => ({ clip: waveSurf(k) }),
+  'water.ring': (k) => ({ clip: kata(k, k.clip('Kata_AirWall'), 'water.ring', [[0, 0], [0.24, 0.08], [0.5, 0.24], [0.66, 0.36], [0.9, 0.44], [1.2, 0.6]], 0.2, 0.32), fx: [['ring', 0.5]] }),
+  'water.heal': (k) => ({ clip: kata(k, k.clip('Kata_Heal'), 'water.heal', [[0, 0], [0.5, 0.16], [0.85, 0.32], [1.2, 0.5], [1.6, 0.64], [2, 0.87]], 0.4, 0.45), fx: [['heal', 0.95]] }),
+  'water.mist': (k) => ({ clip: mistStep(k), fx: [['mist', 0.12]] }),
+  'ice.prison': (k) => ({ clip: kata(k, k.clip('Kata_IcePrison'), 'ice.prison', [[0, 0], [0.32, 0.09], [0.48, 0.2], [0.85, 0.46], [1.2, 0.67]], 0.2, 0.32), fx: [['freeze', 0.48]] }),
+  'water.finisher': (k) => {
+    const w = k.clip('BendWS_W04_TidalRush_v02', 'Kata_Cannon')
+    const c = joined('water.finisher', [{ c: k.clip('Kata_Tide'), from: 0, to: 0.6, seconds: 1.02 }, { c: w, from: frame(15), to: Math.min(w.duration, frame(54)), seconds: 1.18 }], 0.3)
+    return { clip: settle(ended(c, k.rest, poseAt(ready(k), 0), 0.24, null, 0), k.rest, false), fx: [['gather', 0.3], ['wave', 1.38]], strike: 1.38 }
+  },
+  // ---- fire and air
+  'fire.jab.r': (k) => ({ clip: timed(k.clip('Punch_Cross'), 'fire.jab.r', false, [0, 0.13], [0.09, 0.22], [0.17, 0.36], [0.27, 0.48], [0.47, 0.75]), fx: [['flame', 0.17]], combo: 0.24 }),
+  'fire.jab.l': (k) => {
+    const c = k.clip('Punch_Cross')
+    const m = mirrorClip(c, 'jab')
+    const time = curve([0, 0.13], [0.09, 0.22], [0.17, 0.36], [0.27, 0.48], [0.47, 0.75])
+    const guard = poseAt(c, 0)
+    const w = curve([0, 0], [0.07, 1], [0.27, 1], [0.47, 0])
+    const legs = curve([0, 0, 0], [0.17, 16, 0.05], [0.28, 12, 0.03], [0.47, 0, 0])
+    const y = makePose()
+    return {
+      clip: layered('fire.jab.l', 0.47, () => guard, (t) => samplePose(y, m, time(t)[0]), (t) => w(t)[0], (p, t) => overFeet(p, k.rest, () => {
+        const [yaw, fwd] = legs(t)
+        turnBy(p, BONE.pelvis, -yaw, 0, 0)
+        p.hips[2] += fwd / k.rest.leg
+        p.hips[1] -= (fwd * 0.5) / k.rest.leg
+      })),
+      fx: [['flame', 0.17]],
+      combo: 0.24,
+    }
+  },
+  'fire.kick': (k) => ({ clip: kata(k, k.clip('Kata_SpinKick'), 'fire.kick', [[0, 0], [0.24, 0.19], [0.38, 0.33], [0.5, 0.42], [0.9, 0.8]], 0.12, 0.24), fx: [['flame', 0.37]] }),
+  'fire.arc.r': (k) => ({ clip: kata(k, k.clip('Sword_Attack'), 'fire.arc.r', [[0, 0.1], [0.17, 0.27], [0.28, 0.4], [0.42, 0.56], [0.7, 1.15]], 0.12, 0.26), fx: [['flame', 0.27]], combo: 0.42 }),
+  'fire.arc.l': (k) => ({ clip: kata(k, mirrorClip(k.clip('Sword_Attack'), 'arc'), 'fire.arc.l', [[0, 0.1], [0.17, 0.27], [0.28, 0.4], [0.42, 0.56], [0.7, 1.15]], 0.16, 0.26), fx: [['flame', 0.27]], combo: 0.42 }),
+  'fire.dash': (k) => ({ clip: jetDash(k), fx: [['flame', 0.09]] }),
+  'fire.ball': (k) => ({ clip: kata(k, k.clip('Kata_Cannon'), 'fire.ball', [[0, 0], [0.26, 0.12], [0.44, 0.31], [0.58, 0.46], [0.76, 0.62], [1, 0.83]], 0.16, 0.26), fx: [['gather', 0.26], ['ball', 0.57]], strike: 0.57 }),
+  'fire.lightning': (k) => ({ clip: lightning(k), fx: [['draw', 0.8], ['bolt', 0.98]], strike: 0.98 }),
+  'fire.finisher': (k) => {
+    const c = joined('fire.finisher', [{ c: k.clip('Kata_SpinKick'), from: 0, to: 0.68, seconds: 0.86 }, { c: k.clip('Kata_Cannon'), from: 0.06, to: 0.83, seconds: 1.14 }], 0.24)
+    const r = poseAt(ready(k), 0)
+    return { clip: settle(ended(c, k.rest, r, 0.14, r, 0.32), k.rest, false), fx: [['flame', 0.42], ['blast', 1.45]], strike: 1.45 }
+  },
+  'air.push': (k) => ({ clip: kata(k, k.clip('Kata_Palm'), 'air.push', [[0, 0], [0.16, 0.13], [0.28, 0.27], [0.44, 0.44], [0.7, k.clip('Kata_Palm').duration]], 0.12, 0.24), fx: [['gust', 0.27]], combo: 0.4 }),
+  'air.cyclone': (k) => ({ clip: cyclone(k), fx: [['whirl', 0.42]] }),
+  'air.scooter': (k) => ({ clip: scooter(k) }),
+  'air.leap': (k) => {
+    const c = raise(timed(k.clip('NinjaJump_Start', 'Jump_Start'), 'air.leap', false, [0, 0], [0.14, 0.05], [0.24, 0.13], [0.42, 0.28], [0.9, 0.7]), k.rest)
+    return { clip: ended(c, k.rest, poseAt(ready(k), 0), 0.12, null, 0), fx: [['leap', 0.22]] }
+  },
+  'air.slam': (k) => ({ clip: airSlam(k), fx: [['slam', 0.4]] }),
+  'air.blade': (k) => ({ clip: kata(k, k.clip('Kata_Chop'), 'air.blade', [[0, 0], [0.22, 0.15], [0.32, 0.24], [0.5, 0.4], [0.8, 0.63]], 0.14, 0.26), fx: [['blade', 0.32]], combo: 0.46 }),
+  'air.vacuum': (k) => ({ clip: vacuum(k), fx: [['pull', 0.46]] }),
+  'air.deflect': (k) => ({ clip: deflect(k), fx: [['deflect', 0.4]] }),
+  'air.emote': (k) => ({ clip: salute(k) }),
 }
 
 /** Change every frame of a clip. */
@@ -1337,5 +1840,3 @@ function still(rest: RigRest): PoseClip {
   for (let f = 0; f < c.frames; f++) putPose(c, f, p)
   return c
 }
-
-export const UNUSED = { sampleRoot, layerPose, joined, cutAt }
