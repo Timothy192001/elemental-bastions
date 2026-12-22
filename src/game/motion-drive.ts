@@ -203,6 +203,7 @@ interface Own {
 }
 
 export class MotionDrive {
+  readonly body: MotionBody
   readonly place: DrivePlace = { x: 0, y: 0, z: 0, yaw: 0, ground: () => 0, vx: 0, vz: 0, wishX: 0, wishZ: 0, sprint: false }
   /** the element it bends with now (the Harmonist changes it) */
   element: ElementId
@@ -246,10 +247,8 @@ export class MotionDrive {
   private found = new Map<string, { clip: string; strike: number; length: number } | null>()
   private version = -1
 
-  constructor(
-    readonly body: MotionBody,
-    element: ElementId = 'earth',
-  ) {
+  constructor(body: MotionBody, element: ElementId = 'earth') {
+    this.body = body
     this.element = element
   }
 

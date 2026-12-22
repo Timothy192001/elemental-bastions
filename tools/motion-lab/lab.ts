@@ -28,12 +28,12 @@ addEventListener('error', (e) => errors.push(String(e.message)))
 addEventListener('unhandledrejection', (e) => errors.push(String(e.reason?.stack ?? e.reason)))
 
 // the parts the other hands are writing: the stand-ins of stub.ts play until they are there
-const later = import.meta.glob(['../../src/game/motion-library.ts', '../../src/game/motion-graph.ts', '../../src/game/motion-drive.ts'])
 async function part<T>(file: string): Promise<T | null> {
-  const load = later[`../../src/game/${file}.ts`]
-  if (!load) return null
+  const url = `/src/game/${file}.ts`
+  const there = await fetch(url, { method: 'HEAD' })
+  if (!there.ok || !/javascript/.test(there.headers.get('content-type') ?? '')) return null
   try {
-    return (await load()) as T
+    return (await import(/* @vite-ignore */ url)) as T
   } catch (e) {
     errors.push(`${file}: ${(e as Error).message}`)
     return null
