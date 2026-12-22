@@ -446,6 +446,35 @@ for (const [held, clip] of [[0.8, 'earth.slab.charged'], [0.1, 'earth.slab']] as
   assert.equal(h.input.move!.clip, clip, `held ${held} s`)
 }
 
+// a cast may name a role: an exported finisher plays, on the Art's own time; one that is not there is left out
+for (const real of [true, false]) {
+  const lib = library(real ? ['water.finisher'] : [])
+  const h = listener(lib)
+  const d = new MotionDrive(h.body, 'water')
+  const s = standing()
+  s.cast = 'water.finisher'
+  s.castLead = 0.5
+  d.update(1 / 60, s)
+  assert.equal(h.input.move?.clip ?? '', real ? 'water.finisher' : '')
+  s.cast = ''
+  for (let i = 0; i < 30; i++) d.update(1 / 60, s)
+  if (real) near(h.input.move!.t, lib.get('water.finisher').strike, 1e-6, 'its blow on time')
+}
+// a water bender dodges into the mist, once, when the export brings it; everyone else, and in the air, as ever
+for (const [el, air, real, role] of [['water', false, true, 'water.mist'], ['water', true, true, 'dash.l'], ['water', false, false, 'dash.l'], ['earth', false, true, 'dash.l']] as const) {
+  const h = listener(library(real ? ['water.mist'] : []))
+  const d = new MotionDrive(h.body, el)
+  const s = standing()
+  d.update(1 / 60, s)
+  Object.assign(s, { dodged: true, dodging: true, dodgeAir: air, dodgeRoll: false, dodgeX: 1, dodgeZ: 0, dodgeDur: 0.3 })
+  d.update(1 / 60, s)
+  assert.deepEqual(h.events.pop(), { kind: 'evade', role, seconds: 0.3 })
+  Object.assign(s, { dodged: false, dodgeRolled: true, dodgeRoll: true })
+  const before = h.events.length
+  d.update(1 / 60, s)
+  assert.equal(h.events.length, before + (role === 'water.mist' ? 0 : 1), 'the mist comes once')
+}
+
 // flight, gathering power and a slide are held as long as they last
 {
   const h = listener(library())

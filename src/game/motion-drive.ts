@@ -439,7 +439,10 @@ export class MotionDrive {
       const rolls = s.dodgeRoll && !s.dodgeAir
       const left = s.dodgeDur - (s.dodgeRolled ? MOVE.stepDecide : 0)
       this.own = null
-      this.tell({ kind: 'evade', role: evadeRole(p, rolls), seconds: rolls ? left + DRIVE.rollOut : left })
+      // a water bender goes into the mist, once a dodge, where the export brings it
+      const mist = this.element === 'water' && !s.dodgeAir && this.body.lib.real('water.mist')
+      if (!mist) this.tell({ kind: 'evade', role: evadeRole(p, rolls), seconds: rolls ? left + DRIVE.rollOut : left })
+      else if (s.dodged) this.tell({ kind: 'evade', role: 'water.mist', seconds: left })
     }
     if (s.dashT >= 0) {
       // the dash; a charge goes on after it (twice as long)
@@ -516,7 +519,9 @@ export class MotionDrive {
     } else this.sinceGather += dt
     if (s.cast && !held) {
       const big = this.element === 'earth' && s.cast === 'Kata_Cannon' && this.sinceGather <= after && this.gathered >= atLeast && this.body.lib.real('earth.slab.charged')
-      const f = this.clipFor(s.cast, big ? 'earth.slab.charged' : kataRole(s.cast, this.element), s.castLead)
+      // (a cast may name a role itself: the finishers, which only an export can bring)
+      const role = isRole(s.cast) ? s.cast : big ? 'earth.slab.charged' : kataRole(s.cast, this.element)
+      const f = role !== s.cast || this.body.lib.real(role) ? this.clipFor(s.cast, role, s.castLead) : null
       if (f) this.begin('cast', s.cast, f.clip, strikePlan(f.strike, f.length, s.castLead))
     } else if (step >= 0 && !held && (step !== this.lastStep || this.own?.kind !== 'combo') && !(this.own?.kind === 'cast' && step === this.lastStep)) {
       const blows = COMBOS[this.element]
