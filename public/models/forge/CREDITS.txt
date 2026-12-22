@@ -1,7 +1,13 @@
-The fighters and movements in this folder come from Timothy192001/character-forge, which says of its sources:
+The fighters and movements in this folder come from Timothy192001/character-forge, which says of its sources
+(bending/CREDITS.md there):
 
-All third-party assets are CC0 (free for any use, no credit required):
-- MakeHuman's body, targets, skins, hair and clothes, from the MakeHuman project and the MPFB add-on
-- Quaternius: Universal Animation Library 1 and 2, Universal Base Characters
+Everything third-party in the fighters and moves is CC0 1.0 (public domain: free for any use, no credit required).
+Thank you anyway to:
+- MakeHuman (http://www.makehumancommunity.org): base mesh hm08, body and face shapes and skin weights, and its system
+  skins for the fine unevenness of the skin. (c) 2020 Data Collection AB, Joel Palmius, Jonas Hauquier; CC0 1.0
+- Quaternius, Universal Base Characters: the skeleton's 65 joints and their axes. CC0 1.0
+- Poly Haven (https://polyhaven.com): scans of real cloth and leather for the weave and grain of the clothes,
+  recoloured and made smaller. CC0 1.0
 
-Everything else was made for that project.
+Eyes, hair, skin details, the cut and folds of the clothes, belts, buckles, plates and boots are made by that project's
+own programs. All 109 movements are written by hand there; there is no motion capture and no bought animation in them.
