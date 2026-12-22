@@ -102,6 +102,14 @@ export function planBook(clips: readonly ClipInfo[] = []): PlanBook {
   return book
 }
 
+/** What a move costs this fighter, and seconds until it may use it again: the export's numbers when it has them. */
+export function costOf(s: BendState, id: BendMoveId): number {
+  return s.book[id].cost ?? BEND_MOVES[id].cost
+}
+export function cooldownOf(s: BendState, id: BendMoveId): number {
+  return s.book[id].cooldown ?? BEND_MOVES[id].cooldown
+}
+
 export function newBend(book: PlanBook = planBook()): BendState {
   const cd = {} as Record<BendMoveId, number>
   for (const id of Object.keys(BEND_MOVES) as BendMoveId[]) cd[id] = 0
@@ -173,7 +181,7 @@ export function denies(s: BendState, id: BendMoveId, ctx: BendCtx): BendDeny | n
   if (id === 'break-free') return isHeld(s, ctx) ? (s.cd[id] > 0 ? 'cooldown' : null) : 'held'
   if (isHeld(s, ctx) || ctx.stun > 0) return 'held'
   if (s.cd[id] > 0) return 'cooldown'
-  if (s.stamina < BEND_MOVES[id].cost) return 'stamina'
+  if (s.stamina < costOf(s, id)) return 'stamina'
   if (!ctx.grounded) return 'air'
   return null
 }
@@ -196,8 +204,8 @@ function begin(s: BendState, id: BendMoveId, yaw: number): void {
   s.next = 0
   s.yaw = yaw
   s.serial++
-  s.stamina = Math.max(0, s.stamina - BEND_MOVES[id].cost)
-  s.cd[id] = BEND_MOVES[id].cooldown
+  s.stamina = Math.max(0, s.stamina - costOf(s, id))
+  s.cd[id] = cooldownOf(s, id)
   s.rest = 0
   s.mirrored = false
   if (id === 'dodge') {
@@ -358,7 +366,7 @@ export function thaw(s: BendState, safe = false): void {
 
 /** How far a cooldown has run down, 1 (just used) to 0 (ready). */
 export function cooldownShare(s: BendState, id: BendMoveId): number {
-  return Math.min(1, s.cd[id] / BEND_MOVES[id].cooldown)
+  return Math.min(1, s.cd[id] / cooldownOf(s, id))
 }
 
 /** What the HUD draws for one fighter. */
@@ -387,8 +395,8 @@ export function hudState(s: BendState, ctx: BendCtx): BendHudState {
       id,
       cd: cooldownShare(s, id),
       seconds: s.cd[id],
-      ready: s.cd[id] <= 0 && s.stamina >= BEND_MOVES[id].cost,
-      dear: s.stamina < BEND_MOVES[id].cost,
+      ready: s.cd[id] <= 0 && s.stamina >= costOf(s, id),
+      dear: s.stamina < costOf(s, id),
     })),
   }
 }

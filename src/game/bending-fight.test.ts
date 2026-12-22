@@ -47,13 +47,35 @@ function run(w: BendWorld, f: BendFighter, sec: number, o: { wish?: [number, num
     assert.ok(Math.abs(f.body.x - FIGHT.dodge) < 0.55, `dodge at ${Math.round(1 / dt)} fps: ${f.body.x.toFixed(2)} m`)
     assert.ok(Math.abs(f.body.z) < 0.05)
   }
-  // rooted moves stay put, but for the clip's own small steps
+  // rooted moves stay put whatever the stick says, and every move does with the stick at rest, but for the clip's own
+  // small steps; the others walk on at their share of the pace while the arms work (the same at any frame rate)
   for (const id of ['splitstone', 'stone-wall', 'slab-shot', 'earth-block', 'mountain-spikes', 'water-jet', 'ice-wall', 'ice-spikes'] as BendMoveId[]) {
-    const w = newBendWorld(1)
+    const share = BEND_MOVES[id].stride ?? 0
+    const time = markDelay(defaultPlan(id), defaultPlan(id).marks[0][0]) + 0.3
+    const go = (wish: [number, number], dt: number): BendFighter => {
+      const f = newBendFighter(1, 0)
+      press(f.state, id)
+      run(newBendWorld(1), f, time, { wish, dt })
+      return f
+    }
+    const still = go([0, 0], DT)
+    assert.ok(Math.hypot(still.body.x, still.body.z) < 0.05 && still.legs === 0, `${id} keeps its feet`)
+    for (const dt of [1 / 120, 1 / 30]) {
+      const f = go([1, 0], dt)
+      if (!share) assert.ok(Math.hypot(f.body.x, f.body.z) < 0.05 && f.legs === 0, `${id} is rooted`)
+      else {
+        const full = share * FIGHT.walk * time
+        assert.ok(f.body.x > full * 0.6 && f.body.x < full, `${id} walks on: ${f.body.x.toFixed(2)} of ${full.toFixed(2)} m`)
+        assert.ok(f.legs > 0.9, `${id}: the legs have taken over`)
+      }
+    }
+  }
+  // ... but only until the step that throws the tide, and never while frozen
+  {
     const f = newBendFighter(1, 0)
-    press(f.state, id)
-    run(w, f, markDelay(defaultPlan(id), defaultPlan(id).marks[0][0]) + 0.3, { wish: [1, 0] })
-    assert.ok(Math.hypot(f.body.x, f.body.z) < 0.05, `${id} keeps its feet`)
+    press(f.state, 'tidal-rush')
+    run(newBendWorld(1), f, markDelay(defaultPlan('tidal-rush'), 'lunge') + 0.4, { wish: [1, 0] })
+    assert.ok(Math.abs(f.walkX) < 0.1 && f.legs < 0.1)
   }
   // the gauntlets step in, but never through the foe
   for (const [d, low, high] of [[4, 1.4, 1.75], [2, 0.6, 0.75], [1.2, 0, 0.01]]) {

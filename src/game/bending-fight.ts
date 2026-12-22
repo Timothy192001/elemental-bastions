@@ -4,7 +4,7 @@
 // runs (`bending-sim.ts`) both go through here, so a simulated fight follows the same rules as a played one.
 
 import { armoured, chillBy, isHeld, newBend, newBendStep, planBook, released, resetBend, stepBend, struck, thaw, untouchable, type BendCtx, type BendState, type BendStep, type PlanBook } from './bending.ts'
-import { FPS, markFrame, pathAt, type BendMark, type BendMoveId, type PathAt } from './bending-moves.ts'
+import { BEND_MOVES, FPS, markFrame, pathAt, type BendMark, type BendMoveId, type PathAt } from './bending-moves.ts'
 import { SHAPE, castMark, driveRide, forward, freezeOn, meltPrison, rideAt, stopMove, type BendBody, type BendHit, type BendWorld } from './bending-world.ts'
 
 export const FIGHT = {
@@ -32,6 +32,11 @@ export const FIGHT = {
   /** how fast both fighters walk, and run with Sprint held (m/s) */
   walk: 5.2,
   sprint: 6.9,
+  /**
+   * Walking while the arms do a move (`stride` in bending-moves.ts): how quickly the feet take up the new speed (a
+   * second), and the legs take over from the clip's own planted ones; slower than `least` (m/s) they stand.
+   */
+  under: { ease: 9, legs: 9, least: 0.4 },
   /** a punch: how far it reaches (m), what it does, the harm it does to cover, seconds between the foe's */
   punch: { reach: 1.95, damage: 7, knock: 2.2, breaks: 6, every: 0.42 },
 } as const
@@ -48,6 +53,10 @@ export interface BendFighter {
   spin: number
   /** metres of a striking step still to go */
   lunge: number
+  /** walking under a move: the speed (m/s), and how far the legs have taken over from the clip's (0..1, for the drawing) */
+  walkX: number
+  walkZ: number
+  legs: number
   /** in ice at the last tick (tells when it melted by itself) */
   iced: boolean
 }
@@ -55,14 +64,14 @@ export interface BendFighter {
 export function newBendFighter(id: number, side: number, book: PlanBook = planBook()): BendFighter {
   return {
     body: { id, side, x: 0, z: 0, y: 0, r: 0.55, tall: 1.8, yaw: 0, alive: true, immune: false, frozen: false },
-    state: newBend(book), step: newBendStep(), rideYaw: 0, hopY: 0, hopV: 0, spin: 0, lunge: 0, iced: false,
+    state: newBend(book), step: newBendStep(), rideYaw: 0, hopY: 0, hopV: 0, spin: 0, lunge: 0, walkX: 0, walkZ: 0, legs: 0, iced: false,
   }
 }
 
 /** A new round for this fighter: full stamina, nothing under way. */
 export function resetBendFighter(f: BendFighter): void {
   resetBend(f.state)
-  f.hopY = f.hopV = f.spin = f.lunge = 0
+  f.hopY = f.hopV = f.spin = f.lunge = f.walkX = f.walkZ = f.legs = 0
   f.iced = false
   f.body.immune = f.body.frozen = false
   f.body.alive = true
@@ -175,6 +184,7 @@ export function carryFighter(w: BendWorld, f: BendFighter, dt: number, wishX: nu
   out.vx = out.vz = 0
   out.y = -1
   out.free = false
+  walkUnder(f, dt, wishX, wishZ)
   if (s.frozen > 0) return out
   if (!s.id || !s.plan) {
     out.free = true
@@ -235,9 +245,30 @@ export function carryFighter(w: BendWorld, f: BendFighter, dt: number, wishX: nu
     f.lunge -= go
     ahead = Math.max(ahead, go / dt)
   }
-  out.vx = d.x * ahead + Math.cos(s.yaw) * left
-  out.vz = d.z * ahead - Math.sin(s.yaw) * left
+  out.vx = d.x * ahead + Math.cos(s.yaw) * left + f.walkX
+  out.vz = d.z * ahead - Math.sin(s.yaw) * left + f.walkZ
   return out
+}
+
+/** The share of its walk the fighter keeps right now while a move is under way (0 = rooted). */
+export function strideNow(s: BendState): number {
+  if (!s.id || !s.plan || released(s) || s.frozen > 0) return 0
+  const def = BEND_MOVES[s.id]
+  if (!def.stride || (def.strideTo && s.frame >= markFrame(s.plan, def.strideTo))) return 0
+  return def.stride
+}
+
+/** The feet keep walking under a move that leaves them free, eased so that nothing jerks. */
+function walkUnder(f: BendFighter, dt: number, wishX: number, wishZ: number): void {
+  const U = FIGHT.under
+  const v = strideNow(f.state) * FIGHT.walk
+  const len = Math.max(1, Math.hypot(wishX, wishZ))
+  const k = 1 - Math.exp(-U.ease * dt)
+  f.walkX += ((wishX / len) * v - f.walkX) * k
+  f.walkZ += ((wishZ / len) * v - f.walkZ) * k
+  if (!f.state.id || released(f.state)) f.walkX = f.walkZ = 0 // (its own legs again)
+  const goes = v > 0 && Math.hypot(f.walkX, f.walkZ) > U.least ? 1 : 0
+  f.legs += (goes - f.legs) * (1 - Math.exp(-U.legs * dt))
 }
 
 /** Jump while riding: the slab hops. Returns whether it did. */

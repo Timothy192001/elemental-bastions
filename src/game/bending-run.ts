@@ -16,7 +16,7 @@ import type { MoveState } from './move.ts'
 import { BENDING, hudState, press, untouchable, type BendCtx, type BendState, type PlanBook } from './bending.ts'
 import { BEND_ORDER, type BendMoveId } from './bending-moves.ts'
 import { clearBendWorld, coverBetween, hurtCover, keepOut, newBendWorld, stepBendWorld, type BendBody, type BendHit, type BendWorld, type ThingKind } from './bending-world.ts'
-import { FIGHT, aimYaw, askedMove, carryFighter, hopRide, newBendFighter, newCarry, resetBendFighter, stepFighter, takeBlow, type BendCarry, type BendFighter, type BlowEffect } from './bending-fight.ts'
+import { FIGHT, aimYaw, askedMove, carryFighter, hopRide, newBendFighter, newCarry, resetBendFighter, stepFighter, strideNow, takeBlow, type BendCarry, type BendFighter, type BlowEffect } from './bending-fight.ts'
 import { newAiOut, newBendAi, stepBendAi, type AiOut, type AiSide, type AiView, type BendAi } from './bending-ai.ts'
 import { bendCues } from './bending-sfx.ts'
 import type { BendBodies, BendKit, BendLook } from './bending-look.ts'
@@ -307,7 +307,19 @@ export class BendRunner {
       this.casts[out.started] = (this.casts[out.started] ?? 0) + 1
     }
     if (w.jump) hopRide(s.f)
+    if (out.started && strideNow(st) > 0) {
+      // from a run straight into a walking cast: the speed is handed over, not lost
+      s.f.walkX = a.mv.vx
+      s.f.walkZ = a.mv.vz
+      a.mv.vx = a.mv.vz = 0
+    }
+    const walkX = s.f.walkX
+    const walkZ = s.f.walkZ
     const c = carryFighter(this.world, s.f, dt, w.x, w.z, foe.actor, s.carry)
+    if (c.free && (walkX || walkZ) && !out.started) {
+      a.mv.vx += walkX
+      a.mv.vz += walkZ
+    }
     if (this.begun?.practice) this.rest(s, dt)
     const d = s.drive
     d.free = c.free && a.stunT <= 0
@@ -528,6 +540,11 @@ export class BendRunner {
   /** How far round a move has turned a fighter's body (radians): added to the way they face when they are drawn. */
   spin(id: number): number {
     return this.sides.find((s) => s.actor.id === id)?.f.spin ?? 0
+  }
+
+  /** How far the legs have taken over from the move's own planted ones (0..1: walking while the arms cast). */
+  legs(id: number): number {
+    return this.sides.find((s) => s.actor.id === id)?.f.legs ?? 0
   }
 
   /** Whether water still slows a fighter's legs. */

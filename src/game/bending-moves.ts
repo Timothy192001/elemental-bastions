@@ -63,6 +63,13 @@ export type BendMark =
   | 'crack' // the ice round a held fighter cracks
   | 'burst' // ... and bursts
 
+/** A clip that takes over inside a move: from the move's frame `at` on, the body plays `clip` `back` frames earlier. */
+export interface BendPart {
+  at: number
+  clip: string
+  back: number
+}
+
 /** One way to play a move: a clip and its own timing. */
 export interface BendPlan {
   clip: string
@@ -73,7 +80,9 @@ export interface BendPlan {
    * own frame. (The first kit has the uppercut and the hammer as two clips that both strike on frame 25; played 16
    * frames late, the hammer lands on the move's frame 41.)
    */
-  splice?: { at: number; clip: string; back: number }
+  splice?: BendPart
+  /** more clips joined on, in order (a move made of the export's separate clips: motion-plans.ts) */
+  then?: readonly BendPart[]
   /** how many frames the move has */
   frames: number
   /** how fast it plays (1 = as it was animated) */
@@ -87,6 +96,11 @@ export interface BendPlan {
   early?: boolean
   /** where the clip carries the body: [frame, metres forward, metres to the fighter's left, metres up, degrees turned] */
   path?: readonly (readonly [number, number, number, number, number])[]
+  /** while the button pressed again goes on to the move's follow-up: first and last frame */
+  combo?: readonly [number, number]
+  /** what the export wants the move to cost, in place of the table's `cost` and `cooldown` */
+  cost?: number
+  cooldown?: number
 }
 
 export interface BendMoveDef {
@@ -103,6 +117,9 @@ export interface BendMoveDef {
   cooldown: number
   /** frames (of the plan being played) during which hits neither stop nor push the fighter */
   armour?: { from: BendMark; to: BendMark }
+  /** the share of its walk the fighter keeps while the arms do the move (left out = rooted), and until which mark */
+  stride?: number
+  strideTo?: BendMark
   plans: readonly BendPlan[]
   /** the game's own clip for a body that has none of the above, and the mark its strike should land on */
   kata: { clip: string; on: BendMark }
@@ -119,6 +136,7 @@ export const BEND_MOVES: Record<BendMoveId, BendMoveDef> = {
     cost: 16,
     cooldown: 2.4,
     armour: { from: 'raise', to: 'split' },
+    stride: 0.45,
     plans: [
       {
         clip: 'Bend_E01_Splitstone_v01',
@@ -160,6 +178,7 @@ export const BEND_MOVES: Record<BendMoveId, BendMoveDef> = {
     note: 'Tear a slab out of the ground and drive it at them. Into your own wall, it bursts the wall at them.',
     cost: 12,
     cooldown: 1.3,
+    stride: 0.6,
     plans: [
       {
         clip: 'Bend_E03_SlabShot_v01',
@@ -222,6 +241,7 @@ export const BEND_MOVES: Record<BendMoveId, BendMoveDef> = {
     cost: 12,
     cooldown: 2.2,
     armour: { from: 'raise', to: 'push' },
+    stride: 0.55,
     plans: [
       {
         clip: 'Bend_S01_EarthBlock_v01',
@@ -346,6 +366,7 @@ export const BEND_MOVES: Record<BendMoveId, BendMoveDef> = {
     note: 'Water runs to the palm and leaves it as a hard, narrow jet.',
     cost: 12,
     cooldown: 1.5,
+    stride: 0.6,
     plans: [
       {
         clip: 'BendWS_W01_WaterJet_v02',
@@ -374,6 +395,7 @@ export const BEND_MOVES: Record<BendMoveId, BendMoveDef> = {
     note: 'A long sheet of water sweeps up and freezes hard.',
     cost: 20,
     cooldown: 5,
+    stride: 0.35,
     plans: [
       {
         clip: 'BendWS_W02_IceWall_v02',
@@ -402,6 +424,7 @@ export const BEND_MOVES: Record<BendMoveId, BendMoveDef> = {
     note: 'Three lines of ice run along the ground. The third one that lands freezes them.',
     cost: 20,
     cooldown: 3.2,
+    stride: 0.55,
     plans: [
       {
         clip: 'BendWS_W03_IceSpikes_v02',
@@ -431,6 +454,8 @@ export const BEND_MOVES: Record<BendMoveId, BendMoveDef> = {
     cost: 30,
     cooldown: 6,
     armour: { from: 'surge', to: 'surge' },
+    stride: 0.4,
+    strideTo: 'lunge',
     plans: [
       {
         clip: 'BendWS_W04_TidalRush_v02',
@@ -535,6 +560,10 @@ export function planTime(p: BendPlan): number {
 
 /** Which clip shows at `frame`, and the frame in it. */
 export function clipAt(p: BendPlan, frame: number, mirrored = false): { clip: string; frame: number } {
+  for (let i = (p.then?.length ?? 0) - 1; i >= 0; i--) {
+    const q = p.then![i]
+    if (frame >= q.at) return { clip: q.clip, frame: frame - q.back }
+  }
   if (p.splice && frame >= p.splice.at) return { clip: p.splice.clip, frame: frame - p.splice.back }
   return { clip: mirrored && p.mirror ? p.mirror : p.clip, frame }
 }
