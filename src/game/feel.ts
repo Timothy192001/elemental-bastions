@@ -107,14 +107,17 @@ export class GameFeel {
     }
   }
 
-  public onHit(heavy: boolean): void {
+  /** `k`: how much harder or softer this one is meant to be felt (an exported move's own numbers, motion-hooks.ts) */
+  public onHit(heavy: boolean, k?: { shake: number; stop: number }): void {
+    const shake = k?.shake ?? 1
+    const stop = k?.stop ?? 1
     if (heavy) {
-      this.addTrauma(0.45)
-      this.hitStop(HIT_STOP.heavy) // combat-depth 16: was 0.055
+      this.addTrauma(0.45 * shake)
+      this.hitStop(HIT_STOP.heavy * stop) // combat-depth 16: was 0.055
       this.buzz([18, 12, 26])
     } else {
-      this.addTrauma(0.2)
-      this.hitStop(HIT_STOP.light) // combat-depth 16: was 0.025
+      this.addTrauma(0.2 * shake)
+      this.hitStop(HIT_STOP.light * stop) // combat-depth 16: was 0.025
       this.buzz(14)
     }
   }

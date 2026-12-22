@@ -102,6 +102,8 @@ export interface BendPlan {
   next?: BendPlan
   /** from the first jet of water to its end the body swings through these angles (degrees, + = to its left) */
   sweep?: readonly [number, number]
+  /** how much harder or softer the export wants it felt: camera shake and hit-stop against the usual ones (1) */
+  feel?: { shake: number; stop: number }
   /** what the export wants the move to cost, in place of the table's `cost` and `cooldown` */
   cost?: number
   cooldown?: number

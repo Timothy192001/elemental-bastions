@@ -14,7 +14,7 @@ import type { PadStyle } from './gamepad.ts'
 import type { Difficulty } from './bot-skill.ts'
 import type { MoveState } from './move.ts'
 import { BENDING, hudState, press, untouchable, type BendCtx, type BendState, type PlanBook } from './bending.ts'
-import { BEND_ORDER, type BendMoveId } from './bending-moves.ts'
+import { BEND_ORDER, type BendMoveId, type BendPlan } from './bending-moves.ts'
 import { clearBendWorld, coverBetween, hurtCover, keepOut, newBendWorld, stepBendWorld, type BendBody, type BendHit, type BendWorld, type ThingKind } from './bending-world.ts'
 import { FIGHT, aimYaw, askedMove, carryFighter, hopRide, newBendFighter, newCarry, resetBendFighter, stepFighter, strideNow, takeBlow, type BendCarry, type BendFighter, type BlowEffect } from './bending-fight.ts'
 import { newAiOut, newBendAi, stepBendAi, type AiOut, type AiSide, type AiView, type BendAi } from './bending-ai.ts'
@@ -43,7 +43,7 @@ export interface BendActor {
 }
 
 /** A blow on a fighter: one of a move's (`BendHit`) or a punch. */
-export type BendStrike = Omit<BendHit, 'move' | 'kind' | 'el' | 'by' | 'to'> & { move: BendMoveId | 'punch'; el: BendEl | null }
+export type BendStrike = Omit<BendHit, 'move' | 'kind' | 'el' | 'by' | 'to'> & { move: BendMoveId | 'punch'; el: BendEl | null; feel?: BendPlan['feel'] }
 
 /** What the runner needs of the game. */
 export interface BendHost extends BendBodies {
@@ -135,7 +135,12 @@ interface Side {
   drive: BendDrive
   /** the move (its serial) whose last frames are over because they walk, jump or punch out of them */
   left: number
+  /** how hard each move was meant to be felt when it was last thrown (its export's shake and hit-stop) */
+  feel: Partial<Record<BendMoveId, BendPlan['feel']>>
 }
+
+/** The feel of a move the export says nothing about. */
+const USUAL = { shake: 1, stop: 1 }
 
 /** What the player did with it, for the end screen. */
 export interface BendStats {
@@ -204,7 +209,7 @@ export class BendRunner {
     this.rounds = 0
     this.sides = [o.player, o.foe].map((actor, i): Side => ({
       actor, f: newBendFighter(actor.id, i, o.books[i]), carry: newCarry(), soak: 0, wish: newAiOut(), quiet: 9, away: false,
-      lead: i === 0 ? FIGHT.lead.player : FIGHT.lead[o.skill], left: -1,
+      lead: i === 0 ? FIGHT.lead.player : FIGHT.lead[o.skill], left: -1, feel: {},
       view: { x: 0, z: 0, y: 0, yaw: 0, vx: 0, vz: 0, hp: 1, grounded: true, stun: 0, bend: null as unknown as BendState },
       drive: { free: true, x: 0, z: 0, speed: 0, sprint: false, jump: false, punch: false, vx: 0, vz: 0, y: -1, yaw: null, started: null },
     }))
@@ -307,6 +312,7 @@ export class BendRunner {
       this.casts[out.started] = (this.casts[out.started] ?? 0) + 1
     }
     if (w.jump) hopRide(s.f)
+    if (out.started) s.feel[out.started] = st.plan?.feel
     if (out.started && strideNow(st) > 0) {
       // from a run straight into a walking cast: the speed is handed over, not lost
       s.f.walkX = a.mv.vx
@@ -472,13 +478,15 @@ export class BendRunner {
           this.stats.landed++
         }
       }
-      this.land(to, by, h, e)
+      const feel = by.feel[h.move]
+      this.land(to, by, feel ? { ...h, feel } : h, e)
     }
     w.hits.length = 0
     for (const e of w.fx) {
       for (const l of this.looks) l.event(e, this.host)
       for (const q of bendCues(e)) this.host.sound(q, e.x, e.y, e.z)
-      if (e.shake > 0) this.host.shake(e.x, e.z, e.shake)
+      const k = (e.by === me.actor.id ? me : foe).feel[e.move] ?? USUAL
+      if (e.shake * k.shake > 0) this.host.shake(e.x, e.z, e.shake * k.shake)
     }
     w.fx.length = 0
     this.pending += dt

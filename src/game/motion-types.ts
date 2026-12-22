@@ -39,6 +39,9 @@ export interface MotionClip {
   combo: readonly [number, number] | null
   stamina: number | null
   cooldown: number | null
+  /** how hard the blow is felt, where the export says so: camera shake (0..1), seconds the picture holds still */
+  shake?: number | null
+  hitStop?: number | null
   /** the moment that matters most: the first effect, else when the hand or foot reaches furthest */
   strike: number
 }
@@ -111,8 +114,9 @@ export type HitSide = 'front' | 'back' | 'left' | 'right'
 export type MotionEvent =
   | { kind: 'hit'; side: HitSide; /** 0..1 */ strength: number }
   | { kind: 'knockback'; /** seconds it should take */ seconds?: number }
-  /** the fall, `lie` seconds on the ground, then the kip-up */
-  | { kind: 'knockdown'; lie: number }
+  /** the fall, `lie` seconds on the ground, then the kip-up. `seconds`: from the blow until it stands again (the end of the
+   *  fall, which only lies there, is cut so that the kip-up is done by then) */
+  | { kind: 'knockdown'; lie: number; seconds?: number }
   | { kind: 'blocked'; side: HitSide; strength: number }
   | { kind: 'evade'; role: RoleId; seconds?: number }
   | { kind: 'jump'; /** the second jump in the air */ again?: boolean }
@@ -129,6 +133,8 @@ export interface MotionGraph {
   readonly lift: number
   /** what it is doing, for tests and the lab: `idle`, `loco`, `start`, `stop`, `pivot`, `air`, `move:earth.wall`... */
   readonly state: string
+  /** the clip that leads the upper body this tick, and its second (effects an export marks go off by this) */
+  readonly shown: { clip: MotionClip | null; t: number }
   /** how far the body's own travel should carry the figure this tick, in its own space: left, up, forward (m), yaw.
    *  Only for clips the graph times itself; the game may use it or not. */
   readonly step: Float32Array
@@ -158,6 +164,8 @@ export interface ManifestClip {
   combo: readonly [number, number] | null
   stamina: number | null
   cooldown: number | null
+  shake?: number | null
+  hitStop?: number | null
 }
 
 export interface ManifestCharacter {

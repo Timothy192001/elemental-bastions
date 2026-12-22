@@ -13,6 +13,7 @@ import { BEND_MOVES, FPS, choosePlan, cleanClipName, defaultPlan, frameTime, mar
 import type { PlanBook } from './bending.ts'
 import { BEND_FOLLOW, withFollow } from './bending-follow.ts'
 import type { PoseClip } from './motion-clip.ts'
+import { feelK } from './motion-hooks.ts'
 import type { RoleId } from './motion-roles.ts'
 import type { ClipMark, MotionClip } from './motion-types.ts'
 
@@ -41,6 +42,8 @@ export interface PlanClip {
   combo?: readonly [number, number] | null
   stamina?: number | null
   cooldown?: number | null
+  shake?: number | null
+  hitStop?: number | null
   /** where it carries the body (BendPlan.path, against its own frames) */
   path?: BendPlan['path']
 }
@@ -191,8 +194,20 @@ export function planClip(m: MotionClip, size = 1): PlanClip {
     combo: m.combo,
     stamina: m.stamina,
     cooldown: m.cooldown,
+    shake: m.shake,
+    hitStop: m.hitStop,
     path: pathFrom(c, size),
   }
+}
+
+/** How much harder or softer than usual the export wants a move felt: the first of its clips that says so. */
+function feelOf(clips: readonly PlanClip[]): BendPlan['feel'] {
+  for (const c of clips) {
+    if (c.shake == null && c.hitStop == null) continue
+    const k = feelK({ role: c.role, stamina: null, cooldown: null, shake: c.shake, hitStop: c.hitStop })
+    return { shake: k.shake, stop: k.stop }
+  }
+  return undefined
 }
 
 const framesOf = (c: PlanClip): number => Math.round(c.seconds * FPS) + 1
@@ -358,7 +373,7 @@ function numbers(id: BendMoveId, p: BendPlan, clips: readonly PlanClip[]): BendP
   const cost = sum(clips.map((c) => c.stamina))
   const cooldown = clips.reduce<number | null>((m, c) => (c.cooldown == null ? m : Math.max(m ?? 0, c.cooldown)), null)
   return {
-    ...p, rate, cancel, aim,
+    ...p, rate, cancel, aim, feel: feelOf(clips),
     cost: cost === null || !def.cost ? undefined : clampTo(cost, PLANS.sane.map((s) => s * def.cost)),
     cooldown: cooldown === null ? undefined : clampTo(cooldown, PLANS.sane.map((s) => s * def.cooldown)),
   }
@@ -384,7 +399,7 @@ export function followFrom(id: BendMoveId, c: PlanClip): BendPlan | null {
   const cost = c.stamina == null ? f.plan.cost : clampTo(c.stamina, PLANS.sane.map((k) => k * (f.plan.cost ?? 10)))
   const last = p.marks[p.marks.length - 1][1]
   return {
-    ...p, cost, sweep: f.plan.sweep, path: p.path ?? f.plan.path, combo: undefined,
+    ...p, cost, feel: feelOf([c]), sweep: f.plan.sweep, path: p.path ?? f.plan.path, combo: undefined,
     cancel: Math.min(p.frames, Math.max(p.cancel, last)), aim: Math.min(p.frames, p.aim),
     rate: clampTo(frameTime(markFrame(p, f.main)) / usual, PLANS.rate),
   }

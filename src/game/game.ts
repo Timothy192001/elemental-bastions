@@ -9871,7 +9871,7 @@ export class Game {
       if (s.heavy || !s.el) this.feel.onPlayerHurt()
       else this.feel.addTrauma(0.16)
     } else {
-      this.feel.onHit(s.heavy)
+      this.feel.onHit(s.heavy, s.feel)
       if (v.hp <= 0) this.audio.duck(0.6)
     }
     if (v.hp > 0 && Math.random() < 0.4) this.grunt('pain', Math.min(1, (s.damage / v.maxHp) * 3), v)
