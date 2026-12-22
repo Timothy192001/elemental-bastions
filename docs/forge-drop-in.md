@@ -10,15 +10,17 @@ from which commit and how to make a newer one):
 ```
 public/models/forge/
   animation-manifest.json      what each clip is: its effect frames, windows, travel (see below)
-  packs/locomotion.glb         clips without a body: 100 in six files (locomotion, defence, earth_stone, water_ice, fire, air)
+  packs/locomotion.glb         clips without a body: 100 in six files (locomotion, defence, earth_stone, water_ice,
+                               fire_bending, air_bending)
+  packs/extras.glb             nine more that fill no place among the 100 (parries, whole moves in one piece)
   fighters/stone.glb           V68, the hooded stone bender; and earth, water, fire, air
   fighters/fighters.json       who bends what, and what they wear
-  game/first_version.glb       three older clips under the game's first names
   clips.json                   the forge's own measurements (the game does not need them)
 ```
 
 File and folder names are free. A character file may carry clips itself, and everything may sit in one GLB. Two files may
-have the same name in different folders (`packs/fire.glb`, `fighters/fire.glb`): the manifest's paths tell them apart.
+have the same name in different folders (`packs/fire.glb`, `fighters/fire.glb`): the paths in the manifest tell them
+apart.
 
 Check an export before publishing (says which of the 100 roles it fills and what is wrong, in plain lines):
 
@@ -146,7 +148,9 @@ jump, up a column of water. Any other clip without a role is left alone, and the
 ## The second press
 
 In Trial 2 the same button pressed again, while the blow goes out, flows on into a second move. Eleven roles are used
-for these. Each needs one mark: its blow (any name; the first effect frame counts). Without the clip a stand-in plays.
+for these. Each needs one mark: its blow. Any name will do: a name that says what the move does counts first, else the
+effect that goes off while the clip's `hit` window is open, else its first effect. A clip that winds up for a long time
+is cut into further on, since the first blow has wound the body up already. Without the clip a stand-in plays.
 
 | First press | Second press | Role | Its blow |
 | --- | --- | --- | --- |

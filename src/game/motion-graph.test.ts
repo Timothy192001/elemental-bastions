@@ -366,6 +366,7 @@ for (const name in scenes)
     let body = 0
     let legs = 0
     let foot = 0
+    const last = LEG_BONES.map(() => 0)
     let who = ''
     f.each = () => {
       const t = f.input.move!.t
@@ -380,7 +381,12 @@ for (const name in scenes)
         }
       }
       placeJoints(j, p, rest, FINGER_START)
-      for (const b of LEG_BONES) foot = Math.max(foot, Math.hypot(j.pos[b.ball * 3] - f.joints.pos[b.ball * 3], j.pos[b.ball * 3 + 2] - f.joints.pos[b.ball * 3 + 2]))
+      // (for longer than the one tick in which a foot is let go: at a jump's speed that is worth 5 cm)
+      LEG_BONES.forEach((b, i) => {
+        const off = Math.hypot(j.pos[b.ball * 3] - f.joints.pos[b.ball * 3], j.pos[b.ball * 3 + 2] - f.joints.pos[b.ball * 3 + 2])
+        foot = Math.max(foot, Math.min(off, last[i]))
+        last[i] = off
+      })
     }
     f.cast(clip, Math.min(1.2, m.clip.duration), 0)
     if (verbose) console.log(`${clip}: body within ${body.toFixed(2)}, legs ${legs.toFixed(2)} degrees, feet ${(foot * 100).toFixed(1)} cm of the clip`)

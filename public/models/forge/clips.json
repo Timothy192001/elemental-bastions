@@ -9,7 +9,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 0.02,
 "limb": 0.03,
 "turn": 1.13
@@ -24,7 +26,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 0.05,
 "limb": 0.09,
 "turn": 0.83
@@ -39,7 +43,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 0.04,
 "limb": 0.08,
 "turn": 1.52
@@ -54,9 +60,11 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 0.37,
-"limb": 1.43,
+"limb": 1.18,
 "turn": 6.43
 },
 {
@@ -69,7 +77,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 0.02,
 "limb": 0.07,
 "turn": 0.79
@@ -84,7 +94,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.01,
 "legs": 0.0,
+"skim": 0.0,
 "body": 1.15,
 "limb": 6.96,
 "turn": 29.42
@@ -99,7 +111,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 0.86,
 "limb": 7.28,
 "turn": 34.0
@@ -114,7 +128,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 1.08,
 "limb": 5.06,
 "turn": 16.22
@@ -129,7 +145,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 1.08,
 "limb": 4.88,
 "turn": 14.5
@@ -144,7 +162,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.02,
 "legs": 0.0,
+"skim": 0.0,
 "body": 1.64,
 "limb": 12.63,
 "turn": 51.0
@@ -159,7 +179,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 1.3,
 "limb": 10.53,
 "turn": 40.0
@@ -174,7 +196,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 1.31,
 "limb": 10.27,
 "turn": 24.91
@@ -189,7 +213,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 1.54,
 "limb": 10.4,
 "turn": 26.55
@@ -204,7 +230,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.03,
 "legs": 0.0,
+"skim": 0.0,
 "body": 1.98,
 "limb": 17.43,
 "turn": 53.4
@@ -215,31 +243,37 @@
 "loop": false,
 "bad": [],
 "see": [
-"turn 62 at calf_r 26"
+"turn 67 at calf_r 15"
 ],
 "slide": 0.0,
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
-"body": 4.34,
-"limb": 29.36,
-"turn": 62.24
+"skim": 20.75,
+"body": 4.98,
+"limb": 37.98,
+"turn": 66.66
 },
 {
 "name": "Sprint_Stop",
 "frames": 40,
 "loop": false,
 "bad": [],
-"see": [],
-"slide": 4.55,
-"under": 0.0,
+"see": [
+"turn 88 at calf_l 9"
+],
+"slide": 0.68,
+"under": 0.01,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
-"body": 4.51,
-"limb": 31.23,
-"turn": 59.05
+"skim": 21.9,
+"body": 5.7,
+"limb": 33.49,
+"turn": 88.44
 },
 {
 "name": "Pivot_90",
@@ -251,7 +285,9 @@
 "under": 0.05,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 1.7,
 "limb": 7.37,
 "turn": 20.13
@@ -266,7 +302,9 @@
 "under": 0.11,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 1.81,
 "limb": 9.1,
 "turn": 20.94
@@ -281,10 +319,12 @@
 "under": 0.02,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
-"body": 7.28,
-"limb": 30.85,
-"turn": 58.54
+"skim": 0.0,
+"body": 7.29,
+"limb": 30.84,
+"turn": 60.46
 },
 {
 "name": "Jump_Apex",
@@ -296,14 +336,16 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 0.1,
 "limb": 0.38,
 "turn": 2.02
 },
 {
 "name": "Land_Soft",
-"frames": 30,
+"frames": 27,
 "loop": false,
 "bad": [],
 "see": [],
@@ -311,29 +353,32 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
-"body": 3.79,
-"limb": 20.81,
-"turn": 48.58
+"skim": 0.0,
+"body": 2.62,
+"limb": 5.51,
+"turn": 35.71
 },
 {
 "name": "Land_Roll",
-"frames": 46,
+"frames": 42,
 "loop": false,
 "bad": [],
 "see": [
-"a standing leg is 12 mm too short on frame 13: step closer, sink deeper or lift the heel",
-"body 12 at 16",
-"turn 81 at thigh_l 26"
+"body 10 at 23",
+"turn 74 at calf_r 13"
 ],
-"slide": 8.19,
-"under": 0.52,
+"slide": 0.0,
+"under": 1.37,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
-"body": 12.24,
-"limb": 26.42,
-"turn": 81.23
+"skim": 44.05,
+"body": 9.75,
+"limb": 28.93,
+"turn": 74.1
 },
 {
 "name": "Dodge_Torso_Spin",
@@ -345,7 +390,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 6.83,
 "limb": 22.4,
 "turn": 41.16
@@ -360,10 +407,12 @@
 "under": 0.06,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
-"body": 8.33,
-"limb": 16.65,
-"turn": 45.37
+"skim": 11.96,
+"body": 8.3,
+"limb": 20.28,
+"turn": 39.11
 },
 {
 "name": "Evade_Back",
@@ -375,10 +424,12 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
-"body": 8.84,
-"limb": 15.2,
-"turn": 51.71
+"skim": 0.0,
+"body": 8.62,
+"limb": 21.06,
+"turn": 47.15
 },
 {
 "name": "Evade_Left",
@@ -390,10 +441,12 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
-"body": 7.82,
-"limb": 15.9,
-"turn": 48.29
+"skim": 27.08,
+"body": 7.66,
+"limb": 17.48,
+"turn": 48.68
 },
 {
 "name": "Evade_Right",
@@ -405,10 +458,12 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
-"body": 6.85,
-"limb": 21.65,
-"turn": 41.97
+"skim": 48.68,
+"body": 6.67,
+"limb": 28.2,
+"turn": 41.59
 },
 {
 "name": "Duck",
@@ -423,7 +478,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 10.97,
 "limb": 19.56,
 "turn": 70.37
@@ -434,76 +491,86 @@
 "loop": false,
 "bad": [],
 "see": [
-"body 10 at 32"
+"body 10 at 13"
 ],
 "slide": 0.61,
 "under": 0.09,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
-"body": 9.73,
+"skim": 9.73,
+"body": 9.72,
 "limb": 30.79,
-"turn": 52.2
+"turn": 52.37
 },
 {
 "name": "Guard_Earth",
-"frames": 38,
-"loop": false,
+"frames": 91,
+"loop": true,
 "bad": [],
 "see": [],
-"slide": 0.01,
+"slide": 0.0,
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
-"body": 2.62,
-"limb": 10.27,
-"turn": 60.48
+"skim": 0.0,
+"body": 0.04,
+"limb": 0.08,
+"turn": 0.67
 },
 {
-"name": "Parry_Water",
-"frames": 40,
-"loop": false,
+"name": "Guard_Water",
+"frames": 97,
+"loop": true,
 "bad": [],
 "see": [],
-"slide": 10.63,
+"slide": 0.0,
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
-"body": 0.89,
-"limb": 4.76,
-"turn": 25.93
+"skim": 0.0,
+"body": 0.03,
+"limb": 0.09,
+"turn": 0.98
 },
 {
 "name": "Guard_Fire",
-"frames": 34,
-"loop": false,
+"frames": 61,
+"loop": true,
 "bad": [],
 "see": [],
-"slide": 0.13,
-"under": 0.12,
-"arm": 0.0,
-"ends": 0.0,
-"legs": 0.0,
-"body": 4.27,
-"limb": 16.06,
-"turn": 29.22
-},
-{
-"name": "Parry_Air",
-"frames": 34,
-"loop": false,
-"bad": [],
-"see": [],
-"slide": 4.69,
+"slide": 0.0,
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
-"body": 0.88,
-"limb": 5.49,
-"turn": 31.85
+"skim": 0.0,
+"body": 0.3,
+"limb": 0.42,
+"turn": 1.29
+},
+{
+"name": "Guard_Air",
+"frames": 91,
+"loop": true,
+"bad": [],
+"see": [],
+"slide": 0.0,
+"under": 0.0,
+"arm": 0.0,
+"ends": 0.0,
+"twist": 0.0,
+"legs": 0.0,
+"skim": 0.0,
+"body": 0.03,
+"limb": 0.4,
+"turn": 3.23
 },
 {
 "name": "Hit_Front",
@@ -515,7 +582,9 @@
 "under": 0.01,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 3.64,
 "limb": 13.41,
 "turn": 29.99
@@ -530,7 +599,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 6.86,
 "limb": 12.87,
 "turn": 47.84
@@ -545,7 +616,9 @@
 "under": 0.01,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 4.56,
 "limb": 9.48,
 "turn": 30.47
@@ -560,9 +633,11 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
-"body": 6.15,
-"limb": 9.28,
+"skim": 0.0,
+"body": 6.14,
+"limb": 9.39,
 "turn": 24.22
 },
 {
@@ -575,7 +650,9 @@
 "under": 0.13,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 6.53,
 "limb": 29.82,
 "turn": 59.04
@@ -586,13 +663,15 @@
 "loop": false,
 "bad": [],
 "see": [],
-"slide": 2.33,
-"under": 2.14,
+"slide": 2.05,
+"under": 1.99,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 34.72,
 "body": 6.62,
-"limb": 11.13,
+"limb": 11.34,
 "turn": 47.69
 },
 {
@@ -605,8 +684,10 @@
 "under": 1.33,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
-"body": 7.67,
+"skim": 6.41,
+"body": 7.65,
 "limb": 25.36,
 "turn": 53.23
 },
@@ -622,10 +703,12 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
-"body": 11.63,
-"limb": 20.47,
-"turn": 28.19
+"skim": 0.0,
+"body": 11.6,
+"limb": 21.69,
+"turn": 28.03
 },
 {
 "name": "Stamina_Recover",
@@ -637,7 +720,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 7.88,
 "body": 1.73,
 "limb": 3.83,
 "turn": 22.73
@@ -652,7 +737,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 6.8,
 "limb": 19.98,
 "turn": 42.1
@@ -670,7 +757,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 8.2,
 "limb": 25.75,
 "turn": 62.79
@@ -685,7 +774,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 4.1,
 "limb": 20.54,
 "turn": 51.46
@@ -702,7 +793,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 17.28,
 "body": 5.62,
 "limb": 25.08,
 "turn": 50.32
@@ -715,14 +808,16 @@
 "see": [
 "body 11 at 14"
 ],
-"slide": 0.57,
+"slide": 0.56,
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
-"body": 11.21,
-"limb": 13.28,
-"turn": 46.27
+"skim": 0.0,
+"body": 11.34,
+"limb": 13.25,
+"turn": 46.7
 },
 {
 "name": "Stone_Gauntlets_Uppercut",
@@ -736,10 +831,12 @@
 "under": 0.06,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
-"body": 8.26,
-"limb": 20.96,
-"turn": 48.33
+"skim": 0.0,
+"body": 8.28,
+"limb": 20.75,
+"turn": 48.21
 },
 {
 "name": "Stone_Gauntlets_Hook",
@@ -751,7 +848,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 3.63,
 "limb": 35.18,
 "turn": 42.85
@@ -768,7 +867,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 9.13,
 "limb": 16.15,
 "turn": 39.57
@@ -783,7 +884,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 3.0,
 "limb": 10.73,
 "turn": 37.94
@@ -801,7 +904,9 @@
 "under": 0.06,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 9.31,
 "limb": 42.22,
 "turn": 77.2
@@ -818,7 +923,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 10.5,
 "limb": 54.49,
 "turn": 57.56
@@ -833,10 +940,12 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 7.98,
 "limb": 22.1,
-"turn": 43.31
+"turn": 43.32
 },
 {
 "name": "Stone_Ride_Surf",
@@ -848,40 +957,46 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.01,
 "legs": 0.0,
+"skim": 0.0,
 "body": 1.38,
 "limb": 2.3,
 "turn": 10.61
 },
 {
 "name": "Stone_Ride_Lean_Left",
-"frames": 37,
-"loop": false,
+"frames": 49,
+"loop": true,
 "bad": [],
 "see": [],
 "slide": 0.0,
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
-"body": 2.19,
-"limb": 3.98,
-"turn": 15.34
+"skim": 0.0,
+"body": 0.81,
+"limb": 1.74,
+"turn": 5.46
 },
 {
 "name": "Stone_Ride_Lean_Right",
-"frames": 37,
-"loop": false,
+"frames": 49,
+"loop": true,
 "bad": [],
 "see": [],
 "slide": 0.0,
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
-"body": 1.62,
-"limb": 2.97,
-"turn": 20.93
+"skim": 0.0,
+"body": 0.58,
+"limb": 1.35,
+"turn": 7.5
 },
 {
 "name": "Stone_Ride_Dismount",
@@ -893,10 +1008,12 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 5.4,
-"limb": 18.1,
-"turn": 49.56
+"limb": 20.6,
+"turn": 49.11
 },
 {
 "name": "Earth_Seismic_Stomp",
@@ -904,17 +1021,19 @@
 "loop": false,
 "bad": [],
 "see": [
-"a standing leg is 25 mm too short on frame 18: step closer, sink deeper or lift the heel",
-"turn 63 at calf_r 17"
+"a standing leg is 24 mm too short on frame 18: step closer, sink deeper or lift the heel",
+"turn 65 at calf_r 17"
 ],
-"slide": 7.65,
+"slide": 7.63,
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
-"body": 6.69,
-"limb": 26.2,
-"turn": 63.34
+"skim": 7.31,
+"body": 6.78,
+"limb": 26.85,
+"turn": 64.56
 },
 {
 "name": "Earth_Boulder_Hurl",
@@ -926,7 +1045,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 8.74,
 "body": 7.5,
 "limb": 28.31,
 "turn": 54.48
@@ -943,7 +1064,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 6.11,
 "limb": 31.42,
 "turn": 78.71
@@ -960,7 +1083,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 8.96,
 "limb": 16.82,
 "turn": 49.69
@@ -975,7 +1100,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 8.99,
 "body": 6.13,
 "limb": 13.44,
 "turn": 50.83
@@ -993,7 +1120,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 32.19,
 "body": 8.09,
 "limb": 36.51,
 "turn": 76.38
@@ -1010,7 +1139,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 2.66,
 "limb": 20.61,
 "turn": 63.06
@@ -1027,7 +1158,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 2.64,
 "limb": 20.64,
 "turn": 74.67
@@ -1042,7 +1175,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 4.27,
 "limb": 14.78,
 "turn": 38.53
@@ -1059,7 +1194,9 @@
 "under": 0.06,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 4.24,
 "limb": 33.63,
 "turn": 78.56
@@ -1076,25 +1213,48 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 3.72,
 "limb": 31.85,
 "turn": 74.9
 },
 {
-"name": "Water_Tidal_Rush",
-"frames": 61,
+"name": "Water_Tidal_Rush_Sphere",
+"frames": 29,
 "loop": false,
 "bad": [],
 "see": [],
-"slide": 4.41,
+"slide": 0.0,
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
-"body": 4.02,
-"limb": 18.47,
-"turn": 44.19
+"skim": 0.0,
+"body": 4.96,
+"limb": 13.9,
+"turn": 44.39
+},
+{
+"name": "Water_Tidal_Rush_Surge",
+"frames": 49,
+"loop": false,
+"bad": [],
+"see": [
+"a standing leg is 17 mm too short on frame 39: step closer, sink deeper or lift the heel"
+],
+"slide": 5.73,
+"under": 0.0,
+"arm": 0.0,
+"ends": 0.0,
+"twist": 0.0,
+"legs": 0.0,
+"skim": 0.0,
+"body": 5.85,
+"limb": 18.33,
+"turn": 39.59
 },
 {
 "name": "Water_Whip_1",
@@ -1108,7 +1268,9 @@
 "under": 0.14,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 2.3,
 "limb": 41.39,
 "turn": 66.35
@@ -1126,7 +1288,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 4.19,
 "limb": 24.68,
 "turn": 63.88
@@ -1141,7 +1305,9 @@
 "under": 0.13,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 5.46,
 "limb": 32.22,
 "turn": 54.85
@@ -1156,25 +1322,12 @@
 "under": 0.06,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 8.64,
 "body": 7.86,
 "limb": 36.22,
 "turn": 52.03
-},
-{
-"name": "Water_Rising_Column",
-"frames": 92,
-"loop": false,
-"bad": [],
-"see": [],
-"slide": 0.0,
-"under": 0.0,
-"arm": 0.0,
-"ends": 0.0,
-"legs": 0.0,
-"body": 1.73,
-"limb": 3.62,
-"turn": 28.89
 },
 {
 "name": "Ice_Frost_Nova",
@@ -1184,14 +1337,16 @@
 "see": [
 "turn 65 at lowerarm_r 34"
 ],
-"slide": 3.79,
+"slide": 2.87,
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
-"body": 6.09,
+"skim": 44.85,
+"body": 6.08,
 "limb": 36.41,
-"turn": 64.82
+"turn": 64.83
 },
 {
 "name": "Water_Wave_Surf",
@@ -1203,7 +1358,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 0.43,
 "limb": 0.54,
 "turn": 3.78
@@ -1218,25 +1375,29 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 3.92,
 "limb": 20.04,
 "turn": 41.99
 },
 {
 "name": "Water_Healing_Stance",
-"frames": 109,
+"frames": 121,
 "loop": true,
 "bad": [],
 "see": [],
 "slide": 0.0,
 "under": 0.0,
 "arm": 0.0,
-"ends": 0.22,
+"ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
-"body": 0.13,
-"limb": 1.25,
-"turn": 28.38
+"skim": 0.0,
+"body": 0.19,
+"limb": 0.76,
+"turn": 7.52
 },
 {
 "name": "Water_Mist_Step",
@@ -1250,7 +1411,9 @@
 "under": 0.01,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 22.63,
 "body": 11.4,
 "limb": 15.34,
 "turn": 45.1
@@ -1265,7 +1428,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 2.81,
 "limb": 19.94,
 "turn": 54.41
@@ -1282,10 +1447,12 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
-"body": 5.14,
-"limb": 18.41,
-"turn": 46.33
+"skim": 0.0,
+"body": 4.79,
+"limb": 18.56,
+"turn": 47.32
 },
 {
 "name": "Fire_Jab_Left",
@@ -1293,12 +1460,14 @@
 "loop": false,
 "bad": [],
 "see": [],
-"slide": 0.79,
+"slide": 0.8,
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
-"body": 2.22,
+"skim": 0.0,
+"body": 2.19,
 "limb": 12.88,
 "turn": 55.39
 },
@@ -1312,7 +1481,9 @@
 "under": 0.29,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 1.84,
 "limb": 17.7,
 "turn": 49.98
@@ -1327,10 +1498,12 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
-"body": 6.23,
+"skim": 0.0,
+"body": 6.48,
 "limb": 35.67,
-"turn": 40.82
+"turn": 40.97
 },
 {
 "name": "Fire_Arc_Sweep",
@@ -1344,7 +1517,9 @@
 "under": 0.07,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 6.03,
 "limb": 24.26,
 "turn": 71.67
@@ -1362,9 +1537,11 @@
 "under": 0.23,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
-"body": 13.21,
-"limb": 24.46,
+"skim": 19.17,
+"body": 13.19,
+"limb": 26.22,
 "turn": 69.86
 },
 {
@@ -1377,10 +1554,12 @@
 "under": 0.01,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
-"body": 4.92,
-"limb": 22.73,
-"turn": 57.22
+"skim": 6.13,
+"body": 5.21,
+"limb": 26.8,
+"turn": 55.9
 },
 {
 "name": "Fire_Fireball",
@@ -1392,7 +1571,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 2.88,
 "limb": 19.56,
 "turn": 48.94
@@ -1407,10 +1588,12 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 5.75,
-"limb": 44.34,
-"turn": 58.35
+"limb": 44.22,
+"turn": 56.78
 },
 {
 "name": "Fire_Finisher",
@@ -1422,10 +1605,12 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
-"legs": 0.1,
+"twist": 0.0,
+"legs": 0.07,
+"skim": 67.93,
 "body": 6.09,
 "limb": 37.64,
-"turn": 52.71
+"turn": 52.68
 },
 {
 "name": "Air_Gale_Push",
@@ -1437,7 +1622,9 @@
 "under": 0.02,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 2.07,
 "limb": 10.18,
 "turn": 52.99
@@ -1452,9 +1639,11 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 4.61,
-"limb": 21.83,
+"limb": 21.4,
 "turn": 57.17
 },
 {
@@ -1467,7 +1656,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 0.16,
 "limb": 0.6,
 "turn": 6.9
@@ -1484,9 +1675,11 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
-"body": 7.27,
-"limb": 25.32,
+"skim": 9.57,
+"body": 7.34,
+"limb": 21.94,
 "turn": 67.01
 },
 {
@@ -1496,16 +1689,18 @@
 "bad": [],
 "see": [
 "body 14 at 19",
-"turn 72 at calf_l 37"
+"turn 72 at lowerarm_r 31"
 ],
 "slide": 0.0,
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 24.09,
 "body": 14.41,
 "limb": 42.92,
-"turn": 72.18
+"turn": 72.1
 },
 {
 "name": "Air_Wind_Blade",
@@ -1517,7 +1712,9 @@
 "under": 0.07,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 1.63,
 "limb": 15.0,
 "turn": 43.36
@@ -1532,7 +1729,9 @@
 "under": 0.11,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 1.93,
 "limb": 7.07,
 "turn": 42.95
@@ -1547,7 +1746,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 1.7,
 "limb": 25.3,
 "turn": 58.36
@@ -1562,27 +1763,131 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 0.85,
-"limb": 6.6,
+"limb": 8.08,
 "turn": 35.8
+},
+{
+"name": "Parry_Earth",
+"frames": 38,
+"loop": false,
+"bad": [],
+"see": [],
+"slide": 0.01,
+"under": 0.0,
+"arm": 0.0,
+"ends": 0.0,
+"twist": 0.0,
+"legs": 0.0,
+"skim": 21.32,
+"body": 2.62,
+"limb": 10.15,
+"turn": 60.0
+},
+{
+"name": "Parry_Water",
+"frames": 40,
+"loop": false,
+"bad": [],
+"see": [],
+"slide": 10.63,
+"under": 0.0,
+"arm": 0.0,
+"ends": 0.0,
+"twist": 0.0,
+"legs": 0.0,
+"skim": 0.0,
+"body": 0.89,
+"limb": 4.76,
+"turn": 25.93
+},
+{
+"name": "Parry_Fire",
+"frames": 34,
+"loop": false,
+"bad": [],
+"see": [],
+"slide": 0.13,
+"under": 0.12,
+"arm": 0.0,
+"ends": 0.0,
+"twist": 0.0,
+"legs": 0.0,
+"skim": 0.0,
+"body": 4.27,
+"limb": 16.06,
+"turn": 29.22
+},
+{
+"name": "Parry_Air",
+"frames": 34,
+"loop": false,
+"bad": [],
+"see": [],
+"slide": 4.69,
+"under": 0.0,
+"arm": 0.0,
+"ends": 0.0,
+"twist": 0.0,
+"legs": 0.0,
+"skim": 0.0,
+"body": 0.88,
+"limb": 5.49,
+"turn": 31.85
+},
+{
+"name": "Water_Rising_Column",
+"frames": 92,
+"loop": false,
+"bad": [],
+"see": [],
+"slide": 0.0,
+"under": 0.0,
+"arm": 0.0,
+"ends": 0.0,
+"twist": 0.0,
+"legs": 0.0,
+"skim": 0.0,
+"body": 1.73,
+"limb": 3.62,
+"turn": 28.89
+},
+{
+"name": "Water_Tidal_Rush",
+"frames": 61,
+"loop": false,
+"bad": [],
+"see": [],
+"slide": 4.41,
+"under": 0.0,
+"arm": 0.0,
+"ends": 0.0,
+"twist": 0.0,
+"legs": 0.0,
+"skim": 0.0,
+"body": 4.02,
+"limb": 18.47,
+"turn": 44.19
 },
 {
 "name": "Bend_E04_RockGauntlets_v01",
 "frames": 58,
 "loop": false,
 "bad": [],
-"see": [
-"turn 84 at upperarm_l 29"
-],
-"slide": 0.24,
-"under": 0.01,
-"arm": 1.56,
+"see": [],
+"slide": 0.18,
+"under": 0.03,
+"arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
-"body": 8.36,
-"limb": 14.92,
-"turn": 84.34
+"skim": 0.0,
+"body": 8.35,
+"limb": 15.38,
+"turn": 61.79
 },
 {
 "name": "Bend_S03_StoneRide_v01",
@@ -1594,7 +1899,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 8.03,
 "limb": 22.58,
 "turn": 45.04
@@ -1609,7 +1916,9 @@
 "under": 0.0,
 "arm": 0.0,
 "ends": 0.0,
+"twist": 0.0,
 "legs": 0.0,
+"skim": 0.0,
 "body": 2.94,
 "limb": 9.63,
 "turn": 32.01
