@@ -26,6 +26,8 @@ export const PLANS = {
   tail: 7,
   /** a joined clip loses at most this share of its lead-in, so that the next blow is not late */
   skip: 0.35,
+  /** a follow-up's blow may come this much later than its own plan has it; past that its clip is cut into further on */
+  second: 1.35,
   /** seconds the slab is ridden (surf loop), between setting off and braking */
   ride: 0.85,
   /** the export's stamina and cooldown count, but never further than this from the game's own number (a mistyped unit) */
@@ -38,6 +40,8 @@ export interface PlanClip {
   role: RoleId | null
   seconds: number
   fx: readonly ClipMark[]
+  /** while the blow lands */
+  hit?: readonly [number, number] | null
   cancel?: readonly [number, number] | null
   combo?: readonly [number, number] | null
   stamina?: number | null
@@ -122,19 +126,20 @@ const CALLED: Record<BendMark, RegExp> = {
   jetoff: /off|stop|end/,
   freeze: /freeze|frost|ice|solid|harden/,
   lunge: /lunge|step|plant/,
-  surge: /rush|surge|wave|launch|throw|release|forward/,
+  surge: /rush|surge|wave|launch|throw|release|forward|crash/,
   crack: /crack|shell|strain/,
   burst: /burst|break|free|shatter|explode/,
 }
 
 /**
  * Which frame of a clip each of a move's marks falls on, by the effects the clip names: in order, each effect taken by
- * the first mark still open that may be called so. An effect nobody knows by name counts for the part's main mark.
+ * the first mark still open that may be called so. An effect nobody knows by name counts for the part's main mark: the
+ * one that goes off as the blow lands (`hit`, seconds), else the first of them.
  */
-export function anchorsOf(fx: readonly ClipMark[], part: { marks: readonly BendMark[]; main: BendMark }): Map<BendMark, number> {
+export function anchorsOf(fx: readonly ClipMark[], part: { marks: readonly BendMark[]; main: BendMark }, hit: readonly [number, number] | null = null): Map<BendMark, number> {
   const out = new Map<BendMark, number>()
   let from = 0
-  let strange: number | null = null
+  const others: number[] = []
   for (const e of [...fx].sort((a, b) => a.t - b.t)) {
     const name = e.name.toLowerCase().replace(/[^a-z\d]/g, '')
     const frame = Math.round(e.t * FPS) + 1
@@ -143,12 +148,13 @@ export function anchorsOf(fx: readonly ClipMark[], part: { marks: readonly BendM
     if (at >= 0) {
       out.set(part.marks[at], frame)
       from = at + 1
-    } else if (strange === null) strange = frame
+    } else others.push(frame)
   }
-  if (!out.has(part.main) && strange !== null) {
+  const strange = others.find((f) => hit && f >= frameOf(hit[0]) - 2.5 && f <= frameOf(hit[1])) ?? others[0]
+  if (!out.has(part.main) && strange !== undefined) {
     // it must still stand in its place among the ones that are known
     const i = part.marks.indexOf(part.main)
-    const fits = [...out].every(([m, f]) => (part.marks.indexOf(m) < i ? f < strange! : f > strange!))
+    const fits = [...out].every(([m, f]) => (part.marks.indexOf(m) < i ? f < strange : f > strange))
     if (i >= 0 && fits) out.set(part.main, strange)
   }
   return out
@@ -190,6 +196,7 @@ export function planClip(m: MotionClip, size = 1): PlanClip {
     seconds: c.duration,
     // (a clip without marks of its own gets its strike as a stand-in: that says nothing here)
     fx: m.fx.filter((e) => e.name !== 'strike'),
+    hit: m.hit,
     cancel: m.cancel,
     combo: m.combo,
     stamina: m.stamina,
@@ -232,7 +239,7 @@ export function planFrom(id: BendMoveId, clips: readonly PlanClip[]): BendPlan |
 function whole(c: PlanClip, id: BendMoveId): boolean {
   const all = MADE_OF[id][MADE_OF[id].length - 1][0]
   const last = all.marks[all.marks.length - 1]
-  const got = anchorsOf(c.fx, all)
+  const got = anchorsOf(c.fx, all, c.hit)
   return got.has(all.main) && (got.has(last) || got.size > MADE_OF[id][0][0].marks.length)
 }
 
@@ -264,7 +271,7 @@ function placed(base: BendPlan, frames: number, anchors: ReadonlyMap<BendMark, n
 function single(base: BendPlan, part: { marks: readonly BendMark[]; main: BendMark }, c: PlanClip): BendPlan | null {
   const frames = framesOf(c)
   if (frames < 8) return null
-  const got = anchorsOf(c.fx, part)
+  const got = anchorsOf(c.fx, part, c.hit)
   if (!got.size) return null
   const p = placed(base, frames, got)
   return {
@@ -304,7 +311,7 @@ function joined(id: BendMoveId, parts: readonly Part[], clips: readonly PlanClip
       start += Math.round(PLANS.ride * FPS)
       continue
     }
-    const got = anchorsOf(c.fx, part)
+    const got = anchorsOf(c.fx, part, c.hit)
     const known = [...got.values()]
     const blow = got.get(part.main) ?? frames * 0.4
     // the lead-in of a follow-on clip is cut so that its blow does not lag
@@ -398,10 +405,26 @@ export function followFrom(id: BendMoveId, c: PlanClip): BendPlan | null {
   const usual = frameTime(markFrame(f.plan, f.main)) / f.plan.rate
   const cost = c.stamina == null ? f.plan.cost : clampTo(c.stamina, PLANS.sane.map((k) => k * (f.plan.cost ?? 10)))
   const last = p.marks[p.marks.length - 1][1]
-  return {
+  const whole = {
     ...p, cost, feel: feelOf([c]), sweep: f.plan.sweep, path: p.path ?? f.plan.path, combo: undefined,
     cancel: Math.min(p.frames, Math.max(p.cancel, last)), aim: Math.min(p.frames, p.aim),
-    rate: clampTo(frameTime(markFrame(p, f.main)) / usual, PLANS.rate),
+  }
+  // a big, slow gesture is cut into further on: the first blow has wound the body up already
+  const blow = markFrame(p, f.main)
+  const late = frameTime(blow) / PLANS.rate[1] - usual * PLANS.second
+  const skip = late > 0 ? Math.min(Math.round((blow - 1) * PLANS.skip), Math.ceil(late * PLANS.rate[1] * FPS)) : 0
+  const q = skip ? later(whole, skip) : whole
+  return { ...q, rate: clampTo(frameTime(markFrame(q, f.main)) / usual, PLANS.rate) }
+}
+
+/** The same plan without its clip's first `by` frames. */
+function later(p: BendPlan, by: number): BendPlan {
+  const back = (f: number): number => Math.max(1, f - by)
+  const path: (readonly [number, number, number, number, number])[] = []
+  if (p.path) carry(path, [0, 0, 0, 0], p.path, -by, 1, p.frames)
+  return {
+    ...p, frames: p.frames - by, marks: p.marks.map(([m, f]) => [m, back(f)] as const), cancel: back(p.cancel), aim: back(p.aim),
+    path: path.length ? path : undefined, then: [{ at: 1, clip: p.clip, back: -by }],
   }
 }
 

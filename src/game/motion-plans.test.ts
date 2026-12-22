@@ -1,8 +1,8 @@
 // Run: node --experimental-strip-types --disable-warning=ExperimentalWarning src/game/motion-plans.test.ts
 import assert from 'node:assert/strict'
-import { BEND_MOVES, clipAt, defaultPlan, frameTime, markFrame, planTime, type BendMark, type BendMoveId } from './bending-moves.ts'
+import { BEND_MOVES, clipAt, defaultPlan, frameTime, markFrame, pathAt, planTime, type BendMark, type BendMoveId } from './bending-moves.ts'
 import { newBend, planBook, press, stepBend } from './bending.ts'
-import { anchorsOf, bookFrom, planFrom, PLANS, type PlanClip } from './motion-plans.ts'
+import { anchorsOf, bookFrom, followFrom, planFrom, PLANS, type PlanClip } from './motion-plans.ts'
 import type { RoleId } from './motion-roles.ts'
 
 const clip = (role: RoleId, frames: number, fx: Record<number, string>, more: Partial<PlanClip> = {}): PlanClip => ({
@@ -157,6 +157,26 @@ const at = (id: BendMoveId, c: PlanClip | PlanClip[], mark: BendMark): number =>
   for (let i = 1; i < 6; i++) assert.ok(barrage.marks[i][1] > barrage.marks[i - 1][1], 'five lines, one after the other')
   assert.deepEqual(book['water-jet'].next!.sweep, [34, -34])
   assert.equal(book.dodge.next, undefined)
+}
+
+// ---- 8. a follow-up that winds up for seconds (the bending library's Tsunami): the blow is the one its hit window means,
+//         and the clip is cut into further on, its travel too
+{
+  const wave = clip('water.finisher', 104, { 6: 'gather', 27: 'draw', 44: 'rise', 51: 'hold', 72: 'fall', 84: 'off' }, {
+    hit: [71 / 30, 79 / 30], path: [[1, 0, 0, 0, 0], [60, 0.2, 0, 0, 0], [80, 1, 0, 0, 0], [104, 1, 0, 0, 0]],
+  })
+  const n = followFrom('tidal-rush', wave)!
+  const by = 104 - n.frames
+  assert.equal(markFrame(n, 'surge'), 72 - by)
+  assert.deepEqual(clipAt(n, markFrame(n, 'surge')), { clip: wave.name, frame: 72 })
+  const wait = frameTime(markFrame(n, 'surge')) / n.rate
+  assert.ok(by > 10 && wait > 0.8 && wait < 1.05, `${by} frames left out, the wave after ${wait.toFixed(2)} s`)
+  const goes = pathAt(n, n.frames).fwd
+  assert.ok(goes > 0.85 && goes < 1 && pathAt(n, 1).fwd === 0, `goes ${goes}`)
+  assert.ok(n.cancel <= n.frames && n.aim <= n.frames && n.marks.every(([, f]) => f >= 1 && f <= n.frames))
+  // a quick one keeps all of its clip
+  const quick = followFrom('earth-block', clip('earth.pillar', 50, { 10: 'stomp', 20: 'pillar' }))!
+  assert.deepEqual([quick.frames, quick.then], [50, undefined])
 }
 
 console.log('motion plans: ok')

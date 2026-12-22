@@ -231,6 +231,24 @@ const kinds = (w: BendWorld): string[] => w.things.filter((t) => t.phase !== 'en
   assert.equal(w.things.filter((t) => t.kind === 'shard').length, SHAPE.burst.pieces)
 }
 
+// ---- what runs along the ground goes under your own wall, and breaks on theirs ------------------------------------
+{
+  for (const [id, wall] of [['ice-spikes', 'ice-wall'], ['mountain-spikes', 'stone-wall']] as [BendMoveId, BendMoveId][]) {
+    const got = [0, 1].map((whose) => {
+      const w = newBendWorld(12)
+      const [me, foe] = pair(6)
+      const by = whose ? foe : me
+      for (const [m] of defaultPlan(wall).marks) castMark(w, by, wall, m, by.yaw, [me, foe])
+      for (let i = 0; i < 30; i++) stepBendWorld(w, DT, [me, foe])
+      w.hits.length = 0
+      cast(w, me, [me, foe], id)
+      return damage(w, 2, id)
+    })
+    assert.ok(got[0] >= 20, `${id} under your own ${wall}: ${got[0]}`)
+    assert.ok(got[1] < got[0], `${id} against theirs: ${got[1]}`)
+  }
+}
+
 // ---- the defensive stones ---------------------------------------------------------------------------------------
 {
   // Splitstone's wedge takes a slab, and its halves hit harder for it

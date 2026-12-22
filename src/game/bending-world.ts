@@ -1167,7 +1167,8 @@ function stepLine(w: BendWorld, t: BendThing, dt: number, bodies: readonly BendB
   const a = t.len
   const range = t.run ?? s.range
   let b = Math.min(range, a + s.speed * dt)
-  const c = coverBetween(w, t.x, t.z, t.x + f.x * b, t.z + f.z * b, 0.4, 0.1)
+  // (it runs along the ground, so it goes under its maker's own wall as the rows of stone do)
+  const c = coverBetween(w, t.x, t.z, t.x + f.x * b, t.z + f.z * b, 0.4, 0.1, -1, t.by)
   if (c) b = Math.max(a, c.u * b)
   const hit = firstBody(t, bodies, t.x + f.x * a, t.z + f.z * a, t.x + f.x * b, t.z + f.z * b, s.half, 0, s.high * 0.6, 1)
   if (hit) {

@@ -4,7 +4,7 @@
 
 import { BENDING, press, type BendCtx } from './bending.ts'
 import { SHAPE, coverBetween, hurtCover, keepOut, newBendWorld, stepBendWorld, type BendBody, type BendHit, type BendWorld } from './bending-world.ts'
-import { FIGHT, aimYaw, carryFighter, hopRide, newBendFighter, newCarry, stepFighter, takeBlow, turnTo, type BendCarry, type BendFighter } from './bending-fight.ts'
+import { FIGHT, aimYaw, carryFighter, hopRide, newBendFighter, newCarry, shoved, stepFighter, takeBlow, turnTo, type BendCarry, type BendFighter } from './bending-fight.ts'
 import type { BendMoveId } from './bending-moves.ts'
 
 export const SIM = {
@@ -159,8 +159,9 @@ export function stepSim(sim: BendSim, dt: number, wish: readonly [SimWish, SimWi
     const by = sim.fighters.findIndex((f) => f.body.id === h.by)
     const e = takeBlow(w, to, h, by)
     to.hp = Math.max(0, to.hp - h.damage)
-    to.kx += h.dirX * h.knock * e.push
-    to.kz += h.dirZ * h.knock * e.push
+    const go = shoved(to.kx, to.kz, h.dirX, h.dirZ, h.knock * e.push)
+    to.kx = go.x
+    to.kz = go.z
     if (h.launch > 0 && e.push === 1) to.vy = Math.max(to.vy, h.launch)
     if (h.soak) to.soak = FIGHT.soak.time
     if (e.stagger) to.stun = Math.max(to.stun, FIGHT.stagger)

@@ -14,6 +14,9 @@ export const FIGHT = {
   start: 7,
   /** seconds a hard blow stops a fighter (it also breaks the move they were making) */
   stagger: 0.34,
+  /** many blows at once (a burst wall's stones, five lines of ice) shove no faster than this together (m/s), unless one
+   *  of them does alone */
+  shove: 12,
   /** radians a second a move turns to keep the foe in front, until its `aim` frame */
   turn: 10,
   /** ... and how fast a sweeping one swings */
@@ -349,4 +352,14 @@ export function takeBlow(w: BendWorld, f: BendFighter, h: BendHit, side: number)
     f.body.frozen = f.iced = true
   }
   return { broke, froze, freed: h.shatter, push: firm ? 0.25 : 1, stagger: h.heavy && !firm && !froze }
+}
+
+/** How fast a fighter who is carried along at (vx, vz) goes after one more blow of `knock` m/s in that direction. */
+export function shoved(vx: number, vz: number, dirX: number, dirZ: number, knock: number): { x: number; z: number } {
+  const x = vx + dirX * knock
+  const z = vz + dirZ * knock
+  const now = Math.hypot(x, z)
+  const most = Math.max(Math.hypot(vx, vz), knock, FIGHT.shove)
+  const k = now > most ? most / now : 1
+  return { x: x * k, z: z * k }
 }

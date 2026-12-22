@@ -300,7 +300,7 @@ import { DuelHud } from './duel-hud.ts' // combat-depth 35
 // Trial 2 (Stone and Tide): the twelve bending moves
 import { BendRunner, type BendStick, type BendStrike } from './bending-run.ts'
 import { BEND_MOVES, type BendMoveId } from './bending-moves.ts'
-import { FIGHT, type BlowEffect } from './bending-fight.ts'
+import { FIGHT, shoved, type BlowEffect } from './bending-fight.ts'
 import { bendGuide, bendHint, type BendDevice } from './bending-input.ts'
 import { bendPose, bodyPart, dropV68, v68Status } from './bending-body.ts'
 import { ownLegs } from './motion-drive.ts'
@@ -9884,8 +9884,9 @@ export class Game {
       v.marks.dust = Math.min(v.marks.dust, BEND_DUST) // (a whole duel against one element would paint the armour white)
     }
     v.hurt = 0.14
-    v.kx += s.dirX * s.knock * e.push
-    v.kz += s.dirZ * s.knock * e.push
+    const go = shoved(v.kx, v.kz, s.dirX, s.dirZ, s.knock * e.push)
+    v.kx = go.x
+    v.kz = go.z
     if (s.launch > 0 && e.push === 1 && !iced) launchUp(v.mv, s.launch)
     if (!iced) {
       // (a body held in ice does not flinch, nor all at once when it is free)

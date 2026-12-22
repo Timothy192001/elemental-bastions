@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { BENDING, press, type BendCtx } from './bending.ts'
 import { BEND_MOVES, BEND_ORDER, defaultPlan, markDelay, planTime, type BendMoveId } from './bending-moves.ts'
 import { SHAPE, freezeOn, newBendWorld, stepBendWorld, type BendHit, type BendWorld } from './bending-world.ts'
-import { FIGHT, aimYaw, carryFighter, hopRide, newBendFighter, newCarry, resetBendFighter, stepFighter, takeBlow, turnTo, type BendFighter } from './bending-fight.ts'
+import { FIGHT, aimYaw, carryFighter, hopRide, newBendFighter, newCarry, resetBendFighter, shoved, stepFighter, takeBlow, turnTo, type BendFighter } from './bending-fight.ts'
 import { SIM, newSim, newWish, simCtx, stepSim, type SimWish } from './bending-sim.ts'
 
 const DT = 1 / 60
@@ -196,6 +196,20 @@ function run(w: BendWorld, f: BendFighter, sec: number, o: { wish?: [number, num
   assert.ok(sim.fighters[0].body.z - z0 > 2)
   assert.equal(simCtx(sim.fighters[0]).live, true)
   assert.ok(BEND_MOVES['stone-wall'].cost > 0)
+}
+
+// ---- many blows at once throw nobody across the field ----------------------------------------------------------------
+{
+  const speed = (v: { x: number; z: number }): number => Math.hypot(v.x, v.z)
+  // one hard blow counts in full, on its own and against somebody coming the other way
+  assert.deepEqual(shoved(0, 0, 0, 1, SHAPE.tide.knock), { x: 0, z: SHAPE.tide.knock })
+  assert.deepEqual(shoved(0, -4, 0, 1, SHAPE.slab.knock), { x: 0, z: SHAPE.slab.knock - 4 })
+  // a burst wall's six stones
+  let v = { x: 0, z: 0 }
+  for (let i = 0; i < SHAPE.burst.pieces; i++) v = shoved(v.x, v.z, Math.sin((i - 2.5) * 0.1), Math.cos((i - 2.5) * 0.1), SHAPE.burst.knock)
+  assert.ok(speed(v) <= FIGHT.shove + 1e-9 && speed(v) > FIGHT.shove * 0.95, `${speed(v)} m/s`)
+  // ... and little stones do not slow down somebody a wave carries
+  assert.ok(speed(shoved(0, SHAPE.tide.knock, 1, 0, 2)) >= SHAPE.tide.knock - 1e-9)
 }
 
 console.log('bending-fight: all good')

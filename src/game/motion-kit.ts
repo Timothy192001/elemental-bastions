@@ -103,6 +103,6 @@ export function sayForge(s: Said): string {
 export function planClips(kit: Kit, path: (name: string, role: RoleId) => PlanClip['path'] = () => undefined): PlanClip[] {
   return kit.manifest.clips.flatMap((c): PlanClip[] => {
     if (!c.role || !c.seconds) return []
-    return [{ name: c.name, role: c.role, seconds: c.seconds, fx: c.fx, cancel: c.cancel, combo: c.combo, stamina: c.stamina, cooldown: c.cooldown, shake: c.shake, hitStop: c.hitStop, path: path(c.name, c.role) }]
+    return [{ name: c.name, role: c.role, seconds: c.seconds, fx: c.fx, hit: c.hit, cancel: c.cancel, combo: c.combo, stamina: c.stamina, cooldown: c.cooldown, shake: c.shake, hitStop: c.hitStop, path: path(c.name, c.role) }]
   })
 }
