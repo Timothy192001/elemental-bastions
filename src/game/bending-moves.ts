@@ -98,6 +98,10 @@ export interface BendPlan {
   path?: readonly (readonly [number, number, number, number, number])[]
   /** while the button pressed again goes on to the move's follow-up: first and last frame */
   combo?: readonly [number, number]
+  /** what that is (bending-follow.ts), with its own clip and frames */
+  next?: BendPlan
+  /** from the first jet of water to its end the body swings through these angles (degrees, + = to its left) */
+  sweep?: readonly [number, number]
   /** what the export wants the move to cost, in place of the table's `cost` and `cooldown` */
   cost?: number
   cooldown?: number

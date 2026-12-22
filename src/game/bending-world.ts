@@ -77,6 +77,9 @@ export interface BendThing {
   power: number
   /** whom it has already hit (shared by the rows of one wave of Mountain Spikes) */
   hit: number[]
+  /** a follow-up's own numbers: how hard a row throws up (m/s), how far a line of ice runs (m) */
+  up?: number
+  run?: number
 }
 
 export interface BendBody {
@@ -327,7 +330,7 @@ export function lineSpikes(t: BendThing): Spike[] {
   const rnd = mulberry(t.seed)
   const s = SHAPE.iceline
   const out: Spike[] = []
-  for (let d = 0.35; d < s.range; d += s.gap) {
+  for (let d = 0.35; d < (t.run ?? s.range); d += s.gap) {
     const big = 0.62 + 0.38 * clamp01(d / 6)
     for (let k = 0; k < 2; k++) {
       const lead = k === 0
@@ -439,11 +442,11 @@ export function rideAt(frame: number, go: number, brake: number, down: number): 
 
 // ---- making things --------------------------------------------------------------------------------------------
 
-function fx(w: BendWorld, type: BendFxType, move: BendMoveId, el: 'earth' | 'water', by: number, x: number, z: number, y: number, yaw: number, size: number, shake = 0, kind: ThingKind | null = null, n = 0): void {
+export function fx(w: BendWorld, type: BendFxType, move: BendMoveId, el: 'earth' | 'water', by: number, x: number, z: number, y: number, yaw: number, size: number, shake = 0, kind: ThingKind | null = null, n = 0): void {
   w.fx.push({ type, kind, move, el, by, x, z, y, yaw, size, shake, n })
 }
 
-function make(w: BendWorld, kind: ThingKind, move: BendMoveId, el: 'earth' | 'water', b: BendBody, yaw: number, o: Partial<BendThing> = {}): BendThing {
+export function make(w: BendWorld, kind: ThingKind, move: BendMoveId, el: 'earth' | 'water', b: BendBody, yaw: number, o: Partial<BendThing> = {}): BendThing {
   const t: BendThing = {
     id: w.nextId++, kind, move, el, by: b.id, side: b.side, on: -1, x: b.x, z: b.z, y: 0, yaw, vx: 0, vz: 0,
     half: 0.5, deep: 0.5, high: 1, r: 0, phase: 'rise', pt: 0, t: 0, hp: 1, maxHp: 1, len: 0, n: 0,
@@ -453,7 +456,7 @@ function make(w: BendWorld, kind: ThingKind, move: BendMoveId, el: 'earth' | 'wa
   return t
 }
 
-function ahead(b: { x: number; z: number }, yaw: number, d: number, left = 0): { x: number; z: number } {
+export function ahead(b: { x: number; z: number }, yaw: number, d: number, left = 0): { x: number; z: number } {
   return outOfFrame({ x: b.x, z: b.z, yaw }, left, d)
 }
 
@@ -470,7 +473,7 @@ function gone(t: BendThing): void {
   t.pt = endTime(t)
 }
 
-const standing = (w: BendWorld, by: number, kind: ThingKind): BendThing[] => w.things.filter((t) => t.by === by && t.kind === kind && t.phase !== 'end')
+export const standing = (w: BendWorld, by: number, kind: ThingKind): BendThing[] => w.things.filter((t) => t.by === by && t.kind === kind && t.phase !== 'end')
 
 /** Room for one more of a kind: the oldest of the same maker gives way. */
 function makeRoom(w: BendWorld, by: number, kind: ThingKind, most: number): void {
@@ -514,7 +517,7 @@ interface Blow {
 }
 
 /** Write down a blow on a fighter (a frozen one takes more from a hard blow, and it breaks the ice). */
-function strike(w: BendWorld, t: { move: BendMoveId; kind: ThingKind; el: 'earth' | 'water'; by: number }, to: BendBody, o: Blow, dirX: number, dirZ: number, x: number, y: number, z: number, fromX: number, fromZ: number, shake: number): void {
+export function strike(w: BendWorld, t: { move: BendMoveId; kind: ThingKind; el: 'earth' | 'water'; by: number }, to: BendBody, o: Blow, dirX: number, dirZ: number, x: number, y: number, z: number, fromX: number, fromZ: number, shake: number): void {
   const p = SHAPE.prison
   const shatter = to.frozen && o.damage >= p.breaksAt
   const len = Math.hypot(dirX, dirZ) || 1
@@ -530,7 +533,7 @@ function strike(w: BendWorld, t: { move: BendMoveId; kind: ThingKind; el: 'earth
 const canHit = (t: { side: number }, b: BendBody): boolean => b.alive && !b.immune && b.side !== t.side
 
 /** Everyone of the other side within `r` of (x, z) takes the blow, unless cover stands between it and them. */
-function ring(w: BendWorld, by: BendBody, move: BendMoveId, kind: ThingKind, el: 'earth' | 'water', bodies: readonly BendBody[], x: number, z: number, r: number, reachY: number, o: Blow, shake: number, skip: readonly number[] = []): number[] {
+export function ring(w: BendWorld, by: BendBody, move: BendMoveId, kind: ThingKind, el: 'earth' | 'water', bodies: readonly BendBody[], x: number, z: number, r: number, reachY: number, o: Blow, shake: number, skip: readonly number[] = []): number[] {
   const got: number[] = []
   for (const b of bodies) {
     if (!canHit(by, b) || skip.includes(b.id) || b.y > reachY) continue
@@ -550,7 +553,7 @@ function ring(w: BendWorld, by: BendBody, move: BendMoveId, kind: ThingKind, el:
 }
 
 /** The maker's own stone wall (or cover) within a fist's or a slab's reach straight ahead, or null. */
-function ownWallAhead(w: BendWorld, b: BendBody, yaw: number, reach: number): BendThing | null {
+export function ownWallAhead(w: BendWorld, b: BendBody, yaw: number, reach: number): BendThing | null {
   const e = ahead(b, yaw, reach)
   let best: BendThing | null = null
   let bu = 2
@@ -1083,7 +1086,7 @@ function stepRow(w: BendWorld, t: BendThing, bodies: readonly BendBody[]): void 
       const p = inFrame(t, b.x, b.z)
       if (Math.abs(p.across) > t.half + b.r * 0.6 || Math.abs(p.along) > t.deep + b.r + 0.25) continue
       t.hit.push(b.id)
-      strike(w, t, b, s, Math.sin(t.yaw), Math.cos(t.yaw), b.x, 0.9, b.z, t.x - Math.sin(t.yaw), t.z - Math.cos(t.yaw), 0.45)
+      strike(w, t, b, t.up === undefined ? s : { damage: s.damage * t.power, knock: s.knock, launch: t.up }, Math.sin(t.yaw), Math.cos(t.yaw), b.x, 0.9, b.z, t.x - Math.sin(t.yaw), t.z - Math.cos(t.yaw), 0.45)
     }
   }
   if (t.phase === 'live' && t.pt >= s.live) {
@@ -1145,7 +1148,7 @@ function stepJet(w: BendWorld, t: BendThing, dt: number, own: BendBody, bodies: 
   if (!beat) return
   const x = t.x + f.x * reach
   const z = t.z + f.z * reach
-  if (hit) strike(w, t, hit.b, { damage: s.damage, knock: s.knock, soak: true, heavy: false }, f.x, f.z, x, t.y, z, own.x, own.z, 0.1)
+  if (hit) strike(w, t, hit.b, { damage: s.damage * t.power, knock: s.knock, soak: true, heavy: false }, f.x, f.z, x, t.y, z, own.x, own.z, 0.1)
   else if (c && reach < want) {
     knockCover(w, t, c.thing, s.breaks, 0.05)
     fx(w, 'splash', t.move, 'water', t.by, x, z, t.y, own.yaw, 0.5, 0, 'jet')
@@ -1162,7 +1165,8 @@ function stepLine(w: BendWorld, t: BendThing, dt: number, bodies: readonly BendB
     return
   }
   const a = t.len
-  let b = Math.min(s.range, a + s.speed * dt)
+  const range = t.run ?? s.range
+  let b = Math.min(range, a + s.speed * dt)
   const c = coverBetween(w, t.x, t.z, t.x + f.x * b, t.z + f.z * b, 0.4, 0.1)
   if (c) b = Math.max(a, c.u * b)
   const hit = firstBody(t, bodies, t.x + f.x * a, t.z + f.z * a, t.x + f.x * b, t.z + f.z * b, s.half, 0, s.high * 0.6, 1)
@@ -1173,7 +1177,7 @@ function stepLine(w: BendWorld, t: BendThing, dt: number, bodies: readonly BendB
   }
   t.len = b
   if (c) knockCover(w, t, c.thing, s.breaks, 0.15)
-  if (c || b >= s.range) {
+  if (c || b >= range) {
     t.phase = 'live'
     t.pt = 0
   }

@@ -140,4 +140,23 @@ const at = (id: BendMoveId, c: PlanClip | PlanClip[], mark: BendMark): number =>
   assert.deepEqual([...anchorsOf([{ t: 0.5, name: 'Water-Wall' }], { marks: ['gather', 'rise'], main: 'rise' })], [['rise', 16]])
 }
 
+// ---- 7. the follow-ups: on the exported clip where there is one, on the library's stand-in otherwise, on the same beat
+{
+  const boulder = clip('earth.boulder', 60, { 9: 'lift', 35: 'throw' })
+  const seen: string[] = []
+  const { book } = bookFrom([boulder], [], (role) => (seen.push(role), { ...clip(role, 45, {}), name: role, fx: [{ t: 20 / 30, name: 'strike' }] }))
+  const b = book['slab-shot'].next!
+  assert.equal(b.clip, 'Forge_earth.boulder')
+  assert.deepEqual([markFrame(b, 'rise'), markFrame(b, 'launch')], [9, 35])
+  assert.ok(!seen.includes('earth.boulder') && seen.includes('ice.nova'))
+  const nova = book['ice-wall'].next!
+  assert.equal(nova.clip, 'ice.nova')
+  assert.equal(markFrame(nova, 'burst'), 21)
+  const barrage = book['ice-spikes'].next!
+  assert.equal(barrage.marks.length, 6)
+  for (let i = 1; i < 6; i++) assert.ok(barrage.marks[i][1] > barrage.marks[i - 1][1], 'five lines, one after the other')
+  assert.deepEqual(book['water-jet'].next!.sweep, [34, -34])
+  assert.equal(book.dodge.next, undefined)
+}
+
 console.log('motion plans: ok')

@@ -63,8 +63,8 @@ export interface BendSim {
   blows: { t: number; hit: BendHit; by: number; to: number; damage: number; froze: boolean; broke: BendMoveId | null }[]
   /** every punch that landed */
   punches: { t: number; by: number; damage: number }[]
-  /** every move started */
-  casts: { t: number; by: number; id: BendMoveId }[]
+  /** every move started (`follow`: as the follow-up of the one before) */
+  casts: { t: number; by: number; id: BendMoveId; follow: boolean }[]
 }
 
 export function newSim(seed: number, lead: [number, number] = [FIGHT.lead.player, FIGHT.lead.samurai]): BendSim {
@@ -97,7 +97,7 @@ export function stepSim(sim: BendSim, dt: number, wish: readonly [SimWish, SimWi
     if (want.press) press(f.state, want.press, want.pressX, want.pressZ)
     const aimed = { x: foe.body.x, z: foe.body.z, vx: foe.vx + foe.carry.vx, vz: foe.vz + foe.carry.vz }
     const o = stepFighter(w, f, dt, simCtx(f), aimYaw(f.state.id ?? f.state.want, b.x, b.z, aimed, f.lead), bodies)
-    if (o.started) sim.casts.push({ t: sim.time, by: i, id: o.started })
+    if (o.started) sim.casts.push({ t: sim.time, by: i, id: o.started, follow: o.followed })
     if (want.jump) hopRide(f)
     const c = carryFighter(w, f, dt, want.x, want.z, foe.body, f.carry)
     let vx = c.vx

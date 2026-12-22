@@ -11,6 +11,7 @@
  */
 import { BEND_MOVES, FPS, choosePlan, cleanClipName, defaultPlan, frameTime, markFrame, pathAt, type BendMark, type BendMoveId, type BendPart, type BendPlan, type ClipInfo } from './bending-moves.ts'
 import type { PlanBook } from './bending.ts'
+import { BEND_FOLLOW, withFollow } from './bending-follow.ts'
 import type { PoseClip } from './motion-clip.ts'
 import type { RoleId } from './motion-roles.ts'
 import type { ClipMark, MotionClip } from './motion-types.ts'
@@ -206,7 +207,7 @@ export function planFrom(id: BendMoveId, clips: readonly PlanClip[]): BendPlan |
     // a list of parts whose first clip already does the whole move is not one
     if (parts.length > 1 && whole(own[0], id)) continue
     if (!own.some((c) => c.fx.length)) return null
-    const plan = parts.length > 1 ? joined(id, parts, own) : single(id, parts[0], own[0])
+    const plan = parts.length > 1 ? joined(id, parts, own) : single(nearest(id, own[0]), parts[0], own[0])
     if (plan) return numbers(id, plan, own)
   }
   return null
@@ -226,7 +227,7 @@ function placed(base: BendPlan, frames: number, anchors: ReadonlyMap<BendMark, n
   const to = [1]
   for (const [m, f] of base.marks) {
     const a = anchors.get(m)
-    // (in order on both clips, or it is not an anchor)
+    // (in order on both clips, or it is not an anchor; that also passes over a mark's second time)
     if (a === undefined || f <= from[from.length - 1] || a <= to[to.length - 1]) continue
     from.push(f)
     to.push(a)
@@ -240,11 +241,12 @@ function placed(base: BendPlan, frames: number, anchors: ReadonlyMap<BendMark, n
     to.push(frames)
   }
   const at = (f: number): number => along(from, to, f)
-  return { at, marks: base.marks.map(([m, f]) => [m, anchors.get(m) ?? at(f)]) }
+  // (a mark that comes again keeps its distance: only the first one is where the clip says)
+  const first = (m: BendMark, i: number): boolean => base.marks.findIndex((k) => k[0] === m) === i
+  return { at, marks: base.marks.map(([m, f], i) => [m, (first(m, i) ? anchors.get(m) : undefined) ?? at(f)]) }
 }
 
-function single(id: BendMoveId, part: Part, c: PlanClip): BendPlan | null {
-  const base = nearest(id, c)
+function single(base: BendPlan, part: { marks: readonly BendMark[]; main: BendMark }, c: PlanClip): BendPlan | null {
   const frames = framesOf(c)
   if (frames < 8) return null
   const got = anchorsOf(c.fx, part)
@@ -368,10 +370,32 @@ const sum = (list: readonly (number | null | undefined)[]): number | null => {
 }
 
 /**
- * The timing of all twelve moves (and the Break-Free) for a body: from the export where it says its frames, else from
- * the clips' names as before (`choosePlan`: the older kits' plans by heart), else the move's first plan.
+ * A move's follow-up on a clip: the export's, or the library's stand-in (whose `strike` is the blow). It keeps the beat
+ * of the follow-up's own plan (bending-follow.ts).
  */
-export function bookFrom(exported: readonly PlanClip[], others: readonly ClipInfo[] = []): { book: PlanBook; made: BendMoveId[] } {
+export function followFrom(id: BendMoveId, c: PlanClip): BendPlan | null {
+  const f = BEND_FOLLOW[id]
+  if (!f) return null
+  // (a mark that comes twice, like the Barrage's lines, is only named once: the others keep their spacing)
+  const marks = [...new Set(f.plan.marks.map((m) => m[0]))]
+  const p = single(f.plan, { marks, main: f.main }, c)
+  if (!p) return null
+  const usual = frameTime(markFrame(f.plan, f.main)) / f.plan.rate
+  const cost = c.stamina == null ? f.plan.cost : clampTo(c.stamina, PLANS.sane.map((k) => k * (f.plan.cost ?? 10)))
+  const last = p.marks[p.marks.length - 1][1]
+  return {
+    ...p, cost, sweep: f.plan.sweep, path: p.path ?? f.plan.path, combo: undefined,
+    cancel: Math.min(p.frames, Math.max(p.cancel, last)), aim: Math.min(p.frames, p.aim),
+    rate: clampTo(frameTime(markFrame(p, f.main)) / usual, PLANS.rate),
+  }
+}
+
+/**
+ * The timing of all twelve moves (and the Break-Free) for a body: from the export where it says its frames, else from
+ * the clips' names as before (`choosePlan`: the older kits' plans by heart), else the move's first plan. `standIn`: the
+ * motion library's clip for a role the export leaves out, for the follow-ups (they have no clip of their own).
+ */
+export function bookFrom(exported: readonly PlanClip[], others: readonly ClipInfo[] = [], standIn?: (role: RoleId) => PlanClip | null): { book: PlanBook; made: BendMoveId[] } {
   const book = {} as PlanBook
   const made: BendMoveId[] = []
   const named: ClipInfo[] = [...exported.map((c) => ({ name: c.name, seconds: c.seconds })), ...others]
@@ -381,7 +405,12 @@ export function bookFrom(exported: readonly PlanClip[], others: readonly ClipInf
       if (id === 'dodge') p.mirror = mirrorOf(p.clip, exported)
       made.push(id)
     }
-    book[id] = p ?? choosePlan(id, named) ?? defaultPlan(id)
+    book[id] = withFollow(id, p ?? choosePlan(id, named) ?? defaultPlan(id))
+    const f = BEND_FOLLOW[id]
+    if (!f) continue
+    const c = exported.find((k) => k.role === f.role) ?? standIn?.(f.role)
+    const next = c && followFrom(id, c.fx.length ? c : { ...c, fx: [{ t: c.seconds * 0.38, name: 'blow' }] })
+    if (next) book[id] = { ...book[id], next }
   }
   return { book, made }
 }

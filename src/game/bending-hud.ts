@@ -170,6 +170,9 @@ const CSS = `
 .ebe-dodge .ebe-pic{top:calc(12*var(--ebe-u,1px))}
 .ebe-dodge .ebe-name{bottom:calc(15*var(--ebe-u,1px))}
 .ebe-dodge .ebe-sec{inset:calc(8*var(--ebe-u,1px)) 0 calc(27*var(--ebe-u,1px))}
+.ebe-cell.next,#ebe-touch button.next{border-color:#ffe08a;box-shadow:inset 0 0 0 2px #ffe08a,0 0 14px rgba(255,214,110,.75);animation:ebe-next .36s ease-in-out infinite alternate}
+@keyframes ebe-next{to{filter:brightness(1.35)}}
+.ebe-calm .ebe-cell.next,#ebe-touch.ebe-calm button.next{animation:none}
 #ebe-touch button.on{background:color-mix(in srgb,var(--c) 42%,var(--dark));box-shadow:inset 0 0 0 3px var(--c),0 0 16px color-mix(in srgb,var(--c) 70%,transparent)}
 #ebe-touch button.down{transform:scale(.93);background:color-mix(in srgb,var(--c) 34%,var(--dark))}
 #ebe-touch button.no{background:rgba(140,30,18,.92);box-shadow:inset 0 0 0 3px #ff8a6b}
@@ -546,7 +549,7 @@ export class BendHud {
     s.shown = -1
     s.cooling = false
     for (const f of FAMILY_ORDER) s.el.classList.toggle(`ebe-${f}`, BEND_MOVES[id].family === f)
-    s.el.classList.remove('no', 'ebe-shake', 'ebe-pop')
+    s.el.classList.remove('no', 'next', 'ebe-shake', 'ebe-pop')
     ;(s.el.querySelector('.ebe-pic') as HTMLElement).innerHTML = icon(id)
     ;(s.el.querySelector('.ebe-name') as HTMLElement).textContent = shortName(id)
     s.el.setAttribute('aria-label', BEND_MOVES[id].name)
@@ -558,12 +561,19 @@ export class BendHud {
     const step = cooling ? Math.max(1, Math.ceil(m.cd * RING_STEPS)) : 0
     const sec = cooling ? Math.min(99, Math.ceil(m.seconds)) : 0
     const on = v.active === s.id
-    const shown = step + sec * 128 + (m.dear ? 1 << 14 : 0) + (on ? 1 << 15 : 0)
+    const shown = step + sec * 128 + (m.dear ? 1 << 14 : 0) + (on ? 1 << 15 : 0) + (m.next ? 1 << 16 : 0)
     if (shown === s.shown) return
     s.shown = shown
     s.el.classList.toggle('cool', cooling)
     s.el.classList.toggle('dear', m.dear)
     s.el.classList.toggle('on', on)
+    s.el.classList.toggle('next', !!m.next)
+    if (m.next && this.noT <= 0) {
+      // (for as long as the window is open)
+      this.note.textContent = `Again: ${m.next}`
+      this.note.classList.add('on')
+      this.noteT = 0.45
+    }
     if (cooling) {
       const left = (100 * step) / RING_STEPS
       s.arc.style.strokeDasharray = `${left} 200`

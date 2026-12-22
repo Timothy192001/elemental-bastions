@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict'
 import { BEND_AI, BEND_HOME, newAiOut, newBendAi, stepBendAi, type AiOut, type AiSide, type AiView, type BendAi } from './bending-ai.ts'
-import { denies, isHeld, released } from './bending.ts'
+import { followNow, denies, isHeld, released } from './bending.ts'
 import { BEND_ORDER, FPS, type BendMoveId } from './bending-moves.ts'
 import { coverBetween } from './bending-world.ts'
 import { FIGHT } from './bending-fight.ts'
@@ -76,6 +76,8 @@ interface Tally {
   /** presses that could not go off, and presses of moves that are not on its list */
   refused: number
   foreign: number
+  /** follow-ups */
+  again: number
   /** the shortest time between two moves of its own accord (s), and from the end of the big wave to the next one */
   quick: number
   gasp: number
@@ -85,7 +87,7 @@ interface Tally {
   rim: number
   longest: number
 }
-const newTally = (): Tally => ({ wins: 0, time: 0, presses: 0, casts: {}, landed: {}, refused: 0, foreign: 0, quick: 99, gasp: 99, free: 0, still: 0, rim: 0, longest: 0 })
+const newTally = (): Tally => ({ wins: 0, time: 0, presses: 0, casts: {}, landed: {}, refused: 0, foreign: 0, again: 0, quick: 99, gasp: 99, free: 0, still: 0, rim: 0, longest: 0 })
 
 interface Side {
   skill: Difficulty
@@ -107,6 +109,13 @@ function rounds(a: Side, b: Side, n: number, dt = 1 / 60): { a: Tally; b: Tally;
         if (!out.press) return
         t.presses++
         if (!sides[i].moves.includes(out.press)) t.foreign++
+        if (ai.why === 'again') {
+          // the same button once more, into the follow-up: only while that is open, and only what it can pay for
+          const next = followNow(v.me.bend)
+          if (out.press !== v.me.bend.id || !next || v.me.bend.stamina < next.cost!) t.refused++
+          t.again++
+          return
+        }
         if (denies(v.me.bend, out.press, { grounded: v.me.grounded, stun: v.me.stun, live: true })) t.refused++
         if (ai.why === 'answer' || ai.why === 'free') return
         t.quick = Math.min(t.quick, v.time - last)
@@ -196,6 +205,7 @@ for (const [low, high] of [['recruit', 'samurai'], ['samurai', 'shogun']] as con
   const r = rounds({ skill: high, moves: EARTH }, { skill: low, moves: EARTH }, 40, 1 / 30)
   assert.ok(r.a.wins >= r.n * 0.62, `${high} beats ${low} (${r.a.wins} of ${r.n})`)
   assert.ok(r.a.presses / r.a.time > r.b.presses / r.b.time, `${high} is the busier of the two`)
+  assert.ok(r.a.again > r.b.again, `${high} goes on into a follow-up more often (${r.a.again}, ${r.b.again})`)
 }
 
 // ---- set scenes: it against someone with one idea ---------------------------------------------------------------

@@ -1060,6 +1060,13 @@ export class BendEarthVisuals implements BendLook {
     const sway = Math.sin(age * 3.1 + p[TURN]) * 0.03
     const roll = flying ? sway + (p[ROLL] < 0.5 ? -1 : 1) * t.pt * 1.5 : (1 - riseShare(t)) * 0.35 + sway
     const pitch = flying ? -0.12 - t.pt * 0.5 : -0.05 + Math.sin(age * 2.3) * 0.02
+    if (t.n === 1) {
+      // the follow-up's boulder: one great lump, tumbling end over end
+      const d = t.r * 2.15
+      this.stone(this.lump, t.x, v.g + t.y, t.z, t.yaw, flying ? t.pt * 4.2 : sway, roll * 0.4, p[TURN], d * 1.05, d * 0.95, d, 0.16, p[SHIFT], 0.5, 0.1)
+      this.rain(v, t, dt, flying, t.r, t.r)
+      return
+    }
     this.stone(this.block, t.x, v.g + t.y, t.z, t.yaw, pitch, roll, 0, 1, 1, 1, 0.12, p[SHIFT], 1, 0)
     this.rain(v, t, dt, flying, 0.5, 0.55)
   }

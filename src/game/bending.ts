@@ -17,6 +17,7 @@ import {
   type BendPlan,
   type ClipInfo,
 } from './bending-moves.ts'
+import { BEND_FOLLOW, followWindow, withFollow } from './bending-follow.ts'
 
 export const BENDING = {
   stamina: {
@@ -59,6 +60,8 @@ export interface BendState {
   /** the move under way, or null */
   id: BendMoveId | null
   plan: BendPlan | null
+  /** it is the move's follow-up (bending-follow.ts) */
+  follow: boolean
   /** the frame it is on (30 a second of clip, frame 1 = the start) */
   frame: number
   /** the next mark to fire */
@@ -98,7 +101,7 @@ export interface BendState {
 /** The plans for a body with these clips; a move without a clip keeps its first plan's timing. */
 export function planBook(clips: readonly ClipInfo[] = []): PlanBook {
   const book = {} as PlanBook
-  for (const id of Object.keys(BEND_MOVES) as BendMoveId[]) book[id] = choosePlan(id, clips) ?? defaultPlan(id)
+  for (const id of Object.keys(BEND_MOVES) as BendMoveId[]) book[id] = withFollow(id, choosePlan(id, clips) ?? defaultPlan(id))
   return book
 }
 
@@ -114,7 +117,7 @@ export function newBend(book: PlanBook = planBook()): BendState {
   const cd = {} as Record<BendMoveId, number>
   for (const id of Object.keys(BEND_MOVES) as BendMoveId[]) cd[id] = 0
   return {
-    book, id: null, plan: null, frame: 1, next: 0, yaw: 0, dirX: 0, dirZ: 0, mirrored: false, serial: 0,
+    book, id: null, plan: null, follow: false, frame: 1, next: 0, yaw: 0, dirX: 0, dirZ: 0, mirrored: false, serial: 0,
     stamina: BENDING.stamina.max, rest: 9, cd, want: null, wantT: 0, wantX: 0, wantZ: 0, denied: null, deniedT: 9,
     frozen: 0, chill: 0, chillT: 0, grace: 0, safe: 0,
   }
@@ -149,7 +152,7 @@ function committed(s: BendState): boolean {
 export function armoured(s: BendState): boolean {
   if (!s.id || !s.plan) return false
   const a = BEND_MOVES[s.id].armour
-  if (!a) return false
+  if (!a || s.follow) return false
   const from = markFrame(s.plan, a.from)
   const to = markFrame(s.plan, a.to)
   return from >= 0 && s.frame >= from && s.frame <= to + 1
@@ -186,6 +189,14 @@ export function denies(s: BendState, id: BendMoveId, ctx: BendCtx): BendDeny | n
   return null
 }
 
+/** What the same button would flow on into right now: the plan of the move's follow-up, or null. */
+export function followNow(s: BendState): BendPlan | null {
+  const next = s.id && s.plan && !s.follow ? s.plan.next : null
+  if (!next) return null
+  const [from, to] = followWindow(s.id!, s.plan!)
+  return s.frame >= from && s.frame <= to ? next : null
+}
+
 /**
  * A move's button went down. The press is kept for `BENDING.buffer` seconds and goes off as soon as it can.
  * (x, z) is the way the stick points (a world direction; 0, 0 = none), used by the Dodge.
@@ -197,14 +208,16 @@ export function press(s: BendState, id: BendMoveId, x = 0, z = 0): void {
   s.wantZ = z
 }
 
-function begin(s: BendState, id: BendMoveId, yaw: number): void {
+function begin(s: BendState, id: BendMoveId, yaw: number, next: BendPlan | null): void {
+  const cost = next ? next.cost ?? 0 : costOf(s, id)
   s.id = id
-  s.plan = s.book[id]
+  s.plan = next ?? s.book[id]
+  s.follow = !!next
   s.frame = 1
   s.next = 0
   s.yaw = yaw
   s.serial++
-  s.stamina = Math.max(0, s.stamina - costOf(s, id))
+  s.stamina = Math.max(0, s.stamina - cost)
   s.cd[id] = cooldownOf(s, id)
   s.rest = 0
   s.mirrored = false
@@ -233,19 +246,22 @@ export interface BendStep {
   cut: BendMoveId | null
   /** a move that ran to its end */
   ended: BendMoveId | null
-  /** the marks that fired, in order, each with its move */
-  marks: { id: BendMoveId; mark: BendMark }[]
+  /** what started is a move's follow-up */
+  followed: boolean
+  /** the marks that fired, in order, each with its move; `n`: how many waves came before it */
+  marks: { id: BendMoveId; mark: BendMark; follow: boolean; n: number }[]
   /** a press that just failed */
   denied: BendDeny | null
 }
 
 export function newBendStep(): BendStep {
-  return { started: null, cut: null, ended: null, marks: [], denied: null }
+  return { started: null, cut: null, ended: null, followed: false, marks: [], denied: null }
 }
 
 /** One tick. `yaw` is the way a move that starts now should go. */
 export function stepBend(s: BendState, dt: number, ctx: BendCtx, yaw: number, out: BendStep = newBendStep()): BendStep {
   out.started = out.cut = out.ended = null
+  out.followed = false
   out.denied = null
   out.marks.length = 0
   s.deniedT += dt
@@ -285,12 +301,15 @@ export function stepBend(s: BendState, dt: number, ctx: BendCtx, yaw: number, ou
   // a waiting press
   if (s.want) {
     const id = s.want
-    const why = denies(s, id, ctx)
-    const free = released(s) || (id === 'break-free' && s.id !== 'break-free')
+    // the same button again, while the blow goes out: on into the follow-up (no waiting, only its stamina)
+    const next = id === s.id ? followNow(s) : null
+    const why = !next ? denies(s, id, ctx) : ctx.stun > 0 ? 'held' : s.stamina < (next.cost ?? 0) ? 'stamina' : null
+    const free = !!next || released(s) || (id === 'break-free' && s.id !== 'break-free')
     const cut = !free && id === 'dodge' && BENDING.dodgeCut && s.id !== 'dodge' && !committed(s)
     if (!why && (free || cut)) {
-      if (s.id) out.cut = s.id
-      begin(s, id, yaw)
+      if (s.id && !next) out.cut = s.id // (a follow-up keeps what the hands already hold)
+      begin(s, id, yaw, next)
+      out.followed = !!next
       s.want = null
       out.started = id
       fire(s, out)
@@ -316,7 +335,9 @@ export function stepBend(s: BendState, dt: number, ctx: BendCtx, yaw: number, ou
 function fire(s: BendState, out: BendStep): void {
   const p = s.plan!
   while (s.next < p.marks.length && p.marks[s.next][1] <= s.frame) {
-    out.marks.push({ id: s.id!, mark: p.marks[s.next][0] })
+    let n = 0
+    for (let i = 0; i < s.next; i++) if (p.marks[i][0].startsWith('wave')) n++
+    out.marks.push({ id: s.id!, mark: p.marks[s.next][0], follow: s.follow, n })
     s.next++
   }
 }
@@ -324,6 +345,7 @@ function fire(s: BendState, out: BendStep): void {
 function drop(s: BendState): void {
   s.id = null
   s.plan = null
+  s.follow = false
   s.frame = 1
   s.next = 0
   s.rest = 0
@@ -379,11 +401,15 @@ export interface BendHudState {
   heldShare: number
   denied: BendDeny | null
   deniedT: number
-  moves: { id: BendMoveId; cd: number; seconds: number; ready: boolean; dear: boolean }[]
+  /** `next`: pressed again now, it flows on into this follow-up */
+  moves: { id: BendMoveId; cd: number; seconds: number; ready: boolean; dear: boolean; next: string | null }[]
+  /** the name of what is under way */
+  doing: string | null
 }
 
 export function hudState(s: BendState, ctx: BendCtx): BendHudState {
   const held = s.frozen > 0 ? 'ice' : ctx.stun >= BENDING.held.stun ? 'stun' : null
+  const follows = !held && s.stamina >= (followNow(s)?.cost ?? Infinity)
   return {
     stamina: s.stamina / BENDING.stamina.max,
     active: s.id,
@@ -391,8 +417,10 @@ export function hudState(s: BendState, ctx: BendCtx): BendHudState {
     heldShare: s.frozen > 0 ? s.frozen / BENDING.held.freeze : held ? 1 : 0,
     denied: s.denied,
     deniedT: s.deniedT,
+    doing: s.id ? (s.follow ? BEND_FOLLOW[s.id]?.name : undefined) ?? BEND_MOVES[s.id].name : null,
     moves: BEND_ORDER.map((id) => ({
       id,
+      next: id === s.id && follows ? BEND_FOLLOW[id]?.name ?? null : null,
       cd: cooldownShare(s, id),
       seconds: s.cd[id],
       ready: s.cd[id] <= 0 && s.stamina >= costOf(s, id),

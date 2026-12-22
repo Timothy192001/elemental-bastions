@@ -14,7 +14,9 @@
 // with all twelve. It only asks for things (`AiOut`); whoever owns the bodies walks them and presses the moves.
 
 import { BEND_MOVES, FPS, markDelay, markFrame, type BendMark, type BendMoveId } from './bending-moves.ts'
-import { BENDING, armoured, denies, isHeld, released, untouchable, type BendCtx, type BendState } from './bending.ts'
+import { COMBO } from './bending-combos.ts'
+import { FOLLOWS } from './bending-follow.ts'
+import { BENDING, armoured, denies, followNow, isHeld, released, untouchable, type BendCtx, type BendState } from './bending.ts'
 import { SHAPE, coverBetween, inFrame, isCover, meets, mulberry, newBendWorld, type BendThing, type BendWorld } from './bending-world.ts'
 import type { Difficulty } from './bot-skill.ts'
 
@@ -160,7 +162,7 @@ export type AiPhase =
   | 'shelter' // gets its breath back behind a wall
 
 /** Why it pressed the last thing it pressed (for the test hook and the tests). */
-export type AiWhy = 'none' | 'probe' | 'opening' | 'follow' | 'riposte' | 'frozen' | 'breath' | 'answer' | 'free'
+export type AiWhy = 'none' | 'probe' | 'opening' | 'follow' | 'riposte' | 'frozen' | 'breath' | 'answer' | 'free' | 'again'
 
 /** What the brain has noticed, when it may act on it, and what it has made of it. */
 interface Seen {
@@ -230,8 +232,9 @@ export interface BendAi {
   habit: Partial<Record<BendMoveId, number>>
   foeAt: number
   beat: number
-  /** the foe's move it has already tried to punish */
+  /** the foe's move it has already tried to punish, and its own it has thought of going on from */
   punished: number
+  went: number
   foeHp: number
   myHp: number
   /** the heading it walks on, how long it has got nowhere, and which way round clears its line */
@@ -260,7 +263,7 @@ export function newBendAi(skill: Difficulty, moves: readonly BendMoveId[], seed:
   return {
     skill, tune, moves, home: BEND_HOME, rnd, t: 0, phase: 'measure', phaseT: 0, why: 'none', plan: null, planT: 0, patience: 1, hold: 9, round, sway: round,
     pace: 0.5, roundT: 1 + rnd(), gapT: 0.7 + lerp(tune.gap, rnd()), leastT: 0, openT: 0, chain: 0, followT: 0, riposte: false, parry: null, blows: 0, punchT: 0, used: {},
-    last: null, strike: null, freeAt: -1, icedAt: -1, fire: 0, seen: new Map(), flock: {}, foeSerial: -1, habit: {}, foeAt: -9, beat: 3, punished: -1, foeHp: 1, myHp: 1, hx: 0, hz: 1,
+    last: null, strike: null, freeAt: -1, icedAt: -1, fire: 0, seen: new Map(), flock: {}, foeSerial: -1, habit: {}, foeAt: -9, beat: 3, punished: -1, went: -1, foeHp: 1, myHp: 1, hx: 0, hz: 1,
     stuckT: 0, lastX: 0, lastZ: 0, clearT: 0, hideX: 0, hideZ: 0, eyes: newBendWorld(seed),
   }
 }
@@ -345,7 +348,7 @@ export function dangerOf(t: BendThing, me: AiSide): Danger | null {
     case 'ride': return speed > 3 ? runs(t, me, t.x, t.z, t.vx / speed, t.vz / speed, speed, 7, S.ride.ram + BODY, S.ride.ram + BODY, S.ride.breaks) : null
     case 'tide': return runs(t, me, t.x, t.z, fx, fz, S.tide.speed, S.tide.range - t.len, t.half + BODY, t.deep + 0.4 + BODY, S.tide.breaks * t.power)
     case 'iceline':
-      return t.phase === 'rise' ? runs(t, me, t.x + fx * t.len, t.z + fz * t.len, fx, fz, S.iceline.speed, S.iceline.range - t.len, t.half + BODY, BODY, S.iceline.breaks * 2, S.iceline.high * 0.6) : null
+      return t.phase === 'rise' ? runs(t, me, t.x + fx * t.len, t.z + fz * t.len, fx, fz, S.iceline.speed, (t.run ?? S.iceline.range) - t.len, t.half + BODY, BODY, S.iceline.breaks * 2, S.iceline.high * 0.6) : null
     case 'spikes': {
       // a row of rock that is about to come up under them
       if (t.pt >= 0 && t.phase !== 'rise') return null
@@ -370,6 +373,24 @@ export function windupOf(foe: AiSide, me: AiSide): Danger | null {
     const wait = until(b, mark)
     if (wait < 0 || d > range) return null
     return { key: -b.serial, move: id, time: wait + Math.max(0, d - from) / speed, dx: x / d, dz: z / d, off: 0, reach, jump, breaks }
+  }
+  if (b.follow) {
+    // its follow-up (bending-follow.ts): another move altogether, with a wind-up of its own
+    const C = COMBO
+    switch (id) {
+      case 'slab-shot': return comes('launch', 2.3, 24, S.slab.speed * C.boulder.speed, S.slab.r * C.boulder.size + BODY, S.slab.breaks * C.boulder.power)
+      case 'splitstone': return comes('wave1', 2, 8.8, 17, 0.8 + BODY, S.spikes.breaks, 1)
+      case 'mountain-spikes': return comes('wave1', 2.4, 16.4, 19, 0.75 + BODY, S.spikes.breaks, 1)
+      case 'earth-block': return comes('wave1', 0, C.pillar.far + C.pillar.half, 99, C.pillar.half + BODY, S.spikes.breaks)
+      case 'rock-gauntlets': return comes('uppercut', 0, C.hook.ahead + C.hook.r + BODY, 99, 2, Infinity)
+      case 'stone-ride': return comes('stomp', 0, C.stomp.r + BODY, 99, 3, Infinity)
+      case 'stone-wall': return comes('push', 2.2, 14, S.burst.speed, 1.5, S.shard.breaks * 3)
+      case 'water-jet': return comes('jet', 0, S.jet.range, S.jet.speed, 0.8, S.jet.breaks * 4)
+      case 'ice-wall': return comes('burst', S.icewall.off, C.nova.far + S.icewall.off, S.iceline.speed, 1.5, S.iceline.breaks * 3, S.iceline.high * 0.6)
+      case 'ice-spikes': return comes('wave1', 1.4, S.iceline.range + 1.4, S.iceline.speed, 2.2, S.iceline.breaks * 3, S.iceline.high * 0.6)
+      case 'tidal-rush': return comes('surge', 2.6 + S.tide.step, S.tide.range + 4, S.tide.speed, S.tide.half * C.tsunami.size + BODY, S.tide.breaks * C.tsunami.power)
+      default: return null
+    }
   }
   switch (id) {
     case 'slab-shot': return comes('launch', 2.3, 24, S.slab.speed, S.slab.r + BODY, S.slab.breaks)
@@ -456,15 +477,35 @@ export function stepBendAi(ai: BendAi, v: AiView, dt: number, out: AiOut): AiOut
     return out
   }
   ai.freeAt = -1
-  if (v.me.bend.id === 'stone-ride') {
+  if (v.me.bend.id === 'stone-ride' && !v.me.bend.follow) {
     ride(v, out)
+    goOn(ai, v, out)
     return out
   }
 
   const danger = defend(ai, v, out)
+  if (!out.press && !out.jump) goOn(ai, v, out)
   if (!out.press && !out.jump) attack(ai, v, danger, out)
   walk(ai, v, danger, dt, out)
   return out
+}
+
+/** How near the foe must be for a move's follow-up to be worth it (m). */
+const GO_ON: Partial<Record<BendMoveId, number>> = {
+  splitstone: 8, 'stone-wall': 7, 'slab-shot': 20, 'rock-gauntlets': 3, 'earth-block': 8, 'mountain-spikes': 15, 'stone-ride': 3.6,
+  'water-jet': 13, 'ice-wall': 9.5, 'ice-spikes': 11, 'tidal-rush': 13,
+}
+
+/** The blow is going out: now and then it presses the same button again (bending-follow.ts), thought over once a move. */
+function goOn(ai: BendAi, v: AiView, out: AiOut): void {
+  const s = v.me.bend
+  const next = followNow(s)
+  if (!next || ai.went === s.serial || s.stamina < (next.cost ?? 0) + 8) return
+  if (Math.hypot(v.foe.x - v.me.x, v.foe.z - v.me.z) > (GO_ON[s.id!] ?? 0)) return
+  ai.went = s.serial
+  if (ai.rnd() >= FOLLOWS[ai.skill]) return
+  out.press = s.id
+  ai.why = 'again'
 }
 
 /** Notice something: when it may be acted on, and whether it is taken in at all. */
@@ -485,6 +526,7 @@ function notice(ai: BendAi, v: AiView): void {
       const g = windupOf(v.foe, v.me)
       const slow = g ? clamp((g.time - 0.25) / 0.45, 0.5, 1.5) : 1
       const known = ai.habit[b.id] ?? 0
+delete ai.flock[b.id] // (the same move again is something new to see)
       ai.seen.set(-b.serial, glimpse(ai, 1 - (1 - T.read) ** (slow * (1 + known)), 0.06))
       for (const id in ai.habit) ai.habit[id as BendMoveId]! *= 0.8
       ai.habit[b.id] = Math.min(4, (ai.habit[b.id] ?? 0) + T.learn)
