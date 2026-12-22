@@ -7,7 +7,7 @@
  * `lookInside` and `sortDrop` are pure (the build, tools/forge/check.ts and the tests use them too).
  */
 import { glbProblem, isGlb, packProblem, readGlb } from './bending-glb.ts'
-import { baseName, idFrom, mergeManifests, parseManifest, parseSidecar, plainName, readJson, sameFile, tidyPath } from './motion-manifest.ts'
+import { baseName, idFrom, mergeManifests, parseManifest, parseSidecar, readJson, sameFile, tidyPath } from './motion-manifest.ts'
 import { nameWords, type Bend } from './motion-roles.ts'
 import type { Manifest } from './motion-types.ts'
 
@@ -134,7 +134,7 @@ export function sortDrop(files: readonly DropFile[], manifest: Manifest = mergeM
   const v68 = [...manifest.characters.map((c) => c.id), ...bodies.map((f) => named(f)?.id ?? idFrom(f.path))].some((id) => id === 'v68')
   for (const f of bodies) {
     const who = named(f)
-    const plain = plainName(f.path)
+    const plain = baseName(f.path)
     const id = who?.id ?? idFrom(f.path)
     // one body picked on this device is the character, whatever its file is called
     const one = f.from === 'device' && mine.length === 1

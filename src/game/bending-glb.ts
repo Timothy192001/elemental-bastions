@@ -143,7 +143,7 @@ function sayList(names: readonly string[]): string {
 function otherFile(b: Uint8Array): string {
   const head = text(b, 0, 400).trimStart()
   if (b.length === 0) return 'The file is empty.'
-  if (/^<(!doctype|html|\?xml|head|body)/i.test(head)) return 'This is a web page, not a character file. Save the real V68.glb and pick that.'
+  if (/^<(!doctype|html|\?xml|head|body)/i.test(head)) return 'This is a web page, not a .glb file. Save the real one and use that.'
   if (head.startsWith('{') && /"asset"/.test(text(b, 0, 4000))) return 'This is a .gltf, which keeps its parts in other files. Export again as "glTF Binary (.glb)": one file with everything in it.'
   if (head.startsWith('BLENDER')) return 'This is a Blender project. In Blender choose File > Export > glTF 2.0 and the format "glTF Binary (.glb)".'
   if (head.startsWith('Kaydara FBX') || head.startsWith('; FBX')) return 'This is an FBX file. The game needs "glTF Binary (.glb)": open it in Blender and export it as that.'
