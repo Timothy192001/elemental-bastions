@@ -403,9 +403,9 @@ export async function dropForge(files: readonly File[]): Promise<ForgeStatus> {
     return forgeStatus()
   }
   const kept = await keepFiles(good)
-  const s = await againForge()
+  await againForge()
   if (!kept) refused = 'This browser would not keep the files, so they cannot be used here.'
-  else if (bad.length) refused = `${s.note}${/[.]$/.test(s.note) ? '' : '.'} Not used: ${bad.map((f) => f.name).join(', ')}. ${bad[0].info.problem ?? ''}`.trim()
+  else if (bad.length) refused = `Not used: ${bad.map((f) => f.name).join(', ')}. ${bad[0].info.problem ?? ''}`.trim()
   return forgeStatus()
 }
 

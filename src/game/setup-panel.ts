@@ -411,13 +411,15 @@ export class SetupPanel {
       this.redraw()
       void work.then(() => this.redraw())
     }
-    const body = this.option('body', st.name ? `Your ${st.name} bender` : `${ELEMENTS[this.id].name} samurai`, st.note, true, () => again(who.pick()))
+    // (names of files and characters are words, never markup)
+    const plain = (s: string): string => s.replace(/[&<>]/g, (c) => `&#${c.charCodeAt(0)};`)
+    const body = this.option('body', st.name ? `Your ${plain(st.name)} bender` : `${ELEMENTS[this.id].name} samurai`, plain(st.note), true, () => again(who.pick()))
     body.setAttribute('role', 'button')
     body.removeAttribute('aria-checked')
     body.disabled = st.busy
     this.allyRow.replaceChildren(body)
     if (st.mine) {
-      const off = this.option('body:off', 'Remove', 'use the samurai', false, () => again(who.forget()))
+      const off = this.option('body:off', 'Remove', 'what you picked', false, () => again(who.forget()))
       off.setAttribute('role', 'button')
       off.removeAttribute('aria-checked')
       this.allyRow.append(off)

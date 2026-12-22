@@ -138,6 +138,8 @@ h1 { font-size: 46px; line-height: 0.95; }
 .ebq-swatched { border-left: 4px solid var(--a); }
 /* Army row: "Standard" carries the longest name and note, so it gets a little more room */
 [data-row="army"] .ebq-opt:first-child { flex-grow: 1.5; }
+/* Trial 2's character row: what is said of the file needs the room, "Remove" does not */
+.ebq-opt[data-key="body"] { flex-grow: 3; }
 /* with the Army row (step 3) and the ally row the setup outgrew 800 px tall screens: the big title gives way while it is open */
 @media (max-height: 920px) {
   .panel:has(.ebq-setup:not([hidden])) :is(.kicker, h1) { display: none; }
@@ -601,8 +603,8 @@ body.eb-simple #btn-art::after { content: '\25BE'; bottom: 4px; }
   .ebq-blurb { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   /* on a short phone the Army and Ally notes ("a side", the element) drop: the numbers and the ally colour say it, and the row stays one line */
   :is([data-row="army"], [data-row="ally"]) .ebq-opt small { display: none; }
-  /* Trial 2's character row says what a tap does, or what is wrong with the file */
-  [data-row="ally"] .ebq-opt[data-key="body"] small { display: block; }
+  /* Trial 2's character row says what a tap does, or what is wrong with the file: three lines at most, so Start stays on screen */
+  [data-row="ally"] .ebq-opt[data-key="body"] small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
   /* Step 84: on a short phone the map previews keep the row's height; the short line drops */
   .ebq-map small { display: none; }
   /* the Duel has the most rows (Opponent, Rounds, Dojo): its blurb gives way so Start stays on screen */
