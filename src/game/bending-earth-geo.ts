@@ -1,0 +1,814 @@
+// The stones of Trial 2's Earth and Stone moves (bending-earth-visuals.ts draws them): shapes torn out of a meadow.
+//
+// Every stone starts as a box that is cut by planes (flat split faces with crisp edges, the way rock really breaks),
+// then its faces are broken up by more planes and each corner is knocked about a little, so the faces are hewn and
+// not smooth. On top lies what came up with it: a mat of turf with its dark soil hanging over the edge, blades of
+// grass, a few roots. All of it is one triangle list per shape with the shared rock shading (`aRock`: hollow, fresh
+// split face, soil) plus `aTurf` (0 = stone or soil, else how light that bit of grass is), so a stone and the
+// meadow on its head cost one draw call.
+//
+// Shapes are drawn at their real size (metres) unless the note says otherwise. +Z is the side toward the foe, +X the
+// thing's left, y = 0 the ground. Everything here runs once, while the game loads.
+import * as THREE from 'three'
+import { rockMaterial } from './earth-visuals.ts'
+import { ROCK_LOOK, creaseNormals, faceUvs } from './rock-look.ts'
+import { mulberry } from './bending-world.ts'
+
+type Vec = [number, number, number]
+/** What a face is: weathered outside, a fresh split, soil-caked underside, or the meadow's own surface. */
+type Skin = 'old' | 'fresh' | 'soil' | 'top'
+interface Face {
+  p: Vec[]
+  n: Vec
+  skin: Skin
+}
+
+/** A growing triangle list: 3 corners a triangle, not shared. */
+interface Soup {
+  pos: number[]
+  rock: number[]
+  turf: number[]
+}
+
+const soup = (): Soup => ({ pos: [], rock: [], turf: [] })
+const clamp = (v: number, a = 0, b = 1): number => (v < a ? a : v > b ? b : v)
+const smooth = (a: number, b: number, v: number): number => {
+  const u = clamp((v - a) / (b - a))
+  return u * u * (3 - 2 * u)
+}
+const unit = (x: number, y: number, z: number): Vec => {
+  const l = Math.hypot(x, y, z) || 1
+  return [x / l, y / l, z / l]
+}
+/** A corner's name: the same for every face that meets there (to the millimetre). */
+const keyOf = (p: Vec): string => `${Math.round(p[0] * 1000)},${Math.round(p[1] * 1000)},${Math.round(p[2] * 1000)}`
+
+// ---- cutting ----------------------------------------------------------------------------------------------------
+
+/** A box as six faces, corners counter-clockwise seen from outside. */
+function box(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): Face[] {
+  const f = (n: Vec, skin: Skin, ...p: Vec[]): Face => ({ p, n, skin })
+  return [
+    f([1, 0, 0], 'old', [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]),
+    f([-1, 0, 0], 'old', [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [x0, y0, z0]),
+    f([0, 1, 0], 'top', [x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]),
+    f([0, -1, 0], 'soil', [x0, y0, z1], [x0, y0, z0], [x1, y0, z0], [x1, y0, z1]),
+    f([0, 0, 1], 'old', [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]),
+    f([0, 0, -1], 'old', [x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]),
+  ]
+}
+
+/** Where the edge a-b crosses a plane: worked out from the same end whichever way round it is asked. */
+function meet(a: Vec, b: Vec, da: number, db: number): Vec {
+  if (a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2])))) return meet(b, a, db, da)
+  const u = da / (da - db)
+  return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u]
+}
+
+/** Take away everything past a plane (through `at`, facing `n`) and close the cut with a face of `skin`. */
+function cut(faces: Face[], n: Vec, at: Vec, skin: Skin): Face[] {
+  const m = unit(...n)
+  const d = m[0] * at[0] + m[1] * at[1] + m[2] * at[2]
+  const side = (p: Vec): number => {
+    const v = m[0] * p[0] + m[1] * p[1] + m[2] * p[2] - d
+    return Math.abs(v) < 1e-7 ? 0 : v
+  }
+  const out: Face[] = []
+  const rim = new Map<string, Vec>()
+  for (const f of faces) {
+    const keep: Vec[] = []
+    for (let i = 0; i < f.p.length; i++) {
+      const a = f.p[i]
+      const b = f.p[(i + 1) % f.p.length]
+      const da = side(a)
+      const db = side(b)
+      if (da <= 0) keep.push(a)
+      if (da === 0) rim.set(keyOf(a), a)
+      if ((da < 0 && db > 0) || (da > 0 && db < 0)) {
+        const c = meet(a, b, da, db)
+        keep.push(c)
+        rim.set(keyOf(c), c)
+      }
+    }
+    if (keep.length >= 3) out.push({ p: keep, n: f.n, skin: f.skin })
+  }
+  if (rim.size >= 3) {
+    const pts = [...rim.values()]
+    const c: Vec = [0, 0, 0]
+    for (const p of pts) for (let k = 0; k < 3; k++) c[k] += p[k] / pts.length
+    const u = Math.abs(m[1]) < 0.9 ? unit(m[2], 0, -m[0]) : unit(0, -m[2], m[1])
+    const v: Vec = [m[1] * u[2] - m[2] * u[1], m[2] * u[0] - m[0] * u[2], m[0] * u[1] - m[1] * u[0]]
+    const angle = (p: Vec): number => Math.atan2(
+      (p[0] - c[0]) * v[0] + (p[1] - c[1]) * v[1] + (p[2] - c[2]) * v[2],
+      (p[0] - c[0]) * u[0] + (p[1] - c[1]) * u[1] + (p[2] - c[2]) * u[2],
+    )
+    pts.sort((a, b) => angle(a) - angle(b))
+    out.push({ p: pts, n: m, skin })
+  }
+  return out
+}
+
+/** Break every face along a plane without taking anything away (neighbours keep the same corners along an edge). */
+function crackFaces(faces: Face[], n: Vec, at: Vec): Face[] {
+  const m = unit(...n)
+  const d = m[0] * at[0] + m[1] * at[1] + m[2] * at[2]
+  const side = (p: Vec): number => m[0] * p[0] + m[1] * p[1] + m[2] * p[2] - d
+  const out: Face[] = []
+  for (const f of faces) {
+    const a: Vec[] = []
+    const b: Vec[] = []
+    for (let i = 0; i < f.p.length; i++) {
+      const p = f.p[i]
+      const q = f.p[(i + 1) % f.p.length]
+      const dp = side(p)
+      const dq = side(q)
+      if (dp <= 0) a.push(p)
+      if (dp >= 0) b.push(p)
+      if ((dp < 0 && dq > 0) || (dp > 0 && dq < 0)) {
+        const c = meet(p, q, dp, dq)
+        a.push(c)
+        b.push(c)
+      }
+    }
+    if (a.length >= 3) out.push({ p: a, n: f.n, skin: f.skin })
+    if (b.length >= 3) out.push({ p: b, n: f.n, skin: f.skin })
+  }
+  return out
+}
+
+interface Rough {
+  seed: number
+  /** how far a corner is knocked in or out (m) */
+  grain: number
+  /** how far a corner on a sharp edge may be chipped away (m) */
+  chip: number
+  /** soil caked at a point, 0..1 and up (1.6 = solid earth) */
+  soil?: (p: Vec) => number
+  /** where a point really goes when it is not to be knocked about (the tear two halves share), else null */
+  hold?: (p: Vec) => Vec | null
+  /** how fresh a weathered face still looks (0..1) */
+  clean?: number
+}
+
+/** Knock the corners about, shade every triangle and add the lot to `out`. */
+function rough(out: Soup, faces: Face[], o: Rough): void {
+  const rnd = mulberry(o.seed)
+  const at = new Map<string, { p: Vec; n: Vec; k: number; deep: number }>()
+  for (const f of faces) {
+    for (const p of f.p) {
+      const key = keyOf(p)
+      let v = at.get(key)
+      if (!v) at.set(key, (v = { p, n: [0, 0, 0], k: 0, deep: 0 }))
+      for (let i = 0; i < 3; i++) v.n[i] += f.n[i]
+      v.k++
+    }
+  }
+  for (const v of at.values()) {
+    const l = Math.hypot(...v.n)
+    // 0 in the middle of a face, about 0.3 on an edge, 0.42 at a corner
+    const sharp = v.k ? 1 - l / v.k : 0
+    const push = (rnd() - 0.5) * 2 * o.grain - rnd() ** 2 * o.chip * Math.min(1, sharp * 3)
+    const held = o.hold ? o.hold(v.p) : null
+    if (held) {
+      v.p = held
+      continue
+    }
+    const n = unit(...v.n)
+    v.p = [v.p[0] + n[0] * push, v.p[1] + n[1] * push, v.p[2] + n[2] * push]
+    v.deep = clamp(-push / (o.grain * 1.6 + 1e-6))
+  }
+  const soil = o.soil ?? (() => 0)
+  const corner = (key: string, fresh: number, extra: number): void => {
+    const v = at.get(key)!
+    out.pos.push(v.p[0], v.p[1], v.p[2])
+    out.rock.push(v.deep * 0.75, fresh, Math.max(0, soil(v.p) + extra))
+    out.turf.push(0)
+  }
+  for (const f of faces) {
+    // each broken bit of a face catches the light and the dirt a little differently
+    const vary = rnd()
+    const fresh = f.skin === 'fresh' ? 0.75 + vary * 0.5 : (o.clean ?? 0.1) * vary
+    const extra = f.skin === 'soil' ? 0.5 + vary * 0.4 : f.skin === 'fresh' ? -0.35 : 0
+    const k = f.p.map(keyOf)
+    // from the corner that gives the fattest triangles
+    const start = Math.floor(rnd() * k.length)
+    for (let i = 1; i < k.length - 1; i++) {
+      for (const j of [0, i, i + 1]) corner(k[(start + j) % k.length], fresh, extra)
+    }
+  }
+}
+
+// ---- turf -------------------------------------------------------------------------------------------------------
+
+interface Turf {
+  seed: number
+  /** how thick the mat is and how far it hangs over the edge (m) */
+  thick: number
+  over: number
+  /** how far its soil reaches down over the stone (m) */
+  drip: number
+  /** blades of grass and how tall they are (m) */
+  blades: number
+  tall: number
+  /** roots hanging from its edge */
+  roots?: number
+  /** the stone under it: its soil then clings to the stone's own sides */
+  on?: Face[]
+  /** where the mat stops in the middle of the stone: how ragged that torn edge is (m) */
+  jag?: number
+}
+
+function tri(out: Soup, a: Vec, b: Vec, c: Vec, rock: Vec, turfA: number, turfB = turfA, turfC = turfA): void {
+  out.pos.push(...a, ...b, ...c)
+  for (let i = 0; i < 3; i++) out.rock.push(...rock)
+  out.turf.push(turfA, turfB, turfC)
+}
+
+/** A mat of turf over the polygon `rim` (counter-clockwise seen from above): grass on top, soil down its sides. */
+function turf(out: Soup, rim: Vec[], o: Turf): void {
+  const rnd = mulberry(o.seed)
+  const c: Vec = [0, 0, 0]
+  for (const p of rim) for (let k = 0; k < 3; k++) c[k] += p[k] / rim.length
+  // the ragged outline: the polygon's edges in short steps, each pushed out a little more or less
+  const top: Vec[] = []
+  const low: Vec[] = []
+  for (let i = 0; i < rim.length; i++) {
+    const a = rim[i]
+    const b = rim[(i + 1) % rim.length]
+    // the side of the stone below this edge: the soil runs down along it
+    const ka = keyOf(a)
+    const kb = keyOf(b)
+    const under = o.on?.find((f) => f.p !== rim && f.p.some((p) => keyOf(p) === ka) && f.p.some((p) => keyOf(p) === kb))
+    const n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[2] - a[2]) / 0.22))
+    for (let k = 0; k < n; k++) {
+      const u = k / n
+      const p: Vec = [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u]
+      const d = under ? unit(under.n[0], 0, under.n[2]) : unit(p[0] - c[0], 0, p[2] - c[2])
+      const w = !under && o.jag ? o.jag * (rnd() * 2 - 1) : o.over * (0.2 + rnd())
+      top.push([p[0] + d[0] * w, p[1] + o.thick * (0.35 + rnd() * 0.4) - w * 0.4, p[2] + d[2] * w])
+      const h = o.drip * (0.12 + rnd() ** 1.8 * (k % 2 ? 1.1 : 0.7))
+      if (under) {
+        const m = under.n
+        const l = Math.hypot(m[0] * m[1], m[1] * m[1] - 1, m[2] * m[1]) || 1
+        low.push([p[0] + (m[0] * m[1] * h) / l + m[0] * 0.03, p[1] + ((m[1] * m[1] - 1) * h) / l + m[1] * 0.03, p[2] + (m[2] * m[1] * h) / l + m[2] * 0.03])
+      } else low.push([p[0] + d[0] * w * 0.4, p[1] - h, p[2] + d[2] * w * 0.4])
+    }
+  }
+  const mid: Vec = [c[0] + (rnd() - 0.5) * 0.1, c[1] + o.thick * 1.1, c[2] + (rnd() - 0.5) * 0.1]
+  const n = top.length
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n
+    const g = 0.5 + rnd() * 0.18
+    tri(out, mid, top[i], top[j], [0, 0, 0], g + 0.06, g * 0.84, g * 0.84)
+    const e: Vec = [rnd() * 0.5, 0, 1.5 + rnd() * 0.3]
+    tri(out, top[i], low[i], low[j], e, 0)
+    tri(out, top[i], low[j], top[j], e, 0)
+  }
+  // blades: more of them near the edge, where they stand against the sky; each one triangle, facing any way
+  for (let i = 0; i < o.blades; i++) {
+    const k = Math.floor(rnd() * n)
+    const u = rnd()
+    const e = top[k]
+    const f = top[(k + 1) % n]
+    const r = Math.sqrt(0.25 + rnd() * 0.75) * 0.98
+    const x = mid[0] + (e[0] + (f[0] - e[0]) * u - mid[0]) * r
+    const y = mid[1] + (e[1] + (f[1] - e[1]) * u - mid[1]) * r - 0.02
+    const z = mid[2] + (e[2] + (f[2] - e[2]) * u - mid[2]) * r
+    const a = rnd() * Math.PI * 2
+    const w = 0.022 + rnd() * 0.022
+    const h = o.tall * (0.5 + rnd() * 0.7)
+    const out1 = unit(x - mid[0], 0, z - mid[2])
+    const lean = h * (0.1 + rnd() * 0.5) * r
+    const tip: Vec = [x + out1[0] * lean + (rnd() - 0.5) * 0.05, y + h, z + out1[2] * lean + (rnd() - 0.5) * 0.05]
+    const g = 0.45 + rnd() * 0.2
+    tri(out, [x - Math.cos(a) * w, y, z - Math.sin(a) * w], [x + Math.cos(a) * w, y, z + Math.sin(a) * w], tip, [0, 0, 0], g, g, g + 0.45 + rnd() * 0.2)
+  }
+  for (let i = 0; i < (o.roots ?? 0); i++) {
+    const p = low[Math.floor(rnd() * n)]
+    const d = unit(p[0] - c[0], 0, p[2] - c[2])
+    const w = 0.012 + rnd() * 0.012
+    const h = 0.14 + rnd() * 0.22
+    const s = rnd() < 0.5 ? 1 : -1
+    tri(out, [p[0] - d[2] * w * s, p[1] + 0.05, p[2] + d[0] * w * s], [p[0] + d[2] * w * s, p[1] + 0.05, p[2] - d[0] * w * s],
+      [p[0] + d[0] * (0.05 + rnd() * 0.08), p[1] - h, p[2] + d[2] * (0.05 + rnd() * 0.08)], [0, 0.2, 1.1], 0)
+  }
+}
+
+/** The outline of the meadow side of a stone (its largest `top` face before it is roughened), seen from above. */
+function topRim(faces: Face[]): Vec[] {
+  let best: Face | null = null
+  let area = 0
+  for (const f of faces) {
+    if (f.skin !== 'top') continue
+    let a = 0
+    for (let i = 0; i < f.p.length; i++) {
+      const p = f.p[i]
+      const q = f.p[(i + 1) % f.p.length]
+      a += p[2] * q[0] - p[0] * q[2]
+    }
+    if (Math.abs(a) > area) {
+      area = Math.abs(a)
+      best = f
+    }
+  }
+  return best ? best.p : []
+}
+
+// ---- finishing ----------------------------------------------------------------------------------------------------
+
+function finish(s: Soup, crease = 24): THREE.BufferGeometry {
+  const geo = new THREE.BufferGeometry()
+  const pos = new Float32Array(s.pos)
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+  geo.setAttribute('normal', new THREE.BufferAttribute(creaseNormals(pos, crease), 3))
+  geo.setAttribute('uv', new THREE.BufferAttribute(faceUvs(pos), 2))
+  geo.setAttribute('aRock', new THREE.BufferAttribute(new Float32Array(s.rock), 3))
+  geo.setAttribute('aTurf', new THREE.BufferAttribute(new Float32Array(s.turf), 1))
+  geo.computeBoundingSphere()
+  return geo
+}
+
+/** Break a stone's faces with `n` planes: mostly upright and level ones, as rock splits, none quite square. */
+function shatter(faces: Face[], seed: number, n: number, x: number, y0: number, y1: number, z: number): Face[] {
+  const rnd = mulberry(seed)
+  for (let i = 0; i < n; i++) {
+    const at: Vec = [(rnd() - 0.5) * 2 * x * 0.8, y0 + (y1 - y0) * ((i + 0.2 + rnd() * 0.6) / n), (rnd() - 0.5) * 2 * z * 0.8]
+    const flat = i % 3 !== 2
+    const nrm: Vec = flat
+      ? [(rnd() - 0.5) * 1.1, 1, (rnd() - 0.5) * 1.1]
+      : [1, (rnd() - 0.5) * 0.9, (rnd() - 0.5) * 0.9]
+    faces = crackFaces(faces, nrm, at)
+  }
+  return faces
+}
+
+// ---- the shapes ---------------------------------------------------------------------------------------------------
+
+/** One upright slab of the Stone Wall: about 1.1 m wide, 2.7 m tall, 0.86 m thick, 0.6 m more under the ground. */
+export function slabShape(kind: 0 | 1): THREE.BufferGeometry {
+  const s = soup()
+  let f = box(-0.56, 0.56, -0.6, 2.7, -0.44, 0.44)
+  if (kind === 0) {
+    // a broad block with a flat head
+    f = cut(f, [0.17, 1, 0.1], [0, 2.63, 0], 'top')
+    f = cut(f, [1, 0.04, 0.2], [0.53, 1.4, 0], 'old')
+    f = cut(f, [-1, 0.05, 0.24], [-0.52, 1.1, 0.05], 'old')
+    f = cut(f, [0.16, 0.05, 1], [0.05, 1.5, 0.4], 'old')
+    f = cut(f, [-0.62, 0.1, 1], [-0.34, 1.4, 0.32], 'fresh')
+    f = cut(f, [0.8, 0.95, 0.75], [0.47, 2.36, 0.26], 'fresh')
+    f = cut(f, [0.35, -0.5, 1], [0.2, 0.72, 0.36], 'fresh')
+    f = cut(f, [0.14, 0.04, -1], [0, 1.6, -0.4], 'old')
+    f = cut(f, [-0.8, 0.35, -1], [-0.44, 1.9, -0.32], 'fresh')
+  } else {
+    // a head broken to a blunt point: turf on the one slope, a bare split on the other
+    f = cut(f, [-0.34, 1, 0.06], [-0.1, 2.56, 0], 'top')
+    f = cut(f, [0.85, 1, 0.1], [0.33, 2.52, 0], 'fresh')
+    f = cut(f, [-1, 0.05, 0.16], [-0.53, 1.3, 0], 'old')
+    f = cut(f, [1, 0.03, 0.34], [0.5, 1.2, 0.12], 'old')
+    f = cut(f, [-0.14, 0.06, 1], [0, 1.3, 0.39], 'old')
+    f = cut(f, [0.55, 0.22, 1], [0.32, 1.5, 0.33], 'fresh')
+    f = cut(f, [-0.5, -0.35, 1], [-0.26, 1.15, 0.36], 'old')
+    f = cut(f, [-0.15, 0.05, -1], [0, 1.4, -0.41], 'old')
+    f = cut(f, [0.7, 0.2, -1], [0.44, 1.7, -0.31], 'fresh')
+  }
+  const rim = topRim(f)
+  const whole = f
+  f = shatter(f, 31 + kind * 17, 8, 0.5, -0.1, 2.5, 0.4)
+  rough(s, f, {
+    seed: 71 + kind * 13, grain: 0.035, chip: 0.13, clean: 0.35,
+    // the topsoil under the turf runs down the stone; the foot came up through the ground
+    soil: (p) => smooth(2.15, 2.6, p[1] + 0.12 * Math.sin(p[0] * 9) + 0.1 * Math.sin(p[2] * 11 + 1)) * 1.1 + smooth(0.62, -0.1, p[1] + 0.12 * Math.sin(p[0] * 7 + 2)) * 0.8,
+  })
+  turf(s, rim, { seed: 5 + kind, thick: 0.12, over: 0.07, drip: 0.42, blades: 46, tall: 0.2, roots: 5, on: whole })
+  return finish(s)
+}
+
+/**
+ * The slab of Slab Shot (1.24 m wide, 1.15 m tall, 0.6 m thick, its middle at the origin): thick, wrenched out whole,
+ * the meadow still on its head, its underside a clump of soil. Its pieces and the plates of Earth Block's face too.
+ */
+export function blockShape(): THREE.BufferGeometry {
+  const s = soup()
+  let f = box(-0.64, 0.64, -0.6, 0.55, -0.31, 0.31)
+  f = cut(f, [0.12, 1, 0.1], [0, 0.5, 0], 'top')
+  f = cut(f, [1, 0.42, 0.2], [0.55, 0.12, 0], 'fresh')
+  f = cut(f, [1, -0.5, 0.3], [0.56, -0.2, 0], 'old')
+  f = cut(f, [-1, 0.3, 0.3], [-0.58, 0.1, 0], 'old')
+  f = cut(f, [-1, -0.8, -0.1], [-0.5, -0.36, 0], 'old')
+  f = cut(f, [0.25, 0.2, 1], [0.1, 0.1, 0.29], 'fresh')
+  f = cut(f, [-0.5, -0.3, 1], [-0.3, -0.15, 0.24], 'old')
+  f = cut(f, [0.2, -1, 0.35], [0, -0.52, 0], 'soil')
+  f = cut(f, [-0.3, -1, -0.5], [-0.1, -0.5, -0.1], 'soil')
+  f = cut(f, [0.1, 0.1, -1], [0, 0, -0.29], 'old')
+  f = cut(f, [0.7, 0.4, -1], [0.42, 0.2, -0.2], 'old')
+  const rim = topRim(f)
+  const whole = f
+  f = shatter(f, 9, 6, 0.55, -0.5, 0.45, 0.28)
+  rough(s, f, {
+    seed: 23, grain: 0.03, chip: 0.11, clean: 0.4,
+    soil: (p) => smooth(0.1, 0.42, p[1] + 0.08 * Math.sin(p[0] * 9)) * 1.1 + smooth(-0.12, -0.5, p[1] + 0.09 * Math.sin(p[0] * 8 + 1)) * 1.1,
+  })
+  turf(s, rim, { seed: 12, thick: 0.1, over: 0.06, drip: 0.3, blades: 40, tall: 0.17, roots: 4, on: whole })
+  clods(s, 44, 5, 0.4, -0.46, 0.13, 0.14)
+  return finish(s)
+}
+
+/** Lumps of earth clinging under a stone: `n` of them round (0, y, 0), within x and z, about `r` m across. */
+function clods(s: Soup, seed: number, n: number, x: number, y: number, z: number, r: number): void {
+  const rnd = mulberry(seed)
+  for (let i = 0; i < n; i++) {
+    const cx = (n > 1 ? (i / (n - 1)) * 2 - 1 : 0) * x + (rnd() - 0.5) * 0.12
+    const cz = (rnd() - 0.5) * 2 * z
+    const k = r * (0.7 + rnd() * 0.7)
+    let f = box(cx - k, cx + k, y - k * 1.1, y + k * 0.9, cz - k, cz + k)
+    for (let c = 0; c < 4; c++) {
+      const a = (c / 4) * Math.PI * 2 + rnd()
+      const m: Vec = [Math.cos(a), -0.7 + rnd() * 0.5, Math.sin(a)]
+      f = cut(f, m, [cx + m[0] * k * 0.8, y + m[1] * k * 0.8, cz + m[2] * k * 0.8], 'soil')
+    }
+    rough(s, f, { seed: seed + i * 7, grain: k * 0.12, chip: k * 0.2, soil: () => 1.5 })
+  }
+}
+
+/**
+ * Half of Splitstone's wedge, its middle at the origin of the half (0.6 m to its own side of the wedge's middle).
+ * `side` 1 = the fighter's left half, -1 = the right. The two torn faces are the same zigzag, so together they close.
+ */
+export function halfShape(side: 1 | -1): THREE.BufferGeometry {
+  const s = soup()
+  const m = side
+  // a prow: its edge stands almost upright toward the foe, its two cheeks run back from it, broad at the foot; in the
+  // wedge's own frame first
+  let f = box(m > 0 ? 0 : -1.34, m > 0 ? 1.34 : 0, -0.6, 2.4, -0.62, 1)
+  const N = (x: number, y: number, z: number): Vec => [x * m, y, z]
+  const A = N
+  f = cut(f, N(0.7, 0.06, 1), A(0, 0.9, 0.86), 'old')
+  f = cut(f, N(1, 0.4, 0.5), A(1.1, 0.4, 0), 'old')
+  f = cut(f, N(1, 0.58, -0.1), A(0.74, 1.6, 0), 'fresh')
+  f = cut(f, N(0.32, 0.5, 1), A(0, 1.95, 0.72), 'fresh')
+  f = cut(f, N(0.42, 1, -0.22), A(0.05, 2.22, 0.2), 'top')
+  f = cut(f, N(0.2, 0.24, -1), A(0, 1, -0.46), 'old')
+  f = cut(f, N(0.9, 0.3, -1), A(0.8, 0.8, -0.34), 'old')
+  f = cut(f, N(0.4, -0.5, -1), A(0.35, 0.55, -0.5), 'fresh')
+  const rim = topRim(f)
+  const whole = f
+  f = f.map((q) => (Math.abs(q.n[0] + m) < 1e-6 ? { ...q, skin: 'fresh' as Skin } : q))
+  f = shatter(f, 57, 9, 0.9, -0.3, 2.1, 0.6)
+  // the tear: a jagged face, the same for both halves
+  const tear = (p: Vec): Vec | null => {
+    if (Math.abs(p[0]) > 1e-4) return null
+    const w = 0.13 * (Math.abs(((p[1] * 1.35 + p[2] * 0.5 + 10) % 1) * 2 - 1) * 2 - 1) + 0.05 * Math.sin(p[1] * 7.3 + p[2] * 5)
+    return [w, p[1], p[2]]
+  }
+  rough(s, f, {
+    seed: 91 + m, grain: 0.035, chip: 0.14, clean: 0.35, hold: tear,
+    soil: (p) => smooth(1.5, 2.1, p[1] + 0.1 * Math.sin(p[0] * 8)) * 1.1 + smooth(0.7, -0.1, p[1] + 0.12 * Math.sin(p[0] * 7 + p[2] * 3)) * 0.9,
+  })
+  if (rim.length >= 3) turf(s, rim, { seed: 18 + m, thick: 0.11, over: 0.05, drip: 0.34, blades: 34, tall: 0.18, roots: 4, on: whole })
+  const geo = finish(s)
+  geo.translate(-0.6 * m, 0, 0)
+  geo.computeBoundingSphere()
+  return geo
+}
+
+/** A lump of split stone about 1 m across, its middle at the origin: shards, rubble, chips, the plates on the fists. */
+export function lumpShape(): THREE.BufferGeometry {
+  const s = soup()
+  let f = box(-0.5, 0.5, -0.5, 0.5, -0.5, 0.5)
+  f = cut(f, [0.9, 0.5, 0.3], [0.4, 0.14, 0.1], 'fresh')
+  f = cut(f, [-0.7, 0.8, 0.25], [-0.26, 0.3, 0], 'old')
+  f = cut(f, [0.15, 1, -0.4], [0, 0.42, -0.1], 'old')
+  f = cut(f, [-0.8, -0.5, 0.5], [-0.33, -0.2, 0.2], 'soil')
+  f = cut(f, [0.35, -1, 0.3], [0, -0.42, 0], 'soil')
+  f = cut(f, [0.2, 0.3, 1], [0, 0, 0.42], 'old')
+  f = cut(f, [-0.45, 0.35, -1], [-0.1, 0.1, -0.38], 'fresh')
+  f = cut(f, [0.8, -0.4, -0.8], [0.3, -0.1, -0.3], 'old')
+  f = crackFaces(f, [0.3, 1, 0.4], [0, 0.05, 0])
+  f = crackFaces(f, [1, 0.2, -0.3], [0.04, 0, 0])
+  rough(s, f, { seed: 40, grain: 0.03, chip: 0.1, clean: 0.45, soil: (p) => smooth(-0.05, -0.45, p[1]) * 0.8 })
+  return finish(s)
+}
+
+/**
+ * Three columns of basalt grown together, 1 m tall and about 1 m round (stretched to each spike's own size): one tall,
+ * its tip broken to a slanting point, two short ones at its foot; five- and six-sided, narrowing as they go up.
+ */
+export function columnShape(): THREE.BufferGeometry {
+  const s = soup()
+  const col = (x: number, z: number, r: number, h: number, sides: number, turn: number, tips: readonly Vec[], lean: Vec, seed: number): void => {
+    let f = box(x - r, x + r, -0.28, 1.08, z - r, z + r)
+    for (let i = 0; i < sides; i++) {
+      const a = turn + ((i + 0.12 * Math.sin(i * 5 + seed)) / sides) * Math.PI * 2
+      // an even side is a machine's: each stands a little further in or out, and they close toward the tip
+      const d = r * (0.8 + 0.14 * Math.sin(i * 3.7 + seed))
+      f = cut(f, [Math.cos(a), 0.17, Math.sin(a)], [x + Math.cos(a) * d, 0.25, z + Math.sin(a) * d], 'old')
+    }
+    tips.forEach((t, i) => (f = cut(f, t, [x, h - i * 0.02, z], 'fresh')))
+    f = crackFaces(f, [0.1, 1, -0.05], [x, h * 0.36, z])
+    f = crackFaces(f, [-0.08, 1, 0.1], [x, h * 0.66, z])
+    const from = s.pos.length
+    rough(s, f, { seed, grain: r * 0.05, chip: r * 0.16, clean: 0.25, soil: (p) => smooth(0.16, -0.02, p[1]) * 1.1 })
+    for (let i = from; i < s.pos.length; i += 3) {
+      const y = Math.max(0, s.pos[i + 1])
+      s.pos[i] += lean[0] * y
+      s.pos[i + 2] += lean[2] * y
+    }
+  }
+  col(0, 0, 0.56, 0.98, 6, 0.3, [[1.5, 1, 0.5], [-0.7, 1, -0.5]], [0, 0, 0], 3)
+  col(0.44, -0.24, 0.33, 0.6, 5, 1.1, [[1.2, 1, -0.4]], [0.16, 0, -0.08], 5)
+  col(-0.42, 0.3, 0.3, 0.43, 5, 0.2, [[-1.1, 1, 0.6]], [-0.18, 0, 0.12], 8)
+  return finish(s, 16)
+}
+
+/** A crumb of soil or a splinter of stone, about 1 m across (drawn a few centimetres big): ten uneven sides. */
+export function chipShape(): THREE.BufferGeometry {
+  const s = soup()
+  // a squat five-sided lump: a ring of corners, one above and one below, none of them quite where they should be
+  const ring: Vec[] = [[0.5, 0.06, 0.02], [0.2, -0.1, 0.46], [-0.34, 0.12, 0.36], [-0.46, -0.08, -0.16], [0.1, 0.02, -0.48]]
+  const top: Vec = [-0.06, 0.4, -0.04]
+  const low: Vec = [0.08, -0.34, 0.05]
+  for (let i = 0; i < 5; i++) {
+    const j = (i + 1) % 5
+    tri(s, ring[j], ring[i], top, [0.1 * (i % 2), i === 1 ? 0.7 : 0.1, 0.05], 0)
+    tri(s, ring[i], ring[j], low, [0.25, 0, 0.2], 0)
+  }
+  return finish(s, 20)
+}
+
+/**
+ * The board of Stone Ride: 1.5 m wide, 2.1 m long, its top at y = 0 and its belly 0.36 m under it, turf round the
+ * edges and bare trodden stone where the feet go.
+ */
+export function boardShape(): THREE.BufferGeometry {
+  const s = soup()
+  let f = box(-0.76, 0.76, -0.38, 0, -1.06, 1.06)
+  f = cut(f, [1, 0, 0.62], [0.72, 0, 0.42], 'old')
+  f = cut(f, [-1, 0, 0.72], [-0.7, 0, 0.44], 'old')
+  f = cut(f, [1, 0, -0.55], [0.7, 0, -0.5], 'old')
+  f = cut(f, [-1, 0, -0.45], [-0.72, 0, -0.45], 'old')
+  // the underside runs up to thin edges, like a piece lifted out of a dish
+  f = cut(f, [0.8, -1, 0.2], [0.58, -0.22, 0], 'soil')
+  f = cut(f, [-0.8, -1, 0.1], [-0.58, -0.22, 0], 'soil')
+  f = cut(f, [0.1, -1, 0.75], [0, -0.22, 0.78], 'soil')
+  f = cut(f, [-0.1, -1, -0.7], [0, -0.22, -0.78], 'soil')
+  const whole = f
+  const top = f.filter((q) => q.skin === 'top')
+  f = shatter(f, 77, 6, 0.6, -0.3, -0.05, 0.9)
+  f = crackFaces(f, [0.2, 0, 1], [0, 0, 0.35])
+  f = crackFaces(f, [-0.25, 0, 1], [0, 0, -0.4])
+  rough(s, f, {
+    seed: 14, grain: 0.018, chip: 0.08, clean: 0.4,
+    soil: (p) => smooth(-0.1, -0.34, p[1]) * 0.9 + (p[1] > -0.05 ? smooth(0.45, 0.75, Math.hypot(p[0] * 0.95, p[2] * 0.7)) * 1.1 : 0),
+  })
+  // the meadow is still on it at the back corner and along one side, torn off where the feet go
+  const mats: readonly (readonly [Vec, Vec])[] = [[[-0.75, 0, 1], [0.12, 0, -0.6]], [[1, 0, -0.45], [-0.42, 0, 0.3]], [[-1, 0, -0.9], [0.45, 0, 0.66]]]
+  mats.forEach(([n, at], i) => {
+    const [mat] = cut(top, n, at, 'top')
+    if (mat) turf(s, mat.p, { seed: 81 + i, thick: 0.08, over: 0.045, drip: 0.13, blades: 32, tall: 0.14, on: whole, jag: 0.1 })
+  })
+  clods(s, 15, 5, 0.4, -0.34, 0.5, 0.11)
+  return finish(s)
+}
+
+/** A clump of turf torn loose, `r` m from its middle to its edge: a cushion of grass on its own soil. */
+function sod(s: Soup, x: number, y: number, z: number, r: number, thick: number, rnd: () => number, tilt: number): void {
+  const N = 5
+  const a0 = rnd() * Math.PI * 2
+  const lean = rnd() * Math.PI * 2
+  const pts: Vec[] = []
+  for (let j = 0; j < N; j++) {
+    const t = a0 - (j / N) * Math.PI * 2 + (rnd() - 0.5) * 0.5
+    const k = r * (0.75 + rnd() * 0.5)
+    pts.push([x + Math.cos(t) * k, y + Math.cos(t - lean) * k * tilt, z + Math.sin(t) * k])
+  }
+  turf(s, pts, { seed: Math.floor(rnd() * 1e6), thick, over: 0.02, drip: thick, blades: 7, tall: 0.12 + r * 0.6 })
+}
+
+/**
+ * Torn ground: a low broken heap of earth about 1 m from the middle to its edge with bits of turf thrown on it. Lies
+ * round the foot of whatever came up, and stays a while after it has gone. Many lie about at once: kept light.
+ */
+export function soilShape(): THREE.BufferGeometry {
+  const s = soup()
+  const rnd = mulberry(29)
+  const N = 11
+  const ring = (r: number, y: number, jr: number, jy: number): Vec[] => Array.from({ length: N }, (_, i): Vec => {
+    const a = -(i / N) * Math.PI * 2 + (rnd() - 0.5) * 0.3
+    const k = r * (1 + (rnd() - 0.5) * jr)
+    return [Math.cos(a) * k, y + (rnd() - 0.5) * jy, Math.sin(a) * k]
+  })
+  const edge = ring(0.96, -0.06, 0.45, 0)
+  const heap = ring(0.6, 0.15, 0.4, 0.14)
+  const mid: Vec = [0, 0.03, 0]
+  const put = (a: Vec, b: Vec, c: Vec): void => tri(s, a, b, c, [rnd() * 0.7, 0, 1.35 + rnd() * 0.5], 0)
+  for (let i = 0; i < N; i++) {
+    const j = (i + 1) % N
+    put(edge[i], edge[j], heap[i])
+    put(edge[j], heap[j], heap[i])
+    put(heap[i], heap[j], mid)
+  }
+  // clods and sods lying on it
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + rnd() * 0.8
+    const d = 0.6 + rnd() * 0.3
+    const x = Math.cos(a) * d
+    const z = Math.sin(a) * d
+    const k = 0.1 + rnd() * 0.08
+    let f = box(x - k, x + k, 0, 0.06 + k * 1.3, z - k * 0.8, z + k * 0.8)
+    for (let j = 0; j < 3; j++) {
+      const t = a * 3 + (j / 3) * Math.PI * 2 + rnd()
+      f = cut(f, [Math.cos(t), 0.55 + rnd() * 0.6, Math.sin(t)], [x + Math.cos(t) * k * 0.55, 0.05 + k * 0.7, z + Math.sin(t) * k * 0.55], 'soil')
+    }
+    rough(s, f.filter((q) => q.n[1] > -0.9), { seed: 60 + i, grain: k * 0.14, chip: k * 0.2, soil: () => 1.4 })
+  }
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2 + 0.9 + rnd() * 0.6
+    const d = 0.7 + rnd() * 0.2
+    sod(s, Math.cos(a) * d, 0.05 + (0.96 - d) * 0.4, Math.sin(a) * d, 0.12 + rnd() * 0.06, 0.08, rnd, 0.35)
+  }
+  return finish(s, 30)
+}
+
+/** Triangles in a shape (the test hook). */
+export const triangles = (g: THREE.BufferGeometry): number => g.attributes.position.count / 3
+
+// ---- the look -----------------------------------------------------------------------------------------------------
+
+/**
+ * Where a stone cracks: straight runs with sharp turns that branch and thin out, as rock splits. Red is how early a
+ * spot opens (brightest in the middle of the oldest cracks, falling to their sides): the shader opens whatever is
+ * brighter than a line that falls as the stone is hurt, so cracks widen and spread by themselves. Green is the same
+ * picture moved down a little: where it shows beside a crack is the lower lip, which catches the light.
+ */
+function crackMap(): THREE.CanvasTexture {
+  const N = 256
+  const c = document.createElement('canvas')
+  c.width = c.height = N
+  const g = c.getContext('2d') as CanvasRenderingContext2D
+  const rnd = mulberry(77)
+  const lines: { x0: number; y0: number; x1: number; y1: number; v: number; w: number }[] = []
+  const grow = (x: number, y: number, a: number, len: number, v: number, w: number, depth: number): void => {
+    let run = 0
+    let turn = rnd() < 0.5 ? 1 : -1
+    while (run < len) {
+      const d = 12 + rnd() * 24
+      const thin = 1 - 0.65 * (run / len)
+      const x1 = x + Math.cos(a) * d
+      const y1 = y + Math.sin(a) * d
+      lines.push({ x0: x, y0: y, x1, y1, v: v * (0.86 + 0.14 * thin), w: w * thin })
+      x = x1
+      y = y1
+      run += d
+      if (depth > 0 && rnd() < 0.36) grow(x, y, a - turn * (0.7 + rnd() * 0.6), len * (0.3 + rnd() * 0.35), v * 0.76, w * 0.62, depth - 1)
+      // one way, then back the other: a crack runs on across the stone, it does not curl
+      a += turn * (0.3 + rnd() * 0.65)
+      turn = -turn
+    }
+  }
+  const starts = [[0.2, 0.3], [0.7, 0.75], [0.62, 0.18], [0.1, 0.8]]
+  starts.forEach(([x, y], i) => {
+    const a = rnd() * Math.PI * 2
+    const arms = i < 2 ? 3 : 2
+    for (let k = 0; k < arms; k++) grow(x * N, y * N, a + (k / arms) * Math.PI * 2 + (rnd() - 0.5) * 0.7, 70 + rnd() * 80, i < 2 ? 1 : 0.8, 1, 2)
+  })
+  // from wide and dark to thin and bright: a slope down to either side of each line
+  g.globalCompositeOperation = 'lighten'
+  g.lineCap = 'round'
+  const PASSES = 6
+  for (let s = 0; s < PASSES; s++) {
+    const u = s / (PASSES - 1)
+    for (const [dy, red] of [[0, true], [4, false]] as const) {
+      for (const l of lines) {
+        const v = Math.round(255 * l.v * (0.3 + 0.7 * u))
+        g.strokeStyle = red ? `rgb(${v},0,0)` : `rgb(0,${v},0)`
+        g.lineWidth = Math.max(0.9, l.w * (7.5 - 6.2 * u))
+        // the picture repeats: what runs off one side comes back on the other
+        for (let i = 0; i < 9; i++) {
+          const ox = (i % 3) * N - N
+          const oy = Math.floor(i / 3) * N - N
+          if (Math.max(l.x0, l.x1) + ox < -9 || Math.min(l.x0, l.x1) + ox > N + 9 || Math.max(l.y0, l.y1) + oy < -9 || Math.min(l.y0, l.y1) + oy > N + 9) continue
+          g.beginPath()
+          g.moveTo(l.x0 + ox, l.y0 + oy + dy)
+          g.lineTo(l.x1 + ox, l.y1 + oy + dy)
+          g.stroke()
+        }
+      }
+    }
+  }
+  const t = new THREE.CanvasTexture(c)
+  t.wrapS = t.wrapT = THREE.RepeatWrapping
+  t.anisotropy = 2
+  return t
+}
+
+const g3 = (v: number): string => v.toFixed(3)
+
+export interface StoneLook {
+  mat: THREE.MeshStandardMaterial
+  /** the meadow's grass here (linear) */
+  turf: { value: THREE.Color }
+}
+
+/**
+ * The one material of every stone here: the game's scanned rock (the same shading as `patchRock`: hollows, fresh
+ * faces, soil) plus grass, cracks that open with damage, and a shift of the grain so no two copies of a shape match.
+ * Per copy, `iStone`: x how cracked (0..1), y its own shift, z 1 = the turf is on it, w extra soil (1 = a clod of
+ * earth) or, below 0, dark basalt (-1).
+ */
+export function stoneLook(): StoneLook {
+  const mat = rockMaterial().clone()
+  mat.normalScale.set(1.25, 1.25)
+  mat.color.setRGB(0.5, 0.485, 0.45) // paler than the game's boulders: it has not lain in the weather
+  const turf = { value: new THREE.Color(0.15, 0.185, 0.042) }
+  const cracks = { value: crackMap() }
+  const L = ROCK_LOOK
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uTurf = turf
+    sh.uniforms.uCracks = cracks
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', `#include <common>
+        attribute vec3 aRock;
+        attribute float aTurf;
+        attribute vec4 iStone;
+        varying vec3 vRock;
+        varying vec3 vRockP;
+        varying vec3 vRockN;
+        varying vec3 vStone;
+        varying float vDry;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vRock = vec3(aRock.xy, aRock.z + max(0.0, iStone.w) * 1.6);
+        // the grain keeps its size however a copy is stretched
+        vRockP = position * vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz)) + iStone.y * vec3(3.1, 1.7, 2.3);
+        vRockN = normal;
+        vStone = vec3(iStone.x, aTurf, max(0.0, -iStone.w));
+        vDry = max(0.0, iStone.w) * 0.8; // loose clods dry in the sun: paler than soil caked on stone
+        // turf that has fallen off folds away to nothing
+        if (aTurf > 0.0 && iStone.z < 0.5) transformed = vec3(0.0);`)
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform vec3 uTurf;
+        uniform sampler2D uCracks;
+        varying vec3 vRock;
+        varying vec3 vRockP;
+        varying vec3 vRockN;
+        varying vec3 vStone;
+        varying float vDry;`)
+      .replace('#include <map_fragment>', `
+        vec3 rw = pow(abs(vRockN) + 1e-3, vec3(4.0));
+        rw /= rw.x + rw.y + rw.z;
+        vec3 rp = vRockP * ${g3(L.triScale)};
+        vec4 rc = texture2D(map, rp.zy) * rw.x + texture2D(map, rp.xz + 0.37) * rw.y + texture2D(map, rp.xy + 0.71) * rw.z;
+        float lum = dot(rc.rgb, vec3(0.333));
+        // (the scan is a warm sandstone: most of that goes, so the soil on it stands out)
+        diffuseColor.rgb *= mix(rc.rgb, vec3(lum) * vec3(1.03, 1.0, 0.94), 0.6);
+        float tone = sin(dot(vRockP, vec3(2.1, 3.7, 1.3))) * sin(dot(vRockP, vec3(-3.1, 1.9, 2.7)) + 1.3);
+        diffuseColor.rgb *= 1.0 + ${g3(L.toneSwing)} * tone * vec3(1.0, 0.94, 0.86);
+        diffuseColor.rgb *= 1.0 - ${g3(L.hollowDark)} * vRock.x;
+        // a fresh split: paler and greyer than the weathered outside
+        float fresh = clamp(vRock.y, 0.0, 1.25);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.36))) * vec3(1.02, 1.0, 0.95), 0.4 * fresh) * (1.0 + 0.42 * fresh);
+        // basalt: near black, paler where a tip has broken off
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.034, 0.0325, 0.032) * (0.3 + lum * 2.2) * (1.0 + 0.4 * tone) * (1.0 + 2.2 * fresh) * (1.0 - 0.45 * vRock.x), vStone.z);`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        // soil: patchy where it is thin, solid earth where it is thick
+        float soil = clamp(vRock.z * (1.3 - lum * 1.7) + max(0.0, vRock.z - 1.0) * 1.2, 0.0, 1.0);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${L.soil.map(g3).join(', ')}) * (0.35 + lum * 2.0) * (1.0 - 0.45 * vRock.x) * (1.0 + vDry), soil);
+        // cracks: a dark split that widens as the stone is hurt, its lower lip catching the light
+        vec2 cu = rw.z > max(rw.x, rw.y) ? vRockP.xy : (rw.x > rw.y ? vRockP.zy : vRockP.xz);
+        vec2 ck = texture2D(uCracks, cu * 0.46).rg;
+        float th = 1.0 - vStone.x * 0.7;
+        float hurt = step(0.01, vStone.x);
+        float open = smoothstep(th - 0.03, th + 0.05, ck.x) * hurt;
+        float lip = smoothstep(th - 0.1, th + 0.1, ck.y) * (1.0 - open) * hurt;
+        diffuseColor.rgb = diffuseColor.rgb * (1.0 + 0.45 * lip) * (1.0 - 0.84 * open);
+        if (vStone.y > 0.0) {
+          // grass: tufts lighter and darker, so a mat of it is not one flat green
+          float tuft = sin(vRockP.x * 57.0 + 3.0 * sin(vRockP.z * 19.0)) * sin(vRockP.z * 43.0 + 2.0 * sin(vRockP.x * 27.0));
+          diffuseColor.rgb = uTurf * (vStone.y * vStone.y * 2.15) * (0.72 + 0.8 * lum) * (1.0 + 0.24 * tuft);
+        }`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        vec3 up = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+        // grass lets the sun through: a sod is as bright as the meadow round it, whichever way its blades face
+        if (vStone.y > 0.0) normal = normalize(mix(normal, up, 0.8));`)
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+        // broken stone is dull: the sky it would mirror turns its dark side blue, black basalt most of all
+        material.specularColor *= mix(0.55, 0.25, vStone.z);
+        material.specularF90 = mix(0.6, 0.25, vStone.z);`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        // A caster mostly looks toward the sun, so it is a stone's dark side the player sees. The sky alone would
+        // light that side blue and flat, like ice. A bright meadow throws light back at it as well: warm, and from
+        // the side away from the sun, so its split faces still tell apart.
+        if (vStone.y <= 0.0) {
+          vec3 fill = reflectedLight.indirectDiffuse / max(material.diffuseColor, vec3(1e-4));
+          fill = dot(fill, vec3(0.2126, 0.7152, 0.0722)) * vec3(1.14, 1.11, 1.05);
+          #if NUM_DIR_LIGHTS > 0
+            vec3 toSun = directionalLights[0].direction;
+            vec3 back = normalize(up * (dot(toSun, up) + 0.3) - toSun);
+            fill += directionalLights[0].color * RECIPROCAL_PI * vec3(1.02, 1.0, 0.93) * 0.13 * max(0.0, dot(normal, back));
+          #endif
+          reflectedLight.indirectDiffuse = material.diffuseColor * fill;
+        }`)
+  }
+  mat.customProgramCacheKey = () => 'eb-bend-stone'
+  return { mat, turf }
+}

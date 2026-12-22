@@ -17,6 +17,8 @@ import { heightAt, surfaceAt } from '../../src/game/terrain.ts'
 import { BEND_MOVES, defaultPlan, markDelay, type BendMark, type BendMoveId } from '../../src/game/bending-moves.ts'
 import { castMark, freezeOn, newBendWorld, stepBendWorld, type BendBody, type BendFx } from '../../src/game/bending-world.ts'
 import type { BendBodies, BendKit, BendLook, BendPart } from '../../src/game/bending-look.ts'
+import { PostFX } from '../../src/game/post.ts'
+import { GRADES } from '../../src/game/grade.ts'
 
 const W = Number(new URLSearchParams(location.search).get('w')) || 960
 const H = Number(new URLSearchParams(location.search).get('h')) || 540
@@ -30,6 +32,25 @@ document.body.appendChild(renderer.domElement)
 useMap('drowned-field')
 const scene = new THREE.Scene()
 const camera = new THREE.PerspectiveCamera(55, W / H, 0.1, 900)
+// ?post=low|medium|high: through the game's own picture pipeline (bloom, tone curve, grade), so colours are a match's
+const tier = new URLSearchParams(location.search).get('post') as 'low' | 'medium' | 'high' | null
+const post = tier ? new PostFX(renderer, scene, camera) : null
+if (post) {
+  post.setGrade(GRADES.noon)
+  post.setSize(W, H)
+  post.setTier(tier!)
+  // shaders made ahead are made for drawing into its target, as the game does (`compileIntoScene` in game.ts)
+  const compile = renderer.compile.bind(renderer)
+  renderer.compile = (...a) => {
+    const was = renderer.getRenderTarget()
+    renderer.setRenderTarget(post.sceneTarget())
+    try {
+      return compile(...a)
+    } finally {
+      renderer.setRenderTarget(was)
+    }
+  }
+}
 
 // ---- the Trial's midday light ----------------------------------------------------------------------------------
 const sky = SKIES.noon
@@ -203,6 +224,9 @@ function tick(): void {
     }
     if (c.next >= p.marks.length && frame >= p.frames) casting = null
   }
+  // `lab.late`: as in a match when several ticks go by for one picture, the looks catch up just before the next step
+  // (so they see what was only just made before it has moved)
+  if (lab.late) for (const l of Object.values(looks)) l.sync(world.things, bodies, DT, time)
   stepBendWorld(world, DT, dolls.map((d) => d.body))
   for (const d of dolls) {
     place(d)
@@ -220,7 +244,7 @@ function tick(): void {
   }
   world.fx.length = 0
   world.hits.length = 0
-  for (const l of Object.values(looks)) l.sync(world.things, bodies, DT, time)
+  if (!lab.late) for (const l of Object.values(looks)) l.sync(world.things, bodies, DT, time)
   fx.update(DT)
   smoke.update(DT)
   water.update(DT, time)
@@ -251,11 +275,17 @@ const lab = {
     for (let i = 0; i < 20; i++) tick()
   },
   looks: () => Object.keys(looks),
+  /** One look itself, to feed it a list of things of your own (how much fits at once). */
+  look: (name: string) => looks[name],
+  tier(t: 'low' | 'medium' | 'high') {
+    for (const l of Object.values(looks)) l.setTier(t)
+  },
   errors,
   world,
   log,
   scene,
   camera,
+  renderer,
   /** A fresh field with `me` about to do a move. `foe` metres ahead (`side` metres to my left), `wall`: they have that wall up, `mine`: I have a stone wall up, `by: 'foe'`: they do the move at me, `frozen`: the foe is in ice. */
   play(id: BendMoveId, o: { foe?: number; side?: number; wall?: 'stone-wall' | 'ice-wall'; mine?: boolean; by?: 'me' | 'foe'; frozen?: boolean } = {}) {
     world.things.length = world.fx.length = world.hits.length = 0
@@ -292,6 +322,12 @@ const lab = {
   run(seconds: number) {
     for (let t = 0; t < seconds - 1e-6; t += DT) tick()
   },
+  /** Compile every look ahead, as the game does behind its loading screen; programs before and after. */
+  async warmUp() {
+    const before = renderer.info.programs?.length ?? 0
+    for (const l of Object.values(looks)) await l.warm(renderer, scene, camera)
+    return [before, renderer.info.programs?.length ?? 0]
+  },
   /** Run until `after` seconds past a mark of the move under way. */
   to(mark: BendMark, after = 0) {
     if (!casting) return
@@ -302,6 +338,8 @@ const lab = {
     const b = (who === 'me' ? me : foe).body
     Object.assign(b, { x, z, y, yaw: yaw ?? b.yaw })
   },
+  /** true: the looks catch up before each step instead of after it (see `tick`) */
+  late: false,
   cam(name: string) {
     const c = cams[name]
     lab.view(c[0], c[1])
@@ -320,7 +358,8 @@ const lab = {
     fx.syncScale(renderer, camera)
     smoke.syncScale(renderer, camera)
     syncWaterLight(sunDir, sun.color, hemi.color, hemi.groundColor)
-    renderer.render(scene, camera)
+    if (post) post.render()
+    else renderer.render(scene, camera)
     return lab.info()
   },
   info() {
