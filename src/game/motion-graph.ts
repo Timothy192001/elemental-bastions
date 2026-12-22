@@ -11,9 +11,9 @@
  *
  * Pure, no allocation per tick, tested in motion-graph.test.ts.
  */
-import { clipTime, mirrorClip, rootStep, samplePose, sampleRoot, travels, type PoseClip } from './motion-clip.ts'
+import { clipTime, FPS, framePose, mirrorClip, rootStep, samplePose, sampleRoot, travels, type PoseClip } from './motion-clip.ts'
 import { AIR, CLIP, FEET_SIZE, footPath, GAIT, Legs, legsWant, phaseTime, sampleFeet, STAND, standPace, type FootPath } from './motion-legs.ts'
-import { clamp, clamp01, quatMul, quatMulInv, quatTurn, ramp, smooth, springTo, wrap, type Spring } from './motion-math.ts'
+import { clamp, clamp01, quatApart, quatMul, quatMulInv, quatTurn, ramp, smooth, springTo, wrap, type Spring } from './motion-math.ts'
 import { addPose, copyPose, diffPose, Inertia, layerPose, makePose, mixPose, parentTurn, ROOT_TURN, turnBone, type Pose } from './motion-pose.ts'
 import { BONE, makeMask, MASK, PARENT, type Mask } from './motion-rig.ts'
 import { guardRole, idleRole, isRole, type Bend, type RoleId } from './motion-roles.ts'
@@ -43,6 +43,10 @@ export const GRAPH = {
      *  back; nothing of it in a sprint */
     arms: [0.1, 0.7],
   },
+  /** hips turned toward the way a figure runs while its chest stays on the foe: sideways this much (radians), running
+   *  backward its back this much, changing over past these angles from straight ahead; how quickly. A cast that turns
+   *  the chest further than `twist` against them takes them along, to `most` */
+  hips: { side: 0.6, back: 0.42, swap: [1.75, 2], ease: 0.12, twist: 0.85, most: 0.95 },
   /** a figure carried faster than the second (m/s) gives its legs back wholly, slower than the first not at all */
   carried: { from: 0.35, to: 1.3, ease: 0.1 },
   /** lean into a change of speed (radians per m/s of it, at most) and into a turn (per m/s and rad/s), and how quickly */
@@ -55,6 +59,13 @@ export const GRAPH = {
   shudder: { speed: 19, damp: 0.34, kick: 3.1, back: 0.03 },
   /** blows stronger than this take the whole body (or, running, all of the chest) */
   strong: 0.55,
+  /** a clip that ends in another stance than the body's own is left once it has come this share of the way back from its
+   *  furthest (1 = all of it), and the stance takes over in so many seconds: no standing up only to sink down again */
+  leave: { hit: 0.5, knockback: 0.7, roll: 0.6, other: 0.93, same: 0.1, ease: 0.32 },
+  /** a stop: how hard the game brakes (m/s2), how much quicker than made its clip may play, the least time on the way
+   *  that is worth one (s). The stance takes over before the hips come up past its own height: so many seconds ahead of
+   *  it. A body that stands never rises faster than `rise` (leg lengths a second) out of what it did before: no hop */
+  stop: { brake: 28, most: 1.4, after: 0.35, ahead: 0.1, rise: 0.2 },
   /** more tired than this (`ready`), a body at rest catches its breath */
   tired: 0.09,
   air: { /** falls without a jump count after this (s) */ late: 0.09, rise: 1.5, fall: -2.5, reach: 1.1, reachK: 0.55 },
@@ -155,7 +166,14 @@ class Graph implements FullGraph {
   private readonly sprintW: Spring = { x: 0, v: 0 }
   private readonly tx: Spring = { x: 0, v: 0 }
   private readonly tz: Spring = { x: 0, v: 0 }
+  private readonly hip: Spring = { x: 0, v: 0 }
+  private hipBack = false
+  /** the way the chest of a clip over running legs faces; how much of the way goes straight ahead (0..1) */
+  private chest = 0
+  private ahead = 1
   private moving = false
+  /** seconds on the way */
+  private goT = 0
   private speed = 0
   private wasSpeed = 0
   private topSpeed = 0
@@ -275,6 +293,7 @@ class Graph implements FullGraph {
     this.stance = this.lib.get(idleRole(bend))
     this.stancePath = this.path(this.stance)
     this.tiredClip = this.lib.get('recover')
+    this.leaves.clear()
   }
 
   /** The new clips begin now; the body gets there in about `seconds`. */
@@ -438,6 +457,13 @@ class Graph implements FullGraph {
     } else if (this.cut > 0) {
       this.compose(this.d, h, h)
       this.compose(this.e, h + this.lastDt, h)
+      if (!this.moving && !this.air && !this.act.on) {
+        // to stand: what was on its way up does not fly on past it
+        const rise = GRAPH.stop.rise * this.lastDt
+        const own = this.d.hips[1] - this.e.hips[1]
+        const past = this.last.hips[1] - this.d.hips[1]
+        if (past > -0.02 && this.last.hips[1] - this.last2.hips[1] - own > rise) this.last2.hips[1] = this.last.hips[1] - own - rise
+      }
       this.inertia.start(this.last, this.last2, this.d, this.e, this.lastDt, this.cut, this.cutMask)
     }
     this.cut = 0
@@ -583,7 +609,7 @@ class Graph implements FullGraph {
       const braking = wish < 0.15 && this.speed < this.topSpeed * 0.96 && this.speed < this.wasSpeed + 0.01
       if (this.speed < G.still || braking) {
         this.moving = false
-        const fast = this.topSpeed > 3 && Math.abs(Math.atan2(input.vx, input.vz)) < 0.9
+        const fast = this.topSpeed > 3 && this.goT > GRAPH.stop.after && Math.abs(Math.atan2(input.vx, input.vz)) < 0.9
         if (braking && fast && !this.air && this.good('stop')) this.setOff('stop')
         else this.change(this.speed < 1 ? B.idle : B.stop)
         this.topSpeed = 0
@@ -602,6 +628,7 @@ class Graph implements FullGraph {
       }
     }
     this.topSpeed = this.moving ? Math.max(this.topSpeed - h * 2, this.speed) : 0
+    this.goT = this.moving ? this.goT + h : 0
 
     // ---- start, stop, pivot: a clip in the gaits' place, given up as soon as it no longer fits
     if (this.moving && !this.way.on && !this.air && !this.act.on && this.speed > 1.5 && wish > 0.5 && Math.abs(this.spin) > 3) {
@@ -656,10 +683,29 @@ class Graph implements FullGraph {
     this.wayKind = kind
     this.wayFar = 0
     let use = m
+    let at = 0
     if (kind === 'pivot') {
       if (this.spin < 0) use = this.flipped(m)
-    } else if (this.fit(this.path(this.flipped(m), true), 0) < this.fit(this.path(m, true), 0)) use = this.flipped(m)
-    this.way.set(use, this.path(use, true))
+    } else {
+      // whichever side fits the feet as they are now; a stop is taken up where it has as far to go as the figure
+      const left = kind === 'stop' ? (this.speed * this.speed) / (2 * GRAPH.stop.brake) : 0
+      let best = Infinity
+      for (const one of [m, this.flipped(m)]) {
+        const c = one.clip
+        const p = this.path(one, true)
+        const from = Math.max(0, this.along(c, c.duration) - left)
+        const last = kind === 'stop' ? deepest(c) : 0
+        for (let f = 0; f <= last; f++) {
+          const off = kind === 'stop' && travels(c) ? this.along(c, f / FPS) - from : 0
+          const cost = this.fit(p, f / FPS) + off * off * 0.5
+          if (cost >= best) continue
+          best = cost
+          use = one
+          at = f / FPS
+        }
+      }
+    }
+    this.way.set(use, this.path(use, true), at)
     this.change(kind === 'stop' ? GRAPH.blend.stop : 0.14)
   }
 
@@ -668,7 +714,7 @@ class Graph implements FullGraph {
     sampleFeet(this.feetB, p, t)
     const b = this.legs.balls
     let d = 0
-    for (let i = 0; i < 2; i++) d += (this.feetB[i * 6 + 3] - b[i * 3]) ** 2 + (this.feetB[i * 6 + 5] - b[i * 3 + 2]) ** 2
+    for (let i = 0; i < 2; i++) for (let k = 0; k < 3; k++) d += (this.feetB[i * 6 + 3 + k] - b[i * 3 + k]) ** 2
     return d
   }
 
@@ -687,12 +733,19 @@ class Graph implements FullGraph {
       const brake = Math.max(12, (this.wasSpeed - this.speed) / h)
       const left = (this.speed * this.speed) / (2 * brake)
       const total = this.along(c, c.duration)
-      t = this.timeAt(c, 2, Math.max(0, total - left), way.t, h)
+      t = this.timeAt(c, 2, Math.max(0, total - left), way.t, h, GRAPH.stop.most)
+    }
+    // braking on into the stance: held at its deepest while the figure still slides, then straight on down or up
+    let soon = false
+    if (this.wayKind === 'stop') {
+      const at = this.sunkAt(way.m!)
+      if (this.speed > 0.6) t = Math.min(t, Math.max(at, way.t))
+      else soon = t >= at - 1e-4
     }
     way.gone = t - way.t
     way.rate = way.gone / h
     way.t = t
-    const over = t >= c.duration - 1e-3
+    const over = soon || t >= c.duration - 1e-3
     const quit =
       this.wayKind === 'start' ? !this.moving || wish < 0.15 || Math.abs(Math.atan2(input.vx, input.vz)) > 1
       : this.wayKind === 'stop' ? this.moving || wish > 0.3
@@ -700,7 +753,7 @@ class Graph implements FullGraph {
     if (over || quit) {
       way.on = false
       if (this.moving) this.meetStride(input)
-      this.change(this.moving ? 0.16 : GRAPH.blend.idle)
+      this.change(this.moving ? 0.16 : soon ? GRAPH.leave.ease : GRAPH.blend.idle)
     }
   }
 
@@ -710,8 +763,8 @@ class Graph implements FullGraph {
     return Math.hypot(X[0], X[2])
   }
 
-  /** The second of a clip at which its travel (2 = metres, 3 = yaw) has come to `x`: from `t` on, at 0.5 to 2.5 times its pace. */
-  private timeAt(c: PoseClip, what: 2 | 3, x: number, t: number, h: number): number {
+  /** The second of a clip at which its travel (2 = metres, 3 = yaw) has come to `x`: from `t` on, at 0.5 to `most` times its pace. */
+  private timeAt(c: PoseClip, what: 2 | 3, x: number, t: number, h: number, most = 2.5): number {
     let lo = t
     let hi = c.duration
     for (let i = 0; i < 12; i++) {
@@ -721,7 +774,7 @@ class Graph implements FullGraph {
       if (v < x) lo = mid
       else hi = mid
     }
-    return Math.min(c.duration, clamp((lo + hi) / 2, t + h * 0.5, t + h * 2.5))
+    return Math.min(c.duration, clamp((lo + hi) / 2, t + h * 0.5, t + h * most))
   }
 
   // ---- acts ------------------------------------------------------------------------------------
@@ -738,13 +791,60 @@ class Graph implements FullGraph {
       return
     }
     if (this.actKind === 'die') return
-    // the last bit of a clip only settles: give it up sooner when the figure is on its way
-    const early = wish > 0.3 || this.speed > 1 ? 0.24 : 0.1
-    if (act.t >= end - early * Math.min(1, end)) {
+    // the last bit of a clip only settles: give it up sooner when the figure is on its way, or stands another way itself
+    const L = GRAPH.leave
+    const going = wish > 0.3 || this.speed > 1
+    const at = this.leaveAt(act.m!, this.actKind === 'hit' ? L.hit : this.actKind === 'knockback' ? L.knockback : this.actKind === 'roll' ? L.roll : L.other)
+    if (act.t >= (going ? Math.min(at, end - 0.24 * Math.min(1, end)) : at)) {
+      const soon = act.t < end - L.same - 0.02
       act.on = false
       if (this.speed > GRAPH.gait.still) this.meetStride(input)
-      this.change(this.moving ? B.actOut * 0.8 : B.actOut)
+      this.change(this.moving ? B.actOut * 0.8 : soon ? L.ease : B.actOut)
     }
+  }
+
+  private readonly leaves = new Map<MotionClip, number>()
+  /** The second of a clip from which the body's own stance may take over: near its end, or, when it ends in quite another
+   *  stance, once it has come `back` that share of the way there from its furthest. */
+  private leaveAt(m: MotionClip, back: number): number {
+    let at = this.leaves.get(m)
+    if (at !== undefined) return at
+    const c = m.clip
+    at = c.duration - GRAPH.leave.same * Math.min(1, c.duration)
+    samplePose(this.a, this.stance.clip, 0)
+    samplePose(this.b, c, c.duration)
+    if (unlike(this.a, this.b) > 0.14) {
+      const d = new Float32Array(c.frames)
+      let f = 0
+      for (let i = 0; i < c.frames; i++) {
+        d[i] = unlike(framePose(this.a, c, i), this.b)
+        if (d[i] > d[f]) f = i
+      }
+      const most = d[f]
+      while (f < c.frames - 1 && d[f] > most * (1 - back)) f++
+      at = Math.min(at, f / FPS)
+    }
+    this.leaves.set(m, at)
+    return at
+  }
+
+  /** The second of a stop from which the stance takes over: past its deepest, when its hips are about to come up to the
+   *  stance's own height. (Later they would rise past it, only to sink again.) */
+  private sunkAt(m: MotionClip): number {
+    let at = this.leaves.get(m)
+    if (at !== undefined) return at
+    const c = m.clip
+    at = c.duration - GRAPH.leave.same * Math.min(1, c.duration)
+    samplePose(this.a, this.stance.clip, 0)
+    samplePose(this.b, c, c.duration)
+    if (unlike(this.a, this.b) > 0.14) {
+      let f = deepest(c)
+      const up = (i: number): number => c.hips[i * 3 + 1]
+      while (f < c.frames - 1 && up(f) + (up(f + 1) - up(f)) * FPS * GRAPH.stop.ahead < this.a.hips[1]) f++
+      at = Math.min(at, f / FPS)
+    }
+    this.leaves.set(m, at)
+    return at
   }
 
   // ---- the gaits -------------------------------------------------------------------------------
@@ -756,7 +856,9 @@ class Graph implements FullGraph {
     const far = this.speed > 0.5
     const x = far ? input.vx / this.speed : wish > 0 ? input.wishX / wish : 0
     const z = far ? input.vz / this.speed : wish > 0 ? input.wishZ / wish : 1
-    this.weigh(x * v, z * v, input.sprint ? 1 : 0, false)
+    const hc = Math.cos(this.hip.x)
+    const hs = Math.sin(this.hip.x)
+    this.weigh((x * hc - z * hs) * v, (x * hs + z * hc) * v, input.sprint ? 1 : 0, false)
     const { legs, feetA, feetB, w } = this
     let best = Infinity
     let at = 0
@@ -771,9 +873,11 @@ class Graph implements FullGraph {
       }
       let cost = 0
       for (let i = 0; i < 2; i++) {
-        const dx = feetA[i * 6 + 3] - legs.balls[i * 3]
+        const fx = feetA[i * 6 + 3]
+        const fz = feetA[i * 6 + 5]
+        const dx = fx * hc + fz * hs - legs.balls[i * 3]
         const dy = feetA[i * 6 + 4] - legs.balls[i * 3 + 1]
-        const dz = feetA[i * 6 + 5] - legs.balls[i * 3 + 2]
+        const dz = fz * hc - fx * hs - legs.balls[i * 3 + 2]
         const down = feetA[12 + i]
         cost += (dx * dx + dz * dz) * (0.35 + 0.65 * down) + dy * dy * 0.6
       }
@@ -824,10 +928,14 @@ class Graph implements FullGraph {
     const jog = this.gaits[4]
     const fast = input.sprint ? ramp(this.speed, 2, 4.5) : ramp(this.speed, jog.path.speed * 1.12, jog.path.speed * 1.3)
     springTo(this.sprintW, fast, 0.22, h)
-    this.weigh(this.sx.x, this.sz.x, clamp01(this.sprintW.x))
+    const v = this.speed
+    this.turnHips(h, v)
+    // (the gaits hang on the hips: the way they go is told from there)
+    const hc = Math.cos(this.hip.x)
+    const hs = Math.sin(this.hip.x)
+    this.weigh(this.sx.x * hc - this.sz.x * hs, this.sx.x * hs + this.sz.x * hc, clamp01(this.sprintW.x))
     // the stride all of them make together, and how often
     const { w, gaits } = this
-    const v = this.speed
     this.duty = Math.max(G.duty[2], G.duty[0] - G.duty[1] * v)
     let x = 0
     let z = 0
@@ -876,8 +984,27 @@ class Graph implements FullGraph {
     }
     springTo(this.tx, tx, 0.06, h)
     springTo(this.tz, tz, 0.06, h)
-    this.want.ux = x / stride
-    this.want.uz = z / stride
+    this.want.ux = (x * hc + z * hs) / stride
+    this.want.uz = (z * hc - x * hs) / stride
+  }
+
+  /** Nobody runs sideways with square hips: they turn into the run, or their back does, and the waist makes up for it. */
+  private turnHips(h: number, v: number): void {
+    const H = GRAPH.hips
+    const way = Math.atan2(this.sx.x, this.sz.x)
+    const off = Math.abs(way)
+    if (this.hipBack ? off < H.swap[0] : off > H.swap[1]) this.hipBack = !this.hipBack
+    const side = way < 0 ? -1 : 1
+    let to = this.hipBack ? -side * H.back * Math.sin(Math.min(Math.PI - off, Math.PI / 2)) : side * H.side * Math.sin(Math.min(off, Math.PI / 2))
+    to *= this.moving ? ramp(v, 0.5, 3) : 0
+    const z = this.sz.x / (Math.hypot(this.sx.x, this.sz.x) || 1)
+    this.ahead = z > 0 ? z * z : 0
+    if (this.over.on && this.moving) {
+      // counted from where the hips are now: a chest that swings right round must not send them the other way about
+      const twist = wrap(this.chest - this.hip.x) + this.hip.x - to
+      if (Math.abs(twist) > H.twist) to = clamp(to + Math.sign(twist) * (Math.abs(twist) - H.twist), -H.most, H.most)
+    }
+    springTo(this.hip, to, H.ease, h)
   }
 
   /** Everything the graph times itself moves on. */
@@ -936,6 +1063,10 @@ class Graph implements FullGraph {
       samplePose(s, over.m!.clip, t)
       sampleFeet(this.feetA, over.path!, t)
       s.hips[1] += this.feetA[14] / leg
+      if (back === 0) {
+        facing(s, BONE.spine3, this.lib.rest.turn, X, 0)
+        this.chest = Math.atan2(X[0], X[2])
+      }
       const g = this.legsShare()
       if (g < 0.001) copyPose(o, s)
       else {
@@ -986,15 +1117,29 @@ class Graph implements FullGraph {
         sum += w[i]
         if (s !== o) mixPose(o, o, s, w[i] / sum)
       }
+      this.swivel(o, this.hip.x - this.hip.v * back)
       // the arms and chest keep some of the fighting stance: a guard kept up sideways and backward
       const A = GRAPH.gait.arms
-      const k = (A[0] + (A[1] - A[0]) * (1 - w[0] - w[4])) * this.readyK * (1 - clamp01(this.sprintW.x)) * (1 - rest)
+      const k = (A[0] + (A[1] - A[0]) * (1 - this.ahead)) * this.readyK * (1 - clamp01(this.sprintW.x)) * (1 - rest)
       if (k > 0.01 || rest > 0.001) {
         this.restPose(this.b, t)
         if (k > 0.01) layerPose(o, o, this.b, k)
         if (rest > 0.001) mixPose(o, o, this.b, rest)
       }
     } else this.restPose(o, t)
+  }
+
+  /** The hips and the legs on them turned to the left by `a`, the chest left as it was. */
+  private swivel(o: Pose, a: number): void {
+    if (Math.abs(a) < 1e-3) return
+    turnBone(o, BONE.pelvis, 0, 1, 0, a)
+    for (const b of [BONE.spine1, BONE.spine2, BONE.spine3]) turnBone(o, b, 0, 1, 0, -a / 3)
+    const c = Math.cos(a)
+    const s = Math.sin(a)
+    const x = o.hips[0]
+    const z = o.hips[2]
+    o.hips[0] = x * c + z * s
+    o.hips[2] = z * c - x * s
   }
 
   private readyK = 1
@@ -1256,6 +1401,21 @@ class Graph implements FullGraph {
     want.ownX = (X[0] / h) * k
     want.ownZ = (X[2] / h) * k
   }
+}
+
+const FRAME_BONES = [BONE.pelvis, BONE.spine1, BONE.spine3, BONE.thighL, BONE.thighR, BONE.calfL, BONE.calfR, BONE.armL, BONE.armR]
+/** How unlike two stances are: the mean turn between their big bones (radians), and how much higher one stands. */
+function unlike(a: Pose, b: Pose): number {
+  let sum = 0
+  for (const k of FRAME_BONES) sum += quatApart(a.rot, k * 4, b.rot, k * 4)
+  return sum / FRAME_BONES.length + Math.abs(a.hips[1] - b.hips[1])
+}
+
+/** The frame at which a clip's hips are lowest. */
+function deepest(c: PoseClip): number {
+  let f = 0
+  for (let i = 1; i < c.frames; i++) if (c.hips[i * 3 + 1] < c.hips[f * 3 + 1]) f = i
+  return f
 }
 
 /** Go straight toward `to` by at most `by`. */

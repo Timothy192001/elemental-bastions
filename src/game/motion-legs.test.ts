@@ -27,7 +27,8 @@ const apart = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1],
 // ---- an ankle goes where it is told, the knee stays in its plane, the foot keeps its turn ----
 {
   const near = new Float32Array(4)
-  for (const id of ['idle.earth', 'walk.f', 'jog.l', 'jog.b', 'sprint', 'earth.wall', 'water.whip'] as RoleId[]) {
+  const some: RoleId[] = ['idle.earth', 'walk.f', 'jog.l', 'jog.b', 'sprint', 'earth.wall', 'water.whip.3']
+  for (const id of some) {
     const c = clip(id)
     for (let f = 0; f < c.frames; f += 5)
       for (const side of [0, 1] as const) {
@@ -84,7 +85,8 @@ const apart = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1],
 // ---- what a clip's feet do: when they stand, how fast the ground passes under a run ----
 {
   const f = new Float32Array(FEET_SIZE)
-  for (const [id, x, z, slow, fast] of [['walk.f', 0, 1, 0.7, 1.8], ['jog.f', 0, 1, 3, 8], ['jog.l', 1, 0, 3, 8], ['jog.r', -1, 0, 3, 8], ['jog.b', 0, -1, 3, 8], ['sprint', 0, 1, 6, 11]] as [RoleId, number, number, number, number][]) {
+  const gaits: [RoleId, number, number, number, number][] = [['walk.f', 0, 1, 0.7, 1.8], ['jog.f', 0, 1, 3, 8], ['jog.l', 1, 0, 3, 8], ['jog.r', -1, 0, 3, 8], ['jog.b', 0, -1, 3, 8], ['sprint', 0, 1, 6, 11]]
+  for (const [id, x, z, slow, fast] of gaits) {
     const q = footPath(clip(id), rest, true)
     assert.ok(q.speed > slow && q.speed < fast, `${id} goes ${q.speed} m/s`)
     assert.ok((q.vx * x + q.vz * z) / q.speed > 0.97, `${id} goes its own way`)
@@ -121,7 +123,8 @@ const apart = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1],
       assert.ok(standPace(q, duty) <= 1.02 && standPace(q, duty) > 0.4)
     }
   }
-  for (const id of ['idle.earth', 'idle.fire', 'guard.water'] as RoleId[]) {
+  const still: RoleId[] = ['idle.earth', 'idle.fire', 'guard.water']
+  for (const id of still) {
     const q = footPath(clip(id), rest)
     sampleFeet(f, q, 0.3)
     assert.ok(f[12] > 0.9 && f[13] > 0.9, `${id} stands on both feet`)

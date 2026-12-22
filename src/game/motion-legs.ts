@@ -204,6 +204,8 @@ export const FOOT = {
   /** in a gait a standing foot moves over the ground at most this much of the gait's speed, plus this (m/s) */
   slip: 0.35,
   slipMin: 0.35,
+  /** in any other clip a low foot that moves this fast is on its way somewhere, one slower than the first drags (m/s) */
+  skim: [0.6, 1.3],
   /** a clip whose lowest sole never comes nearer the floor than this is in the air throughout (m) */
   air: 0.07,
   /** from the ankle to the heel, and from the ball to the tip of the toes (m, level) */
@@ -309,7 +311,7 @@ const PATHS = [new WeakMap<PoseClip, WeakMap<RigRest, FootPath>>(), new WeakMap<
 
 /**
  * Measure a clip's feet on a body. `gait`: the clip walks or runs on the spot, so its standing feet slide back under it
- * at the speed it is made for; otherwise whatever low feet do is meant.
+ * at the speed it is made for; otherwise a standing foot stands still, or drags a little.
  */
 export function footPath(c: PoseClip, rest: RigRest, gait = false): FootPath {
   const paths = PATHS[gait ? 1 : 0]
@@ -391,13 +393,14 @@ export function footPath(c: PoseClip, rest: RigRest, gait = false): FootPath {
   for (let f = 0; f < n; f++)
     for (let i = 0; i < 2; i++) {
       let d = near(f, i)
-      if (gait && d > 0) {
+      if (d > 0) {
         // moving with the ground on either side of this frame?
         const a = f > 0 ? f - 1 : c.loop ? n - 2 : 0
         const b = f < n - 1 ? f : c.loop ? 0 : n - 2
         const va = Math.hypot(slip[a * 4 + i * 2] + gx, slip[a * 4 + i * 2 + 1] + gz)
         const vb = Math.hypot(slip[b * 4 + i * 2] + gx, slip[b * 4 + i * 2 + 1] + gz)
-        d *= clamp01((lim * 1.8 - Math.min(va, vb)) / (lim * 0.8))
+        const v = Math.min(va, vb)
+        d *= gait ? clamp01((lim * 1.8 - v) / (lim * 0.8)) : clamp01((FOOT.skim[1] - v) / (FOOT.skim[1] - FOOT.skim[0]))
       }
       o.down[f * 2 + i] = d
     }
@@ -520,9 +523,11 @@ export const LEGS = {
   twist: 0.61,
   /** a running foot is only set down within this share of the leg's length, and let go past the second */
   reach: [0.975, 0.99],
-  /** how long a lifted foot takes to swing back onto the clip's own path: in a run, and home under a standing body (s) */
+  /** how long a lifted foot takes to swing back onto the clip's own path: in a run, and home under a standing body; with
+   *  both in the air the further one takes longer, so they come down one after the other (s) */
   back: 0.2,
   home: 0.095,
+  second: 0.15,
   /** a foot on its way home is carried over the ground: so high (m, and more for every metre), at most the last */
   over: [0.03, 0.12, 0.09],
   /** ... and set down once it is this near (m) */
@@ -594,6 +599,8 @@ class Foot {
   sx = 0
   sz = 0
   sa = 0
+  /** in the air with the other one, and further from home: the second to come down */
+  late = false
   /** seconds since it was last let go, and how long it still has to be lifted because it was pulled off */
   since = 9
   hurry = 0
@@ -758,7 +765,9 @@ export class Legs {
         this.track(f.oz, ex * sn + ez * cs)
         this.track(f.oa, wrap(f.yaw - wa))
       } else {
-        const back = home ? LEGS.home : LEGS.back
+        const g = this.feet[1 - i]
+        if (home && !g.held && g.p < 0 && Math.hypot(f.ox.x, f.oz.x) > Math.hypot(g.ox.x, g.oz.x) + 0.03) f.late = true
+        const back = !home ? LEGS.back : f.late ? LEGS.second : LEGS.home
         springTo(f.ox, 0, back, dt)
         springTo(f.oz, 0, back, dt)
         springTo(f.oa, 0, back, dt)
@@ -814,6 +823,7 @@ export class Legs {
     f.z = z
     f.yaw = a
     f.p = -1
+    f.late = false
     f.since = 9
     f.hurry = f.gx = f.gz = f.vx = f.vz = 0
     for (const s of [f.ox, f.oz, f.oa, f.oy, f.hang, f.rx, f.rz]) s.x = s.v = 0
@@ -864,6 +874,7 @@ export class Legs {
 
   private setDown(f: Foot, place: MotionPlace): void {
     f.held = true
+    f.late = false
     // a little of its last speed is given away over the next moments, or the knee would stop dead
     f.gx = f.vx
     f.gz = f.vz

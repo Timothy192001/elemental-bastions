@@ -12,9 +12,9 @@ import { BEND_MOVES, cleanClipName, pathAt } from './bending-moves.ts'
 import { align, blankClip, clipFeet, closeLoop, cutClip, FPS, framePose, mirrorClip, putPose, samplePose, type PoseClip } from './motion-clip.ts'
 import { LEG_BONES, placeBall, solveLeg } from './motion-legs.ts'
 import { clamp, clamp01, mix, quatAxis, quatBetween, quatCopy, quatInvMul, quatMix, quatMul, quatMulInv, quatNormalize, quatTurn, ramp, smooth, type Nums } from './motion-math.ts'
-import { copyPose, layerPose, makeJoints, makePose, mixPose, placeJoints, restPose, turnBone, type Joints, type Pose } from './motion-pose.ts'
+import { blendPoses, copyPose, layerPose, makeJoints, makePose, mixPose, placeJoints, restPose, turnBone, type Joints, type Pose } from './motion-pose.ts'
 import { BONE, FINGER_START, MASK, restPoint, type RigRest } from './motion-rig.ts'
-import { roleById, ROLES, type RoleId } from './motion-roles.ts'
+import { roleById, type RoleId } from './motion-roles.ts'
 import type { ClipMark } from './motion-types.ts'
 
 export interface StandIn {
@@ -32,6 +32,12 @@ const RAD = Math.PI / 180
 type V3 = readonly [number, number, number]
 
 export const STAND_IN = {
+  /** taking the snap out of a stretch: how much each of the frames round a frame counts */
+  calm: [0.11, 0.22, 0.34, 0.22, 0.11],
+  /** planting a move's feet: how far the clip may have a foot from where it stands before it steps (m; `near`: at the end of
+   *  the move), how long a step takes (s, and m/s on top), how far on in the clip it looks (frames), from when on in one
+   *  foot's step the other may leave, how high it is lifted (m, share of the way, at most), how deep the hips may give (m) */
+  plant: { far: 0.14, near: 0.015, quick: 0.1, pace: 5, ahead: 2, lap: 0.7, lift: 0.025, rise: 0.12, high: 0.1, give: 0.16 },
   /** a run: share kept of the hips' rise and fall and of the back's twisting (the game's run clips bound like a hare) */
   bounce: 0.45,
   twist: 0.6,
@@ -243,12 +249,13 @@ export function solveArm(p: Pose, j: Joints, side: 0 | 1, target: V3, hint: V3):
   const b = [P[hand * 3] - P[fore * 3], P[hand * 3 + 1] - P[fore * 3 + 1], P[hand * 3 + 2] - P[fore * 3 + 2]]
   const l1 = Math.hypot(a[0], a[1], a[2])
   const l2 = Math.hypot(b[0], b[1], b[2])
-  // the hinge the elbow bends about now: read off the bend, or off the forearm's own axis when the arm is straight
-  let n = cross(a, b)
-  if (Math.hypot(n[0], n[1], n[2]) < 0.08 * l1 * l2) {
-    quatTurn(W, 24, j.turn, up * 4, 0, 0, side ? 1 : -1)
-    n = [W[24], W[25], W[26]]
-  }
+  // the hinge the elbow bends about now: read off the bend, and off the upper arm's own x the straighter the arm is (a bend
+  // of a few degrees points anywhere)
+  const n = cross(a, b)
+  const bent = Math.hypot(n[0], n[1], n[2]) / (l1 * l2)
+  const own = ramp(bent, 0.45, 0.1)
+  quatTurn(W, 24, j.turn, up * 4, 1, 0, 0)
+  for (let i = 0; i < 3; i++) n[i] = (n[i] / (bent * l1 * l2 || 1)) * (1 - own) + W[24 + i] * own
   const w = [target[0] - s[0], target[1] - s[1], target[2] - s[2]]
   const far = Math.hypot(w[0], w[1], w[2]) || 1e-6
   const d = clamp(far, Math.abs(l1 - l2) + 0.12, (l1 + l2) * 0.985)
@@ -396,6 +403,21 @@ function timed(c: PoseClip, name: string, loop: boolean, ...keys: readonly (read
   })
 }
 
+/** Take the snap out of a stretch of a clip: a knee that shoots straight within one frame, a thigh spun about itself. Every
+ *  frame there becomes the average of those round it, less so toward the ends of the stretch. */
+function calmed(c: PoseClip, from = 0, to = c.duration): PoseClip {
+  const was = cutClip(c, c.name, 0, c.duration)
+  const poses = STAND_IN.calm.map(() => makePose())
+  const half = (poses.length - 1) / 2
+  return over(c, (p, t) => {
+    const f = Math.round(t * FPS)
+    const w = ramp(t, from, from + 0.08) * ramp(t, to, to - 0.08)
+    if (w <= 0) return
+    for (let i = 0; i < poses.length; i++) framePose(poses[i], was, clamp(f + i - half, 0, c.frames - 1))
+    mixPose(p, copyPose(A, p), blendPoses(B, poses, STAND_IN.calm), w)
+  })
+}
+
 interface Piece {
   c: PoseClip
   from: number
@@ -447,6 +469,154 @@ function settle(c: PoseClip, rest: RigRest, stand = true): PoseClip {
       if (feet[s].up >= -STAND_IN.sink) continue
       const a = LEG_BONES[s].foot * 3
       solveLeg(p, J, rest, s, [J.pos[a], J.pos[a + 1] - feet[s].up, J.pos[a + 2]])
+    }
+    putPose(c, f, p)
+  }
+  return align(c)
+}
+
+type Spot = readonly [number, number]
+interface Swing {
+  from: Spot
+  to: Spot
+  at: number
+  till: number
+  /** the clip itself has the foot up (a kick, a stamp): its own way through the air is kept */
+  own: boolean
+}
+/** Stretches of frames in which `up` is off the ground, and somewhere properly so. */
+function flights(up: readonly number[]): [number, number][] {
+  const o: [number, number][] = []
+  for (let f = 1; f < up.length; f++) {
+    if (up[f] < 0.012) continue
+    const a = f - 1
+    let top = 0
+    while (f < up.length && up[f] >= 0.012) top = Math.max(top, up[f++])
+    if (top > STAND_IN.plant.high * 1.2 && f < up.length) o.push([a, f])
+  }
+  return o
+}
+
+/**
+ * A move with its feet planted. The game's katas were made to be carried along: on the spot their feet skate. Here a foot stays
+ * where it stands (it may turn on its ball) until the clip wants it a good step away; then it is picked up and set down there,
+ * the other one after it. The hips go with the feet they have, and give a little where a leg would not reach.
+ */
+function planted(c: PoseClip, rest: RigRest, since = 0): PoseClip {
+  const S = STAND_IN.plant
+  const p = makePose()
+  const first = Math.round(since * FPS)
+  const last = c.frames - 1
+  const want: Footing[][] = []
+  const knees: number[][] = []
+  for (let f = 0; f <= last; f++) {
+    want.push(prints(framePose(p, c, f), rest))
+    knees.push([kneeYaw(J, 0), kneeYaw(J, 1)])
+  }
+  const toe = flatOf(rest).ahead
+  const ball = (f: number, s: number): Spot => [want[f][s].x + toe * Math.sin(want[f][s].yaw), want[f][s].z + toe * Math.cos(want[f][s].yaw)]
+  const apart = (a: Spot, b: Spot): number => Math.hypot(a[0] - b[0], a[1] - b[1])
+  const takes = (d: number): number => Math.max(3, Math.round((S.quick + d / S.pace) * FPS))
+  const airs = [0, 1].map((s) => flights(want.map((w) => w[s].up)))
+  const on: Spot[] = [ball(first, 0), ball(first, 1)]
+  const swing: (Swing | null)[] = [null, null]
+  /** `by`: the clip's own foot, moved over by this much */
+  const plan: { at: Spot; up: number; tip: number; by?: Spot }[][] = []
+  for (let f = first; f <= last; f++) {
+    for (const s of [0, 1]) {
+      const w = swing[s]
+      if (w && f >= w.till) {
+        on[s] = w.to
+        swing[s] = null
+      }
+      const air = airs[s].find((a) => a[0] === f)
+      if (air) swing[s] = { from: swing[s] ? plan[f - 1][s].at : on[s], to: ball(Math.min(last, air[1] + S.ahead), s), at: f, till: air[1], own: true }
+    }
+    // whoever stands furthest from where it should be takes a step; toward the end, home
+    const left = last - f
+    const home = [0, 1].map((s) => apart(swing[s]?.to ?? on[s], ball(last, s)))
+    const back = home.map((d) => (d > S.near ? takes(d) : 0))
+    const rush = left <= back[0] + back[1] - (back[0] && back[1] ? 2 : 0) + 1
+    let who = -1
+    let most = rush ? S.near : S.far
+    for (const s of [0, 1]) {
+      const other = swing[1 - s]
+      if (swing[s] || airs[s].some((a) => f < a[1] && a[0] - f < 5)) continue
+      if (!rush && airs[1 - s].some((a) => f < a[1] && a[0] - f < 6)) continue
+      if (other && !rush && (other.own || (f - other.at) / (other.till - other.at) < S.lap)) continue
+      const d = rush ? home[s] : apart(on[s], ball(Math.min(last, f + 6 + S.ahead), s))
+      if (d > most) [who, most] = [s, d]
+    }
+    if (who >= 0) {
+      const n = Math.min(takes(most), Math.max(1, left))
+      const go = rush || left < n + back[0] + back[1] ? last : Math.min(last, f + n + S.ahead)
+      swing[who] = { from: on[who], to: ball(go, who), at: f, till: f + n, own: false }
+    }
+    plan[f] = [0, 1].map((s) => {
+        const w = swing[s]
+        const tip = clamp(want[f][s].tip, -0.5, 1)
+        if (!w) return { at: on[s], up: 0, tip }
+        const u = clamp01((f - w.at) / Math.max(1, w.till - w.at))
+        const e = smooth(u)
+        const a = ball(f, s)
+        const b = ball(w.at, s)
+        const z = ball(w.till, s)
+        if (w.own) {
+          const by: Spot = [(w.from[0] - b[0]) * (1 - e) + (w.to[0] - z[0]) * e, (w.from[1] - b[1]) * (1 - e) + (w.to[1] - z[1]) * e]
+          return { at: [a[0] + by[0], a[1] + by[1]], up: Math.max(0, want[f][s].up), tip: want[f][s].tip, by }
+        }
+        const d = apart(w.from, w.to)
+        const hump = Math.sin(Math.PI * u)
+        return {
+          at: [mix(w.from[0], w.to[0], e), mix(w.from[1], w.to[1], e)],
+          up: Math.min(S.high, S.lift + S.rise * d) * hump,
+          tip: tip + 0.6 * Math.sin(Math.PI * Math.pow(u, 0.7)) * (1 - u) - 0.2 * hump * u,
+        }
+      })
+  }
+  // both on their way at once: no hop out of it
+  plan.forEach((x, f) => {
+    const m = Math.min(x[0].up, x[1].up) - 0.02
+    if (m > 0 && !airs.some((a) => a.some(([i, j]) => f >= i && f <= j))) for (const w of x) w.up -= m
+  })
+  // the hips go where their feet are, a little evened out
+  const near = [0.06, 0.12, 0.2, 0.24, 0.2, 0.12, 0.06]
+  const even = (f: number, v: (f: number) => number): number => near.reduce((n, k, i) => n + k * v(clamp(f + i - 3, first, last)), 0) * clamp01(Math.min(f - first, last - f) / 3)
+  const off = (k: 0 | 1) => (f: number): number => [0, 1].reduce((n, s) => n + (plan[f][s].at[k] - ball(f, s)[k]) / 2, 0)
+  const place = (f: number, s: number): Footing => {
+    const x = plan[f][s]
+    const yaw = want[f][s].yaw
+    return { x: x.at[0] - toe * Math.sin(yaw), z: x.at[1] - toe * Math.cos(yaw), yaw, up: x.up, tip: x.tip }
+  }
+  const deep = new Float32Array(c.frames)
+  for (let f = first; f <= last; f++) {
+    framePose(p, c, f)
+    p.hips[0] += even(f, off(0)) / rest.leg
+    p.hips[2] += even(f, off(1)) / rest.leg
+    putPose(c, f, p)
+    placeJoints(J, p, rest, FINGER_START)
+    for (const s of [0, 1] as const) {
+      const h = LEG_BONES[s].thigh * 3
+      const x = place(f, s)
+      const flat = Math.hypot(J.pos[h] - x.x, J.pos[h + 2] - x.z)
+      const reach = rest.leg * 0.985
+      const most = Math.sqrt(Math.max(0.04, reach * reach - flat * flat)) + rest.ankle + x.up + Math.max(0, Math.sin(x.tip)) * toe
+      deep[f] = Math.max(deep[f], Math.min(S.give, J.pos[h + 1] - most))
+    }
+  }
+  for (let f = first; f <= last; f++) {
+    framePose(p, c, f)
+    // as deep as the frames round it ask for, so it neither snaps nor falls short
+    let give = 0
+    for (let i = -3; i <= 3; i++) give = Math.max(give, deep[clamp(f + i, first, last)] * (1 - Math.abs(i) / 5))
+    p.hips[1] -= give / rest.leg
+    placeJoints(J, p, rest, FINGER_START)
+    const moved = [even(f, off(0)), -give, even(f, off(1))]
+    for (const s of [0, 1] as const) {
+      const by = plan[f][s].by
+      const a = LEG_BONES[s].foot * 3
+      if (by) solveLeg(p, J, rest, s, [J.pos[a] - moved[0] + by[0], J.pos[a + 1] - moved[1], J.pos[a + 2] - moved[2] + by[1]])
+      else setFoot(p, J, rest, s, place(f, s), knees[f][s])
     }
     putPose(c, f, p)
   }
@@ -624,6 +794,12 @@ function step(stands: readonly Stand[], t: number, s: StepStyle): Footing {
     z = Math.cos(mix(from, to, e)) * r
   }
   return { x, z, yaw: mix(b.yaw, a.yaw, e), up: s.lift * Math.sin(Math.PI * Math.pow(u, 0.85)), tip: mix(s.off * (1 - ramp(u, 0, 0.6)), s.on, ramp(u, 0.6, 1)) * RAD }
+}
+
+/** A standing foot turned on its ball. */
+function onBall<T extends { x: number; z: number; yaw: number }>(f: T, rest: RigRest, by: number): T {
+  const toe = flatOf(rest).ahead
+  return { ...f, x: f.x + toe * (Math.sin(f.yaw) - Math.sin(f.yaw + by)), z: f.z + toe * (Math.cos(f.yaw) - Math.cos(f.yaw + by)), yaw: f.yaw + by }
 }
 
 /** A place in the world seen from the figure standing at `root`. */
@@ -874,10 +1050,17 @@ function pivot(k: Kit, degrees: number, seconds: number): PoseClip {
       // the foot that still stands turns on its ball with the body, as far as an ankle goes
       const first = steps[i][0]
       if (t <= first.to) {
-        const twist = clamp(root[3] * 0.6, 0, 45 * RAD) * ramp(t, 0, first.to)
-        f.yaw += twist
-        f.tip = Math.max(f.tip, i ? 0.35 * ramp(t, T * 0.15, first.to) : 0)
-      } else if (t < steps[i][1].from) f.yaw = mix(first.yaw + clamp(yaw(first.to)[0] * all * 0.6, 0, 45 * RAD), steps[i][1].yaw, ramp(t, first.to, steps[i][1].from))
+        const o = onBall(f, k.rest, clamp(root[3] * 0.6, 0, 45 * RAD) * ramp(t, 0, first.to))
+        o.tip = Math.max(f.tip, i ? 0.35 * ramp(t, T * 0.15, first.to) : 0)
+        return o
+      }
+      if (t < steps[i][1].from) {
+        const u = ramp(t, first.to, steps[i][1].from)
+        const o = onBall(first, k.rest, clamp(yaw(first.to)[0] * all * 0.6, 0, 45 * RAD))
+        f.x += (o.x - first.x) * (1 - u)
+        f.z += (o.z - first.z) * (1 - u)
+        f.yaw = mix(o.yaw, steps[i][1].yaw, u)
+      }
       return f
     }
     standOn(p, k.rest, root, foot(0), foot(1))
@@ -899,7 +1082,7 @@ function dash(k: Kit, id: RoleId, way: 'f' | 'b' | 'l' | 'r'): PoseClip {
     const [off, on] = i === first ? [0.03, 0.29] : [0.125, 0.4]
     return [{ from: 0, to: off, x: f.x, z: f.z, yaw: f.yaw }, { from: on, to: T, x: f.x + dx, z: f.z + dz, yaw: f.yaw }]
   })
-  const style: StepStyle = { lift: 0.13, off: 46, on: way === 'b' ? 18 : -8 }
+  const style: StepStyle = { lift: way === 'b' ? 0.09 : 0.13, off: 46, on: way === 'b' ? 18 : -8 }
   const reach = way === 'f' ? poseAt(k.clip('Sword_Dash'), 0.5) : way === 'b' ? poseAt(k.clip('Punch_Cross'), 0) : poseAt(k.clip('Sword_Block', 'Punch_Cross'), 0.35)
   const s = way === 'l' ? 1 : way === 'r' ? -1 : 0
   // hips up/down, pitch, roll, yaw, and how much of the arms' pose
@@ -1295,7 +1478,7 @@ function ended(c: PoseClip, rest: RigRest, first: Pose | null, into: number, las
   const x = makePose()
   return over(c, (p, t) => {
     const a = first ? 1 - ramp(t, 0, into) : 0
-    if (a > 0) between(p, copyPose(x, p), first!, a, rest)
+    if (a > 0) between(p, first!, copyPose(x, p), 1 - a, rest)
     const b = last ? ramp(t, c.duration - out, c.duration) : 0
     if (b > 0) between(p, copyPose(x, p), last!, b, rest)
   })
@@ -1497,13 +1680,15 @@ function cyclone(k: Kit): PoseClip {
 function whirl(k: Kit, c: PoseClip): PoseClip {
   return over(c, (p, t) => {
     const w = ramp(t, 0.2, 0.36) * (1 - ramp(t, 0.58, 0.74))
-    if (w <= 0) return
     const [l, r] = prints(p, k.rest)
     const knees = [kneeYaw(J, 0), kneeYaw(J, 1)]
+    // its shins turn about themselves by up to a quarter a frame: the legs are bent afresh from the resting ones
+    for (const b of LEG_BONES) for (const i of [b.thigh, b.calf]) quatCopy(p.rot, i * 4, k.rest.turn, i * 4)
+    placeJoints(J, p, k.rest, FINGER_START)
     const a = r.yaw + 0.5
     const at = (x: number, z: number, yaw: number, up: number, tip: number): Footing => ({ x: x * Math.cos(a) + z * Math.sin(a), z: -x * Math.sin(a) + z * Math.cos(a), yaw, up, tip })
-    setFoot(p, J, k.rest, 0, mixFoot(l, at(0.07, -0.13, l.yaw, 0.12, 0.8), w), knees[0])
-    setFoot(p, J, k.rest, 1, mixFoot(r, at(-0.03, 0.03, r.yaw, 0, 0.5), w), knees[1])
+    setFoot(p, J, k.rest, 0, mixFoot(l, at(0.09, -0.12, a + 0.25, 0.1, 0.7), w), mixYaw(knees[0], a + 0.2, w))
+    setFoot(p, J, k.rest, 1, mixFoot(r, at(-0.03, 0.03, a - 0.3, 0, 0.5), w), mixYaw(knees[1], a - 0.1, w))
   })
 }
 
@@ -1551,7 +1736,7 @@ function airSlam(k: Kit): PoseClip {
       const at = (i: number): number => mix(mix(own[i], up[i], clamp01(high)), down[i], clamp01(w))
       // over and down in front, not through the shoulder
       const arc = Math.sin(Math.PI * clamp01(w)) * (1 - ramp(t, 0.44, 0.5))
-      solveArm(p, J, s, [at(0) + 0.08 * x * arc, at(1), at(2) + 0.36 * arc], [x, -0.2 + high, -0.4])
+      solveArm(p, J, s, [at(0) + 0.08 * x * arc, at(1), at(2) + 0.3 * arc], [x, 0.15, -0.25])
     }
   })
   return settle(ended(o, k.rest, null, 0, r, 0.32), k.rest, false)
@@ -1612,7 +1797,7 @@ function lightning(k: Kit): PoseClip {
       ...s, chest: [-20 + 12 * b, 4, 0], hips: add(s.hips, [0.015 * b, 0, 0]),
       handL: [0.13 + 0.2 * Math.cos(a), 1.22 + 0.22 * Math.sin(a), 0.4], handR: [-0.13 - 0.2 * Math.cos(a + 0.5), 1.2 - 0.22 * Math.sin(a + 0.5), 0.36], elbowL: [1, -0.7, 0], elbowR: [-1, -0.7, 0],
     })
-    between(p, copyPose(p2, p), p1, w, k.rest)
+    between(p, p1, copyPose(p2, p), 1 - w, k.rest)
   })
   return settle(ended(o, k.rest, r, 0.2, r, 0.24), k.rest)
 }
@@ -1637,7 +1822,7 @@ function salute(k: Kit): PoseClip {
   return settle(ended(o, k.rest, r, 0.42, r, 0.4), k.rest)
 }
 
-const RECIPES: Partial<Record<RoleId, Recipe>> = {
+const RECIPES: Record<RoleId, Recipe> = {
   // ---- locomotion
   'idle.earth': (k) => ({ clip: STANCES.earth(k) }),
   'idle.stone': (k) => ({ clip: STANCES.stone(k) }),
@@ -1649,7 +1834,7 @@ const RECIPES: Partial<Record<RoleId, Recipe>> = {
   'walk.l': (k) => ({ clip: settle(turnStride(k.role('walk.f'), k.rest, 'walk.l', Math.PI / 2, { arms: 0.5, upright: 0, lean: 1 }), k.rest, false) }),
   'walk.r': (k) => ({ clip: settle(turnStride(k.role('walk.f'), k.rest, 'walk.r', -Math.PI / 2, { arms: 0.5, upright: 0, lean: 1 }), k.rest, false) }),
   'jog.f': (k) => ({ clip: settle(rollFeet(calmRun(k.clip('Jog_Fwd_Loop'), k.rest, 'jog.f', 3), k.rest), k.rest, false) }),
-  'jog.b': (k) => ({ clip: settle(backStride(k.role('jog.f'), k.rest, 'jog.b', { arms: 0.55, upright: 25, step: 0.72 }), k.rest, false) }),
+  'jog.b': (k) => ({ clip: settle(backStride(k.role('jog.f'), k.rest, 'jog.b', { arms: 0.55, upright: 25, step: 0.8 }), k.rest, false) }),
   'jog.l': (k) => ({ clip: settle(turnStride(k.role('jog.f'), k.rest, 'jog.l', Math.PI / 2, { arms: 0.6, upright: 8, lean: 5 }), k.rest, false) }),
   'jog.r': (k) => ({ clip: settle(turnStride(k.role('jog.f'), k.rest, 'jog.r', -Math.PI / 2, { arms: 0.6, upright: 8, lean: 5 }), k.rest, false) }),
   sprint: (k) => ({ clip: settle(rollFeet(calmRun(k.clip('Sprint_Loop'), k.rest, 'sprint', 12), k.rest), k.rest, false) }),
@@ -1666,11 +1851,12 @@ const RECIPES: Partial<Record<RoleId, Recipe>> = {
     return { clip: settle(over(timed(c, 'land.soft', false, [0, 0.02], [0.11, 0.17], [0.2, 0.4], [0.45, 1.05]), (p, t) => mixPose(p, copyPose(A, p), up, deep(t)[0])), k.rest), strike: 0.05 }
   },
   'land.roll': (k) => {
-    const c = timed(k.clip('Roll'), 'land.roll', false, [0, 0], [0.1, 0.12], [0.28, 0.42], [0.44, 0.6], [0.6, 0.78], [0.74, 0.95], [1, 1.28])
+    const c = timed(k.clip('Roll'), 'land.roll', false, [0, 0.02], [0.1, 0.1], [0.22, 0.22], [0.36, 0.42], [0.5, 0.6], [0.65, 0.78], [0.79, 0.95], [1.05, 1.28])
     // the clip dives; coming down from a height the body only goes over
-    const low = curve([0, 0], [0.1, -0.1], [0.19, -0.33], [0.28, -0.14], [0.35, 0])
+    const low = curve([0, 0], [0.12, -0.1], [0.26, -0.33], [0.36, -0.14], [0.43, 0])
     over(c, (p, t) => (p.hips[1] += low(t)[0] / k.rest.leg))
-    return { clip: carried(settle(c, k.rest, false), curveWay([0, 0], [0.1, 0.25], [0.6, 1.9], [0.8, 2.35], [1, 2.5])), strike: 0.05 }
+    calmed(c, 0, 0.3)
+    return { clip: carried(settle(c, k.rest, false), curveWay([0, 0], [0.16, 0.28], [0.65, 1.9], [0.85, 2.35], [1.05, 2.5])), strike: 0.05 }
   },
   // ---- dodges, blocks, recoveries
   'dodge.spin': (k) => {
@@ -1728,14 +1914,14 @@ const RECIPES: Partial<Record<RoleId, Recipe>> = {
   'earth.fissure': (k) => ({ clip: kata(k, k.clip('Kata_AxeKick'), 'earth.fissure', [[0, 0], [0.28, 0.17], [0.39, 0.245], [0.62, 0.4], [0.96, 0.5], [1.3, 0.73]], 0.2, 0.3), fx: [['crack', 0.56]] }),
   'earth.pillar': (k) => ({ clip: kata(k, k.clip('Kata_Rise'), 'earth.pillar', [[0, 0], [0.3, 0.2], [0.46, 0.32], [0.64, 0.5], [0.88, 0.66], [1.2, 0.93]], 0.2, 0.3), fx: [['pillar', 0.62]] }),
   'earth.shield': (k) => {
-    const c = joined('earth.shield', [{ c: k.clip('Kata_EarthWall'), from: 0, to: 0.52, seconds: 0.68 }, { c: k.clip('Kata_Cannon'), from: 0.3, to: 0.83, seconds: 0.62 }], 0.2)
+    const c = joined('earth.shield', [{ c: timed(k.clip('Kata_EarthWall'), 'block', false, [0, 0.02], [0.22, 0.12], [0.42, 0.3], [0.72, 0.52]), from: 0, to: 0.72 }, { c: k.clip('Kata_Cannon'), from: 0.3, to: 0.83, seconds: 0.62 }], 0.2)
     const r = poseAt(ready(k), 0)
-    return { clip: settle(ended(c, k.rest, r, 0.2, r, 0.28), k.rest), fx: [['wall', 0.42], ['push', 0.85]], strike: 0.42 }
+    return { clip: settle(ended(c, k.rest, r, 0.26, r, 0.28), k.rest), fx: [['wall', 0.44], ['push', 0.89]], strike: 0.44 }
   },
   'earth.finisher': (k) => {
     const c = timed(k.clip('Sword_Heavy_Combo', 'Kata_LiftThrow'), 'earth.finisher', false, [0, 1.85], [0.5, 2.13], [0.72, 2.3], [0.92, 2.46], [1.04, 2.61], [1.2, 2.9], [1.5, 3.1], [2, 3.7])
     const r = poseAt(ready(k), 0)
-    return { clip: settle(ended(c, k.rest, r, 0.36, r, 0.4), k.rest, false), fx: [['slam', 1.06]] }
+    return { clip: settle(calmed(ended(c, k.rest, r, 0.44, r, 0.4), 0, 0.7), k.rest), fx: [['slam', 1.06]] }
   },
   // ---- water and ice
   'water.jet': (k) => ({ clip: whole(k, 'BendWS_W01_WaterJet_v02', 'water.jet', 'Kata_WaterJet'), fx: [['gather', frame(8)], ['jet', frame(21)], ['off', frame(29)]], strike: frame(21) }),
@@ -1759,11 +1945,11 @@ const RECIPES: Partial<Record<RoleId, Recipe>> = {
   'water.whip.3': (k) => {
     const b = k.clip('Sword_Regular_B')
     const c = timed(k.clip('Sword_Heavy_Combo'), 'water.whip.3', false, [0, 0.9], [0.25, 1.03], [0.41, 1.16], [0.63, 1.21])
-    return { clip: settle(ended(c, k.rest, poseAt(b, 0.5), 0.26, null, 0), k.rest), fx: [['lash', 0.36]], combo: 0.42 }
+    return { clip: settle(calmed(ended(c, k.rest, poseAt(b, 0.5), 0.26, null, 0)), k.rest), fx: [['lash', 0.36]], combo: 0.42 }
   },
   'water.whip.4': (k) => {
     const c = timed(k.clip('Sword_Regular_C'), 'water.whip.4', false, [0, 0.2], [0.24, 0.4], [0.37, 0.56], [0.49, 0.69], [0.66, 0.85], [0.97, 1.2])
-    return { clip: settle(ended(c, k.rest, poseAt(k.clip('Sword_Heavy_Combo'), 1.21), 0.22, poseAt(ready(k), 0), 0.3), k.rest, false), fx: [['lash', 0.46]] }
+    return { clip: settle(calmed(ended(c, k.rest, poseAt(k.clip('Sword_Heavy_Combo'), 1.21), 0.22, poseAt(ready(k), 0), 0.3), 0, 0.4), k.rest), fx: [['lash', 0.46]] }
   },
   'ice.nova': (k) => ({ clip: kata(k, k.clip('Kata_GroundWave'), 'ice.nova', [[0, 0], [0.26, 0.15], [0.44, 0.31], [0.8, 0.48], [1.2, 0.8]], 0.2, 0.32), fx: [['freeze', 0.45]] }),
   'water.surf': (k) => ({ clip: waveSurf(k) }),
@@ -1847,13 +2033,23 @@ function raise(c: PoseClip, rest: RigRest, all = false): PoseClip {
   return c
 }
 
-/** What a role without a recipe of its own is cut from: clip, seconds from and to, mirrored. */
-type Rough = readonly [string, number, number, boolean?]
-const ROUGH: Partial<Record<RoleId, Rough>> = {}
+/** Moves made from katas and sword cuts that were animated to be carried along: standing still their feet would skate. The
+ *  second from which they are planted. */
+const SKATES: ReadonlyMap<RoleId, number> = new Map<RoleId, number>([
+  ...(
+    [
+      'earth.boulder', 'earth.fissure', 'earth.shield', 'earth.pillar', 'earth.stomp', 'earth.finisher', 'stone.spikes.line',
+      'water.whip.1', 'water.whip.2', 'water.whip.3', 'water.whip.4', 'water.heal', 'water.finisher', 'ice.nova', 'ice.prison',
+      'fire.jab.l', 'fire.jab.r', 'fire.arc.l', 'fire.arc.r', 'fire.ball', 'fire.lightning', 'fire.finisher',
+      'air.push', 'air.blade', 'air.vacuum',
+    ] as const
+  ).map((id): [RoleId, number] => [id, 0]),
+  // out of its spin
+  ['water.ring', 0.56],
+])
 
 /** A stand-in for a role, made from the game's clips (`get`), which were made on the body `rest`. */
 export function standIn(role: RoleId, rest: RigRest, get: GameClips): StandIn {
-  const def = roleById(role) ?? ROLES[0]
   const made = new Map<RoleId, PoseClip>()
   const kit: Kit = {
     rest,
@@ -1866,23 +2062,17 @@ export function standIn(role: RoleId, rest: RigRest, get: GameClips): StandIn {
     },
     role: (id) => {
       let c = made.get(id)
-      if (!c) made.set(id, (c = RECIPES[id]!(kit).clip))
+      if (!c) made.set(id, (c = RECIPES[id](kit).clip))
       return c
     },
   }
-  const recipe = RECIPES[role]
-  if (recipe) {
-    const m = recipe(kit)
-    m.clip.name = role
-    const fx = (m.fx ?? []).map(([name, t]) => ({ name, t }))
-    const strike = m.strike ?? fx[0]?.t ?? m.clip.duration * 0.4
-    return { clip: m.clip, fx, strike, combo: m.combo !== undefined ? [m.combo, m.clip.duration] : null }
-  }
-  const [name, from, to, flip] = ROUGH[role] ?? ['Idle_Loop', 0, 1]
-  const src = kit.clip(name)
-  let clip = cutClip(src, role, from * src.duration, to * src.duration, def.seconds, def.loop)
-  if (flip) clip = mirrorClip(clip, role)
-  return { clip, fx: [], strike: clip.duration * 0.4, combo: null }
+  const m = RECIPES[role](kit)
+  const from = SKATES.get(role)
+  if (from !== undefined) planted(m.clip, rest, from)
+  m.clip.name = role
+  const fx = (m.fx ?? []).map(([name, t]) => ({ name, t }))
+  const strike = m.strike ?? fx[0]?.t ?? m.clip.duration * 0.4
+  return { clip: m.clip, fx, strike, combo: m.combo !== undefined ? [m.combo, m.clip.duration] : null }
 }
 
 /** The resting pose, for a body without a single clip. */

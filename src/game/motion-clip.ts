@@ -6,7 +6,7 @@
  */
 import { BONE, BONES, BONE_COUNT, FINGER_START, TWIN, canonBone, type RigRest } from './motion-rig.ts'
 import { clamp, quatCopy, quatMix, quatMul, quatMulInv, quatNormalize, quatTurn, quatYaw, wrap } from './motion-math.ts'
-import { makeJoints, makePose, mirrorPose, placeJoints, ROOT_TURN, type Pose } from './motion-pose.ts'
+import { makeJoints, makePose, mirrorPose, placeJoints, ROOT_TURN, turnBone, type Pose } from './motion-pose.ts'
 
 export const FPS = 30
 
@@ -310,6 +310,31 @@ export function mirrorClip(c: PoseClip, name: string): PoseClip {
     o.root[f * 4 + 3] = -c.root[f * 4 + 3]
   }
   return align(o)
+}
+
+/**
+ * The same clip with its own turn in the body instead of under it. The game turns a figure to face its foe and knows nothing
+ * of a whirl: left on the root, the spin would never be seen. A clip that comes back to where it set out from keeps its
+ * steps with it (a whirl goes round the foot it stands on). One that does not turn is handed back as it is.
+ */
+export function turnIn(c: PoseClip, rest: RigRest): PoseClip {
+  let most = 0
+  for (let f = 0; f < c.frames; f++) most = Math.max(most, Math.abs(c.root[f * 4 + 3]))
+  if (most < 0.35) return c
+  const e = (c.frames - 1) * 4
+  const home = Math.hypot(c.root[e], c.root[e + 2]) < 0.3
+  const o = cutClip(c, c.name, 0, c.duration)
+  o.root = Float32Array.from(c.root, (v, i) => (i % 4 === 3 || (home && i % 4 !== 1) ? 0 : v))
+  return editClip(o, (p, _u, f) => {
+    const a = c.root[f * 4 + 3]
+    const s = Math.sin(a)
+    const k = Math.cos(a)
+    const x = p.hips[0]
+    const z = p.hips[2]
+    p.hips[0] = x * k + z * s + (home ? c.root[f * 4] / rest.leg : 0)
+    p.hips[2] = z * k - x * s + (home ? c.root[f * 4 + 2] / rest.leg : 0)
+    turnBone(p, BONE.pelvis, 0, 1, 0, a)
+  })
 }
 
 export function framePose(o: Pose, c: PoseClip, f: number): Pose {

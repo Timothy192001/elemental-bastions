@@ -8,7 +8,7 @@
  * only the feet (when they stand, how fast the ground goes by) are measured per body.
  */
 import { cleanClipName, BEND_MOVES, frameTime, type BendPlan } from './bending-moves.ts'
-import { clipFeet, closeLoop, FPS, mirrorClip, reachAt, toPoseClip, travels, type ClipFeet, type PoseClip, type TrackClip } from './motion-clip.ts'
+import { clipFeet, closeLoop, FPS, mirrorClip, reachAt, toPoseClip, travels, turnIn, type ClipFeet, type PoseClip, type TrackClip } from './motion-clip.ts'
 import { cutWhole, standIn, wholeParts, type StandIn } from './motion-fallback.ts'
 import { quatApart } from './motion-math.ts'
 import { BONE, BONE_COUNT, FINGER_START, type RigRest } from './motion-rig.ts'
@@ -208,6 +208,16 @@ function factsOf(e: Entry, manifest: ManifestClip | null, seconds: number): Fact
   }
 }
 
+/** Clips whose turn the graph itself plays against the figure's: everything else shows its turn in the body. */
+const TURNS = /^(pivot|start|stop)/
+const TURNED = new WeakMap<PoseClip, PoseClip>()
+function shown(c: PoseClip, rest: RigRest, role: RoleId | null): PoseClip {
+  if (c.loop || (role && TURNS.test(role))) return c
+  let t = TURNED.get(c)
+  if (!t) TURNED.set(c, (t = turnIn(c, rest)))
+  return t
+}
+
 /** Is this role a blow or a casting: something with a moment that matters? */
 const isMove = (role: RoleId | null): boolean => {
   const r = role ? roleById(role) : null
@@ -326,7 +336,7 @@ export function buildLibrary(rest: RigRest, sources: readonly LibrarySource[], m
           if (!w || w[1] <= cut.from || w[0] >= cut.to) return null
           return [Math.max(0, w[0] - cut.from), Math.min(cut.to, w[1]) - cut.from]
         }
-        return motionClip(fit(cut.clip, e.rest), rest, {
+        return motionClip(shown(fit(cut.clip, e.rest), rest, role), rest, {
           role, from, strike: cut.strike, fx: cut.fx,
           hit: inside(f.hit), cancel: inside(f.cancel), combo: inside(f.combo), stamina: f.stamina, cooldown: f.cooldown,
           shake: f.shake, hitStop: f.hitStop,
@@ -342,7 +352,7 @@ export function buildLibrary(rest: RigRest, sources: readonly LibrarySource[], m
     if (!e || (cut && wholeParts(e.src.name))) return cut
     const loop = told.get(e.key)?.loop ?? roleById(role)!.loop
     const c = posed(e, loop)
-    return motionClip(fit(c, e.rest), rest, { role, from: e.from, strike: null, ...factsFor(e, c.duration) })
+    return motionClip(shown(fit(c, e.rest), rest, role), rest, { role, from: e.from, strike: null, ...factsFor(e, c.duration) })
   }
 
   const made = (role: RoleId): MotionClip => {
@@ -357,7 +367,7 @@ export function buildLibrary(rest: RigRest, sources: readonly LibrarySource[], m
       })
       set.set(role, s)
     }
-    return motionClip(fit(s.clip, on), rest, { role, from: 'made', strike: s.strike, fx: [...s.fx], hit: null, cancel: null, combo: s.combo, stamina: null, cooldown: null, shake: null, hitStop: null })
+    return motionClip(shown(fit(s.clip, on), rest, role), rest, { role, from: 'made', strike: s.strike, fx: [...s.fx], hit: null, cancel: null, combo: s.combo, stamina: null, cooldown: null, shake: null, hitStop: null })
   }
 
   const get = (role: RoleId): MotionClip => {
@@ -390,7 +400,7 @@ export function buildLibrary(rest: RigRest, sources: readonly LibrarySource[], m
       if (e) {
         const role = told.get(e.key)?.role ?? (e.from === 'game' ? null : (guessRole(cleanClipName(e.src.name))?.role ?? null))
         const c = posed(e, told.get(e.key)?.loop ?? undefined)
-        m = motionClip(fit(c, e.rest), rest, { role, from: e.from, strike: null, ...factsFor(e, c.duration) })
+        m = motionClip(shown(fit(c, e.rest), rest, role), rest, { role, from: e.from, strike: null, ...factsFor(e, c.duration) })
       } else if (isRole(name.replace(/~mirror$/i, ''))) m = get(name.replace(/~mirror$/i, '') as RoleId)
     }
     byName.set(at, m)
