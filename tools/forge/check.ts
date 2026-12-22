@@ -196,6 +196,7 @@ export async function checkForge(folder: string, who?: string): Promise<ForgeChe
     const problem = trouble.get(f) ?? null
     if (!problem) {
       if (f.info.triangles > LIMIT.triangles || mb(f.bytes) > LIMIT.megabytes) look.push(`${f.path} is heavy (${mb(f.bytes)} MB, ${f.info.triangles.toLocaleString('en')} triangles): phones may struggle. Aim for under 20 MB and 80,000 triangles.`)
+      if (f.bytes > 95e6) look.push(`${f.path} is ${mb(f.bytes)} MB: GitHub takes no file over 100 MB, so it could not be published.`)
       if (pictures.largest > LIMIT.picture) look.push(`${f.path} has pictures of ${pictures.largest} pixels: 2048 is as sharp as the game can show, and a quarter of the memory.`)
       if (meters < 1.6 || meters > 2.1) look.push(`${f.path} is ${meters.toFixed(2)} m tall, so the game scales it to 1.90 m.`)
       if (BONES.slice(FINGER_START).some((b) => !info!.joints.includes(b))) look.push(`${f.path} has no bones for some of its fingers, so its hands stay stiff.`)

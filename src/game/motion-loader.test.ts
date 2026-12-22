@@ -74,6 +74,9 @@ const manifest = {
   // a body picked on this device is the character, whatever it is called, and comes before the site's
   assert.deepEqual(who(drop(file('my hero.glb', body, 'device'), file('characters/V68.glb', body))), ['v68: my hero.glb* > characters/V68.glb'])
   assert.deepEqual(who(drop(file('V68.glb', body, 'device'), file('Fire.glb', body, 'device'), file('V68.glb', body))), ['v68: V68.glb* > V68.glb', 'fire: Fire.glb* (fire)'])
+  // a pack picked here stands in for the site's of the same name
+  const newer = drop(file('Loco.glb', info('pack', ['Walk']), 'device'), file('packs/loco.glb', info('pack', ['Walk'])), file('packs/earth.glb', info('pack', ['Wall'])))
+  assert.deepEqual(newer.packs.map((f) => f.path), ['Loco.glb', 'packs/earth.glb'])
   // what cannot be used is left out and named
   const bad = drop(notes('animation-manifest.json', manifest), file('packs/x.glb', info('pack', [], { problem: 'There are no movements in this file.' })), file('y.glb', info('bad', [], { problem: 'The file is empty.' })))
   assert.deepEqual([bad.packs.length, bad.characters.length, bad.notes.length], [0, 0, 3])

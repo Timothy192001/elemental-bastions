@@ -122,7 +122,7 @@ async function begin(again = false): Promise<ForgeStatus> {
   const mine = ++turn
   state = 'loading'
   known.clear()
-  setV68Book(null)
+  setV68Book(() => forgeBook('v68'))
   const found = await readDrop()
   if (mine !== turn) return forgeStatus()
   drop = found
@@ -317,7 +317,7 @@ export function forgeBook(id: string | null): PlanBook | null {
   const clips = planClips(k.kit, (name, role) => {
     const c = at.get(plainName(name))
     const r = roleById(role)
-    if (!c || !r || r.loop || r.group === 'move' || r.group === 'defend') return undefined
+    if (!c || !r || r.loop || r.group === 'move') return undefined
     return pathFrom(toPoseClip(c.clip, { rest: c.from.rest, scale: c.from.scale, loop: false, name }), (own ? own.rest.leg : CAPTAIN_LEG) / c.from.rest.leg)
   }).filter((c) => at.has(plainName(c.name)))
   const others = own ? own.clips.map((c) => ({ name: c.name, seconds: c.duration })) : stock

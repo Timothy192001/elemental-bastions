@@ -258,7 +258,7 @@ let status = nothing()
 let body: DropBody | null = null
 let looking: Promise<V68Status> | null = null
 /** the plans its manifest and packs ask for (motion-loader.ts), in the place of the ones its clips' names tell */
-let told: PlanBook | null = null
+let told: (() => PlanBook | null) | null = null
 /** counts up with each search or drop: only the newest one may change what the game wears */
 let turn = 0
 
@@ -268,7 +268,7 @@ export function v68Status(): V68Status {
 
 /** The plans the character's own body plays, or null without one. */
 export function v68Book(): PlanBook | null {
-  return body && (told ?? body.book)
+  return body && (told?.() ?? body.book)
 }
 
 /** The body as it was made (for motion-loader.ts), or null without one. */
@@ -276,7 +276,8 @@ export function v68Made(): DropBody | null {
   return body
 }
 
-export function setV68Book(book: PlanBook | null): void {
+/** The moves' timing from elsewhere: a manifest, or packs of movements (motion-loader.ts). Asked each time: more may have come in. */
+export function setV68Book(book: (() => PlanBook | null) | null): void {
   told = book
 }
 
@@ -291,7 +292,7 @@ export function loadV68(files?: readonly DropFile[]): Promise<V68Status> {
 
 async function find(files?: readonly DropFile[]): Promise<V68Status> {
   const mine = ++turn
-  body = told = null
+  body = null
   status = nothing('loading', 'Looking for V68.glb')
   let out = nothing()
   let made: DropBody | null = null
@@ -338,7 +339,7 @@ export async function dropV68(file: Blob, name = (file as File).name ?? 'V68.glb
   if (made || !body) {
     status = out
     body = made
-    told = null
+    told = null // (motion-loader.ts knows nothing of this one)
     looking = Promise.resolve(out)
   } else status = { ...status, note: `Not used: ${out.note}` } // (the body worn so far stays)
   return out
@@ -393,7 +394,7 @@ function readyNote(s: V68Status, missing: readonly BendMoveId[]): string {
   const names = BEND_ORDER.filter((id) => missing.includes(id)).map((id) => BEND_MOVES[id].name)
   if (missing.includes('break-free')) names.push(BEND_MOVES['break-free'].name)
   const moves = s.clips === 0
-    ? 'It has no movements of its own, so it moves like the stand-in.'
+    ? 'It has no movements of its own: packs and stand-ins move it.'
     : names.length === 0 ? 'It has every move.' : `The stand-in's movement plays for ${names.join(', ')}.`
   return `Ready. ${moves}`
 }

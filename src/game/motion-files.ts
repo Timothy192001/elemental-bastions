@@ -107,8 +107,11 @@ export function sortDrop(files: readonly DropFile[], manifest: Manifest = mergeM
   // some packs bring the mannequin they were made on: a body, but not one to wear
   const mannequin = (f: DropFile) => f.info.kind === 'body' && f.info.clips.length > 0 && !named(f) && !BODY_PLACE.test(f.path) && (PACK_PLACE.test(f.path) || PACK_NAME.test(baseName(f.path)))
   const people = files.some((f) => f.info.kind === 'body' && !mannequin(f))
+  // a pack picked on this device stands in for the site's of the same name
+  const newer = new Set(files.filter((f) => f.from === 'device' && !f.info.problem).map((f) => baseName(f.path).toLowerCase()))
   for (const f of files) {
     const { kind, problem } = f.info
+    if (f.from === 'site' && (kind === 'pack' || mannequin(f)) && newer.has(baseName(f.path).toLowerCase())) continue
     if (kind === 'notes') {
       if (problem) notes.push(`${f.path} was left out. ${problem}`)
       continue
