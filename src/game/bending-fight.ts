@@ -25,6 +25,8 @@ export const FIGHT = {
   ride: {
     /** radians a second the slab can be steered */
     steer: 2.5,
+    /** how quickly the rider's body leans into a turn (share a second) */
+    lean: 9,
     /** how hard a hopping slab falls back (m/s2) */
     gravity: 17,
   },
@@ -50,6 +52,8 @@ export interface BendFighter {
   step: BendStep
   /** the way a ridden slab is going (radians), and its hop: height (m) and speed (m/s) */
   rideYaw: number
+  /** how hard the ridden slab turns now, -1..1 (+ = to its left): the body leans into it */
+  lean: number
   hopY: number
   hopV: number
   /** how far round the clip has turned the body (radians) and how high it holds it (m): for the drawing */
@@ -69,7 +73,7 @@ export interface BendFighter {
 export function newBendFighter(id: number, side: number, book: PlanBook = planBook()): BendFighter {
   return {
     body: { id, side, x: 0, z: 0, y: 0, r: 0.55, tall: 1.8, yaw: 0, alive: true, immune: false, frozen: false },
-    state: newBend(book), step: newBendStep(), rideYaw: 0, hopY: 0, hopV: 0, spin: 0, lunge: 0, aimed: 0, walkX: 0, walkZ: 0, legs: 0, iced: false,
+    state: newBend(book), step: newBendStep(), rideYaw: 0, lean: 0, hopY: 0, hopV: 0, spin: 0, lunge: 0, aimed: 0, walkX: 0, walkZ: 0, legs: 0, iced: false,
   }
 }
 
@@ -125,6 +129,7 @@ export function stepFighter(w: BendWorld, f: BendFighter, dt: number, ctx: BendC
   if (out.cut) stopMove(w, b.id, out.cut)
   if (out.started) {
     f.rideYaw = f.aimed = s.yaw
+    f.lean = 0
     f.hopY = f.hopV = f.lunge = 0
   }
   if (s.id && s.plan) {
@@ -213,7 +218,10 @@ export function carryFighter(w: BendWorld, f: BendFighter, dt: number, wishX: nu
   if (s.id === 'stone-ride' && !s.follow) {
     const go = markFrame(p, 'go')
     const down = markFrame(p, 'down')
+    const was = f.rideYaw
     if (s.frame >= go && Math.hypot(wishX, wishZ) > 0.3) f.rideYaw = turnTo(f.rideYaw, Math.atan2(wishX, wishZ), FIGHT.ride.steer * dt)
+    const turned = Math.atan2(Math.sin(f.rideYaw - was), Math.cos(f.rideYaw - was)) / Math.max(1e-4, FIGHT.ride.steer * dt)
+    f.lean += (turned - f.lean) * (1 - Math.exp(-FIGHT.ride.lean * dt))
     const r = rideAt(s.frame, go, markFrame(p, 'brake'), down)
     out.vx = Math.sin(f.rideYaw) * SHAPE.ride.speed * r.speed
     out.vz = Math.cos(f.rideYaw) * SHAPE.ride.speed * r.speed

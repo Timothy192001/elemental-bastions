@@ -555,6 +555,12 @@ export class BendRunner {
     return this.sides.find((s) => s.actor.id === id)?.f.legs ?? 0
   }
 
+  /** How hard a fighter leans into the turn of the slab they ride (-1..1, + = to their left). */
+  lean(id: number): number {
+    const f = this.sides.find((s) => s.actor.id === id)?.f
+    return f && f.state.id === 'stone-ride' && !f.state.follow ? f.lean : 0
+  }
+
   /** Whether water still slows a fighter's legs. */
   soaked(id: number): boolean {
     return (this.sides.find((s) => s.actor.id === id)?.soak ?? 0) > 0

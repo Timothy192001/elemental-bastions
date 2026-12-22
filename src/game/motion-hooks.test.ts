@@ -67,7 +67,7 @@ import type { ClipMark, MotionClip } from './motion-types.ts'
 {
   for (const r of ROLES) {
     if (!['earth', 'water', 'fire'].includes(r.group) || /surf$|lean|dismount|emote/.test(r.id)) continue
-    const f = MOVE_FEEL[r.id]
+    const f = MOVE_FEEL[r.id]!
     assert.ok(f, `${r.id} has its numbers`)
     assert.ok(f.stamina >= 0 && f.stamina <= 45 && f.cooldown > 0 && f.shake >= 0 && f.shake <= 1 && f.stop >= 0 && f.stop <= 0.15, r.id)
   }

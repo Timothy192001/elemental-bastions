@@ -276,6 +276,8 @@ export interface BendShow {
   lift: number
   /** how much of the legs the move leaves to the walk (0 = none; only bodies of the motion library can, motion-drive.ts) */
   legs?: number
+  /** how hard a ridden slab turns (-1..1, + = to the rider's left): the body leans into it */
+  lean?: number
 }
 
 export function makeCaptainState(): CaptainState {
