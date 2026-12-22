@@ -729,8 +729,10 @@ function strideWay(c: PoseClip, rest: RigRest): (t: number) => number {
   }
 }
 
+/** Between two angles the short way round. */
+const mixYaw = (a: number, b: number, u: number): number => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * u
 const mixFoot = (a: Footing, b: Footing, u: number): Footing => ({
-  x: mix(a.x, b.x, u), z: mix(a.z, b.z, u), yaw: mix(a.yaw, b.yaw, u), up: mix(a.up, b.up, u), tip: mix(a.tip, b.tip, u),
+  x: mix(a.x, b.x, u), z: mix(a.z, b.z, u), yaw: mixYaw(a.yaw, b.yaw, u), up: mix(a.up, b.up, u), tip: mix(a.tip, b.tip, u),
 })
 
 /** From the ready stance into the run: the front foot holds the ground while the back one swings through. */
@@ -1261,7 +1263,7 @@ function between(p: Pose, a: Pose, b: Pose, w: number, rest: RigRest): Pose {
     const u = !two ? smooth(w) : s === first ? smooth(w / 0.58) : smooth((w - 0.42) / 0.58)
     const f = mixFoot(fa[s], fb[s], u)
     f.up = Math.max(0, f.up) + Math.min(0.08, 0.3 * far[s]) * Math.sin(Math.PI * u)
-    setFoot(p, J, rest, s, f, mix(ka[s], kb[s], u))
+    setFoot(p, J, rest, s, f, mixYaw(ka[s], kb[s], u))
   }
   return p
 }
@@ -1281,7 +1283,7 @@ type Keys = readonly (readonly [number, number])[]
 /** A kata on a move's own clock, out of the ready stance and back into it. */
 function kata(k: Kit, c: PoseClip, name: string, keys: Keys, into = 0.18, out = 0.3): PoseClip {
   const r = poseAt(ready(k), 0)
-  return settle(ended(timed(c, name, false, ...keys), k.rest, r, into, r, out), k.rest, false)
+  return settle(ended(timed(c, name, false, ...keys), k.rest, r, into, r, out), k.rest)
 }
 
 /** A whole Bend move, as it is. */
@@ -1311,7 +1313,7 @@ function hook(k: Kit): PoseClip {
   const from = poseAt(g, frame(34))
   const to = poseAt(g, frame(30))
   const m = mirrorClip(k.clip('Melee_Hook'), 'hook')
-  const time = curve([0, 0.02], [0.17, 0.17], [0.29, 0.27], [0.42, 0.33], [0.7, 0.47])
+  const time = curve([0, 0.02], [0.15, 0.15], [0.34, 0.285], [0.46, 0.34], [0.7, 0.47])
   const x = makePose()
   const y = makePose()
   const w = curve([0, 0], [0.14, 0.95], [0.34, 0.95], [0.7, 0])
@@ -1330,7 +1332,7 @@ function hook(k: Kit): PoseClip {
 
 /** Standing on the slab: knees and hips take up the ground, the arms keep the balance; `lean` degrees to the left (+). */
 function riding(k: Kit, id: RoleId, lean: number): PoseClip {
-  const base = poseAt(k.clip(RIDE, 'Kata_Fly_Surf_Loop'), 1.2)
+  const base = poseAt(k.clip(RIDE, 'Kata_Fly_Surf_Loop'), 1.55)
   const s = Math.sign(lean)
   const a = Math.abs(lean)
   return make(id, 1, true, (p, t) => {
@@ -1421,10 +1423,12 @@ function jetDash(k: Kit): PoseClip {
   return make('fire.dash', T, false, (p, t, root) => {
     root[2] = 4 * go(t)[0]
     const [down, pitch] = body(t)
-    mixPose(p, idle, jet, w(t)[0])
-    p.hips[1] += down / k.rest.leg
-    bend(p, 0, pitch, 0)
-    nod(p, 0, -pitch * 0.7)
+    const fly = w(t)[0]
+    mixPose(p, idle, jet, fly)
+    p.hips[1] += (down + 0.06 * fly) / k.rest.leg
+    turnBy(p, BONE.pelvis, 0, 24 * fly, 0)
+    bend(p, 0, pitch - 8 * fly, 0)
+    nod(p, 0, -pitch * 0.7 - 14 * fly)
     placeJoints(J, p, k.rest, FINGER_START)
     const own = [footing(J, k.rest, 0), footing(J, k.rest, 1)]
     for (const s of [0, 1] as const) {
@@ -1467,6 +1471,20 @@ function cyclone(k: Kit): PoseClip {
   })
 }
 
+/** The kata spins on two flat feet: here it goes round on the ball of the right one with the left drawn up to it. */
+function whirl(k: Kit, c: PoseClip): PoseClip {
+  return over(c, (p, t) => {
+    const w = ramp(t, 0.2, 0.36) * (1 - ramp(t, 0.58, 0.74))
+    if (w <= 0) return
+    const [l, r] = prints(p, k.rest)
+    const knees = [kneeYaw(J, 0), kneeYaw(J, 1)]
+    const a = r.yaw + 0.5
+    const at = (x: number, z: number, yaw: number, up: number, tip: number): Footing => ({ x: x * Math.cos(a) + z * Math.sin(a), z: -x * Math.sin(a) + z * Math.cos(a), yaw, up, tip })
+    setFoot(p, J, k.rest, 0, mixFoot(l, at(0.07, -0.13, l.yaw, 0.12, 0.8), w), knees[0])
+    setFoot(p, J, k.rest, 1, mixFoot(r, at(-0.03, 0.03, r.yaw, 0, 0.5), w), knees[1])
+  })
+}
+
 /** Sitting on a spinning ball of air, the arms for balance. */
 function scooter(k: Kit): PoseClip {
   const sit = poseAt(k.clip('Kata_Charge_Air_Loop', 'NinjaJump_Idle_Loop'), 0)
@@ -1492,7 +1510,7 @@ function airSlam(k: Kit): PoseClip {
   const c = k.clip('NinjaJump_Land', 'Jump_Land')
   const r = poseAt(ready(k), 0)
   const o = timed(c, 'air.slam', false, [0, 0], [0.3, 0.05], [0.42, 0.18], [0.72, 0.32], [1.1, 0.85])
-  const body = curve([0, 0, 0, 0], [0.24, 0, -10, 1], [0.42, 1, 26, 0], [0.7, 0.9, 20, 0], [0.92, 0, 0, 0], [1.1, 0, 0, 0])
+  const body = curve([0, 0, -6, 1], [0.2, 0, -12, 1], [0.44, 1, 26, 0], [0.7, 0.9, 20, 0], [0.92, 0, 0, 0], [1.1, 0, 0, 0])
   over(o, (p, t) => {
     const [w, pitch, high] = body(t)
     p.hips[1] += (0.34 * (1 - ramp(t, 0.24, 0.4))) / k.rest.leg
@@ -1531,7 +1549,7 @@ function vacuum(k: Kit): PoseClip {
       nod(p, 30 * pull, -5 * out + 6 * pull)
     })
   })
-  return settle(ended(o, k.rest, r, 0.2, r, 0.3), k.rest, false)
+  return settle(ended(o, k.rest, r, 0.2, r, 0.3), k.rest)
 }
 
 /** One big turn of both hands with the whole body behind it: what came in goes round and out again. */
@@ -1572,7 +1590,7 @@ function lightning(k: Kit): PoseClip {
     })
     between(p, copyPose(p2, p), p1, w, k.rest)
   })
-  return settle(ended(o, k.rest, r, 0.2, r, 0.24), k.rest, false)
+  return settle(ended(o, k.rest, r, 0.2, r, 0.24), k.rest)
 }
 
 /** Fist into palm, a bow with the eyes down, and up again. */
@@ -1664,11 +1682,11 @@ const RECIPES: Partial<Record<RoleId, Recipe>> = {
   'earth.slab.charged': (k) => ({ clip: chargedSlab(k), fx: [['slab', 0.24], ['launch', 1.02]], strike: 1.02 }),
   'earth.gauntlets': (k) => ({ clip: cutClip(k.clip(GAUNTLETS, 'Kata_Armour'), 'earth.gauntlets', 0, frame(20)), fx: [['gloves', frame(13)]], combo: 0.5 }),
   'earth.gauntlets.uppercut': (k) => ({ clip: cutClip(k.clip(GAUNTLETS, 'Kata_PillarRise'), 'earth.gauntlets.uppercut', frame(15), frame(34)), fx: [['uppercut', frame(11)]], combo: 0.4 }),
-  'earth.gauntlets.hook': (k) => ({ clip: hook(k), fx: [['hook', 0.29]], combo: 0.4 }),
+  'earth.gauntlets.hook': (k) => ({ clip: hook(k), fx: [['hook', 0.31]], combo: 0.42 }),
   'earth.gauntlets.hammer': (k) => ({ clip: cutClip(k.clip(GAUNTLETS, 'Kata_LiftThrow'), 'earth.gauntlets.hammer', frame(30), frame(58)), fx: [['hammer', frame(12)], ['off', frame(20)]] }),
   'stone.block': (k) => ({ clip: whole(k, 'Bend_S01_EarthBlock_v01', 'stone.block', 'Kata_EarthWall'), fx: [['block', frame(12)], ['push', frame(30)], ['off', frame(36)]] }),
   'stone.spikes': (k) => ({ clip: whole(k, 'Bend_S02_MountainSpikes_v01', 'stone.spikes', 'Kata_GroundWave'), fx: [['spikes', frame(18)], ['wave2', frame(29)]] }),
-  'stone.spikes.line': (k) => ({ clip: kata(k, k.clip('Kata_StompPunch'), 'stone.spikes.line', [[0, 0], [0.34, 0.17], [0.52, 0.33], [0.8, 0.41], [0.98, 0.58], [1.22, 0.66], [1.6, 0.87]], 0.26, 0.4), fx: [['spikes', 0.52], ['wave2', 0.96]] }),
+  'stone.spikes.line': (k) => ({ clip: kata(k, k.clip('Kata_StompPunch'), 'stone.spikes.line', [[0, 0], [0.34, 0.17], [0.52, 0.33], [0.78, 0.41], [1.0, 0.59], [1.22, 0.66], [1.6, 0.87]], 0.26, 0.4), fx: [['spikes', 0.52], ['wave2', 0.98]] }),
   'stone.ride.mount': (k) => ({ clip: cutClip(k.clip(RIDE, 'Kata_EarthWall'), 'stone.ride.mount', 0, frame(21)), fx: [['ride', frame(14)]] }),
   'stone.ride.surf': (k) => ({ clip: riding(k, 'stone.ride.surf', 0) }),
   'stone.ride.leanL': (k) => ({ clip: riding(k, 'stone.ride.leanL', 24) }),
@@ -1680,15 +1698,15 @@ const RECIPES: Partial<Record<RoleId, Recipe>> = {
   'earth.stomp': (k) => {
     const c = joined('earth.stomp', [{ c: k.clip('Kata_StompPunch'), from: 0, to: 0.36, seconds: 0.4 }, { c: k.clip('Kata_Armour'), from: 0.2, to: 0.7, seconds: 0.6 }], 0.12)
     const r = poseAt(ready(k), 0)
-    return { clip: settle(ended(c, k.rest, r, 0.16, r, 0.34), k.rest, false), fx: [['stomp', 0.37]] }
+    return { clip: settle(ended(c, k.rest, r, 0.16, r, 0.34), k.rest), fx: [['stomp', 0.37]] }
   },
   'earth.boulder': (k) => ({ clip: kata(k, k.clip('Kata_LiftThrow'), 'earth.boulder', [[0, 0], [0.34, 0.2], [0.5, 0.26], [0.82, 0.52], [0.96, 0.57], [1.1, 0.7], [1.4, 1.03]], 0.24, 0.3), fx: [['lift', 0.5], ['throw', 1.06]], strike: 1.06 }),
-  'earth.fissure': (k) => ({ clip: kata(k, k.clip('Kata_AxeKick'), 'earth.fissure', [[0, 0], [0.3, 0.17], [0.42, 0.25], [0.56, 0.39], [0.92, 0.5], [1.3, 0.73]], 0.2, 0.34), fx: [['crack', 0.55]] }),
+  'earth.fissure': (k) => ({ clip: kata(k, k.clip('Kata_AxeKick'), 'earth.fissure', [[0, 0], [0.28, 0.17], [0.39, 0.245], [0.62, 0.4], [0.96, 0.5], [1.3, 0.73]], 0.2, 0.3), fx: [['crack', 0.56]] }),
   'earth.pillar': (k) => ({ clip: kata(k, k.clip('Kata_Rise'), 'earth.pillar', [[0, 0], [0.3, 0.2], [0.46, 0.32], [0.64, 0.5], [0.88, 0.66], [1.2, 0.93]], 0.2, 0.3), fx: [['pillar', 0.62]] }),
   'earth.shield': (k) => {
     const c = joined('earth.shield', [{ c: k.clip('Kata_EarthWall'), from: 0, to: 0.52, seconds: 0.68 }, { c: k.clip('Kata_Cannon'), from: 0.3, to: 0.83, seconds: 0.62 }], 0.2)
     const r = poseAt(ready(k), 0)
-    return { clip: settle(ended(c, k.rest, r, 0.2, r, 0.28), k.rest, false), fx: [['wall', 0.42], ['push', 0.93]], strike: 0.42 }
+    return { clip: settle(ended(c, k.rest, r, 0.2, r, 0.28), k.rest), fx: [['wall', 0.42], ['push', 0.85]], strike: 0.42 }
   },
   'earth.finisher': (k) => {
     const c = timed(k.clip('Sword_Heavy_Combo', 'Kata_LiftThrow'), 'earth.finisher', false, [0, 1.85], [0.5, 2.13], [0.72, 2.3], [0.92, 2.46], [1.04, 2.61], [1.2, 2.9], [1.5, 3.1], [2, 3.7])
@@ -1712,20 +1730,20 @@ const RECIPES: Partial<Record<RoleId, Recipe>> = {
   },
   'water.tide.sphere': (k) => ({ clip: cutClip(k.clip('BendWS_W04_TidalRush_v02', 'Kata_Tide'), 'water.tide.sphere', 0, frame(24)), fx: [['sphere', frame(5)]], combo: 0.5 }),
   'water.tide.surge': (k) => ({ clip: cutClip(k.clip('BendWS_W04_TidalRush_v02', 'Kata_Tide'), 'water.tide.surge', frame(18), frame(54)), fx: [['rush', frame(10)]] }),
-  'water.whip.1': (k) => ({ clip: settle(ended(timed(k.clip('Sword_Regular_A'), 'water.whip.1', false, [0, 0.02], [0.19, 0.17], [0.31, 0.3], [0.6, 0.43]), k.rest, poseAt(ready(k), 0), 0.14, null, 0), k.rest, false), fx: [['lash', 0.27]], combo: 0.34 }),
-  'water.whip.2': (k) => ({ clip: settle(timed(k.clip('Sword_Regular_B'), 'water.whip.2', false, [0, 0], [0.2, 0.18], [0.33, 0.31], [0.6, 0.5]), k.rest, false), fx: [['lash', 0.27]], combo: 0.35 }),
+  'water.whip.1': (k) => ({ clip: settle(ended(timed(k.clip('Sword_Regular_A'), 'water.whip.1', false, [0, 0.02], [0.18, 0.17], [0.34, 0.3], [0.6, 0.42]), k.rest, poseAt(ready(k), 0), 0.14, null, 0), k.rest), fx: [['lash', 0.28]], combo: 0.36 }),
+  'water.whip.2': (k) => ({ clip: settle(timed(k.clip('Sword_Regular_B'), 'water.whip.2', false, [0, 0], [0.19, 0.18], [0.35, 0.31], [0.6, 0.5]), k.rest), fx: [['lash', 0.28]], combo: 0.36 }),
   'water.whip.3': (k) => {
     const b = k.clip('Sword_Regular_B')
-    const c = timed(k.clip('Sword_Heavy_Combo'), 'water.whip.3', false, [0, 0.9], [0.2, 1.03], [0.33, 1.15], [0.6, 1.21])
-    return { clip: settle(ended(c, k.rest, poseAt(b, 0.5), 0.18, null, 0), k.rest, false), fx: [['lash', 0.28]], combo: 0.36 }
+    const c = timed(k.clip('Sword_Heavy_Combo'), 'water.whip.3', false, [0, 0.9], [0.25, 1.03], [0.41, 1.16], [0.63, 1.21])
+    return { clip: settle(ended(c, k.rest, poseAt(b, 0.5), 0.26, null, 0), k.rest), fx: [['lash', 0.36]], combo: 0.42 }
   },
   'water.whip.4': (k) => {
-    const c = timed(k.clip('Sword_Regular_C'), 'water.whip.4', false, [0, 0.2], [0.24, 0.42], [0.36, 0.58], [0.44, 0.68], [0.6, 0.85], [0.87, 1.2])
-    return { clip: settle(ended(c, k.rest, poseAt(k.clip('Sword_Heavy_Combo'), 1.21), 0.16, poseAt(ready(k), 0), 0.24), k.rest, false), fx: [['lash', 0.42]] }
+    const c = timed(k.clip('Sword_Regular_C'), 'water.whip.4', false, [0, 0.2], [0.24, 0.4], [0.37, 0.56], [0.49, 0.69], [0.66, 0.85], [0.97, 1.2])
+    return { clip: settle(ended(c, k.rest, poseAt(k.clip('Sword_Heavy_Combo'), 1.21), 0.22, poseAt(ready(k), 0), 0.3), k.rest, false), fx: [['lash', 0.46]] }
   },
   'ice.nova': (k) => ({ clip: kata(k, k.clip('Kata_GroundWave'), 'ice.nova', [[0, 0], [0.26, 0.15], [0.44, 0.31], [0.8, 0.48], [1.2, 0.8]], 0.2, 0.32), fx: [['freeze', 0.45]] }),
   'water.surf': (k) => ({ clip: waveSurf(k) }),
-  'water.ring': (k) => ({ clip: kata(k, k.clip('Kata_AirWall'), 'water.ring', [[0, 0], [0.24, 0.08], [0.5, 0.24], [0.66, 0.36], [0.9, 0.44], [1.2, 0.6]], 0.2, 0.32), fx: [['ring', 0.5]] }),
+  'water.ring': (k) => ({ clip: whirl(k, kata(k, k.clip('Kata_AirWall'), 'water.ring', [[0, 0], [0.24, 0.08], [0.52, 0.23], [0.72, 0.36], [0.92, 0.44], [1.2, 0.6]], 0.2, 0.32)), fx: [['ring', 0.55]] }),
   'water.heal': (k) => ({ clip: kata(k, k.clip('Kata_Heal'), 'water.heal', [[0, 0], [0.5, 0.16], [0.85, 0.32], [1.2, 0.5], [1.6, 0.64], [2, 0.87]], 0.4, 0.45), fx: [['heal', 0.95]] }),
   'water.mist': (k) => ({ clip: mistStep(k), fx: [['mist', 0.12]] }),
   'ice.prison': (k) => ({ clip: kata(k, k.clip('Kata_IcePrison'), 'ice.prison', [[0, 0], [0.32, 0.09], [0.48, 0.2], [0.85, 0.46], [1.2, 0.67]], 0.2, 0.32), fx: [['freeze', 0.48]] }),
@@ -1735,7 +1753,10 @@ const RECIPES: Partial<Record<RoleId, Recipe>> = {
     return { clip: settle(ended(c, k.rest, poseAt(ready(k), 0), 0.24, null, 0), k.rest, false), fx: [['gather', 0.3], ['wave', 1.38]], strike: 1.38 }
   },
   // ---- fire and air
-  'fire.jab.r': (k) => ({ clip: timed(k.clip('Punch_Cross'), 'fire.jab.r', false, [0, 0.13], [0.09, 0.22], [0.17, 0.36], [0.27, 0.48], [0.47, 0.75]), fx: [['flame', 0.17]], combo: 0.24 }),
+  'fire.jab.r': (k) => {
+    const c = k.clip('Punch_Cross')
+    return { clip: ended(timed(c, 'fire.jab.r', false, [0, 0.13], [0.09, 0.22], [0.17, 0.36], [0.27, 0.48], [0.47, 0.7]), k.rest, null, 0, poseAt(c, 0), 0.2), fx: [['flame', 0.135]], combo: 0.24 }
+  },
   'fire.jab.l': (k) => {
     const c = k.clip('Punch_Cross')
     const m = mirrorClip(c, 'jab')
@@ -1751,20 +1772,20 @@ const RECIPES: Partial<Record<RoleId, Recipe>> = {
         p.hips[2] += fwd / k.rest.leg
         p.hips[1] -= (fwd * 0.5) / k.rest.leg
       })),
-      fx: [['flame', 0.17]],
+      fx: [['flame', 0.135]],
       combo: 0.24,
     }
   },
-  'fire.kick': (k) => ({ clip: kata(k, k.clip('Kata_SpinKick'), 'fire.kick', [[0, 0], [0.24, 0.19], [0.38, 0.33], [0.5, 0.42], [0.9, 0.8]], 0.12, 0.24), fx: [['flame', 0.37]] }),
-  'fire.arc.r': (k) => ({ clip: kata(k, k.clip('Sword_Attack'), 'fire.arc.r', [[0, 0.1], [0.17, 0.27], [0.28, 0.4], [0.42, 0.56], [0.7, 1.15]], 0.12, 0.26), fx: [['flame', 0.27]], combo: 0.42 }),
-  'fire.arc.l': (k) => ({ clip: kata(k, mirrorClip(k.clip('Sword_Attack'), 'arc'), 'fire.arc.l', [[0, 0.1], [0.17, 0.27], [0.28, 0.4], [0.42, 0.56], [0.7, 1.15]], 0.16, 0.26), fx: [['flame', 0.27]], combo: 0.42 }),
+  'fire.kick': (k) => ({ clip: kata(k, k.clip('Kata_SpinKick'), 'fire.kick', [[0, 0], [0.24, 0.19], [0.38, 0.33], [0.52, 0.42], [1, 0.8]], 0.14, 0.32), fx: [['flame', 0.37]] }),
+  'fire.arc.r': (k) => ({ clip: kata(k, k.clip('Sword_Attack'), 'fire.arc.r', [[0, 0.1], [0.17, 0.27], [0.28, 0.4], [0.42, 0.56], [0.7, 1.15]], 0.12, 0.26), fx: [['flame', 0.28]], combo: 0.42 }),
+  'fire.arc.l': (k) => ({ clip: kata(k, mirrorClip(k.clip('Sword_Attack'), 'arc'), 'fire.arc.l', [[0, 0.1], [0.17, 0.27], [0.28, 0.4], [0.42, 0.56], [0.7, 1.15]], 0.16, 0.26), fx: [['flame', 0.28]], combo: 0.42 }),
   'fire.dash': (k) => ({ clip: jetDash(k), fx: [['flame', 0.09]] }),
   'fire.ball': (k) => ({ clip: kata(k, k.clip('Kata_Cannon'), 'fire.ball', [[0, 0], [0.26, 0.12], [0.44, 0.31], [0.58, 0.46], [0.76, 0.62], [1, 0.83]], 0.16, 0.26), fx: [['gather', 0.26], ['ball', 0.57]], strike: 0.57 }),
   'fire.lightning': (k) => ({ clip: lightning(k), fx: [['draw', 0.8], ['bolt', 0.98]], strike: 0.98 }),
   'fire.finisher': (k) => {
     const c = joined('fire.finisher', [{ c: k.clip('Kata_SpinKick'), from: 0, to: 0.68, seconds: 0.86 }, { c: k.clip('Kata_Cannon'), from: 0.06, to: 0.83, seconds: 1.14 }], 0.24)
     const r = poseAt(ready(k), 0)
-    return { clip: settle(ended(c, k.rest, r, 0.14, r, 0.32), k.rest, false), fx: [['flame', 0.42], ['blast', 1.45]], strike: 1.45 }
+    return { clip: settle(ended(c, k.rest, r, 0.14, r, 0.32), k.rest), fx: [['flame', 0.42], ['blast', 1.45]], strike: 1.45 }
   },
   'air.push': (k) => ({ clip: kata(k, k.clip('Kata_Palm'), 'air.push', [[0, 0], [0.16, 0.13], [0.28, 0.27], [0.44, 0.44], [0.7, k.clip('Kata_Palm').duration]], 0.12, 0.24), fx: [['gust', 0.27]], combo: 0.4 }),
   'air.cyclone': (k) => ({ clip: cyclone(k), fx: [['whirl', 0.42]] }),
@@ -1773,9 +1794,9 @@ const RECIPES: Partial<Record<RoleId, Recipe>> = {
     const c = raise(timed(k.clip('NinjaJump_Start', 'Jump_Start'), 'air.leap', false, [0, 0], [0.14, 0.05], [0.24, 0.13], [0.42, 0.28], [0.9, 0.7]), k.rest)
     return { clip: ended(c, k.rest, poseAt(ready(k), 0), 0.12, null, 0), fx: [['leap', 0.22]] }
   },
-  'air.slam': (k) => ({ clip: airSlam(k), fx: [['slam', 0.4]] }),
+  'air.slam': (k) => ({ clip: airSlam(k), fx: [['slam', 0.42]] }),
   'air.blade': (k) => ({ clip: kata(k, k.clip('Kata_Chop'), 'air.blade', [[0, 0], [0.22, 0.15], [0.32, 0.24], [0.5, 0.4], [0.8, 0.63]], 0.14, 0.26), fx: [['blade', 0.32]], combo: 0.46 }),
-  'air.vacuum': (k) => ({ clip: vacuum(k), fx: [['pull', 0.46]] }),
+  'air.vacuum': (k) => ({ clip: vacuum(k), fx: [['pull', 0.52]] }),
   'air.deflect': (k) => ({ clip: deflect(k), fx: [['deflect', 0.4]] }),
   'air.emote': (k) => ({ clip: salute(k) }),
 }
