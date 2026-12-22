@@ -14,14 +14,14 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { captainClips, loadCaptain, makeCaptainState, useTrialLook, type Captain } from '../../src/game/captain.ts'
 import { loadBendPack, loadV68, v68Body } from '../../src/game/bending-body.ts'
 import type { ElementId } from '../../src/game/elements.ts'
-import { MotionBody, librarySource, measureBody, missingBones } from '../../src/game/motion-body.ts'
+import { LibraryShelf, MotionBody, librarySource, measureBody, missingBones } from '../../src/game/motion-body.ts'
 import { samplePose } from '../../src/game/motion-clip.ts'
 import { makePose } from '../../src/game/motion-pose.ts'
 import { BONE } from '../../src/game/motion-rig.ts'
 import { ROLES, isRole, type Bend, type RoleId } from '../../src/game/motion-roles.ts'
 import type { MotionEvent, MotionGraph, MotionInput, MotionLibrary, MotionPlace } from '../../src/game/motion-types.ts'
 import { MOVE, makeMoveState, stepMove, type MoveIntent } from '../../src/game/move.ts'
-import { stubGraph, stubLibrary } from './stub.ts'
+import { stubGraph } from './stub.ts'
 
 const errors: string[] = []
 addEventListener('error', (e) => errors.push(String(e.message)))
@@ -39,10 +39,8 @@ async function part<T>(file: string): Promise<T | null> {
     return null
   }
 }
-type LibraryFile = { buildLibrary(rest: MotionLibrary['rest'], sources: unknown[], manifest?: unknown): MotionLibrary }
 type GraphFile = { makeGraph(lib: MotionLibrary, opts?: unknown): MotionGraph }
 type DriveFile = typeof import('../../src/game/motion-drive.ts')
-let libraryFile: LibraryFile | null = null
 let graphFile: GraphFile | null = null
 let driveFile: DriveFile | null = null
 
@@ -107,12 +105,12 @@ interface Doll {
   drive: InstanceType<DriveFile['MotionDrive']> | null
 }
 const dolls = new Map<string, Doll>()
+let shelf: LibraryShelf | null = null
 const DT = 1 / 60
 
 async function makeDoll(key: string): Promise<Doll> {
   const has = dolls.get(key)
   if (has) return has
-  libraryFile ??= await part<LibraryFile>('motion-library')
   graphFile ??= await part<GraphFile>('motion-graph')
   driveFile ??= await part<DriveFile>('motion-drive')
   await loadBendPack()
@@ -129,15 +127,15 @@ async function makeDoll(key: string): Promise<Doll> {
   }
   const at = measureBody(cap.root)
   if (!at) throw new Error(`${key} lacks ${missingBones(cap.root).join(', ')}`)
-  const sources = []
-  if (key.startsWith('v68')) {
-    // its own clips are written for it already; the captains' come from the captains' skeleton
-    sources.push(librarySource(cap.clips.filter((c) => /^Bend/.test(c.name)), at.rest, at.scale, 'character'))
-    const other = await makeDoll('earth')
-    const o = measureBody(other.cap.root)!
-    sources.push(librarySource(await captainClips(), o.rest, o.scale, 'game'))
-  } else sources.push(librarySource(await captainClips(), at.rest, at.scale, 'game'))
-  const lib = libraryFile ? libraryFile.buildLibrary(at.rest, sources) : stubLibrary(at.rest, sources)
+  if (!shelf) {
+    // every captain is built alike, and so is the body their clips were made on
+    const plain = key.startsWith('v68') ? measureBody((await loadCaptain('earth'))!.root)! : at
+    shelf = new LibraryShelf()
+    shelf.add(librarySource(await captainClips(), plain.rest, plain.scale, 'game'))
+  }
+  // a character's own clips are for it alone
+  const own = key.startsWith('v68') ? librarySource(cap.clips.filter((c) => /^Bend/.test(c.name)), at.rest, at.scale, 'character') : null
+  const lib = shelf.for(at.rest, own)
   const root = new THREE.Group()
   root.add(cap.root)
   root.visible = false
@@ -414,7 +412,7 @@ const lab = {
   async body(key: string) {
     const d = await makeDoll(key)
     const { rest } = d.body
-    return { library: !!libraryFile, graph: !!graphFile, drive: !!driveFile, leg: +rest.leg.toFixed(4), hip: +rest.hip.toFixed(4), ankle: +rest.ankle.toFixed(4), ball: +rest.ball.toFixed(4) }
+    return { graph: !!graphFile, drive: !!driveFile, leg: +rest.leg.toFixed(4), hip: +rest.hip.toFixed(4), ankle: +rest.ankle.toFixed(4), ball: +rest.ball.toFixed(4) }
   },
   roles(key = 'earth') {
     const { lib } = dolls.get(key)!

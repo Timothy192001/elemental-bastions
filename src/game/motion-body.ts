@@ -6,8 +6,9 @@
 import * as THREE from 'three'
 import { BONE, BONES, BONE_COUNT, FINGER_START, NEEDED, canonBone, rigFrom, type RigNode, type RigRest } from './motion-rig.ts'
 import { ROOT_TURN, type Pose } from './motion-pose.ts'
-import { fromThree, type TrackClip } from './motion-clip.ts'
-import type { MotionClip, MotionEvent, MotionGraph, MotionInput, MotionLibrary, MotionPlace } from './motion-types.ts'
+import { fromThree } from './motion-clip.ts'
+import { buildLibrary, type FullLibrary, type LibrarySource, type SourceClip } from './motion-library.ts'
+import type { Manifest, MotionEvent, MotionGraph, MotionInput, MotionLibrary, MotionPlace } from './motion-types.ts'
 
 // ---------------------------------------------------------------------------------------------- measuring a body
 
@@ -95,27 +96,71 @@ export function measureBody(root: THREE.Object3D): { rest: RigRest; scale: numbe
 
 // ---------------------------------------------------------------------------------------------- handing clips over
 
-/** Clips of one rig on their way into a library, with the measurements of the body they were made on. */
-export interface ClipSource {
-  clips: TrackClip[]
-  rest: RigRest
-  scale: number
-  from: MotionClip['from']
-}
-
 const FINGER = /^(thumb|index|middle|ring|pinky)_/
+// the same clip is only ever turned into numbers once, however many bodies play it (the library knows it by its object)
+const WHOLE = new WeakMap<THREE.AnimationClip, SourceClip>()
+const NO_FINGERS = new WeakMap<THREE.AnimationClip, SourceClip>()
 
 /**
- * three.js's clips as a library takes them. The game's older clips hold the mannequin's clenched fingers, which sit wrong
- * on the captains' hands: those tracks are left behind and the hands are shaped by HandRig as ever.
+ * three.js's clips as a library takes them, with the measurements of the body they were made on. The game's older clips
+ * hold the mannequin's clenched fingers, which sit wrong on the captains' hands: those tracks are left behind and the
+ * hands are shaped by HandRig as ever.
  */
-export function librarySource(clips: readonly THREE.AnimationClip[], rest: RigRest, scale: number, from: MotionClip['from']): ClipSource {
-  const out = clips.map((c) => {
-    const t = fromThree(c)
-    if (from === 'game' && !/^Bend/.test(c.name)) t.tracks = t.tracks.filter((k) => !FINGER.test(k.bone))
-    return t
-  })
-  return { clips: out, rest, scale, from }
+export function librarySource(clips: readonly THREE.AnimationClip[], rest: RigRest, scale: number, from: LibrarySource['from']): LibrarySource {
+  return {
+    from,
+    rest,
+    scale,
+    clips: clips.map((c) => {
+      const bare = from === 'game' && !/^Bend/.test(c.name)
+      const known = bare ? NO_FINGERS : WHOLE
+      let t = known.get(c)
+      if (!t) {
+        t = fromThree(c)
+        if (bare) t.tracks = t.tracks.filter((k) => !FINGER.test(k.bone))
+        known.set(c, t)
+      }
+      return t
+    }),
+  }
+}
+
+/** Two bodies that can share a library: every joint within 2 mm, the same turns at rest. */
+function sameBody(a: RigRest, b: RigRest): boolean {
+  if (a === b) return true
+  for (let i = 0; i < a.offset.length; i++) if (Math.abs(a.offset[i] - b.offset[i]) > 0.002) return false
+  for (let i = 0; i < a.turn.length; i++) if (Math.abs(a.turn[i] - b.turn[i]) > 0.002) return false
+  return true
+}
+
+/**
+ * The libraries of everyone who fights with the same clips: one for each build of body, so a whole field of fighters
+ * shares a handful. A pack that arrives late goes to all of them (`add`), and every body notices by itself.
+ */
+export class LibraryShelf {
+  private readonly made: { own: LibrarySource | null; lib: FullLibrary }[] = []
+  private readonly sources: { source: LibrarySource; manifest: Manifest | null }[] = []
+
+  add(source: LibrarySource, manifest: Manifest | null = null): void {
+    this.sources.push({ source, manifest })
+    for (const m of this.made) m.lib.add(source, manifest)
+  }
+
+  /** The library for a body; `own` are the clips inside that character's own file, for it alone. */
+  for(rest: RigRest, own: LibrarySource | null = null): FullLibrary {
+    const had = this.made.find((m) => m.own?.clips[0] === own?.clips[0] && sameBody(m.lib.rest, rest))
+    if (had) return had.lib
+    const lib = buildLibrary(rest, own ? [own] : [])
+    for (const s of this.sources) lib.add(s.source, s.manifest)
+    this.made.push({ own, lib })
+    return lib
+  }
+
+  /** Get clips ready for about `budgetMs` (while a loading screen is up); true once every library has all of them. */
+  warm(budgetMs: number): boolean {
+    const until = performance.now() + budgetMs
+    return this.made.every((m) => m.lib.warm(Math.max(0, until - performance.now())))
+  }
 }
 
 // ---------------------------------------------------------------------------------------------- one body
