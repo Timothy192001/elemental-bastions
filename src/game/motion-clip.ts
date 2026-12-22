@@ -389,14 +389,11 @@ export function clipFeet(c: PoseClip, rest: RigRest): ClipFeet {
   for (let f = 0; f < n; f++) {
     framePose(p, c, f)
     placeJoints(j, p, rest, FINGER_START)
-    const s = Math.sin(c.root[f * 4 + 3])
-    const k = Math.cos(c.root[f * 4 + 3])
     bones.forEach(([foot, ball, ha, hb], i) => {
-      // the point between ankle and ball, with the clip's own travel put back
-      const x = (j.pos[foot * 3] + j.pos[ball * 3]) / 2
-      const z = (j.pos[foot * 3 + 2] + j.pos[ball * 3 + 2]) / 2
-      at[i][f * 3] = x * k + z * s + c.root[f * 4]
-      at[i][f * 3 + 2] = -x * s + z * k + c.root[f * 4 + 2]
+      // the point between ankle and ball, as the body sees it: a clip that carries its own travel strides as fast as one
+      // that is played in place
+      at[i][f * 3] = (j.pos[foot * 3] + j.pos[ball * 3]) / 2
+      at[i][f * 3 + 2] = (j.pos[foot * 3 + 2] + j.pos[ball * 3 + 2]) / 2
       low[i][f] = Math.min(j.pos[foot * 3 + 1] - ha, j.pos[ball * 3 + 1] - hb) + c.root[f * 4 + 1]
     })
   }

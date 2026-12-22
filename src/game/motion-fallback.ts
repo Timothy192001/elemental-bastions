@@ -493,6 +493,28 @@ function calmRun(c: PoseClip, rest: RigRest, name: string, lift: number): PoseCl
   return align(o)
 }
 
+/** Let the feet roll: the source clips slap a foot flat, or off its heel, within one frame. */
+function rollFeet(c: PoseClip, rest: RigRest): PoseClip {
+  const n = c.frames - 1
+  const p = makePose()
+  const feet: Footing[][] = []
+  const knees: number[][] = []
+  for (let f = 0; f < n; f++) {
+    feet.push(prints(framePose(p, c, f), rest))
+    knees.push([kneeYaw(J, 0), kneeYaw(J, 1)])
+  }
+  for (let f = 0; f <= n; f++) {
+    framePose(p, c, f)
+    placeJoints(J, p, rest, FINGER_START)
+    for (const s of [0, 1] as const) {
+      const at = (d: number): number => feet[(f + d + n) % n][s].tip
+      setFoot(p, J, rest, s, { ...feet[f % n][s], tip: at(-2) * 0.1 + at(-1) * 0.24 + at(0) * 0.32 + at(1) * 0.24 + at(2) * 0.1 }, knees[f % n][s])
+    }
+    putPose(c, f, p)
+  }
+  return align(c)
+}
+
 /**
  * A stride turned toward another heading (radians, + = left): each foot's way over the ground is turned about the body,
  * the legs are solved to it, the pelvis goes part of the way along and the chest keeps facing the front.
@@ -1527,7 +1549,9 @@ function airSlam(k: Kit): PoseClip {
       const up = [0.26 * x, 1.75 + p.hips[1] * k.rest.leg, 0.1]
       const down = [0.2 * x, 0.09, 0.42]
       const at = (i: number): number => mix(mix(own[i], up[i], clamp01(high)), down[i], clamp01(w))
-      solveArm(p, J, s, [at(0), at(1), at(2)], [x, -0.2 + high, -0.4])
+      // over and down in front, not through the shoulder
+      const arc = Math.sin(Math.PI * clamp01(w)) * (1 - ramp(t, 0.44, 0.5))
+      solveArm(p, J, s, [at(0) + 0.08 * x * arc, at(1), at(2) + 0.36 * arc], [x, -0.2 + high, -0.4])
     }
   })
   return settle(ended(o, k.rest, null, 0, r, 0.32), k.rest, false)
@@ -1620,15 +1644,15 @@ const RECIPES: Partial<Record<RoleId, Recipe>> = {
   'idle.water': (k) => ({ clip: STANCES.water(k) }),
   'idle.fire': (k) => ({ clip: STANCES.fire(k) }),
   'idle.air': (k) => ({ clip: STANCES.air(k) }),
-  'walk.f': (k) => ({ clip: settle(cutClip(k.clip('Walk_Loop'), 'walk.f', 0, k.clip('Walk_Loop').duration, undefined, true), k.rest, false) }),
+  'walk.f': (k) => ({ clip: settle(rollFeet(cutClip(k.clip('Walk_Loop'), 'walk.f', 0, k.clip('Walk_Loop').duration, undefined, true), k.rest), k.rest, false) }),
   'walk.b': (k) => ({ clip: settle(backStride(k.role('walk.f'), k.rest, 'walk.b', { arms: 0.8, upright: 2, step: 0.8 }), k.rest, false) }),
   'walk.l': (k) => ({ clip: settle(turnStride(k.role('walk.f'), k.rest, 'walk.l', Math.PI / 2, { arms: 0.5, upright: 0, lean: 1 }), k.rest, false) }),
   'walk.r': (k) => ({ clip: settle(turnStride(k.role('walk.f'), k.rest, 'walk.r', -Math.PI / 2, { arms: 0.5, upright: 0, lean: 1 }), k.rest, false) }),
-  'jog.f': (k) => ({ clip: settle(calmRun(k.clip('Jog_Fwd_Loop'), k.rest, 'jog.f', 3), k.rest, false) }),
+  'jog.f': (k) => ({ clip: settle(rollFeet(calmRun(k.clip('Jog_Fwd_Loop'), k.rest, 'jog.f', 3), k.rest), k.rest, false) }),
   'jog.b': (k) => ({ clip: settle(backStride(k.role('jog.f'), k.rest, 'jog.b', { arms: 0.55, upright: 25, step: 0.72 }), k.rest, false) }),
   'jog.l': (k) => ({ clip: settle(turnStride(k.role('jog.f'), k.rest, 'jog.l', Math.PI / 2, { arms: 0.6, upright: 8, lean: 5 }), k.rest, false) }),
   'jog.r': (k) => ({ clip: settle(turnStride(k.role('jog.f'), k.rest, 'jog.r', -Math.PI / 2, { arms: 0.6, upright: 8, lean: 5 }), k.rest, false) }),
-  sprint: (k) => ({ clip: settle(calmRun(k.clip('Sprint_Loop'), k.rest, 'sprint', 12), k.rest, false) }),
+  sprint: (k) => ({ clip: settle(rollFeet(calmRun(k.clip('Sprint_Loop'), k.rest, 'sprint', 12), k.rest), k.rest, false) }),
   start: (k) => ({ clip: startRun(k), strike: 0.12 }),
   stop: (k) => ({ clip: stopRun(k), strike: 0.07 }),
   'pivot.90': (k) => ({ clip: pivot(k, 90, 0.5), strike: 0.2 }),
