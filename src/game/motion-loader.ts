@@ -90,6 +90,8 @@ let version = 0
 /** counts up with each fresh look at the files: what an older one still brings is dropped */
 let turn = 0
 let begun: Promise<ForgeStatus> | null = null
+/** somebody is going to wear a character (the Trial's people only want the packs) */
+let worn = false
 let rest: Promise<void> = Promise.resolve()
 /** the names and lengths of the game's own clips, for moves the export leaves out */
 let stock: ClipInfo[] = []
@@ -112,11 +114,24 @@ function changed(): void {
 // ---------------------------------------------------------------------------------------------- finding and loading
 
 /**
- * Look at what was dropped in and make the body that is worn; the packs follow in the background (`forgeReady`). Once;
- * never rejects.
+ * Look at what was dropped in and make the body that is worn (`body` false: nobody will wear one, so it is not fetched);
+ * the packs follow in the background (`forgeReady`). Once; never rejects.
  */
-export function loadForge(): Promise<ForgeStatus> {
-  return (begun ??= begin())
+export async function loadForge(body = true): Promise<ForgeStatus> {
+  const late = body && !worn && begun
+  worn ||= body
+  if (!late) return (begun ??= begin())
+  await late
+  await firstBody(turn)
+  return forgeStatus()
+}
+
+/** Make the body that is worn. (A file nothing has listed may not be there at all: then it is the next one's turn.) */
+async function firstBody(mine: number): Promise<Body | null> {
+  const next = (): Body | null => bodies.find((b) => b.state !== 'bad') ?? null
+  let main = next()
+  while (main && !(await bodyReady(main, mine)) && mine === turn && !bodies.includes(main)) main = next()
+  return main
 }
 
 async function begin(again = false): Promise<ForgeStatus> {
@@ -134,9 +149,7 @@ async function begin(again = false): Promise<ForgeStatus> {
   packs = drop.packs.map((file) => ({ file, state: 'waiting', note: '', source: null }))
   if (again) void againV68(bodies.find((b) => b.who.id === 'v68')?.who.files ?? []) // (bending-body.ts forgets the old one)
   changed()
-  let main = bodies.find((b) => b.state !== 'bad') ?? null
-  // (a file nothing has listed may not be there at all: then it is the next one's turn)
-  while (main && !(await bodyReady(main, mine)) && mine === turn && !bodies.includes(main)) main = bodies.find((b) => b.state !== 'bad') ?? null
+  const main = worn ? await firstBody(mine) : null
   if (mine !== turn) return forgeStatus()
   if (packs.length) {
     await loadBendPack().catch(() => undefined)
@@ -241,7 +254,7 @@ function bodyReady(b: Body, mine = turn): Promise<boolean> {
 
 /** Everything a fight with this body needs is in: the body itself and the packs. False when it cannot be worn. */
 export async function forgeReady(id: string | null): Promise<boolean> {
-  await loadForge()
+  await loadForge(false)
   const b = bodies.find((x) => x.who.id === id)
   const ok = id === null || (!!b && (await bodyReady(b)))
   await rest

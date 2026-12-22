@@ -14150,7 +14150,7 @@ export class Game {
       }
       if (s.mode === 'trial2' || s.mode === 'trial') {
         // the exported characters both fighters wear, and every clip of the motion library worked out for them
-        if (s.mode === 'trial') await Promise.race([this.motion.load(), this.sleep(LOAD.warmCap * 1000)])
+        if (s.mode === 'trial') await Promise.race([this.motion.load(false), this.sleep(LOAD.warmCap * 1000)])
         if (libraryMode(s.mode, forgeStatus().state === 'ready')) {
           const two = s.mode === 'trial2'
           const mine = this.motion.character(id, two ? 'player' : 'trial')

@@ -56,9 +56,10 @@ export class MotionStage {
     onForge(() => this.shelf?.refill((id) => this.wardrobe(id)))
   }
 
-  /** Fetch the game's own clips and whatever was exported (once; asked again it looks for what is new). Never rejects. */
-  async load(): Promise<void> {
-    const [book] = await Promise.all([loadBendPack().catch(() => null), loadForge()])
+  /** Fetch the game's own clips and whatever was exported (once; asked again it looks for what is new); `body`: and the
+   *  character that will be worn. Never rejects. */
+  async load(body = true): Promise<void> {
+    const [book] = await Promise.all([loadBendPack().catch(() => null), loadForge(body)])
     if (book) this.own = book
     this.shelf ??= await (this.stand ??= gameShelf().catch(() => null))
     if (!this.shelf) this.stand = null // (its file would not come: look again next time)

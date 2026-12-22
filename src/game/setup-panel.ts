@@ -393,8 +393,7 @@ export class SetupPanel {
       this.render()
       void work.then(() => this.isOpen && this.render())
     }
-    const note = st.busy ? 'Looking for your V68.glb' : st.note
-    const body = this.option('body', st.name ? `Your ${st.name} bender` : `${ELEMENTS[this.id].name} samurai`, note, true, () => again(who.pick()))
+    const body = this.option('body', st.name ? `Your ${st.name} bender` : `${ELEMENTS[this.id].name} samurai`, st.note, true, () => again(who.pick()))
     body.setAttribute('role', 'button')
     body.removeAttribute('aria-checked')
     body.disabled = st.busy

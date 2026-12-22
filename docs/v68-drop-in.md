@@ -1,8 +1,10 @@
 # Putting your V68 character in the game
 
-Trial 2 (Stone and Tide) wears your own character as soon as it finds the file. Until then the game's samurai do the
-same twelve moves, so nothing is ever broken or missing. For a whole export from `character-forge` (several characters,
-packs of movements, the manifest) see [forge-drop-in.md](forge-drop-in.md): this page is about the one file.
+Since 22 December the game ships with character-forge's own V68 (its hooded stone bender) and four elemental fighters, in
+`public/models/forge/`. This page is about putting in one other or newer character file: Trial 2 wears it as soon as it
+finds it, on either side. Without any of them the game's samurai do the same twelve moves, so nothing is ever broken or
+missing. For a whole export (several characters, packs of movements, the manifest) see
+[forge-drop-in.md](forge-drop-in.md).
 
 ## Two ways to put it in
 
