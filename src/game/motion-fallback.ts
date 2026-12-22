@@ -11,7 +11,7 @@
 import { BEND_MOVES, cleanClipName, pathAt } from './bending-moves.ts'
 import { align, blankClip, clipFeet, closeLoop, cutClip, FPS, framePose, mirrorClip, putPose, samplePose, type PoseClip } from './motion-clip.ts'
 import { LEG_BONES, placeBall, solveLeg } from './motion-legs.ts'
-import { clamp, clamp01, mix, quatAxis, quatBetween, quatCopy, quatInvMul, quatMix, quatMul, quatNormalize, quatTurn, ramp, smooth, type Nums } from './motion-math.ts'
+import { clamp, clamp01, mix, quatAxis, quatBetween, quatCopy, quatInvMul, quatMix, quatMul, quatMulInv, quatNormalize, quatTurn, ramp, smooth, type Nums } from './motion-math.ts'
 import { copyPose, layerPose, makeJoints, makePose, mixPose, placeJoints, restPose, turnBone, type Joints, type Pose } from './motion-pose.ts'
 import { BONE, FINGER_START, MASK, restPoint, type RigRest } from './motion-rig.ts'
 import { roleById, ROLES, type RoleId } from './motion-roles.ts'
@@ -190,15 +190,17 @@ const J = makeJoints()
 const F = new Float32Array(24)
 const V = new Float32Array(6)
 
-/** Read a foot's place off a posed figure (`j` = its joints). */
+/** Read a foot's place off a posed figure (`j` = its joints). Its heading is read off its side, not off where the toes
+ *  are, so it holds while the sole looks back and up in a stride. */
 export function footing(j: Joints, rest: RigRest, side: 0 | 1): Footing {
   const flat = flatOf(rest)
   const a = LEG_BONES[side].foot * 3
   const b = LEG_BONES[side].ball * 3
-  const dx = j.pos[b] - j.pos[a]
-  const dz = j.pos[b + 2] - j.pos[a + 2]
-  const yaw = Math.atan2(dx, dz)
-  const tip = Math.atan2(j.pos[a + 1] - j.pos[b + 1], Math.hypot(dx, dz)) - flat.slope
+  quatMulInv(F, 0, j.turn, LEG_BONES[side].foot * 4, flat.foot, side * 4)
+  quatTurn(V, 0, F, 0, 1, 0, 0)
+  quatTurn(V, 3, F, 0, 0, 0, 1)
+  const yaw = Math.atan2(-V[2], V[0])
+  const tip = Math.atan2(-V[4], V[3] * Math.sin(yaw) + V[5] * Math.cos(yaw))
   if (tip > 0) return { x: j.pos[b] - Math.sin(yaw) * flat.ahead, z: j.pos[b + 2] - Math.cos(yaw) * flat.ahead, yaw, up: j.pos[b + 1] - rest.ball, tip }
   const back = rest.ankle * Math.sin(-tip) - HEEL * Math.cos(tip) + HEEL
   return { x: j.pos[a] + Math.sin(yaw) * back, z: j.pos[a + 2] + Math.cos(yaw) * back, yaw, up: j.pos[a + 1] - rest.ankle * Math.cos(tip) - HEEL * Math.sin(-tip), tip }
@@ -1251,10 +1253,15 @@ function between(p: Pose, a: Pose, b: Pose, w: number, rest: RigRest): Pose {
   const kb = [kneeYaw(J, 0), kneeYaw(J, 1)]
   mixPose(p, a, b, w)
   placeJoints(J, p, rest, FINGER_START)
+  // both far apart: one after the other, the one that is up first
+  const far = fa.map((f, i) => Math.hypot(f.x - fb[i].x, f.z - fb[i].z))
+  const two = far[0] > 0.06 && far[1] > 0.06
+  const first = fa[0].up + fb[0].up >= fa[1].up + fb[1].up ? 0 : 1
   for (const s of [0, 1] as const) {
-    const f = mixFoot(fa[s], fb[s], w)
-    f.up = Math.max(0, f.up) + Math.min(0.08, 0.3 * Math.hypot(fa[s].x - fb[s].x, fa[s].z - fb[s].z)) * Math.sin(Math.PI * w)
-    setFoot(p, J, rest, s, f, mix(ka[s], kb[s], w))
+    const u = !two ? smooth(w) : s === first ? smooth(w / 0.58) : smooth((w - 0.42) / 0.58)
+    const f = mixFoot(fa[s], fb[s], u)
+    f.up = Math.max(0, f.up) + Math.min(0.08, 0.3 * far[s]) * Math.sin(Math.PI * u)
+    setFoot(p, J, rest, s, f, mix(ka[s], kb[s], u))
   }
   return p
 }
