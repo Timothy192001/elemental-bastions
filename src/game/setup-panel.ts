@@ -44,8 +44,9 @@ export interface SetupPanelOptions {
 
 /** Trial 2's character row: the model dropped into the game (V68.glb), or the side's own samurai. */
 export interface CharacterChoice {
-  /** what to show: `ready` = the dropped-in body will be worn; `mine` = it was picked on this device (can be removed) */
-  status(): { ready: boolean; busy: boolean; mine: boolean; note: string }
+  /** who a player of this element will be: `name` = an exported character (null = the samurai); `mine` = files were picked
+   *  on this device (they can be removed) */
+  status(id: ElementId): { name: string | null; busy: boolean; mine: boolean; note: string }
   /** look for the file (once; resolves when it is known) */
   load(): Promise<void>
   /** ask for a file on this device */
@@ -387,13 +388,13 @@ export class SetupPanel {
     this.allyWrap.hidden = !who
     if (!who) return
     ;(this.allyRow.previousElementSibling as HTMLElement).textContent = 'Your character'
-    const st = who.status()
+    const st = who.status(this.id)
     const again = (work: Promise<void>): void => {
       this.render()
       void work.then(() => this.isOpen && this.render())
     }
     const note = st.busy ? 'Looking for your V68.glb' : st.note
-    const body = this.option('body', st.ready ? 'Your V68 bender' : `${ELEMENTS[this.id].name} samurai`, note, true, () => again(who.pick()))
+    const body = this.option('body', st.name ? `Your ${st.name} bender` : `${ELEMENTS[this.id].name} samurai`, note, true, () => again(who.pick()))
     body.setAttribute('role', 'button')
     body.removeAttribute('aria-checked')
     body.disabled = st.busy

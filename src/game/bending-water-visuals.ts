@@ -28,7 +28,10 @@ export const WATER_TIER = {
   high: { share: 1, shards: 66, patches: 84, sheath: 3, streams: 10 },
 } as const
 
-const MAX = { strands: 56, sheets: 6, orbs: 8, ice: 460, patches: 84, shades: 10, shards: 66, feeds: 8, throws: 4, slots: 24, pieces: 64, specks: 640 }
+/** a spout under a bender's second jump: seconds it shoots up, carries the feet and falls back; its radius (m) */
+const SPOUT = { shoot: 0.08, carry: 0.42, fall: 0.36, r: 0.17 }
+
+const MAX = { spouts: 2, strands: 56, sheets: 6, orbs: 8, ice: 460, patches: 84, shades: 10, shards: 66, feeds: 8, throws: 4, slots: 24, pieces: 64, specks: 640 }
 
 /** numbers per piece of ice: offset (3), axes (9), radius across, height, radius deep, wait, breaks at, seed */
 const P = 18
@@ -90,6 +93,16 @@ interface Feed {
   seed: number
 }
 
+/** Running water from the ground at (x, z) up to a fighter's feet, which were last at (tx, ty, tz). */
+interface Spout {
+  on: boolean
+  by: number
+  x: number; z: number
+  tx: number; ty: number; tz: number
+  t: number
+  seed: number
+}
+
 const _a = new THREE.Vector3()
 const _b = new THREE.Vector3()
 const _c = new THREE.Vector3()
@@ -118,10 +131,12 @@ export class BendWaterVisuals implements BendLook {
   private readonly shards: Flyer[] = []
   private readonly throws: Flyer[] = []
   private readonly feeds: Feed[] = []
+  private readonly spouts: Spout[] = []
   private readonly patch: { on: boolean; from: number; life: number; alpha: number; kind: number }[] = []
   private nextShard = 0
   private shades = 0
   private nextFeed = 0
+  private nextSpout = 0
   private nextThrow = 0
   private nextPatch = 0
   private iceN = 0
@@ -153,6 +168,7 @@ export class BendWaterVisuals implements BendLook {
     for (let i = 0; i < MAX.shards; i++) this.shards.push(flyer())
     for (let i = 0; i < MAX.throws; i++) this.throws.push(flyer())
     for (let i = 0; i < MAX.feeds; i++) this.feeds.push({ on: false, by: 0, part: 'handR', x: 0, y: 0, z: 0, side: 1, t: 0, life: 1, seed: 0 })
+    for (let i = 0; i < MAX.spouts; i++) this.spouts.push({ on: false, by: 0, x: 0, z: 0, tx: 0, ty: 0, tz: 0, t: 0, seed: 0 })
     for (let i = 0; i < MAX.patches; i++) this.patch.push({ on: false, from: 0, life: 1, alpha: 1, kind: 0 })
   }
 
@@ -258,6 +274,28 @@ export class BendWaterVisuals implements BendLook {
     const k = up / Math.max(0.3, sun.y)
     this.patches.look.setXYZW(this.shades, dark, 2, x * 0.1, 0)
     this.ground(this.shades++, x - sun.x * k, z - sun.z * k, yaw, wide, long)
+  }
+
+  /** Between a fighter's feet, into `_h`. */
+  private feet(by: number, bodies: BendBodies): boolean {
+    if (!bodies.part(by, 'footL', _h) || !bodies.part(by, 'footR', _e)) return false
+    _h.add(_e).multiplyScalar(0.5)
+    return true
+  }
+
+  /** A water bender jumps again in the air: a spout shoots up from the ground under the feet and carries them. */
+  spout(by: number, bodies: BendBodies): void {
+    if (!this.feet(by, bodies)) return
+    const { x, y, z } = _h
+    const g = surfaceAt(x, z)
+    Object.assign(this.spouts[this.nextSpout++ % MAX.spouts], { on: true, by, x, z, tx: x, ty: y, tz: z, t: 0, seed: Math.random() * 10 })
+    for (let i = 0; i < 10; i++) {
+      const a = (i + Math.random()) * (TAU / 10)
+      this.spray(x + Math.sin(a) * 0.25, g + 0.12, z + Math.cos(a) * 0.25, Math.sin(a) * 2.6, 1.9, Math.cos(a) * 2.6, 0.7, 1, 0.5, 0.36)
+    }
+    this.drops(x, g + 0.1, z, 0, 3.4, 0, 2.4, 10, g, 5)
+    this.lay(x, z, 1.5, 1, 0.8, 1.6)
+    this.kit.water.wetAt(x, z, 1.6)
   }
 
   // ---- things ---------------------------------------------------------------------------------------------------
@@ -1090,6 +1128,7 @@ export class BendWaterVisuals implements BendLook {
       s.phase = t.phase
     }
     this.stepFeeds(bodies, dt)
+    this.stepSpouts(bodies, dt)
     this.stepThrows(dt)
     this.stepShards(dt)
     this.stepPatches(time)
@@ -1104,6 +1143,42 @@ export class BendWaterVisuals implements BendLook {
       send(this.ice.look, this.rangeL, 0, this.iceN * 4)
     }
     this.specks.flush(this.clock)
+  }
+
+  private stepSpouts(bodies: BendBodies, dt: number): void {
+    for (const p of this.spouts) {
+      if (!p.on) continue
+      p.t += dt
+      const e = clamp01((p.t - SPOUT.carry) / SPOUT.fall)
+      if (e >= 1) {
+        p.on = false
+        continue
+      }
+      if (e === 0 && this.feet(p.by, bodies)) {
+        p.tx = _h.x
+        p.ty = _h.y
+        p.tz = _h.z
+      }
+      const g = surfaceAt(p.x, p.z)
+      const high = Math.max(0.2, p.ty - g) * smooth(0, SPOUT.shoot, p.t) * (1 - e * e)
+      const dx = p.tx - p.x, dz = p.tz - p.z
+      // straight up out of the ground, then over after the feet
+      _a.set(p.x, g - 0.05, p.z)
+      _b.set(p.x + dx * 0.08, g + high * 0.5, p.z + dz * 0.08)
+      _c.set(p.x + dx * 0.55, g + high * 0.95, p.z + dz * 0.55)
+      _d.set(p.tx, g + high, p.tz)
+      this.strand(p.seed, SPOUT.r * 1.3, SPOUT.r, 0, 1, 0.6, 1 - e * 0.5, 14, 0.08 + e * 0.9)
+      for (let i = 0; i < this.tier.sheath; i++) this.strand(p.seed + 3.1 + i * 2.3, 0.06, 0.085, 0, 1, 0.8, 1 - e, 14, 0.15 + e * 0.8, SPOUT.r * 1.35, i % 2 ? -1.5 : 1.8)
+      if (e > 0) {
+        this.drops(p.tx, g + high, p.tz, 0, 0.6, 0, 1.6, 2, g, 5)
+        continue
+      }
+      // it boils up round the feet and rains off the edge
+      this.ball(p.tx, g + high - 0.05, p.tz, 0.25, p.seed, 0.4, 0.9, 1)
+      const a = Math.random() * TAU
+      this.spray(p.tx, g + high, p.tz, Math.sin(a) * 2.2, 0.7, Math.cos(a) * 2.2, 0.8, 1, 0.42, 0.3)
+      this.drops(p.tx, g + high, p.tz, Math.sin(a) * 1.8, 0.9, Math.cos(a) * 1.8, 0.7, 2, g, 5)
+    }
   }
 
   private stepFeeds(bodies: BendBodies, dt: number): void {
@@ -1207,7 +1282,7 @@ export class BendWaterVisuals implements BendLook {
       s.id = -1
       s.used = -1
     }
-    for (const list of [this.shards, this.throws, this.feeds, this.patch]) for (const o of list) o.on = false
+    for (const list of [this.shards, this.throws, this.feeds, this.spouts, this.patch]) for (const o of list) o.on = false
     this.strands.count = this.sheets.count = this.orbs.count = this.iceN = 0
     this.last = []
     this.drawn = 0

@@ -16,6 +16,7 @@ import type { PlanBook } from './bending.ts'
 import type { ClipInfo } from './bending-moves.ts'
 import { captainClips, type Captain } from './captain.ts'
 import type { ElementId } from './elements.ts'
+import { wornName } from './motion-cast.ts'
 import { toPoseClip } from './motion-clip.ts'
 import { chooseFiles, dropKept, keepFiles, openPicked, readDrop, sortDrop, type Drop, type DropCharacter, type DropFile } from './motion-files.ts'
 import { kitFor, kitNotes, packOrder, planClips, sayForge, type Kit } from './motion-kit.ts'
@@ -388,8 +389,8 @@ export async function forgetForge(): Promise<ForgeStatus> {
   return againForge()
 }
 
-/** For the match setup's character row (`CharacterChoice` in setup-panel.ts). */
-export function forgeChoice(): { ready: boolean; busy: boolean; mine: boolean; note: string } {
+/** For the match setup's character row (`CharacterChoice` in setup-panel.ts): who a player of this element will be. */
+export function forgeChoice(el: ElementId): { name: string | null; busy: boolean; mine: boolean; note: string } {
   const s = forgeStatus()
-  return { ready: s.body !== null, busy: s.state === 'loading', mine: s.mine, note: s.note }
+  return { name: wornName(s.characters, el), busy: s.state === 'loading', mine: s.mine, note: s.note }
 }

@@ -1563,6 +1563,10 @@ export class Game {
     this.glances = new Glances(this.fx, this.fire, heightAt, (x, z) => this.airFar(x, z))
     this.motion = new MotionStage({
       kit: { fx: this.fx, smoke: this.smokeFx, fire: this.fire, water: this.water, earth: this.earth, air: this.air },
+      column: (cap) => {
+        const f = this.wearer(cap)
+        return !!f && !!this.bending?.spout(f.id)
+      },
       ground: heightAt,
       step: (cap, x, z, size) => {
         const f = this.wearer(cap)
@@ -9669,13 +9673,18 @@ export class Game {
     return `${roundLabel(d)} · ${d.wins[0]} – ${d.wins[1]}`
   }
 
+  /** What the duel's foe is called when they have no name of their own. */
+  private duellist(): string {
+    return `${ELEMENTS[this.duelPick.el].name} ${this.mode.id === 'trial2' ? 'bender' : 'captain'}`
+  }
+
   private updateDuelHud(): void {
     const d = this.duel
     const p = this.player()
     const f = this.duelFoe
     if (!d || !p || !f || !this.duelHud) return
     const col = (el: ElementId): string => `#${ELEMENTS[el].accent.toString(16).padStart(6, '0')}`
-    const foeName = this.duelPick.rival ? RIVALS[this.duelPick.el].name : this.labDummy ? 'Dummy' : `${ELEMENTS[this.duelPick.el].name} captain`
+    const foeName = this.duelPick.rival ? RIVALS[this.duelPick.el].name : this.labDummy ? 'Dummy' : this.duellist()
     this.duelHud.update(
       { name: 'You', hp: p.alive ? p.hp / p.maxHp : 0, balance: this.fight.balanceShare(p.id), surge: this.surgeOf(p), wins: d.wins[0], color: col(p.faction) },
       { name: foeName, hp: f.alive ? f.hp / f.maxHp : 0, balance: this.fight.balanceShare(f.id), surge: this.surgeOf(f), wins: d.wins[1], color: col(this.duelPick.el) },
@@ -11119,7 +11128,7 @@ export class Game {
           ? {
               won: this.duel.wins[0],
               lost: this.duel.wins[1],
-              foe: this.duelPick.rival ? rivalFullName(this.duelPick.el) : `the ${ELEMENTS[this.duelPick.el].name} captain`,
+              foe: this.duelPick.rival ? rivalFullName(this.duelPick.el) : `the ${this.duellist()}`,
               perfectParries: this.fight.mine.get('perfect-parry') ?? 0,
               perfectDodges: this.fight.mine.get('perfect-dodge') ?? 0,
               reactions: this.fight.mine.get('reaction') ?? 0,
@@ -15726,7 +15735,6 @@ export class Game {
         loadInfo() {
           return { up: loadingUp(), hold: self.loadHold, launching: self.launching, warmed: self.warmed, warm: { stage: self.warmStage, inner: +self.warmInner.toFixed(2) }, pending: self.captainsPending(), log: self.loadLog }
         },
-        /** Trial (Tim 16 Dec): the foe's fight rhythm: its beat and counts */
         /** Trial 2 (bending-run.ts): both fighters' moves, stamina and health, what stands on the field, the record. */
         trial2Info() {
           return self.bending?.info() ?? { on: false }
@@ -15760,6 +15768,7 @@ export class Game {
         async v68Drop(url: string) {
           return dropV68(await (await fetch(url)).blob(), 'V68.glb')
         },
+        /** Trial (Tim 16 Dec): the foe's fight rhythm: its beat and counts */
         trialInfo() {
           const b = self.trialBeat
           return { on: !!b, phase: b?.phase ?? null, hold: b ? +b.hold.toFixed(2) : 0, elemT: b ? +b.elemT.toFixed(2) : 0, ...self.trialStats, techs: self.botTechs, kits: self.botKits, bot: { ...self.botStats } }

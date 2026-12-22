@@ -19,6 +19,8 @@ export interface Listed {
   plain?: boolean
 }
 
+const stoneOnly = (c: Listed): boolean => c.bends.length === 1 && c.bends[0] === 'stone'
+
 /**
  * Trial 2's player wears V68 when it is there, else the character of their element, else one that says nothing about
  * elements; the foe wears the character of its own element, never V68. Earth, on either side, is the stone bender before
@@ -27,7 +29,6 @@ export interface Listed {
  * Trial 2 stay there. Never the one somebody else has (`taken`). Null: the game's own captain.
  */
 export function pickCharacter(list: readonly Listed[], el: ElementId, who: Wearer, taken: string | null = null): string | null {
-  const stoneOnly = (c: Listed) => c.bends.length === 1 && c.bends[0] === 'stone'
   const can = list.filter((c) => c.state !== 'bad' && c.id !== taken)
   const own = can.filter((c) => c.id !== MAIN && c.bends.some((b) => BENDS[el].includes(b)))
   // (the one that bends the fewest others is the most its element's own)
@@ -36,6 +37,13 @@ export function pickCharacter(list: readonly Listed[], el: ElementId, who: Weare
   const mine = own.find(stoneOnly) ?? own[0]
   if (who === 'foe') return mine?.id ?? null
   return (can.find((c) => c.id === MAIN) ?? mine ?? can.find((c) => !c.bends.length))?.id ?? null
+}
+
+/** What to call the character Trial 2's player will wear, or null for the game's own captain. */
+export function wornName(list: readonly (Listed & { name: string })[], el: ElementId): string | null {
+  const id = pickCharacter(list, el, 'player')
+  const c = list.find((o) => o.id === id)
+  return !c ? null : c.id === MAIN || stoneOnly(c) ? 'V68' : c.name
 }
 
 /**

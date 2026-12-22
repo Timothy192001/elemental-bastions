@@ -22,6 +22,8 @@ import { standInClip, timeFollows } from './motion-plans.ts'
 /** What the game does for a cue that is not made of particles. */
 export interface StageHost {
   kit: CueKit
+  /** running water under this fighter's feet; false where nothing draws it (then particles have to do) */
+  column(cap: Captain): boolean
   ground(x: number, z: number): number
   /** a footfall (`size` 0..1), the rush of a limb through the air, the camera, the held breath of a hard blow */
   step(cap: Captain, x: number, z: number, size: number): void
@@ -149,7 +151,7 @@ export class MotionStage {
     else if (cue.kind === 'swish') h.swish(cap, x, y, z, cue.size)
     else if (cue.kind === 'shake') h.shake(x, z, cue.size)
     else if (cue.kind === 'stop') h.stop(cap, cue.size)
-    else showCue(h.kit, cue.kind, x, y, z, h.ground(x, z), yaw, cue.size)
+    else if (cue.kind !== 'column' || !h.column(cap)) showCue(h.kit, cue.kind, x, y, z, h.ground(x, z), yaw, cue.size)
   }
 
   private wardrobe(id: string | null): Wardrobe {

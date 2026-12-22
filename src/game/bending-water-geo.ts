@@ -392,7 +392,11 @@ export function strandBatch(scene: THREE.Scene, shared: WaterShared, max: number
       vec3 c = q * q * q * iP0.xyz + 3.0 * q * q * u * iP1.xyz + 3.0 * q * u * u * iP2.xyz + u * u * u * iP3.xyz;
       vec3 d = 3.0 * (q * q * (iP1.xyz - iP0.xyz) + 2.0 * q * u * (iP2.xyz - iP1.xyz) + u * u * (iP3.xyz - iP2.xyz));
       d /= max(length(d), 1e-4);
-      vec3 side = normalize(cross(abs(d.y) > 0.94 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0), d));
+      // across the plane the curve bends in: the tube never turns over where it comes round from upright to leaning
+      vec3 far = iP3.xyz - iP0.xyz;
+      vec3 bend = cross(iP1.xyz + iP2.xyz - 2.0 * iP0.xyz, far);
+      bend -= d * dot(bend, d);
+      vec3 side = dot(bend, bend) > 0.002 * dot(far, far) * dot(far, far) ? normalize(bend) : normalize(cross(abs(d.y) > 0.94 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0), d));
       vec3 up = cross(d, side);
       float seed = iP0.w;
       float run = u * iP3.w - uTime * iS.x;

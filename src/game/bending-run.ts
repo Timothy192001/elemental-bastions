@@ -156,6 +156,7 @@ export class BendRunner {
   readonly input = new BendInput()
   private readonly hud: BendHud
   private readonly looks: BendLook[]
+  private readonly water: BendWaterVisuals
   /** the player, then the foe; empty when Trial 2 is not being played */
   private sides: Side[] = []
   private bodies: BendBody[] = []
@@ -182,7 +183,8 @@ export class BendRunner {
     private host: BendHost,
     parent: HTMLElement,
   ) {
-    this.looks = [new BendEarthVisuals(kit), new BendWaterVisuals(kit)]
+    this.water = new BendWaterVisuals(kit)
+    this.looks = [new BendEarthVisuals(kit), this.water]
     this.hud = new BendHud(parent, this.input)
   }
 
@@ -538,6 +540,12 @@ export class BendRunner {
   shows(id: number): boolean {
     const s = this.sides.find((v) => v.actor.id === id)
     return !!s && s.f.state.id !== null && s.left !== s.f.state.serial
+  }
+
+  /** Water shoots up under a fighter's feet (a water bender's second jump); false while there is no bending. */
+  spout(id: number): boolean {
+    if (this.on) this.water.spout(id, this.host)
+    return this.on
   }
 
   /** Held fast in ice: the body stops where it is (until a Break-Free moves it again). */

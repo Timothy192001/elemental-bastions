@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { BEND_FOLLOW } from './bending-follow.ts'
 import { BEND_MOVES, markFrame, type BendMoveId } from './bending-moves.ts'
 import { planBook } from './bending.ts'
-import { libraryMode, pickCharacter } from './motion-cast.ts'
+import { libraryMode, pickCharacter, wornName } from './motion-cast.ts'
 import { timeFollows, type PlanClip } from './motion-plans.ts'
 import type { Bend } from './motion-roles.ts'
 
@@ -43,6 +43,18 @@ import type { Bend } from './motion-roles.ts'
   // the specialist before the one that does everything
   assert.equal(pickCharacter([c('sage', ['earth', 'water', 'fire', 'air']), c('fire', ['fire'])], 'fire', 'foe'), 'fire')
   assert.equal(pickCharacter([], 'earth', 'player'), null)
+}
+
+// ---- what the setup calls them: the hooded stone bender of the bending library is V68
+{
+  const list = [
+    { id: 'stone', name: 'Stone', bends: ['stone' as const], state: 'waiting' },
+    { id: 'water', name: 'Water', bends: ['water' as const], state: 'waiting' },
+  ]
+  assert.equal(wornName(list, 'earth'), 'V68')
+  assert.equal(wornName(list, 'water'), 'Water')
+  assert.equal(wornName([...list, { id: 'v68', name: 'My V68', bends: [], state: 'ready' }], 'water'), 'V68')
+  assert.equal(wornName([], 'earth'), null)
 }
 
 // ---- where the library moves the bodies
