@@ -4,6 +4,7 @@
 //   RUN=fight            the foe fights; the player presses random ready moves and walks; both healths over time
 // env: ROOT (dist; a path from the repo root, or absolute), PORT (47470), SIDE earth | water, SKILL, QUALITY (medium),
 //   VIEW=WxH (1280x800), PHONE=1 (844x390 touch), MOVES=slab-shot,dodge, SECS (fight, 60), PRACTICE=1,
+//   FOLLOW=1 (moves: the same button again as soon as the follow-up can be had; only its pictures are kept),
 //   V68=<file.glb> (served as models/V68.glb), SHOTS=<folder> (a strip of pictures of every move; STEP=0.12 s apart)
 const { chromium } = require('playwright')
 const http = require('http')
@@ -99,14 +100,22 @@ async function playMove(run, id, far) {
   }, [id])
   const log = { move: id, far, hp0: seen.hp, clips: new Set(), kinds: new Set(), busy: 0, y: 0, went: 0, spin: 0 }
   let t = 0
-  while (t < 3) {
-    const r = await B(([dt, n]) => {
+  let again = !env.FOLLOW // (the follow-up has begun)
+  while (t < (env.FOLLOW ? 4.2 : 3)) {
+    const r = await B(([dt, n, id, follow]) => {
       const H = window.__bastions
       const out = []
-      for (let i = 0; i < n; i++) { H.advanceSim(dt); out.push(H.trial2Info()) }
-      return out.map((v) => ({ move: v.me.move, frame: v.me.frame, clip: v.me.clip, free: v.me.free, x: v.me.x, z: v.me.z, y: v.me.y, spin: v.me.spin, hp: v.foe.hp, frozen: v.foe.frozen, kinds: v.things.map((k) => k.kind) }))
-    }, [1 / 60, Math.round(step * 60)])
+      for (let i = 0; i < n; i++) {
+        H.advanceSim(dt)
+        const v = H.trial2Info()
+        if (follow && v.me.next && !window.__again) { H.trial2Press(id); window.__again = true }
+        if (!v.me.move) window.__again = false
+        out.push(v)
+      }
+      return out.map((v) => ({ move: v.me.move, frame: v.me.frame, clip: v.me.clip, follow: v.me.follow, free: v.me.free, x: v.me.x, z: v.me.z, y: v.me.y, spin: v.me.spin, hp: v.foe.hp, frozen: v.foe.frozen, kinds: v.things.map((k) => k.kind) }))
+    }, [1 / 60, Math.round(step * 60), id, !!env.FOLLOW])
     for (const v of r) {
+      if (v.follow && !again) { again = true; log.at = +t.toFixed(2); log.before = +(log.hp0 - v.hp).toFixed(1) }
       t += 1 / 60
       if (v.clip) log.clips.add(v.clip)
       for (const k of v.kinds) log.kinds.add(k)
@@ -118,7 +127,7 @@ async function playMove(run, id, far) {
       log.hp = v.hp
       log.frozen = Math.max(log.frozen || 0, v.frozen)
     }
-    if (env.SHOTS && t < Number(env.UNTIL || 1.6)) {
+    if (env.SHOTS && again && t < (log.at || 0) + Number(env.UNTIL || 1.6)) {
       await B(() => window.__bastions.frameCost(1, false))
       const file = path.join(env.SHOTS, `${id}-${String(Math.round(t * 100)).padStart(3, '0')}.jpg`)
       await page.screenshot({ path: file, quality: 78, timeout: 180000 })

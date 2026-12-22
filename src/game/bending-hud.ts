@@ -75,6 +75,7 @@ const CSS = `
 .ebe-base{position:absolute;left:0;right:0;bottom:calc(max(10px,env(safe-area-inset-bottom))/var(--ebe-zoom,1));display:flex;flex-direction:column;align-items:center;gap:6px;zoom:var(--ebe-zoom,1)}
 .ebe-note{padding:4px 11px;border-radius:9px;background:rgba(92,20,12,.92);border:1px solid #ff9a7d;color:#ffe9e0;font-size:12.5px;opacity:0;transition:opacity .25s}
 .ebe-note.on{opacity:1;transition:none}
+.ebe-note.go{background:rgba(44,32,8,.92);border-color:#ffe08a;color:#fff0c4}
 .ebe-stam{display:flex;align-items:center;gap:8px;padding:4px 10px;border-radius:9px;background:var(--plate)}
 .ebe-stam span{letter-spacing:.09em;text-transform:uppercase;font-size:10px;color:#d8efbf}
 .ebe-stam div{position:relative;width:300px;height:9px;border-radius:5px;background:#3a362e;overflow:hidden}
@@ -571,7 +572,7 @@ export class BendHud {
     if (m.next && this.noT <= 0) {
       // (for as long as the window is open)
       this.note.textContent = `Again: ${m.next}`
-      this.note.classList.add('on')
+      this.note.classList.add('on', 'go')
       this.noteT = 0.45
     }
     if (cooling) {
@@ -660,6 +661,7 @@ export class BendHud {
     }
     this.noT = NO_TIME
     this.note.textContent = DENY_WORDS[why]
+    this.note.classList.remove('go')
     this.note.classList.add('on')
     this.noteT = NOTE_TIME
   }

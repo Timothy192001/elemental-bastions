@@ -96,3 +96,44 @@ npm run forge:check
 | `ice.spikes` | `gather` · `right` · `left` · `right` |
 | `water.tide.*` | `sphere` (gathers overhead) · `rush` (thrown forward) |
 | `breakfree` | `crack` · `burst` |
+
+## The second press
+
+In Trial 2 the same button pressed again, while the blow goes out, flows on into a second move. Eleven roles are used
+for these. Each needs one mark: its blow (any name; the first effect frame counts). Without the clip a stand-in plays.
+
+| First press | Second press | Role | Its blow |
+| --- | --- | --- | --- |
+| Splitstone | Ground Fissure | `earth.fissure` | the ground tears |
+| Stone Wall | Rock Shield Push | `earth.shield` | the push |
+| Slab Shot | Boulder Hurl | `earth.boulder` | it leaves the hands |
+| Rock Gauntlets (after the uppercut) | Gauntlet Hook | `earth.gauntlets.hook` | the fist lands |
+| Earth Block | Pillar Launch | `earth.pillar` | the pillar comes up |
+| Mountain Spikes | Spike Line | `stone.spikes.line` | the first spikes |
+| Stone Ride | Seismic Stomp | `earth.stomp` | the foot comes down |
+| Water Jet | Jet Sweep | `water.jet.sweep` | the water starts |
+| Ice Wall | Frost Nova | `ice.nova` | the ice breaks out |
+| Ice Spikes | Ice Barrage | `ice.spikes.barrage` | the first line |
+| Tidal Rush | Tsunami | `water.finisher` | the wave goes |
+
+`combo` on the first move's clip says when the second press counts; without it, from just after the blow to the end.
+
+## Effects on any clip
+
+These names work on **every** clip, also on a walk, a stop or a landing. The game sets them off on exactly the marked
+frame, at the feet or at the hands:
+
+`dust` · `grit` · `crack ground` · `flame` · `spark` · `splash` · `frost` · `mist` · `gust` · `leaves` · `swish` (sound) ·
+`step` (sound) · `shake` (camera) · `hit stop`
+
+Say where and how much in the same name: `big dust`, `flame hand r`, `small splash left hand`.
+
+```json
+{ "name": "Hard_Stop", "role": "stop", "fx": [{ "frame": 5, "name": "big dust" }, { "frame": 5, "name": "step" }] }
+```
+
+## How heavy a move feels
+
+`"shake": 0.5` (camera shake at the blow, 0 to 1) and `"hit_stop": 0.06` (seconds the picture holds still) on a clip make
+its move heavier or lighter than usual. `stamina` and `cooldown` do the same for its price. The game keeps all four within
+sane bounds (cost at most double, never free). The usual numbers are in `src/game/motion-hooks.ts`.

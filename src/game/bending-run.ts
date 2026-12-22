@@ -13,8 +13,9 @@ import type { CueAt } from './element-sfx.ts'
 import type { PadStyle } from './gamepad.ts'
 import type { Difficulty } from './bot-skill.ts'
 import type { MoveState } from './move.ts'
-import { BENDING, hudState, press, untouchable, type BendCtx, type BendState, type PlanBook } from './bending.ts'
-import { BEND_ORDER, type BendMoveId, type BendPlan } from './bending-moves.ts'
+import { BENDING, followNow, hudState, press, untouchable, type BendCtx, type BendState, type PlanBook } from './bending.ts'
+import { BEND_FOLLOW } from './bending-follow.ts'
+import { BEND_ORDER, clipAt, type BendMoveId, type BendPlan } from './bending-moves.ts'
 import { clearBendWorld, coverBetween, hurtCover, keepOut, newBendWorld, stepBendWorld, type BendBody, type BendHit, type BendWorld, type ThingKind } from './bending-world.ts'
 import { FIGHT, aimYaw, askedMove, carryFighter, hopRide, newBendFighter, newCarry, resetBendFighter, stepFighter, strideNow, takeBlow, type BendCarry, type BendFighter, type BlowEffect } from './bending-fight.ts'
 import { newAiOut, newBendAi, stepBendAi, type AiOut, type AiSide, type AiView, type BendAi } from './bending-ai.ts'
@@ -607,7 +608,7 @@ export class BendRunner {
     const one = (s: Side) => {
       const st = s.f.state
       return {
-        id: s.actor.id, move: st.id, frame: +st.frame.toFixed(1), clip: st.plan?.clip ?? null, stamina: +st.stamina.toFixed(1), frozen: +st.frozen.toFixed(2), chill: st.chill,
+        id: s.actor.id, move: st.id, frame: +st.frame.toFixed(1), clip: st.plan ? clipAt(st.plan, st.frame, st.mirrored).clip : null, follow: st.follow, next: st.id && followNow(st) ? BEND_FOLLOW[st.id]!.name : null, lean: +s.f.lean.toFixed(2), stamina: +st.stamina.toFixed(1), frozen: +st.frozen.toFixed(2), chill: st.chill,
         soak: +s.soak.toFixed(2), free: s.carry.free, carry: [+s.carry.vx.toFixed(2), +s.carry.vz.toFixed(2), +s.carry.y.toFixed(2)], spin: +s.f.spin.toFixed(2),
         hp: +s.actor.hp.toFixed(1), stun: +s.actor.stunT.toFixed(2), x: +s.actor.x.toFixed(2), z: +s.actor.z.toFixed(2), y: +s.actor.mv.y.toFixed(2), yaw: +s.actor.yaw.toFixed(2),
         immune: untouchable(st), denied: st.deniedT < 1 ? st.denied : null, plans: Object.fromEntries(Object.entries(st.book).map(([k, p]) => [k, p.clip])),
