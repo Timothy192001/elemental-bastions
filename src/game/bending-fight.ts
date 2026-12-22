@@ -1,0 +1,278 @@
+// Trial 2: one fighter's side of a bending duel, joined up: the controller (`bending.ts`) says when, the world
+// (`bending-world.ts`) does what the marks mean, and this file says where a move carries the body, which way it faces,
+// and what a blow does to a move under way. Pure: no DOM, no three.js. The game (`bending-run.ts`) and the balance
+// runs (`bending-sim.ts`) both go through here, so a simulated fight follows the same rules as a played one.
+
+import { armoured, chillBy, newBend, newBendStep, planBook, released, resetBend, stepBend, struck, thaw, untouchable, type BendCtx, type BendState, type BendStep, type PlanBook } from './bending.ts'
+import { FPS, markFrame, pathAt, type BendMark, type BendMoveId, type PathAt } from './bending-moves.ts'
+import { SHAPE, castMark, driveRide, forward, freezeOn, meltPrison, rideAt, stopMove, type BendBody, type BendHit, type BendWorld } from './bending-world.ts'
+
+export const FIGHT = {
+  /** both fighters start a round with this much health */
+  health: 220,
+  /** seconds a hard blow stops a fighter (it also breaks the move they were making) */
+  stagger: 0.34,
+  /** radians a second a move turns to keep the foe in front, until its `aim` frame */
+  turn: 10,
+  /** Dodge: metres it carries the fighter */
+  dodge: 3.7,
+  /** a striking step stops this far from the foe's middle (m) */
+  gap: 1.3,
+  ride: {
+    /** radians a second the slab can be steered */
+    steer: 2.5,
+    /** how hard a hopping slab falls back (m/s2) */
+    gravity: 17,
+  },
+  /** how much of a walking foe's way a shot allows for (1 = all of it) */
+  lead: { player: 0.65, recruit: 0.15, samurai: 0.45, shogun: 0.75 },
+  /** water slows the legs: for this long (s), to this share of the usual speed */
+  soak: { time: 1.4, slow: 0.72 },
+} as const
+
+export interface BendFighter {
+  body: BendBody
+  state: BendState
+  step: BendStep
+  /** the way a ridden slab is going (radians), and its hop: height (m) and speed (m/s) */
+  rideYaw: number
+  hopY: number
+  hopV: number
+  /** how far round the clip has turned the body (radians) and how high it holds it (m): for the drawing */
+  spin: number
+  /** metres of a striking step still to go */
+  lunge: number
+  /** in ice at the last tick (tells when it melted by itself) */
+  iced: boolean
+}
+
+export function newBendFighter(id: number, side: number, book: PlanBook = planBook()): BendFighter {
+  return {
+    body: { id, side, x: 0, z: 0, y: 0, r: 0.55, tall: 1.8, yaw: 0, alive: true, immune: false, frozen: false },
+    state: newBend(book), step: newBendStep(), rideYaw: 0, hopY: 0, hopV: 0, spin: 0, lunge: 0, iced: false,
+  }
+}
+
+/** A new round for this fighter: full stamina, nothing under way. */
+export function resetBendFighter(f: BendFighter): void {
+  resetBend(f.state)
+  f.hopY = f.hopV = f.spin = f.lunge = 0
+  f.iced = false
+  f.body.immune = f.body.frozen = false
+  f.body.alive = true
+}
+
+const PI2 = Math.PI * 2
+
+/** `from` turned toward `to` by at most `most` radians. */
+export function turnTo(from: number, to: number, most: number): number {
+  let d = (to - from) % PI2
+  if (d > Math.PI) d -= PI2
+  if (d < -Math.PI) d += PI2
+  return from + Math.max(-most, Math.min(most, d))
+}
+
+/** How fast what a move throws travels (m/s): how far ahead of a walking foe to aim. */
+const FLIES: Partial<Record<BendMoveId, number>> = {
+  'slab-shot': SHAPE.slab.speed,
+  'ice-spikes': SHAPE.iceline.speed,
+  'tidal-rush': SHAPE.tide.speed,
+  // the rows march out one after the other
+  'mountain-spikes': (SHAPE.spikes.rows[1][0] - SHAPE.spikes.rows[0][0]) / SHAPE.spikes.gap,
+}
+
+/** The way to face for a move at a foe who is walking (vx, vz); `lead` = how much of their walk to allow for. */
+export function aimYaw(id: BendMoveId | null, x: number, z: number, foe: { x: number; z: number; vx: number; vz: number }, lead: number): number {
+  let tx = foe.x
+  let tz = foe.z
+  const v = id ? FLIES[id] : undefined
+  if (v && lead > 0) {
+    const t = Math.hypot(tx - x, tz - z) / v
+    tx += foe.vx * t * lead
+    tz += foe.vz * t * lead
+  }
+  return Math.atan2(tx - x, tz - z)
+}
+
+/**
+ * One tick of a fighter's bending: the controller, the marks that fall due, the way the body faces. `aim` is the way
+ * to the foe (`aimYaw`); `bodies` is everyone on the field. Call it for each fighter before the world's own step.
+ */
+export function stepFighter(w: BendWorld, f: BendFighter, dt: number, ctx: BendCtx, aim: number, bodies: readonly BendBody[]): BendStep {
+  const s = f.state
+  const b = f.body
+  const out = stepBend(s, dt, ctx, aim, f.step)
+  if (out.cut) stopMove(w, b.id, out.cut)
+  if (out.started) {
+    f.rideYaw = s.yaw
+    f.hopY = f.hopV = f.lunge = 0
+  }
+  if (s.id && s.plan) {
+    // a move follows the foe until it lets fly; a dodge and a ride go their own way
+    if (s.id === 'stone-ride') {
+      if (s.frame < markFrame(s.plan, 'go')) f.rideYaw = s.yaw = turnTo(s.yaw, aim, FIGHT.turn * dt)
+      else s.yaw = f.rideYaw
+    } else if (s.frame < s.plan.aim && s.id !== 'break-free') s.yaw = turnTo(s.yaw, aim, FIGHT.turn * dt)
+    b.yaw = s.yaw
+    f.spin = (pathAt(s.plan, s.frame, s.mirrored, PATH).turn * Math.PI) / 180
+  } else f.spin = 0
+  b.immune = untouchable(s)
+  b.frozen = s.frozen > 0
+  for (const m of out.marks) {
+    castMark(w, b, m.id, m.mark, s.yaw, bodies)
+    if (m.mark === 'burst') {
+      thaw(s, true)
+      b.frozen = false
+      b.immune = true
+    }
+  }
+  // whatever a move was still holding when it ran out falls apart
+  if (out.ended) stopMove(w, b.id, out.ended)
+  if (f.iced && s.frozen <= 0) meltPrison(w, b.id, false)
+  f.iced = s.frozen > 0
+  return out
+}
+
+const PATH: PathAt = { fwd: 0, left: 0, up: 0, turn: 0 }
+const PATH0: PathAt = { fwd: 0, left: 0, up: 0, turn: 0 }
+
+export interface BendCarry {
+  /** no move holds the feet: the fighter walks, jumps and falls by the game's own rules */
+  free: boolean
+  /** the speed the move gives the body (m/s) */
+  vx: number
+  vz: number
+  /** the height the move holds the feet at (m above the ground), or -1: the game's own */
+  y: number
+}
+
+export function newCarry(): BendCarry {
+  return { free: true, vx: 0, vz: 0, y: -1 }
+}
+
+/** The steps a move takes toward the foe: from one mark to another, at most so many metres. */
+const STEPS: Partial<Record<BendMoveId, readonly { from: BendMark; to: BendMark; more: number; max: number; gap: number }[]>> = {
+  'rock-gauntlets': [
+    { from: 'gauntlets', to: 'uppercut', more: 0, max: SHAPE.uppercut.step, gap: FIGHT.gap },
+    { from: 'uppercut', to: 'hammer', more: 0, max: SHAPE.hammer.step, gap: FIGHT.gap },
+  ],
+  'tidal-rush': [{ from: 'lunge', to: 'surge', more: 9, max: SHAPE.tide.step, gap: 2.4 }],
+}
+
+/**
+ * Where the move under way takes the body this tick. Call it after `stepFighter`; the caller moves the body by
+ * (vx, vz) through its own collision. (wishX, wishZ) is the way the stick points (0..1), `foe` whom a striking step
+ * closes on.
+ */
+export function carryFighter(w: BendWorld, f: BendFighter, dt: number, wishX: number, wishZ: number, foe: { x: number; z: number } | null, out: BendCarry): BendCarry {
+  const s = f.state
+  out.vx = out.vz = 0
+  out.y = -1
+  out.free = false
+  if (s.frozen > 0) return out
+  if (!s.id || !s.plan) {
+    out.free = true
+    return out
+  }
+  const p = s.plan
+  const rate = p.rate * FPS // frames a second
+  if (s.id === 'stone-ride') {
+    const go = markFrame(p, 'go')
+    const down = markFrame(p, 'down')
+    if (s.frame >= go && Math.hypot(wishX, wishZ) > 0.3) f.rideYaw = turnTo(f.rideYaw, Math.atan2(wishX, wishZ), FIGHT.ride.steer * dt)
+    const r = rideAt(s.frame, go, markFrame(p, 'brake'), down)
+    out.vx = Math.sin(f.rideYaw) * SHAPE.ride.speed * r.speed
+    out.vz = Math.cos(f.rideYaw) * SHAPE.ride.speed * r.speed
+    if (f.hopV !== 0 || f.hopY > 0) {
+      f.hopV -= FIGHT.ride.gravity * dt
+      f.hopY = Math.max(0, f.hopY + f.hopV * dt)
+      if (f.hopY === 0) f.hopV = 0
+    }
+    out.y = s.frame >= markFrame(p, 'ride') && s.frame < down ? r.lift + f.hopY : f.hopY > 0 ? f.hopY : 0
+    driveRide(w, f.body.id, out.vx, out.vz)
+    out.free = s.frame >= down && released(s) && f.hopY === 0
+    if (out.free) out.y = -1
+    return out
+  }
+  if (s.id === 'dodge') {
+    // a hard push off that eases out by the time the fighter can be touched again
+    const a = 1
+    const b = markFrame(p, 'vulnerable') + 1
+    const u = Math.min(1, Math.max(0, (s.frame - a) / (b - a)))
+    if (u < 1) {
+      const v = ((1.9 * (1 - u) ** 0.9 * rate) / (b - a)) * FIGHT.dodge
+      out.vx = s.dirX * v
+      out.vz = s.dirZ * v
+    }
+    out.free = released(s)
+    return out
+  }
+  if (released(s)) {
+    out.free = true
+    return out
+  }
+  // the clip's own small steps, so its planted feet do not slide
+  const d = forward(s.yaw)
+  const now = pathAt(p, s.frame, s.mirrored, PATH)
+  const was = pathAt(p, s.frame - rate * dt, s.mirrored, PATH0)
+  let ahead = (now.fwd - was.fwd) / dt
+  const left = (now.left - was.left) / dt
+  for (const step of STEPS[s.id] ?? []) {
+    const from = markFrame(p, step.from)
+    const to = markFrame(p, step.to) + step.more
+    if (s.frame < from || s.frame >= to) continue
+    if (s.frame - rate * dt < from) {
+      const far = foe ? Math.hypot(foe.x - f.body.x, foe.z - f.body.z) - step.gap : step.max
+      f.lunge = Math.max(0, Math.min(step.max, far))
+    }
+    const go = Math.min(f.lunge, (f.lunge * rate * dt) / Math.max(rate * dt, to - s.frame))
+    f.lunge -= go
+    ahead = Math.max(ahead, go / dt)
+  }
+  out.vx = d.x * ahead + Math.cos(s.yaw) * left
+  out.vz = d.z * ahead - Math.sin(s.yaw) * left
+  return out
+}
+
+/** Jump while riding: the slab hops. Returns whether it did. */
+export function hopRide(f: BendFighter): boolean {
+  const s = f.state
+  if (s.id !== 'stone-ride' || !s.plan || f.hopY > 0) return false
+  if (s.frame < markFrame(s.plan, 'go') || s.frame > markFrame(s.plan, 'brake')) return false
+  f.hopV = SHAPE.ride.hop
+  return true
+}
+
+export interface BlowEffect {
+  /** the move the blow broke, or null */
+  broke: BendMoveId | null
+  /** the ice closed round them */
+  froze: boolean
+  /** the ice they were in broke */
+  freed: boolean
+  /** how hard it moves them: 0 while a stone move's armour holds */
+  push: number
+  /** whether it stops them for a moment */
+  stagger: boolean
+}
+
+/** What a blow does to the fighter it lands on, besides the damage. */
+export function takeBlow(w: BendWorld, f: BendFighter, h: BendHit, side: number): BlowEffect {
+  const s = f.state
+  const firm = armoured(s)
+  if (h.shatter) {
+    thaw(s)
+    f.body.frozen = f.iced = false
+  }
+  const under = s.id
+  const broke = struck(s, h.heavy)
+  if (broke) stopMove(w, f.body.id, broke)
+  let froze = false
+  if (h.chill > 0 && chillBy(s, h.chill)) {
+    froze = true
+    if (under && !broke && under !== 'break-free') stopMove(w, f.body.id, under)
+    freezeOn(w, f.body, h.by, side)
+    f.body.frozen = f.iced = true
+  }
+  return { broke, froze, freed: h.shatter, push: firm ? 0.25 : 1, stagger: h.heavy && !firm && !froze }
+}
