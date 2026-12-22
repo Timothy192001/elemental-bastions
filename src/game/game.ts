@@ -2206,6 +2206,7 @@ export class Game {
     this.phase = 'play'
     // 3, 2, 1, Hajime! (MASTER_PLAN 5.5); the test hook's skipIntro skips it too
     this.countT = this.introT >= 100 ? FLOW.count + FLOW.goHold : 0
+    if (this.countT === 0 && isDuelMode(this.mode.id) && !this.duelStill()) this.bow(0.35, player, this.duelFoe)
     el('btn-pause').hidden = false
     // the phone's short start card (the goal and the element note), in place of the text on screen
     showBrief(this.hud, this.objectiveText(), this.traitText())
@@ -7101,7 +7102,7 @@ export class Game {
     // (held fast in ice, the body stays as it was)
     if (!bent || !f.alive || !this.bending!.iced(f.id)) {
       anim.animator.update(dt, s)
-      if (f.alive) this.motion.cues(anim, f.drawYaw)
+      if (f.alive) this.motion.tick(anim, dt, f.drawYaw)
     }
     f.cast = ''
   }
@@ -9598,6 +9599,12 @@ export class Game {
     this.camYaw = Math.PI / 2
     this.bending?.round()
     this.duelHud?.say(this.duel && !this.duelStill() ? roundLabel(this.duel) : '')
+    if (!first && !this.duelStill()) this.bow(0.3, p, f)
+  }
+
+  /** The two bow to each other before a round, the winner after it (the motion library's `air.emote`). */
+  private bow(after: number, ...who: (Fighter | null | undefined)[]): void {
+    for (const g of who) if (g?.alive) this.motion.play(g.figure.anim, 'air.emote', after)
   }
 
   /** Practice (the Dojo, Trial 2's practice): no rounds and no clock. */
@@ -9632,6 +9639,7 @@ export class Game {
       this.duelHud?.say(w === 'draw' ? 'Draw' : (ps <= 0 || fs <= 0 ? 'K.O.' : 'Time') + (w === 'player' ? ' · You win the round' : ' · Round lost'))
       this.duelCallT = DUEL.outro
       this.sOff = null
+      if (w !== 'draw') this.bow(0.7, w === 'player' ? p : f)
     } else if (ev === 'next') this.duelRound(false)
     if (this.duelCallT > 0) {
       this.duelCallT -= dt
@@ -11345,7 +11353,7 @@ export class Game {
     const fx = Math.sin(yaw)
     const fz = Math.cos(yaw)
     this.pendingArt = { f: player, t: shape.windup, fx, fz, yaw }
-    player.cast = ART_CLIP[player.faction]
+    player.cast = this.motion.finisher(player.figure.anim, player.faction) ?? ART_CLIP[player.faction]
     player.castFaceT = shape.windup + 0.2
     player.castLead = shape.windup
     this.audio.duck(0.6)
@@ -13337,7 +13345,7 @@ export class Game {
     this.warSlamAt.set(f, this.matchTime + WARLORD.slam.windup + warlordSlamWait(Math.random()))
     const W = WARLORD.slam
     this.warSlam = { f, t: W.windup }
-    f.cast = ART_CLIP[f.bendEl]
+    f.cast = this.motion.finisher(f.figure.anim, f.bendEl) ?? ART_CLIP[f.bendEl]
     f.castFaceT = W.windup + 0.2
     f.castLead = W.windup
     f.bendCd = W.windup + 0.4

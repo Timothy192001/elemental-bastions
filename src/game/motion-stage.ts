@@ -14,6 +14,7 @@ import { pickCharacter } from './motion-cast.ts'
 import { showCue, type CueKit } from './motion-cues.ts'
 import type { MotionDrive } from './motion-drive.ts'
 import { MarkWatch, cueOf, type Cue, type CueSpot } from './motion-hooks.ts'
+import type { RoleId } from './motion-roles.ts'
 import type { FullLibrary } from './motion-library.ts'
 import { forgeBody, forgeBook, forgeManifest, forgeReady, forgeRest, forgeSources, forgeStatus, loadForge, onForge } from './motion-loader.ts'
 import { standInClip, timeFollows } from './motion-plans.ts'
@@ -30,6 +31,8 @@ export interface StageHost {
 }
 
 const PARTS: Record<CueSpot, readonly BendPart[]> = { feet: ['footL', 'footR'], handL: ['handL'], handR: ['handR'], hands: ['handL', 'handR'], body: ['chest'] }
+/** the strongest blow of each element: what its Art looks like when an export has the clip */
+const FINISHER: Record<ElementId, RoleId> = { earth: 'earth.finisher', water: 'water.finisher', fire: 'fire.finisher', air: 'air.slam' }
 const AT = new THREE.Vector3()
 const PART = new THREE.Vector3()
 
@@ -43,6 +46,7 @@ export class MotionStage {
   private readonly who = new WeakMap<THREE.Object3D, string>()
   private readonly without = new WeakSet<THREE.Object3D>()
   private readonly watch = new WeakMap<MotionDrive, MarkWatch>()
+  private readonly waiting = new WeakMap<MotionDrive, { role: RoleId; t: number }>()
   private books: { from: PlanBook; lib: FullLibrary; version: number; book: PlanBook }[] = []
 
   constructor(private readonly host: StageHost) {
@@ -100,15 +104,32 @@ export class MotionStage {
     return book
   }
 
-  /** Once a tick for every body that was posed: the effects its clip marks on this frame. */
-  cues(cap: Captain, yaw: number): void {
+  /** Have a body do something by itself, `after` seconds from now (the bow before a round); a move or a hit cuts it. */
+  play(cap: Captain | null | undefined, role: RoleId, after = 0): void {
+    const m = cap?.animator.motion
+    if (m) this.waiting.set(m, { role, t: after })
+  }
+
+  /** An export's clip for this element's strongest blow, or null. */
+  finisher(cap: Captain | null | undefined, el: ElementId): RoleId | null {
+    return cap?.animator.motion?.body.lib.real(FINISHER[el]) ? FINISHER[el] : null
+  }
+
+  /** Once a frame for every body that was posed: what it was told to do, and the effects its clip marks now. */
+  tick(cap: Captain, dt: number, yaw: number): void {
     const m = cap.animator.motion
     if (!m) return
+    const next = this.waiting.get(m)
+    if (next && (next.t -= dt) <= 0) {
+      this.waiting.delete(m)
+      m.body.event({ kind: 'play', role: next.role })
+    }
     let w = this.watch.get(m)
     if (!w) this.watch.set(m, (w = new MarkWatch()))
     const { clip, t } = m.shown
-    w.step(clip, t, (mark) => {
-      const cue = cueOf(mark.name)
+    w.step(clip, t, (mark, of) => {
+      // (a stand-in's marks are only the library's own timing: the game shows its moves' effects itself)
+      const cue = of.from === 'made' ? null : cueOf(mark.name)
       if (cue) this.show(cap, cue, yaw)
     })
   }
