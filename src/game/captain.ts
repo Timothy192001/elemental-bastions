@@ -20,6 +20,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
+import type { MotionDrive } from './motion-drive.ts'
 import type { ElementId } from './elements.ts'
 import { MOVE, type FlightKind } from './move.ts'
 import { STORM, WIND, gustAt } from './wind.ts'
@@ -273,6 +274,8 @@ export interface BendShow {
   serial: number
   /** how high over its own floor the whole body is held (m): a leap, where the game carries it further than it steps */
   lift: number
+  /** how much of the legs the move leaves to the walk (0 = none; only bodies of the motion library can, motion-drive.ts) */
+  legs?: number
 }
 
 export function makeCaptainState(): CaptainState {
@@ -744,8 +747,39 @@ export class CaptainAnimator {
   /** Drawn at the crowd level (set each frame by game.ts): skip feet, hands, face and hanging-armour springs. */
   lite = false
 
+  /** The 100-clip motion library's body (motion-drive.ts), or null: the mixer and the layers below, as ever. Set, it poses
+   *  every bone and this class only adds what hangs, glows and looks. Take it off with `restartCaptain`. */
+  motion: MotionDrive | null = null
+  private driven(dt: number, s: CaptainState, m: MotionDrive): void {
+    this.spun = false
+    const up = this.root.parent ?? this.root
+    up.updateWorldMatrix(true, false)
+    const e = up.matrixWorld.elements
+    m.follow(e[12], e[13], e[14], Math.atan2(e[8], e[10]), dt)
+    m.element = this.element
+    m.cut = s.comboStep >= 0 ? CUTS[this.element][s.comboStep].clip : ''
+    m.update(dt, s)
+    // what glow, face, hands and the test hooks ask about
+    this.bendOn = m.casting
+    this.overKey = m.playing && `bend-${m.playing}`
+    this.overUntil = m.playing ? 1 : 0
+    this.look = m.look
+    this.exert = stepExertion(this.exert, dt, { speed: s.speed, grounded: s.grounded && !s.flying, fighting: m.casting, hurt: s.hurt || s.stunned || s.staggered })
+    if (this.lite) return
+    for (const h of this.hands) h.update(m.hand, 1 - Math.exp(-22 * dt))
+    m.body.writeFingers(m.fingers)
+    if (this.hang.length > 0) {
+      this.root.updateMatrixWorld(true)
+      this.airflow(s, dt)
+      for (const sp of this.hang) sp.update(dt, this.air)
+    }
+    this.glowEmblem(dt, s)
+    this.face?.update(dt, s, m.look, m.casting, 0, this.exert)
+  }
+
   update(dt: number, s: CaptainState): void {
     if (dt <= 0) return
+    if (this.motion) return this.driven(dt, s, this.motion)
     // the flip / twist turned the whole model last frame: put it back first
     if (this.spun) {
       this.root.quaternion.copy(this.rootQ0)
