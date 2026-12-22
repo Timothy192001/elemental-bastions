@@ -12,7 +12,7 @@
  * Pure, no allocation per tick, tested in motion-graph.test.ts.
  */
 import { clipTime, mirrorClip, rootStep, samplePose, sampleRoot, travels, type PoseClip } from './motion-clip.ts'
-import { AIR, CLIP, FEET_SIZE, footPath, GAIT, Legs, legsWant, phaseTime, sampleFeet, STAND, type FootPath } from './motion-legs.ts'
+import { AIR, CLIP, FEET_SIZE, footPath, GAIT, Legs, legsWant, phaseTime, sampleFeet, STAND, standPace, type FootPath } from './motion-legs.ts'
 import { clamp, clamp01, quatMul, quatMulInv, quatTurn, ramp, smooth, springTo, wrap, type Spring } from './motion-math.ts'
 import { addPose, copyPose, diffPose, Inertia, layerPose, makePose, mixPose, parentTurn, ROOT_TURN, turnBone, type Pose } from './motion-pose.ts'
 import { BONE, makeMask, MASK, PARENT, type Mask } from './motion-rig.ts'
@@ -29,11 +29,19 @@ export const GRAPH = {
     ease: 0.09,
     /** the clips may play this much slower or faster than they were made (times) */
     slow: 0.75,
-    fast: 1.35,
+    fast: 1.4,
     /** ... and the feet's travel be stretched at most this much for the rest */
-    stretch: 1.6,
-    /** how much of the fighting stance the arms and chest keep while the legs run (0..1) */
-    arms: 0.42,
+    stretch: 1.5,
+    /** strides a second a person takes at v m/s: a v / (v + b); how far a clip's own stride gives way to that (0..1) */
+    often: [1.85, 1.35, 0.65],
+    /** the share of a stride each foot of a runner stands for at v m/s: a - b v, no less than the last (a clip that
+     *  stands longer keeps its own) */
+    duty: [0.42, 0.028, 0.2],
+    /** a leap that is cut short rises less: this times as much as it is shorter, no less than the second */
+    bounce: [1.15, 0.4],
+    /** how much of the fighting stance arms and chest keep while the legs run (0..1): straight ahead, sideways and
+     *  back; nothing of it in a sprint */
+    arms: [0.1, 0.7],
   },
   /** a figure carried faster than the second (m/s) gives its legs back wholly, slower than the first not at all */
   carried: { from: 0.35, to: 1.3, ease: 0.1 },
@@ -67,6 +75,8 @@ const SPRINT = 8
 interface Gait {
   m: MotionClip
   path: FootPath
+  /** the lowest its hips come (leg lengths) */
+  low: number
   /** metres one turn of it covers, and which way */
   step: number
   dx: number
@@ -137,6 +147,9 @@ class Graph implements FullGraph {
   private phase = 0
   /** turns a second now */
   private pace = 0
+  /** the share of a stride each running foot stands for, and what is left of the clips' rise and fall */
+  private duty = 0
+  private bounce = 1
   private readonly sx: Spring = { x: 0, v: 0 }
   private readonly sz: Spring = { x: 0, v: 0 }
   private readonly sprintW: Spring = { x: 0, v: 0 }
@@ -162,6 +175,8 @@ class Graph implements FullGraph {
   private readonly act = new Playing()
   private actKind: 'evade' | 'hit' | 'knockback' | 'fall' | 'lie' | 'kipup' | 'roll' | 'play' | 'die' = 'play'
   private actLie = 0
+  /** seconds from a fall's beginning to the kip-up, where the game asks for it */
+  private actUp = Infinity
   private actFree = false
   // ---- in the air
   private air = false
@@ -250,7 +265,9 @@ class Graph implements FullGraph {
     const seconds = Math.max(0.2, path.seconds)
     // a clip that was made for one way and stands in for another still goes that way: its feet are turned (stride warping)
     const s = Math.max(0.4, path.speed)
-    return { m, path, step: s * seconds, dx: path.speed > 0.2 ? path.vx / path.speed : DIR_X[dir], dz: path.speed > 0.2 ? path.vz / path.speed : DIR_Z[dir], pace: 1 / seconds }
+    let low = Infinity
+    for (let f = 0; f < m.clip.frames; f++) low = Math.min(low, m.clip.hips[f * 3 + 1] + path.sink[f] / this.lib.rest.leg)
+    return { m, path, low, step: s * seconds, dx: path.speed > 0.2 ? path.vx / path.speed : DIR_X[dir], dz: path.speed > 0.2 ? path.vz / path.speed : DIR_Z[dir], pace: 1 / seconds }
   }
 
   private setStance(bend: Bend): void {
@@ -309,6 +326,8 @@ class Graph implements FullGraph {
       case 'knockdown':
         this.begin('fall', lib.get('knockdown'), 0, B.hit)
         this.actLie = Math.max(0, e.lie)
+        // up again when the game says so: the kip-up starts early enough for that
+        this.actUp = e.seconds ? Math.max(0.3, e.seconds - lib.get('kipup').clip.duration) : Infinity
         break
       case 'die':
         this.begin('die', lib.get('knockdown'), 0, B.hit)
@@ -455,7 +474,7 @@ class Graph implements FullGraph {
     if (this.moving && this.still < 0.5) for (let i = 0; i < GAITS; i++) if (g < 0 || this.w[i] > this.w[g]) g = i
     if (g >= 0) {
       shown.clip = this.gaits[g].m
-      shown.t = phaseTime(this.gaits[g].path, this.phase)
+      shown.t = phaseTime(this.gaits[g].path, this.phase, this.duty)
     } else {
       shown.clip = this.stance
       shown.t = clipTime(this.stance.clip, this.restT)
@@ -710,16 +729,11 @@ class Graph implements FullGraph {
     const { act } = this
     const end = act.m!.clip.duration
     const B = GRAPH.blend
-    if (this.actKind === 'lie') {
-      this.actLie -= this.lastDt
-      if (this.actLie <= 0) {
-        const m = this.lib.get('kipup')
-        this.begin('kipup', m, 0, 0.12)
-      }
-      return
-    }
-    if (this.actKind === 'fall' && act.t >= end) {
-      this.actKind = 'lie'
+    if (this.actKind === 'lie' || this.actKind === 'fall') {
+      this.actUp -= this.lastDt
+      if (this.actKind === 'lie') this.actLie -= this.lastDt
+      else if (act.t >= end) this.actKind = 'lie'
+      if (this.actUp <= 0 || (this.actUp === Infinity && this.actKind === 'lie' && this.actLie <= 0)) this.begin('kipup', this.lib.get('kipup'), 0, 0.12)
       return
     }
     if (this.actKind === 'die') return
@@ -751,7 +765,7 @@ class Graph implements FullGraph {
       for (let i = 0; i < GAITS; i++) {
         if (w[i] < 0.02) continue
         const g = this.gaits[i]
-        sampleFeet(feetB, g.path, phaseTime(g.path, u))
+        sampleFeet(feetB, g.path, phaseTime(g.path, u, this.duty))
         for (let k = 0; k < FEET_SIZE; k++) feetA[k] += feetB[k] * w[i]
       }
       let cost = 0
@@ -812,27 +826,46 @@ class Graph implements FullGraph {
     this.weigh(this.sx.x, this.sz.x, clamp01(this.sprintW.x))
     // the stride all of them make together, and how often
     const { w, gaits } = this
+    const v = this.speed
+    this.duty = Math.max(G.duty[2], G.duty[0] - G.duty[1] * v)
     let x = 0
     let z = 0
     let pace = 0
+    let fx = 0
+    let fz = 0
+    let air = 0
+    let less = 0
     for (let i = 0; i < GAITS; i++) {
+      if (w[i] <= 0) continue
       const g = gaits[i]
-      x += w[i] * g.step * g.dx
-      z += w[i] * g.step * g.dz
+      const k = w[i] * g.step
+      x += k * g.dx
+      z += k * g.dz
       pace += w[i] * g.pace
+      // what its standing feet cover in one stride at the pace they play at
+      const s = standPace(g.path, this.duty)
+      fx += k * s * g.dx
+      fz += k * s * g.dz
+      const own = 1 - g.path.stands[0] - g.path.stands[1]
+      if (own > 0) {
+        air += w[i] * own * g.path.seconds
+        less += w[i] * Math.max(0, 1 - Math.max(own < 1 ? 1 - own : 0, this.duty * 2))
+      }
     }
     const stride = Math.hypot(x, z)
-    const v = this.speed
-    if (stride < 0.05 || pace <= 0) {
+    const foot = Math.hypot(fx, fz)
+    if (stride < 0.05 || foot < 0.05 || pace <= 0) {
       this.pace = 0
       return
     }
-    // turning over as often as the real speed needs, within reason; the feet's reach makes up the rest
+    // turning over as often as the real speed and a person's legs ask for; the feet's reach makes up the rest
     const slow = G.slow * ramp(v, 0, 0.8)
-    this.pace = v < 0.02 ? 0 : clamp(v / stride, slow * pace, G.fast * pace)
+    const often = (G.often[0] * v) / (v + G.often[1])
+    this.pace = v < 0.02 ? 0 : clamp(v / stride + (often - v / stride) * G.often[2], slow * pace, G.fast * pace)
     this.phase += this.pace * h
     this.phase -= Math.floor(this.phase)
-    const per = this.pace > 1e-3 ? 1 / (this.pace * stride) : 0
+    this.bounce = air > 0.01 && this.pace > 0 ? clamp((G.bounce[0] * less) / (this.pace * air), G.bounce[1], 1) : 1
+    const per = this.pace > 1e-3 ? 1 / (this.pace * foot) : 0
     let tx = input.vx * per
     let tz = input.vz * per
     const l = Math.hypot(tx, tz)
@@ -942,16 +975,19 @@ class Graph implements FullGraph {
       for (let i = 0; i < GAITS; i++) {
         if (w[i] < 0.004) continue
         const g = gaits[i]
-        const at = phaseTime(g.path, u)
+        const at = phaseTime(g.path, u, this.duty)
         const s = sum > 0 ? this.b : o
         samplePose(s, g.m.clip, at)
         sampleFeet(this.feetA, g.path, at)
         s.hips[1] += this.feetA[14] / leg
+        // a leap cut short does not go as high
+        s.hips[1] = g.low + (s.hips[1] - g.low) * this.bounce
         sum += w[i]
         if (s !== o) mixPose(o, o, s, w[i] / sum)
       }
-      // the arms and chest keep some of the fighting stance
-      const k = GRAPH.gait.arms * this.readyK * (1 - clamp01(this.sprintW.x)) * (1 - rest)
+      // the arms and chest keep some of the fighting stance: a guard kept up sideways and backward
+      const A = GRAPH.gait.arms
+      const k = (A[0] + (A[1] - A[0]) * (1 - w[0] - w[4])) * this.readyK * (1 - clamp01(this.sprintW.x)) * (1 - rest)
       if (k > 0.01 || rest > 0.001) {
         this.restPose(this.b, t)
         if (k > 0.01) layerPose(o, o, this.b, k)
@@ -1141,11 +1177,13 @@ class Graph implements FullGraph {
       sampleFeet(feetA, single.path!, single.t)
       l = feetA[12]
       r = feetA[13]
+      this.aimAt(single.path!, single.t)
       if (this.act.on) {
         kind = this.actFree ? AIR : CLIP
         this.ownSteps(single, h, 1)
       } else kind = this.wayKind === 'stop' && this.speed < 0.3 ? STAND : GAIT
     } else if (this.air) kind = AIR
+    else if (!this.moving) this.aimAt(this.stancePath, this.restT)
     else if (this.moving) {
       kind = GAIT
       warp = 1
@@ -1154,7 +1192,7 @@ class Graph implements FullGraph {
         const w = this.w[i] * (1 - this.still)
         if (w < 0.004) continue
         const g = this.gaits[i]
-        sampleFeet(feetB, g.path, phaseTime(g.path, this.phase))
+        sampleFeet(feetB, g.path, phaseTime(g.path, this.phase, this.duty))
         l += feetB[12] * w
         r += feetB[13] * w
       }
@@ -1167,8 +1205,10 @@ class Graph implements FullGraph {
         r = feetA[13] + (r - feetA[13]) * g
         warp *= g
         if (g < 0.5) {
-          kind = CLIP
-          this.ownSteps(over, h, 1 - g)
+          // a guard or a flinch only stands there: its feet are free to step; a move's own footing counts
+          kind = this.overKind === 'move' ? CLIP : STAND
+          this.aimAt(over.path!, over.t)
+          if (kind === CLIP) this.ownSteps(over, h, 1 - g)
         }
       }
     }
@@ -1180,6 +1220,17 @@ class Graph implements FullGraph {
     // the feet's way along the clips' stride becomes the figure's real one
     want.tx = want.ux + (this.tx.x - want.ux) * warp
     want.tz = want.uz + (this.tz.x - want.uz) * warp
+  }
+
+  /** Where a clip itself has its feet, for a body that stands on them. */
+  private aimAt(path: FootPath, t: number): void {
+    const { feetB, want } = this
+    sampleFeet(feetB, path, t)
+    for (let i = 0; i < 2; i++) {
+      want.goal[i * 3] = feetB[i * 6 + 3]
+      want.goal[i * 3 + 1] = feetB[i * 6 + 5]
+      want.goal[i * 3 + 2] = feetB[15 + i]
+    }
   }
 
   /** How a clip moves its own standing feet over the ground, and how fast it carries the figure. */

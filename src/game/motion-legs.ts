@@ -218,6 +218,8 @@ export interface FootPath {
   loop: boolean
   /** per frame: left ankle, left ball, right ankle, right ball (x, y, z in the figure's space, metres, travel taken out) */
   at: Float32Array
+  /** per frame and foot: which way it points (radians, by its own left, so toes hanging past straight down do not turn it) */
+  face: Float32Array
   /** per frame and foot: how surely it stands, 0..1 */
   down: Float32Array
   /** per frame: how deep the lowest sole is under the floor (m, never below 0): the body is held up by that much */
@@ -228,6 +230,8 @@ export interface FootPath {
   speed: number
   /** the shares of the clip at which the left and the right foot come down, -1 for a foot that never does */
   lands: [number, number]
+  /** ... and for how much of the clip each of them then stands */
+  stands: [number, number]
 }
 
 /** Sole points of a rig in its foot and toe bones' own spaces: heel and ball under the foot, the tip under the toes. */
@@ -235,12 +239,14 @@ interface Soles {
   heel: Float32Array
   ball: Float32Array
   toe: Float32Array
+  /** the foot's own left (a direction) */
+  left: Float32Array
 }
 const SOLES = new WeakMap<RigRest, Soles>()
 function solesOf(rest: RigRest): Soles {
   let s = SOLES.get(rest)
   if (s) return s
-  s = { heel: new Float32Array(6), ball: new Float32Array(6), toe: new Float32Array(6) }
+  s = { heel: new Float32Array(6), ball: new Float32Array(6), toe: new Float32Array(6), left: new Float32Array(6) }
   const j = makeJoints()
   const p = makePose()
   p.rot.set(rest.turn)
@@ -261,9 +267,18 @@ function solesOf(rest: RigRest): Soles {
     put(s.heel, b.foot, 0, -a[1], -FOOT.heel)
     put(s.ball, b.foot, c[0] - a[0], -a[1], c[2] - a[2])
     put(s.toe, b.ball, 0, -c[1], FOOT.toe)
+    // (square to the way the foot points at rest: its toes turn out a little)
+    const l = Math.hypot(c[0] - a[0], c[2] - a[2]) || 1
+    put(s.left, b.foot, (c[2] - a[2]) / l, 0, -(c[0] - a[0]) / l)
   }
   SOLES.set(rest, s)
   return s
+}
+
+/** Which way a foot points (figure space, radians): told by its own left, so it holds however far the toes hang. */
+function facing(j: Joints, s: Soles, side: number): number {
+  quatTurn(S, 9, j.turn, LEG_BONES[side].foot * 4, s.left[side * 3], s.left[side * 3 + 1], s.left[side * 3 + 2])
+  return Math.atan2(-S[11], S[9])
 }
 
 const S = new Float32Array(12)
@@ -290,15 +305,16 @@ const median = (v: number[]): number => {
   return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2
 }
 
-const PATHS = new WeakMap<PoseClip, WeakMap<RigRest, FootPath>>()
+const PATHS = [new WeakMap<PoseClip, WeakMap<RigRest, FootPath>>(), new WeakMap<PoseClip, WeakMap<RigRest, FootPath>>()]
 
 /**
  * Measure a clip's feet on a body. `gait`: the clip walks or runs on the spot, so its standing feet slide back under it
  * at the speed it is made for; otherwise whatever low feet do is meant.
  */
 export function footPath(c: PoseClip, rest: RigRest, gait = false): FootPath {
-  let by = PATHS.get(c)
-  if (!by) PATHS.set(c, (by = new WeakMap()))
+  const paths = PATHS[gait ? 1 : 0]
+  let by = paths.get(c)
+  if (!by) paths.set(c, (by = new WeakMap()))
   const had = by.get(rest)
   if (had) return had
   const n = c.frames
@@ -306,7 +322,7 @@ export function footPath(c: PoseClip, rest: RigRest, gait = false): FootPath {
   const j = makeJoints()
   const p = makePose()
   const o: FootPath = {
-    frames: n, seconds: c.duration, loop: c.loop, at: new Float32Array(n * 12), down: new Float32Array(n * 2), sink: new Float32Array(n), vx: 0, vz: 0, speed: 0, lands: [-1, -1],
+    frames: n, seconds: c.duration, loop: c.loop, at: new Float32Array(n * 12), face: new Float32Array(n * 2), down: new Float32Array(n * 2), sink: new Float32Array(n), vx: 0, vz: 0, speed: 0, lands: [-1, -1], stands: [0, 0],
   }
   // heights and world places (the clip's own travel put back) of heel and ball
   const low = new Float32Array(n * 2)
@@ -322,6 +338,7 @@ export function footPath(c: PoseClip, rest: RigRest, gait = false): FootPath {
         o.at[f * 12 + i * 6 + k] = j.pos[b.foot * 3 + k]
         o.at[f * 12 + i * 6 + 3 + k] = j.pos[b.ball * 3 + k]
       }
+      o.face[f * 2 + i] = facing(j, soles, i)
       solePoints(j, soles, i)
       low[f * 2 + i] = Math.min(S[1], S[4], S[7]) + c.root[f * 4 + 1]
       for (let k = 0; k < 2; k++) {
@@ -385,20 +402,28 @@ export function footPath(c: PoseClip, rest: RigRest, gait = false): FootPath {
       o.down[f * 2 + i] = d
     }
   for (let i = 0; i < 2; i++) {
+    // the landing after the longest time in the air (a foot that is dragged a little may seem to lift for a frame)
+    let most = 0
     for (let f = 0; f < n - 1; f++) {
       const a = o.down[f * 2 + i]
       const b = o.down[(f + 1) * 2 + i]
-      if (a < 0.5 && b >= 0.5) {
-        o.lands[i] = (f + (0.5 - a) / (b - a)) / (n - 1)
-        break
-      }
+      if (a >= 0.5 || b < 0.5) continue
+      let off = 1
+      while (off < n && (c.loop || f - off >= 0) && o.down[((f - off + n - 1) % (n - 1)) * 2 + i] < 0.5) off++
+      if (off <= most) continue
+      most = off
+      o.lands[i] = (f + (0.5 - a) / (b - a)) / (n - 1)
     }
+    let up = 0
+    for (let f = 0; f < n - 1; f++) up += (o.down[f * 2 + i] >= 0.5 ? 0.5 : 0) + (o.down[(f + 1) * 2 + i] >= 0.5 ? 0.5 : 0)
+    o.stands[i] = up / Math.max(1, n - 1)
   }
   by.set(rest, o)
   return o
 }
 
-/** The feet at `t` seconds: `o` takes 12 places, then how surely left and right stand, then how far the body must be held up. */
+/** The feet at `t` seconds: `o` takes 12 places, how surely left and right stand, how far the body must be held up, and
+ *  which way left and right point. */
 export function sampleFeet(o: Nums, p: FootPath, t: number): void {
   let x = 0
   if (p.seconds > 0) {
@@ -412,21 +437,61 @@ export function sampleFeet(o: Nums, p: FootPath, t: number): void {
   for (let k = 0; k < 12; k++) o[k] = p.at[f * 12 + k] + (p.at[g * 12 + k] - p.at[f * 12 + k]) * u
   for (let k = 0; k < 2; k++) o[12 + k] = p.down[f * 2 + k] + (p.down[g * 2 + k] - p.down[f * 2 + k]) * u
   o[14] = p.sink[f] + (p.sink[g] - p.sink[f]) * u
+  for (let k = 0; k < 2; k++) o[15 + k] = p.face[f * 2 + k] + wrap(p.face[g * 2 + k] - p.face[f * 2 + k]) * u
 }
-export const FEET_SIZE = 15
+export const FEET_SIZE = 17
 
-/** The second of a gait at stride phase `u` (0 = the left foot comes down, 0.5 = the right one does). */
-export function phaseTime(p: FootPath, u: number): number {
+/**
+ * The second of a gait at stride phase `u` (0 = the left foot comes down, 0.5 = the right one does). `duty`: the share of
+ * the stride each foot is to stand for. A run made with long leaps is given more ground and less air that way: the
+ * standing part plays slower, the leap quicker, without a jolt where they meet.
+ */
+export function phaseTime(p: FootPath, u: number, duty = 0): number {
   const x = u - Math.floor(u)
-  const [l, r] = p.lands
+  const right = x >= 0.5
   let s = x
-  if (l >= 0) {
-    let half = r >= 0 ? r - l : 0.5
-    half -= Math.floor(half)
-    if (half < 0.25 || half > 0.75) half = 0.5
-    s = l + (x < 0.5 ? half * x * 2 : half + (1 - half) * (x * 2 - 1))
+  if (p.lands[0] >= 0) {
+    const half = halfOf(p, right)
+    const stand = p.stands[right ? 1 : 0]
+    const y = right ? x - 0.5 : x
+    s = right ? p.lands[0] + 1 - half : p.lands[0]
+    const d = Math.min(0.46, duty)
+    if (stand < 0.05 || stand > 0.46 || d <= (stand * 0.5) / half) s += half * y * 2
+    else if (y <= d) s += (stand / d) * y
+    else {
+      const f = 0.5 - d
+      const m = f * TURN_OVER
+      const a = stand / d
+      const b = (half - stand - a * m) / (f - m)
+      const z = y - d
+      const v = z < m ? z - m * eased(z / m) : z < f - m ? m / 2 : m / 2 + m * eased((z - f + m) / m)
+      s += stand + b * z + (a - b) * v
+    }
   }
   return (s - Math.floor(s)) * p.seconds
+}
+/** the share of a leap in which its pace eases in, and again out */
+const TURN_OVER = 0.42
+/** the area under a smooth step from 0 to t */
+const eased = (t: number): number => t * t * t * (1 - t / 2)
+/** the share of the clip from this foot's landing to the other's */
+function halfOf(p: FootPath, right: boolean): number {
+  let h = p.lands[1] >= 0 ? p.lands[1] - p.lands[0] : 0.5
+  h -= Math.floor(h)
+  if (h < 0.25 || h > 0.75) h = 0.5
+  return right ? 1 - h : h
+}
+/** How quickly a gait's standing part plays against the whole of it (1 = as made), for the same `duty`. */
+export function standPace(p: FootPath, duty: number): number {
+  if (p.lands[0] < 0) return 1
+  let k = 0
+  for (let i = 0; i < 2; i++) {
+    const half = halfOf(p, i === 1)
+    const stand = p.stands[i]
+    const d = Math.min(0.46, duty)
+    k += stand < 0.05 || stand > 0.46 || d <= (stand * 0.5) / half ? half * 2 : stand / d
+  }
+  return k / 2
 }
 
 // ---------------------------------------------------------------------------------------------- keeping feet where they stand
@@ -446,8 +511,15 @@ export const LEGS = {
   /** a running foot is let go when the body has pulled this far from it (m) or turned this far off it (radians) */
   stretch: 0.22,
   twist: 0.61,
-  /** how long a lifted foot takes to swing back onto the clip's own path (s) */
+  /** a running foot is only set down within this share of the leg's length, and let go past the second */
+  reach: [0.975, 0.99],
+  /** how long a lifted foot takes to swing back onto the clip's own path: in a run, and home under a standing body (s) */
   back: 0.2,
+  home: 0.095,
+  /** a foot on its way home is carried over the ground: so high (m, and more for every metre), at most the last */
+  over: [0.03, 0.12, 0.09],
+  /** ... and set down once it is this near (m) */
+  near: 0.02,
   /** a foot set down still gives this much (s of its last speed, at most so many metres) */
   give: 0.018,
   giveMost: 0.011,
@@ -457,8 +529,9 @@ export const LEGS = {
   clip: { off: 0.018, twist: 0.1, ease: 0.07, time: 0.13, perMetre: 0.2 },
   /** the figure is carried faster than this under a planted clip (m/s): its feet are not on the ground yet */
   carried: 2.2,
-  /** hips lowered so that both legs reach: at most (m), how quickly down and up (s), and the share of a leg that counts */
-  drop: { most: 0.17, down: 0.09, up: 0.24, reach: 0.985 },
+  /** hips lowered so that both legs reach: at most (m; running), how quickly down and up (s), and the share of a leg
+   *  that counts */
+  drop: { most: 0.17, run: 0.035, down: 0.09, up: 0.24, reach: 0.975 },
   /** at rest the hips follow the feet a little (share, at most m) and lean over the one that stands during a step (m) */
   follow: { share: 0.5, most: 0.06, step: 0.022, time: 0.26 },
   /** the steepest ground a foot lies flat on (rise per metre) */
@@ -475,6 +548,9 @@ export interface LegsWant {
   uz: number
   tx: number
   tz: number
+  /** STAND and CLIP: where the clip itself has the balls of its feet and which way they point (figure space: left x, z,
+   *  yaw, right x, z, yaw). The feet go there by themselves, not by way of the blend. */
+  goal: Float32Array
   /** how far each foot is meant to slide over the ground by the clip itself this tick (figure space: left x, z, right x, z) */
   own: Float32Array
   /** the speed the clip itself carries the figure at (m/s, figure space) */
@@ -482,19 +558,25 @@ export interface LegsWant {
   ownZ: number
 }
 export function legsWant(): LegsWant {
-  return { kind: STAND, down: new Float32Array(2), ux: 0, uz: 0, tx: 0, tz: 0, own: new Float32Array(4), ownX: 0, ownZ: 0 }
+  return { kind: STAND, down: new Float32Array(2), ux: 0, uz: 0, tx: 0, tz: 0, goal: new Float32Array(6), own: new Float32Array(4), ownX: 0, ownZ: 0 }
 }
 
 class Foot {
   held = false
-  /** the place (world) and yaw the foot is shown at: the ball of the foot, on which it turns and rolls */
+  /** the place (world) and yaw the foot is shown at: the ball of the foot, on which it turns and rolls; its speed (m/s) */
   x = 0
   z = 0
   yaw = 0
-  /** how far that is from where the clips have it (figure space), and how fast it changes */
+  vx = 0
+  vz = 0
+  /** how far that is from where it is wanted (figure space), and how fast that changes */
   readonly ox: Spring = { x: 0, v: 0 }
   readonly oz: Spring = { x: 0, v: 0 }
   readonly oa: Spring = { x: 0, v: 0 }
+  /** ... and from where the pose has it */
+  dx = 0
+  dz = 0
+  da = 0
   /** height added to the clip's own, and taken off it where a standing foot would hang in the air (m) */
   readonly oy: Spring = { x: 0, v: 0 }
   readonly hang: Spring = { x: 0, v: 0 }
@@ -511,9 +593,6 @@ class Foot {
   /** what is left of its speed when it was set down (m/s, world) */
   gx = 0
   gz = 0
-  /** last tick's place, for its speed */
-  lx = 0
-  lz = 0
   /** the ground under it: height (m), and its rise along the world's x and z */
   gy = 0
   readonly rx: Spring = { x: 0, v: 0 }
@@ -545,15 +624,32 @@ function joint(j: Joints, p: Pose, rest: RigRest, b: number, up: number): void {
   quatMul(j.turn, b * 4, j.turn, up * 4, p.rot, b * 4)
 }
 
+/** What this tick's figure does, for the feet: its facing as cosine and sine, its speed (world) and turning, dt. */
+interface Tick {
+  dt: number
+  h: number
+  cs: number
+  sn: number
+  vx: number
+  vz: number
+  spin: number
+  /** how fast it is carried beyond what the clip does itself (m/s) */
+  carried: number
+}
+
 /** One figure's feet. `update` moves the legs (and the hips a little) of a finished pose so they stand where they should. */
 export class Legs {
   readonly feet = [new Foot(), new Foot()]
+  /** where the balls of both feet are shown (figure space: left x, y, z, right x, y, z), after `update` */
+  readonly balls = new Float32Array(6)
   private readonly j = makeJoints()
   private readonly soles: Soles
   private readonly drop: Spring = { x: 0, v: 0 }
   private readonly swayX: Spring = { x: 0, v: 0 }
   private readonly swayZ: Spring = { x: 0, v: 0 }
+  private readonly now: Tick = { dt: 0, h: 0, cs: 1, sn: 0, vx: 0, vz: 0, spin: 0, carried: 0 }
   private fresh = true
+  private home = false
   private px = 0
   private pz = 0
   private pyaw = 0
@@ -576,31 +672,33 @@ export class Legs {
     return this.feet[side].held
   }
 
-  /** Where the balls of both feet are shown (figure space: left x, y, z, right x, y, z), after `update`. */
-  readonly balls = new Float32Array(6)
-
   update(pose: Pose, dt: number, place: MotionPlace, w: LegsWant): void {
-    const { rest, j } = this
+    const { rest, j, now } = this
     const P = j.pos
     const h = Math.max(1e-4, dt)
     // hips at rest go along with the feet (last tick's: a spring's worth of lag does not show)
     pose.hips[0] += this.swayX.x / rest.leg
     pose.hips[2] += this.swayZ.x / rest.leg
     placeLegs(j, pose, rest)
+    if (Math.hypot(place.x - this.px, place.z - this.pz) > 1.5) this.fresh = true // put somewhere else: nothing to hold on to
     const cs = Math.cos(place.yaw)
     const sn = Math.sin(place.yaw)
-    let gone = this.fresh ? 9 : Math.hypot(place.x - this.px, place.z - this.pz)
-    if (gone > 1.5) this.fresh = true // put somewhere else: nothing to hold on to
-    if (this.fresh) gone = 0
-    const spin = this.fresh ? 0 : wrap(place.yaw - this.pyaw) / h
-    const vx = this.fresh ? 0 : (place.x - this.px) / h
-    const vz = this.fresh ? 0 : (place.z - this.pz) / h
+    now.dt = dt
+    now.h = h
+    now.cs = cs
+    now.sn = sn
+    now.vx = this.fresh ? 0 : (place.x - this.px) / h
+    now.vz = this.fresh ? 0 : (place.z - this.pz) / h
+    now.spin = this.fresh ? 0 : wrap(place.yaw - this.pyaw) / h
+    now.carried = Math.hypot(now.vx * cs - now.vz * sn - w.ownX, now.vx * sn + now.vz * cs - w.ownZ)
     this.px = place.x
     this.pz = place.z
     this.pyaw = place.yaw
-    this.calm = w.kind === STAND && Math.abs(spin) < 0.6 && gone / h < 0.4 ? this.calm + dt : 0
-    // how fast the figure is carried beyond what the clip does itself
-    const carried = Math.hypot(vx * cs - vz * sn - w.ownX, vx * sn + vz * cs - w.ownZ)
+    this.calm = w.kind === STAND && Math.abs(now.spin) < 0.6 && Math.hypot(now.vx, now.vz) < 0.4 ? this.calm + dt : 0
+    // under a standing body or a planted move the feet go where the clip has them, not where the blend does
+    const home = w.kind >= STAND
+    const swap = home !== this.home
+    this.home = home
     const hipX = P[BONE.pelvis * 3]
     const hipZ = P[BONE.pelvis * 3 + 2]
 
@@ -609,75 +707,85 @@ export class Legs {
       const b = LEG_BONES[i]
       const a = b.foot * 3
       const c = b.ball * 3
-      // ---- where the clips have the ball of this foot, their stride stretched to the real speed
+      // ---- where the pose has the ball of this foot, its stride stretched to the real speed
       const along = (P[c] - hipX) * w.ux + (P[c + 2] - hipZ) * w.uz
-      const sx = along * (w.tx - w.ux)
-      const sz = along * (w.tz - w.uz)
-      const bx = P[c] + sx
-      const bz = P[c + 2] + sz
-      const by = P[c + 1]
-      const face = Math.atan2(P[c] - P[a], P[c + 2] - P[a + 2])
-      const wx = bx * cs + bz * sn + place.x
-      const wz = -bx * sn + bz * cs + place.z
-      const wa = place.yaw + face
-      const sole = Math.min(P[a + 1] - rest.ankle, by - rest.ball)
+      const bx = P[c] + along * (w.tx - w.ux)
+      const bz = P[c + 2] + along * (w.tz - w.uz)
+      const face = facing(j, this.soles, i)
+      const sole = Math.min(P[a + 1] - rest.ankle, P[c + 1] - rest.ball)
+      // ---- where it is wanted (world)
+      const x = home ? w.goal[i * 3] : bx
+      const z = home ? w.goal[i * 3 + 1] : bz
+      const wx = x * cs + z * sn + place.x
+      const wz = -x * sn + z * cs + place.z
+      const wa = place.yaw + (home ? w.goal[i * 3 + 2] : face)
       const down = w.down[i]
-      if (this.fresh) {
-        this.startFoot(f, wx, wz, wa, w.kind !== AIR && down > LEGS.on && sole < LEGS.low, place)
-      }
+      if (this.fresh) this.start(f, wx, wz, wa, w.kind !== AIR && down > LEGS.on && sole < LEGS.low, place)
+      else if (swap) this.rebase(f, wx, wz, wa)
       f.since += dt
       f.hurry = Math.max(0, f.hurry - dt)
       // ---- set down, held, let go, or on a step of its own
       if (w.kind === AIR) {
         f.held = false
         f.p = -1
-      } else if (f.held) this.hold(f, i, dt, w, wx, wz, wa, sole, carried, spin, cs, sn)
-      else if (f.p < 0 && down > LEGS.on && sole + f.oy.x < LEGS.low && f.hurry <= 0 && !(w.kind === CLIP && carried > LEGS.carried)) {
-        if (w.kind !== GAIT || Math.hypot(f.ox.x, f.oz.x) < 0.07 || f.since > 0.25) this.setDown(f, h, place)
+      } else if (f.held) this.hold(f, i, w, wx, wz, wa, sole, this.stretched(i, f))
+      else if (f.p < 0 && down > LEGS.on && f.hurry <= 0 && sole + f.oy.x < LEGS.low) {
+        const off = Math.hypot(f.ox.x, f.oz.x)
+        const may = home
+          ? off < LEGS.near && Math.abs(f.oa.x) < 0.25 && !(w.kind === CLIP && now.carried > LEGS.carried)
+          : (off < 0.07 || f.since > 0.25) && this.stretched(i, f) < LEGS.reach[0]
+        if (may) this.setDown(f, place)
       }
       if (f.p >= 0) {
         if (w.kind === GAIT || down < LEGS.off) f.p = -1 // the clips lift it themselves: go along
-        else this.step(f, dt, w, wx, wz, wa, vx, vz, spin, place)
+        else this.step(f, w, wx, wz, wa, place)
       }
       // ---- where it is shown now
-      let shX: number
-      let shZ: number
-      let shA: number
+      const lx = f.x
+      const lz = f.z
       if (f.held || f.p >= 0) {
-        shX = f.x
-        shZ = f.z
-        shA = f.yaw
-        const dx = shX - wx
-        const dz = shZ - wz
-        this.track(f.ox, dx * cs - dz * sn, h)
-        this.track(f.oz, dx * sn + dz * cs, h)
-        this.track(f.oa, wrap(shA - wa), h)
+        // (hold and step have moved it)
+        const ex = f.x - wx
+        const ez = f.z - wz
+        this.track(f.ox, ex * cs - ez * sn)
+        this.track(f.oz, ex * sn + ez * cs)
+        this.track(f.oa, wrap(f.yaw - wa))
       } else {
-        const back = w.kind === CLIP ? LEGS.back * 0.8 : LEGS.back
+        const back = home ? LEGS.home : LEGS.back
         springTo(f.ox, 0, back, dt)
         springTo(f.oz, 0, back, dt)
         springTo(f.oa, 0, back, dt)
-        shX = wx + f.ox.x * cs + f.oz.x * sn
-        shZ = wz - f.ox.x * sn + f.oz.x * cs
-        shA = wa + f.oa.x
-        f.x = shX
-        f.z = shZ
-        f.yaw = shA
-        springTo(f.oy, f.hurry > 0 ? 0.07 : 0, 0.14, dt)
+        f.x = wx + f.ox.x * cs + f.oz.x * sn
+        f.z = wz - f.ox.x * sn + f.oz.x * cs
+        f.yaw = wa + f.oa.x
+        // carried over the ground, not dragged along it
+        const off = Math.hypot(f.ox.x, f.oz.x)
+        const O = LEGS.over
+        const up = f.hurry > 0 ? 0.07 : home && down > LEGS.off && off > LEGS.near ? Math.min(O[2], O[0] + O[1] * off) * ramp(off, LEGS.near, 0.06) : 0
+        springTo(f.oy, up, 0.1, dt)
       }
-      f.lx = shX
-      f.lz = shZ
-      if (this.fresh) f.ox.v = f.oz.v = f.oa.v = 0
+      if (!f.held && f.p < 0) {
+        f.vx = (f.x - lx) / h
+        f.vz = (f.z - lz) / h
+      }
+      // ---- against the pose, for the solver
+      const fx = f.x - place.x
+      const fz = f.z - place.z
+      const sx = fx * cs - fz * sn
+      const sz = fx * sn + fz * cs
+      f.dx = sx - P[c]
+      f.dz = sz - P[c + 2]
+      f.da = wrap(f.yaw - place.yaw - face)
       // ---- the ground there
       const on = w.kind !== AIR
-      f.gy = on ? place.ground(shX, shZ) - place.y : 0
+      f.gy = on ? place.ground(f.x, f.z) - place.y : 0
       const flat = on && (f.held || f.p > 0.4)
       springTo(f.rx, flat ? f.riseX : 0, 0.12, dt)
       springTo(f.rz, flat ? f.riseZ : 0, 0.12, dt)
-      this.aim(i, f, w, by, cs, sn, bx + f.ox.x, bz + f.oz.x, dt)
+      this.aim(i, f, w, sx, sz)
     }
     this.fresh = false
-    this.hips(pose, dt, w, hipX, hipZ)
+    this.hips(pose, w, hipX, hipZ)
     for (let i = 0; i < 2; i++) {
       const b = LEG_BONES[i]
       const a = b.foot * 3
@@ -692,24 +800,51 @@ export class Legs {
     }
   }
 
-  private startFoot(f: Foot, x: number, z: number, a: number, held: boolean, place: MotionPlace): void {
+  private start(f: Foot, x: number, z: number, a: number, held: boolean, place: MotionPlace): void {
     f.held = held
-    f.x = f.lx = x
-    f.z = f.lz = z
+    f.x = x
+    f.z = z
     f.yaw = a
     f.p = -1
     f.since = 9
-    f.hurry = f.gx = f.gz = 0
+    f.hurry = f.gx = f.gz = f.vx = f.vz = 0
     for (const s of [f.ox, f.oz, f.oa, f.oy, f.hang, f.rx, f.rz]) s.x = s.v = 0
     if (held) this.slope(f, x, z, place)
     f.rx.x = f.riseX
     f.rz.x = f.riseZ
   }
 
+  /** The place it is wanted at is told another way from now on: the same foot, measured from there. */
+  private rebase(f: Foot, wx: number, wz: number, wa: number): void {
+    const { dt, cs, sn, vx, vz, spin } = this.now
+    const ex = f.x - (wx - vx * dt)
+    const ez = f.z - (wz - vz * dt)
+    const ux = (f.held ? 0 : f.vx) - vx
+    const uz = (f.held ? 0 : f.vz) - vz
+    f.ox.x = ex * cs - ez * sn
+    f.oz.x = ex * sn + ez * cs
+    f.ox.v = ux * cs - uz * sn
+    f.oz.v = ux * sn + uz * cs
+    f.oa.x = wrap(f.yaw - wa + spin * dt)
+    f.oa.v = 0
+  }
+
   /** A value set from outside, with the speed it moves at, so it can go on from there by itself. */
-  private track(s: Spring, x: number, h: number): void {
-    s.v = clamp((x - s.x) / h, -12, 12)
+  private track(s: Spring, x: number): void {
+    s.v = clamp((x - s.x) / this.now.h, -12, 12)
     s.x = x
+  }
+
+  /** How far this leg has to stretch for the place its foot is shown at (share of its length), less what the pose itself
+   *  stretches it beyond that. */
+  private stretched(i: number, f: Foot): number {
+    const P = this.j.pos
+    const o = LEG_BONES[i].thigh * 3
+    const a = LEG_BONES[i].foot * 3
+    const y = P[a + 1] - P[o + 1]
+    const was = Math.hypot(P[a] - P[o], y, P[a + 2] - P[o + 2])
+    const is = Math.hypot(P[a] + f.dx - P[o], y, P[a + 2] + f.dz - P[o + 2])
+    return is <= was ? 0 : is / this.rest.leg
   }
 
   private slope(f: Foot, x: number, z: number, place: MotionPlace): void {
@@ -719,11 +854,11 @@ export class Legs {
     f.riseZ = clamp((place.ground(x, z + d) - y) / d, -LEGS.slope, LEGS.slope)
   }
 
-  private setDown(f: Foot, h: number, place: MotionPlace): void {
+  private setDown(f: Foot, place: MotionPlace): void {
     f.held = true
     // a little of its last speed is given away over the next moments, or the knee would stop dead
-    f.gx = (f.x - f.lx) / h
-    f.gz = (f.z - f.lz) / h
+    f.gx = f.vx
+    f.gz = f.vz
     const v = Math.hypot(f.gx, f.gz)
     const most = LEGS.giveMost / LEGS.give
     if (v > most) {
@@ -733,7 +868,8 @@ export class Legs {
     this.slope(f, f.x, f.z, place)
   }
 
-  private hold(f: Foot, i: number, dt: number, w: LegsWant, wx: number, wz: number, wa: number, sole: number, carried: number, spin: number, cs: number, sn: number): void {
+  private hold(f: Foot, i: number, w: LegsWant, wx: number, wz: number, wa: number, sole: number, stretched: number): void {
+    const { dt, cs, sn, spin, carried } = this.now
     // what the clip slides it by itself, and the last of its landing
     if (w.kind === CLIP) {
       const ox = w.own[i * 2]
@@ -754,7 +890,7 @@ export class Legs {
       return
     }
     if (w.kind === GAIT) {
-      if (off > LEGS.stretch || twist > LEGS.twist) this.letGo(f, 0.09)
+      if (off > LEGS.stretch || twist > LEGS.twist || stretched > LEGS.reach[1]) this.letGo(f, off > LEGS.stretch ? 0.09 : 0)
       return
     }
     if (w.kind === CLIP && carried > LEGS.carried) {
@@ -780,12 +916,13 @@ export class Legs {
     }
     const g = this.feet[1 - i]
     const busy = g.p >= 0 || !g.held
-    if (busy && !(need > 2.2 && (g.p > 0.55 || need > 3.4))) return
+    if (busy && stretched < 1 && !(need > 2.2 && (g.p > 0.55 || need > 3.4))) return
     f.held = false
     f.p = 0
     f.sx = f.x
     f.sz = f.z
     f.sa = f.yaw
+    f.vx = f.vz = 0
     const T = w.kind === CLIP ? LEGS.clip : S0
     f.time = (T.time + T.perMetre * Math.min(0.5, off)) / (1 + Math.abs(spin) * 0.1)
     f.high = clamp(S0.low + off * 0.14 + twist * 0.03, S0.low, S0.high)
@@ -795,10 +932,12 @@ export class Legs {
     f.held = false
     f.since = 0
     f.hurry = hurry
+    f.vx = f.vz = 0
   }
 
-  /** A step in place: out of its old spot, over the ground and onto where the clip wants the foot by then. */
-  private step(f: Foot, dt: number, w: LegsWant, wx: number, wz: number, wa: number, vx: number, vz: number, spin: number, place: MotionPlace): void {
+  /** A step in place: out of its old spot, over the ground and onto where the foot is wanted by then. */
+  private step(f: Foot, w: LegsWant, wx: number, wz: number, wa: number, place: MotionPlace): void {
+    const { dt, h, vx, vz, spin } = this.now
     f.p = Math.min(1, f.p + dt / f.time)
     const left = f.time * (1 - f.p)
     const turn = w.kind === STAND ? clamp(spin * left, -0.7, 0.7) : clamp(spin * left, -0.4, 0.4)
@@ -809,11 +948,15 @@ export class Legs {
     const tx = place.x + rx * c + rz * s + clamp(vx * left, -0.3, 0.3)
     const tz = place.z - rx * s + rz * c + clamp(vz * left, -0.3, 0.3)
     const u = smooth(f.p)
-    f.x = f.sx + (tx - f.sx) * u
-    f.z = f.sz + (tz - f.sz) * u
+    const x = f.sx + (tx - f.sx) * u
+    const z = f.sz + (tz - f.sz) * u
+    f.vx = (x - f.x) / h
+    f.vz = (z - f.z) / h
+    f.x = x
+    f.z = z
     f.yaw = f.sa + wrap(wa + turn - f.sa) * u
     const up = 4 * f.p * (1 - f.p)
-    this.track(f.oy, f.high * up * up, Math.max(1e-4, dt))
+    this.track(f.oy, f.high * up * up)
     if (f.p > 0.4) this.slope(f, tx, tz, place)
     if (f.p >= 1) {
       f.p = -1
@@ -824,9 +967,11 @@ export class Legs {
     }
   }
 
-  /** Where this foot's ankle must be, and how the foot must lie there: TARGET, TURN (figure space). */
-  private aim(i: number, f: Foot, w: LegsWant, by: number, cs: number, sn: number, x: number, z: number, dt: number): void {
+  /** Where this foot's ankle must be when its ball is over (x, z), and how the foot must lie there: TARGET, TURN (figure
+   *  space). */
+  private aim(i: number, f: Foot, w: LegsWant, x: number, z: number): void {
     const { j, soles } = this
+    const { cs, sn, dt } = this.now
     const P = j.pos
     const b = LEG_BONES[i]
     const a = b.foot * 3
@@ -834,7 +979,7 @@ export class Legs {
     const t = TARGET[i]
     const q = TURN[i]
     // the foot turned about the ball: back to the yaw it stands at, then onto the slope
-    quatAxis(G, 0, 0, 1, 0, f.oa.x)
+    quatAxis(G, 0, 0, 1, 0, f.da)
     const gx = f.rx.x * cs - f.rz.x * sn
     const gz = f.rx.x * sn + f.rz.x * cs
     if (Math.abs(gx) + Math.abs(gz) > 1e-4) {
@@ -850,7 +995,7 @@ export class Legs {
     quatInvMul(G, 16, j.turn, b.foot * 4, j.turn, b.ball * 4)
     quatMul(G, 16, q, 0, G, 16)
     quatTurn(G, 20, G, 16, soles.toe[i * 3], soles.toe[i * 3 + 1], soles.toe[i * 3 + 2])
-    const y = by + f.oy.x
+    const y = P[c + 1] + f.oy.x
     // (heights against the sloping ground under each point)
     const heel = y + t[1] + G[9] - gx * (t[0] + G[8]) - gz * (t[2] + G[10])
     const ball = y + t[1] + G[12] - gx * (t[0] + G[11]) - gz * (t[2] + G[13])
@@ -870,8 +1015,9 @@ export class Legs {
   }
 
   /** Lower the hips so that both legs reach, and let them follow the feet at rest. */
-  private hips(pose: Pose, dt: number, w: LegsWant, hipX: number, hipZ: number): void {
+  private hips(pose: Pose, w: LegsWant, hipX: number, hipZ: number): void {
     const { rest, j } = this
+    const { dt } = this.now
     const P = j.pos
     let need = 0
     let fx = 0
@@ -881,18 +1027,16 @@ export class Legs {
       const b = LEG_BONES[i]
       const o = b.thigh * 3
       const t = TARGET[i]
-      const dx = t[0] - P[o]
-      const dz = t[2] - P[o + 2]
-      if (f.held || f.p >= 0) {
+      if (f.held) {
         const a = b.foot * 3
         const was = Math.hypot(P[a] - P[o], P[a + 1] - P[o + 1], P[a + 2] - P[o + 2])
         const reach = Math.max(rest.leg * LEGS.drop.reach, Math.min(was, rest.leg * 0.999))
-        const flat = Math.min(reach * 0.96, Math.hypot(dx, dz))
+        const flat = Math.min(reach * 0.96, Math.hypot(t[0] - P[o], t[2] - P[o + 2]))
         need = Math.max(need, P[o + 1] - t[1] - Math.sqrt(reach * reach - flat * flat))
       }
       if (w.kind === STAND) {
-        fx += f.ox.x * 0.5
-        fz += f.oz.x * 0.5
+        fx += f.dx * 0.5
+        fz += f.dz * 0.5
         if (f.p >= 0) {
           // over the other foot while this one is in the air
           const s = LEGS.follow.step * smooth(Math.min(f.p, 1 - f.p) * 4)
@@ -910,7 +1054,7 @@ export class Legs {
     springTo(this.swayX, fx * k * cut, F.time, dt)
     springTo(this.swayZ, fz * k * cut, F.time, dt)
     const D = LEGS.drop
-    const to = clamp(need, 0, D.most)
+    const to = clamp(need, 0, w.kind === GAIT ? D.run : D.most)
     springTo(this.drop, to, to > this.drop.x ? D.down : D.up, dt)
     const d = Math.max(0, this.drop.x)
     if (d < 1e-5) return
