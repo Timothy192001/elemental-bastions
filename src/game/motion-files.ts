@@ -132,7 +132,7 @@ export function sortDrop(files: readonly DropFile[], manifest: Manifest = mergeM
     }
   }
   const mine = bodies.filter((f) => f.from === 'device')
-  const isV68 = (id: string) => /^v[-_ ]?68/i.test(id)
+  const isV68 = (id: string) => /(?:^|[-_ ])v[-_ ]?68/i.test(id)
   // somebody is V68 by name: the others keep their own names then
   const v68 = [...manifest.characters.map((c) => c.id), ...bodies.map((f) => named(f)?.id ?? idFrom(f.path))].some((id) => id === 'v68')
   for (const f of bodies) {

@@ -69,6 +69,9 @@ const manifest = {
   assert.deepEqual(who(drop(file('V68-preview.glb', body), file('Air_Samurai.glb', body))), ['v68: V68-preview.glb', 'air-samurai: Air_Samurai.glb (air)'])
   assert.deepEqual(who(drop(file('hooded.glb', info('body', ['Idle'])))), ['hooded: hooded.glb'])
   assert.deepEqual(who(drop(file('V68_moves.glb', info('body', ['Idle'])))), ['v68: V68_moves.glb']) // the only body there is
+  assert.deepEqual(who(drop(file('Athlete_V68.glb', body), file('Fire.glb', body))), ['v68: Athlete_V68.glb', 'fire: Fire.glb (fire)'])
+  // what the forge's own exporter writes beside it
+  for (const character of ['Athlete_V68.blend', 'test body in its test robe']) assert.deepEqual(who(drop(notes('characters/V68.clips.json', { file: 'V68.glb', character, clips: [] }), file('characters/V68.glb', body))), ['v68: characters/V68.glb'])
   const two = drop(file('V68.glb', body), file('V68_moves.glb', info('body', ['Idle'])))
   assert.deepEqual([who(two), two.packs.map((f) => f.path)], [['v68: V68.glb'], ['V68_moves.glb']])
   // a body picked on this device is the character, whatever it is called, and comes before the site's

@@ -266,4 +266,39 @@ for (const r of ROLES) {
   assert.equal(rolesFrom(null, ROLES.map((x) => `Anim_${x.title.replace(/[^A-Za-z\d]+/g, '_')}_v01`)).roles.size >= 95, true)
 }
 
+// ---- what character-forge writes today: a file for each clip, and polished takes beside the clips fitted to the game ----
+{
+  const one = parseManifest({
+    action: 'BendWS_W04_TidalRush_v02', code: 'W04', title: 'Tidal Rush', purpose: 'Circle, lunge, and throw a wave with the whole body', fps: 30, mirrored: false,
+    frames: [1, 61], units: 'world metres, +Z up, -Y forward, left = +X', hero_frames: [17, 28],
+    events: [
+      { frame: 5, name: 'WATER_GATHER', hand: 'r', seconds: 0.1333, position: [-0.411, -0.0309, 1.206] },
+      { frame: 27, name: 'TIDE_ON', hand: 'r', cue: 'reach', strike: 18, seconds: 0.8667, position: [0.0076, -0.8336, 1.4011] },
+    ],
+    contacts: { l: { planted: [[1, 10], [17, 61]], pivot: [[44, 52]] }, r: { planted: [[1, 40], [48, 61]], pivot: [[18, 26]] } },
+    platform: false, root_travel: [0.1, -0.34, 0], platform_track: null, gaze_target: [[0, -4, 1.62], [0, -3.9, 1.6]],
+  })
+  assert.deepEqual([one.clips.length, one.notes], [1, []])
+  const [c] = one.clips
+  assert.deepEqual([c.name, c.role, c.seconds, c.travel!.map((x) => x + 0)], ['BendWS_W04_TidalRush_v02', null, 2, [0.1, 0, 0.34, 0]])
+  assert.deepEqual(c.fx.map((x) => [x.name, Math.round(x.t * 30) + 1]), [['WATER_GATHER', 5], ['TIDE_ON', 27]])
+  // a range in a long timeline: its effects lie in there, or count from its own start
+  const at = (frames: number[], frame: number) => Math.round(parseManifest({ clips: [{ name: 'A', frames, fx: [{ frame, name: 'x' }] }] }).clips[0].fx[0].t * 30)
+  assert.deepEqual([at([0, 60], 20), at([1, 61], 20), at([101, 146], 120), at([101, 146], 20)], [20, 19, 19, 19])
+  // a name at the top is the library's, not a clip's
+  assert.deepEqual(parseManifest({ name: 'V68 moves', version: 2, clips: [{ name: 'Walk' }] }).clips.map((x) => x.name), ['Walk'])
+
+  const names = ['Bend_W02_IceWall_v01', 'Bend_W04_TidalRush_v01', 'BendWS_I00_CombatIdle_v02', 'BendWS_W02_IceWall_v02', 'BendWS_W04_TidalRush_v02', 'BendWS_S04_DodgeMirror_v02']
+  const side = parseSidecar({ file: 'V68.glb', character: 'Athlete_V68.blend', fps: 30, first_frame: 1, clips: names.map((name) => ({ name, frames: 49, seconds: 1.6, needed_by_game: name.startsWith('Bend_'), effect_frames: { 8: 'gather' }, motion_from: 'x' })) }, 'characters/V68.clips.json')
+  // with the list beside it, and by the names alone
+  for (const m of [side, null]) {
+    const r = rolesFrom(m, names)
+    assert.deepEqual([r.roles.get('ice.wall'), r.roles.get('idle.earth'), r.notes], ['Bend_W02_IceWall_v01', 'BendWS_I00_CombatIdle_v02', []])
+  }
+  // alone they do play, and a manifest that gives one the role has the last word
+  assert.equal(rolesFrom(null, ['BendWS_W02_IceWall_v02']).roles.get('ice.wall'), 'BendWS_W02_IceWall_v02')
+  const said = mergeManifests([parseManifest({ clips: [{ name: 'BendWS_W02_IceWall_v02', role: 'ice.wall' }] }), side])
+  assert.equal(rolesFrom(said, names).roles.get('ice.wall'), 'BendWS_W02_IceWall_v02')
+}
+
 console.log('motion-manifest: ok')

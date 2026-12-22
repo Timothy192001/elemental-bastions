@@ -292,6 +292,15 @@ function namedWindow(f: Fields, which: keyof typeof WINDOWS, c: Clock): [number,
 // ---- length, travel ----
 
 const LENGTH = 'seconds|duration|length|len|clipseconds|clipduration|cliplength|runtime|durationseconds'
+const FRAMES = 'frames|framecount|numframes|nframes|totalframes|framelength|framerange|range'
+
+/** "frames": [1, 61]: the first and the last one. */
+function rangeOf(f: Fields): [number, number] | null {
+  const v = find(f, FRAMES)?.value
+  if (!Array.isArray(v) || v.length !== 2) return null
+  const [a, b] = v.map(numberOf)
+  return a === null || b === null ? null : [a, b]
+}
 
 function secondsOf(f: Fields, c: Clock): number | null {
   const said = find(f, LENGTH)
@@ -301,8 +310,9 @@ function secondsOf(f: Fields, c: Clock): number | null {
     const u = n.unit ?? said.unit ?? (n.n > 12 && Number.isInteger(n.n) ? 'f' : 's')
     return u === 'f' ? Math.max(0, n.n - 1) / c.fps : u === 'ms' ? n.n / 1000 : n.n
   }
-  const many = find(f, 'frames|framecount|numframes|nframes|totalframes|framelength|framerange|range')?.value
-  if (Array.isArray(many) && many.length === 2 && many.every((x) => numberOf(x) !== null)) return Math.abs(numberOf(many[1])! - numberOf(many[0])!) / c.fps
+  const many = find(f, FRAMES)?.value
+  const range = rangeOf(f)
+  if (range) return Math.abs(range[1] - range[0]) / c.fps
   const count = isObj(many) ? null : numberOf(many)
   if (count !== null && count > 1) return (count - 1) / c.fps
   const a = f.get('start') ?? f.get('first')
@@ -424,14 +434,23 @@ const NAME = 'clipname|clip|animationname|animation|actionname|action|glbname|na
 const TELLS = new Set(
   `${NAME}|role|roleid|loop|looping|loops|isloop|loopflag|${LENGTH}|frames|framecount|${FX_KEYS}|${WINDOWS.hit}|${WINDOWS.cancel}|${WINDOWS.combo}|${TRAVEL}|stamina|staminacost|cooldown|shake|camerashake|screenshake|hitstop|hitpause|freezeframes`.split('|'),
 )
+/** What names a clip even at the top of a document (a "name" there may be the whole library's). */
+const CLIP_NAME = 'clipname|clip|animationname|animation|actionname|action'
 const CLIPS = 'clips|animations|actions|motions|moves|library|entries|items|animationclips|cliplist'
 const LISTS = `${CLIPS}|children|members`
+
+/** `spare`: the export has it beside the clips made for the game ("needed_by_game": false), so it plays only where no other clip does. */
+export interface ForgeClip extends ManifestClip {
+  spare?: boolean
+}
 
 interface Reading {
   clock: Clock
   axes: Axes
-  clips: ManifestClip[]
+  clips: ForgeClip[]
   notes: string[]
+  /** the document itself says which frame is the first */
+  told: boolean
 }
 
 function cost(x: Field | undefined, c: Clock): number | null {
@@ -471,6 +490,9 @@ function readClip(o: Obj, key: string | null, file: string | null, r: Reading): 
   const fps = numberOf(find(f, 'fps|framerate|framespersecond')?.value)
   const first = f.get('framebase') ?? f.get('firstframe') ?? (f.has('endframe') || f.has('frameend') ? (f.get('startframe') ?? f.get('framestart')) : undefined)
   const clock: Clock = { ...r.clock, fps: fps && fps > 0 ? fps : r.clock.fps, base: numberOf(first?.value) ?? r.clock.base }
+  // "frames": [0, 60] counts from 0; so does [101, 146] from 101, when its effects lie in there too
+  const from = !first && !r.told ? rangeOf(f)?.[0] : undefined
+  if (from !== undefined && from >= 0 && (from <= 1 || fxOf(f, clock).every((x) => x.t * clock.fps + clock.base > from - 0.5))) clock.base = from
   // of several names the one inside the GLB: a title has spaces in it, that one seldom has
   const said = NAME.split('|').map((k) => f.get(k)?.value).filter((v): v is string => typeof v === 'string' && v.trim() !== '').map((s) => s.trim())
   const keyRole = key ? readRole(key) : null
@@ -489,7 +511,9 @@ function readClip(o: Obj, key: string | null, file: string | null, r: Reading): 
   const root = find(f, TRAVEL)
   const rootFields = isObj(root?.value) ? fieldsOf(root.value, false) : null
   const own = rootFields && ['axes', 'space', 'units', 'unit'].some((k) => typeof rootFields.get(k)?.value === 'string') ? axesOf(rootFields) : r.axes
+  const meant = yes(find(f, 'neededbygame|forgame|forthegame|usedbygame|ingame')?.value)
   r.clips.push({
+    ...(meant === null ? {} : { spare: !meant }),
     name, role,
     file: fileOf(f) ?? file,
     seconds: secondsOf(f, clock),
@@ -580,7 +604,7 @@ function parse(json: unknown): Manifest {
   const units = top('timeunit|timeunits|units')
   const unit = typeof units === 'string' ? units : isObj(units) ? textOf(fieldsOf(units, false), 'time|times|windows|fx') : null
   const clock: Clock = { fps: fps && fps > 0 ? fps : 30, base: base ?? 1, unit: unit && /^sec/i.test(unit) ? 's' : unit && /^frame/i.test(unit) ? 'f' : null }
-  const r: Reading = { clock, axes: axesOf(new Map([...meta.flatMap((m) => [...m]), ...f])), clips: [], notes }
+  const r: Reading = { clock, axes: axesOf(new Map([...meta.flatMap((m) => [...m]), ...f])), clips: [], notes, told: base !== null }
   const file = fileOf(f)
 
   const characters: ManifestCharacter[] = []
@@ -613,6 +637,9 @@ function parse(json: unknown): Manifest {
 
   const main = find(f, `${CLIPS}|roles`)
   if (main) readClips(main.value, file, r)
+  // a file for each clip: {"action": "BendWS_W04_TidalRush_v02", "frames": [1, 61], "events": [...]}
+  const lone = find(f, CLIP_NAME)?.value ?? (find(f, `${LENGTH}|${FRAMES}`) ? f.get('name')?.value : undefined)
+  if (!r.clips.length && typeof lone === 'string' && !isGlbName(lone) && [...f.keys()].filter((k) => TELLS.has(k)).length > 1) readClip(json, null, file, r)
   // no such list: groups right at the top ({"locomotion": [...], "earth_stone": {...}})
   if (!r.clips.length) for (const [k, v] of Object.entries(json)) if ((isObj(v) || Array.isArray(v)) && !NOT_CLIPS.test(k)) readClips(v, file, r, k, 1)
 
@@ -659,19 +686,22 @@ export function parseSidecar(json: unknown, path = ''): Manifest {
   return {
     ...m,
     clips: m.clips.map((c) => ({ ...c, file: put(c.file) })),
-    characters: m.characters.map((c) => ({ ...c, file: put(c.file)! })),
+    // (a "character" that is no name, "Athlete_V68.blend" or "test body in its test robe": then the file's own name says who it is)
+    characters: m.characters.map((c) => ({ ...c, ...(/\.blend$|\s\S+\s/i.test(c.name) ? { id: idFrom(c.file), name: baseName(c.file) } : {}), file: put(c.file)! })),
     packs: m.packs.map((p) => put(p)!),
   }
 }
 
 /** Several notes as one: the first to name a clip wins, later ones fill in what it does not say. */
 export function mergeManifests(parts: readonly Manifest[]): Manifest {
-  const clips = new Map<string, ManifestClip>()
+  const clips = new Map<string, ForgeClip>()
   for (const m of parts)
-    for (const c of m.clips) {
+    for (const c of m.clips as readonly ForgeClip[]) {
       const k = plainName(c.name)
       const was = clips.get(k)
+      const spare = was?.spare ?? c.spare
       clips.set(k, !was ? c : {
+        ...(spare === undefined ? {} : { spare }),
         name: was.name, role: was.role ?? c.role, file: was.file ?? c.file, seconds: was.seconds ?? c.seconds, loop: was.loop ?? c.loop, travel: was.travel ?? c.travel,
         fx: was.fx.length ? was.fx : c.fx, hit: was.hit ?? c.hit, cancel: was.cancel ?? c.cancel, combo: was.combo ?? c.combo,
         stamina: was.stamina ?? c.stamina, cooldown: was.cooldown ?? c.cooldown, shake: was.shake ?? c.shake, hitStop: was.hitStop ?? c.hitStop,
@@ -772,6 +802,9 @@ export function fitManifest(m: Manifest, found: readonly FoundClips[]): Manifest
 
 // ---------------------------------------------------------------------------------------------- clips to roles
 
+/** The forge's own finished takes (`BendWS_W04_TidalRush_v02`): its GLB has the same moves once more, fitted to the game (`Bend_W04_TidalRush_v01`). */
+const POLISHED = /^bendws_/
+
 export interface RolePick {
   /** which clip plays each role that has one */
   roles: ReadonlyMap<RoleId, string>
@@ -784,22 +817,23 @@ export interface RolePick {
 
 /**
  * Which clip plays which of the 100 roles: a clip's own `role` first, else what its name says; one clip per role. Of
- * several that want the same one the manifest's word counts most, then the clearer name, then the newer version.
+ * several that want the same one the manifest's word counts most, then the clearer name, then the newer version. Clips
+ * the export does not mean for the game (`spare`) only play what nothing else does.
  */
 export function rolesFrom(manifest: Manifest | null, clipNames: readonly string[]): RolePick {
-  const told = new Map<string, ManifestClip>()
-  for (const c of manifest?.clips ?? []) for (const k of [c.name, plainName(c.name)]) if (!told.has(k)) told.set(k, c)
-  interface Bid { clip: string; role: RoleId; sure: number; version: number }
+  const told = new Map<string, ForgeClip>()
+  for (const c of (manifest?.clips ?? []) as readonly ForgeClip[]) for (const k of [c.name, plainName(c.name)]) if (!told.has(k)) told.set(k, c)
+  interface Bid { clip: string; role: RoleId; sure: number; version: number; spare: boolean }
   const bids: Bid[] = []
   const unknown: string[] = []
   for (const clip of new Set(clipNames)) {
-    const own = (told.get(clip) ?? told.get(plainName(clip)))?.role
-    const guess = own ? null : guessRole(clip)
-    if (own) bids.push({ clip, role: own, sure: 1000, version: versionOf(clip) })
-    else if (guess) bids.push({ clip, role: guess.role, sure: guess.sure, version: versionOf(clip) })
+    const said = told.get(clip) ?? told.get(plainName(clip))
+    const guess = said?.role ? null : guessRole(clip)
+    if (said?.role) bids.push({ clip, role: said.role, sure: 1000, version: versionOf(clip), spare: false })
+    else if (guess) bids.push({ clip, role: guess.role, sure: guess.sure, version: versionOf(clip), spare: said?.spare ?? POLISHED.test(plainName(clip)) })
     else if (!nameWords(clip).some((w) => /^(chain|mirror|mirrored)$/.test(w))) unknown.push(clip)
   }
-  bids.sort((a, b) => b.sure - a.sure || b.version - a.version)
+  bids.sort((a, b) => Number(a.spare) - Number(b.spare) || b.sure - a.sure || b.version - a.version)
   const roles = new Map<RoleId, string>()
   const by = new Map<string, RoleId>()
   const beaten = new Map<RoleId, string[]>()
@@ -808,7 +842,7 @@ export function rolesFrom(manifest: Manifest | null, clipNames: readonly string[
     if (!has) {
       roles.set(b.role, b.clip)
       by.set(b.clip, b.role)
-    } else if (looseName(has) !== looseName(b.clip)) beaten.set(b.role, [...(beaten.get(b.role) ?? []), b.clip]) // (an older version of the same clip is no clash)
+    } else if (!b.spare && looseName(has) !== looseName(b.clip)) beaten.set(b.role, [...(beaten.get(b.role) ?? []), b.clip]) // (an older version of the same clip is no clash)
   }
   const notes: string[] = []
   for (const [role, clips] of beaten) notes.push(`${role}: ${roles.get(role)} plays it, not ${sayList(clips)}.`)
