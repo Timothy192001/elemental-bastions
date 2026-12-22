@@ -310,7 +310,7 @@ function tick(d: Doll, r: Run, b: Beat, first: boolean, driven: boolean): void {
     if (state.comboStep >= 0) state.comboT += DT
     if (state.comboT > state.comboDur) state.comboStep = -1
     if (state.downT >= 0) state.downT += DT
-    d.drive?.at(r.x, r.mv.y, r.z, r.yaw, r.mv.vx, r.mv.vz, wx, wz, !!k.sprint)
+    d.drive?.wish(wx, wz, !!k.sprint)
     d.cap.animator.update(DT, state)
     state.cast = ''
     return

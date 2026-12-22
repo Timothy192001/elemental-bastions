@@ -194,30 +194,62 @@ for (const el of ELS) {
   assert.equal(h.input.move!.clip, 'Punch_Cross')
 }
 
-// going any way while it faces another: the figure's own left and forward
+// going any way while it faces another: the figure's own left and forward, read off its node
+const DT = 1 / 60
+/** a figure's world matrix: where it stands, the way it faces, how large it is drawn */
+const node = (x: number, y: number, z: number, yaw: number, k = 1): number[] => {
+  const s = Math.sin(yaw) * k
+  const c = Math.cos(yaw) * k
+  return [c, 0, -s, 0, 0, k, 0, 0, s, 0, c, 0, x, y, z, 1]
+}
 {
   const h = listener(library())
   const d = new MotionDrive(h.body, 'earth')
   const s = standing()
-  // facing +x (yaw 90 degrees), carried along +z: that is its left hand's side reversed (-z is its left)
-  d.at(1, 0, 2, Math.PI / 2, 0, 3, 0, 1)
-  d.update(1 / 60, s)
-  near(h.input.vx, -3, 1e-6, 'to its right')
-  near(h.input.vz, 0, 1e-6, 'not forward')
-  near(h.input.wishX, -1, 1e-6, 'wants to its right')
-  d.at(1, 0, 2, Math.PI / 2, 3, 0, 1, 0, true)
-  d.update(1 / 60, s)
-  near(h.input.vz, 3, 1e-6, 'forward')
-  assert.equal(h.input.sprint, true)
-  // told nothing, it works the way out from the figure's place
-  const e = listener(library())
-  const f = new MotionDrive(e.body, 'earth')
-  for (let i = 0; i < 20; i++) {
-    f.follow(0, 0, i * 0.05, 0, 1 / 60)
-    f.update(1 / 60, s)
+  const go = (x: number, z: number, yaw: number, k = 1): MotionInput => {
+    d.follow(node(x, 0, z, yaw, k), DT)
+    d.update(DT, s)
+    return h.input
   }
-  near(e.input.vz, 3, 1e-6, 'speed from its place')
-  near(e.input.wishZ, 1, 1e-6, 'and the wish')
+  // facing +x, carried along +z at 3 m/s: to its own right
+  go(1, 2, Math.PI / 2)
+  let i = go(1, 2.05, Math.PI / 2)
+  near(i.vx, -3, 1e-6, 'to its right')
+  near(i.vz, 0, 1e-6, 'not forward')
+  near(i.wishX, -1, 1e-6, 'and that is where it wants to go, when nobody says')
+  i = go(1.1, 2.05, Math.PI / 2)
+  near(i.vz, 6, 1e-6, 'forward')
+  assert.equal(i.sprint, false)
+  d.wish(1, 0, true)
+  i = go(1.2, 2.05, Math.PI / 2)
+  near(i.wishZ, 1, 1e-6, 'told to go forward')
+  assert.equal(i.sprint, true)
+  d.wish(0, 0)
+  i = go(1.25, 2.05, Math.PI / 2)
+  near(Math.hypot(i.wishX, i.wishZ), 0, 1e-9, 'told to stand while it still slides')
+  near(i.vz, 3, 1e-6, 'the slide is still told')
+  // put somewhere else: that is no run
+  h.events.length = 0
+  i = go(30, -8, 0)
+  near(Math.hypot(i.vx, i.vz), 0, 1e-9, 'no speed from being moved')
+  assert.deepEqual(h.events, [{ kind: 'reset' }])
+}
+{
+  // drawn smaller, its own metres are shorter: the ground goes by faster under it, slopes and heights fit
+  const h = listener(library())
+  const d = new MotionDrive(h.body, 'earth')
+  const s = standing()
+  s.groundAt = (x, z) => x * 0.5 + z
+  d.follow(node(8, 0, 4, 0, 0.8), DT)
+  d.update(DT, s)
+  d.follow(node(8, 0, 4.04, 0, 0.8), DT)
+  d.update(DT, s)
+  near(h.input.vz, (0.04 / 0.8) * 60, 1e-6, 'speed in its own metres')
+  near(h.place!.x, 10, 1e-6, 'place')
+  near(h.place!.ground(10, 5), (8 * 0.5 + 4) / 0.8, 1e-6, 'ground')
+  // a hit's squash is no other size
+  d.follow(node(8, 0, 4.04, 0, 0.78), DT)
+  near(d.place.x, 10, 1e-6, 'the ground does not move under a squashed figure')
 }
 
 // arm moves leave the legs to the walk, kicks keep them, standing the move has the whole body
@@ -226,12 +258,12 @@ for (const el of ELS) {
     const h = listener(library())
     const d = new MotionDrive(h.body, 'fire')
     const s = standing()
-    d.at(0, 0, 0, 0, 0, v, 0, 1)
-    d.update(1 / 60, s)
-    s.cast = kata
-    s.castLead = 0.3
-    d.at(0, 0, 0, 0, 0, v, 0, 1)
-    d.update(1 / 60, s)
+    for (let i = 0; i < 3; i++) {
+      d.follow(node(0, 0, v * DT * i, 0), DT)
+      if (i === 2) s.cast = kata
+      s.castLead = 0.3
+      d.update(DT, s)
+    }
     return h.input.move!.legs
   }
   assert.equal(run('Kata_Punch', 5), 1)
@@ -244,11 +276,10 @@ for (const el of ELS) {
   const h = listener(library())
   const d = new MotionDrive(h.body, 'water')
   const s = standing()
-  const dt = 1 / 60
   const go = (): MotionEvent[] => {
     h.events.length = 0
-    d.at(0, 0, 0, 0, 0, 0, 0, 0)
-    d.update(dt, s)
+    d.follow(node(0, 0, 0, 0), DT)
+    d.update(DT, s)
     return [...h.events]
   }
   assert.deepEqual(go(), [], 'old hits stay unseen')

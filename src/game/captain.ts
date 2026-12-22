@@ -754,8 +754,7 @@ export class CaptainAnimator {
     this.spun = false
     const up = this.root.parent ?? this.root
     up.updateWorldMatrix(true, false)
-    const e = up.matrixWorld.elements
-    m.follow(e[12], e[13], e[14], Math.atan2(e[8], e[10]), dt)
+    m.follow(up.matrixWorld.elements, dt)
     m.element = this.element
     m.cut = s.comboStep >= 0 ? CUTS[this.element][s.comboStep].clip : ''
     m.update(dt, s)

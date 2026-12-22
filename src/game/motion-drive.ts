@@ -41,6 +41,9 @@ export const DRIVE = {
   stun: 0.7,
   /** seconds after a roll's own time that it takes to stand up again */
   rollOut: 0.22,
+  /** a wish holds this long (s) without being told again; faster than this (m/s) an untold one is a sprint */
+  wish: 0.25,
+  sprint: 6.4,
 } as const
 
 // ---------------------------------------------------------------------------------------------- the game's katas
@@ -204,7 +207,7 @@ interface Own {
 
 export class MotionDrive {
   readonly body: MotionBody
-  readonly place: DrivePlace = { x: 0, y: 0, z: 0, yaw: 0, ground: () => 0, vx: 0, vz: 0, wishX: 0, wishZ: 0, sprint: false }
+  readonly place: DrivePlace = { x: 0, y: 0, z: 0, yaw: 0, ground: (x, z) => this.ground(x, z), vx: 0, vz: 0, wishX: 0, wishZ: 0, sprint: false }
   /** the element it bends with now (the Harmonist changes it) */
   element: ElementId
   /** the clip of the combo blow under way, from captain.ts's `CUTS` */
@@ -225,8 +228,11 @@ export class MotionDrive {
   private legs = 0
   private ready = 1
   private calm = 0
-  private told = false
   private speed = 0
+  private placed = false
+  /** the figure's scale: everything below is in its own metres */
+  private size = 1
+  private wished = 0
 
   // what was seen last, so that each thing is told once
   private alive = true
@@ -252,37 +258,53 @@ export class MotionDrive {
     this.element = element
   }
 
-  /** Once a tick, before the animator: where the figure is and faces, how fast it goes and where it wants to. */
-  at(x: number, y: number, z: number, yaw: number, vx: number, vz: number, wishX: number, wishZ: number, sprint = false): void {
+  /** Where it wants to go (in the world, each -1..1), told by whoever steers it: starts, stops and turns are read from
+   *  this. Without it the way the figure goes is taken for its wish. */
+  wish(x: number, z: number, sprint = false): void {
     const p = this.place
+    p.wishX = x
+    p.wishZ = z
+    p.sprint = sprint
+    this.wished = DRIVE.wish
+  }
+
+  /** Once a tick, before `update`: where the figure stands and how fast it goes, read off its node's world matrix. */
+  follow(m: ArrayLike<number>, dt: number): void {
+    if (dt <= 0) return
+    const p = this.place
+    // a figure drawn larger or smaller has longer or shorter metres of its own; they are the same ones all its life (a hit
+    // squashes it for a moment, which must not shift the ground under its feet)
+    const k = Math.cbrt(Math.abs(m[0] * (m[5] * m[10] - m[6] * m[9]) - m[1] * (m[4] * m[10] - m[6] * m[8]) + m[2] * (m[4] * m[9] - m[5] * m[8]))) || 1
+    const fresh = !this.placed || Math.abs(k / this.size - 1) > 0.15
+    if (fresh) this.size = k
+    const x = m[12] / this.size
+    const y = m[13] / this.size
+    const z = m[14] / this.size
+    const vx = (x - p.x) / dt
+    const vz = (z - p.z) / dt
+    const v = Math.hypot(vx, vz)
+    // put somewhere else, not run there
+    const moved = fresh || Math.hypot(x - p.x, z - p.z) > 1.5 + 30 * dt
+    if (moved && this.placed) this.reset()
+    this.placed = true
+    const was = Math.hypot(p.vx, p.vz)
     p.x = x
     p.y = y
     p.z = z
-    p.yaw = yaw
-    p.vx = vx
-    p.vz = vz
-    p.wishX = wishX
-    p.wishZ = wishZ
-    p.sprint = sprint
-    this.told = true
+    p.yaw = Math.atan2(m[8], m[10])
+    p.vx = moved ? 0 : vx
+    p.vz = moved ? 0 : vz
+    this.wished -= dt
+    if (this.wished > 0) return
+    const go = !moved && v > 0.5 && v > was - 6 * dt ? 1 / v : 0
+    p.wishX = vx * go
+    p.wishZ = vz * go
+    p.sprint = go > 0 && v > DRIVE.sprint
   }
 
-  /** The same worked out from the figure alone, for whoever does not call `at`. */
-  follow(x: number, y: number, z: number, yaw: number, dt: number): void {
-    if (this.told || dt <= 0) return
-    const p = this.place
-    const vx = (x - p.x) / dt
-    const vz = (z - p.z) / dt
-    const fast = Math.hypot(vx, vz)
-    const jump = fast > 30 // put somewhere else, not run there
-    const was = Math.hypot(p.vx, p.vz)
-    const stopping = fast < was - 6 * dt
-    const w = !jump && fast > 0.5 && !stopping ? 1 / fast : 0
-    this.at(x, y, z, yaw, jump ? 0 : vx, jump ? 0 : vz, vx * w, vz * w, fast > 6.4)
-  }
-
-  /** A body handed to another fighter, or put back at the start: nothing is under way and nothing was seen yet. */
+  /** Put somewhere else, or given to another fighter: nothing is under way and nothing was seen yet. */
   reset(): void {
+    this.placed = false
     this.own = null
     this.hits = -1
     this.down = this.stunned = false
@@ -296,9 +318,8 @@ export class MotionDrive {
   update(dt: number, s: CaptainState): void {
     if (dt <= 0) return
     const p = this.place
-    p.ground = s.groundAt ?? this.flat
-    this.flatY = s.baseY
-    this.told = false
+    this.groundAt = s.groundAt
+    this.baseY = s.baseY
     const sin = Math.sin(p.yaw)
     const cos = Math.cos(p.yaw)
     this.speed = Math.hypot(p.vx, p.vz)
@@ -320,7 +341,7 @@ export class MotionDrive {
     o.sprint = p.sprint
     o.grounded = s.grounded
     o.y = p.y - p.ground(p.x, p.z)
-    o.vy = s.vy
+    o.vy = s.vy / this.size
     o.bend = this.element
     o.ready = this.ready
     o.guard = s.blocking && s.alive && s.comboStep < 0
@@ -329,8 +350,12 @@ export class MotionDrive {
     this.body.update(dt, o, p)
   }
 
-  private flatY = 0
-  private readonly flat = (): number => this.flatY
+  private baseY = 0
+  private groundAt: ((x: number, z: number) => number) | null = null
+  /** the ground's height in the figure's own metres */
+  private ground(x: number, z: number): number {
+    return (this.groundAt ? this.groundAt(x * this.size, z * this.size) : this.baseY) / this.size
+  }
 
   /** Take the counters as they are: a body that has just come to a fighter shows none of their old hits. */
   private seen(s: CaptainState): void {
