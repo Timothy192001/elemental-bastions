@@ -83,6 +83,8 @@ export interface BendPlan {
   cancel: number
   /** until this frame the move still turns to follow the foe */
   aim: number
+  /** an early cut that leaves out what makes the move (a Dodge that only leans): the clip pack's plays in its place */
+  early?: boolean
   /** where the clip carries the body: [frame, metres forward, metres to the fighter's left, metres up, degrees turned] */
   path?: readonly (readonly [number, number, number, number, number])[]
 }
@@ -312,6 +314,7 @@ export const BEND_MOVES: Record<BendMoveId, BendMoveDef> = {
       {
         clip: 'BendWS_S04_Dodge_v02',
         mirror: 'BendWS_S04_DodgeMirror_v02',
+        early: true,
         frames: 31,
         rate: 1.35,
         marks: [['immune', 3], ['apex', 18], ['vulnerable', 23]],
@@ -322,6 +325,7 @@ export const BEND_MOVES: Record<BendMoveId, BendMoveDef> = {
       {
         clip: 'Bend_S04_Dodge_Mirror_v01',
         mirror: 'Bend_S04_Dodge_v01',
+        early: true,
         frames: 31,
         rate: 1.35,
         marks: [['immune', 3], ['apex', 12], ['vulnerable', 21]],

@@ -261,6 +261,18 @@ export interface CaptainState {
   backpedal: boolean
   // Step 44: sliding along the ground (the body leans back about the hips, feet first, and sinks)
   sliding: boolean
+  /** Trial 2 (bending-body.ts `bendPose`): the move under way, drawn from the game's own clock: which clip, how many
+   *  seconds into it, and a number that changes with each new move. Null: none, the body does as ever. */
+  bend: BendShow | null
+}
+
+/** A move the game times itself: the body shows this clip at this second. */
+export interface BendShow {
+  clip: string
+  t: number
+  serial: number
+  /** how high over its own floor the whole body is held (m): a leap, where the game carries it further than it steps */
+  lift: number
 }
 
 export function makeCaptainState(): CaptainState {
@@ -315,6 +327,7 @@ export function makeCaptainState(): CaptainState {
     tumble: -1,
     backpedal: false,
     sliding: false,
+    bend: null,
     groundAt: null,
     baseY: 0,
   }
@@ -334,6 +347,16 @@ const DIP_K = 130
 const DIP_C = 17
 // Seconds for one full-body action to cross-fade into the next.
 const CROSS = 0.16
+// Trial 2: how fast a bending move comes in and lets go (springs, attack-flow.ts `springTo`: 95% there in about 0.08 s
+// and 0.2 s) and the seconds one takes over from another.
+const BEND_BLEND = { inRate: 58, outRate: 24, cross: 0.1 }
+// bending clips whose feet are off the ground: no foot planting at all
+const BEND_FLOATS = /StoneRide|Kata_Fly|Charge_Air/
+// how fast a body comes down when its leap is broken off (m/s), and how high a boot is lifted on its way from where it
+// stood to where the move wants it (a share of the way, at most so many metres)
+const BEND_FALL = 3
+const BEND_STEP = { share: 0.3, most: 0.045 }
+const FINGER_BONE = /^(thumb|index|middle|ring|pinky)_0[123]_[lr]$/
 
 export class CaptainAnimator {
   readonly mixer: THREE.AnimationMixer
@@ -504,6 +527,24 @@ export class CaptainAnimator {
   private emblems: THREE.MeshStandardMaterial[] = []
   private glow = 0
   private glowT = 0
+  // Trial 2, a move drawn from the game's clock (`CaptainState.bend`): the actions that are such moves, the one
+  // playing, its serial and place (s), how fast the game's clock runs it, whether one is under way this frame, how
+  // much of the body bending moves own now (0..1) and the share of what stood in the way that is left this frame
+  private readonly clipList: THREE.AnimationClip[]
+  private bendActs = new Set<THREE.AnimationAction>()
+  private bendA: THREE.AnimationAction | null = null
+  private bendSerial = -1
+  private bendT = 0
+  private bendPace = 1
+  private bendOn = false
+  private bendW = 0
+  private bendFeet = false
+  private bendLift = 0 // how high a leap holds the body now (m)
+  private bendStance = false // standing in the bending guard (`stand`)
+  private standK = 0 // the standing clip's share of the body this frame
+  private fingers = new Map<THREE.AnimationClip, { bone: THREE.Object3D; at: THREE.Interpolant }[]>()
+  // where each boot was last drawn (only kept for fighters who bend), for letting go of it when a move begins
+  private shown = [0, 1].map(() => ({ ankle: new THREE.Vector3(), yaw: 0, ok: false }))
 
   constructor(
     private root: THREE.Object3D,
@@ -564,6 +605,7 @@ export class CaptainAnimator {
       this.emblems.push(mat)
     })
     for (const c of clips) this.clips.set(c.name, c)
+    this.clipList = clips
     for (const l of LOCO) {
       // Older animation files have no kata: stand with the plain idle instead.
       const clip = this.clips.get(l.clip) ?? (l.speed === 0 ? this.clips.get('Idle_Loop') : undefined)
@@ -594,6 +636,69 @@ export class CaptainAnimator {
     a.clampWhenFinished = !loop
     this.cache.set(key, a)
     return a
+  }
+
+  /**
+   * Trial 2: stand in this clip instead of the karate stance, so every bending move starts from and comes back to the
+   * guard it was made for. False when the body has no such clip. A captain given to someone else gets a fresh animator
+   * (`restartCaptain`) and with it the old stance.
+   */
+  stand(name: string): boolean {
+    const clip = this.findClip(name)
+    const was = this.base[0]
+    if (!clip || !was) return false
+    if (was.getClip() === clip) return true
+    const a = this.mixer.clipAction(clip)
+    a.reset().play()
+    a.setEffectiveWeight(was.getEffectiveWeight())
+    was.stop()
+    this.base[0] = a
+    this.bendStance = true
+    return true
+  }
+
+  /** A clip by name, looking again in the shared list: the bending pack's clips may have come after this captain. */
+  private findClip(name: string): THREE.AnimationClip | undefined {
+    const hit = this.clips.get(name) ?? this.clipList.find((c) => c.name === name)
+    if (hit) this.clips.set(name, hit)
+    return hit
+  }
+
+  /** Trial 2: show the move the game says is under way at the second it says. False: this body has no such clip. */
+  private playBend(b: BendShow, dt: number): boolean {
+    const src = this.findClip(b.clip)
+    if (!src) return false
+    const key = `bend-${b.clip}`
+    let a = this.bendA
+    if (!a || a !== this.over || this.overKey !== key || b.serial !== this.bendSerial) {
+      a = this.action(key, b.clip)
+      if (a && a === this.over) {
+        // the same move twice in a row: its twin (the same curves) plays, so the first can hand over to it
+        const twin = `${key}|2`
+        if (!this.cache.has(twin)) this.clips.set(twin, new THREE.AnimationClip(twin, src.duration, src.tracks))
+        a = this.action(twin, twin)
+      }
+      if (!a) return false
+      // the move it takes over from runs on at its own pace while it lets go
+      if (this.bendA && this.bendA !== a) this.bendA.timeScale = this.bendPace
+      this.start(key, a, Infinity, 0)
+      this.sideT = -1
+      this.bendActs.add(a)
+      this.bendA = a
+      this.bendSerial = b.serial
+      this.bendPace = 1
+    } else if (dt > 0) this.bendPace = Math.max(0, Math.min(3, (b.t - this.bendT) / dt))
+    this.bendT = b.t
+    // the game owns the clock: the mixer samples the clip exactly here
+    a.timeScale = 0
+    a.time = Math.max(0, Math.min(a.getClip().duration, b.t))
+    this.bendOn = true
+    return true
+  }
+
+  /** The action is a bending move drawn from the game's clock. */
+  private isBend(a: THREE.AnimationAction | null): boolean {
+    return a !== null && this.bendActs.has(a)
   }
 
   /** the action playing is a cast on the upper body only (the legs keep running) */
@@ -672,6 +777,8 @@ export class CaptainAnimator {
     }
     const down = s.alive ? downPhase(s.downT) : 'up'
     this.downNow = down !== 'up'
+    const wasBend = this.bendOn
+    this.bendOn = false
     if (!s.alive) {
       if (this.overKey !== 'death') this.start('death', this.action('death', 'Death01'), Infinity)
     } else if (down === 'fall' || down === 'lie') {
@@ -700,6 +807,10 @@ export class CaptainAnimator {
         this.hurtT = s.staggerLen
       }
       this.lastStaggers = s.staggers
+      // (the move it broke does not come back over the flinch)
+      if (s.bend) this.bendSerial = s.bend.serial
+    } else if (s.bend && !(s.staggered && s.bend.serial === this.bendSerial) && this.playBend(s.bend, dt)) {
+      // Trial 2: a bending move, posed at the game's own clock (playBend)
     } else if (
       s.dodged ||
       s.dodgeRolled ||
@@ -808,10 +919,15 @@ export class CaptainAnimator {
     if (this.overKey === 'death' && s.alive) this.overUntil = 0
     if (this.overKey === 'down' && !this.downNow) this.overUntil = 0
     if (this.overKey.startsWith('dash-') && s.dashT < 0) this.overUntil = 0
+    const bendKey = this.overKey.startsWith('bend-')
+    if (bendKey && !this.bendOn) this.overUntil = 0
+    // (and it runs on at its own pace while it lets go)
+    if (wasBend && !this.bendOn && this.bendA) this.bendA.timeScale = this.bendPace
     const overActive = this.over !== null && this.overUntil > 0
     if (!overActive && this.over && !this.carryOut) this.beginCarry(this.over, null)
     // a spring, not a straight ease: the move comes in and lets go without a kick on the first frame
-    ;[this.overW, this.overWV] = springTo(this.overW, this.overWV, overActive ? 1 : 0, overActive ? BLEND.inRate : BLEND.outRate, dt)
+    const ease = bendKey ? BEND_BLEND : BLEND
+    ;[this.overW, this.overWV] = springTo(this.overW, this.overWV, overActive ? 1 : 0, overActive ? ease.inRate : ease.outRate, dt)
     this.overW = Math.max(0, Math.min(1, this.overW))
     if (!overActive && this.overW < 0.02 && this.over) {
       this.over.stop()
@@ -823,7 +939,7 @@ export class CaptainAnimator {
     let inShare = 1
     if (this.prevAct) {
       this.prevT += dt
-      inShare = handOver(this.prevT)
+      inShare = handOver(this.prevT, bendKey ? BEND_BLEND.cross : BLEND.cross)
       if (inShare >= 1 || !this.over) {
         this.prevAct.stop()
         this.prevAct = null
@@ -832,6 +948,8 @@ export class CaptainAnimator {
     }
     this.inShare = inShare
     if (this.over) this.over.setEffectiveWeight(this.overW * (this.upperCast ? UPPER_W : 1) * inShare)
+    // Trial 2: an authored move stands without the layers that would fight it (gait, lean, look, idle, foot locks)
+    this.bendW = this.bendActs.size === 0 ? 0 : Math.min(1, this.overW * ((this.isBend(this.over) ? inShare : 0) + (this.isBend(this.prevAct) ? 1 - inShare : 0)))
 
     // Katana: drawn for sword moves and blocking, sheathed a little after (bending is bare-handed).
     if (s.comboStep >= 0 || s.blocking) this.swordT = SWORD_HOLD
@@ -884,11 +1002,12 @@ export class CaptainAnimator {
     // idle rules (2.3): the guard relaxes after a calm spell; breathing, weight shift, glances
     const standing = s.alive && s.grounded && s.speed <= STAND_SPEED && !s.dodging && !s.flying && this.overW < 0.5
     const busy = s.comboStep >= 0 || s.blocking || s.hurt || s.stunned || s.charging || !!s.cast || this.overW >= 0.5
-    const fighting = s.comboStep >= 0 || !!s.cast || s.charging || this.overKey.startsWith('cast-')
+    const fighting = s.comboStep >= 0 || !!s.cast || s.charging || this.overKey.startsWith('cast-') || this.bendOn
     this.exert = stepExertion(this.exert, dt, { speed: s.speed, grounded: s.grounded && !s.flying, fighting, hurt: s.hurt || s.stunned || s.staggered })
     stepIdle(this.idle, dt, { standing, busy, foeDist: s.foeDist, rate: breathRate(this.exert) * this.me.breath })
     const relax = this.relaxAct ? this.idle.relax * RELAX_DEPTH : 0
     this.relaxAct?.setEffectiveWeight(w[0] * baseW * relax)
+    this.standK = w[0] * baseW * (1 - relax)
     this.base.forEach((a, i) => {
       a.setEffectiveWeight(w[i] * baseW * (i === 0 ? 1 - relax : 1))
       if (i === 0) a.timeScale = 1
@@ -935,7 +1054,7 @@ export class CaptainAnimator {
     }
     this.glowEmblem(dt, s)
     if (this.face) {
-      const casting = this.overKey.startsWith('cast-') && this.overUntil > 0
+      const casting = (this.overKey.startsWith('cast-') || this.bendOn) && this.overUntil > 0
       this.face.update(dt, s, this.look, casting, glanceLead(this.idle) * this.standW, this.exert)
     }
   }
@@ -986,7 +1105,7 @@ export class CaptainAnimator {
 
   private glowEmblem(dt: number, s: CaptainState): void {
     if (this.emblems.length === 0) return
-    const want = s.charging || s.awakened ? 1 : this.overKey.startsWith('cast-') && this.overUntil > 0 ? 1.6 : 0
+    const want = s.charging || s.awakened ? 1 : (this.overKey.startsWith('cast-') || this.bendOn) && this.overUntil > 0 ? 1.6 : 0
     this.glow += (want - this.glow) * (1 - Math.exp(-(want > this.glow ? 8 : 3) * dt))
     this.glowT += dt
     // the Harmonist's medallion (9.5) always glows faintly in the colour of the element in use
@@ -1006,8 +1125,8 @@ export class CaptainAnimator {
     if (this.hands.length === 0) return
     // a bend's kata, or the punch / palm / kick of the combo hit playing (8.1)
     const kata =
-      this.overKey.startsWith('cast-') && this.overUntil > 0
-        ? this.overKey.slice(5)
+      (this.overKey.startsWith('cast-') || this.bendOn) && this.overUntil > 0
+        ? this.overKey.slice(5) // 'cast-' or 'bend-'
         : s.comboStep >= 0
           ? CUTS[this.element][s.comboStep].clip
           : this.overKey === 'dash-back'
@@ -1026,6 +1145,37 @@ export class CaptainAnimator {
     // Fingers close fast (a fist forms in ~0.06 s) and open a little slower.
     const k = 1 - Math.exp(-22 * dt)
     for (const h of this.hands) h.update(h.side === 'r' ? pick.right : pick.left, k)
+    if (this.bendW > 0 || this.bendStance) this.clipFingers()
+  }
+
+  // Trial 2: the bending clips are made with their own fingers and keep them. They are read from the clips' curves,
+  // not from the bones: the hand rig has just written over what the mixer put there.
+  private clipFingers(): void {
+    const now = this.isBend(this.over) ? this.overW * this.inShare : 0
+    const was = this.isBend(this.prevAct) ? this.overW * (1 - this.inShare) : 0
+    // laid one over the other, each by its share of what is still open, so the shares come out as the mixer's
+    if (this.bendStance) this.layFingers(this.base[0], this.standK / Math.max(1e-3, 1 - now - was))
+    if (was > 0) this.layFingers(this.prevAct!, was / Math.max(1e-3, 1 - now))
+    if (now > 0) this.layFingers(this.over!, now)
+  }
+
+  private layFingers(a: THREE.AnimationAction, k: number): void {
+    if (k < 0.002) return
+    const clip = a.getClip()
+    let curves = this.fingers.get(clip)
+    if (!curves) {
+      curves = []
+      for (const t of clip.tracks) {
+        const [name, prop] = t.name.split('.')
+        const bone = prop === 'quaternion' && FINGER_BONE.test(name) ? this.root.getObjectByName(name) : null
+        if (bone) curves.push({ bone, at: t.createInterpolant() })
+      }
+      this.fingers.set(clip, curves)
+    }
+    for (const c of curves) {
+      const v = c.at.evaluate(a.time)
+      c.bone.quaternion.slerp(_q.set(v[0], v[1], v[2], v[3]), Math.min(1, k))
+    }
   }
 
   // Head and upper body turn toward where the player is looking (eased, limited), less during actions.
@@ -1047,6 +1197,7 @@ export class CaptainAnimator {
     const legsFree = this.upperCast ? 1 : 1 - this.overW
     const want = moving ? gaitWeight(this.strideV) * legsFree : 0
     this.gaitW += (want - this.gaitW) * (1 - Math.exp(-8 * dt))
+    if (this.bendW > 0) this.gaitW = Math.min(this.gaitW, 1 - this.bendW)
     const pelvis = this.idleBones.pelvis
     if (!pelvis?.parent || this.legs.length < 2) return
     const base = this.root.parent ?? this.root
@@ -1182,6 +1333,13 @@ export class CaptainAnimator {
     const side = on * LEAN_MAX * Math.tanh((this.turnRate * s.speed) / 15)
     this.leanF += (f - this.leanF) * (1 - Math.exp(-6 * dt))
     this.leanS += (side - this.leanS) * (1 - Math.exp(-6 * dt))
+    if (this.bendW > 0) {
+      // (a bending move is posed as it was made: whatever lean is left goes as the move comes in)
+      this.leanF *= 1 - this.bendW
+      this.leanS *= 1 - this.bendW
+      this.settle *= 1 - this.bendW
+      this.settleV *= 1 - this.bendW
+    }
     // the stop spring is added after the smoothing, so its forward-then-back stays crisp
     const fwdLean = this.leanF + Math.max(-LEAN_MAX * 0.5, Math.min(LEAN_MAX, this.settle))
     this.leanTotal = fwdLean
@@ -1228,11 +1386,13 @@ export class CaptainAnimator {
   // now and then glances around. Rules and timing in idle.ts.
   private applyIdle(dt: number, standing: boolean, s: CaptainState): void {
     this.standW += ((standing ? 1 - this.overW : 0) - this.standW) * (1 - Math.exp(-5 * dt))
+    if (this.bendW > 0) this.standW = Math.min(this.standW, 1 - this.bendW)
     const k = this.standW
     // winded on the move: part of the quick, deep breath still shows over the run (life-motion.ts)
     const onFoot = s.alive && s.grounded && !s.flying && !s.dodging ? 1 - this.overW : 0
     const windWant = LIFE.breath.moving * Math.min(1, this.exert * 2) * onFoot
     this.windW += (windWant - this.windW) * (1 - Math.exp(-3 * dt))
+    if (this.bendW > 0) this.windW = Math.min(this.windW, 1 - this.bendW)
     const kb = Math.max(k, this.windW)
     if (kb < 0.01) return
     const st = this.idle
@@ -1469,7 +1629,7 @@ export class CaptainAnimator {
     // arms: back in the crouch, then a swing forward and up (peaks 0.12 s after push-off)
     const t = this.armT
     const up = t < 0 ? 0 : t < 0.12 ? Math.sin((t / 0.12) * Math.PI * 0.5) : Math.max(0, 1 - (t - 0.12) / 0.45)
-    const arm = 0.55 * this.crouchK - 1.25 * up * up * (3 - 2 * up)
+    const arm = (0.55 * this.crouchK - 1.25 * up * up * (3 - 2 * up)) * (1 - this.bendW)
     if (Math.abs(drop) < 0.002 && Math.abs(arm) < 0.005 && sink === 0) return
     const b = this.idleBones
     // (no whole-skeleton refresh: the getWorld* reads below refresh their own parents; smoothness pass)
@@ -1616,7 +1776,7 @@ export class CaptainAnimator {
       _e2q.multiply(_q)
       turn = true
     }
-    const pitch = this.flyTilt + lp.pitch * launch + tumble + LANDING.pose.lean * heavy
+    const pitch = this.flyTilt * (1 - this.bendW) + lp.pitch * launch + tumble + LANDING.pose.lean * heavy
     if (Math.abs(pitch) > 0.002) {
       _q.setFromAxisAngle(_a.set(1, 0, 0), pitch)
       _e2q.multiply(_q)
@@ -1674,7 +1834,8 @@ export class CaptainAnimator {
     const k = (1 + 0.35 * Math.max(0, Math.min(1, (s.speed - 6) / 3)) * onFoot) * own * tired
     for (const a of this.arms) {
       // the average follows the clip slowly (over about a stride), so a pose change is not amplified
-      a.mean.slerp(a.bone.quaternion, 1 - Math.exp(-3 * dt))
+      // (a bending move's arms are not part of the swing: they never go into the average)
+      if (this.bendW <= 0) a.mean.slerp(a.bone.quaternion, 1 - Math.exp(-3 * dt))
       if (Math.abs(k - 1) > 0.001) a.bone.quaternion.copy(_e2q.copy(a.mean).slerp(a.bone.quaternion, k))
     }
   }
@@ -1705,6 +1866,7 @@ export class CaptainAnimator {
     const on = s.alive && s.grounded && !s.dodging && !s.flying ? 1 - this.overW : 0
     const want = headLead(this.turnRate, s.speed) * on
     this.leadNow += (want - this.leadNow) * (1 - Math.exp(-10 * dt))
+    if (this.bendW > 0) this.leadNow *= 1 - this.bendW
     if (Math.abs(this.leadNow) < 0.003) return
     const b = this.idleBones
     this.turnWorld(b.neck_01, UP, this.leadNow * LIFE.lead.neck)
@@ -1719,6 +1881,7 @@ export class CaptainAnimator {
     this.gaitClock += dt
     const want = s.alive && s.grounded && !s.dodging && !s.flying ? 1 - this.overW * 0.7 : 0
     this.elGaitW += (want - this.elGaitW) * (1 - Math.exp(-5 * dt))
+    if (this.bendW > 0) this.elGaitW = Math.min(this.elGaitW, 1 - this.bendW)
     const k = this.elGaitW
     if (k < 0.01) return
     const g = elementGait(this.element, this.strideV, this.gait, this.gaitClock, this.standW)
@@ -1748,6 +1911,7 @@ export class CaptainAnimator {
   private applyManner(dt: number, s: CaptainState): void {
     const want = s.alive && !s.dodging && !s.flying ? 1 - this.overW : 0
     this.mannerW += (want - this.mannerW) * (1 - Math.exp(-4 * dt))
+    if (this.bendW > 0) this.mannerW = Math.min(this.mannerW, 1 - this.bendW)
     const k = this.mannerW
     if (k < 0.01) return
     const b = this.idleBones
@@ -1767,7 +1931,7 @@ export class CaptainAnimator {
   }
 
   private applyLook(dt: number, s: CaptainState): void {
-    const busy = !s.alive || s.dodging || !!s.flying || !!s.cast || this.overKey.startsWith('cast-')
+    const busy = !s.alive || s.dodging || !!s.flying || !!s.cast || this.overKey.startsWith('cast-') || this.bendOn
     // A look target behind the body (running toward the camera) sits at +-180 degrees, where its sign
     // flips frame to frame and the upper body would whip left-right. Fade the look out well before
     // that: full look up to ~60 degrees, none past ~100.
@@ -1775,6 +1939,7 @@ export class CaptainAnimator {
     const behind = ay <= 1.05 ? 1 : ay >= 1.75 ? 0 : 1 - (ay - 1.05) / 0.7
     const want = busy ? 0 : Math.max(-LOOK_MAX, Math.min(LOOK_MAX, s.lookYaw)) * behind * (1 - 0.6 * this.overW)
     this.look += (want - this.look) * (1 - Math.exp(-7 * dt))
+    if (this.bendW > 0) this.look *= 1 - this.bendW
     // Step 38: the strafe's counter-turn of the upper body (not faded behind, not dropped while busy)
     const twistWant = s.alive && !s.dodging && !s.flying ? s.twist : 0
     this.twist += (twistWant - this.twist) * (1 - Math.exp(-12 * dt))
@@ -1799,16 +1964,34 @@ export class CaptainAnimator {
   // on, lifted out if the clip pushes the sole into the ground, and settled down if it hovers just
   // above it. Six points under each sole (heel, toe, edges; `solePoints`) are what touch the ground.
   private plantFeet(dt: number, s: CaptainState): void {
-    const want = s.alive && s.grounded && !s.dodging && !s.flying && !s.sliding ? 1 : 0
+    const floats = this.bendOn && BEND_FLOATS.test(this.overKey)
+    const want = s.alive && s.grounded && !s.dodging && !s.flying && !s.sliding && !floats ? 1 : 0
     this.plantW += (want - this.plantW) * (1 - Math.exp(-10 * dt))
+    // Trial 2: a bending move puts its feet where it was made to. As it begins, each boot is let go from where it was
+    // last drawn (`releaseFoot`); once it is over they are planted anew
+    if (this.bendOn !== this.bendFeet) {
+      this.bendFeet = this.bendOn
+      this.locks.forEach((lock, i) => {
+        const was = this.shown[i]
+        lock.on = lock.standing = this.bendOn && was.ok
+        lock.ankle.copy(was.ankle)
+        lock.yaw = was.yaw
+        lock.stepT = -1
+        lock.w = lock.yawOff = 0
+      })
+    }
+    // (a leap that is broken off comes down as fast as one that is not)
+    const leap = this.bendOn && s.bend ? s.bend.lift : 0
+    this.bendLift = Math.max(leap, this.bendLift - BEND_FALL * dt, 0)
     this.stepGap = Math.max(0, this.stepGap - dt)
-    this.root.position.y = 0
+    this.root.position.y = this.bendLift
     if (this.plantW < 0.01 || this.legs.length < 2) {
       this.hipDrop = 0
       for (const lock of this.locks) {
         lock.on = false
         lock.stepT = -1
       }
+      for (const w of this.shown) w.ok = false
       return
     }
     const ground = s.groundAt
@@ -1823,7 +2006,7 @@ export class CaptainAnimator {
       const drop = Math.min(0, ...deltas) * this.plantW
       this.hipDrop += (drop - this.hipDrop) * (1 - Math.exp(-14 * dt))
       // The captain's root is in the figure's space (no scale between them along y for our use).
-      this.root.position.y = this.hipDrop / (this.root.parent ? this.root.parent.getWorldScale(_e).y : 1)
+      this.root.position.y = this.bendLift + this.hipDrop / (this.root.parent ? this.root.parent.getWorldScale(_e).y : 1)
       this.root.updateMatrixWorld(true)
     } else this.hipDrop = 0
     this.legs.forEach((l, i) => {
@@ -1868,8 +2051,33 @@ export class CaptainAnimator {
       // When the body has turned too far from it, or the stance wants it elsewhere, it takes a small
       // lifted step there (one foot at a time): turning in place becomes a shuffle, a stop ends in a
       // planted step into the stance.
-      this.footLock(i, l, pts, gy, dt, this.strideV <= STAND_SPEED || this.sideT >= 0)
+      if (this.bendOn) this.releaseFoot(i, l, pts)
+      else this.footLock(i, l, pts, gy, dt, this.strideV <= STAND_SPEED || this.sideT >= 0)
+      if (this.bendStance || this.bendActs.size > 0) {
+        const w = this.shown[i]
+        l.foot.getWorldPosition(w.ankle)
+        w.yaw = soleYaw(pts)
+        w.ok = true
+      }
     })
+  }
+
+  // Trial 2: as a bending move comes in, its boot goes from where it stood to where the move wants it.
+  private releaseFoot(i: number, l: { thigh: THREE.Object3D; calf: THREE.Object3D; foot: THREE.Object3D }, pts: SolePoint[]): void {
+    const lock = this.locks[i]
+    const k = 1 - this.bendW
+    if (!lock.on || k < 0.01) {
+      lock.on = false
+      return
+    }
+    this.turnFoot(l.foot, wrapAngle(lock.yaw - soleYaw(pts)) * k)
+    const ankle = l.foot.getWorldPosition(this.clipAnkle)
+    const dx = lock.ankle.x - ankle.x
+    const dz = lock.ankle.z - ankle.z
+    // (it is lifted over the floor on its way, not dragged)
+    const up = 4 * k * (1 - k) * Math.min(BEND_STEP.most, Math.hypot(dx, dz) * BEND_STEP.share)
+    this.lockTarget.set(ankle.x + dx * k, ankle.y + up, ankle.z + dz * k)
+    if (this.lockTarget.distanceToSquared(ankle) > 1e-6) this.legIK(l, this.lockTarget)
   }
 
   private footLock(
@@ -2181,7 +2389,7 @@ function solePoints(root: THREE.Object3D): SolePoint[][] {
     const m = o as THREE.SkinnedMesh
     if (m.isSkinnedMesh && meshMat(m).includes('leg_sole')) sole = m
   })
-  if (!sole) return []
+  if (!sole) return anySolePoints(root)
   const m = sole as THREE.SkinnedMesh
   const pos = m.geometry.getAttribute('position')
   const si = m.geometry.getAttribute('skinIndex')
@@ -2201,24 +2409,61 @@ function solePoints(root: THREE.Object3D): SolePoint[][] {
       pts.push({ bone: best, p: new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(m.bindMatrix) })
     }
     if (pts.length < 6) { out.push([]); continue }
-    const lowY = Math.min(...pts.map((q) => q.p.y))
-    const under = pts.filter((q) => q.p.y - lowY < 0.012)
-    const zs = under.map((q) => q.p.z)
-    const z0 = Math.min(...zs), z1 = Math.max(...zs)
-    const back = under.filter((q) => q.p.z < z0 + (z1 - z0) * 0.3)
-    const front = under.filter((q) => q.p.z > z0 + (z1 - z0) * 0.55)
-    const by = <T>(arr: T[], f: (t: T) => number) => arr.reduce((a, b) => (f(b) < f(a) ? b : a))
-    const picks = [
-      by(under, (q) => q.p.z), by(under, (q) => -q.p.z),
-      by(back, (q) => q.p.x), by(back, (q) => -q.p.x),
-      by(front, (q) => q.p.x), by(front, (q) => -q.p.x),
-    ]
-    out.push(picks.map((q) => ({
+    out.push(sixUnder(pts).map((q) => ({
       bone: bones[q.bone],
       local: q.p.clone().applyMatrix4(m.skeleton.boneInverses[q.bone]),
     })))
   }
   return out
+}
+
+/** Heel, toe and the four corners of what lies lowest (y up, z towards the toes). */
+function sixUnder<T extends { p: THREE.Vector3 }>(pts: readonly T[]): T[] {
+  const lowY = Math.min(...pts.map((q) => q.p.y))
+  const under = pts.filter((q) => q.p.y - lowY < 0.012)
+  const zs = under.map((q) => q.p.z)
+  const z0 = Math.min(...zs), z1 = Math.max(...zs)
+  const back = under.filter((q) => q.p.z < z0 + (z1 - z0) * 0.3)
+  const front = under.filter((q) => q.p.z > z0 + (z1 - z0) * 0.55)
+  const by = (arr: readonly T[], f: (t: T) => number) => arr.reduce((a, b) => (f(b) < f(a) ? b : a))
+  return [
+    by(under, (q) => q.p.z), by(under, (q) => -q.p.z),
+    by(back, (q) => q.p.x), by(back, (q) => -q.p.x),
+    by(front, (q) => q.p.x), by(front, (q) => -q.p.x),
+  ]
+}
+
+/**
+ * The soles of a body whose shoes are not a part of their own (a character file from outside, `bending-body.ts`): the
+ * lowest points of whatever hangs on its feet, standing as it was bound. (Its meshes may be in any unit or turned any
+ * way, so they are measured in the body's own space.)
+ */
+function anySolePoints(root: THREE.Object3D): SolePoint[][] {
+  root.updateMatrixWorld(true)
+  const home = root.matrixWorld.clone().invert()
+  const feet: { p: THREE.Vector3; sole: SolePoint }[][] = [[], []]
+  root.traverse((o) => {
+    const m = o as THREE.SkinnedMesh
+    if (!m.isSkinnedMesh) return
+    const pos = m.geometry.getAttribute('position')
+    const si = m.geometry.getAttribute('skinIndex')
+    const sw = m.geometry.getAttribute('skinWeight')
+    if (!si || !sw) return
+    const foot = m.skeleton.bones.map((b) => (/^(foot|ball)_l$/.test(b.name) ? 0 : /^(foot|ball)_r$/.test(b.name) ? 1 : -1))
+    if (!foot.some((f) => f >= 0)) return
+    for (let i = 0; i < pos.count; i++) {
+      let best = -1, bw = 0.3
+      for (let k = 0; k < 4; k++) {
+        const j = si.getComponent(i, k), w = sw.getComponent(i, k)
+        if (w > bw && (foot[j] ?? -1) >= 0) { best = j; bw = w }
+      }
+      if (best < 0) continue
+      const bone = m.skeleton.bones[best]
+      const local = new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(m.bindMatrix).applyMatrix4(m.skeleton.boneInverses[best])
+      feet[foot[best]].push({ p: local.clone().applyMatrix4(bone.matrixWorld).applyMatrix4(home), sole: { bone, local } })
+    }
+  })
+  return feet.every((f) => f.length >= 6) ? feet.map((f) => sixUnder(f).map((q) => q.sole)) : []
 }
 
 // ---- loading (cached; each captain gets its own skeleton clone) ----

@@ -544,17 +544,22 @@ export async function tryWearGlb(fig: Figure, id: ElementId): Promise<boolean> {
   }
 }
 
+/** The figure is drawn as this captain from now on (Trial 2 puts the character dropped into the game on the player). */
+export function wearCaptain(fig: Figure, cap: Captain): void {
+  fig.twist.add(cap.root)
+  fig.owned.push(cap.material)
+  fig.bodyMat = cap.material
+  fig.anim = cap
+  fig.hasGlb = true
+  hideTailored(fig)
+}
+
 async function wearGlb(fig: Figure, id: ElementId): Promise<boolean> {
   // Prefer the rigged, animated captain; fall back to the static GLB with the invented rig.
   try {
     const cap = await loadCaptain(id)
     if (cap && fig.root.parent) {
-      fig.twist.add(cap.root)
-      fig.owned.push(cap.material)
-      fig.bodyMat = cap.material
-      fig.anim = cap
-      fig.hasGlb = true
-      hideTailored(fig)
+      wearCaptain(fig, cap)
       return true
     }
   } catch {
