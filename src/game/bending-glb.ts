@@ -1,8 +1,10 @@
 // Trial 2: what is in a dropped character file, read from its bytes before three.js is asked to build it. Pure: no DOM,
 // no three.js. `readGlb` lists the clips, the skeleton, the compression used; `glbProblem` says in plain English why a
-// file cannot be the game's character (somebody who has never seen a glTF reads this line on their phone).
+// file cannot be the game's character (somebody who has never seen a glTF reads this line on their phone); `packProblem`
+// says it of a file of movements, `rigProblem` of a skeleton that has the right names and is made differently.
 
 import type { ClipInfo } from './bending-moves.ts'
+import { BONES, NEEDED, PARENT, restPoint, type RigRest } from './motion-rig.ts'
 
 /** The bones a body cannot do without (the skeleton all of the game's characters share). */
 export const BODY_BONES: readonly string[] = [
@@ -149,26 +151,118 @@ function otherFile(b: Uint8Array): string {
   return 'This is not a .glb file. Export the character as "glTF Binary (.glb)".'
 }
 
-/** Why this file cannot be the character, in words for somebody who does not build games; null when it can. */
-export function glbProblem(bytes: ArrayBuffer | Uint8Array): string | null {
-  const b = u8(bytes)
+/** What is in a file, or in plain words why it cannot be opened at all. */
+function opened(b: Uint8Array): GlbInfo | string {
   if (!isGlb(b)) return otherFile(b)
   if (u32(b, 4) !== 2) return 'This is an old kind of glTF file. Export it again as glTF 2.0 Binary (.glb).'
   if (u32(b, 8) > b.length) return `The file is cut short: ${mb(b.length)} of ${mb(u32(b, 8))} are there. Copy or download it again.`
-  const info = readGlb(b)
-  if (!info) return 'The file is damaged: its list of contents cannot be read. Export it again.'
+  return readGlb(b) ?? 'The file is damaged: its list of contents cannot be read. Export it again.'
+}
+const apartFrom = (info: GlbInfo): string =>
+  `The file needs other files that are not in it (${sayList(info.outside)}). Export again as "glTF Binary (.glb)": one file with everything in it.`
+
+/** What no phone or browser can hold as one fighter: a sculpt, or its pictures as they were painted. */
+const TOO_BIG = { bytes: 160e6, triangles: 1.5e6 }
+
+/** Why this file cannot be the character, in words for somebody who does not build games; null when it can. */
+export function glbProblem(bytes: ArrayBuffer | Uint8Array): string | null {
+  const b = u8(bytes)
+  const info = opened(b)
+  if (typeof info === 'string') return info
   if (info.extensions.includes('KHR_draco_mesh_compression')) {
     return 'The body is packed with Draco compression, which the game cannot unpack. Export again without it (in Blender: Data > Compression off).'
   }
   if (info.extensions.includes('KHR_texture_basisu')) {
     return 'The pictures on the body are packed as KTX2, which the game cannot unpack. Export again without KTX2 (use WebP, JPEG or PNG).'
   }
-  if (info.outside.length) return `The file needs other files that are not in it (${sayList(info.outside)}). Export again as "glTF Binary (.glb)": one file with everything in it.`
+  if (info.outside.length) return apartFrom(info)
   if (info.meshes === 0) return 'There is no body in this file, only bones or movements. Export the character\'s meshes with it.'
   if (info.skinned === 0) return 'The body is not tied to a skeleton, so it cannot move. Export the meshes together with their armature (in Blender: Data > Armature, and Skinning on).'
   if (info.missing.length) {
     const all = info.missing.length === BODY_BONES.length
     return `The skeleton ${all ? 'is a different one: it has none of the bones the game moves' : 'has bones missing'} (${sayList(info.missing)}). Use the game's own skeleton and keep its bone names.`
   }
+  if (b.length > TOO_BIG.bytes || info.triangles > TOO_BIG.triangles) {
+    return `The character is far too big for a browser game (${mb(b.length)}, ${(info.triangles / 1e6).toFixed(1)} million triangles). Aim for under 80,000 triangles and 20 MB.`
+  }
   return null
+}
+
+/** Why this file cannot be a pack of movements; null when it can (its bones are looked at when its clips are read). */
+export function packProblem(bytes: ArrayBuffer | Uint8Array): string | null {
+  const info = opened(u8(bytes))
+  if (typeof info === 'string') return info
+  if (info.clips.length === 0) return `There ${info.meshes ? 'is a shape in this file, but no movement and no body the game knows' : 'are no movements in this file'}. Export the clips with it (in Blender: Animation, mode "Actions").`
+  return info.outside.length ? apartFrom(info) : null
+}
+
+// How the shared skeleton's bones lie in themselves, told by its T-pose (x: the figure's left, y: up, z: ahead): each
+// bone's own y axis runs along it, and this is where that y and its x point. A clip turns the bones by these axes, so a
+// skeleton with the same names and other axes would come out twisted. The pose it rests in does not matter.
+type Axes = readonly [y: readonly number[], x: readonly number[]]
+const SPINE: Axes = [[0, 1, 0], [1, 0, 0]]
+const LEG: Axes = [[0, -1, 0], [1, 0, 0]]
+const FOOT: Axes = [[0, -0.45, 0.89], [1, 0, 0]]
+const AXES: Readonly<Record<string, Axes>> = {
+  pelvis: SPINE, spine_01: SPINE, spine_02: SPINE, spine_03: SPINE, neck_01: SPINE, Head: SPINE,
+  thigh_l: LEG, calf_l: LEG, foot_l: FOOT, thigh_r: LEG, calf_r: LEG, foot_r: FOOT,
+  upperarm_l: [[1, 0, 0], [0, -1, 0]], lowerarm_l: [[1, 0, 0], [0, -1, 0]], hand_l: [[1, 0, 0], [0, -1, 0]],
+  upperarm_r: [[-1, 0, 0], [0, 1, 0]], lowerarm_r: [[-1, 0, 0], [0, 1, 0]], hand_r: [[-1, 0, 0], [0, 1, 0]],
+}
+/** Bones that must run along their own y axis, by the joint at their far end. */
+const ALONG = new Set(['spine_02', 'spine_03', 'neck_01', 'Head', 'calf_l', 'calf_r', 'foot_l', 'foot_r', 'ball_l', 'ball_r', 'lowerarm_l', 'lowerarm_r', 'hand_l', 'hand_r'])
+/** the furthest a bone of the same skeleton may differ (degrees; the game's own characters stay under 10) */
+const ASKEW = 45
+
+type V = [number, number, number]
+const dot = (a: readonly number[], b: readonly number[]): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+const cross = (a: readonly number[], b: readonly number[]): V => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+const unit = (a: readonly number[]): V => {
+  const l = Math.hypot(a[0], a[1], a[2]) || 1
+  return [a[0] / l, a[1] / l, a[2] / l]
+}
+const less = (a: readonly number[], b: readonly number[]): V => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+const degrees = (a: readonly number[], b: readonly number[]): number => (Math.acos(Math.max(-1, Math.min(1, dot(a, b)))) * 180) / Math.PI
+const turned = (q: ArrayLike<number>, v: readonly number[]): V => {
+  const u = [q[0], q[1], q[2]]
+  const t = cross(u, v).map((x) => x * 2)
+  const c = cross(u, t)
+  return [v[0] + q[3] * t[0] + c[0], v[1] + q[3] * t[1] + c[1], v[2] + q[3] * t[2] + c[2]]
+}
+
+/** Why the game's movements would twist a skeleton that has all the right names; null when they fit it. */
+export function rigProblem(rest: RigRest): string | null {
+  const at = (n: string): V => restPoint(rest, BONES.indexOf(n))
+  const point = new Map(BONES.map((n) => [n, at(n)]))
+  // the figure's own axes, whichever way its file has it lying
+  const up = unit(less(point.get('Head')!, point.get('foot_l')!.map((x, i) => (x + point.get('foot_r')![i]) / 2)))
+  const side = less(point.get('thigh_l')!, point.get('thigh_r')!)
+  const left = unit(side.map((x, i) => x - up[i] * dot(side, up)))
+  const ahead = cross(left, up)
+  const own = (v: readonly number[]): V => [dot(v, left), dot(v, up), dot(v, ahead)]
+  /** a direction in a bone's own space, in the figure's */
+  const seen = (bone: number, v: V): V => {
+    for (let b = bone; b >= 0; b = PARENT[b]) v = turned(rest.turn.subarray(b * 4, b * 4 + 4), v)
+    return own(v)
+  }
+  const odd: string[] = []
+  for (const name of NEEDED) {
+    const i = BONES.indexOf(name)
+    const o = Array.from(rest.offset.subarray(i * 3, i * 3 + 3))
+    if (ALONG.has(name) && degrees(unit(o), [0, 1, 0]) > ASKEW) {
+      odd.push(BONES[PARENT[i]])
+      continue
+    }
+    const axes = AXES[name]
+    if (!axes) continue
+    // the reference bone swung the short way onto this one; what is left between their x axes is the twist
+    const y = seen(i, [0, 1, 0])
+    const c = cross(axes[0], y)
+    const d = dot(axes[0], y)
+    if (d < -0.94) continue // (nearly the opposite way: no short way to tell a twist by)
+    const l = Math.hypot(1 + d, ...c)
+    if (degrees(turned([c[0] / l, c[1] / l, c[2] / l, (1 + d) / l], axes[1]), seen(i, [1, 0, 0])) > ASKEW) odd.push(name)
+  }
+  if (!odd.length) return null
+  return `The skeleton has the right names, but its bones are turned another way than the game's (${sayList([...new Set(odd)])}), so every movement would twist it. Keep the skeleton the way it came, and export without changing its bone axes.`
 }

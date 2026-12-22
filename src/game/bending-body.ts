@@ -5,20 +5,24 @@
 //   (tools/rigging/bend_pack.py), put beside the captains' other clips;
 // - the real character, V68.glb (`loadV68`, `v68Body`): the file on the site, or one picked on this device
 //   (`pickV68`, `dropV68`). Missing or broken, the captains simply go on wearing the moves (docs/v68-drop-in.md).
+//   `buildBody` and `freshBody` make any other character of character-forge the same way (motion-loader.ts).
 
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import { planBook, type BendState, type PlanBook } from './bending.ts'
-import { BODY_BONES, boneName, glbProblem, isGlb, readGlb } from './bending-glb.ts'
+import { BODY_BONES, boneName, glbProblem, readGlb, rigProblem } from './bending-glb.ts'
 import type { BendPart } from './bending-look.ts'
 import { BEND_IDLE, BEND_MOVES, BEND_ORDER, FPS, choosePlan, cleanClipName, clipAt, defaultPlan, frameTime, markFrame, type BendMark, type BendMoveId, type BendPlan, type ClipInfo } from './bending-moves.ts'
 import { CaptainAnimator, CaptainLod, HandRig, captainClips, type BendShow, type Captain } from './captain.ts'
+import type { ElementId } from './elements.ts'
 import { KATA_HIT } from './move-anim.ts'
+import { measureBody } from './motion-body.ts'
+import { chooseFiles, dropKept, fetchGlb, keepFiles, openPicked, readDrop, type DropFile } from './motion-files.ts'
+import type { RigRest } from './motion-rig.ts'
+import { unpackMoves, type Moves } from './motion-unpack.ts'
 
-/** Drop the character file at public/models/V68.glb. */
-export const V68_URL = './models/V68.glb'
 export const PACK_URL = './models/rigged/bending_anims.glb'
 
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
@@ -27,14 +31,6 @@ const listed = (clips: readonly THREE.AnimationClip[]): ClipInfo[] => clips.map(
 
 function parse(bytes: ArrayBuffer): Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[] }> {
   return new Promise((ok, no) => loader.parse(bytes, '', ok, no))
-}
-
-/** The bytes of a .glb, or null when the server has none there (a 404, or its start page sent in the file's place). */
-async function fetchGlb(url: string, init?: RequestInit): Promise<ArrayBuffer | null> {
-  const res = await fetch(url, init)
-  if (!res.ok || (res.headers.get('content-type') ?? '').includes('text/html')) return null
-  const bytes = await res.arrayBuffer()
-  return isGlb(bytes) ? bytes : null
 }
 
 // ---- the stand-in clips ----
@@ -233,12 +229,22 @@ export interface V68Status {
   missing: BendMoveId[]
   triangles: number
   megabytes: number
+  /** what had to be put right, and that it is heavy: a sentence or two for the player, or '' */
+  remark: string
 }
 
-interface V68 {
+/** A dropped-in character, ready to be worn by any number of fighters (`freshBody`). */
+export interface DropBody {
   proto: THREE.Group
   clips: THREE.AnimationClip[]
   book: PlanBook
+  /** its measurements at rest, and the scale its pelvis positions are written in */
+  rest: RigRest
+  scale: number
+  /** the clips in its own file as they were made, travel and effect frames included (`clips` has only what three.js plays) */
+  moves: Moves | null
+  /** where it came from (not for one just picked) */
+  file?: DropFile
   /** the material that flashes when the body is hit (each body gets its own copy) */
   flash: THREE.MeshStandardMaterial
   /** finger shapes fitted to its hands, once the first body has been made */
@@ -246,11 +252,13 @@ interface V68 {
 }
 
 const nothing = (state: V68Status['state'] = 'none', note = 'Pick your V68.glb here', from: V68Status['from'] = null): V68Status => ({
-  state, from, note, clips: 0, missing: [...ALL_MOVES], triangles: 0, megabytes: 0,
+  state, from, note, clips: 0, missing: [...ALL_MOVES], triangles: 0, megabytes: 0, remark: '',
 })
 let status = nothing()
-let body: V68 | null = null
+let body: DropBody | null = null
 let looking: Promise<V68Status> | null = null
+/** the plans its manifest and packs ask for (motion-loader.ts), in the place of the ones its clips' names tell */
+let told: PlanBook | null = null
 /** counts up with each search or drop: only the newest one may change what the game wears */
 let turn = 0
 
@@ -260,37 +268,54 @@ export function v68Status(): V68Status {
 
 /** The plans the character's own body plays, or null without one. */
 export function v68Book(): PlanBook | null {
-  return body?.book ?? null
+  return body && (told ?? body.book)
 }
 
-/** Look for the character: the copy kept on this device first, then the site's file. Never rejects. */
-export function loadV68(): Promise<V68Status> {
-  looking ??= find()
+/** The body as it was made (for motion-loader.ts), or null without one. */
+export function v68Made(): DropBody | null {
+  return body
+}
+
+export function setV68Book(book: PlanBook | null): void {
+  told = book
+}
+
+/**
+ * Look for the character: the copy kept on this device first, then the site's file (`files`: where, when that is known
+ * already). Never rejects.
+ */
+export function loadV68(files?: readonly DropFile[]): Promise<V68Status> {
+  looking ??= find(files)
   return looking
 }
 
-async function find(): Promise<V68Status> {
+async function find(files?: readonly DropFile[]): Promise<V68Status> {
   const mine = ++turn
-  body = null
+  body = told = null
   status = nothing('loading', 'Looking for V68.glb')
   let out = nothing()
-  let made: V68 | null = null
-  const kept = await readShelf()
-  if (kept) [out, made] = await build(kept, 'device')
-  if (!made) {
-    const was = out
-    let bytes: ArrayBuffer | null = null
-    try {
-      bytes = await fetchGlb(V68_URL, { cache: 'no-cache' })
-    } catch {
-      // offline, or nothing there
+  let made: DropBody | null = null
+  let lost = false
+  for (const f of files ?? (await readDrop()).characters.find((c) => c.id === 'v68')?.files ?? []) {
+    let now: V68Status
+    const bytes = f.info.problem ? null : await f.read()
+    if (bytes) [now, made] = await buildBody(bytes, f.from)
+    else if (f.unsure) continue
+    else {
+      lost ||= !f.info.problem
+      now = { ...nothing('bad', f.info.problem ?? `${f.path} could not be loaded. Is there a connection?`, f.from), clips: f.info.clips.length, triangles: f.info.triangles, megabytes: Math.round(f.bytes / 1e5) / 10 }
     }
-    if (bytes) [out, made] = await build(bytes, 'site')
-    else out = was
+    // (when none can be used, the first one's trouble is the one to tell: it is the one that was meant)
+    if (made || out.state === 'none') out = now
+    if (made) {
+      made.file = f
+      break
+    }
   }
   if (mine === turn) {
     status = out
     body = made
+    if (lost && !made) looking = null // look again next time
   }
   return out
 }
@@ -302,18 +327,18 @@ async function find(): Promise<V68Status> {
 export async function dropV68(file: Blob, name = (file as File).name ?? 'V68.glb'): Promise<V68Status> {
   const mine = ++turn
   let out: V68Status
-  let made: V68 | null = null
-  try {
-    const bytes = await file.arrayBuffer()
-    ;[out, made] = await build(bytes, 'device')
-    if (made && !(await putShelf(bytes, name))) out.note += ' This browser would not keep the file: pick it again next time.'
-  } catch {
-    out = nothing('bad', 'The file could not be read. Copy it to this device first, then pick it again.', 'device')
+  let made: DropBody | null = null
+  const [got] = await openPicked([[name, file]])
+  if (got.info.kind === 'bad' && !got.bytes.byteLength && file.size > 0) out = nothing('bad', got.info.problem!, 'device')
+  else {
+    ;[out, made] = await buildBody(got.bytes, 'device')
+    if (made && !(await keepFiles([got]))) out.note += ' This browser would not keep the file: pick it again next time.'
   }
   if (mine !== turn) return out
   if (made || !body) {
     status = out
     body = made
+    told = null
     looking = Promise.resolve(out)
   } else status = { ...status, note: `Not used: ${out.note}` } // (the body worn so far stays)
   return out
@@ -321,72 +346,26 @@ export async function dropV68(file: Blob, name = (file as File).name ?? 'V68.glb
 
 /** Take the device's copy away: back to the site's file, or the stand-in. */
 export async function forgetV68(): Promise<V68Status> {
-  await clearShelf()
+  await dropKept()
+  return againV68()
+}
+
+/** Look once more: files have come or gone. */
+export function againV68(files?: readonly DropFile[]): Promise<V68Status> {
   looking = null
-  return loadV68()
+  return loadV68(files)
 }
 
 /** Let the player choose a .glb. Null when they close the chooser. Call it straight from a tap or click. */
-export function pickV68(): Promise<V68Status | null> {
-  return new Promise((done) => {
-    const input = document.createElement('input')
-    input.type = 'file'
-    // (iPhones grey out a file whose kind they do not know, so there every file may be picked; it is checked anyway)
-    if (!matchMedia('(pointer: coarse)').matches) input.accept = '.glb,model/gltf-binary'
-    input.style.display = 'none'
-    let over = false
-    const end = (r: V68Status | null | Promise<V68Status>) => {
-      if (over) return
-      over = true
-      input.remove()
-      done(r)
-    }
-    input.addEventListener('change', () => end(input.files?.[0] ? dropV68(input.files[0]) : null))
-    input.addEventListener('cancel', () => end(null))
-    // browsers that do not say "cancel": the page has the focus back and still no file has come
-    const quiet = !('oncancel' in HTMLInputElement.prototype)
-    if (quiet) addEventListener('focus', () => setTimeout(() => !input.files?.length && end(null), 1500), { once: true })
-    document.body.append(input)
-    input.click()
-  })
-}
-
-// ---- the copy on this device (the browser's Cache store; public/sw.js leaves it alone) ----
-
-const SHELF = 'bastions-dropin'
-const SHELF_FILE = './models/V68-on-this-device.glb'
-
-async function readShelf(): Promise<ArrayBuffer | null> {
-  try {
-    const hit = await (await caches.open(SHELF)).match(SHELF_FILE)
-    return hit ? await hit.arrayBuffer() : null
-  } catch {
-    return null
-  }
-}
-
-async function putShelf(bytes: ArrayBuffer, name: string): Promise<boolean> {
-  try {
-    const headers = { 'content-type': 'model/gltf-binary', 'x-eb-name': encodeURIComponent(name) }
-    await (await caches.open(SHELF)).put(SHELF_FILE, new Response(bytes, { headers }))
-    return true
-  } catch {
-    return false
-  }
-}
-
-async function clearShelf(): Promise<void> {
-  try {
-    await (await caches.open(SHELF)).delete(SHELF_FILE)
-  } catch {
-    // nothing was kept
-  }
+export async function pickV68(): Promise<V68Status | null> {
+  const [file] = await chooseFiles('.glb,model/gltf-binary', false)
+  return file ? dropV68(file) : null
 }
 
 // ---- from the file to a body ----
 
 /** What a file is and, when it can be used, the body made from it. */
-async function build(bytes: ArrayBuffer, from: 'site' | 'device'): Promise<[V68Status, V68 | null]> {
+export async function buildBody(bytes: ArrayBuffer, from: 'site' | 'device'): Promise<[V68Status, DropBody | null]> {
   const info = readGlb(bytes)
   const about: V68Status = {
     ...nothing('bad', '', from), clips: info?.clips.length ?? 0, triangles: info?.triangles ?? 0, megabytes: Math.round(bytes.byteLength / 1e5) / 10,
@@ -398,25 +377,29 @@ async function build(bytes: ArrayBuffer, from: 'site' | 'device'): Promise<[V68S
     const shared = await captainClips()
     const file = await parse(bytes)
     const { made, missing, extra } = dress(file, shared)
-    return [{ ...about, state: 'ready', missing, note: readyNote(about, missing, extra) }, made]
+    const askew = rigProblem(made.rest)
+    if (askew) return [{ ...about, note: askew }, null]
+    if (about.clips) made.moves = await unpackMoves(bytes).catch(() => null)
+    const heavy = about.triangles > 150_000 || about.megabytes > 45 ? ' It is heavy: phones may struggle with it.' : ''
+    const remark = extra + heavy
+    return [{ ...about, state: 'ready', missing, note: readyNote(about, missing) + remark, remark: remark.trim() }, made]
   } catch (e) {
     const said = e instanceof Error ? e.message : ''
     return [{ ...about, note: `The file opened, but no body could be made from it${said ? ` (${said})` : ''}. Export it again.` }, null]
   }
 }
 
-function readyNote(s: V68Status, missing: readonly BendMoveId[], extra: string): string {
+function readyNote(s: V68Status, missing: readonly BendMoveId[]): string {
   const names = BEND_ORDER.filter((id) => missing.includes(id)).map((id) => BEND_MOVES[id].name)
   if (missing.includes('break-free')) names.push(BEND_MOVES['break-free'].name)
   const moves = s.clips === 0
     ? 'It has no movements of its own, so it moves like the stand-in.'
     : names.length === 0 ? 'It has every move.' : `The stand-in's movement plays for ${names.join(', ')}.`
-  const heavy = s.triangles > 150_000 || s.megabytes > 45 ? ' It is heavy: phones may struggle with it.' : ''
-  return `Ready. ${moves}${extra}${heavy}`
+  return `Ready. ${moves}`
 }
 
 /** Turn what three.js read into a body the game can wear: names, rest pose, size, clips. Throws when it cannot. */
-function dress(file: { scene: THREE.Group; animations: THREE.AnimationClip[] }, shared: readonly THREE.AnimationClip[]): { made: V68; missing: BendMoveId[]; extra: string } {
+function dress(file: { scene: THREE.Group; animations: THREE.AnimationClip[] }, shared: readonly THREE.AnimationClip[]): { made: DropBody; missing: BendMoveId[]; extra: string } {
   const scene = file.scene
   const meshes: THREE.SkinnedMesh[] = []
   scene.traverse((o) => {
@@ -473,7 +456,9 @@ function dress(file: { scene: THREE.Group; animations: THREE.AnimationClip[] }, 
     if (!full) missing.push(id)
     book[id] = (full ? p : spare) ?? defaultPlan(id)
   }
-  const made: V68 = { proto, clips: [...own, ...borrowed], book, flash: flash ?? new THREE.MeshStandardMaterial(), hands: new Map() }
+  const size = measureBody(proto)
+  if (!size) throw new Error('its skeleton has no root bone')
+  const made: DropBody = { proto, clips: [...own, ...borrowed], book, ...size, moves: null, flash: flash ?? new THREE.MeshStandardMaterial(), hands: new Map() }
   return { made, missing, extra }
 }
 
@@ -722,8 +707,11 @@ function borrowClip(clip: THREE.AnimationClip, fit: PelvisFit): THREE.AnimationC
 
 /** A fresh body of the character (each fighter wears their own), or null without one. */
 export function v68Body(): Captain | null {
-  const v = body
-  if (!v) return null
+  return body && freshBody(body)
+}
+
+/** The same for any dropped-in character; `id`: the captain whose place it takes (its blows and its colour). */
+export function freshBody(v: DropBody, id: ElementId = 'earth'): Captain {
   const root = cloneSkinned(v.proto) as THREE.Group
   const material = v.flash.clone()
   material.emissive = new THREE.Color(0x000000)
@@ -752,12 +740,12 @@ export function v68Body(): Captain | null {
   if (v.flash.userData.under) drawBehind(material) // (a copied material leaves its shader patch behind)
   root.updateMatrixWorld(true)
   const hands = (['l', 'r'] as const).map((side) => HandRig.build(root, side)).filter((h): h is HandRig => h !== null)
-  const animator = new CaptainAnimator(root, v.clips, 'earth')
+  const animator = new CaptainAnimator(root, v.clips, id)
   animator.hands = hands
   for (const h of hands) {
     h.fit(null, v.hands.get(h.side))
     v.hands.set(h.side, h.fitted())
   }
   animator.stand(BEND_IDLE)
-  return { root, animator, material, lod: new CaptainLod(root, material), clips: v.clips, id: 'earth' }
+  return { root, animator, material, lod: new CaptainLod(root, material), clips: v.clips, id }
 }
