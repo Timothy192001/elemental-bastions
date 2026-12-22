@@ -5,7 +5,7 @@ What the files should be like: docs/forge-drop-in.md
 To see what the game would make of them:  npm run forge:check
 
 What is here now: character-forge's bending library (the 100 clips in 6 packs, 9 more in packs/extras.glb, and 5
-fighters; "stone" is the hooded V68), from its branch claude/peaceful-clarke-s6n51l at commit 89f37d2, 22 December
+fighters; "stone" is the hooded V68), from its branch claude/peaceful-clarke-s6n51l at commit 6eaf4c8, 22 December
 2026. Its packs and manifest are not in that repository, only what makes them. They were built with
 
     python3 bending/source/clips.py build --to <a folder>
