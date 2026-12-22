@@ -4,9 +4,12 @@
  * is in motion-graph.ts; all game knowledge in motion-drive.ts.
  */
 import * as THREE from 'three'
+import type { Captain } from './captain.ts'
 import { BONE, BONES, BONE_COUNT, FINGER_START, NEEDED, canonBone, rigFrom, type RigNode, type RigRest } from './motion-rig.ts'
 import { ROOT_TURN, type Pose } from './motion-pose.ts'
 import { fromThree } from './motion-clip.ts'
+import { MotionDrive } from './motion-drive.ts'
+import { makeGraph } from './motion-graph.ts'
 import { buildLibrary, type FullLibrary, type LibrarySource, type SourceClip } from './motion-library.ts'
 import type { Manifest, MotionEvent, MotionGraph, MotionInput, MotionLibrary, MotionPlace } from './motion-types.ts'
 
@@ -166,6 +169,7 @@ export class LibraryShelf {
 // ---------------------------------------------------------------------------------------------- one body
 
 const Q = new THREE.Quaternion()
+let bodies = 0
 
 export class MotionBody {
   readonly graph: MotionGraph
@@ -174,14 +178,15 @@ export class MotionBody {
   private readonly scale: number
   private seen: number
 
-  /** `root` is the body as it hangs in the figure (feet at its origin, facing +Z); `makeGraph` comes from motion-graph.ts. */
+  /** `root` is the body as it hangs in the figure (feet at its origin, facing +Z). */
   constructor(
     readonly root: THREE.Object3D,
     readonly rest: RigRest,
     readonly lib: MotionLibrary,
-    makeGraph: (lib: MotionLibrary) => MotionGraph,
+    // (no two breathe in step)
+    graph: MotionGraph = makeGraph(lib, { seed: ++bodies }),
   ) {
-    this.graph = makeGraph(lib)
+    this.graph = graph
     this.bones = bonesOf(root)
     const pelvis = this.bones[BONE.pelvis]
     this.scale = pelvis ? armatureScale(root, pelvis) : 1
@@ -241,6 +246,29 @@ export class MotionBody {
       if (b) b.quaternion.slerp(Q.set(r[i * 4], r[i * 4 + 1], r[i * 4 + 2], r[i * 4 + 3]), Math.min(1, k))
     }
   }
+}
+
+// what was measured on a body, and what it wears (a pooled captain is put on and taken off again and again)
+const WORN = new WeakMap<THREE.Object3D, { rest: RigRest; drive: MotionDrive | null }>()
+
+/**
+ * Put a captain (or any body with a captain's animator, V68 too) on the motion library: from its next `update` on, its
+ * drive poses the whole body. `restartCaptain` takes it off again. Null, and nothing changed, when it lacks a bone.
+ */
+export function wearMotion(cap: Captain, shelf: LibraryShelf, own: LibrarySource | null = null): MotionDrive | null {
+  let had = WORN.get(cap.root)
+  if (!had) {
+    const rest = bodyRest(cap.root)
+    if (!rest) return null
+    WORN.set(cap.root, (had = { rest, drive: null }))
+  }
+  const lib = shelf.for(had.rest, own)
+  if (had.drive?.body.lib === lib) had.drive.reset()
+  else had.drive = new MotionDrive(new MotionBody(cap.root, had.rest, lib), cap.id)
+  had.drive.element = cap.id
+  had.drive.body.settle()
+  cap.animator.motion = had.drive
+  return had.drive
 }
 
 /** Every bone a body must have (for messages about one that has not). */

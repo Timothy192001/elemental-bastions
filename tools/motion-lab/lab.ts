@@ -14,35 +14,18 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { captainClips, loadCaptain, makeCaptainState, useTrialLook, type Captain } from '../../src/game/captain.ts'
 import { loadBendPack, loadV68, v68Body } from '../../src/game/bending-body.ts'
 import type { ElementId } from '../../src/game/elements.ts'
-import { LibraryShelf, MotionBody, librarySource, measureBody, missingBones } from '../../src/game/motion-body.ts'
+import { LibraryShelf, librarySource, measureBody, missingBones, wearMotion, type MotionBody } from '../../src/game/motion-body.ts'
+import type { MotionDrive } from '../../src/game/motion-drive.ts'
 import { samplePose } from '../../src/game/motion-clip.ts'
 import { makePose } from '../../src/game/motion-pose.ts'
 import { BONE } from '../../src/game/motion-rig.ts'
 import { ROLES, isRole, type Bend, type RoleId } from '../../src/game/motion-roles.ts'
-import type { MotionEvent, MotionGraph, MotionInput, MotionLibrary, MotionPlace } from '../../src/game/motion-types.ts'
+import type { MotionEvent, MotionInput, MotionLibrary, MotionPlace } from '../../src/game/motion-types.ts'
 import { MOVE, makeMoveState, stepMove, type MoveIntent } from '../../src/game/move.ts'
-import { stubGraph } from './stub.ts'
 
 const errors: string[] = []
 addEventListener('error', (e) => errors.push(String(e.message)))
 addEventListener('unhandledrejection', (e) => errors.push(String(e.reason?.stack ?? e.reason)))
-
-// the parts the other hands are writing: the stand-ins of stub.ts play until they are there
-async function part<T>(file: string): Promise<T | null> {
-  const url = `/src/game/${file}.ts`
-  const there = await fetch(url, { method: 'HEAD' })
-  if (!there.ok || !/javascript/.test(there.headers.get('content-type') ?? '')) return null
-  try {
-    return (await import(/* @vite-ignore */ url)) as T
-  } catch (e) {
-    errors.push(`${file}: ${(e as Error).message}`)
-    return null
-  }
-}
-type GraphFile = { makeGraph(lib: MotionLibrary, opts?: unknown): MotionGraph }
-type DriveFile = typeof import('../../src/game/motion-drive.ts')
-let graphFile: GraphFile | null = null
-let driveFile: DriveFile | null = null
 
 // ---- the stage ----
 
@@ -102,7 +85,7 @@ interface Doll {
   root: THREE.Group
   body: MotionBody
   lib: MotionLibrary
-  drive: InstanceType<DriveFile['MotionDrive']> | null
+  drive: MotionDrive
 }
 const dolls = new Map<string, Doll>()
 let shelf: LibraryShelf | null = null
@@ -111,8 +94,6 @@ const DT = 1 / 60
 async function makeDoll(key: string): Promise<Doll> {
   const has = dolls.get(key)
   if (has) return has
-  graphFile ??= await part<GraphFile>('motion-graph')
-  driveFile ??= await part<DriveFile>('motion-drive')
   await loadBendPack()
   let cap: Captain | null
   if (key.startsWith('v68')) {
@@ -135,13 +116,12 @@ async function makeDoll(key: string): Promise<Doll> {
   }
   // a character's own clips are for it alone
   const own = key.startsWith('v68') ? librarySource(cap.clips.filter((c) => /^Bend/.test(c.name)), at.rest, at.scale, 'character') : null
-  const lib = shelf.for(at.rest, own)
+  const drive = wearMotion(cap, shelf, own)!
   const root = new THREE.Group()
   root.add(cap.root)
   root.visible = false
   scene.add(root)
-  const body = new MotionBody(cap.root, at.rest, lib, graphFile ? (l) => graphFile!.makeGraph(l) : stubGraph)
-  const d: Doll = { key, cap, root, body, lib, drive: null }
+  const d: Doll = { key, cap, root, body: drive.body, lib: drive.body.lib, drive }
   dolls.set(key, d)
   return d
 }
@@ -179,7 +159,8 @@ export interface Beat {
   jump?: boolean
   /** things that happen as the beat starts */
   do?: MotionEvent | MotionEvent[]
-  /** anything for the captain's state (drive runs only), e.g. { cast: 'Kata_Punch', castLead: 0.2 } */
+  /** anything for the captain's state (drive runs only), e.g. { cast: 'Kata_Punch', castLead: 0.2 } or
+   *  { bend: { clip: 'Bend_E02_StoneWall', t: 0 } } (its clock runs by itself; `null` ends it) */
   state?: Partial<ReturnType<typeof makeCaptainState>>
 }
 interface Script {
@@ -306,11 +287,15 @@ function tick(d: Doll, r: Run, b: Beat, first: boolean, driven: boolean): void {
     state.foeDist = (k.ready ?? 1) > 0.5 ? 6 : Infinity
     state.lookYaw = ((k.look?.[0] ?? 0) * Math.PI) / 180
     state.groundAt = place.ground
-    if (first && b.state) Object.assign(state, b.state)
+    if (state.bend) state.bend.t += DT
+    if (first && b.state) {
+      Object.assign(state, b.state)
+      if (b.state.bend) state.bend = { serial: r.t, legs: 0, lift: 0, ...b.state.bend }
+    }
     if (state.comboStep >= 0) state.comboT += DT
     if (state.comboT > state.comboDur) state.comboStep = -1
     if (state.downT >= 0) state.downT += DT
-    d.drive?.wish(wx, wz, !!k.sprint)
+    d.drive.wish(wx, wz, !!k.sprint)
     d.cap.animator.update(DT, state)
     state.cast = ''
     return
@@ -339,7 +324,7 @@ function tick(d: Doll, r: Run, b: Beat, first: boolean, driven: boolean): void {
 
 /** Play a script and call `each` after every tick. */
 function play(d: Doll, beats: Beat[], each: (r: Run) => void, driven = false): void {
-  if (driven) wear(d)
+  d.drive.reset()
   const r = newRun(d, beats[0])
   Object.assign(state, makeCaptainState())
   for (const b of beats) {
@@ -355,11 +340,6 @@ function play(d: Doll, beats: Beat[], each: (r: Run) => void, driven = false): v
 }
 
 /** Let the captain's own animator be driven, as in a match. */
-function wear(d: Doll): void {
-  if (d.drive || !driveFile) return
-  d.drive = new driveFile.MotionDrive(d.body, d.cap.id)
-  ;(d.cap.animator as unknown as { motion: unknown }).motion = d.drive
-}
 
 // ---- pictures ----
 
@@ -412,7 +392,7 @@ const lab = {
   async body(key: string) {
     const d = await makeDoll(key)
     const { rest } = d.body
-    return { graph: !!graphFile, drive: !!driveFile, leg: +rest.leg.toFixed(4), hip: +rest.hip.toFixed(4), ankle: +rest.ankle.toFixed(4), ball: +rest.ball.toFixed(4) }
+    return { leg: +rest.leg.toFixed(4), hip: +rest.hip.toFixed(4), ankle: +rest.ankle.toFixed(4), ball: +rest.ball.toFixed(4) }
   },
   roles(key = 'earth') {
     const { lib } = dolls.get(key)!

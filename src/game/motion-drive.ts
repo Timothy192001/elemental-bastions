@@ -473,7 +473,8 @@ export class MotionDrive {
   }
 
   private begin(kind: Own['kind'], key: string, clip: string, plan: StrikePlan | null): void {
-    this.own = { kind, key, plan, t: 0, legs: needsLegs(clip) }
+    // (in the air and on a slide the legs belong to the pose; only gathering power can be walked with)
+    this.own = { kind, key, plan, t: 0, legs: needsLegs(clip) || (kind === 'hold' && key !== 'gather') }
     this.show.clip = clip
     this.show.serial = ++this.serial
     this.show.lift = 0
