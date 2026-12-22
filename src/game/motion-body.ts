@@ -4,7 +4,8 @@
  * is in motion-graph.ts; all game knowledge in motion-drive.ts.
  */
 import * as THREE from 'three'
-import type { Captain } from './captain.ts'
+import { captainClips, loadCaptain, type Captain } from './captain.ts'
+import type { ElementId } from './elements.ts'
 import { BONE, BONES, BONE_COUNT, FINGER_START, NEEDED, canonBone, rigFrom, type RigNode, type RigRest } from './motion-rig.ts'
 import { ROOT_TURN, type Pose } from './motion-pose.ts'
 import { fromThree } from './motion-clip.ts'
@@ -188,6 +189,11 @@ export class LibraryShelf {
     })
   }
 
+  /** The same for everyone at once, when anything has come in (`onForge`): `what` says what a character brings now. */
+  refill(what: (id: string | null) => Wardrobe): void {
+    for (const id of new Set(this.made.map((m) => m.id))) this.fill(what(id))
+  }
+
   /** Get clips ready for about `budgetMs` (while a loading screen is up); true once every library has all of them. */
   warm(budgetMs: number): boolean {
     const until = performance.now() + budgetMs
@@ -277,17 +283,21 @@ export class MotionBody {
   }
 }
 
-/** A shelf with the game's own clips on it. Any captain will do: they are all built like the body the clips were made on. */
-export function captainShelf(cap: Captain): LibraryShelf | null {
-  const at = measureBody(cap.root)
+/**
+ * A shelf with the game's own clips on it, the bending moves too once `loadBendPack` is through. The captains are all
+ * built like the body those clips were made on, so one of them gives the measurements (`id`: one that is loaded anyway).
+ */
+export async function gameShelf(id: ElementId = 'earth'): Promise<LibraryShelf | null> {
+  const [cap, clips] = [await loadCaptain(id), await captainClips()]
+  const at = cap && measureBody(cap.root)
   if (!at) return null
   const shelf = new LibraryShelf()
-  shelf.add(librarySource(cap.clips, at.rest, at.scale, 'game'))
+  shelf.add(librarySource(clips, at.rest, at.scale, 'game'))
   return shelf
 }
 
 // what was measured on a body, and what it wears (a pooled captain is put on and taken off again and again)
-const WORN = new WeakMap<THREE.Object3D, { rest: RigRest; drive: MotionDrive | null }>()
+const WORN = new WeakMap<THREE.Object3D, { rest: RigRest | null; drive: MotionDrive | null }>()
 
 /**
  * Put a captain (or any body with a captain's animator, V68 too) on the motion library: from its next `update` on, its
@@ -295,11 +305,8 @@ const WORN = new WeakMap<THREE.Object3D, { rest: RigRest; drive: MotionDrive | n
  */
 export function wearMotion(cap: Captain, shelf: LibraryShelf, more: Wardrobe | null = null): MotionDrive | null {
   let had = WORN.get(cap.root)
-  if (!had) {
-    const rest = bodyRest(cap.root)
-    if (!rest) return null
-    WORN.set(cap.root, (had = { rest, drive: null }))
-  }
+  if (!had) WORN.set(cap.root, (had = { rest: bodyRest(cap.root), drive: null }))
+  if (!had.rest) return null
   const lib = shelf.for(had.rest, more)
   if (had.drive?.body.lib === lib) had.drive.reset()
   else had.drive = new MotionDrive(new MotionBody(cap.root, had.rest, lib), cap.id)

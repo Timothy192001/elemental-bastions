@@ -14,7 +14,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { loadCaptain, makeCaptainState, useTrialLook, type Captain } from '../../src/game/captain.ts'
 import { loadBendPack } from '../../src/game/bending-body.ts'
 import type { ElementId } from '../../src/game/elements.ts'
-import { captainShelf, measureBody, missingBones, wearMotion, type LibraryShelf, type MotionBody } from '../../src/game/motion-body.ts'
+import { gameShelf, measureBody, missingBones, wearMotion, type LibraryShelf, type MotionBody } from '../../src/game/motion-body.ts'
 import type { MotionDrive } from '../../src/game/motion-drive.ts'
 import { forgeBody, forgeManifest, forgeReady, forgeSources, forgeStatus, loadForge } from '../../src/game/motion-loader.ts'
 import { samplePose } from '../../src/game/motion-clip.ts'
@@ -109,7 +109,7 @@ async function makeDoll(key: string): Promise<Doll> {
   }
   if (!measureBody(cap.root)) throw new Error(`${key} lacks ${missingBones(cap.root).join(', ')}`)
   // the game's own clips for everyone, and what character-forge brought for this one
-  shelf ??= captainShelf(key.startsWith('v68') ? (await loadCaptain('earth'))! : cap)
+  shelf ??= await gameShelf()
   await loadForge()
   const id = key.startsWith('v68') ? 'v68' : null
   await forgeReady(id)
