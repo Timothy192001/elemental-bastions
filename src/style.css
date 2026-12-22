@@ -861,3 +861,25 @@ body.eb-tide.eb-simple #pad button {
   background: rgba(14, 18, 22, 0.55);
 }
 body.eb-tide.eb-simple #pad #btn-art, body.eb-tide.eb-simple #pad #btn-art2 { min-height: 56px; }
+
+/* Trial 2 · V68 */
+.v68 {
+  position: fixed; z-index: 40; left: 50%; bottom: max(12px,env(safe-area-inset-bottom));
+  transform: translateX(-50%); display:grid; grid-template-columns:repeat(4,1fr);
+  gap:3px; width:min(580px,62vw); font:600 12px/1.25 system-ui;
+  color:#fff8e5; text-align:center; pointer-events:auto;
+}
+.v68 strong {grid-column:1/-1; background:#101823dd; padding:4px; letter-spacing:.06em}
+.v68 button {font:inherit; color:inherit; background:#251e17eb; border:1px solid #d6ab69; padding:6px 1px; touch-action:none}
+.v68 button:nth-child(n+6){background:#21282dec;border-color:#a8b8b8}
+.v68 button:nth-child(n+10){background:#092841ec;border-color:#6fd6ff}
+.v68 button:disabled{opacity:.58}
+body:has(.v68) #pad { display:none !important }
+body:not([data-state="play"]) .v68 { display:none }
+@media(max-width:1040px), (pointer:coarse) {
+  .v68 { width:min(44vw,370px); left:auto; right:max(10px,env(safe-area-inset-right)); transform:none; font-size:11px }
+  .v68 button {min-height:40px; border-radius:5px; padding:4px 2px}
+}
+@media(orientation:portrait) and (max-width:760px) {
+  .v68 {width:94vw;right:3vw}
+}
