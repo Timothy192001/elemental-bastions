@@ -1,0 +1,641 @@
+// Trial 2 "Stone and Tide": the twelve bending moves (and the Break-Free) as data. Pure: no DOM, no three.js.
+//
+// One row per move: which clip the body plays, the frames on which each effect, hit box and sound goes off, what it
+// costs, how long until it can be used again. Everything else reads this table: `bending.ts` (when a move may start
+// and when its frames fire), `bending-world.ts` (what it does), the visuals (how it looks), `bending-body.ts` (which
+// clip of the character to play) and the HUD (names and buttons).
+//
+// Frames count the way the animators count them: 30 a second, frame 1 is the start (time 0).
+//
+// Every move lists its `plans` in order of preference. The character file (V68.glb) and the stand-in clip pack may
+// carry the first kit's clips (`Bend_<code>_<name>_v01`) or the newer ones (`BendWS_<code>_<name>_v02`), and the two
+// kits strike on different frames, so each plan has its own marks. `choosePlan` takes the first plan whose clip is
+// really there.
+
+export const FPS = 30
+
+export type BendFamily = 'earth' | 'stone' | 'water'
+
+export type BendMoveId =
+  | 'splitstone'
+  | 'stone-wall'
+  | 'slab-shot'
+  | 'rock-gauntlets'
+  | 'earth-block'
+  | 'mountain-spikes'
+  | 'stone-ride'
+  | 'dodge'
+  | 'water-jet'
+  | 'ice-wall'
+  | 'ice-spikes'
+  | 'tidal-rush'
+  | 'break-free'
+
+/** What happens on a marked frame. */
+export type BendMark =
+  | 'gather' // the element is drawn in (dust and pebbles lift, water runs to the hands)
+  | 'plant' // a foot is planted: a small thump
+  | 'raise' // the defensive stone comes up (Splitstone's wedge, Earth Block's face)
+  | 'split' // Splitstone: the wedge tears in two and the halves drive outward
+  | 'stomp' // the rooted stomp
+  | 'rise' // the wall (stone or water) starts up; Slab Shot's slab is torn out of the ground
+  | 'launch' // the slab goes
+  | 'gauntlets' // rock closes round the fists
+  | 'uppercut'
+  | 'hammer'
+  | 'drop' // the rock falls off the fists, the stone face crumbles
+  | 'push' // Earth Block is driven forward
+  | 'wave1'
+  | 'wave2'
+  | 'wave3'
+  | 'ride' // the slab breaks out under the feet
+  | 'go' // ... and sets off
+  | 'brake'
+  | 'down' // back on the ground
+  | 'immune' // Dodge: nothing touches the fighter from here ...
+  | 'apex'
+  | 'vulnerable' // ... to here
+  | 'jet' // Water Jet on ...
+  | 'jetoff' // ... and off
+  | 'freeze' // the water wall turns to ice
+  | 'lunge'
+  | 'surge' // the overhead sphere is thrown forward as a wave
+  | 'crack' // the ice round a held fighter cracks
+  | 'burst' // ... and bursts
+
+/** One way to play a move: a clip and its own timing. */
+export interface BendPlan {
+  clip: string
+  /** the same clip for the other side (Dodge) */
+  mirror?: string
+  /**
+   * Two clips joined into one move: from frame `at` on, the body plays `clip` `back` frames earlier than the move's
+   * own frame. (The first kit has the uppercut and the hammer as two clips that both strike on frame 25; played 16
+   * frames late, the hammer lands on the move's frame 41.)
+   */
+  splice?: { at: number; clip: string; back: number }
+  /** how many frames the move has */
+  frames: number
+  /** how fast it plays (1 = as it was animated) */
+  rate: number
+  marks: readonly (readonly [BendMark, number])[]
+  /** from this frame the fighter may walk, jump or start another move */
+  cancel: number
+  /** until this frame the move still turns to follow the foe */
+  aim: number
+  /** where the clip carries the body: [frame, metres forward, metres to the fighter's left, metres up, degrees turned] */
+  path?: readonly (readonly [number, number, number, number, number])[]
+}
+
+export interface BendMoveDef {
+  id: BendMoveId
+  name: string
+  family: BendFamily
+  /** the kit's code (E01 ... W04): how a clip with another name is still recognised */
+  code: string
+  /** one plain line for the setup card and the help */
+  note: string
+  /** share of the 100-point stamina bar */
+  cost: number
+  /** seconds from the start of the move until it may start again */
+  cooldown: number
+  /** frames (of the plan being played) during which hits neither stop nor push the fighter */
+  armour?: { from: BendMark; to: BendMark }
+  plans: readonly BendPlan[]
+  /** the game's own clip for a body that has none of the above, and the mark its strike should land on */
+  kata: { clip: string; on: BendMark }
+}
+
+export const BEND_MOVES: Record<BendMoveId, BendMoveDef> = {
+  // ---- Earth ------------------------------------------------------------------------------------------------
+  splitstone: {
+    id: 'splitstone',
+    name: 'Splitstone',
+    family: 'earth',
+    code: 'E01',
+    note: 'A wedge of rock takes the hit, then splits and drives outward.',
+    cost: 16,
+    cooldown: 2.4,
+    armour: { from: 'raise', to: 'split' },
+    plans: [
+      {
+        clip: 'Bend_E01_Splitstone_v01',
+        frames: 46,
+        rate: 1.25,
+        marks: [['gather', 6], ['raise', 12], ['split', 20]],
+        cancel: 35,
+        aim: 12,
+      },
+    ],
+    kata: { clip: 'Kata_LiftThrow', on: 'split' },
+  },
+  'stone-wall': {
+    id: 'stone-wall',
+    name: 'Stone Wall',
+    family: 'earth',
+    code: 'E02',
+    note: 'A rooted stomp, and a wall of rock rises in front of you.',
+    cost: 20,
+    cooldown: 5,
+    armour: { from: 'stomp', to: 'rise' },
+    plans: [
+      {
+        clip: 'Bend_E02_StoneWall_v01',
+        frames: 49,
+        rate: 1.3,
+        marks: [['gather', 8], ['stomp', 14], ['rise', 22]],
+        cancel: 38,
+        aim: 14,
+      },
+    ],
+    kata: { clip: 'Kata_EarthWall', on: 'rise' },
+  },
+  'slab-shot': {
+    id: 'slab-shot',
+    name: 'Slab Shot',
+    family: 'earth',
+    code: 'E03',
+    note: 'Tear a slab out of the ground and drive it at them. Into your own wall, it bursts the wall at them.',
+    cost: 12,
+    cooldown: 1.3,
+    plans: [
+      {
+        clip: 'Bend_E03_SlabShot_v01',
+        frames: 37,
+        rate: 1.2,
+        marks: [['rise', 6], ['plant', 17], ['launch', 20]],
+        cancel: 29,
+        aim: 19,
+      },
+    ],
+    kata: { clip: 'Kata_StompPunch', on: 'launch' },
+  },
+  'rock-gauntlets': {
+    id: 'rock-gauntlets',
+    name: 'Rock Gauntlets',
+    family: 'earth',
+    code: 'E04',
+    note: 'Fists of stone: an uppercut that lifts them, then a hammer that shakes the ground.',
+    cost: 20,
+    cooldown: 3.4,
+    armour: { from: 'gauntlets', to: 'hammer' },
+    plans: [
+      {
+        // the stand-in pack's own joined clip (tools/rigging/bend_pack.py)
+        clip: 'Bend_E04_RockGauntlets_UppercutHammer_v01',
+        frames: 58,
+        rate: 1.3,
+        marks: [['gather', 7], ['gauntlets', 13], ['plant', 22], ['uppercut', 25], ['hammer', 41], ['drop', 49]],
+        cancel: 50,
+        aim: 24,
+      },
+      {
+        clip: 'Bend_E04_RockGauntlets_Uppercut_v01',
+        splice: { at: 31, clip: 'Bend_E04_RockGauntlets_Hammer_v01', back: 16 },
+        frames: 52,
+        rate: 1.3,
+        marks: [['gather', 7], ['gauntlets', 13], ['plant', 22], ['uppercut', 25], ['hammer', 41], ['drop', 49]],
+        cancel: 50,
+        aim: 24,
+      },
+      {
+        clip: 'Bend_E04_RockGauntlets_v01',
+        frames: 58,
+        rate: 1.3,
+        marks: [['gather', 7], ['gauntlets', 13], ['plant', 22], ['uppercut', 25], ['hammer', 41], ['drop', 49]],
+        cancel: 50,
+        aim: 24,
+      },
+    ],
+    kata: { clip: 'Kata_Barrage', on: 'uppercut' },
+  },
+
+  // ---- Stone ------------------------------------------------------------------------------------------------
+  'earth-block': {
+    id: 'earth-block',
+    name: 'Earth Block',
+    family: 'stone',
+    code: 'S01',
+    note: 'A face of stone soaks up what they throw, then you drive it into them.',
+    cost: 12,
+    cooldown: 2.2,
+    armour: { from: 'raise', to: 'push' },
+    plans: [
+      {
+        clip: 'Bend_S01_EarthBlock_v01',
+        frames: 43,
+        rate: 1.3,
+        marks: [['gather', 6], ['raise', 12], ['plant', 22], ['push', 30], ['drop', 36]],
+        cancel: 36,
+        aim: 29,
+      },
+    ],
+    kata: { clip: 'Kata_Armour', on: 'raise' },
+  },
+  'mountain-spikes': {
+    id: 'mountain-spikes',
+    name: 'Mountain Spikes',
+    family: 'stone',
+    code: 'S02',
+    note: 'Rows of dark rock march out of the ground, each taller than the last.',
+    cost: 24,
+    cooldown: 4.5,
+    armour: { from: 'wave1', to: 'wave2' },
+    plans: [
+      {
+        clip: 'Bend_S02_MountainSpikes_v01',
+        frames: 50,
+        rate: 1.2,
+        marks: [['gather', 8], ['stomp', 14], ['wave1', 18], ['wave2', 29]],
+        cancel: 40,
+        aim: 17,
+      },
+    ],
+    kata: { clip: 'Kata_GroundWave', on: 'wave1' },
+  },
+  'stone-ride': {
+    id: 'stone-ride',
+    name: 'Stone Ride',
+    family: 'stone',
+    code: 'S03',
+    note: 'Ride a floating slab: steer it, jump it, ram them with it.',
+    cost: 22,
+    cooldown: 6,
+    armour: { from: 'ride', to: 'down' },
+    plans: [
+      {
+        clip: 'BendWS_S03_StoneRide_v02',
+        frames: 73,
+        rate: 1.1,
+        marks: [['stomp', 13], ['ride', 14], ['go', 20], ['brake', 47], ['down', 60]],
+        cancel: 62,
+        aim: 20,
+        path: [
+          [1, 0, 0, 0, 0], [19, 0, 0, 0, 0], [25, 0.09, -0.04, 0.09, 3.6], [31, 0.5, -0.25, 0.19, 63], [37, 1.15, -0.32, 0.2, 157],
+          [43, 1.62, -0.19, 0.2, 250], [49, 1.9, -0.12, 0.18, 336], [55, 2.07, -0.03, 0.07, 360], [61, 2.1, 0, 0, 360], [73, 2.1, 0, 0, 360],
+        ],
+      },
+      {
+        clip: 'Bend_S03_StoneRide_v01',
+        frames: 73,
+        rate: 1.1,
+        marks: [['stomp', 9], ['ride', 11], ['go', 14], ['brake', 49], ['down', 61]],
+        cancel: 64,
+        aim: 14,
+        path: [
+          [1, 0, 0, 0, 0], [13, 0.02, 0, 0.02, 0], [19, 0.23, 0.01, 0.12, 0.6], [25, 0.79, 0.07, 0.15, 2.9], [31, 1.38, 0.16, 0.15, 0],
+          [37, 1.94, 0.14, 0.15, -3.8], [43, 2.42, 0.07, 0.15, -0.8], [49, 2.79, 0.01, 0.14, 0], [55, 2.96, 0, 0.1, 0], [61, 3, 0, 0.01, 0], [73, 3, 0, 0, 0],
+        ],
+      },
+    ],
+    kata: { clip: 'Kata_Fly_Surf_Loop', on: 'ride' },
+  },
+  dodge: {
+    id: 'dodge',
+    name: 'Dodge',
+    family: 'stone',
+    code: 'S04',
+    note: 'A full spin of the body out of the way, and back on guard.',
+    cost: 9,
+    cooldown: 0.95,
+    plans: [
+      {
+        clip: 'BendWS_S04_DodgeSpin_v02',
+        mirror: 'BendWS_S04_DodgeSpinMirror_v02',
+        frames: 38,
+        rate: 1.55,
+        marks: [['immune', 3], ['apex', 25], ['vulnerable', 28]],
+        cancel: 31,
+        aim: 38,
+        path: [[1, 0, 0, 0, 0], [7, -0.01, -0.02, 0, 0], [13, -0.06, -0.1, 0, 0], [19, -0.12, -0.21, 0, 0], [25, -0.18, -0.32, 0, 0], [31, -0.22, -0.39, 0, 0], [38, -0.22, -0.4, 0, 0]],
+      },
+      {
+        clip: 'BendWS_S04_Dodge_v02',
+        mirror: 'BendWS_S04_DodgeMirror_v02',
+        frames: 31,
+        rate: 1.35,
+        marks: [['immune', 3], ['apex', 18], ['vulnerable', 23]],
+        cancel: 26,
+        aim: 31,
+        path: [[1, 0, 0, 0, 0], [7, -0.01, -0.03, 0, 0], [13, -0.08, -0.14, 0, 0], [19, -0.15, -0.27, 0, 0], [25, -0.2, -0.36, 0, 0], [31, -0.2, -0.37, 0, 0]],
+      },
+      {
+        clip: 'Bend_S04_Dodge_Mirror_v01',
+        mirror: 'Bend_S04_Dodge_v01',
+        frames: 31,
+        rate: 1.35,
+        marks: [['immune', 3], ['apex', 12], ['vulnerable', 21]],
+        cancel: 25,
+        aim: 31,
+        path: [[1, 0, 0, 0, 0], [7, -0.01, -0.03, 0, 0], [13, -0.04, -0.15, 0, 0], [19, -0.07, -0.3, 0, 0], [25, -0.1, -0.4, 0, 0], [31, -0.1, -0.42, 0, 0]],
+      },
+    ],
+    kata: { clip: 'Roll', on: 'immune' },
+  },
+
+  // ---- Water ------------------------------------------------------------------------------------------------
+  'water-jet': {
+    id: 'water-jet',
+    name: 'Water Jet',
+    family: 'water',
+    code: 'W01',
+    note: 'Water runs to the palm and leaves it as a hard, narrow jet.',
+    cost: 12,
+    cooldown: 1.5,
+    plans: [
+      {
+        clip: 'BendWS_W01_WaterJet_v02',
+        frames: 43,
+        rate: 1.15,
+        marks: [['gather', 8], ['plant', 19], ['jet', 21], ['jetoff', 29]],
+        cancel: 34,
+        aim: 29,
+      },
+      {
+        clip: 'Bend_W01_WaterJet_v01',
+        frames: 43,
+        rate: 1.15,
+        marks: [['gather', 8], ['plant', 19], ['jet', 21], ['jetoff', 29]],
+        cancel: 34,
+        aim: 29,
+      },
+    ],
+    kata: { clip: 'Kata_WaterJet', on: 'jet' },
+  },
+  'ice-wall': {
+    id: 'ice-wall',
+    name: 'Ice Wall',
+    family: 'water',
+    code: 'W02',
+    note: 'A long sheet of water sweeps up and freezes hard.',
+    cost: 20,
+    cooldown: 5,
+    plans: [
+      {
+        clip: 'BendWS_W02_IceWall_v02',
+        frames: 49,
+        rate: 1.35,
+        marks: [['gather', 8], ['plant', 15], ['rise', 20], ['freeze', 30]],
+        cancel: 38,
+        aim: 19,
+      },
+      {
+        clip: 'Bend_W02_IceWall_v01',
+        frames: 49,
+        rate: 1.3,
+        marks: [['gather', 8], ['plant', 14], ['rise', 18], ['freeze', 23]],
+        cancel: 37,
+        aim: 17,
+      },
+    ],
+    kata: { clip: 'Kata_WaterWall', on: 'rise' },
+  },
+  'ice-spikes': {
+    id: 'ice-spikes',
+    name: 'Ice Spikes',
+    family: 'water',
+    code: 'W03',
+    note: 'Three lines of ice run along the ground. The third one that lands freezes them.',
+    cost: 20,
+    cooldown: 3.2,
+    plans: [
+      {
+        clip: 'BendWS_W03_IceSpikes_v02',
+        frames: 46,
+        rate: 1.15,
+        marks: [['gather', 6], ['wave1', 16], ['wave2', 21], ['wave3', 26]],
+        cancel: 36,
+        aim: 25,
+      },
+      {
+        clip: 'Bend_W03_IceSpikes_v01',
+        frames: 46,
+        rate: 1.15,
+        marks: [['gather', 6], ['wave1', 16], ['wave2', 22], ['wave3', 29]],
+        cancel: 37,
+        aim: 28,
+      },
+    ],
+    kata: { clip: 'Kata_Rise', on: 'wave1' },
+  },
+  'tidal-rush': {
+    id: 'tidal-rush',
+    name: 'Tidal Rush',
+    family: 'water',
+    code: 'W04',
+    note: 'Gather a sphere of water overhead, then throw the whole tide forward.',
+    cost: 30,
+    cooldown: 6,
+    armour: { from: 'surge', to: 'surge' },
+    plans: [
+      {
+        clip: 'BendWS_W04_TidalRush_v02',
+        frames: 61,
+        rate: 1.1,
+        marks: [['gather', 5], ['lunge', 17], ['surge', 27]],
+        cancel: 46,
+        aim: 26,
+        path: [[1, 0, 0, 0, 0], [13, 0.01, 0, 0, 0], [19, 0.06, 0, 0, 0], [25, 0.12, 0, 0, 0], [31, 0.2, 0, 0, 0], [37, 0.27, 0, 0, 0], [43, 0.32, 0, 0, 0], [49, 0.34, 0, 0, 0], [61, 0.34, 0, 0, 0]],
+      },
+      {
+        clip: 'Bend_W04_TidalRush_v01',
+        frames: 61,
+        rate: 1.1,
+        marks: [['gather', 8], ['lunge', 17], ['surge', 27]],
+        cancel: 48,
+        aim: 26,
+        path: [[1, 0, 0, 0, 0], [13, 0.01, 0, 0, 0], [19, 0.04, 0, 0, 0], [25, 0.11, 0, 0, 0], [31, 0.19, 0, 0, 0], [37, 0.28, 0, 0, 0], [43, 0.36, 0, 0, 0], [49, 0.42, 0, 0, 0], [55, 0.46, 0, 0, 0], [61, 0.46, 0, 0, 0]],
+      },
+    ],
+    kata: { clip: 'Kata_Tide', on: 'surge' },
+  },
+  // on the Tidal Rush button (or Jump) while held in ice or stunned
+  'break-free': {
+    id: 'break-free',
+    name: 'Break-Free',
+    family: 'water',
+    code: 'S05',
+    note: 'Held in ice or knocked silly: burst out of it.',
+    cost: 0,
+    cooldown: 3,
+    armour: { from: 'crack', to: 'burst' },
+    plans: [
+      {
+        clip: 'BendWS_S05_BreakFree_v02',
+        frames: 66,
+        rate: 1.7,
+        marks: [['crack', 8], ['burst', 32]],
+        cancel: 46,
+        aim: 31,
+      },
+      {
+        clip: 'Bend_R01_BreakFree_v01',
+        frames: 54,
+        rate: 1.5,
+        marks: [['crack', 6], ['burst', 26]],
+        cancel: 42,
+        aim: 25,
+      },
+    ],
+    kata: { clip: 'Kata_Charge_Air_Loop', on: 'burst' },
+  },
+}
+
+/** The twelve moves in button order: Earth, Stone, Water, four each. */
+export const BEND_ORDER: readonly BendMoveId[] = [
+  'splitstone', 'stone-wall', 'slab-shot', 'rock-gauntlets',
+  'earth-block', 'mountain-spikes', 'stone-ride', 'dodge',
+  'water-jet', 'ice-wall', 'ice-spikes', 'tidal-rush',
+]
+
+export const FAMILY_ORDER: readonly BendFamily[] = ['earth', 'stone', 'water']
+
+export const FAMILY_NAME: Record<BendFamily, string> = { earth: 'Earth', stone: 'Stone', water: 'Water' }
+
+/** The four moves of a family, in button order. */
+export function familyMoves(f: BendFamily): BendMoveId[] {
+  return BEND_ORDER.filter((id) => BEND_MOVES[id].family === f)
+}
+
+/** The stand-in's and V68's fighting stance clip (loops). */
+export const BEND_IDLE = 'BendWS_I00_CombatIdle_v02'
+
+// ---- frames and seconds -------------------------------------------------------------------------------------
+
+/** Seconds into the clip of a frame (frame 1 = 0 s). */
+export function frameTime(frame: number): number {
+  return (frame - 1) / FPS
+}
+
+/** The frame showing `t` seconds into the clip. */
+export function frameAt(t: number): number {
+  return t * FPS + 1
+}
+
+/** The frame of a mark in a plan, or -1. */
+export function markFrame(p: BendPlan, mark: BendMark): number {
+  for (const [m, f] of p.marks) if (m === mark) return f
+  return -1
+}
+
+/** Seconds of play (at the plan's own rate) from the start of the move to a mark. */
+export function markDelay(p: BendPlan, mark: BendMark): number {
+  const f = markFrame(p, mark)
+  return f < 0 ? Infinity : frameTime(f) / p.rate
+}
+
+/** Seconds of play the whole move takes. */
+export function planTime(p: BendPlan): number {
+  return frameTime(p.frames) / p.rate
+}
+
+/** Which clip shows at `frame`, and the frame in it. */
+export function clipAt(p: BendPlan, frame: number, mirrored = false): { clip: string; frame: number } {
+  if (p.splice && frame >= p.splice.at) return { clip: p.splice.clip, frame: frame - p.splice.back }
+  return { clip: mirrored && p.mirror ? p.mirror : p.clip, frame }
+}
+
+export interface PathAt {
+  fwd: number
+  left: number
+  up: number
+  /** degrees */
+  turn: number
+}
+
+/** Where the clip has carried the body by `frame` (metres from where the move started). */
+export function pathAt(p: BendPlan, frame: number, mirrored = false, out: PathAt = { fwd: 0, left: 0, up: 0, turn: 0 }): PathAt {
+  out.fwd = out.left = out.up = out.turn = 0
+  const k = p.path
+  if (!k || !k.length) return out
+  let i = 0
+  while (i < k.length - 1 && k[i + 1][0] < frame) i++
+  const a = k[i]
+  const b = k[Math.min(i + 1, k.length - 1)]
+  const u = b[0] > a[0] ? Math.min(1, Math.max(0, (frame - a[0]) / (b[0] - a[0]))) : 0
+  out.fwd = a[1] + (b[1] - a[1]) * u
+  out.left = (a[2] + (b[2] - a[2]) * u) * (mirrored ? -1 : 1)
+  out.up = a[3] + (b[3] - a[3]) * u
+  out.turn = (a[4] + (b[4] - a[4]) * u) * (mirrored ? -1 : 1)
+  return out
+}
+
+// ---- finding a move's clip in a file ------------------------------------------------------------------------
+
+/** A clip as the file has it: its name and how long it is. */
+export interface ClipInfo {
+  name: string
+  seconds: number
+}
+
+/** A clip name with everything an exporter may add taken off ("Armature|Bend_E01_Splitstone_v01.001"). */
+export function cleanClipName(name: string): string {
+  const cut = name.slice(name.lastIndexOf('|') + 1)
+  return cut.replace(/\.\d{3}$/, '').trim()
+}
+
+const bare = (s: string): string => cleanClipName(s).toLowerCase().replace(/_v\d+$/, '').replace(/[^a-z0-9]/g, '')
+
+/** Whether a clip name is this move by its code or its plain name, whatever the prefix and version. */
+export function looksLike(name: string, id: BendMoveId): boolean {
+  const def = BEND_MOVES[id]
+  const n = bare(name)
+  if (/chain/.test(n)) return false // two moves in one clip: never one move's
+  const words = def.name.toLowerCase().replace(/[^a-z0-9]/g, '')
+  const codes = id === 'break-free' ? ['s05', 'r01'] : [def.code.toLowerCase()]
+  return n.includes(words) || codes.some((c) => new RegExp(`(^|bend|bendws)${c}`).test(n))
+}
+
+/** A plan with its frames stretched to a clip of another length (a clip exported slower or faster still fits). */
+export function fitPlan(p: BendPlan, seconds: number): BendPlan {
+  const frames = Math.round(seconds * FPS) + 1
+  if (frames < 8 || Math.abs(frames - p.frames) <= 1) return p
+  const k = (frames - 1) / (p.frames - 1)
+  const f = (n: number): number => 1 + (n - 1) * k
+  return {
+    ...p,
+    frames,
+    rate: p.rate * k, // the move still takes as long as it should in the game
+    marks: p.marks.map(([m, n]) => [m, f(n)] as const),
+    cancel: f(p.cancel),
+    aim: f(p.aim),
+    path: p.path?.map(([n, a, b, c, d]) => [f(n), a, b, c, d] as const),
+  }
+}
+
+/**
+ * The plan to play a move with, from the clips there are: a plan whose own clip is there (the newest kit first), else
+ * one whose clip only differs in its prefix or version, else null (the body has no clip for this move).
+ */
+export function choosePlan(id: BendMoveId, clips: readonly ClipInfo[]): BendPlan | null {
+  const def = BEND_MOVES[id]
+  const find = (want: string): ClipInfo | undefined => clips.find((c) => cleanClipName(c.name) === want)
+  for (const p of def.plans) {
+    const c = find(p.clip)
+    if (!c || (p.splice && !find(p.splice.clip))) continue
+    // a joined move keeps its own frames: it only plays part of either clip
+    const fit = p.splice ? p : fitPlan(p, c.seconds)
+    const mirror = p.mirror ? find(p.mirror)?.name : undefined
+    return { ...fit, clip: c.name, mirror, splice: p.splice ? { ...p.splice, clip: find(p.splice.clip)!.name } : undefined }
+  }
+  const loose = clips.filter((c) => looksLike(c.name, id) && !/mirror/i.test(c.name))
+  if (!loose.length) return null
+  // of several, the one nearest in length to a plan we know
+  let best: { c: ClipInfo; p: BendPlan; off: number } | null = null
+  for (const c of loose) {
+    for (const p of def.plans) {
+      if (p.splice) continue
+      const off = Math.abs(c.seconds * FPS + 1 - p.frames)
+      if (!best || off < best.off) best = { c, p, off }
+    }
+  }
+  if (!best) return null
+  const { c, p } = best
+  const mirror = p.mirror ? clips.find((m) => looksLike(m.name, id) && /mirror/i.test(m.name))?.name : undefined
+  return { ...fitPlan(p, c.seconds), clip: c.name, mirror, splice: undefined }
+}
+
+/** The first plan of a move: the timing used when the body has no clip of its own for it. */
+export function defaultPlan(id: BendMoveId): BendPlan {
+  return BEND_MOVES[id].plans[0]
+}
