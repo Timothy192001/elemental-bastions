@@ -16088,6 +16088,27 @@ export class Game {
           const r = (v: number) => +(v / n).toFixed(2)
           return { sim: r(sim), visuals: r(vis), render: r(ren), calls: Math.round(calls / n), tris: Math.round(tris / n), alive: self.fighters.filter((f) => f.alive).length, rigged: self.fighters.filter((f) => f.alive && f.figure.anim).length, crowd: self.crowd.info(), making: [...self.capMaking.values()].reduce((x, y) => x + y, 0) }
         },
+        /** `seconds` of the match with every body posed each `step` on the game's own clock and nothing drawn (after
+         *  `filmLook(true)`): what the bodies did, one row per step. `frameCost(1, false, filmClock())` then draws it. */
+        playOut(seconds: number, step = 1 / 60) {
+          const rows: { t: number; me: string; foe: string }[] = []
+          for (let t = 0; t < seconds - 1e-6; t += step) {
+            self.input.sample()
+            self.takeEdges()
+            self.updateSim(step, step)
+            self.updateCamera(step, { dx: 0, dy: 0, wheel: 0 })
+            self.updateVisuals(Math.max(0, self.visTime) + step)
+            const say = (f: Fighter | null | undefined) => {
+              const m = f?.figure.anim?.animator.motion
+              return m ? `${m.body.graph.state} ${m.shown.clip?.clip.name ?? ''} ${m.shown.t.toFixed(2)}` : ''
+            }
+            rows.push({ t: +(t + step).toFixed(3), me: say(self.player()), foe: say(self.duelFoe) })
+          }
+          return rows
+        },
+        filmClock() {
+          return self.visTime
+        },
         /** Test hook (smoothness pass): like frameCost, but each frame's own ms (sim / visuals / render), the shader
          *  programs it compiled and the captains it built, so a spike can be traced to its cause. */
         frameTrace(n = 60, draw = true) {
