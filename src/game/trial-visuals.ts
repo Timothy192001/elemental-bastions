@@ -11,8 +11,9 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { useScannedRock } from './nature.ts'
 import { heightAt } from './terrain.ts'
-import { TRIAL, ropeDrop, ropePosts, trialLayout, type TrialProp } from './trial-field.ts'
+import { TRIAL, meadowRocks, ropeDrop, ropePosts, trialLayout, type TrialProp } from './trial-field.ts'
 
 export interface TrialLooks {
   group: THREE.Group
@@ -25,7 +26,30 @@ const BASE = (): string => (import.meta as unknown as { env?: { BASE_URL?: strin
 /** Element colours for the banners (fire, water, earth, air). */
 const BANNER = [0xb8321e, 0x2a5f9e, 0x3f7a35, 0xd9d6c8]
 
-export function buildTrialField(scene: THREE.Scene): TrialLooks {
+/** Trial 2's meadow: rocky outcrops where the ruined farmhouses stood, clear of the pools and of the fight. */
+function addMeadowRocks(group: THREE.Group): void {
+  const list = meadowRocks()
+  const rocks = new THREE.InstancedMesh(
+    new THREE.DodecahedronGeometry(1),
+    new THREE.MeshStandardMaterial({ color: 0x82796a, roughness: 0.95 }),
+    list.length,
+  )
+  const stone = new THREE.Object3D()
+  list.forEach((r, i) => {
+    stone.position.set(r.x, heightAt(r.x, r.z), r.z)
+    stone.rotation.set(0, r.yaw, r.tip)
+    stone.scale.set(r.r, r.r * r.tall, r.r * 0.85)
+    stone.updateMatrix()
+    rocks.setMatrixAt(i, stone.matrix)
+  })
+  rocks.name = 'trial-outcrops'
+  rocks.castShadow = rocks.receiveShadow = true
+  useScannedRock(rocks, 'rock_09', 1.7)
+  group.add(rocks)
+}
+
+/** `meadow`: only the ground, its pools and the outcrops (Trial 2); else the whole samurai duelling ground. */
+export function buildTrialField(scene: THREE.Scene, meadow = false): TrialLooks {
   const group = new THREE.Group()
   group.name = 'trial-field'
   group.userData.onTerrain = true
@@ -153,6 +177,18 @@ export function buildTrialField(scene: THREE.Scene): TrialLooks {
   water.receiveShadow = true
   water.name = 'trial-water'
   group.add(water)
+
+  // Trial 2's meadow stops here: no ring to build and no field kit to fetch
+  if (meadow) {
+    addMeadowRocks(group)
+    return {
+      group,
+      update(time) {
+        waterU.uTime.value = time
+      },
+      info: () => ({ kit: 0, craters: layout.craters.length, flames: 0 }),
+    }
+  }
 
   // ---- the samurai duelling ground (vertex-coloured parts merged into one mesh) ----
   const parts: THREE.BufferGeometry[] = []

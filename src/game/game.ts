@@ -753,6 +753,7 @@ const MENU_TILES: Record<ModeId, { tag: string; line: string; color: string }> =
   depth: { tag: 'New fighting', line: 'Bastion Siege with Balance, heavies, Surge and Endings.', color: '#ff7a2a' },
   duel: { tag: 'New fighting', line: 'You against one captain, in rounds. Dojo to practise.', color: '#e8d27a' },
   trial: { tag: 'Trial · new look', line: 'Realistic samurai duel on the Drowned Field.', color: '#8fb3a0' },
+  trial2: { tag: 'Trial 2 · bending', line: 'Stone against water: twelve bending moves, one button each.', color: '#6fb7c9' },
 }
 
 /** smoothness pass: stick push that skips a standoff (before Punch is held) */
@@ -1818,7 +1819,7 @@ export class Game {
     window.addEventListener('keydown', (e) => {
       if (this.phase !== 'menu') return
       if (this.setupPanel?.isOpen) return
-      // keys 1-7 pick a game mode
+      // keys 1-8 pick a game mode
       const n = /^Digit([1-9])$/.exec(e.code)
       const m = n ? MODE_ORDER[Number(n[1]) - 1] : undefined
       if (m) this.openMode(m)

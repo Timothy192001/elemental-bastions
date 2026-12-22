@@ -33,6 +33,9 @@ import {
   sideCount,
   sidesLocked,
   modeOnMap,
+  isDuelMode,
+  sideFor,
+  usesDepth,
 } from './modes.ts'
 import { endScreen } from './flow.ts'
 import { xpForMatch } from './account.ts'
@@ -393,6 +396,40 @@ const view = (player: ElementId, broken: ElementId[] = [], s: MatchSetup = setup
   equal(normalizeSetup({ mode: 'trial', weather: 'random' }, 'fire').weather, 'clear')
   // the Duel keeps the weather that was picked
   equal(normalizeSetup({ mode: 'duel', weather: 'mist' }, 'fire').weather, 'mist')
+}
+
+// Trial 2 (Stone and Tide): earth against water on the open meadow; its own fight, so neither the new fighting nor a Dojo dummy
+{
+  equal(MODE_ORDER[MODE_ORDER.length - 1], 'trial2', 'the last tile, menu key 8')
+  for (const id of ORDER) equal(sideFor('trial2', id), id === 'water' ? 'water' : 'earth')
+  for (const id of ORDER) equal(sideFor('trial', id), id, 'other modes keep the side that was picked')
+  const e = normalizeSetup({ mode: 'trial2', map: 'bastions', weather: 'rain', fighterClass: 'vanguard', bender: 'harmonist', army: 100, duel: { foe: 'rival-fire', rounds: 5, standoff: true, dojo: 'peril5s' } }, 'earth')
+  equal(e.mode, 'trial2')
+  equal(e.map, 'tide-meadow')
+  equal(e.weather, 'clear')
+  equal(e.fighterClass, 'samurai')
+  equal(e.bender, 'element')
+  equal(e.army, 'standard')
+  equal(e.duel?.foe, 'water', 'earth always meets water')
+  equal(e.duel?.rounds, 5)
+  equal(e.duel?.standoff, false)
+  equal(e.duel?.dojo, null, 'only practice is allowed')
+  const w = normalizeSetup({ mode: 'trial2', difficulty: 'shogun', duel: { dojo: 'stand' } }, 'water')
+  equal(w.duel?.foe, 'earth', 'and water meets earth')
+  equal(w.duel?.rounds, 3)
+  equal(w.duel?.dojo, 'stand')
+  equal(w.difficulty, 'shogun')
+  // saved and read again it stays the same
+  equal(JSON.stringify(normalizeSetup(JSON.parse(JSON.stringify(w)), 'water')), JSON.stringify(w))
+  assert(isDuelMode('trial2'), 'rounds, health bars and the ring come from the Duel')
+  equal(usesDepth('trial2'), false)
+  equal(usesDepth('trial'), true)
+  // each trial has its own field
+  assert(modeOnMap('trial2', 'tide-meadow') && !modeOnMap('trial2', 'drowned-field') && !modeOnMap('trial2', 'bastions'))
+  assert(modeOnMap('trial', 'drowned-field') && !modeOnMap('trial', 'tide-meadow'))
+  for (const m of MODE_ORDER) if (m !== 'trial2') equal(modeOnMap(m, 'tide-meadow'), false, `${m} is not played on the meadow`)
+  const v = freshView(getMode('trial2'), e, 'earth')
+  equal(modeStatus(getMode('trial2'), { ...v, duel: { status: 'won', line: '' } }), 'win')
 }
 
 console.log('modes tests passed')

@@ -13,8 +13,10 @@ import {
   normalizeArmy,
   type ArmySize,
   getMode,
+  isDuelMode,
   neighbours,
   normalizeSetup,
+  sideFor,
   sidesLocked,
   type MatchSetup,
   type TeamSetup,
@@ -36,6 +38,20 @@ export interface SetupPanelOptions {
   colors: Record<ElementId, string>
   onStart: (id: ElementId, setup: MatchSetup) => void
   onBack: () => void
+  /** Trial 2: the drop-in character (bending-glb.ts): what the row shows and what its buttons do */
+  character?: CharacterChoice
+}
+
+/** Trial 2's character row: the model dropped into the game (V68.glb), or the side's own samurai. */
+export interface CharacterChoice {
+  /** what to show: `ready` = the dropped-in body will be worn; `mine` = it was picked on this device (can be removed) */
+  status(): { ready: boolean; busy: boolean; mine: boolean; note: string }
+  /** look for the file (once; resolves when it is known) */
+  load(): Promise<void>
+  /** ask for a file on this device */
+  pick(): Promise<void>
+  /** forget the file picked on this device */
+  forget(): Promise<void>
 }
 
 export class SetupPanel {
@@ -139,9 +155,10 @@ export class SetupPanel {
 
   /** Show the panel for bastion `id`, starting from the last choices (their mode too). */
   open(id: ElementId, last: unknown): void {
-    this.id = id
-    this.setup = normalizeSetup(last, id)
+    this.id = sideFor(normalizeSetup(last, id).mode, id)
+    this.setup = normalizeSetup(last, this.id)
     this.render()
+    if (this.setup.mode === 'trial2') void this.opts.character?.load().then(() => this.isOpen && this.render())
     if (!this.isOpen) {
       this.root.hidden = false
       document.addEventListener('keydown', this.onKey)
@@ -241,7 +258,7 @@ export class SetupPanel {
     )
     // your side (the menu picks the mode first, the side last): the four bastions
     this.sideRow.replaceChildren(
-      ...ORDER.map((e) => {
+      ...ORDER.filter((e) => sideFor(mode.id, e) === e).map((e) => {
         const b = this.option(`side:${e}`, ELEMENTS[e].name, ELEMENTS[e].bastion, e === id, () => this.setSide(e))
         b.style.setProperty('--a', this.opts.colors[e])
         b.classList.add('ebq-swatched')
@@ -294,7 +311,13 @@ export class SetupPanel {
     this.allyWrap.hidden = !duo
     ;(this.armyRow.previousElementSibling as HTMLElement).textContent = 'Army'
     ;(this.allyRow.previousElementSibling as HTMLElement).textContent = 'Your ally'
-    if (this.setup.mode === 'duel' || this.setup.mode === 'trial') this.renderDuel() // combat-depth 35 (and Trial)
+    const bending = this.setup.mode === 'trial2'
+    if (bending) this.renderBending()
+    else if (isDuelMode(this.setup.mode)) this.renderDuel() // combat-depth 35 (and Trial)
+    // Trial 2 has no classes and one way of bending
+    ;(this.classRow.previousElementSibling as HTMLElement).hidden = bending
+    this.classRow.style.display = bending ? 'none' : ''
+    ;(this.benderRow.parentElement as HTMLElement).hidden = bending
     if (duo) {
       this.allyRow.replaceChildren(
         ...(locked ? [this.setup.ally] : neighbours(this.id)).map((a) => {
@@ -314,7 +337,7 @@ export class SetupPanel {
       ),
     )
     // the Trial always plays under its own clear sky (modes.ts normalizeSetup), so it has no Weather row
-    ;(this.weatherRow.parentElement as HTMLElement).hidden = this.setup.mode === 'trial'
+    ;(this.weatherRow.parentElement as HTMLElement).hidden = this.setup.mode === 'trial' || bending
     const skill = normalizeDifficulty(this.setup.difficulty)
     this.skillRow.replaceChildren(
       ...DIFFICULTY_ORDER.map((d) =>
@@ -343,7 +366,43 @@ export class SetupPanel {
     const team = stand ? ` You are ${HEROES[you].name} (${HEROES[you].note}); ${allyHeroes(you).map((h) => HEROES[h].name).join(', ')} fight beside you.` : ''
     const modeBlurb = stand && this.setup.endless ? mode.blurb.replace('ten waves', 'wave after wave, with no end,') : mode.blurb
     const sides = stand ? team : assault ? '' : ` ${TEAM_SETUPS[this.setup.teams].blurb}`
-    this.blurb.textContent = `${c.name}: ${c.blurb} ${c.passive} ${modeBlurb}${sides}`
+    this.blurb.textContent = bending ? mode.blurb : `${c.name}: ${c.blurb} ${c.passive} ${modeBlurb}${sides}`
+  }
+
+  /** Trial 2 (Stone and Tide): a real fight or practice (in place of Teams), Rounds (in place of Army), and who you
+   *  look like (in place of Ally): the model dropped into the game, or your side's samurai */
+  private renderBending(): void {
+    const d = this.setup.duel ?? { foe: 'water', rounds: 3 as const, standoff: false, dojo: null }
+    const set = (change: Partial<typeof d>): void => this.pick({ duel: { ...d, ...change } })
+    ;(this.teamRow.previousElementSibling as HTMLElement).textContent = 'Fight'
+    this.teamRow.replaceChildren(
+      this.option('fight:duel', 'Duel', 'they fight back', !d.dojo, () => set({ dojo: null })),
+      this.option('fight:practice', 'Practice', 'they stand still and heal', !!d.dojo, () => set({ dojo: 'stand' })),
+    )
+    ;(this.armyRow.previousElementSibling as HTMLElement).textContent = 'Rounds'
+    this.armyRow.replaceChildren(
+      ...([1, 3, 5] as const).map((n) => this.option(`rounds:${n}`, n === 1 ? 'One' : `Best of ${n}`, null, n === d.rounds, () => set({ rounds: n }))),
+    )
+    const who = this.opts.character
+    this.allyWrap.hidden = !who
+    if (!who) return
+    ;(this.allyRow.previousElementSibling as HTMLElement).textContent = 'Your character'
+    const st = who.status()
+    const again = (work: Promise<void>): void => {
+      this.render()
+      void work.then(() => this.isOpen && this.render())
+    }
+    const body = this.option('body', st.ready ? 'Your V68 bender' : `${ELEMENTS[this.id].name} samurai`, st.note, true, () => again(who.pick()))
+    body.setAttribute('role', 'button')
+    body.removeAttribute('aria-checked')
+    body.disabled = st.busy
+    this.allyRow.replaceChildren(body)
+    if (st.mine) {
+      const off = this.option('body:off', 'Remove', 'use the samurai', false, () => again(who.forget()))
+      off.setAttribute('role', 'button')
+      off.removeAttribute('aria-checked')
+      this.allyRow.append(off)
+    }
   }
 
   /** combat-depth 35 (D12): the Duel's rows: Opponent (in place of Teams), Rounds and the opening standoff (in place
