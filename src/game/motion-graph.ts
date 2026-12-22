@@ -584,7 +584,7 @@ class Graph implements FullGraph {
       if (this.speed < G.still || braking) {
         this.moving = false
         const fast = this.topSpeed > 3 && Math.abs(Math.atan2(input.vx, input.vz)) < 0.9
-        if (braking && fast && !this.air && this.good('stop')) this.setOff('stop', input)
+        if (braking && fast && !this.air && this.good('stop')) this.setOff('stop')
         else this.change(this.speed < 1 ? B.idle : B.stop)
         this.topSpeed = 0
       }
@@ -595,7 +595,7 @@ class Graph implements FullGraph {
       this.sz.x = input.vz
       this.sx.v = this.sz.v = 0
       this.meetStride(input)
-      if (!this.air && !this.act.on && wish > 0.3 && this.speed < 2.5 && Math.abs(Math.atan2(input.wishX, input.wishZ)) < 0.7 && this.good('start')) this.setOff('start', input)
+      if (!this.air && !this.act.on && wish > 0.3 && this.speed < 2.5 && Math.abs(Math.atan2(input.wishX, input.wishZ)) < 0.7 && this.good('start')) this.setOff('start')
       else {
         this.way.on = false
         this.change(B.go)
@@ -604,12 +604,14 @@ class Graph implements FullGraph {
     this.topSpeed = this.moving ? Math.max(this.topSpeed - h * 2, this.speed) : 0
 
     // ---- start, stop, pivot: a clip in the gaits' place, given up as soon as it no longer fits
-    if (this.moving && !this.way.on && !this.air && !this.act.on && this.speed > 3 && wish > 0.5) {
+    if (this.moving && !this.way.on && !this.air && !this.act.on && this.speed > 1.5 && wish > 0.5 && Math.abs(this.spin) > 3) {
+      // (a quarter turn at a run keeps its speed: the stride just leans into it. Only a figure that comes to a halt on
+      // the way round has a foot to turn on)
       const off = Math.abs(wrap(Math.atan2(input.wishX, input.wishZ) - Math.atan2(input.vx, input.vz)))
       const role: RoleId = off > 2.2 ? 'pivot.180' : 'pivot.90'
-      if (off > 1.2 && Math.abs(this.spin) > 3 && this.good(role)) {
+      if (off > (this.speed > 3 ? 2.2 : 1.2) && this.good(role)) {
         this.wayTurn = role === 'pivot.180' ? Math.PI : Math.PI / 2
-        this.setOff('pivot', input, role)
+        this.setOff('pivot', role)
       }
     }
     if (this.way.on) this.wayOn(h, input, wish)
@@ -649,7 +651,7 @@ class Graph implements FullGraph {
     return f
   }
 
-  private setOff(kind: 'start' | 'stop' | 'pivot', input: MotionInput, role: RoleId = kind === 'start' ? 'start' : 'stop'): void {
+  private setOff(kind: 'start' | 'stop' | 'pivot', role: RoleId = kind === 'start' ? 'start' : 'stop'): void {
     const m = this.lib.get(role)
     this.wayKind = kind
     this.wayFar = 0
@@ -659,7 +661,6 @@ class Graph implements FullGraph {
     } else if (this.fit(this.path(this.flipped(m), true), 0) < this.fit(this.path(m, true), 0)) use = this.flipped(m)
     this.way.set(use, this.path(use, true))
     this.change(kind === 'stop' ? GRAPH.blend.stop : 0.14)
-    void input
   }
 
   /** How far the feet are from where a clip has them at `t` (m2). */

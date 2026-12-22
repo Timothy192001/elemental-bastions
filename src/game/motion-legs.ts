@@ -455,8 +455,8 @@ export function phaseTime(p: FootPath, u: number, duty = 0): number {
     const stand = p.stands[right ? 1 : 0]
     const y = right ? x - 0.5 : x
     s = right ? p.lands[0] + 1 - half : p.lands[0]
-    const d = Math.min(0.46, duty)
-    if (stand < 0.05 || stand > 0.46 || d <= (stand * 0.5) / half) s += half * y * 2
+    const d = dutyOf(stand, half, duty)
+    if (d === 0) s += half * y * 2
     else if (y <= d) s += (stand / d) * y
     else {
       const f = 0.5 - d
@@ -470,8 +470,15 @@ export function phaseTime(p: FootPath, u: number, duty = 0): number {
   }
   return (s - Math.floor(s)) * p.seconds
 }
-/** the share of a leap in which its pace eases in, and again out */
+/** the share of a leap in which its pace eases in, and again out; a foot stands at most this much longer than as made */
 const TURN_OVER = 0.42
+const LONGER = 1.7
+/** The share of the stride a foot stands for when `duty` is asked for; 0 = as the clip has it (it walks, or stands long enough). */
+function dutyOf(stand: number, half: number, duty: number): number {
+  if (stand < 0.05 || stand > 0.46) return 0
+  const d = Math.min(0.46, duty, stand * LONGER)
+  return d <= (stand * 0.5) / half ? 0 : d
+}
 /** the area under a smooth step from 0 to t */
 const eased = (t: number): number => t * t * t * (1 - t / 2)
 /** the share of the clip from this foot's landing to the other's */
@@ -488,8 +495,8 @@ export function standPace(p: FootPath, duty: number): number {
   for (let i = 0; i < 2; i++) {
     const half = halfOf(p, i === 1)
     const stand = p.stands[i]
-    const d = Math.min(0.46, duty)
-    k += stand < 0.05 || stand > 0.46 || d <= (stand * 0.5) / half ? half * 2 : stand / d
+    const d = dutyOf(stand, half, duty)
+    k += d === 0 ? half * 2 : stand / d
   }
   return k / 2
 }
@@ -507,7 +514,7 @@ export const LEGS = {
   /** a foot is set down when the clips are this sure it stands and it is this low (m), and picked up below `off` */
   on: 0.55,
   off: 0.35,
-  low: 0.05,
+  low: 0.045,
   /** a running foot is let go when the body has pulled this far from it (m) or turned this far off it (radians) */
   stretch: 0.22,
   twist: 0.61,
@@ -778,11 +785,12 @@ export class Legs {
       f.da = wrap(f.yaw - place.yaw - face)
       // ---- the ground there
       const on = w.kind !== AIR
-      f.gy = on ? place.ground(f.x, f.z) - place.y : 0
+      const under = place.ground(f.x, f.z) - place.y
+      f.gy = on ? under : 0
       const flat = on && (f.held || f.p > 0.4)
       springTo(f.rx, flat ? f.riseX : 0, 0.12, dt)
       springTo(f.rz, flat ? f.riseZ : 0, 0.12, dt)
-      this.aim(i, f, w, sx, sz)
+      this.aim(i, f, w, sx, sz, under)
     }
     this.fresh = false
     this.hips(pose, w, hipX, hipZ)
@@ -885,7 +893,7 @@ export class Legs {
     springTo(f.oy, 0, 0.1, dt)
     const off = Math.hypot(f.x - wx, f.z - wz)
     const twist = Math.abs(wrap(f.yaw - wa))
-    if (w.down[i] < LEGS.off || sole > 0.13) {
+    if (w.down[i] < LEGS.off || sole > (w.kind === GAIT ? LEGS.low : 0.13)) {
       this.letGo(f, 0)
       return
     }
@@ -914,9 +922,9 @@ export class Legs {
       }
       return
     }
+    // (both at once only when the leg is out of reach, or the figure is thrown round)
     const g = this.feet[1 - i]
-    const busy = g.p >= 0 || !g.held
-    if (busy && stretched < 1 && !(need > 2.2 && (g.p > 0.55 || need > 3.4))) return
+    if (!g.held && stretched < 1 && !(need > 3.2 && (g.p > 0.6 || Math.abs(spin) > 6))) return
     f.held = false
     f.p = 0
     f.sx = f.x
@@ -969,7 +977,7 @@ export class Legs {
 
   /** Where this foot's ankle must be when its ball is over (x, z), and how the foot must lie there: TARGET, TURN (figure
    *  space). */
-  private aim(i: number, f: Foot, w: LegsWant, x: number, z: number): void {
+  private aim(i: number, f: Foot, w: LegsWant, x: number, z: number, under: number): void {
     const { j, soles } = this
     const { cs, sn, dt } = this.now
     const P = j.pos
@@ -1001,11 +1009,8 @@ export class Legs {
     const ball = y + t[1] + G[12] - gx * (t[0] + G[11]) - gz * (t[2] + G[13])
     const toe = y + G[21] - gx * G[20] - gz * G[22]
     const low = Math.min(heel, ball, toe)
-    let fix = 0
-    if (w.kind !== AIR) {
-      const deep = w.kind === CLIP ? 0.006 : 0.002
-      if (low < -deep) fix = -low - deep
-    }
+    const deep = w.kind === CLIP ? 0.006 : 0.002
+    const fix = Math.max(0, (w.kind === AIR ? under : 0) - low - deep)
     // a foot that stands is brought down onto the ground when the blend leaves it hanging
     const hang = f.held && low > 0 ? Math.max(0, low - (w.kind === CLIP ? 0.012 : 0.002)) : 0
     springTo(f.hang, hang, 0.09, dt)
