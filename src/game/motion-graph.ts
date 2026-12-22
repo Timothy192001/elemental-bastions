@@ -1,0 +1,1245 @@
+/**
+ * What a body does now (100-clip motion library): takes the game's speeds, wishes, moves and blows, picks and blends the
+ * library's clips, and gives one finished pose a tick.
+ *
+ *   legs:   idle - walk - jog - sprint by speed and heading on one stride clock, start / stop / pivot, jump and land,
+ *           whole-body acts (evades, knock-downs)
+ *   over:   a move on the game's clock, a guard, a blow while running: from the waist up over running legs, the whole
+ *           body when it stands, anything between as it is carried along
+ *   then:   every change of clip flows on (Inertia), light blows, a guard's shudder, lean, breath, the look, and the
+ *           feet kept where they stand (motion-legs.ts)
+ *
+ * Pure, no allocation per tick, tested in motion-graph.test.ts.
+ */
+import { clipTime, mirrorClip, rootStep, samplePose, sampleRoot, travels, type PoseClip } from './motion-clip.ts'
+import { AIR, CLIP, FEET_SIZE, footPath, GAIT, Legs, legsWant, phaseTime, sampleFeet, STAND, type FootPath } from './motion-legs.ts'
+import { clamp, clamp01, quatMul, quatMulInv, quatTurn, ramp, smooth, springTo, wrap, type Spring } from './motion-math.ts'
+import { addPose, copyPose, diffPose, Inertia, layerPose, makePose, mixPose, parentTurn, ROOT_TURN, turnBone, type Pose } from './motion-pose.ts'
+import { BONE, makeMask, MASK, PARENT, type Mask } from './motion-rig.ts'
+import { guardRole, idleRole, isRole, type Bend, type RoleId } from './motion-roles.ts'
+import type { MotionClip, MotionEvent, MotionGraph, MotionInput, MotionLibrary, MotionPlace } from './motion-types.ts'
+
+export const GRAPH = {
+  /** seconds the old motion takes to flow into the new one, by what begins */
+  blend: { idle: 0.26, go: 0.16, stop: 0.24, move: 0.17, cut: 0.1, out: 0.24, guard: 0.15, act: 0.1, actOut: 0.2, hit: 0.07, jump: 0.09, fall: 0.2, land: 0.1 },
+  gait: {
+    /** slower than this the figure stands (m/s) */
+    still: 0.18,
+    /** the blend follows the real speed this quickly (s) */
+    ease: 0.09,
+    /** the clips may play this much slower or faster than they were made (times) */
+    slow: 0.75,
+    fast: 1.35,
+    /** ... and the feet's travel be stretched at most this much for the rest */
+    stretch: 1.6,
+    /** how much of the fighting stance the arms and chest keep while the legs run (0..1) */
+    arms: 0.42,
+  },
+  /** a figure carried faster than the second (m/s) gives its legs back wholly, slower than the first not at all */
+  carried: { from: 0.35, to: 1.3, ease: 0.1 },
+  /** lean into a change of speed (radians per m/s of it, at most) and into a turn (per m/s and rad/s), and how quickly */
+  lean: { push: 0.05, brake: 0.026, most: 0.17, turn: 0.0065, turnMost: 0.13, slow: 0.17, ease: 0.13, hips: 0.35 },
+  /** the look: how much of the way the head is off is put right, how far head, neck and chest go (radians), how quickly */
+  look: { keep: 0.8, neck: 0.4, turn: 1.15, up: 0.6, chest: 0.3, chestFrom: 0.55, ease: 0.16 },
+  /** at rest: a breath (s, radians), the weight going from leg to leg (s, metres) */
+  breath: { time: 3.7, chest: 0.016, shoulders: 0.022, sway: 8.3, hips: 0.012 },
+  /** a blow on a guard: how it gives way and shakes back (rad/s, damping, radians at full strength, metres) */
+  shudder: { speed: 19, damp: 0.34, kick: 3.1, back: 0.03 },
+  /** blows stronger than this take the whole body (or, running, all of the chest) */
+  strong: 0.55,
+  /** more tired than this (`ready`), a body at rest catches its breath */
+  tired: 0.09,
+  air: { /** falls without a jump count after this (s) */ late: 0.09, rise: 1.5, fall: -2.5, reach: 1.1, reachK: 0.55 },
+  land: { /** m/s: hardly felt .. all the way down */ from: 1.5, to: 11, least: 0.3, time: 0.42, moving: 0.2 },
+} as const
+
+/** Into a cast the arms are on time while the legs may take a little longer. */
+const CAST_MASK: Mask = makeMask((n) => (/^(thigh|calf|foot|ball)_|^pelvis/.test(n) ? 1 : /^spine|^neck|^Head/.test(n) ? 0.8 : 0.62))
+
+const WALKS: readonly RoleId[] = ['walk.f', 'walk.l', 'walk.b', 'walk.r']
+const JOGS: readonly RoleId[] = ['jog.f', 'jog.l', 'jog.b', 'jog.r']
+const DIR_X = [0, 1, 0, -1]
+const DIR_Z = [1, 0, -1, 0]
+/** the gaits' places in the weight table: 0-3 walk f l b r, 4-7 jog, 8 sprint */
+const GAITS = 9
+const SPRINT = 8
+
+interface Gait {
+  m: MotionClip
+  path: FootPath
+  /** metres one turn of it covers, and which way */
+  step: number
+  dx: number
+  dz: number
+  /** turns a second at its own pace */
+  pace: number
+}
+
+/** A clip playing on the graph's own clock, or on the game's. */
+class Playing {
+  on = false
+  m: MotionClip | null = null
+  path: FootPath | null = null
+  t = 0
+  /** clip seconds a second */
+  rate = 1
+  /** clip seconds played last tick */
+  gone = 0
+  set(m: MotionClip, path: FootPath, t = 0, rate = 1): void {
+    this.on = true
+    this.m = m
+    this.path = path
+    this.t = t
+    this.rate = rate
+    this.gone = 0
+  }
+}
+
+export interface FullGraph extends MotionGraph {
+  /** for the lab and the tests: the feet */
+  readonly legs: Legs
+}
+
+const X = new Float32Array(16)
+
+class Graph implements FullGraph {
+  readonly pose = makePose()
+  readonly step = new Float32Array(4)
+  readonly legs: Legs
+  lift = 0
+  state = 'idle'
+  readonly shown: { clip: MotionClip | null; t: number } = { clip: null, t: 0 }
+
+  private readonly lib: MotionLibrary
+  // ---- the last poses before the finishing touches, for the flow from one clip into the next
+  private now = makePose()
+  private last = makePose()
+  private last2 = makePose()
+  private readonly inertia = new Inertia()
+  private first = true
+  private lastDt = 1 / 60
+  /** a change of clip this tick: the seconds it takes to settle (0 = none) */
+  private cut = 0
+  private cutMask: Mask | undefined
+  // ---- scratch
+  private readonly a = makePose()
+  private readonly b = makePose()
+  private readonly c = makePose()
+  private readonly d = makePose()
+  private readonly e = makePose()
+  private readonly feetA = new Float32Array(FEET_SIZE)
+  private readonly feetB = new Float32Array(FEET_SIZE)
+  private readonly want = legsWant()
+  // ---- the gaits
+  private readonly gaits: Gait[] = []
+  private readonly w = new Float32Array(GAITS)
+  private still = 1
+  private phase = 0
+  /** turns a second now */
+  private pace = 0
+  private readonly sx: Spring = { x: 0, v: 0 }
+  private readonly sz: Spring = { x: 0, v: 0 }
+  private readonly sprintW: Spring = { x: 0, v: 0 }
+  private readonly tx: Spring = { x: 0, v: 0 }
+  private readonly tz: Spring = { x: 0, v: 0 }
+  private moving = false
+  private speed = 0
+  private wasSpeed = 0
+  private topSpeed = 0
+  // ---- standing
+  private bend: Bend = 'earth'
+  private stance!: MotionClip
+  private stancePath!: FootPath
+  private tiredClip: MotionClip | null = null
+  private restT = 0
+  private tired = 0
+  // ---- a clip in place of the gaits: start, stop, pivot
+  private readonly way = new Playing()
+  private wayKind: 'start' | 'stop' | 'pivot' = 'start'
+  private wayFar = 0
+  private wayTurn = 0
+  // ---- whole-body acts
+  private readonly act = new Playing()
+  private actKind: 'evade' | 'hit' | 'knockback' | 'fall' | 'lie' | 'kipup' | 'roll' | 'play' | 'die' = 'play'
+  private actLie = 0
+  private actFree = false
+  // ---- in the air
+  private air = false
+  private airT = 0
+  private readonly jump = new Playing()
+  private readonly apex = new Playing()
+  private readonly land = new Playing()
+  private landK = 0
+  private lastVy = 0
+  private offT = 0
+  private height = 0
+  private rising = 0
+  // ---- over the legs
+  private readonly over = new Playing()
+  private overKind: 'none' | 'move' | 'guard' | 'play' | 'hit' = 'none'
+  private overLegs = 1
+  private serial = -1
+  private clipName = ''
+  private guard = false
+  private readonly carried: Spring = { x: 0, v: 0 }
+  private share = 1
+  // ---- laid on top
+  private readonly knock = new Playing()
+  private knockK = 0
+  private readonly shX: Spring = { x: 0, v: 0 }
+  private readonly shZ: Spring = { x: 0, v: 0 }
+  private readonly slowX: Spring = { x: 0, v: 0 }
+  private readonly slowZ: Spring = { x: 0, v: 0 }
+  private readonly leanX: Spring = { x: 0, v: 0 }
+  private readonly leanZ: Spring = { x: 0, v: 0 }
+  private readonly lookY: Spring = { x: 0, v: 0 }
+  private readonly lookP: Spring = { x: 0, v: 0 }
+  /** how much of the finishing touches this body takes now: none while a planted move plays its own clip */
+  private touch = 1
+  private lookK = 1
+  private breathT = 0
+  private swayT = 0
+  private yaw = 0
+  private spin = 0
+  private readonly names = new Map<string, string>()
+
+  constructor(lib: MotionLibrary, seed: number) {
+    this.lib = lib
+    this.legs = new Legs(lib.rest)
+    const r = Math.abs(Math.sin(seed * 12.9898 + 4.1) * 43758.5453) % 1
+    this.breathT = r * GRAPH.breath.time
+    this.swayT = r * 5 * GRAPH.breath.sway
+    this.restT = r * 1.7
+    this.refresh()
+  }
+
+  // ------------------------------------------------------------------------------------------ clips
+
+  refresh(): void {
+    this.gaits.length = 0
+    for (let i = 0; i < 4; i++) this.gaits.push(this.gait(WALKS[i], i))
+    for (let i = 0; i < 4; i++) this.gaits.push(this.gait(JOGS[i], i))
+    this.gaits.push(this.gait('sprint', 0))
+    this.setStance(this.bend)
+    const { lib } = this
+    this.jump.set(lib.get('jump'), this.path(lib.get('jump')))
+    this.apex.set(lib.get('apex'), this.path(lib.get('apex')))
+    this.land.set(lib.get('land.soft'), this.path(lib.get('land.soft')))
+    this.land.on = false
+    this.clipName = ''
+    // whatever plays now goes on in the clip that took its place
+    for (const p of [this.act, this.way, this.over, this.knock])
+      if (p.on && p.m?.role) {
+        const m = lib.get(p.m.role)
+        if (m !== p.m) {
+          p.t *= m.clip.duration / (p.m.clip.duration || 1)
+          p.m = m
+          p.path = this.path(m)
+          this.change(0.15)
+        }
+      }
+  }
+
+  private path(m: MotionClip, gait = false): FootPath {
+    return footPath(m.clip, this.lib.rest, gait)
+  }
+
+  private gait(role: RoleId, dir: number): Gait {
+    const m = this.lib.get(role)
+    const path = this.path(m, true)
+    const seconds = Math.max(0.2, path.seconds)
+    // a clip that was made for one way and stands in for another still goes that way: its feet are turned (stride warping)
+    const s = Math.max(0.4, path.speed)
+    return { m, path, step: s * seconds, dx: path.speed > 0.2 ? path.vx / path.speed : DIR_X[dir], dz: path.speed > 0.2 ? path.vz / path.speed : DIR_Z[dir], pace: 1 / seconds }
+  }
+
+  private setStance(bend: Bend): void {
+    this.bend = bend
+    this.stance = this.lib.get(idleRole(bend))
+    this.stancePath = this.path(this.stance)
+    this.tiredClip = this.lib.get('recover')
+  }
+
+  /** The new clips begin now; the body gets there in about `seconds`. */
+  private change(seconds: number, mask?: Mask): void {
+    if (this.cut && this.cut <= seconds) return
+    this.cut = seconds
+    this.cutMask = mask
+  }
+
+  private name(prefix: string, id: string): string {
+    const key = prefix + id
+    let s = this.names.get(key)
+    if (!s) this.names.set(key, (s = key))
+    return s
+  }
+
+  // ------------------------------------------------------------------------------------------ events
+
+  event(e: MotionEvent): void {
+    const { lib } = this
+    const B = GRAPH.blend
+    switch (e.kind) {
+      case 'hit': {
+        const m = lib.get(`hit.${e.side}`)
+        const strong = e.strength >= GRAPH.strong
+        if (strong && !this.busy()) {
+          if (this.moving && !this.air) this.putOver('hit', m, 1)
+          else this.begin('hit', m, 0, B.hit)
+          this.change(B.hit)
+        } else {
+          this.knock.set(m, this.path(m), 0, 1)
+          this.knockK = 0.35 + 0.65 * clamp01(e.strength)
+          // (starts from nothing, so it needs no blend of its own; one that was still running does)
+          this.change(B.hit)
+        }
+        break
+      }
+      case 'blocked': {
+        const x = e.side === 'left' ? -1 : e.side === 'right' ? 1 : 0
+        const z = e.side === 'front' ? -1 : e.side === 'back' ? 1 : 0
+        const k = GRAPH.shudder.kick * (0.35 + 0.65 * clamp01(e.strength))
+        this.shX.v += x * k
+        this.shZ.v += z * k
+        break
+      }
+      case 'knockback':
+        this.begin('knockback', lib.get('knockback'), e.seconds ?? 0, B.hit)
+        break
+      case 'knockdown':
+        this.begin('fall', lib.get('knockdown'), 0, B.hit)
+        this.actLie = Math.max(0, e.lie)
+        break
+      case 'die':
+        this.begin('die', lib.get('knockdown'), 0, B.hit)
+        break
+      case 'evade':
+        this.begin('evade', lib.get(e.role), e.seconds ?? 0, B.act)
+        break
+      case 'play': {
+        const m = lib.get(e.role)
+        if (e.upper) {
+          this.putOver('play', m, 1)
+          this.over.rate = e.seconds ? m.clip.duration / e.seconds : 1
+          this.change(0.14)
+        } else this.begin('play', m, e.seconds ?? 0, 0.16)
+        break
+      }
+      case 'jump': {
+        const m = lib.get('jump')
+        this.jump.set(m, this.path(m), e.again ? m.clip.duration * 0.25 : 0, 1)
+        this.air = true
+        this.airT = e.again ? 0.1 : 0
+        this.apex.t = 0
+        this.land.on = false
+        this.way.on = false
+        if (this.act.on && this.actKind !== 'die') this.act.on = false
+        this.change(B.jump)
+        break
+      }
+      case 'land':
+        this.touchDown(e.fall, !!e.roll)
+        break
+      case 'reset':
+        this.act.on = this.over.on = this.knock.on = this.land.on = this.way.on = false
+        this.overKind = 'none'
+        this.air = this.guard = this.moving = false
+        this.serial = -1
+        this.shX.x = this.shX.v = this.shZ.x = this.shZ.v = 0
+        this.inertia.clear()
+        this.legs.reset()
+        this.first = true
+        break
+    }
+  }
+
+  /** Something plays that a flinch may only shake, not replace. */
+  private busy(): boolean {
+    return (this.over.on && this.overKind === 'move') || (this.act.on && this.actKind !== 'hit' && this.actKind !== 'play')
+  }
+
+  private begin(kind: Graph['actKind'], m: MotionClip, seconds: number, blend: number): void {
+    const { act } = this
+    act.set(m, this.path(m), 0, seconds > 0 ? m.clip.duration / seconds : 1)
+    this.actKind = kind
+    // on the ground or tumbling: the feet are not to be held anywhere
+    this.actFree = kind === 'fall' || kind === 'die' || kind === 'lie' || kind === 'kipup' || kind === 'roll' || m.role === 'backflip'
+    this.way.on = this.land.on = false
+    if (this.overKind !== 'move') this.dropOver()
+    this.change(blend)
+  }
+
+  private putOver(kind: 'guard' | 'play' | 'hit', m: MotionClip, legs: number): void {
+    if (this.overKind === 'move') return
+    this.over.set(m, this.path(m))
+    this.overKind = kind
+    this.overLegs = legs
+  }
+
+  private dropOver(): void {
+    this.over.on = false
+    this.overKind = 'none'
+  }
+
+  private touchDown(fall: number, roll: boolean): void {
+    if (!this.air && !roll && this.land.on) return
+    this.air = false
+    if (this.act.on && this.actKind !== 'evade') return
+    if (roll) {
+      this.begin('roll', this.lib.get('land.roll'), 0, GRAPH.blend.land)
+      return
+    }
+    const L = GRAPH.land
+    this.land.t = 0
+    this.land.on = true
+    this.landK = L.least + (1 - L.least) * ramp(fall, L.from, L.to)
+    this.change(GRAPH.blend.land)
+  }
+
+  // ------------------------------------------------------------------------------------------ one tick
+
+  update(dt: number, input: MotionInput, place: MotionPlace): void {
+    const h = clamp(dt, 1e-4, 0.1)
+    this.step.fill(0)
+    this.read(h, input, place)
+    this.decide(h, input)
+    this.gaitClock(h, input)
+    this.clocks(h)
+
+    // ---- the clips of this tick, and what is left of the last ones flowing into them
+    const spare = this.last2
+    this.last2 = this.last
+    this.last = this.now
+    this.now = spare
+    this.compose(this.now, 0, h)
+    if (this.first) {
+      copyPose(this.last, this.now)
+      copyPose(this.last2, this.now)
+      this.inertia.clear()
+    } else if (this.cut > 0) {
+      this.compose(this.d, h, h)
+      this.compose(this.e, h + this.lastDt, h)
+      this.inertia.start(this.last, this.last2, this.d, this.e, this.lastDt, this.cut, this.cutMask)
+    }
+    this.cut = 0
+    this.cutMask = undefined
+    this.inertia.apply(this.now, h)
+    this.first = false
+    this.lastDt = h
+
+    // ---- the finishing touches
+    const p = copyPose(this.pose, this.now)
+    this.finish(p, h, input)
+    this.footing(h, input)
+    this.legs.update(p, h, place, this.want)
+    this.lead()
+  }
+
+  /** Which clip leads the upper body, for the effects that go off on its marks. */
+  private lead(): void {
+    const { shown } = this
+    const one =
+      this.over.on && this.overKind === 'move' ? this.over
+      : this.act.on ? this.act
+      : this.over.on ? this.over
+      : this.air ? (this.airT > 8 || this.jump.t >= this.jump.m!.clip.duration ? this.apex : this.jump)
+      : this.land.on && !this.moving ? this.land
+      : this.way.on ? this.way
+      : null
+    if (one) {
+      shown.clip = one.m
+      shown.t = clipTime(one.m!.clip, one.t)
+      return
+    }
+    let g = -1
+    if (this.moving && this.still < 0.5) for (let i = 0; i < GAITS; i++) if (g < 0 || this.w[i] > this.w[g]) g = i
+    if (g >= 0) {
+      shown.clip = this.gaits[g].m
+      shown.t = phaseTime(this.gaits[g].path, this.phase)
+    } else {
+      shown.clip = this.stance
+      shown.t = clipTime(this.stance.clip, this.restT)
+    }
+  }
+
+  /** What the figure does by the game's numbers. */
+  private read(h: number, input: MotionInput, place: MotionPlace): void {
+    this.speed = Math.hypot(input.vx, input.vz)
+    this.spin = this.first ? 0 : wrap(place.yaw - this.yaw) / h
+    this.yaw = place.yaw
+    if (input.bend !== this.bend) {
+      this.setStance(input.bend)
+      if (this.guard && this.overKind === 'guard') this.putOver('guard', this.lib.get(guardRole(input.bend)), 1)
+      this.change(GRAPH.blend.idle)
+    }
+    const C = GRAPH.carried
+    if (this.first) {
+      this.sx.x = this.slowX.x = input.vx
+      this.sz.x = this.slowZ.x = input.vz
+      this.carried.x = ramp(this.speed, C.from, C.to)
+    }
+    springTo(this.carried, ramp(this.speed, C.from, C.to), C.ease, h)
+  }
+
+  /** Which clips play from now on. */
+  private decide(h: number, input: MotionInput): void {
+    const B = GRAPH.blend
+    const G = GRAPH.gait
+    const wish = Math.hypot(input.wishX, input.wishZ)
+    const m = input.move
+
+    // ---- a move on the game's clock
+    if (m) {
+      const fresh = m.serial !== this.serial || this.overKind !== 'move'
+      if (fresh || m.clip !== this.clipName) {
+        const clip = isRole(m.clip) ? this.lib.get(m.clip) : (this.lib.named(m.clip) ?? this.lib.get(idleRole(input.bend)))
+        const was = this.overKind === 'move'
+        this.serial = m.serial
+        this.clipName = m.clip
+        this.over.set(clip, this.path(clip), m.t, 1)
+        this.overKind = 'move'
+        if (this.act.on && this.actKind !== 'die') this.act.on = false
+        this.way.on = false
+        this.change(was ? B.cut : B.move, was ? undefined : CAST_MASK)
+        this.over.gone = 0
+      } else {
+        const d = m.t - this.over.t
+        if (d < -1e-6 || d > 0.2) {
+          // the game jumped inside the clip
+          this.change(B.cut)
+          this.over.rate = 1
+          this.over.gone = 0
+        } else {
+          this.over.rate = d / h
+          this.over.gone = d
+        }
+        this.over.t = m.t
+      }
+      this.overLegs = clamp01(m.legs)
+    } else if (this.overKind === 'move') {
+      this.dropOver()
+      this.serial = -1
+      this.change(B.out)
+      // the legs take up the stride where the move leaves the feet
+      if (this.speed > G.still && this.share < 0.5) this.meetStride(input)
+    }
+
+    // ---- a guard held up
+    if (input.guard !== this.guard) {
+      this.guard = input.guard
+      if (this.guard && !this.over.on) {
+        this.putOver('guard', this.lib.get(guardRole(input.bend)), 1)
+        this.change(B.guard)
+      } else if (!this.guard && this.overKind === 'guard') {
+        this.dropOver()
+        this.change(B.guard * 1.3)
+      }
+    } else if (this.guard && !this.over.on && !this.act.on) {
+      this.putOver('guard', this.lib.get(guardRole(input.bend)), 1)
+      this.change(B.guard)
+    }
+
+    // ---- off the ground
+    const held = !!m && m.lift > 0.02
+    this.offT = input.grounded || held ? 0 : this.offT + h
+    if (!this.air && this.offT > GRAPH.air.late && !this.act.on) {
+      this.air = true
+      this.airT = 9
+      this.apex.t = 0
+      this.way.on = false
+      this.change(B.fall)
+    }
+    if (this.air) {
+      this.airT += h
+      // the game forgot to say it has landed
+      if (input.grounded && this.airT > 0.12 && this.lastVy < 1) this.touchDown(Math.max(0, -this.lastVy), false)
+    }
+    this.lastVy = input.vy
+    this.height = input.y
+    this.rising = input.vy
+
+    // ---- standing or going
+    const go = this.speed > G.still && (this.speed > 0.6 || wish > 0.1)
+    if (this.moving) {
+      const braking = wish < 0.15 && this.speed < this.topSpeed * 0.96 && this.speed < this.wasSpeed + 0.01
+      if (this.speed < G.still || braking) {
+        this.moving = false
+        const fast = this.topSpeed > 3 && Math.abs(Math.atan2(input.vx, input.vz)) < 0.9
+        if (braking && fast && !this.air && this.good('stop')) this.setOff('stop', input)
+        else this.change(this.speed < 1 ? B.idle : B.stop)
+        this.topSpeed = 0
+      }
+    } else if (go && !(wish < 0.15 && this.speed <= this.wasSpeed + 0.01)) {
+      this.moving = true
+      this.topSpeed = 0
+      this.sx.x = input.vx
+      this.sz.x = input.vz
+      this.sx.v = this.sz.v = 0
+      this.meetStride(input)
+      if (!this.air && !this.act.on && wish > 0.3 && this.speed < 2.5 && Math.abs(Math.atan2(input.wishX, input.wishZ)) < 0.7 && this.good('start')) this.setOff('start', input)
+      else {
+        this.way.on = false
+        this.change(B.go)
+      }
+    }
+    this.topSpeed = this.moving ? Math.max(this.topSpeed - h * 2, this.speed) : 0
+
+    // ---- start, stop, pivot: a clip in the gaits' place, given up as soon as it no longer fits
+    if (this.moving && !this.way.on && !this.air && !this.act.on && this.speed > 3 && wish > 0.5) {
+      const off = Math.abs(wrap(Math.atan2(input.wishX, input.wishZ) - Math.atan2(input.vx, input.vz)))
+      const role: RoleId = off > 2.2 ? 'pivot.180' : 'pivot.90'
+      if (off > 1.2 && Math.abs(this.spin) > 3 && this.good(role)) {
+        this.wayTurn = role === 'pivot.180' ? Math.PI : Math.PI / 2
+        this.setOff('pivot', input, role)
+      }
+    }
+    if (this.way.on) this.wayOn(h, input, wish)
+
+    // ---- acts run out
+    if (this.act.on) this.actOn(input, wish)
+    if (this.over.on && this.overKind !== 'move' && this.overKind !== 'guard' && this.over.t >= this.over.m!.clip.duration - (this.overKind === 'hit' ? 0.08 : 0.02)) {
+      this.dropOver()
+      this.change(B.actOut)
+    }
+    if (this.knock.on && this.knock.t >= this.knock.m!.clip.duration) this.knock.on = false
+    this.wasSpeed = this.speed
+    this.name0(m ? m.clip : '')
+  }
+
+  private name0(clip: string): void {
+    if (this.overKind === 'move') this.state = this.name('move:', clip)
+    else if (this.act.on) this.state = this.actKind === 'evade' || this.actKind === 'play' ? this.name(`${this.actKind}:`, this.act.m!.role ?? this.act.m!.clip.name) : this.actKind
+    else if (this.air) this.state = 'air'
+    else if (this.overKind === 'guard') this.state = this.moving ? 'guard:loco' : 'guard'
+    else if (this.way.on) this.state = this.wayKind
+    else if (this.land.on && !this.moving) this.state = 'land'
+    else this.state = this.moving ? 'loco' : 'idle'
+  }
+
+  /** Worth playing: an exported clip, or a stand-in that really goes somewhere. */
+  private good(role: RoleId): boolean {
+    return this.lib.real(role) || travels(this.lib.get(role).clip)
+  }
+
+  // ---- start, stop, pivot ----------------------------------------------------------------------
+
+  private readonly flips = new Map<MotionClip, MotionClip>()
+  private flipped(m: MotionClip): MotionClip {
+    let f = this.flips.get(m)
+    if (!f) this.flips.set(m, (f = { ...m, clip: mirrorClip(m.clip, `${m.clip.name}~flip`) }))
+    return f
+  }
+
+  private setOff(kind: 'start' | 'stop' | 'pivot', input: MotionInput, role: RoleId = kind === 'start' ? 'start' : 'stop'): void {
+    const m = this.lib.get(role)
+    this.wayKind = kind
+    this.wayFar = 0
+    let use = m
+    if (kind === 'pivot') {
+      if (this.spin < 0) use = this.flipped(m)
+    } else if (this.fit(this.path(this.flipped(m), true), 0) < this.fit(this.path(m, true), 0)) use = this.flipped(m)
+    this.way.set(use, this.path(use, true))
+    this.change(kind === 'stop' ? GRAPH.blend.stop : 0.14)
+    void input
+  }
+
+  /** How far the feet are from where a clip has them at `t` (m2). */
+  private fit(p: FootPath, t: number): number {
+    sampleFeet(this.feetB, p, t)
+    const b = this.legs.balls
+    let d = 0
+    for (let i = 0; i < 2; i++) d += (this.feetB[i * 6 + 3] - b[i * 3]) ** 2 + (this.feetB[i * 6 + 5] - b[i * 3 + 2]) ** 2
+    return d
+  }
+
+  private wayOn(h: number, input: MotionInput, wish: number): void {
+    const { way } = this
+    const c = way.m!.clip
+    const far = travels(c)
+    this.wayFar += this.wayKind === 'pivot' ? Math.abs(this.spin) * h : this.speed * h
+    let t = way.t + h
+    if (this.wayKind === 'pivot') {
+      const all = Math.abs(c.root[(c.frames - 1) * 4 + 3]) || this.wayTurn
+      t = this.timeAt(c, 3, Math.min(all, this.wayFar), way.t, h)
+    } else if (far && this.wayKind === 'start') t = this.timeAt(c, 2, this.wayFar, way.t, h)
+    else if (far) {
+      // what is left to the standstill, judged by how hard the figure brakes
+      const brake = Math.max(12, (this.wasSpeed - this.speed) / h)
+      const left = (this.speed * this.speed) / (2 * brake)
+      const total = this.along(c, c.duration)
+      t = this.timeAt(c, 2, Math.max(0, total - left), way.t, h)
+    }
+    way.gone = t - way.t
+    way.rate = way.gone / h
+    way.t = t
+    const over = t >= c.duration - 1e-3
+    const quit =
+      this.wayKind === 'start' ? !this.moving || wish < 0.15 || Math.abs(Math.atan2(input.vx, input.vz)) > 1
+      : this.wayKind === 'stop' ? this.moving || wish > 0.3
+      : !this.moving || wish < 0.15 || Math.abs(this.spin) < 0.5
+    if (over || quit) {
+      way.on = false
+      if (this.moving) this.meetStride(input)
+      this.change(this.moving ? 0.16 : GRAPH.blend.idle)
+    }
+  }
+
+  /** Metres along the ground a clip has gone by `t` (its own way forward). */
+  private along(c: PoseClip, t: number): number {
+    sampleRoot(X, c, t)
+    return Math.hypot(X[0], X[2])
+  }
+
+  /** The second of a clip at which its travel (2 = metres, 3 = yaw) has come to `x`: from `t` on, at 0.5 to 2.5 times its pace. */
+  private timeAt(c: PoseClip, what: 2 | 3, x: number, t: number, h: number): number {
+    let lo = t
+    let hi = c.duration
+    for (let i = 0; i < 12; i++) {
+      const mid = (lo + hi) / 2
+      sampleRoot(X, c, mid)
+      const v = what === 3 ? Math.abs(X[3]) : Math.hypot(X[0], X[2])
+      if (v < x) lo = mid
+      else hi = mid
+    }
+    return Math.min(c.duration, clamp((lo + hi) / 2, t + h * 0.5, t + h * 2.5))
+  }
+
+  // ---- acts ------------------------------------------------------------------------------------
+
+  private actOn(input: MotionInput, wish: number): void {
+    const { act } = this
+    const end = act.m!.clip.duration
+    const B = GRAPH.blend
+    if (this.actKind === 'lie') {
+      this.actLie -= this.lastDt
+      if (this.actLie <= 0) {
+        const m = this.lib.get('kipup')
+        this.begin('kipup', m, 0, 0.12)
+      }
+      return
+    }
+    if (this.actKind === 'fall' && act.t >= end) {
+      this.actKind = 'lie'
+      return
+    }
+    if (this.actKind === 'die') return
+    // the last bit of a clip only settles: give it up sooner when the figure is on its way
+    const early = wish > 0.3 || this.speed > 1 ? 0.24 : 0.1
+    if (act.t >= end - early * Math.min(1, end)) {
+      act.on = false
+      if (this.speed > GRAPH.gait.still) this.meetStride(input)
+      this.change(this.moving ? B.actOut * 0.8 : B.actOut)
+    }
+  }
+
+  // ---- the gaits -------------------------------------------------------------------------------
+
+  /** Pick the stride's phase so that the feet begin near where they are now. */
+  private meetStride(input: MotionInput): void {
+    const wish = Math.hypot(input.wishX, input.wishZ)
+    const v = Math.max(this.speed, wish > 0.3 ? 3.5 : 0)
+    const far = this.speed > 0.5
+    const x = far ? input.vx / this.speed : wish > 0 ? input.wishX / wish : 0
+    const z = far ? input.vz / this.speed : wish > 0 ? input.wishZ / wish : 1
+    this.weigh(x * v, z * v, input.sprint ? 1 : 0, false)
+    const { legs, feetA, feetB, w } = this
+    let best = Infinity
+    let at = 0
+    for (let n = 0; n < 24; n++) {
+      const u = n / 24
+      feetA.fill(0)
+      for (let i = 0; i < GAITS; i++) {
+        if (w[i] < 0.02) continue
+        const g = this.gaits[i]
+        sampleFeet(feetB, g.path, phaseTime(g.path, u))
+        for (let k = 0; k < FEET_SIZE; k++) feetA[k] += feetB[k] * w[i]
+      }
+      let cost = 0
+      for (let i = 0; i < 2; i++) {
+        const dx = feetA[i * 6 + 3] - legs.balls[i * 3]
+        const dy = feetA[i * 6 + 4] - legs.balls[i * 3 + 1]
+        const dz = feetA[i * 6 + 5] - legs.balls[i * 3 + 2]
+        const down = feetA[12 + i]
+        cost += (dx * dx + dz * dz) * (0.35 + 0.65 * down) + dy * dy * 0.6
+      }
+      // pushing off needs a foot on the ground
+      if (!this.air) cost += 0.12 * (1 - Math.min(1, feetA[12] + feetA[13]))
+      if (cost < best) {
+        best = cost
+        at = u
+      }
+    }
+    this.phase = at
+  }
+
+  /** The gaits' weights for a speed in the figure's space. */
+  private weigh(vx: number, vz: number, sprint: number, rest = true): void {
+    const { w, gaits } = this
+    const v = Math.hypot(vx, vz)
+    w.fill(0)
+    this.still = rest ? 1 - ramp(v, 0.06, 0.55) : 0
+    const a = ((Math.atan2(vx, vz) / (Math.PI / 2)) % 4 + 4) % 4
+    const i0 = Math.floor(a) % 4
+    const i1 = (i0 + 1) % 4
+    const s = Math.sin((a - Math.floor(a)) * (Math.PI / 2))
+    const k1 = s * s
+    const k0 = 1 - k1
+    // how far between walk and jog: where stride times pace comes out at this speed
+    const sw = gaits[i0].step * k0 + gaits[i1].step * k1
+    const sj = gaits[4 + i0].step * k0 + gaits[4 + i1].step * k1
+    const pw = gaits[i0].pace * k0 + gaits[i1].pace * k1
+    const pj = gaits[4 + i0].pace * k0 + gaits[4 + i1].pace * k1
+    const A = (sj - sw) * (pj - pw)
+    const Bq = sw * (pj - pw) + pw * (sj - sw)
+    const Cq = sw * pw - v
+    let u = Math.abs(A) > 1e-3 ? (-Bq + Math.sqrt(Math.max(0, Bq * Bq - 4 * A * Cq))) / (2 * A) : Math.abs(Bq) > 1e-6 ? -Cq / Bq : 1
+    u = Number.isFinite(u) ? clamp01(u) : 1
+    const f = sprint * clamp01((vz / (v || 1) - 0.45) * 2.5)
+    w[i0] += (1 - u) * k0 * (1 - f)
+    w[i1] += (1 - u) * k1 * (1 - f)
+    w[4 + i0] += u * k0 * (1 - f)
+    w[4 + i1] += u * k1 * (1 - f)
+    w[SPRINT] = f
+  }
+
+  private gaitClock(h: number, input: MotionInput): void {
+    const G = GRAPH.gait
+    springTo(this.sx, input.vx, G.ease, h)
+    springTo(this.sz, input.vz, G.ease, h)
+    const jog = this.gaits[4]
+    const fast = input.sprint ? ramp(this.speed, 2, 4.5) : ramp(this.speed, jog.path.speed * 1.12, jog.path.speed * 1.3)
+    springTo(this.sprintW, fast, 0.22, h)
+    this.weigh(this.sx.x, this.sz.x, clamp01(this.sprintW.x))
+    // the stride all of them make together, and how often
+    const { w, gaits } = this
+    let x = 0
+    let z = 0
+    let pace = 0
+    for (let i = 0; i < GAITS; i++) {
+      const g = gaits[i]
+      x += w[i] * g.step * g.dx
+      z += w[i] * g.step * g.dz
+      pace += w[i] * g.pace
+    }
+    const stride = Math.hypot(x, z)
+    const v = this.speed
+    if (stride < 0.05 || pace <= 0) {
+      this.pace = 0
+      return
+    }
+    // turning over as often as the real speed needs, within reason; the feet's reach makes up the rest
+    const slow = G.slow * ramp(v, 0, 0.8)
+    this.pace = v < 0.02 ? 0 : clamp(v / stride, slow * pace, G.fast * pace)
+    this.phase += this.pace * h
+    this.phase -= Math.floor(this.phase)
+    const per = this.pace > 1e-3 ? 1 / (this.pace * stride) : 0
+    let tx = input.vx * per
+    let tz = input.vz * per
+    const l = Math.hypot(tx, tz)
+    if (l > G.stretch) {
+      tx *= G.stretch / l
+      tz *= G.stretch / l
+    }
+    springTo(this.tx, tx, 0.06, h)
+    springTo(this.tz, tz, 0.06, h)
+    this.want.ux = x / stride
+    this.want.uz = z / stride
+  }
+
+  /** Everything the graph times itself moves on. */
+  private clocks(h: number): void {
+    this.restT += h
+    if (this.act.on) {
+      const { act } = this
+      const t0 = act.t
+      act.t = this.actKind === 'lie' ? act.m!.clip.duration : Math.min(act.m!.clip.duration, act.t + act.rate * h)
+      act.gone = act.t - t0
+      if (act.gone > 0) rootStep(this.step, act.m!.clip, t0, act.t)
+      sampleRoot(X, act.m!.clip, act.t)
+      this.lift = X[1]
+    } else this.lift = 0
+    for (const p of [this.knock, this.land, this.apex, this.jump])
+      if (p.on) {
+        p.t += p.rate * h
+        p.gone = p.rate * h
+      }
+    if (this.over.on && this.overKind !== 'move') {
+      this.over.gone = this.over.rate * h
+      this.over.t += this.over.gone
+    }
+    if (this.land.on) {
+      const L = GRAPH.land
+      this.land.rate = this.land.m!.clip.duration / (this.moving ? L.moving : L.time)
+      if (this.land.t >= this.land.m!.clip.duration) this.land.on = false
+    }
+  }
+
+  // ------------------------------------------------------------------------------------------ the clips, layered
+
+  /** The pose the clips make together, `back` seconds ago (their weights as they are now). */
+  private compose(o: Pose, back: number, h: number): void {
+    const { leg } = this.lib.rest
+    if (this.act.on) {
+      const { act } = this
+      const t = this.actKind === 'lie' ? act.t : act.t - act.rate * back
+      samplePose(o, act.m!.clip, t)
+      sampleFeet(this.feetA, act.path!, t)
+      o.hips[1] += this.feetA[14] / leg
+    } else if (this.air) this.airPose(o, back)
+    else if (this.way.on) {
+      const t = this.way.t - this.way.rate * back
+      samplePose(o, this.way.m!.clip, t)
+      sampleFeet(this.feetA, this.way.path!, t)
+      o.hips[1] += this.feetA[14] / leg
+    } else {
+      this.standPose(o, back)
+      if (this.land.on) this.landPose(o, back)
+    }
+    if (this.over.on) {
+      const { over } = this
+      const t = over.t - over.rate * back
+      const s = this.a
+      samplePose(s, over.m!.clip, t)
+      sampleFeet(this.feetA, over.path!, t)
+      s.hips[1] += this.feetA[14] / leg
+      const g = this.legsShare()
+      if (g < 0.001) copyPose(o, s)
+      else {
+        layerPose(this.b, o, s, 1)
+        if (g > 0.999) copyPose(o, this.b)
+        else mixPose(o, s, this.b, g)
+      }
+    }
+    if (this.knock.on) {
+      const { knock } = this
+      const c = knock.m!.clip
+      const t = knock.t - knock.rate * back
+      samplePose(this.a, c, t)
+      samplePose(this.b, c, 0)
+      diffPose(this.c, this.a, this.b)
+      const out = 1 - smooth((t / (c.duration || 1) - 0.55) / 0.45)
+      addPose(o, this.c, this.knockK * out, MASK.upper)
+    }
+    void h
+  }
+
+  /** How much of the legs run on under what plays over them. */
+  private legsShare(): number {
+    if (!this.over.on) return 1
+    if (this.air || this.act.on) return this.overKind === 'move' ? this.overLegs : 1
+    return this.overLegs * smooth(clamp01(this.carried.x))
+  }
+
+  /** Standing, walking, running. */
+  private standPose(o: Pose, back: number): void {
+    const { leg } = this.lib.rest
+    const { w, gaits } = this
+    const rest = this.moving ? this.still : 1
+    const t = this.restT - back
+    let sum = 0
+    if (rest < 0.999) {
+      const u = this.phase - this.pace * back
+      for (let i = 0; i < GAITS; i++) {
+        if (w[i] < 0.004) continue
+        const g = gaits[i]
+        const at = phaseTime(g.path, u)
+        const s = sum > 0 ? this.b : o
+        samplePose(s, g.m.clip, at)
+        sampleFeet(this.feetA, g.path, at)
+        s.hips[1] += this.feetA[14] / leg
+        sum += w[i]
+        if (s !== o) mixPose(o, o, s, w[i] / sum)
+      }
+      // the arms and chest keep some of the fighting stance
+      const k = GRAPH.gait.arms * this.readyK * (1 - clamp01(this.sprintW.x)) * (1 - rest)
+      if (k > 0.01 || rest > 0.001) {
+        this.restPose(this.b, t)
+        if (k > 0.01) layerPose(o, o, this.b, k)
+        if (rest > 0.001) mixPose(o, o, this.b, rest)
+      }
+    } else this.restPose(o, t)
+  }
+
+  private readyK = 1
+  private restPose(o: Pose, t: number): void {
+    samplePose(o, this.stance.clip, t)
+    sampleFeet(this.feetA, this.stancePath, t)
+    o.hips[1] += this.feetA[14] / this.lib.rest.leg
+    if (this.tired > 0.001 && this.tiredClip) {
+      samplePose(this.c, this.tiredClip.clip, t)
+      mixPose(o, o, this.c, smooth(this.tired))
+    }
+  }
+
+  private airPose(o: Pose, back: number): void {
+    const A = GRAPH.air
+    const c = this.jump.m!.clip
+    const t = Math.min(c.duration, this.jump.t - back)
+    const over = this.airT > 8 ? 1 : Math.max(ramp(t, c.duration * 0.6, c.duration), ramp(-this.rising, -A.rise, -A.fall))
+    const { leg } = this.lib.rest
+    const low = 1 - ramp(this.height, 0.02, 0.25)
+    if (over < 0.999) {
+      samplePose(o, c, t)
+      sampleFeet(this.feetA, this.jump.path!, t)
+      o.hips[1] += (this.feetA[14] * low) / leg
+    }
+    if (over > 0.001) {
+      const s = over < 0.999 ? this.b : o
+      samplePose(s, this.apex.m!.clip, this.apex.t - back)
+      sampleFeet(this.feetA, this.apex.path!, this.apex.t - back)
+      s.hips[1] += (this.feetA[14] * low) / leg
+      if (s !== o) mixPose(o, o, s, over)
+    }
+    // the legs reach for the ground before they are there
+    const near = this.rising < -1 ? (1 - ramp(this.height, 0.1, A.reach)) * A.reachK : 0
+    if (near > 0.01) {
+      samplePose(this.b, this.land.m!.clip, 0)
+      mixPose(o, o, this.b, near)
+    }
+  }
+
+  private landPose(o: Pose, back: number): void {
+    const { land } = this
+    const c = land.m!.clip
+    const t = Math.max(0, land.t - land.rate * back)
+    const u = t / (c.duration || 1)
+    const k = this.landK * (1 - smooth((u - 0.35) / 0.65)) * (this.moving ? 0.45 : 1)
+    if (k < 0.004) return
+    samplePose(this.b, c, t)
+    sampleFeet(this.feetA, land.path!, t)
+    this.b.hips[1] += this.feetA[14] / this.lib.rest.leg
+    mixPose(o, o, this.b, k)
+  }
+
+  // ------------------------------------------------------------------------------------------ finishing touches
+
+  private finish(p: Pose, h: number, input: MotionInput): void {
+    const { moving } = this
+    const planted = this.over.on && this.overKind === 'move' ? 1 - this.legsShare() : 0
+    const wild = this.act.on && this.actKind !== 'hit' && this.actKind !== 'play'
+    // a planted move is the clip and nothing else
+    const touch = wild ? 0 : 1 - planted
+    this.touch = near(this.touch, touch, h / 0.16)
+    this.lookK = near(this.lookK, wild || this.air ? 0 : this.overKind === 'move' ? 0.7 * (1 - planted) : 1, h / 0.18)
+    this.readyK = near(this.readyK, ramp(input.ready, 0.05, 0.6), h / 0.4)
+    this.tired = near(this.tired, input.ready < GRAPH.tired && !moving && !this.over.on ? 1 : 0, h / 0.5)
+
+    // ---- lean: into the push, back against the brake, into a turn
+    const L = GRAPH.lean
+    springTo(this.slowX, input.vx, L.slow, h)
+    springTo(this.slowZ, input.vz, L.slow, h)
+    const ax = input.vx - this.slowX.x
+    const az = input.vz - this.slowZ.x
+    const push = ax * input.vx + az * input.vz >= 0 ? L.push : L.brake
+    let lx = ax * push
+    let lz = az * push
+    const l = Math.hypot(lx, lz)
+    if (l > L.most) {
+      lx *= L.most / l
+      lz *= L.most / l
+    }
+    // turning to the left throws the body to the right: lean left
+    const bank = clamp(this.spin * input.vz * L.turn, -L.turnMost, L.turnMost)
+    const grounded = this.air ? 0.3 : 1
+    springTo(this.leanX, (lx + bank) * grounded, L.ease, h)
+    springTo(this.leanZ, lz * grounded, L.ease, h)
+    const k = smooth(this.touch) * (this.over.on ? 0.55 : 1)
+    this.tilt(p, this.leanX.x * k, this.leanZ.x * k)
+
+    // ---- a guard shaken by a blow
+    const S = GRAPH.shudder
+    shake(this.shX, S.speed, S.damp, h)
+    shake(this.shZ, S.speed, S.damp, h)
+    const qx = this.shX.x
+    const qz = this.shZ.x
+    if (Math.abs(qx) + Math.abs(qz) > 1e-4) {
+      const a = Math.hypot(qx, qz)
+      for (const b of [BONE.spine1, BONE.spine2, BONE.spine3]) turnBone(p, b, qz / a, 0, -qx / a, a * 0.42)
+      turnBone(p, BONE.armL, qz / a, 0, -qx / a, -a * 0.8)
+      turnBone(p, BONE.armR, qz / a, 0, -qx / a, -a * 0.8)
+      const { leg } = this.lib.rest
+      p.hips[0] += clamp(qx * 0.2, -S.back, S.back) / leg
+      p.hips[2] += clamp(qz * 0.2, -S.back, S.back) / leg
+    }
+
+    // ---- breath, and the weight going from leg to leg
+    const R = GRAPH.breath
+    this.breathT += h * (this.tired > 0.5 ? 1.6 : 1)
+    this.swayT += h
+    const calm = smooth(this.touch) * (moving || this.air ? 0.35 : 1)
+    if (calm > 0.01) {
+      const b = Math.sin((this.breathT / R.time) * Math.PI * 2) * calm
+      turnBone(p, BONE.spine3, 1, 0, 0, -b * R.chest)
+      turnBone(p, BONE.clavL, 0, 0, 1, b * R.shoulders)
+      turnBone(p, BONE.clavR, 0, 0, 1, -b * R.shoulders)
+      if (!moving && !this.air && !this.over.on) {
+        const s = Math.sin((this.swayT / R.sway) * Math.PI * 2)
+        p.hips[0] += (s * R.hips * calm) / this.lib.rest.leg
+        turnBone(p, BONE.pelvis, 0, 0, 1, -s * 0.012 * calm)
+        turnBone(p, BONE.spine1, 0, 0, 1, s * 0.012 * calm)
+      }
+    }
+    this.look(p, h, input)
+  }
+
+  /** Tip the whole body over its feet: the hips go along, the chest goes further. */
+  private tilt(p: Pose, x: number, z: number): void {
+    const a = Math.hypot(x, z)
+    if (a < 1e-4) return
+    turnBone(p, BONE.pelvis, z / a, 0, -x / a, a * 0.5)
+    turnBone(p, BONE.spine1, z / a, 0, -x / a, a * 0.25)
+    turnBone(p, BONE.spine2, z / a, 0, -x / a, a * 0.25)
+    p.hips[0] += x * GRAPH.lean.hips
+    p.hips[2] += z * GRAPH.lean.hips
+  }
+
+  /** The head keeps its eyes on what the game wants looked at, whatever the clip does with the shoulders. */
+  private look(p: Pose, h: number, input: MotionInput): void {
+    const L = GRAPH.look
+    springTo(this.lookY, input.lookYaw, L.ease, h)
+    springTo(this.lookP, input.lookPitch, L.ease, h)
+    const k = smooth(this.lookK) * L.keep
+    if (k < 0.005) return
+    const { rest } = this.lib
+    // where chest and head face now
+    facing(p, BONE.spine3, rest.turn, X, 0)
+    const chest = Math.atan2(X[0], X[2])
+    facing(p, BONE.head, rest.turn, X, 0)
+    const yaw = Math.atan2(X[0], X[2])
+    const pitch = Math.asin(clamp(X[1], -1, 1))
+    const want = chest + clamp(wrap(this.lookY.x - chest), -L.turn, L.turn)
+    let dy = wrap(want - yaw) * k
+    const dp = clamp(this.lookP.x - pitch, -L.up, L.up) * k
+    // a long way round takes the chest along
+    const far = wrap(this.lookY.x - chest)
+    const more = Math.sign(far) * clamp(Math.abs(far) - L.chestFrom, 0, L.chest / 0.4) * 0.4 * k * (this.over.on ? 0 : 1)
+    if (Math.abs(more) > 0.002) {
+      turnBone(p, BONE.spine2, 0, 1, 0, more * 0.5)
+      turnBone(p, BONE.spine3, 0, 1, 0, more * 0.5)
+      dy = wrap(want - yaw - more) * k
+    }
+    turnBone(p, BONE.neck, 0, 1, 0, dy * L.neck)
+    turnBone(p, BONE.head, 0, 1, 0, dy * (1 - L.neck))
+    const at = yaw + dy
+    turnBone(p, BONE.neck, Math.cos(at), 0, -Math.sin(at), -dp * L.neck)
+    turnBone(p, BONE.head, Math.cos(at), 0, -Math.sin(at), -dp * (1 - L.neck))
+  }
+
+  // ------------------------------------------------------------------------------------------ what the feet are to do
+
+  private footing(h: number, input: MotionInput): void {
+    const { want, feetA, feetB, over } = this
+    const m = input.move
+    want.own.fill(0)
+    want.ownX = want.ownZ = 0
+    let l = 1
+    let r = 1
+    let kind: 0 | 1 | 2 | 3 = STAND
+    let warp = 0
+    const single = this.act.on ? this.act : this.way.on ? this.way : null
+    if (single) {
+      sampleFeet(feetA, single.path!, single.t)
+      l = feetA[12]
+      r = feetA[13]
+      if (this.act.on) {
+        kind = this.actFree ? AIR : CLIP
+        this.ownSteps(single, h, 1)
+      } else kind = this.wayKind === 'stop' && this.speed < 0.3 ? STAND : GAIT
+    } else if (this.air) kind = AIR
+    else if (this.moving) {
+      kind = GAIT
+      warp = 1
+      l = r = this.still
+      for (let i = 0; i < GAITS; i++) {
+        const w = this.w[i] * (1 - this.still)
+        if (w < 0.004) continue
+        const g = this.gaits[i]
+        sampleFeet(feetB, g.path, phaseTime(g.path, this.phase))
+        l += feetB[12] * w
+        r += feetB[13] * w
+      }
+    }
+    if (over.on && !this.act.on) {
+      const g = this.legsShare()
+      if (g < 0.999) {
+        sampleFeet(feetA, over.path!, over.t)
+        l = feetA[12] + (l - feetA[12]) * g
+        r = feetA[13] + (r - feetA[13]) * g
+        warp *= g
+        if (g < 0.5) {
+          kind = CLIP
+          this.ownSteps(over, h, 1 - g)
+        }
+      }
+    }
+    if ((m && m.lift > 0.02) || (!input.grounded && kind !== CLIP)) kind = AIR
+    if (m) this.lift = m.lift
+    want.kind = kind
+    want.down[0] = l
+    want.down[1] = r
+    // the feet's way along the clips' stride becomes the figure's real one
+    want.tx = want.ux + (this.tx.x - want.ux) * warp
+    want.tz = want.uz + (this.tz.x - want.uz) * warp
+  }
+
+  /** How a clip moves its own standing feet over the ground, and how fast it carries the figure. */
+  private ownSteps(p: Playing, h: number, k: number): void {
+    if (p.gone <= 0) return
+    const { want, feetA, feetB } = this
+    const c = p.m!.clip
+    sampleFeet(feetA, p.path!, p.t)
+    sampleFeet(feetB, p.path!, p.t - p.gone)
+    rootStep(X, c, p.t - p.gone, p.t)
+    // both places in the facing the figure had a tick ago, then turned into today's
+    const s = Math.sin(X[3])
+    const cs = Math.cos(X[3])
+    for (let i = 0; i < 2; i++) {
+      const x = feetA[i * 6 + 3]
+      const z = feetA[i * 6 + 5]
+      const dx = x * cs + z * s + X[0] - feetB[i * 6 + 3]
+      const dz = -x * s + z * cs + X[2] - feetB[i * 6 + 5]
+      want.own[i * 2] = (dx * cs - dz * s) * k
+      want.own[i * 2 + 1] = (dx * s + dz * cs) * k
+    }
+    want.ownX = (X[0] / h) * k
+    want.ownZ = (X[2] / h) * k
+  }
+}
+
+/** Go straight toward `to` by at most `by`. */
+const near = (x: number, to: number, by: number): number => (x < to ? Math.min(to, x + by) : Math.max(to, x - by))
+
+/** An underdamped spring toward 0 (small steps, so it holds at any frame rate). */
+function shake(s: Spring, w: number, damp: number, dt: number): void {
+  if (s.x === 0 && s.v === 0) return
+  let left = dt
+  while (left > 1e-6) {
+    const h = Math.min(left, 1 / 120)
+    s.v += (-w * w * s.x - 2 * damp * w * s.v) * h
+    s.x += s.v * h
+    left -= h
+  }
+  if (Math.abs(s.x) < 1e-5 && Math.abs(s.v) < 1e-3) s.x = s.v = 0
+}
+
+const REST_TURN = new WeakMap<Float32Array, Float32Array>()
+/** The way a bone faces (figure space, o[i..i+2]): its turn now against its turn at rest, applied to straight ahead. */
+function facing(p: Pose, bone: number, rest: Float32Array, o: Float32Array, i: number): void {
+  let r = REST_TURN.get(rest)
+  if (!r) {
+    // every bone's turn in the figure's space at rest
+    r = new Float32Array(rest.length)
+    r.set(ROOT_TURN, 0)
+    for (let b = 1; b < rest.length / 4; b++) quatMul(r, b * 4, r, PARENT[b] * 4, rest, b * 4)
+    REST_TURN.set(rest, r)
+  }
+  parentTurn(F, 0, p, bone)
+  quatMul(F, 0, F, 0, p.rot, bone * 4)
+  quatMulInv(F, 4, F, 0, r, bone * 4)
+  quatTurn(o, i, F, 4, 0, 0, 1)
+}
+const F = new Float32Array(8)
+
+export function makeGraph(lib: MotionLibrary, opts: { seed?: number } = {}): FullGraph {
+  return new Graph(lib, opts.seed ?? 1)
+}
