@@ -678,12 +678,14 @@ export class BendEarthVisuals implements BendLook {
   /** Dust rolling out low round a spot. */
   private ring(x: number, z: number, n: number, reach: number, size: number): void {
     const g = surfaceAt(x, z)
-    const k = this.burst(n)
+    // (two puffs are two balls on a boot: it takes a few, from beside the feet outward, to read as a ring)
+    const k = Math.max(6, this.burst(n))
     const turn = Math.random() * TAU
     for (let i = 0; i < k; i++) {
       const a = turn + (i / k) * TAU + rand(-0.2, 0.2)
       const sp = reach * rand(1.7, 2.6)
-      this.dust(x + Math.sin(a) * 0.3, g + rand(0.08, 0.25), z + Math.cos(a) * 0.3, Math.sin(a) * sp, rand(0.1, 0.7), Math.cos(a) * sp, rand(0.7, 1.2), size * rand(0.75, 1.25))
+      const r = rand(0.42, 0.62)
+      this.dust(x + Math.sin(a) * r, g + rand(0.06, 0.2), z + Math.cos(a) * r, Math.sin(a) * sp, rand(0.1, 0.7), Math.cos(a) * sp, rand(0.7, 1.2), size * rand(0.75, 1.25))
     }
   }
 

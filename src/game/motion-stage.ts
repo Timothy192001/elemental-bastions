@@ -10,7 +10,7 @@ import { planBook, type PlanBook } from './bending.ts'
 import type { Captain } from './captain.ts'
 import type { ElementId } from './elements.ts'
 import { gameShelf, wearMotion, type LibraryShelf, type Wardrobe } from './motion-body.ts'
-import { pickCharacter } from './motion-cast.ts'
+import { pickCharacter, type Wearer } from './motion-cast.ts'
 import { showCue, type CueKit } from './motion-cues.ts'
 import type { MotionDrive } from './motion-drive.ts'
 import { MarkWatch, cueOf, type Cue, type CueSpot } from './motion-hooks.ts'
@@ -62,9 +62,9 @@ export class MotionStage {
     if (!this.shelf) this.stand = null // (its file would not come: look again next time)
   }
 
-  /** Which exported character a fighter wears, or null for the game's own captain. `main`: Trial 2's player. */
-  character(el: ElementId, main: boolean, taken: string | null = null): string | null {
-    return pickCharacter(forgeStatus().characters, el, main, taken)
+  /** Which exported character a fighter wears, or null for the game's own captain. */
+  character(el: ElementId, who: Wearer, taken: string | null = null): string | null {
+    return pickCharacter(forgeStatus().characters, el, who, taken)
   }
 
   /** Everything a match needs is in: these characters (null = the game's captains) and their clips, worked out ahead. */

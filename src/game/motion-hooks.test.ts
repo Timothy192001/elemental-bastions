@@ -25,11 +25,12 @@ import type { ClipMark, MotionClip } from './motion-types.ts'
   is('foot_plant', 'step', 'feet')
   is('gust', 'gust')
   is('frost', 'ice')
+  is('column', 'column', 'feet')
   // a move's own marks are its timing, never a cue as well
   for (const own of ['wedge', 'split', 'stomp', 'wall', 'release', 'slab', 'launch', 'gloves', 'uppercut', 'hammer', 'off', 'block', 'impact', 'push', 'spikes', 'wave2', 'ride', 'land',
     'slip', 'recover', 'gather', 'jet', 'waterWall', 'freeze', 'right', 'left', 'sphere', 'rush', 'shell', 'crack', 'burst', 'strike', 'rise', 'throw']) is(own, null)
   assert.equal(cueOf('dust'), cueOf('dust'), 'read once')
-  assert.equal(cueNames().length, 14)
+  assert.equal(cueNames().length, 15)
   for (const n of cueNames()) assert.ok(cueOf(n), n)
 }
 

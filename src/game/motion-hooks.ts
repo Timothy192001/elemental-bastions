@@ -15,7 +15,7 @@ import type { ClipMark, MotionClip } from './motion-types.ts'
 
 // ---- cues ----------------------------------------------------------------------------------------------------
 
-export type CueKind = 'dust' | 'grit' | 'crack' | 'flame' | 'spark' | 'splash' | 'ice' | 'mist' | 'gust' | 'leaves' | 'swish' | 'step' | 'shake' | 'stop'
+export type CueKind = 'dust' | 'grit' | 'crack' | 'flame' | 'spark' | 'splash' | 'ice' | 'mist' | 'gust' | 'leaves' | 'swish' | 'step' | 'shake' | 'stop' | 'column'
 /** where on the body a cue goes off when its name does not say */
 export type CueSpot = 'feet' | 'handL' | 'handR' | 'hands' | 'body'
 
@@ -34,6 +34,7 @@ const CUES: readonly (readonly [CueKind, CueSpot, string])[] = [
   ['flame', 'hands', 'flame|flames|fire|ember|embers|burn|ignite'],
   ['spark', 'hands', 'spark|sparks|lightning|electric|zap'],
   ['splash', 'hands', 'splash|spray|droplets|drops|drip'],
+  ['column', 'feet', 'column|water column|spout|water spout|geyser'],
   ['ice', 'hands', 'frost|shards|ice shards|ice dust|snow'],
   ['mist', 'body', 'mist|steam|vapour|vapor|fog'],
   ['gust', 'hands', 'gust|wind|air burst|whoosh air|breeze'],

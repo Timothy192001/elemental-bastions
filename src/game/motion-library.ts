@@ -13,7 +13,7 @@ import { cutWhole, standIn, wholeParts, type StandIn } from './motion-fallback.t
 import { fitToGame } from './motion-fit.ts'
 import { quatApart } from './motion-math.ts'
 import { BONE, BONE_COUNT, FINGER_START, type RigRest } from './motion-rig.ts'
-import { guessRole, isRole, roleById, ROLES, twinRole, type RoleId } from './motion-roles.ts'
+import { EXTRAS, extraFor, guessRole, isRole, roleById, ROLES, twinRole, type ExtraId, type RoleId } from './motion-roles.ts'
 import type { ClipMark, Manifest, ManifestClip, MotionClip, MotionLibrary } from './motion-types.ts'
 
 export type SourceClip = TrackClip & { extras?: Record<string, unknown> }
@@ -46,6 +46,8 @@ export const LIBRARY = {
   hitBefore: 0.03,
   hitAfter: 0.12,
   cancelAfter: 0.45,
+  /** seconds a water bender takes up a column of water: about as long as the second jump rises */
+  column: 0.42,
 }
 
 interface Entry {
@@ -432,6 +434,26 @@ export function buildLibrary(rest: RigRest, sources: readonly LibrarySource[], m
     return m
   }
 
+  let extras = new Map<ExtraId, MotionClip | null>()
+  const extra = (id: ExtraId): MotionClip | null => {
+    let m = extras.get(id)
+    if (m !== undefined) return m
+    m = null
+    const e = [...entries.pack, ...entries.character].find((x) => extraFor(cleanClipName(x.src.name)) === id)
+    if (e) {
+      const whole = posed(e, false)
+      const f = factsFor(e, whole.duration)
+      // from the push to the top of the rise, in the time a second jump takes to get there
+      const at = (is: RegExp, or: number): number => f.fx.find((x) => is.test(x.name))?.t ?? or * whole.duration
+      const from = Math.max(0, at(/^(column|rise|spout)/i, 0.12) - 0.1)
+      const to = Math.min(whole.duration, Math.max(from + 0.2, at(/^(top|apex|peak)/i, 0.38)))
+      const cut = cutClip(whole, id, from, to, LIBRARY.column)
+      m = motionClip(shown(fit(cut, e.rest), rest, null), rest, { role: null, from: e.from, strike: null, fx: [{ t: 0.03, name: 'column' }], hit: null, cancel: null, combo: null, stamina: null, cooldown: null, shake: null, hitStop: null })
+    }
+    extras.set(id, m)
+    return m
+  }
+
   return {
     rest,
     get version() {
@@ -439,6 +461,7 @@ export function buildLibrary(rest: RigRest, sources: readonly LibrarySource[], m
     },
     get,
     named,
+    extra,
     real: (role) => {
       const from = get(role).from
       return from === 'pack' || from === 'character'
@@ -447,6 +470,7 @@ export function buildLibrary(rest: RigRest, sources: readonly LibrarySource[], m
       take(source, m)
       byRole = new Map()
       byName = new Map()
+      extras = new Map()
       picks = null
       warmed = 0
       version++
@@ -454,9 +478,11 @@ export function buildLibrary(rest: RigRest, sources: readonly LibrarySource[], m
     warm(budgetMs) {
       const until = performance.now() + budgetMs
       const others = [...entries.pack, ...entries.character]
-      const all = ROLES.length + others.length
+      const ids = Object.keys(EXTRAS) as ExtraId[]
+      const some = ROLES.length + ids.length
+      const all = some + others.length
       while (warmed < all) {
-        const m = warmed < ROLES.length ? get(ROLES[warmed].id) : named(others[warmed - ROLES.length].key)
+        const m = warmed < ROLES.length ? get(ROLES[warmed].id) : warmed < some ? extra(ids[warmed - ROLES.length]) : named(others[warmed - some].key)
         if (m) void m.feet
         warmed++
         if (performance.now() >= until) break

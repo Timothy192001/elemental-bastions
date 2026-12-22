@@ -38,7 +38,7 @@ export interface ForgeStatus {
   body: string | null
   /** some of it was picked on this device, and can be taken away again */
   mine: boolean
-  characters: { id: string; name: string; bends: readonly Bend[]; state: 'waiting' | 'loading' | 'ready' | 'bad'; note: string }[]
+  characters: { id: string; name: string; bends: readonly Bend[]; plain: boolean; state: 'waiting' | 'loading' | 'ready' | 'bad'; note: string }[]
   packs: { file: string; clips: number; state: 'waiting' | 'loading' | 'ready' | 'bad'; note: string }[]
   /** exported clips the worn body can play, how many of the 100 roles they fill, and how many it has stand-ins for */
   clips: number
@@ -341,7 +341,7 @@ export function forgeStatus(): ForgeStatus {
     note: refused || (state === 'loading' ? 'Looking for your character and its packs' : state === 'none' ? PICK : said || drop.notes[0] || PICK),
     body: main?.who.id ?? null,
     mine: [...drop.packs, ...drop.characters.flatMap((c) => c.files)].some((f) => f.from === 'device'),
-    characters: bodies.map((b) => ({ id: b.who.id, name: b.who.name, bends: b.who.bends, state: b.state, note: b.note })),
+    characters: bodies.map((b) => ({ id: b.who.id, name: b.who.name, bends: b.who.bends, plain: !!b.who.plain, state: b.state, note: b.note })),
     packs: packs.map((p) => ({ file: p.file.path, clips: p.file.info.clips.length, state: p.state, note: p.note })),
     clips: k.kit.manifest.clips.length, real, standIns: ROLES.length - real,
     notes: kitNotes(drop, k.kit),

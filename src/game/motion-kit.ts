@@ -6,7 +6,7 @@
  */
 import { wholeParts } from './motion-fallback.ts'
 import type { Drop, DropFile } from './motion-files.ts'
-import { fitManifest, rolesFrom, sameFile, type FoundClips, type RolePick } from './motion-manifest.ts'
+import { fileMeant, fitManifest, rolesFrom, type FoundClips, type RolePick } from './motion-manifest.ts'
 import type { PlanClip } from './motion-plans.ts'
 import { ROLES, roleById, type RoleId } from './motion-roles.ts'
 import type { Manifest } from './motion-types.ts'
@@ -33,9 +33,14 @@ export function realRoles(picks: RolePick, names: Iterable<string>): Set<RoleId>
  * manifest says of other characters' clips is left out.
  */
 export function kitFor(drop: Drop, file: DropFile | null, packs: readonly DropFile[] = drop.packs): Kit {
-  const others = drop.characters.flatMap((c) => c.files).filter((f) => f !== file)
+  const bodies = drop.characters.flatMap((c) => c.files)
+  const all = [...packs, ...bodies]
+  const others = (name: string): boolean => {
+    const f = fileMeant(name, all, (x) => x.path)
+    return !!f && f !== file && bodies.includes(f)
+  }
   const has = [...packs, ...(file ? [file] : [])].filter((f) => f.info.clips.length).map(found)
-  const mine = drop.manifest.clips.filter((c) => !c.file || !others.some((f) => sameFile(c.file!, f.path)))
+  const mine = drop.manifest.clips.filter((c) => !c.file || !others(c.file))
   const m = fitManifest({ ...drop.manifest, clips: mine, notes: [] }, has)
   const names = [...new Set(has.flatMap((f) => f.clips.map((c) => c.name)))]
   const picks = rolesFrom(m, names)

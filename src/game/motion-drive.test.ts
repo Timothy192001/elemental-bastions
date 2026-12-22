@@ -88,7 +88,7 @@ const clipOf = (name: string, seconds: number, strike: number, fingers = false):
 function library(real: readonly RoleId[] = []): MotionLibrary & { version: number } {
   const roles = new Map(ROLES.map((r) => [r.id, { ...clipOf(r.id, r.seconds, r.seconds * 0.4), role: r.id }]))
   const katas = new Map([...names, 'Kata_Horse_Loop', 'Kata_Charge_Air_Loop', 'Kata_Fly_Jet_Loop'].map((n) => [n, clipOf(n, 0.9, KATA_HIT[n] ?? 0.27)]))
-  return { rest: {} as MotionLibrary['rest'], version: 1, get: (r) => roles.get(r)!, named: (n) => katas.get(n) ?? null, real: (r) => real.includes(r) }
+  return { rest: {} as MotionLibrary['rest'], version: 1, get: (r) => roles.get(r)!, named: (n) => katas.get(n) ?? null, real: (r) => real.includes(r), extra: () => null }
 }
 interface Heard {
   body: MotionBody

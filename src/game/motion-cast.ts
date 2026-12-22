@@ -7,18 +7,35 @@ export const MAIN = 'v68'
 
 const BENDS: Record<ElementId, readonly Bend[]> = { earth: ['earth', 'stone'], water: ['water', 'ice'], fire: ['fire'], air: ['air'] }
 
+/** Who is being dressed: Trial 2's player or foe, or one of the Trial's people (who have outfits made for them). */
+export type Wearer = 'player' | 'foe' | 'trial'
+
+/** A character as the loader lists it. */
+export interface Listed {
+  id: string
+  bends: readonly Bend[]
+  state: string
+  /** only a training suit so far */
+  plain?: boolean
+}
+
 /**
- * Trial 2's player (`main`) wears V68 when it is there, else the character of their element, else one that says nothing
- * about elements. Everyone else wears the character of their own element, never the one the player has (`taken`) nor V68.
- * Null: the game's own captain.
+ * Trial 2's player wears V68 when it is there, else the character of their element, else one that says nothing about
+ * elements; the foe wears the character of its own element, never V68. Earth, on either side, is the stone bender before
+ * the earth one: in character-forge's bending library that is V68, the hooded robe.
+ * In the Trial a character of the right element is worn only once it has clothes of its own; the two that belong to
+ * Trial 2 stay there. Never the one somebody else has (`taken`). Null: the game's own captain.
  */
-export function pickCharacter(list: readonly { id: string; bends: readonly Bend[]; state: string }[], el: ElementId, main: boolean, taken: string | null = null): string | null {
+export function pickCharacter(list: readonly Listed[], el: ElementId, who: Wearer, taken: string | null = null): string | null {
+  const stoneOnly = (c: Listed) => c.bends.length === 1 && c.bends[0] === 'stone'
   const can = list.filter((c) => c.state !== 'bad' && c.id !== taken)
   const own = can.filter((c) => c.id !== MAIN && c.bends.some((b) => BENDS[el].includes(b)))
   // (the one that bends the fewest others is the most its element's own)
   own.sort((a, b) => a.bends.length - b.bends.length)
-  if (!main) return own[0]?.id ?? null
-  return (can.find((c) => c.id === MAIN) ?? own[0] ?? can.find((c) => !c.bends.length))?.id ?? null
+  if (who === 'trial') return own.find((c) => !c.plain && !stoneOnly(c))?.id ?? null
+  const mine = own.find(stoneOnly) ?? own[0]
+  if (who === 'foe') return mine?.id ?? null
+  return (can.find((c) => c.id === MAIN) ?? mine ?? can.find((c) => !c.bends.length))?.id ?? null
 }
 
 /**

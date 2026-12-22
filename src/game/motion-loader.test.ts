@@ -1,6 +1,6 @@
 // The pure parts of the drop-in loader: what a file is, who is who, what a body can play, and what the setup row says.
 import assert from 'node:assert/strict'
-import { bendsFrom, lookInside, manifestOf, sortDrop, type DropFile, type FileInfo } from './motion-files.ts'
+import { bendsFrom, lookInside, manifestOf, shelve, sortDrop, type DropFile, type FileInfo } from './motion-files.ts'
 import { kitFor, kitNotes, packOrder, planClips, sayForge } from './motion-kit.ts'
 import { ROLES } from './motion-roles.ts'
 import { bookFrom } from './motion-plans.ts'
@@ -189,6 +189,51 @@ assert.equal(say({}), '')
   assert.match(rigProblem(rig((n, y, x) => (n === 'lowerarm_l' ? [y, cross(x, y)] : [y, x])))!, /turned another way.*lowerarm_l/)
   // bones that run along their x axis, as some programs make them
   assert.match(rigProblem(rig((n, y, x) => (/calf|thigh/.test(n) ? [cross(y, x), y] : [y, x])))!, /thigh_l/)
+}
+
+// ---- character-forge's bending library: a pack and a fighter of the same name, each in its folder ----
+{
+  const people = { fighters: { stone: { file: 'fighters/stone.glb', element: 'stone' }, fire: { file: 'fighters/fire.glb', element: 'fire', parts: ['Skin', 'Eyes', 'Hair', 'Suit'] } } }
+  const book = {
+    packs: { fire: { file: 'packs/fire.glb', clips: ['Fire_Jab_Left'] } },
+    clips: { Fire_Jab_Left: { pack: 'fire', frames: 31, duration: 1, fx: [{ name: 'fire_jab', frame: 10 }], cancel: [{ start: 16, end: 31, into: 'any' }] } },
+  }
+  const site = [
+    notes('animation-manifest.json', book), notes('fighters/fighters.json', people), file('fighters/fire.glb', info('body')), file('fighters/stone.glb', info('body')),
+    file('packs/fire.glb', info('pack', ['Fire_Jab_Left'])),
+  ]
+  const d = drop(...site)
+  assert.deepEqual(who(d), ['stone: fighters/stone.glb (stone)', 'fire: fighters/fire.glb (fire)'])
+  assert.deepEqual([d.packs.map((p) => p.path), d.characters.map((c) => !!c.plain)], [['packs/fire.glb'], [false, true]])
+  for (const f of [null, ...d.characters.map((c) => c.files[0])]) {
+    const c = kitFor(d, f).manifest.clips.find((x) => x.name === 'Fire_Jab_Left')!
+    assert.deepEqual([c.role, c.fx.map((x) => [x.name, Math.round(x.t * 30)]), c.cancel?.map((t) => Math.round(t * 30))], ['fire.jab.l', [['fire_jab', 9]], [15, 30]], `on ${f?.path ?? 'the captains'}`)
+  }
+  // the folders lie somewhere else, and only one of the two came: still the pack's own
+  const moved = drop(notes('a.json', book), file('old/export/packs/fire.glb', info('pack', ['Fire_Jab_Left'])), file('fire.glb', info('body')))
+  assert.equal(kitFor(moved, null).manifest.clips[0].fx.length, 1)
+  // a fighter picked on this device never stands in for the site's pack of the same name
+  assert.deepEqual(drop(file('fire.glb', info('body'), 'device'), ...site).packs.map((p) => p.path), ['packs/fire.glb'])
+  assert.deepEqual(drop(file('fire.glb', info('pack', ['Fire_Jab_Left']), 'device'), ...site).packs.map((p) => p.path + p.from), ['fire.glbdevice'])
+}
+
+// ---- what is kept on a device: an export picked folder by folder ----
+{
+  const f = (name: string, kind: FileInfo['kind']) => ({ name, info: info(kind) })
+  const keep = (had: ReturnType<typeof f>[], files: ReturnType<typeof f>[]) => {
+    const { stays, names } = shelve(had, files)
+    return [...names, ...stays.map((k) => k.name)]
+  }
+  const packs = [f('fire.glb', 'pack'), f('air.glb', 'pack')]
+  assert.deepEqual(keep([], packs), ['fire.glb', 'air.glb'])
+  assert.deepEqual(keep(packs, [f('fire.glb', 'body'), f('stone.glb', 'body')]), ['body/fire.glb', 'stone.glb', 'fire.glb', 'air.glb'])
+  assert.deepEqual(keep(packs, [f('manifest.json', 'notes')]), ['manifest.json', 'fire.glb', 'air.glb'])
+  // one pack: only the one of its name goes; several: all packs; one body: the body before it
+  assert.deepEqual(keep([...packs, f('stone.glb', 'body')], [f('fire.glb', 'pack')]), ['fire.glb', 'air.glb', 'stone.glb'])
+  assert.deepEqual(keep([...packs, f('stone.glb', 'body')], [f('water.glb', 'pack'), f('earth.glb', 'pack')]), ['water.glb', 'earth.glb', 'stone.glb'])
+  assert.deepEqual(keep([...packs, f('old.glb', 'body')], [f('V68.glb', 'body')]), ['V68.glb', 'fire.glb', 'air.glb'])
+  // both of one name in one go
+  assert.deepEqual(keep([], [f('fire.glb', 'pack'), f('fire.glb', 'body')]), ['fire.glb', 'body/fire.glb'])
 }
 
 console.log('motion-loader: ok')

@@ -14,6 +14,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import { planBook, type BendState, type PlanBook } from './bending.ts'
 import { BODY_BONES, boneName, glbProblem, readGlb, rigProblem } from './bending-glb.ts'
 import type { BendPart } from './bending-look.ts'
+import { fitPictures } from './bending-pictures.ts'
 import { BEND_IDLE, BEND_MOVES, BEND_ORDER, FPS, choosePlan, cleanClipName, clipAt, defaultPlan, frameTime, markFrame, type BendMark, type BendMoveId, type BendPlan, type ClipInfo } from './bending-moves.ts'
 import { CaptainAnimator, CaptainLod, HandRig, captainClips, type BendShow, type Captain } from './captain.ts'
 import type { ElementId } from './elements.ts'
@@ -383,6 +384,7 @@ export async function buildBody(bytes: ArrayBuffer, from: 'site' | 'device'): Pr
     const { made, missing, extra } = dress(file, shared)
     const askew = rigProblem(made.rest)
     if (askew) return [{ ...about, note: askew }, null]
+    await fitPictures(made.proto, matchMedia('(pointer: coarse)').matches)
     if (about.clips) made.moves = await unpackMoves(bytes).catch(() => null)
     const heavy = about.triangles > 150_000 || about.megabytes > 45 ? ' It is heavy: phones may struggle with it.' : ''
     const remark = extra + heavy

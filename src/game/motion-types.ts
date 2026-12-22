@@ -8,7 +8,7 @@
  */
 import type { ClipFeet, PoseClip } from './motion-clip.ts'
 import type { Pose } from './motion-pose.ts'
-import type { Bend, RoleId } from './motion-roles.ts'
+import type { Bend, ExtraId, RoleId } from './motion-roles.ts'
 import type { RigRest } from './motion-rig.ts'
 
 // ---- clips -------------------------------------------------------------------------------------------------
@@ -59,6 +59,8 @@ export interface MotionLibrary {
   named(name: string): MotionClip | null
   /** the role is played by an exported clip, not a stand-in */
   real(role: RoleId): boolean
+  /** a clip an export brought beside the 100 (`EXTRAS` in motion-roles.ts), cut to what the game does with it, or null */
+  extra(id: ExtraId): MotionClip | null
   /** counts goes up when clips are added (a pack arrives late): whoever keeps a MotionClip should ask again */
   readonly version: number
 }
@@ -184,6 +186,8 @@ export interface ManifestCharacter {
   file: string
   /** what it bends (any number of them), empty = whoever wants it */
   bends: readonly Bend[]
+  /** it wears no clothes of its own yet, only a training suit */
+  plain?: boolean
 }
 
 export interface Manifest {

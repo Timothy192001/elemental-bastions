@@ -12,8 +12,8 @@ import type { RoleId } from './motion-roles.ts'
 import type { MotionEvent, MotionInput, MotionPlace } from './motion-types.ts'
 
 const DEG = 180 / Math.PI
-interface Fs { readFileSync(p: URL | string): Uint8Array; readdirSync(p: string): string[] }
-const node = (globalThis as unknown as { process: { getBuiltinModule(n: string): Fs; memoryUsage(): { heapUsed: number }; env: Record<string, string | undefined> } }).process
+interface Fs { readFileSync(p: URL | string): Uint8Array; readdirSync(p: string): string[]; existsSync(p: string): boolean }
+const node = (globalThis as unknown as { process: { getBuiltinModule(n: string): Fs; memoryUsage(): { heapUsed: number }; argv: string[]; exit(code: number): never } }).process
 const fs = node.getBuiltinModule('node:fs')
 const open = (p: URL | string) => {
   const b = fs.readFileSync(p)
@@ -21,8 +21,12 @@ const open = (p: URL | string) => {
 }
 const read = (name: string) => open(new URL(`../../public/models/rigged/${name}.glb`, import.meta.url))
 const files = [read('captain_anims'), read('bending_anims')]
-// FORGE=<folder> plays the same scenes with an export's own packs (<folder>/packs/*.glb and its animation-manifest.json)
-const forge = node.env.FORGE
+// a folder plays the same scenes with an export's own packs (<folder>/packs/*.glb and its animation-manifest.json)
+const forge = node.argv[2]
+if (forge && !fs.existsSync(`${forge}/packs`)) {
+  console.log(`motion-graph: no packs in ${forge}`)
+  node.exit(0)
+}
 const packs = forge ? fs.readdirSync(`${forge}/packs`).filter((n) => n.endsWith('.glb')).map((n) => open(`${forge}/packs/${n}`)) : []
 const told = forge ? mergeManifests([parseManifest(JSON.parse(new TextDecoder().decode(fs.readFileSync(`${forge}/animation-manifest.json`))))]) : null
 const lib = buildLibrary(files[0].rest!, [...packs.map((f) => ({ from: 'pack' as const, rest: f.rest!, scale: f.scale, clips: f.clips })), ...files.map((f) => ({ from: 'game' as const, rest: f.rest!, scale: f.scale, clips: f.clips }))], told)
@@ -149,12 +153,17 @@ class Fighter {
   jump(up: number, x = 0, z = 0, speed = 0): this {
     return this.do({ kind: 'jump' }).fly(up, x, z, speed)
   }
-  /** Through the air and down again. */
-  fly(up: number, x = 0, z = 0, speed = 0): this {
+  /** Through the air and down again; `twice`: with a second jump near the top. */
+  fly(up: number, x = 0, z = 0, speed = 0, twice = 0): this {
     const i = this.input
     i.vy = up
     i.grounded = false
     for (;;) {
+      if (twice && i.vy < 1) {
+        i.vy = twice
+        twice = 0
+        this.do({ kind: 'jump', again: true })
+      }
       i.vy -= 20 * this.dt
       i.y += i.vy * this.dt
       if (i.y <= 0) break
@@ -294,6 +303,7 @@ const scenes: Record<string, (f: Fighter) => void> = {
   'thrown into the air': (f) => f.go(0.4).do({ kind: 'knockback', seconds: 0.5 }).do({ kind: 'flung' }).fly(6.4).go(1.6),
   'a running jump': (f) => f.go(0.5, 0, 1, RUN).jump(7.2, 0, 1, RUN).go(0.7, 0, 1, RUN),
   'a standing jump': (f) => f.go(0.4).jump(7.2).go(0.8),
+  'a jump on top of a jump, earth and water': (f) => f.go(0.4).do({ kind: 'jump' }).fly(7.2, 0, 0, 0, 7).go(0.8).set({ bend: 'water' }).go(0.8).do({ kind: 'jump' }).fly(7.2, 0, 0, 0, 7).go(0.8),
   'evades': (f) => f.go(0.4).do({ kind: 'evade', role: 'dash.l' }).go(0.4, 1, 0, 7).go(0.4).do({ kind: 'evade', role: 'dodge.spin' }).go(0.6).do({ kind: 'evade', role: 'backflip' }).go(2),
 }
 const verbose = !!(globalThis as unknown as { process: { env: Record<string, string> } }).process.env.VERBOSE

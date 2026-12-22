@@ -7,7 +7,7 @@
  *
  *   parseManifest / parseSidecar -> mergeManifests -> fitManifest (against the clips really in the files) -> rolesFrom
  */
-import { ROLES, guessRole, isRole, nameWords, type Bend, type RoleId } from './motion-roles.ts'
+import { ROLES, extraFor, guessRole, isRole, nameWords, type Bend, type RoleId } from './motion-roles.ts'
 import type { ClipMark, Manifest, ManifestCharacter, ManifestClip } from './motion-types.ts'
 
 type Obj = Record<string, unknown>
@@ -606,6 +606,9 @@ function readClips(v: unknown, file: string | null, r: Reading, key: string | nu
 /** Keys of a manifest that never hold clips. */
 const NOT_CLIPS = /^(version|schema|fps|frame|first|start|generat|export|creat|date|author|tool|source|rig|skeleton|bones|joints|axes|axis|coord|space|units?|meta|notes?|credits?|licen[cs]e|characters?|fighters?|models?|bodies|avatars?|packs?|files?|roles_?missing|missing|counts?|totals?|summary|textures?|materials?)/i
 
+/** The parts of a figure that are the figure itself, and the suit it is given until it has clothes. */
+const BARE = /^(skin|body|head|face|eyes?|hair|brows?|eyebrows?|lashes|eyelashes|teeth|tongue|nails|beard|(under|body|training)?_?suit|underwear)$/i
+
 function readCharacters(v: unknown, out: ManifestCharacter[], notes: string[]): void {
   const one = (x: unknown, key: string | null): void => {
     if (typeof x === 'string') {
@@ -620,7 +623,12 @@ function readCharacters(v: unknown, out: ManifestCharacter[], notes: string[]): 
       notes.push(`The character ${name ? `"${name}"` : 'without a name'} names no .glb file, so it was left out.`)
       return
     }
-    out.push({ id: idFrom(textOf(f, 'id|key|slug') ?? name!), name: name!, file, bends: bendsOf(find(f, 'bends|bend|bending|elements|element|styles|style|disciplines|kits|kit')?.value) })
+    const parts = find(f, 'parts')?.value
+    const plain = Array.isArray(parts) && parts.length > 0 && parts.every((x) => typeof x === 'string' && BARE.test(x.trim()))
+    out.push({
+      id: idFrom(textOf(f, 'id|key|slug') ?? name!), name: name!, file, bends: bendsOf(find(f, 'bends|bend|bending|elements|element|styles|style|disciplines|kits|kit')?.value),
+      ...(plain ? { plain } : {}),
+    })
   }
   if (Array.isArray(v)) v.forEach((x) => one(x, null))
   else if (isObj(v) && !fileOf(fieldsOf(v, false)) && Object.values(v).some((x) => isObj(x) || (typeof x === 'string' && isGlbName(x)))) for (const [k, x] of Object.entries(v)) one(x, k)
@@ -813,8 +821,26 @@ export function sayList(names: readonly string[], most = 4): string {
   return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 }
 
-/** Whether a manifest means this file: its place, or only its name when the folders were moved about. */
-export const sameFile = (a: string, b: string): boolean => tidyPath(a).toLowerCase() === tidyPath(b).toLowerCase() || baseName(a).toLowerCase() === baseName(b).toLowerCase()
+/**
+ * The file a manifest means: the one at that place, or, when the folders were moved about, the one of that name whose
+ * folders agree the most (`packs/fire.glb` is never `fighters/fire.glb` while both are there).
+ */
+export function fileMeant<T>(name: string, files: readonly T[], path: (f: T) => string): T | undefined {
+  const folders = (p: string): string[] => [...tidyPath(p).toLowerCase().split('/').slice(0, -1), baseName(p).toLowerCase()].reverse()
+  const want = folders(name)
+  let best: T | undefined
+  let most = 0
+  for (const f of files) {
+    const has = folders(path(f))
+    let n = 0
+    while (n < want.length && n < has.length && want[n] === has[n]) n++
+    if (n > most) {
+      most = n
+      best = f
+    }
+  }
+  return best
+}
 
 /**
  * The manifest against what is really in the files: every clip there once, by its exact name in the GLB, with the
@@ -827,7 +853,7 @@ export function fitManifest(m: Manifest, found: readonly FoundClips[]): Manifest
   const used = new Set<(typeof all)[number]>()
   const pick = (c: ManifestClip, same: (a: string) => boolean) => {
     const those = all.filter((x) => !used.has(x) && same(x.name))
-    return (c.file && those.find((x) => sameFile(x.file, c.file!))) || those[0]
+    return (c.file && fileMeant(c.file, those, (x) => x.file)) || those[0]
   }
   const clips: ManifestClip[] = []
   const lost: string[] = []
@@ -915,7 +941,7 @@ export function rolesFrom(manifest: Manifest | null, clipNames: readonly string[
     const guess = said?.role ? null : guessRole(clip)
     if (said?.role) bids.push({ clip, role: said.role, sure: 1000, version: versionOf(clip), spare: false })
     else if (guess) bids.push({ clip, role: guess.role, sure: guess.sure, version: versionOf(clip), spare: said?.spare ?? POLISHED.test(plainName(clip)) })
-    else if (!nameWords(clip).some((w) => /^(chain|mirror|mirrored)$/.test(w))) unknown.push(clip)
+    else if (!extraFor(clip) && !nameWords(clip).some((w) => /^(chain|mirror|mirrored)$/.test(w))) unknown.push(clip)
   }
   bids.sort((a, b) => Number(a.spare) - Number(b.spare) || b.sure - a.sure || b.version - a.version)
   const roles = new Map<RoleId, string>()

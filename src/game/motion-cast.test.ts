@@ -13,25 +13,36 @@ import type { Bend } from './motion-roles.ts'
   const v68 = c('v68', ['earth', 'stone', 'water', 'ice'])
   const all = [v68, c('fire', ['fire']), c('water', ['water']), c('earth', ['earth']), c('monk')]
   // Trial 2's player: V68 whenever it is there, whichever side
-  assert.equal(pickCharacter(all, 'earth', true), 'v68')
-  assert.equal(pickCharacter(all, 'water', true), 'v68')
+  assert.equal(pickCharacter(all, 'earth', 'player'), 'v68')
+  assert.equal(pickCharacter(all, 'water', 'player'), 'v68')
   // everyone else: their element's own, never V68
-  assert.equal(pickCharacter(all, 'water', false, 'v68'), 'water')
-  assert.equal(pickCharacter(all, 'fire', false), 'fire')
-  assert.equal(pickCharacter(all, 'air', false), null, 'the game has its own captain for air')
-  assert.equal(pickCharacter([v68], 'water', false, 'v68'), null)
-  assert.equal(pickCharacter([v68], 'earth', false), null)
+  assert.equal(pickCharacter(all, 'water', 'foe', 'v68'), 'water')
+  assert.equal(pickCharacter(all, 'fire', 'foe'), 'fire')
+  assert.equal(pickCharacter(all, 'air', 'foe'), null, 'the game has its own captain for air')
+  assert.equal(pickCharacter([v68], 'water', 'foe', 'v68'), null)
+  assert.equal(pickCharacter([v68], 'earth', 'foe'), null)
+  // the bending library's five: V68 is its stone bender. In Trial 2 it is earth, on either side of the fight
+  const five = [c('air', ['air']), c('earth', ['earth']), c('fire', ['fire']), c('stone', ['stone']), c('water', ['water'])]
+  assert.deepEqual([pickCharacter(five, 'earth', 'player'), pickCharacter(five, 'water', 'foe', 'stone')], ['stone', 'water'])
+  assert.deepEqual([pickCharacter(five, 'water', 'player'), pickCharacter(five, 'earth', 'foe', 'water')], ['water', 'stone'])
+  assert.equal(pickCharacter(five, 'earth', 'foe', 'stone'), 'earth', 'stone against stone: two different people')
+  // the Trial's people keep their outfits until a character has clothes of its own; V68 stays in Trial 2
+  const suits = five.map((x) => ({ ...x, plain: x.id !== 'stone' }))
+  for (const el of ['earth', 'water', 'fire', 'air'] as const) assert.equal(pickCharacter(suits, el, 'trial'), null, el)
+  assert.equal(pickCharacter([...suits.filter((x) => x.id !== 'fire'), c('fire', ['fire'])], 'fire', 'trial'), 'fire')
+  assert.equal(pickCharacter(all, 'earth', 'trial'), 'earth')
+  assert.equal(pickCharacter([v68], 'earth', 'trial'), null)
   // never the same one twice
-  assert.equal(pickCharacter([c('water', ['water'])], 'water', false, 'water'), null)
+  assert.equal(pickCharacter([c('water', ['water'])], 'water', 'foe', 'water'), null)
   // no V68: the player's element, then one for whoever wants it
-  assert.equal(pickCharacter(all.slice(1), 'earth', true), 'earth')
-  assert.equal(pickCharacter([c('monk')], 'earth', true), 'monk')
-  assert.equal(pickCharacter([c('fire', ['fire'])], 'earth', true), null)
+  assert.equal(pickCharacter(all.slice(1), 'earth', 'player'), 'earth')
+  assert.equal(pickCharacter([c('monk')], 'earth', 'player'), 'monk')
+  assert.equal(pickCharacter([c('fire', ['fire'])], 'earth', 'player'), null)
   // a broken file is passed over
-  assert.equal(pickCharacter([c('v68', [], 'bad'), c('earth', ['earth'])], 'earth', true), 'earth')
+  assert.equal(pickCharacter([c('v68', [], 'bad'), c('earth', ['earth'])], 'earth', 'player'), 'earth')
   // the specialist before the one that does everything
-  assert.equal(pickCharacter([c('sage', ['earth', 'water', 'fire', 'air']), c('fire', ['fire'])], 'fire', false), 'fire')
-  assert.equal(pickCharacter([], 'earth', true), null)
+  assert.equal(pickCharacter([c('sage', ['earth', 'water', 'fire', 'air']), c('fire', ['fire'])], 'fire', 'foe'), 'fire')
+  assert.equal(pickCharacter([], 'earth', 'player'), null)
 }
 
 // ---- where the library moves the bodies

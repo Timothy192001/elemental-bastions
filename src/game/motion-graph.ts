@@ -401,8 +401,10 @@ class Graph implements FullGraph {
         break
       }
       case 'jump': {
-        const m = lib.get('jump')
-        this.jump.set(m, this.path(m), e.again ? m.clip.duration * 0.25 : 0, 1)
+        // (a water bender's second jump rides up a column of water, where an export has that clip)
+        const col = e.again && (this.bend === 'water' || this.bend === 'ice') ? lib.extra('water.column') : null
+        const m = col ?? lib.get('jump')
+        this.jump.set(m, this.path(m), e.again && !col ? m.clip.duration * 0.25 : 0, 1)
         this.air = true
         this.airT = e.again ? 0.1 : 0
         this.apex.t = 0

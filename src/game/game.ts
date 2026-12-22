@@ -2484,7 +2484,7 @@ export class Game {
     const duelish = isDuelMode(this.mode.id)
     // the motion library moves both fighters of the two Trials; character-forge's characters are worn there (motion-stage.ts)
     this.motion.on = libraryMode(this.mode.id, forgeStatus().state === 'ready')
-    const worn = this.motion.on ? this.motion.character(id, bends) : null
+    const worn = this.motion.on ? this.motion.character(id, bends ? 'player' : 'trial') : null
     const own = this.motion.body(worn, id)
     if (duelish) this.setupDuel(player, worn) // combat-depth 35 (and Trial)
     const tf = this.duelFoe as Fighter | null // set by setupDuel
@@ -9535,7 +9535,7 @@ export class Game {
     if (!this.duelHud) this.duelHud = new DuelHud(this.hud)
     const el = this.duelPick.el
     const s = DUEL.start
-    const theirs = this.motion.on ? this.motion.character(el, false, worn) : null
+    const theirs = this.motion.on ? this.motion.character(el, this.mode.id === 'trial2' ? 'foe' : 'trial', worn) : null
     const body = this.motion.body(theirs, el)
     if (this.mode.id === 'trial2') {
       // Trial 2: stone against water; both have the same health and speed (bending-fight.ts)
@@ -14142,8 +14142,9 @@ export class Game {
         // the exported characters both fighters wear, and every clip of the motion library worked out for them
         if (s.mode === 'trial') await Promise.race([this.motion.load(), this.sleep(LOAD.warmCap * 1000)])
         if (libraryMode(s.mode, forgeStatus().state === 'ready')) {
-          const mine = this.motion.character(id, s.mode === 'trial2')
-          const theirs = this.motion.character(parseFoe(s.duel?.foe ?? 'fire', 'fire').el, false, mine)
+          const two = s.mode === 'trial2'
+          const mine = this.motion.character(id, two ? 'player' : 'trial')
+          const theirs = this.motion.character(parseFoe(s.duel?.foe ?? 'fire', 'fire').el, two ? 'foe' : 'trial', mine)
           const breath = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
           await Promise.race([this.motion.ready([mine, theirs], breath), this.sleep(LOAD.warmCap * 1000)])
         }

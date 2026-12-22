@@ -156,6 +156,12 @@ export const ROLES: readonly Role[] = [...table('move', MOVE), ...table('defend'
 
 const BY_ID = new Map<string, Role>(ROLES.map((r) => [r.id, r]))
 
+/** Clips an export may bring beside the 100, with the one thing the game does with each. */
+export const EXTRAS = {
+  'water.column': { title: 'Rising water column', use: "a water bender's second jump", words: 'water rising column | rising water column | water column rise | water column | rising column' },
+} as const
+export type ExtraId = keyof typeof EXTRAS
+
 export function roleById(id: string): Role | null {
   return BY_ID.get(id) ?? null
 }
@@ -195,6 +201,13 @@ export function nameWords(name: string): string[] {
     .toLowerCase()
     .split(/[^a-z\d]+/)
     .filter((w) => w && !/^v\d+$/.test(w) && !/^(anim|clip|eb|armature|bend|bendws)$/.test(w))
+}
+
+/** Which clip beside the 100 a name means, or null. */
+export function extraFor(name: string): ExtraId | null {
+  const had = nameWords(name).join(' ')
+  for (const id of Object.keys(EXTRAS) as ExtraId[]) if (EXTRAS[id].words.split('|').some((w) => w.trim() === had)) return id
+  return null
 }
 
 interface Pattern {

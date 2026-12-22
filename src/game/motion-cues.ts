@@ -48,6 +48,16 @@ export function showCue(k: CueKit, kind: CueKind, x: number, y: number, z: numbe
     case 'splash':
       k.water.splash(x, y, z, 0.35 + 0.6 * size, ground, y - ground < 0.4)
       return
+    case 'column':
+      // water shoots up from the ground to the feet it carries, and falls back round them
+      for (let i = k.water.count(26 + 16 * size); i > 0; i--) {
+        const u = Math.random()
+        const a = Math.random() * Math.PI * 2
+        const r = 0.34 - 0.2 * u
+        k.fx.droplet(x + Math.cos(a) * r, ground + u * Math.max(0.2, y - ground), z + Math.sin(a) * r, Math.cos(a) * some(0.1, 0.8), some(3, 6.5) * (1 - 0.35 * u), Math.sin(a) * some(0.1, 0.8), ground, some(6, 11), some(0.5, 0.9))
+      }
+      k.water.splash(x, ground + 0.05, z, 0.5 + 0.4 * size, ground, true)
+      return
     case 'ice':
       k.water.shatter(x, y, z, 0.3 + 0.5 * size, ground)
       return

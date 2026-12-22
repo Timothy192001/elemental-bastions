@@ -7,7 +7,7 @@
  * `lookInside` and `sortDrop` are pure (the build, tools/forge/check.ts and the tests use them too).
  */
 import { glbProblem, isGlb, packProblem, readGlb } from './bending-glb.ts'
-import { baseName, idFrom, mergeManifests, parseManifest, parseSidecar, readJson, sameFile, tidyPath } from './motion-manifest.ts'
+import { baseName, fileMeant, idFrom, mergeManifests, parseManifest, parseSidecar, readJson, tidyPath } from './motion-manifest.ts'
 import { nameWords, type Bend } from './motion-roles.ts'
 import type { Manifest } from './motion-types.ts'
 
@@ -62,6 +62,8 @@ export interface DropCharacter {
   name: string
   /** what it bends; empty = whoever wants it */
   bends: readonly Bend[]
+  /** only a training suit so far (as its manifest says) */
+  plain?: boolean
   /** its file, and others of the same character to try when that one cannot be used */
   files: DropFile[]
 }
@@ -103,12 +105,12 @@ export function sortDrop(files: readonly DropFile[], manifest: Manifest = mergeM
   const notes: string[] = []
   const packs: DropFile[] = []
   const bodies: DropFile[] = []
-  const named = (f: DropFile) => manifest.characters.find((c) => sameFile(c.file, f.path))
+  const named = (f: DropFile) => fileMeant(f.path, manifest.characters, (c) => c.file)
   // some packs bring the mannequin they were made on: a body, but not one to wear
   const mannequin = (f: DropFile) => f.info.kind === 'body' && f.info.clips.length > 0 && !named(f) && !BODY_PLACE.test(f.path) && (PACK_PLACE.test(f.path) || PACK_NAME.test(baseName(f.path)))
   const people = files.some((f) => f.info.kind === 'body' && !mannequin(f))
   // a pack picked on this device stands in for the site's of the same name
-  const newer = new Set(files.filter((f) => f.from === 'device' && !f.info.problem).map((f) => baseName(f.path).toLowerCase()))
+  const newer = new Set(files.filter((f) => f.from === 'device' && !f.info.problem && (f.info.kind === 'pack' || mannequin(f))).map((f) => baseName(f.path).toLowerCase()))
   for (const f of files) {
     const { kind, problem } = f.info
     if (f.from === 'site' && (kind === 'pack' || mannequin(f)) && newer.has(baseName(f.path).toLowerCase())) continue
@@ -123,9 +125,9 @@ export function sortDrop(files: readonly DropFile[], manifest: Manifest = mergeM
   }
 
   const characters: DropCharacter[] = []
-  const put = (id: string, name: string, bends: readonly Bend[], f: DropFile) => {
+  const put = (id: string, name: string, bends: readonly Bend[], f: DropFile, plain = false) => {
     const c = characters.find((x) => x.id === id)
-    if (!c) characters.push({ id, name, bends, files: [f] })
+    if (!c) characters.push({ id, name, bends, files: [f], ...(plain ? { plain } : {}) })
     else {
       c.files.push(f)
       if (!c.bends.length) c.bends = bends
@@ -142,7 +144,7 @@ export function sortDrop(files: readonly DropFile[], manifest: Manifest = mergeM
     // one body picked on this device is the character, whatever its file is called
     const one = f.from === 'device' && mine.length === 1
     if (one || id === 'v68' || (!v68 && isV68(id))) put('v68', one && !isV68(id) ? plain : 'V68', who?.bends ?? [], f)
-    else put(id, who?.name ?? plain, who?.bends.length ? who.bends : bendsFrom(plain), f)
+    else put(id, who?.name ?? plain, who?.bends.length ? who.bends : bendsFrom(plain), f, who?.plain)
   }
   // V68 first, then in the manifest's order, then as they lie
   const rank = (c: DropCharacter): number => {
@@ -151,7 +153,7 @@ export function sortDrop(files: readonly DropFile[], manifest: Manifest = mergeM
     return i < 0 ? manifest.characters.length : i
   }
   characters.sort((a, b) => rank(a) - rank(b))
-  const gone = manifest.characters.filter((c) => !bodies.some((f) => sameFile(c.file, f.path)))
+  const gone = manifest.characters.filter((c) => !bodies.some((f) => named(f) === c))
   if (gone.length) notes.push(`The manifest names ${gone.length > 1 ? 'characters whose files are' : 'a character whose file is'} not there: ${gone.map((c) => `${c.name} (${c.file})`).join(', ')}.`)
   return { characters, packs, manifest, told: files.some((f) => f.info.kind === 'notes' && !f.info.problem), notes }
 }
@@ -301,20 +303,35 @@ function dropped(k: Kept, url: string): DropFile {
 }
 
 /**
- * Keep these files on this device. Several at once are a whole new set and take the place of everything kept so far; a
- * single one only takes the place of its own kind (a new body for the old, a pack for the one of the same name). False
- * when this browser would not keep them.
+ * What stays of the files kept on this device when new ones are picked, and the names the new ones are kept under. They
+ * take the place of what was kept of their own kind, so an export that lies in folders can be picked folder by folder
+ * (the packs, then the fighters, then the manifest); a single pack only takes the place of the one with its name.
  */
+export function shelve<K extends { name: string; info: FileInfo }>(had: readonly K[], files: readonly { name: string; info: FileInfo }[]): { stays: K[]; names: string[] } {
+  const kinds = new Set(files.map((f) => f.info.kind))
+  const one = files.length === 1 && files[0].info.kind === 'pack' ? baseName(files[0].name).toLowerCase() : null
+  const stays = had.filter((k) => !kinds.has(k.info.kind) || (one !== null && baseName(k.name).toLowerCase() !== one))
+  const taken = new Set(stays.map((k) => k.name))
+  const names = files.map((f) => {
+    // (`fire.glb` the pack and `fire.glb` the fighter: the second one gets its kind in front)
+    let name = f.name
+    for (let i = 1; taken.has(name); i++) name = `${f.info.kind}${i > 1 ? i : ''}/${f.name}`
+    taken.add(name)
+    return name
+  })
+  return { stays, names }
+}
+
+/** Keep these files on this device (`shelve`). False when this browser would not keep them. */
 export async function keepFiles(files: readonly PickedFile[]): Promise<boolean> {
   try {
     const shelf = await caches.open(SHELF)
     const had = await shelfList(shelf)
-    const one = files.length === 1 ? files[0] : null
-    const stays = one ? had.filter((k) => (one.info.kind === 'pack' ? k.name !== one.name : k.info.kind !== one.info.kind)) : []
-    if (!one || one.info.kind === 'body') await shelf.delete(SHELF_V68)
+    const { stays, names } = shelve(had, files)
+    if (files.some((f) => f.info.kind === 'body')) await shelf.delete(SHELF_V68)
     for (const k of had) if (!stays.includes(k)) await shelf.delete(shelfUrl(k.name))
-    for (const f of files) await shelf.put(shelfUrl(f.name), new Response(f.bytes, { headers: { 'content-type': f.info.kind === 'notes' ? 'application/json' : 'model/gltf-binary' } }))
-    const now: Kept[] = [...files.map((f) => ({ name: f.name, bytes: f.bytes.byteLength, info: f.info })), ...stays]
+    for (const [i, f] of files.entries()) await shelf.put(shelfUrl(names[i]), new Response(f.bytes, { headers: { 'content-type': f.info.kind === 'notes' ? 'application/json' : 'model/gltf-binary' } }))
+    const now: Kept[] = [...files.map((f, i) => ({ name: names[i], bytes: f.bytes.byteLength, info: f.info })), ...stays]
     await shelf.put(SHELF_LIST, new Response(JSON.stringify(now), { headers: { 'content-type': 'application/json' } }))
     return true
   } catch {

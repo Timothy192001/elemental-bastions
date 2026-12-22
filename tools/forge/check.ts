@@ -14,7 +14,8 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import { readGlb, rigProblem } from '../../src/game/bending-glb.ts'
-import { clipFeet, framePose, sampleRoot, toPoseClip, travels, type PoseClip } from '../../src/game/motion-clip.ts'
+import { clipFeet, cutClip, framePose, sampleRoot, toPoseClip, travels, type PoseClip } from '../../src/game/motion-clip.ts'
+import { fitToGame } from '../../src/game/motion-fit.ts'
 import { lookInside, manifestOf, sortDrop, type DropFile } from '../../src/game/motion-files.ts'
 import { readMotion, splitGlb } from '../../src/game/motion-glb.ts'
 import { kitFor, kitNotes } from '../../src/game/motion-kit.ts'
@@ -22,7 +23,7 @@ import { mergeManifests, parseManifest, plainName, sayList } from '../../src/gam
 import { quatApart } from '../../src/game/motion-math.ts'
 import { makeJoints, makePose, placeJoints } from '../../src/game/motion-pose.ts'
 import { BONE, BONE_COUNT, BONES, FINGER_START, restPoint, type RigRest } from '../../src/game/motion-rig.ts'
-import { ROLES, roleById, type RoleId } from '../../src/game/motion-roles.ts'
+import { EXTRAS, extraFor, ROLES, roleById, type RoleId } from '../../src/game/motion-roles.ts'
 import type { ManifestClip } from '../../src/game/motion-types.ts'
 import { forgeFiles } from './vite-forge.ts'
 
@@ -42,6 +43,8 @@ export interface ForgeCheck {
   moves: { role: RoleId; title: string; group: string; clip: string | null; file: string | null; seconds: number | null }[]
   real: number
   standIns: number
+  /** clips beside the 100 that have a use of their own */
+  extras: { clip: string; title: string; use: string }[]
   /** what would not play at all */
   broken: string[]
   /** what plays, but should be looked at */
@@ -96,7 +99,7 @@ function picturesOf(data: ArrayBuffer): { count: number; largest: number } {
  * What the feet of a clip do wrong. `under`: the deepest a sole goes below the floor. `slide`: how far the figure skates,
  * that is, both feet (or the only one that is down) move over the floor at once; a low step beside a standing foot is none.
  */
-function feet(c: PoseClip, rest: RigRest): { under: number; at: number; slide: number; from: number; to: number } {
+function feet(c: PoseClip, rest: RigRest, first = 0): { under: number; at: number; slide: number; from: number; to: number } {
   const p = makePose()
   const j = makeJoints()
   const out = { under: 0, at: 0, slide: 0, from: 0, to: 0 }
@@ -105,7 +108,7 @@ function feet(c: PoseClip, rest: RigRest): { under: number; at: number; slide: n
   let had: number[] | null = null
   let since = 0
   let far = 0
-  for (let f = 0; f < c.frames; f++) {
+  for (let f = first; f < c.frames; f++) {
     framePose(p, c, f)
     placeJoints(j, p, rest, FINGER_START)
     const s = Math.sin(c.root[f * 4 + 3])
@@ -241,7 +244,9 @@ export async function checkForge(folder: string, who?: string): Promise<ForgeChe
         note('Travel otherwise than the manifest says (the game goes by the clip)', `${c.name} (${say(r)} in the clip; ${say(c.travel)} in the manifest)`)
       }
     }
-    const f = feet(m.clip, m.rest)
+    // (a landing's fall is not measured: the game cuts in where the feet are down, and stands them on the floor there)
+    const from = fitToGame(role.id, m.clip, c.fx, c.cancel, c.hold).from
+    const f = feet(from ? cutClip(m.clip, c.name, from, m.clip.duration) : m.clip, m.rest)
     if (f.under > LIMIT.under && !GLIDES.test(role.id)) note('Put a foot under the floor', `${c.name} (${cm(f.under)}, frame ${f.at})`)
     if (f.slide > LIMIT.slide && !GLIDES.test(role.id) && (travels(m.clip) || !loops)) note('Skate over the floor', `${c.name} (${cm(f.slide)}, frames ${f.from} to ${f.to})`)
   }
@@ -253,7 +258,12 @@ export async function checkForge(folder: string, who?: string): Promise<ForgeChe
       const c = by.get(kit.picks.roles.get(r.id) ?? '') ?? whole.get(r.id) ?? null
       return { role: r.id, title: r.title, group: r.group, clip: c?.name ?? null, file: c?.file ?? null, seconds: c?.seconds ?? null }
     }),
-    real: kit.real.size, standIns: ROLES.length - kit.real.size, broken, look,
+    real: kit.real.size, standIns: ROLES.length - kit.real.size,
+    extras: kit.manifest.clips.flatMap((c) => {
+      const x = extraFor(c.name)
+      return x ? [{ clip: c.name, title: EXTRAS[x].title, use: EXTRAS[x].use }] : []
+    }),
+    broken, look,
   }
 }
 
@@ -273,6 +283,7 @@ export function sayCheck(r: ForgeCheck): string {
     out.push('', `  ${title} (${rows.filter((m) => m.clip).length} of ${rows.length})`)
     for (const m of rows) out.push(`    ${m.role.padEnd(26)}${m.title.padEnd(28)}${m.clip ? `${m.clip}  ${m.seconds!.toFixed(2)} s` : '- stand-in'}`)
   }
+  if (r.extras.length) out.push('', '  Beside the 100', ...r.extras.map((x) => `    ${''.padEnd(26)}${x.title.padEnd(28)}${x.clip}: ${x.use}`))
   if (r.look.length) out.push('', 'To look at:', ...r.look.map((l) => `  - ${l}`))
   if (r.broken.length) out.push('', 'These would not play:', ...r.broken.map((l) => `  x ${l}`))
   else out.push('', r.look.length ? 'Nothing here stops the game from using it.' : 'All good.')
