@@ -344,7 +344,7 @@ import {
 import { DEFAULT_MAP, arenaHeart, currentMap, fortressHeart, getMap, mapList, normalizeMap, registerMap, useMap, type MapDef } from './maps.ts'
 import { HOLLOW_CITADEL, MAP_DEFS, mapFromQuery } from './map-defs.ts'
 import { bootStage, liftLoad, loadingUp, matchStage, showMatchLoad } from './loading-screen.ts'
-import { LOAD, captainsFor, settled } from './load-plan.ts'
+import { LOAD, captainsFor, settleWaited, settled } from './load-plan.ts'
 import { wearing } from './samurai.ts'
 import { ARENA, arenaGates, arenaSpawn, arenaWay, type ArenaDef } from './arena.ts'
 import { BACKDROP_FAR, FAR_LOOK } from './backdrop.ts'
@@ -14158,11 +14158,10 @@ export class Game {
           mark('packs')
         }
         if (libraryMode(s.mode, forgeStatus().state === 'ready')) {
-          const two = s.mode === 'trial2'
-          const mine = this.motion.character(id, two ? 'player' : 'trial')
-          const theirs = this.motion.character(parseFoe(s.duel?.foe ?? 'fire', 'fire').el, two ? 'foe' : 'trial', mine)
+          const mine = this.motion.character(id, 'trial')
+          const both = s.mode === 'trial2' ? this.bendWear(id) : [mine, this.motion.character(parseFoe(s.duel?.foe ?? 'fire', 'fire').el, 'trial', mine)]
           const breath = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
-          await Promise.race([this.motion.ready([mine, theirs], breath), this.sleep(LOAD.warmCap * 1000)])
+          await Promise.race([this.motion.ready(both, breath), this.sleep(LOAD.warmCap * 1000)])
         }
         mark('motion')
       }
@@ -14184,9 +14183,10 @@ export class Game {
       this.holdFrames = 0
       let inAt = 0
       let made = false
+      const s0 = performance.now()
       for (;;) {
         const now = performance.now()
-        const waited = (now - t0) / 1000
+        const waited = settleWaited((now - t0) / 1000, (now - s0) / 1000)
         const pending = this.captainsPending()
         if (pending > 0) inAt = 0
         else if (!inAt) {
@@ -14240,9 +14240,17 @@ export class Game {
     return this.trialPreload
   }
 
-  /** The two Trials: fetch the clips and, for Trial 2, the character that is worn (menu: remembered or its tile opened). */
-  private preloadBending(body = true): Promise<void> {
-    return this.motion.load(body)
+  /** The two Trials: fetch the clips and, for Trial 2, the characters both fighters wear (menu: remembered or its tile opened). */
+  private async preloadBending(body = true): Promise<void> {
+    await this.motion.load(body)
+    if (!body || this.phase !== 'menu') return
+    this.motion.ahead(this.bendWear(sideFor('trial2', this.setupPanel?.side ?? this.setupFor)))
+  }
+
+  /** Trial 2: the exported characters the player of this side and their foe wear (null: the game's own captain). */
+  private bendWear(id: ElementId): (string | null)[] {
+    const mine = this.motion.character(id, 'player')
+    return [mine, this.motion.character(id === 'water' ? 'earth' : 'water', 'foe', mine)]
   }
 
   /** Whose figure this captain is. */

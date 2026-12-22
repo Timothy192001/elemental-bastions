@@ -70,14 +70,19 @@ export class MotionStage {
     return pickCharacter(forgeStatus().characters, el, who, taken)
   }
 
+  /** Start fetching and making these characters, for the match that is probably next. */
+  ahead(ids: readonly (string | null)[]): void {
+    for (const id of new Set(ids)) if (id !== null) void forgeReady(id).catch(() => false)
+  }
+
   /** Everything a match needs is in: these characters (null = the game's captains) and their clips, worked out ahead.
    *  Never rejects: a clip that cannot be worked out must not keep a match from starting. */
   async ready(ids: readonly (string | null)[], breath: () => Promise<void>): Promise<void> {
     try {
-      for (const id of new Set(ids)) {
-        const ok = await forgeReady(id)
-        if (ok) this.library(id)
-      }
+      const all = [...new Set(ids)]
+      // (every body is asked for at once, not after the packs: a clip that comes late flows into a running match, a body does not)
+      const come = await Promise.all(all.map((id) => forgeReady(id)))
+      all.forEach((id, i) => come[i] && this.library(id))
       while (this.shelf && !this.shelf.warm(24)) await breath()
     } catch (e) {
       console.warn('The motion library is not ready:', e)

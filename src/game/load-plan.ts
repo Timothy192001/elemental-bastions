@@ -89,6 +89,14 @@ export function settled(v: SettleView): boolean {
   return v.lastMs <= LOAD.smoothMs || v.frames >= LOAD.settleMax || (v.quiet ?? 0) >= LOAD.settleQuiet
 }
 
+/**
+ * `waited` for a match, from its whole loading time and the time since it began to settle (seconds): however long the
+ * downloads before took, the first frames keep a few seconds of their own.
+ */
+export function settleWaited(total: number, since: number): number {
+  return Math.min(total, LOAD.matchCap - LOAD.settleQuiet - 1 + since)
+}
+
 /** Elements whose captains a match needs before it starts: one on one, the two fighters; otherwise all four. */
 export function captainsFor(duelish: boolean, player: string, foe: string | null, all: readonly string[]): string[] {
   if (duelish) return foe && foe !== player ? [player, foe] : [player]
