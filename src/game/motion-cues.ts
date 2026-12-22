@@ -48,16 +48,23 @@ export function showCue(k: CueKit, kind: CueKind, x: number, y: number, z: numbe
     case 'splash':
       k.water.splash(x, y, z, 0.35 + 0.6 * size, ground, y - ground < 0.4)
       return
-    case 'column':
+    case 'column': {
       // water shoots up from the ground to the feet it carries, and falls back round them
-      for (let i = k.water.count(26 + 16 * size); i > 0; i--) {
-        const u = Math.random()
+      const h = Math.max(0.4, y - ground)
+      const at = (u: number, use: (px: number, py: number, pz: number, ox: number, oz: number) => void): void => {
         const a = Math.random() * Math.PI * 2
-        const r = 0.34 - 0.2 * u
-        k.fx.droplet(x + Math.cos(a) * r, ground + u * Math.max(0.2, y - ground), z + Math.sin(a) * r, Math.cos(a) * some(0.1, 0.8), some(3, 6.5) * (1 - 0.35 * u), Math.sin(a) * some(0.1, 0.8), ground, some(6, 11), some(0.5, 0.9))
+        const r = 0.32 - 0.18 * u
+        use(x + Math.cos(a) * r, ground + u * h, z + Math.sin(a) * r, Math.cos(a), Math.sin(a))
       }
-      k.water.splash(x, ground + 0.05, z, 0.5 + 0.4 * size, ground, true)
+      for (let i = k.water.count(24 + 18 * size); i > 0; i--) {
+        const u = Math.random()
+        at(u, (px, py, pz, ox, oz) => k.fx.spray(px, py, pz, ox * 0.3, some(4, 8) * (1 - 0.45 * u), oz * 0.3, some(0.3, 0.55), some(12, 20)))
+      }
+      for (let i = k.water.count(5 + 5 * size); i > 0; i--) at(Math.random(), (px, py, pz, ox, oz) => k.smoke.mist(px, py, pz, ox * 0.3, some(0.8, 2.2), oz * 0.3, some(0.5, 0.9), some(16, 26)))
+      for (let i = k.water.count(8 + 8 * size); i > 0; i--) at(Math.random(), (px, py, pz, ox, oz) => k.fx.droplet(px, py, pz, ox * some(0.5, 1.6), some(2, 5), oz * some(0.5, 1.6), ground, some(2.4, 4), 0.8))
+      k.water.splash(x, ground + 0.05, z, 0.3 + 0.3 * size, ground, true)
       return
+    }
     case 'ice':
       k.water.shatter(x, y, z, 0.3 + 0.5 * size, ground)
       return

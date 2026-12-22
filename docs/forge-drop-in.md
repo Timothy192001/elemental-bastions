@@ -4,16 +4,21 @@ Put what `character-forge` exports into **`public/models/forge/`**, publish as u
 edit: the build looks into the folder (and its subfolders) and tells the game what is there. Take files out again and
 the game goes back to what it has: every one of the 100 animations has a stand-in, so nothing is ever missing.
 
+What is there now is character-forge's whole bending library, copied as it was built (`README.txt` in the folder says
+from which commit and how to make a newer one):
+
 ```
 public/models/forge/
-  animation-manifest.json      what each clip is: its role, effect frames, windows (see below)
-  characters/V68.glb           a character (any name; one file each)
-  characters/fire.glb          ... more of them
-  packs/locomotion.glb         clips without a body: any number of files, any names
-  packs/earth_stone.glb
+  animation-manifest.json      what each clip is: its effect frames, windows, travel (see below)
+  packs/locomotion.glb         clips without a body: 100 in six files (locomotion, defence, earth_stone, water_ice, fire, air)
+  fighters/stone.glb           V68, the hooded stone bender; and earth, water, fire, air
+  fighters/fighters.json       who bends what, and what they wear
+  game/first_version.glb       three older clips under the game's first names
+  clips.json                   the forge's own measurements (the game does not need them)
 ```
 
-Folder names are free. A character file may carry clips itself, and everything may sit in one GLB.
+File and folder names are free. A character file may carry clips itself, and everything may sit in one GLB. Two files may
+have the same name in different folders (`packs/fire.glb`, `fighters/fire.glb`): the manifest's paths tell them apart.
 
 Check an export before publishing (says which of the 100 roles it fills and what is wrong, in plain lines):
 
@@ -26,8 +31,10 @@ It reads the files the way the game does, and also an export that is not dropped
 loops that do not close, feet under the floor, a figure that skates. `-- --for fire` shows another character's table,
 `-- --json` is for scripts. It ends with an error only when something would not play at all.
 
-To try an export on one phone or computer without publishing anything: in Trial 2's row **Your character** pick all of
-its files at once (characters, packs and the manifest). They stay on that device until **Remove**.
+To try an export on one phone or computer without publishing anything: in Trial 2's row **Your character** pick its files
+(characters, packs and the manifest), all at once or one folder after the other: new packs take the place of the packs
+picked before, new characters of the characters, and a single pack only of the one with its name. They stay on that
+device until **Remove**.
 
 ## The files
 
@@ -40,6 +47,8 @@ its files at once (characters, packs and the manifest). They stay on that device
   body bones (fingers may be missing: then the hands stay stiff), bones whose own axes point another way than the shared
   skeleton's, more than 1.5 million triangles or 160 MB. A pack that cannot be read loses only itself. Aim for 60,000
   triangles and 25 MB for a character; GitHub takes no file over 100 MB.
+- **Pictures** up to 2048 pixels are as sharp as the game can show. A phone gets each one at half its size (1024 at
+  most): the hooded V68's 24 pictures take 37 MB of its memory that way instead of 146.
 - **Root motion** goes on `root` (or the armature); the game takes it out of the pose and moves the fighter by it.
 
 ## animation-manifest.json
@@ -88,9 +97,16 @@ its files at once (characters, packs and the manifest). They stay on that device
 `animations/water_stone/metadata`), effect frames in the animations' `extras`. All of them may be there at once; the
 manifest has the first word.
 
-**Who wears what.** Whoever bends something in `bends` gets that character. Without a manifest the file's name decides
-(`Fire_Samurai.glb` bends fire, `V68.glb` is V68). A character without `bends` is worn by everyone who has none of their
-own; where there is no character at all the game's samurai play the packs' clips.
+**Who wears what.** `bends` says what a character bends (`element` does as well; without either, the file's name:
+`Fire_Samurai.glb` bends fire).
+
+- **Trial 2:** the player wears a character called V68 when there is one, else the one of their element, else one that
+  says nothing about elements; the foe wears the one of its element. For earth the *stone* bender comes first: in the
+  bending library that is the hooded V68. Where there is no character the game's samurai play the packs' clips.
+- **Trial:** its four people have outfits made for them, so they only give way to a character with clothes of its own.
+  A character whose `parts` (in its manifest) are no more than a body and a `Suit` keeps waiting; the clips play on the
+  Trial's people all the same. V68 and the stone bender belong to Trial 2.
+- The other modes keep the game's own captains and movements.
 
 **What wins** when something is there twice: files picked on the device, then this folder, then the older place
 `public/models/V68.glb`; a clip with a `role` before one whose name was read; then the newer version (`_v03` before
@@ -105,6 +121,9 @@ own; where there is no character at all the game's samurai play the packs' clips
 | Earth & stone (22) | `earth.splitstone` `earth.wall` `earth.slab` `earth.slab.charged` · `earth.gauntlets` (rock on) `earth.gauntlets.uppercut` `earth.gauntlets.hook` `earth.gauntlets.hammer` · `stone.block` `stone.spikes` `stone.spikes.line` · `stone.ride.mount` `stone.ride.surf` `stone.ride.leanL` `stone.ride.leanR` `stone.ride.dismount` · `earth.stomp` `earth.boulder` `earth.fissure` `earth.pillar` `earth.shield` `earth.finisher` |
 | Water & ice (18) | `water.jet` `water.jet.sweep` · `ice.wall` · `ice.spikes` `ice.spikes.barrage` · `water.tide.sphere` `water.tide.surge` · `water.whip.1` `water.whip.2` `water.whip.3` `water.whip.4` · `ice.nova` `water.surf` `water.ring` `water.heal` `water.mist` `ice.prison` `water.finisher` |
 | Fire & air (18) | `fire.jab.l` `fire.jab.r` `fire.kick` `fire.arc.l` `fire.arc.r` `fire.dash` `fire.ball` `fire.lightning` `fire.finisher` · `air.push` `air.cyclone` `air.scooter` `air.leap` `air.slam` `air.blade` `air.vacuum` `air.deflect` `air.emote` |
+
+**Beside the 100** the game knows one more clip: `Water_Rising_Column` (marks `column`, `top`) is a water bender's second
+jump, up a column of water. Any other clip without a role is left alone, and the checker says so.
 
 ## Effect names the moves know
 
@@ -150,8 +169,8 @@ for these. Each needs one mark: its blow (any name; the first effect frame count
 These names work on **every** clip, also on a walk, a stop or a landing. The game sets them off on exactly the marked
 frame, at the feet or at the hands:
 
-`dust` · `grit` · `crack ground` · `flame` · `spark` · `splash` · `frost` · `mist` · `gust` · `leaves` · `swish` (sound) ·
-`step` (sound) · `shake` (camera) · `hit stop`
+`dust` · `grit` · `crack ground` · `flame` · `spark` · `splash` · `column` (of water) · `frost` · `mist` · `gust` ·
+`leaves` · `swish` (sound) · `step` (sound) · `shake` (camera) · `hit stop`
 
 Say where and how much in the same name: `big dust`, `flame hand r`, `small splash left hand`.
 

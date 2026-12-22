@@ -1,0 +1,7 @@
+The fighters and movements in this folder come from Timothy192001/character-forge, which says of its sources:
+
+All third-party assets are CC0 (free for any use, no credit required):
+- MakeHuman's body, targets, skins, hair and clothes, from the MakeHuman project and the MPFB add-on
+- Quaternius: Universal Animation Library 1 and 2, Universal Base Characters
+
+Everything else was made for that project.
