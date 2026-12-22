@@ -299,11 +299,14 @@ import { DUEL, newDuel, parseFoe, ringPush, roundLabel, stepDuel, timeLeft, toWi
 import { DuelHud } from './duel-hud.ts' // combat-depth 35
 // Trial 2 (Stone and Tide): the twelve bending moves
 import { BendRunner, type BendStick, type BendStrike } from './bending-run.ts'
-import { planBook, type PlanBook } from './bending.ts'
 import { BEND_MOVES, type BendMoveId } from './bending-moves.ts'
 import { FIGHT, type BlowEffect } from './bending-fight.ts'
 import { bendGuide, bendHint, type BendDevice } from './bending-input.ts'
-import { bendPose, bodyPart, dropV68, forgetV68, loadBendPack, loadV68, pickV68, v68Body, v68Book, v68Status } from './bending-body.ts'
+import { bendPose, bodyPart, dropV68, v68Status } from './bending-body.ts'
+import { ownLegs } from './motion-drive.ts'
+import { dropForge, forgeChoice, forgeStatus, forgetForge, loadForge, pickForge } from './motion-loader.ts'
+import { libraryMode } from './motion-cast.ts'
+import { MotionStage } from './motion-stage.ts'
 import { dojoRead, type DojoRead } from './dojo.ts' // combat-depth 36
 import { DojoHud } from './dojo-hud.ts' // combat-depth 36
 import { ENDING, END_PARTICLES, canEnd, canGroundFinish, endDamage, endMove, type EndMove } from './finisher.ts' // combat-depth 28
@@ -1113,10 +1116,11 @@ export class Game {
   private duelPick: DuelFoe = { el: 'fire', rival: false }
   private duelHud: DuelHud | null = null
   private duelCallT = 0
-  // Trial 2 (bending-run.ts): built when it is first started. `bendBook`: the timing the clip pack asks for; an early
-  // Punch press is kept for `bendPunch` s; `bendLift`: the camera looks over cover standing between the two
+  // the 100-clip motion library and the characters of character-forge (motion-stage.ts)
+  private motion!: MotionStage
+  // Trial 2 (bending-run.ts): built when it is first started. An early Punch press is kept for `bendPunch` s; `bendLift`:
+  // the camera looks over cover standing between the two
   private bending: BendRunner | null = null
-  private bendBook: PlanBook = planBook()
   private bendStick: BendStick = { x: 0, z: 0, sprint: false, jump: false }
   private bendPunch = 0
   private bendPunchWas = false
@@ -1557,6 +1561,22 @@ export class Game {
     })
     this.fight = new CombatRunner(this.fightHost()) // combat-depth 3
     this.glances = new Glances(this.fx, this.fire, heightAt, (x, z) => this.airFar(x, z))
+    this.motion = new MotionStage({
+      kit: { fx: this.fx, smoke: this.smokeFx, fire: this.fire, water: this.water, earth: this.earth, air: this.air },
+      ground: heightAt,
+      step: (cap, x, z, size) => {
+        const f = this.wearer(cap)
+        if (f) this.footstep(f, size > 0.8 ? 'land' : size > 0.5 ? 'run' : 'walk', x, z)
+      },
+      swish: (cap, _x, _y, _z, size) => {
+        const f = this.wearer(cap)
+        if (f) this.audio.cut(size > 0.8 ? 'spin' : 'thrust', 0.12, f.role === 'player' ? undefined : this.soundAt(f))
+      },
+      shake: (x, z, size) => this.earthShake(x, z, size),
+      stop: (cap, size) => {
+        if (this.wearer(cap)?.role === 'player') this.feel.hitStop(0.02 + 0.06 * size)
+      },
+    })
     this.kit = new KitRunner(this.scene, this.kitHost(), {
       fx: this.fx, smoke: this.smokeFx, fire: this.fire, water: this.water, earth: this.earth, air: this.air, audio: this.audio,
     })
@@ -1776,13 +1796,10 @@ export class Game {
       },
       // Trial 2: the character dropped into the game (V68.glb), or one picked on this device
       character: {
-        status: () => {
-          const v = v68Status()
-          return { ready: v.state === 'ready', busy: v.state === 'loading', mine: v.from === 'device', note: v.note }
-        },
-        load: async () => void (await loadV68()),
-        pick: async () => void (await pickV68()),
-        forget: async () => void (await forgetV68()),
+        status: forgeChoice,
+        load: async () => void (await loadForge()),
+        pick: async () => void (await pickForge()),
+        forget: async () => void (await forgetForge()),
       },
     })
     const statsBtn = document.createElement('button')
@@ -2464,7 +2481,11 @@ export class Game {
     } else if (this.assault) this.seedAssault()
     else for (const faction of ORDER) this.seedArmy(faction)
     const duelish = isDuelMode(this.mode.id)
-    if (duelish) this.setupDuel(player) // combat-depth 35 (and Trial)
+    // the motion library moves both fighters of the two Trials; character-forge's characters are worn there (motion-stage.ts)
+    this.motion.on = libraryMode(this.mode.id, forgeStatus().state === 'ready')
+    const worn = this.motion.on ? this.motion.character(id, bends) : null
+    const own = this.motion.body(worn, id)
+    if (duelish) this.setupDuel(player, worn) // combat-depth 35 (and Trial)
     const tf = this.duelFoe as Fighter | null // set by setupDuel
     this.trialBeat = this.mode.id === 'trial' && tf ? newBeat(tf.reach, this.skillName(tf), Math.random) : null
     this.trialBusy = this.trialBlocked = this.trialWhiff = false
@@ -2520,8 +2541,6 @@ export class Game {
     this.musicWanted = true
     this.music.setMuted(this.audio.muted)
     this.tryStartMusic()
-    // Trial 2: the character dropped into the game, when there is one (V68.glb)
-    const own = bends ? v68Body() : null
     if (own) wearCaptain(player.figure, own)
     else void tryWearGlb(player.figure, id)
     if (touch) enterPlayMode()
@@ -2882,7 +2901,7 @@ export class Game {
   }
 
   /** `look`: an ally hero (Last Stand 9.3) who wears a full captain of that element and has a captain's stats. */
-  private spawnFighter(faction: ElementId, role: Role, x: number, z: number, yaw: number, look?: ElementId, opts?: { skin?: ElementId; cls?: ClassId }): Fighter {
+  private spawnFighter(faction: ElementId, role: Role, x: number, z: number, yaw: number, look?: ElementId, opts?: { skin?: ElementId; cls?: ClassId; /** wears this one instead of its element's captain */ body?: Captain | null }): Fighter {
     const def = ELEMENTS[look ?? faction]
     const hero = role === 'player' || !!look
     // class (MASTER_PLAN 5.4): the player's from the match setup, bots' from the mix
@@ -3016,7 +3035,8 @@ export class Game {
     // start() as before). Soldiers stand a touch smaller than captains.
     fig.root.scale.setScalar((hero ? 1 : 0.94) * CLASSES[cls].scale)
     fig.root.userData.baseScale = fig.root.scale.x
-    if (look) void tryWearGlb(fig, look)
+    if (opts?.body) wearCaptain(fig, opts.body)
+    else if (look) void tryWearGlb(fig, look)
     else if (!hero) {
       // drawn by the crowd (8.3); if its bake fails, the soldier wears its own full captain as before
       makeCrowd(fig)
@@ -4251,6 +4271,7 @@ export class Game {
         // Step 42: running into a low wall vaults it (the vault carries you; nothing else moves you meanwhile)
         if (!this.stepVault(f, dt)) {
           this.stepPlayerMove(f, dt)
+          this.tellWish(f, it, sprinting)
           const [sx, sz] = this.stepInVel(f, dt)
           this.wallHit(f, this.nearCircles(f.x, f.z))
           const slid = slideVelocity(f.x, f.z, f.mv.vx + f.kx + sx, f.mv.vz + f.kz + sz, f.radius, this.nearCircles(f.x, f.z))
@@ -4429,6 +4450,7 @@ export class Game {
         if (beat && it.flight === null && f.mv.flying) stopFlight(f.mv)
         else stopFlight(f.mv)
         stepMove(f.mv, it, dt)
+        this.tellWish(f, it, false)
         this.classDodge(f)
         if (f.mv.slid && f.mv.charging) this.startCharge(f)
         if (f.mv.flightStarted || f.mv.flying) this.botFlightFx(f, dt)
@@ -6938,6 +6960,7 @@ export class Game {
   private animateCaptain(f: Fighter, dt: number): void {
     const anim = f.figure.anim
     if (!anim) return
+    this.motion.drive(anim) // (the two Trials: from its first picture on, the motion library moves this body)
     // the Harmonist's all-element look (9.5); the medallion and the punches follow the element in use
     if (((f.role === 'player' && this.harmonist) || f.hero === 'harmonist') && anim.root.userData.harmEl !== f.bendEl) harmonizeCaptain(anim, f.bendEl)
     // the Hollow Legion's look on a lent or worn captain (9.4); off again when the captain goes back to the pool
@@ -7034,7 +7057,7 @@ export class Game {
     f.animYaw = f.drawYaw
     s.tumble = f.tumbleT
     // The player's head follows the camera; feet settle onto the slope (player only, for cost).
-    s.groundAt = hero ? heightAt : null
+    s.groundAt = hero || ownLegs(anim) ? heightAt : null
     s.baseY = heightAt(f.x, f.z) - (f.alive ? 0 : bodySink(f.deadT))
     // an enemy within 15 m keeps the idle guard up (MASTER_PLAN 2.3)
     const near = this.nearestFighterNear(f.faction, f.x, f.z, 15)
@@ -7070,9 +7093,16 @@ export class Game {
     // Trial 2: the clip and frame of the bending move under way
     const bent = this.bending?.state(f.id) ?? null
     const show = bent && bendPose(bent, anim)
+    if (show) {
+      show.legs = this.bending!.legs(f.id)
+      show.lean = this.bending!.lean(f.id)
+    }
     s.bend = show && f.alive && this.bending!.shows(f.id) ? show : null
     // (held fast in ice, the body stays as it was)
-    if (!bent || !f.alive || !this.bending!.iced(f.id)) anim.animator.update(dt, s)
+    if (!bent || !f.alive || !this.bending!.iced(f.id)) {
+      anim.animator.update(dt, s)
+      if (f.alive) this.motion.cues(anim, f.drawYaw)
+    }
     f.cast = ''
   }
 
@@ -9495,7 +9525,8 @@ export class Game {
 
   // ---------------- combat-depth 35: Duel mode (D12, duel.ts) ----------------
 
-  private setupDuel(p: Fighter): void {
+  /** `worn`: the exported character the player wears, or null. */
+  private setupDuel(p: Fighter, worn: string | null): void {
     const d = this.setup.duel ?? { foe: 'fire', rounds: 3 as const, standoff: true, dojo: null }
     this.duelPick = parseFoe(d.foe, ORDER.find((e) => e !== p.faction) ?? 'fire')
     if (this.duelPick.el === p.faction && !this.foe(p.faction, this.duelPick.el)) this.duelPick = { el: ORDER.find((e) => e !== p.faction) ?? 'fire', rival: this.duelPick.rival }
@@ -9503,13 +9534,15 @@ export class Game {
     if (!this.duelHud) this.duelHud = new DuelHud(this.hud)
     const el = this.duelPick.el
     const s = DUEL.start
+    const theirs = this.motion.on ? this.motion.character(el, false, worn) : null
+    const body = this.motion.body(theirs, el)
     if (this.mode.id === 'trial2') {
       // Trial 2: stone against water; both have the same health and speed (bending-fight.ts)
-      const f = this.spawnFighter(el, 'skirmish', FIGHT.start, 0, -Math.PI / 2, el, { cls: 'samurai' })
+      const f = this.spawnFighter(el, 'skirmish', FIGHT.start, 0, -Math.PI / 2, el, { cls: 'samurai', body })
       this.duelFoe = f
       p.maxHp = f.maxHp = FIGHT.health
       this.makeBending().begin({
-        player: p, foe: f, books: [(v68Status().state === 'ready' && v68Book()) || this.bendBook, this.bendBook], foeEl: el === 'water' ? 'water' : 'earth',
+        player: p, foe: f, books: [this.motion.book(worn), this.motion.book(theirs)], foeEl: el === 'water' ? 'water' : 'earth',
         skill: normalizeDifficulty(this.setup.difficulty), practice: !!d.dojo, seed: Math.floor(Math.random() * 1e9),
       })
       this.duelRound(true)
@@ -9525,7 +9558,7 @@ export class Game {
       this.labDummy = { id: f.id, behaviour: normalizeBehaviour(d.dojo), t: 0, swings: 0, perils: 0, homeX: f.x, homeZ: f.z }
       this.duelFoe = f
     } else {
-      const f = this.spawnFighter(el, 'skirmish', s.x + DUEL.apart / 2, s.z, -Math.PI / 2, el, { cls: 'samurai' })
+      const f = this.spawnFighter(el, 'skirmish', s.x + DUEL.apart / 2, s.z, -Math.PI / 2, el, { cls: 'samurai', body })
       this.duelFoe = f
       f.damage *= DUEL.foeDamage // smoothness pass (Tim 12 Dec): no more one-second stun from every ordinary blow
       if (this.duelPick.rival) {
@@ -9699,6 +9732,14 @@ export class Game {
     return this.bending
   }
 
+  /** Bodies on the motion library start, stop and turn by where a fighter wants to go, not by where they slide. */
+  private tellWish(f: Fighter, it: MoveIntent, sprint: boolean): void {
+    const m = f.figure.anim?.animator.motion
+    if (!m) return
+    const v = Math.hypot(it.wantX, it.wantZ)
+    m.wish(v > 0.3 ? it.wantX / v : 0, v > 0.3 ? it.wantZ / v : 0, sprint)
+  }
+
   /** One fighter's tick in Trial 2: the runner says what they do, this moves the body by the game's own rules. */
   private bendMove(f: Fighter, dt: number): void {
     const run = this.bending!
@@ -9757,6 +9798,7 @@ export class Game {
     }
     if (me) this.stepPlayerMove(f, dt)
     else stepMove(mv, it, dt)
+    this.tellWish(f, it, d.sprint)
     if (d.y >= 0) {
       // the move holds the feet (the ridden slab, its hop)
       mv.y = d.y
@@ -14088,6 +14130,17 @@ export class Game {
         await this.makeBending().warm(this.renderer, this.scene, this.camera)
         mark('bending')
       }
+      if (s.mode === 'trial2' || s.mode === 'trial') {
+        // the exported characters both fighters wear, and every clip of the motion library worked out for them
+        if (s.mode === 'trial') await Promise.race([this.motion.load(), this.sleep(LOAD.warmCap * 1000)])
+        if (libraryMode(s.mode, forgeStatus().state === 'ready')) {
+          const mine = this.motion.character(id, s.mode === 'trial2')
+          const theirs = this.motion.character(parseFoe(s.duel?.foe ?? 'fire', 'fire').el, false, mine)
+          const breath = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
+          await Promise.race([this.motion.ready([mine, theirs], breath), this.sleep(LOAD.warmCap * 1000)])
+        }
+        mark('motion')
+      }
       if (s.mode === 'stand' || s.mode === 'assault') {
         matchStage('muster')
         await this.warmLegion()
@@ -14158,7 +14211,12 @@ export class Game {
 
   /** Trial 2: fetch the bending clips and look for the character file (menu: Trial 2 remembered or its tile opened). */
   private preloadBending(): Promise<void> {
-    return Promise.all([loadBendPack().then((book) => void (this.bendBook = book)), loadV68()]).then(() => undefined)
+    return this.motion.load()
+  }
+
+  /** Whose figure this captain is. */
+  private wearer(cap: Captain): Fighter | undefined {
+    return this.fighters.find((f) => f.figure.anim === cap)
   }
 
   /** Last Stand or Fortress Siege (the Legion garrison) is chosen (being played, or the remembered setup on the menu). */
@@ -14253,13 +14311,15 @@ export class Game {
       // Step 38: strafing in the fight stance turns the legs toward the move (or backpedals)
       let hip = 0
       f.strafeBack = false
-      if ((f.role === 'player' ? this.strafeLock : this.bending?.on) && f.mv.grounded && Math.hypot(f.mv.vx, f.mv.vz) > STRAFE.minSpeed) {
+      // (a body of the motion library strafes on its own legs)
+      const legsOwn = ownLegs(fig.anim)
+      if (!legsOwn && (f.role === 'player' ? this.strafeLock : this.bending?.on) && f.mv.grounded && Math.hypot(f.mv.vx, f.mv.vz) > STRAFE.minSpeed) {
         const legs = strafeLegs(Math.atan2(f.mv.vx, f.mv.vz) - f.drawYaw)
         hip = legs.hip
         f.strafeBack = legs.back
       }
       const dh = Math.atan2(Math.sin(hip - f.hipYaw), Math.cos(hip - f.hipYaw))
-      f.hipYaw += dh * (1 - Math.exp(-STRAFE.ease * animDt))
+      f.hipYaw += legsOwn ? dh : dh * (1 - Math.exp(-STRAFE.ease * animDt))
       fig.root.rotation.y = f.drawYaw + f.hipYaw + (this.bending?.spin(f.id) ?? 0)
       // Step 26.1: a big hit squashes the body for a moment (feet stay on the ground: the root is at the feet)
       const base = (fig.root.userData.baseScale as number | undefined) ?? fig.root.scale.x
@@ -14315,7 +14375,7 @@ export class Game {
           f.bank += (want - f.bank) * (1 - Math.exp(-8 * animDt))
         }
         f.prevYaw = f.drawYaw
-        fig.twist.rotation.z = f.bank
+        fig.twist.rotation.z = legsOwn ? 0 : f.bank
       }
       if (f.guard > 0 && f.alive) fig.root.visible = Math.sin(time * 26) > 0
       else fig.root.visible = true
@@ -15676,6 +15736,15 @@ export class Game {
         /** Trial 2: what is known of the character dropped into the game (V68.glb). */
         v68() {
           return { ...v68Status(), worn: !!self.player()?.figure.anim && self.mode.id === 'trial2' && v68Status().state === 'ready' }
+        },
+        /** The motion library and character-forge's files (motion-stage.ts): what is loaded and what both bodies do now. */
+        motionInfo() {
+          return self.motion.info([self.player(), self.duelFoe].flatMap((f) => (f ? [{ name: f.role === 'player' ? 'me' : 'foe', cap: f.figure.anim ?? null }] : [])))
+        },
+        /** Drop the files at these addresses into the game, as if they had been picked on this device. */
+        async forgeDrop(urls: string[]) {
+          const files = await Promise.all(urls.map(async (u) => new File([await (await fetch(u)).blob()], u.split('/').pop()!)))
+          return dropForge(files)
         },
         /** Trial 2: wear the character file at this address (as if it had been picked on this device). */
         async v68Drop(url: string) {

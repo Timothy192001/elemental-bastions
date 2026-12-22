@@ -19,6 +19,7 @@ import { CaptainAnimator, CaptainLod, HandRig, captainClips, type BendShow, type
 import type { ElementId } from './elements.ts'
 import { KATA_HIT } from './move-anim.ts'
 import { measureBody } from './motion-body.ts'
+import { isRole } from './motion-roles.ts'
 import { chooseFiles, dropKept, fetchGlb, keepFiles, openPicked, readDrop, type DropFile } from './motion-files.ts'
 import type { RigRest } from './motion-rig.ts'
 import { unpackMoves, type Moves } from './motion-unpack.ts'
@@ -162,7 +163,9 @@ export function bendPose(s: BendState, cap: Captain): BendShow | null {
   const show = k.show
   show.serial = s.serial
   show.lift = leapHeight(k, s, s.plan, s.id, cap)
-  if (k.has.has(at.clip)) {
+  // (a body on the motion library has every clip of its packs and all 100 roles)
+  const lib = cap.animator.motion?.body.lib
+  if (lib ? isRole(at.clip) || lib.named(at.clip) : k.has.has(at.clip)) {
     show.clip = at.clip
     show.t = frameTime(at.frame)
     return show

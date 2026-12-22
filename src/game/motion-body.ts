@@ -155,6 +155,11 @@ export class LibraryShelf {
   private made: { id: string | null; has: Set<LibrarySource>; lib: FullLibrary }[] = []
   private readonly game: LibrarySource[] = []
 
+  /** The measurements of the body the game's own clips were made on: its captains are all built like it. */
+  get rest(): RigRest | null {
+    return this.game[0]?.rest ?? null
+  }
+
   /** The game's own clips, for every body. */
   add(source: LibrarySource): void {
     this.game.push(source)

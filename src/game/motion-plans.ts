@@ -430,6 +430,28 @@ export function bookFrom(exported: readonly PlanClip[], others: readonly ClipInf
   return { book, made }
 }
 
+/** A library clip under the name of its role, with its blow marked: what a stand-in needs for a follow-up. */
+export function standInClip(m: MotionClip, role: RoleId): PlanClip {
+  const c = planClip(m)
+  return { ...c, name: role, role, fx: c.fx.length ? c.fx : [{ t: m.strike, name: 'blow' }] }
+}
+
+/**
+ * The same book with its follow-ups timed on the clips that will really be shown (`get`: the library's clip for a role,
+ * stand-ins too): the rock goes when that body's hands let it go. What the export has timed itself stays as it is.
+ */
+export function timeFollows(book: PlanBook, get: (role: RoleId) => PlanClip | null): PlanBook {
+  const out = { ...book }
+  for (const id of Object.keys(book) as BendMoveId[]) {
+    const f = BEND_FOLLOW[id]
+    if (!f || (book[id].next && book[id].next!.clip !== f.plan.clip)) continue
+    const c = get(f.role)
+    const next = c && followFrom(id, c)
+    if (next) out[id] = { ...book[id], next }
+  }
+  return out
+}
+
 /** The same clip for the other side: one of its own when the export has it, else the library turns it round itself. */
 function mirrorOf(name: string, clips: readonly PlanClip[]): string {
   const own = cleanClipName(name).replace(/_v\d+$/i, '').toLowerCase()
