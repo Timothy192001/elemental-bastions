@@ -1,5 +1,6 @@
 // From the game to the motion graph: node --experimental-strip-types src/game/motion-drive.test.ts
 import assert from 'node:assert/strict'
+import { CUT_HIT } from './attack-flow.ts'
 import type { CaptainState } from './captain.ts'
 import { COMBOS } from './combo.ts'
 import type { ElementId } from './elements.ts'
@@ -167,7 +168,7 @@ for (const el of ELS) {
     let landed = -1
     for (let t = 0; t < hit.dur; t += 1 / 60) {
       s.comboT = t
-      d.cut = 'Kata_Punch'
+      d.cut = { clip: 'Kata_Punch', to: 0.48 }
       d.update(1 / 60, s)
       const m = h.input.move!
       if (t === 0) {
@@ -203,9 +204,16 @@ for (const el of ELS) {
   const s = standing()
   d.update(1 / 60, s)
   s.comboStep = 1
-  d.cut = 'Punch_Cross'
+  s.comboDur = 0.5
+  d.cut = { clip: 'Punch_Cross', to: 0.6 }
   d.update(1 / 60, s)
   assert.equal(h.input.move!.clip, 'Punch_Cross')
+  s.comboT = (COMBOS.fire[1].hitAt / COMBOS.fire[1].dur) * s.comboDur
+  d.update(1 / 60, s)
+  near(h.input.move!.t, CUT_HIT.Punch_Cross, 1e-6, 'struck where that clip strikes')
+  s.comboT = s.comboDur
+  d.update(1 / 60, s)
+  assert.ok(h.input.move!.t <= 0.6 + 1e-9, 'and not on into its next blow')
 }
 
 // going any way while it faces another: the figure's own left and forward, read off its node

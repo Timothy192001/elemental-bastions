@@ -758,7 +758,7 @@ export class CaptainAnimator {
     up.updateWorldMatrix(true, false)
     m.follow(up.matrixWorld.elements, dt)
     m.element = this.element
-    m.cut = s.comboStep >= 0 ? CUTS[this.element][s.comboStep].clip : ''
+    m.cut = s.comboStep >= 0 ? CUTS[this.element][s.comboStep] : null
     m.update(dt, s)
     // what glow, face, hands and the test hooks ask about
     this.bendOn = m.casting

@@ -4,6 +4,7 @@
  * what has just happened (a jump, a hit, a fall). Knows every kata and combo of the game and which of the 100 roles shows
  * it best; where a role has no exported clip the kata itself plays. Pure, tested in motion-drive.test.ts.
  */
+import { CUT_HIT } from './attack-flow.ts'
 import type { CaptainState } from './captain.ts'
 import { COMBOS } from './combo.ts'
 import type { ElementId } from './elements.ts'
@@ -216,8 +217,8 @@ export class MotionDrive {
   readonly place: DrivePlace = { x: 0, y: 0, z: 0, yaw: 0, ground: (x, z) => this.ground(x, z), vx: 0, vz: 0, wishX: 0, wishZ: 0, sprint: false }
   /** the element it bends with now (the Harmonist changes it) */
   element: ElementId
-  /** the clip of the combo blow under way, from captain.ts's `CUTS` */
-  cut = ''
+  /** the game's own clip for the combo blow under way and how far into it it goes, from captain.ts's `CUTS` */
+  cut: { readonly clip: string; readonly to: number } | null = null
 
   /** for the medallion, the face and the hands */
   casting = false
@@ -483,7 +484,7 @@ export class MotionDrive {
       const late = shown ? shown.strike - lead * DRIVE.pace[1] : 0
       const rushed = !!shown && late > shown.strike * DRIVE.rushed
       const pick = shown && real && !(rushed && own) ? shown : (own ?? shown)
-      f = pick ? { clip: pick === own ? kata : role!, strike: pick === own ? (KATA_HIT[kata] ?? pick.strike) : pick.strike, length: pick.clip.duration } : null
+      f = pick ? { clip: pick === own ? kata : role!, strike: pick === own ? (CUT_HIT[kata] ?? KATA_HIT[kata] ?? pick.strike) : pick.strike, length: pick.clip.duration } : null
       this.found.set(key, f)
     }
     return f
@@ -523,8 +524,10 @@ export class MotionDrive {
       const bot = step === 0 && Math.abs(s.comboDur - DRIVE.swing.dur) < 1e-3
       const lead = bot ? DRIVE.swing.hitAt : (hit.hitAt / hit.dur) * s.comboDur
       const role = COMBO_ROLE[this.element][step % 4]
-      const f = this.clipFor(this.cut || 'Kata_Punch', role, lead)
-      if (f) this.begin('combo', `${step}`, f.clip, strikePlan(f.strike, f.length, lead, s.comboDur))
+      const kata = this.cut?.clip ?? 'Kata_Punch'
+      const f = this.clipFor(kata, role, lead)
+      // (some of the game's clips go on into another blow after the one that is meant)
+      if (f) this.begin('combo', `${step}`, f.clip, strikePlan(f.strike, f.clip === kata && this.cut ? Math.min(f.length, this.cut.to) : f.length, lead, s.comboDur))
     }
     this.lastStep = step
 
