@@ -279,7 +279,8 @@ function namedWindow(f: Fields, which: keyof typeof WINDOWS, c: Clock): [number,
   // hit_start_frame and hit_end_frame as two keys
   for (const k of WINDOWS[which].split('|').slice(0, 4)) {
     const a = find(f, FROM.split('|').map((w) => k + w).join('|'))
-    const b = find(f, TO.split('|').map((w) => k + w).join('|'))
+    // ("hit_stop" without a "hit_start" is the short freeze on a hit)
+    const b = find(f, TO.split('|').filter((w) => a || which !== 'hit' || w !== 'stop').map((w) => k + w).join('|'))
     if (!a && !b) continue
     const t0 = a ? timeOf(a.value, a.unit, c) : 0
     const t1 = b ? timeOf(b.value, b.unit, c) : null
@@ -421,7 +422,7 @@ export const idFrom = (name: string): string => baseName(name).toLowerCase().rep
 const NAME = 'clipname|clip|animationname|animation|actionname|action|glbname|name|id|key'
 /** An object with one of these is about a clip, not a box of clips. */
 const TELLS = new Set(
-  `${NAME}|role|roleid|loop|looping|loops|isloop|loopflag|${LENGTH}|frames|framecount|${FX_KEYS}|${WINDOWS.hit}|${WINDOWS.cancel}|${WINDOWS.combo}|${TRAVEL}|stamina|staminacost|cooldown`.split('|'),
+  `${NAME}|role|roleid|loop|looping|loops|isloop|loopflag|${LENGTH}|frames|framecount|${FX_KEYS}|${WINDOWS.hit}|${WINDOWS.cancel}|${WINDOWS.combo}|${TRAVEL}|stamina|staminacost|cooldown|shake|camerashake|screenshake|hitstop|hitpause|freezeframes`.split('|'),
 )
 const CLIPS = 'clips|animations|actions|motions|moves|library|entries|items|animationclips|cliplist'
 const LISTS = `${CLIPS}|children|members`
@@ -440,6 +441,28 @@ function cost(x: Field | undefined, c: Clock): number | null {
   const a = amount(x.value)
   if (!a || a.n < 0) return null
   const u = a.unit ?? x.unit
+  return u === 'f' ? a.n / c.fps : u === 'ms' ? a.n / 1000 : a.n
+}
+
+const SHAKE = 'shake|camerashake|screenshake|camshake'
+const HIT_STOP = 'hitstop|hitpause|freeze|hitfreeze|impactpause'
+
+/** How hard the picture shakes (0..1): a share, or a percent when it is above 1. */
+function shakeOf(x: Field | undefined): number | null {
+  if (!x) return null
+  if (x.value === false) return 0
+  const n = isObj(x.value) ? numberOf(find(fieldsOf(x.value, false), 'strength|amount|intensity|power|value|trauma')?.value) : numberOf(x.value)
+  return n === null || n < 0 ? null : Math.min(1, n > 1 ? n / 100 : n)
+}
+
+/** How long the world stands still on the hit (s): a whole number is frames, unless it says otherwise. */
+function pauseOf(x: Field | undefined, c: Clock): number | null {
+  if (!x) return null
+  if (x.value === false) return 0
+  if (isObj(x.value)) return pauseOf(find(fieldsOf(x.value, false), 'frames|seconds|duration|time|length|value|amount'), c)
+  const a = amount(x.value)
+  if (!a || a.n < 0) return null
+  const u = a.unit ?? x.unit ?? (a.n >= 1 ? 'f' : 's')
   return u === 'f' ? a.n / c.fps : u === 'ms' ? a.n / 1000 : a.n
 }
 
@@ -478,6 +501,9 @@ function readClip(o: Obj, key: string | null, file: string | null, r: Reading): 
     combo: namedWindow(f, 'combo', clock),
     stamina: cost(find(f, 'stamina|staminacost|staminause|energy|energycost|cost'), clock),
     cooldown: cost(find(f, 'cooldown|cooldowns|cd|recharge'), clock),
+    shake: shakeOf(find(f, SHAKE)),
+    // ("hit_start" beside it: then "hit_stop" is where the window ends)
+    hitStop: f.has('hitstart') || f.has('hitstartframe') ? pauseOf(find(f, HIT_STOP.replace('hitstop|', '')), clock) : pauseOf(find(f, HIT_STOP), clock),
   })
 }
 
@@ -610,7 +636,7 @@ function frameZero(v: unknown, about = false, deep = 0): boolean {
   }
   if (!isObj(v)) return false
   return Object.entries(v).some(([k, x]) => {
-    if (/root|travel|delta|cost|stamina|cooldown|loop|yaw|sec|time|_s$|^t$|^(id|index|version)$/i.test(k)) return false
+    if (/root|travel|delta|cost|stamina|cooldown|loop|yaw|shake|stop|pause|freeze|sec|time|_s$|^t$|^(id|index|version)$/i.test(k)) return false
     return (about && k === '0') || frameZero(x, about || /fx|effect|event|hit|cancel|combo|window|mark|cue/i.test(k), deep + 1)
   })
 }
@@ -648,7 +674,7 @@ export function mergeManifests(parts: readonly Manifest[]): Manifest {
       clips.set(k, !was ? c : {
         name: was.name, role: was.role ?? c.role, file: was.file ?? c.file, seconds: was.seconds ?? c.seconds, loop: was.loop ?? c.loop, travel: was.travel ?? c.travel,
         fx: was.fx.length ? was.fx : c.fx, hit: was.hit ?? c.hit, cancel: was.cancel ?? c.cancel, combo: was.combo ?? c.combo,
-        stamina: was.stamina ?? c.stamina, cooldown: was.cooldown ?? c.cooldown,
+        stamina: was.stamina ?? c.stamina, cooldown: was.cooldown ?? c.cooldown, shake: was.shake ?? c.shake, hitStop: was.hitStop ?? c.hitStop,
       })
     }
   const characters = new Map<string, ManifestCharacter>()
@@ -735,7 +761,7 @@ export function fitManifest(m: Manifest, found: readonly FoundClips[]): Manifest
       continue
     }
     have.add(k)
-    clips.push({ name: x.name, role: null, file: x.file, seconds: x.seconds, loop: null, travel: null, fx: [], hit: null, cancel: null, combo: null, stamina: null, cooldown: null })
+    clips.push({ name: x.name, role: null, file: x.file, seconds: x.seconds, loop: null, travel: null, fx: [], hit: null, cancel: null, combo: null, stamina: null, cooldown: null, shake: null, hitStop: null })
   }
   if (lost.length && found.length) notes.push(`${words(lost.length, 'clip')} of the manifest ${lost.length === 1 ? 'is' : 'are'} in none of the files: ${sayList(lost)}.`)
   if (late.length) notes.push(`Effect frames or windows after the end of the clip, moved to its end: ${sayList([...new Set(late)])}.`)

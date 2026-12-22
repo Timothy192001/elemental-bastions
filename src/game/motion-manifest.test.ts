@@ -50,7 +50,7 @@ const marks = (c: ManifestClip) => c.fx.map((x) => [Math.round(x.t * 30 + 1), x.
   near(c.travel![2], 0.5)
   near(c.travel![3], Math.PI / 2)
   // only the name must be there
-  assert.deepEqual(clip(m, 'Loco_Walk_Fwd'), { name: 'Loco_Walk_Fwd', role: null, file: null, seconds: null, loop: null, travel: null, fx: [], hit: null, cancel: null, combo: null, stamina: null, cooldown: null })
+  assert.deepEqual(clip(m, 'Loco_Walk_Fwd'), { name: 'Loco_Walk_Fwd', role: null, file: null, seconds: null, loop: null, travel: null, fx: [], hit: null, cancel: null, combo: null, stamina: null, cooldown: null, shake: null, hitStop: null })
 }
 
 // ---- the sidecar the older exports carry ----
@@ -154,6 +154,17 @@ assert.equal(goes('forward a bit'), undefined)
 
 // ---- costs ----
 assert.deepEqual([{ stamina_cost: 18, cooldown_s: 2 }, { cost: { stamina: 18 }, cooldown: '2s' }, { stamina: { cost: 18 }, cooldown_ms: 2000 }, { stamina: 'none', cooldown: 0 }, { stamina: -4 }].map((o) => [one(o).stamina, one(o).cooldown]), [[18, 2], [18, 2], [18, 2], [0, 0], [null, null]])
+
+// ---- shake and hit-stop ----
+{
+  const felt = (o: Record<string, unknown>) => [one(o).shake, one(o).hitStop === null ? null : Math.round(one(o).hitStop! * 1000)]
+  assert.deepEqual([{ shake: 0.4, hit_stop: 0.06 }, { camera_shake: 40, hitstop: 3 }, { screenShake: '40%', freeze_frames: 3 }, { shake: { strength: 0.4 }, hit_pause_ms: 60 }, { shake: 0, hit_stop: false }, { hit_stop_frames: 1.5 }, {}].map(felt), [[0.4, 60], [0.4, 100], [0.4, 100], [0.4, 60], [0, 0], [null, 50], [null, null]])
+  // it is no window of the blow, unless the window's start stands beside it
+  assert.deepEqual([one({ hit_stop: 0.06 }).hit, one({ hit_stop: 3 }).hit], [null, null])
+  assert.deepEqual([win({ hit_start: 22, hit_stop: 30 })[0], one({ hit_start: 22, hit_stop: 30 }).hitStop], [[22, 30], null])
+  const m = mergeManifests([parseManifest({ clips: [{ name: 'A', shake: 0.2 }] }), parseManifest({ clips: [{ name: 'A', shake: 0.9, hit_stop: 0.1 }] })])
+  assert.deepEqual([m.clips[0].shake, m.clips[0].hitStop], [0.2, 0.1])
+}
 
 // ---- where the clips are ----
 const names = (json: unknown) => parseManifest(json).clips.map((c) => `${c.name}${c.role ? `=${c.role}` : ''}${c.file ? `@${c.file}` : ''}`)
