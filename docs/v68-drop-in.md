@@ -1,17 +1,23 @@
 # Putting your V68 character in the game
 
 Trial 2 (Stone and Tide) wears your own character as soon as it finds the file. Until then the game's samurai do the
-same twelve moves, so nothing is ever broken or missing.
+same twelve moves, so nothing is ever broken or missing. For a whole export from `character-forge` (several characters,
+packs of movements, the manifest) see [forge-drop-in.md](forge-drop-in.md): this page is about the one file.
 
 ## Two ways to put it in
 
 **Try it on one phone or computer (nothing is published).** Open Trial 2, find the row **Your character**, tap it and
-pick your `V68.glb`. The game checks the file, wears it at once and keeps it on that device, also with no internet.
-**Remove** takes it away again. Clearing the browser's site data removes it too.
+pick your `V68.glb`, together with its packs of movements and `animation-manifest.json` if you have them (select them
+all at once). The game checks the files, wears the character at once and keeps everything on that device, also with no
+internet. One file picked later replaces only its own kind: a new body keeps the packs, a pack of the same name takes
+the old one's place. **Remove** takes it all away again. Clearing the browser's site data removes it too.
 
-**Put it in the game for everyone.** Save the file as `public/models/V68.glb` (this exact name, capital V) and publish
-as usual. No code changes. Phones pick up a new or changed file the next time they open the game. Delete the file and
-publish again to go back to the samurai. A file picked on a device wins over the published one on that device.
+**Put it in the game for everyone.** Save the file as `public/models/forge/characters/V68.glb`, or as before as
+`public/models/V68.glb` (this exact name, capital V), and publish as usual. No code changes. Phones pick up a new or
+changed file the next time they open the game. Delete the file and publish again to go back to the samurai. A file
+picked on a device wins over the published one on that device.
+
+Before publishing, `npm run forge:check` says what the game will make of it.
 
 If a file cannot be used, the row says why in one line, and the samurai play on.
 
@@ -34,7 +40,7 @@ Aim for about 60,000 triangles and 25 MB or less; phones struggle past 150,000 t
 
 - **Moves that are missing** are played with the samurai's version of the move. A file with no animation at all works
   too. The row lists which moves were filled in.
-- Walking, running, jumping, being hit and falling always come from the game.
+- Walking, running, jumping, being hit and falling come from the game, unless the file or a pack beside it has them.
 - A character that is far too big or small (centimetres), or lies on its back, is scaled and stood up.
 - Legs that would poke through a skirt or a robe in a deep stance are drawn behind the cloth. (Legs that stick out past
   its edge still show: that is for the cloth's weights in Blender.)
@@ -44,7 +50,10 @@ Aim for about 60,000 triangles and 25 MB or less; phones struggle past 150,000 t
 ## If something looks wrong
 
 - *"The skeleton has bones missing (...)"*: the armature was renamed. Give the bones the names above, export again.
+- *"... turned another way ..."*: the names are right, but the bones' own axes are not the shared skeleton's (another
+  program, or another setting for the bone axes on import). Bind the character to the forge's skeleton and export again.
 - *"The file is cut short ..."*: the copy or download stopped half way. Copy it again.
 - The body slides or a move strikes at the wrong moment: the action was exported at another frame rate. Use 30.
-- For people working on the code: the loader is `src/game/bending-body.ts`, the file check `src/game/bending-glb.ts`,
+- For people working on the code: the body is made in `src/game/bending-body.ts`, the file check is
+  `src/game/bending-glb.ts`, finding and keeping files `src/game/motion-loader.ts` and `motion-files.ts`,
   and `tools/shots/body-lab.cjs` takes pictures of every move on any file (`V68=/path/to/file.glb BODIES=v68`).

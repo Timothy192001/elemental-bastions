@@ -21,6 +21,14 @@ Check an export before publishing (says which of the 100 roles it fills and what
 npm run forge:check
 ```
 
+It reads the files the way the game does, and also an export that is not dropped in yet
+(`npm run forge:check -- ../character-forge/exports`). It measures the clips too: travel that differs from the manifest,
+loops that do not close, feet under the floor, a figure that skates. `-- --for fire` shows another character's table,
+`-- --json` is for scripts. It ends with an error only when something would not play at all.
+
+To try an export on one phone or computer without publishing anything: in Trial 2's row **Your character** pick all of
+its files at once (characters, packs and the manifest). They stay on that device until **Remove**.
+
 ## The files
 
 - **GLB** (glTF binary), +Y up, the figure facing the front (+Z in the file, -Y in Blender), feet on the floor, 30
@@ -28,6 +36,10 @@ npm run forge:check
 - **Skeleton:** the shared one (`root`, `pelvis`, `spine_01`-`spine_03`, `neck_01`, `Head`, and per side `_l` / `_r`
   `clavicle`, `upperarm`, `lowerarm`, `hand`, `thigh`, `calf`, `foot`, `ball`, fingers `thumb_01_l` ... ). Every
   character has the same bones resting the same way, whatever its size: a clip made on one plays on all.
+- **What is refused**, with one plain line, while everything else plays on: a character without `root` or one of the 22
+  body bones (fingers may be missing: then the hands stay stiff), bones whose own axes point another way than the shared
+  skeleton's, more than 1.5 million triangles or 160 MB. A pack that cannot be read loses only itself. Aim for 60,000
+  triangles and 25 MB for a character; GitHub takes no file over 100 MB.
 - **Root motion** goes on `root` (or the armature); the game takes it out of the pose and moves the fighter by it.
 
 ## animation-manifest.json
@@ -66,8 +78,23 @@ npm run forge:check
 - `fx`: when the effect leaves the body. The game starts its rocks, water and blows on exactly these frames. Names it
   knows are in the table; others keep their place in the order.
 - `hit`, `cancel`, `combo`: first and last frame. `stamina` is out of 100, `cooldown` in seconds.
+- `"needed_by_game": false` marks a clip that is in the file beside the ones made for the game: it plays only where no
+  other clip does. The forge's `BendWS_...` takes count that way by themselves when there is a `Bend_...` clip as well.
 - Spelling is forgiving: `fx_spawn_frame`, `effect_frames`, `events`, `hitbox_window`, `cancel_window`, `combo_window`,
   `duration`, `root_motion_delta`, `stamina_cost` and camelCase all work, and `clips` may be an object keyed by name.
+
+**Without a manifest** the game goes by the names of the files and clips and by what else lies there: a
+`NAME.clips.json` beside a GLB (as `export_game_glb.py` writes it), one `.json` for each clip (as in
+`animations/water_stone/metadata`), effect frames in the animations' `extras`. All of them may be there at once; the
+manifest has the first word.
+
+**Who wears what.** Whoever bends something in `bends` gets that character. Without a manifest the file's name decides
+(`Fire_Samurai.glb` bends fire, `V68.glb` is V68). A character without `bends` is worn by everyone who has none of their
+own; where there is no character at all the game's samurai play the packs' clips.
+
+**What wins** when something is there twice: files picked on the device, then this folder, then the older place
+`public/models/V68.glb`; a clip with a `role` before one whose name was read; then the newer version (`_v03` before
+`_v02`).
 
 ## The 100 roles
 
@@ -137,3 +164,17 @@ Say where and how much in the same name: `big dust`, `flame hand r`, `small spla
 `"shake": 0.5` (camera shake at the blow, 0 to 1) and `"hit_stop": 0.06` (seconds the picture holds still) on a clip make
 its move heavier or lighter than usual. `stamina` and `cooldown` do the same for its price. The game keeps all four within
 sane bounds (cost at most double, never free). The usual numbers are in `src/game/motion-hooks.ts`.
+
+## For people working on the code
+
+| File | What it does |
+| --- | --- |
+| `tools/forge/vite-forge.ts` | lists the folder into `models/forge/index.json` (dev server and build): sizes, a hash for each file, clip names, the manifests |
+| `src/game/motion-files.ts` | what a file is, which are characters and which packs, files picked on this device |
+| `src/game/motion-manifest.ts` | reads manifests and sidecars in any spelling, holds them against the real clips, clips to roles (names: `motion-roles.ts`) |
+| `src/game/motion-kit.ts` | what one body can play of it, and the line in the setup row |
+| `src/game/motion-loader.ts` | loads it while the game runs: bodies, packs one by one in the background, plan books |
+| `tools/forge/check.ts` | `npm run forge:check` |
+| `tools/forge/sample.ts` | writes a made-up export, once with a tidy and once with a messy manifest, to try all of this with |
+
+`public/sw.js` keeps the files on the phone by their hash: a changed file is fetched again, the others are not.
