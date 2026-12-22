@@ -235,6 +235,8 @@ export interface V68Status {
   megabytes: number
   /** what had to be put right, and that it is heavy: a sentence or two for the player, or '' */
   remark: string
+  /** the file is there but did not come (no connection): worth another look */
+  lost?: boolean
 }
 
 /** A dropped-in character, ready to be worn by any number of fighters (`freshBody`). */
@@ -320,7 +322,10 @@ async function find(files?: readonly DropFile[]): Promise<V68Status> {
   if (mine === turn) {
     status = out
     body = made
-    if (lost && !made) looking = null // look again next time
+    if (lost && !made) {
+      looking = null // look again next time
+      out.lost = true
+    }
   }
   return out
 }

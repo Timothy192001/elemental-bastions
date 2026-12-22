@@ -9,7 +9,7 @@ import { quatApart, quatInvMul, quatMul, quatMulInv, quatTurn, wrap } from './mo
 import { chestTurn, copyPose, makeJoints, makePose, parentTurn, placeJoints, type Pose } from './motion-pose.ts'
 import { BONE, BONES, FINGER_START } from './motion-rig.ts'
 import type { RoleId } from './motion-roles.ts'
-import type { MotionEvent, MotionInput, MotionPlace } from './motion-types.ts'
+import type { MotionEvent, MotionInput, MotionLibrary, MotionPlace } from './motion-types.ts'
 
 const DEG = 180 / Math.PI
 interface Fs { readFileSync(p: URL | string): Uint8Array; readdirSync(p: string): string[]; existsSync(p: string): boolean }
@@ -29,7 +29,9 @@ if (forge && !fs.existsSync(`${forge}/packs`)) {
 }
 const packs = forge ? fs.readdirSync(`${forge}/packs`).filter((n) => n.endsWith('.glb')).map((n) => open(`${forge}/packs/${n}`)) : []
 const told = forge ? mergeManifests([parseManifest(JSON.parse(new TextDecoder().decode(fs.readFileSync(`${forge}/animation-manifest.json`))))]) : null
-const lib = buildLibrary(files[0].rest!, [...packs.map((f) => ({ from: 'pack' as const, rest: f.rest!, scale: f.scale, clips: f.clips })), ...files.map((f) => ({ from: 'game' as const, rest: f.rest!, scale: f.scale, clips: f.clips }))], told)
+const own = files.map((f) => ({ from: 'game' as const, rest: f.rest!, scale: f.scale, clips: f.clips }))
+const brought = packs.map((f) => ({ from: 'pack' as const, rest: f.rest!, scale: f.scale, clips: f.clips }))
+const lib = buildLibrary(files[0].rest!, [...brought, ...own], told)
 const { rest } = lib
 
 /** How hard each joint is thrown about by the clips themselves (rad/s2, as sixty pictures a second see it). */
@@ -105,8 +107,8 @@ class Fighter {
   turn = 14
   each: ((f: Fighter) => void) | null = null
 
-  constructor(hz: number, ground: (x: number, z: number) => number = () => 0, seed = 1) {
-    this.g = makeGraph(lib, { seed })
+  constructor(hz: number, ground: (x: number, z: number) => number = () => 0, seed = 1, from: MotionLibrary = lib) {
+    this.g = makeGraph(from, { seed })
     this.dt = 1 / hz
     this.place = { x: 0, y: ground(0, 0), z: 0, yaw: 0, ground }
   }
@@ -552,6 +554,58 @@ for (const name in scenes)
   assert.deepEqual([...a.hips], [...b.hips])
   assert.ok([...a.rot].some((x, i) => Math.abs(x - c.rot[i]) > 1e-4))
   for (let i = 0; i < a.rot.length; i++) assert.ok(Math.abs(a.rot[i] - d.rot[i]) < 0.02)
+}
+
+// ---- clips that come in while the body is on its way (a pack still loading when the match began) flow in like any others
+{
+  for (const [what, x, z, speed] of [['standing', 0, 0, 0], ['running', 0, 1, RUN], ['going sideways', 1, 0, RUN]] as const) {
+    // (from made stand-ins to the game's clips; with an export: from the game's clips to the export's)
+    const late = buildLibrary(files[0].rest!, forge ? own : [])
+    const f = new Fighter(60, () => 0, 1, late)
+    f.go(0.4).go(0.83, x, z, speed)
+    for (const s of forge ? brought : own) late.add(s, forge ? told : null)
+    f.renew().g.refresh()
+    f.go(0.9, x, z, speed)
+    if (verbose) console.log(`clips come in ${what}: slide ${(f.slide * 100).toFixed(1)} cm, sink ${(f.sink * 100).toFixed(1)} cm ${f.jolts.broke}`)
+    assert.equal(f.jolts.broke, '', `clips come in ${what}: ${f.jolts.broke}`)
+    assert.ok(f.slide < 0.04 && f.sink < 0.01, `clips come in ${what}: ${f.worst} slides ${f.slide} m, sinks ${f.sink} m`)
+  }
+}
+
+// ---- a body out of view is moved six times a second: it gets as far, in the same stride, as one moved at every frame
+{
+  const end = (hz: number, go: (f: Fighter) => void): Fighter => {
+    const f = new Fighter(hz)
+    f.jolts.tick = () => undefined // (nobody sees it)
+    f.go(1 / hz) // (the very first picture has nothing before it: it counts for 0.1 s at most)
+    go(f)
+    return f
+  }
+  const far = (a: Pose, b: Pose): number => {
+    let m = 0
+    // (toes flick faster than any picture tells)
+    for (let k = 1; k < FINGER_START; k++) if (k !== LEG_BONES[0].ball && k !== LEG_BONES[1].ball) m = Math.max(m, quatApart(a.rot, k * 4, b.rot, k * 4))
+    return m * DEG
+  }
+  for (const [what, go] of [
+    ['a run', (f: Fighter) => { f.vz = RUN; f.go(3, 0, 1, RUN) }],
+    ['a cast on the run', (f: Fighter) => { f.vx = RUN; f.go(1, 1, 0, RUN).cast('fire.arc.r', 0.5, 1, 1, 0, RUN).go(1, 1, 0, RUN) }],
+    ['a backflip', (f: Fighter) => { f.go(0.5).do({ kind: 'evade', role: 'backflip' }).go(2.5) }],
+  ] as const) {
+    const rough = end(6, go)
+    const fine = new Fighter(60)
+    const seen: Pose[] = []
+    fine.jolts.tick = () => undefined
+    fine.go(0.1)
+    fine.each = () => void seen.push(copyPose(makePose(), fine.g.pose))
+    go(fine)
+    assert.equal(rough.g.state, fine.g.state, what)
+    // (a shin on its way forward turns 15 degrees in a sixtieth of a second: the nearest picture within 0.05 s)
+    for (let k = 0; k < 3; k++) fine.tick(fine.vx / RUN, fine.vz / RUN, Math.hypot(fine.vx, fine.vz), fine.yaw)
+    const d = Math.min(...seen.slice(-7).map((p) => far(p, rough.g.pose)))
+    if (verbose) console.log(`${what} at 6 Hz: ${d.toFixed(1)} degrees off, in ${rough.g.state}`)
+    assert.ok(d < 14, `${what} at 6 Hz ends ${d} degrees from the same at 60 Hz`)
+  }
 }
 
 // ---- cheap: a crowd of them every frame, and little left for the garbage man (half a megabyte a second for two fighters)

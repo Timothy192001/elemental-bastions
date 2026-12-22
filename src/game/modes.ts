@@ -266,6 +266,16 @@ export interface MatchSetup {
   /** combat-depth 35 (D12): the duel's opponent ("fire" / "rival-water"), skill comes from `difficulty`, rounds 1 / 3 / 5,
    * a standoff to open each round, and the Dojo's dummy behaviour (null = a real duel) */
   duel?: { foe: string; rounds: 1 | 3 | 5; standoff: boolean; dojo: string | null }
+  /** Trial 2 fixes most of the above itself: what was picked before it, for the other modes (`lastChoices`). */
+  before?: Partial<MatchSetup>
+}
+
+/** What a mode's setup starts from: the last match's choices. Trial 2 leaves the other modes' as they were. */
+export function lastChoices(mode: ModeId, last: unknown): Partial<MatchSetup> {
+  const was = (last && typeof last === 'object' ? last : {}) as Partial<MatchSetup>
+  const { difficulty } = was
+  if (mode === 'trial2') return was.mode === 'trial2' ? was : { difficulty, ...(was.mode ? { before: was } : {}) }
+  return was.mode === 'trial2' ? { ...was.before, difficulty } : was
 }
 
 // ---- Army size (step 3 of Tim's list: how many fighters per team) ------------------------------
@@ -373,7 +383,9 @@ export function normalizeSetup(raw: unknown, player: ElementId): MatchSetup {
   if (r.mode === 'trial2') {
     const d = (r.duel && typeof r.duel === 'object' ? r.duel : {}) as Record<string, unknown>
     const rounds = d.rounds === 1 || d.rounds === 5 ? d.rounds : 3
-    return { mode: 'trial2', teams: 'ffa', ally: neighbours(player)[0], weather: 'clear', difficulty: normalizeDifficulty(r.difficulty), fighterClass: 'samurai', army: 'standard', map: 'tide-meadow', bender: 'element', duel: { foe: sideFor('trial2', player) === 'water' ? 'earth' : 'water', rounds, standoff: false, dojo: d.dojo === 'stand' ? 'stand' : null } }
+    const was = (r.before && typeof r.before === 'object' ? r.before : {}) as Partial<MatchSetup>
+    const before = was.mode && was.mode !== 'trial2' ? { before: was } : {}
+    return { ...before, mode: 'trial2', teams: 'ffa', ally: neighbours(player)[0], weather: 'clear', difficulty: normalizeDifficulty(r.difficulty), fighterClass: 'samurai', army: 'standard', map: 'tide-meadow', bender: 'element', duel: { foe: sideFor('trial2', player) === 'water' ? 'earth' : 'water', rounds, standoff: false, dojo: d.dojo === 'stand' ? 'stand' : null } }
   }
   // combat-depth 35: a duel is always in the Ruined Plain's courtyard, you against one
   if (r.mode === 'duel' || r.mode === 'trial') {

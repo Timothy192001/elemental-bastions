@@ -15,6 +15,7 @@ import {
   getMode,
   isDuelMode,
   neighbours,
+  lastChoices,
   normalizeSetup,
   sideFor,
   sidesLocked,
@@ -58,6 +59,8 @@ export interface CharacterChoice {
 export class SetupPanel {
   readonly root: HTMLElement
   private id: ElementId = 'earth'
+  /** the side asked for, also where the mode has fewer (Trial 2: Earth or Water): the next mode starts from it */
+  private asked: ElementId = 'earth'
   private setup: MatchSetup = normalizeSetup(null, 'earth')
   private readonly title: HTMLElement
   private readonly sideRow: HTMLElement
@@ -142,7 +145,7 @@ export class SetupPanel {
 
   /** the side last picked in the panel */
   get side(): ElementId {
-    return this.id
+    return this.asked
   }
 
   /** the mode being set up */
@@ -156,10 +159,11 @@ export class SetupPanel {
 
   /** Show the panel for bastion `id`, starting from the last choices (their mode too). */
   open(id: ElementId, last: unknown): void {
+    this.asked = id
     this.id = sideFor(normalizeSetup(last, id).mode, id)
     this.setup = normalizeSetup(last, this.id)
     this.render()
-    if (this.setup.mode === 'trial2') void this.opts.character?.load().then(() => this.isOpen && this.render())
+    if (this.setup.mode === 'trial2') void this.opts.character?.load().then(() => this.redraw())
     if (!this.isOpen) {
       this.root.hidden = false
       document.addEventListener('keydown', this.onKey)
@@ -169,7 +173,7 @@ export class SetupPanel {
 
   /** The menu's way in: a game mode was picked; the side is chosen in the panel (last side, or Earth). */
   openMode(mode: ModeId, side: ElementId, last: unknown): void {
-    const prev = (last && typeof last === 'object' ? last : {}) as Partial<MatchSetup>
+    const prev = lastChoices(mode, last)
     const maps = mapList().filter((m) => modeOnMap(mode, m.id))
     const want = normalizeMap(prev.map)
     const map = mode === 'stand' && maps.some((m) => m.id === 'ruined-plain') ? 'ruined-plain' : maps.some((m) => m.id === want) ? want : maps[0]?.id ?? 'bastions'
@@ -180,7 +184,7 @@ export class SetupPanel {
   private setSide(id: ElementId): void {
     const d = this.setup.duel
     const duel = d && parseFoe(d.foe, 'fire').el === id ? { ...d, foe: ORDER.find((e) => e !== id) ?? 'fire' } : d
-    this.id = id
+    this.id = this.asked = id
     this.setup = normalizeSetup({ ...this.setup, ...(duel ? { duel } : {}) }, id)
     this.render()
     this.root.querySelector<HTMLElement>(`[data-key="side:${id}"]`)?.focus({ preventScroll: true })
@@ -215,6 +219,20 @@ export class SetupPanel {
       e.preventDefault()
       this.start()
     }
+  }
+
+  /** the option that had the focus until it became busy */
+  private kept: string | undefined
+
+  /** Draw the rows again (something came in) and keep the keyboard's and the controller's place. */
+  private redraw(): void {
+    if (!this.isOpen) return
+    const at = document.activeElement as HTMLElement | null
+    const key = this.root.contains(at) ? at?.dataset.key : at === document.body ? this.kept : undefined
+    this.render()
+    const b = key ? this.root.querySelector<HTMLButtonElement>(`[data-key="${key}"]`) : null
+    b?.focus({ preventScroll: true })
+    this.kept = b?.disabled ? key : undefined
   }
 
   private pick(change: Partial<MatchSetup>): void {
@@ -390,8 +408,8 @@ export class SetupPanel {
     ;(this.allyRow.previousElementSibling as HTMLElement).textContent = 'Your character'
     const st = who.status(this.id)
     const again = (work: Promise<void>): void => {
-      this.render()
-      void work.then(() => this.isOpen && this.render())
+      this.redraw()
+      void work.then(() => this.redraw())
     }
     const body = this.option('body', st.name ? `Your ${st.name} bender` : `${ELEMENTS[this.id].name} samurai`, st.note, true, () => again(who.pick()))
     body.setAttribute('role', 'button')

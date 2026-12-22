@@ -51,7 +51,8 @@ device until **Remove**.
   triangles and 25 MB for a character; GitHub takes no file over 100 MB.
 - **Pictures** up to 2048 pixels are as sharp as the game can show. A phone gets each one at half its size (1024 at
   most): the hooded V68's 24 pictures take 37 MB of its memory that way instead of 146.
-- **Root motion** goes on `root` (or the armature); the game takes it out of the pose and moves the fighter by it.
+- **Root motion** goes on the bone `root`; the game takes it out of the pose and moves the fighter by it. Travel of the
+  armature itself is not read.
 
 ## animation-manifest.json
 

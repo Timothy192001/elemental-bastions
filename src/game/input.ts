@@ -172,8 +172,11 @@ export class Input {
     this.bindHold('btn-block', (down) => {
       this.blockHold = down
     })
+    let jumping = false
     this.bindHold('btn-jump', (down) => {
-      if (this.simple && !this.bending) return // Trial 2 has no swipes: Jump acts on touch-down
+      // Trial 2 has no swipes: Jump acts on touch-down (and a press from there is let go of even if the match is over)
+      if (down ? this.simple && !this.bending : !jumping) return
+      jumping = down
       if (down) this.jumpEdge = true
       this.jumpHold = down
     })
@@ -544,8 +547,10 @@ export class Input {
     const rep = navRepeat(dir, this.navLast, this.navTimer, dt)
     this.navLast = dir
     this.navTimer = rep.timer
+    // (an option that was drawn anew when it was picked is another element: the page's focus has moved on to it)
+    const at = document.activeElement as HTMLElement
+    const cur = this.padFocus ?? (items.includes(at) ? at : null)
     if (rep.move && dir) {
-      const cur = this.padFocus ?? (items.includes(document.activeElement as HTMLElement) ? (document.activeElement as HTMLElement) : null)
       if (!cur) this.setFocus(items[0] ?? null)
       else if (!this.adjust(cur, dir)) {
         const rects = items.map((el) => {
@@ -559,7 +564,7 @@ export class Input {
     }
     const press = (b: number) => down[b] && !prev[b]
     if (press(BUTTON.a)) {
-      const el = this.padFocus ?? items[0]
+      const el = this.padFocus ?? cur ?? items[0]
       if (el) {
         this.setFocus(el)
         el.click()

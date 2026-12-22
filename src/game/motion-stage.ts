@@ -70,13 +70,18 @@ export class MotionStage {
     return pickCharacter(forgeStatus().characters, el, who, taken)
   }
 
-  /** Everything a match needs is in: these characters (null = the game's captains) and their clips, worked out ahead. */
+  /** Everything a match needs is in: these characters (null = the game's captains) and their clips, worked out ahead.
+   *  Never rejects: a clip that cannot be worked out must not keep a match from starting. */
   async ready(ids: readonly (string | null)[], breath: () => Promise<void>): Promise<void> {
-    for (const id of new Set(ids)) {
-      const ok = await forgeReady(id)
-      if (ok) this.library(id)
+    try {
+      for (const id of new Set(ids)) {
+        const ok = await forgeReady(id)
+        if (ok) this.library(id)
+      }
+      while (this.shelf && !this.shelf.warm(24)) await breath()
+    } catch (e) {
+      console.warn('The motion library is not ready:', e)
     }
-    while (this.shelf && !this.shelf.warm(24)) await breath()
   }
 
   /** A fresh body of an exported character, for a fighter of this element. */

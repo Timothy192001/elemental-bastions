@@ -18,7 +18,7 @@ import { captainClips, type Captain } from './captain.ts'
 import type { ElementId } from './elements.ts'
 import { wornName } from './motion-cast.ts'
 import { toPoseClip } from './motion-clip.ts'
-import { chooseFiles, dropKept, keepFiles, openPicked, readDrop, sortDrop, type Drop, type DropCharacter, type DropFile } from './motion-files.ts'
+import { chooseFiles, dropKept, keepFiles, listLost, openPicked, readDrop, sortDrop, type Drop, type DropCharacter, type DropFile } from './motion-files.ts'
 import { kitFor, kitNotes, packOrder, planClips, sayForge, type Kit } from './motion-kit.ts'
 import type { LibrarySource, SourceClip } from './motion-library.ts'
 import { mergeManifests, parseManifest, plainName } from './motion-manifest.ts'
@@ -62,12 +62,15 @@ interface Body {
   file: DropFile | null
   source: LibrarySource | null
   work: Promise<boolean> | null
+  /** it did not come (no connection): whoever asks for the export next has it asked for again */
+  lost: boolean
 }
 interface Pack {
   file: DropFile
   state: State
   note: string
   source: LibrarySource | null
+  lost: boolean
 }
 
 /** what a body plays, worked out once for each state of the files */
@@ -115,14 +118,27 @@ function changed(): void {
 
 /**
  * Look at what was dropped in and make the body that is worn (`body` false: nobody will wear one, so it is not fetched);
- * the packs follow in the background (`forgeReady`). Once; never rejects.
+ * the packs follow in the background (`forgeReady`). Once, but for what did not come the last time; never rejects.
  */
-export async function loadForge(body = true): Promise<ForgeStatus> {
-  const late = body && !worn && begun
+export function loadForge(body = true): Promise<ForgeStatus> {
+  const late = body && !worn
   worn ||= body
-  if (!late) return (begun ??= begin())
-  await late
-  await firstBody(turn)
+  if (begun && state !== 'loading' && listLost()) begun = begin(true)
+  else if (begun && (late || [...bodies, ...packs].some((x) => x.lost))) begun = begun.then(askAgain)
+  return (begun ??= begin())
+}
+
+async function askAgain(): Promise<ForgeStatus> {
+  const mine = turn
+  for (const x of [...bodies, ...packs].filter((x) => x.lost)) {
+    x.lost = false
+    x.state = 'waiting'
+    x.note = ''
+    if ('work' in x) x.work = null
+  }
+  const main = worn ? await firstBody(mine) : null
+  if (mine === turn && packs.some((p) => p.state === 'waiting')) rest = rest.then(() => fetchPacks(mine, main))
+  if (mine === turn) settle()
   return forgeStatus()
 }
 
@@ -144,9 +160,9 @@ async function begin(again = false): Promise<ForgeStatus> {
   drop = found
   bodies = drop.characters.map((who) => {
     const why = who.files.every((f) => f.info.problem) ? who.files[0].info.problem! : ''
-    return { who, state: why ? 'bad' : 'waiting', note: why, remark: '', made: null, file: who.files[0], source: null, work: null }
+    return { who, state: why ? 'bad' : 'waiting', note: why, remark: '', made: null, file: who.files[0], source: null, work: null, lost: false }
   })
-  packs = drop.packs.map((file) => ({ file, state: 'waiting', note: '', source: null }))
+  packs = drop.packs.map((file) => ({ file, state: 'waiting', note: '', source: null, lost: false }))
   if (again) void againV68(bodies.find((b) => b.who.id === 'v68')?.who.files ?? []) // (bending-body.ts forgets the old one)
   changed()
   const main = worn ? await firstBody(mine) : null
@@ -162,7 +178,8 @@ async function begin(again = false): Promise<ForgeStatus> {
 
 /** The state as a whole, from what has become of its parts. */
 function settle(): void {
-  const good = [...bodies, ...packs].some((x) => x.state !== 'bad')
+  // (a file nothing has listed counts once it has turned out to be there)
+  const good = packs.some((p) => p.state !== 'bad') || bodies.some((b) => b.state === 'ready' || (b.state !== 'bad' && !b.who.files.every((f) => f.unsure)))
   state = !bodies.length && !packs.length ? (drop.notes.length ? 'bad' : 'none') : good ? 'ready' : 'bad'
   changed()
 }
@@ -175,17 +192,21 @@ async function fetchPacks(mine: number, main: Body | null): Promise<void> {
     p.state = 'loading'
     const why = await packReady(p)
     if (mine !== turn) return
-    p.state = why ? 'bad' : 'ready'
-    p.note = why
+    p.state = why === '' ? 'ready' : 'bad'
+    p.lost = why === null
+    p.note = why ?? LOST
     if (why) drop.notes.push(`${p.file.path} was left out. ${why}`)
     settle()
   }
 }
 
-/** Fetch and unpack one pack; says why it cannot be used. */
-async function packReady(p: Pack): Promise<string> {
+/** what is said of a pack that did not come */
+const LOST = 'It could not be loaded. Is there a connection?'
+
+/** Fetch and unpack one pack; says why it cannot be used, or null when the file did not come. */
+async function packReady(p: Pack): Promise<string | null> {
   const bytes = await p.file.read()
-  if (!bytes) return 'It could not be loaded. Is there a connection?'
+  if (!bytes) return null
   try {
     const m = await unpackMoves(bytes)
     if (!m.rest) return `Its movements are made on another skeleton: ${m.missing.length} of the game's bones are missing (${m.missing.slice(0, 4).join(', ')}${m.missing.length > 4 ? ', ...' : ''}).`
@@ -219,6 +240,7 @@ function bodyReady(b: Body, mine = turn): Promise<boolean> {
       b.made = v68Made()
       b.file = b.made?.file ?? b.who.files[0]
       b.remark = s.remark
+      b.lost = !!s.lost
       why = s.note
       // nothing had listed it, and it was not there after all
       if (s.state === 'none') {
@@ -231,7 +253,9 @@ function bodyReady(b: Body, mine = turn): Promise<boolean> {
         const bytes = f.info.problem ? null : await f.read()
         const [s, made] = bytes ? await buildBody(bytes, f.from) : [null, null]
         why ||= f.info.problem ?? s?.note ?? `${f.path} could not be loaded. Is there a connection?`
+        b.lost ||= !bytes && !f.info.problem
         if (!made) continue
+        b.lost = false
         why = s!.note
         b.remark = s!.remark
         b.made = made
@@ -254,7 +278,7 @@ function bodyReady(b: Body, mine = turn): Promise<boolean> {
 
 /** Everything a fight with this body needs is in: the body itself and the packs. False when it cannot be worn. */
 export async function forgeReady(id: string | null): Promise<boolean> {
-  await loadForge(false)
+  await (begun ?? loadForge(false))
   const b = bodies.find((x) => x.who.id === id)
   const ok = id === null || (!!b && (await bodyReady(b)))
   await rest
@@ -342,23 +366,24 @@ export function forgeStatus(): ForgeStatus {
   const main = bodies.find((b) => b.state === 'ready') ?? null
   const k = kitOf(main?.who.id ?? null)
   const good = packs.filter((p) => p.state !== 'bad')
+  const lost = packs.filter((p) => p.lost).map((p) => `${p.file.path} was left out. ${LOST}`)
   const real = k.kit.real.size
   const bad = bodies.find((b) => b.state === 'bad')
   const said = sayForge({
     body: main ? main.who.name : null,
     trouble: bad && !main ? bad.note : null,
     others: bodies.filter((b) => b !== main && b.state !== 'bad' && b.state !== 'loading').map((b) => b.who.name),
-    packs: good.length, left: drop.notes.filter((n) => / was left out\./.test(n)).length, real, extra: main?.remark,
+    packs: good.length, left: drop.notes.filter((n) => / was left out\./.test(n)).length + lost.length, real, extra: main?.remark,
   })
   return {
     state,
-    note: refused || (state === 'loading' ? 'Looking for your character and its packs' : state === 'none' ? PICK : said || drop.notes[0] || PICK),
+    note: refused || (state === 'loading' ? 'Looking for your character and its packs' : state === 'none' ? PICK : said || lost[0] || drop.notes[0] || PICK),
     body: main?.who.id ?? null,
     mine: [...drop.packs, ...drop.characters.flatMap((c) => c.files)].some((f) => f.from === 'device'),
     characters: bodies.map((b) => ({ id: b.who.id, name: b.who.name, bends: b.who.bends, plain: !!b.who.plain, state: b.state, note: b.note })),
     packs: packs.map((p) => ({ file: p.file.path, clips: p.file.info.clips.length, state: p.state, note: p.note })),
     clips: k.kit.manifest.clips.length, real, standIns: ROLES.length - real,
-    notes: kitNotes(drop, k.kit),
+    notes: [...lost, ...kitNotes(drop, k.kit)],
   }
 }
 

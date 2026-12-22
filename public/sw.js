@@ -129,7 +129,7 @@ async function forgeList(req) {
   try {
     const list = res.ok ? await res.clone().json() : null
     if (list && Array.isArray(list.files)) {
-      await models.put(req, res.clone())
+      await models.put(req, res.clone()).catch(() => {}) // (no room: what is not listed any more goes all the same)
       const named = new Set(list.files.map((f) => `${f.path}?v=${f.hash}`))
       for (const old of await models.keys()) {
         const url = new URL(old.url)

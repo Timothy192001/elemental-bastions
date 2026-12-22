@@ -681,6 +681,7 @@ export class Legs {
   /** Forget where the feet stood (a new round, a figure put somewhere else). */
   reset(): void {
     this.fresh = true
+    for (const s of [this.drop, this.swayX, this.swayZ]) s.x = s.v = 0
   }
 
   /** Is this foot standing on its spot? */

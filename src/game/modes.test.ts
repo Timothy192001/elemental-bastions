@@ -36,6 +36,7 @@ import {
   isDuelMode,
   sideFor,
   usesDepth,
+  lastChoices,
 } from './modes.ts'
 import { endScreen } from './flow.ts'
 import { xpForMatch } from './account.ts'
@@ -430,6 +431,27 @@ const view = (player: ElementId, broken: ElementId[] = [], s: MatchSetup = setup
   for (const m of MODE_ORDER) if (m !== 'trial2') equal(modeOnMap(m, 'tide-meadow'), false, `${m} is not played on the meadow`)
   const v = freshView(getMode('trial2'), e, 'earth')
   equal(modeStatus(getMode('trial2'), { ...v, duel: { status: 'won', line: '' } }), 'win')
+}
+
+// Trial 2 fixes most of the setup itself: what was picked for the other modes before it comes back after it
+{
+  // (each match's choices are saved and read again before the next one's)
+  const next = (mode: 'duel' | 'conquest' | 'trial2', last: unknown, more: Partial<MatchSetup> = {}): MatchSetup =>
+    normalizeSetup({ ...lastChoices(mode, JSON.parse(JSON.stringify(last))), ...more, mode }, 'earth')
+  const duel = normalizeSetup({ mode: 'duel', weather: 'rain', fighterClass: 'vanguard', bender: 'harmonist', army: 50, difficulty: 'samurai', duel: { foe: 'rival-fire', rounds: 5, standoff: true, dojo: null } }, 'earth')
+  const practice = next('trial2', duel, { difficulty: 'shogun', duel: { foe: 'water', rounds: 1, standoff: false, dojo: 'stand' } })
+  equal(practice.duel?.dojo, 'stand')
+  const again = next('trial2', practice)
+  equal(again.duel?.dojo, 'stand', 'Trial 2 after Trial 2 is as it was left')
+  equal(again.before?.mode, 'duel')
+  equal(again.before?.before, undefined, 'what was before is kept once, however often Trial 2 is played')
+  const back = next('duel', again)
+  equal(JSON.stringify(back), JSON.stringify({ ...duel, difficulty: 'shogun' }), 'the Duel as it was: no Dojo, its standoff, class, weather; only the skill is carried over')
+  equal(next('conquest', again).fighterClass, 'vanguard')
+  equal(next('conquest', again).before, undefined)
+  // nothing before it, or nonsense: the usual choices
+  for (const last of [null, undefined, 'x', {}, { mode: 'trial2', before: 7 }, { mode: 'trial2', before: { mode: 'trial2' } }])
+    equal(JSON.stringify(normalizeSetup({ ...lastChoices('duel', last), mode: 'duel' }, 'earth')), JSON.stringify(normalizeSetup({ mode: 'duel' }, 'earth')))
 }
 
 console.log('modes tests passed')

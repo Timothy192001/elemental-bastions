@@ -1570,7 +1570,8 @@ export class Game {
       ground: heightAt,
       step: (cap, x, z, size) => {
         const f = this.wearer(cap)
-        if (f) this.footstep(f, size > 0.8 ? 'land' : size > 0.5 ? 'run' : 'walk', x, z)
+        // (every footprint and every landing is heard already: a clip's own steps count on the spot)
+        if (f && f.mv.landT <= 0 && Math.hypot(f.mv.vx, f.mv.vz) < 0.6) this.footstep(f, size > 0.8 ? 'land' : size > 0.5 ? 'run' : 'walk', x, z)
       },
       swish: (cap, _x, _y, _z, size) => {
         const f = this.wearer(cap)
@@ -2488,8 +2489,9 @@ export class Game {
     const duelish = isDuelMode(this.mode.id)
     // the motion library moves both fighters of the two Trials; character-forge's characters are worn there (motion-stage.ts)
     this.motion.on = libraryMode(this.mode.id, forgeStatus().state === 'ready')
-    const worn = this.motion.on ? this.motion.character(id, bends ? 'player' : 'trial') : null
+    let worn = this.motion.on ? this.motion.character(id, bends ? 'player' : 'trial') : null
     const own = this.motion.body(worn, id)
+    if (!own) worn = null // (it has not come in: the captain plays the captain's moves)
     if (duelish) this.setupDuel(player, worn) // combat-depth 35 (and Trial)
     const tf = this.duelFoe as Fighter | null // set by setupDuel
     this.trialBeat = this.mode.id === 'trial' && tf ? newBeat(tf.reach, this.skillName(tf), Math.random) : null
@@ -2558,7 +2560,7 @@ export class Game {
     this.menu.classList.add('ebq-open')
     this.setupPanel?.openMode(mode, side, this.setup)
     if (trialPeople(mode)) void this.preloadTrial()
-    if (mode === 'trial2') void this.preloadBending()
+    if (trialPeople(mode)) void this.preloadBending(mode === 'trial2')
     this.audio.ui()
   }
 
@@ -9539,8 +9541,9 @@ export class Game {
     if (!this.duelHud) this.duelHud = new DuelHud(this.hud)
     const el = this.duelPick.el
     const s = DUEL.start
-    const theirs = this.motion.on ? this.motion.character(el, this.mode.id === 'trial2' ? 'foe' : 'trial', worn) : null
+    let theirs = this.motion.on ? this.motion.character(el, this.mode.id === 'trial2' ? 'foe' : 'trial', worn) : null
     const body = this.motion.body(theirs, el)
+    if (!body) theirs = null
     if (this.mode.id === 'trial2') {
       // Trial 2: stone against water; both have the same health and speed (bending-fight.ts)
       const f = this.spawnFighter(el, 'skirmish', FIGHT.start, 0, -Math.PI / 2, el, { cls: 'samurai', body })
@@ -14033,7 +14036,7 @@ export class Game {
       this.warmMoves = true
       // Trial remembered: its own captains fetched and built now, so Start finds them ready
       if (trialPeople(this.rememberedMode() as ModeId)) void this.preloadTrial()
-      if (this.rememberedMode() === 'trial2') void this.preloadBending()
+      if (trialPeople(this.rememberedMode() as ModeId)) void this.preloadBending(this.rememberedMode() === 'trial2')
       // the crowd (8.3): each element's soldier baked and its shaders compiled before Start (after the moves
       // since the loading screen: a one-on-one match never waits for it)
       k = 0
@@ -14150,7 +14153,10 @@ export class Game {
       }
       if (s.mode === 'trial2' || s.mode === 'trial') {
         // the exported characters both fighters wear, and every clip of the motion library worked out for them
-        if (s.mode === 'trial') await Promise.race([this.motion.load(false), this.sleep(LOAD.warmCap * 1000)])
+        if (s.mode === 'trial') {
+          await Promise.race([this.preloadBending(false), this.sleep(LOAD.warmCap * 1000)])
+          mark('packs')
+        }
         if (libraryMode(s.mode, forgeStatus().state === 'ready')) {
           const two = s.mode === 'trial2'
           const mine = this.motion.character(id, two ? 'player' : 'trial')
@@ -14177,12 +14183,18 @@ export class Game {
       matchStage('settle')
       this.holdFrames = 0
       let inAt = 0
+      let made = false
       for (;;) {
         const now = performance.now()
         const waited = (now - t0) / 1000
         const pending = this.captainsPending()
         if (pending > 0) inAt = 0
-        else if (!inAt) inAt = now
+        else if (!inAt) {
+          // everybody is in: what of them is too small to be seen from here (their hair) is made ready too
+          if (!made) await this.compileQuiet()
+          made = true
+          inAt = now
+        }
         const v = { pending, frames: this.holdFrames, lastMs: this.holdMs, waited, quiet: inAt ? (now - inAt) / 1000 : 0 }
         if (settled(v)) {
           if (waited >= LOAD.matchCap) capped = true
@@ -14228,9 +14240,9 @@ export class Game {
     return this.trialPreload
   }
 
-  /** Trial 2: fetch the bending clips and look for the character file (menu: Trial 2 remembered or its tile opened). */
-  private preloadBending(): Promise<void> {
-    return this.motion.load()
+  /** The two Trials: fetch the clips and, for Trial 2, the character that is worn (menu: remembered or its tile opened). */
+  private preloadBending(body = true): Promise<void> {
+    return this.motion.load(body)
   }
 
   /** Whose figure this captain is. */

@@ -176,6 +176,63 @@ test('the GLB reader: 67 clips on the shared skeleton, damaged files refused wit
   assert.deepEqual(readMotion(file('captain_anims.glb'), { want: (n) => n === 'Roll' }).clips.map((c) => c.name), ['Roll'])
 })
 
+test('the GLB reader: an exporter\'s slips cost a track or a clip, never the body', () => {
+  /** A tiny pack written here: the real skeleton's nodes, one clip per entry, each track with the keys given for it. */
+  const write = (list: Record<string, Record<string, readonly (readonly [number, number])[]>>, nodes = game.json.nodes!): ArrayBuffer => {
+    const data: number[] = []
+    const accessors: object[] = []
+    const views: object[] = []
+    const put = (v: readonly number[], type: string, wide: number): number => {
+      views.push({ buffer: 0, byteOffset: data.length * 4, byteLength: v.length * 4 })
+      data.push(...v)
+      return accessors.push({ bufferView: views.length - 1, componentType: 5126, count: v.length / wide, type }) - 1
+    }
+    const animations = Object.entries(list).map(([name, tracks]) => {
+      const samplers = Object.values(tracks).map((keys) => ({
+        input: put(keys.map(([t]) => t), 'SCALAR', 1),
+        output: put(keys.flatMap(([, a]) => [Math.sin(a / 2), 0, 0, Math.cos(a / 2)]), 'VEC4', 4),
+      }))
+      return { name, samplers, channels: Object.keys(tracks).map((bone, i) => ({ sampler: i, target: { node: nodes.findIndex((n) => n.name === bone), path: 'rotation' } })) }
+    })
+    const js = new TextEncoder().encode(JSON.stringify({ asset: { version: '2.0' }, scene: 0, scenes: game.json.scenes, nodes, accessors, bufferViews: views, buffers: [{ byteLength: data.length * 4 }], animations }))
+    const wide = (n: number) => Math.ceil(n / 4) * 4
+    const out = new Uint8Array(12 + 8 + wide(js.length) + 8 + data.length * 4).fill(0x20)
+    const v = new DataView(out.buffer)
+    ;[0x46546c67, 2, out.length, wide(js.length), 0x4e4f534a].forEach((n, i) => v.setUint32(i * 4, n, true))
+    out.set(js, 20)
+    const at = 20 + wide(js.length)
+    v.setUint32(at, data.length * 4, true)
+    v.setUint32(at + 4, 0x004e4942, true)
+    data.forEach((x, i) => v.setFloat32(at + 8 + i * 4, x, true))
+    return out.buffer
+  }
+  const good = [[0, 0], [0.5, 0.4], [1, 0]] as const
+  const bad = {
+    fine: { spine_01: good, Head: good },
+    'a stray key an hour on': { spine_01: good, Head: [[0, 0], [1, 0.3], [3600, 0]] as const },
+    'a track without keys': { spine_01: good, Head: [] },
+    'a hole in the numbers': { spine_01: good, Head: [[0, 0], [0.5, NaN], [1, 0]] as const },
+    'starts on frame 1': { spine_01: [[1 / 30, 0.2], [1, 0]] as const },
+    'nothing in it': { spine_01: [], Head: [] },
+  }
+  const got = readMotion(write(bad))
+  assert.equal(got.missing.length, 0)
+  assert.deepEqual(got.clips.map((c) => [c.name, c.tracks.map((t) => t.bone).join(' '), Math.round(c.duration * 1000)]), [
+    ['fine', 'spine_01 Head', 1000], ['a stray key an hour on', 'spine_01', 1000], ['a track without keys', 'spine_01', 1000],
+    ['a hole in the numbers', 'spine_01', 1000], ['starts on frame 1', 'spine_01', 967],
+  ])
+  assert.equal(got.clips[4].tracks[0].times[0], 0)
+  for (const c of got.clips) for (const x of toPoseClip(c, { rest: got.rest!, scale: got.scale }).rot) assert.ok(Number.isFinite(x), c.name)
+  // a mesh may carry a bone's name: neither the rig nor a track is taken from it
+  const nodes = [...game.json.nodes!]
+  nodes.unshift({ name: 'Head', mesh: 0, translation: [9, 9, 9] } as (typeof nodes)[number])
+  const moved = nodes.map((n) => (n.children ? { ...n, children: n.children.map((c) => c + 1) } : n))
+  const own = readMotion(write({ fine: bad.fine }, moved))
+  assert.equal(own.missing.length, 0)
+  assert.deepEqual(own.clips[0].tracks.map((t) => t.bone), ['spine_01'])
+  near(own.rest!.offset[BONE.head * 3 + 1], got.rest!.offset[BONE.head * 3 + 1], 1e-5, 'the head')
+})
+
 test('clips come out at 30 frames a second with their own length, unit turns and no holes', () => {
   for (const [name, seconds] of [['Jog_Fwd_Loop', 0.93], ['Roll', 1.47], ['Punch_Cross', 0.9]] as const) {
     const c = clip(name)

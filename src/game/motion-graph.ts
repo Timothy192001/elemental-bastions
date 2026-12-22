@@ -134,6 +134,9 @@ export interface FullGraph extends MotionGraph {
 }
 
 const X = new Float32Array(16)
+/** the longest step the graph takes at once (s) */
+const LONG = 0.1
+const flat = (): number => 0
 
 class Graph implements FullGraph {
   readonly pose = makePose()
@@ -149,6 +152,10 @@ class Graph implements FullGraph {
   private last = makePose()
   private last2 = makePose()
   private readonly inertia = new Inertia()
+  // ---- where it stood at the last update, and on the way from there (a long update goes in several ticks)
+  private readonly was: MotionPlace = { x: 0, y: 0, z: 0, yaw: 0, ground: flat }
+  private readonly mid: MotionPlace = { x: 0, y: 0, z: 0, yaw: 0, ground: flat }
+  private readonly own = new Float32Array(4)
   private first = true
   private lastDt = 1 / 60
   /** a change of clip this tick: the seconds it takes to settle (0 = none) */
@@ -288,9 +295,10 @@ class Graph implements FullGraph {
           p.t *= m.clip.duration / (p.m.clip.duration || 1)
           p.m = m
           p.path = this.path(m)
-          this.change(0.15)
         }
       }
+    // (a pack that comes in during a match: the body flows into its clips)
+    if (!this.first) this.change(0.15)
   }
 
   private path(m: MotionClip, gait = false): FootPath {
@@ -534,7 +542,38 @@ class Graph implements FullGraph {
   // ------------------------------------------------------------------------------------------ one tick
 
   update(dt: number, input: MotionInput, place: MotionPlace): void {
-    const h = clamp(dt, 1e-4, 0.1)
+    // a body out of view is posed a few times a second only: its time goes by whole all the same, in ticks of a usual length
+    const { was, mid, own, step } = this
+    const n = this.first ? 1 : Math.min(5, Math.max(1, Math.ceil(dt / LONG - 1e-3)))
+    if (n === 1) this.tick(dt, input, place)
+    else {
+      const turn = wrap(place.yaw - was.yaw)
+      mid.ground = place.ground
+      own.fill(0)
+      for (let i = 1; i <= n; i++) {
+        const k = i / n
+        mid.x = was.x + (place.x - was.x) * k
+        mid.y = was.y + (place.y - was.y) * k
+        mid.z = was.z + (place.z - was.z) * k
+        mid.yaw = was.yaw + turn * k
+        this.tick(dt / n, input, i < n ? mid : place)
+        const s = Math.sin(own[3])
+        const c = Math.cos(own[3])
+        own[0] += step[0] * c + step[2] * s
+        own[1] += step[1]
+        own[2] += step[2] * c - step[0] * s
+        own[3] += step[3]
+      }
+      step.set(own)
+    }
+    was.x = place.x
+    was.y = place.y
+    was.z = place.z
+    was.yaw = place.yaw
+  }
+
+  private tick(dt: number, input: MotionInput, place: MotionPlace): void {
+    const h = clamp(dt, 1e-4, LONG)
     this.step.fill(0)
     this.read(h, input, place)
     this.decide(h, input)

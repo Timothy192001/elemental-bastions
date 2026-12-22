@@ -166,16 +166,18 @@ export function readMotion(data: ArrayBuffer, opts: { meshopt?: MeshoptLike; wan
     position: bind.get(i)?.position ?? n.translation ?? [0, 0, 0],
     quaternion: bind.get(i)?.quaternion ?? n.rotation ?? [0, 0, 0, 1],
   }))
-  const { rest, missing } = rigFrom(list, scale)
+  // (a mesh may be called `Head` too)
+  const { rest, missing } = rigFrom(list.filter((_, i) => nodes[i].mesh === undefined), scale)
   const clips: GlbMotion['clips'] = []
   for (const a of json.animations ?? []) {
     const name = a.name ?? `clip ${clips.length + 1}`
     if (opts.want && !opts.want(name)) continue
+    let first = LONGEST
     let duration = 0
     const tracks: TrackClip['tracks'] = []
     for (const ch of a.channels) {
       const node = ch.target.node === undefined ? undefined : nodes[ch.target.node]
-      if (!node?.name) continue
+      if (!node?.name || node.mesh !== undefined) continue
       const path = ch.target.path === 'translation' ? 'position' : ch.target.path === 'rotation' ? 'quaternion' : null
       if (!path || !canonBone(node.name)) continue
       const s = a.samplers[ch.sampler]
@@ -184,12 +186,29 @@ export function readMotion(data: ArrayBuffer, opts: { meshopt?: MeshoptLike; wan
       const wide = path === 'position' ? 3 : 4
       if (s.interpolation === 'CUBICSPLINE') values = middles(values, wide)
       if (s.interpolation === 'STEP' && times.length > 1) [times, values] = steps(times, values, wide)
-      duration = Math.max(duration, times[times.length - 1] ?? 0)
+      if (!playable(times, values, wide)) continue
+      first = Math.min(first, times[0])
+      duration = Math.max(duration, times[times.length - 1])
       tracks.push({ bone: node.name, path, times, values })
+    }
+    if (!tracks.length) continue
+    // an action that starts on frame 1 may be written from 1/30 s on: every clip begins at 0
+    if (first !== 0) {
+      duration -= first
+      for (const t of tracks) t.times = Float32Array.from(t.times, (x) => x - first)
     }
     clips.push({ name, duration, tracks, extras: a.extras ?? {} })
   }
   return { json, rest, missing, scale, clips }
+}
+
+/** The longest clip that is believed (s): one stray key an hour on is a slip, not an hour of movement. */
+const LONGEST = 60
+
+/** Can this track be played? One without keys, or with a hole in its numbers, would take the whole body with it. */
+function playable(t: Float32Array, v: Float32Array, wide: number): boolean {
+  const n = t.length
+  return n > 0 && v.length >= n * wide && t.every(Number.isFinite) && Math.abs(t[0]) <= LONGEST && t[n - 1] <= LONGEST && v.every(Number.isFinite)
 }
 
 /** A cubic spline's keys without their tangents: at 30 keys a second the straight line between them is as good. */

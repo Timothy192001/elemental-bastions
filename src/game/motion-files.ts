@@ -194,12 +194,18 @@ export async function fetchGlb(url: string, init?: RequestInit): Promise<ArrayBu
 }
 
 let list: Promise<ForgeList | null> | null = null
+let unheard = false
+
+/** The build's list did not come at the last look, for want of a connection: there may be more than what was found. */
+export const listLost = (): boolean => unheard
 
 /** What the build has listed, read once. Null: no list (offline for the first time, or an older copy of the site). */
 export function siteList(): Promise<ForgeList | null> {
   list ??= (async () => {
+    unheard = true
     try {
       const res = await fetch(`${FORGE_DIR}index.json`, { cache: 'no-cache' })
+      unheard = res.status >= 500
       const js = res.ok ? ((await res.json()) as Partial<ForgeList> | null) : null
       if (js && Array.isArray(js.files)) return { files: js.files.filter((f) => typeof f?.path === 'string'), v68: js.v68 ?? null }
     } catch {
@@ -328,15 +334,22 @@ export async function keepFiles(files: readonly PickedFile[]): Promise<boolean> 
     const shelf = await caches.open(SHELF)
     const had = await shelfList(shelf)
     const { stays, names } = shelve(had, files)
+    const write = (list: readonly Kept[]): Promise<void> => shelf.put(SHELF_LIST, new Response(JSON.stringify(list), { headers: { 'content-type': 'application/json' } }))
+    // the list never names a file that is not there: what goes leaves it first, what comes gets on it last
+    if (stays.length < had.length) await write(stays)
     if (files.some((f) => f.info.kind === 'body')) await shelf.delete(SHELF_V68)
     for (const k of had) if (!stays.includes(k)) await shelf.delete(shelfUrl(k.name))
-    for (const [i, f] of files.entries()) await shelf.put(shelfUrl(names[i]), new Response(f.bytes, { headers: { 'content-type': f.info.kind === 'notes' ? 'application/json' : 'model/gltf-binary' } }))
-    const now: Kept[] = [...files.map((f, i) => ({ name: names[i], bytes: f.bytes.byteLength, info: f.info })), ...stays]
-    await shelf.put(SHELF_LIST, new Response(JSON.stringify(now), { headers: { 'content-type': 'application/json' } }))
-    return true
+    try {
+      for (const [i, f] of files.entries()) await shelf.put(shelfUrl(names[i]), new Response(f.bytes, { headers: { 'content-type': f.info.kind === 'notes' ? 'application/json' : 'model/gltf-binary' } }))
+      await write([...files.map((f, i) => ({ name: names[i], bytes: f.bytes.byteLength, info: f.info })), ...stays])
+      return true
+    } catch {
+      for (const n of names) await shelf.delete(shelfUrl(n)) // the store is full: no halves are left in it
+    }
   } catch {
-    return false
+    // a browser without the store
   }
+  return false
 }
 
 /** Take away everything kept on this device. */

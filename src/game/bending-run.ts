@@ -196,11 +196,14 @@ export class BendRunner {
     for (const l of this.looks) l.setTier(tier)
   }
 
-  /** Compile the shaders of every shape (behind the loading screen; once a page visit). */
+  /** Compile the shaders of every shape (behind the loading screen; once a page visit). Never rejects: what could not be
+   *  compiled now is on its first use. */
   warm(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): Promise<void> {
     this.warmed ??= (async () => {
       for (const l of this.looks) await l.warm(renderer, scene, camera)
-    })()
+    })().catch(() => {
+      this.warmed = null
+    })
     return this.warmed
   }
 
