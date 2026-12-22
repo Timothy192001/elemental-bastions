@@ -565,12 +565,14 @@ export interface LegsWant {
   goal: Float32Array
   /** how far each foot is meant to slide over the ground by the clip itself this tick (figure space: left x, z, right x, z) */
   own: Float32Array
+  /** ... and to turn on its ball (radians: a whirl spins on one foot) */
+  spin: Float32Array
   /** the speed the clip itself carries the figure at (m/s, figure space) */
   ownX: number
   ownZ: number
 }
 export function legsWant(): LegsWant {
-  return { kind: STAND, down: new Float32Array(2), ux: 0, uz: 0, tx: 0, tz: 0, goal: new Float32Array(6), own: new Float32Array(4), ownX: 0, ownZ: 0 }
+  return { kind: STAND, down: new Float32Array(2), ux: 0, uz: 0, tx: 0, tz: 0, goal: new Float32Array(6), own: new Float32Array(4), spin: new Float32Array(2), ownX: 0, ownZ: 0 }
 }
 
 class Foot {
@@ -895,6 +897,7 @@ export class Legs {
       const oz = w.own[i * 2 + 1]
       f.x += ox * cs + oz * sn
       f.z += -ox * sn + oz * cs
+      f.yaw += w.spin[i]
     }
     const e = Math.exp(-dt / LEGS.give)
     f.x += f.gx * LEGS.give * (1 - e)

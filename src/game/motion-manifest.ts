@@ -125,11 +125,24 @@ const seconds = (n: number, unit: Unit, c: Clock): number => (unit === 'f' ? (n 
 /** What a bunch of bare numbers counts: a fraction among them means seconds, whole numbers are frames. */
 const guessUnit = (n: readonly number[], c: Clock): Unit => c.unit ?? (n.some((x) => !Number.isInteger(x)) && n.every((x) => x < 30) ? 's' : 'f')
 
-/** Every plain number in a value, so its unit can be told from all of them together. */
+/**
+ * The keys of an entry that say when it is, where it has any: `{ start: 24, end: 27, time: [0.77, 0.87], radius: 0.4 }`
+ * speaks of 24 and 27 (the radius is no time, and the seconds say themselves that they are seconds).
+ */
+function whenOf(o: Obj): Field[] | null {
+  const f = fieldsOf(o, false)
+  const says = WHEN.filter((k) => f.has(k)).map((k) => f.get(k)!)
+  return says.length ? says : null
+}
+
+/** Every plain number of a value that may be a time, so its unit can be told from all of them together. */
 function bareNumbers(v: unknown, out: number[] = []): number[] {
   if (typeof v === 'number') out.push(v)
   else if (Array.isArray(v)) for (const x of v) bareNumbers(x, out)
-  else if (isObj(v)) for (const x of Object.values(v)) bareNumbers(x, out)
+  else if (isObj(v)) {
+    const says = whenOf(v)
+    for (const x of says ? says.filter((y) => !y.unit).map((y) => y.value) : Object.values(v)) bareNumbers(x, out)
+  }
   return out
 }
 
@@ -217,6 +230,7 @@ function fxOf(f: Fields, c: Clock): ClipMark[] {
 
 const FROM = 'start|from|begin|open|opens|in|first|min|on|a'
 const TO = 'end|to|until|close|closes|out|last|max|stop|off|b'
+const WHEN = [...new Set(`${FRAME_KEYS}|${FROM}|${TO}|duration|length|for|window|range|active`.split('|'))].filter((k) => k !== 'value')
 
 /** A window in any of its shapes, in seconds. `open` is how long one lasts that only says when it starts. */
 function windowOf(x: Field | undefined, c: Clock, open: number): [number, number] | null {
@@ -265,6 +279,19 @@ function windowOf(x: Field | undefined, c: Clock, open: number): [number, number
   return span(x.value)
 }
 
+/** A list of cancel windows that say what they let in: the ones open to anything, and the ones only for the next blow. */
+function sortWindows(x: Field | undefined): { free: Field | undefined; chain: Field | undefined } {
+  const all = Array.isArray(x?.value) ? x.value : []
+  const into = (w: unknown): string => (isObj(w) ? (textOf(fieldsOf(w, false), 'into|for|allows') ?? '') : '').toLowerCase()
+  if (!x || !all.some(into)) return { free: x, chain: undefined }
+  const pick = (is: RegExp): Field | undefined => {
+    const those = all.filter((w) => is.test(into(w)))
+    return those.length ? { value: those, unit: x.unit } : undefined
+  }
+  const chain = pick(/combo|chain|next/)
+  return { free: pick(/^(any|all|anything|everything|free|idle|)$/) ?? pick(/^(move|walk|run|dodge|evade)/) ?? (chain ? undefined : x), chain }
+}
+
 const BOTH = 'cancelcombowindow|combocancelwindow|cancelcombo|combocancel|cancelorcombo'
 const WINDOWS = {
   hit: 'hit|hitwindow|hitbox|hitboxwindow|hits|hitboxes|hitwindows|hitboxactive|active|activewindow|damagewindow|attackwindow',
@@ -274,7 +301,8 @@ const WINDOWS = {
 
 function namedWindow(f: Fields, which: keyof typeof WINDOWS, c: Clock): [number, number] | null {
   const open = which === 'hit' ? 3 / c.fps : Infinity
-  const at = windowOf(find(f, WINDOWS[which]), c, open)
+  const said = find(f, WINDOWS[which])
+  const at = windowOf(which === 'cancel' ? sortWindows(said).free : said, c, open) ?? (which === 'combo' ? windowOf(sortWindows(find(f, WINDOWS.cancel)).chain, c, open) : null)
   if (at) return at
   // hit_start_frame and hit_end_frame as two keys
   for (const k of WINDOWS[which].split('|').slice(0, 4)) {
@@ -439,9 +467,13 @@ const CLIP_NAME = 'clipname|clip|animationname|animation|actionname|action'
 const CLIPS = 'clips|animations|actions|motions|moves|library|entries|items|animationclips|cliplist'
 const LISTS = `${CLIPS}|children|members`
 
-/** `spare`: the export has it beside the clips made for the game ("needed_by_game": false), so it plays only where no other clip does. */
+/**
+ * `spare`: the export has it beside the clips made for the game ("needed_by_game": false), so it plays only where no
+ * other clip does. `also`: other names the same clip goes by in some of the files.
+ */
 export interface ForgeClip extends ManifestClip {
   spare?: boolean
+  also?: readonly string[]
 }
 
 interface Reading {
@@ -508,12 +540,16 @@ function readClip(o: Obj, key: string | null, file: string | null, r: Reading): 
     role = guessRole(wanted)?.role ?? null
     if (!role) r.notes.push(`"${name}": "${wanted}" is not one of the 100 roles, so its name decides.`)
   }
+  const also = [find(f, 'aliases|alias|also|othernames|oldname|oldnames')?.value].flat().filter((v): v is string => typeof v === 'string' && v.trim() !== '' && v !== name)
+  const hold = windowOf(find(f, 'hold|block|blocks|blocking|guard|guarding'), clock, Infinity)
   const root = find(f, TRAVEL)
   const rootFields = isObj(root?.value) ? fieldsOf(root.value, false) : null
   const own = rootFields && ['axes', 'space', 'units', 'unit'].some((k) => typeof rootFields.get(k)?.value === 'string') ? axesOf(rootFields) : r.axes
   const meant = yes(find(f, 'neededbygame|forgame|forthegame|usedbygame|ingame')?.value)
   r.clips.push({
     ...(meant === null ? {} : { spare: !meant }),
+    ...(also.length ? { also } : {}),
+    ...(hold ? { hold } : {}),
     name, role,
     file: fileOf(f) ?? file,
     seconds: secondsOf(f, clock),
@@ -603,8 +639,10 @@ function parse(json: unknown): Manifest {
   const base = numberOf(counted) ?? (typeof counted === 'string' ? (/zero/i.test(counted) ? 0 : /one/i.test(counted) ? 1 : null) : null)
   const units = top('timeunit|timeunits|units')
   const unit = typeof units === 'string' ? units : isObj(units) ? textOf(fieldsOf(units, false), 'time|times|windows|fx') : null
-  const clock: Clock = { fps: fps && fps > 0 ? fps : 30, base: base ?? 1, unit: unit && /^sec/i.test(unit) ? 's' : unit && /^frame/i.test(unit) ? 'f' : null }
-  const r: Reading = { clock, axes: axesOf(new Map([...meta.flatMap((m) => [...m]), ...f])), clips: [], notes, told: base !== null }
+  const rate = fps && fps > 0 ? fps : 30
+  const counts = base === null ? countedFrom(json, rate) : null
+  const clock: Clock = { fps: rate, base: base ?? counts ?? 1, unit: unit && /^sec/i.test(unit) ? 's' : unit && /^frame/i.test(unit) ? 'f' : null }
+  const r: Reading = { clock, axes: axesOf(new Map([...meta.flatMap((m) => [...m]), ...f])), clips: [], notes, told: base !== null || counts !== null }
   const file = fileOf(f)
 
   const characters: ManifestCharacter[] = []
@@ -637,13 +675,21 @@ function parse(json: unknown): Manifest {
 
   const main = find(f, `${CLIPS}|roles`)
   if (main) readClips(main.value, file, r)
+  // clips kept beside them for an older version of the game: they play only what the others leave out
+  const old = main && find(f, 'gameclips|oldclips|legacyclips|extraclips')
+  if (old) {
+    const n = r.clips.length
+    const at = textOf(f, 'gamepack|oldpack|legacypack|extrapack')
+    readClips(old.value, at && isGlbName(at) ? tidyPath(at) : null, r)
+    r.clips = r.clips.map((c, i) => (i < n ? c : { ...c, spare: c.spare ?? true }))
+  }
   // a file for each clip: {"action": "BendWS_W04_TidalRush_v02", "frames": [1, 61], "events": [...]}
   const lone = find(f, CLIP_NAME)?.value ?? (find(f, `${LENGTH}|${FRAMES}`) ? f.get('name')?.value : undefined)
   if (!r.clips.length && typeof lone === 'string' && !isGlbName(lone) && [...f.keys()].filter((k) => TELLS.has(k)).length > 1) readClip(json, null, file, r)
   // no such list: groups right at the top ({"locomotion": [...], "earth_stone": {...}})
   if (!r.clips.length) for (const [k, v] of Object.entries(json)) if ((isObj(v) || Array.isArray(v)) && !NOT_CLIPS.test(k)) readClips(v, file, r, k, 1)
 
-  if (base === null && frameZero(json)) {
+  if (base === null && counts === null && frameZero(json)) {
     const again = parse({ ...json, frame_base: 0 })
     return { ...again, notes: [...again.notes, 'A frame 0 is named, so frames were counted from 0. Say "frame_base": 1 if the first frame is 1.'] }
   }
@@ -653,7 +699,32 @@ function parse(json: unknown): Manifest {
   return { fps: clock.fps, clips: r.clips, characters, packs: [...packs].filter((p) => !known.has(p)), notes }
 }
 
-/** Whether an effect or a window names frame 0 (a travel, a cost or a length of 0 says nothing). */
+/**
+ * The number of a clip's first frame, by the entries that say when they are twice, `{ "frame": 13, "time": 0.4 }`: at 30
+ * a second that is a first frame of 1. Null when no entry does, or when they do not agree.
+ */
+function countedFrom(json: unknown, fps: number): number | null {
+  const votes = new Map<number, number>()
+  const look = (v: unknown, deep: number): void => {
+    if (deep > 8 || typeof v !== 'object' || v === null) return
+    if (isObj(v)) {
+      const f = fieldsOf(v, false)
+      const at = numberOf((f.get('frame') ?? f.get('start'))?.value)
+      const said = (f.get('time') ?? f.get('seconds') ?? f.get('t'))?.value
+      const t = Array.isArray(said) ? said[0] : said
+      if (at !== null && typeof t === 'number') {
+        const first = at - t * fps
+        const whole = Math.round(first)
+        if (whole >= 0 && whole <= 1 && Math.abs(first - whole) < 0.2) votes.set(whole, (votes.get(whole) ?? 0) + 1)
+      }
+    }
+    for (const x of Object.values(v)) look(x, deep + 1)
+  }
+  look(json, 0)
+  return votes.size === 1 ? [...votes.keys()][0] : null
+}
+
+/** Whether an effect or a window names frame 0 (a travel, a place, a cost or a length of 0 says nothing). */
 function frameZero(v: unknown, about = false, deep = 0): boolean {
   if (deep > 8) return false
   if (typeof v === 'number') return about && v === 0
@@ -662,6 +733,8 @@ function frameZero(v: unknown, about = false, deep = 0): boolean {
     return v.some((x) => frameZero(x, about, deep + 1))
   }
   if (!isObj(v)) return false
+  const says = about ? whenOf(v) : null
+  if (says) return says.some((x) => x.unit !== 's' && x.unit !== 'ms' && frameZero(x.value, true, deep + 1))
   return Object.entries(v).some(([k, x]) => {
     if (/root|travel|delta|cost|stamina|cooldown|loop|yaw|shake|stop|pause|freeze|sec|time|_s$|^t$|^(id|index|version)$/i.test(k)) return false
     return (about && k === '0') || frameZero(x, about || /fx|effect|event|hit|cancel|combo|window|mark|cue/i.test(k), deep + 1)
@@ -702,6 +775,8 @@ export function mergeManifests(parts: readonly Manifest[]): Manifest {
       const spare = was?.spare ?? c.spare
       clips.set(k, !was ? c : {
         ...(spare === undefined ? {} : { spare }),
+        ...(was.also ?? c.also ? { also: was.also ?? c.also } : {}),
+        ...(was.hold ?? c.hold ? { hold: was.hold ?? c.hold } : {}),
         name: was.name, role: was.role ?? c.role, file: was.file ?? c.file, seconds: was.seconds ?? c.seconds, loop: was.loop ?? c.loop, travel: was.travel ?? c.travel,
         fx: was.fx.length ? was.fx : c.fx, hit: was.hit ?? c.hit, cancel: was.cancel ?? c.cancel, combo: was.combo ?? c.combo,
         stamina: was.stamina ?? c.stamina, cooldown: was.cooldown ?? c.cooldown, shake: was.shake ?? c.shake, hitStop: was.hitStop ?? c.hitStop,
@@ -758,9 +833,12 @@ export function fitManifest(m: Manifest, found: readonly FoundClips[]): Manifest
   const lost: string[] = []
   const late: string[] = []
   const other: string[] = []
-  for (const c of m.clips) {
+  const doubles = new Set<string>()
+  for (const c of m.clips as readonly ForgeClip[]) {
     const plain = plainName(c.name)
-    const at = pick(c, (n) => n === c.name) ?? pick(c, (n) => plainName(n) === plain) ?? pick(c, (n) => looseName(n) === looseName(c.name))
+    const at = pick(c, (n) => n === c.name) ?? pick(c, (n) => plainName(n) === plain) ?? pick(c, (n) => looseName(n) === looseName(c.name)) ?? pick(c, (n) => !!c.also?.some((a) => plainName(a) === plainName(n)))
+    // the same clip once more under an older name says nothing new
+    for (const a of c.also ?? []) if (at && plainName(a) !== plainName(at.name)) doubles.add(plainName(a))
     if (!at) {
       lost.push(c.name)
       continue
@@ -778,7 +856,7 @@ export function fitManifest(m: Manifest, found: readonly FoundClips[]): Manifest
     clips.push({
       ...c, name: at.name, file: at.file, seconds: end,
       fx: c.fx.map((x) => ({ t: Math.min(x.t, end), name: x.name })),
-      hit: cut(c.hit), cancel: cut(c.cancel), combo: cut(c.combo),
+      hit: cut(c.hit), cancel: cut(c.cancel), combo: cut(c.combo), ...(c.hold ? { hold: cut(c.hold) } : {}),
     })
   }
   const have = new Set(clips.map((c) => plainName(c.name)))
@@ -786,6 +864,7 @@ export function fitManifest(m: Manifest, found: readonly FoundClips[]): Manifest
   for (const x of all) {
     if (used.has(x)) continue
     const k = plainName(x.name)
+    if (doubles.has(k) && !have.has(k)) continue
     if (have.has(k)) {
       twice.add(x.name)
       continue
@@ -822,12 +901,17 @@ export interface RolePick {
  */
 export function rolesFrom(manifest: Manifest | null, clipNames: readonly string[]): RolePick {
   const told = new Map<string, ForgeClip>()
-  for (const c of (manifest?.clips ?? []) as readonly ForgeClip[]) for (const k of [c.name, plainName(c.name)]) if (!told.has(k)) told.set(k, c)
+  const doubles = new Set<string>()
+  for (const c of (manifest?.clips ?? []) as readonly ForgeClip[]) {
+    for (const k of [c.name, plainName(c.name)]) if (!told.has(k)) told.set(k, c)
+    for (const a of c.also ?? []) doubles.add(plainName(a))
+  }
   interface Bid { clip: string; role: RoleId; sure: number; version: number; spare: boolean }
   const bids: Bid[] = []
   const unknown: string[] = []
   for (const clip of new Set(clipNames)) {
     const said = told.get(clip) ?? told.get(plainName(clip))
+    if (!said && doubles.has(plainName(clip))) continue
     const guess = said?.role ? null : guessRole(clip)
     if (said?.role) bids.push({ clip, role: said.role, sure: 1000, version: versionOf(clip), spare: false })
     else if (guess) bids.push({ clip, role: guess.role, sure: guess.sure, version: versionOf(clip), spare: said?.spare ?? POLISHED.test(plainName(clip)) })

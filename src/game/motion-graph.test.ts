@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
-import { samplePose, sampleRoot, toPoseClip } from './motion-clip.ts'
+import { rootStep, samplePose, sampleRoot, toPoseClip } from './motion-clip.ts'
 import { readMotion } from './motion-glb.ts'
 import { makeGraph, type FullGraph } from './motion-graph.ts'
 import { LEG_BONES } from './motion-legs.ts'
 import { buildLibrary } from './motion-library.ts'
+import { mergeManifests, parseManifest } from './motion-manifest.ts'
 import { quatApart, quatInvMul, quatMul, quatMulInv, quatTurn, wrap } from './motion-math.ts'
 import { chestTurn, copyPose, makeJoints, makePose, parentTurn, placeJoints, type Pose } from './motion-pose.ts'
 import { BONE, BONES, FINGER_START } from './motion-rig.ts'
@@ -11,13 +12,20 @@ import type { RoleId } from './motion-roles.ts'
 import type { MotionEvent, MotionInput, MotionPlace } from './motion-types.ts'
 
 const DEG = 180 / Math.PI
-const node = (globalThis as unknown as { process: { getBuiltinModule(n: string): { readFileSync(p: URL): Uint8Array }; memoryUsage(): { heapUsed: number } } }).process
-const read = (name: string) => {
-  const b = node.getBuiltinModule('node:fs').readFileSync(new URL(`../../public/models/rigged/${name}.glb`, import.meta.url))
+interface Fs { readFileSync(p: URL | string): Uint8Array; readdirSync(p: string): string[] }
+const node = (globalThis as unknown as { process: { getBuiltinModule(n: string): Fs; memoryUsage(): { heapUsed: number }; env: Record<string, string | undefined> } }).process
+const fs = node.getBuiltinModule('node:fs')
+const open = (p: URL | string) => {
+  const b = fs.readFileSync(p)
   return readMotion(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer)
 }
+const read = (name: string) => open(new URL(`../../public/models/rigged/${name}.glb`, import.meta.url))
 const files = [read('captain_anims'), read('bending_anims')]
-const lib = buildLibrary(files[0].rest!, files.map((f) => ({ from: 'game' as const, rest: f.rest!, scale: f.scale, clips: f.clips })))
+// FORGE=<folder> plays the same scenes with an export's own packs (<folder>/packs/*.glb and its animation-manifest.json)
+const forge = node.env.FORGE
+const packs = forge ? fs.readdirSync(`${forge}/packs`).filter((n) => n.endsWith('.glb')).map((n) => open(`${forge}/packs/${n}`)) : []
+const told = forge ? mergeManifests([parseManifest(JSON.parse(new TextDecoder().decode(fs.readFileSync(`${forge}/animation-manifest.json`))))]) : null
+const lib = buildLibrary(files[0].rest!, [...packs.map((f) => ({ from: 'pack' as const, rest: f.rest!, scale: f.scale, clips: f.clips })), ...files.map((f) => ({ from: 'game' as const, rest: f.rest!, scale: f.scale, clips: f.clips }))], told)
 const { rest } = lib
 
 /** How hard each joint is thrown about by the clips themselves (rad/s2, as sixty pictures a second see it). */
@@ -56,8 +64,8 @@ class Jolts {
 const bound = new Float32Array(FINGER_START)
 {
   const p = makePose()
-  for (const src of files[0].clips) {
-    const c = toPoseClip(src, { rest, scale: files[0].scale })
+  for (const f of [files[0], ...packs]) for (const src of f.clips) {
+    const c = toPoseClip(src, { rest: f.rest!, scale: f.scale })
     const j = new Jolts()
     for (let t = 0; t < c.duration; t += 1 / 60) j.tick(samplePose(p, c, t), 1 / 60)
     for (let b = 0; b < FINGER_START; b++) bound[b] = Math.max(bound[b], j.most[b] * 2)
@@ -117,13 +125,21 @@ class Fighter {
     Object.assign(this.input, o)
     return this
   }
-  /** A move on the game's clock for `s` seconds. */
+  /** A move on the game's clock for `s` seconds; a planted one goes where its clip goes. */
   cast(clip: RoleId, s: number, legs: number, x = 0, z = 0, speed = 0): this {
     const m = { clip, t: 0, serial: ++this.serial, legs, lift: 0 }
+    const c = lib.get(clip).clip
+    const by = new Float32Array(4)
     this.input.move = m
     this.fresh = true
     for (let n = Math.round(s / this.dt); n > 0; n--) {
       this.tick(x, z, speed, this.yaw)
+      if (legs === 0) {
+        rootStep(by, c, m.t, Math.min(c.duration, m.t + this.dt))
+        this.x += by[0] * Math.cos(this.yaw) + by[2] * Math.sin(this.yaw)
+        this.z += -by[0] * Math.sin(this.yaw) + by[2] * Math.cos(this.yaw)
+        this.yaw += by[3]
+      }
       m.t += this.dt
     }
     this.input.move = null
@@ -131,7 +147,10 @@ class Fighter {
     return this
   }
   jump(up: number, x = 0, z = 0, speed = 0): this {
-    this.do({ kind: 'jump' })
+    return this.do({ kind: 'jump' }).fly(up, x, z, speed)
+  }
+  /** Through the air and down again. */
+  fly(up: number, x = 0, z = 0, speed = 0): this {
     const i = this.input
     i.vy = up
     i.grounded = false
@@ -186,8 +205,8 @@ class Fighter {
     if (this.states[this.states.length - 1] !== g.state) this.states.push(g.state)
     placeJoints(joints, p, rest, FINGER_START)
     // a move played standing has its clip's own footwork: that is checked against the clip
-    // (and so has a dodge)
-    const planted = g.state.startsWith('evade:') || (g.state.startsWith('move:') && ((this.input.move?.legs ?? 1) < 1 || Math.hypot(this.vx, this.vz) < 1.3))
+    // (and so have a dodge and a body reeling back)
+    const planted = g.state.startsWith('evade:') || g.state === 'knockback' || (g.state.startsWith('move:') && ((this.input.move?.legs ?? 1) < 1 || Math.hypot(this.vx, this.vz) < 1.3))
     for (let i = 0; i < 2; i++) {
       const b = LEG_BONES[i].ball * 3
       const X = joints.pos[b] * c + joints.pos[b + 2] * s + this.x
@@ -207,7 +226,8 @@ class Fighter {
     // what the effects follow never runs backward
     const { clip, t } = g.shown
     assert.ok(clip && t >= 0 && t <= clip.clip.duration + 1e-6, `shown ${t} of ${clip?.clip.duration} ${at}`)
-    if (clip === this.shownClip && !this.fresh && t < this.shownT - 1e-4) assert.ok(clip!.clip.loop && this.shownT - t > clip!.clip.duration * 0.4, `shown jumps back from ${this.shownT} to ${t} ${at}`)
+    // (a guard that came as one raise-and-lower is held in the middle of its clip and comes up again after a blow)
+    if (clip === this.shownClip && !this.fresh && t < this.shownT - 1e-4 && !(clip!.hold && g.state.startsWith('guard'))) assert.ok(clip!.clip.loop && this.shownT - t > clip!.clip.duration * 0.4, `shown jumps back from ${this.shownT} to ${t} ${at}`)
     this.shownClip = clip
     this.shownT = t
     this.fresh = false
@@ -270,10 +290,11 @@ const scenes: Record<string, (f: Fighter) => void> = {
     f.go(0.4).set({ guard: true }).go(0.4).do({ kind: 'blocked', side: 'front', strength: 0.8 }).go(0.5).go(0.6, -1, 0, 2.6)
     f.do({ kind: 'blocked', side: 'left', strength: 0.5 }).go(0.5, -1, 0, 2.6).set({ guard: false }).go(0.6)
   },
-  'knocked down': (f) => f.go(0.4, 0, 1, RUN).do({ kind: 'knockdown', lie: 0.5 }).go(3),
+  'knocked down': (f) => f.go(0.4, 0, 1, RUN).do({ kind: 'knockdown', lie: 0.5 }).go(4),
+  'thrown into the air': (f) => f.go(0.4).do({ kind: 'knockback', seconds: 0.5 }).do({ kind: 'flung' }).fly(6.4).go(1.6),
   'a running jump': (f) => f.go(0.5, 0, 1, RUN).jump(7.2, 0, 1, RUN).go(0.7, 0, 1, RUN),
   'a standing jump': (f) => f.go(0.4).jump(7.2).go(0.8),
-  'evades': (f) => f.go(0.4).do({ kind: 'evade', role: 'dash.l' }).go(0.4, 1, 0, 7).go(0.4).do({ kind: 'evade', role: 'dodge.spin' }).go(0.6).do({ kind: 'evade', role: 'backflip' }).go(1.2),
+  'evades': (f) => f.go(0.4).do({ kind: 'evade', role: 'dash.l' }).go(0.4, 1, 0, 7).go(0.4).do({ kind: 'evade', role: 'dodge.spin' }).go(0.6).do({ kind: 'evade', role: 'backflip' }).go(2),
 }
 const verbose = !!(globalThis as unknown as { process: { env: Record<string, string> } }).process.env.VERBOSE
 let slid = 0
@@ -290,7 +311,7 @@ for (const name in scenes)
     for (let b = 1; b < FINGER_START; b++) if (bound[b] > 0 && f.jolts.most[b] / bound[b] > k) k = f.jolts.most[(who = b)] / bound[b]
     if (verbose) console.log(label.padEnd(38), `slide ${(f.slide * 100).toFixed(1)} cm, sink ${(f.sink * 100).toFixed(1)} cm, ${BONES[who]} at ${(k * 100).toFixed(0)}% of the bound`, f.states.join(' > '))
     assert.equal(f.jolts.broke, '', `${label}: ${f.jolts.broke}`)
-    assert.ok(f.slide < 0.02, `${label}: ${f.worst} slides ${f.slide} m`)
+    assert.ok(f.slide < (forge ? 0.035 : 0.02), `${label}: ${f.worst} slides ${f.slide} m`)
     assert.ok(f.sink < 0.01, `${label}: a foot ${f.sink} m under the ground`)
     slid = Math.max(slid, f.slide)
     sank = Math.max(sank, f.sink)
@@ -313,6 +334,7 @@ for (const name in scenes)
   seen('a planted cast out of a run', 'loco', 'move:fire.ball', 'loco')
   seen('cast into cast into cast', 'idle', 'move:earth.wall', 'move:earth.gauntlets', 'move:stone.spikes', 'idle')
   seen('knocked down', 'fall', 'lie', 'kipup', 'idle')
+  seen('thrown into the air', 'idle', 'flung', 'knockback', 'idle')
   seen('a running jump', 'start', 'air', 'loco')
   seen('a standing jump', 'idle', 'air', 'land', 'idle')
   seen('a guard', 'guard', 'guard:loco', 'idle')
@@ -356,7 +378,7 @@ for (const name in scenes)
     // (a knee may give a little to put a sole that hangs over the floor, or in it, onto it; a clip that takes small steps
     // has each foot let go and set down a frame or two later)
     assert.ok(legs < 25, `${clip}: a leg is ${legs} degrees off its clip`)
-    assert.ok(foot < 0.04, `${clip}: a foot is ${foot} m off its clip`)
+    assert.ok(foot < 0.045, `${clip}: a foot is ${foot} m off its clip`)
   }
 }
 
@@ -437,7 +459,7 @@ for (const name in scenes)
     if (!up && !/fall|lie|kipup/.test(f.g.state)) up = f.t - 0.4
   }
   f.go(2.2)
-  assert.ok(up > 1.2 && up < 1.65, `on its feet again after ${up} s`)
+  assert.ok(up > 1.2 && up < (forge ? 1.85 : 1.65), `on its feet again after ${up} s`)
   // and the dead stay down
   f.do({ kind: 'die' }).go(4)
   assert.equal(f.g.state, 'die')

@@ -21,7 +21,7 @@ import type { MotionClip, MotionEvent, MotionGraph, MotionInput, MotionLibrary, 
 
 export const GRAPH = {
   /** seconds the old motion takes to flow into the new one, by what begins */
-  blend: { idle: 0.26, go: 0.16, stop: 0.24, move: 0.17, cut: 0.1, out: 0.24, guard: 0.15, act: 0.1, actOut: 0.2, hit: 0.07, jump: 0.09, fall: 0.2, land: 0.1 },
+  blend: { idle: 0.26, go: 0.16, stop: 0.24, move: 0.17, cut: 0.1, lean: 0.28, out: 0.24, guard: 0.15, act: 0.1, actOut: 0.2, hit: 0.07, jump: 0.09, fall: 0.2, land: 0.1 },
   gait: {
     /** slower than this the figure stands (m/s) */
     still: 0.18,
@@ -57,6 +57,18 @@ export const GRAPH = {
   breath: { time: 3.7, chest: 0.016, shoulders: 0.022, sway: 8.3, hips: 0.012 },
   /** a blow on a guard: how it gives way and shakes back (rad/s, damping, radians at full strength, metres) */
   shudder: { speed: 19, damp: 0.34, kick: 3.1, back: 0.03 },
+  /** a guard that came as one raise-and-lower: seconds of its clip it takes to come up, how far and how slowly it sways
+   *  while it is held (s of the clip, s a sway), how it comes back up after a blow (s) */
+  guard: { raise: 0.17, sway: 0.03, every: 2.6, back: 0.3 },
+  /** an evasion in the game's own time: how much of the clip's run-up is shown (s), how much quicker than made it may
+   *  play, how soon it is at its own pace again when it is there (s) */
+  evade: { runUp: 0.05, quick: 1.9, calm: 0.06 },
+  /** a fall and the kip-up after it share the time the game has for them: at most this much quicker than made, with this
+   *  share of the lying left */
+  down: { quick: 1.7, lie: 0.4 },
+  /** thrown into the air: the share of a fall's way to the ground at which the body hangs, how gently it comes to that and
+   *  how slowly it goes on from there (s, clip seconds a second), how long before its lowest the landing begins (s) */
+  flung: { hang: 0.44, ease: 0.1, drift: 0.12, low: 0.12 },
   /** blows stronger than this take the whole body (or, running, all of the chest) */
   strong: 0.55,
   /** a clip that ends in another stance than the body's own is left once it has come this share of the way back from its
@@ -191,8 +203,13 @@ class Graph implements FullGraph {
   private wayTurn = 0
   // ---- whole-body acts
   private readonly act = new Playing()
-  private actKind: 'evade' | 'hit' | 'knockback' | 'fall' | 'lie' | 'kipup' | 'roll' | 'play' | 'die' = 'play'
+  private actKind: 'evade' | 'hit' | 'knockback' | 'flung' | 'fall' | 'lie' | 'kipup' | 'roll' | 'play' | 'die' = 'play'
   private actLie = 0
+  /** the clip second from which an act goes on at its own pace, and how fast the kip-up after a fall plays */
+  private actGo = Infinity
+  private upRate = 1
+  /** seconds since it was thrown into the air */
+  private flungT = 0
   /** seconds from a fall's beginning to the kip-up, where the game asks for it */
   private actUp = Infinity
   private actFree = false
@@ -214,6 +231,9 @@ class Graph implements FullGraph {
   private serial = -1
   private clipName = ''
   private guard = false
+  /** seconds a raised guard has been held (-1: still coming up); a blow on it plays the rest of its clip */
+  private heldT = -1
+  private caught = false
   private readonly carried: Spring = { x: 0, v: 0 }
   private share = 1
   // ---- laid on top
@@ -332,6 +352,7 @@ class Graph implements FullGraph {
         break
       }
       case 'blocked': {
+        this.catchBlow(!!e.parry)
         const x = e.side === 'left' ? -1 : e.side === 'right' ? 1 : 0
         const z = e.side === 'front' ? -1 : e.side === 'back' ? 1 : 0
         const k = GRAPH.shudder.kick * (0.35 + 0.65 * clamp01(e.strength))
@@ -342,11 +363,27 @@ class Graph implements FullGraph {
       case 'knockback':
         this.begin('knockback', lib.get('knockback'), e.seconds ?? 0, B.hit)
         break
-      case 'knockdown':
-        this.begin('fall', lib.get('knockdown'), 0, B.hit)
+      case 'knockdown': {
+        const fall = lib.get('knockdown')
+        const up = lib.get('kipup')
+        this.begin('fall', fall, 0, B.hit)
         this.actLie = Math.max(0, e.lie)
         // up again when the game says so: the kip-up starts early enough for that
-        this.actUp = e.seconds ? Math.max(0.3, e.seconds - lib.get('kipup').clip.duration) : Infinity
+        this.upRate = 1
+        this.actUp = e.seconds ? Math.max(0.3, e.seconds - up.clip.duration) : Infinity
+        if (e.seconds && fall.go && up.go) {
+          // both clips say how long they need: they share the time there is
+          const D = GRAPH.down
+          const k = clamp((fall.go[1] + up.go[1]) / Math.max(0.5, e.seconds - this.actLie * D.lie), 1, D.quick)
+          this.act.rate = this.upRate = k
+          this.actGo = fall.go[1]
+          this.actUp = Math.max(fall.go[1], e.seconds * k - up.go[1]) / k
+        }
+        break
+      }
+      case 'flung':
+        if (this.overKind === 'move' && this.over.on) break
+        this.begin('flung', lib.get('knockdown'), 0, B.hit)
         break
       case 'die':
         this.begin('die', lib.get('knockdown'), 0, B.hit)
@@ -399,9 +436,18 @@ class Graph implements FullGraph {
   private begin(kind: Graph['actKind'], m: MotionClip, seconds: number, blend: number): void {
     const { act } = this
     act.set(m, this.path(m), 0, seconds > 0 ? m.clip.duration / seconds : 1)
+    this.actGo = Infinity
+    this.flungT = 0
+    if (seconds > 0 && m.go) {
+      // the time is for getting there; how the clip comes to rest after that is its own affair
+      const E = GRAPH.evade
+      act.t = Math.max(0, m.go[0] - E.runUp)
+      act.rate = Math.min(E.quick, (m.go[1] - act.t) / seconds)
+      this.actGo = m.go[1]
+    }
     this.actKind = kind
     // on the ground or tumbling: the feet are not to be held anywhere
-    this.actFree = kind === 'fall' || kind === 'die' || kind === 'lie' || kind === 'kipup' || kind === 'roll' || m.role === 'backflip'
+    this.actFree = kind === 'fall' || kind === 'flung' || kind === 'die' || kind === 'lie' || kind === 'kipup' || kind === 'roll' || m.role === 'backflip'
     this.way.on = this.land.on = false
     if (this.overKind !== 'move') this.dropOver()
     this.change(blend)
@@ -409,9 +455,50 @@ class Graph implements FullGraph {
 
   private putOver(kind: 'guard' | 'play' | 'hit', m: MotionClip, legs: number): void {
     if (this.overKind === 'move') return
-    this.over.set(m, this.path(m))
+    this.over.set(m, this.path(m), kind === 'guard' && m.hold ? Math.max(0, m.hold[0] - GRAPH.guard.raise) : 0)
     this.overKind = kind
     this.overLegs = legs
+    this.heldT = -1
+    this.caught = false
+  }
+
+  /** A blow meets the guard. One that came as a whole gesture plays the rest of it: it gives, turns the blow away and
+   *  comes up again. A parry has that gesture even when the guard is already down. */
+  private catchBlow(parry: boolean): void {
+    if (this.overKind === 'move') return
+    const held = this.overKind === 'guard'
+    const m = held ? this.over.m! : this.lib.get(guardRole(this.bend))
+    if (m.hold && (held || (parry && !this.act.on))) {
+      const near = held && !this.caught && Math.abs(this.over.t - m.hold[0]) < 0.05
+      if (!held) this.putOver('play', m, 1)
+      this.over.t = m.hold[0]
+      this.over.rate = 1
+      this.caught = held
+      if (!near) this.change(0.08)
+    } else if (parry) {
+      this.putOver('play', this.lib.get('air.deflect'), 1)
+      this.over.rate = this.over.m!.clip.duration / 0.4
+      this.change(0.14)
+    }
+  }
+
+  /** Where a guard of that kind is in its clip a tick later: coming up, held with a slow sway, or giving under a blow. */
+  private heldAt(hold: readonly [number, number], t: number, h: number): number {
+    const G = GRAPH.guard
+    if (this.caught) {
+      if (t + h < hold[1]) return t + h
+      this.caught = false
+      this.heldT = 0
+      this.change(G.back)
+      return hold[0]
+    }
+    if (this.heldT < 0) {
+      if (t + h < hold[0]) return t + h
+      this.heldT = 0
+      return hold[0]
+    }
+    this.heldT += h
+    return hold[0] + G.sway * Math.sin((this.heldT / G.every) * Math.PI * 2)
   }
 
   private dropOver(): void {
@@ -422,6 +509,7 @@ class Graph implements FullGraph {
   private touchDown(fall: number, roll: boolean): void {
     if (!this.air && !roll && this.land.on) return
     this.air = false
+    if (this.act.on && this.actKind === 'flung') return this.caughtItself()
     if (this.act.on && this.actKind !== 'evade') return
     if (roll) {
       this.begin('roll', this.lib.get('land.roll'), 0, GRAPH.blend.land)
@@ -432,6 +520,13 @@ class Graph implements FullGraph {
     this.land.on = true
     this.landK = L.least + (1 - L.least) * ramp(fall, L.from, L.to)
     this.change(GRAPH.blend.land)
+  }
+
+  /** Out of the air after a blow: down on a knee and a hand, as the knock-back has it at its lowest, and up from there. */
+  private caughtItself(): void {
+    const m = this.lib.get('knockback')
+    this.begin('knockback', m, 0, GRAPH.blend.land)
+    this.act.t = Math.max(0, deepest(m.clip) / FPS - GRAPH.flung.low)
   }
 
   // ------------------------------------------------------------------------------------------ one tick
@@ -539,13 +634,15 @@ class Graph implements FullGraph {
       if (fresh || m.clip !== this.clipName) {
         const clip = isRole(m.clip) ? this.lib.get(m.clip) : (this.lib.named(m.clip) ?? this.lib.get(idleRole(input.bend)))
         const was = this.overKind === 'move'
+        // riding a slab into a bend and out of it is no cut
+        const rides = was && !fresh && !!clip.role?.startsWith('stone.ride.') && !!this.over.m?.role?.startsWith('stone.ride.')
         this.serial = m.serial
         this.clipName = m.clip
         this.over.set(clip, this.path(clip), m.t, 1)
         this.overKind = 'move'
         if (this.act.on && this.actKind !== 'die') this.act.on = false
         this.way.on = false
-        this.change(was ? B.cut : B.move, was ? undefined : CAST_MASK)
+        this.change(rides ? B.lean : was ? B.cut : B.move, was ? undefined : CAST_MASK)
         this.over.gone = 0
       } else {
         const d = m.t - this.over.t
@@ -787,13 +884,37 @@ class Graph implements FullGraph {
       this.actUp -= this.lastDt
       if (this.actKind === 'lie') this.actLie -= this.lastDt
       else if (act.t >= end) this.actKind = 'lie'
-      if (this.actUp <= 0 || (this.actUp === Infinity && this.actKind === 'lie' && this.actLie <= 0)) this.begin('kipup', this.lib.get('kipup'), 0, 0.12)
+      if (this.actUp <= 0 || (this.actUp === Infinity && this.actKind === 'lie' && this.actLie <= 0)) {
+        const up = this.lib.get('kipup')
+        this.begin('kipup', up, 0, 0.12)
+        if (this.upRate !== 1 && up.go) {
+          act.rate = this.upRate
+          this.actGo = up.go[1]
+        }
+      }
       return
     }
     if (this.actKind === 'die') return
+    if (this.actKind === 'flung') {
+      const F = GRAPH.flung
+      const m = act.m!
+      const hang = (m.go ? m.go[1] : m.strike > 0.1 ? m.strike : end * 0.4) * F.hang
+      act.rate = clamp((hang - act.t) / F.ease, F.drift, 1)
+      this.flungT += this.lastDt
+      // (it was told of the ground some other way, or never left it)
+      if (input.grounded && this.flungT > 0.12) this.caughtItself()
+      return
+    }
     // the last bit of a clip only settles: give it up sooner when the figure is on its way, or stands another way itself
     const L = GRAPH.leave
     const going = wish > 0.3 || this.speed > 1
+    // (somebody who runs on out of a dodge has no use for its way back into the stance)
+    if (going && this.actKind === 'evade' && act.t >= this.actGo) {
+      act.on = false
+      if (this.speed > GRAPH.gait.still) this.meetStride(input)
+      this.change(B.actOut * 0.8)
+      return
+    }
     const at = this.leaveAt(act.m!, this.actKind === 'hit' ? L.hit : this.actKind === 'knockback' ? L.knockback : this.actKind === 'roll' ? L.roll : L.other)
     if (act.t >= (going ? Math.min(at, end - 0.24 * Math.min(1, end)) : at)) {
       const soon = act.t < end - L.same - 0.02
@@ -1013,11 +1134,13 @@ class Graph implements FullGraph {
     if (this.act.on) {
       const { act } = this
       const t0 = act.t
+      if (act.t >= this.actGo) act.rate += (1 - act.rate) * (1 - Math.exp(-h / GRAPH.evade.calm))
       act.t = this.actKind === 'lie' ? act.m!.clip.duration : Math.min(act.m!.clip.duration, act.t + act.rate * h)
       act.gone = act.t - t0
       if (act.gone > 0) rootStep(this.step, act.m!.clip, t0, act.t)
       sampleRoot(X, act.m!.clip, act.t)
-      this.lift = X[1]
+      // (a body the game throws into the air has its height from there)
+      this.lift = this.actKind === 'flung' ? 0 : X[1]
     } else this.lift = 0
     for (const p of [this.knock, this.land, this.apex, this.jump])
       if (p.on) {
@@ -1025,8 +1148,13 @@ class Graph implements FullGraph {
         p.gone = p.rate * h
       }
     if (this.over.on && this.overKind !== 'move') {
-      this.over.gone = this.over.rate * h
-      this.over.t += this.over.gone
+      const { over } = this
+      const hold = this.overKind === 'guard' ? over.m!.hold : null
+      const t0 = over.t
+      over.t = hold ? this.heldAt(hold, t0, h) : t0 + over.rate * h
+      over.gone = hold ? Math.max(0, over.t - t0) : over.t - t0
+      // (coming up again after a blow it was never anywhere between)
+      if (hold) over.rate = over.t < t0 - 0.05 ? 0 : (over.t - t0) / h
     }
     if (this.land.on) {
       const L = GRAPH.land
@@ -1148,7 +1276,9 @@ class Graph implements FullGraph {
     sampleFeet(this.feetA, this.stancePath, t)
     o.hips[1] += this.feetA[14] / this.lib.rest.leg
     if (this.tired > 0.001 && this.tiredClip) {
-      samplePose(this.c, this.tiredClip.clip, t)
+      const { hold, clip } = this.tiredClip
+      // (an exported one sinks down and gets up again: between them its breaths go round)
+      samplePose(this.c, clip, hold ? hold[0] + (t % Math.max(0.1, hold[1] - hold[0])) : t)
       mixPose(o, o, this.c, smooth(this.tired))
     }
   }
@@ -1313,6 +1443,7 @@ class Graph implements FullGraph {
     const { want, feetA, feetB, over } = this
     const m = input.move
     want.own.fill(0)
+    want.spin.fill(0)
     want.ownX = want.ownZ = 0
     let l = 1
     let r = 1
@@ -1397,6 +1528,7 @@ class Graph implements FullGraph {
       const dz = -x * s + z * cs + X[2] - feetB[i * 6 + 5]
       want.own[i * 2] = (dx * cs - dz * s) * k
       want.own[i * 2 + 1] = (dx * s + dz * cs) * k
+      want.spin[i] = wrap(feetA[15 + i] - feetB[15 + i] + X[3]) * k
     }
     want.ownX = (X[0] / h) * k
     want.ownZ = (X[2] / h) * k

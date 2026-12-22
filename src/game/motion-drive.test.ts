@@ -323,7 +323,7 @@ const node = (x: number, y: number, z: number, yaw: number, k = 1): number[] => 
   assert.equal(go()[0]?.kind, 'blocked')
   assert.equal(h.input.guard, true)
   s.parries++
-  assert.deepEqual(go()[0], { kind: 'play', role: 'air.deflect', upper: true, seconds: 0.4 })
+  assert.deepEqual(go()[0], { kind: 'blocked', side: 'front', strength: 0.4, parry: true })
   s.blocking = false
   s.hits++
   s.downT = 0
@@ -335,9 +335,22 @@ const node = (x: number, y: number, z: number, yaw: number, k = 1): number[] => 
   assert.deepEqual(go(), [], 'down once')
   s.downT = -1
   go()
+  // a blow that throws it off its feet: told once, with the hit that did it
+  s.hits++
+  s.staggers++
+  s.grounded = false
+  s.vy = 5
+  assert.deepEqual(go().map((e) => e.kind), ['knockback', 'flung'])
+  s.vy = 4
+  assert.deepEqual(go(), [])
+  s.vy = 0
+  s.grounded = true
+  go()
   s.jumped = true
-  assert.deepEqual(go(), [{ kind: 'jump' }])
+  s.vy = 7
+  assert.deepEqual(go(), [{ kind: 'jump' }], 'its own jump right after a blow is a jump')
   s.jumped = false
+  s.vy = 0
   s.grounded = false
   s.doubleJumped = true
   assert.deepEqual(go(), [{ kind: 'jump', again: true }])

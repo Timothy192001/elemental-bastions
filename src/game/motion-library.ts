@@ -8,8 +8,9 @@
  * only the feet (when they stand, how fast the ground goes by) are measured per body.
  */
 import { cleanClipName, BEND_MOVES, frameTime, type BendPlan } from './bending-moves.ts'
-import { clipFeet, closeLoop, FPS, mirrorClip, reachAt, toPoseClip, travels, turnIn, type ClipFeet, type PoseClip, type TrackClip } from './motion-clip.ts'
+import { clipFeet, closeLoop, cutClip, FPS, mirrorClip, reachAt, toPoseClip, travels, turnIn, type ClipFeet, type PoseClip, type TrackClip } from './motion-clip.ts'
 import { cutWhole, standIn, wholeParts, type StandIn } from './motion-fallback.ts'
+import { fitToGame } from './motion-fit.ts'
 import { quatApart } from './motion-math.ts'
 import { BONE, BONE_COUNT, FINGER_START, type RigRest } from './motion-rig.ts'
 import { guessRole, isRole, roleById, ROLES, twinRole, type RoleId } from './motion-roles.ts'
@@ -157,6 +158,26 @@ interface Facts {
   cooldown: number | null
   shake: number | null
   hitStop: number | null
+  hold?: readonly [number, number] | null
+  go?: readonly [number, number] | null
+}
+
+const CUT = new WeakMap<PoseClip, Map<number, PoseClip>>()
+/** The same clip from `from` on (every body shares it), and what is known of it moved along. */
+function startAt(c: PoseClip, f: Facts, from: number): [PoseClip, Facts] {
+  if (from < 0.5 / FPS) return [c, f]
+  let by = CUT.get(c)
+  if (!by) CUT.set(c, (by = new Map()))
+  let clip = by.get(from)
+  if (!clip) by.set(from, (clip = cutClip(c, c.name, from, c.duration)))
+  const window = (w: readonly [number, number] | null | undefined): readonly [number, number] | null => (w && w[1] > from ? [Math.max(0, w[0] - from), w[1] - from] : null)
+  return [clip, { ...f, fx: f.fx.filter((m) => m.t >= from - 1e-6).map((m) => ({ ...m, t: Math.max(0, m.t - from) })), hit: window(f.hit), cancel: window(f.cancel), combo: window(f.combo), hold: window(f.hold), go: window(f.go) }]
+}
+
+/** An exported clip as the game's clock needs it (motion-fit.ts). */
+function onTheClock(role: RoleId, c: PoseClip, f: Facts): [PoseClip, Facts] {
+  const { from, hold, go } = fitToGame(role, c, f.fx, f.cancel, f.hold ?? null)
+  return startAt(c, { ...f, hold, go }, from)
 }
 
 /** `extras.events` as Blender's exporter writes it: { "20": "wedge" } or [{ frame: 20, name: "wedge" }]; frame 1 = the start. */
@@ -189,9 +210,10 @@ function factsOf(e: Entry, manifest: ManifestClip | null, seconds: number): Fact
   const none: Facts = { fx: [], hit: null, cancel: null, combo: null, stamina: null, cooldown: null, shake: null, hitStop: null }
   if (manifest) {
     const { hit, cancel, combo, stamina, cooldown, shake = null, hitStop = null } = manifest
+    const { hold = null } = manifest
     const fx = manifest.fx.length ? [...manifest.fx].sort((a, b) => a.t - b.t) : eventsOf(e.src.extras)
-    if (fx.length) return { fx, hit, cancel, combo, stamina, cooldown, shake, hitStop }
-    Object.assign(none, { hit, cancel, combo, stamina, cooldown, shake, hitStop })
+    if (fx.length) return { fx, hit, cancel, combo, stamina, cooldown, shake, hitStop, hold }
+    Object.assign(none, { hit, cancel, combo, stamina, cooldown, shake, hitStop, hold })
   } else {
     const fx = eventsOf(e.src.extras)
     if (fx.length) return { ...none, fx }
@@ -232,7 +254,7 @@ interface Known extends Facts {
 /** What is known of a clip, for the same move mirrored. */
 const known = (m: MotionClip, role: RoleId | null): Known => ({
   role, from: 'made', strike: m.strike, fx: [...m.fx], hit: m.hit, cancel: m.cancel, combo: m.combo, stamina: m.stamina, cooldown: m.cooldown,
-  shake: m.shake ?? null, hitStop: m.hitStop ?? null,
+  shake: m.shake ?? null, hitStop: m.hitStop ?? null, hold: m.hold, go: m.go,
 })
 
 function motionClip(clip: PoseClip, rest: RigRest, k: Known): MotionClip {
@@ -259,6 +281,8 @@ function motionClip(clip: PoseClip, rest: RigRest, k: Known): MotionClip {
     cooldown: k.cooldown,
     shake: k.shake,
     hitStop: k.hitStop,
+    hold: k.hold ?? null,
+    go: k.go ?? null,
     strike,
   }
 }
@@ -351,8 +375,9 @@ export function buildLibrary(rest: RigRest, sources: readonly LibrarySource[], m
     // a clip of its own beats a cut; the one-piece move itself does not count as one
     if (!e || (cut && wholeParts(e.src.name))) return cut
     const loop = told.get(e.key)?.loop ?? roleById(role)!.loop
-    const c = posed(e, loop)
-    return motionClip(shown(fit(c, e.rest), rest, role), rest, { role, from: e.from, strike: null, ...factsFor(e, c.duration) })
+    const whole = posed(e, loop)
+    const [c, facts] = onTheClock(role, whole, factsFor(e, whole.duration))
+    return motionClip(shown(fit(c, e.rest), rest, role), rest, { role, from: e.from, strike: null, ...facts })
   }
 
   const made = (role: RoleId): MotionClip => {

@@ -107,9 +107,11 @@ export class MarkWatch {
       for (const m of clip.fx) if (m.t > from && m.t <= t) each(m, clip)
       return
     }
+    // a held pose sways back and forth in its clip, a guard comes up again after a blow: nothing new in that
+    if (!clip.clip.loop && t > 0.1) return
     // round again: the rest of the last round (not after a jump back in the middle: that is a new start)
     const end = clip.clip.duration
-    if (from > end * 0.7) for (const m of clip.fx) if (m.t > from) each(m, clip)
+    if (clip.clip.loop && from > end * 0.7) for (const m of clip.fx) if (m.t > from) each(m, clip)
     for (const m of clip.fx) if (m.t <= t) each(m, clip)
   }
 

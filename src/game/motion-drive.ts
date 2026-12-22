@@ -40,6 +40,8 @@ export const DRIVE = {
   hit: 0.55,
   recoil: 0.45,
   stun: 0.7,
+  /** a blow that sends a body up faster than this (m/s), so soon after it (s), has thrown it off its feet */
+  flung: [2.4, 0.2],
   /** a bot's only blow (`SWING` in game.ts), the same for every element */
   swing: { dur: 0.46, hitAt: 0.18 },
   /** a slab ridden into a turn: the body leans past the first share of it, until it is back under the second */
@@ -251,6 +253,7 @@ export class MotionDrive {
   private down = false
   private stunned = false
   private sinceHit = 9
+  private flung = false
   private lastStep = -1
   /** seconds power has been gathered, and since it was let go */
   private gathered = 0
@@ -427,8 +430,11 @@ export class MotionDrive {
       this.tell({ kind: 'hit', side: 'front', strength: DRIVE.stun })
       this.sinceHit = 0
     }
-    if (s.parries > this.parries) this.tell({ kind: 'play', role: 'air.deflect', upper: true, seconds: 0.4 })
+    if (s.parries > this.parries) this.tell({ kind: 'blocked', side: s.hitSide, strength: 0.4, parry: true })
     else if (s.guardHits > this.guardHits) this.tell({ kind: 'blocked', side: s.hitSide, strength: 1 })
+    const up = !s.grounded && !down && s.vy > DRIVE.flung[0] && this.sinceHit < DRIVE.flung[1] && !s.jumped && !s.doubleJumped
+    if (up && !this.flung && s.hitSide !== 'back') this.tell({ kind: 'flung' })
+    this.flung = up || (this.flung && !s.grounded)
     this.down = down
     this.stunned = s.stunned
     this.seenHits(s)
@@ -599,7 +605,10 @@ export class MotionDrive {
     const role: RoleId = this.leaning > 0 ? 'stone.ride.leanL' : 'stone.ride.leanR'
     const surf = this.clipOf(clip)
     if (surf?.role !== 'stone.ride.surf' || !this.body.lib.real(role)) return
-    this.show.t = (this.show.t / surf.clip.duration) * this.body.lib.get(role).clip.duration
+    const lean = this.body.lib.get(role)
+    const beat = this.show.t / surf.clip.duration
+    // (one that leans in and comes up again in one clip stays down in the bend)
+    this.show.t = lean.hold ? lean.hold[0] + (0.5 - 0.5 * Math.cos(beat * Math.PI * 2)) * (lean.hold[1] - lean.hold[0]) : beat * lean.clip.duration
     this.show.clip = role
   }
 

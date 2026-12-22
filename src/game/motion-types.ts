@@ -42,6 +42,10 @@ export interface MotionClip {
   /** how hard the blow is felt, where the export says so: camera shake (0..1), seconds the picture holds still */
   shake?: number | null
   hitStop?: number | null
+  /** the part that is kept up for as long as the game wants (a guard that came as one raise-and-lower), and the part the
+   *  game's own time is for (a dodge, a fall): motion-fit.ts */
+  hold?: readonly [number, number] | null
+  go?: readonly [number, number] | null
   /** the moment that matters most: the first effect, else when the hand or foot reaches furthest */
   strike: number
 }
@@ -117,7 +121,10 @@ export type MotionEvent =
   /** the fall, `lie` seconds on the ground, then the kip-up. `seconds`: from the blow until it stands again (the end of the
    *  fall, which only lies there, is cut so that the kip-up is done by then) */
   | { kind: 'knockdown'; lie: number; seconds?: number }
-  | { kind: 'blocked'; side: HitSide; strength: number }
+  /** a blow that threw it off its feet: it hangs in the air until it lands */
+  | { kind: 'flung' }
+  /** a blow on the guard; `parry`: turned away with a gesture of its own */
+  | { kind: 'blocked'; side: HitSide; strength: number; parry?: boolean }
   | { kind: 'evade'; role: RoleId; seconds?: number }
   | { kind: 'jump'; /** the second jump in the air */ again?: boolean }
   | { kind: 'land'; /** m/s */ fall: number; roll?: boolean }
@@ -166,6 +173,8 @@ export interface ManifestClip {
   cooldown: number | null
   shake?: number | null
   hitStop?: number | null
+  /** while the clip itself holds a blow off (a guard raised and lowered again in one clip) */
+  hold?: readonly [number, number] | null
 }
 
 export interface ManifestCharacter {

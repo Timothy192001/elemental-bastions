@@ -301,4 +301,50 @@ for (const r of ROLES) {
   assert.equal(rolesFrom(said, names).roles.get('ice.wall'), 'BendWS_W02_IceWall_v02')
 }
 
+// ---- the bending pack as it is delivered: keys by name, frames from 1, seconds beside them, places in metres ----
+{
+  const place = [0, 0, 0]
+  const raw = {
+    version: 1, fps: 30, about: 'Times are in seconds and frames count from 1: time = (frame - 1) / 30.', rig: { bones: 65, scale: 1.0909, files: 'x left, y up, z forward (glTF)' },
+    packs: { defence: { title: 'Dodges, blocks & recoveries', file: 'packs/defence.glb', bytes: 5, clips: ['Guard_Earth', 'Evade_Left'] }, water_ice: { title: 'Water', file: 'packs/water_ice.glb', bytes: 5, clips: ['Water_Tidal_Rush'] } },
+    clips: {
+      Guard_Earth: {
+        pack: 'defence', title: 'Rooted cross block', frames: 38, fps: 30, duration: 1.2333, loop: false, root_motion: { left: 0, up: 0, forward: 0, turn: 0 },
+        fx: [{ name: 'stamp', frame: 8, time: 0.2333, bone: 'foot_l', position: [0.367, 0.105, 0] }, { name: 'block', frame: 13, time: 0.4, position: place }],
+        hitboxes: [], cancel: [{ start: 25, end: 38, time: [0.8, 1.2333], into: 'any' }], windows: { block: [[9, 24]], armor: [[9, 20]] }, stamina: 8, cooldown: 0.6,
+      },
+      Evade_Left: {
+        pack: 'defence', title: 'Evade left', frames: 25, fps: 30, duration: 0.8, loop: false, root_motion: { left: 1.75, up: 0, forward: 0, turn: 0 },
+        fx: [{ name: 'evade', frame: 4, time: 0.1 }, { name: 'land', frame: 13, time: 0.4 }], hitboxes: [], cancel: [{ start: 17, end: 25, time: [0.5333, 0.8], into: 'any' }], windows: { immune: [[4, 14]] }, stamina: 10, cooldown: 0.8,
+      },
+      Water_Tidal_Rush: {
+        pack: 'water_ice', title: 'Tidal rush', frames: 61, fps: 30, duration: 2, loop: false, root_motion: { left: 0, up: 0, forward: 0, turn: 0 },
+        fx: [{ name: 'sphere', frame: 8, time: 0.2333, position: [0, 2.35, 0.1] }, { name: 'rush', frame: 27, time: 0.8667, bone: 'hand_r', position: place }],
+        hitboxes: [{ label: 'tidal wave', start: 27, end: 38, time: [0.8667, 1.2333], position: [0, 1, 1.6], radius: 1.2, reach: 9, damage: 45, push: 4 }],
+        cancel: [{ start: 44, end: 61, time: [1.4333, 2], into: 'any' }, { start: 30, end: 40, time: [0.9667, 1.3], into: 'combo' }], stamina: 32, cooldown: 6, aliases: ['Bend_W04_TidalRush_v01'],
+      },
+    },
+    game_pack: 'game/first_version.glb', game_clips: { Bend_W02_IceWall_v01: { pack: 'game', title: 'Ice wall', frames: 55, fps: 30, duration: 1.8, loop: false, fx: [{ name: 'wall', frame: 20, time: 0.6333 }] } },
+  }
+  // (the packs' lists of names are clips too: together they are one entry each)
+  const m = mergeManifests([parseManifest(raw)])
+  assert.deepEqual([m.clips.length, m.notes], [4, []])
+  const by = (n: string) => m.clips.find((c) => c.name === n)!
+  const g = by('Guard_Earth')
+  const frames = (w: readonly number[] | null | undefined) => w?.map((t) => Math.round(t * 30) + 1)
+  assert.deepEqual([g.role, g.file, g.loop, g.stamina, g.cooldown], ['guard.earth', 'packs/defence.glb', false, 8, 0.6])
+  // a place of 0 is no frame 0, and a window's seconds beside its frames do not turn the frames into seconds
+  assert.deepEqual(g.fx.map((x) => [x.name, Math.round(x.t * 30) + 1]), [['stamp', 8], ['block', 13]])
+  assert.deepEqual([frames(g.hold), frames(g.cancel), g.hit], [[9, 24], [25, 38], null])
+  const e = by('Evade_Left')
+  assert.deepEqual([e.travel, frames(e.cancel), e.fx.length], [[1.75, 0, 0, 0], [17, 25], 2])
+  const w = by('Water_Tidal_Rush')
+  assert.deepEqual([frames(w.hit), frames(w.cancel), frames(w.combo)], [[27, 38], [44, 61], [30, 40]], 'a blow, when it is free and when it chains')
+  // its older name still finds it, and the first version's clips only fill gaps
+  const f = fitManifest(m, [{ file: 'packs/water_ice.glb', clips: [{ name: 'Bend_W04_TidalRush_v01', seconds: 2 }] }])
+  assert.ok(f.clips.some((c) => c.name === 'Bend_W04_TidalRush_v01' && c.fx.length === 2), 'found under its older name')
+  const r = rolesFrom(m, ['Water_Tidal_Rush', 'Guard_Earth', 'Evade_Left', 'Bend_W02_IceWall_v01'])
+  assert.deepEqual([r.roles.get('ice.wall'), r.roles.get('dash.l'), r.notes], ['Bend_W02_IceWall_v01', 'Evade_Left', []])
+}
+
 console.log('motion-manifest: ok')

@@ -339,4 +339,21 @@ test('posing by numbers: a foot and a hand go where they are put, keys are met w
   for (let t = 0; t < 3; t += 0.05) assert.ok(c(t)[0] <= 2 + 1e-9 && c(t)[0] >= -1 - 1e-9)
 })
 
+test('an export\'s whole gestures meet the game\'s clock: landings, guards, a tide in one piece', () => {
+  const l = buildLibrary(rest, [...GAME, source(captain, 'pack', [as('Land_Soft', 'Jump_Land'), as('Guard_Earth', 'Kata_EarthWall')]), source(bending, 'pack', [as('Water_Tidal_Rush', 'BendWS_W04_TidalRush_v02')])], manifest(
+    entry('Land_Soft', 'land.soft', { fx: [{ t: 0.1, name: 'dust' }] }),
+    entry('Guard_Earth', 'guard.earth', { loop: false, hold: [0.27, 0.7], fx: [{ t: 0.4, name: 'block' }], cancel: [0.8, 1.2] }),
+    entry('Water_Tidal_Rush', null, { fx: [{ t: 0.23, name: 'sphere' }, { t: 0.87, name: 'rush' }] }),
+  ))
+  assert.equal(l.get('land.soft').from, 'pack')
+  assert.equal(l.get('land.soft').fx.length, 1, 'made on the ground: played whole, its marks where they were')
+  const g = l.get('guard.earth')
+  near(g.hold![0], 0.4, 1e-6)
+  near(g.hold![1], 0.7, 1e-6)
+  assert.equal(lib.get('guard.earth').hold ?? null, null, 'a stand-in holds itself')
+  // one clip gives the tide's two halves
+  assert.ok(l.real('water.tide.sphere') && l.real('water.tide.surge'), 'both halves are the export\'s')
+  assert.ok(l.get('water.tide.sphere').clip.duration + l.get('water.tide.surge').clip.duration > 1.4)
+})
+
 console.log(`motion library: ${passed} passed`)

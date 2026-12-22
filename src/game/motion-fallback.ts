@@ -104,6 +104,14 @@ const WHOLE: readonly { is: RegExp; frames: number; parts: readonly Part[] }[] =
     ],
   },
   {
+    is: /^water_?tidal_?rush$/,
+    frames: 61,
+    parts: [
+      { role: 'water.tide.sphere', from: 1, to: 22, marks: [['sphere|gather', 8]] },
+      { role: 'water.tide.surge', from: 18, to: 61, marks: [['rush|surge', 27], ['off', 40]] },
+    ],
+  },
+  {
     is: /^bendwsw04tidalrush$/,
     frames: 61,
     parts: [
