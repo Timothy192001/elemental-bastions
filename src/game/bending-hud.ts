@@ -235,7 +235,10 @@ body.eb-bend.eb-phone :is(.ebs-settings-button,.ebt-help,.ebf-pause-btn,#mute)::
 body.eb-bend.eb-phone:not(.ebe-ontouch) #mute::after{inset:-12px -6px}
 
 /* the page's tip line goes over the strip; it and the start card make way for the Break-Free line */
-body.eb-bend:not(.ebe-ontouch) #hint{bottom:var(--ebe-tip,176px)}
+body.eb-bend:not(.ebe-ontouch) #hint{bottom:var(--ebe-tip,176px);width:max-content;padding:6px 14px;border-radius:10px;background:rgba(18,15,12,.6)}
+body.eb-bend #hint:empty{display:none}
+/* every move finds the foe by itself: no aim mark */
+body.eb-bend #crosshair{display:none}
 .ebe-caught :is(#hint,#ebx-brief){visibility:hidden}
 
 /* what makes no sense here: the usual element, skill, swap, dash, block, heavy and Surge buttons, the move wheel, the

@@ -8,7 +8,7 @@ import { FIGHT, aimYaw, carryFighter, hopRide, newBendFighter, newCarry, stepFig
 import type { BendMoveId } from './bending-moves.ts'
 
 export const SIM = {
-  start: 7,
+  start: FIGHT.start,
   ring: 22,
   round: 99,
   walk: FIGHT.walk,

@@ -116,6 +116,8 @@ h1 { font-size: 46px; line-height: 0.95; }
 .ebq-row { display: flex; flex-wrap: wrap; gap: 6px; }
 /* Weather and Enemy skill: stacked, side by side on short (phone landscape) screens */
 .ebq-pair { display: grid; gap: 6px; }
+/* Trial 2: a row whose neighbour is hidden takes the whole width (the note on the character needs it) */
+.ebq-setup:has([data-key="body"]) .ebq-pair > [hidden] + div { grid-column: 1 / -1; }
 .ebq-opt {
   flex: 1 1 0;
   min-width: 0;
@@ -599,6 +601,8 @@ body.eb-simple #btn-art::after { content: '\25BE'; bottom: 4px; }
   .ebq-blurb { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   /* on a short phone the Army and Ally notes ("a side", the element) drop: the numbers and the ally colour say it, and the row stays one line */
   :is([data-row="army"], [data-row="ally"]) .ebq-opt small { display: none; }
+  /* Trial 2's character row says what a tap does, or what is wrong with the file */
+  [data-row="ally"] .ebq-opt[data-key="body"] small { display: block; }
   /* Step 84: on a short phone the map previews keep the row's height; the short line drops */
   .ebq-map small { display: none; }
   /* the Duel has the most rows (Opponent, Rounds, Dojo): its blurb gives way so Start stays on screen */

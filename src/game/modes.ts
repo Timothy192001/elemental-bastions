@@ -214,6 +214,11 @@ export function isDuelMode(id: ModeId): boolean {
   return id === 'duel' || id === 'trial' || id === 'trial2'
 }
 
+/** The modes whose fighters wear the Trial's people (captain.ts `useTrialLook`). */
+export function trialPeople(id: ModeId): boolean {
+  return id === 'trial' || id === 'trial2'
+}
+
 /** Modes that play with the new fighting (combat depth: Balance, heavies, Surge, Endings, perils, rivals);
  *  every other mode keeps the classic fighting, so the two can be compared. Trial 2 has neither: its fight is
  *  the twelve bending moves (bending-run.ts) and a plain punch. */

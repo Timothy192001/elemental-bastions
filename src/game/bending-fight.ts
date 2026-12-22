@@ -8,8 +8,9 @@ import { FPS, markFrame, pathAt, type BendMark, type BendMoveId, type PathAt } f
 import { SHAPE, castMark, driveRide, forward, freezeOn, meltPrison, rideAt, stopMove, type BendBody, type BendHit, type BendWorld } from './bending-world.ts'
 
 export const FIGHT = {
-  /** both fighters start a round with this much health */
+  /** both fighters start a round with this much health, this far either side of the middle (m) */
   health: 220,
+  start: 7,
   /** seconds a hard blow stops a fighter (it also breaks the move they were making) */
   stagger: 0.34,
   /** radians a second a move turns to keep the foe in front, until its `aim` frame */
