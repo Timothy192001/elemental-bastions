@@ -27,7 +27,7 @@ export interface Role {
 type Row = readonly [string, string, number, 0 | 1, string]
 
 const MOVE = [
-  ['idle.earth', 'Earth stance', 2, 1, 'idle earth | stance earth | earth combat idle | combat idle | idle combat | idle ready !stone !water !ice !fire !air'],
+  ['idle.earth', 'Earth stance', 2, 1, 'idle earth | stance earth | earth combat idle | combat idle | idle combat | idle ready | idle loop | idle !stone !water !ice !fire !air !to !relaxed'],
   ['idle.stone', 'Stone stance', 2, 1, 'idle stone | stance stone | stone combat idle'],
   ['idle.water', 'Water stance', 2, 1, 'idle water | stance water | water combat idle'],
   ['idle.fire', 'Fire stance', 2, 1, 'idle fire | stance fire | fire combat idle'],
@@ -48,26 +48,26 @@ const MOVE = [
   ['jump', 'Jump', 0.4, 0, 'jump | jump start | jump takeoff | jump up | takeoff !apex !land !loop !fall !wind'],
   ['apex', 'In the air', 0.8, 1, 'jump apex | apex | jump loop | jump air | fall loop | falling | in air'],
   ['land.soft', 'Soft landing', 0.4, 0, 'land soft | soft land | jump land | landing | land !roll !hard'],
-  ['land.roll', 'Rolling landing', 0.9, 0, 'land roll | roll land | landing roll'],
+  ['land.roll', 'Rolling landing', 0.9, 0, 'land roll | roll land | landing roll | land hard | hard landing | roll !dodge !evade'],
 ] as const satisfies readonly Row[]
 
 const DEFEND = [
-  ['dodge.spin', 'Spinning dodge', 1, 0, 'dodge spin | spin dodge | dodge | s04 !dash !back !left !right !mirror'],
+  ['dodge.spin', 'Spinning dodge', 1, 0, 'dodge spin | spin dodge | evade spin | spin evade | dodge roll | evade roll | dodge | s04 !dash !back !left !right !mirror'],
   ['dash.f', 'Dash forward', 0.45, 0, 'dash forward | dash fwd | dash f | evade forward | evade fwd | evade f | evade dash forward'],
-  ['dash.b', 'Dash back', 0.45, 0, 'dash backward | dash back | dash bwd | dash b | evade back | evade backward | evade bwd | evade b'],
+  ['dash.b', 'Dash back', 0.45, 0, 'dash backward | dash back | dash bwd | dash b | evade back | evade backward | evade bwd | evade b !flip !backflip'],
   ['dash.l', 'Dash left', 0.45, 0, 'dash left | dash l | evade left | evade l'],
   ['dash.r', 'Dash right', 0.45, 0, 'dash right | dash r | evade right | evade r'],
   ['duck', 'Duck', 0.6, 0, 'duck | duck under | crouch dodge'],
   ['backflip', 'Backflip', 0.9, 0, 'backflip | back flip | flip back'],
   ['guard.earth', 'Earth guard', 0.8, 1, 'guard earth | block earth guard | earth guard | parry earth | earth parry | guard stone | stone guard'],
-  ['guard.water', 'Water guard', 0.8, 1, 'guard water | water guard | parry water | water parry'],
-  ['guard.fire', 'Fire guard', 0.8, 1, 'guard fire | fire guard | parry fire | fire parry'],
-  ['guard.air', 'Air guard', 0.8, 1, 'guard air | air guard | parry air | air parry'],
-  ['hit.front', 'Hit from the front', 0.45, 0, 'hit front | hit reaction front | hurt front | flinch front | hit f | hit fwd'],
+  ['guard.water', 'Water guard', 0.8, 1, 'guard water | water guard | parry water | water parry | water block'],
+  ['guard.fire', 'Fire guard', 0.8, 1, 'guard fire | fire guard | parry fire | fire parry | fire block'],
+  ['guard.air', 'Air guard', 0.8, 1, 'guard air | air guard | parry air | air parry | air block'],
+  ['hit.front', 'Hit from the front', 0.45, 0, 'hit front | hit reaction front | hurt front | flinch front | hit f | hit fwd | hit chest | hit head'],
   ['hit.back', 'Hit from behind', 0.45, 0, 'hit back | hit reaction back | hurt back | flinch back | hit b | hit behind'],
   ['hit.left', 'Hit from the left', 0.45, 0, 'hit left | hit reaction left | hurt left | flinch left | hit l'],
   ['hit.right', 'Hit from the right', 0.45, 0, 'hit right | hit reaction right | hurt right | flinch right | hit r'],
-  ['knockback', 'Knocked back', 0.8, 0, 'knockback | knock back | stagger back | stagger'],
+  ['knockback', 'Knocked back', 0.8, 0, 'knockback | knock back | stagger back | stagger !down !knockdown'],
   ['knockdown', 'Knocked down', 1.2, 0, 'knockdown | knock down | fall down | death'],
   ['kipup', 'Kip-up', 0.9, 0, 'kipup | kip up | get up | getup | rise up'],
   ['breakfree', 'Break free', 1.8, 0, 'breakfree | break free | r01 | s05'],
@@ -75,16 +75,16 @@ const DEFEND = [
 ] as const satisfies readonly Row[]
 
 const EARTH = [
-  ['earth.splitstone', 'Splitstone', 1.5, 0, 'splitstone | split stone | e01'],
+  ['earth.splitstone', 'Splitstone', 1.5, 0, 'splitstone | split stone | wedge split | e01'],
   ['earth.wall', 'Stone Wall', 1.6, 0, 'stone wall | stonewall | earth wall | e02'],
   ['earth.slab', 'Slab Shot', 1.2, 0, 'slab shot | slabshot | slab shot quick | slab quick | earth slab | e03 !charged'],
-  ['earth.slab.charged', 'Slab Shot, charged', 1.6, 0, 'slab shot charged | slab charged | slabshot charged | charged slab | earth slab charged'],
+  ['earth.slab.charged', 'Slab Shot, charged', 1.6, 0, 'slab shot charged | slab charged | slabshot charged | charged slab | earth slab charged | slab shot charge | slab charge'],
   ['earth.gauntlets', 'Rock Gauntlets on', 0.8, 0, 'gauntlets equip | gauntlet equip | equip gauntlets | rock gauntlets | gauntlets | e04 !uppercut !hook !hammer'],
   ['earth.gauntlets.uppercut', 'Gauntlet uppercut', 0.7, 0, 'gauntlets uppercut | gauntlet uppercut | uppercut'],
   ['earth.gauntlets.hook', 'Gauntlet hook', 0.7, 0, 'gauntlets hook | gauntlet hook | hook'],
   ['earth.gauntlets.hammer', 'Double hammer', 0.9, 0, 'gauntlets hammer | gauntlet hammer | gauntlets double hammer | double hammer | hammer'],
   ['stone.block', 'Earth Block', 1.4, 0, 'earth block | earthblock | stone block | s01'],
-  ['stone.spikes', 'Mountain Spikes', 1.6, 0, 'mountain spikes | mountainspikes | mountain spikes twin fist | mountain spikes twin | stone spikes | s02 !line'],
+  ['stone.spikes', 'Mountain Spikes', 1.6, 0, 'mountain spikes | mountainspikes | mountain spikes twin fist | mountain spikes twin | stone spikes | spikes twin fist | spikes twin | s02 !line !ice'],
   ['stone.spikes.line', 'Mountain Spikes, line', 1.6, 0, 'mountain spikes line | mountainspikes line | stone spikes line | spikes line'],
   ['stone.ride.mount', 'Stone Ride, up', 0.7, 0, 'stone ride mount | stoneride mount | ride mount | stone ride | stoneride | s03 !surf !lean !dismount !off'],
   ['stone.ride.surf', 'Stone Ride, surfing', 1, 1, 'stone ride surf | stoneride surf | ride surf | stone surf'],
@@ -121,8 +121,8 @@ const WATER = [
 ] as const satisfies readonly Row[]
 
 const FIRE = [
-  ['fire.jab.l', 'Flame jab, left', 0.45, 0, 'fire jab left | fire jab l | flame jab left | flame jab l | jab left | jab l'],
-  ['fire.jab.r', 'Flame jab, right', 0.45, 0, 'fire jab right | fire jab r | flame jab right | flame jab r | jab right | jab r'],
+  ['fire.jab.l', 'Flame jab, left', 0.45, 0, 'fire jab left | fire jab l | flame jab left | flame jab l | jab left | jab l | fire jab 1 | jab 1'],
+  ['fire.jab.r', 'Flame jab, right', 0.45, 0, 'fire jab right | fire jab r | flame jab right | flame jab r | jab right | jab r | fire jab 2 | jab 2'],
   ['fire.kick', 'Spinning flame kick', 0.9, 0, 'spin flame kick | flame kick | fire kick | fire spin kick | spin kick'],
   ['fire.arc.l', 'Flame arc, left', 0.7, 0, 'fire arc left | fire arc l | flame arc left | flame arc l | arc left | arc l'],
   ['fire.arc.r', 'Flame arc, right', 0.7, 0, 'fire arc right | fire arc r | flame arc right | flame arc r | arc right | arc r'],
