@@ -22,6 +22,7 @@ export const BOT_COMBAT: Record<Difficulty, BotCombat> = {
   recruit: { perfectParry: 0.05, normalParry: 0.1, perfectDodge: 0.03, keepBlock: 0.2, backOff: 0.9, pressBroken: 0.85 },
   samurai: { perfectParry: 0.2, normalParry: 0.2, perfectDodge: 0.12, keepBlock: 0.35, backOff: 0.7, pressBroken: 0.6 },
   shogun: { perfectParry: 0.45, normalParry: 0.2, perfectDodge: 0.3, keepBlock: 0.5, backOff: 0.7, pressBroken: 0.4 },
+  master: { perfectParry: 0.52, normalParry: 0.22, perfectDodge: 0.34, keepBlock: 0.5, backOff: 0.65, pressBroken: 0.35 },
 }
 
 /** Seconds before the blow to press for each kind of guard. */
@@ -57,6 +58,7 @@ export const BOT_HEAVY: Record<Difficulty, { ender: number; charged: number; hol
   recruit: { ender: 0.1, charged: 0, hold: 0.5, answer: false },
   samurai: { ender: 0.25, charged: 0.1, hold: 0.6, answer: false },
   shogun: { ender: 0.4, charged: 0.2, hold: 1.05, answer: true },
+  master: { ender: 0.5, charged: 0.22, hold: 1.05, answer: true },
 }
 
 export type BotHeavyKind = 'neutral' | 'rising' | 'breaker' | 'ender' | 'surge' // combat-depth 24: 'surge' = Surge Strike
@@ -83,10 +85,11 @@ export function botHeavy(d: Difficulty, lights: number, chainEnds: boolean, foe:
 
 /** combat-depth 24-27: how bot captains spend Surge (same rules and meter as the player). Per swing chance with the
  * segments it needs: Surge Strike (1), Ultimate (3); Last Breath when its health allows (every captain may). */
-export const BOT_SURGE = {
+export const BOT_SURGE: Record<Difficulty, { strike: number; ultimate: number; lastBreath: number }> = {
   recruit: { strike: 0.04, ultimate: 0.1, lastBreath: 0.3 },
   samurai: { strike: 0.1, ultimate: 0.25, lastBreath: 0.5 },
   shogun: { strike: 0.18, ultimate: 0.5, lastBreath: 0.8 },
+  master: { strike: 0.22, ultimate: 0.6, lastBreath: 0.85 },
 }
 
 /** What a bot captain spends Surge on at its next swing, if anything. */

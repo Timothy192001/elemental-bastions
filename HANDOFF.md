@@ -2,7 +2,9 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Latest (23 Dec 2026, cloud session): combat camera, hit-stop and impact feel**, on the branch `claude/exciting-dijkstra-k0dttm`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-hit-feel-arenas` (merged with `main`'s element looks, jumps, fight sound, character designer, move sets and arenas).
+> **Latest (23 Dec 2026, cloud session): opponents that fight like benders, and four levels of enemy skill (Easy / Medium / Hard / Master)**, on the branch `claude/admiring-lamport-5xj1u2`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-bender-minds-3`.
+>
+> **Before that (23 Dec 2026, cloud session): combat camera, hit-stop and impact feel**, on the branch `claude/exciting-dijkstra-k0dttm`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-hit-feel-arenas` (merged with `main`'s element looks, jumps, fight sound, character designer, move sets and arenas).
 >
 > **Before that (23 Dec 2026, cloud session): realistic arenas** (scanned paving, wet ground, columns and temple walls, far hills with relief, midday side light), on the branch `claude/youthful-bell-jdufu1` (merged; see its log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-real-arenas`.
 >
@@ -42,6 +44,13 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-23 — Opponents that fight like benders (branch `claude/admiring-lamport-5xj1u2`).**
+  - **They see your bending in every mode.** Since the player bends by Trial 2's rules everywhere, the bots of the other modes had not reacted to it at all. Now they guard, dodge, put a wall up, jump or flip, each after its reaction time and only some of the time (`bot-react.ts`). They go in when you have spent a move on nothing, and catch themselves when thrown into the air.
+  - **Each element has its own way** (`fight-style.ts`), in every mode and Trial 2 and Online's bots: Earth guards and walls, Water keeps the middle distance, Fire presses with short pauses and long chains, Air dodges and leaps.
+  - **Four levels:** Easy, Medium (the usual), Hard, Master; old saved setups keep theirs. Levels change eyes, timing and choices of the fighters, never their damage or health (Last Stand's and Fortress Siege's hordes grow with the level as before). Nobody answers everything, and every big move leaves its maker open for a moment.
+  - **Fixed on the way:** bots could not fly any more (a line of the Trial's stood between an `if` and its `else`).
+  - **Balance** (computer against itself, Medium, 120 rounds a pairing): no element wins more than 62% against another; Master beats Hard in 61-71%. Simulated only; nobody has played it by hand yet.
+  - **Check:** `tools/shots/bot-fight.cjs`, `tools/shots/setup-skill.cjs`.
 - **2026-12-23 — Combat camera, hit-stop and impact feel (branch `claude/exciting-dijkstra-k0dttm`).** Only camera, feel and counter modules and their wiring in `game.ts`; no effects, moves, maps or `src/audio/`.
   - **Camera:** never inside a wall, post or the ground: it comes in, and with no room behind it rises over the player. Lock-on, framing and look are eased. A big blow pushes it in for a moment.
   - **Blows:** four weights (light, medium, heavy, finisher; `hit-feel.ts`): 25 / 45 / 70 / 110 ms of hit-stop before a kick's or an element's own share, a small camera kick along the blow (a finisher moves it 7 cm at most, 5 on a phone, 2 with Reduce Motion, none with Screen shake off), a low arc for a foe thrown down. Tim's 12 Dec numbers for jabs are kept (0.025 s, small stops do not chain).

@@ -3,9 +3,10 @@
 // rolls the dice (`roll` arguments are 0..1 random numbers, so tests can pin them).
 import { GUARD } from './guard.ts'
 
-export type Difficulty = 'recruit' | 'samurai' | 'shogun'
-export const DIFFICULTY_ORDER: Difficulty[] = ['recruit', 'samurai', 'shogun']
-export const DIFFICULTY_NAMES: Record<Difficulty, string> = { recruit: 'Recruit', samurai: 'Samurai', shogun: 'Shogun' }
+/** The four levels. Players read Easy / Medium / Hard / Master; the ids are the older names, so saved setups still work. */
+export type Difficulty = 'recruit' | 'samurai' | 'shogun' | 'master'
+export const DIFFICULTY_ORDER: Difficulty[] = ['recruit', 'samurai', 'shogun', 'master']
+export const DIFFICULTY_NAMES: Record<Difficulty, string> = { recruit: 'Easy', samurai: 'Medium', shogun: 'Hard', master: 'Master' }
 export const DEFAULT_DIFFICULTY: Difficulty = 'samurai'
 
 export interface Skill {
@@ -78,11 +79,30 @@ export const SKILL: Record<Difficulty, Skill> = {
     focusWeakest: true,
     blunder: 0,
   },
+  // quicker and surer than Hard, and still wrong now and then
+  master: {
+    react: 0.055,
+    reactSpread: 0.03,
+    guardChance: 0.84,
+    parryChance: 0.65,
+    dodgeChance: 0.8,
+    comboMax: 5,
+    bendThink: 0.33,
+    bendRange: 16,
+    flyChance: 0.5,
+    retreatBelow: 0.4,
+    focusWeakest: true,
+    blunder: 0,
+  },
 }
 
 export function normalizeDifficulty(v: unknown): Difficulty {
-  return v === 'recruit' || v === 'samurai' || v === 'shogun' ? v : DEFAULT_DIFFICULTY
+  for (const d of DIFFICULTY_ORDER) if (v === d || v === DIFFICULTY_NAMES[d].toLowerCase()) return d
+  return DEFAULT_DIFFICULTY
 }
+
+/** Hard or better: the bots that know the finer tricks. */
+export const isExpert = (d: Difficulty): boolean => d === 'shogun' || d === 'master'
 
 export function reactionTime(s: Skill, roll: number): number {
   return s.react + s.reactSpread * clamp01(roll)
@@ -181,7 +201,7 @@ function clamp01(v: number): number {
  *  often the better they are; their runs wander a little instead of ruler-straight lines; only Shogun bots slide in. */
 export const BOT_MOVE = {
   /** chance to circle (rather than stand) each time they pick, per skill; a pick lasts `every` s */
-  strafe: { recruit: 0.15, samurai: 0.45, shogun: 0.8 } as Record<Difficulty, number>,
+  strafe: { recruit: 0.15, samurai: 0.45, shogun: 0.8, master: 0.88 } as Record<Difficulty, number>,
   every: 1.6,
   /** circling: within this many metres past their reach, at this share of their speed */
   band: 2.2,
@@ -191,7 +211,7 @@ export const BOT_MOVE = {
   wanderHz: 0.23,
   wanderFrom: 6,
   /** sliding in: Shogun only, at this chance a pick, from a sprint-fast run `slideBand` m from the foe */
-  slide: { recruit: 0, samurai: 0, shogun: 0.3 } as Record<Difficulty, number>,
+  slide: { recruit: 0, samurai: 0, shogun: 0.3, master: 0.35 } as Record<Difficulty, number>,
   slideBand: [5, 8.5] as const,
 }
 

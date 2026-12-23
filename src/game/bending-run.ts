@@ -20,6 +20,7 @@ import { BEND_MOVES, BEND_KITS, clipAt, isRide, kitFor, stancesOf, type BendKitI
 import { clearBendWorld, coverBetween, groundPound, heightNow, hurtCover, isCover, keepOut, meltPrison, newBendWorld, stepBendWorld, stopMove, type BendBody, type BendEl, type BendHit, type BendSource, type BendWorld, type ThingKind } from './bending-world.ts'
 import { FIGHT, aimYaw, askedMove, carryFighter, guardBlow, guardCovers, hopRide, newBendFighter, newCarry, resetBendFighter, stepFighter, strideNow, takeBlow, type BendCarry, type BendFighter, type BlowEffect } from './bending-fight.ts'
 import { newAiOut, newBendAi, stepBendAi, type AiOut, type AiSide, type AiView, type BendAi } from './bending-ai.ts'
+import type { BendField } from './bot-react.ts'
 import { bendCues } from './bending-sfx.ts'
 import { withPack } from '../audio/combat-events.ts'
 import type { BendBodies, BendKit, BendLook } from './bending-look.ts'
@@ -556,6 +557,20 @@ export class BendRunner {
     return id < 0 ? null : (this.targets.find((t) => t.id === id) ?? null)
   }
 
+  /** An open field: the player's bending as the bots see it (the same object every time), or null. */
+  get field(): BendField | null {
+    if (!this.open) return null
+    const s = this.sides[0]
+    this.see(s)
+    const f = (this.shown ??= { things: this.world.things, side: s.f.body.side, who: s.view, mark: -1 })
+    f.things = this.world.things
+    f.side = s.f.body.side
+    f.who = s.view
+    f.mark = this.mark
+    return f
+  }
+  private shown: BendField | null = null
+
   /** Whom the moves go for, or -1. */
   get mark(): number {
     return this.world.open?.mark ?? -1
@@ -688,21 +703,25 @@ export class BendRunner {
     w.guard = this.input.blocking
   }
 
+  /** What somebody looking at this fighter sees. */
+  private see(s: Side): void {
+    const a = s.actor
+    const v = s.view
+    v.x = a.x
+    v.z = a.z
+    v.y = a.mv.y
+    v.yaw = a.yaw
+    v.vx = a.mv.vx + s.carry.vx
+    v.vz = a.mv.vz + s.carry.vz
+    v.hp = a.alive ? a.hp / a.maxHp : 0
+    v.grounded = a.mv.grounded
+    v.stun = a.stunT
+  }
+
   private view: AiView | null = null
   private viewFor(me: Side, foe: Side): AiView {
-    for (const s of [me, foe]) {
-      const a = s.actor
-      const v = s.view
-      v.x = a.x
-      v.z = a.z
-      v.y = a.mv.y
-      v.yaw = a.yaw
-      v.vx = a.mv.vx + s.carry.vx
-      v.vz = a.mv.vz + s.carry.vz
-      v.hp = a.alive ? a.hp / a.maxHp : 0
-      v.grounded = a.mv.grounded
-      v.stun = a.stunT
-    }
+    this.see(me)
+    this.see(foe)
     this.view ??= { me: me.view, foe: foe.view, id: 0, side: 1, things: this.world.things, time: 0, ring: DUEL.ring }
     this.view.me = me.view
     this.view.foe = foe.view

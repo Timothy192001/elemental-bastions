@@ -1,7 +1,7 @@
 // Combat depth Step 34 (D8): Challenge and standoff. Pure and deterministic from a seed: when a challenge may start,
 // the foe's plan (feints, then the real attack), and how the player's release is judged. No DOM, no Three.
 
-export type StandSkill = 'recruit' | 'samurai' | 'shogun' | 'rival'
+export type StandSkill = 'recruit' | 'samurai' | 'shogun' | 'master' | 'rival'
 export type StandResult = 'pending' | 'win' | 'early' | 'feint' | 'late'
 
 // ---- tuning ---------------------------------------------------------------
@@ -19,9 +19,9 @@ export const STANDOFF = {
   /** the front foot slides this long before the blow: the tell; the release window opens with it */
   slide: 0.12,
   /** feints before the real attack */
-  feints: { recruit: [0, 0], samurai: [1, 1], shogun: [2, 2], rival: [2, 3] } as Record<StandSkill, readonly [number, number]>,
+  feints: { recruit: [0, 0], samurai: [1, 1], shogun: [2, 2], master: [2, 3], rival: [2, 3] } as Record<StandSkill, readonly [number, number]>,
   /** release window from the foot slide */
-  window: { recruit: 0.5, samurai: 0.35, shogun: 0.25, rival: 0.22 } as Record<StandSkill, number>,
+  window: { recruit: 0.5, samurai: 0.35, shogun: 0.25, master: 0.23, rival: 0.22 } as Record<StandSkill, number>,
   /** a feint's shout and shoulder twitch lasts this long */
   feintTime: 0.3,
   /** feints keep this far from each other and from the attack */

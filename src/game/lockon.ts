@@ -162,7 +162,7 @@ export function orbitWant(px: number, pz: number, tx: number, tz: number, wx: nu
  * wind-up (never past the moment the hit lands). Bots step in by their skill (`bot`); `cone` is how far off
  * the facing an unlocked foe may be.
  */
-export const STEP_IN = { from: 1.5, to: 4, max: 2.5, close: 0.8, time: 0.16, cone: 1.05, bot: { recruit: 0.5, samurai: 0.8, shogun: 1 } }
+export const STEP_IN = { from: 1.5, to: 4, max: 2.5, close: 0.8, time: 0.16, cone: 1.05, bot: { recruit: 0.5, samurai: 0.8, shogun: 1, master: 1 } }
 
 /** Metres to step in toward a foe `dist` m away for a hit of reach `reach` (0 = no step). */
 export function stepInDistance(dist: number, reach: number, share = 1): number {

@@ -36,7 +36,7 @@ export const FIGHT = {
     gravity: 17,
   },
   /** how much of a walking foe's way a shot allows for (1 = all of it) */
-  lead: { player: 0.65, recruit: 0.15, samurai: 0.45, shogun: 0.75 },
+  lead: { player: 0.65, recruit: 0.15, samurai: 0.45, shogun: 0.75, master: 0.85 },
   /** water slows the legs: for this long (s), to this share of the usual speed */
   soak: { time: 1.4, slow: 0.72 },
   /** how fast both fighters walk, and run with Sprint held (m/s) */

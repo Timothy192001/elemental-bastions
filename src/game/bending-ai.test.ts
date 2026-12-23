@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { BEND_AI, BEND_HOME, newAiOut, newBendAi, stepBendAi, type AiOut, type AiSide, type AiView, type BendAi } from './bending-ai.ts'
 import { followNow, denies, isHeld, launchNow, released } from './bending.ts'
-import { BEND_ORDER, FPS, isWet, type BendMoveId } from './bending-moves.ts'
+import { BEND_KITS, BEND_ORDER, FPS, isWet, type BendMoveId } from './bending-moves.ts'
 import { coverBetween, readyWalls } from './bending-world.ts'
 import { FIGHT } from './bending-fight.ts'
 import { SIM, newSim, newWish, simCtx, stepSim, type BendSim, type SimFighter, type SimWish } from './bending-sim.ts'
@@ -12,7 +12,7 @@ import type { Difficulty } from './bot-skill.ts'
 
 const WATER: readonly BendMoveId[] = [...BEND_ORDER.filter(isWet), 'dodge', 'break-free']
 const EARTH: readonly BendMoveId[] = [...BEND_ORDER.filter((id) => id === 'dodge' || !WATER.includes(id)), 'break-free']
-const SKILLS: readonly Difficulty[] = ['recruit', 'samurai', 'shogun']
+const SKILLS: readonly Difficulty[] = ['recruit', 'samurai', 'shogun', 'master']
 
 // ---- a duel ---------------------------------------------------------------------------------------------------
 
@@ -200,11 +200,14 @@ const percent = (x: number): string => `${(x * 100).toFixed(0)}%`
   assert.notEqual(JSON.stringify(fight(11)), JSON.stringify(fight(12)))
 }
 
-// ---- the three levels -----------------------------------------------------------------------------------------
+// ---- the four levels -------------------------------------------------------------------------------------------
 
-for (const [low, high] of [['recruit', 'samurai'], ['samurai', 'shogun']] as const) {
-  const r = rounds({ skill: high, moves: EARTH }, { skill: low, moves: EARTH }, 40, 1 / 30)
-  assert.ok(r.a.wins >= r.n * 0.62, `${high} beats ${low} (${r.a.wins} of ${r.n})`)
+for (const [low, high] of [['recruit', 'samurai'], ['samurai', 'shogun'], ['shogun', 'master']] as const) {
+  // (the best two are nearer to each other: more rounds to tell them apart)
+  const top = high === 'master'
+  const moves = top ? WATER : EARTH
+  const r = rounds({ skill: high, moves }, { skill: low, moves }, top ? 80 : 40, 1 / 30)
+  assert.ok(r.a.wins >= r.n * (top ? 0.56 : 0.62), `${high} beats ${low} (${r.a.wins} of ${r.n})`)
   assert.ok(r.a.presses / r.a.time > r.b.presses / r.b.time, `${high} is the busier of the two`)
   assert.ok(r.a.again > r.b.again, `${high} goes on into a follow-up more often (${r.a.again}, ${r.b.again})`)
 }
@@ -239,7 +242,7 @@ for (const skill of SKILLS) {
   const hit = SKILLS.map((skill) => {
     let thrown = 0
     let landed = 0
-    for (let k = 1; k <= 8; k++) {
+    for (let k = 1; k <= 20; k++) {
       const sim = play([repeats(() => 'slab-shot', 2.8), brain(skill, WATER, k)], facing(skill, k), 40, 1 / 30)
       thrown += sim.casts.filter((c) => c.by === 0).length
       landed += sim.blows.filter((b) => b.by === 0 && b.hit.kind === 'slab').length
@@ -247,7 +250,7 @@ for (const skill of SKILLS) {
     return landed / thrown
   })
   assert.ok(hit[0] > hit[1] + 0.15 && hit[1] > hit[2] + 0.05, `eyes and feet: ${hit.map(percent).join(', ')} of the slabs hit`)
-  assert.ok(hit[2] > 0, 'even Shogun is hit now and then')
+  assert.ok(hit[3] <= hit[2] + 0.04 && hit[3] > 0, `even Master is hit now and then (${hit.map(percent).join(', ')})`)
 }
 
 // someone who sits behind a stone wall and lets the ground do the work: it goes round, and does not waste its ice on it
@@ -305,6 +308,70 @@ for (const skill of SKILLS) {
   }
   play([brain('samurai', EARTH, 21), brain('shogun', WATER, 22, undefined, shut)], newSim(8), 15, 1 / 30)
   assert.equal(peeked, 0, 'it never looks at the buttons')
+}
+
+// somebody who throws a big blow at nothing from close by pays for it, the more surely the better it is
+{
+  const paid = SKILLS.map((skill) => {
+    let n = 0
+    for (const moves of [EARTH, WATER, [...BEND_KITS.fire.order], [...BEND_KITS.air.order]]) {
+      for (let k = 1; k <= 8; k++) {
+        const watch: Watch = (out, _, ai) => { if ((out.press || out.punch) && ai.why === 'whiff') n++ }
+        play([repeats(() => 'rock-gauntlets', 2.4), brain(skill, moves, k * 5, watch)], facing(skill, k), 30, 1 / 30)
+      }
+    }
+    return n
+  })
+  assert.ok(paid[1] > paid[0] * 1.3 && Math.min(paid[2], paid[3]) > paid[0] * 1.3, `missed blows are punished (${paid.join(', ')})`)
+}
+
+// fists: somebody who only punches is met with a guard or empty air, not with the face every time
+{
+  const boxer: Mind = (sim, me) => {
+    const w = newWish()
+    const [a, b] = [sim.fighters[me].body, sim.fighters[1 - me].body]
+    const d = Math.hypot(b.x - a.x, b.z - a.z) || 1
+    w.x = d > 1.8 ? (b.x - a.x) / d : 0
+    w.z = d > 1.8 ? (b.z - a.z) / d : 0
+    w.punch = d < 2.6
+    return w
+  }
+  for (const skill of ['samurai', 'master'] as const) {
+    let guards = 0
+    let won = 0
+    // (many rounds: a good one is mostly done with them before it needs its guard)
+    for (let k = 1; k <= 40; k++) {
+      const sim = play([boxer, brain(skill, EARTH, k, (out) => { if (out.guard) guards++ })], facing(skill, k), 60, 1 / 30)
+      if (sim.winner === 1) won++
+    }
+    assert.ok(guards > 0, `${skill} puts its guard up`)
+    assert.ok(won >= 30, `${skill} beats somebody who only punches (${won} of 40)`)
+  }
+}
+
+// thrown into the air it catches itself: the better, the oftener, and air more than earth
+{
+  const caught = (skill: Difficulty, moves: readonly BendMoveId[]): number => {
+    let n = 0
+    for (let k = 1; k <= 30; k++) {
+      const sim = facing(skill, k)
+      const f = sim.fighters[1]
+      f.body.y = 2.2
+      f.vy = 4
+      let up = false
+      play([statue, brain(skill, moves, k * 3, (out, v) => { if (out.jump && !v.me.grounded) up = true })], sim, 1.2, 1 / 60)
+      if (up) n++
+    }
+    return n
+  }
+  const [low, high] = [caught('recruit', EARTH), caught('master', EARTH)]
+  assert.ok(high > low && high >= 15, `it catches itself in the air (${low}, ${high} of 30)`)
+}
+
+// what the player can answer: after every big move, whoever threw it, there is a moment in which it does nothing
+for (const skill of SKILLS) {
+  const T = BEND_AI[skill]
+  assert.ok(T.open[0] >= 0.25 && T.least >= 0.2, `${skill} leaves openings`)
 }
 
 console.log('bending-ai: all good')

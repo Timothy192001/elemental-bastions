@@ -56,7 +56,7 @@ export const SHED = {
   iframes: 0.3,
   husk: 1.0,
   /** bots: chance to shed after the 3rd hit of a combo, by skill */
-  botChance: { recruit: 0, samurai: 0.2, shogun: 0.5 } as Record<string, number>,
+  botChance: { recruit: 0, samurai: 0.2, shogun: 0.5, master: 0.6 } as Record<string, number>,
   botAfterHits: 3,
   /** places to try round the attacker: behind, then each side, then a little nearer */
   tries: [Math.PI, Math.PI * 0.6, -Math.PI * 0.6, Math.PI * 0.5, -Math.PI * 0.5],
