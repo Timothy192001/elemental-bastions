@@ -85,6 +85,11 @@ const FRAG = /* glsl */ `
       float streak = uEl > 2.5 ? smoothstep(0.42, 0.72, ebF(st * 1.6 + vec2(0.0, slide))) : smoothstep(0.25, 0.85, n);
       float up = smoothstep(0.0, 0.12, vUv.y) * (1.0 - smoothstep(0.45 + n * 0.45, 1.0, vUv.y));
       float rim = uEl > 0.5 && uEl < 1.5 ? 0.55 + 0.45 * (1.0 - vFace) : 0.35 + 0.65 * vFace;
+      if (uEl > 1.5 && uEl < 2.5) {
+        // dust has no edge: it thins out to nothing at its sides, its foot and its torn top
+        rim = smoothstep(0.08, 0.8, vFace) * 0.8;
+        up = smoothstep(0.0, 0.35, vUv.y) * (1.0 - smoothstep(0.2 + n * 0.5, 0.55 + n * 0.45, vUv.y));
+      }
       a = streak * up * rim;
       heat = (1.0 - vUv.y) * streak;
     } else {
