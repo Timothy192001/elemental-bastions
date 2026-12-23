@@ -95,6 +95,8 @@ import { makeAccountCard, recordMatch } from './account-panel.ts'
 import { getDesign, isPlain, normalizeDesign, plainDesign, setDesign, type OutfitTier } from './character-design.ts'
 import { designerInfo, designerOpen, makeDesignerCard, openDesigner } from './character-designer.ts'
 import { gearInfo, wearGear } from './gear.ts'
+import { hubInfo, hubUp, mountHub } from '../hub/hub.ts'
+import { shopInGame } from '../shop/in-game.ts'
 import { assaultBestLine, levelFor, standBestLine } from './account.ts'
 import { assaultMood, flyoverAt, flyoverDone, flyoverPath, flyoverTime, lineCall, lineKind, newAssaultCalls, throneCall, ticketCall, wantsFlyover, type AssaultCalls, type FlyKey } from './assault-calls.ts'
 import {
@@ -1939,6 +1941,17 @@ export class Game {
     choices.before(makeAccountCard())
     choices.before(makeDesignerCard((back) => this.design(back)))
     setDesignerOpener(() => this.design())
+    // the main menu over the classic one (src/hub)
+    mountHub(this.menu, {
+      stage: this.motion,
+      side: () => this.setupPanel?.side ?? this.setupFor,
+      setup: () => this.setup,
+      open: (mode, side, setup) => this.openMode(mode, side, setup),
+      design: (side, back) => {
+        this.setupFor = side
+        this.design(back)
+      },
+    })
     const strip = el<HTMLElement>('corestrip')
     for (const id of ORDER) {
       const def = ELEMENTS[id]
@@ -2029,7 +2042,7 @@ export class Game {
     }
     // the character designer covers the screen and draws by itself: the device has one picture to make, not two
     // (the controller still walks its buttons)
-    if (designerOpen()) {
+    if (designerOpen() || hubUp()) {
       this.last = now
       this.input.sample()
       return
@@ -2134,6 +2147,7 @@ export class Game {
     {
       const me = this.phase === 'play' ? this.player() : null
       this.hurtFx.update(raw, me ? me.hp / me.maxHp : 1, !!me?.alive)
+      if (me?.alive && !this.paused) shopInGame.trail(raw, me.faction, this.fx, this.smokeFx, { x: me.x, y: me.figure.root.position.y, z: me.z, ground: heightAt(me.x, me.z), vx: me.mv.vx, vz: me.mv.vz })
       this.updateFightHud(raw, me ?? null) // combat-depth 5
     }
     if (this.hintT > 0) {
@@ -2745,11 +2759,10 @@ export class Game {
   }
 
   /** A game mode was picked on the menu: its options, then the side (the last side played, or Earth). */
-  private openMode(mode: ModeId): void {
+  private openMode(mode: ModeId, side: ElementId = this.setupPanel?.side ?? this.setupFor, last: unknown = this.setup): void {
     if (this.phase !== 'menu') return
-    const side = this.setupPanel?.side ?? this.setupFor
     this.menu.classList.add('ebq-open')
-    this.setupPanel?.openMode(mode, side, this.setup)
+    this.setupPanel?.openMode(mode, side, last)
     if (trialPeople(mode)) void this.preloadTrial()
     if (trialPeople(mode)) void this.preloadBending(mode === 'trial2')
     this.audio.ui()
@@ -2835,6 +2848,7 @@ export class Game {
     // (an outfit of its own whose file did not come: the body keeps the one it has, under built plates if that is the robes)
     const kit = this.motion.gearNow(cap)
     wearGear(cap, d, this.harmonist ? 'black' : p.faction, { plates: !file, kit })
+    shopInGame.dress(cap, p.faction, this.harmonist)
     // character-forge's gauntlets and accessories are still on their way: built ones until they are in
     if (!kit && late) {
       void this.motion.gear(this.motion.whose(cap), d).then((come) => {
@@ -12191,6 +12205,9 @@ export class Game {
     const ast = this.assault
     const band = ast ? getWarband().name : undefined
     const got = recordMatch({ won: win, kills: this.stats.kills, seconds, cores: this.stats.cores, posts: this.stats.posts, waves: this.stand?.cleared, hero, lines: ast?.linesTaken, band })
+    shopInGame.finish(this.end, { won: win, seconds, practice: !!this.setup.duel?.dojo })
+    const stance = win ? shopInGame.stance(this.element) : null
+    if (stance) this.motion.play(this.player()?.figure.anim, stance, 0.2)
     const standLineBest = hero
       ? standBestLine(got.record, HEROES[hero].name, this.stand?.cleared ?? 0, this.stats.kills)
       : ast && band
@@ -17102,6 +17119,8 @@ export class Game {
         },
         /** The character designer: open it, set a design (the player's fighter changes at once), what it shows and what is worn. */
         openDesigner: () => self.design(),
+        /** The main menu (src/hub): is it up, does it draw, its fighter */
+        hubInfo,
         setDesign(id: ElementId, d: unknown) {
           setDesign(id, normalizeDesign(d))
           if (self.phase !== 'menu') void self.changeClothes()
