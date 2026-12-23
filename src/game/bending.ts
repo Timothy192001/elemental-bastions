@@ -31,6 +31,8 @@ export const BENDING = {
   },
   /** a press is remembered this long (s): pressed near the end of a move, the next one still comes out */
   buffer: 0.34,
+  /** ... and a jump this long: it goes off as soon as the feet are free */
+  jumpBuffer: 0.2,
   /** a Dodge may cut a move short before its first blow, but not later */
   dodgeCut: true,
   held: {

@@ -2,7 +2,9 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Latest (23 Dec 2026, cloud session): opponents that fight like benders, and four levels of enemy skill (Easy / Medium / Hard / Master)**, on the branch `claude/admiring-lamport-5xj1u2`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-bender-minds-3`.
+> **Latest (23 Dec 2026, cloud session): quicker hands: the fight answers every press, and keeps its pace**, on the branch `claude/festive-keller-gsk98d`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-quick-hands`.
+>
+> **Before that (23 Dec 2026, cloud session): opponents that fight like benders, and four levels of enemy skill (Easy / Medium / Hard / Master)**, on the branch `claude/admiring-lamport-5xj1u2`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-bender-minds-3`.
 >
 > **Before that (23 Dec 2026, cloud session): combat camera, hit-stop and impact feel**, on the branch `claude/exciting-dijkstra-k0dttm`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-hit-feel-arenas` (merged with `main`'s element looks, jumps, fight sound, character designer, move sets and arenas).
 >
@@ -44,6 +46,15 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-23 — Quicker hands (branch `claude/festive-keller-gsk98d`).** Tuning only, in Trial 2 and every other mode; no models, loading or phone layout.
+  - **No press is eaten:** a tap after the finisher begins the next chain (it was thrown away); an early punch is kept 0.36 s; a jump pressed in the last 0.2 s of a move goes off as it ends.
+  - **Block and Jump take over in the middle of a blow.** Block takes a punch back at once (guard and punch ran together before); a jump cuts the end of a landed blow; no blow begins on the way off the ground. The chain is kept where the blow had landed; a finisher keeps its rest.
+  - **Chains keep one tempo** at 30, 60 and 120 frames a second.
+  - **Flip:** asked for close over the ground it gets a little more lift, so the wide flip always gets round. **Ground Pound:** 0.16 s of its landing are seen before the next blow. **Seismic Slam:** its impact holds the world as long as a combo's finisher (about 0.1 s; it was 0.08).
+  - **Siege and Conquest take turns:** at most 1 / 2 / 3 / 3 soldiers (Easy to Master) start a punch at the player at once. Six round a player on Medium: five swung at once before, two now. Last Stand, Fortress Siege and the duels are as they were.
+  - **Vanguards can be punched in the classic modes:** their Combat Depth shield stopped every punch from the front, and only a Breaker opens it, which those modes do not have. They still raise a normal Block.
+  - **Trial 2's opponent keeps coming:** it steps in to where a short move reaches (it circled outside for up to 10 s), drops a plan whose chance is not coming, does not break off its own rush for a wall, and fights with hands and feet when short of breath. Against somebody standing still on Medium: pauses of over 4 s went from 3.4 to 1.4 a minute (simulated).
+  - **Checks:** the new `tools/shots/responsive.cjs`, and `combo.cjs`, `feel.cjs`, `jump.cjs`, `seismic-slam.cjs`, `bot-fight.cjs`, `every-mode.cjs`. Not yet felt by hand on a phone.
 - **2026-12-23 — Opponents that fight like benders (branch `claude/admiring-lamport-5xj1u2`).**
   - **They see your bending in every mode.** Since the player bends by Trial 2's rules everywhere, the bots of the other modes had not reacted to it at all. Now they guard, dodge, put a wall up, jump or flip, each after its reaction time and only some of the time (`bot-react.ts`). They go in when you have spent a move on nothing, and catch themselves when thrown into the air.
   - **Each element has its own way** (`fight-style.ts`), in every mode and Trial 2 and Online's bots: Earth guards and walls, Water keeps the middle distance, Fire presses with short pauses and long chains, Air dodges and leaps.
