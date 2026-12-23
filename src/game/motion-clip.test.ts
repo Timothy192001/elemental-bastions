@@ -6,7 +6,7 @@ import { align, blankClip, clipFeet, closeLoop, cutClip, editClip, FPS, framePos
 import { readMotion, splitGlb } from './motion-glb.ts'
 import { mix, quatApart, quatAxis, quatBetween, quatInvMul, quatMix, quatMul, quatMulInv, quatTurn, quatYaw, ramp, smooth, springTo, wrap } from './motion-math.ts'
 import { chestTurn, copyPose, diffPose, addPose, Inertia, layerPose, makeJoints, makePose, mirrorPose, mixPose, placeJoints, restPose, turnBone, type Pose } from './motion-pose.ts'
-import { BONE, BONE_COUNT, BONES, canonBone, FINGER_START, MASK, PARENT, restPoint, TWIN } from './motion-rig.ts'
+import { BONE, BONE_COUNT, BONES, canonBone, CLOTH_START, FINGER_START, MASK, PARENT, restPoint, TWIN } from './motion-rig.ts'
 
 let passed = 0
 function test(name: string, fn: () => void): void {
@@ -328,6 +328,29 @@ test('fingers can be left out', () => {
   const a = placeJoints(makeJoints(), p, rest)
   const b = placeJoints(makeJoints(), p, rest, FINGER_START)
   near(a.pos[BONE.handR * 3 + 2], b.pos[BONE.handR * 3 + 2], 1e-6)
+})
+
+test('loose cloth: kept as a turn from its rest, still without a track, with the legs or the arms it hangs on', () => {
+  const at = (n: string): number => BONES.indexOf(n)
+  const skirt = at('skirt_front_l')
+  assert.ok(skirt >= CLOTH_START && PARENT[skirt] === BONE.thighL && PARENT[at('hood')] === BONE.head)
+  // nothing cut from the game's own clips has cloth: the robe hangs as it was made
+  const p = pose('Jog_Fwd_Loop', 0.2)
+  for (let b = CLOTH_START; b < BONE_COUNT; b++) near(quatApart(p.rot, b * 4, [0, 0, 0, 1], 0), 0, 1e-6, BONES[b])
+  // a skirt that rests the other way round (as the forge's do) and swings 0.3 about its own x and z
+  const cloth = Float32Array.from(rest.cloth)
+  cloth.set([1, 0, 0, 0], (skirt - CLOTH_START) * 4)
+  const q = new Float32Array(16)
+  quatAxis(q, 0, 0.6, 0, 0.8, 0.3)
+  quatMul(q, 4, cloth, (skirt - CLOTH_START) * 4, q, 0)
+  const c = toPoseClip({ name: 'swing', duration: 0, tracks: [{ bone: 'skirt_front_l', path: 'quaternion', times: [0], values: q.slice(4, 8) }] }, { rest: { ...rest, cloth } })
+  near(quatApart(c.rot, skirt * 4, q, 0), 0, 1e-3)
+  const other = mirrorPose(makePose(), framePose(makePose(), c, 0))
+  quatAxis(q, 8, 0.6, 0, -0.8, 0.3)
+  near(quatApart(other.rot, at('skirt_front_r') * 4, q, 8), 0, 1e-3)
+  for (const n of ['skirt_back_l', 'hem_front_r']) near(MASK.upper[at(n)], 0, 0, n)
+  for (const n of ['sleeve_l', 'cuff_r', 'hood']) near(MASK.upper[at(n)], 1, 0, n)
+  near(MASK.fingers[skirt], 0, 0)
 })
 
 console.log(`motion core: ${passed} passed`)

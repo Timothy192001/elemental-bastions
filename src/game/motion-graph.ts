@@ -86,7 +86,7 @@ export const GRAPH = {
 } as const
 
 /** Into a cast the arms are on time while the legs may take a little longer. */
-const CAST_MASK: Mask = makeMask((n) => (/^(thigh|calf|foot|ball)_|^pelvis/.test(n) ? 1 : /^spine|^neck|^Head/.test(n) ? 0.8 : 0.62))
+const CAST_MASK: Mask = makeMask((n) => (/^(thigh|calf|foot|ball|skirt|hem)_|^pelvis/.test(n) ? 1 : /^spine|^neck|^Head/.test(n) ? 0.8 : 0.62))
 
 const WALKS: readonly RoleId[] = ['walk.f', 'walk.l', 'walk.b', 'walk.r']
 const JOGS: readonly RoleId[] = ['jog.f', 'jog.l', 'jog.b', 'jog.r']

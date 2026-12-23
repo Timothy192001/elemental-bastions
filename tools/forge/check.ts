@@ -22,7 +22,7 @@ import { kitFor, kitNotes } from '../../src/game/motion-kit.ts'
 import { mergeManifests, parseManifest, plainName, sayList } from '../../src/game/motion-manifest.ts'
 import { quatApart } from '../../src/game/motion-math.ts'
 import { makeJoints, makePose, placeJoints } from '../../src/game/motion-pose.ts'
-import { BONE, BONE_COUNT, BONES, FINGER_START, restPoint, type RigRest } from '../../src/game/motion-rig.ts'
+import { BONE, BONE_COUNT, BONES, CLOTH_START, FINGER_START, restPoint, type RigRest } from '../../src/game/motion-rig.ts'
 import { EXTRAS, extraFor, ROLES, roleById, type RoleId } from '../../src/game/motion-roles.ts'
 import type { ManifestClip } from '../../src/game/motion-types.ts'
 import { forgeFiles } from './vite-forge.ts'
@@ -202,11 +202,11 @@ export async function checkForge(folder: string, who?: string): Promise<ForgeChe
       if (f.bytes > 95e6) look.push(`${f.path} is ${mb(f.bytes)} MB: GitHub takes no file over 100 MB, so it could not be published.`)
       if (pictures.largest > LIMIT.picture) look.push(`${f.path} has pictures of ${pictures.largest} pixels: 2048 is as sharp as the game can show, and a quarter of the memory.`)
       if (meters < 1.6 || meters > 2.1) look.push(`${f.path} is ${meters.toFixed(2)} m tall, so the game scales it to 1.90 m.`)
-      if (BONES.slice(FINGER_START).some((b) => !info!.joints.includes(b))) look.push(`${f.path} has no bones for some of its fingers, so its hands stay stiff.`)
+      if (BONES.slice(FINGER_START, CLOTH_START).some((b) => !info!.joints.includes(b))) look.push(`${f.path} has no bones for some of its fingers, so its hands stay stiff.`)
     }
     return {
       id: c.id, name: c.name, file: f.path, bends: c.bends, megabytes: mb(f.bytes), triangles: f.info.triangles, meters: Math.round(meters * 100) / 100,
-      bones: info?.joints.length ?? 0, fingers: info?.joints.filter((n) => BONES.indexOf(n) >= FINGER_START).length ?? 0,
+      bones: info?.joints.length ?? 0, fingers: info?.joints.filter((n) => BONES.indexOf(n) >= FINGER_START && BONES.indexOf(n) < CLOTH_START).length ?? 0,
       pictures: pictures.count, largestPicture: pictures.largest, clips: f.info.clips.length, real: kitFor(drop, problem ? null : f, packs).real.size, problem,
     }
   })))

@@ -9,6 +9,8 @@
 // Since 17 Dec the field stands under a clear midday sun (Tim: the misty look read grey and dim on his phone): the
 // mist sheets, the ring's black mud floor and the hollows' mud are gone; the grass is painted by world.ts.
 import * as THREE from 'three'
+import { buildArenaAir } from './arena-air.ts'
+import { SKIES, sunDirection } from './sky.ts'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { useScannedRock } from './nature.ts'
@@ -181,10 +183,13 @@ export function buildTrialField(scene: THREE.Scene, meadow = false): TrialLooks 
   // Trial 2's meadow stops here: no ring to build and no field kit to fetch
   if (meadow) {
     addMeadowRocks(group)
+    const sky = SKIES.canyon
+    const air = buildArenaAir(group, sunDirection(sky), new THREE.Color(sky.sunColor))
     return {
       group,
       update(time) {
         waterU.uTime.value = time
+        air(time)
       },
       info: () => ({ kit: 0, craters: layout.craters.length, flames: 0 }),
     }

@@ -6,7 +6,7 @@
 import * as THREE from 'three'
 import { captainClips, loadCaptain, type Captain } from './captain.ts'
 import type { ElementId } from './elements.ts'
-import { BONE, BONES, BONE_COUNT, FINGER_START, NEEDED, canonBone, rigFrom, type RigNode, type RigRest } from './motion-rig.ts'
+import { BONE, BONES, BONE_COUNT, CLOTH_START, FINGER_START, NEEDED, canonBone, rigFrom, type RigNode, type RigRest } from './motion-rig.ts'
 import { ROOT_TURN, type Pose } from './motion-pose.ts'
 import { fromThree } from './motion-clip.ts'
 import { MotionDrive } from './motion-drive.ts'
@@ -267,6 +267,12 @@ export class MotionBody {
   write(pose: Pose): void {
     const r = pose.rot
     for (let i = 1; i < FINGER_START; i++) this.bones[i]?.quaternion.set(r[i * 4], r[i * 4 + 1], r[i * 4 + 2], r[i * 4 + 3])
+    // loose cloth is posed from where it rests on this body
+    const c = this.rest.cloth
+    for (let i = CLOTH_START; i < BONE_COUNT; i++) {
+      const at = (i - CLOTH_START) * 4
+      this.bones[i]?.quaternion.set(c[at], c[at + 1], c[at + 2], c[at + 3]).multiply(Q.set(r[i * 4], r[i * 4 + 1], r[i * 4 + 2], r[i * 4 + 3]))
+    }
     const pelvis = this.bones[BONE.pelvis]
     if (!pelvis) return
     // `root` stands z-up: (left, up, forward) of the figure is (x, z, -y) in it
@@ -281,7 +287,7 @@ export class MotionBody {
   writeFingers(k: number): void {
     if (k < 0.002) return
     const r = this.graph.pose.rot
-    for (let i = FINGER_START; i < BONE_COUNT; i++) {
+    for (let i = FINGER_START; i < CLOTH_START; i++) {
       const b = this.bones[i]
       if (b) b.quaternion.slerp(Q.set(r[i * 4], r[i * 4 + 1], r[i * 4 + 2], r[i * 4 + 3]), Math.min(1, k))
     }

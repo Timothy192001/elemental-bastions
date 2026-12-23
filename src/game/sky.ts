@@ -2,7 +2,7 @@
 // Pure data and maths (no Three.js), so it can be tested; game.ts turns a preset into lights,
 // fog, the sky shader's colours and the sky-made environment map.
 
-export type TimeOfDay = 'gold' | 'noon' | 'dawn' | 'dusk' | 'night'
+export type TimeOfDay = 'gold' | 'noon' | 'canyon' | 'dawn' | 'dusk' | 'night'
 
 /** The default (Tim can change it: see "Decisions Tim can change" in MASTER_PLAN.md). */
 export const DEFAULT_TIME: TimeOfDay = 'gold'
@@ -121,6 +121,37 @@ export const SKIES: Record<TimeOfDay, SkyLook> = {
     // and pale blue mountains, not a dark wall round the field
     farDim: 2.4,
   },
+  // Canyon daylight (Trial 2's meadow): a strong warm sun a third of the way up, from the side, so every stone, wave
+  // and fighter has a bright side and a long clear shadow; deep blue overhead, warm dust along the horizon.
+  canyon: {
+    name: 'Canyon daylight',
+    sunElevation: 33,
+    sunAzimuth: 128,
+    sunColor: 0xffe2b4,
+    sunIntensity: 5.4,
+    hemiSky: 0xb8d2f4,
+    hemiGround: 0xb39a6c,
+    hemiIntensity: 1.15,
+    envIntensity: 1.05,
+    fogColor: 0xecdcc4,
+    fogNear: 170,
+    fogFar: 900,
+    exposure: 1.16,
+    bladeGlow: 0.5,
+    horizon: [0.9, 0.84, 0.74],
+    mid: [0.45, 0.65, 0.88],
+    zenith: [0.13, 0.32, 0.7],
+    glow: [1, 0.88, 0.64],
+    cloudLit: [1, 0.98, 0.93],
+    cloudShade: [0.74, 0.78, 0.86],
+    cloudCover: 0.42,
+    haze: 0.14,
+    // the canyon walls carry their own baked light: lifted to sit in the same sun as the field
+    farDim: 1.7,
+    cloudEdge: 0.16,
+    cloudAlpha: 0.92,
+    cloudLift: 0.05,
+  },
   // Dawn mist: a pale sun just over the hills on the other side, pink-gold horizon, thick low mist.
   dawn: {
     name: 'Dawn mist',
@@ -236,5 +267,5 @@ export function shadowLength(look: SkyLook): number {
 }
 
 export function isTimeOfDay(v: unknown): v is TimeOfDay {
-  return v === 'gold' || v === 'noon' || v === 'dawn' || v === 'dusk' || v === 'night'
+  return v === 'gold' || v === 'noon' || v === 'canyon' || v === 'dawn' || v === 'dusk' || v === 'night'
 }

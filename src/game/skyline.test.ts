@@ -33,3 +33,20 @@ for (let i = 0; i < 4000; i++) {
 }
 assert.ok(zeros > 50, 'gaps between crowns')
 console.log('treeline tests passed')
+import { CANYON, CANYON_SHAPE, mesaFold, mesaHeight } from './skyline.ts'
+// the canyon (Trial 2): flat tables, in range, closed all round, each ring clear of the field and of the one before it
+for (let l = 0; l < CANYON.length; l++) {
+  const L = CANYON[l]
+  let flat = 0
+  for (let i = 0; i < 1440; i++) {
+    const a = (i / 1440) * Math.PI * 2
+    const h = mesaHeight(l, a)
+    assert.ok(h >= L.lo - 1e-9 && h <= L.hi + 1e-9)
+    if (Math.abs(mesaHeight(l, a + 0.004) - h) < 0.01) flat++
+    assert.ok(mesaFold(l, a) > (l ? CANYON[l - 1].r + 60 : 104 * Math.SQRT2 + 10), `ring ${l} at ${i}`)
+  }
+  assert.ok(flat / 1440 > 0.6, `ring ${l}: mostly flat tops (${flat})`)
+  assert.ok(Math.abs(mesaHeight(l, 0) - mesaHeight(l, Math.PI * 2)) < 1e-6)
+}
+assert.ok(CANYON_SHAPE.segments * 17 * 2 * CANYON.length < 40000, 'cheap')
+console.log('canyon tests passed')

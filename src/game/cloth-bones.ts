@@ -11,7 +11,11 @@ const LOOSE: readonly { words: RegExp; kind: 'skirt' | 'sash'; most: number }[] 
   { words: /sash.?(ends?|tails?)|ribbon|tassel/i, kind: 'sash', most: 0.75 },
   { words: /coat|robe|skirt|cloak|cape|tabard|haori/i, kind: 'skirt', most: 0.62 },
 ]
-const CARRIES = ['thigh_l', 'thigh_r', 'calf_l', 'calf_r', 'pelvis', 'spine_01'] as const
+/** a fighter that has cloth bones of its own (character-forge's 13, moved by its clips: motion-rig.ts CLOTH_START) */
+const OWN = /^(skirt|hem)_(front|back)_[lr]$/
+const CARRIES = /^(thigh|calf)_[lr]$|^pelvis$|^spine_01$/
+/** ... already swings with each movement: this much is left for what only the game knows (where it runs, stops, turns) */
+const BESIDE_OWN = 0.5
 const MARK = 'cloth'
 
 /** Adds the twins to `skeleton` and hands them their share of the cloth. How many there are now (0: nothing hangs loose). */
@@ -26,11 +30,12 @@ export function addClothBones(skeleton: THREE.Skeleton, meshes: readonly THREE.S
     return kind && m.skeleton.bones.length === skeleton.bones.length && m.skeleton.bones.every((b, i) => b === skeleton.bones[i]) ? [{ m, kind }] : []
   })
   const count = skeleton.bones.length
+  const share = skeleton.bones.some((b) => OWN.test(b.name)) ? BESIDE_OWN : 1
   const twins = new Map<string, number>()
   const added: THREE.Bone[] = []
   const twin = (kind: 'skirt' | 'sash', joint: number): number => {
     const from = skeleton.bones[joint]
-    if (!from || !(CARRIES as readonly string[]).includes(from.name)) return -1
+    if (!from || !(CARRIES.test(from.name) || OWN.test(from.name))) return -1
     const key = `${kind}_${from.name}`
     const had = twins.get(key)
     if (had !== undefined) return had
@@ -66,7 +71,7 @@ export function addClothBones(skeleton: THREE.Skeleton, meshes: readonly THREE.S
         j[k] = si.getComponent(i, k)
         w[k] = sw.getComponent(i, k)
       }
-      if (below[i] > 0) splitWeights(j, w, swingShare(below[i], long, kind.most), (b) => twin(kind.kind, b))
+      if (below[i] > 0) splitWeights(j, w, swingShare(below[i], long, kind.most * share), (b) => twin(kind.kind, b))
       joints.set(j, i * 4)
       weights.set(w, i * 4)
     }
