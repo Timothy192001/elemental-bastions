@@ -3,16 +3,38 @@
 // loading everything up ... for every mode ... really fast loading and not glitchy"), pure: no DOM, no Three.
 //
 // One screen (`#boot` in index.html, driven by `loading-screen.ts`) covers both the page's first load and every match
-// start. Its art moves on CSS alone (opacity and transform), so it keeps moving while the page is busy building.
-// This file holds what the bar shows (each stage's share of the bar), the tips, and when the screen may lift.
+// start: a film of the game's own moves (`SHOWCASE`), the title, and the bar. All of it moves on the compositor, so it
+// keeps moving while the page is busy building. This file holds the film's shots, what the bar shows (each stage's
+// share of it), the tips, and when the screen may lift.
+
+/** The film's shots, in order: when each starts (s), its element and its picture (`public/loading/<id>.webp`).
+ *  index.html has the same times, for it runs before this file arrives. */
+export const SHOWCASE = [
+  { id: 'slam', el: 'earth', at: 0 },
+  { id: 'fire', el: 'fire', at: 2.6 },
+  { id: 'ice', el: 'water', at: 4.7 },
+  { id: 'air', el: 'air', at: 7 },
+  { id: 'lightning', el: 'fire', at: 9.1 },
+  { id: 'earth', el: 'earth', at: 11.2 },
+  { id: 'flip', el: 'fire', at: 13.3 },
+  { id: 'water', el: 'water', at: 15.4 },
+  { id: 'wall', el: 'fire', at: 17.5 },
+] as const
+/** the film's length (s) */
+export const SHOWCASE_LENGTH = 19.9
+
+/** Where the film opens for a player of `element`: the first shot of it. */
+export function openingShot(element: string): number {
+  return SHOWCASE.find((s) => s.el === element)?.at ?? 0
+}
 
 export type BootStage = 'script' | 'field' | 'captains' | 'shaders' | 'moves' | 'crowd' | 'done'
-export type MatchStage = 'field' | 'captains' | 'warm' | 'muster' | 'shaders' | 'settle' | 'done'
+export type MatchStage = 'field' | 'warm' | 'captains' | 'forms' | 'muster' | 'shaders' | 'settle' | 'done'
 
 export const LOAD = {
   /** where each stage starts on the bar (0..1); a stage fills up to the next one */
   boot: { script: 0.04, field: 0.12, captains: 0.4, shaders: 0.62, moves: 0.74, crowd: 0.88, done: 1 } as Record<BootStage, number>,
-  match: { field: 0.05, captains: 0.4, warm: 0.55, muster: 0.65, shaders: 0.72, settle: 0.9, done: 1 } as Record<MatchStage, number>,
+  match: { field: 0.05, warm: 0.3, captains: 0.45, forms: 0.55, muster: 0.68, shaders: 0.74, settle: 0.9, done: 1 } as Record<MatchStage, number>,
   /** what the line under the bar says in each stage */
   bootText: {
     script: 'Opening the gates',
@@ -25,8 +47,9 @@ export const LOAD = {
   } as Record<BootStage, string>,
   matchText: {
     field: 'Raising the field',
-    captains: 'Gathering the captains',
     warm: 'Readying the elements',
+    captains: 'Gathering the captains',
+    forms: 'Practising the forms',
     muster: 'Mustering the armies',
     shaders: 'Tempering the armour',
     settle: 'Taking the field',
@@ -47,8 +70,8 @@ export const LOAD = {
   /** once every captain is in, lift after this many seconds even if the frames are still slow (a slow device
    *  never gets smooth frames; more waiting only costs it time) */
   settleQuiet: 3,
-  /** fade out (s) */
-  fade: 0.45,
+  /** the screen opens onto the field (s; the game takes input from its first moment) */
+  fade: 0.7,
 }
 
 /** The bar's share for a stage, `inner` (0..1) through it. */
@@ -61,7 +84,7 @@ export function stageShare<S extends string>(plan: Record<S, number>, order: rea
 }
 
 export const BOOT_ORDER: readonly BootStage[] = ['script', 'field', 'captains', 'shaders', 'moves', 'crowd', 'done']
-export const MATCH_ORDER: readonly MatchStage[] = ['field', 'captains', 'warm', 'muster', 'shaders', 'settle', 'done']
+export const MATCH_ORDER: readonly MatchStage[] = ['field', 'warm', 'captains', 'forms', 'muster', 'shaders', 'settle', 'done']
 
 /** The bar never runs backwards: the share shown is the most reached so far. */
 export function barShare(shown: number, next: number): number {

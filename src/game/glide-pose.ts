@@ -5,8 +5,6 @@
 // the hips by `glidePitch`, so "up" along the body becomes "ahead", its front faces the ground and its back the sky.
 // How it flies is move.ts FLIGHT.air; the streams of air round it are wind-lines.ts WING.
 
-import { FLIP_LIMBS } from './flip-arc.ts'
-
 export const GLIDE = {
   /** how far forward the body turns (radians; a quarter turn would be dead level): hanging still, and at `fast` m/s */
   hover: 1.2,
@@ -45,7 +43,11 @@ export const GLIDE_BACK = ['pelvis', 'spine_01', 'spine_02', 'spine_03', 'neck_0
 export const GLIDE_BACK_ENDS = ['spine_01', 'spine_02', 'spine_03', 'neck_01', 'Head'] as const
 export const GLIDE_BACK_WAYS = new Float64Array([0, 1, 0.02, 0, 0.999, -0.045, 0, 0.99, -0.14, 0, 0.971, -0.24, 0, 0.84, -0.543])
 
-/** Which way each of FLIP_LIMBS points from its joint (left +X, toward the head +Y, out of the chest +Z). */
+/** The limbs the glide sets (the feet stay the clip's), and where each ends. */
+export const GLIDE_LIMBS = ['upperarm_l', 'lowerarm_l', 'upperarm_r', 'lowerarm_r', 'thigh_l', 'calf_l', 'thigh_r', 'calf_r'] as const
+export const GLIDE_ENDS = ['lowerarm_l', 'hand_l', 'lowerarm_r', 'hand_r', 'calf_l', 'foot_l', 'calf_r', 'foot_r'] as const
+
+/** Which way each of GLIDE_LIMBS points from its joint (left +X, toward the head +Y, out of the chest +Z). */
 const LIMBS: readonly (readonly [number, number, number])[] = [
   [0.86, -0.46, -0.06], [0.74, -0.66, 0.02],
   [-0.86, -0.46, -0.06], [-0.74, -0.66, 0.02],
@@ -55,7 +57,7 @@ const LIMBS: readonly (readonly [number, number, number])[] = [
 
 /** The limbs at second `t`, rolled by `bank` (as `glideBank`): a unit vector for each, x y z after one another. */
 export function glideLimbs(t: number, bank: number, out: Float64Array): Float64Array {
-  for (let i = 0; i < FLIP_LIMBS.length; i++) {
+  for (let i = 0; i < GLIDE_LIMBS.length; i++) {
     let [x, y, z] = LIMBS[i]
     const arm = i < 4
     const left = i % 4 < 2

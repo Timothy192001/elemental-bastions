@@ -91,7 +91,7 @@ async function frame(browser, port, size, mode) {
 
 async function glide(browser, port, mode) {
   const G = await open(browser, port, env.GSIZE || '1000x640', mode, 'air')
-  await G.page.addStyleTag({ content: '#hud,.ebf-pause-btn,#touch,#topbar,#vitals,.ebe-base,[class^="ebe-"],[class*=" ebe-"],.ebm-root{visibility:hidden!important}' })
+  await G.page.addStyleTag({ content: '#hud,.ebf-pause-btn,#touch,#topbar,#vitals,.ebe-base,body [class^="ebe-"],body [class*=" ebe-"],.ebm-root{visibility:hidden!important}' })
   const { B, go, pic } = G
   await B((duel) => { const G = window.__bastions; G.hold({}); G.advanceSim(2); if (duel) { G.warp(0, -14); G.warpFoe(8, 18) } G.hold({ yaw: 0 }); G.advanceSim(0.5) }, mode === 'trial2')
   const ahead = { forward: 1, strafe: 0 }

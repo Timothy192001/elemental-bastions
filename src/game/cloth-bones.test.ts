@@ -75,4 +75,36 @@ for (const own of [false, true]) {
 }
 // a coat that its clips swing too is swung less on top of that
 assert.ok(went[1] > went[0] * 0.75 && went[1] < went[0] * 0.25, `${went}`)
+
+// a body that goes over in a flip leaves the hem behind; it swings on as the turn ends, and hangs still again
+{
+  const f = figure(false)
+  addClothBones(f.skeleton(), [f.coat])
+  const rig = ClothRig.find(f.root)!
+  const air = new THREE.Vector3()
+  const flip = { axis: new THREE.Vector3(1, 0, 0), rate: 0, up: 1 }
+  const inv = new THREE.Matrix4()
+  const hem = (): THREE.Vector3 => {
+    f.root.updateMatrixWorld(true)
+    rig.update(1 / 60, air, flip)
+    f.coat.skeleton.update()
+    // (as the body itself sees it)
+    return f.coat.getVertexPosition(14, new THREE.Vector3()).applyMatrix4(inv.copy(f.coat.matrixWorld).invert().multiply(f.root.matrixWorld))
+  }
+  const still = hem()
+  let most = 0
+  for (let i = 0; i < 40; i++) {
+    const ang = (i / 40) * Math.PI * 2
+    f.root.rotation.x = ang
+    flip.rate = (Math.PI * 2) / (40 / 60)
+    flip.up = Math.cos(ang)
+    most = Math.max(most, hem().distanceTo(still))
+  }
+  assert.ok(most > 0.05 && most < 0.5, `the hem is left behind by ${(most * 100).toFixed(0)} cm`)
+  f.root.rotation.x = 0
+  flip.rate = 0
+  flip.up = 1
+  for (let i = 0; i < 120; i++) hem()
+  assert.ok(hem().distanceTo(still) < 0.01, 'and hangs still again')
+}
 console.log('cloth-bones ok')

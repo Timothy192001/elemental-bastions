@@ -1,7 +1,6 @@
 // Tests for glide-pose.ts (node --experimental-strip-types)
 import assert from 'node:assert/strict'
-import { FLIP_LIMBS } from './flip-arc.ts'
-import { GLIDE, GLIDE_BACK, GLIDE_BACK_WAYS, glideBank, glideFlare, glideLimbs, glidePitch } from './glide-pose.ts'
+import { GLIDE, GLIDE_BACK, GLIDE_BACK_WAYS, GLIDE_ENDS, GLIDE_LIMBS, glideBank, glideFlare, glideLimbs, glidePitch } from './glide-pose.ts'
 
 const deg = (r: number) => (r * 180) / Math.PI
 
@@ -14,10 +13,11 @@ assert.ok(deg(glidePitch(13, -0.85)) > 78, 'at full speed nearly level')
 assert.ok(glidePitch(13, 5) < glidePitch(13, 0), 'climbing lifts the chest')
 
 // the limbs: unit vectors, arms out and swept back, legs behind with the knees a little bent
-const l = new Float64Array(FLIP_LIMBS.length * 3)
+const l = new Float64Array(GLIDE_LIMBS.length * 3)
+assert.equal(GLIDE_ENDS.length, GLIDE_LIMBS.length)
 for (let t = 0; t < 3; t += 0.07) {
   glideLimbs(t, 0, l)
-  for (let i = 0; i < FLIP_LIMBS.length; i++) assert.ok(Math.abs(Math.hypot(l[i * 3], l[i * 3 + 1], l[i * 3 + 2]) - 1) < 1e-9)
+  for (let i = 0; i < GLIDE_LIMBS.length; i++) assert.ok(Math.abs(Math.hypot(l[i * 3], l[i * 3 + 1], l[i * 3 + 2]) - 1) < 1e-9)
   for (const [i, side] of [[0, 1], [2, -1]]) {
     assert.ok(l[i * 3] * side > 0.75, 'the arms reach out')
     assert.ok(l[i * 3 + 1] < -0.35, 'and are swept back')
