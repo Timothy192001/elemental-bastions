@@ -7,13 +7,13 @@ export type FlightLook = 'jet' | 'spout' | 'surf' | 'glide'
 export const FLIGHT_FEEL = {
   /** take-off: seconds of the launch pose before full flight */
   takeoff: 0.2,
-  /** the launch pose per kind: pitch (rad, + forward), drop (m, the body dips then rises), spin (turns, Air spins up) */
+  /** the launch pose per kind: pitch (rad, + forward), drop (m, the body dips then rises). Air lies down on the wind (glide-pose.ts) */
   launch: {
-    jet: { pitch: -0.32, drop: 0.12, spin: 0 }, // jets kick down: leans back over the flames
-    spout: { pitch: 0.05, drop: -0.1, spin: 0 }, // the spout lifts: stands tall
-    surf: { pitch: 0.18, drop: 0.22, spin: 0 }, // the pillar bursts: a crouch and a push
-    glide: { pitch: 0, drop: 0.05, spin: 1 }, // spins up into the wind
-  } as Record<FlightLook, { pitch: number; drop: number; spin: number }>,
+    jet: { pitch: -0.32, drop: 0.12 }, // jets kick down: leans back over the flames
+    spout: { pitch: 0.05, drop: -0.1 }, // the spout lifts: stands tall
+    surf: { pitch: 0.18, drop: 0.22 }, // the pillar bursts: a crouch and a push
+    glide: { pitch: 0, drop: 0.05 },
+  } as Record<FlightLook, { pitch: number; drop: number }>,
   /** bank into turns: rad of roll per rad/s of turning at `bankSpeed` m/s, up to `bankMax` (25 deg) */
   bankPer: 0.22,
   bankSpeed: 9,
@@ -45,14 +45,6 @@ export function launchWeight(flightT: number): number {
   if (flightT < 0 || flightT >= FLIGHT_FEEL.takeoff) return 0
   const u = takeoffShare(flightT)
   return Math.sin(Math.PI * u) * (1 - 0.3 * u)
-}
-
-/** Air's spin-up: the turn (rad) at this point of the take-off; a whole number of turns at the end. */
-export function launchSpin(kind: FlightLook, flightT: number): number {
-  const turns = FLIGHT_FEEL.launch[kind].spin
-  if (!turns || flightT < 0 || flightT >= FLIGHT_FEEL.takeoff) return 0
-  const u = takeoffShare(flightT)
-  return Math.PI * 2 * turns * u * u * (3 - 2 * u)
 }
 
 /** Roll (rad, + = right side down) for a yaw rate (rad/s, + = turning right) at a speed. */
