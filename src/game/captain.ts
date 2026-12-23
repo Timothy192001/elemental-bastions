@@ -211,7 +211,9 @@ export interface CaptainState {
   comboT: number
   comboDur: number
   jumped: boolean
+  /** the second press in the air is the boost, the third the flip */
   doubleJumped: boolean
+  flipped: boolean
   /** the way the second jump turns over */
   flipDir: FlipDir
   /** diving into the ground (Punch after a second jump) */
@@ -310,6 +312,7 @@ export function makeCaptainState(): CaptainState {
     comboDur: 0.5,
     jumped: false,
     doubleJumped: false,
+    flipped: false,
     flipDir: 'front',
     pounding: false,
     landed: false,
@@ -351,7 +354,7 @@ export function makeCaptainState(): CaptainState {
 // Medallion glow colour per element (ember, sea-light, jade, sky).
 const EMBLEM_GLOW: Record<ElementId, number> = { fire: 0xff5a14, water: 0x3cc8ff, earth: 0x8fe05a, air: 0xdff2ff }
 
-// Double jump: a tucked flip the way the stick is pushed (move.ts `flipDir`), the same for every element.
+// The third jump: a tucked flip the way the stick is pushed (move.ts `flipDir`), the same for every element.
 const SPIN_TIME = 0.5 // seconds for the flip
 /** how far the thighs are drawn up in a flip on the motion library's bodies (radians), the shins and the back with them */
 const TUCK = { thigh: -1.35, calf: 1.7, back: 0.5 }
@@ -781,14 +784,14 @@ export class CaptainAnimator {
     this.spun = false
   }
 
-  /** A second jump on a body the motion library moves: knees up to the chest and over, the way the stick was pushed. An
+  /** The flip (the third jump) on a body the motion library moves: knees up to the chest and over, the way the stick was pushed. An
    *  export's own flip (`flip.*`) turns the body by itself (`clip`): then this does nothing. */
   private flipOver(dt: number, s: CaptainState, clip: boolean): void {
     if (clip) {
       this.spinT = -1
       return
     }
-    if (s.doubleJumped) {
+    if (s.flipped) {
       this.spinT = 0
       this.flipDir = s.flipDir
     }
@@ -966,12 +969,12 @@ export class CaptainAnimator {
       const key = FLY_CLIP[s.flying]
       if (this.overKey !== key && this.overUntil <= 0.05) this.start(key, this.action(key, key, 0, -1, true), Infinity)
     } else if (s.comboStep < 0 && !s.grounded && !s.dodging) {
-      if (s.doubleJumped) {
+      if (s.flipped) {
         // a tucked flip the way the stick was pushed
         this.flipDir = s.flipDir
         this.spinT = 0
         this.start('flip', this.action('flip', 'NinjaJump_Start', 0.2, 0.97), SPIN_TIME, 1.4)
-      } else if (s.jumped) this.start('jump', this.action('jump', 'Jump_Start', 0.35, 1.0), 0.3, 1.6)
+      } else if (s.jumped || s.doubleJumped) this.start('jump', this.action('jump', 'Jump_Start', 0.35, 1.0), 0.3, 1.6)
       else if (this.overUntil <= 0 && this.overKey !== 'air') this.start('air', this.action('air', 'Jump_Loop', 0, -1, true), Infinity)
     } else if (s.landed && s.comboStep < 0) {
       // A hard landing (a double jump's fall or more) drops into the clip's deep crouch; a soft one is

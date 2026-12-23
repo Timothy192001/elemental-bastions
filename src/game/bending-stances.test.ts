@@ -57,7 +57,7 @@ function run(s: ReturnType<typeof duel>, sec: number, ctx: Partial<BendCtx> = {}
   assert.equal(askedMove(held, ok, ['ice-prison'], false), 'break-free')
 }
 
-for (const el of ['earth', 'fire', 'air'] as const) {
+for (const el of ['water', 'fire', 'air'] as const) {
   // every bender has two stances on the same buttons, one family of moves in each
   const kit = BEND_KITS[kitFor(el)]
   const [one, two] = stancesOf(kit)
@@ -68,13 +68,15 @@ for (const el of ['earth', 'fire', 'air'] as const) {
     assert.equal(other, familyMoves(two)[i] ?? null)
     if (other) assert.equal(inStance(other, one), id)
   }
-  for (const id of kit.order.slice(0, 9)) assert.ok(stanceOf(id) === null && inStance(id, two) === id, id)
+  if (el !== 'water') for (const id of kit.order.slice(0, 9)) assert.ok(stanceOf(id) === null && inStance(id, two) === id, id)
   const s = newBend()
   s.stance = one
   press(s, familyMoves(two)[0])
   assert.equal(s.stance, two)
-  press(s, kit.order[0])
-  assert.equal(s.stance, two)
+  if (el !== 'water') {
+    press(s, kit.order[0])
+    assert.equal(s.stance, two)
+  }
   // held, the fourth of either tears free
   const held = newBend()
   held.frozen = 1

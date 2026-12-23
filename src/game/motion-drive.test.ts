@@ -112,7 +112,7 @@ function listener(lib: MotionLibrary): Heard {
 /** `makeCaptainState` as captain.ts has it (that file needs a browser). */
 const standing = (): CaptainState => ({
   alive: true, speed: 0, grounded: true, vy: 0, dodging: false, dodgeAir: false, dodgeDur: 0.38, dodgeRoll: true, dodgeRolled: false, dodgeX: 0, dodgeZ: 1,
-  guardHits: 0, parries: 0, blocking: false, stunned: false, hurt: false, comboStep: -1, comboT: 0, comboDur: 0.5, jumped: false, doubleJumped: false, flipDir: 'front', pounding: false, landed: false,
+  guardHits: 0, parries: 0, blocking: false, stunned: false, hurt: false, comboStep: -1, comboT: 0, comboDur: 0.5, jumped: false, doubleJumped: false, flipped: false, flipDir: 'front', pounding: false, landed: false,
   heavyLanding: false, crouching: false, landImpact: 0, landKind: 'soft', dodged: false, charging: false, cast: '', castLead: 0.1, flying: '', lookYaw: 0, foeDist: Infinity,
   gustX: 0, gustZ: 0, hits: 3, hitSide: 'front', hitWeight: 0.3, downT: -1, recoils: 1, staggers: 2, staggerLen: 0, staggered: false, dashT: -1, dashBack: false, twist: 0, flightT: -1,
   turnRate: 0, tumble: -1, backpedal: false, sliding: false, bend: null, groundAt: null, baseY: 0,
@@ -376,8 +376,11 @@ const node = (x: number, y: number, z: number, yaw: number, k = 1): number[] => 
   s.vy = 0
   s.grounded = false
   s.doubleJumped = true
-  assert.deepEqual(go(), [{ kind: 'jump', again: true, flip: true }])
+  assert.deepEqual(go(), [{ kind: 'jump', again: true }], 'the boost: up again, no flip')
   s.doubleJumped = false
+  s.flipped = true
+  assert.deepEqual(go(), [{ kind: 'jump', again: true, flip: true }])
+  s.flipped = false
   s.grounded = true
   s.landed = true
   s.landImpact = 0.5
@@ -567,7 +570,7 @@ for (const has of [false, true]) {
   const tick = (n = 1): string => {
     for (let i = 0; i < n; i++) {
       d.update(1 / 60, s)
-      s.doubleJumped = s.landed = false
+      s.doubleJumped = s.flipped = s.landed = false
       s.cast = ''
     }
     return h.input.move?.clip ?? ''
@@ -576,6 +579,9 @@ for (const has of [false, true]) {
   for (const way of ['front', 'back', 'left', 'right'] as const) {
     s.grounded = false
     s.doubleJumped = true
+    tick()
+    assert.equal(d.flipping, false, 'the second jump goes up clean')
+    s.flipped = true
     s.flipDir = way
     assert.equal(tick(), has ? `flip.${way}` : '')
     assert.equal(d.flipping, has)

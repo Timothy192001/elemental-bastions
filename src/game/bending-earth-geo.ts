@@ -14,7 +14,8 @@ import { rockMaterial } from './earth-visuals.ts'
 import { ROCK_LOOK, creaseNormals, faceUvs } from './rock-look.ts'
 import { mulberry } from './bending-world.ts'
 import { addSeeThrough } from './see-through.ts'
-import { sculpt, solidOnly, type Crag, type RoughTri } from './bending-crag.ts'
+import { BEDS, PILLAR_LENGTH, STONES, bedAt } from './pillar-look.ts'
+import { noise3, sculpt, solidOnly, type Crag, type RoughTri } from './bending-crag.ts'
 
 type Vec = [number, number, number]
 /** What a face is: weathered outside, a fresh split, soil-caked underside, or the meadow's own surface. */
@@ -642,6 +643,198 @@ export function soilShape(): THREE.BufferGeometry {
     sod(s, Math.cos(a) * d, 0.05 + (0.96 - d) * 0.4, Math.sin(a) * d, 0.12 + rnd() * 0.06, 0.08, rnd, 0.35)
   }
   return finish(s, 30)
+}
+
+// ---- the jump pillar (pillar-visuals.ts) ----------------------------------------------------------------------------
+
+/** What the pillar's shader needs on every corner: the stone's own colour, and how much of the field's paint is on it. */
+function paint(geo: THREE.BufferGeometry, at: (p: Vec, up: number, i: number) => { stone: readonly [number, number, number]; ground: number }): THREE.BufferGeometry {
+  const pos = geo.attributes.position
+  const nor = geo.attributes.normal
+  const color = new Float32Array(pos.count * 3)
+  const ground = new Float32Array(pos.count)
+  for (let i = 0; i < pos.count; i++) {
+    const c = at([pos.getX(i), pos.getY(i), pos.getZ(i)], nor.getY(i), i)
+    color.set(c.stone, i * 3)
+    ground[i] = clamp(c.ground)
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(color, 3))
+  geo.setAttribute('aGround', new THREE.BufferAttribute(ground, 1))
+  geo.deleteAttribute('aTurf')
+  return geo
+}
+
+/**
+ * The column, its foot at y = 0 (pillar-look.ts `BEDS`): every bed is a block of its own with seven to nine hewn
+ * sides, standing further out or in than the one under it, so there is a broken ledge at each; joints run up through
+ * several beds at once and split their faces; splinters as tall as a man still cling to its sides.
+ */
+export function pillarShape(): THREE.BufferGeometry {
+  const s = soup()
+  const rnd = mulberry(501)
+  // the joints: upright planes that the whole column has split along
+  const joints = Array.from({ length: 5 }, (_, i): [Vec, Vec] => {
+    const a = (i / 5) * Math.PI + rnd() * 0.5
+    return [[Math.cos(a), (rnd() - 0.5) * 0.12, Math.sin(a)], [(rnd() - 0.5) * 0.7, 0, (rnd() - 0.5) * 0.7]]
+  })
+  BEDS.forEach((b, i) => {
+    const r = b.r
+    const x = (rnd() - 0.5) * 0.1
+    const z = (rnd() - 0.5) * 0.1
+    let f = box(x - r * 1.1, x + r * 1.1, b.y0 - (i ? 0.03 : 0), b.y1 + 0.03, z - r * 1.1, z + r * 1.1).map((q) => (q.skin === 'old' ? q : { ...q, skin: 'old' as Skin }))
+    const sides = 7 + (i % 3)
+    const turn = i * 0.37 + rnd() * 0.4
+    for (let k = 0; k < sides; k++) {
+      const a = turn + ((k + (rnd() - 0.5) * 0.5) / sides) * Math.PI * 2
+      const d = r * (0.8 + rnd() * 0.22)
+      f = cut(f, [Math.cos(a), (rnd() - 0.42) * 0.34, Math.sin(a)], [x + Math.cos(a) * d, (b.y0 + b.y1) / 2, z + Math.sin(a) * d], rnd() < 0.3 ? 'fresh' : 'old')
+    }
+    // corners broken off the ledge
+    for (let k = 0; k < 2; k++) {
+      const a = rnd() * Math.PI * 2
+      f = cut(f, [Math.cos(a), 0.8 + rnd() * 0.7, Math.sin(a)], [x + Math.cos(a) * r * 0.82, b.y1 - 0.02, z + Math.sin(a) * r * 0.82], 'fresh')
+    }
+    // the head is torn, not sawn
+    if (i === BEDS.length - 1) {
+      f = cut(f, [0.24, 1, 0.1], [0, b.y1 - 0.06, 0], 'fresh')
+      f = cut(f, [-0.3, 1, -0.16], [0, b.y1 - 0.05, 0], 'fresh')
+    }
+    for (const [n, at] of joints) f = crackFaces(f, n, at)
+    rough(s, f, {
+      seed: 611 + i * 7, grain: 0.028, chip: 0.11, clean: 0.55,
+      crag: { edge: 0.33, depth: b.stone === 'shale' ? 0.07 : 0.1, ledge: b.stone === 'shale' ? 9 : 4.5, seed: 31 + i },
+    })
+  })
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2 + rnd() * 0.7
+    const y = 0.4 + rnd() * (PILLAR_LENGTH - 2.4)
+    const h = 0.9 + rnd() * 1
+    const d = bedAt(y + h / 2).r * 0.9
+    const w = 0.14 + rnd() * 0.1
+    const cx = Math.cos(a) * d
+    const cz = Math.sin(a) * d
+    let f = box(cx - w, cx + w, y, y + h, cz - w, cz + w)
+    for (let k = 0; k < 5; k++) {
+      const t = a + (k / 5) * Math.PI * 2 + rnd() * 0.5
+      f = cut(f, [Math.cos(t), (rnd() - 0.3) * 0.3, Math.sin(t)], [cx + Math.cos(t) * w * 0.7, y + h / 2, cz + Math.sin(t) * w * 0.7], k % 2 ? 'fresh' : 'old')
+    }
+    // a keen head, a foot broken off slanting
+    f = cut(f, [Math.cos(a) * 1.6, 1, Math.sin(a) * 1.6], [cx, y + h * 0.88, cz], 'fresh')
+    f = cut(f, [Math.cos(a) * 1.4, -1, Math.sin(a) * 1.4], [cx, y + h * 0.1, cz], 'fresh')
+    rough(s, f, { seed: 701 + i, grain: 0.02, chip: 0.05, clean: 0.6, crag: { edge: 0.26, depth: 0.05, ledge: 5, seed: 71 + i } })
+  }
+  const geo = finish(s, 22)
+  return paint(geo, (p) => {
+    // the bed's line wanders a little round the column
+    const wave = (noise3(p[0] * 2.2, 3, p[2] * 2.2, 8) - 0.5) * 0.09
+    const c = STONES[bedAt(p[1] + wave).stone]
+    const k = 0.86 + noise3(p[0] * 3, p[1] * 5, p[2] * 3, 5) * 0.3
+    return { stone: [c[0] * k, c[1] * k, c[2] * k], ground: 0 }
+  })
+}
+
+/**
+ * The torn ground round its foot, about 2 m from the middle to the rim, y = 0 the field: plates of cracked crust
+ * thrown up and outward with the field still on them, the heap of soil under them, boulders shouldered aside.
+ */
+export function collarShape(): THREE.BufferGeometry {
+  const s = soup()
+  const rnd = mulberry(907)
+  const marks: { x: number; z: number; r: number; crust: boolean }[] = []
+  // soil: a broken bank between the column and the plates
+  const N = 18
+  const ring = (r: number, y: number, jy: number): Vec[] => Array.from({ length: N }, (_, i): Vec => {
+    const a = -(i / N) * Math.PI * 2 + (rnd() - 0.5) * 0.2
+    const k = r * (0.86 + rnd() * 0.28)
+    return [Math.cos(a) * k, y + (rnd() - 0.5) * jy, Math.sin(a) * k]
+  })
+  const rings = [ring(2.05, -0.05, 0), ring(1.55, 0.12, 0.14), ring(1.12, 0.36, 0.2), ring(0.72, 0.22, 0.1)]
+  for (let k = 0; k < 3; k++) for (let i = 0; i < N; i++) {
+    const j = (i + 1) % N
+    const e: Vec = [rnd() * 0.6, 0, 1.2 + rnd() * 0.5]
+    tri(s, rings[k][i], rings[k][j], rings[k + 1][i], e, 0)
+    tri(s, rings[k][j], rings[k + 1][j], rings[k + 1][i], [rnd() * 0.6, 0, 1.2 + rnd() * 0.5], 0)
+  }
+  const soilEnd = s.pos.length / 3
+  // crust: wedges like cake, each hinged at the rim and heaved up at the hole
+  const plates = 9
+  for (let i = 0; i < plates; i++) {
+    const a = (i / plates) * Math.PI * 2 + rnd() * 0.25
+    const wide = ((Math.PI * 2) / plates) * (0.62 + rnd() * 0.24)
+    const inner = 0.95 + rnd() * 0.15
+    const outer = 1.65 + rnd() * 0.5
+    const thick = 0.13 + rnd() * 0.08
+    let f = box(-0.7, 0.7, -thick, 0, inner, outer)
+    const h = wide / 2
+    f = cut(f, [Math.cos(h), 0.1, -Math.sin(h)], [0, 0, 0], 'soil')
+    f = cut(f, [-Math.cos(h), 0.1, -Math.sin(h)], [0, 0, 0], 'soil')
+    f = cut(f, [(rnd() - 0.5) * 1.2, 0, 1], [0, 0, outer - 0.12], 'soil')
+    f = cut(f, [(rnd() - 0.5) * 1.4, 0, -1], [0, 0, inner + 0.08], 'soil')
+    f = crackFaces(f, [1, 0, (rnd() - 0.5) * 0.8], [0, 0, 0])
+    f = crackFaces(f, [(rnd() - 0.5) * 0.9, 0, 1], [0, 0, (inner + outer) / 2])
+    const from = s.pos.length
+    rough(s, f, { seed: 920 + i, grain: 0.02, chip: 0.05, soil: (p) => (p[1] > -0.04 ? 0.5 : 1.4), crag: { edge: 0.34, depth: 0.035, ledge: 0, seed: 40 + i } })
+    // up on its hinge and turned to its place
+    const tip = 0.35 + rnd() * 0.42
+    const roll = (rnd() - 0.5) * 0.3
+    for (let v = from; v < s.pos.length; v += 3) {
+      const x = s.pos[v]
+      const y = s.pos[v + 1] + x * roll
+      const z = s.pos[v + 2] - outer
+      const y2 = y * Math.cos(tip) - z * Math.sin(tip)
+      const z2 = y * Math.sin(tip) + z * Math.cos(tip) + outer
+      s.pos[v] = x * Math.cos(a) + z2 * Math.sin(a)
+      s.pos[v + 1] = y2 + 0.02
+      s.pos[v + 2] = z2 * Math.cos(a) - x * Math.sin(a)
+    }
+  }
+  const crustEnd = s.pos.length / 3
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2 + rnd() * 0.5
+    const big = i % 3 === 0
+    const k = big ? 0.27 + rnd() * 0.14 : 0.1 + rnd() * 0.1
+    const d = big ? 1.1 + rnd() * 0.35 : 1.3 + rnd() * 0.85
+    const x = Math.cos(a) * d
+    const z = Math.sin(a) * d
+    const y = big ? 0.24 + rnd() * 0.12 : 0.08 + (d < 1.7 ? 0.1 : 0)
+    let f = box(x - k, x + k, y - k * 0.9, y + k * 0.9, z - k, z + k)
+    for (let j = 0; j < (big ? 9 : 6); j++) {
+      const t = rnd() * Math.PI * 2
+      const up = rnd() * 2 - 0.9
+      const m = unit(Math.cos(t), up, Math.sin(t))
+      const e = k * (0.7 + rnd() * 0.24)
+      f = cut(f, m, [x + m[0] * e, y + m[1] * e, z + m[2] * e], rnd() < 0.35 ? 'fresh' : 'old')
+    }
+    rough(s, f, { seed: 960 + i, grain: k * 0.08, chip: k * 0.2, clean: 0.45, soil: (p) => smooth(y, y - k, p[1]) * 0.9, crag: { edge: k * 0.8, depth: k * 0.16, ledge: 5, seed: 50 + i } })
+    marks.push({ x, z, r: k * 1.2, crust: false })
+  }
+  // (facing and colour are worked out per corner: which part it is in goes along in the turf's place)
+  for (let i = 0; i < s.turf.length; i++) s.turf[i] = i < soilEnd ? 0.25 : i < crustEnd ? 0.5 : 0.75
+  const geo = finish(s, 26)
+  const part = Float32Array.from(geo.attributes.aTurf.array as Float32Array)
+  const kinds = ['grey', 'sand', 'rust', 'shale'] as const
+  return paint(geo, (p, up, i) => {
+    const n = noise3(p[0] * 2.4, p[1] * 2, p[2] * 2.4, 17)
+    if (part[i] > 0.6) {
+      // a boulder: of the same beds as the column
+      const m = marks.findIndex((q) => Math.hypot(q.x - p[0], q.z - p[2]) < q.r)
+      const c = STONES[kinds[(m < 0 ? 0 : m) % 4]]
+      return { stone: [c[0] * 0.9, c[1] * 0.9, c[2] * 0.9], ground: smooth(0.12, -0.05, p[1]) * 0.7 }
+    }
+    const rim = smooth(1.45, 2, Math.hypot(p[0], p[2]))
+    if (part[i] > 0.4) return { stone: [1.05, 0.92, 0.74], ground: up > 0.45 ? 0.7 + n * 0.3 : rim * 0.6 }
+    return { stone: [1, 0.86, 0.68], ground: rim * (0.6 + n * 0.5) + 0.12 }
+  })
+}
+
+/** The slab that carries Earth's ride (Stone Ride's board), in the pillar's colours: the turf on it is the field's own. */
+export function pillarBoardShape(): THREE.BufferGeometry {
+  const geo = boardShape()
+  const grass = Float32Array.from(geo.attributes.aTurf.array as Float32Array)
+  return paint(geo, (p, _, i) => {
+    const c = STONES[p[1] > -0.1 ? 'sand' : p[1] > -0.2 ? 'shale' : 'grey']
+    return { stone: c, ground: grass[i] > 0 ? 0.55 + grass[i] * 0.45 : 0 }
+  })
 }
 
 /** Triangles in a shape (the test hook). */

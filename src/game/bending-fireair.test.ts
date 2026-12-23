@@ -6,7 +6,7 @@ import { newAiOut, newBendAi, stepBendAi, type AiSide, type AiView } from './ben
 import { FIGHT, FREES, askedMove, carryFighter, newBendFighter, newCarry, stepFighter, type BendFighter } from './bending-fight.ts'
 import { FIRE_AIR, FIRE_AIR_FOLLOW, actsDamage, isFireAir, type FireAirId } from './bending-fireair-moves.ts'
 import { BEND_FOLLOW, followWindow } from './bending-follow.ts'
-import { BEND_KEYS, bendGuide, keyMove, useBendKit } from './bending-input.ts'
+import { bendGuide, keyMove, useBendKit } from './bending-input.ts'
 import { BEND_KITS, BEND_MOVES, BEND_ORDER, FAMILY_NAME, WALL_MOVES, defaultPlan, familyMoves, kitFor, markFrame, type BendMoveId } from './bending-moves.ts'
 import { bendCues } from './bending-sfx.ts'
 import { SIM, newSim, simCtx, stepSim, type BendSim, type SimFighter } from './bending-sim.ts'
@@ -32,7 +32,7 @@ const ok: BendCtx = { grounded: true, stun: 0, live: true }
     assert.ok(kit.families.every((f) => FAMILY_NAME[f]))
     assert.equal(new Set(kit.order).size, 18)
   }
-  assert.equal(kitFor('earth'), kitFor('water'))
+  assert.equal(new Set(['earth', 'water', 'fire', 'air'].map(kitFor)).size, 4)
   assert.ok(BEND_ORDER.every((id) => !isFireAir(id)), 'the stone kit is as it was')
   for (const id of IDS) {
     const m = BEND_MOVES[id]
@@ -74,14 +74,15 @@ const ok: BendCtx = { grounded: true, stun: 0, live: true }
 // ---- 3. the buttons: the same keys, whoever bends
 {
   useBendKit('fire')
-  assert.equal(keyMove(BEND_KEYS['splitstone'][0]), 'fire-jabs')
-  assert.equal(keyMove(BEND_KEYS['dodge'][0]), 'dodge')
+  assert.equal(keyMove('Digit1'), 'fire-jabs')
+  assert.equal(keyMove('KeyV'), 'dodge')
   assert.ok(bendGuide('keys', 'xbox').some((r) => JSON.stringify(r).includes("Dragon's Breath")))
   useBendKit('air')
-  assert.equal(keyMove(BEND_KEYS['tidal-rush'][0]), 'air-tunnel')
-  assert.deepEqual(BEND_KEYS['air-tunnel'], BEND_KEYS['tidal-rush'])
-  useBendKit('stone')
-  assert.equal(keyMove(BEND_KEYS['tidal-rush'][0]), 'tidal-rush')
+  assert.equal(keyMove('KeyF'), 'air-tunnel')
+  assert.equal(keyMove('KeyF', 'sky'), 'air-updraft')
+  useBendKit('water')
+  assert.equal(keyMove('KeyF'), 'tidal-rush')
+  useBendKit('earth')
   for (const id of ['tidal-rush', 'ice-prison', 'fire-barrage', 'fire-thunder', 'air-tunnel', 'air-updraft'] as const) {
     assert.ok(FREES.includes(id))
     const f = newBendFighter(1, 0)

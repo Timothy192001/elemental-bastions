@@ -50,6 +50,8 @@ import {
   whipAngle,
 } from './signature.ts'
 import { SignatureVisuals, type Twister } from './signature-visuals.ts'
+import { pillarHeight } from './pillar-look.ts'
+import { PillarVisuals } from './pillar-visuals.ts'
 import { FistVisuals } from './fist-visuals.ts'
 import { DASH_FX, FIST, burstFor, coneDir, fistLevel, pushLevel, share as punchShare, thrustDir, thrustPoint } from './punch-fx.ts'
 import { ART_FX, cineBlend, cineSpot, inArt, wantsCine, warnLevel, ART_CINE } from './art-fx.ts'
@@ -107,6 +109,8 @@ import {
   FLIGHT,
   MOVE,
   flipOf,
+  PILLAR,
+  type PillarDeny,
   isDashing,
   isDodging,
   isSliding,
@@ -741,7 +745,6 @@ const TRAIL_RATE = 38
 const FLIGHT_NAME: Record<ElementId, string> = { fire: 'Fire jets', water: 'Water spout', earth: 'Rock ride', air: 'Glide' }
 // The rock slab tilts with the rider's bank.
 const bankRock = (bank: number): number => -bank * 0.8
-const PILLAR_LIFE = 1.4
 
 // How the slash trail sits for each kind of cut: tilt about x, roll about z, mirror, height.
 const SLASH_LOOK: Record<ComboHit['kind'], { tilt: number; roll: number; flip: number; y: number }> = {
@@ -1360,7 +1363,7 @@ export class Game {
     bones: THREE.Object3D[]
     owner: Fighter | null
   } | null = null
-  private pillars: { mesh: THREE.Mesh; t: number; h: number }[] = []
+  private pillar!: PillarVisuals
   private trailAcc = 0
   // Flight props ease in at take-off and out at the drop-out (MASTER_PLAN 2.7).
   private flyK = 0
@@ -1557,6 +1560,7 @@ export class Game {
     this.water = new WaterVisuals(this.scene, this.fx, this.smokeFx, (x, z) => this.world.wetAt(x, z))
     this.earth = new EarthVisuals(this.scene, this.smokeFx)
     this.earth.groundTint = groundColorAt
+    this.pillar = new PillarVisuals(this.scene, this.earth, this.smokeFx)
     this.sig = new SignatureVisuals(this.scene)
     this.fists = new FistVisuals(this.scene, this.water)
     this.air = new AirVisuals(this.scene, this.smokeFx, (x, z, k) => this.world.waveGrass(x, z, k))
@@ -4658,10 +4662,15 @@ export class Game {
     if (mv.jumped) this.audio.jump()
     if (mv.doubleJumped) {
       this.audio.jump()
+      this.boostPuff(f)
+      if (this.bending?.on && f.bendEl === 'water') this.bending.spout(f.id)
+    }
+    if (mv.pillarDenied) this.denyPillar(mv.pillarDenied)
+    if (mv.flipped) {
+      this.audio.jump()
       f.flipT = 0
       // a flip to the back or a side is seen from behind: the body faces the way the camera looks while it turns
       if (mv.flipDir !== 'front') f.castFaceT = Math.max(f.castFaceT, 0.55)
-      if (this.bending?.on && f.bendEl === 'water') this.bending.spout(f.id)
     }
     if (f.flipT >= 0) {
       f.flipT += dt
@@ -4691,6 +4700,24 @@ export class Game {
       this.landings[kind]++
     }
   }
+
+  /** The second jump: the element pushes them up from under the feet. */
+  private boostPuff(f: Fighter): void {
+    const g = heightAt(f.x, f.z) + f.mv.y
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2 + Math.random() * 0.4
+      const r = 0.16 + Math.random() * 0.2
+      this.fx.trail(f.bendEl, f.x + Math.cos(a) * r, g + 0.12, f.z + Math.sin(a) * r, Math.cos(a) * 1.6, -2.6 - Math.random() * 1.8, Math.sin(a) * 1.6)
+    }
+    if (f.mv.y < 2.5) this.world.pressGrass(f.x, f.z, 0.5)
+  }
+
+  /** Jump held for a pillar that does not come: a dull knock, and why. */
+  private denyPillar(why: PillarDeny): void {
+    this.pillarNo = { why, n: this.pillarNo.n + 1 }
+    this.audio.deny()
+  }
+  private pillarNo: { why: PillarDeny; n: number } = { why: 'air', n: 0 }
 
   // A brief element trail behind a dodge (MASTER_PLAN 2.5): Fire embers, Water spray, Earth dust,
   // Air wind streaks, for the first 0.25 s of a sidestep, roll or air dash.
@@ -6192,8 +6219,7 @@ export class Game {
     this.bendShots = []
     this.pendingBends = []
     if (this.chargeOrb) this.chargeOrb.visible = false
-    for (const p of this.pillars) p.mesh.removeFromParent()
-    this.pillars = []
+    this.pillar.clear()
   }
 
   // ---------------- Bend-flight look ----------------
@@ -6201,7 +6227,7 @@ export class Game {
   private ensureFlyProps(f: Fighter): NonNullable<typeof this.flyProps> {
     if (this.flyProps && this.flyProps.owner === f) return this.flyProps
     if (this.flyProps) {
-      for (const m of [...this.flyProps.flames, this.flyProps.spout, this.flyProps.slab]) m.removeFromParent()
+      for (const m of [...this.flyProps.flames, this.flyProps.spout]) m.removeFromParent()
     }
     const add = (color: number, opacity: number) =>
       this.bendMat(`b${color}-${opacity}`, () =>
@@ -6241,14 +6267,7 @@ export class Game {
     spout.visible = false
     this.scene.add(spout)
     // Earth: a slab of rock to ride, long along the direction of travel.
-    const slab = new THREE.Mesh(
-      new THREE.DodecahedronGeometry(0.7, 0),
-      this.bendMat('rock', () => new THREE.MeshStandardMaterial({ color: 0x6e5a44, roughness: 0.95, flatShading: true })),
-    )
-    slab.scale.set(0.75, 0.28, 1.35)
-    slab.castShadow = true
-    slab.visible = false
-    this.scene.add(slab)
+    const slab = this.pillar.slab
     const bones: THREE.Object3D[] = []
     const root = f.figure.anim?.root
     for (const n of ['hand_l', 'hand_r', 'foot_l', 'foot_r']) {
@@ -6261,21 +6280,13 @@ export class Game {
 
   private startFlightFx(f: Fighter): void {
     const kind = FLIGHT[f.faction].kind
-    const g = heightAt(f.x, f.z)
     this.audio.elementCues(FLIGHT_SFX[kind].start)
     this.fx.cast(f.faction, f.x, f.z, f.yaw)
     this.feel.addTrauma(kind === 'surf' ? 0.25 : 0.12)
     if (kind === 'surf') {
       // Earth launch: a stone pillar punches up under your feet and throws you into the air.
-      const mesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.55, 0.75, 1, 6),
-        this.bendMat('rock', () => new THREE.MeshStandardMaterial({ color: 0x6e5a44, roughness: 0.95, flatShading: true })),
-      )
-      mesh.castShadow = true
-      mesh.position.set(f.x, g, f.z)
-      mesh.scale.y = 0.01
-      this.scene.add(mesh)
-      this.pillars.push({ mesh, t: 0, h: Math.max(1.2, f.mv.y + 0.9) })
+      this.pillar.launch(f.id, f.x, f.z, pillarHeight(f.mv.y, f.mv.vy, FLIGHT.earth.vyAccel), f.mv.vx, f.mv.vz)
+      this.pillar.tear(f.x, f.z)
     }
   }
 
@@ -6488,19 +6499,10 @@ export class Game {
 
   private updateFlightFx(p: Fighter | undefined, dt: number): void {
     // Launch pillars: shoot up fast, stand, then sink back into the ground.
-    for (let i = this.pillars.length - 1; i >= 0; i--) {
-      const pl = this.pillars[i]
-      pl.t += dt
-      const up = Math.min(1, pl.t / 0.12)
-      const down = Math.max(0, (pl.t - PILLAR_LIFE + 0.4) / 0.4)
-      const h = pl.h * Math.max(0.01, up * (1 - down))
-      pl.mesh.scale.y = h
-      pl.mesh.position.y = heightAt(pl.mesh.position.x, pl.mesh.position.z) - 0.05 + h / 2
-      if (pl.t >= PILLAR_LIFE) {
-        pl.mesh.removeFromParent()
-        this.pillars.splice(i, 1)
-      }
-    }
+    if (dt > 0) this.pillar.update(dt, (id) => {
+      const f = this.fighters.find((q) => q.id === id)
+      return f && f.alive && !f.mv.grounded ? f.mv.y : null
+    })
     if (!p || !p.figure.anim) return
     const props = this.ensureFlyProps(p)
     const flying = p.alive && p.mv.flying
@@ -6610,9 +6612,9 @@ export class Game {
       const sl = props.slab
       if (flying) {
         // the slab rises into place under the feet at take-off
-        sl.position.set(p.x, footY - 0.17 - 0.5 * (1 - k), p.z)
+        sl.position.set(p.x, footY - 0.04 - 0.5 * (1 - k), p.z)
         sl.rotation.set(Math.sin(t * 5) * 0.04, p.yaw, bankRock(p.bank))
-        sl.scale.set(0.75 * (0.4 + 0.6 * k), 0.28 * (0.4 + 0.6 * k), 1.35 * (0.4 + 0.6 * k))
+        sl.scale.setScalar(0.4 + 0.6 * k)
         for (let j = 0; j < n; j++) if (Math.random() < 0.5) this.fx.trail('earth', p.x - Math.sin(p.yaw) * 0.9, footY - 0.3, p.z - Math.cos(p.yaw) * 0.9, -vx * 0.2, 0.3, -vz * 0.2)
         // pebbles crumble off its underside
         if (chance(16)) this.fx.pebble(p.x + (Math.random() - 0.5) * 0.9, footY - 0.35, p.z + (Math.random() - 0.5) * 0.9, g, vx * 0.5, vz * 0.5)
@@ -7065,6 +7067,7 @@ export class Game {
     }
     s.jumped = mv.jumped
     s.doubleJumped = mv.doubleJumped
+    s.flipped = mv.flipped
     s.flipDir = mv.flipDir
     s.pounding = hero && this.pounding
     s.landed = mv.landed
@@ -15866,7 +15869,12 @@ export class Game {
         trial2Hold(on: boolean) {
           self.bending?.hold(on)
         },
-        /** The double jump: the way it turns over, and how far the body leans now (sines of its tip to the front and to its right). */
+        /** Earth's pillar: how high, how soon again, why the last one did not come, and what stands. */
+        pillarInfo: () => {
+          const m = this.player()?.mv
+          return { max: PILLAR.height, active: PILLAR.active, cooldown: PILLAR.cooldown, left: m?.pillarCd ?? 0, used: m?.pillarUsed ?? false, denied: this.pillarNo, y: m?.y ?? 0, ...this.pillar.info() }
+        },
+        /** The flip (the third jump): the way it turns over, and how far the body leans now (sines of its tip to the front and to its right). */
         flipInfo() {
           const p = self.player()
           const root = p?.figure.anim?.root

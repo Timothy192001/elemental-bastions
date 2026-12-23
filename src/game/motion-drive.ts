@@ -18,7 +18,7 @@ import { MOVE, type FlightKind } from './move.ts'
 import { REACT } from './react.ts'
 
 export const DRIVE = {
-  /** the second jump's flip and the Ground Pound, where an export has their clips: from which second, how fast, and up to
+  /** the third jump's flip and the Ground Pound, where an export has their clips: from which second, how fast, and up to
    *  which (the flips stop short of their own landing; the drop is held at its end until the ground is there, and the blow
    *  begins as the fists meet it). `walk`: this long after the blow the legs may go */
   flip: { from: 2 / 30, rate: 1.4, to: 27 / 30 },
@@ -457,7 +457,7 @@ export class MotionDrive {
     }
     if (s.parries > this.parries) this.tell({ kind: 'blocked', side: s.hitSide, strength: 0.4, parry: true })
     else if (s.guardHits > this.guardHits) this.tell({ kind: 'blocked', side: s.hitSide, strength: 1 })
-    const up = !s.grounded && !down && s.vy > DRIVE.flung[0] && this.sinceHit < DRIVE.flung[1] && !s.jumped && !s.doubleJumped
+    const up = !s.grounded && !down && s.vy > DRIVE.flung[0] && this.sinceHit < DRIVE.flung[1] && !s.jumped && !s.doubleJumped && !s.flipped
     if (up && !this.flung && s.hitSide !== 'back') this.tell({ kind: 'flung' })
     this.flung = up || (this.flung && !s.grounded)
     this.down = down
@@ -485,10 +485,12 @@ export class MotionDrive {
       }
     }
     this.lastDash = s.dashT
-    if (s.doubleJumped) {
+    if (s.flipped) {
       this.tell({ kind: 'jump', again: true, flip: true })
       this.flipping = this.air(`flip.${s.flipDir}`, DRIVE.flip.from)
     }
+    // the second press: up again, and nothing more
+    else if (s.doubleJumped) this.tell({ kind: 'jump', again: true })
     else if (s.jumped) this.tell({ kind: 'jump' })
     // the Ground Pound: down with everything, and the blow as the ground is there
     if (s.pounding && !this.pounding) this.air('pound.drop', DRIVE.drop.from)

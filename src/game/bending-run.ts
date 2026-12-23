@@ -15,7 +15,7 @@ import type { Difficulty } from './bot-skill.ts'
 import type { MoveState } from './move.ts'
 import { BENDING, followNow, guarding, hudState, press, untouchable, type BendCtx, type BendState, type PlanBook } from './bending.ts'
 import { BEND_FOLLOW } from './bending-follow.ts'
-import { BEND_KITS, BEND_ORDER, clipAt, isRide, isWet, kitFor, stancesOf, type BendMoveId, type BendPlan } from './bending-moves.ts'
+import { BEND_KITS, clipAt, isRide, kitFor, stancesOf, type BendMoveId, type BendPlan } from './bending-moves.ts'
 import { clearBendWorld, coverBetween, groundPound, heightNow, hurtCover, isCover, keepOut, newBendWorld, stepBendWorld, type BendBody, type BendEl, type BendHit, type BendSource, type BendWorld, type ThingKind } from './bending-world.ts'
 import { FIGHT, aimYaw, askedMove, carryFighter, guardBlow, guardCovers, hopRide, newBendFighter, newCarry, resetBendFighter, stepFighter, strideNow, takeBlow, type BendCarry, type BendFighter, type BlowEffect } from './bending-fight.ts'
 import { newAiOut, newBendAi, stepBendAi, type AiOut, type AiSide, type AiView, type BendAi } from './bending-ai.ts'
@@ -63,8 +63,8 @@ export interface BendHost extends BendBodies {
 
 /** Which moves the opponent bends with. */
 export const FOE_MOVES: Record<BendEl, readonly BendMoveId[]> = {
-  water: [...BEND_ORDER.filter((id) => isWet(id)), 'dodge', 'break-free'],
-  earth: [...BEND_ORDER.filter((id) => !isWet(id)), 'break-free'],
+  water: [...BEND_KITS.water.order, 'break-free'],
+  earth: [...BEND_KITS.earth.order, 'break-free'],
   fire: [...BEND_KITS.fire.order, 'break-free'],
   air: [...BEND_KITS.air.order, 'break-free'],
 }
@@ -264,7 +264,7 @@ export class BendRunner {
     }
     this.input.setActive(true)
     this.hud.show(true)
-    this.hud.pick(o.el === 'water' ? 'water' : bendKit().families[0]) // (on a phone: the player's own element first)
+    this.hud.pick(bendKit().families[0])
   }
 
   /** Both back at their marks (game.ts has put them there): the field cleared, stamina full, nothing under way. */

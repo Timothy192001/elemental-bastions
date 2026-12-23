@@ -10,8 +10,8 @@
 // (`ebo-` belongs to pad-hud.ts). Nothing is written to the page in a frame where nothing changed.
 
 import { BENDING, type BendDeny, type BendHudState } from './bending.ts'
-import { bendKit, BEND_KEYS, DENY_WORDS, PHONE_PAD, SHOULDER_OF, STANCE_KEY, breakingLine, heldLine, padCaps, phoneScale, type BendDevice, type BendInput, type PadShoulder, type PhoneSpot } from './bending-input.ts'
-import { BEND_MOVES, FAMILY_NAME, familyMoves, stancesOf, type BendFamily, type BendMoveId, type BendStance } from './bending-moves.ts'
+import { bendKit, DENY_WORDS, PHONE_PAD, STANCE_KEY, breakingLine, heldLine, moveKeys, padCaps, phoneScale, shoulderOf, type BendDevice, type BendInput, type PadShoulder, type PhoneSpot } from './bending-input.ts'
+import { BEND_MOVES, FAMILY_NAME, familyMoves, groupMoves, stancesOf, type BendFamily, type BendMoveId, type BendStance } from './bending-moves.ts'
 import { PAD_NAMES, type PadStyle } from './gamepad.ts'
 import { getSettings, onSettingsChange } from './settings.ts'
 
@@ -161,6 +161,9 @@ const CSS = `
 .ebe-group{position:relative;display:flex;gap:2px;padding:10px 5px 5px;border-radius:13px;background:var(--plate);border:1px solid color-mix(in srgb,var(--c) 55%,transparent)}
 .ebe-head{position:absolute;left:10px;top:-9px;display:flex;align-items:center;gap:5px;height:18px;padding:0 8px 0 5px;border-radius:9px;background:var(--dark);border:1px solid color-mix(in srgb,var(--c) 55%,transparent);color:var(--c);font-size:10px;letter-spacing:.1em;text-transform:uppercase}
 .ebe-group[hidden]{display:none}
+/* Earth and Stone, Water and Ice: the side the stance is on */
+.ebe-group.act{border-color:var(--c);box-shadow:0 0 0 1px color-mix(in srgb,var(--c) 70%,transparent)}
+.ebe-group.act>.ebe-head{background:var(--c);color:var(--dark)}.ebe-group.act>.ebe-head .ebe-sw{color:var(--dark)}
 .ebe-sw{font-style:normal;letter-spacing:.02em;text-transform:none;color:#f9f1dd;margin-left:3px}
 .ebe-head svg{width:12px!important;height:12px!important}
 .ebe-cell{position:relative;min-width:77px;display:grid;justify-items:center;align-content:start;gap:4px;padding:5px 5px 4px;border-radius:9px;border:1.5px solid transparent}
@@ -401,6 +404,8 @@ export class BendHud {
   /** the family under the thumb; the third stands for the other stance too */
   private family: BendFamily = this.kit.families[0]
   private readonly stances = stancesOf(this.kit)
+  /** the two groups are the two stances (Earth and Stone, Water and Ice): both always on screen, the stance's lit */
+  private readonly pair = this.kit.families.length === 2
   private stance: BendStance = this.stances[0]
   private blockEl: HTMLElement
   private device: BendDevice | null = null
@@ -435,7 +440,7 @@ export class BendHud {
     const cell = (id: BendMoveId): string =>
       `<div class="ebe-cell" data-move="${id}"><div class="ebe-ic"><div class="ebe-pic">${icon(id)}</div>${ring(40, 40, 12, 3)}<span class="ebe-sec"></span></div><kbd></kbd><em></em><span class="ebe-name">${STRIP[id] ?? BEND_MOVES[id].name}</span></div>`
     const group = (f: BendFamily): string =>
-      `<div class="ebe-group ebe-${f}" data-family="${f}"><div class="ebe-head">${icon(f)}${FAMILY_NAME[f]}<kbd hidden></kbd>${stancesOf(this.kit).includes(f as BendStance) ? '<span class="ebe-sw"></span>' : ''}</div>${familyMoves(f).map(cell).join('')}</div>`
+      `<div class="ebe-group ebe-${f}" data-family="${f}"><div class="ebe-head">${icon(f)}${FAMILY_NAME[f]}<kbd hidden></kbd>${stancesOf(this.kit).includes(f as BendStance) ? '<span class="ebe-sw"></span>' : ''}</div>${groupMoves(this.kit, f).map(cell).join('')}</div>`
     this.root = document.createElement('div')
     this.root.id = 'ebe-hud'
     this.root.hidden = true
@@ -452,7 +457,8 @@ export class BendHud {
     this.heldFill = q('.ebe-left i')
     this.heldSec = q('.ebe-left span')
     this.groups = Object.fromEntries(this.kit.families.map((f) => [f, q(`.ebe-group.ebe-${f}`)])) as Record<BendFamily, HTMLElement>
-    this.groups[this.stances[1]].hidden = true
+    if (this.pair) this.groups[this.stances[0]].classList.add('act')
+    else this.groups[this.stances[1]].hidden = true
     this.cells = [...this.root.querySelectorAll<HTMLElement>('.ebe-cell')].map((el) => slot(el, el.dataset.move as BendMoveId))
 
     // the phone's buttons, in the page's own touch layer beside Punch and Jump
@@ -463,8 +469,11 @@ export class BendHud {
       const own = thumbMoves(family)
       const el = this.button(TAB_SPOT[i], `ebe-tab ebe-${family}`, `<div class="ebe-pic">${icon(family)}</div><span class="ebe-name">${FAMILY_NAME[family]}</span><div class="ebe-pips">${'<i></i>'.repeat(own.length)}</div>`, () => {
         if (this.shut) return
-        // the third tab again: its other stance, and back
-        if (i === 2 && this.family === family) this.input.toggleStance()
+        // the stance's tab again: the other side, and back
+        if (this.pair) {
+          if (this.family === family) this.input.toggleStance()
+          else this.input.setStance(family as BendStance)
+        } else if (i === 2 && this.family === family) this.input.toggleStance()
         else this.pick(family)
       })
       return { family, el, pips: [...el.querySelectorAll<HTMLElement>('i')], shown: -1 }
@@ -533,7 +542,7 @@ export class BendHud {
   /** Chooses the family under the thumb (its tab does this; the game may, to start with the player's own element). */
   pick(family: BendFamily): void {
     this.family = family
-    const shown = family === this.stances[0] ? this.stance : family
+    const shown = !this.pair && family === this.stances[0] ? this.stance : family
     const moves = thumbMoves(shown)
     this.thumbs.forEach((s, i) => {
       s.el.hidden = !moves[i]
@@ -548,6 +557,12 @@ export class BendHud {
   /** The other stance: its moves take their places on the same buttons. */
   private turn(stance: BendStance): void {
     this.stance = stance
+    if (this.pair) {
+      for (const s of this.stances) this.groups[s].classList.toggle('act', s === stance)
+      this.caps()
+      this.pick(stance)
+      return
+    }
     for (const s of this.stances) this.groups[s].hidden = s !== stance
     const t = this.tabs[2]
     for (const s of this.stances) t.el.classList.toggle(`ebe-${s}`, s === stance)
@@ -574,7 +589,7 @@ export class BendHud {
       this.paint(this.dodge, v)
       for (const t of this.tabs) {
         let up = 0
-        const moves = thumbMoves(t.family === this.stances[0] ? this.stance : t.family)
+        const moves = thumbMoves(!this.pair && t.family === this.stances[0] ? this.stance : t.family)
         t.pips.forEach((p, i) => (p.hidden = !moves[i]))
         for (let i = 0; i < moves.length; i++) if (v.moves[this.at[moves[i]]].ready) up |= 1 << i
         if (up === t.shown) continue
@@ -586,7 +601,7 @@ export class BendHud {
       const lit = this.input.shoulder()
       if (lit !== this.lit) {
         this.lit = lit
-        for (const f of this.kit.families) this.groups[f].classList.toggle('lit', SHOULDER_OF[f] === lit)
+        for (const f of this.kit.families) this.groups[f].classList.toggle('lit', shoulderOf(f) === lit || (lit === 'RB' && f === this.stance))
         this.strip.classList.toggle('lit', !!lit)
       }
     }
@@ -623,7 +638,7 @@ export class BendHud {
       const r = el.getBoundingClientRect()
       return [r.left, r.top, r.width, r.height].map((n) => Math.round(n))
     }
-    const slots = this.device === 'touch' ? [...this.thumbs.filter((s) => !s.el.hidden), this.dodge] : this.cells.filter((s) => !this.groups[BEND_MOVES[s.id].family].hidden)
+    const slots = this.device === 'touch' ? [...this.thumbs.filter((s) => !s.el.hidden), this.dodge] : this.cells.filter((s) => !(s.el.closest('.ebe-group') as HTMLElement).hidden)
     return {
       on: this.on,
       device: this.device,
@@ -716,29 +731,34 @@ export class BendHud {
     this.capsN = this.input.capsN
     document.body.classList.toggle('ebe-ontouch', device === 'touch')
     this.root.classList.toggle('ebe-pad', device === 'pad')
+    this.caps()
+    if (this.heldBy) this.setHeld(this.heldBy, this.breaking)
+    for (const s of [...this.cells, ...this.thumbs, this.dodge]) s.shown = -1
+    this.fit()
+  }
+
+  /** What each button is called on the device in use. */
+  private caps(): void {
     for (const s of this.cells) {
       const main = s.el.querySelector('kbd') as HTMLElement
       const other = s.el.querySelector('em') as HTMLElement
-      if (device === 'pad') {
-        const caps = padCaps(s.id, v.padStyle)
+      if (this.device === 'pad') {
+        const caps = padCaps(s.id, this.style)
         main.textContent = caps.face
         other.textContent = caps.alone ? `or ${caps.alone}` : ''
       } else {
-        const [first, second] = BEND_KEYS[s.id]
+        const [first, second] = moveKeys(s.id, this.stance)
         main.textContent = this.input.keyCap(first)
         other.textContent = second ? this.input.keyCap(second) : ''
       }
     }
     for (const f of this.kit.families) {
       const kbd = this.groups[f].querySelector('.ebe-head kbd') as HTMLElement
-      kbd.hidden = device !== 'pad'
+      kbd.hidden = this.device !== 'pad'
       const sw = this.groups[f].querySelector('.ebe-sw')
-      if (sw) sw.innerHTML = `<kbd>${device === 'pad' ? PAD_NAMES[v.padStyle].r3 : STANCE_KEY}</kbd> ${FAMILY_NAME[this.stances[f === this.stances[0] ? 1 : 0]]}`
-      kbd.textContent = PAD_NAMES[v.padStyle][SHOULDER_OF[f].toLowerCase() as 'lb' | 'lt' | 'rb']
+      if (sw) sw.innerHTML = `<kbd>${this.device === 'pad' ? PAD_NAMES[this.style].r3 : STANCE_KEY}</kbd> ${this.pair && f !== this.stance ? '' : FAMILY_NAME[this.stances[f === this.stances[0] ? 1 : 0]]}`
+      kbd.textContent = PAD_NAMES[this.style][shoulderOf(f).toLowerCase() as 'lb' | 'lt' | 'rb']
     }
-    if (this.heldBy) this.setHeld(this.heldBy, this.breaking)
-    for (const s of [...this.cells, ...this.thumbs, this.dodge]) s.shown = -1
-    this.fit()
   }
 
   /** The moment after the ice is over: every button does its own job again. */
