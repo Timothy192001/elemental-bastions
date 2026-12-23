@@ -2,7 +2,7 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Latest (23 Dec 2026, cloud session): combat camera, hit-stop and impact feel**, on the branch `claude/exciting-dijkstra-k0dttm`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-hit-feel`.
+> **Latest (23 Dec 2026, cloud session): combat camera, hit-stop and impact feel**, on the branch `claude/exciting-dijkstra-k0dttm`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-hit-feel-elements` (merged with `main`'s new Fire, Lightning and Air looks).
 >
 > **Before that (23 Dec 2026, cloud session): five-hit punch and kick chains with the element behind every blow, for everybody in every mode**, on the same branch and pull request (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-five-hit-chains`.
 >
@@ -44,6 +44,14 @@ The game today is still “break the three rival cores.” The work from here is
   - **Said on screen:** CLASH, PARRY, PERFECT PARRY, GUARD BREAK; a small mark where a blow lands; the counter is smaller and ends with the damage done.
   - **Checked** with `tools/shots/feel.cjs` in seven modes and `combo.cjs`; not yet felt by hand on a real phone. Reduce Motion was measured on the shake itself, not played.
 
+- **2026-12-23 — Fire, Lightning and Air redrawn everywhere (branch `claude/elemental-visuals-upgrade-gstyvd`).** Pictures: `docs/master-plan/fire-lightning-air-*.jpg`.
+  - **Looks only:** no rule, control, HUD or sound changed; Earth, Stone, Water and Ice are drawn as before (the shared shaders kept their water and earth branches).
+  - **One family:** `element-glsl.ts` (a noise texture made at load, colours by heat, blending that covers and glows). Used by the bending moves, blasts, fists and kicks, the older kit bots still use, the guard walls, the Awakening's aura, the tornado.
+  - **Fire:** white core, orange body, crimson torn edge; swirling embers, curling smoke, light on the ground on every tier, scorch with glowing cracks. The kit's Fire Wall is a real curtain now.
+  - **Lightning:** `arc-path.ts` / `arc-visuals.ts`: branching strokes, corona, small arcs that jump round it, arcs over the ground, blue light.
+  - **Air:** helical bands and lines, shock fronts (`shock-rings.ts`), dust and leaves wound up, a crisp blade.
+  - **Not done:** the Harmony Storm's orbiting fireballs keep their old shader. Nobody has looked at it on a real phone yet; frame times here are from a software renderer.
+  - **Check:** `tools/shots/element-show.cjs` (a real match), `tools/shots/bend-lab.cjs`.
 - **2026-12-23 — Five-hit punch and kick chains, and the element behind every blow (same branch; Tim: "one more core combat upgrade").** Picture: `docs/combat/chains.jpg` (a row per element, the five blows).
   - **Chains:** tap or hold Punch: five blows an element, character-forge's kicks among them, a finisher at the end; damage per second as before (`combo.ts`). A blow that lands stops the moment: a kick longer than a fist, the finisher longest.
   - **Everybody:** the player in every mode, bots (longer with their skill, up to five for Shogun), Trial 2's foe (stays on you while its chain runs; `bending-ai.ts` `chaining`), and Online 1v1 (the server's own blows; the flat picture draws each as a sweep in the element's colour).
