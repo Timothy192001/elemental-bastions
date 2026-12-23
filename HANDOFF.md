@@ -2,7 +2,7 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Latest (23 Dec 2026, cloud session): quicker hands: the fight answers every press, and keeps its pace**, on the branch `claude/festive-keller-gsk98d`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-quick-hands-3`.
+> **Latest (23 Dec 2026, cloud session): quicker hands: the fight answers every press, and keeps its pace**, on the branch `claude/festive-keller-gsk98d`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-quick-hands-4`.
 >
 > **Before that (23 Dec 2026, cloud session): character-forge's newest export (battlegear, samurai armor, gauntlets and accessories)**, on the branch `claude/serene-hopper-vysa3n`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-forge-armor-2`.
 >

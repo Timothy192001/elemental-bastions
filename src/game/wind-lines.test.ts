@@ -1,6 +1,6 @@
 // Tests for wind-lines.ts (node --experimental-strip-types)
 import assert from 'node:assert/strict'
-import { WIND_LINES, coilPoint, gustPoint, lineAlpha, lineTaper, trimTrail } from './wind-lines.ts'
+import { WIND_LINES, coilPoint, gustPoint, lineAlpha, lineTaper, trimTrail, wingStrength, wingSwirl } from './wind-lines.ts'
 
 const near = (a: number, b: number, e = 1e-6) => Math.abs(a - b) < e
 
@@ -57,5 +57,16 @@ assert.ok(WIND_LINES.max.low < WIND_LINES.max.medium && WIND_LINES.max.medium < 
   trimTrail(short, 2.5)
   assert.equal(short.length, 6)
 }
+
+// the glider's currents: always under the body, close by, the two of a pair mirrored and turning against each other
+for (let i = 0; i < WIND_LINES.wing.swirls; i++) for (let t = 0; t < 2; t += 0.05) {
+  const [x, y, z] = wingSwirl(10, 5, 20, 0, 1, i, t)
+  assert.ok(y < 4.8 && y > 3.8, `under the body (${y})`)
+  assert.ok(Math.abs(x - 10) < 1.2 && Math.abs(z - 20) < 1e-9, 'beside the line of flight, not ahead or behind')
+}
+const [lx, ly] = wingSwirl(0, 0, 0, 0, 1, 0, 0.3)
+const [rx, ry] = wingSwirl(0, 0, 0, 0, 1, 1, 0.3)
+assert.ok(Math.abs(lx + rx) < 1e-9 && ly === ry && lx > 0, 'left and right alike')
+assert.ok(wingStrength(0) > 0 && wingStrength(0) < wingStrength(6) && wingStrength(6) < wingStrength(12) && wingStrength(30) <= 1)
 
 console.log('wind-lines tests passed')

@@ -168,13 +168,15 @@ export interface FlightProfile {
   vyAccel: number
   // it starts off a pillar (Earth): PILLAR's limits hold
   pillar?: boolean
+  // the air carries it by its speed (Air): it sinks at `slow` hanging still and only at `sink` from `full` m/s on
+  wing?: { slow: number; full: number }
 }
 
 export const FLIGHT: Record<'fire' | 'water' | 'earth' | 'air', FlightProfile> = {
   // Fire: jets from hands and feet. Climbs hard and fast, short fuel.
   fire: { kind: 'jet', duration: 2.2, speed: 12, accel: 28, lift: 6, climb: 6.5, sink: -3, ceiling: 7, vyAccel: 30 },
-  // Air: glider. An updraft throws you up as it opens, then it barely sinks; fastest and longest.
-  air: { kind: 'glide', duration: 5, speed: 13, accel: 18, lift: 9, climb: 0, sink: -1.2, ceiling: 0, vyAccel: 14 },
+  // Air: flat on the wind. An updraft throws you up, then the speed itself carries you (`wing`); fastest and longest.
+  air: { kind: 'glide', duration: 5, speed: 13, accel: 24, lift: 9, climb: 0, sink: -1, ceiling: 0, vyAccel: 14, wing: { slow: -1.7, full: 9 } },
   // Water: a water spout rises under you and carries you at hover height.
   water: { kind: 'spout', duration: 3.2, speed: 8.5, accel: 20, lift: 5, climb: 5, sink: -3, ceiling: 4.5, vyAccel: 16 },
   // Earth: rides a floating slab of rock, skimming the ground; the start throws you up off a pillar.
@@ -609,6 +611,13 @@ export function stopFlight(s: MoveState): void {
   if (s.flying) endFlight(s)
 }
 
+/** How fast a flight may sink at `speed` m/s over the ground (m/s, below 0): a wing is carried by its speed. */
+export function sinkAt(f: FlightProfile, speed: number): number {
+  if (!f.wing) return f.sink
+  const u = Math.min(1, Math.max(0, speed) / f.wing.full)
+  return f.wing.slow + (f.sink - f.wing.slow) * u * (2 - u)
+}
+
 /** Seconds of flight left on the meter (0 if this fighter cannot fly). */
 export function flightLeft(s: MoveState, f: FlightProfile | null | undefined): number {
   return f ? s.flightMeter * f.duration : 0
@@ -825,7 +834,7 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
   const airDashing = (s.dodgeT >= 0 && s.dodgeAir) || s.dashT >= 0
   if (!s.grounded && !airDashing) {
     if (s.flying && fl) {
-      const target = Math.min(fl.climb, Math.max(fl.sink, (fl.ceiling - s.y) * 3))
+      const target = Math.min(fl.climb, Math.max(sinkAt(fl, Math.hypot(s.vx, s.vz)), (fl.ceiling - s.y) * 3))
       s.vy = approach(s.vy, target, fl.vyAccel * dt)
     } else {
       const g = (s.vy > 0 ? MOVE.gravity : MOVE.fallGravity) * (Math.abs(s.vy) < MOVE.hangV ? MOVE.hangG : 1) * (s.flipT >= 0 ? FLIP.float : 1)
