@@ -1,4 +1,7 @@
+import { FLIP, type FlipDir, flipPush, flipWay } from './flip-arc.ts'
 import { type LandKind, landKind } from './landing.ts'
+
+export type { FlipDir }
 
 // Character movement rules: jump, double jump, dodge roll, air dash and the bending dash.
 //
@@ -20,10 +23,11 @@ export const MOVE = {
   // A ground jump crouches this long first, then pushes off (MASTER_PLAN 2.4). A jump from a roll or
   // just off a ledge (coyote time) pushes off at once.
   jumpCrouch: 0.08,
-  doubleJumpSpeed: 8.6,
-  flipSpeed: 5.6,
-  /** the flip's own time: holding Jump through it does not start a ride until the body is round (s) */
-  flipTime: 0.42,
+  doubleJumpSpeed: 9.4,
+  flipSpeed: 5.9,
+  /** the flip's own time: holding Jump through it does not start a ride until the body is round (s); the rest of it,
+   *  the way it carries over the ground with it, is in flip-arc.ts */
+  flipTime: FLIP.time,
   // Extra presses allowed in the air: the boost, then the flip.
   airJumps: 2,
   // Grace windows: jump still counts as a ground jump just after running off an edge, and a press
@@ -257,14 +261,14 @@ export interface MoveState {
   pillarUsed: boolean
   /** a ride has thrown them up since the feet left the ground: starting it again only goes on */
   kickUsed: boolean
-  /** seconds into the flip (-1 = none) */
+  /** seconds into the flip (-1 = none), the way over the ground it carries and how far (m) */
   flipT: number
+  flipX: number
+  flipZ: number
+  flipReach: number
   flightSpent: boolean // Step 47: the flight ended this tick because the meter ran out (the tumble)
   flightEnded: boolean
 }
-
-/** Which way the third press turns over. */
-export type FlipDir = 'front' | 'back' | 'left' | 'right'
 
 /** A flip from a push of the stick (any scale; `right` below 0 = to the left): the stronger way counts, none = front. */
 export function flipOf(forward: number, right: number): FlipDir {
@@ -365,6 +369,9 @@ export function makeMoveState(): MoveState {
     pillarUsed: false,
     kickUsed: false,
     flipT: -1,
+    flipX: 0,
+    flipZ: 0,
+    flipReach: 0,
     flightSpent: false,
     flightEnded: false,
   }
@@ -487,6 +494,7 @@ export function landingSlow(s: MoveState): number {
 }
 
 function startDodge(s: MoveState, it: MoveIntent): void {
+  endFlip(s)
   let dx = it.wantX
   let dz = it.wantZ
   let len = Math.hypot(dx, dz)
@@ -557,6 +565,7 @@ function dashLength(s: MoveState): number {
 }
 
 function startDash(s: MoveState, it: MoveIntent): void {
+  endFlip(s)
   const len = Math.hypot(it.faceX, it.faceZ) || 1
   const back = !!it.dashBack
   s.dashDirX = ((back ? -1 : 1) * it.faceX) / len
@@ -602,6 +611,20 @@ export function flightLeft(s: MoveState, f: FlightProfile | null | undefined): n
   return f ? s.flightMeter * f.duration : 0
 }
 
+function startFlip(s: MoveState, it: MoveIntent, dir: FlipDir): void {
+  s.flipT = 0
+  s.flipDir = dir
+  const way = flipWay(dir, it.wantX, it.wantZ, it.faceX, it.faceZ)
+  s.flipX = way.x
+  s.flipZ = way.z
+  s.flipReach = way.pushed ? FLIP.reach : FLIP.drift
+}
+
+/** The body goes no further over: something else has it now (a dash, a ride, the Ground Pound). */
+export function endFlip(s: MoveState): void {
+  s.flipT = -1
+}
+
 export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
   s.jumped = false
   s.doubleJumped = false
@@ -624,6 +647,7 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
 
   s.dodgeCd = Math.max(0, s.dodgeCd - dt)
   s.pillarCd = Math.max(0, s.pillarCd - dt)
+  const flipFrom = s.flipT
   if (s.flipT >= 0 && (s.flipT += dt) >= MOVE.flipTime) s.flipT = -1
   s.dashCd = Math.max(0, s.dashCd - dt)
   s.coyoteT = Math.max(0, s.coyoteT - dt)
@@ -678,9 +702,8 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
       redirect(s, it.wantX, it.wantZ)
       s.doubleJumped = !over
       s.flipped = over
-      if (over) s.flipT = 0
       // by the stick where the game says how it is pushed, else by the way they want to go against the way they face
-      if (over) s.flipDir = it.flip ?? flipOf(it.wantX * it.faceX + it.wantZ * it.faceZ, it.wantZ * it.faceX - it.wantX * it.faceZ)
+      if (over) startFlip(s, it, it.flip ?? flipOf(it.wantX * it.faceX + it.wantZ * it.faceZ, it.wantZ * it.faceX - it.wantX * it.faceZ))
     }
   }
 
@@ -780,7 +803,14 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
   } else {
     const slow = landingSlow(s)
     if (s.grounded) groundVel(s, it.wantX * slow, it.wantZ * slow, dt)
-    else approachVel(s, it.wantX * slow, it.wantZ * slow, MOVE.airAccel, MOVE.airAccel, dt)
+    else {
+      // a flip swells the speed the way it goes and lets it die away again: added as it is, never steered against
+      const was = flipFrom >= 0 ? flipPush(flipFrom, s.flipReach) : 0
+      const push = flipFrom >= 0 ? flipPush(flipFrom + dt, s.flipReach) : 0
+      s.vx += s.flipX * (push - was)
+      s.vz += s.flipZ * (push - was)
+      approachVel(s, it.wantX * slow + s.flipX * push, it.wantZ * slow + s.flipZ * push, MOVE.airAccel, MOVE.airAccel, dt)
+    }
   }
 
   // Vertical motion.
@@ -790,7 +820,7 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
       const target = Math.min(fl.climb, Math.max(fl.sink, (fl.ceiling - s.y) * 3))
       s.vy = approach(s.vy, target, fl.vyAccel * dt)
     } else {
-      const g = (s.vy > 0 ? MOVE.gravity : MOVE.fallGravity) * (Math.abs(s.vy) < MOVE.hangV ? MOVE.hangG : 1)
+      const g = (s.vy > 0 ? MOVE.gravity : MOVE.fallGravity) * (Math.abs(s.vy) < MOVE.hangV ? MOVE.hangG : 1) * (s.flipT >= 0 ? FLIP.float : 1)
       s.vy = Math.max(-MOVE.maxFall, s.vy - g * dt)
     }
     s.y += s.vy * dt

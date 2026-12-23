@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { collarShape, pillarBoardShape, pillarShape, triangles } from './bending-earth-geo.ts'
 import { patchRock, rockMaterial, type EarthVisuals } from './earth-visuals.ts'
 import type { FxBus } from './fx.ts'
+import { BOOST } from './jump-boost.ts'
 import { PILLAR_LENGTH, PILLAR_LOOK as L, collarUp, pillarStands, pillarTop } from './pillar-look.ts'
 import { surfaceAt } from './terrain.ts'
 
@@ -89,6 +90,17 @@ class Pillar {
   ground = 0
   acc = 0
   tint = 0
+  /** the second jump's surge of rock: a pillar that is soon gone again; how long it and its collar take (s) */
+  surge = false
+  stand: number = L.stand
+  sink: number = L.sink
+  collarStay: number = L.collarStay
+  collarSink: number = L.collarSink
+
+  /** How much of the column stands (0..1). */
+  get stands(): number {
+    return this.full < 0 ? 1 : pillarStands(this.full, this.stand, this.sink)
+  }
 
   constructor(column: THREE.BufferGeometry, collar: THREE.BufferGeometry, readonly look: ReturnType<typeof strataMaterial>, flat: THREE.Material) {
     this.column = new THREE.Mesh(column, look.mat)
@@ -107,13 +119,13 @@ export class PillarVisuals {
   private readonly flats: ReturnType<typeof strataMaterial>[] = []
   private readonly board: ReturnType<typeof strataMaterial>
   readonly slab: THREE.Mesh
-  readonly made = { pillars: 0, tris: 0 }
+  readonly made = { pillars: 0, surges: 0, tris: 0 }
 
   constructor(scene: THREE.Scene, private readonly earth: EarthVisuals, private readonly dust: FxBus) {
     const column = pillarShape()
     const collar = collarShape()
     this.made.tris = triangles(column) + triangles(collar)
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < 3; i++) {
       const flat = strataMaterial()
       this.flats.push(flat)
       const p = new Pillar(column, collar, strataMaterial(), flat.mat)
@@ -137,22 +149,10 @@ export class PillarVisuals {
 
   /** The ground throws `by` up: a pillar `high` m tall at (x, z), leaning the way (vx, vz) they go. */
   launch(by: number, x: number, z: number, high: number, vx: number, vz: number): void {
-    const p = this.pool.find((q) => q.by === by) ?? this.pool.find((q) => q.by < 0) ?? this.pool.reduce((a, b) => (a.t > b.t ? a : b))
-    const g = surfaceAt(x, z)
-    Object.assign(p, { by, t: 0, high, top: 0, full: -1, gone: 0, ground: g, acc: 0, tint: this.earth.groundTint(x, z) })
-    p.root.position.set(x, g, z)
-    p.root.visible = true
-    const run = Math.min(1, Math.hypot(vx, vz) / 10) * L.lean
-    const d = Math.hypot(vx, vz) || 1
-    p.column.rotation.set((vz / d) * run, 0, (-vx / d) * run)
-    // another side of it each time
-    p.column.rotateY(Math.random() * Math.PI * 2)
-    p.collar.rotation.y = Math.random() * Math.PI * 2
-    p.look.u.uField.value.setHex(p.tint)
-    this.flats[this.pool.indexOf(p)].u.uField.value.setHex(p.tint)
-    this.place(p)
+    this.raise(by, x, z, high, vx, vz, L.lean, 1)
     this.made.pillars++
     // the burst: the ground cracks, stones and gravel go out all round, sand after them
+    const g = surfaceAt(x, z)
     const e = this.earth
     e.crack(x, z, 6.4, Math.random() * 6)
     e.crater(x, z, 4.6)
@@ -162,15 +162,65 @@ export class PillarVisuals {
     e.dustBurst(x, z, L.burst, 2.6, 1.25)
   }
 
+  /** The second jump: the ground kicks up under `by` once, `high` m, and is gone again right after. */
+  surge(by: number, x: number, z: number, high: number, vx: number, vz: number): void {
+    const S = BOOST.surge
+    const p = this.raise(by, x, z, high, vx, vz, S.lean, S.girth)
+    p.surge = true
+    p.stand = S.stand
+    p.sink = S.sink
+    p.collarStay = S.collarStay
+    p.collarSink = S.collarSink
+    this.made.surges++
+    const g = surfaceAt(x, z)
+    const e = this.earth
+    e.crack(x, z, 4.6, Math.random() * 6)
+    e.crater(x, z, 3.2)
+    // slabs and stones fly up beside it, gravel and sand go out along the ground
+    e.chunksAt(x, g + 0.5, z, 7, 0.26, 2.6, 7)
+    e.chunksAt(x, g + 0.3, z, 18, 0.1, 4.2, 6.6)
+    e.grit(x, g + 0.2, z, 24, 4.4, 5)
+    e.dustBurst(x, z, 12, 2.4, 1)
+  }
+
+  private raise(by: number, x: number, z: number, high: number, vx: number, vz: number, lean: number, girth: number): Pillar {
+    // one column a bender: what still stands of the one before goes back at once
+    for (const q of this.pool) {
+      if (q.by !== by || q.gone > 0) continue
+      q.stand = 0
+      q.sink = 0.16
+      q.high = q.top
+      q.full = Math.min(Math.max(0, q.full), 0.1)
+      q.collarStay = 0
+      q.collarSink = 0.4
+    }
+    const p = this.pool.find((q) => q.by < 0) ?? this.pool.reduce((a, b) => (a.t > b.t ? a : b))
+    const g = surfaceAt(x, z)
+    Object.assign(p, { by, t: 0, high, top: 0, full: -1, gone: 0, ground: g, acc: 0, tint: this.earth.groundTint(x, z), surge: false, stand: L.stand, sink: L.sink, collarStay: L.collarStay, collarSink: L.collarSink })
+    p.root.position.set(x, g, z)
+    p.root.scale.set(girth, 1, girth)
+    p.root.visible = true
+    const run = Math.min(1, Math.hypot(vx, vz) / 10) * lean
+    const d = Math.hypot(vx, vz) || 1
+    p.column.rotation.set((vz / d) * run, 0, (-vx / d) * run)
+    // another side of it each time
+    p.column.rotateY(Math.random() * Math.PI * 2)
+    p.collar.rotation.y = Math.random() * Math.PI * 2
+    p.look.u.uField.value.setHex(p.tint)
+    this.flats[this.pool.indexOf(p)].u.uField.value.setHex(p.tint)
+    this.place(p)
+    return p
+  }
+
   private place(p: Pillar): void {
-    const stands = p.top * (p.full < 0 ? 1 : pillarStands(p.full))
+    const stands = p.top * p.stands
     // (its foot goes down into the ground as it comes up: it is as long as it is, only more or less of it shows)
     const c = p.column
     c.position.set(0, 0, 0)
     c.visible = stands > 0.02
     c.translateY(stands - PILLAR_LENGTH)
     p.look.u.uFoot.value = PILLAR_LENGTH - stands
-    const k = collarUp(p.t, p.gone)
+    const k = collarUp(p.t, p.gone, p.collarStay, p.collarSink)
     p.collar.visible = k > 0.01
     p.collar.position.y = -0.62 * (1 - k)
     p.collar.scale.set(0.62 + 0.38 * k, Math.max(0.05, k), 0.62 + 0.38 * k)
@@ -207,9 +257,9 @@ export class PillarVisuals {
           this.earth.grit(x, p.ground + p.top, z, 12, 2.6, 1.6)
         }
       } else {
-        const was = pillarStands(p.full)
+        const was = p.stands
         p.full += dt
-        const now = pillarStands(p.full)
+        const now = p.stands
         if (now < 1 && now > 0) {
           this.plume(p, dt, L.crumble, 0.9, 0.4)
           if (Math.random() < dt * 20) this.earth.chunksAt(x, p.ground + p.top * now * Math.random(), z, 1, 0.2, 2, 0.4)
@@ -220,7 +270,7 @@ export class PillarVisuals {
         }
       }
       this.place(p)
-      if (p.gone > L.collarStay + L.collarSink) this.free(p)
+      if (p.gone > p.collarStay + p.collarSink) this.free(p)
     }
   }
 
@@ -235,8 +285,8 @@ export class PillarVisuals {
   }
 
   /** Columns that stand now, by whom, and how high the highest is (the test hook). */
-  info(): { up: number; by: number[]; high: number; made: number; tris: number } {
+  info(): { up: number; by: number[]; high: number; made: number; surges: number; tris: number } {
     const up = this.pool.filter((p) => p.by >= 0 && p.column.visible)
-    return { up: up.length, by: up.map((p) => p.by), high: Math.max(0, ...up.map((p) => p.top * (p.full < 0 ? 1 : pillarStands(p.full)))), made: this.made.pillars, tris: this.made.tris }
+    return { up: up.length, by: up.map((p) => p.by), high: Math.max(0, ...up.map((p) => p.top * p.stands)), made: this.made.pillars, surges: this.made.surges, tris: this.made.tris }
   }
 }

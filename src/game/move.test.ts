@@ -1,3 +1,4 @@
+import { FLIP } from './flip-arc.ts'
 import assert from 'node:assert/strict'
 import {
   FLIGHT,
@@ -379,7 +380,7 @@ function fly(el: keyof typeof FLIGHT, secs: number, want = { wantX: 0, wantZ: 0 
   stepMove(t, intent({ flight: f }), DT)
   stepMove(t, intent({ jump: true, jumpHeld: true, flight: f }), DT)
   assert.ok(t.flipped && !t.flying, 'third press is the flip')
-  for (let i = 0; i < 27; i++) stepMove(t, intent({ flight: f }), DT)
+  for (let i = 0; i < Math.ceil(MOVE.flipTime / DT) + 1; i++) stepMove(t, intent({ flight: f }), DT)
   stepMove(t, intent({ flight: f }), DT)
   stepMove(t, intent({ jump: true, jumpHeld: true, flight: f }), DT)
   assert.ok(t.flying && t.flightStarted, 'fourth press flies')
@@ -649,6 +650,54 @@ function fly(el: keyof typeof FLIGHT, secs: number, want = { wantX: 0, wantZ: 0 
     stepMove(s, intent({ jump: true, flip }), DT)
     assert.ok(s.flipped && s.flipT >= 0 && s.flipDir === dir, `${flip} -> ${s.flipDir}`)
   }
+
+  // it carries them over the ground: further than the run would, the same at any frame rate, and as fast as before after it
+  const carried = (want: number, dt: number, dir: 'front' | 'back' | 'left' | 'right' = 'front', stop = 0): { x: number; z: number; end: number; jolt: number } => {
+    const s = makeMoveState()
+    const run = { wantZ: want }
+    const wait = (sec: number, o: Partial<MoveIntent> = run): void => {
+      for (let i = 0; i < Math.round(sec / dt); i++) stepMove(s, intent(o), dt)
+    }
+    wait(0.5)
+    stepMove(s, intent({ ...run, jump: true }), dt)
+    wait(0.3)
+    stepMove(s, intent({ ...run, jump: true }), dt)
+    wait(0.2)
+    let x = 0
+    let z = 0
+    let jolt = 0
+    stepMove(s, intent({ ...run, jump: true, flip: dir }), dt)
+    while (s.flipT >= 0) {
+      const v = [s.vx, s.vz]
+      stepMove(s, intent(stop && s.flipT > stop ? {} : run), dt)
+      x += s.vx * dt
+      z += s.vz * dt
+      jolt = Math.max(jolt, Math.hypot(s.vx - v[0], s.vz - v[1]) / dt)
+    }
+    assert.ok(!s.grounded, 'round before they land')
+    return { x, z, end: Math.hypot(s.vx, s.vz), jolt }
+  }
+  for (const dt of [1 / 30, 1 / 60, 1 / 120]) {
+    const c = carried(5, dt)
+    assert.ok(Math.abs(c.z - (5 * MOVE.flipTime + FLIP.reach)) < 0.35 && Math.abs(c.x) < 1e-9, `${c.z.toFixed(2)} m at ${1 / dt} Hz`)
+    assert.ok(Math.abs(c.end - 5) < 0.4, `${c.end.toFixed(2)} m/s after it`)
+    assert.ok(c.jolt < 40, `no jolt (${c.jolt.toFixed(0)} m/s²)`)
+  }
+  // from a standing jump by the way they face (+Z: their left is +X)
+  for (const [dir, x, z] of [['front', 0, 1], ['back', 0, -1], ['left', 1, 0], ['right', -1, 0]] as const) {
+    const c = carried(0, DT, dir)
+    assert.ok(Math.hypot(c.x - x * FLIP.drift, c.z - z * FLIP.drift) < 0.1, `${dir}: ${c.x.toFixed(2)}, ${c.z.toFixed(2)}`)
+    assert.ok(c.end < 0.2)
+  }
+  // a dash in the middle of it has the body to itself
+  const d = makeMoveState()
+  press(d)
+  for (let i = 0; i < 10; i++) stepMove(d, intent(), DT)
+  press(d)
+  press(d)
+  assert.ok(d.flipT >= 0)
+  stepMove(d, intent({ dash: true }), DT)
+  assert.ok(d.dashed && d.flipT < 0, 'a dash ends the flip')
 }
 
 // --- Earth's pillar: one an airtime, a cool-down between two, and a top (Tim 23 Dec) ---

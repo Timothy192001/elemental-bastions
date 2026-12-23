@@ -36,6 +36,11 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-23 — The second jump's boosts and wider flips.** Pictures: `docs/master-plan/jump-boosts.jpg`, `docs/master-plan/jump-flips.jpg` (before and after).
+  - **Second jump:** each element throws its bender up its own way, once: Earth's ground kicks up in one short column, Fire a jet of flame, Air a twist of wind, Water a geyser with a breaking crest. It lifts a little higher (`MOVE.doubleJumpSpeed` 9.4).
+  - **Third jump:** open and wide instead of tucked, the turn eased at both ends (`flip-arc.ts`), 0.66 s, 2.5 m further than the run; ribbons behind hands and feet. The export's `flip.*` clips are not played any more.
+  - **Not changed:** the Online 1v1 view's own picture (netcode was left alone; the server's boost and flip follow the new speeds). Nobody has played it by hand yet.
+  - **Check:** `tools/shots/jump.cjs`.
 - **2026-12-23 — Five-hit punch and kick chains, and the element behind every blow (same branch; Tim: "one more core combat upgrade").** Picture: `docs/combat/chains.jpg` (a row per element, the five blows).
   - **Chains:** tap or hold Punch: five blows an element, character-forge's kicks among them, a finisher at the end; damage per second as before (`combo.ts`). A blow that lands stops the moment: a kick longer than a fist, the finisher longest.
   - **Everybody:** the player in every mode, bots (longer with their skill, up to five for Shogun), Trial 2's foe (stays on you while its chain runs; `bending-ai.ts` `chaining`), and Online 1v1 (the server's own blows; the flat picture draws each as a sweep in the element's colour).
