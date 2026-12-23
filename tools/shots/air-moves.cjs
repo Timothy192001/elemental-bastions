@@ -86,18 +86,22 @@ async function one(browser, port, who) {
   await B(() => window.__bastions.advanceSim(0.4))
   const after = await foe()
   say(who, 'ground pound', p.on && p.down && (bend ? after.hp < before.hp : p.made.pound > 0), bend ? `foe ${before.hp} -> ${after.hp}` : '')
-  // riding: Jump held through a second jump
+  // riding: Jump held through a second jump (a blow in the battle around ends a ride: then once more)
+  let r
+  for (let tries = 0; tries < 4; tries++) {
   await B(() => { const H = window.__bastions; H.hold({}); H.advanceSim(4); H.warp(0, 0) })
   await jump(1, 0)
-  const r = await B(() => {
+  r = await B(() => {
     const H = window.__bastions
     const x = H.snapshot().player
     H.hold({ forward: 1, jump: true })
     let most = 0, rode = 0
     for (let i = 0; i < 70; i++) { H.advanceSim(1 / 60, 1 / 60); const q = H.snapshot().player; most = Math.max(most, q.y); if (q.flying) rode += 1 / 60 }
     const y = H.snapshot().player
-    return { most, rode, went: Math.hypot(y.x - x.x, y.z - x.z), stamina: H.trial2Info().me?.stamina }
+    return { most, rode, went: Math.hypot(y.x - x.x, y.z - x.z), stamina: H.trial2Info().me?.stamina, hp: [x.hp, y.hp], meter: [x.flightMeter, y.flightMeter], stunned: y.stunned }
   })
+  if (r.hp[1] >= r.hp[0] || r.rode > 0.6) break
+  }
   await shot('ride')
   say(who, 'rides', r.rode > 0.6 && r.went > 4, JSON.stringify(r))
   const down = await B(() => { const H = window.__bastions; H.hold({}); H.advanceSim(4); return H.snapshot().player.grounded })
