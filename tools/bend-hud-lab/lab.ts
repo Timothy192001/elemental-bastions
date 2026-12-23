@@ -53,7 +53,7 @@ const state = newBend()
 const ctx: BendCtx = { grounded: true, stun: 0, live: true }
 /** what came through: the moves, and what the usual controls would have done */
 const COUNTS = { punches: 0, jumps: 0, jumpEdges: 0, swaps: 0, dashes: 0, dodges: 0, skills: 0, locks: 0, switches: 0, abilities: 0, storms: 0, look: 0 }
-const log = { moves: [] as BendMoveId[], ...COUNTS, forward: 0, strafe: 0, sprint: false, attack: false, holds: false }
+const log = { moves: [] as BendMoveId[], ...COUNTS, forward: 0, strafe: 0, sprint: false, attack: false, holds: false, guards: false }
 
 /** One game step, in the order game.ts does it. */
 function step(dt: number): void {
@@ -67,6 +67,8 @@ function step(dt: number): void {
   input.clearEdges()
   Object.assign(log, { forward: input.forward, strafe: input.strafe, sprint: input.sprint, attack: input.attack, holds: input.block || input.heavy || input.surge || input.ability || input.skill || input.dodgeHeld })
   const p = bend.take()
+  log.guards = bend.blocking
+  state.stance = bend.stance // (as bending-run.ts does)
   log.moves.push(...p.moves)
   if (p.punch) log.punches++
   if (p.jump) log.jumps++
@@ -74,6 +76,7 @@ function step(dt: number): void {
   if (id) press(state, id, input.strafe, input.forward)
   ctx.stun = Math.max(0, ctx.stun - dt)
   const out = stepBend(state, dt, ctx, 0)
+  bend.stance = state.stance
   // as stepFighter in bending-fight.ts: the ice goes on Break-Free's own frame
   if (out.marks.some((m) => m.mark === 'burst')) {
     thaw(state, true)
@@ -138,6 +141,7 @@ const lab = {
     ctx.stun = 0
     ctx.grounded = true
     Object.assign(state, newBend(state.book))
+    bend.stance = state.stance
     log.moves.length = 0
     Object.assign(log, COUNTS)
   },

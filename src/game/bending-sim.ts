@@ -2,9 +2,9 @@
 // rules as the played fight (`bending-fight.ts`), with simple walking and falling in place of the game's. Pure and
 // seeded: the balance runs and the opponent's tests play whole duels with it in a few milliseconds.
 
-import { BENDING, press, type BendCtx } from './bending.ts'
+import { BENDING, guarding, press, type BendCtx } from './bending.ts'
 import { SHAPE, coverBetween, hurtCover, keepOut, newBendWorld, stepBendWorld, type BendBody, type BendHit, type BendWorld } from './bending-world.ts'
-import { FIGHT, aimYaw, carryFighter, hopRide, newBendFighter, newCarry, shoved, stepFighter, takeBlow, turnTo, type BendCarry, type BendFighter } from './bending-fight.ts'
+import { FIGHT, aimYaw, carryFighter, guardBlow, guardCovers, hopRide, newBendFighter, newCarry, shoved, stepFighter, takeBlow, turnTo, type BendCarry, type BendFighter } from './bending-fight.ts'
 import type { BendMoveId } from './bending-moves.ts'
 
 export const SIM = {
@@ -32,10 +32,11 @@ export interface SimWish {
   pressZ: number
   punch: boolean
   jump: boolean
+  guard: boolean
 }
 
 export function newWish(): SimWish {
-  return { x: 0, z: 0, sprint: false, press: null, pressX: 0, pressZ: 0, punch: false, jump: false }
+  return { x: 0, z: 0, sprint: false, press: null, pressX: 0, pressZ: 0, punch: false, jump: false, guard: false }
 }
 
 export interface SimFighter extends BendFighter {
@@ -96,7 +97,7 @@ export function stepSim(sim: BendSim, dt: number, wish: readonly [SimWish, SimWi
     f.punchT = Math.max(0, f.punchT - dt)
     if (want.press) press(f.state, want.press, want.pressX, want.pressZ)
     const aimed = { x: foe.body.x, z: foe.body.z, vx: foe.vx + foe.carry.vx, vz: foe.vz + foe.carry.vz }
-    const o = stepFighter(w, f, dt, simCtx(f), aimYaw(f.state.id ?? f.state.want, b.x, b.z, aimed, f.lead), bodies)
+    const o = stepFighter(w, f, dt, { ...simCtx(f), guard: want.guard }, aimYaw(f.state.id ?? f.state.want, b.x, b.z, aimed, f.lead), bodies)
     if (o.started) sim.casts.push({ t: sim.time, by: i, id: o.started, follow: o.followed })
     if (want.jump) hopRide(f)
     const c = carryFighter(w, f, dt, want.x, want.z, foe.body, f.carry)
@@ -104,7 +105,7 @@ export function stepSim(sim: BendSim, dt: number, wish: readonly [SimWish, SimWi
     let vz = c.vz
     if (c.free && f.stun <= 0) {
       const len = Math.max(1, Math.hypot(want.x, want.z))
-      const top = (want.sprint ? SIM.sprint : SIM.walk) * (f.soak > 0 ? FIGHT.soak.slow : 1)
+      const top = (guarding(f.state) ? SIM.walk * BENDING.guard.slow : want.sprint ? SIM.sprint : SIM.walk) * (f.soak > 0 ? FIGHT.soak.slow : 1)
       const k = b.y > 0.01 ? 0.12 : 1 - Math.exp(-SIM.grip * dt)
       f.vx += ((want.x / len) * top - f.vx) * k
       f.vz += ((want.z / len) * top - f.vz) * k
@@ -112,7 +113,7 @@ export function stepSim(sim: BendSim, dt: number, wish: readonly [SimWish, SimWi
       vz = f.vz
       b.yaw = turnTo(b.yaw, Math.atan2(foe.body.x - b.x, foe.body.z - b.z), 14 * dt)
       if (want.jump && b.y <= 0.01) f.vy = SIM.jump
-      if (want.punch && f.punchT <= 0 && !f.state.id && b.y < 0.5) {
+      if (want.punch && f.punchT <= 0 && !f.state.id && !guarding(f.state) && b.y < 0.5) {
         f.punchT = SIM.punch.every
         simPunch(sim, f, foe, i)
       }
@@ -158,14 +159,16 @@ export function stepSim(sim: BendSim, dt: number, wish: readonly [SimWish, SimWi
     const to = sim.fighters.find((f) => f.body.id === h.to)!
     const by = sim.fighters.findIndex((f) => f.body.id === h.by)
     const e = takeBlow(w, to, h, by)
-    to.hp = Math.max(0, to.hp - h.damage)
+    const damage = h.damage * e.take
+    to.hp = Math.max(0, to.hp - damage)
     const go = shoved(to.kx, to.kz, h.dirX, h.dirZ, h.knock * e.push)
     to.kx = go.x
     to.kz = go.z
-    if (h.launch > 0 && e.push === 1) to.vy = Math.max(to.vy, h.launch)
-    if (h.soak) to.soak = FIGHT.soak.time
-    if (e.stagger) to.stun = Math.max(to.stun, FIGHT.stagger)
-    sim.blows.push({ t: sim.time, hit: h, by, to: 1 - by, damage: h.damage, froze: e.froze, broke: e.broke })
+    if (h.launch > 0 && e.push === 1 && !e.guard) to.vy = Math.max(to.vy, h.launch)
+    if (h.soak && !e.guard) to.soak = FIGHT.soak.time
+    if (e.stagger) to.stun = Math.max(to.stun, e.guard ? BENDING.guard.broken : FIGHT.stagger)
+    if (e.guard === 'parry' && h.kind === 'gauntlets') sim.fighters[by].stun = Math.max(sim.fighters[by].stun, BENDING.guard.parried)
+    sim.blows.push({ t: sim.time, hit: h, by, to: 1 - by, damage, froze: e.froze, broke: e.broke })
   }
   w.hits.length = 0
   w.fx.length = 0
@@ -184,6 +187,13 @@ function simPunch(sim: BendSim, f: SimFighter, foe: SimFighter, i: number): void
   if (c) hurtCover(sim.world, c.thing, s.breaks)
   if (Math.hypot(b.x - a.x, b.z - a.z) > s.reach + 0.2 || Math.abs(b.y - a.y) > 1.2 || b.immune || !b.alive) return
   if (coverBetween(sim.world, a.x, a.z, b.x, b.z, 1)) return
+  if (guardCovers(foe, a.x, a.z)) {
+    const e = guardBlow(foe, s.damage)
+    foe.hp = Math.max(0, foe.hp - s.damage * e.take)
+    if (e.guard === 'parry') f.stun = Math.max(f.stun, BENDING.guard.parried)
+    if (e.stagger) foe.stun = Math.max(foe.stun, BENDING.guard.broken)
+    return
+  }
   foe.hp = Math.max(0, foe.hp - s.damage)
   foe.kx += Math.sin(a.yaw) * s.knock
   foe.kz += Math.cos(a.yaw) * s.knock
@@ -198,4 +208,5 @@ export const REACH: Record<BendMoveId, number> = {
   splitstone: 1.3 + SHAPE.half.stop, 'stone-wall': SHAPE.wall.off + 0.6, 'slab-shot': SHAPE.slab.range, 'rock-gauntlets': SHAPE.uppercut.ahead + SHAPE.uppercut.r + SHAPE.uppercut.step,
   'earth-block': SHAPE.face.off + SHAPE.face.run, 'mountain-spikes': 10.5, 'stone-ride': 12, dodge: 0, 'stone-kick': SHAPE.kick.ahead + SHAPE.kick.r + SHAPE.kick.step, 'water-spout': SHAPE.spout.far,
   'water-jet': SHAPE.jet.range, 'ice-wall': 0, 'ice-spikes': SHAPE.iceline.off + SHAPE.iceline.range, 'tidal-rush': SHAPE.tide.off + SHAPE.tide.range, 'break-free': SHAPE.free.r,
+  'water-wall': 0, 'water-whip': SHAPE.whip.range, 'frost-nova': 0.7 + SHAPE.nova.far, 'ice-prison': SHAPE.cage.far,
 }

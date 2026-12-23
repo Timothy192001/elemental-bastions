@@ -1,4 +1,4 @@
-// Trial 2 "Stone and Tide": how the fourteen moves are pressed, on a keyboard, a controller and a phone.
+// Trial 2 "Stone and Tide": how the eighteen moves are pressed, on a keyboard, a controller and a phone.
 //
 // The first part is pure (no DOM, tested in bending-input.test.ts): which key is which move, what a controller's
 // shoulder and face button mean together, what every button is called on the device in use. The class at the end
@@ -11,7 +11,7 @@
 // `take().punch` and `take().jump` are the same presses seen here, for the Break-Free.
 
 import type { BendDeny } from './bending.ts'
-import { BEND_MOVES, BEND_ORDER, FAMILY_NAME, familyMoves, type BendFamily, type BendMoveId } from './bending-moves.ts'
+import { BEND_MOVES, BEND_ORDER, FAMILY_NAME, familyMoves, inStance, type BendFamily, type BendMoveId, type BendStance } from './bending-moves.ts'
 import { BUTTON, PAD_NAMES, type PadStyle } from './gamepad.ts'
 
 export type BendDevice = 'keys' | 'pad' | 'touch'
@@ -20,7 +20,8 @@ export type BendDevice = 'keys' | 'pad' | 'touch'
 
 /**
  * KeyboardEvent.code (the key's place, so it works on every layout): the first is the one shown. Earth is on the number
- * row, Stone and Water under the left hand beside WASD; the rest of the number row is a second set.
+ * row, Stone and Water under the left hand beside WASD; the rest of the number row is a second set. Ice is on Water's
+ * keys: the stance (`STANCE_KEY`) says which of the two they bend.
  */
 export const BEND_KEYS: Record<BendMoveId, readonly string[]> = {
   splitstone: ['Digit1'],
@@ -33,17 +34,26 @@ export const BEND_KEYS: Record<BendMoveId, readonly string[]> = {
   dodge: ['KeyV', 'Digit8'],
   'stone-kick': ['KeyG'],
   'water-jet': ['KeyQ', 'Digit9'],
-  'ice-wall': ['KeyE', 'Digit0'],
-  'ice-spikes': ['KeyR', 'Minus'],
+  'water-wall': ['KeyE', 'Digit0'],
+  'water-whip': ['KeyR', 'Minus'],
   'tidal-rush': ['KeyF', 'Equal'],
   'water-spout': ['KeyT'],
+  'ice-spikes': ['KeyQ', 'Digit9'],
+  'ice-wall': ['KeyE', 'Digit0'],
+  'frost-nova': ['KeyR', 'Minus'],
+  'ice-prison': ['KeyF', 'Equal'],
   // no key of its own: the Tidal Rush key or Space, while held
   'break-free': [],
 }
 
-const KEY_TO_MOVE = new Map<string, BendMoveId>()
-for (const id of BEND_ORDER) for (const code of BEND_KEYS[id]) KEY_TO_MOVE.set(code, id)
+/** Water <-> Ice; and Block, held (the right mouse button does it too). */
+export const STANCE_KEY = 'Tab'
+export const BLOCK_KEY = 'KeyK'
 
+const KEY_TO_MOVE = new Map<string, BendMoveId>()
+for (const id of BEND_ORDER) if (BEND_MOVES[id].family !== 'ice') for (const code of BEND_KEYS[id]) KEY_TO_MOVE.set(code, id)
+
+/** The move on a key, in the water stance (`inStance` for the other). */
 export function keyMove(code: string): BendMoveId | null {
   return KEY_TO_MOVE.get(code) ?? null
 }
@@ -59,12 +69,12 @@ export function keyCap(code: string): string {
 
 export type PadShoulder = 'LB' | 'LT' | 'RB' | null
 type HeldShoulder = Exclude<PadShoulder, null>
-/** (RT is the fifth: Stone's Flying Kick and Water's Water Spout; with no shoulder it punches) */
+/** (RT is the fifth: Stone's Flying Kick and Water's Water Spout; with no shoulder it is Block) */
 export type PadFace = 'A' | 'B' | 'X' | 'Y' | 'RT'
 
 export const PAD_FACES: readonly PadFace[] = ['A', 'B', 'X', 'Y', 'RT']
 /** Hold this shoulder for that family. */
-export const SHOULDER_OF: Record<BendFamily, HeldShoulder> = { earth: 'LB', stone: 'LT', water: 'RB' }
+export const SHOULDER_OF: Record<BendFamily, HeldShoulder> = { earth: 'LB', stone: 'LT', water: 'RB', ice: 'RB' }
 const FAMILY_OF: Record<HeldShoulder, BendFamily> = { LB: 'earth', LT: 'stone', RB: 'water' }
 /** The two moves that also have a face button of their own, with no shoulder held. */
 export const PAD_ALONE: Partial<Record<BendMoveId, PadFace>> = { dodge: 'B', 'slab-shot': 'Y' }
@@ -73,7 +83,7 @@ const FACE_AT: Record<PadFace, number> = { A: BUTTON.a, B: BUTTON.b, X: BUTTON.x
 const SHOULDER_AT: Record<HeldShoulder, number> = { LB: BUTTON.lb, LT: BUTTON.lt, RB: BUTTON.rb }
 const SHOULDERS: readonly HeldShoulder[] = ['LB', 'LT', 'RB']
 
-/** A newly pressed face button with a shoulder held is that family's move 1-5; with none it is null: the plain
+/** A newly pressed face button with a shoulder held is that family's move 1-5 (Water's; `inStance` for Ice's); with none it is null: the plain
  * A jump / X punch / B Dodge / Y Slab Shot (`stepBendPad`). */
 export function padMove(shoulder: PadShoulder, face: PadFace): BendMoveId | null {
   if (!shoulder) return null
@@ -102,6 +112,10 @@ export interface BendPadStep {
   /** ... and is being held */
   punchHeld: boolean
   jumpHeld: boolean
+  /** RT with no shoulder: Block */
+  blockHeld: boolean
+  /** the right stick clicked: Water <-> Ice */
+  stance: boolean
 }
 
 /**
@@ -110,7 +124,7 @@ export interface BendPadStep {
  * held from the move they were about to make: A is Break-Free all the same, and so is Tidal Rush.
  */
 export function stepBendPad(s: BendPadState, down: readonly boolean[], prev: readonly boolean[], caught = false): BendPadStep {
-  const out: BendPadStep = { moves: [], punch: false, jump: false, punchHeld: false, jumpHeld: false }
+  const out: BendPadStep = { moves: [], punch: false, jump: false, punchHeld: false, jumpHeld: false, blockHeld: false, stance: false }
   s.held = s.held.filter((h) => down[SHOULDER_AT[h]])
   for (const h of SHOULDERS) if (down[SHOULDER_AT[h]] && !s.held.includes(h)) s.held.push(h)
   s.shoulder = s.held[s.held.length - 1] ?? null
@@ -123,10 +137,12 @@ export function stepBendPad(s: BendPadState, down: readonly boolean[], prev: rea
       s.taken[face] = true
       out.moves.push(id)
     } else if (face === 'A') out.jump = true
-    else if (face === 'X' || face === 'RT') out.punch = true
-    else out.moves.push(face === 'B' ? 'dodge' : 'slab-shot')
+    else if (face === 'X') out.punch = true
+    else if (face !== 'RT') out.moves.push(face === 'B' ? 'dodge' : 'slab-shot')
   }
-  out.punchHeld = (!!down[BUTTON.rt] && !s.taken.RT) || (!!down[BUTTON.x] && !s.taken.X)
+  out.punchHeld = !!down[BUTTON.x] && !s.taken.X
+  out.blockHeld = !!down[BUTTON.rt] && !s.taken.RT && !s.shoulder
+  out.stance = !!down[BUTTON.r3] && !prev[BUTTON.r3]
   out.jumpHeld = !!down[BUTTON.a] && !s.taken.A
   return out
 }
@@ -135,9 +151,10 @@ export function stepBendPad(s: BendPadState, down: readonly boolean[], prev: rea
 export function padCaps(id: BendMoveId, style: PadStyle): { shoulder: string; face: string; alone: string | null } {
   const n = PAD_NAMES[style]
   const face = (f: PadFace): string => n[f.toLowerCase() as 'a' | 'b' | 'x' | 'y' | 'rt']
-  for (const h of SHOULDERS) {
-    const i = familyMoves(FAMILY_OF[h]).indexOf(id)
-    if (i < 0) continue
+  const family = BEND_MOVES[id].family
+  const i = familyMoves(family).indexOf(id)
+  if (i >= 0) {
+    const h = SHOULDER_OF[family]
     const own = PAD_ALONE[id]
     return { shoulder: n[h.toLowerCase() as 'lb' | 'lt' | 'rb'], face: face(PAD_FACES[i]), alone: own ? face(own) : null }
   }
@@ -146,7 +163,7 @@ export function padCaps(id: BendMoveId, style: PadStyle): { shoulder: string; fa
 
 // ---- where the phone's buttons sit ----------------------------------------------------------------------------------
 
-export type PhoneSpot = 'punch' | 'jump' | 'dodge' | 'm0' | 'm1' | 'm2' | 'm3' | 'm4' | 'earth' | 'stone' | 'water' | 'free'
+export type PhoneSpot = 'punch' | 'jump' | 'dodge' | 'm0' | 'm1' | 'm2' | 'm3' | 'm4' | 'block' | 'earth' | 'stone' | 'water' | 'free'
 
 /** A button: its middle, measured left (x) and up (y) from the bottom right corner of the usable screen, and its size. */
 export interface PhoneRect {
@@ -159,7 +176,7 @@ export interface PhoneRect {
 
 /**
  * The right thumb's buttons at size 1, in px. Punch keeps the corner and Jump the place left of it, where they always
- * were. Dodge has its own place between them, one roll of the thumb from Punch, whichever family is chosen. The other
+ * were. Block (held) stands at the outer end of the arc. Dodge has its own place between them, one roll of the thumb from Punch, whichever family is chosen. The other
  * moves of the family lie in an arc round those three (`m4`: Water's fifth, outside the arc); the family tabs go up the right edge over Punch. `free` is the
  * big Break Free button, over the moves (which do nothing while held).
  */
@@ -172,6 +189,7 @@ export const PHONE_PAD: Record<PhoneSpot, PhoneRect> = {
   m2: { x: 188, y: 180, w: 68, h: 62, round: false },
   m3: { x: 112, y: 195, w: 68, h: 62, round: false },
   m4: { x: 288, y: 75, w: 68, h: 62, round: false },
+  block: { x: 288, y: 146, w: 66, h: 66, round: true },
   earth: { x: 38, y: 127, w: 64, h: 46, round: false },
   stone: { x: 38, y: 179, w: 64, h: 46, round: false },
   water: { x: 38, y: 231, w: 64, h: 46, round: false },
@@ -215,9 +233,17 @@ export function breakingLine(held: 'ice' | 'stun'): string {
  */
 export function bendHint(device: BendDevice, style: PadStyle): string {
   const n = PAD_NAMES[style]
-  if (device === 'touch') return 'Left thumb runs, drag on the right to look. The tabs change your moves; Dodge is always there.'
-  if (device === 'pad') return `Hold ${n.lb}, ${n.lt} or ${n.rb} and press a face button (or ${n.rt}) for a move. With none held: ${n.a} jumps, ${n.b} dodges, ${n.x} punches, ${n.y} throws a slab.`
-  return 'WASD runs, Shift sprints, the mouse looks. Click punches, Space jumps. Every key below is one move.'
+  if (device === 'touch') return 'Left thumb runs, drag on the right to look. The tabs change your moves; tap Water again for Ice. Hold Block to guard.'
+  if (device === 'pad') return `Hold ${n.lb}, ${n.lt} or ${n.rb} and press a button for a move. Alone, ${n.a} jumps, ${n.b} dodges, ${n.x} punches, ${n.y} throws, ${n.rt} blocks. ${n.r3}: Water or Ice.`
+  return 'WASD runs, Shift sprints. Click punches, hold the right button to block, Space jumps. Tab turns Water to Ice.'
+}
+
+/** What the stance is switched with, and what Block is held with. */
+export function stanceWord(device: BendDevice, style: PadStyle): string {
+  return device === 'touch' ? 'Tapping the Water tab again' : device === 'pad' ? PAD_NAMES[style].r3 : 'Tab'
+}
+function blockWord(device: BendDevice, style: PadStyle): string {
+  return device === 'touch' ? 'the Block button' : device === 'pad' ? PAD_NAMES[style].rt : 'K or the right mouse button'
 }
 
 /** The "?" card in Trial 2: what to do, then every move with the button it is on. */
@@ -232,6 +258,10 @@ export function bendGuide(device: BendDevice, style: PadStyle): [label: string, 
     ['Goal:', 'Knock the other bender out. A move costs stamina, and stamina comes back between moves.'],
     ['Controls:', bendHint(device, style)],
     ...BEND_ORDER.map((id): [string, string] => [`${BEND_MOVES[id].name} (${button(id)}):`, BEND_MOVES[id].note]),
+    ['Water and Ice:', `One set of buttons, two stances. ${stanceWord(device, style)} turns Water to Ice and back.`],
+    ['Block:', `Hold ${blockWord(device, style)}: your element takes what comes from the front, and your stamina pays for it. Raised at the last moment it throws a blow off. What comes up under your feet goes past it.`],
+    ['Walls:', 'With a wall of yours standing, press its button again: it goes at them.'],
+    ['In the air:', 'Jump twice to flip the way you push. Then Punch dives into the ground, and Jump held rides your element for as long as your stamina lasts.'],
     ['Cover:', 'Walls stop what flies at them, yours and theirs alike, until they break. What runs along the ground goes under your own.'],
     ['Ice:', `${heldLine('ice', device, style)}.`],
   ]
@@ -252,11 +282,12 @@ export interface BendPadHolds {
   attack: boolean
   jump: boolean
   jumpEdge: boolean
+  block: boolean
 }
 
 /** What this needs of the game's Input (input.ts). */
 export interface BendHost {
-  /** on: the keys and pad buttons of the fourteen moves no longer do their usual jobs */
+  /** on: the keys and pad buttons of the eighteen moves no longer do their usual jobs */
   bending: boolean
   /** hears the controller each time Input reads it in a fight, real or the test hook's; `moved` = a stick is pushed */
   bendPad: ((down: readonly boolean[], prev: readonly boolean[], moved: boolean) => BendPadHolds) | null
@@ -298,6 +329,13 @@ export class BendInput {
   /** held, or free again only a moment ago (the HUD sets it): the Break-Free buttons do nothing else, so the last tap of
    * a hurried hand does not throw a Tidal Rush nobody wanted */
   caught = false
+  /** what the Water buttons bend now (the runner keeps it the same as the fighter's own) */
+  stance: BendStance = 'water'
+  /** the phone's Block button is under a finger (bending-hud.ts) */
+  blockTouch = false
+  private rightDown = false
+  private kDown = false
+  private padBlock = false
   /** goes up when a key turns out to be called something else on this keyboard */
   capsN = 0
 
@@ -316,18 +354,26 @@ export class BendInput {
     this.queue.length = 0
     this.pad = newBendPad()
     this.caught = false
+    this.letGo()
+    if (on) this.stance = 'water'
     if (on === this.on) return
     this.on = on
     if (on) {
       this.last = host?.padActive ? 'pad' : touchScreen() ? 'touch' : 'keys'
       // capture phase: before the move wheel (Z), the target switch (X) and Input itself hear the key
       window.addEventListener('keydown', this.onKey, true)
+      window.addEventListener('keyup', this.onKeyUp, true)
       window.addEventListener('mousedown', this.onMouse, true)
+      window.addEventListener('mouseup', this.onMouseUp, true)
+      window.addEventListener('blur', this.letGo)
       window.addEventListener('pointerdown', this.onPointer, true)
       this.readLayout()
     } else {
       window.removeEventListener('keydown', this.onKey, true)
+      window.removeEventListener('keyup', this.onKeyUp, true)
       window.removeEventListener('mousedown', this.onMouse, true)
+      window.removeEventListener('mouseup', this.onMouseUp, true)
+      window.removeEventListener('blur', this.letGo)
       window.removeEventListener('pointerdown', this.onPointer, true)
     }
   }
@@ -337,6 +383,16 @@ export class BendInput {
     if (!this.on) return
     this.asked = id
     this.add(id)
+  }
+
+  /** Water <-> Ice. */
+  toggleStance(): void {
+    if (this.on) this.stance = this.stance === 'water' ? 'ice' : 'water'
+  }
+
+  /** Block is being held, on whatever it is held. */
+  get blocking(): boolean {
+    return this.on && (this.rightDown || this.kDown || this.padBlock || this.blockTouch)
   }
 
   /** The presses since the last call, in order. Once per game step; empties the queue. */
@@ -371,6 +427,16 @@ export class BendInput {
     this.setActive(false)
   }
 
+  private letGo = (): void => {
+    this.rightDown = this.kDown = this.padBlock = this.blockTouch = false
+  }
+
+  /** A key or a face button of the shared set: the move it means in this stance. */
+  private pressed(id: BendMoveId): void {
+    const to = inStance(id, this.stance)
+    if (to) this.push(to)
+  }
+
   private add(what: BendMoveId | 'punch' | 'jump'): void {
     this.queue.push({ what, at: performance.now() })
   }
@@ -385,17 +451,34 @@ export class BendInput {
     if (id) {
       e.preventDefault()
       e.stopImmediatePropagation()
-      if (!e.repeat) this.push(this.caught && id === 'tidal-rush' ? 'break-free' : id)
+      if (!e.repeat) this.push(this.caught && id === 'tidal-rush' ? 'break-free' : inStance(id, this.stance) ?? id)
+      return
+    }
+    if (e.code === STANCE_KEY) {
+      // (nothing to lock on to here: every move finds the foe by itself)
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      if (!e.repeat) this.toggleStance()
       return
     }
     if (e.repeat) return
+    if (e.code === BLOCK_KEY) this.kDown = true
     if (e.code === 'KeyJ') this.add('punch')
     else if (e.code === 'Space') this.add('jump')
+  }
+
+  private onKeyUp = (e: KeyboardEvent): void => {
+    if (e.code === BLOCK_KEY) this.kDown = false
+  }
+
+  private onMouseUp = (e: MouseEvent): void => {
+    if (e.button === 2) this.rightDown = false
   }
 
   // The mouse punches only once it is caught (the click before that catches it), as in Input.
   private onMouse = (e: MouseEvent): void => {
     if (e.button === 0 && document.pointerLockElement && !cardOpen()) this.add('punch')
+    if (e.button === 2 && document.pointerLockElement && !cardOpen()) this.rightDown = true
   }
 
   // A finger, or the mouse (in a narrow window that works the on-screen buttons too). Punch and Jump are the page's own.
@@ -410,10 +493,12 @@ export class BendInput {
   private onPad = (down: readonly boolean[], prev: readonly boolean[], moved: boolean): BendPadHolds => {
     if (moved || down.some((d, i) => d && !prev[i])) this.last = 'pad'
     const st = stepBendPad(this.pad, down, prev, this.caught)
-    for (const id of st.moves) this.push(id)
+    if (st.stance) this.toggleStance()
+    for (const id of st.moves) this.pressed(id)
+    this.padBlock = st.blockHeld
     if (st.punch) this.add('punch')
     if (st.jump) this.add('jump')
-    return { attack: st.punchHeld, jump: st.jumpHeld, jumpEdge: st.jump }
+    return { attack: st.punchHeld, jump: st.jumpHeld, jumpEdge: st.jump, block: st.blockHeld }
   }
 
   private learn(code: string, name: string): void {

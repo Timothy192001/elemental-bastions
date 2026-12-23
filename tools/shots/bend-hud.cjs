@@ -177,7 +177,7 @@ async function touches(b) {
 
   for (const [tab, names, ids] of [
     ['Stone', ['Earth Block', 'Spikes', 'Stone Ride', 'Dodge'], ['earth-block', 'mountain-spikes', 'stone-ride', 'dodge']],
-    ['Water', ['Water Jet', 'Ice Wall', 'Ice Spikes', 'Tidal Rush', 'Dodge'], ['water-jet', 'ice-wall', 'ice-spikes', 'tidal-rush', 'dodge']],
+    ['Water', ['Water Jet', 'Water Wall', 'Water Whip', 'Tidal Rush', 'Dodge'], ['water-jet', 'water-wall', 'water-whip', 'tidal-rush', 'dodge']],
     ['Earth', ['Splitstone', 'Stone Wall', 'Slab Shot', 'Gauntlets', 'Dodge'], ['splitstone', 'stone-wall', 'slab-shot', 'rock-gauntlets', 'dodge']],
   ]) {
     await fresh()
@@ -190,6 +190,27 @@ async function touches(b) {
     l = await log()
     check(`${tab} tab, then each of its buttons once`, same(l.moves, ids) && l.look === 0, l.moves)
   }
+
+  // the Water tab once more: Ice
+  await fresh()
+  for (let i = 0; i < 2; i++) {
+    await down([1, ...(await at('Water'))])
+    await up(1)
+  }
+  for (const n of ['Ice Spikes', 'Ice Wall', 'Frost Nova', 'Ice Prison']) {
+    await down([1, ...(await at(n))])
+    await up(1)
+  }
+  l = await log()
+  check('the Water tab twice, then each button of Ice once', same(l.moves, ['ice-spikes', 'ice-wall', 'frost-nova', 'ice-prison']), l.moves)
+  await fresh()
+  await down([1, ...(await at('Earth'))])
+  await up(1)
+  await down([1, ...(await at('Block'))])
+  const on = (await log()).guards
+  await up(1)
+  l = await log()
+  check('Block for as long as the thumb is on it', on && !l.guards && l.look === 0 && l.moves.length === 0, l)
 
   await fresh()
   await down([1, ...(await at('Dodge'))], [2, ...(await at('Punch'))])
@@ -257,25 +278,35 @@ async function keys(b) {
   }
   const ALL = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyQ', 'KeyE', 'KeyR', 'KeyF', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal']
   const four = ['splitstone', 'stone-wall', 'slab-shot', 'rock-gauntlets']
-  const rest = ['earth-block', 'mountain-spikes', 'stone-ride', 'dodge', 'water-jet', 'ice-wall', 'ice-spikes', 'tidal-rush']
+  const rest = ['earth-block', 'mountain-spikes', 'stone-ride', 'dodge', 'water-jet', 'water-wall', 'water-whip', 'tidal-rush']
   await p.evaluate(() => lab.reset())
   for (const k of ALL) await tap(k)
   let l = await log()
   check('every key gives its move once', same(l.moves, [...four, ...rest, ...rest]), l.moves)
-  for (const k of ['KeyT', 'KeyG', 'KeyK', 'KeyL', 'KeyU']) await tap(k)
+  await tap('Tab')
+  for (const k of ['KeyQ', 'KeyE', 'KeyR', 'KeyF']) await tap(k)
+  l = await log()
+  check('Tab, and Water\'s keys are Ice\'s', same(l.moves.slice(-4), ['ice-spikes', 'ice-wall', 'frost-nova', 'ice-prison']) && l.locks === 0, l.moves)
+  await tap('Tab')
+  await p.keyboard.down('KeyK')
+  await p.evaluate(() => lab.run(2))
+  const guards = (await log()).guards
+  await p.keyboard.up('KeyK')
+  await p.evaluate(() => lab.run(1))
+  check('K held blocks', guards && !(await log()).guards, guards)
+  for (const k of ['KeyT', 'KeyG', 'KeyL', 'KeyU']) await tap(k)
   l = await log()
   const usual = ['swaps', 'dashes', 'dodges', 'skills', 'switches', 'abilities', 'storms']
   check('none of the usual jobs of those keys is done', usual.every((k) => l[k] === 0) && !l.holds && !(await p.evaluate(() => lab.wheel.isOpen())), l)
   await tap('KeyJ')
   await tap('Space')
-  await tap('Tab')
   l = await log()
-  check('J punches, Space jumps, Tab locks on', l.punches === 1 && l.jumps === 1 && l.jumpEdges === 1 && l.locks === 1, l)
+  check('J punches, Space jumps', l.punches === 1 && l.jumps === 1 && l.jumpEdges === 1, l)
   await p.keyboard.down('KeyW')
   await p.keyboard.down('Shift')
   await tap('KeyE')
   l = await log()
-  check('a move while sprinting: the run goes on', l.forward === 1 && l.sprint && l.moves[l.moves.length - 1] === 'ice-wall', l)
+  check('a move while sprinting: the run goes on', l.forward === 1 && l.sprint && l.moves[l.moves.length - 1] === 'water-wall', l)
   await p.keyboard.up('Shift')
   await p.keyboard.up('KeyW')
   await p.evaluate(() => ((lab.state.frozen = 2), lab.run(1)))
@@ -319,12 +350,12 @@ async function controller(b) {
       { reads, axes },
     )
   await play([])
-  for (const [name, sh, ids] of [['L1', LB, ['splitstone', 'stone-wall', 'slab-shot', 'rock-gauntlets']], ['L2', LT, ['earth-block', 'mountain-spikes', 'stone-ride', 'dodge']], ['R1', RB, ['water-jet', 'ice-wall', 'ice-spikes', 'tidal-rush']]]) {
+  for (const [name, sh, ids] of [['L1', LB, ['splitstone', 'stone-wall', 'slab-shot', 'rock-gauntlets']], ['L2', LT, ['earth-block', 'mountain-spikes', 'stone-ride', 'dodge']], ['R1', RB, ['water-jet', 'water-wall', 'water-whip', 'tidal-rush']]]) {
     const l = await play([A, B, X, Y].flatMap((f) => [[sh], [sh, f], [f]]))
     check(`${name} + each face button: its four moves, no jump, punch, swap, dash or block`, same(l.moves, ids) && !l.jumps && !l.jumpEdges && !l.punches && !l.swaps && !l.dashes && !l.dodges, l)
   }
   let l = await play([[A], [], [B], [], [X], [], [Y], [], [RT]])
-  check('alone: jump, Dodge, punch, Slab Shot, and R2 punches', same(l.moves, ['dodge', 'slab-shot']) && l.jumps === 1 && l.jumpEdges === 1 && l.punches === 2 && !l.dodges, l)
+  check('alone: jump, Dodge, punch, Slab Shot; R2 does not punch', same(l.moves, ['dodge', 'slab-shot']) && l.jumps === 1 && l.jumpEdges === 1 && l.punches === 1 && !l.dodges, l)
   l = await play([[L3], [LT], [LT]], [0, -1, 0.8, 0])
   check('the sticks still walk and look, L3 sprints, L2 is no block', l.look > 0 && !l.holds, l)
   for (const [name, held] of [['nothing', []], ['L1', [LB]], ['L2', [LT]], ['R1', [RB]]]) {
@@ -350,8 +381,11 @@ async function controller(b) {
     )
     check(`cross breaks free with ${name} held, as the screen says, and a second press is no move and no jump`, got.id === 'break-free' && !['splitstone', 'earth-block', 'water-jet'].includes(got.after) && !got.jumps && got.moves.every((m) => m === 'break-free'), got)
   }
-  l = await play([[R3]])
-  check('R3 locks on', l.locks === 1 && !l.storms, l)
+  l = await play([[R3], [], [RB], [RB, X]])
+  check('R3 turns Water to Ice: no lock-on, no storm', !l.locks && !l.storms && same(l.moves, ['frost-nova']), l)
+  await play([[RT], [RT]])
+  await p.evaluate((RT) => ((lab.input.padScript.buttons = Array.from({ length: 17 }, (_, i) => i === RT)), lab.run(2)), RT)
+  check('R2 held blocks', await p.evaluate(() => lab.log.guards), null)
   check('the device is pad', (await p.evaluate(() => lab.bend.device())) === 'pad')
   await p.evaluate(() => lab.play(false))
   l = await play([[LB], [], [RB], [], [B], [], [A], []])

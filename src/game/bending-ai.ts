@@ -11,13 +11,13 @@
 // (`BendState.want`), only at what a body and the field show.
 //
 // The brain takes its list of moves, so the same one drives the water fighter and, in the balance runs, a fighter
-// with all fourteen. It only asks for things (`AiOut`); whoever owns the bodies walks them and presses the moves.
+// with all eighteen. It only asks for things (`AiOut`); whoever owns the bodies walks them and presses the moves.
 
-import { BEND_MOVES, FPS, markDelay, markFrame, type BendMark, type BendMoveId } from './bending-moves.ts'
+import { BEND_MOVES, FPS, WALL_MOVES, markDelay, markFrame, type BendMark, type BendMoveId } from './bending-moves.ts'
 import { COMBO } from './bending-combos.ts'
 import { FOLLOWS } from './bending-follow.ts'
 import { BENDING, armoured, denies, followNow, isHeld, released, untouchable, type BendCtx, type BendState } from './bending.ts'
-import { SHAPE, coverBetween, inFrame, isCover, meets, mulberry, newBendWorld, type BendThing, type BendWorld } from './bending-world.ts'
+import { SHAPE, coverBetween, inFrame, isCover, isFlung, meets, mulberry, newBendWorld, type BendThing, type BendWorld } from './bending-world.ts'
 import type { Difficulty } from './bot-skill.ts'
 
 // ---- what it is told, and what it answers ----------------------------------------------------------------------
@@ -61,10 +61,12 @@ export interface AiOut {
   pressZ: number
   punch: boolean
   jump: boolean
+  /** Block is held */
+  guard: boolean
 }
 
 export function newAiOut(): AiOut {
-  return { x: 0, z: 0, sprint: false, press: null, pressX: 0, pressZ: 0, punch: false, jump: false }
+  return { x: 0, z: 0, sprint: false, press: null, pressX: 0, pressZ: 0, punch: false, jump: false, guard: false }
 }
 
 // ---- how good it is --------------------------------------------------------------------------------------------
@@ -106,6 +108,8 @@ export interface BendAiTune {
   wall: number
   /** chance to meet what comes with something solid, when there is time for it, rather than with its feet */
   cover: number
+  /** chance to hold Block against what comes, where that helps */
+  block: number
   /** how fond it is of stepping in to use its fists, and how many punches it throws */
   fists: number
   blows: Range
@@ -117,15 +121,15 @@ export interface BendAiTune {
 export const BEND_AI: Record<Difficulty, BendAiTune> = {
   recruit: {
     react: [0.32, 0.52], read: 0.15, answer: 0.4, learn: 0.15, slip: 0.2, respect: 0.3, gap: [0.9, 2], least: 1.3, patience: [0.6, 1.45], follow: 0.15, chain: 1,
-    open: [0.9, 1.4], free: [0.9, 1.2], noise: 0.8, keep: 8, wall: 0.3, cover: 0.5, fists: 0.65, blows: [1, 2], pace: [0.3, 0.6],
+    open: [0.9, 1.4], free: [0.9, 1.2], noise: 0.8, keep: 8, wall: 0.3, cover: 0.5, block: 0.3, fists: 0.65, blows: [1, 2], pace: [0.3, 0.6],
   },
   samurai: {
     react: [0.2, 0.34], read: 0.32, answer: 0.52, learn: 0.4, slip: 0.1, respect: 0.65, gap: [0.35, 1.2], least: 0.95, patience: [0.8, 2], follow: 0.55, chain: 2,
-    open: [0.5, 0.8], free: [0.6, 0.95], noise: 0.5, keep: 14, wall: 0.55, cover: 0.5, fists: 0.65, blows: [1, 3], pace: [0.45, 0.85],
+    open: [0.5, 0.8], free: [0.6, 0.95], noise: 0.5, keep: 14, wall: 0.55, cover: 0.5, block: 0.25, fists: 0.65, blows: [1, 3], pace: [0.45, 0.85],
   },
   shogun: {
     react: [0.15, 0.24], read: 0.55, answer: 0.72, learn: 0.7, slip: 0.06, respect: 0.85, gap: [0.15, 0.8], least: 0.75, patience: [0.6, 1.8], follow: 0.8, chain: 3,
-    open: [0.25, 0.45], free: [0.4, 0.65], noise: 0.3, keep: 18, wall: 0.75, cover: 0.3, fists: 0.65, blows: [2, 3], pace: [0.6, 1],
+    open: [0.25, 0.45], free: [0.4, 0.65], noise: 0.3, keep: 18, wall: 0.75, cover: 0.3, block: 0.25, fists: 0.65, blows: [2, 3], pace: [0.6, 1],
   },
 }
 
@@ -152,10 +156,13 @@ export const BEND_HOME: Partial<Record<BendMoveId, AiHome>> = {
   'stone-ride': { hold: [6, 8.5], reach: [4.5, 11], like: 0.7, least: 0.42 },
   'stone-kick': { hold: [2.6, 4.4], reach: [1.2, 5.2], like: 1 },
   'water-spout': { hold: [3.5, 8], reach: [1.6, 9.5], like: 0.75, least: 0.45 },
+  'water-whip': { hold: [2.4, 4.4], reach: [0.6, 5.4], like: 1 },
+  'frost-nova': { hold: [1.5, 3.4], reach: [0.5, 4], like: 0.9, least: 0.4 },
+  'ice-prison': { hold: [3.5, 7.5], reach: [1.6, 8.6], like: 0.6, least: 0.42 },
 }
 
 /** The walls: what it puts up when it is tired or under fire. */
-const WALLS: readonly BendMoveId[] = ['ice-wall', 'stone-wall']
+const WALLS: readonly BendMoveId[] = ['ice-wall', 'stone-wall', 'water-wall']
 
 export type AiPhase =
   | 'measure' // keeps its distance, circles, waits for its moment
@@ -171,7 +178,7 @@ interface Seen {
   at: number
   /** it has taken it in: the feet get out of the way too */
   aware: boolean
-  answer: BendMoveId | 'jump' | 'step' | null
+  answer: BendMoveId | 'jump' | 'step' | 'guard' | null
   done: boolean
   slip: number
   /** it holds its own attack back until this has passed */
@@ -225,6 +232,9 @@ export interface BendAi {
   icedAt: number
   /** how much it has been shot at lately (health share, fades) */
   fire: number
+  /** seconds it goes on holding Block, and the wall it has thought of sending off */
+  guardT: number
+  sent: number
   seen: Map<number, Seen>
   /** the last thing noticed of each move: the parts of one cast are one thing to a person */
   flock: Partial<Record<BendMoveId, { t: number; seen: Seen }>>
@@ -265,7 +275,7 @@ export function newBendAi(skill: Difficulty, moves: readonly BendMoveId[], seed:
   return {
     skill, tune, moves, home: BEND_HOME, rnd, t: 0, phase: 'measure', phaseT: 0, why: 'none', plan: null, planT: 0, patience: 1, hold: 9, round, sway: round,
     pace: 0.5, roundT: 1 + rnd(), gapT: 0.7 + lerp(tune.gap, rnd()), leastT: 0, openT: 0, chain: 0, followT: 0, riposte: false, parry: null, blows: 0, punchT: 0, used: {},
-    last: null, strike: null, freeAt: -1, icedAt: -1, fire: 0, seen: new Map(), flock: {}, foeSerial: -1, habit: {}, foeAt: -9, beat: 3, punished: -1, went: -1, foeHp: 1, myHp: 1, hx: 0, hz: 1,
+    last: null, strike: null, freeAt: -1, icedAt: -1, fire: 0, guardT: 0, sent: -1, seen: new Map(), flock: {}, foeSerial: -1, habit: {}, foeAt: -9, beat: 3, punished: -1, went: -1, foeHp: 1, myHp: 1, hx: 0, hz: 1,
     stuckT: 0, lastX: 0, lastZ: 0, clearT: 0, hideX: 0, hideZ: 0, eyes: newBendWorld(seed),
   }
 }
@@ -336,7 +346,7 @@ function runs(t: BendThing, me: AiSide, x: number, z: number, dx: number, dz: nu
 
 /** What a thing of the other side is about to do to the fighter, or null. */
 export function dangerOf(t: BendThing, me: AiSide): Danger | null {
-  if (t.phase === 'end') return null
+  if (t.phase === 'end' || t.power === 0) return null
   const S = SHAPE
   const fx = Math.sin(t.yaw)
   const fz = Math.cos(t.yaw)
@@ -357,6 +367,11 @@ export function dangerOf(t: BendThing, me: AiSide): Danger | null {
       const p = inFrame(t, me.x, me.z)
       if (Math.abs(p.across) > t.half + BODY || Math.abs(p.along) > t.deep + BODY + 0.3) return null
       return { key: t.id, move: t.move, time: Math.max(0, -t.pt), dx: fx, dz: fz, off: p.across, reach: t.half + BODY, jump: t.high * 0.5, breaks: S.spikes.breaks }
+    }
+    case 'wall':
+    case 'icewall': {
+      const s = isFlung(t) ? S.shove[t.move] : undefined
+      return s ? runs(t, me, t.x, t.z, t.vx / speed, t.vz / speed, speed, s.range - t.len, t.half + BODY, t.deep + BODY, s.breaks) : null
     }
     default: return null
   }
@@ -386,15 +401,24 @@ export function windupOf(foe: AiSide, me: AiSide): Danger | null {
       case 'earth-block': return comes('wave1', 0, C.pillar.far + C.pillar.half, 99, C.pillar.half + BODY, S.spikes.breaks)
       case 'rock-gauntlets': return comes('uppercut', 0, C.hook.ahead + C.hook.r + BODY, 99, 2, Infinity)
       case 'stone-ride': return comes('stomp', 0, C.stomp.r + BODY, 99, 3, Infinity)
-      case 'stone-wall': return comes('push', 2.2, 14, S.burst.speed, 1.5, S.shard.breaks * 3)
+      case 'stone-wall':
+      case 'water-wall':
+      case 'ice-wall': {
+        const s = S.shove[id]!
+        return comes('push', 2.2, s.range + 2, s.speed, 2, s.breaks)
+      }
+      case 'water-whip': return comes('lash', 0, C.lash.run + BODY, 99, 3, S.whip.breaks * C.lash.power)
+      case 'ice-prison': return foe.bend.frozen < 0 ? null : comes('burst', 0.7, S.nova.run + 1, S.iceline.speed, 3, S.iceline.breaks, S.iceline.high * 0.6)
       case 'water-jet': return comes('jet', 0, S.jet.range, S.jet.speed, 0.8, S.jet.breaks * 4)
-      case 'ice-wall': return comes('burst', S.icewall.off, C.nova.far + S.icewall.off, S.iceline.speed, 1.5, S.iceline.breaks * 3, S.iceline.high * 0.6)
       case 'ice-spikes': return comes('wave1', 1.4, S.iceline.range + 1.4, S.iceline.speed, 2.2, S.iceline.breaks * 3, S.iceline.high * 0.6)
       case 'tidal-rush': return comes('surge', 2.6 + S.tide.step, S.tide.range + 4, S.tide.speed, S.tide.half * C.tsunami.size + BODY, S.tide.breaks * C.tsunami.power)
       default: return null
     }
   }
   switch (id) {
+    case 'water-whip': return comes('lash', 0, S.whip.range + BODY, 99, 3, S.whip.breaks)
+    case 'frost-nova': return comes('burst', 0.7, S.nova.far, S.iceline.speed, 2, S.iceline.breaks * 2, S.iceline.high * 0.6)
+    case 'ice-prison': return comes('freeze', 0, S.cage.far + S.cage.r, 99, S.cage.r + BODY, Infinity)
     case 'slab-shot': return comes('launch', 2.3, 24, S.slab.speed, S.slab.r + BODY, S.slab.breaks)
     case 'splitstone': return comes('split', 2.5, 4.6, S.half.speed, 1.6, S.half.breaks)
     case 'earth-block': return comes('push', 1.9, 6.4, S.face.speed, S.face.half + BODY, S.face.breaks)
@@ -418,6 +442,9 @@ export function landsIn(s: BendState, id: BendMoveId, d: number): number {
   const after = (mark: BendMark, from = 0, speed = 99): number => markDelay(s.book[id], mark) + Math.max(0, d - from) / speed
   switch (id) {
     case 'water-jet': return after('jet', 1, S.jet.speed)
+    case 'water-whip': return after('lash') + S.whip.swing / 2
+    case 'frost-nova': return after('burst', 0.7, S.iceline.speed)
+    case 'ice-prison': return after('freeze')
     case 'ice-spikes': return after('wave1', 1.4, S.iceline.speed)
     case 'tidal-rush': return after('surge', 2.6 + S.tide.step, S.tide.speed)
     case 'stone-kick': return after('kick')
@@ -443,6 +470,9 @@ export function worth(s: BendState, id: BendMoveId, d: number): number {
     }
     case 'ice-spikes': return d < 13 ? S.iceline.damage * 3 + 8 : 0 // ... and what the ice is good for
     case 'tidal-rush': return d < S.tide.range + 2.5 ? S.tide.damage : 0
+    case 'water-whip': return d < S.whip.range + BODY ? S.whip.damage : 0
+    case 'frost-nova': return d < S.nova.run ? S.iceline.damage + 10 : d < S.nova.far ? S.iceline.damage : 0
+    case 'ice-prison': return d > S.cage.near - 0.6 && d < S.cage.far + 1 ? S.cage.damage + 16 : 0 // (the ice is the point of it)
     case 'slab-shot': return d < 22 ? S.slab.damage : 0
     case 'splitstone': return d < 3.1 ? S.half.damage * 2 : 0 // further off the halves go by on either side
     case 'rock-gauntlets': return d < 3.4 ? S.uppercut.damage + S.hammer.damage : d < 4.6 ? S.hammer.damage : 0
@@ -459,8 +489,9 @@ export function worth(s: BendState, id: BendMoveId, d: number): number {
 
 export function stepBendAi(ai: BendAi, v: AiView, dt: number, out: AiOut): AiOut {
   out.x = out.z = out.pressX = out.pressZ = 0
-  out.sprint = out.punch = out.jump = false
+  out.sprint = out.punch = out.jump = out.guard = false
   out.press = null
+  ai.guardT -= dt
   ai.t += dt
   ai.eyes.things = v.things as BendThing[]
   ai.gapT -= dt
@@ -500,6 +531,13 @@ export function stepBendAi(ai: BendAi, v: AiView, dt: number, out: AiOut): AiOut
   }
 
   const danger = defend(ai, v, out)
+  if (ai.guardT > 0 && !out.press && !out.jump && released(v.me.bend)) {
+    // behind its guard until that has passed
+    out.guard = true
+    walk(ai, v, null, dt, out)
+    out.sprint = false
+    return out
+  }
   if (!out.press && !out.jump) goOn(ai, v, out)
   if (!out.press && !out.jump) attack(ai, v, danger, out)
   walk(ai, v, danger, dt, out)
@@ -508,7 +546,7 @@ export function stepBendAi(ai: BendAi, v: AiView, dt: number, out: AiOut): AiOut
 
 /** How near the foe must be for a move's follow-up to be worth it (m). */
 const GO_ON: Partial<Record<BendMoveId, number>> = {
-  splitstone: 8, 'stone-wall': 7, 'slab-shot': 20, 'rock-gauntlets': 3, 'earth-block': 8, 'mountain-spikes': 15, 'stone-ride': 3.6,
+  splitstone: 8, 'stone-wall': 9, 'water-wall': 8, 'water-whip': 6.2, 'ice-prison': 9, 'slab-shot': 20, 'rock-gauntlets': 3, 'earth-block': 8, 'mountain-spikes': 15, 'stone-ride': 3.6,
   'water-jet': 13, 'ice-wall': 9.5, 'ice-spikes': 11, 'tidal-rush': 13,
 }
 
@@ -654,19 +692,32 @@ function coverTime(s: BendState, id: BendMoveId, breaks: number): Range {
   if (id === 'stone-wall') return [markDelay(p, 'rise') + 0.05, 8]
   // the water stops little until it has frozen
   if (id === 'ice-wall') return [markDelay(p, breaks > SHAPE.icewall.wet ? 'freeze' : 'rise') + 0.05, 8]
+  if (id === 'water-wall') return breaks < SHAPE.waterwall.hp ? [markDelay(p, 'rise') + 0.05, 5] : [Infinity, 0]
   if (id === 'splitstone') return [markDelay(p, 'raise') + 0.03, markDelay(p, 'split') - 0.02]
   if (id === 'earth-block') return [markDelay(p, 'raise') + 0.03, markDelay(p, 'push') - 0.02]
   return [Infinity, 0]
 }
 
-const COVERS: readonly BendMoveId[] = ['earth-block', 'splitstone', 'stone-wall', 'ice-wall']
+const COVERS: readonly BendMoveId[] = ['earth-block', 'splitstone', 'stone-wall', 'ice-wall', 'water-wall']
+
+/** Whether a wall is the one to put up now: who has two kinds of them takes them in turn, and not one right after the other. */
+function wallTurn(ai: BendAi, id: BendMoveId): boolean {
+  if (!WALLS.includes(id)) return true
+  const mine = WALLS.filter((w) => ai.moves.includes(w))
+  if (mine.length < 2) return true
+  const at = (w: BendMoveId): number => ai.used[w] ?? -99
+  return mine.every((w) => w === id || (ai.t - at(w) > BEND_MOVES[id].cooldown && (at(w) > at(id) || (at(w) === at(id) && id === mine[0]))))
+}
+
+/** What comes up out of the ground under them: no Block helps. */
+const UNDER: readonly BendMoveId[] = ['water-spout', 'ice-prison']
 
 /** What to do about a danger: cover while there is time for it, a hop over what runs along the ground, else a dodge. */
 function choose(ai: BendAi, v: AiView, g: Danger): NonNullable<Seen['answer']> {
   const me = v.me
   if (g.breaks < Infinity && ai.leastT <= 0) {
     for (const id of COVERS) {
-      if (!can(ai, me, id)) continue
+      if (!can(ai, me, id) || !wallTurn(ai, id)) continue
       const [from, to] = coverTime(me.bend, id, g.breaks)
       const held = to < 2
       if (g.time < from + (held ? 0 : 0.03) || (held && (g.time > to + 0.6 || SHAPE[id === 'splitstone' ? 'wedge' : 'face'].hp < g.breaks))) continue
@@ -674,6 +725,7 @@ function choose(ai: BendAi, v: AiView, g: Danger): NonNullable<Seen['answer']> {
     }
   }
   if (g.jump > 0 && g.jump < 1.05 && me.grounded && released(me.bend) && g.time > 0.2 && ai.rnd() < 0.4) return 'jump'
+  if (!UNDER.includes(g.move) && me.bend.open <= 0 && me.bend.stamina > 25 && ai.rnd() < ai.tune.block * (me.bend.cd.dodge > g.time ? 2.5 : 1)) return 'guard'
   return ai.moves.includes('dodge') ? 'dodge' : 'step'
 }
 
@@ -682,6 +734,13 @@ function answer(ai: BendAi, v: AiView, g: Danger, s: Seen, out: AiOut): void {
   if (s.done) return
   if (s.answer === null) s.answer = choose(ai, v, g)
   if (s.answer === 'step') return
+  if (s.answer === 'guard') {
+    // up a moment before it is there; good timing throws it off
+    if (g.time > 0.12 + Math.abs(s.slip) * 2) return
+    ai.guardT = g.time + 0.35
+    s.done = true
+    return
+  }
   if (s.answer === 'jump') {
     // off the ground just before the first of it is there
     if (g.time > 0.25 + s.slip * 0.5) return
@@ -823,6 +882,7 @@ function choosePlan(ai: BendAi, v: AiView): void {
     let w = home.like * (0.2 + 0.8 * fresh(ai, id, 4 + m.cooldown * 1.5))
     if (s.stamina + 20 < m.cost + T.keep) w *= 0.3
     w *= 1 - Math.min(0.5, Math.max(0, home.hold[0] - k.d, k.d - home.hold[1]) / 14)
+    if (id === 'ice-prison') w *= v.foe.bend.grace > 0.6 ? 0.2 : 1
     if (id === 'ice-spikes') w *= v.foe.bend.grace > 1 ? 0.45 : 1 + v.foe.bend.chill * 0.4
     if (k.cover) w *= !open(v, id, k) ? 0.6 : k.cover.by === v.id ? 2 : 1.5 // the one thing that gets past it
     weigh(id, w)
@@ -867,7 +927,7 @@ function punish(ai: BendAi, v: AiView, k: Look, time: number): BendMoveId | null
     if (t > time) continue
     let w = worth(v.me.bend, id, k.d)
     // a hard blow on someone in the ice breaks it and hurts more; ice on ice does nothing new
-    if (k.frozen > t) w *= id === 'ice-spikes' ? 0.4 : id === 'water-jet' ? 1 : SHAPE.prison.shatter
+    if (k.frozen > t) w *= id === 'ice-prison' ? 0 : id === 'ice-spikes' || id === 'frost-nova' ? 0.4 : id === 'water-jet' ? 1 : SHAPE.prison.shatter
     w *= 1 + (ai.rnd() * 2 - 1) * ai.tune.noise * 0.6
     if (w > top) {
       top = w
@@ -937,7 +997,7 @@ function attack(ai: BendAi, v: AiView, danger: Danger | null, out: AiOut): void 
   // tired, or under fire: something solid in between
   if (ai.phase !== 'shelter' && !k.cover && k.d > 3.5 && (s.stamina < 42 || ai.fire > 0.16)) {
     for (const id of WALLS) {
-      if (!can(ai, me, id) || danger) continue
+      if (!can(ai, me, id) || danger || !wallTurn(ai, id)) continue
       ai.fire = 0
       if (ai.rnd() < T.wall) {
         go(ai, v, id, 'breath', out)
@@ -947,6 +1007,16 @@ function attack(ai: BendAi, v: AiView, danger: Danger | null, out: AiOut): void 
     }
   }
   if (danger) return
+
+  // its own wall stands between them: once a wall it thinks of sending it at them, now that it has its breath back
+  const own = k.cover
+  if (own && own.by === v.id && own.id !== ai.sent && WALL_MOVES.includes(own.move) && ai.moves.includes(own.move) && own.phase === 'live' && ai.phase !== 'shelter' && ai.gapT <= 0 && k.d < 9) {
+    ai.sent = own.id
+    if (s.stamina > (s.book[own.move].next?.cost ?? 99) + T.keep && ai.rnd() < FOLLOWS[ai.skill]) {
+      go(ai, v, own.move, 'again', out)
+      return
+    }
+  }
 
   // straight on after a blow that landed, or back at them after one that did not
   if (ai.followT > 0 && s.stamina > T.keep) {

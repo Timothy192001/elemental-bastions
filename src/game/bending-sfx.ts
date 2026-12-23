@@ -25,6 +25,8 @@ export function bendCues(e: BendFx): CueAt[] {
         case 'jet': return [c('hiss', 1)]
         case 'iceline': return [c('crack', e.n === 2 ? 1 : 0.7)]
         case 'spout': return [c('wave', 1), c('splash', 1.3)]
+        case 'whip': return [c('blade', 0.7 * k), c('splash', 0.6, 0.05)]
+        case 'icewall': return e.move === 'water-wall' ? [c('wave', 1.1), c('splash', 0.8, 0.05)] : [c('crack', 1), c('grind', 0.7, 0.04)]
         case 'tide': return [c('wave', 1.4), c('splash', 1.1, 0.06)]
         case 'ride': return [c('grind', 1.1)]
         case 'half': return [c('quake', 0.9), c('groan', 0.9), c('grind', 0.8, 0.04)]
@@ -35,7 +37,7 @@ export function bendCues(e: BendFx): CueAt[] {
     case 'hit':
       if (earth) return [c('quake', 0.5 * k), c('crumble', 0.5 * k)]
       return e.kind === 'iceline' ? [c('shatter', 0.5)] : [c('splash', 0.7 * k)]
-    case 'block': return [earth ? c('crumble', 0.55 * k) : c('crack', 0.5 * k)]
+    case 'block': return [earth ? c('crumble', 0.55 * k) : e.move === 'water-wall' ? c('splash', 0.6 * k) : c('crack', 0.5 * k)]
     case 'break': return k > 0.5 ? [c('quake', 0.5 * k), c('crumble', 0.9 * k)] : [c('crumble', 0.45)]
     case 'crumble': return [c('crumble', 0.5 * k)]
     case 'freeze': return [c('crack', 1)]
@@ -43,6 +45,6 @@ export function bendCues(e: BendFx): CueAt[] {
     case 'splash': return [c('splash', 0.7 * k)]
     case 'spin': return [c('blade', 0.45)]
     case 'crack': return [c('crack', 0.6)]
-    case 'burst': return [c('shatter', 1.2), c('splash', 0.7, 0.03)]
+    case 'burst': return e.kind === 'iceline' ? [c('crack', 1.2), c('quake', 0.5)] : [c('shatter', 1.2), c('splash', 0.7, 0.03)]
   }
 }

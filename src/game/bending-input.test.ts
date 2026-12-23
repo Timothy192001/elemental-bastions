@@ -18,7 +18,7 @@ import {
   type PadFace,
   type PhoneSpot,
 } from './bending-input.ts'
-import { BEND_ORDER, familyMoves, type BendMoveId } from './bending-moves.ts'
+import { BEND_MOVES, BEND_ORDER, familyMoves, inStance, type BendMoveId } from './bending-moves.ts'
 import { BUTTON } from './gamepad.ts'
 
 let passed = 0
@@ -33,14 +33,21 @@ test('every move has a key, no key has two moves, and none is a key the fight al
   for (const id of BEND_ORDER) {
     assert.ok(BEND_KEYS[id].length >= 1, `${id} has a key`)
     for (const code of BEND_KEYS[id]) {
-      assert.equal(seen.get(code), undefined, `${code} is used once`)
-      seen.set(code, id)
-      assert.equal(keyMove(code), id)
+      // (Ice is on Water's keys: the stance tells them apart)
+      const shared = BEND_MOVES[id].family === 'ice'
+      assert.equal(!!seen.get(code), shared, `${code} is used once in a stance`)
+      if (shared) {
+        assert.equal(inStance(keyMove(code)!, 'ice'), id)
+        assert.equal(inStance(id, 'water'), keyMove(code))
+      } else {
+        seen.set(code, id)
+        assert.equal(keyMove(code), id)
+      }
     }
   }
   assert.equal(seen.size, 22)
   // walking, jumping, sprinting, punching, pausing, locking on
-  for (const code of ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'KeyJ', 'KeyP', 'Escape', 'Tab', 'ArrowUp']) assert.equal(keyMove(code), null, code)
+  for (const code of ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'KeyJ', 'KeyK', 'KeyP', 'Escape', 'Tab', 'ArrowUp']) assert.equal(keyMove(code), null, code)
   assert.equal(BEND_KEYS['break-free'].length, 0)
 })
 
@@ -49,6 +56,11 @@ test('the keys are the decided ones', () => {
   assert.equal(first('earth'), '1234')
   assert.equal(first('stone'), 'ZXCVG')
   assert.equal(first('water'), 'QERFT')
+  // each wall is on the same key in both stances, and what freezes is on the key that also breaks free
+  assert.equal(inStance('water-wall', 'ice'), 'ice-wall')
+  assert.equal(inStance('tidal-rush', 'ice'), 'ice-prison')
+  assert.equal(inStance('water-spout', 'ice'), null, 'Ice has four')
+  assert.equal(inStance('slab-shot', 'ice'), 'slab-shot', 'Earth and Stone have no stance')
   const second = (f: 'stone' | 'water'): string => familyMoves(f).filter((id) => BEND_KEYS[id][1]).map((id) => keyCap(BEND_KEYS[id][1])).join('')
   assert.equal(second('stone'), '5678')
   assert.equal(second('water'), '90-=')
@@ -79,23 +91,26 @@ function play(...reads: boolean[][]): ReturnType<typeof stepBendPad>[] {
   })
 }
 
-test('no shoulder: A jumps, X punches, B dodges, Y is Slab Shot, RT punches', () => {
-  const alone = (k: 'a' | 'b' | 'x' | 'y' | 'rt'): ReturnType<typeof stepBendPad> => play(pad(k))[0]
-  assert.deepEqual(alone('a'), { moves: [], punch: false, jump: true, punchHeld: false, jumpHeld: true })
-  assert.deepEqual(alone('x'), { moves: [], punch: true, jump: false, punchHeld: true, jumpHeld: false })
-  assert.deepEqual(alone('rt'), { moves: [], punch: true, jump: false, punchHeld: true, jumpHeld: false })
+test('no shoulder: A jumps, X punches, B dodges, Y is Slab Shot, RT blocks, the right stick changes the stance', () => {
+  const alone = (k: 'a' | 'b' | 'x' | 'y' | 'rt' | 'r3'): ReturnType<typeof stepBendPad> => play(pad(k))[0]
+  const none = { moves: [], punch: false, jump: false, punchHeld: false, jumpHeld: false, blockHeld: false, stance: false }
+  assert.deepEqual(alone('a'), { ...none, jump: true, jumpHeld: true })
+  assert.deepEqual(alone('x'), { ...none, punch: true, punchHeld: true })
+  assert.deepEqual(alone('rt'), { ...none, blockHeld: true })
+  assert.deepEqual(alone('r3'), { ...none, stance: true })
+  assert.deepEqual(play(pad('r3'), pad('r3')).map((o) => o.stance), [true, false], 'once a click')
   assert.deepEqual(alone('b').moves, ['dodge'])
   assert.deepEqual(alone('y').moves, ['slab-shot'])
 })
 
 test('with a shoulder held the face buttons are moves: no jump and no punch, not even once the shoulder is let go first', () => {
   const [, both, face, none, again] = play(pad('lb'), pad('lb', 'a'), pad('a'), pad(), pad('a'))
-  assert.deepEqual(both, { moves: ['splitstone'], punch: false, jump: false, punchHeld: false, jumpHeld: false })
-  assert.deepEqual(face, { moves: [], punch: false, jump: false, punchHeld: false, jumpHeld: false })
+  assert.deepEqual(both, { moves: ['splitstone'], punch: false, jump: false, punchHeld: false, jumpHeld: false, blockHeld: false, stance: false })
+  assert.deepEqual(face, { moves: [], punch: false, jump: false, punchHeld: false, jumpHeld: false, blockHeld: false, stance: false })
   assert.equal(none.jump, false)
   assert.equal(again.jump, true)
   const [, x, xAlone] = play(pad('rb'), pad('rb', 'x'), pad('x'))
-  assert.deepEqual(x.moves, ['ice-spikes'])
+  assert.deepEqual(x.moves, ['water-whip'])
   assert.equal(x.punchHeld || xAlone.punchHeld || x.punch || xAlone.punch, false)
 })
 
@@ -103,11 +118,10 @@ test('the shoulder and the face button in the same read are the move', () => {
   assert.deepEqual(play(pad('lt', 'b'))[0].moves, ['mountain-spikes'])
 })
 
-test('a held button fires once; RT is the fifth move of a shoulder that has one, and a punch otherwise', () => {
+test('a held button fires once; RT is the fifth move of a shoulder that has one, and Block with no shoulder', () => {
   const r = play(pad('lb', 'y'), pad('lb', 'y'), pad('lb', 'y', 'rt'), pad('lb', 'y', 'rt'))
   assert.deepEqual(r.map((o) => o.moves.length), [1, 0, 0, 0])
-  assert.deepEqual(r.map((o) => o.punch), [false, false, true, false]) // (Earth has four moves: RT goes on punching)
-  assert.equal(r[3].punchHeld, true)
+  assert.ok(r.every((o) => !o.punch && !o.blockHeld)) // (Earth has four moves: RT does nothing with its shoulder)
   assert.deepEqual([play(pad('lt', 'rt'))[0].moves, play(pad('rb', 'rt'))[0].moves], [['stone-kick'], ['water-spout']])
 })
 
@@ -168,12 +182,12 @@ test('the line while held names a button that breaks free, in the words of the d
 
 // ---- the phone's buttons ----
 
-test('the opening tip speaks of the device in use, and never of the usual jobs of these keys and buttons', () => {
+test('the opening tip speaks of the device in use, and never of what these keys and buttons do in the other modes', () => {
   const all = [bendHint('keys', 'xbox'), bendHint('pad', 'ps'), bendHint('pad', 'xbox'), bendHint('touch', 'ps')]
   assert.equal(new Set(all).size, 4)
   for (const t of all) {
     assert.ok(t.length < 150, `${t.length} letters: it has a few lines at most`)
-    assert.ok(!/swap|dash|block|wheel|skill|heavy|surge/i.test(t), t)
+    assert.ok(!/swap|dash|wheel|skill|heavy|surge/i.test(t), t)
   }
   for (const name of ['L1', 'L2', 'R1', '✕', '○', '□', '△']) assert.ok(all[1].includes(name), name)
   for (const name of ['LB', 'LT', 'RB']) assert.ok(all[2].includes(name), name)
