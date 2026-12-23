@@ -11,6 +11,13 @@ assert.ok(near(groupLevel(vol, 'ambience', false), 0.5 * 0.4 * MIX.trim.ambience
 assert.ok(near(groupLevel(vol, 'voice', false), 0.5 * 1 * MIX.trim.voice))
 assert.ok(near(groupLevel(vol, 'ui', false), 0.5 * 0.8 * MIX.trim.ui), 'ui follows the effects slider')
 for (const g of MIX_GROUPS) assert.equal(groupLevel(vol, g, true), 0, 'mute wins')
+// the switches: each silences its own, the master all, and the sliders keep their place
+for (const g of MIX_GROUPS) {
+  assert.equal(groupLevel({ ...vol, masterOn: false }, g, false), 0)
+  assert.equal(groupLevel({ ...vol, musicOn: false }, g, false) === 0, g === 'music')
+  assert.equal(groupLevel({ ...vol, sfxOn: false }, g, false) === 0, g === 'effects' || g === 'ui')
+  assert.equal(groupLevel({ ...vol, masterOn: true, musicOn: true, sfxOn: true }, g, false), groupLevel(vol, g, false))
+}
 assert.equal(groupLevel({ ...vol, masterVolume: 0 }, 'effects', false), 0)
 assert.equal(groupLevel({ ...vol, sfxVolume: Number.NaN }, 'effects', false), 0, 'bad values are silent, not loud')
 assert.ok(groupLevel({ ...vol, masterVolume: 9, musicVolume: 9 }, 'music', false) <= 1, 'sliders are clamped')

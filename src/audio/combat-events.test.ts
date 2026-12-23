@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { BLOCK_SOUND, BOOST_SOUND, BREAK_SOUND, CUE_BED, FINISH_SOUND, FLIP_SOUND, PARRY_SOUND, WITH_SOUND, packSound, withPack } from './combat-events.ts'
+import { BLOCK_SOUND, BOOST_SOUND, BREAK_SOUND, CUE_BED, FINISH_SOUND, FLIP_SOUND, PARRY_SOUND, STEP_SOUND, WITH_SOUND, packSound, withPack } from './combat-events.ts'
 import { COMBAT_SOUND_IDS, isCombatSound, type CombatSound } from './combat-sounds.ts'
 import { bendCues } from '../game/bending-sfx.ts'
 import { BEND_ORDER, type BendMoveId } from '../game/bending-moves.ts'
@@ -80,11 +80,15 @@ for (const table of [BLOCK_SOUND, PARRY_SOUND, BREAK_SOUND, BOOST_SOUND, FLIP_SO
   for (const s of Object.values(table)) used.add(s)
 }
 for (const [s, more] of Object.entries(WITH_SOUND)) {
-  assert.ok(used.has(s) && more.delay < 0.1 && !(more.id in WITH_SOUND))
+  assert.ok(used.has(s) && !(more.id in WITH_SOUND))
+  // it belongs to the blow, or is far enough behind it to be an answer
+  assert.ok(more.delay <= 0.1 || more.delay >= 0.4, `${more.id} is not a stumble`)
   used.add(more.id)
 }
+assert.equal(new Set(Object.values(STEP_SOUND)).size, 6, 'every ground has its own step')
+for (const s of Object.values(STEP_SOUND)) used.add(s)
 // (played by name in audio.ts and kit-run.ts)
-for (const s of ['punch-swish', 'kick-swish', 'hit-thud', 'hit-heavy', 'deflect-clang', 'flip-whip', 'guard-break']) used.add(s)
+for (const s of ['punch-swish', 'kick-swish', 'hit-thud', 'hit-heavy', 'deflect-clang', 'flip-whip', 'guard-break', 'jump-off', 'land-soft', 'land-heavy', 'hit-bass']) used.add(s)
 for (const id of COMBAT_SOUND_IDS) assert.ok(used.has(id), `${id} is heard somewhere`)
 
 console.log('combat events ok')
