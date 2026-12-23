@@ -11,7 +11,7 @@
 // (`BendState.want`), only at what a body and the field show.
 //
 // The brain takes its list of moves, so the same one drives the water fighter and, in the balance runs, a fighter
-// with all twelve. It only asks for things (`AiOut`); whoever owns the bodies walks them and presses the moves.
+// with all fourteen. It only asks for things (`AiOut`); whoever owns the bodies walks them and presses the moves.
 
 import { BEND_MOVES, FPS, markDelay, markFrame, type BendMark, type BendMoveId } from './bending-moves.ts'
 import { COMBO } from './bending-combos.ts'
@@ -150,6 +150,8 @@ export const BEND_HOME: Partial<Record<BendMoveId, AiHome>> = {
   'earth-block': { hold: [1.8, 3.6], reach: [1, 5], like: 0.7 },
   'rock-gauntlets': { hold: [1.4, 2.4], reach: [0.5, 3.2], like: 0.9 },
   'stone-ride': { hold: [6, 8.5], reach: [4.5, 11], like: 0.7, least: 0.42 },
+  'stone-kick': { hold: [2.6, 4.4], reach: [1.2, 5.2], like: 1 },
+  'water-spout': { hold: [3.5, 8], reach: [1.6, 9.5], like: 0.75, least: 0.45 },
 }
 
 /** The walls: what it puts up when it is tired or under fire. */
@@ -403,6 +405,9 @@ export function windupOf(foe: AiSide, me: AiSide): Danger | null {
     case 'water-jet': return comes('jet', 0, S.jet.range, S.jet.speed, 0.8, S.jet.breaks * 4)
     case 'ice-spikes': return comes('wave1', 1.4, S.iceline.range + 1.4, S.iceline.speed, 1.5, S.iceline.breaks * 3, S.iceline.high * 0.6)
     case 'tidal-rush': return comes('surge', 2.6 + S.tide.step, S.tide.range + 4, S.tide.speed, S.tide.half + BODY, S.tide.breaks)
+    case 'stone-kick': return comes('kick', 0, S.kick.step + S.kick.ahead + S.kick.r + BODY, 99, 2, S.kick.breaks)
+    // (out of the ground: no cover helps, only not being there)
+    case 'water-spout': return comes('spout', 0, S.spout.far + S.spout.r, 99, S.spout.r + BODY, Infinity)
     default: return null
   }
 }
@@ -415,6 +420,8 @@ export function landsIn(s: BendState, id: BendMoveId, d: number): number {
     case 'water-jet': return after('jet', 1, S.jet.speed)
     case 'ice-spikes': return after('wave1', 1.4, S.iceline.speed)
     case 'tidal-rush': return after('surge', 2.6 + S.tide.step, S.tide.speed)
+    case 'stone-kick': return after('kick')
+    case 'water-spout': return after('spout')
     case 'slab-shot': return after('launch', 2.3, S.slab.speed)
     case 'splitstone': return after('split', 2.5, S.half.speed)
     case 'rock-gauntlets': return after('uppercut')
@@ -442,6 +449,8 @@ export function worth(s: BendState, id: BendMoveId, d: number): number {
     case 'earth-block': return d < 5.8 ? S.face.damage : 0
     case 'mountain-spikes': return d > 10.3 ? 0 : d > 4.6 && d < 6.4 ? S.spikes.damage * 2 : S.spikes.damage
     case 'stone-ride': return d < 11 ? S.ride.damage : 0
+    case 'stone-kick': return d < 5.4 ? S.kick.damage : 0
+    case 'water-spout': return d > S.spout.near - 0.6 && d < S.spout.far + 1 ? S.spout.damage : 0
     default: return 0
   }
 }
@@ -471,6 +480,13 @@ export function stepBendAi(ai: BendAi, v: AiView, dt: number, out: AiOut): AiOut
     if (ai.freeAt < 0) ai.freeAt = ai.t + lerp(ai.tune.free, ai.rnd())
     if (ai.t >= ai.freeAt && can(ai, v.me, 'break-free')) {
       out.press = 'break-free'
+      // out to a side, where its body can (Break_Free_Dash), more often than not
+      if (ai.rnd() < 0.6) {
+        const side = ai.rnd() < 0.5 ? 1 : -1
+        const d = Math.hypot(v.foe.x - v.me.x, v.foe.z - v.me.z) || 1
+        out.pressX = ((v.foe.z - v.me.z) / d) * side
+        out.pressZ = (-(v.foe.x - v.me.x) / d) * side
+      }
       ai.why = 'free'
       ai.freeAt = ai.t + 0.5
     }
@@ -753,7 +769,7 @@ function survey(ai: BendAi, v: AiView): Look {
 /** Whether what a move throws can get to the foe, or is meant for what stands in the way. */
 function open(v: AiView, id: BendMoveId, k: Look): boolean {
   const c = k.cover
-  if (!c) return true
+  if (!c || id === 'water-spout') return true // (that one comes up out of the ground)
   if (c.by === v.id) {
     // its own: the wave and the rock come up beyond it, a slab bursts it
     if (id === 'tidal-rush' || id === 'mountain-spikes') return true
@@ -774,7 +790,7 @@ function odds(v: AiView, id: BendMoveId, k: Look): number {
   if (foe.bend.cd.dodge > t - 0.1) p += 0.2 // they have just used their dodge
   if (k.held > 0.25) p += 0.12 // busy with something else
   if (!foe.grounded) p += 0.1
-  if (id === 'slab-shot' || id === 'ice-spikes' || id === 'mountain-spikes') p -= clamp(k.across / 5, 0, 1) * clamp(k.d / 8, 0.3, 1) * 0.22
+  if (id === 'slab-shot' || id === 'ice-spikes' || id === 'mountain-spikes' || id === 'water-spout') p -= clamp(k.across / 5, 0, 1) * clamp(k.d / 8, 0.3, 1) * 0.22
   if (k.cover && k.cover.by === v.id) p += 0.1 // they cannot see it coming
   if (armoured(foe.bend) && id !== 'tidal-rush') p -= 0.12
   return clamp(p, 0, 1)

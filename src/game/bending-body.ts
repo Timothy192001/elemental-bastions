@@ -8,6 +8,7 @@
 //   `buildBody` and `freshBody` make any other character of character-forge the same way (motion-loader.ts).
 
 import * as THREE from 'three'
+import { addClothBones } from './cloth-bones.ts'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
@@ -425,6 +426,7 @@ function dress(file: { scene: THREE.Group; animations: THREE.AnimationClip[] }, 
   tidyScene(scene, skeleton)
   const extra = standUp(scene, skeleton, meshes)
   for (const m of underCloth(skeleton, meshes)) drawBehind(m)
+  addClothBones(skeleton, meshes)
 
   const proto = new THREE.Group()
   proto.name = 'v68'

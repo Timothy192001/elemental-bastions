@@ -12,10 +12,9 @@ public/models/forge/
   animation-manifest.json      what each clip is: its effect frames, windows, travel (see below)
   packs/locomotion.glb         clips without a body: 100 in six files (locomotion, defence, earth_stone, water_ice,
                                fire_bending, air_bending)
-  packs/extras.glb             nine more that fill no place among the 100 (parries, whole moves in one piece)
+  packs/extras.glb             13 more that fill no place among the 100 (see "Beside the 100")
   fighters/stone.glb           V68, the hooded stone bender; and earth, water, fire, air
   fighters/fighters.json       who bends what, and what they wear
-  clips.json                   the forge's own measurements (the game does not need them)
 ```
 
 File and folder names are free. A character file may carry clips itself, and everything may sit in one GLB. Two files may
@@ -125,8 +124,17 @@ manifest has the first word.
 | Water & ice (18) | `water.jet` `water.jet.sweep` · `ice.wall` · `ice.spikes` `ice.spikes.barrage` · `water.tide.sphere` `water.tide.surge` · `water.whip.1` `water.whip.2` `water.whip.3` `water.whip.4` · `ice.nova` `water.surf` `water.ring` `water.heal` `water.mist` `ice.prison` `water.finisher` |
 | Fire & air (18) | `fire.jab.l` `fire.jab.r` `fire.kick` `fire.arc.l` `fire.arc.r` `fire.dash` `fire.ball` `fire.lightning` `fire.finisher` · `air.push` `air.cyclone` `air.scooter` `air.leap` `air.slam` `air.blade` `air.vacuum` `air.deflect` `air.emote` |
 
-**Beside the 100** the game knows one more clip: `Water_Rising_Column` (marks `column`, `top`) is a water bender's second
-jump, up a column of water. Any other clip without a role is left alone, and the checker says so.
+**Beside the 100** the game knows five more clips, by their names:
+
+| Clip | Where it plays | Marks |
+| --- | --- | --- |
+| `Water_Rising_Column` | a water bender's second jump, up a column of water | `column` · `top` |
+| `Match_Intro` | both fighters while Trial 2 counts 3-2-1 | |
+| `Break_Free_Dash` | Break-Free with the stick held to a side (mirrored for the right) | `crack` · `burst` · `land` |
+| `Stone_Aerial_Kick` | the Stone move Flying Kick | `lunge` · `kick` · `down` |
+| `Water_Spout` | the Water move Water Spout | `gather` · `swirl` · `spout` · `off` |
+
+Without one of them the bow, the plain Break-Free or a stand-in plays. Any other clip without a role is left alone, and the checker says so.
 
 ## Effect names the moves know
 
@@ -145,6 +153,8 @@ jump, up a column of water. Any other clip without a role is left alone, and the
 | `ice.spikes` | `gather` · `right` · `left` · `right` |
 | `water.tide.*` | `sphere` (gathers overhead) · `rush` (thrown forward) |
 | `breakfree` | `crack` · `burst` |
+| Flying Kick | `lunge` · `kick` (the foot lands) · `down` |
+| Water Spout | `gather` · `swirl` · `spout` (it comes up under the foe) · `off` |
 
 ## The second press
 

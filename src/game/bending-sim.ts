@@ -196,6 +196,6 @@ export const iceShare = (f: BendFighter): number => f.state.frozen / BENDING.hel
 /** How far a move reaches (m), for choosing one. */
 export const REACH: Record<BendMoveId, number> = {
   splitstone: 1.3 + SHAPE.half.stop, 'stone-wall': SHAPE.wall.off + 0.6, 'slab-shot': SHAPE.slab.range, 'rock-gauntlets': SHAPE.uppercut.ahead + SHAPE.uppercut.r + SHAPE.uppercut.step,
-  'earth-block': SHAPE.face.off + SHAPE.face.run, 'mountain-spikes': 10.5, 'stone-ride': 12, dodge: 0,
+  'earth-block': SHAPE.face.off + SHAPE.face.run, 'mountain-spikes': 10.5, 'stone-ride': 12, dodge: 0, 'stone-kick': SHAPE.kick.ahead + SHAPE.kick.r + SHAPE.kick.step, 'water-spout': SHAPE.spout.far,
   'water-jet': SHAPE.jet.range, 'ice-wall': 0, 'ice-spikes': SHAPE.iceline.off + SHAPE.iceline.range, 'tidal-rush': SHAPE.tide.off + SHAPE.tide.range, 'break-free': SHAPE.free.r,
 }

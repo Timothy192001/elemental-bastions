@@ -92,14 +92,35 @@ const at = (id: BendMoveId, c: PlanClip | PlanClip[], mark: BendMark): number =>
   assert.deepEqual(clipAt(tide, markFrame(tide, 'gather')), { clip: 'Forge_water.tide.sphere', frame: 8 })
 }
 
+// ---- 3b. the clips beside the 100: the kick's and the spout's own frames, and the Break-Free's leap to the side
+{
+  const extra = (x: 'stone.kick' | 'water.spout' | 'breakfree.dash', name: string, frames: number, fx: Record<number, string>, more: Partial<PlanClip> = {}): PlanClip => ({ ...clip('breakfree', frames, fx, more), name, role: null, extra: x })
+  const { book, made } = bookFrom([
+    clip('breakfree', 60, { 6: 'crack', 30: 'burst' }),
+    extra('stone.kick', 'Stone_Aerial_Kick', 58, { 14: 'leap', 29: 'kick', 38: 'land' }, { stamina: 20, cooldown: 2.5 }),
+    extra('water.spout', 'Water_Spout', 54, { 7: 'gather', 13: 'swirl', 26: 'spout', 37: 'off' }, { stamina: 22, cooldown: 5 }),
+    extra('breakfree.dash', 'Break_Free_Dash', 47, { 1: 'shell', 6: 'crack', 16: 'crack', 26: 'burst', 28: 'evade', 35: 'land' }, { path: [[1, 0, 0, 0, 0], [47, 0, 2.2, 0, 0]] }),
+  ])
+  assert.deepEqual([...made].sort(), ['break-free', 'stone-kick', 'water-spout'])
+  const marks = (p: { marks: readonly (readonly [BendMark, number])[] }, ...of: BendMark[]): number[] => of.map((m) => p.marks.find((k) => k[0] === m)?.[1] ?? -1)
+  assert.deepEqual(marks(book['stone-kick'], 'lunge', 'kick', 'down'), [14, 29, 38])
+  assert.deepEqual(marks(book['water-spout'], 'gather', 'swirl', 'spout', 'jetoff'), [7, 13, 26, 37])
+  const dash = book['break-free'].dash!
+  assert.deepEqual([dash.clip, dash.mirror], ['Break_Free_Dash', 'Break_Free_Dash~mirror'])
+  assert.deepEqual(marks(dash, 'crack', 'burst', 'down'), [1, 26, 35])
+  assert.equal(pathAt(dash, 47).left, 2.2)
+  assert.equal(bookFrom([clip('breakfree', 60, { 6: 'crack', 30: 'burst' })]).book['break-free'].dash, undefined, 'no clip, no leap')
+}
+
 // ---- 4. every plan can be played by the controller: all marks fire, once each and in order, and it lets go in time
 {
   const all: PlanClip[] = (Object.keys(BEND_MOVES) as BendMoveId[]).flatMap((id): PlanClip[] => {
-    const role = { splitstone: 'earth.splitstone', 'stone-wall': 'earth.wall', 'slab-shot': 'earth.slab', 'rock-gauntlets': 'earth.gauntlets', 'earth-block': 'stone.block', 'mountain-spikes': 'stone.spikes', 'stone-ride': 'stone.ride.mount', dodge: 'dodge.spin', 'water-jet': 'water.jet', 'ice-wall': 'ice.wall', 'ice-spikes': 'ice.spikes', 'tidal-rush': 'water.tide.sphere', 'break-free': 'breakfree' }[id] as RoleId
-    return [clip(role, 70, { 30: 'fx' })]
+    const role = { splitstone: 'earth.splitstone', 'stone-wall': 'earth.wall', 'slab-shot': 'earth.slab', 'rock-gauntlets': 'earth.gauntlets', 'earth-block': 'stone.block', 'mountain-spikes': 'stone.spikes', 'stone-ride': 'stone.ride.mount', dodge: 'dodge.spin', 'water-jet': 'water.jet', 'ice-wall': 'ice.wall', 'ice-spikes': 'ice.spikes', 'tidal-rush': 'water.tide.sphere', 'break-free': 'breakfree', 'stone-kick': 'stone.kick', 'water-spout': 'water.spout' }[id]
+    const c = clip(role as RoleId, 70, { 30: 'fx' })
+    return [role === 'stone.kick' || role === 'water.spout' ? { ...c, role: null, extra: role } : c]
   })
   const { book, made } = bookFrom(all)
-  assert.equal(made.length, 13)
+  assert.equal(made.length, 15)
   for (const id of made) {
     if (id === 'break-free') continue
     const s = newBend(book)

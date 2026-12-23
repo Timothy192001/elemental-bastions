@@ -37,7 +37,7 @@ export const DRIVE = {
   /** the look fades out between these angles (radians): a target behind is not looked at over the shoulder */
   behind: [1.05, 1.75],
   /** how hard a clean hit, one bounced off a block and a stun read (0..1) */
-  hit: 0.55,
+  hit: [0.35, 0.6],
   recoil: 0.45,
   stun: 0.7,
   /** a blow that sends a body up faster than this (m/s), so soon after it (s), has thrown it off its feet */
@@ -54,6 +54,9 @@ export const DRIVE = {
   wish: 0.25,
   sprint: 6.4,
 } as const
+
+/** How strongly a body answers a blow of that weight (0..1): from a flinch to the whole body. */
+export const hitStrength = (weight: number): number => DRIVE.hit[0] + DRIVE.hit[1] * Math.min(1, Math.max(0, weight))
 
 // ---------------------------------------------------------------------------------------------- the game's katas
 
@@ -420,7 +423,7 @@ export class MotionDrive {
       this.tell(s.hitSide === 'front' ? { kind: 'knockback', seconds: s.staggerLen } : { kind: 'hit', side: s.hitSide, strength: 1 })
       this.sinceHit = 0
     } else if (s.hits > this.hits) {
-      this.tell({ kind: 'hit', side: s.hitSide, strength: DRIVE.hit })
+      this.tell({ kind: 'hit', side: s.hitSide, strength: hitStrength(s.hitWeight) })
       this.sinceHit = 0
     } else if (s.recoils > this.recoils) {
       this.tell({ kind: 'blocked', side: 'front', strength: DRIVE.recoil })

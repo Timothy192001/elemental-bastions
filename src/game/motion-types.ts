@@ -131,7 +131,7 @@ export type MotionEvent =
   | { kind: 'jump'; /** the second jump in the air */ again?: boolean }
   | { kind: 'land'; /** m/s */ fall: number; roll?: boolean }
   /** any role once, whole body or only from the waist up */
-  | { kind: 'play'; role: RoleId; upper?: boolean; seconds?: number }
+  | { kind: 'play'; role: RoleId | ExtraId; upper?: boolean; seconds?: number }
   | { kind: 'die' }
   | { kind: 'reset' }
 

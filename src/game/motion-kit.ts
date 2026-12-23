@@ -8,7 +8,7 @@ import { wholeParts } from './motion-fallback.ts'
 import type { Drop, DropFile } from './motion-files.ts'
 import { fileMeant, fitManifest, rolesFrom, type FoundClips, type RolePick } from './motion-manifest.ts'
 import type { PlanClip } from './motion-plans.ts'
-import { ROLES, roleById, type RoleId } from './motion-roles.ts'
+import { ROLES, extraFor, roleById, type ExtraId, type RoleId } from './motion-roles.ts'
 import type { Manifest } from './motion-types.ts'
 
 export interface Kit {
@@ -100,9 +100,10 @@ export function sayForge(s: Said): string {
 }
 
 /** The export's clips as the bending moves' timing takes them (`bookFrom`). `path`: where a clip carries the body. */
-export function planClips(kit: Kit, path: (name: string, role: RoleId) => PlanClip['path'] = () => undefined): PlanClip[] {
+export function planClips(kit: Kit, path: (name: string, role: RoleId | ExtraId) => PlanClip['path'] = () => undefined): PlanClip[] {
   return kit.manifest.clips.flatMap((c): PlanClip[] => {
-    if (!c.role || !c.seconds) return []
-    return [{ name: c.name, role: c.role, seconds: c.seconds, fx: c.fx, hit: c.hit, cancel: c.cancel, combo: c.combo, stamina: c.stamina, cooldown: c.cooldown, shake: c.shake, hitStop: c.hitStop, path: path(c.name, c.role) }]
+    const extra = c.role ? null : extraFor(c.name)
+    if (!(c.role ?? extra) || !c.seconds) return []
+    return [{ name: c.name, role: c.role, extra, seconds: c.seconds, fx: c.fx, hit: c.hit, cancel: c.cancel, combo: c.combo, stamina: c.stamina, cooldown: c.cooldown, shake: c.shake, hitStop: c.hitStop, path: path(c.name, (c.role ?? extra)!) }]
   })
 }

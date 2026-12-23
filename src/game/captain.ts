@@ -15,6 +15,7 @@ import { HIT_SWAY, headExtra, kickSway, makeSway, stepSway, swayResting } from '
 import { ABSORB, absorbNow, landOn, makeAbsorb, stepAbsorb } from './land-absorb.ts'
 import { BLEND, CARRY, FLOW, carryStep, cutHit, handOver, settleAt, springTo, strikeWarp } from './attack-flow.ts'
 import * as THREE from 'three'
+import { ClothRig } from './cloth-bones.ts'
 import { REACT, downPhase, flinch, type HitSide } from './react.ts'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
@@ -242,6 +243,8 @@ export interface CaptainState {
   // seconds since a knockdown (-1 = standing); a counter for the blade bouncing off a block.
   hits: number
   hitSide: HitSide
+  /** how hard the last one was (hurt.ts `hitWeight`: 0 = a tap, 1 = as hard as they come) */
+  hitWeight: number
   downT: number
   recoils: number
   // Getting hit (8.4): a counter that goes up on each stagger, and how long that stagger stops them.
@@ -319,6 +322,7 @@ export function makeCaptainState(): CaptainState {
     gustZ: 0,
     hits: 0,
     hitSide: 'front',
+    hitWeight: 0.3,
     downT: -1,
     recoils: 0,
     staggers: 0,
@@ -527,6 +531,8 @@ export class CaptainAnimator {
   /** Finger posing for both hands (grip / fist / open palm ...); set by loadCaptain. */
   hands: HandRig[] = []
   private hang: HangSpring[] = []
+  /** the swinging robe and sash of a dropped-in character (cloth-bones.ts) */
+  private cloth: ClothRig | null = null
   private face: FaceRig | null = null
   // The clan medallion on the belt: its engraving glows while gathering a bend.
   private emblems: THREE.MeshStandardMaterial[] = []
@@ -598,6 +604,7 @@ export class CaptainAnimator {
       root.worldToLocal(pelvisBone.getWorldPosition(this.pivot))
     } else this.pivot.set(0, 0.95, 0)
     this.hang = HangSpring.all(root)
+    this.cloth = ClothRig.find(root)
     this.face = FaceRig.find(root)
     root.traverse((o) => {
       const m = o as THREE.Mesh
@@ -769,10 +776,11 @@ export class CaptainAnimator {
     if (this.lite) return
     for (const h of this.hands) h.update(m.hand, 1 - Math.exp(-22 * dt))
     m.body.writeFingers(m.fingers)
-    if (this.hang.length > 0) {
+    if (this.hang.length > 0 || this.cloth) {
       this.root.updateMatrixWorld(true)
       this.airflow(s, dt)
       for (const sp of this.hang) sp.update(dt, this.air)
+      this.cloth?.update(dt, this.air)
     }
     this.glowEmblem(dt, s)
     this.face?.update(dt, s, m.look, m.casting, 0, this.exert)

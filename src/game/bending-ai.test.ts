@@ -10,7 +10,7 @@ import { FIGHT } from './bending-fight.ts'
 import { SIM, newSim, newWish, simCtx, stepSim, type BendSim, type SimFighter, type SimWish } from './bending-sim.ts'
 import type { Difficulty } from './bot-skill.ts'
 
-const WATER: readonly BendMoveId[] = ['water-jet', 'ice-wall', 'ice-spikes', 'tidal-rush', 'dodge', 'break-free']
+const WATER: readonly BendMoveId[] = ['water-jet', 'ice-wall', 'ice-spikes', 'tidal-rush', 'water-spout', 'dodge', 'break-free']
 const EARTH: readonly BendMoveId[] = [...BEND_ORDER.filter((id) => id === 'dodge' || !WATER.includes(id)), 'break-free']
 const SKILLS: readonly Difficulty[] = ['recruit', 'samurai', 'shogun']
 

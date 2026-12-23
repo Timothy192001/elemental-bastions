@@ -40,6 +40,8 @@ export const BENDING = {
     grace: 2.4,
     /** ... and right after the burst nothing hurts them either */
     safe: 0.35,
+    /** a Break-Free to the side turns the body at most this far (radians) to go the way that is held */
+    turn: 0.7,
   },
   chill: {
     /** ice hits it takes to freeze */
@@ -158,11 +160,12 @@ export function armoured(s: BendState): boolean {
   return from >= 0 && s.frame >= from && s.frame <= to + 1
 }
 
-/** Whether nothing can touch the fighter right now (the Dodge's window, or just burst free). */
+/** Whether nothing can touch the fighter right now (the Dodge's window and the like, or just burst free). */
 export function untouchable(s: BendState): boolean {
   if (s.safe > 0) return true
-  if (s.id !== 'dodge' || !s.plan) return false
-  return s.frame >= markFrame(s.plan, 'immune') && s.frame < markFrame(s.plan, 'vulnerable')
+  if (!s.id || !s.plan) return false
+  const from = markFrame(s.plan, 'immune')
+  return from >= 0 && s.frame >= from && s.frame < markFrame(s.plan, 'vulnerable')
 }
 
 export interface BendCtx {
@@ -199,7 +202,7 @@ export function followNow(s: BendState): BendPlan | null {
 
 /**
  * A move's button went down. The press is kept for `BENDING.buffer` seconds and goes off as soon as it can.
- * (x, z) is the way the stick points (a world direction; 0, 0 = none), used by the Dodge.
+ * (x, z) is the way the stick points (a world direction; 0, 0 = none), used by the Dodge and the Break-Free.
  */
 export function press(s: BendState, id: BendMoveId, x = 0, z = 0): void {
   s.want = id
@@ -221,6 +224,14 @@ function begin(s: BendState, id: BendMoveId, yaw: number, next: BendPlan | null)
   s.cd[id] = cooldownOf(s, id)
   s.rest = 0
   s.mirrored = false
+  if (id === 'break-free' && s.plan.dash && Math.hypot(s.wantX, s.wantZ) > 0.3) {
+    // off to the side they hold: the body turns a little so that the leap goes that way, as far as it can
+    s.plan = s.plan.dash
+    const way = Math.atan2(s.wantX, s.wantZ)
+    s.mirrored = Math.sin(way - yaw) < 0 // (the clip goes to the fighter's left)
+    const side = way - yaw - (s.mirrored ? -Math.PI / 2 : Math.PI / 2)
+    s.yaw += Math.max(-BENDING.held.turn, Math.min(BENDING.held.turn, Math.atan2(Math.sin(side), Math.cos(side))))
+  }
   if (id === 'dodge') {
     // the fighter's left is (cos yaw, -sin yaw); no stick = to their right
     let x = s.wantX

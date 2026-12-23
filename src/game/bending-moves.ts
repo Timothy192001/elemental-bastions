@@ -1,4 +1,4 @@
-// Trial 2 "Stone and Tide": the twelve bending moves (and the Break-Free) as data. Pure: no DOM, no three.js.
+// Trial 2 "Stone and Tide": the fourteen bending moves (and the Break-Free) as data. Pure: no DOM, no three.js.
 //
 // One row per move: which clip the body plays, the frames on which each effect, hit box and sound goes off, what it
 // costs, how long until it can be used again. Everything else reads this table: `bending.ts` (when a move may start
@@ -25,10 +25,12 @@ export type BendMoveId =
   | 'mountain-spikes'
   | 'stone-ride'
   | 'dodge'
+  | 'stone-kick'
   | 'water-jet'
   | 'ice-wall'
   | 'ice-spikes'
   | 'tidal-rush'
+  | 'water-spout'
   | 'break-free'
 
 /** What happens on a marked frame. */
@@ -52,7 +54,10 @@ export type BendMark =
   | 'go' // ... and sets off
   | 'brake'
   | 'down' // back on the ground
-  | 'immune' // Dodge: nothing touches the fighter from here ...
+  | 'kick' // Flying Kick: the stone boot lands
+  | 'swirl' // Water Spout: the ground under them starts to boil (from here on it comes up there)
+  | 'spout' // ... and the water shoots up; `jetoff`: it falls back
+  | 'immune' // Dodge (and whoever is in the air): nothing touches the fighter from here ...
   | 'apex'
   | 'vulnerable' // ... to here
   | 'jet' // Water Jet on ...
@@ -100,6 +105,8 @@ export interface BendPlan {
   combo?: readonly [number, number]
   /** what that is (bending-follow.ts), with its own clip and frames */
   next?: BendPlan
+  /** the same move to the side, when a way is held as it starts (Break-Free): this clip leaps to the fighter's left */
+  dash?: BendPlan
   /** from the first jet of water to its end the body swings through these angles (degrees, + = to its left) */
   sweep?: readonly [number, number]
   /** how much harder or softer the export wants it felt: camera shake and hit-stop against the usual ones (1) */
@@ -363,6 +370,28 @@ export const BEND_MOVES: Record<BendMoveId, BendMoveDef> = {
     kata: { clip: 'Roll', on: 'immune' },
   },
 
+  'stone-kick': {
+    id: 'stone-kick',
+    name: 'Flying Kick',
+    family: 'stone',
+    code: 'S06',
+    note: 'Leap in over what runs along the ground, and land a boot of stone.',
+    cost: 18,
+    cooldown: 2.6,
+    plans: [
+      {
+        clip: 'Stone_Aerial_Kick',
+        frames: 58,
+        rate: 1.35,
+        marks: [['lunge', 14], ['immune', 16], ['vulnerable', 25], ['kick', 29], ['down', 38]],
+        cancel: 47,
+        aim: 26,
+        path: [[1, 0, 0, 0, 0], [13, 0.06, 0, 0, 0], [21, 0.3, 0, 0, 0], [25, 0.41, 0, 0, 0], [49, 0.47, 0, 0, 0], [58, 0.55, 0, 0, 0]],
+      },
+    ],
+    kata: { clip: 'Kata_FlyKick', on: 'kick' },
+  },
+
   // ---- Water ------------------------------------------------------------------------------------------------
   'water-jet': {
     id: 'water-jet',
@@ -484,6 +513,28 @@ export const BEND_MOVES: Record<BendMoveId, BendMoveDef> = {
     ],
     kata: { clip: 'Kata_Tide', on: 'surge' },
   },
+  'water-spout': {
+    id: 'water-spout',
+    name: 'Water Spout',
+    family: 'water',
+    code: 'W05',
+    note: 'The ground boils under them, then a column of water throws them into the air. No wall stops it.',
+    cost: 22,
+    cooldown: 5,
+    stride: 0.35,
+    strideTo: 'spout',
+    plans: [
+      {
+        clip: 'Water_Spout',
+        frames: 54,
+        rate: 1.15,
+        marks: [['gather', 7], ['swirl', 13], ['spout', 26], ['jetoff', 37]],
+        cancel: 39,
+        aim: 13,
+      },
+    ],
+    kata: { clip: 'Kata_Tide', on: 'spout' },
+  },
   // on the Tidal Rush button (or Jump) while held in ice or stunned
   'break-free': {
     id: 'break-free',
@@ -516,20 +567,32 @@ export const BEND_MOVES: Record<BendMoveId, BendMoveDef> = {
   },
 }
 
-/** The twelve moves in button order: Earth, Stone, Water, four each. */
+/** The moves in button order: Earth, Stone, Water, four each and a fifth of Stone and of Water. */
 export const BEND_ORDER: readonly BendMoveId[] = [
   'splitstone', 'stone-wall', 'slab-shot', 'rock-gauntlets',
-  'earth-block', 'mountain-spikes', 'stone-ride', 'dodge',
-  'water-jet', 'ice-wall', 'ice-spikes', 'tidal-rush',
+  'earth-block', 'mountain-spikes', 'stone-ride', 'dodge', 'stone-kick',
+  'water-jet', 'ice-wall', 'ice-spikes', 'tidal-rush', 'water-spout',
 ]
 
 export const FAMILY_ORDER: readonly BendFamily[] = ['earth', 'stone', 'water']
 
 export const FAMILY_NAME: Record<BendFamily, string> = { earth: 'Earth', stone: 'Stone', water: 'Water' }
 
-/** The four moves of a family, in button order. */
+/** The moves of a family, in button order. */
 export function familyMoves(f: BendFamily): BendMoveId[] {
   return BEND_ORDER.filter((id) => BEND_MOVES[id].family === f)
+}
+
+/** Break-Free with a way held: out of the ice and off to the side in one leap, untouched until the feet are down. */
+export const FREE_DASH: BendPlan = {
+  clip: 'Break_Free_Dash',
+  mirror: 'Break_Free_Dash~mirror',
+  frames: 47,
+  rate: 1.35,
+  marks: [['crack', 6], ['burst', 26], ['immune', 27], ['down', 35], ['vulnerable', 37]],
+  cancel: 38,
+  aim: 1,
+  path: [[1, 0, 0, 0, 0], [21, 0, 0.04, 0, 0], [25, 0, 0.09, 0, 0], [29, 0, 0.5, 0, 0], [33, 0, 1.23, 0, 0], [37, 0, 1.84, 0, 0], [41, 0, 2.14, 0, 0], [47, 0, 2.2, 0, 0]],
 }
 
 /** The stand-in's and V68's fighting stance clip (loops). */

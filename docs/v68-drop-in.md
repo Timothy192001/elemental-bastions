@@ -2,7 +2,7 @@
 
 Since 22 December the game ships with character-forge's own V68 (its hooded stone bender) and four elemental fighters, in
 `public/models/forge/`. This page is about putting in one other or newer character file: Trial 2 wears it as soon as it
-finds it, on either side. Without any of them the game's samurai do the same twelve moves, so nothing is ever broken or
+finds it, on either side. Without any of them the game's samurai do the same fourteen moves, so nothing is ever broken or
 missing. For a whole export (several characters, packs of movements, the manifest) see
 [forge-drop-in.md](forge-drop-in.md).
 

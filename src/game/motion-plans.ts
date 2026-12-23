@@ -9,12 +9,12 @@
  * stretched between the marks that are there. A move may be made of several clips (gauntlets on, uppercut, hammer);
  * they are joined into one plan where each lets go.
  */
-import { BEND_MOVES, FPS, choosePlan, cleanClipName, defaultPlan, frameTime, markFrame, pathAt, type BendMark, type BendMoveId, type BendPart, type BendPlan, type ClipInfo } from './bending-moves.ts'
+import { BEND_MOVES, FPS, FREE_DASH, choosePlan, cleanClipName, defaultPlan, frameTime, markFrame, pathAt, type BendMark, type BendMoveId, type BendPart, type BendPlan, type ClipInfo } from './bending-moves.ts'
 import type { PlanBook } from './bending.ts'
 import { BEND_FOLLOW, withFollow } from './bending-follow.ts'
 import type { PoseClip } from './motion-clip.ts'
 import { feelK } from './motion-hooks.ts'
-import type { RoleId } from './motion-roles.ts'
+import type { ExtraId, RoleId } from './motion-roles.ts'
 import type { ClipMark, MotionClip } from './motion-types.ts'
 
 export const PLANS = {
@@ -38,6 +38,8 @@ export const PLANS = {
 export interface PlanClip {
   name: string
   role: RoleId | null
+  /** it is one of the clips beside the 100 (motion-roles.ts EXTRAS) */
+  extra?: ExtraId | null
   seconds: number
   fx: readonly ClipMark[]
   /** while the blow lands */
@@ -54,7 +56,7 @@ export interface PlanClip {
 
 /** One clip's share of a move: which marks it may carry, and the one that a nameless effect frame means. */
 interface Part {
-  role: RoleId
+  role: RoleId | ExtraId
   marks: readonly BendMark[]
   main: BendMark
   /** plays round and round between its neighbours */
@@ -85,6 +87,7 @@ const MADE_OF: Record<BendMoveId, readonly (readonly Part[])[]> = {
     [{ role: 'stone.ride.mount', marks: ['stomp', 'ride', 'go', 'brake', 'down'], main: 'ride' }],
   ],
   dodge: [[{ role: 'dodge.spin', marks: ['immune', 'apex', 'vulnerable'], main: 'immune' }]],
+  'stone-kick': [[{ role: 'stone.kick', marks: ['lunge', 'immune', 'vulnerable', 'kick', 'down'], main: 'kick' }]],
   'water-jet': [[{ role: 'water.jet', marks: ['gather', 'plant', 'jet', 'jetoff'], main: 'jet' }]],
   'ice-wall': [[{ role: 'ice.wall', marks: ['gather', 'plant', 'rise', 'freeze'], main: 'rise' }]],
   'ice-spikes': [[{ role: 'ice.spikes', marks: ['gather', 'wave1', 'wave2', 'wave3'], main: 'wave1' }]],
@@ -95,6 +98,7 @@ const MADE_OF: Record<BendMoveId, readonly (readonly Part[])[]> = {
     ],
     [{ role: 'water.tide.sphere', marks: ['gather', 'lunge', 'surge'], main: 'surge' }],
   ],
+  'water-spout': [[{ role: 'water.spout', marks: ['gather', 'swirl', 'spout', 'jetoff'], main: 'spout' }]],
   'break-free': [[{ role: 'breakfree', marks: ['crack', 'burst'], main: 'burst' }]],
 }
 
@@ -119,13 +123,16 @@ const CALLED: Record<BendMark, RegExp> = {
   go: /go|surf|launch|glide/,
   brake: /brake|slow/,
   down: /land|down|dismount|off|touch/,
+  kick: /kick|strike|impact|hit/,
+  swirl: /swirl|boil|rise|aim/,
+  spout: /spout|column|erupt|geyser|burst|launch/,
   immune: /slip|immune|iframe|invuln|dodge|evade|start/,
   apex: /apex|mid|peak/,
   vulnerable: /recover|vulner|end|land|off/,
   jet: /jet|burst|fire|launch|release|stream|spray|shoot/,
   jetoff: /off|stop|end/,
   freeze: /freeze|frost|ice|solid|harden/,
-  lunge: /lunge|step|plant/,
+  lunge: /lunge|leap|jump|step|plant/,
   surge: /rush|surge|wave|launch|throw|release|forward|crash/,
   crack: /crack|shell|strain/,
   burst: /burst|break|free|shatter|explode/,
@@ -223,7 +230,7 @@ const frameOf = (t: number): number => t * FPS + 1
 /** A plan from the clips the export has for a move, or null when they are not there or say nothing about their frames. */
 export function planFrom(id: BendMoveId, clips: readonly PlanClip[]): BendPlan | null {
   for (const parts of MADE_OF[id]) {
-    const found = parts.map((p) => clips.find((c) => c.role === p.role))
+    const found = parts.map((p) => clips.find((c) => (c.role ?? c.extra) === p.role))
     if (found.some((c) => !c)) continue
     const own = found as PlanClip[]
     // a list of parts whose first clip already does the whole move is not one
@@ -429,7 +436,7 @@ function later(p: BendPlan, by: number): BendPlan {
 }
 
 /**
- * The timing of all twelve moves (and the Break-Free) for a body: from the export where it says its frames, else from
+ * The timing of all fourteen moves (and the Break-Free) for a body: from the export where it says its frames, else from
  * the clips' names as before (`choosePlan`: the older kits' plans by heart), else the move's first plan. `standIn`: the
  * motion library's clip for a role the export leaves out, for the follow-ups (they have no clip of their own).
  */
@@ -441,6 +448,7 @@ export function bookFrom(exported: readonly PlanClip[], others: readonly ClipInf
     const p = planFrom(id, exported)
     if (p) {
       if (id === 'dodge') p.mirror = mirrorOf(p.clip, exported)
+      if (id === 'break-free') p.dash = dashFrom(exported)
       made.push(id)
     }
     book[id] = withFollow(id, p ?? choosePlan(id, named) ?? defaultPlan(id))
@@ -451,6 +459,15 @@ export function bookFrom(exported: readonly PlanClip[], others: readonly ClipInf
     if (next) book[id] = { ...book[id], next }
   }
   return { book, made }
+}
+
+/** The Break-Free to the side, when the export has its clip: it bursts out no later than the ordinary one. */
+function dashFrom(clips: readonly PlanClip[]): BendPlan | undefined {
+  const c = clips.find((k) => k.extra === 'breakfree.dash')
+  const p = c && single(FREE_DASH, { marks: ['crack', 'burst', 'immune', 'down', 'vulnerable'], main: 'burst' }, c)
+  if (!p) return undefined
+  const want = frameTime(markFrame(FREE_DASH, 'burst')) / FREE_DASH.rate
+  return { ...p, rate: clampTo(frameTime(markFrame(p, 'burst')) / want, PLANS.rate), aim: 1, mirror: mirrorOf(p.clip, clips), path: p.path ?? FREE_DASH.path, feel: feelOf([c]), combo: undefined }
 }
 
 /** A library clip under the name of its role, with its blow marked: what a stand-in needs for a follow-up. */

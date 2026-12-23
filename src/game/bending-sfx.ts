@@ -11,7 +11,7 @@ export function bendCues(e: BendFx): CueAt[] {
   const earth = e.el === 'earth'
   const k = Math.min(1.5, Math.max(0.3, e.size))
   switch (e.type) {
-    case 'gather': return [earth ? c('crumble', 0.35) : c('pull', 0.7)]
+    case 'gather': return e.n ? [] : [earth ? c('crumble', 0.35) : c('pull', 0.7)]
     case 'plant': return [c('quake', 0.35 * k + 0.1)]
     case 'stomp': return [c('quake', 0.85 * k), c('crumble', 0.5, 0.05)]
     case 'rise':
@@ -24,6 +24,7 @@ export function bendCues(e: BendFx): CueAt[] {
       switch (e.kind) {
         case 'jet': return [c('hiss', 1)]
         case 'iceline': return [c('crack', e.n === 2 ? 1 : 0.7)]
+        case 'spout': return [c('wave', 1), c('splash', 1.3)]
         case 'tide': return [c('wave', 1.4), c('splash', 1.1, 0.06)]
         case 'ride': return [c('grind', 1.1)]
         case 'half': return [c('quake', 0.9), c('groan', 0.9), c('grind', 0.8, 0.04)]

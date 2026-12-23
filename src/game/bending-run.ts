@@ -15,7 +15,7 @@ import type { Difficulty } from './bot-skill.ts'
 import type { MoveState } from './move.ts'
 import { BENDING, followNow, hudState, press, untouchable, type BendCtx, type BendState, type PlanBook } from './bending.ts'
 import { BEND_FOLLOW } from './bending-follow.ts'
-import { BEND_ORDER, clipAt, type BendMoveId, type BendPlan } from './bending-moves.ts'
+import { BEND_MOVES, BEND_ORDER, clipAt, type BendMoveId, type BendPlan } from './bending-moves.ts'
 import { clearBendWorld, coverBetween, hurtCover, keepOut, newBendWorld, stepBendWorld, type BendBody, type BendHit, type BendWorld, type ThingKind } from './bending-world.ts'
 import { FIGHT, aimYaw, askedMove, carryFighter, hopRide, newBendFighter, newCarry, resetBendFighter, stepFighter, strideNow, takeBlow, type BendCarry, type BendFighter, type BlowEffect } from './bending-fight.ts'
 import { newAiOut, newBendAi, stepBendAi, type AiOut, type AiSide, type AiView, type BendAi } from './bending-ai.ts'
@@ -26,6 +26,7 @@ import { BendWaterVisuals } from './bending-water-visuals.ts'
 import { BendInput } from './bending-input.ts'
 import { BendHud } from './bending-hud.ts'
 import { DUEL } from './duel.ts'
+import { heightAt } from './terrain.ts'
 
 export type BendEl = BendHit['el']
 
@@ -60,8 +61,8 @@ export interface BendHost extends BendBodies {
 
 /** Which moves the opponent bends with. */
 export const FOE_MOVES: Record<BendEl, readonly BendMoveId[]> = {
-  water: ['water-jet', 'ice-wall', 'ice-spikes', 'tidal-rush', 'dodge', 'break-free'],
-  earth: [...BEND_ORDER.filter((id) => !['water-jet', 'ice-wall', 'ice-spikes', 'tidal-rush'].includes(id)), 'break-free'],
+  water: [...BEND_ORDER.filter((id) => BEND_MOVES[id].family === 'water'), 'dodge', 'break-free'],
+  earth: [...BEND_ORDER.filter((id) => BEND_MOVES[id].family !== 'water'), 'break-free'],
 }
 
 /**
@@ -70,9 +71,11 @@ export const FOE_MOVES: Record<BendEl, readonly BendMoveId[]> = {
  */
 const GRASS: Partial<Record<ThingKind, { k: number; across?: number }>> = {
   tide: { k: 1, across: 0.5 }, half: { k: 0.85 }, ride: { k: 0.6 }, iceline: { k: 0.55 }, spikes: { k: 0.7, across: 0.45 },
-  wall: { k: 0.8, across: 0.55 }, icewall: { k: 0.7, across: 0.55 }, wedge: { k: 0.7 }, face: { k: 0.6 },
+  wall: { k: 0.8, across: 0.55 }, icewall: { k: 0.7, across: 0.55 }, spout: { k: 0.8 }, wedge: { k: 0.7 }, face: { k: 0.6 },
 }
 const GRASS_STEP = 1.3
+/** a Water Spout is drawn as two streams of water, each this far from its middle (m) */
+const SPOUT_APART = 0.16
 
 /** The practice foe: whole again this fast (share of full health a second), this long after the last blow (s); then they
  * walk back to where they started (m/s; from more than `stray` m off). */
@@ -157,6 +160,19 @@ export class BendRunner {
   private readonly hud: BendHud
   private readonly looks: BendLook[]
   private readonly water: BendWaterVisuals
+  /** the fighters' bodies for the looks; a number below 0 is one of the streams of a Water Spout, and its top their feet */
+  private readonly seen: BendBodies = {
+    part: (id, part, out) => {
+      if (id >= 0) return this.host.part(id, part, out)
+      const t = this.world.things.find((o) => o.id === Math.floor(-id / 2))
+      if (!t || t.phase !== 'live') return false
+      const off = (-id % 2 ? 1 : -1) * SPOUT_APART
+      const x = t.x + Math.cos(t.yaw) * off
+      const z = t.z - Math.sin(t.yaw) * off
+      out.set(x, heightAt(x, z) + t.high - Math.abs(off - SPOUT_APART) * 0.8, z)
+      return true
+    },
+  }
   /** the player, then the foe; empty when Trial 2 is not being played */
   private sides: Side[] = []
   private bodies: BendBody[] = []
@@ -489,7 +505,11 @@ export class BendRunner {
     }
     w.hits.length = 0
     for (const e of w.fx) {
-      for (const l of this.looks) l.event(e, this.host)
+      for (const l of this.looks) l.event(e, this.seen)
+      if (e.type === 'launch' && e.kind === 'spout') {
+        const t = w.things.find((o) => o.kind === 'spout' && o.by === e.by && o.phase === 'live')
+        if (t) for (const k of [0, 1]) this.water.spout(-(t.id * 2 + k), this.seen)
+      }
       for (const q of bendCues(e)) this.host.sound(q, e.x, e.y, e.z)
       const k = (e.by === me.actor.id ? me : foe).feel[e.move] ?? USUAL
       if (e.shake * k.shake > 0) this.host.shake(e.x, e.z, e.shake * k.shake)
@@ -524,7 +544,7 @@ export class BendRunner {
   /** The bodies are posed: the looks catch up with the last tick. */
   draw(): void {
     if (!this.on || this.pending <= 0) return
-    for (const l of this.looks) l.sync(this.world.things, this.host, this.pending, this.time)
+    for (const l of this.looks) l.sync(this.world.things, this.seen, this.pending, this.time)
     this.pending = 0
   }
 

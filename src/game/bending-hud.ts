@@ -1,7 +1,7 @@
-// Trial 2 "Stone and Tide": the twelve moves on screen, for the device in use.
+// Trial 2 "Stone and Tide": the fourteen moves on screen, for the device in use.
 //  - Computer and controller: a strip along the bottom in three groups (Earth, Stone, Water), each move with its icon,
 //    name and key (or button; a held shoulder lights its family up), the stamina bar over it.
-//  - Phone: the four moves of the chosen family round Punch, Jump and a Dodge that is always there, three family tabs,
+//  - Phone: the moves of the chosen family round Punch, Jump and a Dodge that is always there, three family tabs,
 //    a small stamina bar at the bottom middle.
 //  - Everywhere: a ring that runs down while a move cools, a dim look when stamina is short, the move under way lit,
 //    a refused press shaken with the reason, and the Break-Free line (a big button on a phone) while held.
@@ -38,6 +38,8 @@ const ICON: Record<BendMoveId | BendFamily, string> = {
   'stone-ride':
     '<path d="M2 16.2 6.4 13.4 20 13l2 2.4-4.4 3.2L6 19z"/><circle cx="12.8" cy="3.6" r="1.9"/><path class="l" d="M12.6 6.4 11.8 10l-3 3M11.8 10l3.4 2.8M12.4 7.4 8.2 8.8M12.4 7.4l4.6-1.2"/><path class="l t" d="M4 21.8h6M13.6 21.8h4.4"/>',
   dodge: '<circle cx="12" cy="12" r="2.7"/><path class="l" d="M19.6 12.4A7.7 7.7 0 1 1 15.4 5.2"/><path d="m13.6 1.8 6.2 3.6-6 3.6z"/>',
+  'stone-kick':
+    '<circle cx="6.2" cy="4.6" r="2.1"/><path class="l" d="M7.4 7.6 9.6 12l5.4-1.4M9.6 12l-3.4 3.4 1.2 4M7.4 7.6 3 10.4"/><path d="m15 7.2 6.4-1.4 1.4 5.6-6.4 1.8z"/><path class="k" d="m18.6 6.4.4 3-1 3"/>',
   'water-jet':
     '<path d="M1.6 10.6 13.6 7c4.2-1.2 7 1.6 7 5s-2.8 6.2-7 5L1.6 13.4z"/><path class="k" d="M4 11.4 13.4 10M4 12.6l9.4 1.4"/><circle cx="17.6" cy="3.6" r="1.4"/><circle cx="21.6" cy="6" r="1.2"/><circle cx="17.6" cy="20.4" r="1.4"/><circle cx="21.6" cy="18" r="1.2"/>',
   'ice-wall':
@@ -46,6 +48,8 @@ const ICON: Record<BendMoveId | BendFamily, string> = {
     '<path d="M1.8 20.6 5.6 13l1.2 7.6z"/><path d="M7.6 20.6 13.4 9.4l-.2 11.2z"/><path d="M14 20.6 22.2 3.4l-2 17.2z"/><path class="l t" d="M6 2v7.4M2.8 3.8l6.4 3.8M9.2 3.8 2.8 7.6"/>',
   'tidal-rush':
     '<path d="M1.6 20.4C3.8 11.4 8.4 4.2 15 4.2c4.6 0 7 3.2 6.3 6.2-.5 2.2-3 3.2-4.7 2 .6-2.4-1.7-4-4-2.7-2.8 1.6-2 6.4 2.6 7.4 3 .6 5.4 0 7.2-1v4.3z"/>',
+  'water-spout':
+    '<path d="M9 20.4c1.4-4.6.6-9-1.6-13.2C9 8 10 8 10.6 7.4 10.8 5 11.4 3 12 1.6c.6 1.4 1.2 3.4 1.4 5.8.6.6 1.6.6 3.2-.2C14.400 11.400 13.600 15.800 15 20.400z"/><path class="k" d="M12 6.400v12"/><path class="l t" d="M2 21.400c2-1.800 4-1.800 5.600 0M16.400 21.400c1.600-1.800 3.600-1.800 5.600 0"/><circle cx="4.600" cy="9.600" r="1.300"/><circle cx="19.400" cy="9.600" r="1.300"/>',
   'break-free':
     '<circle cx="12" cy="12" r="2.6"/><path d="m12 1.4 1.7 5.8h-3.4zM12 22.6l-1.7-5.8h3.4zM1.4 12l5.8-1.7v3.4zM22.6 12l-5.8 1.7v-3.4zM4.5 4.5l5 2.9-2.1 2.1zM19.5 19.5l-5-2.9 2.1-2.1zM19.5 4.5l-2.9 5-2.1-2.1zM4.5 19.5l2.9-5 2.1 2.1z"/>',
   earth: '<path d="M3.4 17.4 2.6 11 7 5.4l6.4-1.8 5.8 3.8 2.2 6.4-3.2 5-9.6.8z"/><path class="k" d="M7 5.6l3.6 5.6-7.8 1M10.6 11.2l6-1.4 4.4 4M10.6 11.2l1 8"/>',
@@ -60,6 +64,9 @@ function icon(id: BendMoveId | BendFamily): string {
 /** Names that fit a thumb button (the strip has room for the whole name). */
 const SHORT: Partial<Record<BendMoveId, string>> = { 'rock-gauntlets': 'Gauntlets', 'mountain-spikes': 'Spikes' }
 const shortName = (id: BendMoveId): string => SHORT[id] ?? BEND_MOVES[id].name
+
+/** A family's moves on the phone's own buttons: Dodge has a place of its own that is always there. */
+const thumbMoves = (f: BendFamily): BendMoveId[] => familyMoves(f).filter((id) => id !== 'dodge')
 
 const CSS = `
 .ebe-earth{--c:#edb95e}.ebe-stone{--c:#b9cad8}.ebe-water{--c:#6cc8ff}
@@ -180,7 +187,7 @@ const CSS = `
 #ebe-touch .ebe-tab{border-radius:calc(13*var(--ebe-u,1px))}
 .ebe-tab .ebe-pic{position:absolute;left:50%;top:calc(6*var(--ebe-u,1px));width:calc(17*var(--ebe-u,1px));height:calc(17*var(--ebe-u,1px));margin-left:calc(-8.5*var(--ebe-u,1px));color:var(--c)}
 .ebe-tab .ebe-name{position:absolute;left:0;right:0;bottom:calc(10*var(--ebe-u,1px));font-size:inherit}
-/* four short lines under a tab: which of its moves are ready */
+/* short lines under a tab: which of its moves are ready */
 .ebe-pips{position:absolute;left:0;right:0;bottom:calc(4.5*var(--ebe-u,1px));display:flex;justify-content:center;gap:calc(3*var(--ebe-u,1px))}
 .ebe-pips i{width:calc(8*var(--ebe-u,1px));height:calc(2.5*var(--ebe-u,1px));border-radius:2px;background:rgba(255,246,224,.24)}
 .ebe-pips i.up{background:var(--c)}
@@ -208,7 +215,7 @@ body.eb-bend :is(#btn-attack,#btn-jump)::before,body.eb-bend :is(#btn-attack,#bt
 body.eb-bend:not(.ebe-ontouch) #touch #pad>button{display:none!important}
 .ebe-ontouch .ebe-strip{display:none}
 /* between the stick and the buttons */
-.ebe-ontouch .ebe-base{bottom:max(10px,env(safe-area-inset-bottom));left:calc(env(safe-area-inset-left) + 130px);right:calc(max(4px,env(safe-area-inset-right)) + 253*var(--ebe-u,1px));zoom:1;gap:5px}
+.ebe-ontouch .ebe-base{bottom:max(10px,env(safe-area-inset-bottom));left:calc(env(safe-area-inset-left) + 130px);right:calc(max(4px,env(safe-area-inset-right)) + 326*var(--ebe-u,1px));zoom:1;gap:5px}
 .ebe-ontouch .ebe-stam div{width:clamp(96px,17vw,190px);height:8px}
 .ebe-ontouch .ebe-held{font-size:14px;padding:8px 14px 9px;gap:5px;text-align:center}
 .ebe-ontouch .ebe-held b{display:block;font-size:19px;margin:0 0 2px}
@@ -266,9 +273,9 @@ const NOTE_TIME = 1.1
  * land on the move under it. */
 const FREE_LINGER = 0.3
 /** The strip's own width (px): it shrinks to fit a narrower window. */
-const STRIP_W = 1040
+const STRIP_W = 1204
 /** ... and in its small form, for a controller on a phone: small icons, names on two lines. */
-const STRIP_SMALL_W = 716
+const STRIP_SMALL_W = 830
 
 /** Where a move stands in the view's list. */
 const AT = {} as Record<BendMoveId, number>
@@ -374,7 +381,7 @@ export class BendHud {
     this.touch.id = 'ebe-touch'
     ;(document.getElementById('touch') ?? parent).appendChild(this.touch)
     this.tabs = FAMILY_ORDER.map((family) => {
-      const own = familyMoves(family).filter((id) => id !== 'dodge')
+      const own = thumbMoves(family)
       const el = this.button(family, `ebe-tab ebe-${family}`, `<div class="ebe-pic">${icon(family)}</div><span class="ebe-name">${FAMILY_NAME[family]}</span><div class="ebe-pips">${'<i></i>'.repeat(own.length)}</div>`, () => {
         if (!this.shut) this.pick(family)
       })
@@ -388,7 +395,7 @@ export class BendHud {
       const s = slot(el, 'dodge')
       return s
     }
-    this.thumbs = (['m0', 'm1', 'm2', 'm3'] as const).map((spot) => thumb(spot, ''))
+    this.thumbs = (['m0', 'm1', 'm2', 'm3', 'm4'] as const).map((spot) => thumb(spot, ''))
     this.dodge = thumb('dodge', 'ebe-dodge')
     this.dress(this.dodge, 'dodge')
     this.button('free', 'ebe-free', `<div class="ebe-pic">${icon('break-free')}</div><span class="ebe-name">Break Free</span>`, () => {
@@ -430,11 +437,10 @@ export class BendHud {
   /** Chooses the family under the thumb (its tab does this; the game may, to start with the player's own element). */
   pick(family: BendFamily): void {
     this.family = family
-    const moves = familyMoves(family)
+    const moves = thumbMoves(family)
     this.thumbs.forEach((s, i) => {
-      // Dodge has a place of its own that is always there
-      s.el.hidden = moves[i] === 'dodge'
-      this.dress(s, moves[i])
+      s.el.hidden = !moves[i]
+      if (moves[i]) this.dress(s, moves[i])
     })
     for (const t of this.tabs) {
       t.el.classList.toggle('pick', t.family === family)
@@ -452,7 +458,7 @@ export class BendHud {
       this.paint(this.dodge, v)
       for (const t of this.tabs) {
         let up = 0
-        const moves = familyMoves(t.family)
+        const moves = thumbMoves(t.family)
         for (let i = 0; i < t.pips.length; i++) if (v.moves[AT[moves[i]]].ready) up |= 1 << i
         if (up === t.shown) continue
         t.shown = up

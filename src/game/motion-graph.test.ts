@@ -604,7 +604,8 @@ for (const name in scenes)
     for (let k = 0; k < 3; k++) fine.tick(fine.vx / RUN, fine.vz / RUN, Math.hypot(fine.vx, fine.vz), fine.yaw)
     const d = Math.min(...seen.slice(-7).map((p) => far(p, rough.g.pose)))
     if (verbose) console.log(`${what} at 6 Hz: ${d.toFixed(1)} degrees off, in ${rough.g.state}`)
-    assert.ok(d < 14, `${what} at 6 Hz ends ${d} degrees from the same at 60 Hz`)
+    // (one such picture, and a little for the legs being half of one ahead of the arms)
+    assert.ok(d < 18, `${what} at 6 Hz ends ${d} degrees from the same at 60 Hz`)
   }
 }
 

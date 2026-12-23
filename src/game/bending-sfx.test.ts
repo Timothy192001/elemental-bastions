@@ -24,6 +24,8 @@ for (const id of [...BEND_ORDER, 'break-free'] as BendMoveId[]) {
     stepBendWorld(w, 1 / 60, bodies)
     for (const e of w.fx) {
       const cues = bendCues(e)
+      // (the ground goes on boiling without a splash for every bubble)
+      if (e.type === 'gather' && e.n) continue
       assert.ok(cues.length > 0, `${id}: ${e.type} is heard`)
       assert.ok(cues.length <= 3, `${id}: ${e.type} is at most three sounds`)
       for (const q of cues) {
