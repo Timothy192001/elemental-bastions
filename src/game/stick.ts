@@ -10,6 +10,10 @@ export const STICK = {
   padFull: 0.92,
   /** above 1: small pushes walk, the speed rises faster toward a full push */
   curve: 1.35,
+  /** the phone stick's radius (px), the least of it near the screen's edge, and how near the edge a thumb gets */
+  radius: 56,
+  least: 26,
+  edge: 6,
 }
 
 /** Push share 0..1 → move share 0..1: nothing inside the dead zone, a soft curve, 1 in the outer zone. */
@@ -25,4 +29,35 @@ export function moveVector(x: number, y: number, dead = STICK.dead, full = STICK
   if (m <= 0) return [0, 0]
   const k = moveCurve(Math.min(1, m), dead, full) / m
   return [x * k, y * k]
+}
+
+/** How far a thumb that went down at `at` (px from the usable screen's edge that way) pushes for a full push: put down
+ *  near the edge it has less room, and a full push that way must still be within its reach. */
+export function stickReach(at: number): number {
+  return Math.max(STICK.least, Math.min(STICK.radius, at - STICK.edge))
+}
+
+export interface StickPush {
+  /** the push, each way -1..1, never longer than 1 */
+  x: number
+  y: number
+  /** where the stick stands now: a thumb that slides past the rim takes it along, so turning back is felt at once */
+  ox: number
+  oy: number
+}
+
+/** The thumb at (tx, ty) on a stick standing at (ox, oy); `left` and `bottom` are the usable screen's edges on its side. */
+export function stickPush(ox: number, oy: number, tx: number, ty: number, left: number, bottom: number): StickPush {
+  const rx = tx < ox ? stickReach(ox - left) : STICK.radius
+  const ry = ty > oy ? stickReach(bottom - oy) : STICK.radius
+  let x = (tx - ox) / rx
+  let y = (ty - oy) / ry
+  const m = Math.hypot(x, y)
+  if (m > 1) {
+    x /= m
+    y /= m
+    ox = tx - x * rx
+    oy = ty - y * ry
+  }
+  return { x, y, ox, oy }
 }
