@@ -3,7 +3,7 @@
 //   PART=fight   a match: the fighter wears it, five buttons are the page's five, Switch Set goes round, moves go off,
 //                the designer from the pause menu changes the fighter at once
 //   PART=modes   every mode: the fighter wears the design and the first page is on the buttons (MODES=siege,duel,...)
-// env: PORT, ROOT (dist), PHONE=1 (844x390 touch), EL (fire), SHOTS=<folder>, BENDER=harmonist
+// env: MODE (siege; the mode of PART=fight), PORT, ROOT (dist), PHONE=1 (844x390 touch), EL (fire), SHOTS=<folder>, BENDER=harmonist
 const { chromium } = require('playwright')
 const http = require('http')
 const fs = require('fs')
@@ -180,7 +180,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
   if (env.PART === 'fight') {
     // pages of one's own: the default ones, the first turned round
-    await start('siege')
+    await start(env.MODE || 'siege')
     const first = await five()
     say(first.moves.length === 5 && /^1\/\d$/.test(first.page), 'five moves and the page on the buttons', first)
     const worn = (await info()).worn

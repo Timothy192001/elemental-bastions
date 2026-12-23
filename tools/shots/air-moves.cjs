@@ -149,10 +149,12 @@ async function one(browser, port, who) {
       took.push({ lost: +(h.hp - e.hp).toFixed(1), guard: h.guard })
     }
     say(who, 'block', took[0].lost > 5 && took[1].guard && took[1].lost < took[0].lost * 0.5, JSON.stringify(took))
-    const set = () => B(() => new Promise((r) => { window.__bastions.advanceSim(1 / 30); requestAnimationFrame(() => requestAnimationFrame(() => r([...document.querySelectorAll('.ebe-page')].map((e) => e.textContent.trim()).find(Boolean)))) }))
+    const set = () => B(() => new Promise((r) => { window.__bastions.advanceSim(1 / 30); requestAnimationFrame(() => requestAnimationFrame(() => r([...document.querySelectorAll('.ebe-page')].filter((e) => e.getClientRects().length).map((e) => e.textContent.trim()).find(Boolean)))) }))
+    await B(() => window.__bastions.filmLook(false)) // (the strip is painted by the game's own frames)
     const s0 = await set()
     await page.keyboard.press('Tab')
     const s1 = await set()
+    await B(() => window.__bastions.filmLook(true))
     await shot('set2')
     say(who, 'Tab turns to the next set', /^1\//.test(s0) && /^2\//.test(s1), `${s0} ${s1}`)
   } else {
