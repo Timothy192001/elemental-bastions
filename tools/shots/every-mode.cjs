@@ -181,6 +181,22 @@ const say = (ok, mode, what, more = '') => {
       texts.push(await read())
       say(/ready/.test(texts[0]) && /\d s\|/.test(texts[1]) && /not ready yet/.test(texts[2]) && /ready\|/.test(texts[3]), mode, 'the pillar counts down on the HUD and says why not', texts)
     }
+    // ---- the Harmony Storm: up, down, and the bending is back ----
+    if (env.BENDER === 'harmonist') {
+      const r = await B(() => {
+        const H = window.__bastions
+        H.hold({}); H.advanceSim(3); H.stormFill(1); H.stormPress(); H.advanceSim(2)
+        const up = H.stormInfo().phase
+        H.stormPress(); H.advanceSim(3)
+        const down = H.stormInfo().phase
+        const id = H.trial2Info().moves[0]
+        H.trial2Press(id); H.advanceSim(0.2)
+        const plays = H.trial2Info().me?.move
+        H.advanceSim(2)
+        return { up, down, id, plays }
+      })
+      say(r.up === 'storm' && r.down === null && r.plays === r.id, mode, 'the Storm rises, lands, and the moves are back', r)
+    }
     // ---- every move by its button ----
     if (env.MOVES !== '0') {
       const res = await B(({ list, at }) => {

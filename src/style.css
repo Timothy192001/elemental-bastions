@@ -744,6 +744,8 @@ body[data-state='menu'] .ebs-settings-button {
   white-space: nowrap;
 }
 #ebf-call[hidden] { display: none; }
+/* on a phone the bending buttons have the right side: the line stays left of Block */
+body.eb-phone.ebe-open #ebf-call { left: 0; right: auto; width: calc(100% - 350px * var(--eb-hud, 1)); padding: 0 12px; box-sizing: border-box; text-align: center; transform: none; }
 #ebf-call span { display: inline-block; animation: ebf-call-in 0.35s ease-out both; }
 @keyframes ebf-call-in {
   from { opacity: 0; transform: translateY(8px); }

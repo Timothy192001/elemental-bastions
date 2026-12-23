@@ -702,6 +702,7 @@ export class BendHud {
     this.pillarNoT = Math.max(0, this.pillarNoT - dt)
     const tenths = Math.ceil(v.left * 10)
     const state = v.left > 0 ? 'cool' : v.used ? 'used' : 'ready'
+    if (state === 'ready') this.pillarNoT = 0
     const shown = `${state}${tenths}${this.pillarNoT > 0}`
     if (shown === this.pillarShown) return
     this.pillarShown = shown
