@@ -46,6 +46,7 @@ const FOE = env.FOE || (EL === 'water' ? 'earth' : 'water')
         let fly = 0
         let block = 0
         let taken = 0
+          if (mode_ === 'stand') H.standWave(3)
         if (spot) { H.warp(...spot); H.army(12) }
         for (let t = 0; t < seconds * 10; t++) {
           H.hold({ forward: t % 40 < 22 ? 1 : 0, strafe: t % 70 < 20 ? 1 : 0 })
@@ -53,6 +54,11 @@ const FOE = env.FOE || (EL === 'water' ? 'earth' : 'water')
           if (spot && t % 60 === 0) {
             const c = H.snapshot().player
             H.placeBots(foe, [0, 1, 2].map((i) => [c.x + Math.sin(i * 0.7) * 9, c.z + Math.cos(i * 0.7) * 9, Math.PI]))
+          }
+          // (Last Stand, Fortress Siege: the nearest foe is brought over)
+          if ((mode_ === 'stand' || mode_ === 'assault') && t % 50 === 0) {
+            const c = H.snapshot().player
+            H.warpFoe(c.x, c.z + 7, true)
           }
           H.setHealth(1)
           const full = H.snapshot().player.hp
