@@ -344,7 +344,12 @@ function fly(el: keyof typeof FLIGHT, secs: number, want = { wantX: 0, wantZ: 0 
   assert.ok(s.flying, 'air glide lasts')
   assert.ok(peak > 2 && peak < 4.5, `glide rides an updraft but does not keep climbing (got ${peak.toFixed(2)})`)
   assert.ok(s.vz > 11, `glide is fast (got ${s.vz.toFixed(1)})`)
-  assert.ok(s.vy < 0 && s.vy > -2, `glide sinks slowly (vy ${s.vy.toFixed(2)})`)
+  assert.ok(s.vy < 0 && s.vy > -1.05, `glide sinks slowly (vy ${s.vy.toFixed(2)})`)
+  // its speed carries it: hanging still it sinks faster, and it answers the stick at once
+  const still = fly('air', 2.5).s
+  assert.ok(still.flying && still.vy < s.vy - 0.4, `less lift without speed (vy ${still.vy.toFixed(2)})`)
+  for (let i = 0; i < 0.35 / DT; i++) stepMove(still, intent({ jumpHeld: true, flight: FLIGHT.air, wantX: 6 }), DT)
+  assert.ok(still.vx > 7, `a third of a second to get going (${still.vx.toFixed(1)})`)
 }
 
 {
