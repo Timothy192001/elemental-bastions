@@ -11,6 +11,7 @@
 import * as THREE from 'three'
 import { FxBus } from './fx.ts'
 import { surfaceAt } from './terrain.ts'
+import { SHOCK_AIR, SHOCK_FIRE } from './shock-rings.ts'
 import { WIND } from './wind.ts'
 import type { TechFx } from './techniques-run.ts'
 import type { PowerEl } from './move-power.ts'
@@ -86,6 +87,10 @@ export class Aftermath {
         const sp = 5 + Math.random() * 7
         this.glow.spark(x, y, z, Math.cos(a) * sp, 3 + Math.random() * 6, Math.sin(a) * sp, g)
       }
+      // embers wound up into the heat of it, a first roll of smoke, and its light on the ground
+      for (let i = 0; i < f.fire.count(12 * s); i++) this.glow.swirl('ember', x + rnd(1.4 * s), g + 0.3 + Math.random() * 1.2, z + rnd(1.4 * s), x, z, 2.4 + Math.random() * 2, 0.7, 2.2 + Math.random() * 2.4, 0.9 + Math.random() * 0.8, 3 + Math.random() * 3)
+      for (let i = 0; i < f.fire.count(4 * s); i++) this.haze.smoke(x + rnd(0.5 * s), y + 0.6 * s, z + rnd(0.5 * s), rnd(1.2), 2 + Math.random() * 1.5, rnd(1.2), 1.4 + Math.random() * 0.8, (30 + Math.random() * 20) * s, 0.1 + Math.random() * 0.12)
+      f.air.shocks.light(SHOCK_FIRE, x, z, 4 * Math.sqrt(s), Math.min(1.2, 0.6 + 0.4 * s), 0.7)
     } else if (el === 'water') {
       // a fountain: heavy drops up and out, spray round the foot
       for (let i = 0; i < f.water.count(34 * s); i++) {
@@ -108,6 +113,9 @@ export class Aftermath {
       }
     } else {
       f.air.burst(x, z, 8 * Math.sqrt(s), 12 * s, 8 * s, 10 * s)
+      // a second front behind the blast's own, and what the ground gives up wound round it
+      f.air.shocks.ground(SHOCK_AIR, x, z, 5.5 * Math.sqrt(s), 0.7, 0.6, 0.1)
+      for (let i = 0; i < f.air.count(12 * s, 'bits'); i++) this.haze.swirl(i % 3 ? 'grit' : 'leaf', x + rnd(1.6 * s), g + 0.2 + Math.random(), z + rnd(1.6 * s), x, z, 5 + Math.random() * 3, 1.2, 1.4 + Math.random() * 1.6, 0.9 + Math.random() * 0.6, 4 + Math.random() * 3)
       for (let i = 0; i < f.air.count(18 * s, 'dust'); i++) {
         const a = (i / 18) * Math.PI * 2 + rnd(0.2)
         const sp = 7 + Math.random() * 4

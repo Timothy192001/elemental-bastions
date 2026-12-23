@@ -8,6 +8,7 @@ import { waterMaterial } from './water-visuals.ts'
 import { rockGeometry, rockMaterial, spikeGeometry } from './earth-visuals.ts'
 import { surfaceAt } from './terrain.ts'
 import { spikeSize } from './construct-look.ts'
+import { FLOW_GLSL, OVER_AND_GLOW, noiseUniform } from './element-glsl.ts'
 
 const WHIP_SEGS = 30
 const WHIP_SIDES = 8
@@ -40,7 +41,7 @@ const _e = new THREE.Euler()
 // (the top lags the foot) and fades in at the foot and out at the top.
 function funnelMaterial(inner: boolean): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uLevel: { value: 1 }, uSway: { value: new THREE.Vector2() }, uSeed: { value: 0 } },
+    uniforms: { uTime: { value: 0 }, uLevel: { value: 1 }, uSway: { value: new THREE.Vector2() }, uSeed: { value: 0 }, uNoise: noiseUniform() },
     vertexShader: /* glsl */ `
       uniform float uTime;
       uniform vec2 uSway;
@@ -65,30 +66,25 @@ function funnelMaterial(inner: boolean): THREE.ShaderMaterial {
       uniform float uSeed;
       varying vec2 vUv;
       varying float vRim;
-      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-      float noise(vec2 p) {
-        vec2 i = floor(p);
-        vec2 f = fract(p);
-        f = f * f * (3.0 - 2.0 * f);
-        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-      }
+      ${FLOW_GLSL}
       void main() {
         float h = vUv.y;
-        // streaks wrap round (u), slanted, spinning fast and climbing
-        float spin = ${inner ? '3.1' : '2.2'};
-        vec2 q = vec2(vUv.x * ${inner ? '5.0' : '7.0'} + h * 2.5 - uTime * spin + uSeed, h * 3.0 - uTime * 1.4);
-        float s = noise(q * vec2(1.0, 2.5)) * 0.65 + noise(q * vec2(2.3, 6.0) + 3.1) * 0.35;
-        s = smoothstep(0.35, 0.85, s);
-        float edge = smoothstep(0.0, 0.12, h) * (1.0 - smoothstep(0.72, 1.0, h));
-        // a soft body of dust under the streaks, thickest along the silhouette and at the dirty foot
-        float body = (0.18 + 0.55 * vRim * vRim) * (1.0 - 0.6 * h);
-        float a = max(s, body) * edge * uLevel * ${inner ? '0.42' : '0.55'};
+        // bands and hard lines wound round it, slanted, spinning fast and climbing (only q goes round: true helices)
+        float q = vUv.x${inner ? ' * 2.0' : ''} - h * 1.3 - uTime * ${inner ? '0.9' : '0.55'} + uSeed;
+        float band = smoothstep(0.4, 0.78, ebNoise(vec2(q, h * 0.35 + uSeed)).r);
+        float line = smoothstep(0.66, 0.96, ebNoise(vec2(q * 2.0 + 0.3, h * 0.5 - uTime * 0.1)).b);
+        float cloud = ebNoise(vec2(vUv.x * 2.0 - uTime * 0.5, h * 1.1 - uTime * 0.35)).r;
+        float edge = smoothstep(0.0, 0.05, h) * (1.0 - smoothstep(0.55 + 0.3 * cloud, 1.0, h));
+        // thickest along the silhouette; at its foot the ground it has torn up, brown and heavy
+        float dust = smoothstep(0.42, 0.0, h + (cloud - 0.5) * 0.3);
+        float k = clamp(line + band * 0.45, 0.0, 1.0);
+        float a = line * 0.7 + band * 0.55 + vRim * vRim * 0.35 + dust * smoothstep(0.3, 0.75, cloud) * 0.6;
+        a = clamp(a, 0.0, 1.0) * edge * uLevel * (gl_FrontFacing ? 0.9 : 0.35)${inner ? ' * 0.75' : ''};
         if (a < 0.01) discard;
-        vec3 dust = mix(vec3(0.42, 0.37, 0.31), vec3(0.88, 0.86, 0.82), clamp(h * 0.8 + s * 0.35 - vRim * 0.2, 0.0, 1.0));
-        gl_FragColor = vec4(dust, a);
+        vec3 c = mix(ebWind(k), vec3(0.46, 0.38, 0.27) * (0.65 + 0.6 * max(k, cloud)), dust * 0.85);
+        gl_FragColor = vec4(c * a, a * 0.9);
       }`,
-    transparent: true,
-    depthWrite: false,
+    ...OVER_AND_GLOW,
     side: THREE.DoubleSide,
   })
 }
