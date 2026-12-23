@@ -7,6 +7,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { makeCaptainState, type Captain, type CaptainState } from './captain.ts'
 import { ACCESSORIES, DESIGN_ELS, GAUNTLETS, OUTFITS, armsOf, getDesign, isPlain, plainDesign, setDesign, toggleExtra, type Accessory, type CharacterDesign, type Gauntlets, type OutfitTier } from './character-design.ts'
 import { ELEMENTS, type ElementId } from './elements.ts'
+import { STUDIO, lightFighters } from './fighter-light.ts'
 import { itemsOf } from './forge-gear.ts'
 import { gearInfo, wearGear } from './gear.ts'
 import type { MotionStage } from './motion-stage.ts'
@@ -165,6 +166,7 @@ export function openDesigner(o: { stage: MotionStage; el: ElementId; worn?: stri
   Object.assign(sun.shadow.camera, { left: -1.7, right: 1.7, top: 2.2, bottom: -1.2, near: 0.5, far: 9 })
   const back = new THREE.DirectionalLight(0xbcd4ff, 1.3)
   back.position.set(-2.5, 3, -3)
+  const gameLight = lightFighters(STUDIO)
   scene.add(sun, back, new THREE.HemisphereLight(0xdfe8ff, 0x6a5a40, 0.75))
   const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.02, 0.08, 56).translate(0, -0.041, 0), new THREE.MeshStandardMaterial({ color: 0x4a4238, roughness: 0.9 }))
   const rim = new THREE.Mesh(new THREE.TorusGeometry(0.955, 0.012, 8, 72).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, emissive: 0xffffff, emissiveIntensity: 0.35 }))
@@ -375,6 +377,7 @@ export function openDesigner(o: { stage: MotionStage; el: ElementId; worn?: stri
   function close(): void {
     if (shut) return
     shut = true
+    gameLight()
     info = null
     document.removeEventListener('keydown', onKey, true)
     overlay.remove()

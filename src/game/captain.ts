@@ -16,6 +16,8 @@ import { ABSORB, absorbNow, landOn, makeAbsorb, stepAbsorb } from './land-absorb
 import { BLEND, CARRY, FLOW, carryStep, cutHit, handOver, settleAt, springTo, strikeWarp } from './attack-flow.ts'
 import * as THREE from 'three'
 import { ClothRig, type ClothFlip } from './cloth-bones.ts'
+import { ClothFlow } from './cloth-flow.ts'
+import { surfaceBody } from './fighter-surface.ts'
 import { REACT, downPhase, flinch, type HitSide } from './react.ts'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
@@ -561,6 +563,8 @@ export class CaptainAnimator {
   private hang: HangSpring[] = []
   /** the swinging robe and sash of a dropped-in character (cloth-bones.ts) */
   private cloth: ClothRig | null = null
+  /** its hood, sleeves and the folds that travel through its cloth (cloth-flow.ts) */
+  private flow: ClothFlow | null = null
   private face: FaceRig | null = null
   // The clan medallion on the belt: its engraving glows while gathering a bend.
   private emblems: THREE.MeshStandardMaterial[] = []
@@ -633,6 +637,7 @@ export class CaptainAnimator {
     } else this.pivot.set(0, 0.95, 0)
     this.hang = HangSpring.all(root)
     this.cloth = ClothRig.find(root)
+    this.flow = ClothFlow.find(root)
     this.face = FaceRig.find(root)
     root.traverse((o) => {
       const m = o as THREE.Mesh
@@ -1025,11 +1030,12 @@ export class CaptainAnimator {
     if (this.lite) return
     for (const h of this.hands) h.update(m.hand, 1 - Math.exp(-22 * dt))
     m.body.writeFingers(m.fingers)
-    if (this.hang.length > 0 || this.cloth) {
+    if (this.hang.length > 0 || this.cloth || this.flow) {
       this.root.updateMatrixWorld(true)
       this.airflow(s, dt)
       for (const sp of this.hang) sp.update(dt, this.air)
       this.cloth?.update(dt, this.air, this.flipCloth)
+      this.flow?.update(dt, this.air)
     }
     this.glowEmblem(dt, s)
     this.face?.update(dt, s, m.look, m.casting, 0, this.exert)
@@ -2952,6 +2958,15 @@ export function dressGear(root: THREE.Object3D, mats: Iterable<THREE.MeshStandar
   }
 }
 
+function ownMaterials(root: THREE.Object3D): Set<THREE.MeshStandardMaterial> {
+  const out = new Set<THREE.MeshStandardMaterial>()
+  root.traverse((o) => {
+    const m = o as THREE.Mesh
+    if (m.isMesh) for (const mat of [m.material].flat()) out.add(mat as THREE.MeshStandardMaterial)
+  })
+  return out
+}
+
 function buildCaptain(proto: THREE.Object3D, clips: THREE.AnimationClip[], id: ElementId): Captain | null {
   const root = cloneSkinned(proto) as THREE.Group
   let material: THREE.MeshStandardMaterial | null = null
@@ -2984,6 +2999,7 @@ function buildCaptain(proto: THREE.Object3D, clips: THREE.AnimationClip[], id: E
   tintHands(root, hands)
   dustLacing(root)
   finishElement(root, id)
+  surfaceBody(root, ownMaterials(root), true)
   addLidShells(root, id)
   warmFace(root)
   root.traverse((o) => {
@@ -4615,7 +4631,7 @@ export const RIM = {
   team: 0.55,
   teamPow: 2.2,
   player: [1.0, 0.7, 0.42] as [number, number, number],
-  playerK: 0.3,
+  playerK: 0.16,
   /** look plan Step 26.1: the white rim flash on a clean hit: seconds, strength at full weight */
   flashTime: 0.14,
   flash: 1.1,
@@ -4633,10 +4649,15 @@ const RIM_FRAG = `
   #if NUM_DIR_LIGHTS > 0
     ebBack = 0.45 + 0.55 * max(0.0, -dot(ebV, directionalLights[0].direction));
   #endif
+  #ifndef EB_FIGHTER_LIGHT // (fighter-light.ts draws the edge with a lamp, on one side)
   totalEmissiveRadiance += uRimCol * mix(diffuseColor.rgb, vec3(1.0), 0.5) * pow(1.0 - ebNv, ${RIM.pow.toFixed(1)}) * ${RIM.k.toFixed(3)} * ebBack;
+  #endif
   totalEmissiveRadiance += uTeamRim.rgb * pow(1.0 - ebNv, ${RIM.teamPow.toFixed(2)}) * uTeamRim.w;
   if (uViewFill > 0.0) {
     float ebFar = clamp(1.0 - length(vViewPosition) / ${RIM.viewFar.toFixed(1)}, 0.0, 1.0);
+    #ifdef EB_FIGHTER_LIGHT // (it has a fill lamp as well: half of this keeps the folds)
+    ebFar *= 0.7;
+    #endif
     totalEmissiveRadiance += uRimCol * diffuseColor.rgb * (0.35 + 0.65 * ebNv) * ebFar * ebFar * uViewFill;
   }
 }`

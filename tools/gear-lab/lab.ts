@@ -3,6 +3,8 @@
 //   await lab.load('fire')                                     earth, stone, water, fire, air, with outfit files and gear
 //   lab.built = true                                           what is worn while those files are not there
 //   lab.sheet([{ body: 'fire', design: { outfit: 'samurai' }, view: 'front', t: 0.5, look: 'run' }], cols)   a JPEG
+//   a shot may bring its own camera and light: cam: [angle, height looked at, distance, camera height], light: a time of
+//   day of src/game/sky.ts (gold, noon, canyon, dawn, dusk, night), back: what is behind the fighter (a colour)
 //   lab.info('fire')                                           triangles, meshes, what is taken off
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
@@ -13,6 +15,8 @@ import { normalizeDesign } from '../../src/game/character-design.ts'
 import type { ElementId } from '../../src/game/elements.ts'
 import type { GearKit } from '../../src/game/forge-gear.ts'
 import { gearInfo, wearGear } from '../../src/game/gear.ts'
+import { SKIES, sunDirection, type TimeOfDay } from '../../src/game/sky.ts'
+import { STUDIO, lightFighters } from '../../src/game/fighter-light.ts'
 
 const W = 420, H = 620
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
@@ -22,15 +26,16 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping
 document.body.appendChild(renderer.domElement)
 const scene = new THREE.Scene()
 scene.background = new THREE.Color(0x8fa0ac)
-scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture
-scene.environmentIntensity = 0.55
+const pmrem = new THREE.PMREMGenerator(renderer)
+const room = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
 const sun = new THREE.DirectionalLight(0xfff0dc, 2.4)
 sun.position.set(2.5, 4, 3)
 sun.castShadow = true
 sun.shadow.mapSize.set(1024, 1024)
 sun.shadow.normalBias = 0.02
 Object.assign(sun.shadow.camera, { left: -1.6, right: 1.6, top: 1.6, bottom: -1.6 })
-scene.add(sun, new THREE.HemisphereLight(0xcfe0ff, 0x6a5a40, 0.7))
+const hemi = new THREE.HemisphereLight(0xcfe0ff, 0x6a5a40, 0.7)
+scene.add(sun, hemi)
 const floor = new THREE.Mesh(new THREE.CircleGeometry(4, 40).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x5e5a49, roughness: 1 }))
 floor.receiveShadow = true
 scene.add(floor)
@@ -40,6 +45,41 @@ const caps = new Map<string, Captain>()
 const kits = new Map<string, GearKit | null>()
 
 let shown: Captain | null = null
+
+/** the studio, or the sun and the sky of a time of day (a plain gradient for the sky's map, as game.ts makes one) */
+const airs = new Map<TimeOfDay, THREE.Texture>()
+function light(id: TimeOfDay | undefined, back: number | undefined): void {
+  const k = id && SKIES[id]
+  renderer.toneMappingExposure = k ? k.exposure : 1
+  sun.color.set(k ? k.sunColor : 0xfff0dc)
+  sun.intensity = k ? k.sunIntensity : 2.4
+  if (k) sun.position.fromArray(sunDirection(k)).multiplyScalar(6)
+  else sun.position.set(2.5, 4, 3)
+  hemi.color.set(k ? k.hemiSky : 0xcfe0ff)
+  hemi.groundColor.set(k ? k.hemiGround : 0x6a5a40)
+  hemi.intensity = k ? k.hemiIntensity : 0.7
+  scene.environment = k && id ? air(id) : room
+  scene.environmentIntensity = k ? k.envIntensity : 0.55
+  ;(scene.background as THREE.Color).set(back ?? (k ? k.fogColor : 0x8fa0ac))
+  lightFighters({ ...(k ?? STUDIO), ...(back === undefined ? {} : { fogColor: back, hemiGround: back }) })
+}
+function air(id: TimeOfDay): THREE.Texture {
+  const had = airs.get(id)
+  if (had) return had
+  const k = SKIES[id]
+  const ball = new THREE.SphereGeometry(10, 32, 24), at = ball.getAttribute('position'), c = new Float32Array(at.count * 3)
+  const ground = new THREE.Color(k.hemiGround).multiplyScalar(0.8).toArray(), a = new THREE.Color(), b = new THREE.Color()
+  for (let i = 0; i < at.count; i++) {
+    const y = at.getY(i) / 10
+    if (y < 0) c.set(ground, i * 3)
+    else a.setRGB(...(y < 0.35 ? k.horizon : k.mid), THREE.SRGBColorSpace).lerp(b.setRGB(...(y < 0.35 ? k.mid : k.zenith), THREE.SRGBColorSpace), y < 0.35 ? y / 0.35 : (y - 0.35) / 0.65).toArray(c, i * 3)
+  }
+  ball.setAttribute('color', new THREE.BufferAttribute(c, 3))
+  const s = new THREE.Scene().add(new THREE.Mesh(ball, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })))
+  const t = pmrem.fromScene(s, 0).texture
+  airs.set(id, t)
+  return t
+}
 
 const VIEWS: Record<string, [number, number, number, number]> = {
   // angle, height looked at, distance, camera height
@@ -53,6 +93,9 @@ interface Shot {
   look?: string
   t?: number
   el?: ElementId | 'black'
+  cam?: [number, number, number, number]
+  light?: TimeOfDay
+  back?: number
 }
 const lab = {
   built: false,
@@ -96,7 +139,8 @@ const lab = {
     const c = out.getContext('2d')!
     shots.forEach((s, i) => {
       lab.put(s)
-      const [a, y, d, h] = VIEWS[s.view ?? 'three']
+      const [a, y, d, h] = s.cam ?? VIEWS[s.view ?? 'three']
+      light(s.light, s.back)
       camera.position.set(Math.sin((a * Math.PI) / 180) * d, h, Math.cos((a * Math.PI) / 180) * d)
       camera.lookAt(0, y, 0)
       renderer.render(scene, camera)

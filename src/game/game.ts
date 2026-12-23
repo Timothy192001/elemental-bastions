@@ -186,6 +186,7 @@ import { REACH, feelWalls, nearAim, overHead, frameFoe, keepOut, lookStep, reach
 import { hitTier, hopFor, isClash, kickOnScreen } from './hit-feel.ts'
 import { DUEL_CAM, liftOver, makeDuelCam, outOfPosts, punchIn, stepDuelCam, turnShare } from './bending-cam.ts'
 import { CAMERA, CORE_CAM, LOCK_CAM, RECENTER, coreCamSpot, wantsCoreCam, cameraFloor, lockSwing, lookAhead, makeCamFeel, recenterYaw, stepCamFeel, type CamAssist } from './camera.ts'
+import { followGround, lightFighters } from './fighter-light.ts'
 import { DEFAULT_TIME, SKIES, bounceColor, sunDirection, type TimeOfDay } from './sky.ts'
 import './atmosphere.ts'
 import { setCinematic } from './cinematic.ts'
@@ -2092,6 +2093,11 @@ export class Game {
     }
 
     this.tintLight()
+    if (this.phase !== 'menu') {
+      const p = this.camera.position
+      const on = this.player() ?? p
+      followGround(groundColorAt(on.x, on.z), raw)
+    }
     this.adaptEye(raw)
     // look plan Step 87.4: the caldera lake's morning mist thins with the match clock
     if (this.lake) LAKE_MIST.value = lakeMist(this.matchTime)
@@ -2177,6 +2183,7 @@ export class Game {
     this.adaptEye(0)
     BLADE_GLOW.value = look.bladeGlow ?? 0.16
     RIM.viewFill.value = look.viewFill ?? 0
+    lightFighters(look)
     FAR_LOOK.dim.value = look.farDim ?? 1
     FAR_LOOK.cap.value = look.fogClose ? 0.8 : 0.5
     this.buildSkyEnvironment(look.envIntensity)

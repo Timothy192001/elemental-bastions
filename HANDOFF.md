@@ -2,7 +2,9 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Latest (23 Dec 2026, cloud session): tucked flips, a Ground Pound with weight, and living arms**, on the branch `claude/gallant-albattani-ud7d9s`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-flip-slam-arms-1`.
+> **Latest (23 Dec 2026, cloud session): fighters up close** (materials with grain, a light of their own, loose cloth that follows, bodies audited), on the branch `claude/wonderful-brahmagupta-bqkj94`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-fighter-realism-1`.
+>
+> **Before that (23 Dec 2026, cloud session): tucked flips, a Ground Pound with weight, and living arms**, on the branch `claude/gallant-albattani-ud7d9s`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-flip-slam-arms-1`.
 >
 > **Before that (23 Dec 2026, cloud session): twelve signature moves, three for each element, in every mode**, on the branch `claude/funny-knuth-89pg6a`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-signature-moves-3`.
 >
@@ -53,6 +55,14 @@ This repo is a clean baseline of the source that is live on Netlify, plus the ne
 The game today is still “break the three rival cores.” The work from here is to grow it toward a large-battle (2004)-style single-player game **on one map**.
 
 ## Progress log (newest first)
+
+- **2026-12-23 — Fighters up close: materials, light, loose cloth, bodies (branch `claude/wonderful-brahmagupta-bqkj94`).** Picture, before and after: `docs/master-plan/fighter-realism.jpg`.
+  - **Materials** (`fighter-surface.ts`): pores, weave, leather grain, hammered and brushed metal on every fighter, outfit and gauntlet, with roughness and tone that vary; skin with warm bleed into the shade, wet eyes under a lid's shadow, softer hair edges. No new files to download.
+  - **Light** (`fighter-light.ts`): fill, rim and kick lamps for fighters only, worked out in their shader. The edge grows before dark ground and shrinks before bright, in the colour the backdrop is not. No scene light added.
+  - **Loose cloth** (`cloth-flow.ts`): hood, sleeves and cuffs hang back behind the body, small folds travel with speed and wind. Skirt and sash were there before (`cloth-swing.ts`).
+  - **Bodies** (`anatomy.test.ts`): all 15 have an athlete's proportions, so no body was changed. One fault found: a knee folded to 158-161 degrees in some steps; 150 at most now (`motion-legs.ts`).
+  - Checked: typecheck, tests, build; Siege (phone size, Harmonist, crowd), Trial, Trial 2 in the built game without shader errors; a change of quality tier rebuilds no fighter shader. **Not checked on a real phone.**
+  - Open pull request 41 also changes the skin, sheen and rim in `captain.ts`: whoever merges second keeps one of the two (where they conflict, `#ifndef EB_FIGHTER_LIGHT` stays round the sky rim).
 
 ### 23 Dec 2026: tucked flips, a Ground Pound with weight, living arms
 Three things Tim saw while playing. Picture: `docs/master-plan/flip-slam-arms.jpg`.
