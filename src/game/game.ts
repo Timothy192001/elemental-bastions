@@ -85,6 +85,7 @@ import { poundSpeed } from './pound-pose.ts'
 import { Posts, type PostUnit, type PostView } from './posts.ts'
 import { CONQUEST_POSTS, pickPost, spawnPost, startOwners, startTickets } from './conquest.ts'
 import { PostVisuals } from './post-visuals.ts'
+import { CharacterFlair } from '../character/flair.ts'
 import { BOT_MOVE, SKILL, comboLength, dodgeShot, guardPlan, isExpert, normalizeDifficulty, pickRivalCore, strafePick, wantsFlight, wanderAngle, type Difficulty, type Skill } from './bot-skill.ts'
 import { PerfGovernor } from './perf.ts'
 import { PostFX } from './post.ts'
@@ -899,6 +900,8 @@ export class Game {
   private harmMultiT = -1
   private harmMultiN = 0
   private readonly stormAim = new THREE.Vector3()
+  /** stances before and after a fight, and what hangs loose on the fighters (src/character) */
+  private readonly flair = new CharacterFlair(this.scene, { glow: this.fx, haze: this.smokeFx })
   private kitBusy = 0
   // an Element Shot being charged: which button holds it and for how long
   private shotHold: { button: KitButton; t: number } | null = null
@@ -7420,6 +7423,7 @@ export class Game {
     if (!bent || !f.alive || !this.bending!.iced(f.id)) {
       animateWithReactions(anim.animator, anim.root, dt, s, f, () => this.fighters.find((a) => a.id === this.lastHit.get(f.id)?.by)?.bendEl, { glow: this.fx, haze: this.smokeFx })
       if (f.alive) this.motion.tick(anim, dt, f.drawYaw)
+      this.flair.body(anim, f.bendEl, dt, s, f.drawYaw)
     }
     f.cast = ''
   }
@@ -15546,6 +15550,11 @@ export class Game {
       this.contactFor(f)
     }
     this.contact.end()
+    this.flair.frame(animDt, {
+      count: this.countT >= 0 ? Math.max(0, FLOW.count - this.countT) : 0,
+      duel: this.duel && !this.duelStill() ? { phase: this.duel.phase, phaseT: this.duel.phaseT, intro: DUEL.intro, winner: this.duel.lastWinner } : null,
+      over: this.phase === 'ending' || this.phase === 'ended' ? this.endKind : null,
+    }, player?.figure.anim, this.duelFoe?.figure.anim, this.camera)
     this.bending?.draw() // Trial 2: stone and water follow the hands, so after the bodies are posed
 
     // the horde (10.7): crowd soldiers with their swords, bows, hats and arrows
@@ -16870,6 +16879,10 @@ export class Game {
         /** The loading screen (Tim 16 Dec): is it up, is a match held behind it, and how the last loads went */
         loadInfo() {
           return { up: loadingUp(), hold: self.loadHold, launching: self.launching, warmed: self.warmed, warm: { stage: self.warmStage, inner: +self.warmInner.toFixed(2) }, pending: self.captainsPending(), log: self.loadLog }
+        },
+        /** the stance and the swings of the player and the duel's foe (src/character/flair.ts) */
+        flairInfo() {
+          return { me: self.flair.info(self.player()?.figure.anim), foe: self.flair.info(self.duelFoe?.figure.anim) }
         },
         /** Trial 2 (bending-run.ts): both fighters' moves, stamina and health, what stands on the field, the record. */
         trial2Info() {
