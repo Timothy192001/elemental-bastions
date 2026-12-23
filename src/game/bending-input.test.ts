@@ -325,6 +325,14 @@ test('Punch is the biggest and nearest the corner, and Dodge touches its neighbo
   for (const s of ['m0', 'm1', 'm2', 'm3', 'm4'] as const) assert.ok(gap('punch', 'dodge') < gap('punch', s) + 1, s)
 })
 
+test('what answers a blow is no stretch: Block and Dodge are nearer than the move at the end of the arc, Jump the bigger of the small ones', () => {
+  const far = (s: PhoneSpot): number => Math.hypot(PHONE_PAD[s].x - PHONE_PAD.punch.x, PHONE_PAD[s].y - PHONE_PAD.punch.y)
+  assert.ok(far('dodge') < far('block'))
+  assert.ok(far('block') < 175, `Block is ${far('block').toFixed(0)} px from Punch`)
+  assert.ok(far('block') < far('m1') - 50)
+  for (const s of SPOTS) if (s !== 'jump' && s !== 'punch' && s !== 'dodge' && s !== 'free') assert.ok(PHONE_PAD.jump.w >= PHONE_PAD[s].w, s)
+})
+
 test('the size keeps the buttons off the top bars and off the stick\'s half on every phone, and follows the HUD size', () => {
   for (const [w, h] of [[667, 375], [750, 369], [844, 390], [814, 409], [932, 430], [1024, 768]] as const) {
     for (const hud of [0.85, 1, 1.25]) {

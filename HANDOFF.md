@@ -2,7 +2,9 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Latest (23 Dec 2026, cloud session): opponents that fight like benders, and four levels of enemy skill (Easy / Medium / Hard / Master)**, on the branch `claude/admiring-lamport-5xj1u2`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-bender-minds-3`.
+> **Latest (23 Dec 2026, cloud session): steady frames and thumbs on phones**, on the branch `claude/stoic-bell-8qpt8x`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-steady-phones`.
+>
+> **Before that (23 Dec 2026, cloud session): opponents that fight like benders, and four levels of enemy skill (Easy / Medium / Hard / Master)**, on the branch `claude/admiring-lamport-5xj1u2`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-bender-minds-3`.
 >
 > **Before that (23 Dec 2026, cloud session): combat camera, hit-stop and impact feel**, on the branch `claude/exciting-dijkstra-k0dttm`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-hit-feel-arenas` (merged with `main`'s element looks, jumps, fight sound, character designer, move sets and arenas).
 >
@@ -44,6 +46,16 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-23 — Steady frames and thumbs on phones (branch `claude/stoic-bell-8qpt8x`; renderer scaling, touch and HUD only).** No models, outfits, loading screen or combat timing.
+  - **Frame budget** (`frame-budget.ts`, `perf.ts`): in Auto on a touch device, particles thin out within a tenth of a second of slow frames (never under 40%, the rest a little bigger); if frames stay slow for about a second the picture gets a tenth coarser, then the sun's shadows are drawn every second frame, then the picture again, down to 70%. Light, shadows, bloom and materials stay. It climbs back when frames are good, keeps what it learned for the next match, and gives the pixels back where they were not the trouble (iOS Low Power Mode, a slow processor). Low comes only after all that. No step compiles a shader.
+  - **Buttons:** Block changed places with the second move, so the parry is beside Dodge and a third nearer to Punch; Jump is a little bigger. The Harmonist's element buttons no longer lie over the second move on small phones; the Surge and Storm words sit inside their buttons.
+  - **Stick:** put down near the notch or the bottom edge, a shorter push is a full one; a thumb past the rim takes the stick along. A finger whose lift never came (a system swipe) no longer keeps the stick or the look area dead for the rest of the match.
+  - **Memory:** every map change left the plants' and stones' instance buffers on the graphics card (72 buffers a lap of three matches); freed now, as are the bone textures of pooled fighters. Empty particle pools are no draw calls.
+  - **Fixed on the way:** a phone that dropped to Low kept the full strike, jump and aura looks; a change of quality could blank a frame.
+  - **Measured** (`phone-perf.cjs`: the real frame loop, software drawing on a clock scaled so that a calm frame takes 20 ms on a made-up phone): a clash with the Seismic Slam ran at 30 frames a second before and 46 now, 54 once the budget had settled; a crowded siege 30 before and 45 now, 52 once settled. The last step draws a frame in about two thirds of the full picture's time. Picture: `docs/look/phone-frame-budget.jpg` (top: full, shadows at half rate; bottom: a slam in full and at the last step).
+  - **Checked:** tiers up and down compile no shader (`tier-switch.cjs`), nothing grows over three laps of matches, no two buttons overlap on ten screens.
+  - **Not checked on a real phone:** software WebGL only. Worth a look by hand: a clash on an older iPhone in Auto (does the picture get too soft?), and whether Block's new place feels right.
+  - **Check:** `tools/shots/phone-layout.cjs`, `phone-perf.cjs`, `phone-soak.cjs`.
 - **2026-12-23 — Opponents that fight like benders (branch `claude/admiring-lamport-5xj1u2`).**
   - **They see your bending in every mode.** Since the player bends by Trial 2's rules everywhere, the bots of the other modes had not reacted to it at all. Now they guard, dodge, put a wall up, jump or flip, each after its reaction time and only some of the time (`bot-react.ts`). They go in when you have spent a move on nothing, and catch themselves when thrown into the air.
   - **Each element has its own way** (`fight-style.ts`), in every mode and Trial 2 and Online's bots: Earth guards and walls, Water keeps the middle distance, Fire presses with short pauses and long chains, Air dodges and leaps.

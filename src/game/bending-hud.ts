@@ -51,8 +51,9 @@ ${FAMILY_CSS}
 .ebe-els{display:flex;align-items:center;gap:6px;pointer-events:auto;margin-bottom:2px}
 .ebe-els button{min-width:58px;height:30px;padding:0 10px;border-radius:9px;border:0;color:var(--c);background:var(--plate);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--c) 60%,transparent);font:700 12px/1 system-ui,-apple-system,"Segoe UI",sans-serif;touch-action:none;cursor:pointer}
 .ebe-els button.pick{background:var(--c);color:var(--dark)}
-.ebe-ontouch .ebe-els{gap:5px}
-.ebe-ontouch .ebe-els button{min-width:50px;height:44px;padding:0 6px}
+.ebe-ontouch .ebe-els{gap:4px}
+.ebe-ontouch .ebe-els button{min-width:46px;height:44px;padding:0 3px}
+@media (max-width:660px){.ebe-ontouch .ebe-els{flex-wrap:wrap;justify-content:center;max-width:100px}}
 .ebe-ontouch .ebe-els kbd{display:none!important}
 .ebe-ontouch .ebe-row{flex-wrap:wrap;justify-content:center;gap:5px}
 .ebe-stam span{letter-spacing:.09em;text-transform:uppercase;font-size:10px;color:#d8efbf}
@@ -243,7 +244,8 @@ body.eb-bend:not(.ebe-open) :is(#ebb-surge-btn,#ebz-btn,#ebb-challenge,#vitals,#
 /* every other mode has the health bar, the target, Surge and the Storm too; its Energy and flight rows are the stamina's now */
 body.ebe-open.eb-bend #vitals :is(.art,#trait){display:none!important}
 body.ebe-open.eb-bend:not(.eb-phone) #vitals{bottom:calc(max(10px,env(safe-area-inset-bottom)) + 104px);width:230px;min-width:0;box-sizing:border-box}
-body.ebe-open.eb-bend.ebe-ontouch :is(#ebb-surge-btn,#ebz-btn){right:calc(max(4px,env(safe-area-inset-right)) + 336*var(--ebe-u,1px))!important;width:56px;height:56px}
+body.ebe-open.eb-bend.ebe-ontouch :is(#ebb-surge-btn,#ebz-btn){right:calc(max(4px,env(safe-area-inset-right)) + 336*var(--ebe-u,1px))!important;width:56px;height:56px;padding:0;font-size:12px;letter-spacing:0}
+body.ebe-open.eb-bend.ebe-ontouch #ebb-surge-btn{font-size:11px}
 body.ebe-open.eb-bend.ebe-ontouch #ebb-surge-btn{bottom:calc(max(4px,env(safe-area-inset-bottom)) + 112*var(--ebe-u,1px))}
 body.ebe-open.eb-bend.ebe-ontouch #ebz-btn{bottom:calc(max(4px,env(safe-area-inset-bottom)) + 176*var(--ebe-u,1px))}
 

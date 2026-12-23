@@ -1754,10 +1754,15 @@ export class Game {
         this.marks?.setTier(tier)
         this.awakenRun?.setTier(tier)
         this.bending?.setTier(tier)
+        // (these three were only set at start-up: a phone that dropped to Low kept their full looks)
+        this.auraRims?.setTier(tier)
+        this.strikes?.setTier(tier)
+        this.jumps?.setTier(tier)
         GROUND_DETAIL.bomb.value = tier === 'low' ? 0 : lookFor(currentMap().id).bomb
         GROUND_DETAIL.cloud.value = tier === 'low' ? 0 : lookFor(currentMap().id).cloudShadow ?? 0
         COAT.strength.value = COAT.tier[tier]
       },
+      onScale: () => this.post?.setSize(window.innerWidth, window.innerHeight),
     })
     this.post = new PostFX(this.renderer, this.scene, this.camera)
     this.post.setGrade(gradeFor(this.timeOfDay, this.weather, currentMap().look?.grade))
@@ -1963,9 +1968,16 @@ export class Game {
     })
   }
 
+  private sizeW = 0
+  private sizeH = 0
   private resize(): void {
     const w = window.innerWidth
     const h = window.innerHeight
+    // a phone being turned, or its browser's bars sliding, says so many times over: the same size again only made every
+    // target anew
+    if (w === this.sizeW && h === this.sizeH) return
+    this.sizeW = w
+    this.sizeH = h
     this.renderer.setSize(w, h, false)
     this.post?.setSize(w, h)
     this.camera.aspect = w / Math.max(1, h)
@@ -1991,6 +2003,8 @@ export class Game {
     this.last = now
     // Tim 13 Dec "super fluid": steady steps of the screen's own refresh instead of the jittery timestamps
     const raw = Math.min(0.05, paceFrame(this.pacer, Math.max(0, elapsed)))
+    // before anything is drawn: a new picture size empties the canvas, and drawn after it the frame was black
+    this.perf.frame(elapsed, this.phase === 'play' && !this.loadHold && !this.paused && this.compiling === 0 && !this.overlayOpen() && !document.hidden)
     this.input.sample()
     const look = this.input.takeLook()
     // test hook freezeSim: a press stays for advanceSim instead of being spent on a frame that does not step
@@ -2106,7 +2120,6 @@ export class Game {
     this.post.setRipples(this.air.ripples())
     // while the whole scene compiles in the background (compileQuiet) a frame would compile it all at once instead
     if (this.compiling === 0) this.post.render()
-    this.perf.frame(elapsed)
   }
 
   // Time of day (3.1): sky colours, sun, fill light, fog and exposure from one preset (sky.ts),
@@ -2343,7 +2356,7 @@ export class Game {
     const trial = trialPeople(this.setup.mode) && !this.forged()
     if (trial !== trialLook()) {
       useTrialLook(trial)
-      this.capFree.clear()
+      this.dropPool()
     }
     // the map (MASTER_PLAN 8.7): rebuilt only when it differs from the one standing
     this.loadMap(this.setup.map ?? DEFAULT_MAP)
@@ -2381,6 +2394,7 @@ export class Game {
     for (const k of Object.keys(this.botStats) as (keyof typeof this.botStats)[]) this.botStats[k] = 0
     this.setWeather(pickWeather(normalizeWeather(this.setup.weather), Math.random()))
     this.clearDynamics()
+    this.perf.newMatch()
     this.marks.clear()
     this.blobs?.clear()
     this.fire.clear()
@@ -6882,6 +6896,12 @@ export class Game {
     if (fu) fu.value = 0
     this.capFresh.add(f)
     this.animAcc.delete(f)
+  }
+
+  /** Lets the pooled captains go with what each has on the graphics card (its bones' texture; the rest is shared). */
+  private dropPool(): void {
+    for (const list of this.capFree.values()) for (const c of list) c.root.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) (o as THREE.SkinnedMesh).skeleton.dispose() })
+    this.capFree.clear()
   }
 
   /** Takes a lent captain back into the pool (before a soldier is removed or goes back to the crowd). */
@@ -15051,7 +15071,7 @@ export class Game {
       const trial = trialPeople(s.mode) && !this.forged()
       if (trial !== trialLook()) {
         useTrialLook(trial)
-        this.capFree.clear()
+        this.dropPool()
       }
       const duelish = isDuelMode(s.mode)
       const need = captainsFor(duelish, id, duelish ? s.duel?.foe ?? null : null, ORDER) as ElementId[]
@@ -17511,6 +17531,10 @@ export class Game {
           }
         },
         /** Look-and-move plan Step 6: switch the quality setting for this page ('auto' | 'low' | 'medium' | 'high'), not saved. */
+        /** A phone's frame budget held at one step and particle share; null lets the frames decide again (frame-budget.ts). */
+        forceBudget(step: number | null, share?: number) {
+          self.perf.forceBudget(step, share)
+        },
         setQuality(q: 'auto' | 'low' | 'medium' | 'high') {
           self.perf.setMode(q)
           return self.perf.tier
@@ -17605,6 +17629,7 @@ export class Game {
             shadows: self.renderer.shadowMap.enabled,
             shadowSize: self.sun.shadow.mapSize.width,
             fps: self.perf.fps,
+            frames: self.perf.telemetry(),
             // all living captains' body triangles and draw calls as drawn now, and how many show each level
             captainTris: self.fighters.reduce((n, f) => n + (f.alive && f.figure.anim ? f.figure.anim.lod.stats().tris : 0), 0),
             captainCalls: self.fighters.reduce((n, f) => n + (f.alive && f.figure.anim ? f.figure.anim.lod.stats().calls : 0), 0),
