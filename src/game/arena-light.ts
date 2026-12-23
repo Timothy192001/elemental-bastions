@@ -18,7 +18,7 @@ export const ARENA_LIGHT = {
   own: 0.55,
 }
 
-/** What the sun does on each kind of surface: skin (soft red edge of the shade), cloth (sheen), leather, lacquer. */
+/** What the sun does on each kind of surface: skin (soft red edge of the shade; -1 = none, and no bright edge), cloth (sheen), leather, lacquer. */
 export type Surfaces = [skin: number, cloth: number, leather: number, lacquer: number]
 
 /** Which of them a material is, by the names character-forge and gear.ts give theirs. */
@@ -26,7 +26,9 @@ export function surfacesOf(name: string): Surfaces {
   if (/skin/.test(name)) return [1, 0, 0, 0]
   if (/^(coat|under|wrap)|cloth/.test(name)) return [0, 1, 0, 0]
   if (/leather/.test(name)) return [0, 0, 1, 0]
-  if (/^(guard|gear_plate)/.test(name)) return [0, 0, 0, 1]
+  if (/^(guard|armour|gear_plate)/.test(name)) return [0, 0, 0, 1]
+  // (buttons, piping and buckles are all edge at their size: a bright edge makes them a row of dots)
+  if (/^(trim|buckle)/.test(name)) return [-1, 0, 0, 0]
   return [0, 0, 0, 0]
 }
 
@@ -49,11 +51,11 @@ const LIGHT = /* glsl */ `
     float ebNLs = dot(normal, ebL);
     float ebNL = max(ebNLs, 0.0);
     float ebNv = clamp(dot(normal, ebV), 0.0, 1.0);
-    float ebEdge = pow(1.0 - ebNv, ${f(ARENA_LIGHT.narrow)}) * smoothstep(-0.1, 0.45, ebNLs) * (0.3 + 0.7 * max(0.0, -dot(ebV, ebL)));
+    float ebEdge = pow(1.0 - ebNv, ${f(ARENA_LIGHT.narrow)}) * smoothstep(-0.1, 0.45, ebNLs) * (0.3 + 0.7 * max(0.0, -dot(ebV, ebL))) * step(-0.5, uEbKind.x);
     reflectedLight.directSpecular += directLight.color * mix(vec3(0.5), diffuseColor.rgb, ${f(ARENA_LIGHT.own)}) * ebEdge * ${f(ARENA_LIGHT.rim)} * RECIPROCAL_PI;
     float ebWrap = max(0.0, (ebNLs + 0.45) / 1.45) - ebNL;
     float ebSheen = pow(1.0 - ebNv, 2.2) * (0.25 + 0.75 * ebNL);
-    reflectedLight.directDiffuse += directLight.color * diffuseColor.rgb * (uEbKind.x * ebWrap * vec3(0.55, 0.23, 0.165) + uEbKind.y * ebSheen * 0.32) * RECIPROCAL_PI;
+    reflectedLight.directDiffuse += directLight.color * diffuseColor.rgb * (max(0.0, uEbKind.x) * ebWrap * vec3(0.55, 0.23, 0.165) + uEbKind.y * ebSheen * 0.32) * RECIPROCAL_PI;
     float ebNh = max(dot(normal, normalize(ebL + ebV)), 0.0);
     reflectedLight.directSpecular += directLight.color * ebNL * (uEbKind.z * pow(ebNh, 36.0) * 0.12 + uEbKind.w * pow(ebNh, 220.0) * 0.35);
   #endif

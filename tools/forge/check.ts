@@ -13,6 +13,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
+import { GEAR_ITEMS, pieceOf } from '../../src/game/forge-gear.ts'
 import { readGlb, rigProblem } from '../../src/game/bending-glb.ts'
 import { clipFeet, cutClip, framePose, sampleRoot, toPoseClip, travels, type PoseClip } from '../../src/game/motion-clip.ts'
 import { fitToGame } from '../../src/game/motion-fit.ts'
@@ -38,6 +39,8 @@ export interface ForgeCheck {
   folder: string
   characters: { id: string; name: string; file: string; bends: readonly string[]; megabytes: number; triangles: number; meters: number; bones: number; fingers: number; pictures: number; largestPicture: number; clips: number; real: number; problem: string | null }[]
   packs: { file: string; megabytes: number; clips: number; problem: string | null }[]
+  /** gauntlets and accessories for the character designer; missing: what it offers and the file has not got */
+  gear: { of: string; file: string; megabytes: number; items: string[]; missing: string[]; problem: string | null }[]
   /** the 100 roles for one character, or for the game's own samurai when there is none */
   for: string | null
   moves: { role: RoleId; title: string; group: string; clip: string | null; file: string | null; seconds: number | null }[]
@@ -184,6 +187,16 @@ export async function checkForge(folder: string, who?: string): Promise<ForgeChe
     if (why) broken.push(`${f.path}: ${why}`)
   }
   const packs = drop.packs.filter((f) => !trouble.get(f))
+  const gear = await Promise.all(drop.gear.map(async ({ of, file }) => {
+    const nodes = (splitGlb((await file.read())!).json as { nodes?: { name?: string; mesh?: number; extras?: Record<string, unknown> }[] }).nodes ?? []
+    const has = nodes.flatMap((n) => (n.mesh === undefined ? [] : (pieceOf(n.name ?? '', n.extras ?? {}) ?? [])))
+    const items = GEAR_ITEMS.filter((i) => has.some((p) => p.item === i))
+    const missing = GEAR_ITEMS.flatMap((i) => (['robes', 'battlegear', 'samurai'] as const).filter((o) => !has.some((p) => p.item === i && p.outfit === o)).map((o) => `${i} for ${o}`))
+    const problem = items.length ? null : 'Nothing in it is named after a gauntlet or an accessory (see docs/forge-drop-in.md).'
+    if (problem) broken.push(`${file.path}: ${problem}`)
+    else if (missing.length) look.push(`${file.path} has no ${sayList(missing)}: the game builds those itself.`)
+    return { of, file: file.path, megabytes: mb(file.bytes), items, missing, problem }
+  }))
 
   const characters = await Promise.all(drop.characters.flatMap((c) => c.files.map(async (f) => {
     const data = (await f.read())!
@@ -252,7 +265,7 @@ export async function checkForge(folder: string, who?: string): Promise<ForgeChe
   }
   look.push(...kitNotes({ ...drop, packs, notes: drop.notes.filter((n) => !/ was left out\./.test(n)) }, kit), ...[...odd].map(([what, clips]) => `${what}: ${clips.join('; ')}.`))
   return {
-    folder, characters, packs: drop.packs.map((f) => ({ file: f.path, megabytes: mb(f.bytes), clips: f.info.clips.length, problem: trouble.get(f) ?? null })),
+    gear, folder, characters, packs: drop.packs.map((f) => ({ file: f.path, megabytes: mb(f.bytes), clips: f.info.clips.length, problem: trouble.get(f) ?? null })),
     for: one?.name ?? null,
     moves: ROLES.map((r) => {
       const c = by.get(kit.picks.roles.get(r.id) ?? '') ?? whole.get(r.id) ?? null
@@ -271,12 +284,13 @@ const GROUPS: Record<string, string> = { move: 'Getting about', defend: 'Dodging
 
 export function sayCheck(r: ForgeCheck): string {
   const out: string[] = []
-  if (!r.characters.length && !r.packs.length && !r.broken.length) return `There is nothing in ${r.folder} yet, so the game plays its own characters and clips.\nWhat to put there: docs/forge-drop-in.md`
-  const wide = Math.max(12, ...r.characters.map((c) => c.file.length), ...r.packs.map((p) => p.file.length))
+  if (!r.characters.length && !r.packs.length && !r.gear.length && !r.broken.length) return `There is nothing in ${r.folder} yet, so the game plays its own characters and clips.\nWhat to put there: docs/forge-drop-in.md`
+  const wide = Math.max(12, ...r.characters.map((c) => c.file.length), ...r.packs.map((p) => p.file.length), ...r.gear.map((g) => g.file.length))
   for (const c of r.characters) {
     out.push(`${c.problem ? 'x' : ' '} character  ${c.file.padEnd(wide)}  ${c.name}${c.bends.length ? ` (${c.bends.join(', ')})` : ''}: ${c.megabytes} MB, ${c.triangles.toLocaleString('en')} triangles, ${c.meters.toFixed(2)} m tall, ${c.bones} bones${c.fingers ? '' : ' and no fingers'}, ${c.pictures} pictures${c.largestPicture ? ` up to ${c.largestPicture} px` : ''}${c.clips ? `, ${c.clips} clips of its own` : ''}`)
   }
   for (const p of r.packs) out.push(`${p.problem ? 'x' : ' '} pack       ${p.file.padEnd(wide)}  ${p.clips} clips, ${p.megabytes} MB`)
+  for (const g of r.gear) out.push(`${g.problem ? 'x' : ' '} gear       ${g.file.padEnd(wide)}  for ${g.of}: ${g.items.join(', ')}, ${g.megabytes} MB`)
   out.push('', `The 100 moves${r.for ? ` of ${r.for}` : " of the game's own samurai"}: ${r.real} real, ${r.standIns} use stand-ins`)
   for (const [g, title] of Object.entries(GROUPS)) {
     const rows = r.moves.filter((m) => m.group === g)

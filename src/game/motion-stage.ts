@@ -7,6 +7,8 @@ import * as THREE from 'three'
 import { bodyPart, loadBendPack } from './bending-body.ts'
 import type { BendPart } from './bending-look.ts'
 import { planBook, type PlanBook } from './bending.ts'
+import { itemsOf, type GearKit } from './forge-gear.ts'
+import type { CharacterDesign } from './character-design.ts'
 import { lodsReady, setCaptainMaker, type Captain } from './captain.ts'
 import type { ElementId } from './elements.ts'
 import { gameShelf, wearMotion, type LibraryShelf, type Wardrobe } from './motion-body.ts'
@@ -16,7 +18,7 @@ import type { MotionDrive } from './motion-drive.ts'
 import { MarkWatch, cueOf, ownCue, type Cue, type CueSpot } from './motion-hooks.ts'
 import { isRole, type ExtraId, type RoleId } from './motion-roles.ts'
 import type { FullLibrary } from './motion-library.ts'
-import { forgeBody, forgeBook, forgeManifest, forgeReady, forgeRest, forgeSources, forgeStatus, forgeWorn, loadForge, onForge } from './motion-loader.ts'
+import { forgeBody, forgeBook, forgeGear, forgeGearNow, forgeManifest, forgeReady, forgeRest, forgeSources, forgeStatus, forgeTidy, forgeWorn, loadForge, onForge } from './motion-loader.ts'
 import { standInClip, timeFollows } from './motion-plans.ts'
 
 /** What the game does for a cue that is not made of particles. */
@@ -113,6 +115,27 @@ export class MotionStage {
       return { cap, outfit: id === this.outfit(el, tier, 'trial') }
     }
     return null
+  }
+
+  /** Which exported character this body is (null: the game's own captain). */
+  whose(cap: Captain): string | null {
+    return this.who.get(cap.root) ?? null
+  }
+
+  /** character-forge's gauntlets and accessories for this body: what is here now ... */
+  gearNow(cap: Captain): GearKit | null {
+    const id = this.whose(cap)
+    return id === null ? null : forgeGearNow(id)
+  }
+
+  /** ... and fetched, when the design has any (`id`: the character that will wear it). Never rejects. */
+  async gear(id: string | null, d: CharacterDesign): Promise<GearKit | null> {
+    return id === null || !itemsOf(d).length ? null : forgeGear(id).catch(() => null)
+  }
+
+  /** Outfits and gear that nobody of these wears are let go of. */
+  tidy(keep: readonly (string | null)[]): void {
+    forgeTidy(new Set(keep.filter((id): id is string => id !== null)))
   }
 
   /** Start fetching and making these characters, for the match that is probably next. */

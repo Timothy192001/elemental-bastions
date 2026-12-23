@@ -7,6 +7,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { makeCaptainState, type Captain, type CaptainState } from './captain.ts'
 import { ACCESSORIES, DESIGN_ELS, GAUNTLETS, OUTFITS, armsOf, getDesign, isPlain, plainDesign, setDesign, toggleExtra, type Accessory, type CharacterDesign, type Gauntlets, type OutfitTier } from './character-design.ts'
 import { ELEMENTS, type ElementId } from './elements.ts'
+import { itemsOf } from './forge-gear.ts'
 import { gearInfo, wearGear } from './gear.ts'
 import type { MotionStage } from './motion-stage.ts'
 import type { RoleId } from './motion-roles.ts'
@@ -92,7 +93,7 @@ export interface DesignerInfo {
 let info: (() => DesignerInfo) | null = null
 export const designerInfo = (): DesignerInfo | null => info?.() ?? null
 
-export function openDesigner(o: { stage: MotionStage; el: ElementId; onClose?: () => void }): void {
+export function openDesigner(o: { stage: MotionStage; el: ElementId; worn?: string | null; onClose?: () => void }): void {
   if (designerOpen()) return
   ensureStyles()
   let el = o.el
@@ -178,6 +179,8 @@ export function openDesigner(o: { stage: MotionStage; el: ElementId; onClose?: (
     outfit: boolean
     state: CaptainState
   }
+  /** the body the match behind it wears: never let go of */
+  const worn = o.worn ?? null
   const dolls = new Map<string, Promise<Doll | null>>()
   let doll: Doll | null = null
   let turn = 0
@@ -194,6 +197,7 @@ export function openDesigner(o: { stage: MotionStage; el: ElementId; onClose?: (
       wait.hidden = false
     }
     const got = await p
+    if (got) await gearFor(got)
     if (shut || mine !== turn) return
     if (doll && doll !== got) table.remove(doll.cap.root)
     doll = got
@@ -206,10 +210,24 @@ export function openDesigner(o: { stage: MotionStage; el: ElementId; onClose?: (
     dress()
     table.add(doll.cap.root)
     doll.cap.lod.set(coarse ? 1 : 0)
+    // (its file did not come: robes under built plates for now, and it is asked for again next time)
+    if (!doll.outfit && fileFor(d) !== 'robes') dolls.delete(key)
     wait.hidden = true
+    // (a phone has no room for every outfit it has looked at)
+    if (coarse) {
+      for (const k of dolls.keys()) if (k !== key) dolls.delete(k)
+      o.stage.tidy([worn, o.stage.whose(doll.cap)])
+    }
+  }
+  /** character-forge's gauntlets and accessories for this body, when it is to wear any */
+  async function gearFor(of: Doll): Promise<void> {
+    if (o.stage.gearNow(of.cap) || !itemsOf(getDesign(el)).length) return
+    wait.textContent = 'Your fighter is getting dressed…'
+    wait.hidden = false
+    await o.stage.gear(o.stage.whose(of.cap), getDesign(el))
   }
   function dress(): void {
-    if (doll) wearGear(doll.cap, getDesign(el), el, { plates: !doll.outfit })
+    if (doll) wearGear(doll.cap, getDesign(el), el, { plates: !doll.outfit, kit: o.stage.gearNow(doll.cap) })
   }
 
   // ---- the choices
@@ -231,7 +249,7 @@ export function openDesigner(o: { stage: MotionStage; el: ElementId; onClose?: (
     const was = getDesign(el)
     setDesign(el, d)
     paint()
-    if (doll && fileFor(was) === fileFor(d)) dress()
+    if (doll && fileFor(was) === fileFor(d) && (o.stage.gearNow(doll.cap) || !itemsOf(d).length)) dress()
     else void show()
   }
 

@@ -78,10 +78,18 @@ export function outfitIn(name: string): { tier: OutfitFile; base: string } | nul
   return m && { tier: /^b/i.test(m[2]) ? 'battlegear' : 'samurai', base: m[1] }
 }
 
+/** Whose gauntlets and accessories a file holds (`gear/fire_gear.glb`: fire), or null for any other file. */
+export function gearIn(path: string): string | null {
+  const name = baseName(path).replace(/\.glb$/i, '')
+  return outfitIn(name) ? null : (/^(.+?)[-_ .]+gear$/i.exec(name)?.[1] ?? null)
+}
+
 /** All that was dropped in, sorted out. */
 export interface Drop {
   /** the first one is the one to wear */
   characters: DropCharacter[]
+  /** gauntlets and accessories for the character designer (forge-gear.ts), by the character they are cut for */
+  gear: { of: string; file: DropFile }[]
   /** this device's first */
   packs: DropFile[]
   /** every manifest and sidecar in one (as written: not yet held against the clips that are really there) */
@@ -115,10 +123,11 @@ export function sortDrop(files: readonly DropFile[], manifest: Manifest = mergeM
   const notes: string[] = []
   const packs: DropFile[] = []
   const bodies: DropFile[] = []
+  const gear: Drop['gear'] = []
   const named = (f: DropFile) => fileMeant(f.path, manifest.characters, (c) => c.file)
   // some packs bring the mannequin they were made on: a body, but not one to wear
   const mannequin = (f: DropFile) => f.info.kind === 'body' && f.info.clips.length > 0 && !named(f) && !BODY_PLACE.test(f.path) && (PACK_PLACE.test(f.path) || PACK_NAME.test(baseName(f.path)))
-  const people = files.some((f) => f.info.kind === 'body' && !mannequin(f))
+  const people = files.some((f) => f.info.kind === 'body' && !mannequin(f) && !gearIn(f.path))
   // a pack picked on this device stands in for the site's of the same name
   const newer = new Set(files.filter((f) => f.from === 'device' && !f.info.problem && (f.info.kind === 'pack' || mannequin(f))).map((f) => baseName(f.path).toLowerCase()))
   for (const f of files) {
@@ -126,6 +135,12 @@ export function sortDrop(files: readonly DropFile[], manifest: Manifest = mergeM
     if (f.from === 'site' && (kind === 'pack' || mannequin(f)) && newer.has(baseName(f.path).toLowerCase())) continue
     if (kind === 'notes') {
       if (problem) notes.push(`${f.path} was left out. ${problem}`)
+      continue
+    }
+    const wears = kind === 'body' ? gearIn(f.path) : null
+    if (wears) {
+      if (problem) notes.push(`${f.path} was left out. ${problem}`)
+      else gear.push({ of: idFrom(wears), file: f })
       continue
     }
     if (kind === 'pack' && problem) notes.push(`${f.path} was left out. ${problem}`)
@@ -175,7 +190,7 @@ export function sortDrop(files: readonly DropFile[], manifest: Manifest = mergeM
   characters.sort((a, b) => rank(a) - rank(b))
   const gone = manifest.characters.filter((c) => !bodies.some((f) => named(f) === c))
   if (gone.length) notes.push(`The manifest names ${gone.length > 1 ? 'characters whose files are' : 'a character whose file is'} not there: ${gone.map((c) => `${c.name} (${c.file})`).join(', ')}.`)
-  return { characters, packs, manifest, told: files.some((f) => f.info.kind === 'notes' && !f.info.problem), notes }
+  return { characters, gear, packs, manifest, told: files.some((f) => f.info.kind === 'notes' && !f.info.problem), notes }
 }
 
 /** Every .json among the files as one manifest: this device's before the site's, manifests before sidecars. */

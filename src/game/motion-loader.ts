@@ -10,15 +10,17 @@
  * - `forgeBook(id)`: the timing of the bending moves on them.
  * More comes in while the game runs: `onForge` tells when (then ask again: what has not changed is the same object).
  */
-import { againV68, buildBody, freshBody, loadBendPack, loadV68, setV68Book, v68Made, type DropBody } from './bending-body.ts'
+import * as THREE from 'three'
+import { againV68, buildBody, buildKit, freshBody, loadBendPack, loadV68, setV68Book, v68Made, type DropBody } from './bending-body.ts'
 import { rigProblem } from './bending-glb.ts'
 import type { PlanBook } from './bending.ts'
 import type { ClipInfo } from './bending-moves.ts'
 import { captainClips, type Captain } from './captain.ts'
 import type { ElementId } from './elements.ts'
+import type { GearKit } from './forge-gear.ts'
 import { wornName } from './motion-cast.ts'
 import { toPoseClip } from './motion-clip.ts'
-import { chooseFiles, dropKept, keepFiles, listLost, openPicked, readDrop, sortDrop, type Drop, type DropCharacter, type DropFile, type OutfitFile } from './motion-files.ts'
+import { chooseFiles, dropKept, keepFiles, listLost, openPicked, outfitIn, readDrop, sortDrop, type Drop, type DropCharacter, type DropFile, type OutfitFile } from './motion-files.ts'
 import { kitFor, kitNotes, packOrder, planClips, sayForge, type Kit } from './motion-kit.ts'
 import type { LibrarySource, SourceClip } from './motion-library.ts'
 import { mergeManifests, parseManifest, plainName } from './motion-manifest.ts'
@@ -102,6 +104,8 @@ let stock: ClipInfo[] = []
 let refused = ''
 const known = new Map<string | null, Ready>()
 const listeners = new Set<() => void>()
+/** gauntlets and accessories, by whom they are cut for: null while they are on their way */
+const kits = new Map<string, { work: Promise<GearKit | null>; kit: GearKit | null }>()
 
 /** Told whenever a body or a pack has come in. Returns the way to stop listening. */
 export function onForge(f: () => void): () => void {
@@ -154,6 +158,7 @@ async function begin(again = false): Promise<ForgeStatus> {
   const mine = ++turn
   state = 'loading'
   known.clear()
+  kits.clear()
   setV68Book(() => forgeBook('v68'))
   const found = await readDrop()
   if (mine !== turn) return forgeStatus()
@@ -290,6 +295,55 @@ export async function forgeReady(id: string | null): Promise<boolean> {
   const ok = id === null || (!!b && (await bodyReady(b)))
   await rest
   return ok
+}
+
+/** Whose body this is, whatever it wears ("fire-samurai": fire). */
+const wearerOf = (id: string): string => outfitIn(id)?.base ?? id
+
+/** This character's gauntlets and accessories, fetched the first time they are asked for; null when there are none, or
+ *  they did not come (then the next one to ask has them asked for again). */
+export async function forgeGear(id: string): Promise<GearKit | null> {
+  await (begun ?? loadForge(false))
+  const of = wearerOf(id)
+  const file = drop.gear.find((g) => g.of === of)?.file
+  if (!file) return null
+  let k = kits.get(of)
+  if (!k) {
+    const mine: { work: Promise<GearKit | null>; kit: GearKit | null } = { kit: null, work: file.read().then((b) => b && buildKit(b)).catch(() => null) }
+    kits.set(of, (k = mine))
+    void mine.work.then((kit) => {
+      mine.kit = kit
+      if (!kit && kits.get(of) === mine) kits.delete(of)
+    })
+  }
+  return k.work
+}
+
+/** The same when it is already here. */
+export const forgeGearNow = (id: string): GearKit | null => kits.get(wearerOf(id))?.kit ?? null
+
+/** Let go of the outfits and gear that were only looked at (each is some 40 MB of pictures on a phone, far more on a
+ *  computer): all but those of these characters. They are fetched again, from the device's own cache, if asked for. */
+export function forgeTidy(keep: ReadonlySet<string>): void {
+  const pictures = (m: THREE.Material): void => {
+    for (const v of Object.values(m)) if (v instanceof THREE.Texture) v.dispose()
+    m.dispose()
+  }
+  for (const b of bodies) {
+    if (!b.who.tier || b.state !== 'ready' || keep.has(b.who.id)) continue
+    b.made?.proto.traverse((o) => {
+      const m = o as THREE.Mesh
+      if (m.isMesh) [m.material].flat().forEach(pictures)
+    })
+    Object.assign(b, { state: 'waiting', made: null, source: null, work: null, note: '', remark: '' } satisfies Partial<Body>)
+    known.delete(b.who.id)
+  }
+  const of = new Set([...keep].map(wearerOf))
+  for (const [id, k] of kits) {
+    if (of.has(id) || !k.kit) continue
+    for (const p of k.kit.pieces) pictures(p.mat)
+    kits.delete(id)
+  }
 }
 
 // ---------------------------------------------------------------------------------------------- what is ready
