@@ -388,7 +388,7 @@ const node = (x: number, y: number, z: number, yaw: number, k = 1): number[] => 
   s.grounded = true
   s.landed = true
   s.landImpact = 0.5
-  assert.deepEqual(go(), [{ kind: 'land', fall: 0.5 * MOVE.hardLandSpeed, roll: false }])
+  assert.deepEqual(go(), [{ kind: 'land', fall: MOVE.hardLandSpeed * 1.3, roll: false }], 'a flip is caught in deep knees')
   s.landed = false
   // a step to its left (world +x while it faces +z)
   s.dodged = s.dodging = true
@@ -420,6 +420,7 @@ assert.equal(evadeRole(-1.5, true), 'dodge.spin')
 assert.equal(evadeRole(-1.5, false), 'dash.r')
 assert.ok(landingFall({ landImpact: 0.5, landKind: 'runout' }) < landingFall({ landImpact: 0.5, landKind: 'soft' }))
 assert.ok(landingFall({ landImpact: 0.1, landKind: 'heavy' }) > MOVE.hardLandSpeed)
+assert.ok(landingFall({ landImpact: 0.5, landKind: 'runout' }, true) > landingFall({ landImpact: 0.5, landKind: 'runout' }), 'on the run too')
 assert.equal(landingFall({ landImpact: 1, landKind: 'soft', landFall: 19 }), 19, 'a long fall is felt for what it was')
 
 // the bending moves run on the game's own clock, and one broken by a blow stays broken

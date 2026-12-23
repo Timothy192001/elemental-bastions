@@ -276,6 +276,8 @@ export class MotionDrive {
   private down = false
   private stunned = false
   private sinceHit = 9
+  /** in the air since a flip: the landing is caught in deep knees */
+  private flew = false
   private flung = false
   private lastStep = -1
   /** seconds power has been gathered, and since it was let go */
@@ -495,7 +497,9 @@ export class MotionDrive {
     if (s.pounding && !this.pounding) this.own = null
     else if (!s.pounding && this.pounding && s.grounded) this.air(POUND_CLIP)
     this.pounding = s.pounding
-    if (s.landed) this.tell({ kind: 'land', fall: landingFall(s), roll: s.landKind === 'roll' })
+    if (s.landed) this.tell({ kind: 'land', fall: landingFall(s, this.flew), roll: s.landKind === 'roll' })
+    if (s.flipped) this.flew = true
+    else if (s.grounded) this.flew = false
   }
 
   private seenHits(s: CaptainState): void {
@@ -716,8 +720,10 @@ export function evadeRole(angle: number, rolls: boolean): RoleId {
 }
 
 /** How hard a landing reads (m/s of fall): a run-out only dips, a ground pound always comes down with all its weight. */
-export function landingFall(s: { landImpact: number; landKind: string; landFall?: number }): number {
+export function landingFall(s: { landImpact: number; landKind: string; landFall?: number }, flip = false): number {
   // (the impact stops counting at the game's hard landing; a body feels a longer fall for what it was)
   const fall = Math.max(s.landImpact * MOVE.hardLandSpeed, s.landFall ?? 0)
+  // (a flip is caught in deep knees, on the run a little less)
+  if (flip && s.landKind !== 'heavy') return s.landKind === 'runout' ? fall * 0.75 : Math.max(fall, MOVE.hardLandSpeed * 1.3)
   return s.landKind === 'runout' ? fall * 0.45 : s.landKind === 'heavy' ? Math.max(fall, MOVE.hardLandSpeed * 1.4) : fall
 }

@@ -1,11 +1,10 @@
-// The third jump: a wide, athletic flip, the way the stick is pushed (move.ts counts the presses, captain.ts turns the
+// The third jump: a tucked somersault, the way the stick is pushed (move.ts counts the presses, captain.ts turns the
 // body, jump-boost-visuals.ts draws the ribbons behind the hands and feet).
 //
 // Pure: no DOM, no three.js. Everything is a function of `u`, the share of the flip's time that has gone by (0..1):
-//   how far the body is round     `flipSpin`   whipped out of the take-off, floating over the top, slowing into the landing
+//   how far the body is round     `flipSpin`   not at all while it loads, quickest as a ball, slowing as it opens to land
 //   how fast it is carried along  `flipPush`   a swell of speed the way of the flip, so it sweeps over the ground
-//   what the body does            `flipPose`   the chest leans the way it goes, the knees drive up, the body opens over the
-//                                              top with soft knees, the eyes find the ground and the legs reach for it
+//   what the body does            `flipPose`   load, throw, tuck, open, reach (see the keys below)
 //   how much of it the flip has   `flipHold`   eased in; the reach for the ground is held until it is there
 
 /** Which way the third press turns over. */
@@ -13,12 +12,7 @@ export type FlipDir = 'front' | 'back' | 'left' | 'right'
 
 export const FLIP = {
   /** the whole flip, from the press until the body is round (s) */
-  time: 0.74,
-  /** the turn: at its quickest here, with the knees drawn up; and from here on it slows, from this share of its quickest
-   *  (an open body turns slower than a gathered one) */
-  whip: 0.26,
-  spot: 0.66,
-  open: 0.5,
+  time: 0.78,
   /** how much further than the run it carries: with the stick pushed, and from a standing jump (m) */
   reach: 2.5,
   drift: 1.3,
@@ -27,12 +21,14 @@ export const FLIP = {
   /** the pull of the ground while the body is going over: a longer arc through the air */
   float: 0.75,
   /** the body is the flip's after this share of it */
-  take: 0.16,
+  take: 0.09,
   /** once round, the legs go on reaching for the ground while they are in the air: this long at most, and as long to let go
    *  (as shares of the flip); once it is there the body is given to the landing this quickly (1/s) */
   reachOn: 0.75,
   letGo: 0.35,
   give: 11,
+  /** ... standing still the guard it lands in stays up longer than that (1/s) */
+  guard: 5,
   /** ... but the legs already over the last of the fall (s), for the landing to set the feet where they stay */
   touch: 0.13,
   /** the turn goes round a point this far above the hips (m): the middle of the body's weight, so the hips swing too */
@@ -51,24 +47,36 @@ const smooth = (x: number): number => {
 /** the area under `smooth` from 0 to x (0..1) */
 const under = (x: number): number => x * x * x - (x * x * x * x) / 2
 
-const TOP = 2 / (FLIP.whip + (FLIP.spot - FLIP.whip) * (1 + FLIP.open) + (1 - FLIP.spot) * FLIP.open)
+/** The turn of each way (shares of the flip): the knees and arms load before it starts (`load`, about a tenth of a second);
+ *  of what is left it is at its quickest at `whip`, as the ball closes, and slows from there to `open` of that at `spot`,
+ *  where the body lets go and the eyes find the ground (three quarters of the way round). */
+export const FLIP_TURN: Record<FlipDir, { load: number; whip: number; spot: number; open: number }> = {
+  front: { load: 0.1, whip: 0.34, spot: 0.68, open: 0.5 },
+  back: { load: 0.13, whip: 0.36, spot: 0.68, open: 0.48 },
+  left: { load: 0.1, whip: 0.36, spot: 0.7, open: 0.5 },
+  right: { load: 0.1, whip: 0.36, spot: 0.7, open: 0.5 },
+}
+const topOf = (a: number, b: number, k: number): number => 2 / (a + (b - a) * (1 + k) + (1 - b) * k)
 
-/** How fast it goes round (turns a flip): quick with the knees up, slower as it opens, and 0 at both ends. */
-export function flipRate(u: number): number {
-  const { whip: a, spot: b, open: k } = FLIP
-  if (u <= 0 || u >= 1) return 0
-  if (u < a) return TOP * smooth(u / a)
-  if (u < b) return TOP * (1 + (k - 1) * smooth((u - a) / (b - a)))
-  return TOP * k * (1 - smooth((u - b) / (1 - b)))
+/** How fast it goes round (turns a flip): not at all in the load, quickest in the ball, slower as it opens, 0 at both ends. */
+export function flipRate(u: number, dir: FlipDir = 'front'): number {
+  const { load, whip: a, spot: b, open: k } = FLIP_TURN[dir]
+  const t = (u - load) / (1 - load)
+  if (t <= 0 || t >= 1) return 0
+  const top = topOf(a, b, k) / (1 - load)
+  if (t < a) return top * smooth(t / a)
+  if (t < b) return top * (1 + (k - 1) * smooth((t - a) / (b - a)))
+  return top * k * (1 - smooth((t - b) / (1 - b)))
 }
 
 /** How far round the body is (0..1): all of `flipRate` so far. */
-export function flipSpin(u: number): number {
-  const t = clamp01(u)
-  const { whip: a, spot: b, open: k } = FLIP
-  if (t < a) return TOP * a * under(t / a)
-  if (t < b) return TOP * (a / 2 + (t - a) + (k - 1) * (b - a) * under((t - a) / (b - a)))
-  return 1 - TOP * k * (1 - b) * under((1 - t) / (1 - b))
+export function flipSpin(u: number, dir: FlipDir = 'front'): number {
+  const { load, whip: a, spot: b, open: k } = FLIP_TURN[dir]
+  const t = clamp01((u - load) / (1 - load))
+  const top = topOf(a, b, k)
+  if (t < a) return top * a * under(t / a)
+  if (t < b) return top * (a / 2 + (t - a) + (k - 1) * (b - a) * under((t - a) / (b - a)))
+  return 1 - top * k * (1 - b) * under((1 - t) / (1 - b))
 }
 
 /** The extra speed (m/s) `t` seconds into a flip that carries `reach` m further: it swells, holds and dies away. */
@@ -135,50 +143,61 @@ export interface PoseKey {
   legs: readonly [Leg, Leg]
 }
 
-// Each way is a tucked somersault as an acrobat throws it: the arms swing up and pull, the knees come to the chest one a
-// little after the other and the hands take the shins, the body goes over as a ball, then it kicks open, finds the ground
-// and reaches for it with soft knees that give.
+// Each way as somebody who trains it throws it: a quick load (knees, hips and arms go down together), the arms whip up and the
+// hips open into the take-off, then the knees come to the chest and the hands take the shins, the body goes over as a ball,
+// kicks open with the eyes on the ground, reaches for it, and lands in soft knees with the guard up.
 const FRONT: readonly PoseKey[] = [
+  { at: 0, bend: 0.12, lean: 0, twist: 0, nod: 0, tip: 0, tilt: 0, arms: [[[0.55, -0.6, 0.35], [0.2, -0.4, 0.89]], [[-0.55, -0.6, 0.35], [-0.2, -0.4, 0.89]]], legs: [[44, 6, 62, 50, 8], [22, 5, 58, 44, 5]] },
+  // the load: down over the knees, the arms swung down and back
+  { at: 0.1, bend: 0.36, lean: 0, twist: 0, nod: -0.1, tip: 0, tilt: 0, arms: [[[0.4, -0.88, -0.26], [0.18, -0.92, 0.34]], [[-0.4, -0.88, -0.26], [-0.18, -0.92, 0.34]]], legs: [[62, 7, 84, 58, 8], [46, 6, 76, 54, 6]] },
+  { at: 0.18, bend: 0.14, lean: 0, twist: 0.02, nod: -0.06, tip: 0, tilt: 0, arms: [[[0.5, -0.44, 0.75], [0.18, -0.08, 0.98]], [[-0.5, -0.44, 0.75], [-0.18, -0.08, 0.98]]], legs: [[48, 6, 62, 40, 8], [14, 5, 46, 34, 6]] },
   // the arms are thrown up and the chest goes after them, over the lead knee as it drives
-  { at: 0, bend: 0.1, lean: 0, twist: 0, nod: 0, tip: 0, tilt: 0, arms: [[[0.46, 0.74, 0.5], [0.2, 0.6, 0.79]], [[-0.46, 0.76, 0.46], [-0.2, 0.64, 0.76]]], legs: [[46, 6, 60, 45, 8], [-6, 5, 44, 30, 5]] },
-  // the arms whip down, the back rounds and the chin goes in, both knees on their way to the chest
-  { at: 0.2, bend: 0.8, lean: 0, twist: 0.1, nod: 0.42, tip: 0, tilt: 0.06, arms: [[[0.46, -0.3, 0.82], [0.04, -0.52, 0.85]], [[-0.48, -0.16, 0.84], [-0.04, -0.42, 0.9]]], legs: [[112, 9, 108, 34, 8], [88, 8, 98, 28, 6]] },
+  { at: 0.28, bend: 0.1, lean: 0, twist: 0.05, nod: 0.06, tip: 0, tilt: 0.02, arms: [[[0.42, 0.82, 0.4], [0.12, 0.66, 0.74]], [[-0.42, 0.82, 0.38], [-0.12, 0.68, 0.72]]], legs: [[58, 7, 74, 34, 8], [-6, 6, 36, 28, 6]] },
+  { at: 0.38, bend: 0.66, lean: 0, twist: 0.04, nod: 0.32, tip: 0, tilt: 0.05, arms: [[[0.7, -0.24, 0.62], [-0.1, -0.44, 0.89]], [[-0.7, -0.24, 0.62], [0.1, -0.44, 0.89]]], legs: [[98, 9, 106, 30, 8], [66, 8, 88, 26, 7]] },
   // the ball: thighs on the chest, the shins folded in and held, the elbows out at the sides
-  { at: 0.42, bend: 1.08, lean: 0, twist: 0.02, nod: 0.46, tip: 0, tilt: 0.08, arms: [[[0.62, -0.62, -0.48], [-0.5, -0.8, 0.34]], [[-0.62, -0.62, -0.5], [0.5, -0.8, 0.34]]], legs: [[122, 10, 126, 26, 8], [115, 9, 122, 24, 7]] },
+  { at: 0.48, bend: 1.08, lean: 0, twist: 0.02, nod: 0.46, tip: 0, tilt: 0.08, arms: [[[0.62, -0.68, -0.34], [-0.5, -0.8, 0.34]], [[-0.62, -0.68, -0.36], [0.5, -0.8, 0.34]]], legs: [[122, 10, 126, 26, 8], [116, 9, 122, 24, 7]] },
   // it kicks open: the hands let go, the eyes look for the ground
-  { at: 0.62, bend: 0.5, lean: 0, twist: -0.06, nod: -0.02, tip: 0, tilt: 0.06, arms: [[[0.8, -0.42, 0.42], [0.36, -0.2, 0.91]], [[-0.8, -0.38, 0.44], [-0.36, -0.12, 0.92]]], legs: [[84, 9, 88, 36, 8], [66, 9, 86, 30, 8]] },
+  { at: 0.67, bend: 0.46, lean: 0, twist: -0.06, nod: -0.08, tip: 0, tilt: 0.06, arms: [[[0.8, -0.42, 0.42], [0.36, -0.2, 0.91]], [[-0.8, -0.38, 0.44], [-0.36, -0.12, 0.92]]], legs: [[84, 9, 88, 36, 8], [66, 9, 86, 30, 8]] },
   // the chest comes up, the legs swing under it one after the other, the arms out for balance
-  { at: 0.82, bend: 0.04, lean: 0, twist: -0.05, nod: 0.06, tip: 0, tilt: 0.02, arms: [[[0.86, 0.04, 0.48], [0.46, 0.42, 0.78]], [[-0.88, 0.1, 0.42], [-0.5, 0.5, 0.7]]], legs: [[46, 8, 44, 46, 8], [20, 8, 52, 36, 8]] },
+  { at: 0.85, bend: 0.04, lean: 0, twist: -0.05, nod: 0.06, tip: 0, tilt: 0.02, arms: [[[0.86, 0.04, 0.48], [0.46, 0.42, 0.78]], [[-0.88, 0.1, 0.42], [-0.5, 0.5, 0.7]]], legs: [[46, 8, 46, 46, 8], [20, 8, 50, 38, 8]] },
   // ... and reach for it
-  { at: 1.02, bend: 0.16, lean: 0, twist: 0.02, nod: 0.12, tip: 0, tilt: 0, arms: [[[0.84, -0.2, 0.46], [0.44, 0.18, 0.86]], [[-0.86, -0.12, 0.44], [-0.48, 0.28, 0.82]]], legs: [[38, 8, 36, 54, 8], [20, 8, 42, 46, 8]] },
-  // never locked: the knees give before it is there, the chest over them again
-  { at: 1.4, bend: 0.4, lean: 0, twist: 0, nod: 0.06, tip: 0, tilt: 0, arms: [[[0.7, -0.54, 0.44], [0.32, -0.12, 0.92]], [[-0.74, -0.5, 0.4], [-0.36, -0.06, 0.92]]], legs: [[58, 10, 64, 60, 9], [38, 10, 66, 56, 9]] },
+  { at: 1.03, bend: 0.16, lean: 0, twist: 0.02, nod: 0.1, tip: 0, tilt: 0, arms: [[[0.8, -0.3, 0.5], [0.34, 0.24, 0.91]], [[-0.82, -0.24, 0.48], [-0.36, 0.3, 0.88]]], legs: [[38, 8, 36, 54, 8], [20, 8, 42, 46, 8]] },
+  // never locked: the knees give before it is there, the chest over them again, the hands come to a guard
+  { at: 1.4, bend: 0.4, lean: 0, twist: 0.08, nod: 0, tip: 0, tilt: 0, arms: [[[0.5, -0.78, 0.36], [-0.1, 0.36, 0.93]], [[-0.5, -0.8, 0.3], [0.14, 0.2, 0.97]]], legs: [[60, 10, 68, 60, 9], [40, 10, 68, 56, 9]] },
 ]
 const BACK: readonly PoseKey[] = [
-  // the arms swing up past the ears, the chest lifts and leads them backward, the knees still loaded
-  { at: 0, bend: -0.14, lean: 0, twist: 0, nod: -0.1, tip: 0, tilt: 0, arms: [[[0.4, 0.86, 0.3], [0.04, 0.9, 0.44]], [[-0.4, 0.86, 0.3], [-0.04, 0.9, 0.44]]], legs: [[26, 6, 48, 40, 6], [10, 6, 44, 32, 6]] },
-  // the hips go over the shoulders: the knees are pulled up to the hands
-  { at: 0.2, bend: 0.12, lean: 0, twist: -0.08, nod: -0.3, tip: 0, tilt: 0.05, arms: [[[0.6, 0.28, 0.75], [0.12, 0.16, 0.98]], [[-0.6, 0.16, 0.78], [-0.12, 0.04, 0.99]]], legs: [[98, 10, 96, 34, 9], [76, 9, 88, 28, 7]] },
-  // the ball
-  { at: 0.42, bend: 0.86, lean: 0, twist: 0, nod: 0.1, tip: 0, tilt: 0.08, arms: [[[0.62, -0.66, -0.3], [-0.48, -0.76, 0.44]], [[-0.62, -0.66, -0.32], [0.48, -0.76, 0.44]]], legs: [[122, 11, 124, 26, 9], [114, 10, 120, 24, 8]] },
-  // it opens early to see the ground, the chest lifting off the knees
-  { at: 0.62, bend: 0.3, lean: 0, twist: 0.06, nod: -0.24, tip: 0, tilt: 0.06, arms: [[[0.84, -0.18, 0.5], [0.44, 0.14, 0.88]], [[-0.84, -0.24, 0.48], [-0.44, 0.06, 0.9]]], legs: [[78, 10, 80, 34, 9], [58, 9, 82, 28, 8]] },
-  { at: 0.82, bend: 0.1, lean: 0, twist: 0.04, nod: 0.02, tip: 0, tilt: 0.02, arms: [[[0.88, 0.06, 0.44], [0.5, 0.44, 0.74]], [[-0.88, -0.02, 0.46], [-0.48, 0.36, 0.8]]], legs: [[46, 8, 44, 46, 8], [22, 8, 52, 36, 8]] },
-  { at: 1.02, bend: 0.22, lean: 0, twist: -0.02, nod: 0.1, tip: 0, tilt: 0, arms: [[[0.82, -0.18, 0.52], [0.42, 0.2, 0.88]], [[-0.82, -0.24, 0.5], [-0.4, 0.14, 0.9]]], legs: [[40, 8, 38, 54, 8], [24, 8, 44, 46, 8]] },
-  { at: 1.4, bend: 0.44, lean: 0, twist: 0, nod: 0.04, tip: 0, tilt: 0, arms: [[[0.68, -0.54, 0.48], [0.3, -0.12, 0.94]], [[-0.68, -0.56, 0.46], [-0.3, -0.14, 0.94]]], legs: [[60, 10, 66, 60, 9], [42, 10, 68, 56, 9]] },
+  { at: 0, bend: 0.12, lean: 0, twist: 0, nod: -0.04, tip: 0, tilt: 0, arms: [[[0.5, -0.5, 0.5], [0.2, -0.24, 0.95]], [[-0.5, -0.5, 0.5], [-0.2, -0.24, 0.95]]], legs: [[42, 6, 64, 52, 6], [32, 6, 60, 48, 6]] },
+  // the load: a quick sit, the arms swung down past the hips, the eyes still ahead
+  { at: 0.11, bend: 0.34, lean: 0, twist: 0, nod: -0.26, tip: 0, tilt: 0, arms: [[[0.36, -0.88, -0.3], [0.16, -0.93, 0.32]], [[-0.36, -0.88, -0.3], [-0.16, -0.93, 0.32]]], legs: [[62, 8, 92, 62, 7], [54, 8, 86, 60, 7]] },
+  { at: 0.2, bend: 0.06, lean: 0, twist: 0, nod: -0.12, tip: 0, tilt: 0, arms: [[[0.44, -0.3, 0.85], [0.14, 0.06, 0.99]], [[-0.44, -0.3, 0.85], [-0.14, 0.06, 0.99]]], legs: [[28, 7, 56, 42, 7], [20, 7, 52, 40, 6]] },
+  // the arms whip up past the ears and the hips open: one long line, the chest up, the head not thrown back
+  { at: 0.3, bend: -0.3, lean: 0, twist: -0.03, nod: -0.06, tip: 0, tilt: 0.01, arms: [[[0.34, 0.93, 0.12], [0.02, 0.92, 0.38]], [[-0.34, 0.93, 0.12], [-0.02, 0.92, 0.38]]], legs: [[0, 6, 32, 26, 7], [-10, 6, 34, 24, 6]] },
+  { at: 0.4, bend: 0.36, lean: 0, twist: -0.04, nod: 0.08, tip: 0, tilt: 0.04, arms: [[[0.68, 0, 0.7], [-0.02, -0.16, 0.99]], [[-0.68, 0, 0.7], [0.02, -0.16, 0.99]]], legs: [[82, 9, 94, 26, 8], [70, 8, 90, 24, 7]] },
+  // the ball: the knees pulled over the head to the hands
+  { at: 0.49, bend: 0.94, lean: 0, twist: -0.04, nod: 0.24, tip: 0, tilt: 0.07, arms: [[[0.62, -0.7, -0.26], [-0.48, -0.78, 0.4]], [[-0.62, -0.7, -0.28], [0.48, -0.78, 0.4]]], legs: [[124, 11, 126, 26, 9], [118, 10, 123, 24, 8]] },
+  // three quarters round it opens: the head comes back to spot the ground, the chest lifts off the knees
+  { at: 0.67, bend: 0.22, lean: 0, twist: 0.05, nod: -0.46, tip: 0, tilt: 0.05, arms: [[[0.84, -0.22, 0.48], [0.44, 0.06, 0.89]], [[-0.84, -0.28, 0.46], [-0.44, 0, 0.9]]], legs: [[80, 10, 84, 34, 9], [62, 9, 84, 28, 8]] },
+  { at: 0.85, bend: 0.06, lean: 0, twist: 0.04, nod: -0.14, tip: 0, tilt: 0.02, arms: [[[0.88, 0.06, 0.44], [0.5, 0.44, 0.74]], [[-0.88, -0.02, 0.46], [-0.48, 0.36, 0.8]]], legs: [[44, 8, 46, 46, 8], [24, 8, 50, 38, 8]] },
+  { at: 1.03, bend: 0.24, lean: 0, twist: -0.02, nod: 0, tip: 0, tilt: 0, arms: [[[0.8, -0.28, 0.52], [0.32, 0.26, 0.91]], [[-0.8, -0.32, 0.5], [-0.32, 0.2, 0.92]]], legs: [[42, 8, 40, 54, 8], [26, 8, 44, 48, 8]] },
+  { at: 1.4, bend: 0.46, lean: 0, twist: 0.08, nod: -0.06, tip: 0, tilt: 0, arms: [[[0.5, -0.78, 0.36], [-0.1, 0.36, 0.93]], [[-0.5, -0.8, 0.3], [0.14, 0.2, 0.97]]], legs: [[66, 10, 74, 60, 9], [46, 10, 72, 57, 9]] },
 ]
-// a side somersault over the left shoulder: the chest dips that way, the knees come up after it, the left one leading
+// A side somersault over the left shoulder: that hip and shoulder lead, the left knee drives while the right leg pushes, and
+// the right foot is down first with the left coming after it: a step, ready to run on or to stand in.
 const LEFT: readonly PoseKey[] = [
-  { at: 0, bend: 0.12, lean: 0.3, twist: 0, nod: 0, tip: 0.06, tilt: 0, arms: [[[0.68, 0.66, 0.32], [0.3, 0.8, 0.52]], [[-0.36, 0.88, 0.32], [0.16, 0.86, 0.48]]], legs: [[34, 6, 56, 40, 12], [4, 16, 44, 30, 14]] },
-  // the right arm throws over the head, the left pulls in at the ribs
-  { at: 0.2, bend: 0.5, lean: 0.56, twist: 0.2, nod: 0.16, tip: 0.1, tilt: 0.1, arms: [[[0.72, -0.42, 0.55], [0.06, -0.3, 0.95]], [[-0.5, 0.3, 0.81], [0.2, 0.02, 0.98]]], legs: [[104, 16, 104, 32, 16], [78, 20, 92, 28, 14]] },
-  // the ball, a little open at the knees
-  { at: 0.42, bend: 0.84, lean: 0.2, twist: 0.08, nod: 0.3, tip: 0.02, tilt: 0.12, arms: [[[0.64, -0.65, -0.3], [-0.46, -0.76, 0.46]], [[-0.64, -0.65, -0.3], [0.46, -0.76, 0.46]]], legs: [[118, 17, 122, 26, 14], [110, 16, 118, 24, 12]] },
-  { at: 0.62, bend: 0.36, lean: -0.16, twist: -0.04, nod: -0.04, tip: -0.08, tilt: 0.08, arms: [[[0.86, -0.1, 0.5], [0.46, 0.2, 0.86]], [[-0.84, -0.36, 0.42], [-0.44, -0.1, 0.89]]], legs: [[76, 20, 84, 32, 16], [64, 14, 78, 32, 10]] },
+  { at: 0, bend: 0.12, lean: 0.06, twist: 0, nod: 0, tip: 0, tilt: 0, arms: [[[0.6, -0.58, 0.4], [0.24, -0.34, 0.91]], [[-0.55, -0.6, 0.4], [-0.16, -0.4, 0.9]]], legs: [[42, 8, 62, 50, 10], [26, 12, 58, 46, 10]] },
+  // the load: down on the right leg, the arms swung down across it, the left hip already on its way
+  { at: 0.1, bend: 0.32, lean: 0.12, twist: -0.16, nod: -0.06, tip: 0.04, tilt: 0.02, arms: [[[0.36, -0.9, 0.16], [-0.1, -0.86, 0.5]], [[-0.6, -0.78, -0.16], [-0.3, -0.88, 0.36]]], legs: [[60, 12, 86, 58, 12], [48, 16, 78, 56, 12]] },
+  { at: 0.18, bend: 0.16, lean: 0.34, twist: 0.04, nod: -0.04, tip: 0.02, tilt: 0.04, arms: [[[0.72, -0.36, 0.6], [0.3, -0.1, 0.95]], [[-0.66, -0.32, 0.68], [-0.26, 0, 0.97]]], legs: [[62, 12, 78, 42, 13], [18, 16, 48, 40, 12]] },
+  // the right arm throws over the head, the left shoulder dips, the right leg pushes long
+  { at: 0.28, bend: 0.1, lean: 0.62, twist: 0.24, nod: 0.02, tip: -0.06, tilt: 0.08, arms: [[[0.86, 0.3, 0.42], [0.4, 0.5, 0.77]], [[-0.3, 0.9, 0.3], [0.2, 0.86, 0.47]]], legs: [[80, 14, 92, 32, 14], [-4, 16, 34, 26, 12]] },
+  { at: 0.38, bend: 0.5, lean: 0.46, twist: 0.26, nod: 0.18, tip: -0.02, tilt: 0.14, arms: [[[0.74, -0.34, 0.58], [0.04, -0.2, 0.98]], [[-0.62, 0.14, 0.77], [0.2, 0, 0.98]]], legs: [[106, 14, 112, 28, 13], [66, 14, 88, 24, 11]] },
+  // the ball: the knees in, the arms tight to the ribs
+  { at: 0.48, bend: 0.9, lean: 0.2, twist: 0.2, nod: 0.3, tip: 0.02, tilt: 0.2, arms: [[[0.52, -0.82, -0.24], [-0.46, -0.72, 0.52]], [[-0.52, -0.82, -0.26], [0.46, -0.72, 0.52]]], legs: [[121, 13, 125, 26, 12], [113, 12, 120, 24, 10]] },
+  { at: 0.67, bend: 0.34, lean: -0.16, twist: -0.1, nod: -0.12, tip: -0.1, tilt: 0.14, arms: [[[0.84, -0.18, 0.5], [0.44, 0.12, 0.89]], [[-0.8, -0.44, 0.42], [-0.4, -0.16, 0.9]]], legs: [[86, 18, 92, 34, 15], [58, 13, 74, 34, 10]] },
   // the right leg is down first: the hips are over it, the chest still coming up the other way
-  { at: 0.82, bend: 0.1, lean: -0.24, twist: -0.06, nod: 0.02, tip: 0.08, tilt: 0.03, arms: [[[0.88, 0.22, 0.42], [0.46, 0.58, 0.67]], [[-0.9, -0.08, 0.42], [-0.52, 0.28, 0.8]]], legs: [[44, 18, 54, 38, 18], [28, 12, 40, 46, 10]] },
-  { at: 1.02, bend: 0.18, lean: -0.1, twist: -0.02, nod: 0.1, tip: 0.04, tilt: 0, arms: [[[0.86, -0.04, 0.5], [0.46, 0.3, 0.84]], [[-0.84, -0.28, 0.46], [-0.46, 0.08, 0.88]]], legs: [[36, 13, 44, 48, 14], [28, 11, 38, 54, 10]] },
-  { at: 1.4, bend: 0.4, lean: 0, twist: 0, nod: 0.06, tip: 0, tilt: 0, arms: [[[0.72, -0.5, 0.48], [0.36, -0.08, 0.93]], [[-0.72, -0.55, 0.44], [-0.34, -0.14, 0.93]]], legs: [[52, 13, 66, 58, 12], [44, 12, 64, 58, 11]] },
+  { at: 0.85, bend: 0.1, lean: -0.24, twist: -0.12, nod: -0.02, tip: 0.1, tilt: 0.04, arms: [[[0.88, 0.2, 0.44], [0.46, 0.54, 0.7]], [[-0.9, -0.1, 0.42], [-0.5, 0.26, 0.82]]], legs: [[60, 18, 70, 40, 16], [18, 11, 36, 48, 10]] },
+  { at: 1.03, bend: 0.2, lean: -0.1, twist: -0.04, nod: 0.04, tip: 0.05, tilt: 0, arms: [[[0.82, -0.16, 0.54], [0.34, 0.32, 0.88]], [[-0.8, -0.34, 0.48], [-0.32, 0.18, 0.93]]], legs: [[48, 14, 60, 50, 14], [22, 11, 34, 54, 10]] },
+  { at: 1.4, bend: 0.42, lean: 0, twist: 0.06, nod: 0, tip: 0, tilt: 0, arms: [[[0.5, -0.78, 0.36], [-0.1, 0.36, 0.93]], [[-0.5, -0.8, 0.3], [0.14, 0.2, 0.97]]], legs: [[62, 13, 76, 58, 12], [40, 12, 66, 58, 11]] },
 ]
 const RAD = Math.PI / 180
 

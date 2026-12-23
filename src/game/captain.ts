@@ -817,8 +817,9 @@ export class CaptainAnimator {
     this.spinT += hurry && !round ? dt * FLIP.hurry : dt
     const u = this.spinT / FLIP.time
     // (a blow, given or taken, or a cast has the arms and legs to itself)
-    const busy = hurry || s.staggered || s.stunned || s.downT >= 0 || s.comboStep >= 0 || !!s.cast || !!s.bend || s.charging
-    this.flipK += ((busy ? 0 : 1) - this.flipK) * (1 - Math.exp(-(round && s.grounded ? FLIP.give : 14) * dt))
+    const busyHands = s.staggered || s.stunned || s.downT >= 0 || s.comboStep >= 0 || !!s.cast || !!s.bend || s.charging || s.blocking
+    const busy = hurry || busyHands
+    this.flipK += ((busy ? 0 : 1) - this.flipK) * (1 - Math.exp(-(round && s.grounded ? (s.speed > 1.5 || busyHands ? FLIP.give : FLIP.guard) : 14) * dt))
     if (u >= FLIP_END || (u >= 1 && this.flipK < 0.01) || !s.alive) {
       this.spinT = -1
       return -1
@@ -828,10 +829,10 @@ export class CaptainAnimator {
     const height = s.grounded ? 0 : _flipV.y - (s.groundAt ? s.groundAt(_flipV.x, _flipV.z) : s.baseY)
     // (only once it is round: a flip cut short by the ground keeps its shape while it turns upright)
     this.openBody(u, w, round ? w * flipLegs(height, s.vy) : w)
-    const ang = Math.PI * 2 * flipSpin(u)
+    const ang = Math.PI * 2 * flipSpin(u, this.flipDir)
     flipTurn(this.flipDir, ang, _e2q)
     this.flipCloth.up = Math.cos(ang)
-    this.flipCloth.rate = ((Math.PI * 2 * flipRate(u)) / FLIP.time) * (hurry ? FLIP.hurry : 1)
+    this.flipCloth.rate = ((Math.PI * 2 * flipRate(u, this.flipDir)) / FLIP.time) * (hurry ? FLIP.hurry : 1)
     flipTurn(this.flipDir, Math.PI, _flipQ)
     this.flipCloth.axis.set(_flipQ.x, 0, _flipQ.z).applyQuaternion(this.root.getWorldQuaternion(_flipP))
     // (off the axis a little over the top: nobody turns like a wheel on an axle)
