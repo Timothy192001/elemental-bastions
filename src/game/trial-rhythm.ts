@@ -31,7 +31,7 @@ export const TRIAL_RHYTHM = {
   elementGap: [5, 8] as const,
   elementFrom: 3.4,
   /** whiff punish: the player's blow ended without landing within this range (m) */
-  punishRange: 3.6,
+  punishRange: 4.4,
   /** effects in the Trial: no Duel boost, no blasts on blows */
   powerCount: 1,
   powerBlast: 1,

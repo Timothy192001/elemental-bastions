@@ -37,7 +37,7 @@ const FOE = env.FOE || (EL === 'water' ? 'earth' : 'water')
       await p.evaluate(([mode, map, el, foe, difficulty]) => (window.__bastions.freezeSim(false), window.__bastions.startMode(el, { mode, map, bender: 'element', teams: 'ffa', difficulty, fighterClass: 'samurai', weather: 'clear', army: 'standard', endless: false, duel: { foe, rounds: 5, standoff: false, dojo: null } })), [mode, MAPS[mode], EL, FOE, difficulty])
       await p.waitForFunction((d) => ['play', 'intro'].includes(window.__bastions.snapshot().state) && !window.__bastions.loadInfo().up && window.__bastions.botSkill().difficulty === d, difficulty, { timeout: 300000, polling: 200 })
       await p.evaluate(() => { const H = window.__bastions; H.skipIntro(); H.freezeSim(true) })
-      const r = await p.evaluate(async ([seconds, foe, spot]) => {
+      const r = await p.evaluate(async ([seconds, foe, spot, mode_]) => {
         const H = window.__bastions
         H.skipIntro()
         for (let i = 0; i < 60 && H.duelInfo().active && H.duelInfo().phase !== 'fight'; i++) H.advanceSim(0.25)
@@ -68,8 +68,8 @@ const FOE = env.FOE || (EL === 'water' ? 'earth' : 'water')
         const q = H.botSkill()
         delete q.flying
         delete q.guarding
-        return { ...q, flew: +(fly / 10).toFixed(1), blockedFor: +(block / 10).toFixed(1), taken: +taken.toFixed(2), mode: H.snapshot().mode, thrown: H.trial2Info().stats, over: H.snapshot().state }
-      }, [Number(env.SECONDS || 45), FOE, SPOT[mode] || null])
+        return { ...q, flew: +(fly / 10).toFixed(1), blockedFor: +(block / 10).toFixed(1), taken: +taken.toFixed(2), trial: mode_ === 'trial' ? H.trialInfo() : undefined, mode: H.snapshot().mode, thrown: H.trial2Info().stats, over: H.snapshot().state }
+      }, [Number(env.SECONDS || 45), FOE, SPOT[mode] || null, mode])
       const did = r.guards + r.dodges + r.walls + r.jumps
       const ok = r.seen > 0 && did > 0 && r.difficulty === difficulty
       if (!ok) bad++
