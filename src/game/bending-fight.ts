@@ -6,6 +6,7 @@
 import { BENDING, armoured, chillBy, guardTakes, guarding, isHeld, newBend, newBendStep, planBook, released, resetBend, stepBend, struck, thaw, untouchable, type BendCtx, type BendState, type BendStep, type PlanBook } from './bending.ts'
 import { FIRE_AIR, FIRE_AIR_FOLLOW, isFireAir, type FireAirId } from './bending-fireair-moves.ts'
 import { BEND_KITS, BEND_MOVES, FPS, freeOf, isRide, markFrame, pathAt, type BendMark, type BendMoveId, type BendPlan, type PathAt } from './bending-moves.ts'
+import { SLAM } from './seismic-slam-move.ts'
 import { castFollow } from './bending-combos.ts'
 import { SHAPE, castMark, driveRide, forward, freezeOn, meltPrison, readyWalls, rideAt, stopMove, type BendBody, type BendHit, type BendSource, type BendWorld } from './bending-world.ts'
 
@@ -112,6 +113,7 @@ const FLIES: Partial<Record<BendMoveId, number>> = {
   'tidal-rush': SHAPE.tide.speed,
   // the rows march out one after the other
   'frost-nova': SHAPE.iceline.speed,
+  'seismic-slam': SLAM.wave.speed,
   'mountain-spikes': (SHAPE.spikes.rows[1][0] - SHAPE.spikes.rows[0][0]) / SHAPE.spikes.gap,
 }
 

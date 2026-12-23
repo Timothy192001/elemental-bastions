@@ -27,6 +27,7 @@ import { BendEarthVisuals } from './bending-earth-visuals.ts'
 import { BendWaterVisuals } from './bending-water-visuals.ts'
 import { BendInput, bendKit, useBendKit } from './bending-input.ts'
 import { BendFlowVisuals } from './bending-flow-visuals.ts'
+import { SeismicSlamVisuals } from './seismic-slam-visuals.ts'
 import { BendHud, type PillarView } from './bending-hud.ts'
 import { OPEN, nextElement, pickMark, type Mark } from './bend-open.ts'
 import { DUEL } from './duel.ts'
@@ -263,7 +264,7 @@ export class BendRunner {
     private readonly parent: HTMLElement,
   ) {
     this.water = new BendWaterVisuals(kit)
-    this.looks = [new BendEarthVisuals(kit), this.water, new BendFlowVisuals(kit)]
+    this.looks = [new BendEarthVisuals(kit), this.water, new BendFlowVisuals(kit), new SeismicSlamVisuals(kit)]
     this.hud = new BendHud(parent, this.input)
     this.huds.set(BEND_KITS.earth === bendKit() ? 'earth' : 'water', this.hud)
   }

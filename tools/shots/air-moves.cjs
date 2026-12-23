@@ -70,10 +70,10 @@ async function one(browser, port, who) {
       if (i === 1) await shot(`flip-${name}`)
     }
     const want = name === 'still' ? 'front' : name
-    // (lying level the first time says which way it goes over; before that a clip may wind up the other way)
+    // (lying level the first time says which way it goes over)
     const lean = at.map((a) => (want === 'front' ? a.pitch : want === 'back' ? -a.pitch : want === 'left' ? -a.roll : a.roll))
     const axis = lean.find((k) => Math.abs(k) > 0.6) ?? 0
-    say(who, `flip ${name}`, at[0].dir === want && at.some((a) => a.over) && axis > 0.5 && at[0].clip, (at[0].clip ? 'by its clip ' : 'by the game ') + JSON.stringify(at.map((a) => [a.pitch, a.roll])))
+    say(who, `flip ${name}`, at[0].dir === want && at.some((a) => a.over) && axis > 0.5 && at[0].going, JSON.stringify(at.map((a) => [a.pitch, a.roll])))
   }
   const foe = () => B(([b]) => (b ? window.__bastions.trial2Info().foe : null), [bend])
   // the pound

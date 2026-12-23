@@ -21,7 +21,6 @@ export const DRIVE = {
   /** the third jump's flip and the Ground Pound, where an export has their clips: from which second, how fast, and up to
    *  which (the flips stop short of their own landing; the drop is held at its end until the ground is there, and the blow
    *  begins as the fists meet it). `walk`: this long after the blow the legs may go */
-  flip: { from: 2 / 30, rate: 1.4, to: 27 / 30 },
   drop: { from: 8 / 30, rate: 1.5, to: 21 / 30 },
   impact: { from: 7.5 / 30, rate: 1.25, to: 1.5, walk: 0.35 },
   /** how much a clip may be slowed or hurried on its way to the strike; past that its lead-in is cut or it waits */
@@ -231,7 +230,7 @@ export function ownLegs(cap: { animator: { motion: unknown } } | null | undefine
 
 /** A move the drive times itself. */
 interface Own {
-  /** air: a flip, or the Ground Pound's dive and blow · cast: a kata let go · combo: on the combo's own clock · hold: a loop, for as long as the state lasts */
+  /** air: the Ground Pound's dive and blow · cast: a kata let go · combo: on the combo's own clock · hold: a loop, for as long as the state lasts */
   kind: 'cast' | 'combo' | 'hold' | 'air'
   key: string
   plan: StrikePlan | null
@@ -254,8 +253,6 @@ export class MotionDrive {
   /** how much of the fingers the clip poses itself (0..1) */
   fingers = 0
   look = 0
-  /** the flip under way is turned over by its own clip: captain.ts must not turn the body as well */
-  flipping = false
 
   private readonly input: MotionInput = { vx: 0, vz: 0, wishX: 0, wishZ: 0, sprint: false, grounded: true, y: 0, vy: 0, bend: 'earth', ready: 1, guard: false, lookYaw: 0, lookPitch: 0, move: null }
   private readonly show: MoveShow = { clip: '', t: 0, serial: 0, legs: 0, lift: 0 }
@@ -358,7 +355,7 @@ export class MotionDrive {
     this.down = this.stunned = false
     this.alive = true
     this.lastStep = this.lastDash = -1
-    this.pounding = this.flipping = false
+    this.pounding = false
     this.bendSerial = this.broken = NaN
     this.legs = this.fingers = this.look = this.leaning = 0
     this.sinceGather = 9
@@ -489,10 +486,8 @@ export class MotionDrive {
       }
     }
     this.lastDash = s.dashT
-    if (s.flipped) {
-      this.tell({ kind: 'jump', again: true, flip: true })
-      this.flipping = this.air(`flip.${s.flipDir}`, DRIVE.flip.from)
-    }
+    // the third: captain.ts opens the body and turns it over (flip-arc.ts), on top of the jump
+    if (s.flipped) this.tell({ kind: 'jump', again: true, flip: true })
     // the second press: up again, and nothing more
     else if (s.doubleJumped) this.tell({ kind: 'jump', again: true })
     else if (s.jumped) this.tell({ kind: 'jump' })
@@ -578,8 +573,7 @@ export class MotionDrive {
       own.t += I.rate * dt
       return s.grounded && own.t < I.to && !(own.t > I.from + I.walk && this.speed > DRIVE.legs[0])
     }
-    own.t += DRIVE.flip.rate * dt
-    return !s.grounded && !s.flying && !s.dodging && s.dashT < 0 && own.t < DRIVE.flip.to
+    return false
   }
 
   /** 0 = standing: the move has the legs · 1 = carried along: the walk has them. */
@@ -630,7 +624,6 @@ export class MotionDrive {
       else own.t += dt
     }
     else if (own?.kind === 'air' && !this.airOn(own, s, dt)) own = this.own = null
-    this.flipping = own?.kind === 'air' && own.key.startsWith('flip')
     // held for as long as it lasts: flight, gathering power, a slide
     if (!own || own.kind === 'hold') {
       const hold = held || s.comboStep >= 0 ? '' : s.flying && !s.dodging ? s.flying : s.sliding ? 'slide' : s.charging ? (s.grounded ? 'gather' : 'gatherAir') : ''
