@@ -27,6 +27,10 @@ export interface Settings {
   sfxVolume: number
   ambienceVolume: number
   voiceVolume: number
+  /** the switches beside Master, Music and Effects: off keeps the slider where it is */
+  masterOn: boolean
+  musicOn: boolean
+  sfxOn: boolean
   /** battle shouts and war cries (barks.ts): off / some / lots */
   battleChatter: Chatter
   quality: Quality
@@ -74,6 +78,9 @@ const DEFAULTS: Settings = {
   sfxVolume: 1,
   ambienceVolume: 0.8,
   voiceVolume: 1,
+  masterOn: true,
+  musicOn: true,
+  sfxOn: true,
   battleChatter: 'lots',
   quality: 'auto',
   showFps: false,
@@ -163,6 +170,9 @@ function readSettings(): Settings {
       sfxVolume: boundedNumber(values.sfxVolume, 0, 1, DEFAULTS.sfxVolume),
       ambienceVolume: boundedNumber(values.ambienceVolume, 0, 1, DEFAULTS.ambienceVolume),
       voiceVolume: boundedNumber(values.voiceVolume, 0, 1, DEFAULTS.voiceVolume),
+      masterOn: typeof values.masterOn === 'boolean' ? values.masterOn : DEFAULTS.masterOn,
+      musicOn: typeof values.musicOn === 'boolean' ? values.musicOn : DEFAULTS.musicOn,
+      sfxOn: typeof values.sfxOn === 'boolean' ? values.sfxOn : DEFAULTS.sfxOn,
       battleChatter: normalizeChatter(values.battleChatter),
       quality: isQuality(values.quality) ? values.quality : DEFAULTS.quality,
       showFps: typeof values.showFps === 'boolean' ? values.showFps : DEFAULTS.showFps,
@@ -329,6 +339,31 @@ function ensureStyles(): void {
       color: var(--ebs-accent, #e2b84a);
       font-variant-numeric: tabular-nums;
     }
+    .ebs-power {
+      position: relative;
+      align-self: center;
+      box-sizing: border-box;
+      min-width: 46px;
+      height: 24px;
+      margin: -5px 0;
+      padding: 0 8px;
+      border: 1px solid rgba(243, 230, 200, 0.28);
+      border-radius: 8px;
+      background: rgba(255, 244, 220, 0.04);
+      color: #cdbf9f;
+      font: inherit;
+      font-size: 12px;
+      line-height: 1;
+      cursor: pointer;
+    }
+    /* a thumb's worth of room round it */
+    .ebs-power::after { content: ''; position: absolute; inset: -12px -10px -6px; }
+    .ebs-setting-heading .ebs-setting-value { margin-left: auto; }
+    .ebs-power[aria-checked="true"] {
+      border-color: var(--ebs-accent, #e2b84a);
+      background: color-mix(in srgb, var(--ebs-accent, #e2b84a) 22%, #14110e);
+      color: #fff4dc;
+    }
     .ebs-range {
       width: 100%;
       height: 44px;
@@ -442,8 +477,11 @@ function makeSlider(
   max: number,
   step: number,
   format: (value: number) => string,
+  /** a switch beside the slider: off is silence, and the slider keeps its place */
+  onKey?: 'masterOn' | 'musicOn' | 'sfxOn',
 ): HTMLElement {
-  const wrapper = document.createElement('label')
+  // (a label would hand a tap on its words to the switch)
+  const wrapper = document.createElement(onKey ? 'div' : 'label')
   wrapper.className = 'ebs-setting'
   const heading = document.createElement('span')
   heading.className = 'ebs-setting-heading'
@@ -468,17 +506,35 @@ function makeSlider(
   input.addEventListener('input', () => {
     const value = Number(input.value)
     if (!Number.isFinite(value)) return
-    persistAndNotify({ ...currentSettings(), [key]: value })
-    renderValue()
+    // whoever turns it up wants to hear it
+    persistAndNotify({ ...currentSettings(), [key]: value, ...(onKey && value > 0 ? { [onKey]: true } : null) })
+    render(currentSettings())
   })
 
   heading.append(label, valueText)
+  const power = onKey ? document.createElement('button') : null
+  if (power && onKey) {
+    power.type = 'button'
+    power.className = 'ebs-power'
+    power.setAttribute('role', 'switch')
+    power.setAttribute('aria-label', labelText)
+    power.addEventListener('click', () => {
+      persistAndNotify({ ...currentSettings(), [onKey]: !currentSettings()[onKey] })
+      render(currentSettings())
+    })
+    heading.append(power)
+  }
   wrapper.append(heading, input)
   wrapper.dataset.setting = key
 
   const render = (settings: Settings): void => {
     input.value = String(settings[key])
     renderValue()
+    if (power && onKey) {
+      power.textContent = settings[onKey] ? 'On' : 'Off'
+      power.setAttribute('aria-checked', String(settings[onKey]))
+      input.style.opacity = settings[onKey] ? '' : '0.45'
+    }
   }
 
   wrapper.addEventListener('ebs-render-setting', ((event: Event) => {
@@ -605,9 +661,9 @@ export function openSettings(opts: { accent: string; onClose?: () => void; tab?:
 
   const sensitivity = makeSlider('lookSensitivity', 'Look sensitivity', 0.3, 2, 0.1, (value) => value.toFixed(1))
   const pct = (value: number): string => `${Math.round(value * 100)}%`
-  const master = makeSlider('masterVolume', 'Master volume', 0, 1, 0.01, pct)
-  const music = makeSlider('musicVolume', 'Music', 0, 1, 0.01, pct)
-  const sfx = makeSlider('sfxVolume', 'Effects', 0, 1, 0.01, pct)
+  const master = makeSlider('masterVolume', 'Master volume', 0, 1, 0.01, pct, 'masterOn')
+  const music = makeSlider('musicVolume', 'Music', 0, 1, 0.01, pct, 'musicOn')
+  const sfx = makeSlider('sfxVolume', 'Effects', 0, 1, 0.01, pct, 'sfxOn')
   const ambience = makeSlider('ambienceVolume', 'Ambience', 0, 1, 0.01, pct)
   const voice = makeSlider('voiceVolume', 'Voices', 0, 1, 0.01, pct)
   // Battle chatter (sound plan Step 4): how often fighters shout orders and war cries

@@ -3,6 +3,7 @@
 
 import type { Cue, CueAt } from '../game/element-sfx.ts'
 import type { ElementId } from '../game/elements.ts'
+import type { Surface } from '../game/footsteps.ts'
 import { SHAPE_N } from '../game/bending-fireair-world.ts'
 import type { BendFx } from '../game/bending-world.ts'
 import { signPack } from '../game/bending-signature-sfx.ts'
@@ -49,10 +50,21 @@ export const FINISH_SOUND: Record<ElementId, CombatSound> = {
   earth: 'finish-earth', water: 'finish-water', fire: 'finish-fire', air: 'finish-air',
 }
 
-/** What comes with one of the pack's sounds wherever it is played: a Ground Slam also breaks the ground. */
-export const WITH_SOUND: Partial<Record<CombatSound, { id: CombatSound; delay: number }>> = {
+/** What comes with one of the pack's sounds wherever it is played (from `minSize` up): a Ground Slam also breaks the
+ *  ground, a wind blade cracks like a whip at its fastest, and a big bolt is answered by thunder from far off. */
+export const WITH_SOUND: Partial<Record<CombatSound, { id: CombatSound; delay: number; minSize?: number }>> = {
   'ground-pound': { id: 'slam-quake', delay: 0.045 },
+  'air-blade': { id: 'whip-crack', delay: 0.1, minSize: 0.75 },
+  'lightning-crack': { id: 'thunder-far', delay: 0.6, minSize: 1.15 },
 }
+
+/** The foot on each kind of ground. */
+export const STEP_SOUND: Record<Surface, CombatSound> = {
+  grass: 'step-grass', dirt: 'step-dirt', stone: 'step-stone', wood: 'step-wood', water: 'step-water', lavaRock: 'step-lavaRock',
+}
+
+/** How big the bass under a hit's held moment is, by hit-feel.ts's tier. */
+export const HIT_BASS = { light: 0.4, medium: 0.7, heavy: 1.1, finisher: 1.5 } as const
 
 /** How much smaller the game's own cues play under the pack's sound. */
 const UNDER = 0.6
