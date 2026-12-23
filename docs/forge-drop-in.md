@@ -14,7 +14,9 @@ public/models/forge/
                                fire_bending, air_bending)
   packs/extras.glb             13 more that fill no place among the 100 (see "Beside the 100")
   fighters/stone.glb           V68, the hooded stone bender; and earth, water, fire, air
+  fighters/fire_battlegear.glb, fire_samurai.glb ...   the same five in the designer's two other outfits
   fighters/fighters.json       who bends what, and what they wear
+  gear/fire_gear.glb ...       gauntlets and accessories for each of the five
 ```
 
 File and folder names are free. A character file may carry clips itself, and everything may sit in one GLB. Two files may
@@ -39,12 +41,21 @@ device until **Remove**.
 
 ## Outfits for the character designer
 
-Battlegear and samurai armor are built by the game over whatever a character wears. A character file made as an outfit takes
-their place: name it after the element or the character, then the outfit: `fighters/fire_battlegear.glb`,
+A character file made as an outfit is what the player wears who picks it. Without one (or while it cannot be fetched) the
+game builds battlegear or samurai armor over the character's own clothes. Name it after the element or the character, then the outfit: `fighters/fire_battlegear.glb`,
 `fighters/earth_samurai.glb`, `fighters/V68_samurai.glb`. In the manifest it is a character like any other (`id`
 `fire_samurai`, `file`, `bends`), or needs no entry. It must be a whole body on the shared skeleton. Nobody wears it of
 itself: only the player who picks that outfit in the designer, who then gets this body instead of the built plates.
-Gauntlets and accessories still go on top. An outfit picked during a match changes the body from the next match on.
+An outfit picked during a match (pause menu) is put on as soon as its file is in.
+
+**Gauntlets and accessories** are one file a character: `gear/fire_gear.glb` (`<who>_gear.glb`, any folder). Every item is
+in it once for each outfit, as meshes on the character's own skeleton, bound where the character is. A mesh says what it is
+in its extras (`item`, `outfit`) or its name: `Samurai_Kote_Plates` = outfit (`Robe`, `Battlegear`, `Samurai`), item, part.
+Items: `Forged`, `Kote`, `Wraps`, `Menpo`, `Headband`, `Pauldrons`, `Cape`. What is missing, or does not fit the skeleton, the
+game builds itself, and so the war sash, which is not among them. "None" is the forearm of the wraps in the sleeve's colour:
+the characters have no arm under their bracers.
+
+Outfits and gear are fetched only once somebody has chosen them; a phone keeps only those that are worn.
 
 ## The files
 

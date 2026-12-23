@@ -604,7 +604,7 @@ function readClips(v: unknown, file: string | null, r: Reading, key: string | nu
 // ---------------------------------------------------------------------------------------------- the whole file
 
 /** Keys of a manifest that never hold clips. */
-const NOT_CLIPS = /^(version|schema|fps|frame|first|start|generat|export|creat|date|author|tool|source|rig|skeleton|bones|joints|axes|axis|coord|space|units?|meta|notes?|credits?|licen[cs]e|characters?|fighters?|models?|bodies|avatars?|packs?|files?|roles_?missing|missing|counts?|totals?|summary|textures?|materials?)/i
+const NOT_CLIPS = /^(version|schema|fps|frame|first|start|generat|export|creat|date|author|tool|source|rig|skeleton|bones|joints|axes|axis|coord|space|units?|meta|notes?|credits?|licen[cs]e|characters?|fighters?|models?|bodies|avatars?|outfits?|gear|wardrobe|packs?|files?|roles_?missing|missing|counts?|totals?|summary|textures?|materials?)/i
 
 /** The parts of a figure that are the figure itself, and the suit it is given until it has clothes. */
 const BARE = /^(skin|body|head|face|eyes?|hair|brows?|eyebrows?|lashes|eyelashes|teeth|tongue|nails|beard|(under|body|training)?_?suit|underwear)$/i

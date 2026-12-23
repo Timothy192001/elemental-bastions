@@ -2,7 +2,9 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Latest (23 Dec 2026, cloud session): quicker hands: the fight answers every press, and keeps its pace**, on the branch `claude/festive-keller-gsk98d`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-quick-hands-2`.
+> **Latest (23 Dec 2026, cloud session): quicker hands: the fight answers every press, and keeps its pace**, on the branch `claude/festive-keller-gsk98d`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-quick-hands-3`.
+>
+> **Before that (23 Dec 2026, cloud session): character-forge's newest export (battlegear, samurai armor, gauntlets and accessories)**, on the branch `claude/serene-hopper-vysa3n`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-forge-armor-2`.
 >
 > **Before that (23 Dec 2026, cloud session): a cinematic loading screen and title** (a film of the new moves in the sunset ruins, a title that flies into the menu's), on the branch `claude/focused-babbage-h4i443`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-showcase-1`.
 >
@@ -77,6 +79,14 @@ The game today is still “break the three rival cores.” The work from here is
   - **With the new arenas:** a rock or column 0.6 m or more in radius right behind the player draws the camera in; only thinner posts and trunks are looked through (`REACH.thin`), or it hopped over a rock in one frame beside the canyon stones.
   - **Checked** with `tools/shots/feel.cjs` in seven modes and `combo.cjs`; not yet felt by hand on a real phone. Reduce Motion was measured on the shake itself, not played.
 
+- **2026-12-23 — character-forge's newest export (its main at `9ed66eb`; branch `claude/serene-hopper-vysa3n`).** Picture: `docs/master-plan/forge-armor.jpg`.
+  - **Outfits:** battlegear and samurai armor are now whole bodies from character-forge for all five fighters. The plates the game built over the robes are only what is worn when a file cannot be fetched.
+  - **Gear:** wraps, forged bracers, kote, menpo, headband, pauldrons and cape come from `gear/<fighter>_gear.glb` (`forge-gear.ts`), cut to each outfit. The sash is still built. "None" is a plain under-sleeve: the fighters have no arm under their bracers.
+  - **In a match:** another outfit from the pause menu changes the body at once (it used to wait for the next match). The Harmonist's black covers all of it.
+  - **Loading:** nothing of this is fetched until somebody picks it (about 7 MB an outfit, 4 MB a gear file); a phone lets go of what is only looked at.
+  - **Flips:** character-forge's new flips are more open than its old ones, but still tighter than the game's own (leg split at most 73 degrees against 119), so the third jump keeps `flip-arc.ts`.
+  - **Not in it:** Online 1v1 draws flat figures from the server's snapshots, so no outfit shows there.
+  - **Not checked on a real phone:** only in software WebGL.
 - **2026-12-23 — Realistic arenas (branch `claude/youthful-bell-jdufu1`; arena, ground and light files only: no combat, moves, designer or sound).** Pictures: `docs/look/arenas/`.
   - **Courts:** scanned stone laid over the ground (`arena-set.ts`, `court-ground.ts`): granite slabs in the Trial's shrine and all the walled cities, broken flagstones in the Ruined Plain, cracked earth in Trial 2's canyon. Slabs break up at the edge, soil and moss lie in the joints, grass comes back where they are gone.
   - **Water:** the craters are clear at the shore and dark in the middle, with wet ground round them.
