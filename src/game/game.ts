@@ -165,7 +165,7 @@ import { ART_SFX, ELEMENT_SFX, FLIGHT_SFX, landCues, shotSize } from './element-
 import { SPRINT_FX, footSound, paceFor, stepPuff, surfaceAt as footSurface, type Pace, type Surface } from './footsteps.ts'
 import { TRACKS, makeTrackState, stepTracks, type Mark, type TrackState } from './tracks.ts'
 import { RIPPLES, makeWade, stepWade, type WadeState } from './ripples.ts'
-import { PLANT_SHARE } from './wind.ts'
+import { PLANT_SHARE, WIND_CLOCK } from './wind.ts'
 import { RAIN, normalizeWeather, pickWeather, weatherLook, type Weather } from './weather.ts'
 import { WeatherFX } from './weather-fx.ts'
 import { makeMotion, type MotionPose } from './rig.ts'
@@ -197,6 +197,11 @@ import { BOWL, footGround, heightAt, inDeepLake, inMoat, surfaceAt } from './ter
 import { LAKE_MIST } from './surfaces.ts'
 import { lakeMist, lakeWay } from './caldera.ts'
 import { ContactShadows } from './contact-shadow.ts'
+import { BOUNCE_LIGHT, groundBounce, hueToward, shadowOffset, type RGB } from './grounding.ts'
+import { ARENA_LIGHT } from './arena-light.ts'
+import { groundTintAt, pavedAt } from './ground-tint.ts'
+import { FootKicks } from './foot-kick-visuals.ts'
+import { groundOf, makeStance, stepLanding, stepPivot, KICK, type KickKind, type Stance } from './foot-kick.ts'
 import { BLADE_GLOW } from './nature.ts'
 import { swatchHex, teamHex, type TeamColors } from './palette.ts'
 import { FLOW, canPause, countdownDone, countdownLabel, endScreen } from './flow.ts'
@@ -671,6 +676,8 @@ const HORDE_ID = 1_000_000
 /** ... and gates, towers and cores as the player's bending sees them (openTargets) */
 const STRUCT_ID = 5_000_000
 const CORE_ID = 6_000_000
+/** how far (m) toward the sun the ground is held before it is looked up in the shadow map */
+const SHADOW_BIAS = 0.03
 /** Fortress Siege flyover (10.12): scratch points, and seconds to ease down behind the player after the last key */
 const _flyPos = new THREE.Vector3()
 const _flyLook = new THREE.Vector3()
@@ -1414,6 +1421,15 @@ export class Game {
   // realism pass: soft contact shadows under bodies and boots (contact-shadow.ts)
   private contact = new ContactShadows(this.scene, window.matchMedia('(pointer: coarse)').matches)
   private contactAt = new THREE.Vector3()
+  private contactTo = new THREE.Vector3()
+  /** how far the sun's shadows stand off the ground now (m; followSun) */
+  private shadowOff = 0.1
+  /** what boots kick up (foot-kick.ts), and what each fighter's feet have been doing */
+  private kicks = new FootKicks(this.scene, window.matchMedia('(pointer: coarse)').matches)
+  private stances = new WeakMap<Fighter, Stance>()
+  private kickTint = new THREE.Color()
+  private groundCol = new THREE.Color()
+  private bounceTo: RGB = [0, 0, 0]
   private capFree = new Map<ElementId, Captain[]>()
   /** the sky-made light map's render target (buildSkyEnvironment), freed when it is rebuilt */
   private envTarget: THREE.WebGLRenderTarget | null = null
@@ -1518,8 +1534,6 @@ export class Game {
     this.sun.shadow.mapSize.set(window.matchMedia('(pointer: coarse)').matches ? 1024 : 2048, 2048)
     this.sun.shadow.camera.near = 1
     this.sun.shadow.camera.far = 260
-    this.sun.shadow.bias = -0.0004
-    this.sun.shadow.normalBias = 0.06
     this.scene.add(this.sun)
     this.scene.add(this.sun.target)
 
@@ -1661,6 +1675,11 @@ export class Game {
         // (every footprint and every landing is heard already: a clip's own steps count on the spot)
         if (f && f.mv.landT <= 0 && Math.hypot(f.mv.vx, f.mv.vz) < 0.6) this.footstep(f, size > 0.8 ? 'land' : size > 0.5 ? 'run' : 'walk', x, z)
       },
+      // (runs, stops, landings and falls raise theirs as they happen: stepStance; here what is left, evades and take-offs)
+      dust: (cap, role, x, z, size) => {
+        const f = this.wearer(cap)
+        if (f && !/sprint|land|knock/i.test(role)) this.footKick('roll', f, size, x, z, f.mv.vx, f.mv.vz)
+      },
       swish: (cap, _x, _y, _z, size) => {
         const f = this.wearer(cap)
         if (f) this.audio.cut(size > 0.8 ? 'spin' : 'thrust', 0.12, f.role === 'player' ? undefined : this.soundAt(f))
@@ -1774,6 +1793,7 @@ export class Game {
         this.earth?.setTier(tier)
         this.air?.setTier(tier)
         this.marks?.setTier(tier)
+        this.kicks?.setTier(tier)
         this.awakenRun?.setTier(tier)
         this.bending?.setTier(tier)
         GROUND_DETAIL.bomb.value = tier === 'low' ? 0 : lookFor(currentMap().id).bomb
@@ -1827,6 +1847,7 @@ export class Game {
     this.earth.setTier(this.perf.tier)
     this.air.setTier(this.perf.tier)
     this.marks.setTier(this.perf.tier)
+    this.kicks.setTier(this.perf.tier)
     this.awakenRun.setTier(this.perf.tier)
     this.strikes.setTier(this.perf.tier)
     this.jumps.setTier(this.perf.tier)
@@ -2100,6 +2121,8 @@ export class Game {
     this.adaptEye(raw)
     // look plan Step 87.4: the caldera lake's morning mist thins with the match clock
     if (this.lake) LAKE_MIST.value = lakeMist(this.matchTime)
+    this.lightFighters(raw)
+    WIND_CLOCK.value = time
     this.world.update(time, this.camera.position)
     this.wfx.update(time, this.camera.position)
     // marks age with the match clock (stops in hit-stop and menus)
@@ -2157,7 +2180,8 @@ export class Game {
     this.skyUniforms.uCloudEdge.value = look.cloudEdge ?? 0.3
     this.skyUniforms.uCloudAlpha.value = look.cloudAlpha ?? 0.8
     this.skyUniforms.uCloudLift.value = look.cloudLift ?? 0
-    this.skyUniforms.uGround.value.fromArray(bounceColor(look))
+    // (armour and steel mirror the arena's own ground under the horizon, not one brown for all of them)
+    this.skyUniforms.uGround.value.fromArray(hueToward(bounceColor(look), this.arenaGround(), BOUNCE_LIGHT.mirror))
     this.sun.color.setHex(look.sunColor)
     this.sun.intensity = look.sunIntensity
     this.hemi.color.setHex(look.hemiSky)
@@ -2165,6 +2189,8 @@ export class Game {
     this.hemiSkyBase.copy(this.hemi.color)
     this.hemiGroundBase.copy(this.hemi.groundColor)
     this.hemi.intensity = look.hemiIntensity
+    this.kicks.light(this.sun.color, this.sun.intensity, this.hemi.color, this.hemi.intensity, this.sunDir)
+    this.lightFighters(0)
     this.ambient.intensity = ENV_LIGHT.ambient
     const fog = this.scene.fog as THREE.Fog
     fog.color.setHex(look.fogColor)
@@ -2185,6 +2211,33 @@ export class Game {
     FAR_LOOK.dim.value = look.farDim ?? 1
     FAR_LOOK.cap.value = look.fogClose ? 0.8 : 0.5
     this.buildSkyEnvironment(look.envIntensity)
+  }
+
+  /** The mean colour of the ground in the middle of this map (0..1, as it is painted). */
+  private arenaGround(): RGB {
+    const c = this.groundCol
+    const sum: RGB = [0, 0, 0]
+    for (let i = 0; i < 12; i++) {
+      const r = 4 + (i % 3) * 7
+      c.setRGB(0, 0, 0)
+      groundTintAt(Math.sin(i * 2.4) * r, Math.cos(i * 2.4) * r, c).convertLinearToSRGB()
+      sum[0] += c.r / 12
+      sum[1] += c.g / 12
+      sum[2] += c.b / 12
+    }
+    return sum
+  }
+
+  /** The light the ground round the player throws up at the fighters (arena-light.ts), eased as they move. */
+  private lightFighters(dt: number): void {
+    const p = this.phase === 'menu' ? null : this.player()
+    const c = groundTintAt(p?.x ?? 0, p?.z ?? 0, this.groundCol)
+    const s = this.sun.color
+    const h = this.hemi.color
+    const to = groundBounce([c.r, c.g, c.b], [s.r, s.g, s.b], this.sun.intensity, this.sunDir.y, [h.r, h.g, h.b], this.hemi.intensity, this.bounceTo)
+    const k = dt > 0 ? 1 - Math.exp(-dt / BOUNCE_LIGHT.ease) : 1
+    const b = ARENA_LIGHT.bounce.value
+    b.setRGB(b.r + (to[0] - b.r) * k, b.g + (to[1] - b.g) * k, b.b + (to[2] - b.b) * k)
   }
 
   /** Look plan Step 10.1: the tone curve (only the composer's output pass reads it, so no material rebuilds). */
@@ -2881,6 +2934,7 @@ export class Game {
 
   private clearDynamics(): void {
     this.bending?.stop()
+    this.kicks.clear()
     this.duelBlastAt.clear()
     this.strikes.clear()
     this.jumps.clear()
@@ -4450,7 +4504,7 @@ export class Game {
         if (this.input.sprint && mag > 0.2) speed *= MOVE_FEEL.sprint
         // Step 36.1: a sprint's first push throws up a puff at the feet
         const sprinting = this.input.sprint && mag > 0.2 && f.mv.grounded && !stunned
-        if (sprinting && !this.sprintWas) this.sprintPuff(f, f.x, f.z, footSurface(f.x, f.z, (a, b) => this.world.wetAt(a, b)), SPRINT_FX.burst)
+        if (sprinting && !this.sprintWas) this.footKick('start', f, 0.8, f.x, f.z, -f.mv.vx, -f.mv.vz)
         this.sprintWas = sprinting
         const fx = Math.sin(this.camYaw)
         const fz = Math.cos(this.camYaw)
@@ -4951,7 +5005,8 @@ export class Game {
       else if (!water && (mv.landImpact >= 0.9 || mv.landRolled || kind === 'heavy')) this.fx.land(f.x, f.z, kind === 'heavy' ? 1 : mv.landImpact, false)
       if (!water) {
         this.world.pressGrass(f.x, f.z, re.grass)
-        if (re.dust > 0) this.earth.dustBurst(f.x, f.z, re.dust, re.ring, kind === 'heavy' ? 1.3 : 1)
+        // (any lighter landing raises its own ground: stepStance)
+        if (kind === 'heavy') this.earth.dustBurst(f.x, f.z, re.dust, re.ring, 1.3)
         if (re.crack > 0 && f.bendEl === 'earth') this.earth.crack(f.x, f.z, re.crack, f.yaw)
       }
       this.landings[kind]++
@@ -6580,7 +6635,54 @@ export class Game {
     const surface = footSurface(x, z, (px, pz) => this.world.wetAt(px, pz))
     const fs = footSound(surface, pace, mine, this.weather === 'rain')
     this.audio.footstep(fs, mine ? undefined : { x, y: heightAt(x, z) + 0.1, z })
-    if (pace === 'sprint') this.sprintPuff(f, x, z, surface, SPRINT_FX.steps)
+    if (pace === 'sprint' && stepPuff(surface, this.weather === 'rain') === 'splash') this.sprintPuff(f, x, z, surface, SPRINT_FX.steps)
+    if (pace === 'run' || pace === 'sprint') this.footKick(pace, f, 0.6, x, z, -f.mv.vx, -f.mv.vz, surface)
+    else if (pace === 'roll') this.footKick('roll', f, 0.6, x, z, f.mv.vx, f.mv.vz, surface)
+  }
+
+  /** A boot throws up what it stands on, along (dx, dz) (foot-kick.ts), where the camera is near enough to see it. */
+  private footKick(kind: KickKind, f: Fighter, strength: number, x: number, z: number, dx: number, dz: number, surface?: Surface): void {
+    const cam = this.camera.position
+    if ((x - cam.x) ** 2 + (z - cam.z) ** 2 > KICK.near * KICK.near) return
+    // from the lower boot of a captain; anyone else's from under them
+    const anim = f.figure.anim
+    if (kind !== 'land' && kind !== 'fall' && kind !== 'roll' && anim?.root.visible && !anim.animator.lite) {
+      let low = Infinity
+      for (const b of anim.animator.touching().boots) {
+        const p = this.contactAt.setFromMatrixPosition(b.ball.matrixWorld)
+        if (p.y < low && Math.hypot(p.x - f.x, p.z - f.z) < 1.4) {
+          low = p.y
+          x = p.x
+          z = p.z
+        }
+      }
+    }
+    const on = groundOf(surface ?? footSurface(x, z, (a, b) => this.world.wetAt(a, b)), currentMap().court?.stone ?? null, pavedAt(x, z), this.weather === 'rain')
+    if (on === 'none') return
+    const l = Math.hypot(dx, dz)
+    this.kicks.kick(kind, on, strength, x, surfaceAt(x, z), z, l > 0.01 ? dx / l : 0, l > 0.01 ? dz / l : 0, groundTintAt(x, z, this.kickTint))
+  }
+
+  /** Feet that dig in: a dead stop or a sharp turn, a landing, a body going down. `dt`: the match's time. */
+  private stepStance(f: Fighter, vx: number, vz: number, skidding: boolean, dt: number): void {
+    let s = this.stances.get(f)
+    if (!s) this.stances.set(f, (s = makeStance()))
+    if (dt <= 0) return
+    const lying = f.alive ? f.downT >= REACT.down.fall * 0.85 && f.downT < REACT.down.fall + REACT.down.lie : f.deadT > 0.5
+    if (lying && !s.down && f.mv.y < 0.3) this.footKick('fall', f, 0.7, f.x, f.z, 0, 0)
+    s.down = lying
+    if (!f.alive) return
+    // (a jump of place, not a run)
+    if (Math.hypot(vx, vz) > 25) vx = vz = s.vx = s.vz = 0
+    const firm = f.mv.grounded && !f.mv.flying && !skidding && f.downT < 0 && !isDashing(f.mv)
+    const dig = stepPivot(s, vx, vz, firm, dt)
+    if (dig > 0) {
+      this.footKick('pivot', f, dig, f.x, f.z, s.vx, s.vz)
+      s.vx = vx
+      s.vz = vz
+    }
+    const hard = stepLanding(s, f.mv.y, f.mv.grounded)
+    if (hard > 0) this.footKick('land', f, hard, f.x, f.z, 0, 0)
   }
 
   /** Look plan Step 36: dust (or a splash) kicked up behind a sprinting foot, near the camera, not on Low. */
@@ -6741,14 +6843,19 @@ export class Game {
     const trackDt = time - this.trackTime
     this.trackTime = time
     this.marks.update(time)
+    this.kicks.update(time)
     const cam = this.camera.position
     const near2 = TRACKS.near * TRACKS.near
     for (const f of this.fighters) {
-      if (!f.alive) continue
+      if (!f.alive) {
+        this.stepStance(f, 0, 0, false, trackDt)
+        continue
+      }
       const dx = f.x - cam.x
       const dz = f.z - cam.z
       if (dx * dx + dz * dz > near2) {
         this.tracks.delete(f)
+        this.stances.delete(f)
         continue
       }
       let s = this.tracks.get(f)
@@ -6761,6 +6868,7 @@ export class Game {
       const sliding = f.downT >= 0 && f.downT < REACT.down.fall + REACT.down.lie * 0.5 && Math.hypot(f.kx, f.kz) > 0.6
       const skidding = isDodging(f.mv) || isSliding(f.mv) || Math.hypot(f.kx, f.kz) > 2.5 || sliding
       const speed = trackDt > 0 && s.started ? Math.hypot(f.x - s.x, f.z - s.z) / trackDt : 0
+      if (trackDt > 0) this.stepStance(f, s.started ? (f.x - s.x) / trackDt : 0, s.started ? (f.z - s.z) / trackDt : 0, skidding, trackDt)
       const before = this.newMarks.length
       stepTracks(s, f.x, f.z, grounded, skidding, this.newMarks)
       // every new footprint is a footstep you hear
@@ -7267,7 +7375,7 @@ export class Game {
     return sphereSeen(this.viewPlanes, f.x - (this.sunDir.x / h) * len, y - 0.9, f.z - (this.sunDir.z / h) * len, 1.6)
   }
 
-  /** Realism pass: soft contact shadows under each boot of a full captain. */
+  /** Realism pass: contact shadows under each boot of a full captain, and under the body of one who is down. */
   private contactFor(f: Fighter): void {
     const fade = this.contact.near(f.x, f.z)
     if (fade <= 0) return
@@ -7278,10 +7386,29 @@ export class Game {
     // the body's own shadow is blob-shadows.ts (main's look plan 7.3 / 16.2); this adds the boots
     const anim = fig.anim
     if (!anim || !anim.root.visible || !fig.root.visible || anim.animator.lite) return
-    for (const foot of anim.animator.feet()) {
+    const here = surfaceAt(f.x, f.z)
+    this.contact.slope((surfaceAt(f.x + 0.3, f.z) - surfaceAt(f.x - 0.3, f.z)) / 0.6, (surfaceAt(f.x, f.z + 0.3) - surfaceAt(f.x, f.z - 0.3)) / 0.6)
+    const { boots, parts } = anim.animator.touching()
+    const a = this.contactAt
+    const b = this.contactTo
+    let low = Infinity
+    for (const { foot, ball } of boots) {
       foot.updateWorldMatrix(true, false)
-      this.contactAt.setFromMatrixPosition(foot.matrixWorld)
-      this.contact.foot(this.contactAt.x, this.contactAt.y, this.contactAt.z, f.drawYaw, surfaceAt(this.contactAt.x, this.contactAt.z), fade, size)
+      ball.updateWorldMatrix(false, false)
+      a.setFromMatrixPosition(foot.matrixWorld)
+      b.setFromMatrixPosition(ball.matrixWorld)
+      low = Math.min(low, a.y - here)
+      this.contact.boot(a, b, surfaceAt(a.x, a.z), surfaceAt(b.x, b.z), fade, size)
+    }
+    // on the ground with more than their feet (knocked down, fallen, rolling): the body darkens it too
+    if (parts.length === 0) return
+    parts[0].bone.updateWorldMatrix(true, false)
+    a.setFromMatrixPosition(parts[0].bone.matrixWorld)
+    if (a.y - here > 0.62 * size) return
+    for (const { bone, r } of parts) {
+      bone.updateWorldMatrix(true, false)
+      a.setFromMatrixPosition(bone.matrixWorld)
+      this.contact.part(a.x, a.y, a.z, surfaceAt(a.x, a.z), r * size, fade)
     }
   }
 
@@ -7296,12 +7423,15 @@ export class Game {
     // element marks (look plan Step 22): this captain shows the fighter it is drawing now (lent captains too)
     const marksU = anim.root.userData.marksU as { value: THREE.Vector4 } | undefined
     if (marksU) marksU.value.set(f.marks.scorch, f.marks.damp, f.marks.dust, frostLevel(f.frostT))
+    const groundU = anim.root.userData.groundU as { value: number } | undefined
+    if (groundU) groundU.value = surfaceAt(f.x, f.z)
     // look plan Step 24: foes wear a thin rim in their team colour (phones; hook teamRim for desktop), the player a warm one
+    // (in a duel there is one foe to tell apart: only the arena's own light on them)
     const rimU = anim.root.userData.rimU as { value: THREE.Vector4 } | undefined
     if (rimU) {
       const me = this.player()
       if (f.role === 'player') rimU.value.set(RIM.player[0], RIM.player[1], RIM.player[2], RIM.playerK)
-      else if (me && this.foe(f.faction, me.faction) && (this.teamRimOn ?? (this.coarseRim ??= this.coarse()))) {
+      else if (me && this.foe(f.faction, me.faction) && (this.teamRimOn ?? (!this.duel && (this.coarseRim ??= this.coarse())))) {
         this.rimCol.setHex(this.teamColor(this.view.teams[f.faction]))
         rimU.value.set(this.rimCol.r, this.rimCol.g, this.rimCol.b, RIM.team)
       } else rimU.value.w = 0
@@ -10722,7 +10852,7 @@ export class Game {
     } else this.orbitHold = -1
     this.slopeSpeed(f, it)
     const sprinting = d.sprint && mv.grounded && !stunned && d.free
-    if (sprinting && !this.sprintWas) this.sprintPuff(f, f.x, f.z, footSurface(f.x, f.z, (x, z) => this.world.wetAt(x, z)), SPRINT_FX.burst)
+    if (sprinting && !this.sprintWas) this.footKick('start', f, 0.8, f.x, f.z, -f.mv.vx, -f.mv.vz)
     this.sprintWas = sprinting
     it.jump = d.jump
     it.jumpHeld = live && this.input.jumpHeld && d.ride && !stunned && !this.pounding
@@ -15443,7 +15573,7 @@ export class Game {
     if (this.bending?.on) for (const w of this.bending.walls()) this.blobs.add(w.x, w.z, w.r * 2.6, 0)
     this.blobs.end()
     this.drawBanners(time)
-    this.contact.begin(this.camera)
+    this.contact.begin(this.camera, this.sunDir, this.perf.shadowsDrawn ? this.shadowOff : 0)
     for (const f of this.fighters) {
       const fig = f.figure
       // a fallen body sinks into the ground after a few seconds (9.4, bodies.ts)
@@ -15867,11 +15997,12 @@ export class Game {
     const wide = this.phase === 'menu' || this.phase === 'intro'
     // look plan Step 7: a smaller box pushed ahead along the view (sharper shadows near the captain),
     // its centre snapped to whole shadow-map texels so the edges do not crawl while running (sun-shadow.ts)
-    const span = wide ? SUN_SHADOW.wide : this.coarse() ? SUN_SHADOW.spanPhone : SUN_SHADOW.span
+    const box = this.duel ? SUN_SHADOW.duel : SUN_SHADOW
+    const span = wide ? SUN_SHADOW.wide : this.coarse() ? box.spanPhone : box.span
     const focus = wide ? null : this.player()
     // a pinned test camera (pictures) gets its shadows round what it looks at, as play gets them round the view
     const pin = wide ? null : this.camPin
-    const c = pin ? { x: pin.to.x, z: pin.to.z } : focus ? shadowCentre(focus.x, focus.z, this.camYaw) : { x: 0, z: 0 }
+    const c = pin ? { x: pin.to.x, z: pin.to.z } : focus ? shadowCentre(focus.x, focus.z, this.camYaw, box.ahead) : { x: 0, z: 0 }
     const at = snapToTexel({ x: c.x, y: heightAt(c.x, c.z), z: c.z }, this.sunDir, span, this.sun.shadow.mapSize.x)
     // the sun sits far along its direction so long, low-sun shadows still fit the shadow box
     this.sun.position.set(at.x + this.sunDir.x * 120, at.y + this.sunDir.y * 120, at.z + this.sunDir.z * 120)
@@ -15882,6 +16013,11 @@ export class Game {
     cam.top = span
     cam.bottom = -span
     cam.updateProjectionMatrix()
+    // no further off the ground than this map's sharpness needs (grounding.ts): a shadow starts at the boots that cast it
+    const off = shadowOffset((2 * span) / this.sun.shadow.mapSize.x, this.sunDir.y)
+    this.sun.shadow.normalBias = off
+    this.sun.shadow.bias = -SHADOW_BIAS / (cam.far - cam.near)
+    this.shadowOff = off + SHADOW_BIAS
   }
 
   private coarse(): boolean {
@@ -16375,9 +16511,14 @@ export class Game {
           const first: number[][] = []
           for (let i = 0; i < Math.min(3, m.count); i++) {
             m.getMatrixAt(i, e)
-            first.push([+e.elements[12].toFixed(2), +e.elements[13].toFixed(2), +e.elements[14].toFixed(2), +(m.geometry.getAttribute('aAlpha') as THREE.BufferAttribute).getX(i).toFixed(2)])
+            first.push([+e.elements[12].toFixed(2), +e.elements[13].toFixed(2), +e.elements[14].toFixed(2), +(m.geometry.getAttribute('aDark') as THREE.BufferAttribute).getX(i).toFixed(2)])
           }
           return { ...self.contact.info(), inScene: m.parent === self.scene, visible: m.visible, first }
+        },
+        /** how the fighters sit in the arena: contact shadows, the sun shadow's distance off the ground, bounce light, dust */
+        groundingInfo(dust = true) {
+          self.kicks.mesh.layers.set(dust ? 0 : 31)
+          return { contact: self.contact.info(), off: +self.shadowOff.toFixed(3), bounce: ARENA_LIGHT.bounce.value.toArray().map((v) => +v.toFixed(3)), kicks: self.kicks.info() }
         },
         groundInfo() {
           return self.world.groundInfo()
@@ -17369,6 +17510,7 @@ export class Game {
             self.updateSim(step, step)
             self.updateCamera(step, { dx: 0, dy: 0, wheel: 0 })
             self.updateVisuals(Math.max(0, self.visTime) + step)
+            self.updateTracks(self.matchTime) // (footprints and what boots kick up)
             const say = (f: Fighter | null | undefined) => {
               const m = f?.figure.anim?.animator.motion
               return m ? `${m.body.graph.state} ${m.shown.clip?.clip.name ?? ''} ${m.shown.t.toFixed(2)}` : ''

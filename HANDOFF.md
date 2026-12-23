@@ -2,7 +2,9 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Latest (23 Dec 2026, cloud session): backflips and side flips with real technique, and a direction that always counts**, on the branch `claude/gallant-albattani-ud7d9s`, in a pull request to `main` (see "tucked flips" in the log). `public/sw.js` `VERSION` is `bastions-2026-12-23-karate-flips`.
+> **Latest (23 Dec 2026, cloud session): fighters that stand in their arena**: boot-shaped contact shadows joined to the sun's own, light off the ground they stand on, small kicks of dust and dirt from the feet, robes in the grass's wind, a deeper breath at rest, on the branch `claude/sleepy-meitner-0n42i8`, in a pull request to `main` (CLAUDE.md: `contact-shadow.ts`, `arena-light.ts`, `foot-kick.ts`). `public/sw.js` `VERSION` is `bastions-2026-12-23-on-the-ground-2`.
+>
+> **Before that (23 Dec 2026, cloud session): backflips and side flips with real technique, and a direction that always counts**, on the branch `claude/gallant-albattani-ud7d9s`, in a pull request to `main` (see "tucked flips" in the log). `public/sw.js` `VERSION` is `bastions-2026-12-23-karate-flips`.
 >
 > **Before that (23 Dec 2026, cloud session): fire, lightning, wind, water, ice and stone that look real**, on the branch `claude/confident-sagan-80r5bz`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-real-elements`.
 >

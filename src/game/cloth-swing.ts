@@ -27,6 +27,12 @@ export const CLOTH = {
   /** a slow flutter in any wind (radians per m/s of air; waves a second) */
   flutter: 0.006,
   waves: [0.55, 1.35],
+  /** ripples running round the hem in a wind: radians per m/s of air, at most, how many a second, how far apart front,
+   *  back and sides are in them (radians) */
+  ripple: 0.0085,
+  rippleMost: 0.075,
+  rippleRate: 1.15,
+  apart: 1.9,
   /** the hips' speed is taken over this long (s), so that a frame's jitter is no push */
   ease: 0.045,
   /** a body that jumps further than this between two frames (m) was put there */
@@ -63,7 +69,8 @@ export class ClothSwing {
   private began = false
   private readonly at = { x: 0, y: 0, z: 0, yaw: 0 }
   private readonly vel = { x: 0, y: 0, z: 0 }
-  private t = 0
+  /** its own time (s) */
+  t = 0
 
   constructor(phase = 0) {
     this.t = phase
@@ -126,6 +133,13 @@ export class ClothSwing {
       step(this.open, open, C.skirt.speed * 1.2, 0.6, C.flareMost, h)
     }
   }
+}
+
+/** The ripple at one place of the hem (`place`: radians round it) at time `t` in `air` m/s of wind: radians, along the wind. */
+export function hemRipple(t: number, place: number, air: number): number {
+  const C = CLOTH
+  const w = t * C.rippleRate * Math.PI * 2
+  return Math.min(C.rippleMost, air * C.ripple) * (0.7 * Math.sin(w - place) + 0.3 * Math.sin(w * 1.73 - place * 2.1 + 0.8))
 }
 
 /** The share of a vertex that swings, by how far under the hips it hangs (m; `long`: the cloth's own length there). */
