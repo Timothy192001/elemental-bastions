@@ -186,7 +186,8 @@ import { CAMERA, CORE_CAM, LOCK_CAM, RECENTER, coreCamSpot, wantsCoreCam, camera
 import { DEFAULT_TIME, SKIES, bounceColor, sunDirection, type TimeOfDay } from './sky.ts'
 import './atmosphere.ts'
 import { setCinematic } from './cinematic.ts'
-import { BOWL, heightAt, inDeepLake, inMoat, surfaceAt } from './terrain.ts'
+import { runFacing } from './body-physics.ts'
+import { BOWL, footGround, heightAt, inDeepLake, inMoat, surfaceAt } from './terrain.ts'
 import { LAKE_MIST } from './surfaces.ts'
 import { lakeMist, lakeWay } from './caldera.ts'
 import { ContactShadows } from './contact-shadow.ts'
@@ -777,6 +778,13 @@ function turnToward(cur: number, target: number, dt: number, k: number, maxRate:
   const step = d * (1 - Math.exp(-k * dt))
   const lim = maxRate * dt
   return cur + Math.max(-lim, Math.min(lim, step))
+}
+
+/** Which way a running fighter faces: on the ground a little ahead of the run, and round at once when they turn back. */
+function runYaw(f: Fighter, it: MoveIntent): number {
+  const { mv } = f
+  const own = !mv.flying && mv.grounded && !isDodging(mv) && !isSliding(mv)
+  return (own ? runFacing(mv.vx, mv.vz, it.wantX, it.wantZ) : null) ?? Math.atan2(mv.vx, mv.vz)
 }
 
 // Bending is karate: which kata (tools/rigging/kata.py) throws each element's bend (move-anim.ts).
@@ -4476,7 +4484,7 @@ export class Game {
         if (lockOn) f.yaw = turnToward(f.yaw, Math.atan2(lockOn.x - f.x, lockOn.z - f.z), dt, 14, 12)
         else if (fighting) f.yaw = turnToward(f.yaw, this.camYaw, dt, 16, 14)
         // (a sidestep keeps the facing: it is a step aside, not a turn)
-        else if (sp > 0.5 && !(isDodging(f.mv) && !f.mv.dodgeRoll && !f.mv.dodgeAir)) f.yaw = turnToward(f.yaw, Math.atan2(f.mv.vx, f.mv.vz), dt, f.mv.flying ? 5 : 11, f.mv.grounded ? 11 : 7)
+        else if (sp > 0.5 && !(isDodging(f.mv) && !f.mv.dodgeRoll && !f.mv.dodgeAir)) f.yaw = turnToward(f.yaw, runYaw(f, this.moveIntent), dt, f.mv.flying ? 5 : 11, f.mv.grounded ? 11 : 7)
         f.bob += dt * (3 + mag * 9)
         if (this.regenWait > 0) this.regenWait -= dt
         else if (f.hp < f.maxHp) f.hp = Math.min(f.maxHp, f.hp + STAT.regenPerSec * dt)
@@ -4666,7 +4674,7 @@ export class Game {
         // Look where you run until the target is close, then square up to it.
         const bsp = Math.hypot(vx, vz)
         const near = point ? Math.hypot(point.x - f.x, point.z - f.z) < f.reach + 3 : false
-        const face = f.grd.holding && act.faceUntil > this.matchTime ? Math.atan2(act.faceX, act.faceZ) : !near && bsp > 0.8 ? Math.atan2(vx, vz) : Math.atan2(aim.x - f.x, aim.z - f.z)
+        const face = f.grd.holding && act.faceUntil > this.matchTime ? Math.atan2(act.faceX, act.faceZ) : !near && bsp > 0.8 ? (f.mv.grounded ? runFacing(vx, vz, it.wantX, it.wantZ) : null) ?? Math.atan2(vx, vz) : Math.atan2(aim.x - f.x, aim.z - f.z)
         f.yaw = turnToward(f.yaw, face, dt, 7, 8)
         f.moving = Math.min(1, Math.hypot(vx, vz) / Math.max(0.1, f.speed))
         f.lean = 0
@@ -7258,6 +7266,7 @@ export class Game {
     s.crouching = mv.crouchT >= 0
     s.landImpact = mv.landImpact
     s.landKind = mv.landKind
+    s.landFall = mv.landFall
     s.dodged = mv.dodged
     // the flamethrower holds the low power stance while it burns (MASTER_PLAN 7.1)
     s.charging = f.strike.charging || (hero && (this.flameOn || (this.shotHold !== null && this.shotHold.t > KIT.charge.tap)))
@@ -7271,7 +7280,7 @@ export class Game {
     f.animYaw = f.drawYaw
     s.tumble = f.tumbleT
     // The player's head follows the camera; feet settle onto the slope (player only, for cost).
-    s.groundAt = hero || ownLegs(anim) ? heightAt : null
+    s.groundAt = hero || ownLegs(anim) ? footGround : null
     s.baseY = heightAt(f.x, f.z) - (f.alive ? 0 : bodySink(f.deadT))
     // an enemy within 15 m keeps the idle guard up (MASTER_PLAN 2.3)
     const near = this.nearestFighterNear(f.faction, f.x, f.z, 15)
@@ -10262,7 +10271,7 @@ export class Game {
 
     const sp = Math.hypot(mv.vx, mv.vz)
     if (d.yaw !== null) f.yaw = d.yaw
-    else if ((d.sprint || mv.flying) && sp > 2 && !punching && !stunned) f.yaw = turnToward(f.yaw, Math.atan2(mv.vx, mv.vz), dt, 11, 11)
+    else if ((d.sprint || mv.flying) && sp > 2 && !punching && !stunned) f.yaw = turnToward(f.yaw, runYaw(f, it), dt, 11, 11)
     else if (facing && !stunned) f.yaw = turnToward(f.yaw, Math.atan2(facing.x - f.x, facing.z - f.z), dt, 14, 12)
     f.moving = me ? (d.free ? Math.min(1, len) : 0) : Math.min(1, sp / FIGHT.walk)
     f.lean = me ? -this.input.strafe : 0
@@ -10628,7 +10637,7 @@ export class Game {
       // Block turns to whoever is in front
       const t = this.openList.find((q) => q.id === run.mark)
       if (t) f.yaw = turnToward(f.yaw, Math.atan2(t.x - f.x, t.z - f.z), dt, 14, 12)
-    } else if (sp > 0.5 && !stunned) f.yaw = turnToward(f.yaw, Math.atan2(mv.vx, mv.vz), dt, mv.flying ? 5 : 11, mv.grounded ? 11 : 7)
+    } else if (sp > 0.5 && !stunned) f.yaw = turnToward(f.yaw, runYaw(f, it), dt, mv.flying ? 5 : 11, mv.grounded ? 11 : 7)
     f.moving = d.free ? Math.min(1, len) : 0
     f.lean = -b
     f.bob += dt * (3 + f.moving * 9)
