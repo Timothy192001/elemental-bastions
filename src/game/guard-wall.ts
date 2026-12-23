@@ -8,6 +8,8 @@ import type { KitFx } from './kit-run.ts'
 import { GUARD_LOOK, guardFlash, guardLevel, slabRise, slabSpot } from './guard-look.ts'
 import { tall, wide } from './construct-look.ts'
 import { rockGeometry, rockMaterial } from './earth-visuals.ts'
+import { SHOCK_AIR, SHOCK_FIRE } from './shock-rings.ts'
+import { FLOW_GLSL, OVER_AND_GLOW, noiseUniform } from './element-glsl.ts'
 
 const EL_ID: Record<ElementId, number> = { fire: 0, water: 1, earth: 2, air: 3 }
 const COLORS: Record<ElementId, [number, number, number]> = {
@@ -90,7 +92,7 @@ export class GuardWalls {
     s.hitT = this.clock
     s.parried = parried
     this.made.struck++
-    this.fxs.audio.blockElement(s.el, { x: s.x, y: s.y + 1.2, z: s.z })
+    this.fxs.audio.blockElement(s.el, { x: s.x, y: s.y + 1.2, z: s.z }, parried)
   }
 
   /** Every frame: the fighters with a guard up (or just let go: the wall falls), nearest the camera first. */
@@ -182,11 +184,14 @@ export class GuardWalls {
       this.fxs.earth.dustBurst(x, z, this.fxs.earth.count(8), 1.2, 0.8)
       this.fxs.earth.chunksAt(x, feet + 0.2, z, this.fxs.earth.count(3), 0.18, 3, 3, s, c)
     } else if (v.el === 'fire') {
+      this.fxs.air.shocks.light(SHOCK_FIRE, x, z, 2.2, 0.8, 0.4)
+      for (let i = 0; i < 5; i++) this.fxs.fx.swirl('ember', x + c * (Math.random() - 0.5) * 1.6, feet + 0.3 + Math.random(), z - s * (Math.random() - 0.5) * 1.6, x, z, 2, 0.5, 1.6, 0.7, 4)
       for (let i = 0; i < 6; i++) this.fxs.fx.flame(x + c * (Math.random() - 0.5) * 1.6, feet + 0.2, z - s * (Math.random() - 0.5) * 1.6, s * 0.5, 3, c * 0.5, 0.4, 18)
     } else if (v.el === 'water') {
       for (let i = 0; i < 5; i++) this.fxs.fx.droplet(x + c * (Math.random() - 0.5) * 1.6, feet + 0.3, z - s * (Math.random() - 0.5) * 1.6, s, 3, c, feet, 4, 1)
     } else {
       this.fxs.air.ripple(x, feet + 1, z, 'gust', 0.5)
+      this.fxs.air.shocks.ground(SHOCK_AIR, v.x, v.z, 2.4, 0.7)
     }
   }
 
@@ -196,6 +201,7 @@ export class GuardWalls {
     const side = (Math.random() - 0.5) * 1.6
     const x = v.x + s * GUARD_LOOK.reach + c * side
     const z = v.z + c * GUARD_LOOK.reach - s * side
+    if (v.el === 'fire' && Math.random() < 0.35) this.fxs.fx.spark(x, feet + 0.3, z, (Math.random() - 0.5) * 1.5, 2 + Math.random() * 2, (Math.random() - 0.5) * 1.5, feet)
     if (v.el === 'fire') this.fxs.fx.flame(x, feet + 0.1, z, 0, 2.2, 0, 0.45, 14 + Math.random() * 8)
     else if (v.el === 'water') this.fxs.smoke.mist(x, feet + 0.1, z, s * 0.3, 0.2, c * 0.3, 1, 14)
     else this.fxs.fx.leaf(x, feet + 0.3, z, c * 3, 1.6, -s * 3)
@@ -233,13 +239,18 @@ const NOISE = /* glsl */ `
   float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * vn(p); p = p * 2.03 + 7.1; a *= 0.5; } return s; }
 `
 
+/** The guard's curtain of flame on its own, for any arc of wall (kit-run.ts's Fire Wall): uv.x along it, uv.y up. Same program. */
+export function fireCurtain(): { mat: THREE.ShaderMaterial; level: { value: number }; time: { value: number } } {
+  const c = COLORS.fire
+  const u = { uTime: { value: 0 }, uLevel: { value: 0 }, uFlash: { value: 0 }, uEl: { value: EL_ID.fire }, uA: { value: new THREE.Color(c[0]) }, uB: { value: new THREE.Color(c[1]) }, uC: { value: new THREE.Color(c[2]) } }
+  return { mat: wallMaterial(u), level: u.uLevel, time: u.uTime }
+}
+
 function wallMaterial(u: Record<string, { value: unknown }>): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: u,
-    transparent: true,
-    depthWrite: false,
+    uniforms: { ...u, uNoise: noiseUniform() },
     side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
+    ...OVER_AND_GLOW,
     vertexShader: /* glsl */ `
       varying vec2 vUv;
       void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
@@ -248,33 +259,55 @@ function wallMaterial(u: Record<string, { value: unknown }>): THREE.ShaderMateri
       uniform vec3 uA, uB, uC;
       varying vec2 vUv;
       ${NOISE}
+      ${FLOW_GLSL}
+      // fire: tongues that tear off at the top, white at the foot, crimson at the tips
+      void fireWall(float x, float y) {
+        vec2 warp = ebNoise(vec2(x * 0.7, y * 0.4 - uTime * 0.6)).rg - 0.5;
+        float n = ebNoise(vec2(x * 0.9 + warp.x * 0.16, y * 0.42 - uTime * 0.95)).r;
+        float n2 = ebNoise(vec2(x * 1.9 - warp.y * 0.2, y * 0.9 - uTime * 1.6)).g;
+        float side = min(x, 1.0 - x) * 4.0;
+        float body = uLevel * 0.95 - y * 0.95 + (n - 0.5) * 1.25 + (n2 - 0.5) * 0.4 - smoothstep(0.7, 0.0, side) * 0.6 + uFlash * 0.25;
+        float a = smoothstep(0.02, 0.3, body) * smoothstep(0.0, 0.3, uLevel);
+        if (a < 0.01) discard;
+        float k = body * 0.68 + (n2 - 0.5) * 0.5 + uFlash * 0.2;
+        gl_FragColor = vec4(ebFire(clamp(k, 0.0, 1.0)) * a * (1.0 + min(uFlash, 1.0) * 0.5), a * 0.8);
+      }
+      // air: bands of wind racing round it with hard white lines on them, dust along the foot
+      void airWall(float x, float y) {
+        float q = x * 0.35 - uTime * 0.8;
+        float lift = y * 0.3 - x * 0.09 + sin(x * 6.0 - uTime * 5.0) * 0.012;
+        float band = smoothstep(0.4, 0.76, ebNoise(vec2(q, lift)).r);
+        float line = smoothstep(0.64, 0.95, ebNoise(vec2(q * 1.6 + 0.4, lift * 2.3)).b);
+        float cloud = ebNoise(vec2(x * 0.5 - uTime * 0.5, y * 0.4)).g;
+        float side = min(x, 1.0 - x) * 4.0;
+        float in01 = smoothstep(0.0, 0.8, side + (cloud - 0.5) * 0.8) * smoothstep(0.0, 0.3, uLevel - y + (cloud - 0.5) * 0.4) * smoothstep(0.0, 0.06, y);
+        float k = clamp(line + band * 0.45 + min(uFlash, 1.0) * 0.4, 0.0, 1.0);
+        float a = clamp((line * 0.7 + band * 0.55 + 0.08) * (1.0 + uFlash * 0.7), 0.0, 1.0) * in01;
+        if (a < 0.01) discard;
+        float dust = smoothstep(0.3, 0.0, y) * 0.7;
+        gl_FragColor = vec4(mix(ebWind(k), vec3(0.5, 0.42, 0.3), dust) * a, a * 0.85);
+      }
       void main() {
         float x = vUv.x;
         float y = vUv.y;
+        if (uEl < 0.5) { fireWall(x, y); return; }
+        if (uEl > 2.5) { airWall(x, y); return; }
         // it grows up out of the ground: above the level there is nothing
         float top = uLevel * (0.92 + 0.08 * sin(x * 20.0 + uTime * 6.0));
         if (y > top) discard;
         float edge = smoothstep(0.0, 0.12, x) * smoothstep(1.0, 0.88, x);
-        float n;
-        float k;
-        if (uEl < 0.5) {
-          // fire: tongues racing up, hottest at the foot
-          n = fbm(vec2(x * 7.0, y * 2.6 - uTime * 2.8));
-          k = smoothstep(0.2 + y * 0.6, 0.9, n + 0.3 * (1.0 - y));
-        } else if (uEl < 1.5) {
-          // water: a sheet rolling up, a foaming crest at the top
-          n = fbm(vec2(x * 6.0 + sin(y * 6.0 + uTime) * 0.2, y * 3.0 - uTime * 1.4));
-          float crest = smoothstep(0.12, 0.0, top - y);
-          k = 0.35 + 0.5 * smoothstep(0.4, 0.8, n) + crest * 0.9;
-        } else {
-          // air: whirling streaks along the wall
-          n = fbm(vec2(x * 3.0 - uTime * 2.4 + y * 1.5, y * 9.0));
-          k = smoothstep(0.5, 0.85, n) * (0.6 + 0.4 * sin(x * 30.0 - uTime * 12.0 + y * 4.0));
-        }
+        // water: a sheet rolling up, a foaming crest at the top
+        float n = fbm(vec2(x * 6.0 + sin(y * 6.0 + uTime) * 0.2, y * 3.0 - uTime * 1.4));
+        float crest = smoothstep(0.12, 0.0, top - y);
+        // the sun's net of light wavering in the sheet, drops of foam torn down off the crest
+        vec2 q = vec2(x * 13.0, y * 6.0 - uTime * 0.9) + n * 1.6;
+        float net = pow(1.0 - abs(2.0 * vn(q) - 1.0), 7.0) + pow(1.0 - abs(2.0 * vn(q * 1.7 + uTime * 0.7) - 1.0), 7.0);
+        float lace = smoothstep(0.62, 0.8, vn(vec2(x * 34.0, y * 9.0 + uTime * 2.2))) * smoothstep(0.55, 0.05, top - y);
+        float k = 0.22 + 0.34 * smoothstep(0.4, 0.8, n) + net * 0.3 + lace * 0.55 + crest * 0.9;
         float a = edge * k * (0.75 + uFlash * 1.2);
         vec3 col = mix(uA, uB, smoothstep(0.2, 0.7, k));
         col = mix(col, uC, smoothstep(0.75, 1.0, k) * 0.7 + min(uFlash, 1.0) * 0.5);
-        gl_FragColor = vec4(col * a, 1.0);
+        gl_FragColor = vec4(col * a, 0.0);
       }`,
   })
 }

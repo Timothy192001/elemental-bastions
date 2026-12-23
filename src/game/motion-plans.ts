@@ -87,6 +87,8 @@ const MADE_OF: Record<Exclude<BendMoveId, FireAirId>, readonly (readonly Part[])
     ],
     [{ role: 'stone.ride.mount', marks: ['stomp', 'ride', 'go', 'brake', 'down'], main: 'ride' }],
   ],
+  // (the game poses this one itself: seismic-slam-clip.ts)
+  'seismic-slam': [],
   dodge: [[{ role: 'dodge.spin', marks: ['immune', 'apex', 'vulnerable'], main: 'immune' }]],
   'stone-kick': [[{ role: 'stone.kick', marks: ['lunge', 'immune', 'vulnerable', 'kick', 'down'], main: 'kick' }]],
   'water-jet': [[{ role: 'water.jet', marks: ['gather', 'plant', 'jet', 'jetoff'], main: 'jet' }]],

@@ -48,9 +48,9 @@ Every mode has the same buttons, moves, movement and camera: those of Trial 2.
 | Ride your element | hold Space in the air | hold A | hold Jump |
 | Block | hold K or the right mouse button | hold RT | hold Block |
 | Dodge | V | B | Dodge |
-| First moves | 1 2 3 4 (5) | hold LB, LT or RB and press a button | the tab's buttons |
-| Second moves | Z X C G | the same | the other tab |
-| Your element's other side | Tab | click the right stick | tap the tab |
+| The set's five moves | 1 2 3 4 5 (or Q E R F T) | hold LB, LT or RB and press a button | the five round buttons |
+| Switch Set (next page) | Tab | click the right stick | the gold Set button |
+| Straight to set 1 to 4 | Z X C G | | |
 | Lock on | H or the middle button; comma and period switch | D-pad up; flick the right stick | tap a foe; flick |
 | Heavy (Combat Depth, Duel) | L or U | D-pad left | swipe up on Punch |
 | Surge (Combat Depth, Duel) | B | D-pad down | Surge |
@@ -61,6 +61,8 @@ Every mode has the same buttons, moves, movement and camera: those of Trial 2.
 (PlayStation: A = Cross, B = Circle, X = Square, Y = Triangle, LB / RB = L1 / R1, LT / RT = L2 / R2. "?" in a match lists every move with its button.)
 
 - **Every bender bends only their own element.** Earth: Earth and Stone. Water: Water and Ice. Fire: fists, kicks, Blaze and Lightning. Air: gusts, kicks, Storm and Sky. Only the Harmonist has all four, one at a time.
+- **Your own move sets.** The five buttons always show the set you are on (`1/3` beside them), Switch Set goes on to the next and round again. Settings → **Moves**: tap one of the five buttons, then the move you want there; add, remove and reorder sets (up to six a bender). Each bender keeps its own, on this device; Reset to Default brings back the first ones
+- **Character designer** (menu, pause menu, or the button in Settings): turn and zoom your fighter, and dress each element's: robes, battlegear or samurai armor; cloth wraps, forged bracers or samurai kote; war mask, headband, pauldrons, cloak, sash. You wear it in every mode (not yet in Online 1v1, which draws simpler figures)
 - **Moves cost stamina**, which comes back between them. A button shows its cooldown, or that you cannot afford it. Press a move's button again while the blow goes out to flow into a second one
 - **Aim**: a move goes at whoever you are locked on to, else at whoever is in front of you; at a gate, a tower or a core when nobody is
 - **The jump has three stages**: a jump, a boost that carries you higher, then a flip the way you push (front, back, left or right). After the boost or the flip, Punch dives into your element's **Ground Pound**

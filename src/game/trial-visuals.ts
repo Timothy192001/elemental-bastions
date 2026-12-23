@@ -1,9 +1,9 @@
 // The Drowned Field's look (Trial mode; layout in trial-field.ts). Built by world.ts on a map with `trial`, all in
 // one group at world height (`userData.onTerrain`), so a map switch frees it with the rest of the world:
-// - Fogline's field kit (public/trial/fl_field.glb, CC0): shattered trees, broken fence runs, burnt farmhouses,
-//   merged per material (a few draw calls), loaded after the field is up
-// - flooded craters: still water in each crater that mirrors the sky, its edge traced where the ground rises over it
-// - torn earth (Poly Haven mud_forest, CC0) round each crater's lip, faded at the edge
+// - Fogline's field kit (public/trial/fl_field.glb, CC0): shattered trees, broken fence runs,
+//   merged per material (a few draw calls), loaded after the field is up (its farmhouses are not used any more)
+// - flooded craters: clear shallow water that mirrors the sky and thins out to nothing at the shore (the wet ground round
+//   it is the ground's own, arena-set.ts `dampAt`)
 // - the samurai duelling ground: the sacred rope (shimenawa) on posts round the ring with paper zigzags (shide),
 //   two red torii, nobori banners in the four elements' colours, iron braziers with flickering flames, stone lanterns
 // Since 17 Dec the field stands under a clear midday sun (Tim: the misty look read grey and dim on his phone): the
@@ -13,12 +13,16 @@ import { buildArenaAir } from './arena-air.ts'
 import { SKIES, sunDirection } from './sky.ts'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { useScannedRock } from './nature.ts'
-import { heightAt } from './terrain.ts'
-import { TRIAL, meadowRocks, ropeDrop, ropePosts, trialLayout, type TrialProp } from './trial-field.ts'
+import { weathered } from './arena-set-visuals.ts'
+import { meadowSolids, toriiPosts } from './arena-set.ts'
+import { rockDetail, useScannedRock } from './nature.ts'
+import { heightAt, surfaceAt } from './terrain.ts'
+import { TRIAL, meadowRocks, ropeDrop, ropePosts, trialLayout, type Crater, type TrialProp } from './trial-field.ts'
 
 export interface TrialLooks {
   group: THREE.Group
+  /** what stands in the way: the torii's pillars, the outcrops */
+  solids: { x: number; z: number; r: number }[]
   update(time: number): void
   info(): { kit: number; craters: number; flames: number }
 }
@@ -50,6 +54,89 @@ function addMeadowRocks(group: THREE.Group): void {
   group.add(rocks)
 }
 
+/**
+ * The craters' water as one mesh: a grid of rings per pool whose vertices know how deep the water is there (over the
+ * ground as it is drawn), so it thins out to nothing at the shore: no hard line where water meets land. It blends as
+ * `one, one minus alpha`: the sky's reflection stays whole however clear the water under it is.
+ */
+function craterWater(craters: readonly Crater[]): { mesh: THREE.Mesh; time: { value: number } } {
+  const RINGS = 9
+  const SEGS = 36
+  const pos: number[] = []
+  const deep: number[] = []
+  const idx: number[] = []
+  for (const k of craters) {
+    const y = heightAt(k.x, k.z) + k.water
+    const first = pos.length / 3
+    for (let i = 0; i <= RINGS; i++) {
+      for (let j = 0; j < SEGS; j++) {
+        const a = (j / SEGS) * Math.PI * 2
+        const r = (i / RINGS) * k.r * 1.25
+        const x = k.x + Math.sin(a) * r
+        const z = k.z + Math.cos(a) * r
+        pos.push(x, y, z)
+        deep.push(y - surfaceAt(x, z))
+        if (i === RINGS) continue
+        const p = first + i * SEGS + j
+        const q = first + i * SEGS + ((j + 1) % SEGS)
+        idx.push(p, p + SEGS, q + SEGS, p, q + SEGS, q)
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3))
+  g.setAttribute('aDeep', new THREE.Float32BufferAttribute(deep, 1))
+  g.setIndex(idx)
+  const time = { value: 0 }
+  const mat = new THREE.MeshStandardMaterial({ color: 0x1b2a22, roughness: 0.07, metalness: 0, envMapIntensity: 1.7, transparent: true, depthWrite: false, premultipliedAlpha: true })
+  const noise = rockDetail().tPatch
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = time
+    sh.uniforms.tPatch = noise
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aDeep;\nvarying float vDeep;\nvarying vec3 vTrialW;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvDeep = aDeep;\nvTrialW = (modelMatrix * vec4(transformed, 1.0)).xyz;')
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform sampler2D tPatch;\nvarying float vDeep;\nvarying vec3 vTrialW;\nfloat gWater;')
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        if (vDeep < 0.0) discard;
+        gWater = smoothstep(0.0, 0.05, vDeep);
+        // silt where it laps at the bank
+        diffuseColor.rgb = mix(vec3(0.07, 0.06, 0.042), diffuseColor.rgb, smoothstep(0.01, 0.14, vDeep));
+        diffuseColor.a = gWater * mix(0.42, 0.95, smoothstep(0.0, 0.2, vDeep));`,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        {
+          // cat's-paws: two drifting layers of soft noise, stilled near the bank
+          vec2 a = vTrialW.xz * 0.21 + vec2(uTime * 0.013, uTime * 0.009);
+          vec2 b = vTrialW.zx * 0.37 - vec2(uTime * 0.011, uTime * 0.017);
+          float h = texture2D(tPatch, a).r + texture2D(tPatch, b).r * 0.6;
+          float hx = texture2D(tPatch, a + vec2(0.012, 0.0)).r + texture2D(tPatch, b + vec2(0.0, 0.012)).r * 0.6;
+          float hz = texture2D(tPatch, a + vec2(0.0, 0.012)).r + texture2D(tPatch, b + vec2(0.012, 0.0)).r * 0.6;
+          normal = normalize(normal + (viewMatrix * vec4(vec3(h - hx, 0.0, h - hz) * 0.45 * smoothstep(0.0, 0.2, vDeep), 0.0)).xyz);
+        }`,
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        `// seen flat along the surface it is all sky; looking down you see the bed
+        float fres = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 2.0);
+        diffuseColor.a = max(diffuseColor.a, gWater * min(0.96, fres * 1.3));
+        #include <opaque_fragment>`,
+      )
+  }
+  mat.customProgramCacheKey = () => 'eb-trial-water'
+  const mesh = new THREE.Mesh(g, mat)
+  mesh.receiveShadow = true
+  mesh.renderOrder = 1
+  mesh.name = 'trial-water'
+  return { mesh, time }
+}
+
 /** `meadow`: only the ground, its pools and the outcrops (Trial 2); else the whole samurai duelling ground. */
 export function buildTrialField(scene: THREE.Scene, meadow = false): TrialLooks {
   const group = new THREE.Group()
@@ -57,128 +144,10 @@ export function buildTrialField(scene: THREE.Scene, meadow = false): TrialLooks 
   group.userData.onTerrain = true
   scene.add(group)
   const layout = trialLayout()
-  const tex = new THREE.TextureLoader()
-  const wetCol = tex.load(`${BASE()}trial/tr_wet_col.jpg`)
-  wetCol.colorSpace = THREE.SRGBColorSpace
-  const wetNor = tex.load(`${BASE()}trial/tr_wet_nor.jpg`)
-  for (const t of [wetCol, wetNor]) {
-    t.wrapS = t.wrapT = THREE.RepeatWrapping
-    t.anisotropy = 4
-  }
 
-  // ---- wet mud: a disc of ground-following grid per hollow and per crater lip, alpha fading at the edge ----
-  const mudParts: THREE.BufferGeometry[] = []
-  const disc = (cx: number, cz: number, r: number, lift: number): THREE.BufferGeometry => {
-    const rings = 7
-    const segs = 28
-    const pos: number[] = []
-    const uv: number[] = []
-    const col: number[] = []
-    const idx: number[] = []
-    for (let i = 0; i <= rings; i++) {
-      const rr = (i / rings) * r
-      for (let j = 0; j < segs; j++) {
-        const a = (j / segs) * Math.PI * 2
-        // a ragged edge, so the patches never read as circles
-        const wob = i === rings ? 0.82 + 0.3 * Math.abs(Math.sin(a * 3 + cx) * Math.cos(a * 2 + cz)) : 1
-        const x = cx + Math.sin(a) * rr * wob
-        const z = cz + Math.cos(a) * rr * wob
-        pos.push(x, heightAt(x, z) + lift, z)
-        uv.push(x / 5, z / 5)
-        const edge = i / rings
-        const k = edge < 0.6 ? 1 : 1 - (edge - 0.6) / 0.4
-        col.push(1, 1, 1, k * 0.95)
-        if (i === 0) break
-      }
-    }
-    // centre is vertex 0, then rings of `segs`
-    for (let j = 0; j < segs; j++) idx.push(0, 1 + j, 1 + ((j + 1) % segs))
-    for (let i = 1; i < rings; i++) {
-      const a0 = 1 + (i - 1) * segs
-      const b0 = 1 + i * segs
-      for (let j = 0; j < segs; j++) {
-        const j1 = (j + 1) % segs
-        idx.push(a0 + j, b0 + j, b0 + j1, a0 + j, b0 + j1, a0 + j1)
-      }
-    }
-    const g = new THREE.BufferGeometry()
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
-    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4))
-    g.setIndex(idx)
-    g.computeVertexNormals()
-    return g
-  }
-  // torn brown earth round each crater's lip (the hollows are grass dips; the ring's floor is the painted ground)
-  for (const k of layout.craters) mudParts.push(disc(k.x, k.z, k.r * 1.3, 0.05))
-  const mudGeo = mergeGeometries(mudParts, false)!
-  for (const p of mudParts) p.dispose()
-  const mudMat = new THREE.MeshStandardMaterial({
-    map: wetCol,
-    normalMap: wetNor,
-    normalScale: new THREE.Vector2(0.8, 0.8),
-    // the photo is very dark (it was a black mirror under the old grey sky): lifted to read as dry brown earth
-    color: new THREE.Color(2.6, 2.6, 2.4),
-    roughness: 0.8,
-    metalness: 0,
-    vertexColors: true,
-    transparent: true,
-    depthWrite: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
-  })
-  const mud = new THREE.Mesh(mudGeo, mudMat)
-  mud.receiveShadow = true
-  mud.renderOrder = 1
-  mud.name = 'trial-mud'
-  group.add(mud)
-
-  // ---- crater water: still, clear and dark, a mirror for the blue sky ----
-  const waterParts: THREE.BufferGeometry[] = []
-  for (const k of layout.craters) {
-    const floor = heightAt(k.x, k.z)
-    const y = floor + k.water
-    const segs = 32
-    const pos = [k.x, y, k.z]
-    for (let j = 0; j < segs; j++) {
-      const a = (j / segs) * Math.PI * 2
-      // walk out until the ground rises over the water, then a little further (the edge tucks under the bank)
-      let d = 0.2
-      while (d < k.r * 1.2 && heightAt(k.x + Math.sin(a) * d, k.z + Math.cos(a) * d) < y) d += 0.1
-      d += 0.25
-      pos.push(k.x + Math.sin(a) * d, y, k.z + Math.cos(a) * d)
-    }
-    const idx: number[] = []
-    for (let j = 0; j < segs; j++) idx.push(0, 1 + j, 1 + ((j + 1) % segs))
-    const g = new THREE.BufferGeometry()
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
-    g.setIndex(idx)
-    g.computeVertexNormals()
-    // faces must point up
-    const n = g.getAttribute('normal')
-    for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0)
-    waterParts.push(g)
-  }
-  const waterMat = new THREE.MeshStandardMaterial({ color: 0x24403c, roughness: 0.06, metalness: 0.1, envMapIntensity: 1.1 })
-  const waterU = { uTime: { value: 0 } }
-  waterMat.onBeforeCompile = (sh) => {
-    // a slow ripple in the reflection, so the water lives
-    sh.uniforms.uTime = waterU.uTime
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vTrialW;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvTrialW = (modelMatrix * vec4(transformed, 1.0)).xyz;')
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying vec3 vTrialW;')
-      .replace(
-        '#include <normal_fragment_maps>',
-        '#include <normal_fragment_maps>\n  normal = normalize(normal + vec3(sin(vTrialW.x * 3.1 + uTime * 1.3) * 0.025, 0.0, cos(vTrialW.z * 2.7 - uTime * 1.1) * 0.025));',
-      )
-  }
-  waterMat.customProgramCacheKey = () => 'eb-trial-water'
-  const water = new THREE.Mesh(mergeGeometries(waterParts, false)!, waterMat)
-  for (const p of waterParts) p.dispose()
-  water.receiveShadow = true
-  water.name = 'trial-water'
-  group.add(water)
+  // ---- crater water: shallow and clear at its edge, dark in the middle, a mirror for the sky ----
+  const water = craterWater(layout.craters)
+  group.add(water.mesh)
 
   // Trial 2's meadow stops here: no ring to build and no field kit to fetch
   if (meadow) {
@@ -187,8 +156,9 @@ export function buildTrialField(scene: THREE.Scene, meadow = false): TrialLooks 
     const air = buildArenaAir(group, sunDirection(sky), new THREE.Color(sky.sunColor))
     return {
       group,
+      solids: meadowSolids(),
       update(time) {
-        waterU.uTime.value = time
+        water.time.value = time
         air(time)
       },
       info: () => ({ kit: 0, craters: layout.craters.length, flames: 0 }),
@@ -348,7 +318,7 @@ export function buildTrialField(scene: THREE.Scene, meadow = false): TrialLooks 
     add(new THREE.ConeGeometry(0.55, 0.35, 4), STONE, at(x, y + 1.95, z, a + Math.PI / 4))
   }
 
-  const groundMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.05 })
+  const groundMat = weathered(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 }), 0.25, 0.55)
   const dressing = new THREE.Mesh(mergeGeometries(parts, false)!, groundMat)
   for (const p of parts) p.dispose()
   dressing.castShadow = true
@@ -386,6 +356,8 @@ export function buildTrialField(scene: THREE.Scene, meadow = false): TrialLooks 
       }
       const byMat = new Map<THREE.Material, THREE.BufferGeometry[]>()
       for (const p of layout.props) {
+        // the farmhouses gave way to the shrine's precinct wall (arena-set.ts)
+        if (p.kind.startsWith('ruin')) continue
         const kind: TrialProp = p.kind
         const snag = kind.startsWith('snag')
         const m4 = at(p.x, heightAt(p.x, p.z) - (snag ? 0.15 : 0.05), p.z, p.yaw, p.s, p.s, p.s, p.tipX)
@@ -401,16 +373,6 @@ export function buildTrialField(scene: THREE.Scene, meadow = false): TrialLooks 
         if (!geo) continue
         const sm = mat as THREE.MeshStandardMaterial
         sm.envMapIntensity = 0.5
-        if (sm.name === 'brick') {
-          // the brick photo is a strong orange in full sun: weathered and soot-stained instead (burnt farmhouses)
-          sm.onBeforeCompile = (sh) => {
-            sh.fragmentShader = sh.fragmentShader.replace(
-              '#include <map_fragment>',
-              '#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), 0.35) * vec3(0.8, 0.72, 0.64);',
-            )
-          }
-          sm.customProgramCacheKey = () => 'eb-trial-brick'
-        }
         const mesh = new THREE.Mesh(geo, sm)
         mesh.name = 'trial-kit'
         mesh.castShadow = true
@@ -425,8 +387,9 @@ export function buildTrialField(scene: THREE.Scene, meadow = false): TrialLooks 
 
   return {
     group,
+    solids: toriiPosts(),
     update(time: number) {
-      waterU.uTime.value = time
+      water.time.value = time
       flameU.uTime.value = time
       for (let i = 0; i < flames.length; i++) {
         const f = flames[i]

@@ -1,6 +1,7 @@
 import { CombatAudio, type PlayOptions, type WhipDir } from '../audio/combat-audio.ts'
-import { BED, BLOCK_SOUND, CUE_BED } from '../audio/combat-events.ts'
+import { BED, BLOCK_SOUND, BOOST_SOUND, BREAK_SOUND, CUE_BED, FINISH_SOUND, FLIP_SOUND, PARRY_SOUND, WITH_SOUND } from '../audio/combat-events.ts'
 import { COMBAT_SOUNDS, isCombatSound, type CombatSound } from '../audio/combat-sounds.ts'
+import { FightSound } from '../audio/fight-sound.ts'
 import { unlockOnGesture, wake } from '../audio/unlock.ts'
 import { SIEGE_SFX, siegeScale, type SiegeCue } from './siege-sfx.ts'
 import { SWORD, impactLayers, whooshFor, type Impact } from './combat-sfx.ts'
@@ -74,6 +75,8 @@ export class AudioBus {
   muted = false
   /** the synthesized combat sound pack (src/audio), played through this mixer's effects bus */
   readonly combat = new CombatAudio()
+  /** the fight's drums, motifs and element beds, by how hot the fight is */
+  readonly fight = new FightSound()
   // Recorded sounds (sound-bank.ts): loaded after the first tap, by key; the last variation played per key.
   private buffers = new Map<SoundKey, AudioBuffer[]>()
   private lastPick = new Map<SoundKey, number>()
@@ -226,6 +229,7 @@ export class AudioBus {
     if (this.ctx && !this.mixer) {
       this.mixer = new Mixer(this.ctx)
       this.combat.attach(this.ctx, this.mixer.input('effects'), this.mixer.reverbInput())
+      this.fight.attach(this.ctx, this.mixer.input('music'), this.mixer.input('ambience'))
       this.applyLevels()
     }
     this.loadRecordings()
@@ -258,18 +262,44 @@ export class AudioBus {
     return this.combat.play(id, { ...o, place: this.spot })
   }
 
-  /** A blow caught on an element guard: the element answers (the clang is `impact`'s). */
-  blockElement(el: ElementId, at?: SoundSpot): void {
-    this.count(`block:${el}`)
-    this.play(at, 'effects', () => void this.pack(BLOCK_SOUND[el]))
+  /** A blow caught on an element guard: the element answers, or throws it back (the clang is `impact`'s). */
+  blockElement(el: ElementId, at?: SoundSpot, parried = false): void {
+    this.count(`${parried ? 'parry' : 'block'}:${el}`)
+    this.play(at, 'effects', () => void this.pack((parried ? PARRY_SOUND : BLOCK_SOUND)[el], { wet: parried ? 0.3 : 0 }))
   }
 
-  /** The player's somersault: a whip of air that goes the way the body does. */
-  flip(dir: WhipDir): void {
+  /** A guard gives way: it cracks, and goes to pieces as its element does. */
+  guardBreak(el: ElementId, at?: SoundSpot): void {
+    this.count(`break:${el}${at ? '' : '/me'}`)
+    if (!at) this.fight.heard('big')
+    this.play(at, 'effects', () => {
+      if (!this.pack('guard-break', { wet: 0.25 })) this.burst(0.2, 0.06, 700)
+      this.pack(BREAK_SOUND[el], { size: 0.8, gain: 0.6, delay: 0.05 })
+    })
+  }
+
+  /** The second jump: the element throws the player upward. */
+  boost(el: ElementId): void {
+    this.count(`boost:${el}`)
+    this.play(undefined, 'effects', () => {
+      if (!this.pack(BOOST_SOUND[el])) this.burst(0.08, 0.03, 1500)
+    })
+  }
+
+  /** The third: a somersault, a whip of air (and of their element) that goes the way the body does. */
+  flip(dir: WhipDir, el: ElementId): void {
     this.count(`flip:${dir}`)
     this.play(undefined, 'effects', () => {
       if (!this.pack('flip-whip', { whip: dir })) this.burst(0.08, 0.03, 1500)
+      this.pack(FLIP_SOUND[el], { whip: dir })
     })
+  }
+
+  /** The fifth blow of a chain: the element's own full stop, over the blow. */
+  comboFinish(el: ElementId, at?: SoundSpot): void {
+    this.count(`finish:${el}${at ? '' : '/me'}`)
+    if (!at) this.fight.heard('big')
+    this.play(at, 'effects', () => void this.pack(FINISH_SOUND[el], { wet: 0.2 }))
   }
 
   private sendWet(amp: GainNode, t: number): void {
@@ -603,6 +633,7 @@ export class AudioBus {
   cut(kind: StrikeKind, hitAt: number, at?: SoundSpot): void {
     this.count(`cut:${kind}${at ? '' : '/me'}`)
     const w = whooshFor(kind, hitAt)
+    if (!at) this.fight.heard('swing')
     this.play(at, 'effects', () => {
       // bare-handed bending (MASTER_PLAN 8.1): a fist or a kick moves air lower and rounder than a
       // blade, with no thin edge hiss; a short low push of air under it
@@ -621,6 +652,7 @@ export class AudioBus {
   impact(kind: Impact, armoured: boolean, heavy: boolean, at?: SoundSpot): void {
     this.count(`hit:${kind}${kind === 'clean' ? (armoured ? '/armour' : '/cloth') : ''}${at ? '' : '/me'}`)
     const L = impactLayers(kind, armoured, heavy)
+    if (!at) this.fight.heard(kind === 'parried' ? 'parry' : kind === 'blocked' ? 'block' : 'hit')
     this.play(at, 'effects', () => {
       if (L.body > 0) {
         // recorded: a fist landing on a body; the synthesized low thump stays under it, quieter
@@ -797,7 +829,14 @@ export class AudioBus {
     const g = Math.sqrt(k) // loudness
     const low = 1 / (0.75 + 0.25 * k) // bigger is lower
     const d = delay
-    if (isCombatSound(cue)) return this.play(at, 'effects', () => void this.pack(cue, { size, delay }))
+    if (!at && size >= BED.minSize) this.fight.heard(cue === 'ground-pound' ? 'big' : 'move')
+    if (isCombatSound(cue)) {
+      const more = WITH_SOUND[cue]
+      return this.play(at, 'effects', () => {
+        this.pack(cue, { size, delay })
+        if (more) this.pack(more.id, { size, delay: delay + more.delay })
+      })
+    }
     this.play(at, 'effects', () => {
       const bed = size >= BED.minSize ? CUE_BED[cue] : undefined
       if (bed && !this.combat.heard(COMBAT_SOUNDS[bed].family)) this.pack(bed, { size, delay, gain: BED.gain })

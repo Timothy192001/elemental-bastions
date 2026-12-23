@@ -6,6 +6,7 @@ import { normalizeTeamColors, type TeamColors } from './palette.ts'
 import { TONE, isToneCurve, type ToneCurve } from './exposure.ts'
 import { assistDefault } from './assist.ts' // combat-depth 16
 import { normalizeChatter, type Chatter } from './barks.ts'
+import { makeLoadoutPanel } from './loadout-panel.ts'
 
 export type Quality = 'auto' | 'low' | 'medium' | 'high'
 
@@ -54,7 +55,7 @@ export interface Settings {
   toneCurve: ToneCurve
 }
 
-export type SettingsTab = 'sound' | 'controls' | 'display' | 'access'
+export type SettingsTab = 'sound' | 'controls' | 'moves' | 'display' | 'access'
 let lastTab: SettingsTab = 'sound'
 
 const STORAGE_KEY = 'eb_settings'
@@ -262,7 +263,7 @@ function ensureStyles(): void {
       touch-action: none;
     }
     .ebs-settings-panel {
-      width: min(680px, 100%);
+      width: min(720px, 100%);
       max-height: 100%;
       overflow: auto;
       padding: 20px;
@@ -278,7 +279,7 @@ function ensureStyles(): void {
     }
     .ebs-tabs {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(5, minmax(0, 1fr));
       gap: 6px;
       margin: 0 0 12px;
     }
@@ -392,6 +393,7 @@ function ensureStyles(): void {
       gap: 10px;
       margin-top: 12px;
     }
+    .ebs-character { margin-right: auto; }
     .ebs-action-primary {
       border-color: var(--ebs-accent, #e2b84a);
       background: color-mix(in srgb, var(--ebs-accent, #e2b84a) 20%, #14110e);
@@ -571,7 +573,13 @@ export function onSettingsChange(fn: (s: Settings) => void): () => void {
   }
 }
 
-export function openSettings(opts: { accent: string; onClose?: () => void }): void {
+/** The character designer's button in the panel (game.ts says what opens it; none without). */
+let openDesigner: (() => void) | null = null
+export function setDesignerOpener(open: (() => void) | null): void {
+  openDesigner = open
+}
+
+export function openSettings(opts: { accent: string; onClose?: () => void; tab?: SettingsTab }): void {
   ensureStyles()
   if (document.getElementById('ebs-settings-overlay')) return
   currentAccent = opts.accent || '#e2b84a'
@@ -797,22 +805,33 @@ export function openSettings(opts: { accent: string; onClose?: () => void }): vo
   }
   colors.append(colorsTitle, colorOptions)
 
-  // Four tabs so the panel fits a phone held sideways without scrolling.
+  // Tabs so the panel fits a phone held sideways without scrolling.
   const groups: Record<SettingsTab, HTMLElement[]> = {
     sound: [master, music, sfx, ambience, voice, chatter],
     controls: [sensitivity, invert, assist, autoBlock, advantage, buzz, stance, camFollow], // combat-depth 16 / 20: assist, advantage
+    moves: [], // (loadout-panel.ts fills it, once it is looked at)
     display: [camFar, fov, fps, numbers, cine, quality, tod],
     access: [hud, calm, shake, shakeAmount, colors],
   }
-  const tabNames: Record<SettingsTab, string> = { sound: 'Sound', controls: 'Controls', display: 'Display', access: 'Access' }
+  const tabNames: Record<SettingsTab, string> = { sound: 'Sound', controls: 'Controls', moves: 'Moves', display: 'Display', access: 'Access' }
   const tabs = document.createElement('div')
   tabs.className = 'ebs-tabs'
   tabs.setAttribute('role', 'tablist')
   const pages: HTMLElement[] = []
+  let loadouts: ReturnType<typeof makeLoadoutPanel> | null = null
   const showTab = (tab: SettingsTab): void => {
     lastTab = tab
     for (const b of tabs.querySelectorAll<HTMLButtonElement>('.ebs-tab')) b.setAttribute('aria-selected', String(b.dataset.tab === tab))
+    const at = pages.findIndex((page) => page.dataset.tab === 'moves')
+    if (tab === 'moves' && !loadouts) {
+      loadouts = makeLoadoutPanel()
+      loadouts.el.dataset.tab = 'moves'
+      loadouts.el.setAttribute('role', 'tabpanel')
+      pages[at].replaceWith(loadouts.el)
+      pages[at] = loadouts.el
+    }
     for (const page of pages) page.hidden = page.dataset.tab !== tab
+    reset.textContent = tab === 'moves' ? 'Reset to Default' : 'Reset to defaults'
   }
   for (const tab of Object.keys(groups) as SettingsTab[]) {
     const button = document.createElement('button')
@@ -830,8 +849,6 @@ export function openSettings(opts: { accent: string; onClose?: () => void }): vo
     page.append(...groups[tab])
     pages.push(page)
   }
-  showTab(lastTab)
-
   const actions = document.createElement('div')
   actions.className = 'ebs-settings-actions'
 
@@ -840,6 +857,7 @@ export function openSettings(opts: { accent: string; onClose?: () => void }): vo
   reset.type = 'button'
   reset.textContent = 'Reset to defaults'
   reset.addEventListener('click', () => {
+    if (lastTab === 'moves') return loadouts?.reset()
     persistAndNotify(copySettings(DEFAULTS))
     renderPanel(panel)
   })
@@ -850,8 +868,20 @@ export function openSettings(opts: { accent: string; onClose?: () => void }): vo
   done.textContent = 'Done'
   done.addEventListener('click', () => closeSettings(opts.onClose))
 
+  if (openDesigner) {
+    const character = document.createElement('button')
+    character.className = 'ebs-action ebs-character'
+    character.type = 'button'
+    character.textContent = 'Character designer'
+    character.addEventListener('click', () => {
+      closeSettings(opts.onClose)
+      openDesigner?.()
+    })
+    actions.append(character)
+  }
   actions.append(reset, done)
   panel.append(title, tabs, ...pages, actions)
+  showTab(opts.tab ?? lastTab)
   overlay.append(panel)
 
   const stopGameEvent = (event: Event): void => {
@@ -869,7 +899,8 @@ export function openSettings(opts: { accent: string; onClose?: () => void }): vo
   overlay.addEventListener(
     'wheel',
     (event: WheelEvent) => {
-      event.preventDefault()
+      // (the list of moves scrolls)
+      if (!(event.target instanceof Element && event.target.closest('.ebl5-pool'))) event.preventDefault()
       event.stopPropagation()
     },
     { passive: false },

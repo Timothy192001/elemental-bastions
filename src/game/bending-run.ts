@@ -28,6 +28,7 @@ import { BendEarthVisuals } from './bending-earth-visuals.ts'
 import { BendWaterVisuals } from './bending-water-visuals.ts'
 import { BendInput, bendKit, useBendKit } from './bending-input.ts'
 import { BendFlowVisuals } from './bending-flow-visuals.ts'
+import { SeismicSlamVisuals } from './seismic-slam-visuals.ts'
 import { BendHud, type PillarView } from './bending-hud.ts'
 import { OPEN, nextElement, pickMark, type Mark } from './bend-open.ts'
 import { DUEL } from './duel.ts'
@@ -264,7 +265,7 @@ export class BendRunner {
     private readonly parent: HTMLElement,
   ) {
     this.water = new BendWaterVisuals(kit)
-    this.looks = [new BendEarthVisuals(kit), this.water, new BendFlowVisuals(kit)]
+    this.looks = [new BendEarthVisuals(kit), this.water, new BendFlowVisuals(kit), new SeismicSlamVisuals(kit)]
     this.hud = new BendHud(parent, this.input)
     this.huds.set(BEND_KITS.earth === bendKit() ? 'earth' : 'water', this.hud)
   }
@@ -310,7 +311,7 @@ export class BendRunner {
     document.body.classList.remove('ebe-open')
     this.input.setActive(true)
     this.hud.show(true)
-    this.hud.pick(bendKit().families[0])
+    this.input.firstPages()
   }
 
   /** Another bender, other buttons. */
@@ -343,7 +344,7 @@ export class BendRunner {
     this.world.open = { mark: -1, solid: host.solid }
     this.input.setActive(true)
     this.hud.show(true)
-    this.hud.pick(bendKit().families[0])
+    this.input.firstPages()
     document.body.classList.add('ebe-open')
     this.reset()
   }
@@ -365,7 +366,6 @@ export class BendRunner {
     this.wearKit(kit)
     this.hud.show(true)
     this.input.stance = s.f.state.stance = stance
-    this.hud.pick(bendKit().families[0])
   }
 
   /** On an open field: the player starts afresh (a new match, back from the dead). What stands on the field stays. */

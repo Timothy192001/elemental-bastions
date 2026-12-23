@@ -9,6 +9,7 @@
 
 import * as THREE from 'three'
 import { addClothBones } from './cloth-bones.ts'
+import { keepParts, markParts } from './body-parts.ts'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
@@ -432,7 +433,9 @@ function dress(file: { scene: THREE.Group; animations: THREE.AnimationClip[] }, 
     if (under.has(m.material as THREE.Material) && !m.geometry.getAttribute('aUnder'))
       m.geometry.setAttribute('aUnder', new THREE.BufferAttribute(new Float32Array(m.geometry.getAttribute('position').count), 1))
   addClothBones(skeleton, meshes)
+  const parts = markParts(meshes)
   levelBody(scene)
+  keepParts(scene, parts)
 
   const proto = new THREE.Group()
   proto.name = 'v68'

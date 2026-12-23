@@ -4,9 +4,10 @@
 // `window.lab` drives it for tools/shots/bend-hud.cjs. Not in the build.
 import '/src/style.css'
 import { BendHud } from '../../src/game/bending-hud.ts'
-import { BendInput, bendHint, bendKit, bendKit, useBendKit } from '../../src/game/bending-input.ts'
-import { stancesOf, type BendFamily, type BendMoveId } from '../../src/game/bending-moves.ts'
+import { BendInput, bendHint, bendKit, bendKitId, useBendKit } from '../../src/game/bending-input.ts'
+import { stancesOf, type BendMoveId } from '../../src/game/bending-moves.ts'
 import { askedMove } from '../../src/game/bending-fight.ts'
+import { getPages, setPages } from '../../src/game/loadouts.ts'
 import { hudState, newBend, press, stepBend, thaw, type BendCtx } from '../../src/game/bending.ts'
 import { DuelHud } from '../../src/game/duel-hud.ts'
 import { padStyle } from '../../src/game/gamepad.ts'
@@ -148,6 +149,7 @@ const lab = {
     ctx.grounded = true
     Object.assign(state, newBend(state.book))
     bend.stance = state.stance = first
+    bend.firstPages()
     log.moves.length = 0
     Object.assign(log, COUNTS)
   },
@@ -155,7 +157,12 @@ const lab = {
     for (const id of BEND_ORDER) state.cd[id] = list[id] ?? 0
   },
   press: (id: BendMoveId) => press(state, id),
-  pick: (f: BendFamily) => hud.pick(f),
+  /** the page in use, from 1 */
+  page(n: number): void {
+    bend.setPage(n - 1)
+  },
+  pages: () => getPages(bendKitId()),
+  setPages: (p: BendMoveId[][]) => setPages(bendKitId(), p),
   back(cls: string): void {
     ;(document.getElementById('lab-back') as HTMLElement).className = cls
   },

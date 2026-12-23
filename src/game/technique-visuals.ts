@@ -11,6 +11,7 @@ import { rockGeometry, rockMaterial } from './earth-visuals.ts'
 import { airShotLook } from './air-visuals.ts'
 import { ImpactVisuals, setImpacts } from './impact-visuals.ts'
 import { constructOn, tall, wide } from './construct-look.ts'
+import { FLOW_GLSL, OVER_AND_GLOW, noiseUniform } from './element-glsl.ts'
 
 const WHEELS = 6
 const BALLS = 20
@@ -21,11 +22,11 @@ const SLABS = 120
 const BLADES = 6
 const CANNONS = 6
 
-// Living flame on a surface: noise tongues racing along `uv.x`, licking out across `uv.y`, white-yellow
-// where hottest, orange, then deep red at the thin edges. Additive, so overlapping flames brighten.
-function flameMaterial(speed: number, scale: number): THREE.ShaderMaterial {
+// Living flame on a surface: tongues racing along `uv.x`, licking out across `uv.y`, white where hottest, orange, then
+// crimson at the torn edges, with gaps between them. Laid over what is behind (OVER_AND_GLOW), so it is fire by day too.
+function flameMaterial(speed: number, turns: number): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uLevel: { value: 1 } },
+    uniforms: { uTime: { value: 0 }, uLevel: { value: 1 }, uRun: { value: new THREE.Vector2(speed, turns) }, uNoise: noiseUniform() },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
       varying float vFace;
@@ -39,74 +40,38 @@ function flameMaterial(speed: number, scale: number): THREE.ShaderMaterial {
     fragmentShader: /* glsl */ `
       uniform float uTime;
       uniform float uLevel;
+      uniform vec2 uRun; // how fast the tongues race, how often the noise goes round
       varying vec2 vUv;
       varying float vFace;
-      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-      float noise(vec2 p) {
-        vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
-        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-      }
+      ${FLOW_GLSL}
       void main() {
-        vec2 q = vec2(vUv.x * ${scale.toFixed(1)} - uTime * ${speed.toFixed(1)}, vUv.y * 3.0 + uTime * 1.7);
-        float n = noise(q) * 0.6 + noise(q * 2.3 + 4.1) * 0.3 + noise(q * 5.1 - 1.7) * 0.1;
-        float heat = clamp(n * 1.25 * (0.45 + 0.75 * vFace), 0.0, 1.0);
-        vec3 c = mix(vec3(0.55, 0.06, 0.01), vec3(1.0, 0.42, 0.06), smoothstep(0.15, 0.55, heat));
-        c = mix(c, vec3(1.0, 0.92, 0.65), smoothstep(0.62, 0.95, heat));
-        // tongues: only the hotter streaks show, so the ring reads as separate licking flames
-        float a = smoothstep(0.32, 0.7, heat) * uLevel * 0.85;
+        float run = vUv.x * uRun.y - uTime * uRun.x;
+        vec2 warp = ebNoise(vec2(run, vUv.y + uTime * 0.3)).rg - 0.5;
+        float n = ebNoise(vec2(run + warp.y * 0.1, vUv.y + warp.x * 0.25 + uTime * 0.5)).r;
+        float n2 = ebNoise(vec2(run * 2.0, vUv.y * 2.0 - uTime * 0.8) + warp * 0.2).g;
+        float body = 0.2 + vFace * 0.62 + (n - 0.5) * 1.35 + (n2 - 0.5) * 0.45;
+        float a = smoothstep(0.12, 0.46, body) * clamp(uLevel * 1.15, 0.0, 1.0);
         if (a < 0.01) discard;
-        gl_FragColor = vec4(c * (0.45 + 0.5 * heat), a);
+        gl_FragColor = vec4(ebFire(clamp(body * 0.78 + (n2 - 0.5) * 0.3, 0.0, 1.0)) * a, a * 0.85);
       }`,
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
+    ...OVER_AND_GLOW,
   })
 }
 
-// A fireball's core: blinding white in the middle where you look straight in, yellow then orange at the
-// rim, boiling a little.
-function coreMaterial(): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 } },
-    vertexShader: /* glsl */ `
-      varying float vFace;
-      varying vec3 vP;
-      void main() {
-        vP = position;
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        vFace = abs(dot(normalize(normalMatrix * normal), normalize(-mv.xyz)));
-        gl_Position = projectionMatrix * mv;
-      }`,
-    fragmentShader: /* glsl */ `
-      uniform float uTime;
-      varying float vFace;
-      varying vec3 vP;
-      void main() {
-        float boil = 0.85 + 0.15 * sin(vP.x * 13.0 + uTime * 21.0) * sin(vP.y * 11.0 - uTime * 17.0);
-        float k = pow(vFace, 1.6) * boil;
-        vec3 c = mix(vec3(1.0, 0.35, 0.04), vec3(1.0, 0.85, 0.45), smoothstep(0.2, 0.7, k));
-        c = mix(c, vec3(1.0, 0.98, 0.9), smoothstep(0.75, 1.0, k));
-        gl_FragColor = vec4(c * 0.9, smoothstep(0.1, 0.6, k) * 0.9);
-      }`,
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-  })
-}
-
-// The fire shot in flight (element look pass, 11 Dec): a boiling ball whose surface rolls with 3D noise,
-// white-hot where you look straight in, through yellow and orange to smoky red at the ragged rim.
-// Every fireball shares one clock (`fireballClock`, set from the game each frame).
+// The fire shot in flight: a boiling ball whose surface rolls with 3D noise, white-hot where you look straight in,
+// through yellow and orange to crimson at the torn rim, and a thinner shell of flame (`shell`) licking off it.
+// Every fireball shares one clock (`fireballClock`, set from the game each frame) and one program.
 const FIREBALL_TIME = { value: 0 }
 export function fireballClock(t: number): void {
   FIREBALL_TIME.value = t
 }
 export function fireballMaterial(level: number, shell: boolean): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: FIREBALL_TIME },
+    uniforms: { uTime: FIREBALL_TIME, uLevel: { value: level }, uShell: { value: shell ? 1 : 0 }, uNoise: noiseUniform() },
     vertexShader: /* glsl */ `
       uniform float uTime;
+      uniform float uShell;
       varying float vFace;
       varying vec3 vP;
       float h3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
@@ -117,36 +82,32 @@ export function fireballMaterial(level: number, shell: boolean): THREE.ShaderMat
       }
       void main() {
         vec3 dir = normalize(position);
-        vP = dir * 3.0 + vec3(0.0, -uTime * 2.2, uTime * 0.7);
-        float bulge = n3(vP) * 0.35 + n3(vP * 2.1) * 0.15;
-        vec3 p = position * (${shell ? '0.85' : '0.9'} + bulge);
+        vP = dir;
+        vec3 q = dir * 3.0 + vec3(0.0, -uTime * 2.2, uTime * 0.7);
+        float bulge = n3(q) * 0.35 + n3(q * 2.1) * 0.15;
+        vec3 p = position * (mix(0.9, 0.85, uShell) + bulge * (1.0 + uShell * 0.7));
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         vFace = abs(dot(normalize(normalMatrix * normal), normalize(-mv.xyz)));
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `
       uniform float uTime;
+      uniform float uLevel;
+      uniform float uShell;
       varying float vFace;
       varying vec3 vP;
-      float h3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
-      float n3(vec3 p) {
-        vec3 i = floor(p); vec3 f = fract(p); f = f * f * (3.0 - 2.0 * f);
-        return mix(mix(mix(h3(i), h3(i + vec3(1, 0, 0)), f.x), mix(h3(i + vec3(0, 1, 0)), h3(i + vec3(1, 1, 0)), f.x), f.y),
-                   mix(mix(h3(i + vec3(0, 0, 1)), h3(i + vec3(1, 0, 1)), f.x), mix(h3(i + vec3(0, 1, 1)), h3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
-      }
+      ${FLOW_GLSL}
       void main() {
-        float n = n3(vP * 1.7) * 0.6 + n3(vP * 4.3) * 0.3 + n3(vP * 9.1) * 0.1;
-        float heat = clamp(pow(vFace, ${shell ? '0.8' : '1.3'}) * (0.55 + 0.75 * n), 0.0, 1.0);
-        vec3 c = mix(vec3(0.35, 0.05, 0.01), vec3(1.0, 0.38, 0.05), smoothstep(0.12, 0.45, heat));
-        c = mix(c, vec3(1.0, 0.78, 0.32), smoothstep(0.45, 0.75, heat));
-        c = mix(c, vec3(1.0, 0.95, 0.8), smoothstep(0.88, 1.0, heat));
-        float a = smoothstep(${shell ? '0.18, 0.55' : '0.08, 0.4'}, heat) * ${level.toFixed(2)};
+        vec2 c = vP.xz * 0.21 + vP.yy * vec2(0.14, 0.24);
+        vec2 warp = ebNoise(c - uTime * 0.3).rg - 0.5;
+        float n = ebNoise(c * 1.6 + warp * 0.3 - vec2(0.0, uTime * 0.8)).r;
+        float n2 = ebNoise(c * 3.3 - warp * 0.3 + uTime * 0.4).g;
+        float body = vFace * mix(1.15, 0.75, uShell) + (n - 0.5) * mix(0.9, 1.6, uShell) + (n2 - 0.5) * 0.45;
+        float a = smoothstep(mix(0.08, 0.3, uShell), mix(0.42, 0.7, uShell), body) * mix(1.0, 0.8, uShell) * min(1.0, uLevel * mix(1.0, 1.8, uShell));
         if (a < 0.01) discard;
-        gl_FragColor = vec4(c * a * 0.8, a);
+        gl_FragColor = vec4(ebFire(clamp(body * mix(0.85, 0.55, uShell), 0.0, 1.0)) * a, a * 0.85);
       }`,
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    ...OVER_AND_GLOW,
   })
 }
 
@@ -177,9 +138,9 @@ export interface SlabView {
 
 export class TechniqueVisuals {
   private readonly pools: Record<'wheel' | 'ball' | 'geyser' | 'boulder' | 'blade' | 'cannon', Pooled[]>
-  private readonly wheelMat = flameMaterial(9, 26)
-  private readonly wheelInner = flameMaterial(13, 14)
-  private readonly coreMat = coreMaterial()
+  private readonly wheelMat = flameMaterial(1.1, 3)
+  private readonly wheelInner = flameMaterial(1.7, 2)
+  private readonly coreMat = fireballMaterial(1, false)
   private readonly geyserMat = waterMaterial('jet', true, false, 0.55)
   private readonly iceMat = waterMaterial('ice', false, false, 0.7)
   private readonly daggers: THREE.InstancedMesh

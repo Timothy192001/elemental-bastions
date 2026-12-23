@@ -339,12 +339,13 @@ for (const skill of SKILLS) {
   for (const skill of ['samurai', 'master'] as const) {
     let guards = 0
     let won = 0
-    for (let k = 1; k <= 4; k++) {
+    // (many rounds: a good one is mostly done with them before it needs its guard)
+    for (let k = 1; k <= 40; k++) {
       const sim = play([boxer, brain(skill, EARTH, k, (out) => { if (out.guard) guards++ })], facing(skill, k), 60, 1 / 30)
       if (sim.winner === 1) won++
     }
     assert.ok(guards > 0, `${skill} puts its guard up`)
-    assert.ok(won >= 3, `${skill} beats somebody who only punches (${won} of 4)`)
+    assert.ok(won >= 30, `${skill} beats somebody who only punches (${won} of 40)`)
   }
 }
 

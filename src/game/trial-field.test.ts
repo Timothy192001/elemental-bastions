@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import './arena-set.test.ts' // the courts and props of every arena (kept out of package.json's long test line)
 import { DUEL } from './duel.ts'
 import { TRIAL, meadowRocks, nearTouches, ropeDrop, ropePosts, trialGround, trialLayout } from './trial-field.ts'
 

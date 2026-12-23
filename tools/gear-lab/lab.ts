@@ -1,0 +1,95 @@
+// Dev-only: the character designer's armour, gauntlets and accessories (src/game/gear.ts) on every exported fighter, in
+// contact sheets. Not in the build. Driven by tools/shots/gear-lab.cjs through window.lab:
+//   await lab.load('fire')                                     earth, stone, water, fire, air
+//   lab.sheet([{ body: 'fire', design: { outfit: 'samurai' }, view: 'front', t: 0.5, look: 'run' }], cols)   a JPEG
+//   lab.info('fire')                                           triangles, meshes, what is taken off
+import * as THREE from 'three'
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+import { buildBody, freshBody } from '../../src/game/bending-body.ts'
+import { MotionStage } from '../../src/game/motion-stage.ts'
+import { lodsReady, makeCaptainState, type Captain } from '../../src/game/captain.ts'
+import { normalizeDesign } from '../../src/game/character-design.ts'
+import type { ElementId } from '../../src/game/elements.ts'
+import { gearInfo, wearGear } from '../../src/game/gear.ts'
+
+const W = 420, H = 620
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
+renderer.setSize(W, H, false)
+renderer.shadowMap.enabled = true
+renderer.toneMapping = THREE.ACESFilmicToneMapping
+document.body.appendChild(renderer.domElement)
+const scene = new THREE.Scene()
+scene.background = new THREE.Color(0x8fa0ac)
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture
+scene.environmentIntensity = 0.55
+const sun = new THREE.DirectionalLight(0xfff0dc, 2.4)
+sun.position.set(2.5, 4, 3)
+sun.castShadow = true
+sun.shadow.mapSize.set(1024, 1024)
+sun.shadow.normalBias = 0.02
+Object.assign(sun.shadow.camera, { left: -1.6, right: 1.6, top: 1.6, bottom: -1.6 })
+scene.add(sun, new THREE.HemisphereLight(0xcfe0ff, 0x6a5a40, 0.7))
+const floor = new THREE.Mesh(new THREE.CircleGeometry(4, 40).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x5e5a49, roughness: 1 }))
+floor.receiveShadow = true
+scene.add(floor)
+const camera = new THREE.PerspectiveCamera(26, W / H, 0.1, 60)
+const stage = new MotionStage({} as never)
+const caps = new Map<string, Captain>()
+
+const VIEWS: Record<string, [number, number, number, number]> = {
+  // angle, height looked at, distance, camera height
+  front: [0, 0.98, 4.6, 1.3], back: [180, 0.98, 4.6, 1.4], side: [90, 0.98, 4.6, 1.2], three: [38, 0.98, 4.6, 1.4], rear: [142, 0.98, 4.6, 1.5],
+  head: [28, 1.66, 1.5, 1.72], face: [0, 1.66, 1.4, 1.68], chest: [20, 1.32, 2.0, 1.45], arm: [70, 1.15, 1.9, 1.3], hind: [205, 1.45, 2.2, 1.7],
+}
+interface Shot {
+  body: string
+  design: object
+  view?: string
+  look?: string
+  t?: number
+  el?: ElementId | 'black'
+}
+const lab = {
+  async load(id: string): Promise<string> {
+    const bytes = await (await fetch(`/models/forge/fighters/${id}.glb`)).arrayBuffer()
+    const [s, made] = await buildBody(bytes, 'site')
+    if (!made) return s.note
+    const cap = freshBody(made, (id === 'stone' ? 'earth' : id) as ElementId)
+    scene.add(cap.root)
+    cap.root.visible = false
+    caps.set(id, cap)
+    await lodsReady(cap.root)
+    await stage.posed(cap)
+    return 'ok'
+  },
+  put(s: Shot): Captain {
+    const cap = caps.get(s.body)!
+    wearGear(cap, normalizeDesign(s.design), s.el ?? ((s.body === 'stone' ? 'earth' : s.body) as ElementId))
+    for (const c of caps.values()) c.root.visible = c === cap
+    const st = makeCaptainState()
+    if (s.look === 'run') Object.assign(st, { speed: 6 })
+    if (s.look === 'guard') st.blocking = true
+    if (s.look === 'tpose') cap.root.traverse((o) => (o as THREE.SkinnedMesh).isSkinnedMesh && (o as THREE.SkinnedMesh).skeleton.pose())
+    else for (let t = 0; t < 0.6 + (s.t ?? 0); t += 1 / 60) cap.animator.update(1 / 60, st)
+    cap.root.updateMatrixWorld(true)
+    cap.lod.set(0)
+    return cap
+  },
+  sheet(shots: Shot[], cols = 4): string {
+    const out = document.createElement('canvas')
+    out.width = cols * W
+    out.height = Math.ceil(shots.length / cols) * H
+    const c = out.getContext('2d')!
+    shots.forEach((s, i) => {
+      lab.put(s)
+      const [a, y, d, h] = VIEWS[s.view ?? 'three']
+      camera.position.set(Math.sin((a * Math.PI) / 180) * d, h, Math.cos((a * Math.PI) / 180) * d)
+      camera.lookAt(0, y, 0)
+      renderer.render(scene, camera)
+      c.drawImage(renderer.domElement, (i % cols) * W, Math.floor(i / cols) * H)
+    })
+    return out.toDataURL('image/jpeg', 0.9)
+  },
+  info: (id: string) => gearInfo(caps.get(id)),
+}
+;(window as unknown as { lab: typeof lab }).lab = lab
