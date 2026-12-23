@@ -3,10 +3,10 @@ import { AIR, bladeFx, hitLift, pressesAlong, rippleAt, share, spiralPoint, stre
 import { BENDS } from './bend.ts'
 import { COMBOS } from './combo.ts'
 
-// each cut has its own look: streak, puff, trail (the thrust), spiral (the rising cut that launches)
-assert.deepEqual([0, 1, 2, 3].map(bladeFx), ['streak', 'puff', 'trail', 'spiral'])
-assert.equal(COMBOS.air[2].kind, 'thrust')
-assert.ok(COMBOS.air[3].launch > 0, 'the rising cut lifts the player')
+// each cut has its own look: streak, puff, trail, spiral (the rising cut that launches)
+assert.deepEqual([0, 1, 2, 3, 4].map(bladeFx), ['streak', 'puff', 'trail', 'puff', 'spiral'])
+assert.equal(AIR.blade.length, COMBOS.air.length)
+assert.ok(COMBOS.air[4].launch > 0, 'the rising cut lifts the player')
 
 // air is mostly invisible: white streaks only show clearly on the fastest moves
 assert.ok(streakStrength('trail') > streakStrength('streak') * 2)

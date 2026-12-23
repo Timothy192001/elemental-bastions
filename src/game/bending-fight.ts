@@ -46,8 +46,9 @@ export const FIGHT = {
    * second), and the legs take over from the clip's own planted ones; slower than `least` (m/s) they stand.
    */
   under: { ease: 9, legs: 9, least: 0.4, sweep: 0.4 },
-  /** a punch: how far it reaches (m), what it does, the harm it does to cover, seconds between the foe's */
-  punch: { reach: 1.95, damage: 7, knock: 2.2, breaks: 6, every: 0.42 },
+  /** a blow of the chain (combo.ts has each one's share and time): how far it reaches (m), at most how much further a
+   *  kick does, what it does, the harm it does to cover */
+  punch: { reach: 1.95, longer: 0.4, damage: 7, knock: 2.2, breaks: 6 },
 } as const
 
 export interface BendFighter {

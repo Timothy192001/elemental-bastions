@@ -16,6 +16,7 @@ const label = process.argv[2] || 'x'
   } catch {} })
   await p.goto(`http://127.0.0.1:${process.env.PORT || 47321}/`)
   await p.waitForFunction(() => window.__bastions)
+  await p.evaluate(() => window.__bastions.openBending(false)) // the older kit's buttons (the player's own are Trial 2's now: every-mode.cjs)
   await p.waitForFunction((e) => !!window.__bastions && window.__bastions.menuSide(e), 'air', { timeout: 180000, polling: 200 })
   await p.click('.ebq-start')
   await p.evaluate(() => window.__bastions.skipIntro())

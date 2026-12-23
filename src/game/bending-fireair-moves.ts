@@ -429,7 +429,7 @@ export const FIRE_AIR: Record<FireAirId, FireAirMove> = {
       b2: [{ do: 'bolt', shape: 'ball', speed: 20, range: 20, r: 0.42, y: 2.2, fan: [-0.07, 0.07], damage: 14, knock: 6, breaks: 26, blast: { r: 1.6, damage: 6, knock: 4 } }],
       b3: [{ do: 'ring', r: 3, low: true, damage: 16, knock: 10, launch: 4, breaks: 30, size: 1.4 }],
     },
-    use: { hold: [3, 8], reach: [0.8, 11], like: 0.6, main: 'b2', from: 1.4, speed: 20, worth: 28 },
+    use: { hold: [3, 8], reach: [0.8, 11], like: 0.82, main: 'b2', from: 1.4, speed: 20, worth: 28 },
   },
   'fire-barrage': {
     role: 'fire.barrage',
@@ -552,7 +552,7 @@ export const FIRE_AIR: Record<FireAirId, FireAirMove> = {
       b2: [{ do: 'arc', reach: 11, half: 0.5, damage: 6, knock: -8, heavy: true, size: 1 }],
       b3: [{ do: 'twister', speed: 8.5, turn: 1.7, secs: 2.6, r: 1.9, every: 0.34, damage: 11, knock: 3, launch: 4.5, breaks: 22, heavy: true }],
     },
-    use: { hold: [4, 9], reach: [1.5, 13], like: 0.6, least: 0.5, main: 'b3', from: 1.6, speed: 8.5, worth: 50, breaks: 60 },
+    use: { hold: [4, 9], reach: [1.5, 13], like: 0.96, least: 0.5, main: 'b3', from: 1.6, speed: 8.5, worth: 50, breaks: 60 },
   },
 }
 

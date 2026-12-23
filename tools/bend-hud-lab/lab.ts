@@ -47,8 +47,8 @@ onSettingsChange(applySettings)
 const radar = new Minimap(hudEl, { playerFaction: 'earth' })
 const duel = new DuelHud(hudEl)
 
-// ?kit=fire | air: their buttons
-useBendKit(new URLSearchParams(location.search).get('kit') as 'fire' | 'air' | null ?? 'stone')
+// ?kit=earth | water | fire | air: their buttons
+useBendKit(new URLSearchParams(location.search).get('kit') as 'earth' | 'water' | 'fire' | 'air' | null ?? 'earth')
 const BEND_ORDER = bendKit().order
 const bend = new BendInput()
 const hud = new BendHud(hudEl, bend)

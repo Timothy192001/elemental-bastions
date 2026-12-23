@@ -46,8 +46,8 @@ assert.equal(dodgeShot(sh, { rx: 0, rz: 40, vx: 0, vz: -20, reach: 1 }, [0, 0]),
 
 // combos and flight
 assert.equal(comboLength(SKILL.recruit, 0), 1)
-assert.equal(comboLength(SKILL.recruit, 1), 2)
-assert.equal(comboLength(sh, 1), 4)
+assert.equal(comboLength(SKILL.recruit, 1), 3)
+assert.equal(comboLength(sh, 1), 5) // the whole chain, finisher and all
 assert.equal(wantsFlight(SKILL.recruit, 80, true, 0), false)
 assert.equal(wantsFlight(sh, 80, true, 0.1), true)
 assert.equal(wantsFlight(sh, 80, false, 0.1), false)

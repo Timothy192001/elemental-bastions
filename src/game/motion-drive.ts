@@ -18,7 +18,7 @@ import { MOVE, type FlightKind } from './move.ts'
 import { REACT } from './react.ts'
 
 export const DRIVE = {
-  /** the second jump's flip and the Ground Pound, where an export has their clips: from which second, how fast, and up to
+  /** the third jump's flip and the Ground Pound, where an export has their clips: from which second, how fast, and up to
    *  which (the flips stop short of their own landing; the drop is held at its end until the ground is there, and the blow
    *  begins as the fists meet it). `walk`: this long after the blow the legs may go */
   flip: { from: 2 / 30, rate: 1.4, to: 27 / 30 },
@@ -113,13 +113,13 @@ export function kataRole(kata: string, el: ElementId): RoleId | null {
   return r === undefined ? null : typeof r === 'string' ? r : r[el]
 }
 
-/** The four blows of each element's combo: flame jabs and the spinning kick, the four whips, the stone gauntlets, the
- *  wind's cuts and pushes. (Where an export brings none of them, the game's own cuts play: `CUTS` in captain.ts.) */
+/** The five blows of each element's combo (combo.ts): the stone gauntlets, the whips' open hands, flame jabs, the wind's
+ *  palms; where a kick comes, COMBO_EXTRA has it and this is what plays without one. (Where an export brings none of them, the game's own cuts play: `CUTS` in captain.ts.) */
 export const COMBO_ROLE: Record<ElementId, readonly RoleId[]> = {
-  earth: ['earth.gauntlets.hook', 'earth.gauntlets.uppercut', 'earth.stomp', 'earth.gauntlets.hammer'],
-  water: ['water.whip.1', 'water.whip.2', 'water.whip.3', 'water.whip.4'],
-  fire: ['fire.jab.l', 'fire.jab.r', 'fire.arc.r', 'fire.kick'],
-  air: ['air.blade', 'air.deflect', 'air.push', 'air.leap'],
+  earth: ['earth.gauntlets.hook', 'earth.gauntlets.uppercut', 'earth.gauntlets.hook', 'earth.stomp', 'earth.gauntlets.hammer'],
+  water: ['water.whip.1', 'water.whip.2', 'water.whip.3', 'water.whip.2', 'water.whip.4'],
+  fire: ['fire.jab.l', 'fire.jab.r', 'fire.arc.r', 'fire.arc.l', 'fire.kick'],
+  air: ['air.blade', 'air.push', 'air.deflect', 'air.push', 'air.leap'],
 }
 
 /** The kicks and walls beside the 100 that show a kata, or a blow of the combo (by its number), better than its role
@@ -129,8 +129,12 @@ export const KATA_EXTRA: Partial<Record<ElementId, Record<string, ExtraId>>> = {
   air: { Kata_SpinKick: 'air.crescent', Kata_AxeKick: 'air.crescent', Kata_FrontKick: 'air.snap', Kata_FlyKick: 'air.double' },
 }
 export const COMBO_EXTRA: Partial<Record<ElementId, Record<number, ExtraId>>> = {
-  fire: { 3: 'fire.roundhouse' },
-  air: { 3: 'air.double' },
+  // (a kick is a kick: the export draws them for Fire and Air, and Earth and Water throw them too, in their own element:
+  // motion-hooks.ts `ownCue`)
+  earth: { 2: 'air.snap', 3: 'fire.axe' },
+  water: { 2: 'air.crescent', 3: 'fire.heel' },
+  fire: { 2: 'fire.roundhouse', 3: 'fire.heel' },
+  air: { 1: 'air.snap', 3: 'air.crescent', 4: 'air.double' },
 }
 
 /** Loops held for as long as something lasts: first the game's own, then the role that comes nearest. */
@@ -146,7 +150,7 @@ export const HOLD: Record<FlightKind | 'gather' | 'gatherAir' | 'slide', readonl
 
 /** Roles whose blow is in the legs: they keep them, however fast the figure is carried. */
 export const LEG_ROLES: ReadonlySet<string> = new Set<RoleId | ExtraId>([
-  'fire.roundhouse', 'fire.axe', 'fire.tornado', 'air.crescent', 'air.snap', 'air.double', 'air.butterfly',
+  'fire.roundhouse', 'fire.heel', 'fire.sweep', 'fire.axe', 'fire.tornado', 'air.crescent', 'air.snap', 'air.double', 'air.butterfly',
   'fire.kick', 'earth.stomp', 'air.leap', 'air.slam', 'air.cyclone', 'air.scooter', 'water.surf', 'fire.dash', 'fire.finisher', 'earth.finisher', 'water.finisher',
   'stone.ride.mount', 'stone.ride.surf', 'stone.ride.leanL', 'stone.ride.leanR', 'stone.ride.dismount', 'dodge.spin', 'backflip', 'duck', 'land.roll',
 ])
@@ -457,7 +461,7 @@ export class MotionDrive {
     }
     if (s.parries > this.parries) this.tell({ kind: 'blocked', side: s.hitSide, strength: 0.4, parry: true })
     else if (s.guardHits > this.guardHits) this.tell({ kind: 'blocked', side: s.hitSide, strength: 1 })
-    const up = !s.grounded && !down && s.vy > DRIVE.flung[0] && this.sinceHit < DRIVE.flung[1] && !s.jumped && !s.doubleJumped
+    const up = !s.grounded && !down && s.vy > DRIVE.flung[0] && this.sinceHit < DRIVE.flung[1] && !s.jumped && !s.doubleJumped && !s.flipped
     if (up && !this.flung && s.hitSide !== 'back') this.tell({ kind: 'flung' })
     this.flung = up || (this.flung && !s.grounded)
     this.down = down
@@ -485,10 +489,12 @@ export class MotionDrive {
       }
     }
     this.lastDash = s.dashT
-    if (s.doubleJumped) {
+    if (s.flipped) {
       this.tell({ kind: 'jump', again: true, flip: true })
       this.flipping = this.air(`flip.${s.flipDir}`, DRIVE.flip.from)
     }
+    // the second press: up again, and nothing more
+    else if (s.doubleJumped) this.tell({ kind: 'jump', again: true })
     else if (s.jumped) this.tell({ kind: 'jump' })
     // the Ground Pound: down with everything, and the blow as the ground is there
     if (s.pounding && !this.pounding) this.air('pound.drop', DRIVE.drop.from)
@@ -601,9 +607,9 @@ export class MotionDrive {
       const hit = blows[step % blows.length]
       const bot = step === 0 && Math.abs(s.comboDur - DRIVE.swing.dur) < 1e-3
       const lead = bot ? DRIVE.swing.hitAt : (hit.hitAt / hit.dur) * s.comboDur
-      const role = COMBO_ROLE[this.element][step % 4]
+      const role = COMBO_ROLE[this.element][step % blows.length]
       const kata = this.cut?.clip ?? 'Kata_Punch'
-      const f = this.clipFor(kata, role, lead, bot ? undefined : COMBO_EXTRA[this.element]?.[step % 4])
+      const f = this.clipFor(kata, role, lead, bot ? undefined : COMBO_EXTRA[this.element]?.[step % blows.length])
       // (some of the game's clips go on into another blow after the one that is meant)
       if (f) this.begin('combo', `${step}`, f.clip, strikePlan(f.strike, f.clip === kata && this.cut ? Math.min(f.length, this.cut.to) : f.length, lead, s.comboDur))
     }

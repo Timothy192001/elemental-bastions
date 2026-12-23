@@ -2,7 +2,7 @@
 //
 // The fight itself is the game's own: `src/game/bending-sim.ts` (two fighters by the rules of Trial 2), `duel.ts` (the
 // rounds) and, for a bot, `bending-ai.ts`. This file puts the players' wishes in, adds what that small sim leaves to
-// the game (the flip and the ground pound), and writes down what happened. Nothing a page says is ever taken as a fact:
+// the game (the boost, the flip and the ground pound), and writes down what happened. Nothing a page says is ever taken as a fact:
 // a page can only wish, so a move without the stamina, a second flip or a run of 50 m/s simply do not happen.
 
 import { BEND_KITS, BEND_ORDER, WALL_MOVES, isWet, kitFor, stancesOf, type BendMoveId } from '../src/game/bending-moves.ts'
@@ -25,16 +25,17 @@ const RULES = {
   /** nothing heard for this long (s): the stick is let go */
   stale: 0.5,
   /** a Punch pressed a moment too early still comes out (s) */
-  punch: 0.22,
-  /** the second jump, against the first */
-  flip: MOVE.doubleJumpSpeed / MOVE.jumpSpeed,
+  punch: 0.32,
+  /** the second jump (a clean boost) and the third (the flip), against the first */
+  boost: MOVE.doubleJumpSpeed / MOVE.jumpSpeed,
+  flip: MOVE.flipSpeed / MOVE.jumpSpeed,
   /** rounds beyond the agreed ones that draws may add; then nobody wins */
   extra: 2,
 } as const
 
-/** The moves an element has on its buttons (Earth and Water share a kit, as in the game). */
+/** The moves an element has on its buttons: only its own, as in the game. */
 const MOVES: Record<NetElement, ReadonlySet<BendMoveId>> = {
-  earth: new Set(BEND_KITS.stone.order), water: new Set(BEND_KITS.stone.order), fire: new Set(BEND_KITS.fire.order), air: new Set(BEND_KITS.air.order),
+  earth: new Set(BEND_KITS.earth.order), water: new Set(BEND_KITS.water.order), fire: new Set(BEND_KITS.fire.order), air: new Set(BEND_KITS.air.order),
 }
 /** ... and what a bot of that element fights with (the same lists as `bending-run.ts` FOE_MOVES, which needs a page). */
 const BOT_MOVES: Record<NetElement, readonly BendMoveId[]> = {
@@ -58,8 +59,9 @@ interface Player extends MatchSide {
   held: InputFrame
   quiet: number
   punch: number
-  /** in the air by their own jump; the flip is spent; diving */
+  /** in the air by their own jump; the boost is spent; the flip is spent; diving */
   leapt: boolean
+  boosted: boolean
   flipped: boolean
   diving: boolean
   wish: SimWish
@@ -89,7 +91,7 @@ export class DuelMatch {
     this.duel = newDuel(o.rounds)
     this.most = o.rounds + RULES.extra
     const player = (s: MatchSide): Player => ({
-      ...s, queue: [], seen: 0, ack: 0, held: { ...STILL }, quiet: 0, punch: 0, leapt: false, flipped: false, diving: false, wish: newWish(), ai: null, view: null, stats: newStats(),
+      ...s, queue: [], seen: 0, ack: 0, held: { ...STILL }, quiet: 0, punch: 0, leapt: false, boosted: false, flipped: false, diving: false, wish: newWish(), ai: null, view: null, stats: newStats(),
     })
     this.players = [player(o.sides[0]), player(o.sides[1])]
     this.sim = this.freshSim()
@@ -151,7 +153,7 @@ export class DuelMatch {
       const f = sim.fighters[i]
       f.body.el = p.el
       f.state.stance = was?.fighters[i].state.stance ?? stancesOf(BEND_KITS[kitFor(p.el)])[0]
-      p.leapt = p.flipped = p.diving = false
+      p.leapt = p.boosted = p.flipped = p.diving = false
       p.punch = 0
       p.ai = p.bot ? newBendAi(p.bot, BOT_MOVES[p.el], this.seed + this.duel.round * 7919 + i * 31) : null
       p.view = null
@@ -224,7 +226,7 @@ export class DuelMatch {
     this.leap(p, i, me, w)
   }
 
-  /** The second jump (a flip, once per jump) and the ground pound out of it. */
+  /** The second jump (a boost), the third (a flip), each once per jump, and the ground pound out of either. */
   private leap(p: Player, i: Seat, me: SimFighter, w: SimWish): void {
     const b = me.body
     if (b.y <= 0.01) return
@@ -234,14 +236,18 @@ export class DuelMatch {
       this.dive(me, w)
       return
     }
-    if (w.jump && free && p.leapt && !p.flipped) {
+    if (w.jump && free && p.leapt && !p.boosted) {
+      p.boosted = true
+      me.vy = Math.max(me.vy, SIM.jump * RULES.boost)
+      this.events.push({ k: 'boost', by: i })
+    } else if (w.jump && free && p.leapt && !p.flipped) {
       p.flipped = true
-      me.vy = SIM.jump * RULES.flip
+      me.vy = Math.max(me.vy, SIM.jump * RULES.flip)
       const sin = Math.sin(b.yaw)
       const cos = Math.cos(b.yaw)
       this.events.push({ k: 'flip', by: i, dir: flipOf(w.x * sin + w.z * cos, w.z * sin - w.x * cos) })
     }
-    if (w.punch && free && canPound(false, p.flipped, b.y) && me.state.stamina >= BENDING.pound) {
+    if (w.punch && free && canPound(false, p.boosted, b.y) && me.state.stamina >= BENDING.pound) {
       me.state.stamina -= BENDING.pound
       me.state.rest = 0
       p.diving = true
@@ -274,11 +280,11 @@ export class DuelMatch {
         this.sim.world.fx.length = 0
         this.events.push({ k: 'pound', by: i })
       }
-      p.leapt = p.flipped = p.diving = false
+      p.leapt = p.boosted = p.flipped = p.diving = false
     }
-    if (me.punchT >= SIM.punch.every) {
+    if (me.blowAt === this.sim.time) {
       p.punch = 0
-      this.events.push({ k: 'punch', by: i })
+      this.events.push({ k: 'punch', by: i, n: me.blow })
     }
     if (guarding(me.state) !== was.guard) this.events.push({ k: 'guard', by: i, on: !was.guard })
     if (me.step.denied && !p.bot) this.events.push({ k: 'deny', by: i, why: me.step.denied })
@@ -306,7 +312,7 @@ export class DuelMatch {
     }
     // (a punch that met Block is not in the sim's list: it shows in the health, or in the stun of the one parried)
     sim.fighters.forEach((f, i) => {
-      if (f.punchT < SIM.punch.every || sim.punches.some((p) => p.by === i)) return
+      if (f.blowAt !== sim.time || sim.punches.some((p) => p.by === i)) return
       const foe = sim.fighters[1 - i]
       const more = before[1 - i].hp - foe.hp - lost[1 - i]
       const parried = f.stun > before[i].stun && !sim.blows.some((b) => b.to === i)
@@ -384,4 +390,5 @@ function look(f: SimFighter, o: AiSide): void {
   o.grounded = f.body.y <= 0.01
   o.stun = f.stun
   o.bend = f.state
+  o.el = f.body.el
 }

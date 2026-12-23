@@ -73,7 +73,7 @@ assert.ok(Math.abs(mixAngle(3, -3, 0.5) - Math.PI) < 1e-9, 'the short way round'
   let next = 0
   for (let t = 0; t < 2000; t += 1000 / 60) {
     while (next * 50 + 40 <= t) {
-      b.push(snap(next * 50, next * 0.5 - 7, { ev: next % 10 === 0 ? [{ k: 'punch', by: 0 }] : [] }), next * 50 + 40)
+      b.push(snap(next * 50, next * 0.5 - 7, { ev: next % 10 === 0 ? [{ k: 'punch', by: 0, n: 0 }] : [] }), next * 50 + 40)
       next++
     }
     const v = b.view(t)

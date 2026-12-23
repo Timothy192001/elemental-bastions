@@ -13,6 +13,8 @@
 // The brain takes its list of moves, so the same one drives the water fighter and, in the balance runs, a fighter
 // with all eighteen. It only asks for things (`AiOut`); whoever owns the bodies walks them and presses the moves.
 
+import type { ElementId } from './elements.ts'
+import { blowGap, nextBlow } from './combo.ts'
 import { BEND_MOVES, FPS, WALL_MOVES, markDelay, markFrame, type BendMark, type BendMoveId } from './bending-moves.ts'
 import { COMBO } from './bending-combos.ts'
 import { FOLLOWS } from './bending-follow.ts'
@@ -38,6 +40,8 @@ export interface AiSide {
   /** seconds of stun left */
   stun: number
   bend: BendState
+  /** what it bends (its chain's time); earth unless told */
+  el?: ElementId
 }
 
 export interface AiView {
@@ -124,15 +128,15 @@ export interface BendAiTune {
 export const BEND_AI: Record<Difficulty, BendAiTune> = {
   recruit: {
     react: [0.32, 0.52], read: 0.15, answer: 0.4, learn: 0.15, slip: 0.2, respect: 0.3, gap: [0.9, 2], least: 1.3, patience: [0.6, 1.45], follow: 0.15, chain: 1,
-    open: [0.9, 1.4], free: [0.9, 1.2], noise: 0.8, keep: 8, wall: 0.3, cover: 0.5, block: 0.3, fists: 0.65, blows: [1, 2], pace: [0.3, 0.6],
+    open: [0.9, 1.4], free: [0.9, 1.2], noise: 0.8, keep: 8, wall: 0.3, cover: 0.5, block: 0.3, fists: 0.75, blows: [1, 3], pace: [0.3, 0.6],
   },
   samurai: {
     react: [0.2, 0.34], read: 0.32, answer: 0.52, learn: 0.4, slip: 0.1, respect: 0.65, gap: [0.35, 1.2], least: 0.95, patience: [0.8, 2], follow: 0.55, chain: 2,
-    open: [0.5, 0.8], free: [0.6, 0.95], noise: 0.5, keep: 14, wall: 0.55, cover: 0.5, block: 0.25, fists: 0.65, blows: [1, 3], pace: [0.45, 0.85],
+    open: [0.5, 0.8], free: [0.6, 0.95], noise: 0.5, keep: 14, wall: 0.55, cover: 0.5, block: 0.25, fists: 0.75, blows: [2, 4], pace: [0.45, 0.85],
   },
   shogun: {
     react: [0.15, 0.24], read: 0.55, answer: 0.72, learn: 0.7, slip: 0.06, respect: 0.85, gap: [0.15, 0.8], least: 0.75, patience: [0.6, 1.8], follow: 0.8, chain: 3,
-    open: [0.25, 0.45], free: [0.4, 0.65], noise: 0.3, keep: 18, wall: 0.75, cover: 0.3, block: 0.25, fists: 0.65, blows: [2, 3], pace: [0.6, 1],
+    open: [0.25, 0.45], free: [0.4, 0.65], noise: 0.3, keep: 18, wall: 0.75, cover: 0.3, block: 0.25, fists: 0.75, blows: [3, 5], pace: [0.6, 1],
   },
 }
 
@@ -229,6 +233,9 @@ export interface BendAi {
   /** punches left in this exchange, and seconds until the next */
   blows: number
   punchT: number
+  /** its last blow of the chain, and when that began */
+  blow: number
+  blowAt: number
   /** when it last used each move, and its fists */
   used: Partial<Record<BendMoveId | 'fists', number>>
   last: BendMoveId | null
@@ -282,7 +289,7 @@ export function newBendAi(skill: Difficulty, moves: readonly BendMoveId[], seed:
   const round = rnd() < 0.5 ? 1 : -1
   return {
     skill, tune, moves, home: BEND_HOME, rnd, t: 0, phase: 'measure', phaseT: 0, why: 'none', plan: null, planT: 0, patience: 1, hold: 9, round, sway: round,
-    pace: 0.5, roundT: 1 + rnd(), gapT: 0.7 + lerp(tune.gap, rnd()), leastT: 0, openT: 0, chain: 0, followT: 0, riposte: false, parry: null, blows: 0, punchT: 0, used: {},
+    pace: 0.5, roundT: 1 + rnd(), gapT: 0.7 + lerp(tune.gap, rnd()), leastT: 0, openT: 0, chain: 0, followT: 0, riposte: false, parry: null, blows: 0, punchT: 0, blow: -1, blowAt: -9, used: {},
     last: null, strike: null, freeAt: -1, icedAt: -1, fire: 0, guardT: 0, sent: -1, seen: new Map(), flock: {}, foeSerial: -1, habit: {}, foeAt: -9, beat: 3, punished: -1, went: -1, foeHp: 1, myHp: 1, hx: 0, hz: 1,
     stuckT: 0, lastX: 0, lastZ: 0, clearT: 0, hideX: 0, hideZ: 0, eyes: newBendWorld(seed),
   }
@@ -637,7 +644,7 @@ delete ai.flock[b.id] // (the same move again is something new to see)
   const took = ai.myHp - v.me.hp
   if (took > 1e-6) {
     ai.fire += took
-    if (ai.phase === 'enter' && took > 0.05) enter(ai, v, 'away')
+    if (ai.phase === 'enter' && took > (chaining(ai) ? 0.09 : 0.05)) enter(ai, v, 'away')
   }
   ai.myHp = v.me.hp
   if (ai.strike) {
@@ -676,6 +683,9 @@ function follow(ai: BendAi, v: AiView, riposte: boolean): void {
   ai.followT = rootedFor(v.me.bend) + 0.5
   ai.riposte = riposte
 }
+
+/** Its hands and feet are going, and there are blows left to throw: it stays on them. */
+const chaining = (ai: BendAi): boolean => ai.phase === 'enter' && ai.blows > 0 && ai.t - ai.blowAt < 1
 
 function enter(ai: BendAi, v: AiView, p: AiPhase): void {
   ai.phase = p
@@ -929,7 +939,7 @@ function choosePlan(ai: BendAi, v: AiView): void {
   }
   // someone with nothing else to do up close has less business there
   const near = ai.moves.some((id) => isClose(ai, id)) ? 1 : 0.55
-  weigh('fists', T.fists * near * (0.2 + 0.8 * fresh(ai, 'fists', 10)) * (k.cover ? 0.3 : k.d < 6 ? 1 : 0.8))
+  weigh('fists', T.fists * near * (0.2 + 0.8 * fresh(ai, 'fists', 6)) * (k.cover ? 0.3 : k.d < 6 ? 1 : 0.8))
   ai.plan = best
   ai.planT = 0
   ai.patience = lerp(T.patience, ai.rnd())
@@ -993,7 +1003,11 @@ function attack(ai: BendAi, v: AiView, danger: Danger | null, out: AiOut): void 
     }
     if (ai.blows > 0) {
       out.punch = true
-      ai.punchT = 0.44
+      // on in the chain: hands, feet, and if it gets that far the finisher
+      ai.blow = nextBlow(me.el ?? 'earth', ai.blow, ai.t - ai.blowAt)
+      ai.blowAt = ai.t
+      ai.punchT = blowGap(me.el ?? 'earth', ai.blow) + 0.02
+      ai.phaseT = Math.max(ai.phaseT, 1.2) // (time for the next one)
       if (--ai.blows <= 0) {
         // out again, and often with something to remember it by
         if (ai.rnd() < T.follow) follow(ai, v, false)
@@ -1003,6 +1017,7 @@ function attack(ai: BendAi, v: AiView, danger: Danger | null, out: AiOut): void 
       return
     }
   }
+  if (chaining(ai) && k.d < 3.2) return
   if (ai.leastT > 0 || ai.openT > 0) return
 
   // in the ice: the hardest thing that gets there before they are out, or else in with the fists
@@ -1170,7 +1185,9 @@ function walk(ai: BendAi, v: AiView, danger: Danger | null, dt: number, out: AiO
     wz = -danger.dx * k
     go = 1
   } else if (ai.phase === 'enter') {
-    swing(ai.hold, 0.8, 0.25, 1)
+    // (a blow knocks them back a step: it goes after them)
+    if (chaining(ai)) swing(1.2, 0.5, 0, 1)
+    else swing(ai.hold, 0.8, 0.25, 1)
     out.sprint = d > ai.hold + 1
   } else if (ai.phase === 'away') {
     swing(10.5, 2, 0.6, 1)

@@ -7,9 +7,9 @@ export const DUEL_LOOK = {
   blast: 1.4,
   /** the punch / kick burst's particles */
   burst: 1.4,
-  /** a blast where each combo hit lands, by hit (0..3); kicks are bigger */
-  hit: [0.45, 0.5, 0.65, 1.15] as readonly number[],
-  /** a combo blast only from this hit on (0..3), or any kick; and at most one a fighter every `gap` s (lag fix 15 Dec) */
+  /** a blast where each combo hit lands, by hit (0..4); kicks are bigger */
+  hit: [0.45, 0.5, 0.6, 0.65, 1.15] as readonly number[],
+  /** a combo blast only from this hit on (0..4), or any kick; and at most one a fighter every `gap` s (lag fix 15 Dec) */
   fromHit: 2,
   gap: 0.4,
   /** a melee blast's flash ball (share): small, so the two fighters are never hidden */

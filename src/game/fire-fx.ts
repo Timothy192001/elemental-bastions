@@ -12,9 +12,9 @@ export type FireTier = 'low' | 'medium' | 'high'
 export type BladeFx = 'embers' | 'sparks' | 'tip' | 'ring'
 
 export const FIRE = {
-  // Combo cut by cut (COMBOS.fire): 1 diagonal = ember trail, 2 reverse = sparks off the edge,
-  // 3 thrust = the tip glows orange, 4 spin = a ring of flame at waist height.
-  blade: ['embers', 'sparks', 'tip', 'ring'] as readonly BladeFx[],
+  // Blow by blow (COMBOS.fire): 1 jab = ember trail, 2 cross = sparks, 3 roundhouse = the foot glows orange,
+  // 4 spinning heel = embers again, 5 jumping spin kick = a ring of flame at waist height.
+  blade: ['embers', 'sparks', 'tip', 'embers', 'ring'] as readonly BladeFx[],
   // Blade effects show from this long before the cut connects until this long after.
   bladeLead: 0.08,
   bladeTail: 0.16,

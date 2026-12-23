@@ -264,13 +264,13 @@ const SEQUENCES = {
       const pick = () => h.combatLog(true).filter((e) => ['empower', 'hit', 'surge'].includes(e.kind)).map((e) => `${e.t}s ${e.kind}${e.dmg !== undefined ? ' ' + e.dmg : ''}${e.note ? ' ' + e.note : ''}`)
       h.labSurge(100)
       const e0 = h.kitInfo ? h.kitInfo().energy : null
-      h.labMove('attack', 'tech1')
+      h.trial2Press('slab-shot')
       h.advanceSim(2.5)
       const plain = pick()
       h.advanceSim(3)
       h.press('surge', 0.05, 0.5)
       h.advanceSim(0.2)
-      h.labMove('attack', 'tech1')
+      h.trial2Press('slab-shot')
       h.advanceSim(2.5)
       const emp = pick()
       return { plain, emp, surge: h.combatInfo().player.surge, e0, info: h.combatInfo() }

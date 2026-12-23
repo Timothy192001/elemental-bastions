@@ -7,6 +7,8 @@ function simpleControls(): boolean {
   return getSettings().simpleControls
 }
 type TutorialOptions = {
+  /** the mode has the new fighting: its chapter is a button away */
+  fight?: boolean
   touch: boolean
   art: string
   accent: string
@@ -300,7 +302,7 @@ export function showTutorial(opts: TutorialOptions): void {
   const row = document.createElement('div')
   row.className = 'ebt-row'
   row.append(gotIt)
-  if (!opts.own) row.append(chapter)
+  if (!opts.own || opts.fight) row.append(chapter)
   card.append(title, lines, row)
   overlay.append(card)
   document.body.append(overlay)

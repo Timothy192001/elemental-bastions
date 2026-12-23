@@ -13,7 +13,7 @@ import { gameShelf, wearMotion, type LibraryShelf, type Wardrobe } from './motio
 import { pickCharacter, type Wearer } from './motion-cast.ts'
 import { showCue, type CueKit } from './motion-cues.ts'
 import type { MotionDrive } from './motion-drive.ts'
-import { MarkWatch, cueOf, type Cue, type CueSpot } from './motion-hooks.ts'
+import { MarkWatch, cueOf, ownCue, type Cue, type CueSpot } from './motion-hooks.ts'
 import { isRole, type ExtraId, type RoleId } from './motion-roles.ts'
 import type { FullLibrary } from './motion-library.ts'
 import { forgeBody, forgeBook, forgeManifest, forgeReady, forgeRest, forgeSources, forgeStatus, forgeWorn, loadForge, onForge } from './motion-loader.ts'
@@ -171,11 +171,11 @@ export class MotionStage {
     w.step(clip, t, (mark, of) => {
       // (a stand-in's marks are only the library's own timing: the game shows its moves' effects itself)
       const cue = of.from === 'made' ? null : cueOf(mark.name)
-      if (cue) this.show(cap, cue, yaw)
+      if (cue) this.show(cap, cue, yaw, m.element)
     })
   }
 
-  private show(cap: Captain, cue: Cue, yaw: number): void {
+  private show(cap: Captain, cue: Cue, yaw: number, el: ElementId): void {
     AT.set(0, 0, 0)
     let n = 0
     for (const p of PARTS[cue.spot]) {
@@ -190,7 +190,7 @@ export class MotionStage {
     else if (cue.kind === 'swish') h.swish(cap, x, y, z, cue.size)
     else if (cue.kind === 'shake') h.shake(x, z, cue.size)
     else if (cue.kind === 'stop') h.stop(cap, cue.size)
-    else if (cue.kind !== 'column' || !h.column(cap)) showCue(h.kit, cue.kind, x, y, z, h.ground(x, z), yaw, cue.size)
+    else if (cue.kind !== 'column' || !h.column(cap)) showCue(h.kit, ownCue(cue.kind, el), x, y, z, h.ground(x, z), yaw, cue.size)
   }
 
   private wardrobe(id: string | null): Wardrobe {

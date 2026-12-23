@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { COMBOS, COMBO_TUNING, FLARE, cancelCombo, flareCancel, comboActive, comboConnected, makeCombo, resetCombo, stepCombo, type ComboState } from './combo.ts'
+import { COMBO_LAST, COMBOS, blowGap, chainStep, isKick, nextBlow, COMBO_TUNING, FLARE, cancelCombo, flareCancel, comboActive, comboConnected, makeCombo, resetCombo, stepCombo, type ComboState } from './combo.ts'
+import { HIT_PAUSE, HIT_STOP, HIT_STOP_MAX } from './assist.ts'
 import { ORDER } from './elements.ts'
 
 const DT = 1 / 60
@@ -21,26 +22,51 @@ function run(c: ComboState, hits: (typeof COMBOS)['earth'], seconds: number, pre
 // --- Tables ---
 for (const id of ORDER) {
   const hits = COMBOS[id]
-  assert.equal(hits.length, 4, `${id}: four hits`)
+  assert.equal(hits.length, COMBO_LAST + 1, `${id}: five hits`)
   for (const h of hits) {
     assert.ok(h.hitAt > 0 && h.hitAt < h.dur, `${id} ${h.kind}: connects inside the hit`)
     assert.ok(h.damage > 0 && h.move > 0 && h.move <= 1, `${id} ${h.kind}: sane numbers`)
   }
-  const fin = hits[3]
-  assert.ok(hits.slice(0, 3).every((h) => h.damage < fin.damage), `${id}: the finisher hits hardest`)
+  const fin = hits[COMBO_LAST]
+  assert.ok(hits.slice(0, COMBO_LAST).every((h) => h.damage < fin.damage), `${id}: the finisher hits hardest`)
   assert.ok(new Set(hits.map((h) => h.kind)).size >= 3, `${id}: the cuts look different`)
   // Damage per second over a full chain stays close to the element's old single swing.
   const time = hits.reduce((s, h) => s + h.dur, 0) + COMBO_TUNING.finisherRecover
   const dps = hits.reduce((s, h) => s + h.damage, 0) / time
   assert.ok(dps > 1.3 && dps < 2.3, `${id}: combo dps multiplier ${dps.toFixed(2)} in range`)
 }
-assert.equal(COMBOS.earth[3].kind, 'slam', 'Earth ends in a ground slam')
-assert.ok(COMBOS.earth[3].minDot <= -1, 'the slam hits all around')
-assert.equal(COMBOS.fire[3].kind, 'spin', 'Fire ends in a spin')
-assert.ok(COMBOS.fire[3].minDot <= -1 && COMBOS.fire[3].burn > 1, 'the spin hits all around and burns longer')
-assert.ok(COMBOS.air[3].launch > 0, 'Air ends in an aerial finisher')
-assert.equal(COMBOS.water[3].kind, 'sweep', 'Water ends in a sweep')
-assert.ok(COMBOS.water[3].minDot < 0 && COMBOS.water[3].slow > 1, 'the sweep is very wide and slows longer')
+// fists and kicks mixed, in every element; a kick stops the world longer than a fist, the finisher longest of all
+for (const id of ORDER) {
+  const hits = COMBOS[id]
+  const kicks = hits.filter((h) => h.limb === 'foot').length
+  assert.ok(kicks >= 2 && kicks <= 3, `${id}: ${kicks} kicks among five`)
+  assert.equal(hits[0].limb, 'fist', `${id}: opens with a hand`)
+  assert.equal(isKick(id, 2), hits[2].limb === 'foot')
+  const chain = hits.slice(0, COMBO_LAST)
+  for (const h of chain) {
+    assert.ok(h.stop >= HIT_STOP.light && h.stop < HIT_PAUSE.big, `${id} ${h.kind}: a short stop`)
+    assert.ok(h.limb === 'fist' || h.stop > hits[0].stop, 'a kick bites longer')
+  }
+  assert.ok(hits[COMBO_LAST].stop >= HIT_PAUSE.big && hits[COMBO_LAST].stop <= HIT_STOP_MAX, `${id}: the finisher always stops the world`)
+}
+// one at a time (bots): the chain climbs and, from three on, ends in the finisher
+assert.deepEqual([4, 3, 2, 1, 0].map((left) => chainStep(5, left)), [0, 1, 2, 3, COMBO_LAST])
+assert.deepEqual([2, 1, 0].map((left) => chainStep(3, left)), [0, 1, COMBO_LAST])
+assert.deepEqual([1, 0].map((left) => chainStep(2, left)), [0, 1])
+assert.equal(chainStep(1, 0), 0)
+assert.equal(nextBlow('fire', -1, 0), 0)
+assert.equal(nextBlow('fire', 0, 0.42), 1, 'on in the chain')
+assert.equal(nextBlow('fire', 2, 2), 0, 'too late: from the top')
+assert.equal(nextBlow('fire', COMBO_LAST, 0.1), 0, 'after the finisher, from the top')
+assert.ok(blowGap('earth', COMBO_LAST) > COMBOS.earth[COMBO_LAST].dur)
+
+assert.equal(COMBOS.earth[COMBO_LAST].kind, 'slam', 'Earth ends in a ground slam')
+assert.ok(COMBOS.earth[COMBO_LAST].minDot <= -1, 'the slam hits all around')
+assert.equal(COMBOS.fire[COMBO_LAST].kind, 'spin', 'Fire ends in a spin')
+assert.ok(COMBOS.fire[COMBO_LAST].minDot <= -1 && COMBOS.fire[COMBO_LAST].burn > 1, 'the spin hits all around and burns longer')
+assert.ok(COMBOS.air[COMBO_LAST].launch > 0, 'Air ends in an aerial finisher')
+assert.equal(COMBOS.water[COMBO_LAST].kind, 'sweep', 'Water ends in a sweep')
+assert.ok(COMBOS.water[COMBO_LAST].minDot < 0 && COMBOS.water[COMBO_LAST].slow > 1, 'the sweep is very wide and slows longer')
 const avg = (id: keyof typeof COMBOS) => COMBOS[id].reduce((s, h) => s + h.dur, 0)
 assert.ok(avg('air') < avg('fire') && avg('fire') < avg('water') && avg('water') < avg('earth'), 'Air fastest, Earth slowest')
 
@@ -49,11 +75,11 @@ assert.ok(avg('air') < avg('fire') && avg('fire') < avg('water') && avg('water')
   const hits = COMBOS.fire
   const c = makeCombo()
   const total = hits.reduce((s, h) => s + h.dur, 0)
-  const r = run(c, hits, total + 0.05, () => true)
-  assert.deepEqual(r.started, [0, 1, 2, 3], 'held: all four hits start in order')
-  assert.deepEqual(r.connected, [0, 1, 2, 3], 'each hit connects once')
+  const r = run(c, hits, total + 0.12, () => true)
+  assert.deepEqual(r.started, [0, 1, 2, 3, 4], 'held: all five hits start in order')
+  assert.deepEqual(r.connected, [0, 1, 2, 3, 4], 'each hit connects once')
   assert.ok(!comboActive(c) && c.recoverT > 0, 'rest after the finisher')
-  const again = run(c, hits, COMBO_TUNING.finisherRecover + 0.05, () => true)
+  const again = run(c, hits, COMBO_TUNING.finisherRecover + 0.02, () => true)
   assert.deepEqual(again.started, [0], 'a new chain starts from the first hit after the rest')
 }
 
@@ -131,8 +157,8 @@ assert.ok(avg('air') < avg('fire') && avg('fire') < avg('water') && avg('water')
   assert.equal(flareCancel(c, hits), true, 'a new combo has its own')
   // never on the finisher
   const f = makeCombo()
-  f.step = 3
-  f.t = hits[3].hitAt + 0.01
+  f.step = COMBO_LAST
+  f.t = hits[COMBO_LAST].hitAt + 0.01
   assert.equal(flareCancel(f, hits), false)
 }
 

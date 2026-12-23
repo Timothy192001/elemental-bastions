@@ -59,7 +59,7 @@ export function initHeavyTouch(): HeavyTouch {
     let id = -1
     let y0 = 0
     punch.addEventListener('pointerdown', (e) => {
-      if (!document.body.classList.contains('eb-simple')) return
+      if (!document.body.classList.contains('eb-simple') && !document.body.classList.contains('eb-bend')) return
       id = e.pointerId
       y0 = e.clientY
     })

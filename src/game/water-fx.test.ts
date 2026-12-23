@@ -10,10 +10,10 @@ const close = (a: number, b: number, eps = 1e-6) => Math.abs(a - b) <= eps
 
 // one blade effect per combo cut, in the plan's order
 assert.equal(WATER.blade.length, COMBOS.water.length)
-assert.deepEqual([0, 1, 2, 3].map(bladeFx), ['ribbon', 'curl', 'fling', 'wave'])
-assert.deepEqual(COMBOS.water.map((h) => h.kind), ['horizontal', 'backhand', 'overhead', 'sweep'])
+assert.deepEqual([0, 1, 2, 3, 4].map(bladeFx), ['ribbon', 'curl', 'fling', 'curl', 'wave'])
+assert.deepEqual(COMBOS.water.map((h) => h.kind), ['horizontal', 'backhand', 'horizontal', 'backhand', 'sweep'])
 // the finisher slows (the wave that sends people stumbling through water)
-assert.ok(COMBOS.water[3].slow > 0)
+assert.ok(COMBOS.water[4].slow > 0)
 
 // the blade effect shows round each cut's hit, not for the whole swing
 for (const h of COMBOS.water) {

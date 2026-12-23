@@ -36,6 +36,7 @@ const MOVES = [
     }, process.env.QUALITY || 'medium')
     await p.goto(`http://127.0.0.1:${PORT}/`, { timeout: 180000 })
     await p.waitForFunction(() => window.__bastions, null, { timeout: 300000 })
+    await p.evaluate(() => window.__bastions.openBending(false)) // the older kit's buttons (the player's own are Trial 2's now: every-mode.cjs)
     // the mode-first menu (merged from main): pick the side through the hook
   await p.waitForFunction((e) => !!window.__bastions && window.__bastions.menuSide(e), el, { timeout: 180000, polling: 200 })
     await p.click('.ebq-start', { timeout: 180000 })
