@@ -116,6 +116,10 @@ function icon(id: BendMoveId | BendFamily): string {
 /** The three tabs' places on a phone (named after the first kit's groups). */
 const TAB_SPOT = ['earth', 'stone', 'water'] as const
 
+/** The few names too long for the strip too. `\u00ad`: where a word may break on a small one. */
+const STRIP: Partial<Record<BendMoveId, string>> = {
+  'fire-roundhouse': 'Round\u00adhouse', 'fire-combustion': 'Combus\u00adtion', 'air-crescent': 'Crescent Kick', 'air-double': 'Double Kick', 'air-deflect': 'Deflect', 'air-shield': 'Shield',
+}
 /** Names that fit a thumb button (the strip has room for the whole name). */
 const SHORT: Partial<Record<BendMoveId, string>> = {
   'fire-wall': 'Fire Wall', 'fire-spin': 'Spin Kick', 'fire-barrage': 'Barrage', 'fire-finisher': 'Dragon', 'air-shield': 'Shield', 'air-double': 'Double Kick', 'air-crescent': 'Crescent',
@@ -429,7 +433,7 @@ export class BendHud {
       document.head.appendChild(st)
     }
     const cell = (id: BendMoveId): string =>
-      `<div class="ebe-cell" data-move="${id}"><div class="ebe-ic"><div class="ebe-pic">${icon(id)}</div>${ring(40, 40, 12, 3)}<span class="ebe-sec"></span></div><kbd></kbd><em></em><span class="ebe-name">${BEND_MOVES[id].name}</span></div>`
+      `<div class="ebe-cell" data-move="${id}"><div class="ebe-ic"><div class="ebe-pic">${icon(id)}</div>${ring(40, 40, 12, 3)}<span class="ebe-sec"></span></div><kbd></kbd><em></em><span class="ebe-name">${STRIP[id] ?? BEND_MOVES[id].name}</span></div>`
     const group = (f: BendFamily): string =>
       `<div class="ebe-group ebe-${f}" data-family="${f}"><div class="ebe-head">${icon(f)}${FAMILY_NAME[f]}<kbd hidden></kbd>${stancesOf(this.kit).includes(f as BendStance) ? '<span class="ebe-sw"></span>' : ''}</div>${familyMoves(f).map(cell).join('')}</div>`
     this.root = document.createElement('div')

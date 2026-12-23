@@ -633,7 +633,7 @@ export class BendFlowVisuals implements BendLook {
   /** A crooked line of light, another one each frame. */
   private jag(ax: number, ay: number, az: number, bx: number, by: number, bz: number, thick: number, alpha: number): void {
     const parts = 5
-    const stray = Math.min(0.5, Math.hypot(bx - ax, by - ay, bz - az) * 0.12)
+    const stray = Math.min(0.9, Math.hypot(bx - ax, by - ay, bz - az) * 0.12)
     let x = ax, y = ay, z = az
     for (let i = 1; i <= parts; i++) {
       const u = i / parts
@@ -698,7 +698,7 @@ export class BendFlowVisuals implements BendLook {
     const r = t.r * (0.7 + 0.3 * up) * (1 + gone * 0.7)
     const a = (spark ? 0.3 : hot ? 0.75 : 0.95) * up
     for (let i = 0; i < 2; i++)
-      this.shapes[TUBE].add(this.at(t.x, g + t.y - 0.05, t.z, 0, -Math.PI / 2, 0, 1, 1, t.high * up * (1 + i * 0.12)), hot ? 0 : 1, a, t.id + i * 9, r * (0.8 + i * 0.12), r * (1.05 + i * 0.12), i ? -6 : 8, gone)
+      this.shapes[TUBE].add(this.at(t.x, g + t.y - 0.05, t.z, 0, -Math.PI / 2, 0, 1, 1, t.high * up * (1 + i * 0.12)), spark ? 2 : hot ? 0 : 1, a, t.id + i * 9, r * (0.8 + i * 0.12), r * (1.05 + i * 0.12), i ? -6 : 8, gone)
     if (gone > 0) return
     if (spark) {
       const w = Math.random() * TAU, v = w + 0.9 + Math.random() * 0.8
