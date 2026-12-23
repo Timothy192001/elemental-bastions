@@ -1,0 +1,211 @@
+// Rings of pressed air, fire and sparks that run out from a blow: flat on the ground, or facing the way it went. One
+// instanced mesh for all of them (one draw call, one program), in the scene from the start and empty until one is asked for.
+import * as THREE from 'three'
+import { FLOW_GLSL, OVER_AND_GLOW, noiseUniform } from './element-glsl.ts'
+import { surfaceAt } from './terrain.ts'
+
+const MAX = 48
+export const [SHOCK_FIRE, SHOCK_AIR, SHOCK_SPARK] = [0, 1, 2]
+
+export interface Shock {
+  el: number
+  x: number
+  y: number
+  z: number
+  /** lying on the ground, or upright across `yaw` */
+  flat: boolean
+  yaw: number
+  r0: number
+  r1: number
+  life: number
+  k: number
+  /** 0 a ring that runs out, 1 light lying on the ground */
+  glow: boolean
+  /** seconds before it starts */
+  wait: number
+}
+
+const VERT = /* glsl */ `
+  attribute vec4 aLook; // element, brightness, seed, glow
+  attribute float aAge;
+  attribute float aLay; // how much nearer than it is it counts as (m)
+  varying vec2 vP;
+  varying vec4 vL;
+  varying float vAge;
+  void main() {
+    vP = position.xy;
+    vL = aLook;
+    vAge = aAge;
+    vec4 mv = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+    gl_Position = projectionMatrix * mv;
+    // what lies on the ground is a flat disc and the ground is not: it is measured a little nearer than it is, so a rise
+    // in the ground does not cut it off
+    mv.xyz *= 1.0 - min(0.5, aLay / length(mv.xyz));
+    vec4 near = projectionMatrix * mv;
+    gl_Position.z = near.z / near.w * gl_Position.w;
+  }`
+
+const FRAG = /* glsl */ `
+  uniform float uTime;
+  varying vec2 vP;
+  varying vec4 vL;
+  varying float vAge;
+  ${FLOW_GLSL}
+  void main() {
+    float r = length(vP);
+    if (r > 1.0) discard;
+    float el = vL.x;
+    if (vL.w > 0.5) {
+      float g = (1.0 - r) * (1.0 - r);
+      vec3 c = el > 1.5 ? vec3(0.22, 0.75, 1.5) : vec3(1.25, 0.42, 0.07);
+      gl_FragColor = vec4(c * g * vL.y, 0.0);
+      return;
+    }
+    float ang = atan(vP.y, vP.x) * 0.159155;
+    vec4 a = ebNoise(vec2(ang * 2.0 + vL.z, r * 0.35 - vAge * 0.5));
+    vec4 b = ebNoise(vec2(ang * 3.0 - vL.z, r * 0.9 - vAge * 1.4 + 0.37));
+    float left = 1.0 - vAge;
+    // the front: thin and hard outside, dragging a tail behind it that thins out with age
+    bool wind = el > 0.5 && el < 1.5;
+    float front = 0.86 - (a.r - 0.5) * (wind ? 0.07 : 0.2) - (wind ? 0.0 : (b.g - 0.5) * 0.22);
+    float back = front - r;
+    float cut = smoothstep(-0.03, 0.0, back);
+    float line = cut * smoothstep((wind ? 0.13 : 0.09) * left + 0.02, 0.0, back);
+    float tail = cut * smoothstep(0.62, 0.0, back) * smoothstep(0.42, 0.8, b.r * 0.6 + a.g * 0.6 - vAge * 0.15);
+    if (el < 0.5) {
+      line *= 0.45 + b.r * 0.75;
+      float k = clamp(line * 0.75 + tail * (0.35 + b.g * 0.5) * left, 0.0, 1.0);
+      float al = clamp(line + tail * 0.9, 0.0, 1.0) * smoothstep(0.0, 0.3, left) * vL.y;
+      gl_FragColor = vec4(ebFire(k) * al, al * 0.8);
+    } else if (el < 1.5) {
+      // pressed air: a white edge, a cool shade right behind it, streaks blown outward
+      float streak = smoothstep(0.6, 0.97, ebNoise(vec2(ang * 9.0 + vL.z, r * 0.3 - vAge * 0.6)).b);
+      float al = clamp(line * 0.95 + tail * 0.34 + streak * cut * smoothstep(0.7, 0.05, back) * 0.6, 0.0, 1.0) * left * vL.y;
+      gl_FragColor = vec4(ebWind(clamp(line + streak * 0.8, 0.0, 1.0)) * al, al * 0.85);
+    } else {
+      float vein = smoothstep(0.7, 0.97, ebNoise(vec2(ang * 3.0, r * 0.5 + floor(uTime * 24.0) * 0.193)).b) * cut * smoothstep(0.8, 0.0, back);
+      float k = clamp(line + vein, 0.0, 1.0);
+      float al = clamp(line + vein + tail * 0.22, 0.0, 1.0) * left * vL.y;
+      gl_FragColor = vec4(ebBolt(k) * al, al * 0.6);
+    }
+  }`
+
+export class ShockRings {
+  readonly mesh: THREE.InstancedMesh
+  private readonly mat: THREE.ShaderMaterial
+  private readonly look: THREE.InstancedBufferAttribute
+  private readonly age: THREE.InstancedBufferAttribute
+  private readonly lay: THREE.InstancedBufferAttribute
+  private readonly list: (Shock & { t: number; seed: number })[] = []
+  private readonly m = new THREE.Matrix4()
+  private readonly q = new THREE.Quaternion()
+  private readonly p = new THREE.Vector3()
+  private readonly s = new THREE.Vector3()
+  private readonly n = new THREE.Vector3()
+  private readonly ahead = new THREE.Vector3(0, 0, 1)
+  private readonly held: { el: number; x: number; z: number; r: number; k: number }[] = []
+  private time = 0
+
+  constructor(scene: THREE.Scene) {
+    this.mat = new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uNoise: noiseUniform() },
+      vertexShader: VERT,
+      fragmentShader: FRAG,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -4,
+      ...OVER_AND_GLOW,
+    })
+    const geo = new THREE.PlaneGeometry(2, 2)
+    this.look = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4).setUsage(THREE.DynamicDrawUsage)
+    this.age = new THREE.InstancedBufferAttribute(new Float32Array(MAX), 1).setUsage(THREE.DynamicDrawUsage)
+    geo.setAttribute('aLook', this.look)
+    this.lay = new THREE.InstancedBufferAttribute(new Float32Array(MAX), 1).setUsage(THREE.DynamicDrawUsage)
+    geo.setAttribute('aAge', this.age)
+    geo.setAttribute('aLay', this.lay)
+    this.mesh = new THREE.InstancedMesh(geo, this.mat, MAX)
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+    this.mesh.frustumCulled = false
+    this.mesh.count = 0
+    this.mesh.renderOrder = 2
+    scene.add(this.mesh)
+  }
+
+  private push(s: Shock): void {
+    if (this.list.length >= MAX) this.list.shift()
+    this.list.push({ ...s, t: -s.wait, seed: Math.random() * 7 })
+  }
+
+  /** A ring over the ground round (x, z), out to `r`. */
+  ground(el: number, x: number, z: number, r: number, k = 1, life = 0.45, wait = 0): void {
+    this.push({ el, x, y: surfaceAt(x, z) + 0.12, z, flat: true, yaw: 0, r0: r * 0.15, r1: r, life, k, glow: false, wait })
+  }
+
+  /** A ring standing across `yaw`, as a blast leaves the hands or meets something. */
+  facing(el: number, x: number, y: number, z: number, yaw: number, r: number, k = 1, life = 0.32, wait = 0): void {
+    this.push({ el, x, y, z, flat: false, yaw, r0: r * 0.2, r1: r, life, k, glow: false, wait })
+  }
+
+  /** Light that lies on the ground for a moment, on every tier (a real light only reaches some). */
+  light(el: number, x: number, z: number, r: number, k = 1, life = 0.35): void {
+    this.push({ el, x, y: surfaceAt(x, z) + 0.09, z, flat: true, yaw: 0, r0: r, r1: r, life, k, glow: true, wait: 0 })
+  }
+
+  /** Light that lies on the ground under something burning: ask again every frame. */
+  hold(el: number, x: number, z: number, r: number, k = 1): void {
+    if (this.held.length < 16) this.held.push({ el, x, z, r, k })
+  }
+
+  private put(n: number, el: number, x: number, y: number, z: number, r: number, k: number, seed: number, glow: boolean, age: number, lay: number): void {
+    this.q.setFromUnitVectors(this.ahead, this.n)
+    this.mesh.setMatrixAt(n, this.m.compose(this.p.set(x, y, z), this.q, this.s.set(r, r, r)))
+    this.look.setXYZW(n, el, k, seed, glow ? 1 : 0)
+    this.age.setX(n, age)
+    this.lay.setX(n, lay)
+  }
+
+  /** The way the ground faces under a disc of `r` m. */
+  private lie(x: number, z: number, r: number): void {
+    const e = Math.max(0.6, r * 0.6)
+    this.n.set(surfaceAt(x - e, z) - surfaceAt(x + e, z), 2 * e, surfaceAt(x, z - e) - surfaceAt(x, z + e)).normalize()
+  }
+
+  update(dt: number): void {
+    this.time = (this.time + dt) % 600
+    this.mat.uniforms.uTime.value = this.time
+    let n = 0
+    for (const h of this.held) {
+      this.lie(h.x, h.z, h.r)
+      const beat = 0.86 + 0.14 * Math.sin(this.time * 31 + h.x * 3) * Math.sin(this.time * 19 + h.z)
+      this.put(n++, h.el, h.x, surfaceAt(h.x, h.z) + 0.09, h.z, h.r, h.k * beat, 0, true, 0, 0.25 + h.r * 0.12)
+    }
+    this.held.length = 0
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const s = this.list[i]
+      s.t += dt
+      if (s.t >= s.life) {
+        this.list.splice(i, 1)
+        continue
+      }
+      if (s.t < 0 || n >= MAX) continue
+      const u = s.t / s.life
+      const r = s.r0 + (s.r1 - s.r0) * (1 - (1 - u) ** 2.4)
+      if (s.flat) this.lie(s.x, s.z, r)
+      else this.n.set(Math.sin(s.yaw), 0, Math.cos(s.yaw))
+      this.put(n, s.el, s.x, s.y, s.z, r, s.k * (s.glow ? (1 - u) ** 1.5 : 1), s.seed, s.glow, u, s.flat ? 0.25 + r * 0.12 : 0)
+      n++
+    }
+    if (n || this.mesh.count) this.mesh.instanceMatrix.needsUpdate = this.look.needsUpdate = this.age.needsUpdate = this.lay.needsUpdate = true
+    this.mesh.count = n
+  }
+
+  clear(): void {
+    this.list.length = this.held.length = 0
+    this.mesh.count = 0
+  }
+
+  get live(): number {
+    return this.list.length
+  }
+}
