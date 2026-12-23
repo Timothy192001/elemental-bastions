@@ -1,16 +1,11 @@
 import assert from 'node:assert/strict'
-import { FLIGHT_FEEL, bankFor, glideBob, launchSpin, launchWeight, pitchFor, takeoffShare, trailLevel, tumbleAngle } from './flight-feel.ts'
+import { FLIGHT_FEEL, bankFor, glideBob, launchWeight, pitchFor, takeoffShare, trailLevel, tumbleAngle } from './flight-feel.ts'
 
 // take-off: a pose that comes and goes inside 0.2 s
 assert.equal(launchWeight(-0.1), 0)
 assert.equal(launchWeight(FLIGHT_FEEL.takeoff), 0)
 assert.ok(launchWeight(FLIGHT_FEEL.takeoff * 0.4) > 0.6, 'strong in the middle of the take-off')
 assert.equal(takeoffShare(1), 1)
-// Air spins up a whole turn and ends facing the same way; the others do not spin
-assert.equal(launchSpin('jet', 0.1), 0)
-assert.ok(launchSpin('glide', 0.1) > 0)
-assert.ok(Math.abs(launchSpin('glide', FLIGHT_FEEL.takeoff - 1e-6) - Math.PI * 2) < 1e-3)
-assert.equal(launchSpin('glide', FLIGHT_FEEL.takeoff), 0)
 
 // bank: into the turn, capped at 25 degrees, none standing still
 assert.ok(bankFor(1, 12) > 0 && bankFor(-1, 12) < 0, 'banks into the turn')

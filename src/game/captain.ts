@@ -29,7 +29,9 @@ import { STORM, WIND, gustAt } from './wind.ts'
 import { DITHER_GLSL, pickLod, simplifyTo, wantsCrowd, type ClusterInput } from './lod.ts'
 import { dashLean } from './punch-fx.ts'
 import { LANDING, type LandKind, heavyPose } from './landing.ts'
-import { FLIGHT_FEEL, bankFor, glideBob, launchSpin, launchWeight, pitchFor, tumbleAngle } from './flight-feel.ts'
+import { spring } from './bending-cam.ts'
+import { GLIDE, GLIDE_BACK, GLIDE_BACK_ENDS, GLIDE_BACK_WAYS, GLIDE_ENDS, GLIDE_LIMBS, glideBank, glideFlare, glideLimbs, glidePitch } from './glide-pose.ts'
+import { FLIGHT_FEEL, bankFor, glideBob, launchWeight, pitchFor, tumbleAngle } from './flight-feel.ts'
 import { EXPRESSIONS, pickExpression, type ExprShape, type FaceExpr } from './face-expr.ts'
 import { makeIdle, stepIdle, glanceLead } from './idle.ts'
 import { LIFE, blinkGap, breathDepth, breathRate, headLead, persona, postureSway, stepExertion, tiredRun, windedHunch } from './life-motion.ts'
@@ -144,6 +146,10 @@ const UP = new THREE.Vector3(0, 1, 0)
 const _q = new THREE.Quaternion()
 const _q2 = new THREE.Quaternion()
 const _flipQ = new THREE.Quaternion()
+const _glideQ = new THREE.Quaternion()
+const _glideWas = new THREE.Quaternion()
+const _glideBody = new THREE.Quaternion()
+const _glideLeft = new THREE.Vector3()
 const _flipP = new THREE.Quaternion()
 const _flipV = new THREE.Vector3()
 const _flipW = new THREE.Vector3()
@@ -160,7 +166,8 @@ const _eul = new THREE.Euler()
 // `castPace` (how fast a cast clip plays) live in move-anim.ts.
 // Bend-flight body (MASTER_PLAN 2.7): how far the body pitches forward into the flight at full
 // speed (radians), and how much the hanging armour, hair and robes stream back in the airflow.
-export const FLY_TILT: Record<FlightKind, number> = { jet: 0.55, glide: 0.42, spout: 0.12, surf: 0.2 }
+// (the glide lies flat instead: glide-pose.ts)
+export const FLY_TILT: Record<FlightKind, number> = { jet: 0.55, glide: 0, spout: 0.12, surf: 0.2 }
 const FLY_TILT_SPEED = 10 // m/s at which the tilt is full
 const FLY_EASE_IN = 5 // per second: how fast the flight body comes in ...
 const FLY_EASE_OUT = 3 // ... and goes when the flight ends (a smooth drop-out)
@@ -257,6 +264,8 @@ export interface CaptainState {
   /** Step 47: seconds since this flight began (-1 not flying), turning rate (rad/s, + right), seconds since the
    *  flight meter ran out (-1 none: the tumble) */
   flightT: number
+  /** the feet above the ground (m): a glider stands up before it lands (glide-pose.ts) */
+  height: number
   turnRate: number
   tumble: number
   backpedal: boolean
@@ -332,6 +341,7 @@ export function makeCaptainState(): CaptainState {
     dashBack: false,
     twist: 0,
     flightT: -1,
+    height: 0,
     turnRate: 0,
     tumble: -1,
     backpedal: false,
@@ -820,14 +830,17 @@ export class CaptainAnimator {
     return ang
   }
 
+  /** The limbs and the back a flip poses (found on first use). */
+  private openBones(): NonNullable<CaptainAnimator['flipBones']> {
+    const bone = (n: string): THREE.Object3D | null => this.root.getObjectByName(n) ?? null
+    this.flipBones ??= { from: FLIP_LIMBS.map(bone), to: FLIP_ENDS.map(bone), back: ['spine_01', 'spine_02', 'spine_03', 'neck_01', 'Head'].map(bone), fold: FLIP_LIMBS.map(() => null) }
+    return this.flipBones
+  }
+
   /** Turn the body toward the flip's shape, by a share `w`, and the legs by a share `legs`. */
   private openBody(u: number, w: number, legs: number): void {
     if (w < 0.002) return
-    if (!this.flipBones) {
-      const bone = (n: string): THREE.Object3D | null => this.root.getObjectByName(n) ?? null
-      this.flipBones = { from: FLIP_LIMBS.map(bone), to: FLIP_ENDS.map(bone), back: ['spine_01', 'spine_02', 'spine_03', 'neck_01', 'Head'].map(bone), fold: FLIP_LIMBS.map(() => null) }
-    }
-    const { from, to, back, fold } = this.flipBones
+    const { from, to, back, fold } = this.openBones()
     const p = flipPose(this.flipDir, u, this.flipShape)
     this.root.updateMatrixWorld(true)
     const body = this.root.getWorldQuaternion(new THREE.Quaternion())
@@ -840,30 +853,36 @@ export class CaptainAnimator {
       this.turnWorld(b, ahead, -(spine ? p.lean[i] : p.tip / 2) * w)
       if (spine) this.turnWorld(b, up, (p.twist / 3) * w)
     })
+    this.aimLimbs(from, to, p.limbs, body, w, legs, fold)
+  }
+
+  /** Turn each limb by a share `w` (the legs by `legs`) toward the way given for it (`limbs`, x y z after one another, in the
+   *  figure's space). With `fold` the knees also turn to fold the way the shin should go. */
+  private aimLimbs(from: readonly (THREE.Object3D | null)[], to: readonly (THREE.Object3D | null)[], limbs: Float64Array, body: THREE.Quaternion, w: number, legs = w, fold: (THREE.Vector3 | null)[] | null = null): void {
     for (let i = 0; i < from.length; i++) {
       const a = from[i]
       const b = to[i]
-      const part = /arm/.test(FLIP_LIMBS[i]) ? w : legs
+      const part = legs === w || (a && /arm/.test(a.name)) ? w : legs
       if (!a?.parent || !b || part < 0.002) continue
       b.updateWorldMatrix(true, false)
       a.getWorldPosition(_b)
       const now = b.getWorldPosition(_a).sub(_b).normalize()
-      const want = _d.fromArray(p.limbs, i * 3).applyQuaternion(body)
+      const want = _d.fromArray(limbs, i * 3).applyQuaternion(body)
       const turn = _flipQ.setFromUnitVectors(now, want)
       // a knee only folds one way: the thigh turns about its own length until the shin folds back where it should
-      const shin = FLIP_LIMBS[i].startsWith('thigh') ? to[i + 1] : null
+      const shin = fold && a.name.startsWith('thigh') ? to[i + 1] : null
       if (shin) {
         const own = a.getWorldQuaternion(_q2)
         // which way it folds is the skeleton's, seen once where the knee is well bent (in the thigh's own space)
-        if (!fold[i]) {
+        if (!fold![i]) {
           shin.updateWorldMatrix(true, false)
           const back = shin.getWorldPosition(_flipV).sub(b.getWorldPosition(_flipW)).normalize()
           back.addScaledVector(now, -back.dot(now))
-          if (back.length() > 0.3) fold[i] = back.normalize().applyQuaternion(_flipP.copy(own).invert()).clone()
+          if (back.length() > 0.3) fold![i] = back.normalize().applyQuaternion(_flipP.copy(own).invert()).clone()
         }
-        const is = fold[i] && _flipV.copy(fold[i]!).applyQuaternion(own).applyQuaternion(turn)
+        const is = fold![i] && _flipV.copy(fold![i]!).applyQuaternion(own).applyQuaternion(turn)
         if (is) {
-          const wish = _flipW.fromArray(p.limbs, i * 3 + 3).applyQuaternion(body)
+          const wish = _flipW.fromArray(limbs, i * 3 + 3).applyQuaternion(body)
           wish.addScaledVector(want, -wish.dot(want))
           turn.premultiply(_flipP.setFromAxisAngle(want, Math.atan2(_a.crossVectors(is, wish).dot(want), is.dot(wish))))
         }
@@ -875,6 +894,54 @@ export class CaptainAnimator {
     }
   }
 
+  /** Air's glide, the same on every body (glide-pose.ts): lie down on the wind over whatever plays, and stand up again.
+   *  True while there is any of it: `_glideQ` is then the turn, about the hips. */
+  private stepGlide(dt: number, s: CaptainState): boolean {
+    const on = s.alive && s.flying === 'glide' && !s.dodging && !s.pounding && s.dashT < 0 && s.comboStep < 0 && !s.cast && !s.bend && !s.charging && !s.stunned && !s.staggered && s.downT < 0
+    const want = on ? glideFlare(s.height, s.vy) : 0
+    if (this.glideW < 0.002 && want === 0) {
+      this.glideW = this.glideV = this.glideRoll = 0
+      return false
+    }
+    // (a spring: it gathers way and settles, no jerk at either end; on the ground there is no time to lose)
+    const pace = on ? GLIDE.enter : s.grounded ? GLIDE.touch : GLIDE.leave
+    ;[this.glideW, this.glideV] = spring(this.glideW, this.glideV, want, pace, dt)
+    if (this.glideW < 0) this.glideW = this.glideV = 0
+    const w = Math.min(1, this.glideW)
+    this.glideT += dt
+    this.glideRoll += ((on ? glideBank(s.turnRate, s.speed) : 0) - this.glideRoll) * (1 - Math.exp(-FLIGHT_FEEL.bankEase * dt))
+    const bone = (n: string): THREE.Object3D | null => this.root.getObjectByName(n) ?? null
+    this.glideBack ??= { from: GLIDE_BACK.map(bone), to: GLIDE_BACK_ENDS.map(bone) }
+    this.glideArms ??= { from: GLIDE_LIMBS.map(bone), to: GLIDE_ENDS.map(bone) }
+    _glideWas.copy(_e2q) // (turnWorld uses it)
+    this.root.updateMatrixWorld(true)
+    const body = this.root.getWorldQuaternion(_glideBody)
+    const left = _glideLeft.set(1, 0, 0).applyQuaternion(body)
+    this.aimLimbs(this.glideBack.from, this.glideBack.to, GLIDE_BACK_WAYS, body, w)
+    this.turnWorld(this.glideBack.to[4], left, -GLIDE.head * w)
+    this.aimLimbs(this.glideArms.from, this.glideArms.to, glideLimbs(this.glideT, this.glideRoll, this.glideShape), body, w)
+    // pitched forward about the hips, then rolled about the way they fly
+    _glideQ.setFromAxisAngle(_a.set(0, 0, 1), this.glideRoll * w).multiply(_q.setFromAxisAngle(_b.set(1, 0, 0), glidePitch(s.speed, s.vy) * w))
+    _e2q.copy(_glideWas)
+    return true
+  }
+  /** how much of the glide the body has (0..1), how fast that changes, its roll and its clock */
+  private glideW = 0
+  private glideV = 0
+  private glideRoll = 0
+  private glideT = 0
+  private glideArms: { from: (THREE.Object3D | null)[]; to: (THREE.Object3D | null)[] } | null = null
+  private glideBack: { from: (THREE.Object3D | null)[]; to: (THREE.Object3D | null)[] } | null = null
+  private readonly glideShape = new Float64Array(GLIDE_LIMBS.length * 3)
+  /** 0..1: how flat on the wind it lies now. */
+  get gliding(): number {
+    return this.glideW
+  }
+  /** its roll into the turn (radians, + = right side down) */
+  get glideBankNow(): number {
+    return this.glideRoll
+  }
+
   /** The point a flip goes round, in the root's own parent: the middle of the body's weight. */
   private flipMiddle(out: THREE.Vector3): THREE.Vector3 {
     out.copy(this.pivot)
@@ -882,15 +949,27 @@ export class CaptainAnimator {
     return out.multiply(this.root.scale).applyQuaternion(this.root.quaternion).add(this.root.position)
   }
 
-  /** The flip on a body the motion library moves (the others turn in applySpin). */
+  /** The point the glide goes round, in the same space: the hips. */
+  private hipMiddle(out: THREE.Vector3): THREE.Vector3 {
+    return out.copy(this.pivot).multiply(this.root.scale).applyQuaternion(this.root.quaternion).add(this.root.position)
+  }
+
+  /** The flip and the glide on a body the motion library moves (the others turn in applySpin). */
   private flipOver(dt: number, s: CaptainState): void {
-    if (this.stepFlip(dt, s) < 0) return
+    const flips = this.stepFlip(dt, s) >= 0
+    const glides = this.stepGlide(dt, s)
+    if (!flips && !glides) return
     this.rootQ0.copy(this.root.quaternion)
     this.rootP0.copy(this.root.position)
     this.spun = true
-    const pp = this.flipMiddle(_c)
-    this.root.position.copy(pp).add(_d.subVectors(this.rootP0, pp).applyQuaternion(_e2q))
-    this.root.quaternion.premultiply(_e2q)
+    if (flips) this.turnAbout(_e2q, this.flipMiddle(_c))
+    if (glides) this.turnAbout(_glideQ, this.hipMiddle(_c))
+  }
+
+  /** Turn the whole model by `q` round the point `mid` (in the root's own parent), until `unspin`. */
+  private turnAbout(q: THREE.Quaternion, mid: THREE.Vector3): void {
+    this.root.position.sub(mid).applyQuaternion(q).add(mid)
+    this.root.quaternion.premultiply(q)
   }
 
   private driven(dt: number, s: CaptainState, m: MotionDrive): void {
@@ -1892,7 +1971,7 @@ export class CaptainAnimator {
     const fast = Math.min(1, s.speed / FLY_TILT_SPEED)
     // climbing hard (a jet take-off) stands the body up a little; falling out leans it on
     // Step 47: and dives lean further in, climbs lean back
-    const want = FLY_TILT[this.flyKind] * fast * (1 - 0.35 * Math.max(0, Math.min(1, s.vy / 6))) + pitchFor(s.vy) * fast
+    const want = FLY_TILT[this.flyKind] * fast * (1 - 0.35 * Math.max(0, Math.min(1, s.vy / 6))) + (this.flyKind === 'glide' ? 0 : pitchFor(s.vy) * fast)
     // the dash (8.1) leans into a forward burst and back against a backward one, quickly
     const dashing = s.alive && s.dashT >= 0
     // Step 44: a slide leans well back, feet first (procedural: there is no slide clip)
@@ -1936,8 +2015,7 @@ export class CaptainAnimator {
     // Step 47: the take-off pose (0.2 s), the bank into turns, the tumble when the meter runs out, the glide's bob
     const launch = flyOn ? launchWeight(s.flightT) : 0
     const lp = FLIGHT_FEEL.launch[this.flyKind]
-    const spin = flyOn ? launchSpin(this.flyKind, s.flightT) : 0
-    const bankWant = flyOn ? bankFor(s.turnRate, s.speed) : 0
+    const bankWant = flyOn && this.flyKind !== 'glide' ? bankFor(s.turnRate, s.speed) : 0
     this.bank += (bankWant - this.bank) * (1 - Math.exp(-FLIGHT_FEEL.bankEase * dt))
     const tumble = s.alive ? tumbleAngle(s.tumble) : 0
     this.flyClock += dt
@@ -1950,11 +2028,6 @@ export class CaptainAnimator {
       if (this.heavyT >= LANDING.pose.time) this.heavyT = -1
     }
     const lift = bob - lp.drop * launch - LANDING.pose.drop * heavy
-    if (spin) {
-      _q.setFromAxisAngle(_a.set(0, 1, 0), spin)
-      _e2q.multiply(_q)
-      turn = true
-    }
     const pitch = this.flyTilt * (1 - this.bendW) + lp.pitch * launch + tumble + LANDING.pose.lean * heavy
     if (Math.abs(pitch) > 0.002) {
       _q.setFromAxisAngle(_a.set(1, 0, 0), pitch)
@@ -1966,16 +2039,16 @@ export class CaptainAnimator {
       _e2q.multiply(_q)
       turn = true
     }
+    const glides = this.stepGlide(dt, s)
+    if (glides) turn = true
     if (Math.abs(lift) > 0.001) turn = true
     if (!turn) return
     // turn about the hips: new position = pivot + R (old position - pivot), all in the parent's space
     this.rootQ0.copy(this.root.quaternion)
     this.rootP0.copy(this.root.position)
     this.spun = true
-    const p0 = _b.copy(this.rootP0)
-    const pp = over >= 0 ? this.flipMiddle(_c) : _c.copy(this.pivot).multiply(this.root.scale).applyQuaternion(this.rootQ0).add(p0)
-    this.root.position.copy(pp).add(_d.subVectors(p0, pp).applyQuaternion(_e2q))
-    this.root.quaternion.premultiply(_e2q)
+    this.turnAbout(_e2q, over >= 0 ? this.flipMiddle(_c) : this.hipMiddle(_c))
+    if (glides) this.turnAbout(_glideQ, this.hipMiddle(_c))
     if (this.slideW > 0.01) this.root.position.y -= SLIDE_POSE.drop * this.slideW * this.root.scale.y
     if (Math.abs(lift) > 0.001) this.root.position.y += lift * this.root.scale.y
   }
@@ -1987,7 +2060,7 @@ export class CaptainAnimator {
     const e = p.matrixWorld.elements
     const fl = Math.hypot(e[8], e[10]) || 1
     // in flight the full rush of air; on the ground a share of the run (Step 23), eased between
-    const k = HANG_AIR.run + (1 - HANG_AIR.run) * this.flyW
+    const k = HANG_AIR.run + (1 - HANG_AIR.run) * Math.max(this.flyW, this.glideW)
     this.air.set((-e[8] / fl) * s.speed * k, -s.vy * this.flyW, (-e[10] / fl) * s.speed * k)
     // the world wind blows the parts too (the same gusts that bend the grass), and an air hit's gust (6.4)
     this.windT += Math.min(dt, 0.1)
