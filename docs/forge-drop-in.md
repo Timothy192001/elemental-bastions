@@ -131,7 +131,7 @@ manifest has the first word.
 | `Water_Rising_Column` | a water bender's second jump, up a column of water | `column` · `top` |
 | `Match_Intro` | both fighters while Trial 2 counts 3-2-1 | |
 | `Break_Free_Dash` | Break-Free with the stick held to a side (mirrored for the right) | `crack` · `burst` · `land` |
-| `Stone_Aerial_Kick` | the Stone move Flying Kick | `lunge` · `kick` · `down` |
+| `Stone_Aerial_Kick` | the Stone move Flying Kick | `leap` · `kick` · `land` |
 | `Water_Spout` | the Water move Water Spout | `gather` · `swirl` · `spout` · `off` |
 
 Without one of them the bow, the plain Break-Free or a stand-in plays. Any other clip without a role is left alone, and the checker says so.
@@ -153,7 +153,7 @@ Without one of them the bow, the plain Break-Free or a stand-in plays. Any other
 | `ice.spikes` | `gather` · `right` · `left` · `right` |
 | `water.tide.*` | `sphere` (gathers overhead) · `rush` (thrown forward) |
 | `breakfree` | `crack` · `burst` |
-| Flying Kick | `lunge` · `kick` (the foot lands) · `down` |
+| Flying Kick | `leap` · `kick` (the foot lands) · `land` |
 | Water Spout | `gather` · `swirl` · `spout` (it comes up under the foe) · `off` |
 
 ## The second press
