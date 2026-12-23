@@ -102,3 +102,6 @@ Tips:
   for a quick look), then `showcase-cut.sh <dir>` makes `public/loading/` from them.
 - `title-lift.cjs`: the loading screen opening onto the menu and a match, at fixed moments (`OUT=<dir>`,
   `VIEW=844x390`), with PASS / FAIL for the bar, the title and input.
+- `grounding.cjs <label>`: how a fighter stands in each arena in the built game: contact shadows, light, kicked-up ground
+  (`MODES=trial2,trial,duel,siege EL=earth FOE=air ONLY=feet,body,back,away,sprint,pivot,land,down`, `PHONE=1`, `QUALITY=low`,
+  `TOD=night`, `COST=1`, `ROOT=<another build>` for a before picture). A mode takes one to two minutes.

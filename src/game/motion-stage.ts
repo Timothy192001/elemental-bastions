@@ -27,6 +27,8 @@ export interface StageHost {
   ground(x: number, z: number): number
   /** a footfall (`size` 0..1), the rush of a limb through the air, the camera, the held breath of a hard blow */
   step(cap: Captain, x: number, z: number, size: number): void
+  /** dust a body raises by running, landing or falling, not by a move of its element */
+  dust(cap: Captain, role: string, x: number, z: number, size: number): void
   swish(cap: Captain, x: number, y: number, z: number, size: number): void
   shake(x: number, z: number, size: number): void
   stop(cap: Captain, size: number): void
@@ -194,11 +196,11 @@ export class MotionStage {
     w.step(clip, t, (mark, of) => {
       // (a stand-in's marks are only the library's own timing: the game shows its moves' effects itself)
       const cue = of.from === 'made' ? null : cueOf(mark.name)
-      if (cue) this.show(cap, cue, yaw, m.element)
+      if (cue) this.show(cap, cue, yaw, m.element, of.role ?? '')
     })
   }
 
-  private show(cap: Captain, cue: Cue, yaw: number, el: ElementId): void {
+  private show(cap: Captain, cue: Cue, yaw: number, el: ElementId, role: string): void {
     AT.set(0, 0, 0)
     let n = 0
     for (const p of PARTS[cue.spot]) {
@@ -210,6 +212,7 @@ export class MotionStage {
     const { x, y, z } = AT.divideScalar(n)
     const h = this.host
     if (cue.kind === 'step') h.step(cap, x, z, cue.size)
+    else if (cue.kind === 'dust' && !/^(earth|water|fire|air)\./.test(role)) h.dust(cap, role, x, z, cue.size)
     else if (cue.kind === 'swish') h.swish(cap, x, y, z, cue.size)
     else if (cue.kind === 'shake') h.shake(x, z, cue.size)
     else if (cue.kind === 'stop') h.stop(cap, cue.size)

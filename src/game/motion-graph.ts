@@ -55,7 +55,7 @@ export const GRAPH = {
   /** the look: how much of the way the head is off is put right, how far head, neck and chest go (radians), how quickly */
   look: { keep: 0.8, neck: 0.4, turn: 1.15, up: 0.6, chest: 0.3, chestFrom: 0.55, ease: 0.16 },
   /** at rest: a breath (s, radians), the weight going from leg to leg (s, metres) */
-  breath: { time: 3.7, chest: 0.02, shoulders: 0.026, sway: 8.3, hips: 0.02, roll: 0.018 },
+  breath: { time: 3.7, chest: 0.027, shoulders: 0.034, sway: 8.3, hips: 0.02, roll: 0.018 },
   /** a blow on a guard: how it gives way and shakes back (rad/s, damping, radians at full strength, metres) */
   shudder: { speed: 19, damp: 0.34, kick: 3.1, back: 0.03 },
   /** a guard that came as one raise-and-lower: seconds of its clip it takes to come up, how far and how slowly it sways
@@ -1458,6 +1458,8 @@ class Graph implements FullGraph {
     if (calm > 0.01) {
       const b = breathAt(this.breathT / R.time) * calm * (1 + FOLLOW.effort.deep * worn)
       turnBone(p, BONE.spine3, 1, 0, 0, -b * R.chest)
+      // the chest fills under a head that stays level
+      turnBone(p, BONE.neck, 1, 0, 0, b * R.chest * 0.8)
       turnBone(p, BONE.clavL, 0, 0, 1, b * R.shoulders)
       turnBone(p, BONE.clavR, 0, 0, 1, -b * R.shoulders)
       if (!moving && !this.air && !this.over.on) {
