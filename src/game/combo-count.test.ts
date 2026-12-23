@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { COMBOS, COMBO_LAST, COMBO_TUNING, blowGap } from './combo.ts'
-import { COUNT, countAlpha, countHit, countLeft, countRank, dropCount, newCount, stepCount } from './combo-count.ts'
+import { COUNT, countAlpha, countHit, countLeft, countRank, countWord, dropCount, newCount, stepCount } from './combo-count.ts'
 import { ORDER } from './elements.ts'
 
 const c = newCount()
@@ -16,9 +16,11 @@ stepCount(c, COUNT.window / 2)
 assert.ok(Math.abs(countLeft(c) - 0.5) < 1e-9)
 countHit(c, 9, true, 3)
 assert.deepEqual([c.hits, c.damage, c.finisher], [5, 19, true])
+assert.equal(countWord(c), 'Finisher!')
 // it runs out, fades and starts again from one
 stepCount(c, COUNT.window + 0.01)
 assert.ok(c.over === 0 && countLeft(c) === 0)
+assert.equal(countWord(c), '19 damage')
 stepCount(c, COUNT.fade / 2)
 assert.ok(countAlpha(c) > 0 && countAlpha(c) < 1)
 stepCount(c, COUNT.fade)

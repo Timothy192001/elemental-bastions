@@ -1,14 +1,13 @@
 import * as THREE from 'three'
-import { HIT_PAUSE, HIT_STOP, HIT_STOP_MAX, stopAllowed } from './assist.ts' // combat-depth 16
+import { HIT_PAUSE, HIT_STOP_MAX, stopAllowed } from './assist.ts' // combat-depth 16
 import { shakes, stackTrauma } from './camera.ts'
+import { HIT_FEEL, KICK, addKick, holdFor, impulse, settle, stopSpeed, type HitTier } from './hit-feel.ts'
 
 const TRAUMA_DECAY_PER_SEC = 1.5
 const MAX_TRAUMA = 1.0
 const MAX_HIT_STOP_SEC = HIT_STOP_MAX // combat-depth 16: the D3 table's cap (assist.ts), was 0.12
-const HIT_STOP_TIME_SCALE = HIT_PAUSE.scale // smoothness pass (Tim 12 Dec): was 0.05, a near freeze
 const MAX_SHAKE_OFFSET = 0.35
 const MAX_SHAKE_ROLL_DEG = 3.0
-const REDUCED_MOTION_SHAKE_SCALE = 0.3
 const BUZZ_MIN_INTERVAL_MS = 80
 const NOISE_TABLE_SIZE = 256
 
@@ -40,7 +39,6 @@ function prefersReducedMotion(): boolean {
 export class GameFeel {
   private readonly camera: THREE.PerspectiveCamera
   private readonly noiseTable: Float64Array
-  private readonly offsetLocal = new THREE.Vector3()
   private readonly appliedWorldOffset = new THREE.Vector3()
 
   public shakeEnabled = true
@@ -49,8 +47,21 @@ export class GameFeel {
   // Reduce Motion (settings): shake is scaled down.
   public reduceMotion = prefersReducedMotion()
 
+  /** A phone: a small picture close to the eyes moves less (set by game.ts). */
+  public phone = false
+
   private trauma = 0
   private hitStopRemaining = 0
+  private hitStopTotal = 0
+  // the knock (right, up on screen), the push in and the narrower view: springs at rest, set swinging by a blow
+  private kickX = 0
+  private kickY = 0
+  private kickVX = 0
+  private kickVY = 0
+  private pushX = 0
+  private pushV = 0
+  private fovX = 0
+  private fovV = 0
   // seconds since the last hit-stop started (small ones do not chain: assist.ts `stopAllowed`)
   private sinceStop = 99
   private noiseCursor = 0
@@ -79,15 +90,15 @@ export class GameFeel {
   public hitStop(seconds: number): void {
     if (!Number.isFinite(seconds) || seconds <= 0) return
     const capped = Math.min(MAX_HIT_STOP_SEC, seconds)
-    if (this.hitStopRemaining <= 0 && !stopAllowed(capped, this.sinceStop)) return
+    if (this.hitStopRemaining <= 0 && !stopAllowed(capped, this.sinceStop, this.hitStopTotal)) return
     if (capped > this.hitStopRemaining) {
       if (this.hitStopRemaining <= 0) this.sinceStop = 0
-      this.hitStopRemaining = capped
+      this.hitStopRemaining = this.hitStopTotal = capped
     }
   }
 
   public timeScale(): number {
-    return this.hitStopRemaining > 0 ? HIT_STOP_TIME_SCALE : 1
+    return stopSpeed(this.hitStopRemaining, this.hitStopTotal, holdFor(this.hitStopTotal))
   }
 
   /** Controller rumble (set by game.ts to the Input's `rumble`): length in ms, strength 0..1. */
@@ -112,25 +123,58 @@ export class GameFeel {
     }
   }
 
-  /** `k`: how much harder or softer this one is meant to be felt (an exported move's own numbers, motion-hooks.ts) */
-  public onHit(heavy: boolean, k?: { shake: number; stop: number }): void {
+  /** The player's blow landed clean. (`right`, `up`): the way it goes on screen (hit-feel.ts `kickOnScreen`).
+   *  `k`: how much harder or softer this one is meant to be felt (an exported move's own numbers, motion-hooks.ts). */
+  public onHit(tier: HitTier, right: number, up: number, k?: { shake: number; stop: number }): void {
+    const f = HIT_FEEL[tier]
     const shake = k?.shake ?? 1
-    const stop = k?.stop ?? 1
-    if (heavy) {
-      this.addTrauma(0.45 * shake)
-      this.hitStop(HIT_STOP.heavy * stop) // combat-depth 16: was 0.055
-      this.buzz([18, 12, 26])
-    } else {
-      this.addTrauma(0.2 * shake)
-      this.hitStop(HIT_STOP.light * stop) // combat-depth 16: was 0.025
-      this.buzz(14)
-    }
+    this.addTrauma(f.trauma * shake)
+    this.kick(right, up, f.kick * shake)
+    this.pushIn(f.push * shake, f.fov * shake)
+    this.hitStop(f.stop * (k?.stop ?? 1))
+    this.buzz(f.buzz)
   }
 
-  public onPlayerHurt(): void {
-    this.addTrauma(0.55)
+  /** A blow landed clean on the player. (The world holds only a moment: being hit must not feel like lag.) */
+  public onPlayerHurt(tier: HitTier, right: number, up: number): void {
+    this.addTrauma(tier === 'light' ? 0.3 : tier === 'medium' ? 0.42 : 0.55)
+    this.kick(right, up, HIT_FEEL[tier].kick * 1.25)
     this.hitStop(HIT_PAUSE.hurt) // smoothness pass: was 0.06
-    this.buzz([35, 20, 45])
+    this.buzz(tier === 'light' ? 22 : [35, 20, 45])
+  }
+
+  /** Caught on a guard, either way round: a short dull knock, no hold. */
+  public onBlocked(right: number, up: number): void {
+    this.kick(right, up, HIT_FEEL.medium.kick)
+    this.buzz(10)
+  }
+
+  /** A guard breaks, or two blows meet: the picture jumps in on it. */
+  public onClash(right: number, up: number): void {
+    this.onHit('finisher', right, up)
+  }
+
+  /** The picture is knocked `m` metres that way and springs back. */
+  public kick(right: number, up: number, m: number): void {
+    const v = impulse(m, KICK.smooth)
+    ;[this.kickVX, this.kickVY] = addKick(this.kickVX, this.kickVY, right * v, up * v, KICK.cap, KICK.smooth)
+  }
+
+  /** The picture pushes in `m` metres and narrows by `deg` degrees, and eases back out. */
+  public pushIn(m: number, deg: number): void {
+    this.pushV = Math.min(impulse(KICK.pushCap, KICK.pushSmooth), this.pushV + impulse(m, KICK.pushSmooth))
+    this.fovV = Math.min(impulse(KICK.fovCap, KICK.pushSmooth), this.fovV + impulse(deg, KICK.pushSmooth))
+  }
+
+  /** How far the camera is pushed in now (m), and how much narrower it looks (degrees). */
+  public get push(): number {
+    return this.pushX * this.pushK()
+  }
+  public get narrow(): number {
+    return this.fovX * this.pushK()
+  }
+  private pushK(): number {
+    return this.shakeEnabled && !this.reduceMotion ? clamp01(this.intensity) : 0
   }
 
   public onStructureDestroyed(): void {
@@ -143,6 +187,12 @@ export class GameFeel {
     this.addTrauma(0.95)
     this.hitStop(0.12)
     this.buzz([60, 30, 80, 30, 120])
+  }
+
+  /** For the test hook: the hold still to go and the world's speed in it, the knock and the push now. */
+  public info(): { stop: number; speed: number; trauma: number; kick: number; push: number; narrow: number } {
+    const r = (v: number) => +v.toFixed(4)
+    return { stop: r(this.hitStopRemaining), speed: r(this.timeScale()), trauma: r(this.trauma), kick: r(Math.hypot(this.kickX, this.kickY)), push: r(this.push), narrow: r(this.narrow) }
   }
 
   public remove(): void {
@@ -163,23 +213,36 @@ export class GameFeel {
     this.sinceStop += safeDt
     if (this.trauma > 0 && safeDt > 0) this.trauma = Math.max(0, this.trauma - TRAUMA_DECAY_PER_SEC * safeDt)
     if (safeDt > 0) this.noiseCursor += safeDt * (11.5 + this.trauma * 10.0)
-    if (!this.shakeEnabled || this.trauma <= 0) return
+    ;[this.kickX, this.kickVX] = settle(this.kickX, this.kickVX, KICK.smooth, safeDt)
+    ;[this.kickY, this.kickVY] = settle(this.kickY, this.kickVY, KICK.smooth, safeDt)
+    const out = Math.hypot(this.kickX, this.kickY)
+    if (out > KICK.most) {
+      this.kickX *= KICK.most / out
+      this.kickY *= KICK.most / out
+    }
+    ;[this.pushX, this.pushV] = settle(this.pushX, this.pushV, KICK.pushSmooth, safeDt)
+    ;[this.fovX, this.fovV] = settle(this.fovX, this.fovV, KICK.pushSmooth, safeDt)
+    if (!this.shakeEnabled) return
 
-    const motionScale = this.reduceMotion ? REDUCED_MOTION_SHAKE_SCALE : 1.0
-    const shakeAmount = this.trauma * this.trauma * clamp01(this.intensity) * motionScale
-    if (shakeAmount <= 0.00001) return
-
-    const nx = this.sampleValueNoise(this.noiseCursor)
-    const ny = this.sampleValueNoise(this.noiseCursor + 37.7)
-    const nRoll = this.sampleValueNoise(this.noiseCursor + 89.3)
-    const maxRollRad = THREE.MathUtils.degToRad(MAX_SHAKE_ROLL_DEG)
-
-    this.offsetLocal.set(nx * MAX_SHAKE_OFFSET * shakeAmount, ny * MAX_SHAKE_OFFSET * shakeAmount, 0)
+    const scale = clamp01(this.intensity) * (this.reduceMotion ? KICK.calm : 1) * (this.phone ? KICK.phone : 1)
+    const shakeAmount = this.trauma * this.trauma * scale
+    let x = this.kickX * scale
+    let y = this.kickY * scale
+    if (shakeAmount > 0) {
+      x += this.sampleValueNoise(this.noiseCursor) * MAX_SHAKE_OFFSET * shakeAmount
+      y += this.sampleValueNoise(this.noiseCursor + 37.7) * MAX_SHAKE_OFFSET * shakeAmount
+    }
+    const d = Math.hypot(x, y)
+    if (d < 1e-5) return
+    if (d > KICK.reach) {
+      x *= KICK.reach / d
+      y *= KICK.reach / d
+    }
     const bx = this.camera.position.x, by = this.camera.position.y, bz = this.camera.position.z
-    this.camera.translateX(this.offsetLocal.x)
-    this.camera.translateY(this.offsetLocal.y)
+    this.camera.translateX(x)
+    this.camera.translateY(y)
     this.appliedWorldOffset.set(this.camera.position.x - bx, this.camera.position.y - by, this.camera.position.z - bz)
-    const rollRad = nRoll * maxRollRad * shakeAmount
+    const rollRad = this.sampleValueNoise(this.noiseCursor + 89.3) * THREE.MathUtils.degToRad(MAX_SHAKE_ROLL_DEG) * shakeAmount
     this.camera.rotateZ(rollRad)
     this.appliedRollRad = rollRad
     this.isApplied = true
