@@ -1,6 +1,6 @@
 // Run: node --experimental-strip-types --disable-warning=ExperimentalWarning src/game/motion-hooks.test.ts
 import assert from 'node:assert/strict'
-import { MOVE_FEEL, MarkWatch, SAME_FEEL, cueNames, cueOf, feelK } from './motion-hooks.ts'
+import { MOVE_FEEL, MarkWatch, SAME_FEEL, cueNames, cueOf, ownCue, feelK } from './motion-hooks.ts'
 import { ROLES, isRole } from './motion-roles.ts'
 import type { ClipMark, MotionClip } from './motion-types.ts'
 
@@ -81,5 +81,14 @@ import type { ClipMark, MotionClip } from './motion-types.ts'
   assert.equal(feelK({ ...none, shake: 0 }).shake, 0, 'none at all is allowed')
   assert.equal(feelK({ ...none, role: null, shake: 1 }), SAME_FEEL)
 }
+
+// a borrowed kick shows its fighter's own element, never the one it was drawn for
+assert.equal(ownCue('flame', 'fire'), 'flame')
+assert.equal(ownCue('flame', 'earth'), 'grit')
+assert.equal(ownCue('flame', 'water'), 'splash')
+assert.equal(ownCue('gust', 'water'), 'splash')
+assert.equal(ownCue('gust', 'earth'), 'grit')
+assert.equal(ownCue('splash', 'air'), 'gust')
+for (const el of ['earth', 'water', 'fire', 'air'] as const) for (const k of ['dust', 'swish', 'step', 'shake'] as const) assert.equal(ownCue(k, el), k)
 
 console.log('motion hooks: ok')

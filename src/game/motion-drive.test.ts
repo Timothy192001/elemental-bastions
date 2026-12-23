@@ -34,7 +34,9 @@ for (const [n, r] of Object.entries(KATA_ROLE)) for (const id of typeof r === 's
 for (const el of ELS) {
   assert.equal(COMBO_ROLE[el].length, COMBOS[el].length)
   for (const r of COMBO_ROLE[el]) assert.ok(isRole(r), r)
-  assert.equal(new Set(COMBO_ROLE[el]).size, 4, `${el}: four different blows`)
+  assert.equal(new Set(COMBO_ROLE[el]).size >= 4, true, `${el}: the blows differ`)
+  // (with the kicks the export brings, all five do)
+  assert.equal(new Set(COMBO_ROLE[el].map((r, i) => COMBO_EXTRA[el]?.[i] ?? r)).size, 5, `${el}: five different blows`)
 }
 for (const [, role] of Object.values(HOLD)) assert.ok(isRole(role), role)
 for (const r of LEG_ROLES) assert.ok(isRole(r) || r in EXTRAS, r)
@@ -112,7 +114,7 @@ function listener(lib: MotionLibrary): Heard {
 /** `makeCaptainState` as captain.ts has it (that file needs a browser). */
 const standing = (): CaptainState => ({
   alive: true, speed: 0, grounded: true, vy: 0, dodging: false, dodgeAir: false, dodgeDur: 0.38, dodgeRoll: true, dodgeRolled: false, dodgeX: 0, dodgeZ: 1,
-  guardHits: 0, parries: 0, blocking: false, stunned: false, hurt: false, comboStep: -1, comboT: 0, comboDur: 0.5, jumped: false, doubleJumped: false, flipDir: 'front', pounding: false, landed: false,
+  guardHits: 0, parries: 0, blocking: false, stunned: false, hurt: false, comboStep: -1, comboT: 0, comboDur: 0.5, jumped: false, doubleJumped: false, flipped: false, flipDir: 'front', pounding: false, landed: false,
   heavyLanding: false, crouching: false, landImpact: 0, landKind: 'soft', dodged: false, charging: false, cast: '', castLead: 0.1, flying: '', lookYaw: 0, foeDist: Infinity,
   gustX: 0, gustZ: 0, hits: 3, hitSide: 'front', hitWeight: 0.3, downT: -1, recoils: 1, staggers: 2, staggerLen: 0, staggered: false, dashT: -1, dashBack: false, twist: 0, flightT: -1,
   turnRate: 0, tumble: -1, backpedal: false, sliding: false, bend: null, groundAt: null, baseY: 0,
@@ -155,16 +157,17 @@ for (const real of [[], ROLES.map((r) => r.id)] as RoleId[][]) {
   }
 }
 
-// an export with kicks beside the 100: the last blow of Fire's and Air's combos is one of them, and it lands on time
-for (const [el, id] of [['fire', 'fire.roundhouse'], ['air', 'air.double']] as const) {
+// an export with kicks beside the 100: every kick of every element's chain is one of them, and lands on time
+for (const [el, id, blow] of ELS.flatMap((e) => Object.entries(COMBO_EXTRA[e]!).map(([n, x]) => [e, x, +n] as const))) {
   const plain = library(COMBO_ROLE[el])
-  const kick = { ...plain.get('fire.kick'), role: null, strike: 0.2, fx: [{ t: 0.2, name: 'pivot' }, { t: 0.55, name: 'big dust' }, { t: 0.55, name: el === 'fire' ? 'fire_kick' : 'wind_kick' }] }
+  const kick = { ...plain.get('fire.kick'), role: null, strike: 0.2, fx: [{ t: 0.2, name: 'pivot' }, { t: 0.55, name: 'big dust' }, { t: 0.55, name: id.startsWith('fire') ? 'fire_kick' : 'wind_kick' }] }
   const h = listener({ ...plain, extra: (x) => (x === id ? kick : null) })
   const d = new MotionDrive(h.body, el)
   const s = standing()
   d.update(1 / 60, s)
-  const hit = COMBOS[el][3]
-  s.comboStep = 3
+  const hit = COMBOS[el][blow]
+  s.comboStep = blow
+  assert.equal(hit.limb, 'foot', `${el} ${blow}: a kick where the rules have one`)
   s.comboDur = hit.dur
   let landed = -1
   for (let t = 0; t < hit.dur; t += 1 / 60) {
@@ -376,8 +379,11 @@ const node = (x: number, y: number, z: number, yaw: number, k = 1): number[] => 
   s.vy = 0
   s.grounded = false
   s.doubleJumped = true
-  assert.deepEqual(go(), [{ kind: 'jump', again: true, flip: true }])
+  assert.deepEqual(go(), [{ kind: 'jump', again: true }], 'the boost: up again, no flip')
   s.doubleJumped = false
+  s.flipped = true
+  assert.deepEqual(go(), [{ kind: 'jump', again: true, flip: true }])
+  s.flipped = false
   s.grounded = true
   s.landed = true
   s.landImpact = 0.5
@@ -567,7 +573,7 @@ for (const has of [false, true]) {
   const tick = (n = 1): string => {
     for (let i = 0; i < n; i++) {
       d.update(1 / 60, s)
-      s.doubleJumped = s.landed = false
+      s.doubleJumped = s.flipped = s.landed = false
       s.cast = ''
     }
     return h.input.move?.clip ?? ''
@@ -576,6 +582,9 @@ for (const has of [false, true]) {
   for (const way of ['front', 'back', 'left', 'right'] as const) {
     s.grounded = false
     s.doubleJumped = true
+    tick()
+    assert.equal(d.flipping, false, 'the second jump goes up clean')
+    s.flipped = true
     s.flipDir = way
     assert.equal(tick(), has ? `flip.${way}` : '')
     assert.equal(d.flipping, has)

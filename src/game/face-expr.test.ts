@@ -4,9 +4,9 @@ import { EXPRESSIONS, pickExpression } from './face-expr.ts'
 const calm = { alive: true, hurt: false, stunned: false, comboStep: 0, charging: false }
 assert.equal(pickExpression(calm, false), 'neutral')
 assert.equal(pickExpression({ ...calm, alive: false, hurt: true }, true), 'dead')
-assert.equal(pickExpression({ ...calm, hurt: true, comboStep: 3 }, true), 'wince')
+assert.equal(pickExpression({ ...calm, hurt: true, comboStep: 4 }, true), 'wince')
 assert.equal(pickExpression({ ...calm, stunned: true }, false), 'wince')
-assert.equal(pickExpression({ ...calm, comboStep: 3 }, false), 'shout')
+assert.equal(pickExpression({ ...calm, comboStep: 4 }, false), 'shout')
 assert.equal(pickExpression(calm, true), 'shout')
 assert.equal(pickExpression({ ...calm, charging: true }, false), 'effort')
 assert.equal(pickExpression({ ...calm, comboStep: 2 }, false), 'effort')

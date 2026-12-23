@@ -136,12 +136,14 @@ async function friends(): Promise<void> {
   assert.equal(a.foe().hp, b.me().hp)
   assert.ok(b.me().hp < FIGHT.health - 6)
 
-  // a wall, a jump and a flip, seen from the other side
+  // a wall, a jump, a boost and a flip, seen from the other side
   b.c.input.move('ice-wall')
   await until('Ann to see the wall', () => a.saw('wall').some((w) => w.by === 1) && a.view!.th.some((t) => t.k === 'icewall'))
   await until('the wall move to be over', () => !b.me().m)
   b.c.input.jump()
   await until('Ben to be in the air', () => b.me().y > 0.3)
+  b.c.input.jump()
+  await until('Ann to see the boost', () => a.saw('boost').some((f) => f.by === 1))
   b.c.input.jump()
   await until('Ann to see the flip', () => a.saw('flip').some((f) => f.by === 1))
 

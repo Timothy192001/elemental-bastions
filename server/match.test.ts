@@ -1,6 +1,7 @@
 // The authoritative match: what a page may and may not bring about, tick by tick. No sockets, no clock.
 
 import assert from 'node:assert/strict'
+import { COMBO_LAST, COMBOS } from '../src/game/combo.ts'
 import { BENDING } from '../src/game/bending.ts'
 import { FIGHT } from '../src/game/bending-fight.ts'
 import { DUEL } from '../src/game/duel.ts'
@@ -56,6 +57,18 @@ const kinds = (ev: NetEvent[], k: NetEvent['k'], by?: Seat): NetEvent[] => ev.fi
   assert.equal(kinds(run(1.5), 'punch', 0).length, 1)
   assert.equal(m.ack(0), 5)
 }
+for (const el of ['earth', 'water', 'fire', 'air'] as const) {
+  // Punch held down: the element's whole chain in order, a bigger blow at the end, then from the front again
+  const { m, say, run } = table(el, 'earth')
+  run(DUEL.intro + DT)
+  const steps = (kinds(run(6, () => say(0, { p: true })), 'punch', 0) as (NetEvent & { k: 'punch' })[]).map((e) => e.n)
+  assert.deepEqual(steps.slice(0, COMBO_LAST + 2), [0, 1, 2, 3, 4, 0], `${el}: ${steps}`)
+  // let go for a while: it starts again with the first
+  run(1.5)
+  say(0, { p: true })
+  assert.deepEqual((kinds(run(0.5), 'punch', 0) as (NetEvent & { k: 'punch' })[]).map((e) => e.n), [0])
+  assert.ok(m.sim.fighters[1].hp > 0)
+}
 {
   // a move: cast, it lands, the health goes; the same button at once is refused (its cool-down)
   const { m, say, run, place } = table('earth', 'fire')
@@ -99,7 +112,7 @@ const kinds = (ev: NetEvent[], k: NetEvent['k'], by?: Seat): NetEvent[] => ev.fi
   }
   const late = blow(0.5)
   assert.equal(late.guard, 'block')
-  assert.ok(Math.abs(late.dmg - FIGHT.punch.damage * BENDING.guard.damage) < 0.01, `${late.dmg}`)
+  assert.ok(Math.abs(late.dmg - FIGHT.punch.damage * COMBOS.earth[0].damage * BENDING.guard.damage) < 0.01, `${late.dmg}`)
   const crisp = blow(0.05)
   assert.equal(crisp.guard, 'parry')
   assert.equal(crisp.dmg, 0)
@@ -131,7 +144,7 @@ const kinds = (ev: NetEvent[], k: NetEvent['k'], by?: Seat): NetEvent[] => ev.fi
   assert.deepEqual(kinds(run(1.5), 'wall', 0), [{ k: 'wall', by: 0, id: 'stone-wall', sent: true }])
 }
 {
-  // jump, one flip and no second one, and the ground pound out of it
+  // the three stages: jump, a boost up, a flip the way of the stick and no fourth; then the ground pound
   const { m, say, run, place } = table('fire', 'earth')
   run(DUEL.intro + DT)
   place(0, -1)
@@ -140,17 +153,41 @@ const kinds = (ev: NetEvent[], k: NetEvent['k'], by?: Seat): NetEvent[] => ev.fi
   let ev = run(0.25)
   assert.equal(kinds(ev, 'jump', 0).length, 1)
   say(0, { j: true, x: -1 })
+  const low = m.sim.fighters[0].body.y
+  ev = run(0.2)
+  assert.equal(kinds(ev, 'boost', 0).length, 1)
+  assert.equal(kinds(ev, 'flip', 0).length, 0)
+  assert.ok(m.sim.fighters[0].body.y > low + 0.8)
+  say(0, { j: true, x: -1 })
   ev = run(0.1)
   assert.deepEqual(kinds(ev, 'flip', 0), [{ k: 'flip', by: 0, dir: 'back' }])
   say(0, { j: true })
-  assert.equal(kinds(run(0.1), 'flip', 0).length, 0)
+  ev = run(0.1)
+  assert.equal(kinds(ev, 'flip', 0).length + kinds(ev, 'boost', 0).length, 0)
   const was = m.sim.fighters[0].state.stamina
+  place(1, -1) // (close by: the stick carried him back)
   say(0, { p: true })
-  ev = run(0.4)
+  ev = run(0.6)
   assert.equal(kinds(ev, 'pound', 0).length, 1)
   assert.ok(m.sim.fighters[0].state.stamina < was)
   const hit = kinds(ev, 'hit', 0)[0] as NetEvent & { k: 'hit' }
   assert.ok(hit?.id === 'ground-pound' && hit.dmg > 15)
+}
+{
+  // nobody bends another's element, and a boost alone is enough to pound from
+  const { say, run, place } = table('earth', 'water')
+  run(DUEL.intro + DT)
+  place(0, -4)
+  place(1, 4)
+  say(0, { m: 'ice-wall' })
+  say(1, { m: 'slab-shot' })
+  assert.equal(kinds(run(1), 'cast').length, 0)
+  say(0, { j: true })
+  run(0.25)
+  say(0, { j: true })
+  run(0.1)
+  say(0, { p: true })
+  assert.equal(kinds(run(0.6), 'pound', 0).length, 1)
 }
 {
   // a round ends at no health, the next starts whole; two of three win the match

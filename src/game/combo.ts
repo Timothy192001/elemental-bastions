@@ -1,4 +1,5 @@
-// The player's 4-hit sword combo, different for each element.
+// The bare-handed combo: five blows, fists and kicks mixed, different for each element. The player's in every mode, and
+// (their steps, with their own pace and harm) the bots', Trial 2's foe's and Online 1v1's.
 //
 // Pure, like move.ts and guard.ts: no DOM, no three.js, no randomness. game.ts keeps one
 // ComboState for the player, calls stepCombo each sim tick with whether attack is pressed (held
@@ -6,10 +7,10 @@
 // `connected` (deal the hit). Each hit's numbers are multipliers on the fighter's own damage and
 // reach, so the existing element balance (elements.ts) still applies.
 //
-// Earth: slow, heavy, wide, ending in a ground slam that hits all around.
-// Fire: quick and aggressive, ending in a full spin that hits all around and burns longer.
-// Air: fastest and lightest, ending in a rising cut that carries you into the air.
-// Water: curved, flowing cuts, ending in a low, very wide sweep that slows longer.
+// Earth: slow, heavy, wide: hook, uppercut, back kick, axe kick, and both fists into the ground, all around.
+// Fire: quick and aggressive: jab, cross, roundhouse, spinning heel, and the jumping spin kick, all around, burning longer.
+// Air: fastest and lightest: palm, snap kick, palm, crescent kick, and the flying double kick that carries you up.
+// Water: curved, flowing: two open hands, crescent kick, spinning heel, and a spinning crack, very wide, slowing longer.
 
 import type { ElementId } from './elements.ts'
 import type { StrikeKind } from './rig.ts'
@@ -34,12 +35,19 @@ export interface ComboHit {
   slow: number
   launch: number
   shake: number
+  // What strikes: the element comes out of it.
+  limb: 'fist' | 'foot'
+  // Seconds the world slows when it lands on somebody (feel.ts keeps small ones from chaining).
+  stop: number
 }
+
+/** The last blow of every chain, the finisher. */
+export const COMBO_LAST = 4
 
 export const COMBO_TUNING = {
   // After a hit ends with no press queued, a press within this long still continues the combo.
-  grace: 0.28,
-  // Rest after the 4th hit before a new combo can start.
+  grace: 0.36,
+  // Rest after the finisher before a new combo can start.
   finisherRecover: 0.32,
 } as const
 
@@ -62,39 +70,70 @@ function hit(kind: StrikeKind, dur: number, hitAt: number, damage: number, extra
     slow: 1,
     launch: 0,
     shake: 0,
+    limb: 'fist',
+    stop: 0.035,
     ...extra,
   }
 }
 
+const kick = (kind: StrikeKind, dur: number, hitAt: number, damage: number, extra: Partial<ComboHit> = {}): ComboHit =>
+  hit(kind, dur, hitAt, damage, { limb: 'foot', stop: 0.05, reach: 0.35, ...extra })
+/** a finisher stops the world longest, always (assist.ts HIT_PAUSE.big) */
+const END_STOP = 0.11
+
 export const COMBOS: Record<ElementId, readonly ComboHit[]> = {
   earth: [
-    hit('overhead', 0.62, 0.3, 1.0, { minDot: 0.1, reach: 0.2, lunge: 0.5, move: 0.5 }),
-    hit('horizontal', 0.64, 0.32, 1.05, { minDot: -0.2, knock: 1.2, lunge: 0.3, move: 0.5 }),
-    hit('rising', 0.6, 0.28, 1.1, { minDot: 0.1, lunge: 0.6, move: 0.5 }),
-    hit('slam', 0.95, 0.5, 1.9, { minDot: -1.01, reach: 0.9, knock: 2.6, lunge: 0.4, move: 0.15, shake: 0.45 }),
+    hit('horizontal', 0.54, 0.24, 0.95, { minDot: 0, lunge: 0.5, move: 0.5 }),
+    hit('rising', 0.56, 0.26, 1.0, { minDot: 0.1, lunge: 0.5, move: 0.5 }),
+    kick('thrust', 0.6, 0.28, 1.1, { minDot: 0.3, knock: 1.2, lunge: 0.6, move: 0.45 }),
+    kick('overhead', 0.66, 0.32, 1.15, { minDot: 0.1, lunge: 0.4, move: 0.4, shake: 0.2 }),
+    hit('slam', 0.92, 0.46, 1.9, { minDot: -1.01, reach: 0.9, knock: 2.6, lunge: 0.4, move: 0.15, shake: 0.45, stop: END_STOP }),
   ],
   fire: [
-    hit('diagonal', 0.42, 0.17, 0.85, { lunge: 0.7 }),
-    hit('reverse', 0.4, 0.16, 0.85, { lunge: 0.7 }),
-    hit('thrust', 0.46, 0.2, 1.0, { minDot: 0.6, reach: 0.6, lunge: 1.2 }),
-    hit('spin', 0.7, 0.3, 1.6, { minDot: -1.01, reach: 0.4, knock: 1.5, lunge: 0.5, move: 0.6, burn: 1.5, shake: 0.3 }),
+    hit('diagonal', 0.4, 0.16, 0.8, { lunge: 0.7 }),
+    hit('reverse', 0.38, 0.16, 0.8, { lunge: 0.7 }),
+    kick('horizontal', 0.46, 0.2, 0.9, { minDot: 0, lunge: 0.9 }),
+    kick('backhand', 0.5, 0.23, 0.95, { minDot: 0, reach: 0.45, lunge: 0.7 }),
+    kick('spin', 0.74, 0.34, 1.6, { minDot: -1.01, reach: 0.4, knock: 1.5, lunge: 0.5, move: 0.6, burn: 1.5, shake: 0.3, stop: END_STOP }),
   ],
   air: [
-    hit('diagonal', 0.34, 0.13, 0.7, { minDot: 0.35, lunge: 0.5, move: 0.85 }),
-    hit('reverse', 0.34, 0.13, 0.7, { minDot: 0.35, lunge: 0.5, move: 0.85 }),
-    hit('thrust', 0.4, 0.16, 0.85, { minDot: 0.55, reach: 0.5, lunge: 1.0, move: 0.85 }),
-    hit('rising', 0.62, 0.22, 1.5, { minDot: 0.1, reach: 0.3, knock: 1.4, lunge: 0.6, move: 0.9, launch: 7.5, shake: 0.2 }),
+    hit('diagonal', 0.34, 0.16, 0.7, { minDot: 0.35, lunge: 0.5, move: 0.85 }),
+    kick('thrust', 0.4, 0.2, 0.75, { minDot: 0.45, reach: 0.5, lunge: 0.8, move: 0.85 }),
+    hit('reverse', 0.34, 0.16, 0.7, { minDot: 0.35, lunge: 0.5, move: 0.85 }),
+    kick('horizontal', 0.46, 0.26, 0.85, { minDot: 0, lunge: 0.7, move: 0.85 }),
+    kick('rising', 0.66, 0.26, 1.5, { minDot: 0.1, reach: 0.4, knock: 1.4, lunge: 0.6, move: 0.9, launch: 7.5, shake: 0.2, stop: END_STOP }),
   ],
   water: [
-    hit('horizontal', 0.5, 0.2, 0.9, { minDot: 0.15, lunge: 0.5 }),
-    hit('backhand', 0.5, 0.2, 0.9, { minDot: 0.15, lunge: 0.5 }),
-    hit('overhead', 0.54, 0.24, 1.05, { minDot: 0.2, lunge: 0.6 }),
-    hit('sweep', 0.78, 0.34, 1.5, { minDot: -0.4, reach: 0.6, lunge: 0.4, move: 0.4, slow: 1.6, shake: 0.25 }),
+    hit('horizontal', 0.48, 0.2, 0.85, { minDot: 0.15, lunge: 0.5 }),
+    hit('backhand', 0.48, 0.2, 0.85, { minDot: 0.15, lunge: 0.5 }),
+    kick('horizontal', 0.52, 0.27, 1.0, { minDot: 0, lunge: 0.6 }),
+    kick('backhand', 0.54, 0.24, 1.0, { minDot: 0, lunge: 0.5 }),
+    hit('sweep', 0.8, 0.36, 1.5, { minDot: -0.4, reach: 0.6, lunge: 0.4, move: 0.4, slow: 1.6, shake: 0.25, stop: END_STOP }),
   ],
 }
 
+/** Whether blow `step` of `el`'s chain is a kick. */
+export const isKick = (el: ElementId, step: number): boolean => COMBOS[el][step]?.limb === 'foot'
+
+/** Which blow a fighter who strikes one at a time (a bot) shows next: one of `len`, with `left` still to come after it.
+ *  From three on they end in the finisher. */
+export function chainStep(len: number, left: number): number {
+  if (left <= 0 && len >= 3) return COMBO_LAST
+  return Math.max(0, Math.min(COMBO_LAST - 1, len - 1 - left))
+}
+
+/** The blow after `last`, `since` seconds after that one began: on in the chain while it is fresh, else from the top. */
+export function nextBlow(el: ElementId, last: number, since: number): number {
+  if (last < 0 || last >= COMBO_LAST) return 0
+  return since <= COMBOS[el][last].dur + COMBO_TUNING.grace ? last + 1 : 0
+}
+
+/** Seconds from blow `step` to the next one may begin. */
+export const blowGap = (el: ElementId, step: number): number =>
+  COMBOS[el][step].dur + (step >= COMBO_LAST ? COMBO_TUNING.finisherRecover : 0)
+
 export interface ComboState {
-  // Hit in progress (0..3), or -1 between hits.
+  // Hit in progress (0..4), or -1 between hits.
   step: number
   // Seconds into the current hit.
   t: number

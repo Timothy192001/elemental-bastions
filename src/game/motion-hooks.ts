@@ -10,6 +10,7 @@
  * To give a new clip an effect: mark it in the manifest with one of the names below. To add a name: a line in CUES, and
  * its look in `Game.motionCue`.
  */
+import type { ElementId } from './elements.ts'
 import type { RoleId } from './motion-roles.ts'
 import type { ClipMark, MotionClip } from './motion-types.ts'
 
@@ -86,6 +87,15 @@ export function cueOf(name: string): Cue | null {
   c = hit ? { kind: hit.kind, spot: spot ?? hit.spot, size: size || hit.size } : null
   read.set(name, c)
   return c
+}
+
+const OWN: Record<ElementId, CueKind> = { earth: 'grit', water: 'splash', fire: 'flame', air: 'gust' }
+const OF: Partial<Record<CueKind, ElementId>> = { flame: 'fire', spark: 'fire', splash: 'water', ice: 'water', column: 'water', gust: 'air', leaves: 'air' }
+
+/** The cue as this fighter shows it: a kick drawn with flame throws grit on an Earth bender, spray on a Water bender. */
+export function ownCue(kind: CueKind, el: ElementId): CueKind {
+  const of = OF[kind]
+  return of && of !== el ? OWN[el] : kind
 }
 
 /** Every name a cue may have, for the guide and the checker. */

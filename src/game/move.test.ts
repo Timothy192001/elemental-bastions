@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {
   FLIGHT,
   MOVE,
+  PILLAR,
   flightLeft,
   type MoveIntent,
   type MoveState,
@@ -81,7 +82,7 @@ function flight(s: MoveState, dt = DT, extra?: (t: number) => Partial<MoveIntent
   assert.ok(s.landed || s.grounded, 'lands')
 }
 
-// Only one air jump.
+// Three stages: up, higher, over; a fourth press does nothing.
 {
   const s = makeMoveState()
   press(s, DT)
@@ -89,9 +90,12 @@ function flight(s: MoveState, dt = DT, extra?: (t: number) => Partial<MoveIntent
   press(s, DT)
   assert.ok(s.doubleJumped)
   for (let i = 0; i < 20; i++) stepMove(s, intent(), DT)
+  press(s, DT)
+  assert.ok(s.flipped && !s.doubleJumped && !s.jumped && s.vy > 0, 'the third press is the flip')
+  for (let i = 0; i < 6; i++) stepMove(s, intent(), DT)
   const vy = s.vy
   press(s, DT)
-  assert.ok(!s.doubleJumped && !s.jumped && s.vy < vy, 'third press does nothing')
+  assert.ok(!s.doubleJumped && !s.jumped && !s.flipped && s.vy < vy, 'a fourth press does nothing')
   flight(s)
   press(s, DT)
   assert.ok(s.jumped, 'landing restores the jumps')
@@ -134,9 +138,11 @@ function flight(s: MoveState, dt = DT, extra?: (t: number) => Partial<MoveIntent
   press(b, DT)
   for (let i = 0; i < 12; i++) stepMove(b, intent(), DT)
   press(b, DT) // double jump
+  stepMove(b, intent(), DT)
+  press(b, DT) // flip
   while (!(b.vy < 0 && b.y < 0.2)) stepMove(b, intent(), DT)
   press(b, DT) // no jumps left, gets buffered
-  assert.ok(!b.doubleJumped, 'no third jump in the air')
+  assert.ok(!b.doubleJumped && !b.flipped, 'no fourth jump in the air')
   let rejumped = b.jumped // may land and fire on this same tick
   assert.ok(rejumped || !b.grounded, 'if it landed this tick, the buffered jump fired')
   for (let i = 0; i < 6 && !rejumped; i++) {
@@ -362,7 +368,7 @@ function fly(el: keyof typeof FLIGHT, secs: number, want = { wantX: 0, wantZ: 0 
   assert.equal(s.flightMeter, 1, 'meter refills fully')
   assert.ok(Math.abs(flightLeft(s, FLIGHT.water) - FLIGHT.water.duration) < 1e-9, 'flightLeft in seconds')
 
-  // Jump, double jump, then a third press flies straight away.
+  // Jump, boost, flip, then a fourth press flies straight away (once the body is round).
   const t = makeMoveState()
   const f = FLIGHT.air
   stepMove(t, intent({ jump: true, jumpHeld: true, flight: f }), DT)
@@ -372,7 +378,11 @@ function fly(el: keyof typeof FLIGHT, secs: number, want = { wantX: 0, wantZ: 0 
   assert.ok(t.doubleJumped && !t.flying, 'second press is the double jump')
   stepMove(t, intent({ flight: f }), DT)
   stepMove(t, intent({ jump: true, jumpHeld: true, flight: f }), DT)
-  assert.ok(t.flying && t.flightStarted, 'third press flies')
+  assert.ok(t.flipped && !t.flying, 'third press is the flip')
+  for (let i = 0; i < 27; i++) stepMove(t, intent({ flight: f }), DT)
+  stepMove(t, intent({ flight: f }), DT)
+  stepMove(t, intent({ jump: true, jumpHeld: true, flight: f }), DT)
+  assert.ok(t.flying && t.flightStarted, 'fourth press flies')
   // A dodge in flight ends it (air dash).
   stepMove(t, intent({ dodge: true, jumpHeld: true, flight: f, wantX: 5 }), DT)
   assert.ok(!t.flying && t.dodged, 'air dash cancels flight')
@@ -607,6 +617,128 @@ function fly(el: keyof typeof FLIGHT, secs: number, want = { wantX: 0, wantZ: 0 
   stepMove(d, intent({ wantX: 7, jump: true }), DT)
   assert.ok(d.doubleJumped || d.airJumpsUsed === 1, 'double jumped')
   assert.ok(d.vx > 5 && Math.abs(d.vz) < 0.5, `turned east (${d.vx.toFixed(2)}, ${d.vz.toFixed(2)})`)
+}
+
+// --- Three-stage jump: up, a clean boost higher, then the flip the stick asks for (Tim 23 Dec) ---
+{
+  const rise = (presses: number): number => {
+    const s = makeMoveState()
+    let peak = 0
+    for (let n = 0; n < presses; n++) {
+      press(s)
+      assert.deepEqual([s.jumped, s.doubleJumped, s.flipped], [n === 0, n === 1, n === 2], `press ${n + 1}`)
+      while (s.vy > 0) {
+        stepMove(s, intent(), DT)
+        peak = Math.max(peak, s.y)
+      }
+    }
+    flight(s)
+    assert.equal(s.airJumpsUsed, 0, 'all three back on the ground')
+    return peak
+  }
+  const [one, two, three] = [1, 2, 3].map(rise)
+  assert.ok(two - one > one, `the boost lifts more than the jump did (${one.toFixed(2)}, ${two.toFixed(2)})`)
+  assert.ok(three - two > 0.3 && three < 4, `the flip a little more (${three.toFixed(2)})`)
+  for (const [flip, dir] of [[undefined, 'front'], ['front', 'front'], ['back', 'back'], ['left', 'left'], ['right', 'right']] as const) {
+    const s = makeMoveState()
+    press(s)
+    for (let i = 0; i < 10; i++) stepMove(s, intent(), DT)
+    stepMove(s, intent({ jump: true, flip }), DT)
+    assert.ok(s.doubleJumped && s.flipT < 0, 'no flip in the boost')
+    for (let i = 0; i < 10; i++) stepMove(s, intent(), DT)
+    stepMove(s, intent({ jump: true, flip }), DT)
+    assert.ok(s.flipped && s.flipT >= 0 && s.flipDir === dir, `${flip} -> ${s.flipDir}`)
+  }
+}
+
+// --- Earth's pillar: one an airtime, a cool-down between two, and a top (Tim 23 Dec) ---
+{
+  const f = FLIGHT.earth
+  /** ten seconds of whatever `how` presses; the most pillars at once in the air, how many in all, and the highest point */
+  const mash = (how: (i: number, s: MoveState) => Partial<MoveIntent>): { peak: number; pillars: number; most: number; gaps: number[] } => {
+    const s = makeMoveState()
+    let peak = 0
+    let air = 0
+    let most = 0
+    const at: number[] = []
+    for (let i = 0; i < 60 * 14; i++) {
+      stepMove(s, intent({ flight: f, ...how(i, s) }), DT)
+      if (s.flightStarted) {
+        at.push(i * DT)
+        most = Math.max(most, ++air)
+      }
+      if (s.grounded) air = 0
+      peak = Math.max(peak, s.y)
+    }
+    return { peak, pillars: at.length, most, gaps: at.slice(1).map((t, i) => t - at[i]) }
+  }
+  // held for a moment, let go, held again, over and over: what used to climb for ever
+  const ways = [
+    mash((i) => ({ jump: i % 18 === 0, jumpHeld: i % 18 < 15 })),
+    mash((i) => ({ jump: i % 7 === 0, jumpHeld: i % 7 < 4 })),
+    mash((i) => ({ jump: i % 40 === 0, jumpHeld: i % 40 < 34, wantX: 6 })),
+    mash((_, s) => ({ jump: s.grounded, jumpHeld: !s.grounded })),
+  ]
+  for (const [i, r] of ways.entries()) {
+    assert.ok(r.most <= PILLAR.active, `way ${i}: one pillar until the feet are down again`)
+    assert.ok(r.gaps.every((g) => g >= PILLAR.cooldown - DT), `way ${i}: ${r.gaps.map((g) => g.toFixed(1))}`)
+    // (the boost and the flip may still come after it)
+    assert.ok(r.peak < PILLAR.height + 2.6, `way ${i}: ${r.peak.toFixed(2)} m`)
+  }
+  assert.ok(ways[0].pillars >= 2 && ways[3].pillars >= 2, 'and it does come back')
+
+  // by itself it never lifts over its top, from however high it starts
+  for (const start of [0.2, 1.3, 2.6, 3.9]) {
+    const s = makeMoveState()
+    leaveGround(s, start)
+    s.coyoteT = 0
+    s.vy = 3
+    let peak = 0
+    for (let i = 0; i < 90; i++) {
+      stepMove(s, intent({ flight: f, jumpHeld: true }), DT)
+      peak = Math.max(peak, s.y)
+    }
+    assert.ok(peak <= PILLAR.height + 1e-9, `from ${start}: ${peak.toFixed(2)}`)
+  }
+  // why it does not come is said, once a hold: in the air off the last one, too soon, too high
+  const held = (s: MoveState, n = 40): (string | null)[] => {
+    const out: (string | null)[] = []
+    for (let i = 0; i < n; i++) {
+      stepMove(s, intent({ flight: f, jumpHeld: true }), DT)
+      if (s.pillarDenied) out.push(s.pillarDenied)
+    }
+    return out
+  }
+  const s = makeMoveState()
+  leaveGround(s, 3)
+  s.coyoteT = 0
+  held(s, 20)
+  assert.ok(s.flying && s.pillarUsed && s.pillarCd > 3.5)
+  stepMove(s, intent({ flight: f }), DT)
+  assert.deepEqual(held(s, 20), ['air'])
+  assert.ok(!s.flying)
+  while (!s.grounded) stepMove(s, intent({ flight: f }), DT)
+  leaveGround(s, 3)
+  s.coyoteT = 0
+  assert.deepEqual(held(s, 14), ['cooldown'])
+  const high = makeMoveState()
+  leaveGround(high, 7)
+  high.coyoteT = 0
+  assert.deepEqual(held(high, 14), ['high'])
+  resetMove(high)
+  assert.equal(high.pillarCd, 0)
+
+  // the others may let go and ride on, but the ground throws them up once
+  for (const el of ['fire', 'water', 'air'] as const) {
+    const m = makeMoveState()
+    stepMove(m, intent({ jump: true, jumpHeld: true, flight: FLIGHT[el] }), DT)
+    let peak = 0
+    for (let i = 0; i < 60 * 8; i++) {
+      stepMove(m, intent({ flight: FLIGHT[el], jumpHeld: i % 16 < 14 }), DT)
+      peak = Math.max(peak, m.y)
+    }
+    assert.ok(peak < Math.max(5, FLIGHT[el].ceiling + 1), `${el}: ${peak.toFixed(1)} m`)
+  }
 }
 
 console.log('move tests passed')

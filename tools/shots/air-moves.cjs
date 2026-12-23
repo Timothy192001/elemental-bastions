@@ -1,4 +1,4 @@
-// Double-jump flips, the Ground Pound, riding, Block and the walls' second stage, in the real game (run `npm run build` first).
+// The three-stage jump (jump, higher, flip), the Ground Pound, riding, Block and the walls' second stage, in the real game (run `npm run build` first).
 //   node tools/shots/air-moves.cjs            every element in Bastion Siege, and in Trial 2; each line says PASS or FAIL
 //   ONLY=earth,trial2-water   some of them;  SHOTS=<folder>  a picture of each (PICS=flip,block: only these);  ROOT (dist), PORT (47480)
 const { chromium } = require('playwright')
@@ -42,19 +42,27 @@ async function one(browser, port, who) {
     await page.screenshot({ path: path.join(env.SHOTS, `${who}-${name}.jpg`), quality: 80, timeout: 180000 })
   }
   // up and over
-  const jump = (f, s) => B(([f, s]) => {
+  const jump = (f, s, presses = 3) => B(([f, s, presses]) => {
     const H = window.__bastions
     H.hold({})
     H.advanceSim(2)
     H.hold({ forward: f, strafe: s, jump: false })
     H.act('jump')
-    H.advanceSim(0.35, 1 / 60)
+    H.advanceSim(0.3, 1 / 60)
+    const was = H.flipInfo()
+    const y0 = H.snapshot().player.y
     H.act('jump')
-    H.advanceSim(1 / 60, 1 / 60)
+    H.advanceSim(presses > 2 ? 0.2 : 1 / 60, 1 / 60)
+    const now = H.flipInfo()
+    const up = { boost: now.boosts - was.boosts, flips: now.flips - was.flips, rose: H.snapshot().player.y - y0 }
+    if (presses > 2) { H.act('jump'); H.advanceSim(1 / 60, 1 / 60) }
+    up.third = H.flipInfo().flips - now.flips
     H.frameCost(1, false, (window.__clock += 0.02))
-  }, [f, s])
+    return up
+  }, [f, s, presses])
   for (const [name, [f, s]] of Object.entries(FLIPS)) {
-    await jump(f, s)
+    const up = await jump(f, s)
+    if (name === 'front') say(who, 'the second press lifts, the third flips', up.boost === 1 && up.flips === 0 && up.rose > 0.5 && up.third === 1, JSON.stringify(up))
     const at = []
     for (let i = 0; i < 5; i++) {
       await B(() => { window.__bastions.advanceSim(0.08, 1 / 60); window.__bastions.frameCost(1, false, (window.__clock += 0.08)) })
@@ -71,10 +79,13 @@ async function one(browser, port, who) {
   // the pound
   if (bend) await B(() => { const H = window.__bastions; H.hold({}); H.advanceSim(3); H.warp(0, 0); H.warpFoe(3, 0); H.duelHeal(); H.advanceSim(0.1) })
   const before = await foe()
-  await jump(0, 0)
+  for (const presses of [3, 2]) {
+  const near = bend ? null : await B(() => { const H = window.__bastions; H.hold({}); H.advanceSim(1); H.warp(24, 12); H.setHealth(1); H.stillFoes(20); return H.warpFoe(26, 12, true).id })
+  await jump(0, 0, presses)
+  const hp0 = near === null ? 0 : await B((id) => window.__bastions.unit(id)?.hp ?? 0, near)
   const p = await B(() => {
     const H = window.__bastions
-    H.advanceSim(0.2, 1 / 60)
+    H.advanceSim(0.1, 1 / 60)
     H.hold({ attack: true })
     H.advanceSim(1 / 60, 1 / 60)
     H.hold({})
@@ -86,12 +97,15 @@ async function one(browser, port, who) {
   await shot('pound')
   await B(() => window.__bastions.advanceSim(0.4))
   const after = await foe()
-  say(who, 'ground pound', p.on && p.down && (bend ? after.hp < before.hp : p.made.pound > 0), bend ? `foe ${before.hp} -> ${after.hp}` : '')
+  const hp1 = near === null ? 0 : await B((id) => window.__bastions.unit(id)?.hp ?? 0, near)
+  say(who, `ground pound after the ${presses === 2 ? 'boost' : 'flip'}`, p.on && p.down && (bend ? after.hp < before.hp : hp1 < hp0 || hp0 === 0), bend ? `foe ${before.hp} -> ${after.hp}` : `foe ${hp0} -> ${hp1}`)
+  if (bend) await B(() => { const H = window.__bastions; H.advanceSim(3); H.warp(0, 0); H.warpFoe(3, 0) })
+  }
   // riding: Jump held through a second jump (a blow in the battle around ends a ride: then once more)
   let r
   for (let tries = 0; tries < 4; tries++) {
   await B((n) => { const H = window.__bastions; H.hold({}); H.advanceSim(n ? 8 : 4); H.warp(0, 0); H.setHealth(1) }, tries)
-  await jump(1, 0)
+  await jump(1, 0, 2)
   r = await B(() => {
     const H = window.__bastions
     const x = H.snapshot().player
@@ -143,26 +157,26 @@ async function one(browser, port, who) {
     await page.keyboard.press('Tab')
     say(who, 'Tab turns the stance', s0 !== s1 && (await stance()) === s0, `${s0} ${s1}`)
   } else {
-    const w = await B(() => {
+    const id = { earth: 'stone-wall', water: 'water-wall', fire: 'fire-wall', air: 'air-wall' }[el]
+    const w = await B(([id]) => {
       const H = window.__bastions
       const foe = H.warpFoe(24, 12, true)
       H.warp(foe.x - 6, foe.z)
       H.stillFoes(20)
       H.hold({ yaw: Math.PI / 2 })
-      H.advanceSim(0.5)
+      H.advanceSim(1.5)
       const f = H.warpFoe(24, 12, true)
+      const p = H.snapshot().player
       const hp = H.unit(f.id).hp
-      H.act('skill')
-      H.advanceSim(0.7)
-      const a = { ...H.kitInfo().made }
-      const e = H.kitInfo().energy
-      H.act('skill')
-      H.advanceSim(0.35)
-      return { id: f.id, hp, a, b: { ...H.kitInfo().made }, energy: [e, H.kitInfo().energy] }
-    })
+      H.trial2Press(id)
+      H.advanceSim(1.3)
+      const stands = H.trial2Info().things.length
+      H.trial2Press(id)
+      H.advanceSim(1.6)
+      return { hp, stands, end: H.unit(f.id)?.hp ?? 0, d: Math.hypot(24 - p.x, 12 - p.z) }
+    }, [id])
     await shot('wall')
-    const end = await B((id) => { window.__bastions.advanceSim(0.9); return window.__bastions.unit(id)?.hp ?? 0 }, w.id)
-    say(who, 'wall, then sent off', (w.b.wallLaunch || 0) > (w.a.wallLaunch || 0) && w.energy[0] - w.energy[1] < 13 && end < w.hp, `foe ${w.hp.toFixed(0)} -> ${end.toFixed(0)}, Energy ${w.energy.map((x) => x.toFixed(0))}`)
+    say(who, `${id}, then sent off`, w.stands > 0 && w.end < w.hp, JSON.stringify(w))
   }
   await ctx.close()
 }

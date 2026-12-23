@@ -5,7 +5,7 @@
 import { FIRE_AIR, FIRE_AIR_FOLLOW, isFireAir, type Act, type Blow } from './bending-fireair-moves.ts'
 import type { BendMark, BendMoveId } from './bending-moves.ts'
 import {
-  ahead, canHit, coverBetween, elOf, endThing, firstBody, foeOf, forward, fx, hurtCover, inFrame, isCover, isFlung, knockCover, make, ring, standing, strike, within, FIELD,
+  ahead, canHit, coverBetween, elOf, endThing, firstBody, foeOf, forward, fx, hurtCover, inFrame, isCover, isFlung, knockCover, make, ring, standing, strike, within, outside,
   type BendBody, type BendThing, type BendWorld,
 } from './bending-world.ts'
 
@@ -58,7 +58,7 @@ function act(w: BendWorld, b: BendBody, id: BendMoveId, a: Act, n: number, yaw: 
           x: p.x, z: p.z, y, r: a.r, half: a.r, deep: a.r, high: a.r * 2, phase: 'live', n, vx: Math.sin(g) * a.speed, vz: Math.cos(g) * a.speed,
         })
         // thrown from above, it comes down on them
-        const foe = b.y + (a.y ?? 0) > 1.6 ? foeOf(b, bodies) : null
+        const foe = b.y + (a.y ?? 0) > 1.6 ? foeOf(b, bodies, w) : null
         if (foe) t.up = Math.max(-14, Math.min(0, (foe.y + 0.9 - y) / Math.max(0.12, Math.hypot(foe.x - p.x, foe.z - p.z) / a.speed)))
         BLOWS.set(t, a)
       }
@@ -103,7 +103,7 @@ function act(w: BendWorld, b: BendBody, id: BendMoveId, a: Act, n: number, yaw: 
       return
     }
     case 'at': {
-      const foe = foeOf(b, bodies)
+      const foe = foeOf(b, bodies, w)
       const want = foe ? Math.min(a.far, Math.max(a.near, Math.hypot(foe.x - b.x, foe.z - b.z))) : (a.near + a.far) / 2
       let p = ahead(b, yaw, want)
       if (!a.under) {
@@ -135,7 +135,7 @@ function act(w: BendWorld, b: BendBody, id: BendMoveId, a: Act, n: number, yaw: 
       for (const t of standing(w, b.id, 'firewall')) {
         if (isFlung(t)) continue
         // from where it stands, at them
-        const foe = foeOf(b, bodies)
+        const foe = foeOf(b, bodies, w)
         const g = foe && Math.hypot(foe.x - t.x, foe.z - t.z) > 0.6 ? Math.atan2(foe.x - t.x, foe.z - t.z) : yaw
         BLOWS.set(t, a)
         t.phase = 'live'
@@ -231,7 +231,7 @@ function stepBolt(w: BendWorld, t: BendThing, a: Act & Blow, dt: number, bodies:
   t.len += speed * dt * u
   if (hit) strike(w, t, hit.b, blowOf(a), t.vx, t.vz, t.x, t.y, t.z, ax, az, Math.min(0.5, a.damage * 0.02))
   else if (c) knockCover(w, t, c.thing, a.breaks ?? a.damage, Math.min(0.4, a.damage * 0.014))
-  else if (t.y > 0.12 && t.len < a.range && Math.hypot(t.x, t.z) < FIELD) return
+  else if (t.y > 0.12 && t.len < a.range && !outside(w, t)) return
   if (a.blast && (hit || c || t.y <= 0.12)) {
     // it bursts: whoever stands beside takes a share, but nobody behind the cover it met
     const from = { x: t.x - (t.vx / speed) * 0.5, z: t.z - (t.vz / speed) * 0.5 }
@@ -313,12 +313,12 @@ function stepWall(w: BendWorld, t: BendThing, a: Act & Blow, dt: number, bodies:
 
 function stepTwister(w: BendWorld, t: BendThing, a: Act & Blow, dt: number, bodies: readonly BendBody[]): void {
   if (a.do !== 'twister') return endThing(t)
-  if (t.pt >= (t.run ?? a.secs) || Math.hypot(t.x, t.z) > FIELD) {
+  if (t.pt >= (t.run ?? a.secs) || outside(w, t)) {
     fx(w, 'crumble', t.move, t.el, t.by, t.x, t.z, 1, t.yaw, 1.4, 0, 'twister')
     return endThing(t)
   }
   // it leans after the foe, no faster than it can be outrun sideways
-  const foe = foeOf(t, bodies)
+  const foe = foeOf(t, bodies, w)
   if (foe) {
     const to = Math.atan2(foe.x - t.x, foe.z - t.z)
     const off = Math.atan2(Math.sin(to - t.yaw), Math.cos(to - t.yaw))

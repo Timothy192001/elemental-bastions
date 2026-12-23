@@ -1,7 +1,7 @@
 // Trial 2's buttons and bars from tools/bend-hud-lab (dev server).
 //   node tools/shots/bend-hud.cjs            pictures per device and state -> OUT/bend-hud-<screen>-<state>.png
 //   CHECK=1 node tools/shots/bend-hud.cjs    real touches (two fingers at once), keys and a fake controller: PASS / FAIL
-// Env: KIT (fire | air: with CHECK=1 their own buttons and the layout; left out: earth and water), PORT (47321), OUT (shots), ONLY (a part of a picture's name).
+// Env: KIT (water | fire | air: with CHECK=1 their own buttons and the layout; left out: earth, with the touch, key and controller drills), PORT (47321), OUT (shots), ONLY (a part of a picture's name).
 const { chromium } = require('playwright')
 const port = process.env.PORT || 47321
 const out = process.env.OUT || 'shots'
@@ -13,7 +13,7 @@ const STATES = {
   cooling: (l) => {
     l.reset()
     l.state.stamina = 61
-    l.cool({ 'stone-wall': 3.6, 'slab-shot': 0.5, 'mountain-spikes': 4.4, 'stone-ride': 1.8, 'ice-wall': 2.6, 'tidal-rush': 5.1, dodge: 0.6 })
+    l.cool({ 'stone-wall': 3.6, 'slab-shot': 0.5, 'mountain-spikes': 4.4, 'stone-ride': 1.8, 'earth-block': 2.6, 'stone-kick': 5.1, dodge: 0.6 })
   },
   low: (l) => {
     l.reset()
@@ -29,9 +29,9 @@ const STATES = {
     l.reset()
     l.state.stamina = 9.5
     l.state.rest = -99
-    l.pick('water')
+    l.pick('stone')
     l.run(1)
-    l.bend.push('tidal-rush')
+    l.bend.push('mountain-spikes')
     l.run(24)
   },
   frozen: (l) => {
@@ -177,12 +177,13 @@ async function touches(b) {
 
   for (const [tab, names, ids] of [
     ['Stone', ['Earth Block', 'Spikes', 'Stone Ride', 'Dodge'], ['earth-block', 'mountain-spikes', 'stone-ride', 'dodge']],
-    ['Water', ['Water Jet', 'Water Wall', 'Water Whip', 'Tidal Rush', 'Dodge'], ['water-jet', 'water-wall', 'water-whip', 'tidal-rush', 'dodge']],
     ['Earth', ['Splitstone', 'Stone Wall', 'Slab Shot', 'Gauntlets', 'Dodge'], ['splitstone', 'stone-wall', 'slab-shot', 'rock-gauntlets', 'dodge']],
   ]) {
     await fresh()
-    await down([1, ...(await at(tab))])
-    await up(1)
+    if (tab !== 'Earth') { // (it is open already; a tap on the open tab goes over to the other)
+      await down([1, ...(await at(tab))])
+      await up(1)
+    }
     for (const n of names) {
       await down([1, ...(await at(n))])
       await up(1)
@@ -191,21 +192,10 @@ async function touches(b) {
     check(`${tab} tab, then each of its buttons once`, same(l.moves, ids) && l.look === 0, l.moves)
   }
 
-  // the Water tab once more: Ice
   await fresh()
-  for (let i = 0; i < 2; i++) {
-    await down([1, ...(await at('Water'))])
-    await up(1)
-  }
-  for (const n of ['Ice Spikes', 'Ice Wall', 'Frost Nova', 'Ice Prison']) {
-    await down([1, ...(await at(n))])
-    await up(1)
-  }
-  l = await log()
-  check('the Water tab twice, then each button of Ice once', same(l.moves, ['ice-spikes', 'ice-wall', 'frost-nova', 'ice-prison']), l.moves)
+  const tabs = await p.evaluate(() => [...document.querySelectorAll('#touch .ebe-tab')].filter((e) => e.offsetParent).map((e) => e.textContent.trim()))
+  check('two tabs, Earth and Stone, and no other element', tabs.length === 2 && /Earth/.test(tabs[0]) && /Stone/.test(tabs[1]), tabs)
   await fresh()
-  await down([1, ...(await at('Earth'))])
-  await up(1)
   await down([1, ...(await at('Block'))])
   const on = (await log()).guards
   await up(1)
@@ -278,7 +268,7 @@ async function keys(b) {
   }
   const ALL = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyQ', 'KeyE', 'KeyR', 'KeyF', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal']
   const four = ['splitstone', 'stone-wall', 'slab-shot', 'rock-gauntlets']
-  const rest = ['earth-block', 'mountain-spikes', 'stone-ride', 'dodge', 'water-jet', 'water-wall', 'water-whip', 'tidal-rush']
+  const rest = ['earth-block', 'mountain-spikes', 'stone-ride', 'dodge', ...four]
   await p.evaluate(() => lab.reset())
   for (const k of ALL) await tap(k)
   let l = await log()
@@ -286,7 +276,7 @@ async function keys(b) {
   await tap('Tab')
   for (const k of ['KeyQ', 'KeyE', 'KeyR', 'KeyF']) await tap(k)
   l = await log()
-  check('Tab, and Water\'s keys are Ice\'s', same(l.moves.slice(-4), ['ice-spikes', 'ice-wall', 'frost-nova', 'ice-prison']) && l.locks === 0, l.moves)
+  check('Tab, and the shared row is Stone', same(l.moves.slice(-4), ['earth-block', 'mountain-spikes', 'stone-ride', 'dodge']) && l.locks === 0, l.moves)
   await tap('Tab')
   await p.keyboard.down('KeyK')
   await p.evaluate(() => lab.run(2))
@@ -306,7 +296,7 @@ async function keys(b) {
   await p.keyboard.down('Shift')
   await tap('KeyE')
   l = await log()
-  check('a move while sprinting: the run goes on', l.forward === 1 && l.sprint && l.moves[l.moves.length - 1] === 'water-wall', l)
+  check('a move while sprinting: the run goes on', l.forward === 1 && l.sprint && l.moves[l.moves.length - 1] === 'stone-wall', l)
   await p.keyboard.up('Shift')
   await p.keyboard.up('KeyW')
   await p.evaluate(() => ((lab.state.frozen = 2), lab.run(1)))
@@ -317,11 +307,11 @@ async function keys(b) {
   await p.evaluate(() => ((lab.state.frozen = 0), lab.run(2)))
   await tap('KeyF')
   l = await log()
-  check('a hurried second F throws no Tidal Rush', same(l.moves, ['break-free', 'break-free']) && (await p.evaluate(() => lab.state.id)) !== 'tidal-rush', l.moves)
+  check('a hurried second F throws no Rock Gauntlets', same(l.moves, ['break-free', 'break-free']) && (await p.evaluate(() => lab.state.id)) !== 'rock-gauntlets', l.moves)
   await p.evaluate(() => (lab.run(30), lab.reset(), lab.run(1)))
   await tap('KeyF')
   l = await log()
-  check('a moment later F is Tidal Rush again', same(l.moves, ['tidal-rush']) && (await p.evaluate(() => lab.state.id)) === 'tidal-rush', l.moves)
+  check('a moment later F is Rock Gauntlets again', same(l.moves, ['rock-gauntlets']) && (await p.evaluate(() => lab.state.id)) === 'rock-gauntlets', l.moves)
   check('the device is keys', (await p.evaluate(() => lab.bend.device())) === 'keys')
   await p.evaluate(() => (lab.play(false), lab.reset()))
   for (const k of ['KeyR', 'KeyQ', 'KeyC', 'KeyF', 'KeyX', 'KeyE', 'KeyG', 'KeyZ']) await tap(k)
@@ -350,7 +340,7 @@ async function controller(b) {
       { reads, axes },
     )
   await play([])
-  for (const [name, sh, ids] of [['L1', LB, ['splitstone', 'stone-wall', 'slab-shot', 'rock-gauntlets']], ['L2', LT, ['earth-block', 'mountain-spikes', 'stone-ride', 'dodge']], ['R1', RB, ['water-jet', 'water-wall', 'water-whip', 'tidal-rush']]]) {
+  for (const [name, sh, ids] of [['L1', LB, ['splitstone', 'stone-wall', 'slab-shot', 'rock-gauntlets']], ['L2', LT, ['earth-block', 'mountain-spikes', 'stone-ride', 'dodge']], ['R1', RB, ['splitstone', 'stone-wall', 'slab-shot', 'rock-gauntlets']]]) {
     const l = await play([A, B, X, Y].flatMap((f) => [[sh], [sh, f], [f]]))
     check(`${name} + each face button: its four moves, no jump, punch, swap, dash or block`, same(l.moves, ids) && !l.jumps && !l.jumpEdges && !l.punches && !l.swaps && !l.dashes && !l.dodges, l)
   }
@@ -379,10 +369,10 @@ async function controller(b) {
       },
       { held, A },
     )
-    check(`cross breaks free with ${name} held, as the screen says, and a second press is no move and no jump`, got.id === 'break-free' && !['splitstone', 'earth-block', 'water-jet'].includes(got.after) && !got.jumps && got.moves.every((m) => m === 'break-free'), got)
+    check(`cross breaks free with ${name} held, as the screen says, and a second press is no move and no jump`, got.id === 'break-free' && !['splitstone', 'earth-block'].includes(got.after) && !got.jumps && got.moves.every((m) => m === 'break-free'), got)
   }
   l = await play([[R3], [], [RB], [RB, X]])
-  check('R3 turns Water to Ice: no lock-on, no storm', !l.locks && !l.storms && same(l.moves, ['frost-nova']), l)
+  check('R3 turns Earth to Stone: no lock-on, no storm', !l.locks && !l.storms && same(l.moves, ['stone-ride']), l)
   await play([[RT], [RT]])
   await p.evaluate((RT) => ((lab.input.padScript.buttons = Array.from({ length: 17 }, (_, i) => i === RT)), lab.run(2)), RT)
   check('R2 held blocks', await p.evaluate(() => lab.log.guards), null)
@@ -470,7 +460,7 @@ async function layout(b) {
   }
 }
 
-/** Fire's and Air's own buttons (KIT): every one of the eighteen by touch, by key and by controller. */
+/** Water's, Fire's and Air's own buttons (KIT): every one of them by touch, by key and by controller. */
 async function kitMoves(b) {
   const P = await open(b, { name: 'touch', w: 844, h: 390, touch: true, notch: NOTCH })
   const kit = await P.evaluate(async (k) => {
@@ -478,8 +468,8 @@ async function kitMoves(b) {
     const { familyMoves, stancesOf, BEND_KITS, FAMILY_NAME } = m
     const kit = BEND_KITS[k]
     const fams = [...new Set(kit.order.filter((id) => id !== 'dodge').map((id) => m.BEND_MOVES[id].family))]
-    const two = stancesOf(kit)
-    return { plain: fams.filter((f) => !two.includes(f)).map((f) => ({ name: FAMILY_NAME[f], ids: familyMoves(f) })), two: two.map((f) => ({ name: FAMILY_NAME[f], ids: familyMoves(f) })) }
+    const two = kit.families.length < 4 ? [] : stancesOf(kit)
+    return { plain: fams.filter((f) => !two.includes(f)).map((f) => ({ name: FAMILY_NAME[f], ids: familyMoves(f) })), two: two.map((f) => ({ name: FAMILY_NAME[f], ids: familyMoves(f) })), rows: kit.rows.map((r) => [...r]), shared: stancesOf(kit).map((f) => ({ name: FAMILY_NAME[f], ids: familyMoves(f) })) }
   }, process.env.KIT)
   const cdp = await P.context().newCDPSession(P)
   const tap = async (i, sel) => {
@@ -493,7 +483,7 @@ async function kitMoves(b) {
     }
   }
   const moves = (p) => p.evaluate(() => [...lab.log.moves])
-  const tabs = [...kit.plain.map((f, i) => [f, i, 1]), [kit.two[0], 2, 1], [kit.two[1], 2, 2]]
+  const tabs = [...kit.plain.map((f, i) => [f, i, kit.two.length ? 1 : i]), ...(kit.two.length ? [[kit.two[0], 2, 1], [kit.two[1], 2, 2]] : [])]
   for (const [f, tab, times] of tabs) {
     await P.evaluate(() => (lab.reset(), lab.run(1)))
     if (tab === 2) await tap(0, '.ebe-tab') // (tapped while it is open, the third turns the stance)
@@ -507,13 +497,16 @@ async function kitMoves(b) {
   }
   await P.context().close()
   const p = await open(b, { name: 'keys', w: 1280, h: 800 })
-  const rows = [['Digit1', 'Digit2', 'Digit3', 'Digit4'], ['KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyG'], ['KeyQ', 'KeyE', 'KeyR', 'KeyF', 'KeyT']]
-  for (const [i, f] of [...kit.plain, ...kit.two].entries()) {
+  const rows = [['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'], ['KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyG'], ['KeyQ', 'KeyE', 'KeyR', 'KeyF', 'KeyT']]
+  for (const [name, keys, ids, tab] of [
+    ...kit.rows.map((ids, i) => [`row ${i + 1}`, rows[i], ids, false]),
+    ...kit.shared.map((f, i) => [`${f.name} on the shared row`, rows[2], f.ids, i === 1]),
+  ]) {
     await p.evaluate(() => (lab.reset(), lab.run(1)))
-    if (i === 3) { await p.keyboard.press('Tab'); await p.evaluate(() => lab.run(1)) }
-    for (const k of rows[Math.min(i, 2)].slice(0, f.ids.length)) { await p.keyboard.press(k); await p.evaluate(() => lab.run(1)) }
+    if (tab) { await p.keyboard.press('Tab'); await p.evaluate(() => lab.run(1)) }
+    for (const k of keys.slice(0, ids.length)) { await p.keyboard.press(k); await p.evaluate(() => lab.run(1)) }
     const got = await moves(p)
-    check(`${f.name} by key`, same(got, f.ids), got)
+    check(`${name} by key`, same(got, ids), got)
   }
   await p.context().close()
 }

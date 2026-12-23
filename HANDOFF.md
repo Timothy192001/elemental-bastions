@@ -2,7 +2,11 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Latest (23 Dec 2026, cloud session): Tracks A and B together**: A's stances, Block, two-stage walls, flips, Ground Pound and riding for all four elements on B's fighters, on the branch `claude/gallant-gauss-yfq55m` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-roster-stances`.
+> **Latest (23 Dec 2026, cloud session): five-hit punch and kick chains with the element behind every blow, for everybody in every mode**, on the same branch and pull request (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-five-hit-chains`.
+>
+> **Before that (23 Dec 2026, cloud session): one control scheme, one way of moving, in every mode**, on the branch `claude/elegant-wozniak-m9g6lu`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-one-control-scheme`.
+>
+> **Before that (23 Dec 2026, cloud session): Tracks A and B together**: A's stances, Block, two-stage walls, flips, Ground Pound and riding for all four elements on B's fighters, on the branch `claude/gallant-gauss-yfq55m` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-roster-stances`.
 >
 > **Before that (23 Dec 2026, cloud sessions): Track B**, character-forge's fighters in every mode and playable Fire and Air in Trial 2 (same branch), and **Track A**, combat mechanics (`claude/eager-cerf-ci15xy`, merged as PR 18).
 >
@@ -31,6 +35,22 @@ This repo is a clean baseline of the source that is live on Netlify, plus the ne
 The game today is still “break the three rival cores.” The work from here is to grow it toward a large-battle (2004)-style single-player game **on one map**.
 
 ## Progress log (newest first)
+
+- **2026-12-23 — Five-hit punch and kick chains, and the element behind every blow (same branch; Tim: "one more core combat upgrade").** Picture: `docs/combat/chains.jpg` (a row per element, the five blows).
+  - **Chains:** tap or hold Punch: five blows an element, character-forge's kicks among them, a finisher at the end; damage per second as before (`combo.ts`). A blow that lands stops the moment: a kick longer than a fist, the finisher longest.
+  - **Everybody:** the player in every mode, bots (longer with their skill, up to five for Shogun), Trial 2's foe (stays on you while its chain runs; `bending-ai.ts` `chaining`), and Online 1v1 (the server's own blows; the flat picture draws each as a sweep in the element's colour).
+  - **Element on every blow:** `strike-fx.ts` / `strike-visuals.ts`: dust, chips and shockwave; ribbon, spray and frost; flame arc, sparks and lightning; wind crescents, rings and gust. The second side (Stone, Ice, Lightning, Sky) shows too. All shapes compile in the menu warm-up.
+  - **Counter:** `combo-count.ts` / `combo-hud.ts`: hits in a row, 1.5 s to go on, lost by a stagger or a fall.
+  - **Balance:** Fire's hover and Air's hurricane are a little more to the foe's liking, so that they are still used beside the fists. Checked with simulated duels only; nobody has played it by hand yet.
+  - **Check:** `tools/shots/combo.cjs` (every mode, all four elements, phone), `tools/shots/online.cjs`.
+- **2026-12-23 — Polish and one scheme for every mode (branch `claude/elegant-wozniak-m9g6lu`).**
+  - **The jump has three stages everywhere:** a jump, a boost straight up, then the flip the stick asks for (character-forge's `flip.*`). Punch after the boost or the flip is the Ground Pound.
+  - **Earth's pillar is capped** (`move.ts` `PILLAR`): 4.5 m, one an airtime, one standing, 4 s between; the HUD counts it down and says why a press did nothing. Its rock has beds, laminae, rust, ledges, a collar of torn ground, pebbles and dust in the ground's own colour.
+  - **Each bender has only their own element** (`bending-moves.ts` `BEND_KITS`): Earth nine moves, Water ten, Fire and Air eighteen.
+  - **Trial 2's buttons, moves, pace, riding, Block and camera in every mode** (`bend-open.ts`, `bending-run.ts` `beginOpen`, `game.ts` `openMove`). The older Energy kit, Swap, move wheel and Element Charge are gone from the player's hands; bots still use the older moves of their own element. New keys: heavy L / U, Surge B, lock-on H, Storm N, next element Y.
+  - **Check:** `tools/shots/every-mode.cjs`, `air-moves.cjs`, `pillar.cjs`, `combat-lab.cjs`.
+  - **Online 1v1** (merged from `main`) follows: own-element kits and keys, jump / boost / flip (`server/duel-match.ts`; `PROTOCOL` 2, so a running duel server must be redeployed with the page). Earth's boost has no pillar there.
+  - **Not tuned by play:** how hard the player's bending hits soldiers, towers and the horde (it goes through `MIGHT` and `resist` like the older moves).
 
 - **2026-12-23 — Tracks A and B in one game (Tim: "keeping both tracks' features"; branch `claude/gallant-gauss-yfq55m`).**
   - **Trial 2, all four elements:** eighteen moves each, the third family in two stances on the same buttons: Water / Ice, Blaze / Lightning, Storm / Sky (Tab, right stick click, or the tab tapped again). New for Fire: Blazing Crescent, Static Shield, Arc Flash, Thunderbolt. New for Air: Wall of Wind and a Sky set.

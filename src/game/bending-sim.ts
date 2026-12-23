@@ -2,6 +2,7 @@
 // rules as the played fight (`bending-fight.ts`), with simple walking and falling in place of the game's. Pure and
 // seeded: the balance runs and the opponent's tests play whole duels with it in a few milliseconds.
 
+import { COMBOS, blowGap, nextBlow } from './combo.ts'
 import { BENDING, guarding, press, type BendCtx } from './bending.ts'
 import { SHAPE, coverBetween, hurtCover, keepOut, newBendWorld, stepBendWorld, type BendBody, type BendHit, type BendWorld } from './bending-world.ts'
 import { FIGHT, aimYaw, carryFighter, guardBlow, guardCovers, hopRide, newBendFighter, newCarry, shoved, stepFighter, takeBlow, turnTo, type BendCarry, type BendFighter } from './bending-fight.ts'
@@ -51,6 +52,9 @@ export interface SimFighter extends BendFighter {
   stun: number
   soak: number
   punchT: number
+  /** its last blow of the chain, and when that began */
+  blow: number
+  blowAt: number
   lead: number
   carry: BendCarry
 }
@@ -74,7 +78,7 @@ export function newSim(seed: number, lead: [number, number] = [FIGHT.lead.player
     const f = newBendFighter(i + 1, i)
     f.body.x = i === 0 ? -SIM.start : SIM.start
     f.body.yaw = i === 0 ? Math.PI / 2 : -Math.PI / 2
-    return Object.assign(f, { hp: FIGHT.health, vx: 0, vz: 0, kx: 0, kz: 0, vy: 0, stun: 0, soak: 0, punchT: 0, lead: lead[i], carry: newCarry() })
+    return Object.assign(f, { hp: FIGHT.health, vx: 0, vz: 0, kx: 0, kz: 0, vy: 0, stun: 0, soak: 0, punchT: 0, blow: -1, blowAt: -9, lead: lead[i], carry: newCarry() })
   }
   return { world: newBendWorld(seed), fighters: [make(0), make(1)], time: 0, winner: -1, blows: [], punches: [], casts: [] }
 }
@@ -115,7 +119,9 @@ export function stepSim(sim: BendSim, dt: number, wish: readonly [SimWish, SimWi
       b.yaw = turnTo(b.yaw, Math.atan2(foe.body.x - b.x, foe.body.z - b.z), 14 * dt)
       if (want.jump && b.y <= 0.01) f.vy = SIM.jump
       if (want.punch && f.punchT <= 0 && !f.state.id && !guarding(f.state) && b.y < 0.5) {
-        f.punchT = SIM.punch.every
+        f.blow = nextBlow(b.el ?? 'earth', f.blow, sim.time - f.blowAt)
+        f.blowAt = sim.time
+        f.punchT = blowGap(b.el ?? 'earth', f.blow)
         simPunch(sim, f, foe, i)
       }
     } else f.vx = f.vz = 0
@@ -184,7 +190,8 @@ export function stepSim(sim: BendSim, dt: number, wish: readonly [SimWish, SimWi
 function simPunch(sim: BendSim, f: SimFighter, foe: SimFighter, i: number): void {
   const a = f.body
   const b = foe.body
-  const s = SIM.punch
+  const h = COMBOS[a.el ?? 'earth'][f.blow]
+  const s = { reach: SIM.punch.reach + Math.min(SIM.punch.longer, h.reach), damage: SIM.punch.damage * h.damage, knock: SIM.punch.knock * h.knock * Math.min(1.3, h.damage), breaks: SIM.punch.breaks * h.damage }
   const ex = a.x + Math.sin(a.yaw) * s.reach
   const ez = a.z + Math.cos(a.yaw) * s.reach
   const c = coverBetween(sim.world, a.x, a.z, ex, ez, 1, 0.1, -1, a.id)

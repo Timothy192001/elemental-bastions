@@ -1,6 +1,8 @@
 // Pure face expressions for the captains: brow and lid shapes, and which one a captain wears.
 // The bones that show them live in captain.ts (FaceRig). Tests in face-expr.test.ts.
 
+import { COMBO_LAST } from './combo.ts'
+
 export type FaceExpr = 'neutral' | 'effort' | 'wince' | 'shout' | 'dead'
 export interface ExprShape {
   knit: number // brow turn: + lowers the inner ends (anger / effort), - lifts them (pain)
@@ -19,7 +21,7 @@ export const EXPRESSIONS: Record<FaceExpr, ExprShape> = {
 export function pickExpression(s: { alive: boolean; hurt: boolean; stunned: boolean; comboStep: number; charging: boolean }, casting: boolean): FaceExpr {
   if (!s.alive) return 'dead'
   if (s.hurt || s.stunned) return 'wince'
-  if (s.comboStep === 3 || casting) return 'shout'
-  if (s.charging || s.comboStep === 2) return 'effort'
+  if (s.comboStep >= COMBO_LAST || casting) return 'shout'
+  if (s.charging || s.comboStep >= 2) return 'effort'
   return 'neutral'
 }

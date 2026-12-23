@@ -56,6 +56,7 @@ async function run(browser) {
   }, [quality, map, MODE])
   await p.goto(`http://127.0.0.1:${PORT}/`)
   await p.waitForFunction(() => window.__bastions, null, { timeout: 300000 })
+  await p.evaluate(() => window.__bastions.openBending(false)) // the older kit's buttons (the player's own are Trial 2's now: every-mode.cjs)
   await p.waitForFunction((e) => !!window.__bastions && window.__bastions.menuSide(e), 'fire', { timeout: 300000, polling: 200 })
   await p.click('.ebq-start', { timeout: 300000 })
   await p.waitForFunction(() => window.__bastions.snapshot().state === 'play', null, { timeout: +(process.env.LOADWAIT || 600) * 1000, polling: 200 })

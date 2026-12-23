@@ -9,7 +9,7 @@ import type { BendDeny } from '../game/bending.ts'
 import type { BendEl, ThingKind, ThingPhase, BendSource } from '../game/bending-world.ts'
 
 /** Goes up whenever an old page and a new server (or the other way round) would misunderstand each other. */
-export const PROTOCOL = 1
+export const PROTOCOL = 2
 
 export const NET = {
   /** the server plays this many ticks a second, and tells the pages how things stand this often */
@@ -55,7 +55,7 @@ export interface InputFrame {
   /** held: sprint, Block */
   sp: boolean
   g: boolean
-  /** pressed in this frame: a move, Jump (in the air: the flip), Punch (in the air after a flip: the ground pound) */
+  /** pressed in this frame: a move, Jump (in the air: the boost, then the flip), Punch (in the air after either: the ground pound) */
   m?: BendMoveId
   j?: boolean
   p?: boolean
@@ -105,8 +105,11 @@ export type NetEvent =
   /** a wall comes up, or a standing one is sent off */
   | { k: 'wall'; by: Seat; id: BendMoveId; sent: boolean }
   | { k: 'hit'; by: Seat; to: Seat; id: BendSource | 'punch'; dmg: number; guard: GuardResult; froze: boolean; x: number; y: number; z: number }
-  | { k: 'punch'; by: Seat }
+  /** `n`: which blow of its element's chain (combo.ts) */
+  | { k: 'punch'; by: Seat; n: number }
   | { k: 'jump'; by: Seat }
+  /** the second jump, straight up */
+  | { k: 'boost'; by: Seat }
   | { k: 'flip'; by: Seat; dir: 'front' | 'back' | 'left' | 'right' }
   | { k: 'pound'; by: Seat }
   | { k: 'guard'; by: Seat; on: boolean }

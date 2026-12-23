@@ -1,15 +1,16 @@
 // Combat depth Step 16: combo assist and the hit-stop table (D3). Pure: no DOM, no Three. With "Combo assist" on
 // (default on phones, off on desktop), mashing light picks the ender for you: Breaker against a blocking or shield
-// foe, Rising against a shinobi or an airborne foe, the Element ender against a brute, otherwise the normal 4th
-// hit. Assisted enders deal x0.9 damage. Hit-stop per kind of hit, never adding up past 0.15 s.
+// foe, Rising against a shinobi or an airborne foe, the Element ender against a brute, otherwise the normal
+// finisher. Assisted enders deal x0.9 damage. Hit-stop per kind of hit, never adding up past 0.15 s.
 
+import { COMBO_LAST } from './combo.ts'
 import type { HeavyKind } from './heavy.ts'
 
 export const ASSIST = {
   /** damage multiplier on an ender the assist picked */
   damage: 0.9,
-  /** the assist turns this light (1-based, the combo's 4th) into the ender */
-  atHit: 4,
+  /** the assist turns this light (1-based, the combo's last) into the ender */
+  atHit: COMBO_LAST + 1,
 }
 
 export interface AssistTarget {
@@ -20,7 +21,7 @@ export interface AssistTarget {
   brute: boolean
 }
 
-/** The ender the assist would use instead of the 4th light (null = the normal 4th hit). */
+/** The ender the assist would use instead of the last light (null = the normal finisher). */
 export function pickEnder(t: AssistTarget | null): Exclude<HeavyKind, 'neutral'> | null {
   if (!t) return null
   if (t.blocking || t.shield) return 'breaker'
