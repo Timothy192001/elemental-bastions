@@ -177,7 +177,7 @@ async function touches(b) {
 
   for (const [tab, names, ids] of [
     ['Stone', ['Earth Block', 'Spikes', 'Stone Ride', 'Dodge'], ['earth-block', 'mountain-spikes', 'stone-ride', 'dodge']],
-    ['Earth', ['Splitstone', 'Stone Wall', 'Slab Shot', 'Gauntlets', 'Dodge'], ['splitstone', 'stone-wall', 'slab-shot', 'rock-gauntlets', 'dodge']],
+    ['Earth', ['Splitstone', 'Stone Wall', 'Slab Shot', 'Gauntlets', 'Slam', 'Dodge'], ['splitstone', 'stone-wall', 'slab-shot', 'rock-gauntlets', 'seismic-slam', 'dodge']],
   ]) {
     await fresh()
     if (tab !== 'Earth') { // (it is open already; a tap on the open tab goes over to the other)
@@ -272,7 +272,7 @@ async function keys(b) {
   await p.evaluate(() => lab.reset())
   for (const k of ALL) await tap(k)
   let l = await log()
-  check('every key gives its move once', same(l.moves, [...four, ...rest, ...rest]), l.moves)
+  check('every key gives its move once', same(l.moves, [...four, ...rest, 'seismic-slam', ...rest.slice(1)]), l.moves)
   await tap('Tab')
   for (const k of ['KeyQ', 'KeyE', 'KeyR', 'KeyF']) await tap(k)
   l = await log()
