@@ -8,13 +8,16 @@
  * only the feet (when they stand, how fast the ground goes by) are measured per body.
  */
 import { cleanClipName, BEND_MOVES, frameTime, type BendPlan } from './bending-moves.ts'
-import { clipFeet, closeLoop, cutClip, FPS, mirrorClip, reachAt, toPoseClip, travels, turnIn, type ClipFeet, type PoseClip, type TrackClip } from './motion-clip.ts'
+import { clipFeet, closeLoop, cutClip, FPS, mirrorClip, reachAt, samplePose, toPoseClip, travels, turnIn, type ClipFeet, type PoseClip, type TrackClip } from './motion-clip.ts'
 import { cutWhole, standIn, wholeParts, type StandIn } from './motion-fallback.ts'
 import { fitToGame } from './motion-fit.ts'
 import { quatApart } from './motion-math.ts'
+import { makePose } from './motion-pose.ts'
 import { BONE, BONE_COUNT, FINGER_START, type RigRest } from './motion-rig.ts'
 import { EXTRAS, extraFor, guessRole, isRole, roleById, ROLES, twinRole, type ExtraId, type RoleId } from './motion-roles.ts'
 import type { ClipMark, Manifest, ManifestClip, MotionClip, MotionLibrary } from './motion-types.ts'
+import { makeSlamClip } from './seismic-slam-clip.ts'
+import { SLAM_CLIP, SLAM_FRAME } from './seismic-slam-move.ts'
 
 export type SourceClip = TrackClip & { extras?: Record<string, unknown> }
 
@@ -431,9 +434,17 @@ export function buildLibrary(rest: RigRest, sources: readonly LibrarySource[], m
         const c = posed(e, told.get(e.key)?.loop ?? undefined)
         m = motionClip(shown(fit(c, e.rest), rest, role), rest, { role, from: e.from, strike: null, ...factsFor(e, c.duration) })
       } else if (isRole(name.replace(/~mirror$/i, ''))) m = get(name.replace(/~mirror$/i, '') as RoleId)
+      else if (key === SLAM_CLIP.toLowerCase()) m = slam()
     }
     byName.set(at, m)
     return m
+  }
+
+  /** The Seismic Slam, which no export has yet: posed on this body's own stance (seismic-slam-clip.ts). */
+  const slam = (): MotionClip => {
+    const hammer = get('earth.gauntlets.hammer')
+    const clip = makeSlamClip(rest, samplePose(makePose(), get('idle.earth').clip, 0), samplePose(makePose(), hammer.clip, hammer.strike))
+    return motionClip(clip, rest, { role: null, from: 'made', strike: frameTime(SLAM_FRAME.land), fx: [], hit: null, cancel: null, combo: null, stamina: null, cooldown: null, shake: null, hitStop: null })
   }
 
   let extras = new Map<ExtraId, MotionClip | null>()
@@ -489,6 +500,7 @@ export function buildLibrary(rest: RigRest, sources: readonly LibrarySource[], m
       const ids = Object.keys(EXTRAS) as ExtraId[]
       const some = ROLES.length + ids.length
       const all = some + others.length
+      if (warmed === 0) named(SLAM_CLIP)
       while (warmed < all) {
         const m = warmed < ROLES.length ? get(ROLES[warmed].id) : warmed < some ? extra(ids[warmed - ROLES.length]) : named(others[warmed - some].key)
         if (m) void m.feet

@@ -21,6 +21,7 @@ import { FOLLOWS } from './bending-follow.ts'
 import { FIRE_AIR, FIRE_AIR_FOLLOW, isFireAir, type FireAirId } from './bending-fireair-moves.ts'
 import { actOf } from './bending-fireair-world.ts'
 import { isRide } from './bending-moves.ts'
+import { SLAM, SLAM_ID } from './seismic-slam-move.ts'
 import { BENDING, armoured, denies, followNow, isHeld, released, untouchable, type BendCtx, type BendState } from './bending.ts'
 import { SHAPE, coverBetween, inFrame, isCover, isFlung, meets, mulberry, newBendWorld, type BendThing, type BendWorld } from './bending-world.ts'
 import type { Difficulty } from './bot-skill.ts'
@@ -160,6 +161,7 @@ export const BEND_HOME: Partial<Record<BendMoveId, AiHome>> = {
   splitstone: { hold: [1.6, 2.6], reach: [0.8, 3.1], like: 0.9 },
   'earth-block': { hold: [1.8, 3.6], reach: [1, 5], like: 0.7 },
   'rock-gauntlets': { hold: [1.4, 2.4], reach: [0.5, 3.2], like: 0.9 },
+  [SLAM_ID]: { ...SLAM.use, hold: [...SLAM.use.hold], reach: [...SLAM.use.reach] },
   'stone-ride': { hold: [6, 8.5], reach: [4.5, 11], like: 0.7, least: 0.42 },
   'stone-kick': { hold: [2.6, 4.4], reach: [1.2, 5.2], like: 1 },
   'water-spout': { hold: [3.5, 8], reach: [1.6, 9.5], like: 0.75, least: 0.45 },
@@ -383,6 +385,7 @@ export function dangerOf(t: BendThing, me: AiSide): Danger | null {
       if (Math.abs(p.across) > t.half + BODY || Math.abs(p.along) > t.deep + BODY + 0.3) return null
       return { key: t.id, move: t.move, time: Math.max(0, -t.pt), dx: fx, dz: fz, off: p.across, reach: t.half + BODY, jump: t.high * 0.5, breaks: S.spikes.breaks }
     }
+    case 'fissure': return speed > 0 ? runs(t, me, t.x, t.z, fx, fz, speed, SLAM.wave.range - t.len, t.half + BODY, BODY, SLAM.wave.breaks * t.power, t.high) : null
     case 'bolt': {
       const a = actOf(t)
       if (a?.do !== 'bolt') return null
@@ -453,6 +456,7 @@ export function windupOf(foe: AiSide, me: AiSide): Danger | null {
     case 'earth-block': return comes('push', 1.9, 6.4, S.face.speed, S.face.half + BODY, S.face.breaks)
     case 'rock-gauntlets': return comes('uppercut', 0, 3.9, 99, 2, Infinity) ?? comes('hammer', 0, 4.6, 99, 2.2, Infinity)
     case 'mountain-spikes': return d < 5.9 ? comes('wave1', 2, 6, 25, 1.8, S.spikes.breaks, 1) : comes('wave2', 6, 10.9, 25, 2.4, S.spikes.breaks)
+    case SLAM_ID: return comes('hammer', SLAM.hit.ahead + SLAM.hit.r, SLAM.wave.off + SLAM.wave.range, SLAM.wave.speed, d < SLAM.hit.ahead + SLAM.hit.r ? 2.6 : SLAM.wave.half + BODY, SLAM.wave.breaks, SLAM.wave.high)
     case 'stone-ride': return comes('go', 1.9, 11, S.ride.speed, S.ride.ram + BODY, S.ride.breaks)
     case 'stone-wall': return comes('stomp', 0, S.wall.stomp.r + BODY, 99, 3, Infinity)
     case 'water-jet': return comes('jet', 0, S.jet.range, S.jet.speed, 0.8, S.jet.breaks * 4)
@@ -487,6 +491,7 @@ export function landsIn(s: BendState, id: BendMoveId, d: number): number {
     case 'rock-gauntlets': return after('uppercut')
     case 'earth-block': return after('push', 1.9, S.face.speed)
     case 'mountain-spikes': return d < 5.9 ? after('wave1', 2.2, 17) : after('wave2', 6.4, 21)
+    case SLAM_ID: return after('hammer', SLAM.hit.ahead + SLAM.hit.r, SLAM.wave.speed)
     case 'stone-ride': return after('go', 1.9, S.ride.speed)
     default: return Infinity
   }
@@ -515,6 +520,7 @@ export function worth(s: BendState, id: BendMoveId, d: number): number {
     case 'rock-gauntlets': return d < 3.4 ? S.uppercut.damage + S.hammer.damage : d < 4.6 ? S.hammer.damage : 0
     case 'earth-block': return d < 5.8 ? S.face.damage : 0
     case 'mountain-spikes': return d > 10.3 ? 0 : d > 4.6 && d < 6.4 ? S.spikes.damage * 2 : S.spikes.damage
+    case SLAM_ID: return d < SLAM.hit.ahead + SLAM.hit.r ? SLAM.hit.damage : d < SLAM.wave.off + SLAM.wave.range ? SLAM.wave.damage : 0
     case 'stone-ride': return d < 11 ? S.ride.damage : 0
     case 'stone-kick': return d < 5.4 ? S.kick.damage : 0
     case 'water-spout': return d > S.spout.near - 0.6 && d < S.spout.far + 1 ? S.spout.damage : 0
@@ -880,11 +886,12 @@ function open(v: AiView, id: BendMoveId, k: Look): boolean {
   if (!c || id === 'water-spout') return true // (that one comes up out of the ground)
   if (c.by === v.id) {
     // its own: the wave and the rock come up beyond it, a slab bursts it
-    if (id === 'tidal-rush' || id === 'mountain-spikes') return true
+    if (id === 'tidal-rush' || id === 'mountain-spikes' || id === SLAM_ID) return true
     return (id === 'slab-shot' || id === 'rock-gauntlets') && c.kind === 'wall' && k.d < 12 && Math.hypot(c.x - v.me.x, c.z - v.me.z) < 3.2
   }
   if (isFireAir(id)) return c.hp < (FIRE_AIR[id].use?.breaks ?? 0) * 0.95
   if (id === 'tidal-rush') return c.hp < SHAPE.tide.breaks * 0.95
+  if (id === SLAM_ID) return c.hp < SLAM.wave.breaks * 0.95
   if (id === 'water-jet') return c.hp <= SHAPE.jet.breaks * 3
   return false
 }

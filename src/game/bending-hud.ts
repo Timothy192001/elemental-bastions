@@ -33,6 +33,9 @@ const ICON: Record<BendMoveId | BendFamily, string> = {
     '<path d="M10.4 7.6 20 4.4l2 8.6-9.4 4z"/><path class="k" d="m14.6 6.2 1.2 4.4-1.4 1.6 1 3.6"/><path class="l" d="M2 8.4h5.6M3.6 12h5.2M2.4 15.8h7"/>',
   'rock-gauntlets':
     '<path d="M5 9.2 7.2 5h10.6L20 7.6v6.8l-2.6 3.2H8L5 14.8z"/><path d="M8 18.8h9.4V22H8z"/><path class="k" d="M10.4 5v5M13.6 5v5M16.8 5v5M5.2 11.2h8.2v3H7.4"/>',
+  // two fists down, the ground splitting ahead of them
+  'seismic-slam':
+    '<path d="M3.4 2.4h5.4l1 5.2-2 3.6H4.6L2.4 7.8zM15.2 2.4h5.4l1 5.400-2.200 3.400h-3.200l-2-3.600z"/><path class="k" d="M4.800 7.600h3.400M15.800 7.600h3.400"/><path d="M1.600 14.200 9.200 13l2 2.600-1.600 2.200 2.600 1.800-1.200 3-4-2.800.8-2.600z"/><path d="M22.400 14.200 14.800 13l-1.200 2.800 1.400 2-1.600 2 1.200 2.800 3.800-2.800-.6-2.800z"/>',
   'earth-block':
     '<path d="M9.4 4.6 16 2.8l4.6 2.8v13L16.4 21l-7-1.8z"/><path class="k" d="M16.2 3v17.8M9.6 10.6l6.4 1M13 11.2l-1.2 8.4"/><path class="l" d="M2.2 8.2 5.8 12l-3.6 3.8"/>',
   'mountain-spikes': '<path d="M1.6 20.4 4.6 13l3 7.4z"/><path d="M6.6 20.4 10.8 8l3.8 12.4z"/><path d="M13.2 20.4 18.4 2.6l4.2 17.8z"/><path class="k" d="m18.4 5.4-.9 6 1.5 3.4-.8 5M10.8 10.6l-.6 4.6.9 4.6"/>',
@@ -123,7 +126,7 @@ const STRIP: Partial<Record<BendMoveId, string>> = {
 /** Names that fit a thumb button (the strip has room for the whole name). */
 const SHORT: Partial<Record<BendMoveId, string>> = {
   'fire-wall': 'Fire Wall', 'fire-spin': 'Spin Kick', 'fire-barrage': 'Barrage', 'fire-finisher': 'Dragon', 'air-shield': 'Shield', 'air-double': 'Double Kick', 'air-crescent': 'Crescent',
-  'air-butterfly': 'Butterfly', 'air-deflect': 'Deflect', 'rock-gauntlets': 'Gauntlets', 'mountain-spikes': 'Spikes', 'water-spout': 'Spout',
+  'air-butterfly': 'Butterfly', 'air-deflect': 'Deflect', 'rock-gauntlets': 'Gauntlets', 'mountain-spikes': 'Spikes', 'seismic-slam': 'Slam', 'water-spout': 'Spout',
   'fire-arc': 'Crescent', 'fire-static': 'Static', 'fire-thunder': 'Thunder', 'air-volley': 'Volley' }
 const shortName = (id: BendMoveId): string => SHORT[id] ?? BEND_MOVES[id].name
 
