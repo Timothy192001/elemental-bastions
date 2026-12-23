@@ -104,7 +104,7 @@ export class Aftermath {
       for (let i = 0; i < f.earth.count(10 * s); i++) {
         const a = Math.random() * Math.PI * 2
         const sp = 3 + Math.random() * 3
-        this.haze.dust(x, g + 0.3, z, Math.cos(a) * sp, 0.4 + Math.random(), Math.sin(a) * sp, 1.6 + Math.random(), (34 + Math.random() * 30) * s, 0xa89676, g)
+        f.earth.cloud(x, g + 0.3, z, Math.cos(a) * sp, 0.4 + Math.random(), Math.sin(a) * sp, 1.6 + Math.random(), (34 + Math.random() * 30) * s, 0xa89676, g)
       }
     } else {
       f.air.burst(x, z, 8 * Math.sqrt(s), 12 * s, 8 * s, 10 * s)
@@ -177,7 +177,7 @@ export class Aftermath {
           const an = Math.random() * Math.PI * 2
           const r = (1 + k * 3) * s
           const sp = 0.5 + Math.random() * 1.2
-          this.haze.dust(x + Math.cos(an) * r * Math.random(), g + 0.2 + Math.random() * (1.2 + s), z + Math.sin(an) * r * Math.random(), Math.cos(an) * sp + wx, 0.15 + Math.random() * 0.35, Math.sin(an) * sp + wz, 2.8 + Math.random() * 1.6, (60 + Math.random() * 60) * s, Math.random() < 0.5 ? 0x9e8c6e : 0xb3a284, g)
+          f.earth.cloud(x + Math.cos(an) * r * Math.random(), g + 0.2 + Math.random() * (1.2 + s), z + Math.sin(an) * r * Math.random(), Math.cos(an) * sp + wx, 0.15 + Math.random() * 0.35, Math.sin(an) * sp + wz, 2.8 + Math.random() * 1.6, (60 + Math.random() * 60) * s, Math.random() < 0.5 ? 0x9e8c6e : 0xb3a284, g)
         }
         if (k < 0.3) {
           for (let n = this.take(a, 'rain', f.earth.count(R.rain * s), dt, 1 - k / 0.3); n > 0; n--) {

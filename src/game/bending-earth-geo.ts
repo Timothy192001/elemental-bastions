@@ -11,6 +11,7 @@
 // thing's left, y = 0 the ground. Everything here runs once, while the game loads.
 import * as THREE from 'three'
 import { rockMaterial } from './earth-visuals.ts'
+import { STONE_PARS, STONE_SHADE, stoneMineral } from './stone-shade.ts'
 import { ROCK_LOOK, creaseNormals, faceUvs } from './rock-look.ts'
 import { mulberry } from './bending-world.ts'
 import { addSeeThrough } from './see-through.ts'
@@ -763,6 +764,7 @@ export function stoneLook(): StoneLook {
       .replace('#include <common>', `#include <common>
         uniform vec3 uTurf;
         uniform sampler2D uCracks;
+        ${STONE_PARS}
         varying vec3 vRock;
         varying vec3 vRockP;
         varying vec3 vRockN;
@@ -782,10 +784,11 @@ export function stoneLook(): StoneLook {
         diffuseColor.rgb *= clamp(0.42 + wide * 1.55, 0.55, 1.4);
         // its own dark grain bites, its light grain stands out
         diffuseColor.rgb *= mix(0.62, 1.22, smoothstep(0.18, 0.62, lum));
-        // the beds it was laid down in: thin dark seams, wavering, only on the sides
-        float bed = vRockP.y * 3.1 + 0.9 * sin(vRockP.x * 1.7 + vRockP.z * 1.3) + (wide - 0.5) * 3.0;
-        float seam = smoothstep(0.86, 0.98, abs(fract(bed) * 2.0 - 1.0)) * (1.0 - rw.y);
-        diffuseColor.rgb *= 1.0 - 0.42 * seam;
+        // the beds it was laid down in, its fractures and quartz (stone-shade.ts); basalt has no beds to speak of
+        float ebNear = ebStoneNear(vRockP);
+        vec4 ebSt = ebStone(vRockP, vRockN, lum) * vec4(1.0, 1.0 - 0.55 * vStone.z, 1.0, 1.0 - 0.6 * vStone.z);
+        diffuseColor.rgb *= 1.0 + ${g3(STONE_SHADE.bedTone)} * ebSt.w;
+        diffuseColor.rgb *= 1.0 - 0.46 * ebSt.z * ebNear;
         float tone = sin(dot(vRockP, vec3(2.1, 3.7, 1.3))) * sin(dot(vRockP, vec3(-3.1, 1.9, 2.7)) + 1.3);
         diffuseColor.rgb *= 1.0 + ${g3(L.toneSwing)} * tone * vec3(1.0, 0.94, 0.86);
         diffuseColor.rgb *= 1.0 - ${g3(L.hollowDark)} * vRock.x;
@@ -793,7 +796,8 @@ export function stoneLook(): StoneLook {
         float fresh = clamp(vRock.y, 0.0, 1.25);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.36))) * vec3(1.02, 1.0, 0.95), 0.4 * fresh) * (1.0 + 0.42 * fresh);
         // basalt: near black, paler where a tip has broken off
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.034, 0.0325, 0.032) * (0.3 + lum * 2.2) * (1.0 + 0.4 * tone) * (1.0 + 2.2 * fresh) * (1.0 - 0.45 * vRock.x), vStone.z);`)
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.034, 0.0325, 0.032) * (0.3 + lum * 2.2) * (1.0 + 0.4 * tone) * (1.0 + 2.2 * fresh) * (1.0 - 0.45 * vRock.x) * (1.0 - 0.5 * ebSt.z * ebNear), vStone.z);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.4, 0.385, 0.35), ebSt.y * 0.55 * ebNear);`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         // soil: patchy where it is thin, solid earth where it is thick
         float soil = clamp(vRock.z * (1.3 - lum * 1.7) + max(0.0, vRock.z - 1.0) * 1.2, 0.0, 1.0);
@@ -806,6 +810,8 @@ export function stoneLook(): StoneLook {
         float open = smoothstep(th - 0.03, th + 0.05, ck.x) * hurt;
         float lip = smoothstep(th - 0.1, th + 0.1, ck.y) * (1.0 - open) * hurt;
         diffuseColor.rgb = diffuseColor.rgb * (1.0 + 0.45 * lip) * (1.0 - 0.84 * open);
+        // how much bare stone there is to see here (no soil, no turf)
+        float ebBare = (1.0 - soil) * (1.0 - step(0.001, vStone.y));
         if (vStone.y > 0.0) {
           // grass: tufts lighter and darker, so a mat of it is not one flat green
           float tuft = sin(vRockP.x * 57.0 + 3.0 * sin(vRockP.z * 19.0)) * sin(vRockP.z * 43.0 + 2.0 * sin(vRockP.x * 27.0));
@@ -820,8 +826,12 @@ export function stoneLook(): StoneLook {
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>
         // dull stone never outshines the sun on snow, and is never without a colour
         gl_FragColor.rgb = gl_FragColor.r + gl_FragColor.g + gl_FragColor.b < 12.0 ? gl_FragColor.rgb : diffuseColor.rgb;`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, ${g3(STONE_SHADE.quartz)}, ebSt.y * ebNear * ebBare);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         if (!(dot(normal, normal) > 0.25)) normal = up;
+        // the relief of beds, fractures and grain, and the damage cracks sunk into it
+        normal = ebTilt(normal, -vViewPosition, (ebSt.x * (0.35 + 0.65 * ebBare) - 0.014 * open) * ebNear);
         // grass lets the sun through: a sod is as bright as the meadow round it, whichever way its blades face
         if (vStone.y > 0.0) normal = normalize(mix(normal, up, 0.8));`)
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
@@ -841,7 +851,8 @@ export function stoneLook(): StoneLook {
             fill += directionalLights[0].color * RECIPROCAL_PI * vec3(1.02, 1.0, 0.93) * 0.13 * max(0.0, dot(normal, back));
           #endif
           reflectedLight.indirectDiffuse = material.diffuseColor * fill;
-        }`)
+        }
+        ${stoneMineral('ebSt.y', 'vRockP', 'ebNear * ebBare')}`)
   }
   mat.customProgramCacheKey = () => 'eb-bend-stone'
   // a wall between the camera and the player is a ghost where they stand behind it, like the world's own walls
