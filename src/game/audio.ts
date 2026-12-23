@@ -2,6 +2,7 @@ import { CombatAudio, type PlayOptions, type WhipDir } from '../audio/combat-aud
 import { BED, BLOCK_SOUND, BOOST_SOUND, BREAK_SOUND, CUE_BED, FINISH_SOUND, FLIP_SOUND, HIT_BASS, PARRY_SOUND, STEP_SOUND, WITH_SOUND } from '../audio/combat-events.ts'
 import { COMBAT_SOUNDS, isCombatSound, type CombatSound } from '../audio/combat-sounds.ts'
 import { FightSound } from '../audio/fight-sound.ts'
+import { Soundtrack } from '../audio/soundtrack.ts'
 import { HeldAudio } from '../audio/held-audio.ts'
 import { flightVoice, type Held } from '../audio/held-events.ts'
 import { unlockOnGesture, wake } from '../audio/unlock.ts'
@@ -81,6 +82,8 @@ export class AudioBus {
   readonly combat = new CombatAudio()
   /** the fight's drums, motifs and element beds, by how hot the fight is */
   readonly fight = new FightSound()
+  /** the background music, in menus and matches */
+  readonly soundtrack = new Soundtrack()
   /** what sounds for as long as it lasts: streams, walls, shots in flight, the glide (src/audio/held-*.ts) */
   readonly held = new HeldAudio()
   // Recorded sounds (sound-bank.ts): loaded after the first tap, by key; the last variation played per key.
@@ -239,6 +242,7 @@ export class AudioBus {
       this.combat.attach(this.ctx, this.mixer.input('effects'), this.mixer.reverbInput())
       this.fight.attach(this.ctx, this.mixer.input('music'), this.mixer.input('ambience'))
       this.held.attach(this.ctx, this.mixer.input('effects'))
+      this.soundtrack.attach(this.ctx, this.mixer.input('music'))
       this.applyLevels()
     }
     this.loadRecordings()

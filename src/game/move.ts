@@ -18,15 +18,16 @@ export const MOVE = {
   fallGravity: 40,
   maxFall: 24,
   // Launch speeds. 8.2 up at gravity 26 gives about a 1.3 m jump. Three stages (Tim 23 Dec): the second press is a
-  // clean boost, higher than the first jump; the third is the flip, the way the stick is pushed, with a small lift.
+  // clean boost, higher than the first jump; the third is the flip, the way the stick is pushed, with lift enough of its own
+  // that the body is round before the ground is there, however low it is thrown.
   jumpSpeed: 8.2,
   // A ground jump crouches this long first, then pushes off (MASTER_PLAN 2.4). A jump from a roll or
   // just off a ledge (coyote time) pushes off at once.
   jumpCrouch: 0.08,
   doubleJumpSpeed: 9.4,
-  flipSpeed: 5.9,
+  flipSpeed: 6.4,
   /** ... and this much more at the ground itself, less and less up to `flipLowY` (m) */
-  flipLow: 1.8,
+  flipLow: 1.2,
   flipLowY: 1,
   /** the flip's own time: holding Jump through it does not start a ride until the body is round (s); the rest of it,
    *  the way it carries over the ground with it, is in flip-arc.ts */
@@ -94,8 +95,8 @@ export const MOVE = {
   // Time after a dodge or air dash ends before the next one.
   dodgeCooldown: 0.45,
   // Bend-flight: hold Jump this long while in the air to start flying; the meter must have at
-  // least flightMin left to start; it refills at flightRegen per second while on the ground.
-  flightHold: 0.2,
+  // least flightMin left (a firm tap is up to a quarter of a second: it is a jump, not a ride) to start; it refills at flightRegen per second while on the ground.
+  flightHold: 0.26,
   flightMin: 0.2,
   flightRegen: 0.55,
   // Bending dash (MASTER_PLAN 8.1): a straight burst forward, or backward while still facing

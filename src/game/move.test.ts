@@ -807,11 +807,11 @@ function fly(el: keyof typeof FLIGHT, secs: number, want = { wantX: 0, wantZ: 0 
   while (!s.grounded) stepMove(s, intent({ flight: f }), DT)
   leaveGround(s, 3)
   s.coyoteT = 0
-  assert.deepEqual(held(s, 14), ['cooldown'])
+  assert.deepEqual(held(s, 18), ['cooldown'])
   const high = makeMoveState()
   leaveGround(high, 7)
   high.coyoteT = 0
-  assert.deepEqual(held(high, 14), ['high'])
+  assert.deepEqual(held(high, 18), ['high'])
   resetMove(high)
   assert.equal(high.pillarCd, 0)
 

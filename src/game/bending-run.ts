@@ -181,6 +181,9 @@ export interface BendDrive {
   started: BendMoveId | null
 }
 
+/** how long an early press of Jump is remembered (s) */
+const JUMP_KEPT = 0.25
+
 interface Side {
   actor: BendActor
   f: BendFighter
@@ -191,11 +194,11 @@ interface Side {
   view: AiSide
   /** seconds since the last blow landed on them */
   quiet: number
-  /** a jump pressed too early is kept this much longer (s) */
-  jumpKept: number
   /** the practice foe, on the way back to their place */
   away: boolean
   lead: number
+  /** seconds a press of Jump still counts that came while a move had the body (else a flip asked for a moment early is lost) */
+  jumpT: number
   drive: BendDrive
   /** the move (its serial) whose last frames are over because they walk, jump or punch out of them */
   left: number
@@ -400,7 +403,7 @@ export class BendRunner {
   private newSide(actor: BendActor, i: number, book: PlanBook, lead: number): Side {
     const f = newBendFighter(actor.id, i, book)
     return {
-      actor, f, carry: newCarry(), soak: 0, wish: newAiOut(), quiet: 9, jumpKept: 0, away: false, lead, left: -1, feel: {},
+      actor, f, carry: newCarry(), soak: 0, wish: newAiOut(), quiet: 9, away: false, lead, jumpT: 0, left: -1, feel: {},
       view: { x: 0, z: 0, y: 0, yaw: 0, vx: 0, vz: 0, hp: 1, grounded: true, stun: 0, bend: f.state, el: f.body.el },
       drive: { free: true, x: 0, z: 0, speed: 0, sprint: false, jump: false, punch: false, vx: 0, vz: 0, y: -1, yaw: null, guard: false, ride: false, started: null },
     }
@@ -419,7 +422,7 @@ export class BendRunner {
       Object.assign(s.carry, newCarry())
       s.soak = 0
       s.quiet = 9
-      s.jumpKept = 0
+      s.jumpT = 0
       this.place(s)
     }
     this.t = this.pending = 0
@@ -514,10 +517,8 @@ export class BendRunner {
       this.stats.thrown++
       this.casts[out.started] = (this.casts[out.started] ?? 0) + 1
     }
-    // a jump pressed a little before the feet are free again is kept (not one that hops the ride, or breaks free)
-    s.jumpKept = Math.max(0, s.jumpKept - dt)
-    if (w.jump && !hopRide(s.f) && stick && w.press !== 'break-free') s.jumpKept = BENDING.jumpBuffer
-    if (out.started || !live) s.jumpKept = 0
+    const hopped = w.jump && hopRide(s.f)
+    s.jumpT = !live || hopped || out.started ? 0 : stick && w.jump && !w.press ? JUMP_KEPT : Math.max(0, s.jumpT - dt)
     if (out.started) s.feel[out.started] = st.plan?.feel
     if (out.started && strideNow(st) > 0) {
       // from a run straight into a walking cast: the speed is handed over, not lost
@@ -541,8 +542,8 @@ export class BendRunner {
     d.ride = d.free && st.stamina > 0 && st.frozen <= 0
     d.sprint = w.sprint && !d.guard
     d.speed = (d.guard ? BENDING.guard.slow : 1) * (d.sprint ? FIGHT.sprint : FIGHT.walk) * (s.soak > 0 ? FIGHT.soak.slow : 1)
-    d.jump = d.free && (w.jump || s.jumpKept > 0)
-    if (d.jump) s.jumpKept = 0
+    d.jump = d.free && (w.jump || s.jumpT > 0)
+    if (d.jump) s.jumpT = 0
     // (the player's early press is kept a moment by game.ts; the foe punches between moves only)
     d.punch = stick ? w.punch : d.free && w.punch && !st.id && !d.guard
     if (st.id && d.free && (Math.hypot(w.x, w.z) > 0.25 || d.jump || d.punch)) s.left = st.serial

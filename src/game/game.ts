@@ -80,6 +80,7 @@ import { Minimap, type MapStructure } from './minimap.ts'
 import { MusicBus } from './music.ts'
 import { SCORE, easeTension, moodTarget } from './score.ts'
 import { Soundscape } from './soundscape.ts'
+import { poundSpeed } from './pound-pose.ts'
 import { Posts, type PostUnit, type PostView } from './posts.ts'
 import { CONQUEST_POSTS, pickPost, spawnPost, startOwners, startTickets } from './conquest.ts'
 import { PostVisuals } from './post-visuals.ts'
@@ -902,6 +903,7 @@ export class Game {
   private shotHold: { button: KitButton; t: number } | null = null
   // the ground pound: diving after a double jump and Punch
   private pounding = false
+  private poundT = 0
   // the Harmonist (MASTER_PLAN 9.5): on when the setup's Bending is 'harmonist'; the move in the Swap
   // cycle (`HARMONY_MOVES`), seconds since the element last changed, and whether a move went since
   private harmonist = false
@@ -1921,7 +1923,11 @@ export class Game {
       strip.append(chip)
     }
     this.audio.bindFirstTapUnlock()
-    this.music.onStep = (n, when, dur, state) => this.audio.fight.step(n, when, dur, state)
+    this.music.onStep = (n, when, dur, state, tension) => {
+      // (a pause is as calm as the menus)
+      if (!this.paused) this.audio.fight.step(n, when, dur, state)
+      return this.audio.soundtrack.step(n, when, dur, state, this.paused ? 0 : tension)
+    }
     this.audio.setGround(heightAt)
     el('mute').textContent = this.audio.muted ? 'Sound off' : 'Sound'
     el<HTMLButtonElement>('mute').addEventListener('click', () => {
@@ -4836,7 +4842,9 @@ export class Game {
       this.moveIntent.wantZ = 0
       mv.vx = 0
       mv.vz = 0
-      mv.vy = Math.min(mv.vy, -KIT.pound.dive)
+      // a beat coiled in the air, then down with everything (pound-pose.ts)
+      this.poundT += dt
+      mv.vy = poundSpeed(this.poundT, KIT.pound.dive)
       endFlip(mv)
     }
     stepMove(mv, this.moveIntent, dt)
@@ -13510,11 +13518,12 @@ export class Game {
   private startPound(f: Fighter): void {
     if (f.role === 'player') this.jumpMade.pounds++
     this.pounding = true
+    this.poundT = 0
     this.shotHold = null
     f.combo = makeCombo()
     f.mv.vx = 0
     f.mv.vz = 0
-    f.mv.vy = Math.min(f.mv.vy, -KIT.pound.dive)
+    f.mv.vy = poundSpeed(0, KIT.pound.dive)
     f.yaw = this.camYaw
     f.cast = TECH.clip.quake
     f.castLead = TECH.lead.quake
@@ -17551,6 +17560,7 @@ export class Game {
             ambience: self.ambience.getLevels(),
             oneShots: { ...self.ambience.played },
             fight: self.audio.fight.info(),
+            soundtrack: self.audio.soundtrack.info(),
             held: { ready: self.audio.held.ready, running: self.audio.held.running, made: { ...self.audio.held.made } },
           }
         },

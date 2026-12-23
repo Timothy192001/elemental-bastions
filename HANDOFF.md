@@ -2,7 +2,9 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Latest (23 Dec 2026, cloud session): quicker hands: the fight answers every press, and keeps its pace**, on the branch `claude/festive-keller-gsk98d`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-quick-hands-6`.
+> **Latest (23 Dec 2026, cloud session): quicker hands: the fight answers every press, and keeps its pace**, on the branch `claude/festive-keller-gsk98d`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-quick-hands-7`.
+>
+> **Before that (23 Dec 2026, cloud session): tucked flips, a Ground Pound with weight, and living arms**, on the branch `claude/gallant-albattani-ud7d9s`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-flip-slam-arms-1`.
 >
 > **Before that (23 Dec 2026, cloud session): twelve signature moves, three for each element, in every mode**, on the branch `claude/funny-knuth-89pg6a`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-signature-moves-3`.
 >
@@ -55,15 +57,20 @@ The game today is still “break the three rival cores.” The work from here is
 ## Progress log (newest first)
 
 - **2026-12-23 — Quicker hands (branch `claude/festive-keller-gsk98d`).** Tuning only, in Trial 2 and every other mode; no models, loading or phone layout.
-  - **No press is eaten:** a tap after the finisher begins the next chain (it was thrown away); an early punch is kept 0.36 s; a jump pressed in the last 0.2 s of a move goes off as it ends.
+  - **No press is eaten:** a tap after the finisher begins the next chain (it was thrown away); an early punch is kept 0.36 s; a jump pressed in the last quarter of a second of a move goes off as it ends.
   - **Block and Jump take over in the middle of a blow.** Block takes a punch back at once (guard and punch ran together before); a jump cuts the end of a landed blow; no blow begins on the way off the ground. The chain is kept where the blow had landed; a finisher keeps its rest.
   - **Chains keep one tempo** at 30, 60 and 120 frames a second.
-  - **Flip:** asked for close over the ground it gets a little more lift, so the wide flip always gets round. **Ground Pound:** 0.16 s of its landing are seen before the next blow. **Seismic Slam:** its impact holds the world as long as a combo's finisher (about 0.1 s; it was 0.08).
+  - **Flip:** asked for close over the ground it gets a little more lift, so the tucked flip always gets round. **Ground Pound:** 0.16 s of its landing are seen before the next blow. **Seismic Slam:** its impact holds the world as long as a combo's finisher (about 0.1 s; it was 0.08).
   - **Siege and Conquest take turns:** at most 1 / 2 / 3 / 3 soldiers (Easy to Master) start a punch at the player at once. Six round a player on Medium: five swung at once before, two now. Last Stand, Fortress Siege and the duels are as they were.
   - **Vanguards can be punched in the classic modes:** their Combat Depth shield stopped every punch from the front, and only a Breaker opens it, which those modes do not have. They still raise a normal Block.
   - **Trial 2's opponent keeps coming:** it steps in to where a short move reaches (it circled outside for up to 10 s), drops a plan whose chance is not coming, does not break off its own rush for a wall, and fights with hands and feet when short of breath.
   - **With the twelve signature moves:** the opponent waits a little for an opening for those (dropped at once, Serpent Tide hardly ever came), and no longer goes on shooting into a wall you have just put up (12% of Hard's ice and water shots against somebody behind a wall, now under 1%). With them in, pauses of over 4 s against somebody standing still: Medium 3.5 to 1.8, Hard 3.8 to 2.4, Master 4.0 to 2.1 a minute.
   - **Checks:** the new `tools/shots/responsive.cjs`, and `combo.cjs`, `feel.cjs`, `jump.cjs`, `seismic-slam.cjs`, `bot-fight.cjs`, `every-mode.cjs`. Not yet felt by hand on a phone.
+### 23 Dec 2026: tucked flips, a Ground Pound with weight, living arms
+Three things Tim saw while playing. Picture: `docs/master-plan/flip-slam-arms.jpg`.
+- **Third jump.** The count, the trigger and the turn worked, but the flip was an open stride with nearly straight limbs that was upside down for about a quarter of a second, so it hardly read as one. Now (`flip-arc.ts`) it is a tucked somersault each way: arms throw up and pull, knees to the chest, hands on the shins, chin in, kick open, reach, knees that give. It takes 0.74 s with a little more lift (`flipSpeed` 6.4) and turns quickest while it is a ball. Two ways a press got lost or muddled are closed: Jump pressed while a move holds the body is remembered 0.25 s (`bending-run.ts` `JUMP_KEPT`), and a firm tap no longer starts an element ride (`flightHold` 0.26 s).
+- **Ground Pound.** It went straight to full speed in an open running pose. Now (`pound-pose.ts`) 0.2 s coiled in the air, a tucked drive, and our own landing clip (`makePoundClip`): deep crouch, both fists in the ground, a small give, held, up again. The export's `pound.*` clips are no longer played (the drop is a somersault that lifts the hips a metre). The Seismic Slam's arms are bent over the head and its crouch absorbs deeper; its marks are the same.
+- **Long arms.** Nothing is scaled or offset twice: every outfit of every fighter has the same arm bones, and the gear fits them. The exported clips bend the elbow no less than 11 degrees and stand at that stop much of the time; wide sleeves hid it. `arm-bend.ts` gives every finished pose a soft least bend, for every fighter, outfit and clip.
 - **2026-12-23 — Twelve signature moves (branch `claude/funny-knuth-89pg6a`).** Earth: Stone Jaws, Falling Mountain, Magma Rift. Water: Serpent Tide, Hail of Lances, Maelstrom. Fire: Twin Dragons, Ball Lightning, Fire Whirl. Air: Downburst, Sky Prison, Thunderclap. All in their own files (`bending-signature-*.ts`; the map in `CLAUDE.md`), hooked into the move table, the move pages, the opponents, Online 1v1, the sounds and the looks.
   - **Where they are:** any button through Settings → Moves; a new player's last set has the three of their element. Somebody who has changed their sets keeps them as they are and adds the new ones there.
   - **Fair:** 26 to 32 stamina, 6.5 to 10 s before the next; each shows where it will strike before it does. Fire and Air against every element, computer against itself: 40 to 60% of 40 rounds a pairing.
