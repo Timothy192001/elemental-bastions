@@ -7,7 +7,9 @@
 import * as THREE from 'three'
 import { blacken, dressGear, type Captain } from './captain.ts'
 import { armsOf, designKey, isPlain, type CharacterDesign } from './character-design.ts'
+import { markLoose } from './cloth-flow.ts'
 import type { ElementId } from './elements.ts'
+import { surfaceBody } from './fighter-surface.ts'
 import { itemsOf, kitParts, makesRoom, withoutItems, type GearItem, type GearKit } from './forge-gear.ts'
 import { ARM, BodyShape, GearMesh, Hull, ZC, armAt, mix, round, roundArm, shareOf, smooth, turned, type GearKind, type Hang, type Look, type P3 } from './gear-shape.ts'
 
@@ -629,7 +631,9 @@ export function wearGear(cap: Captain, d: CharacterDesign, el: ElementId | 'blac
   const geos = gear.build(first.skeleton.bones.map((b) => b.name), under)
   const mats = (data.gearMats ??= {}) as Partial<Record<GearKind, THREE.MeshStandardMaterial>>
   const group: THREE.SkinnedMesh[] = []
+  const bones = first.skeleton.bones.map((b) => b.name)
   const put = (name: string, geo: THREE.BufferGeometry, mat: THREE.Material): void => {
+    markLoose(geo, bones)
     const m = new THREE.SkinnedMesh(geo, mat)
     m.name = name
     m.castShadow = m.receiveShadow = true
@@ -644,6 +648,7 @@ export function wearGear(cap: Captain, d: CharacterDesign, el: ElementId | 'blac
   for (const [kind, geo] of Object.entries(geos) as [GearKind, THREE.BufferGeometry][]) {
     if (!mats[kind]) {
       mats[kind] = MATS[kind]()
+      surfaceBody(cap.root, [mats[kind]!])
       dressGear(cap.root, [mats[kind]!])
     }
     put(`gear_${kind}`, geo, mats[kind]!)
@@ -660,6 +665,7 @@ export function wearGear(cap: Captain, d: CharacterDesign, el: ElementId | 'blac
         mat.color.setHex(PLAIN[el === 'black' ? 'earth' : el][d.outfit === 'robes' ? 0 : 1])
         mat.normalScale.multiplyScalar(0.35)
       }
+      surfaceBody(cap.root, [mat])
       dressGear(cap.root, [mat])
       if (el === 'black') blacken(mat)
     }

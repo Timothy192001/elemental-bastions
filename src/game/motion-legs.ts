@@ -20,8 +20,8 @@ export const LEG_BONES = [
 
 /** How a leg behaves near its limits: past what the clip itself stretches to, the last `soft` share of its length is only
  *  reached asymptotically, so the knee eases straight instead of snapping; it is never folded shorter than `fold` of its
- *  length (unless the clip does). */
-export const REACH = { soft: 0.045, full: 0.999, fold: 0.2 }
+ *  length: a knee at 150 degrees, as far as a person's goes by its own strength and as far as any clip bends one. */
+export const REACH = { soft: 0.045, full: 0.999, fold: 0.258 }
 
 const Q = new Float32Array(20)
 const V = new Float32Array(12)
@@ -91,7 +91,7 @@ export function solveLeg(pose: Pose, joints: Joints, rest: RigRest, side: 0 | 1,
   const from = Math.max(L * (1 - REACH.soft), Math.min(was, L - 1e-4))
   let d = far
   if (d > from) d = Math.max(from + (L - from) * (1 - Math.exp(-(d - from) / (L - from))), Math.min(d, was))
-  d = Math.max(d, Math.min(was, L * REACH.fold))
+  d = Math.max(d, (l1 + l2) * REACH.fold)
   wx /= far
   wy /= far
   wz /= far
@@ -822,7 +822,14 @@ export class Legs {
       const r = j.turn
       const k = b.foot * 4
       const turned = 1 - Math.abs(q[0] * r[k] + q[1] * r[k + 1] + q[2] * r[k + 2] + q[3] * r[k + 3])
-      if (off > 2e-4 || turned > 1e-7) solveLeg(pose, j, rest, i as 0 | 1, t, null, q)
+      // (a blow or a landing over a heel that is high already can fold a knee flat)
+      const h = b.thigh * 3
+      const ex = P[a] - P[h]
+      const ey = P[a + 1] - P[h + 1]
+      const ez = P[a + 2] - P[h + 2]
+      const least = rest.leg * REACH.fold
+      const folded = ex * ex + ey * ey + ez * ez < least * least
+      if (off > 2e-4 || turned > 1e-7 || folded) solveLeg(pose, j, rest, i as 0 | 1, t, null, q)
       for (let k = 0; k < 3; k++) this.balls[i * 3 + k] = P[b.ball * 3 + k]
     }
   }
