@@ -10,7 +10,7 @@
 //   button.onclick = () => { button.textContent = combat.toggleMute() ? 'Sound off' : 'Sound' }
 
 import { bakeAll, type Baker } from './baker.ts'
-import { COMBAT_SOUNDS, type CombatSound, type SoundFamily } from './combat-sounds.ts'
+import { COMBAT_SOUNDS, type CombatSound, type Recipe, type SoundFamily } from './combat-sounds.ts'
 import { RATE } from './dsp.ts'
 import { audioContextClass } from './unlock.ts'
 
@@ -20,6 +20,12 @@ export const PACK = {
   /** sounds at once, and how many more the player's own (without a place) may add */
   voices: 14,
   ownVoices: 6,
+  /** of one sound at once (a recipe's `max` says otherwise): the oldest fades out for the newest */
+  each: 3,
+  /** of one family at once: a running crowd is not a fight. No room for another's; your own takes the oldest's */
+  family: { step: 5 } as Partial<Record<SoundFamily, number>>,
+  /** s in which a sound that makes room fades */
+  steal: 0.015,
   /** how far two plays of one take may differ in pitch */
   spread: 0.05,
   /** the same sound again within this share of its length (at most `gapMax` s) is one sound, not two */
@@ -49,6 +55,16 @@ export interface PlayOptions {
   whip?: WhipDir
 }
 
+interface Voice {
+  id: CombatSound
+  family: SoundFamily
+  /** when it ends (audio clock) */
+  end: number
+  loud: number
+  src: AudioBufferSourceNode
+  amp: GainNode
+}
+
 export class CombatAudio {
   private ctx: BaseAudioContext | null = null
   private own: AudioContext | null = null
@@ -58,12 +74,12 @@ export class CombatAudio {
   private lastTake = new Map<CombatSound, number>()
   private lastAt = new Map<CombatSound, number>()
   private familyAt = new Map<SoundFamily, number>()
-  private ends: number[] = []
+  private voices: Voice[] = []
   private readonly bake: Baker
   muted = false
   volume = 1
-  /** for checks: takes ready, sounds played, and left out because too many played */
-  readonly made = { takes: 0, played: 0, dropped: 0 }
+  /** for checks: takes ready, sounds played, left out because too many played, and faded to make room */
+  readonly made = { takes: 0, played: 0, dropped: 0, stolen: 0 }
 
   constructor(bake: Baker = bakeAll) {
     this.bake = bake
@@ -162,9 +178,8 @@ export class CombatAudio {
     const now = ctx.currentTime
     const t = now + Math.max(0, o.delay ?? 0)
     const last = this.lastAt.get(id)
-    if (last !== undefined && Math.abs(t - last) < Math.min(PACK.gapMax, r.seconds * PACK.gap)) return true
-    this.ends = this.ends.filter((e) => e > now)
-    if (this.ends.length >= PACK.voices + (o.place ? 0 : PACK.ownVoices)) {
+    if (last !== undefined && Math.abs(t - last) < (r.gap ?? Math.min(PACK.gapMax, r.seconds * PACK.gap))) return true
+    if (!this.makeRoom(id, r, now, !o.place)) {
       this.made.dropped++
       return true
     }
@@ -192,7 +207,8 @@ export class CombatAudio {
       tail = far
     }
     const amp = ctx.createGain()
-    amp.gain.value = PACK.gain * r.level * Math.sqrt(k) * (o.gain ?? 1) * (place?.gain ?? 1)
+    const loud = PACK.gain * r.level * Math.sqrt(k) * (o.gain ?? 1) * (place?.gain ?? 1)
+    amp.gain.value = loud
     tail.connect(amp)
     if (this.room && o.wet) {
       const send = ctx.createGain()
@@ -220,8 +236,36 @@ export class CombatAudio {
       amp.connect(this.out)
     }
     src.start(t)
-    this.ends.push(t + long)
+    this.voices.push({ id, family: r.family, end: t + long, loud, src, amp })
     this.made.played++
     return true
+  }
+
+  /** Is there room for one more of `id`? Too many of the same: the oldest goes. All voices taken: the player's own
+   *  sound takes the quietest one's, anybody else's is left out. */
+  private makeRoom(id: CombatSound, r: Recipe, now: number, own: boolean): boolean {
+    this.voices = this.voices.filter((v) => v.end > now)
+    const same = this.voices.filter((v) => v.id === id)
+    if (same.length >= (r.max ?? PACK.each)) this.steal(same[0], now)
+    const most = PACK.family[r.family]
+    if (most !== undefined) {
+      const kin = this.voices.filter((v) => v.family === r.family)
+      if (kin.length >= most) {
+        if (!own) return false
+        this.steal(kin[0], now)
+      }
+    }
+    if (this.voices.length < PACK.voices + (own ? PACK.ownVoices : 0)) return true
+    if (!own) return false
+    this.steal(this.voices.reduce((a, b) => (b.loud < a.loud ? b : a)), now)
+    return true
+  }
+
+  private steal(v: Voice, now: number): void {
+    v.amp.gain.setValueAtTime(v.loud, now)
+    v.amp.gain.linearRampToValueAtTime(0, now + PACK.steal)
+    v.src.stop(now + PACK.steal + 0.005)
+    this.voices = this.voices.filter((o) => o !== v)
+    this.made.stolen++
   }
 }

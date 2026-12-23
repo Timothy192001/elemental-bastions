@@ -1,0 +1,12 @@
+# made by the scripts here; never committed
+.build/
+.build-portal/
+web-portals/dist-portal*.zip
+capacitor/node_modules/
+capacitor/dist/
+# the native projects are made again from capacitor.config.ts at any time; take these two lines out once you change
+# them by hand in Xcode or Android Studio and want to keep that
+capacitor/ios/
+capacitor/android/
+*.keystore
+*.jks

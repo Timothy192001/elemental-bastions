@@ -14,10 +14,10 @@ import { surfaceAt } from './terrain.ts'
 
 export const ARC_LOOK = {
   /** most points in one frame (two vertices each): a whole storm of strokes; more are left out */
-  points: { low: 900, medium: 1500, high: 2400 },
+  points: { low: 900, medium: 1900, high: 3200 },
   /** the corona's half width against the core's, and its least (m) */
   corona: 7,
-  least: 0.09,
+  least: 0.075,
   strikes: 24,
 } as const
 
@@ -96,11 +96,12 @@ const FRAG = /* glsl */ `
       gl_FragColor = vec4((ebBolt(clamp(core, 0.0, 1.0)) * core + vec3(0.12, 0.5, 1.25) * halo) * k, clamp(core * 0.8 + halo * 0.3, 0.0, 1.0) * k);
       return;
     }
-    core = smoothstep(0.2, 0.07, d);
-    float sheath = smoothstep(0.46, 0.1, d);
-    halo = pow(max(0.0, 1.0 - d), 2.6) * (0.55 + 0.75 * n);
-    vec3 c = vec3(0.09, 0.3, 1.2) * halo * 0.8 + vec3(0.2, 0.95, 1.5) * sheath * 0.75 + vec3(1.9, 2.05, 2.15) * core;
-    float a = clamp(core + sheath * 0.6 + halo * 0.34, 0.0, 1.0);
+    // a core no wider than a wire, hot enough to bloom by itself; the air right round it glows blue, then violet
+    core = smoothstep(0.13, 0.035, d);
+    float sheath = pow(max(0.0, 1.0 - d * 2.6), 2.0);
+    halo = pow(max(0.0, 1.0 - d), 3.4) * (0.35 + 0.95 * n);
+    vec3 c = vec3(0.16, 0.13, 0.95) * halo * 0.75 + vec3(0.1, 0.5, 1.5) * sheath * 0.8 + vec3(2.1, 2.3, 2.6) * core;
+    float a = clamp(core + sheath * 0.45 + halo * 0.3, 0.0, 1.0);
     gl_FragColor = vec4(c, a) * vA.y;
   }`
 
@@ -164,7 +165,7 @@ export class ArcVisuals {
 
   private make(ax: number, ay: number, az: number, bx: number, by: number, bz: number, o: StrikeOpts, low = false): Strike {
     return {
-      a: [ax, ay, az], b: [bx, by, bz], thick: o.thick ?? 0.03, branches: this.few(o.branches ?? 3), stray: o.stray ?? 1, micro: this.few(o.micro ?? 1),
+      a: [ax, ay, az], b: [bx, by, bz], thick: o.thick ?? 0.03, branches: this.few((o.branches ?? 3) * 1.7), stray: o.stray ?? 1, micro: this.few(o.micro ?? 1),
       life: o.life ?? 0.3, t: 0, seed: (this.seeds = (this.seeds * 7 + 11) % 99991), low, shape: [], step: -1,
     }
   }

@@ -1,5 +1,5 @@
 // Visible wind for Air (Tim, 14 Dec: "make it better"), pure. Air's moves were nearly invisible: a bent
-// picture and some dust. Wind lines are the thin pale streaks you read wind by: a few coil round an air
+// picture and some dust. Wind lines are the pale torn ribbons you read wind by: a few coil round an air
 // shot's path as it flies, and a gust (a blast, slam or escape gust) sweeps a ring of them outward in curls.
 // Each line is the trail of a moving head; these rules move the heads and fade the trails.
 // `air-visuals.ts` draws every line as one camera-facing ribbon mesh.
@@ -12,8 +12,8 @@ export const WIND_LINES = {
   /** seconds between kept points (a steady length whatever the frame rate) */
   step: 1 / 45,
   /** ribbon width in metres at its thickest */
-  width: 0.13,
-  /** brightness at its strongest (additive white) */
+  width: 0.3,
+  /** how thick the air in it is at its strongest */
   alpha: 0.85,
   /** lines coiling round a shot: how many, radius as a share of the shot's, turns a second */
   shot: { lines: 4, radius: 1.15, spin: 4, life: 0.45, length: 3.2 },

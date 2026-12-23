@@ -1,0 +1,5 @@
+export { BREEZE, MOTION, STRANDS, breezeAt, type StrandKind, type StrandPreset } from './presets.ts'
+export { clampSpring, makeSpring, softLimit, stepSpring, type Spring } from './spring.ts'
+export { Strand } from './strand.ts'
+export { SecondaryRig, strandFor } from './rig.ts'
+export { HAIR_BONE, addHairBone } from './hair-bone.ts'

@@ -18,13 +18,17 @@ export const MOVE = {
   fallGravity: 40,
   maxFall: 24,
   // Launch speeds. 8.2 up at gravity 26 gives about a 1.3 m jump. Three stages (Tim 23 Dec): the second press is a
-  // clean boost, higher than the first jump; the third is the flip, the way the stick is pushed, with a small lift.
+  // clean boost, higher than the first jump; the third is the flip, the way the stick is pushed, with lift enough of its own
+  // that the body is round before the ground is there, however low it is thrown.
   jumpSpeed: 8.2,
   // A ground jump crouches this long first, then pushes off (MASTER_PLAN 2.4). A jump from a roll or
   // just off a ledge (coyote time) pushes off at once.
   jumpCrouch: 0.08,
   doubleJumpSpeed: 9.4,
-  flipSpeed: 5.9,
+  flipSpeed: 6.4,
+  /** ... and this much more at the ground itself, less and less up to `flipLowY` (m) */
+  flipLow: 1.8,
+  flipLowY: 1,
   /** the flip's own time: holding Jump through it does not start a ride until the body is round (s); the rest of it,
    *  the way it carries over the ground with it, is in flip-arc.ts */
   flipTime: FLIP.time,
@@ -46,6 +50,14 @@ export const MOVE = {
   stopTime: 0.34,
   stopMin: 28,
   turnTime: 0.3,
+  // A body has weight: the push is strongest off the mark and eases into the top speed, a brake bites at once and lets
+  // go softly (times the rates above: at a standstill, at full speed; they come out at the same times). A turn of up to
+  // `carve` radians is run as an arc at (nearly) full speed, a sharper one is a plant: down, round and off again.
+  pushOff: [1.35, 0.68],
+  brakeOff: [0.72, 1.32],
+  carve: 1.95,
+  carveFrom: 1.2, // m/s: slower than this there is no arc to run
+  carveScrub: 0.14, // speed given up in the middle of a right-angle turn
   // Look plan Step 46: air steering is 60% of the ground's (groundAccel 30)
   airAccel: 18,
   // Step 46.1: a short hang at the top of a jump: gravity times hangG while the rise or fall is slower than hangV
@@ -83,8 +95,8 @@ export const MOVE = {
   // Time after a dodge or air dash ends before the next one.
   dodgeCooldown: 0.45,
   // Bend-flight: hold Jump this long while in the air to start flying; the meter must have at
-  // least flightMin left to start; it refills at flightRegen per second while on the ground.
-  flightHold: 0.2,
+  // least flightMin left (a firm tap is up to a quarter of a second: it is a jump, not a ride) to start; it refills at flightRegen per second while on the ground.
+  flightHold: 0.26,
   flightMin: 0.2,
   flightRegen: 0.55,
   // Bending dash (MASTER_PLAN 8.1): a straight burst forward, or backward while still facing
@@ -280,9 +292,30 @@ export function flipOf(forward: number, right: number): FlipDir {
   return forward < 0 ? 'back' : 'front'
 }
 
+/** The way the stick was last pushed: a push let go of just before the third press still counts (`AIM.keep` s), and a
+ *  small one does too (`AIM.least`, after the stick's own curve). */
+export const AIM = { keep: 0.25, least: 0.1 } as const
+export interface FlipAim {
+  dir: FlipDir
+  t: number
+}
+export function stepFlipAim(aim: FlipAim, forward: number, right: number, dt: number): FlipDir {
+  const most = Math.max(Math.abs(forward), Math.abs(right))
+  if (most >= AIM.least) {
+    aim.dir = flipOf(forward / most, right / most)
+    aim.t = AIM.keep
+  } else if ((aim.t -= dt) <= 0) {
+    aim.dir = 'front'
+    aim.t = 0
+  }
+  return aim.dir
+}
+
 export interface MoveIntent {
-  /** the way the flip turns over (left out: by the way they want to go) */
+  /** the way the flip turns over (left out: by the way they want to go), and the way they face for it (else `face`) */
   flip?: FlipDir
+  flipX?: number
+  flipZ?: number
   // Horizontal velocity the stick asks for, m/s, already scaled by speed, sprint and swing slow.
   wantX: number
   wantZ: number
@@ -411,11 +444,14 @@ function approachVel(s: MoveState, wx: number, wz: number, up: number, down: num
 function groundVel(s: MoveState, wx: number, wz: number, dt: number): void {
   const want = Math.hypot(wx, wz)
   const cur = Math.hypot(s.vx, s.vz)
-  const up = Math.max(MOVE.groundAccel, want / MOVE.runRamp)
+  // how far on the way to the wished speed: the push falls off as it gets there
+  const push = MOVE.pushOff[0] + (MOVE.pushOff[1] - MOVE.pushOff[0]) * Math.min(1, cur / Math.max(0.05, want))
+  const up = Math.max(MOVE.groundAccel, want / MOVE.runRamp) * push
   if (want < 0.05) {
     // a stop: skid down from the speed it began at
     if (s.brakeFrom <= 0) s.brakeFrom = cur
-    const down = Math.min(MOVE.groundDecel, Math.max(MOVE.stopMin, s.brakeFrom / MOVE.stopTime))
+    const bite = MOVE.brakeOff[0] + (MOVE.brakeOff[1] - MOVE.brakeOff[0]) * Math.min(1, cur / Math.max(0.05, s.brakeFrom))
+    const down = Math.min(MOVE.groundDecel, Math.max(MOVE.stopMin, s.brakeFrom / MOVE.stopTime)) * bite
     approachVel(s, wx, wz, up, down, dt)
     if (Math.hypot(s.vx, s.vz) < 1e-3) s.brakeFrom = 0
     return
@@ -423,6 +459,20 @@ function groundVel(s: MoveState, wx: number, wz: number, dt: number): void {
   s.brakeFrom = 0
   // turning or slowing while still moving: brake hard enough to reverse a run in turnTime
   const down = Math.max(MOVE.groundDecel, (2 * Math.max(want, cur)) / MOVE.turnTime)
+  if (cur > MOVE.carveFrom) {
+    const off = Math.atan2(s.vz * wx - s.vx * wz, s.vx * wx + s.vz * wz)
+    const a = Math.abs(off)
+    if (a > 0.02 && a < MOVE.carve) {
+      // an arc: the way turns as hard as the feet can push sideways, the speed is kept but for a little
+      const to = off - Math.sign(off) * Math.min(a, (down / cur) * dt)
+      const scrub = 1 - MOVE.carveScrub * Math.min(1, a / (Math.PI / 2))
+      const v = approach(cur, want * scrub, (want * scrub > cur ? up : down * 0.6) * dt)
+      const w = Math.atan2(wx, wz) - to
+      s.vx = Math.sin(w) * v
+      s.vz = Math.cos(w) * v
+      return
+    }
+  }
   approachVel(s, wx, wz, up, down, dt)
 }
 
@@ -620,10 +670,15 @@ export function flightLeft(s: MoveState, f: FlightProfile | null | undefined): n
   return f ? s.flightMeter * f.duration : 0
 }
 
+/** A flip's lift: close over the ground it takes more, so the body is always round before the feet are down. */
+export function flipLift(y: number): number {
+  return MOVE.flipSpeed + MOVE.flipLow * Math.max(0, 1 - y / MOVE.flipLowY)
+}
+
 function startFlip(s: MoveState, it: MoveIntent, dir: FlipDir): void {
   s.flipT = 0
   s.flipDir = dir
-  const way = flipWay(dir, it.wantX, it.wantZ, it.faceX, it.faceZ)
+  const way = flipWay(dir, it.wantX, it.wantZ, it.flipX ?? it.faceX, it.flipZ ?? it.faceZ)
   s.flipX = way.x
   s.flipZ = way.z
   s.flipReach = way.pushed ? FLIP.reach : FLIP.drift
@@ -707,7 +762,7 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
       // the first press in the air is the boost, the next the flip (never less lift than there was already)
       s.airJumpsUsed++
       const over = s.airJumpsUsed > 1
-      launch(s, Math.max(s.flying ? 0 : s.vy, over ? MOVE.flipSpeed : MOVE.doubleJumpSpeed))
+      launch(s, Math.max(s.flying ? 0 : s.vy, over ? flipLift(s.y) : MOVE.doubleJumpSpeed))
       redirect(s, it.wantX, it.wantZ)
       s.doubleJumped = !over
       s.flipped = over
