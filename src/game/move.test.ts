@@ -1,6 +1,7 @@
 import { FLIP } from './flip-arc.ts'
 import assert from 'node:assert/strict'
 import {
+  flipLift,
   FLIGHT,
   MOVE,
   PILLAR,
@@ -841,3 +842,17 @@ console.log('move tests passed')
   }
   assert.ok(x > 3.5 && x < 5, `held roll covers 3.5-5 m (got ${x.toFixed(2)})`)
 }
+// the flip gets all the way round, however close over the ground it is asked for
+for (const dt of [1 / 30, 1 / 60, 1 / 120]) for (const y of [0.05, 0.2, 0.4, 0.7, 1, 1.6]) for (const vy of [-7, -2, 0]) {
+  const s = makeMoveState()
+  s.grounded = false
+  s.airJumpsUsed = 1
+  s.y = y
+  s.vy = vy
+  stepMove(s, intent({ jump: true }), dt)
+  assert.ok(s.flipped)
+  let t = 0
+  for (; !s.grounded && t < 3; t += dt) stepMove(s, intent(), dt)
+  assert.ok(t > FLIP.time * 0.96, `from ${y} m at ${vy} m/s: ${t.toFixed(2)} s in the air`)
+}
+assert.equal(flipLift(2), MOVE.flipSpeed)

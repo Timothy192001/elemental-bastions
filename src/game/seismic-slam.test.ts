@@ -10,6 +10,7 @@ import { buildLibrary } from './motion-library.ts'
 import { samplePose } from './motion-clip.ts'
 import { makeJoints, makePose, placeJoints } from './motion-pose.ts'
 import { BONE } from './motion-rig.ts'
+import { blowStop } from './bending-fight.ts'
 import { SLAM, SLAM_CLIP, SLAM_FRAME, SLAM_ID } from './seismic-slam-move.ts'
 import { fissureCrown, fissureLine, fissureShards } from './seismic-slam.ts'
 
@@ -193,6 +194,13 @@ const taken = (w: BendWorld, id: number): number => w.hits.filter((h) => h.to ==
   const back = at(SLAM_FRAME.end, BONE.handL)
   assert.ok(Math.hypot(start[0] - back[0], start[1] - back[1], start[2] - back[2]) < 0.06, 'home again')
   assert.ok(markDelay(defaultPlan(SLAM_ID), 'hammer') > 0.5 && markDelay(defaultPlan(SLAM_ID), 'hammer') < 0.8, 'a wind-up one can see and answer')
+}
+
+// the world holds its breath at the impact about as long as at a combo's finisher, and never longer than any blow may
+{
+  const feel = defaultPlan(SLAM_ID).feel!
+  const stop = blowStop(SLAM.hit.damage, true) * feel.stop
+  assert.ok(stop > 0.095 && stop <= 0.15, `hit-stop ${stop.toFixed(3)}`)
 }
 
 console.log('seismic slam: all good')

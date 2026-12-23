@@ -49,6 +49,8 @@ export const COMBO_TUNING = {
   grace: 0.36,
   // Rest after the finisher before a new combo can start.
   finisherRecover: 0.32,
+  // A press that comes too early is kept this long (longer than the longest wind-up a blow follows).
+  buffer: 0.36,
 } as const
 
 /** combat-depth 15: Fire's Flare Cancel (D3): a dash in a light's recovery ends it, once per combo; the next
@@ -165,6 +167,28 @@ export function cancelCombo(c: ComboState): void {
   c.graceT = 0
 }
 
+/**
+ * Another action takes over in the middle of a blow (Block, a jump). One that has landed is simply over: the chain waits
+ * for the next press as after any blow, and a finisher still wants its rest. One still winding up is lost.
+ */
+export function cutBlow(c: ComboState, hits: readonly ComboHit[]): void {
+  if (c.step < 0) return
+  if (!comboConnected(c, hits)) cancelCombo(c)
+  else finish(c, hits)
+}
+
+function finish(c: ComboState, hits: readonly ComboHit[]): void {
+  const done = c.step
+  c.step = -1
+  c.t = 0
+  c.queued = false
+  c.last = done
+  if (done === hits.length - 1) {
+    c.graceT = 0
+    c.recoverT = COMBO_TUNING.finisherRecover
+  } else c.graceT = COMBO_TUNING.grace
+}
+
 export function resetCombo(c: ComboState): void {
   Object.assign(c, makeCombo())
 }
@@ -207,22 +231,15 @@ export function stepCombo(c: ComboState, hits: readonly ComboHit[], pressed: boo
   const prev = c.t
   c.t += dt
   if (prev < h.hitAt && c.t >= h.hitAt) c.connected = c.step
-  // Presses only queue once the blade has landed, so a held button does not skip hits.
-  if (pressed && c.t >= h.hitAt) c.queued = true
+  // Presses only queue once the blade has landed, so a held button does not skip hits. Nothing follows the finisher:
+  // a press there is left to whoever keeps it (game.ts `bendPunch`), and begins the next chain after the rest.
+  if (pressed && c.t >= h.hitAt && c.step < hits.length - 1) c.queued = true
   if (c.t >= h.dur) {
-    const done = c.step
-    if (c.queued && done < hits.length - 1) {
-      start(c, done + 1)
-      return
-    }
-    c.step = -1
-    c.t = 0
-    c.queued = false
-    c.last = done
-    if (done === hits.length - 1) {
-      c.graceT = 0
-      c.recoverT = COMBO_TUNING.finisherRecover
-    } else c.graceT = COMBO_TUNING.grace
+    if (!c.queued) return finish(c, hits)
+    // (what is left of the tick goes to the next blow: a chain keeps one tempo whatever the frame rate)
+    const over = c.t - h.dur
+    start(c, c.step + 1)
+    c.t += over
   }
 }
 

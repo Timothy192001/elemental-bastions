@@ -57,6 +57,8 @@ export const SEISMIC_SLAM: BendMoveDef = {
       marks: [['gather', SLAM_FRAME.gather], ['hammer', SLAM_FRAME.land]],
       cancel: SLAM_FRAME.cancel,
       aim: SLAM_FRAME.land - 3,
+      // the heaviest blow of the kit: it holds the world as long as a combo's finisher
+      feel: { shake: 1, stop: 1.4 },
     },
   ],
   kata: { clip: 'Kata_LiftThrow', on: 'hammer' },

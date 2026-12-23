@@ -422,6 +422,7 @@ export class BendRunner {
       Object.assign(s.carry, newCarry())
       s.soak = 0
       s.quiet = 9
+      s.jumpT = 0
       this.place(s)
     }
     this.t = this.pending = 0
@@ -517,7 +518,7 @@ export class BendRunner {
       this.casts[out.started] = (this.casts[out.started] ?? 0) + 1
     }
     const hopped = w.jump && hopRide(s.f)
-    s.jumpT = !live || hopped ? 0 : stick && w.jump && !w.press ? JUMP_KEPT : Math.max(0, s.jumpT - dt)
+    s.jumpT = !live || hopped || out.started ? 0 : stick && w.jump && !w.press ? JUMP_KEPT : Math.max(0, s.jumpT - dt)
     if (out.started) s.feel[out.started] = st.plan?.feel
     if (out.started && strideNow(st) > 0) {
       // from a run straight into a walking cast: the speed is handed over, not lost

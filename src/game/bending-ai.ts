@@ -735,6 +735,9 @@ function goOn(ai: BendAi, v: AiView, out: AiOut): void {
   if (Math.hypot(v.foe.x - v.me.x, v.foe.z - v.me.z) > (GO_ON[s.id!] ?? 0)) return
   ai.went = s.serial
   if (ai.rnd() >= FOLLOWS[ai.skill]) return
+  // (not into a wall that they have put up in the meantime)
+  const k = survey(ai, v)
+  if (k.cover && k.cover.by !== v.id && !WALL_MOVES.includes(s.id!) && !open(v, s.id!, k)) return
   out.press = s.id
   ai.why = 'again'
 }
@@ -1088,6 +1091,12 @@ const fresh = (ai: BendAi, id: BendMoveId | 'fists', time: number): number => cl
 /** Whether a plan is close work: it goes straight in for it. */
 const isClose = (ai: BendAi, id: BendMoveId | 'fists'): boolean => id === 'fists' || (ai.home[id]?.hold[1] ?? 9) < 4
 
+/** How long past its patience it still holds on to a plan (s). */
+const LATE = 1.1
+
+/** Short of breath: hands and feet cost none, so it fights with those meanwhile; and what must be left over after a wall. */
+const TIRED = { at: 45, fists: 1.35, spare: 14 }
+
 /** Make up its mind what to try next: what suits the distance and the moment, and not the same thing again. */
 function choosePlan(ai: BendAi, v: AiView): void {
   const k = survey(ai, v)
@@ -1116,7 +1125,7 @@ function choosePlan(ai: BendAi, v: AiView): void {
   }
   // someone with nothing else to do up close has less business there
   const near = ai.moves.some((id) => isClose(ai, id)) ? 1 : 0.55
-  weigh('fists', T.fists * near * (0.2 + 0.8 * fresh(ai, 'fists', 5)) * (k.cover ? 0.3 : k.d < 4 ? 2 : k.d < 6.5 ? 1.5 : 0.9))
+  weigh('fists', T.fists * near * (0.2 + 0.8 * fresh(ai, 'fists', 5)) * (k.cover ? 0.3 : k.d < 4 ? 2 : k.d < 6.5 ? 1.5 : 0.9) * (s.stamina < TIRED.at ? TIRED.fists : 1))
   ai.plan = best
   ai.planT = 0
   ai.patience = lerp(T.patience, ai.rnd())
@@ -1251,9 +1260,11 @@ function attack(ai: BendAi, v: AiView, danger: Danger | null, out: AiOut): void 
   }
 
   // tired, or under fire: something solid in between
-  if (ai.phase !== 'shelter' && !k.cover && k.d > 3.5 && (s.stamina < 42 || ai.fire > 0.16)) {
+  if (ai.phase !== 'shelter' && !k.cover && k.d > 3.5 && ((s.stamina < 42 && ai.phase !== 'enter') || ai.fire > 0.16)) {
     for (const id of WALLS) {
       if (!can(ai, me, id) || danger || !wallTurn(ai, id)) continue
+      // (the last of its breath spent on a wall only leaves it standing there with none)
+      if (ai.fire <= 0.16 && s.stamina < BEND_MOVES[id].cost + TIRED.spare) continue
       ai.fire = 0
       if (ai.rnd() < T.wall) {
         go(ai, v, id, 'breath', out)
@@ -1294,13 +1305,16 @@ function attack(ai: BendAi, v: AiView, danger: Danger | null, out: AiOut): void 
   if (id === 'fists') return
   const home = ai.home[id]!
   const wait = ai.phase === 'enter' ? 1 : clamp(ai.planT / ai.patience, 0, 1)
-  if (ai.planT > ai.patience + 2.2 || s.cd[id] > 1) {
+  if (ai.planT > ai.patience + LATE || s.cd[id] > 1) {
     drop(ai, id)
     return
   }
   if (s.stamina < BEND_MOVES[id].cost + T.keep && s.stamina < 60) return
   if (k.d < lerp([home.hold[0], home.reach[0]], wait) || k.d > lerp([home.hold[1], home.reach[1]], wait) || !can(ai, me, id) || !open(v, id, k)) return
-  if (odds(v, id, k) < Math.max(home.least ?? 0, 0.78 - wait * 0.4)) return
+  if (odds(v, id, k) < Math.max(home.least ?? 0, 0.78 - wait * 0.4)) {
+    if (wait >= 1 && !isSignature(id)) drop(ai, id) // (the chance it asks for is not coming; a slow signature move is held on to a little, for an opening)
+    return
+  }
   // somebody who does the same thing over and over is about to do it again: let it come, and answer that
   const due = ai.foeAt + ai.beat - ai.t
   if (known(ai) > 1.2 && due < lasts(s, id) * 0.8 && due > -0.7) return
@@ -1415,7 +1429,9 @@ function walk(ai: BendAi, v: AiView, danger: Danger | null, dt: number, out: AiO
     }
     // close work is waited for from further out, a chance in the ice from nearer; and it never holds quite still
     const iced = foe.bend.frozen > 0.3
-    const hold = iced ? 3.6 : (ai.hold < 4 ? 5.5 : ai.hold) + Math.sin(ai.t * 1.1) * 0.6
+    // (and once it has looked for long enough it steps in to where the move reaches: waiting out there it never would)
+    const stepsIn = ai.gapT <= 0 && ai.openT <= 0 && ai.planT > ai.patience * 0.35
+    const hold = iced ? 3.6 : (ai.hold < 4 && !stepsIn ? 5.5 : ai.hold) + Math.sin(ai.t * 1.1) * (stepsIn ? 0.3 : 0.6)
     // someone who will not let it come near is gone after
     const keen = iced || (ai.planT > ai.patience * 0.5 && d > hold + 1.5)
     const pace = ai.openT > 0 ? ai.pace * 0.5 : keen ? 1 : Math.abs(d - hold) > 2.5 ? Math.max(ai.pace, 0.85) : ai.pace
