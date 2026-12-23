@@ -209,6 +209,31 @@ for (const hz of [30, 60, 120]) {
   assert.equal(wallReach(0, 0, 0, -5, [{ x: 0, z: 2, r: 1 }, { x: 3, z: -3, r: 1 }]), 5)
   const beside = [{ x: 2.2, z: -4, r: 1 }]
   assert.ok(wallReach(0, 0, 0, -5, beside) === 5 && feelWalls(0, 0, 0, -5, beside) < 4.8 && feelWalls(0, 0, 0, -5, []) === 5)
+  {
+    // a small rock at your back with a big one beside it (Trial 2's canyon): swung right round, it never hops over one
+    const rocks = [{ x: 0, z: -2.83, r: 2.23 }, { x: 2.43, z: -1.81, r: 1.3 }, { x: -1.34, z: -0.35, r: 0.71 }]
+    for (const turn of [-0.0332, 0.0332]) {
+      let reach = 99
+      let cx = 0
+      let cz = 0
+      let was = 0
+      for (let i = 0; i < 600; i++) {
+        const a = i * turn
+        const x = Math.sin(a) * 6
+        const z = Math.cos(a) * 6
+        reach = stepReach(reach, feelWalls(0, 0, x, z, rocks), 1 / 60)
+        const k = Math.min(6, reach) / 6
+        cx += (x * k - cx) * 0.26
+        cz += (z * k - cz) * 0.26
+        const at = keepOut(0, 0, cx, cz, rocks)
+        cx = at.x
+        cz = at.z
+        const d = Math.hypot(cx, cz)
+        if (i > 60) assert.ok(Math.abs(d - was) < 1, `no hop: ${was} to ${d}`)
+        was = d
+      }
+    }
+  }
   assert.ok(nearAim(5, 5) === 1 && nearAim(1.8, 1.8) === 1 && nearAim(REACH.near, 5) < 0.1)
   // right over the head the player stays in the picture: their head within half the view of where it aims
   {

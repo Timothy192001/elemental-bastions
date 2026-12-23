@@ -32,12 +32,12 @@ export const GRADES: Record<TimeOfDay, Grade> = {
   },
   // clear midday: clean and neutral, a light vignette, the smallest split the rules allow
   noon: {
-    saturation: 1.12,
-    contrast: 1.05,
+    saturation: 1.02,
+    contrast: 1.08,
     tint: [1, 1, 1],
-    shadow: [0.98, 1, 1.03],
-    high: [1.02, 1, 0.98],
-    vignette: 0.12,
+    shadow: [0.99, 1, 1.02],
+    high: [1.04, 1.01, 0.95],
+    vignette: 0.18,
     lut: 0,
   },
   // canyon daylight: warm lights against cool shade, a firmer contrast than midday

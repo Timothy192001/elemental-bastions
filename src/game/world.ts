@@ -14,7 +14,8 @@ import {
   type ElementId,
 } from './elements.ts'
 import type { ConcreteTier } from './perf.ts'
-import { GROUND_DETAIL, blackTexel, buildNature, detailGround, useScannedRock } from './nature.ts'
+import { buildArenaSet } from './arena-set-visuals.ts'
+import { GROUND_DETAIL, blackTexel, buildNature, detailGround, rockDetail, useScannedRock } from './nature.ts'
 import { aoSize, contactMap } from './contact-ao.ts'
 import { RUINS, ruinAt } from './ruins.ts'
 import { buildRuins } from './ruin-visuals.ts'
@@ -518,6 +519,7 @@ function* paintRows(size: number, data: Uint8ClampedArray): Generator<void> {
   const fortress = !!currentMap().fortress
   // the Trial's field is one meadow: every land is painted as grass and earth, and it has no flagstone plaza
   const trialMap = !!currentMap().trial
+  const arenaMap = !!currentMap().arena
   const roadMap = !!currentMap().fortress?.road
   const noCities = fortress || !!currentMap().arena
   const field = new Float32Array(CN * CN * CH)
@@ -641,7 +643,7 @@ function* paintRows(size: number, data: Uint8ClampedArray): Generator<void> {
 
       // central plaza: flagstones with an element-coloured inlay ring
       const cd = Math.sqrt(x * x + z * z)
-      if (cd < 17 && !fortress && !trialMap) {
+      if (cd < 17 && !fortress && !trialMap && !(arenaMap && currentMap().court)) {
         const k = 1 - smooth(11.5, 16.5, cd + (noise(x * 0.4, z * 0.4) - 0.5) * 3)
         if (k > 0) {
           flags(x, z, 1.5, 0.3)
@@ -800,39 +802,13 @@ function* paintRows(size: number, data: Uint8ClampedArray): Generator<void> {
   }
 }
 
-/** 128x128 greyscale flagstone tile, shared by the four bastion pads (tinted per element by material colour). */
-function padTileTexture(): THREE.DataTexture {
-  const n = 128
-  const px = new Uint8Array(n * n * 4)
-  for (let y = 0; y < n; y++) {
-    const row = Math.floor(y / 32)
-    const ly = y % 32
-    for (let x = 0; x < n; x++) {
-      const xo = (x + (row & 1) * 16) % n
-      const col = Math.floor(xo / 32)
-      const lx = xo % 32
-      const id = hash2(col + 5, row + 9)
-      let v = 188 + id * 50 + (hash2(x, y) - 0.5) * 16
-      if (lx < 2 || ly < 2) v *= 0.55
-      else if (lx === 2 || ly === 2) v *= 1.06
-      else if (lx > 29 || ly > 29) v *= 0.9
-      const i = (y * n + x) * 4
-      px[i] = v
-      px[i + 1] = v
-      px[i + 2] = v
-      px[i + 3] = 255
-    }
-  }
-  const tex = new THREE.DataTexture(px, n, n)
+/** The stone of the platforms the cores stand on: scanned flagstones, tinted per land (`PAD_TINT`). */
+function padTileTexture(): THREE.Texture {
+  const tex = new THREE.TextureLoader().load('./textures/monastery_stone_floor_col.jpg')
   tex.colorSpace = THREE.SRGBColorSpace
-  tex.wrapS = THREE.RepeatWrapping
-  tex.wrapT = THREE.RepeatWrapping
-  tex.repeat.set(3, 3)
-  tex.magFilter = THREE.LinearFilter
-  tex.minFilter = THREE.LinearMipmapLinearFilter
-  tex.generateMipmaps = true
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping
+  tex.repeat.set(6.5, 6.5)
   tex.anisotropy = 4
-  tex.needsUpdate = true
   return tex
 }
 
@@ -1178,7 +1154,7 @@ export function buildWorld(scene: THREE.Scene): World {
     groundMat.map = tex
     was?.dispose()
   })
-  detailGround(groundMat)
+  const detail = detailGround(groundMat)
   groundMat.userData.solid = true // never see-through (Step 51)
   const ground = buildGroundChunks(WORLD_HALF, groundMat, heightAt)
   scene.add(ground.group)
@@ -1201,13 +1177,16 @@ export function buildWorld(scene: THREE.Scene): World {
     scene.add(root)
 
     const padMat = new THREE.MeshStandardMaterial({
-      color: PAD_TINT[id],
+      // the scan is darker than plain stone: lift the tint to match
+      color: new THREE.Color(PAD_TINT[id]).multiplyScalar(3.2),
       map: padTile,
       roughness: PAD_ROUGH[id],
     })
     const pad = new THREE.Mesh(new THREE.CylinderGeometry(12.4, 13, 0.28, 24), padMat)
     pad.position.y = -0.08
     pad.receiveShadow = true
+    // in an arena the core is the Heartstone, set into the court's own paving
+    pad.visible = !(arena && currentMap().court)
     root.add(pad)
 
     // The city walls, towers, houses and their colliders come from bases.ts (MASTER_PLAN 8.2).
@@ -1470,6 +1449,10 @@ export function buildWorld(scene: THREE.Scene): World {
   if (caldera) for (const c of caldera.colliders) colliders.push(c)
   // Trial's Drowned Field (Tim 16 Dec): craters' water, mud, the rope ring, torii, banners and Fogline's kit
   const trialLooks = currentMap().trial ? buildTrialField(scene, currentMap().meadow === true) : null
+  part('arena-set')
+  if (trialLooks) for (const c of trialLooks.solids) colliders.push(c)
+  // the columns, temple walls or sandstone stacks that make an arena its own (arena-set.ts)
+  for (const c of buildArenaSet(scene, currentMap())) colliders.push(c)
   // Trees, grass, bushes and rocks (already at terrain height); tree trunks block movement.
   const nature = buildNature(scene)
   part('nature')
@@ -1508,8 +1491,8 @@ export function buildWorld(scene: THREE.Scene): World {
   // Look plan Step 75.3: layered far mountains in haze on maps with no backdrop (not the citadel's road)
   const farRidges = !currentMap().backdrop && !currentMap().fortress
   const look = currentMap().look
-  if (look?.canyon) buildCanyon(scene, sunDirection(SKIES[look.time ?? 'canyon']))
-  else if (farRidges) buildFarRidges(scene)
+  if (look?.canyon) buildCanyon(scene, sunDirection(SKIES[look.time ?? 'canyon']), rockDetail())
+  else if (farRidges) buildFarRidges(scene, rockDetail())
   // Step 77: birds over the field and, past the far ridges, a distant battle
   // (not over the Trial's field: a duel, and the far flashes read as red smudges on a midday sky)
   const life = buildLife(scene, farRidges && !currentMap().trial)
@@ -1546,6 +1529,7 @@ export function buildWorld(scene: THREE.Scene): World {
       if (GROUND_DETAIL.ao.value === aoTex) GROUND_DETAIL.ao.value = blackTexel()
       aoTex.dispose()
       ground.dispose()
+      detail.dispose()
       for (const o of added) {
         scene.remove(o)
         freeObject(o)

@@ -3,6 +3,7 @@
 // then the meshes: one ring strip per layer, unlit by shadows, hazed like the backdrop (`backdrop.ts` `farHaze`).
 import * as THREE from 'three'
 import { farHaze, hazeChunkOk } from './backdrop.ts'
+import { valueNoise } from './terrain.ts'
 
 /** Each layer: distance (m), lowest and highest ridge (m), base colour, and its own wave seed. */
 export const FAR_RIDGES = [
@@ -44,40 +45,126 @@ export function ridgeHeight(layer: number, a: number): number {
   return L.lo + (L.hi - L.lo) * ridgeShape(L.seed, a)
 }
 
+/** Spurs and gullies down a ridge's face: rows up the slope as [share of the height, how far back (m)], spur depth (m). */
+export const RIDGE_FACE = {
+  rows: [[0, -34], [0.3, -24], [0.52, -15], [0.7, -8.5], [0.85, -4], [0.95, -1.2], [1, 0]] as [number, number][],
+  spur: 58,
+}
+
+/** How far a spur stands out at angle a, 0 (in a gully) .. 1 (its crest); the ring closes. */
+export function ridgeSpur(seed: number, a: number): number {
+  // noise walked round a circle: no two spurs alike
+  const x = Math.sin(a)
+  const z = Math.cos(a)
+  const v = 1 - Math.abs(valueNoise(x * 5.5 + seed * 3.1, z * 5.5 - seed * 1.7))
+  const w = 1 - Math.abs(valueNoise(x * 15 - seed * 2.3, z * 15 + seed * 4.1))
+  return v * v * 0.7 + w * w * 0.3
+}
+
+/** The scanned rock and soft noise the far land is grained with (nature.ts `rockDetail`; handed in, so this file still loads in node). */
+export interface RockDetail {
+  tRock: { value: THREE.Texture }
+  tPatch: { value: THREE.Texture }
+}
+
+/**
+ * The far land's surface: unlit by the game's lights (it is past them), but its slopes take the sun of the hour
+ * (`lit` 1: the scene's sun, read as it is drawn; 0: the light is baked in the colours) and a scan's grain.
+ */
+function farSurface(rock: RockDetail, lit: number, grain: number, scale: number, r: number): THREE.MeshBasicMaterial {
+  const mat = farHaze(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: true }))
+  const haze = mat.onBeforeCompile
+  const u = { ...rock, uSun: { value: new THREE.Vector3(0, 1, 0) }, uFarLit: { value: lit }, uFarGrain: { value: grain }, uFarScale: { value: scale }, uFarR: { value: r } }
+  mat.onBeforeCompile = (sh, gl) => {
+    haze.call(mat, sh, gl)
+    Object.assign(sh.uniforms, u)
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vFarW;\nvarying vec3 vFarN;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFarW = position;\nvFarN = normal;')
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vFarW;\nvarying vec3 vFarN;\nuniform sampler2D tRock;\nuniform sampler2D tPatch;\nuniform vec3 uSun;\nuniform float uFarLit;\nuniform float uFarGrain;\nuniform float uFarScale;\nuniform float uFarR;')
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        {
+          // round the ring and up it: the same grain whichever way you look
+          // (mirrored half way round, so there is no seam where the angle starts again)
+          vec2 q = vec2(abs(atan(vFarW.x, vFarW.z)) * uFarR, vFarW.y * 1.25) * uFarScale;
+          float rock = dot(texture2D(tRock, q).rgb, vec3(0.3, 0.59, 0.11));
+          float big = texture2D(tPatch, q * 0.23).r;
+          float speck = texture2D(tPatch, q * 1.9).r;
+          diffuseColor.rgb *= mix(1.0, (0.2 + rock * 2.3 + speck * 0.35) * mix(0.75, 1.18, big), uFarGrain);
+          // a canyon's rock: level beds, some hard and pale, some soft and dark, and joints running down through them
+          float bed = texture2D(tPatch, vec2(q.x * 0.03, q.y * 1.35)).r * 0.6 + texture2D(tPatch, vec2(q.x * 0.05 + 0.3, q.y * 4.1)).r * 0.4;
+          float joint = smoothstep(0.5, 0.36, texture2D(tPatch, vec2(q.x * 1.1 + big * 0.2, q.y * 0.09)).r);
+          diffuseColor.rgb *= mix(1.0, mix(0.62, 1.24, smoothstep(0.32, 0.62, bed)) * (1.0 - 0.4 * joint), (1.0 - uFarLit) * 0.85);
+          float sun = clamp(dot(normalize(vFarN), uSun) * 1.5 - 0.3 + (speck - 0.5) * 0.35, 0.0, 1.0);
+          diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.6, 0.66, 0.78), vec3(1.3, 1.24, 1.1), sun), uFarLit);
+        }`,
+      )
+  }
+  mat.customProgramCacheKey = () => 'eb-far-surface'
+  mat.userData.sun = u.uSun.value
+  return mat
+}
+
+/** Keeps a far mesh's sun where the scene's is (the hour can change in the settings). */
+function followSun(m: THREE.Mesh, mat: THREE.MeshBasicMaterial): void {
+  let sun: THREE.DirectionalLight | undefined
+  m.onBeforeRender = (_r, scene) => {
+    sun ??= scene.children.find((o) => (o as THREE.DirectionalLight).isDirectionalLight) as THREE.DirectionalLight | undefined
+    if (sun) (mat.userData.sun as THREE.Vector3).subVectors(sun.position, sun.target.position).normalize()
+  }
+}
+
 /** Build the layers round (cx, cz) at ground height y0; returns what was added. */
-export function buildFarRidges(scene: THREE.Scene, y0 = 0): THREE.Object3D[] {
+export function buildFarRidges(scene: THREE.Scene, rock: RockDetail, y0 = 0): THREE.Object3D[] {
   if (!hazeChunkOk()) return []
   const out: THREE.Object3D[] = []
   FAR_RIDGES.forEach((L, li) => {
     const n = SKYLINE.segments * (L.trees ? TREELINE.segmentsPer : 1)
-    const pos = new Float32Array((n + 1) * 2 * 3)
-    const col = new Float32Array((n + 1) * 2 * 3)
+    const rows = RIDGE_FACE.rows
+    const k = L.r / FAR_RIDGES[0].r
+    const pos: number[] = []
+    const col: number[] = []
     const idx: number[] = []
     const base = new THREE.Color(L.color)
     const top = base.clone().lerp(new THREE.Color(0xdfe6ec), li === FAR_RIDGES.length - 1 ? 0.25 : 0.12)
-    for (let i = 0; i <= n; i++) {
-      const a = (i / n) * Math.PI * 2
-      const tip = L.trees ? treeTip(a, L.r) : 0
-      const h = ridgeHeight(li, a) + tip
-      const x = Math.sin(a) * L.r
-      const z = Math.cos(a) * L.r
-      pos.set([x, y0 + SKYLINE.foot, z, x, y0 + h, z], i * 6)
-      const snow = li === FAR_RIDGES.length - 1 ? Math.max(0, (ridgeShape(L.seed, a) - SKYLINE.snowFrom) / (1 - SKYLINE.snowFrom)) : 0
-      const c = top.clone().lerp(new THREE.Color(0xf2f4f6), snow * 0.7)
-      if (L.trees) c.copy(base).multiplyScalar(0.85 + (tip / TREELINE.tall) * 0.1)
-      col.set([base.r * 0.8, base.g * 0.8, base.b * 0.8, c.r, c.g, c.b], i * 6)
-      if (i < n) {
-        const k = i * 2
-        idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2)
+    const c = new THREE.Color()
+    const white = new THREE.Color(0xf2f4f6)
+    for (const [share, back] of rows) {
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2
+        const tip = L.trees && share === 1 ? treeTip(a, L.r) : 0
+        // bare rock breaks up into teeth and saddles; the woods run smooth
+        const jag = L.trees ? 0 : valueNoise(Math.sin(a) * 13 + L.seed, Math.cos(a) * 13) * 0.16 + valueNoise(Math.sin(a) * 37, Math.cos(a) * 37 + L.seed) * 0.08
+        const h = ridgeHeight(li, a) + jag * (L.hi - L.lo)
+        // spurs stand out most half way down and die away into the crest
+        const r = L.r + back * k - ridgeSpur(L.seed, a + (1 - share) * 0.09 * Math.sin(a * 6 + L.seed)) * RIDGE_FACE.spur * k * Math.min(1, (1 - share) * 1.8)
+        pos.push(Math.sin(a) * r, y0 + SKYLINE.foot + (h - SKYLINE.foot) * share + tip, Math.cos(a) * r)
+        const snow = li === FAR_RIDGES.length - 1 ? Math.max(0, (ridgeShape(L.seed, a) - SKYLINE.snowFrom) / (1 - SKYLINE.snowFrom)) * Math.max(0, share - 0.6) * 2.5 : 0
+        c.copy(base).multiplyScalar(0.85).lerp(top, L.trees ? 0 : share).lerp(white, Math.min(1, snow) * 0.7)
+        col.push(c.r, c.g, c.b)
+      }
+    }
+    for (let j = 0; j < rows.length - 1; j++) {
+      for (let i = 0; i < n; i++) {
+        const p = j * n + i
+        const q = j * n + ((i + 1) % n)
+        // wound so the faces look in at the field
+        idx.push(p, p + n, q, q, p + n, q + n)
       }
     }
     const g = new THREE.BufferGeometry()
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3))
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
     g.setIndex(idx)
     g.computeVertexNormals()
     g.computeBoundingSphere()
-    const m = new THREE.Mesh(g, farHaze(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: true })))
+    // woods are seen as crowns, the mountains behind them as rock
+    const mat = farSurface(rock, 1, L.trees ? 0.75 : 0.6, L.trees ? 0.045 : 0.012 / k, L.r)
+    const m = new THREE.Mesh(g, mat)
+    followSun(m, mat)
     m.userData.onTerrain = true
     m.userData.noAO = true
     m.renderOrder = 1
@@ -122,7 +209,7 @@ export function mesaFold(layer: number, a: number): number {
  * darker and paler stone. Their light is worked out here once from `sun` (they are too far away to be lit or shaded
  * every frame), one draw call a ring.
  */
-export function buildCanyon(scene: THREE.Scene, sun: readonly [number, number, number], y0 = 0): THREE.Object3D[] {
+export function buildCanyon(scene: THREE.Scene, sun: readonly [number, number, number], rock: RockDetail, y0 = 0): THREE.Object3D[] {
   if (!hazeChunkOk()) return []
   const out: THREE.Object3D[] = []
   const light = new THREE.Color(1.12, 1.0, 0.84)
@@ -180,7 +267,7 @@ export function buildCanyon(scene: THREE.Scene, sun: readonly [number, number, n
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
     g.computeVertexNormals()
     g.computeBoundingSphere()
-    const m = new THREE.Mesh(g, farHaze(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: true })))
+    const m = new THREE.Mesh(g, farSurface(rock, 0, 0.8, 0.035 / k, L.r))
     m.userData.onTerrain = true
     m.userData.noAO = true
     m.renderOrder = 1

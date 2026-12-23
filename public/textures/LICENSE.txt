@@ -1,4 +1,7 @@
 Textures from Poly Haven (https://polyhaven.com), CC0 public domain:
 sparse_grass, forest_ground_04, rock_face, rock_boulder_dry, japanese_stone_wall. Re-saved as smaller JPEGs.
 
+rock_tile_floor, monastery_stone_floor, mud_cracked_dry_03 (the arenas' courts; Poly Haven, CC0): `_col` is the colour,
+`_nh` holds the OpenGL normal map's x and y in red and green and the height in blue.
+
 Models in public/models/nature (rock_07, rock_09): Poly Haven, CC0, simplified by tools/rigging/rock_lod.py.

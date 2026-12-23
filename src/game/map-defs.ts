@@ -6,6 +6,7 @@
 import type { ElementId } from './elements.ts'
 import type { ModeId } from './modes.ts'
 import type { MapLook } from './map-look.ts'
+import type { Court, Dressing } from './arena-set.ts'
 
 export interface Ridge {
   ax: number
@@ -134,6 +135,9 @@ export interface MapDef {
    * (hidden) core waits outside the walls; the player's own is moved to the centre for the match (maps.ts).
    */
   arena?: { half: number; gate: number }
+  /** The stone (or cracked earth) floor in the middle of the map and the props round it (arena-set.ts). */
+  court?: Court
+  dressing?: Dressing
   /** The modes this map can be played in (all when left out). */
   modes?: ModeId[]
   /**
@@ -242,6 +246,8 @@ export const BASTIONS: MapDef = {
   ],
   lagoon: { r: 60, dry: 46.5 },
   centrePost: 'Crossroads Shrine',
+  // real paving in the four cities and round the crossroads shrine, in each land's own colour
+  court: { stone: 'granite', r: 15, cities: true, fray: 4, gone: 0.1, tint: [1.12, 1.0, 0.8], tile: 4.6, dust: 0.55, moss: 0.35, paint: 0.25 },
 }
 
 // the Ruined Plain's arena: the square of walls, and the camps outside its four entrances
@@ -294,6 +300,9 @@ export const RUINED_PLAIN: MapDef = {
   centrePost: 'Fallen Shrine',
   ruins: { sites: 46, seed: 7 },
   backdrop: { kind: 'earth-capital', x: 0, z: 390 },
+  // the fort's old parade court round the Heartstone: broken flagstones under blown dust, a ring of columns
+  court: { stone: 'flagstone', r: 27, fray: 5, gone: 0.22, tint: [1.8, 1.66, 1.4], tile: 4.2, dust: 0.75, moss: 0.05, paint: 0 },
+  dressing: 'columns',
   plants: { trees: 0.2 },
   ground: { dry: 0.8 },
   arena: { half: AH, gate: 14 },
@@ -449,6 +458,7 @@ export const KAGAMI_CALDERA: MapDef = {
   ],
   lake: { r: 42, surface: -1.5, shallow: 0.6, island: 12, islandTop: 0.6, causeway: { half: 3.2, top: 0.5, wade: 'water', wadeTop: -0.3 } },
   centrePost: 'Mirror Shrine',
+  court: { stone: 'granite', r: 0, cities: true, fray: 4, gone: 0.1, tint: [1.12, 1.0, 0.82], tile: 4.6, dust: 0.5, moss: 0.25, paint: 0.2 },
   postShare: 0.52,
   modes: ['siege', 'conquest'],
 }
@@ -483,11 +493,11 @@ export const DROWNED_FIELD: MapDef = {
     // blue haze instead of standing black against the sky
     fogScale: 0.5,
     cloudShadow: 0.18,
-    landmarks: ['the rope ring', 'the two torii', 'the burnt farmhouses'],
+    landmarks: ['the rope ring', 'the two torii', 'the broken colonnade'],
   },
   name: 'The Drowned Field',
-  blurb: 'A sunlit field of flooded shell craters, shattered trees and burnt farmhouses, round a samurai duelling ring. Trial.',
-  short: 'Sunlit field · Trial',
+  blurb: 'The paved court of a drowned shrine: broken columns, a crumbling temple wall and still pools, round a roped duelling ring. Trial.',
+  short: 'Drowned shrine · Trial',
   worldHalf: 104,
   fieldLimit: 86,
   bases: {
@@ -516,6 +526,9 @@ export const DROWNED_FIELD: MapDef = {
   lagoon: null,
   centrePost: 'The Rope Ring',
   plants: { trees: 0 },
+  // the drowned shrine's court: worn granite slabs, moss in the joints, its low corners under water
+  court: { stone: 'granite', r: 26, fray: 5, way: { half: 3.2, to: 40 }, gone: 0.18, tint: [0.9, 0.84, 0.74], tile: 4.6, dust: 0.7, moss: 0.8, paint: 0 },
+  dressing: 'shrine',
   // dry keeps the tufts short and thinned so the fighters stand clear of them; lush keeps everything green
   ground: { dry: 1, lush: 1 },
   arena: { half: 40, gate: 14 },
@@ -539,13 +552,16 @@ export const TIDE_MEADOW: MapDef = {
     time: 'canyon',
     fogScale: 0.6,
     canyon: true,
-    landmarks: ['the flooded hollows', 'the rocky outcrops', 'the canyon walls'],
+    landmarks: ['the last pools', 'the sandstone stacks', 'the canyon walls'],
   },
   name: 'The Tide Meadow',
-  blurb: 'A sunlit meadow on the floor of a canyon, a few flooded hollows and nothing in the way of a wall of stone or a wave. Trial 2.',
-  short: 'Canyon meadow · Trial 2',
+  blurb: 'A cracked river bed on the floor of a canyon, sandstone stacks, the last pools, and nothing in the way of a wall of stone or a wave. Trial 2.',
+  short: 'Canyon river bed · Trial 2',
   centrePost: 'The Meadow',
   meadow: true,
+  // the bed of a river that has nearly dried out: cracked earth round the last pools, grass where it is still soft
+  court: { stone: 'cracked', r: 33, fray: 13, gone: 0.26, tint: [0.84, 0.75, 0.58], tile: 4.4, dust: 0.35, moss: 0.12, paint: 0 },
+  dressing: 'canyon',
   modes: ['trial2'],
 }
 

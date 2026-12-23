@@ -155,7 +155,7 @@ export function lookStep(left: number, dt: number): number {
  * your head; it never sits on the far side. A post, a trunk (`thin`: a smaller radius) right at your back is looked
  * through instead (see-through.ts).
  */
-export const REACH = { pad: 0.35, near: 0.45, thin: 0.9, thinBack: 0.8, riseFrom: 2.4, rise: 0.75, feel: 0.24, in: 22, out: 3.5 } as const
+export const REACH = { pad: 0.35, near: 0.45, thin: 0.6, thinBack: 0.8, riseFrom: 2.4, rise: 0.75, feel: 0.24, in: 22, out: 3.5 } as const
 
 /** How far from (px, pz) toward (cx, cz) the camera may sit before a wall is in the way. */
 export function wallReach(px: number, pz: number, cx: number, cz: number, circles: readonly Circle[]): number {

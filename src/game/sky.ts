@@ -89,14 +89,15 @@ export const SKIES: Record<TimeOfDay, SkyLook> = {
   // cumulus, only a light blue haze far off. Short crisp shadows under the fighters.
   noon: {
     name: 'Clear midday',
-    sunElevation: 56,
-    sunAzimuth: 150,
+    // (23 Dec: from the side and a little behind the pair, so each has a bright edge and a shadow with a shape)
+    sunElevation: 46,
+    sunAzimuth: 62,
     sunColor: 0xfff4e0,
-    sunIntensity: 4.2,
-    hemiSky: 0xbcd6ff,
-    hemiGround: 0x8c9a5a,
-    hemiIntensity: 0.9,
-    envIntensity: 1.0,
+    sunIntensity: 4.7,
+    hemiSky: 0xd8e2ee,
+    hemiGround: 0x9a937a,
+    hemiIntensity: 1.1,
+    envIntensity: 0.5,
     fogColor: 0xcfe2f5,
     fogNear: 180,
     fogFar: 900,
