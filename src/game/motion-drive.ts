@@ -18,6 +18,12 @@ import { MOVE, type FlightKind } from './move.ts'
 import { REACT } from './react.ts'
 
 export const DRIVE = {
+  /** the second jump's flip and the Ground Pound, where an export has their clips: from which second, how fast, and up to
+   *  which (the flips stop short of their own landing; the drop is held at its end until the ground is there, and the blow
+   *  begins as the fists meet it). `walk`: this long after the blow the legs may go */
+  flip: { from: 2 / 30, rate: 1.4, to: 27 / 30 },
+  drop: { from: 8 / 30, rate: 1.5, to: 21 / 30 },
+  impact: { from: 7.5 / 30, rate: 1.25, to: 1.5, walk: 0.35 },
   /** how much a clip may be slowed or hurried on its way to the strike; past that its lead-in is cut or it waits */
   pace: [0.7, 1.7],
   /** a strike swings into the blow and settles out of it: this much faster at the blow than at the ends */
@@ -221,8 +227,8 @@ export function ownLegs(cap: { animator: { motion: unknown } } | null | undefine
 
 /** A move the drive times itself. */
 interface Own {
-  /** cast: a kata let go · combo: on the combo's own clock · hold: a loop, for as long as the state lasts */
-  kind: 'cast' | 'combo' | 'hold'
+  /** air: a flip, or the Ground Pound's dive and blow · cast: a kata let go · combo: on the combo's own clock · hold: a loop, for as long as the state lasts */
+  kind: 'cast' | 'combo' | 'hold' | 'air'
   key: string
   plan: StrikePlan | null
   t: number
@@ -244,6 +250,8 @@ export class MotionDrive {
   /** how much of the fingers the clip poses itself (0..1) */
   fingers = 0
   look = 0
+  /** the flip under way is turned over by its own clip: captain.ts must not turn the body as well */
+  flipping = false
 
   private readonly input: MotionInput = { vx: 0, vz: 0, wishX: 0, wishZ: 0, sprint: false, grounded: true, y: 0, vy: 0, bend: 'earth', ready: 1, guard: false, lookYaw: 0, lookPitch: 0, move: null }
   private readonly show: MoveShow = { clip: '', t: 0, serial: 0, legs: 0, lift: 0 }
@@ -274,6 +282,7 @@ export class MotionDrive {
   private gathered = 0
   private sinceGather = 9
   private lastDash = -1
+  private pounding = false
   private dashSaid = 0
   private bendSerial = NaN
   private bendClip = ''
@@ -345,6 +354,7 @@ export class MotionDrive {
     this.down = this.stunned = false
     this.alive = true
     this.lastStep = this.lastDash = -1
+    this.pounding = this.flipping = false
     this.bendSerial = this.broken = NaN
     this.legs = this.fingers = this.look = this.leaning = 0
     this.sinceGather = 9
@@ -475,8 +485,15 @@ export class MotionDrive {
       }
     }
     this.lastDash = s.dashT
-    if (s.doubleJumped) this.tell({ kind: 'jump', again: true })
+    if (s.doubleJumped) {
+      this.tell({ kind: 'jump', again: true, flip: true })
+      this.flipping = this.air(`flip.${s.flipDir}`, DRIVE.flip.from)
+    }
     else if (s.jumped) this.tell({ kind: 'jump' })
+    // the Ground Pound: down with everything, and the blow as the ground is there
+    if (s.pounding && !this.pounding) this.air('pound.drop', DRIVE.drop.from)
+    else if (!s.pounding && this.pounding && s.grounded) this.air('pound.impact', DRIVE.impact.from)
+    this.pounding = s.pounding
     if (s.landed) this.tell({ kind: 'land', fall: landingFall(s), roll: s.landKind === 'roll' })
   }
 
@@ -533,6 +550,32 @@ export class MotionDrive {
     this.legs = this.own.legs ? 0 : this.onTheMove()
   }
 
+  /** One of the clips for the way through the air, if an export brought it. */
+  private air(id: ExtraId, from: number): boolean {
+    if (!this.body.lib.extra(id)) return false
+    this.begin('air', id, id, null)
+    this.own!.legs = true
+    this.own!.t = this.show.t = from
+    this.legs = 0
+    return true
+  }
+
+  /** One tick of it; false: over. */
+  private airOn(own: Own, s: CaptainState, dt: number): boolean {
+    this.show.t = own.t
+    if (own.key === 'pound.drop') {
+      own.t = Math.min(DRIVE.drop.to, own.t + DRIVE.drop.rate * dt)
+      return s.pounding
+    }
+    if (own.key === 'pound.impact') {
+      const I = DRIVE.impact
+      own.t += I.rate * dt
+      return s.grounded && own.t < I.to && !(own.t > I.from + I.walk && this.speed > DRIVE.legs[0])
+    }
+    own.t += DRIVE.flip.rate * dt
+    return !s.grounded && !s.flying && !s.dodging && s.dashT < 0 && own.t < DRIVE.flip.to
+  }
+
   /** 0 = standing: the move has the legs · 1 = carried along: the walk has them. */
   private onTheMove(): number {
     const [a, b] = DRIVE.legs
@@ -547,13 +590,13 @@ export class MotionDrive {
       this.gathered = this.sinceGather > after ? dt : this.gathered + dt
       this.sinceGather = 0
     } else this.sinceGather += dt
-    if (s.cast && !held) {
+    if (s.cast && !held && !(this.own?.kind === 'air' && this.own.key === 'pound.drop')) {
       const big = this.element === 'earth' && s.cast === 'Kata_Cannon' && this.sinceGather <= after && this.gathered >= atLeast && this.body.lib.real('earth.slab.charged')
       // (a cast may name a role itself: the finishers, which only an export can bring)
       const role = isRole(s.cast) ? s.cast : big ? 'earth.slab.charged' : kataRole(s.cast, this.element)
       const f = role !== s.cast || this.body.lib.real(role) ? this.clipFor(s.cast, role, s.castLead, KATA_EXTRA[this.element]?.[s.cast]) : null
       if (f) this.begin('cast', s.cast, f.clip, strikePlan(f.strike, f.length, s.castLead))
-    } else if (step >= 0 && !held && (step !== this.lastStep || this.own?.kind !== 'combo') && !(this.own?.kind === 'cast' && step === this.lastStep)) {
+    } else if (step >= 0 && !held && (step !== this.lastStep || this.own?.kind !== 'combo') && !((this.own?.kind === 'cast' || this.own?.kind === 'air') && step === this.lastStep)) {
       const blows = COMBOS[this.element]
       const hit = blows[step % blows.length]
       const bot = step === 0 && Math.abs(s.comboDur - DRIVE.swing.dur) < 1e-3
@@ -580,6 +623,8 @@ export class MotionDrive {
       if (own.t >= own.plan!.over) own = this.own = null
       else own.t += dt
     }
+    else if (own?.kind === 'air' && !this.airOn(own, s, dt)) own = this.own = null
+    this.flipping = own?.kind === 'air' && own.key.startsWith('flip')
     // held for as long as it lasts: flight, gathering power, a slide
     if (!own || own.kind === 'hold') {
       const hold = held || s.comboStep >= 0 ? '' : s.flying && !s.dodging ? s.flying : s.sliding ? 'slide' : s.charging ? (s.grounded ? 'gather' : 'gatherAir') : ''
@@ -640,7 +685,7 @@ export class MotionDrive {
 
   private mood(dt: number, s: CaptainState): void {
     const move = this.input.move
-    this.casting = !!move && this.own?.kind !== 'hold'
+    this.casting = !!move && this.own?.kind !== 'hold' && this.own?.kind !== 'air'
     this.playing = move ? move.clip : ''
     const busy = !!move || s.blocking || s.staggered || s.stunned || s.downT >= 0 || s.dodging || this.sinceHit < 1 || s.foeDist < DRIVE.foe
     this.calm = busy ? 0 : this.calm + dt

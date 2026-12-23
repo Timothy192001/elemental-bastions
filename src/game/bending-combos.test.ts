@@ -58,8 +58,8 @@ const inside = (id: BendMoveId): number => {
 
 // ---- 1. the table: every follow-up is one of the 100 roles, costs less than the move, and has its blow
 {
-  assert.equal(IDS.length, 11)
-  assert.equal(new Set(IDS.map((id) => BEND_FOLLOW[id]!.role)).size, 11)
+  assert.equal(IDS.length, 14)
+  assert.equal(new Set(IDS.map((id) => BEND_FOLLOW[id]!.role)).size, 13) // (the two walls of water share the surge)
   for (const id of IDS) {
     const f = BEND_FOLLOW[id]!
     assert.ok(isRole(f.role) && f.plan.clip === f.role)
@@ -98,7 +98,7 @@ const inside = (id: BendMoveId): number => {
 
 // ---- 3. what they do to a foe in reach: they land, and more than the move alone
 {
-  const at: Partial<Record<BendMoveId, number>> = { 'rock-gauntlets': 2.4, 'stone-ride': 6, 'ice-wall': -3, 'stone-wall': 4.5, splitstone: 4.4, 'mountain-spikes': 6 }
+  const at: Partial<Record<BendMoveId, number>> = { 'rock-gauntlets': 2.4, 'stone-ride': 6, 'ice-wall': 7, 'water-wall': 7, 'stone-wall': 4.5, splitstone: 4.4, 'mountain-spikes': 6 }
   for (const id of IDS) {
     const d = at[id] ?? 5
     const one = play(id, d, null)
@@ -111,13 +111,10 @@ const inside = (id: BendMoveId): number => {
   }
   // the hook takes the hammer's place: the uppercut, then the side of the fist, and nothing more
   assert.deepEqual(play('rock-gauntlets', 2.2, inside('rock-gauntlets')).hits.map((h) => h.kind), ['gauntlets', 'gauntlets'])
-  // the long row reaches where the big rows do not, the pillar throws high, the nova catches whoever came round the wall
+  // the long row reaches where the big rows do not, the pillar throws high
   assert.equal(play('mountain-spikes', 15, null).hits.length, 0)
   assert.ok(play('mountain-spikes', 15, inside('mountain-spikes')).hits.length > 0)
   assert.ok(Math.max(...play('earth-block', 6, inside('earth-block')).hits.map((h) => h.launch)) >= COMBO.pillar.up)
-  // ... and runs on from the wall to whoever waits beyond it: one blow for all its lines
-  for (const d of [-3, 8]) assert.equal(play('ice-wall', d, inside('ice-wall')).hits.length, 1, `the nova at ${d} m`)
-  assert.equal(play('ice-wall', 13.5, inside('ice-wall')).hits.length, 0)
 }
 
 // ---- 4. the sweep really swings across, and everything it held is gone at the end

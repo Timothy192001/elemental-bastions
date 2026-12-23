@@ -13,11 +13,11 @@ import type { CueAt } from './element-sfx.ts'
 import type { PadStyle } from './gamepad.ts'
 import type { Difficulty } from './bot-skill.ts'
 import type { MoveState } from './move.ts'
-import { BENDING, followNow, hudState, press, untouchable, type BendCtx, type BendState, type PlanBook } from './bending.ts'
+import { BENDING, followNow, guarding, hudState, press, untouchable, type BendCtx, type BendState, type PlanBook } from './bending.ts'
 import { BEND_FOLLOW } from './bending-follow.ts'
-import { BEND_KITS, BEND_MOVES, BEND_ORDER, clipAt, isRide, kitFor, type BendMoveId, type BendPlan } from './bending-moves.ts'
-import { clearBendWorld, coverBetween, heightNow, hurtCover, isCover, keepOut, newBendWorld, stepBendWorld, type BendBody, type BendEl, type BendHit, type BendWorld, type ThingKind } from './bending-world.ts'
-import { FIGHT, aimYaw, askedMove, carryFighter, hopRide, newBendFighter, newCarry, resetBendFighter, stepFighter, strideNow, takeBlow, type BendCarry, type BendFighter, type BlowEffect } from './bending-fight.ts'
+import { BEND_KITS, BEND_ORDER, clipAt, isRide, isWet, kitFor, stancesOf, type BendMoveId, type BendPlan } from './bending-moves.ts'
+import { clearBendWorld, coverBetween, groundPound, heightNow, hurtCover, isCover, keepOut, newBendWorld, stepBendWorld, type BendBody, type BendEl, type BendHit, type BendSource, type BendWorld, type ThingKind } from './bending-world.ts'
+import { FIGHT, aimYaw, askedMove, carryFighter, guardBlow, guardCovers, hopRide, newBendFighter, newCarry, resetBendFighter, stepFighter, strideNow, takeBlow, type BendCarry, type BendFighter, type BlowEffect } from './bending-fight.ts'
 import { newAiOut, newBendAi, stepBendAi, type AiOut, type AiSide, type AiView, type BendAi } from './bending-ai.ts'
 import { bendCues } from './bending-sfx.ts'
 import type { BendBodies, BendKit, BendLook } from './bending-look.ts'
@@ -47,7 +47,7 @@ export interface BendActor {
 }
 
 /** A blow on a fighter: one of a move's (`BendHit`) or a punch. */
-export type BendStrike = Omit<BendHit, 'move' | 'kind' | 'el' | 'by' | 'to'> & { move: BendMoveId | 'punch'; el: BendEl | null; feel?: BendPlan['feel'] }
+export type BendStrike = Omit<BendHit, 'move' | 'kind' | 'el' | 'by' | 'to'> & { move: BendSource | 'punch'; el: BendEl | null; feel?: BendPlan['feel'] }
 
 /** What the runner needs of the game. */
 export interface BendHost extends BendBodies {
@@ -63,8 +63,8 @@ export interface BendHost extends BendBodies {
 
 /** Which moves the opponent bends with. */
 export const FOE_MOVES: Record<BendEl, readonly BendMoveId[]> = {
-  water: [...BEND_ORDER.filter((id) => BEND_MOVES[id].family === 'water'), 'dodge', 'break-free'],
-  earth: [...BEND_ORDER.filter((id) => BEND_MOVES[id].family !== 'water'), 'break-free'],
+  water: [...BEND_ORDER.filter((id) => isWet(id)), 'dodge', 'break-free'],
+  earth: [...BEND_ORDER.filter((id) => !isWet(id)), 'break-free'],
   fire: [...BEND_KITS.fire.order, 'break-free'],
   air: [...BEND_KITS.air.order, 'break-free'],
 }
@@ -107,6 +107,8 @@ export interface BendStick {
   sprint: boolean
   /** Jump went down */
   jump: boolean
+  /** riding their element through the air now */
+  riding: boolean
 }
 
 /** What a fighter's body is to do this tick. */
@@ -125,6 +127,9 @@ export interface BendDrive {
   y: number
   /** the way the move faces; null: face the foe as usual */
   yaw: number | null
+  /** Block is up; and there is breath for riding the element in the air */
+  guard: boolean
+  ride: boolean
   /** a move began in this tick */
   started: BendMoveId | null
 }
@@ -146,7 +151,7 @@ interface Side {
   /** the move (its serial) whose last frames are over because they walk, jump or punch out of them */
   left: number
   /** how hard each move was meant to be felt when it was last thrown (its export's shake and hit-stop) */
-  feel: Partial<Record<BendMoveId, BendPlan['feel']>>
+  feel: Partial<Record<BendSource, BendPlan['feel']>>
 }
 
 /** The feel of a move the export says nothing about. */
@@ -157,7 +162,7 @@ export interface BendStats {
   thrown: number
   landed: number
   freezes: number
-  damage: Partial<Record<BendMoveId, number>>
+  damage: Partial<Record<BendSource, number>>
 }
 
 export class BendRunner {
@@ -194,7 +199,7 @@ export class BendRunner {
   /** blows the player's cover took in the rounds before this one */
   private stopped = 0
   /** the casts that have landed: a move and which one of it (`casts`) */
-  private casts: Partial<Record<BendMoveId, number>> = {}
+  private casts: Partial<Record<BendSource, number>> = {}
   private hits = new Set<string>()
   /** where each thing last laid the grass flat */
   private pressed = new Map<number, { x: number; z: number }>()
@@ -239,10 +244,14 @@ export class BendRunner {
       actor, f: newBendFighter(actor.id, i, o.books[i]), carry: newCarry(), soak: 0, wish: newAiOut(), quiet: 9, away: false,
       lead: i === 0 ? FIGHT.lead.player : FIGHT.lead[o.skill], left: -1, feel: {},
       view: { x: 0, z: 0, y: 0, yaw: 0, vx: 0, vz: 0, hp: 1, grounded: true, stun: 0, bend: null as unknown as BendState },
-      drive: { free: true, x: 0, z: 0, speed: 0, sprint: false, jump: false, punch: false, vx: 0, vz: 0, y: -1, yaw: null, started: null },
+      drive: { free: true, x: 0, z: 0, speed: 0, sprint: false, jump: false, punch: false, vx: 0, vz: 0, y: -1, yaw: null, guard: false, ride: false, started: null },
     }))
     this.bodies = this.sides.map((s) => s.f.body)
-    for (const s of this.sides) s.view.bend = s.f.state
+    this.sides.forEach((s, i) => {
+      s.view.bend = s.f.state
+      s.f.body.el = i ? o.foeEl : o.el
+      s.f.state.stance = stancesOf(BEND_KITS[kitFor(s.f.body.el)])[0]
+    })
     this.stats = { thrown: 0, landed: 0, freezes: 0, damage: {} }
     this.stopped = 0
     this.casts = {}
@@ -324,7 +333,11 @@ export class BendRunner {
     // (before the round and after it both stand still, but a move under way is seen through)
     const ctx: BendCtx = { grounded: a.mv.grounded, stun: a.stunT, live: a.alive }
     const w = s.wish
-    if (stick) this.wishPlayer(w, st, ctx, stick)
+    if (stick) {
+      st.stance = this.input.stance
+      ctx.riding = stick.riding
+      this.wishPlayer(w, st, ctx, stick)
+    }
     else if (this.ai && live) stepBendAi(this.ai, this.viewFor(s, foe), dt, w)
     else {
       Object.assign(w, NOTHING)
@@ -332,14 +345,16 @@ export class BendRunner {
     }
     if (!live) {
       st.want = w.press = null
-      w.punch = w.jump = false
+      w.punch = w.jump = w.guard = false
     }
+    ctx.guard = w.guard
     if (w.press) press(st, w.press, w.pressX, w.pressZ)
     AIM.x = foe.actor.x
     AIM.z = foe.actor.z
     AIM.vx = foe.actor.mv.vx + foe.carry.vx
     AIM.vz = foe.actor.mv.vz + foe.carry.vz
     const out = stepFighter(this.world, s.f, dt, ctx, aimYaw(st.id ?? st.want, a.x, a.z, AIM, s.lead), this.bodies)
+    if (stick) this.input.stance = st.stance // (a move of the other one takes its stance along)
     if (!live) b.immune = true // nothing that is still in the air counts any more
     if (out.started && stick) {
       this.stats.thrown++
@@ -365,11 +380,13 @@ export class BendRunner {
     d.free = c.free && a.stunT <= 0
     d.x = w.x
     d.z = w.z
-    d.sprint = w.sprint
-    d.speed = (w.sprint ? FIGHT.sprint : FIGHT.walk) * (s.soak > 0 ? FIGHT.soak.slow : 1)
+    d.guard = guarding(st)
+    d.ride = d.free && st.stamina > 0 && st.frozen <= 0
+    d.sprint = w.sprint && !d.guard
+    d.speed = (d.guard ? BENDING.guard.slow : 1) * (d.sprint ? FIGHT.sprint : FIGHT.walk) * (s.soak > 0 ? FIGHT.soak.slow : 1)
     d.jump = d.free && w.jump
     // (the player's early press is kept a moment by game.ts; the foe punches between moves only)
-    d.punch = stick ? w.punch : d.free && w.punch && !st.id
+    d.punch = stick ? w.punch : d.free && w.punch && !st.id && !d.guard
     if (st.id && d.free && (Math.hypot(w.x, w.z) > 0.25 || d.jump || d.punch)) s.left = st.serial
     d.vx = c.vx
     d.vz = c.vz
@@ -388,6 +405,7 @@ export class BendRunner {
     w.press = askedMove(st, ctx, p.moves, jump)
     w.punch = p.punch
     w.jump = jump
+    w.guard = this.input.blocking
   }
 
   private view: AiView | null = null
@@ -467,11 +485,16 @@ export class BendRunner {
       move: 'punch', el: null, damage: p.damage * k, knock: p.knock * k, dirX: dx, dirZ: dz, launch: 0, chill: 0, soak: false, shatter: false,
       heavy: false, x: o.x - (tx / d) * 0.35, y: o.mv.y + 1.25, z: o.z - (tz / d) * 0.35, fromX: a.x, fromZ: a.z,
     }
-    this.land(foe, me, s, NO_EFFECT)
+    if (guardCovers(foe.f, a.x, a.z)) {
+      const e = guardBlow(foe.f, s.damage)
+      if (e.guard === 'parry') a.stunT = Math.max(a.stunT, BENDING.guard.parried)
+      this.land(foe, me, s, e)
+    } else this.land(foe, me, s, NO_EFFECT)
     return 'hit'
   }
 
   private land(to: Side, by: Side, s: BendStrike, e: BlowEffect): void {
+    if (e.guard) s = { ...s, damage: s.damage * e.take, launch: 0, chill: 0, soak: false }
     to.quiet = 0
     // the practice foe never goes down: at the last blow they are whole again
     if (this.begun?.practice && to.actor.hp - s.damage <= 1) to.actor.hp = to.actor.maxHp
@@ -502,9 +525,10 @@ export class BendRunner {
       const to = h.to === me.actor.id ? me : foe
       const by = h.by === me.actor.id ? me : foe
       const e = takeBlow(w, to.f, h, by.f.body.side)
-      if (h.soak) to.soak = FIGHT.soak.time
+      if (e.guard === 'parry' && h.kind === 'gauntlets') by.actor.stunT = Math.max(by.actor.stunT, BENDING.guard.parried)
+      if (h.soak && !e.guard) to.soak = FIGHT.soak.time
       if (by === me) {
-        this.stats.damage[h.move] = (this.stats.damage[h.move] ?? 0) + h.damage
+        this.stats.damage[h.move] = (this.stats.damage[h.move] ?? 0) + h.damage * e.take
         if (e.froze) this.stats.freezes++
         const cast = `${h.move}${this.casts[h.move] ?? 0}`
         if (!this.hits.has(cast)) {
@@ -528,6 +552,24 @@ export class BendRunner {
     }
     w.fx.length = 0
     this.pending += dt
+  }
+
+  /** A Ground Pound comes down: the ground, the water or the ice under them answers. */
+  pound(a: BendActor): void {
+    const s = this.side(a)
+    this.place(s)
+    s.f.body.el = s === this.sides[0] ? this.begun!.el : this.begun!.foeEl
+    this.casts['ground-pound'] = (this.casts['ground-pound'] ?? 0) + 1
+    groundPound(this.world, s.f.body, this.bodies, s.f.state.stance === stancesOf(BEND_KITS[kitFor(s.f.body.el)])[1])
+  }
+
+  /** Stamina for it, if there is enough (a Ground Pound's dive). */
+  spend(id: number, cost: number): boolean {
+    const st = this.state(id)
+    if (!st || st.stamina < cost) return false
+    st.stamina -= cost
+    st.rest = 0
+    return true
   }
 
   /** What stands up out of the ground or runs over it lays the grass flat. */
@@ -635,10 +677,10 @@ export class BendRunner {
   }
 
   /** The end screen's numbers. */
-  record(): { thrown: number; landed: number; stopped: number; freezes: number; best: BendMoveId | null } {
+  record(): { thrown: number; landed: number; stopped: number; freezes: number; best: BendSource | null } {
     const d = this.stats.damage
-    let best: BendMoveId | null = null
-    for (const id of Object.keys(d) as BendMoveId[]) if (best === null || d[id]! > d[best]!) best = id
+    let best: BendSource | null = null
+    for (const id of Object.keys(d) as BendSource[]) if (best === null || d[id]! > d[best]!) best = id
     const me = this.sides[0]
     return {
       thrown: this.stats.thrown, landed: this.stats.landed, freezes: this.stats.freezes, best,
@@ -670,7 +712,7 @@ export class BendRunner {
     const one = (s: Side) => {
       const st = s.f.state
       return {
-        id: s.actor.id, move: st.id, frame: +st.frame.toFixed(1), clip: st.plan ? clipAt(st.plan, st.frame, st.mirrored).clip : null, follow: st.follow, next: st.id && followNow(st) ? BEND_FOLLOW[st.id]!.name : null, lean: +s.f.lean.toFixed(2), stamina: +st.stamina.toFixed(1), frozen: +st.frozen.toFixed(2), chill: st.chill,
+        id: s.actor.id, el: s.f.body.el, stance: st.stance, guard: guarding(st), move: st.id, frame: +st.frame.toFixed(1), clip: st.plan ? clipAt(st.plan, st.frame, st.mirrored).clip : null, follow: st.follow, next: st.id && followNow(st) ? BEND_FOLLOW[st.id]!.name : null, lean: +s.f.lean.toFixed(2), stamina: +st.stamina.toFixed(1), frozen: +st.frozen.toFixed(2), chill: st.chill,
         soak: +s.soak.toFixed(2), free: s.carry.free, carry: [+s.carry.vx.toFixed(2), +s.carry.vz.toFixed(2), +s.carry.y.toFixed(2)], spin: +s.f.spin.toFixed(2),
         hp: +s.actor.hp.toFixed(1), stun: +s.actor.stunT.toFixed(2), x: +s.actor.x.toFixed(2), z: +s.actor.z.toFixed(2), y: +s.actor.mv.y.toFixed(2), yaw: +s.actor.yaw.toFixed(2),
         immune: untouchable(st), denied: st.deniedT < 1 ? st.denied : null, plans: Object.fromEntries(Object.entries(st.book).map(([k, p]) => [k, p.clip])),
@@ -686,4 +728,4 @@ export class BendRunner {
 
 const AIM = { x: 0, z: 0, vx: 0, vz: 0 }
 const NOTHING: AiOut = newAiOut()
-const NO_EFFECT: BlowEffect = { broke: null, froze: false, freed: false, push: 1, stagger: false }
+const NO_EFFECT: BlowEffect = { broke: null, froze: false, freed: false, push: 1, stagger: false, guard: null, take: 1 }

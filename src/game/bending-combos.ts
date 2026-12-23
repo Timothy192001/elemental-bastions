@@ -1,11 +1,11 @@
 // Trial 2: what the follow-ups (bending-follow.ts) do on their marked frames. They are made of the same slabs, spikes,
-// lines and waves as the fourteen moves, in other sizes and places, so everything that draws, sounds or blocks those
+// lines and waves as the moves themselves, in other sizes and places, so everything that draws, sounds or blocks those
 // works for these as well. Pure: no DOM, no three.js.
 
 import type { BendMark, BendMoveId } from './bending-moves.ts'
 import { castFireAir } from './bending-fireair-world.ts'
 import {
-  SHAPE, ahead, burstWall, castMark, coverBetween, endThing, forward, fx, hurtCover, isCover, make, meets, ownWallAhead, ring, standing, strike,
+  SHAPE, ahead, castMark, coverBetween, endThing, foeOf, forward, frostNova, fx, hurtCover, isCover, launchWall, make, ring, standing, strike,
   type BendBody, type BendWorld,
 } from './bending-world.ts'
 
@@ -24,8 +24,10 @@ export const COMBO = {
   pillar: { near: 1.8, far: 8.5, half: 0.8, high: 3.4, power: 0.8, up: 9.5 },
   /** Seismic Stomp */
   stomp: { r: 4.4, damage: 17, knock: 12, launch: 4.5 },
-  /** Frost Nova: so many lines all round, so long (m), and three that run on from beyond the wall (their angles) */
-  nova: { lines: 8, run: 3.9, on: [0, 0.13, -0.13], far: 9 },
+  /** Backlash against the first lash: its damage and its reach */
+  lash: { power: 1.45, run: 6.6 },
+  /** Shatter: what it does to someone in the ice, and how far off that may be */
+  shatter: { damage: 24, knock: 9, far: 9.5 },
   /** Ice Barrage: the fan (radians) */
   fan: [-0.4, 0.4, -0.2, 0.2, 0],
   /** Tsunami against the first wave */
@@ -48,16 +50,6 @@ function march(w: BendWorld, id: BendMoveId, b: BendBody, yaw: number, rows: Row
       x: p.x, z: p.z, half: row[1], deep: s.deep, high: row[2], hp: s.hp, maxHp: s.hp, n: Math.min(5, wave * s.perWave + k), pt: -k * COMBO.gap, hit, power, up,
     })
   }
-}
-
-/** The nearest living foe, or null. */
-function foeOf(b: BendBody, bodies: readonly BendBody[]): BendBody | null {
-  let best: BendBody | null = null
-  for (const o of bodies) {
-    if (o.side === b.side || !o.alive) continue
-    if (!best || Math.hypot(o.x - b.x, o.z - b.z) < Math.hypot(best.x - b.x, best.z - b.z)) best = o
-  }
-  return best
 }
 
 /** A follow-up's marked frame. `n`: how many waves it has already sent. */
@@ -87,12 +79,15 @@ export function castFollow(w: BendWorld, b: BendBody, id: BendMoveId, mark: Bend
     return
   }
   if (id === 'stone-wall' && (mark === 'raise' || mark === 'push')) {
-    // the wall they have just raised goes at them; if it is gone, a face of rock does
-    const own = ownWallAhead(w, b, yaw, S.burst.reach)
-    if (own) {
-      if (mark === 'push') burstWall(w, own, b, yaw)
-      return
+    // the wall itself goes at them; if it is gone by now, a face of rock does
+    if (mark === 'push' ? launchWall(w, b, id, yaw, bodies) : w.things.some((t) => t.by === b.id && t.kind === 'wall' && isCover(t))) return
+    if (mark === 'raise') castMark(w, b, id, mark, yaw, bodies)
+    else for (const t of standing(w, b.id, 'face')) {
+      const f = forward(yaw)
+      Object.assign(t, { phase: 'live', pt: 0, len: 0, yaw, vx: f.x * S.face.speed, vz: f.z * S.face.speed })
+      fx(w, 'launch', id, 'earth', b.id, t.x, t.z, 1, yaw, 1.1, 0.45, 'face')
     }
+    return
   }
   if (id === 'slab-shot' && mark === 'rise') {
     castMark(w, b, id, mark, yaw, bodies)
@@ -121,19 +116,12 @@ export function castFollow(w: BendWorld, b: BendBody, id: BendMoveId, mark: Bend
   }
   if (id === 'rock-gauntlets' && mark === 'uppercut') return hook(w, b, yaw, bodies)
   if (id === 'water-jet' && mark === 'gather') for (const t of standing(w, b.id, 'jet')) endThing(t)
-  if (id === 'ice-wall' && mark === 'burst') {
-    const hit: number[] = []
-    fx(w, 'burst', id, 'water', b.id, b.x, b.z, 0.6, yaw, 1.4, 0.45, 'iceline')
-    const line = (a: number, off: number, run: number, i: number): void => {
-      const p = ahead(b, a, off)
-      make(w, 'iceline', id, 'water', b, a, { x: p.x, z: p.z, half: S.iceline.half, deep: 0.3, high: S.iceline.high, n: i % 3, hit, run })
-    }
-    const c = COMBO.nova
-    for (let i = 1; i < c.lines; i++) line(yaw + (i / c.lines) * Math.PI * 2, 0.7, c.run, i)
-    // toward them it starts on the far side of the wall they have just raised
-    const f = forward(yaw)
-    const wall = w.things.some((t) => t.kind === 'icewall' && t.by === b.id && isCover(t) && meets(t, b.x, b.z, b.x + f.x * 4, b.z + f.z * 4, 0.1) >= 0)
-    c.on.forEach((a, i) => line(yaw + a, wall ? S.icewall.off + 0.75 : 0.7, c.far, i))
+  if (id === 'ice-prison' && mark === 'burst') {
+    // the ice they are held in goes, and hurts; nobody in it: a nova of their own
+    const c = COMBO.shatter
+    const foe = foeOf(b, bodies)
+    if (foe?.frozen && Math.hypot(foe.x - b.x, foe.z - b.z) < c.far) strike(w, { move: id, kind: 'iceline', el: 'water', by: b.id }, foe, { damage: c.damage, knock: c.knock }, foe.x - b.x, foe.z - b.z, foe.x, foe.y + 1, foe.z, b.x, b.z, 0.5)
+    else frostNova(w, b, yaw)
     return
   }
   if (id === 'ice-spikes' && wave) {
@@ -144,6 +132,7 @@ export function castFollow(w: BendWorld, b: BendBody, id: BendMoveId, mark: Bend
     return
   }
   castMark(w, b, id, mark, yaw, bodies)
+  if (id === 'water-whip' && mark === 'lash') for (const t of standing(w, b.id, 'whip')) if (t.id >= newest) Object.assign(t, { power: COMBO.lash.power, run: COMBO.lash.run, n: 1 })
   if (id === 'water-jet' && mark === 'jet') for (const t of standing(w, b.id, 'jet')) t.power = COMBO.sweep.power
   if (id === 'tidal-rush' && mark === 'surge') {
     const k = COMBO.tsunami

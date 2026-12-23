@@ -5,7 +5,7 @@
 import { FIRE_AIR, FIRE_AIR_FOLLOW, isFireAir, type Act, type Blow } from './bending-fireair-moves.ts'
 import type { BendMark, BendMoveId } from './bending-moves.ts'
 import {
-  ahead, canHit, coverBetween, elOf, endThing, firstBody, forward, fx, hurtCover, inFrame, isCover, knockCover, make, ring, standing, strike, within, FIELD,
+  ahead, canHit, coverBetween, elOf, endThing, firstBody, foeOf, forward, fx, hurtCover, inFrame, isCover, isFlung, knockCover, make, ring, standing, strike, within, FIELD,
   type BendBody, type BendThing, type BendWorld,
 } from './bending-world.ts'
 
@@ -19,13 +19,6 @@ const BLOWS = new WeakMap<BendThing, Act>()
 export const actOf = (t: BendThing): Act | null => BLOWS.get(t) ?? null
 
 const blowOf = (a: Blow, k = 1): { damage: number; knock: number; launch?: number; heavy?: boolean } => ({ damage: a.damage * k, knock: a.knock, launch: a.launch, heavy: a.heavy })
-
-/** The nearest living foe, or null. */
-function foeOf(b: { x: number; z: number; side: number }, bodies: readonly BendBody[]): BendBody | null {
-  let best: BendBody | null = null
-  for (const o of bodies) if (o.side !== b.side && o.alive && (!best || Math.hypot(o.x - b.x, o.z - b.z) < Math.hypot(best.x - b.x, best.z - b.z))) best = o
-  return best
-}
 
 /** A Fire or Air move's marked frame (`follow`: of its follow-up). False: the mark means what it means for everybody. */
 export function castFireAir(w: BendWorld, b: BendBody, id: BendMoveId, mark: BendMark, yaw: number, bodies: readonly BendBody[], follow: boolean): boolean {
@@ -93,6 +86,7 @@ function act(w: BendWorld, b: BendBody, id: BendMoveId, a: Act, n: number, yaw: 
     }
     case 'ring': {
       const p = ahead(b, yaw, a.ahead ?? 0)
+      for (const t of standing(w, b.id, 'whirl')) if (t.move === id) endThing(t) // (what sheltered them is what goes off)
       fx(w, 'slam', id, el, b.id, p.x, p.z, a.low ? 0 : 0.9, yaw, a.r, 0.18 + a.damage * 0.014, 'ringwave', n)
       for (const t of [...w.things]) {
         if (t.by === b.id || !isCover(t) || Math.hypot(t.x - p.x, t.z - p.z) > a.r + t.deep + 0.3) continue
@@ -125,7 +119,7 @@ function act(w: BendWorld, b: BendBody, id: BendMoveId, a: Act, n: number, yaw: 
         if (!canHit(b, o) || o.y > 3 || Math.hypot(o.x - p.x, o.z - p.z) > a.r + o.r) continue
         if (!a.under && coverBetween(w, p.x - f.x * 0.4, p.z - f.z * 0.4, o.x, o.z, 0.9, 0)) continue
         const far = Math.hypot(o.x - p.x, o.z - p.z) > 0.5
-        strike(w, { move: id, kind: 'blastwave', el, by: b.id }, o, blowOf(a), far ? o.x - p.x : f.x, far ? o.z - p.z : f.z, o.x, o.y + 1, o.z, p.x - f.x, p.z - f.z, 0.45)
+        strike(w, { move: id, kind: 'blastwave', el, by: b.id }, o, { ...blowOf(a), under: a.under }, far ? o.x - p.x : f.x, far ? o.z - p.z : f.z, o.x, o.y + 1, o.z, p.x - f.x, p.z - f.z, 0.45)
       }
       return
     }
@@ -139,10 +133,16 @@ function act(w: BendWorld, b: BendBody, id: BendMoveId, a: Act, n: number, yaw: 
     }
     case 'drive':
       for (const t of standing(w, b.id, 'firewall')) {
+        if (isFlung(t)) continue
+        // from where it stands, at them
+        const foe = foeOf(b, bodies)
+        const g = foe && Math.hypot(foe.x - t.x, foe.z - t.z) > 0.6 ? Math.atan2(foe.x - t.x, foe.z - t.z) : yaw
         BLOWS.set(t, a)
-        t.yaw = yaw
-        t.vx = f.x * a.speed
-        t.vz = f.z * a.speed
+        t.phase = 'live'
+        t.pt = 0
+        t.yaw = g
+        t.vx = Math.sin(g) * a.speed
+        t.vz = Math.cos(g) * a.speed
         t.len = 0
         t.hit = []
         fx(w, 'launch', id, el, b.id, t.x, t.z, 1.1, yaw, 1.4, 0.4, 'firewall')

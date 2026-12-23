@@ -14,10 +14,12 @@ import type { ExtraId, RoleId } from './motion-roles.ts'
 export type FireMoveId =
   | 'fire-jabs' | 'fire-whip' | 'fire-ball' | 'fire-wall'
   | 'fire-roundhouse' | 'fire-axe' | 'fire-dash' | 'fire-spin'
+  | 'fire-arc' | 'fire-static' | 'fire-chain' | 'fire-thunder'
   | 'fire-lightning' | 'fire-combustion' | 'fire-hover' | 'fire-barrage' | 'fire-finisher'
 export type AirMoveId =
   | 'air-push' | 'air-vacuum' | 'air-blade' | 'air-shield'
   | 'air-crescent' | 'air-butterfly' | 'air-scooter' | 'air-double'
+  | 'air-volley' | 'air-wall' | 'air-cyclone' | 'air-updraft'
   | 'air-deflect' | 'air-glide' | 'air-leap' | 'air-tunnel' | 'air-hurricane'
 export type FireAirId = FireMoveId | AirMoveId
 
@@ -49,7 +51,7 @@ export type Act =
   | (Blow & { do: 'stream'; shape: 'breath' | 'lightning' | 'wind'; len: number; r: number; tick: number; secs?: number })
   /** on the foe, wherever they stand between `near` and `far` m; cover on the way takes it, unless it comes from below */
   | (Blow & { do: 'at'; near: number; far: number; r: number; size: number; under?: boolean })
-  /** a wall of fire: stops what flies, burns who walks through */
+  /** a wall of fire or wind: stops what flies, burns or throws out who walks through */
   | (Blow & { do: 'wall'; off: number; half: number; high: number; hp: number; secs: number; every: number })
   /** ... driven at them */
   | (Blow & { do: 'drive'; speed: number; run: number })
@@ -139,7 +141,7 @@ export const FIRE_AIR_MOVES: Record<FireAirId, BendMoveDef> = {
     kata: { clip: 'Kata_FireBall', on: 'b1' },
   },
   'fire-wall': {
-    id: 'fire-wall', name: 'Wall of Fire', family: 'fist', code: 'F04', note: 'A wall of flame: it eats what flies at you and burns who walks through.',
+    id: 'fire-wall', name: 'Wall of Fire', family: 'fist', code: 'F04', note: 'A wall of flame: it eats what flies at you and burns who walks through. Press again and it goes at them.',
     cost: 15, cooldown: 7,
     plans: [{ clip: 'Fire_Wall', frames: 62, rate: 1.4, marks: [['stomp', 20], ['b1', 23], ['b2', 38], ['jetoff', 48]], cancel: 48, aim: 20 }],
     kata: { clip: 'Kata_FireWall', on: 'b1' },
@@ -170,8 +172,14 @@ export const FIRE_AIR_MOVES: Record<FireAirId, BendMoveDef> = {
     kata: { clip: 'Kata_SpinKick', on: 'b1' },
   },
   // ---- Fire: the inner fire
+  'fire-arc': {
+    id: 'fire-arc', name: 'Blazing Crescent', family: 'blaze', code: 'F14', note: 'An open hand swept up, and a great blade of fire runs from it.',
+    cost: 15, cooldown: 2, stride: 0.45,
+    plans: [{ clip: 'Fire_Arc_Rising', frames: 44, rate: 1.05, marks: [['b1', 13], ['jetoff', 19]], cancel: 30, aim: 12, path: way(0.78, 5, 20) }],
+    kata: { clip: 'Kata_FireBall', on: 'b1' },
+  },
   'fire-lightning': {
-    id: 'fire-lightning', name: 'Lightning', family: 'blaze', code: 'F09', note: 'Drawn slowly, there at once. Too fast to step aside from.',
+    id: 'fire-lightning', name: 'Lightning', family: 'spark', code: 'F09', note: 'Drawn slowly, there at once. Too fast to step aside from.',
     cost: 30, cooldown: 6,
     plans: [{ clip: 'Fire_Lightning_Draw', frames: 70, rate: 1.9, marks: [['gather', 8], ['b1', 51]], cancel: 60, aim: 45 }],
     kata: { clip: 'Kata_Lightning', on: 'b1' },
@@ -202,6 +210,25 @@ export const FIRE_AIR_MOVES: Record<FireAirId, BendMoveDef> = {
       marks: [['b1', 9], ['b2', 15], ['lunge', 27], ['b3', 34], ['b4', 43], ['gather', 52], ['b5', 70], ['jetoff', 82]],
     }],
     kata: { clip: 'Kata_FireBall', on: 'b5' },
+  },
+  // ---- Fire: lightning (the other stance)
+  'fire-static': {
+    id: 'fire-static', name: 'Static Shield', family: 'spark', code: 'F15', note: 'Sparks race round you and take what they throw; then it all goes off at once.',
+    cost: 18, cooldown: 4.5, stride: 0.4,
+    plans: [{ clip: 'Fire_Shield_Disperse', frames: 60, rate: 1.3, marks: [['b1', 7], ['b2', 35]], cancel: 46, aim: 32 }],
+    kata: { clip: 'Kata_FireWall', on: 'b1' },
+  },
+  'fire-chain': {
+    id: 'fire-chain', name: 'Arc Flash', family: 'spark', code: 'F16', note: 'The heel draws a half circle, and lightning jumps across all of it.',
+    cost: 16, cooldown: 2.4,
+    plans: [{ clip: 'Fire_Arc_Sweep', frames: 46, rate: 1.1, marks: [['plant', 13], ['b1', 16], ['jetoff', 25]], cancel: 33, aim: 15 }],
+    kata: { clip: 'Kata_SpinKick', on: 'b1' },
+  },
+  'fire-thunder': {
+    id: 'fire-thunder', name: 'Thunderbolt', family: 'spark', code: 'F17', note: 'Called down on them out of a clear sky. No wall stops it, and no guard.',
+    cost: 30, cooldown: 7,
+    plans: [{ clip: 'Fire_Lightning_Charged', frames: 104, rate: 2.05, marks: [['gather', 10], ['gather', 46], ['b1', 70], ['jetoff', 80]], cancel: 84, aim: 64 }],
+    kata: { clip: 'Kata_Lightning', on: 'b1' },
   },
 
   // ---- Air: gusts
@@ -291,6 +318,31 @@ export const FIRE_AIR_MOVES: Record<FireAirId, BendMoveDef> = {
     }],
     kata: { clip: 'Kata_Charge_Air_Loop', on: 'b3' },
   },
+  // ---- Air: the open sky (the other stance)
+  'air-volley': {
+    id: 'air-volley', name: 'Blade Volley', family: 'sky', code: 'A14', note: 'Edges of wind from both hands, one after another.',
+    cost: 17, cooldown: 2.6, stride: 0.45,
+    plans: [{ clip: 'Air_Blade_Volley', frames: 62, rate: 1.3, marks: [['b1', 11], ['b2', 21], ['b3', 34]], cancel: 44, aim: 33, path: way(0.62, 6, 36) }],
+    kata: { clip: 'Kata_Chop', on: 'b1' },
+  },
+  'air-wall': {
+    id: 'air-wall', name: 'Wall of Wind', family: 'sky', code: 'A15', note: 'A standing storm: what flies at it is torn away, and who walks in is thrown out. Press again and it goes at them.',
+    cost: 15, cooldown: 7,
+    plans: [{ clip: 'Air_Cyclone_Shield', frames: 70, rate: 1.3, marks: [['gather', 6], ['b1', 20]], cancel: 38, aim: 18 }],
+    kata: { clip: 'Kata_AirWall', on: 'b1' },
+  },
+  'air-cyclone': {
+    id: 'air-cyclone', name: 'Cyclone', family: 'sky', code: 'A16', note: 'Once round, and the wind goes round with you: everyone near is off their feet.',
+    cost: 18, cooldown: 3.4, stride: 0.35,
+    plans: [{ clip: 'Air_Cyclone_Spin', frames: 60, rate: 1.9, marks: [['b1', 34], ['jetoff', 50]], cancel: 50, aim: 30, path: way(0.35, 20, 40) }],
+    kata: { clip: 'Kata_Gust', on: 'b1' },
+  },
+  'air-updraft': {
+    id: 'air-updraft', name: 'Updraft', family: 'sky', code: 'A17', note: 'The ground breathes out under them and up they go. No wall stops it, and no guard.',
+    cost: 20, cooldown: 4.5, stride: 0.35,
+    plans: [{ clip: 'Air_Updraft_Launch', frames: 56, rate: 1.15, marks: [['gather', 15], ['b1', 23]], cancel: 41, aim: 20, path: way(0.3, 14, 26) }],
+    kata: { clip: 'Kata_AirThrow', on: 'b1' },
+  },
 }
 
 // ---- what they do --------------------------------------------------------------------------------------------------
@@ -306,8 +358,8 @@ export const FIRE_AIR: Record<FireAirId, FireAirMove> = {
   },
   'fire-ball': {
     role: 'fire.ball',
-    acts: { b1: [{ do: 'bolt', shape: 'ball', speed: 25, range: 28, r: 0.55, damage: 25, knock: 9, launch: 1.5, breaks: 44, blast: { r: 2.1, damage: 9, knock: 6 } }] },
-    use: { hold: [5, 12], reach: [1.8, 18], like: 1, main: 'b1', from: 1.4, speed: 25, worth: 25, breaks: 44 },
+    acts: { b1: [{ do: 'bolt', shape: 'ball', speed: 25, range: 28, r: 0.55, damage: 29, knock: 9, launch: 1.5, breaks: 44, blast: { r: 2.1, damage: 9, knock: 6 } }] },
+    use: { hold: [5, 12], reach: [1.8, 18], like: 1, main: 'b1', from: 1.4, speed: 25, worth: 29, breaks: 44 },
   },
   'fire-wall': {
     role: 'fire.wall',
@@ -340,6 +392,26 @@ export const FIRE_AIR: Record<FireAirId, FireAirMove> = {
     acts: { b1: [{ do: 'arc', reach: 2.7, half: 1.7, damage: 23, knock: 12, launch: 2, breaks: 36, size: 1.2 }] },
     use: { hold: [2, 3.8], reach: [0.5, 4.7], like: 0.9, main: 'b1', worth: 23 },
   },
+  'fire-arc': {
+    role: 'fire.arc.r',
+    acts: { b1: [{ do: 'bolt', shape: 'crescent', speed: 21, range: 15, r: 0.85, damage: 25, knock: 9, launch: 2, breaks: 34 }] },
+    use: { hold: [3.5, 9], reach: [1.2, 14], like: 0.9, main: 'b1', from: 1.4, speed: 21, worth: 25, breaks: 34 },
+  },
+  'fire-static': {
+    role: 'fire.shield',
+    acts: { b1: [{ do: 'shield', r: 1.3, hp: 110 }], b2: [{ do: 'ring', r: 3.3, damage: 15, knock: 11, launch: 2, heavy: true, breaks: 30, size: 1.3 }] },
+    use: null,
+  },
+  'fire-chain': {
+    role: 'fire.arc.l',
+    acts: { b1: [{ do: 'arc', reach: 4.8, half: 1.25, damage: 25, knock: 6, heavy: true, breaks: 24, size: 1.2 }] },
+    use: { hold: [2.2, 4.2], reach: [0.6, 5], like: 1.1, main: 'b1', worth: 25 },
+  },
+  'fire-thunder': {
+    role: 'fire.lightning.charged',
+    acts: { b1: [{ do: 'at', near: 2, far: 13, r: 1.5, under: true, damage: 30, knock: 5, launch: 4, size: 1.5 }] },
+    use: { hold: [5, 11], reach: [2.4, 12.5], like: 0.6, least: 0.45, main: 'b1', worth: 28, breaks: Infinity },
+  },
   'fire-lightning': {
     role: 'fire.lightning',
     acts: { b1: [{ do: 'stream', shape: 'lightning', len: 24, r: 0.45, tick: 9, secs: 0.24, damage: 38, knock: 9, breaks: 80 }] },
@@ -347,7 +419,7 @@ export const FIRE_AIR: Record<FireAirId, FireAirMove> = {
   },
   'fire-combustion': {
     role: 'fire.combustion',
-    acts: { b1: [{ do: 'at', near: 2.4, far: 15, r: 2.4, damage: 32, knock: 12, launch: 5, breaks: 80, size: 1.7 }] },
+    acts: { b1: [{ do: 'at', near: 2.4, far: 15, r: 2.4, damage: 35, knock: 12, launch: 5, breaks: 80, size: 1.7 }] },
     use: { hold: [5, 11], reach: [2.6, 14.5], like: 0.8, least: 0.4, main: 'b1', worth: 30, breaks: 80 },
   },
   'fire-hover': {
@@ -392,8 +464,8 @@ export const FIRE_AIR: Record<FireAirId, FireAirMove> = {
   },
   'air-blade': {
     role: 'air.blade',
-    acts: { b1: [{ do: 'bolt', shape: 'blade', speed: 29, range: 24, r: 0.5, damage: 15, knock: 5, breaks: 26 }] },
-    use: { hold: [4, 11], reach: [1.2, 18], like: 1, main: 'b1', from: 1.4, speed: 29, worth: 17, breaks: 26 },
+    acts: { b1: [{ do: 'bolt', shape: 'blade', speed: 29, range: 24, r: 0.5, damage: 18, knock: 5, breaks: 26 }] },
+    use: { hold: [4, 11], reach: [1.2, 18], like: 1, main: 'b1', from: 1.4, speed: 29, worth: 19, breaks: 26 },
   },
   'air-shield': {
     role: 'air.shield',
@@ -453,6 +525,26 @@ export const FIRE_AIR: Record<FireAirId, FireAirMove> = {
     acts: { b1: [{ do: 'stream', shape: 'wind', len: 12, r: 0.9, tick: 0.09, damage: 5, knock: 4.6, breaks: 9 }] },
     use: { hold: [3, 8], reach: [0.8, 11.5], like: 0.8, main: 'b1', from: 1, speed: 45, worth: 32, breaks: 40 },
   },
+  'air-volley': {
+    role: 'air.volley',
+    acts: {
+      b1: [{ do: 'bolt', shape: 'blade', speed: 28, range: 22, r: 0.45, damage: 9, knock: 3, breaks: 14 }],
+      b2: [{ do: 'bolt', shape: 'blade', speed: 28, range: 22, r: 0.45, damage: 9, knock: 3, breaks: 14 }],
+      b3: [{ do: 'bolt', shape: 'blade', speed: 28, range: 22, r: 0.55, fan: [-0.09, 0.09], damage: 9, knock: 6, breaks: 14 }],
+    },
+    use: { hold: [4, 10], reach: [1.2, 16], like: 0.8, main: 'b1', from: 1.4, speed: 28, worth: 27, breaks: 28 },
+  },
+  'air-wall': { role: 'air.shield', acts: { b1: [{ do: 'wall', off: 2.2, half: 2.5, high: 2.7, hp: 115, secs: 6.5, every: 0.5, damage: 4, knock: 10 }] }, use: null },
+  'air-cyclone': {
+    role: 'air.cyclone',
+    acts: { b1: [{ do: 'ring', r: 4.1, damage: 23, knock: 9, launch: 6.5, breaks: 34, size: 1.6 }] },
+    use: { hold: [1.4, 3.8], reach: [0.4, 4.2], like: 1.15, main: 'b1', worth: 23 },
+  },
+  'air-updraft': {
+    role: 'air.updraft',
+    acts: { b1: [{ do: 'at', near: 1.2, far: 9, r: 1.35, under: true, damage: 22, knock: 2, launch: 9, size: 1.3 }] },
+    use: { hold: [3, 7.5], reach: [1, 9], like: 0.6, least: 0.35, main: 'b1', worth: 22, breaks: Infinity },
+  },
   'air-hurricane': {
     role: 'air.hurricane', fly: true,
     acts: {
@@ -483,11 +575,11 @@ export const FIRE_AIR_FOLLOW: Partial<Record<FireAirId, FireAirFollow>> = {
     acts: { b1: [{ do: 'bolt', shape: 'crescent', speed: 17, range: 11, r: 0.7, y: 0.45, fan: [-0.42, 0, 0.42], damage: 15, knock: 7, breaks: 22 }] },
   },
   'fire-wall': {
-    name: 'Flame Dispersal', note: 'A shield of fire, thrown outward: the wall goes with it.', role: 'fire.shield', main: 'b2', near: 7, from: 1.8, speed: 12, reach: 8, breaks: 40,
+    name: 'Flame Dispersal', note: 'A shield of fire, thrown outward: the wall goes with it.', role: 'fire.shield', main: 'b2', near: 9, from: 1.8, speed: 14, reach: 14, breaks: 40,
     plan: { clip: 'Fire_Shield_Disperse', frames: 60, rate: 1.4, marks: [['b1', 7], ['b2', 35]], cancel: 44, aim: 32, cost: 14 },
     acts: {
       b1: [{ do: 'shield', r: 1.25, hp: 70 }],
-      b2: [{ do: 'ring', r: 3.6, damage: 17, knock: 12, launch: 2, breaks: 40, size: 1.5 }, { do: 'drive', speed: 12, run: 8, damage: 18, knock: 12, launch: 2, breaks: 40 }],
+      b2: [{ do: 'ring', r: 3.6, damage: 17, knock: 12, launch: 2, breaks: 40, size: 1.5 }, { do: 'drive', speed: 14, run: 14, damage: 20, knock: 12, launch: 2, breaks: 40 }],
     },
   },
   'fire-roundhouse': {
@@ -518,7 +610,7 @@ export const FIRE_AIR_FOLLOW: Partial<Record<FireAirId, FireAirFollow>> = {
 
   'air-push': {
     name: 'Cyclone Spin', note: 'Round with it: the wind takes everyone near off their feet.', role: 'air.cyclone', main: 'b1', near: 4.4, from: 0, speed: 99, reach: 4.6, breaks: 34,
-    plan: { clip: 'Air_Cyclone_Spin', frames: 60, rate: 1.55, marks: [['b1', 34], ['jetoff', 50]], cancel: 52, aim: 30, cost: 14, path: way(0.35, 20, 40) },
+    plan: { clip: 'Air_Cyclone_Spin', frames: 60, rate: 1.95, marks: [['b1', 34], ['jetoff', 50]], cancel: 52, aim: 30, cost: 14, path: way(0.35, 20, 40) },
     acts: { b1: [{ do: 'ring', r: 4.1, damage: 18, knock: 9, launch: 7, breaks: 34, size: 1.6 }] },
   },
   'air-vacuum': {
@@ -556,6 +648,11 @@ export const FIRE_AIR_FOLLOW: Partial<Record<FireAirId, FireAirFollow>> = {
       b1: [{ do: 'shield', r: 1.25, hp: 90 }],
       b3: [{ do: 'return', damage: 20, knock: 13, launch: 2, breaks: 36, share: 0.6, most: 26, speed: 27, range: 18, r: 0.7 }],
     },
+  },
+  'air-wall': {
+    name: 'Rolling Storm', note: 'A push with both hands, and the whole wall is on its way.', role: 'air.push', main: 'b1', near: 9, from: 1.8, speed: 15, reach: 14, breaks: 36,
+    plan: { clip: 'Air_Gale_Push', frames: 46, rate: 1.4, marks: [['gather', 9], ['b1', 26]], cancel: 34, aim: 25, cost: 13, path: way(0.45, 14, 28) },
+    acts: { b1: [{ do: 'drive', speed: 15, run: 14, damage: 16, knock: 19, launch: 4, heavy: true, breaks: 36 }] },
   },
   'air-leap': {
     name: 'Dive Slam', note: 'From the top of the leap, straight down.', role: 'air.slam', main: 'b1', near: 7, from: 0, speed: 99, reach: 4.6, breaks: 40, low: true,

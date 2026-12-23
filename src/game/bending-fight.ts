@@ -3,11 +3,11 @@
 // and what a blow does to a move under way. Pure: no DOM, no three.js. The game (`bending-run.ts`) and the balance
 // runs (`bending-sim.ts`) both go through here, so a simulated fight follows the same rules as a played one.
 
-import { armoured, chillBy, isHeld, newBend, newBendStep, planBook, released, resetBend, stepBend, struck, thaw, untouchable, type BendCtx, type BendState, type BendStep, type PlanBook } from './bending.ts'
+import { BENDING, armoured, chillBy, guardTakes, guarding, isHeld, newBend, newBendStep, planBook, released, resetBend, stepBend, struck, thaw, untouchable, type BendCtx, type BendState, type BendStep, type PlanBook } from './bending.ts'
 import { FIRE_AIR, FIRE_AIR_FOLLOW, isFireAir, type FireAirId } from './bending-fireair-moves.ts'
-import { BEND_KITS, BEND_MOVES, FPS, isRide, markFrame, pathAt, type BendMark, type BendMoveId, type BendPlan, type PathAt } from './bending-moves.ts'
+import { BEND_KITS, BEND_MOVES, FPS, freeOf, isRide, markFrame, pathAt, type BendMark, type BendMoveId, type BendPlan, type PathAt } from './bending-moves.ts'
 import { castFollow } from './bending-combos.ts'
-import { SHAPE, castMark, driveRide, forward, freezeOn, meltPrison, rideAt, stopMove, type BendBody, type BendHit, type BendWorld } from './bending-world.ts'
+import { SHAPE, castMark, driveRide, forward, freezeOn, meltPrison, readyWalls, rideAt, stopMove, type BendBody, type BendHit, type BendSource, type BendWorld } from './bending-world.ts'
 
 export const FIGHT = {
   /** both fighters start a round with this much health, this far either side of the middle (m) */
@@ -110,6 +110,7 @@ const FLIES: Partial<Record<BendMoveId, number>> = {
   'ice-spikes': SHAPE.iceline.speed,
   'tidal-rush': SHAPE.tide.speed,
   // the rows march out one after the other
+  'frost-nova': SHAPE.iceline.speed,
   'mountain-spikes': (SHAPE.spikes.rows[1][0] - SHAPE.spikes.rows[0][0]) / SHAPE.spikes.gap,
 }
 
@@ -133,7 +134,7 @@ export function aimYaw(id: BendMoveId | null, x: number, z: number, foe: { x: nu
 export function stepFighter(w: BendWorld, f: BendFighter, dt: number, ctx: BendCtx, aim: number, bodies: readonly BendBody[]): BendStep {
   const s = f.state
   const b = f.body
-  const out = stepBend(s, dt, ctx, aim, f.step)
+  const out = stepBend(s, dt, { ...ctx, walls: ctx.walls ?? readyWalls(w, b.id) }, aim, f.step)
   if (out.cut) stopMove(w, b.id, out.cut)
   if (out.started) {
     f.rideYaw = f.aimed = s.yaw
@@ -158,7 +159,7 @@ export function stepFighter(w: BendWorld, f: BendFighter, dt: number, ctx: BendC
   for (const m of out.marks) {
     if (m.follow) castFollow(w, b, m.id, m.mark, m.n, s.yaw, bodies)
     else castMark(w, b, m.id, m.mark, s.yaw, bodies)
-    if (m.mark === 'burst') {
+    if (m.id === 'break-free' && m.mark === 'burst') {
       thaw(s, true)
       b.frozen = false
       b.immune = true
@@ -359,7 +360,7 @@ export function askedMove(s: BendState, ctx: BendCtx, moves: readonly BendMoveId
 }
 
 /** The button that tears free while held: the fourth of the last group, whatever it does otherwise. */
-export const FREES: readonly BendMoveId[] = ['break-free', ...Object.values(BEND_KITS).map((k) => k.order[12])]
+export const FREES: readonly BendMoveId[] = ['break-free', ...Object.values(BEND_KITS).flatMap(freeOf)]
 
 export interface BlowEffect {
   /** the move the blow broke, or null */
@@ -372,11 +373,36 @@ export interface BlowEffect {
   push: number
   /** whether it stops them for a moment */
   stagger: boolean
+  /** what Block made of it: caught, thrown off altogether, or it went through for lack of stamina */
+  guard: 'block' | 'parry' | 'break' | null
+  /** the share of the damage that comes through */
+  take: number
+}
+
+/** What gets round a held Block: what comes up under the feet. */
+const UNDER: readonly BendSource[] = ['water-spout', 'ice-prison']
+
+/** Whether Block, held now, is in the way of a blow from (fromX, fromZ). */
+export function guardCovers(f: BendFighter, fromX: number, fromZ: number, move: BendSource | 'punch' = 'punch', under = false): boolean {
+  if (!guarding(f.state) || under || UNDER.includes(move as BendSource)) return false
+  const b = f.body
+  const a = Math.atan2(fromX - b.x, fromZ - b.z) - b.yaw
+  return Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) <= BENDING.guard.half
+}
+
+/** Block takes a blow of so much damage. */
+export function guardBlow(f: BendFighter, damage: number): BlowEffect {
+  const G = BENDING.guard
+  const none = { broke: null, froze: false, freed: false }
+  if (f.state.crisp) return { ...none, push: 0, stagger: false, guard: 'parry', take: 0 }
+  const open = guardTakes(f.state, damage)
+  return { ...none, push: open ? 1 : G.shove, stagger: open, guard: open ? 'break' : 'block', take: G.damage }
 }
 
 /** What a blow does to the fighter it lands on, besides the damage. */
 export function takeBlow(w: BendWorld, f: BendFighter, h: BendHit, side: number): BlowEffect {
   const s = f.state
+  if (guardCovers(f, h.fromX, h.fromZ, h.move, h.under)) return guardBlow(f, h.damage)
   const firm = armoured(s)
   if (h.shatter) {
     thaw(s)
@@ -392,7 +418,7 @@ export function takeBlow(w: BendWorld, f: BendFighter, h: BendHit, side: number)
     freezeOn(w, f.body, h.by, side)
     f.body.frozen = f.iced = true
   }
-  return { broke, froze, freed: h.shatter, push: firm ? 0.25 : 1, stagger: h.heavy && !firm && !froze }
+  return { broke, froze, freed: h.shatter, push: firm ? 0.25 : 1, stagger: h.heavy && !firm && !froze, guard: null, take: 1 }
 }
 
 /** How fast a fighter who is carried along at (vx, vz) goes after one more blow of `knock` m/s in that direction. */

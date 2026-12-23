@@ -7,7 +7,7 @@ import { FIGHT, FREES, askedMove, carryFighter, newBendFighter, newCarry, stepFi
 import { FIRE_AIR, FIRE_AIR_FOLLOW, actsDamage, isFireAir, type FireAirId } from './bending-fireair-moves.ts'
 import { BEND_FOLLOW, followWindow } from './bending-follow.ts'
 import { BEND_KEYS, bendGuide, keyMove, useBendKit } from './bending-input.ts'
-import { BEND_KITS, BEND_MOVES, BEND_ORDER, FAMILY_NAME, defaultPlan, familyMoves, kitFor, markFrame, type BendMoveId } from './bending-moves.ts'
+import { BEND_KITS, BEND_MOVES, BEND_ORDER, FAMILY_NAME, WALL_MOVES, defaultPlan, familyMoves, kitFor, markFrame, type BendMoveId } from './bending-moves.ts'
 import { bendCues } from './bending-sfx.ts'
 import { SIM, newSim, simCtx, stepSim, type BendSim, type SimFighter } from './bending-sim.ts'
 import { elOf, keepOut, newBendWorld, stepBendWorld, type BendBody, type BendFx, type BendHit, type BendWorld } from './bending-world.ts'
@@ -22,15 +22,15 @@ const ok: BendCtx = { grounded: true, stun: 0, live: true }
 
 // ---- 1. the table
 {
-  assert.equal(IDS.length, 26)
+  assert.equal(IDS.length, 34)
   for (const el of ['fire', 'air'] as const) {
     const kit = BEND_KITS[kitFor(el)]
-    assert.equal(kit.order.length, 14)
-    assert.deepEqual(kit.families.map((f) => familyMoves(f).length), [4, 5, 5])
+    assert.equal(kit.order.length, 18)
+    assert.deepEqual(kit.families.map((f) => familyMoves(f).length), [4, 5, 5, 4])
     assert.deepEqual(kit.families.flatMap(familyMoves), [...kit.order])
     for (const id of kit.order) if (id !== 'dodge') assert.ok(elOf(id) === el && kit.families.includes(BEND_MOVES[id].family), id)
     assert.ok(kit.families.every((f) => FAMILY_NAME[f]))
-    assert.equal(new Set(kit.order).size, 14)
+    assert.equal(new Set(kit.order).size, 18)
   }
   assert.equal(kitFor('earth'), kitFor('water'))
   assert.ok(BEND_ORDER.every((id) => !isFireAir(id)), 'the stone kit is as it was')
@@ -82,7 +82,7 @@ const ok: BendCtx = { grounded: true, stun: 0, live: true }
   assert.deepEqual(BEND_KEYS['air-tunnel'], BEND_KEYS['tidal-rush'])
   useBendKit('stone')
   assert.equal(keyMove(BEND_KEYS['tidal-rush'][0]), 'tidal-rush')
-  for (const id of ['tidal-rush', 'fire-barrage', 'air-tunnel'] as const) {
+  for (const id of ['tidal-rush', 'ice-prison', 'fire-barrage', 'fire-thunder', 'air-tunnel', 'air-updraft'] as const) {
     assert.ok(FREES.includes(id))
     const f = newBendFighter(1, 0)
     f.state.frozen = 1
@@ -134,7 +134,7 @@ const sum = (r: Run): number => r.hits.reduce((n, h) => n + h.damage, 0)
       assert.deepEqual(r.began, again ? [id, `${id}+`] : [id], name)
       assert.ok(r.fx.length > 0 && r.fx.some((e) => bendCues(e).length), `${name} is seen and heard`)
       assert.equal(r.w.things.filter((t) => t.kind !== 'firewall').length, 0, `${name} leaves nothing behind`)
-      if (id !== 'fire-wall' || again) assert.ok(sum(r) > 0, `${name} lands`)
+      if (!WALL_MOVES.includes(id) || again) assert.ok(sum(r) > 0, `${name} lands`)
       if (id !== 'air-scooter') assert.ok(sum(r) <= Math.max(120, actsDamage(FIRE_AIR[id].acts)), `${name}: ${sum(r)}`)
       if (VERBOSE) console.log(name.padEnd(34), `${r.hits.length} hits, ${sum(r)} damage`, [...r.kinds].join(' '), r.up > 0.05 ? `up ${r.up.toFixed(1)}` : '')
     }
@@ -173,6 +173,9 @@ const sum = (r: Run): number => r.hits.reduce((n, h) => n + h.damage, 0)
   const burnt = play('fire-wall', 2.2, false, 4)
   assert.ok(burnt.hits.filter((h) => h.kind === 'firewall').length >= 3)
   assert.equal(play('fire-wall', 9, false, 11).w.things.length, 0, 'it burns down')
+  // a wall of wind the same, but it throws out rather than hurts
+  const blown = play('air-wall', 2.2, false, 4).hits
+  assert.ok(blown.length >= 3 && blown[0].knock > burnt.hits[0].knock && blown[0].damage < burnt.hits[0].damage)
 }
 
 /** Two fighters: the first does `a`, the second (from `at` seconds on) `b`. */
@@ -203,6 +206,15 @@ function versus(a: BendMoveId, b: BendMoveId, at: number, d: number, sec = 3): {
   // the whirl shelters from a slab as well, and a wall of stone from lightning
   assert.equal(versus('slab-shot', 'air-shield', 0.1, 9, 1.4).hits.filter((h) => h.to === 2 && h.kind === 'slab').length, 0)
   assert.equal(versus('fire-lightning', 'stone-wall', 0, 8).hits.filter((h) => h.to === 2).length, 0)
+  for (const wall of ['air-wall', 'fire-wall'] as const) assert.equal(versus('fire-ball', wall, 0, 9).hits.filter((h) => h.to === 2).length, 0, `${wall} takes a fireball`)
+  // the static shield as well, and it goes off after; what comes out of the sky or up from the ground asks no wall
+  const static_ = versus('slab-shot', 'fire-static', 0.35, 3.2, 2)
+  assert.equal(static_.hits.filter((h) => h.to === 2).length, 0)
+  assert.ok(static_.hits.some((h) => h.to === 1 && h.move === 'fire-static'))
+  for (const id of ['fire-thunder', 'air-updraft'] as const) {
+    const h = versus(id, 'stone-wall', 0, 8).hits.filter((o) => o.to === 2)
+    assert.ok(h.length === 1 && h[0].under, id)
+  }
   assert.equal(versus('fire-combustion', 'stone-wall', 0, 8, 1.2).hits.filter((h) => h.to === 2).length, 0, 'it bursts on the wall')
 }
 

@@ -190,12 +190,12 @@ export const EXTRAS = {
   'air.spiral': { title: 'Spiral counter', use: 'the Deflect Vortex, pressed again', words: 'air spiral counter | spiral counter' },
   'air.hurricane': { title: 'Hurricane', use: "Air's Hurricane", words: 'air hurricane finisher | hurricane finisher | hurricane' },
   // the second jump, and the way down from it
-  'flip.front': { title: 'Front flip', use: 'the second jump, on the way forward (not played yet)', words: 'double jump front flip | doublejump front flip | front flip' },
-  'flip.back': { title: 'Back flip', use: 'the second jump, with the way held back (not played yet)', words: 'double jump back flip | doublejump back flip | back flip' },
-  'flip.left': { title: 'Side flip, left', use: 'the second jump, to the left (not played yet)', words: 'double jump side flip left | doublejump side flip left | side flip left' },
-  'flip.right': { title: 'Side flip, right', use: 'the second jump, to the right (not played yet)', words: 'double jump side flip right | doublejump side flip right | side flip right' },
-  'pound.drop': { title: 'Ground pound, the drop', use: 'the ground pound, on the way down (not played yet)', words: 'ground pound drop | groundpound drop' },
-  'pound.impact': { title: 'Ground pound, the blow', use: 'the ground pound, as it lands (not played yet)', words: 'ground pound impact | groundpound impact' },
+  'flip.front': { title: 'Front flip', use: 'the second jump, on the way forward', words: 'double jump front flip | doublejump front flip | front flip' },
+  'flip.back': { title: 'Back flip', use: 'the second jump, with the way held back', words: 'double jump back flip | doublejump back flip | back flip' },
+  'flip.left': { title: 'Side flip, left', use: 'the second jump, to the left', words: 'double jump side flip left | doublejump side flip left | side flip left' },
+  'flip.right': { title: 'Side flip, right', use: 'the second jump, to the right', words: 'double jump side flip right | doublejump side flip right | side flip right' },
+  'pound.drop': { title: 'Ground pound, the drop', use: 'the ground pound, on the way down', words: 'ground pound drop | groundpound drop' },
+  'pound.impact': { title: 'Ground pound, the blow', use: 'the ground pound, as it lands', words: 'ground pound impact | groundpound impact' },
 } as const
 export type ExtraId = keyof typeof EXTRAS
 

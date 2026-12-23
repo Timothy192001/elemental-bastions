@@ -83,6 +83,14 @@ export const KIT = {
     // water pushes foes who touch it; an Earth wall stops covering a caster more than `leave` m past its end
     ahead: 1.6, half: 2.2, deep: 0.9, leave: 1.5, burnDps: 26, push: 13, airPush: 9, airR: 2.4,
   },
+  // the wall's second stage: its button again while it stands sends it off at them. Seconds it must have stood, the
+  // share of its Energy that costs, metres a second, how far, and what it does to each foe it runs over
+  launch: {
+    after: 0.3, cost: 0.4, speed: 15, range: 15,
+    damage: { fire: 24, water: 20, earth: 32, air: 15 } as Record<ElementId, number>,
+    knock: { fire: 9, water: 16, earth: 14, air: 22 } as Record<ElementId, number>,
+    launch: { fire: 0, water: 2, earth: 4, air: 5 } as Record<ElementId, number>,
+  },
   lightning: { windup: 0.55, range: 32, cone: 0.93, damage: 55, stun: 1.0 },
   prison: { range: 15, cone: 0.7, damage: 8, stun: 1.8 },
   pillar: { range: 16, cone: 0.72, delay: 0.25, radius: 1.5, damage: 30, launch: 12, stun: 0.9 },

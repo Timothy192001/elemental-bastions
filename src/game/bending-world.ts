@@ -15,7 +15,10 @@
 import { BENDING } from './bending.ts'
 import { castFireAir, stepFireAir } from './bending-fireair-world.ts'
 import { isFireAir } from './bending-fireair-moves.ts'
-import type { BendMark, BendMoveId } from './bending-moves.ts'
+import { WALL_MOVES, isWet, type BendMark, type BendMoveId } from './bending-moves.ts'
+
+/** What a blow or a happening comes from: a move, or the dive out of the air. */
+export type BendSource = BendMoveId | 'ground-pound'
 
 export type ThingKind =
   | 'wedge' // Splitstone's wedge, held in front (cover)
@@ -29,7 +32,8 @@ export type ThingKind =
   | 'ride' // the slab under a rider's feet (carried)
   | 'pull' // water being drawn to the hand (carried)
   | 'jet' // Water Jet (carried: from the palm, `len` long)
-  | 'icewall' // Ice Wall: water while it rises, ice once it is live (cover)
+  | 'whip' // Water Whip: from the hand, `len` long, swinging round (`yaw`: where it points now)
+  | 'icewall' // Ice Wall: water while it rises, ice once it is live; Water Wall: water all along (cover)
   | 'iceline' // one running line of Ice Spikes (`len` = how far it has run)
   | 'orb' // Tidal Rush's sphere overhead (carried)
   | 'tide' // ... and the wave it becomes
@@ -93,6 +97,8 @@ export interface BendThing {
   /** a follow-up's own numbers: how hard a row throws up (m/s), how far a line of ice runs (m) */
   up?: number
   run?: number
+  /** how many ice hits a blow of it counts for */
+  chill?: number
 }
 
 export interface BendBody {
@@ -106,6 +112,8 @@ export interface BendBody {
   tall: number
   yaw: number
   alive: boolean
+  /** the element of their own (left out = earth): what a Ground Pound is made of */
+  el?: BendEl
   /** nothing touches them (Dodge, just burst free) */
   immune: boolean
   frozen: boolean
@@ -113,7 +121,7 @@ export interface BendBody {
 
 /** A blow for the game to deal out. */
 export interface BendHit {
-  move: BendMoveId
+  move: BendSource
   kind: ThingKind
   el: BendEl
   by: number
@@ -137,6 +145,8 @@ export interface BendHit {
   z: number
   fromX: number
   fromZ: number
+  /** it came from below or above: Block is no help */
+  under?: boolean
 }
 
 export type BendFxType =
@@ -162,7 +172,7 @@ export type BendFxType =
 export interface BendFx {
   type: BendFxType
   kind: ThingKind | null
-  move: BendMoveId
+  move: BendSource
   el: BendEl
   by: number
   x: number
@@ -210,6 +220,23 @@ export const SHAPE = {
   pull: { end: 0.2 },
   jet: { y: 1.3, r: 0.16, speed: 62, range: 16, tick: 0.055, damage: 9, knock: 3.4, breaks: 9, end: 0.22 },
   icewall: { off: 2.4, half: 3.5, deep: 0.35, high: 2.6, wet: 26, hp: 88, live: 8, end: 0.9, most: 1 },
+  /** Water Wall (an 'icewall' that stays wet): it stands a shorter time, and closes up again (`mend` a second) */
+  waterwall: { off: 2, half: 2.7, high: 2.4, hp: 58, live: 5.5, mend: 16 },
+  /** a wall sent off at the foe: metres a second, how far, and what it does; it breaks on the first thing it meets */
+  shove: {
+    'stone-wall': { speed: 13, range: 15, damage: 24, knock: 15, launch: 3, chill: 0, soak: false, breaks: 92 },
+    'ice-wall': { speed: 16, range: 15, damage: 24, knock: 10, launch: 0, chill: 2, soak: true, breaks: 60 },
+    'water-wall': { speed: 14, range: 14, damage: 21, knock: 18, launch: 2, chill: 0, soak: true, breaks: 42 },
+  } as Partial<Record<BendMoveId, { speed: number; range: number; damage: number; knock: number; launch: number; chill: number; soak: boolean; breaks: number }>>,
+  /** Water Whip: how far it reaches, the half circle it swings through (radians to either side) and how fast (s); it
+   *  pulls them in (`knock`, toward its owner) */
+  whip: { range: 5.4, arc: 1.05, swing: 0.17, y: 1.15, damage: 19, knock: 7, breaks: 14, end: 0.16 },
+  /** Frost Nova: so many lines all round, so long (m), and three that run on from beyond the wall (their angles) */
+  nova: { lines: 8, run: 3.9, on: [0, 0.13, -0.13], far: 9 },
+  /** Ice Prison: comes up under the foe, no nearer and no further than this (m) */
+  cage: { near: 1.6, far: 8.5, r: 1.35, damage: 14, chill: 3 },
+  /** Ground Pound: the middle and the ring round it */
+  pound: { r: 2.4, damage: 24, knock: 13, launch: 5.5, ring: { r: 5.2, damage: 11, knock: 10, launch: 2.5 }, high: 0.9, run: 3.2 },
   iceline: { off: 1.4, angles: [-0.075, 0.075, 0], speed: 20, range: 13, gap: 0.8, half: 0.62, high: 1.5, hold: 1.4, end: 0.7, damage: 12, knock: 2.5, breaks: 16 },
   orb: { y: 3, r: 1.15, off: 0.15, grow: 0.8, end: 0.45 },
   tide: { off: 1.1, half: 1.8, deep: 1, high: 2.7, rise: 0.14, speed: 15.5, range: 14, damage: 34, knock: 16, launch: 3, breaks: 72, end: 0.75, step: 3.2 },
@@ -252,12 +279,10 @@ const OPEN = new Set<ThingKind>(['wedge', 'face', 'firewall', 'whirl'])
 /** Seconds the Fire and Air things take to go. */
 const FA_END: Partial<Record<ThingKind, number>> = { bolt: 0.25, stream: 0.25, firewall: 0.7, whirl: 0.35, twister: 0.7 }
 
-const WATER_MOVES: readonly BendMoveId[] = ['water-jet', 'ice-wall', 'ice-spikes', 'tidal-rush', 'water-spout', 'break-free']
-
 /** The element a move is made of. */
 export function elOf(id: BendMoveId): BendEl {
   if (isFireAir(id)) return id.startsWith('fire') ? 'fire' : 'air'
-  return WATER_MOVES.includes(id) ? 'water' : 'earth'
+  return isWet(id) ? 'water' : 'earth'
 }
 
 /** Seconds a thing takes to come up. */
@@ -274,6 +299,7 @@ export function riseTime(t: BendThing): number {
     case 'icewall': return 0.3
     case 'firewall': return 0.22
     case 'whirl': return 0.18
+    case 'whip': return 0.03
     default: return 0.12
   }
 }
@@ -307,8 +333,13 @@ export function heightNow(t: BendThing): number {
 /** Whether it blocks shots, blows and walking right now. */
 export function isCover(t: BendThing): boolean {
   if (!COVER.has(t.kind) || t.phase === 'end' || t.pt < 0) return false
-  if ((t.kind === 'face' || t.kind === 'firewall') && t.vx * t.vx + t.vz * t.vz > 0) return false // driven forward: a missile now
+  if (isFlung(t)) return false // driven forward: a missile now
   return heightNow(t) > 0.5
+}
+
+/** Cover on its way to the foe (Earth Block's face, a wall sent off). */
+export function isFlung(t: BendThing): boolean {
+  return (t.kind === 'face' || t.kind === 'wall' || t.kind === 'icewall' || t.kind === 'firewall') && t.vx * t.vx + t.vz * t.vz > 0
 }
 
 /** Whether it is carried along by the fighter who made it. */
@@ -473,7 +504,7 @@ export function rideAt(frame: number, go: number, brake: number, down: number): 
 
 // ---- making things --------------------------------------------------------------------------------------------
 
-export function fx(w: BendWorld, type: BendFxType, move: BendMoveId, el: BendEl, by: number, x: number, z: number, y: number, yaw: number, size: number, shake = 0, kind: ThingKind | null = null, n = 0): void {
+export function fx(w: BendWorld, type: BendFxType, move: BendSource, el: BendEl, by: number, x: number, z: number, y: number, yaw: number, size: number, shake = 0, kind: ThingKind | null = null, n = 0): void {
   w.fx.push({ type, kind, move, el, by, x, z, y, yaw, size, shake, n })
 }
 
@@ -511,7 +542,7 @@ function makeRoom(w: BendWorld, by: number, kind: ThingKind, most: number): void
   const have = standing(w, by, kind).sort((a, b) => b.t - a.t)
   while (have.length >= most) {
     const old = have.shift()!
-    fx(w, old.el === 'water' ? 'shatter' : 'crumble', old.move, old.el, by, old.x, old.z, heightNow(old) * 0.5, old.yaw, old.half, 0, kind)
+    fx(w, old.el !== 'water' ? 'crumble' : old.move === 'water-wall' ? 'splash' : 'shatter', old.move, old.el, by, old.x, old.z, heightNow(old) * 0.5, old.yaw, old.half, 0, kind)
     endThing(old)
   }
 }
@@ -527,7 +558,7 @@ export function hurtCover(w: BendWorld, t: BendThing, amount: number, shake = 0)
     return false
   }
   t.hp = 0
-  fx(w, t.el === 'water' ? (t.phase === 'live' ? 'shatter' : 'splash') : 'break', t.move, t.el, t.by, t.x, t.z, heightNow(t) * 0.5, t.yaw, t.half, Math.max(shake, 0.35), t.kind)
+  fx(w, t.el === 'water' ? (t.phase === 'live' && t.move !== 'water-wall' ? 'shatter' : 'splash') : 'break', t.move, t.el, t.by, t.x, t.z, heightNow(t) * 0.5, t.yaw, t.half, Math.max(shake, 0.35), t.kind)
   endThing(t)
   return true
 }
@@ -545,17 +576,19 @@ interface Blow {
   chill?: number
   soak?: boolean
   heavy?: boolean
+  /** it comes up under the feet, or down out of the sky: no Block helps */
+  under?: boolean
 }
 
 /** Write down a blow on a fighter (a frozen one takes more from a hard blow, and it breaks the ice). */
-export function strike(w: BendWorld, t: { move: BendMoveId; kind: ThingKind; el: BendEl; by: number }, to: BendBody, o: Blow, dirX: number, dirZ: number, x: number, y: number, z: number, fromX: number, fromZ: number, shake: number): void {
+export function strike(w: BendWorld, t: { move: BendSource; kind: ThingKind; el: BendEl; by: number }, to: BendBody, o: Blow, dirX: number, dirZ: number, x: number, y: number, z: number, fromX: number, fromZ: number, shake: number): void {
   const p = SHAPE.prison
   const shatter = to.frozen && o.damage >= p.breaksAt
   const len = Math.hypot(dirX, dirZ) || 1
   w.hits.push({
     move: t.move, kind: t.kind, el: t.el, by: t.by, to: to.id,
     damage: o.damage * (shatter ? p.shatter : 1), knock: o.knock, dirX: dirX / len, dirZ: dirZ / len, launch: o.launch ?? 0,
-    chill: o.chill ?? 0, soak: !!o.soak, shatter, heavy: o.heavy ?? o.damage >= 14, x, y, z, fromX, fromZ,
+    chill: o.chill ?? 0, soak: !!o.soak, shatter, heavy: o.heavy ?? o.damage >= 14, x, y, z, fromX, fromZ, under: o.under,
   })
   fx(w, 'hit', t.move, t.el, t.by, x, z, y, Math.atan2(dirX, dirZ), clamp01(o.damage / 30) + 0.35, shake, t.kind)
   if (shatter) meltPrison(w, to.id, true)
@@ -564,7 +597,7 @@ export function strike(w: BendWorld, t: { move: BendMoveId; kind: ThingKind; el:
 export const canHit = (t: { side: number }, b: BendBody): boolean => b.alive && !b.immune && b.side !== t.side
 
 /** Everyone of the other side within `r` of (x, z) takes the blow, unless cover stands between it and them. */
-export function ring(w: BendWorld, by: BendBody, move: BendMoveId, kind: ThingKind, el: BendEl, bodies: readonly BendBody[], x: number, z: number, r: number, reachY: number, o: Blow, shake: number, skip: readonly number[] = []): number[] {
+export function ring(w: BendWorld, by: BendBody, move: BendSource, kind: ThingKind, el: BendEl, bodies: readonly BendBody[], x: number, z: number, r: number, reachY: number, o: Blow, shake: number, skip: readonly number[] = []): number[] {
   const got: number[] = []
   for (const b of bodies) {
     if (!canHit(by, b) || skip.includes(b.id) || b.y > reachY) continue
@@ -613,6 +646,96 @@ export function burstWall(w: BendWorld, t: BendThing, b: BendBody, yaw: number):
       vx: Math.sin(a) * s.speed, vz: Math.cos(a) * s.speed, n: i,
     })
   }
+}
+
+/** The moves whose own wall stands ready to be sent off. */
+export function readyWalls(w: BendWorld, by: number): BendMoveId[] {
+  const out: BendMoveId[] = []
+  for (const t of w.things) if (t.by === by && WALL_MOVES.includes(t.move) && (t.kind === 'wall' || t.kind === 'icewall' || t.kind === 'firewall') && t.phase === 'live' && isCover(t) && !out.includes(t.move)) out.push(t.move)
+  return out
+}
+
+/** The nearest living foe, or null. */
+export function foeOf(b: { x: number; z: number; side: number }, bodies: readonly BendBody[]): BendBody | null {
+  let best: BendBody | null = null
+  for (const o of bodies) {
+    if (o.side === b.side || !o.alive) continue
+    if (!best || Math.hypot(o.x - b.x, o.z - b.z) < Math.hypot(best.x - b.x, best.z - b.z)) best = o
+  }
+  return best
+}
+
+/**
+ * The second press of a wall's button: the nearest of that kind they have standing goes at the foe, whole. It keeps the
+ * way it faces and slides; aimed from where the wall stands. False when there is none any more.
+ */
+export function launchWall(w: BendWorld, b: BendBody, id: BendMoveId, yaw: number, bodies: readonly BendBody[]): boolean {
+  const s = SHAPE.shove[id]
+  let t: BendThing | null = null
+  for (const o of w.things) {
+    if (o.by !== b.id || o.move !== id || (o.kind !== 'wall' && o.kind !== 'icewall') || !isCover(o)) continue
+    if (!t || Math.hypot(o.x - b.x, o.z - b.z) < Math.hypot(t.x - b.x, t.z - b.z)) t = o
+  }
+  if (!t || !s) return false
+  const foe = foeOf(b, bodies)
+  const a = foe && Math.hypot(foe.x - t.x, foe.z - t.z) > 0.6 ? Math.atan2(foe.x - t.x, foe.z - t.z) : yaw
+  t.phase = 'live'
+  t.pt = 0
+  t.len = 0
+  t.hit = []
+  t.vx = Math.sin(a) * s.speed
+  t.vz = Math.cos(a) * s.speed
+  fx(w, 'launch', id, t.el, b.id, t.x, t.z, 1, a, t.half * 0.6, 0.5, t.kind)
+  return true
+}
+
+/** Frost Nova: lines of ice all round, and three that run on at the foe from the far side of their own wall. */
+export function frostNova(w: BendWorld, b: BendBody, yaw: number): void {
+  const S = SHAPE
+  const hit: number[] = []
+  fx(w, 'burst', 'frost-nova', 'water', b.id, b.x, b.z, 0.6, yaw, 1.4, 0.45, 'iceline')
+  const line = (a: number, off: number, run: number, i: number): void => {
+    const p = ahead(b, a, off)
+    make(w, 'iceline', 'frost-nova', 'water', b, a, { x: p.x, z: p.z, half: S.iceline.half, deep: 0.3, high: S.iceline.high, n: i % 3, hit, run, chill: 2 })
+  }
+  for (let i = 1; i < S.nova.lines; i++) line(yaw + (i / S.nova.lines) * Math.PI * 2, 0.7, S.nova.run, i)
+  const f = forward(yaw)
+  const wall = w.things.some((t) => t.kind === 'icewall' && t.by === b.id && isCover(t) && meets(t, b.x, b.z, b.x + f.x * 4, b.z + f.z * 4, 0.1) >= 0)
+  S.nova.on.forEach((a, i) => line(yaw + a, wall ? S.icewall.off + 0.75 : 0.7, S.nova.far, i))
+}
+
+/**
+ * Out of the air and into the ground (Punch after a double jump): everyone close by is thrown up, and those round them
+ * knocked back. Earth cracks open, water bursts outward, fire breaks out all round, the wind throws them further. `ice`:
+ * their other stance: water freezes as it goes, fire goes off as lightning, the wind takes them higher.
+ */
+export function groundPound(w: BendWorld, b: BendBody, bodies: readonly BendBody[], ice = false): void {
+  const s = SHAPE.pound
+  const el = b.el ?? 'earth'
+  if (el === 'fire' || el === 'air') {
+    const more = el === 'fire' ? (ice ? { knock: 5, launch: 0 } : {}) : ice ? { launch: 8 } : { knock: 17 }
+    const hurt = el === 'fire' ? (ice ? 1.2 : 1.1) : 0.9
+    fx(w, 'slam', 'ground-pound', el, b.id, b.x, b.z, 0, b.yaw, 2.2, 0.8, 'ringwave', ice ? 1 : 0)
+    const close = ring(w, b, 'ground-pound', 'ringwave', el, bodies, b.x, b.z, s.r, s.high, { damage: s.damage * hurt, knock: s.knock, launch: s.launch, ...more }, 0.4)
+    ring(w, b, 'ground-pound', 'ringwave', el, bodies, b.x, b.z, s.ring.r, s.high, { ...s.ring, damage: s.ring.damage * hurt }, 0.25, close)
+    return
+  }
+  const wet = el === 'water'
+  const more = wet ? { chill: ice ? 1 : 0, soak: true } : {}
+  if (wet) {
+    fx(w, 'splash', 'ground-pound', el, b.id, b.x, b.z, 1.3, b.yaw, 1.5, 0.75, 'orb')
+    if (ice) for (let i = 0; i < 6; i++) {
+      const a = b.yaw + (i / 6) * Math.PI * 2
+      const p = ahead(b, a, 0.6)
+      make(w, 'iceline', 'frost-nova', el, b, a, { x: p.x, z: p.z, half: SHAPE.iceline.half, deep: 0.3, high: SHAPE.iceline.high, n: i % 3, run: s.run, power: 0, hit: bodies.map((o) => o.id) })
+    }
+  } else {
+    fx(w, 'stomp', 'ground-pound', el, b.id, b.x, b.z, 0, b.yaw, 1.7, 0.8)
+    fx(w, 'slam', 'ground-pound', el, b.id, b.x, b.z, 0, b.yaw, 1.7, 0.4, 'ride')
+  }
+  const kind: ThingKind = wet ? 'tide' : 'ride'
+  const got = ring(w, b, 'ground-pound', kind, el, bodies, b.x, b.z, s.r, s.high, { damage: s.damage, knock: s.knock, launch: s.launch, ...more }, 0.4)
+  ring(w, b, 'ground-pound', kind, el, bodies, b.x, b.z, s.ring.r, s.high, { ...s.ring, ...more }, 0.25, got)
 }
 
 /** A frozen fighter's ice goes: `burst` = blown apart, else it melts away. */
@@ -693,6 +816,14 @@ export function castMark(w: BendWorld, b: BendBody, id: BendMoveId, mark: BendMa
         fx(w, 'rise', id, el, b.id, p.x, p.z, 0, yaw, 0.8, 0.18, 'slab')
         return
       }
+      if (id === 'water-wall') {
+        const s = S.waterwall
+        makeRoom(w, b.id, 'icewall', S.icewall.most)
+        const p = at(s.off)
+        make(w, 'icewall', id, el, b, yaw, { x: p.x, z: p.z, half: s.half, deep: S.icewall.deep, high: s.high, hp: s.hp, maxHp: s.hp })
+        fx(w, 'rise', id, el, b.id, p.x, p.z, 0, yaw, s.half, 0.15, 'icewall')
+        return
+      }
       const kind: ThingKind = id === 'ice-wall' ? 'icewall' : 'wall'
       const s = S[kind]
       makeRoom(w, b.id, kind, s.most)
@@ -770,6 +901,7 @@ export function castMark(w: BendWorld, b: BendBody, id: BendMoveId, mark: BendMa
       }
       return
     case 'push': {
+      if (WALL_MOVES.includes(id)) return void launchWall(w, b, id, yaw, bodies)
       const t = standing(w, b.id, 'face')[0]
       if (!t) return
       t.phase = 'live'
@@ -852,9 +984,8 @@ export function castMark(w: BendWorld, b: BendBody, id: BendMoveId, mark: BendMa
     }
     case 'swirl': {
       // where they stand now; whoever sees the grass boil has until the water comes to be gone
-      const s = S.spout
-      let foe: BendBody | null = null
-      for (const o of bodies) if (o.side !== b.side && o.alive && (!foe || Math.hypot(o.x - b.x, o.z - b.z) < Math.hypot(foe.x - b.x, foe.z - b.z))) foe = o
+      const s = id === 'ice-prison' ? { ...S.spout, ...S.cage } : S.spout
+      const foe = foeOf(b, bodies)
       const d = foe ? Math.min(s.far, Math.max(s.near, Math.hypot(foe.x - b.x, foe.z - b.z))) : 4
       const p = at(d)
       make(w, 'spout', id, el, b, yaw, { x: p.x, z: p.z, half: s.r, deep: s.r, high: s.high, r: s.r })
@@ -875,7 +1006,12 @@ export function castMark(w: BendWorld, b: BendBody, id: BendMoveId, mark: BendMa
       }
       return
     }
+    case 'lash':
+      make(w, 'whip', id, el, b, yaw, { y: S.whip.y, r: 0.1, len: S.whip.range })
+      fx(w, 'launch', id, el, b.id, at(0.8).x, at(0.8).z, S.whip.y, yaw, 0.7, 0.1, 'whip')
+      return
     case 'freeze': {
+      if (id === 'ice-prison') return closeCage(w, b, yaw, bodies)
       const t = standing(w, b.id, 'icewall').filter((o) => o.phase === 'rise')[0]
       if (!t) return
       t.phase = 'live'
@@ -896,10 +1032,30 @@ export function castMark(w: BendWorld, b: BendBody, id: BendMoveId, mark: BendMa
       fx(w, 'crack', id, el, b.id, b.x, b.z, 1.1, yaw, 0.8, 0.12, 'prison')
       return
     case 'burst':
+      if (id === 'frost-nova') return frostNova(w, b, yaw)
       meltPrison(w, b.id, true)
       fx(w, 'burst', id, el, b.id, b.x, b.z, 1, yaw, 1.3, 0.6, 'prison')
       ring(w, b, id, 'prison', el, bodies, b.x, b.z, S.free.r, 1.4, S.free, 0.3)
       return
+  }
+}
+
+/** The frost under them closes: whoever still stands there is held fast. */
+function closeCage(w: BendWorld, b: BendBody, yaw: number, bodies: readonly BendBody[]): void {
+  const s = SHAPE.cage
+  const spot = standing(w, b.id, 'spout')[0]
+  if (!spot) return
+  w.things.splice(w.things.indexOf(spot), 1)
+  // six short lines of ice run in from all round (for the eye: they hurt nobody)
+  for (let i = 0; i < 6; i++) {
+    const a = yaw + (i / 6) * Math.PI * 2
+    const p = ahead(spot, a, -2.1)
+    make(w, 'iceline', 'ice-prison', 'water', b, a, { x: p.x, z: p.z, half: 0.4, deep: 0.3, high: 1.1, n: i % 3, run: 1.7, power: 0, hit: bodies.map((o) => o.id) })
+  }
+  fx(w, 'launch', 'ice-prison', 'water', b.id, spot.x, spot.z, 0, yaw, 1, 0.3, 'iceline', 2)
+  for (const o of bodies) {
+    if (!canHit(b, o) || o.y > 1.1 || Math.hypot(o.x - spot.x, o.z - spot.z) > s.r + o.r) continue
+    strike(w, { move: 'ice-prison', kind: 'iceline', el: 'water', by: b.id }, o, { damage: s.damage, knock: 0, chill: s.chill, soak: true, heavy: false }, o.x - b.x, o.z - b.z, o.x, 0.8, o.z, spot.x, spot.z, 0.2)
   }
 }
 
@@ -943,8 +1099,19 @@ export function stepBendWorld(w: BendWorld, dt: number, bodies: readonly BendBod
       case 'jet': if (own) stepJet(w, t, dt, own, bodies); break
       case 'iceline': stepLine(w, t, dt, bodies); break
       case 'tide': stepTide(w, t, dt, bodies); break
-      case 'wall': if (t.phase === 'live' && t.pt >= SHAPE.wall.live) fade(w, t); break
-      case 'icewall': if (t.phase === 'live' && t.pt >= SHAPE.icewall.live) fade(w, t); break
+      case 'whip': if (own) stepWhip(w, t, dt, own, bodies); break
+      case 'wall': if (isFlung(t)) stepShove(w, t, dt, bodies)
+        else if (t.phase === 'live' && t.pt >= SHAPE.wall.live) fade(w, t); break
+      case 'icewall': {
+        if (isFlung(t)) {
+          stepShove(w, t, dt, bodies)
+          break
+        }
+        const wet = t.move === 'water-wall'
+        if (wet) t.hp = Math.min(t.maxHp, t.hp + SHAPE.waterwall.mend * dt) // it runs together again
+        if (t.phase === 'live' && t.pt >= (wet ? SHAPE.waterwall.live : SHAPE.icewall.live)) fade(w, t)
+        break
+      }
       case 'spout':
         if (t.phase === 'live' && t.pt >= SHAPE.spout.live) endThing(t)
         // (it goes on boiling until the water comes)
@@ -971,11 +1138,11 @@ export function stepBendWorld(w: BendWorld, dt: number, bodies: readonly BendBod
 
 /** Things that stay in their first phase until the move's own mark (or their own rule) moves them on. */
 function waits(t: BendThing): boolean {
-  return t.kind === 'slab' || t.kind === 'icewall' || t.kind === 'spout' || t.kind === 'orb' || t.kind === 'iceline' || (t.kind === 'shard' && t.move === 'slab-shot')
+  return t.kind === 'slab' || (t.kind === 'icewall' && t.move !== 'water-wall') || t.kind === 'spout' || t.kind === 'orb' || t.kind === 'iceline' || (t.kind === 'shard' && t.move === 'slab-shot')
 }
 
 function fade(w: BendWorld, t: BendThing): void {
-  fx(w, t.el === 'water' ? 'shatter' : 'crumble', t.move, t.el, t.by, t.x, t.z, t.high * 0.4, t.yaw, t.half, 0, t.kind)
+  fx(w, t.el !== 'water' ? 'crumble' : t.move === 'water-wall' ? 'splash' : 'shatter', t.move, t.el, t.by, t.x, t.z, t.high * 0.4, t.yaw, t.half, 0, t.kind)
   endThing(t)
 }
 
@@ -1142,6 +1309,74 @@ function stepFace(w: BendWorld, t: BendThing, dt: number, bodies: readonly BendB
   }
 }
 
+/** A wall on its way: it carries whom it meets off with it and breaks there, or on the first cover in its way. */
+function stepShove(w: BendWorld, t: BendThing, dt: number, bodies: readonly BendBody[]): void {
+  const s = SHAPE.shove[t.move]!
+  const go = Math.hypot(t.vx, t.vz) * dt
+  const bx = t.x + t.vx * dt
+  const bz = t.z + t.vz * dt
+  const c = coverBetween(w, t.x, t.z, bx, bz, 0.8, t.half * 0.4, t.id, t.by)
+  for (const b of bodies) {
+    if (!canHit(t, b) || t.hit.includes(b.id) || !within(b, 0, t.high * 0.9)) continue
+    // (it need not face the way it goes: the body is met anywhere along this tick's way)
+    if (meets(t, b.x, b.z, b.x - t.vx * dt, b.z - t.vz * dt, b.r) < 0) continue
+    if (c && coverBetween(w, t.x, t.z, b.x, b.z, 0.8, 0, t.id, t.by)) continue
+    t.hit.push(b.id)
+    strike(w, t, b, s, t.vx, t.vz, b.x, 1.1, b.z, t.x, t.z, 0.5)
+  }
+  if (c) hurtCover(w, c.thing, s.breaks, 0.45)
+  t.x = bx
+  t.z = bz
+  t.len += go
+  if (c || t.hit.length || t.len >= s.range || Math.hypot(t.x, t.z) > FIELD) {
+    fx(w, t.el === 'earth' ? 'break' : t.move === 'water-wall' ? 'splash' : 'shatter', t.move, t.el, t.by, t.x, t.z, heightNow(t) * 0.5, t.yaw, t.half, 0.35, t.kind)
+    endThing(t)
+  }
+}
+
+/** Where a whip points on its way round, against the way its owner faces (radians): from their right to their left. */
+export function whipAngle(t: BendThing): number {
+  const u = clamp01(t.t / SHAPE.whip.swing)
+  return (u * 2 - 1) * SHAPE.whip.arc * (t.n ? -1 : 1)
+}
+
+function stepWhip(w: BendWorld, t: BendThing, dt: number, own: BendBody, bodies: readonly BendBody[]): void {
+  const s = SHAPE.whip
+  t.x = own.x
+  t.z = own.z
+  t.y = own.y + s.y
+  const was = whipAngle({ ...t, t: Math.max(0, t.t - dt) })
+  const now = whipAngle(t)
+  const range = t.run ?? s.range
+  t.yaw = own.yaw + now
+  t.len = range
+  const lo = Math.min(was, now) - 0.12
+  const hi = Math.max(was, now) + 0.12
+  // cover in its way shortens it, and takes the lash (once each)
+  const e = ahead(own, t.yaw, range)
+  const c = coverBetween(w, own.x, own.z, e.x, e.z, t.y, 0.1, t.id, t.by)
+  if (c) {
+    t.len = Math.max(0.5, c.u * range)
+    if (!t.hit.includes(-c.thing.id)) {
+      t.hit.push(-c.thing.id)
+      hurtCover(w, c.thing, s.breaks * t.power, 0.15)
+    }
+  }
+  for (const b of bodies) {
+    if (!canHit(t, b) || t.hit.includes(b.id) || b.y > 1.5) continue
+    const p = inFrame(own, b.x, b.z)
+    const d = Math.hypot(p.across, p.along)
+    const a = Math.atan2(p.across, p.along)
+    const wide = Math.atan2(b.r, Math.max(0.3, d))
+    if (d > range + b.r || a < lo - wide || a > hi + wide || coverBetween(w, own.x, own.z, b.x, b.z, 0.9, 0)) continue
+    t.hit.push(b.id)
+    // toward its owner, but never into them
+    const pull = Math.min(s.knock, Math.max(0, d - 1.7) * 3)
+    strike(w, t, b, { damage: s.damage * t.power, knock: pull, soak: true, heavy: t.power > 1 }, own.x - b.x, own.z - b.z, b.x, 1.1, b.z, own.x, own.z, 0.25)
+  }
+  if (t.t >= s.swing) endThing(t)
+}
+
 function stepRow(w: BendWorld, t: BendThing, bodies: readonly BendBody[]): void {
   const s = SHAPE.spikes
   if (t.pt < 0) return
@@ -1252,10 +1487,10 @@ function stepLine(w: BendWorld, t: BendThing, dt: number, bodies: readonly BendB
   if (hit) {
     t.hit.push(hit.b.id)
     const last = t.n === s.angles.length - 1
-    strike(w, t, hit.b, { damage: s.damage, knock: last ? s.knock * 1.4 : s.knock, chill: 1, soak: true, heavy: false }, f.x, f.z, hit.b.x, 0.8, hit.b.z, t.x, t.z, 0.2)
+    strike(w, t, hit.b, { damage: s.damage, knock: last ? s.knock * 1.4 : s.knock, chill: t.chill ?? 1, soak: true, heavy: false }, f.x, f.z, hit.b.x, 0.8, hit.b.z, t.x, t.z, 0.2)
   }
   t.len = b
-  if (c) knockCover(w, t, c.thing, s.breaks, 0.15)
+  if (c) knockCover(w, t, c.thing, s.breaks * t.power, 0.15)
   if (c || b >= range) {
     t.phase = 'live'
     t.pt = 0

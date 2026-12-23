@@ -3,14 +3,14 @@
 
 import assert from 'node:assert/strict'
 import { BEND_AI, BEND_HOME, newAiOut, newBendAi, stepBendAi, type AiOut, type AiSide, type AiView, type BendAi } from './bending-ai.ts'
-import { followNow, denies, isHeld, released } from './bending.ts'
-import { BEND_ORDER, FPS, type BendMoveId } from './bending-moves.ts'
-import { coverBetween } from './bending-world.ts'
+import { followNow, denies, isHeld, launchNow, released } from './bending.ts'
+import { BEND_ORDER, FPS, isWet, type BendMoveId } from './bending-moves.ts'
+import { coverBetween, readyWalls } from './bending-world.ts'
 import { FIGHT } from './bending-fight.ts'
 import { SIM, newSim, newWish, simCtx, stepSim, type BendSim, type SimFighter, type SimWish } from './bending-sim.ts'
 import type { Difficulty } from './bot-skill.ts'
 
-const WATER: readonly BendMoveId[] = ['water-jet', 'ice-wall', 'ice-spikes', 'tidal-rush', 'water-spout', 'dodge', 'break-free']
+const WATER: readonly BendMoveId[] = [...BEND_ORDER.filter(isWet), 'dodge', 'break-free']
 const EARTH: readonly BendMoveId[] = [...BEND_ORDER.filter((id) => id === 'dodge' || !WATER.includes(id)), 'break-free']
 const SKILLS: readonly Difficulty[] = ['recruit', 'samurai', 'shogun']
 
@@ -105,14 +105,15 @@ function rounds(a: Side, b: Side, n: number, dt = 1 / 60): { a: Tally; b: Tally;
       const t = T[i]
       let last = -99
       let wave = -99
-      return brain(sides[i].skill, sides[i].moves, k * 977 + i * 31 + 5, (out, v, ai) => {
+      return brain(sides[i].skill, sides[i].moves, k * 977 + i * 31 + 5, (out, v, ai, sim) => {
         if (!out.press) return
         t.presses++
         if (!sides[i].moves.includes(out.press)) t.foreign++
         if (ai.why === 'again') {
-          // the same button once more, into the follow-up: only while that is open, and only what it can pay for
-          const next = followNow(v.me.bend)
-          if (out.press !== v.me.bend.id || !next || v.me.bend.stamina < next.cost!) t.refused++
+          // the same button once more, into the follow-up: only while that is open, and only what it can pay for (a
+          // wall's for as long as it stands)
+          const next = (out.press === v.me.bend.id ? followNow(v.me.bend) : null) ?? launchNow(v.me.bend, out.press, { grounded: true, stun: 0, live: true, walls: readyWalls(sim.world, v.id) })
+          if (!next || v.me.bend.stamina < next.cost!) t.refused++
           t.again++
           return
         }
@@ -150,7 +151,7 @@ function rounds(a: Side, b: Side, n: number, dt = 1 / 60): { a: Tally; b: Tally;
     else for (const t of T) t.wins += 0.5
     for (const t of T) t.time += sim.time
     for (const c of sim.casts) T[c.by].casts[c.id] = (T[c.by].casts[c.id] ?? 0) + 1
-    for (const h of sim.blows) T[h.by].landed[h.hit.move] = (T[h.by].landed[h.hit.move] ?? 0) + 1
+    for (const h of sim.blows) if (h.hit.move !== 'ground-pound') T[h.by].landed[h.hit.move] = (T[h.by].landed[h.hit.move] ?? 0) + 1
   }
   return all
 }

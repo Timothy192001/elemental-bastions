@@ -112,7 +112,7 @@ function listener(lib: MotionLibrary): Heard {
 /** `makeCaptainState` as captain.ts has it (that file needs a browser). */
 const standing = (): CaptainState => ({
   alive: true, speed: 0, grounded: true, vy: 0, dodging: false, dodgeAir: false, dodgeDur: 0.38, dodgeRoll: true, dodgeRolled: false, dodgeX: 0, dodgeZ: 1,
-  guardHits: 0, parries: 0, blocking: false, stunned: false, hurt: false, comboStep: -1, comboT: 0, comboDur: 0.5, jumped: false, doubleJumped: false, landed: false,
+  guardHits: 0, parries: 0, blocking: false, stunned: false, hurt: false, comboStep: -1, comboT: 0, comboDur: 0.5, jumped: false, doubleJumped: false, flipDir: 'front', pounding: false, landed: false,
   heavyLanding: false, crouching: false, landImpact: 0, landKind: 'soft', dodged: false, charging: false, cast: '', castLead: 0.1, flying: '', lookYaw: 0, foeDist: Infinity,
   gustX: 0, gustZ: 0, hits: 3, hitSide: 'front', hitWeight: 0.3, downT: -1, recoils: 1, staggers: 2, staggerLen: 0, staggered: false, dashT: -1, dashBack: false, twist: 0, flightT: -1,
   turnRate: 0, tumble: -1, backpedal: false, sliding: false, bend: null, groundAt: null, baseY: 0,
@@ -376,7 +376,7 @@ const node = (x: number, y: number, z: number, yaw: number, k = 1): number[] => 
   s.vy = 0
   s.grounded = false
   s.doubleJumped = true
-  assert.deepEqual(go(), [{ kind: 'jump', again: true }])
+  assert.deepEqual(go(), [{ kind: 'jump', again: true, flip: true }])
   s.doubleJumped = false
   s.grounded = true
   s.landed = true
@@ -556,5 +556,52 @@ for (const [el, air, real, role] of [['water', false, true, 'water.mist'], ['wat
 assert.equal(ownLegs(null), false)
 assert.equal(ownLegs({ animator: { motion: null } }), false)
 assert.equal(ownLegs({ animator: { motion: {} } }), true)
+
+// the flips and the Ground Pound: an export's clips by the way the jump goes, else the body is turned by captain.ts
+for (const has of [false, true]) {
+  const lib = library(ROLES.map((r) => r.id))
+  if (has) lib.extra = (id) => (/^(flip|pound)\./.test(id) ? clipOf(id, 1.6, 0.2) : null)
+  const h = listener(lib)
+  const d = new MotionDrive(h.body, 'fire')
+  const s = standing()
+  const tick = (n = 1): string => {
+    for (let i = 0; i < n; i++) {
+      d.update(1 / 60, s)
+      s.doubleJumped = s.landed = false
+      s.cast = ''
+    }
+    return h.input.move?.clip ?? ''
+  }
+  tick()
+  for (const way of ['front', 'back', 'left', 'right'] as const) {
+    s.grounded = false
+    s.doubleJumped = true
+    s.flipDir = way
+    assert.equal(tick(), has ? `flip.${way}` : '')
+    assert.equal(d.flipping, has)
+    assert.equal(d.casting, false, 'no element in it')
+    tick(20)
+    assert.equal(d.flipping, has)
+    tick(30)
+    assert.equal(d.flipping, false, 'over before its own landing')
+  }
+  // Punch in the air: the drop holds its end for as long as the fall lasts (and the kata of the dive makes way for it)
+  s.pounding = true
+  s.cast = 'Kata_GroundWave'
+  const drop = tick()
+  if (has) assert.equal(drop, 'pound.drop')
+  else assert.notEqual(drop, 'pound.drop')
+  tick(120)
+  if (has) assert.equal(h.input.move?.t, DRIVE.drop.to)
+  s.pounding = false
+  s.grounded = s.landed = true
+  if (has) {
+    assert.equal(tick(), 'pound.impact')
+    tick(10)
+    assert.equal(h.input.move?.clip, 'pound.impact')
+    tick(90)
+  } else tick(100)
+  assert.equal(h.input.move, null, 'and up again')
+}
 
 console.log('motion-drive: all good')

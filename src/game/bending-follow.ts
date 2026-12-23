@@ -25,8 +25,15 @@ export const BEND_FOLLOW: Partial<Record<BendMoveId, BendFollow>> = {
   splitstone: follow('Ground Fissure', 'The ground tears open toward them.', 'earth.fissure', 'wave1', {
     frames: 40, rate: 1.25, marks: [['gather', 4], ['stomp', 13], ['wave1', 15], ['wave2', 21]], cancel: 30, aim: 13, cost: 12,
   }),
-  'stone-wall': follow('Rock Shield Push', 'Drive the wall itself at them.', 'earth.shield', 'push', {
+  // (the walls' go off for as long as the wall stands: `ctx.walls` in bending.ts)
+  'stone-wall': follow('Wall Launch', 'The whole wall goes at them.', 'earth.shield', 'push', {
     frames: 40, rate: 1.25, marks: [['raise', 6], ['plant', 14], ['push', 17]], cancel: 28, aim: 16, cost: 10,
+  }),
+  'water-wall': follow('Rolling Wall', 'The sheet rolls over them and carries them off.', 'water.tide.surge', 'push', {
+    frames: 34, rate: 1.3, marks: [['plant', 8], ['push', 14]], cancel: 24, aim: 13, cost: 8,
+  }),
+  'water-whip': follow('Backlash', 'Round again with the whole body: longer and harder.', 'water.whip.4', 'lash', {
+    frames: 34, rate: 1.4, marks: [['gather', 5], ['lash', 17]], cancel: 25, aim: 14, cost: 7,
   }),
   'slab-shot': follow('Boulder Hurl', 'A second, far bigger rock.', 'earth.boulder', 'launch', {
     frames: 43, rate: 1.25, marks: [['rise', 6], ['plant', 19], ['launch', 22]], cancel: 32, aim: 12, cost: 22,
@@ -47,8 +54,11 @@ export const BEND_FOLLOW: Partial<Record<BendMoveId, BendFollow>> = {
   'water-jet': follow('Jet Sweep', 'The jet swings right across.', 'water.jet.sweep', 'jet', {
     frames: 46, rate: 1.25, marks: [['gather', 3], ['jet', 13], ['jetoff', 32]], cancel: 36, aim: 9, cost: 9, sweep: [34, -34],
   }),
-  'ice-wall': follow('Frost Nova', 'Ice breaks out all round, and on from the wall.', 'ice.nova', 'burst', {
-    frames: 37, rate: 1.2, marks: [['gather', 3], ['burst', 15]], cancel: 27, aim: 10, cost: 7,
+  'ice-wall': follow('Glacier', 'The wall of ice slides at them.', 'water.tide.surge', 'push', {
+    frames: 34, rate: 1.3, marks: [['plant', 8], ['push', 14]], cancel: 24, aim: 13, cost: 9,
+  }),
+  'ice-prison': follow('Shatter', 'Break the ice, and them with it.', 'ice.nova', 'burst', {
+    frames: 37, rate: 1.3, marks: [['gather', 3], ['burst', 15]], cancel: 27, aim: 12, cost: 9,
   }),
   'ice-spikes': follow('Ice Barrage', 'Five more lines, in a fan.', 'ice.spikes.barrage', 'wave1', {
     frames: 50, rate: 1.3, marks: [['gather', 3], ['wave1', 11], ['wave2', 16], ['wave3', 21], ['wave1', 26], ['wave2', 31]], cancel: 39, aim: 10, cost: 13,
@@ -64,7 +74,7 @@ for (const id of Object.keys(FIRE_AIR_MOVES) as (keyof typeof FIRE_AIR_MOVES)[])
 }
 
 /** Marks that only prepare: a follow-up may not cut in before the move has done something. */
-const LEAD: readonly BendMark[] = ['gather', 'plant', 'stomp', 'lunge', 'raise', 'gauntlets', 'ride', 'immune', 'vulnerable', 'crack', 'down']
+const LEAD: readonly BendMark[] = ['gather', 'plant', 'stomp', 'lunge', 'raise', 'gauntlets', 'ride', 'immune', 'vulnerable', 'crack', 'down', 'swirl']
 
 /**
  * The frames of a plan in which the same button flows on into the follow-up: from just after its (last) blow, until

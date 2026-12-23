@@ -1,4 +1,4 @@
-// Trial 2 "Stone and Tide": the fourteen bending moves (and the Break-Free) as data. Pure: no DOM, no three.js.
+// Trial 2 "Stone and Tide": the eighteen bending moves (and the Break-Free) as data. Pure: no DOM, no three.js.
 //
 // One row per move: which clip the body plays, the frames on which each effect, hit box and sound goes off, what it
 // costs, how long until it can be used again. Everything else reads this table: `bending.ts` (when a move may start
@@ -16,8 +16,11 @@ import { FIRE_AIR_MOVES, type FireAirId } from './bending-fireair-moves.ts'
 
 export const FPS = 30
 
-/** The groups of buttons: three for whoever bends earth, stone and water, three for Fire, three for Air. */
-export type BendFamily = 'earth' | 'stone' | 'water' | 'fist' | 'kick' | 'blaze' | 'gust' | 'wind' | 'storm'
+/** The groups of buttons: four for whoever bends earth, stone, water and ice, four for Fire, four for Air. */
+export type BendFamily = 'earth' | 'stone' | 'water' | 'ice' | 'fist' | 'kick' | 'blaze' | 'spark' | 'gust' | 'wind' | 'storm' | 'sky'
+
+/** The last two groups of every bender share their buttons: the stance says which of the two they bend. */
+export type BendStance = 'water' | 'ice' | 'blaze' | 'spark' | 'storm' | 'sky'
 
 export type BendMoveId =
   | 'splitstone'
@@ -30,10 +33,14 @@ export type BendMoveId =
   | 'dodge'
   | 'stone-kick'
   | 'water-jet'
-  | 'ice-wall'
-  | 'ice-spikes'
+  | 'water-wall'
+  | 'water-whip'
   | 'tidal-rush'
   | 'water-spout'
+  | 'ice-wall'
+  | 'ice-spikes'
+  | 'frost-nova'
+  | 'ice-prison'
   | 'break-free'
   | FireAirId
 
@@ -50,7 +57,7 @@ export type BendMark =
   | 'uppercut'
   | 'hammer'
   | 'drop' // the rock falls off the fists, the stone face crumbles
-  | 'push' // Earth Block is driven forward
+  | 'push' // Earth Block is driven forward; a standing wall is sent off at the foe
   | 'wave1'
   | 'wave2'
   | 'wave3'
@@ -59,18 +66,19 @@ export type BendMark =
   | 'brake'
   | 'down' // back on the ground
   | 'kick' // Flying Kick: the stone boot lands
-  | 'swirl' // Water Spout: the ground under them starts to boil (from here on it comes up there)
+  | 'lash' // Water Whip: the whip goes round
+  | 'swirl' // Water Spout, Ice Prison: the ground under them starts to boil (from here on it comes up there)
   | 'spout' // ... and the water shoots up; `jetoff`: it falls back
   | 'immune' // Dodge (and whoever is in the air): nothing touches the fighter from here ...
   | 'apex'
   | 'vulnerable' // ... to here
   | 'jet' // Water Jet on ...
   | 'jetoff' // ... and off
-  | 'freeze' // the water wall turns to ice
+  | 'freeze' // the water wall turns to ice; the Ice Prison closes
   | 'lunge'
   | 'surge' // the overhead sphere is thrown forward as a wave
   | 'crack' // the ice round a held fighter cracks
-  | 'burst' // ... and bursts
+  | 'burst' // ... and bursts (Frost Nova: ice breaks out all round)
   // Fire and Air: a move's blows in order (what each does: `acts` in bending-fireair-moves.ts)
   | 'b1' | 'b2' | 'b3' | 'b4' | 'b5' | 'b6'
 
@@ -173,7 +181,7 @@ export const BEND_MOVES: Record<BendMoveId, BendMoveDef> = {
     name: 'Stone Wall',
     family: 'earth',
     code: 'E02',
-    note: 'A rooted stomp, and a wall of rock rises in front of you.',
+    note: 'A rooted stomp, and a wall of rock rises in front of you. Press again, and it goes at them.',
     cost: 20,
     cooldown: 5,
     armour: { from: 'stomp', to: 'rise' },
@@ -431,9 +439,9 @@ export const BEND_MOVES: Record<BendMoveId, BendMoveDef> = {
   'ice-wall': {
     id: 'ice-wall',
     name: 'Ice Wall',
-    family: 'water',
+    family: 'ice',
     code: 'W02',
-    note: 'A long sheet of water sweeps up and freezes hard.',
+    note: 'A long sheet of water sweeps up and freezes hard. Press again, and it slides at them.',
     cost: 20,
     cooldown: 5,
     stride: 0.35,
@@ -460,7 +468,7 @@ export const BEND_MOVES: Record<BendMoveId, BendMoveDef> = {
   'ice-spikes': {
     id: 'ice-spikes',
     name: 'Ice Spikes',
-    family: 'water',
+    family: 'ice',
     code: 'W03',
     note: 'Three lines of ice run along the ground. The third one that lands freezes them.',
     cost: 20,
@@ -541,6 +549,67 @@ export const BEND_MOVES: Record<BendMoveId, BendMoveDef> = {
     ],
     kata: { clip: 'Kata_Tide', on: 'spout' },
   },
+  'water-wall': {
+    id: 'water-wall',
+    name: 'Water Wall',
+    family: 'water',
+    code: 'W06',
+    note: 'A standing sheet of water that closes up again after every hit. Press again, and it rolls over them.',
+    cost: 15,
+    cooldown: 4,
+    stride: 0.5,
+    plans: [
+      { clip: 'water.ring', frames: 52, rate: 1.4, marks: [['gather', 8], ['rise', 14]], cancel: 27, aim: 13 },
+    ],
+    kata: { clip: 'Kata_WaterWall', on: 'rise' },
+  },
+  'water-whip': {
+    id: 'water-whip',
+    name: 'Water Whip',
+    family: 'water',
+    code: 'W07',
+    note: 'A quick lash all across the front. It pulls them in.',
+    cost: 8,
+    cooldown: 0.9,
+    stride: 0.6,
+    plans: [
+      {
+        clip: 'water.whip.1', frames: 28, rate: 1.15, marks: [['gather', 3], ['lash', 10]], cancel: 19, aim: 9,
+        path: [[1, 0, 0, 0, 0], [6, 0.05, 0, 0, 0], [12, 0.26, 0, 0, 0], [28, 0.3, 0, 0, 0]],
+      },
+    ],
+    kata: { clip: 'Kata_WaterJet', on: 'lash' },
+  },
+  // ---- Ice (on Water's buttons, in the ice stance) --------------------------------------------------------------
+  'frost-nova': {
+    id: 'frost-nova',
+    name: 'Frost Nova',
+    family: 'ice',
+    code: 'I03',
+    note: 'Ice breaks out of the ground all round, and runs on at them from beyond your own wall.',
+    cost: 13,
+    cooldown: 3.6,
+    stride: 0.35,
+    plans: [
+      { clip: 'ice.nova', frames: 52, rate: 1.65, marks: [['gather', 6], ['burst', 30]], cancel: 42, aim: 24 },
+    ],
+    kata: { clip: 'Kata_GroundWave', on: 'burst' },
+  },
+  'ice-prison': {
+    id: 'ice-prison',
+    name: 'Ice Prison',
+    family: 'ice',
+    code: 'I04',
+    note: 'Frost gathers under their feet, then the ice closes round whoever still stands there.',
+    cost: 22,
+    cooldown: 7,
+    stride: 0.35,
+    strideTo: 'freeze',
+    plans: [
+      { clip: 'ice.prison', frames: 54, rate: 1.15, marks: [['gather', 4], ['swirl', 10], ['freeze', 28]], cancel: 38, aim: 10 },
+    ],
+    kata: { clip: 'Kata_IcePrison', on: 'freeze' },
+  },
   // on the Tidal Rush button (or Jump) while held in ice or stunned
   'break-free': {
     id: 'break-free',
@@ -574,22 +643,24 @@ export const BEND_MOVES: Record<BendMoveId, BendMoveDef> = {
   ...FIRE_AIR_MOVES,
 }
 
-/** The moves in button order: Earth, Stone, Water, four each and a fifth of Stone and of Water. */
+/** The moves in button order: Earth's four, Stone's five, then Water's five and Ice's four on the same buttons. */
 export const BEND_ORDER: readonly BendMoveId[] = [
   'splitstone', 'stone-wall', 'slab-shot', 'rock-gauntlets',
   'earth-block', 'mountain-spikes', 'stone-ride', 'dodge', 'stone-kick',
-  'water-jet', 'ice-wall', 'ice-spikes', 'tidal-rush', 'water-spout',
+  'water-jet', 'water-wall', 'water-whip', 'tidal-rush', 'water-spout',
+  // (each of Ice's lies on the button of the Water move above it: the walls share one)
+  'ice-spikes', 'ice-wall', 'frost-nova', 'ice-prison',
 ]
 
-export const FAMILY_ORDER: readonly BendFamily[] = ['earth', 'stone', 'water']
+export const FAMILY_ORDER: readonly BendFamily[] = ['earth', 'stone', 'water', 'ice']
 
 export const FAMILY_NAME: Record<BendFamily, string> = {
-  earth: 'Earth', stone: 'Stone', water: 'Water', fist: 'Fists', kick: 'Kicks', blaze: 'Blaze', gust: 'Gusts', wind: 'Kicks', storm: 'Storm',
+  earth: 'Earth', stone: 'Stone', water: 'Water', ice: 'Ice', fist: 'Fists', kick: 'Kicks', blaze: 'Blaze', spark: 'Lightning', gust: 'Gusts', wind: 'Kicks', storm: 'Storm', sky: 'Sky',
 }
 
 /**
- * What a bender has under the fingers: three groups of four, five and five moves, always on the same keys. Earth and
- * Water share the first kit (stone against water: both have all fourteen), Fire and Air have their own.
+ * What a bender has under the fingers: groups of four, five and five moves, always on the same keys, and four more on
+ * the last group's keys in their other stance. Earth and Water share the first kit, Fire and Air have their own.
  */
 export type BendKitId = 'stone' | 'fire' | 'air'
 export interface BendButtons {
@@ -599,24 +670,26 @@ export interface BendButtons {
 export const BEND_KITS: Record<BendKitId, BendButtons> = {
   stone: { families: FAMILY_ORDER, order: BEND_ORDER },
   fire: {
-    families: ['fist', 'kick', 'blaze'],
+    families: ['fist', 'kick', 'blaze', 'spark'],
     order: [
       'fire-jabs', 'fire-whip', 'fire-ball', 'fire-wall',
       'fire-roundhouse', 'fire-axe', 'fire-dash', 'dodge', 'fire-spin',
-      'fire-lightning', 'fire-combustion', 'fire-hover', 'fire-barrage', 'fire-finisher',
+      'fire-arc', 'fire-combustion', 'fire-hover', 'fire-barrage', 'fire-finisher',
+      'fire-lightning', 'fire-static', 'fire-chain', 'fire-thunder',
     ],
   },
   air: {
-    families: ['gust', 'wind', 'storm'],
+    families: ['gust', 'wind', 'storm', 'sky'],
     order: [
       'air-push', 'air-vacuum', 'air-blade', 'air-shield',
       'air-crescent', 'air-butterfly', 'air-scooter', 'dodge', 'air-double',
       'air-deflect', 'air-glide', 'air-leap', 'air-tunnel', 'air-hurricane',
+      'air-volley', 'air-wall', 'air-cyclone', 'air-updraft',
     ],
   },
 }
-/** How many moves each group has: the first four, then five and five. */
-const GROUPS = [0, 4, 9, 14]
+/** Where each group begins: four moves, five and five, and the other stance's four. */
+const GROUPS = [0, 4, 9, 14, 18]
 
 export const kitFor = (el: string): BendKitId => (el === 'fire' || el === 'air' ? el : 'stone')
 const kitWith = (f: BendFamily): BendButtons => Object.values(BEND_KITS).find((k) => k.families.includes(f))!
@@ -627,6 +700,34 @@ export function familyMoves(f: BendFamily): BendMoveId[] {
   const i = kit.families.indexOf(f)
   return kit.order.slice(GROUPS[i], GROUPS[i + 1])
 }
+
+/** The walls: with one standing, the same button sends it off at the foe. */
+export const WALL_MOVES: readonly BendMoveId[] = ['stone-wall', 'water-wall', 'ice-wall', 'fire-wall', 'air-wall']
+
+/** Whether a move is made of water or ice. */
+export function isWet(id: BendMoveId): boolean {
+  const f = BEND_MOVES[id].family
+  return f === 'water' || f === 'ice'
+}
+
+/** The two stances of a kit, the one a fight begins in first. */
+export const stancesOf = (kit: BendButtons): [BendStance, BendStance] => [kit.families[2] as BendStance, kit.families[3] as BendStance]
+
+/** The stance a move belongs to, or null: the first two groups have no say in it. */
+export function stanceOf(id: BendMoveId): BendStance | null {
+  const f = BEND_MOVES[id].family
+  return id !== 'break-free' && Object.values(BEND_KITS).some((k) => k.families.indexOf(f) >= 2) ? (f as BendStance) : null
+}
+
+/** The move on the same place of the other stance's buttons as this one is on its own (the first stance's fifth has none). */
+export function inStance(id: BendMoveId, stance: BendStance): BendMoveId | null {
+  const own = stanceOf(id)
+  if (!own || own === stance || !kitWith(own).families.includes(stance)) return id
+  return familyMoves(stance)[familyMoves(own).indexOf(id)] ?? null
+}
+
+/** The buttons that also tear free of the ice: the fourth of the last group, in either stance. */
+export const freeOf = (kit: BendButtons): [BendMoveId, BendMoveId] => [kit.order[12], kit.order[17]]
 
 /** The moves that ride something: the slab of rock, the ball of wind. */
 export const isRide = (id: BendMoveId | null): boolean => id === 'stone-ride' || id === 'air-scooter'

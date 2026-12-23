@@ -7,6 +7,7 @@
 
 import * as THREE from 'three'
 import type { BendBodies, BendKit, BendLook } from './bending-look.ts'
+import { BEND_KITS, stanceOf } from './bending-moves.ts'
 import { SHAPE_N, STREAM_N } from './bending-fireair-world.ts'
 import { endShare, riseShare, type BendFx, type BendThing } from './bending-world.ts'
 import { blast } from './impact-visuals.ts'
@@ -116,7 +117,7 @@ const FRAG = /* glsl */ `
     else gl_FragColor = vec4(mix(vec3(0.72, 0.86, 0.9), vec3(1.0), k) * a, a * 0.85);
   }`
 
-const COUNT = [40, 22, 8, 34] as const
+const COUNT = [40, 22, 8, 120] as const
 const [BALL, CRESCENT, CURTAIN, TUBE] = [0, 1, 2, 3]
 
 /** A flat crescent in the ground plane: its cutting edge ahead (+Z), its tips out to the sides and back. */
@@ -193,6 +194,21 @@ interface Flare {
   sweep: number
 }
 
+/** One flash of lightning between two places, gone again in a moment. */
+interface Zap {
+  ax: number
+  ay: number
+  az: number
+  bx: number
+  by: number
+  bz: number
+  thick: number
+  t: number
+  life: number
+}
+/** The moves made of lightning, not flame. */
+const SPARKS = new Set<string>(BEND_KITS.fire.order.filter((id) => stanceOf(id) === 'spark'))
+
 /** The seams of a bolt of lightning, and how far they stray (m). */
 const BOLT = { parts: 9, stray: 0.42 }
 
@@ -200,6 +216,7 @@ export class BendFlowVisuals implements BendLook {
   private readonly mat: THREE.ShaderMaterial
   private readonly shapes: Shape[]
   private readonly flares: Flare[] = []
+  private readonly zaps: Zap[] = []
   private readonly owed = new Map<number, number>()
   private share = 0.75
   private drawn = 0
@@ -238,7 +255,7 @@ export class BendFlowVisuals implements BendLook {
   }
 
   clear(): void {
-    this.flares.length = 0
+    this.flares.length = this.zaps.length = 0
     this.owed.clear()
     for (const s of this.shapes) {
       s.begin()
@@ -277,6 +294,8 @@ export class BendFlowVisuals implements BendLook {
     const sin = Math.sin(e.yaw)
     const cos = Math.cos(e.yaw)
     const { fx, smoke, fire, air } = this.kit
+    // (a Ground Pound says by its number which stance it came down in)
+    if (hot && (SPARKS.has(e.move) || (e.move === 'ground-pound' && e.n === 1)) && this.spark(e, g, y, sin, cos)) return
     switch (e.type) {
       case 'gather':
         for (const hand of ['handL', 'handR'] as const) {
@@ -342,7 +361,9 @@ export class BendFlowVisuals implements BendLook {
         }
         return
       case 'rise':
-        if (e.kind === 'firewall') {
+        if (e.kind === 'firewall' && !hot) {
+          for (const k of [-0.7, 0, 0.7]) air.burst(e.x + cos * k * e.size, e.z - sin * k * e.size, 2, 5, 4, 5)
+        } else if (e.kind === 'firewall') {
           fire.flash(e.x, y + 1, e.z, 9, 12)
           for (const k of [-0.7, 0, 0.7]) fire.scorchAt(e.x + cos * k * e.size, e.z - sin * k * e.size, 0.9)
         } else if (!hot) air.burst(e.x, e.z, 4, 8, 6, 8)
@@ -384,6 +405,55 @@ export class BendFlowVisuals implements BendLook {
       air.ripple(e.x, y, e.z, 'gust', 0.7 + e.size * 0.5)
       for (let i = this.many(4 + 5 * e.size); i > 0; i--) air.leaf(e.x + rand(0.5), y + rand(0.5), e.z + rand(0.5), sin * 8 + rand(2), 1, cos * 8 + rand(2))
     }
+  }
+
+  /** What a move of lightning shows instead of flames; false: the same as fire. */
+  private spark(e: BendFx, g: number, y: number, sin: number, cos: number): boolean {
+    const { fx, fire } = this.kit
+    const burst = (x: number, h: number, z: number, n: number): void => {
+      for (let i = this.many(n); i > 0; i--) fx.spark(x, h, z, rand(6), 1 + Math.random() * 4, rand(6), g)
+      fire.flash(x, h, z, 14, 14)
+    }
+    if (e.type === 'launch' && e.kind === 'updraft') {
+      // down out of the sky, and out over the ground
+      for (let i = 0; i < 3; i++) this.zap(e.x + rand(1.5), g + 13, e.z + rand(1.5), e.x, g, e.z, i ? 0.05 : 0.15, 0.32)
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * TAU + e.yaw
+        this.zap(e.x, g + 0.1, e.z, e.x + Math.sin(a) * 1.9, g + 0.1, e.z + Math.cos(a) * 1.9, 0.03, 0.3)
+      }
+      blast('fire', e.x, g + 0.05, e.z, 0.8, 0.5)
+      fire.scorchAt(e.x, e.z, 1.5)
+      burst(e.x, g + 0.4, e.z, 34)
+      return true
+    }
+    if (e.type === 'swing') {
+      const bx = e.x - sin * e.size * 0.5, bz = e.z - cos * e.size * 0.5
+      for (let i = -2; i <= 2; i++) {
+        const a = e.yaw + i * 0.5
+        this.zap(bx + sin * 0.6, y, bz + cos * 0.6, bx + Math.sin(a) * e.size, y + rand(0.4), bz + Math.cos(a) * e.size, i ? 0.035 : 0.055, 0.26)
+      }
+      burst(e.x, y, e.z, 20)
+      return true
+    }
+    if (e.type === 'slam') {
+      for (let i = 0; i < 9; i++) {
+        const a = (i / 9) * TAU + e.yaw
+        this.zap(e.x + Math.sin(a) * 0.4, g + 0.5, e.z + Math.cos(a) * 0.4, e.x + Math.sin(a) * e.size, g + 0.15, e.z + Math.cos(a) * e.size, 0.045, 0.3)
+      }
+      burst(e.x, g + 0.5, e.z, 34)
+      return true
+    }
+    if (e.type === 'hit') {
+      for (let i = 0; i < 3; i++) this.zap(e.x, y, e.z, e.x + rand(1), y + rand(1), e.z + rand(1), 0.025, 0.2)
+      burst(e.x, y, e.z, 12)
+      return true
+    }
+    return false
+  }
+
+  private zap(ax: number, ay: number, az: number, bx: number, by: number, bz: number, thick: number, life: number): void {
+    if (this.zaps.length > 16) this.zaps.shift()
+    this.zaps.push({ ax, ay, az, bx, by, bz, thick, t: 0, life })
   }
 
   /** The ground answers a landing or a sweep. */
@@ -452,6 +522,13 @@ export class BendFlowVisuals implements BendLook {
       const m = this.at(f.x, f.y, f.z, f.yaw + f.sweep * (u - 0.4), 0, f.roll, size, f.shape === CRESCENT ? size : size, size)
       this.shapes[f.shape].add(m, f.el, 1, f.seed, 1, 1, 0, u * u)
     }
+    for (let i = this.zaps.length - 1; i >= 0; i--) {
+      const z = this.zaps[i]
+      z.t += dt
+      const u = z.t / z.life
+      if (u >= 1) this.zaps.splice(i, 1)
+      else this.jag(z.ax, z.ay, z.az, z.bx, z.by, z.bz, z.thick * (1 - u * 0.6), 1 - u * u)
+    }
     for (const s of this.shapes) s.end()
     this.drawn = live
     if (this.owed.size > 80) this.owed.clear()
@@ -473,7 +550,7 @@ export class BendFlowVisuals implements BendLook {
     const { fx, smoke, air } = this.kit
     const y = g + t.y
     const hot = t.el === 'fire'
-    const sharp = t.move === 'air-blade' || t.move === 'air-crescent' || t.move === 'fire-whip' || (t.move === 'fire-ball' && t.y < 0.8)
+    const sharp = t.move === 'air-blade' || t.move === 'air-crescent' || t.move === 'fire-whip' || t.move === 'fire-arc' || t.move === 'air-volley' || (t.move === 'fire-ball' && t.y < 0.8)
     const seed = t.id * 1.7
     if (sharp) {
       const size = t.r * (hot ? 2.1 : 1.9)
@@ -553,6 +630,22 @@ export class BendFlowVisuals implements BendLook {
     } else for (const u of [0.35, 0.75]) air.pocket(from.x + dx * u, from.y, from.z + dz * u, wide * 0.8, 0.8)
   }
 
+  /** A crooked line of light, another one each frame. */
+  private jag(ax: number, ay: number, az: number, bx: number, by: number, bz: number, thick: number, alpha: number): void {
+    const parts = 5
+    const stray = Math.min(0.5, Math.hypot(bx - ax, by - ay, bz - az) * 0.12)
+    let x = ax, y = ay, z = az
+    for (let i = 1; i <= parts; i++) {
+      const u = i / parts
+      const s = i === parts ? 0 : stray
+      const nx = ax + (bx - ax) * u + rand(s), ny = ay + (by - ay) * u + rand(s), nz = az + (bz - az) * u + rand(s)
+      this.link(x, y, z, nx, ny, nz, thick, alpha)
+      x = nx
+      y = ny
+      z = nz
+    }
+  }
+
   private link(ax: number, ay: number, az: number, bx: number, by: number, bz: number, thick: number, alpha: number): void {
     const dx = bx - ax, dy = by - ay, dz = bz - az
     const len = Math.hypot(dx, dy, dz) || 1e-3
@@ -560,7 +653,8 @@ export class BendFlowVisuals implements BendLook {
   }
 
   private wall(t: BendThing, gone: number, dt: number): void {
-    const { fx, smoke, fire } = this.kit
+    const { fx, smoke, fire, air } = this.kit
+    const hot = t.el === 'fire'
     const up = riseShare(t) * (1 - gone * 0.6)
     const sin = Math.sin(t.yaw), cos = Math.cos(t.yaw)
     const moving = t.vx * t.vx + t.vz * t.vz > 0
@@ -568,9 +662,23 @@ export class BendFlowVisuals implements BendLook {
     for (let i = 0; i < 3; i++) {
       const off = (i - 1) * 0.28
       const x = t.x + sin * off, z = t.z + cos * off
-      this.shapes[CURTAIN].add(this.at(x, surfaceAt(x, z) - 0.08, z, t.yaw, moving ? 0.22 : 0, 0, t.half * (1 + (i === 1 ? 0.06 : -0.04)), t.high * 1.25 * up * (i === 1 ? 1 : 0.8), 1), 0, 1 - gone, t.id + i * 13, 1, 1, 0, gone)
+      this.shapes[CURTAIN].add(this.at(x, surfaceAt(x, z) - 0.08, z, t.yaw, moving ? 0.22 : 0, 0, t.half * (1 + (i === 1 ? 0.06 : -0.04)), t.high * 1.25 * up * (i === 1 ? 1 : 0.8), 1), hot ? 0 : 1, 1 - gone, t.id + i * 13, 1, 1, 0, gone)
     }
     if (gone > 0) return
+    if (!hot) {
+      // a storm that stands still: it runs along itself, and up
+      const way = Math.sin(this.time * 2 + t.id) > 0 ? 1 : -1
+      for (let i = this.due(t, dt, 90); i > 0; i--) {
+        const o = rand(t.half)
+        const x = t.x + cos * o, z = t.z - sin * o
+        const y = surfaceAt(x, z) + Math.random() * t.high
+        const vx = cos * way * 7 + t.vx * 0.5, vz = -sin * way * 7 + t.vz * 0.5
+        if (i % 3) smoke.mist(x, y, z, vx, 1.2, vz, 0.42, 14)
+        else air.leaf(x, y, z, vx, 1.6, vz)
+      }
+      for (const k of [-0.6, 0, 0.6]) air.pocket(t.x + cos * k * t.half, surfaceAt(t.x, t.z) + 1.3, t.z - sin * k * t.half, 0.8, 0.9)
+      return
+    }
     for (let i = this.due(t, dt, 80); i > 0; i--) {
       const o = rand(t.half)
       const x = t.x + cos * o, z = t.z - sin * o
@@ -585,12 +693,20 @@ export class BendFlowVisuals implements BendLook {
 
   private whirl(t: BendThing, g: number, gone: number, dt: number): void {
     const hot = t.el === 'fire'
+    const spark = SPARKS.has(t.move)
     const up = riseShare(t)
     const r = t.r * (0.7 + 0.3 * up) * (1 + gone * 0.7)
-    const a = (hot ? 0.75 : 0.95) * up
+    const a = (spark ? 0.3 : hot ? 0.75 : 0.95) * up
     for (let i = 0; i < 2; i++)
       this.shapes[TUBE].add(this.at(t.x, g + t.y - 0.05, t.z, 0, -Math.PI / 2, 0, 1, 1, t.high * up * (1 + i * 0.12)), hot ? 0 : 1, a, t.id + i * 9, r * (0.8 + i * 0.12), r * (1.05 + i * 0.12), i ? -6 : 8, gone)
     if (gone > 0) return
+    if (spark) {
+      const w = Math.random() * TAU, v = w + 0.9 + Math.random() * 0.8
+      const y = g + t.y + Math.random() * t.high, o = g + t.y + Math.random() * t.high
+      this.jag(t.x + Math.sin(w) * r, y, t.z + Math.cos(w) * r, t.x + Math.sin(v) * r, o, t.z + Math.cos(v) * r, 0.03, 1)
+      if (this.due(t, dt, 40) > 0) this.kit.fx.spark(t.x + Math.sin(w) * r, y, t.z + Math.cos(w) * r, rand(3), 1 + Math.random() * 2, rand(3), g)
+      return
+    }
     for (let i = this.due(t, dt, hot ? 60 : 36); i > 0; i--) {
       const w = Math.random() * TAU
       const x = t.x + Math.sin(w) * r, z = t.z + Math.cos(w) * r

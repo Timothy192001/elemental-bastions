@@ -26,6 +26,8 @@ export function bendCues(e: BendFx): CueAt[] {
         case 'jet': return [c('hiss', 1)]
         case 'iceline': return [c('crack', e.n === 2 ? 1 : 0.7)]
         case 'spout': return [c('wave', 1), c('splash', 1.3)]
+        case 'whip': return [c('blade', 0.7 * k), c('splash', 0.6, 0.05)]
+        case 'icewall': return e.move === 'water-wall' ? [c('wave', 1.1), c('splash', 0.8, 0.05)] : [c('crack', 1), c('grind', 0.7, 0.04)]
         case 'tide': return [c('wave', 1.4), c('splash', 1.1, 0.06)]
         case 'ride': return [c('grind', 1.1)]
         case 'half': return [c('quake', 0.9), c('groan', 0.9), c('grind', 0.8, 0.04)]
@@ -36,7 +38,7 @@ export function bendCues(e: BendFx): CueAt[] {
     case 'hit':
       if (earth) return [c('quake', 0.5 * k), c('crumble', 0.5 * k)]
       return e.kind === 'iceline' ? [c('shatter', 0.5)] : [c('splash', 0.7 * k)]
-    case 'block': return [earth ? c('crumble', 0.55 * k) : c('crack', 0.5 * k)]
+    case 'block': return [earth ? c('crumble', 0.55 * k) : e.move === 'water-wall' ? c('splash', 0.6 * k) : c('crack', 0.5 * k)]
     case 'break': return k > 0.5 ? [c('quake', 0.5 * k), c('crumble', 0.9 * k)] : [c('crumble', 0.45)]
     case 'crumble': return [c('crumble', 0.5 * k)]
     case 'freeze': return [c('crack', 1)]
@@ -44,7 +46,7 @@ export function bendCues(e: BendFx): CueAt[] {
     case 'splash': return [c('splash', 0.7 * k)]
     case 'spin': return [c('blade', 0.45)]
     case 'crack': return [c('crack', 0.6)]
-    case 'burst': return [c('shatter', 1.2), c('splash', 0.7, 0.03)]
+    case 'burst': return e.kind === 'iceline' ? [c('crack', 1.2), c('quake', 0.5)] : [c('shatter', 1.2), c('splash', 0.7, 0.03)]
   }
 }
 
@@ -61,6 +63,8 @@ function flowCues(e: BendFx, k: number): CueAt[] {
     case 'launch':
       if (e.kind === 'stream') return e.n === 1 ? [c('boom', 1), c('crack', 1.2)] : hot ? [c('ignite', 1.4), c('flame', 1.5, 0.05)] : [c('thump', 0.9), c('rustle', 1.2, 0.05)]
       if (e.kind === 'blastwave') return [c('boom', 1.2), c('fireHit', 1, 0.03)]
+      if (hot && e.kind === 'updraft') return [c('boom', 1.3), c('crack', 1.3)] // a thunderbolt
+      if (e.kind === 'firewall') return hot ? [c('ignite', 1.2), c('flame', 1.1, 0.05)] : [c('thump', 1.1), c('rustle', 1.3, 0.04)]
       if (e.kind === 'twister' || e.kind === 'updraft') return [c('thump', 1.3), c('rustle', 1.2, 0.06)]
       return hot ? [c('ignite', e.n === 1 ? 0.9 : 0.5)] : [c(e.n === 3 || e.n === 2 ? 'blade' : 'thump', 0.8)]
     case 'hit': return hot ? [c('fireHit', 0.7 * k)] : [c('thump', 0.7 * k)]

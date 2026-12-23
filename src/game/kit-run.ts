@@ -95,7 +95,7 @@ const SHEET_H = 2.6
 const WALL_BURY = 2.2
 
 interface Jab { el: ElementId; c: KitUnit; obj: THREE.Object3D; x: number; y: number; z: number; lift: number; dx: number; dz: number; went: number; power: number }
-interface Wall { el: ElementId; c: KitUnit; fx: number; fz: number; t: number; life: number; obj: THREE.Object3D | null; touched: Map<number, number> }
+interface Wall { el: ElementId; c: KitUnit; fx: number; fz: number; t: number; life: number; obj: THREE.Object3D | null; touched: Map<number, number>; /** sent off at the foe: its way, how far it has gone, where it is */ go?: { dx: number; dz: number; went: number; x: number; z: number } }
 interface Buff { armour: number; scooter: number; heal: number; healRate: number; jet: number; jetHit: Set<number> }
 interface Prison { c: KitUnit; v: KitUnit; t: number; life: number }
 interface Pending { at: number; fn: () => void }
@@ -286,7 +286,7 @@ export class KitRunner {
   /** The Bending Wall a fighter has up and whether it stops a blow from (sx, sz); null when none. */
   wallOf(c: KitUnit, sx: number, sz: number): ElementId | null {
     for (const w of this.walls) {
-      if (w.c.id !== c.id) continue
+      if (w.c.id !== c.id || w.go) continue
       if (wallCovers(w.el, w.fx, w.fz, sx - c.x, sz - c.z)) return w.el
     }
     return null
@@ -461,8 +461,8 @@ export class KitRunner {
   /** Bending Wall: up for its element's time in front of the caster (Air: round them). */
   wall(c: KitUnit, el: ElementId, yaw: number): void {
     this.count('wall')
-    for (const w of this.walls) if (w.c.id === c.id) this.dropWall(w)
-    this.walls = this.walls.filter((w) => w.c.id !== c.id)
+    for (const w of this.walls) if (w.c.id === c.id && !w.go) this.dropWall(w)
+    this.walls = this.walls.filter((w) => w.c.id !== c.id || w.go)
     const fx = Math.sin(yaw)
     const fz = Math.cos(yaw)
     // a free shape from the element's pool (none free: the wall still works, unseen)
@@ -505,6 +505,83 @@ export class KitRunner {
     }
   }
 
+  /** Seconds a fighter's own wall has been standing, or -1. */
+  wallUp(id: number): number {
+    const w = this.walls.find((o) => o.c.id === id && !o.go)
+    return w && w.life - w.t > 0.3 ? w.t : -1
+  }
+
+  /** The second stage: the wall they have standing is sent off along `yaw`, over everyone in its way. */
+  launchWall(c: KitUnit, yaw: number): boolean {
+    const w = this.walls.find((o) => o.c.id === c.id && !o.go)
+    if (!w) return false
+    this.count('wallLaunch')
+    const dx = Math.sin(yaw)
+    const dz = Math.cos(yaw)
+    const ahead = w.el === 'air' ? 0.6 : wallAhead()
+    const x = w.el === 'earth' && w.obj ? w.obj.position.x : c.x + w.fx * ahead
+    const z = w.el === 'earth' && w.obj ? w.obj.position.z : c.z + w.fz * ahead
+    w.go = { dx, dz, went: 0, x, z }
+    w.fx = dx
+    w.fz = dz
+    w.touched.clear()
+    const g = heightAt(x, z)
+    blast(w.el, x, g + 0.8, z, 0.7)
+    this.host.shake(x, z, w.el === 'earth' ? 0.4 : 0.2)
+    if (w.el === 'earth') this.f.earth.crack(x, z, 2.2, yaw)
+    this.f.audio.elementCues(ELEMENT_SFX[w.el].forward.cast, 1)
+    return true
+  }
+
+  /** One tick of a wall on its way; true when it is over. */
+  private stepLaunched(w: Wall, dt: number): boolean {
+    const L = KIT.launch
+    const go = w.go!
+    const step = L.speed * dt
+    const lx = go.x
+    const lz = go.z
+    go.x += go.dx * step
+    go.z += go.dz * step
+    go.went += step
+    const g = heightAt(go.x, go.z)
+    const half = wallHalf()
+    const over = go.went >= L.range
+    for (const o of this.foes(w.c)) {
+      if (w.touched.has(o.id) || o.mv.y > 2) continue
+      if (!wallTouches(o.x - go.x, o.z - go.z, go.dx, go.dz, o.radius) && !wallTouches(o.x - lx, o.z - lz, go.dx, go.dz, o.radius)) continue
+      w.touched.set(o.id, this.time)
+      this.hit(o, w.c, L.damage[w.el], { knock: L.knock[w.el], launch: L.launch[w.el], burn: w.el === 'fire' ? 1.5 : 0, slow: w.el === 'water' ? 1 : 0, from: { x: o.x - go.dx * 2, z: o.z - go.dz * 2 } })
+      if (!this.host.far(o.x, o.z)) blast(w.el, o.x, heightAt(o.x, o.z) + 0.9, o.z, 0.6)
+    }
+    if (w.obj) {
+      // (the pooled sheet and shield are made round their caster: their middle stays that far behind)
+      const back = w.el === 'water' && !constructOn() ? wallAhead() : 0
+      const sink = Math.max(0, (go.went - L.range * 0.85) / (L.range * 0.15))
+      if (w.el === 'earth') w.obj.position.set(go.x, g - this.wallBury() * sink, go.z)
+      else if (w.el === 'water') w.obj.position.set(go.x - go.dx * back, g - SHEET_H * (constructOn() ? tall('sheet') : 1) * sink, go.z - go.dz * back)
+      else {
+        w.obj.position.set(go.x, g + 1, go.z)
+        w.obj.scale.setScalar(1 - 0.7 * sink)
+      }
+      if (w.el === 'air') w.obj.rotation.y += dt * 9
+      else w.obj.rotation.y = Math.atan2(go.dx, go.dz) + (w.el === 'water' && !constructOn() ? Math.PI : 0)
+    }
+    if (!this.host.far(go.x, go.z)) {
+      for (let k = 0; k < 6; k++) {
+        const s = rnd(half)
+        const x = go.x + go.dz * s
+        const z = go.z - go.dx * s
+        if (w.el === 'fire') this.f.fx.flame(x, g + 0.2 + Math.random() * 0.8, z, go.dx * 6, 2.4 + Math.random() * 2.4, go.dz * 6, 0.45, 18 + Math.random() * 10)
+        else if (w.el === 'water') this.f.fx.droplet(x, g + 0.3 + Math.random() * 2, z, go.dx * 6, 2, go.dz * 6, g)
+        else if (w.el === 'air' && k < 3) this.f.air.leaf(x, g + 0.3 + Math.random() * 1.8, z, go.dx * 9, 1.5, go.dz * 9)
+      }
+      if (w.el === 'earth') this.f.earth.dustBurst(go.x, go.z, 2, half * 0.8)
+      this.host.pressGrass(go.x, go.z, 0.9)
+    }
+    if (over) blast(w.el, go.x, g + 0.8, go.z, 0.9)
+    return over
+  }
+
   private dropWall(w: Wall): void {
     if (w.obj) w.obj.visible = false
   }
@@ -518,6 +595,13 @@ export class KitRunner {
     for (let i = this.walls.length - 1; i >= 0; i--) {
       const w = this.walls[i]
       w.t += dt
+      if (w.go) {
+        if (this.stepLaunched(w, dt)) {
+          this.dropWall(w)
+          this.walls.splice(i, 1)
+        }
+        continue
+      }
       const c = w.c
       if (!c.alive || w.t >= w.life) {
         this.dropWall(w)

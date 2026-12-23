@@ -116,7 +116,7 @@ const at = (id: BendMoveId, c: PlanClip | PlanClip[], mark: BendMark): number =>
 // ---- 4. every plan can be played by the controller: all marks fire, once each and in order, and it lets go in time
 {
   const all: PlanClip[] = (Object.keys(BEND_MOVES) as BendMoveId[]).flatMap((id): PlanClip[] => {
-    const role = { splitstone: 'earth.splitstone', 'stone-wall': 'earth.wall', 'slab-shot': 'earth.slab', 'rock-gauntlets': 'earth.gauntlets', 'earth-block': 'stone.block', 'mountain-spikes': 'stone.spikes', 'stone-ride': 'stone.ride.mount', dodge: 'dodge.spin', 'water-jet': 'water.jet', 'ice-wall': 'ice.wall', 'ice-spikes': 'ice.spikes', 'tidal-rush': 'water.tide.sphere', 'break-free': 'breakfree', 'stone-kick': 'stone.kick', 'water-spout': 'water.spout' }[id as 'dodge'] ?? FIRE_AIR[id as FireAirId].role
+    const role = { splitstone: 'earth.splitstone', 'stone-wall': 'earth.wall', 'slab-shot': 'earth.slab', 'rock-gauntlets': 'earth.gauntlets', 'earth-block': 'stone.block', 'mountain-spikes': 'stone.spikes', 'stone-ride': 'stone.ride.mount', dodge: 'dodge.spin', 'water-jet': 'water.jet', 'ice-wall': 'ice.wall', 'ice-spikes': 'ice.spikes', 'tidal-rush': 'water.tide.sphere', 'break-free': 'breakfree', 'stone-kick': 'stone.kick', 'water-spout': 'water.spout', 'water-wall': 'water.ring', 'water-whip': 'water.whip.1', 'frost-nova': 'ice.nova', 'ice-prison': 'ice.prison' }[id as 'dodge'] ?? FIRE_AIR[id as FireAirId].role
     const c = clip(role as RoleId, 70, { 30: 'fx' })
     return [role in EXTRAS ? { ...c, role: null, extra: role as ExtraId } : c]
   })
@@ -170,10 +170,10 @@ const at = (id: BendMoveId, c: PlanClip | PlanClip[], mark: BendMark): number =>
   const b = book['slab-shot'].next!
   assert.equal(b.clip, 'Forge_earth.boulder')
   assert.deepEqual([markFrame(b, 'rise'), markFrame(b, 'launch')], [9, 35])
-  assert.ok(!seen.includes('earth.boulder') && seen.includes('ice.nova'))
-  const nova = book['ice-wall'].next!
-  assert.equal(nova.clip, 'ice.nova')
-  assert.equal(markFrame(nova, 'burst'), 21)
+  assert.ok(!seen.includes('earth.boulder') && seen.includes('water.tide.surge'))
+  const off = book['ice-wall'].next!
+  assert.equal(off.clip, 'water.tide.surge')
+  assert.equal(markFrame(off, 'push'), 21)
   const barrage = book['ice-spikes'].next!
   assert.equal(barrage.marks.length, 6)
   for (let i = 1; i < 6; i++) assert.ok(barrage.marks[i][1] > barrage.marks[i - 1][1], 'five lines, one after the other')

@@ -12,9 +12,11 @@ import {
   choosePlan,
   defaultPlan,
   markFrame,
+  stanceOf,
   type BendMark,
   type BendMoveId,
   type BendPlan,
+  type BendStance,
   type ClipInfo,
 } from './bending-moves.ts'
 import { BEND_FOLLOW, followWindow, withFollow } from './bending-follow.ts'
@@ -43,6 +45,29 @@ export const BENDING = {
     /** a Break-Free to the side turns the body at most this far (radians) to go the way that is held */
     turn: 0.7,
   },
+  /** Block held: whatever comes from the front is caught on the element. It costs stamina to hold, and more per blow */
+  guard: {
+    drain: 6,
+    /** points of stamina per point of damage it stops */
+    per: 0.6,
+    /** what still comes through, of the damage and of the shove */
+    damage: 0.15,
+    shove: 0.35,
+    /** a blow in the first moments (s) is thrown off altogether, if the guard was down this long before */
+    parry: 0.18,
+    again: 0.4,
+    /** how far round to either side it covers (radians) */
+    half: 1.15,
+    /** the pace that is left behind it */
+    slow: 0.42,
+    /** no stamina left: it is broken, and they stand open this long (s) */
+    broken: 0.8,
+    /** what a parried fist costs its owner (s) */
+    parried: 0.55,
+  },
+  /** riding the element in the air (Jump held) costs this much a second; landing a Ground Pound costs that much */
+  ride: 15,
+  pound: 12,
   chill: {
     /** ice hits it takes to freeze */
     toFreeze: 3,
@@ -98,6 +123,14 @@ export interface BendState {
   grace: number
   /** untouchable until this runs out (just burst free) */
   safe: number
+  /** what the last group's buttons bend now: Water or Ice, Blaze or Lightning, Storm or Sky */
+  stance: BendStance
+  /** seconds Block has been up, or -1; whether it still throws the first blow off; and seconds since it was down last */
+  guard: number
+  crisp: boolean
+  lowered: number
+  /** broken: no guard until this runs out */
+  open: number
 }
 
 /** The plans for a body with these clips; a move without a clip keeps its first plan's timing. */
@@ -121,13 +154,13 @@ export function newBend(book: PlanBook = planBook()): BendState {
   return {
     book, id: null, plan: null, follow: false, frame: 1, next: 0, yaw: 0, dirX: 0, dirZ: 0, mirrored: false, serial: 0,
     stamina: BENDING.stamina.max, rest: 9, cd, want: null, wantT: 0, wantX: 0, wantZ: 0, denied: null, deniedT: 9,
-    frozen: 0, chill: 0, chillT: 0, grace: 0, safe: 0,
+    frozen: 0, chill: 0, chillT: 0, grace: 0, safe: 0, stance: 'water', guard: -1, crisp: false, lowered: 9, open: 0,
   }
 }
 
-/** A new round: everything full and ready. The body's plans stay. */
+/** A new round: everything full and ready. The body's plans and the stance stay. */
 export function resetBend(s: BendState): void {
-  Object.assign(s, newBend(s.book), { serial: s.serial })
+  Object.assign(s, newBend(s.book), { serial: s.serial, stance: s.stance })
 }
 
 /** Whether the move under way has passed the frame that lets go of the fighter. */
@@ -175,6 +208,12 @@ export interface BendCtx {
   stun: number
   /** the round is on and the fighter is alive */
   live: boolean
+  /** Block is held */
+  guard?: boolean
+  /** riding their element through the air */
+  riding?: boolean
+  /** the moves whose own wall stands: pressed now, they send it off (`readyWalls` in bending-world.ts) */
+  walls?: readonly BendMoveId[]
 }
 
 /** Whether the fighter is held: only the Break-Free works. */
@@ -200,6 +239,30 @@ export function followNow(s: BendState): BendPlan | null {
   return s.frame >= from && s.frame <= to ? next : null
 }
 
+/** What a wall's button does while that wall stands, however long ago it was raised: the plan that sends it off. */
+export function launchNow(s: BendState, id: BendMoveId, ctx: BendCtx): BendPlan | null {
+  return ctx.walls?.includes(id) ? s.book[id].next ?? null : null
+}
+
+/** Whether Block is up. */
+export const guarding = (s: BendState): boolean => s.guard >= 0
+
+/** A blow met the guard: its stamina goes. Returns whether that broke it. */
+export function guardTakes(s: BendState, damage: number): boolean {
+  s.stamina = Math.max(0, s.stamina - damage * BENDING.guard.per)
+  s.crisp = false
+  if (s.stamina > 0) return false
+  lower(s)
+  s.open = BENDING.guard.broken
+  return true
+}
+
+function lower(s: BendState): void {
+  if (s.guard >= 0) s.lowered = 0
+  s.guard = -1
+  s.crisp = false
+}
+
 /**
  * A move's button went down. The press is kept for `BENDING.buffer` seconds and goes off as soon as it can.
  * (x, z) is the way the stick points (a world direction; 0, 0 = none), used by the Dodge and the Break-Free.
@@ -209,10 +272,14 @@ export function press(s: BendState, id: BendMoveId, x = 0, z = 0): void {
   s.wantT = 0
   s.wantX = x
   s.wantZ = z
+  // (at the press: a move that waits its turn must not turn the stance back once the player has changed it again)
+  s.stance = stanceOf(id) ?? s.stance
 }
 
 function begin(s: BendState, id: BendMoveId, yaw: number, next: BendPlan | null): void {
   const cost = next ? next.cost ?? 0 : costOf(s, id)
+  const again = s.id === id
+  lower(s)
   s.id = id
   s.plan = next ?? s.book[id]
   s.follow = !!next
@@ -221,7 +288,7 @@ function begin(s: BendState, id: BendMoveId, yaw: number, next: BendPlan | null)
   s.yaw = yaw
   s.serial++
   s.stamina = Math.max(0, s.stamina - cost)
-  s.cd[id] = cooldownOf(s, id)
+  if (!next || again) s.cd[id] = cooldownOf(s, id) // (a wall sent off later costs no new wait)
   s.rest = 0
   s.mirrored = false
   if (id === 'break-free' && s.plan.dash && Math.hypot(s.wantX, s.wantZ) > 0.3) {
@@ -282,6 +349,8 @@ export function stepBend(s: BendState, dt: number, ctx: BendCtx, yaw: number, ou
   }
   s.grace = Math.max(0, s.grace - dt)
   s.safe = Math.max(0, s.safe - dt)
+  s.open = Math.max(0, s.open - dt)
+  s.lowered += dt
   if (s.chillT > 0) {
     s.chillT -= dt
     if (s.chillT <= 0) s.chill = 0
@@ -292,6 +361,7 @@ export function stepBend(s: BendState, dt: number, ctx: BendCtx, yaw: number, ou
   }
   if (!ctx.live) {
     s.want = null
+    lower(s)
     if (s.id) {
       out.cut = s.id
       drop(s)
@@ -313,12 +383,14 @@ export function stepBend(s: BendState, dt: number, ctx: BendCtx, yaw: number, ou
   if (s.want) {
     const id = s.want
     // the same button again, while the blow goes out: on into the follow-up (no waiting, only its stamina)
-    const next = id === s.id ? followNow(s) : null
-    const why = !next ? denies(s, id, ctx) : ctx.stun > 0 ? 'held' : s.stamina < (next.cost ?? 0) ? 'stamina' : null
-    const free = !!next || released(s) || (id === 'break-free' && s.id !== 'break-free')
+    // ... and a wall's button while the wall stands, whenever that is: off it goes
+    const flow = id === s.id ? followNow(s) : null
+    const next = flow ?? launchNow(s, id, ctx)
+    const why = !next ? denies(s, id, ctx) : ctx.stun > 0 || isHeld(s, ctx) ? 'held' : s.stamina < (next.cost ?? 0) ? 'stamina' : !ctx.grounded ? 'air' : null
+    const free = !!flow || released(s) || (id === 'break-free' && s.id !== 'break-free')
     const cut = !free && id === 'dodge' && BENDING.dodgeCut && s.id !== 'dodge' && !committed(s)
     if (!why && (free || cut)) {
-      if (s.id && !next) out.cut = s.id // (a follow-up keeps what the hands already hold)
+      if (s.id && !flow) out.cut = s.id // (a follow-up keeps what the hands already hold)
       begin(s, id, yaw, next)
       out.followed = !!next
       s.want = null
@@ -333,6 +405,32 @@ export function stepBend(s: BendState, dt: number, ctx: BendCtx, yaw: number, ou
         s.deniedT = 0
       }
     }
+  }
+
+  // Block: up as soon as the hands are free, for as long as it is held and there is stamina for it
+  if (ctx.guard && ctx.grounded && ctx.stun <= 0 && s.frozen <= 0 && s.open <= 0 && released(s) && s.stamina > 0) {
+    if (s.guard < 0) {
+      if (s.id) {
+        out.cut = s.id
+        drop(s)
+      }
+      s.guard = 0
+      s.crisp = s.lowered >= BENDING.guard.again
+    } else s.guard += dt
+    if (s.guard > BENDING.guard.parry) s.crisp = false
+    s.stamina = Math.max(0, s.stamina - BENDING.guard.drain * dt)
+    s.rest = 0
+    if (s.stamina <= 0) {
+      lower(s)
+      s.open = BENDING.guard.broken
+    }
+    return out
+  }
+  if (s.guard >= 0) lower(s)
+  if (ctx.riding) {
+    s.stamina = Math.max(0, s.stamina - BENDING.ride * dt)
+    s.rest = 0
+    return out
   }
 
   // stamina comes back between moves
@@ -383,6 +481,7 @@ export function chillBy(s: BendState, n: number): boolean {
   s.chill = 0
   s.chillT = 0
   s.frozen = BENDING.held.freeze
+  lower(s)
   if (s.id && s.id !== 'break-free') drop(s)
   s.want = null
   return true
@@ -416,10 +515,14 @@ export interface BendHudState {
   moves: { id: BendMoveId; cd: number; seconds: number; ready: boolean; dear: boolean; next: string | null }[]
   /** the name of what is under way */
   doing: string | null
+  stance: BendStance
+  /** Block is up */
+  guard: boolean
 }
 
 export function hudState(s: BendState, ctx: BendCtx, order: readonly BendMoveId[] = BEND_ORDER): BendHudState {
   const held = s.frozen > 0 ? 'ice' : ctx.stun >= BENDING.held.stun ? 'stun' : null
+  const launch = (id: BendMoveId): boolean => !held && s.stamina >= (launchNow(s, id, ctx)?.cost ?? Infinity)
   const follows = !held && s.stamina >= (followNow(s)?.cost ?? Infinity)
   return {
     stamina: s.stamina / BENDING.stamina.max,
@@ -429,13 +532,18 @@ export function hudState(s: BendState, ctx: BendCtx, order: readonly BendMoveId[
     denied: s.denied,
     deniedT: s.deniedT,
     doing: s.id ? (s.follow ? BEND_FOLLOW[s.id]?.name : undefined) ?? BEND_MOVES[s.id].name : null,
-    moves: order.map((id) => ({
-      id,
-      next: id === s.id && follows ? BEND_FOLLOW[id]?.name ?? null : null,
-      cd: cooldownShare(s, id),
-      seconds: s.cd[id],
-      ready: s.cd[id] <= 0 && s.stamina >= costOf(s, id),
-      dear: s.stamina < costOf(s, id),
-    })),
+    stance: s.stance,
+    guard: guarding(s),
+    moves: order.map((id) => {
+      const go = launch(id)
+      return {
+        id,
+        next: go || (id === s.id && follows) ? BEND_FOLLOW[id]?.name ?? null : null,
+        cd: go ? 0 : cooldownShare(s, id),
+        seconds: go ? 0 : s.cd[id],
+        ready: go || (s.cd[id] <= 0 && s.stamina >= costOf(s, id)),
+        dear: !go && s.stamina < costOf(s, id),
+      }
+    }),
   }
 }

@@ -65,6 +65,9 @@ interface Slot {
   owed: number
   /** the ground across a wall, at four places */
   g: Float32Array
+  /** where a wall came up */
+  atX: number
+  atZ: number
   /** seconds since it was last struck */
   hurt: number
   /** a wave: how far in front of its middle the cover stands that has stopped it (99 = none) */
@@ -165,7 +168,7 @@ export class BendWaterVisuals implements BendLook {
     this.specks = new Specks(scene, this.shared, MAX.specks)
     this.iceShade = new THREE.InstancedMesh(this.ice.mesh.geometry, new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.BackSide }), 1)
     for (let i = 0; i < MAX.slots; i++) {
-      this.slots.push({ id: -1, used: -1, phase: '', n: 0, pieces: new Float32Array(MAX.pieces * P), lost: new Uint8Array(MAX.pieces), ice: false, iceT: 0, crack: 0, burst: false, hand: 'handL', mark: 0, owed: 0, g: new Float32Array(4), hurt: 9, stop: 99 })
+      this.slots.push({ id: -1, used: -1, phase: '', n: 0, pieces: new Float32Array(MAX.pieces * P), lost: new Uint8Array(MAX.pieces), ice: false, iceT: 0, crack: 0, burst: false, hand: 'handL', mark: 0, owed: 0, g: new Float32Array(4), atX: 0, atZ: 0, hurt: 9, stop: 99 })
     }
     const flyer = (): Flyer => ({ on: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ax: 1, ay: 0, az: 0, turn: 0, spin: 0, sx: 1, sy: 1, sz: 1, t: 0, life: 1, floor: 0, seed: 0 })
     for (let i = 0; i < MAX.shards; i++) this.shards.push(flyer())
@@ -313,7 +316,9 @@ export class BendWaterVisuals implements BendLook {
     old.phase = ''
     old.n = 0
     old.lost.fill(0)
-    old.ice = t.kind === 'icewall' && t.phase !== 'rise'
+    old.ice = t.kind === 'icewall' && t.move !== 'water-wall' && t.phase !== 'rise'
+    old.atX = t.x
+    old.atZ = t.z
     old.iceT = old.ice ? 9 : 0
     old.crack = 0
     old.burst = false
@@ -536,7 +541,7 @@ export class BendWaterVisuals implements BendLook {
           const x = e.x + Math.sin(a) * d, z = e.z + Math.cos(a) * d
           this.drops(x, g + 0.1, z, -Math.sin(a) * 1.4, 3.6, -Math.cos(a) * 1.4, 0.4, 1, g, 5)
         }
-        if (e.move === 'ice-wall' || e.move === 'ice-spikes') {
+        if (e.move === 'ice-wall' || e.move === 'ice-spikes' || e.move === 'frost-nova' || e.move === 'ice-prison') {
           for (let i = 0; i < 4; i++) {
             const a = e.yaw + (i % 2 ? 1 : -1) * (0.9 + (i >> 1) * 1.1)
             const f = this.feeds[this.nextFeed++ % MAX.feeds]
@@ -585,6 +590,17 @@ export class BendWaterVisuals implements BendLook {
         if (e.kind === 'jet') {
           this.spray(e.x, y, e.z, fx * 5, 0.3, fz * 5, 2.4, 9, 0.39, 0.25)
           this.drops(e.x, y, e.z, fx * 5, 1, fz * 5, 2.6, 8, g)
+        } else if (e.kind === 'icewall') {
+          // a wall is sent off: it tears loose along its whole foot
+          for (let i = -3; i <= 3; i++) {
+            const x = e.x + lx * i * 0.8, z = e.z + lz * i * 0.8
+            const h = surfaceAt(x, z)
+            this.spray(x, h + 0.2, z, fx * 3, 2.4, fz * 3, 1.8, 3, 0.8, 0.45)
+            this.drops(x, h + 0.2, z, fx * 4, 3, fz * 4, 2, 4, h, 5)
+          }
+          this.mist(e.x, g + 0.2, e.z, 1.6, 0.5, 5, 1.1, 0.9)
+        } else if (e.kind === 'whip') {
+          this.drops(e.x, y, e.z, fx * 3, 1.4, fz * 3, 2.4, 8, g)
         } else if (e.kind === 'iceline') {
           this.spray(e.x, g + 0.2, e.z, fx * 2, 1.2, fz * 2, 1.6, 6, 0.54, 0.4)
           this.lay(e.x, e.z, 1.3, 0, 0.9, 3)
@@ -870,8 +886,52 @@ export class BendWaterVisuals implements BendLook {
     }
   }
 
+  /** The whip: from the hand out along the way it points, its end trailing behind the swing in a long curve. */
+  private drawWhip(t: BendThing, s: Slot, bodies: BendBodies, dt: number): void {
+    const back = t.n ? 1 : -1 // the side its end hangs behind on (+ = to the left of the way it points)
+    const live = clamp01(t.t / SHAPE.whip.swing)
+    const e = endShare(t)
+    if (!s.phase) s.hand = t.n ? 'handL' : 'handR'
+    if (!bodies.part(t.by, s.hand, _h)) _h.set(t.x, surfaceAt(t.x, t.z) + t.y, t.z)
+    const sx = _h.x, sy = _h.y, sz = _h.z
+    const reach = t.len * (0.55 + 0.45 * smooth(0, 0.35, live))
+    const trail = 1.15 * (1 - live * 0.55)
+    const at = (u: number, lag: number, out: THREE.Vector3, up: number): THREE.Vector3 => {
+      const a = t.yaw + back * lag
+      const x = t.x + Math.sin(a) * reach * u, z = t.z + Math.cos(a) * reach * u
+      return out.set(x, surfaceAt(x, z) + up, z)
+    }
+    const lay = (): void => {
+      _a.set(sx, sy, sz)
+      at(0.42, trail * 0.12, _b, t.y + 0.5)
+      at(0.78, trail * 0.45, _c, t.y + 0.25)
+      at(1, trail, _d, t.y - 0.15)
+    }
+    const big = t.power > 1 ? 1.35 : 1
+    lay()
+    this.strand(t.seed % 17, 0.13 * big, 0.05, e * 0.8, 1, 0.5, 1 - e * 0.5, 22, 0.05 + e * 0.9)
+    lay()
+    this.strand((t.seed % 17) + 4.2, 0.05, 0.09 * big, e * 0.8, 1, 0.8, 1 - e, 26, 0.3 + e * 0.6, 0.14, 2)
+    at(1, trail, _d, t.y - 0.15)
+    const x = _d.x, y = _d.y, z = _d.z
+    const a = t.yaw + back * trail + (-back * Math.PI) / 2
+    s.owed += dt * 110
+    while (s.owed >= 1) {
+      s.owed--
+      const u = 0.45 + Math.random() * 0.55
+      const px = sx + (x - sx) * u, py = sy + (y - sy) * u, pz = sz + (z - sz) * u
+      const g = surfaceAt(px, pz)
+      this.drops(px, py, pz, Math.sin(a) * 6, 1, Math.cos(a) * 6, 1.6, 1, g, 5)
+      if (Math.random() < 0.5) this.spray(x, y, z, Math.sin(a) * 7, 0.6, Math.cos(a) * 7, 1.8, 1, 0.55, 0.28)
+    }
+  }
+
   private drawWall(t: BendThing, s: Slot, dt: number): void {
-    if (t.phase === 'live' && !s.ice) {
+    const wet = t.move === 'water-wall'
+    const flung = t.vx !== 0 || t.vz !== 0
+    // (the crystals are laid where the wall came up; sent off, they all go along with it)
+    const ox = t.x - s.atX, oz = t.z - s.atZ
+    if (t.phase === 'live' && !s.ice && !wet) {
       s.ice = true
       s.iceT = 0
     }
@@ -880,12 +940,30 @@ export class BendWaterVisuals implements BendLook {
     const e = endShare(t)
     const front = s.ice ? (s.iceT / 0.2) * 1.12 : 0
     // water: the sheet that sweeps up, until the ice has run out to its ends
+    if (flung) {
+      // it ploughs a furrow of spray and mist along its foot
+      s.owed += dt * 60
+      const sn = Math.sin(t.yaw), cs = Math.cos(t.yaw)
+      while (s.owed >= 1) {
+        s.owed--
+        const u = rand(t.half)
+        const x = t.x + u * cs, z = t.z - u * sn
+        const h = surfaceAt(x, z)
+        this.spray(x, h + 0.2, z, t.vx * 0.35, 2.6, t.vz * 0.35, 1.6, 1, 0.8, 0.4)
+        this.drops(x, h + (wet ? t.high : 0.4), z, t.vx * 0.5, 2, t.vz * 0.5, 1.4, 1, h, 5)
+        if (Math.random() < 0.12) this.lay(x, z, 1.5, wet ? 1 : 0, 0.8, 1.8)
+      }
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 3) * 2 - 1
+        s.g[i] = surfaceAt(t.x + a * t.half * Math.cos(t.yaw), t.z - a * t.half * Math.sin(t.yaw))
+      }
+    }
     if (!s.ice || (front < 1.12 && t.phase !== 'end')) {
       const up = t.phase === 'end' ? 1 : riseShare(t)
       const i = this.sheets.take()
       if (i >= 0) {
         this.sheets.set('iA', i, t.x, 0, t.z, t.yaw)
-        this.sheets.set('iB', i, t.half * 1.02, t.high * (0.55 + 0.45 * up) * (1 - e) ** 2 * 1.04, 1, t.seed % 11)
+        this.sheets.set('iB', i, t.half * 1.02, t.high * (0.55 + 0.45 * up) * (wet && t.phase === 'live' ? 0.72 + (0.28 * t.hp) / t.maxHp : 1) * (1 - e) ** 2 * 1.04, 1, t.seed % 11)
         this.sheets.set('iC', i, 0, 0, 1 + 0.5 * e, 1 - smooth(0.2, 0.95, e))
         this.sheets.set('iD', i, 0.12 + 1.35 * clamp01(t.t / 0.3), front, 7 + e * 6, 0.8)
         this.sheets.set('iG', i, s.g[0], s.g[1], s.g[2], s.g[3])
@@ -918,7 +996,7 @@ export class BendWaterVisuals implements BendLook {
       if (t.phase === 'end') {
         const away = i % 2 ? 1 : -1
         const sn = Math.sin(t.yaw) * away, cs = Math.cos(t.yaw) * away
-        this.falling(p, k, 0, 0, 0, Math.max(0, t.pt - (p[k + 17] % 1) * 0.12), sn, cs, 1.1, (s.lost[i] ? 0.5 : 0.92) * (1 - smooth(0.35, 0.95, e)), frost + 0.2, crack, 0.8)
+        this.falling(p, k, ox, 0, oz, Math.max(0, t.pt - (p[k + 17] % 1) * 0.12), sn, cs, 1.1, (s.lost[i] ? 0.5 : 0.92) * (1 - smooth(0.35, 0.95, e)), frost + 0.2, crack, 0.8)
         continue
       }
       const gone = p[k + 16] < lost
@@ -926,11 +1004,11 @@ export class BendWaterVisuals implements BendLook {
         // its top half breaks off
         s.lost[i] = 1
         const h = p[k + 13] * 0.7
-        const x = p[k] + p[k + 6] * h, y = p[k + 1] + p[k + 7] * h, z = p[k + 2] + p[k + 8] * h
+        const x = p[k] + p[k + 6] * h + ox, y = p[k + 1] + p[k + 7] * h, z = p[k + 2] + p[k + 8] * h + oz
         const g = surfaceAt(x, z)
         for (let q = 0; q < 3; q++) this.shard(x + rand(0.2), y + rand(0.3), z + rand(0.2), rand(2.4), 0.8 + Math.random() * 2, rand(2.4), p[k + 12] * (0.3 + Math.random() * 0.3), p[k + 13] * (0.12 + Math.random() * 0.16), g)
       }
-      this.crystal(p, k, 0, 0, 0, spring(clamp01(0.45 + since / 0.16)) * (gone ? 0.56 : 1), 1, frost, crack, 0.66)
+      this.crystal(p, k, ox, 0, oz, spring(clamp01(0.45 + since / 0.16)) * (gone ? 0.56 : 1), 1, frost, crack, 0.66)
     }
   }
 
@@ -1137,6 +1215,7 @@ export class BendWaterVisuals implements BendLook {
         case 'pull': this.drawPull(t, bodies); break
         case 'jet': this.drawJet(t, s, bodies, dt); break
         case 'icewall': this.drawWall(t, s, dt); break
+        case 'whip': this.drawWhip(t, s, bodies, dt); break
         case 'iceline': this.drawLine(t, s); break
         case 'orb': this.drawOrb(t, dt, time, s); break
         case 'tide': this.drawTide(t, s, dt); break

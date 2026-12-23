@@ -99,6 +99,10 @@ const MADE_OF: Record<Exclude<BendMoveId, FireAirId>, readonly (readonly Part[])
     ],
     [{ role: 'water.tide.sphere', marks: ['gather', 'lunge', 'surge'], main: 'surge' }],
   ],
+  'water-wall': [[{ role: 'water.ring', marks: ['gather', 'rise'], main: 'rise' }]],
+  'water-whip': [[{ role: 'water.whip.1', marks: ['gather', 'lash'], main: 'lash' }]],
+  'frost-nova': [[{ role: 'ice.nova', marks: ['gather', 'burst'], main: 'burst' }]],
+  'ice-prison': [[{ role: 'ice.prison', marks: ['gather', 'swirl', 'freeze'], main: 'freeze' }]],
   'water-spout': [[{ role: 'water.spout', marks: ['gather', 'swirl', 'spout', 'jetoff'], main: 'spout' }]],
   'break-free': [[{ role: 'breakfree', marks: ['crack', 'burst'], main: 'burst' }]],
 }
@@ -136,14 +140,15 @@ const CALLED: Record<BendMark, RegExp> = {
   brake: /brake|slow/,
   down: /land|down|dismount|off|touch/,
   kick: /kick|strike|impact|hit/,
-  swirl: /swirl|boil|rise|aim/,
+  swirl: /swirl|boil|rise|aim|^ring$/,
+  lash: /whip|crack|lash|strike|impact|hit/,
   spout: /spout|column|erupt|geyser|burst|launch/,
   immune: /slip|immune|iframe|invuln|dodge|evade|start/,
   apex: /apex|mid|peak/,
   vulnerable: /recover|vulner|end|land|off/,
   jet: /jet|burst|fire|launch|release|stream|spray|shoot/,
   jetoff: /off|stop|end/,
-  freeze: /freeze|frost|ice|solid|harden/,
+  freeze: /freeze|frost|ice|solid|harden|prison/,
   lunge: /lunge|leap|jump|step|plant|takeoff|pivot|^raise|slip|^jet/,
   surge: /rush|surge|wave|launch|throw|release|forward|crash/,
   crack: /crack|shell|strain/,
@@ -454,7 +459,7 @@ function later(p: BendPlan, by: number): BendPlan {
 }
 
 /**
- * The timing of all fourteen moves (and the Break-Free) for a body: from the export where it says its frames, else from
+ * The timing of all eighteen moves (and the Break-Free) for a body: from the export where it says its frames, else from
  * the clips' names as before (`choosePlan`: the older kits' plans by heart), else the move's first plan. `standIn`: the
  * motion library's clip for a role the export leaves out, for the follow-ups (they have no clip of their own).
  */

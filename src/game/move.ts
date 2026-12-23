@@ -204,6 +204,8 @@ export interface MoveState {
   // One-tick events for sound, effects and animation. Cleared at the start of every stepMove.
   jumped: boolean
   doubleJumped: boolean
+  /** the way that second jump turns the body over */
+  flipDir: FlipDir
   crouched: boolean // a ground jump's crouch started
   landed: boolean
   landRolled: boolean // this landing turned into a roll
@@ -218,7 +220,20 @@ export interface MoveState {
   flightEnded: boolean
 }
 
+/** Which way a second jump turns over. */
+export type FlipDir = 'front' | 'back' | 'left' | 'right'
+
+/** A flip from a push of the stick (any scale; `right` below 0 = to the left): the stronger way counts, none = front. */
+export function flipOf(forward: number, right: number): FlipDir {
+  const most = Math.max(Math.abs(forward), Math.abs(right))
+  if (most < 0.2) return 'front'
+  if (Math.abs(right) > Math.abs(forward) + 1e-6) return right < 0 ? 'left' : 'right'
+  return forward < 0 ? 'back' : 'front'
+}
+
 export interface MoveIntent {
+  /** the way a second jump turns over (left out: by the way they want to go) */
+  flip?: FlipDir
   // Horizontal velocity the stick asks for, m/s, already scaled by speed, sprint and swing slow.
   wantX: number
   wantZ: number
@@ -289,6 +304,7 @@ export function makeMoveState(): MoveState {
     jumpHoldT: 0,
     jumped: false,
     doubleJumped: false,
+    flipDir: 'front',
     crouched: false,
     landed: false,
     landRolled: false,
@@ -605,6 +621,8 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
       launch(s, MOVE.doubleJumpSpeed)
       redirect(s, it.wantX, it.wantZ)
       s.doubleJumped = true
+      // by the stick where the game says how it is pushed, else by the way they want to go against the way they face
+      s.flipDir = it.flip ?? flipOf(it.wantX * it.faceX + it.wantZ * it.faceZ, it.wantZ * it.faceX - it.wantX * it.faceZ)
     }
   }
 

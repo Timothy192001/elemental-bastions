@@ -11,12 +11,12 @@ import {
 
 const ALL = (Object.keys(BEND_MOVES) as BendMoveId[]).filter((id) => !isFireAir(id)) // (theirs: bending-fireair.test.ts)
 
-// ---- the table: fourteen moves and the Break-Free ------------------------------------------------
+// ---- the table: eighteen moves and the Break-Free ------------------------------------------------
 {
-  assert.equal(BEND_ORDER.length, 14)
-  assert.equal(new Set(BEND_ORDER).size, 14)
-  assert.equal(ALL.length, 15)
-  assert.deepEqual(FAMILY_ORDER.map((f) => familyMoves(f).length), [4, 5, 5])
+  assert.equal(BEND_ORDER.length, 18)
+  assert.equal(new Set(BEND_ORDER).size, 18)
+  assert.equal(ALL.length, 19)
+  assert.deepEqual(FAMILY_ORDER.map((f) => familyMoves(f).length), [4, 5, 5, 4])
   assert.ok(!BEND_ORDER.includes('break-free'))
   for (const id of ALL) {
     const m = BEND_MOVES[id]
@@ -286,7 +286,7 @@ for (const id of BEND_ORDER) {
   press(s, 'stone-wall')
   assert.equal(stepBend(s, DT, { ...ok, grounded: false }, 0).started, null)
   const h = hudState(s, ok)
-  assert.equal(h.moves.length, 14)
+  assert.equal(h.moves.length, 18)
   assert.ok(h.moves.every((m) => m.ready))
   s.stamina = 10
   assert.ok(hudState(s, ok).moves.find((m) => m.id === 'tidal-rush')!.dear)
