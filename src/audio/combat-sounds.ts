@@ -5,9 +5,9 @@
 
 import { Clip } from './dsp.ts'
 
-export type SoundFamily = 'earth' | 'water' | 'fire' | 'air' | 'body'
+export type SoundFamily = 'earth' | 'water' | 'fire' | 'air' | 'body' | 'move' | 'slam' | 'parry' | 'break' | 'finish'
 
-interface Recipe {
+export interface Recipe {
   family: SoundFamily
   /** loudness next to the others (the clip itself always peaks near full scale) */
   level: number
@@ -246,6 +246,132 @@ const RECIPES = {
     .noise({ at: 0.05, dur: 0.75, gain: 0.45, filter: 'band', from: 260, to: 1500, q: 0.7, attack: 0.18, fall: 2, flutter: { hz: 26, depth: 0.6 } })
     .noise({ at: 0.1, dur: 1.4, gain: 0.5, filter: 'low', from: 190, to: 80, attack: 0.1, fall: 1.7, flutter: { hz: 14, depth: 0.7 }, drive: 1.5 })
     .grains({ at: 0.18, dur: 1.2, count: 28, gain: 0.3, pitch: [450, 2600], len: [0.01, 0.05], fall: 1.4 }) },
+
+  // ── The second jump: the element throws you upward. All climb; what climbs is the element ──
+  /** a stone column punches up under the feet: thud, grind going up, grit falling back */
+  'boost-earth': { family: 'move', level: 0.85, takes: 2, seconds: 0.7, make: (c) => c
+    .tone({ dur: 0.3, gain: 1, from: 72, to: 128, glide: 0.8, fall: 2, drive: 2 })
+    .strike({ gain: 0.4, modes: stone(c, 290, 0.12) })
+    .noise({ dur: 0.34, gain: 0.7, filter: 'low', from: 280, to: 1100, q: 1.5, attack: 0.08, hold: 0.25, fall: 1.8, flutter: { hz: 42, depth: 0.8 }, drive: 2 })
+    .grains({ at: 0.12, dur: 0.5, count: 16, gain: 0.32, pitch: [800, 3000], len: [0.01, 0.035], fall: 1.2 }) },
+  /** a column of water: a gulp, then a rising rush and drops */
+  'boost-water': { family: 'move', level: 0.75, takes: 2, seconds: 0.75, make: (c) => {
+    c.tone({ dur: 0.16, gain: 0.7, from: 150, to: 420, attack: 0.1, fall: 1.6 })
+      .noise({ dur: 0.5, gain: 0.8, filter: 'band', from: 480, to: 2600, q: 1, attack: 0.18, hold: 0.1, fall: 1.8, flutter: { hz: 30, depth: 0.5 } })
+      .noise({ at: 0.06, dur: 0.6, gain: 0.2, filter: 'high', from: 4800, attack: 0.2, fall: 2, flutter: { hz: 50, depth: 0.7 } })
+    // drops let go at the top: each a small chirp upward
+    for (let i = 0; i < 6; i++) {
+      const hz = 700 + c.rnd() * 900
+      c.tone({ at: 0.3 + c.rnd() * 0.36, dur: 0.05, gain: 0.22, from: hz, to: hz * 1.7, attack: 0.1, fall: 2 })
+    }
+    return c
+  } },
+  /** a jet under the feet: it catches with a pop and roars away upward */
+  'boost-fire': { family: 'move', level: 0.8, takes: 2, seconds: 0.7, make: (c) => c
+    .noise({ dur: 0.02, gain: 0.8, filter: 'band', from: 1500, q: 0.7, attack: 0.02, fall: 3, drive: 2 })
+    .tone({ dur: 0.24, gain: 0.8, from: 125, to: 58, glide: 0.5, fall: 2.2, drive: 2 })
+    .noise({ dur: 0.62, gain: 0.85, filter: 'low', from: 420, to: 1900, q: 0.9, attack: 0.08, hold: 0.2, fall: 1.7, flutter: { hz: 36, depth: 0.75 }, drive: 1.5 })
+    .noise({ at: 0.04, dur: 0.45, gain: 0.2, filter: 'high', from: 3800, attack: 0.1, fall: 2, flutter: { hz: 60, depth: 0.8 } })
+    .grains({ at: 0.15, dur: 0.5, count: 12, gain: 0.35, pitch: [2400, 6500], len: [0.003, 0.01], q: 1.2, fall: 1 }) },
+  /** a spring of air: a soft push and a whistle sliding up */
+  'boost-air': { family: 'move', level: 0.65, takes: 2, seconds: 0.65, make: (c) => c
+    .tone({ dur: 0.12, gain: 0.45, from: 130, to: 70, fall: 2.4 })
+    .noise({ dur: 0.5, gain: 0.8, filter: 'band', from: 420, to: 3400, q: 2.2, attack: 0.22, fall: 1.9, flutter: { hz: 16, depth: 0.3 } })
+    .noise({ at: 0.04, dur: 0.45, gain: 0.3, filter: 'band', from: 900, to: 5200, q: 7, attack: 0.3, fall: 2 })
+    .noise({ at: 0.1, dur: 0.5, gain: 0.16, filter: 'high', from: 5400, attack: 0.3, fall: 2 }) },
+
+  // ── The third jump: what the flip drags round with it (over 'flip-whip', and panned the way it goes) ──
+  'flip-earth': { family: 'move', level: 0.5, takes: 2, seconds: 0.5, make: (c) => c
+    .noise({ dur: 0.36, gain: 0.7, filter: 'low', from: 300, to: 760, q: 1.4, attack: 0.35, fall: 2, flutter: { hz: 34, depth: 0.8 }, drive: 1.5 })
+    .grains({ at: 0.06, dur: 0.4, count: 20, gain: 0.5, pitch: [700, 2600], len: [0.01, 0.03], fall: 0.9 }) },
+  'flip-water': { family: 'move', level: 0.5, takes: 2, seconds: 0.5, make: (c) => c
+    .noise({ dur: 0.4, gain: 0.7, filter: 'band', from: 800, to: 2400, q: 0.9, attack: 0.4, fall: 2, flutter: { hz: 38, depth: 0.6 } })
+    .noise({ at: 0.1, dur: 0.38, gain: 0.25, filter: 'high', from: 5000, attack: 0.25, fall: 2, flutter: { hz: 55, depth: 0.8 } })
+    .tone({ at: 0.22, dur: 0.07, gain: 0.22, from: 620, to: 1150, attack: 0.1 })
+    .tone({ at: 0.32, dur: 0.06, gain: 0.18, from: 880, to: 1500, attack: 0.1 }) },
+  'flip-fire': { family: 'move', level: 0.55, takes: 2, seconds: 0.5, make: (c) => c
+    .noise({ dur: 0.44, gain: 0.85, filter: 'low', from: 380, to: 1250, q: 0.9, attack: 0.4, fall: 1.9, flutter: { hz: 32, depth: 0.85 }, drive: 1.5 })
+    .grains({ at: 0.12, dur: 0.35, count: 14, gain: 0.4, pitch: [2200, 6000], len: [0.003, 0.01], q: 1.2, fall: 1 }) },
+  'flip-air': { family: 'move', level: 0.45, takes: 2, seconds: 0.5, make: (c) => c
+    .noise({ dur: 0.44, gain: 0.8, filter: 'band', from: 1300, to: 3600, q: 5, attack: 0.45, fall: 2 })
+    .noise({ at: 0.05, dur: 0.4, gain: 0.35, filter: 'band', from: 2100, to: 5600, q: 6, attack: 0.45, fall: 2.2 }) },
+
+  /** under every Ground Slam ('ground-pound'): the crust splitting outward and the ground going on shaking */
+  'slam-quake': { family: 'slam', level: 1.05, takes: 2, seconds: 2.4, make: (c) => {
+    c.noise({ dur: 2.4, gain: 0.95, filter: 'low', from: 150, to: 62, q: 1, attack: 0.03, hold: 0.15, fall: 1.9, flutter: { hz: 11, depth: 0.75 }, drive: 2.5 })
+      .tone({ dur: 2, gain: 0.7, from: 58, to: 30, attack: 0.02, hold: 0.1, fall: 1.8, drive: 2.5, beat: { hz: 7.5, depth: 0.55 } })
+    // cracks race away: each fainter, duller and later than the last
+    let at = 0.02
+    for (let i = 0; i < 9; i++) {
+      const k = 1 - i * 0.09
+      c.noise({ at, dur: 0.03, gain: 0.8 * k, filter: 'band', from: 2300 * k * c.vary(0.15), to: 700 * k, q: 0.8, attack: 0.02, fall: 3, drive: 3 })
+        .strike({ at, gain: 0.28 * k, modes: stone(c, 210 + c.rnd() * 190, 0.1) })
+      at += 0.035 + i * 0.014 + c.rnd() * 0.02
+    }
+    return c.grains({ at: 0.12, dur: 1.7, count: 60, gain: 0.4, pitch: [380, 2400], len: [0.012, 0.06], fall: 1.6 })
+  } },
+
+  // ── A parry: the element thrown back at them. Short and bright, over the clang ──
+  'parry-earth': { family: 'parry', level: 0.75, takes: 2, seconds: 0.55, make: (c) => c
+    .noise({ dur: 0.016, gain: 0.9, filter: 'band', from: 3000, to: 1400, q: 0.7, attack: 0.02, fall: 3, drive: 2 })
+    .strike({ gain: 0.7, modes: stone(c, 620, 0.26) })
+    .strike({ at: 0.045, gain: 0.35, modes: stone(c, 930, 0.2) })
+    .grains({ at: 0.04, dur: 0.4, count: 9, gain: 0.28, pitch: [1400, 3800], len: [0.006, 0.02] }) },
+  'parry-water': { family: 'parry', level: 0.65, takes: 2, seconds: 0.6, make: (c) => c
+    .noise({ dur: 0.02, gain: 0.7, filter: 'high', from: 2600, attack: 0.02, fall: 3 })
+    .strike({ gain: 0.4, modes: glass(c, 1480, 0.4) })
+    .noise({ dur: 0.32, gain: 0.5, filter: 'band', from: 1300, to: 4200, q: 1.1, attack: 0.06, fall: 2.2, flutter: { hz: 60, depth: 0.6 } })
+    .tone({ at: 0.02, dur: 0.12, gain: 0.3, from: 480, to: 1250, attack: 0.05, fall: 2 }) },
+  'parry-fire': { family: 'parry', level: 0.7, takes: 2, seconds: 0.5, make: (c) => c
+    .noise({ dur: 0.018, gain: 1, filter: 'high', from: 1800, attack: 0.01, fall: 2.5, drive: 3 })
+    .noise({ dur: 0.32, gain: 0.75, filter: 'band', from: 3600, to: 900, q: 0.7, attack: 0.02, fall: 2.4, flutter: { hz: 48, depth: 0.7 }, drive: 1 })
+    .tone({ dur: 0.1, gain: 0.45, from: 330, to: 150, fall: 2.6, drive: 1.5 })
+    .grains({ at: 0.02, dur: 0.4, count: 18, gain: 0.5, pitch: [2600, 6500], len: [0.003, 0.009], q: 1.2 }) },
+  'parry-air': { family: 'parry', level: 0.65, takes: 2, seconds: 0.55, make: (c) => c
+    .noise({ dur: 0.02, gain: 0.8, filter: 'band', from: 2400, q: 0.7, attack: 0.02, fall: 3 })
+    .noise({ dur: 0.36, gain: 0.8, filter: 'band', from: 3400, to: 620, q: 2.4, attack: 0.03, fall: 2 })
+    .strike({ gain: 0.26, modes: [[784, 0.4, 1], [1174, 0.3, 0.6], [1760, 0.22, 0.4]] }) },
+
+  /** a guard gives way: the crack, the sag of it falling open, and a low blow to the stomach
+   *  (the element's own ruin plays with it: combat-events.ts BREAK_SOUND) */
+  'guard-break': { family: 'break', level: 0.95, takes: 2, seconds: 0.85, make: (c) => {
+    c.noise({ dur: 0.03, gain: 1.1, filter: 'band', from: 3200, to: 1000, q: 0.6, attack: 0.01, fall: 2.5, drive: 3 })
+      .noise({ at: 0.05, dur: 0.04, gain: 0.8, filter: 'band', from: 2100, to: 700, q: 0.7, attack: 0.02, fall: 2.5, drive: 3 })
+      .tone({ dur: 0.5, gain: 1, from: 300, to: 48, glide: 0.7, fall: 1.9, drive: 2 })
+      .noise({ at: 0.05, dur: 0.5, gain: 0.5, filter: 'low', from: 1500, to: 180, q: 0.9, fall: 2, flutter: { hz: 26, depth: 0.6 }, drive: 1 })
+    // a struck plate, its pitch bent apart: nothing else in a fight is out of tune
+    const k = c.vary(0.04)
+    return c.strike({ gain: 0.32, modes: [[392 * k, 0.5, 1], [415 * k, 0.55, 0.9], [1130 * k, 0.35, 0.6], [1207 * k, 0.3, 0.5]] })
+  } },
+
+  // ── The fifth blow of a chain: the element's own full stop, over the thud of the blow ──
+  /** the ground answers: two slabs clap together and the pieces rain */
+  'finish-earth': { family: 'finish', level: 1, takes: 2, seconds: 1.2, make: (c) => c
+    .noise({ dur: 0.03, gain: 1, filter: 'band', from: 2200, to: 700, q: 0.7, attack: 0.01, fall: 2.5, drive: 3 })
+    .strike({ gain: 0.55, modes: stone(c, 160, 0.3) })
+    .tone({ dur: 0.75, gain: 1.2, from: 128, to: 36, glide: 0.3, fall: 2.1, drive: 2.5 })
+    .strike({ at: 0.085, gain: 0.5, modes: stone(c, 235, 0.22) })
+    .noise({ at: 0.085, dur: 0.3, gain: 0.7, filter: 'low', from: 800, to: 180, fall: 2.2, drive: 2 })
+    .grains({ at: 0.12, dur: 1, count: 34, gain: 0.42, pitch: [500, 2800], len: [0.01, 0.05], fall: 1.4 }) },
+  /** a breaker slams down: a slap, the boom under it, foam running out */
+  'finish-water': { family: 'finish', level: 0.9, takes: 2, seconds: 1.25, make: (c) => c
+    .noise({ dur: 0.06, gain: 1, filter: 'band', from: 1400, to: 600, q: 0.6, attack: 0.02, fall: 2.4, drive: 2 })
+    .tone({ dur: 0.5, gain: 1, from: 112, to: 42, glide: 0.35, fall: 2.2, drive: 2 })
+    .noise({ at: 0.02, dur: 0.8, gain: 0.8, filter: 'band', from: 2300, to: 520, q: 0.5, attack: 0.04, fall: 2, flutter: { hz: 30, depth: 0.5 } })
+    .noise({ at: 0.1, dur: 1.1, gain: 0.28, filter: 'high', from: 4600, attack: 0.1, fall: 2, flutter: { hz: 42, depth: 0.75 } })
+    .strike({ at: 0.03, gain: 0.12, modes: glass(c, 980, 0.5) }) },
+  /** a blast: the pop, the fireball, sparks thrown wide */
+  'finish-fire': { family: 'finish', level: 0.95, takes: 2, seconds: 1.15, make: (c) => c
+    .noise({ dur: 0.02, gain: 1.2, filter: 'high', from: 900, attack: 0.01, fall: 2, drive: 4 })
+    .tone({ dur: 0.6, gain: 1.1, from: 140, to: 40, glide: 0.3, fall: 2.2, drive: 2.5 })
+    .noise({ at: 0.01, dur: 0.9, gain: 0.95, filter: 'low', from: 2600, to: 280, q: 0.7, attack: 0.03, hold: 0.06, fall: 2, flutter: { hz: 26, depth: 0.8 }, drive: 2 })
+    .grains({ at: 0.06, dur: 1, count: 36, gain: 0.45, pitch: [1900, 6500], len: [0.003, 0.012], q: 1.2, fall: 1.3 }) },
+  /** the air itself snaps: a clap of pressure, the hole it leaves pulled shut, a gust away */
+  'finish-air': { family: 'finish', level: 0.85, takes: 2, seconds: 1.1, make: (c) => c
+    .noise({ dur: 0.024, gain: 1.1, filter: 'band', from: 2800, to: 1300, q: 0.6, attack: 0.01, fall: 2.4, drive: 2 })
+    .tone({ dur: 0.34, gain: 0.9, from: 150, to: 52, glide: 0.35, fall: 2.4, drive: 2 })
+    .noise({ at: 0.03, dur: 0.95, gain: 0.85, filter: 'band', from: 3000, to: 420, q: 1.3, attack: 0.05, fall: 1.8, flutter: { hz: 12, depth: 0.5 } })
+    .noise({ at: 0.06, dur: 0.6, gain: 0.35, filter: 'band', from: 5400, to: 1600, q: 5, attack: 0.08, fall: 2 }) },
 } satisfies Record<string, Recipe>
 
 export type CombatSound = keyof typeof RECIPES
@@ -261,7 +387,12 @@ export function isCombatSound(id: string): id is CombatSound {
 /** One take of a sound, as samples at dsp.ts's RATE. The same take is the same sound every time. */
 export function bakeSound(id: CombatSound, take: number): Float32Array {
   const r = COMBAT_SOUNDS[id]
+  return r.make(new Clip(r.seconds, takeSeed(id, take))).finish()
+}
+
+/** The dice of one take of a sound. */
+export function takeSeed(id: string, take: number): number {
   let seed = 7919 * (take + 1)
   for (let i = 0; i < id.length; i++) seed = Math.imul(seed ^ id.charCodeAt(i), 16777619)
-  return r.make(new Clip(r.seconds, seed)).finish()
+  return seed
 }

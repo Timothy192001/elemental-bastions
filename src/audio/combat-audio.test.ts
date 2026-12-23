@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { bakeList, type Baked } from './baker.ts'
 import { CombatAudio, PACK } from './combat-audio.ts'
 import { COMBAT_SOUNDS, COMBAT_SOUND_IDS, type CombatSound } from './combat-sounds.ts'
-import { GESTURES, unlockOnGesture, wake } from './unlock.ts'
+import { GESTURES, RETURNS, STUCK, unlockOnGesture, wake } from './unlock.ts'
 
 // ── a stand-in for Web Audio: records what is built and set ──
 interface Step { how: string; v: number; t: number }
@@ -56,6 +56,8 @@ class Ctx {
     this.state = 'running'
     return Promise.resolve()
   }
+  suspends = 0
+  suspend(): Promise<void> { this.suspends++; this.state = 'suspended'; return Promise.resolve() }
   sources(): Node_[] { return this.nodes.filter((n) => n.kind === 'source') }
 }
 const real = (c: Ctx): AudioContext => c as unknown as AudioContext
@@ -220,7 +222,9 @@ function page(): { addEventListener(t: string, fn: () => void): void; removeEven
     if (!ctx) { ctx = new Ctx(); opened++ }
     return real(ctx)
   }, () => ctx as unknown as AudioContext | null)
-  assert.equal(p.count(), GESTURES.length)
+  assert.equal(p.count(), GESTURES.length + RETURNS.length)
+  p.fire('focus')
+  assert.equal(opened, 0, 'looking at the page makes no sound context: a gesture does')
   const now = (): Ctx => ctx!
   p.fire('pointerdown')
   now().state = 'suspended'
@@ -242,6 +246,37 @@ function page(): { addEventListener(t: string, fn: () => void): void; removeEven
   assert.equal(now().state, 'running')
   stop()
   assert.equal(p.count(), 0)
+}
+{
+  // back from another app: the sound comes back by itself where the system lets it, else with the next tap
+  const p = page()
+  const ctx = new Ctx()
+  let at = 0
+  unlockOnGesture(p, () => real(ctx), () => real(ctx), () => at)
+  ctx.state = 'interrupted'
+  ctx.allow = false
+  p.fire('visibilitychange')
+  await Promise.resolve()
+  assert.equal(ctx.state, 'interrupted', 'refused, and nothing thrown')
+  ctx.allow = true
+  p.fire('pageshow')
+  assert.equal(ctx.state, 'running')
+  // 'running', but its clock stands still: a dead context is woken by the second tap
+  const was = ctx.resumes
+  p.fire('touchend')
+  at += STUCK / 2
+  p.fire('click')
+  assert.equal(ctx.suspends, 0, 'one tap is several gestures: no hurry')
+  at += STUCK
+  p.fire('touchend')
+  assert.deepEqual([ctx.suspends, ctx.resumes, ctx.state], [1, was + 1, 'running'])
+  // one whose clock goes on is left alone, however long it plays
+  for (let i = 0; i < 5; i++) {
+    at += 3
+    ctx.currentTime += 3
+    p.fire('touchend')
+  }
+  assert.equal(ctx.suspends, 1)
 }
 {
   // no Web Audio at all: silent, not broken

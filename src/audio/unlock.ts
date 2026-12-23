@@ -7,7 +7,9 @@
 export interface Wakeable {
   readonly state: string
   readonly destination: AudioNode
+  readonly currentTime: number
   resume(): Promise<void>
+  suspend(): Promise<void>
   createBuffer(channels: number, length: number, rate: number): AudioBuffer
   createBufferSource(): AudioBufferSourceNode
 }
@@ -19,6 +21,12 @@ export interface GesturePage {
 }
 
 export const GESTURES = ['pointerdown', 'pointerup', 'touchstart', 'touchend', 'click', 'keydown'] as const
+
+/** The page is looked at again: a running game may have its sound back without a tap. */
+export const RETURNS = ['visibilitychange', 'pageshow', 'focus'] as const
+
+/** s a context that says it runs may stand still between two gestures before it is started anew. */
+export const STUCK = 0.4
 
 type AudioContextClass = new () => AudioContext
 
@@ -44,17 +52,46 @@ export function wake(ctx: Wakeable): boolean {
 }
 
 /** Calls `open` (make the context if there is none, and return it) on gestures until it runs, and again whenever the
- *  system has taken sound away. Returns a function that stops listening. */
-export function unlockOnGesture(page: GesturePage, open: () => Wakeable | null, now: () => Wakeable | null): () => void {
+ *  system has taken sound away. Returns a function that stops listening. `clock`: seconds, for the tests. */
+export function unlockOnGesture(
+  page: GesturePage, open: () => Wakeable | null, now: () => Wakeable | null, clock: () => number = () => performance.now() / 1000,
+): () => void {
+  let last: { ctx: Wakeable; audio: number; at: number } | null = null
+  // iPhone Safari, back from another app, may say 'running' while its clock stands still, and stays silent for good:
+  // if two gestures find the same moment on it, it is put to sleep and woken
+  const stands = (ctx: Wakeable): boolean => {
+    const at = clock()
+    if (!last || last.ctx !== ctx || last.audio !== ctx.currentTime) {
+      last = { ctx, audio: ctx.currentTime, at }
+      return false
+    }
+    return at - last.at > STUCK
+  }
   const on = (): void => {
-    if (now()?.state === 'running') return
+    const had = now()
+    if (had?.state === 'running') {
+      if (!stands(had)) return
+      last = null
+      // (both are asked for inside the gesture)
+      void had.suspend().catch(() => undefined)
+      void had.resume().catch(() => undefined)
+      return
+    }
     const ctx = open()
     if (ctx) wake(ctx)
+  }
+  const back = (): void => {
+    last = null
+    // only what a gesture has opened before; if the system wants a tap first, the next one does it
+    const ctx = now()
+    if (ctx && ctx.state !== 'running' && ctx.state !== 'closed') void ctx.resume().catch(() => undefined)
   }
   // capture: the game's own buttons may stop an event before it gets back up to the page
   const how = { capture: true, passive: true }
   for (const g of GESTURES) page.addEventListener(g, on, how)
+  for (const r of RETURNS) page.addEventListener(r, back, how)
   return () => {
     for (const g of GESTURES) page.removeEventListener(g, on, how)
+    for (const r of RETURNS) page.removeEventListener(r, back, how)
   }
 }
