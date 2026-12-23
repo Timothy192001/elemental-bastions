@@ -14,6 +14,8 @@ import {
   WATER, arcTaper, gatherStart, ribbonAlpha, ribbonCurl, ribbonWidth, shardScale, share, tidalHeight, waveCurl, waveHeight,
   waveRadius, wetAlpha, type WaterTier,
 } from './water-fx.ts'
+import { elementNoise } from './element-noise.ts'
+import { GRAB, GRAB_PARS, setGrabTier, useGrab } from './water-grab.ts'
 import { inMoat, HAZARDS, surfaceAt } from './terrain.ts'
 
 type WaterLook = 'water' | 'jet' | 'ice'
@@ -77,7 +79,7 @@ export function waterMaterial(look: WaterLook | 'orb', foamV: boolean, vertAlpha
   // normal is flat per triangle, so the sun glint lit single faces as pale squares on the orb.
   if (look === 'water' && !vertAlpha) defines.SMOOTH_N = ''
   if (look === 'orb') { defines.SMOOTH_N = ''; defines.WOBBLE = '' }
-  return new THREE.ShaderMaterial({
+  const m = new THREE.ShaderMaterial({
     defines,
     uniforms: {
       uTime: { value: 0 },
@@ -85,7 +87,9 @@ export function waterMaterial(look: WaterLook | 'orb', foamV: boolean, vertAlpha
       uFoam: { value: look === 'jet' ? 0.45 : 0 },
       // how solid the water body is where you look straight through it
       uBody: { value: body },
+      uNoise: { value: elementNoise() },
       ...WATER_LIGHT,
+      ...GRAB,
     },
     vertexShader: /* glsl */ `
       #ifdef VERT_ALPHA
@@ -143,13 +147,10 @@ export function waterMaterial(look: WaterLook | 'orb', foamV: boolean, vertAlpha
       #ifdef SMOOTH_N
       varying vec3 vNrm;
       #endif
-      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-      float noise(vec2 p) {
-        vec2 i = floor(p);
-        vec2 f = fract(p);
-        f = f * f * (3.0 - 2.0 * f);
-        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-      }
+      uniform sampler2D uNoise;
+      ${GRAB_PARS}
+      // rolling noise, a cell of it about 1 across
+      float noise(vec2 p) { return texture2D(uNoise, p * 0.125).b; }
       void main() {
         vec3 n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
         #ifdef SMOOTH_N
@@ -165,6 +166,13 @@ export function waterMaterial(look: WaterLook | 'orb', foamV: boolean, vertAlpha
           sin(wq.y * 1.3 + wq.z * 0.7 + uTime * 7.0) + 0.5 * sin(wq.z * 2.9 - uTime * 9.0),
           sin(wq.x * 1.1 - wq.z * 1.4 + uTime * 6.0),
           sin(wq.x * 0.9 + wq.y * 1.7 - uTime * 8.0) + 0.5 * sin(wq.x * 3.1 + uTime * 5.0)));
+        // and two layers of fine ones sliding over each other on top of those
+        vec3 an = abs(n);
+        vec2 rq = an.y > 0.6 ? vWorld.xz : an.x > an.z ? vWorld.zy : vWorld.xy;
+        vec4 r1 = texture2D(uNoise, rq * 0.42 + vec2(uTime * 0.13, -uTime * 0.21));
+        vec4 r2 = texture2D(uNoise, rq * 1.15 - vec2(uTime * 0.24, uTime * 0.33));
+        n = normalize(n + vec3(r1.x - 0.5, r1.y - 0.5, r1.y - r1.x) * 0.55 + vec3(r2.x - 0.5, r2.y - 0.5, r2.x - r2.y) * 0.45);
+        if (dot(n, v) < 0.05) n = normalize(n + v * (0.05 - dot(n, v)));
         #endif
         float fres = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
         vec3 r = reflect(-v, n);
@@ -184,6 +192,8 @@ export function waterMaterial(look: WaterLook | 'orb', foamV: boolean, vertAlpha
           float face = clamp(dot(n, v), 0.0, 1.0);
           col = mix(vec3(0.66, 0.86, 0.95), vec3(0.3, 0.6, 0.78), face) * light;
           vec3 ip = vWorld * 2.3;
+          // (a little inside the face, so they slide against its edges as you move)
+          ip -= v * 0.22;
           float crk = abs(noise(ip.xy + ip.z * 0.61) - 0.5) + abs(noise(ip.zy * 1.37 - ip.x * 0.43) - 0.5) * 0.7;
           float cracks = (1.0 - smoothstep(0.015, 0.06, crk)) * ${f3(WATER_LOOK.iceCracks)};
           col = mix(col, vec3(0.93, 0.97, 1.0) * max(0.8, min(1.0, shade)), cracks);
@@ -196,6 +206,15 @@ export function waterMaterial(look: WaterLook | 'orb', foamV: boolean, vertAlpha
           col += uSunCol * vec3(0.7, 0.92, 1.0) * thru * ${f3(WATER_LOOK.through)};
           a = uBody * (0.8 + 0.2 * face) + fres * 0.45 + cracks * 0.3 + frost * 0.4;
           spec = pow(max(dot(r, uSunW), 0.0), ${f3(WATER_LOOK.iceGlint[0])}) * ${f3(WATER_LOOK.iceGlint[1])};
+          // the edge of cut glass: a cold line, faintly coloured
+          float edge = pow(1.0 - face, 3.0);
+          col += (vec3(0.16, 0.36, 0.46) + 0.09 * sin(vec3(0.0, 2.1, 4.2) + face * 16.0)) * edge * (1.0 - 0.5 * frost) * min(1.0, shade);
+          // grains of frost flash one by one as it turns
+          vec4 gr = texture2D(uNoise, vWorld.xy * 5.3 + vWorld.z * 3.1);
+          spec += smoothstep(0.8, 0.95, gr.a) * pow(max(dot(normalize(n + vec3(gr.x - 0.5, gr.y - 0.5, gr.x - gr.y) * 2.2), normalize(uSunW + v)), 0.0), 60.0) * 1.6;
+          vec4 thr = ebSee(vec4(col, min(1.0, a) * (1.0 - 0.4 * uGrabAt.x * (1.0 - frost))), n, 0.35, vec3(0.46, 0.76, 0.96), 0.14);
+          col = thr.rgb;
+          a = thr.a;
         #else
           float rip = noise(vWorld.xz * 2.6 + vec2(uTime * 1.7, -uTime * 1.3)) * 0.6 + noise(vWorld.xy * 5.0 - uTime * 2.2) * 0.4;
           col = mix(vec3(0.24, 0.66, 0.72), vec3(0.06, 0.34, 0.44), 0.3 + 0.5 * rip) * light;
@@ -207,13 +226,21 @@ export function waterMaterial(look: WaterLook | 'orb', foamV: boolean, vertAlpha
           #else
           a = uBody + fres * 0.4;
           #endif
-          float foam = uFoam * (0.6 + 0.4 * rip);
+          // sunlight gathered by the ripples: a moving net of it in the clear water
+          col += uSunCol * vec3(0.14, 0.31, 0.34) * ebCaustic(rq * 1.5, uTime * 1.6) * (0.35 + 0.65 * diffuse) * (1.0 - fres);
+          float lace = r2.a * 0.55 + r1.a * 0.45;
+          float foam = uFoam * (0.35 + 1.1 * smoothstep(0.35, 0.75, lace));
           #ifdef FOAM_V
-            foam = max(foam, smoothstep(0.62, 0.92, vUv.y) * (0.55 + 0.45 * noise(vec2(vUv.x * 70.0 - uTime * 2.0, vUv.y * 9.0 + uTime * 3.0))));
+            foam = max(foam, smoothstep(0.62, 0.92, vUv.y) * (0.45 + 0.75 * smoothstep(0.2, 0.6, lace)));
+            // lace torn off the crest slides down the wave's face
+            foam = max(foam, smoothstep(0.78 - 0.4 * vUv.y, 0.95 - 0.35 * vUv.y, lace) * 0.85);
           #endif
           // foam stays white in shade: lit, but never below the floor
           col = mix(col, vec3(0.97, 1.0, 1.0) * max(${f3(WATER_LOOK.foamFloor)}, min(1.0, shade)), foam);
           a = max(a, foam * 0.92);
+          vec4 thr = ebSee(vec4(col, min(1.0, a) * (1.0 - 0.3 * uGrabAt.x * (1.0 - foam))), n, 0.45, vec3(0.5, 0.8, 0.95), 0.0);
+          col = thr.rgb;
+          a = thr.a;
           spec = pow(max(dot(r, uSunW), 0.0), ${f3(WATER_LOOK.glint[0])}) * ${f3(WATER_LOOK.glint[1])};
         #endif
         col += uSunCol * spec;
@@ -225,6 +252,8 @@ export function waterMaterial(look: WaterLook | 'orb', foamV: boolean, vertAlpha
     depthWrite: false,
     side: THREE.DoubleSide,
   })
+  useGrab(m)
+  return m
 }
 
 // Wet atlas: left half a splash-shaped wet patch, right half a streak (the jet's line), drawn along v.
@@ -321,6 +350,19 @@ const PROFILE: [number, number][] = [
   [0.3, 0.9],
   [0.38, 0.62],
 ]
+
+/** A splinter of ice about 1 across: a slim crystal, one end long and keen, the other snapped off at a slant. */
+function splinter(): THREE.BufferGeometry {
+  const g = new THREE.CylinderGeometry(0.42, 0.5, 0.9, 5, 1).toNonIndexed()
+  const p = g.attributes.position as THREE.BufferAttribute
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i)
+    if (y > 0) p.setXYZ(i, x * 0.18 + 0.12, 1.25 + x * 0.5, z * 0.18)
+    else p.setXYZ(i, x, -0.55 + z * 0.6, z * 0.7)
+  }
+  g.computeVertexNormals()
+  return g
+}
 
 export class WaterVisuals {
   private tier: WaterTier = 'medium'
@@ -423,9 +465,9 @@ export class WaterVisuals {
       scene.add(mesh)
       this.wavePool.push(mesh)
     }
-    // ice shards: small four-sided crystals
+    // ice shards: long eight-sided splinters, no two of a length (stretched when they are thrown)
     const most = Math.max(WATER.shards.low, WATER.shards.medium, WATER.shards.high)
-    this.shardMesh = new THREE.InstancedMesh(new THREE.TetrahedronGeometry(1, 0), this.mats.ice, most)
+    this.shardMesh = new THREE.InstancedMesh(splinter(), this.mats.ice, most)
     this.m4.makeScale(0, 0, 0)
     for (let i = 0; i < most; i++) this.shardMesh.setMatrixAt(i, this.m4)
     this.shardMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
@@ -437,6 +479,7 @@ export class WaterVisuals {
   setTier(tier: WaterTier): void {
     this.tier = tier
     this.wetMarks.setTier(tier)
+    setGrabTier(tier)
   }
 
   get quality(): WaterTier {
