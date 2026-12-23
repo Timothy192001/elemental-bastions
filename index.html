@@ -18,36 +18,56 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect fill='%2314110e' width='32' height='32'/%3E%3Cpath fill='%23e2b84a' d='M16 3l4 9h9l-7 6 3 9-9-6-9 6 3-9-7-6h9z'/%3E%3C/svg%3E"
     />
-    <!-- the loading screen (load-plan.ts / loading-screen.ts): painted from the first byte, before the game's script
-         arrives; the art moves on CSS alone, so it keeps moving while the page is busy building -->
-    <link rel="preload" as="image" href="./loading/fight-1.jpg" fetchpriority="high" />
+    <!-- the loading screen and title (load-plan.ts / loading-screen.ts): painted from the first byte, before the game's
+         script arrives; everything on it moves on the compositor (opacity, transform, the film), so it keeps moving
+         while the page is busy building -->
+    <link rel="preload" as="image" href="./loading/slam.webp" fetchpriority="high" />
     <style>
-      #boot { position: fixed; inset: 0; z-index: 80; overflow: hidden; background: #0d0b09; color: #f3e6c8; font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; opacity: 1; transition: opacity 0.45s ease; pointer-events: all; }
-      #boot.ebl-out { opacity: 0; pointer-events: none; }
+      #boot { position: fixed; inset: 0; z-index: 80; overflow: hidden; color: #f3e6c8; font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; pointer-events: all; }
       #boot[hidden] { display: none !important; }
-      #boot .ebl-art { position: absolute; inset: -4%; background: #0d0b09 center / cover no-repeat; opacity: 0; will-change: opacity, transform; animation: ebl-show 16s linear infinite, ebl-drift 16s ease-in-out infinite; }
-      #boot .ebl-a1 { background-image: url(./loading/fight-1.jpg); animation-delay: -1s, -1s; }
-      #boot .ebl-a2 { background-image: url(./loading/fight-2.jpg); animation-delay: 3s, 3s; }
-      #boot .ebl-a3 { background-image: url(./loading/fight-3.jpg); animation-delay: 7s, 7s; }
-      #boot .ebl-a4 { background-image: url(./loading/fight-4.jpg); animation-delay: 11s, 11s; }
-      @keyframes ebl-show { 0% { opacity: 0 } 6% { opacity: 1 } 25% { opacity: 1 } 31% { opacity: 0 } 100% { opacity: 0 } }
-      @keyframes ebl-drift { 0% { transform: scale(1.02) translate3d(-1%, 0.5%, 0) } 31% { transform: scale(1.1) translate3d(1.2%, -0.6%, 0) } 100% { transform: scale(1.1) translate3d(1.2%, -0.6%, 0) } }
-      #boot .ebl-film { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 0.9s ease; pointer-events: none; }
+      #boot p { margin: 0; }
+      #boot .ebl-stage { position: absolute; inset: 0; background: #0d0b09; transition: opacity 0.6s ease, transform 0.7s cubic-bezier(0.3, 0, 0.6, 1); }
+      #boot .ebl-still, #boot .ebl-film { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+      #boot .ebl-still { opacity: 0; }
+      #boot .ebl-still:first-child { opacity: 1; }
+      #boot .ebl-film { opacity: 0; transition: opacity 0.5s ease; }
       #boot .ebl-film.on { opacity: 1; }
-      #boot.ebl-filmed .ebl-art { animation-play-state: paused; visibility: hidden; }
-      #boot .ebl-shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(10, 8, 6, 0.55) 0%, rgba(10, 8, 6, 0) 28%, rgba(10, 8, 6, 0) 52%, rgba(10, 8, 6, 0.88) 100%), radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(5, 4, 3, 0.6) 100%); }
-      #boot .ebl-panel { position: absolute; left: max(22px, env(safe-area-inset-left)); right: max(22px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom)); display: grid; gap: 6px; max-width: 640px; }
-      #boot .ebl-kicker { margin: 0; font-size: 11px; letter-spacing: 0.26em; text-transform: uppercase; color: #e2b84a; }
-      #boot .ebl-name { margin: 0; font-size: clamp(24px, 4.6vw, 42px); line-height: 1.05; letter-spacing: 0.04em; text-shadow: 0 2px 14px rgba(0, 0, 0, 0.7); }
-      #boot .ebl-bar { position: relative; height: 3px; margin-top: 8px; background: rgba(243, 230, 200, 0.16); border-radius: 2px; overflow: hidden; }
-      #boot .ebl-bar i { position: absolute; inset: 0; transform-origin: 0 50%; transform: scaleX(0.03); background: linear-gradient(90deg, #a8812c, #e2b84a 70%, #fff1c4); transition: transform 0.5s ease-out; }
-      #boot .ebl-bar b { position: absolute; top: 0; bottom: 0; width: 30%; background: linear-gradient(90deg, transparent, rgba(255, 244, 210, 0.55), transparent); animation: ebl-run 1.4s linear infinite; }
-      @keyframes ebl-run { from { transform: translate3d(-100%, 0, 0) } to { transform: translate3d(340%, 0, 0) } }
-      #boot .ebl-step { margin: 0; font-family: system-ui, sans-serif; font-size: 12px; letter-spacing: 0.06em; color: #d9c8a3; }
-      #boot .ebl-tip { margin: 2px 0 0; max-width: 36em; font-family: system-ui, sans-serif; font-size: 13px; line-height: 1.4; color: rgba(243, 230, 200, 0.78); }
-      #boot .ebl-tip:empty { display: none; }
-      @media (max-height: 430px) { #boot .ebl-tip { font-size: 12px; } #boot .ebl-name { font-size: clamp(22px, 4vw, 32px); } }
-      @media (prefers-reduced-motion: reduce) { #boot .ebl-art { animation-name: ebl-show; animation-duration: 24s; } #boot .ebl-bar b { animation: none; } }
+      #boot .ebl-shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(10, 8, 6, 0) 38%, rgba(10, 8, 6, 0.5) 70%, rgba(10, 8, 6, 0.9) 100%); }
+      #boot .ebl-foot { position: absolute; left: max(4vw, 22px, env(safe-area-inset-left)); right: max(4vw, 22px, env(safe-area-inset-right)); bottom: max(3.6vh, 16px, env(safe-area-inset-bottom)); display: grid; grid-template-columns: 1fr auto; column-gap: 32px; align-items: end; }
+      #boot .ebl-kicker { font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif; font-size: 14px; color: #e2b84a; padding-bottom: 6px; }
+      #boot .ebl-kicker:empty { display: none; }
+      #boot .ebl-name { font-size: clamp(38px, 7.4vw, 108px); font-weight: 600; line-height: 0.95; letter-spacing: 0.01em; text-wrap: balance; text-shadow: 0 2px 30px rgba(10, 8, 6, 0.55); }
+      #boot .ebl-name span { display: inline-block; transform-origin: 0 0; will-change: transform; }
+      #boot .ebl-shots { position: relative; min-width: 11em; font-size: clamp(17px, 1.9vw, 26px); line-height: 1.15; text-align: right; }
+      #boot .ebl-shots p { position: absolute; right: 0; bottom: 0; opacity: 0; white-space: nowrap; text-shadow: 0 1px 12px rgba(10, 8, 6, 0.8); }
+      #boot .ebl-shots p:first-child { opacity: 1; }
+      #boot .ebl-shots b { display: block; font: 600 13px/1.5 "Avenir Next", "Segoe UI", system-ui, sans-serif; color: var(--c); }
+      #boot .ebl-bar { grid-column: 1 / -1; position: relative; height: 2px; margin: 18px 0 12px; background: rgba(243, 230, 200, 0.22); overflow: hidden; }
+      #boot .ebl-bar i { position: absolute; inset: 0; transform-origin: 0 50%; transform: scaleX(0.02); background: #e2b84a; transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1); }
+      #boot .ebl-bar b { position: absolute; inset: 0 auto 0 0; width: 22%; background: linear-gradient(90deg, transparent, rgba(255, 246, 220, 0.75), transparent); animation: ebl-run 2.2s ease-in-out infinite; }
+      @keyframes ebl-run { from { transform: translate3d(-100%, 0, 0) } to { transform: translate3d(460%, 0, 0) } }
+      #boot .ebl-line { grid-column: 1 / -1; display: flex; gap: 6px 28px; align-items: baseline; font: 14px/1.4 "Avenir Next", "Segoe UI", system-ui, sans-serif; }
+      #boot .ebl-step { flex: none; min-width: 11.5em; }
+      #boot .ebl-tip { flex: 1; color: rgba(243, 230, 200, 0.76); min-height: 1.4em; }
+      #boot .ebl-pct { flex: none; margin-left: auto; font-variant-numeric: tabular-nums; }
+      /* lifting: the picture opens onto the field, the small print goes first */
+      #boot.ebl-out { pointer-events: none; }
+      #boot.ebl-out .ebl-stage { opacity: 0; transform: scale(1.05); }
+      #boot :is(.ebl-bar, .ebl-line, .ebl-shots, .ebl-kicker, .ebl-name) { transition: opacity 0.22s ease; }
+      #boot.ebl-out :is(.ebl-bar, .ebl-line, .ebl-shots, .ebl-kicker), #boot.ebl-out:not(.ebl-fly) .ebl-name { opacity: 0; }
+      @media (max-height: 460px) {
+        #boot .ebl-name { font-size: clamp(34px, 6.6vw, 60px); }
+        #boot .ebl-bar { margin: 12px 0 8px; }
+        #boot .ebl-line, #boot .ebl-shots b { font-size: 12px; }
+      }
+      @media (max-width: 620px) {
+        #boot .ebl-foot { grid-template-columns: 1fr; }
+        #boot .ebl-shots { order: -1; text-align: left; min-height: 3.4em; margin-bottom: 14px; }
+        #boot .ebl-shots p { right: auto; left: 0; }
+        #boot .ebl-line { flex-wrap: wrap; }
+        #boot .ebl-tip { order: 3; flex-basis: 100%; min-height: 2.8em; }
+      }
+      @media (prefers-reduced-motion: reduce) { #boot .ebl-bar b { display: none; } #boot .ebl-stage { transition: opacity 0.3s ease; } #boot.ebl-out .ebl-stage { transform: none; } }
     </style>
   </head>
   <body>
@@ -55,37 +75,96 @@
     <div id="vignette"></div>
     <div id="hurt"></div>
 
-    <div id="boot" role="status" aria-live="polite">
-      <div class="ebl-art ebl-a1"></div>
-      <div class="ebl-art ebl-a2"></div>
-      <div class="ebl-art ebl-a3"></div>
-      <div class="ebl-art ebl-a4"></div>
-      <video class="ebl-film" muted loop playsinline disablepictureinpicture preload="none" poster="./loading/fight-1.jpg" data-src="./loading/trailer.mp4" aria-hidden="true"></video>
+    <div id="boot">
+      <div class="ebl-stage">
+        <img class="ebl-still" alt="" src="./loading/slam.webp" />
+        <img class="ebl-still" alt="" data-src="./loading/fire.webp" />
+        <img class="ebl-still" alt="" data-src="./loading/ice.webp" />
+        <img class="ebl-still" alt="" data-src="./loading/air.webp" />
+        <img class="ebl-still" alt="" data-src="./loading/lightning.webp" />
+        <img class="ebl-still" alt="" data-src="./loading/earth.webp" />
+        <img class="ebl-still" alt="" data-src="./loading/flip.webp" />
+        <img class="ebl-still" alt="" data-src="./loading/water.webp" />
+        <img class="ebl-still" alt="" data-src="./loading/wall.webp" />
+        <video class="ebl-film" muted loop playsinline disablepictureinpicture preload="none" aria-hidden="true"></video>
+        <div class="ebl-shade"></div>
+      </div>
+      <div class="ebl-foot">
+        <div>
+          <p class="ebl-kicker"></p>
+          <p class="ebl-name"><span>Elemental</span> <span>Bastions</span></p>
+        </div>
+        <div class="ebl-shots" aria-hidden="true">
+          <p style="--c: #c9a26a"><b>Earth</b>Seismic Slam</p>
+          <p style="--c: #ff8a3c"><b>Fire</b>Flame Jet</p>
+          <p style="--c: #a5dcf5"><b>Water</b>Ice Wall</p>
+          <p style="--c: #e9e4d2"><b>Air</b>Twisting Wind</p>
+          <p style="--c: #9cc4ff"><b>Fire</b>Lightning</p>
+          <p style="--c: #c9a26a"><b>Earth</b>Stone Column</p>
+          <p style="--c: #e2b84a"><b>Third jump</b>Wide Flip</p>
+          <p style="--c: #6fc0ea"><b>Water</b>Rising Wave</p>
+          <p style="--c: #ff8a3c"><b>Fire</b>Wall of Fire</p>
+        </div>
+        <div class="ebl-bar" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="2"><i></i><b></b></div>
+        <div class="ebl-line">
+          <p class="ebl-step" role="status">Opening the gates…</p>
+          <p class="ebl-tip"></p>
+          <p class="ebl-pct" aria-hidden="true">2%</p>
+        </div>
+      </div>
       <script>
-        // the trailer (Tim 16 Dec): plays over the stills once it can; never with Save-Data or reduced motion
+        // The showcase: one timeline (each shot's start in seconds, the last its length; load-plan.ts SHOWCASE has the
+        // same numbers) that the captions follow, and behind them the film, or its stills where a film is not wanted
+        // (Save-Data, reduced motion) or does not come.
         ;(function () {
-          var v = document.querySelector('#boot .ebl-film')
-          if (!v) return
+          var AT = [0, 2.6, 4.7, 7, 9.1, 11.2, 13.3, 15.4, 17.5, 19.9]
+          var boot = document.getElementById('boot')
+          var film = boot.querySelector('.ebl-film')
+          var stills = [].slice.call(boot.querySelectorAll('.ebl-still'))
+          var words = [].slice.call(boot.querySelectorAll('.ebl-shots p'))
+          var still = matchMedia('(prefers-reduced-motion: reduce)').matches
+          var end = AT[AT.length - 1]
+          var fade = 0.25
+          if (!film.animate) return
+          function show(el, i, out) {
+            var a = AT[i] / end, b = AT[i + 1] / end, f = fade / end, k = []
+            if (i) k.push({ opacity: 0, offset: 0 }, { opacity: 0, offset: a })
+            else k.push({ opacity: 1, offset: 0 })
+            if (i) k.push({ opacity: 1, offset: a + f })
+            k.push({ opacity: 1, offset: b - (out ? f : 0) })
+            if (i < words.length - 1) k.push({ opacity: 0, offset: out ? b : b + f }, { opacity: 0, offset: 1 })
+            var an = el.animate(k, { duration: end * 1000 * (still ? 2 : 1), iterations: Infinity })
+            an.pause()
+            return an
+          }
+          var line = words.map(function (p, i) { return show(p, i, true) })
+          function each(f) { line.forEach(f) }
+          function slides() {
+            if (film.classList.contains('on') || slides.on) return
+            slides.on = true
+            stills.forEach(function (im, i) {
+              if (im.dataset.src) im.src = im.dataset.src
+              line.push(show(im, i, false))
+            })
+            each(function (a) { a.currentTime = 0; a.play() })
+          }
+          function follow() {
+            var t = film.currentTime * 1000
+            each(function (a) { if (Math.abs((a.currentTime % (end * 1000)) - t) > 120) a.currentTime = t })
+          }
           var c = navigator.connection
-          if ((c && c.saveData) || matchMedia('(prefers-reduced-motion: reduce)').matches) return v.remove()
-          v.addEventListener('playing', function () {
-            v.classList.add('on')
-            setTimeout(function () { var b = document.getElementById('boot'); if (b && v.classList.contains('on')) b.classList.add('ebl-filmed') }, 950)
-          })
-          v.src = v.getAttribute('data-src')
-          v.preload = 'auto'
-          var p = v.play()
-          if (p && p.catch) p.catch(function () {})
+          if (still || (c && c.saveData)) { film.remove(); return slides() }
+          film.addEventListener('playing', function () { film.classList.add('on'); follow(); each(function (a) { a.play() }) })
+          film.addEventListener('timeupdate', follow)
+          film.addEventListener('waiting', function () { each(function (a) { a.pause() }) })
+          film.addEventListener('error', slides)
+          film.src = './loading/showcase' + (Math.max(innerWidth, innerHeight) * Math.min(2, devicePixelRatio || 1) >= 1100 && Math.min(innerWidth, innerHeight) > 500 ? '' : '-small') + '.mp4'
+          film.preload = 'auto'
+          var p = film.play()
+          if (p && p.catch) p.catch(function (e) { if (e.name !== 'AbortError') slides() })
+          setTimeout(slides, 4000)
         })()
       </script>
-      <div class="ebl-shade"></div>
-      <div class="ebl-panel">
-        <p class="ebl-kicker">Elemental Bastions</p>
-        <p class="ebl-name">Raising the bastions</p>
-        <div class="ebl-bar"><i></i><b></b></div>
-        <p class="ebl-step">Opening the gates…</p>
-        <p class="ebl-tip"></p>
-      </div>
     </div>
 
     <div id="menu" hidden>

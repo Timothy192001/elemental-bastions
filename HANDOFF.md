@@ -4,6 +4,8 @@ This repo is a clean baseline of the source that is live on Netlify, plus the ne
 
 > **Latest (23 Dec 2026, cloud session): twelve signature moves, three for each element, in every mode**, on the branch `claude/funny-knuth-89pg6a`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-signature-moves`.
 >
+> **Before that (23 Dec 2026, cloud session): a cinematic loading screen and title** (a film of the new moves in the sunset ruins, a title that flies into the menu's), on the branch `claude/focused-babbage-h4i443`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-showcase-1`.
+>
 > **Before that (23 Dec 2026, cloud session): opponents that fight like benders, and four levels of enemy skill (Easy / Medium / Hard / Master)**, on the branch `claude/admiring-lamport-5xj1u2`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-bender-minds-3`.
 >
 > **Before that (23 Dec 2026, cloud session): combat camera, hit-stop and impact feel**, on the branch `claude/exciting-dijkstra-k0dttm`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-hit-feel-arenas` (merged with `main`'s element looks, jumps, fight sound, character designer, move sets and arenas).
@@ -50,6 +52,12 @@ The game today is still “break the three rival cores.” The work from here is
   - **Where they are:** any button through Settings → Moves; a new player's last set has the three of their element. Somebody who has changed their sets keeps them as they are and adds the new ones there.
   - **Fair:** 26 to 32 stamina, 6.5 to 10 s before the next; each shows where it will strike before it does. Fire and Air against every element, computer against itself: 40 to 60% of 40 rounds a pairing.
   - **Not done by hand:** felt on a real phone. The bodies' poses are made in code; an export with a clip of the same name (`Sign_...`) takes over by itself.
+- **2026-12-23 — A cinematic loading screen and title (branch `claude/focused-babbage-h4i443`; the loading screen and its wiring only: no combat, touch HUD or model files).** Pictures: `docs/master-plan/loading-screen.jpg`.
+  - The film: nine shots of the real game in the Ruined Plain's low sun (Seismic Slam, Flame Jet, Ice Wall, Twisting Wind, Lightning, Stone Column, the flip, Rising Wave, Wall of Fire; 19.9 s, hard cuts, slow motion), filmed by `tools/shots/showcase.cjs` and cut by `showcase-cut.sh`; 720p, and a smaller file for phones. The old trailer and stills are gone. Captions name the move on screen; stills take over where the film is not wanted or does not come.
+  - The screen: large title, a thin bar with its percentage, the stage, a tip. A match opens the film on the player's element. The bar now follows the warm-up's real progress in a match start (it ran on a timer), its stages stand in the order they happen, and unpacking the clips has a stage of its own.
+  - Lifting: the picture opens onto the field while the game already takes input; on the first load the title's words fly to their place in the menu.
+  - The menu warm-up starts at once under the screen (it waited 0.8 s).
+  - Check: `tools/shots/title-lift.cjs`.
 - **2026-12-23 — Opponents that fight like benders (branch `claude/admiring-lamport-5xj1u2`).**
   - **They see your bending in every mode.** Since the player bends by Trial 2's rules everywhere, the bots of the other modes had not reacted to it at all. Now they guard, dodge, put a wall up, jump or flip, each after its reaction time and only some of the time (`bot-react.ts`). They go in when you have spent a move on nothing, and catch themselves when thrown into the air.
   - **Each element has its own way** (`fight-style.ts`), in every mode and Trial 2 and Online's bots: Earth guards and walls, Water keeps the middle distance, Fire presses with short pauses and long chains, Air dodges and leaps.
@@ -70,6 +78,13 @@ The game today is still “break the three rival cores.” The work from here is
   - **Scenery:** the Drowned Field has a broken colonnade and a ruined temple wall (the brick farmhouses are gone), the Ruined Plain a ring of columns, the canyon sandstone stacks. Everything that stands is solid, and any two props touch or leave 2.2 m (tested). The torii and the meadow's outcrops are solid now too.
   - **Far land and light:** hills and canyon walls have relief, grain and sun-facing light; the Trial's midday sun comes from the side (46 degrees), for rims and longer shadows.
   - **Not checked on a real phone:** only in software WebGL. Draw calls and triangles are about what they were.
+- **2026-12-23 — The flips move like an athlete's (branch `claude/stoic-davinci-7nk0n3`).** Picture: `docs/master-plan/flip-flow.jpg` (before and after, front, back and both sides).
+  - **Body:** the chest leads into the turn, the back follows vertebra by vertebra, the head spots the landing, the body tips a little off its axis (`flip-arc.ts` keys, `captain.ts` `openBody`).
+  - **Legs:** knees drive deep at take-off, stay 28-45 degrees bent while open (they were 5-20) and give on touchdown; one leg leads, the other trails.
+  - **Flow:** whips out of the take-off, floats while open, slows into the landing; the pose goes on reaching for the ground after the turn. Robes are left behind and catch up (`cloth-swing.ts` `whip`).
+  - **Not changed:** how far and how long a flip carries, and the second jump's boosts.
+  - **Not checked:** a real phone, and played by hand.
+  - **Check:** `CLOSE=1 tools/shots/jump.cjs`.
 - **2026-12-23 — Character designer and custom move sets (branch `claude/pensive-curie-s96z8c`).**
   - **Character designer** (menu, pause menu, Settings): a live fighter to turn and zoom; per element an outfit (robes, battlegear, samurai armor), arm gauntlets and any of five accessories. Built to fit each body and skinned to its skeleton, so it moves with every clip; worn by the player in every mode, saved on the device. An outfit GLB in `public/models/forge/` (`fire_samurai.glb`) replaces the built plates (`docs/forge-drop-in.md`); none is there yet, so that path is covered by node tests only.
   - **Move sets:** the five buttons are the active page's five moves, Switch Set (Tab, right stick click, the gold Set button) goes round them. Settings → Moves edits them per bender. The stance button and the family tabs are gone: every move picks its own stance.
