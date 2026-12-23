@@ -49,6 +49,14 @@ export const MOVE = {
   stopTime: 0.34,
   stopMin: 28,
   turnTime: 0.3,
+  // A body has weight: the push is strongest off the mark and eases into the top speed, a brake bites at once and lets
+  // go softly (times the rates above: at a standstill, at full speed; they come out at the same times). A turn of up to
+  // `carve` radians is run as an arc at (nearly) full speed, a sharper one is a plant: down, round and off again.
+  pushOff: [1.35, 0.68],
+  brakeOff: [0.72, 1.32],
+  carve: 1.95,
+  carveFrom: 1.2, // m/s: slower than this there is no arc to run
+  carveScrub: 0.14, // speed given up in the middle of a right-angle turn
   // Look plan Step 46: air steering is 60% of the ground's (groundAccel 30)
   airAccel: 18,
   // Step 46.1: a short hang at the top of a jump: gravity times hangG while the rise or fall is slower than hangV
@@ -414,11 +422,14 @@ function approachVel(s: MoveState, wx: number, wz: number, up: number, down: num
 function groundVel(s: MoveState, wx: number, wz: number, dt: number): void {
   const want = Math.hypot(wx, wz)
   const cur = Math.hypot(s.vx, s.vz)
-  const up = Math.max(MOVE.groundAccel, want / MOVE.runRamp)
+  // how far on the way to the wished speed: the push falls off as it gets there
+  const push = MOVE.pushOff[0] + (MOVE.pushOff[1] - MOVE.pushOff[0]) * Math.min(1, cur / Math.max(0.05, want))
+  const up = Math.max(MOVE.groundAccel, want / MOVE.runRamp) * push
   if (want < 0.05) {
     // a stop: skid down from the speed it began at
     if (s.brakeFrom <= 0) s.brakeFrom = cur
-    const down = Math.min(MOVE.groundDecel, Math.max(MOVE.stopMin, s.brakeFrom / MOVE.stopTime))
+    const bite = MOVE.brakeOff[0] + (MOVE.brakeOff[1] - MOVE.brakeOff[0]) * Math.min(1, cur / Math.max(0.05, s.brakeFrom))
+    const down = Math.min(MOVE.groundDecel, Math.max(MOVE.stopMin, s.brakeFrom / MOVE.stopTime)) * bite
     approachVel(s, wx, wz, up, down, dt)
     if (Math.hypot(s.vx, s.vz) < 1e-3) s.brakeFrom = 0
     return
@@ -426,6 +437,20 @@ function groundVel(s: MoveState, wx: number, wz: number, dt: number): void {
   s.brakeFrom = 0
   // turning or slowing while still moving: brake hard enough to reverse a run in turnTime
   const down = Math.max(MOVE.groundDecel, (2 * Math.max(want, cur)) / MOVE.turnTime)
+  if (cur > MOVE.carveFrom) {
+    const off = Math.atan2(s.vz * wx - s.vx * wz, s.vx * wx + s.vz * wz)
+    const a = Math.abs(off)
+    if (a > 0.02 && a < MOVE.carve) {
+      // an arc: the way turns as hard as the feet can push sideways, the speed is kept but for a little
+      const to = off - Math.sign(off) * Math.min(a, (down / cur) * dt)
+      const scrub = 1 - MOVE.carveScrub * Math.min(1, a / (Math.PI / 2))
+      const v = approach(cur, want * scrub, (want * scrub > cur ? up : down * 0.6) * dt)
+      const w = Math.atan2(wx, wz) - to
+      s.vx = Math.sin(w) * v
+      s.vz = Math.cos(w) * v
+      return
+    }
+  }
   approachVel(s, wx, wz, up, down, dt)
 }
 

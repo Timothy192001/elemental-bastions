@@ -2,7 +2,9 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Latest (23 Dec 2026, cloud session): quicker hands: the fight answers every press, and keeps its pace**, on the branch `claude/festive-keller-gsk98d`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-quick-hands-4`.
+> **Latest (23 Dec 2026, cloud session): quicker hands: the fight answers every press, and keeps its pace**, on the branch `claude/festive-keller-gsk98d`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-quick-hands-5`.
+>
+> **Before that (23 Dec 2026, cloud session): bodies with weight** (carved turns, planted pivots, lean, graded landings, boots on the drawn ground), on the branch `claude/festive-wozniak-phm2m6`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-body-weight-3`.
 >
 > **Before that (23 Dec 2026, cloud session): character-forge's newest export (battlegear, samurai armor, gauntlets and accessories)**, on the branch `claude/serene-hopper-vysa3n`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-forge-armor-2`.
 >
@@ -59,6 +61,15 @@ The game today is still “break the three rival cores.” The work from here is
   - **Vanguards can be punched in the classic modes:** their Combat Depth shield stopped every punch from the front, and only a Breaker opens it, which those modes do not have. They still raise a normal Block.
   - **Trial 2's opponent keeps coming:** it steps in to where a short move reaches (it circled outside for up to 10 s), drops a plan whose chance is not coming, does not break off its own rush for a wall, and fights with hands and feet when short of breath. Against somebody standing still on Medium: pauses of over 4 s went from 3.4 to 1.4 a minute (simulated).
   - **Checks:** the new `tools/shots/responsive.cjs`, and `combo.cjs`, `feel.cjs`, `jump.cjs`, `seismic-slam.cjs`, `bot-fight.cjs`, `every-mode.cjs`. Not yet felt by hand on a phone.
+
+### 23 Dec 2026: bodies with weight (locomotion physics, lean, landings, feet, blends)
+
+- `move.ts` `groundVel`: hard off the mark and easing into the top speed, a brake that bites first and lets go softly, turns under ~110 degrees run as arcs that keep their speed (a sprinting right-angle turn dipped from 6.9 to 4.9 m/s, now to 6.2). The times in `move-feel.ts` did not change. Flip, dodge, dash and flight rules untouched.
+- `body-physics.ts` (new, pure): facing, lean, posture, slope, landing rules. A runner who turns back turns at once and plants a foot: the library's pivot clip never played at the game's rates before.
+- `motion-graph.ts`: lean from the real push (also across the run), bank that begins with the stick, eased weights where the finishing layers used to step (take-off, a move or guard beginning), landings by the real fall speed (12 m/s used to be the cap), knees giving in landings, plants, out of dodges and before a jump; the start clip no longer plays at 2.5x its pace.
+- `motion-legs.ts` / `terrain.ts` `footGround`: boots on the ground as drawn (on up to a tenth of an arena it is over 3 cm off `heightAt`), laid along a slope before they touch.
+- Checked: typecheck, tests, build; Trial 2 and Siege played in the built game (`every-mode.cjs`; its Trial 2 line "the bending moves are on" also fails on `main`); the flip frame for frame against `main` (`motion-lab.cjs`). **Not checked on a real phone.** The rolls of the dash and the side dodge are still the export's own clips played fast.
+
 - **2026-12-23 — A cinematic loading screen and title (branch `claude/focused-babbage-h4i443`; the loading screen and its wiring only: no combat, touch HUD or model files).** Pictures: `docs/master-plan/loading-screen.jpg`.
   - The film: nine shots of the real game in the Ruined Plain's low sun (Seismic Slam, Flame Jet, Ice Wall, Twisting Wind, Lightning, Stone Column, the flip, Rising Wave, Wall of Fire; 19.9 s, hard cuts, slow motion), filmed by `tools/shots/showcase.cjs` and cut by `showcase-cut.sh`; 720p, and a smaller file for phones. The old trailer and stills are gone. Captions name the move on screen; stills take over where the film is not wanted or does not come.
   - The screen: large title, a thin bar with its percentage, the stage, a tip. A match opens the film on the player's element. The bar now follows the warm-up's real progress in a match start (it ran on a timer), its stages stand in the order they happen, and unpacking the clips has a stage of its own.

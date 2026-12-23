@@ -14,6 +14,7 @@
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { loadCaptain, makeCaptainState, useTrialLook, type Captain } from '../../src/game/captain.ts'
+import { runFacing } from '../../src/game/body-physics.ts'
 import { loadBendPack } from '../../src/game/bending-body.ts'
 import type { ElementId } from '../../src/game/elements.ts'
 import { gameShelf, measureBody, missingBones, wearMotion, type LibraryShelf, type MotionBody } from '../../src/game/motion-body.ts'
@@ -140,8 +141,8 @@ export interface Beat {
   to?: [number, number]
   /** m/s at a full push */
   pace?: number
-  /** degrees to face (0 = +z, 90 = +x, its left), or 'way': wherever it goes */
-  face?: number | 'way'
+  /** degrees to face (0 = +z, 90 = +x, its left), 'way': wherever it goes, or 'run': as the game turns a runner */
+  face?: number | 'way' | 'run'
   /** how fast it turns, degrees a second */
   rate?: number
   sprint?: boolean
@@ -189,6 +190,9 @@ const SCRIPTS: Record<string, Script> = {
   stop: { beats: [{ s: 0.4 }, { s: 1.4, go: [0, 1] }, { s: 1.2, go: [0, 0] }], times: [1.7, 1.85, 1.95, 2.05, 2.15, 2.3, 2.5, 2.9] },
   pivot90: { beats: [{ s: 0.4 }, { s: 1.2, to: [0, 1], face: 'way' }, { s: 1.2, to: [1, 0], face: 'way' }], times: [1.5, 1.6, 1.7, 1.8, 1.9, 2.0, 2.15, 2.4], view: 'three' },
   pivot180: { beats: [{ s: 0.4 }, { s: 1.2, to: [0, 1], face: 'way' }, { s: 1.4, to: [0, -1], face: 'way' }], times: [1.5, 1.6, 1.7, 1.8, 1.95, 2.1, 2.3, 2.6], view: 'left' },
+  // the same as the game does it: a sprint into a right-angle bend, a sprint back the way it came, a drop onto the feet
+  corner: { beats: [{ s: 0.4 }, { s: 1.3, to: [0, 1], face: 'run', pace: 6.9, sprint: true }, { s: 1.2, to: [1, 0], face: 'run' }], times: [1.65, 1.75, 1.8, 1.85, 1.9, 1.95, 2.05, 2.3], view: 'rear' },
+  back: { beats: [{ s: 0.4 }, { s: 1.3, to: [0, 1], face: 'run', pace: 6.9, sprint: true }, { s: 1.4, to: [0.01, -1], face: 'run' }], times: [1.65, 1.75, 1.82, 1.9, 1.98, 2.06, 2.15, 2.35], view: 'left' },
   turn: { beats: [{ s: 0.8, ready: 1 }, { s: 1.4, face: 90, rate: 240 }], times: [0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 2.1], view: 'three' },
   'strafe.cast': { beats: [{ s: 0.6, ready: 1 }, { s: 0.6, go: [1, 0] }, { s: 1.2, move: 'fire.jab.r', legs: 1 }], times: [1.15, 1.25, 1.35, 1.45, 1.55, 1.7, 1.9, 2.1] },
   'back.cast': { beats: [{ s: 0.6, ready: 1 }, { s: 0.6, go: [0, -1] }, { s: 1.4, move: 'water.jet', legs: 1 }], times: [1.15, 1.3, 1.45, 1.6, 1.75, 1.9, 2.1, 2.4], view: 'left' },
@@ -257,10 +261,11 @@ function tick(d: Doll, r: Run, b: Beat, first: boolean, driven: boolean): void {
   stepMove(r.mv, it, DT)
   r.x += r.mv.vx * DT
   r.z += r.mv.vz * DT
-  const aim = k.face === 'way' ? (l > 0.1 ? Math.atan2(wx, wz) : r.yaw) : k.face === undefined ? r.yaw : (k.face * Math.PI) / 180
+  const aim = k.face === 'run' ? (runFacing(r.mv.vx, r.mv.vz, it.wantX, it.wantZ) ?? r.yaw) : k.face === 'way' ? (l > 0.1 ? Math.atan2(wx, wz) : r.yaw) : k.face === undefined ? r.yaw : (k.face * Math.PI) / 180
   const turn = Math.atan2(Math.sin(aim - r.yaw), Math.cos(aim - r.yaw))
+  const eased = k.face === 'run' ? turn * (1 - Math.exp(-11 * DT)) : turn
   const most = (((k.rate ?? 720) * Math.PI) / 180) * DT
-  r.yaw += Math.max(-most, Math.min(most, turn))
+  r.yaw += Math.max(-most, Math.min(most, eased))
   // the move on its own clock
   if (first && b.move !== undefined) {
     const c = b.move ? (isRole(b.move) ? d.lib.get(b.move as RoleId) : d.lib.named(b.move)) : null
@@ -291,6 +296,7 @@ function tick(d: Doll, r: Run, b: Beat, first: boolean, driven: boolean): void {
     state.landed = r.mv.landed
     state.landImpact = r.mv.landImpact
     state.landKind = r.mv.landKind
+    state.landFall = r.mv.landFall
     state.crouching = r.mv.crouchT >= 0
     state.blocking = !!k.guard
     state.foeDist = (k.ready ?? 1) > 0.5 ? 6 : Infinity

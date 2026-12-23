@@ -392,6 +392,7 @@ export class MotionDrive {
     o.bend = this.element
     o.ready = this.ready
     o.guard = s.blocking && s.alive && s.comboStep < 0
+    o.crouch = s.crouching && s.alive
     o.lookYaw = this.look
     o.lookPitch = 0
     this.body.update(dt, o, p)
@@ -720,7 +721,8 @@ export function evadeRole(angle: number, rolls: boolean): RoleId {
 }
 
 /** How hard a landing reads (m/s of fall): a run-out only dips, a ground pound always comes down with all its weight. */
-export function landingFall(s: { landImpact: number; landKind: string }): number {
-  const fall = s.landImpact * MOVE.hardLandSpeed
+export function landingFall(s: { landImpact: number; landKind: string; landFall?: number }): number {
+  // (the impact stops counting at the game's hard landing; a body feels a longer fall for what it was)
+  const fall = Math.max(s.landImpact * MOVE.hardLandSpeed, s.landFall ?? 0)
   return s.landKind === 'runout' ? fall * 0.45 : s.landKind === 'heavy' ? Math.max(fall, MOVE.hardLandSpeed * 1.4) : fall
 }
