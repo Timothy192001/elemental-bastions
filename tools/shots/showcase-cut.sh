@@ -22,7 +22,7 @@ cut() { # name, size, crf
   ffmpeg -y -loglevel error "${args[@]}" -filter_complex "$chain;[c]scale=$2:flags=lanczos,format=yuv420p[v]" -map "[v]" -an \
     -c:v libx264 -preset veryslow -tune film -crf "$3" -profile:v high -movflags +faststart "$out/$1"
 }
-cut showcase.mp4 1280:720 "${CRF:-29}" &
+cut showcase.mp4 1280:720 "${CRF:-31}" &
 cut showcase-small.mp4 854:480 "${CRF_SMALL:-30}" &
 wait
 ls -l "$out"

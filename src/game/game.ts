@@ -14991,7 +14991,8 @@ export class Game {
   private warmAt(stage: 'captains' | 'shaders' | 'crowd' | 'moves' | 'done', inner: number): void {
     this.warmStage = stage
     this.warmInner = inner
-    if (this.phase === 'menu' && loadingUp()) bootStage(stage, inner)
+    // (a match started meanwhile has its own stages on the bar, this among them)
+    if (this.phase === 'menu' && !this.launching && loadingUp()) bootStage(stage, inner)
   }
 
   private warmDone(): boolean {

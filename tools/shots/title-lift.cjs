@@ -23,7 +23,9 @@ const phone = Math.min(width, height) < 500
       new MutationObserver(() => window.__bar.push([Math.round(performance.now()), +boot.querySelector('.ebl-bar').getAttribute('aria-valuenow'), boot.querySelector('.ebl-step').textContent])).observe(boot.querySelector('.ebl-bar'), { attributes: true })
       // hold the lift the moment it begins
       new MutationObserver(() => {
-        if (!boot.classList.contains('ebl-out') || window.__held) return
+        if (!boot.classList.contains('ebl-out')) return void (window.__once = false)
+        if (window.__once) return
+        window.__once = true
         window.__held = document.getAnimations().filter((a) => boot.contains(a.effect.target) && a.effect.getTiming().iterations === 1)
         window.__held.forEach((a) => a.pause())
       }).observe(boot, { attributes: true })
