@@ -693,7 +693,11 @@ export class KitRunner {
         this.later(i * (L.windup / 12), () => this.f.fx.glint(c.x + fx * 0.5 + rnd(0.4), h + rnd(0.3), c.z + fz * 0.5 + rnd(0.4), 0, 0, 0, 0.15, 6))
       }
       // the player can turn during the wind-up to aim; a bot's bolt goes where it faced when it began
-      this.later(L.windup, () => this.f.audio.recording('zap', 0.24, { x: c.x, y: heightAt(c.x, c.z) + c.mv.y + 1.4, z: c.z }))
+      this.later(L.windup, () => {
+        const at = { x: c.x, y: heightAt(c.x, c.z) + c.mv.y + 1.4, z: c.z }
+        this.f.audio.recording('zap', 0.24, at)
+        this.f.audio.element('lightning-crack', 1.2, at)
+      })
       this.later(L.windup, () => this.fireBolt(c, lockAim ? fx : Math.sin(c.yaw), lockAim ? fz : Math.cos(c.yaw)))
       return true
     }
@@ -750,6 +754,7 @@ export class KitRunner {
     blast('air', ax, heightAt(ax, az) + 1, az, 1.3)
     this.f.air.ripple(ax, heightAt(ax, az) + 1, az, 'slam', 0.8)
     this.f.air.wave(ax, az, 0.9)
+    this.f.audio.element('air-updraft', 1.1)
     this.f.audio.elementCues(ELEMENT_SFX.air.back.cast, 1)
     void any
     return true
@@ -981,6 +986,7 @@ export class KitRunner {
       f.water.splash(x, g + 0.4, z, 2, g, false)
       f.water.wetAt(x, z, R)
     }
+    this.f.audio.element('ground-pound', 1.2)
     this.f.audio.elementCues(ELEMENT_SFX[el].air.land ?? ELEMENT_SFX[el].neutral.cast, 1.4)
   }
 

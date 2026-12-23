@@ -20,6 +20,7 @@ import { clearBendWorld, coverBetween, groundPound, heightNow, hurtCover, isCove
 import { FIGHT, aimYaw, askedMove, carryFighter, guardBlow, guardCovers, hopRide, newBendFighter, newCarry, resetBendFighter, stepFighter, strideNow, takeBlow, type BendCarry, type BendFighter, type BlowEffect } from './bending-fight.ts'
 import { newAiOut, newBendAi, stepBendAi, type AiOut, type AiSide, type AiView, type BendAi } from './bending-ai.ts'
 import { bendCues } from './bending-sfx.ts'
+import { withPack } from '../audio/combat-events.ts'
 import type { BendBodies, BendKit, BendLook } from './bending-look.ts'
 import { BendEarthVisuals } from './bending-earth-visuals.ts'
 import { BendWaterVisuals } from './bending-water-visuals.ts'
@@ -546,7 +547,7 @@ export class BendRunner {
         const t = w.things.find((o) => o.kind === 'spout' && o.by === e.by && o.phase === 'live')
         if (t) for (const k of [0, 1]) this.water.spout(-(t.id * 2 + k), this.seen)
       }
-      for (const q of bendCues(e)) this.host.sound(q, e.x, e.y, e.z)
+      for (const q of withPack(e, bendCues(e))) this.host.sound(q, e.x, e.y, e.z)
       const k = (e.by === me.actor.id ? me : foe).feel[e.move] ?? USUAL
       if (e.shake * k.shake > 0) this.host.shake(e.x, e.z, e.shake * k.shake)
     }

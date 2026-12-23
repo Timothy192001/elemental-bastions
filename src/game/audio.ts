@@ -1,3 +1,7 @@
+import { CombatAudio, type PlayOptions, type WhipDir } from '../audio/combat-audio.ts'
+import { BED, BLOCK_SOUND, CUE_BED } from '../audio/combat-events.ts'
+import { COMBAT_SOUNDS, isCombatSound, type CombatSound } from '../audio/combat-sounds.ts'
+import { unlockOnGesture, wake } from '../audio/unlock.ts'
 import { SIEGE_SFX, siegeScale, type SiegeCue } from './siege-sfx.ts'
 import { SWORD, impactLayers, whooshFor, type Impact } from './combat-sfx.ts'
 import type { Cue, CueAt, FlightLoop } from './element-sfx.ts'
@@ -68,6 +72,8 @@ export class AudioBus {
   // The player's flight sound, looping while the flight lasts (MASTER_PLAN 4.4).
   private loop: { kind: FlightLoop; nodes: AudioNode[]; src: AudioScheduledSourceNode[]; gain: GainNode } | null = null
   muted = false
+  /** the synthesized combat sound pack (src/audio), played through this mixer's effects bus */
+  readonly combat = new CombatAudio()
   // Recorded sounds (sound-bank.ts): loaded after the first tap, by key; the last variation played per key.
   private buffers = new Map<SoundKey, AudioBuffer[]>()
   private lastPick = new Map<SoundKey, number>()
@@ -85,6 +91,7 @@ export class AudioBus {
 
   constructor() {
     this.muted = readMute()
+    this.combat.setMuted(this.muted)
   }
 
   getContext(): AudioContext | null {
@@ -218,33 +225,51 @@ export class AudioBus {
     }
     if (this.ctx && !this.mixer) {
       this.mixer = new Mixer(this.ctx)
+      this.combat.attach(this.ctx, this.mixer.input('effects'), this.mixer.reverbInput())
       this.applyLevels()
     }
     this.loadRecordings()
-    if (this.ctx.state === 'suspended') void this.ctx.resume()
+    wake(this.ctx)
   }
 
   bindFirstTapUnlock(): void {
     if (this.tapBound || typeof window === 'undefined') return
     this.tapBound = true
-    const once = () => {
-      this.unlock()
-      window.removeEventListener('pointerdown', once)
-      window.removeEventListener('touchstart', once)
-      window.removeEventListener('click', once)
-      window.removeEventListener('keydown', once)
+    // Every gesture until the sound runs, and again after a call or a locked screen took it away: iPhone Safari does
+    // not accept the start of a touch, so listening for one gesture only could leave the game silent.
+    const open = (): AudioContext | null => {
+      if (!this.ctx) this.unlock()
+      return this.ctx
     }
-    window.addEventListener('pointerdown', once)
-    window.addEventListener('touchstart', once, { passive: true })
-    window.addEventListener('click', once)
-    window.addEventListener('keydown', once)
+    unlockOnGesture(window, open, () => this.ctx)
   }
 
   toggle(): boolean {
     this.muted = !this.muted
     writeMute(this.muted)
+    this.combat.setMuted(this.muted)
     this.applyLevels()
     return this.muted
+  }
+
+  // One sound of the combat pack at the place `play` is set to. False until it has been made (a second or so after the
+  // first tap), so the caller can fall back on its older layers.
+  private pack(id: CombatSound, o: PlayOptions = {}): boolean {
+    return this.combat.play(id, { ...o, place: this.spot })
+  }
+
+  /** A blow caught on an element guard: the element answers (the clang is `impact`'s). */
+  blockElement(el: ElementId, at?: SoundSpot): void {
+    this.count(`block:${el}`)
+    this.play(at, 'effects', () => void this.pack(BLOCK_SOUND[el]))
+  }
+
+  /** The player's somersault: a whip of air that goes the way the body does. */
+  flip(dir: WhipDir): void {
+    this.count(`flip:${dir}`)
+    this.play(undefined, 'effects', () => {
+      if (!this.pack('flip-whip', { whip: dir })) this.burst(0.08, 0.03, 1500)
+    })
   }
 
   private sendWet(amp: GainNode, t: number): void {
@@ -584,6 +609,7 @@ export class AudioBus {
       const swell = w.dur * 0.5
       // recorded: a swish (light) or a heavier swoosh, pitched by how fast the limb moves
       const rec = this.sample(w.heavy ? 'swoosh' : 'swish', w.gain * BANK.whoosh, Math.min(1.25, Math.max(0.8, w.freq / 1400)), swell * 0.6)
+      if (this.pack(w.heavy ? 'kick-swish' : 'punch-swish', { gain: rec ? 0.7 : 1, delay: swell * 0.4 })) return
       if (!rec) this.burst(w.dur - swell, w.gain * 1.1, w.freq * 0.55, { q: 1.1, attack: swell, sweep: w.sweep })
       this.burst(w.dur * 0.7, w.gain * (rec ? 0.35 : 0.6), 320, { type: 'lowpass', q: 0.7, attack: swell * 0.8 })
       if (w.heavy) this.burst(w.dur * 0.9, w.gain * 0.9, 200, { type: 'lowpass', q: 0.7, attack: swell })
@@ -599,11 +625,14 @@ export class AudioBus {
       if (L.body > 0) {
         // recorded: a fist landing on a body; the synthesized low thump stays under it, quieter
         const rec = this.sample(heavy ? 'hit-heavy' : 'hit-light', (heavy ? BANK.hit.heavy : BANK.hit.light) * L.body)
-        this.tone(heavy ? 92 : 115, heavy ? 0.13 : 0.09, 'sine', (rec ? 0.03 : 0.06) * L.body, -55)
-        if (!rec) this.burst(0.06, 0.06 * L.body, 900, { type: 'lowpass', q: 0.8 })
+        if (!this.pack(heavy ? 'hit-heavy' : 'hit-thud', { gain: (rec ? 0.8 : 1) * L.body })) {
+          this.tone(heavy ? 92 : 115, heavy ? 0.13 : 0.09, 'sine', (rec ? 0.03 : 0.06) * L.body, -55)
+          if (!rec) this.burst(0.06, 0.06 * L.body, 900, { type: 'lowpass', q: 0.8 })
+        }
       }
       if (kind === 'blocked') this.sample('block', BANK.block * (heavy ? 1.2 : 1), heavy ? 0.85 : 1)
       if (kind === 'parried') this.sample('clink', BANK.parry)
+      if (kind !== 'clean') this.pack('deflect-clang', { size: heavy ? 1.3 : 1, gain: kind === 'parried' ? 1 : 0.55, wet: L.reverb })
       this.wet = L.reverb
       if (L.metal > 0) {
         // a fist on lacquered armour or a guarding forearm (8.1): a dull clack, not a sword's clang
@@ -768,7 +797,10 @@ export class AudioBus {
     const g = Math.sqrt(k) // loudness
     const low = 1 / (0.75 + 0.25 * k) // bigger is lower
     const d = delay
+    if (isCombatSound(cue)) return this.play(at, 'effects', () => void this.pack(cue, { size, delay }))
     this.play(at, 'effects', () => {
+      const bed = size >= BED.minSize ? CUE_BED[cue] : undefined
+      if (bed && !this.combat.heard(COMBAT_SOUNDS[bed].family)) this.pack(bed, { size, delay, gain: BED.gain })
       const rec = CUE_LAYERS[cue]
       if (rec) {
         const c = cueScale(size)

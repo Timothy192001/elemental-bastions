@@ -3,6 +3,7 @@
 
 import type { BendDir } from './bend.ts'
 import type { ElementId } from './elements.ts'
+import type { CombatSound } from '../audio/combat-sounds.ts'
 
 export type Cue =
   // Fire
@@ -27,6 +28,8 @@ export type Cue =
   | 'blade' // wind blade: a whoosh rising in pitch
   | 'thump' // pressure blast
   | 'rustle' // leaves in the wake
+  // The combat sound pack's own (src/audio)
+  | CombatSound
 
 export type FlightLoop = 'jet' | 'spout' | 'surf' | 'glide'
 
