@@ -9,10 +9,10 @@ const close = (a: number, b: number, eps = 1e-6) => Math.abs(a - b) <= eps
 
 // one effect per combo cut, in the plan's order; the finisher (the spin that hits all round) is the ring
 assert.equal(FIRE.blade.length, COMBOS.fire.length)
-assert.deepEqual([0, 1, 2, 3].map(bladeFx), ['embers', 'sparks', 'tip', 'ring'])
-assert.equal(bladeFx(4), null)
-assert.equal(COMBOS.fire[3].kind, 'spin')
-assert.ok(COMBOS.fire[3].minDot < 0)
+assert.deepEqual([0, 1, 2, 3, 4].map(bladeFx), ['embers', 'sparks', 'tip', 'embers', 'ring'])
+assert.equal(bladeFx(5), null)
+assert.equal(COMBOS.fire[4].kind, 'spin')
+assert.ok(COMBOS.fire[4].minDot < 0)
 
 // blade effects show round the moment the cut connects, not for the whole swing
 for (const h of COMBOS.fire) {

@@ -632,7 +632,6 @@ export function openSettings(opts: { accent: string; onClose?: () => void }): vo
   }
   chatter.append(chatterTitle, chatterOptions)
   const invert = makeToggle('invertY', 'Invert look')
-  const simple = makeToggle('simpleControls', 'Simple phone controls (3 buttons, swipe for more)')
   const assist = makeToggle('comboAssist', 'Combo assist (picks the ender for you)') // combat-depth 16
   const autoBlock = makeToggle('autoBlock', 'Auto block (blocks blows from the front while you are not attacking)')
   const advantage = makeToggle('elementAdvantage', 'Element advantage (Water > Fire > Air > Earth > Water)') // combat-depth 20
@@ -801,7 +800,7 @@ export function openSettings(opts: { accent: string; onClose?: () => void }): vo
   // Four tabs so the panel fits a phone held sideways without scrolling.
   const groups: Record<SettingsTab, HTMLElement[]> = {
     sound: [master, music, sfx, ambience, voice, chatter],
-    controls: [sensitivity, invert, simple, assist, autoBlock, advantage, buzz, stance, camFollow], // combat-depth 16 / 20: assist, advantage
+    controls: [sensitivity, invert, assist, autoBlock, advantage, buzz, stance, camFollow], // combat-depth 16 / 20: assist, advantage
     display: [camFar, fov, fps, numbers, cine, quality, tod],
     access: [hud, calm, shake, shakeAmount, colors],
   }

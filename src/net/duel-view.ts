@@ -2,6 +2,9 @@
 // behind, both fighters, everything they have thrown or raised, and what just landed. It stands on its own on purpose:
 // it needs nothing of the 3D game, and a 3D picture can take its place by reading the same `DuelView`.
 
+import { COMBO_LAST, isKick } from '../game/combo.ts'
+import type { ElementId } from '../game/elements.ts'
+import { kitFor } from '../game/bending-moves.ts'
 import { FIGHT } from '../game/bending-fight.ts'
 import { SIM } from '../game/bending-sim.ts'
 import type { NetElement, Seat, ThingSnap } from './protocol.ts'
@@ -27,6 +30,17 @@ interface Ring {
   t: number
 }
 
+/** a punch or a kick with its element behind it, flat */
+interface Blow {
+  by: Seat
+  n: number
+  el: ElementId
+  t: number
+}
+const BLOW_COLOR: Record<ElementId, readonly [string, string]> = {
+  earth: ['#b08a5c', '#e9d3ac'], water: ['#3aa7e6', '#e6fbff'], fire: ['#ff6a1c', '#ffe49a'], air: ['#a9dcd2', '#ffffff'],
+}
+
 /** World directions of the screen: `up` is where the player's foe starts. */
 export function viewAxes(seat: Seat): { up: { x: number; z: number }; right: { x: number; z: number } } {
   const s = seat === 0 ? 1 : -1
@@ -41,6 +55,7 @@ export class DuelCanvas {
   private scale = 0
   private pops: Pop[] = []
   private rings: Ring[] = []
+  private blows: Blow[] = []
   private w = 0
   private h = 0
 
@@ -52,6 +67,7 @@ export class DuelCanvas {
   clear(): void {
     this.pops = []
     this.rings = []
+    this.blows = []
     this.scale = 0
   }
 
@@ -66,7 +82,7 @@ export class DuelCanvas {
     }
     g.setTransform(ratio, 0, 0, ratio, 0, 0)
     this.follow(v, seat, dt)
-    this.note(v, seat)
+    this.note(v, seat, els)
 
     g.fillStyle = '#1b2119'
     g.fillRect(0, 0, this.w, this.h)
@@ -90,6 +106,7 @@ export class DuelCanvas {
     for (const i of [0, 1] as const) all.push({ d: depth(v.f[i]), draw: () => this.fighter(v, i, seat, els[i]) })
     all.sort((a, b) => b.d - a.d)
     for (const o of all) o.draw()
+    this.strikes(v, seat, dt)
 
     g.textAlign = 'center'
     for (const p of this.pops) {
@@ -279,14 +296,72 @@ export class DuelCanvas {
     shape(ring.map((c) => corner(c[0], c[1], low + high)))
   }
 
+  /** Every punch and kick: a sweep of its element out in front of the fighter, chips, drops, sparks or streaks flying off it. */
+  private strikes(v: DuelView, seat: Seat, dt: number): void {
+    const g = this.g
+    for (const b of this.blows) {
+      b.t += dt
+      const f = v.f[b.by]
+      const u = Math.min(1, b.t / 0.26)
+      const kick = isKick(b.el, b.n)
+      const last = b.n >= COMBO_LAST
+      const r = (kick ? 1.35 : 1.05) * (last ? 1.4 : 1) * (0.75 + 0.35 * u)
+      const half = last ? 1.5 : kick ? 1.15 : 0.7
+      const way = b.n % 2 ? -1 : 1
+      const [body, core] = BLOW_COLOR[b.el]
+      // (it sweeps across, the way it turns from blow to blow)
+      const from = -half * way
+      const to = from + 2 * half * way * Math.min(1, u * 2.2)
+      const line = (rad: number, width: number, color: string, y: number): void => {
+        g.beginPath()
+        for (let i = 0; i <= 12; i++) {
+          const a = f.yaw + from + ((to - from) * i) / 12
+          const p = this.at(f.x + Math.sin(a) * rad, f.z + Math.cos(a) * rad, f.y + y, seat)
+          if (i) g.lineTo(p.x, p.y)
+          else g.moveTo(p.x, p.y)
+        }
+        g.strokeStyle = color
+        g.lineWidth = Math.max(1, width * this.scale * (1 - u * 0.6))
+        g.stroke()
+      }
+      g.lineCap = 'round'
+      g.globalAlpha = (1 - u) * 0.85
+      const y = kick ? 0.8 : 1.2
+      line(r, 0.24, body, y)
+      line(r + 0.06, 0.08, core, y)
+      if (b.el === 'air') line(r * 1.25, 0.05, core, y)
+      for (let i = 0; i < (last ? 9 : 6); i++) {
+        const a = f.yaw + ((i * 2.4) % 2 - 1) * half
+        const d = r + u * (0.5 + (i % 3) * 0.3)
+        const p = this.at(f.x + Math.sin(a) * d, f.z + Math.cos(a) * d, f.y + y + u * (0.5 - u) * (i % 2 ? 2 : 1), seat)
+        const s = Math.max(1.5, this.scale * (b.el === 'earth' ? 0.09 : 0.06))
+        g.fillStyle = i % 2 ? body : core
+        if (b.el === 'earth') g.fillRect(p.x - s, p.y - s, s * 2, s * 2)
+        else {
+          g.beginPath()
+          g.arc(p.x, p.y, s, 0, 7)
+          g.fill()
+        }
+      }
+    }
+    g.globalAlpha = 1
+    this.blows = this.blows.filter((b) => b.t < 0.26)
+  }
+
   /** What just happened, as numbers and rings. */
-  private note(v: DuelView, seat: Seat): void {
+  private note(v: DuelView, seat: Seat, els: readonly [NetElement, NetElement]): void {
     for (const e of v.ev) {
       if (e.k === 'hit') {
         const text = e.guard === 'parry' ? 'Parry!' : e.guard === 'block' ? `Block ${Math.round(e.dmg)}` : e.froze ? 'Frozen!' : String(Math.max(1, Math.round(e.dmg)))
         this.pops.push({ x: e.x, z: e.z, y: e.y + 0.6, text, color: e.guard ? '#dfe8ff' : e.to === seat ? '#ff8d7a' : '#ffe9a8', t: 0 })
         this.rings.push({ x: e.x, z: e.z, r: 1, color: e.guard ? '#dfe8ff' : '#fff2c4', t: 0 })
+      } else if (e.k === 'punch') {
+        const el = kitFor(els[e.by])
+        this.blows.push({ by: e.by, n: e.n, el, t: 0 })
+        // the finisher runs out over the ground
+        if (e.n >= COMBO_LAST) this.rings.push({ x: v.f[e.by].x, z: v.f[e.by].z, r: 2.4, color: BLOW_COLOR[el][1], t: 0 })
       } else if (e.k === 'pound') this.rings.push({ x: v.f[e.by].x, z: v.f[e.by].z, r: 5.2, color: '#ffd9a0', t: 0 })
+      else if (e.k === 'boost') this.rings.push({ x: v.f[e.by].x, z: v.f[e.by].z, r: 0.9, color: '#d8c8a0', t: 0 })
       else if (e.k === 'flip') this.rings.push({ x: v.f[e.by].x, z: v.f[e.by].z, r: 1.3, color: '#ffffff', t: 0 })
     }
     if (this.pops.length > 30) this.pops.splice(0, this.pops.length - 30)

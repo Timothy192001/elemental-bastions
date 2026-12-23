@@ -1,24 +1,26 @@
 import assert from 'node:assert/strict'
 import {
-  BEND_KEYS,
   DENY_WORDS,
   PAD_FACES,
   PHONE_PAD,
   PHONE_REACH,
+  bendGuide,
   bendHint,
   breakingLine,
   heldLine,
-  keyCap,
   keyMove,
+  moveKeys,
   newBendPad,
   padCaps,
   padMove,
   phoneScale,
   stepBendPad,
+  useBendKit,
   type PadFace,
   type PhoneSpot,
 } from './bending-input.ts'
-import { BEND_MOVES, BEND_ORDER, familyMoves, inStance, type BendMoveId } from './bending-moves.ts'
+import { BEND_KITS, BEND_MOVES, familyMoves, groupMoves, inStance, kitFor, type BendMoveId, type BendStance } from './bending-moves.ts'
+import { elOf } from './bending-world.ts'
 import { BUTTON } from './gamepad.ts'
 
 let passed = 0
@@ -28,47 +30,73 @@ function test(name: string, fn: () => void): void {
   console.log(`ok ${name}`)
 }
 
-test('every move has a key, no key has two moves, and none is a key the fight already uses', () => {
-  const seen = new Map<string, BendMoveId>()
-  for (const id of BEND_ORDER) {
-    assert.ok(BEND_KEYS[id].length >= 1, `${id} has a key`)
-    for (const code of BEND_KEYS[id]) {
-      // (Ice is on Water's keys: the stance tells them apart)
-      const shared = BEND_MOVES[id].family === 'ice'
-      assert.equal(!!seen.get(code), shared, `${code} is used once in a stance`)
-      if (shared) {
-        assert.equal(inStance(keyMove(code)!, 'ice'), id)
-        assert.equal(inStance(id, 'water'), keyMove(code))
-      } else {
-        seen.set(code, id)
-        assert.equal(keyMove(code), id)
+const ELS = ['earth', 'water', 'fire', 'air'] as const
+/** what each bender may ever bend */
+const OWN: Record<(typeof ELS)[number], readonly string[]> = {
+  earth: ['earth', 'stone'], water: ['water', 'ice'], fire: ['fist', 'kick', 'blaze', 'spark'], air: ['gust', 'wind', 'storm', 'sky'],
+}
+const KEYS = [...'1234567890'].map((c) => `Digit${c}`).concat(['Minus', 'Equal'], [...'QWERTYUIOPASDFGHJKLZXCVBNM'].map((c) => `Key${c}`))
+
+test('every bender strictly within their own element: on every key, shoulder and tab, in either stance, and in the guide', () => {
+  for (const el of ELS) {
+    useBendKit(el)
+    const kit = BEND_KITS[kitFor(el)]
+    const mine = (id: BendMoveId | null): boolean => id === null || id === 'dodge' || (OWN[el].includes(BEND_MOVES[id].family) && elOf(id) === el)
+    assert.deepEqual([...kit.families], OWN[el])
+    for (const s of kit.stances) assert.ok(OWN[el].includes(s))
+    for (const id of [...kit.order, ...kit.rows.flat(), kit.shot, ...kit.families.flatMap((f) => [...groupMoves(kit, f)])]) assert.ok(mine(id), `${el}: ${id}`)
+    const onKeys = new Set<BendMoveId>()
+    for (const st of kit.stances) {
+      for (const code of KEYS) {
+        const id = keyMove(code, st)
+        assert.ok(mine(id), `${el} in ${st}: ${code} is ${id}`)
+        if (id) onKeys.add(id)
       }
+      for (const sh of ['LB', 'LT', 'RB'] as const) for (const f of PAD_FACES) assert.ok(mine(padMove(sh, f, st)), `${el}: ${sh} ${f}`)
     }
+    // ... and nothing of it is out of reach
+    assert.deepEqual([...onKeys].sort(), [...kit.order].sort())
+    for (const id of kit.order) for (const st of kit.stances) if (kit.families.length === 2 || !(kit.stances as readonly string[]).includes(BEND_MOVES[id].family) || BEND_MOVES[id].family === st) for (const code of moveKeys(id, st)) assert.equal(keyMove(code, st), id, `${id} on ${code}`)
+    for (const id of kit.order) assert.ok(moveKeys(id).length >= 1, id)
+    const words = JSON.stringify(bendGuide('keys', 'xbox')) + bendHint('touch', 'xbox')
+    for (const other of ELS) if (other !== el) for (const id of BEND_KITS[other].order) if (id !== 'dodge') assert.ok(!words.includes(`${BEND_MOVES[id].name} (`), `${el}'s guide speaks of ${id}`)
   }
-  assert.equal(seen.size, 22)
-  // walking, jumping, sprinting, punching, pausing, locking on
-  for (const code of ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'KeyJ', 'KeyK', 'KeyP', 'Escape', 'Tab', 'ArrowUp']) assert.equal(keyMove(code), null, code)
-  assert.equal(BEND_KEYS['break-free'].length, 0)
+  useBendKit('earth')
+  assert.deepEqual(BEND_KITS.earth.order.map((id) => BEND_MOVES[id].family), ['earth', 'earth', 'earth', 'earth', 'stone', 'stone', 'stone', 'stone', 'stone'])
 })
 
-test('the keys are the decided ones', () => {
-  const first = (f: 'earth' | 'stone' | 'water'): string => familyMoves(f).map((id) => keyCap(BEND_KEYS[id][0])).join('')
-  assert.equal(first('earth'), '1234')
-  assert.equal(first('stone'), 'ZXCVG')
-  assert.equal(first('water'), 'QERFT')
-  // each wall is on the same key in both stances, and what freezes is on the key that also breaks free
+test('three rows of keys, the same for everybody, and none is a key the fight already uses', () => {
+  const row = (codes: string, st?: BendStance): string => [...codes].map((c) => keyMove(/\d/.test(c) ? `Digit${c}` : `Key${c}`, st)).join()
+  useBendKit('earth')
+  assert.equal(row('1234'), familyMoves('earth').join())
+  assert.equal(row('ZXCVG'), familyMoves('stone').join())
+  assert.equal(row('QERF'), familyMoves('earth').join())
+  assert.equal(row('QERFT', 'stone'), familyMoves('stone').join())
+  assert.equal(row('5678'), familyMoves('stone').slice(0, 4).join())
+  useBendKit('water')
+  assert.equal(row('12345'), familyMoves('water').join())
+  assert.equal(row('ZXCVG'), 'ice-spikes,ice-wall,frost-nova,dodge,ice-prison')
+  assert.equal(row('QERFT'), familyMoves('water').join())
+  assert.equal(row('QERF', 'ice'), familyMoves('ice').join())
+  useBendKit('fire')
+  assert.equal(row('1234'), familyMoves('fist').join())
+  assert.equal(row('QERFT'), familyMoves('blaze').join())
+  assert.equal(row('QERF', 'spark'), familyMoves('spark').join())
+  for (const el of ELS) {
+    useBendKit(el)
+    assert.equal(keyMove('KeyV'), 'dodge', 'the Dodge is on V for everybody')
+    // walking, jumping, sprinting, punching, pausing, the stance
+    for (const code of ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'KeyJ', 'KeyK', 'KeyP', 'Escape', 'Tab', 'ArrowUp']) assert.equal(keyMove(code), null, code)
+  }
+  useBendKit('earth')
   assert.equal(inStance('water-wall', 'ice'), 'ice-wall')
-  assert.equal(inStance('tidal-rush', 'ice'), 'ice-prison')
   assert.equal(inStance('water-spout', 'ice'), null, 'Ice has four')
-  assert.equal(inStance('slab-shot', 'ice'), 'slab-shot', 'Earth and Stone have no stance')
-  const second = (f: 'stone' | 'water'): string => familyMoves(f).filter((id) => BEND_KEYS[id][1]).map((id) => keyCap(BEND_KEYS[id][1])).join('')
-  assert.equal(second('stone'), '5678')
-  assert.equal(second('water'), '90-=')
+  assert.equal(inStance('slab-shot', 'stone'), 'slab-shot', 'Earth and Stone are both at hand')
 })
 
-test('a shoulder and a face button are that family\'s move 1 to 5, RT the fifth; without a shoulder there is no such move', () => {
-  for (const [shoulder, f] of [['LB', 'earth'], ['LT', 'stone'], ['RB', 'water']] as const) {
-    assert.equal(PAD_FACES.map((b) => padMove(shoulder, b)).join(), PAD_FACES.map((_, i) => familyMoves(f)[i] ?? null).join())
+test('a shoulder and a face button are that row\'s move 1 to 5, RT the fifth; without a shoulder there is no such move', () => {
+  for (const [shoulder, f, st] of [['LB', 'earth', 'earth'], ['LT', 'stone', 'earth'], ['RB', 'earth', 'earth'], ['RB', 'stone', 'stone']] as const) {
+    assert.equal(PAD_FACES.map((b) => padMove(shoulder, b, st)).join(), PAD_FACES.map((_, i) => familyMoves(f)[i] ?? null).join())
   }
   for (const b of PAD_FACES) assert.equal(padMove(null, b), null)
 })
@@ -110,7 +138,7 @@ test('with a shoulder held the face buttons are moves: no jump and no punch, not
   assert.equal(none.jump, false)
   assert.equal(again.jump, true)
   const [, x, xAlone] = play(pad('rb'), pad('rb', 'x'), pad('x'))
-  assert.deepEqual(x.moves, ['water-whip'])
+  assert.deepEqual(x.moves, ['slab-shot'])
   assert.equal(x.punchHeld || xAlone.punchHeld || x.punch || xAlone.punch, false)
 })
 
@@ -122,7 +150,11 @@ test('a held button fires once; RT is the fifth move of a shoulder that has one,
   const r = play(pad('lb', 'y'), pad('lb', 'y'), pad('lb', 'y', 'rt'), pad('lb', 'y', 'rt'))
   assert.deepEqual(r.map((o) => o.moves.length), [1, 0, 0, 0])
   assert.ok(r.every((o) => !o.punch && !o.blockHeld)) // (Earth has four moves: RT does nothing with its shoulder)
-  assert.deepEqual([play(pad('lt', 'rt'))[0].moves, play(pad('rb', 'rt'))[0].moves], [['stone-kick'], ['water-spout']])
+  assert.deepEqual([play(pad('lt', 'rt'))[0].moves, play(pad('rb', 'rt'))[0].moves], [['stone-kick'], []])
+  useBendKit('water')
+  assert.deepEqual(play(pad('rb', 'rt'))[0].moves, ['water-spout'])
+  assert.deepEqual(play(pad('y'))[0].moves, ['water-jet'])
+  useBendKit('earth')
 })
 
 test('of two shoulders the one pressed last counts, and letting it go gives the other back', () => {
@@ -138,7 +170,7 @@ test('of two shoulders the one pressed last counts, and letting it go gives the 
   assert.equal(read('rb', 'lb'), 'LB')
   assert.equal(read('rb', 'lb', 'a'), 'LB splitstone')
   assert.equal(read('rb'), 'RB')
-  assert.equal(read('rb', 'a'), 'RB water-jet')
+  assert.equal(read('rb', 'a'), 'RB splitstone')
   assert.equal(read(), 'null')
 })
 
@@ -149,7 +181,7 @@ test('a held jump stays a held jump when a shoulder comes down after it: no seco
   assert.deepEqual(r.map((o) => o.moves.length), [0, 0, 0])
 })
 
-test('caught in the ice, A and Tidal Rush tear free whatever shoulder is still held; the rest stays what it was', () => {
+test('caught in the ice, A and the shared row\'s fourth tear free whatever shoulder is still held; the rest stays what it was', () => {
   const press = (caught: boolean, face: 'a' | 'y', ...held: ('lb' | 'lt' | 'rb')[]): ReturnType<typeof stepBendPad> =>
     stepBendPad(newBendPad(), pad(...held, face), pad(...held), caught)
   for (const held of [[], ['lb'], ['lt'], ['rb']] as const) {
@@ -167,7 +199,12 @@ test('buttons go by the names on the controller', () => {
   assert.deepEqual(padCaps('dodge', 'ps'), { shoulder: 'L2', face: '△', alone: '○' })
   assert.deepEqual(padCaps('dodge', 'xbox'), { shoulder: 'LT', face: 'Y', alone: 'B' })
   assert.deepEqual(padCaps('slab-shot', 'xbox'), { shoulder: 'LB', face: 'X', alone: 'Y' })
-  assert.deepEqual(padCaps('tidal-rush', 'ps'), { shoulder: 'R1', face: '△', alone: null })
+  useBendKit('water')
+  assert.deepEqual(padCaps('tidal-rush', 'ps'), { shoulder: 'L1', face: '△', alone: null })
+  assert.deepEqual(padCaps('dodge', 'ps'), { shoulder: 'L2', face: '△', alone: '○' })
+  useBendKit('fire')
+  assert.deepEqual(padCaps('fire-barrage', 'ps'), { shoulder: 'R1', face: '△', alone: null })
+  useBendKit('earth')
 })
 
 test('the line while held names a button that breaks free, in the words of the device', () => {

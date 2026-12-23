@@ -276,6 +276,7 @@ function tick(d: Doll, r: Run, b: Beat, first: boolean, driven: boolean): void {
     state.vy = r.mv.vy
     state.jumped = r.mv.jumped
     state.doubleJumped = r.mv.doubleJumped
+    state.flipped = r.mv.flipped
     state.landed = r.mv.landed
     state.landImpact = r.mv.landImpact
     state.landKind = r.mv.landKind
@@ -298,7 +299,7 @@ function tick(d: Doll, r: Run, b: Beat, first: boolean, driven: boolean): void {
     return
   }
   if (r.mv.jumped) events.push({ kind: 'jump' })
-  if (r.mv.doubleJumped) events.push({ kind: 'jump', again: true })
+  if (r.mv.doubleJumped || r.mv.flipped) events.push({ kind: 'jump', again: true, flip: r.mv.flipped })
   if (r.mv.landed) events.push({ kind: 'land', fall: r.mv.landImpact * MOVE.hardLandSpeed, roll: r.mv.landKind === 'roll' })
   for (const e of events) d.body.event(e)
   input.vx = vx

@@ -17,7 +17,7 @@ export type WaterTier = 'low' | 'medium' | 'high'
 export type WaterBlade = 'ribbon' | 'curl' | 'fling' | 'wave'
 
 export const WATER = {
-  blade: ['ribbon', 'curl', 'fling', 'wave'] as readonly WaterBlade[],
+  blade: ['ribbon', 'curl', 'fling', 'curl', 'wave'] as readonly WaterBlade[],
   // The blade effect shows from this long before a cut's hit to this long after (s).
   bladeLead: 0.12,
   bladeTail: 0.12,
@@ -56,9 +56,9 @@ export const WATER = {
   far: 60,
 } as const
 
-/** What the blade does on combo cut `step` (0..3). */
+/** What the blade does on combo cut `step` (0..4). */
 export function bladeFx(step: number): WaterBlade {
-  return WATER.blade[Math.max(0, Math.min(3, step))]
+  return WATER.blade[Math.max(0, Math.min(WATER.blade.length - 1, step))]
 }
 
 /** Whether the blade effect shows `t` s into a cut that hits at `hitAt`. */

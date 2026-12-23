@@ -26,6 +26,7 @@ const only = process.env.MOVES ? process.env.MOVES.split(',') : null
     await p.addInitScript((y) => { window.__fxY = y }, YAW)
     await p.goto(`http://127.0.0.1:${process.env.PORT || 47321}/`, { timeout: 180000 })
     await p.waitForFunction(() => window.__bastions && window.__bastions.warmed(), null, { timeout: Number(process.env.WARM_MS || 300000) })
+    await p.evaluate(() => window.__bastions.openBending(false)) // the older kit's buttons (the player's own are Trial 2's now: every-mode.cjs)
     // the mode-first menu (Combat 41): pick the side through the hook, then Start
     await p.waitForFunction((e) => !!window.__bastions && window.__bastions.menuSide(e), el, { timeout: 180000, polling: 200 })
     await p.click('.ebq-start', { timeout: 180000 })

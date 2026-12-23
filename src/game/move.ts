@@ -14,14 +14,18 @@ export const MOVE = {
   gravity: 26,
   fallGravity: 40,
   maxFall: 24,
-  // Launch speeds. 8.2 up at gravity 26 gives about a 1.3 m jump; the second jump adds about 0.95 m.
+  // Launch speeds. 8.2 up at gravity 26 gives about a 1.3 m jump. Three stages (Tim 23 Dec): the second press is a
+  // clean boost, higher than the first jump; the third is the flip, the way the stick is pushed, with a small lift.
   jumpSpeed: 8.2,
   // A ground jump crouches this long first, then pushes off (MASTER_PLAN 2.4). A jump from a roll or
   // just off a ledge (coyote time) pushes off at once.
   jumpCrouch: 0.08,
-  doubleJumpSpeed: 7.0,
-  // Extra jumps allowed in the air (1 = double jump).
-  airJumps: 1,
+  doubleJumpSpeed: 8.6,
+  flipSpeed: 5.6,
+  /** the flip's own time: holding Jump through it does not start a ride until the body is round (s) */
+  flipTime: 0.42,
+  // Extra presses allowed in the air: the boost, then the flip.
+  airJumps: 2,
   // Grace windows: jump still counts as a ground jump just after running off an edge, and a press
   // just before landing is remembered and fires on touchdown.
   coyote: 0.1,
@@ -113,6 +117,31 @@ export const MOVE = {
 // Let go, run dry, dodge or land, and you fall normally. Vertical control is one rule for all:
 // vy moves toward min(climb, max(sink, (ceiling - y) * 3)), so a high ceiling climbs, a ceiling of 0
 // glides down at `sink`, and a low ceiling skims the ground.
+/**
+ * Earth's ride starts off a pillar of rock that throws the bender up. It is a launch, not a ladder: one pillar at a time,
+ * one for every time the feet leave the ground, `cooldown` seconds between two, and none carries anybody over `height`.
+ */
+export const PILLAR = {
+  /** the highest a pillar stands, and takes the feet (m above the ground) */
+  height: 4.5,
+  /** seconds from one launch to the next, however soon the feet are down again */
+  cooldown: 4,
+  /** pillars of one bender standing at the same time */
+  active: 1,
+  /** it lifts by at least this much, or it does not come (m) */
+  least: 0.5,
+} as const
+
+/** Why a pillar does not come: still in the air off the last one, too soon after it, or already up as high as it goes. */
+export type PillarDeny = 'air' | 'cooldown' | 'high'
+
+/** Whether the ground answers now (null), or why not. */
+export function pillarDenies(s: Pick<MoveState, 'pillarUsed' | 'pillarCd' | 'y'>): PillarDeny | null {
+  if (s.pillarUsed) return 'air'
+  if (s.pillarCd > 0) return 'cooldown'
+  return s.y > PILLAR.height - PILLAR.least ? 'high' : null
+}
+
 export type FlightKind = 'jet' | 'glide' | 'spout' | 'surf'
 
 export interface FlightProfile {
@@ -130,6 +159,8 @@ export interface FlightProfile {
   sink: number
   ceiling: number
   vyAccel: number
+  // it starts off a pillar (Earth): PILLAR's limits hold
+  pillar?: boolean
 }
 
 export const FLIGHT: Record<'fire' | 'water' | 'earth' | 'air', FlightProfile> = {
@@ -140,7 +171,7 @@ export const FLIGHT: Record<'fire' | 'water' | 'earth' | 'air', FlightProfile> =
   // Water: a water spout rises under you and carries you at hover height.
   water: { kind: 'spout', duration: 3.2, speed: 8.5, accel: 20, lift: 5, climb: 5, sink: -3, ceiling: 4.5, vyAccel: 16 },
   // Earth: rides a floating slab of rock, skimming the ground; the start throws you up off a pillar.
-  earth: { kind: 'surf', duration: 3, speed: 10.5, accel: 22, lift: 9, climb: 3, sink: -5, ceiling: 1.1, vyAccel: 12 },
+  earth: { kind: 'surf', duration: 3, speed: 10.5, accel: 22, lift: 9, climb: 3, sink: -5, ceiling: 1.1, vyAccel: 12, pillar: true },
 }
 
 export interface MoveState {
@@ -203,8 +234,10 @@ export interface MoveState {
   jumpHoldT: number
   // One-tick events for sound, effects and animation. Cleared at the start of every stepMove.
   jumped: boolean
+  /** the second press: the boost */
   doubleJumped: boolean
-  /** the way that second jump turns the body over */
+  /** the third press: over, this way */
+  flipped: boolean
   flipDir: FlipDir
   crouched: boolean // a ground jump's crouch started
   landed: boolean
@@ -216,11 +249,21 @@ export interface MoveState {
   slid: boolean // a slide started this tick
   slideEnded: boolean
   flightStarted: boolean
+  /** Jump was held for a pillar that does not come (once a hold), and why */
+  pillarDenied: PillarDeny | null
+  pillarTold: boolean
+  /** seconds until the next pillar; one has been used since the feet left the ground */
+  pillarCd: number
+  pillarUsed: boolean
+  /** a ride has thrown them up since the feet left the ground: starting it again only goes on */
+  kickUsed: boolean
+  /** seconds into the flip (-1 = none) */
+  flipT: number
   flightSpent: boolean // Step 47: the flight ended this tick because the meter ran out (the tumble)
   flightEnded: boolean
 }
 
-/** Which way a second jump turns over. */
+/** Which way the third press turns over. */
 export type FlipDir = 'front' | 'back' | 'left' | 'right'
 
 /** A flip from a push of the stick (any scale; `right` below 0 = to the left): the stronger way counts, none = front. */
@@ -232,7 +275,7 @@ export function flipOf(forward: number, right: number): FlipDir {
 }
 
 export interface MoveIntent {
-  /** the way a second jump turns over (left out: by the way they want to go) */
+  /** the way the flip turns over (left out: by the way they want to go) */
   flip?: FlipDir
   // Horizontal velocity the stick asks for, m/s, already scaled by speed, sprint and swing slow.
   wantX: number
@@ -304,6 +347,7 @@ export function makeMoveState(): MoveState {
     jumpHoldT: 0,
     jumped: false,
     doubleJumped: false,
+    flipped: false,
     flipDir: 'front',
     crouched: false,
     landed: false,
@@ -315,6 +359,12 @@ export function makeMoveState(): MoveState {
     slid: false,
     slideEnded: false,
     flightStarted: false,
+    pillarDenied: null,
+    pillarTold: false,
+    pillarCd: 0,
+    pillarUsed: false,
+    kickUsed: false,
+    flipT: -1,
     flightSpent: false,
     flightEnded: false,
   }
@@ -555,6 +605,8 @@ export function flightLeft(s: MoveState, f: FlightProfile | null | undefined): n
 export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
   s.jumped = false
   s.doubleJumped = false
+  s.flipped = false
+  s.pillarDenied = null
   s.crouched = false
   s.landed = false
   s.landRolled = false
@@ -571,6 +623,8 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
   const fl = it.flight ?? null
 
   s.dodgeCd = Math.max(0, s.dodgeCd - dt)
+  s.pillarCd = Math.max(0, s.pillarCd - dt)
+  if (s.flipT >= 0 && (s.flipT += dt) >= MOVE.flipTime) s.flipT = -1
   s.dashCd = Math.max(0, s.dashCd - dt)
   s.coyoteT = Math.max(0, s.coyoteT - dt)
   s.bufferT = Math.max(0, s.bufferT - dt)
@@ -617,19 +671,24 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
       launch(s, MOVE.jumpSpeed)
       s.jumped = true
     } else if (!rolling && s.airJumpsUsed < MOVE.airJumps) {
+      // the first press in the air is the boost, the next the flip (never less lift than there was already)
       s.airJumpsUsed++
-      launch(s, MOVE.doubleJumpSpeed)
+      const over = s.airJumpsUsed > 1
+      launch(s, Math.max(s.flying ? 0 : s.vy, over ? MOVE.flipSpeed : MOVE.doubleJumpSpeed))
       redirect(s, it.wantX, it.wantZ)
-      s.doubleJumped = true
+      s.doubleJumped = !over
+      s.flipped = over
+      if (over) s.flipT = 0
       // by the stick where the game says how it is pushed, else by the way they want to go against the way they face
-      s.flipDir = it.flip ?? flipOf(it.wantX * it.faceX + it.wantZ * it.faceZ, it.wantZ * it.faceX - it.wantX * it.faceZ)
+      if (over) s.flipDir = it.flip ?? flipOf(it.wantX * it.faceX + it.wantZ * it.faceZ, it.wantZ * it.faceX - it.wantX * it.faceZ)
     }
   }
 
-  // Bend-flight: start on a long hold in the air, or a press with no double jump left.
+  // Bend-flight: start on a long hold in the air, or a press with no jump and no flip left.
   const held = !!it.jumpHeld
   if (fl && !s.grounded && held) s.jumpHoldT += dt
   else s.jumpHoldT = 0
+  if (!held || it.jump) s.pillarTold = false
   if (s.flying) {
     s.flightT += dt
     // a flight can lose its settings mid-air (a bot's intent without one): it just ends (8.3 found this)
@@ -639,13 +698,28 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
       endFlight(s)
     }
   } else if (fl && !s.grounded && s.dodgeT < 0 && s.dashT < 0 && s.flightMeter >= MOVE.flightMin) {
-    const pressedSpent = it.jump && !s.jumped && !s.doubleJumped && s.airJumpsUsed >= MOVE.airJumps
-    if (s.jumpHoldT >= MOVE.flightHold || pressedSpent) {
+    const pressedSpent = it.jump && !s.jumped && !s.doubleJumped && !s.flipped && s.airJumpsUsed >= MOVE.airJumps
+    const asks = (s.jumpHoldT >= MOVE.flightHold || pressedSpent) && s.flipT < 0
+    const no = asks && fl.pillar ? pillarDenies(s) : null
+    if (no) {
+      // no pillar: they fall as they would have. Said once a hold
+      if (!s.pillarTold) s.pillarDenied = no
+      s.pillarTold = true
+    } else if (asks) {
       s.flying = true
       s.flightStarted = true
       s.flightT = 0
       s.bufferT = 0
-      s.vy = Math.max(s.vy, fl.lift)
+      if (!s.kickUsed) {
+        // (what is left of the way up to the top: the kick runs out exactly there)
+        const most = fl.pillar ? Math.sqrt(2 * fl.vyAccel * Math.max(0, PILLAR.height - s.y)) : Infinity
+        s.vy = Math.min(most, Math.max(s.vy, fl.lift))
+      }
+      s.kickUsed = true
+      if (fl.pillar) {
+        s.pillarUsed = true
+        s.pillarCd = PILLAR.cooldown
+      }
     }
   }
   if (s.grounded && !s.flying) s.flightMeter = Math.min(1, s.flightMeter + MOVE.flightRegen * dt)
@@ -720,6 +794,10 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
       s.vy = Math.max(-MOVE.maxFall, s.vy - g * dt)
     }
     s.y += s.vy * dt
+    if (s.flying && fl?.pillar && s.y > PILLAR.height) {
+      s.y = PILLAR.height
+      s.vy = Math.min(0, s.vy)
+    }
     if (s.y <= 0) {
       const fall = -s.vy
       s.y = 0
@@ -727,6 +805,8 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
       s.grounded = true
       s.airJumpsUsed = 0
       s.airDashUsed = false
+      s.pillarUsed = s.kickUsed = false
+      s.flipT = -1
       s.dashAirUsed = false
       s.landed = true
       if (s.flying) endFlight(s)

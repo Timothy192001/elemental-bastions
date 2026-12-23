@@ -15,6 +15,7 @@
 //   Earth: a slab of rock bursts up out of the ground and kicks you off it, the boots skid in dust.
 //   Air: a gust blasts out, rippling the air, flattening the grass and blowing the leaves.
 
+import { COMBO_LAST } from './combo.ts'
 import type { ElementId } from './elements.ts'
 
 export const FIST = {
@@ -35,7 +36,7 @@ export const FIST = {
     earth: { n: 12, speed: 8.5, spread: 0.25, life: 0.6, size: 1, chunks: 3 },
     air: { n: 16, speed: 11, spread: 0.3, life: 0.35, size: 9 },
   },
-  // The 4th hit (the finisher) throws a bigger burst.
+  // The last hit (the finisher) throws a bigger burst.
   finisherScale: 1.6,
   // How far the burst reaches (metres): for the splash, the grass press and the dust at its end.
   reach: 2.4,
@@ -64,11 +65,12 @@ export function coneDir(yaw: number, spread: number, r1: number, r2: number): [n
   return [Math.sin(a) * c, Math.sin(up), Math.cos(a) * c]
 }
 
-/** The burst for a punch: the finisher (hit 4) is bigger. */
+/** The burst for a punch: the finisher is bigger. */
 export function burstFor(element: ElementId, step: number): { n: number; speed: number; spread: number; life: number; size: number } {
   const b = FIST.burst[element]
-  const k = step >= 3 ? FIST.finisherScale : 1
-  return { n: Math.round(b.n * k), speed: b.speed * (step >= 3 ? 1.15 : 1), spread: b.spread * (step >= 3 ? 1.3 : 1), life: b.life, size: b.size * (step >= 3 ? 1.2 : 1) }
+  const last = step >= COMBO_LAST
+  const k = last ? FIST.finisherScale : 1
+  return { n: Math.round(b.n * k), speed: b.speed * (last ? 1.15 : 1), spread: b.spread * (last ? 1.3 : 1), life: b.life, size: b.size * (last ? 1.2 : 1) }
 }
 
 // ---------------- the dash ----------------

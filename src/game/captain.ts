@@ -50,55 +50,41 @@ interface Cut {
 // The stagger flinch (8.4) plays Hit_Head at this speed (0.43 s clip → about 0.6 s).
 const STAGGER_PLAY = 0.72
 
-// The combos everywhere but the Duel.
-const BASE_CUTS: Record<ElementId, Cut[]> = {
-  // heavy, rooted: jab, cross, hook, then the stomp-and-punch that slams the ground
+// Without character-forge's clips: the same five blows from the game's own (fists and kicks where combo.ts has them, the
+// kicks motion captured).
+export const CUTS: Record<ElementId, Cut[]> = {
+  // heavy, rooted: hook, cross, side kick, axe kick, then the stomp-and-punch that slams the ground
   earth: [
-    { clip: 'Kata_Punch', from: 0, to: 0.48 },
-    { clip: 'Punch_Cross', from: 0, to: 0.54 },
     { clip: 'Melee_Hook', from: 0, to: 0.47 },
+    { clip: 'Punch_Cross', from: 0, to: 0.58 },
+    { clip: 'Kata_Gust', from: 0, to: 0.54 },
+    { clip: 'Kata_AxeKick', from: 0, to: 0.7 },
     { clip: 'Kata_StompPunch', from: 0, to: 0.85 },
   ],
-  // quick and aggressive: jab, cross, front kick (the long thrust), the roundhouse kick (both kicks motion captured)
+  // quick and aggressive: jab, cross, front kick, axe kick, roundhouse
   fire: [
     { clip: 'Kata_Punch', from: 0, to: 0.57 },
-    { clip: 'Punch_Cross', from: 0, to: 0.67 },
-    { clip: 'Kata_FrontKick', from: 0, to: 0.65 },
-    { clip: 'Kata_SpinKick', from: 0, to: 0.81 },
+    { clip: 'Punch_Cross', from: 0, to: 0.64 },
+    { clip: 'Kata_FrontKick', from: 0, to: 0.6 },
+    { clip: 'Kata_AxeKick', from: 0, to: 0.74 },
+    { clip: 'Kata_SpinKick', from: 0, to: 0.67 },
   ],
-  // light and fast: jab, cross, open-palm gust, the flying kick that rises
+  // light and fast: open palm, side kick, jab, front kick, the flying kick that rises
   air: [
-    { clip: 'Kata_Punch', from: 0, to: 0.6 },
-    { clip: 'Punch_Cross', from: 0, to: 0.7 },
-    { clip: 'Kata_Palm', from: 0, to: 0.62 },
-    { clip: 'Kata_FlyKick', from: 0, to: 0.4 },
+    { clip: 'Kata_Palm', from: 0, to: 0.57 },
+    { clip: 'Kata_Gust', from: 0, to: 0.5 },
+    { clip: 'Kata_Punch', from: 0, to: 0.49 },
+    { clip: 'Kata_FrontKick', from: 0, to: 0.46 },
+    { clip: 'Kata_FlyKick', from: 0, to: 0.37 },
   ],
-  // flowing: open palm, hook, cross, then the roundhouse kick that sends the wave
+  // flowing: open palm, hook, front kick, roundhouse, then both hands driving the wave
   water: [
     { clip: 'Kata_Palm', from: 0, to: 0.62 },
     { clip: 'Melee_Hook', from: 0, to: 0.47 },
-    { clip: 'Punch_Cross', from: 0, to: 0.67 },
-    { clip: 'Kata_SpinKick', from: 0, to: 0.81 },
+    { clip: 'Kata_FrontKick', from: 0, to: 0.5 },
+    { clip: 'Kata_SpinKick', from: 0, to: 0.7 },
+    { clip: 'Kata_Cannon', from: 0, to: 0.82 },
   ],
-}
-// Duel mode only (Tim 13 Dec: "add kicks ... only for the duel mode"): a kick in every element's combo, each
-// window cut so the kick lands at the same share of it as the hit does in the combo.
-const DUEL_CUTS: Record<ElementId, Cut[]> = {
-  earth: [BASE_CUTS.earth[0], BASE_CUTS.earth[1], { clip: 'Kata_FrontKick', from: 0, to: 0.56 }, BASE_CUTS.earth[3]],
-  fire: BASE_CUTS.fire,
-  air: [BASE_CUTS.air[0], { clip: 'Kata_Gust', from: 0, to: 0.65 }, BASE_CUTS.air[2], BASE_CUTS.air[3]],
-  water: [BASE_CUTS.water[0], { clip: 'Kata_FrontKick', from: 0, to: 0.65 }, BASE_CUTS.water[2], BASE_CUTS.water[3]],
-}
-export let CUTS: Record<ElementId, Cut[]> = BASE_CUTS
-/** The Duel's combos (with kicks) or everyone else's; game.ts sets it at each match start. */
-export function setDuelCuts(on: boolean): void {
-  CUTS = on ? DUEL_CUTS : BASE_CUTS
-}
-const KICKS = new Set(['Kata_FrontKick', 'Kata_SpinKick', 'Kata_FlyKick', 'Kata_Gust'])
-/** Whether combo hit `step` of `el` is a kick (its burst comes out of the foot). */
-export function cutIsKick(el: ElementId, step: number): boolean {
-  const c = CUTS[el]?.[step]
-  return !!c && KICKS.has(c.clip)
 }
 // The katana is no longer drawn (8.1): kept behind this switch in case a weapon class comes back.
 const KATANA = false
@@ -211,7 +197,9 @@ export interface CaptainState {
   comboT: number
   comboDur: number
   jumped: boolean
+  /** the second press in the air is the boost, the third the flip */
   doubleJumped: boolean
+  flipped: boolean
   /** the way the second jump turns over */
   flipDir: FlipDir
   /** diving into the ground (Punch after a second jump) */
@@ -310,6 +298,7 @@ export function makeCaptainState(): CaptainState {
     comboDur: 0.5,
     jumped: false,
     doubleJumped: false,
+    flipped: false,
     flipDir: 'front',
     pounding: false,
     landed: false,
@@ -351,7 +340,7 @@ export function makeCaptainState(): CaptainState {
 // Medallion glow colour per element (ember, sea-light, jade, sky).
 const EMBLEM_GLOW: Record<ElementId, number> = { fire: 0xff5a14, water: 0x3cc8ff, earth: 0x8fe05a, air: 0xdff2ff }
 
-// Double jump: a tucked flip the way the stick is pushed (move.ts `flipDir`), the same for every element.
+// The third jump: a tucked flip the way the stick is pushed (move.ts `flipDir`), the same for every element.
 const SPIN_TIME = 0.5 // seconds for the flip
 /** how far the thighs are drawn up in a flip on the motion library's bodies (radians), the shins and the back with them */
 const TUCK = { thigh: -1.35, calf: 1.7, back: 0.5 }
@@ -781,14 +770,14 @@ export class CaptainAnimator {
     this.spun = false
   }
 
-  /** A second jump on a body the motion library moves: knees up to the chest and over, the way the stick was pushed. An
+  /** The flip (the third jump) on a body the motion library moves: knees up to the chest and over, the way the stick was pushed. An
    *  export's own flip (`flip.*`) turns the body by itself (`clip`): then this does nothing. */
   private flipOver(dt: number, s: CaptainState, clip: boolean): void {
     if (clip) {
       this.spinT = -1
       return
     }
-    if (s.doubleJumped) {
+    if (s.flipped) {
       this.spinT = 0
       this.flipDir = s.flipDir
     }
@@ -966,12 +955,12 @@ export class CaptainAnimator {
       const key = FLY_CLIP[s.flying]
       if (this.overKey !== key && this.overUntil <= 0.05) this.start(key, this.action(key, key, 0, -1, true), Infinity)
     } else if (s.comboStep < 0 && !s.grounded && !s.dodging) {
-      if (s.doubleJumped) {
+      if (s.flipped) {
         // a tucked flip the way the stick was pushed
         this.flipDir = s.flipDir
         this.spinT = 0
         this.start('flip', this.action('flip', 'NinjaJump_Start', 0.2, 0.97), SPIN_TIME, 1.4)
-      } else if (s.jumped) this.start('jump', this.action('jump', 'Jump_Start', 0.35, 1.0), 0.3, 1.6)
+      } else if (s.jumped || s.doubleJumped) this.start('jump', this.action('jump', 'Jump_Start', 0.35, 1.0), 0.3, 1.6)
       else if (this.overUntil <= 0 && this.overKey !== 'air') this.start('air', this.action('air', 'Jump_Loop', 0, -1, true), Infinity)
     } else if (s.landed && s.comboStep < 0) {
       // A hard landing (a double jump's fall or more) drops into the clip's deep crouch; a soft one is
@@ -1160,12 +1149,14 @@ export class CaptainAnimator {
   }
 
   /** The kicking foot's world position (the higher one), false unless one is raised 15 cm above the other. */
-  kickFoot(out: THREE.Vector3): boolean {
+  kickFoot(out: THREE.Vector3, knee?: THREE.Vector3): boolean {
     if (this.legs.length < 2) return false
     const a = this.legs[0].foot.getWorldPosition(KICK_A)
     const b = this.legs[1].foot.getWorldPosition(KICK_B)
     if (Math.abs(a.y - b.y) < 0.15) return false
-    out.copy(a.y > b.y ? a : b)
+    const up = a.y > b.y ? 0 : 1
+    out.copy(up ? b : a)
+    if (knee) this.legs[up].calf.getWorldPosition(knee)
     return true
   }
 

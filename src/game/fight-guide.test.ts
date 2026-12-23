@@ -19,6 +19,6 @@ for (const d of devices) {
   assert.ok(g[7].text.toLowerCase().includes(GUIDE_KEYS[d].surge.toLowerCase()), `${d}: surge key named`)
 }
 assert.ok(fightGuide('keys')[1].text.includes('L or U'))
-assert.ok(fightGuide('pad')[7].text.includes('LB and RB together'))
+assert.ok(fightGuide('pad')[7].text.includes('D-pad down'))
 assert.ok(fightGuide('simple')[1].text.includes('swipe up'))
 console.log('fight-guide ok')

@@ -196,6 +196,15 @@ export interface BendWorld {
   fx: BendFx[]
   /** per fighter: blows their cover has taken since the world was cleared */
   stops: Record<number, number>
+  /** many foes on an open field (every mode but Trial 2; bend-open.ts), or null for a duel in the ring */
+  open: BendOpen | null
+}
+
+export interface BendOpen {
+  /** whom the player's moves go for now (a body's id), or -1: straight ahead */
+  mark: number
+  /** whether something flying of this kind and half width meets a wall or a house at (x, z) */
+  solid: (kind: ThingKind, half: number, x: number, z: number) => boolean
 }
 
 /** Every size, speed and number of a blow. */
@@ -260,7 +269,7 @@ export function mulberry(seed: number): () => number {
 }
 
 export function newBendWorld(seed = 1): BendWorld {
-  return { things: [], nextId: 1, time: 0, rnd: mulberry(seed), hits: [], fx: [], stops: {} }
+  return { things: [], nextId: 1, time: 0, rnd: mulberry(seed), hits: [], fx: [], stops: {}, open: null }
 }
 
 export function clearBendWorld(w: BendWorld): void {
@@ -655,8 +664,9 @@ export function readyWalls(w: BendWorld, by: number): BendMoveId[] {
   return out
 }
 
-/** The nearest living foe, or null. */
-export function foeOf(b: { x: number; z: number; side: number }, bodies: readonly BendBody[]): BendBody | null {
+/** The nearest living foe, or null; on an open field the one the moves go for. */
+export function foeOf(b: { x: number; z: number; side: number }, bodies: readonly BendBody[], w?: BendWorld): BendBody | null {
+  if (w?.open) return bodies.find((o) => o.id === w.open!.mark && o.alive && o.side !== b.side) ?? null
   let best: BendBody | null = null
   for (const o of bodies) {
     if (o.side === b.side || !o.alive) continue
@@ -677,7 +687,7 @@ export function launchWall(w: BendWorld, b: BendBody, id: BendMoveId, yaw: numbe
     if (!t || Math.hypot(o.x - b.x, o.z - b.z) < Math.hypot(t.x - b.x, t.z - b.z)) t = o
   }
   if (!t || !s) return false
-  const foe = foeOf(b, bodies)
+  const foe = foeOf(b, bodies, w)
   const a = foe && Math.hypot(foe.x - t.x, foe.z - t.z) > 0.6 ? Math.atan2(foe.x - t.x, foe.z - t.z) : yaw
   t.phase = 'live'
   t.pt = 0
@@ -985,7 +995,7 @@ export function castMark(w: BendWorld, b: BendBody, id: BendMoveId, mark: BendMa
     case 'swirl': {
       // where they stand now; whoever sees the grass boil has until the water comes to be gone
       const s = id === 'ice-prison' ? { ...S.spout, ...S.cage } : S.spout
-      const foe = foeOf(b, bodies)
+      const foe = foeOf(b, bodies, w)
       const d = foe ? Math.min(s.far, Math.max(s.near, Math.hypot(foe.x - b.x, foe.z - b.z))) : 4
       const p = at(d)
       make(w, 'spout', id, el, b, yaw, { x: p.x, z: p.z, half: s.r, deep: s.r, high: s.high, r: s.r })
@@ -1074,6 +1084,8 @@ export function stopMove(w: BendWorld, by: number, id: BendMoveId): void {
 
 /** The spot on the field past which nothing goes on (m from the middle). */
 export const FIELD = 60
+/** Whether something that flies has left the ring (an open field has no such edge). */
+export const outside = (w: BendWorld, t: { x: number; z: number }): boolean => !w.open && Math.hypot(t.x, t.z) > FIELD
 
 export function stepBendWorld(w: BendWorld, dt: number, bodies: readonly BendBody[]): void {
   w.time += dt
@@ -1085,6 +1097,12 @@ export function stepBendWorld(w: BendWorld, dt: number, bodies: readonly BendBod
     t.pt += dt
     if (t.phase === 'end') continue
     const own = bodies.find((b) => b.id === t.by)
+    if (w.open && t.phase === 'live' && (t.vx || t.vz) && !isCarried(t) && w.open.solid(t.kind, t.half, t.x + t.vx * dt, t.z + t.vz * dt)) {
+      // a house, a trunk or a city's wall is in the way
+      fx(w, t.el === 'earth' ? 'break' : t.el === 'water' ? 'splash' : 'block', t.move, t.el, t.by, t.x, t.z, Math.max(t.y, 0.5), t.yaw, Math.min(1.4, 0.5 + t.half * 0.5), 0.12, t.kind)
+      endThing(t)
+      continue
+    }
     if (isCarried(t)) carry(t, own)
     if (t.phase === 'rise' && t.pt >= riseTime(t) && !waits(t)) {
       t.phase = 'live'
@@ -1227,7 +1245,7 @@ function stepStone(w: BendWorld, t: BendThing, dt: number, bodies: readonly Bend
   // it drops as it tires, and breaks up on the ground
   const tired = clamp01((t.len / range - 0.7) / 0.3)
   t.y = Math.max(t.high * 0.4, t.y - tired * 5 * dt)
-  if (t.len >= range || Math.hypot(t.x, t.z) > FIELD) {
+  if (t.len >= range || outside(w, t)) {
     fx(w, 'break', t.move, 'earth', t.by, t.x, t.z, 0.2, t.yaw, main ? 0.7 : 0.3, 0.05, t.kind)
     endThing(t)
   }
@@ -1328,7 +1346,7 @@ function stepShove(w: BendWorld, t: BendThing, dt: number, bodies: readonly Bend
   t.x = bx
   t.z = bz
   t.len += go
-  if (c || t.hit.length || t.len >= s.range || Math.hypot(t.x, t.z) > FIELD) {
+  if (c || t.hit.length || t.len >= s.range || outside(w, t)) {
     fx(w, t.el === 'earth' ? 'break' : t.move === 'water-wall' ? 'splash' : 'shatter', t.move, t.el, t.by, t.x, t.z, heightNow(t) * 0.5, t.yaw, t.half, 0.35, t.kind)
     endThing(t)
   }
@@ -1528,7 +1546,7 @@ function stepTide(w: BendWorld, t: BendThing, dt: number, bodies: readonly BendB
   t.x = bx
   t.z = bz
   t.len += sp * dt
-  if (t.power <= 0.15 || t.len >= s.range || Math.hypot(t.x, t.z) > FIELD) {
+  if (t.power <= 0.15 || t.len >= s.range || outside(w, t)) {
     fx(w, 'splash', t.move, 'water', t.by, t.x, t.z, 0.8, t.yaw, 1.5, 0.15, 'tide')
     endThing(t)
   }

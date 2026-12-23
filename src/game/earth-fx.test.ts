@@ -5,9 +5,9 @@ import {
 import { COMBOS } from './combo.ts'
 
 // each combo cut has its own look, matching the plan: crack, dust, pebbles, spikes (the slam)
-assert.deepEqual([0, 1, 2, 3].map(bladeFx), ['crack', 'dust', 'pebbles', 'spikes'])
+assert.deepEqual([0, 1, 2, 3, 4].map(bladeFx), ['crack', 'dust', 'pebbles', 'crack', 'spikes'])
 assert.equal(bladeFx(9), 'spikes')
-assert.equal(COMBOS.earth[3].kind, 'slam')
+assert.equal(COMBOS.earth[4].kind, 'slam')
 
 // tiers: half on Low, never zero for a real burst, never above the cap
 assert.equal(share(10, 'low'), 5)

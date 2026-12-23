@@ -3,11 +3,11 @@ import { DUEL_LOOK, hitBlast, wantsHitBlast } from './duel-look.ts'
 import { BLAST_SIZE, powerBoost, powerCount, setPowerBoost } from './move-power.ts'
 
 // each hit's blast grows to the finisher, kicks bigger, all big enough to show
-for (let s = 1; s < 4; s++) assert.ok(hitBlast(s, false) >= hitBlast(s - 1, false))
+for (let s = 1; s < 5; s++) assert.ok(hitBlast(s, false) >= hitBlast(s - 1, false))
 assert.ok(hitBlast(2, true) > hitBlast(2, false))
 assert.ok(hitBlast(0, false) * DUEL_LOOK.blast >= BLAST_SIZE.min)
-assert.ok(hitBlast(3, true) * DUEL_LOOK.blast <= BLAST_SIZE.max)
-assert.equal(hitBlast(9, false), hitBlast(3, false))
+assert.ok(hitBlast(4, true) * DUEL_LOOK.blast <= BLAST_SIZE.max)
+assert.equal(hitBlast(9, false), hitBlast(4, false))
 
 // the duel boost scales particles and resets
 const base = powerCount('fire', 20)
