@@ -134,6 +134,10 @@ class Stones {
 
   put(m: THREE.Matrix4, hurt: number, shift: number, turf: number, soil: number): void {
     if (this.n >= this.most) return
+    // (a stone shrunk to nothing has no facing: the contact-shadow pass would make a white-hot square of it, which
+    // the bloom then spreads)
+    const e = m.elements
+    if (Math.abs(m.determinant()) < 1e-7 || !Number.isFinite(e[12] + e[13] + e[14])) return
     if (this.grassy && turf < 0.5) this.bald = true
     m.toArray(this.mesh.instanceMatrix.array as Float32Array, this.n * 16)
     const a = this.look.array as Float32Array
@@ -314,6 +318,39 @@ interface Heap {
   left: number
 }
 
+/** The ground's own shock: a ring of torn earth that runs out from a blow, rising and sinking as it goes. */
+interface Shock {
+  on: boolean
+  x: number
+  z: number
+  /** where it starts and ends (m from the middle), how high it heaves (m) */
+  from: number
+  to: number
+  high: number
+  t: number
+  life: number
+  turn: number
+}
+
+const SHOCKS = 6
+/** heaps in one ring by tier: enough to close it, few enough for a phone */
+const SHOCK_HEAPS: Record<Tier, number> = { low: 7, medium: 11, high: 15 }
+/** dust against the numbers in the calls below: it hangs a little longer and wider than it did */
+const DUST = { size: 1.28, life: 1.25 }
+/** The slab in flight: pieces that split off it. Across, up, back from its middle (m), size, when they let go (s). */
+const SPLITS: readonly (readonly number[])[] = [
+  [0.5, 0.32, -0.25, 0.34, 0.02],
+  [-0.52, -0.1, -0.3, 0.4, 0.06],
+  [0.2, -0.46, -0.4, 0.3, 0.1],
+  [-0.24, 0.5, -0.35, 0.26, 0.15],
+  [0.55, -0.34, -0.45, 0.24, 0.2],
+]
+/** The bow wave of Stone Ride: boulders shouldered up ahead of the board and down both its sides. Across, ahead (m), size. */
+const BOW: readonly (readonly number[])[] = [
+  [0, 1.28, 0.62], [0.42, 1.12, 0.54], [-0.44, 1.14, 0.56], [0.78, 0.74, 0.5], [-0.8, 0.7, 0.48],
+  [0.96, 0.22, 0.42], [-0.97, 0.18, 0.44], [1.02, -0.34, 0.34], [-1.0, -0.4, 0.33],
+]
+
 const GRASS = [0x8fae45, 0x76963a, 0xa7bf5c]
 /** The Dodge's whirl: seconds, radians a second, pebbles. */
 const WHIRL = { time: 0.62, turn: 9.5, pebbles: 6 }
@@ -360,7 +397,9 @@ export class BendEarthVisuals implements BendLook {
   private nextHeap = 0
   /** up to two dodges whirling: whose, and how long ago */
   private readonly whirls = [{ id: 0, t: 9 }, { id: 0, t: 9 }]
-  private readonly made = { heaps: 0, dust: 0 }
+  private readonly shocks: Shock[] = Array.from({ length: SHOCKS }, () => ({ on: false, x: 0, z: 0, from: 0, to: 1, high: 0, t: 0, life: 1, turn: 0 }))
+  private nextShock = 0
+  private readonly made = { heaps: 0, dust: 0, shocks: 0 }
   private readonly m = new THREE.Matrix4()
   private readonly q = new THREE.Quaternion()
   private readonly q2 = new THREE.Quaternion()
@@ -381,11 +420,11 @@ export class BendEarthVisuals implements BendLook {
     this.block = new Stones(scene, blockShape(), mat, 14 + SHOW.high.heads, true)
     this.column = new Stones(scene, columnShape(), mat, 90, true)
     this.board = new Stones(scene, boardShape(), mat, 4, true)
-    this.lump = new Stones(scene, lumpShape(), mat, 170, true)
+    this.lump = new Stones(scene, lumpShape(), mat, 210, true)
     this.chip = new Stones(scene, chipShape(), mat, SHOW.high.crumbs, false)
-    this.heapsMesh = new Stones(scene, soilShape(), mat, SHOW.high.heaps + 8, false)
+    this.heapsMesh = new Stones(scene, soilShape(), mat, SHOW.high.heaps + 8 + SHOCKS * SHOCK_HEAPS.high, false)
     this.all = [...this.slabs, ...this.halves, this.block, this.column, this.board, this.lump, this.chip, this.heapsMesh]
-    this.soil = new FxBus(scene, { size: 300, blend: 'normal' })
+    this.soil = new FxBus(scene, { size: 440, blend: 'normal', near: [1.5, 4.4] })
     this.chunks = new Loose(this.lump, SHOW.high.chunks, true)
     this.heads = new Loose(this.block, SHOW.high.heads, true)
     this.crumbs = new Loose(this.chip, SHOW.high.crumbs, false)
@@ -407,6 +446,7 @@ export class BendEarthVisuals implements BendLook {
     for (let i = 0; i < 80 && (i === 0 || this.soil.live > 0); i++) this.soil.update(0.05)
     for (const h of this.heaps) h.on = false
     for (const w of this.whirls) w.t = 9
+    for (const w of this.shocks) w.on = false
     for (const s of this.all) {
       s.begin()
       s.flush()
@@ -424,7 +464,7 @@ export class BendEarthVisuals implements BendLook {
     }
     let heaps = 0
     for (const h of this.heaps) if (h.on) heaps++
-    return { things, stones, triangles: tris, chunks: this.chunks.live + this.heads.live, crumbs: this.crumbs.live, heaps, dust: this.soil.live, meshes: this.all.filter((s) => s.n > 0).length, madeChunks: this.chunks.made + this.heads.made, madeCrumbs: this.crumbs.made, madeHeaps: this.made.heaps, madeDust: this.made.dust }
+    return { things, stones, triangles: tris, chunks: this.chunks.live + this.heads.live, crumbs: this.crumbs.live, heaps, dust: this.soil.live, meshes: this.all.filter((s) => s.n > 0).length, madeChunks: this.chunks.made + this.heads.made, madeCrumbs: this.crumbs.made, madeHeaps: this.made.heaps, madeDust: this.made.dust, shocks: this.made.shocks }
   }
 
   async warm(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): Promise<void> {
@@ -650,12 +690,12 @@ export class BendEarthVisuals implements BendLook {
 
   private dust(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number): void {
     const g = surfaceAt(x, z)
-    this.soil.dust(x, y, z, vx, vy, vz, life, size, this.dustColor(), g)
+    this.soil.dust(x, y, z, vx, vy, vz, life * DUST.life, size * DUST.size, this.dustColor(), g)
     this.made.dust++
   }
 
   private dustColor(): number {
-    return Math.random() < 0.5 ? 0xd3c3a3 : 0xbfa984
+    return Math.random() < 0.5 ? 0xbfae8c : 0xa8926c
   }
 
   /** A crumb of soil, now and then a chip of stone (`stone` of them) or a blade of grass. */
@@ -687,6 +727,82 @@ export class BendEarthVisuals implements BendLook {
       const r = rand(0.42, 0.62)
       this.dust(x + Math.sin(a) * r, g + rand(0.06, 0.2), z + Math.cos(a) * r, Math.sin(a) * sp, rand(0.1, 0.7), Math.cos(a) * sp, rand(0.7, 1.2), size * rand(0.75, 1.25))
     }
+  }
+
+  /** The ground heaves outward from (x, z), from `from` to `to` m, `high` m at its crest. */
+  private shock(x: number, z: number, from: number, to: number, high: number): void {
+    const w = this.shocks[this.nextShock++ % SHOCKS]
+    w.on = true
+    w.x = x
+    w.z = z
+    w.from = from
+    w.to = to
+    w.high = high
+    w.t = 0
+    w.life = 0.2 + to * 0.055
+    w.turn = Math.random() * TAU
+    this.made.shocks++
+  }
+
+  private stepShocks(dt: number): void {
+    const n = SHOCK_HEAPS[this.tier]
+    for (const w of this.shocks) {
+      if (!w.on) continue
+      w.t += dt
+      const u = w.t / w.life
+      if (u >= 1) {
+        w.on = false
+        continue
+      }
+      // fast off the blow, slowing as it spreads; the crest is highest early and sinks back into the field
+      const r = w.from + (w.to - w.from) * (1 - (1 - u) ** 2)
+      const h = w.high * Math.sin(Math.PI * Math.sqrt(u))
+      const wide = (Math.PI * r) / n
+      for (let i = 0; i < n; i++) {
+        const a = w.turn + ((i + 0.3 * Math.sin(i * 7.1)) / n) * TAU
+        const k = r * (1 + 0.07 * Math.sin(i * 4.3))
+        const x = w.x + Math.sin(a) * k
+        const z = w.z + Math.cos(a) * k
+        const tall = h * (0.7 + 0.5 * Math.abs(Math.sin(i * 2.9 + 1)))
+        // (as it sinks it closes up as well: a wide flat heap lies there like a paving stone)
+        const k2 = Math.min(0.62, wide) * (0.35 + 0.65 * Math.min(1, h / (w.high * 0.8)))
+        const up = Math.min(1.45, tall / 0.2)
+        this.stone(this.heapsMesh, x, surfaceAt(x, z) - 0.05 + (tall - 0.2 * up) * 0.5, z, a, 0.4, 0, i, k2 * 1.15, up, k2 * 0.85, 0, i * 1.3, 0, 0)
+      }
+      for (let i = this.many(150 * w.high + 60, dt); i > 0; i--) {
+        const a = Math.random() * TAU
+        const sp = ((w.to - w.from) / w.life) * (1 - u) * 0.8
+        const x = w.x + Math.sin(a) * r
+        const z = w.z + Math.cos(a) * r
+        const g = surfaceAt(x, z)
+        if (Math.random() < 0.6) this.dust(x, g + 0.15, z, Math.sin(a) * sp, rand(0.3, 1.1), Math.cos(a) * sp, rand(0.5, 0.9), 24)
+        else this.crumb(x, g + 0.1, z, Math.sin(a) * sp * 0.8, rand(1.4, 3.6) * (0.5 + w.high), Math.cos(a) * sp * 0.8, 0.35)
+      }
+    }
+  }
+
+  /** Stone struck on stone, or bone: hot chips that fall and bounce. */
+  private sparks(x: number, y: number, z: number, vx: number, vz: number, n: number, speed: number): void {
+    const g = surfaceAt(x, z)
+    for (let i = this.burst(n); i > 0; i--) this.kit.fx.spark(x + rand(-0.12, 0.12), y + rand(-0.12, 0.12), z + rand(-0.12, 0.12), vx + rand(-speed, speed), rand(0.2, 1) * speed, vz + rand(-speed, speed), g)
+  }
+
+  /** A foot or a fist that comes down out of the air and lands: a ring of dust bursts off it across the blow. */
+  burstAt(x: number, y: number, z: number, yaw: number, size: number): void {
+    const s = Math.sin(yaw)
+    const c = Math.cos(yaw)
+    const n = Math.max(8, this.burst(18 * size))
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * TAU + rand(-0.15, 0.15)
+      const out = rand(3.2, 4.6) * size
+      const u = Math.cos(a) * out
+      const up = Math.sin(a) * out
+      this.dust(x + c * u * 0.05, y + up * 0.05, z - s * u * 0.05, c * u + s * 0.8, up + 0.3, -s * u + c * 0.8, rand(0.3, 0.55), 19 * size)
+    }
+    this.sparks(x, y, z, s * 2, c * 2, 9 * size, 3.4)
+    for (let i = this.burst(8 * size); i > 0; i--) this.crumb(x, y, z, s * rand(1, 4) + rand(-2, 2), rand(0.5, 3), c * rand(1, 4) + rand(-2, 2), 0.7)
+    const g = surfaceAt(x, z)
+    if (y - g < 1.9) this.ring(x, z, 9 * size, 1.4 * size, 20)
   }
 
   /** Soil and grass thrown up from a spot on the ground. */
@@ -724,6 +840,7 @@ export class BendEarthVisuals implements BendLook {
       case 'stomp':
         this.kit.earth.crack(e.x, e.z, 1.9 * e.size, e.yaw)
         this.ring(e.x, e.z, 10 * e.size, 1.5 * e.size, 22)
+        this.shock(e.x, e.z, 0.5, 1 + 1.7 * e.size, 0.2 + 0.16 * e.size)
         this.spray(e.x, e.z, 12 * e.size, 2, 3)
         for (let i = this.burst(6 * e.size); i > 0; i--) {
           const a = Math.random() * TAU
@@ -746,6 +863,10 @@ export class BendEarthVisuals implements BendLook {
         this.kit.earth.crater(e.x, e.z, 1.7 * e.size)
         this.kit.earth.crack(e.x, e.z, 2.7 * e.size, e.yaw + 0.5)
         this.ring(e.x, e.z, 16 * e.size, 2.4 * e.size, 28)
+        this.shock(e.x, e.z, 0.4, 1.2 + 2.3 * e.size, 0.3 + 0.24 * e.size)
+        if (e.kind === 'gauntlets') this.sparks(e.x, g + 0.25, e.z, 0, 0, 22, 4.6)
+        // a column of dust straight up out of the middle
+        for (let i = this.burst(9 * e.size); i > 0; i--) this.dust(e.x + rand(-0.35, 0.35), g + 0.3, e.z + rand(-0.35, 0.35), rand(-0.8, 0.8), rand(2, 5.4), rand(-0.8, 0.8), rand(0.6, 1), 30)
         this.spray(e.x, e.z, 20 * e.size, 3.2, 4.4, 0.6)
         for (let i = this.burst(11 * e.size); i > 0; i--) {
           const a = Math.random() * TAU
@@ -756,6 +877,8 @@ export class BendEarthVisuals implements BendLook {
       case 'hit': {
         // chips and dust off the fighter struck, on along the blow
         const y = g + e.y
+        if (e.kind === 'gauntlets') this.sparks(e.x, y, e.z, s * 2.4, c * 2.4, 16 * e.size, 4)
+        if (e.kind !== 'shard') this.burstAt(e.x, y, e.z, e.yaw, 0.5 + 0.35 * e.size)
         for (let i = this.burst(12 * e.size); i > 0; i--) this.crumb(e.x + rand(-0.25, 0.25), y + rand(-0.4, 0.4), e.z + rand(-0.25, 0.25), s * rand(1, 5) + rand(-1.6, 1.6), rand(0.5, 3.4), c * rand(1, 5) + rand(-1.6, 1.6), 0.6)
         for (let i = this.burst(4 * e.size); i > 0; i--) this.dust(e.x, y + rand(-0.4, 0.3), e.z, s * rand(0.5, 2.6) + rand(-0.8, 0.8), rand(0, 0.8), c * rand(0.5, 2.6) + rand(-0.8, 0.8), rand(0.45, 0.8), 20)
         for (let i = this.burst(3 * e.size); i > 0; i--) this.chunk(e.x, y + rand(-0.3, 0.3), e.z, s * rand(1, 3.5) + rand(-1.4, 1.4), rand(1, 3), c * rand(1, 3.5) + rand(-1.4, 1.4), rand(0.09, 0.2))
@@ -797,18 +920,33 @@ export class BendEarthVisuals implements BendLook {
         for (const k of [-1, 1]) this.dust(x + s * 0.5 * k, g + 0.2, z + c * 0.5 * k, s * k * rand(1.4, 2.6), rand(0.3, 1.1), c * k * rand(1.4, 2.6), rand(0.7, 1.1), 26)
         if (i % 2 === 0) earth.crack(x + s * 0.5, z + c * 0.5, 2.1, e.yaw + rand(-0.5, 0.5))
         this.chunk(x, g + 0.3, z, rand(-1.4, 1.4) + s * 1.2, rand(3, 5.5), rand(-1.4, 1.4) + c * 1.2, rand(0.16, 0.34), 0.6)
+        // the slabs drag a curtain of dust up with them
+        for (let k = this.burst(3); k > 0; k--) this.dust(x + s * rand(0.3, 0.7), g + rand(0.2, 0.8), z + c * rand(0.3, 0.7), s * rand(0.2, 1), rand(2, 5), c * rand(0.2, 1), rand(0.7, 1.2), 30)
       }
+      this.shock(e.x, e.z, 1.1, e.size + 1, 0.34)
     } else if (e.kind === 'spikes') {
       earth.crack(e.x, e.z, 1.6 + e.size * 0.6, e.yaw + rand(-0.4, 0.4))
       this.ring(e.x, e.z, 4 + e.size * 2, 1.2, 24)
+      // each row sends its own shock on ahead of it: the ground is already moving when the next row tears through
+      this.shock(e.x + s * 0.5, e.z + c * 0.5, e.size * 0.55, e.size * 1.15 + 1.3, 0.3 + e.size * 0.07)
+      for (let i = this.burst(4 + e.size * 2); i > 0; i--) {
+        const a = rand(-1, 1) * e.size
+        this.dust(e.x + a * c, g + rand(0.1, 0.6), e.z - a * s, rand(-0.7, 0.7) + s, rand(2.4, 6), rand(-0.7, 0.7) + c, rand(0.6, 1.1), 30)
+      }
+      if (e.move === 'earth-block') {
+        // the pillar that throws them: it comes out of the ground like a shot
+        this.shock(e.x, e.z, 0.4, 3.4, 0.5)
+        for (let i = this.burst(12); i > 0; i--) this.dust(e.x + rand(-0.6, 0.6), g + rand(0.1, 0.8), e.z + rand(-0.6, 0.6), rand(-1.4, 1.4), rand(4, 9), rand(-1.4, 1.4), rand(0.7, 1.2), 34)
+      }
       this.spray(e.x, e.z, 12 + e.size * 5, 2, 5 + e.size, e.size * 0.9, s * 1.5, c * 1.5)
-      for (let i = this.burst(3); i > 0; i--) this.chunk(e.x + rand(-1, 1) * c * e.size, g + 0.2, e.z - rand(-1, 1) * s * e.size, rand(-1.5, 1.5) + s * 1.5, rand(3.5, 6), rand(-1.5, 1.5) + c * 1.5, rand(0.14, 0.3), Math.random() < 0.5 ? 0.8 : -1)
+      for (let i = this.burst(5); i > 0; i--) this.chunk(e.x + rand(-1, 1) * c * e.size, g + 0.2, e.z - rand(-1, 1) * s * e.size, rand(-1.5, 1.5) + s * 1.5, rand(3.5, 6), rand(-1.5, 1.5) + c * 1.5, rand(0.14, 0.3), Math.random() < 0.5 ? 0.8 : -1)
     } else if (e.kind === 'gauntlets') {
       this.spray(e.x, e.z, 8, 0.8, 4.5, 0.8)
     } else {
       earth.crater(e.x, e.z, 1.5 * e.size + 0.6)
       earth.crack(e.x, e.z, 2.1 * e.size, e.yaw)
       this.ring(e.x, e.z, 7 * e.size + 3, 1.1, 24)
+      this.shock(e.x, e.z, 0.5, 1.5 + 1.1 * e.size, 0.3)
       this.spray(e.x, e.z, 18 * e.size + 4, 1.8, 4.4, e.size * 0.8)
       for (let i = this.burst(4); i > 0; i--) this.chunk(e.x + rand(-0.6, 0.6) * e.size, g + 0.1, e.z + rand(-0.6, 0.6) * e.size, rand(-1.6, 1.6), rand(2.4, 4.4), rand(-1.6, 1.6), rand(0.12, 0.26), 0.7)
     }
@@ -821,6 +959,7 @@ export class BendEarthVisuals implements BendLook {
     const y = g + Math.max(0.3, e.y)
     for (let i = this.burst(5 * e.size); i > 0; i--) this.dust(e.x + rand(-0.4, 0.4), y + rand(-0.3, 0.3), e.z + rand(-0.4, 0.4), -s * rand(0.5, 2.5) + rand(-1, 1), rand(0, 0.8), -c * rand(0.5, 2.5) + rand(-1, 1), rand(0.4, 0.8), 22)
     if (e.kind === 'half') this.kit.earth.crack(e.x, e.z, 2.6, e.yaw)
+    if (e.kind !== 'shard') this.shock(e.x, e.z, 0.4, 1.4 + e.size, 0.24)
   }
 
   /** Cover took a blow and held: it shudders, and chips fly off it. */
@@ -916,6 +1055,7 @@ export class BendEarthVisuals implements BendLook {
     }
     this.stepWhirls(bodies, dt)
     this.stepHeaps(dt)
+    this.stepShocks(dt)
     this.chunks.step(SHOW[this.tier].chunks, dt)
     this.heads.step(SHOW[this.tier].heads, dt)
     this.crumbs.step(SHOW[this.tier].crumbs, dt)
@@ -1069,7 +1209,28 @@ export class BendEarthVisuals implements BendLook {
       this.rain(v, t, dt, flying, t.r, t.r)
       return
     }
-    this.stone(this.block, t.x, v.g + t.y, t.z, t.yaw, pitch, roll, 0, 1, 1, 1, 0.12, p[SHIFT], 1, 0)
+    // it is coming apart from the moment it is struck: the cracks run through it and pieces fall behind
+    this.stone(this.block, t.x, v.g + t.y, t.z, t.yaw, pitch, roll, 0, 1, 1, 1, flying ? clamp(0.4 + t.pt * 1.6, 0, 0.95) : 0.12, p[SHIFT], 1, 0)
+    if (flying) {
+      const s = Math.sin(t.yaw)
+      const c = Math.cos(t.yaw)
+      for (let i = 0; i < SPLITS.length; i++) {
+        const o = SPLITS[i]
+        const u = t.pt - o[4]
+        if (u <= 0) continue
+        const far = 1 + u * 2.6
+        const back = o[2] - u * 3.4
+        const a = o[0] * far
+        this.stone(this.lump, t.x + a * c + back * s, v.g + t.y + o[1] * far - u * u * 2.4, t.z - a * s + back * c, t.yaw + i, u * (5 + i), u * (i % 2 ? -4 : 4), i, o[3], o[3] * 0.8, o[3], 0.1, p[SHIFT] + i * 3, 0, 0.1)
+      }
+      for (let i = this.many(26, dt); i > 0; i--) this.chunk(v.x + rand(-0.4, 0.4), v.g + t.y + rand(-0.4, 0.3), v.z + rand(-0.4, 0.4), t.vx * rand(0.2, 0.5) + rand(-1, 1), rand(-0.4, 1.6), t.vz * rand(0.2, 0.5) + rand(-1, 1), rand(0.07, 0.17), Math.random() < 0.4 ? 0.7 : 0)
+      // the wind of its passing drags the dust up off the grass under it
+      for (let i = this.many(46, dt); i > 0; i--) {
+        const u = Math.random()
+        const k2 = Math.random() < 0.5 ? -1 : 1
+        this.dust(v.x + (t.x - v.x) * u, v.g + 0.12, v.z + (t.z - v.z) * u, t.vx * 0.1 + c * k2 * rand(0.6, 2), rand(0.2, 0.9), t.vz * 0.1 - s * k2 * rand(0.6, 2), rand(0.5, 0.8), 22)
+      }
+    }
     this.rain(v, t, dt, flying, 0.5, 0.55)
   }
 
@@ -1159,6 +1320,7 @@ export class BendEarthVisuals implements BendLook {
             const u = Math.random()
             this.crumb(v.was[o] + dx * u, v.was[o + 1] + dy * u, v.was[o + 2] + dz * u, (dx / dt) * 0.12 + rand(-0.6, 0.6), (dy / dt) * 0.12 + rand(-0.4, 0.6), (dz / dt) * 0.12 + rand(-0.6, 0.6), 0.4)
           }
+          if (v.arc > 0) for (let i = this.many(70 * k, dt); i > 0; i--) this.kit.fx.spark(this.a.x + rand(-0.1, 0.1), this.a.y + rand(-0.1, 0.1), this.a.z + rand(-0.1, 0.1), (dx / dt) * 0.25 + rand(-1, 1), (dy / dt) * 0.25 + rand(-0.6, 1.2), (dz / dt) * 0.25 + rand(-1, 1), v.g)
           // (dust only on the strike itself: on the way back past the hip it would hang between him and the camera)
           for (let i = v.arc > 0 ? this.many(80 * k, dt) : 0; i > 0; i--) {
             const u = Math.random()
@@ -1288,9 +1450,43 @@ export class BendEarthVisuals implements BendLook {
       }
       for (let i = this.many(16 + speed * 5, dt); i > 0; i--) this.crumb(t.x + rand(-0.6, 0.6), y - 0.35, t.z + rand(-0.8, 0.8), t.vx * 0.3 + rand(-0.4, 0.4), rand(-0.6, 0.2), t.vz * 0.3 + rand(-0.4, 0.4), 0.1)
     }
+    // the bow wave: boulders shouldered up out of the field, rolling over as the board drives them along
+    const wake = clamp((speed - 1.5) / 5) * (1 - clamp((t.y - 0.9) / 0.8))
+    if (wake > 0) {
+      const few = this.tier === 'low' ? 5 : BOW.length
+      for (let i = 0; i < few; i++) {
+        const o = BOW[i]
+        const churn = Math.sin(t.t * (7 + (i % 3)) + i * 2.3)
+        const a = o[0] * (1 + 0.05 * churn)
+        const b = o[1] + 0.09 * Math.sin(t.t * 9 + i)
+        const x = t.x + a * c + b * s
+        const z = t.z - a * s + b * c
+        const d = o[2] * (0.55 + 0.45 * wake) * (0.9 + 0.1 * churn)
+        this.stone(this.lump, x, surfaceAt(x, z) + d * (0.14 + 0.2 * wake * (0.5 + 0.5 * churn)), z, t.yaw, t.t * -5.5 + i * 1.9, i * 1.3, i, d * 1.1, d * 0.85, d, 0.1, p[SHIFT] + i * 2.1, 0, 0.35)
+      }
+      // gravel: up off the bow to both sides, and a tail thrown high behind
+      for (let i = this.many(speed * 13 * wake, dt); i > 0; i--) {
+        const k2 = Math.random() < 0.5 ? -1 : 1
+        const tail = Math.random() < 0.45
+        const a = tail ? rand(-0.5, 0.5) : k2 * rand(0.7, 1)
+        const b = tail ? rand(-1.2, -0.9) : rand(0, 1)
+        const x = t.x + a * c + b * s
+        const z = t.z - a * s + b * c
+        const out = tail ? rand(-1, 1) : k2 * rand(1.6, 4)
+        const on = tail ? rand(-0.05, 0.2) : rand(0.35, 0.7)
+        this.crumb(x, v.g + 0.15, z, t.vx * on + c * out, rand(2.4, tail ? 5.6 : 4.2), t.vz * on - s * out, 0.6)
+      }
+      for (let i = this.many(speed * 2.2 * wake, dt); i > 0; i--) this.chunk(t.x - s + rand(-0.5, 0.5) * c, v.g + 0.2, t.z - c - rand(-0.5, 0.5) * s, t.vx * 0.2 + rand(-1.6, 1.6), rand(2.4, 4.8), t.vz * 0.2 + rand(-1.6, 1.6), rand(0.08, 0.2), 0.4)
+      v.odo += speed * dt
+      if (v.odo > 0.7) {
+        v.odo = 0
+        this.heap(v.id, t.x - s * 0.9, t.z - c * 0.9, 0.7, 0.9)
+        if (v.step++ % 3 === 0) this.kit.earth.crack(t.x, t.z, 1.8, t.yaw)
+      }
+    }
     // the ground feels it pass
     if (speed > 1.5) {
-      for (let i = this.many(speed * 5, dt); i > 0; i--) {
+      for (let i = this.many(speed * 8, dt); i > 0; i--) {
         const k2 = Math.random() < 0.5 ? -1 : 1
         this.dust(t.x - s * rand(0, 0.9) + c * k2 * 0.45, v.g + 0.12, t.z - c * rand(0, 0.9) - s * k2 * 0.45, t.vx * 0.12 + c * k2 * rand(0.6, 1.8), rand(0.1, 0.5), t.vz * 0.12 - s * k2 * rand(0.6, 1.8), rand(0.6, 1), 23)
       }

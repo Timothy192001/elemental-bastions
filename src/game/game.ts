@@ -162,6 +162,7 @@ import { TRIAL_RHYTHM, beatElement, beatSwings, beatWant, elementThrown, newBeat
 import { MIGHT, mightK, mightTarget } from './element-might.ts'
 import { DUEL_LOOK, hitBlast, wantsHitBlast } from './duel-look.ts'
 import { ARMY as CROWD_ARMY, armySpot, cellKey, cellsAround, crowdPose, pickFull, gaitCycles, thinkInterval, type CrowdLook } from './army.ts'
+import { DUEL_CAM, liftOver, makeDuelCam, outOfPosts, punchIn, stepDuelCam, turnShare } from './bending-cam.ts'
 import { CAMERA, CORE_CAM, LOCK_CAM, RECENTER, coreCamSpot, wantsCoreCam, cameraFloor, lockSwing, lookAhead, makeCamFeel, recenterYaw, stepCamFeel, type CamAssist } from './camera.ts'
 import { DEFAULT_TIME, SKIES, bounceColor, sunDirection, type TimeOfDay } from './sky.ts'
 import './atmosphere.ts'
@@ -698,7 +699,7 @@ const BEND_DUST = 0.3
 /** Trial 2's camera: so far back (m) and so far right of the player (m), turned this much past the line to the foe
  *  (radians): the player stands left of the middle, the foe just right of it. While cover stands between the two it
  *  looks `over` steeper (radians), over the top. */
-const BEND_CAM = { dist: 5.2, pitch: 0.24, side: 1.35, turn: 0.1, over: 0.3, ease: 3 }
+const BEND_CAM = { dist: 5.2, pitch: 0.24, side: 1.35, turn: 0.1, over: 0.2, ease: 3 }
 /** Captains per element kept ready in the pool (smoothness pass), per quality tier low / medium / high. */
 const POOL_READY = [2, 3, 4] as const
 /** Captains lent to soldiers in one frame (smoothness pass). */
@@ -1233,6 +1234,7 @@ export class Game {
   // Test hook pinCamera: a fixed camera for before / after screenshots (null = normal camera).
   private camPin: { from: THREE.Vector3; to: THREE.Vector3 } | null = null
   private camPos = new THREE.Vector3(40, 50, 40)
+  private readonly duelCam = makeDuelCam()
   private desiredPos = new THREE.Vector3()
   private lookTarget = new THREE.Vector3()
   private sun!: THREE.DirectionalLight
@@ -13804,7 +13806,9 @@ export class Game {
     const pair = this.bending?.on && p?.alive && this.duelFoe?.alive ? this.duelFoe : null
     const lock = pair ?? (p && p.alive && this.stance.on ? this.strafeLock : null)
     if (lock && p && this.phase === 'play' && this.handLookT > LOCK_CAM.handPause && !(pair && this.input.lookTouching)) {
-      this.camYaw = lockSwing(this.camYaw, Math.atan2(lock.x - p.x, lock.z - p.z) + (pair ? BEND_CAM.turn - LOCK_CAM.offset : 0), dt, this.reduceMotion)
+      // (Trial 2: slower when the two are on top of each other, or it would whip round as they pass)
+      const k = pair ? turnShare(Math.hypot(lock.x - p.x, lock.z - p.z)) : 1
+      this.camYaw = lockSwing(this.camYaw, Math.atan2(lock.x - p.x, lock.z - p.z) + (pair ? BEND_CAM.turn - LOCK_CAM.offset : 0), dt * k, this.reduceMotion)
     }
     const over = pair && p && this.bending!.covered(p.x, p.z, pair.x, pair.z) ? BEND_CAM.over : 0
     this.bendLift += (over - this.bendLift) * (1 - Math.exp(-BEND_CAM.ease * dt))
@@ -13834,13 +13838,26 @@ export class Game {
       this.camera.fov = this.camFeel.fov + this.fovAdd
       this.camera.updateProjectionMatrix()
     }
+    const walls = pair ? this.bending!.walls() : null
+    if (pair && p) stepDuelCam(this.duelCam, p.x, heightAt(p.x, p.z) + p.mv.y * DUEL_CAM.leap, p.z, dt)
+    else this.duelCam.on = false
     const dest = this.desiredCamera()
+    if (pair && p && walls) {
+      // a foe up in the air draws the aim up; a wall behind the player is looked over
+      dest.look.y += Math.max(0, pair.mv.y - p.mv.y) * DUEL_CAM.foeLeap * this.camFeel.frameW
+      // looking over a wall from higher up it aims lower, so the player is not pushed out of the picture's foot
+      dest.look.y -= this.bendLift * 2.4
+      const c = this.duelCam
+      const up = liftOver(c.x, c.y + 1.25, c.z, dest.pos.x, dest.pos.y, dest.pos.z, walls)
+      c.lift += (up - c.lift) * (1 - Math.exp(-DUEL_CAM.liftEase * dt))
+      dest.pos.y += c.lift
+    }
     dest.pos.x += this.aheadX
     dest.pos.z += this.aheadZ
     dest.look.x += this.aheadX
     dest.look.z += this.aheadZ
     // a small lag behind the player, like a camera operator following
-    this.camPos.lerp(dest.pos, 1 - Math.exp(-CAMERA.lag * Math.max(0.001, dt)))
+    this.camPos.lerp(dest.pos, 1 - Math.exp(-(pair ? DUEL_CAM.lag : CAMERA.lag) * Math.max(0.001, dt)))
     // ... but never into a wall, a tree or the ground on the way (no lag on these)
     const blockers = this.circles.length ? this.circles : this.world.colliders
     const out = resolveCircle(this.camPos.x, this.camPos.z, 0.35, blockers, 1e6)
@@ -13848,8 +13865,10 @@ export class Game {
     this.camPos.z = out.z
     const aim = dest.look
     this.camPos.y = Math.max(this.camPos.y, cameraFloor(aim.x, aim.y, aim.z, this.camPos.x, this.camPos.z, heightAt))
+    if (walls) this.camPos.y = Math.max(this.camPos.y, outOfPosts(this.camPos.x, this.camPos.z, walls))
     this.camera.position.copy(this.camPos)
     this.camera.lookAt(aim)
+    if (pair) this.camera.translateZ(-punchIn(this.feel.shaking, this.reduceMotion)) // a big blow pushes it in
     this.artCamera(look)
     this.coreCamera(look, dt)
     this.ultCamera() // combat-depth 25
@@ -13886,12 +13905,14 @@ export class Game {
 
   private desiredCamera(): { pos: THREE.Vector3; look: THREE.Vector3 } {
     const p = this.player()
-    const px = p?.x ?? 0
-    const pz = p?.z ?? 0
+    // (Trial 2 follows a point that trails the player on a spring: bending-cam.ts)
+    const duel = this.bending?.on && this.duelCam.on ? this.duelCam : null
+    const px = duel?.x ?? p?.x ?? 0
+    const pz = duel?.z ?? p?.z ?? 0
     // Follow about half of a jump, so it stays in frame without the view bouncing; above 1.5 m
     // (bend-flight) follow all of the extra height so a flyer never leaves the frame.
     const ly = p?.mv.y ?? 0
-    const py = (p ? heightAt(p.x, p.z) : 0) + (ly < 1.5 ? ly * 0.5 : 0.75 + (ly - 1.5))
+    const py = duel ? duel.y : (p ? heightAt(p.x, p.z) : 0) + (ly < 1.5 ? ly * 0.5 : 0.75 + (ly - 1.5))
     const yaw = this.camYaw
     const pitch = this.camPitch + this.bendLift
     const dist = this.camDist * this.camScale + this.camFeel.zoom + this.stormZoom
@@ -14349,6 +14370,8 @@ export class Game {
     if (hb && this.blobs.on) {
       for (let i = 0; i < hb.n; i++) if (hb.state[i] < H_DEAD) this.blobs.add(hb.x[i], hb.z[i], 1, 0)
     }
+    // Trial 2: raised stone and ice sit in the grass, not on it
+    if (this.bending?.on) for (const w of this.bending.walls()) this.blobs.add(w.x, w.z, w.r * 2.6, 0)
     this.blobs.end()
     this.drawBanners(time)
     this.contact.begin(this.camera)

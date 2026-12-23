@@ -2,7 +2,9 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Latest (23 Dec 2026, cloud session): the newer character-forge export and its four new moves in Trial 2, livelier bodies**, on the branch `claude/zealous-hamilton-mf5cyk`, on top of `claude/sharp-hopper-3cft6f` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-fourteen-moves`.
+> **Latest (23 Dec 2026, cloud session): Trial 2's new looks, canyon light and duel camera**, on the branch `claude/gallant-cannon-fnnogb`, stacked on the branch below (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-canyon-fourteen`.
+>
+> **Before that (23 Dec 2026, cloud session): the newer character-forge export and its four new moves in Trial 2, livelier bodies**, on the branch `claude/zealous-hamilton-mf5cyk`, on top of `claude/sharp-hopper-3cft6f` (see the newest log entry). `VERSION` was `bastions-2026-12-23-fourteen-moves`.
 >
 > **Before that (22 Dec 2026, cloud session): Trial 2 with character-forge's people and its 100 clips**, on the branch `claude/sharp-hopper-3cft6f`, waiting in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-22-stone-and-tide`.
 >
@@ -24,6 +26,13 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-23 — Trial 2's looks, light and camera (Tim: "Track 2 (Lifelike Earth/Water/Ice VFX, Arena Atmosphere & Cinematic Camera)"; branch `claude/gallant-cannon-fnnogb`, on top of `claude/sharp-hopper-3cft6f`, not merged).** Looks, light and camera only: no rule, damage, timing, character or animation changed.
+  - **Earth:** every stone is carved (`bending-crag.ts`: ledges, gullies, dark hollows) instead of cut flat; the Mountain Spikes are keen black blades; stomps, slams, pillars and spikes send a ring of torn earth out through the grass; the slab cracks and sheds pieces, pebbles and dust as it flies; gauntlets strike sparks; Stone Ride pushes a wave of rolling boulders and throws gravel; heavy stone blows, uppercuts and landings burst in a ring of dust.
+  - **Water and ice:** you can see through the water, its foam is fine, the wave throws more spray; the spout is wider with ropes of water winding up it; ice is deeper blue and clear with keen tips; the running spikes are drawn a third taller (what they hit is unchanged); Break-Free throws about twice the shards and glittering frost.
+  - **The arena** (`tide-meadow` only): canyon walls instead of the green ridges, a warm side sun (`canyon` in `sky.ts` / `grade.ts`), dust in the light, low mist, soft shade under raised stone and ice. The older Trial's field is as it was.
+  - **The camera** (`bending-cam.ts`): trails the player on a spring, goes up with leaps, turns slowly when the two pass each other, looks over walls and is never inside one, pushes in a little on big blows (not with Reduce Motion).
+  - **Fixed on the way:** glowing white squares on broken stone (faces without a direction, spread by the bloom).
+  - **Not seen:** the reference video (it was not in the session or the repository); the looks follow its written timeline. All pictures come from a software renderer: speed on a real phone is not measured. Pictures: `docs/master-plan/trial2-looks-before-after.jpg`, `trial2-canyon.jpg`.
 - **2026-12-23 — Track 1: the newest export, four new moves, livelier bodies (branch `claude/zealous-hamilton-mf5cyk`, built on `claude/sharp-hopper-3cft6f`, not merged).** Effects' shaders, the arena, light and camera were left alone (another session's work).
   - **The export:** character-forge `claude/affectionate-darwin-pdgm9j` at 73d421c: hooded beige stone bender, dark blue water bender, 100 clips and 13 extras. `npm run forge:check`: all good.
   - **Trial 2 has fourteen moves:** **Flying Kick** (Stone; G, a held shoulder and RT, a fifth round button on the phone) and **Water Spout** (Water; T, the same). Both sides may use them, the opponent does too. **Break-Free** with the stick held dashes that way. Both fighters rise from one knee while the first round counts (`Match_Intro`); later rounds keep the bow.

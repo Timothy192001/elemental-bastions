@@ -527,10 +527,23 @@ export const DROWNED_FIELD: MapDef = {
 export const TIDE_MEADOW: MapDef = {
   ...DROWNED_FIELD,
   id: 'tide-meadow',
-  look: { ...(DROWNED_FIELD.look as MapLook), landmarks: ['the flooded hollows', 'the rocky outcrops', 'the far forested ridges'] },
+  look: {
+    ...(DROWNED_FIELD.look as MapLook),
+    // grass at the end of summer: green in the hollows, straw on the rises
+    land: {
+      earth: { ground: [122, 124, 60], groundAlt: [150, 134, 80] },
+      fire: { ground: [122, 124, 60], groundAlt: [150, 134, 80] },
+      air: { ground: [122, 124, 60], groundAlt: [150, 134, 80] },
+      water: { ground: [122, 124, 60], groundAlt: [150, 134, 80] },
+    },
+    time: 'canyon',
+    fogScale: 0.6,
+    canyon: true,
+    landmarks: ['the flooded hollows', 'the rocky outcrops', 'the canyon walls'],
+  },
   name: 'The Tide Meadow',
-  blurb: 'An open summer meadow with a few flooded hollows and nothing in the way of a wall of stone or a wave. Trial 2.',
-  short: 'Open meadow · Trial 2',
+  blurb: 'A sunlit meadow on the floor of a canyon, a few flooded hollows and nothing in the way of a wall of stone or a wave. Trial 2.',
+  short: 'Canyon meadow · Trial 2',
   centrePost: 'The Meadow',
   meadow: true,
   modes: ['trial2'],

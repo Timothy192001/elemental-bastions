@@ -62,6 +62,8 @@ export interface FxOptions {
   size?: number
   /** 'add' glows (fire, sparks, spray); 'normal' covers (smoke, dust that should darken). */
   blend?: 'add' | 'normal'
+  /** fade out sprites this close to the camera (m, from .. to), if not `SOFT`'s: big puffs must not fill the lens */
+  near?: readonly [number, number]
 }
 
 // The particle atlas (element look pass, 11 Dec): 4 x 2 cells of 64 px drawn once at load. Alpha is the
@@ -337,6 +339,7 @@ export class FxBus {
     this.texture = createAtlasTexture()
 
     const lit = opts.blend === 'normal'
+    const near = opts.near ?? [SOFT.nearFrom, SOFT.nearTo]
     this.material = new THREE.ShaderMaterial({
       uniforms: {
         uMap: { value: this.texture },
@@ -374,7 +377,7 @@ export class FxBus {
           vDiam = aSize / 60.0;
           vAbove = position.y - aFloor;
           vUpY = clamp(viewMatrix[1][1], 0.2, 1.0);
-          vAlpha = aAlpha * smoothstep(${SOFT.nearFrom.toFixed(2)}, ${SOFT.nearTo.toFixed(2)}, -mvPosition.z);
+          vAlpha = aAlpha * smoothstep(${near[0].toFixed(2)}, ${near[1].toFixed(2)}, -mvPosition.z);
           // uScale = drawingBufferHeight*0.5/tan(fov/2)/60, already includes pixel ratio
           float px = (aSize * uScale) / dist;
           gl_Position = projectionMatrix * mvPosition;

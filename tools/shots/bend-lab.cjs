@@ -1,5 +1,5 @@
 // Pictures of Trial 2's bending moves from tools/bend-lab (dev server on PORT). Env: PORT (47321), W / H (960x540),
-// BODIES=0 (plain posts instead of the captains: much quicker), OUT (shots), LABEL.
+// POST=low|medium|high (through the game's picture pipeline), BODIES=0 (plain posts instead of the captains: much quicker), OUT (shots), LABEL.
 // Args: one or more specs "move@mark+0.2,mark+0.5[/cam][?json options of lab.play]", for example
 //   node tools/shots/bend-lab.cjs 'stone-wall@rise+0.05,rise+0.3/back?{"foe":7}' 'ice-wall@rise+0.2,freeze+0.1/side'
 // Output <OUT>/bend-<label>-<move>-<cam>-<n>.png
@@ -16,7 +16,7 @@ const { chromium } = require('playwright')
   p.on('pageerror', (e) => errors.push(String(e)))
   p.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
   p.setDefaultTimeout(240000)
-  await p.goto(`http://127.0.0.1:${port}/tools/bend-lab/?w=${W}&h=${H}`)
+  await p.goto(`http://127.0.0.1:${port}/tools/bend-lab/?w=${W}&h=${H}${E.POST ? `&post=${E.POST}` : ""}`)
   await p.waitForFunction(() => window.ready, null, { timeout: 240000 })
   if (E.BODIES !== '0') await p.evaluate(() => window.lab.bodies())
   console.log('looks', JSON.stringify(await p.evaluate(() => [window.lab.looks(), window.lab.errors])))

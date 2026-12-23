@@ -16,7 +16,7 @@ import type { MoveState } from './move.ts'
 import { BENDING, followNow, hudState, press, untouchable, type BendCtx, type BendState, type PlanBook } from './bending.ts'
 import { BEND_FOLLOW } from './bending-follow.ts'
 import { BEND_MOVES, BEND_ORDER, clipAt, type BendMoveId, type BendPlan } from './bending-moves.ts'
-import { clearBendWorld, coverBetween, hurtCover, keepOut, newBendWorld, stepBendWorld, type BendBody, type BendHit, type BendWorld, type ThingKind } from './bending-world.ts'
+import { clearBendWorld, coverBetween, heightNow, hurtCover, isCover, keepOut, newBendWorld, stepBendWorld, type BendBody, type BendHit, type BendWorld, type ThingKind } from './bending-world.ts'
 import { FIGHT, aimYaw, askedMove, carryFighter, hopRide, newBendFighter, newCarry, resetBendFighter, stepFighter, strideNow, takeBlow, type BendCarry, type BendFighter, type BlowEffect } from './bending-fight.ts'
 import { newAiOut, newBendAi, stepBendAi, type AiOut, type AiSide, type AiView, type BendAi } from './bending-ai.ts'
 import { bendCues } from './bending-sfx.ts'
@@ -27,6 +27,7 @@ import { BendInput } from './bending-input.ts'
 import { BendHud } from './bending-hud.ts'
 import { DUEL } from './duel.ts'
 import { heightAt } from './terrain.ts'
+import type { CamPost } from './bending-cam.ts'
 
 export type BendEl = BendHit['el']
 
@@ -596,6 +597,25 @@ export class BendRunner {
   /** Whether water still slows a fighter's legs. */
   soaked(id: number): boolean {
     return (this.sides.find((s) => s.actor.id === id)?.soak ?? 0) > 0
+  }
+
+  private readonly posts: CamPost[] = []
+
+  /** Every wall that stands now as a row of round posts (the camera keeps out of them; they shade the grass). */
+  walls(): readonly CamPost[] {
+    this.posts.length = 0
+    for (const t of this.world.things) {
+      if (!isCover(t)) continue
+      const n = Math.max(1, Math.ceil(t.half / 0.45))
+      const r = Math.max(0.45, t.deep + 0.15)
+      for (let i = 0; i < n; i++) {
+        const u = n < 2 ? 0 : ((i / (n - 1)) * 2 - 1) * Math.max(0, t.half - r * 0.6)
+        const x = t.x + Math.cos(t.yaw) * u
+        const z = t.z - Math.sin(t.yaw) * u
+        this.posts.push({ x, z, r, top: heightAt(x, z) + heightNow(t) })
+      }
+    }
+    return this.posts
   }
 
   /** Cover stands between two spots at chest height (the camera looks over the player's own wall then). */

@@ -59,6 +59,8 @@ export interface MapLook {
   treeSides?: { from: number; sides: { dir: [number, number]; trees: SideTrees }[] }
   /** Step 94.3: how dark the drifting cloud shadows make the ground on Medium / High (0 or none: no clouds) */
   cloudShadow?: number
+  /** Trial 2: canyon walls all round instead of far mountains (`skyline.ts` `buildCanyon`), dust and mist in the air (`arena-air.ts`) */
+  canyon?: boolean
 }
 
 /** Steps 90 / 94: how the trees on one side look. Crown colours replace the kind's own (picked by a hash of the

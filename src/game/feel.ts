@@ -71,6 +71,11 @@ export class GameFeel {
     this.trauma = Math.min(MAX_TRAUMA, stackTrauma(this.trauma, amount))
   }
 
+  /** How hard the camera shakes now (0..1). */
+  public get shaking(): number {
+    return this.shakeEnabled ? this.trauma * Math.min(1, this.intensity) : 0
+  }
+
   public hitStop(seconds: number): void {
     if (!Number.isFinite(seconds) || seconds <= 0) return
     const capped = Math.min(MAX_HIT_STOP_SEC, seconds)

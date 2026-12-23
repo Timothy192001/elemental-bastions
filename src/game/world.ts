@@ -21,7 +21,8 @@ import { buildRuins } from './ruin-visuals.ts'
 import { buildFortress, type FortressLooks } from './fortress-visuals.ts'
 import { fortressColliders, fortressFeatures } from './fortress.ts'
 import { buildBackdrop } from './backdrop.ts'
-import { buildFarRidges } from './skyline.ts'
+import { buildCanyon, buildFarRidges } from './skyline.ts'
+import { SKIES, sunDirection } from './sky.ts'
 import { buildLife } from './life.ts'
 import { ROAD, roadX } from './outposts.ts'
 import { currentMap } from './maps.ts'
@@ -1506,7 +1507,9 @@ export function buildWorld(scene: THREE.Scene): World {
   buildBackdrop(scene, currentMap().backdrop ?? null)
   // Look plan Step 75.3: layered far mountains in haze on maps with no backdrop (not the citadel's road)
   const farRidges = !currentMap().backdrop && !currentMap().fortress
-  if (farRidges) buildFarRidges(scene)
+  const look = currentMap().look
+  if (look?.canyon) buildCanyon(scene, sunDirection(SKIES[look.time ?? 'canyon']))
+  else if (farRidges) buildFarRidges(scene)
   // Step 77: birds over the field and, past the far ridges, a distant battle
   // (not over the Trial's field: a duel, and the far flashes read as red smudges on a midday sky)
   const life = buildLife(scene, farRidges && !currentMap().trial)
