@@ -1,0 +1,73 @@
+import type { EnvironmentPreset } from './types.ts'
+
+/** Ready-made lighting. Export one by id, or spread one and change what you need. */
+export const ENVIRONMENT_PRESETS = {
+  'golden-hour': {
+    id: 'golden-hour',
+    name: 'Golden hour',
+    sun: { elevation: 18, azimuth: 65, color: '#ffc58a', intensity: 3.6, castShadow: true },
+    hemisphere: { sky: '#bcd0e6', ground: '#8f6a44', intensity: 0.55 },
+    environmentIntensity: 0.7,
+    toneMapping: 'aces',
+    exposure: 1.05,
+    fog: { type: 'linear', color: '#d8b98c', near: 120, far: 520 },
+    sky: { horizon: '#ffbd75', middle: '#bdc4d1', zenith: '#5485cc', glow: '#ff9a4a', ground: '#6b5238', cloudLit: '#ffd9a3', cloudShade: '#a8a8bd', cloudCover: 0.45, haze: 0.2 },
+  },
+  midday: {
+    id: 'midday',
+    name: 'Clear midday',
+    sun: { elevation: 56, azimuth: 40, color: '#fff4e0', intensity: 4.2, castShadow: true },
+    hemisphere: { sky: '#d8e6f5', ground: '#8f8a70', intensity: 0.7 },
+    environmentIntensity: 0.6,
+    toneMapping: 'aces',
+    exposure: 1,
+    fog: { type: 'linear', color: '#cfe2f5', near: 180, far: 900 },
+    sky: { horizon: '#bddbf7', middle: '#6ba3ed', zenith: '#265ccc', glow: '#fff0c8', ground: '#6e6a58', cloudLit: '#ffffff', cloudShade: '#b4c0d2', cloudCover: 0.35, haze: 0.15 },
+  },
+  dawn: {
+    id: 'dawn',
+    name: 'Misty dawn',
+    sun: { elevation: 10, azimuth: 100, color: '#ffc9b0', intensity: 2.6, castShadow: true },
+    hemisphere: { sky: '#b9c6e0', ground: '#6f6660', intensity: 0.7 },
+    environmentIntensity: 0.7,
+    toneMapping: 'aces',
+    exposure: 1.1,
+    fog: { type: 'exp2', color: '#cbbfc6', density: 0.0055 },
+    sky: { horizon: '#f2c6b4', middle: '#b9bcd8', zenith: '#6c86bd', glow: '#ff9d86', ground: '#5c5552', cloudLit: '#ffd8cc', cloudShade: '#9a9cb8', cloudCover: 0.35, haze: 0.5 },
+  },
+  overcast: {
+    id: 'overcast',
+    name: 'Overcast',
+    sun: { elevation: 50, azimuth: 30, color: '#e6ecf2', intensity: 1.3, castShadow: true },
+    hemisphere: { sky: '#cdd6df', ground: '#6d6a62', intensity: 1.2 },
+    environmentIntensity: 0.9,
+    toneMapping: 'aces',
+    exposure: 1.05,
+    fog: { type: 'exp2', color: '#b4bdc5', density: 0.0045 },
+    sky: { horizon: '#bac3ca', middle: '#a3aeb8', zenith: '#8794a1', glow: '#d6dde2', ground: '#5b5954', cloudLit: '#d3dae0', cloudShade: '#8d98a3', cloudCover: 0.95, haze: 0.4 },
+  },
+  dusk: {
+    id: 'dusk',
+    name: 'Red dusk',
+    sun: { elevation: 6, azimuth: 280, color: '#ff8f5e', intensity: 2.4, castShadow: true },
+    hemisphere: { sky: '#7f86b5', ground: '#5a4440', intensity: 0.6 },
+    environmentIntensity: 0.65,
+    toneMapping: 'aces',
+    exposure: 1.1,
+    fog: { type: 'linear', color: '#8f6a72', near: 90, far: 460 },
+    sky: { horizon: '#f28a5a', middle: '#8d6d96', zenith: '#33406f', glow: '#ff6a35', ground: '#3f3334', cloudLit: '#ff9f78', cloudShade: '#5a4f70', cloudCover: 0.5, haze: 0.25 },
+  },
+  night: {
+    id: 'night',
+    name: 'Moonlit night',
+    sun: { elevation: 42, azimuth: 210, color: '#a9c0f0', intensity: 1.1, castShadow: true },
+    hemisphere: { sky: '#4a5f8f', ground: '#23262e', intensity: 0.7 },
+    environmentIntensity: 0.6,
+    toneMapping: 'aces',
+    exposure: 1.15,
+    fog: { type: 'linear', color: '#141b2b', near: 60, far: 340 },
+    sky: { horizon: '#26344f', middle: '#141d33', zenith: '#080d1c', glow: '#8fa8dc', ground: '#0d1016', cloudLit: '#3a4866', cloudShade: '#161d2e', cloudCover: 0.3, haze: 0.2 },
+  },
+} satisfies Record<string, EnvironmentPreset>
+
+export type EnvironmentPresetId = keyof typeof ENVIRONMENT_PRESETS

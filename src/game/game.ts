@@ -255,9 +255,11 @@ import {
   type MatchView,
   type ModeDef,
   usesDepth,
+  homeMap,
   isDuelMode,
   trialPeople,
 } from './modes.ts'
+import { entranceSpot } from '../maps/spawns.ts'
 import { BODY, bodyGone, bodySink } from './bodies.ts'
 import { LEGION, hasWarlord, legionStats, pickLegion, slingSpot, bruteIgnores, warlordDue, WARLORD, warlordSlams, warlordSlamWait, type LegionKind } from './legion.ts'
 import { WarlordBar } from './warlord-bar.ts'
@@ -1333,6 +1335,9 @@ export class Game {
    * same map starts as fast as before. Call before the match's structures and fighters are placed.
    */
   private loadMap(id: string): void {
+    // a Map Forge arena is fetched before a match (`launch`); one that is not here yet cannot be stood on
+    const arena = getMap(id).forge
+    if (arena && !arena.ready) id = homeMap(this.setup.mode)
     if (!useMap(id)) return
     // the gates and gate towers stood where the last map's cities were: build them again for this one
     for (let i = this.structures.length - 1; i >= 0; i--) {
@@ -1343,7 +1348,7 @@ export class Game {
     }
     this.startersMade = false
     this.world.dispose()
-    this.world = buildWorld(this.scene)
+    this.world = buildWorld(this.scene, this.perf.tier)
     this.world.setPlantDetail(this.perf.tier)
     this.citySpots = citySpotsNow()
     this.gateShut = gateShutNow()
@@ -1352,7 +1357,7 @@ export class Game {
     this.mapsBuilt++
     // a backdrop on the horizon needs a longer view
     // and a big map (10.15) needs to see down its whole length
-    this.camera.far = Math.max(currentMap().backdrop ? BACKDROP_FAR : 700, Math.min(2000, WORLD_HALF * 2))
+    this.camera.far = Math.max(currentMap().backdrop || currentMap().forge ? BACKDROP_FAR : 700, Math.min(2000, WORLD_HALF * 2))
     this.camera.updateProjectionMatrix()
     // look plan Step 83: the map's own time of day (if it has one), else the setting; and its grade
     if (this.skyMat) this.applyTimeOfDay(currentMap().look?.time ?? getSettings().timeOfDay)
@@ -2112,6 +2117,7 @@ export class Game {
     this.tryStartMusic()
     this.feel.apply(raw)
     this.camera.updateMatrixWorld()
+    this.world.arena?.update(time, this.camera)
     this.combat.update(raw)
     this.words.update(raw, this.camera, window.innerWidth, window.innerHeight) // combat-depth 19
     this.hitMarks?.update(raw, this.onPage)
@@ -2128,7 +2134,7 @@ export class Game {
   // then the sky-made environment map is rebuilt so armour and water reflect the new sky.
   private applyTimeOfDay(id: TimeOfDay): void {
     // rain greys the chosen sky (weather.ts)
-    const look = weatherLook(SKIES[id], this.weather)
+    const look = weatherLook(currentMap().forge?.sky ?? SKIES[id], this.weather)
     this.timeOfDay = id
     const [dx, dy, dz] = sunDirection(look)
     this.sunDir.set(dx, dy, dz)
@@ -2173,6 +2179,7 @@ export class Game {
     FAR_LOOK.dim.value = look.farDim ?? 1
     FAR_LOOK.cap.value = look.fogClose ? 0.8 : 0.5
     this.buildSkyEnvironment(look.envIntensity)
+    this.world?.arena?.photograph(this.renderer, this.scene, this.sky)
   }
 
   /** Look plan Step 10.1: the tone curve (only the composer's output pass reads it, so no material rebuilds). */
@@ -2363,7 +2370,9 @@ export class Game {
     // the map (MASTER_PLAN 8.7): rebuilt only when it differs from the one standing
     this.loadMap(this.setup.map ?? DEFAULT_MAP)
     // an arena (the Ruined Plain): the Heartstone, your core, stands in the middle; the others wait hidden outside
-    this.arena = arenaHeart(id) ? currentMap().arena ?? null : null
+    // (a duel in a Map Forge arena has the middle to itself: no Heartstone there)
+    const heartless = !!currentMap().trial || (!!currentMap().forge && isDuelMode(this.setup.mode))
+    this.arena = arenaHeart(id, !heartless) ? currentMap().arena ?? null : null
     this.lake = !!currentMap().lake
     // a fortress map (10.1) has no cities: Fortress Siege (10.6) puts a foe's core before the keep as the
     // Hollow Throne and the war band's spawns at the camp
@@ -2376,7 +2385,7 @@ export class Game {
     // a fortress draws its own Hollow Throne (fortress-visuals.ts), so no core shows there; the core stays the
     // Throne's health and hit circle
     // Trial's field has no Heartstone: every core stays hidden at its corner
-    this.world.placeCores((o) => (fortress || currentMap().trial ? false : !this.arena || o === id))
+    this.world.placeCores((o) => (fortress || heartless ? false : !this.arena || o === id))
     this.citySpots = this.arena || fortress ? [] : citySpotsNow()
     this.lightCities = this.citySpots.length ? ORDER.map((id) => ({ el: id, x: LAYOUTS[id].x, z: LAYOUTS[id].z })) : []
     this.gateShut = gateShutNow()
@@ -3450,7 +3459,8 @@ export class Game {
    */
   private hordeSpot(lay: { spawn: { x: number; z: number }; yaw: number }, spread: number): { x: number; z: number; yaw: number } {
     if (this.arena) {
-      const p = arenaSpawn(this.arena, this.hordeGate++, Math.random())
+      const ways = currentMap().forge?.starts.entrances
+      const p = ways?.length ? entranceSpot(ways, this.hordeGate++, Math.random(), Math.random()) : arenaSpawn(this.arena, this.hordeGate++, Math.random())
       const at = resolveCircle(p.x, p.z, 0.5, this.world.colliders)
       return { x: at.x, z: at.z, yaw: Math.atan2(-at.x, -at.z) }
     }
@@ -10027,7 +10037,7 @@ export class Game {
     this.duel = newDuel(d.rounds)
     if (!this.duelHud) this.duelHud = new DuelHud(this.hud)
     const el = this.duelPick.el
-    const s = DUEL.start
+    const s = currentMap().forge?.starts.duel ?? DUEL.start
     let theirs = this.motion.on ? this.motion.character(el, this.mode.id === 'trial2' ? 'foe' : 'trial', worn) : null
     const body = this.motion.body(theirs, el)
     if (!body) theirs = null
@@ -10072,7 +10082,7 @@ export class Game {
     const p = this.player()
     const f = this.duelFoe
     if (!p || !f) return
-    const s = DUEL.start
+    const s = currentMap().forge?.starts.duel ?? DUEL.start
     for (const [g, side] of [[p, -1], [f, 1]] as const) {
       if (!g.alive || !first) this.reviveHero(g, 1)
       g.hp = g.maxHp
@@ -15107,6 +15117,16 @@ export class Game {
     this.loadLog.push({ kind: 'boot', total: +((performance.now() - t0) / 1000).toFixed(2), stages: {}, capped: !this.warmDone() })
   }
 
+  /** A Map Forge arena (src/maps) is fetched and worked out first; if that fails the match is played on the mode's own map. */
+  private async fetchArena(s: MatchSetup): Promise<void> {
+    try {
+      await getMap(s.map).forge?.load()
+    } catch (e) {
+      console.warn('The arena could not be loaded; playing on another map.', e)
+      s.map = homeMap(s.mode)
+    }
+  }
+
   /**
    * Every match start (Tim 16 Dec: "a visual ... and in the background it's loading everything up ... for every
    * mode"): the screen goes up, then the map is built, the warm-up finished, the captains the match needs
@@ -15124,6 +15144,7 @@ export class Game {
     try {
       await showMatchLoad(getMap(normalizeMap(s.map ?? DEFAULT_MAP)).name, getMode(s.mode).name, id)
       // the field (a new map builds in one long step; the screen keeps moving on CSS)
+      await this.fetchArena(s)
       this.loadMap(s.map ?? DEFAULT_MAP)
       await this.compileQuiet()
       mark('field')
@@ -16223,7 +16244,7 @@ export class Game {
         },
         /** MASTER_PLAN 8.7: the map being played, every map's id, and how many worlds were rebuilt. */
         mapInfo() {
-          return { map: currentMap().id, maps: mapList().map((m) => m.id), built: self.mapsBuilt, scene: self.scene.children.length, colliders: self.world.colliders.length, geometries: self.renderer.info.memory.geometries, textures: self.renderer.info.memory.textures }
+          return { map: currentMap().id, maps: mapList().map((m) => m.id), built: self.mapsBuilt, arena: self.world.arena?.info() ?? null, scene: self.scene.children.length, colliders: self.world.colliders.length, geometries: self.renderer.info.memory.geometries, textures: self.renderer.info.memory.textures }
         },
         /** Look plan Step 97: GPU resources that left the scene but were never disposed. Each call tags every geometry and
          *  texture in the scene (with the names of the objects above it) and drops it on its dispose event; the

@@ -148,6 +148,8 @@ h1 { font-size: 46px; line-height: 0.95; }
   .ebq-pair .ebq-row { flex-wrap: nowrap; gap: 4px; }
   .ebq-pair .ebq-opt { padding-inline: 2px; font-size: 13px; }
   .ebq-pair:has([data-row="map"]) { grid-template-columns: 4fr 5fr; }
+  .ebq-pair.ebq-arenas { grid-template-columns: 1fr; }
+  .ebq-pair.ebq-arenas .ebq-map { font-size: 12px; }
   /* four levels of enemy skill: the longer names (Medium, Master) take the room they need */
   .ebq-pair:has([data-row="skill"]) { grid-template-columns: 4fr 5fr; }
   .ebq-pair > [hidden] + div:has([data-row="skill"]) { grid-column: 1 / -1; }
@@ -157,6 +159,12 @@ h1 { font-size: 46px; line-height: 0.95; }
 /* look plan Step 84: each map's preview behind its name, darkened at the foot so the name reads */
 .ebq-map { min-height: 64px; align-content: end; background: linear-gradient(rgba(10, 8, 6, 0.05), rgba(10, 8, 6, 0.78)), var(--pv) center / cover no-repeat, #1c1812; text-shadow: 0 1px 3px #000; }
 .ebq-map.on { background: linear-gradient(rgba(10, 8, 6, 0), rgba(10, 8, 6, 0.7)), var(--pv) center / cover no-repeat, #1c1812; }
+/* the arena selector (src/maps): whole names over two or three lines instead of the short line; more arenas than fit swipe sideways */
+.ebq-pair.ebq-arenas > div { min-width: 0; }
+.ebq-arenas [data-row="map"] { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.ebq-arenas .ebq-map { min-width: 74px; }
+.ebq-arenas .ebq-map span { white-space: normal; overflow: visible; line-height: 1.12; }
+.ebq-arenas .ebq-map small { display: none; }
 .ebq-map small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #e7d7b4; }
 .ebq-blurb { margin: 6px 0 2px; font-size: 13px; line-height: 1.4; color: #e7d7b4; min-height: 2.8em; }
 .ebq-actions { display: flex; gap: 8px; margin-top: 4px; }
@@ -611,6 +619,14 @@ body.eb-simple #btn-art::after { content: '\25BE'; bottom: 4px; }
   /* Trial 2's character row says what a tap does, or what is wrong with the file: three lines at most, so Start stays on screen */
   [data-row="ally"] .ebq-opt[data-key="body"] small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
   /* Step 84: on a short phone the map previews keep the row's height; the short line drops */
+  #menu:has(.ebq-setup:not([hidden]) .ebq-arenas) { grid-template-columns: minmax(300px, 470px) 1fr; }
+  .ebq-pair.ebq-arenas { grid-template-columns: 6fr 4fr; }
+  .ebq-pair.ebq-arenas .ebq-map { min-width: 54px; min-height: 38px; padding: 1px; font-size: 10px; }
+  .ebq-pair.ebq-arenas [data-row="side"] small { display: none; }
+  .ebq-pair.ebq-arenas [data-row="side"] .ebq-opt { font-size: 10px; }
+  /* Trial 2 beside the arena row: its notes give way so Start stays on screen */
+  .ebq-setup:has(.ebq-arenas):has([data-key="body"]) [data-key^="fight:"] small { display: none; }
+  .ebq-setup:has(.ebq-arenas) [data-row="ally"] .ebq-opt[data-key="body"] small { -webkit-line-clamp: 2; line-clamp: 2; }
   .ebq-map small { display: none; }
   /* the Duel has the most rows (Opponent, Rounds, Dojo): its blurb gives way so Start stays on screen */
   .ebq-setup:has([data-key^="foe:"]) .ebq-blurb { display: none; }

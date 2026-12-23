@@ -3,6 +3,7 @@
 // Pure (no three.js, no DOM, no randomness): heightAt(x, z) is the same everywhere it is asked,
 // so the ground mesh, fighters, shots, buildings and the camera all agree. World units are metres.
 
+import type { ForgeArena } from '../maps/types.ts'
 import { BASE_POS, FIELD_LIMIT, ORDER_IDS, WORLD_HALF, type ElementId } from './elements.ts'
 import { BASTIONS, type Bowl, type HazardZone, type MapDef, type Ridge } from './map-defs.ts'
 import { bowlHeight, edgeColliders, lakeGround, stepsGround, tooDeep } from './caldera.ts'
@@ -38,8 +39,12 @@ export const LAGOON = { x: BASE_POS.water.x, z: BASE_POS.water.z, r: BASTIONS.la
 /** The dry city floor inside the lagoon (the wall ring plus its footing). */
 export const LAGOON_DRY = { x: BASE_POS.water.x, z: BASE_POS.water.z, r: BASTIONS.lagoon?.dry ?? 0 }
 
+/** The Map Forge arena being played (src/maps): it has its own ground. */
+export let FORGED: ForgeArena | null = null
+
 /** Switch the ground to another map (maps.ts `useMap`; after elements.ts `applyMapLayout`). */
 export function applyMapTerrain(def: MapDef): void {
+  FORGED = def.forge ?? null
   const t = def.terrain
   TERRAIN.hills = t.hills.map((h) => ({ ...h }))
   TERRAIN.seed = { ...t.seed }
@@ -289,6 +294,7 @@ function blendFrom(dx: number, dz: number, r: number, ramp: number): number {
 
 /** Ground height at (x, z), in metres. */
 export function heightAt(x: number, z: number): number {
+  if (FORGED) return FORGED.heightAt(x, z)
   let h = naturalHeight(x, z)
   // Base plateaus (and the lagoon around the Water base) are flat at plateau height.
   // (an arena map has none: plateauRadius 0)
@@ -375,6 +381,7 @@ export const GROUND_CELL = 2
  * use this so they neither float nor sink under it. Matches three.js PlaneGeometry's triangle split.
  */
 export function surfaceAt(x: number, z: number): number {
+  if (FORGED) return FORGED.heightAt(x, z) // its mesh is drawn on the same triangles
   const gx = (x + WORLD_HALF) / GROUND_CELL
   const gz = (z + WORLD_HALF) / GROUND_CELL
   const ix = Math.floor(gx)

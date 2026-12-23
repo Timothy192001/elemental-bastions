@@ -2,6 +2,8 @@
 
 Since MASTER_PLAN 8.7 a map is plain data. The game builds whichever map the match setup picks.
 
+For an arena exported from **Map Forge**, nothing below is needed: put its folder in `src/maps/arenas/` (see `src/maps/README.md`).
+
 ## 1. Write the map's numbers
 
 Open `src/game/map-defs.ts`, copy `BASTIONS`, and give the copy a new `id` and `name`. Then change what makes it different:

@@ -4,7 +4,7 @@
 
 import { LAYOUTS, ROAD_LIST, type ElementId } from './elements.ts'
 import { distToSegment } from './sim.ts'
-import { BOWL, HAZARDS, RIDGES, slopeAt } from './terrain.ts'
+import { BOWL, FORGED, HAZARDS, RIDGES, slopeAt } from './terrain.ts'
 import { RING } from './base-plan.ts'
 
 export type Surface = 'grass' | 'dirt' | 'stone' | 'wood' | 'water' | 'lavaRock'
@@ -47,6 +47,7 @@ export interface FootSound {
 // The ground under (x, z). `wet(x, z)` is true in the lagoon's open water.
 export function surfaceAt(x: number, z: number, wet: (x: number, z: number) => boolean): Surface {
   if (wet(x, z)) return 'water'
+  if (FORGED) return FORGED.surfaceAt(x, z)
   for (const id of Object.keys(LAYOUTS) as ElementId[]) {
     const b = LAYOUTS[id]
     if (Math.hypot(x - b.x, z - b.z) < FOOT.baseReach) return FOOT.baseFloor[id]

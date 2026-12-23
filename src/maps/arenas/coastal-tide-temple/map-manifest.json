@@ -1,0 +1,173 @@
+{
+  "format": "map-forge/bundle",
+  "version": 1,
+  "id": "coastal-tide-temple",
+  "name": "Coastal Tide Temple",
+  "description": "A weathered courtyard by the sea: a ring of still water, a broken colonnade, mist on the horizon.",
+  "generator": {"name": "elemental-bastions", "version": "1"},
+  "bounds": {"world": {"minX": -130, "maxX": 130, "minZ": -130, "maxZ": 130}, "arena": {"shape": "circle", "x": 0, "z": 0, "radius": 56}},
+  "biome": {"id": "coast", "name": "Stone and tide", "surfaces": ["flagstone", "sand", "meadow"]},
+  "environment": {
+    "id": "sea-mist",
+    "name": "Sea mist",
+    "sun": {"elevation": 19, "azimuth": 48, "color": "#ffe2c2", "intensity": 3.7, "castShadow": true},
+    "hemisphere": {"sky": "#c3d3de", "ground": "#8c8168", "intensity": 0.72},
+    "environmentIntensity": 0.85,
+    "toneMapping": "aces",
+    "exposure": 0.96,
+    "fog": {"type": "linear", "color": "#b7c4c9", "near": 70, "far": 720},
+    "sky": {
+      "horizon": "#c4c7c2",
+      "middle": "#8fabc0",
+      "zenith": "#4c779f",
+      "glow": "#f0bd86",
+      "ground": "#6d7472",
+      "cloudLit": "#e6d6c2",
+      "cloudShade": "#93a2ae",
+      "cloudCover": 0.45,
+      "haze": 0.4
+    }
+  },
+  "heightmap": {
+    "minX": -130,
+    "maxX": 130,
+    "minZ": -130,
+    "maxZ": 130,
+    "columns": 261,
+    "rows": 261,
+    "encoding": "procedural",
+    "seed": 2210,
+    "features": [
+      {"type": "flat", "x": 0, "z": 0, "radius": 400, "blend": 1, "height": 0.6},
+      {"type": "noise", "amp": 0.5, "wave": 24, "octaves": 4},
+      {"type": "rise", "from": 50, "to": 122, "height": 30, "power": 1.15, "azimuth": 180, "width": 72, "fade": 26, "rough": 4},
+      {"type": "noise", "amp": 7, "wave": 30, "ridged": true, "from": 62, "to": 104},
+      {"type": "rise", "from": 46, "to": 92, "height": -14, "power": 1.5, "azimuth": 0, "width": 100, "fade": 12, "rough": 2.5},
+      {"type": "flat", "x": 0, "z": 0, "radius": 41, "blend": 9, "height": 0.55},
+      {"type": "moat", "x": 0, "z": 0, "inner": 22.5, "outer": 31.5, "side": 1.1, "depth": 1.0, "gaps": [0, 90, 180, 270], "gapHalf": 4}
+    ]
+  },
+  "spawns": [
+    {"id": "duel-a", "kind": "player", "position": [0, 0.55, 0], "yaw": 0, "team": "a", "radius": 2, "tags": ["duel"]},
+    {"id": "duel-b", "kind": "player", "position": [0, 0.55, 22], "yaw": 3.1416, "team": "b", "radius": 2, "tags": ["duel"]},
+    {"id": "horde-north", "kind": "enemy", "position": [0, 0.55, 54], "yaw": 3.1416, "radius": 6, "tags": ["horde"]},
+    {"id": "horde-east", "kind": "enemy", "position": [54, 0.55, 0], "yaw": -1.5708, "radius": 6, "tags": ["horde"]},
+    {"id": "horde-south", "kind": "enemy", "position": [0, 0.55, -54], "yaw": 0, "radius": 6, "tags": ["horde"]},
+    {"id": "horde-west", "kind": "enemy", "position": [-54, 0.55, 0], "yaw": 1.5708, "radius": 6, "tags": ["horde"]},
+    {"id": "heart", "kind": "objective", "position": [0, 0.55, 0], "yaw": 0, "radius": 8}
+  ],
+  "colliders": [],
+  "procedural": {
+    "ground": [
+      {"material": "sand", "color": "#a39478"},
+      {"material": "meadow", "color": "#6a6b3c", "slope": [-5, 33], "elevation": [1.6, 60], "distance": [43, 200]},
+      {"material": "mossy-rock", "color": "#7f7d6b", "slope": [26, 95], "elevation": [0.4, 80]},
+      {"material": "flagstone", "color": "#958b78", "strength": 0}
+    ],
+    "paving": {
+      "shapes": [
+        {"shape": "ring", "x": 0, "z": 0, "inner": 0, "outer": 41},
+        {"shape": "rect", "x": 0, "z": -46, "halfX": 4, "halfZ": 7},
+        {"shape": "rect", "x": 46, "z": 0, "halfX": 6, "halfZ": 4},
+        {"shape": "rect", "x": -46, "z": 0, "halfX": 6, "halfZ": 4},
+        {"shape": "rect", "x": 0, "z": 45, "halfX": 4, "halfZ": 5}
+      ],
+      "fray": 0.45,
+      "gone": 0.24
+    },
+    "wetness": 0.34,
+    "stone": {
+      "masonry": {"material": "limestone", "color": "#a79c88", "normal": 0.9},
+      "rock": {"material": "mossy-rock", "color": "#7d7a6a"},
+      "cliff": {"material": "limestone", "color": "#8d8472"}
+    },
+    "placements": [
+      {
+        "asset": "temple-bay",
+        "ring": {"x": 0, "z": 0, "radius": 36.5, "count": 44, "start": 4.09, "gaps": [0, 90, 180, 270], "gapHalf": 10},
+        "jitter": {"yaw": 1, "shift": 0.1, "gone": 0.2},
+        "scale": 1.05
+      },
+      {"asset": "temple-column", "at": [-6, 33.6], "scale": 1.12},
+      {"asset": "temple-column", "at": [6, 33.6], "scale": 1.12},
+      {"asset": "temple-column", "at": [-6, -33.6], "scale": 1.12},
+      {"asset": "temple-column", "at": [6, -33.6], "scale": 1.12},
+      {"asset": "temple-column", "at": [33.6, -6], "scale": 1.12},
+      {"asset": "temple-column", "at": [33.6, 6], "scale": 1.12},
+      {"asset": "temple-column", "at": [-33.6, -6], "scale": 1.12},
+      {"asset": "temple-column", "at": [-33.6, 6], "scale": 1.12},
+      {"asset": "stone-lantern", "at": [-5.2, 21.3], "yaw": 0},
+      {"asset": "stone-lantern", "at": [5.2, 21.3], "yaw": 0},
+      {"asset": "stone-lantern", "at": [-5.2, -21.3], "yaw": 0},
+      {"asset": "stone-lantern", "at": [5.2, -21.3], "yaw": 0},
+      {"asset": "stone-lantern", "at": [21.3, -5.2], "yaw": 0},
+      {"asset": "stone-lantern", "at": [21.3, 5.2], "yaw": 0},
+      {"asset": "stone-lantern", "at": [-21.3, -5.2], "yaw": 0},
+      {"asset": "stone-lantern", "at": [-21.3, 5.2], "yaw": 0},
+      {"asset": "curb", "ring": {"x": 0, "z": 0, "radius": 22.6, "count": 71, "gaps": [0, 90, 180, 270], "gapHalf": 11}, "jitter": {"gone": 0.05}},
+      {"asset": "curb", "ring": {"x": 0, "z": 0, "radius": 31.4, "count": 98, "gaps": [0, 90, 180, 270], "gapHalf": 8}, "jitter": {"gone": 0.08}},
+      {"asset": "curb", "row": {"from": [-4.2, 23], "to": [-4.2, 31], "spacing": 2}},
+      {"asset": "curb", "row": {"from": [4.2, 23], "to": [4.2, 31], "spacing": 2}},
+      {"asset": "curb", "row": {"from": [-4.2, -31], "to": [-4.2, -23], "spacing": 2}},
+      {"asset": "curb", "row": {"from": [4.2, -31], "to": [4.2, -23], "spacing": 2}},
+      {"asset": "curb", "row": {"from": [23, -4.2], "to": [31, -4.2], "spacing": 2}},
+      {"asset": "curb", "row": {"from": [23, 4.2], "to": [31, 4.2], "spacing": 2}},
+      {"asset": "curb", "row": {"from": [-31, -4.2], "to": [-23, -4.2], "spacing": 2}},
+      {"asset": "curb", "row": {"from": [-31, 4.2], "to": [-23, 4.2], "spacing": 2}},
+      {"asset": "stele", "at": [-10, -45], "yaw": 8},
+      {"asset": "stele", "at": [10, -45], "yaw": -10},
+      {"asset": "ruin-wall", "at": [-27, -41], "yaw": 35, "scale": 1.1},
+      {"asset": "ruin-arch", "at": [0, -50], "scale": 1.5}
+    ],
+    "scatter": [
+      {
+        "id": "crags",
+        "asset": "cliff",
+        "spacing": 11,
+        "density": 0.6,
+        "slope": [30, 75],
+        "elevation": [5, 60],
+        "scale": [0.8, 1.6],
+        "faceDownhill": true,
+        "sink": 0.6
+      },
+      {
+        "id": "shore-rocks",
+        "asset": "boulder",
+        "spacing": 6,
+        "density": 0.42,
+        "slope": [0, 50],
+        "elevation": [-3, 2.2],
+        "scale": [0.6, 2.1],
+        "sink": 0.35,
+        "tilt": 14
+      },
+      {
+        "id": "pines",
+        "asset": "pine",
+        "spacing": 7,
+        "density": 0.5,
+        "slope": [0, 34],
+        "elevation": [4, 40],
+        "scale": [0.8, 1.35],
+        "cluster": {"size": 26, "coverage": 0.5, "strength": 0.8, "key": "wood"}
+      },
+      {"id": "oaks", "asset": "oak", "spacing": 10, "density": 0.35, "slope": [0, 26], "elevation": [3, 22], "scale": [0.8, 1.2]},
+      {
+        "id": "grass",
+        "asset": "grass",
+        "spacing": 1.05,
+        "density": 0.8,
+        "slope": [0, 36],
+        "elevation": [1.3, 24],
+        "scale": [0.7, 1.3],
+        "align": 0.6,
+        "cluster": {"size": 9, "coverage": 0.6, "strength": 0.7, "key": "sward"},
+        "tint": ["#c8c79a", "#a7b17a"]
+      },
+      {"id": "debris", "asset": "rubble", "spacing": 4.2, "density": 0.35, "slope": [0, 30], "elevation": [-0.2, 8], "scale": [0.5, 1.1], "align": 1}
+    ],
+    "water": {"level": 0, "shallow": "#6f9a92", "deep": "#1c4350", "clarity": 0.62, "waves": 1, "sea": true, "mirror": {"x": 0, "z": 0, "half": 33, "height": 8}},
+    "clouds": {"color": "#ffffff", "wisps": {"count": 16, "distance": [80, 240], "height": [1, 12], "size": [22, 60], "opacity": 0.3, "speed": 0.7}}
+  }
+}

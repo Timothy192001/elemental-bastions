@@ -374,6 +374,17 @@ function dist(a: ElementId, b: ElementId): number {
   return Math.hypot(BASE_POS[a].x - BASE_POS[b].x, BASE_POS[a].z - BASE_POS[b].z)
 }
 
+/** The map a mode is played on when none (or none that will do) was picked. */
+export function homeMap(mode: ModeId): string {
+  return mode === 'trial2' ? 'tide-meadow' : mode === 'trial' ? 'drowned-field' : mode === 'duel' || mode === 'stand' ? 'ruined-plain' : 'bastions'
+}
+
+/** A duel's map: its own field, or the Map Forge arena that was picked (src/maps). */
+function duelMap(mode: ModeId, picked: unknown): string {
+  const def = mapDefById(picked)
+  return def.forge && modeOnMap(mode, def.id) ? def.id : homeMap(mode)
+}
+
 /** A valid setup for `player` from anything (a saved object, partial input); fills in defaults. */
 export function normalizeSetup(raw: unknown, player: ElementId): MatchSetup {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
@@ -383,7 +394,7 @@ export function normalizeSetup(raw: unknown, player: ElementId): MatchSetup {
     const rounds = d.rounds === 1 || d.rounds === 5 ? d.rounds : 3
     const was = (r.before && typeof r.before === 'object' ? r.before : {}) as Partial<MatchSetup>
     const before = was.mode && was.mode !== 'trial2' ? { before: was } : {}
-    return { ...before, mode: 'trial2', teams: 'ffa', ally: neighbours(player)[0], weather: 'clear', difficulty: normalizeDifficulty(r.difficulty), fighterClass: 'samurai', army: 'standard', map: 'tide-meadow', bender: 'element', duel: { foe: ORDER.find((e) => e === d.foe && e !== player) ?? BEND_RIVAL[player], rounds, standoff: false, dojo: d.dojo === 'stand' ? 'stand' : null } }
+    return { ...before, mode: 'trial2', teams: 'ffa', ally: neighbours(player)[0], weather: 'clear', difficulty: normalizeDifficulty(r.difficulty), fighterClass: 'samurai', army: 'standard', map: duelMap('trial2', r.map), bender: 'element', duel: { foe: ORDER.find((e) => e === d.foe && e !== player) ?? BEND_RIVAL[player], rounds, standoff: false, dojo: d.dojo === 'stand' ? 'stand' : null } }
   }
   // combat-depth 35: a duel is always in the Ruined Plain's courtyard, you against one
   if (r.mode === 'duel' || r.mode === 'trial') {
@@ -393,7 +404,7 @@ export function normalizeSetup(raw: unknown, player: ElementId): MatchSetup {
     const dojo = typeof d.dojo === 'string' && ['stand', 'block', 'attack2s', 'peril5s', 'bot'].includes(d.dojo) ? d.dojo : null
     // the Trial always plays under its own clear midday sky (17 Dec): a remembered rain or mist would grey it again
     const trial = r.mode === 'trial'
-    return { mode: trial ? 'trial' : 'duel', teams: 'ffa', ally: neighbours(player)[0], weather: trial ? 'clear' : normalizeWeather(r.weather), difficulty: normalizeDifficulty(r.difficulty), fighterClass: normalizeClass(r.fighterClass), army: 'standard', map: trial ? 'drowned-field' : 'ruined-plain', bender: normalizeBender(r.bender), duel: { foe, rounds, standoff: d.standoff !== false, dojo: trial ? null : dojo } }
+    return { mode: trial ? 'trial' : 'duel', teams: 'ffa', ally: neighbours(player)[0], weather: trial ? 'clear' : normalizeWeather(r.weather), difficulty: normalizeDifficulty(r.difficulty), fighterClass: normalizeClass(r.fighterClass), army: 'standard', map: duelMap(trial ? 'trial' : 'duel', r.map), bender: normalizeBender(r.bender), duel: { foe, rounds, standoff: d.standoff !== false, dojo: trial ? null : dojo } }
   }
   const map = normalizeMap(r.map)
   // a map made for some modes only (the Ruined Plain's arena: Last Stand) plays the first of them otherwise
@@ -425,6 +436,7 @@ export function sidesLocked(mode: ModeId, map: string): boolean {
 export function modeOnMap(mode: ModeId, map: string): boolean {
   const def = mapDefById(map)
   if (def.modes && !def.modes.includes(mode)) return false
+  if (def.forge) return mode !== 'assault'
   if (mode === 'duel') return !!def.arena && !def.trial // combat-depth 35
   if (mode === 'trial') return !!def.trial && !def.meadow
   if (mode === 'trial2') return !!def.meadow
