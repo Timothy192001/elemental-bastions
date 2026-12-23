@@ -54,6 +54,22 @@ function glb(o: { bones?: readonly string[]; clips?: readonly string[]; skin?: b
   assert.match(lookInside('a.json', new TextEncoder().encode('{"clips": ["A"')).problem!, /no JSON/)
 }
 
+// ---- the character designer's outfits: files beside the character's own, worn by nobody of themselves ----
+{
+  const m = { characters: [{ id: 'stone', name: 'Stone', file: 'fighters/stone.glb', bends: ['stone'] }, { id: 'fire', name: 'Fire', file: 'fighters/fire.glb', bends: ['fire'] }] }
+  const b = (path: string, from?: DropFile['from']) => file(path, info('body'), from)
+  const d = drop(notes('animation-manifest.json', m), b('fighters/fire_samurai.glb'), b('fighters/stone_battlegear.glb'), b('fighters/air-battlegear.glb'), b('fighters/V68_samurai.glb'), b('fighters/stone.glb'), b('fighters/fire.glb'))
+  assert.deepEqual(d.characters.slice(0, 2).map((c) => [c.id, c.tier]), [['stone', undefined], ['fire', undefined]], 'the people first')
+  assert.deepEqual(Object.fromEntries(d.characters.slice(2).map((c) => [c.id, [c.tier, c.bends.join(' ')]])), {
+    'fire-samurai': ['samurai', 'fire'], 'stone-battlegear': ['battlegear', 'stone'], 'air-battlegear': ['battlegear', 'air'], 'v68-samurai': ['samurai', 'stone'],
+  })
+  // named in the manifest, whatever the file is called
+  const told = drop(notes('m.json', { characters: [...m.characters, { id: 'fire_battlegear', file: 'fighters/x.glb', bends: ['fire'] }] }), b('fighters/x.glb'), b('fighters/fire.glb'))
+  assert.equal(told.characters.find((c) => c.tier)?.id, 'fire-battlegear')
+  // one picked on this device is clothes too, not a new V68
+  assert.deepEqual(drop(b('fire_samurai.glb', 'device')).characters.map((c) => [c.id, c.tier]), [['fire-samurai', 'samurai']])
+}
+
 // ---- who is who ----
 const manifest = {
   characters: [{ id: 'v68', name: 'V68', file: 'characters/V68_hooded.glb', bends: ['earth', 'stone', 'water', 'ice'] }, { id: 'fire', name: 'Hale', file: 'characters/fire.glb', bends: ['fire'] }],

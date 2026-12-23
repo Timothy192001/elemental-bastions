@@ -310,7 +310,7 @@ export class BendRunner {
     document.body.classList.remove('ebe-open')
     this.input.setActive(true)
     this.hud.show(true)
-    this.hud.pick(bendKit().families[0])
+    this.input.firstPages()
   }
 
   /** Another bender, other buttons. */
@@ -343,7 +343,7 @@ export class BendRunner {
     this.world.open = { mark: -1, solid: host.solid }
     this.input.setActive(true)
     this.hud.show(true)
-    this.hud.pick(bendKit().families[0])
+    this.input.firstPages()
     document.body.classList.add('ebe-open')
     this.reset()
   }
@@ -365,7 +365,6 @@ export class BendRunner {
     this.wearKit(kit)
     this.hud.show(true)
     this.input.stance = s.f.state.stance = stance
-    this.hud.pick(bendKit().families[0])
   }
 
   /** On an open field: the player starts afresh (a new match, back from the dead). What stands on the field stays. */

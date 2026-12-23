@@ -1,7 +1,7 @@
 // Trial 2's buttons and bars from tools/bend-hud-lab (dev server).
 //   node tools/shots/bend-hud.cjs            pictures per device and state -> OUT/bend-hud-<screen>-<state>.png
 //   CHECK=1 node tools/shots/bend-hud.cjs    real touches (two fingers at once), keys and a fake controller: PASS / FAIL
-// Env: KIT (water | fire | air: with CHECK=1 their own buttons and the layout; left out: earth, with the touch, key and controller drills), PORT (47321), OUT (shots), ONLY (a part of a picture's name).
+// Env: KIT (water | fire | air: with CHECK=1 their own pages and the layout; left out: earth, with the touch, key and controller drills), PORT (47321), OUT (shots), ONLY (a part of a picture's or, with CHECK=1, a screen's name), PART (with CHECK=1: some of touches, keys, controller, kitMoves, layout).
 const { chromium } = require('playwright')
 const port = process.env.PORT || 47321
 const out = process.env.OUT || 'shots'
@@ -23,13 +23,13 @@ const STATES = {
   active: (l) => {
     l.reset()
     l.fake({ active: 'mountain-spikes' })
-    l.pick('stone')
+    l.page(1)
   },
   denied: (l) => {
     l.reset()
     l.state.stamina = 9.5
     l.state.rest = -99
-    l.pick('stone')
+    l.page(1)
     l.run(1)
     l.bend.push('mountain-spikes')
     l.run(24)
@@ -162,10 +162,10 @@ async function touches(b) {
   await move(1, 150, 225)
   let l = await log()
   check('the left thumb walks', l.forward > 0.9, l.forward)
-  await down([2, ...(await at('Splitstone'))])
+  await down([2, ...(await at('Slab Shot'))])
   l = await log()
-  check('a second finger fires a move as it lands, still walking', same(l.moves, ['splitstone']) && l.forward > 0.9, l)
-  const [x, y] = await at('Splitstone')
+  check('a second finger fires a move as it lands, still walking', same(l.moves, ['slab-shot']) && l.forward > 0.9, l)
+  const [x, y] = await at('Slab Shot')
   await move(2, x - 60, y - 40)
   await move(2, x - 160, y - 90)
   l = await log()
@@ -175,26 +175,29 @@ async function touches(b) {
   check('letting go does nothing more, and the walk goes on', l.moves.length === 1 && l.forward > 0.9 && l.look === 0, l)
   await up(1)
 
-  for (const [tab, names, ids] of [
-    ['Stone', ['Earth Block', 'Spikes', 'Stone Ride', 'Dodge'], ['earth-block', 'mountain-spikes', 'stone-ride', 'dodge']],
-    ['Earth', ['Splitstone', 'Stone Wall', 'Slab Shot', 'Gauntlets', 'Slam', 'Dodge'], ['splitstone', 'stone-wall', 'slab-shot', 'rock-gauntlets', 'seismic-slam', 'dodge']],
-  ]) {
-    await fresh()
-    if (tab !== 'Earth') { // (it is open already; a tap on the open tab goes over to the other)
-      await down([1, ...(await at(tab))])
-      await up(1)
-    }
+  const pages = await p.evaluate(() => lab.pages())
+  await fresh()
+  const seen = []
+  for (let i = 0; i <= pages.length; i++) {
+    const names = await p.evaluate(() => [...document.querySelectorAll('#touch .ebe-mv:not(.ebe-block):not(.ebe-dodge) .ebe-name')].map((e) => e.textContent))
+    seen.push(await p.evaluate(() => document.querySelector('.ebe-turn .ebe-page').textContent))
     for (const n of names) {
       await down([1, ...(await at(n))])
       await up(1)
     }
-    l = await log()
-    check(`${tab} tab, then each of its buttons once`, same(l.moves, ids) && l.look === 0, l.moves)
+    await down([1, ...(await at('Set'))])
+    await up(1)
   }
-
+  l = await log()
+  check('each page: its five buttons once each, then Set brings the next, round to the first', same(l.moves, [...pages, pages[0]].flat()) && l.look === 0, l.moves)
+  check('the Set button says which page of how many', same(seen, ['1/2', '2/2', '1/2']), seen)
   await fresh()
-  const tabs = await p.evaluate(() => [...document.querySelectorAll('#touch .ebe-tab')].filter((e) => e.offsetParent).map((e) => e.textContent.trim()))
-  check('two tabs, Earth and Stone, and no other element', tabs.length === 2 && /Earth/.test(tabs[0]) && /Stone/.test(tabs[1]), tabs)
+  await p.evaluate(() => (lab.setPages([['stone-kick', 'stone-ride', 'splitstone', 'stone-wall', 'slab-shot'], ...lab.pages()]), lab.run(1)))
+  await down([1, ...(await at('Flying Kick'))])
+  await up(1)
+  l = await log()
+  check('pages changed in the settings are on the buttons at once', same(l.moves, ['stone-kick']) && (await p.evaluate(() => document.querySelector('.ebe-turn .ebe-page').textContent)) === '1/3', l.moves)
+  await p.evaluate((pages) => (lab.setPages(pages), lab.run(1)), pages)
   await fresh()
   await down([1, ...(await at('Block'))])
   const on = (await log()).guards
@@ -249,10 +252,10 @@ async function touches(b) {
   await p.evaluate(() => lab.run(60))
   said.push(await heldText(p))
   check('the line says that the tap has counted, and goes with the ice', same(said, ['Frozen! Tap Break Free', 'Frozen! Breaking free…', '']) && burst < 1, { said, burst })
-  await down([1, ...(await at('Splitstone'))])
+  await down([1, ...(await at('Slab Shot'))])
   await up(1)
   l = await log()
-  check('then the moves are back under the thumb', l.moves[l.moves.length - 1] === 'splitstone' && (await p.evaluate(() => document.getElementById('ebe-touch').className)) === '', l.moves)
+  check('then the moves are back under the thumb', l.moves[l.moves.length - 1] === 'slab-shot' && (await p.evaluate(() => document.getElementById('ebe-touch').className)) === '', l.moves)
   check('the device is touch', (await p.evaluate(() => lab.bend.device())) === 'touch')
   await p.context().close()
 }
@@ -266,18 +269,23 @@ async function keys(b) {
     await p.keyboard.up(k)
     await p.evaluate(() => lab.run(1))
   }
-  const ALL = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyQ', 'KeyE', 'KeyR', 'KeyF', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal']
-  const four = ['splitstone', 'stone-wall', 'slab-shot', 'rock-gauntlets']
-  const rest = ['earth-block', 'mountain-spikes', 'stone-ride', 'dodge', ...four]
+  const pages = await p.evaluate(() => lab.pages())
+  const [one, two] = [['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'], ['KeyQ', 'KeyE', 'KeyR', 'KeyF', 'KeyT']]
   await p.evaluate(() => lab.reset())
-  for (const k of ALL) await tap(k)
+  for (const k of [...one, ...two, 'KeyV']) await tap(k)
   let l = await log()
-  check('every key gives its move once', same(l.moves, [...four, ...rest, 'seismic-slam', ...rest.slice(1)]), l.moves)
+  check('1 to 5 and Q E R F T are the page\'s five, V the Dodge', same(l.moves, [...pages[0], ...pages[0], 'dodge']), l.moves)
   await tap('Tab')
-  for (const k of ['KeyQ', 'KeyE', 'KeyR', 'KeyF']) await tap(k)
+  for (const k of one) await tap(k)
   l = await log()
-  check('Tab, and the shared row is Stone', same(l.moves.slice(-4), ['earth-block', 'mountain-spikes', 'stone-ride', 'dodge']) && l.locks === 0, l.moves)
+  check('Tab, and they are the next five', same(l.moves.slice(-5), pages[1]) && l.locks === 0, l.moves)
   await tap('Tab')
+  for (const [k, n] of [['KeyX', 1], ['KeyZ', 0], ['KeyC', 0]]) {
+    await tap(k)
+    await tap('Digit1')
+    l = await log()
+    check(`${k} goes to its page if there is one`, l.moves[l.moves.length - 1] === pages[n][0], l.moves)
+  }
   await p.keyboard.down('KeyK')
   await p.evaluate(() => lab.run(2))
   const guards = (await log()).guards
@@ -307,11 +315,11 @@ async function keys(b) {
   await p.evaluate(() => ((lab.state.frozen = 0), lab.run(2)))
   await tap('KeyF')
   l = await log()
-  check('a hurried second F throws no Rock Gauntlets', same(l.moves, ['break-free', 'break-free']) && (await p.evaluate(() => lab.state.id)) !== 'rock-gauntlets', l.moves)
+  check('a hurried second F throws no Mountain Spikes', same(l.moves, ['break-free', 'break-free']) && (await p.evaluate(() => lab.state.id)) !== 'mountain-spikes', l.moves)
   await p.evaluate(() => (lab.run(30), lab.reset(), lab.run(1)))
   await tap('KeyF')
   l = await log()
-  check('a moment later F is Rock Gauntlets again', same(l.moves, ['rock-gauntlets']) && (await p.evaluate(() => lab.state.id)) === 'rock-gauntlets', l.moves)
+  check('a moment later F is Mountain Spikes again', same(l.moves, ['mountain-spikes']) && (await p.evaluate(() => lab.state.id)) === 'mountain-spikes', l.moves)
   check('the device is keys', (await p.evaluate(() => lab.bend.device())) === 'keys')
   await p.evaluate(() => (lab.play(false), lab.reset()))
   for (const k of ['KeyR', 'KeyQ', 'KeyC', 'KeyF', 'KeyX', 'KeyE', 'KeyG', 'KeyZ']) await tap(k)
@@ -340,9 +348,10 @@ async function controller(b) {
       { reads, axes },
     )
   await play([])
-  for (const [name, sh, ids] of [['L1', LB, ['splitstone', 'stone-wall', 'slab-shot', 'rock-gauntlets']], ['L2', LT, ['earth-block', 'mountain-spikes', 'stone-ride', 'dodge']], ['R1', RB, ['splitstone', 'stone-wall', 'slab-shot', 'rock-gauntlets']]]) {
-    const l = await play([A, B, X, Y].flatMap((f) => [[sh], [sh, f], [f]]))
-    check(`${name} + each face button: its four moves, no jump, punch, swap, dash or block`, same(l.moves, ids) && !l.jumps && !l.jumpEdges && !l.punches && !l.swaps && !l.dashes && !l.dodges, l)
+  const pages = await p.evaluate(() => lab.pages())
+  for (const [name, sh] of [['L1', LB], ['L2', LT], ['R1', RB]]) {
+    const l = await play([A, B, X, Y, RT].flatMap((f) => [[sh], [sh, f], [f]]))
+    check(`${name} + each button: the page's five moves, no jump, punch, swap, dash or block`, same(l.moves, pages[0]) && !l.jumps && !l.jumpEdges && !l.punches && !l.swaps && !l.dashes && !l.dodges, l)
   }
   let l = await play([[A], [], [B], [], [X], [], [Y], [], [RT]])
   check('alone: jump, Dodge, punch, Slab Shot; R2 does not punch', same(l.moves, ['dodge', 'slab-shot']) && l.jumps === 1 && l.jumpEdges === 1 && l.punches === 1 && !l.dodges, l)
@@ -369,10 +378,10 @@ async function controller(b) {
       },
       { held, A },
     )
-    check(`cross breaks free with ${name} held, as the screen says, and a second press is no move and no jump`, got.id === 'break-free' && !['splitstone', 'earth-block'].includes(got.after) && !got.jumps && got.moves.every((m) => m === 'break-free'), got)
+    check(`cross breaks free with ${name} held, as the screen says, and a second press is no move and no jump`, got.id === 'break-free' && !pages.flat().includes(got.after) && !got.jumps && got.moves.every((m) => m === 'break-free'), got)
   }
   l = await play([[R3], [], [RB], [RB, X]])
-  check('R3 turns Earth to Stone: no lock-on, no storm', !l.locks && !l.storms && same(l.moves, ['stone-ride']), l)
+  check('R3 is Switch Set: no lock-on, no storm', !l.locks && !l.storms && same(l.moves, [pages[1][2]]), l)
   await play([[RT], [RT]])
   await p.evaluate((RT) => ((lab.input.padScript.buttons = Array.from({ length: 17 }, (_, i) => i === RT)), lab.run(2)), RT)
   check('R2 held blocks', await p.evaluate(() => lab.log.guards), null)
@@ -397,7 +406,7 @@ async function layout(b) {
     { name: 'phone-568', w: 568, h: 320, touch: true, tight: true },
     { name: 'tablet', w: 1180, h: 820, touch: true },
   ]) {
-    if (s.name === 'xbox-1280') continue
+    if (s.name === 'xbox-1280' || !s.name.includes(only)) continue
     for (const hudScale of [0.85, 1, 1.25]) {
       const p = await open(b, { ...s, settings: { hudScale } })
       const bad = await p.evaluate(({ notch, touch, tight }) => {
@@ -460,21 +469,14 @@ async function layout(b) {
   }
 }
 
-/** Water's, Fire's and Air's own buttons (KIT): every one of them by touch, by key and by controller. */
+/** Water's, Fire's and Air's own pages (KIT): every move of every page by touch, and by key. */
 async function kitMoves(b) {
   const P = await open(b, { name: 'touch', w: 844, h: 390, touch: true, notch: NOTCH })
-  const kit = await P.evaluate(async (k) => {
-    const m = await import('/src/game/bending-moves.ts')
-    const { familyMoves, stancesOf, BEND_KITS, FAMILY_NAME } = m
-    const kit = BEND_KITS[k]
-    const fams = [...new Set(kit.order.filter((id) => id !== 'dodge').map((id) => m.BEND_MOVES[id].family))]
-    const two = kit.families.length < 4 ? [] : stancesOf(kit)
-    return { plain: fams.filter((f) => !two.includes(f)).map((f) => ({ name: FAMILY_NAME[f], ids: familyMoves(f) })), two: two.map((f) => ({ name: FAMILY_NAME[f], ids: familyMoves(f) })), rows: kit.rows.map((r) => [...r]), shared: stancesOf(kit).map((f) => ({ name: FAMILY_NAME[f], ids: familyMoves(f) })) }
-  }, process.env.KIT)
+  const pages = await P.evaluate(() => lab.pages())
   const cdp = await P.context().newCDPSession(P)
-  const tap = async (i, sel) => {
+  const tap = async (sel, i = 0) => {
     const [x, y] = await P.evaluate(([i, sel]) => {
-      const r = [...document.querySelectorAll('#touch button')].filter((e) => e.offsetParent && e.matches(sel))[i].getBoundingClientRect()
+      const r = document.querySelectorAll(`#touch ${sel}`)[i].getBoundingClientRect()
       return [r.left + r.width / 2, r.top + r.height / 2]
     }, [i, sel])
     for (const type of ['touchStart', 'touchEnd']) {
@@ -483,37 +485,28 @@ async function kitMoves(b) {
     }
   }
   const moves = (p) => p.evaluate(() => [...lab.log.moves])
-  const tabs = [...kit.plain.map((f, i) => [f, i, kit.two.length ? 1 : i]), ...(kit.two.length ? [[kit.two[0], 2, 1], [kit.two[1], 2, 2]] : [])]
-  for (const [f, tab, times] of tabs) {
-    await P.evaluate(() => (lab.reset(), lab.run(1)))
-    if (tab === 2) await tap(0, '.ebe-tab') // (tapped while it is open, the third turns the stance)
-    for (let i = 0; i < times; i++) await tap(tab, '.ebe-tab')
-    const n = await P.evaluate(() => [...document.querySelectorAll('#touch .ebe-mv:not(.ebe-block)')].filter((e) => e.offsetParent).length)
-    for (let i = 0; i < n; i++) await tap(i, '.ebe-mv:not(.ebe-block)')
-    const got = await moves(P)
-    // (Dodge has its button on every tab)
-    const own = (l) => l.filter((id) => id !== 'dodge').sort()
-    check(`${f.name} by touch`, same(own(got), own(f.ids)) && got.includes('dodge'), got)
+  await P.evaluate(() => (lab.reset(), lab.run(1)))
+  for (const _ of pages) {
+    for (let i = 0; i < 5; i++) await tap('.ebe-mv:not(.ebe-block):not(.ebe-dodge)', i)
+    await tap('.ebe-turn')
   }
+  let got = await moves(P)
+  check(`${pages.length} pages by touch`, same(got, pages.flat()), got)
   await P.context().close()
   const p = await open(b, { name: 'keys', w: 1280, h: 800 })
-  const rows = [['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'], ['KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyG'], ['KeyQ', 'KeyE', 'KeyR', 'KeyF', 'KeyT']]
-  for (const [name, keys, ids, tab] of [
-    ...kit.rows.map((ids, i) => [`row ${i + 1}`, rows[i], ids, false]),
-    ...kit.shared.map((f, i) => [`${f.name} on the shared row`, rows[2], f.ids, i === 1]),
-  ]) {
-    await p.evaluate(() => (lab.reset(), lab.run(1)))
-    if (tab) { await p.keyboard.press('Tab'); await p.evaluate(() => lab.run(1)) }
-    for (const k of keys.slice(0, ids.length)) { await p.keyboard.press(k); await p.evaluate(() => lab.run(1)) }
-    const got = await moves(p)
-    check(`${name} by key`, same(got, ids), got)
+  await p.evaluate(() => (lab.reset(), lab.run(1)))
+  for (const _ of pages) for (const k of ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Tab']) {
+    await p.keyboard.press(k)
+    await p.evaluate(() => lab.run(1))
   }
+  got = await moves(p)
+  check(`${pages.length} pages by key`, same(got, pages.flat()), got)
   await p.context().close()
 }
 
 ;(async () => {
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
-  if (process.env.CHECK) for (const part of process.env.KIT ? [kitMoves, layout] : [touches, keys, controller, layout]) await part(b)
+  if (process.env.CHECK) for (const part of (process.env.KIT ? [kitMoves, layout] : [touches, keys, controller, layout]).filter((f) => !process.env.PART || process.env.PART.split(',').includes(f.name))) await part(b)
   else await pictures(b)
   await b.close()
   if (errors.length) console.log(JSON.stringify({ errors }))

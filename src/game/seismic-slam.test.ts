@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { defaultPages } from './loadouts.ts'
 import { bendCues } from './bending-sfx.ts'
 import { withPack } from '../audio/combat-events.ts'
 import { keyMove, padMove, useBendKit } from './bending-input.ts'
@@ -29,7 +30,9 @@ const taken = (w: BendWorld, id: number): number => w.hits.filter((h) => h.to ==
   assert.equal(BEND_KITS.earth.rows[0][4], SLAM_ID)
   assert.equal(keyMove('Digit5'), SLAM_ID)
   assert.equal(keyMove('KeyT', 'earth'), SLAM_ID)
-  assert.equal(padMove('LB', 'RT'), SLAM_ID)
+  const page = defaultPages('earth')[0] // (the first set a new player has under the fingers)
+  assert.equal(page[4], SLAM_ID)
+  assert.equal(padMove('LB', 'RT', page), SLAM_ID)
   assert.ok(BEND_MOVES[SLAM_ID].cooldown >= 5, 'a signature is not thrown one after the other')
   for (const el of ['water', 'fire', 'air'] as const) assert.ok(!BEND_KITS[el].order.includes(SLAM_ID))
 }

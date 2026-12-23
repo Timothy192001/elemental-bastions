@@ -1,17 +1,19 @@
-// Trial 2 "Stone and Tide": the eighteen moves on screen, for the device in use.
-// Another bender (Fire, Air) has eighteen other moves in the same places: the runner builds this anew for them.
-//  - Computer and controller: a strip along the bottom in three groups (Earth, Stone, Water or Ice: the stance), each move with its icon,
-//    name and key (or button; a held shoulder lights its family up), the stamina bar over it.
-//  - Phone: the moves of the chosen family round Punch, Jump and a Dodge that is always there, three family tabs,
+// The bending moves on screen, for the device in use: always the five of the page in use (loadouts.ts), in the player's
+// own order, with the button that brings the next page and "1/3" on it. The runner builds this once per bender.
+//  - Computer and controller: a strip along the bottom, the five moves with icon, name and key (or button), the Dodge,
+//    and Switch Set with the next page's icons; the stamina bar over it.
+//  - Phone: the five round Punch, Jump and a Dodge that is always there, the Set button at the right edge,
 //    a small stamina bar at the bottom middle.
 //  - Everywhere: a ring that runs down while a move cools, a dim look when stamina is short, the move under way lit,
 //    a refused press shaken with the reason, and the Break-Free line (a big button on a phone) while held.
 // It only shows and passes presses on (bending-input.ts); the rules are bending.ts. `ebe-` CSS, injected once
 // (`ebo-` belongs to pad-hud.ts). Nothing is written to the page in a frame where nothing changed.
 
+import { FAMILY_CSS, STRIP, icon, shortName } from './bend-icons.ts'
 import { BENDING, type BendDeny, type BendHudState } from './bending.ts'
-import { bendKit, DENY_WORDS, PHONE_PAD, STANCE_KEY, breakingLine, heldLine, moveKeys, padCaps, phoneScale, shoulderOf, type BendDevice, type BendInput, type PadShoulder, type PhoneSpot } from './bending-input.ts'
-import { BEND_MOVES, FAMILY_NAME, familyMoves, groupMoves, stancesOf, type BendFamily, type BendMoveId, type BendStance } from './bending-moves.ts'
+import { bendKit, bendKitId, DENY_WORDS, DODGE_KEY, PAGE_KEYS, PHONE_PAD, SET_KEY, breakingLine, heldLine, padCaps, phoneScale, type BendDevice, type BendInput, type PhoneSpot } from './bending-input.ts'
+import { BEND_MOVES, type BendMoveId } from './bending-moves.ts'
+import { getPages, loadoutVersion, turnPage } from './loadouts.ts'
 import { PAD_NAMES, type PadStyle } from './gamepad.ts'
 import { getSettings, onSettingsChange } from './settings.ts'
 
@@ -21,120 +23,8 @@ export interface BendHudView extends BendHudState {
   padStyle: PadStyle
 }
 
-// ---- icons (24 x 24, drawn for this) ---------------------------------------------------------------------------------
-// `k` marks a line cut into a solid shape (drawn in the plate's dark colour).
-
-const ICON: Record<BendMoveId | BendFamily, string> = {
-  splitstone:
-    '<path d="M10.8 3.2 2.8 20.4h7l-1.5-5 2.3-4.3-1.7-3.2z"/><path d="M13.6 4 21.4 20.4h-8l-1.9-5.2 2.5-4.4-1.9-3.4z"/>',
-  'stone-wall':
-    '<path d="M2.4 20V9.4L5 7.4l3 2V20z"/><path d="M8.9 20V6L12 3.2 15.2 5.4V20z"/><path d="M16.1 20V9.2L18.8 7l2.8 2.2V20z"/><path class="k" d="M2.6 14.6 8 13.4M9 10.4l6 1.2M9 16l6-1M16.2 14.4l5.2.8"/>',
-  'slab-shot':
-    '<path d="M10.4 7.6 20 4.4l2 8.6-9.4 4z"/><path class="k" d="m14.6 6.2 1.2 4.4-1.4 1.6 1 3.6"/><path class="l" d="M2 8.4h5.6M3.6 12h5.2M2.4 15.8h7"/>',
-  'rock-gauntlets':
-    '<path d="M5 9.2 7.2 5h10.6L20 7.6v6.8l-2.6 3.2H8L5 14.8z"/><path d="M8 18.8h9.4V22H8z"/><path class="k" d="M10.4 5v5M13.6 5v5M16.8 5v5M5.2 11.2h8.2v3H7.4"/>',
-  // two fists down, the ground splitting ahead of them
-  'seismic-slam':
-    '<path d="M3.4 2.4h5.4l1 5.2-2 3.6H4.6L2.4 7.8zM15.2 2.4h5.4l1 5.400-2.200 3.400h-3.200l-2-3.600z"/><path class="k" d="M4.800 7.600h3.400M15.800 7.600h3.400"/><path d="M1.600 14.200 9.200 13l2 2.600-1.600 2.200 2.600 1.800-1.200 3-4-2.800.8-2.600z"/><path d="M22.400 14.200 14.800 13l-1.200 2.800 1.400 2-1.600 2 1.200 2.800 3.800-2.800-.6-2.800z"/>',
-  'earth-block':
-    '<path d="M9.4 4.6 16 2.8l4.6 2.8v13L16.4 21l-7-1.8z"/><path class="k" d="M16.2 3v17.8M9.6 10.6l6.4 1M13 11.2l-1.2 8.4"/><path class="l" d="M2.2 8.2 5.8 12l-3.6 3.8"/>',
-  'mountain-spikes': '<path d="M1.6 20.4 4.6 13l3 7.4z"/><path d="M6.6 20.4 10.8 8l3.8 12.4z"/><path d="M13.2 20.4 18.4 2.6l4.2 17.8z"/><path class="k" d="m18.4 5.4-.9 6 1.5 3.4-.8 5M10.8 10.6l-.6 4.6.9 4.6"/>',
-  'stone-ride':
-    '<path d="M2 16.2 6.4 13.4 20 13l2 2.4-4.4 3.2L6 19z"/><circle cx="12.8" cy="3.6" r="1.9"/><path class="l" d="M12.6 6.4 11.8 10l-3 3M11.8 10l3.4 2.8M12.4 7.4 8.2 8.8M12.4 7.4l4.6-1.2"/><path class="l t" d="M4 21.8h6M13.6 21.8h4.4"/>',
-  dodge: '<circle cx="12" cy="12" r="2.7"/><path class="l" d="M19.6 12.4A7.7 7.7 0 1 1 15.4 5.2"/><path d="m13.6 1.8 6.2 3.6-6 3.6z"/>',
-  'stone-kick':
-    '<circle cx="6.2" cy="4.6" r="2.1"/><path class="l" d="M7.4 7.6 9.6 12l5.4-1.4M9.6 12l-3.4 3.4 1.2 4M7.4 7.6 3 10.4"/><path d="m15 7.2 6.4-1.4 1.4 5.6-6.4 1.8z"/><path class="k" d="m18.6 6.4.4 3-1 3"/>',
-  'water-jet':
-    '<path d="M1.6 10.6 13.6 7c4.2-1.2 7 1.6 7 5s-2.8 6.2-7 5L1.6 13.4z"/><path class="k" d="M4 11.4 13.4 10M4 12.6l9.4 1.4"/><circle cx="17.6" cy="3.6" r="1.4"/><circle cx="21.6" cy="6" r="1.2"/><circle cx="17.6" cy="20.4" r="1.4"/><circle cx="21.6" cy="18" r="1.2"/>',
-  'ice-wall':
-    '<path d="M2 20.4V11l2.8-4.4L7.4 9.8 10 4l3 4.6L16 2.6l2.8 5.6L22 11.4v9z"/><path class="k" d="M7.4 9.8 6 20M13 8.6 12 20M18.8 8.2 17.6 20M16 4.8l-1 6"/>',
-  'ice-spikes':
-    '<path d="M1.8 20.6 5.6 13l1.2 7.6z"/><path d="M7.6 20.6 13.4 9.4l-.2 11.2z"/><path d="M14 20.6 22.2 3.4l-2 17.2z"/><path class="l t" d="M6 2v7.4M2.8 3.8l6.4 3.8M9.2 3.8 2.8 7.6"/>',
-  'tidal-rush':
-    '<path d="M1.6 20.4C3.8 11.4 8.4 4.2 15 4.2c4.6 0 7 3.2 6.3 6.2-.5 2.2-3 3.2-4.7 2 .6-2.4-1.7-4-4-2.7-2.8 1.6-2 6.4 2.6 7.4 3 .6 5.4 0 7.2-1v4.3z"/>',
-  'water-spout':
-    '<path d="M9 20.4c1.4-4.6.6-9-1.6-13.2C9 8 10 8 10.6 7.4 10.8 5 11.4 3 12 1.6c.6 1.4 1.2 3.4 1.4 5.8.6.6 1.6.6 3.2-.2C14.400 11.400 13.600 15.800 15 20.400z"/><path class="k" d="M12 6.400v12"/><path class="l t" d="M2 21.400c2-1.800 4-1.800 5.600 0M16.400 21.400c1.600-1.800 3.600-1.800 5.600 0"/><circle cx="4.600" cy="9.600" r="1.300"/><circle cx="19.400" cy="9.600" r="1.300"/>',
-  'water-wall':
-    '<path d="M2 20.6V8.400c1.800-2.400 3.600-2.400 5 0 1.600 2.200 3.400 2.200 5 0 1.600-2.400 3.400-2.400 5 0 1.400 2.200 3.200 2.200 5 0v12.200z"/><path class="k" d="M2.400 13.200c1.600-1.800 3.200-1.800 4.600 0s3.400 1.800 5 0 3.400-1.800 5 0 3 1.800 4.600 0M2.400 17.400c1.600-1.800 3.200-1.800 4.600 0s3.400 1.800 5 0 3.400-1.800 5 0 3 1.800 4.600 0"/>',
-  'water-whip':
-    '<path class="l" d="M3.200 20.400C2 12.600 6.400 4.600 13 4.600c5.200 0 7.800 4 6.400 7.600-1.200 3-5.200 3.400-6.200.8"/><circle cx="3.400" cy="20.200" r="2.200"/><circle cx="20.600" cy="17.400" r="1.400"/><circle cx="16.400" cy="19.600" r="1.100"/>',
-  'frost-nova':
-    '<circle cx="12" cy="12" r="2.200"/><path d="M12 1.600 13.800 8h-3.600zM12 22.400 10.200 16h3.600zM3 6.800l6.400 1.600-1.800 3.200zM21 17.200l-6.400-1.600 1.800-3.200zM21 6.800l-4.600 4.800-1.800-3.200zM3 17.200l4.600-4.800 1.800 3.200z"/>',
-  'ice-prison':
-    '<path d="M3 21 5.600 7.600 8 21zM16 21l2.400-13.400L21 21zM9.400 21 12 13.600 14.600 21z"/><circle cx="12" cy="5" r="2.100"/><path class="l" d="M12 7.400v4M9.400 9.200h5.200"/>',
-  'break-free':
-    '<circle cx="12" cy="12" r="2.6"/><path d="m12 1.4 1.7 5.8h-3.4zM12 22.6l-1.7-5.8h3.4zM1.4 12l5.8-1.7v3.4zM22.6 12l-5.8 1.7v-3.4zM4.5 4.5l5 2.9-2.1 2.1zM19.5 19.5l-5-2.9 2.1-2.1zM19.5 4.5l-2.9 5-2.1-2.1zM4.5 19.5l2.9-5 2.1 2.1z"/>',
-  earth: '<path d="M3.4 17.4 2.6 11 7 5.4l6.4-1.8 5.8 3.8 2.2 6.4-3.2 5-9.6.8z"/><path class="k" d="M7 5.6l3.6 5.6-7.8 1M10.6 11.2l6-1.4 4.4 4M10.6 11.2l1 8"/>',
-  stone: '<path d="M12 2.6 21.6 7.4 12 12.2 2.4 7.4z"/><path d="m2.4 11 9.6 4.8 9.6-4.8v2.8L12 18.6l-9.6-4.8z"/><path d="m2.4 15.8 9.6 4.8 9.6-4.8v2.4L12 23l-9.6-4.8z"/>',
-  fist: '<path d="M4.4 11.6 7 6.600h10.400l2.400 2.600v5.600L17 18H8.600L4.400 15z"/><path class="k" d="M10.200 6.600v5M13.400 6.600v5M16.600 6.600v5M4.600 13h8"/><path d="M8 2.600c1.800 1 1.600 2 1.200 3-1.600-.6-2-1.600-1.200-3zM14 1.400c2.200 1.400 1.800 2.800 1.200 4.200-1.800-1-2.200-2.600-1.200-4.200z"/>',
-  kick: '<path d="M3 5.400 6.400 3l5.200 6.600 8.800-3.200 1.200 3-9.600 5.400z"/><path d="M12.600 15.600c3 .4 5.600-.6 8.400-3.400-.2 4.600-3.400 8.800-8.600 9-4 .2-7-2-8.400-5.400 2.600 1.200 4 .8 5.400-1.400z"/>',
-  blaze: '<path d="M12.600 1.600c.8 4.200 6.400 6.800 6.400 12.600a7 7 0 0 1-14 0c0-3 1.600-4.800 3-6.600.2 1.800.8 2.800 1.800 3.400C9.400 7.400 10.200 4.200 12.600 1.600z"/><path class="k" d="M12.200 12.600c1.600 1.600 2.400 2.800 2.200 4.400a2.400 2.400 0 0 1-4.800 0c0-1.600 1.200-2.600 2.600-4.400z"/>',
-  gust: '<path class="l" d="M2.400 8.600h11.200a3 3 0 1 0-2.800-4M2.400 12.400h16.200a3 3 0 1 1-2.800 4M2.400 16.200h7.800a2.600 2.600 0 1 1-2.400 3.600"/>',
-  wind: '<path d="M3 5.400 6.400 3l5.200 6.600 8.800-3.200 1.200 3-9.600 5.400z"/><path class="l" d="M4 16.400c5 2.400 11 2 17-2.400M7 20.600c4 1.200 8 .6 12-1.600"/>',
-  storm: '<path class="l" d="M3 4.600c5 1.800 13 1.800 18 0M5 9.400c4 1.600 10 1.600 14 0M7.200 14c3 1.200 6.600 1.200 9.600 0M9.600 18.200c1.600.6 3.200.6 4.800 0"/><path d="m11 20.400 2 0-1 2.400z"/>',
-  'fire-jabs': '<path d="M4.4 11.6 7 6.600h10.400l2.400 2.600v5.600L17 18H8.600L4.400 15z"/><path class="k" d="M10.200 6.600v5M13.400 6.600v5M16.600 6.600v5M4.600 13h8"/><path d="M8 2.600c1.800 1 1.600 2 1.200 3-1.600-.6-2-1.600-1.200-3zM14 1.400c2.200 1.400 1.800 2.800 1.200 4.200-1.800-1-2.200-2.600-1.200-4.200z"/>',
-  'fire-whip': '<path class="l" d="M2.600 19.600C8 20.600 10 15.400 8.600 11.200 7.400 7.400 11.600 4.600 14.400 7.200c2.600 2.600-.2 6 2.600 7.600 2.400 1.200 4.600-.8 4.800-3.200"/><path d="M19.800 9.200c.2-2 1-3.200 2.400-4.400.6 1.800.8 3.400-.2 5.200z"/><circle cx="2.800" cy="19.600" r="1.600"/>',
-  'fire-ball': '<circle cx="15.400" cy="12" r="5.600"/><path class="k" d="M13 13.600c0-2 1.400-2.400 1.800-4.200 1.800 1.400 2.600 2.600 2.200 4.600"/><path class="l" d="M2 7.600h7M3.600 12h4.400M2 16.400h7"/>',
-  'fire-wall': '<path d="M2 20.600V13c0-3 2-3.600 2-6.400 2.400 1.600 3 3.800 2.800 6 1.400-2.400.6-5.800 2.200-9.600 2.800 2.400 3.800 5.800 3.200 9.400 1.400-1.600 1-4.400 2.600-7 2 2 2.600 4.400 2.200 7 .8-1 1-2.600 2.200-4 2 2.400 2.800 5 2.800 8v4.200z"/><path class="k" d="M7 20c0-2.600 1.400-3.200 1.600-5.400 1.600 1.600 2 3.400 1.600 5.400M14 20c0-2 1-2.600 1.200-4.200 1.400 1.200 1.600 2.800 1.400 4.200"/>',
-  'fire-roundhouse': '<path d="M3 5.400 6.400 3l5.200 6.600 8.800-3.200 1.200 3-9.600 5.400z"/><path d="M12.600 15.600c3 .4 5.600-.6 8.400-3.400-.2 4.600-3.400 8.800-8.600 9-4 .2-7-2-8.400-5.400 2.600 1.200 4 .8 5.400-1.400z"/>',
-  'fire-axe': '<path d="m9 2.400 3.600-.8 1.400 11 4.200 1.600-.4 3-8-.8z"/><path d="M2.400 21.800c0-2 1.200-2.600 1.400-4.200 1.600 1 2 2 2 3 1.200-.8 1-2 1.600-3 1.400.8 1.800 2.600 1.600 4.200zM15 21.800c0-1.600.8-2 1-3 1.200.6 1.600 1.200 1.600 1.800 1-.8 1-2.200 2-3.200 1.600 1.200 2.200 2.800 2 4.400z"/>',
-  'fire-dash': '<path d="M9.400 7.600 20 4l-3.600 8L20 20 9.400 16.400l2-4.400z"/><path class="l" d="M2 8.400h5M3.600 12h4.600M2 15.600h5"/>',
-  'fire-spin': '<path d="M12 1.800A10.200 10.200 0 0 1 22 12h-4a6.200 6.200 0 0 0-6-6.200z"/><path d="M12 22.200A10.200 10.200 0 0 1 2 12h4a6.200 6.200 0 0 0 6 6.200z"/><path d="m16.400 11.400 7 0-3.400 5zM7.600 12.600l-7 0L4 7.600z"/><circle cx="12" cy="12" r="2.400"/>',
-  'fire-lightning': '<path d="M14.400 1.400 4.600 13.200h5.800L7.800 22.600 19.400 9.800h-6.200z"/>',
-  'fire-combustion': '<circle cx="12" cy="12" r="3.200"/><path class="l" d="M12 1.800v4M12 18.200v4M1.800 12h4M18.200 12h4M4.800 4.800l2.800 2.800M16.400 16.400l2.800 2.800M19.200 4.800l-2.800 2.800M7.600 16.400l-2.800 2.800"/>',
-  'fire-hover': '<circle cx="12" cy="3.600" r="2"/><path d="M9 6.600h6l-.6 7.400h-4.800z"/><path d="M8.800 15c1.600 2.600 1.400 4.600-.4 7.400-2-2.600-2-5 .4-7.400zM15.200 15c2.400 2.400 2.400 4.800.4 7.400-1.800-2.800-2-4.800-.4-7.400z"/>',
-  'fire-barrage': '<circle cx="17.600" cy="6" r="3"/><circle cx="19" cy="13.400" r="2.400"/><circle cx="16.400" cy="19.400" r="2.800"/><path class="l" d="M2 6h9M5 13.400h8.600M2 19.400h8.600"/>',
-  'fire-finisher': '<path d="M1.800 9.200 6 4.400l5.400.2 2.600 3.200-3.400 2.200 3.400 2.600-3 3.400-5-.4z"/><path class="k" d="M6.200 8.200h1.600"/><path d="M14.400 8.200c3-.8 5-2.400 7.600-5-.2 2.600-.8 4.400-2 6 1.200.2 1.800 0 2.800-.4-.8 2.200-1.600 3.400-3 4.400 1.200.6 1.800.8 3 .8-2.600 2-5.400 1.600-8.200-1.400z"/>',
-  'air-push': '<path class="l" d="M2.400 8.600h11.200a3 3 0 1 0-2.800-4M2.400 12.400h16.200a3 3 0 1 1-2.800 4M2.400 16.200h7.800a2.600 2.600 0 1 1-2.400 3.600"/>',
-  'air-vacuum': '<path class="l" d="M21.600 5.400C16 5.400 13 8 10.600 12c2.400 4 5.400 6.600 11 6.600M21.600 12H8"/><path d="M1.800 12 9 7.600v8.800z"/>',
-  'air-blade': '<path d="M7.400 2C17 4.400 21.400 11 20.600 21.600 17.600 13.800 13.600 8 7.400 2z"/><path class="l" d="M2.400 9.600c4 1.400 7 4 9 8M2.400 16c2 .6 3.600 1.800 4.800 3.600"/>',
-  'air-shield': '<circle cx="12" cy="12" r="3"/><path class="l" d="M4 7.400A9.400 9.400 0 0 1 19 5.600M20.800 9a9.400 9.400 0 0 1-5.600 11.800M11.400 21.400A9.400 9.400 0 0 1 2.800 11"/>',
-  'air-crescent': '<path d="M4 3.600c9.600-.8 16 5 16.600 16.800C16.400 12.600 11.400 8 4 3.600z"/><path class="l" d="M3 10.800c4.400 1.600 7.600 4.600 9.600 9"/>',
-  'air-butterfly': '<path d="M12 12C8 3 2 3 2 8.400c0 3.200 4 4.400 10 3.600zM12 12c4-9 10-9 10-3.600 0 3.200-4 4.400-10 3.600z"/><path d="M12 12.800c-5 1-7 3.600-5.600 6.200 1.600 2.600 4.600.8 5.600-6.200zM12 12.800c5 1 7 3.600 5.600 6.200-1.600 2.600-4.600.8-5.600-6.200z"/>',
-  'air-scooter': '<circle cx="12" cy="3.200" r="1.900"/><path class="l" d="M7.400 9.800 12 6.600l4.600 3.200M8 12h8"/><circle class="l" cx="12" cy="17.600" r="4.800"/><path class="l t" d="M9.400 17.600a2.600 2.600 0 0 1 5.200 0"/>',
-  'air-double': '<path d="m2 7.400 3-2.400 5.400 4.800 10.400-2.600 1 3-11.200 4.200z"/><path class="l" d="M9 18.600 21 15M3 16.600l3 2.600"/>',
-  'air-deflect': '<path class="l" d="M12 12a2.600 2.600 0 1 1 2.600 2.600A5.600 5.600 0 1 1 17.600 7"/><path d="m22.400 8.600-6.400.6 3-5.400z"/>',
-  'air-glide': '<path d="M12 5.400 22.600 12 18 12.800 12 9.800 6 12.800 1.400 12z"/><circle cx="12" cy="13.600" r="1.900"/><path class="l" d="M12 16v4M4 19.600c2-1.400 3.600-1.400 5 0M15 19.600c1.600-1.400 3.200-1.400 5 0"/>',
-  'air-leap': '<path class="l" d="M3 20.400C4.400 10 9 4.600 17 5"/><path d="m22.400 5.400-6.800 4 .4-8z"/><path class="l t" d="M8.600 20.400c.8-4 2.400-6.800 5-8.600M14 20.400c.4-1.600 1-2.800 2-3.800"/>',
-  'air-tunnel': '<ellipse class="l" cx="18.400" cy="12" rx="3" ry="8.400"/><ellipse class="l" cx="10.600" cy="12" rx="2.200" ry="5.800"/><ellipse class="l" cx="4" cy="12" rx="1.400" ry="3"/>',
-  'air-hurricane': '<path class="l" d="M3 4.600c5 1.800 13 1.800 18 0M5 9.400c4 1.600 10 1.600 14 0M7.200 14c3 1.200 6.600 1.200 9.600 0M9.600 18.200c1.600.6 3.200.6 4.800 0"/><path d="m11 20.400 2 0-1 2.400z"/>',
-  ice: '<path class="l" d="M12 2v20M3.400 7l17.200 10M20.600 7 3.400 17M9.400 3.800 12 6.200l2.600-2.400M9.400 20.200 12 17.800l2.600 2.400M3.600 10.600 7 9.600l-.8-3.400M20.400 13.400l-3.400 1 .8 3.400M20.400 10.600 17 9.600l.8-3.400M3.600 13.400l3.400 1-.8 3.400"/>',
-  spark: '<path d="M13.600 1.600 5.400 12.400h5.200L8.400 22.400 18.800 9.800h-5.600z"/>',
-  sky: '<path d="M7 11.200a4.200 4.200 0 0 1 .6-8.200 5.600 5.600 0 0 1 10.400 1.200 3.600 3.600 0 0 1 .4 7z"/><path class="l" d="M3 15.200h13.600a2.400 2.400 0 1 1-2.200 3.400M5.400 19.200h5.200"/>',
-  'fire-arc': '<path d="M5.200 21.400C16 20.600 21.600 13 19.800 2.200c4.400 9.800-.6 20.400-14.600 19.200z"/><path d="M3 15.800c7.200-1.400 11-6 10.800-13 3.200 7.400-.8 14-10.800 13z"/>',
-  'fire-static': '<path d="M13 5.400 8.200 12h3.400l-1.400 6.400 6-7.600h-3.600z"/><path class="l" d="M12 1.800l1.600 1.600 2.600-.4.800 2.400 2.600.6-.2 2.800 2.200 1.600-1.200 2.400 1.200 2.400-2.400 1.400v2.800l-2.800.4-1 2.400-2.600-.6-2.200 1.600M12 1.800l-2 1.800-2.600-.4-1 2.600-2.600.6.2 2.800-2 1.800 1.200 2.200-1 2.600 2.400 1.200.2 2.800 2.800.2 1.200 2.400"/>',
-  'fire-chain': '<path class="l" d="M2.600 15.600A10 10 0 0 1 21.400 15.600"/><path d="m5.400 3.400-1.800 5h2.200L5 12.400l3.400-5H6.200zM13 1.600l-1.800 5h2.200l-.8 4 3.400-5h-2.200zM20.400 4.400l-1.800 4.600h2l-.8 3.600 3-4.600h-1.800z"/><circle cx="12" cy="19.600" r="2.200"/>',
-  'fire-thunder': '<path d="M6.600 9.600a3.800 3.800 0 0 1 .6-7.400 5.200 5.200 0 0 1 9.800 1 3.300 3.300 0 0 1 .4 6.400z"/><path d="M13 10.800 8.600 16.600h3l-1.200 5.800 5.600-7.200h-3.200z"/><path class="l" d="M4.400 21.600h3M16.600 21.600h3"/>',
-  'air-volley': '<path d="M3 8.600C9.600 8.400 14.400 6.200 18 1.800 17 8.400 11.800 11.600 3 8.600z"/><path d="M4 15.200c6.600-.2 11.400-2.400 15-6.800-1 6.600-6.200 9.800-15 6.800z"/><path d="M5 21.800c6.600-.2 11.400-2.400 15-6.800-1 6.600-6.200 9.800-15 6.800z"/>',
-  'air-wall': '<path class="l" d="M3 21.400V7a3.200 3.200 0 1 1 3.200 3.200M9.400 21.400V10a3.200 3.200 0 1 1 3.200 3.200M15.800 21.400V7a3.200 3.200 0 1 1 3.200 3.200M1.800 21.600h20.400"/>',
-  'air-cyclone': '<path class="l" d="M12 12a2 2 0 1 1 2 2.200c-3.600.6-6.400-2.200-5.800-5.600.8-4 5.600-5.600 9-3.200 4.200 3 4.200 9 .4 12.400-4.600 4-11.800 2.600-14.800-2.800"/>',
-  'air-updraft': '<path d="m12 1.600 5.200 6.200h-3.400v5.600h-3.600V7.800H6.800z"/><path class="l" d="M5 12.400c0 3 14 3 14 0M3.400 16.800c0 4.600 17.200 4.600 17.200 0"/>',
-  water: '<path d="M12 1.8c3.6 5.6 6.8 9 6.8 13.2a6.8 6.8 0 0 1-13.6 0C5.2 10.8 8.4 7.4 12 1.8z"/><path class="k" d="M8.4 15.2a3.7 3.7 0 0 0 3.4 3.6"/>',
-}
-
-function icon(id: BendMoveId | BendFamily): string {
-  return `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[id]}</svg>`
-}
-
-/** The three tabs' places on a phone (named after the first kit's groups). */
-const TAB_SPOT = ['earth', 'stone', 'water'] as const
-
-/** The few names too long for the strip too. `\u00ad`: where a word may break on a small one. */
-const STRIP: Partial<Record<BendMoveId, string>> = {
-  'fire-roundhouse': 'Round\u00adhouse', 'fire-combustion': 'Combus\u00adtion', 'air-crescent': 'Crescent Kick', 'air-double': 'Double Kick', 'air-deflect': 'Deflect', 'air-shield': 'Shield',
-}
-/** Names that fit a thumb button (the strip has room for the whole name). */
-const SHORT: Partial<Record<BendMoveId, string>> = {
-  'fire-wall': 'Fire Wall', 'fire-spin': 'Spin Kick', 'fire-barrage': 'Barrage', 'fire-finisher': 'Dragon', 'air-shield': 'Shield', 'air-double': 'Double Kick', 'air-crescent': 'Crescent',
-  'air-butterfly': 'Butterfly', 'air-deflect': 'Deflect', 'rock-gauntlets': 'Gauntlets', 'mountain-spikes': 'Spikes', 'seismic-slam': 'Slam', 'water-spout': 'Spout',
-  'fire-arc': 'Crescent', 'fire-static': 'Static', 'fire-thunder': 'Thunder', 'air-volley': 'Volley' }
-const shortName = (id: BendMoveId): string => SHORT[id] ?? BEND_MOVES[id].name
-
-/** A family's moves on the phone's own buttons: Dodge has a place of its own that is always there. */
-const thumbMoves = (f: BendFamily): BendMoveId[] => familyMoves(f).filter((id) => id !== 'dodge')
-
 const CSS = `
-.ebe-earth{--c:#edb95e}.ebe-stone{--c:#b9cad8}.ebe-water{--c:#6cc8ff}.ebe-ice{--c:#c9f4ff}.ebe-spark{--c:#d9c8ff}.ebe-sky{--c:#e8f2ff}.ebe-fist{--c:#ffb25c}.ebe-kick{--c:#ff8a5c}.ebe-blaze{--c:#ffd860}.ebe-gust{--c:#cfe9ea}.ebe-wind{--c:#f3cf8a}.ebe-storm{--c:#a9d2f5}
+${FAMILY_CSS}
 #ebe-hud,#ebe-touch{--plate:rgba(18,15,12,.84);--txt:#f9f1dd;--dark:#17130f;color:var(--txt);font:600 11px/1.1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-user-select:none;user-select:none}
 #ebe-hud{position:absolute;inset:0;z-index:5;pointer-events:none}
 #ebe-hud[hidden],body:not(.ebe-ontouch) #ebe-touch{display:none!important}
@@ -177,13 +67,18 @@ const CSS = `
 .ebe-stam.no b{opacity:1}
 
 .ebe-strip{display:flex;gap:9px;margin-top:6px}
-.ebe-group{position:relative;display:flex;gap:2px;padding:10px 5px 5px;border-radius:13px;background:var(--plate);border:1px solid color-mix(in srgb,var(--c) 55%,transparent)}
+.ebe-group{--c:#e9dcbc;position:relative;display:flex;gap:2px;padding:10px 5px 5px;border-radius:13px;background:var(--plate);border:1px solid color-mix(in srgb,var(--c) 55%,transparent)}
 .ebe-head{position:absolute;left:10px;top:-9px;display:flex;align-items:center;gap:5px;height:18px;padding:0 8px 0 5px;border-radius:9px;background:var(--dark);border:1px solid color-mix(in srgb,var(--c) 55%,transparent);color:var(--c);font-size:10px;letter-spacing:.1em;text-transform:uppercase}
 .ebe-group[hidden]{display:none}
-/* Earth and Stone, Water and Ice: the side the stance is on */
-.ebe-group.act{border-color:var(--c);box-shadow:0 0 0 1px color-mix(in srgb,var(--c) 70%,transparent)}
-.ebe-group.act>.ebe-head{background:var(--c);color:var(--dark)}.ebe-group.act>.ebe-head .ebe-sw{color:var(--dark)}
-.ebe-sw{font-style:normal;letter-spacing:.02em;text-transform:none;color:#f9f1dd;margin-left:3px}
+/* Switch Set: the page in use, and the next one's moves */
+.ebe-set{--c:#ffe3a6;pointer-events:auto;cursor:pointer;min-width:104px;font:inherit;color:inherit;text-align:center}
+.ebe-set:hover .ebe-name{color:#fff}
+.ebe-page{display:grid;place-items:center;height:40px;font:800 22px/1 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--c);font-variant-numeric:tabular-nums}
+.ebe-page small{font-size:13px;opacity:.75;font-weight:700}
+.ebe-after{display:flex;justify-content:center;gap:2px}
+.ebe-after svg{width:14px!important;height:14px!important;opacity:.8}
+.ebe-turned{animation:ebe-turn .22s ease-out}
+@keyframes ebe-turn{from{opacity:.25;translate:0 6px}}
 .ebe-head svg{width:12px!important;height:12px!important}
 .ebe-cell{position:relative;min-width:77px;display:grid;justify-items:center;align-content:start;gap:4px;padding:5px 5px 4px;border-radius:9px;border:1.5px solid transparent}
 .ebe-ic{position:relative;width:40px;height:40px;padding:6px;border-radius:12px;color:var(--c);background:rgba(255,246,224,.07)}
@@ -194,22 +89,20 @@ const CSS = `
 /* the second set of keys, as an empty key so it is not taken for a count of seconds */
 .ebe-cell em{position:absolute;right:1px;top:4px;min-width:13px;height:13px;padding:0 2px;font:600 9px/13px system-ui,-apple-system,"Segoe UI",sans-serif;text-align:center;color:#d6caad;border:1px solid rgba(214,202,173,.45);border-radius:4px}
 .ebe-cell em:empty{display:none}
-/* controller: round face buttons; the family of the shoulder being held stands out */
-.ebe-sw kbd{width:auto!important}
+/* controller: round face buttons; the moves stand out while a shoulder is held */
+.ebe-head kbd{width:auto!important}
 #ebe-hud.ebe-pad :is(.ebe-cell,.ebe-held) kbd{border-radius:50%;min-width:20px;width:20px;height:20px;padding:0;font-size:12px}
 #ebe-hud.ebe-pad .ebe-held kbd{width:27px;height:27px;font-size:16px}
 .ebe-pad .ebe-cell em{border:0;font-size:10px}
 .ebe-pad .ebe-group.lit{border-color:var(--c);box-shadow:0 0 0 1px var(--c),0 0 18px color-mix(in srgb,var(--c) 55%,transparent)}
-/* ... the others step back, but their names stay readable over a bright meadow */
-.lit>.ebe-group:not(.lit) :is(.ebe-ic,kbd){opacity:.62}
-.lit>.ebe-group:not(.lit) :is(.ebe-name,em){color:#b8ad95}
-.lit>.ebe-group:not(.lit) .ebe-head kbd{opacity:1}
 
 /* a controller on a phone: small icons, names on two lines */
 .ebe-small .ebe-strip{gap:5px}
 .ebe-small .ebe-group{gap:0;padding:10px 3px 2px}
 .ebe-small .ebe-cell{width:57px;min-width:0;gap:2px;padding:2px 0;border-width:1px}
 .ebe-small .ebe-ic{width:33px;height:33px;padding:4px;border-radius:10px;left:4px}
+.ebe-small .ebe-cell.ebe-set{width:88px}
+.ebe-small .ebe-page{height:33px}
 .ebe-small .ebe-name{display:grid;place-items:center;height:21px;white-space:normal;font-size:10px;line-height:1.02}
 .ebe-small .ebe-cell kbd{left:1px;top:1px}
 .ebe-small .ebe-cell em{display:none}
@@ -276,26 +169,22 @@ const CSS = `
 #ebe-touch button.on{background:color-mix(in srgb,var(--c) 42%,var(--dark));box-shadow:inset 0 0 0 3px var(--c),0 0 16px color-mix(in srgb,var(--c) 70%,transparent)}
 #ebe-touch button.down{transform:scale(.93);background:color-mix(in srgb,var(--c) 34%,var(--dark))}
 #ebe-touch button.no{background:rgba(140,30,18,.92);box-shadow:inset 0 0 0 3px #ff8a6b}
-#ebe-touch .ebe-tab{border-radius:calc(13*var(--ebe-u,1px))}
-.ebe-tab .ebe-pic{position:absolute;left:50%;top:calc(6*var(--ebe-u,1px));width:calc(17*var(--ebe-u,1px));height:calc(17*var(--ebe-u,1px));margin-left:calc(-8.5*var(--ebe-u,1px));color:var(--c)}
-.ebe-tab .ebe-name{position:absolute;left:0;right:0;bottom:calc(10*var(--ebe-u,1px));font-size:inherit}
-/* short lines under a tab: which of its moves are ready */
-.ebe-pips{position:absolute;left:0;right:0;bottom:calc(4.5*var(--ebe-u,1px));display:flex;justify-content:center;gap:calc(3*var(--ebe-u,1px))}
-.ebe-pips i[hidden]{display:none}
-.ebe-pips i{width:calc(8*var(--ebe-u,1px));height:calc(2.5*var(--ebe-u,1px));border-radius:2px;background:rgba(255,246,224,.24)}
+/* the Set button: which page of how many, and a dot for each */
+#ebe-touch .ebe-turn{--c:#ffe3a6;border-radius:calc(19*var(--ebe-u,1px));background:rgba(58,44,18,.92);box-shadow:inset 0 0 0 2px var(--c),0 1px 5px rgba(0,0,0,.4)}
+.ebe-turn .ebe-page{position:absolute;left:0;right:0;top:calc(9*var(--ebe-u,1px));height:auto;font-size:calc(21*var(--ebe-u,1px))}
+.ebe-turn .ebe-page small{font-size:calc(14*var(--ebe-u,1px))}
+.ebe-turn .ebe-page span{display:block}
+.ebe-turn .ebe-name{position:absolute;left:0;right:0;bottom:calc(18*var(--ebe-u,1px));font-size:inherit}
+.ebe-pips{position:absolute;left:0;right:0;bottom:calc(9*var(--ebe-u,1px));display:flex;justify-content:center;gap:calc(4*var(--ebe-u,1px))}
+.ebe-pips i{width:calc(5*var(--ebe-u,1px));height:calc(5*var(--ebe-u,1px));border-radius:50%;background:rgba(255,246,224,.3)}
 .ebe-pips i.up{background:var(--c)}
-#ebe-touch .ebe-tab.pick{background:var(--c);color:var(--dark);box-shadow:0 0 0 2px var(--dark),0 0 0 3.5px var(--c)}
-.ebe-tab.pick .ebe-pic{color:var(--dark)}
-.ebe-tab.pick .k{stroke:var(--c)!important}
-.ebe-tab.pick i{background:rgba(23,19,15,.25)}
-.ebe-tab.pick i.up{background:var(--dark)}
 #ebe-touch .ebe-free{--c:#8fdcff;display:none;border-radius:calc(26*var(--ebe-u,1px));font-size:calc(19*var(--ebe-u,1px));background:rgba(12,40,62,.94);box-shadow:inset 0 0 0 3px #8fdcff,0 0 26px rgba(110,205,255,.75);color:#eaf8ff;animation:ebe-call .7s ease-in-out infinite alternate}
 .ebe-free .ebe-pic{position:absolute;left:50%;top:calc(14*var(--ebe-u,1px));width:calc(44*var(--ebe-u,1px));height:calc(44*var(--ebe-u,1px));margin-left:calc(-22*var(--ebe-u,1px));color:#8fdcff}
 .ebe-free .ebe-name{position:absolute;left:0;right:0;bottom:calc(17*var(--ebe-u,1px));font-size:inherit}
 #ebe-touch.held .ebe-free{display:block}
 #ebe-touch.going .ebe-free{background:#8fdcff;color:#0a2233;animation:none}
 #ebe-touch.going .ebe-free .ebe-pic{color:#0a2233}
-#ebe-touch.held :is(.ebe-mv,.ebe-tab){opacity:0}
+#ebe-touch.held :is(.ebe-mv,.ebe-turn){opacity:0}
 @keyframes ebe-call{to{box-shadow:inset 0 0 0 4px #d6f3ff,0 0 40px rgba(150,225,255,1)}}
 
 /* Punch and Jump are the page's own buttons, put where the rest sit */
@@ -313,7 +202,7 @@ body.eb-bend:not(.ebe-ontouch) #touch #pad>button{display:none!important}
 .ebe-ontouch .ebe-held{font-size:14px;padding:8px 14px 9px;gap:5px;text-align:center}
 .ebe-ontouch .ebe-held b{display:block;font-size:19px;margin:0 0 2px}
 .ebe-ontouch .ebe-left div{width:110px}
-/* the tabs are where the Sound button and the kill feed sit: the first joins the row at the top, a duel needs no second */
+/* the moves are where the Sound button and the kill feed sit: the first joins the row at the top, a duel needs no second */
 body.eb-bend.ebe-ontouch:not(.ebe-open) #hud .ebc-feed{display:none!important}
 body.ebe-open.ebe-ontouch.eb-bend #hud .ebc-feed{top:calc(max(8px,env(safe-area-inset-top)) + 58px)!important;left:max(10px,env(safe-area-inset-left))!important;right:auto!important;align-items:flex-start}
 .ebe-ontouch.eb-phone #hud #mute{top:max(6px,env(safe-area-inset-top));left:calc(50% + 74px);right:auto;height:36px;min-height:0;padding:0 11px;border-radius:18px;font-size:12px}
@@ -321,7 +210,7 @@ body.ebe-open.ebe-ontouch.eb-bend #hud .ebc-feed{top:calc(max(8px,env(safe-area-
    and the foe's bar under the radar; a small window has the buttons on the left and the radar in the way */
 body.eb-bend.eb-phone #ebd-hud{top:calc(max(6px,env(safe-area-inset-top)) + 40px);width:min(600px,72vw,calc(100vw - 2*(max(8px,env(safe-area-inset-right)) + 98px)))}
 body.eb-bend:not(.eb-phone) #ebd-hud{width:min(860px,calc(100vw - 316px))}
-/* no room for the radar over the tabs (a phone's browser with its bars showing); there is one foe */
+/* no room for the radar over the moves (a phone's browser with its bars showing); there is one foe */
 @media (max-height:350px){.ebe-ontouch #hud .ebm-minimap{display:none!important}}
 /* the start card stands under your own bar, so the round's call ("Hajime!") has the middle to itself */
 body.eb-bend.eb-phone[data-state='play'] #ebx-brief.show{top:calc(max(6px,env(safe-area-inset-top)) + 84px);left:max(10px,env(safe-area-inset-left));transform:none;max-width:min(270px,calc(50vw - 104px - max(10px,env(safe-area-inset-left))));text-align:left}
@@ -390,11 +279,9 @@ const NOTE_TIME = 1.1
  * land on the move under it. */
 const FREE_LINGER = 0.3
 /** The strip's own width (px): it shrinks to fit a narrower window. */
-const STRIP_W = 1204
+const STRIP_W = 660
 /** ... and in its small form, for a controller on a phone: small icons, names on two lines. */
-const STRIP_SMALL_W = 830
-
-/** Where a move stands in the view's list. */
+const STRIP_SMALL_W = 480
 
 /** The cooldown ring of a w x h button with corners r: a faint track and the part still to run, from the top round. */
 function ring(w: number, h: number, r: number, line: number): string {
@@ -406,7 +293,7 @@ function ring(w: number, h: number, r: number, line: number): string {
 
 const escapeHtml = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
 
-/** One move on screen: a cell of the strip, or a phone button (whose move changes with the family). */
+/** One move on screen, a cell of the strip or a phone button: its move changes with the page. */
 interface Slot {
   el: HTMLElement
   id: BendMoveId
@@ -425,12 +312,14 @@ export class BendHud {
   private on = false
   private readonly root: HTMLElement
   private readonly touch: HTMLElement
-  private readonly strip: HTMLElement
-  private readonly groups: Record<BendFamily, HTMLElement>
+  private readonly group: HTMLElement
+  /** the strip's five, and its Dodge */
   private readonly cells: Slot[]
+  private readonly roll: Slot
   private readonly thumbs: Slot[]
   private readonly dodge: Slot
-  private readonly tabs: { family: BendFamily; el: HTMLElement; pips: HTMLElement[]; shown: number }[]
+  /** Switch Set, in the strip and under the thumb */
+  private readonly sets: HTMLElement[]
   private readonly stam: HTMLElement
   private readonly fill: HTMLElement
   private readonly need: HTMLElement
@@ -444,17 +333,15 @@ export class BendHud {
   private readonly kit = bendKit()
   private readonly at = Object.fromEntries(this.kit.order.map((id, i) => [id, i])) as Record<BendMoveId, number>
   private readonly gone = new AbortController()
-  /** the family under the thumb; the third stands for the other stance too */
-  private family: BendFamily = this.kit.families[0]
-  private readonly stances = stancesOf(this.kit)
-  /** the two groups are the two stances (Earth and Stone, Water and Ice): both always on screen, the stance's lit */
-  private readonly pair = this.kit.families.length === 2
-  private stance: BendStance = this.stances[0]
+  private readonly kitId = bendKitId()
+  /** the page the buttons are dressed in, and of which version of the player's pages */
+  private page = -1
+  private version = -1
   private blockEl: HTMLElement
   private device: BendDevice | null = null
   private style: PadStyle = 'xbox'
   private capsN = -1
-  private lit: PadShoulder = null
+  private lit = false
   private stamShown = -1
   private heldBy: BendHudState['held'] = null
   /** the press to break free has counted; the ice bursts in a moment */
@@ -486,17 +373,14 @@ export class BendHud {
       st.textContent = CSS
       document.head.appendChild(st)
     }
-    const cell = (id: BendMoveId): string =>
-      `<div class="ebe-cell" data-move="${id}"><div class="ebe-ic"><div class="ebe-pic">${icon(id)}</div>${ring(40, 40, 12, 3)}<span class="ebe-sec"></span></div><kbd></kbd><em></em><span class="ebe-name">${STRIP[id] ?? BEND_MOVES[id].name}</span></div>`
-    const group = (f: BendFamily): string =>
-      `<div class="ebe-group ebe-${f}" data-family="${f}"><div class="ebe-head">${icon(f)}${FAMILY_NAME[f]}<kbd hidden></kbd>${stancesOf(this.kit).includes(f as BendStance) ? '<span class="ebe-sw"></span>' : ''}</div>${groupMoves(this.kit, f).map(cell).join('')}</div>`
+    const cell = `<div class="ebe-cell"><div class="ebe-ic"><div class="ebe-pic"></div>${ring(40, 40, 12, 3)}<span class="ebe-sec"></span></div><kbd></kbd><em></em><span class="ebe-name"></span></div>`
+    const count = '<div class="ebe-page"></div>'
     this.root = document.createElement('div')
     this.root.id = 'ebe-hud'
     this.root.hidden = true
-    this.root.innerHTML = `<div class="ebe-base"><div class="ebe-held" role="status" hidden><p></p><div class="ebe-left"><div><i></i></div><span></span></div></div><div class="ebe-note"></div><div class="ebe-els" hidden></div><div class="ebe-row"><div class="ebe-stam"><span>Stamina</span><div><b></b><i></i><u></u><u></u><u></u></div></div><div class="ebe-pillar" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 22 8 7l3-3 4 2 2 16zM3 22h18"/></svg><span></span><i></i></div></div><div class="ebe-strip">${this.kit.families.map(group).join('')}</div></div>`
+    this.root.innerHTML = `<div class="ebe-base"><div class="ebe-held" role="status" hidden><p></p><div class="ebe-left"><div><i></i></div><span></span></div></div><div class="ebe-note"></div><div class="ebe-els" hidden></div><div class="ebe-row"><div class="ebe-stam"><span>Stamina</span><div><b></b><i></i><u></u><u></u><u></u></div></div><div class="ebe-pillar" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 22 8 7l3-3 4 2 2 16zM3 22h18"/></svg><span></span><i></i></div></div><div class="ebe-strip"><div class="ebe-group ebe-five"><div class="ebe-head"><span></span><kbd hidden></kbd></div>${cell.repeat(5)}</div><div class="ebe-group">${cell}</div><div class="ebe-group"><div class="ebe-cell ebe-set" role="button" aria-label="Next set of moves">${count}<kbd></kbd><span class="ebe-name"></span></div></div></div></div>`
     parent.appendChild(this.root)
     const q = (sel: string): HTMLElement => this.root.querySelector(sel) as HTMLElement
-    this.strip = q('.ebe-strip')
     this.stam = q('.ebe-stam')
     this.fill = q('.ebe-stam i')
     this.need = q('.ebe-stam b')
@@ -507,29 +391,27 @@ export class BendHud {
     this.heldText = q('.ebe-held p')
     this.heldFill = q('.ebe-left i')
     this.heldSec = q('.ebe-left span')
-    this.groups = Object.fromEntries(this.kit.families.map((f) => [f, q(`.ebe-group.ebe-${f}`)])) as Record<BendFamily, HTMLElement>
-    if (this.pair) this.groups[this.stances[0]].classList.add('act')
-    else this.groups[this.stances[1]].hidden = true
-    this.cells = [...this.root.querySelectorAll<HTMLElement>('.ebe-cell')].map((el) => slot(el, el.dataset.move as BendMoveId))
+    this.group = q('.ebe-five')
+    const all = [...this.root.querySelectorAll<HTMLElement>('.ebe-cell:not(.ebe-set)')].map((el) => slot(el, 'dodge'))
+    this.roll = all.pop()!
+    this.cells = all
+    const set = q('.ebe-set')
+    // (in a window with the mouse free it can be clicked too)
+    set.addEventListener('pointerdown', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      this.input.nextPage()
+    })
 
     // the phone's buttons, in the page's own touch layer beside Punch and Jump
     this.touch = document.createElement('div')
     this.touch.id = 'ebe-touch'
     this.touch.hidden = true
     ;(document.getElementById('touch') ?? parent).appendChild(this.touch)
-    this.tabs = this.kit.families.slice(0, 3).map((family, i) => {
-      const own = thumbMoves(family)
-      const el = this.button(TAB_SPOT[i], `ebe-tab ebe-${family}`, `<div class="ebe-pic">${icon(family)}</div><span class="ebe-name">${FAMILY_NAME[family]}</span><div class="ebe-pips">${'<i></i>'.repeat(own.length)}</div>`, () => {
-        if (this.shut) return
-        // the stance's tab again: the other side, and back
-        if (this.pair) {
-          if (this.family === family) this.input.toggleStance()
-          else this.input.setStance(family as BendStance)
-        } else if (i === 2 && this.family === family) this.input.toggleStance()
-        else this.pick(family)
-      })
-      return { family, el, pips: [...el.querySelectorAll<HTMLElement>('i')], shown: -1 }
-    })
+    this.sets = [set, this.button('set', 'ebe-turn', `${count}<span class="ebe-name">Set</span><div class="ebe-pips"></div>`, () => {
+      if (!this.shut) this.input.nextPage()
+    })]
+    this.sets[1].setAttribute('aria-label', 'Next set of moves')
     const thumb = (spot: PhoneSpot, cls: string): Slot => {
       const p = PHONE_PAD[spot]
       const el = this.button(spot, `ebe-mv ${cls}`, `<div class="ebe-pic"></div>${ring(p.w, p.h, p.round ? p.w / 2 : 19, 4)}<span class="ebe-sec"></span><span class="ebe-name"></span>`, () => {
@@ -541,6 +423,7 @@ export class BendHud {
     this.thumbs = (['m0', 'm1', 'm2', 'm3', 'm4'] as const).map((spot) => thumb(spot, ''))
     this.dodge = thumb('dodge', 'ebe-dodge')
     this.dress(this.dodge, 'dodge')
+    this.dress(this.roll, 'dodge')
     // Block: up for as long as the finger stays
     this.blockEl = this.button('block', 'ebe-mv ebe-block', '<div class="ebe-pic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.800 20.600 5v6.200c0 5.200-3.400 9-8.600 11-5.200-2-8.600-5.800-8.600-11V5z"/><path class="k" d="M12 5v14M6 9.600h12"/></svg></div><span class="ebe-name">Block</span>', () => {
       this.input.blockTouch = true
@@ -549,7 +432,7 @@ export class BendHud {
     this.button('free', 'ebe-free', `<div class="ebe-pic">${icon('break-free')}</div><span class="ebe-name">Break Free</span>`, () => {
       if (this.linger <= 0) this.input.push('break-free')
     })
-    this.pick(this.family)
+    this.turn()
     for (const [id, spot] of [['btn-attack', 'punch'], ['btn-jump', 'jump']] as const) {
       const el = document.getElementById(id)
       if (el) place(el, spot)
@@ -580,7 +463,7 @@ export class BendHud {
     this.root.hidden = this.touch.hidden = !on
     document.body.classList.toggle('eb-bend', on)
     this.device = null
-    this.lit = null
+    this.lit = false
     this.deniedT = Infinity
     this.setHeld(null)
     this.free()
@@ -591,39 +474,33 @@ export class BendHud {
     else document.body.classList.remove('ebe-ontouch')
   }
 
-  /** Chooses the family under the thumb (its tab does this; the game may, to start with the player's own element). */
-  pick(family: BendFamily): void {
-    this.family = family
-    const shown = !this.pair && family === this.stances[0] ? this.stance : family
-    const moves = thumbMoves(shown)
-    this.thumbs.forEach((s, i) => {
-      s.el.hidden = !moves[i]
-      if (moves[i]) this.dress(s, moves[i])
+  /** Puts the page in use on the buttons, and says which it is. */
+  private turn(): void {
+    const { page, pages } = this.input
+    this.page = page
+    this.version = loadoutVersion()
+    const list = getPages(this.kitId)
+    const moves = list[page] ?? list[0]
+    moves.forEach((id, i) => {
+      this.dress(this.cells[i], id)
+      this.dress(this.thumbs[i], id)
     })
-    for (const t of this.tabs) {
-      t.el.classList.toggle('pick', t.family === family)
-      t.el.setAttribute('aria-pressed', `${t.family === family}`)
+    const after = list[turnPage(page, pages)]
+    for (const el of this.sets) {
+      ;(el.querySelector('.ebe-page') as HTMLElement).innerHTML = `<span>${page + 1}<small>/${pages}</small></span>`
+      el.setAttribute('aria-label', `Set ${page + 1} of ${pages}: tap for the next five moves`)
     }
-  }
-
-  /** The other stance: its moves take their places on the same buttons. */
-  private turn(stance: BendStance): void {
-    this.stance = stance
-    if (this.pair) {
-      for (const s of this.stances) this.groups[s].classList.toggle('act', s === stance)
-      this.caps()
-      this.pick(stance)
-      return
+    ;(this.sets[0].querySelector('.ebe-name') as HTMLElement).innerHTML = pages > 1 ? `<div class="ebe-after">${after.map(icon).join('')}</div>` : 'One set'
+    ;(this.sets[1].querySelector('.ebe-pips') as HTMLElement).innerHTML = list.map((_, i) => `<i class="${i === page ? 'up' : ''}"></i>`).join('')
+    ;(this.group.querySelector('.ebe-head span') as HTMLElement).textContent = `Set ${page + 1}/${pages}`
+    for (const el of [...this.cells, ...this.thumbs].map((s) => s.el.querySelector('.ebe-pic') as HTMLElement)) {
+      el.classList.remove('ebe-turned')
+      if (this.on) {
+        void el.offsetWidth
+        el.classList.add('ebe-turned')
+      }
     }
-    for (const s of this.stances) this.groups[s].hidden = s !== stance
-    const t = this.tabs[2]
-    for (const s of this.stances) t.el.classList.toggle(`ebe-${s}`, s === stance)
-    ;(t.el.querySelector('.ebe-pic') as HTMLElement).innerHTML = icon(stance)
-    ;(t.el.querySelector('.ebe-name') as HTMLElement).textContent = FAMILY_NAME[stance]
-    t.el.setAttribute('aria-label', `${FAMILY_NAME[stance]}: tap again for ${FAMILY_NAME[this.stances[stance === this.stances[0] ? 1 : 0]]}`)
-    t.shown = -1
-    for (const s of this.cells) s.shown = -1
-    this.pick(this.family)
+    this.caps()
   }
 
   update(v: BendHudView, dt: number): void {
@@ -631,31 +508,18 @@ export class BendHud {
     if (this.refitT > 0 && (this.refitT -= dt) <= 0) this.fit()
     if (v.device !== this.device || v.padStyle !== this.style || this.input.capsN !== this.capsN) this.label(v)
 
-    // (the press shows at once: the fighter's own stance follows in the next step)
-    if (this.input.stance !== this.stance) this.turn(this.input.stance)
+    if (this.input.page !== this.page || loadoutVersion() !== this.version) this.turn()
     this.stam.classList.toggle('guard', v.guard)
     this.blockEl.classList.toggle('on', v.guard)
 
     if (v.device === 'touch') {
-      for (const s of this.thumbs) if (!s.el.hidden) this.paint(s, v)
+      for (const s of this.thumbs) this.paint(s, v)
       this.paint(this.dodge, v)
-      for (const t of this.tabs) {
-        let up = 0
-        const moves = thumbMoves(!this.pair && t.family === this.stances[0] ? this.stance : t.family)
-        t.pips.forEach((p, i) => (p.hidden = !moves[i]))
-        for (let i = 0; i < moves.length; i++) if (v.moves[this.at[moves[i]]].ready) up |= 1 << i
-        if (up === t.shown) continue
-        t.shown = up
-        t.pips.forEach((p, i) => p.classList.toggle('up', !!(up & (1 << i))))
-      }
     } else {
       for (const s of this.cells) this.paint(s, v)
-      const lit = this.input.shoulder()
-      if (lit !== this.lit) {
-        this.lit = lit
-        for (const f of this.kit.families) this.groups[f].classList.toggle('lit', shoulderOf(f) === lit || (lit === 'RB' && f === this.stance))
-        this.strip.classList.toggle('lit', !!lit)
-      }
+      this.paint(this.roll, v)
+      const lit = !!this.input.shoulder()
+      if (lit !== this.lit) this.group.classList.toggle('lit', (this.lit = lit))
     }
 
     const st = Math.round(Math.max(0, Math.min(1, v.stamina)) * 200)
@@ -750,12 +614,14 @@ export class BendHud {
       const r = el.getBoundingClientRect()
       return [r.left, r.top, r.width, r.height].map((n) => Math.round(n))
     }
-    const slots = this.device === 'touch' ? [...this.thumbs.filter((s) => !s.el.hidden), this.dodge] : this.cells.filter((s) => !(s.el.closest('.ebe-group') as HTMLElement).hidden)
+    const slots = this.device === 'touch' ? [...this.thumbs, this.dodge] : [...this.cells, this.roll]
     return {
       on: this.on,
       device: this.device,
-      family: this.family,
-      stance: this.stance,
+      page: this.page + 1,
+      pages: this.input.pages,
+      set: box(this.sets[this.device === 'touch' ? 1 : 0]),
+      stance: this.input.stance,
       held: this.held.hidden ? '' : this.heldText.textContent,
       note: this.note.classList.contains('on') ? this.note.textContent : '',
       refused: this.refused,
@@ -767,7 +633,7 @@ export class BendHud {
 
   // ---- the pieces --------------------------------------------------------------------------------------------------
 
-  /** Held, or just out of it: Break Free lies over the moves and the tabs, and they do nothing. */
+  /** Held, or just out of it: Break Free lies over the moves and the Set button, and they do nothing. */
   private get shut(): boolean {
     return !!this.heldBy || this.linger > 0
   }
@@ -795,15 +661,16 @@ export class BendHud {
     return el
   }
 
-  /** Gives a phone button its move. */
+  /** Gives a button its move. */
   private dress(s: Slot, id: BendMoveId): void {
     s.id = id
     s.shown = -1
     s.cooling = false
-    for (const f of this.kit.families) s.el.classList.toggle(`ebe-${f}`, BEND_MOVES[id].family === f)
-    s.el.classList.remove('no', 'next', 'ebe-shake', 'ebe-pop')
+    for (const f of new Set(this.kit.order.map((m) => BEND_MOVES[m].family))) s.el.classList.toggle(`ebe-${f}`, BEND_MOVES[id].family === f)
+    s.el.classList.remove('no', 'next', 'cool', 'ebe-shake', 'ebe-pop')
     ;(s.el.querySelector('.ebe-pic') as HTMLElement).innerHTML = icon(id)
-    ;(s.el.querySelector('.ebe-name') as HTMLElement).textContent = shortName(id)
+    ;(s.el.querySelector('.ebe-name') as HTMLElement).textContent = s.el.parentElement === this.touch ? shortName(id) : (STRIP[id] ?? BEND_MOVES[id].name)
+    s.el.dataset.move = id
     s.el.setAttribute('aria-label', BEND_MOVES[id].name)
   }
 
@@ -845,32 +712,31 @@ export class BendHud {
     this.root.classList.toggle('ebe-pad', device === 'pad')
     this.caps()
     if (this.heldBy) this.setHeld(this.heldBy, this.breaking)
-    for (const s of [...this.cells, ...this.thumbs, this.dodge]) s.shown = -1
+    for (const s of [...this.cells, this.roll, ...this.thumbs, this.dodge]) s.shown = -1
     this.fit()
   }
 
   /** What each button is called on the device in use. */
   private caps(): void {
-    for (const s of this.cells) {
+    const pad = this.device === 'pad'
+    const n = PAD_NAMES[this.style]
+    const page = this.cells.map((c) => c.id)
+    ;[...this.cells, this.roll].forEach((s, i) => {
       const main = s.el.querySelector('kbd') as HTMLElement
       const other = s.el.querySelector('em') as HTMLElement
-      if (this.device === 'pad') {
-        const caps = padCaps(s.id, this.style)
+      if (pad) {
+        const caps = padCaps(s.id, page, this.style)
         main.textContent = caps.face
         other.textContent = caps.alone ? `or ${caps.alone}` : ''
       } else {
-        const [first, second] = moveKeys(s.id, this.stance)
-        main.textContent = this.input.keyCap(first)
-        other.textContent = second ? this.input.keyCap(second) : ''
+        main.textContent = this.input.keyCap(s === this.roll ? DODGE_KEY : PAGE_KEYS[0][i])
+        other.textContent = s === this.roll ? '' : this.input.keyCap(PAGE_KEYS[1][i])
       }
-    }
-    for (const f of this.kit.families) {
-      const kbd = this.groups[f].querySelector('.ebe-head kbd') as HTMLElement
-      kbd.hidden = this.device !== 'pad'
-      const sw = this.groups[f].querySelector('.ebe-sw')
-      if (sw) sw.innerHTML = `<kbd>${this.device === 'pad' ? PAD_NAMES[this.style].r3 : STANCE_KEY}</kbd> ${this.pair && f !== this.stance ? '' : FAMILY_NAME[this.stances[f === this.stances[0] ? 1 : 0]]}`
-      kbd.textContent = PAD_NAMES[this.style][shoulderOf(f).toLowerCase() as 'lb' | 'lt' | 'rb']
-    }
+    })
+    const hold = this.group.querySelector('.ebe-head kbd') as HTMLElement
+    hold.hidden = !pad
+    hold.textContent = `${n.lb} ${n.lt} ${n.rb}`
+    ;(this.sets[0].querySelector('kbd') as HTMLElement).textContent = pad ? n.r3 : SET_KEY
   }
 
   /** The moment after the ice is over: every button does its own job again. */
@@ -908,7 +774,7 @@ export class BendHud {
     this.refused++
     this.lastNo = { id, why }
     this.unmark()
-    const s = (this.device === 'touch' ? [...this.thumbs, this.dodge] : this.cells).find((c) => c.id === id && !c.el.hidden)
+    const s = (this.device === 'touch' ? [...this.thumbs, this.dodge] : [...this.cells, this.roll]).find((c) => c.id === id)
     if (s) {
       this.marked = s.el
       s.el.classList.add('no', 'ebe-shake')
@@ -943,7 +809,7 @@ export class BendHud {
     document.body.style.setProperty('--ebe-u', `${phoneScale(w, h, hudScale).toFixed(3)}px`)
     const small = w < 900 || h < 480
     this.root.classList.toggle('ebe-small', small)
-    const zoom = Math.min(hudScale, (w - 16) / (small ? STRIP_SMALL_W : STRIP_W))
+    const zoom = Math.min(hudScale, small ? 1 : 2, (w - 16) / (small ? STRIP_SMALL_W : STRIP_W))
     document.body.style.setProperty('--ebe-zoom', zoom.toFixed(3))
     // the page's tip line stands over the strip, the stamina bar and the reason of a refused press
     document.body.style.setProperty('--ebe-tip', `${Math.round(16 + (small ? 138 : 160) * zoom)}px`)

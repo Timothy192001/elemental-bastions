@@ -88,6 +88,9 @@ import { PostFX } from './post.ts'
 import { openProgress, recordEvent } from './progress.ts'
 import { sphereSeen, stepFade } from './lod.ts'
 import { makeAccountCard, recordMatch } from './account-panel.ts'
+import { getDesign, normalizeDesign, plainDesign, setDesign, type OutfitTier } from './character-design.ts'
+import { designerInfo, designerOpen, makeDesignerCard, openDesigner } from './character-designer.ts'
+import { gearInfo, wearGear } from './gear.ts'
 import { assaultBestLine, levelFor, standBestLine } from './account.ts'
 import { assaultMood, flyoverAt, flyoverDone, flyoverPath, flyoverTime, lineCall, lineKind, newAssaultCalls, throneCall, ticketCall, wantsFlyover, type AssaultCalls, type FlyKey } from './assault-calls.ts'
 import {
@@ -95,6 +98,7 @@ import {
   getSettings,
   onSettingsChange,
   openSettings,
+  setDesignerOpener,
   setSettingsAccent,
   type Settings,
 } from './settings.ts'
@@ -1864,6 +1868,8 @@ export class Game {
     el('menu').append(statsBtn)
     // the player account card sits above the bastion choices (account-panel.ts)
     choices.before(makeAccountCard())
+    choices.before(makeDesignerCard((back) => this.design(back)))
+    setDesignerOpener(() => this.design())
     const strip = el<HTMLElement>('corestrip')
     for (const id of ORDER) {
       const def = ELEMENTS[id]
@@ -1874,6 +1880,7 @@ export class Game {
       strip.append(chip)
     }
     this.audio.bindFirstTapUnlock()
+    this.music.onStep = (n, when, dur, state) => this.audio.fight.step(n, when, dur, state)
     this.audio.setGround(heightAt)
     el('mute').textContent = this.audio.muted ? 'Sound off' : 'Sound'
     el<HTMLButtonElement>('mute').addEventListener('click', () => {
@@ -1944,6 +1951,13 @@ export class Game {
     // test hook filmLook: frames are stepped and drawn one by one by the capture (trailer.cjs) instead
     if (this.filmHold) {
       this.last = now
+      return
+    }
+    // the character designer covers the screen and draws by itself: the device has one picture to make, not two
+    // (the controller still walks its buttons)
+    if (designerOpen()) {
+      this.last = now
+      this.input.sample()
       return
     }
     this.feel.remove()
@@ -2548,7 +2562,9 @@ export class Game {
     // the motion library moves everybody who wears one of character-forge's characters (motion-stage.ts)
     this.motion.on = libraryMode(this.mode.id, this.forged())
     let worn = this.motion.on ? this.motion.character(id, bends ? 'player' : 'trial') : null
-    const own = this.motion.body(worn, id)
+    // (an outfit of the character designer's that came as a file is a body of its own, on the same moves)
+    const outfit = this.motion.on ? this.motion.body(this.motion.outfit(id, getDesign(id).outfit, bends ? 'player' : 'trial'), id) : null
+    const own = outfit ?? this.motion.body(worn, id)
     if (!own) worn = null // (it has not come in: the captain plays the captain's moves)
     if (!bends && !this.oldKit) this.beginOpen(player, worn) // the bending of Trial 2, in every mode
     if (duelish) this.setupDuel(player, worn) // combat-depth 35 (and Trial)
@@ -2606,8 +2622,10 @@ export class Game {
     this.musicWanted = true
     this.music.setMuted(this.audio.muted)
     this.tryStartMusic()
-    if (own) wearCaptain(player.figure, own)
-    else void tryWearGlb(player.figure, id)
+    if (own) {
+      wearCaptain(player.figure, own)
+      this.dressPlayer(outfit ? getDesign(id).outfit : null)
+    } else void tryWearGlb(player.figure, id).then(() => this.dressPlayer())
     if (touch) enterPlayMode()
   }
 
@@ -2633,7 +2651,42 @@ export class Game {
 
   /** Is a settings panel or help card open over the match? (The world holds still under it.) */
   private overlayOpen(): boolean {
-    return !!document.getElementById('ebs-settings-overlay') || !!document.getElementById('ebt-tutorial') || !!document.getElementById('eba-overlay')
+    return !!document.getElementById('ebs-settings-overlay') || !!document.getElementById('ebt-tutorial') || !!document.getElementById('eba-overlay') || designerOpen()
+  }
+
+  // ---------------- the character designer (character-designer.ts, gear.ts) ----------------
+
+  /** the body that is dressed as designed, and the outfit file it wears (null: plates over its own robes) */
+  private dressed: { cap: Captain; file: OutfitTier | null } | null = null
+
+  /** Open the designer for the element being played; what is chosen is on the fighter as soon as it closes. */
+  private design(back?: () => void): void {
+    openDesigner({
+      stage: this.motion,
+      el: this.phase === 'menu' ? this.setupFor : this.element,
+      onClose: () => {
+        if (this.phase !== 'menu') {
+          this.dressPlayer()
+          void this.compileQuiet()
+        }
+        back?.()
+      },
+    })
+  }
+
+  /** The player's fighter as designed for its element (nobody else wears it). `file`: the outfit file its body is. */
+  private dressPlayer(file?: OutfitTier | null): void {
+    const p = this.player()
+    const cap = p?.figure.anim
+    if (this.dressed && this.dressed.cap !== cap) {
+      wearGear(this.dressed.cap, plainDesign(), this.element)
+      this.dressed = null
+    }
+    if (!p || !cap) return
+    file ??= this.dressed?.file ?? null
+    this.dressed = { cap, file }
+    // (another outfit's file is another body: that one comes with the next match)
+    wearGear(cap, getDesign(p.faction), this.harmonist ? 'black' : p.faction, { plates: !file })
   }
 
   private showCount(label: string): void {
@@ -2685,6 +2738,8 @@ export class Game {
         accent: hexCss(ELEMENTS[this.element].accent),
         onClose: () => this.pauseEl.querySelector<HTMLButtonElement>('.ebf-primary')?.focus({ preventScroll: true }),
       })
+    } else if (what === 'character') {
+      this.design(() => this.pauseEl.querySelector<HTMLButtonElement>('[data-pause="character"]')?.focus({ preventScroll: true }))
     } else if (what === 'quit') {
       this.setPaused(false)
       this.showMenu()
@@ -4730,14 +4785,14 @@ export class Game {
     if (isDodging(mv)) this.dodgeTrail(f)
     if (mv.jumped) this.audio.jump()
     if (mv.doubleJumped) {
-      this.audio.jump()
+      this.audio.boost(f.bendEl)
       this.jumpMade.boosts++
       this.boostUp(f)
     }
     if (mv.pillarDenied) this.denyPillar(mv.pillarDenied)
     if (mv.flipped) {
       this.jumpMade.flips++
-      this.audio.flip(mv.flipDir)
+      this.audio.flip(mv.flipDir, f.bendEl)
       f.flipT = 0
       // a flip to the back or a side is seen from behind: the body faces the way the camera looks while it turns
       if (mv.flipDir !== 'front') f.castFaceT = Math.max(f.castFaceT, MOVE.flipTime + 0.1)
@@ -4851,6 +4906,7 @@ export class Game {
         // a finisher: music and ambience dip under it (MASTER_PLAN 4.1)
         this.audio.duck(Math.min(1, 0.5 + h.shake))
         this.audio.finisher(h.shake / 0.3)
+        if (c.connected === COMBO_LAST) this.audio.comboFinish(f.bendEl)
       }
       if (f.bendEl === 'fire') this.fireConnect(f, c.connected)
       else if (f.bendEl === 'water') this.waterConnect(f, c.connected)
@@ -8161,6 +8217,7 @@ export class Game {
     if (was < at && f.swing >= at) {
       this.connectSwing(f, this.pairBend ? COMBOS[f.bendEl][f.swingStep] : null)
       this.punchBurst(f, f.swingStep, isKick(f.bendEl, f.swingStep))
+      if (f.swingStep === COMBO_LAST) this.audio.comboFinish(f.bendEl, this.soundAt(f))
     }
     if (f.swing >= this.swingDur(f)) f.swing = -1
   }
@@ -8695,6 +8752,7 @@ export class Game {
     if (blocked) this.guardWalls.struck(victim.id, false)
     if (blocked && run && victim.role === 'player' && victim.grd.holding && run.tire(strike.damage)) {
       // no stamina left behind the guard: it breaks
+      this.audio.guardBreak(victim.bendEl)
       victim.sinceStagger = 0
       victim.staggerLen = BENDING.guard.broken
       victim.staggersN++
@@ -10443,6 +10501,7 @@ export class Game {
     const weight = hitWeight(s.damage, v.maxHp, s.knock)
     v.lastWeight = weight
     if (weight >= HIT_SQUASH.minWeight) this.hitPuff(v, s.dirX, s.dirZ, s.el)
+    if (e.guard === 'break') this.audio.guardBreak(v.bendEl, mine || v.role === 'player' ? undefined : this.soundAt(v))
     if (e.stagger && v.hp > 0) {
       v.sinceStagger = 0
       v.staggerLen = e.guard ? BENDING.guard.broken : FIGHT.stagger
@@ -12305,6 +12364,7 @@ export class Game {
         if (!f || !f.alive) return
         if (by !== undefined && by !== id) this.addSurge(byId(by) ?? null, 'breakBalance') // combat-depth 23
         f.stunT = Math.max(f.stunT, seconds)
+        this.audio.guardBreak(f.bendEl, f.role === 'player' || this.fight.target === f.id ? undefined : this.soundAt(f))
         f.swing = -1
         cancelCombo(f.combo)
         dropGuard(f.grd)
@@ -14744,6 +14804,8 @@ export class Game {
       }
       if (libraryMode(s.mode, this.forged())) {
         const all = s.mode === 'trial2' ? this.bendWear(id, need.find((e) => e !== id)) : need.map((e) => this.motion.character(e, 'trial'))
+        const outfit = this.motion.outfit(id, getDesign(id).outfit, s.mode === 'trial2' ? 'player' : 'trial')
+        if (outfit) all.push(outfit)
         const breath = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
         // (nothing is drawn under the screen meanwhile: the clips are done in half the time)
         this.compiling++
@@ -15409,6 +15471,7 @@ export class Game {
     this.coreThreatT = 0
     this.music.stop()
     this.ambience.stop()
+    this.audio.fight.stop()
     this.audio.flightLoop(null)
   }
 
@@ -15474,7 +15537,11 @@ export class Game {
       target.tension = 1
       target.state = 'storm'
     }
-    this.musicIntensity = easeTension(this.musicIntensity, target.tension, dt)
+    // the clash itself (src/audio/clash.ts): blows drive the music even against one foe; between rounds all goes quiet
+    const fighting = !this.duel || this.duel.phase === 'fight'
+    const heat = this.audio.fight.update(dt, { mine: player?.bendEl ?? this.element, foe: this.duel ? (this.duelFoe?.bendEl ?? null) : null, fighting })
+    target.tension = fighting ? Math.max(target.tension, heat) : 0
+    this.musicIntensity = easeTension(this.musicIntensity, target.tension, fighting ? dt : dt * 3)
     this.musicPulseT += dt
     if (this.musicPulseT >= 0.25) {
       this.musicPulseT = 0
@@ -16418,6 +16485,15 @@ export class Game {
         v68() {
           return { ...v68Status(), worn: !!self.player()?.figure.anim && self.mode.id === 'trial2' && v68Status().state === 'ready' }
         },
+        /** The character designer: open it, set a design (the player's fighter changes at once), what it shows and what is worn. */
+        openDesigner: () => self.design(),
+        setDesign(id: ElementId, d: unknown) {
+          setDesign(id, normalizeDesign(d))
+          if (self.phase !== 'menu') self.dressPlayer()
+        },
+        designInfo() {
+          return { open: designerInfo(), design: getDesign(self.phase === 'menu' ? self.setupFor : self.element), worn: gearInfo(self.player()?.figure.anim), file: self.dressed?.file ?? null }
+        },
         /** The motion library and character-forge's files (motion-stage.ts): what is loaded and what both bodies do now. */
         motionInfo() {
           return self.motion.info([self.player(), self.duelFoe].flatMap((f) => (f ? [{ name: f.role === 'player' ? 'me' : 'foe', cap: f.figure.anim ?? null }] : [])))
@@ -17006,6 +17082,7 @@ export class Game {
             played: { ...self.music.played },
             ambience: self.ambience.getLevels(),
             oneShots: { ...self.ambience.played },
+            fight: self.audio.fight.info(),
           }
         },
         /** Test: hits on enemy bastions vs. hits between allied bastions since the match started. */
