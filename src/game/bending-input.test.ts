@@ -62,17 +62,17 @@ test('every bender strictly within their own element: on every key, shoulder and
     for (const other of ELS) if (other !== el) for (const id of BEND_KITS[other].order) if (id !== 'dodge') assert.ok(!words.includes(`${BEND_MOVES[id].name} (`), `${el}'s guide speaks of ${id}`)
   }
   useBendKit('earth')
-  assert.deepEqual(BEND_KITS.earth.order.map((id) => BEND_MOVES[id].family), ['earth', 'earth', 'earth', 'earth', 'stone', 'stone', 'stone', 'stone', 'stone'])
+  assert.deepEqual(BEND_KITS.earth.order.map((id) => BEND_MOVES[id].family), ['earth', 'earth', 'earth', 'earth', 'earth', 'stone', 'stone', 'stone', 'stone', 'stone'])
 })
 
 test('three rows of keys, the same for everybody, and none is a key the fight already uses', () => {
   const row = (codes: string, st?: BendStance): string => [...codes].map((c) => keyMove(/\d/.test(c) ? `Digit${c}` : `Key${c}`, st)).join()
   useBendKit('earth')
-  assert.equal(row('1234'), familyMoves('earth').join())
+  assert.equal(row('12345'), familyMoves('earth').join())
   assert.equal(row('ZXCVG'), familyMoves('stone').join())
-  assert.equal(row('QERF'), familyMoves('earth').join())
+  assert.equal(row('QERFT'), familyMoves('earth').join())
   assert.equal(row('QERFT', 'stone'), familyMoves('stone').join())
-  assert.equal(row('5678'), familyMoves('stone').slice(0, 4).join())
+  assert.equal(row('678'), familyMoves('stone').slice(1, 4).join())
   useBendKit('water')
   assert.equal(row('12345'), familyMoves('water').join())
   assert.equal(row('ZXCVG'), 'ice-spikes,ice-wall,frost-nova,dodge,ice-prison')
@@ -148,9 +148,10 @@ test('the shoulder and the face button in the same read are the move', () => {
 
 test('a held button fires once; RT is the fifth move of a shoulder that has one, and Block with no shoulder', () => {
   const r = play(pad('lb', 'y'), pad('lb', 'y'), pad('lb', 'y', 'rt'), pad('lb', 'y', 'rt'))
-  assert.deepEqual(r.map((o) => o.moves.length), [1, 0, 0, 0])
-  assert.ok(r.every((o) => !o.punch && !o.blockHeld)) // (Earth has four moves: RT does nothing with its shoulder)
-  assert.deepEqual([play(pad('lt', 'rt'))[0].moves, play(pad('rb', 'rt'))[0].moves], [['stone-kick'], []])
+  assert.deepEqual(r.map((o) => o.moves.length), [1, 0, 1, 0])
+  assert.ok(r.every((o) => !o.punch && !o.blockHeld))
+  assert.deepEqual(r[2].moves, ['seismic-slam'])
+  assert.deepEqual([play(pad('lt', 'rt'))[0].moves, play(pad('rb', 'rt'))[0].moves], [['stone-kick'], ['seismic-slam']])
   useBendKit('water')
   assert.deepEqual(play(pad('rb', 'rt'))[0].moves, ['water-spout'])
   assert.deepEqual(play(pad('y'))[0].moves, ['water-jet'])

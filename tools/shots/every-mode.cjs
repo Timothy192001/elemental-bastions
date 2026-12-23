@@ -97,7 +97,7 @@ const say = (ok, mode, what, more = '') => {
       if (w > 3 && h > 3 && names[i] !== 'topbar' && !(names[i].startsWith('b:') && names[j].startsWith('b:'))) over.push(`${names[i]}/${names[j]} ${w}x${h}`)
     }
     say(over.length === 0, mode, 'nothing on top of something else', over)
-    const own = { earth: /^(stone|earth|splitstone|slab|rock|mountain|dodge)/, water: /^(water|tidal|ice|frost|dodge)/, fire: /^(fire|dodge)/, air: /^(air|dodge)/ }[EL]
+    const own = { earth: /^(stone|earth|splitstone|slab|rock|mountain|seismic|dodge)/, water: /^(water|tidal|ice|frost|dodge)/, fire: /^(fire|dodge)/, air: /^(air|dodge)/ }[EL]
     if (!env.BENDER) say(hud.moves.length > 0 && hud.moves.every((m) => own.test(m)), mode, `only ${EL}'s own moves (${hud.moves.length})`, hud.moves.filter((m) => !own.test(m)))
 
     // ---- a clear spot, one foe who holds still ----

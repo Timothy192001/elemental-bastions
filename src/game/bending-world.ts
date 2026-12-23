@@ -15,6 +15,8 @@
 import { BENDING } from './bending.ts'
 import { castFireAir, stepFireAir } from './bending-fireair-world.ts'
 import { isFireAir } from './bending-fireair-moves.ts'
+import { castSeismicSlam, stepFissure } from './seismic-slam.ts'
+import { SLAM } from './seismic-slam-move.ts'
 import { WALL_MOVES, isWet, type BendMark, type BendMoveId } from './bending-moves.ts'
 
 /** What a blow or a happening comes from: a move, or the dive out of the air. */
@@ -39,6 +41,7 @@ export type ThingKind =
   | 'tide' // ... and the wave it becomes
   | 'spout' // Water Spout: a patch that boils while it rises, a column of water once it is live (`y`: its top)
   | 'prison' // the ice round a frozen fighter (`on`)
+  | 'fissure' // Seismic Slam: the ground splits open and runs at them (x, z: its front; seismic-slam.ts)
   // Fire and Air (bending-fireair-world.ts)
   | 'bolt' // a fist of fire, a fireball, a blade of wind: it flies
   | 'stream' // the dragon's breath, a bolt of lightning, a tunnel of wind (carried: from the hands, `len` long)
@@ -315,6 +318,7 @@ export function riseTime(t: BendThing): number {
 
 /** Seconds a thing takes to break up and go. */
 export function endTime(t: BendThing): number {
+  if (t.kind === 'fissure') return SLAM.wave.end
   return FA_END[t.kind] ?? (SHAPE[t.kind as keyof typeof SHAPE] as { end: number }).end
 }
 
@@ -767,7 +771,7 @@ export function freezeOn(w: BendWorld, victim: BendBody, by: number, side: numbe
 
 /** What a marked frame does. `b` is the caster now, `yaw` the way the move goes, `serial` the caster's move counter. */
 export function castMark(w: BendWorld, b: BendBody, id: BendMoveId, mark: BendMark, yaw: number, bodies: readonly BendBody[]): void {
-  if (castFireAir(w, b, id, mark, yaw, bodies, false)) return
+  if (castFireAir(w, b, id, mark, yaw, bodies, false) || castSeismicSlam(w, b, id, mark, yaw, bodies)) return
   const S = SHAPE
   const f = forward(yaw)
   const el = elOf(id)
@@ -1113,6 +1117,7 @@ export function stepBendWorld(w: BendWorld, dt: number, bodies: readonly BendBod
       case 'slab': case 'shard': if (t.phase === 'live') stepStone(w, t, dt, bodies); break
       case 'face': if (t.vx || t.vz) stepFace(w, t, dt, bodies); break
       case 'spikes': stepRow(w, t, bodies); break
+      case 'fissure': stepFissure(w, t, dt, bodies); break
       case 'ride': if (own) stepRide(w, t, own, bodies); break
       case 'jet': if (own) stepJet(w, t, dt, own, bodies); break
       case 'iceline': stepLine(w, t, dt, bodies); break
