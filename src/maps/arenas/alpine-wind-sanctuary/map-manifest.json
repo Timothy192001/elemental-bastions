@@ -1,0 +1,185 @@
+{
+  "format": "map-forge/bundle",
+  "version": 1,
+  "id": "alpine-wind-sanctuary",
+  "name": "Alpine Wind Sanctuary",
+  "description": "A carved granite terrace above the clouds: standing stones, thin grass and hard mountain light.",
+  "generator": {"name": "elemental-bastions", "version": "1"},
+  "bounds": {"world": {"minX": -130, "maxX": 130, "minZ": -130, "maxZ": 130}, "arena": {"shape": "circle", "x": 0, "z": 0, "radius": 56}},
+  "biome": {"id": "alpine", "name": "Wind and granite", "surfaces": ["granite", "meadow", "snow"]},
+  "environment": {
+    "id": "high-noon-alps",
+    "name": "High mountain light",
+    "sun": {"elevation": 41, "azimuth": 58, "color": "#fff2df", "intensity": 4.7, "castShadow": true},
+    "hemisphere": {"sky": "#bcd6f5", "ground": "#8c8676", "intensity": 0.6},
+    "environmentIntensity": 0.7,
+    "toneMapping": "aces",
+    "exposure": 0.98,
+    "fog": {"type": "linear", "color": "#c4d8ee", "near": 150, "far": 1250},
+    "sky": {
+      "horizon": "#b4d2ef",
+      "middle": "#5b97e2",
+      "zenith": "#1e52b0",
+      "glow": "#fff2d2",
+      "ground": "#8aa0b8",
+      "cloudLit": "#ffffff",
+      "cloudShade": "#a9bdd6",
+      "cloudCover": 0.3,
+      "haze": 0.18
+    }
+  },
+  "heightmap": {
+    "minX": -130,
+    "maxX": 130,
+    "minZ": -130,
+    "maxZ": 130,
+    "columns": 261,
+    "rows": 261,
+    "encoding": "procedural",
+    "seed": 8848,
+    "features": [
+      {"type": "noise", "amp": 0.55, "wave": 26, "octaves": 4},
+      {"type": "rise", "from": 57, "to": 104, "height": -46, "power": 0.72, "rough": 4.5},
+      {"type": "rise", "from": 47, "to": 118, "height": 84, "power": 1.05, "azimuth": 225, "width": 24, "fade": 14, "rough": 5},
+      {"type": "rise", "from": 52, "to": 120, "height": 96, "power": 1.1, "azimuth": 322, "width": 17, "fade": 13, "rough": 5},
+      {"type": "rise", "from": 54, "to": 120, "height": 74, "power": 1.15, "azimuth": 47, "width": 13, "fade": 13, "rough": 5},
+      {"type": "noise", "amp": 15, "wave": 33, "ridged": true, "from": 56, "to": 92},
+      {"type": "terrace", "step": 2.4, "sharp": 0.55, "from": 60},
+      {"type": "flat", "x": 0, "z": 0, "radius": 46, "blend": 12, "height": 0},
+      {"type": "noise", "amp": 0.16, "wave": 11, "octaves": 3},
+      {"type": "flat", "x": 0, "z": 4, "radius": 26, "blend": 5, "height": 0.12}
+    ]
+  },
+  "spawns": [
+    {"id": "duel-a", "kind": "player", "position": [0, 0.12, 0], "yaw": 0, "team": "a", "radius": 2, "tags": ["duel"]},
+    {"id": "duel-b", "kind": "player", "position": [0, 0.12, 22], "yaw": 3.1416, "team": "b", "radius": 2, "tags": ["duel"]},
+    {"id": "horde-north", "kind": "enemy", "position": [0, 0.12, 54], "yaw": 3.1416, "radius": 6, "tags": ["horde"]},
+    {"id": "horde-east", "kind": "enemy", "position": [54, 0.12, 0], "yaw": -1.5708, "radius": 6, "tags": ["horde"]},
+    {"id": "horde-south", "kind": "enemy", "position": [0, 0.12, -54], "yaw": 0, "radius": 6, "tags": ["horde"]},
+    {"id": "horde-west", "kind": "enemy", "position": [-54, 0.12, 0], "yaw": 1.5708, "radius": 6, "tags": ["horde"]},
+    {"id": "heart", "kind": "objective", "position": [0, 0.12, 0], "yaw": 0, "radius": 8}
+  ],
+  "colliders": [],
+  "procedural": {
+    "ground": [
+      {"material": "granite", "color": "#9b958a"},
+      {"material": "meadow", "color": "#767a45", "slope": [-5, 30], "distance": [19, 75], "patches": {"size": 12, "cover": 0.52}, "elevation": [-6, 9]},
+      {"material": "snow", "slope": [-5, 44], "elevation": [13, 120], "patches": {"size": 22, "cover": 0.72}},
+      {"material": "flagstone", "color": "#928f88", "strength": 0}
+    ],
+    "paving": {
+      "shapes": [
+        {"shape": "ring", "x": 0, "z": 0, "inner": 0, "outer": 21},
+        {"shape": "ring", "x": 0, "z": 0, "inner": 25, "outer": 30},
+        {"shape": "rect", "x": 0, "z": 35, "halfX": 3.6, "halfZ": 16},
+        {"shape": "rect", "x": 0, "z": -35, "halfX": 3.6, "halfZ": 16},
+        {"shape": "rect", "x": 35, "z": 0, "halfX": 16, "halfZ": 3.6},
+        {"shape": "rect", "x": -35, "z": 0, "halfX": 16, "halfZ": 3.6}
+      ],
+      "fray": 0.5,
+      "gone": 0.27
+    },
+    "wetness": 0.12,
+    "stone": {
+      "masonry": {"material": "granite", "color": "#a39f96", "normal": 0.8},
+      "rock": {"material": "granite", "color": "#918c82"},
+      "cliff": {"material": "granite", "color": "#8c877e"}
+    },
+    "placements": [
+      {
+        "asset": "stele",
+        "ring": {"x": 0, "z": 0, "radius": 27.5, "count": 16, "start": 11.25, "gaps": [0, 90, 180, 270], "gapHalf": 8},
+        "jitter": {"yaw": 5, "shift": 0.25, "gone": 0.08},
+        "scale": [1, 1.3]
+      },
+      {"asset": "ruin-arch", "at": [0, 43], "yaw": 0, "scale": 1.7},
+      {"asset": "ruin-arch", "at": [0, -43], "yaw": 0, "scale": 1.7},
+      {"asset": "ruin-arch", "at": [43, 0], "yaw": 90, "scale": 1.7},
+      {"asset": "ruin-arch", "at": [-43, 0], "yaw": 90, "scale": 1.7},
+      {"asset": "stone-lantern", "at": [-5, 22.5]},
+      {"asset": "stone-lantern", "at": [5, 22.5]},
+      {"asset": "stone-lantern", "at": [-5, -22.5]},
+      {"asset": "stone-lantern", "at": [5, -22.5]},
+      {"asset": "stone-lantern", "at": [22.5, -5]},
+      {"asset": "stone-lantern", "at": [22.5, 5]},
+      {"asset": "stone-lantern", "at": [-22.5, -5]},
+      {"asset": "stone-lantern", "at": [-22.5, 5]},
+      {"asset": "stone-lantern", "at": [-5, 34]},
+      {"asset": "stone-lantern", "at": [5, 34]},
+      {"asset": "stone-lantern", "at": [-5, -34]},
+      {"asset": "stone-lantern", "at": [5, -34]},
+      {"asset": "stone-lantern", "at": [34, 5]},
+      {"asset": "stone-lantern", "at": [34, -5]},
+      {"asset": "stone-lantern", "at": [-34, 5]},
+      {"asset": "stone-lantern", "at": [-34, -5]},
+      {"asset": "curb", "ring": {"x": 0, "z": 0, "radius": 21, "count": 66, "gaps": [0, 90, 180, 270], "gapHalf": 11}, "jitter": {"gone": 0.1}},
+      {
+        "asset": "ruin-wall",
+        "ring": {"x": 0, "z": 0, "radius": 50.5, "count": 56, "start": 3, "gaps": [0, 90, 180, 270, 225], "gapHalf": 8},
+        "jitter": {"yaw": 5, "shift": 0.5, "gone": 0.42},
+        "scale": [0.95, 1.2],
+        "sink": 0.1
+      },
+      {
+        "asset": "ruin-pillar",
+        "ring": {"x": 0, "z": 0, "radius": 38, "count": 12, "start": 15, "gaps": [0, 90, 180, 270], "gapHalf": 10},
+        "jitter": {"yaw": 180, "shift": 0.8, "gone": 0.25},
+        "scale": [1, 1.3]
+      }
+    ],
+    "scatter": [
+      {
+        "id": "crags",
+        "asset": "cliff",
+        "spacing": 11,
+        "density": 0.7,
+        "slope": [34, 80],
+        "elevation": [-30, 80],
+        "scale": [0.9, 2],
+        "faceDownhill": true,
+        "sink": 0.7
+      },
+      {
+        "id": "boulders",
+        "asset": "boulder",
+        "spacing": 7,
+        "density": 0.42,
+        "slope": [0, 45],
+        "elevation": [-20, 60],
+        "scale": [0.6, 2.4],
+        "sink": 0.35,
+        "align": 0.4,
+        "tilt": 14
+      },
+      {
+        "id": "pines",
+        "asset": "pine",
+        "spacing": 6.5,
+        "density": 0.42,
+        "slope": [0, 38],
+        "elevation": [-12, 12],
+        "scale": [0.65, 1.15],
+        "cluster": {"size": 24, "coverage": 0.45, "strength": 0.8, "key": "wood"}
+      },
+      {
+        "id": "turf",
+        "asset": "grass",
+        "spacing": 1.0,
+        "density": 0.75,
+        "slope": [0, 32],
+        "elevation": [-3, 9],
+        "scale": [0.55, 1.05],
+        "align": 0.6,
+        "cluster": {"size": 8, "coverage": 0.52, "strength": 0.85, "key": "turf"},
+        "tint": ["#d2cf9e", "#b2b47c"]
+      },
+      {"id": "scree", "asset": "rubble", "spacing": 3, "density": 0.42, "slope": [0, 40], "elevation": [-8, 30], "scale": [0.5, 1.2], "align": 1}
+    ],
+    "clouds": {
+      "color": "#ffffff",
+      "wisps": {"count": 26, "distance": [66, 190], "height": [-9, 16], "size": [20, 56], "opacity": 0.62, "speed": 1.6},
+      "sea": {"level": -13, "from": 60}
+    },
+    "ridges": false
+  }
+}

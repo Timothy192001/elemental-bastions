@@ -176,7 +176,9 @@ export class SetupPanel {
     const prev = lastChoices(mode, last)
     const maps = mapList().filter((m) => modeOnMap(mode, m.id))
     const want = normalizeMap(prev.map)
-    const map = mode === 'stand' && maps.some((m) => m.id === 'ruined-plain') ? 'ruined-plain' : maps.some((m) => m.id === want) ? want : maps[0]?.id ?? 'bastions'
+    // (Last Stand starts on its own arena, unless one of the Map Forge arenas was picked, src/maps)
+    const forged = maps.some((m) => m.id === want && m.forge)
+    const map = mode === 'stand' && !forged && maps.some((m) => m.id === 'ruined-plain') ? 'ruined-plain' : maps.some((m) => m.id === want) ? want : maps[0]?.id ?? 'bastions'
     this.open(side, { ...prev, mode, map })
   }
 
@@ -275,6 +277,14 @@ export class SetupPanel {
         return b
       }),
     )
+    // where arenas can be picked (src/maps) the row is the arena selector, with the room its names need
+    const arenas = this.mapRow.childElementCount > 1 && mapList().some((m) => m.forge && modeOnMap(mode.id, m.id))
+    ;(this.mapRow.previousElementSibling as HTMLElement).textContent = arenas ? 'Arena' : 'Map'
+    this.mapRow.setAttribute('aria-label', arenas ? 'Arena' : 'Map')
+    this.mapRow.closest('.ebq-pair')?.classList.toggle('ebq-arenas', arenas)
+    // the one picked is in sight when the row is longer than the panel
+    const picked = this.mapRow.querySelector<HTMLElement>('.on')
+    if (arenas && picked) this.mapRow.scrollLeft = picked.offsetLeft - this.mapRow.offsetLeft - (this.mapRow.clientWidth - picked.offsetWidth) / 2
     // your side (the menu picks the mode first, the side last): the four bastions
     this.sideRow.replaceChildren(
       ...ORDER.map((e) => {

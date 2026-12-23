@@ -4,4 +4,9 @@ sparse_grass, forest_ground_04, rock_face, rock_boulder_dry, japanese_stone_wall
 rock_tile_floor, monastery_stone_floor, mud_cracked_dry_03 (the arenas' courts; Poly Haven, CC0): `_col` is the colour,
 `_nh` holds the OpenGL normal map's x and y in red and green and the height in blue.
 
+arena/ (the Map Forge arenas' ground and stone, src/maps; Poly Haven, CC0; packed by map-forge scripts/pack-textures.py):
+granite = marble_cliff_05, limestone = marble_cliff_03, basalt = dark_rock_02, mossy-rock = mossy_rock, meadow = leafy_grass,
+moss = forrest_ground_01, gravel = river_small_rocks, soil = forest_ground_04, flagstone = stone_pathway,
+sand = aerial_beach_01, mud = brown_mud, snow = snow_02. `-surface` holds normal x | normal y over roughness | height.
+
 Models in public/models/nature (rock_07, rock_09): Poly Haven, CC0, simplified by tools/rigging/rock_lod.py.

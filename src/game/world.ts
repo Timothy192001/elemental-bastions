@@ -1,3 +1,4 @@
+import type { ArenaLooks } from '../maps/types.ts'
 import { lookFor } from './map-look.ts'
 import { ridgeRockColliders, ridgeRocks } from './ridge-rocks.ts'
 import * as THREE from 'three'
@@ -91,6 +92,8 @@ export interface World {
   fortress: FortressLooks | null
   /** Trial's field (trial-visuals.ts) on the Drowned Field, else null. */
   trial: TrialLooks | null
+  /** A Map Forge arena's looks (src/maps) on such a map, else null. */
+  arena: ArenaLooks | null
   /** Take everything this world added out of the scene and free its GPU memory (a map switch, MASTER_PLAN 8.7). */
   dispose(): void
 }
@@ -423,6 +426,8 @@ let groundPx: { data: Uint8ClampedArray; size: number; world: number } | null = 
 
 /** The painted ground colour (0xRRGGBB, sRGB) at (x, z); a plain soil brown before the ground is painted. */
 export function groundColorAt(x: number, z: number): number {
+  const forged = currentMap().forge
+  if (forged) return forged.colorAt(x, z)
   const g = groundPx
   if (!g) return 0x8a7a5e
   const fx = Math.max(0, Math.min(g.size - 1, Math.round((x / g.world + 0.5) * (g.size - 1))))
@@ -1135,7 +1140,7 @@ function addRidgeRocks(scene: THREE.Scene): void {
   scene.add(mesh)
 }
 
-export function buildWorld(scene: THREE.Scene): World {
+export function buildWorld(scene: THREE.Scene, tier: ConcreteTier = 'medium'): World {
   const colliders: { x: number; z: number; r: number }[] = []
   const colliderParts: [number, string][] = []
   const part = (name: string): void => {
@@ -1147,16 +1152,18 @@ export function buildWorld(scene: THREE.Scene): World {
   const before = new Set(scene.children)
   // The ground follows terrain.ts: 2 m between vertices near you, in chunks with coarser levels far off on
   // a big map (10.15, ground-chunks.ts), shaped by heightAt.
+  // (a Map Forge arena, src/maps, brings its own ground, plants and stones)
+  const forge = currentMap().forge ?? null
   const paint = paintGround()
   const groundMat = new THREE.MeshStandardMaterial({ map: paint.tex, roughness: 0.94, metalness: 0.02 })
-  const stopPaint = paint.full((tex) => {
+  const stopPaint = forge ? () => paint.tex.dispose() : paint.full((tex) => {
     const was = groundMat.map
     groundMat.map = tex
     was?.dispose()
   })
   const detail = detailGround(groundMat)
   groundMat.userData.solid = true // never see-through (Step 51)
-  const ground = buildGroundChunks(WORLD_HALF, groundMat, heightAt)
+  const ground = buildGroundChunks(forge ? 0 : WORLD_HALF, groundMat, heightAt)
   scene.add(ground.group)
   const groundBudget = matchMedia('(pointer: coarse)').matches ? GROUND_LOD.builds.touch : GROUND_LOD.builds.desktop
   // (The old flat boundary ring is gone: the ground now climbs into a rim past the field edge.)
@@ -1186,7 +1193,7 @@ export function buildWorld(scene: THREE.Scene): World {
     pad.position.y = -0.08
     pad.receiveShadow = true
     // in an arena the core is the Heartstone, set into the court's own paving
-    pad.visible = !(arena && currentMap().court)
+    pad.visible = !(arena && (currentMap().court || forge))
     root.add(pad)
 
     // The city walls, towers, houses and their colliders come from bases.ts (MASTER_PLAN 8.2).
@@ -1399,8 +1406,8 @@ export function buildWorld(scene: THREE.Scene): World {
   )
   addInstanced(scene, shardGeo, shardMat, shards)
 
-  const spires: [number, number, number, number][] = [
-    // outside Galehorn's walls, either side of the city (MASTER_PLAN 8.2)
+  const spires: [number, number, number, number][] = forge ? [] : [
+    // outside Galehorn's walls, either side of the city (MASTER_PLAN 8.2); a Map Forge arena has no Galehorn
     [-122, 38, 13, 2.1],
     [-134, 36, 10, 1.5],
     [-36, 122, 8, 1.3],
@@ -1454,9 +1461,12 @@ export function buildWorld(scene: THREE.Scene): World {
   // the columns, temple walls or sandstone stacks that make an arena its own (arena-set.ts)
   for (const c of buildArenaSet(scene, currentMap())) colliders.push(c)
   // Trees, grass, bushes and rocks (already at terrain height); tree trunks block movement.
-  const nature = buildNature(scene)
+  const nature = forge ? null : buildNature(scene)
   part('nature')
-  for (const c of nature.colliders) colliders.push(c)
+  if (nature) for (const c of nature.colliders) colliders.push(c)
+  part('forge')
+  const arenaLooks = forge?.build(scene, tier) ?? null
+  if (forge) for (const c of forge.colliders) colliders.push(c)
   part('cities')
   // The bastions' walls, landmarks and props (bases.ts).
   const bases = cityless ? null : buildBases(scene)
@@ -1489,13 +1499,13 @@ export function buildWorld(scene: THREE.Scene): World {
   // The land past the rim and, on some maps, a great city on the horizon (scenery only).
   buildBackdrop(scene, currentMap().backdrop ?? null)
   // Look plan Step 75.3: layered far mountains in haze on maps with no backdrop (not the citadel's road)
-  const farRidges = !currentMap().backdrop && !currentMap().fortress
+  const farRidges = !currentMap().backdrop && !currentMap().fortress && (!forge || forge.ridges)
   const look = currentMap().look
   if (look?.canyon) buildCanyon(scene, sunDirection(SKIES[look.time ?? 'canyon']), rockDetail())
   else if (farRidges) buildFarRidges(scene, rockDetail())
   // Step 77: birds over the field and, past the far ridges, a distant battle
   // (not over the Trial's field: a duel, and the far flashes read as red smudges on a midday sky)
-  const life = buildLife(scene, farRidges && !currentMap().trial)
+  const life = buildLife(scene, farRidges && !currentMap().trial && !forge)
 
   // Everything above was placed on flat ground at y = 0: lift it onto the terrain.
   for (const child of scene.children) {
@@ -1526,6 +1536,7 @@ export function buildWorld(scene: THREE.Scene): World {
   return {
     dispose() {
       stopPaint()
+      arenaLooks?.dispose()
       if (GROUND_DETAIL.ao.value === aoTex) GROUND_DETAIL.ao.value = blackTexel()
       aoTex.dispose()
       ground.dispose()
@@ -1535,11 +1546,13 @@ export function buildWorld(scene: THREE.Scene): World {
         freeObject(o)
       }
       added.length = 0
+      forge?.release()
     },
     primeGround: (x: number, z: number) => ground.prime(x, z),
     groundInfo: () => ground.info(),
     fortress: fortLooks,
     trial: trialLooks,
+    arena: arenaLooks,
     colliders,
     colliderParts,
     hazards: HAZARDS,
@@ -1557,34 +1570,35 @@ export function buildWorld(scene: THREE.Scene): World {
     },
     banners,
     pressGrass(x: number, z: number, strength: number) {
-      nature.press(x, z, strength)
+      nature?.press(x, z, strength)
     },
     waveGrass(x: number, z: number, strength: number) {
-      nature.wave(x, z, strength)
+      nature?.wave(x, z, strength)
       life.startle(x, z, strength)
     },
     startle(x: number, z: number, strength: number) {
       life.startle(x, z, strength)
     },
     treadGrass(x: number, z: number, strength: number) {
-      nature.tread(x, z, strength)
+      nature?.tread(x, z, strength)
     },
     ripple(x: number, z: number, strength: number) {
       surfaces.ripple(x, z, strength)
     },
     wetAt(x: number, z: number) {
-      return surfaces.wet(x, z)
+      return forge ? forge.wetAt(x, z) : surfaces.wet(x, z)
     },
-    heat: surfaces.heat,
+    heat: arenaLooks ? arenaLooks.heat : surfaces.heat,
     setPlantDetail(tier: ConcreteTier) {
-      nature.setDetail(tier)
+      arenaLooks?.setTier(tier)
+      nature?.setDetail(tier)
       life.setTier(tier)
       // look plan Step 14.3: Low has no bloom, so the brazier flames get soft halos there
       bases?.setHalos(tier === 'low')
     },
     update(time: number, cam: { x: number; y: number; z: number }) {
       ground.update(cam.x, cam.z, groundBudget)
-      nature.update(time, cam)
+      nature?.update(time, cam)
       life.update(time)
       bases?.update(time, cam)
       surfaces.update(time)

@@ -1,5 +1,6 @@
 import './style.css'
 import { Game } from './game/game.ts'
+import { registerArenas } from './maps/registry.ts'
 import { bootStage, bootTip, liftLoad } from './game/loading-screen.ts'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')
@@ -17,6 +18,7 @@ requestAnimationFrame(() =>
   requestAnimationFrame(() => {
     try {
       bootStage('field')
+      registerArenas()
       const game = new Game(canvas)
       game.init()
       void game.bootLoad().then(() => liftLoad())

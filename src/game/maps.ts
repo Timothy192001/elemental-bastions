@@ -170,11 +170,11 @@ export function fortressHeart(side: readonly ElementId[], owner: ElementId): { c
  * of the arena for this match; the other cores wait outside the entrances. Resets the layout first, so a
  * new match with another element moves the right core. False (and nothing changed) on a map with cities.
  */
-export function arenaHeart(player: ElementId): boolean {
+export function arenaHeart(player: ElementId, heart = true): boolean {
   if (!current.arena) return false
   applyMapLayout(current)
-  // Trial's field (trial-field.ts): no Heartstone; the cores stay hidden at the corners
-  if (current.trial) return true
+  // Trial's field (trial-field.ts), or a duel in a Map Forge arena: no Heartstone; the cores stay hidden at the corners
+  if (current.trial || !heart) return true
   BASE_POS[player].x = 0
   BASE_POS[player].z = 0
   // the player starts just south of the Heartstone, looking north at it and the great city beyond

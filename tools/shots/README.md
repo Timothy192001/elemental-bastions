@@ -102,3 +102,7 @@ Tips:
   for a quick look), then `showcase-cut.sh <dir>` makes `public/loading/` from them.
 - `title-lift.cjs`: the loading screen opening onto the menu and a match, at fixed moments (`OUT=<dir>`,
   `VIEW=844x390`), with PASS / FAIL for the bar, the title and input.
+- `arena-lab.cjs [outDir]`: the Map Forge arenas (`src/maps/arenas/`) from fixed cameras in `tools/arena-lab/`, all three side by side
+  in half a minute (`npm run dev` first). `ONLY`, `VIEWS`, `TIER`, `TOUCH=1`, `DROP=1` (what stays on the graphics card after disposing).
+- `forge-arenas.cjs [outDir]`: the same arenas in a real match in the built game: pictures, then PASS / FAIL for errors, shaders made in
+  the match and a run in eight directions. `ONLY`, `MODE`, `VIEWS` (`preview` for the Arena row's picture), `PHONE=1`, `ROOT`, `PORT`.

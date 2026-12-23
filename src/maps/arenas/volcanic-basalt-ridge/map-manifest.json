@@ -1,0 +1,182 @@
+{
+  "format": "map-forge/bundle",
+  "version": 1,
+  "id": "volcanic-basalt-ridge",
+  "name": "Volcanic Basalt Ridge",
+  "description": "A shelf of black basalt between columns, split by glowing fissures under a low red sun.",
+  "generator": {"name": "elemental-bastions", "version": "1"},
+  "bounds": {"world": {"minX": -130, "maxX": 130, "minZ": -130, "maxZ": 130}, "arena": {"shape": "rect", "minX": -56, "maxX": 56, "minZ": -56, "maxZ": 56}},
+  "biome": {"id": "volcanic", "name": "Basalt and embers", "surfaces": ["basalt", "ash", "scoria"]},
+  "environment": {
+    "id": "ember-dusk",
+    "name": "Ember dusk",
+    "sun": {"elevation": 15, "azimuth": 34, "color": "#ff9d63", "intensity": 4.6, "castShadow": true},
+    "hemisphere": {"sky": "#a09ab4", "ground": "#8a5238", "intensity": 1.0},
+    "environmentIntensity": 1.0,
+    "toneMapping": "aces",
+    "exposure": 1.16,
+    "fog": {"type": "linear", "color": "#75504a", "near": 60, "far": 560},
+    "sky": {
+      "horizon": "#f08645",
+      "middle": "#80586a",
+      "zenith": "#2b2f4d",
+      "glow": "#ff7a30",
+      "ground": "#2a1d1a",
+      "cloudLit": "#ff9c68",
+      "cloudShade": "#4a3a48",
+      "cloudCover": 0.6,
+      "haze": 0.35
+    }
+  },
+  "heightmap": {
+    "minX": -130,
+    "maxX": 130,
+    "minZ": -130,
+    "maxZ": 130,
+    "columns": 261,
+    "rows": 261,
+    "encoding": "procedural",
+    "seed": 4107,
+    "features": [
+      {"type": "noise", "amp": 0.4, "wave": 19, "octaves": 4},
+      {"type": "noise", "amp": 2.4, "wave": 24, "ridged": true, "from": 34, "to": 62},
+      {"type": "rise", "from": 48, "to": 120, "height": 25, "power": 1.25, "square": true, "rough": 2},
+      {"type": "noise", "amp": 11, "wave": 37, "ridged": true, "from": 60, "to": 108},
+      {"type": "terrace", "step": 1.5, "sharp": 0.75, "from": 56},
+      {"type": "flat", "x": 0, "z": 5, "radius": 27, "blend": 13, "height": 0},
+      {
+        "type": "channel",
+        "points": [[-60, -34], [-42, -24], [-27, -31], [-10, -27], [5, -35], [21, -29], [38, -38], [60, -34]],
+        "half": 2.1,
+        "side": 1.5,
+        "depth": 0.85,
+        "jag": 1.6,
+        "ember": 1
+      },
+      {
+        "type": "channel",
+        "points": [[60, -10], [42, -6], [32, 6], [35, 20], [29, 34], [33, 60]],
+        "half": 1.8,
+        "side": 1.4,
+        "depth": 0.8,
+        "jag": 1.6,
+        "ember": 1
+      },
+      {
+        "type": "channel",
+        "points": [[-60, 2], [-40, 8], [-31, 17], [-35, 30], [-24, 41], [-28, 62]],
+        "half": 1.8,
+        "side": 1.4,
+        "depth": 0.8,
+        "jag": 1.6,
+        "ember": 1
+      },
+      {
+        "type": "channel",
+        "points": [[-31, 17], [-20, 12], [-11, 15], [-3, 9], [6, 13], [17, 8], [32, 6]],
+        "half": 1.0,
+        "side": 0.8,
+        "depth": 0.3,
+        "jag": 1.3,
+        "ember": 0.75
+      },
+      {"type": "channel", "points": [[-10, -27], [-6, -17], [-9, -9]], "half": 0.9, "side": 0.8, "depth": 0.28, "jag": 1.1, "ember": 0.7}
+    ]
+  },
+  "spawns": [
+    {"id": "duel-a", "kind": "player", "position": [0, 0, 0], "yaw": 0, "team": "a", "radius": 2, "tags": ["duel"]},
+    {"id": "duel-b", "kind": "player", "position": [0, 0, 22], "yaw": 3.1416, "team": "b", "radius": 2, "tags": ["duel"]},
+    {"id": "horde-north", "kind": "enemy", "position": [0, 0, 54], "yaw": 3.1416, "radius": 6, "tags": ["horde"]},
+    {"id": "horde-east", "kind": "enemy", "position": [54, 0, 0], "yaw": -1.5708, "radius": 6, "tags": ["horde"]},
+    {"id": "horde-south", "kind": "enemy", "position": [0, 0, -54], "yaw": 0, "radius": 6, "tags": ["horde"]},
+    {"id": "horde-west", "kind": "enemy", "position": [-54, 0, 0], "yaw": 1.5708, "radius": 6, "tags": ["horde"]},
+    {"id": "heart", "kind": "objective", "position": [0, 0, 0], "yaw": 0, "radius": 8}
+  ],
+  "colliders": [],
+  "procedural": {
+    "ground": [
+      {"material": "basalt", "color": "#4a4541", "roughness": 0.86},
+      {"material": "gravel", "color": "#3d3835", "slope": [-5, 24], "patches": {"size": 13, "cover": 0.42}, "strength": 0.9},
+      {"material": "soil", "color": "#5d3a2c", "slope": [-5, 40], "patches": {"size": 21, "cover": 0.3}, "strength": 0.7}
+    ],
+    "wetness": 0,
+    "stone": {
+      "basalt": {"material": "basalt", "color": "#3f3e42", "roughness": 0.7, "normal": 1.2},
+      "obsidian": {"material": "basalt", "color": "#1b1a1f", "roughness": 0.2, "normal": 0.35},
+      "rock": {"material": "basalt", "color": "#4c4642"}
+    },
+    "placements": [
+      {
+        "asset": "basalt-cluster",
+        "ring": {"x": 0, "z": 0, "radius": 39, "count": 30, "start": 6, "gaps": [0, 90, 180, 270], "gapHalf": 13},
+        "scale": [0.85, 1.25],
+        "jitter": {"yaw": 180, "shift": 2.4, "gone": 0.12},
+        "sink": 0.3
+      },
+      {
+        "asset": "basalt-cluster",
+        "ring": {"x": 0, "z": 0, "radius": 50, "count": 34, "gaps": [0, 90, 180, 270], "gapHalf": 9},
+        "scale": [1.2, 1.9],
+        "jitter": {"yaw": 180, "shift": 3, "gone": 0.08},
+        "sink": 0.4
+      },
+      {
+        "asset": "basalt-stubs",
+        "ring": {"x": 0, "z": 2, "radius": 31.5, "count": 22, "start": 9, "gaps": [0, 90, 180, 270], "gapHalf": 12},
+        "scale": [0.8, 1.2],
+        "jitter": {"yaw": 180, "shift": 2, "gone": 0.3},
+        "sink": 0.2
+      },
+      {
+        "asset": "obsidian-shard",
+        "ring": {"x": 0, "z": 2, "radius": 28.5, "count": 26, "start": 20, "gaps": [0, 90, 180, 270], "gapHalf": 10},
+        "scale": [0.9, 1.7],
+        "jitter": {"yaw": 180, "shift": 1.8, "gone": 0.25},
+        "sink": 0.15
+      },
+      {"asset": "obsidian-shard", "at": [-15.5, -14], "scale": 1.5, "yaw": 30},
+      {"asset": "obsidian-shard", "at": [17, -13], "scale": 1.25, "yaw": 200},
+      {"asset": "basalt-cluster", "at": [24.5, -19], "scale": 0.8, "yaw": 40, "sink": 0.8},
+      {"asset": "basalt-stubs", "at": [-23, -18], "scale": 1.1, "yaw": 90, "sink": 0.2}
+    ],
+    "scatter": [
+      {
+        "id": "ridge-columns",
+        "asset": "basalt-cluster",
+        "spacing": 10,
+        "density": 0.62,
+        "slope": [0, 60],
+        "elevation": [3, 60],
+        "scale": [1.3, 2.6],
+        "sink": 0.9
+      },
+      {
+        "id": "ridge-rock",
+        "asset": "boulder",
+        "spacing": 7,
+        "density": 0.5,
+        "slope": [0, 55],
+        "elevation": [0.6, 60],
+        "scale": [0.7, 2.2],
+        "sink": 0.3,
+        "align": 0.5,
+        "tilt": 12
+      },
+      {"id": "stumps", "asset": "basalt-stubs", "spacing": 9, "density": 0.4, "slope": [0, 35], "elevation": [0.8, 40], "scale": [0.8, 1.5], "sink": 0.3},
+      {
+        "id": "cinders",
+        "asset": "rubble",
+        "spacing": 2.6,
+        "density": 0.5,
+        "slope": [0, 38],
+        "elevation": [-0.5, 14],
+        "scale": [0.5, 1.2],
+        "align": 1,
+        "sink": 0.04
+      }
+    ],
+    "embers": {"count": 700, "color": "#ff4a12", "hot": "#ffc46a"},
+    "clouds": {"color": "#6e5a55", "wisps": {"count": 16, "distance": [52, 130], "height": [4, 20], "size": [12, 28], "opacity": 0.34, "speed": 0.9}},
+    "ridges": false
+  }
+}

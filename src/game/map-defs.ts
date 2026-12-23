@@ -3,6 +3,7 @@
 // start from the first map without an import loop. To add a map: copy BASTIONS below, change the
 // numbers, give it a new id and add it to MAP_DEFS. maps.ts (`useMap`) switches the game to it, and
 // `node --experimental-strip-types tools/maps/snapshot.ts <id>` prints its fingerprint.
+import type { ForgeArena } from '../maps/types.ts'
 import type { ElementId } from './elements.ts'
 import type { ModeId } from './modes.ts'
 import type { MapLook } from './map-look.ts'
@@ -153,6 +154,8 @@ export interface MapDef {
   /** Trial 2's open meadow: the Trial's field with nothing on it but its pools and a few rocky outcrops (no rope
    *  ring, torii, banners, braziers, fences or ruins), so the big bending shapes have the ground to themselves. */
   meadow?: boolean
+  /** An arena in the Map Forge format (src/maps): ground, light, solids and looks come from here, not from the fields above. */
+  forge?: ForgeArena
 }
 
 /** Distance from the centre to each city in the first map (it doubled in December 2026; it was 52). */
