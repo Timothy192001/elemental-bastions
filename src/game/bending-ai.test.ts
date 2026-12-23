@@ -10,8 +10,8 @@ import { FIGHT } from './bending-fight.ts'
 import { SIM, newSim, newWish, simCtx, stepSim, type BendSim, type SimFighter, type SimWish } from './bending-sim.ts'
 import type { Difficulty } from './bot-skill.ts'
 
-const WATER: readonly BendMoveId[] = [...BEND_ORDER.filter(isWet), 'dodge', 'break-free']
-const EARTH: readonly BendMoveId[] = [...BEND_ORDER.filter((id) => id === 'dodge' || !WATER.includes(id)), 'break-free']
+const WATER: readonly BendMoveId[] = [...BEND_ORDER.filter(isWet), ...BEND_KITS.water.signatures, 'dodge', 'break-free']
+const EARTH: readonly BendMoveId[] = [...BEND_ORDER.filter((id) => id === 'dodge' || !WATER.includes(id)), ...BEND_KITS.earth.signatures, 'break-free']
 const SKILLS: readonly Difficulty[] = ['recruit', 'samurai', 'shogun', 'master']
 
 // ---- a duel ---------------------------------------------------------------------------------------------------

@@ -5,6 +5,7 @@ import type { Cue, CueAt } from '../game/element-sfx.ts'
 import type { ElementId } from '../game/elements.ts'
 import { SHAPE_N } from '../game/bending-fireair-world.ts'
 import type { BendFx } from '../game/bending-world.ts'
+import { signPack } from '../game/bending-signature-sfx.ts'
 import type { CombatSound } from './combat-sounds.ts'
 
 /** The pack's sound under one of the game's cues, in every mode. Only for a cue of some size: small ones are the
@@ -68,10 +69,12 @@ export function withPack(e: BendFx, cues: CueAt[]): CueAt[] {
 }
 
 /** Fire's moves that are lightning. */
-const SPARK: ReadonlySet<BendFx['move']> = new Set<BendFx['move']>(['fire-lightning', 'fire-static', 'fire-chain', 'fire-thunder'])
+const SPARK: ReadonlySet<BendFx['move']> = new Set<BendFx['move']>(['fire-lightning', 'fire-static', 'fire-chain', 'fire-thunder', 'ball-lightning'])
 
 /** The pack's sound for a happening, or null where the game's own says it all. */
 export function packSound(e: BendFx): CueAt | null {
+  const sign = signPack(e)
+  if (sign !== undefined) return sign
   const k = Math.min(1.5, Math.max(0.3, e.size))
   const s = (cue: CombatSound, size: number): CueAt => ({ cue, size: Math.min(1.5, size) })
   // (earth and the hot and windy ones slam, water bursts)

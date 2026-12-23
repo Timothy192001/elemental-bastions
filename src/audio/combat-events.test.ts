@@ -3,6 +3,7 @@ import { BLOCK_SOUND, BOOST_SOUND, BREAK_SOUND, CUE_BED, FINISH_SOUND, FLIP_SOUN
 import { COMBAT_SOUND_IDS, isCombatSound, type CombatSound } from './combat-sounds.ts'
 import { bendCues } from '../game/bending-sfx.ts'
 import { BEND_ORDER, type BendMoveId } from '../game/bending-moves.ts'
+import { SIGNATURE_IDS } from '../game/bending-signature-moves.ts'
 import { FIRE_AIR_MOVES } from '../game/bending-fireair-moves.ts'
 import { newBendFighter, stepFighter } from '../game/bending-fight.ts'
 import { press } from '../game/bending.ts'
@@ -32,7 +33,7 @@ const listen = (id: string, fx: BendFx[]): void => {
     }
   }
 }
-for (const id of [...BEND_ORDER, ...(Object.keys(FIRE_AIR_MOVES) as BendMoveId[])]) {
+for (const id of [...BEND_ORDER, ...(Object.keys(FIRE_AIR_MOVES) as BendMoveId[]), ...SIGNATURE_IDS]) {
   const w = newBendWorld(5)
   const a = newBendFighter(1, 0)
   const b = newBendFighter(2, 1)
