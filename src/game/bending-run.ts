@@ -13,10 +13,10 @@ import type { CueAt } from './element-sfx.ts'
 import type { PadStyle } from './gamepad.ts'
 import type { Difficulty } from './bot-skill.ts'
 import type { MoveState } from './move.ts'
-import { BENDING, followNow, guarding, hudState, press, untouchable, type BendCtx, type BendState, type PlanBook } from './bending.ts'
+import { BENDING, armoured, followNow, guardTakes, guarding, hudState, press, struck, untouchable, type BendCtx, type BendState, type PlanBook } from './bending.ts'
 import { BEND_FOLLOW } from './bending-follow.ts'
-import { BEND_KITS, clipAt, isRide, kitFor, stancesOf, type BendMoveId, type BendPlan } from './bending-moves.ts'
-import { clearBendWorld, coverBetween, groundPound, heightNow, hurtCover, isCover, keepOut, newBendWorld, stepBendWorld, type BendBody, type BendEl, type BendHit, type BendSource, type BendWorld, type ThingKind } from './bending-world.ts'
+import { BEND_KITS, clipAt, isRide, kitFor, stancesOf, type BendKitId, type BendMoveId, type BendPlan, type BendStance } from './bending-moves.ts'
+import { clearBendWorld, coverBetween, groundPound, heightNow, hurtCover, isCover, keepOut, meltPrison, newBendWorld, stepBendWorld, stopMove, type BendBody, type BendEl, type BendHit, type BendSource, type BendWorld, type ThingKind } from './bending-world.ts'
 import { FIGHT, aimYaw, askedMove, carryFighter, guardBlow, guardCovers, hopRide, newBendFighter, newCarry, resetBendFighter, stepFighter, strideNow, takeBlow, type BendCarry, type BendFighter, type BlowEffect } from './bending-fight.ts'
 import { newAiOut, newBendAi, stepBendAi, type AiOut, type AiSide, type AiView, type BendAi } from './bending-ai.ts'
 import { bendCues } from './bending-sfx.ts'
@@ -25,7 +25,8 @@ import { BendEarthVisuals } from './bending-earth-visuals.ts'
 import { BendWaterVisuals } from './bending-water-visuals.ts'
 import { BendInput, bendKit, useBendKit } from './bending-input.ts'
 import { BendFlowVisuals } from './bending-flow-visuals.ts'
-import { BendHud } from './bending-hud.ts'
+import { BendHud, type PillarView } from './bending-hud.ts'
+import { OPEN, nextElement, pickMark, type Mark } from './bend-open.ts'
 import { DUEL } from './duel.ts'
 import { heightAt } from './terrain.ts'
 import type { CamPost } from './bending-cam.ts'
@@ -59,6 +60,46 @@ export interface BendHost extends BendBodies {
   shake(x: number, z: number, strength: number): void
   /** Something heavy goes over the grass there (0..1). */
   grass(x: number, z: number, strength: number): void
+}
+
+/** Somebody, or something, the player's moves can strike on an open field (a fighter, a line soldier, a gate, a core). */
+export interface OpenTarget extends Mark {
+  /** feet above the ground (m), how tall, the way they face and how they move (m/s) */
+  y: number
+  tall: number
+  yaw: number
+  vx: number
+  vz: number
+  immune: boolean
+  thing: boolean
+  /** ice closes round them (a fighter), and lets go sooner (a captain, a warlord) */
+  cold: boolean
+  tough: boolean
+}
+
+/** What the runner needs of the game on an open field (every mode but Trial 2). */
+export interface OpenHost {
+  /** who stands near the player now (asked once a tick; the list may be the same one every time) */
+  targets(): readonly OpenTarget[]
+  /** which way the camera looks, and whom the player is locked on to (an id, or -1) */
+  camYaw(): number
+  locked(): number
+  /** a wall, a house or a trunk is there for something flying of this kind and half width */
+  solid(kind: ThingKind, half: number, x: number, z: number): boolean
+  /** a move's blow lands; false: they caught it on their guard, or it did not count */
+  strike(id: number, s: BendStrike): boolean
+  /** the button of a move went down: true when it does something else here (a siege tool at a wall, a roll out of a stun) */
+  instead(id: BendMoveId): boolean
+  /** held fast in ice for so long yet (s) */
+  frozen(id: number, left: number): void
+}
+
+export interface OpenBegin {
+  player: BendActor
+  book: PlanBook
+  el: BendEl
+  /** the Harmonist: all four elements, one after the other */
+  all: boolean
 }
 
 /** Which moves the opponent bends with. */
@@ -169,6 +210,8 @@ export class BendRunner {
   readonly world: BendWorld = newBendWorld(1)
   readonly input = new BendInput()
   private hud: BendHud
+  /** the HUD of every bender played so far in this visit (the Harmonist changes between them in a fight) */
+  private readonly huds = new Map<BendKitId, BendHud>()
   private readonly looks: BendLook[]
   private readonly water: BendWaterVisuals
   /** the fighters' bodies for the looks; a number below 0 is one of the streams of a Water Spout, and its top their feet */
@@ -204,6 +247,13 @@ export class BendRunner {
   /** where each thing last laid the grass flat */
   private pressed = new Map<number, { x: number; z: number }>()
   private warmed: Promise<void> | null = null
+  /** an open field: many foes, and only the player bends by these rules */
+  private open: OpenHost | null = null
+  private all = false
+  private targets: readonly OpenTarget[] = []
+  private readonly pool: BendBody[] = []
+  /** foes with ice on them: how much, and how long it holds them */
+  private readonly chilled = new Map<number, BendFighter>()
 
   constructor(
     kit: BendKit,
@@ -213,6 +263,7 @@ export class BendRunner {
     this.water = new BendWaterVisuals(kit)
     this.looks = [new BendEarthVisuals(kit), this.water, new BendFlowVisuals(kit)]
     this.hud = new BendHud(parent, this.input)
+    this.huds.set(BEND_KITS.earth === bendKit() ? 'earth' : 'water', this.hud)
   }
 
   get on(): boolean {
@@ -240,15 +291,11 @@ export class BendRunner {
   begin(o: BendBegin): void {
     this.begun = o
     this.rounds = 0
-    this.sides = [o.player, o.foe].map((actor, i): Side => ({
-      actor, f: newBendFighter(actor.id, i, o.books[i]), carry: newCarry(), soak: 0, wish: newAiOut(), quiet: 9, away: false,
-      lead: i === 0 ? FIGHT.lead.player : FIGHT.lead[o.skill], left: -1, feel: {},
-      view: { x: 0, z: 0, y: 0, yaw: 0, vx: 0, vz: 0, hp: 1, grounded: true, stun: 0, bend: null as unknown as BendState },
-      drive: { free: true, x: 0, z: 0, speed: 0, sprint: false, jump: false, punch: false, vx: 0, vz: 0, y: -1, yaw: null, guard: false, ride: false, started: null },
-    }))
+    this.open = this.world.open = null
+    this.all = this.input.all = false
+    this.sides = [o.player, o.foe].map((actor, i) => this.newSide(actor, i, o.books[i], i === 0 ? FIGHT.lead.player : FIGHT.lead[o.skill]))
     this.bodies = this.sides.map((s) => s.f.body)
     this.sides.forEach((s, i) => {
-      s.view.bend = s.f.state
       s.f.body.el = i ? o.foeEl : o.el
       s.f.state.stance = stancesOf(BEND_KITS[kitFor(s.f.body.el)])[0]
     })
@@ -256,19 +303,105 @@ export class BendRunner {
     this.stopped = 0
     this.casts = {}
     this.hits.clear()
-    if (bendKit() !== BEND_KITS[kitFor(o.el)]) {
-      // another bender, other buttons
-      useBendKit(kitFor(o.el))
-      this.hud.dispose()
-      this.hud = new BendHud(this.parent, this.input)
-    }
+    this.wearKit(kitFor(o.el))
+    document.body.classList.remove('ebe-open')
     this.input.setActive(true)
     this.hud.show(true)
     this.hud.pick(bendKit().families[0])
   }
 
+  /** Another bender, other buttons. */
+  private wearKit(id: BendKitId): void {
+    if (bendKit() === BEND_KITS[id] && this.huds.get(id) === this.hud) return
+    useBendKit(id)
+    this.hud.show(false)
+    let h = this.huds.get(id)
+    if (!h) this.huds.set(id, (h = new BendHud(this.parent, this.input)))
+    this.hud = h
+  }
+
+  /** A match on an open field: only the player bends by these rules, whoever is near can be struck. */
+  beginOpen(o: OpenBegin, host: OpenHost): void {
+    this.begun = null
+    this.ai = null
+    this.open = host
+    this.all = o.all
+    this.input.all = o.all
+    this.rounds = 0
+    this.sides = [this.newSide(o.player, 0, o.book, FIGHT.lead.player)]
+    this.stats = { thrown: 0, landed: 0, freezes: 0, damage: {} }
+    this.stopped = 0
+    this.casts = {}
+    this.hits.clear()
+    this.wearKit(kitFor(o.el))
+    const s = this.sides[0]
+    s.f.body.el = o.el
+    s.f.state.stance = stancesOf(bendKit())[0]
+    this.world.open = { mark: -1, solid: host.solid }
+    this.input.setActive(true)
+    this.hud.show(true)
+    this.hud.pick(bendKit().families[0])
+    document.body.classList.add('ebe-open')
+    this.reset()
+  }
+
+  get isOpen(): boolean {
+    return this.open !== null
+  }
+
+  /** The element the player bends now (the Harmonist changes it). */
+  get element(): BendEl {
+    return this.sides[0]?.f.body.el ?? 'earth'
+  }
+
+  /** The Harmonist: this element (and side of it) from now on. */
+  setElement(kit: BendKitId, stance: BendStance): void {
+    const s = this.sides[0]
+    if (!s) return
+    s.f.body.el = kit
+    this.wearKit(kit)
+    this.hud.show(true)
+    this.input.stance = s.f.state.stance = stance
+    this.hud.pick(bendKit().families[0])
+  }
+
+  /** On an open field: the player starts afresh (a new match, back from the dead). What stands on the field stays. */
+  reset(clear = true): void {
+    const s = this.sides[0]
+    if (!s) return
+    const stance = s.f.state.stance
+    if (clear) {
+      clearBendWorld(this.world)
+      this.chilled.clear()
+      for (const l of this.looks) l.clear()
+    } else stopMove(this.world, s.actor.id, s.f.state.id ?? 'dodge')
+    resetBendFighter(s.f)
+    s.f.state.stance = stance
+    Object.assign(s.carry, newCarry())
+    s.soak = 0
+    this.place(s)
+  }
+
+  /** The moves rest for a while (the Harmony Storm has its own), or go on. */
+  rest(on: boolean): void {
+    this.input.setActive(!on)
+    this.hud.show(!on)
+    if (on && this.sides[0]) this.reset(false)
+    else if (this.sides[0]) this.input.stance = this.sides[0].f.state.stance
+  }
+
+  private newSide(actor: BendActor, i: number, book: PlanBook, lead: number): Side {
+    const f = newBendFighter(actor.id, i, book)
+    return {
+      actor, f, carry: newCarry(), soak: 0, wish: newAiOut(), quiet: 9, away: false, lead, left: -1, feel: {},
+      view: { x: 0, z: 0, y: 0, yaw: 0, vx: 0, vz: 0, hp: 1, grounded: true, stun: 0, bend: f.state },
+      drive: { free: true, x: 0, z: 0, speed: 0, sprint: false, jump: false, punch: false, vx: 0, vz: 0, y: -1, yaw: null, guard: false, ride: false, started: null },
+    }
+  }
+
   /** Both back at their marks (game.ts has put them there): the field cleared, stamina full, nothing under way. */
   round(): void {
+    if (this.open) return this.reset()
     const o = this.begun
     if (!o || !this.on) return
     this.stopped += this.world.stops[this.sides[0].actor.id] ?? 0
@@ -300,6 +433,9 @@ export class BendRunner {
     this.bodies = []
     this.ai = null
     this.begun = null
+    this.open = this.world.open = null
+    this.targets = []
+    this.chilled.clear()
     this.pending = 0
     clearBendWorld(this.world)
     for (const l of this.looks) l.clear()
@@ -307,7 +443,7 @@ export class BendRunner {
   }
 
   private side(a: BendActor): Side {
-    return this.sides[0].actor === a ? this.sides[0] : this.sides[1]
+    return this.open || this.sides[0].actor === a ? this.sides[0] : this.sides[1]
   }
 
   private place(s: Side): void {
@@ -324,7 +460,7 @@ export class BendRunner {
   /** One fighter's tick; `stick` for the player, null for the foe; `live`: the round is on. */
   drive(a: BendActor, stick: BendStick | null, live: boolean, dt: number): BendDrive {
     const s = this.side(a)
-    const foe = s === this.sides[0] ? this.sides[1] : this.sides[0]
+    const foe = this.open ? null : s === this.sides[0] ? this.sides[1] : this.sides[0]
     const st = s.f.state
     const b = s.f.body
     this.place(s)
@@ -334,26 +470,36 @@ export class BendRunner {
     const ctx: BendCtx = { grounded: a.mv.grounded, stun: a.stunT, live: a.alive }
     const w = s.wish
     if (stick) {
+      const step = this.input.takeElement()
+      if (step && this.all) {
+        const to = nextElement(kitFor(this.element), this.input.stance, step)
+        this.setElement(to.kit, to.stance)
+      }
       st.stance = this.input.stance
       ctx.riding = stick.riding
       this.wishPlayer(w, st, ctx, stick)
     }
-    else if (this.ai && live) stepBendAi(this.ai, this.viewFor(s, foe), dt, w)
+    else if (this.ai && live) stepBendAi(this.ai, this.viewFor(s, foe!), dt, w)
     else {
       Object.assign(w, NOTHING)
       if (live && this.begun?.practice) this.walkHome(s, w)
     }
+    if (w.press && this.open?.instead(w.press)) w.press = null
     if (!live) {
       st.want = w.press = null
       w.punch = w.jump = w.guard = false
     }
     ctx.guard = w.guard
     if (w.press) press(st, w.press, w.pressX, w.pressZ)
-    AIM.x = foe.actor.x
-    AIM.z = foe.actor.z
-    AIM.vx = foe.actor.mv.vx + foe.carry.vx
-    AIM.vz = foe.actor.mv.vz + foe.carry.vz
-    const out = stepFighter(this.world, s.f, dt, ctx, aimYaw(st.id ?? st.want, a.x, a.z, AIM, s.lead), this.bodies)
+    const mark = foe ? null : this.findMark(a, st)
+    if (foe) {
+      AIM.x = foe.actor.x
+      AIM.z = foe.actor.z
+      AIM.vx = foe.actor.mv.vx + foe.carry.vx
+      AIM.vz = foe.actor.mv.vz + foe.carry.vz
+    } else if (mark) Object.assign(AIM, { x: mark.x, z: mark.z, vx: mark.vx, vz: mark.vz })
+    const way = foe || mark ? aimYaw(st.id ?? st.want, a.x, a.z, AIM, s.lead) : this.open!.camYaw()
+    const out = stepFighter(this.world, s.f, dt, ctx, way, this.bodies)
     if (stick) this.input.stance = st.stance // (a move of the other one takes its stance along)
     if (!live) b.immune = true // nothing that is still in the air counts any more
     if (out.started && stick) {
@@ -370,12 +516,12 @@ export class BendRunner {
     }
     const walkX = s.f.walkX
     const walkZ = s.f.walkZ
-    const c = carryFighter(this.world, s.f, dt, w.x, w.z, foe.actor, s.carry)
+    const c = carryFighter(this.world, s.f, dt, w.x, w.z, foe?.actor ?? mark, s.carry)
     if (c.free && (walkX || walkZ) && !out.started) {
       a.mv.vx += walkX
       a.mv.vz += walkZ
     }
-    if (this.begun?.practice) this.rest(s, dt)
+    if (this.begun?.practice) this.recover(s, dt)
     const d = s.drive
     d.free = c.free && a.stunT <= 0
     d.x = w.x
@@ -394,6 +540,138 @@ export class BendRunner {
     d.yaw = c.free ? null : b.yaw
     d.started = out.started
     return d
+  }
+
+  /** An open field: whom the moves go for now (one under way keeps its mark). */
+  private findMark(a: BendActor, st: BendState): OpenTarget | null {
+    const o = this.open!
+    const was = this.world.open!.mark
+    const now = o.locked()
+    let id = this.targets.some((t) => t.id === now) ? now : -1
+    if (id < 0 && st.id && this.targets.some((t) => t.id === was)) id = was
+    if (id < 0) id = pickMark(this.targets, a.x, a.z, o.camYaw(), was)
+    this.world.open!.mark = id
+    return id < 0 ? null : (this.targets.find((t) => t.id === id) ?? null)
+  }
+
+  /** Whom the moves go for, or -1. */
+  get mark(): number {
+    return this.world.open?.mark ?? -1
+  }
+
+  // ---- an open field: what others do to the player -----------------------------------------------------------------
+
+  /** A blow is on its way to somebody of the player's side from (fromX, fromZ): a wall of theirs takes it. */
+  sheltered(x: number, z: number, fromX: number, fromZ: number, damage: number): boolean {
+    if (!this.open || !this.world.things.length) return false
+    const c = coverBetween(this.world, fromX, fromZ, x, z, 1)
+    if (!c) return false
+    hurtCover(this.world, c.thing, damage)
+    return true
+  }
+
+  /** The player cannot be touched now (a Dodge, a Break-Free). */
+  get untouched(): boolean {
+    return !!this.open && untouchable(this.sides[0].f.state)
+  }
+
+  /** A stone move's armour holds now: nothing moves the player. */
+  get firm(): boolean {
+    return !!this.open && armoured(this.sides[0].f.state)
+  }
+
+  /** A move is under way. */
+  get casting(): boolean {
+    return !!this.open && this.sides[0].f.state.id !== null
+  }
+
+  /** Block took a blow of so much: it costs stamina. True: it is broken. */
+  tire(damage: number): boolean {
+    return !!this.open && guardTakes(this.sides[0].f.state, damage)
+  }
+
+  /** A blow throws the player off balance: the move under way is lost. */
+  shaken(): void {
+    if (!this.open) return
+    const s = this.sides[0]
+    const broke = struck(s.f.state, true)
+    if (broke) stopMove(this.world, s.actor.id, broke)
+  }
+
+  /** What stands on the field keeps a body out (the others' bodies; the player has `settle`). */
+  shove(a: { x: number; z: number; mv: { y: number } }, r: number): void {
+    if (!this.open || !this.world.things.length) return
+    const out = keepOut(this.world, a.x, a.z, a.mv.y, r)
+    if (!out) return
+    a.x = out.x
+    a.z = out.z
+  }
+
+  /** The bodies near the player, as the moves see them. */
+  private gather(): void {
+    const list = (this.targets = this.open!.targets())
+    this.bodies.length = 0
+    this.bodies.push(this.sides[0].f.body)
+    list.forEach((t, i) => {
+      const cold = this.chilled.get(t.id)?.body
+      const b = cold ?? (this.pool[i] ??= { ...this.sides[0].f.body })
+      b.id = t.id
+      b.side = 1
+      b.x = t.x
+      b.z = t.z
+      b.y = t.y
+      b.r = t.r
+      b.tall = t.tall
+      b.yaw = t.yaw
+      b.alive = true
+      b.immune = t.immune
+      if (!cold) b.frozen = false
+      this.bodies.push(b)
+    })
+  }
+
+  /** Ice on the others: it is forgotten, holds them, and lets go. */
+  private stepChilled(dt: number): void {
+    for (const [id, f] of this.chilled) {
+      if (!this.targets.some((t) => t.id === id)) {
+        meltPrison(this.world, id, true)
+        this.chilled.delete(id)
+        continue
+      }
+      stepFighter(this.world, f, dt, IDLE, f.body.yaw, this.bodies)
+      if (f.state.frozen > 0) this.open!.frozen(id, f.state.frozen)
+      else if (f.state.chill <= 0 && f.state.grace <= 0) this.chilled.delete(id)
+    }
+  }
+
+  private openHits(): void {
+    const w = this.world
+    const me = this.sides[0]
+    for (const h of w.hits) {
+      const t = this.targets.find((o) => o.id === h.to)
+      if (!t || h.by !== me.actor.id) continue
+      const feel = me.feel[h.move]
+      if (!this.open!.strike(h.to, feel ? { ...h, feel } : h)) continue
+      this.stats.damage[h.move] = (this.stats.damage[h.move] ?? 0) + h.damage
+      const cast = `${h.move}${this.casts[h.move] ?? 0}`
+      if (!this.hits.has(cast)) {
+        this.hits.add(cast)
+        this.stats.landed++
+      }
+      if (!t.cold || (h.chill <= 0 && !this.chilled.has(h.to))) continue
+      let f = this.chilled.get(h.to)
+      if (!f) {
+        f = newBendFighter(h.to, 1, me.f.state.book)
+        const b = this.bodies.find((o) => o.id === h.to)
+        if (b) Object.assign(f.body, b)
+        this.chilled.set(h.to, f)
+      }
+      const e = takeBlow(w, f, h, 0)
+      if (!e.froze) continue
+      this.stats.freezes++
+      if (t.tough) f.state.frozen *= OPEN.tough
+      this.open!.frozen(h.to, f.state.frozen)
+    }
   }
 
   private wishPlayer(w: AiOut, st: BendState, ctx: BendCtx, stick: BendStick): void {
@@ -444,7 +722,7 @@ export class BendRunner {
     w.z = (z / far) * PRACTICE.walk
   }
 
-  private rest(s: Side, dt: number): void {
+  private recover(s: Side, dt: number): void {
     const a = s.actor
     if (s.quiet > PRACTICE.quiet && a.alive) a.hp = Math.min(a.maxHp, a.hp + a.maxHp * PRACTICE.heal * dt)
     const st = s.f.state
@@ -518,10 +796,15 @@ export class BendRunner {
       b.y = s.actor.mv.y + s.f.air
       b.alive = s.actor.alive
     }
+    if (this.open) {
+      this.gather()
+      this.stepChilled(dt)
+    }
     stepBendWorld(w, dt, this.bodies)
     this.trample()
     const [me, foe] = this.sides
-    for (const h of w.hits) {
+    if (this.open) this.openHits()
+    else for (const h of w.hits) {
       const to = h.to === me.actor.id ? me : foe
       const by = h.by === me.actor.id ? me : foe
       const e = takeBlow(w, to.f, h, by.f.body.side)
@@ -547,7 +830,7 @@ export class BendRunner {
         if (t) for (const k of [0, 1]) this.water.spout(-(t.id * 2 + k), this.seen)
       }
       for (const q of bendCues(e)) this.host.sound(q, e.x, e.y, e.z)
-      const k = (e.by === me.actor.id ? me : foe).feel[e.move] ?? USUAL
+      const k = (e.by === me.actor.id || !foe ? me : foe).feel[e.move] ?? USUAL
       if (e.shake * k.shake > 0) this.host.shake(e.x, e.z, e.shake * k.shake)
     }
     w.fx.length = 0
@@ -558,9 +841,9 @@ export class BendRunner {
   pound(a: BendActor): void {
     const s = this.side(a)
     this.place(s)
-    s.f.body.el = s === this.sides[0] ? this.begun!.el : this.begun!.foeEl
+    if (this.begun) s.f.body.el = s === this.sides[0] ? this.begun.el : this.begun.foeEl
     this.casts['ground-pound'] = (this.casts['ground-pound'] ?? 0) + 1
-    groundPound(this.world, s.f.body, this.bodies, s.f.state.stance === stancesOf(BEND_KITS[kitFor(s.f.body.el)])[1])
+    groundPound(this.world, s.f.body, this.bodies, s.f.state.stance === stancesOf(BEND_KITS[kitFor(s.f.body.el ?? 'earth')])[1])
   }
 
   /** Stamina for it, if there is enough (a Ground Pound's dive). */
@@ -602,8 +885,10 @@ export class BendRunner {
     this.pending = 0
   }
 
-  updateHud(dt: number, padStyle: PadStyle, live: boolean): void {
+  updateHud(dt: number, padStyle: PadStyle, live: boolean, pillar: PillarView | null = null): void {
     if (!this.on) return
+    this.hud.setPillar(this.element === 'earth' ? pillar : null, dt)
+    this.hud.setElements(this.input.all ? ALL : null, this.element, (id) => this.setElement(id as BendKitId, stancesOf(BEND_KITS[id as BendKitId])[0]))
     const { f, actor } = this.sides[0]
     this.hud.update({ ...hudState(f.state, { grounded: actor.mv.grounded, stun: live ? actor.stunT : 0, live: actor.alive }, bendKit().order), device: this.input.device(), padStyle }, dt)
   }
@@ -627,7 +912,7 @@ export class BendRunner {
 
   /** Held fast in ice: the body stops where it is (until a Break-Free moves it again). */
   iced(id: number): boolean {
-    const st = this.state(id)
+    const st = this.state(id) ?? this.chilled.get(id)?.state
     return !!st && st.frozen > 0 && st.id !== 'break-free'
   }
 
@@ -719,13 +1004,16 @@ export class BendRunner {
       }
     }
     return {
-      on: this.on, t: +this.t.toFixed(2), round: this.rounds, me: this.sides[0] ? one(this.sides[0]) : null, foe: this.sides[1] ? one(this.sides[1]) : null,
+      on: this.on, open: this.isOpen, mark: this.mark, targets: this.targets.length, chilled: [...this.chilled].map(([id, f]) => [id, f.state.chill, +f.state.frozen.toFixed(2)]), el: this.on ? this.element : null, t: +this.t.toFixed(2), round: this.rounds, me: this.sides[0] ? one(this.sides[0]) : null, foe: this.sides[1] ? one(this.sides[1]) : null,
       things: this.world.things.map((t) => ({ kind: t.kind, move: t.move, by: t.by, phase: t.phase, x: +t.x.toFixed(2), y: +t.y.toFixed(2), z: +t.z.toFixed(2), hp: +t.hp.toFixed(0) })),
+      moves: this.on ? bendKit().order : [],
       stats: this.record(), looks: this.looks.map((l) => l.info()), device: this.input.device(),
     }
   }
 }
 
+const ALL: readonly { id: BendKitId; name: string }[] = [{ id: 'earth', name: 'Earth' }, { id: 'water', name: 'Water' }, { id: 'fire', name: 'Fire' }, { id: 'air', name: 'Air' }]
 const AIM = { x: 0, z: 0, vx: 0, vz: 0 }
+const IDLE: BendCtx = { grounded: true, stun: 0, live: true }
 const NOTHING: AiOut = newAiOut()
 const NO_EFFECT: BlowEffect = { broke: null, froze: false, freed: false, push: 1, stagger: false, guard: null, take: 1 }

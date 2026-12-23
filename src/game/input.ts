@@ -119,6 +119,7 @@ export class Input {
    * the keys round WASD, so none of their usual jobs is done here. Moving, looking, Punch, Jump and pause stay. */
   bending = false
   bendPad: BendHost['bendPad'] = null
+  bendBlock: (() => boolean) | null = null
   private blockHold = false
   private jumpHold = false
 
@@ -361,7 +362,12 @@ export class Input {
     this.skill = this.skillHold || this.keys.has('KeyF') || this.padSkill
     this.jumpHeld = this.jumpHold || this.keys.has('Space') || pad.jump
     this.dodgeHeld = this.dodgeHold || this.keys.has('KeyC') || pad.dodge
-    if (this.bending) this.heavy = this.surge = this.block = this.ability = this.skill = this.dodgeHeld = false
+    if (this.bending) {
+      // the bending moves have most keys: heavy L / U or D-pad left, Surge B or D-pad down
+      this.block = !!this.bendBlock?.()
+      this.surge = this.keys.has('KeyB') || this.padSurge || !!this.surgeTouch?.()
+      this.ability = this.skill = this.dodgeHeld = false
+    }
     this.pointerLocked = document.pointerLockElement === this.canvas
     if (this.script) {
       this.forward = this.script.forward
@@ -503,6 +509,10 @@ export class Input {
         held.attack = !!b?.attack
         held.jump = !!b?.jump
         if (b?.jumpEdge) this.jumpEdge = true
+        this.padHeavy = !!down[BUTTON.left]
+        this.padSurge = !!down[BUTTON.down]
+        if (tap(BUTTON.up)) this.lockEdge = true
+        if (tap(BUTTON.back)) this.stormEdge = true
         if (actionPressed(down, prev, 'pause')) this.sendKey('KeyP', 'p')
         this.padPrev = down
         return
@@ -627,7 +637,15 @@ export class Input {
       e.preventDefault()
     }
     if (e.code === 'Space') this.jumpEdge = true
-    if (this.bending && e.code !== 'Tab' && e.code !== 'Escape') return // Trial 2's moves have the rest (bending-input.ts)
+    if (this.bending) {
+      // the bending moves have the rest (bending-input.ts): lock on with H (or the wheel), switch with , and ., the Storm with N
+      if (e.code === 'KeyH') this.lockEdge = true
+      if (e.code === 'Comma') this.switchDir = -1
+      if (e.code === 'Period') this.switchDir = 1
+      if (e.code === 'KeyN') this.stormEdge = true
+      if (e.code === 'Escape' && document.pointerLockElement) document.exitPointerLock()
+      return
+    }
     if (e.code === 'KeyC') this.dodgeEdge = true
     if (e.code === 'KeyQ') this.dashEdge = true
     if (e.code === 'KeyE') this.abilityEdge = true

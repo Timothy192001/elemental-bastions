@@ -146,6 +146,22 @@ const CSS = `
 .ebe-note.on{opacity:1;transition:none}
 .ebe-note.go{background:rgba(44,32,8,.92);border-color:#ffe08a;color:#fff0c4}
 .ebe-stam{display:flex;align-items:center;gap:8px;padding:4px 10px;border-radius:9px;background:var(--plate)}
+.ebe-row{display:flex;align-items:center;gap:8px}
+.ebe-pillar{position:relative;display:flex;align-items:center;gap:5px;height:19px;padding:0 9px 0 6px;border-radius:9px;overflow:hidden;background:var(--plate);box-shadow:inset 0 0 0 1px rgba(233,178,84,.6);color:#f4d49a;font-size:11px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.ebe-pillar[hidden],.ebe-els[hidden]{display:none}
+.ebe-pillar svg{position:relative;width:13px!important;height:13px!important;margin:0!important;flex:none;fill:currentColor;stroke:currentColor;stroke-width:1.5}
+.ebe-pillar span{position:relative}
+.ebe-pillar i{position:absolute;left:0;right:0;bottom:0;height:3px;transform-origin:0 50%;background:#e9b254}
+.ebe-pillar.cooling{color:#b7ab93;box-shadow:inset 0 0 0 1px rgba(255,246,224,.25)}
+.ebe-pillar.deny{color:#fff;background:rgba(140,30,18,.85);box-shadow:inset 0 0 0 1.5px #ff8a6b}
+.ebe-els .ebe-fire{--c:#ff9a5c}.ebe-els .ebe-air{--c:#cfe9ea}
+.ebe-els{display:flex;align-items:center;gap:6px;pointer-events:auto;margin-bottom:2px}
+.ebe-els button{min-width:58px;height:30px;padding:0 10px;border-radius:9px;border:0;color:var(--c);background:var(--plate);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--c) 60%,transparent);font:700 12px/1 system-ui,-apple-system,"Segoe UI",sans-serif;touch-action:none;cursor:pointer}
+.ebe-els button.pick{background:var(--c);color:var(--dark)}
+.ebe-ontouch .ebe-els{gap:5px}
+.ebe-ontouch .ebe-els button{min-width:50px;height:44px;padding:0 6px}
+.ebe-ontouch .ebe-els kbd{display:none!important}
+.ebe-ontouch .ebe-row{flex-wrap:wrap;justify-content:center;gap:5px}
 .ebe-stam span{letter-spacing:.09em;text-transform:uppercase;font-size:10px;color:#d8efbf}
 .ebe-stam div{position:relative;width:300px;height:9px;border-radius:5px;background:#3a362e;overflow:hidden}
 .ebe-stam i{position:absolute;inset:0;transform-origin:0 50%;background:linear-gradient(#c3f08c,#86cc55)}
@@ -295,7 +311,8 @@ body.eb-bend:not(.ebe-ontouch) #touch #pad>button{display:none!important}
 .ebe-ontouch .ebe-held b{display:block;font-size:19px;margin:0 0 2px}
 .ebe-ontouch .ebe-left div{width:110px}
 /* the tabs are where the Sound button and the kill feed sit: the first joins the row at the top, a duel needs no second */
-.ebe-ontouch #hud .ebc-feed{display:none!important}
+body.eb-bend.ebe-ontouch:not(.ebe-open) #hud .ebc-feed{display:none!important}
+body.ebe-open.ebe-ontouch.eb-bend #hud .ebc-feed{top:calc(max(8px,env(safe-area-inset-top)) + 58px)!important;left:max(10px,env(safe-area-inset-left))!important;right:auto!important;align-items:flex-start}
 .ebe-ontouch.eb-phone #hud #mute{top:max(6px,env(safe-area-inset-top));left:calc(50% + 74px);right:auto;height:36px;min-height:0;padding:0 11px;border-radius:18px;font-size:12px}
 /* the duel's bars keep clear of what stands beside them: on a phone the round clock would be under the row at the top
    and the foe's bar under the radar; a small window has the buttons on the left and the radar in the way */
@@ -329,7 +346,14 @@ body.eb-bend #crosshair{display:none}
 /* what makes no sense here: the usual element, skill, swap, dash, block, heavy and Surge buttons, the move wheel, the
    Storm and Challenge buttons, the controller's move strip and card, the vitals (the duel's bars show health) and the
    duel's empty Balance and Surge rows */
-body.eb-bend :is(#btn-block,#btn-dodge,#btn-dash,#btn-art,#btn-art2,#btn-swap,#ebb-heavy,#ebb-surge-btn,#ebu-block,#ebu-btn,#ebu-wheel,#ebz-btn,#ebz-moves,#ebb-challenge,#ebo-strip,#ebo-card,#vitals,#ebb-vit,#ebb-target,.ebd-bal,.ebd-surge){display:none!important}
+body.eb-bend :is(#btn-block,#btn-dodge,#btn-dash,#btn-art,#btn-art2,#btn-swap,#ebb-heavy,#ebu-block,#ebu-btn,#ebu-wheel,#ebz-moves,#ebo-strip,#ebo-card){display:none!important}
+body.eb-bend:not(.ebe-open) :is(#ebb-surge-btn,#ebz-btn,#ebb-challenge,#vitals,#ebb-vit,#ebb-target,.ebd-bal,.ebd-surge){display:none!important}
+/* every other mode has the health bar, the target, Surge and the Storm too; its Energy and flight rows are the stamina's now */
+body.ebe-open.eb-bend #vitals :is(.art,#trait){display:none!important}
+body.ebe-open.eb-bend:not(.eb-phone) #vitals{bottom:calc(max(10px,env(safe-area-inset-bottom)) + 104px);width:230px;min-width:0;box-sizing:border-box}
+body.ebe-open.eb-bend.ebe-ontouch :is(#ebb-surge-btn,#ebz-btn){right:calc(max(4px,env(safe-area-inset-right)) + 336*var(--ebe-u,1px))!important;width:56px;height:56px}
+body.ebe-open.eb-bend.ebe-ontouch #ebb-surge-btn{bottom:calc(max(4px,env(safe-area-inset-bottom)) + 112*var(--ebe-u,1px))}
+body.ebe-open.eb-bend.ebe-ontouch #ebz-btn{bottom:calc(max(4px,env(safe-area-inset-bottom)) + 176*var(--ebe-u,1px))}
 
 .ebe-shake{animation:ebe-no .26s linear}
 .ebe-pop .ebe-pic{animation:ebe-back .3s ease-out}
@@ -337,6 +361,22 @@ body.eb-bend :is(#btn-block,#btn-dodge,#btn-dash,#btn-art,#btn-art2,#btn-swap,#e
 @keyframes ebe-back{0%{filter:brightness(2.1);scale:1.25}}
 .ebe-calm,.ebe-calm *{animation:none!important;transition:none!important}
 `
+
+/** What the jump pillar's readout shows. */
+export interface PillarView {
+  /** seconds until another may rise, of how many; used: this airtime has had its one */
+  left: number
+  cooldown: number
+  used: boolean
+  /** presses refused so far, and why the last was */
+  denied: number
+  why: 'air' | 'cooldown' | 'high'
+}
+const PILLAR_WORDS: Record<PillarView['why'], string> = {
+  air: 'One pillar a jump: land first',
+  cooldown: 'The pillar is not ready yet',
+  high: 'Too high for a pillar',
+}
 
 /** Steps the cooldown ring moves in: finer cannot be seen, and each step redraws the button. */
 const RING_STEPS = 60
@@ -425,6 +465,12 @@ export class BendHud {
   private marked: HTMLElement | null = null
   private refitT = 0
   private refused = 0
+  private readonly els: HTMLElement
+  private readonly pillar: HTMLElement
+  private pillarShown = ''
+  private pillarNo = 0
+  private pillarNoT = 0
+  private elsShown = ''
   private lastNo: { id: BendMoveId | null; why: BendDeny } | null = null
 
   constructor(
@@ -444,7 +490,7 @@ export class BendHud {
     this.root = document.createElement('div')
     this.root.id = 'ebe-hud'
     this.root.hidden = true
-    this.root.innerHTML = `<div class="ebe-base"><div class="ebe-held" role="status" hidden><p></p><div class="ebe-left"><div><i></i></div><span></span></div></div><div class="ebe-note"></div><div class="ebe-stam"><span>Stamina</span><div><b></b><i></i><u></u><u></u><u></u></div></div><div class="ebe-strip">${this.kit.families.map(group).join('')}</div></div>`
+    this.root.innerHTML = `<div class="ebe-base"><div class="ebe-held" role="status" hidden><p></p><div class="ebe-left"><div><i></i></div><span></span></div></div><div class="ebe-note"></div><div class="ebe-els" hidden></div><div class="ebe-row"><div class="ebe-stam"><span>Stamina</span><div><b></b><i></i><u></u><u></u><u></u></div></div><div class="ebe-pillar" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 22 8 7l3-3 4 2 2 16zM3 22h18"/></svg><span></span><i></i></div></div><div class="ebe-strip">${this.kit.families.map(group).join('')}</div></div>`
     parent.appendChild(this.root)
     const q = (sel: string): HTMLElement => this.root.querySelector(sel) as HTMLElement
     this.strip = q('.ebe-strip')
@@ -453,6 +499,8 @@ export class BendHud {
     this.need = q('.ebe-stam b')
     this.note = q('.ebe-note')
     this.held = q('.ebe-held')
+    this.els = q('.ebe-els')
+    this.pillar = q('.ebe-pillar')
     this.heldText = q('.ebe-held p')
     this.heldFill = q('.ebe-left i')
     this.heldSec = q('.ebe-left span')
@@ -464,6 +512,7 @@ export class BendHud {
     // the phone's buttons, in the page's own touch layer beside Punch and Jump
     this.touch = document.createElement('div')
     this.touch.id = 'ebe-touch'
+    this.touch.hidden = true
     ;(document.getElementById('touch') ?? parent).appendChild(this.touch)
     this.tabs = this.kit.families.slice(0, 3).map((family, i) => {
       const own = thumbMoves(family)
@@ -525,7 +574,7 @@ export class BendHud {
   show(on: boolean): void {
     if (on === this.on) return
     this.on = on
-    this.root.hidden = !on
+    this.root.hidden = this.touch.hidden = !on
     document.body.classList.toggle('eb-bend', on)
     this.device = null
     this.lit = null
@@ -630,6 +679,65 @@ export class BendHud {
     this.deniedT = v.deniedT
     if (this.noT > 0 && (this.noT -= dt) <= 0) this.unmark()
     if (this.noteT > 0 && (this.noteT -= dt) <= 0) this.note.classList.remove('on')
+  }
+
+  /** Earth's jump pillar under the stamina's bar: ready, the seconds until it is, or why a press did nothing (null: another element). */
+  setPillar(v: PillarView | null, dt: number): void {
+    this.pillar.hidden = !v
+    if (!v) {
+      this.pillarNo = 0
+      return
+    }
+    if (v.denied > this.pillarNo) {
+      this.pillarNoT = NOTE_TIME
+      this.pillar.classList.remove('ebe-shake')
+      void this.pillar.offsetWidth
+      this.pillar.classList.add('ebe-shake')
+      this.note.textContent = PILLAR_WORDS[v.why]
+      this.note.classList.add('on')
+      this.note.classList.remove('go')
+      this.noteT = NOTE_TIME
+    }
+    this.pillarNo = v.denied
+    this.pillarNoT = Math.max(0, this.pillarNoT - dt)
+    const tenths = Math.ceil(v.left * 10)
+    const state = v.left > 0 ? 'cool' : v.used ? 'used' : 'ready'
+    const shown = `${state}${tenths}${this.pillarNoT > 0}`
+    if (shown === this.pillarShown) return
+    this.pillarShown = shown
+    this.pillar.classList.toggle('cooling', state !== 'ready')
+    this.pillar.classList.toggle('deny', this.pillarNoT > 0)
+    ;(this.pillar.querySelector('span') as HTMLElement).textContent = state === 'cool' ? `Pillar ${(tenths / 10).toFixed(1)} s` : state === 'used' ? 'Land first' : 'Pillar ready'
+    ;(this.pillar.querySelector('i') as HTMLElement).style.transform = `scaleX(${(1 - Math.min(1, v.left / Math.max(0.01, v.cooldown))).toFixed(3)})`
+  }
+
+  /** The Harmonist's four elements, the one in use lit; a tap (or its key) goes on to another. Null: a bender of one element. */
+  setElements(list: readonly { id: string; name: string }[] | null, now: string, pick: (id: string) => void): void {
+    const shown = list ? now : ''
+    if (shown === this.elsShown) return
+    this.elsShown = shown
+    this.els.hidden = !list
+    if (!list) return
+    if (!this.els.childElementCount) {
+      for (const e of list) {
+        const b = document.createElement('button')
+        b.type = 'button'
+        b.tabIndex = -1
+        b.className = `ebe-${e.id}`
+        b.dataset.el = e.id
+        b.textContent = e.name
+        b.addEventListener('pointerdown', (ev) => {
+          ev.preventDefault()
+          ev.stopPropagation()
+          pick(e.id)
+        })
+        this.els.appendChild(b)
+      }
+      const key = document.createElement('kbd')
+      key.textContent = 'Y'
+      this.els.appendChild(key)
+    }
+    for (const b of this.els.querySelectorAll<HTMLElement>('button')) b.classList.toggle('pick', b.dataset.el === now)
   }
 
   /** for the test hook */

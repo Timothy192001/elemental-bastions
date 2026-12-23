@@ -12,6 +12,7 @@
 
 import type { BendDeny } from './bending.ts'
 import { BEND_KITS, BEND_MOVES, FAMILY_NAME, familyMoves, stancesOf, type BendButtons, type BendFamily, type BendKitId, type BendMoveId, type BendStance } from './bending-moves.ts'
+import { PILLAR } from './move.ts'
 import { BUTTON, PAD_NAMES, type PadStyle } from './gamepad.ts'
 
 export type BendDevice = 'keys' | 'pad' | 'touch'
@@ -65,6 +66,8 @@ export function moveKeys(id: BendMoveId, stance: BendStance = KIT.stances[0]): s
 /** The other side of the element; and Block, held (the right mouse button does it too). */
 export const STANCE_KEY = 'Tab'
 export const BLOCK_KEY = 'KeyK'
+/** the Harmonist's next element (with Shift: the last one) */
+export const ELEMENT_KEY = 'KeyY'
 
 /** What a key says on a US keyboard ('KeyZ' = Z). `BendInput.keyCap` knows better where the browser tells the layout. */
 export function keyCap(code: string): string {
@@ -259,8 +262,16 @@ function blockWord(device: BendDevice, style: PadStyle): string {
   return device === 'touch' ? 'the Block button' : device === 'pad' ? PAD_NAMES[style].rt : 'K or the right mouse button'
 }
 
+/** What the "?" card also tells of outside Trial 2: the mode's goal, locking on, and the Harmonist's four elements. */
+export interface BendGuideOpen {
+  goal: string
+  lock: boolean
+  all: boolean
+}
+
 /** The "?" card in Trial 2: what to do, then every move with the button it is on. */
-export function bendGuide(device: BendDevice, style: PadStyle): [label: string, text: string][] {
+export function bendGuide(device: BendDevice, style: PadStyle, open: BendGuideOpen | null = null): [label: string, text: string][] {
+  const n = PAD_NAMES[style]
   const button = (id: BendMoveId): string => {
     if (device === 'keys') return keyCap(moveKeys(id)[0])
     if (device === 'touch') return id === 'dodge' ? 'always there' : FAMILY_NAME[BEND_MOVES[id].family]
@@ -268,13 +279,17 @@ export function bendGuide(device: BendDevice, style: PadStyle): [label: string, 
     return `${c.shoulder} + ${c.face}`
   }
   return [
-    ['Goal:', 'Knock the other bender out. A move costs stamina, and stamina comes back between moves.'],
+    ['Goal:', open?.goal ?? 'Knock the other bender out. A move costs stamina, and stamina comes back between moves.'],
     ['Controls:', bendHint(device, style)],
     ...KIT.order.map((id): [string, string] => [`${BEND_MOVES[id].name} (${button(id)}):`, BEND_MOVES[id].note]),
     [`${stanceNames().join(' and ')}:`, `Two sides of one element. ${stanceWord(device, style)} turns ${stanceNames().join(' to ')} and back${device === 'keys' ? ', and Q E R F T with it' : device === 'pad' ? `, and what ${PAD_NAMES[style].rb} holds with it` : ''}.`],
     ['Block:', `Hold ${blockWord(device, style)}: your element takes what comes from the front, and your stamina pays for it. Raised at the last moment it throws a blow off. What comes up under your feet goes past it.`],
     ['Walls:', 'With a wall of yours standing, press its button again: it goes at them.'],
-    ['In the air:', 'Jump twice to flip the way you push. Then Punch dives into the ground, and Jump held rides your element for as long as your stamina lasts.'],
+    ['Jump:', 'Once to jump, again in the air to go higher, a third time to flip the way you push: forward, back, left or right.'],
+    ['In the air:', 'After the second jump, Punch dives into the ground, and Jump held rides your element for as long as your stamina lasts.'],
+    ...(KIT.order.includes('splitstone') ? [['Pillar:', `The second jump raises a stone pillar under you: one a jump, one standing at a time, and ${PILLAR.cooldown} seconds before the next. The readout by your stamina says when.`] as [string, string]] : []),
+    ...(open?.lock ? [['Lock on:', device === 'touch' ? 'Tap a foe, tap the ground to let go; flick left or right to switch. Without it a move goes at whoever is in front of you.' : device === 'pad' ? `${n.up} locks on to a foe and lets go; flick the right stick to switch. Without it a move goes at whoever is in front of you.` : 'H or the middle mouse button; comma and period switch. Without it a move goes at whoever is in front of you.'] as [string, string]] : []),
+    ...(open?.all ? [['Elements:', device === 'touch' ? 'Tap an element over your stamina: its moves take the buttons.' : device === 'pad' ? `${n.right} goes on to the next element.` : 'Y goes on to the next element, Shift + Y back.'] as [string, string], ['Harmony Storm:', device === 'touch' ? 'The round Storm button, once your meter is full.' : device === 'pad' ? `${n.back}, once your meter is full.` : 'N, once your meter is full.'] as [string, string]] : []),
     ['Cover:', 'Walls stop what flies at them, yours and theirs alike, until they break. What runs along the ground goes under your own.'],
     ['Ice:', `${heldLine('ice', device, style)}.`],
   ]
@@ -304,6 +319,8 @@ export interface BendHost {
   bending: boolean
   /** hears the controller each time Input reads it in a fight, real or the test hook's; `moved` = a stick is pushed */
   bendPad: ((down: readonly boolean[], prev: readonly boolean[], moved: boolean) => BendPadHolds) | null
+  /** whether Block is held now */
+  bendBlock?: (() => boolean) | null
   /** a controller was the last thing used */
   padActive: boolean
 }
@@ -344,8 +361,13 @@ export class BendInput {
   caught = false
   /** what the last group's buttons bend now (the runner keeps it the same as the fighter's own) */
   stance: BendStance = 'earth'
+  /** the Harmonist: Y (D-pad right / left, the round chips on a phone) goes on to the next element */
+  all = false
+  private step: 1 | -1 | 0 = 0
   /** the phone's Block button is under a finger (bending-hud.ts) */
   blockTouch = false
+  /** the test hook `hold({ block: true })` */
+  blockHeld = false
   private rightDown = false
   private kDown = false
   private padBlock = false
@@ -363,6 +385,7 @@ export class BendInput {
     if (host) {
       host.bending = on
       host.bendPad = on ? this.onPad : null
+      host.bendBlock = on ? () => this.blocking : null
     }
     this.queue.length = 0
     this.pad = newBendPad()
@@ -409,9 +432,20 @@ export class BendInput {
     if (this.on && KIT.stances.includes(s)) this.stance = s
   }
 
+  /** The Harmonist asks for the next (or the last) element. */
+  askElement(step: 1 | -1): void {
+    if (this.on && this.all) this.step = step
+  }
+
+  takeElement(): 1 | -1 | 0 {
+    const s = this.step
+    this.step = 0
+    return s
+  }
+
   /** Block is being held, on whatever it is held. */
   get blocking(): boolean {
-    return this.on && (this.rightDown || this.kDown || this.padBlock || this.blockTouch)
+    return this.on && (this.rightDown || this.kDown || this.padBlock || this.blockTouch || this.blockHeld)
   }
 
   /** The presses since the last call, in order. Once per game step; empties the queue. */
@@ -447,7 +481,7 @@ export class BendInput {
   }
 
   private letGo = (): void => {
-    this.rightDown = this.kDown = this.padBlock = this.blockTouch = false
+    this.rightDown = this.kDown = this.padBlock = this.blockTouch = this.blockHeld = false
   }
 
   private add(what: BendMoveId | 'punch' | 'jump'): void {
@@ -475,6 +509,7 @@ export class BendInput {
       return
     }
     if (e.repeat) return
+    if (e.code === ELEMENT_KEY) this.askElement(e.shiftKey ? -1 : 1)
     if (e.code === BLOCK_KEY) this.kDown = true
     if (e.code === 'KeyJ') this.add('punch')
     else if (e.code === 'Space') this.add('jump')
@@ -507,6 +542,7 @@ export class BendInput {
     if (moved || down.some((d, i) => d && !prev[i])) this.last = 'pad'
     const st = stepBendPad(this.pad, down, prev, this.caught, this.stance)
     if (st.stance) this.toggleStance()
+    if (down[BUTTON.right] && !prev[BUTTON.right]) this.askElement(1)
     for (const id of st.moves) this.push(id)
     this.padBlock = st.blockHeld
     if (st.punch) this.add('punch')
