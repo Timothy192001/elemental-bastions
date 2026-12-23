@@ -15,7 +15,10 @@ for (let i = 1; i < DIFFICULTY_ORDER.length; i++) {
   assert.ok(!('damage' in b))
 }
 assert.equal(normalizeDifficulty('shogun'), 'shogun')
-assert.equal(normalizeDifficulty('easy'), 'samurai')
+assert.equal(normalizeDifficulty('easy'), 'recruit')
+assert.equal(normalizeDifficulty('hard'), 'shogun')
+assert.equal(normalizeDifficulty('master'), 'master')
+assert.equal(normalizeDifficulty('nonsense'), 'samurai')
 assert.equal(normalizeDifficulty(undefined), 'samurai')
 assert.equal(reactionTime(SKILL.samurai, 0), SKILL.samurai.react)
 

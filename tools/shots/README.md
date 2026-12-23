@@ -88,3 +88,5 @@ Tips:
 - `combo.cjs`: the punch and kick chains in every mode (against `dist/`): the five blows in order, kicks where they belong, the
   element's marks and particles on each, the counter and its place on screen, the others' chains, no shader made in the match.
   `MODES=trial2,siege ELS=earth,water,fire,air PHONE=1 SECOND=1 SHOTS=<folder>`.
+- `bot-fight.cjs`: what the bots do about the player's bending (against `dist/`), counted at two levels: `MODES=duel,siege EL=earth
+  FOE=air LEVELS=recruit,master SECONDS=30`. `setup-skill.cjs`: the four enemy skill levels fit in every mode's setup (`npm start` first).

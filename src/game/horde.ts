@@ -91,6 +91,7 @@ export const HORDE_SKILL: Record<Difficulty, { damage: number; spread: number; t
   recruit: { damage: 0.6, spread: 2.2, tokens: 3, reaction: 0.6 },
   samurai: { damage: 1, spread: 1, tokens: 4, reaction: 0.35 },
   shogun: { damage: 1.35, spread: 0.6, tokens: 5, reaction: 0.2 },
+  master: { damage: 1.5, spread: 0.5, tokens: 6, reaction: 0.17 },
 }
 
 /** Someone the horde fights (the player, the war band). `y` is the feet's world height. */

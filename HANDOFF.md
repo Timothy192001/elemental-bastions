@@ -2,7 +2,9 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Latest (23 Dec 2026, cloud session): five-hit punch and kick chains with the element behind every blow, for everybody in every mode**, on the same branch and pull request (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-five-hit-chains`.
+> **Latest (23 Dec 2026, cloud session): opponents that fight like benders, and four levels of enemy skill (Easy / Medium / Hard / Master)**, on the branch `claude/admiring-lamport-5xj1u2`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-bender-minds`.
+>
+> **Before that (23 Dec 2026, cloud session): five-hit punch and kick chains with the element behind every blow, for everybody in every mode**, on the same branch and pull request (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-five-hit-chains`.
 >
 > **Before that (23 Dec 2026, cloud session): one control scheme, one way of moving, in every mode**, on the branch `claude/elegant-wozniak-m9g6lu`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-one-control-scheme`.
 >
@@ -36,6 +38,13 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-23 — Opponents that fight like benders (branch `claude/admiring-lamport-5xj1u2`).**
+  - **They see your bending in every mode.** Since the player bends by Trial 2's rules everywhere, the bots of the other modes had not reacted to it at all. Now they guard, dodge, put a wall up, jump or flip, each after its reaction time and only some of the time (`bot-react.ts`). They go in when you have spent a move on nothing, and catch themselves when thrown into the air.
+  - **Each element has its own way** (`fight-style.ts`), in every mode and Trial 2 and Online's bots: Earth guards and walls, Water keeps the middle distance, Fire presses with short pauses and long chains, Air dodges and leaps.
+  - **Four levels:** Easy, Medium (the usual), Hard, Master; old saved setups keep theirs. Levels change eyes, timing and choices of the fighters, never their damage or health (Last Stand's and Fortress Siege's hordes grow with the level as before). Nobody answers everything, and every big move leaves its maker open for a moment.
+  - **Fixed on the way:** bots could not fly any more (a line of the Trial's stood between an `if` and its `else`).
+  - **Balance** (computer against itself, Medium, 120 rounds a pairing): no element wins more than 62% against another; Master beats Hard in 61-71%. Simulated only; nobody has played it by hand yet.
+  - **Check:** `tools/shots/bot-fight.cjs`, `tools/shots/setup-skill.cjs`.
 - **2026-12-23 — Five-hit punch and kick chains, and the element behind every blow (same branch; Tim: "one more core combat upgrade").** Picture: `docs/combat/chains.jpg` (a row per element, the five blows).
   - **Chains:** tap or hold Punch: five blows an element, character-forge's kicks among them, a finisher at the end; damage per second as before (`combo.ts`). A blow that lands stops the moment: a kick longer than a fist, the finisher longest.
   - **Everybody:** the player in every mode, bots (longer with their skill, up to five for Shogun), Trial 2's foe (stays on you while its chain runs; `bending-ai.ts` `chaining`), and Online 1v1 (the server's own blows; the flat picture draws each as a sweep in the element's colour).

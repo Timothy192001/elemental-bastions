@@ -148,6 +148,11 @@ h1 { font-size: 46px; line-height: 0.95; }
   .ebq-pair .ebq-row { flex-wrap: nowrap; gap: 4px; }
   .ebq-pair .ebq-opt { padding-inline: 2px; font-size: 13px; }
   .ebq-pair:has([data-row="map"]) { grid-template-columns: 4fr 5fr; }
+  /* four levels of enemy skill: the longer names (Medium, Master) take the room they need */
+  .ebq-pair:has([data-row="skill"]) { grid-template-columns: 4fr 5fr; }
+  .ebq-pair > [hidden] + div:has([data-row="skill"]) { grid-column: 1 / -1; }
+  .ebq-pair [data-row="skill"] .ebq-opt { flex: 1 1 auto; font-size: 12px; }
+  .ebq-pair [data-row="weather"] .ebq-opt { flex: 1 1 auto; font-size: 12px; padding-inline: 1px; }
 }
 /* look plan Step 84: each map's preview behind its name, darkened at the foot so the name reads */
 .ebq-map { min-height: 64px; align-content: end; background: linear-gradient(rgba(10, 8, 6, 0.05), rgba(10, 8, 6, 0.78)), var(--pv) center / cover no-repeat, #1c1812; text-shadow: 0 1px 3px #000; }

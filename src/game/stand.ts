@@ -9,7 +9,7 @@ export const STAND = {
   /** Enemies in each wave (Samurai skill). */
   waves: [12, 18, 25, 32, 40, 50, 60, 72, 85, 100] as readonly number[],
   /** Wave size by enemy skill. */
-  skillK: { recruit: 0.7, samurai: 1, shogun: 1.25 } as Record<Difficulty, number>,
+  skillK: { recruit: 0.7, samurai: 1, shogun: 1.25, master: 1.4 } as Record<Difficulty, number>,
   /** Seconds before the first wave, and between waves. */
   firstBreak: 12,
   break: 20,

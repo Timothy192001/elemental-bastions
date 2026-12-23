@@ -80,7 +80,7 @@ import { Soundscape } from './soundscape.ts'
 import { Posts, type PostUnit, type PostView } from './posts.ts'
 import { CONQUEST_POSTS, pickPost, spawnPost, startOwners, startTickets } from './conquest.ts'
 import { PostVisuals } from './post-visuals.ts'
-import { BOT_MOVE, SKILL, comboLength, dodgeShot, guardPlan, normalizeDifficulty, pickRivalCore, strafePick, wantsFlight, wanderAngle, type Difficulty, type Skill } from './bot-skill.ts'
+import { BOT_MOVE, SKILL, comboLength, dodgeShot, guardPlan, isExpert, normalizeDifficulty, pickRivalCore, strafePick, wantsFlight, wanderAngle, type Difficulty, type Skill } from './bot-skill.ts'
 import { PerfGovernor } from './perf.ts'
 import { PostFX } from './post.ts'
 import { openProgress, recordEvent } from './progress.ts'
@@ -285,6 +285,8 @@ import { ASSIST, HIT_STOP, pickEnder } from './assist.ts' // combat-depth 16
 import { EVADE, SHED, botSheds, perfectDodge, shedSpot } from './evade.ts' // combat-depth 7, 8
 import { EvadeVisuals } from './evade-visuals.ts' // combat-depth 7
 import { BOT_COMBAT, backsOff, guardKind, guardPress, botSurge } from './bot-combat.ts' // combat-depth 9
+import { STYLE, styledSkill, wantsWall } from './fight-style.ts'
+import { answerTo, keepAway, newEyes, spentFor, spot, wantsPunish, READ, READ_SKILL, type BendField, type Eyes } from './bot-react.ts'
 import { botHeavy, type BotHeavyKind } from './bot-combat.ts' // combat-depth 17
 import { AURA, applyAura, applyWorld, auraFor, makeAura, stepAura, worldAura, type AuraState } from './aura.ts' // combat-depth 18
 import { lastBreathDone, lastBreathReady, makeLastBreath, type LastBreathState } from './surge.ts' // combat-depth 27
@@ -690,6 +692,19 @@ interface BotAct {
   flyThinkT: number
   flyUntil: number
   flyJumpT: number
+  /** the player's bending (bot-react.ts): what it has seen, the way a guard faces and until when, a jump, a flip and a
+   * wall to come (at; -1 none), going in on a missed move until, when it was thrown into the air (-1: it is not), and
+   * how far it keeps off after this chain (0..1) */
+  eyes: Eyes
+  faceX: number
+  faceZ: number
+  faceUntil: number
+  jumpAt: number
+  flipAt: number
+  wallAt: number
+  punishUntil: number
+  airAt: number
+  apart: number
 }
 
 interface BotMind {
@@ -952,19 +967,21 @@ export class Game {
   private ambience = new Soundscape()
   // bot skill for this match (MASTER_PLAN 5.1) and each bot's planned moves
   private skill: Skill = SKILL.samurai
-  /** Bot skill for one fighter: Last Stand's ally heroes (9.3) fight at Samurai whatever the enemy skill. */
-  /** The skill level name a bot plays at (Step 53's movement table). */
+  /** The skill level a bot plays at: Last Stand's ally heroes (9.3) fight at Samurai whatever the enemy skill. */
   private levelOf(f: Fighter): Difficulty {
-    const sk = this.skillOf(f)
-    return sk === SKILL.shogun ? 'shogun' : sk === SKILL.recruit ? 'recruit' : 'samurai'
+    if (f.hero) return 'samurai'
+    // combat-depth 32: rivals fight at shogun skill (and warlords; at Master, both at that)
+    return this.level !== 'master' && (f.legion === 'warlord' || this.rival?.f === f) ? 'shogun' : this.level
   }
+  /** ... and its numbers, as its element fights (fight-style.ts). */
   private skillOf(f: Fighter): Skill {
-    return f.hero ? SKILL.samurai : f.legion === 'warlord' || this.rival?.f === f ? SKILL.shogun : this.skill // combat-depth 32: rivals fight at shogun skill
+    return styledSkill(this.levelOf(f), f.bendEl)
   }
+  private level: Difficulty = 'samurai'
   private retreatTuning: BrainTuning = { ...BRAIN, retreatBelow: SKILL.samurai.retreatBelow }
   private acts = new WeakMap<Fighter, BotAct>()
   /** Counts for the test hook `botSkill()`. */
-  private botStats = { guards: 0, blocks: 0, parries: 0, dodges: 0, flights: 0, chains: 0, swings: 0, heals: 0 }
+  private botStats = { guards: 0, blocks: 0, parries: 0, dodges: 0, flights: 0, seen: 0, walls: 0, jumps: 0, punishes: 0, catches: 0, chains: 0, swings: 0, heals: 0 }
   private botIntent: MoveIntent = { wantX: 0, wantZ: 0, jump: false, dodge: false, faceX: 0, faceZ: 1 }
   private musicWanted = false
   private musicStarted = false
@@ -2319,9 +2336,12 @@ export class Game {
     this.armyK = armyScale(this.armyCap, baseMode)
     this.mode = { ...baseMode, bots: scaledBots(baseMode, this.armyK) }
     if ((this.mode.id === 'stand' || this.mode.id === 'assault') && this.warmed) void this.warmLegion()
-    this.skill = SKILL[normalizeDifficulty(this.setup.difficulty)]
+    this.level = normalizeDifficulty(this.setup.difficulty)
+    this.skill = SKILL[this.level]
     this.retreatTuning = { ...BRAIN, retreatBelow: this.skill.retreatBelow }
     this.acts = new WeakMap()
+    this.missedAt = -9
+    this.bendField = null
     for (const k of Object.keys(this.botStats) as (keyof typeof this.botStats)[]) this.botStats[k] = 0
     this.setWeather(pickWeather(normalizeWeather(this.setup.weather), Math.random()))
     this.clearDynamics()
@@ -4164,6 +4184,7 @@ export class Game {
   }
 
   private updateFighters(dt: number): void {
+    this.bendField = this.openBend?.field ?? null
     this.fillFighterGrid()
     // Step 54.3: where the fallen lie (soldiers step round them); at most BODY_MAX
     let nb = 0
@@ -4495,8 +4516,17 @@ export class Game {
         if (want) {
           it.wantX = want.x
           it.wantZ = want.z
-        } else if (beat) {
+        } else if (beat || (foeNear && act.punishUntil > this.matchTime)) {
           // stepping in: straight at the foe (the usual chase)
+        } else if (foeNear && point && this.keepsAway(f, act, pd)) {
+          // between two chains it stands off as its element does (fight-style.ts), and circles there
+          const ux = (f.x - point.x) / (pd || 1)
+          const uz = (f.z - point.z) / (pd || 1)
+          const st = STYLE[f.bendEl]
+          const back = Math.max(-1, Math.min(1, keepAway(st, f.reach, f.cooldown, act.apart) - pd)) * f.speed * 0.7
+          const round = (f.strafeSide || (f.id % 2 ? 1 : -1)) * f.speed * BOT_MOVE.pace * st.pace
+          it.wantX = ux * back - uz * round
+          it.wantZ = uz * back + ux * round
         } else if (foeNear && point && f.strafeSide !== 0 && pd < f.reach + BOT_MOVE.band + 0.5) {
           // the tangent round the foe, holding the distance (the player's circle-strafe, lockon.ts)
           const ux = (f.x - point.x) / (pd || 1)
@@ -4529,9 +4559,11 @@ export class Game {
         it.flight = f.figure.anim && !beat ? FLIGHT[f.faction] : null // no flying in the Trial
         it.faceX = Math.sin(f.yaw)
         it.faceZ = Math.cos(f.yaw)
-        if (!stunned) this.botMoves(f, act, it, point ?? dest, dt)
-        if (beat && it.flight === null && f.mv.flying) stopFlight(f.mv)
-        else stopFlight(f.mv)
+        if (stunned || (beat && f.mv.flying)) stopFlight(f.mv)
+        if (!stunned) {
+          this.botMoves(f, act, it, point ?? dest, dt)
+          this.botReads(f, act, it)
+        }
         stepMove(f.mv, it, dt)
         this.tellWish(f, it, false)
         this.classDodge(f)
@@ -4553,7 +4585,7 @@ export class Game {
         // Look where you run until the target is close, then square up to it.
         const bsp = Math.hypot(vx, vz)
         const near = point ? Math.hypot(point.x - f.x, point.z - f.z) < f.reach + 3 : false
-        const face = !near && bsp > 0.8 ? Math.atan2(vx, vz) : Math.atan2(aim.x - f.x, aim.z - f.z)
+        const face = f.grd.holding && act.faceUntil > this.matchTime ? Math.atan2(act.faceX, act.faceZ) : !near && bsp > 0.8 ? Math.atan2(vx, vz) : Math.atan2(aim.x - f.x, aim.z - f.z)
         f.yaw = turnToward(f.yaw, face, dt, 7, 8)
         f.moving = Math.min(1, Math.hypot(vx, vz) / Math.max(0.1, f.speed))
         f.lean = 0
@@ -6180,7 +6212,12 @@ export class Game {
     // its own wall has stood a while and they are in front of it: now and then it is sent off
     if (this.kit.wallUp(f.id) > 1.2 && best > 3 && best < 11 && Math.random() < 0.35 && this.botKit(f, target, 'wall')) return
     if (f.kitCd <= 0 && this.kit.live() < BOT_KIT.live && (!f.legion || f.legion === 'warlord')) {
-      const move = botKit(f.bendEl, best, f.hp / f.maxHp, Math.random())
+      let move = botKit(f.bendEl, best, f.hp / f.maxHp, Math.random())
+      // how readily it goes behind a wall is its element's own (fight-style.ts)
+      if (move === 'wall' || (best < 6 && (move !== 'utility' || (f.bendEl === 'earth' && Math.random() < 0.5)))) {
+        if (wantsWall(f.bendEl, f.hp / f.maxHp, Math.random())) move = 'wall'
+        else if (move === 'wall') move = null
+      }
       if (move && this.botKit(f, target, move)) return
     }
     // an element technique when one is ready and suits the distance (MASTER_PLAN 8.5)
@@ -6221,7 +6258,7 @@ export class Game {
     }
     f.castFaceT = move === 'control' && el === 'fire' ? KIT.lightning.windup + 0.2 : 0.5
     f.bendCd = Math.max(f.bendCd, KIT.busy[move])
-    const pace = this.skill.bendThink / SKILL.samurai.bendThink
+    const pace = this.skillOf(f).bendThink / SKILL.samurai.bendThink
     f.kitCd = botKitWait(!!f.figure.anim, pace, Math.random())
     this.botKits++
     return true
@@ -8066,7 +8103,7 @@ export class Game {
       const lights = act.comboLeft > 0 ? act.comboLen - act.comboLeft : 0
       const tgt = this.minds.get(f)?.target ?? null
       // combat-depth 24-27: Surge first (same meter and rules as the player)
-      const spend = tgt ? botSurge(this.skillName(f) as keyof typeof BOT_COMBAT, segments(this.surgeOf(f)), this.breathReady(f), Math.hypot(tgt.x - f.x, tgt.z - f.z), Math.random()) : null
+      const spend = tgt ? botSurge(this.skillName(f), segments(this.surgeOf(f)), this.breathReady(f), Math.hypot(tgt.x - f.x, tgt.z - f.z), Math.random()) : null
       if (spend === 'lastBreath' && this.startUlt(f, 'lastBreath')) {
         act.comboLeft = 0
         f.cooldown = f.period * 2
@@ -8082,7 +8119,7 @@ export class Game {
         f.cooldown = f.period * 1.5
         return
       }
-      const plan = botHeavy(this.skillName(f) as keyof typeof BOT_COMBAT, lights, act.comboLeft === 1, tgt ? { cls: tgt.cls, blocking: tgt.grd.holding } : null, Math.random(), Math.random())
+      const plan = botHeavy(this.skillName(f), lights, act.comboLeft === 1, tgt ? { cls: tgt.cls, blocking: tgt.grd.holding } : null, Math.random(), Math.random())
       if (plan) {
         this.botStartHeavy(f, plan.kind, plan.hold, tgt)
         act.comboLeft = 0
@@ -8107,6 +8144,7 @@ export class Game {
       this.botStats.swings++
       if (this.trialBeat && f === this.duelFoe) this.trialStats.swings++
       act.comboLeft--
+      if (act.comboLeft <= 0) act.apart = Math.random()
       if (this.labDummy?.id !== f.id) f.swingStep = chainStep(act.comboLen, act.comboLeft)
       const gap = f.period * BOT_CHAIN_GAP
       f.cooldown = act.comboLeft > 0 ? gap : f.period * act.comboLen - gap * (act.comboLen - 1)
@@ -8185,8 +8223,7 @@ export class Game {
   }
   private stepIns = 0
   private stepInShare(f: Fighter): number {
-    const sk = this.skillOf(f)
-    return sk === SKILL.shogun ? STEP_IN.bot.shogun : sk === SKILL.recruit ? STEP_IN.bot.recruit : STEP_IN.bot.samurai
+    return STEP_IN.bot[this.levelOf(f)]
   }
 
   // Conquest set-up for a new match (nothing in other modes).
@@ -8291,7 +8328,7 @@ export class Game {
   private botAct(f: Fighter): BotAct {
     let a = this.acts.get(f)
     if (!a) {
-      a = { pressAt: -1, releaseAt: -1, comboLeft: 0, comboLen: 1, dodgeX: 0, dodgeZ: 0, dodgeAt: -1, scanT: Math.random() * 0.1, flyThinkT: 1 + Math.random(), flyUntil: -1, flyJumpT: -1 }
+      a = { pressAt: -1, releaseAt: -1, comboLeft: 0, comboLen: 1, dodgeX: 0, dodgeZ: 0, dodgeAt: -1, scanT: Math.random() * 0.1, flyThinkT: 1 + Math.random(), flyUntil: -1, flyJumpT: -1, eyes: newEyes(), faceX: 0, faceZ: 1, faceUntil: -1, jumpAt: -1, flipAt: -1, wallAt: -1, punishUntil: -1, airAt: -1, apart: Math.random() }
       this.acts.set(f, a)
     }
     return a
@@ -8433,6 +8470,100 @@ export class Game {
     }
   }
 
+  /** Between two chains, with the player or a captain in front of it: this bot stands off (a duel's own rhythm aside). */
+  private keepsAway(f: Fighter, act: BotAct, d: number): boolean {
+    if (act.comboLeft > 0 || (f.legion && f.legion !== 'warlord') || this.labDummy) return false
+    const t = this.minds.get(f)?.target
+    if (!t?.alive || (t.role !== 'player' && !this.isBotCaptain(f))) return false
+    const keep = keepAway(STYLE[f.bendEl], f.reach, f.cooldown, act.apart)
+    return keep > 0 && d < keep + 1.5
+  }
+
+  /** What a bot sees of the player's bending and does about it (bot-react.ts), and getting out of the air again. */
+  private botReads(f: Fighter, act: BotAct, it: MoveIntent): void {
+    const now = this.matchTime
+    const st = STYLE[f.bendEl]
+    // thrown up by a blow: catch itself, the light-footed with a flip on top
+    if (f.mv.grounded || f.mv.flying || act.flyUntil > now) act.airAt = -1
+    else if (act.airAt < 0 && act.jumpAt < 0 && act.flipAt < 0 && f.mv.y > READ.air) {
+      act.airAt = now
+      if (Math.random() < READ_SKILL[this.levelOf(f)].recover) {
+        act.jumpAt = now + this.skillOf(f).react
+        act.flipAt = st.hop > 1.5 ? act.jumpAt + 0.3 : -1
+        act.dodgeX = Math.cos(f.yaw) * (f.strafeSide || 1)
+        act.dodgeZ = -Math.sin(f.yaw) * (f.strafeSide || 1)
+        this.botStats.catches++
+      }
+    }
+    if (act.jumpAt >= 0 && now >= act.jumpAt) {
+      act.jumpAt = -1
+      act.airAt = now
+      it.jump = true
+      it.jumpHeld = false
+    } else if (act.flipAt >= 0 && now >= act.flipAt) {
+      act.flipAt = -1
+      if (!f.mv.grounded) {
+        it.jump = true
+        it.flip = f.strafeSide < 0 ? 'left' : 'right'
+        it.wantX = act.dodgeX * f.speed
+        it.wantZ = act.dodgeZ * f.speed
+      }
+    }
+    const p = this.player()
+    const field = this.bendField
+    if (!p?.alive || !this.foe(f.faction, p.faction)) return
+    const d = Math.hypot(p.x - f.x, p.z - f.z)
+    if (act.wallAt >= 0 && now >= act.wallAt) {
+      act.wallAt = -1
+      if (f.mv.grounded && f.swing < 0 && f.kitCd <= 0 && this.kit.wallUp(f.id) < 0 && this.botKit(f, p, 'wall')) this.botStats.walls++
+    }
+    // the player has spent a big move, a heavy or the end of a chain on nothing: in, before they are ready again
+    if (d < f.reach + READ.punish.past && this.minds.get(f)?.target === p) {
+      const hv = this.depth ? this.heavies.get(p.id) : undefined
+      const bend = field ? spentFor(field.who.bend) : 0
+      const [held, serial] = bend > 0 ? [bend, field!.who.bend.serial] : hv?.phase === 'recover' ? [0.4, -2 - this.heavyPressAt] : [this.missedAt + 0.6 - now, -1e6 - this.missedAt]
+      if (wantsPunish(this.levelOf(f), act.eyes, serial, held, d, f.reach, Math.random())) {
+        act.punishUntil = now + 0.7
+        act.comboLeft = 0
+        f.cooldown = Math.min(f.cooldown, this.skillOf(f).react * 0.6)
+        if (this.trialBeat && f === this.duelFoe) this.trialWhiff = true
+        this.botStats.punishes++
+      }
+    }
+    if (!field || now < act.releaseAt || act.dodgeAt >= 0 || act.jumpAt >= 0 || act.wallAt >= 0 || isDodging(f.mv)) return
+    const g = spot(field, { x: f.x, z: f.z, vx: f.mv.vx, vz: f.mv.vz }, f.id, act.eyes, now)
+    if (!g) return
+    this.botStats.seen++
+    const can = {
+      captain: this.isBotCaptain(f) || f === this.duelFoe,
+      dodge: f.mv.dodgeCd <= 0,
+      jump: f.mv.grounded,
+      wall: f.mv.grounded && f.kitCd <= 0 && this.kit.live() < BOT_KIT.live && this.kit.wallUp(f.id) < 0 && (!f.legion || f.legion === 'warlord'),
+    }
+    const a = answerTo(g, can, this.skillOf(f), this.botCombat(f), st, Math.random)
+    if (!a) return
+    if (a.kind === 'guard') {
+      act.pressAt = now + a.at
+      act.releaseAt = act.faceUntil = now + a.until
+      act.faceX = a.x
+      act.faceZ = a.z
+      this.botStats.guards++
+    } else if (a.kind === 'wall') act.wallAt = now + a.at
+    else {
+      act.dodgeX = a.x
+      act.dodgeZ = a.z
+      if (a.kind === 'dodge') act.dodgeAt = now + a.at
+      else {
+        act.jumpAt = now + a.at
+        act.flipAt = a.flip ? act.jumpAt + 0.28 : -1
+        this.botStats.jumps++
+      }
+    }
+  }
+  /** the player's bending this tick (null: none, or Trial 2's), and when the last blow of a chain of theirs hit nothing */
+  private bendField: BendField | null = null
+  private missedAt = -9
+
   private aiWantsSwing(f: Fighter): boolean {
     if (this.trialBeat && f === this.duelFoe && !beatSwings(this.trialBeat)) return false
     const mind = this.minds.get(f)
@@ -8527,6 +8658,7 @@ export class Game {
       landed += res.hits
     }
     f.damage = baseDamage
+    if (f.role === 'player' && finisher && landed === 0) this.missedAt = this.matchTime
     return landed
   }
 
@@ -10459,8 +10591,7 @@ export class Game {
 
   private standSkill(f: Fighter): StandSkill {
     if (this.rival?.f === f) return 'rival'
-    const k = this.skillName(f)
-    return k === 'recruit' || k === 'shogun' ? k : 'samurai'
+    return this.levelOf(f)
   }
 
   /** the foe a challenge would go to now, or null */
@@ -10674,7 +10805,7 @@ export class Game {
       kind = Math.random() < 0.5 ? 'sweep' : 'grab'
       name = PERIL_NAME[`warlord-${kind}`]
       cd = PERIL.cooldown.warlord
-    } else if (this.isBotCaptain(f) && this.skillName(f) === 'shogun') {
+    } else if (this.isBotCaptain(f) && isExpert(this.levelOf(f))) {
       kind = CAPTAIN_PERIL[f.bendEl]
       name = PERIL_NAME[`captain-${f.bendEl}`]
     }
@@ -12402,13 +12533,12 @@ export class Game {
 
   /** combat-depth 9: the bot's combat numbers for its skill */
   private botCombat(f: Fighter) {
-    return BOT_COMBAT[this.skillName(f) as keyof typeof BOT_COMBAT] ?? BOT_COMBAT.samurai
+    return BOT_COMBAT[this.skillName(f)]
   }
 
-  /** combat-depth 8: the bot skill's name (recruit / samurai / shogun) */
-  private skillName(f: Fighter): string {
-    const sk = this.skillOf(f)
-    return (Object.keys(SKILL) as (keyof typeof SKILL)[]).find((k) => SKILL[k] === sk) ?? 'samurai'
+  /** combat-depth 8: the bot skill's name */
+  private skillName(f: Fighter): Difficulty {
+    return this.levelOf(f)
   }
 
   /** combat-depth 8: in hit-stun = staggered (not broken) or hit in the last 0.4 s */
@@ -13056,8 +13186,8 @@ export class Game {
   private lightningRedirect(v: Fighter, c: Fighter): { to: Fighter | null; damage: number } | undefined {
     if (!this.depth || !v.alive || 'hordeI' in v || !this.foe(v.faction, c.faction)) return undefined
     const airborne = !v.mv.grounded && v.mv.y > 0.3
-    const sinceHeavy = v.role === 'player' ? this.matchTime - this.heavyPressAt : (this.isBotCaptain(v) && v.bendEl === 'fire' && Math.random() < BOT_COMBAT[this.skillName(v) as keyof typeof BOT_COMBAT].perfectParry ? 0 : 99)
-    const shogun = v.role !== 'player' && this.skillName(v) === 'shogun'
+    const sinceHeavy = v.role === 'player' ? this.matchTime - this.heavyPressAt : (this.isBotCaptain(v) && v.bendEl === 'fire' && Math.random() < BOT_COMBAT[this.skillName(v)].perfectParry ? 0 : 99)
+    const shogun = v.role !== 'player' && isExpert(this.levelOf(v))
     if (!canRedirect(airborne, sinceHeavy, v.bendEl, shogun, Math.random())) return undefined
     const foes = this.fighters.filter((o) => o.alive && this.foe(o.faction, v.faction))
     // the bolt goes back the way it came: aim along catcher -> caster (the catcher may be facing anywhere mid-jump)
@@ -16949,7 +17079,7 @@ export class Game {
           const bots = self.fighters.filter((f) => f.alive && f.role !== 'player')
           const at = (f: Fighter) => ({ x: f.x, y: heightAt(f.x, f.z) + f.mv.y, z: f.z, faction: f.faction })
           return {
-            difficulty: self.setup.difficulty,
+            difficulty: self.level,
             circling: bots.filter((f) => f.strafeSide !== 0).length,
             sliding: bots.filter((f) => isSliding(f.mv)).length,
             ...self.botStats,

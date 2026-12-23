@@ -67,7 +67,7 @@ export const PERIL = {
   /** seconds between one fighter's perils (bots) */
   cooldown: { brute: 9, captain: 8, warlord: 7, rival: 6 } as Record<string, number>,
   /** how often a bot victim finds the right answer, by skill */
-  botAnswer: { recruit: 0.2, samurai: 0.45, shogun: 0.7 } as Record<string, number>,
+  botAnswer: { recruit: 0.2, samurai: 0.45, shogun: 0.7, master: 0.8 } as Record<string, number>,
   /** the dodge counts as "forward" / "sideways" by its direction against the line to the attacker */
   forwardDot: 0.5,
   sideDot: 0.6,
@@ -125,10 +125,10 @@ export function perilAnswer(kind: PerilKind): 'jump' | 'sidestep' {
 }
 
 /** Attack tokens (D10): how many melee attackers may start a swing on the player at once. */
-export const TOKENS = { recruit: 1, samurai: 2, shogun: 3, hold: 0.9, ringMin: 3, ringMax: 5 } as const
+export const TOKENS = { recruit: 1, samurai: 2, shogun: 3, master: 3, hold: 0.9, ringMin: 3, ringMax: 5 } as const
 
 export function tokenCap(skill: string): number {
-  return skill === 'recruit' ? TOKENS.recruit : skill === 'shogun' ? TOKENS.shogun : TOKENS.samurai
+  return skill === 'recruit' ? TOKENS.recruit : skill === 'shogun' ? TOKENS.shogun : skill === 'master' ? TOKENS.master : TOKENS.samurai
 }
 
 /** May `id` start a swing on the player? `holders` maps attacker id -> token expiry time. Prunes old tokens. */

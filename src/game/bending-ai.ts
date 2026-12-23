@@ -23,6 +23,7 @@ import { actOf } from './bending-fireair-world.ts'
 import { isRide } from './bending-moves.ts'
 import { BENDING, armoured, denies, followNow, isHeld, released, untouchable, type BendCtx, type BendState } from './bending.ts'
 import { SHAPE, coverBetween, inFrame, isCover, isFlung, meets, mulberry, newBendWorld, type BendThing, type BendWorld } from './bending-world.ts'
+import { STYLE, type FightStyle } from './fight-style.ts'
 import type { Difficulty } from './bot-skill.ts'
 
 // ---- what it is told, and what it answers ----------------------------------------------------------------------
@@ -117,6 +118,10 @@ export interface BendAiTune {
   cover: number
   /** chance to hold Block against what comes, where that helps */
   block: number
+  /** chance to strike at someone whose attack has just missed, while they are still held by it */
+  punish: number
+  /** chance to catch itself in the air when it has been thrown up there: the boost, and out of the way */
+  recover: number
   /** how fond it is of stepping in to use its fists, and how many punches it throws */
   fists: number
   blows: Range
@@ -124,19 +129,23 @@ export interface BendAiTune {
   pace: Range
 }
 
-/** How good the foe is: slower eyes, longer pauses and more luck on Recruit; never less health or damage. */
+/** How good the foe is: slower eyes, longer pauses and more luck on Easy; never less health or damage. */
 export const BEND_AI: Record<Difficulty, BendAiTune> = {
   recruit: {
     react: [0.32, 0.52], read: 0.15, answer: 0.4, learn: 0.15, slip: 0.2, respect: 0.3, gap: [0.9, 2], least: 1.3, patience: [0.6, 1.45], follow: 0.15, chain: 1,
-    open: [0.9, 1.4], free: [0.9, 1.2], noise: 0.8, keep: 8, wall: 0.3, cover: 0.5, block: 0.3, fists: 0.75, blows: [1, 3], pace: [0.3, 0.6],
+    open: [0.9, 1.4], free: [0.9, 1.2], noise: 0.8, keep: 8, wall: 0.3, cover: 0.5, block: 0.3, punish: 0.2, recover: 0.2, fists: 0.75, blows: [1, 3], pace: [0.3, 0.6],
   },
   samurai: {
     react: [0.2, 0.34], read: 0.32, answer: 0.52, learn: 0.4, slip: 0.1, respect: 0.65, gap: [0.35, 1.2], least: 0.95, patience: [0.8, 2], follow: 0.55, chain: 2,
-    open: [0.5, 0.8], free: [0.6, 0.95], noise: 0.5, keep: 14, wall: 0.55, cover: 0.5, block: 0.25, fists: 0.75, blows: [2, 4], pace: [0.45, 0.85],
+    open: [0.5, 0.8], free: [0.6, 0.95], noise: 0.5, keep: 14, wall: 0.55, cover: 0.5, block: 0.25, punish: 0.5, recover: 0.5, fists: 0.75, blows: [2, 4], pace: [0.45, 0.85],
   },
   shogun: {
     react: [0.15, 0.24], read: 0.55, answer: 0.72, learn: 0.7, slip: 0.06, respect: 0.85, gap: [0.15, 0.8], least: 0.75, patience: [0.6, 1.8], follow: 0.8, chain: 3,
-    open: [0.25, 0.45], free: [0.4, 0.65], noise: 0.3, keep: 18, wall: 0.75, cover: 0.3, block: 0.25, fists: 0.75, blows: [3, 5], pace: [0.6, 1],
+    open: [0.25, 0.45], free: [0.4, 0.65], noise: 0.3, keep: 18, wall: 0.75, cover: 0.3, block: 0.25, punish: 0.75, recover: 0.75, fists: 0.75, blows: [3, 5], pace: [0.6, 1],
+  },
+  master: {
+    react: [0.13, 0.2], read: 0.78, answer: 0.88, learn: 0.85, slip: 0.03, respect: 0.95, gap: [0.1, 0.6], least: 0.68, patience: [0.5, 1.5], follow: 0.9, chain: 4,
+    open: [0.25, 0.4], free: [0.34, 0.55], noise: 0.22, keep: 20, wall: 0.8, cover: 0.32, block: 0.28, punish: 0.9, recover: 0.9, fists: 0.75, blows: [3, 5], pace: [0.65, 1],
   },
 }
 
@@ -176,6 +185,38 @@ for (const id of Object.keys(FIRE_AIR) as FireAirId[]) {
 /** The walls: what it puts up when it is tired or under fire. */
 const WALLS: readonly BendMoveId[] = ['ice-wall', 'stone-wall', 'water-wall', 'fire-wall', 'air-wall']
 
+/** What a list of moves bends, or null when it mixes them (then it has no style of its own). */
+export function elementOf(moves: readonly BendMoveId[]): ElementId | null {
+  const marks: readonly [ElementId, BendMoveId][] = [['earth', 'splitstone'], ['water', 'water-jet'], ['fire', 'fire-ball'], ['air', 'air-blade']]
+  const mine = marks.filter(([, id]) => moves.includes(id))
+  return mine.length === 1 ? mine[0][0] : null
+}
+
+const chance = (v: number): number => Math.min(0.95, v)
+
+/** A level as one element fights it. */
+export function styledTune(t: BendAiTune, st: FightStyle): BendAiTune {
+  const by = (r: Range, k: number): Range => [r[0] * k, r[1] * k]
+  return {
+    ...t, gap: by(t.gap, st.gap), patience: by(t.patience, st.gap), wall: chance(t.wall * st.wall), cover: chance(t.cover * st.wall), block: chance(t.block * st.guard), respect: chance(t.respect * Math.sqrt(st.gap)),
+    read: chance(t.read * st.dodge), answer: chance(t.answer * Math.sqrt(st.dodge)), follow: chance(t.follow * Math.sqrt(st.chain)),
+    recover: chance(t.recover * Math.sqrt(st.hop)), fists: chance(t.fists * st.fists), blows: [t.blows[0], Math.min(5, t.blows[1] * st.chain)], pace: [t.pace[0] * st.pace, Math.min(1, t.pace[1] * st.pace)],
+  }
+}
+
+/** How an element uses its attacks: `BEND_HOME`, from where it likes to stand and with its favourites. */
+export function styledHome(moves: readonly BendMoveId[], st: FightStyle): Partial<Record<BendMoveId, AiHome>> {
+  const out: Partial<Record<BendMoveId, AiHome>> = {}
+  for (const id of moves) {
+    const h = BEND_HOME[id]
+    if (!h) continue
+    // (only what is thrown from afar: a kick is for as far as a leg is long)
+    const off = h.hold[1] >= 6 ? st.hold : 0
+    out[id] = { ...h, hold: [Math.max(h.reach[0], h.hold[0] + off), Math.min(h.reach[1], h.hold[1] + off)], like: h.like * (st.like[id] ?? 1) }
+  }
+  return out
+}
+
 export type AiPhase =
   | 'measure' // keeps its distance, circles, waits for its moment
   | 'enter' // goes in for its close work
@@ -183,7 +224,7 @@ export type AiPhase =
   | 'shelter' // gets its breath back behind a wall
 
 /** Why it pressed the last thing it pressed (for the test hook and the tests). */
-export type AiWhy = 'none' | 'probe' | 'opening' | 'follow' | 'riposte' | 'frozen' | 'breath' | 'answer' | 'free' | 'again'
+export type AiWhy = 'none' | 'probe' | 'opening' | 'follow' | 'riposte' | 'frozen' | 'breath' | 'answer' | 'free' | 'again' | 'whiff'
 
 /** What the brain has noticed, when it may act on it, and what it has made of it. */
 interface Seen {
@@ -200,6 +241,8 @@ interface Seen {
 export interface BendAi {
   skill: Difficulty
   tune: BendAiTune
+  /** its element's habits (null: none in particular) */
+  style: FightStyle | null
   moves: readonly BendMoveId[]
   /** how it uses its attacks (`BEND_HOME`, or a style of its own) */
   home: Partial<Record<BendMoveId, AiHome>>
@@ -230,6 +273,11 @@ export interface BendAi {
   riposte: boolean
   /** an answer is out: when to see whether it worked, and its own health before */
   parry: { by: number; hp: number } | null
+  /** when it last jumped of its own accord, and whether that was for the sake of being up there */
+  hopAt: number
+  dance: boolean
+  /** it has thought of leaving over the top this time */
+  hopped: boolean
   /** punches left in this exchange, and seconds until the next */
   blows: number
   punchT: number
@@ -261,6 +309,16 @@ export interface BendAi {
   beat: number
   /** the foe's move it has already tried to punish, and its own it has thought of going on from */
   punished: number
+  /** its own health when the foe's move began, and the move whose miss it has already thought about */
+  hpThen: number
+  missed: number
+  /** the foe's fists have found it: when it does something about it (-1: they have not), and not again before */
+  fistAt: number
+  fistNext: number
+  /** in the air: since when, when it presses Jump there (-1: it does not), and how often it still may */
+  airT: number
+  airAt: number
+  airLeft: number
   went: number
   foeHp: number
   myHp: number
@@ -285,12 +343,14 @@ const BODY = 0.55
 
 export function newBendAi(skill: Difficulty, moves: readonly BendMoveId[], seed: number): BendAi {
   const rnd = mulberry(seed)
-  const tune = BEND_AI[skill]
+  const el = elementOf(moves)
+  const style = el ? STYLE[el] : null
+  const tune = style ? styledTune(BEND_AI[skill], style) : BEND_AI[skill]
   const round = rnd() < 0.5 ? 1 : -1
   return {
-    skill, tune, moves, home: BEND_HOME, rnd, t: 0, phase: 'measure', phaseT: 0, why: 'none', plan: null, planT: 0, patience: 1, hold: 9, round, sway: round,
-    pace: 0.5, roundT: 1 + rnd(), gapT: 0.7 + lerp(tune.gap, rnd()), leastT: 0, openT: 0, chain: 0, followT: 0, riposte: false, parry: null, blows: 0, punchT: 0, blow: -1, blowAt: -9, used: {},
-    last: null, strike: null, freeAt: -1, icedAt: -1, fire: 0, guardT: 0, sent: -1, seen: new Map(), flock: {}, foeSerial: -1, habit: {}, foeAt: -9, beat: 3, punished: -1, went: -1, foeHp: 1, myHp: 1, hx: 0, hz: 1,
+    skill, tune, style, moves, home: style ? styledHome(moves, style) : BEND_HOME, rnd, t: 0, phase: 'measure', phaseT: 0, why: 'none', plan: null, planT: 0, patience: 1, hold: 9, round, sway: round,
+    pace: 0.5, roundT: 1 + rnd(), gapT: 0.7 + lerp(tune.gap, rnd()), leastT: 0, openT: 0, chain: 0, followT: 0, riposte: false, parry: null, hopAt: -9, dance: false, hopped: false, blows: 0, punchT: 0, blow: -1, blowAt: -9, used: {},
+    last: null, strike: null, freeAt: -1, icedAt: -1, fire: 0, guardT: 0, sent: -1, seen: new Map(), flock: {}, foeSerial: -1, habit: {}, foeAt: -9, beat: 3, punished: -1, hpThen: 1, missed: -1, fistAt: -1, fistNext: 0, airT: 0, airAt: -1, airLeft: 0, went: -1, foeHp: 1, myHp: 1, hx: 0, hz: 1,
     stuckT: 0, lastX: 0, lastZ: 0, clearT: 0, hideX: 0, hideZ: 0, eyes: newBendWorld(seed),
   }
 }
@@ -326,6 +386,9 @@ function can(ai: BendAi, me: AiSide, id: BendMoveId): boolean {
   return released(me.bend) || (id === 'dodge' && BENDING.dodgeCut && me.bend.id !== 'dodge' && early(me.bend))
 }
 
+/** Somebody a danger may find: where they are, and how they move. */
+type Mover = Pick<AiSide, 'x' | 'z' | 'vx' | 'vz'>
+
 /** Something on its way to a fighter. */
 export interface Danger {
   /** the thing's id, or minus the serial of the foe's move */
@@ -346,7 +409,7 @@ export interface Danger {
 }
 
 /** When something that runs straight on from (x, z) touches the fighter, or null when it passes them by. */
-function runs(t: BendThing, me: AiSide, x: number, z: number, dx: number, dz: number, speed: number, range: number, reach: number, front: number, breaks: number, jump = 0): Danger | null {
+function runs(t: BendThing, me: Mover, x: number, z: number, dx: number, dz: number, speed: number, range: number, reach: number, front: number, breaks: number, jump = 0): Danger | null {
   const rx = me.x - x
   const rz = me.z - z
   const along = rx * dx + rz * dz
@@ -360,7 +423,7 @@ function runs(t: BendThing, me: AiSide, x: number, z: number, dx: number, dz: nu
 }
 
 /** What a thing of the other side is about to do to the fighter, or null. */
-export function dangerOf(t: BendThing, me: AiSide): Danger | null {
+export function dangerOf(t: BendThing, me: Mover): Danger | null {
   if (t.phase === 'end' || t.power === 0) return null
   const S = SHAPE
   const fx = Math.sin(t.yaw)
@@ -401,7 +464,7 @@ export function dangerOf(t: BendThing, me: AiSide): Danger | null {
 }
 
 /** What the move the foe is making will do to someone who stays where they are, for those who can read a body. */
-export function windupOf(foe: AiSide, me: AiSide): Danger | null {
+export function windupOf(foe: AiSide, me: Pick<AiSide, 'x' | 'z'>): Danger | null {
   const b = foe.bend
   if (!b.id || !b.plan) return null
   const S = SHAPE
@@ -568,6 +631,7 @@ export function stepBendAi(ai: BendAi, v: AiView, dt: number, out: AiOut): AiOut
   }
 
   const danger = defend(ai, v, out)
+  if (airborne(ai, v, danger, dt, out)) return out
   if (ai.guardT > 0 && !out.press && !out.jump && released(v.me.bend)) {
     // behind its guard until that has passed
     out.guard = true
@@ -579,6 +643,44 @@ export function stepBendAi(ai: BendAi, v: AiView, dt: number, out: AiOut): AiOut
   if (!out.press && !out.jump) attack(ai, v, danger, out)
   walk(ai, v, danger, dt, out)
   return out
+}
+
+/**
+ * Off the ground. Thrown up there by a blow it may catch itself: the boost, and away; a light-footed one goes over
+ * twice, and puts a jump on top of its own when something is still coming. True while it lets its body fly.
+ */
+function airborne(ai: BendAi, v: AiView, danger: Danger | null, dt: number, out: AiOut): boolean {
+  const { me, foe } = v
+  if (me.grounded) {
+    ai.airT = 0
+    ai.airAt = -1
+    return false
+  }
+  const T = ai.tune
+  if (ai.airT === 0) {
+    // (its own hop is no fall: only what is on its way asks for more)
+    const own = ai.t - ai.hopAt < 0.5
+    ai.airLeft = ai.rnd() < (own ? T.recover * 0.5 : T.recover) ? ((ai.style?.hop ?? 1) > 1.5 ? 2 : 1) : 0
+    ai.airAt = own && !danger && !ai.dance ? -1 : ai.t + lerp(T.react, ai.rnd())
+  }
+  ai.airT += dt
+  if (!released(me.bend)) return false
+  const dx = me.x - foe.x
+  const dz = me.z - foe.z
+  const d = Math.hypot(dx, dz) || 1
+  const k = danger ? (leaning(danger, me) >= 0 ? 1 : -1) : 0
+  // clear of what comes, else away from them and round
+  const x = danger ? danger.dz * k : dx / d + (dz / d) * ai.round * 0.7
+  const z = danger ? -danger.dx * k : dz / d - (dx / d) * ai.round * 0.7
+  steer(ai, v, x / (Math.hypot(x, z) || 1), z / (Math.hypot(x, z) || 1))
+  out.x = ai.hx
+  out.z = ai.hz
+  if (me.stun <= 0 && ai.airAt >= 0 && ai.t >= ai.airAt && ai.airLeft > 0 && me.y > 0.25) {
+    out.jump = true
+    ai.airLeft--
+    ai.airAt = ai.t + 0.32
+  }
+  return true
 }
 
 /** How near the foe must be for a move's follow-up to be worth it (m). */
@@ -612,6 +714,7 @@ function notice(ai: BendAi, v: AiView): void {
   const b = v.foe.bend
   if (b.serial !== ai.foeSerial) {
     ai.foeSerial = b.serial
+    ai.hpThen = v.me.hp
     if (b.id && b.plan) {
       // the slower the wind-up, the easier it is to read, and what it has seen over and over it knows by now; a body
       // takes a little longer to read than a flying stone
@@ -644,6 +747,8 @@ delete ai.flock[b.id] // (the same move again is something new to see)
   const took = ai.myHp - v.me.hp
   if (took > 1e-6) {
     ai.fire += took
+    // nothing of theirs is under way or in the air: that was a fist, and another is coming
+    if (!b.id && ai.fistAt < 0 && ai.t >= ai.fistNext && Math.hypot(v.foe.x - v.me.x, v.foe.z - v.me.z) < 2.7) ai.fistAt = ai.t + lerp(T.react, ai.rnd())
     if (ai.phase === 'enter' && took > (chaining(ai) ? 0.09 : 0.05)) enter(ai, v, 'away')
   }
   ai.myHp = v.me.hp
@@ -692,6 +797,7 @@ function enter(ai: BendAi, v: AiView, p: AiPhase): void {
   const u = ai.rnd()
   ai.phaseT = p === 'enter' ? 2.4 : p === 'away' ? 0.6 + u * 0.7 : p === 'shelter' ? 1.3 + u * 1.4 : 0
   ai.blows = 0
+  ai.hopped = false
   if (p === 'enter' && ai.plan === 'fists') {
     ai.blows = Math.round(lerp(ai.tune.blows, u))
     ai.used.fists = ai.t
@@ -724,7 +830,32 @@ function defend(ai: BendAi, v: AiView, out: AiOut): Danger | null {
   for (const t of v.things) if (t.side !== v.side) look(dangerOf(t, me))
   look(windupOf(v.foe, me))
   if (first && seen) answer(ai, v, first, seen, out)
+  else fended(ai, v, out)
   return first
+}
+
+/** The foe's fists are finding it: behind its guard, out of there, or back at them. */
+function fended(ai: BendAi, v: AiView, out: AiOut): void {
+  if (ai.fistAt < 0 || ai.t < ai.fistAt) return
+  const me = v.me
+  ai.fistAt = -1
+  ai.fistNext = ai.t + 0.7
+  if (!me.grounded || me.stun > 0 || !released(me.bend) || chaining(ai)) return
+  const u = ai.rnd()
+  const guard = Math.min(0.7, ai.tune.block * 1.6)
+  if (u < guard && me.bend.open <= 0 && me.bend.stamina > 25) {
+    ai.guardT = 0.35 + ai.rnd() * 0.3
+    // (caught on the guard: its turn, as after anything it got out of the way of)
+    ai.parry = { by: ai.t + 0.4, hp: me.hp }
+    return
+  }
+  if (u < guard + ai.tune.answer * 0.3 * (ai.style?.dodge ?? 1) && can(ai, me, 'dodge')) {
+    const d = Math.hypot(me.x - v.foe.x, me.z - v.foe.z) || 1
+    const [ux, uz] = [(me.x - v.foe.x) / d, (me.z - v.foe.z) / d]
+    out.pressX = ux * 0.6 + uz * ai.round
+    out.pressZ = uz * 0.6 - ux * ai.round
+    go(ai, v, 'dodge', 'answer', out)
+  }
 }
 
 /** Seconds from the press until a move's cover stands and will hold against that much, and how long it is held. */
@@ -759,7 +890,7 @@ function wallTurn(ai: BendAi, id: BendMoveId): boolean {
 }
 
 /** What comes up out of the ground under them: no Block helps. */
-const UNDER: readonly BendMoveId[] = ['water-spout', 'ice-prison', 'air-updraft', 'fire-thunder']
+export const UNDER: readonly BendMoveId[] = ['water-spout', 'ice-prison', 'air-updraft', 'fire-thunder']
 
 /** What to do about a danger: cover while there is time for it, a hop over what runs along the ground, else a dodge. */
 function choose(ai: BendAi, v: AiView, g: Danger): NonNullable<Seen['answer']> {
@@ -773,7 +904,7 @@ function choose(ai: BendAi, v: AiView, g: Danger): NonNullable<Seen['answer']> {
       if (ai.rnd() < ai.tune.cover) return id
     }
   }
-  if (g.jump > 0 && g.jump < 1.05 && me.grounded && released(me.bend) && g.time > 0.2 && ai.rnd() < 0.4) return 'jump'
+  if (g.jump > 0 && g.jump < 1.05 && me.grounded && released(me.bend) && g.time > 0.2 && ai.rnd() < 0.4 * (ai.style?.hop ?? 1)) return 'jump'
   if (!UNDER.includes(g.move) && me.bend.open <= 0 && me.bend.stamina > 25 && ai.rnd() < ai.tune.block * (me.bend.cd.dodge > g.time ? 2.5 : 1)) return 'guard'
   return ai.moves.includes('dodge') ? 'dodge' : 'step'
 }
@@ -794,6 +925,7 @@ function answer(ai: BendAi, v: AiView, g: Danger, s: Seen, out: AiOut): void {
     // off the ground just before the first of it is there
     if (g.time > 0.25 + s.slip * 0.5) return
     out.jump = me.grounded && released(me.bend)
+    if (out.jump) leap(ai, false)
     s.done = true
     return
   }
@@ -817,6 +949,12 @@ function answer(ai: BendAi, v: AiView, g: Danger, s: Seen, out: AiOut): void {
   ai.parry = { by: ai.t + g.time + 0.25, hp: me.hp }
   go(ai, v, id, 'answer', out)
   if (WALLS.includes(id) && me.bend.stamina < 75) enter(ai, v, 'shelter')
+}
+
+/** It jumps: over something, or (`dance`) for the sake of being up there. */
+function leap(ai: BendAi, dance: boolean): void {
+  ai.hopAt = ai.t
+  ai.dance = dance
 }
 
 /** How far to the left of a danger's way the fighter stands, or will if they go on as they do (m). */
@@ -939,12 +1077,15 @@ function choosePlan(ai: BendAi, v: AiView): void {
   }
   // someone with nothing else to do up close has less business there
   const near = ai.moves.some((id) => isClose(ai, id)) ? 1 : 0.55
-  weigh('fists', T.fists * near * (0.2 + 0.8 * fresh(ai, 'fists', 6)) * (k.cover ? 0.3 : k.d < 6 ? 1 : 0.8))
+  weigh('fists', T.fists * near * (0.2 + 0.8 * fresh(ai, 'fists', 5)) * (k.cover ? 0.3 : k.d < 4 ? 2 : k.d < 6.5 ? 1.5 : 0.9))
   ai.plan = best
   ai.planT = 0
   ai.patience = lerp(T.patience, ai.rnd())
   ai.hold = best && best !== 'fists' ? lerp(ai.home[best]!.hold, 0.1 + ai.rnd() * 0.75) : 1.6
 }
+
+/** What costs this much stamina leaves its maker open (the big wave, a dragon's breath, a hurricane). */
+export const OPEN_COST = 30
 
 /** Press a move, and keep the books: when the next may come, and how to tell whether this one landed. */
 function go(ai: BendAi, v: AiView, id: BendMoveId, why: AiWhy, out: AiOut): void {
@@ -963,7 +1104,8 @@ function go(ai: BendAi, v: AiView, id: BendMoveId, why: AiWhy, out: AiOut): void
   ai.chain++
   ai.plan = null
   if (ai.phase === 'enter') enter(ai, v, ai.rnd() < 0.5 ? 'away' : 'measure')
-  if (id === 'tidal-rush') ai.openT = over + lerp(T.open, ai.rnd())
+  // the great moves leave it open for a moment, whatever they did: that is the foe's chance
+  if (BEND_MOVES[id].cost >= OPEN_COST) ai.openT = over + lerp(T.open, ai.rnd())
   if (ai.home[id]) ai.strike = { id, by: ai.t + landsIn(s, id, Math.hypot(v.foe.x - v.me.x, v.foe.z - v.me.z)) + 0.45, hp: v.foe.hp }
 }
 
@@ -1035,9 +1177,29 @@ function attack(ai: BendAi, v: AiView, danger: Danger | null, out: AiOut): void 
     return
   }
 
-  // an opening: they are held by a move of their own for longer than it takes to reach them
   const serial = foe.bend.serial
   const seen = ai.seen.get(-serial)
+  // it missed, and they are still in it: now
+  const spent = foe.bend.id && serial !== ai.missed && !danger && BEND_HOME[foe.bend.id] && windupOf(foe, me) === null
+  if (spent && seen && ai.t >= seen.at && me.hp >= ai.hpThen - 0.005 && k.held > 0.2) {
+    ai.missed = ai.punished = serial
+    if (ai.rnd() < T.punish && s.stamina > T.keep) {
+      const id = k.held > 0.3 ? punish(ai, v, k, k.held + 0.04) : null
+      if (id) {
+        go(ai, v, id, 'whiff', out)
+        return
+      }
+      if (k.d < 5 && !k.cover && ai.phase !== 'enter') {
+        // nothing gets there in time: in with hands and feet
+        ai.why = 'whiff'
+        ai.plan = 'fists'
+        enter(ai, v, 'enter')
+        return
+      }
+    }
+  }
+
+  // an opening: they are held by a move of their own for longer than it takes to reach them
   if (foe.bend.id && serial !== ai.punished && seen && ai.t >= seen.at && !danger) {
     ai.punished = serial
     if (k.held > 0.5 && s.stamina > T.keep + 20 && ai.rnd() < T.follow * 0.8) {
@@ -1191,6 +1353,14 @@ function walk(ai: BendAi, v: AiView, danger: Danger | null, dt: number, out: AiO
     out.sprint = d > ai.hold + 1
   } else if (ai.phase === 'away') {
     swing(10.5, 2, 0.6, 1)
+    // the light-footed go out over the top
+    if (ai.style && ai.style.hop > 1.5 && !ai.hopped && d < 5 && me.grounded && released(me.bend) && me.stun <= 0) {
+      ai.hopped = true
+      if (ai.rnd() < T.recover * 0.6) {
+        out.jump = true
+        leap(ai, true)
+      }
+    }
   } else if (ai.phase === 'shelter' && hide(ai, v)) {
     wx = ai.hideX - me.x
     wz = ai.hideZ - me.z

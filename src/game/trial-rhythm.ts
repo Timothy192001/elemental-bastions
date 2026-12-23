@@ -17,7 +17,7 @@ export const TRIAL_RHYTHM = {
   /** distance held while measuring: this far past the foe's own reach (m) */
   measurePast: [0.9, 1.8] as const,
   /** seconds spent measuring before stepping in (the shorter end for better skill) */
-  measureTime: { recruit: [1.8, 3.2], samurai: [1.3, 2.6], shogun: [0.8, 1.9] } as Record<string, readonly [number, number]>,
+  measureTime: { recruit: [1.8, 3.2], samurai: [1.3, 2.6], shogun: [0.8, 1.9], master: [0.65, 1.6] } as Record<string, readonly [number, number]>,
   /** give up stepping in after this long without reaching (s) */
   enterMax: 1.6,
   /** blows in one exchange */

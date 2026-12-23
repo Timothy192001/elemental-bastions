@@ -98,4 +98,4 @@ export function withFollow(id: BendMoveId, p: BendPlan): BendPlan {
 }
 
 /** How often the computer's fighter follows a move that is landing up with the second one. */
-export const FOLLOWS = { recruit: 0.12, samurai: 0.35, shogun: 0.55 } as const
+export const FOLLOWS = { recruit: 0.12, samurai: 0.35, shogun: 0.55, master: 0.65 } as const
