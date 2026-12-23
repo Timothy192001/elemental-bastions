@@ -1,12 +1,14 @@
-// What the character designer puts on a fighter: armour, gauntlets and accessories, made here (no files) to the measure
+// What the character designer puts on a fighter: character-forge's own gauntlets and accessories where their file is
+// there (forge-gear.ts), and else armour, gauntlets and accessories made here (no files) to the measure
 // of the very body that wears them, bound to its own bones so they go with every move, and in three materials at most.
 // `wearGear(cap, design, el)` dresses a body (again and again, as the choice changes); it takes the character's own
 // bracers off where something else goes on the arms. gear-shape.ts has the building blocks.
 
 import * as THREE from 'three'
-import { dressGear, type Captain } from './captain.ts'
+import { blacken, dressGear, type Captain } from './captain.ts'
 import { armsOf, designKey, isPlain, type CharacterDesign } from './character-design.ts'
 import type { ElementId } from './elements.ts'
+import { itemsOf, kitParts, makesRoom, withoutItems, type GearItem, type GearKit } from './forge-gear.ts'
 import { ARM, BodyShape, GearMesh, Hull, ZC, armAt, mix, round, roundArm, shareOf, smooth, turned, type GearKind, type Hang, type Look, type P3 } from './gear-shape.ts'
 
 interface Colours {
@@ -28,9 +30,13 @@ const COLOURS: Record<ElementId | 'black', Colours> = {
 /** how much the clothes under it darken, so that the armour reads */
 const CLOTH_K = { robes: 1, battlegear: 0.86, samurai: 0.68 } as const
 /** the character's own things on the arms, and where its sleeves end when something else is worn there */
-const OWN_ARMS = /^(Bracers|HandWraps|Wraps)/
+const OWN_ARMS = /^(Bracers|HandWraps|Wraps|Plates)/
 const SLEEVE = /^(Coat|Tunic)/
 const SLEEVE_END = 0.5
+/** the end of a plain sleeve (no gauntlets), in the colour of each fighter's own; the robes of Earth and Fire differ */
+const PLAIN: Record<ElementId, readonly [robes: number, outfit: number]> = {
+  earth: [0xcfc6b0, 0x8a7f66], water: [0x1c2744, 0x1c2744], fire: [0x6e2329, 0x2b2829], air: [0x7f8b97, 0x6f7984],
+}
 const SPINE = (p: P3): Record<string, number> => {
   const y = p[1]
   const a = smooth(1.0, 1.1, y), b = smooth(1.1, 1.24, y), c = smooth(1.2, 1.36, y)
@@ -478,7 +484,7 @@ function cloak(f: Fit): void {
   }
 }
 
-function warSash(f: Fit): void {
+function warSash(f: Fit, caped: boolean): void {
   const { g, c, trunk, over } = f
   const n = 48
   const lift = 0.013 + over
@@ -490,22 +496,25 @@ function warSash(f: Fit): void {
     const r = trunk.r(Math.min(y, 1.45), a)
     return turned(y, a, mix(r, Math.min(r, 0.135), smooth(1.4, 1.5, y)) + lift)
   })
+  // (a cape from its file lies close on the shoulder blades: there the sash goes on under it, unseen)
+  const seen = caped ? line.map((_, i) => line[(i + Math.round((235 / 360) * n)) % n]).slice(0, Math.round((230 / 360) * n)) : line
+  const m = seen.length, at = (i: number): P3 => seen[caped ? Math.min(m - 1, Math.max(0, i)) : (i + m) % m]
   const hang = (p: P3): Record<string, number> => SPINE(p)
   const out = (p: P3): P3 => {
     const k = smooth(1.42, 1.52, p[1])
     return [p[0] * (1 - k), 0.16 * k, (p[2] - ZC) * (1 - k)]
   }
-  band(g, line, 0.085, { kind: 'cloth', color: c.cloth }, hang, 0.005, out, true)
+  band(g, seen, 0.085, { kind: 'cloth', color: c.cloth }, hang, 0.005, out, !caped)
   for (const w of [0.034, -0.034]) {
     // the edging on both sides
     const T = new THREE.Vector3(), O = new THREE.Vector3(), W = new THREE.Vector3()
-    g.tube(line.map((p, i) => {
-      const a = line[(i + n - 1) % n], b = line[(i + 1) % n]
+    g.tube(seen.map((p, i) => {
+      const a = at(i - 1), b = at(i + 1)
       T.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize()
       O.set(...out(p)).normalize()
       W.crossVectors(T, O).multiplyScalar(w).addScaledVector(O, 0.003)
       return [p[0] + W.x, p[1] + W.y, p[2] + W.z]
-    }), 0.0036, { kind: 'cloth', color: c.lace }, hang, { loop: true, sides: 5 })
+    }), 0.0036, { kind: 'cloth', color: c.lace }, hang, { loop: !caped, sides: 5 })
   }
   const ip = Math.round((335 / 360) * n)
   const crest = line[ip]
@@ -530,6 +539,8 @@ export interface GearInfo {
   key: string
   triangles: number
   meshes: number
+  /** what of it is character-forge's */
+  forge: GearItem[]
   /** the character's own parts that are off */
   hidden: string[]
   fits: boolean
@@ -548,13 +559,13 @@ const MATS: Record<GearKind, () => THREE.MeshStandardMaterial> = {
 }
 
 /** What the design adds to a body, as plain geometry (the tests and the lab ask for it by itself). */
-export function makeGear(body: BodyShape, d: CharacterDesign, el: ElementId | 'black', bare: { plates: boolean }): GearMesh {
+export function makeGear(body: BodyShape, d: CharacterDesign, el: ElementId | 'black', bare: { plates: boolean; caped?: boolean }): GearMesh {
   const g = new GearMesh()
   const eyes = body.of(/^Eyes/)
   const f: Fit = {
     body, g, c: COLOURS[el], over: 0,
     eye: eyes.length ? eyes.reduce((n, s) => n + s.p[1], 0) / eyes.length : 1.655,
-    trunk: new Hull(body.of(/^(Coat|Tunic|Sash|Belt|Trousers|Hood|Pendant)/, (s) => shareOf(s, /upperarm|lowerarm|sleeve|cuff/) < 0.35 && (s.p[1] < 1.46 || Math.abs(s.p[0]) < 0.19) && !(s.p[1] > 1.46 && shareOf(s, /Head|hood/) > 0.5)), round, 0.36, 1.5),
+    trunk: new Hull(body.of(/^(Coat|Tunic|Sash|Belt|Trousers|Hood|Pendant|Cuirass|Tassets)/, (s) => shareOf(s, /upperarm|lowerarm|sleeve|cuff/) < 0.35 && (s.p[1] < 1.46 || Math.abs(s.p[0]) < 0.19) && !(s.p[1] > 1.46 && shareOf(s, /Head|hood/) > 0.5)), round, 0.36, 1.5),
   }
   const tier = bare.plates ? d.outfit : 'robes'
   if (tier === 'samurai') {
@@ -576,19 +587,21 @@ export function makeGear(body: BodyShape, d: CharacterDesign, el: ElementId | 'b
     if (x === 'headband') headband(f)
     if (x === 'pauldrons') shoulders(f, 'pauldrons', tier === 'samurai' ? 0.03 : 0)
     if (x === 'cloak') cloak(f)
-    if (x === 'sash') warSash(f)
+    if (x === 'sash') warSash(f, !!bare.caped)
   }
   return g
 }
 
 /** Dress this body as designed (and undress it first of what it wore). `plates` false: its outfit is its own (an outfit
- *  file from character-forge), only arms and accessories are added. Null for a body gear cannot be fitted to. */
-export function wearGear(cap: Captain, d: CharacterDesign, el: ElementId | 'black', o: { plates?: boolean } = {}): GearInfo | null {
+ *  file from character-forge), only arms and accessories are added. `kit`: character-forge's gear for this fighter; it is
+ *  cut to its outfits, so over built plates everything is built. Null for a body gear cannot be fitted to. */
+export function wearGear(cap: Captain, d: CharacterDesign, el: ElementId | 'black', o: { plates?: boolean; kit?: GearKit | null } = {}): GearInfo | null {
   const data = cap.root.userData
   const was = data.gear as Worn | undefined
-  const key = `${designKey(d)}|${el}|${o.plates !== false}`
-  if (was?.info.key === key) return was.info
   const plates = o.plates !== false
+  const kit = !plates || d.outfit === 'robes' ? (o.kit ?? null) : null
+  const key = `${designKey(d)}|${el}|${plates}${kit ? `|${d.gauntlets}` : ''}`
+  if (was?.info.key === key) return was.info
   const parts = cap.lod.parts()
   if (was) {
     for (const m of was.group) {
@@ -602,23 +615,23 @@ export function wearGear(cap: Captain, d: CharacterDesign, el: ElementId | 'blac
   if (isPlain(d) || !parts.length) return null
   const shape = new BodyShape(parts)
   if (!shape.fits) return null
-  const arm = armsOf(d)
-  const asOwn = arm === 'own' || (!plates && arm === armsOf({ ...d, gauntlets: 'own' }))
-  const guard = d.extras.includes('pauldrons') || (plates && d.outfit === 'samurai')
-  const off = (part: string, x: number): boolean => (!asOwn && (OWN_ARMS.test(part) || (SLEEVE.test(part) && Math.abs(x) > SLEEVE_END))) || (guard && /^ShoulderGuard/.test(part))
-  const gear = makeGear(shape, d, el, { plates })
   const first = parts.reduce((a, b) => (b.mesh.skeleton.bones.length > a.mesh.skeleton.bones.length ? b : a)).mesh
-  const under = shape.of(/^(Coat|Tunic|Sash|Trousers|Hood|Boots|Skin)/)
+  let items = kit ? itemsOf(d) : []
+  const ready = kit && items.length ? kitParts(kit, items, d.outfit, first.skeleton, parts.some((p) => (p.geo.userData.parts as { names: string[] } | undefined)?.names.includes('HandWraps'))) : null
+  if (!ready) items = []
+  const built = ready ? withoutItems(d) : d
+  const arm = armsOf(built)
+  const asOwn = arm === 'own' || (!plates && arm === armsOf({ ...built, gauntlets: 'own' }))
+  const guard = d.extras.includes('pauldrons') || (plates && d.outfit === 'samurai')
+  const off = (part: string, x: number): boolean => (!asOwn && (OWN_ARMS.test(part) || (SLEEVE.test(part) && Math.abs(x) > SLEEVE_END))) || (guard && /^ShoulderGuard/.test(part)) || makesRoom(part, items)
+  const gear = makeGear(shape, built, el, { plates, caped: items.includes('cape') })
+  const under = shape.of(/^(Coat|Tunic|Sash|Trousers|Hood|Boots|Skin|Cuirass|Tassets)/)
   const geos = gear.build(first.skeleton.bones.map((b) => b.name), under)
   const mats = (data.gearMats ??= {}) as Partial<Record<GearKind, THREE.MeshStandardMaterial>>
   const group: THREE.SkinnedMesh[] = []
-  for (const [kind, geo] of Object.entries(geos) as [GearKind, THREE.BufferGeometry][]) {
-    if (!mats[kind]) {
-      mats[kind] = MATS[kind]()
-      dressGear(cap.root, [mats[kind]!])
-    }
-    const m = new THREE.SkinnedMesh(geo, mats[kind])
-    m.name = `gear_${kind}`
+  const put = (name: string, geo: THREE.BufferGeometry, mat: THREE.Material): void => {
+    const m = new THREE.SkinnedMesh(geo, mat)
+    m.name = name
     m.castShadow = m.receiveShadow = true
     m.frustumCulled = false
     m.position.copy(first.position)
@@ -627,6 +640,31 @@ export function wearGear(cap: Captain, d: CharacterDesign, el: ElementId | 'blac
     first.parent!.add(m)
     m.bind(first.skeleton, first.bindMatrix)
     group.push(m)
+  }
+  for (const [kind, geo] of Object.entries(geos) as [GearKind, THREE.BufferGeometry][]) {
+    if (!mats[kind]) {
+      mats[kind] = MATS[kind]()
+      dressGear(cap.root, [mats[kind]!])
+    }
+    put(`gear_${kind}`, geo, mats[kind]!)
+  }
+  let triangles = gear.triangles
+  const kitMats = (data.kitMats ??= new Map()) as Map<string, THREE.MeshStandardMaterial>
+  for (const { mat: from, bare, geo } of ready ?? []) {
+    const own = `${from.uuid}|${bare}`
+    let mat = kitMats.get(own)
+    if (!mat) {
+      // (the pictures are shared; each body is lit, marked and faded by itself)
+      kitMats.set(own, (mat = from.clone() as THREE.MeshStandardMaterial))
+      if (bare) {
+        mat.color.setHex(PLAIN[el === 'black' ? 'earth' : el][d.outfit === 'robes' ? 0 : 1])
+        mat.normalScale.multiplyScalar(0.35)
+      }
+      dressGear(cap.root, [mat])
+      if (el === 'black') blacken(mat)
+    }
+    put(`gear_forge_${bare ? 'sleeve' : from.name}`, geo, mat)
+    triangles += geo.index!.count / 3
   }
   const hidden = new Set<string>()
   const cache = new Map<THREE.BufferGeometry, THREE.BufferGeometry>()
@@ -664,7 +702,7 @@ export function wearGear(cap: Captain, d: CharacterDesign, el: ElementId | 'blac
     for (const [name, a] of Object.entries(full.attributes)) if (n.getAttribute(name) !== a) n.setAttribute(name, a)
     return n
   })
-  const info: GearInfo = { key, triangles: gear.triangles, meshes: group.length, hidden: [...hidden], fits: true }
+  const info: GearInfo = { key, triangles, meshes: group.length, forge: items, hidden: [...hidden], fits: true }
   data.gear = { group, info } satisfies Worn
   return info
 }

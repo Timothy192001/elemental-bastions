@@ -17,6 +17,7 @@ import { planBook, type BendState, type PlanBook } from './bending.ts'
 import { BODY_BONES, boneName, glbProblem, readGlb, rigProblem } from './bending-glb.ts'
 import type { BendPart } from './bending-look.ts'
 import { fitPictures } from './bending-pictures.ts'
+import { readKit, type GearKit } from './forge-gear.ts'
 import { BEND_IDLE, BEND_MOVES, BEND_ORDER, FPS, choosePlan, cleanClipName, clipAt, defaultPlan, frameTime, markFrame, type BendMark, type BendMoveId, type BendPlan, type ClipInfo } from './bending-moves.ts'
 import { CaptainAnimator, CaptainLod, HandRig, captainClips, dressBody, levelBody, type BendShow, type Captain } from './captain.ts'
 import type { ElementId } from './elements.ts'
@@ -409,6 +410,15 @@ function readyNote(s: V68Status, missing: readonly BendMoveId[]): string {
     ? 'It has no movements of its own: packs and stand-ins move it.'
     : names.length === 0 ? 'It has every move.' : `The stand-in's movement plays for ${names.join(', ')}.`
   return `Ready. ${moves}`
+}
+
+/** character-forge's gauntlets and accessories for one fighter, from their file; null when they cannot be used. */
+export async function buildKit(bytes: ArrayBuffer): Promise<GearKit | null> {
+  const { scene } = await parse(bytes)
+  const kit = readKit(scene)
+  if (kit) await fitPictures(scene, matchMedia('(pointer: coarse)').matches)
+  for (const p of kit?.pieces ?? []) for (const v of Object.values(p.mat)) if (v instanceof THREE.Texture) v.anisotropy = Math.max(v.anisotropy, 4)
+  return kit
 }
 
 /** Turn what three.js read into a body the game can wear: names, rest pose, size, clips. Throws when it cannot. */

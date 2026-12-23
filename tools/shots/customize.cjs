@@ -87,7 +87,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
   }, phone)
   const start = async (mode) => {
     await B(([mode, map, el, bender]) => window.__bastions.startMode(el, { mode, map, bender, teams: 'duo', difficulty: 'recruit', fighterClass: 'samurai', weather: 'clear', army: 'standard', duel: { foe: el === 'water' ? 'earth' : 'water', rounds: 3, standoff: false, dojo: mode === 'duel' ? 'stand' : null } }), [mode, MAPS[mode], EL, env.BENDER || 'element'])
-    await page.waitForFunction(() => ['play', 'intro'].includes(window.__bastions.snapshot().state) && !window.__bastions.loadInfo().up, null, { polling: 200 })
+    await page.waitForFunction((mode) => ['play', 'intro'].includes(window.__bastions.snapshot().state) && window.__bastions.snapshot().mode === mode && !window.__bastions.loadInfo().up, mode, { polling: 200 })
     await B(() => { const H = window.__bastions; H.skipIntro(); H.freezeSim(true) })
     await frames(3)
     await B(() => { const H = window.__bastions; H.skipIntro(); H.stillFoes(60); for (let i = 0; i < 40 && (i < 8 || (H.duelInfo().active && H.duelInfo().phase !== 'fight')); i++) { H.setHealth(1); H.advanceSim(0.25) } })
@@ -107,7 +107,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
     for (const s of ['[data-outfit="battlegear"]', '[data-outfit="samurai"]', '[data-gauntlets="wraps"]', '[data-gauntlets="kote"]', '[data-extra="mask"]', '[data-extra="cloak"]']) await press(s)
     await dressed()
     const on = await info()
-    say(same(on.open.design, DESIGN) && on.open.gear?.meshes <= 3 && on.open.gear.triangles > 5000, 'outfit, gauntlets and accessories go on', on.open.gear)
+    say(same(on.open.design, DESIGN) && on.open.gear?.meshes <= 5 && on.open.gear.triangles > 5000 && same(on.open.gear.forge, ['kote', 'menpo', 'cape']), 'outfit, gauntlets and accessories go on', on.open.gear)
     const box = await page.locator('.ebcd-stage').boundingBox()
     const [cx, cy] = [box.x + box.width / 2, box.y + box.height * 0.4]
     if (phone) {
@@ -184,7 +184,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
     const first = await five()
     say(first.moves.length === 5 && /^1\/\d$/.test(first.page), 'five moves and the page on the buttons', first)
     const worn = (await info()).worn
-    say(!!worn && worn.key.startsWith('samurai|kote|mask+cloak'), 'the fighter wears the design', worn)
+    say(!!worn && worn.key.startsWith('samurai|kote|mask+cloak') && worn.forge.length === 3 && (await info()).file === 'samurai', 'the fighter wears the design, in the outfit and gear files', worn)
     await shot('fight')
     const step = async (sel, key) => { phone ? await press(sel) : await page.keyboard.press(key); await B(() => window.__bastions.advanceSim(1 / 30)); await frames(2) }
     const total = Number(first.page.split('/')[1])
@@ -221,8 +221,9 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
     await press('[data-extra="pauldrons"]')
     await shot('designer-in-match')
     await press('[data-do="done"]')
-    const now = (await info()).worn
-    say(now?.key.startsWith('battlegear|kote|mask+pauldrons'), 'the pause menu\'s designer changes the fighter at once', now?.key)
+    await page.waitForFunction(() => window.__bastions.designInfo().file === 'battlegear', null, { polling: 150, timeout: 60000 }).catch(() => {})
+    const now = await info()
+    say(now.worn?.key.startsWith('battlegear|kote|mask+pauldrons') && now.file === 'battlegear' && now.worn.forge.includes('pauldrons'), 'the pause menu\'s designer changes the fighter at once, body and all', now.worn)
     say(await B(() => window.__bastions.flow().paused), 'and the match is still paused')
     await press('[data-pause="resume"]')
     await B(() => window.__bastions.advanceSim(1))
@@ -232,9 +233,11 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
   if (env.PART === 'modes')
     for (const mode of MODES) {
+      // (a match does not start over a running one)
+      if (mode !== MODES[0]) await up()
       await start(mode)
       const [i, f] = [await info(), await five()]
-      say(!!i.worn && i.worn.key.startsWith("samurai|kote|mask+cloak") && f.moves.length === 5 && f.page.startsWith('1/'), mode, { worn: i.worn?.key, file: i.file, page: f.page, moves: f.moves.join(' ') })
+      say(!!i.worn && i.worn.key.startsWith("samurai|kote|mask+cloak") && (await B(() => window.__bastions.snapshot().mode)) === mode && i.worn.forge.length === 3 && i.file === 'samurai' && f.moves.length === 5 && f.page.startsWith('1/'), mode, { worn: i.worn?.key, file: i.file, page: f.page, moves: f.moves.join(' ') })
       await shot(`mode-${mode}`)
     }
   say(errors.length === 0, 'no errors', errors.slice(0, 3))

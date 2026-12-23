@@ -2,7 +2,7 @@
 // from a camera that stands still, and what the numbers say. Each check says PASS or FAIL.
 //   node tools/shots/jump.cjs      ONLY=earth,fire,air,water   WHAT=boost,front,back,left,right   MODE=siege | trial2 ...
 //   CLOSE=1  the camera goes along beside the flips, near enough to see the knees, with the frames of TIMES=0.03,0.1,...
-//   SHOTS=<folder>  one picture a moment (tools/shots/jump-sheet.py lays them out)   QUALITY=high  PORT (47495)  ROOT (dist)
+//   SHOTS=<folder>  one picture a moment (tools/shots/jump-sheet.py lays them out)   QUALITY=high   DESIGN='{"fire":{"outfit":"samurai"}}'  PORT (47495)  ROOT (dist)
 const { chromium } = require('playwright')
 const http = require('http')
 const fs = require('fs')
@@ -23,7 +23,7 @@ async function one(browser, port, el) {
   const page = await browser.newPage({ viewport: { width: W, height: H } })
   page.on('pageerror', (e) => say(`${el} no page error`, false, e.message))
   page.on('console', (m) => { if (m.type() === 'error' && !/404/.test(m.text())) say(`${el} no console error`, false, m.text().slice(0, 900)) })
-  await page.addInitScript(([q]) => { try { localStorage.setItem('eb_tutorial_seen', '1'); localStorage.setItem('eb_settings', JSON.stringify({ quality: q, damageNumbers: false })) } catch {} }, [env.QUALITY || 'high'])
+  await page.addInitScript(([q, d]) => { try { localStorage.setItem('eb_tutorial_seen', '1'); if (d) localStorage.setItem('eb_character', d); localStorage.setItem('eb_settings', JSON.stringify({ quality: q, damageNumbers: false })) } catch {} }, [env.QUALITY || 'high', env.DESIGN || ''])
   await page.goto(`http://127.0.0.1:${port}/`, { timeout: 180000 })
   await page.waitForFunction(() => window.__bastions && !window.__bastions.loadInfo().up, null, { timeout: 300000, polling: 200 })
   const B = (f, a) => page.evaluate(f, a)
