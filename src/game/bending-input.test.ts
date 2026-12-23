@@ -67,17 +67,17 @@ test('every bender strictly within their own element: on every key of either lay
     for (const other of ELS) if (other !== el) for (const id of BEND_KITS[other].order) if (id !== 'dodge') assert.ok(!words.includes(`${BEND_MOVES[id].name} (`), `${el}'s guide speaks of ${id}`)
   }
   useBendKit('earth')
-  assert.deepEqual(BEND_KITS.earth.order.map((id) => BEND_MOVES[id].family), ['earth', 'earth', 'earth', 'earth', 'stone', 'stone', 'stone', 'stone', 'stone'])
+  assert.deepEqual(BEND_KITS.earth.order.map((id) => BEND_MOVES[id].family), ['earth', 'earth', 'earth', 'earth', 'earth', 'stone', 'stone', 'stone', 'stone', 'stone'])
 })
 
 test('(Online 1v1) three rows of keys, the same for everybody, and none is a key the fight already uses', () => {
   const row = (codes: string, st?: BendStance): string => [...codes].map((c) => keyMove(/\d/.test(c) ? `Digit${c}` : `Key${c}`, st)).join()
   useBendKit('earth')
-  assert.equal(row('1234'), familyMoves('earth').join())
+  assert.equal(row('12345'), familyMoves('earth').join())
   assert.equal(row('ZXCVG'), familyMoves('stone').join())
-  assert.equal(row('QERF'), familyMoves('earth').join())
+  assert.equal(row('QERFT'), familyMoves('earth').join())
   assert.equal(row('QERFT', 'stone'), familyMoves('stone').join())
-  assert.equal(row('5678'), familyMoves('stone').slice(0, 4).join())
+  assert.equal(row('678'), familyMoves('stone').slice(1, 4).join())
   useBendKit('water')
   assert.equal(row('12345'), familyMoves('water').join())
   assert.equal(row('ZXCVG'), 'ice-spikes,ice-wall,frost-nova,dodge,ice-prison')

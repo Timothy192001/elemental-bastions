@@ -21,8 +21,8 @@ export const pageMoves = (kit: BendKitId): BendMoveId[] => BEND_KITS[kit].order.
 /** What a new player starts with: a shot, a wall, a control and a finisher on the first page, the rest close behind. */
 const DEFAULTS: Record<BendKitId, readonly (readonly BendMoveId[])[]> = {
   earth: [
-    ['slab-shot', 'stone-wall', 'splitstone', 'mountain-spikes', 'stone-ride'],
-    ['rock-gauntlets', 'earth-block', 'stone-kick', 'slab-shot', 'splitstone'],
+    ['slab-shot', 'stone-wall', 'splitstone', 'mountain-spikes', 'seismic-slam'],
+    ['rock-gauntlets', 'earth-block', 'stone-kick', 'stone-ride', 'slab-shot'],
   ],
   water: [
     ['water-jet', 'water-wall', 'water-whip', 'ice-spikes', 'tidal-rush'],

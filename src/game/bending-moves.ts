@@ -13,6 +13,7 @@
 // really there.
 
 import { FIRE_AIR_MOVES, type FireAirId } from './bending-fireair-moves.ts'
+import { SEISMIC_SLAM } from './seismic-slam-move.ts'
 
 export const FPS = 30
 
@@ -42,6 +43,7 @@ export type BendMoveId =
   | 'frost-nova'
   | 'ice-prison'
   | 'break-free'
+  | 'seismic-slam'
   | FireAirId
 
 /** What happens on a marked frame. */
@@ -640,16 +642,19 @@ export const BEND_MOVES: Record<BendMoveId, BendMoveDef> = {
     ],
     kata: { clip: 'Kata_Charge_Air_Loop', on: 'burst' },
   },
+  'seismic-slam': SEISMIC_SLAM,
   ...FIRE_AIR_MOVES,
 }
 
-/** All of the first eighteen: Earth's four and Stone's five (an earth bender's), Water's five and Ice's four (a water bender's). */
+/** All of the first eighteen, and Earth's signature: Earth's four and Stone's five (an earth bender's), Water's five and Ice's four (a water bender's). */
 export const BEND_ORDER: readonly BendMoveId[] = [
   'splitstone', 'stone-wall', 'slab-shot', 'rock-gauntlets',
   'earth-block', 'mountain-spikes', 'stone-ride', 'dodge', 'stone-kick',
   'water-jet', 'water-wall', 'water-whip', 'tidal-rush', 'water-spout',
   // (each of Ice's lies on the button of the Water move above it: the walls share one)
   'ice-spikes', 'ice-wall', 'frost-nova', 'ice-prison',
+  // Earth's fifth, last here so the places above stay where they are
+  'seismic-slam',
 ]
 
 export const FAMILY_ORDER: readonly BendFamily[] = ['earth', 'stone', 'water', 'ice']
@@ -675,6 +680,7 @@ export interface BendButtons {
   shot: BendMoveId
 }
 const of = (from: number, to: number): readonly BendMoveId[] => BEND_ORDER.slice(from, to)
+const EARTH_ROW: readonly BendMoveId[] = [...of(0, 4), 'seismic-slam']
 const FIRE_ORDER: readonly BendMoveId[] = [
   'fire-jabs', 'fire-whip', 'fire-ball', 'fire-wall',
   'fire-roundhouse', 'fire-axe', 'fire-dash', 'dodge', 'fire-spin',
@@ -688,7 +694,7 @@ const AIR_ORDER: readonly BendMoveId[] = [
   'air-volley', 'air-wall', 'air-cyclone', 'air-updraft',
 ]
 export const BEND_KITS: Record<BendKitId, BendButtons> = {
-  earth: { families: ['earth', 'stone'], order: of(0, 9), stances: ['earth', 'stone'], rows: [of(0, 4), of(4, 9)], shot: 'slab-shot' },
+  earth: { families: ['earth', 'stone'], order: [...EARTH_ROW, ...of(4, 9)], stances: ['earth', 'stone'], rows: [EARTH_ROW, of(4, 9)], shot: 'slab-shot' },
   water: {
     families: ['water', 'ice'], order: [...of(9, 18), 'dodge'], stances: ['water', 'ice'],
     rows: [of(9, 14), ['ice-spikes', 'ice-wall', 'frost-nova', 'dodge', 'ice-prison']], shot: 'water-jet',
@@ -701,7 +707,7 @@ export const kitFor = (el: string): BendKitId => (el in BEND_KITS ? (el as BendK
 
 /** The moves of each family, in button order (the Dodge is with Stone's and with the kicks). */
 const FAMILY: Record<BendFamily, readonly BendMoveId[]> = {
-  earth: of(0, 4), stone: of(4, 9), water: of(9, 14), ice: of(14, 18),
+  earth: EARTH_ROW, stone: of(4, 9), water: of(9, 14), ice: of(14, 18),
   fist: FIRE_ORDER.slice(0, 4), kick: FIRE_ORDER.slice(4, 9), blaze: FIRE_ORDER.slice(9, 14), spark: FIRE_ORDER.slice(14, 18),
   gust: AIR_ORDER.slice(0, 4), wind: AIR_ORDER.slice(4, 9), storm: AIR_ORDER.slice(9, 14), sky: AIR_ORDER.slice(14, 18),
 }
