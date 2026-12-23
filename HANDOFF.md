@@ -4,6 +4,8 @@ This repo is a clean baseline of the source that is live on Netlify, plus the ne
 
 > **Latest (23 Dec 2026, cloud session): Elemental Bases, Stage 1 Wave 1** (faction core, stats, picker and save), on the branch `claude/eb-stage1-wave1-integration`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-bases-stage1-wave1`.
 >
+> **Before that (23 Dec 2026, cloud session): fighters that stand in their arena**: boot-shaped contact shadows joined to the sun's own, light off the ground they stand on, small kicks of dust and dirt from the feet, robes in the grass's wind, a deeper breath at rest, on the branch `claude/sleepy-meitner-0n42i8`, in a pull request to `main` (CLAUDE.md: `contact-shadow.ts`, `arena-light.ts`, `foot-kick.ts`). `public/sw.js` `VERSION` is `bastions-2026-12-23-on-the-ground-2`.
+>
 > **Before that (23 Dec 2026, cloud session): backflips and side flips with real technique, and a direction that always counts**, on the branch `claude/gallant-albattani-ud7d9s`, in a pull request to `main` (see "tucked flips" in the log). `public/sw.js` `VERSION` is `bastions-2026-12-23-karate-flips`.
 >
 > **Before that (23 Dec 2026, cloud session): fire, lightning, wind, water, ice and stone that look real**, on the branch `claude/confident-sagan-80r5bz`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-real-elements`.
@@ -64,7 +66,7 @@ The game today is still “break the three rival cores.” The work from here is
 
 - **2026-12-23 — Elemental Bases, Stage 1 Wave 1 (branch `claude/eb-stage1-wave1-integration`).** PRs 53, 54, 55 and 58 brought together under `src/bases/`; shared types only in `core/`, the picker's bars from the stat table.
   - **First launch** opens on the Faction Picker (also for players who already have an account: nobody has a faction yet); Settings has a **Faction** button to change it. The choice is stored and changes nothing else yet: no mode, side, stat or control.
-  - `package.json` had `pretest` twice, so `hit-reactions.test.ts` did not run; it does now. Check: `tools/shots/faction.cjs`.
+  - `package.json` had `pretest` twice, so the first of them did not run (`hit-reactions.test.ts`, then the hub's and shop's `test:menu`); all run now. Check: `tools/shots/faction.cjs`.
 - **2026-12-23 — Elements that look real (branch `claude/confident-sagan-80r5bz`).** Looks only: no rule, damage, timing or control changed.
   - **One new shared body for fire, smoke, dust, mist and wind** (`plume-visuals.ts`): torn flames with a white-gold heart, amber body, crimson tips and soot; smoke that rolls up lit by the sun; ribbons of air. One mesh, one shader, one draw call, capped per quality tier. The older moves of every mode get it too, because `fx.ts` hands its flames, smoke, mist and dust to it.
   - **Fire** (balls, combustion, wall, breath, guard, second jump) is made of these flames, with embers, heat shimmer and the fire lights there were. **Lightning** has a thin white core, a blue sheath, a violet glow and more branches.

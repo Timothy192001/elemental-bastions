@@ -26,7 +26,8 @@ import type { ElementId } from './elements.ts'
 import { FLIP, FLIP_END, FLIP_ENDS, FLIP_LIMBS, flipHold, flipLegs, flipPose, flipRate, flipSpin, makeFlipPose, type FlipPose } from './flip-arc.ts'
 import { POUND, poundPose } from './pound-pose.ts'
 import { MOVE, type FlightKind, type FlipDir } from './move.ts'
-import { STORM, WIND, gustAt } from './wind.ts'
+import { STORM, WIND, WIND_CLOCK, gustAt } from './wind.ts'
+import { addArenaLight, surfacesOf } from './arena-light.ts'
 import { DITHER_GLSL, pickLod, simplifyTo, wantsCrowd, type ClusterInput } from './lod.ts'
 import { dashLean } from './punch-fx.ts'
 import { LANDING, type LandKind, heavyPose } from './landing.ts'
@@ -187,6 +188,12 @@ const FLY_CLIP: Record<FlightKind, string> = {
 }
 // How long the drawn katana stays in hand after the last sword move (then it is sheathed).
 const SWORD_HOLD = 2.5
+
+/** `CaptainAnimator.touching`. */
+export interface Touching {
+  boots: { foot: THREE.Object3D; ball: THREE.Object3D }[]
+  parts: { bone: THREE.Object3D; r: number }[]
+}
 
 export interface CaptainState {
   alive: boolean
@@ -539,7 +546,8 @@ export class CaptainAnimator {
   private flyClock = 0
   private flyKind: FlightKind = 'jet'
   private air = new THREE.Vector3() // airflow past the body in the world (m/s), for the hanging parts
-  private windT = Math.random() * 20 // own wind clock (Step 23)
+  private windT = Math.random() * 20 // the wind's clock (WIND_CLOCK) where one runs, else its own (the lab, the designer)
+  private windAt = 0
   private spun = false // the flip / twist turned the root last frame (undone at the start of the next)
   private rootQ0 = new THREE.Quaternion()
   private rootP0 = new THREE.Vector3()
@@ -1348,6 +1356,26 @@ export class CaptainAnimator {
     return this.legs.map((l) => l.foot)
   }
 
+  /** Both boots' ankle and ball joints, and what of the body meets the ground when it is down (bone, radius in m). */
+  touching(): Touching {
+    if (!this.touch) {
+      const bone = (n: string): THREE.Object3D | null => this.root.getObjectByName(n) ?? null
+      const boots = ['l', 'r'].flatMap((s) => {
+        const foot = bone(`foot_${s}`)
+        const ball = bone(`ball_${s}`)
+        return foot && ball ? [{ foot, ball }] : []
+      })
+      const parts = (['pelvis:0.17', 'spine_03:0.19', 'Head:0.13', 'hand_l:0.07', 'hand_r:0.07'] as const).flatMap((p) => {
+        const [n, r] = p.split(':')
+        const b = bone(n)
+        return b ? [{ bone: b, r: Number(r) }] : []
+      })
+      this.touch = { boots, parts }
+    }
+    return this.touch
+  }
+  private touch: Touching | null = null
+
   /** Where a foot (0, 1) or a hand (2, 3) is now, a little past the joint; false: there is none. */
   limbEnd(i: number, out: THREE.Vector3): boolean {
     if (!this.limbs) {
@@ -2103,7 +2131,9 @@ export class CaptainAnimator {
     const k = HANG_AIR.run + (1 - HANG_AIR.run) * Math.max(this.flyW, this.glideW)
     this.air.set((-e[8] / fl) * s.speed * k, -s.vy * this.flyW, (-e[10] / fl) * s.speed * k)
     // the world wind blows the parts too (the same gusts that bend the grass), and an air hit's gust (6.4)
-    this.windT += Math.min(dt, 0.1)
+    // (one clock with the grass: a gust that bends the meadow round them takes their robes the same moment)
+    if (WIND_CLOCK.value !== this.windAt) this.windT = this.windAt = WIND_CLOCK.value
+    else this.windT += Math.min(dt, 0.1)
     const g = gustAt(e[12], e[14], this.windT)
     const w = (HANG_AIR.calm + g * HANG_AIR.wind) * (1 + STORM.value * HANG_AIR.storm)
     this.air.x += WIND.dirX * w + s.gustX
@@ -2936,20 +2966,23 @@ export function dressBody(root: THREE.Object3D, mats: Iterable<THREE.MeshStandar
   const marksU = (root.userData.marksU = { value: new THREE.Vector4(0, 0, 0, 0) })
   const rimU = (root.userData.rimU = { value: new THREE.Vector4(0, 0, 0, 0) })
   const fadeU = (root.userData.fadeU = { value: 1 })
+  const groundU = (root.userData.groundU = { value: 0 })
   for (const mat of mats) {
     if (!mat.isMeshStandardMaterial) continue
     if (/^(coat|under|wrap|leather|guard|armour|trim)/.test(mat.name)) addMarks(mat, marksU)
     // (buttons, piping and buckles are all edge at this size: a rim turns them into a row of white dots)
     addRim(mat, /^(trim|metal|gold|buckle)/.test(mat.name) ? { value: new THREE.Vector4(0, 0, 0, 0) } : rimU, fadeU)
+    addArenaLight(mat, groundU, surfacesOf(mat.name))
   }
 }
 
 /** Things put on a body later (gear.ts): lit, marked and faded with it. */
 export function dressGear(root: THREE.Object3D, mats: Iterable<THREE.MeshStandardMaterial>): void {
-  const { marksU, rimU, fadeU } = root.userData as Record<string, { value: never } | undefined>
+  const { marksU, rimU, fadeU, groundU } = root.userData as Record<string, { value: never } | undefined>
   for (const mat of mats) {
     if (marksU && /cloth|^(wrap|leather|armour|trim)/.test(mat.name)) addMarks(mat, marksU)
     if (rimU && fadeU) addRim(mat, /metal|^trim/.test(mat.name) ? { value: new THREE.Vector4(0, 0, 0, 0) } : rimU, fadeU)
+    if (groundU) addArenaLight(mat, groundU, surfacesOf(mat.name))
   }
 }
 
@@ -4612,11 +4645,13 @@ export const RIM = {
   color: { value: new THREE.Color(1, 0.8, 0.55) },
   k: 0.32,
   pow: 3,
-  tod: { gold: [1.0, 0.78, 0.5], noon: [1.0, 0.97, 0.9], dawn: [1.0, 0.84, 0.8], dusk: [0.72, 0.8, 1.0], night: [0.6, 0.7, 1.0] } as Record<string, [number, number, number]>,
+  /** share of it on edges that face the ground: it is the sky's light, and one even glow all round cuts a figure out */
+  under: 0.18,
+  tod: { gold: [1.0, 0.78, 0.5], noon: [0.86, 0.93, 1.0], canyon: [0.94, 0.92, 0.88], dawn: [1.0, 0.84, 0.8], dusk: [0.72, 0.8, 1.0], night: [0.6, 0.7, 1.0] } as Record<string, [number, number, number]>,
   team: 0.55,
   teamPow: 2.2,
   player: [1.0, 0.7, 0.42] as [number, number, number],
-  playerK: 0.3,
+  playerK: 0.16,
   /** look plan Step 26.1: the white rim flash on a clean hit: seconds, strength at full weight */
   flashTime: 0.14,
   flash: 1.1,
@@ -4634,6 +4669,8 @@ const RIM_FRAG = `
   #if NUM_DIR_LIGHTS > 0
     ebBack = 0.45 + 0.55 * max(0.0, -dot(ebV, directionalLights[0].direction));
   #endif
+  float ebSky = mix(${RIM.under.toFixed(2)}, 1.0, smoothstep(-0.25, 0.7, dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz))));
+  ebBack *= ebSky;
   totalEmissiveRadiance += uRimCol * mix(diffuseColor.rgb, vec3(1.0), 0.5) * pow(1.0 - ebNv, ${RIM.pow.toFixed(1)}) * ${RIM.k.toFixed(3)} * ebBack;
   totalEmissiveRadiance += uTeamRim.rgb * pow(1.0 - ebNv, ${RIM.teamPow.toFixed(2)}) * uTeamRim.w;
   if (uViewFill > 0.0) {
@@ -4679,6 +4716,8 @@ function finishElement(root: THREE.Object3D, id: ElementId): void {
   root.userData.rimU = rimU
   const fadeU = { value: 1 }
   root.userData.fadeU = fadeU
+  const groundU = { value: 0 }
+  root.userData.groundU = groundU
   const mats = new Set<THREE.MeshStandardMaterial>()
   root.traverse((o) => {
     const m = o as THREE.Mesh
@@ -4711,7 +4750,11 @@ function finishElement(root: THREE.Object3D, id: ElementId): void {
     }
     if (/leather/.test(name)) addLightLayer(mat, 'eb-leather', LEATHER_FRAG)
     if (/lacquer|fabric|torso_cloth|leather/.test(name)) addMarks(mat, marksU)
-    if (mat.isMeshStandardMaterial) addRim(mat, rimU, fadeU)
+    // (the samurai's skin, cloth, leather and lacquer have their layers above: only the arena's own light here)
+    if (mat.isMeshStandardMaterial) {
+      addRim(mat, rimU, fadeU)
+      addArenaLight(mat, groundU, [0, 0, 0, 0])
+    }
   }
   const ASH = new THREE.Color(0.075, 0.07, 0.068)
   const MUD = new THREE.Color(0.075, 0.048, 0.024)

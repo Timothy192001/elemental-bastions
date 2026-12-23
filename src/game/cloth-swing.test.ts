@@ -1,6 +1,6 @@
 // Run: node --experimental-strip-types --disable-warning=ExperimentalWarning src/game/cloth-swing.test.ts
 import assert from 'node:assert/strict'
-import { CLOTH, ClothSwing, splitWeights, swingShare } from './cloth-swing.ts'
+import { CLOTH, ClothSwing, hemRipple, splitWeights, swingShare } from './cloth-swing.ts'
 
 // a run-up, a run and a stop along +z: it stays behind, streams back, swings on past, hangs still
 for (const dt of [1 / 30, 1 / 60, 1 / 120]) {
@@ -62,5 +62,18 @@ for (const dt of [1 / 30, 1 / 60, 1 / 120]) {
     assert.ok(swings > 0.3 && swings < 0.56, `${w0}: ${swings.toFixed(2)} of it swings`)
   }
   assert.ok(!splitWeights([5, 0, 0, 0], [1, 0, 0, 0], 0.5, twin), 'an arm keeps its sleeve')
+}
+
+// a wind runs round the hem in ripples: no part moves with the next, more of it in a gust, never a flap
+{
+  let apart = 0
+  let most = 0
+  for (let t = 0; t < 6; t += 1 / 60) {
+    apart = Math.max(apart, Math.abs(hemRipple(t, 0, 5) - hemRipple(t, CLOTH.apart, 5)))
+    most = Math.max(most, Math.abs(hemRipple(t, 1, 40)))
+    assert.ok(Math.abs(hemRipple(t + 1 / 60, 1, 40) - hemRipple(t, 1, 40)) < 0.015, 'smooth from frame to frame')
+  }
+  assert.ok(apart > 0.03 && most <= CLOTH.rippleMost && most > hemRipple(0.2, 1, 1))
+  assert.equal(Math.abs(hemRipple(1, 1, 0)), 0)
 }
 console.log('cloth-swing ok')
