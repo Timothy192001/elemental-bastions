@@ -7296,11 +7296,12 @@ export class Game {
     const rimU = anim.root.userData.rimU as { value: THREE.Vector4 } | undefined
     if (rimU) {
       const me = this.player()
-      if (f.role === 'player') progression.rim(rimU.value.set(RIM.player[0], RIM.player[1], RIM.player[2], RIM.playerK))
+      if (f.role === 'player') rimU.value.set(RIM.player[0], RIM.player[1], RIM.player[2], RIM.playerK)
       else if (me && this.foe(f.faction, me.faction) && (this.teamRimOn ?? (this.coarseRim ??= this.coarse()))) {
         this.rimCol.setHex(this.teamColor(this.view.teams[f.faction]))
         rimU.value.set(this.rimCol.r, this.rimCol.g, this.rimCol.b, RIM.team)
       } else rimU.value.w = 0
+      if (f.role === 'player') progression.rim(rimU.value)
       // look plan Step 26.1: a clean, weighty hit flashes a short white rim (never the whole body)
       const flash = f.hitT < RIM.flashTime ? (1 - f.hitT / RIM.flashTime) * Math.min(1, f.lastWeight * 2) * RIM.flash : 0
       if (flash > rimU.value.w) rimU.value.set(1, 1, 1, flash)
