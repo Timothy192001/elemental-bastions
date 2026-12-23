@@ -136,7 +136,7 @@ async function one(browser, port, who) {
       const c = await foe()
       say(who, `${id}, twice`, stands > 0 && mid.hp === a.hp && c.hp < a.hp, `foe ${a.hp} -> ${mid.hp} -> ${c.hp}`)
     }
-    // Block, by its key; and the stance
+    // Block, by its key; and the set of moves
     await B(() => { const H = window.__bastions; H.advanceSim(4); H.warp(0, 0); H.warpFoe(7, 0); H.duelHeal(); H.advanceSim(0.2); H.release() })
     const thrown = { earth: 'slab-shot', water: 'ice-spikes', fire: 'fire-ball', air: 'air-volley' }[(await foe()).el]
     const took = []
@@ -149,13 +149,12 @@ async function one(browser, port, who) {
       took.push({ lost: +(h.hp - e.hp).toFixed(1), guard: h.guard })
     }
     say(who, 'block', took[0].lost > 5 && took[1].guard && took[1].lost < took[0].lost * 0.5, JSON.stringify(took))
-    const stance = () => B(() => { window.__bastions.advanceSim(1 / 30); return window.__bastions.trial2Info().me.stance })
-    const s0 = await stance()
+    const set = () => B(() => new Promise((r) => { window.__bastions.advanceSim(1 / 30); requestAnimationFrame(() => requestAnimationFrame(() => r([...document.querySelectorAll('.ebe-page')].map((e) => e.textContent.trim()).find(Boolean)))) }))
+    const s0 = await set()
     await page.keyboard.press('Tab')
-    const s1 = await stance()
-    await shot('ice')
-    await page.keyboard.press('Tab')
-    say(who, 'Tab turns the stance', s0 !== s1 && (await stance()) === s0, `${s0} ${s1}`)
+    const s1 = await set()
+    await shot('set2')
+    say(who, 'Tab turns to the next set', /^1\//.test(s0) && /^2\//.test(s1), `${s0} ${s1}`)
   } else {
     const id = { earth: 'stone-wall', water: 'water-wall', fire: 'fire-wall', air: 'air-wall' }[el]
     const w = await B(([id]) => {

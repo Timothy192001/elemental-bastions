@@ -2,7 +2,9 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Latest (23 Dec 2026, cloud session): five-hit punch and kick chains with the element behind every blow, for everybody in every mode**, on the same branch and pull request (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-five-hit-chains`.
+> **Latest (23 Dec 2026, cloud session): the character designer and your own move sets**, on the branch `claude/pensive-curie-s96z8c`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-your-fighter`.
+>
+> **Before that (23 Dec 2026, cloud session): five-hit punch and kick chains with the element behind every blow, for everybody in every mode**, on the same branch and pull request (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-five-hit-chains`.
 >
 > **Before that (23 Dec 2026, cloud session): one control scheme, one way of moving, in every mode**, on the branch `claude/elegant-wozniak-m9g6lu`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-one-control-scheme`.
 >
@@ -35,6 +37,13 @@ This repo is a clean baseline of the source that is live on Netlify, plus the ne
 The game today is still “break the three rival cores.” The work from here is to grow it toward a large-battle (2004)-style single-player game **on one map**.
 
 ## Progress log (newest first)
+
+- **2026-12-23 — Character designer and custom move sets (branch `claude/pensive-curie-s96z8c`).**
+  - **Character designer** (menu, pause menu, Settings): a live fighter to turn and zoom; per element an outfit (robes, battlegear, samurai armor), arm gauntlets and any of five accessories. Built to fit each body and skinned to its skeleton, so it moves with every clip; worn by the player in every mode, saved on the device. An outfit GLB in `public/models/forge/` (`fire_samurai.glb`) replaces the built plates (`docs/forge-drop-in.md`); none is there yet, so that path is covered by node tests only.
+  - **Move sets:** the five buttons are the active page's five moves, Switch Set (Tab, right stick click, the gold Set button) goes round them. Settings → Moves edits them per bender. The stance button and the family tabs are gone: every move picks its own stance.
+  - **Not in it:** Online 1v1 still draws its simple figures, and its keys are as they were.
+  - Picture: `docs/master-plan/customize.jpg`.
+  - **Check:** `tools/shots/customize.cjs`, `bend-hud.cjs` (`CHECK=1`), `gear-lab.cjs`.
 
 - **2026-12-23 — Five-hit punch and kick chains, and the element behind every blow (same branch; Tim: "one more core combat upgrade").** Picture: `docs/combat/chains.jpg` (a row per element, the five blows).
   - **Chains:** tap or hold Punch: five blows an element, character-forge's kicks among them, a finisher at the end; damage per second as before (`combo.ts`). A blow that lands stops the moment: a kick longer than a fist, the finisher longest.

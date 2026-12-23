@@ -2737,6 +2737,15 @@ export function dressBody(root: THREE.Object3D, mats: Iterable<THREE.MeshStandar
   }
 }
 
+/** Things put on a body later (gear.ts): lit, marked and faded with it. */
+export function dressGear(root: THREE.Object3D, mats: Iterable<THREE.MeshStandardMaterial>): void {
+  const { marksU, rimU, fadeU } = root.userData as Record<string, { value: never } | undefined>
+  for (const mat of mats) {
+    if (marksU && /cloth/.test(mat.name)) addMarks(mat, marksU)
+    if (rimU && fadeU) addRim(mat, /metal/.test(mat.name) ? { value: new THREE.Vector4(0, 0, 0, 0) } : rimU, fadeU)
+  }
+}
+
 function buildCaptain(proto: THREE.Object3D, clips: THREE.AnimationClip[], id: ElementId): Captain | null {
   const root = cloneSkinned(proto) as THREE.Group
   let material: THREE.MeshStandardMaterial | null = null
@@ -4922,6 +4931,8 @@ export class CaptainLod {
   private extras: THREE.Object3D[] = []
   private lodSet: LodSet | null = null
   private crowdTried = false
+  /** gear.ts: what is shown instead of a level (the same without the parts that are taken off); null = the level itself */
+  private swap: ((g: THREE.BufferGeometry, full: THREE.BufferGeometry) => THREE.BufferGeometry) | null = null
 
   constructor(root: THREE.Object3D, body?: THREE.MeshStandardMaterial) {
     let set: LodSet | undefined
@@ -5024,6 +5035,19 @@ export class CaptainLod {
     if (this.level === CROWD_LEVEL && this.crowdMat && this.body) this.crowdMat.emissive.copy(this.body.emissive)
   }
 
+  /** The body's meshes and their full geometry (gear.ts fits armour to them). */
+  parts(): { mesh: THREE.SkinnedMesh; geo: THREE.BufferGeometry }[] {
+    return this.meshes.filter((m) => m.geos[0]).map(({ mesh, geos }) => ({ mesh, geo: geos[0]! }))
+  }
+
+  /** From now on every level is shown through `swap` (null: as it is). */
+  through(swap: CaptainLod['swap']): void {
+    this.swap = swap
+    const level = this.level
+    this.level = -1
+    this.set(level)
+  }
+
   set(level: number): void {
     if (level === CROWD_LEVEL && !this.crowd) level = 3
     if (level === this.level) return
@@ -5036,7 +5060,7 @@ export class CaptainLod {
       if (!g) continue
       // bakes after load can add attributes (vertex colours) to the full geometry: share them too
       for (const [name, attr] of Object.entries(geos[0]!.attributes)) if (g.getAttribute(name) !== attr) g.setAttribute(name, attr)
-      mesh.geometry = g
+      mesh.geometry = this.swap ? this.swap(g, geos[0]!) : g
     }
     if (this.crowd) this.crowd.visible = crowd
     for (const l of this.lids) l.visible = geoLevel < 3
