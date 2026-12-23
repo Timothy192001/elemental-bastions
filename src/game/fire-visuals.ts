@@ -13,6 +13,12 @@ import {
 } from './fire-fx.ts'
 import { HAZARDS, inMoat, surfaceAt } from './terrain.ts'
 import { GroundDecals } from './ground-decals.ts'
+import { ArcVisuals } from './arc-visuals.ts'
+import { FLOW_GLSL, OVER_AND_GLOW, noiseUniform } from './element-glsl.ts'
+
+/** What a flash of light looks like unless told otherwise, and a lightning stroke's. */
+export const FIRELIGHT = 0xff8a3a
+export const BOLTLIGHT = 0x9fdcff
 
 export interface HeatSource {
   x: number
@@ -63,14 +69,16 @@ interface LightJob {
   reach: number
   seed: number
   held: number
+  color: number
 }
 
 // Scorch atlas: left half a burnt blotch (blasts), right half a burnt ring (flame rings).
 function scorchAtlas(): THREE.CanvasTexture {
   const c = document.createElement('canvas')
-  c.width = 256
-  c.height = 128
+  c.width = 512
+  c.height = 256
   const g = c.getContext('2d') as CanvasRenderingContext2D
+  g.scale(2, 2)
   g.clearRect(0, 0, 256, 128)
   // a fixed little random stream so every run looks the same
   let seed = 7
@@ -110,17 +118,82 @@ function scorchAtlas(): THREE.CanvasTexture {
     const d = 44 + (rnd() - 0.5) * 12
     blot(192 + Math.cos(a) * d, 64 + Math.sin(a) * d, 7 + rnd() * 9, 0.55 + rnd() * 0.35)
   }
+  // ash: the burn is eaten into by patches where the ground shows, and flecked with soot thrown past its edge
+  g.globalCompositeOperation = 'destination-out'
+  for (let i = 0; i < 150; i++) {
+    const side = i % 2 ? 64 : 192
+    const a = rnd() * Math.PI * 2
+    const d = 18 + rnd() * 40
+    blot(side + Math.cos(a) * d, 64 + Math.sin(a) * d, 1 + rnd() * 4.5, 0.12 + rnd() * 0.3)
+  }
+  g.globalCompositeOperation = 'source-over'
+  for (let i = 0; i < 90; i++) {
+    const a = rnd() * Math.PI * 2
+    const d = 40 + rnd() * 20
+    blot((i % 2 ? 64 : 192) + Math.cos(a) * d, 64 + Math.sin(a) * d, 0.6 + rnd() * 1.6, 0.8)
+  }
   const t = new THREE.CanvasTexture(c)
   t.colorSpace = THREE.SRGBColorSpace
   return t
 }
 
-// A wall of flame round a ring: ragged tongues licking up from a hot base, white-yellow at the bottom,
-// orange in the body, dark red at the ragged tips (the same ramp as fire-fx.ts flameColor). Additive,
-// unlit, both sides (you see the far side of the ring through the near side).
+// What still burns in a fresh scorch: a web of glowing cracks with embers in it (left: a blotch, right: a ring).
+function emberAtlas(): THREE.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 512
+  c.height = 256
+  const g = c.getContext('2d') as CanvasRenderingContext2D
+  g.lineCap = 'round'
+  let seed = 11
+  const rnd = () => {
+    seed = (seed * 16807) % 2147483647
+    return seed / 2147483647
+  }
+  const crack = (x: number, y: number, a: number, len: number, w: number, ring: boolean): void => {
+    while (len > 0 && w > 0.4) {
+      const step = 5 + rnd() * 9
+      a += (rnd() - 0.5) * 1.3
+      const nx = x + Math.cos(a) * step, ny = y + Math.sin(a) * step
+      const d = Math.hypot(nx - (ring ? 384 : 128), ny - 128)
+      if (d > 104 || (ring && d < 64)) return
+      for (const [lw, al] of [[w * 4.5, 0.12], [w * 2, 0.3], [w, 0.95]]) {
+        g.strokeStyle = `rgba(255,255,255,${al})`
+        g.lineWidth = lw
+        g.beginPath()
+        g.moveTo(x, y)
+        g.lineTo(nx, ny)
+        g.stroke()
+      }
+      if (rnd() < 0.3) crack(nx, ny, a + (rnd() < 0.5 ? 1 : -1) * (0.6 + rnd() * 0.7), len * 0.55, w * 0.7, ring)
+      x = nx
+      y = ny
+      len -= step
+      w *= 0.94
+    }
+  }
+  for (let i = 0; i < 11; i++) crack(128 + (rnd() - 0.5) * 24, 128 + (rnd() - 0.5) * 24, (i / 11) * Math.PI * 2 + rnd(), 110, 3.4, false)
+  for (let i = 0; i < 26; i++) {
+    const a = (i / 26) * Math.PI * 2
+    crack(384 + Math.cos(a) * 84, 128 + Math.sin(a) * 84, a + Math.PI / 2, 55, 3, true)
+  }
+  for (let i = 0; i < 130; i++) {
+    const ring = i % 2 === 0
+    const a = rnd() * Math.PI * 2
+    const d = ring ? 66 + rnd() * 38 : rnd() * 98
+    g.fillStyle = `rgba(255,255,255,${0.5 + rnd() * 0.5})`
+    g.beginPath()
+    g.arc((ring ? 384 : 128) + Math.cos(a) * d, 128 + Math.sin(a) * d, 0.7 + rnd() * 1.9, 0, Math.PI * 2)
+    g.fill()
+  }
+  return new THREE.CanvasTexture(c)
+}
+
+// A wall of flame round a ring: ragged tongues licking up from a hot base, white-yellow at the bottom, orange in the body,
+// crimson at the torn tips, and licks that come away and rise on their own. Laid over what is behind it and glowing on
+// top of that, both sides (you see the far side of the ring through the near side).
 function flameBandMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uLevel: { value: 0 }, uSeed: { value: 0 } },
+    uniforms: { uTime: { value: 0 }, uLevel: { value: 0 }, uSeed: { value: 0 }, uNoise: noiseUniform() },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
       void main() {
@@ -132,53 +205,33 @@ function flameBandMaterial(): THREE.ShaderMaterial {
       uniform float uLevel;
       uniform float uSeed;
       varying vec2 vUv;
-      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-      float noise(vec2 p) {
-        vec2 i = floor(p);
-        vec2 f = fract(p);
-        f = f * f * (3.0 - 2.0 * f);
-        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-      }
+      ${FLOW_GLSL}
       void main() {
-        // flames scroll upward; x wraps round the ring (64 tongues' worth of detail)
-        vec2 p = vec2(vUv.x * 40.0 + uSeed, vUv.y * 2.0 - uTime * 3.2);
-        // finer details (Tim, 13 Dec): the tongues sway and curl, a slow lean that runs up each flame
-        float sway = (noise(vec2(vUv.x * 9.0 + uSeed, vUv.y * 1.3 - uTime * 1.1)) - 0.5) * 1.6 * vUv.y;
-        p.x += sway;
-        float n = noise(p) * 0.6 + noise(p * 2.3 + 7.0) * 0.3 + noise(p * 5.1 + 3.0) * 0.1;
-        // tongue height: where the flame ends at this point round the ring
-        float top = 0.35 + 0.65 * n;
-        float y = vUv.y;
-        float body = smoothstep(top, top - 0.35, y) * smoothstep(0.0, 0.08, y);
-        // licks that tear off a tongue's tip and rise on their own above it
-        vec2 lp = vec2(p.x * 1.7, vUv.y * 3.4 - uTime * 4.6);
-        float lick = smoothstep(0.62, 0.8, noise(lp) * 0.7 + noise(lp * 2.7 + 5.0) * 0.3);
-        lick *= smoothstep(top - 0.1, top + 0.05, y) * smoothstep(1.0, 0.7, y);
-        float a = max(body, lick * 0.75) * uLevel;
+        // x wraps round the ring in whole tiles, so there is no seam
+        float x = vUv.x + uSeed, y = vUv.y;
+        vec2 warp = ebNoise(vec2(x * 3.0, y * 0.22 - uTime * 0.55)).rg - 0.5;
+        float col = ebNoise(vec2(x * 4.0, uTime * 0.21)).r;
+        float n = ebNoise(vec2(x * 6.0 + warp.x * 0.24 * y, y * 0.36 - uTime * 1.15)).r;
+        float n2 = ebNoise(vec2(x * 11.0 + warp.y * 0.2, y * 0.7 - uTime * 1.9)).g;
+        float top = 0.3 + 0.62 * col;
+        float body = top - y + (n - 0.5) * 0.7 * (0.25 + y) + (n2 - 0.5) * 0.2;
+        float a = smoothstep(0.0, 0.15, body);
+        float lick = smoothstep(0.7, 0.86, n) * smoothstep(-0.42, -0.02, body) * smoothstep(1.0, 0.75, y);
+        float k = clamp(body * 1.15 + (n2 - 0.5) * 0.55 + 0.1, 0.0, 1.0);
+        k = mix(k, 0.36, lick * (1.0 - a));
+        a = max(a * smoothstep(0.0, 0.07, y + n * 0.04), lick * 0.8) * uLevel;
         if (a < 0.01) discard;
-        // colour by how close to the tongue's tip: hot core low down, dark red at the tips
-        float h = clamp(y / max(top, 0.05), 0.0, 1.0);
-        h = max(h, lick * 0.75);
-        vec3 core = vec3(1.0, 0.92, 0.6);
-        vec3 orange = vec3(1.0, 0.45, 0.08);
-        vec3 red = vec3(0.55, 0.1, 0.03);
-        vec3 col = h < 0.4 ? mix(core, orange, h / 0.4) : mix(orange, red, (h - 0.4) / 0.6);
-        // the burning wisps inside a flame: brighter and darker streaks that rise with it
-        float grain = noise(vec2(p.x * 3.0, p.y * 4.0 - uTime * 2.0));
-        col *= 0.82 + 0.36 * grain;
-        // a thin blue-white seat where the fire meets the ground
-        col = mix(col, vec3(0.55, 0.7, 1.0), smoothstep(0.05, 0.0, y) * 0.5);
-        gl_FragColor = vec4(col * a * 1.25, a);
+        gl_FragColor = vec4(ebFire(k) * a, a * 0.85);
       }`,
-    transparent: true,
-    depthWrite: false,
     side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
+    ...OVER_AND_GLOW,
   })
 }
 
 export class FireVisuals {
   private tier: FireTier = 'medium'
+  /** Lightning: fire's other face (arc-visuals.ts) */
+  readonly arcs: ArcVisuals
   private time = 0
   private readonly scorch: GroundDecals
   private readonly glow: GroundDecals
@@ -203,9 +256,10 @@ export class FireVisuals {
     // the ground's sound type, to know where grass is (footsteps.ts surfaceAt)
     private readonly isGrass: (x: number, z: number) => boolean,
   ) {
+    this.arcs = new ArcVisuals(scene)
     const atlas = scorchAtlas()
     this.scorch = new GroundDecals(scene, FIRE.scorch.max, atlas, { strength: 0.55, key: 'eb-scorch' })
-    this.glow = new GroundDecals(scene, 6, atlas, { glow: true, strength: 1.6, key: 'eb-scorch-glow' })
+    this.glow = new GroundDecals(scene, 10, emberAtlas(), { glow: true, strength: 1.15, key: 'eb-scorch-glow' })
     // Step 62: on Low (no lights) a flash lays a short warm glow on the ground instead (built on every tier, so
     // nothing compiles when the tier changes)
     this.flashGlow = new GroundDecals(scene, 6, atlas, { glow: true, strength: 0.9, key: 'eb-flash-glow' })
@@ -213,7 +267,7 @@ export class FireVisuals {
     // material's shader); idle ones sit at zero brightness
     const most = Math.max(FIRE.lights.low, FIRE.lights.medium, FIRE.lights.high)
     for (let i = 0; i < most; i++) {
-      const l = new THREE.PointLight(0xff8a3a, 0, FIRE.light.reach, 2)
+      const l = new THREE.PointLight(FIRELIGHT, 0, FIRE.light.reach, 2)
       l.castShadow = false
       l.visible = false
       scene.add(l)
@@ -238,6 +292,7 @@ export class FireVisuals {
   setTier(tier: FireTier): void {
     this.tier = tier
     this.scorch.setTier(tier)
+    this.arcs.setTier(tier)
     const n = FIRE.lights[tier]
     this.lights.forEach((l, i) => {
       // a light once shown stays in the scene (dark when unused): hiding it would change the light count and
@@ -261,6 +316,7 @@ export class FireVisuals {
   }
 
   clear(): void {
+    this.arcs.clear()
     this.rings.length = 0
     for (const b of this.bands) b.visible = false
     this.grass.length = 0
@@ -279,12 +335,13 @@ export class FireVisuals {
 
   // ---------------- lights ----------------
 
-  /** A flash of firelight at a point (the strongest idle or fading slot is taken). */
-  flash(x: number, y: number, z: number, power: number = FIRE.light.flash, reach: number = FIRE.light.reach): void {
+  /** A flash of light at a point (the strongest idle or fading slot is taken); firelight unless told its `color`. */
+  flash(x: number, y: number, z: number, power: number = FIRE.light.flash, reach: number = FIRE.light.reach, color = FIRELIGHT): void {
     const n = FIRE.lights[this.tier]
     if (n === 0) {
       const g = surfaceAt(x, z)
-      if (y - g < FIRE.lowGlow.near) {
+      // (what lies on the ground is warm; a stroke of lightning brings its own, `shock-rings.ts`)
+      if (color === FIRELIGHT && y - g < FIRE.lowGlow.near) {
         this.flashGlow.add(x, z, FIRE.lowGlow.size * Math.min(1.6, Math.sqrt(power / FIRE.light.flash)), 0, this.time)
         this.made.flashes++
       }
@@ -301,12 +358,12 @@ export class FireVisuals {
       }
     }
     if (pick < 0) return
-    this.jobs[pick] = { x, y, z, t: 0, flash: FIRE.light.flashTime, power, reach, seed: Math.random() * 10, held: 0 }
+    this.jobs[pick] = { x, y, z, t: 0, flash: FIRE.light.flashTime, power, reach, seed: Math.random() * 10, held: 0, color }
     this.made.flashes++
   }
 
-  /** A light carried by something burning (a fireball): call every frame with the same `key` object. */
-  carry(key: { light?: number }, x: number, y: number, z: number): void {
+  /** A light carried by something burning (a fireball): call every frame with the same `key` object. `k`: against the usual. */
+  carry(key: { light?: number }, x: number, y: number, z: number, k = 1, color = FIRELIGHT): void {
     const n = FIRE.lights[this.tier]
     if (n === 0) return
     let i = key.light ?? -1
@@ -321,7 +378,7 @@ export class FireVisuals {
         }
       }
       if (i < 0) return
-      this.jobs[i] = { x, y, z, t: 0, flash: 0, power: FIRE.light.shot, reach: FIRE.light.shotReach, seed: Math.random() * 10, held: 0.1 }
+      this.jobs[i] = { x, y, z, t: 0, flash: 0, power: FIRE.light.shot * k, reach: FIRE.light.shotReach * Math.sqrt(k), seed: Math.random() * 10, held: 0.1, color }
       key.light = i
     }
     const job = this.jobs[i] as LightJob
@@ -341,6 +398,8 @@ export class FireVisuals {
   scorchAt(x: number, z: number, r: number, ring = false): void {
     if (!this.open(x, z)) return
     this.scorch.add(x, z, r * 2, ring ? 1 : 0, this.time)
+    // a big burn still glows in its cracks for a while
+    if (r >= 1) this.glow.add(x, z, r * 1.9, ring ? 1 : 0, this.time)
     this.made.scorch++
     const flames = grassFlames(ring ? r * 0.6 : r, this.isGrass(x, z), this.tier)
     if (flames > 0) {
@@ -353,7 +412,7 @@ export class FireVisuals {
   crater(x: number, z: number, r: number): void {
     if (!this.open(x, z)) return
     this.scorchAt(x, z, r * 1.15)
-    this.glow.add(x, z, r * 1.3, 0, this.time)
+    if (r * 1.15 < 1) this.glow.add(x, z, r * 1.3, 0, this.time)
   }
 
   // ---------------- flame rings ----------------
@@ -416,6 +475,7 @@ export class FireVisuals {
   // ---------------- every frame ----------------
 
   update(dt: number, time: number): void {
+    this.arcs.update(dt)
     this.time = time
     const fx = this.fx
     // rings: flames round the edge every ringStep
@@ -447,6 +507,7 @@ export class FireVisuals {
               6 + Math.random() * 5, 0.3 + Math.random() * 0.15)
           }
           if (Math.random() < 0.12) this.smoke.smoke(px, py + 0.3, pz, cx * 0.5, 0.8, cz * 0.5, 1.1, 16 + Math.random() * 10, 0.35)
+          if (Math.random() < 0.16) fx.swirl('ember', px, py + 0.2, pz, r.x, r.z, 2 + Math.random() * 3, spread * 0.3, 1.2 + Math.random() * 1.6, 0.7 + Math.random() * 0.7, 4.5 + Math.random() * 3.5)
           if (Math.random() < 0.08) fx.emberFall(px, py + 0.3, pz, cx * 2, 1.5 + Math.random() * 2, cz * 2, surfaceAt(px, pz))
         }
       }
@@ -506,12 +567,13 @@ export class FireVisuals {
       }
       l.position.set(j.x, j.y, j.z)
       l.distance = j.reach
+      l.color.setHex(j.color)
       l.intensity = j.power * lv * flicker(time, j.seed)
     }
   }
 
   /** Live counts (test hook). */
-  info(): { rings: number; grass: number; lightsOn: number } {
-    return { rings: this.rings.length, grass: this.grass.length, lightsOn: this.lights.filter((l) => l.visible && l.intensity > 0).length }
+  info(): { rings: number; grass: number; lightsOn: number; arcs: ReturnType<ArcVisuals['info']> } {
+    return { arcs: this.arcs.info(), rings: this.rings.length, grass: this.grass.length, lightsOn: this.lights.filter((l) => l.visible && l.intensity > 0).length }
   }
 }

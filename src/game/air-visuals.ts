@@ -9,6 +9,8 @@ import * as THREE from 'three'
 import type { FxBus } from './fx.ts'
 import { AIR, lowRipple, rippleAt, share, shareOf, spiralPoint, streakAlpha, streakOnTier, type AirTier } from './air-fx.ts'
 import { surfaceAt } from './terrain.ts'
+import { ShockRings } from './shock-rings.ts'
+import { FLOW_GLSL, OVER_AND_GLOW, noiseUniform } from './element-glsl.ts'
 import { WIND_LINES, coilPoint, gustPoint, lineAlpha, lineTaper, trimTrail } from './wind-lines.ts'
 
 export interface AirRipple {
@@ -90,6 +92,8 @@ const GRASS_COLORS = [0x6f8a3a, 0x86a04a, 0x5a7430]
 export class AirVisuals {
   private tier: AirTier = 'medium'
   private time = 0
+  /** the rings that run out from a blow (fire and lightning use them too) */
+  readonly shocks: ShockRings
   private readonly rings: Ring[] = []
   private readonly moving: AirRipple[] = []
   private readonly spirals: Spiral[] = []
@@ -115,6 +119,7 @@ export class AirVisuals {
     // grass flattened in a ring rolling out from (x, z)
     private readonly waveGrass: (x: number, z: number, strength: number) => void,
   ) {
+    this.shocks = new ShockRings(scene)
     const n = AIR.streak.samples
     const geo = new THREE.BufferGeometry()
     this.sPos = new THREE.BufferAttribute(new Float32Array(n * 2 * 3), 3)
@@ -243,6 +248,7 @@ export class AirVisuals {
     this.lines.length = 0
     this.shots.length = 0
     this.wind.visible = false
+    this.shocks.clear()
   }
 
   // ---------------- streak ----------------
@@ -361,6 +367,8 @@ export class AirVisuals {
     this.followShots()
     this.moving.length = 0
     this.updateLines(dt)
+    SHOT_TIME.value = (SHOT_TIME.value + dt) % 600
+    this.shocks.update(dt)
     for (let i = this.rings.length - 1; i >= 0; i--) {
       this.rings[i].t += dt
       if (this.rings[i].t >= this.rings[i].time) this.rings.splice(i, 1)
@@ -573,52 +581,97 @@ export class AirVisuals {
 }
 
 /**
- * The air shots' shapes, almost invisible: the blast is a faint bubble with a brighter rim (pressure),
- * the wind blade a thin pale crescent. `r` is the shot's hit radius.
+ * The air shots' shapes: the blast a ball of wind with bands and hard white lines wound round it, clear between; the
+ * wind blade a crisp white edge dragging a thin sheet of air. `r` is the shot's hit radius. One program, one clock
+ * (`AirVisuals.update`).
  */
+const SHOT_TIME = { value: 0 }
 const shotMats: THREE.ShaderMaterial[] = []
 function shotMaterial(blade: boolean): THREE.ShaderMaterial {
   const i = blade ? 1 : 0
   if (shotMats[i]) return shotMats[i]
   shotMats[i] = new THREE.ShaderMaterial({
-    uniforms: { uK: { value: blade ? 0.34 : 0.22 } },
+    uniforms: { uTime: SHOT_TIME, uBlade: { value: i }, uNoise: noiseUniform() },
     vertexShader: /* glsl */ `
-      varying vec3 vN;
-      varying vec3 vV;
+      varying vec2 vUv;
+      varying float vFace;
       void main() {
-        vec4 w = modelMatrix * vec4(position, 1.0);
-        vN = normalize(mat3(modelMatrix) * normal);
-        vV = normalize(cameraPosition - w.xyz);
-        gl_Position = projectionMatrix * viewMatrix * w;
+        vUv = uv;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vFace = abs(dot(normalize(normalMatrix * normal), normalize(-mv.xyz)));
+        gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `
-      uniform float uK;
-      varying vec3 vN;
-      varying vec3 vV;
+      uniform float uTime;
+      uniform float uBlade;
+      varying vec2 vUv;
+      varying float vFace;
+      ${FLOW_GLSL}
       void main() {
-        // clear in the middle, a faint bright rim where the surface turns away (like a soap bubble)
-        float rim = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.5);
-        float a = rim * uK;
-        gl_FragColor = vec4(vec3(0.92, 0.97, 1.0) * a, a);
+        float k, a;
+        if (uBlade > 0.5) {
+          // uv.x along the blade, uv.y from its cutting edge (0) back
+          float tip = smoothstep(0.0, 0.3, min(vUv.x, 1.0 - vUv.x) * 2.0);
+          float reach = mix(0.12, 1.0, tip);
+          float y = vUv.y / reach;
+          float streak = smoothstep(0.5, 0.92, ebNoise(vec2(vUv.x * 2.0, vUv.y * 0.12 - uTime * 0.8)).b);
+          float edge = smoothstep(0.16, 0.03, y);
+          k = clamp(edge + streak * 0.5, 0.0, 1.0);
+          a = (edge + (streak * 0.6 + 0.22) * (1.0 - smoothstep(0.1, 1.0, y))) * smoothstep(0.0, 0.12, tip);
+        } else {
+          float q = vUv.x + vUv.y * 0.85 - uTime * 1.3;
+          float band = smoothstep(0.42, 0.78, ebNoise(vec2(q, vUv.y * 0.12)).r);
+          float line = smoothstep(0.68, 0.96, ebNoise(vec2(q * 2.0, vUv.y * 0.16 + 0.4)).b);
+          float rim = pow(max(0.0, 1.0 - vFace), 2.2);
+          k = clamp(line + band * 0.4 + rim * 0.5, 0.0, 1.0);
+          a = (line * 0.55 + band * 0.36 + rim * 0.55) * (gl_FrontFacing ? 1.0 : 0.3);
+        }
+        a = clamp(a, 0.0, 1.0);
+        if (a < 0.01) discard;
+        gl_FragColor = vec4(ebWind(k) * a, a * 0.8);
       }`,
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    ...OVER_AND_GLOW,
   })
   return shotMats[i]
+}
+
+/** A flat crescent, its cutting edge toward +Z (uv.y 0) and its sheet behind it. */
+function bladeGeometry(r: number): THREE.BufferGeometry {
+  const n = 28
+  const pos: number[] = [], nor: number[] = [], uv: number[] = [], idx: number[] = []
+  for (let i = 0; i <= n; i++) {
+    const u = i / n
+    const a = (0.04 + u * 0.92) * Math.PI
+    for (const v of [0, 1]) {
+      // the back edge is a flatter curve, so the sheet is deepest in the middle
+      const d = v * r * 1.5 * Math.sin(u * Math.PI)
+      pos.push(Math.cos(a) * r * 1.75, 0, Math.sin(a) * r * 1.75 - d)
+      nor.push(0, 1, 0)
+      uv.push(u, v)
+    }
+    if (i < n) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2)
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3))
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+  g.setIndex(idx)
+  return g
 }
 
 export function airShotLook(blade: boolean, r: number): THREE.Object3D {
   const g = new THREE.Group()
   const mat = shotMaterial(blade)
   if (blade) {
-    // a crescent: part of a flattened ring, its open side toward the thrower
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(r * 1.6, r * 0.16, 6, 20, Math.PI * 0.9), mat)
-    ring.rotation.set(Math.PI / 2, 0, Math.PI * 0.05)
-    ring.scale.set(1, 1, 0.35)
-    g.add(ring)
+    // two sheets, rolled a little apart, so it is a blade from behind and from the side
+    for (const roll of [0.28, -0.22]) {
+      const sheet = new THREE.Mesh(bladeGeometry(r), mat)
+      sheet.rotation.z = roll
+      g.add(sheet)
+    }
   } else {
-    g.add(new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), mat))
+    g.add(new THREE.Mesh(new THREE.SphereGeometry(r, 24, 16), mat))
   }
   return g
 }
