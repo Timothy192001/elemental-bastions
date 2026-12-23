@@ -3,11 +3,14 @@
 
 import type { Cue, CueAt } from './element-sfx.ts'
 import type { BendFx } from './bending-world.ts'
+import { signCues } from './bending-signature-sfx.ts'
 
 const c = (cue: Cue, size: number, delay = 0): CueAt => ({ cue, size, delay })
 
 /** The sounds of one happening, biggest first (none for a repeat that would only blur the first). */
 export function bendCues(e: BendFx): CueAt[] {
+  const sign = signCues(e)
+  if (sign) return sign
   const earth = e.el === 'earth'
   const k = Math.min(1.5, Math.max(0.3, e.size))
   if (e.el === 'fire' || e.el === 'air') return flowCues(e, k)

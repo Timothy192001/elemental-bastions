@@ -1,4 +1,5 @@
 import { isFireAir } from './bending-fireair-moves.ts'
+import { isSignature } from './bending-signature-moves.ts'
 import assert from 'node:assert/strict'
 import {
   BEND_MOVES, BEND_ORDER, FAMILY_ORDER, FPS, choosePlan, cleanClipName, clipAt, defaultPlan, familyMoves, fitPlan, frameAt, frameTime,
@@ -9,7 +10,7 @@ import {
   thaw, untouchable, type BendCtx, type BendState, type BendStep,
 } from './bending.ts'
 
-const ALL = (Object.keys(BEND_MOVES) as BendMoveId[]).filter((id) => !isFireAir(id)) // (theirs: bending-fireair.test.ts)
+const ALL = (Object.keys(BEND_MOVES) as BendMoveId[]).filter((id) => !isFireAir(id) && !isSignature(id)) // (theirs: bending-fireair.test.ts, bending-signature.test.ts)
 
 // ---- the table: eighteen moves, the Seismic Slam and the Break-Free ------------------------------------------------
 {

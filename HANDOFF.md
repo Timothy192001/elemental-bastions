@@ -2,7 +2,9 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Latest (23 Dec 2026, cloud session): bodies with weight** (carved turns, planted pivots, lean, graded landings, boots on the drawn ground), on the branch `claude/festive-wozniak-phm2m6`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-body-weight-3`.
+> **Latest (23 Dec 2026, cloud session): twelve signature moves, three for each element, in every mode**, on the branch `claude/funny-knuth-89pg6a`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-signature-moves-3`.
+>
+> **Before that (23 Dec 2026, cloud session): bodies with weight** (carved turns, planted pivots, lean, graded landings, boots on the drawn ground), on the branch `claude/festive-wozniak-phm2m6`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-body-weight-3`.
 >
 > **Before that (23 Dec 2026, cloud session): character-forge's newest export (battlegear, samurai armor, gauntlets and accessories)**, on the branch `claude/serene-hopper-vysa3n`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-forge-armor-2`.
 >
@@ -49,6 +51,11 @@ This repo is a clean baseline of the source that is live on Netlify, plus the ne
 The game today is still “break the three rival cores.” The work from here is to grow it toward a large-battle (2004)-style single-player game **on one map**.
 
 ## Progress log (newest first)
+
+- **2026-12-23 — Twelve signature moves (branch `claude/funny-knuth-89pg6a`).** Earth: Stone Jaws, Falling Mountain, Magma Rift. Water: Serpent Tide, Hail of Lances, Maelstrom. Fire: Twin Dragons, Ball Lightning, Fire Whirl. Air: Downburst, Sky Prison, Thunderclap. All in their own files (`bending-signature-*.ts`; the map in `CLAUDE.md`), hooked into the move table, the move pages, the opponents, Online 1v1, the sounds and the looks.
+  - **Where they are:** any button through Settings → Moves; a new player's last set has the three of their element. Somebody who has changed their sets keeps them as they are and adds the new ones there.
+  - **Fair:** 26 to 32 stamina, 6.5 to 10 s before the next; each shows where it will strike before it does. Fire and Air against every element, computer against itself: 40 to 60% of 40 rounds a pairing.
+  - **Not done by hand:** felt on a real phone. The bodies' poses are made in code; an export with a clip of the same name (`Sign_...`) takes over by itself.
 
 ### 23 Dec 2026: bodies with weight (locomotion physics, lean, landings, feet, blends)
 
