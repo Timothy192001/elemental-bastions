@@ -289,9 +289,30 @@ export function flipOf(forward: number, right: number): FlipDir {
   return forward < 0 ? 'back' : 'front'
 }
 
+/** The way the stick was last pushed: a push let go of just before the third press still counts (`AIM.keep` s), and a
+ *  small one does too (`AIM.least`, after the stick's own curve). */
+export const AIM = { keep: 0.25, least: 0.1 } as const
+export interface FlipAim {
+  dir: FlipDir
+  t: number
+}
+export function stepFlipAim(aim: FlipAim, forward: number, right: number, dt: number): FlipDir {
+  const most = Math.max(Math.abs(forward), Math.abs(right))
+  if (most >= AIM.least) {
+    aim.dir = flipOf(forward / most, right / most)
+    aim.t = AIM.keep
+  } else if ((aim.t -= dt) <= 0) {
+    aim.dir = 'front'
+    aim.t = 0
+  }
+  return aim.dir
+}
+
 export interface MoveIntent {
-  /** the way the flip turns over (left out: by the way they want to go) */
+  /** the way the flip turns over (left out: by the way they want to go), and the way they face for it (else `face`) */
   flip?: FlipDir
+  flipX?: number
+  flipZ?: number
   // Horizontal velocity the stick asks for, m/s, already scaled by speed, sprint and swing slow.
   wantX: number
   wantZ: number
@@ -649,7 +670,7 @@ export function flightLeft(s: MoveState, f: FlightProfile | null | undefined): n
 function startFlip(s: MoveState, it: MoveIntent, dir: FlipDir): void {
   s.flipT = 0
   s.flipDir = dir
-  const way = flipWay(dir, it.wantX, it.wantZ, it.faceX, it.faceZ)
+  const way = flipWay(dir, it.wantX, it.wantZ, it.flipX ?? it.faceX, it.flipZ ?? it.faceZ)
   s.flipX = way.x
   s.flipZ = way.z
   s.flipReach = way.pushed ? FLIP.reach : FLIP.drift

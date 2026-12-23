@@ -121,7 +121,8 @@ import {
   endFlip,
   FLIGHT,
   MOVE,
-  flipOf,
+  stepFlipAim,
+  type FlipAim,
   PILLAR,
   type PillarDeny,
   isDashing,
@@ -4467,7 +4468,7 @@ export class Game {
         } else this.orbitHold = -1
         this.slopeSpeed(f, it)
         it.jump = this.edge.jump && !stunned
-        it.flip = flipOf(forward, strafe)
+        this.aimFlip(it, forward, strafe, dt)
         // combat-depth 8: Shed Step: a dodge press in hit-stun leaves a husk and blinks behind the attacker
         if (this.edge.dodge && this.tryShed(f)) this.edge.dodge = false
         // combat-depth 5: a broken player can roll out of the break after 0.5 s (safety roll, short i-frames)
@@ -4833,6 +4834,16 @@ export class Game {
   }
 
   // Jump, double jump, dodge for the player (rules in move.ts), plus their sounds and shake.
+  private readonly flipAim: FlipAim = { dir: 'front', t: 0 }
+  /** Which way a third press now turns the player over: by the stick against the view, a push just let go of included. */
+  private aimFlip(it: MoveIntent, forward: number, right: number, dt: number): void {
+    it.flip = stepFlipAim(this.flipAim, forward, right, dt)
+    // from a standing jump it goes the way the view has it, whichever way the body was still turned
+    const turned = it.flip !== 'front'
+    it.flipX = turned ? Math.sin(this.camYaw) : undefined
+    it.flipZ = turned ? Math.cos(this.camYaw) : undefined
+  }
+
   private stepPlayerMove(f: Fighter, dt: number): void {
     const mv = f.mv
     if (this.pounding) {
@@ -4900,6 +4911,8 @@ export class Game {
       this.audio.boost(f.bendEl)
       this.jumpMade.boosts++
       this.boostUp(f)
+      // the stick asks for a back or a side flip next: turned for it by then, so that it takes off straight
+      if (this.flipAim.dir !== 'front') f.castFaceT = Math.max(f.castFaceT, 0.4)
     }
     if (mv.pillarDenied) this.denyPillar(mv.pillarDenied)
     if (mv.flipped) {
@@ -10323,7 +10336,7 @@ export class Game {
     // Jump held in the air rides the element (move.ts FLIGHT), for as long as the stamina lasts
     it.jumpHeld = me && live && this.input.jumpHeld && d.ride && !stunned && !this.pounding
     it.flight = me && d.ride ? FLIGHT[f.faction] : null
-    it.flip = me ? flipOf(this.input.forward, this.input.strafe) : undefined
+    if (me) this.aimFlip(it, live ? this.input.forward : 0, live ? this.input.strafe : 0, dt)
     it.dodge = it.dodgeHeld = it.slide = it.charge = it.dash = it.dashBack = false
     it.slope = 0
     it.faceX = Math.sin(f.yaw)
@@ -10359,9 +10372,11 @@ export class Game {
     }
     run.settle(f)
 
+    f.castFaceT = Math.max(0, f.castFaceT - dt)
     const sp = Math.hypot(mv.vx, mv.vz)
     if (d.yaw !== null) f.yaw = d.yaw
-    else if ((d.sprint || mv.flying) && sp > 2 && !punching && !stunned) f.yaw = turnToward(f.yaw, runYaw(f, it), dt, 11, 11)
+    // (a back or side flip out of a sprint faces the foe, or it would go over the wrong way)
+    else if (((d.sprint && f.castFaceT <= 0) || mv.flying) && sp > 2 && !punching && !stunned) f.yaw = turnToward(f.yaw, runYaw(f, it), dt, 11, 11)
     else if (facing && !stunned) f.yaw = turnToward(f.yaw, Math.atan2(facing.x - f.x, facing.z - f.z), dt, 14, 12)
     f.moving = me ? (d.free ? Math.min(1, len) : 0) : Math.min(1, sp / FIGHT.walk)
     f.lean = me ? -this.input.strafe : 0
@@ -10677,7 +10692,7 @@ export class Game {
     it.jump = d.jump
     it.jumpHeld = live && this.input.jumpHeld && d.ride && !stunned && !this.pounding
     it.flight = d.ride ? FLIGHT[f.faction] : null
-    it.flip = flipOf(a, b)
+    this.aimFlip(it, a, b, dt)
     it.dodge = it.dodgeHeld = it.slide = it.charge = it.dash = it.dashBack = false
     it.slope = 0
     it.faceX = Math.sin(f.yaw)

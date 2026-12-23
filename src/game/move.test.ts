@@ -1,6 +1,8 @@
 import { FLIP } from './flip-arc.ts'
 import assert from 'node:assert/strict'
 import {
+  type FlipAim,
+  stepFlipAim,
   FLIGHT,
   MOVE,
   PILLAR,
@@ -141,7 +143,7 @@ function flight(s: MoveState, dt = DT, extra?: (t: number) => Partial<MoveIntent
   press(b, DT) // double jump
   stepMove(b, intent(), DT)
   press(b, DT) // flip
-  while (!(b.vy < 0 && b.y < 0.2)) stepMove(b, intent(), DT)
+  while (!(b.vy < 0 && b.y < 0.35)) stepMove(b, intent(), DT)
   press(b, DT) // no jumps left, gets buffered
   assert.ok(!b.doubleJumped && !b.flipped, 'no fourth jump in the air')
   let rejumped = b.jumped // may land and fire on this same tick
@@ -686,6 +688,24 @@ function fly(el: keyof typeof FLIGHT, secs: number, want = { wantX: 0, wantZ: 0 
     for (let i = 0; i < 10; i++) stepMove(s, intent(), DT)
     stepMove(s, intent({ jump: true, flip }), DT)
     assert.ok(s.flipped && s.flipT >= 0 && s.flipDir === dir, `${flip} -> ${s.flipDir}`)
+  }
+
+  // the way of the stick: any clear push, a push let go of just before the press, else to the front
+  {
+    const aim: FlipAim = { dir: 'front', t: 0 }
+    const push = (f: number, r: number, sec = DT): string => {
+      let d = ''
+      for (let i = 0; i < Math.round(sec / DT); i++) d = stepFlipAim(aim, f, r, DT)
+      return d
+    }
+    assert.equal(push(0, 0), 'front')
+    // keys, and a thumb on the stick that is never quite straight
+    for (const [f, r, d] of [[-1, 0, 'back'], [0, -1, 'left'], [0, 1, 'right'], [1, 0, 'front'], [-0.9, 0.4, 'back'], [0.3, 0.8, 'right'], [-0.35, -0.7, 'left'], [-0.14, 0.05, 'back'], [0.02, 0.12, 'right']] as const) assert.equal(push(f, r), d, `${f}, ${r}`)
+    push(-1, 0)
+    assert.equal(push(0, 0, 0.15), 'back', 'let go of just before')
+    assert.equal(push(0, 0, 0.2), 'front', '... but not long before')
+    push(0, 1)
+    assert.equal(push(1, 0), 'front', 'a new push counts at once')
   }
 
   // it carries them over the ground: further than the run would, the same at any frame rate, and as fast as before after it
