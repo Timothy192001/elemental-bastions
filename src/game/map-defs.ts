@@ -146,6 +146,9 @@ export interface MapDef {
    * hollows cut into the ground and Fogline's field kit, the rope ring and samurai touches drawn by trial-visuals.ts.
    */
   trial?: boolean
+  /** Trial 2's open meadow: the Trial's field with nothing on it but its pools and a few rocky outcrops (no rope
+   *  ring, torii, banners, braziers, fences or ruins), so the big bending shapes have the ground to themselves. */
+  meadow?: boolean
 }
 
 /** Distance from the centre to each city in the first map (it doubled in December 2026; it was 52). */
@@ -520,7 +523,20 @@ export const DROWNED_FIELD: MapDef = {
   modes: ['trial'],
 }
 
-export const MAP_DEFS: MapDef[] = [BASTIONS, RUINED_PLAIN, HOLLOW_CITADEL, KAGAMI_CALDERA, DROWNED_FIELD]
+/** Trial 2's arena (Stone and Tide): the Drowned Field's ground and light, cleared to an open meadow. */
+export const TIDE_MEADOW: MapDef = {
+  ...DROWNED_FIELD,
+  id: 'tide-meadow',
+  look: { ...(DROWNED_FIELD.look as MapLook), landmarks: ['the flooded hollows', 'the rocky outcrops', 'the far forested ridges'] },
+  name: 'The Tide Meadow',
+  blurb: 'An open summer meadow with a few flooded hollows and nothing in the way of a wall of stone or a wave. Trial 2.',
+  short: 'Open meadow · Trial 2',
+  centrePost: 'The Meadow',
+  meadow: true,
+  modes: ['trial2'],
+}
+
+export const MAP_DEFS: MapDef[] = [BASTIONS, RUINED_PLAIN, HOLLOW_CITADEL, KAGAMI_CALDERA, DROWNED_FIELD, TIDE_MEADOW]
 
 /** A saved map id that still exists, or the first map's id. */
 export function normalizeMap(id: unknown): string {

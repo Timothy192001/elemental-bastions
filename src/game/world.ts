@@ -1468,7 +1468,7 @@ export function buildWorld(scene: THREE.Scene): World {
   part('caldera')
   if (caldera) for (const c of caldera.colliders) colliders.push(c)
   // Trial's Drowned Field (Tim 16 Dec): craters' water, mud, the rope ring, torii, banners and Fogline's kit
-  const trialLooks = currentMap().trial ? buildTrialField(scene) : null
+  const trialLooks = currentMap().trial ? buildTrialField(scene, currentMap().meadow === true) : null
   // Trees, grass, bushes and rocks (already at terrain height); tree trunks block movement.
   const nature = buildNature(scene)
   part('nature')

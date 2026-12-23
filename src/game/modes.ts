@@ -12,7 +12,7 @@ import type { StandPhase } from './stand.ts'
 import { normalizeDifficulty, type Difficulty } from './bot-skill.ts'
 import { normalizeBender, type BenderKind } from './harmonist.ts'
 
-export type ModeId = 'siege' | 'conquest' | 'stand' | 'assault' | 'duel' | 'depth' | 'trial'
+export type ModeId = 'siege' | 'conquest' | 'stand' | 'assault' | 'duel' | 'depth' | 'trial' | 'trial2'
 
 /** How a match is decided. `cores`: knock every enemy bastion out (core broken, or troops spent).
  * `tickets`: run every enemy team out of tickets (posts.ts; MASTER_PLAN 5.2).
@@ -190,20 +190,45 @@ export const MODES: Record<ModeId, ModeDef> = {
     bots: { cap: 0, start: 0, pool: 0, firstWave: 9999, playerEvery: 9999, rivalEvery: 9999 },
     teams: ['ffa'],
   },
+  // Trial 2, Stone and Tide (Tim 22 Dec): earth against water with fourteen bending moves of its own, each a real
+  // clip with its shapes, cover and hits tied to the clip's frames (bending-moves.ts, bending-run.ts)
+  trial2: {
+    id: 'trial2',
+    name: 'Trial 2',
+    blurb: 'Stone and Tide: fourteen bending moves on one button each. Raise walls, ride a slab of rock, throw the sea. Earth against water, in rounds.',
+    win: 'duel',
+    respawn: 'revive',
+    respawnDelay: 0,
+    timeLimit: null,
+    systems: { cores: false, building: false, summon: false, ore: false, posts: false, tickets: false },
+    bots: { cap: 0, start: 0, pool: 0, firstWave: 9999, playerEvery: 9999, rivalEvery: 9999 },
+    teams: ['ffa'],
+  },
 }
 
 /** Modes in the order the picker shows them. */
-export const MODE_ORDER: readonly ModeId[] = ['siege', 'conquest', 'stand', 'assault', 'depth', 'duel', 'trial']
+export const MODE_ORDER: readonly ModeId[] = ['siege', 'conquest', 'stand', 'assault', 'depth', 'duel', 'trial', 'trial2']
 
-/** The Duel's rules: you against one, in rounds (the Duel, and the Trial on its own arena). */
+/** The Duel's rules: you against one, in rounds (the Duel, the Trial on its own arena, and Trial 2's bending). */
 export function isDuelMode(id: ModeId): boolean {
-  return id === 'duel' || id === 'trial'
+  return id === 'duel' || id === 'trial' || id === 'trial2'
+}
+
+/** The modes whose fighters wear the Trial's people (captain.ts `useTrialLook`). */
+export function trialPeople(id: ModeId): boolean {
+  return id === 'trial' || id === 'trial2'
 }
 
 /** Modes that play with the new fighting (combat depth: Balance, heavies, Surge, Endings, perils, rivals);
- *  every other mode keeps the classic fighting, so the two can be compared. */
+ *  every other mode keeps the classic fighting, so the two can be compared. Trial 2 has neither: its fight is
+ *  the fourteen bending moves (bending-run.ts) and a plain punch. */
 export function usesDepth(id: ModeId): boolean {
-  return id === 'depth' || isDuelMode(id)
+  return id === 'depth' || (isDuelMode(id) && id !== 'trial2')
+}
+
+/** The side you play in a mode: Trial 2 is earth against water, so any other side fights for the earth. */
+export function sideFor(mode: ModeId, id: ElementId): ElementId {
+  return mode === 'trial2' && id !== 'water' ? 'earth' : id
 }
 
 export const DEFAULT_MODE: ModeId = 'siege'
@@ -241,6 +266,16 @@ export interface MatchSetup {
   /** combat-depth 35 (D12): the duel's opponent ("fire" / "rival-water"), skill comes from `difficulty`, rounds 1 / 3 / 5,
    * a standoff to open each round, and the Dojo's dummy behaviour (null = a real duel) */
   duel?: { foe: string; rounds: 1 | 3 | 5; standoff: boolean; dojo: string | null }
+  /** Trial 2 fixes most of the above itself: what was picked before it, for the other modes (`lastChoices`). */
+  before?: Partial<MatchSetup>
+}
+
+/** What a mode's setup starts from: the last match's choices. Trial 2 leaves the other modes' as they were. */
+export function lastChoices(mode: ModeId, last: unknown): Partial<MatchSetup> {
+  const was = (last && typeof last === 'object' ? last : {}) as Partial<MatchSetup>
+  const { difficulty } = was
+  if (mode === 'trial2') return was.mode === 'trial2' ? was : { difficulty, ...(was.mode ? { before: was } : {}) }
+  return was.mode === 'trial2' ? { ...was.before, difficulty } : was
 }
 
 // ---- Army size (step 3 of Tim's list: how many fighters per team) ------------------------------
@@ -344,6 +379,14 @@ function dist(a: ElementId, b: ElementId): number {
 /** A valid setup for `player` from anything (a saved object, partial input); fills in defaults. */
 export function normalizeSetup(raw: unknown, player: ElementId): MatchSetup {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  // Trial 2: earth against water on the open meadow, under its own clear sky; `dojo` is practice (they stand still)
+  if (r.mode === 'trial2') {
+    const d = (r.duel && typeof r.duel === 'object' ? r.duel : {}) as Record<string, unknown>
+    const rounds = d.rounds === 1 || d.rounds === 5 ? d.rounds : 3
+    const was = (r.before && typeof r.before === 'object' ? r.before : {}) as Partial<MatchSetup>
+    const before = was.mode && was.mode !== 'trial2' ? { before: was } : {}
+    return { ...before, mode: 'trial2', teams: 'ffa', ally: neighbours(player)[0], weather: 'clear', difficulty: normalizeDifficulty(r.difficulty), fighterClass: 'samurai', army: 'standard', map: 'tide-meadow', bender: 'element', duel: { foe: sideFor('trial2', player) === 'water' ? 'earth' : 'water', rounds, standoff: false, dojo: d.dojo === 'stand' ? 'stand' : null } }
+  }
   // combat-depth 35: a duel is always in the Ruined Plain's courtyard, you against one
   if (r.mode === 'duel' || r.mode === 'trial') {
     const d = (r.duel && typeof r.duel === 'object' ? r.duel : {}) as Record<string, unknown>
@@ -385,7 +428,8 @@ export function modeOnMap(mode: ModeId, map: string): boolean {
   const def = mapDefById(map)
   if (def.modes && !def.modes.includes(mode)) return false
   if (mode === 'duel') return !!def.arena && !def.trial // combat-depth 35
-  if (mode === 'trial') return !!def.trial
+  if (mode === 'trial') return !!def.trial && !def.meadow
+  if (mode === 'trial2') return !!def.meadow
   return mode !== 'assault' || !!def.fortress
 }
 

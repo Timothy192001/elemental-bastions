@@ -171,6 +171,23 @@ export function trialGround(l: TrialLayout): GroundShape[] {
   return out
 }
 
+export interface MeadowRock { x: number; z: number; r: number; yaw: number; tip: number; tall: number }
+
+/** Trial 2's meadow: an outcrop of three rocks where each ruined farmhouse stood (all well outside the fight). */
+export function meadowRocks(seed: number = TRIAL.seed): MeadowRock[] {
+  const rnd = mulberry(seed)
+  const out: MeadowRock[] = []
+  for (const site of TRIAL.ruins) {
+    const big = 1.7 + rnd() * 1.2
+    for (const share of [1, 0.58, 0.32]) {
+      const yaw = site.yaw + rnd() * Math.PI * 2
+      const off = share === 1 ? 0 : big * (1 + rnd() * 0.5)
+      out.push({ x: site.x + Math.sin(yaw) * off, z: site.z + Math.cos(yaw) * off, r: big * share, yaw, tip: rnd() * 0.4 - 0.2, tall: 0.65 + rnd() * 0.45 })
+    }
+  }
+  return out
+}
+
 /** Points round the rope ring: the posts, evenly spaced. */
 export function ropePosts(): { x: number; z: number }[] {
   const n = TRIAL.rope.posts

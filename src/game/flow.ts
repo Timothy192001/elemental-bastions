@@ -58,6 +58,8 @@ export interface MatchRecord {
   why?: 'throne' | 'tickets' | 'time' | null
   /** combat-depth 35: the duel's rounds won / lost, the opponent, and the fight stats (D12) */
   duel?: { won: number; lost: number; foe: string; perfectParries: number; perfectDodges: number; reactions: number; endings: number; bestCombo: number }
+  /** Trial 2: the player's bending over the whole duel (bending-run.ts) */
+  bend?: { thrown: number; landed: number; stopped: number; freezes: number; best: string }
 }
 
 export interface StatRow {
@@ -90,6 +92,23 @@ export function endScreen(r: MatchRecord, winLine: string): EndScreen {
     { label: 'Times fallen', value: whole(r.deaths) },
     { label: 'Class', value: r.className },
   ]
+  if (r.mode === 'trial2' && r.duel && r.bend) {
+    const d = r.duel
+    return {
+      kicker: r.win ? 'Duel won' : 'Duel lost',
+      title: r.win ? `You beat ${d.foe}` : `${d.foe} wins`,
+      body: `Rounds ${d.won} to ${d.lost}.`,
+      rows: [
+        { label: 'Rounds', value: `${whole(d.won)} – ${whole(d.lost)}` },
+        { label: 'Moves thrown', value: whole(r.bend.thrown) },
+        { label: 'Blows landed', value: whole(r.bend.landed) },
+        { label: 'Stopped by your walls', value: whole(r.bend.stopped) },
+        { label: 'Frozen solid', value: whole(r.bend.freezes) },
+        { label: 'Hardest hitter', value: r.bend.best || '–' },
+        { label: 'Damage dealt', value: whole(r.damage) },
+      ],
+    }
+  }
   if ((r.mode === 'duel' || r.mode === 'trial') && r.duel) {
     const d = r.duel
     return {

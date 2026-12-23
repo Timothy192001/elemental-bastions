@@ -1,0 +1,309 @@
+// Trial 2's opponent: whole rounds of brain against brain on the headless duel (`bending-sim.ts`), seeded, so the same
+// code always fights the same fights; and set scenes for what one round cannot show.
+
+import assert from 'node:assert/strict'
+import { BEND_AI, BEND_HOME, newAiOut, newBendAi, stepBendAi, type AiOut, type AiSide, type AiView, type BendAi } from './bending-ai.ts'
+import { followNow, denies, isHeld, released } from './bending.ts'
+import { BEND_ORDER, FPS, type BendMoveId } from './bending-moves.ts'
+import { coverBetween } from './bending-world.ts'
+import { FIGHT } from './bending-fight.ts'
+import { SIM, newSim, newWish, simCtx, stepSim, type BendSim, type SimFighter, type SimWish } from './bending-sim.ts'
+import type { Difficulty } from './bot-skill.ts'
+
+const WATER: readonly BendMoveId[] = ['water-jet', 'ice-wall', 'ice-spikes', 'tidal-rush', 'water-spout', 'dodge', 'break-free']
+const EARTH: readonly BendMoveId[] = [...BEND_ORDER.filter((id) => id === 'dodge' || !WATER.includes(id)), 'break-free']
+const SKILLS: readonly Difficulty[] = ['recruit', 'samurai', 'shogun']
+
+// ---- a duel ---------------------------------------------------------------------------------------------------
+
+function look(f: SimFighter, o: AiSide): void {
+  o.x = f.body.x
+  o.z = f.body.z
+  o.y = f.body.y
+  o.yaw = f.body.yaw
+  o.vx = f.vx + f.carry.vx
+  o.vz = f.vz + f.carry.vz
+  o.hp = f.hp / FIGHT.health
+  o.grounded = f.body.y <= 0.01
+  o.stun = f.stun
+  o.bend = f.state
+}
+
+/** Someone who fights: a brain, or a set of habits written down for one test. */
+type Mind = (sim: BendSim, me: number, dt: number) => SimWish
+
+type Watch = (out: AiOut, v: AiView, ai: BendAi, sim: BendSim) => void
+
+/** The brain as a mind; `watch` sees each of its answers, `eyes` what it is shown. */
+function brain(skill: Difficulty, moves: readonly BendMoveId[], seed: number, watch?: Watch, eyes?: (v: AiView) => void): Mind {
+  const ai = newBendAi(skill, moves, seed)
+  const out = newAiOut()
+  const v: AiView = { me: {} as AiSide, foe: {} as AiSide, id: 0, side: 0, things: [], time: 0, ring: SIM.ring }
+  return (sim, me, dt) => {
+    look(sim.fighters[me], v.me)
+    look(sim.fighters[1 - me], v.foe)
+    v.id = sim.fighters[me].body.id
+    v.side = me
+    v.things = sim.world.things
+    v.time = sim.time
+    eyes?.(v)
+    stepBendAi(ai, v, dt, out)
+    watch?.(out, v, ai, sim)
+    return out
+  }
+}
+
+function play(minds: readonly [Mind, Mind], sim: BendSim, limit = SIM.round, dt = 1 / 60, each?: (sim: BendSim) => void): BendSim {
+  while (sim.winner < 0 && sim.time < limit) {
+    const a = minds[0](sim, 0, dt)
+    const b = minds[1](sim, 1, dt)
+    stepSim(sim, dt, [a, b])
+    each?.(sim)
+  }
+  return sim
+}
+
+/** A fresh round of a player (left) against the brain (right). */
+const facing = (skill: Difficulty, seed: number): BendSim => newSim(seed, [FIGHT.lead.player, FIGHT.lead[skill]])
+
+/** What a side did over a set of rounds. */
+interface Tally {
+  wins: number
+  time: number
+  presses: number
+  casts: Partial<Record<BendMoveId, number>>
+  landed: Partial<Record<BendMoveId, number>>
+  /** presses that could not go off, and presses of moves that are not on its list */
+  refused: number
+  foreign: number
+  /** follow-ups */
+  again: number
+  /** the shortest time between two moves of its own accord (s), and from the end of the big wave to the next one */
+  quick: number
+  gasp: number
+  /** seconds its feet were free, of these standing still or at the very edge of the ring, and the longest it stood (s) */
+  free: number
+  still: number
+  rim: number
+  longest: number
+}
+const newTally = (): Tally => ({ wins: 0, time: 0, presses: 0, casts: {}, landed: {}, refused: 0, foreign: 0, again: 0, quick: 99, gasp: 99, free: 0, still: 0, rim: 0, longest: 0 })
+
+interface Side {
+  skill: Difficulty
+  moves: readonly BendMoveId[]
+}
+
+/** `n` rounds of two brains; they change sides every round, so neither gains by where it starts. */
+function rounds(a: Side, b: Side, n: number, dt = 1 / 60): { a: Tally; b: Tally; n: number; time: number; late: number; rest: number } {
+  const all = { a: newTally(), b: newTally(), n, time: 0, late: 0, rest: 0 }
+  for (let k = 0; k < n; k++) {
+    const sides = k % 2 ? [b, a] : [a, b]
+    const T = k % 2 ? [all.b, all.a] : [all.a, all.b]
+    const stood = [0, 0]
+    const mind = (i: number): Mind => {
+      const t = T[i]
+      let last = -99
+      let wave = -99
+      return brain(sides[i].skill, sides[i].moves, k * 977 + i * 31 + 5, (out, v, ai) => {
+        if (!out.press) return
+        t.presses++
+        if (!sides[i].moves.includes(out.press)) t.foreign++
+        if (ai.why === 'again') {
+          // the same button once more, into the follow-up: only while that is open, and only what it can pay for
+          const next = followNow(v.me.bend)
+          if (out.press !== v.me.bend.id || !next || v.me.bend.stamina < next.cost!) t.refused++
+          t.again++
+          return
+        }
+        if (denies(v.me.bend, out.press, { grounded: v.me.grounded, stun: v.me.stun, live: true })) t.refused++
+        if (ai.why === 'answer' || ai.why === 'free') return
+        t.quick = Math.min(t.quick, v.time - last)
+        t.gasp = Math.min(t.gasp, v.time - wave)
+        last = v.time
+        const plan = v.me.bend.book['tidal-rush']
+        wave = out.press === 'tidal-rush' ? v.time + (plan.cancel - 1) / FPS / plan.rate : -99
+      })
+    }
+    const sim = play([mind(0), mind(1)], newSim(k + 1, [FIGHT.lead[sides[0].skill], FIGHT.lead[sides[1].skill]]), SIM.round, dt, (s) => {
+      let idle = 0
+      s.fighters.forEach((f, i) => {
+        const t = T[i]
+        if (!released(f.state) || isHeld(f.state, simCtx(f)) || f.stun > 0 || f.body.y > 0.01) {
+          stood[i] = 0
+          return
+        }
+        t.free += dt
+        if (Math.hypot(f.body.x, f.body.z) > SIM.ring - 0.1) t.rim += dt
+        if (Math.hypot(f.vx, f.vz) < 0.6) {
+          idle++
+          t.still += dt
+          stood[i] += dt
+          t.longest = Math.max(t.longest, stood[i])
+        } else stood[i] = 0
+      })
+      if (idle === 2) all.rest += dt
+    })
+    all.time += sim.time
+    if (sim.time > SIM.round - 0.1) all.late++
+    if (sim.winner < 2) T[sim.winner].wins++
+    else for (const t of T) t.wins += 0.5
+    for (const t of T) t.time += sim.time
+    for (const c of sim.casts) T[c.by].casts[c.id] = (T[c.by].casts[c.id] ?? 0) + 1
+    for (const h of sim.blows) T[h.by].landed[h.hit.move] = (T[h.by].landed[h.hit.move] ?? 0) + 1
+  }
+  return all
+}
+
+const percent = (x: number): string => `${(x * 100).toFixed(0)}%`
+
+// ---- earth against water: the whole of it ---------------------------------------------------------------------
+
+{
+  const r = rounds({ skill: 'samurai', moves: EARTH }, { skill: 'samurai', moves: WATER }, 120)
+  const share = r.a.wins / r.n
+  assert.ok(share >= 0.4 && share <= 0.6, `earth and water are a match for each other (earth won ${percent(share)})`)
+  const length = r.time / r.n
+  assert.ok(length > 25 && length < 60, `a round has time to breathe and does not drag on (${length.toFixed(1)} s)`)
+  assert.ok(r.late <= r.n * 0.03, 'hardly a round goes to the bell')
+  assert.ok(r.rest < r.time * 0.02, 'the two are hardly ever both at rest')
+
+  const T = BEND_AI.samurai
+  for (const [name, t, moves] of [['earth', r.a, EARTH], ['water', r.b, WATER]] as const) {
+    const casts = Object.values(t.casts).reduce((x, y) => x + y, 0)
+    for (const id of moves) {
+      if (id === 'break-free') continue // (stone holds nobody: its own scene is below)
+      const n = t.casts[id] ?? 0
+      assert.ok(n >= r.n * 0.2, `${name} uses ${id} (${n} times in ${r.n} rounds)`)
+      assert.ok(n < casts * 0.4, `${name} is not all ${id} (${percent(n / casts)})`)
+      if (BEND_HOME[id]) assert.ok((t.landed[id] ?? 0) >= r.n * 0.1, `${name} lands ${id} (${t.landed[id] ?? 0} times)`)
+    }
+    // a fighter's rhythm: at most about a move a second, and never one it cannot have
+    const rate = (t.presses / t.time) * 60
+    assert.ok(rate > 14 && rate < 36, `${name} keeps a fighter's rhythm (${rate.toFixed(0)} moves a minute)`)
+    assert.ok(t.quick > T.least - 0.02, `${name} leaves time between two moves (${t.quick.toFixed(2)} s)`)
+    assert.equal(t.refused, 0, `${name} never presses what it cannot pay for or has only just used`)
+    assert.equal(t.foreign, 0, `${name} keeps to its own moves`)
+    // on its feet, on the move, and off the edge
+    assert.ok(t.still < t.free * 0.15, `${name} does not stand about (${percent(t.still / t.free)} of its free time)`)
+    assert.ok(t.longest < 2.5, `${name} never stands for long (${t.longest.toFixed(1)} s)`)
+    assert.ok(t.rim < t.free * 0.02, `${name} does not walk along the edge of the ring (${percent(t.rim / t.free)})`)
+  }
+  assert.ok(r.b.gasp > T.open[0] - 0.05, `after the big wave it needs a breath (${r.b.gasp.toFixed(2)} s)`)
+}
+
+// the same seeds fight the same fight, others another
+{
+  const fight = (seed: number): BendSim['casts'] => play([brain('samurai', EARTH, seed), brain('samurai', WATER, seed + 1)], newSim(3), 20).casts
+  assert.deepEqual(fight(11), fight(11))
+  assert.notEqual(JSON.stringify(fight(11)), JSON.stringify(fight(12)))
+}
+
+// ---- the three levels -----------------------------------------------------------------------------------------
+
+for (const [low, high] of [['recruit', 'samurai'], ['samurai', 'shogun']] as const) {
+  const r = rounds({ skill: high, moves: EARTH }, { skill: low, moves: EARTH }, 40, 1 / 30)
+  assert.ok(r.a.wins >= r.n * 0.62, `${high} beats ${low} (${r.a.wins} of ${r.n})`)
+  assert.ok(r.a.presses / r.a.time > r.b.presses / r.b.time, `${high} is the busier of the two`)
+  assert.ok(r.a.again > r.b.again, `${high} goes on into a follow-up more often (${r.a.again}, ${r.b.again})`)
+}
+
+// ---- set scenes: it against someone with one idea ---------------------------------------------------------------
+
+const STILL = newWish()
+const statue: Mind = () => STILL
+
+/** Stands on the mark and does one thing over and over. */
+function repeats(pick: (sim: BendSim) => BendMoveId | null, pause: number): Mind {
+  const w = newWish()
+  let t = 1
+  return (sim, _, dt) => {
+    t -= dt
+    w.press = t <= 0 ? pick(sim) : null
+    if (w.press) t = pause
+    return w
+  }
+}
+
+// someone who only stands there goes down, whoever it is up against
+for (const skill of SKILLS) {
+  for (const moves of [WATER, EARTH]) {
+    const sim = play([statue, brain(skill, moves, 3)], facing(skill, 5), 70, 1 / 30)
+    assert.equal(sim.winner, 1, `${skill} puts down someone who does nothing`)
+  }
+}
+
+// the same slab again and again: the better it is, the fewer of them find it, and nobody dodges them all
+{
+  const hit = SKILLS.map((skill) => {
+    let thrown = 0
+    let landed = 0
+    for (let k = 1; k <= 8; k++) {
+      const sim = play([repeats(() => 'slab-shot', 2.8), brain(skill, WATER, k)], facing(skill, k), 40, 1 / 30)
+      thrown += sim.casts.filter((c) => c.by === 0).length
+      landed += sim.blows.filter((b) => b.by === 0 && b.hit.kind === 'slab').length
+    }
+    return landed / thrown
+  })
+  assert.ok(hit[0] > hit[1] + 0.15 && hit[1] > hit[2] + 0.05, `eyes and feet: ${hit.map(percent).join(', ')} of the slabs hit`)
+  assert.ok(hit[2] > 0, 'even Shogun is hit now and then')
+}
+
+// someone who sits behind a stone wall and lets the ground do the work: it goes round, and does not waste its ice on it
+for (const skill of ['samurai', 'shogun'] as const) {
+  let won = 0
+  let wasted = 0
+  let shots = 0
+  for (let k = 1; k <= 6; k++) {
+    const hides = repeats((sim) => (sim.world.things.some((t) => t.kind === 'wall' && t.phase !== 'end') ? 'mountain-spikes' : 'stone-wall'), 0.8)
+    const watch: Watch = (out, v, _, sim) => {
+      if (out.press !== 'water-jet' && out.press !== 'ice-spikes') return
+      shots++
+      const c = coverBetween(sim.world, v.me.x, v.me.z, v.foe.x, v.foe.z, 1)
+      if (c?.thing.kind === 'wall') wasted++
+    }
+    if (play([hides, brain(skill, WATER, k * 7, watch)], facing(skill, k), 80, 1 / 30).winner === 1) won++
+  }
+  assert.ok(won >= 4, `${skill} gets round a wall (won ${won} of 6)`)
+  assert.ok(wasted <= shots * 0.1, `${skill} does not shoot at a wall (${wasted} of ${shots})`)
+}
+
+// caught in the ice: out again after as long as a person of that level needs, and only then
+for (const skill of SKILLS) {
+  const [from, to] = BEND_AI[skill].free
+  for (let k = 1; k <= 8; k++) {
+    const sim = facing(skill, k)
+    sim.fighters[1].state.frozen = 2.2
+    play([statue, brain(skill, WATER, k)], sim, 2)
+    const out = sim.casts.find((c) => c.by === 1)
+    assert.equal(out?.id, 'break-free', `${skill} breaks free`)
+    assert.ok(out!.t > from - 0.02 && out!.t < to + 0.06, `${skill} is out after ${out!.t.toFixed(2)} s`)
+  }
+}
+
+// with its back to the edge it works its way in again
+for (const skill of SKILLS) {
+  const sim = facing(skill, 4)
+  sim.fighters[0].body.x = 14
+  sim.fighters[1].body.x = SIM.ring - 0.5
+  play([statue, brain(skill, WATER, 9)], sim, 5)
+  const { x, z } = sim.fighters[1].body
+  assert.ok(Math.hypot(x, z) < SIM.ring - 2, `${skill} comes off the edge (${Math.hypot(x, z).toFixed(1)} m out)`)
+}
+
+// it goes by what it sees: a button the foe has pressed but that has not gone off yet is none of its business
+{
+  let peeked = 0
+  const shut = (v: AiView): void => {
+    v.foe.bend = new Proxy(v.foe.bend, {
+      get(s, key) {
+        if (key === 'want' || key === 'wantT' || key === 'wantX' || key === 'wantZ') peeked++
+        return Reflect.get(s, key)
+      },
+    })
+  }
+  play([brain('samurai', EARTH, 21), brain('shogun', WATER, 22, undefined, shut)], newSim(8), 15, 1 / 30)
+  assert.equal(peeked, 0, 'it never looks at the buttons')
+}
+
+console.log('bending-ai: all good')

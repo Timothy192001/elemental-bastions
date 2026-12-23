@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { DUEL } from './duel.ts'
-import { TRIAL, nearTouches, ropeDrop, ropePosts, trialGround, trialLayout } from './trial-field.ts'
+import { TRIAL, meadowRocks, nearTouches, ropeDrop, ropePosts, trialGround, trialLayout } from './trial-field.ts'
 
 const l = trialLayout()
 // the same every time
@@ -42,4 +42,12 @@ assert.equal(ropePosts().length, TRIAL.rope.posts)
 for (const p of ropePosts()) assert.ok(Math.abs(Math.hypot(p.x, p.z) - TRIAL.rope.r) < 1e-9)
 assert.equal(ropeDrop(0), TRIAL.rope.height)
 assert.ok(ropeDrop(0.5) < ropeDrop(0.2) && ropeDrop(0.5) > 0.5)
+// Trial 2's meadow: the outcrops stand far outside the fight, out of the pools, the same every time
+const rocks = meadowRocks()
+assert.equal(rocks.length, TRIAL.ruins.length * 3)
+assert.deepEqual(meadowRocks(), rocks)
+for (const r of rocks) {
+  assert.ok(Math.hypot(r.x, r.z) - r.r > DUEL.ring + 6, 'an outcrop never stands in the ring')
+  for (const c of l.craters) assert.ok(Math.hypot(c.x - r.x, c.z - r.z) > c.r, 'nor in a pool')
+}
 console.log('trial-field ok')

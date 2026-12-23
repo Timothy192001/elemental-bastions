@@ -48,7 +48,13 @@ assert.equal(as.rows.find((r) => r.label === 'Tickets left')!.value, '169')
 assert.equal(as.rows.find((r) => r.label === 'War band fallen')!.value, '7')
 assert.ok(as.rows.length <= 7 && !labels(as).includes('Cores broken'))
 assert.equal(endScreen({ ...rec, mode: 'assault', win: false, lines: 2, why: 'time' }, '').kicker, 'Out of time')
+// Trial 2: the rounds and what the player's bending did
+const bent = endScreen({ ...rec, mode: 'trial2', duel: { won: 2, lost: 1, foe: 'the Water captain', perfectParries: 0, perfectDodges: 0, reactions: 0, endings: 0, bestCombo: 0 }, bend: { thrown: 31, landed: 14, stopped: 6, freezes: 1, best: 'Mountain Spikes' } }, '')
+assert.equal(bent.title, 'You beat the Water captain')
+assert.equal(bent.rows.find((r) => r.label === 'Stopped by your walls')!.value, '6')
+assert.equal(bent.rows.find((r) => r.label === 'Hardest hitter')!.value, 'Mountain Spikes')
+assert.ok(!labels(bent).includes('Class') && !labels(bent).includes('Perfect parries'))
 // every screen fits the same box: no more than 7 rows
-for (const e of [siege, lost, conq]) assert.ok(e.rows.length <= 7)
+for (const e of [siege, lost, conq, bent]) assert.ok(e.rows.length <= 7)
 
 console.log('flow tests passed')

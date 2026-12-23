@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { BOOT_ORDER, LOAD, LOAD_TIPS, MATCH_ORDER, barShare, captainsFor, pickTip, settled, stageShare } from './load-plan.ts'
+import { BOOT_ORDER, LOAD, LOAD_TIPS, MATCH_ORDER, barShare, captainsFor, pickTip, settleWaited, settled, stageShare } from './load-plan.ts'
 
 // the stages run up the bar in order, from near 0 to 1
 for (const [plan, order] of [[LOAD.boot, BOOT_ORDER], [LOAD.match, MATCH_ORDER]] as const) {
@@ -33,6 +33,13 @@ assert.equal(settled({ ...v, pending: 0, lastMs: 400, frames: LOAD.settleMax }),
 assert.equal(settled({ ...v, pending: 3, waited: LOAD.matchCap }), true)
 assert.equal(settled({ ...v, pending: 0, lastMs: 400, quiet: LOAD.settleQuiet - 0.1 }), false)
 assert.equal(settled({ ...v, pending: 0, lastMs: 400, quiet: LOAD.settleQuiet }), true)
+
+// a quick start counts as it is; after slow downloads the first frames still get their few seconds, and no more
+assert.equal(settleWaited(10, 2), 10)
+for (const late of [LOAD.matchCap, 45, 90]) {
+  assert.ok(!settled({ ...v, pending: 0, lastMs: 400, quiet: 0.5, waited: settleWaited(late, 0.5) }))
+  assert.ok(settled({ ...v, pending: 1, waited: settleWaited(late, LOAD.settleQuiet + 1) }))
+}
 
 // which captains a match waits for
 assert.deepEqual(captainsFor(true, 'earth', 'fire', ['earth', 'fire', 'water', 'air']), ['earth', 'fire'])

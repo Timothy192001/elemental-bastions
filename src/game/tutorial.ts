@@ -11,6 +11,8 @@ type TutorialOptions = {
   art: string
   accent: string
   force?: boolean
+  /** a mode with controls of its own (Trial 2): its own lines, shown in place of the usual ones when "?" is pressed */
+  own?: () => [label: string, text: string][]
 }
 
 let lastOptions: TutorialOptions = {
@@ -91,6 +93,8 @@ function ensureStyles(): void {
       font-size: 13px;
       line-height: 1.35;
     }
+    .ebt-lines.own + .ebt-row { position: sticky; bottom: -12px; margin: 0 -14px -12px; padding: 8px 14px 12px; background: rgba(20, 17, 14, 0.97); }
+    .ebt-lines.own { grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); column-gap: 18px; }
     .ebt-label {
       color: var(--ebt-accent, #e2b84a);
       font-weight: 700;
@@ -158,16 +162,12 @@ function markTutorialSeen(): void {
   }
 }
 
-export function showTutorial(opts: {
-  touch: boolean
-  art: string
-  accent: string
-  force?: boolean
-}): void {
+export function showTutorial(opts: TutorialOptions): void {
   ensureStyles()
   lastOptions = { ...opts }
 
   if (!opts.force) {
+    if (opts.own) return // (its buttons are all on the screen: the card waits for "?")
     try {
       if (window.localStorage.getItem('eb_tutorial_seen') === '1') return
     } catch {
@@ -210,9 +210,14 @@ export function showTutorial(opts: {
     lines.append(line)
   }
 
-  addLine('Goal:', 'Break the rival cores and protect your own.')
+  if (opts.own) {
+    lines.classList.add('own')
+    for (const [label, text] of opts.own()) addLine(label, text)
+  } else addLine('Goal:', 'Break the rival cores and protect your own.')
 
-  if (opts.touch && simpleControls()) {
+  if (opts.own) {
+    // nothing of the other modes' controls
+  } else if (opts.touch && simpleControls()) {
     addLine(
       'Touch:',
       'Three buttons. Left stick moves; drag the right side to look. Punch: tap for a 4-hit bending combo, hold to charge a bend. Element button: tap to use your move, swipe up or down on it to change move (Art, signature, two techniques). Jump: tap to jump (twice to double jump; hold in the air to bend-fly); swipe it left or right to dodge (keep holding to roll), up to dash (stick pulled back dashes backward), down and hold to block (just before a hit to parry); the round Block button by Jump blocks too (hold it). Hold the round Moves button on the left and slide to any move to put it on its button. Tap a foe to lock on (tap the ground to let go; flick left or right to switch). Run at a low wall to vault it; dodge while sprinting for the Element Charge: you burst through foes in your element and knock their attacks away. Settings → Controls can bring back every button.',
@@ -230,13 +235,13 @@ export function showTutorial(opts: {
   }
 
   // a controller is plugged in (Xbox / PlayStation names: A = Cross, B = Circle, X = Square, Y = Triangle)
-  if (typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function' && [...navigator.getGamepads()].some((g) => g?.connected)) {
+  if (!opts.own && typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function' && [...navigator.getGamepads()].some((g) => g?.connected)) {
     addLine('Controller:', PAD_HELP.join(' '))
   }
 
-  addLine('Combo:', 'Keep striking for a four-hit combo. Each element ends it its own way: Earth slams the ground, Fire spins, Air launches you up, Water sweeps wide.')
-  addLine('Bend:', 'Hold Strike to charge your element, let go to bend it. Hold forward, hold back, or jump first for a different move (fireballs, water jets, thrown rocks, air blasts and more).')
-  addLine('Tip:', 'Combat Depth and Duel play the new fighting: press Fighting below for blocks, parries, Balance, Surge and more.')
+  if (!opts.own) addLine('Combo:', 'Keep striking for a four-hit combo. Each element ends it its own way: Earth slams the ground, Fire spins, Air launches you up, Water sweeps wide.')
+  if (!opts.own) addLine('Bend:', 'Hold Strike to charge your element, let go to bend it. Hold forward, hold back, or jump first for a different move (fireballs, water jets, thrown rocks, air blasts and more).')
+  if (!opts.own) addLine('Tip:', 'Combat Depth and Duel play the new fighting: press Fighting below for blocks, parries, Balance, Surge and more.')
 
   // combat-depth 37: the Fighting chapter (fight-guide.ts), swapped in by a button
   const padOn = typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function' && [...navigator.getGamepads()].some((g) => g?.connected)
@@ -294,7 +299,8 @@ export function showTutorial(opts: {
   gotIt.addEventListener('click', close)
   const row = document.createElement('div')
   row.className = 'ebt-row'
-  row.append(gotIt, chapter)
+  row.append(gotIt)
+  if (!opts.own) row.append(chapter)
   card.append(title, lines, row)
   overlay.append(card)
   document.body.append(overlay)
