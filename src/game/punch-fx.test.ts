@@ -11,7 +11,7 @@ assert.equal(fistLevel(1, FIST.hold + FIST.fade + 0.01), 0, 'gone after the fade
 
 for (const el of ['fire', 'water', 'earth', 'air'] as const) {
   const b = burstFor(el, 0)
-  const fin = burstFor(el, 3)
+  const fin = burstFor(el, 4)
   assert.ok(b.n > 0 && b.speed > 0 && b.life > 0, `${el} burst has particles`)
   assert.ok(fin.n > b.n && fin.speed >= b.speed, `${el} finisher is bigger`)
   // the burst reaches about FIST.reach (speed x life, with drag) and no more than ~2x

@@ -73,7 +73,7 @@ Every mode has the same buttons, moves, movement and camera: those of Trial 2.
 
 Fighting (the new fighting is played in **Combat Depth** and **Duel**; the other modes keep it simpler. "?" and then **Fighting** lists it for your device, with a Dojo drill each: Play → Duel → Dojo)
 
-- **Light** punches: up to four chain into a combo
+- **Light** punches and kicks: tap or hold **Punch** and up to five chain into a combo, each element with its own mix of hands and feet and a finisher at the end; every blow throws that element, and a counter shows your hits in a row
 - **Heavy**: slow and hard, shrugs off light hits; hold to charge. After 1-3 lights it is an ender: Rising (launch), Breaker (smashes guard) or your element's own
 - **Parry**: start a Block just before a hit; very late is a Perfect parry (slow-down, free counter)
 - **Dodge** right as a blow arrives for a Perfect dodge. Dodge while being hit: **Shed Step** (three pips) leaves a husk and blinks you clear

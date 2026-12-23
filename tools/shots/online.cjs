@@ -1,6 +1,6 @@
 // Online 1v1 in two real pages (needs `npm run server` and `npm run dev`): each bender's buttons are their own element's,
-// and a jump is seen by both. (Two pages with the game behind them are too slow here to chain the three jumps:
-// server/online.test.ts plays those over real sockets.) PASS or FAIL.
+// and a jump is seen by both. Then the punch chain and its counter. (The three jumps are
+// played over real sockets by server/online.test.ts.) PASS or FAIL.
 //   node tools/shots/online.cjs     PORT (47321)  A=earth B=water  SHOTS=<folder>
 const { chromium } = require('playwright')
 const env = process.env
@@ -18,8 +18,15 @@ const OWN = { earth: ['Earth', 'Stone'], water: ['Water', 'Ice'] }
     pages.push({ p, el })
   }
   const open = async ({ p, el }) => {
+    // (the menu behind is drawn in software: small while it loads, then not at all)
+    const cdp = await p.context().newCDPSession(p)
+    const phone = p !== pages[0].p
+    const size = (width, height) => cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone })
+    await size(320, 180)
     await p.goto(`http://127.0.0.1:${env.PORT || 47321}/`, { timeout: 120000 })
     await p.waitForFunction(() => window.__bastions && !window.__bastions.loadInfo().up, null, { timeout: 120000, polling: 200 })
+    await p.evaluate(() => window.__bastions.filmLook(true))
+    await size(...(phone ? [844, 390] : [1280, 800]))
     await p.evaluate(() => [...document.querySelectorAll('button')].find((x) => x.textContent === 'Online 1v1').click())
     await p.waitForSelector(`.ebi [data-el="${el}"]`, { timeout: 60000 })
     await p.evaluate((el) => document.querySelector(`.ebi [data-el="${el}"]`).click(), el)
@@ -37,7 +44,24 @@ const OWN = { earth: ['Earth', 'Stone'], water: ['Water', 'Ice'] }
   await a.keyboard.press('Space')
   await until('jump')
   await a.waitForTimeout(500)
-  for (const p of [a, c]) say('the jump is seen', (p.seen || []).some((e) => e.k === 'jump' && e.by === 0), JSON.stringify((p.seen || []).map((e) => e.k)))
+  const me = (a.seen || []).find((e) => e.k === 'jump')?.by // (whoever is in first has the first seat)
+  for (const p of [a, c]) say('the jump is seen', (p.seen || []).some((e) => e.k === 'jump' && e.by === me), JSON.stringify((p.seen || []).map((e) => e.k)))
+  // up to them (they stand still), and Punch held down: the whole chain, seen by both, its element drawn, the hits counted
+  await a.keyboard.down('KeyW')
+  for (let i = 0; i < 60 && !(a.seen || []).some((e) => e.k === 'hit'); i++) { await a.waitForTimeout(400); if (i > 6) await a.keyboard.press('KeyJ') }
+  await a.keyboard.down('KeyJ')
+  let top = ''
+  const chain = (p) => (p.seen || []).filter((e) => e.k === 'punch' && e.by === me).map((e) => e.n).join('')
+  for (let i = 0; i < 60 && !(chain(a).includes('01234') && chain(c).includes('01234') && /[3-9]/.test(top)); i++) {
+    await a.waitForTimeout(200)
+    const t = await a.evaluate(() => { const e = document.querySelector('.ebi #ebco'); return e && +getComputedStyle(e).opacity > 0.1 ? e.textContent : '' })
+    if (t) top = t
+  }
+  if (env.SHOTS) await a.screenshot({ path: `${env.SHOTS}/online-chain.png` })
+  await a.keyboard.up('KeyJ')
+  await a.keyboard.up('KeyW')
+  for (const p of [a, c]) say('the whole chain, in order', chain(p).includes('01234'), chain(p))
+  say('the hits are counted', /[2-9]/.test(top), top)
   if (env.SHOTS) for (const [i, { p }] of pages.entries()) await p.screenshot({ path: `${env.SHOTS}/online-${i}.png` })
   await b.close()
   console.log(bad ? `${bad} failed` : 'all passed')

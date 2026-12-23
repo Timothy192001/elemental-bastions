@@ -8,6 +8,7 @@
 //   4. `draw()`, once the bodies are posed for this frame: the looks follow the hands
 // The numbers and rules are all in the pure files; `bending-sim.ts` plays the same fight without any of this.
 
+import { COMBO_LAST, COMBOS, type ComboHit } from './combo.ts'
 import type * as THREE from 'three'
 import type { CueAt } from './element-sfx.ts'
 import type { PadStyle } from './gamepad.ts'
@@ -395,7 +396,7 @@ export class BendRunner {
     const f = newBendFighter(actor.id, i, book)
     return {
       actor, f, carry: newCarry(), soak: 0, wish: newAiOut(), quiet: 9, away: false, lead, left: -1, feel: {},
-      view: { x: 0, z: 0, y: 0, yaw: 0, vx: 0, vz: 0, hp: 1, grounded: true, stun: 0, bend: f.state },
+      view: { x: 0, z: 0, y: 0, yaw: 0, vx: 0, vz: 0, hp: 1, grounded: true, stun: 0, bend: f.state, el: f.body.el },
       drive: { free: true, x: 0, z: 0, speed: 0, sprint: false, jump: false, punch: false, vx: 0, vz: 0, y: -1, yaw: null, guard: false, ride: false, started: null },
     }
   }
@@ -745,24 +746,32 @@ export class BendRunner {
     b.y = a.mv.y + this.side(a).f.air
   }
 
-  /** A punch lands now (`k`: how hard, 1 = an ordinary one): on the cover in its way, on the foe, or on nothing. */
-  punch(a: BendActor, k: number): 'cover' | 'hit' | 'miss' {
+  /** Whether this fighter's second side is out (Stone, Ice, Lightning, Sky); undefined for one who does not bend here. */
+  second(id: number): boolean | undefined {
+    const s = this.sides.find((q) => q.actor.id === id)
+    return s && s.f.state.stance === stancesOf(BEND_KITS[kitFor(s.f.body.el ?? 'earth')])[1]
+  }
+
+  /** A blow of the chain lands now (`h`: combo.ts): on the cover in its way, on the foe, or on nothing. */
+  punch(a: BendActor, h: ComboHit): 'cover' | 'hit' | 'miss' {
     const me = this.side(a)
     const foe = me === this.sides[0] ? this.sides[1] : this.sides[0]
     const o = foe.actor
     const p = FIGHT.punch
+    const k = h.damage
+    const reach = p.reach + Math.min(FIGHT.punch.longer, h.reach)
     const dx = Math.sin(a.yaw)
     const dz = Math.cos(a.yaw)
-    const c = coverBetween(this.world, a.x, a.z, a.x + dx * p.reach, a.z + dz * p.reach, 1, 0.1, -1, a.id)
+    const c = coverBetween(this.world, a.x, a.z, a.x + dx * reach, a.z + dz * reach, 1, 0.1, -1, a.id)
     if (c) hurtCover(this.world, c.thing, p.breaks * k)
     const tx = o.x - a.x
     const tz = o.z - a.z
     const d = Math.hypot(tx, tz) || 1
-    if (d > p.reach + 0.2 || Math.abs(o.mv.y - a.mv.y) > 1.2 || (tx * dx + tz * dz) / d < 0.35 || foe.f.body.immune || !o.alive) return c ? 'cover' : 'miss'
+    if (d > reach + 0.2 || Math.abs(o.mv.y - a.mv.y) > 1.2 || (tx * dx + tz * dz) / d < 0.35 || foe.f.body.immune || !o.alive) return c ? 'cover' : 'miss'
     if (coverBetween(this.world, a.x, a.z, o.x, o.z, 1)) return 'cover'
     const s: BendStrike = {
-      move: 'punch', el: null, damage: p.damage * k, knock: p.knock * k, dirX: dx, dirZ: dz, launch: 0, chill: 0, soak: false, shatter: false,
-      heavy: false, x: o.x - (tx / d) * 0.35, y: o.mv.y + 1.25, z: o.z - (tz / d) * 0.35, fromX: a.x, fromZ: a.z,
+      move: 'punch', el: null, damage: p.damage * k, knock: p.knock * h.knock * Math.min(1.3, k), dirX: dx, dirZ: dz, launch: 0, chill: 0, soak: false, shatter: false,
+      heavy: h === COMBOS[me.f.body.el ?? 'earth'][COMBO_LAST], x: o.x - (tx / d) * 0.35, y: o.mv.y + 1.25, z: o.z - (tz / d) * 0.35, fromX: a.x, fromZ: a.z,
     }
     if (guardCovers(foe.f, a.x, a.z)) {
       const e = guardBlow(foe.f, s.damage)

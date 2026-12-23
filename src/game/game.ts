@@ -25,6 +25,10 @@ import { FxBus } from './fx.ts'
 import { FIRE, bladeFx, bladeShowing, heatGlow, perFrame, tipGlow } from './fire-fx.ts'
 import { FireVisuals } from './fire-visuals.ts'
 import { WATER, bladeFx as waterBladeFx, bladeShowing as waterShowing, dripRate, frostLevel, soakLevel } from './water-fx.ts'
+import { StrikeVisuals } from './strike-visuals.ts'
+import { STRIKE, STRIKE_CUE, arcRoll, trailShows } from './strike-fx.ts'
+import { ComboHud } from './combo-hud.ts'
+import { countHit, dropCount, newCount, stepCount, type ComboCount } from './combo-count.ts'
 import { WaterVisuals, syncWaterLight } from './water-visuals.ts'
 import { EARTH, alongPath, bladeFx as earthBladeFx, shakeAt, wallRise } from './earth-fx.ts'
 import { EarthVisuals, rockGeometry, rockMaterial, stoneWall } from './earth-visuals.ts'
@@ -53,7 +57,7 @@ import { SignatureVisuals, type Twister } from './signature-visuals.ts'
 import { pillarHeight } from './pillar-look.ts'
 import { PillarVisuals } from './pillar-visuals.ts'
 import { FistVisuals } from './fist-visuals.ts'
-import { DASH_FX, FIST, burstFor, coneDir, fistLevel, pushLevel, share as punchShare, thrustDir, thrustPoint } from './punch-fx.ts'
+import { DASH_FX, FIST, fistLevel, pushLevel, thrustDir, thrustPoint } from './punch-fx.ts'
 import { ART_FX, cineBlend, cineSpot, inArt, wantsCine, warnLevel, ART_CINE } from './art-fx.ts'
 import {
   ART,
@@ -153,7 +157,7 @@ import { RAIN, normalizeWeather, pickWeather, weatherLook, type Weather } from '
 import { WeatherFX } from './weather-fx.ts'
 import { makeMotion, type MotionPose } from './rig.ts'
 import { YAW_EASE, animInterval, easeYaw, wrapAngle, yawRate } from './smooth.ts'
-import { CAPTAIN_BUILDS, COAT, CROWD_LEVEL, RIM, cutIsKick, setDuelCuts, harmonizeCaptain, loadCaptain, makeCaptainState, preloadCaptain, restartCaptain, trialLook, useTrialLook, type Captain } from './captain.ts'
+import { CAPTAIN_BUILDS, COAT, CROWD_LEVEL, RIM, harmonizeCaptain, loadCaptain, makeCaptainState, preloadCaptain, restartCaptain, trialLook, useTrialLook, type Captain } from './captain.ts'
 import { Crowd } from './crowd.ts'
 import {
   HORDE, H_DEAD, H_HOLD, H_MARCH, clearHorde, countNear, eachNear, hitArc, hitArea, hordeCap, hurtHorde, nearestHorde, newHorde, orderLine,
@@ -199,7 +203,12 @@ import {
   type StrikeButton,
 } from './bend.ts'
 import {
+  COMBO_LAST,
   COMBOS,
+  blowGap,
+  chainStep,
+  isKick,
+  nextBlow,
   cancelCombo,
   comboActive,
   makeCombo,
@@ -395,6 +404,8 @@ interface Fighter {
   alive: boolean
   figure: Figure
   swing: number
+  /** a bot's: which blow of its element's chain this swing is (combo.ts) */
+  swingStep: number
   cooldown: number
   hits: number[]
   burnT: number
@@ -705,6 +716,8 @@ interface BotMind {
 type Phase = 'menu' | 'intro' | 'play' | 'ending' | 'ended'
 
 const SWING = 0.46
+/** ... and when in it a bot's first blow lands; the rest of its chain keep the combo's own time (combo.ts) */
+const SWING_HIT = 0.18
 /** Trial 2: the most stone dust a fighter's armour takes on (0..1). */
 const BEND_DUST = 0.3
 /** Trial 2's camera: so far back (m) and so far right of the player (m), turned this much past the line to the foe
@@ -1136,6 +1149,12 @@ export class Game {
   private bendPunch = 0
   private bendPunchWas = false
   private bendLift = 0
+  /** the element behind every punch and kick, and the hits in a row (strike-visuals.ts, combo-count.ts, combo-hud.ts) */
+  private strikes!: StrikeVisuals
+  private count: ComboCount = newCount()
+  private comboHud: ComboHud | null = null
+  /** Trial 2's foe: its last blow and when it began */
+  private foeBlow = { step: -1, t: -9 }
   private comboRun = { on: -1, n: 0, t: -9, best: 0 }
   private dojoHud: DojoHud | null = null // combat-depth 36
   private dojoLast: DojoRead | null = null
@@ -1607,6 +1626,10 @@ export class Game {
     this.guardWalls = new GuardWalls(this.scene, {
       fx: this.fx, smoke: this.smokeFx, fire: this.fire, water: this.water, earth: this.earth, air: this.air, audio: this.audio,
     })
+    this.strikes = new StrikeVisuals(this.scene, {
+      fx: this.fx, smoke: this.smokeFx, fire: this.fire, water: this.water, earth: this.earth, air: this.air, audio: this.audio,
+    })
+    this.strikes.press = (x, z, k) => this.world.pressGrass(x, z, k)
     this.charge = new ChargeRunner(this.scene, this.kitHost(), {
       fx: this.fx, smoke: this.smokeFx, fire: this.fire, water: this.water, earth: this.earth, air: this.air, audio: this.audio,
     }, (v) => this.disarm(v as Fighter))
@@ -1745,6 +1768,7 @@ export class Game {
     this.air.setTier(this.perf.tier)
     this.marks.setTier(this.perf.tier)
     this.awakenRun.setTier(this.perf.tier)
+    this.strikes.setTier(this.perf.tier)
     GROUND_DETAIL.bomb.value = this.perf.tier === 'low' ? 0 : lookFor(currentMap().id).bomb
     GROUND_DETAIL.tri.value = lookFor(currentMap().id).triplanar ? 1 : 0
     GROUND_DETAIL.cloud.value = this.perf.tier === 'low' ? 0 : lookFor(currentMap().id).cloudShadow ?? 0
@@ -2369,6 +2393,8 @@ export class Game {
     this.dojoLast = null
     this.dojoSeen = 0
     this.comboRun = { on: -1, n: 0, t: -9, best: 0 }
+    this.count = newCount()
+    this.foeBlow = { step: -1, t: -9 }
     this.tellF.clear()
     this.ultLog.length = 0
     this.surgeBtn = makeSurgeButton()
@@ -2527,7 +2553,6 @@ export class Game {
     // Tim 17 Dec: one on one, the Earth and Water / Ice constructs tower over the fighters (construct-look.ts);
     // every other mode gets the neutral sizes back
     setConstructLook(duelish && !bends) // (Trial 2's constructs are its own)
-    setDuelCuts(duelish) // kicks in every combo, Duel (and Trial) only
     this.fight.playerId = player.id // combat-depth 35
     if (this.stand && !this.heroCards) this.heroCards = new HeroCards(this.hud)
     this.heroCards?.show(!!this.stand)
@@ -2690,6 +2715,7 @@ export class Game {
   private clearDynamics(): void {
     this.bending?.stop()
     this.duelBlastAt.clear()
+    this.strikes.clear()
     this.clearBends()
     this.lockId = -1
     this.lockHeld = false
@@ -2971,6 +2997,7 @@ export class Game {
       alive: true,
       figure: fig,
       swing: -1,
+      swingStep: 0,
       cooldown: role === 'march' ? 0.3 : 0,
       hits: [],
       burnT: 0,
@@ -3139,7 +3166,8 @@ export class Game {
       this.stepSignature(dt)
       this.mightOn--
       // the element on the fists (8.1): on game time, so it keeps pace with the fight at any frame rate
-      this.updateFists(this.pairBend ? undefined : this.player(), dt)
+      this.updateFists(this.player(), dt)
+      stepCount(this.count, dt)
       this.expireArt(dt)
       this.updatePulses(dt)
       this.tickSpawns(dt)
@@ -3164,6 +3192,7 @@ export class Game {
     this.updateBends(dt)
     this.mightOn--
     this.glances.update(dt)
+    this.strikes.update(dt)
     this.fx.syncScale(this.renderer, this.camera)
     this.fx.update(dt)
     this.smokeFx.syncScale(this.renderer, this.camera)
@@ -4584,12 +4613,7 @@ export class Game {
 
       f.kx *= Math.exp(-3.2 * dt)
       f.kz *= Math.exp(-3.2 * dt)
-      if (f.swing >= 0 && f.role !== 'player') {
-        const prev = f.swing
-        f.swing += dt
-        if (prev < 0.18 && f.swing >= 0.18) this.connectSwing(f)
-        if (f.swing >= SWING) f.swing = -1
-      }
+      if (f.role !== 'player') this.stepSwing(f, dt)
     }
 
     const alive = this.fighters.filter((f) => f.alive)
@@ -4797,7 +4821,8 @@ export class Game {
     }
     if (c.connected >= 0) {
       const h = hits[c.connected]
-      this.connectSwing(f, h)
+      // (it bites: a kick longer than a fist, the finisher longest)
+      if (this.connectSwing(f, h) > 0) this.feel.hitStop(h.stop)
       if (h.launch > 0) launchUp(f.mv, h.launch)
       if (h.shake > 0) {
         this.feel.addTrauma(h.shake)
@@ -4805,13 +4830,11 @@ export class Game {
         this.audio.duck(Math.min(1, 0.5 + h.shake))
         this.audio.finisher(h.shake / 0.3)
       }
-      if (this.pairBend) return void (f.swing = comboActive(c) ? c.t : -1) // Trial 2: a bare punch, no element in it
       if (f.bendEl === 'fire') this.fireConnect(f, c.connected)
       else if (f.bendEl === 'water') this.waterConnect(f, c.connected)
       else if (f.bendEl === 'earth') this.earthConnect(f, c.connected)
       else if (f.bendEl === 'air') this.airConnect(f, c.connected)
-      else if (h.minDot < 0) this.spawnPulse(f.x, f.z, f.faction, 3 + h.reach * 2, 0.45)
-      this.punchBurst(f, c.connected)
+      this.punchBurst(f, c.connected, h.limb === 'foot')
     }
     // Keep f.swing meaning "a swing is animating" for the code that checks it.
     f.swing = comboActive(c) ? c.t : -1
@@ -4866,7 +4889,7 @@ export class Game {
   private updateFireBlade(p: Fighter | undefined, dt: number): void {
     let glow = 0
     const active = !!p && p.alive && p.bendEl === 'fire' && comboActive(p.combo)
-    if (active && p && this.fistTip(p)) {
+    if (active && p && this.strikeTip(p, isKick('fire', p.combo.step))) {
       const step = p.combo.step
       const h = COMBOS.fire[step]
       const kind = bladeFx(step)
@@ -5034,50 +5057,50 @@ export class Game {
   /** Duel: when each fighter last set off a combo blast (DUEL_LOOK.gap) */
   private duelBlastAt = new Map<number, number>()
 
-  private punchBurst(f: Fighter, step: number): void {
-    this.fistTip(f)
-    // Duel (Tim 13 Dec): a kick's burst comes out of the kicking foot
-    const kick = isDuelMode(this.mode.id) && f.combo.step === step && cutIsKick(f.bendEl as ElementId, step) && !!f.figure.anim?.animator.kickFoot(this.tipNow)
-    const duel = this.mode.id === 'duel' // the Trial keeps plain bursts and no blast on each blow
-    const b = burstFor(f.bendEl, step)
-    const n = Math.round(punchShare(b.n, this.fxTier()) * (duel ? DUEL_LOOK.burst : 1))
-    if (duel && wantsHitBlast(step, kick, this.matchTime - (this.duelBlastAt.get(f.id) ?? -99))) {
+  private punchBurst(f: Fighter, step: number, kick = false): void {
+    const mine = f.role === 'player'
+    const cam = this.camera.position
+    const away = mine ? 0 : Math.hypot(f.x - cam.x, f.z - cam.z)
+    if (away > STRIKE.far) return
+    this.strikeTip(f, kick)
+    const { x, y, z } = this.tipNow
+    const last = step >= COMBO_LAST
+    if (this.mode.id === 'duel' && wantsHitBlast(step, kick, this.matchTime - (this.duelBlastAt.get(f.id) ?? -99))) {
       this.duelBlastAt.set(f.id, this.matchTime)
-      blast(f.bendEl, this.tipNow.x, this.tipNow.y, this.tipNow.z, hitBlast(step, kick), DUEL_LOOK.hitFlash)
+      blast(f.bendEl, x, y, z, hitBlast(step, kick), DUEL_LOOK.hitFlash)
     }
-    const x = this.tipNow.x
-    const y = this.tipNow.y
-    const z = this.tipNow.z
-    const yaw = f.yaw
-    const fx = Math.sin(yaw)
-    const fz = Math.cos(yaw)
-    const g = heightAt(x, z)
-    const ex = x + fx * FIST.reach
-    const ez = z + fz * FIST.reach
-    for (let i = 0; i < n; i++) {
-      const [dx, dy, dz] = coneDir(yaw, b.spread, Math.random(), Math.random())
-      const sp = b.speed * (0.7 + 0.5 * Math.random())
-      const life = b.life * (0.7 + 0.6 * Math.random())
-      const size = b.size * (0.7 + 0.6 * Math.random())
-      if (f.bendEl === 'fire') this.fx.jet(x, y, z, dx * sp, dy * sp + 0.4, dz * sp, life, size)
-      else if (f.bendEl === 'water') {
-        if (i % 3 === 0) this.fx.droplet(x, y, z, dx * sp * 0.6, dy * sp + 1.2, dz * sp * 0.6, g)
-        else this.fx.spray(x, y, z, dx * sp, dy * sp + 0.4, dz * sp, life, size)
-      } else if (f.bendEl === 'earth') this.fx.grit(x, y, z, dx * sp, dy * sp + 1.5, dz * sp, g)
-      else this.smokeFx.mist(x, y, z, dx * sp, dy * sp, dz * sp, life, size)
+    this.strikes.blow({
+      el: f.bendEl, second: this.secondSide(f), step, kick, finisher: last, x, y, z, ground: heightAt(x, z), yaw: f.yaw, roll: arcRoll(step, kick), mine,
+    }, away < STRIKE.far / 2)
+    if (mine) this.audio.element(STRIKE_CUE[f.bendEl], last ? 0.8 : kick ? 0.45 : 0.32)
+  }
+
+  /** Stone, Ice, Lightning or Sky is out: a bender's by the stance; among the bots, every other one's. */
+  private secondSide(f: Fighter): boolean {
+    return this.bending?.on ? (this.bending.second(f.id) ?? f.id % 2 === 1) : f.role !== 'player' && f.id % 2 === 1
+  }
+
+  /** `fistTip` for whichever limb strikes: of a kick the foot (tipNow) and its knee (tipBase). */
+  private strikeTip(f: Fighter, kick: boolean): boolean {
+    if (!kick) return this.fistTip(f)
+    if (f.figure.anim?.animator.kickFoot(this.tipNow, this.tipBase)) return true
+    const g = heightAt(f.x, f.z) + f.mv.y + 1
+    this.tipNow.set(f.x + Math.sin(f.yaw) * 0.9, g, f.z + Math.cos(f.yaw) * 0.9)
+    this.tipBase.set(f.x + Math.sin(f.yaw) * 0.45, g, f.z + Math.cos(f.yaw) * 0.45)
+    return true
+  }
+
+  /** Fists and feet on their way trail their element: the player's first, then whoever is near the camera. */
+  private trailStrikes(player: Fighter | undefined): void {
+    const one = (f: Fighter, step: number, t: number, hitAt: number): void => {
+      const kick = isKick(f.bendEl, step)
+      if (trailShows(t, hitAt) && this.strikeTip(f, kick)) this.strikes.trail(f.id, f.bendEl, kick, this.tipBase, this.tipNow)
     }
-    if (f.bendEl === 'fire') {
-      this.fire.flash(x + fx * 0.6, y, z + fz * 0.6, FIRE.light.flash * 0.6, FIRE.light.reach * 0.7)
-      for (let i = 0; i < this.fire.count(3); i++) this.smokeFx.smoke(x + fx, y, z + fz, fx * 1.5, 0.6, fz * 1.5, 1, 14 + Math.random() * 8, 0.35)
-    } else if (f.bendEl === 'water') {
-      this.water.splash(ex, Math.max(g + 0.3, y - 0.4), ez, step >= 3 ? 1 : 0.6, heightAt(ex, ez), true)
-    } else if (f.bendEl === 'earth') {
-      this.earth.chunksAt(x, y, z, this.earth.count(FIST.burst.earth.chunks + (step >= 3 ? 2 : 0)), 0.3, 7, 1.5, fx, fz)
-      this.earth.puff(x + fx * 0.8, y - 0.2, z + fz * 0.8, fx * 2, 0.4, fz * 2, 0.8)
-    } else {
-      this.air.ripple(x + fx * 0.5, y, z + fz * 0.5, 'gust', step >= 3 ? 0.9 : 0.55)
-      this.world.pressGrass(ex, ez, step >= 3 ? 1 : 0.7)
-      for (let i = 0; i < this.air.count(3, 'dust'); i++) this.air.dust(ex + (Math.random() - 0.5), ez + (Math.random() - 0.5), fx * 4, fz * 4, 0.8)
+    if (player?.alive && player.figure.anim && comboActive(player.combo)) one(player, player.combo.step, player.combo.t, COMBOS[player.bendEl][player.combo.step].hitAt)
+    const cam = this.camera.position
+    for (const f of this.fighters) {
+      if (f.role === 'player' || !f.alive || f.swing < 0 || !f.figure.anim) continue
+      if (Math.hypot(f.x - cam.x, f.z - cam.z) < STRIKE.far * 0.7) one(f, f.swingStep, f.swing, this.swingHit(f))
     }
   }
 
@@ -5202,14 +5225,7 @@ export class Game {
   private fireConnect(f: Fighter, step: number): void {
     const kind = bladeFx(step)
     const g = heightAt(f.x, f.z)
-    if (kind === 'sparks') {
-      const x = this.tipHas ? this.tipNow.x : f.x + Math.sin(f.yaw) * 1.2
-      const y = this.tipHas ? this.tipNow.y : g + 1.2
-      const z = this.tipHas ? this.tipNow.z : f.z + Math.cos(f.yaw) * 1.2
-      for (let i = 0; i < this.fire.count(FIRE.edgeSparks); i++) {
-        this.fx.spark(x, y, z, Math.sin(f.yaw) * 2 + (Math.random() - 0.5) * 5, 1 + Math.random() * 3, Math.cos(f.yaw) * 2 + (Math.random() - 0.5) * 5, g)
-      }
-    } else if (kind === 'ring') {
+    if (kind === 'ring') {
       this.fire.ring(f.x, f.z, g + f.mv.y, 'spin', 0)
       this.fire.flash(f.x, g + 1.2, f.z)
     }
@@ -5346,7 +5362,7 @@ export class Game {
   // backhand (2), drops flung off the high crescent (3), the ribbon low along the sweep (4). Player only.
   private updateWaterBlade(p: Fighter | undefined, dt: number): void {
     const active = !!p && p.alive && p.bendEl === 'water' && comboActive(p.combo)
-    if (!active || !p || !this.fistTip(p)) {
+    if (!active || !p || !this.strikeTip(p, isKick('water', p.combo.step))) {
       this.wHas = false
       return
     }
@@ -5396,15 +5412,6 @@ export class Game {
         const a = f.yaw + (Math.random() - 0.5) * WATER.sweep.arc
         this.fx.spray(f.x + Math.sin(a) * 0.9, g + 0.2, f.z + Math.cos(a) * 0.9, Math.sin(a) * 4, 1 + Math.random() * 2, Math.cos(a) * 4, 0.45, 12 + Math.random() * 8)
       }
-      return
-    }
-    const x = this.wHas ? this.tipNow.x : f.x + Math.sin(f.yaw) * 1.2
-    const y = this.wHas ? this.tipNow.y : g + 1.2
-    const z = this.wHas ? this.tipNow.z : f.z + Math.cos(f.yaw) * 1.2
-    const n = kind === 'fling' ? 14 : 8
-    for (let i = 0; i < this.water.count(n); i++) {
-      this.fx.droplet(x, y, z, Math.sin(f.yaw) * 2.5 + (Math.random() - 0.5) * 3, 1 + Math.random() * 3, Math.cos(f.yaw) * 2.5 + (Math.random() - 0.5) * 3, g)
-      if (i % 2 === 0) this.fx.spray(x, y, z, Math.sin(f.yaw) * 2 + (Math.random() - 0.5) * 2, Math.random() * 2, Math.cos(f.yaw) * 2 + (Math.random() - 0.5) * 2, 0.4, 9 + Math.random() * 6)
     }
   }
 
@@ -5421,10 +5428,10 @@ export class Game {
   // The Air combo's blade: a faint white streak while a cut shows, clearer on the fast cuts (the dash
   // and the rising cut). Player only.
   private updateAirBlade(p: Fighter | undefined): void {
-    if (!p || !p.alive || p.faction !== 'air' || !comboActive(p.combo)) return
+    if (!p || !p.alive || p.bendEl !== 'air' || !comboActive(p.combo)) return
     const step = p.combo.step
     const h = COMBOS.air[step]
-    if (!bladeShowing(p.combo.t, h.hitAt) || !this.fistTip(p)) return
+    if (!bladeShowing(p.combo.t, h.hitAt) || !this.strikeTip(p, isKick('air', step))) return
     this.air.streakPoint(this.tipBase, this.tipNow, streakStrength(airBladeFx(step)))
   }
 
@@ -7106,10 +7113,10 @@ export class Game {
       s.comboT = f.combo.t
       s.comboDur = f.combo.step >= 0 ? COMBOS[f.bendEl][f.combo.step].dur : 0.5
     } else {
-      // Bots still use the single swing: show it as their element's first cut.
-      s.comboStep = f.swing >= 0 ? 0 : -1
+      // Bots strike one blow at a time, each the next of their element's chain.
+      s.comboStep = f.swing >= 0 ? f.swingStep : -1
       s.comboT = Math.max(0, f.swing)
-      s.comboDur = SWING
+      s.comboDur = this.swingDur(f)
     }
     s.jumped = mv.jumped
     s.doubleJumped = mv.doubleJumped
@@ -8100,6 +8107,7 @@ export class Game {
       this.botStats.swings++
       if (this.trialBeat && f === this.duelFoe) this.trialStats.swings++
       act.comboLeft--
+      if (this.labDummy?.id !== f.id) f.swingStep = chainStep(act.comboLen, act.comboLeft)
       const gap = f.period * BOT_CHAIN_GAP
       f.cooldown = act.comboLeft > 0 ? gap : f.period * act.comboLen - gap * (act.comboLen - 1)
       // combat-depth 9: press a broken foe
@@ -8109,9 +8117,30 @@ export class Game {
     // Step 41.3: bots step in too, as far as their skill allows
     if (f.role !== 'player') {
       const t = this.stepInTarget(f, f.yaw)
-      if (t) this.startStepIn(f, t, f.reach, 0.18, this.stepInShare(f))
+      if (t) this.startStepIn(f, t, f.reach, this.swingHit(f), this.stepInShare(f))
     }
-    this.warnSwing(f, 0.18)
+    this.warnSwing(f, this.swingHit(f))
+  }
+
+  private swingHit(f: Fighter): number {
+    return f.swingStep > 0 ? COMBOS[f.bendEl][f.swingStep].hitAt : SWING_HIT
+  }
+
+  private swingDur(f: Fighter): number {
+    return f.swingStep > 0 ? COMBOS[f.bendEl][f.swingStep].dur : SWING
+  }
+
+  /** A bot's blow under way: it lands, with its element behind it, and is over. */
+  private stepSwing(f: Fighter, dt: number): void {
+    if (f.swing < 0) return
+    const at = this.swingHit(f)
+    const was = f.swing
+    f.swing += dt
+    if (was < at && f.swing >= at) {
+      this.connectSwing(f, this.pairBend ? COMBOS[f.bendEl][f.swingStep] : null)
+      this.punchBurst(f, f.swingStep, isKick(f.bendEl, f.swingStep))
+    }
+    if (f.swing >= this.swingDur(f)) f.swing = -1
   }
 
   /** Step 41: the foe a strike steps in to: the lock-on target, else the nearest foe within reach of a step in front. */
@@ -8423,17 +8452,15 @@ export class Game {
     return s?.kind === 'breach' ? 0.6 : 0
   }
 
-  private connectSwing(f: Fighter, combo: ComboHit | null = null): void {
-    if (this.pairBend) {
-      this.bending!.punch(f, combo?.damage ?? 1)
-      return
-    }
+  /** A blow lands now; how many it hit. */
+  private connectSwing(f: Fighter, combo: ComboHit | null = null): number {
+    if (this.pairBend) return this.bending!.punch(f, combo ?? COMBOS[f.bendEl][0]) === 'miss' ? 0 : 1
     const minDot = combo ? combo.minDot : f.role === 'player' ? 0.32 : 0.0
     const reach = f.reach + (combo?.reach ?? 0)
     // Structures and cores read the attacker's damage, so scale it for this one hit.
     const baseDamage = f.damage
     if (combo) f.damage = baseDamage * combo.damage
-    const finisher = !!combo && COMBOS[f.bendEl].indexOf(combo) === COMBOS[f.bendEl].length - 1
+    const finisher = !!combo && COMBOS[f.bendEl].indexOf(combo) === COMBO_LAST
     type Hit = { d: number; apply: () => void }
     const hits: Hit[] = []
     for (const other of this.fighters) {
@@ -8485,6 +8512,7 @@ export class Game {
     // Wide finishers (slam, spin, sweep) can catch more people at once.
     const cleave = combo && combo.minDot < 0 ? STAT.cleave + 2 : STAT.cleave
     for (const hit of hits.slice(0, cleave)) hit.apply()
+    let landed = Math.min(hits.length, cleave)
     if (this.trialBeat) {
       if (f.role === 'player' && hits.length === 0) this.trialWhiff = true
       else if (f === this.duelFoe && hits.length > 0 && (this.lastGuard === 'blocked' || this.lastGuard === 'parried')) this.trialBlocked = true
@@ -8495,8 +8523,11 @@ export class Game {
       const knock = raw.knock * (combo?.knock ?? 1)
       const res = hitArc(this.horde, f.x, f.z, f.yaw, reach, minDot, raw.damage, Math.max(3, knock * 0.5), Math.max(1, cleave + (f.role === 'player' ? 1 : 0)))
       this.hordeFell(f, res.kills)
+      if (f.role === 'player') countHit(this.count, raw.damage * res.hits, finisher, res.hits)
+      landed += res.hits
     }
     f.damage = baseDamage
+    return landed
   }
 
   /** Step 26.1: a puff from a big hit's point, of the attacker's element (dust when there is none). */
@@ -8692,6 +8723,7 @@ export class Game {
       c.on = victim.id
       c.t = this.matchTime
       c.best = Math.max(c.best, c.n)
+      countHit(this.count, damage, this.blowFinisher)
     }
     // combat-depth 24: a blocked Surge Strike is safe: the striker slides back 2 m
     if (blocked && hc?.kind === 'surge' && attacker) {
@@ -8888,6 +8920,7 @@ export class Game {
   private playerHurt(weight: number, toX: number, toZ: number): void {
     const p = this.player()
     if (!p) return
+    if (hurtTier(weight) === 'heavy' || p.hp <= 0) dropCount(this.count)
     const before = Math.min(1, (p.hp + (this.lastDamage || 0)) / p.maxHp)
     const angle = Math.hypot(toX, toZ) > 1e-3 ? arcAngle(this.camYaw, toX, toZ) : null
     this.hurtFx.hit(weight, angle, before)
@@ -8951,12 +8984,7 @@ export class Game {
     f.moving = 0
     f.kx *= Math.exp(-3.2 * dt)
     f.kz *= Math.exp(-3.2 * dt)
-    if (f.swing >= 0) {
-      const was = f.swing
-      f.swing += dt
-      if (was < 0.18 && f.swing >= 0.18) this.connectSwing(f)
-      if (f.swing >= SWING) f.swing = -1
-    }
+    this.stepSwing(f, dt)
   }
 
   /** Scripted presses (`__bastions.press`) into the input script, once per sim tick. */
@@ -9051,7 +9079,7 @@ export class Game {
     if (left === null) return false
     this.surgeV.set(f.id, left)
     this.awaken.set(f.id, { f, a: startAwakening() })
-    this.punchBurst(f, 3)
+    this.punchBurst(f, COMBO_LAST)
     this.awakenRun.begin(f, f.bendEl) // the shock going in
     this.audio.gong()
     this.fight.event('awaken', f.id, -1)
@@ -9290,7 +9318,7 @@ export class Game {
           f.z = v.z + Math.cos(a) * 1.3
           f.yaw = Math.atan2(v.x - f.x, v.z - f.z)
           this.airBurst(v.x, v.z, 'gust', 0.6)
-          this.punchBurst(f, 3)
+          this.punchBurst(f, COMBO_LAST)
         } else if (u.t > 0.3) {
           f.x = u.x
           f.z = u.z
@@ -9961,21 +9989,20 @@ export class Game {
           this.startPound(f)
         } else this.audio.deny()
       }
-      this.stepPlayerCombo(f, this.bendPunch > 0 && !d.guard && d.free && !stunned && mv.y < 0.5, dt)
+      this.stepPlayerCombo(f, (this.bendPunch > 0 || (down && live)) && !d.guard && d.free && !stunned && mv.y < 0.5, dt)
       if (f.combo.started >= 0 || f.combo.queued) this.bendPunch = 0
     } else {
       if (d.punch && f.swing < 0 && f.cooldown <= 0 && !stunned) {
+        // on in its chain while the last blow is fresh
+        const b = this.foeBlow
+        b.step = f.swingStep = nextBlow(f.bendEl, b.step, this.matchTime - b.t)
+        b.t = this.matchTime
         f.swing = 0
-        f.cooldown = FIGHT.punch.every
+        f.cooldown = blowGap(f.bendEl, b.step)
         f.hits.length = 0
-        this.audio.cut(COMBOS[f.bendEl][0].kind, 0.18, this.soundAt(f))
+        this.audio.cut(COMBOS[f.bendEl][b.step].kind, this.swingHit(f), this.soundAt(f))
       }
-      if (f.swing >= 0) {
-        const was = f.swing
-        f.swing += dt
-        if (was < 0.18 && f.swing >= 0.18) this.connectSwing(f)
-        if (f.swing >= SWING) f.swing = -1
-      }
+      this.stepSwing(f, dt)
     }
     const drag = Math.exp(-3.2 * dt)
     f.kx *= drag
@@ -10336,7 +10363,8 @@ export class Game {
     const hv = this.heavyOf(f)
     if (this.bendPunch > 0 && (hv.kind === 'rising' || hv.kind === 'surge') && hv.phase === 'recover') cancelHeavy(hv)
     const busy = heavyBusy(hv) || this.drop !== null
-    this.stepPlayerCombo(f, this.bendPunch > 0 && can && !busy && mv.y < 0.5, dt)
+    // (Punch held down goes on with the chain; the Ground Pound asks for a fresh press)
+    this.stepPlayerCombo(f, (this.bendPunch > 0 || down) && can && !busy && mv.y < 0.5, dt)
     if (f.combo.started === 0) this.lightStartT = this.matchTime
     if (f.combo.started >= 0 && this.labOn) this.labLog('light', f, null, { note: String(f.combo.started + 1) })
     if (f.combo.started >= 0 || f.combo.queued) this.bendPunch = 0
@@ -10358,6 +10386,8 @@ export class Game {
     const mine = by.role === 'player'
     const iced = this.bending!.iced(v.id) && !e.froze
     if (mine) this.stats.damage += Math.min(s.damage, Math.max(0, v.hp))
+    if (mine && !e.guard && s.damage > 0) countHit(this.count, s.damage, s.move === 'punch' && s.heavy)
+    else if (!mine && e.stagger) dropCount(this.count)
     v.hp -= s.damage
     this.lastDamage = s.damage
     if (s.el) {
@@ -10559,7 +10589,7 @@ export class Game {
       this.feel.hitStop(HIT_STOP.perfectParry)
       this.feel.addTrauma(0.3)
       this.audio.finisher(1.4)
-      this.punchBurst(p, 3)
+      this.punchBurst(p, COMBO_LAST)
       this.sOffHud?.say('Clean Draw', '')
       if (this.labOn) this.labLog('standoff-win', p, f, { dmg })
       if (f.hp <= 0 || vk === 'soldier') this.fell(f, p)
@@ -10608,7 +10638,7 @@ export class Game {
     if (a.wasHeld && !held && near && streakCut(nd, this.matchTime - a.inAt)) {
       a.cut++
       a.until = this.matchTime + 3
-      this.punchBurst(p, 3)
+      this.punchBurst(p, COMBO_LAST)
       this.audio.finisher(1)
       if (this.labOn) this.labLog('standoff-streak', p, near, { note: `${a.cut}` })
       this.fell(near, p)
@@ -12303,6 +12333,8 @@ export class Game {
     }
     rims.end()
     document.body.classList.toggle('eb-classic', !this.depth)
+    this.comboHud ??= new ComboHud(this.hud)
+    this.comboHud.draw(this.count, me?.bendEl ?? 'earth', !!me && this.phase === 'play' && !this.paused, this.feel.reduceMotion)
     if (!me || !this.depth) {
       this.fightHud.hide()
       this.surgeTouch?.look('hidden', '')
@@ -12430,7 +12462,8 @@ export class Game {
       const h = COMBOS[a.bendEl][c.step]
       return c.t < h.hitAt ? h.hitAt - c.t : -1
     }
-    return a.swing >= 0 && a.swing < 0.18 ? 0.18 - a.swing : -1
+    const at = this.swingHit(a)
+    return a.swing >= 0 && a.swing < at ? at - a.swing : -1
   }
 
   // combat-depth 11: heavy attacks ----------------------------------------------------------------------------------
@@ -12507,13 +12540,13 @@ export class Game {
     const hit = heavyHit(hv)
     if (this.assisted.has(f.id)) hit.damage *= ASSIST.damage // combat-depth 16
     const m = hit.move
-    const ch: ComboHit = { kind: 'slam', dur: m.active + m.recovery, hitAt: 0, damage: hit.damage, knock: m.knock / 6, reach: (m.reach - 1) * f.reach + 0.3, minDot: hv.kind === 'ender' ? -0.2 : 0.2, lunge: 0, move: 0, burn: m.burn > 0 ? 1.5 : 1, slow: 1, launch: 0, shake: 0.2 }
+    const ch: ComboHit = { kind: 'slam', dur: m.active + m.recovery, hitAt: 0, damage: hit.damage, knock: m.knock / 6, limb: 'fist', stop: 0, reach: (m.reach - 1) * f.reach + 0.3, minDot: hv.kind === 'ender' ? -0.2 : 0.2, lunge: 0, move: 0, burn: m.burn > 0 ? 1.5 : 1, slow: 1, launch: 0, shake: 0.2 }
     this.heavyCtx = { by: f, hit, kind: hv.kind }
     this.connectSwing(f, ch)
     this.heavyCtx = null
     this.feel.hitStop(hv.stage === 2 ? HIT_STOP.charged : HIT_STOP.heavy) // combat-depth 16: the D3 table
     if (f.role === 'player') this.feel.addTrauma(hv.stage ? 0.3 : 0.18)
-    this.punchBurst(f, 3)
+    this.punchBurst(f, COMBO_LAST)
     if (hv.kind === 'surge') this.surgeLook(f) // combat-depth 24
     else if (hv.kind !== 'neutral') this.enderLook(f, hv.kind)
     if (this.labOn) this.labLog('heavy', f, null, { note: `${hv.kind} stage ${hv.stage}` })
@@ -14552,6 +14585,7 @@ export class Game {
       await this.awakenRun.warm(this.renderer, this.scene, this.camera)
       this.warmAt('moves', 0.7)
       await this.guardWalls.warm(this.renderer, this.scene, this.camera)
+      await this.strikes.warm(this.renderer, this.scene, this.camera)
       await this.charge.warm(this.renderer, this.scene, this.camera)
       this.warmAt('moves', 0.8)
       await this.makeBending().warm(this.renderer, this.scene, this.camera)
@@ -15039,6 +15073,9 @@ export class Game {
     this.updateFireBlade(player, animDt)
     this.updateWaterBlade(player, animDt)
     this.updateAirBlade(player)
+    this.trailStrikes(player)
+    this.strikes.setLight(this.sun.intensity * 0.26 + this.hemi.intensity * 0.3)
+    this.strikes.draw()
 
     for (const id of ORDER) {
       const nodes = this.coreNodes(id)
@@ -15705,6 +15742,13 @@ export class Game {
             x: p ? +p.x.toFixed(2) : 0,
             z: p ? +p.z.toFixed(2) : 0,
             yaw: p ? +p.yaw.toFixed(3) : 0,
+            kick: !!p && p.combo.step >= 0 && isKick(p.bendEl, p.combo.step),
+            next: p ? p.combo.queued : false,
+            count: { ...self.count },
+            hud: self.comboHud?.info() ?? null,
+            strikes: self.strikes.info(),
+            clip: p?.figure.anim?.animator.motion?.shown.clip?.clip.name ?? '',
+            foes: self.fighters.filter((f) => f.alive && f.role !== 'player' && f.swing >= 0 && !!p && Math.hypot(f.x - p.x, f.z - p.z) < 25).map((f) => ({ id: f.id, step: f.swingStep, kick: isKick(f.bendEl, f.swingStep) })),
             sword: !!(p?.figure.anim?.animator.sword?.visible || p?.figure.sword.visible),
             action: p?.figure.anim?.animator.actionKey ?? '',
             particles: self.fx.live + self.smokeFx.live,
@@ -16319,7 +16363,7 @@ export class Game {
         /** Earth's pillar: how high, how soon again, why the last one did not come, and what stands. */
         /** Start a match as the setup's Start does, behind the loading screen. */
         startMode(id: ElementId, setup: unknown) {
-          void self.launch(id, setup)
+          return self.launch(id, setup) // (done once the match is up)
         },
         openBending: (on: boolean) => {
           self.oldKit = !on // (from the next match)
@@ -16602,6 +16646,13 @@ export class Game {
         /** Test hook (trailer capture): both duellists back to full health, so a filmed fight never ends */
         duelHeal() {
           for (const f of [self.player(), self.duelFoe as Fighter | null]) if (f && f.alive) f.hp = f.maxHp
+        },
+        /** Test hook (combo.cjs): every foe whole again, so a chain can be watched to its end. */
+        healFoes() {
+          for (const f of self.fighters) if (f.alive && f.role !== 'player') {
+            f.hp = f.maxHp
+            self.fight.bal.delete(f.id)
+          }
         },
         setHealth(share: number) {
           const p = self.player()

@@ -17,7 +17,7 @@ export type AirTier = 'low' | 'medium' | 'high'
 export type AirBlade = 'streak' | 'puff' | 'trail' | 'spiral'
 
 export const AIR = {
-  blade: ['streak', 'puff', 'trail', 'spiral'] as readonly AirBlade[],
+  blade: ['streak', 'puff', 'trail', 'puff', 'spiral'] as readonly AirBlade[],
   // White streaks: how long a streak lasts (s), how many points it keeps, how strong (opacity) on the
   // slow cut and on the fast ones. Only the fast moves are clearly visible.
   streak: { life: 0.22, samples: 14, faint: 0.16, fast: 0.42 },
@@ -77,9 +77,9 @@ export function lowRipple(kind: 'blast' | 'slam' | 'gust', tier: AirTier, height
   return { dust: AIR.low.ring[kind], speed: AIR.low.speed[kind], wave: AIR.low.wave }
 }
 
-/** What the blade does on combo cut `step` (0..3). */
+/** What the blade does on combo cut `step` (0..4). */
 export function bladeFx(step: number): AirBlade {
-  return AIR.blade[Math.max(0, Math.min(3, step))]
+  return AIR.blade[Math.max(0, Math.min(AIR.blade.length - 1, step))]
 }
 
 /** How many of a burst to draw on this tier (at least 1 of a non-zero count, at most maxPerEffect). */

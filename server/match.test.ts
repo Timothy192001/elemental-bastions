@@ -1,6 +1,7 @@
 // The authoritative match: what a page may and may not bring about, tick by tick. No sockets, no clock.
 
 import assert from 'node:assert/strict'
+import { COMBO_LAST, COMBOS } from '../src/game/combo.ts'
 import { BENDING } from '../src/game/bending.ts'
 import { FIGHT } from '../src/game/bending-fight.ts'
 import { DUEL } from '../src/game/duel.ts'
@@ -56,6 +57,18 @@ const kinds = (ev: NetEvent[], k: NetEvent['k'], by?: Seat): NetEvent[] => ev.fi
   assert.equal(kinds(run(1.5), 'punch', 0).length, 1)
   assert.equal(m.ack(0), 5)
 }
+for (const el of ['earth', 'water', 'fire', 'air'] as const) {
+  // Punch held down: the element's whole chain in order, a bigger blow at the end, then from the front again
+  const { m, say, run } = table(el, 'earth')
+  run(DUEL.intro + DT)
+  const steps = (kinds(run(6, () => say(0, { p: true })), 'punch', 0) as (NetEvent & { k: 'punch' })[]).map((e) => e.n)
+  assert.deepEqual(steps.slice(0, COMBO_LAST + 2), [0, 1, 2, 3, 4, 0], `${el}: ${steps}`)
+  // let go for a while: it starts again with the first
+  run(1.5)
+  say(0, { p: true })
+  assert.deepEqual((kinds(run(0.5), 'punch', 0) as (NetEvent & { k: 'punch' })[]).map((e) => e.n), [0])
+  assert.ok(m.sim.fighters[1].hp > 0)
+}
 {
   // a move: cast, it lands, the health goes; the same button at once is refused (its cool-down)
   const { m, say, run, place } = table('earth', 'fire')
@@ -99,7 +112,7 @@ const kinds = (ev: NetEvent[], k: NetEvent['k'], by?: Seat): NetEvent[] => ev.fi
   }
   const late = blow(0.5)
   assert.equal(late.guard, 'block')
-  assert.ok(Math.abs(late.dmg - FIGHT.punch.damage * BENDING.guard.damage) < 0.01, `${late.dmg}`)
+  assert.ok(Math.abs(late.dmg - FIGHT.punch.damage * COMBOS.earth[0].damage * BENDING.guard.damage) < 0.01, `${late.dmg}`)
   const crisp = blow(0.05)
   assert.equal(crisp.guard, 'parry')
   assert.equal(crisp.dmg, 0)

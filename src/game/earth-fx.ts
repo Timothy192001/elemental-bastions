@@ -17,7 +17,7 @@ export type EarthTier = 'low' | 'medium' | 'high'
 export type EarthBlade = 'crack' | 'dust' | 'pebbles' | 'spikes'
 
 export const EARTH = {
-  blade: ['crack', 'dust', 'pebbles', 'spikes'] as readonly EarthBlade[],
+  blade: ['crack', 'dust', 'pebbles', 'crack', 'spikes'] as readonly EarthBlade[],
   // The chop's crack: how far in front of you (m) and how big.
   crack: { ahead: 1.6, size: 2.4 },
   // The wide swing's dust along its arc: puffs, arc (radians) and radius.
@@ -57,9 +57,9 @@ export const EARTH = {
   rockTint: [0x9a8a78, 0x8a7a68, 0x7c6e60] as readonly number[],
 } as const
 
-/** What the blade does on combo cut `step` (0..3). */
+/** What the blade does on combo cut `step` (0..4). */
 export function bladeFx(step: number): EarthBlade {
-  return EARTH.blade[Math.max(0, Math.min(3, step))]
+  return EARTH.blade[Math.max(0, Math.min(EARTH.blade.length - 1, step))]
 }
 
 /** How many of a burst to draw on this tier (at least 1 of a non-zero count, at most maxPerEffect). */

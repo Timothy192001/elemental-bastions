@@ -227,7 +227,7 @@ function duel(a: 'earth' | 'water' | 'fire' | 'air', b: typeof a, seed: number):
   const sim = newSim(seed)
   const ais = [newBendAi('samurai', MOVES(a), seed * 2 + 1), newBendAi('samurai', MOVES(b), seed * 2 + 2)]
   const outs = [newAiOut(), newAiOut()]
-  const see = (f: SimFighter): AiSide => ({ x: f.body.x, z: f.body.z, y: f.body.y, yaw: f.body.yaw, vx: f.vx + f.carry.vx, vz: f.vz + f.carry.vz, hp: f.hp / FIGHT.health, grounded: simCtx(f).grounded, stun: f.stun, bend: f.state })
+  const see = (f: SimFighter): AiSide => ({ x: f.body.x, z: f.body.z, y: f.body.y, yaw: f.body.yaw, vx: f.vx + f.carry.vx, vz: f.vz + f.carry.vz, hp: f.hp / FIGHT.health, grounded: simCtx(f).grounded, stun: f.stun, bend: f.state, el: f.body.el })
   while (sim.winner < 0 && sim.time < SIM.round) {
     for (const i of [0, 1]) {
       const v: AiView = { me: see(sim.fighters[i]), foe: see(sim.fighters[1 - i]), id: i + 1, side: i, things: sim.world.things, time: sim.time, ring: SIM.ring }

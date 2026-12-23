@@ -4,6 +4,9 @@
 
 import { BEND_KITS, BEND_MOVES, FAMILY_NAME, groupMoves, kitFor, stanceOf, stancesOf, type BendFamily, type BendMoveId, type BendStance } from '../game/bending-moves.ts'
 import { BLOCK_KEY, STANCE_KEY, keyCap, keyMove, moveKeys, useBendKit } from '../game/bending-input.ts'
+import { COMBO_LAST } from '../game/combo.ts'
+import { countHit, dropCount, newCount, stepCount } from '../game/combo-count.ts'
+import { ComboHud } from '../game/combo-hud.ts'
 import { FIGHT } from '../game/bending-fight.ts'
 import { DuelClient, type Trouble } from './client.ts'
 import { DuelCanvas, EL_COLOR, viewAxes } from './duel-view.ts'
@@ -118,6 +121,10 @@ export class DuelScreen {
   private readonly field = make('div', '')
   private readonly canvas = make('canvas', '')
   private readonly picture = new DuelCanvas(this.canvas)
+  /** my hits in a row, and which blow of the chain my last punch was */
+  private count = newCount()
+  private combo: ComboHud | null = null
+  private blow = 0
   private client: DuelClient | null = null
   private name: string
   private el: NetElement
@@ -127,6 +134,8 @@ export class DuelScreen {
   private readonly keys = new Set<string>()
   private stick = { x: 0, y: 0 }
   private blockTouch = false
+  /** Punch is held down: it goes on with the chain */
+  private punchHeld = false
   private raf = 0
   private last = 0
   private line = { text: '', small: '', t: 0 }
@@ -355,6 +364,8 @@ export class DuelScreen {
       make('div', 'ebi-tabs', ''),
       make('div', 'ebi-moves', ''),
     )
+    this.count = newCount()
+    this.combo = new ComboHud(this.field)
     this.hud = {}
     for (const e of this.field.querySelectorAll<HTMLElement>('[data-h]')) this.hud[e.dataset.h!] = e
     this.hud.say = this.field.querySelector<HTMLElement>('.ebi-say')!
@@ -367,8 +378,8 @@ export class DuelScreen {
       this.raf = requestAnimationFrame(loop)
       const dt = Math.min(0.1, (now - this.last) / 1000)
       this.last = now
-      this.steer(c)
       const v = c.view()
+      this.steer(c, !!v && v.f[c.seat].y <= 0.01)
       if (!v) return
       this.picture.draw(v, c.seat, [seats[0].el, seats[1].el], dt)
       this.update(c, v, dt)
@@ -377,7 +388,7 @@ export class DuelScreen {
   }
 
   private bindTouch(c: DuelClient): void {
-    const act: Record<string, () => void> = { jump: () => c.input.jump(), punch: () => c.input.punch(), block: () => (this.blockTouch = true) }
+    const act: Record<string, () => void> = { jump: () => c.input.jump(), punch: () => ((this.punchHeld = true), c.input.punch()), block: () => (this.blockTouch = true) }
     for (const b of this.field.querySelectorAll<HTMLButtonElement>('[data-act]')) {
       const what = b.dataset.act!
       if (what === 'leave') {
@@ -400,6 +411,7 @@ export class DuelScreen {
       const up = (): void => {
         b.classList.remove('on')
         if (what === 'block') this.blockTouch = false
+        if (what === 'punch') this.punchHeld = false
       }
       b.addEventListener('pointerup', up)
       b.addEventListener('pointercancel', up)
@@ -432,10 +444,15 @@ export class DuelScreen {
     pad.addEventListener('pointercancel', end)
     this.canvas.addEventListener('pointerdown', (e) => {
       if (e.pointerType !== 'mouse') return
-      if (e.button === 0) c.input.punch()
+      if (e.button === 0) {
+        this.canvas.setPointerCapture(e.pointerId)
+        this.punchHeld = true
+        c.input.punch()
+      }
       if (e.button === 2) this.blockTouch = true
     })
     this.canvas.addEventListener('pointerup', (e) => {
+      if (e.button === 0) this.punchHeld = false
       if (e.button === 2) this.blockTouch = false
     })
   }
@@ -482,7 +499,7 @@ export class DuelScreen {
     this.drawMoves(c)
   }
 
-  private steer(c: DuelClient): void {
+  private steer(c: DuelClient, grounded: boolean): void {
     const k = (...codes: string[]): number => (codes.some((x) => this.keys.has(x)) ? 1 : 0)
     const x = this.stick.x + k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft')
     const y = this.stick.y + k('KeyW', 'ArrowUp') - k('KeyS', 'ArrowDown')
@@ -493,6 +510,8 @@ export class DuelScreen {
     h.z = (up.z * y + right.z * x) / len
     h.sprint = !!k('ShiftLeft', 'ShiftRight') || Math.hypot(this.stick.x, this.stick.y) > 0.92
     h.guard = this.blockTouch || !!k(BLOCK_KEY)
+    // (in the air a held button is no Ground Pound: that asks for a fresh press)
+    if ((this.punchHeld || k('KeyJ')) && grounded) c.input.punch()
   }
 
   private update(c: DuelClient, v: DuelView, dt: number): void {
@@ -526,6 +545,13 @@ export class DuelScreen {
       else if (e.k === 'round') this.say(e.w === 2 ? 'Draw' : e.w === c.seat ? 'Round won' : 'Round lost', '', 2.2)
       else if (e.k === 'deny') this.say('', DENY[e.why], 0.8)
     }
+    stepCount(this.count, dt)
+    for (const e of v.ev) {
+      if (e.k === 'punch' && e.by === c.seat) this.blow = e.n
+      else if (e.k === 'hit' && e.by === c.seat && !e.guard && e.dmg > 0) countHit(this.count, e.dmg, e.id === 'punch' && this.blow === COMBO_LAST)
+      else if (e.k === 'round' || (e.k === 'hit' && e.to === c.seat && !e.guard && v.f[c.seat].stun > 0)) dropCount(this.count)
+    }
+    this.combo?.draw(this.count, kitFor(this.el), true, matchMedia('(prefers-reduced-motion: reduce)').matches)
     this.line.t -= dt
     const hold = v.snap.hold
     const other = c.roster?.seats[1 - c.seat].name ?? 'Your opponent'
@@ -546,7 +572,7 @@ export class DuelScreen {
 
   private letGo = (): void => {
     this.keys.clear()
-    this.blockTouch = false
+    this.blockTouch = this.punchHeld = false
   }
 
   private wake = (): void => {

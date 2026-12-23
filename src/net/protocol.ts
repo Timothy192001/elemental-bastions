@@ -105,7 +105,8 @@ export type NetEvent =
   /** a wall comes up, or a standing one is sent off */
   | { k: 'wall'; by: Seat; id: BendMoveId; sent: boolean }
   | { k: 'hit'; by: Seat; to: Seat; id: BendSource | 'punch'; dmg: number; guard: GuardResult; froze: boolean; x: number; y: number; z: number }
-  | { k: 'punch'; by: Seat }
+  /** `n`: which blow of its element's chain (combo.ts) */
+  | { k: 'punch'; by: Seat; n: number }
   | { k: 'jump'; by: Seat }
   /** the second jump, straight up */
   | { k: 'boost'; by: Seat }

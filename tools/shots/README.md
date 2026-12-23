@@ -85,3 +85,6 @@ Tips:
 - `pillar.cjs`: Earth's jump pillar frame by frame (`SHOTS`) and its cap under 14 s of mashing. Env `MODE`, `QUALITY`, `NEAR`, `PORT`.
 - Scripts from before 23 Dec that press the older kit (kit, sig, tech, art, fire, water, ...) call the hook `openBending(false)` first.
 - `online.cjs`: Online 1v1 between a computer and a phone page (`npm run server` and `npm run dev` first): own-element buttons, a jump seen by both. Env `PORT`, `A`, `B`, `SHOTS`.
+- `combo.cjs`: the punch and kick chains in every mode (against `dist/`): the five blows in order, kicks where they belong, the
+  element's marks and particles on each, the counter and its place on screen, the others' chains, no shader made in the match.
+  `MODES=trial2,siege ELS=earth,water,fire,air PHONE=1 SECOND=1 SHOTS=<folder>`.

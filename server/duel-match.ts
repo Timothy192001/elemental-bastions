@@ -25,7 +25,7 @@ const RULES = {
   /** nothing heard for this long (s): the stick is let go */
   stale: 0.5,
   /** a Punch pressed a moment too early still comes out (s) */
-  punch: 0.22,
+  punch: 0.32,
   /** the second jump (a clean boost) and the third (the flip), against the first */
   boost: MOVE.doubleJumpSpeed / MOVE.jumpSpeed,
   flip: MOVE.flipSpeed / MOVE.jumpSpeed,
@@ -282,9 +282,9 @@ export class DuelMatch {
       }
       p.leapt = p.boosted = p.flipped = p.diving = false
     }
-    if (me.punchT >= SIM.punch.every) {
+    if (me.blowAt === this.sim.time) {
       p.punch = 0
-      this.events.push({ k: 'punch', by: i })
+      this.events.push({ k: 'punch', by: i, n: me.blow })
     }
     if (guarding(me.state) !== was.guard) this.events.push({ k: 'guard', by: i, on: !was.guard })
     if (me.step.denied && !p.bot) this.events.push({ k: 'deny', by: i, why: me.step.denied })
@@ -312,7 +312,7 @@ export class DuelMatch {
     }
     // (a punch that met Block is not in the sim's list: it shows in the health, or in the stun of the one parried)
     sim.fighters.forEach((f, i) => {
-      if (f.punchT < SIM.punch.every || sim.punches.some((p) => p.by === i)) return
+      if (f.blowAt !== sim.time || sim.punches.some((p) => p.by === i)) return
       const foe = sim.fighters[1 - i]
       const more = before[1 - i].hp - foe.hp - lost[1 - i]
       const parried = f.stun > before[i].stun && !sim.blows.some((b) => b.to === i)
@@ -390,4 +390,5 @@ function look(f: SimFighter, o: AiSide): void {
   o.grounded = f.body.y <= 0.01
   o.stun = f.stun
   o.bend = f.state
+  o.el = f.body.el
 }
