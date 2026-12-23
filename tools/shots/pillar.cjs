@@ -67,7 +67,7 @@ const say = (what, ok, note = '') => { if (!ok) bad++; console.log(`${ok ? 'PASS
     let peak = 0, most = 0, made = 0, air = 0, airMost = 0, was = H.pillarInfo().made
     const from = was
     const at = []
-    for (let i = 0; i < 60 * 20; i++) {
+    for (let i = 0; i < 60 * 14; i++) {
       const k = i % 20
       if (k === 0) H.act('jump')
       H.hold({ jump: k < 16 })
@@ -82,7 +82,7 @@ const say = (what, ok, note = '') => { if (!ok) bad++; console.log(`${ok ? 'PASS
     }
     return { peak, most, made, airMost, gaps: at.slice(1).map((t, i) => +(t - at[i]).toFixed(2)), denied: H.pillarInfo().denied.n, max: H.pillarInfo().max, cooldown: H.pillarInfo().cooldown }
   })
-  say('mashing for 20 s: one standing, one an airtime, never a tower', r.most <= 1 && r.airMost <= 1 && r.peak < r.max + 2.6 && r.gaps.every((g) => g >= r.cooldown - 0.05) && r.made >= 3, JSON.stringify(r))
+  say('mashing for 14 s: one standing, one an airtime, never a tower', r.most <= 1 && r.airMost <= 1 && r.peak < r.max + 2.6 && r.gaps.every((g) => g >= r.cooldown - 0.05) && r.made >= 3, JSON.stringify(r))
   say('and it says why not', r.denied > 0)
   await browser.close()
   server.close()

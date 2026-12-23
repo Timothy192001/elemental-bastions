@@ -3091,6 +3091,8 @@ export class Game {
       if (this.bending?.on && !this.myStorm) {
         // the bending moves come through bending-input.ts; the old kit's buttons rest
         const e = this.edge
+        // (a scripted Dodge is the bending's own)
+        if (e.dodge && this.openBend) this.bending.input.push('dodge')
         e.art = e.swap = e.swapBack = e.skill = e.skillSwap = e.skillSwapBack = e.dodge = e.dash = false
         if (this.pairBend || this.duel) {
           // (one foe: every move finds them, nothing to lock on to)
@@ -6326,6 +6328,7 @@ export class Game {
     this.feel.addTrauma(kind === 'surf' ? 0.25 : 0.12)
     if (kind === 'surf') {
       // Earth launch: a stone pillar punches up under your feet and throws you into the air.
+      this.world.pressGrass(f.x, f.z, 1)
       this.pillar.launch(f.id, f.x, f.z, pillarHeight(f.mv.y, f.mv.vy, FLIGHT.earth.vyAccel), f.mv.vx, f.mv.vz)
       this.pillar.tear(f.x, f.z)
     }
@@ -10210,6 +10213,11 @@ export class Game {
       this.bendPunch = 0
       if (Math.random() < 0.3) this.grunt('effort', 0.5, f)
       if (isRide(d.started)) this.callOrder('charge')
+      // combat-depth 24: Surge held as a move begins: it is free and hits harder
+      if (this.depth && d.started !== 'dodge' && d.started !== 'break-free' && canEmpower(this.surgeBtn, this.surgeOf(f)) && !this.surgeBtn.used) {
+        this.useEmpower()
+        run.refund()
+      }
       if (BEND_MOVES[d.started].cost >= 25) recordEvent({ type: 'art_used', element: this.element })
     }
     stepGuard(f.grd, d.guard, dt, parryExtra(f.bendEl))

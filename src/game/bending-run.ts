@@ -15,7 +15,7 @@ import type { Difficulty } from './bot-skill.ts'
 import type { MoveState } from './move.ts'
 import { BENDING, armoured, followNow, guardTakes, guarding, hudState, press, struck, untouchable, type BendCtx, type BendState, type PlanBook } from './bending.ts'
 import { BEND_FOLLOW } from './bending-follow.ts'
-import { BEND_KITS, clipAt, isRide, kitFor, stancesOf, type BendKitId, type BendMoveId, type BendPlan, type BendStance } from './bending-moves.ts'
+import { BEND_MOVES, BEND_KITS, clipAt, isRide, kitFor, stancesOf, type BendKitId, type BendMoveId, type BendPlan, type BendStance } from './bending-moves.ts'
 import { clearBendWorld, coverBetween, groundPound, heightNow, hurtCover, isCover, keepOut, meltPrison, newBendWorld, stepBendWorld, stopMove, type BendBody, type BendEl, type BendHit, type BendSource, type BendWorld, type ThingKind } from './bending-world.ts'
 import { FIGHT, aimYaw, askedMove, carryFighter, guardBlow, guardCovers, hopRide, newBendFighter, newCarry, resetBendFighter, stepFighter, strideNow, takeBlow, type BendCarry, type BendFighter, type BlowEffect } from './bending-fight.ts'
 import { newAiOut, newBendAi, stepBendAi, type AiOut, type AiSide, type AiView, type BendAi } from './bending-ai.ts'
@@ -853,6 +853,12 @@ export class BendRunner {
     st.stamina -= cost
     st.rest = 0
     return true
+  }
+
+  /** The move that has just begun costs nothing (an Empowered one). */
+  refund(): void {
+    const st = this.sides[0]?.f.state
+    if (st?.id) st.stamina = Math.min(BENDING.stamina.max, st.stamina + BEND_MOVES[st.id].cost)
   }
 
   /** What stands up out of the ground or runs over it lays the grass flat. */
