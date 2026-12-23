@@ -7,6 +7,7 @@ import * as THREE from 'three'
 import type { ElementId } from './elements.ts'
 import { BOOST, RIBBON, boostFoot, boostLook, ribbonAlpha, ribbonWidth, type BoostLook, type BoostTier } from './jump-boost.ts'
 import type { KitFx } from './kit-run.ts'
+import { plumes } from './plumes.ts'
 import { surfaceAt } from './terrain.ts'
 
 const KIND = { flame: 0, core: 1, wind: 2, water: 3, flare: 4 } as const
@@ -70,7 +71,7 @@ const COLUMN_VERT = /* glsl */ `
       a = TAU * (s * mix(aRib.z, 1.0, ring) + id * 0.381966) + uT * 13.0 + rise * 1.2;
       y = mix(foot, head, rise);
       r = (0.42 + 0.62 * rise * rise + 0.1 * sin(id * 2.4 + rise * 5.0)) * wide * mix(1.0, 1.18, ring);
-      float thick = mix(0.17 * sin(3.14159 * s), 0.05, ring);
+      float thick = mix(0.4 * sin(3.14159 * s), 0.12, ring);
       p = vec3(cos(a) * r, y + aRib.y * thick, sin(a) * r);
       n = vec3(cos(a), 0.0, sin(a));
       v = rise;
@@ -122,16 +123,18 @@ const COLUMN_FRAG = /* glsl */ `
       float turn = vUv.x + min(1.0, vUp / 0.8) * 0.24 - uT * 0.6;
       float run = fbm(vec2(turn * 14.0, vUp * 3.2 - uT * 5.0 + uSeed), 14.0);
       float fine = fbm(vec2(turn * 26.0 + run * 2.0, vUp * 5.0 - uT * 9.0), 26.0);
-      float streak = smoothstep(0.5, 0.74, run + (fine - 0.5) * 0.5);
-      float foam = clamp(streak * 0.8 + smoothstep(0.12, 0.8, c + (run - 0.5) * 0.7) + (1.0 - smoothstep(0.0, 0.13, vUp + (run - 0.5) * 0.12)) * 0.9, 0.0, 1.0);
+      float lace = fbm(vec2(turn * 52.0 - run * 3.0, vUp * 13.0 - uT * 11.0), 52.0);
+      float streak = smoothstep(0.56, 0.68, run * 0.6 + fine * 0.25 + (lace - 0.5) * 0.55 + 0.1);
+      float foam = clamp(streak * 0.8 + smoothstep(0.12, 0.8, c + (run - 0.5) * 0.7) + (1.0 - smoothstep(0.0, 0.13, vUp + (run - 0.5) * 0.12)) * (0.25 + 1.1 * lace), 0.0, 1.0);
       float rim = pow(1.0 - face, 2.2);
-      vec3 wav = normalize(n + vec3(run - 0.5, (fine - 0.5) * 0.7, 0.5 - run) * 1.1);
-      float glint = pow(max(0.0, dot(wav, normalize(eye + vec3(0.45, 0.85, 0.3)))), 42.0);
-      vec3 body = mix(vec3(0.01, 0.12, 0.30), vec3(0.08, 0.42, 0.62), clamp(run * 0.75 + rim * 0.6, 0.0, 1.0));
-      vec3 rgb = mix(body, vec3(0.90, 0.98, 1.02), foam) * uLit + vec3(0.9, 1.0, 1.0) * glint * uLit;
+      vec3 wav = normalize(n + vec3(run - 0.5, (fine - 0.5) * 0.7, 0.5 - run) * 1.3 + vec3(lace - 0.5, fine - 0.5, 0.5 - lace) * 0.9);
+      float sheen = max(0.0, dot(wav, normalize(eye + vec3(0.45, 0.85, 0.3))));
+      float glint = pow(sheen, 110.0) * 2.2 + pow(sheen, 14.0) * 0.12;
+      vec3 body = mix(vec3(0.004, 0.07, 0.1), vec3(0.07, 0.36, 0.38), clamp(run * 0.75 + rim * 0.6, 0.0, 1.0));
+      vec3 rgb = mix(body, vec3(0.8, 0.85, 0.86) * (0.55 + 0.6 * lace), foam) * uLit + vec3(0.9, 1.0, 1.0) * glint * uLit;
       float a = mix(0.58 + 0.34 * rim, 0.94, foam);
       // the crest tears into drops at its rim
-      a *= 1.0 - smoothstep(0.55, 1.0, c + (fine - 0.5) * 0.5 + (run - 0.5) * 0.7);
+      a *= 1.0 - smoothstep(0.5, 0.72, c * 0.85 + (lace - 0.5) * 0.9 + (run - 0.5) * 0.5);
       a *= uLook.w;
       col = vec4(rgb * a, a);
     } else if (uKind > 1.5) {
@@ -139,13 +142,13 @@ const COLUMN_FRAG = /* glsl */ `
       // each band is a sheaf of fine lines, brightest at a head that runs along it
       float across = vRib.y;
       float m = vn(vec2(s * 9.0 - uT * 7.0 + vRib.x * 3.1, across * 1.5), 64.0);
-      float lines = smoothstep(0.35, 0.95, sin(across * 7.5 + m * 3.0) * 0.5 + 0.5);
+      float lines = smoothstep(0.42, 0.8, vn(vec2(s * 5.0 - uT * 9.0 + vRib.x * 5.3, across * 5.0 + m * 1.2), 64.0));
       float soft = 1.0 - across * across;
       float run = fract(s * 1.0 - uT * 1.9 + vRib.x * 0.27);
-      float a = soft * (0.30 + 0.75 * lines) * mix(0.35 + 0.65 * run * run, 0.55 * smoothstep(0.35, 0.6, m), ring);
+      float a = soft * (0.14 + 0.7 * lines) * mix(0.35 + 0.65 * run * run, 0.55 * smoothstep(0.35, 0.6, m), ring);
       a *= smoothstep(0.0, 0.12, vUp) * (1.0 - smoothstep(0.78, 1.0, vUp)) * mix(smoothstep(0.0, 0.1, s) * (1.0 - smoothstep(0.88, 1.0, s)), 1.0, ring);
       a = clamp(a * 1.15, 0.0, 1.0) * uLook.w;
-      col = vec4(mix(vec3(0.66, 0.90, 0.90), vec3(1.12, 1.16, 1.14), lines) * uLit * a, a * 0.62);
+      col = vec4(mix(vec3(0.72, 0.79, 0.8), vec3(1.0, 1.03, 1.02), lines) * uLit * a, a * 0.62);
     } else {
       float v = vUp, core = uKind;
       float m = fbm(vec2(vUv.x * 10.0, v * 2.6 - uT * 6.5 + uSeed), 10.0);
@@ -373,6 +376,12 @@ export class JumpBoosts {
       }
     } else if (el === 'air') {
       F.air.ripple(x, g + 0.5, z, 'gust', 0.9)
+      // the body of the whirl: torn ribbons of air wound round the way up, dusty at the foot
+      const p = plumes()
+      if (p) for (let i = p.count(16); i > 0; i--) {
+        const h = Math.random()
+        p.coil(x, g + 0.2 + h * 2.2, z, 0.45 + 0.5 * h, 10 - 3 * h, 3 + Math.random() * 3, 0.4 + Math.random() * 0.4, 0.5 + 0.4 * h, ground, 1.8 + Math.random(), h < 0.3 ? 0xcdbb9c : 0xe8eef0, 0.6, 0.5)
+      }
       if (low) {
         F.air.wave(x, z, 0.8)
         F.air.burst(x, z, 4.5, BOOST.air.dust, 0, 8)
@@ -433,9 +442,9 @@ export class JumpBoosts {
     }
     if (b.el === 'fire') {
       const B = BOOST.fire
-      for (let i = share(B.flames, 0.4); i > 0; i--) {
-        const [x, y, z] = on(Math.random() * 0.8, 0.3)
-        F.fx.flame(x, y, z, rnd(1.2), 4 + Math.random() * 4.5, rnd(1.2), 0.24 + Math.random() * 0.22, 16 + Math.random() * 16, 0.25 + Math.random() * 0.35)
+      for (let i = share(B.flames, 0.4, 0.75); i > 0; i--) {
+        const [x, y, z] = on(Math.random() * 0.85, 0.22)
+        F.fx.flame(x, y, z, rnd(1.2), 4 + Math.random() * 4.5, rnd(1.2), 0.24 + Math.random() * 0.2, 26 + Math.random() * 16, Math.random() * 0.3)
       }
       // embers go on up after it
       for (let i = share(B.embers, 0.6); i > 0; i--) {
@@ -488,9 +497,10 @@ export class JumpBoosts {
     const head = L.head * (rise + over)
     const foot = L.foot * head
     if (b.el === 'fire') {
-      set(P.flame, head, foot, L.wide, L.alpha)
-      set(P.core, head * 0.86, foot, L.wide, L.alpha)
-    } else if (b.el === 'air') set(P.wind, head, foot, L.wide, L.alpha)
+      // (the flames themselves are cards, `step`; this is the glow they stand in)
+      set(P.flame, head, foot, L.wide * 0.8, L.alpha * 0.34)
+      set(P.core, head * 0.8, foot, L.wide * 0.8, L.alpha * 0.4)
+    } else if (b.el === 'air') set(P.wind, head, foot, L.wide, L.alpha * 0.35)
     else set(P.water, head, 0, L.wide, L.alpha)
     // the ground's answer runs out in the first moments
     const u = b.t / 0.5

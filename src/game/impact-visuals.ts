@@ -8,6 +8,7 @@
 // which does nothing until then (and in node tests).
 import * as THREE from 'three'
 import { BLAST_SIZE, blastAt, powerBoost, type BlastLook, type PowerEl } from './move-power.ts'
+import { plumes } from './plumes.ts'
 import { surfaceAt } from './terrain.ts'
 import { FLOW_GLSL, OVER_AND_GLOW, noiseUniform } from './element-glsl.ts'
 
@@ -278,6 +279,17 @@ export class ImpactVisuals {
   blast(el: PowerEl, x: number, y: number, z: number, size: number, flashK = 1): void {
     size *= powerBoost().blast
     if (!(size >= BLAST_SIZE.min)) return
+    // fire and wind are made of soft cards (plume-visuals.ts): flames that roll up and tear apart, air that is thrown out
+    // and winds up, with no outline of a shape behind them
+    const cards = el === 'fire' || el === 'air' ? plumes() : null
+    if (cards) {
+      const g = surfaceAt(x, z)
+      const s = Math.min(BLAST_SIZE.max, size)
+      if (el === 'fire') cards.fireball(x, Math.max(g + 0.6, y), z, g, s, flashK < 1)
+      else cards.gust(x, z, g, s)
+      this.made++
+      return
+    }
     const list = this.pools[el]
     let b = list.find((p) => !p.used)
     if (!b) b = list.reduce((o, p) => (p.t > o.t ? p : o), list[0])

@@ -67,8 +67,8 @@ const NOISE = /* glsl */ `
   vec4 paint(float el, float heat, float a) {
     vec3 c;
     float solid;
-    if (el < 0.5) { c = mix(vec3(0.20, 0.14, 0.09), vec3(0.62, 0.49, 0.34), heat) * uLit; solid = 0.95; }
-    else if (el < 1.5) { c = mix(vec3(0.03, 0.26, 0.55), vec3(0.55, 0.86, 1.0), heat) * uLit; solid = 0.72; }
+    if (el < 0.5) { c = mix(vec3(0.15, 0.11, 0.075), vec3(0.6, 0.5, 0.38), heat) * uLit; solid = 0.95; }
+    else if (el < 1.5) { c = mix(vec3(0.012, 0.15, 0.2), vec3(0.8, 0.92, 0.94), heat) * uLit; solid = 0.85; }
     else if (el < 2.5) { c = ebFire(heat * 0.95); solid = 0.72; }
     else { c = ebWind(heat) * uLit; solid = 0.6; }
     return vec4(c * a, a * solid);
@@ -107,12 +107,12 @@ const MARK_FRAG = /* glsl */ `
       float sweep = smoothstep(-0.2, 0.25, age * 5.0 - (s + 1.0) * 0.5);
       float v = clamp((d - inner) / max(0.03, thick), 0.0, 1.0);
       if (el < 0.5) { a = body * smoothstep(0.22, 0.6, n + v * 0.35); heat = n * 0.8 + step(0.80, h21(floor(vP * 34.0) + sd)) * 0.45; }
-      else if (el < 1.5) { a = body * (0.5 + 0.5 * v) + body * smoothstep(0.78, 0.98, v) * 0.6; heat = smoothstep(0.62, 0.95, v + (n - 0.5) * 0.5) * 0.85 + 0.15 * v; }
+      else if (el < 1.5) { a = body * (0.5 + 0.5 * v) + body * smoothstep(0.78, 0.98, v) * 0.6; float w = fbm(vec2(ang * 9.0 - sd, d * 11.0 - uTime * 3.0)); a *= 0.55 + 0.6 * smoothstep(0.25, 0.6, w + v * 0.3); heat = clamp(smoothstep(0.62, 0.8, v * 0.75 + (w - 0.5) * 0.9 + (n - 0.5) * 0.4) + pow(w, 6.0) * 3.0 + 0.1 * v, 0.0, 1.0); }
       else if (el < 2.5) { a = body * smoothstep(0.25, 0.75, n + v * 0.45); heat = clamp(v * 0.9 + (n - 0.45) * 0.9, 0.0, 1.0); }
       else {
         // wind: thin lines slicing side by side, clear between them
-        float lines = smoothstep(0.55, 0.95, sin(v * 16.0 + n * 4.0) * 0.5 + 0.5);
-        a = body * (0.22 + 0.55 * lines + 0.5 * smoothstep(0.86, 0.98, v));
+        float lines = smoothstep(0.42, 0.78, vn(vec2(ang * 1.6 - uTime * 6.0 + sd, v * 6.0 + n * 1.6)));
+        a = body * (0.08 + 0.5 * lines + 0.35 * smoothstep(0.86, 0.98, v) * smoothstep(0.3, 0.6, n)) * smoothstep(0.0, 0.2, v);
         heat = lines;
       }
       a *= sweep * smoothstep(1.0, 0.8, abs(s));
@@ -137,6 +137,8 @@ const MARK_FRAG = /* glsl */ `
       float r = 0.35 + 0.65 * n;
       a = 1.0 - smoothstep(r * 0.55, r, d);
       heat = 1.0 - d / r;
+      // water and air burst in drops and rags (the particles), not in rays: only a breath of light is left of them
+      if ((el > 0.5 && el < 1.5) || el > 2.5) a *= 0.3 * n;
       col = paint(el, clamp(heat * 1.2, 0.0, 1.0), clamp(a * vB, 0.0, 1.0));
     } else if (vA.x < 3.5) {
       // lightning: a few forks from the middle, another way every few frames
@@ -184,7 +186,7 @@ const TRAIL_FRAG = /* glsl */ `
     if (el < 0.5) { a = edge * smoothstep(0.3, 0.7, n + v * 0.25); heat = n; }
     else if (el < 1.5) { a = edge * (0.45 + 0.55 * v); heat = smoothstep(0.7, 1.0, v + (n - 0.5) * 0.4); }
     else if (el < 2.5) { a = edge * smoothstep(0.2, 0.8, n + v * 0.5 - u * 0.25); heat = v * (1.0 - u * 0.7) + (n - 0.5) * 0.5; }
-    else { float l = smoothstep(0.5, 0.95, sin(v * 15.0 + n * 3.0) * 0.5 + 0.5); a = edge * (0.15 + 0.6 * l); heat = l; }
+    else { float l = smoothstep(0.42, 0.78, vn(vec2(u * 4.0 - uTime * 7.0, v * 6.0 + n * 1.5))); a = edge * (1.0 - smoothstep(0.75, 1.0, v)) * (0.06 + 0.6 * l); heat = l; }
     vec4 col = paint(el, clamp(heat, 0.0, 1.0), clamp(a * vT.z, 0.0, 1.0));
     if (max(col.a, max(col.r, col.b)) < 0.004) discard;
     gl_FragColor = col;

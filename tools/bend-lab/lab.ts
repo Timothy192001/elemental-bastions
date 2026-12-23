@@ -280,6 +280,8 @@ const cams: Record<string, [[number, number, number], [number, number, number]]>
   back: [[-1.6, 2.7, -5.6], [-0.4, 1.35, 4]],
   side: [[-9.5, 2.1, 3.2], [0, 1.2, 3.2]],
   front: [[2.4, 1.7, 9.2], [0, 1.2, 1]],
+  // a few steps off: what a flame or a wave is made of
+  near: [[-6.2, 1.9, 5], [0, 1.5, 5]],
   close: [[-2.6, 1.7, -1.2], [0.1, 1.2, 1.4]],
   foe: [[1.5, 2.2, 12.5], [0, 1.2, 0]],
   top: [[0, 15, 3.5], [0, 0, 4]],

@@ -23,8 +23,8 @@ export const DEBRIS = {
 
 type Tier = 'low' | 'medium' | 'high'
 
-/** A pool of instances written oldest first and sent to the card only where they changed. */
-class Pool {
+/** A pool of instances written oldest first and sent to the card only where they changed (plumes.ts has one too). */
+export class Pool {
   readonly geo = new THREE.InstancedBufferGeometry()
   readonly attrs: THREE.InstancedBufferAttribute[] = []
   readonly mesh: THREE.Mesh

@@ -199,7 +199,9 @@ function hexOf(r: number, g: number, b: number): number {
 
 /** Dust over ground of colour `ground` (0xRRGGBB); `stone` as in `dustColor`. */
 export function dustFromGround(ground: number, stone = 0): number {
-  const [r, g, b] = rgb(ground)
+  const [r, g0, b] = rgb(ground)
+  // (what grows on it does not fly: over grass the dust is the earth under it, never green)
+  const g = Math.min(g0, r * 0.94)
   const [dr, dg, db] = rgb(dustColor(stone))
   const L = GROUND_TINT.dustLift
   const k = GROUND_TINT.dustMix

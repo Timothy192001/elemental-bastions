@@ -2,7 +2,9 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Latest (23 Dec 2026, cloud session): opponents that fight like benders, and four levels of enemy skill (Easy / Medium / Hard / Master)**, on the branch `claude/admiring-lamport-5xj1u2`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-bender-minds-3`.
+> **Latest (23 Dec 2026, cloud session): fire, lightning, wind, water, ice and stone that look real**, on the branch `claude/confident-sagan-80r5bz`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-real-elements`.
+>
+> **Before that (23 Dec 2026, cloud session): opponents that fight like benders, and four levels of enemy skill (Easy / Medium / Hard / Master)**, on the branch `claude/admiring-lamport-5xj1u2`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-bender-minds-3`.
 >
 > **Before that (23 Dec 2026, cloud session): combat camera, hit-stop and impact feel**, on the branch `claude/exciting-dijkstra-k0dttm`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-hit-feel-arenas` (merged with `main`'s element looks, jumps, fight sound, character designer, move sets and arenas).
 >
@@ -43,6 +45,14 @@ This repo is a clean baseline of the source that is live on Netlify, plus the ne
 The game today is still “break the three rival cores.” The work from here is to grow it toward a large-battle (2004)-style single-player game **on one map**.
 
 ## Progress log (newest first)
+
+- **2026-12-23 — Elements that look real (branch `claude/confident-sagan-80r5bz`).** Looks only: no rule, damage, timing or control changed.
+  - **One new shared body for fire, smoke, dust, mist and wind** (`plume-visuals.ts`): torn flames with a white-gold heart, amber body, crimson tips and soot; smoke that rolls up lit by the sun; ribbons of air. One mesh, one shader, one draw call, capped per quality tier. The older moves of every mode get it too, because `fx.ts` hands its flames, smoke, mist and dust to it.
+  - **Fire** (balls, combustion, wall, breath, guard, second jump) is made of these flames, with embers, heat shimmer and the fire lights there were. **Lightning** has a thin white core, a blue sheath, a violet glow and more branches.
+  - **Air:** the drawn white lines are gone from shots, blades, twisters, walls, gusts, strikes and the jump: torn, soft streaks with dust, grit and leaves in them, and thin crisp pressure rings.
+  - **Water:** deep teal with green edges, hard sun glints, foam as lace where it breaks, more drops, sunlit mist. **Ice:** darker clear blue, each cut face its own shade, a cold light inside, less chalk. **Stone:** deeper seams and grain, iron stains, uneven gloss; basalt spikes are charcoal and rust, not flat black. Dust over grass is the colour of the earth.
+  - **A trap:** with multisampling a thin ribbon's edge pixels read their varyings past the end; an unclamped falloff there gave one huge pixel, which bloomed into a white square. Clamp every fragment's cover.
+  - Pictures (before on the left): `docs/master-plan/real-fire.jpg`, `real-air.jpg`, `real-water.jpg`, `real-earth.jpg`.
 
 - **2026-12-23 — Opponents that fight like benders (branch `claude/admiring-lamport-5xj1u2`).**
   - **They see your bending in every mode.** Since the player bends by Trial 2's rules everywhere, the bots of the other modes had not reacted to it at all. Now they guard, dodge, put a wall up, jump or flip, each after its reaction time and only some of the time (`bot-react.ts`). They go in when you have spent a move on nothing, and catch themselves when thrown into the air.
