@@ -84,6 +84,8 @@ ${STONE_PARS}`)
           ebSt = ebStone(vRockM, vRockN, dot(rc.rgb, vec3(0.333)));
           diffuseColor.rgb *= 1.0 + ${g3(STONE_SHADE.bedTone)} * ebSt.w;
           diffuseColor.rgb *= 1.0 - 0.62 * ebSt.z * ebNear;
+          // iron has bled out along some of the beds; others are cold and grey
+          diffuseColor.rgb *= mix(vec3(0.88, 0.94, 1.0), vec3(1.3, 0.98, 0.7), smoothstep(-0.2, 0.9, ebSt.w + tone * 0.6));
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.4, 0.37), ebSt.y * 0.6 * ebNear);
           // soil: patchy, thickest in the stone's own dark grain
           float soil = clamp(vRock.z * (1.25 - dot(rc.rgb, vec3(0.6))) * 1.2, 0.0, 1.0);
@@ -96,6 +98,8 @@ ${STONE_PARS}`)
         'float ebNl = length( vNormal );\n\tvec3 normal = ebNl > 1e-5 ? vNormal / ebNl : normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) );',
       )
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        // worn and damp in some places, open and dry in others
+        roughnessFactor = clamp(roughnessFactor * (0.92 + 0.16 * ebSt.w), 0.05, 1.0);
         roughnessFactor = mix(roughnessFactor, ${g3(STONE_SHADE.quartz)}, ebSt.y * ebNear * (1.0 - ebSoil));`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         normal = ebTilt(normal, -vViewPosition, ebSt.x * ebNear * (1.0 - 0.7 * ebSoil));`)

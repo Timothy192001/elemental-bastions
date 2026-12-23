@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { COMBO_LAST, COMBOS, blowGap, chainStep, isKick, nextBlow, COMBO_TUNING, FLARE, cancelCombo, flareCancel, comboActive, comboConnected, makeCombo, resetCombo, stepCombo, type ComboState } from './combo.ts'
+import { COMBO_LAST, COMBOS, blowGap, chainStep, isKick, nextBlow, COMBO_TUNING, FLARE, cancelCombo, cutBlow, flareCancel, comboActive, comboConnected, makeCombo, resetCombo, stepCombo, type ComboState } from './combo.ts'
 import { HIT_PAUSE, HIT_STOP, HIT_STOP_MAX } from './assist.ts'
 import { ORDER } from './elements.ts'
 
@@ -160,6 +160,61 @@ assert.ok(avg('air') < avg('fire') && avg('fire') < avg('water') && avg('water')
   f.step = COMBO_LAST
   f.t = hits[COMBO_LAST].hitAt + 0.01
   assert.equal(flareCancel(f, hits), false)
+}
+
+// ---- a tap after the finisher has landed is not eaten: whoever keeps the press (game.ts) begins the next chain with it
+for (const el of ORDER) {
+  const hits = COMBOS[el]
+  const c = makeCombo()
+  while (c.connected !== COMBO_LAST) stepCombo(c, hits, true, DT)
+  const from = hits[COMBO_LAST].hitAt
+  const ready = hits[COMBO_LAST].dur + COMBO_TUNING.finisherRecover
+  // tapped once, a little before the rest is over
+  let kept = 0
+  let began = -1
+  for (let t = from; t < ready + 0.5 && began < 0; t += DT) {
+    if (Math.abs(t - (ready - 0.25)) < DT / 2) kept = COMBO_TUNING.buffer
+    stepCombo(c, hits, kept > 0, DT)
+    assert.ok(!c.queued, 'nothing is queued behind a finisher')
+    kept -= DT
+    if (c.started >= 0) began = c.started
+  }
+  assert.equal(began, 0, `${el}: the next chain begins`)
+}
+// the press is kept for longer than any wind-up that a blow can follow
+for (const el of ORDER) for (const h of COMBOS[el].slice(0, COMBO_LAST)) assert.ok(COMBO_TUNING.buffer > h.hitAt + 1 / 60)
+
+// ---- one tempo at every frame rate
+for (const el of ORDER) {
+  const at = (dt: number): number => {
+    const c = makeCombo()
+    let t = -dt // (the first tick only begins the first blow)
+    while (c.connected !== COMBO_LAST) {
+      stepCombo(c, COMBOS[el], true, dt)
+      t += dt
+    }
+    return t
+  }
+  assert.ok(Math.abs(at(1 / 30) - at(1 / 120)) < 0.045, `${el}: 30 and 120 frames a second reach the finisher together`)
+}
+
+// ---- Block or a jump takes over in the middle of a blow
+{
+  const hits = COMBOS.earth
+  const c = makeCombo()
+  stepCombo(c, hits, true, DT)
+  cutBlow(c, hits)
+  assert.ok(!comboActive(c) && c.last === -1, 'still winding up: lost')
+  while (c.connected !== 0) stepCombo(c, hits, true, DT)
+  cutBlow(c, hits)
+  assert.ok(!comboActive(c) && c.connected === 0)
+  stepCombo(c, hits, true, DT)
+  assert.equal(c.started, 1, 'landed: the chain goes on from there')
+  const f = makeCombo()
+  while (f.connected !== COMBO_LAST) stepCombo(f, hits, true, DT)
+  cutBlow(f, hits)
+  stepCombo(f, hits, true, DT)
+  assert.equal(f.started, -1, 'a finisher keeps its rest, however it is cut')
 }
 
 console.log('combo tests passed')

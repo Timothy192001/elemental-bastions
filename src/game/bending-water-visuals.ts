@@ -6,6 +6,7 @@
 // Nothing here is made during a match: every mesh, buffer and slot is built in the constructor.
 
 import * as THREE from 'three'
+import { plumes } from './plumes.ts'
 import type { BendBodies, BendKit, BendLook, BendPart } from './bending-look.ts'
 import { Batch, SPECK, Specks, iceMesh, orbBatch, patchMesh, send, sheetBatch, strandBatch, waterShared, type IceMesh, type WaterShared } from './bending-water-geo.ts'
 import { SHAPE, endShare, lineSpikes, meets, mulberry, riseShare, tideSwell, type BendFx, type BendThing } from './bending-world.ts'
@@ -196,10 +197,10 @@ export class BendWaterVisuals implements BendLook {
 
   /** Drops thrown along (vx, vy, vz), scattered by `wide` m/s; `size` in cm. */
   private drops(x: number, y: number, z: number, vx: number, vy: number, vz: number, wide: number, n: number, floor: number, size = 5): void {
-    for (let i = this.some(n); i > 0; i--) {
+    for (let i = this.some(n * 1.6); i > 0; i--) {
       const k = 0.55 + Math.random() * 0.75
       const r = Math.random()
-      this.specks.add(SPECK.drop, this.clock, x + rand(0.1), y + rand(0.1), z + rand(0.1), vx * k + rand(wide), vy * k + rand(wide * 0.7), vz * k + rand(wide), size * 0.01 * (0.22 + r * r * r * 0.68), 1.6, floor)
+      this.specks.add(SPECK.drop, this.clock, x + rand(0.16), y + rand(0.16), z + rand(0.16), vx * k + rand(wide), vy * k + rand(wide * 0.7), vz * k + rand(wide), size * 0.01 * (0.22 + r * r * r * 0.68), 1.6, floor)
     }
   }
 
@@ -224,6 +225,12 @@ export class BendWaterVisuals implements BendLook {
 
   /** Mist drifting up, `size` m across. */
   private mist(x: number, y: number, z: number, wide: number, up: number, n: number, size: number, life: number): void {
+    // (torn, sunlit billows where the plume cards are there; else the plain soft clouds)
+    const p = plumes()
+    if (p) {
+      for (let i = this.some(n * 0.7); i > 0; i--) p.smoke(x + rand(wide), y + Math.random() * 0.25, z + rand(wide), rand(0.9), up * (0.5 + Math.random()), rand(0.9), life * (1 + Math.random() * 0.8), size * (1.1 + Math.random() * 0.9), surfaceAt(x, z), 0xeaf3f6, 0.24, 0.1)
+      return
+    }
     for (let i = this.some(n); i > 0; i--) this.specks.add(SPECK.mist, this.clock, x + rand(wide), y + Math.random() * 0.25, z + rand(wide), rand(0.9), up * (0.5 + Math.random()), rand(0.9), size * (0.7 + Math.random() * 0.6), life * (0.7 + Math.random() * 0.6), surfaceAt(x, z))
   }
 

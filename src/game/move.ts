@@ -26,6 +26,9 @@ export const MOVE = {
   jumpCrouch: 0.08,
   doubleJumpSpeed: 9.4,
   flipSpeed: 6.4,
+  /** ... and this much more at the ground itself, less and less up to `flipLowY` (m) */
+  flipLow: 1.8,
+  flipLowY: 1,
   /** the flip's own time: holding Jump through it does not start a ride until the body is round (s); the rest of it,
    *  the way it carries over the ground with it, is in flip-arc.ts */
   flipTime: FLIP.time,
@@ -667,6 +670,11 @@ export function flightLeft(s: MoveState, f: FlightProfile | null | undefined): n
   return f ? s.flightMeter * f.duration : 0
 }
 
+/** A flip's lift: close over the ground it takes more, so the body is always round before the feet are down. */
+export function flipLift(y: number): number {
+  return MOVE.flipSpeed + MOVE.flipLow * Math.max(0, 1 - y / MOVE.flipLowY)
+}
+
 function startFlip(s: MoveState, it: MoveIntent, dir: FlipDir): void {
   s.flipT = 0
   s.flipDir = dir
@@ -754,7 +762,7 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
       // the first press in the air is the boost, the next the flip (never less lift than there was already)
       s.airJumpsUsed++
       const over = s.airJumpsUsed > 1
-      launch(s, Math.max(s.flying ? 0 : s.vy, over ? MOVE.flipSpeed : MOVE.doubleJumpSpeed))
+      launch(s, Math.max(s.flying ? 0 : s.vy, over ? flipLift(s.y) : MOVE.doubleJumpSpeed))
       redirect(s, it.wantX, it.wantZ)
       s.doubleJumped = !over
       s.flipped = over
