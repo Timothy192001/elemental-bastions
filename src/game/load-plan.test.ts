@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { BOOT_ORDER, LOAD, LOAD_TIPS, MATCH_ORDER, barShare, captainsFor, pickTip, settleWaited, settled, stageShare } from './load-plan.ts'
+import { BOOT_ORDER, LOAD, LOAD_TIPS, MATCH_ORDER, SHOWCASE, SHOWCASE_LENGTH, barShare, captainsFor, openingShot, pickTip, settleWaited, settled, stageShare } from './load-plan.ts'
 
 // the stages run up the bar in order, from near 0 to 1
 for (const [plan, order] of [[LOAD.boot, BOOT_ORDER], [LOAD.match, MATCH_ORDER]] as const) {
@@ -14,9 +14,9 @@ for (const [plan, order] of [[LOAD.boot, BOOT_ORDER], [LOAD.match, MATCH_ORDER]]
 assert.equal(stageShare(LOAD.boot, BOOT_ORDER, 'captains', 0), LOAD.boot.captains)
 assert.equal(stageShare(LOAD.boot, BOOT_ORDER, 'captains', 1), LOAD.boot.shaders)
 const mid = stageShare(LOAD.match, MATCH_ORDER, 'captains', 0.5)
-assert.ok(mid > LOAD.match.captains && mid < LOAD.match.warm)
+assert.ok(mid > LOAD.match.captains && mid < LOAD.match.forms)
 assert.equal(stageShare(LOAD.match, MATCH_ORDER, 'done', 0.3), 1)
-assert.equal(stageShare(LOAD.match, MATCH_ORDER, 'captains', 7), LOAD.match.warm)
+assert.equal(stageShare(LOAD.match, MATCH_ORDER, 'captains', 7), LOAD.match.forms)
 
 // the bar never goes backwards
 assert.equal(barShare(0.5, 0.3), 0.5)
@@ -51,5 +51,16 @@ assert.equal(pickTip(0), LOAD_TIPS[0])
 assert.equal(pickTip(0.9999), LOAD_TIPS[LOAD_TIPS.length - 1])
 assert.equal(pickTip(1), LOAD_TIPS[LOAD_TIPS.length - 1])
 for (const t of LOAD_TIPS) assert.ok(t.length > 10 && t.length < 120)
+
+// the film: the page's own copy of the times, its pictures and captions agree with the plan
+const { readFileSync } = (await import('node:fs' as string)) as { readFileSync(path: URL): Uint8Array }
+const page = new TextDecoder().decode(readFileSync(new URL('../../index.html', import.meta.url)))
+assert.deepEqual(JSON.parse(/var AT = (\[[^\]]*\])/.exec(page)![1]), [...SHOWCASE.map((s) => s.at), SHOWCASE_LENGTH])
+assert.deepEqual([...page.matchAll(/class="ebl-still"[^>]*src="\.\/loading\/(\w+)\.webp"/g)].map((m) => m[1]), SHOWCASE.map((s) => s.id))
+assert.equal([...page.matchAll(/<p style="--c: /g)].length, SHOWCASE.length)
+for (const s of SHOWCASE) readFileSync(new URL(`../../public/loading/${s.id}.webp`, import.meta.url))
+// it opens on the player's own element
+for (const el of ['earth', 'water', 'fire', 'air']) assert.equal(SHOWCASE.find((s) => s.at === openingShot(el))!.el, el)
+assert.equal(openingShot('nobody'), 0)
 
 console.log('load-plan tests passed')

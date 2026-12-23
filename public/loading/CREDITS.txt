@@ -1,3 +1,3 @@
-Loading screen art (fight-1..4.jpg): stills taken in Elemental Bastions itself (Trial mode, tools/shots/loading-art.cjs).
-The Trial characters and arena kit include CC0 Fogline assets; see public/trial/CREDITS.txt.
-trailer.mp4: filmed in Elemental Bastions itself (tools/shots/trailer.cjs, cut by tools/shots/trailer-cut.sh); the same models, textures and effects as the game, under the same terms.
+Loading screen (showcase.mp4, showcase-small.mp4, *.webp): filmed in Elemental Bastions itself, on the Ruined Plain
+(tools/shots/showcase.cjs, cut by tools/shots/showcase-cut.sh); the same models, textures and effects as the game, under
+the same terms (see the CREDITS files beside them).

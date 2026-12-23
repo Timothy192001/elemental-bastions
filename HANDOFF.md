@@ -2,7 +2,9 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Latest (23 Dec 2026, cloud session): opponents that fight like benders, and four levels of enemy skill (Easy / Medium / Hard / Master)**, on the branch `claude/admiring-lamport-5xj1u2`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-bender-minds-3`.
+> **Latest (23 Dec 2026, cloud session): a cinematic loading screen and title** (a film of the new moves in the sunset ruins, a title that flies into the menu's), on the branch `claude/focused-babbage-h4i443`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-showcase-1`.
+>
+> **Before that (23 Dec 2026, cloud session): opponents that fight like benders, and four levels of enemy skill (Easy / Medium / Hard / Master)**, on the branch `claude/admiring-lamport-5xj1u2`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-bender-minds-3`.
 >
 > **Before that (23 Dec 2026, cloud session): combat camera, hit-stop and impact feel**, on the branch `claude/exciting-dijkstra-k0dttm`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-hit-feel-arenas` (merged with `main`'s element looks, jumps, fight sound, character designer, move sets and arenas).
 >
@@ -44,6 +46,12 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-23 — A cinematic loading screen and title (branch `claude/focused-babbage-h4i443`; the loading screen and its wiring only: no combat, touch HUD or model files).** Pictures: `docs/master-plan/loading-screen.jpg`.
+  - The film: nine shots of the real game in the Ruined Plain's low sun (Seismic Slam, Flame Jet, Ice Wall, Twisting Wind, Lightning, Stone Column, the flip, Rising Wave, Wall of Fire; 19.9 s, hard cuts, slow motion), filmed by `tools/shots/showcase.cjs` and cut by `showcase-cut.sh`; 720p, and a smaller file for phones. The old trailer and stills are gone. Captions name the move on screen; stills take over where the film is not wanted or does not come.
+  - The screen: large title, a thin bar with its percentage, the stage, a tip. A match opens the film on the player's element. The bar now follows the warm-up's real progress in a match start (it ran on a timer), its stages stand in the order they happen, and unpacking the clips has a stage of its own.
+  - Lifting: the picture opens onto the field while the game already takes input; on the first load the title's words fly to their place in the menu.
+  - The menu warm-up starts at once under the screen (it waited 0.8 s).
+  - Check: `tools/shots/title-lift.cjs`.
 - **2026-12-23 — Opponents that fight like benders (branch `claude/admiring-lamport-5xj1u2`).**
   - **They see your bending in every mode.** Since the player bends by Trial 2's rules everywhere, the bots of the other modes had not reacted to it at all. Now they guard, dodge, put a wall up, jump or flip, each after its reaction time and only some of the time (`bot-react.ts`). They go in when you have spent a move on nothing, and catch themselves when thrown into the air.
   - **Each element has its own way** (`fight-style.ts`), in every mode and Trial 2 and Online's bots: Earth guards and walls, Water keeps the middle distance, Fire presses with short pauses and long chains, Air dodges and leaps.
