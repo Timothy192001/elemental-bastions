@@ -143,6 +143,7 @@ import { BlobShadows } from './blob-shadows.ts'
 import { SquadBanners } from './squad-banner-visuals.ts'
 import { MOVE_FEEL, slopeSpeedK } from './move-feel.ts'
 import { IMPACT, impactLevel, shakeFor, slamStun, stripInto, wallImpact } from './impact.ts'
+import { PORTRAIT, centreAim, portraitShare } from './portrait-cam.ts'
 import { FLIGHT_FEEL, trailLevel } from './flight-feel.ts'
 import { SEE, SEE_THROUGH } from './see-through.ts'
 import { type LandKind, groundReaction } from './landing.ts'
@@ -669,6 +670,9 @@ const CORE_ID = 6_000_000
 const _flyPos = new THREE.Vector3()
 const _flyLook = new THREE.Vector3()
 const FLY_LAND = 1.6
+const _wingL = new THREE.Vector3()
+const _wingR = new THREE.Vector3()
+const _wingAt = new THREE.Vector3()
 
 /** A siege tool standing on the field (10.9): its crossing, the height of each point, and its times. */
 interface SiegeTool {
@@ -1294,6 +1298,8 @@ export class Game {
   // Settings (5.5): camera distance multiplier, field-of-view offset in degrees, team colour set.
   private camScale = 1
   private fovAdd = 0
+  /** 0..1: how much of the upright phone's framing there is (portrait-cam.ts); 0 on every wide picture */
+  private upright = 0
   private teamColors: TeamColors = 'element'
   // Closest the camera may zoom (the camClose test hook lowers it for close-up screenshots).
   private camMin = 5.2
@@ -1977,6 +1983,7 @@ export class Game {
     this.renderer.setSize(w, h, false)
     this.post?.setSize(w, h)
     this.camera.aspect = w / Math.max(1, h)
+    this.upright = portraitShare(this.camera.aspect)
     this.camera.updateProjectionMatrix()
   }
 
@@ -6727,12 +6734,26 @@ export class Game {
     this.newMarks.length = 0
   }
 
+  /** The air round a gliding body: a stream off each hand and currents turning under it (air-visuals.ts `glide`). */
+  private glideStreams(p: Fighter | undefined): void {
+    const body = p?.figure.anim?.animator
+    const k = p?.alive && p.mv.flying ? (body?.gliding ?? 0) : 0
+    if (!p || !body || k < 0.4 || !body.limbEnd(2, _wingL) || !body.limbEnd(3, _wingR)) {
+      this.air.glideEnd()
+      return
+    }
+    const sp = Math.hypot(p.mv.vx, p.mv.vz)
+    const slow = sp < 0.5
+    this.air.glide(_wingL, _wingR, _wingAt.set(p.x, heightAt(p.x, p.z) + p.mv.y + 0.95, p.z), slow ? Math.sin(p.yaw) : p.mv.vx / sp, slow ? Math.cos(p.yaw) : p.mv.vz / sp, sp, Math.min(1, k))
+  }
+
   private updateFlightFx(p: Fighter | undefined, dt: number): void {
     // Launch pillars: shoot up fast, stand, then sink back into the ground.
     if (dt > 0) this.pillar.update(dt, (id) => {
       const f = this.fighters.find((q) => q.id === id)
       return f && f.alive && !f.mv.grounded ? f.mv.y : null
     })
+    this.glideStreams(p)
     if (!p || !p.figure.anim) return
     const props = this.ensureFlyProps(p)
     const flying = p.alive && p.mv.flying
@@ -6793,12 +6814,13 @@ export class Game {
         if (i >= 2 && chance(9)) this.fx.haze(tmp.x + dir.x * 0.9, tmp.y + dir.y * 0.9, tmp.z + dir.z * 0.9, dir.x * 1.5, dir.y * 1.5 + 0.6, dir.z * 1.5)
       })
     } else if (kind === 'glide') {
-      // Wind pours off the hands like wingtips, and a swirl wraps the body.
+      // Wind pours off the hands like wingtips (the clean streams are glideStreams).
       props.bones.slice(0, 2).forEach((b) => {
         b.getWorldPosition(tmp)
-        for (let j = 0; j < n; j++) if (Math.random() < 0.6) this.fx.trail('air', tmp.x, tmp.y, tmp.z, -vx * 0.4, 0, -vz * 0.4)
+        for (let j = 0; j < n; j++) if (Math.random() < 0.12) this.fx.trail('air', tmp.x, tmp.y, tmp.z, -vx * 0.4, 0, -vz * 0.4)
       })
-      if (Math.random() < 0.5 * k) this.fx.trail('air', p.x, footY + 0.6, p.z, -vx * 0.2, 0.4, -vz * 0.2)
+      // (the air it lies on is thrown down and back under it)
+      if (Math.random() < 0.15 * k) this.fx.trail('air', p.x, footY + 0.5, p.z, -vx * 0.2, -0.8, -vz * 0.2)
       // Low over the ground the grass parts in a wave under you and leaves are carried in the wake.
       const low = clamp(1 - p.mv.y / 5, 0, 1) * k * clamp(Math.hypot(vx, vz) / 6, 0.3, 1)
       this.grassT -= dt
@@ -7317,6 +7339,7 @@ export class Game {
     s.flying = mv.flying ? FLIGHT[f.faction].kind : this.storm.active && f === this.stormOwner ? 'spout' : ''
     // Step 47: flight time (take-off pose), turning rate (bank; + = right, yaw falls turning right), tumble
     s.flightT = mv.flying ? f.flyT : -1
+    s.height = mv.y
     s.turnRate = dt > 0 ? -wrapAngle(f.drawYaw - f.animYaw) / dt : 0
     f.animYaw = f.drawYaw
     s.tumble = f.tumbleT
@@ -14710,7 +14733,7 @@ export class Game {
     if (lock && p && this.phase === 'play' && this.handLookT > LOCK_CAM.handPause && !(pair && this.input.lookTouching)) {
       // (Trial 2: slower when the two are on top of each other, or it would whip round as they pass)
       const k = pair ? turnShare(Math.hypot(lock.x - p.x, lock.z - p.z)) : 1
-      ;[this.camYaw, this.swingV] = lockSwing(this.camYaw, this.swingV, Math.atan2(lock.x - p.x, lock.z - p.z) + (pair ? BEND_CAM.turn - LOCK_CAM.offset : 0), dt, this.reduceMotion, k)
+      ;[this.camYaw, this.swingV] = lockSwing(this.camYaw, this.swingV, Math.atan2(lock.x - p.x, lock.z - p.z) + (pair ? BEND_CAM.turn + PORTRAIT.turn * this.upright - LOCK_CAM.offset : 0), dt, this.reduceMotion, k)
     } else this.swingV = 0
     const over = pair && p && this.bending!.covered(p.x, p.z, pair.x, pair.z) ? BEND_CAM.over : 0
     this.bendLift += (over - this.bendLift) * (1 - Math.exp(-BEND_CAM.ease * dt))
@@ -14743,7 +14766,7 @@ export class Game {
       reduceMotion: this.reduceMotion,
     })
     // (a hard blow narrows the view a touch as it pushes in: hit-feel.ts)
-    const fov = this.camFeel.fov + this.fovAdd - this.feel.narrow
+    const fov = this.camFeel.fov + this.fovAdd - this.feel.narrow + PORTRAIT.fov * this.upright
     if (Math.abs(this.camera.fov - fov) > 0.01) {
       this.camera.fov = fov
       this.camera.updateProjectionMatrix()
@@ -14778,6 +14801,8 @@ export class Game {
     this.camPos.y = Math.max(this.camPos.y, cameraFloor(aim.x, aim.y, aim.z, this.camPos.x, this.camPos.z, heightAt))
     if (walls) this.camPos.y = Math.max(this.camPos.y, outOfPosts(this.camPos.x, this.camPos.z, walls))
     this.camera.position.copy(this.camPos)
+    // on an upright phone the player stays in the middle, whatever the lag, a foe or a run did to the aim
+    if (p) this.keepCentred(p, aim)
     this.camera.lookAt(aim)
     // a big blow pushes it in (never so far that the player fills the picture)
     const push = Math.max(bends ? punchIn(this.feel.shaking, this.reduceMotion) : 0, this.feel.push)
@@ -14823,6 +14848,11 @@ export class Game {
     m.rotation.y += dt * 1.6
   }
 
+  private readonly bodyMid = new THREE.Vector3()
+  private keepCentred(p: Fighter, aim: THREE.Vector3): void {
+    if (this.upright > 0) centreAim(this.camPos, aim, this.bodyMid.set(p.x, heightAt(p.x, p.z) + p.mv.y + PORTRAIT.middle, p.z), this.camera.fov, this.upright)
+  }
+
   /** `dt` 0: a cut, wherever the walls let it be at once. */
   private desiredCamera(dt = 0): { pos: THREE.Vector3; look: THREE.Vector3 } {
     const p = this.player()
@@ -14835,12 +14865,13 @@ export class Game {
     const ly = p?.mv.y ?? 0
     const py = duel ? duel.y : (p ? heightAt(p.x, p.z) : 0) + (ly < 1.5 ? ly * 0.5 : 0.75 + (ly - 1.5))
     const yaw = this.camYaw
-    const pitch = this.camPitch + this.bendLift
-    const dist = this.camDist * this.camScale + this.camFeel.zoom + this.stormZoom
+    const up = this.upright
+    const pitch = this.camPitch + this.bendLift + PORTRAIT.pitch * up
+    const dist = (this.camDist * this.camScale + this.camFeel.zoom * (1 - (1 - PORTRAIT.zoom) * up) + this.stormZoom) * (1 + (PORTRAIT.back - 1) * up)
     const horiz = Math.cos(pitch) * dist
     // over the right shoulder
     const pair = !!duel
-    const shoulder = pair ? -BEND_CAM.side : CAMERA.shoulder
+    const shoulder = (pair ? -BEND_CAM.side : CAMERA.shoulder) * (1 - up)
     let cx = px - Math.sin(yaw) * horiz + Math.cos(yaw) * shoulder
     let cz = pz - Math.cos(yaw) * horiz - Math.sin(yaw) * shoulder
     const blockers = this.circles.length ? this.circles : this.world.colliders
@@ -14872,6 +14903,8 @@ export class Game {
     const dest = this.desiredCamera()
     this.camPos.copy(dest.pos)
     this.camera.position.copy(dest.pos)
+    const p = this.player()
+    if (p) this.keepCentred(p, dest.look)
     this.camera.lookAt(dest.look)
   }
 
@@ -16810,6 +16843,14 @@ export class Game {
         jumpInfo() {
           return self.jumps.info()
         },
+        /** Where the player's middle is in the picture, 0..1 from the left and from the top (portrait-glide.cjs). */
+        playerOnPage() {
+          const p = self.player()
+          if (!p) return null
+          self.camera.updateMatrixWorld()
+          const v = new THREE.Vector3(p.x, heightAt(p.x, p.z) + p.mv.y + PORTRAIT.middle, p.z).project(self.camera)
+          return { x: v.x * 0.5 + 0.5, y: 0.5 - v.y * 0.5 }
+        },
         /** The flip (the third jump): the way it turns over, how far the body leans now (sines of its tip to the front and to
          *  its right), and how far each knee is bent (degrees, left and right). */
         flipInfo() {
@@ -16824,7 +16865,7 @@ export class Game {
             const knee = at(`calf_${k}`)
             return Math.round(THREE.MathUtils.radToDeg(at(`foot_${k}`).sub(knee).angleTo(knee.sub(at(`thigh_${k}`)))))
           })
-          return { ...self.jumpMade, dir: p.mv.flipDir, going: p.figure.anim?.animator.flipping ?? false, over: up.y < 0, pitch: +up.z.toFixed(2), roll: +(-up.x).toFixed(2), knees }
+          return { ...self.jumpMade, bank: +(p.figure.anim?.animator.glideBankNow ?? 0).toFixed(3), flat: +(p.figure.anim?.animator.gliding ?? 0).toFixed(3), dir: p.mv.flipDir, going: p.figure.anim?.animator.flipping ?? false, over: up.y < 0, pitch: +up.z.toFixed(2), roll: +(-up.x).toFixed(2), knees }
         },
         /** Trial 2: what is known of the character dropped into the game (V68.glb). */
         v68() {

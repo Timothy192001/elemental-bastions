@@ -116,7 +116,7 @@ const standing = (): CaptainState => ({
   alive: true, speed: 0, grounded: true, vy: 0, dodging: false, dodgeAir: false, dodgeDur: 0.38, dodgeRoll: true, dodgeRolled: false, dodgeX: 0, dodgeZ: 1,
   guardHits: 0, parries: 0, blocking: false, stunned: false, hurt: false, comboStep: -1, comboT: 0, comboDur: 0.5, jumped: false, doubleJumped: false, flipped: false, flipDir: 'front', pounding: false, landed: false,
   heavyLanding: false, crouching: false, landImpact: 0, landKind: 'soft', landFall: 0, dodged: false, charging: false, cast: '', castLead: 0.1, flying: '', lookYaw: 0, foeDist: Infinity,
-  gustX: 0, gustZ: 0, hits: 3, hitSide: 'front', hitWeight: 0.3, downT: -1, recoils: 1, staggers: 2, staggerLen: 0, staggered: false, dashT: -1, dashBack: false, twist: 0, flightT: -1,
+  gustX: 0, gustZ: 0, hits: 3, hitSide: 'front', hitWeight: 0.3, downT: -1, recoils: 1, staggers: 2, staggerLen: 0, staggered: false, dashT: -1, dashBack: false, twist: 0, flightT: -1, height: 0,
   turnRate: 0, tumble: -1, backpedal: false, sliding: false, bend: null, groundAt: null, baseY: 0,
 })
 
