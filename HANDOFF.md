@@ -4,6 +4,8 @@ This repo is a clean baseline of the source that is live on Netlify, plus the ne
 
 > **Latest (23 Dec 2026, cloud session): fire, lightning, wind, water, ice and stone that look real**, on the branch `claude/confident-sagan-80r5bz`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-real-elements`.
 >
+> **Before that (23 Dec 2026, cloud session): twelve signature moves, three for each element, in every mode**, on the branch `claude/funny-knuth-89pg6a`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-signature-moves-3`.
+>
 > **Before that (23 Dec 2026, cloud session): bodies with weight** (carved turns, planted pivots, lean, graded landings, boots on the drawn ground), on the branch `claude/festive-wozniak-phm2m6`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-body-weight-3`.
 >
 > **Before that (23 Dec 2026, cloud session): character-forge's newest export (battlegear, samurai armor, gauntlets and accessories)**, on the branch `claude/serene-hopper-vysa3n`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-forge-armor-2`.
@@ -59,6 +61,11 @@ The game today is still “break the three rival cores.” The work from here is
   - **Water:** deep teal with green edges, hard sun glints, foam as lace where it breaks, more drops, sunlit mist. **Ice:** darker clear blue, each cut face its own shade, a cold light inside, less chalk. **Stone:** deeper seams and grain, iron stains, uneven gloss; basalt spikes are charcoal and rust, not flat black. Dust over grass is the colour of the earth.
   - **A trap:** with multisampling a thin ribbon's edge pixels read their varyings past the end; an unclamped falloff there gave one huge pixel, which bloomed into a white square. Clamp every fragment's cover.
   - Pictures (before on the left): `docs/master-plan/real-fire.jpg`, `real-air.jpg`, `real-water.jpg`, `real-earth.jpg`.
+- **2026-12-23 — Twelve signature moves (branch `claude/funny-knuth-89pg6a`).** Earth: Stone Jaws, Falling Mountain, Magma Rift. Water: Serpent Tide, Hail of Lances, Maelstrom. Fire: Twin Dragons, Ball Lightning, Fire Whirl. Air: Downburst, Sky Prison, Thunderclap. All in their own files (`bending-signature-*.ts`; the map in `CLAUDE.md`), hooked into the move table, the move pages, the opponents, Online 1v1, the sounds and the looks.
+  - **Where they are:** any button through Settings → Moves; a new player's last set has the three of their element. Somebody who has changed their sets keeps them as they are and adds the new ones there.
+  - **Fair:** 26 to 32 stamina, 6.5 to 10 s before the next; each shows where it will strike before it does. Fire and Air against every element, computer against itself: 40 to 60% of 40 rounds a pairing.
+  - **Not done by hand:** felt on a real phone. The bodies' poses are made in code; an export with a clip of the same name (`Sign_...`) takes over by itself.
+
 ### 23 Dec 2026: bodies with weight (locomotion physics, lean, landings, feet, blends)
 
 - `move.ts` `groundVel`: hard off the mark and easing into the top speed, a brake that bites first and lets go softly, turns under ~110 degrees run as arcs that keep their speed (a sprinting right-angle turn dipped from 6.9 to 4.9 m/s, now to 6.2). The times in `move-feel.ts` did not change. Flip, dodge, dash and flight rules untouched.

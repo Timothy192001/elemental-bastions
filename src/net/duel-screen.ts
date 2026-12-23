@@ -463,23 +463,33 @@ export class DuelScreen {
     return kit.families.length < 4 ? [...kit.families] : [kit.families[0], kit.families[1], this.stance as BendFamily]
   }
 
+  /** What its moves' tabs hold: its groups, and the signature moves on one of their own. */
+  private groups(): { name: string; moves: readonly BendMoveId[]; turns: boolean }[] {
+    const kit = BEND_KITS[kitFor(this.el)]
+    const own = kit.signatures as readonly BendMoveId[]
+    return [
+      ...this.families().map((f, i) => ({ name: FAMILY_NAME[f], moves: groupMoves(kit, f).filter((id) => !own.includes(id)), turns: i === 2 })),
+      { name: 'Signature', moves: own, turns: false },
+    ]
+  }
+
   private drawMoves(c: DuelClient): void {
     const box = this.field.querySelector<HTMLElement>('.ebi-moves')!
     const tabs = this.field.querySelector<HTMLElement>('.ebi-tabs')!
     box.replaceChildren()
     tabs.replaceChildren()
     this.buttons.clear()
-    this.families().forEach((f, i) => {
-      const tab = make('button', '', FAMILY_NAME[f] + (i === 2 ? ' ⇄' : ''))
+    this.groups().forEach((f, i) => {
+      const tab = make('button', '', f.name + (f.turns ? ' ⇄' : ''))
       tab.setAttribute('aria-pressed', String(i === this.family))
       tab.addEventListener('click', () => {
-        if (i === 2 && this.family === 2) this.turn(c)
+        if (f.turns && this.family === i) this.turn(c)
         this.family = i
         this.drawMoves(c)
       })
       tabs.append(tab)
       const row = make('div', `ebi-fam${i === this.family ? ' pick' : ''}`)
-      for (const id of groupMoves(BEND_KITS[kitFor(this.el)], f)) {
+      for (const id of f.moves) {
         const b = make('button', 'ebi-move', `<kbd>${esc(keyCap(moveKeys(id, this.stance)[0] ?? ''))}</kbd>${esc(BEND_MOVES[id].name)}<i></i>`)
         b.addEventListener('pointerdown', (e) => {
           e.preventDefault()

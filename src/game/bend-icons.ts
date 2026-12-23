@@ -18,6 +18,19 @@ const ICON: Record<BendMoveId | BendFamily, string> = {
   // two fists down, the ground splitting ahead of them
   'seismic-slam':
     '<path d="M3.4 2.4h5.4l1 5.2-2 3.6H4.6L2.4 7.8zM15.2 2.4h5.4l1 5.400-2.200 3.400h-3.200l-2-3.600z"/><path class="k" d="M4.800 7.600h3.400M15.800 7.600h3.400"/><path d="M1.600 14.200 9.200 13l2 2.600-1.600 2.200 2.600 1.800-1.200 3-4-2.800.8-2.600z"/><path d="M22.400 14.200 14.800 13l-1.200 2.800 1.400 2-1.600 2 1.200 2.800 3.800-2.800-.6-2.800z"/>',
+  // the signature moves
+  'stone-jaws': '<path d="M1.8 21.4 3 8.6 7 4.2l2.400 3.600-1 3.400 2 2.200-1.200 3 1.600 5z"/><path d="M22.200 21.400 21 8.600 17 4.200l-2.400 3.600 1 3.400-2 2.200 1.200 3-1.600 5z"/><path class="k" d="M4.600 10.400 7 12.800l-1.200 4.600M19.400 10.400 17 12.800l1.200 4.600"/>',
+  'falling-mountain': '<path d="M6 4.200 11.600 2l6.200 1.800 2.400 5.400-3.200 5.200-7.200 1L4 10.600z"/><path class="k" d="m11.600 2.400-1.200 5 3.800 2.600-1 5M10.400 7.400l-6 2.800"/><path class="l" d="M3 21.400h18M6.600 17.600l-1.800 3M12 18v2.600M17.400 17.600l1.800 3"/>',
+  'magma-rift': '<path d="M1.800 16.400 6 13.200h12l4.200 3.200L18 21.400H6z"/><path class="k" d="m5 17 4-1.400 2.600 2 4-2.200 3.600 1.800M9.600 15.600l-.6 4.600M15.600 15.400l.8 4.600"/><path class="l" d="M8 10.600c-1.600-2 1.400-3.400.2-6M12.400 10.600c-1.800-2.400 1.800-4.200.4-7.600M16.800 10.600c-1.400-2 1.200-3.400.2-5.600"/>',
+  'serpent-tide': '<path d="M13.400 2.200c5.400 0 8.400 3.400 8.400 7.800 0 3-1.400 5.200-3.400 7.200l-3-3c1.600-1.200 2.400-2.400 2.400-4.200 0-2.200-1.600-3.800-4.200-3.800-2 0-3.200 1-3.200 2.400C10.400 12.600 18 12.400 18 18c0 2.400-2.400 4-6.600 4H2.600c4.200-.8 9.600-1.400 9.600-3.400C12.200 16 6.200 14.600 6.200 9.200c0-4 2.800-7 7.200-7z"/>',
+  'hail-lances': '<path d="M5 2.600h14l1.800 2.800-1.800 2H5l-1.800-2z"/><path d="M5 9.200h3.400L6.800 18zM10.200 9.200h3.800l-1.900 12.600zM15.800 9.200h3.400L17.600 17z"/><path class="k" d="M12.100 10.800v6"/>',
+  maelstrom: '<path class="l" d="M12 12.200c1.400-1.400 3.600-.2 3.400 1.800-.3 2.600-3.800 3.600-6 2.200-3-1.800-2.800-6 0-8C13 5.600 18.400 7 20 11c1.400 3.800-.6 7.800-4 9.800"/><path class="l" d="M4 15.400C2.600 11 4.400 6.200 8.600 3.800M3 20.600c2.400 1.200 5 1.400 7.600.8"/>',
+  'twin-dragons': '<path d="M11 21.600C4 19.400 1.400 14.200 3 8.800c.6 1.600 1.400 2.400 2.600 2.800C5 7.600 6.600 4.200 10 2.200 8.800 6.200 11 7.600 10.400 11c-.5 2.600-2 3.600-1.600 6 .3 1.900 1 3.400 2.200 4.600z"/><path d="M13 21.600c7-2.200 9.600-7.400 8-12.800-.6 1.600-1.400 2.400-2.600 2.800.6-4-1-7.400-4.400-9.400 1.200 4-1 5.400-.4 8.800.5 2.600 2 3.600 1.600 6-.3 1.900-1 3.400-2.200 4.600z"/>',
+  'ball-lightning': '<path d="M12 6.400a5.600 5.600 0 1 1 0 11.200 5.600 5.600 0 0 1 0-11.200z"/><path class="k" d="m13.400 8.200-3 3.600h3.200l-3 4"/><path class="l" d="M6.400 6.600 4.600 5.400l.6-2.600M17.800 6.800l2.200-.6.6-2.800M5.800 17l-2.400.4L2.200 20M18 17.200l1.800 1 .2 2.800"/>',
+  'fire-whirl': '<path d="M4 3.400h16c.8 2.200-.8 3.600-3 4.200H7C4.800 7 3.200 5.600 4 3.400zM6.600 9.200h10.800c.2 2-1 3.200-2.600 3.800H9.200c-1.600-.6-2.800-1.800-2.600-3.800zM9 14.600h6c.2 1.600-.6 2.600-1.600 3.200h-2.800c-1-.6-1.800-1.600-1.600-3.200zM10.600 19.400h2.800L12 22.400z"/>',
+  downburst: '<path d="M8.600 2h6.800v8.600h4L12 17.400l-7.400-6.800h4z"/><path class="l" d="M11 21H4.600c-2.600 0-3-3.200-.8-3.400M13 21h6.400c2.600 0 3-3.200.8-3.400"/>',
+  'sky-prison': '<path d="M12 7.200a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM9.800 12h4.400l-.6 5h-3.200z"/><path class="l" d="M3 9.400C4.600 4.800 9 2 13.600 2.600M21 14.600c-1.600 4.600-6 7.400-10.600 6.800M2.600 14.200c.6 2.600 2 4.600 4 6M21.400 9.800c-.6-2.600-2-4.600-4-6"/>',
+  thunderclap: '<path d="M2 7.600 6.600 5l3.600 4.600v5L6.600 19 2 16.600z"/><path class="k" d="M3.600 10.400h3.600M3.600 13.600h3.600"/><path class="l" d="M13 8.200c1.400 2.400 1.400 5.200 0 7.600M16.400 5.600c2.400 4 2.400 8.800 0 12.800M19.800 3c3.400 5.600 3.400 12.400 0 18"/>',
   'earth-block':
     '<path d="M9.4 4.6 16 2.8l4.6 2.8v13L16.4 21l-7-1.8z"/><path class="k" d="M16.2 3v17.8M9.6 10.6l6.4 1M13 11.2l-1.2 8.4"/><path class="l" d="M2.2 8.2 5.8 12l-3.6 3.8"/>',
   'mountain-spikes': '<path d="M1.6 20.4 4.6 13l3 7.4z"/><path d="M6.6 20.4 10.8 8l3.8 12.4z"/><path d="M13.2 20.4 18.4 2.6l4.2 17.8z"/><path class="k" d="m18.4 5.4-.9 6 1.5 3.4-.8 5M10.8 10.6l-.6 4.6.9 4.6"/>',
@@ -101,10 +114,12 @@ export function icon(id: BendMoveId | BendFamily): string {
 
 /** The few names too long for the strip too. `\u00ad`: where a word may break on a small one. */
 export const STRIP: Partial<Record<BendMoveId, string>> = {
+  'falling-mountain': 'Falling Moun\u00adtain', 'ball-lightning': 'Ball Light\u00adning', 'thunderclap': 'Thunder\u00adclap', maelstrom: 'Mael\u00adstrom',
   'fire-roundhouse': 'Round\u00adhouse', 'fire-combustion': 'Combus\u00adtion', 'air-crescent': 'Crescent Kick', 'air-double': 'Double Kick', 'air-deflect': 'Deflect', 'air-shield': 'Shield',
 }
 /** Names that fit a thumb button (the strip has room for the whole name). */
 const SHORT: Partial<Record<BendMoveId, string>> = {
+  'falling-mountain': 'Mountain', 'magma-rift': 'Magma', 'serpent-tide': 'Serpent', 'hail-lances': 'Lances', 'twin-dragons': 'Dragons', 'ball-lightning': 'Ball Bolt', 'thunderclap': 'Clap',
   'fire-wall': 'Fire Wall', 'fire-spin': 'Spin Kick', 'fire-barrage': 'Barrage', 'fire-finisher': 'Dragon', 'air-shield': 'Shield', 'air-double': 'Double Kick', 'air-crescent': 'Crescent',
   'air-butterfly': 'Butterfly', 'air-deflect': 'Deflect', 'rock-gauntlets': 'Gauntlets', 'mountain-spikes': 'Spikes', 'seismic-slam': 'Slam', 'water-spout': 'Spout',
   'fire-arc': 'Crescent', 'fire-static': 'Static', 'fire-thunder': 'Thunder', 'air-volley': 'Volley' }

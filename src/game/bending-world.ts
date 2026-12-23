@@ -17,6 +17,8 @@ import { castFireAir, stepFireAir } from './bending-fireair-world.ts'
 import { isFireAir } from './bending-fireair-moves.ts'
 import { castSeismicSlam, stepFissure } from './seismic-slam.ts'
 import { SLAM } from './seismic-slam-move.ts'
+import { SIGNATURES, isSignature } from './bending-signature-moves.ts'
+import { castSignature, signCarried, signEnd, signRise, stepSignature } from './bending-signature-world.ts'
 import { WALL_MOVES, isWet, type BendMark, type BendMoveId } from './bending-moves.ts'
 
 /** What a blow or a happening comes from: a move, or the dive out of the air. */
@@ -42,6 +44,7 @@ export type ThingKind =
   | 'spout' // Water Spout: a patch that boils while it rises, a column of water once it is live (`y`: its top)
   | 'prison' // the ice round a frozen fighter (`on`)
   | 'fissure' // Seismic Slam: the ground splits open and runs at them (x, z: its front; seismic-slam.ts)
+  | 'sign' // a signature move of any element (told apart by `move`; bending-signature-world.ts)
   // Fire and Air (bending-fireair-world.ts)
   | 'bolt' // a fist of fire, a fireball, a blade of wind: it flies
   | 'stream' // the dragon's breath, a bolt of lightning, a tunnel of wind (carried: from the hands, `len` long)
@@ -102,6 +105,9 @@ export interface BendThing {
   run?: number
   /** how many ice hits a blow of it counts for */
   chill?: number
+  /** where it is bound for (a signature move on its way) */
+  tx?: number
+  tz?: number
 }
 
 export interface BendBody {
@@ -294,6 +300,7 @@ const FA_END: Partial<Record<ThingKind, number>> = { bolt: 0.25, stream: 0.25, f
 /** The element a move is made of. */
 export function elOf(id: BendMoveId): BendEl {
   if (isFireAir(id)) return id.startsWith('fire') ? 'fire' : 'air'
+  if (isSignature(id)) return SIGNATURES[id].el
   return isWet(id) ? 'water' : 'earth'
 }
 
@@ -312,6 +319,7 @@ export function riseTime(t: BendThing): number {
     case 'firewall': return 0.22
     case 'whirl': return 0.18
     case 'whip': return 0.03
+    case 'sign': return signRise(t)
     default: return 0.12
   }
 }
@@ -319,6 +327,7 @@ export function riseTime(t: BendThing): number {
 /** Seconds a thing takes to break up and go. */
 export function endTime(t: BendThing): number {
   if (t.kind === 'fissure') return SLAM.wave.end
+  if (t.kind === 'sign') return signEnd(t)
   return FA_END[t.kind] ?? (SHAPE[t.kind as keyof typeof SHAPE] as { end: number }).end
 }
 
@@ -359,7 +368,7 @@ export function isFlung(t: BendThing): boolean {
 export function isCarried(t: BendThing): boolean {
   if (t.phase === 'end') return false
   if (t.kind === 'face' || t.kind === 'slab' || (t.kind === 'shard' && t.move === 'slab-shot')) return t.phase === 'rise' || (t.kind === 'face' && t.vx === 0 && t.vz === 0)
-  return CARRIED.has(t.kind)
+  return CARRIED.has(t.kind) || signCarried(t)
 }
 
 // ---- shapes made of pieces ------------------------------------------------------------------------------------
@@ -771,7 +780,7 @@ export function freezeOn(w: BendWorld, victim: BendBody, by: number, side: numbe
 
 /** What a marked frame does. `b` is the caster now, `yaw` the way the move goes, `serial` the caster's move counter. */
 export function castMark(w: BendWorld, b: BendBody, id: BendMoveId, mark: BendMark, yaw: number, bodies: readonly BendBody[]): void {
-  if (castFireAir(w, b, id, mark, yaw, bodies, false) || castSeismicSlam(w, b, id, mark, yaw, bodies)) return
+  if (castFireAir(w, b, id, mark, yaw, bodies, false) || castSeismicSlam(w, b, id, mark, yaw, bodies) || castSignature(w, b, id, mark, yaw, bodies)) return
   const S = SHAPE
   const f = forward(yaw)
   const el = elOf(id)
@@ -1118,6 +1127,7 @@ export function stepBendWorld(w: BendWorld, dt: number, bodies: readonly BendBod
       case 'face': if (t.vx || t.vz) stepFace(w, t, dt, bodies); break
       case 'spikes': stepRow(w, t, bodies); break
       case 'fissure': stepFissure(w, t, dt, bodies); break
+      case 'sign': stepSignature(w, t, dt, bodies); break
       case 'ride': if (own) stepRide(w, t, own, bodies); break
       case 'jet': if (own) stepJet(w, t, dt, own, bodies); break
       case 'iceline': stepLine(w, t, dt, bodies); break

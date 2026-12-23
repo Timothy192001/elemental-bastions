@@ -546,6 +546,7 @@ export class BendWaterVisuals implements BendLook {
 
   event(e: BendFx, bodies: BendBodies): void {
     if (e.el !== 'water') return
+    if (e.kind === 'sign' && e.type !== 'hit' && e.type !== 'block') return // (bending-signature-visuals.ts)
     const g = surfaceAt(e.x, e.z)
     const y = g + e.y
     const fx = Math.sin(e.yaw), fz = Math.cos(e.yaw)
