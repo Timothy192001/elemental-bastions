@@ -4702,7 +4702,7 @@ export class Game {
     if (mv.pillarDenied) this.denyPillar(mv.pillarDenied)
     if (mv.flipped) {
       this.jumpMade.flips++
-      this.audio.jump()
+      this.audio.flip(mv.flipDir)
       f.flipT = 0
       // a flip to the back or a side is seen from behind: the body faces the way the camera looks while it turns
       if (mv.flipDir !== 'front') f.castFaceT = Math.max(f.castFaceT, 0.55)
@@ -13230,6 +13230,7 @@ export class Game {
       this.sig.tornado(p.x + fx * 2.6, p.z + fz * 2.6, yaw)
       this.air.ripple(p.x + fx * 2.6, g + 1.5, p.z + fz * 2.6, 'gust', 1)
       this.air.wave(p.x + fx * 2.6, p.z + fz * 2.6, 0.8)
+      this.audio.element('air-cyclone', 1.2)
       this.audio.elementCues(ELEMENT_SFX.air.back.cast)
     }
   }
@@ -16978,6 +16979,7 @@ export class Game {
             duck: mx ? mx.duckLevel() : 1,
             sounds: { ...self.audio.tally },
             recorded: { ...self.audio.recorded },
+            pack: { ...self.audio.combat.made },
           }
         },
         // Plays many loud tones at once (the limiter must keep the output under clipping) and ducks the music.

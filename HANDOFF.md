@@ -40,6 +40,7 @@ The game today is still “break the three rival cores.” The work from here is
   - **Each bender has only their own element** (`bending-moves.ts` `BEND_KITS`): Earth nine moves, Water ten, Fire and Air eighteen.
   - **Trial 2's buttons, moves, pace, riding, Block and camera in every mode** (`bend-open.ts`, `bending-run.ts` `beginOpen`, `game.ts` `openMove`). The older Energy kit, Swap, move wheel and Element Charge are gone from the player's hands; bots still use the older moves of their own element. New keys: heavy L / U, Surge B, lock-on H, Storm N, next element Y.
   - **Check:** `tools/shots/every-mode.cjs`, `air-moves.cjs`, `pillar.cjs`, `combat-lab.cjs`.
+  - **Online 1v1** (merged from `main`) follows: own-element kits and keys, jump / boost / flip (`server/duel-match.ts`; `PROTOCOL` 2, so a running duel server must be redeployed with the page). Earth's boost has no pillar there.
   - **Not tuned by play:** how hard the player's bending hits soldiers, towers and the horde (it goes through `MIGHT` and `resist` like the older moves).
 
 - **2026-12-23 — Tracks A and B in one game (Tim: "keeping both tracks' features"; branch `claude/gallant-gauss-yfq55m`).**

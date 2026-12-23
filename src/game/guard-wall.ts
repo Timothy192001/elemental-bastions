@@ -43,6 +43,10 @@ interface State {
   hitT: number
   parried: boolean
   seen: number
+  /** where the fighter stands (for the sound of a blow on the wall) */
+  x: number
+  y: number
+  z: number
 }
 
 export class GuardWalls {
@@ -86,6 +90,7 @@ export class GuardWalls {
     s.hitT = this.clock
     s.parried = parried
     this.made.struck++
+    this.fxs.audio.blockElement(s.el, { x: s.x, y: s.y + 1.2, z: s.z })
   }
 
   /** Every frame: the fighters with a guard up (or just let go: the wall falls), nearest the camera first. */
@@ -98,13 +103,16 @@ export class GuardWalls {
       let s = this.state.get(v.id)
       if (!s) {
         if (!v.up) continue
-        s = { level: 0, el: v.el, hitT: -9, parried: false, seen: this.clock }
+        s = { level: 0, el: v.el, hitT: -9, parried: false, seen: this.clock, x: v.x, y: v.g + v.y, z: v.z }
         this.state.set(v.id, s)
       }
       const was = s.level
       s.level = guardLevel(s.level, v.up, dt)
       s.el = v.el
       s.seen = this.clock
+      s.x = v.x
+      s.y = v.g + v.y
+      s.z = v.z
       if (was <= 0 && s.level > 0) this.rising(v)
       if (s.level <= 0) {
         this.state.delete(v.id)

@@ -104,6 +104,62 @@ In the match setup, the **Army** row picks how many fighters each side fields: *
 
 Ordinary punches make you flinch. A big hit (a combo's last hit, a charged bend, a huge shove) **staggers** you: you flinch and stand stopped for about a second, then cannot be staggered again for 1.6 s. The screen edge flashes red, a red arc points to where the hit came from, and the health bar holds the chunk you lost for a moment before it drains. Under 35% health the edge pulses red like a heartbeat, faster as you get lower, and the world loses its colour. The same stagger works on your foes.
 
+## Online 1v1
+
+Duels between two players, best of three. Each bender has their own element's moves, on the same keys as in the game, and the same three-stage jump. A small room server (`server/`) decides everything; the page (`src/net/`) sends key presses and draws what comes back. The duel is drawn as a simple flat picture for now, not in the 3D arena.
+
+- **Quick match**: pairs you with the next player in the queue. After 10 seconds alone you fight an AI opponent.
+- **Invite a friend**: makes a room with a code and a link (`?duel=CODE`).
+- A lost connection comes back by itself: the fight pauses, and each player has 20 seconds of absence per match before they lose it.
+
+**No server, no button.** The published game shows "Online 1v1" only once a duel server is up and its address is set (step 3 below).
+
+### Try it on your computer
+
+```bash
+npm run server   # the duel server, port 47322
+```
+
+```bash
+npm run dev      # the game; open it in two tabs
+```
+
+Tests: `npm run test:net` (also part of `npm test`) plays whole matches between real WebSocket clients. `npm run typecheck:server` checks the server's types.
+
+### Put the server online
+
+GitHub Pages only serves files, so the duel server needs its own host. Choose one.
+
+**1a. Any Node host (22.6 or newer), such as Fly, Render, Railway or a VPS**
+
+- Build command: `npm ci --omit=dev`
+- Start command: `npm run server`
+- Health check: `GET /health`
+
+| Variable | Meaning |
+| --- | --- |
+| `PORT` | Port to listen on (47322; most hosts set it for you) |
+| `HOST` | Address to listen on (`0.0.0.0`) |
+| `ORIGINS` | Pages that may connect, separated by commas, e.g. `https://timothy192001.github.io`. Empty: any page |
+
+The game is served over https, so the address must be `wss://`; hosts like these add that for you, on your own VPS put a proxy such as Caddy in front. Run **one** instance: rooms live in its memory, so a restart ends the duels being played.
+
+**1b. PartyKit**
+
+```bash
+cd server && npx partykit deploy
+```
+
+The same rooms and queue run there through `party.ts` and `party-lobby.ts`. `ORIGINS` is not read on PartyKit.
+
+**2. Check it**: point a local page at it before publishing.
+
+```bash
+VITE_DUEL_SERVER=wss://duel.example.com npm run dev
+```
+
+**3. Switch it on**: put the address in `LIVE_SERVER` in `src/net/config.ts` (or set `VITE_DUEL_SERVER` when building) and publish the game as usual.
+
 ## Folder layout
 
 ```

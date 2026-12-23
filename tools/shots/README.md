@@ -84,3 +84,4 @@ Tips:
 - `every-mode.cjs`: Trial 2's buttons and movement in every mode, PASS / FAIL: only the bender's own moves on screen, none of the old buttons, nothing off screen or overlapping, walk and sprint, the three-stage jump with its flips, the Ground Pound, every move by its button and what it does to a foe 4 m ahead, Block, ten more seconds of the match. Env `MODES`, `EL`, `BENDER=harmonist`, `PHONE=1`, `MOVES=0`, `QUALITY`, `PORT`, `SHOTS`. About 40 s a mode: run a few at once on their own ports.
 - `pillar.cjs`: Earth's jump pillar frame by frame (`SHOTS`) and its cap under 14 s of mashing. Env `MODE`, `QUALITY`, `NEAR`, `PORT`.
 - Scripts from before 23 Dec that press the older kit (kit, sig, tech, art, fire, water, ...) call the hook `openBending(false)` first.
+- `online.cjs`: Online 1v1 between a computer and a phone page (`npm run server` and `npm run dev` first): own-element buttons, a jump seen by both. Env `PORT`, `A`, `B`, `SHOTS`.
