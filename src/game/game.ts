@@ -88,6 +88,9 @@ import { PostFX } from './post.ts'
 import { openProgress, recordEvent } from './progress.ts'
 import { sphereSeen, stepFade } from './lod.ts'
 import { makeAccountCard, recordMatch } from './account-panel.ts'
+import { getDesign, normalizeDesign, plainDesign, setDesign, type OutfitTier } from './character-design.ts'
+import { designerInfo, designerOpen, makeDesignerCard, openDesigner } from './character-designer.ts'
+import { gearInfo, wearGear } from './gear.ts'
 import { assaultBestLine, levelFor, standBestLine } from './account.ts'
 import { assaultMood, flyoverAt, flyoverDone, flyoverPath, flyoverTime, lineCall, lineKind, newAssaultCalls, throneCall, ticketCall, wantsFlyover, type AssaultCalls, type FlyKey } from './assault-calls.ts'
 import {
@@ -95,6 +98,7 @@ import {
   getSettings,
   onSettingsChange,
   openSettings,
+  setDesignerOpener,
   setSettingsAccent,
   type Settings,
 } from './settings.ts'
@@ -1864,6 +1868,8 @@ export class Game {
     el('menu').append(statsBtn)
     // the player account card sits above the bastion choices (account-panel.ts)
     choices.before(makeAccountCard())
+    choices.before(makeDesignerCard((back) => this.design(back)))
+    setDesignerOpener(() => this.design())
     const strip = el<HTMLElement>('corestrip')
     for (const id of ORDER) {
       const def = ELEMENTS[id]
@@ -1945,6 +1951,13 @@ export class Game {
     // test hook filmLook: frames are stepped and drawn one by one by the capture (trailer.cjs) instead
     if (this.filmHold) {
       this.last = now
+      return
+    }
+    // the character designer covers the screen and draws by itself: the device has one picture to make, not two
+    // (the controller still walks its buttons)
+    if (designerOpen()) {
+      this.last = now
+      this.input.sample()
       return
     }
     this.feel.remove()
@@ -2549,7 +2562,9 @@ export class Game {
     // the motion library moves everybody who wears one of character-forge's characters (motion-stage.ts)
     this.motion.on = libraryMode(this.mode.id, this.forged())
     let worn = this.motion.on ? this.motion.character(id, bends ? 'player' : 'trial') : null
-    const own = this.motion.body(worn, id)
+    // (an outfit of the character designer's that came as a file is a body of its own, on the same moves)
+    const outfit = this.motion.on ? this.motion.body(this.motion.outfit(id, getDesign(id).outfit, bends ? 'player' : 'trial'), id) : null
+    const own = outfit ?? this.motion.body(worn, id)
     if (!own) worn = null // (it has not come in: the captain plays the captain's moves)
     if (!bends && !this.oldKit) this.beginOpen(player, worn) // the bending of Trial 2, in every mode
     if (duelish) this.setupDuel(player, worn) // combat-depth 35 (and Trial)
@@ -2607,8 +2622,10 @@ export class Game {
     this.musicWanted = true
     this.music.setMuted(this.audio.muted)
     this.tryStartMusic()
-    if (own) wearCaptain(player.figure, own)
-    else void tryWearGlb(player.figure, id)
+    if (own) {
+      wearCaptain(player.figure, own)
+      this.dressPlayer(outfit ? getDesign(id).outfit : null)
+    } else void tryWearGlb(player.figure, id).then(() => this.dressPlayer())
     if (touch) enterPlayMode()
   }
 
@@ -2634,7 +2651,42 @@ export class Game {
 
   /** Is a settings panel or help card open over the match? (The world holds still under it.) */
   private overlayOpen(): boolean {
-    return !!document.getElementById('ebs-settings-overlay') || !!document.getElementById('ebt-tutorial') || !!document.getElementById('eba-overlay')
+    return !!document.getElementById('ebs-settings-overlay') || !!document.getElementById('ebt-tutorial') || !!document.getElementById('eba-overlay') || designerOpen()
+  }
+
+  // ---------------- the character designer (character-designer.ts, gear.ts) ----------------
+
+  /** the body that is dressed as designed, and the outfit file it wears (null: plates over its own robes) */
+  private dressed: { cap: Captain; file: OutfitTier | null } | null = null
+
+  /** Open the designer for the element being played; what is chosen is on the fighter as soon as it closes. */
+  private design(back?: () => void): void {
+    openDesigner({
+      stage: this.motion,
+      el: this.phase === 'menu' ? this.setupFor : this.element,
+      onClose: () => {
+        if (this.phase !== 'menu') {
+          this.dressPlayer()
+          void this.compileQuiet()
+        }
+        back?.()
+      },
+    })
+  }
+
+  /** The player's fighter as designed for its element (nobody else wears it). `file`: the outfit file its body is. */
+  private dressPlayer(file?: OutfitTier | null): void {
+    const p = this.player()
+    const cap = p?.figure.anim
+    if (this.dressed && this.dressed.cap !== cap) {
+      wearGear(this.dressed.cap, plainDesign(), this.element)
+      this.dressed = null
+    }
+    if (!p || !cap) return
+    file ??= this.dressed?.file ?? null
+    this.dressed = { cap, file }
+    // (another outfit's file is another body: that one comes with the next match)
+    wearGear(cap, getDesign(p.faction), this.harmonist ? 'black' : p.faction, { plates: !file })
   }
 
   private showCount(label: string): void {
@@ -2686,6 +2738,8 @@ export class Game {
         accent: hexCss(ELEMENTS[this.element].accent),
         onClose: () => this.pauseEl.querySelector<HTMLButtonElement>('.ebf-primary')?.focus({ preventScroll: true }),
       })
+    } else if (what === 'character') {
+      this.design(() => this.pauseEl.querySelector<HTMLButtonElement>('[data-pause="character"]')?.focus({ preventScroll: true }))
     } else if (what === 'quit') {
       this.setPaused(false)
       this.showMenu()
@@ -14750,6 +14804,8 @@ export class Game {
       }
       if (libraryMode(s.mode, this.forged())) {
         const all = s.mode === 'trial2' ? this.bendWear(id, need.find((e) => e !== id)) : need.map((e) => this.motion.character(e, 'trial'))
+        const outfit = this.motion.outfit(id, getDesign(id).outfit, s.mode === 'trial2' ? 'player' : 'trial')
+        if (outfit) all.push(outfit)
         const breath = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
         // (nothing is drawn under the screen meanwhile: the clips are done in half the time)
         this.compiling++
@@ -16428,6 +16484,15 @@ export class Game {
         /** Trial 2: what is known of the character dropped into the game (V68.glb). */
         v68() {
           return { ...v68Status(), worn: !!self.player()?.figure.anim && self.mode.id === 'trial2' && v68Status().state === 'ready' }
+        },
+        /** The character designer: open it, set a design (the player's fighter changes at once), what it shows and what is worn. */
+        openDesigner: () => self.design(),
+        setDesign(id: ElementId, d: unknown) {
+          setDesign(id, normalizeDesign(d))
+          if (self.phase !== 'menu') self.dressPlayer()
+        },
+        designInfo() {
+          return { open: designerInfo(), design: getDesign(self.phase === 'menu' ? self.setupFor : self.element), worn: gearInfo(self.player()?.figure.anim), file: self.dressed?.file ?? null }
         },
         /** The motion library and character-forge's files (motion-stage.ts): what is loaded and what both bodies do now. */
         motionInfo() {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { BEND_FOLLOW } from './bending-follow.ts'
 import { BEND_MOVES, markFrame, type BendMoveId } from './bending-moves.ts'
 import { planBook } from './bending.ts'
-import { libraryMode, pickCharacter, wornName } from './motion-cast.ts'
+import { libraryMode, pickCharacter, pickOutfit, wornName } from './motion-cast.ts'
 import { timeFollows, type PlanClip } from './motion-plans.ts'
 import { EXTRAS, type Bend } from './motion-roles.ts'
 
@@ -32,6 +32,11 @@ import { EXTRAS, type Bend } from './motion-roles.ts'
   assert.equal(pickCharacter([...suits.filter((x) => x.id !== 'fire'), c('fire', ['fire'])], 'fire', 'trial'), 'fire')
   assert.equal(pickCharacter(all, 'earth', 'trial'), 'earth')
   assert.equal(pickCharacter([v68], 'earth', 'trial'), null)
+  // the character designer's outfits: nobody wears one by chance, and each element finds its own
+  const dressed = [...five, { ...c('fire-samurai', ['fire']), tier: 'samurai' }, { ...c('stone-samurai', ['stone']), tier: 'samurai' }, { ...c('earth-samurai', ['earth']), tier: 'samurai' }]
+  for (const el of ['earth', 'water', 'fire', 'air'] as const) for (const who of ['player', 'foe', 'trial'] as const) assert.equal(pickCharacter(dressed, el, who), pickCharacter(five, el, who))
+  assert.deepEqual([pickOutfit(dressed, 'fire', 'samurai', 'trial'), pickOutfit(dressed, 'fire', 'battlegear', 'trial'), pickOutfit(dressed, 'water', 'samurai', 'player')], ['fire-samurai', null, null])
+  assert.deepEqual([pickOutfit(dressed, 'earth', 'samurai', 'player'), pickOutfit(dressed, 'earth', 'samurai', 'trial')], ['stone-samurai', 'earth-samurai'])
   // never the same one twice
   assert.equal(pickCharacter([c('water', ['water'])], 'water', 'foe', 'water'), null)
   // no V68: the player's element, then one for whoever wants it

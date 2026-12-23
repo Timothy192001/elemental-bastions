@@ -37,6 +37,15 @@ To try an export on one phone or computer without publishing anything: in Trial 
 picked before, new characters of the characters, and a single pack only of the one with its name. They stay on that
 device until **Remove**.
 
+## Outfits for the character designer
+
+Battlegear and samurai armor are built by the game over whatever a character wears. A character file made as an outfit takes
+their place: name it after the element or the character, then the outfit: `fighters/fire_battlegear.glb`,
+`fighters/earth_samurai.glb`, `fighters/V68_samurai.glb`. In the manifest it is a character like any other (`id`
+`fire_samurai`, `file`, `bends`), or needs no entry. It must be a whole body on the shared skeleton. Nobody wears it of
+itself: only the player who picks that outfit in the designer, who then gets this body instead of the built plates.
+Gauntlets and accessories still go on top. An outfit picked during a match changes the body from the next match on.
+
 ## The files
 
 - **GLB** (glTF binary), +Y up, the figure facing the front (+Z in the file, -Y in Blender), feet on the floor, 30

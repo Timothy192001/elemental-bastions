@@ -17,6 +17,8 @@ export interface Listed {
   state: string
   /** only a training suit so far */
   plain?: boolean
+  /** an outfit of the character designer's: only `pickOutfit` gives it out */
+  tier?: string
 }
 
 const stoneOnly = (c: Listed): boolean => c.bends.length === 1 && c.bends[0] === 'stone'
@@ -29,7 +31,7 @@ const stoneOnly = (c: Listed): boolean => c.bends.length === 1 && c.bends[0] ===
  * Trial 2 stay there. Never the one somebody else has (`taken`). Null: the game's own captain.
  */
 export function pickCharacter(list: readonly Listed[], el: ElementId, who: Wearer, taken: string | null = null): string | null {
-  const can = list.filter((c) => c.state !== 'bad' && c.id !== taken)
+  const can = list.filter((c) => c.state !== 'bad' && c.id !== taken && !c.tier)
   const own = can.filter((c) => c.id !== MAIN && c.bends.some((b) => BENDS[el].includes(b)))
   // (the one that bends the fewest others is the most its element's own)
   own.sort((a, b) => a.bends.length - b.bends.length)
@@ -39,6 +41,12 @@ export function pickCharacter(list: readonly Listed[], el: ElementId, who: Weare
   // (the main one bends stone and water: a fire or an air bender is that element's own fighter)
   if (el === 'fire' || el === 'air') return mine?.id ?? can.find((c) => c.id === MAIN)?.id ?? null
   return (can.find((c) => c.id === MAIN) ?? mine ?? can.find((c) => !c.bends.length))?.id ?? null
+}
+
+/** The exported character of this element in this outfit, when there is one (Trial 2's earth is the stone bender first). */
+export function pickOutfit(list: readonly Listed[], el: ElementId, tier: string, who: Wearer): string | null {
+  const own = list.filter((c) => c.tier === tier && c.state !== 'bad' && c.bends.some((b) => BENDS[el].includes(b)))
+  return ((who === 'trial' ? own.find((c) => !stoneOnly(c)) : own.find(stoneOnly)) ?? own[0])?.id ?? null
 }
 
 /** What to call the character Trial 2's player will wear, or null for the game's own captain. */
