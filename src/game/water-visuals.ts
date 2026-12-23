@@ -42,8 +42,8 @@ export const WATER_LOOK = {
   /** fresnel share mirrored from the sky */
   mirror: 0.7,
   /** sun glint: sharpness and strength for water, ice */
-  glint: [60, 1.3],
-  iceGlint: [220, 2.6],
+  glint: [130, 3.2],
+  iceGlint: [260, 4.5],
   /** ice rim light toward the sky's colour */
   iceRim: 0.55,
   /** finer details (Tim, 13 Dec): how far a moving ripple tilts round water's normal */
@@ -57,7 +57,7 @@ export const WATER_LOOK = {
   /** ice: share of the sky mirrored at the edges, thin crack planes inside, frost toward the edges */
   iceMirror: 0.55,
   iceCracks: 0.55,
-  iceFrost: 0.35,
+  iceFrost: 0.3,
 }
 
 const f3 = (n: number): string => n.toFixed(3)
@@ -190,7 +190,10 @@ export function waterMaterial(look: WaterLook | 'orb', foamV: boolean, vertAlpha
           // finer details: clear blue ice, deeper where you look through more of it, with thin white
           // crack planes inside and frosted edges, instead of a flat pale shape
           float face = clamp(dot(n, v), 0.0, 1.0);
-          col = mix(vec3(0.66, 0.86, 0.95), vec3(0.3, 0.6, 0.78), face) * light;
+          col = mix(vec3(0.4, 0.68, 0.82), vec3(0.06, 0.3, 0.5), face) * light;
+          // a cold light held inside it, and every cut face its own shade
+          col *= 0.75 + 0.5 * fract(dot(floor(n * 5.0 + 0.5), vec3(0.37, 0.71, 0.53)));
+          col += vec3(0.02, 0.13, 0.19) * face * noise(vWorld.xy * 1.7 + vWorld.z);
           vec3 ip = vWorld * 2.3;
           // (a little inside the face, so they slide against its edges as you move)
           ip -= v * 0.22;
@@ -217,7 +220,7 @@ export function waterMaterial(look: WaterLook | 'orb', foamV: boolean, vertAlpha
           a = thr.a;
         #else
           float rip = noise(vWorld.xz * 2.6 + vec2(uTime * 1.7, -uTime * 1.3)) * 0.6 + noise(vWorld.xy * 5.0 - uTime * 2.2) * 0.4;
-          col = mix(vec3(0.24, 0.66, 0.72), vec3(0.06, 0.34, 0.44), 0.3 + 0.5 * rip) * light;
+          col = mix(vec3(0.07, 0.38, 0.4), vec3(0.006, 0.11, 0.16), 0.25 + 0.75 * rip) * light;
           col = mix(col, sky, fres * ${f3(WATER_LOOK.mirror)});
           col += uSunCol * vec3(0.6, 1.0, 0.92) * thru * ${f3(WATER_LOOK.through)};
           #ifdef SMOOTH_N
@@ -229,7 +232,7 @@ export function waterMaterial(look: WaterLook | 'orb', foamV: boolean, vertAlpha
           // sunlight gathered by the ripples: a moving net of it in the clear water
           col += uSunCol * vec3(0.14, 0.31, 0.34) * ebCaustic(rq * 1.5, uTime * 1.6) * (0.35 + 0.65 * diffuse) * (1.0 - fres);
           float lace = r2.a * 0.55 + r1.a * 0.45;
-          float foam = uFoam * (0.35 + 1.1 * smoothstep(0.35, 0.75, lace));
+          float foam = uFoam * (0.08 + 1.5 * smoothstep(0.42, 0.7, lace));
           #ifdef FOAM_V
             foam = max(foam, smoothstep(0.62, 0.92, vUv.y) * (0.45 + 0.75 * smoothstep(0.2, 0.6, lace)));
             // lace torn off the crest slides down the wave's face
@@ -238,7 +241,7 @@ export function waterMaterial(look: WaterLook | 'orb', foamV: boolean, vertAlpha
           // foam stays white in shade: lit, but never below the floor
           col = mix(col, vec3(0.97, 1.0, 1.0) * max(${f3(WATER_LOOK.foamFloor)}, min(1.0, shade)), foam);
           a = max(a, foam * 0.92);
-          vec4 thr = ebSee(vec4(col, min(1.0, a) * (1.0 - 0.3 * uGrabAt.x * (1.0 - foam))), n, 0.45, vec3(0.5, 0.8, 0.95), 0.0);
+          vec4 thr = ebSee(vec4(col, min(1.0, a) * (1.0 - 0.3 * uGrabAt.x * (1.0 - foam))), n, 0.45, vec3(0.26, 0.58, 0.66), 0.0);
           col = thr.rgb;
           a = thr.a;
           spec = pow(max(dot(r, uSunW), 0.0), ${f3(WATER_LOOK.glint[0])}) * ${f3(WATER_LOOK.glint[1])};

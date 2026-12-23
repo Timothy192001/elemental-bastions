@@ -14,7 +14,7 @@ import { FLOW_GLSL, OVER_AND_GLOW, noiseUniform } from './element-glsl.ts'
 const EL_ID: Record<ElementId, number> = { fire: 0, water: 1, earth: 2, air: 3 }
 const COLORS: Record<ElementId, [number, number, number]> = {
   fire: [0xff4a10, 0xffa63a, 0xfff2c8],
-  water: [0x1a6cff, 0x5fd0ff, 0xf0fdff],
+  water: [0x0f6270, 0x4cc0bc, 0xf4fcfb],
   earth: [0x6a5232, 0xb59a6a, 0xf0e2c0],
   air: [0xa9c4e4, 0xe4f1ff, 0xffffff],
 }
@@ -159,7 +159,7 @@ export class GuardWalls {
       sl.u.uFlash.value = flash
       sl.u.uTime.value = this.clock
       // a little life at the wall's foot
-      if (Math.random() < dt * 14 * s.level) this.foot(v, feet)
+      if (Math.random() < dt * (v.el === 'fire' ? 26 : 14) * s.level) this.foot(v, feet)
     }
     for (let i = slot; i < this.slots.length; i++) {
       this.slots[i].mesh.visible = false
@@ -202,7 +202,7 @@ export class GuardWalls {
     const x = v.x + s * GUARD_LOOK.reach + c * side
     const z = v.z + c * GUARD_LOOK.reach - s * side
     if (v.el === 'fire' && Math.random() < 0.35) this.fxs.fx.spark(x, feet + 0.3, z, (Math.random() - 0.5) * 1.5, 2 + Math.random() * 2, (Math.random() - 0.5) * 1.5, feet)
-    if (v.el === 'fire') this.fxs.fx.flame(x, feet + 0.1, z, 0, 2.2, 0, 0.45, 14 + Math.random() * 8)
+    if (v.el === 'fire') this.fxs.fx.flame(x, feet + 0.25, z, (Math.random() - 0.5) * 0.6, 2.6 + Math.random(), (Math.random() - 0.5) * 0.6, 0.45, 26 + Math.random() * 14)
     else if (v.el === 'water') this.fxs.smoke.mist(x, feet + 0.1, z, s * 0.3, 0.2, c * 0.3, 1, 14)
     else this.fxs.fx.leaf(x, feet + 0.3, z, c * 3, 1.6, -s * 3)
   }
@@ -270,7 +270,9 @@ function wallMaterial(u: Record<string, { value: unknown }>): THREE.ShaderMateri
         float a = smoothstep(0.02, 0.3, body) * smoothstep(0.0, 0.3, uLevel);
         if (a < 0.01) discard;
         float k = body * 0.68 + (n2 - 0.5) * 0.5 + uFlash * 0.2;
-        gl_FragColor = vec4(ebFire(clamp(k, 0.0, 1.0)) * a * (1.0 + min(uFlash, 1.0) * 0.5), a * 0.8);
+        // (the tongues in front of it are plume cards)
+        a *= 0.72;
+        gl_FragColor = vec4(ebFire(clamp(k * 0.9, 0.0, 1.0)) * a * (1.0 + min(uFlash, 1.0) * 0.5), a * 0.8);
       }
       // air: bands of wind racing round it with hard white lines on them, dust along the foot
       void airWall(float x, float y) {
@@ -296,18 +298,27 @@ function wallMaterial(u: Record<string, { value: unknown }>): THREE.ShaderMateri
         float top = uLevel * (0.92 + 0.08 * sin(x * 20.0 + uTime * 6.0));
         if (y > top) discard;
         float edge = smoothstep(0.0, 0.12, x) * smoothstep(1.0, 0.88, x);
-        // water: a sheet rolling up, a foaming crest at the top
-        float n = fbm(vec2(x * 6.0 + sin(y * 6.0 + uTime) * 0.2, y * 3.0 - uTime * 1.4));
-        float crest = smoothstep(0.12, 0.0, top - y);
-        // the sun's net of light wavering in the sheet, drops of foam torn down off the crest
-        vec2 q = vec2(x * 13.0, y * 6.0 - uTime * 0.9) + n * 1.6;
-        float net = pow(1.0 - abs(2.0 * vn(q) - 1.0), 7.0) + pow(1.0 - abs(2.0 * vn(q * 1.7 + uTime * 0.7) - 1.0), 7.0);
-        float lace = smoothstep(0.62, 0.8, vn(vec2(x * 34.0, y * 9.0 + uTime * 2.2))) * smoothstep(0.55, 0.05, top - y);
-        float k = 0.22 + 0.34 * smoothstep(0.4, 0.8, n) + net * 0.3 + lace * 0.55 + crest * 0.9;
-        float a = edge * k * (0.75 + uFlash * 1.2);
-        vec3 col = mix(uA, uB, smoothstep(0.2, 0.7, k));
-        col = mix(col, uC, smoothstep(0.75, 1.0, k) * 0.7 + min(uFlash, 1.0) * 0.5);
-        gl_FragColor = vec4(col * a, 0.0);
+        // water: a heavy sheet rolling up, dark where it is thick, white where its crest breaks and runs down again
+        vec2 p = vec2(x * 1.5, y * 0.55);
+        vec4 t = ebNoise(p * vec2(0.5, 0.36) - vec2(0.0, uTime * 0.34));
+        vec4 t2 = ebNoise(p * vec2(1.3, 0.8) + (t.rg - 0.5) * 0.14 - vec2(uTime * 0.05, uTime * 0.6));
+        vec4 t3 = ebNoise(p * vec2(3.1, 1.9) + (t2.rg - 0.5) * 0.1 - vec2(0.0, uTime * 0.85));
+        float lace = t2.r * 0.55 + t3.g * 0.45;
+        float crest = smoothstep(0.3, 0.0, top - y), foot = smoothstep(0.16, 0.0, y);
+        float foam = smoothstep(0.6, 0.72, lace + crest * 0.34 + foot * 0.2);
+        // the slope of the water throws the sun back in hard broken glints
+        vec2 g = vec2(t2.r - t2.g, t3.r - t3.b) + (t.rg - 0.5) * 0.6;
+        float glint = pow(clamp(1.0 - abs(g.x * 1.7 + g.y * 1.1 - 0.16) * 3.2, 0.0, 1.0), 14.0);
+        float net = pow(clamp(1.0 - abs(t3.b - t2.g) * 4.5, 0.0, 1.0), 4.0);
+        float thin = smoothstep(0.1, 0.9, y / max(top, 0.05));
+        vec3 col = mix(uA * 0.32, uB * 0.62, thin * 0.6 + t.r * 0.25) + uB * net * 0.22;
+        col = mix(col, uC * (0.62 + 0.5 * t3.r), foam);
+        col += vec3(1.0, 1.02, 0.98) * glint * 1.5 + uC * min(uFlash, 1.0) * 0.4;
+        float a = edge * clamp(0.5 + 0.16 * (1.0 - thin) + foam * 0.42 + glint * 0.4 + uFlash * 0.2, 0.0, 0.96);
+        // it tears along its top
+        a *= smoothstep(0.02, 0.16, (top - y) + (lace - 0.5) * 0.34);
+        if (a < 0.01) discard;
+        gl_FragColor = vec4(col * a, a * 0.94);
       }`,
   })
 }

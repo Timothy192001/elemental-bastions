@@ -158,7 +158,7 @@ export class AirVisuals {
         varying float vE;
         void main() {
           // brightest along the line the tip drew, soft toward the inner edge
-          float a = vA * smoothstep(0.0, 1.0, vE);
+          float a = vA * vE * vE * 0.6;
           gl_FragColor = vec4(vec3(1.0) * a, a);
         }`,
       transparent: true,
@@ -199,8 +199,10 @@ export class AirVisuals {
         attribute vec2 aLook;
         varying float vA;
         varying float vS;
+        varying vec3 vW;
         void main() {
           vec3 p = position;
+          vW = position;
           vec3 v = normalize(cameraPosition - p);
           vec3 s = cross(aTan, v);
           float l = length(s);
@@ -212,19 +214,26 @@ export class AirVisuals {
           vS = sign(aLook.x);
           gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
         }`,
+      uniforms: { uNoise: noiseUniform(), uTime: SHOT_TIME },
       fragmentShader: /* glsl */ `
+        uniform float uTime;
         varying float vA;
         varying float vS;
+        varying vec3 vW;
+        ${FLOW_GLSL}
         void main() {
-          // soft across the ribbon: a bright core fading to nothing at both edges
-          float c = 1.0 - abs(vS);
-          float a = vA * smoothstep(0.0, 0.8, c);
-          gl_FragColor = vec4(vec3(0.92, 0.96, 1.0) * a, a);
+          // a ribbon of moving air: torn into streaks along its length, thin at both edges, never white for its whole width
+          // (held in: at a sliver's edge multisampling reads these past their ends, and one such pixel blooms into a square)
+          float c = clamp(1.0 - vS * vS, 0.0, 1.0);
+          float n = ebNoise(vec2(vS * 0.16 + vW.y * 0.05, (vW.x + vW.z) * 0.045 - uTime * 0.35)).r;
+          float m = ebNoise(vec2(vS * 0.4 - vW.y * 0.09, (vW.x - vW.z) * 0.07 + uTime * 0.5)).g;
+          float d = smoothstep(0.34, 0.85, n * 0.6 + m * 0.5);
+          float a = clamp(vA, 0.0, 1.0) * c * c * (0.12 + 0.88 * d) * 0.5;
+          if (a < 0.006) discard;
+          gl_FragColor = vec4(ebWind(d) * a, a * 0.8);
         }`,
-      transparent: true,
-      depthWrite: false,
       side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
+      ...OVER_AND_GLOW,
     })
     this.wind = new THREE.Mesh(wg, wm)
     this.wind.frustumCulled = false

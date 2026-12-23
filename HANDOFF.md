@@ -2,7 +2,9 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Latest (23 Dec 2026, cloud session): quicker hands: the fight answers every press, and keeps its pace**, on the branch `claude/festive-keller-gsk98d`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-quick-hands-7`.
+> **Latest (23 Dec 2026, cloud session): fire, lightning, wind, water, ice and stone that look real**, on the branch `claude/confident-sagan-80r5bz`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-real-elements`.
+>
+> **Before that (23 Dec 2026, cloud session): quicker hands: the fight answers every press, and keeps its pace**, on the branch `claude/festive-keller-gsk98d`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-quick-hands-7`.
 >
 > **Before that (23 Dec 2026, cloud session): tucked flips, a Ground Pound with weight, and living arms**, on the branch `claude/gallant-albattani-ud7d9s`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-flip-slam-arms-1`.
 >
@@ -56,6 +58,14 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-23 — Elements that look real (branch `claude/confident-sagan-80r5bz`).** Looks only: no rule, damage, timing or control changed.
+  - **One new shared body for fire, smoke, dust, mist and wind** (`plume-visuals.ts`): torn flames with a white-gold heart, amber body, crimson tips and soot; smoke that rolls up lit by the sun; ribbons of air. One mesh, one shader, one draw call, capped per quality tier. The older moves of every mode get it too, because `fx.ts` hands its flames, smoke, mist and dust to it.
+  - **Fire** (balls, combustion, wall, breath, guard, second jump) is made of these flames, with embers, heat shimmer and the fire lights there were. **Lightning** has a thin white core, a blue sheath, a violet glow and more branches.
+  - **Air:** the drawn white lines are gone from shots, blades, twisters, walls, gusts, strikes and the jump: torn, soft streaks with dust, grit and leaves in them, and thin crisp pressure rings.
+  - **Water:** deep teal with green edges, hard sun glints, foam as lace where it breaks, more drops, sunlit mist. **Ice:** darker clear blue, each cut face its own shade, a cold light inside, less chalk. **Stone:** deeper seams and grain, iron stains, uneven gloss; basalt spikes are charcoal and rust, not flat black. Dust over grass is the colour of the earth.
+  - **A trap:** with multisampling a thin ribbon's edge pixels read their varyings past the end; an unclamped falloff there gave one huge pixel, which bloomed into a white square. Clamp every fragment's cover.
+  - **Geyser and the water blast** (what computer fighters and the Harmonist throw, in every mode): the glass tube with a dome is the second jump's breaking column, tall (`jump-boost-visuals.ts` `waterColumn`, no new shader), and the blue cone of every water hit is torn spray (`Plumes.burst`). Before above, after below: `docs/master-plan/real-geyser.jpg`.
+  - Pictures (before on the left): `docs/master-plan/real-fire.jpg`, `real-air.jpg`, `real-water.jpg`, `real-earth.jpg`.
 - **2026-12-23 — Quicker hands (branch `claude/festive-keller-gsk98d`).** Tuning only, in Trial 2 and every other mode; no models, loading or phone layout.
   - **No press is eaten:** a tap after the finisher begins the next chain (it was thrown away); an early punch is kept 0.36 s; a jump pressed in the last quarter of a second of a move goes off as it ends.
   - **Block and Jump take over in the middle of a blow.** Block takes a punch back at once (guard and punch ran together before); a jump cuts the end of a landed blow; no blow begins on the way off the ground. The chain is kept where the blow had landed; a finisher keeps its rest.

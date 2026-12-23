@@ -926,8 +926,8 @@ export interface StoneLook {
  */
 export function stoneLook(): StoneLook {
   const mat = rockMaterial().clone()
-  mat.normalScale.set(1.6, 1.6)
-  mat.color.setRGB(0.46, 0.44, 0.405) // paler than the game's boulders: it has not lain in the weather
+  mat.normalScale.set(2.1, 2.1)
+  mat.color.setRGB(0.56, 0.535, 0.49) // paler than the game's boulders: it has not lain in the weather
   const turf = { value: new THREE.Color(0.15, 0.185, 0.042) }
   const cracks = { value: crackMap() }
   const L = ROCK_LOOK
@@ -981,15 +981,17 @@ export function stoneLook(): StoneLook {
         float ebNear = ebStoneNear(vRockP);
         vec4 ebSt = ebStone(vRockP, vRockN, lum) * vec4(1.0, 1.0 - 0.55 * vStone.z, 1.0, 1.0 - 0.6 * vStone.z);
         diffuseColor.rgb *= 1.0 + ${g3(STONE_SHADE.bedTone)} * ebSt.w;
-        diffuseColor.rgb *= 1.0 - 0.46 * ebSt.z * ebNear;
+        diffuseColor.rgb *= 1.0 - 0.72 * ebSt.z * ebNear;
+        // iron has bled out along some of the beds; others are cold and grey
+        diffuseColor.rgb *= mix(vec3(0.86, 0.93, 1.0), vec3(1.36, 0.98, 0.66), smoothstep(-0.2, 0.9, ebSt.w + (wide - 0.35) * 1.6));
         float tone = sin(dot(vRockP, vec3(2.1, 3.7, 1.3))) * sin(dot(vRockP, vec3(-3.1, 1.9, 2.7)) + 1.3);
         diffuseColor.rgb *= 1.0 + ${g3(L.toneSwing)} * tone * vec3(1.0, 0.94, 0.86);
         diffuseColor.rgb *= 1.0 - ${g3(L.hollowDark)} * vRock.x;
         // a fresh split: paler and greyer than the weathered outside
         float fresh = clamp(vRock.y, 0.0, 1.25);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.36))) * vec3(1.02, 1.0, 0.95), 0.4 * fresh) * (1.0 + 0.42 * fresh);
-        // basalt: near black, paler where a tip has broken off
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.034, 0.0325, 0.032) * (0.3 + lum * 2.2) * (1.0 + 0.4 * tone) * (1.0 + 2.2 * fresh) * (1.0 - 0.45 * vRock.x) * (1.0 - 0.5 * ebSt.z * ebNear), vStone.z);
+        // basalt: charcoal, rusty where water has stood on it, paler where a tip has broken off
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.056, 0.053, 0.052), vec3(0.1, 0.066, 0.043), smoothstep(0.35, 0.7, wide)) * (0.3 + lum * 2.4) * (1.0 + 0.4 * tone) * (1.0 + 2.2 * fresh) * (1.0 - 0.45 * vRock.x) * (1.0 - 0.5 * ebSt.z * ebNear), vStone.z);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.4, 0.385, 0.35), ebSt.y * 0.55 * ebNear);`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         // soil: patchy where it is thin, solid earth where it is thick
@@ -1020,6 +1022,8 @@ export function stoneLook(): StoneLook {
         // dull stone never outshines the sun on snow, and is never without a colour
         gl_FragColor.rgb = gl_FragColor.r + gl_FragColor.g + gl_FragColor.b < 12.0 ? gl_FragColor.rgb : diffuseColor.rgb;`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        // worn and damp in some places, open and dry in others
+        roughnessFactor = clamp(roughnessFactor * (0.74 + 0.5 * smoothstep(0.2, 0.6, lum * 0.6 + wide * 0.4)), 0.05, 1.0);
         roughnessFactor = mix(roughnessFactor, ${g3(STONE_SHADE.quartz)}, ebSt.y * ebNear * ebBare);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         if (!(dot(normal, normal) > 0.25)) normal = up;
