@@ -50,6 +50,12 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+### 23 Dec 2026: Instant Rematch, elemental mastery, daily bounties and rewards (`src/progression/`)
+
+- The end screen's button is now Instant Rematch: the same match again on the field that stands, in under 3 s (setup measured at 0.1-0.4 s in the software renderer, then one beat of the count; Duel and Trial keep their own 2.2 s "Round 1"). Restart in the pause menu still goes through the loading screen.
+- Mastery XP and ranks per element, win streaks, style XP (3-hit combos, flips, parries / blocks, signature moves; capped per match), three bounties a local day, Mastery Coins, four rewards in the character designer. The first finished match pays 60 coins, the price of Golden Trim. The Grandmaster Crest costs 500, or is free once an element is Grandmaster.
+- **Not checked on a real phone.** The account's transfer code does not carry the progression yet; Online 1v1 does not count.
+
 ### 23 Dec 2026: bodies with weight (locomotion physics, lean, landings, feet, blends)
 
 - `move.ts` `groundVel`: hard off the mark and easing into the top speed, a brake that bites first and lets go softly, turns under ~110 degrees run as arcs that keep their speed (a sprinting right-angle turn dipped from 6.9 to 4.9 m/s, now to 6.2). The times in `move-feel.ts` did not change. Flip, dodge, dash and flight rules untouched.

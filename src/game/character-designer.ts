@@ -11,6 +11,8 @@ import { itemsOf } from './forge-gear.ts'
 import { gearInfo, wearGear } from './gear.ts'
 import type { MotionStage } from './motion-stage.ts'
 import type { RoleId } from './motion-roles.ts'
+import { progression } from '../progression/index.ts'
+import { mountRewards } from '../progression/rewards-panel.ts'
 
 /** what "Strike a move" shows, one after the other */
 const MOVES: Record<ElementId, readonly RoleId[]> = {
@@ -173,6 +175,9 @@ export function openDesigner(o: { stage: MotionStage; el: ElementId; worn?: stri
   table.add(plinth, rim)
   scene.add(table)
 
+  // the rewards of the progression: their row in the panel, and how they look on the fighter
+  const rewards = mountRewards(overlay, table, () => el, progression.designer())
+
   // ---- the fighter: one body per element and outfit file, kept while the designer is open
   interface Doll {
     cap: Captain
@@ -244,6 +249,7 @@ export function openDesigner(o: { stage: MotionStage; el: ElementId; worn?: stri
     const arms = d.gauntlets === 'own' && armsOf(d) !== 'own' ? ` Comes with ${armsOf(d) === 'kote' ? 'samurai kote' : 'forged bracers'}.` : ''
     q('[data-note]').textContent = OUTFITS.find((x) => x.id === d.outfit)!.note + arms
     q<HTMLButtonElement>('[data-do="reset"]').disabled = isPlain(d)
+    rewards.paint()
   }
   function choose(d: CharacterDesign): void {
     const was = getDesign(el)
@@ -320,6 +326,7 @@ export function openDesigner(o: { stage: MotionStage; el: ElementId; worn?: stri
       doll.cap.animator.update(dt, doll.state)
       doll.cap.lod.set(coarse ? 1 : 0)
     }
+    rewards.frame(dt, doll?.cap.root ?? null)
     table.rotation.y = yaw
     // near: the face; far: head to foot (further off where the picture is narrow)
     const k = Math.min(1, Math.max(0, (zoom - VIEW.near) / (VIEW.start - VIEW.near)))
@@ -384,6 +391,7 @@ export function openDesigner(o: { stage: MotionStage; el: ElementId; worn?: stri
       wearGear(x.cap, plainDesign(), el)
       x.cap.root.removeFromParent()
     })
+    rewards.dispose()
     plinth.geometry.dispose()
     rim.geometry.dispose()
     scene.environment?.dispose()

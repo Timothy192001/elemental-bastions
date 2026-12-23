@@ -16,6 +16,7 @@ import type { Difficulty } from './bot-skill.ts'
 import type { MoveState } from './move.ts'
 import { BENDING, armoured, followNow, guardTakes, guarding, hudState, press, struck, untouchable, type BendCtx, type BendState, type PlanBook } from './bending.ts'
 import { BEND_FOLLOW } from './bending-follow.ts'
+import { progression } from '../progression/index.ts'
 import { BEND_MOVES, BEND_KITS, clipAt, isRide, kitFor, stancesOf, type BendKitId, type BendMoveId, type BendPlan, type BendStance } from './bending-moves.ts'
 import { clearBendWorld, coverBetween, groundPound, heightNow, hurtCover, isCover, keepOut, meltPrison, newBendWorld, stepBendWorld, stopMove, type BendBody, type BendEl, type BendHit, type BendSource, type BendWorld, type ThingKind } from './bending-world.ts'
 import { FIGHT, aimYaw, askedMove, carryFighter, guardBlow, guardCovers, hopRide, newBendFighter, newCarry, resetBendFighter, stepFighter, strideNow, takeBlow, type BendCarry, type BendFighter, type BlowEffect } from './bending-fight.ts'
@@ -507,6 +508,7 @@ export class BendRunner {
     if (!live) b.immune = true // nothing that is still in the air counts any more
     if (out.started && stick) {
       this.stats.thrown++
+      if (BEND_MOVES[out.started].cost >= 25) progression.signature()
       this.casts[out.started] = (this.casts[out.started] ?? 0) + 1
     }
     if (w.jump) hopRide(s.f)
