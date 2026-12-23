@@ -168,7 +168,7 @@ function remember(cache, req, res) {
 self.addEventListener('fetch', (event) => {
   const req = event.request
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return
-  // video (the loading screen's trailer) is fetched in ranges; Safari will not play a whole-file answer to a range
+  // video (the loading screen's film) is fetched in ranges; Safari will not play a whole-file answer to a range
   // request, so it goes straight to the network (and the browser's own cache)
   if (/\.(mp4|webm)$/.test(new URL(req.url).pathname)) return
   const isPage = req.mode === 'navigate'

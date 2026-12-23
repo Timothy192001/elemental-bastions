@@ -70,6 +70,22 @@ function glb(o: { bones?: readonly string[]; clips?: readonly string[]; skin?: b
   assert.deepEqual(drop(b('fire_samurai.glb', 'device')).characters.map((c) => [c.id, c.tier]), [['fire-samurai', 'samurai']])
 }
 
+// ---- the character designer's gauntlets and accessories: worn by somebody, nobody by themselves ----
+{
+  const m = {
+    characters: [{ id: 'fire', name: 'Fire', file: 'fighters/fire.glb', bends: ['fire'], outfits: { samurai: { parts: ['Skin', 'Eyes'] } } }],
+    outfits: { robe: ['Skin', 'Eyes', 'Hair'], samurai: { fire: 'fighters/fire_samurai.glb' } },
+    gear: { items: { kote: { name: 'Samurai Kote', slot: 'arms', hides: ['Bracers'] } }, files: { fire: 'gear/fire_gear.glb' } },
+  }
+  assert.deepEqual(manifestOf([notes('animation-manifest.json', m)])?.clips ?? [], [], 'parts of an outfit are not clips')
+  const b = (path: string, from?: DropFile['from']) => file(path, info('body'), from)
+  const d = drop(notes('animation-manifest.json', m), b('gear/fire_gear.glb'), b('gear/V68-gear.glb'), b('fighters/fire.glb'), b('fighters/fire_battle_gear.glb'))
+  assert.deepEqual(d.gear.map((g) => [g.of, g.file.path]), [['fire', 'gear/fire_gear.glb'], ['v68', 'gear/V68-gear.glb']])
+  assert.deepEqual(d.characters.map((c) => [c.id, c.tier]).filter(([id]) => String(id).startsWith('fire')), [['fire', undefined], ['fire-battlegear', 'battlegear']], 'battlegear is an outfit, not gear')
+  assert.ok(!d.characters.some((c) => c.files.some((f) => /_gear|-gear/.test(f.path) && f.path.startsWith('gear/'))))
+  assert.deepEqual(drop(b('fire_gear.glb', 'device')).characters, [], 'picked on this device it is no new V68')
+}
+
 // ---- who is who ----
 const manifest = {
   characters: [{ id: 'v68', name: 'V68', file: 'characters/V68_hooded.glb', bends: ['earth', 'stone', 'water', 'ice'] }, { id: 'fire', name: 'Hale', file: 'characters/fire.glb', bends: ['fire'] }],

@@ -3,6 +3,8 @@
 // through window.lab:
 //   await lab.body('earth')                    a Trial captain ('fire', 'water', 'air' too; 'old:earth' the plain ones)
 //   await lab.body('v68')                      the drop-in character (public/models/V68.glb, or what the script serves)
+//   await lab.body('robe_earth')               a fighter of the export ('robe_stone', 'robe_fire' ... too)
+//   lab.jolts('earth', 'flip.front')           how evenly each part turns in a driven run
 //   lab.sheet([{ body: 'earth', script: 'stop' }])              a contact sheet (JPEG data URL) of a scripted run
 //   lab.sheet([{ body: 'earth', clip: 'earth.wall', times: [0, 0.2, 0.4] }])   a role or a clip straight from the library
 //   lab.gauge('earth', 'jog.f')                planted feet in a run: how far they slide and sink
@@ -97,10 +99,13 @@ async function makeDoll(key: string): Promise<Doll> {
   if (has) return has
   await loadBendPack()
   let cap: Captain | null
-  if (key.startsWith('v68')) {
-    await forgeReady('v68')
-    cap = forgeBody('v68')
-    if (!cap) throw new Error(`no V68: ${JSON.stringify(forgeStatus())}`)
+  // a character of its own: v68, or one of the exported fighters (`robe_earth`, `robe_stone` ...: models/forge/fighters)
+  const own = key.startsWith('v68') ? 'v68' : key.startsWith('robe_') ? key.slice(5) : null
+  if (own) {
+    await loadForge()
+    await forgeReady(own)
+    cap = forgeBody(own)
+    if (!cap) throw new Error(`no ${own}: ${JSON.stringify(forgeStatus())}`)
   } else {
     const old = key.startsWith('old:')
     useTrialLook(!old)
@@ -111,7 +116,7 @@ async function makeDoll(key: string): Promise<Doll> {
   // the game's own clips for everyone, and what character-forge brought for this one
   shelf ??= await gameShelf()
   await loadForge()
-  const id = key.startsWith('v68') ? 'v68' : null
+  const id = own
   await forgeReady(id)
   const drive = wearMotion(cap, shelf!, { id, sources: forgeSources(id), manifest: forgeManifest(id) })!
   const root = new THREE.Group()
@@ -191,6 +196,11 @@ const SCRIPTS: Record<string, Script> = {
   knockback: { beats: [{ s: 0.8, ready: 1 }, { s: 1.6, do: { kind: 'knockback' } }], times: [0.85, 0.95, 1.05, 1.2, 1.4, 1.7, 2.1], view: 'left' },
   jump: { beats: [{ s: 0.6 }, { s: 2, jump: true }], times: [0.62, 0.7, 0.8, 0.95, 1.1, 1.25, 1.35, 1.45, 1.6, 1.9], view: 'left' },
   'run.jump': { beats: [{ s: 0.6 }, { s: 0.9, go: [0, 1] }, { s: 1.6, jump: true }], times: [1.45, 1.55, 1.65, 1.8, 1.95, 2.1, 2.2, 2.3, 2.5], view: 'left' },
+  // the third jump, each way (for `!drive`: the captain turns the body over); the flip begins at 1.4 s
+  ...Object.fromEntries(([['front', 0, 1], ['back', 0, -1], ['left', 1, 0], ['right', -1, 0]] as const).map(([w, l, f]): [string, Script] => [
+    `flip.${w}`,
+    { beats: [{ s: 0.6 }, { s: 0.3, go: [l, f] }, { s: 0.3, jump: true }, { s: 0.2, jump: true }, { s: 1.6, jump: true }], times: [1.42, 1.47, 1.52, 1.57, 1.62, 1.68, 1.74, 1.8, 1.88, 1.96, 2.06, 2.12, 2.18, 2.24, 2.3, 2.4], view: f ? 'left' : 'front' },
+  ])),
   guard: { beats: [{ s: 0.6, ready: 1 }, { s: 0.7, guard: true }, { s: 0.7, do: { kind: 'blocked', side: 'front', strength: 1 } }, { s: 0.6, guard: false }], times: [0.6, 0.7, 0.85, 1.25, 1.35, 1.45, 1.7, 2.2] },
   dodge: { beats: [{ s: 0.6, ready: 1 }, { s: 1.4, do: { kind: 'evade', role: 'dodge.spin' } }], times: [0.62, 0.7, 0.8, 0.95, 1.1, 1.3, 1.6], view: 'three' },
   dash: { beats: [{ s: 0.6, ready: 1 }, { s: 1.2, do: { kind: 'evade', role: 'dash.f', seconds: 0.35 } }], times: [0.62, 0.7, 0.8, 0.95, 1.1, 1.3, 1.6], view: 'left' },
@@ -277,6 +287,7 @@ function tick(d: Doll, r: Run, b: Beat, first: boolean, driven: boolean): void {
     state.jumped = r.mv.jumped
     state.doubleJumped = r.mv.doubleJumped
     state.flipped = r.mv.flipped
+    state.flipDir = r.mv.flipDir
     state.landed = r.mv.landed
     state.landImpact = r.mv.landImpact
     state.landKind = r.mv.landKind
@@ -380,6 +391,12 @@ function cell(d: Doll, w: number, h: number, col: number, row: number, view: str
   g.fillText(label, col * w + 4, row * h + 13)
 }
 
+/** How far a knee is bent, degrees. */
+function kneeBend(d: Doll, side: 'l' | 'r'): number {
+  const [a, b, c] = ['thigh', 'calf', 'foot'].map((n) => d.cap.root.getObjectByName(`${n}_${side}`)!.getWorldPosition(new THREE.Vector3()))
+  return Math.round(THREE.MathUtils.radToDeg(c.sub(b).angleTo(b.sub(a))))
+}
+
 const lab = {
   errors,
   ready: false,
@@ -444,7 +461,11 @@ const lab = {
           const s = d.body.graph.state
           if (states[states.length - 1] !== s) states.push(s)
           while (i < times.length && r.t >= times[i] - 1e-6) {
-            cell(d, w, h, i, n, view, `${i === 0 ? `${title} ` : ''}${times[i].toFixed(2)} ${s}`, dist, d.root.position)
+            if (/^flip/.test(title)) {
+              // (in the air the camera goes along; the bend of each knee in degrees)
+              const { x, y, z } = d.root.position
+              cell(d, w, h, i, n, view, `${i === 0 ? `${title} ` : ''}${times[i].toFixed(2)}  knees ${kneeBend(d, 'l')} ${kneeBend(d, 'r')}`, dist, { x, y: y / 0.6, z })
+            } else cell(d, w, h, i, n, view, `${i === 0 ? `${title} ` : ''}${times[i].toFixed(2)} ${s}`, dist, d.root.position)
             i++
           }
         },
@@ -453,6 +474,36 @@ const lab = {
       said.push(`${row.body} ${title}: ${states.join(' > ')}`)
     })
     return { url: sheetCanvas.toDataURL('image/jpeg', 0.86), said }
+  },
+  /** How evenly each part turns in a driven run: its quickest turn in one tick and the biggest change of that from one tick
+   *  to the next (degrees), and when. A pop shows as a change as big as the turn itself. */
+  jolts(key: string, script: string, from = 0, to = 99) {
+    const d = dolls.get(key)!
+    const names = ['pelvis', 'spine_03', 'Head', 'upperarm_l', 'lowerarm_l', 'upperarm_r', 'lowerarm_r', 'thigh_l', 'calf_l', 'foot_l', 'thigh_r', 'calf_r', 'foot_r']
+    const bones = names.map((n) => d.cap.root.getObjectByName(n)!)
+    const was = bones.map(() => new THREE.Quaternion())
+    const turned = bones.map(() => new THREE.Vector3())
+    const out: Record<string, { turn: number; change: number; at: number }> = {}
+    let n = 0
+    play(d, SCRIPTS[script].beats, (r) => {
+      d.root.updateWorldMatrix(true, true)
+      bones.forEach((b, i) => {
+        const q = b.getWorldQuaternion(new THREE.Quaternion())
+        const t = q.clone().multiply(was[i].invert())
+        if (t.w < 0) t.set(-t.x, -t.y, -t.z, -t.w)
+        const v = new THREE.Vector3(t.x, t.y, t.z).setLength((2 * Math.acos(Math.min(1, t.w)) * 180) / Math.PI)
+        const o = (out[names[i]] ??= { turn: 0, change: 0, at: 0 })
+        const change = v.distanceTo(turned[i])
+        if (n > 1 && r.t >= from && r.t <= to) {
+          o.turn = Math.max(o.turn, Math.round(v.length()))
+          if (change > o.change) Object.assign(o, { change: Math.round(change), at: +r.t.toFixed(2) })
+        }
+        was[i].copy(q)
+        turned[i].copy(v)
+      })
+      n++
+    }, true)
+    return out
   },
   /** The planted feet of a run: a foot counts as down while its ball is within 2.5 cm of where it rests; then it should not slide. */
   gauge(key: string, script: string | Beat[], driven = false) {

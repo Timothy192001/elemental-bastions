@@ -1,15 +1,17 @@
 // Dev-only: the character designer's armour, gauntlets and accessories (src/game/gear.ts) on every exported fighter, in
 // contact sheets. Not in the build. Driven by tools/shots/gear-lab.cjs through window.lab:
-//   await lab.load('fire')                                     earth, stone, water, fire, air
+//   await lab.load('fire')                                     earth, stone, water, fire, air, with outfit files and gear
+//   lab.built = true                                           what is worn while those files are not there
 //   lab.sheet([{ body: 'fire', design: { outfit: 'samurai' }, view: 'front', t: 0.5, look: 'run' }], cols)   a JPEG
 //   lab.info('fire')                                           triangles, meshes, what is taken off
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
-import { buildBody, freshBody } from '../../src/game/bending-body.ts'
+import { buildBody, buildKit, freshBody } from '../../src/game/bending-body.ts'
 import { MotionStage } from '../../src/game/motion-stage.ts'
-import { lodsReady, makeCaptainState, type Captain } from '../../src/game/captain.ts'
+import { harmonizeCaptain, lodsReady, makeCaptainState, type Captain } from '../../src/game/captain.ts'
 import { normalizeDesign } from '../../src/game/character-design.ts'
 import type { ElementId } from '../../src/game/elements.ts'
+import type { GearKit } from '../../src/game/forge-gear.ts'
 import { gearInfo, wearGear } from '../../src/game/gear.ts'
 
 const W = 420, H = 620
@@ -35,6 +37,9 @@ scene.add(floor)
 const camera = new THREE.PerspectiveCamera(26, W / H, 0.1, 60)
 const stage = new MotionStage({} as never)
 const caps = new Map<string, Captain>()
+const kits = new Map<string, GearKit | null>()
+
+let shown: Captain | null = null
 
 const VIEWS: Record<string, [number, number, number, number]> = {
   // angle, height looked at, distance, camera height
@@ -50,21 +55,30 @@ interface Shot {
   el?: ElementId | 'black'
 }
 const lab = {
+  built: false,
   async load(id: string): Promise<string> {
-    const bytes = await (await fetch(`/models/forge/fighters/${id}.glb`)).arrayBuffer()
-    const [s, made] = await buildBody(bytes, 'site')
-    if (!made) return s.note
-    const cap = freshBody(made, (id === 'stone' ? 'earth' : id) as ElementId)
-    scene.add(cap.root)
-    cap.root.visible = false
-    caps.set(id, cap)
-    await lodsReady(cap.root)
-    await stage.posed(cap)
-    return 'ok'
+    for (const file of [id, `${id}_battlegear`, `${id}_samurai`]) {
+      const bytes = await (await fetch(`/models/forge/fighters/${file}.glb`)).arrayBuffer()
+      const [s, made] = await buildBody(bytes, 'site')
+      if (!made) return `${file}: ${s.note}`
+      const cap = freshBody(made, (id === 'stone' ? 'earth' : id) as ElementId)
+      scene.add(cap.root)
+      cap.root.visible = false
+      caps.set(file, cap)
+      await lodsReady(cap.root)
+      await stage.posed(cap)
+    }
+    const kit = await buildKit(await (await fetch(`/models/forge/gear/${id}_gear.glb`)).arrayBuffer())
+    kits.set(id, kit)
+    return kit ? 'ok' : `${id}: no gear`
   },
   put(s: Shot): Captain {
-    const cap = caps.get(s.body)!
-    wearGear(cap, normalizeDesign(s.design), s.el ?? ((s.body === 'stone' ? 'earth' : s.body) as ElementId))
+    const d = normalizeDesign(s.design)
+    const file = !lab.built && d.outfit !== 'robes'
+    const cap = caps.get(file ? `${s.body}_${d.outfit}` : s.body)!
+    shown = cap
+    wearGear(cap, d, s.el ?? ((s.body === 'stone' ? 'earth' : s.body) as ElementId), { plates: !file, kit: lab.built ? null : kits.get(s.body) })
+    if (s.el === 'black') harmonizeCaptain(cap, 'earth')
     for (const c of caps.values()) c.root.visible = c === cap
     const st = makeCaptainState()
     if (s.look === 'run') Object.assign(st, { speed: 6 })
@@ -90,6 +104,6 @@ const lab = {
     })
     return out.toDataURL('image/jpeg', 0.9)
   },
-  info: (id: string) => gearInfo(caps.get(id)),
+  info: () => gearInfo(shown),
 }
 ;(window as unknown as { lab: typeof lab }).lab = lab

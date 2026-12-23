@@ -103,7 +103,15 @@ const P = new THREE.Vector3()
 const S = new THREE.Vector3()
 
 /** The swinging twins of one body. */
+/** A body going over in a flip: the axis (world), how fast (rad/s; 0 = it does not), how upright it is (1 .. -1 = on its head). */
+export interface ClothFlip {
+  axis: THREE.Vector3
+  rate: number
+  up: number
+}
+
 export class ClothRig {
+  private yaw = 0
   private readonly swing = new ClothSwing(Math.random() * 20)
   private readonly twins: Twin[]
   private readonly hips: THREE.Object3D
@@ -128,26 +136,31 @@ export class ClothRig {
   }
 
   /** After the body is posed; its world matrices must be current. `air`: past the body in the world (m/s). */
-  update(dt: number, air: THREE.Vector3): void {
+  update(dt: number, air: THREE.Vector3, flip?: ClothFlip): void {
     const e = this.hips.matrixWorld.elements
     const l = this.thighs[0].matrixWorld.elements
     const r = this.thighs[1].matrixWorld.elements
     // left is +x of the figure: the way it faces is a quarter turn on from there
-    const yaw = Math.atan2(-(l[14] - r[14]), l[12] - r[12])
+    // (not while it goes over: on its head left is right, and the way it faces has not changed)
+    const over = !!flip && flip.rate !== 0
+    if (!over) this.yaw = Math.atan2(-(l[14] - r[14]), l[12] - r[12])
+    const yaw = this.yaw
     const s = this.swing
-    s.update(dt, e[12], e[13], e[14], yaw, air.x, air.z)
+    s.update(dt, e[12], e[13], e[14], yaw, air.x, air.z, over ? flip.rate : 0)
+    const up = over ? flip.up : 1
     const cos = Math.cos(yaw)
     const sin = Math.sin(yaw)
     for (const t of this.twins) {
       const own = t.kind === 'sash' ? s.sash : s.skirt
       const open = s.open.x * t.side
       // hanging down, it swings toward (x, z): a turn about the level line across that
-      const x = own.x.x + cos * open
-      const z = own.z.x - sin * open
+      const x = (own.x.x + cos * open) * up
+      const z = (own.z.x - sin * open) * up
       const a = Math.hypot(x, z)
       t.bone.parent!.matrixWorld.decompose(P, TURN, S)
       SWING.setFromAxisAngle(UP, s.late.x * (t.kind === 'sash' ? 1.3 : 1))
       if (a > 1e-5) SWING.premultiply(ABOUT.setFromAxisAngle(AXIS.set(-z / a, 0, x / a), a))
+      if (flip && Math.abs(s.whip.x) > 1e-4) SWING.premultiply(ABOUT.setFromAxisAngle(flip.axis, s.whip.x * (t.kind === 'sash' ? 1.4 : 1)))
       // the same turn, seen from the bone it hangs on
       t.bone.quaternion.copy(TURN).invert().multiply(SWING).multiply(TURN)
       t.bone.updateMatrix()

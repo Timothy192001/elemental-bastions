@@ -86,7 +86,7 @@ Tips:
 - `phone-perf.cjs`: frame times on an emulated phone while big moves fly, and what the frame budget did (tier, step, particle share). Software drawing: compare builds with it (`ROOT`), do not read it as a phone's speed. Env `SCENES=clash,war`, `EL`, `FOE`, `QUALITY`, `SECONDS`, `VIEW`, `DPR`, `SHOTS`, `OUT`. One at a time.
 - `phone-soak.cjs`: laps of the same matches, PASS / FAIL: WebGL buffers, textures, shader programs, scene objects, heap and page elements come back to what they were a lap before. Env `LAPS` (3 at least), `MATCHES`, `QUALITY`, `ROOT`, `PORT`.
 - `customize.cjs`: the character designer and the move pages in the built game with real clicks or touches, PASS / FAIL. `PART=menu` (designer, saved after a reload, Settings' Moves tab), `fight` (gear worn, the page's five buttons, Switch Set, the pause menu's designer), `modes` (every mode). Env `PHONE=1`, `EL`, `MODES`, `BENDER`, `PORT`, `ROOT`, `SHOTS`. A part takes a few minutes with software WebGL: run them side by side.
-- `gear-lab.cjs`: outfits, gauntlets and accessories on every body, from the dev server. Env `BODIES`, `SET=outfits|arms|extras|run`, `OUT`, `PORT`.
+- `gear-lab.cjs`: outfits, gauntlets and accessories on every body, from the dev server. Env `BODIES`, `SET=outfits|arms|extras|run|kit|black`, `BUILT=1` (without the outfit and gear files), `OUT`, `PORT`.
 - `pillar.cjs`: Earth's jump pillar frame by frame (`SHOTS`) and its cap under 14 s of mashing. Env `MODE`, `QUALITY`, `NEAR`, `PORT`.
 - Scripts from before 23 Dec that press the older kit (kit, sig, tech, art, fire, water, ...) call the hook `openBending(false)` first.
 - `online.cjs`: Online 1v1 between a computer and a phone page (`npm run server` and `npm run dev` first): own-element buttons, a jump seen by both. Env `PORT`, `A`, `B`, `SHOTS`.
@@ -101,3 +101,7 @@ Tips:
   `SHOTS=<folder>`): the double-arm slam, the fissure on its way, and PASS / FAIL for the hit, the clip and no errors.
 - `bot-fight.cjs`: what the bots do about the player's bending (against `dist/`), counted at two levels: `MODES=duel,siege EL=earth
   FOE=air LEVELS=recruit,master SECONDS=30`. `setup-skill.cjs`: the four enemy skill levels fit in every mode's setup (`npm start` first).
+- `showcase.cjs [shot,shot...]`: films the loading screen's shots in the built game (`OUT=<dir>`; `EVERY=6 SIZE=640x360`
+  for a quick look), then `showcase-cut.sh <dir>` makes `public/loading/` from them.
+- `title-lift.cjs`: the loading screen opening onto the menu and a match, at fixed moments (`OUT=<dir>`,
+  `VIEW=844x390`), with PASS / FAIL for the bar, the title and input.

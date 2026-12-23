@@ -47,7 +47,7 @@ export const GRAPH = {
   /** hips turned toward the way a figure runs while its chest stays on the foe: sideways this much (radians), running
    *  backward its back this much, changing over past these angles from straight ahead; how quickly. A cast that turns
    *  the chest further than `twist` against them takes them along, to `most` */
-  hips: { side: 0.6, back: 0.42, swap: [1.75, 2], ease: 0.12, twist: 0.85, most: 0.95 },
+  hips: { side: 0.6, back: 0.42, swap: [1.75, 2], ease: 0.12, twist: 0.7, most: 0.95 },
   /** a figure carried faster than the second (m/s) gives its legs back wholly, slower than the first not at all */
   carried: { from: 0.35, to: 1.3, ease: 0.1 },
   /** lean into a change of speed (radians per m/s of it, at most) and into a turn (per m/s and rad/s), and how quickly */
@@ -414,6 +414,12 @@ class Graph implements FullGraph {
         break
       }
       case 'jump': {
+        if (e.flip && this.air) {
+          // the body turns over by itself (captain.ts, flip-arc.ts): begun again under it, the jump would only tug at the arms
+          this.way.on = false
+          if (this.act.on && this.actKind !== 'die') this.act.on = false
+          break
+        }
         // (a water bender's second jump rides up a column of water, where an export has that clip)
         const col = e.again && !e.flip && (this.bend === 'water' || this.bend === 'ice') ? lib.extra('water.column') : null
         const m = col ?? lib.get('jump')
@@ -1174,7 +1180,8 @@ class Graph implements FullGraph {
       const twist = wrap(this.chest - this.hip.x) + this.hip.x - to
       if (Math.abs(twist) > H.twist) to = clamp(to + Math.sign(twist) * (Math.abs(twist) - H.twist), -H.most, H.most)
     }
-    springTo(this.hip, to, H.ease, h)
+    // (a strike is short: hips that come after it too late leave the chest off its line)
+    springTo(this.hip, to, this.over.on ? H.ease * 0.6 : H.ease, h)
   }
 
   /** Everything the graph times itself moves on. */

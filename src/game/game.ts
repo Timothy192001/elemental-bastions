@@ -88,7 +88,7 @@ import { PostFX } from './post.ts'
 import { openProgress, recordEvent } from './progress.ts'
 import { sphereSeen, stepFade } from './lod.ts'
 import { makeAccountCard, recordMatch } from './account-panel.ts'
-import { getDesign, normalizeDesign, plainDesign, setDesign, type OutfitTier } from './character-design.ts'
+import { getDesign, isPlain, normalizeDesign, plainDesign, setDesign, type OutfitTier } from './character-design.ts'
 import { designerInfo, designerOpen, makeDesignerCard, openDesigner } from './character-designer.ts'
 import { gearInfo, wearGear } from './gear.ts'
 import { assaultBestLine, levelFor, standBestLine } from './account.ts'
@@ -373,7 +373,7 @@ import {
 import { DEFAULT_MAP, arenaHeart, currentMap, fortressHeart, getMap, mapList, normalizeMap, registerMap, useMap, type MapDef } from './maps.ts'
 import { HOLLOW_CITADEL, MAP_DEFS, mapFromQuery } from './map-defs.ts'
 import { bootStage, liftLoad, loadingUp, matchStage, showMatchLoad } from './loading-screen.ts'
-import { LOAD, captainsFor, settleWaited, settled } from './load-plan.ts'
+import { BOOT_ORDER, LOAD, captainsFor, settleWaited, settled, stageShare } from './load-plan.ts'
 import { wearing } from './samurai.ts'
 import { ARENA, arenaGates, arenaSpawn, arenaWay, type ArenaDef } from './arena.ts'
 import { BACKDROP_FAR, FAR_LOOK } from './backdrop.ts'
@@ -2713,18 +2713,49 @@ export class Game {
     openDesigner({
       stage: this.motion,
       el: this.phase === 'menu' ? this.setupFor : this.element,
+      worn: this.playerWears(),
       onClose: () => {
-        if (this.phase !== 'menu') {
-          this.dressPlayer()
-          void this.compileQuiet()
-        }
+        if (this.phase !== 'menu') void this.changeClothes()
         back?.()
       },
     })
   }
 
+  /** The exported character the player's body is, or null. */
+  private playerWears(): string | null {
+    const cap = this.player()?.figure.anim
+    return cap ? this.motion.whose(cap) : null
+  }
+
+  /** In a running match: another outfit that is a body of its own is put on as soon as it is in; everything else at once. */
+  private async changeClothes(): Promise<void> {
+    const p = this.player()
+    const old = p?.figure.anim
+    if (!p || !old) return
+    const tier = getDesign(p.faction).outfit
+    const who = this.mode.id === 'trial2' ? 'player' : 'trial'
+    const file = this.motion.on ? this.motion.outfit(p.faction, tier, who) : null
+    const want = this.motion.on ? (file ?? this.motion.character(p.faction, who)) : null
+    if (want !== null && want !== this.playerWears()) {
+      await this.motion.ready([want], () => new Promise<void>((r) => requestAnimationFrame(() => r())), 5)
+      // (the match ended, or another outfit was picked, while it came)
+      if (this.player() !== p || p.figure.anim !== old || getDesign(p.faction).outfit !== tier) return
+      const cap = this.motion.body(want, p.faction)
+      if (cap) {
+        old.root.removeFromParent()
+        p.figure.owned = p.figure.owned.filter((m) => m !== old.material)
+        wearCaptain(p.figure, cap)
+        this.dressPlayer(file ? tier : null)
+        await this.compileQuiet()
+        return
+      }
+    }
+    this.dressPlayer()
+    await this.compileQuiet()
+  }
+
   /** The player's fighter as designed for its element (nobody else wears it). `file`: the outfit file its body is. */
-  private dressPlayer(file?: OutfitTier | null): void {
+  private dressPlayer(file?: OutfitTier | null, late = true): void {
     const p = this.player()
     const cap = p?.figure.anim
     if (this.dressed && this.dressed.cap !== cap) {
@@ -2732,10 +2763,20 @@ export class Game {
       this.dressed = null
     }
     if (!p || !cap) return
-    file ??= this.dressed?.file ?? null
+    if (file === undefined) file = this.dressed?.file ?? null
     this.dressed = { cap, file }
-    // (another outfit's file is another body: that one comes with the next match)
-    wearGear(cap, getDesign(p.faction), this.harmonist ? 'black' : p.faction, { plates: !file })
+    const d = getDesign(p.faction)
+    // (an outfit of its own whose file did not come: the body keeps the one it has, under built plates if that is the robes)
+    const kit = this.motion.gearNow(cap)
+    wearGear(cap, d, this.harmonist ? 'black' : p.faction, { plates: !file, kit })
+    // character-forge's gauntlets and accessories are still on their way: built ones until they are in
+    if (!kit && late) {
+      void this.motion.gear(this.motion.whose(cap), d).then((come) => {
+        if (!come || this.player()?.figure.anim !== cap) return
+        this.dressPlayer(undefined, false)
+        void this.compileQuiet()
+      })
+    }
   }
 
   private showCount(label: string): void {
@@ -14900,7 +14941,8 @@ export class Game {
     // freeze at its first use.
     const look = trialLook()
     try {
-      await wait(800)
+      // (the menu is under the loading screen on the first load: only without it does it need a moment to itself)
+      await wait(loadingUp() ? 0 : 800)
       let k = 0
       for (const id of ORDER) {
         await preloadCaptain(id)
@@ -14983,6 +15025,13 @@ export class Game {
       this.warmAt('done', 0)
       // everybody's movements worked out a little at a time, behind the menu
       if (this.forged()) await this.motion.ready(ORDER.map((id) => this.motion.character(id, 'trial')), () => frames(1), 5)
+      // and what the player's own fighter was dressed in last time
+      const mine = this.setupPanel?.side ?? this.setupFor
+      if (this.forged() && !isPlain(getDesign(mine))) {
+        const outfit = this.motion.outfit(mine, getDesign(mine).outfit, 'trial')
+        if (outfit) await this.motion.ready([outfit], () => frames(1), 5)
+        await this.motion.gear(outfit ?? this.motion.character(mine, 'trial'), getDesign(mine))
+      }
       if (this.wantsLegion()) await this.warmLegion()
     } catch {
       /* warming is only a head start */
@@ -15010,7 +15059,8 @@ export class Game {
   private warmAt(stage: 'captains' | 'shaders' | 'crowd' | 'moves' | 'done', inner: number): void {
     this.warmStage = stage
     this.warmInner = inner
-    if (this.phase === 'menu' && loadingUp()) bootStage(stage, inner)
+    // (a match started meanwhile has its own stages on the bar, this among them)
+    if (this.phase === 'menu' && !this.launching && loadingUp()) bootStage(stage, inner)
   }
 
   private warmDone(): boolean {
@@ -15050,7 +15100,7 @@ export class Game {
     const s = normalizeSetup(setup, id)
     let capped = false
     try {
-      await showMatchLoad(getMap(normalizeMap(s.map ?? DEFAULT_MAP)).name, getMode(s.mode).name)
+      await showMatchLoad(getMap(normalizeMap(s.map ?? DEFAULT_MAP)).name, getMode(s.mode).name, id)
       // the field (a new map builds in one long step; the screen keeps moving on CSS)
       this.loadMap(s.map ?? DEFAULT_MAP)
       await this.compileQuiet()
@@ -15061,7 +15111,7 @@ export class Game {
       const w0 = performance.now()
       const enough = () => this.warmDone() || (isDuelMode(s.mode) && this.warmMoves)
       while (!enough() && performance.now() - w0 < LOAD.warmCap * 1000) {
-        matchStage('warm', Math.min(0.95, (performance.now() - w0) / (LOAD.warmCap * 1000)))
+        matchStage('warm', stageShare(LOAD.boot, BOOT_ORDER, this.warmStage, this.warmInner))
         await this.sleep(100)
       }
       if (!enough()) capped = true
@@ -15078,6 +15128,7 @@ export class Game {
       let got = 0
       await Promise.all(need.map((e) => preloadCaptain(e).then(() => matchStage('captains', ++got / need.length))))
       mark('captains')
+      matchStage('forms')
       if (s.mode === 'trial2') {
         // the bending clips, and the character dropped into the game
         await Promise.race([this.preloadBending(), this.sleep(LOAD.warmCap * 1000)])
@@ -15085,6 +15136,7 @@ export class Game {
       // the shapes of the bending moves (every mode has them; the menu warm-up has usually done this already)
       await this.makeBending().warm(this.renderer, this.scene, this.camera)
       mark('bending')
+      matchStage('forms', 0.4)
       // the exported characters this match wears, and every clip of the motion library worked out for them
       if (s.mode !== 'trial2') {
         await Promise.race([this.preloadBending(false), this.sleep(LOAD.warmCap * 1000)])
@@ -15094,11 +15146,12 @@ export class Game {
         const all = s.mode === 'trial2' ? this.bendWear(id, need.find((e) => e !== id)) : need.map((e) => this.motion.character(e, 'trial'))
         const outfit = this.motion.outfit(id, getDesign(id).outfit, s.mode === 'trial2' ? 'player' : 'trial')
         if (outfit) all.push(outfit)
+        const gear = this.motion.gear(outfit ?? this.motion.character(id, s.mode === 'trial2' ? 'player' : 'trial'), getDesign(id))
         const breath = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
         // (nothing is drawn under the screen meanwhile: the clips are done in half the time)
         this.compiling++
         try {
-          await Promise.race([this.motion.ready(all, breath), this.sleep(LOAD.warmCap * 1000)])
+          await Promise.race([Promise.all([this.motion.ready(all, breath), gear]), this.sleep(LOAD.warmCap * 1000)])
         } finally {
           this.compiling--
         }
@@ -15114,6 +15167,8 @@ export class Game {
       this.holdFrames = 0
       this.start(id, s)
       if (this.phase === 'menu') return // the start was refused
+      // a phone has no room for outfits nobody wears any more
+      if (this.coarse()) this.motion.tidy([this.playerWears()])
       matchStage('shaders')
       await this.compileQuiet()
       mark('shaders')
@@ -15402,6 +15457,11 @@ export class Game {
       if (f.alive && f.burnT > 0 && animDt > 0) this.burnWisps(f, animDt)
       this.soakLook(f, animDt)
       if (fig.ring) fig.ring.rotation.z = time * 0.6
+      // (test hook filmLook: the loading screen's showcase is filmed without the game's own markers)
+      if (this.filmHold) {
+        fig.barGroup.visible = false
+        if (fig.ring) fig.ring.visible = false
+      }
       this.contactFor(f)
     }
     this.contact.end()
@@ -16757,20 +16817,25 @@ export class Game {
           const m = this.player()?.mv
           return { max: PILLAR.height, active: PILLAR.active, cooldown: PILLAR.cooldown, left: m?.pillarCd ?? 0, used: m?.pillarUsed ?? false, denied: this.pillarNo, y: m?.y ?? 0, ...this.pillar.info() }
         },
-        /** The flip (the third jump): the way it turns over, and how far the body leans now (sines of its tip to the front and to its right). */
         /** the second jump's boosts and the flip's ribbons */
         jumpInfo() {
           return self.jumps.info()
         },
+        /** The flip (the third jump): the way it turns over, how far the body leans now (sines of its tip to the front and to
+         *  its right), and how far each knee is bent (degrees, left and right). */
         flipInfo() {
           const p = self.player()
           const root = p?.figure.anim?.root
-          if (!p || !root) return { ...self.jumpMade, dir: p?.mv.flipDir ?? null, over: false, pitch: 0, roll: 0 }
+          if (!p || !root) return { ...self.jumpMade, dir: p?.mv.flipDir ?? null, over: false, pitch: 0, roll: 0, knees: [0, 0] }
           // (from the hips to the neck, against the way the fighter faces: whether a clip turns the body or the game does)
           root.updateWorldMatrix(true, true)
           const at = (n: string) => root.getObjectByName(n)!.getWorldPosition(new THREE.Vector3())
           const up = at('neck_01').sub(at('pelvis')).normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), -p.yaw)
-          return { ...self.jumpMade, dir: p.mv.flipDir, going: p.figure.anim?.animator.flipping ?? false, over: up.y < 0, pitch: +up.z.toFixed(2), roll: +(-up.x).toFixed(2) }
+          const knees = ['l', 'r'].map((k) => {
+            const knee = at(`calf_${k}`)
+            return Math.round(THREE.MathUtils.radToDeg(at(`foot_${k}`).sub(knee).angleTo(knee.sub(at(`thigh_${k}`)))))
+          })
+          return { ...self.jumpMade, dir: p.mv.flipDir, going: p.figure.anim?.animator.flipping ?? false, over: up.y < 0, pitch: +up.z.toFixed(2), roll: +(-up.x).toFixed(2), knees }
         },
         /** Trial 2: what is known of the character dropped into the game (V68.glb). */
         v68() {
@@ -16780,7 +16845,7 @@ export class Game {
         openDesigner: () => self.design(),
         setDesign(id: ElementId, d: unknown) {
           setDesign(id, normalizeDesign(d))
-          if (self.phase !== 'menu') self.dressPlayer()
+          if (self.phase !== 'menu') void self.changeClothes()
         },
         designInfo() {
           return { open: designerInfo(), design: getDesign(self.phase === 'menu' ? self.setupFor : self.element), worn: gearInfo(self.player()?.figure.anim), file: self.dressed?.file ?? null }

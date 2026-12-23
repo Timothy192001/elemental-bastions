@@ -4,6 +4,10 @@ This repo is a clean baseline of the source that is live on Netlify, plus the ne
 
 > **Latest (23 Dec 2026, cloud session): steady frames and thumbs on phones**, on the branch `claude/stoic-bell-8qpt8x`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-steady-phones`.
 >
+> **Before that (23 Dec 2026, cloud session): character-forge's newest export (battlegear, samurai armor, gauntlets and accessories)**, on the branch `claude/serene-hopper-vysa3n`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-forge-armor-2`.
+>
+> **Before that (23 Dec 2026, cloud session): a cinematic loading screen and title** (a film of the new moves in the sunset ruins, a title that flies into the menu's), on the branch `claude/focused-babbage-h4i443`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-showcase-1`.
+>
 > **Before that (23 Dec 2026, cloud session): opponents that fight like benders, and four levels of enemy skill (Easy / Medium / Hard / Master)**, on the branch `claude/admiring-lamport-5xj1u2`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-bender-minds-3`.
 >
 > **Before that (23 Dec 2026, cloud session): combat camera, hit-stop and impact feel**, on the branch `claude/exciting-dijkstra-k0dttm`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-hit-feel-arenas` (merged with `main`'s element looks, jumps, fight sound, character designer, move sets and arenas).
@@ -56,6 +60,12 @@ The game today is still “break the three rival cores.” The work from here is
   - **Checked:** tiers up and down compile no shader (`tier-switch.cjs`), nothing grows over three laps of matches, no two buttons overlap on ten screens.
   - **Not checked on a real phone:** software WebGL only. Worth a look by hand: a clash on an older iPhone in Auto (does the picture get too soft?), and whether Block's new place feels right.
   - **Check:** `tools/shots/phone-layout.cjs`, `phone-perf.cjs`, `phone-soak.cjs`.
+- **2026-12-23 — A cinematic loading screen and title (branch `claude/focused-babbage-h4i443`; the loading screen and its wiring only: no combat, touch HUD or model files).** Pictures: `docs/master-plan/loading-screen.jpg`.
+  - The film: nine shots of the real game in the Ruined Plain's low sun (Seismic Slam, Flame Jet, Ice Wall, Twisting Wind, Lightning, Stone Column, the flip, Rising Wave, Wall of Fire; 19.9 s, hard cuts, slow motion), filmed by `tools/shots/showcase.cjs` and cut by `showcase-cut.sh`; 720p, and a smaller file for phones. The old trailer and stills are gone. Captions name the move on screen; stills take over where the film is not wanted or does not come.
+  - The screen: large title, a thin bar with its percentage, the stage, a tip. A match opens the film on the player's element. The bar now follows the warm-up's real progress in a match start (it ran on a timer), its stages stand in the order they happen, and unpacking the clips has a stage of its own.
+  - Lifting: the picture opens onto the field while the game already takes input; on the first load the title's words fly to their place in the menu.
+  - The menu warm-up starts at once under the screen (it waited 0.8 s).
+  - Check: `tools/shots/title-lift.cjs`.
 - **2026-12-23 — Opponents that fight like benders (branch `claude/admiring-lamport-5xj1u2`).**
   - **They see your bending in every mode.** Since the player bends by Trial 2's rules everywhere, the bots of the other modes had not reacted to it at all. Now they guard, dodge, put a wall up, jump or flip, each after its reaction time and only some of the time (`bot-react.ts`). They go in when you have spent a move on nothing, and catch themselves when thrown into the air.
   - **Each element has its own way** (`fight-style.ts`), in every mode and Trial 2 and Online's bots: Earth guards and walls, Water keeps the middle distance, Fire presses with short pauses and long chains, Air dodges and leaps.
@@ -70,12 +80,27 @@ The game today is still “break the three rival cores.” The work from here is
   - **With the new arenas:** a rock or column 0.6 m or more in radius right behind the player draws the camera in; only thinner posts and trunks are looked through (`REACH.thin`), or it hopped over a rock in one frame beside the canyon stones.
   - **Checked** with `tools/shots/feel.cjs` in seven modes and `combo.cjs`; not yet felt by hand on a real phone. Reduce Motion was measured on the shake itself, not played.
 
+- **2026-12-23 — character-forge's newest export (its main at `9ed66eb`; branch `claude/serene-hopper-vysa3n`).** Picture: `docs/master-plan/forge-armor.jpg`.
+  - **Outfits:** battlegear and samurai armor are now whole bodies from character-forge for all five fighters. The plates the game built over the robes are only what is worn when a file cannot be fetched.
+  - **Gear:** wraps, forged bracers, kote, menpo, headband, pauldrons and cape come from `gear/<fighter>_gear.glb` (`forge-gear.ts`), cut to each outfit. The sash is still built. "None" is a plain under-sleeve: the fighters have no arm under their bracers.
+  - **In a match:** another outfit from the pause menu changes the body at once (it used to wait for the next match). The Harmonist's black covers all of it.
+  - **Loading:** nothing of this is fetched until somebody picks it (about 7 MB an outfit, 4 MB a gear file); a phone lets go of what is only looked at.
+  - **Flips:** character-forge's new flips are more open than its old ones, but still tighter than the game's own (leg split at most 73 degrees against 119), so the third jump keeps `flip-arc.ts`.
+  - **Not in it:** Online 1v1 draws flat figures from the server's snapshots, so no outfit shows there.
+  - **Not checked on a real phone:** only in software WebGL.
 - **2026-12-23 — Realistic arenas (branch `claude/youthful-bell-jdufu1`; arena, ground and light files only: no combat, moves, designer or sound).** Pictures: `docs/look/arenas/`.
   - **Courts:** scanned stone laid over the ground (`arena-set.ts`, `court-ground.ts`): granite slabs in the Trial's shrine and all the walled cities, broken flagstones in the Ruined Plain, cracked earth in Trial 2's canyon. Slabs break up at the edge, soil and moss lie in the joints, grass comes back where they are gone.
   - **Water:** the craters are clear at the shore and dark in the middle, with wet ground round them.
   - **Scenery:** the Drowned Field has a broken colonnade and a ruined temple wall (the brick farmhouses are gone), the Ruined Plain a ring of columns, the canyon sandstone stacks. Everything that stands is solid, and any two props touch or leave 2.2 m (tested). The torii and the meadow's outcrops are solid now too.
   - **Far land and light:** hills and canyon walls have relief, grain and sun-facing light; the Trial's midday sun comes from the side (46 degrees), for rims and longer shadows.
   - **Not checked on a real phone:** only in software WebGL. Draw calls and triangles are about what they were.
+- **2026-12-23 — The flips move like an athlete's (branch `claude/stoic-davinci-7nk0n3`).** Picture: `docs/master-plan/flip-flow.jpg` (before and after, front, back and both sides).
+  - **Body:** the chest leads into the turn, the back follows vertebra by vertebra, the head spots the landing, the body tips a little off its axis (`flip-arc.ts` keys, `captain.ts` `openBody`).
+  - **Legs:** knees drive deep at take-off, stay 28-45 degrees bent while open (they were 5-20) and give on touchdown; one leg leads, the other trails.
+  - **Flow:** whips out of the take-off, floats while open, slows into the landing; the pose goes on reaching for the ground after the turn. Robes are left behind and catch up (`cloth-swing.ts` `whip`).
+  - **Not changed:** how far and how long a flip carries, and the second jump's boosts.
+  - **Not checked:** a real phone, and played by hand.
+  - **Check:** `CLOSE=1 tools/shots/jump.cjs`.
 - **2026-12-23 — Character designer and custom move sets (branch `claude/pensive-curie-s96z8c`).**
   - **Character designer** (menu, pause menu, Settings): a live fighter to turn and zoom; per element an outfit (robes, battlegear, samurai armor), arm gauntlets and any of five accessories. Built to fit each body and skinned to its skeleton, so it moves with every clip; worn by the player in every mode, saved on the device. An outfit GLB in `public/models/forge/` (`fire_samurai.glb`) replaces the built plates (`docs/forge-drop-in.md`); none is there yet, so that path is covered by node tests only.
   - **Move sets:** the five buttons are the active page's five moves, Switch Set (Tab, right stick click, the gold Set button) goes round them. Settings → Moves edits them per bender. The stance button and the family tabs are gone: every move picks its own stance.
