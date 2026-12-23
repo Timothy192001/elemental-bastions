@@ -93,5 +93,6 @@ Tips:
 - `combo.cjs`: the punch and kick chains in every mode (against `dist/`): the five blows in order, kicks where they belong, the
   element's marks and particles on each, the counter and its place on screen, the others' chains, no shader made in the match.
   `MODES=trial2,siege ELS=earth,water,fire,air PHONE=1 SECOND=1 SHOTS=<folder>`.
+- `feel.cjs`: the fighting camera and the feel of a blow (against `dist/`), PASS / FAIL: turning beside walls and posts the camera is never inside one or under the ground and never jumps, each blow of the chain stops, kicks and marks by its weight and all of it settles; one on one, that parries, clashes and broken guards are said. `MODES=trial2,siege,duel EL=earth PHONE=1 SHOTS=<folder> PORT ROOT QUALITY`.
 - `seismic-slam.cjs`: Earth's Seismic Slam in the built game, at fixed moments of the move (`CAM=side,front,game`, `AT=0.5,0.7`,
   `SHOTS=<folder>`): the double-arm slam, the fissure on its way, and PASS / FAIL for the hit, the clip and no errors.

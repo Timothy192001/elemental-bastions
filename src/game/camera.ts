@@ -2,6 +2,9 @@
 // game.ts owns the camera itself; it asks this module how far back to sit, how wide to look,
 // where to aim when a foe is close, and how high the camera must be to stay clear of the ground.
 
+import { spring } from './bending-cam.ts'
+import type { Circle } from './sim.ts'
+
 export const CAMERA = {
   // How fast the camera position catches up with where it wants to be (per second). Lower = more lag.
   lag: 9,
@@ -28,6 +31,13 @@ export const CAMERA = {
   framePerM: 0.14,
   frameMaxZoom: 1.1,
   frameEase: 3,
+  // How fast the aim goes over from one foe to another (per second), and how much nearer (m) another foe must be
+  // before it does: two of them at arm's length must not pull the picture to and fro.
+  frameTurn: 5,
+  frameStick: 1.5,
+  // Looking by hand: the view takes this many seconds (about) to catch up with the finger or mouse. Short enough to
+  // feel direct; it takes the steps out of a phone's uneven touch reports. Nothing of a turn is lost.
+  lookSmooth: 0.028,
   // The camera stays this far above the ground under it and around it, and the line from the aim
   // point to the camera stays lineClear above the ground.
   groundClear: 0.7,
@@ -86,8 +96,10 @@ export function stepCamFeel(st: CamFeel, dt: number, it: CamInput): void {
     const dz = it.foeZ as number
     const d = Math.hypot(dx, dz)
     const shift = Math.min(CAMERA.frameMaxShift, d * CAMERA.frameShare)
-    st.shiftX = (dx / d) * shift
-    st.shiftZ = (dz / d) * shift
+    // (a new foe when nothing was framed is simply taken; from one foe to the next the aim glides over)
+    const k = st.frameW < 0.08 ? 1 : ease(CAMERA.frameTurn, dt)
+    st.shiftX += (d > 1e-6 ? (dx / d) * shift - st.shiftX : 0) * k
+    st.shiftZ += (d > 1e-6 ? (dz / d) * shift - st.shiftZ : 0) * k
   }
   const foeD = Math.hypot(st.shiftX, st.shiftZ) / CAMERA.frameShare
   const lockD = it.locked && hasFoe ? Math.hypot(it.foeX as number, it.foeZ as number) : 0
@@ -126,6 +138,112 @@ export function cameraFloor(
   return floor
 }
 
+/** Which foe the picture keeps in it: the one it has (`cur`, `curD` m away; -1 = none or gone) or the nearest. */
+export function frameFoe(cur: number, curD: number, near: number, nearD: number): number {
+  return cur >= 0 && curD <= CAMERA.frameRange && (near < 0 || curD <= nearD + CAMERA.frameStick) ? cur : near
+}
+
+/** Of a look by hand still to be turned (`left`), how much this frame turns. */
+export function lookStep(left: number, dt: number): number {
+  return Math.abs(left) < 1e-5 ? left : left * (1 - Math.exp(-Math.max(0, dt) / CAMERA.lookSmooth))
+}
+
+/**
+ * Walls: `pad` m is the camera's own size. Something that comes between draws it in quickly (`in`, share of the gap a
+ * second) and lets it out again at `out` m a second, so a row of posts going by does not pump the picture. With your
+ * back to a wall it comes as near as `near` m, and rises as it does (`rise` m per metre under `riseFrom`) to look over
+ * your head; it never sits on the far side. A post, a trunk (`thin`: a smaller radius) right at your back is looked
+ * through instead (see-through.ts).
+ */
+export const REACH = { pad: 0.35, near: 0.45, thin: 0.6, thinBack: 0.8, riseFrom: 2.4, rise: 0.75, feel: 0.24, in: 22, out: 3.5 } as const
+
+/** How far from (px, pz) toward (cx, cz) the camera may sit before a wall is in the way. */
+export function wallReach(px: number, pz: number, cx: number, cz: number, circles: readonly Circle[]): number {
+  const full = Math.hypot(cx - px, cz - pz)
+  if (full < 1e-3) return full
+  const ux = (cx - px) / full
+  const uz = (cz - pz) / full
+  let free = full
+  for (const c of circles) {
+    const ox = c.x - px
+    const oz = c.z - pz
+    const along = ox * ux + oz * uz
+    if (along <= 0) continue
+    const r = c.r + REACH.pad
+    const off2 = ox * ox + oz * oz - along * along
+    if (off2 >= r * r) continue
+    const hit = along - Math.sqrt(r * r - off2)
+    if (hit >= free || (c.r < REACH.thin && hit <= REACH.thinBack)) continue
+    free = Math.max(REACH.near, hit)
+  }
+  return Math.min(full, free)
+}
+
+/** The same, feeling a little to both sides (`feel` rad): it starts to come in before a wall swings into the way. */
+export function feelWalls(px: number, pz: number, cx: number, cz: number, circles: readonly Circle[]): number {
+  const free = wallReach(px, pz, cx, cz, circles)
+  const s = Math.sin(REACH.feel)
+  const c = Math.cos(REACH.feel)
+  const dx = cx - px
+  const dz = cz - pz
+  const side = Math.min(wallReach(px, pz, px + dx * c - dz * s, pz + dx * s + dz * c, circles), wallReach(px, pz, px + dx * c + dz * s, pz - dx * s + dz * c, circles))
+  return side < free ? (free + side) / 2 : free
+}
+
+/** How far back the camera may sit now: `free` m are clear, it was at `was`. */
+export function stepReach(was: number, free: number, dt: number): number {
+  if (free > was) return Math.min(free, was + REACH.out * Math.max(0, dt))
+  // (from far beyond, as after a cut, there is nothing to ease from)
+  return was > 30 ? free : free + (was - free) * Math.exp(-REACH.in * Math.max(0, dt))
+}
+
+/** The least height over the player's feet for a camera `dist` m from them: over the head when it is right there. */
+export function overHead(dist: number): number {
+  const u = Math.max(0, Math.min(1, (1.4 - dist) / 0.9))
+  return 0.85 + 1.85 * u * u * (3 - 2 * u)
+}
+
+/** How much higher it sits when it had to come this near (m); `full` = where it wanted to be. */
+export const reachRise = (dist: number, full: number): number => Math.max(0, Math.min(REACH.riseFrom, full) - dist) * REACH.rise
+
+/** Share of the usual aim (toward a foe, to the side) that is left when it had to come this near: right over the
+ *  player's head it looks at them, or they would be under the picture. */
+export function nearAim(dist: number, full: number): number {
+  const u = Math.max(0, Math.min(1, dist / Math.max(1e-3, Math.min(REACH.riseFrom, full))))
+  return u * u
+}
+
+/**
+ * The last word on where the camera may be: not inside anything, wherever the lag, a corner of two walls or a filmed
+ * moment left it. From (cx, cz) it comes in along the line to (px, pz) until it stands clear; it never moves further
+ * from the player. Returns the place itself when that is clear already.
+ */
+export function keepOut(px: number, pz: number, cx: number, cz: number, circles: readonly Circle[], pad: number = REACH.pad): { x: number; z: number } {
+  const full = Math.hypot(cx - px, cz - pz)
+  if (full < 1e-6) return { x: cx, z: cz }
+  const ux = (cx - px) / full
+  const uz = (cz - pz) / full
+  let d = full
+  for (let go = 0; go < 12; go++) {
+    let next = d
+    for (const c of circles) {
+      const ox = c.x - px
+      const oz = c.z - pz
+      const along = ox * ux + oz * uz
+      const off2 = ox * ox + oz * oz - along * along
+      const r = c.r + pad
+      if (off2 >= r * r) continue
+      const half = Math.sqrt(r * r - off2)
+      // (inside this one: its near side is as far as it may go)
+      if (d > along - half + 1e-6 && d < along + half - 1e-6) next = Math.min(next, along - half)
+    }
+    if (next >= d) break
+    d = next
+    if (d <= 0) return { x: px, z: pz }
+  }
+  return { x: px + ux * d, z: pz + uz * d }
+}
+
 /** Camera shake: only big hits count (each hit's trauma must reach CAMERA.shakeMin). */
 export function shakes(trauma: number): boolean {
   return trauma >= CAMERA.shakeMin
@@ -134,18 +252,24 @@ export function shakes(trauma: number): boolean {
 /**
  * Look plan Step 39: the camera in the fight stance. It swings round to keep you and the lock-on target in
  * frame (the target `offset` radians off the centre line, on the side away from the shoulder), never faster
- * than `maxTurn` rad/s (`reduceTurn` with Reduce Motion), easing in at `ease`; a look by hand pauses it for
+ * than `maxTurn` rad/s (`reduceTurn` with Reduce Motion), on a spring that takes `smooth` s, so it starts and ends
+ * softly; a look by hand pauses it for
  * `handPause` s. It backs off `perM` m per metre past `pullFrom` (at most `maxPull`).
  */
-export const LOCK_CAM = { offset: 0.16, maxTurn: 2.2, reduceTurn: 1.1, ease: 3.2, handPause: 0.7, pullFrom: 5, perM: 0.16, maxPull: 2.6, range: 24 }
+export const LOCK_CAM = { offset: 0.16, maxTurn: 2.2, reduceTurn: 1.1, smooth: 0.42, handPause: 0.7, pullFrom: 5, perM: 0.16, maxPull: 2.6, range: 24 }
 
-/** The camera yaw after one frame of the lock-on swing (`bearing`: yaw from the player to the target). */
-export function lockSwing(camYaw: number, bearing: number, dt: number, reduceMotion: boolean): number {
+/** One frame of the lock-on swing: [yaw, turning speed] from the same (`bearing`: yaw from the player to the target;
+ *  `share` of the turning speed, bending-cam.ts `turnShare`). */
+export function lockSwing(camYaw: number, speed: number, bearing: number, dt: number, reduceMotion: boolean, share = 1): [number, number] {
+  if (dt <= 0) return [camYaw, speed]
   const want = bearing + LOCK_CAM.offset
-  const diff = Math.atan2(Math.sin(want - camYaw), Math.cos(want - camYaw))
-  const max = (reduceMotion ? LOCK_CAM.reduceTurn : LOCK_CAM.maxTurn) * Math.max(0, dt)
-  const step = diff * ease(LOCK_CAM.ease, dt)
-  return camYaw + Math.max(-max, Math.min(max, step))
+  const gap = Math.atan2(Math.sin(want - camYaw), Math.cos(want - camYaw))
+  const max = (reduceMotion ? LOCK_CAM.reduceTurn : LOCK_CAM.maxTurn) * share
+  // (from no further than it could turn at full speed, or a far target would have it start with a jerk)
+  const from = Math.max(-max * LOCK_CAM.smooth, Math.min(max * LOCK_CAM.smooth, -gap))
+  const [x, v] = spring(from, speed, 0, LOCK_CAM.smooth, dt)
+  const step = Math.max(-max * dt, Math.min(max * dt, x - from))
+  return [camYaw + step, Math.max(-max, Math.min(max, v))]
 }
 
 /** How far the camera backs off for a lock-on target `dist` m away. */

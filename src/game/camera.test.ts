@@ -74,22 +74,31 @@ const run = (it: CamInput, seconds: number) => {
   const { lockSwing, lockPull, LOCK_CAM } = await import('./camera.ts')
   const dt = 1 / 60
   let yaw = 0
+  let v = 0
   let fastest = 0
-  for (let i = 0; i < 240; i++) {
-    const n = lockSwing(yaw, Math.PI * 0.9, dt, false)
+  let jerk = 0
+  for (let i = 0; i < 300; i++) {
+    const [n, nv] = lockSwing(yaw, v, Math.PI * 0.9, dt, false)
     fastest = Math.max(fastest, Math.abs(n - yaw) / dt)
+    jerk = Math.max(jerk, Math.abs(nv - v))
     yaw = n
+    v = nv
   }
   assert.ok(fastest <= LOCK_CAM.maxTurn + 1e-9, `turn speed ${fastest}`)
+  assert.ok(jerk < LOCK_CAM.maxTurn * 0.2, `it starts and ends softly: ${jerk}`)
   const off = Math.atan2(Math.sin(yaw - Math.PI * 0.9), Math.cos(yaw - Math.PI * 0.9))
   assert.ok(Math.abs(off - LOCK_CAM.offset) < 0.02, 'the target ends a little off centre')
-  let slow = 0
-  for (let i = 0; i < 30; i++) slow = lockSwing(slow, Math.PI * 0.9, dt, true)
-  let quick = 0
-  for (let i = 0; i < 30; i++) quick = lockSwing(quick, Math.PI * 0.9, dt, false)
-  assert.ok(slow < quick, 'Reduce Motion swings slower')
+  const turned = (reduce: boolean, hz: number, share = 1) => {
+    let y = 0
+    let s = 0
+    for (let i = 0; i < hz / 2; i++) [y, s] = lockSwing(y, s, Math.PI * 0.9, 1 / hz, reduce, share)
+    return y
+  }
+  assert.ok(turned(true, 60) < turned(false, 60), 'Reduce Motion swings slower')
+  assert.ok(turned(false, 60, 0.3) < turned(false, 60), 'and so does a share')
+  assert.ok(Math.abs(turned(false, 30) - turned(false, 120)) < 0.12, 'the same at any frame rate')
   // the short way round across +-pi
-  assert.ok(lockSwing(3.0, -3.0 - LOCK_CAM.offset, dt, false) > 3.0)
+  assert.ok(lockSwing(3.0, 0, -3.0 - LOCK_CAM.offset, dt, false)[0] > 3.0)
   assert.equal(lockPull(3), 0)
   assert.ok(lockPull(12) > 0.5 && lockPull(100) === LOCK_CAM.maxPull)
   // a locked target 15 m off is still framed (the plain framing stops at 8 m) and backs the camera off
@@ -147,4 +156,107 @@ console.log('camera tests passed')
   assert.ok(s.y < 1 && s.ly > s.y, 'low, looking up')
   assert.ok(wantsCoreCam(20, false, false) && !wantsCoreCam(20, true, false) && !wantsCoreCam(CORE_CAM.range + 1, false, false) && !wantsCoreCam(5, false, true))
   console.log('camera shake and core-cam tests passed')
+}
+
+// the aim glides from one foe to the next, and does not flip between two at arm's length
+{
+  const { frameFoe } = await import('./camera.ts')
+  const st = makeCamFeel()
+  for (let i = 0; i < 120; i++) stepCamFeel(st, 1 / 60, { ...base, foeX: -3, foeZ: 3 })
+  let most = 0
+  for (let i = 0; i < 120; i++) {
+    const was = st.shiftX
+    stepCamFeel(st, 1 / 60, { ...base, foeX: 3, foeZ: 3 })
+    most = Math.max(most, Math.abs(st.shiftX - was))
+  }
+  assert.ok(most < 0.2, `no jump of the aim: ${most}`)
+  assert.ok(Math.abs(st.shiftX - 3 * CAMERA.frameShare) < 1e-3)
+  assert.equal(frameFoe(4, 3, 7, 2.6), 4)
+  assert.equal(frameFoe(4, 5, 7, 2.6), 7)
+  assert.equal(frameFoe(4, CAMERA.frameRange + 1, -1, Infinity), -1)
+  assert.equal(frameFoe(-1, Infinity, 7, 2), 7)
+}
+
+// a look by hand: nothing of the turn is lost, most of it is there within three frames
+for (const hz of [30, 60, 120]) {
+  const { lookStep } = await import('./camera.ts')
+  let left = 1
+  let yaw = 0
+  for (let t = 0; t < 0.4; t += 1 / hz) {
+    const s = lookStep(left, 1 / hz)
+    left -= s
+    yaw += s
+    if (t + 1 / hz >= 0.05 && t < 0.05) assert.ok(yaw > 0.7, `${hz} Hz: ${yaw}`)
+  }
+  assert.ok(Math.abs(yaw - 1) < 1e-4)
+}
+
+// walls: in at once, out slowly; higher the nearer; and never inside anything
+{
+  const { REACH, stepReach, reachRise, keepOut, wallReach, feelWalls, overHead, nearAim } = await import('./camera.ts')
+  let r = 5
+  for (let i = 0; i < 6; i++) r = stepReach(r, 2, 1 / 60)
+  assert.ok(r > 2 && r < 2.4, 'in within a tenth of a second')
+  assert.equal(stepReach(99, 3, 1 / 60), 3)
+  assert.ok(Math.abs(stepReach(2, 5, 0.1) - 2 - REACH.out * 0.1) < 1e-9)
+  assert.equal(reachRise(5, 5), 0)
+  assert.equal(reachRise(1.8, 1.8), 0, 'zoomed in by hand is not lifted')
+  assert.ok(reachRise(1.5, 5) > 0.5)
+  // a wall behind: in front of it; at your back: over your head, never on its far side; a trunk at your back: looked through
+  assert.ok(Math.abs(wallReach(0, 0, 0, -5, [{ x: 0, z: -4, r: 1 }]) - (3 - REACH.pad)) < 1e-9)
+  assert.equal(wallReach(0, 0, 0, -5, [{ x: 0, z: -1.6, r: 1.1 }]), REACH.near)
+  assert.equal(wallReach(0, 0, 0, -5, [{ x: 0, z: -1, r: 0.4 }]), 5)
+  assert.equal(wallReach(0, 0, 0, -5, [{ x: 0, z: 2, r: 1 }, { x: 3, z: -3, r: 1 }]), 5)
+  const beside = [{ x: 2.2, z: -4, r: 1 }]
+  assert.ok(wallReach(0, 0, 0, -5, beside) === 5 && feelWalls(0, 0, 0, -5, beside) < 4.8 && feelWalls(0, 0, 0, -5, []) === 5)
+  {
+    // a small rock at your back with a big one beside it (Trial 2's canyon): swung right round, it never hops over one
+    const rocks = [{ x: 0, z: -2.83, r: 2.23 }, { x: 2.43, z: -1.81, r: 1.3 }, { x: -1.34, z: -0.35, r: 0.71 }]
+    for (const turn of [-0.0332, 0.0332]) {
+      let reach = 99
+      let cx = 0
+      let cz = 0
+      let was = 0
+      for (let i = 0; i < 600; i++) {
+        const a = i * turn
+        const x = Math.sin(a) * 6
+        const z = Math.cos(a) * 6
+        reach = stepReach(reach, feelWalls(0, 0, x, z, rocks), 1 / 60)
+        const k = Math.min(6, reach) / 6
+        cx += (x * k - cx) * 0.26
+        cz += (z * k - cz) * 0.26
+        const at = keepOut(0, 0, cx, cz, rocks)
+        cx = at.x
+        cz = at.z
+        const d = Math.hypot(cx, cz)
+        if (i > 60) assert.ok(Math.abs(d - was) < 1, `no hop: ${was} to ${d}`)
+        was = d
+      }
+    }
+  }
+  assert.ok(nearAim(5, 5) === 1 && nearAim(1.8, 1.8) === 1 && nearAim(REACH.near, 5) < 0.1)
+  // right over the head the player stays in the picture: their head within half the view of where it aims
+  {
+    const y = overHead(REACH.near)
+    const aim = Math.atan2(y - 1.25, REACH.near + 0.8)
+    const head = Math.atan2(y - 1.8, REACH.near)
+    assert.ok(Math.abs(head - aim) < 0.42, `${head} ${aim}`)
+  }
+  assert.ok(overHead(REACH.near) > 2.4 && overHead(3) < 1)
+  let seed = 7
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  let moved = 0
+  for (let n = 0; n < 3000; n++) {
+    // corners and rows of overlapping posts round a player who stands clear
+    const cs = Array.from({ length: 12 }, () => ({ x: rnd() * 10 - 5, z: rnd() * 10 - 5, r: 0.3 + rnd() * 1.6 })).filter((c) => Math.hypot(c.x, c.z) > c.r + REACH.pad)
+    const cx = rnd() * 12 - 6
+    const cz = rnd() * 12 - 6
+    const at = keepOut(0, 0, cx, cz, cs)
+    for (const c of cs) assert.ok(Math.hypot(at.x - c.x, at.z - c.z) >= c.r + REACH.pad - 1e-5, 'clear of every one')
+    assert.ok(Math.hypot(at.x, at.z) <= Math.hypot(cx, cz) + 1e-9)
+    if (cs.every((c) => Math.hypot(cx - c.x, cz - c.z) >= c.r + REACH.pad)) assert.deepEqual([at.x, at.z].map((v) => +v.toFixed(9)), [cx, cz].map((v) => +v.toFixed(9)))
+    else moved++
+  }
+  assert.ok(moved > 500)
+  console.log('camera walls and aim tests passed')
 }

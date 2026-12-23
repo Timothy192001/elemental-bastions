@@ -2,9 +2,11 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Latest (23 Dec 2026, cloud session): realistic arenas** (scanned paving, wet ground, columns and temple walls, far hills with relief, midday side light), on the branch `claude/youthful-bell-jdufu1`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-real-arenas`.
+> **Latest (23 Dec 2026, cloud session): combat camera, hit-stop and impact feel**, on the branch `claude/exciting-dijkstra-k0dttm`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-hit-feel-arenas` (merged with `main`'s element looks, jumps, fight sound, character designer, move sets and arenas).
 >
-> **Before that (23 Dec 2026, cloud session): the character designer and your own move sets**, on the branch `claude/pensive-curie-s96z8c`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-your-fighter`.
+> **Before that (23 Dec 2026, cloud session): realistic arenas** (scanned paving, wet ground, columns and temple walls, far hills with relief, midday side light), on the branch `claude/youthful-bell-jdufu1` (merged; see its log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-real-arenas`.
+>
+> **Before that (23 Dec 2026, cloud session): the character designer and your own move sets**, on the branch `claude/pensive-curie-s96z8c` (merged; see its log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-your-fighter`.
 >
 > **Before that (23 Dec 2026, cloud session): five-hit punch and kick chains with the element behind every blow, for everybody in every mode**, on the same branch and pull request (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-five-hit-chains`.
 >
@@ -39,6 +41,13 @@ This repo is a clean baseline of the source that is live on Netlify, plus the ne
 The game today is still “break the three rival cores.” The work from here is to grow it toward a large-battle (2004)-style single-player game **on one map**.
 
 ## Progress log (newest first)
+
+- **2026-12-23 — Combat camera, hit-stop and impact feel (branch `claude/exciting-dijkstra-k0dttm`).** Only camera, feel and counter modules and their wiring in `game.ts`; no effects, moves, maps or `src/audio/`.
+  - **Camera:** never inside a wall, post or the ground: it comes in, and with no room behind it rises over the player. Lock-on, framing and look are eased. A big blow pushes it in for a moment.
+  - **Blows:** four weights (light, medium, heavy, finisher; `hit-feel.ts`): 25 / 45 / 70 / 110 ms of hit-stop before a kick's or an element's own share, a small camera kick along the blow (a finisher moves it 7 cm at most, 5 on a phone, 2 with Reduce Motion, none with Screen shake off), a low arc for a foe thrown down. Tim's 12 Dec numbers for jabs are kept (0.025 s, small stops do not chain).
+  - **Said on screen:** CLASH, PARRY, PERFECT PARRY, GUARD BREAK; a small mark where a blow lands; the counter is smaller and ends with the damage done.
+  - **With the new arenas:** a rock or column 0.6 m or more in radius right behind the player draws the camera in; only thinner posts and trunks are looked through (`REACH.thin`), or it hopped over a rock in one frame beside the canyon stones.
+  - **Checked** with `tools/shots/feel.cjs` in seven modes and `combo.cjs`; not yet felt by hand on a real phone. Reduce Motion was measured on the shake itself, not played.
 
 - **2026-12-23 — Realistic arenas (branch `claude/youthful-bell-jdufu1`; arena, ground and light files only: no combat, moves, designer or sound).** Pictures: `docs/look/arenas/`.
   - **Courts:** scanned stone laid over the ground (`arena-set.ts`, `court-ground.ts`): granite slabs in the Trial's shrine and all the walled cities, broken flagstones in the Ruined Plain, cracked earth in Trial 2's canyon. Slabs break up at the edge, soil and moss lie in the joints, grass comes back where they are gone.
