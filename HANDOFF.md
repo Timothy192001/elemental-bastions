@@ -36,6 +36,11 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-23 — Richer Earth, Stone, Water and Ice (branch `claude/elegant-albattani-tfx4e2`; looks only).** Pictures: `docs/elements/` (before / after, close up, phone).
+  - **Earth, Stone:** beds, seams, quartz and mica in every bent rock (`stone-shade.ts`); blows open the ground from the middle out (`ground-fracture.ts`); billowing dust and bouncing pebbles moved on the card (`earth-debris.ts`).
+  - **Water, Ice:** what is behind water and ice shows through, bent (`water-grab.ts`; High everywhere, Medium on a computer); caustics, finer ripples, foam lace; bevelled crystals with bright edges and frost sparkle, cold vapour, more and sharper shards.
+  - **Everywhere:** the changes sit in the shared materials, so all modes get them. No new program when the quality changes. Fire and Air are untouched.
+  - **Not checked:** a real phone or graphics card (only the software renderer here).
 - **2026-12-23 — Five-hit punch and kick chains, and the element behind every blow (same branch; Tim: "one more core combat upgrade").** Picture: `docs/combat/chains.jpg` (a row per element, the five blows).
   - **Chains:** tap or hold Punch: five blows an element, character-forge's kicks among them, a finisher at the end; damage per second as before (`combo.ts`). A blow that lands stops the moment: a kick longer than a fist, the finisher longest.
   - **Everybody:** the player in every mode, bots (longer with their skill, up to five for Shogun), Trial 2's foe (stays on you while its chain runs; `bending-ai.ts` `chaining`), and Online 1v1 (the server's own blows; the flat picture draws each as a sweep in the element's colour).
