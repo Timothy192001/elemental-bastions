@@ -2,7 +2,9 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Latest (23 Dec 2026, cloud session): Trial 2's new looks, canyon light and duel camera**, on the branch `claude/gallant-cannon-fnnogb`, stacked on the branch below (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-canyon-fourteen`.
+> **Latest (23 Dec 2026, cloud session): PR 16 brought together with PR 15, and character-forge's newest export**, on the branch `claude/peaceful-mccarthy-ytqev5` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-canyon-fourteen`.
+>
+> **Before that (23 Dec 2026, cloud session): Trial 2's new looks, canyon light and duel camera**, on the branch `claude/gallant-cannon-fnnogb`, stacked on the branch below (see the newest log entry).
 >
 > **Before that (23 Dec 2026, cloud session): the newer character-forge export and its four new moves in Trial 2, livelier bodies**, on the branch `claude/zealous-hamilton-mf5cyk`, on top of `claude/sharp-hopper-3cft6f` (see the newest log entry). `VERSION` was `bastions-2026-12-23-fourteen-moves`.
 >
@@ -25,6 +27,12 @@ This repo is a clean baseline of the source that is live on Netlify, plus the ne
 The game today is still “break the three rival cores.” The work from here is to grow it toward a large-battle (2004)-style single-player game **on one map**.
 
 ## Progress log (newest first)
+
+- **2026-12-23 — Both tracks together, and the export with moving cloth (branch `claude/peaceful-mccarthy-ytqev5`, from `main` with PRs 14 and 15).**
+  - **PR 16 merged in:** its canyon, stone / water / ice looks and duel camera, beside PR 15's hooded fighters, fourteen moves and follow-through. The conflicts were imports, the test list, the cache version and these notes; no code of either side was dropped.
+  - **The export:** character-forge `main` at 6d36388 (its PR 7, the lifelike motion pass, came in through its PR 6). `npm run forge:check`: all good, 100 of 100 for all five fighters.
+  - **Its 13 cloth bones needed code here:** the coats now hang on `skirt_*` / `hem_*` / `sleeve_*` / `cuff_*` / `hood` instead of the legs and arms. The game read only the body's bones, so the robes would have gone stiff, PR 15's swing with them. `motion-rig.ts` knows the 13 now (`CLOTH_START`), the clips turn them, and the swing of `cloth-bones.ts` sits on them at half strength.
+  - **Not seen:** a real phone, and the reference video.
 
 - **2026-12-23 — Trial 2's looks, light and camera (Tim: "Track 2 (Lifelike Earth/Water/Ice VFX, Arena Atmosphere & Cinematic Camera)"; branch `claude/gallant-cannon-fnnogb`, on top of `claude/sharp-hopper-3cft6f`, not merged).** Looks, light and camera only: no rule, damage, timing, character or animation changed.
   - **Earth:** every stone is carved (`bending-crag.ts`: ledges, gullies, dark hollows) instead of cut flat; the Mountain Spikes are keen black blades; stomps, slams, pillars and spikes send a ring of torn earth out through the grass; the slab cracks and sheds pieces, pebbles and dust as it flies; gauntlets strike sparks; Stone Ride pushes a wave of rolling boulders and throws gravel; heavy stone blows, uppercuts and landings burst in a ring of dust.

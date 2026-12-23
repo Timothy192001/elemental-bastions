@@ -44,6 +44,10 @@ device until **Remove**.
 - **Skeleton:** the shared one (`root`, `pelvis`, `spine_01`-`spine_03`, `neck_01`, `Head`, and per side `_l` / `_r`
   `clavicle`, `upperarm`, `lowerarm`, `hand`, `thigh`, `calf`, `foot`, `ball`, fingers `thumb_01_l` ... ). Every
   character has the same bones resting the same way, whatever its size: a clip made on one plays on all.
+- **Loose cloth** (may be missing): `skirt_front_l`, `skirt_back_l` on the thigh, `hem_front_l`, `hem_back_l` on the calf,
+  `sleeve_l` on the upper arm, `cuff_l` on the lower arm, the same with `_r`, and `hood` on the head. Clips may turn them;
+  the game counts from the way each rests, so a clip without them leaves the cloth as it was cut. On top of that skirts
+  and sash ends swing with how the fighter really runs, stops and turns (half as much as on a robe without these bones).
 - **What is refused**, with one plain line, while everything else plays on: a character without `root` or one of the 22
   body bones (fingers may be missing: then the hands stay stiff), bones whose own axes point another way than the shared
   skeleton's, more than 1.5 million triangles or 160 MB. A pack that cannot be read loses only itself. Aim for 60,000

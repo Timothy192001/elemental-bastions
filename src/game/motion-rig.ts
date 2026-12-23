@@ -30,11 +30,22 @@ for (const s of ['l', 'r']) {
   for (const f of FINGERS) for (let i = 1; i <= 3; i++) LIST.push([`${f}_0${i}_${s}`, i === 1 ? `hand_${s}` : `${f}_0${i - 1}_${s}`])
 }
 
-/** The bones that move, parents before children. Index 0 is `root`, 1 the pelvis; fingers come last. */
+// the loose cloth of a dropped-in fighter (character-forge's 13): only some bodies have these, and no body needs them
+const FIRST_CLOTH = LIST.length
+for (const s of ['l', 'r']) {
+  LIST.push([`skirt_front_${s}`, `thigh_${s}`], [`skirt_back_${s}`, `thigh_${s}`], [`hem_front_${s}`, `calf_${s}`], [`hem_back_${s}`, `calf_${s}`])
+  LIST.push([`sleeve_${s}`, `upperarm_${s}`], [`cuff_${s}`, `lowerarm_${s}`])
+}
+LIST.push(['hood', 'Head'])
+
+/** The bones that move, parents before children. Index 0 is `root`, 1 the pelvis; then the fingers, then loose cloth. */
 export const BONES: readonly string[] = LIST.map((b) => b[0])
 export const BONE_COUNT = BONES.length
 /** First finger bone: everything before it is the body proper. */
 export const FINGER_START = BONES.indexOf('thumb_01_l')
+/** First cloth bone: the fingers end here. A pose keeps these as the turn away from where the cloth rests (`RigRest.cloth`),
+ *  so a clip or a body without them simply leaves the cloth as it was cut. */
+export const CLOTH_START = FIRST_CLOTH
 const INDEX = new Map(BONES.map((n, i) => [n, i]))
 /** Each bone's parent index (-1 for `root`). */
 export const PARENT: readonly number[] = LIST.map((b) => INDEX.get(b[1]) ?? -1)
@@ -101,7 +112,8 @@ export function makeMask(share: (name: string, index: number) => number): Mask {
   return m
 }
 
-const LEG = /^(thigh|calf|foot|ball)_/
+/** the legs, and the skirt that hangs on them */
+const LEG = /^(thigh|calf|foot|ball|skirt|hem)_/
 /** The spine hands over from legs to chest in steps, so a strike's twist runs up the back instead of folding at the belt. */
 const SPINE_SHARE: Record<string, number> = { spine_01: 0.45, spine_02: 0.8 }
 
@@ -110,11 +122,11 @@ export const MASK = {
   /** Chest, arms and head: what a cast keeps while the legs walk on. */
   upper: makeMask((n, i) => (i <= BONE.pelvis || LEG.test(n) ? 0 : (SPINE_SHARE[n] ?? 1))),
   lower: makeMask((n, i) => (i <= BONE.pelvis || LEG.test(n) ? 1 : 1 - (SPINE_SHARE[n] ?? 1))),
-  armL: makeMask((n) => (/^(clavicle|upperarm|lowerarm|hand|thumb|index|middle|ring|pinky)_.*l$/.test(n) ? 1 : 0)),
-  armR: makeMask((n) => (/^(clavicle|upperarm|lowerarm|hand|thumb|index|middle|ring|pinky)_.*r$/.test(n) ? 1 : 0)),
-  arms: makeMask((n) => (/^(clavicle|upperarm|lowerarm|hand|thumb|index|middle|ring|pinky)_/.test(n) ? 1 : 0)),
-  fingers: makeMask((_, i) => (i >= FINGER_START ? 1 : 0)),
-  head: makeMask((n) => (n === 'Head' ? 1 : n === 'neck_01' ? 0.6 : 0)),
+  armL: makeMask((n) => (/^(clavicle|upperarm|lowerarm|hand|sleeve|cuff|thumb|index|middle|ring|pinky)_.*l$/.test(n) ? 1 : 0)),
+  armR: makeMask((n) => (/^(clavicle|upperarm|lowerarm|hand|sleeve|cuff|thumb|index|middle|ring|pinky)_.*r$/.test(n) ? 1 : 0)),
+  arms: makeMask((n) => (/^(clavicle|upperarm|lowerarm|hand|sleeve|cuff|thumb|index|middle|ring|pinky)_/.test(n) ? 1 : 0)),
+  fingers: makeMask((_, i) => (i >= FINGER_START && i < CLOTH_START ? 1 : 0)),
+  head: makeMask((n) => (n === 'Head' || n === 'hood' ? 1 : n === 'neck_01' ? 0.6 : 0)),
 } as const
 
 // ---------------------------------------------------------------------------------------------- one rig's measurements
@@ -123,8 +135,10 @@ export const MASK = {
 export interface RigRest {
   /** each bone's place in its parent's space (metres, the armature's scale taken in) */
   offset: Float32Array
-  /** each bone's resting turn in its parent's space */
+  /** each bone's resting turn in its parent's space (loose cloth: none, a pose counts from `cloth`) */
   turn: Float32Array
+  /** the resting turns of the loose cloth, 4 per bone from CLOTH_START on */
+  cloth: Float32Array
   /** thigh + shin (metres): how far this body's hips sink and step for the same pose */
   leg: number
   /** the pelvis joint's height at rest (metres) */
@@ -156,20 +170,27 @@ export function rigFrom(nodes: Iterable<RigNode>, scale = 1): { rest: RigRest | 
   if (missing.length) return { rest: null, missing }
   const offset = new Float32Array(BONE_COUNT * 3)
   const turn = new Float32Array(BONE_COUNT * 4)
+  const cloth = new Float32Array((BONE_COUNT - CLOTH_START) * 4)
   for (let i = 0; i < BONE_COUNT; i++) {
     const n = by.get(BONES[i])
     turn[i * 4 + 3] = 1
+    if (i >= CLOTH_START) {
+      const at = (i - CLOTH_START) * 4
+      cloth[at + 3] = 1
+      if (n) cloth.set(Array.from({ length: 4 }, (_, k) => n.quaternion[k]), at)
+      continue
+    }
     if (!n) continue
     for (let k = 0; k < 3; k++) offset[i * 3 + k] = n.position[k] * scale
     for (let k = 0; k < 4; k++) turn[i * 4 + k] = n.quaternion[k]
   }
-  return { rest: measure(offset, turn), missing: [] }
+  return { rest: measure(offset, turn, cloth), missing: [] }
 }
 
 const len = (o: Float32Array, i: number) => Math.hypot(o[i * 3], o[i * 3 + 1], o[i * 3 + 2])
 
-function measure(offset: Float32Array, turn: Float32Array): RigRest {
-  const rest: RigRest = { offset, turn, leg: len(offset, BONE.calfL) + len(offset, BONE.footL), hip: 0, ankle: 0, ball: 0 }
+function measure(offset: Float32Array, turn: Float32Array, cloth: Float32Array): RigRest {
+  const rest: RigRest = { offset, turn, cloth, leg: len(offset, BONE.calfL) + len(offset, BONE.footL), hip: 0, ankle: 0, ball: 0 }
   // the rest pose's heights, by walking the chain once
   const y = (bone: number) => restPoint(rest, bone)[1]
   rest.hip = y(BONE.pelvis)

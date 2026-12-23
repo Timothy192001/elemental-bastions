@@ -4,8 +4,8 @@
  * and values are looked at) and then sampled, cut, turned round, mirrored and measured without three.js. Pure, tested in
  * motion-clip.test.ts.
  */
-import { BONE, BONES, BONE_COUNT, FINGER_START, TWIN, canonBone, type RigRest } from './motion-rig.ts'
-import { clamp, quatCopy, quatMix, quatMul, quatMulInv, quatNormalize, quatTurn, quatYaw, wrap } from './motion-math.ts'
+import { BONE, BONES, BONE_COUNT, CLOTH_START, FINGER_START, TWIN, canonBone, type RigRest } from './motion-rig.ts'
+import { clamp, quatCopy, quatInvMul, quatMix, quatMul, quatMulInv, quatNormalize, quatTurn, quatYaw, wrap } from './motion-math.ts'
 import { makeJoints, makePose, mirrorPose, placeJoints, ROOT_TURN, turnBone, type Pose } from './motion-pose.ts'
 
 export const FPS = 30
@@ -112,7 +112,10 @@ export function toPoseClip(src: TrackClip, opt: ConvertOptions): PoseClip {
     for (let b = 1; b < BONE_COUNT; b++) {
       const at = (f * BONE_COUNT + b) * 4
       const tr = by.get(`${BONES[b]}.quaternion`)
-      if (tr) readTrack(c.rot, at, tr, t, 4)
+      if (tr) {
+        readTrack(c.rot, at, tr, t, 4)
+        if (b >= CLOTH_START) quatInvMul(c.rot, at, rest.cloth, (b - CLOTH_START) * 4, c.rot, at)
+      }
       else quatCopy(c.rot, at, rest.turn, b * 4)
     }
     c.rot[f * BONE_COUNT * 4 + 3] = 1

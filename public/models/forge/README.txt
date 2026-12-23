@@ -5,8 +5,8 @@ What the files should be like: docs/forge-drop-in.md
 To see what the game would make of them:  npm run forge:check
 
 What is here now: character-forge's bending library (the 100 clips in 6 packs, 13 more in packs/extras.glb, and 5
-fighters; "stone" is the hooded V68), from its branch claude/affectionate-darwin-pdgm9j at commit 73d421c, 22 December
-2026. That repository keeps the finished files, so they were copied as they are:
+fighters; "stone" is the hooded V68), from its main at commit 6d36388, 22 December 2026: the lifelike motion pass, and
+13 bones for the loose cloth (skirt, hem, sleeves, hood) that every clip moves. That repository keeps the finished files, so they were copied as they are:
 
     bending/fighters/                  -> fighters/
     bending/packs/                     -> packs/
