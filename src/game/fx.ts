@@ -1,3 +1,4 @@
+import { LOAD_SHED, thin } from './frame-budget.ts'
 import { POWER } from './move-power.ts'
 import * as THREE from 'three'
 import { heightAt } from './terrain.ts'
@@ -310,6 +311,8 @@ export class FxBus {
   private readonly scratchColor = new THREE.Color()
   private readonly sizeScratch = new THREE.Vector2()
   private cursor = 0
+  /** what of a particle the frame budget still owes (frame-budget.ts `thin`) */
+  private owed = 0
   private maxPt = 0
   private readonly n: number
   /** Live particles after the last update (budget checks). */
@@ -525,7 +528,7 @@ export class FxBus {
       this.maxPt = Math.max(64, Math.min(range ? range[1] : 96, 256))
     }
     // a phone pays for every covered pixel: its biggest particle is a ninth of the screen's height
-    this.material.uniforms.uMaxPt.value = Math.max(64, Math.min(this.maxPt, this.sizeScratch.y / (COARSE ? 9 : 6)))
+    this.material.uniforms.uMaxPt.value = Math.max(64, Math.min(this.maxPt, (this.sizeScratch.y / (COARSE ? 9 : 6)) * LOAD_SHED.cover))
   }
 
   private allocIndex(): number {
@@ -549,6 +552,13 @@ export class FxBus {
     dirX = 0,
     dirZ = 1,
   ): void {
+    if (LOAD_SHED.share < 1) {
+      const t = thin(this.owed)
+      this.owed = t.owed
+      if (!t.make) return
+      size *= LOAD_SHED.grow
+    }
+    this.points.visible = true
     const idx = this.allocIndex()
     const i3 = idx * 3
 
@@ -1388,7 +1398,10 @@ export class FxBus {
         this.misc[i * 2 + 1] = this.rot[i]
       }
     }
+    LOAD_SHED.live += live - this.live // (all pools together, frame-budget.ts)
     this.live = live
+    // an empty pool is no draw call
+    this.points.visible = live > 0
 
     if (anyActive) {
       this.posAttr.needsUpdate = true

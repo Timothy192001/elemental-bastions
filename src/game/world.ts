@@ -100,6 +100,8 @@ function freeObject(root: THREE.Object3D): void {
   root.traverse((o) => {
     const mesh = o as THREE.Mesh
     mesh.geometry?.dispose()
+    // its places and colours are buffers of its own: without this every map switch left all the plants' on the card
+    if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose()
     const mats = mesh.material ? (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) : []
     for (const m of mats) {
       for (const v of Object.values(m)) if (v instanceof THREE.Texture) v.dispose()
