@@ -23,7 +23,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import type { MotionDrive } from './motion-drive.ts'
 import type { ElementId } from './elements.ts'
-import { MOVE, type FlightKind } from './move.ts'
+import { MOVE, type FlightKind, type FlipDir } from './move.ts'
 import { STORM, WIND, gustAt } from './wind.ts'
 import { DITHER_GLSL, pickLod, simplifyTo, wantsCrowd, type ClusterInput } from './lod.ts'
 import { dashLean } from './punch-fx.ts'
@@ -212,6 +212,8 @@ export interface CaptainState {
   comboDur: number
   jumped: boolean
   doubleJumped: boolean
+  /** the way the second jump turns over */
+  flipDir: FlipDir
   landed: boolean
   heavyLanding: boolean
   // MASTER_PLAN 2.4: in a ground jump's crouch, and how hard the last landing was (0..1).
@@ -306,6 +308,7 @@ export function makeCaptainState(): CaptainState {
     comboDur: 0.5,
     jumped: false,
     doubleJumped: false,
+    flipDir: 'front',
     landed: false,
     heavyLanding: false,
     crouching: false,
@@ -345,10 +348,18 @@ export function makeCaptainState(): CaptainState {
 // Medallion glow colour per element (ember, sea-light, jade, sky).
 const EMBLEM_GLOW: Record<ElementId, number> = { fire: 0xff5a14, water: 0x3cc8ff, earth: 0x8fe05a, air: 0xdff2ff }
 
-// Double jump per element (MASTER_PLAN 2.4, a choice Tim can change): a tucked forward flip or a
-// standing twist (a full turn about the body's long axis).
-export const DOUBLE_JUMP: Record<ElementId, 'flip' | 'twist'> = { fire: 'flip', earth: 'flip', water: 'twist', air: 'twist' }
-const SPIN_TIME = 0.5 // seconds for the flip or twist
+// Double jump: a tucked flip the way the stick is pushed (move.ts `flipDir`), the same for every element.
+const SPIN_TIME = 0.5 // seconds for the flip
+/** how far the thighs are drawn up in a flip on the motion library's bodies (radians), the shins and the back with them */
+const TUCK = { thigh: -1.35, calf: 1.7, back: 0.5 }
+
+/** A flip's turn, `ang` radians into it, in the figure's space (left +X, up +Y, ahead +Z): over the hips' own axis to the
+ *  front or the back, or over the way they face to a side. */
+export function flipTurn(dir: FlipDir, ang: number, out: THREE.Quaternion): THREE.Quaternion {
+  const side = dir === 'left' || dir === 'right'
+  const k = dir === 'back' || dir === 'left' ? -1 : 1
+  return out.set(side ? 0 : Math.sin((ang * k) / 2), 0, side ? Math.sin((ang * k) / 2) : 0, Math.cos(ang / 2))
+}
 const CROUCH_DEPTH = 0.13 // metres the hips drop in the jump's crouch
 const HARD_LANDING = 0.9 // landImpact from which a landing is a hard crouch (a double jump's fall)
 // the soft landing's knee bend: a spring on the hips' drop, kicked by the landing
@@ -502,7 +513,7 @@ export class CaptainAnimator {
   private dipV = 0
   private armT = -1 // seconds since push-off (arms swing up), -1 = none
   private spinT = -1 // seconds into a double jump's flip or twist, -1 = none
-  private spinStyle: 'flip' | 'twist' = 'flip'
+  private flipDir: FlipDir = 'front'
   private flyW = 0 // 0..1: eased in when a flight starts, out when it ends
   private flyTilt = 0 // current forward pitch from flying (radians)
   private slideW = 0 // Step 44: how far into the slide pose (0..1)
@@ -759,8 +770,47 @@ export class CaptainAnimator {
   /** The 100-clip motion library's body (motion-drive.ts), or null: the mixer and the layers below, as ever. Set, it poses
    *  every bone and this class only adds what hangs, glows and looks. Take it off with `restartCaptain`. */
   motion: MotionDrive | null = null
-  private driven(dt: number, s: CaptainState, m: MotionDrive): void {
+  /** A flip turned the whole model last frame: put it back first. */
+  private unspin(): void {
+    if (!this.spun) return
+    this.root.quaternion.copy(this.rootQ0)
+    this.root.position.copy(this.rootP0)
     this.spun = false
+  }
+
+  /** A second jump on a body the motion library moves: knees up to the chest and over, the way the stick was pushed. */
+  private flipOver(dt: number, s: CaptainState): void {
+    if (s.doubleJumped) {
+      this.spinT = 0
+      this.flipDir = s.flipDir
+    }
+    if (this.spinT < 0) return
+    this.spinT += s.grounded ? dt * 3 : dt
+    const u = Math.min(1, this.spinT / SPIN_TIME)
+    if (u >= 1 || !s.alive) {
+      this.spinT = -1
+      return
+    }
+    const k = Math.sin(Math.PI * u) ** 0.7
+    this.root.updateMatrixWorld(true)
+    const left = new THREE.Vector3(1, 0, 0).applyQuaternion(this.root.getWorldQuaternion(_q))
+    const bone = (n: string): THREE.Object3D | null => this.root.getObjectByName(n) ?? null
+    for (const e of ['_l', '_r']) {
+      this.turnWorld(bone(`thigh${e}`), left, TUCK.thigh * k)
+      this.turnWorld(bone(`calf${e}`), left, TUCK.calf * k)
+    }
+    this.turnWorld(bone('spine_01'), left, TUCK.back * k)
+    flipTurn(this.flipDir, Math.PI * 2 * u * u * (3 - 2 * u), _e2q)
+    this.rootQ0.copy(this.root.quaternion)
+    this.rootP0.copy(this.root.position)
+    this.spun = true
+    const pp = _c.copy(this.pivot).multiply(this.root.scale).applyQuaternion(this.rootQ0).add(this.rootP0)
+    this.root.position.copy(pp).add(_d.subVectors(this.rootP0, pp).applyQuaternion(_e2q))
+    this.root.quaternion.premultiply(_e2q)
+  }
+
+  private driven(dt: number, s: CaptainState, m: MotionDrive): void {
+    this.unspin()
     const up = this.root.parent ?? this.root
     up.updateWorldMatrix(true, false)
     m.follow(up.matrixWorld.elements, dt)
@@ -773,6 +823,7 @@ export class CaptainAnimator {
     this.overUntil = m.playing ? 1 : 0
     this.look = m.look
     this.exert = stepExertion(this.exert, dt, { speed: s.speed, grounded: s.grounded && !s.flying, fighting: m.casting, hurt: s.hurt || s.stunned || s.staggered })
+    this.flipOver(dt, s)
     if (this.lite) return
     for (const h of this.hands) h.update(m.hand, 1 - Math.exp(-22 * dt))
     m.body.writeFingers(m.fingers)
@@ -789,13 +840,7 @@ export class CaptainAnimator {
   update(dt: number, s: CaptainState): void {
     if (dt <= 0) return
     if (this.motion) return this.driven(dt, s, this.motion)
-    // the flip / twist turned the whole model last frame: put it back first
-    if (this.spun) {
-      this.root.quaternion.copy(this.rootQ0)
-      this.root.position.x = this.rootP0.x
-      this.root.position.z = this.rootP0.z
-      this.spun = false
-    }
+    this.unspin()
     this.landT = Math.max(0, this.landT - dt)
     this.hurtT = Math.max(0, this.hurtT - dt)
     if (this.overUntil !== Infinity) this.overUntil -= dt
@@ -914,11 +959,10 @@ export class CaptainAnimator {
       if (this.overKey !== key && this.overUntil <= 0.05) this.start(key, this.action(key, key, 0, -1, true), Infinity)
     } else if (s.comboStep < 0 && !s.grounded && !s.dodging) {
       if (s.doubleJumped) {
-        // a tucked forward flip, or a twist with the legs together
-        this.spinStyle = DOUBLE_JUMP[this.element]
+        // a tucked flip the way the stick was pushed
+        this.flipDir = s.flipDir
         this.spinT = 0
-        if (this.spinStyle === 'flip') this.start('flip', this.action('flip', 'NinjaJump_Start', 0.2, 0.97), SPIN_TIME, 1.4)
-        else this.start('twist', this.action('twist', 'Jump_Start', 0.55, 1.0), SPIN_TIME, 0.9)
+        this.start('flip', this.action('flip', 'NinjaJump_Start', 0.2, 0.97), SPIN_TIME, 1.4)
       } else if (s.jumped) this.start('jump', this.action('jump', 'Jump_Start', 0.35, 1.0), 0.3, 1.6)
       else if (this.overUntil <= 0 && this.overKey !== 'air') this.start('air', this.action('air', 'Jump_Loop', 0, -1, true), Infinity)
     } else if (s.landed && s.comboStep < 0) {
@@ -1766,8 +1810,7 @@ export class CaptainAnimator {
       else {
         const ang = Math.PI * 2 * u * u * (3 - 2 * u)
         this.spinAngle = ang
-        // flip: forward about the body's left (+x) axis, head first; twist: about the up axis
-        _e2q.setFromAxisAngle(this.spinStyle === 'flip' ? _a.set(1, 0, 0) : _a.set(0, 1, 0), ang)
+        flipTurn(this.flipDir, ang, _e2q)
         turn = true
       }
     }

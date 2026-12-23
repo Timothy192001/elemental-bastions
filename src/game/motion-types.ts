@@ -128,7 +128,7 @@ export type MotionEvent =
   /** a blow on the guard; `parry`: turned away with a gesture of its own */
   | { kind: 'blocked'; side: HitSide; strength: number; parry?: boolean }
   | { kind: 'evade'; role: RoleId; seconds?: number }
-  | { kind: 'jump'; /** the second jump in the air */ again?: boolean }
+  | { kind: 'jump'; /** the second jump in the air */ again?: boolean; /** ... turned over by the body itself (captain.ts): its own clip is not wanted */ flip?: boolean }
   | { kind: 'land'; /** m/s */ fall: number; roll?: boolean }
   /** any role once, whole body or only from the waist up */
   | { kind: 'play'; role: RoleId | ExtraId; upper?: boolean; seconds?: number }

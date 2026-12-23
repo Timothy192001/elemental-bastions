@@ -2,7 +2,9 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Latest (23 Dec 2026, cloud session): PR 16 brought together with PR 15, and character-forge's newest export**, on the branch `claude/peaceful-mccarthy-ytqev5` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-canyon-fourteen`.
+> **Latest (23 Dec 2026, cloud session): Track A, combat mechanics**, on the branch `claude/eager-cerf-ci15xy`, in a pull request to `main`, not merged (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-stances-flips`.
+>
+> **Before that (23 Dec 2026, cloud session): PR 16 brought together with PR 15, and character-forge's newest export**, on the branch `claude/peaceful-mccarthy-ytqev5` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-canyon-fourteen`.
 >
 > **Before that (23 Dec 2026, cloud session): Trial 2's new looks, canyon light and duel camera**, on the branch `claude/gallant-cannon-fnnogb`, stacked on the branch below (see the newest log entry).
 >
@@ -27,6 +29,17 @@ This repo is a clean baseline of the source that is live on Netlify, plus the ne
 The game today is still “break the three rival cores.” The work from here is to grow it toward a large-battle (2004)-style single-player game **on one map**.
 
 ## Progress log (newest first)
+
+- **2026-12-23 — Track A, combat mechanics (Tim: stances, a Block button, two-stage walls, directional flips, ground pound, riding; branch `claude/eager-cerf-ci15xy`, not merged).** Rules, controls and effects only: `public/models/forge` and the roster files were left to Track B.
+  - **Water and Ice (Trial 2):** two stances on one set of buttons, as deep as Earth and Stone: Water is Jet, Wall, Whip, Tidal Rush, Spout; Ice is Spikes, Wall, Frost Nova, Prison. Tab, a click of the right stick, or the Water tab tapped again turns one into the other. New: Water Wall, Water Whip, Ice Prison, and Frost Nova as a move of its own (it was the Ice Wall's follow-up). Eighteen moves in all.
+  - **Block (Trial 2; the other modes had it):** K or the right mouse button, RT with no shoulder held (X still punches), a round phone button. The element stands in front of you and stamina pays; raised at the last moment it throws the blow off; out of stamina it breaks. The Water Spout and the Ice Prison come up behind it.
+  - **Walls in two stages, every mode:** the wall's button again while it stands sends it at them. Trial 2: Stone, Water and Ice Wall. Elsewhere: all four elements' walls (`KIT.launch`, 40% of the wall's Energy); bots do it too.
+  - **Flips, every mode:** a double jump turns over the way the stick is pushed, on the export's bodies too. Punch after it is the Ground Pound, new in Trial 2.
+  - **Riding, every mode:** Jump held in the air. New in Trial 2 (15 stamina a second). Fire jets, water spout, rock slab and air glide in the others were there and are checked again.
+  - **Balance (computer against itself, 300 rounds, Samurai):** Earth wins 55% (it was 48% on `main`). Recruit 59% (was 37%), Shogun 65% (was 72%).
+  - **The Trial 2 opponent** uses all the new moves, Block and the second stage of walls. It does not ride or pound.
+  - **Check:** `node tools/shots/air-moves.cjs` (all of it in the real game), `CHECK=1 node tools/shots/bend-hud.cjs` (the buttons).
+  - **Not seen:** a real phone or a real controller.
 
 - **2026-12-23 — Both tracks together, and the export with moving cloth (branch `claude/peaceful-mccarthy-ytqev5`, from `main` with PRs 14 and 15).**
   - **PR 16 merged in:** its canyon, stone / water / ice looks and duel camera, beside PR 15's hooded fighters, fourteen moves and follow-through. The conflicts were imports, the test list, the cache version and these notes; no code of either side was dropped.

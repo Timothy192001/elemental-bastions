@@ -1,5 +1,5 @@
-// Trial 2 "Stone and Tide": the fourteen moves on screen, for the device in use.
-//  - Computer and controller: a strip along the bottom in three groups (Earth, Stone, Water), each move with its icon,
+// Trial 2 "Stone and Tide": the eighteen moves on screen, for the device in use.
+//  - Computer and controller: a strip along the bottom in three groups (Earth, Stone, Water or Ice: the stance), each move with its icon,
 //    name and key (or button; a held shoulder lights its family up), the stamina bar over it.
 //  - Phone: the moves of the chosen family round Punch, Jump and a Dodge that is always there, three family tabs,
 //    a small stamina bar at the bottom middle.
@@ -9,8 +9,8 @@
 // (`ebo-` belongs to pad-hud.ts). Nothing is written to the page in a frame where nothing changed.
 
 import { BENDING, type BendDeny, type BendHudState } from './bending.ts'
-import { BEND_KEYS, DENY_WORDS, PHONE_PAD, SHOULDER_OF, breakingLine, heldLine, padCaps, phoneScale, type BendDevice, type BendInput, type PadShoulder, type PhoneSpot } from './bending-input.ts'
-import { BEND_MOVES, BEND_ORDER, FAMILY_NAME, FAMILY_ORDER, familyMoves, type BendFamily, type BendMoveId } from './bending-moves.ts'
+import { BEND_KEYS, DENY_WORDS, PHONE_PAD, SHOULDER_OF, STANCE_KEY, breakingLine, heldLine, padCaps, phoneScale, type BendDevice, type BendInput, type PadShoulder, type PhoneSpot } from './bending-input.ts'
+import { BEND_MOVES, BEND_ORDER, FAMILY_NAME, FAMILY_ORDER, familyMoves, type BendFamily, type BendMoveId, type BendStance } from './bending-moves.ts'
 import { PAD_NAMES, type PadStyle } from './gamepad.ts'
 import { getSettings, onSettingsChange } from './settings.ts'
 
@@ -50,10 +50,19 @@ const ICON: Record<BendMoveId | BendFamily, string> = {
     '<path d="M1.6 20.4C3.8 11.4 8.4 4.2 15 4.2c4.6 0 7 3.2 6.3 6.2-.5 2.2-3 3.2-4.7 2 .6-2.4-1.7-4-4-2.7-2.8 1.6-2 6.4 2.6 7.4 3 .6 5.4 0 7.2-1v4.3z"/>',
   'water-spout':
     '<path d="M9 20.4c1.4-4.6.6-9-1.6-13.2C9 8 10 8 10.6 7.4 10.8 5 11.4 3 12 1.6c.6 1.4 1.2 3.4 1.4 5.8.6.6 1.6.6 3.2-.2C14.400 11.400 13.600 15.800 15 20.400z"/><path class="k" d="M12 6.400v12"/><path class="l t" d="M2 21.400c2-1.800 4-1.800 5.600 0M16.400 21.400c1.600-1.800 3.600-1.800 5.600 0"/><circle cx="4.600" cy="9.600" r="1.300"/><circle cx="19.400" cy="9.600" r="1.300"/>',
+  'water-wall':
+    '<path d="M2 20.6V8.400c1.800-2.400 3.600-2.400 5 0 1.600 2.200 3.400 2.200 5 0 1.600-2.400 3.400-2.400 5 0 1.400 2.200 3.200 2.200 5 0v12.200z"/><path class="k" d="M2.400 13.200c1.600-1.800 3.200-1.800 4.600 0s3.400 1.800 5 0 3.400-1.800 5 0 3 1.800 4.600 0M2.400 17.400c1.600-1.800 3.200-1.800 4.600 0s3.400 1.800 5 0 3.400-1.800 5 0 3 1.800 4.600 0"/>',
+  'water-whip':
+    '<path class="l" d="M3.200 20.400C2 12.600 6.400 4.600 13 4.600c5.200 0 7.800 4 6.400 7.600-1.200 3-5.200 3.400-6.200.8"/><circle cx="3.400" cy="20.200" r="2.200"/><circle cx="20.600" cy="17.400" r="1.400"/><circle cx="16.400" cy="19.600" r="1.100"/>',
+  'frost-nova':
+    '<circle cx="12" cy="12" r="2.200"/><path d="M12 1.600 13.800 8h-3.600zM12 22.400 10.200 16h3.600zM3 6.800l6.400 1.600-1.800 3.200zM21 17.200l-6.400-1.600 1.800-3.200zM21 6.800l-4.600 4.800-1.800-3.200zM3 17.200l4.600-4.800 1.800 3.200z"/>',
+  'ice-prison':
+    '<path d="M3 21 5.600 7.600 8 21zM16 21l2.400-13.400L21 21zM9.400 21 12 13.600 14.600 21z"/><circle cx="12" cy="5" r="2.100"/><path class="l" d="M12 7.400v4M9.400 9.200h5.200"/>',
   'break-free':
     '<circle cx="12" cy="12" r="2.6"/><path d="m12 1.4 1.7 5.8h-3.4zM12 22.6l-1.7-5.8h3.4zM1.4 12l5.8-1.7v3.4zM22.6 12l-5.8 1.7v-3.4zM4.5 4.5l5 2.9-2.1 2.1zM19.5 19.5l-5-2.9 2.1-2.1zM19.5 4.5l-2.9 5-2.1-2.1zM4.5 19.5l2.9-5 2.1 2.1z"/>',
   earth: '<path d="M3.4 17.4 2.6 11 7 5.4l6.4-1.8 5.8 3.8 2.2 6.4-3.2 5-9.6.8z"/><path class="k" d="M7 5.6l3.6 5.6-7.8 1M10.6 11.2l6-1.4 4.4 4M10.6 11.2l1 8"/>',
   stone: '<path d="M12 2.6 21.6 7.4 12 12.2 2.4 7.4z"/><path d="m2.4 11 9.6 4.8 9.6-4.8v2.8L12 18.6l-9.6-4.8z"/><path d="m2.4 15.8 9.6 4.8 9.6-4.8v2.4L12 23l-9.6-4.8z"/>',
+  ice: '<path class="l" d="M12 2v20M3.400 7l17.200 10M20.600 7 3.400 17M9.400 3.800 12 6.200l2.600-2.400M9.400 20.200 12 17.800l2.600 2.400M3.600 10.600 7 9.600l-.8-3.400M20.400 13.400l-3.400 1 .8 3.400M20.400 10.600 17 9.600l.8-3.400M3.600 13.400l3.400 1-.8 3.400"/>',
   water: '<path d="M12 1.8c3.6 5.6 6.8 9 6.8 13.2a6.8 6.8 0 0 1-13.6 0C5.2 10.8 8.4 7.4 12 1.8z"/><path class="k" d="M8.4 15.2a3.7 3.7 0 0 0 3.4 3.6"/>',
 }
 
@@ -62,14 +71,14 @@ function icon(id: BendMoveId | BendFamily): string {
 }
 
 /** Names that fit a thumb button (the strip has room for the whole name). */
-const SHORT: Partial<Record<BendMoveId, string>> = { 'rock-gauntlets': 'Gauntlets', 'mountain-spikes': 'Spikes' }
+const SHORT: Partial<Record<BendMoveId, string>> = { 'rock-gauntlets': 'Gauntlets', 'mountain-spikes': 'Spikes', 'water-spout': 'Spout' }
 const shortName = (id: BendMoveId): string => SHORT[id] ?? BEND_MOVES[id].name
 
 /** A family's moves on the phone's own buttons: Dodge has a place of its own that is always there. */
 const thumbMoves = (f: BendFamily): BendMoveId[] => familyMoves(f).filter((id) => id !== 'dodge')
 
 const CSS = `
-.ebe-earth{--c:#edb95e}.ebe-stone{--c:#b9cad8}.ebe-water{--c:#6cc8ff}
+.ebe-earth{--c:#edb95e}.ebe-stone{--c:#b9cad8}.ebe-water{--c:#6cc8ff}.ebe-ice{--c:#c9f4ff}
 #ebe-hud,#ebe-touch{--plate:rgba(18,15,12,.84);--txt:#f9f1dd;--dark:#17130f;color:var(--txt);font:600 11px/1.1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-user-select:none;user-select:none}
 #ebe-hud{position:absolute;inset:0;z-index:5;pointer-events:none}
 #ebe-hud[hidden],body:not(.ebe-ontouch) #ebe-touch{display:none!important}
@@ -98,6 +107,8 @@ const CSS = `
 .ebe-strip{display:flex;gap:9px;margin-top:6px}
 .ebe-group{position:relative;display:flex;gap:2px;padding:10px 5px 5px;border-radius:13px;background:var(--plate);border:1px solid color-mix(in srgb,var(--c) 55%,transparent)}
 .ebe-head{position:absolute;left:10px;top:-9px;display:flex;align-items:center;gap:5px;height:18px;padding:0 8px 0 5px;border-radius:9px;background:var(--dark);border:1px solid color-mix(in srgb,var(--c) 55%,transparent);color:var(--c);font-size:10px;letter-spacing:.1em;text-transform:uppercase}
+.ebe-group[hidden]{display:none}
+.ebe-sw{font-style:normal;letter-spacing:.02em;text-transform:none;color:#f9f1dd;margin-left:3px}
 .ebe-head svg{width:12px!important;height:12px!important}
 .ebe-cell{position:relative;min-width:77px;display:grid;justify-items:center;align-content:start;gap:4px;padding:5px 5px 4px;border-radius:9px;border:1.5px solid transparent}
 .ebe-ic{position:relative;width:40px;height:40px;padding:6px;border-radius:12px;color:var(--c);background:rgba(255,246,224,.07)}
@@ -109,6 +120,7 @@ const CSS = `
 .ebe-cell em{position:absolute;right:1px;top:4px;min-width:13px;height:13px;padding:0 2px;font:600 9px/13px system-ui,-apple-system,"Segoe UI",sans-serif;text-align:center;color:#d6caad;border:1px solid rgba(214,202,173,.45);border-radius:4px}
 .ebe-cell em:empty{display:none}
 /* controller: round face buttons; the family of the shoulder being held stands out */
+.ebe-sw kbd{width:auto!important}
 #ebe-hud.ebe-pad :is(.ebe-cell,.ebe-held) kbd{border-radius:50%;min-width:20px;width:20px;height:20px;padding:0;font-size:12px}
 #ebe-hud.ebe-pad .ebe-held kbd{width:27px;height:27px;font-size:16px}
 .ebe-pad .ebe-cell em{border:0;font-size:10px}
@@ -174,7 +186,12 @@ const CSS = `
 .ebe-mv .ebe-pic{position:absolute;left:50%;top:calc(8*var(--ebe-u,1px));width:calc(29*var(--ebe-u,1px));height:calc(29*var(--ebe-u,1px));margin-left:calc(-14.5*var(--ebe-u,1px));color:var(--c)}
 .ebe-mv .ebe-name{position:absolute;left:0;right:0;bottom:calc(9*var(--ebe-u,1px));font-size:inherit}
 .ebe-mv .ebe-sec{inset:calc(3*var(--ebe-u,1px)) 0 calc(20*var(--ebe-u,1px));font-size:calc(21*var(--ebe-u,1px))}
-#ebe-touch .ebe-dodge{border-radius:50%}
+#ebe-touch :is(.ebe-dodge,.ebe-block){border-radius:50%}
+#ebe-touch .ebe-block{--c:#ffe3a6}
+.ebe-block :is(.ebe-ring,.ebe-sec){display:none}
+.ebe-block .ebe-pic{top:calc(10*var(--ebe-u,1px))}
+.ebe-block .ebe-name{bottom:calc(12*var(--ebe-u,1px))}
+.ebe-stam.guard{outline:2px solid #ffe3a6}
 .ebe-dodge .ebe-pic{top:calc(12*var(--ebe-u,1px))}
 .ebe-dodge .ebe-name{bottom:calc(15*var(--ebe-u,1px))}
 .ebe-dodge .ebe-sec{inset:calc(8*var(--ebe-u,1px)) 0 calc(27*var(--ebe-u,1px))}
@@ -189,6 +206,7 @@ const CSS = `
 .ebe-tab .ebe-name{position:absolute;left:0;right:0;bottom:calc(10*var(--ebe-u,1px));font-size:inherit}
 /* short lines under a tab: which of its moves are ready */
 .ebe-pips{position:absolute;left:0;right:0;bottom:calc(4.5*var(--ebe-u,1px));display:flex;justify-content:center;gap:calc(3*var(--ebe-u,1px))}
+.ebe-pips i[hidden]{display:none}
 .ebe-pips i{width:calc(8*var(--ebe-u,1px));height:calc(2.5*var(--ebe-u,1px));border-radius:2px;background:rgba(255,246,224,.24)}
 .ebe-pips i.up{background:var(--c)}
 #ebe-touch .ebe-tab.pick{background:var(--c);color:var(--dark);box-shadow:0 0 0 2px var(--dark),0 0 0 3.5px var(--c)}
@@ -325,7 +343,10 @@ export class BendHud {
   private readonly heldFill: HTMLElement
   private readonly heldSec: HTMLElement
 
+  /** the family under the thumb; Water stands for Ice too, by the stance */
   private family: BendFamily = 'earth'
+  private stance: BendStance = 'water'
+  private blockEl: HTMLElement
   private device: BendDevice | null = null
   private style: PadStyle = 'xbox'
   private capsN = -1
@@ -357,7 +378,7 @@ export class BendHud {
     const cell = (id: BendMoveId): string =>
       `<div class="ebe-cell" data-move="${id}"><div class="ebe-ic"><div class="ebe-pic">${icon(id)}</div>${ring(40, 40, 12, 3)}<span class="ebe-sec"></span></div><kbd></kbd><em></em><span class="ebe-name">${BEND_MOVES[id].name}</span></div>`
     const group = (f: BendFamily): string =>
-      `<div class="ebe-group ebe-${f}" data-family="${f}"><div class="ebe-head">${icon(f)}${FAMILY_NAME[f]}<kbd hidden></kbd></div>${familyMoves(f).map(cell).join('')}</div>`
+      `<div class="ebe-group ebe-${f}" data-family="${f}"><div class="ebe-head">${icon(f)}${FAMILY_NAME[f]}<kbd hidden></kbd>${f === 'water' || f === 'ice' ? '<span class="ebe-sw"></span>' : ''}</div>${familyMoves(f).map(cell).join('')}</div>`
     this.root = document.createElement('div')
     this.root.id = 'ebe-hud'
     this.root.hidden = true
@@ -373,17 +394,21 @@ export class BendHud {
     this.heldText = q('.ebe-held p')
     this.heldFill = q('.ebe-left i')
     this.heldSec = q('.ebe-left span')
-    this.groups = { earth: q('.ebe-group.ebe-earth'), stone: q('.ebe-group.ebe-stone'), water: q('.ebe-group.ebe-water') }
+    this.groups = { earth: q('.ebe-group.ebe-earth'), stone: q('.ebe-group.ebe-stone'), water: q('.ebe-group.ebe-water'), ice: q('.ebe-group.ebe-ice') }
+    this.groups.ice.hidden = true
     this.cells = [...this.root.querySelectorAll<HTMLElement>('.ebe-cell')].map((el) => slot(el, el.dataset.move as BendMoveId))
 
     // the phone's buttons, in the page's own touch layer beside Punch and Jump
     this.touch = document.createElement('div')
     this.touch.id = 'ebe-touch'
     ;(document.getElementById('touch') ?? parent).appendChild(this.touch)
-    this.tabs = FAMILY_ORDER.map((family) => {
+    this.tabs = (['earth', 'stone', 'water'] as const).map((family) => {
       const own = thumbMoves(family)
       const el = this.button(family, `ebe-tab ebe-${family}`, `<div class="ebe-pic">${icon(family)}</div><span class="ebe-name">${FAMILY_NAME[family]}</span><div class="ebe-pips">${'<i></i>'.repeat(own.length)}</div>`, () => {
-        if (!this.shut) this.pick(family)
+        if (this.shut) return
+        // the Water tab again: Ice, and back
+        if (family === 'water' && this.family === 'water') this.input.toggleStance()
+        else this.pick(family)
       })
       return { family, el, pips: [...el.querySelectorAll<HTMLElement>('i')], shown: -1 }
     })
@@ -398,6 +423,11 @@ export class BendHud {
     this.thumbs = (['m0', 'm1', 'm2', 'm3', 'm4'] as const).map((spot) => thumb(spot, ''))
     this.dodge = thumb('dodge', 'ebe-dodge')
     this.dress(this.dodge, 'dodge')
+    // Block: up for as long as the finger stays
+    this.blockEl = this.button('block', 'ebe-mv ebe-block', '<div class="ebe-pic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.800 20.600 5v6.200c0 5.200-3.400 9-8.600 11-5.200-2-8.600-5.800-8.600-11V5z"/><path class="k" d="M12 5v14M6 9.600h12"/></svg></div><span class="ebe-name">Block</span>', () => {
+      this.input.blockTouch = true
+    })
+    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) this.blockEl.addEventListener(ev, () => (this.input.blockTouch = false))
     this.button('free', 'ebe-free', `<div class="ebe-pic">${icon('break-free')}</div><span class="ebe-name">Break Free</span>`, () => {
       if (this.linger <= 0) this.input.push('break-free')
     })
@@ -437,7 +467,8 @@ export class BendHud {
   /** Chooses the family under the thumb (its tab does this; the game may, to start with the player's own element). */
   pick(family: BendFamily): void {
     this.family = family
-    const moves = thumbMoves(family)
+    const shown = family === 'water' ? this.stance : family
+    const moves = thumbMoves(shown)
     this.thumbs.forEach((s, i) => {
       s.el.hidden = !moves[i]
       if (moves[i]) this.dress(s, moves[i])
@@ -448,18 +479,40 @@ export class BendHud {
     }
   }
 
+  /** Water <-> Ice: the other moves take their places on the same buttons. */
+  private turn(stance: BendStance): void {
+    this.stance = stance
+    this.groups.water.hidden = stance !== 'water'
+    this.groups.ice.hidden = stance !== 'ice'
+    const t = this.tabs[2]
+    t.el.classList.toggle('ebe-water', stance === 'water')
+    t.el.classList.toggle('ebe-ice', stance === 'ice')
+    ;(t.el.querySelector('.ebe-pic') as HTMLElement).innerHTML = icon(stance)
+    ;(t.el.querySelector('.ebe-name') as HTMLElement).textContent = FAMILY_NAME[stance]
+    t.el.setAttribute('aria-label', `${FAMILY_NAME[stance]}: tap again for ${FAMILY_NAME[stance === 'water' ? 'ice' : 'water']}`)
+    t.shown = -1
+    for (const s of this.cells) s.shown = -1
+    this.pick(this.family)
+  }
+
   update(v: BendHudView, dt: number): void {
     if (!this.on) return
     if (this.refitT > 0 && (this.refitT -= dt) <= 0) this.fit()
     if (v.device !== this.device || v.padStyle !== this.style || this.input.capsN !== this.capsN) this.label(v)
+
+    // (the press shows at once: the fighter's own stance follows in the next step)
+    if (this.input.stance !== this.stance) this.turn(this.input.stance)
+    this.stam.classList.toggle('guard', v.guard)
+    this.blockEl.classList.toggle('on', v.guard)
 
     if (v.device === 'touch') {
       for (const s of this.thumbs) if (!s.el.hidden) this.paint(s, v)
       this.paint(this.dodge, v)
       for (const t of this.tabs) {
         let up = 0
-        const moves = thumbMoves(t.family)
-        for (let i = 0; i < t.pips.length; i++) if (v.moves[AT[moves[i]]].ready) up |= 1 << i
+        const moves = thumbMoves(t.family === 'water' ? this.stance : t.family)
+        t.pips.forEach((p, i) => (p.hidden = !moves[i]))
+        for (let i = 0; i < moves.length; i++) if (v.moves[AT[moves[i]]].ready) up |= 1 << i
         if (up === t.shown) continue
         t.shown = up
         t.pips.forEach((p, i) => p.classList.toggle('up', !!(up & (1 << i))))
@@ -506,11 +559,12 @@ export class BendHud {
       const r = el.getBoundingClientRect()
       return [r.left, r.top, r.width, r.height].map((n) => Math.round(n))
     }
-    const slots = this.device === 'touch' ? [...this.thumbs.filter((s) => !s.el.hidden), this.dodge] : this.cells
+    const slots = this.device === 'touch' ? [...this.thumbs.filter((s) => !s.el.hidden), this.dodge] : this.cells.filter((s) => !this.groups[BEND_MOVES[s.id].family].hidden)
     return {
       on: this.on,
       device: this.device,
       family: this.family,
+      stance: this.stance,
       held: this.held.hidden ? '' : this.heldText.textContent,
       note: this.note.classList.contains('on') ? this.note.textContent : '',
       refused: this.refused,
@@ -614,6 +668,8 @@ export class BendHud {
     for (const f of FAMILY_ORDER) {
       const kbd = this.groups[f].querySelector('.ebe-head kbd') as HTMLElement
       kbd.hidden = device !== 'pad'
+      const sw = this.groups[f].querySelector('.ebe-sw')
+      if (sw) sw.innerHTML = `<kbd>${device === 'pad' ? PAD_NAMES[v.padStyle].r3 : STANCE_KEY}</kbd> ${FAMILY_NAME[f === 'ice' ? 'water' : 'ice']}`
       kbd.textContent = PAD_NAMES[v.padStyle][SHOULDER_OF[f].toLowerCase() as 'lb' | 'lt' | 'rb']
     }
     if (this.heldBy) this.setHeld(this.heldBy, this.breaking)

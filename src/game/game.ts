@@ -106,6 +106,7 @@ import {
 import {
   FLIGHT,
   MOVE,
+  flipOf,
   isDashing,
   isDodging,
   isSliding,
@@ -298,9 +299,10 @@ import { STANDOFF, canChallenge, judge, makePlan, streakCut, winDamage, type Sta
 import { StandoffHud } from './standoff-hud.ts' // combat-depth 34
 import { DUEL, newDuel, parseFoe, ringPush, roundLabel, stepDuel, timeLeft, toWin, type DuelFoe, type DuelState } from './duel.ts' // combat-depth 35
 import { DuelHud } from './duel-hud.ts' // combat-depth 35
-// Trial 2 (Stone and Tide): the fourteen bending moves
+// Trial 2 (Stone and Tide): the bending moves
 import { BendRunner, type BendStick, type BendStrike } from './bending-run.ts'
 import { BEND_MOVES, type BendMoveId } from './bending-moves.ts'
+import { BENDING } from './bending.ts'
 import { FIGHT, blowStop, shoved, type BlowEffect } from './bending-fight.ts'
 import { bendGuide, bendHint, type BendDevice } from './bending-input.ts'
 import { bendPose, bodyPart, dropV68, v68Status } from './bending-body.ts'
@@ -774,7 +776,7 @@ const MENU_TILES: Record<ModeId, { tag: string; line: string; color: string }> =
   depth: { tag: 'New fighting', line: 'Bastion Siege with Balance, heavies, Surge and Endings.', color: '#ff7a2a' },
   duel: { tag: 'New fighting', line: 'You against one captain, in rounds. Dojo to practise.', color: '#e8d27a' },
   trial: { tag: 'Trial · new look', line: 'Realistic samurai duel on the Drowned Field.', color: '#8fb3a0' },
-  trial2: { tag: 'Trial 2 · bending', line: 'Stone against water: fourteen bending moves, one button each.', color: '#6fb7c9' },
+  trial2: { tag: 'Trial 2 · bending', line: 'Stone against water: eighteen bending moves, one button each.', color: '#6fb7c9' },
 }
 
 /** smoothness pass: stick push that skips a standoff (before Punch is held) */
@@ -1122,7 +1124,7 @@ export class Game {
   // Trial 2 (bending-run.ts): built when it is first started. An early Punch press is kept for `bendPunch` s; `bendLift`:
   // the camera looks over cover standing between the two
   private bending: BendRunner | null = null
-  private bendStick: BendStick = { x: 0, z: 0, sprint: false, jump: false }
+  private bendStick: BendStick = { x: 0, z: 0, sprint: false, jump: false, riding: false }
   private bendPunch = 0
   private bendPunchWas = false
   private bendLift = 0
@@ -2205,7 +2207,7 @@ export class Game {
 
   /** The element (or Harmonist) and class note: the vitals line, and the phone's start card. */
   private traitText(): string {
-    if (this.mode.id === 'trial2') return 'Fourteen moves: Earth, Stone and Water. A move costs stamina, and stamina comes back between moves.'
+    if (this.mode.id === 'trial2') return 'Eighteen moves: Earth, Stone, Water and Ice. A move costs stamina, and stamina comes back between moves.'
     const cls = CLASSES[normalizeClass(this.setup.fighterClass)]
     return this.harmonist
       ? `Harmonist: all four elements; Swap steps through them. Moves cost a quarter more Energy (not the first after a switch) and hit a little softer. ${cls.name}: ${cls.passive}`
@@ -3074,7 +3076,7 @@ export class Game {
   private updateSim(dt: number, raw: number): void {
     if (this.phase === 'play') {
       if (this.bending?.on) {
-        // Trial 2: its fourteen moves come through bending-input.ts; the usual kit and the lock-on buttons rest
+        // Trial 2: its bending moves come through bending-input.ts; the usual kit and the lock-on buttons rest
         const e = this.edge
         e.art = e.swap = e.swapBack = e.skill = e.skillSwap = e.skillSwapBack = e.storm = e.lock = e.dodge = e.dash = false
         e.switchDir = 0
@@ -4236,6 +4238,7 @@ export class Game {
         } else this.orbitHold = -1
         this.slopeSpeed(f, it)
         it.jump = this.edge.jump && !stunned
+        it.flip = flipOf(forward, strafe)
         // combat-depth 8: Shed Step: a dodge press in hit-stun leaves a husk and blinks behind the attacker
         if (this.edge.dodge && this.tryShed(f)) this.edge.dodge = false
         // combat-depth 5: a broken player can roll out of the break after 0.5 s (safety roll, short i-frames)
@@ -4610,7 +4613,8 @@ export class Game {
     if (this.pounding && (mv.landed || mv.grounded)) {
       this.pounding = false
       mv.landKind = 'heavy' // Step 48: the three-point landing
-      this.kit.pound(f, f.bendEl, f.x, f.z)
+      if (this.bending?.on) this.bending.pound(f)
+      else this.kit.pound(f, f.bendEl, f.x, f.z)
       this.feel.addTrauma(0.5)
       this.audio.duck(0.9)
     }
@@ -4656,6 +4660,9 @@ export class Game {
     if (mv.doubleJumped) {
       this.audio.jump()
       f.flipT = 0
+      // a flip to the back or a side is seen from behind: the body faces the way the camera looks while it turns
+      if (mv.flipDir !== 'front') f.castFaceT = Math.max(f.castFaceT, 0.55)
+      if (this.bending?.on && f.bendEl === 'water') this.bending.spout(f.id)
     }
     if (f.flipT >= 0) {
       f.flipT += dt
@@ -6094,6 +6101,8 @@ export class Game {
     if (f.legion === 'warlord' && this.startWarSlam(f, best)) return
     // a skill move (8.9): heal or armour up when hurt, a wall when pressed close, the control move in its band.
     // Of the Hollow Legion only the warlord has them (9.4): a horde with walls and Ice Prisons would bury the heroes.
+    // its own wall has stood a while and they are in front of it: now and then it is sent off
+    if (this.kit.wallUp(f.id) > 1.2 && best > 3 && best < 11 && Math.random() < 0.35 && this.botKit(f, target, 'wall')) return
     if (f.kitCd <= 0 && this.kit.live() < BOT_KIT.live && (!f.legion || f.legion === 'warlord')) {
       const move = botKit(f.bendEl, best, f.hp / f.maxHp, Math.random())
       if (move && this.botKit(f, target, move)) return
@@ -6120,7 +6129,9 @@ export class Game {
   private botKit(f: Fighter, target: Fighter, move: BotKitMove): boolean {
     const el = f.bendEl
     f.yaw = Math.atan2(target.x - f.x, target.z - f.z)
-    if (move === 'wall') this.kit.wall(f, el, f.yaw)
+    // (a wall it already has standing goes at them)
+    if (move === 'wall' && this.kit.wallUp(f.id) >= 0) this.kit.launchWall(f, f.yaw)
+    else if (move === 'wall') this.kit.wall(f, el, f.yaw)
     else if (move === 'control') {
       if (!this.kit.control(f, el, f.yaw, true)) {
         f.kitCd = 1
@@ -7055,6 +7066,7 @@ export class Game {
     }
     s.jumped = mv.jumped
     s.doubleJumped = mv.doubleJumped
+    s.flipDir = mv.flipDir
     s.landed = mv.landed
     s.heavyLanding = mv.landImpact >= 1
     s.crouching = mv.crouchT >= 0
@@ -7172,8 +7184,8 @@ export class Game {
     if (f.flipT >= 0) {
       const u = Math.min(1, f.flipT / FLIP_TIME)
       m.tuck = 1
-      roll.dirX = 0
-      roll.dirZ = 1
+      roll.dirX = mv.flipDir === 'left' ? 1 : mv.flipDir === 'right' ? -1 : 0
+      roll.dirZ = mv.flipDir === 'front' ? 1 : mv.flipDir === 'back' ? -1 : 0
       roll.angle = Math.PI * 2 * (u * u * (3 - 2 * u))
       return roll
     }
@@ -9682,7 +9694,7 @@ export class Game {
 
   private duelLine(d: DuelState): string {
     if (this.labDummy) return 'Dojo: practise on the dummy'
-    if (this.duelStill()) return 'Practice: try all fourteen moves'
+    if (this.duelStill()) return 'Practice: try all eighteen moves'
     return `${roundLabel(d)} · ${d.wins[0]} – ${d.wins[1]}`
   }
 
@@ -9733,7 +9745,7 @@ export class Game {
     }
   }
 
-  // ---------------- Trial 2: the fourteen bending moves (bending-run.ts) ----------------
+  // ---------------- Trial 2: the bending moves (bending-run.ts) ----------------
 
   /** What the player holds: a controller, a phone, or the keys. */
   private bendDevice(): BendDevice {
@@ -9787,6 +9799,7 @@ export class Game {
       stick.z = Math.cos(this.camYaw) * a + Math.sin(this.camYaw) * b
       stick.sprint = this.input.sprint && Math.hypot(a, b) > 0.2
       stick.jump = this.edge.jump && live
+      stick.riding = mv.flying
       this.edge.jump = false
     }
     const d = run.drive(f, stick, live, dt)
@@ -9797,9 +9810,9 @@ export class Game {
       if (me) this.bendPunch = 0
       if (Math.random() < 0.3) this.grunt('effort', 0.5, f)
     }
-    stepGuard(f.grd, false, dt)
+    stepGuard(f.grd, d.guard, dt)
     cancelCharge(f.strike)
-    if (mv.flying) stopFlight(mv)
+    if (mv.flying && (!me || !live || !d.ride || stunned || this.pounding)) stopFlight(mv)
 
     // walking: the player round the foe at the distance they hold (as when locked on), the foe as it likes
     const len = Math.hypot(d.x, d.z)
@@ -9816,8 +9829,11 @@ export class Game {
     } else if (me) this.orbitHold = -1
     this.slopeSpeed(f, it)
     it.jump = d.jump
-    it.jumpHeld = it.dodge = it.dodgeHeld = it.slide = it.charge = it.dash = it.dashBack = false
-    it.flight = null
+    // Jump held in the air rides the element (move.ts FLIGHT), for as long as the stamina lasts
+    it.jumpHeld = me && live && this.input.jumpHeld && d.ride && !stunned && !this.pounding
+    it.flight = me && d.ride ? FLIGHT[f.faction] : null
+    it.flip = me ? flipOf(this.input.forward, this.input.strafe) : undefined
+    it.dodge = it.dodgeHeld = it.slide = it.charge = it.dash = it.dashBack = false
     it.slope = 0
     it.faceX = Math.sin(f.yaw)
     it.faceZ = Math.cos(f.yaw)
@@ -9854,7 +9870,7 @@ export class Game {
 
     const sp = Math.hypot(mv.vx, mv.vz)
     if (d.yaw !== null) f.yaw = d.yaw
-    else if (d.sprint && sp > 2 && !punching && !stunned) f.yaw = turnToward(f.yaw, Math.atan2(mv.vx, mv.vz), dt, 11, 11)
+    else if ((d.sprint || mv.flying) && sp > 2 && !punching && !stunned) f.yaw = turnToward(f.yaw, Math.atan2(mv.vx, mv.vz), dt, 11, 11)
     else if (facing && !stunned) f.yaw = turnToward(f.yaw, Math.atan2(facing.x - f.x, facing.z - f.z), dt, 14, 12)
     f.moving = me ? (d.free ? Math.min(1, len) : 0) : Math.min(1, sp / FIGHT.walk)
     f.lean = me ? -this.input.strafe : 0
@@ -9865,12 +9881,20 @@ export class Game {
       this.lockId = facing ? facing.id : -1
       this.lockHeld = false
       this.stance.on = !!facing
-      this.strafeLock = d.sprint ? null : facing
+      this.strafeLock = d.sprint || mv.flying ? null : facing
       const down = this.input.attack && live
       if ((down && !this.bendPunchWas) || (d.punch && live)) this.bendPunch = 0.3
       this.bendPunchWas = down
       this.bendPunch = Math.max(0, this.bendPunch - dt)
-      this.stepPlayerCombo(f, this.bendPunch > 0 && d.free && !stunned && mv.y < 0.5, dt)
+      // Punch after a second jump: down into the ground
+      if (this.bendPunch > 0 && d.free && !stunned && !this.pounding && canPound(mv.grounded, mv.airJumpsUsed > 0, mv.y)) {
+        this.bendPunch = 0
+        if (run.spend(f.id, BENDING.pound)) {
+          stopFlight(mv)
+          this.startPound(f)
+        } else this.audio.deny()
+      }
+      this.stepPlayerCombo(f, this.bendPunch > 0 && !d.guard && d.free && !stunned && mv.y < 0.5, dt)
       if (f.combo.started >= 0 || f.combo.queued) this.bendPunch = 0
     } else {
       if (d.punch && f.swing < 0 && f.cooldown <= 0 && !stunned) {
@@ -9905,12 +9929,25 @@ export class Game {
       markHit(v.marks, s.el, s.damage / v.maxHp)
       v.marks.dust = Math.min(v.marks.dust, BEND_DUST) // (a whole duel against one element would paint the armour white)
     }
+    if (e.guard) {
+      // caught on the element: the wall in front of them flashes, the body rocks back on its feet
+      this.guardWalls.struck(v.id, e.guard === 'parry')
+      const mineToo = mine || v.role === 'player'
+      this.audio.impact(e.guard === 'parry' ? 'parried' : 'blocked', true, s.heavy, mineToo ? undefined : this.soundAt(v))
+      if (e.guard === 'parry') {
+        v.parries++
+        this.fx.parry(v.x + Math.sin(v.yaw) * 0.7, heightAt(v.x, v.z) + 1.3, v.z + Math.cos(v.yaw) * 0.7, ELEMENTS[v.faction].accent)
+        if (mineToo) this.feel.hitStop(PARRY_HIT_STOP)
+        return
+      }
+      v.guardHits++
+    }
     v.hurt = 0.14
     const go = shoved(v.kx, v.kz, s.dirX, s.dirZ, s.knock * e.push)
     v.kx = go.x
     v.kz = go.z
     if (s.launch > 0 && e.push === 1 && !iced) launchUp(v.mv, s.launch)
-    if (!iced) {
+    if (!iced && e.guard !== 'block') {
       // (a body held in ice does not flinch, nor all at once when it is free)
       v.hitSideV = hitSide(v.yaw, -s.dirX, -s.dirZ)
       v.hitsN++
@@ -9921,9 +9958,9 @@ export class Game {
     if (weight >= HIT_SQUASH.minWeight) this.hitPuff(v, s.dirX, s.dirZ, s.el)
     if (e.stagger && v.hp > 0) {
       v.sinceStagger = 0
-      v.staggerLen = FIGHT.stagger
+      v.staggerLen = e.guard ? BENDING.guard.broken : FIGHT.stagger
       v.staggersN++
-      v.stunT = Math.max(v.stunT, FIGHT.stagger)
+      v.stunT = Math.max(v.stunT, v.staggerLen)
     }
     if (e.stagger || e.froze || e.broke) {
       v.swing = -1
@@ -11151,7 +11188,7 @@ export class Game {
               bestCombo: this.comboRun.best,
             }
           : undefined, // combat-depth 35
-        bend: bent ? { ...bent, best: bent.best ? BEND_MOVES[bent.best].name : '' } : undefined,
+        bend: bent ? { ...bent, best: bent.best === 'ground-pound' ? 'Ground Pound' : bent.best ? BEND_MOVES[bent.best].name : '' } : undefined,
       },
       win ? this.winLine() : '',
     )
@@ -11667,6 +11704,20 @@ export class Game {
     if (slot !== 'jab' && this.siegePower(p)) return
     const el = p.bendEl
     const cost = kitCost(slot, el)
+    // the wall's second stage: with yours still standing, the same button sends it off at them
+    if (slot === 'wall' && this.kitBusy <= 0 && this.kit.wallUp(p.id) >= KIT.launch.after) {
+      const go = cost * KIT.launch.cost
+      if (this.energy < this.moveEnergy(go)) return void this.audio.deny()
+      p.yaw = this.camYaw
+      p.castFaceT = 0.45
+      p.castLead = 0.05
+      p.cast = KATA[el].neutral
+      this.kit.launchWall(p, this.camYaw)
+      this.spendMove(go)
+      this.kitBusy = KIT.busy.jab
+      this.feel.addTrauma(0.2)
+      return
+    }
     if (this.kitBusy > 0 || this.energy < this.moveEnergy(cost)) {
       this.audio.deny()
       return
@@ -14177,7 +14228,7 @@ export class Game {
       await Promise.all(need.map((e) => preloadCaptain(e).then(() => matchStage('captains', ++got / need.length))))
       mark('captains')
       if (s.mode === 'trial2') {
-        // the bending clips, the character dropped into the game, and the shapes of the fourteen moves
+        // the bending clips, the character dropped into the game, and the shapes of the moves
         await Promise.race([this.preloadBending(), this.sleep(LOAD.warmCap * 1000)])
         await this.makeBending().warm(this.renderer, this.scene, this.camera)
         mark('bending')
@@ -15803,6 +15854,14 @@ export class Game {
         /** Trial 2: the foe only stands there (true), or fights again. */
         trial2Hold(on: boolean) {
           self.bending?.hold(on)
+        },
+        /** The double jump: the way it turns over, and how far the body leans now (sines of its tip to the front and to its right). */
+        flipInfo() {
+          const p = self.player()
+          const root = p?.figure.anim?.root
+          if (!p || !root) return { dir: p?.mv.flipDir ?? null, over: false, pitch: 0, roll: 0 }
+          const up = new THREE.Vector3(0, 1, 0).applyQuaternion(root.quaternion)
+          return { dir: p.mv.flipDir, over: up.y < 0, pitch: +up.z.toFixed(2), roll: +(-up.x).toFixed(2) }
         },
         /** Trial 2: what is known of the character dropped into the game (V68.glb). */
         v68() {

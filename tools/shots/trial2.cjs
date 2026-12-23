@@ -14,9 +14,9 @@ const path = require('path')
 const env = process.env
 const root = path.resolve(__dirname, '../..', env.ROOT || 'dist')
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.glb': 'model/gltf-binary', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4' }
-const MOVES = ['splitstone', 'stone-wall', 'slab-shot', 'rock-gauntlets', 'earth-block', 'mountain-spikes', 'stone-ride', 'dodge', 'stone-kick', 'water-jet', 'ice-wall', 'ice-spikes', 'tidal-rush', 'water-spout']
+const MOVES = ['splitstone', 'stone-wall', 'slab-shot', 'rock-gauntlets', 'earth-block', 'mountain-spikes', 'stone-ride', 'dodge', 'stone-kick', 'water-jet', 'water-wall', 'water-whip', 'tidal-rush', 'water-spout', 'ice-spikes', 'ice-wall', 'frost-nova', 'ice-prison']
 /** how far away the foe stands for each move (m) */
-const FAR = { splitstone: 3.2, 'stone-wall': 2.6, 'slab-shot': 10, 'rock-gauntlets': 2.6, 'earth-block': 3.5, 'mountain-spikes': 6, 'stone-ride': 7, dodge: 4, 'water-jet': 8, 'ice-wall': 5, 'ice-spikes': 7, 'tidal-rush': 7, 'stone-kick': 3.6, 'water-spout': 6 }
+const FAR = { splitstone: 3.2, 'stone-wall': 2.6, 'slab-shot': 10, 'rock-gauntlets': 2.6, 'earth-block': 3.5, 'mountain-spikes': 6, 'stone-ride': 7, dodge: 4, 'water-jet': 8, 'ice-wall': 5, 'ice-spikes': 7, 'tidal-rush': 7, 'stone-kick': 3.6, 'water-spout': 6, 'water-wall': 6, 'water-whip': 4, 'frost-nova': 3, 'ice-prison': 5.5 }
 
 function serve(port) {
   if (!fs.existsSync(path.join(root, 'index.html'))) throw new Error(`no build in ${root}: run npm run build first`)

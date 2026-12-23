@@ -463,7 +463,7 @@ export class MotionDrive {
       }
     }
     this.lastDash = s.dashT
-    if (s.doubleJumped) this.tell({ kind: 'jump', again: true })
+    if (s.doubleJumped) this.tell({ kind: 'jump', again: true, flip: true })
     else if (s.jumped) this.tell({ kind: 'jump' })
     if (s.landed) this.tell({ kind: 'land', fall: landingFall(s), roll: s.landKind === 'roll' })
   }

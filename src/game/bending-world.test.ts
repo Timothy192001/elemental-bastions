@@ -77,9 +77,10 @@ const kinds = (w: BendWorld): string[] => w.things.filter((t) => t.phase !== 'en
   for (const id of BEND_ORDER) {
     const w = newBendWorld(5)
     const me = body(1, 0, 0, 0, 0)
-    const back = body(2, 1, 0, -4.5, 0)
+    const back = body(2, 1, 0, -4.2, 0)
     cast(w, me, [me, back], id)
-    assert.equal(damage(w, 2), 0, `${id} does not hit behind`)
+    // (Frost Nova is the one that goes all round)
+    assert.equal(damage(w, 2) > 0, id === 'frost-nova', `${id} does not hit behind`)
   }
   // to the side: a slab passes by, untouched
   const w = newBendWorld(5)
