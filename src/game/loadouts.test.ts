@@ -43,8 +43,8 @@ test('whatever is in storage, the pages come out sound', () => {
 
 test('a move put on a button that the page already has elsewhere changes places with it', () => {
   const start = defaultPages('earth')
-  const swapped = placeMove(start, 0, 0, 'stone-ride')
-  assert.deepEqual(swapped[0], ['stone-ride', 'stone-wall', 'splitstone', 'mountain-spikes', 'slab-shot'])
+  const swapped = placeMove(start, 0, 0, 'seismic-slam')
+  assert.deepEqual(swapped[0], ['seismic-slam', 'stone-wall', 'splitstone', 'mountain-spikes', 'slab-shot'])
   assert.deepEqual(start, defaultPages('earth'), 'the old pages stay as they were')
   const put = placeMove(start, 0, 2, 'stone-kick')
   assert.equal(put[0][2], 'stone-kick')
