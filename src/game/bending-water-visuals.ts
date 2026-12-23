@@ -23,9 +23,9 @@ const spring = (u: number): number => (u <= 0 ? 0 : u >= 1 ? 1 : 1 + 2.2 * (u - 
 const rand = (r: number): number => (Math.random() * 2 - 1) * r
 
 export const WATER_TIER = {
-  low: { share: 0.45, shards: 30, patches: 34, sheath: 2, streams: 5 },
-  medium: { share: 0.75, shards: 72, patches: 56, sheath: 3, streams: 8 },
-  high: { share: 1, shards: 120, patches: 84, sheath: 3, streams: 10 },
+  low: { share: 0.45, shards: 34, patches: 34, sheath: 2, streams: 5 },
+  medium: { share: 0.75, shards: 96, patches: 56, sheath: 3, streams: 8 },
+  high: { share: 1, shards: 170, patches: 84, sheath: 3, streams: 10 },
 } as const
 
 /** a spout under a bender's second jump: seconds it shoots up, carries the feet and falls back; its radius (m) */
@@ -34,7 +34,7 @@ const SPOUT = { shoot: 0.08, carry: 0.42, fall: 0.42, r: 0.27 }
 /** the running spikes against the rules' own sizes: keener, and tall enough to read across the field (what they hit is unchanged) */
 const LINE = { high: 1.32, r: 1.06 }
 
-const MAX = { spouts: 2, strands: 64, sheets: 6, orbs: 8, ice: 520, patches: 84, shades: 10, shards: 120, feeds: 8, throws: 4, slots: 24, pieces: 64, specks: 900 }
+const MAX = { spouts: 2, strands: 64, sheets: 6, orbs: 8, ice: 520, patches: 84, shades: 10, shards: 170, feeds: 8, throws: 4, slots: 24, pieces: 64, specks: 1200 }
 
 /** numbers per piece of ice: offset (3), axes (9), radius across, height, radius deep, wait, breaks at, seed */
 const P = 18
@@ -149,6 +149,7 @@ export class BendWaterVisuals implements BendLook {
   private readonly rangeM = { start: 0, count: 0 }
   private readonly rangeL = { start: 0, count: 0 }
   private tick = 0
+  private dt = 0
   private now = 0
   /** the shaders' clock (it wraps round, so it stays exact) */
   private clock = 0
@@ -237,8 +238,15 @@ export class BendWaterVisuals implements BendLook {
     if (n > 0) this.specks.add(SPECK.spray, this.clock, x, y, z, vx * 0.95, vy * 0.95, vz * 0.95, 0.6 + r * 5, 0.45, floor)
   }
 
+  /** Cold vapour pouring off ice at (x, y, z): it sinks and creeps away over the grass. */
+  private vapour(x: number, y: number, z: number, vx: number, vz: number, size: number, life = 1.6): void {
+    this.specks.add(SPECK.vapour, this.clock, x, y, z, vx + rand(0.45), rand(0.15), vz + rand(0.45), size * (0.7 + Math.random() * 0.6), life * (0.7 + Math.random() * 0.6), surfaceAt(x, z))
+  }
+
   /** A splinter of ice, `long` m, flying and tumbling. */
   private shard(x: number, y: number, z: number, vx: number, vy: number, vz: number, r: number, long: number, floor: number): void {
+    // (each one that breaks off takes a few small slivers with it)
+    if (long > 0.12) for (let i = this.some(2); i > 0; i--) this.shard(x, y, z, vx * 1.2 + rand(1.6), vy * (0.8 + Math.random() * 0.5), vz * 1.2 + rand(1.6), r * 0.5, Math.min(0.11, long * (0.25 + Math.random() * 0.2)), floor)
     const s = this.shards[this.nextShard++ % this.tier.shards]
     const a = Math.random() * TAU
     Object.assign(s, {
@@ -435,6 +443,8 @@ export class BendWaterVisuals implements BendLook {
     m[o + 14] = z + p[k + 2]
     m[o + 15] = 1
     this.ice.look.setXYZW(i, frost, crack, cover, p[k + 17])
+    // the cold pours off its flanks, most while it is young
+    if (Math.random() < this.dt * (0.8 + 2.4 * frost) * this.tier.share) this.vapour(m[o + 12] + rand(rx), m[o + 13] + h * Math.random() * 0.6, m[o + 14] + rand(rz), 0, 0, 0.55 + 0.5 * h, 1.9)
   }
 
   /** A crystal that has come loose: `t` seconds of falling away along (dx, dz), turning over. */
@@ -1202,6 +1212,7 @@ export class BendWaterVisuals implements BendLook {
     this.tick++
     this.last = things
     this.clock = time % 600
+    this.dt = dt
     this.shared.uTime.value = this.clock
     this.strands.count = this.sheets.count = this.orbs.count = 0
     this.iceN = this.shades = 0
@@ -1324,6 +1335,8 @@ export class BendWaterVisuals implements BendLook {
         s.on = false
         continue
       }
+      // (it smokes as it flies)
+      if (s.vy * s.vy + s.vx * s.vx > 4 && Math.random() < dt * 9 * this.tier.share) this.vapour(s.x, s.y, s.z, s.vx * 0.12, s.vz * 0.12, 0.3, 0.8)
       s.vy -= 15 * dt
       s.x += s.vx * dt
       s.y += s.vy * dt
