@@ -2,7 +2,9 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Latest (23 Dec 2026, cloud session): the character designer and your own move sets**, on the branch `claude/pensive-curie-s96z8c`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-your-fighter`.
+> **Latest (23 Dec 2026, cloud session): realistic arenas** (scanned paving, wet ground, columns and temple walls, far hills with relief, midday side light), on the branch `claude/youthful-bell-jdufu1`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-real-arenas`.
+>
+> **Before that (23 Dec 2026, cloud session): the character designer and your own move sets**, on the branch `claude/pensive-curie-s96z8c`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-your-fighter`.
 >
 > **Before that (23 Dec 2026, cloud session): five-hit punch and kick chains with the element behind every blow, for everybody in every mode**, on the same branch and pull request (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-five-hit-chains`.
 >
@@ -38,13 +40,18 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-23 — Realistic arenas (branch `claude/youthful-bell-jdufu1`; arena, ground and light files only: no combat, moves, designer or sound).** Pictures: `docs/look/arenas/`.
+  - **Courts:** scanned stone laid over the ground (`arena-set.ts`, `court-ground.ts`): granite slabs in the Trial's shrine and all the walled cities, broken flagstones in the Ruined Plain, cracked earth in Trial 2's canyon. Slabs break up at the edge, soil and moss lie in the joints, grass comes back where they are gone.
+  - **Water:** the craters are clear at the shore and dark in the middle, with wet ground round them.
+  - **Scenery:** the Drowned Field has a broken colonnade and a ruined temple wall (the brick farmhouses are gone), the Ruined Plain a ring of columns, the canyon sandstone stacks. Everything that stands is solid, and any two props touch or leave 2.2 m (tested). The torii and the meadow's outcrops are solid now too.
+  - **Far land and light:** hills and canyon walls have relief, grain and sun-facing light; the Trial's midday sun comes from the side (46 degrees), for rims and longer shadows.
+  - **Not checked on a real phone:** only in software WebGL. Draw calls and triangles are about what they were.
 - **2026-12-23 — Character designer and custom move sets (branch `claude/pensive-curie-s96z8c`).**
   - **Character designer** (menu, pause menu, Settings): a live fighter to turn and zoom; per element an outfit (robes, battlegear, samurai armor), arm gauntlets and any of five accessories. Built to fit each body and skinned to its skeleton, so it moves with every clip; worn by the player in every mode, saved on the device. An outfit GLB in `public/models/forge/` (`fire_samurai.glb`) replaces the built plates (`docs/forge-drop-in.md`); none is there yet, so that path is covered by node tests only.
   - **Move sets:** the five buttons are the active page's five moves, Switch Set (Tab, right stick click, the gold Set button) goes round them. Settings → Moves edits them per bender. The stance button and the family tabs are gone: every move picks its own stance.
   - **Not in it:** Online 1v1 still draws its simple figures, and its keys are as they were.
   - Picture: `docs/master-plan/customize.jpg`.
   - **Check:** `tools/shots/customize.cjs`, `bend-hud.cjs` (`CHECK=1`), `gear-lab.cjs`.
-
 - **2026-12-23 — The second jump's boosts and wider flips.** Pictures: `docs/master-plan/jump-boosts.jpg`, `docs/master-plan/jump-flips.jpg` (before and after).
   - **Second jump:** each element throws its bender up its own way, once: Earth's ground kicks up in one short column, Fire a jet of flame, Air a twist of wind, Water a geyser with a breaking crest. It lifts a little higher (`MOVE.doubleJumpSpeed` 9.4).
   - **Third jump:** open and wide instead of tucked, the turn eased at both ends (`flip-arc.ts`), 0.66 s, 2.5 m further than the run; ribbons behind hands and feet. The export's `flip.*` clips are not played any more.
