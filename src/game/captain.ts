@@ -23,7 +23,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import type { MotionDrive } from './motion-drive.ts'
 import type { ElementId } from './elements.ts'
-import { FLIP, FLIP_END, FLIP_ENDS, FLIP_LIMBS, flipHold, flipLegs, flipPose, flipRate, flipSpin, makeFlipPose } from './flip-arc.ts'
+import { FLIP, FLIP_END, FLIP_ENDS, FLIP_LIMBS, flipHold, flipLegs, flipPose, flipRate, flipSpin, makeFlipPose, type FlipPose } from './flip-arc.ts'
+import { POUND, poundPose } from './pound-pose.ts'
 import { MOVE, type FlightKind, type FlipDir } from './move.ts'
 import { STORM, WIND, gustAt } from './wind.ts'
 import { DITHER_GLSL, pickLod, simplifyTo, wantsCrowd, type ClusterInput } from './lod.ts'
@@ -147,6 +148,7 @@ const _q = new THREE.Quaternion()
 const _q2 = new THREE.Quaternion()
 const _flipQ = new THREE.Quaternion()
 const _glideQ = new THREE.Quaternion()
+const _poundQ = new THREE.Quaternion()
 const _glideWas = new THREE.Quaternion()
 const _glideBody = new THREE.Quaternion()
 const _glideLeft = new THREE.Vector3()
@@ -521,6 +523,11 @@ export class CaptainAnimator {
   private flipDir: FlipDir = 'front'
   private flipK = 1 // how much of the limbs the flip may have (a blow takes them back)
   private readonly flipShape = makeFlipPose()
+  private poundT = -1 // seconds into the Ground Pound (-1: none), and how much of the body and the legs it has
+  private poundOn = false
+  private readonly poundShape = makeFlipPose()
+  private poundW = 0
+  private poundLegs = 0
   private flipBones: { from: (THREE.Object3D | null)[]; to: (THREE.Object3D | null)[]; back: (THREE.Object3D | null)[]; fold: (THREE.Vector3 | null)[] } | null = null
   /** what the loose cloth feels of the flip: the axis it goes round (world), how fast (rad/s), how upright the body is */
   private readonly flipCloth: ClothFlip = { axis: new THREE.Vector3(), rate: 0, up: 1 }
@@ -833,6 +840,27 @@ export class CaptainAnimator {
     return ang
   }
 
+  /** The Ground Pound in the air, the same on every body, over whatever plays (pound-pose.ts): coiled for a beat, then down
+   *  as one piece; the landing takes the body over. A flip it cuts short finishes its turn under it. True while it has any of the body; `_poundQ` is then the lean. */
+  private stepPound(dt: number, s: CaptainState): boolean {
+    const on = s.pounding && s.alive
+    if (on && !this.poundOn) this.poundT = 0
+    this.poundOn = on
+    if (this.poundT < 0) return false
+    if (on) this.poundT += dt
+    const ease = (w: number, rate: number): number => w + ((on ? 1 : 0) - w) * (1 - Math.exp(-(on ? POUND.take : rate) * dt))
+    this.poundW = ease(this.poundW, POUND.give[1])
+    this.poundLegs = ease(this.poundLegs, POUND.give[0])
+    if (!on && this.poundW < 0.01) {
+      this.poundT = -1
+      this.poundW = this.poundLegs = 0
+      return false
+    }
+    this.shapeBody(poundPose(this.poundT, this.poundShape), this.poundW, this.poundLegs)
+    _poundQ.setFromAxisAngle(_a.set(1, 0, 0), this.poundShape.tilt * POUND.lean * this.poundLegs)
+    return true
+  }
+
   /** The limbs and the back a flip poses (found on first use). */
   private openBones(): NonNullable<CaptainAnimator['flipBones']> {
     const bone = (n: string): THREE.Object3D | null => this.root.getObjectByName(n) ?? null
@@ -842,9 +870,11 @@ export class CaptainAnimator {
 
   /** Turn the body toward the flip's shape, by a share `w`, and the legs by a share `legs`. */
   private openBody(u: number, w: number, legs: number): void {
-    if (w < 0.002) return
+    if (w >= 0.002) this.shapeBody(flipPose(this.flipDir, u, this.flipShape), w, legs)
+  }
+
+  private shapeBody(p: FlipPose, w: number, legs: number): void {
     const { from, to, back, fold } = this.openBones()
-    const p = flipPose(this.flipDir, u, this.flipShape)
     this.root.updateMatrixWorld(true)
     const body = this.root.getWorldQuaternion(new THREE.Quaternion())
     const left = new THREE.Vector3(1, 0, 0).applyQuaternion(body)
@@ -960,11 +990,13 @@ export class CaptainAnimator {
   /** The flip and the glide on a body the motion library moves (the others turn in applySpin). */
   private flipOver(dt: number, s: CaptainState): void {
     const flips = this.stepFlip(dt, s) >= 0
+    const pounds = this.stepPound(dt, s)
     const glides = this.stepGlide(dt, s)
-    if (!flips && !glides) return
+    if (!flips && !glides && !pounds) return
     this.rootQ0.copy(this.root.quaternion)
     this.rootP0.copy(this.root.position)
     this.spun = true
+    if (pounds) this.turnAbout(_poundQ, this.hipMiddle(_c))
     if (flips) this.turnAbout(_e2q, this.flipMiddle(_c))
     if (glides) this.turnAbout(_glideQ, this.hipMiddle(_c))
   }
@@ -1989,6 +2021,10 @@ export class CaptainAnimator {
       this.spinAngle = over
       turn = true
     } else _e2q.identity()
+    if (this.stepPound(dt, s)) {
+      _e2q.multiply(_poundQ)
+      turn = true
+    }
     // hit reactions (6.6): the body tips away from a hit and springs back; a blocked cut leans it back
     if (this.flinchT >= 0) {
       this.flinchT += dt
