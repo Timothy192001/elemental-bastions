@@ -13,6 +13,10 @@ export interface MixVolumes {
   sfxVolume: number
   ambienceVolume: number
   voiceVolume: number
+  /** off = silent, whatever its slider says (left out = on) */
+  masterOn?: boolean
+  musicOn?: boolean
+  sfxOn?: boolean
 }
 
 export const MIX = {
@@ -61,7 +65,8 @@ export function gainToDb(gain: number): number {
 
 // Final gain for one group's bus from the settings (mute wins over every slider).
 export function groupLevel(vol: MixVolumes, group: MixGroup, muted: boolean): number {
-  if (muted) return 0
+  if (muted || vol.masterOn === false) return 0
+  if (group === 'music' ? vol.musicOn === false : (group === 'effects' || group === 'ui') && vol.sfxOn === false) return 0
   const slider =
     group === 'music'
       ? vol.musicVolume

@@ -56,7 +56,7 @@ for (const id of COMBAT_SOUND_IDS) {
   }
 }
 assert.ok(!isCombatSound('groan') && !isCombatSound('toString'))
-assert.ok((seconds * RATE * 4) / 1e6 < 12, `the pack takes ${((seconds * RATE * 4) / 1e6).toFixed(1)} MB: a phone has room for it`)
+assert.ok((seconds * RATE * 4) / 1e6 < 14, `the pack takes ${((seconds * RATE * 4) / 1e6).toFixed(1)} MB: a phone has room for it`)
 
 // a take is the same every time, and two takes are not the same
 assert.deepEqual(bakeSound('hit-thud', 0), bakeSound('hit-thud', 0))
@@ -65,14 +65,14 @@ assert.ok(one.some((x, i) => Math.abs(x - two[i]) > 0.05))
 
 // each sounds like what it is: rock, thunder and the ground pound are deep, wind and ice and arcs are not
 const of = (id: CombatSound) => takes.get(id)!
-for (const id of ['earth-rumble', 'earth-pillar', 'earth-slab', 'earth-spikes', 'earth-shatter', 'thunderbolt', 'hit-heavy', 'ground-pound', 'slam-quake', 'finish-earth', 'guard-break'] as const) {
+for (const id of ['earth-rumble', 'earth-pillar', 'earth-slab', 'earth-spikes', 'earth-shatter', 'thunderbolt', 'hit-heavy', 'ground-pound', 'slam-quake', 'finish-earth', 'guard-break', 'land-heavy', 'hit-bass', 'thunder-far'] as const) {
   assert.ok(of(id).low > 0.6, `${id} is deep (${of(id).low.toFixed(2)})`)
 }
-for (const id of ['air-blade', 'water-jet', 'ice-shatter', 'ice-freeze', 'lightning-crack', 'punch-swish', 'boost-air', 'flip-air', 'parry-earth', 'parry-water', 'parry-fire', 'parry-air'] as const) {
+for (const id of ['air-blade', 'water-jet', 'ice-shatter', 'ice-freeze', 'lightning-crack', 'punch-swish', 'boost-air', 'flip-air', 'parry-earth', 'parry-water', 'parry-fire', 'parry-air', 'whip-crack'] as const) {
   assert.ok(of(id).low < 0.4, `${id} is bright (${of(id).low.toFixed(2)})`)
 }
 // a blow bites on the frame it lands; a swish swells first
-for (const id of ['earth-slab', 'earth-shatter', 'ice-shatter', 'lightning-crack', 'hit-thud', 'hit-heavy', 'ground-pound', 'deflect-clang', 'block-earth', 'block-water', 'block-fire', 'block-air', 'parry-earth', 'parry-water', 'parry-fire', 'parry-air', 'guard-break', 'finish-earth', 'finish-water', 'finish-fire', 'finish-air'] as const) {
+for (const id of ['earth-slab', 'earth-shatter', 'ice-shatter', 'lightning-crack', 'hit-thud', 'hit-heavy', 'ground-pound', 'deflect-clang', 'block-earth', 'block-water', 'block-fire', 'block-air', 'parry-earth', 'parry-water', 'parry-fire', 'parry-air', 'guard-break', 'finish-earth', 'finish-water', 'finish-fire', 'finish-air', 'land-heavy', 'whip-crack'] as const) {
   assert.ok(of(id).first < 0.015, `${id} starts at once (${of(id).first.toFixed(3)} s)`)
 }
 for (const id of ['punch-swish', 'kick-swish', 'air-blade', 'water-wave', 'fire-crescent'] as const) {
@@ -107,5 +107,20 @@ for (const family of ['boost', 'flip', 'parry', 'block', 'finish'] as const) {
     assert.ok(Math.abs(Math.log2(p.hz / q.hz)) > 0.12 || Math.abs(p.low - q.low) > 0.1, `${family}: ${p.el} is not ${q.el} (${JSON.stringify([p, q])})`)
   }
 }
+
+// no two kinds of ground sound alike under the foot, and a step is short
+{
+  const steps = (['grass', 'dirt', 'stone', 'wood', 'water', 'lavaRock'] as const).map((g) => {
+    const d = bakeSound(`step-${g}`, 0)
+    const m = of(`step-${g}`)
+    assert.ok(m.end < 0.3, `step-${g} is over before the next (${m.end.toFixed(2)})`)
+    return { g, hz: pitch(d, 0.005, d.length / RATE - 0.02), low: m.low, end: m.end }
+  })
+  for (let i = 0; i < 6; i++) for (let j = i + 1; j < 6; j++) {
+    const [p, q] = [steps[i], steps[j]]
+    assert.ok(Math.abs(Math.log2(p.hz / q.hz)) > 0.15 || Math.abs(p.low - q.low) > 0.1 || Math.abs(Math.log2(p.end / q.end)) > 0.4, `${p.g} is not ${q.g} (${JSON.stringify([p, q])})`)
+  }
+}
+assert.ok(of('land-heavy').end > of('land-soft').end && of('land-heavy').low > 0.6)
 
 console.log('combat sounds ok')

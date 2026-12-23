@@ -7,6 +7,7 @@ import { BENDING, armoured, chillBy, guardTakes, guarding, isHeld, newBend, newB
 import { FIRE_AIR, FIRE_AIR_FOLLOW, isFireAir, type FireAirId } from './bending-fireair-moves.ts'
 import { BEND_KITS, BEND_MOVES, FPS, freeOf, isRide, markFrame, pathAt, type BendMark, type BendMoveId, type BendPlan, type PathAt } from './bending-moves.ts'
 import { SLAM } from './seismic-slam-move.ts'
+import { SIGNATURES, isSignature } from './bending-signature-moves.ts'
 import { castFollow } from './bending-combos.ts'
 import { SHAPE, castMark, driveRide, forward, freezeOn, meltPrison, readyWalls, rideAt, stopMove, type BendBody, type BendHit, type BendSource, type BendWorld } from './bending-world.ts'
 
@@ -121,7 +122,7 @@ const FLIES: Partial<Record<BendMoveId, number>> = {
 export function aimYaw(id: BendMoveId | null, x: number, z: number, foe: { x: number; z: number; vx: number; vz: number }, lead: number): number {
   let tx = foe.x
   let tz = foe.z
-  const v = id ? FLIES[id] ?? (isFireAir(id) ? FIRE_AIR[id].use?.speed : undefined) : undefined
+  const v = id ? FLIES[id] ?? (isFireAir(id) ? FIRE_AIR[id].use?.speed : isSignature(id) ? SIGNATURES[id].use.speed : undefined) : undefined
   if (v && lead > 0) {
     const t = Math.hypot(tx - x, tz - z) / v
     tx += foe.vx * t * lead

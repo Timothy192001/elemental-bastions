@@ -10,8 +10,8 @@ import { FIGHT } from './bending-fight.ts'
 import { SIM, newSim, newWish, simCtx, stepSim, type BendSim, type SimFighter, type SimWish } from './bending-sim.ts'
 import type { Difficulty } from './bot-skill.ts'
 
-const WATER: readonly BendMoveId[] = [...BEND_ORDER.filter(isWet), 'dodge', 'break-free']
-const EARTH: readonly BendMoveId[] = [...BEND_ORDER.filter((id) => id === 'dodge' || !WATER.includes(id)), 'break-free']
+const WATER: readonly BendMoveId[] = [...BEND_ORDER.filter(isWet), ...BEND_KITS.water.signatures, 'dodge', 'break-free']
+const EARTH: readonly BendMoveId[] = [...BEND_ORDER.filter((id) => id === 'dodge' || !WATER.includes(id)), ...BEND_KITS.earth.signatures, 'break-free']
 const SKILLS: readonly Difficulty[] = ['recruit', 'samurai', 'shogun', 'master']
 
 // ---- a duel ---------------------------------------------------------------------------------------------------
@@ -375,6 +375,7 @@ for (const skill of SKILLS) {
 }
 
 // ---- it keeps coming: against somebody who only stands there it does not circle for ever waiting for a better moment
+// (a slow signature move may wait a little for its opening; before the pacing pass Hard let up 3.8 times a minute)
 for (const skill of SKILLS) {
   let gaps = 0
   let time = 0
@@ -395,7 +396,7 @@ for (const skill of SKILLS) {
     })
     time += sim.time
   }
-  assert.ok((gaps / time) * 60 < 2.2, `${skill} lets up for over 4 s ${((gaps / time) * 60).toFixed(1)} times a minute`)
+  assert.ok((gaps / time) * 60 < 2.8, `${skill} lets up for over 4 s ${((gaps / time) * 60).toFixed(1)} times a minute`)
 }
 
 console.log('bending-ai: all good')

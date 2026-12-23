@@ -369,6 +369,7 @@ export class BendFlowVisuals implements BendLook {
 
   event(e: BendFx, bodies: BendBodies): void {
     if (e.el !== 'fire' && e.el !== 'air') return
+    if (e.kind === 'sign' && e.type !== 'hit' && e.type !== 'block') return // (bending-signature-visuals.ts)
     const hot = e.el === 'fire'
     const el = hot ? 0 : 1
     const g = surfaceAt(e.x, e.z)

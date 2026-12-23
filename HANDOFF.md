@@ -2,7 +2,9 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Latest (23 Dec 2026, cloud session): quicker hands: the fight answers every press, and keeps its pace**, on the branch `claude/festive-keller-gsk98d`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-quick-hands-5`.
+> **Latest (23 Dec 2026, cloud session): quicker hands: the fight answers every press, and keeps its pace**, on the branch `claude/festive-keller-gsk98d`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-quick-hands-6`.
+>
+> **Before that (23 Dec 2026, cloud session): twelve signature moves, three for each element, in every mode**, on the branch `claude/funny-knuth-89pg6a`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-signature-moves-3`.
 >
 > **Before that (23 Dec 2026, cloud session): bodies with weight** (carved turns, planted pivots, lean, graded landings, boots on the drawn ground), on the branch `claude/festive-wozniak-phm2m6`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-body-weight-3`.
 >
@@ -59,8 +61,13 @@ The game today is still “break the three rival cores.” The work from here is
   - **Flip:** asked for close over the ground it gets a little more lift, so the wide flip always gets round. **Ground Pound:** 0.16 s of its landing are seen before the next blow. **Seismic Slam:** its impact holds the world as long as a combo's finisher (about 0.1 s; it was 0.08).
   - **Siege and Conquest take turns:** at most 1 / 2 / 3 / 3 soldiers (Easy to Master) start a punch at the player at once. Six round a player on Medium: five swung at once before, two now. Last Stand, Fortress Siege and the duels are as they were.
   - **Vanguards can be punched in the classic modes:** their Combat Depth shield stopped every punch from the front, and only a Breaker opens it, which those modes do not have. They still raise a normal Block.
-  - **Trial 2's opponent keeps coming:** it steps in to where a short move reaches (it circled outside for up to 10 s), drops a plan whose chance is not coming, does not break off its own rush for a wall, and fights with hands and feet when short of breath. Against somebody standing still on Medium: pauses of over 4 s went from 3.4 to 1.4 a minute (simulated).
+  - **Trial 2's opponent keeps coming:** it steps in to where a short move reaches (it circled outside for up to 10 s), drops a plan whose chance is not coming, does not break off its own rush for a wall, and fights with hands and feet when short of breath.
+  - **With the twelve signature moves:** the opponent waits a little for an opening for those (dropped at once, Serpent Tide hardly ever came), and no longer goes on shooting into a wall you have just put up (12% of Hard's ice and water shots against somebody behind a wall, now under 1%). With them in, pauses of over 4 s against somebody standing still: Medium 3.5 to 1.8, Hard 3.8 to 2.4, Master 4.0 to 2.1 a minute.
   - **Checks:** the new `tools/shots/responsive.cjs`, and `combo.cjs`, `feel.cjs`, `jump.cjs`, `seismic-slam.cjs`, `bot-fight.cjs`, `every-mode.cjs`. Not yet felt by hand on a phone.
+- **2026-12-23 — Twelve signature moves (branch `claude/funny-knuth-89pg6a`).** Earth: Stone Jaws, Falling Mountain, Magma Rift. Water: Serpent Tide, Hail of Lances, Maelstrom. Fire: Twin Dragons, Ball Lightning, Fire Whirl. Air: Downburst, Sky Prison, Thunderclap. All in their own files (`bending-signature-*.ts`; the map in `CLAUDE.md`), hooked into the move table, the move pages, the opponents, Online 1v1, the sounds and the looks.
+  - **Where they are:** any button through Settings → Moves; a new player's last set has the three of their element. Somebody who has changed their sets keeps them as they are and adds the new ones there.
+  - **Fair:** 26 to 32 stamina, 6.5 to 10 s before the next; each shows where it will strike before it does. Fire and Air against every element, computer against itself: 40 to 60% of 40 rounds a pairing.
+  - **Not done by hand:** felt on a real phone. The bodies' poses are made in code; an export with a clip of the same name (`Sign_...`) takes over by itself.
 
 ### 23 Dec 2026: bodies with weight (locomotion physics, lean, landings, feet, blends)
 
