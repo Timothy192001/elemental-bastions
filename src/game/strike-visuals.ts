@@ -9,6 +9,9 @@ import { FIST, burstFor, coneDir, share } from './punch-fx.ts'
 import type { KitFx } from './kit-run.ts'
 import { EL_ID, MARK_ID, STRIKE, markFade, markRadius, strikeMarks, strikeSize, trailAlpha, type MarkSpec } from './strike-fx.ts'
 import { surfaceAt } from './terrain.ts'
+import { FLOW_GLSL, noiseUniform } from './element-glsl.ts'
+import { BOLTLIGHT } from './fire-visuals.ts'
+import { SHOCK_AIR, SHOCK_SPARK } from './shock-rings.ts'
 
 export interface StrikeBlow {
   el: ElementId
@@ -52,6 +55,7 @@ interface Trail {
 }
 
 const NOISE = /* glsl */ `
+  ${FLOW_GLSL}
   float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float vn(vec2 p) {
     vec2 i = floor(p), f = fract(p);
@@ -65,8 +69,8 @@ const NOISE = /* glsl */ `
     float solid;
     if (el < 0.5) { c = mix(vec3(0.20, 0.14, 0.09), vec3(0.62, 0.49, 0.34), heat) * uLit; solid = 0.95; }
     else if (el < 1.5) { c = mix(vec3(0.03, 0.26, 0.55), vec3(0.55, 0.86, 1.0), heat) * uLit; solid = 0.72; }
-    else if (el < 2.5) { c = mix(vec3(0.75, 0.10, 0.01), vec3(1.45, 0.82, 0.24), heat); solid = 0.3; }
-    else { c = mix(vec3(0.55, 0.80, 0.78), vec3(1.0, 1.04, 1.02), heat) * uLit; solid = 0.3; }
+    else if (el < 2.5) { c = ebFire(heat * 0.95); solid = 0.72; }
+    else { c = ebWind(heat) * uLit; solid = 0.6; }
     return vec4(c * a, a * solid);
   }
 `
@@ -148,7 +152,7 @@ const MARK_FRAG = /* glsl */ `
         lit += ahead_ * (1.0 - smoothstep(0.0, reach, d)) * (0.012 / (off + 0.012) + 0.10 * (1.0 - smoothstep(0.0, 0.16, off)));
       }
       lit = min(lit, 1.6) * vB;
-      col = vec4(mix(vec3(0.25, 0.45, 1.7), vec3(1.5, 1.6, 1.9), clamp(lit, 0.0, 1.0)) * lit, lit * 0.1);
+      col = vec4(ebBolt(clamp(lit, 0.0, 1.0)) * lit, min(lit, 1.0) * 0.45);
     } else {
       // frost: a six-pointed star, with little feathers on its arms
       float six = abs(mod(ang + 0.5236, 1.0472) - 0.5236);
@@ -202,7 +206,7 @@ export class StrikeVisuals {
   private time = 0
   private tier: 'low' | 'medium' | 'high' = 'high'
   private others = 0
-  private readonly uniforms = { uTime: { value: 0 }, uLit: { value: 1 } }
+  private readonly uniforms = { uTime: { value: 0 }, uLit: { value: 1 }, uNoise: noiseUniform() }
   private readonly markMesh: THREE.Mesh
   private readonly markGeo = new THREE.InstancedBufferGeometry()
   private readonly trailMesh: THREE.Mesh
@@ -345,7 +349,16 @@ export class StrikeVisuals {
       else fx.spray(x, y, z, dx * sp, dy * sp + 0.4, dz * sp, life, s * 0.6)
     }
     if (o.el === 'fire') {
-      if (o.mine) fire.flash(x + f[0] * 0.6, y, z + f[2] * 0.6, 4 + 2 * size, 5)
+      if (o.mine) fire.flash(x + f[0] * 0.6, y, z + f[2] * 0.6, 4 + 2 * size, 5, o.second ? BOLTLIGHT : undefined)
+      if (o.second) {
+        // Lightning: it jumps on from the knuckles and runs away over the ground
+        const s = Math.random() < 0.5 ? 1 : -1
+        fire.arcs.corona(x + f[0] * 0.4, y, z + f[2] * 0.4, 0.55 * size, 0.18)
+        fire.arcs.strike(x, y, z, x + f[0] * 1.5 * size + f[2] * 0.5 * s, y + rnd(0.5), z + f[2] * 1.5 * size - f[0] * 0.5 * s, { thick: 0.022, branches: 3, micro: 1, life: 0.24, stray: 1.4 })
+        if (o.kick || o.finisher) fire.arcs.crackle(ex, ez, 1.4 * size, 4)
+        if (o.finisher) air.shocks.ground(SHOCK_SPARK, ex, ez, 2.2, 0.9, 0.32)
+        for (let i = few(fire.count(6 * size)); i > 0; i--) fx.spark(x, y, z, f[0] * 4 + rnd(4), 0.8 + Math.random() * 3.5, f[2] * 4 + rnd(4), g, 0x9fe4ff)
+      }
       for (let i = few(fire.count(5 * size)); i > 0; i--) fx.spark(x, y, z, f[0] * 3 + rnd(3), 0.8 + Math.random() * 3, f[2] * 3 + rnd(3), g)
       for (let i = few(fire.count(3 * size)); i > 0; i--) fx.emberFall(x, y, z, f[0] * 1.6 + rnd(1.4), 0.6 + Math.random() * 1.6, f[2] * 1.6 + rnd(1.4), g)
       if (o.kick) smoke.smoke(x + f[0] * 0.5, y, z + f[2] * 0.5, f[0] * 1.5, 0.6, f[2] * 1.5, 0.9, 16, 0.35)
@@ -362,6 +375,7 @@ export class StrikeVisuals {
     } else {
       air.ripple(x + f[0] * 0.5, y, z + f[2] * 0.5, 'gust', Math.min(1, 0.5 * size))
       this.press(ex, ez, Math.min(1, 0.6 * size))
+      air.shocks.facing(SHOCK_AIR, x + f[0] * 0.6, y, z + f[2] * 0.6, o.yaw, 0.75 * size, o.finisher ? 1 : 0.7, 0.26)
       for (let i = few(air.count(3 * size, 'dust')); i > 0; i--) air.dust(ex + rnd(0.5), ez + rnd(0.5), f[0] * 4, f[2] * 4, 0.8)
       for (let i = few(air.count(2 * size, 'leaves')); i > 0; i--) air.leaf(x + rnd(0.3), g + 0.4, z + rnd(0.3), f[0] * 5 + rnd(1.5), 1 + Math.random() * 1.6, f[2] * 5 + rnd(1.5))
     }

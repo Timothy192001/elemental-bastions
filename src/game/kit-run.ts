@@ -6,7 +6,8 @@ import * as THREE from 'three'
 import type { ElementId } from './elements.ts'
 import type { FxBus } from './fx.ts'
 import { BOLTLIGHT, type FireVisuals } from './fire-visuals.ts'
-import { SHOCK_SPARK } from './shock-rings.ts'
+import { SHOCK_FIRE, SHOCK_SPARK } from './shock-rings.ts'
+import { fireCurtain } from './guard-wall.ts'
 import type { WaterVisuals } from './water-visuals.ts'
 import { waterMaterial } from './water-visuals.ts'
 import { stoneWall, rockGeometry, rockMaterial, type EarthVisuals } from './earth-visuals.ts'
@@ -113,6 +114,8 @@ export class KitRunner {
   private readonly shapes: {
     earthWall: THREE.Group[]
     waterWall: THREE.Mesh[]
+    /** each its own curtain (its `userData.curtain` says how high it stands) */
+    fireWall: THREE.Mesh[]
     airShield: THREE.Object3D[]
     /** POOL Ice Prisons of PRISON_ICE crystals, one draw call */
     ice: THREE.InstancedMesh
@@ -152,6 +155,9 @@ export class KitRunner {
     // the water wall: a curved standing sheet of water, open toward the caster
     const sheet = new THREE.CylinderGeometry(3, 3, SHEET_H, 28, 4, true, -0.75, 1.5)
     sheet.translate(0, SHEET_H / 2, -3)
+    // the fire wall: a curve of flame the same way round, taller, for its tongues tear off at the top
+    const flames = new THREE.CylinderGeometry(3, 3, SHEET_H * 1.35, 28, 1, true, -0.8, 1.6)
+    flames.translate(0, SHEET_H * 0.675, -3)
     const sheetMat = waterMaterial('jet', true, false, 0.55)
     // ice prison: cut crystals round the foe. One instanced mesh for every prison (it was nine meshes a prison);
     // the same ice shader the daggers and shards are drawn with, so no new program
@@ -180,6 +186,13 @@ export class KitRunner {
         m.userData.construct = 'water-wall'
         return m
       }),
+      fireWall: pool(() => {
+        const curtain = fireCurtain()
+        const m = new THREE.Mesh(flames, curtain.mat)
+        m.userData.curtain = curtain
+        m.renderOrder = 6
+        return m
+      }),
       airShield: pool(() => airShotLook(false, KIT.wall.airR)),
       ice: hide(ice),
       scooter: pool(() => airShotLook(false, 0.55)),
@@ -190,7 +203,7 @@ export class KitRunner {
   /** Compile every shape's shaders now (the menu warm-up), so a move's first use does not stall a phone. */
   async warm(renderer: THREE.WebGLRenderer, camera: THREE.Camera): Promise<void> {
     const S = this.shapes
-    const all = [...S.earthWall, ...S.waterWall, ...S.airShield, S.ice, ...S.scooter, S.armour]
+    const all = [...S.earthWall, ...S.waterWall, ...S.fireWall, ...S.airShield, S.ice, ...S.scooter, S.armour]
     const gen = this.clears
     for (const o of all) o.visible = true
     S.armour.count = ARMOUR_PLATES
@@ -455,7 +468,7 @@ export class KitRunner {
     const fx = Math.sin(yaw)
     const fz = Math.cos(yaw)
     // a free shape from the element's pool (none free: the wall still works, unseen)
-    const list = el === 'earth' ? this.shapes.earthWall : el === 'water' ? this.shapes.waterWall : el === 'air' ? this.shapes.airShield : null
+    const list = el === 'earth' ? this.shapes.earthWall : el === 'water' ? this.shapes.waterWall : el === 'air' ? this.shapes.airShield : this.shapes.fireWall
     const obj = list?.find((o) => !o.visible) ?? null
     if (obj) obj.visible = true
     const ahead = wallAhead()
@@ -548,12 +561,13 @@ export class KitRunner {
       const sink = Math.max(0, (go.went - L.range * 0.85) / (L.range * 0.15))
       if (w.el === 'earth') w.obj.position.set(go.x, g - this.wallBury() * sink, go.z)
       else if (w.el === 'water') w.obj.position.set(go.x - go.dx * back, g - SHEET_H * (constructOn() ? tall('sheet') : 1) * sink, go.z - go.dz * back)
+      else if (w.el === 'fire') this.burnWall(w, go.x, g, go.z, Math.atan2(go.dx, go.dz), 1 - sink)
       else {
         w.obj.position.set(go.x, g + 1, go.z)
         w.obj.scale.setScalar(1 - 0.7 * sink)
       }
       if (w.el === 'air') w.obj.rotation.y += dt * 9
-      else w.obj.rotation.y = Math.atan2(go.dx, go.dz) + (w.el === 'water' && !constructOn() ? Math.PI : 0)
+      else if (w.el !== 'fire') w.obj.rotation.y = Math.atan2(go.dx, go.dz) + (w.el === 'water' && !constructOn() ? Math.PI : 0)
     }
     if (!this.host.far(go.x, go.z)) {
       for (let k = 0; k < 6; k++) {
@@ -569,6 +583,17 @@ export class KitRunner {
     }
     if (over) blast(w.el, go.x, g + 0.8, go.z, 0.9)
     return over
+  }
+
+  /** Stand the fire wall's curtain at (x, y, z), `rise` 0..1 up. */
+  private burnWall(w: Wall, x: number, y: number, z: number, yaw: number, rise: number): void {
+    if (!w.obj) return
+    const { level, time } = w.obj.userData.curtain as ReturnType<typeof fireCurtain>
+    w.obj.position.set(x, y - 0.05, z)
+    w.obj.rotation.y = yaw
+    w.obj.scale.set(wide('sheet'), tall('sheet'), wide('sheet'))
+    level.value = rise
+    time.value = this.time % 600
   }
 
   private dropWall(w: Wall): void {
@@ -637,13 +662,18 @@ export class KitRunner {
           const R = KIT.wall.airR
           this.f.air.leaf(c.x + Math.sin(a) * R, g + 0.3 + Math.random() * 2, c.z + Math.cos(a) * R, Math.cos(a) * 5, 1, -Math.sin(a) * 5)
         }
-      } else if (w.el === 'fire' && !this.host.far(x, z)) {
-        // a wall of fire: flames all along it, every frame
-        for (let k = 0; k < 6; k++) {
-          const s = rnd(wallHalf())
-          this.f.fx.flame(x + w.fz * s, g + 0.2 + Math.random() * 0.6, z - w.fx * s, rnd(0.4), 2.6 + Math.random() * 2.2, rnd(0.4), 0.5, 16 + Math.random() * 10)
+      } else if (w.el === 'fire') {
+        this.burnWall(w, x, g + c.mv.y, z, yaw, rise)
+        if (!this.host.far(x, z)) {
+          // tongues that tear off it, sparks, its light on the ground
+          for (let k = 0; k < 2; k++) {
+            const s = rnd(wallHalf())
+            this.f.fx.flame(x + w.fz * s, g + 0.6 + Math.random() * 1.6, z - w.fx * s, rnd(0.4), 2.6 + Math.random() * 2.2, rnd(0.4), 0.45, 12 + Math.random() * 8)
+            if (k) this.f.fx.spark(x + w.fz * s, g + 0.5, z - w.fx * s, rnd(1.5), 2 + Math.random() * 3, rnd(1.5), g)
+          }
+          this.f.air.shocks.hold(SHOCK_FIRE, x, z, 3.6, 0.55 * rise)
+          if (Math.random() < 0.3) this.f.fire.heat(x, g + 1, z, 2.2, 2.5)
         }
-        if (Math.random() < 0.3) this.f.fire.heat(x, g + 1, z, 2.2, 2.5)
       }
       // what touching the wall does to foes
       for (const o of this.foes(c)) {

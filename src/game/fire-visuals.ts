@@ -259,7 +259,7 @@ export class FireVisuals {
     this.arcs = new ArcVisuals(scene)
     const atlas = scorchAtlas()
     this.scorch = new GroundDecals(scene, FIRE.scorch.max, atlas, { strength: 0.55, key: 'eb-scorch' })
-    this.glow = new GroundDecals(scene, 10, emberAtlas(), { glow: true, strength: 1.6, key: 'eb-scorch-glow' })
+    this.glow = new GroundDecals(scene, 10, emberAtlas(), { glow: true, strength: 1.15, key: 'eb-scorch-glow' })
     // Step 62: on Low (no lights) a flash lays a short warm glow on the ground instead (built on every tier, so
     // nothing compiles when the tier changes)
     this.flashGlow = new GroundDecals(scene, 6, atlas, { glow: true, strength: 0.9, key: 'eb-flash-glow' })
@@ -573,7 +573,7 @@ export class FireVisuals {
   }
 
   /** Live counts (test hook). */
-  info(): { rings: number; grass: number; lightsOn: number } {
-    return { rings: this.rings.length, grass: this.grass.length, lightsOn: this.lights.filter((l) => l.visible && l.intensity > 0).length }
+  info(): { rings: number; grass: number; lightsOn: number; arcs: ReturnType<ArcVisuals['info']> } {
+    return { arcs: this.arcs.info(), rings: this.rings.length, grass: this.grass.length, lightsOn: this.lights.filter((l) => l.visible && l.intensity > 0).length }
   }
 }

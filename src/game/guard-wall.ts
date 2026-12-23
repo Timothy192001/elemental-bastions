@@ -239,6 +239,13 @@ const NOISE = /* glsl */ `
   float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * vn(p); p = p * 2.03 + 7.1; a *= 0.5; } return s; }
 `
 
+/** The guard's curtain of flame on its own, for any arc of wall (kit-run.ts's Fire Wall): uv.x along it, uv.y up. Same program. */
+export function fireCurtain(): { mat: THREE.ShaderMaterial; level: { value: number }; time: { value: number } } {
+  const c = COLORS.fire
+  const u = { uTime: { value: 0 }, uLevel: { value: 0 }, uFlash: { value: 0 }, uEl: { value: EL_ID.fire }, uA: { value: new THREE.Color(c[0]) }, uB: { value: new THREE.Color(c[1]) }, uC: { value: new THREE.Color(c[2]) } }
+  return { mat: wallMaterial(u), level: u.uLevel, time: u.uTime }
+}
+
 function wallMaterial(u: Record<string, { value: unknown }>): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: { ...u, uNoise: noiseUniform() },
