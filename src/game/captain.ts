@@ -23,6 +23,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import type { MotionDrive } from './motion-drive.ts'
 import type { ElementId } from './elements.ts'
+import { FLIP, FLIP_ENDS, FLIP_LIMBS, flipHold, flipPose, flipSpin, makeFlipPose } from './flip-arc.ts'
 import { MOVE, type FlightKind, type FlipDir } from './move.ts'
 import { STORM, WIND, gustAt } from './wind.ts'
 import { DITHER_GLSL, pickLod, simplifyTo, wantsCrowd, type ClusterInput } from './lod.ts'
@@ -142,6 +143,8 @@ export const SLIDE_POSE = { lean: -0.62, drop: 0.32 }
 const UP = new THREE.Vector3(0, 1, 0)
 const _q = new THREE.Quaternion()
 const _q2 = new THREE.Quaternion()
+const _flipQ = new THREE.Quaternion()
+const _flipP = new THREE.Quaternion()
 const _v = new THREE.Vector3()
 const _a = new THREE.Vector3()
 const _b = new THREE.Vector3()
@@ -340,11 +343,6 @@ export function makeCaptainState(): CaptainState {
 // Medallion glow colour per element (ember, sea-light, jade, sky).
 const EMBLEM_GLOW: Record<ElementId, number> = { fire: 0xff5a14, water: 0x3cc8ff, earth: 0x8fe05a, air: 0xdff2ff }
 
-// The third jump: a tucked flip the way the stick is pushed (move.ts `flipDir`), the same for every element.
-const SPIN_TIME = 0.5 // seconds for the flip
-/** how far the thighs are drawn up in a flip on the motion library's bodies (radians), the shins and the back with them */
-const TUCK = { thigh: -1.35, calf: 1.7, back: 0.5 }
-
 /** A flip's turn, `ang` radians into it, in the figure's space (left +X, up +Y, ahead +Z): over the hips' own axis to the
  *  front or the back, or over the way they face to a side. */
 export function flipTurn(dir: FlipDir, ang: number, out: THREE.Quaternion): THREE.Quaternion {
@@ -506,6 +504,9 @@ export class CaptainAnimator {
   private armT = -1 // seconds since push-off (arms swing up), -1 = none
   private spinT = -1 // seconds into a double jump's flip or twist, -1 = none
   private flipDir: FlipDir = 'front'
+  private flipK = 1 // how much of the limbs the flip may have (a blow takes them back)
+  private readonly flipShape = makeFlipPose()
+  private flipBones: { from: (THREE.Object3D | null)[]; to: (THREE.Object3D | null)[]; back: (THREE.Object3D | null)[] } | null = null
   private flyW = 0 // 0..1: eased in when a flight starts, out when it ends
   private flyTilt = 0 // current forward pitch from flying (radians)
   private slideW = 0 // Step 44: how far into the slide pose (0..1)
@@ -762,6 +763,11 @@ export class CaptainAnimator {
   /** The 100-clip motion library's body (motion-drive.ts), or null: the mixer and the layers below, as ever. Set, it poses
    *  every bone and this class only adds what hangs, glows and looks. Take it off with `restartCaptain`. */
   motion: MotionDrive | null = null
+  /** The body is going over in a flip now. */
+  get flipping(): boolean {
+    return this.spinT >= 0
+  }
+
   /** A flip turned the whole model last frame: put it back first. */
   private unspin(): void {
     if (!this.spun) return
@@ -770,34 +776,68 @@ export class CaptainAnimator {
     this.spun = false
   }
 
-  /** The flip (the third jump) on a body the motion library moves: knees up to the chest and over, the way the stick was pushed. An
-   *  export's own flip (`flip.*`) turns the body by itself (`clip`): then this does nothing. */
-  private flipOver(dt: number, s: CaptainState, clip: boolean): void {
-    if (clip) {
-      this.spinT = -1
-      return
-    }
+  /** The flip (the third jump), the same on every body: thrown open and wide over whatever plays (flip-arc.ts), the way the
+   *  stick was pushed. Gives how far round it is (radians), or -1 when there is none; `_e2q` is then the turn. */
+  private stepFlip(dt: number, s: CaptainState): number {
     if (s.flipped) {
       this.spinT = 0
       this.flipDir = s.flipDir
+      this.flipK = 1
     }
-    if (this.spinT < 0) return
-    this.spinT += s.grounded ? dt * 3 : dt
-    const u = Math.min(1, this.spinT / SPIN_TIME)
+    if (this.spinT < 0) return -1
+    // a flip that meets the ground (or a dive, a ride, a dash) first finishes its turn quickly instead of snapping upright
+    const hurry = s.grounded || s.pounding || !!s.flying || s.dodging || s.dashT >= 0
+    this.spinT += hurry ? dt * FLIP.hurry : dt
+    const u = this.spinT / FLIP.time
     if (u >= 1 || !s.alive) {
       this.spinT = -1
-      return
+      return -1
     }
-    const k = Math.sin(Math.PI * u) ** 0.7
+    // (a blow or a cast has the arms and legs to itself)
+    const busy = hurry || s.comboStep >= 0 || !!s.cast || !!s.bend || s.charging
+    this.flipK += ((busy ? 0 : 1) - this.flipK) * (1 - Math.exp(-14 * dt))
+    this.openBody(u, flipHold(u) * this.flipK)
+    const ang = Math.PI * 2 * flipSpin(u)
+    flipTurn(this.flipDir, ang, _e2q)
+    return ang
+  }
+
+  /** Turn the limbs toward the flip's open shape, by a share `w`. */
+  private openBody(u: number, w: number): void {
+    if (w < 0.002) return
+    if (!this.flipBones) {
+      const bone = (n: string): THREE.Object3D | null => this.root.getObjectByName(n) ?? null
+      this.flipBones = { from: FLIP_LIMBS.map(bone), to: FLIP_ENDS.map(bone), back: ['spine_01', 'spine_02', 'spine_03', 'neck_01'].map(bone) }
+    }
+    const { from, to, back } = this.flipBones
+    const p = flipPose(this.flipDir, u, this.flipShape)
     this.root.updateMatrixWorld(true)
-    const left = new THREE.Vector3(1, 0, 0).applyQuaternion(this.root.getWorldQuaternion(_q))
-    const bone = (n: string): THREE.Object3D | null => this.root.getObjectByName(n) ?? null
-    for (const e of ['_l', '_r']) {
-      this.turnWorld(bone(`thigh${e}`), left, TUCK.thigh * k)
-      this.turnWorld(bone(`calf${e}`), left, TUCK.calf * k)
+    const body = this.root.getWorldQuaternion(new THREE.Quaternion())
+    const left = new THREE.Vector3(1, 0, 0).applyQuaternion(body)
+    const ahead = new THREE.Vector3(0, 0, 1).applyQuaternion(body)
+    for (const b of back) {
+      this.turnWorld(b, left, (p.bend / back.length) * w)
+      this.turnWorld(b, ahead, (-p.lean / back.length) * w)
     }
-    this.turnWorld(bone('spine_01'), left, TUCK.back * k)
-    flipTurn(this.flipDir, Math.PI * 2 * u * u * (3 - 2 * u), _e2q)
+    for (let i = 0; i < from.length; i++) {
+      const a = from[i]
+      const b = to[i]
+      if (!a?.parent || !b) continue
+      b.updateWorldMatrix(true, false)
+      a.getWorldPosition(_b)
+      const now = b.getWorldPosition(_a).sub(_b).normalize()
+      const want = _d.fromArray(p.limbs, i * 3).applyQuaternion(body)
+      const turn = _flipQ.setFromUnitVectors(now, want)
+      const on = a.parent.getWorldQuaternion(_q2)
+      // (in the parent's own turn: parent^-1 · turn · parent)
+      turn.premultiply(_flipP.copy(on).invert()).multiply(on)
+      a.quaternion.premultiply(_flipP.identity().slerp(turn, w))
+    }
+  }
+
+  /** The flip on a body the motion library moves (the others turn in applySpin). */
+  private flipOver(dt: number, s: CaptainState): void {
+    if (this.stepFlip(dt, s) < 0) return
     this.rootQ0.copy(this.root.quaternion)
     this.rootP0.copy(this.root.position)
     this.spun = true
@@ -820,7 +860,7 @@ export class CaptainAnimator {
     this.overUntil = m.playing ? 1 : 0
     this.look = m.look
     this.exert = stepExertion(this.exert, dt, { speed: s.speed, grounded: s.grounded && !s.flying, fighting: m.casting, hurt: s.hurt || s.stunned || s.staggered })
-    this.flipOver(dt, s, m.flipping)
+    this.flipOver(dt, s)
     if (this.lite) return
     for (const h of this.hands) h.update(m.hand, 1 - Math.exp(-22 * dt))
     m.body.writeFingers(m.fingers)
@@ -956,10 +996,8 @@ export class CaptainAnimator {
       if (this.overKey !== key && this.overUntil <= 0.05) this.start(key, this.action(key, key, 0, -1, true), Infinity)
     } else if (s.comboStep < 0 && !s.grounded && !s.dodging) {
       if (s.flipped) {
-        // a tucked flip the way the stick was pushed
-        this.flipDir = s.flipDir
-        this.spinT = 0
-        this.start('flip', this.action('flip', 'NinjaJump_Start', 0.2, 0.97), SPIN_TIME, 1.4)
+        // the flip the way the stick was pushed: applySpin opens the body and turns it over
+        this.start('flip', this.action('flip', 'NinjaJump_Start', 0.2, 0.97), FLIP.time, 1.1)
       } else if (s.jumped || s.doubleJumped) this.start('jump', this.action('jump', 'Jump_Start', 0.35, 1.0), 0.3, 1.6)
       else if (this.overUntil <= 0 && this.overKey !== 'air') this.start('air', this.action('air', 'Jump_Loop', 0, -1, true), Infinity)
     } else if (s.landed && s.comboStep < 0) {
@@ -1147,6 +1185,22 @@ export class CaptainAnimator {
   feet(): THREE.Object3D[] {
     return this.legs.map((l) => l.foot)
   }
+
+  /** Where a foot (0, 1) or a hand (2, 3) is now, a little past the joint; false: there is none. */
+  limbEnd(i: number, out: THREE.Vector3): boolean {
+    if (!this.limbs) {
+      const bone = (n: string): THREE.Object3D | null => this.root.getObjectByName(n) ?? null
+      this.limbs = [['foot_l', 'calf_l'], ['foot_r', 'calf_r'], ['hand_l', 'lowerarm_l'], ['hand_r', 'lowerarm_r']].map(([end, from]) => [bone(end), bone(from)])
+    }
+    const [end, from] = this.limbs[i] ?? []
+    if (!end || !from) return false
+    end.updateWorldMatrix(true, false)
+    out.setFromMatrixPosition(end.matrixWorld)
+    _v.setFromMatrixPosition(from.matrixWorld)
+    out.addScaledVector(_v.subVectors(out, _v), 0.3)
+    return true
+  }
+  private limbs: (THREE.Object3D | null)[][] | null = null
 
   /** The kicking foot's world position (the higher one), false unless one is raised 15 cm above the other. */
   kickFoot(out: THREE.Vector3, knee?: THREE.Vector3): boolean {
@@ -1801,18 +1855,11 @@ export class CaptainAnimator {
     this.flyTilt += (want * this.flyW + dashWant - this.flyTilt) * (1 - Math.exp(-(dashing || sliding ? 16 : 6) * dt))
     let turn = false
     _e2q.identity()
-    if (this.spinT >= 0) {
-      // a late double jump that lands mid-turn finishes the turn quickly instead of snapping upright
-      this.spinT += s.grounded ? dt * 3 : dt
-      const u = Math.min(1, this.spinT / SPIN_TIME)
-      if (u >= 1 || !s.alive) this.spinT = -1
-      else {
-        const ang = Math.PI * 2 * u * u * (3 - 2 * u)
-        this.spinAngle = ang
-        flipTurn(this.flipDir, ang, _e2q)
-        turn = true
-      }
-    }
+    const over = this.stepFlip(dt, s)
+    if (over >= 0) {
+      this.spinAngle = over
+      turn = true
+    } else _e2q.identity()
     // hit reactions (6.6): the body tips away from a hit and springs back; a blocked cut leans it back
     if (this.flinchT >= 0) {
       this.flinchT += dt
