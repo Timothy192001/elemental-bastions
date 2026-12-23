@@ -231,7 +231,7 @@ import {
   type ComboHit,
   type ComboState,
 } from './combo.ts'
-import { flareCancel } from './combo.ts' // combat-depth 15
+import { COMBO_TUNING, comboConnected, cutBlow, flareCancel } from './combo.ts' // combat-depth 15
 import {
   DEFAULT_MODE,
   MODES,
@@ -320,7 +320,7 @@ import { TellVisuals } from './tell-visuals.ts' // combat-depth 30
 import { tellKind, tellSeen, type TellKind } from './tells.ts' // combat-depth 30
 import { autoBlocks } from './guard-assist.ts'
 import { makeStunCap, stepStunCap, type StunCap } from './stun-cap.ts' // combat-depth 39
-import { CAPTAIN_PERIL, PERIL, PERIL_NAME, headStomp, perilAnswer, perilOutcome, takeToken, type PerilKind } from './peril.ts' // combat-depth 31
+import { CAPTAIN_PERIL, PERIL, PERIL_NAME, TURN_MODES, headStomp, perilAnswer, perilOutcome, takeToken, type PerilKind } from './peril.ts' // combat-depth 31
 import { PerilVisuals } from './peril-visuals.ts' // combat-depth 31
 import { RIVAL, RIVALS, rivalCall, rivalFullName, rivalLine, rivalPeril, rivalPhase } from './rival.ts' // combat-depth 32
 import { recordRival } from './account-panel.ts' // combat-depth 32
@@ -4835,6 +4835,7 @@ export class Game {
   // Jump, double jump, dodge for the player (rules in move.ts), plus their sounds and shake.
   private stepPlayerMove(f: Fighter, dt: number): void {
     const mv = f.mv
+    this.poundHold = Math.max(0, this.poundHold - dt)
     if (this.pounding) {
       // straight down, fast; no steering and no roll on landing
       this.moveIntent.wantX = 0
@@ -4852,6 +4853,7 @@ export class Game {
     if (this.pounding && (mv.landed || mv.grounded)) {
       this.pounding = false
       mv.landKind = 'heavy' // Step 48: the three-point landing
+      this.poundHold = KIT.pound.settle
       if (this.bending?.on) this.bending.pound(f)
       else this.kit.pound(f, f.bendEl, f.x, f.z)
       this.feel.addTrauma(0.5)
@@ -4983,6 +4985,24 @@ export class Game {
       const jz = (Math.random() - 0.5) * 0.5
       this.fx.trail(kind, f.x + jx, g + h + Math.random() * 0.4, f.z + jz, -mv.vx * 0.25, kind === 'earth' ? 0.6 : 0.3, -mv.vz * 0.25)
     }
+  }
+
+  /** what is left of a Ground Pound's landing, before the next blow */
+  private poundHold = 0
+
+  /** Block, or a jump, takes the body out of a blow: a landed one is over at once, and Block takes back one still on its
+   *  way. (A finisher that leaps goes up with its own blow.) */
+  private cutPunch(f: Fighter, guard: boolean): void {
+    const c = f.combo
+    if (!comboActive(c)) return
+    const hits = COMBOS[f.bendEl]
+    const leaving = (f.mv.crouchT >= 0 || !f.mv.grounded) && hits[c.step].launch <= 0
+    if (guard || (leaving && comboConnected(c, hits))) cutBlow(c, hits)
+  }
+
+  /** Feet to strike from: on the ground, or all but down again; not on the way up, nor in a Ground Pound's landing. */
+  private punchFooting(mv: MoveState): boolean {
+    return !this.pounding && this.poundHold <= 0 && mv.crouchT < 0 && (mv.grounded || (mv.y < 0.5 && mv.vy <= 0))
   }
 
   // The player's element combo: start / connect events, lunge, finisher extras.
@@ -8285,6 +8305,14 @@ export class Game {
         return
       }
     }
+    // the open battles take turns at the player too: the rest of a crowd waits (peril.ts)
+    if (f.role !== 'player' && !forced && !this.depth && TURN_MODES.includes(this.mode.id)) {
+      const tg = this.minds.get(f)?.target
+      if (tg && tg.role === 'player' && !takeToken(this.tokens, f.id, this.matchTime, this.skillName(f))) {
+        f.cooldown = 0.2 + Math.random() * 0.15
+        return
+      }
+    }
     // combat-depth 17: a bot captain may open with a charged heavy or end its chain with an ender
     if (f.role !== 'player' && this.depth && this.isBotCaptain(f)) {
       if (heavyBusy(this.heavyOf(f))) return
@@ -8961,7 +8989,8 @@ export class Game {
         this.autoBlocked++
       }
     }
-    if (guard === 'hit' && light && src && victim.cls === 'vanguard' && victim.role !== 'player' && !this.fight.isBroken(victim.id) && (this.shieldOpen.get(victim.id) ?? -1) < this.matchTime) {
+    // (only where there is a Breaker to open it: elsewhere a vanguard guards as everybody does, and is open when it does not)
+    if (this.depth && guard === 'hit' && light && src && victim.cls === 'vanguard' && victim.role !== 'player' && !this.fight.isBroken(victim.id) && (this.shieldOpen.get(victim.id) ?? -1) < this.matchTime) {
       const dx = src.x - victim.x
       const dz = src.z - victim.z
       if ((Math.sin(victim.yaw) * dx + Math.cos(victim.yaw) * dz) / (Math.hypot(dx, dz) || 1) > SOLDIER_TYPES.shieldCos) guard = 'blocked'
@@ -10374,7 +10403,7 @@ export class Game {
       this.stance.on = !!facing
       this.strafeLock = d.sprint || mv.flying ? null : facing
       const down = this.input.attack && live
-      if ((down && !this.bendPunchWas) || (d.punch && live)) this.bendPunch = 0.3
+      if ((down && !this.bendPunchWas) || (d.punch && live)) this.bendPunch = COMBO_TUNING.buffer
       this.bendPunchWas = down
       this.bendPunch = Math.max(0, this.bendPunch - dt)
       // Punch after a second jump: down into the ground
@@ -10385,7 +10414,8 @@ export class Game {
           this.startPound(f)
         } else this.audio.deny()
       }
-      this.stepPlayerCombo(f, (this.bendPunch > 0 || (down && live)) && !d.guard && d.free && !stunned && mv.y < 0.5, dt)
+      this.cutPunch(f, d.guard)
+      this.stepPlayerCombo(f, (this.bendPunch > 0 || (down && live)) && !d.guard && d.free && !stunned && this.punchFooting(mv), dt)
       if (f.combo.started >= 0 || f.combo.queued) this.bendPunch = 0
     } else {
       if (d.punch && f.swing < 0 && f.cooldown <= 0 && !stunned) {
@@ -10736,7 +10766,7 @@ export class Game {
 
     // Punch, the Ground Pound after a second jump, and (Combat Depth, Duel) the heavy, Surge and the Challenge
     const down = this.input.attack && live
-    if ((down && !this.bendPunchWas) || (d.punch && live)) this.bendPunch = 0.3
+    if ((down && !this.bendPunchWas) || (d.punch && live)) this.bendPunch = COMBO_TUNING.buffer
     this.bendPunchWas = down
     this.bendPunch = Math.max(0, this.bendPunch - dt)
     if (this.bendPunch > 0 && d.free && !stunned && !this.pounding && canPound(mv.grounded, mv.airJumpsUsed > 0, mv.y)) {
@@ -10760,7 +10790,8 @@ export class Game {
     if (this.bendPunch > 0 && (hv.kind === 'rising' || hv.kind === 'surge') && hv.phase === 'recover') cancelHeavy(hv)
     const busy = heavyBusy(hv) || this.drop !== null
     // (Punch held down goes on with the chain; the Ground Pound asks for a fresh press)
-    this.stepPlayerCombo(f, (this.bendPunch > 0 || down) && can && !busy && mv.y < 0.5, dt)
+    this.cutPunch(f, d.guard)
+    this.stepPlayerCombo(f, (this.bendPunch > 0 || down) && can && !busy && this.punchFooting(mv), dt)
     if (f.combo.started === 0) this.lightStartT = this.matchTime
     if (f.combo.started >= 0 && this.labOn) this.labLog('light', f, null, { note: String(f.combo.started + 1) })
     if (f.combo.started >= 0 || f.combo.queued) this.bendPunch = 0
@@ -16243,7 +16274,7 @@ export class Game {
             feel: self.feel.info(),
             strikes: self.strikes.info(),
             clip: p?.figure.anim?.animator.motion?.shown.clip?.clip.name ?? '',
-            foes: self.fighters.filter((f) => f.alive && f.role !== 'player' && f.swing >= 0 && !!p && Math.hypot(f.x - p.x, f.z - p.z) < 25).map((f) => ({ id: f.id, step: f.swingStep, kick: isKick(f.bendEl, f.swingStep) })),
+            foes: self.fighters.filter((f) => f.alive && f.role !== 'player' && f.swing >= 0 && !!p && Math.hypot(f.x - p.x, f.z - p.z) < 25).map((f) => ({ id: f.id, step: f.swingStep, kick: isKick(f.bendEl, f.swingStep), atMe: self.minds.get(f)?.target === p })),
             sword: !!(p?.figure.anim?.animator.sword?.visible || p?.figure.sword.visible),
             action: p?.figure.anim?.animator.actionKey ?? '',
             particles: self.fx.live + self.smokeFx.live,

@@ -36,13 +36,15 @@ async function one(browser, port, el) {
   await B((duel) => { const G = window.__bastions; G.advanceSim(0.1); G.skipIntro(); if (duel) G.trial2Hold(true); G.hold({}); G.advanceSim(4); G.filmLook(true)}, (env.MODE || 'trial2') === 'trial2')
   await page.addStyleTag({ content: '#hud,.ebf-pause-btn,#touch,#topbar,#vitals,.ebe-base,[class^="ebe-"],[class*=" ebe-"],.ebm-root{visibility:hidden!important}' })
   // so many seconds on, the bodies posed sixty times a second (drawn only where a picture is taken)
-  const go = (s, o = {}) => B(([s, o]) => {
+  // (in a battle the soldiers are held: a blow in the middle of a flip is not what is looked at here)
+  const go = (s, o = {}) => B(([s, o, held]) => {
     const G = window.__bastions
+    if (held) { G.stillFoes(30, true); G.setHealth(1) }
     G.hold(o)
     G.playOut(s - 1e-4, 1 / 60)
     const p = G.snapshot().player
     return { x: p.x, z: p.z, y: p.y, grounded: p.grounded, flip: G.flipInfo(), pillar: G.pillarInfo(), boost: G.jumpInfo?.() }
-  }, [s, o])
+  }, [s, o, (env.MODE || 'trial2') !== 'trial2'])
   const pic = async (name) => {
     if (!env.SHOTS) return
     fs.mkdirSync(env.SHOTS, { recursive: true })
