@@ -92,7 +92,7 @@ export class GuardWalls {
     s.hitT = this.clock
     s.parried = parried
     this.made.struck++
-    this.fxs.audio.blockElement(s.el, { x: s.x, y: s.y + 1.2, z: s.z })
+    this.fxs.audio.blockElement(s.el, { x: s.x, y: s.y + 1.2, z: s.z }, parried)
   }
 
   /** Every frame: the fighters with a guard up (or just let go: the wall falls), nearest the camera first. */
@@ -299,7 +299,11 @@ function wallMaterial(u: Record<string, { value: unknown }>): THREE.ShaderMateri
         // water: a sheet rolling up, a foaming crest at the top
         float n = fbm(vec2(x * 6.0 + sin(y * 6.0 + uTime) * 0.2, y * 3.0 - uTime * 1.4));
         float crest = smoothstep(0.12, 0.0, top - y);
-        float k = 0.35 + 0.5 * smoothstep(0.4, 0.8, n) + crest * 0.9;
+        // the sun's net of light wavering in the sheet, drops of foam torn down off the crest
+        vec2 q = vec2(x * 13.0, y * 6.0 - uTime * 0.9) + n * 1.6;
+        float net = pow(1.0 - abs(2.0 * vn(q) - 1.0), 7.0) + pow(1.0 - abs(2.0 * vn(q * 1.7 + uTime * 0.7) - 1.0), 7.0);
+        float lace = smoothstep(0.62, 0.8, vn(vec2(x * 34.0, y * 9.0 + uTime * 2.2))) * smoothstep(0.55, 0.05, top - y);
+        float k = 0.22 + 0.34 * smoothstep(0.4, 0.8, n) + net * 0.3 + lace * 0.55 + crest * 0.9;
         float a = edge * k * (0.75 + uFlash * 1.2);
         vec3 col = mix(uA, uB, smoothstep(0.2, 0.7, k));
         col = mix(col, uC, smoothstep(0.75, 1.0, k) * 0.7 + min(uFlash, 1.0) * 0.5);

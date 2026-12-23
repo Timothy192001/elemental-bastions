@@ -18,7 +18,7 @@ import { captainClips, type Captain } from './captain.ts'
 import type { ElementId } from './elements.ts'
 import { wornName } from './motion-cast.ts'
 import { toPoseClip } from './motion-clip.ts'
-import { chooseFiles, dropKept, keepFiles, listLost, openPicked, readDrop, sortDrop, type Drop, type DropCharacter, type DropFile } from './motion-files.ts'
+import { chooseFiles, dropKept, keepFiles, listLost, openPicked, readDrop, sortDrop, type Drop, type DropCharacter, type DropFile, type OutfitFile } from './motion-files.ts'
 import { kitFor, kitNotes, packOrder, planClips, sayForge, type Kit } from './motion-kit.ts'
 import type { LibrarySource, SourceClip } from './motion-library.ts'
 import { mergeManifests, parseManifest, plainName } from './motion-manifest.ts'
@@ -39,7 +39,7 @@ export interface ForgeStatus {
   body: string | null
   /** some of it was picked on this device, and can be taken away again */
   mine: boolean
-  characters: { id: string; name: string; bends: readonly Bend[]; plain: boolean; state: 'waiting' | 'loading' | 'ready' | 'bad'; note: string }[]
+  characters: { id: string; name: string; bends: readonly Bend[]; plain: boolean; tier?: OutfitFile; state: 'waiting' | 'loading' | 'ready' | 'bad'; note: string }[]
   packs: { file: string; clips: number; state: 'waiting' | 'loading' | 'ready' | 'bad'; note: string }[]
   /** exported clips the worn body can play, how many of the 100 roles they fill, and how many it has stand-ins for */
   clips: number
@@ -144,7 +144,7 @@ async function askAgain(): Promise<ForgeStatus> {
 
 /** Make the body that is worn. (A file nothing has listed may not be there at all: then it is the next one's turn.) */
 async function firstBody(mine: number): Promise<Body | null> {
-  const next = (): Body | null => bodies.find((b) => b.state !== 'bad') ?? null
+  const next = (): Body | null => bodies.find((b) => b.state !== 'bad' && !b.who.tier) ?? null
   let main = next()
   while (main && !(await bodyReady(main, mine)) && mine === turn && !bodies.includes(main)) main = next()
   return main
@@ -296,7 +296,7 @@ export async function forgeReady(id: string | null): Promise<boolean> {
 
 /** The character for somebody who bends this, or null for the game's own captain. Its body may still have to be made (`forgeReady`). */
 export function forgeCharacter(bend: Bend): string | null {
-  const can = bodies.filter((b) => b.state !== 'bad')
+  const can = bodies.filter((b) => b.state !== 'bad' && !b.who.tier)
   return (can.find((b) => b.who.bends.includes(bend)) ?? can.find((b) => !b.who.bends.length))?.who.id ?? null
 }
 
@@ -389,7 +389,7 @@ export function forgeStatus(): ForgeStatus {
     note: refused || (state === 'loading' ? 'Looking for your character and its packs' : state === 'none' ? PICK : said || lost[0] || drop.notes[0] || PICK),
     body: main?.who.id ?? null,
     mine: [...drop.packs, ...drop.characters.flatMap((c) => c.files)].some((f) => f.from === 'device'),
-    characters: bodies.map((b) => ({ id: b.who.id, name: b.who.name, bends: b.who.bends, plain: !!b.who.plain, state: b.state, note: b.note })),
+    characters: bodies.map((b) => ({ id: b.who.id, name: b.who.name, bends: b.who.bends, plain: !!b.who.plain, ...(b.who.tier ? { tier: b.who.tier } : {}), state: b.state, note: b.note })),
     packs: packs.map((p) => ({ file: p.file.path, clips: p.file.info.clips.length, state: p.state, note: p.note })),
     clips: k.kit.manifest.clips.length, real, standIns: ROLES.length - real,
     notes: [...lost, ...kitNotes(drop, k.kit)],

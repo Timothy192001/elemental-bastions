@@ -2,7 +2,9 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Latest (23 Dec 2026, cloud session): combat camera, hit-stop and impact feel**, on the branch `claude/exciting-dijkstra-k0dttm`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-hit-feel-elements` (merged with `main`'s new Fire, Lightning and Air looks).
+> **Latest (23 Dec 2026, cloud session): combat camera, hit-stop and impact feel**, on the branch `claude/exciting-dijkstra-k0dttm`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-hit-feel-your-fighter` (merged with `main`'s element looks, jumps, fight sound, character designer and move sets).
+>
+> **Before that (23 Dec 2026, cloud session): the character designer and your own move sets**, on the branch `claude/pensive-curie-s96z8c` (merged; see its log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-your-fighter`.
 >
 > **Before that (23 Dec 2026, cloud session): five-hit punch and kick chains with the element behind every blow, for everybody in every mode**, on the same branch and pull request (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-five-hit-chains`.
 >
@@ -44,6 +46,23 @@ The game today is still “break the three rival cores.” The work from here is
   - **Said on screen:** CLASH, PARRY, PERFECT PARRY, GUARD BREAK; a small mark where a blow lands; the counter is smaller and ends with the damage done.
   - **Checked** with `tools/shots/feel.cjs` in seven modes and `combo.cjs`; not yet felt by hand on a real phone. Reduce Motion was measured on the shake itself, not played.
 
+- **2026-12-23 — Character designer and custom move sets (branch `claude/pensive-curie-s96z8c`).**
+  - **Character designer** (menu, pause menu, Settings): a live fighter to turn and zoom; per element an outfit (robes, battlegear, samurai armor), arm gauntlets and any of five accessories. Built to fit each body and skinned to its skeleton, so it moves with every clip; worn by the player in every mode, saved on the device. An outfit GLB in `public/models/forge/` (`fire_samurai.glb`) replaces the built plates (`docs/forge-drop-in.md`); none is there yet, so that path is covered by node tests only.
+  - **Move sets:** the five buttons are the active page's five moves, Switch Set (Tab, right stick click, the gold Set button) goes round them. Settings → Moves edits them per bender. The stance button and the family tabs are gone: every move picks its own stance.
+  - **Not in it:** Online 1v1 still draws its simple figures, and its keys are as they were.
+  - Picture: `docs/master-plan/customize.jpg`.
+  - **Check:** `tools/shots/customize.cjs`, `bend-hud.cjs` (`CHECK=1`), `gear-lab.cjs`.
+
+- **2026-12-23 — The second jump's boosts and wider flips.** Pictures: `docs/master-plan/jump-boosts.jpg`, `docs/master-plan/jump-flips.jpg` (before and after).
+  - **Second jump:** each element throws its bender up its own way, once: Earth's ground kicks up in one short column, Fire a jet of flame, Air a twist of wind, Water a geyser with a breaking crest. It lifts a little higher (`MOVE.doubleJumpSpeed` 9.4).
+  - **Third jump:** open and wide instead of tucked, the turn eased at both ends (`flip-arc.ts`), 0.66 s, 2.5 m further than the run; ribbons behind hands and feet. The export's `flip.*` clips are not played any more.
+  - **Not changed:** the Online 1v1 view's own picture (netcode was left alone; the server's boost and flip follow the new speeds). Nobody has played it by hand yet.
+  - **Check:** `tools/shots/jump.cjs`.
+- **2026-12-23 — Richer Earth, Stone, Water and Ice (branch `claude/elegant-albattani-tfx4e2`; looks only).** Pictures: `docs/elements/` (before / after, close up, phone).
+  - **Earth, Stone:** beds, seams, quartz and mica in every bent rock (`stone-shade.ts`); blows open the ground from the middle out (`ground-fracture.ts`); billowing dust and bouncing pebbles moved on the card (`earth-debris.ts`).
+  - **Water, Ice:** what is behind water and ice shows through, bent (`water-grab.ts`; High everywhere, Medium on a computer); caustics, finer ripples, foam lace; bevelled crystals with bright edges and frost sparkle, cold vapour, more and sharper shards.
+  - **Everywhere:** the changes sit in the shared materials, so all modes get them. No new program when the quality changes. Fire and Air are untouched.
+  - **Not checked:** a real phone or graphics card (only the software renderer here).
 - **2026-12-23 — Fire, Lightning and Air redrawn everywhere (branch `claude/elemental-visuals-upgrade-gstyvd`).** Pictures: `docs/master-plan/fire-lightning-air-*.jpg`.
   - **Looks only:** no rule, control, HUD or sound changed; Earth, Stone, Water and Ice are drawn as before (the shared shaders kept their water and earth branches).
   - **One family:** `element-glsl.ts` (a noise texture made at load, colours by heat, blending that covers and glows). Used by the bending moves, blasts, fists and kicks, the older kit bots still use, the guard walls, the Awakening's aura, the tornado.

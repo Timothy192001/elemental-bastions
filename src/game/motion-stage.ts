@@ -10,7 +10,7 @@ import { planBook, type PlanBook } from './bending.ts'
 import { lodsReady, setCaptainMaker, type Captain } from './captain.ts'
 import type { ElementId } from './elements.ts'
 import { gameShelf, wearMotion, type LibraryShelf, type Wardrobe } from './motion-body.ts'
-import { pickCharacter, type Wearer } from './motion-cast.ts'
+import { pickCharacter, pickOutfit, type Wearer } from './motion-cast.ts'
 import { showCue, type CueKit } from './motion-cues.ts'
 import type { MotionDrive } from './motion-drive.ts'
 import { MarkWatch, cueOf, ownCue, type Cue, type CueSpot } from './motion-hooks.ts'
@@ -96,6 +96,23 @@ export class MotionStage {
     return pickCharacter(forgeStatus().characters, el, who, taken)
   }
 
+  /** The exported character of this element in an outfit of the character designer's, or null when there is no such file. */
+  outfit(el: ElementId, tier: string, who: Wearer): string | null {
+    return tier === 'robes' ? null : pickOutfit(forgeStatus().characters, el, tier, who)
+  }
+
+  /** The character this element's captains wear, in this outfit if there is a file for it: a body to be looked at. */
+  async model(el: ElementId, tier: string): Promise<{ cap: Captain; outfit: boolean } | null> {
+    await loadForge(false)
+    for (const id of [this.outfit(el, tier, 'trial'), this.character(el, 'trial')]) {
+      const cap = id !== null && (await forgeWorn(id)) ? this.body(id, el) : null
+      if (!cap) continue
+      await this.posed(cap)
+      return { cap, outfit: id === this.outfit(el, tier, 'trial') }
+    }
+    return null
+  }
+
   /** Start fetching and making these characters, for the match that is probably next. */
   ahead(ids: readonly (string | null)[]): void {
     for (const id of new Set(ids)) if (id !== null) void forgeReady(id).catch(() => false)
@@ -129,6 +146,12 @@ export class MotionStage {
     const drive = wearMotion(cap, this.shelf, this.wardrobe(this.who.get(cap.root) ?? null))
     if (!drive) this.without.add(cap.root)
     return drive
+  }
+
+  /** The same for a body that is only shown (the character designer), whether a match moves on the library or not. */
+  async posed(cap: Captain): Promise<MotionDrive | null> {
+    await this.load(false)
+    return cap.animator.motion ?? (this.shelf ? wearMotion(cap, this.shelf, this.wardrobe(this.who.get(cap.root) ?? null)) : null)
   }
 
   /** When what happens in each bending move, on the clips this character plays (null = the game's captains). */

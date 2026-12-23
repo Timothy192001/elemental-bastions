@@ -64,8 +64,18 @@ export interface DropCharacter {
   bends: readonly Bend[]
   /** only a training suit so far (as its manifest says) */
   plain?: boolean
+  /** clothes from the character designer (character-design.ts): worn only when the player has picked them */
+  tier?: OutfitFile
   /** its file, and others of the same character to try when that one cannot be used */
   files: DropFile[]
+}
+
+/** The outfits a character may come in as a file of its own (`fire_samurai.glb`); the plain name is the robes. */
+export type OutfitFile = 'battlegear' | 'samurai'
+/** Which outfit a file or an id names, and what is left of the name without it; null for an ordinary character. */
+export function outfitIn(name: string): { tier: OutfitFile; base: string } | null {
+  const m = /^(.+?)[-_ .]+(battle[-_ ]?gear|samurai)(?:[-_ ]?v?\d+)?$/i.exec(name)
+  return m && { tier: /^b/i.test(m[2]) ? 'battlegear' : 'samurai', base: m[1] }
 }
 
 /** All that was dropped in, sorted out. */
@@ -125,15 +135,17 @@ export function sortDrop(files: readonly DropFile[], manifest: Manifest = mergeM
   }
 
   const characters: DropCharacter[] = []
-  const put = (id: string, name: string, bends: readonly Bend[], f: DropFile, plain = false) => {
+  const put = (id: string, name: string, bends: readonly Bend[], f: DropFile, plain = false, tier?: OutfitFile) => {
     const c = characters.find((x) => x.id === id)
-    if (!c) characters.push({ id, name, bends, files: [f], ...(plain ? { plain } : {}) })
+    if (!c) characters.push({ id, name, bends, files: [f], ...(plain ? { plain } : {}), ...(tier ? { tier } : {}) })
     else {
       c.files.push(f)
       if (!c.bends.length) c.bends = bends
     }
   }
-  const mine = bodies.filter((f) => f.from === 'device')
+  // clothes for the character designer: nobody by themselves
+  const dress = (f: DropFile) => outfitIn(named(f)?.id ?? '') ?? outfitIn(baseName(f.path).replace(/\.glb$/i, ''))
+  const mine = bodies.filter((f) => f.from === 'device' && !dress(f))
   const isV68 = (id: string) => /(?:^|[-_ ])v[-_ ]?68/i.test(id)
   // somebody is V68 by name: the others keep their own names then
   const v68 = [...manifest.characters.map((c) => c.id), ...bodies.map((f) => named(f)?.id ?? idFrom(f.path))].some((id) => id === 'v68')
@@ -141,6 +153,13 @@ export function sortDrop(files: readonly DropFile[], manifest: Manifest = mergeM
     const who = named(f)
     const plain = baseName(f.path)
     const id = who?.id ?? idFrom(f.path)
+    const worn = dress(f)
+    if (worn) {
+      const of = manifest.characters.find((c) => c.id === idFrom(worn.base))
+      const does = who?.bends.length ? who.bends : of?.bends.length ? of.bends : bendsFrom(worn.base)
+      put(`${idFrom(worn.base)}-${worn.tier}`, who?.name ?? plain, isV68(worn.base) && !does.length ? ['stone'] : does, f, false, worn.tier)
+      continue
+    }
     // one body picked on this device is the character, whatever its file is called
     const one = f.from === 'device' && mine.length === 1
     if (one || id === 'v68' || (!v68 && isV68(id))) put('v68', one && !isV68(id) ? plain : 'V68', who?.bends ?? [], f)
@@ -149,6 +168,7 @@ export function sortDrop(files: readonly DropFile[], manifest: Manifest = mergeM
   // V68 first, then in the manifest's order, then as they lie
   const rank = (c: DropCharacter): number => {
     if (c.id === 'v68') return -1
+    if (c.tier) return 1e6 // (never the one that is simply worn)
     const i = manifest.characters.findIndex((m) => m.id === c.id)
     return i < 0 ? manifest.characters.length : i
   }

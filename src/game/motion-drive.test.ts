@@ -563,7 +563,7 @@ assert.equal(ownLegs(null), false)
 assert.equal(ownLegs({ animator: { motion: null } }), false)
 assert.equal(ownLegs({ animator: { motion: {} } }), true)
 
-// the flips and the Ground Pound: an export's clips by the way the jump goes, else the body is turned by captain.ts
+// the flips are captain.ts's own (flip-arc.ts), whatever an export has; the Ground Pound plays its clips
 for (const has of [false, true]) {
   const lib = library(ROLES.map((r) => r.id))
   if (has) lib.extra = (id) => (/^(flip|pound)\./.test(id) ? clipOf(id, 1.6, 0.2) : null)
@@ -583,16 +583,11 @@ for (const has of [false, true]) {
     s.grounded = false
     s.doubleJumped = true
     tick()
-    assert.equal(d.flipping, false, 'the second jump goes up clean')
     s.flipped = true
     s.flipDir = way
-    assert.equal(tick(), has ? `flip.${way}` : '')
-    assert.equal(d.flipping, has)
+    assert.equal(tick(), '', 'no clip turns the body as well')
     assert.equal(d.casting, false, 'no element in it')
-    tick(20)
-    assert.equal(d.flipping, has)
-    tick(30)
-    assert.equal(d.flipping, false, 'over before its own landing')
+    tick(50)
   }
   // Punch in the air: the drop holds its end for as long as the fall lasts (and the kata of the dive makes way for it)
   s.pounding = true

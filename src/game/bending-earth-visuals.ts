@@ -335,8 +335,8 @@ interface Shock {
 const SHOCKS = 6
 /** heaps in one ring by tier: enough to close it, few enough for a phone */
 const SHOCK_HEAPS: Record<Tier, number> = { low: 7, medium: 11, high: 15 }
-/** dust against the numbers in the calls below: it hangs a little longer and wider than it did */
-const DUST = { size: 1.28, life: 1.25 }
+/** dust against the numbers in the calls below: each billow covers more than the old round puffs, so it is a little smaller */
+const DUST = { size: 0.95, life: 1.2 }
 /** The slab in flight: pieces that split off it. Across, up, back from its middle (m), size, when they let go (s). */
 const SPLITS: readonly (readonly number[])[] = [
   [0.5, 0.32, -0.25, 0.34, 0.02],
@@ -424,7 +424,7 @@ export class BendEarthVisuals implements BendLook {
     this.chip = new Stones(scene, chipShape(), mat, SHOW.high.crumbs, false)
     this.heapsMesh = new Stones(scene, soilShape(), mat, SHOW.high.heaps + 8 + SHOCKS * SHOCK_HEAPS.high, false)
     this.all = [...this.slabs, ...this.halves, this.block, this.column, this.board, this.lump, this.chip, this.heapsMesh]
-    this.soil = new FxBus(scene, { size: 440, blend: 'normal', near: [1.5, 4.4] })
+    this.soil = new FxBus(scene, { size: 120, blend: 'normal', near: [1.5, 4.4] })
     this.chunks = new Loose(this.lump, SHOW.high.chunks, true)
     this.heads = new Loose(this.block, SHOW.high.heads, true)
     this.crumbs = new Loose(this.chip, SHOW.high.crumbs, false)
@@ -690,7 +690,7 @@ export class BendEarthVisuals implements BendLook {
 
   private dust(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number): void {
     const g = surfaceAt(x, z)
-    this.soil.dust(x, y, z, vx, vy, vz, life * DUST.life, size * DUST.size, this.dustColor(), g)
+    this.kit.earth.cloud(x, y, z, vx, vy, vz, life * DUST.life, size * DUST.size, this.dustColor(), g)
     this.made.dust++
   }
 

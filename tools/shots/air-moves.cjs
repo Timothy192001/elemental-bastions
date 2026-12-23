@@ -70,10 +70,10 @@ async function one(browser, port, who) {
       if (i === 1) await shot(`flip-${name}`)
     }
     const want = name === 'still' ? 'front' : name
-    // (lying level the first time says which way it goes over; before that a clip may wind up the other way)
+    // (lying level the first time says which way it goes over)
     const lean = at.map((a) => (want === 'front' ? a.pitch : want === 'back' ? -a.pitch : want === 'left' ? -a.roll : a.roll))
     const axis = lean.find((k) => Math.abs(k) > 0.6) ?? 0
-    say(who, `flip ${name}`, at[0].dir === want && at.some((a) => a.over) && axis > 0.5 && at[0].clip, (at[0].clip ? 'by its clip ' : 'by the game ') + JSON.stringify(at.map((a) => [a.pitch, a.roll])))
+    say(who, `flip ${name}`, at[0].dir === want && at.some((a) => a.over) && axis > 0.5 && at[0].going, JSON.stringify(at.map((a) => [a.pitch, a.roll])))
   }
   const foe = () => B(([b]) => (b ? window.__bastions.trial2Info().foe : null), [bend])
   // the pound
@@ -136,7 +136,7 @@ async function one(browser, port, who) {
       const c = await foe()
       say(who, `${id}, twice`, stands > 0 && mid.hp === a.hp && c.hp < a.hp, `foe ${a.hp} -> ${mid.hp} -> ${c.hp}`)
     }
-    // Block, by its key; and the stance
+    // Block, by its key; and the set of moves
     await B(() => { const H = window.__bastions; H.advanceSim(4); H.warp(0, 0); H.warpFoe(7, 0); H.duelHeal(); H.advanceSim(0.2); H.release() })
     const thrown = { earth: 'slab-shot', water: 'ice-spikes', fire: 'fire-ball', air: 'air-volley' }[(await foe()).el]
     const took = []
@@ -149,13 +149,14 @@ async function one(browser, port, who) {
       took.push({ lost: +(h.hp - e.hp).toFixed(1), guard: h.guard })
     }
     say(who, 'block', took[0].lost > 5 && took[1].guard && took[1].lost < took[0].lost * 0.5, JSON.stringify(took))
-    const stance = () => B(() => { window.__bastions.advanceSim(1 / 30); return window.__bastions.trial2Info().me.stance })
-    const s0 = await stance()
+    const set = () => B(() => new Promise((r) => { window.__bastions.advanceSim(1 / 30); requestAnimationFrame(() => requestAnimationFrame(() => r([...document.querySelectorAll('.ebe-page')].filter((e) => e.getClientRects().length).map((e) => e.textContent.trim()).find(Boolean)))) }))
+    await B(() => window.__bastions.filmLook(false)) // (the strip is painted by the game's own frames)
+    const s0 = await set()
     await page.keyboard.press('Tab')
-    const s1 = await stance()
-    await shot('ice')
-    await page.keyboard.press('Tab')
-    say(who, 'Tab turns the stance', s0 !== s1 && (await stance()) === s0, `${s0} ${s1}`)
+    const s1 = await set()
+    await B(() => window.__bastions.filmLook(true))
+    await shot('set2')
+    say(who, 'Tab turns to the next set', /^1\//.test(s0) && /^2\//.test(s1), `${s0} ${s1}`)
   } else {
     const id = { earth: 'stone-wall', water: 'water-wall', fire: 'fire-wall', air: 'air-wall' }[el]
     const w = await B(([id]) => {
