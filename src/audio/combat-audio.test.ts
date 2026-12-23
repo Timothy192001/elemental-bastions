@@ -349,5 +349,6 @@ function page(): { addEventListener(t: string, fn: () => void): void; removeEven
 await Promise.resolve()
 console.log('combat audio ok')
 
-// the lasting sounds' own checks (run from here, so package.json's one long line stays as it is)
+// the lasting sounds' and the soundtrack's own checks (run from here, so package.json's one long line stays as it is)
 await import('./held-audio.test.ts')
+await import('./soundtrack.test.ts')

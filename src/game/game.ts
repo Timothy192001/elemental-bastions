@@ -1921,7 +1921,11 @@ export class Game {
       strip.append(chip)
     }
     this.audio.bindFirstTapUnlock()
-    this.music.onStep = (n, when, dur, state) => this.audio.fight.step(n, when, dur, state)
+    this.music.onStep = (n, when, dur, state, tension) => {
+      // (a pause is as calm as the menus)
+      if (!this.paused) this.audio.fight.step(n, when, dur, state)
+      return this.audio.soundtrack.step(n, when, dur, state, this.paused ? 0 : tension)
+    }
     this.audio.setGround(heightAt)
     el('mute').textContent = this.audio.muted ? 'Sound off' : 'Sound'
     el<HTMLButtonElement>('mute').addEventListener('click', () => {
@@ -17520,6 +17524,7 @@ export class Game {
             ambience: self.ambience.getLevels(),
             oneShots: { ...self.ambience.played },
             fight: self.audio.fight.info(),
+            soundtrack: self.audio.soundtrack.info(),
             held: { ready: self.audio.held.ready, running: self.audio.held.running, made: { ...self.audio.held.made } },
           }
         },
