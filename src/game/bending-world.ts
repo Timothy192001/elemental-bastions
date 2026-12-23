@@ -31,6 +31,7 @@ export type ThingKind =
   | 'iceline' // one running line of Ice Spikes (`len` = how far it has run)
   | 'orb' // Tidal Rush's sphere overhead (carried)
   | 'tide' // ... and the wave it becomes
+  | 'spout' // Water Spout: a patch that boils while it rises, a column of water once it is live (`y`: its top)
   | 'prison' // the ice round a frozen fighter (`on`)
 
 /**
@@ -200,6 +201,10 @@ export const SHAPE = {
   iceline: { off: 1.4, angles: [-0.075, 0.075, 0], speed: 20, range: 13, gap: 0.8, half: 0.62, high: 1.5, hold: 1.4, end: 0.7, damage: 12, knock: 2.5, breaks: 16 },
   orb: { y: 3, r: 1.15, off: 0.15, grow: 0.8, end: 0.45 },
   tide: { off: 1.1, half: 1.8, deep: 1, high: 2.7, rise: 0.14, speed: 15.5, range: 14, damage: 34, knock: 16, launch: 3, breaks: 72, end: 0.75, step: 3.2 },
+  /** Flying Kick */
+  kick: { ahead: 1.45, r: 1.2, damage: 32, knock: 13, launch: 2.5, breaks: 60, step: 2.6 },
+  /** Water Spout: comes up under the foe, no nearer and no further than this (m); it stands `live` s at most */
+  spout: { near: 1.6, far: 9, r: 1.05, high: 3.2, rise: 0.12, live: 0.55, end: 0.36, damage: 18, knock: 2.5, launch: 8.5 },
   prison: { half: 0.7, high: 2.1, end: 0.6, shatter: 1.3, breaksAt: 14 },
   free: { r: 2.6, damage: 10, knock: 10 },
 } as const
@@ -605,7 +610,7 @@ export function freezeOn(w: BendWorld, victim: BendBody, by: number, side: numbe
 export function castMark(w: BendWorld, b: BendBody, id: BendMoveId, mark: BendMark, yaw: number, bodies: readonly BendBody[]): void {
   const S = SHAPE
   const f = forward(yaw)
-  const el: 'earth' | 'water' = id === 'water-jet' || id === 'ice-wall' || id === 'ice-spikes' || id === 'tidal-rush' || id === 'break-free' ? 'water' : 'earth'
+  const el: 'earth' | 'water' = id === 'water-jet' || id === 'ice-wall' || id === 'ice-spikes' || id === 'tidal-rush' || id === 'water-spout' || id === 'break-free' ? 'water' : 'earth'
   const at = (d: number, left = 0): { x: number; z: number } => ahead(b, yaw, d, left)
   switch (mark) {
     case 'gather': {
@@ -782,6 +787,7 @@ export function castMark(w: BendWorld, b: BendBody, id: BendMoveId, mark: BendMa
       return
     case 'down': {
       const t = standing(w, b.id, 'ride')[0]
+      if (id === 'stone-kick') fx(w, 'plant', id, el, b.id, b.x, b.z, 0, yaw, 0.8, 0.14)
       if (!t) return
       endThing(t)
       fx(w, 'slam', id, el, b.id, b.x, b.z, 0, yaw, 1.1, 0.35, 'ride')
@@ -789,6 +795,8 @@ export function castMark(w: BendWorld, b: BendBody, id: BendMoveId, mark: BendMa
       return
     }
     case 'immune':
+      if (id === 'stone-kick') fx(w, 'swing', id, el, b.id, b.x, b.z, 1.4, yaw, 0.8, 0, null, 1)
+      if (id !== 'dodge') return
       fx(w, 'spin', id, el, b.id, b.x, b.z, 0, yaw, 1)
       return
     case 'apex':
@@ -801,8 +809,45 @@ export function castMark(w: BendWorld, b: BendBody, id: BendMoveId, mark: BendMa
       return
     }
     case 'jetoff':
-      for (const t of standing(w, b.id, 'jet')) endThing(t)
+      for (const t of standing(w, b.id, id === 'water-spout' ? 'spout' : 'jet')) endThing(t)
       return
+    case 'kick': {
+      const s = S.kick
+      const p = at(s.ahead)
+      const end = at(s.ahead + s.r)
+      const c = coverBetween(w, b.x, b.z, end.x, end.z, 0.9, 0.2, -1, b.id)
+      if (c) hurtCover(w, c.thing, s.breaks, 0.4)
+      for (const o of bodies) {
+        if (!canHit(b, o) || o.y > 2.4 || Math.hypot(o.x - p.x, o.z - p.z) > s.r + o.r || coverBetween(w, b.x, b.z, o.x, o.z, 0.9, 0)) continue
+        strike(w, { move: id, kind: 'gauntlets', el, by: b.id }, o, s, f.x, f.z, o.x, o.y + 1.4, o.z, b.x, b.z, 0.5)
+      }
+      return
+    }
+    case 'swirl': {
+      // where they stand now; whoever sees the grass boil has until the water comes to be gone
+      const s = S.spout
+      let foe: BendBody | null = null
+      for (const o of bodies) if (o.side !== b.side && o.alive && (!foe || Math.hypot(o.x - b.x, o.z - b.z) < Math.hypot(foe.x - b.x, foe.z - b.z))) foe = o
+      const d = foe ? Math.min(s.far, Math.max(s.near, Math.hypot(foe.x - b.x, foe.z - b.z))) : 4
+      const p = at(d)
+      make(w, 'spout', id, el, b, yaw, { x: p.x, z: p.z, half: s.r, deep: s.r, high: s.high, r: s.r })
+      fx(w, 'gather', id, el, b.id, p.x, p.z, 0, yaw, 1)
+      return
+    }
+    case 'spout': {
+      const s = S.spout
+      const t = standing(w, b.id, 'spout')[0]
+      if (!t) return
+      t.phase = 'live'
+      t.pt = 0
+      fx(w, 'launch', id, el, b.id, t.x, t.z, 0, yaw, 1.3, 0.45, 'spout')
+      for (const o of bodies) {
+        if (!canHit(b, o) || o.y > s.high || Math.hypot(o.x - t.x, o.z - t.z) > s.r + o.r) continue
+        // (the big splash of a wave is what it looks like on them)
+        strike(w, { move: id, kind: 'tide', el, by: b.id }, o, { damage: s.damage, knock: s.knock, launch: s.launch, soak: true }, f.x, f.z, o.x, o.y + 0.9, o.z, b.x, b.z, 0.3)
+      }
+      return
+    }
     case 'freeze': {
       const t = standing(w, b.id, 'icewall').filter((o) => o.phase === 'rise')[0]
       if (!t) return
@@ -835,7 +880,7 @@ export function castMark(w: BendWorld, b: BendBody, id: BendMoveId, mark: BendMa
 export function stopMove(w: BendWorld, by: number, id: BendMoveId): void {
   for (const t of w.things) {
     if (t.by !== by || t.move !== id || t.phase === 'end') continue
-    const held = isCarried(t) || (t.kind === 'icewall' && t.phase === 'rise')
+    const held = isCarried(t) || ((t.kind === 'icewall' || t.kind === 'spout') && t.phase === 'rise')
     if (!held) continue
     fx(w, t.el === 'earth' ? 'crumble' : 'splash', id, t.el, by, t.x, t.z, t.kind === 'orb' ? t.y : heightNow(t) * 0.5, t.yaw, t.kind === 'orb' ? 1.4 : Math.max(0.5, t.half), 0.1, t.kind)
     endThing(t)
@@ -873,6 +918,11 @@ export function stepBendWorld(w: BendWorld, dt: number, bodies: readonly BendBod
       case 'tide': stepTide(w, t, dt, bodies); break
       case 'wall': if (t.phase === 'live' && t.pt >= SHAPE.wall.live) fade(w, t); break
       case 'icewall': if (t.phase === 'live' && t.pt >= SHAPE.icewall.live) fade(w, t); break
+      case 'spout':
+        if (t.phase === 'live' && t.pt >= SHAPE.spout.live) endThing(t)
+        // (it goes on boiling until the water comes)
+        else if (t.phase === 'rise' && Math.floor(t.pt / 0.1) > Math.floor((t.pt - dt) / 0.1)) fx(w, 'gather', t.move, t.el, t.by, t.x, t.z, 0, t.yaw, 0.6, 0, null, 1)
+        break
       case 'prison': {
         const v = bodies.find((b) => b.id === t.on)
         if (v) {
@@ -893,7 +943,7 @@ export function stepBendWorld(w: BendWorld, dt: number, bodies: readonly BendBod
 
 /** Things that stay in their first phase until the move's own mark (or their own rule) moves them on. */
 function waits(t: BendThing): boolean {
-  return t.kind === 'slab' || t.kind === 'icewall' || t.kind === 'orb' || t.kind === 'iceline' || (t.kind === 'shard' && t.move === 'slab-shot')
+  return t.kind === 'slab' || t.kind === 'icewall' || t.kind === 'spout' || t.kind === 'orb' || t.kind === 'iceline' || (t.kind === 'shard' && t.move === 'slab-shot')
 }
 
 function fade(w: BendWorld, t: BendThing): void {

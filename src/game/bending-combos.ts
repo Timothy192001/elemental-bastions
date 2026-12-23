@@ -1,5 +1,5 @@
 // Trial 2: what the follow-ups (bending-follow.ts) do on their marked frames. They are made of the same slabs, spikes,
-// lines and waves as the twelve moves, in other sizes and places, so everything that draws, sounds or blocks those
+// lines and waves as the fourteen moves, in other sizes and places, so everything that draws, sounds or blocks those
 // works for these as well. Pure: no DOM, no three.js.
 
 import type { BendMark, BendMoveId } from './bending-moves.ts'

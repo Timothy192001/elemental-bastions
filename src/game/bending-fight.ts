@@ -197,6 +197,8 @@ const STEPS: Partial<Record<BendMoveId, readonly { from: BendMark; to: BendMark;
     { from: 'gauntlets', to: 'uppercut', more: 0, max: SHAPE.uppercut.step, gap: FIGHT.gap },
     { from: 'uppercut', to: 'hammer', more: 0, max: SHAPE.hammer.step, gap: FIGHT.gap },
   ],
+  // in the air all the way, so the feet have nothing to slide on
+  'stone-kick': [{ from: 'lunge', to: 'kick', more: 0, max: SHAPE.kick.step, gap: 1.35 }],
   'tidal-rush': [{ from: 'lunge', to: 'surge', more: 9, max: SHAPE.tide.step, gap: 2.4 }],
 }
 
@@ -362,4 +364,10 @@ export function shoved(vx: number, vz: number, dirX: number, dirZ: number, knock
   const most = Math.max(Math.hypot(vx, vz), knock, FIGHT.shove)
   const k = now > most ? most / now : 1
   return { x: x * k, z: z * k }
+}
+
+/** How long the world nearly stands still as a blow lands (s): a drop of water hardly, a boot of stone clearly. The
+ *  hardest are long enough to be felt in the middle of an exchange (assist.ts HIT_PAUSE.big). */
+export function blowStop(damage: number, heavy: boolean): number {
+  return Math.min(0.12, 0.018 + Math.max(0, damage) * 0.0022 + (heavy ? 0.018 : 0))
 }

@@ -4,11 +4,13 @@ Folders inside are fine. Build again and the game uses them; nothing else has to
 What the files should be like: docs/forge-drop-in.md
 To see what the game would make of them:  npm run forge:check
 
-What is here now: character-forge's bending library (the 100 clips in 6 packs, 9 more in packs/extras.glb, and 5
-fighters; "stone" is the hooded V68), from its branch claude/peaceful-clarke-s6n51l at commit 54a76bb, 22 December
-2026. Its packs and manifest are not in that repository, only what makes them. They were built with
+What is here now: character-forge's bending library (the 100 clips in 6 packs, 13 more in packs/extras.glb, and 5
+fighters; "stone" is the hooded V68), from its branch claude/affectionate-darwin-pdgm9j at commit 73d421c, 22 December
+2026. That repository keeps the finished files, so they were copied as they are:
 
-    python3 bending/source/clips.py build --to <a folder>
+    bending/fighters/                  -> fighters/
+    bending/packs/                     -> packs/
+    bending/animation-manifest.json    -> animation-manifest.json
 
-and copied as they are, and fighters/ is that repository's own bending/fighters. For a newer one: delete everything
-here but the two .txt files, and copy the new folders in.
+For a newer one: delete everything here but the two .txt files, and copy those three in again. Its single file V68.glb
+(bending/game/) is the same stone fighter and the same clips in one piece; it is not needed beside these.

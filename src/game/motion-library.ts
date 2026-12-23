@@ -336,7 +336,7 @@ export function buildLibrary(rest: RigRest, sources: readonly LibrarySource[], m
       const best = new Map<RoleId, { e: Entry; sure: number }>()
       for (const e of entries[from]) {
         if (told.get(e.key)?.role) continue // the manifest has already said what this one is
-        const g = guessRole(cleanClipName(e.src.name))
+        const g = extraFor(cleanClipName(e.src.name)) ? null : guessRole(cleanClipName(e.src.name))
         if (!g || picks.has(g.role)) continue
         const old = best.get(g.role)
         if (!old || g.sure > old.sure || (g.sure === old.sure && versionOf(e.key) > versionOf(old.e.key))) best.set(g.role, { e, sure: g.sure })
@@ -443,6 +443,12 @@ export function buildLibrary(rest: RigRest, sources: readonly LibrarySource[], m
     if (e) {
       const whole = posed(e, false)
       const f = factsFor(e, whole.duration)
+      if (id !== 'water.column') {
+        // (as it is, with whatever the export says of it)
+        m = named(e.key)
+        extras.set(id, m)
+        return m
+      }
       // from the push to the top of the rise, in the time a second jump takes to get there
       const at = (is: RegExp, or: number): number => f.fx.find((x) => is.test(x.name))?.t ?? or * whole.duration
       const from = Math.max(0, at(/^(column|rise|spout)/i, 0.12) - 0.1)

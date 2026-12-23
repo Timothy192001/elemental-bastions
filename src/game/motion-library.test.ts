@@ -82,6 +82,17 @@ test('a clip beside the 100 is cut to what the game does with it', () => {
   assert.ok(ROLES.every((r) => l.get(r.id).from === 'made'), 'and it plays none of the 100')
 })
 
+test('the other clips beside the 100 stay whole, and none of them is taken for one of the 100', () => {
+  const pack = source(captain, 'pack', [as('Match_Intro', 'Kata_Rise'), as('Break_Free_Dash', 'Kata_Chop'), as('Stone_Aerial_Kick', 'Kata_FlyKick'), as('Water_Spout', 'Kata_Tide')])
+  const l = buildLibrary(rest, [...GAME, pack], manifest(entry('Water_Spout', null, { fx: [{ t: 0.3, name: 'spout' }] })))
+  for (const [id, name] of [['match.intro', 'Match_Intro'], ['breakfree.dash', 'Break_Free_Dash'], ['stone.kick', 'Stone_Aerial_Kick'], ['water.spout', 'Water_Spout']] as const) {
+    assert.equal(l.extra(id)?.clip.name, name)
+    assert.equal(l.extra(id), l.named(name))
+  }
+  assert.deepEqual(l.extra('water.spout')!.fx.map((x) => x.name), ['spout'])
+  assert.ok(ROLES.every((r) => l.get(r.id).from === 'made'))
+})
+
 test('by name: the pack before the character\'s own clips, both before a stand-in, the game\'s never', () => {
   const pack = source(captain, 'pack', [as('Bend_E02_StoneWall_v01', 'Kata_EarthWall')])
   const own = source(captain, 'character', [as('Bend_E02_StoneWall_v02', 'Kata_StompPunch'), as('Bend_E01_Splitstone_v01', 'Kata_Chop')])

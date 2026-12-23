@@ -38,7 +38,7 @@ test('every move has a key, no key has two moves, and none is a key the fight al
       assert.equal(keyMove(code), id)
     }
   }
-  assert.equal(seen.size, 20)
+  assert.equal(seen.size, 22)
   // walking, jumping, sprinting, punching, pausing, locking on
   for (const code of ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'KeyJ', 'KeyP', 'Escape', 'Tab', 'ArrowUp']) assert.equal(keyMove(code), null, code)
   assert.equal(BEND_KEYS['break-free'].length, 0)
@@ -47,16 +47,16 @@ test('every move has a key, no key has two moves, and none is a key the fight al
 test('the keys are the decided ones', () => {
   const first = (f: 'earth' | 'stone' | 'water'): string => familyMoves(f).map((id) => keyCap(BEND_KEYS[id][0])).join('')
   assert.equal(first('earth'), '1234')
-  assert.equal(first('stone'), 'ZXCV')
-  assert.equal(first('water'), 'QERF')
-  const second = (f: 'stone' | 'water'): string => familyMoves(f).map((id) => keyCap(BEND_KEYS[id][1])).join('')
+  assert.equal(first('stone'), 'ZXCVG')
+  assert.equal(first('water'), 'QERFT')
+  const second = (f: 'stone' | 'water'): string => familyMoves(f).filter((id) => BEND_KEYS[id][1]).map((id) => keyCap(BEND_KEYS[id][1])).join('')
   assert.equal(second('stone'), '5678')
   assert.equal(second('water'), '90-=')
 })
 
-test('a shoulder and a face button are that family\'s move 1 to 4; without a shoulder there is no such move', () => {
+test('a shoulder and a face button are that family\'s move 1 to 5, RT the fifth; without a shoulder there is no such move', () => {
   for (const [shoulder, f] of [['LB', 'earth'], ['LT', 'stone'], ['RB', 'water']] as const) {
-    assert.equal(PAD_FACES.map((b) => padMove(shoulder, b)).join(), familyMoves(f).join())
+    assert.equal(PAD_FACES.map((b) => padMove(shoulder, b)).join(), PAD_FACES.map((_, i) => familyMoves(f)[i] ?? null).join())
   }
   for (const b of PAD_FACES) assert.equal(padMove(null, b), null)
 })
@@ -103,11 +103,12 @@ test('the shoulder and the face button in the same read are the move', () => {
   assert.deepEqual(play(pad('lt', 'b'))[0].moves, ['mountain-spikes'])
 })
 
-test('a held button fires once, and RT punches whatever shoulder is held', () => {
+test('a held button fires once; RT is the fifth move of a shoulder that has one, and a punch otherwise', () => {
   const r = play(pad('lb', 'y'), pad('lb', 'y'), pad('lb', 'y', 'rt'), pad('lb', 'y', 'rt'))
   assert.deepEqual(r.map((o) => o.moves.length), [1, 0, 0, 0])
-  assert.deepEqual(r.map((o) => o.punch), [false, false, true, false])
+  assert.deepEqual(r.map((o) => o.punch), [false, false, true, false]) // (Earth has four moves: RT goes on punching)
   assert.equal(r[3].punchHeld, true)
+  assert.deepEqual([play(pad('lt', 'rt'))[0].moves, play(pad('rb', 'rt'))[0].moves], [['stone-kick'], ['water-spout']])
 })
 
 test('of two shoulders the one pressed last counts, and letting it go gives the other back', () => {
@@ -231,7 +232,7 @@ test('the size keeps the buttons off the top bars and off the stick\'s half on e
 })
 
 test('a face button\'s own list is in the order the moves are shown', () => {
-  const faces: PadFace[] = ['A', 'B', 'X', 'Y']
+  const faces: PadFace[] = ['A', 'B', 'X', 'Y', 'RT']
   assert.deepEqual([...PAD_FACES], faces)
 })
 

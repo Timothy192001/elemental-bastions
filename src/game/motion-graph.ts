@@ -16,6 +16,7 @@ import { AIR, CLIP, FEET_SIZE, footPath, GAIT, Legs, legsWant, phaseTime, sample
 import { clamp, clamp01, quatApart, quatMul, quatMulInv, quatTurn, ramp, smooth, springTo, wrap, type Spring } from './motion-math.ts'
 import { addPose, copyPose, diffPose, Inertia, layerPose, makePose, mixPose, parentTurn, ROOT_TURN, turnBone, type Pose } from './motion-pose.ts'
 import { BONE, makeMask, MASK, PARENT, type Mask } from './motion-rig.ts'
+import { FOLLOW, Follow, breathAt, weightAt } from './motion-follow.ts'
 import { guardRole, idleRole, isRole, type Bend, type RoleId } from './motion-roles.ts'
 import type { MotionClip, MotionEvent, MotionGraph, MotionInput, MotionLibrary, MotionPlace } from './motion-types.ts'
 
@@ -54,7 +55,7 @@ export const GRAPH = {
   /** the look: how much of the way the head is off is put right, how far head, neck and chest go (radians), how quickly */
   look: { keep: 0.8, neck: 0.4, turn: 1.15, up: 0.6, chest: 0.3, chestFrom: 0.55, ease: 0.16 },
   /** at rest: a breath (s, radians), the weight going from leg to leg (s, metres) */
-  breath: { time: 3.7, chest: 0.016, shoulders: 0.022, sway: 8.3, hips: 0.012 },
+  breath: { time: 3.7, chest: 0.02, shoulders: 0.026, sway: 8.3, hips: 0.02, roll: 0.018 },
   /** a blow on a guard: how it gives way and shakes back (rad/s, damping, radians at full strength, metres) */
   shudder: { speed: 19, damp: 0.34, kick: 3.1, back: 0.03 },
   /** a guard that came as one raise-and-lower: seconds of its clip it takes to come up, how far and how slowly it sways
@@ -331,6 +332,8 @@ class Graph implements FullGraph {
     this.cutMask = mask
   }
 
+  private readonly follow = new Follow()
+
   private name(prefix: string, id: string): string {
     const key = prefix + id
     let s = this.names.get(key)
@@ -346,6 +349,7 @@ class Graph implements FullGraph {
     switch (e.kind) {
       case 'hit': {
         const m = lib.get(`hit.${e.side}`)
+        this.follow.blow(e.side, e.strength)
         const strong = e.strength >= GRAPH.strong
         if (strong && !this.busy()) {
           if (this.moving && !this.air) this.putOver('hit', m, 1)
@@ -400,12 +404,13 @@ class Graph implements FullGraph {
         this.begin('evade', lib.get(e.role), e.seconds ?? 0, B.act)
         break
       case 'play': {
-        const m = lib.get(e.role)
+        const m = isRole(e.role) ? lib.get(e.role) : lib.extra(e.role)
+        if (!m) break
         if (e.upper) {
           this.putOver('play', m, 1)
           this.over.rate = e.seconds ? m.clip.duration / e.seconds : 1
           this.change(0.14)
-        } else this.begin('play', m, e.seconds ?? 0, 0.16)
+        } else this.begin('play', m, e.seconds ?? 0, e.role === 'match.intro' ? 0.5 : 0.16)
         break
       }
       case 'jump': {
@@ -703,6 +708,7 @@ class Graph implements FullGraph {
       this.dropOver()
       this.serial = -1
       this.change(B.out)
+      if (!this.air) this.follow.give(FOLLOW.give.end)
       // the legs take up the stride where the move leaves the feet
       if (this.speed > G.still && this.share < 0.5) this.meetStride(input)
     }
@@ -747,6 +753,7 @@ class Graph implements FullGraph {
       const braking = wish < 0.15 && this.speed < this.topSpeed * 0.96 && this.speed < this.wasSpeed + 0.01
       if (this.speed < G.still || braking) {
         this.moving = false
+        if (!this.air && !this.act.on) this.follow.give(FOLLOW.give.stop)
         const fast = this.topSpeed > 3 && this.goT > GRAPH.stop.after && Math.abs(Math.atan2(input.vx, input.vz)) < 0.9
         if (braking && fast && !this.air && this.good('stop')) this.setOff('stop')
         else this.change(this.speed < 1 ? B.idle : B.stop)
@@ -754,6 +761,7 @@ class Graph implements FullGraph {
       }
     } else if (go && !(wish < 0.15 && this.speed <= this.wasSpeed + 0.01)) {
       this.moving = true
+      if (!this.air && !this.act.on) this.follow.give(FOLLOW.give.go)
       this.topSpeed = 0
       this.sx.x = input.vx
       this.sz.x = input.vz
@@ -1399,6 +1407,26 @@ class Graph implements FullGraph {
     const k = smooth(this.touch) * (this.over.on ? 0.55 : 1)
     this.tilt(p, this.leanX.x * k, this.leanZ.x * k)
 
+    // ---- the weight of the body: it gives under a blow, swings on when the feet stop, comes late into a turn
+    const F = this.follow
+    F.update(h, ax, az, this.air ? 0 : this.spin, this.over.on || this.act.on ? 0.8 : clamp01(Math.hypot(input.vx, input.vz) / 7))
+    const f = smooth(this.touch) * (this.air ? 0.4 : 1)
+    if (f > 0.01) {
+      this.tip(p, BONE.spine1, F.chestX, F.chestZ, 0.3 * f)
+      this.tip(p, BONE.spine2, F.chestX, F.chestZ, 0.35 * f)
+      this.tip(p, BONE.spine3, F.chestX, F.chestZ, 0.35 * f)
+      this.tip(p, BONE.neck, F.headTipX - F.chestX * 0.3, F.headTipZ - F.chestZ * 0.3, 0.45 * f)
+      this.tip(p, BONE.head, F.headTipX - F.chestX * 0.3, F.headTipZ - F.chestZ * 0.3, 0.55 * f)
+      // (arms hang: they stay behind the chest that tips, by as much as they swing)
+      this.tip(p, BONE.armL, -F.armsX, -F.armsZ, 0.8 * f)
+      this.tip(p, BONE.armR, -F.armsX, -F.armsZ, 0.8 * f)
+      if (Math.abs(F.twist) > 1e-4) {
+        turnBone(p, BONE.spine2, 0, 1, 0, F.twist * 0.5 * f)
+        turnBone(p, BONE.spine3, 0, 1, 0, F.twist * 0.5 * f)
+      }
+      if (!this.air) p.hips[1] -= (F.down * f) / this.lib.rest.leg
+    }
+
     // ---- a guard shaken by a blow
     const S = GRAPH.shudder
     shake(this.shX, S.speed, S.damp, h)
@@ -1417,19 +1445,20 @@ class Graph implements FullGraph {
 
     // ---- breath, and the weight going from leg to leg
     const R = GRAPH.breath
-    this.breathT += h * (this.tired > 0.5 ? 1.6 : 1)
+    const worn = Math.max(F.effort, this.tired)
+    this.breathT += h * (1 + FOLLOW.effort.quick * worn)
     this.swayT += h
     const calm = smooth(this.touch) * (moving || this.air ? 0.35 : 1)
     if (calm > 0.01) {
-      const b = Math.sin((this.breathT / R.time) * Math.PI * 2) * calm
+      const b = breathAt(this.breathT / R.time) * calm * (1 + FOLLOW.effort.deep * worn)
       turnBone(p, BONE.spine3, 1, 0, 0, -b * R.chest)
       turnBone(p, BONE.clavL, 0, 0, 1, b * R.shoulders)
       turnBone(p, BONE.clavR, 0, 0, 1, -b * R.shoulders)
       if (!moving && !this.air && !this.over.on) {
-        const s = Math.sin((this.swayT / R.sway) * Math.PI * 2)
+        const s = weightAt(this.swayT / R.sway)
         p.hips[0] += (s * R.hips * calm) / this.lib.rest.leg
-        turnBone(p, BONE.pelvis, 0, 0, 1, -s * 0.012 * calm)
-        turnBone(p, BONE.spine1, 0, 0, 1, s * 0.012 * calm)
+        turnBone(p, BONE.pelvis, 0, 0, 1, -s * R.roll * calm)
+        turnBone(p, BONE.spine1, 0, 0, 1, s * R.roll * calm)
       }
     }
     this.look(p, h, input)
@@ -1444,6 +1473,12 @@ class Graph implements FullGraph {
     turnBone(p, BONE.spine2, z / a, 0, -x / a, a * 0.25)
     p.hips[0] += x * GRAPH.lean.hips
     p.hips[2] += z * GRAPH.lean.hips
+  }
+
+  /** Tip one bone toward the body's left (x) and forward (z). */
+  private tip(p: Pose, bone: number, x: number, z: number, k: number): void {
+    const a = Math.hypot(x, z)
+    if (a * k > 1e-5) turnBone(p, bone, z / a, 0, -x / a, a * k)
   }
 
   /** The head keeps its eyes on what the game wants looked at, whatever the clip does with the shoulders. */

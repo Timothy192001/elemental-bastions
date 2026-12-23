@@ -1,4 +1,4 @@
-// Trial 2 "Stone and Tide": how the twelve moves are pressed, on a keyboard, a controller and a phone.
+// Trial 2 "Stone and Tide": how the fourteen moves are pressed, on a keyboard, a controller and a phone.
 //
 // The first part is pure (no DOM, tested in bending-input.test.ts): which key is which move, what a controller's
 // shoulder and face button mean together, what every button is called on the device in use. The class at the end
@@ -31,10 +31,12 @@ export const BEND_KEYS: Record<BendMoveId, readonly string[]> = {
   'mountain-spikes': ['KeyX', 'Digit6'],
   'stone-ride': ['KeyC', 'Digit7'],
   dodge: ['KeyV', 'Digit8'],
+  'stone-kick': ['KeyG'],
   'water-jet': ['KeyQ', 'Digit9'],
   'ice-wall': ['KeyE', 'Digit0'],
   'ice-spikes': ['KeyR', 'Minus'],
   'tidal-rush': ['KeyF', 'Equal'],
+  'water-spout': ['KeyT'],
   // no key of its own: the Tidal Rush key or Space, while held
   'break-free': [],
 }
@@ -57,20 +59,21 @@ export function keyCap(code: string): string {
 
 export type PadShoulder = 'LB' | 'LT' | 'RB' | null
 type HeldShoulder = Exclude<PadShoulder, null>
-export type PadFace = 'A' | 'B' | 'X' | 'Y'
+/** (RT is the fifth: Stone's Flying Kick and Water's Water Spout; with no shoulder it punches) */
+export type PadFace = 'A' | 'B' | 'X' | 'Y' | 'RT'
 
-export const PAD_FACES: readonly PadFace[] = ['A', 'B', 'X', 'Y']
+export const PAD_FACES: readonly PadFace[] = ['A', 'B', 'X', 'Y', 'RT']
 /** Hold this shoulder for that family. */
 export const SHOULDER_OF: Record<BendFamily, HeldShoulder> = { earth: 'LB', stone: 'LT', water: 'RB' }
 const FAMILY_OF: Record<HeldShoulder, BendFamily> = { LB: 'earth', LT: 'stone', RB: 'water' }
 /** The two moves that also have a face button of their own, with no shoulder held. */
 export const PAD_ALONE: Partial<Record<BendMoveId, PadFace>> = { dodge: 'B', 'slab-shot': 'Y' }
 
-const FACE_AT: Record<PadFace, number> = { A: BUTTON.a, B: BUTTON.b, X: BUTTON.x, Y: BUTTON.y }
+const FACE_AT: Record<PadFace, number> = { A: BUTTON.a, B: BUTTON.b, X: BUTTON.x, Y: BUTTON.y, RT: BUTTON.rt }
 const SHOULDER_AT: Record<HeldShoulder, number> = { LB: BUTTON.lb, LT: BUTTON.lt, RB: BUTTON.rb }
 const SHOULDERS: readonly HeldShoulder[] = ['LB', 'LT', 'RB']
 
-/** A newly pressed face button with a shoulder held is that family's move 1-4; with none it is null: the plain
+/** A newly pressed face button with a shoulder held is that family's move 1-5; with none it is null: the plain
  * A jump / X punch / B Dodge / Y Slab Shot (`stepBendPad`). */
 export function padMove(shoulder: PadShoulder, face: PadFace): BendMoveId | null {
   if (!shoulder) return null
@@ -88,7 +91,7 @@ export interface BendPadState {
 }
 
 export function newBendPad(): BendPadState {
-  return { shoulder: null, held: [], taken: { A: false, B: false, X: false, Y: false } }
+  return { shoulder: null, held: [], taken: { A: false, B: false, X: false, Y: false, RT: false } }
 }
 
 export interface BendPadStep {
@@ -120,12 +123,10 @@ export function stepBendPad(s: BendPadState, down: readonly boolean[], prev: rea
       s.taken[face] = true
       out.moves.push(id)
     } else if (face === 'A') out.jump = true
-    else if (face === 'X') out.punch = true
+    else if (face === 'X' || face === 'RT') out.punch = true
     else out.moves.push(face === 'B' ? 'dodge' : 'slab-shot')
   }
-  const rt = !!down[BUTTON.rt]
-  if (rt && !prev[BUTTON.rt]) out.punch = true
-  out.punchHeld = rt || (!!down[BUTTON.x] && !s.taken.X)
+  out.punchHeld = (!!down[BUTTON.rt] && !s.taken.RT) || (!!down[BUTTON.x] && !s.taken.X)
   out.jumpHeld = !!down[BUTTON.a] && !s.taken.A
   return out
 }
@@ -133,7 +134,7 @@ export function stepBendPad(s: BendPadState, down: readonly boolean[], prev: rea
 /** A move's buttons on a controller, in its own names: hold `shoulder`, press `face`; `alone` works with no shoulder. */
 export function padCaps(id: BendMoveId, style: PadStyle): { shoulder: string; face: string; alone: string | null } {
   const n = PAD_NAMES[style]
-  const face = (f: PadFace): string => n[f.toLowerCase() as 'a' | 'b' | 'x' | 'y']
+  const face = (f: PadFace): string => n[f.toLowerCase() as 'a' | 'b' | 'x' | 'y' | 'rt']
   for (const h of SHOULDERS) {
     const i = familyMoves(FAMILY_OF[h]).indexOf(id)
     if (i < 0) continue
@@ -145,7 +146,7 @@ export function padCaps(id: BendMoveId, style: PadStyle): { shoulder: string; fa
 
 // ---- where the phone's buttons sit ----------------------------------------------------------------------------------
 
-export type PhoneSpot = 'punch' | 'jump' | 'dodge' | 'm0' | 'm1' | 'm2' | 'm3' | 'earth' | 'stone' | 'water' | 'free'
+export type PhoneSpot = 'punch' | 'jump' | 'dodge' | 'm0' | 'm1' | 'm2' | 'm3' | 'm4' | 'earth' | 'stone' | 'water' | 'free'
 
 /** A button: its middle, measured left (x) and up (y) from the bottom right corner of the usable screen, and its size. */
 export interface PhoneRect {
@@ -158,8 +159,8 @@ export interface PhoneRect {
 
 /**
  * The right thumb's buttons at size 1, in px. Punch keeps the corner and Jump the place left of it, where they always
- * were. Dodge has its own place between them, one roll of the thumb from Punch, whichever family is chosen. The four
- * moves of the family lie in an arc round those three; the family tabs go up the right edge over Punch. `free` is the
+ * were. Dodge has its own place between them, one roll of the thumb from Punch, whichever family is chosen. The other
+ * moves of the family lie in an arc round those three (`m4`: Water's fifth, outside the arc); the family tabs go up the right edge over Punch. `free` is the
  * big Break Free button, over the moves (which do nothing while held).
  */
 export const PHONE_PAD: Record<PhoneSpot, PhoneRect> = {
@@ -170,6 +171,7 @@ export const PHONE_PAD: Record<PhoneSpot, PhoneRect> = {
   m1: { x: 215, y: 110, w: 68, h: 62, round: false },
   m2: { x: 188, y: 180, w: 68, h: 62, round: false },
   m3: { x: 112, y: 195, w: 68, h: 62, round: false },
+  m4: { x: 288, y: 75, w: 68, h: 62, round: false },
   earth: { x: 38, y: 127, w: 64, h: 46, round: false },
   stone: { x: 38, y: 179, w: 64, h: 46, round: false },
   water: { x: 38, y: 231, w: 64, h: 46, round: false },
@@ -177,7 +179,7 @@ export const PHONE_PAD: Record<PhoneSpot, PhoneRect> = {
 }
 
 /** How far the cluster reaches left and up at size 1. */
-export const PHONE_REACH = { x: 249, y: 254 }
+export const PHONE_REACH = { x: 322, y: 254 }
 /** The smallest size: the family tabs stay 44 px high. */
 const PHONE_MIN = 0.96
 
@@ -213,8 +215,8 @@ export function breakingLine(held: 'ice' | 'stun'): string {
  */
 export function bendHint(device: BendDevice, style: PadStyle): string {
   const n = PAD_NAMES[style]
-  if (device === 'touch') return 'Left thumb runs, drag on the right to look. The tabs change your four moves; Dodge is always there.'
-  if (device === 'pad') return `Hold ${n.lb}, ${n.lt} or ${n.rb} and press a face button for a move. With none held: ${n.a} jumps, ${n.b} dodges, ${n.x} punches, ${n.y} throws a slab.`
+  if (device === 'touch') return 'Left thumb runs, drag on the right to look. The tabs change your moves; Dodge is always there.'
+  if (device === 'pad') return `Hold ${n.lb}, ${n.lt} or ${n.rb} and press a face button (or ${n.rt}) for a move. With none held: ${n.a} jumps, ${n.b} dodges, ${n.x} punches, ${n.y} throws a slab.`
   return 'WASD runs, Shift sprints, the mouse looks. Click punches, Space jumps. Every key below is one move.'
 }
 
@@ -254,7 +256,7 @@ export interface BendPadHolds {
 
 /** What this needs of the game's Input (input.ts). */
 export interface BendHost {
-  /** on: the keys and pad buttons of the twelve moves no longer do their usual jobs */
+  /** on: the keys and pad buttons of the fourteen moves no longer do their usual jobs */
   bending: boolean
   /** hears the controller each time Input reads it in a fight, real or the test hook's; `moved` = a stick is pushed */
   bendPad: ((down: readonly boolean[], prev: readonly boolean[], moved: boolean) => BendPadHolds) | null

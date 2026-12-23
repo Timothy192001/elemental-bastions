@@ -355,7 +355,7 @@ export function forgeBook(id: string | null): PlanBook | null {
   const clips = planClips(k.kit, (name, role) => {
     const c = at.get(plainName(name))
     const r = roleById(role)
-    if (!c || !r || r.loop || r.group === 'move') return undefined
+    if (!c || r?.loop || r?.group === 'move') return undefined
     return pathFrom(toPoseClip(c.clip, { rest: c.from.rest, scale: c.from.scale, loop: false, name }), (own ? own.rest.leg : CAPTAIN_LEG) / c.from.rest.leg)
   }).filter((c) => at.has(plainName(c.name)))
   const others = own ? own.clips.map((c) => ({ name: c.name, seconds: c.duration })) : stock

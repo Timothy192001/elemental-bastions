@@ -190,12 +190,12 @@ export const MODES: Record<ModeId, ModeDef> = {
     bots: { cap: 0, start: 0, pool: 0, firstWave: 9999, playerEvery: 9999, rivalEvery: 9999 },
     teams: ['ffa'],
   },
-  // Trial 2, Stone and Tide (Tim 22 Dec): earth against water with twelve bending moves of its own, each a real
+  // Trial 2, Stone and Tide (Tim 22 Dec): earth against water with fourteen bending moves of its own, each a real
   // clip with its shapes, cover and hits tied to the clip's frames (bending-moves.ts, bending-run.ts)
   trial2: {
     id: 'trial2',
     name: 'Trial 2',
-    blurb: 'Stone and Tide: twelve bending moves on one button each. Raise walls, ride a slab of rock, throw the sea. Earth against water, in rounds.',
+    blurb: 'Stone and Tide: fourteen bending moves on one button each. Raise walls, ride a slab of rock, throw the sea. Earth against water, in rounds.',
     win: 'duel',
     respawn: 'revive',
     respawnDelay: 0,
@@ -221,7 +221,7 @@ export function trialPeople(id: ModeId): boolean {
 
 /** Modes that play with the new fighting (combat depth: Balance, heavies, Surge, Endings, perils, rivals);
  *  every other mode keeps the classic fighting, so the two can be compared. Trial 2 has neither: its fight is
- *  the twelve bending moves (bending-run.ts) and a plain punch. */
+ *  the fourteen bending moves (bending-run.ts) and a plain punch. */
 export function usesDepth(id: ModeId): boolean {
   return id === 'depth' || (isDuelMode(id) && id !== 'trial2')
 }

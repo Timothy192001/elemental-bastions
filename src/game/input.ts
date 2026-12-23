@@ -115,7 +115,7 @@ export class Input {
   private padHeavy = false // combat-depth 11
   /** false in the classic modes: RT is a second punch again (game.ts sets it at match start) */
   depthControls = true
-  /** Trial 2 is being played (bending-input.ts sets it): its twelve moves have the pad's shoulders and face buttons and
+  /** Trial 2 is being played (bending-input.ts sets it): its fourteen moves have the pad's shoulders and face buttons and
    * the keys round WASD, so none of their usual jobs is done here. Moving, looking, Punch, Jump and pause stay. */
   bending = false
   bendPad: BendHost['bendPad'] = null

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
-import { BENDING, press, type BendCtx } from './bending.ts'
-import { BEND_MOVES, BEND_ORDER, defaultPlan, markDelay, planTime, type BendMoveId } from './bending-moves.ts'
+import { BENDING, planBook, press, type BendCtx } from './bending.ts'
+import { BEND_MOVES, BEND_ORDER, FREE_DASH, clipAt, defaultPlan, markDelay, planTime, type BendMoveId } from './bending-moves.ts'
 import { SHAPE, freezeOn, newBendWorld, stepBendWorld, type BendHit, type BendWorld } from './bending-world.ts'
-import { FIGHT, aimYaw, carryFighter, hopRide, newBendFighter, newCarry, resetBendFighter, shoved, stepFighter, takeBlow, turnTo, type BendFighter } from './bending-fight.ts'
+import { FIGHT, aimYaw, blowStop, carryFighter, hopRide, newBendFighter, newCarry, resetBendFighter, shoved, stepFighter, takeBlow, turnTo, type BendFighter } from './bending-fight.ts'
 import { SIM, newSim, newWish, simCtx, stepSim, type SimWish } from './bending-sim.ts'
 
 const DT = 1 / 60
@@ -210,6 +210,93 @@ function run(w: BendWorld, f: BendFighter, sec: number, o: { wish?: [number, num
   assert.ok(speed(v) <= FIGHT.shove + 1e-9 && speed(v) > FIGHT.shove * 0.95, `${speed(v)} m/s`)
   // ... and little stones do not slow down somebody a wave carries
   assert.ok(speed(shoved(0, SHAPE.tide.knock, 1, 0, 2)) >= SHAPE.tide.knock - 1e-9)
+}
+
+// ---- how long a blow stops the world: by how hard it is, never long
+{
+  assert.ok(blowStop(4, false) < 0.03 && blowStop(16, false) > 0.045 && blowStop(16, false) < 0.06)
+  assert.ok(blowStop(SHAPE.kick.damage, true) > 0.1 && blowStop(500, true) <= 0.12)
+}
+
+// ---- the four new moves: the Flying Kick, the Water Spout and the Break-Free to the side -------------------------
+{
+  /** two fighters `far` apart: the first does `id`; what it hits, and where both are at the end */
+  const duel = (id: BendMoveId, far: number, o: { wall?: boolean; walk?: number; sec?: number } = {}) => {
+    const w = newBendWorld(3)
+    const a = newBendFighter(1, 0)
+    const b = newBendFighter(2, 1)
+    b.body.z = far
+    b.body.yaw = Math.PI
+    if (o.wall) {
+      press(b.state, 'stone-wall')
+      for (let t = 0; t < 1.6; t += DT) {
+        stepFighter(w, b, DT, ok, Math.PI, [a.body, b.body])
+        stepBendWorld(w, DT, [a.body, b.body])
+      }
+      w.hits.length = 0
+    }
+    press(a.state, id)
+    const c = newCarry()
+    const hits: BendHit[] = []
+    const safe: number[] = []
+    for (let t = 0; t < (o.sec ?? 2.5); t += DT) {
+      stepFighter(w, a, DT, ok, Math.atan2(b.body.x - a.body.x, b.body.z - a.body.z), [a.body, b.body])
+      carryFighter(w, a, DT, 0, 0, { x: b.body.x, z: b.body.z }, c)
+      a.body.x += c.vx * DT
+      a.body.z += c.vz * DT
+      b.body.x += (o.walk ?? 0) * DT
+      stepBendWorld(w, DT, [a.body, b.body])
+      if (a.body.immune) safe.push(t)
+      hits.push(...w.hits.filter((h) => h.move === id))
+      w.hits.length = 0
+    }
+    return { a, b, hits, safe, w }
+  }
+  // the kick closes in and lands once, near and at the end of its reach, not beyond; in the air nothing touches it
+  for (const far of [1.4, 2.8, 4.2]) {
+    const r = duel('stone-kick', far)
+    assert.equal(r.hits.length, 1, `the kick lands from ${far} m`)
+    assert.ok(r.hits[0].damage === SHAPE.kick.damage && r.hits[0].dirZ > 0.95 && r.hits[0].launch > 0)
+    assert.ok(far - r.a.body.z > 0.7, `it does not end up inside them (${(far - r.a.body.z).toFixed(2)} m)`)
+    assert.ok(r.safe.length * DT > 0.12 && r.safe.length * DT < 0.35, `out of reach for ${(r.safe.length * DT).toFixed(2)} s`)
+  }
+  assert.equal(duel('stone-kick', 6.5).hits.length, 0, 'too far away')
+  // the spout comes up under who stands still, behind their own wall too, and misses who walks on
+  for (const far of [2, 5, 8.5]) assert.equal(duel('water-spout', far).hits.length, 1, `the spout finds them at ${far} m`)
+  const up = duel('water-spout', 5, { wall: true })
+  assert.equal(up.hits.length, 1, 'no wall helps against it')
+  assert.ok(up.hits[0].launch > 6 && up.hits[0].soak)
+  assert.equal(duel('water-spout', 5, { walk: 5 }).hits.length, 0, 'walking on does')
+  assert.equal(up.w.things.filter((t) => t.kind === 'spout').length, 0, 'and it is gone again')
+
+  // out of the ice to the side that is held, the other clip for the other side; no way held: the burst on the spot
+  const free = { ...defaultPlan('break-free'), dash: FREE_DASH }
+  for (const side of [1, -1, 0]) {
+    const w = newBendWorld(1)
+    const f = newBendFighter(1, 0, { ...planBook(), 'break-free': free })
+    freezeOn(w, f.body, 2, 1)
+    f.state.frozen = 2
+    press(f.state, 'break-free', side, 0)
+    const names = new Set<string>()
+    const c = newCarry()
+    let burst = 0
+    for (let t = 0; t < 1.4; t += DT) {
+      stepFighter(w, f, DT, ok, 0, [f.body])
+      carryFighter(w, f, DT, 0, 0, { x: 0, z: 9 }, c)
+      f.body.x += c.vx * DT
+      f.body.z += c.vz * DT
+      stepBendWorld(w, DT, [f.body])
+      if (f.state.id && f.state.plan) names.add(clipAt(f.state.plan, f.state.frame, f.state.mirrored).clip)
+      burst += w.fx.filter((e) => e.type === 'burst').length
+      w.fx.length = 0
+    }
+    assert.ok(burst >= 1, 'the ice bursts')
+    assert.equal(f.state.frozen, 0)
+    if (side) {
+      assert.ok(f.body.x * side > 1.5, `it leaps ${f.body.x.toFixed(2)} m to the side held`)
+      assert.deepEqual([...names], [side > 0 ? 'Break_Free_Dash' : 'Break_Free_Dash~mirror'])
+    } else assert.ok(Math.abs(f.body.x) < 0.3 && ![...names].some((n) => /Dash/.test(n)))
+  }
 }
 
 console.log('bending-fight: all good')

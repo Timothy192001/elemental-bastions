@@ -297,10 +297,10 @@ import { STANDOFF, canChallenge, judge, makePlan, streakCut, winDamage, type Sta
 import { StandoffHud } from './standoff-hud.ts' // combat-depth 34
 import { DUEL, newDuel, parseFoe, ringPush, roundLabel, stepDuel, timeLeft, toWin, type DuelFoe, type DuelState } from './duel.ts' // combat-depth 35
 import { DuelHud } from './duel-hud.ts' // combat-depth 35
-// Trial 2 (Stone and Tide): the twelve bending moves
+// Trial 2 (Stone and Tide): the fourteen bending moves
 import { BendRunner, type BendStick, type BendStrike } from './bending-run.ts'
 import { BEND_MOVES, type BendMoveId } from './bending-moves.ts'
-import { FIGHT, shoved, type BlowEffect } from './bending-fight.ts'
+import { FIGHT, blowStop, shoved, type BlowEffect } from './bending-fight.ts'
 import { bendGuide, bendHint, type BendDevice } from './bending-input.ts'
 import { bendPose, bodyPart, dropV68, v68Status } from './bending-body.ts'
 import { ownLegs } from './motion-drive.ts'
@@ -773,7 +773,7 @@ const MENU_TILES: Record<ModeId, { tag: string; line: string; color: string }> =
   depth: { tag: 'New fighting', line: 'Bastion Siege with Balance, heavies, Surge and Endings.', color: '#ff7a2a' },
   duel: { tag: 'New fighting', line: 'You against one captain, in rounds. Dojo to practise.', color: '#e8d27a' },
   trial: { tag: 'Trial · new look', line: 'Realistic samurai duel on the Drowned Field.', color: '#8fb3a0' },
-  trial2: { tag: 'Trial 2 · bending', line: 'Stone against water: twelve bending moves, one button each.', color: '#6fb7c9' },
+  trial2: { tag: 'Trial 2 · bending', line: 'Stone against water: fourteen bending moves, one button each.', color: '#6fb7c9' },
 }
 
 /** smoothness pass: stick push that skips a standoff (before Punch is held) */
@@ -1933,6 +1933,9 @@ export class Game {
       // the countdown: look around, nothing moves yet
       this.countT += raw
       this.showCount(countdownLabel(this.countT))
+      // (the dust of a stamp before the fight settles while it counts, not all at once at "Hajime!")
+      this.fx.update(raw)
+      this.smokeFx.update(raw)
       this.updateCamera(raw, look)
       this.updateVisuals(time)
       this.updateHud()
@@ -2200,7 +2203,7 @@ export class Game {
 
   /** The element (or Harmonist) and class note: the vitals line, and the phone's start card. */
   private traitText(): string {
-    if (this.mode.id === 'trial2') return 'Twelve moves: Earth, Stone and Water. A move costs stamina, and stamina comes back between moves.'
+    if (this.mode.id === 'trial2') return 'Fourteen moves: Earth, Stone and Water. A move costs stamina, and stamina comes back between moves.'
     const cls = CLASSES[normalizeClass(this.setup.fighterClass)]
     return this.harmonist
       ? `Harmonist: all four elements; Swap steps through them. Moves cost a quarter more Energy (not the first after a switch) and hit a little softer. ${cls.name}: ${cls.passive}`
@@ -2211,7 +2214,11 @@ export class Game {
     this.phase = 'play'
     // 3, 2, 1, Hajime! (MASTER_PLAN 5.5); the test hook's skipIntro skips it too
     this.countT = this.introT >= 100 ? FLOW.count + FLOW.goHold : 0
-    if (this.countT === 0 && isDuelMode(this.mode.id) && !this.duelStill()) this.bow(0.35, player, this.duelFoe)
+    if (this.countT === 0 && isDuelMode(this.mode.id) && !this.duelStill()) {
+      // Trial 2: the two get up from one knee while it counts to three, and stand in their guards at "Hajime!"
+      if (this.mode.id === 'trial2') for (const g of [player, this.duelFoe]) this.motion.play(g?.figure.anim, 'match.intro', 0, 'air.emote')
+      else this.bow(0.35, player, this.duelFoe)
+    }
     el('btn-pause').hidden = false
     // the phone's short start card (the goal and the element note), in place of the text on screen
     showBrief(this.hud, this.objectiveText(), this.traitText())
@@ -3065,7 +3072,7 @@ export class Game {
   private updateSim(dt: number, raw: number): void {
     if (this.phase === 'play') {
       if (this.bending?.on) {
-        // Trial 2: its twelve moves come through bending-input.ts; the usual kit and the lock-on buttons rest
+        // Trial 2: its fourteen moves come through bending-input.ts; the usual kit and the lock-on buttons rest
         const e = this.edge
         e.art = e.swap = e.swapBack = e.skill = e.skillSwap = e.skillSwapBack = e.storm = e.lock = e.dodge = e.dash = false
         e.switchDir = 0
@@ -7085,6 +7092,7 @@ export class Game {
     s.gustZ = f.gustZ * gk
     s.hits = f.hitsN
     s.hitSide = f.hitSideV
+    s.hitWeight = f.lastWeight
     s.downT = f.downT
     s.staggers = f.staggersN
     s.staggerLen = f.staggerLen
@@ -9672,7 +9680,7 @@ export class Game {
 
   private duelLine(d: DuelState): string {
     if (this.labDummy) return 'Dojo: practise on the dummy'
-    if (this.duelStill()) return 'Practice: try all twelve moves'
+    if (this.duelStill()) return 'Practice: try all fourteen moves'
     return `${roundLabel(d)} · ${d.wins[0]} – ${d.wins[1]}`
   }
 
@@ -9723,7 +9731,7 @@ export class Game {
     }
   }
 
-  // ---------------- Trial 2: the twelve bending moves (bending-run.ts) ----------------
+  // ---------------- Trial 2: the fourteen bending moves (bending-run.ts) ----------------
 
   /** What the player holds: a controller, a phone, or the keys. */
   private bendDevice(): BendDevice {
@@ -9937,6 +9945,8 @@ export class Game {
       this.feel.onHit(s.heavy, s.feel)
       if (v.hp <= 0) this.audio.duck(0.6)
     }
+    // the blow bites for a moment, both ways, longer the harder it is
+    if (me || mine) this.feel.hitStop(blowStop(s.damage, s.heavy) * (s.feel?.stop ?? 1))
     if (v.hp > 0 && Math.random() < 0.4) this.grunt('pain', Math.min(1, (s.damage / v.maxHp) * 3), v)
     if (v.hp <= 0) this.fell(v, by)
   }
@@ -14146,7 +14156,7 @@ export class Game {
       await Promise.all(need.map((e) => preloadCaptain(e).then(() => matchStage('captains', ++got / need.length))))
       mark('captains')
       if (s.mode === 'trial2') {
-        // the bending clips, the character dropped into the game, and the shapes of the twelve moves
+        // the bending clips, the character dropped into the game, and the shapes of the fourteen moves
         await Promise.race([this.preloadBending(), this.sleep(LOAD.warmCap * 1000)])
         await this.makeBending().warm(this.renderer, this.scene, this.camera)
         mark('bending')

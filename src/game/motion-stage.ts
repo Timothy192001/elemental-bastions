@@ -14,7 +14,7 @@ import { pickCharacter, type Wearer } from './motion-cast.ts'
 import { showCue, type CueKit } from './motion-cues.ts'
 import type { MotionDrive } from './motion-drive.ts'
 import { MarkWatch, cueOf, type Cue, type CueSpot } from './motion-hooks.ts'
-import type { RoleId } from './motion-roles.ts'
+import { isRole, type ExtraId, type RoleId } from './motion-roles.ts'
 import type { FullLibrary } from './motion-library.ts'
 import { forgeBody, forgeBook, forgeManifest, forgeReady, forgeRest, forgeSources, forgeStatus, loadForge, onForge } from './motion-loader.ts'
 import { standInClip, timeFollows } from './motion-plans.ts'
@@ -48,7 +48,7 @@ export class MotionStage {
   private readonly who = new WeakMap<THREE.Object3D, string>()
   private readonly without = new WeakSet<THREE.Object3D>()
   private readonly watch = new WeakMap<MotionDrive, MarkWatch>()
-  private readonly waiting = new WeakMap<MotionDrive, { role: RoleId; t: number }>()
+  private readonly waiting = new WeakMap<MotionDrive, { role: RoleId | ExtraId; or: RoleId | null; t: number }>()
   private books: { from: PlanBook; lib: FullLibrary; version: number; book: PlanBook }[] = []
 
   constructor(private readonly host: StageHost) {
@@ -117,10 +117,11 @@ export class MotionStage {
     return book
   }
 
-  /** Have a body do something by itself, `after` seconds from now (the bow before a round); a move or a hit cuts it. */
-  play(cap: Captain | null | undefined, role: RoleId, after = 0): void {
+  /** Have a body do something by itself, `after` seconds from now (the bow before a round); a move or a hit cuts it.
+   *  `or`: what it does where the export has no such clip. */
+  play(cap: Captain | null | undefined, role: RoleId | ExtraId, after = 0, or: RoleId | null = null): void {
     const m = cap?.animator.motion
-    if (m) this.waiting.set(m, { role, t: after })
+    if (m) this.waiting.set(m, { role, or, t: after })
   }
 
   /** An export's clip for this element's strongest blow, or null. */
@@ -135,7 +136,8 @@ export class MotionStage {
     const next = this.waiting.get(m)
     if (next && (next.t -= dt) <= 0) {
       this.waiting.delete(m)
-      m.body.event({ kind: 'play', role: next.role })
+      const role = isRole(next.role) || m.body.lib.extra(next.role) ? next.role : next.or
+      if (role) m.body.event({ kind: 'play', role })
     }
     let w = this.watch.get(m)
     if (!w) this.watch.set(m, (w = new MarkWatch()))

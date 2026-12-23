@@ -159,6 +159,10 @@ const BY_ID = new Map<string, Role>(ROLES.map((r) => [r.id, r]))
 /** Clips an export may bring beside the 100, with the one thing the game does with each. */
 export const EXTRAS = {
   'water.column': { title: 'Rising water column', use: "a water bender's second jump", words: 'water rising column | rising water column | water column rise | water column | rising column' },
+  'match.intro': { title: 'Up from one knee', use: 'both fighters, before the first round of Trial 2', words: 'match intro | intro | battle intro | fight intro' },
+  'breakfree.dash': { title: 'Break free to the side', use: 'the Break-Free with a way held', words: 'break free dash | breakfree dash | break free evade | break free leap' },
+  'stone.kick': { title: 'Flying stone kick', use: 'the Flying Kick', words: 'stone aerial kick | aerial stone kick | stone flying kick | flying stone kick' },
+  'water.spout': { title: 'Water spout under the foe', use: 'the Water Spout', words: 'water spout | waterspout | water geyser' },
 } as const
 export type ExtraId = keyof typeof EXTRAS
 

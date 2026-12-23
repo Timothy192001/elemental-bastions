@@ -938,7 +938,8 @@ export function rolesFrom(manifest: Manifest | null, clipNames: readonly string[
   for (const clip of new Set(clipNames)) {
     const said = told.get(clip) ?? told.get(plainName(clip))
     if (!said && doubles.has(plainName(clip))) continue
-    const guess = said?.role ? null : guessRole(clip)
+    // (the clips beside the 100 are known by name: none of them is a second try at one of the roles)
+    const guess = said?.role || extraFor(clip) ? null : guessRole(clip)
     if (said?.role) bids.push({ clip, role: said.role, sure: 1000, version: versionOf(clip), spare: false })
     else if (guess) bids.push({ clip, role: guess.role, sure: guess.sure, version: versionOf(clip), spare: said?.spare ?? POLISHED.test(plainName(clip)) })
     else if (!extraFor(clip) && !nameWords(clip).some((w) => /^(chain|mirror|mirrored)$/.test(w))) unknown.push(clip)

@@ -2,7 +2,9 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Latest (22 Dec 2026, cloud session): Trial 2 with character-forge's people and its 100 clips**, on the branch `claude/sharp-hopper-3cft6f`, waiting in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-22-stone-and-tide`.
+> **Latest (23 Dec 2026, cloud session): the newer character-forge export and its four new moves in Trial 2, livelier bodies**, on the branch `claude/zealous-hamilton-mf5cyk`, on top of `claude/sharp-hopper-3cft6f` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-fourteen-moves`.
+>
+> **Before that (22 Dec 2026, cloud session): Trial 2 with character-forge's people and its 100 clips**, on the branch `claude/sharp-hopper-3cft6f`, waiting in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-22-stone-and-tide`.
 >
 > **Before that (13 Dec 2026, cloud session): the look and movement plan is merged into `main`** (Tim said "merge"; `docs/look/RELEASE_NOTES.md`). Main's newer combat-depth and element-look work came in first; the lock-on switch is now X / B because Z opens the move wheel.
 >
@@ -21,6 +23,13 @@ This repo is a clean baseline of the source that is live on Netlify, plus the ne
 The game today is still “break the three rival cores.” The work from here is to grow it toward a large-battle (2004)-style single-player game **on one map**.
 
 ## Progress log (newest first)
+
+- **2026-12-23 — Track 1: the newest export, four new moves, livelier bodies (branch `claude/zealous-hamilton-mf5cyk`, built on `claude/sharp-hopper-3cft6f`, not merged).** Effects' shaders, the arena, light and camera were left alone (another session's work).
+  - **The export:** character-forge `claude/affectionate-darwin-pdgm9j` at 73d421c: hooded beige stone bender, dark blue water bender, 100 clips and 13 extras. `npm run forge:check`: all good.
+  - **Trial 2 has fourteen moves:** **Flying Kick** (Stone; G, a held shoulder and RT, a fifth round button on the phone) and **Water Spout** (Water; T, the same). Both sides may use them, the opponent does too. **Break-Free** with the stick held dashes that way. Both fighters rise from one knee while the first round counts (`Match_Intro`); later rounds keep the bow.
+  - **Bodies:** `motion-follow.ts` (a blow bends the body and the head whips after it, the chest swings past on a stop, knees give, breath grows with effort) and `cloth-swing.ts` / `cloth-bones.ts` (robe skirts and sash ends swing on springs of their own). Blows hold the world for 0.02 to 0.12 s by their weight (`blowStop`), and a light blow moves the body less than a heavy one.
+  - **Changed look elsewhere:** the ordinary Trial now wears the export's Earth / Water / Fire / Air people, because these have clothes of their own (the rule in `motion-cast.ts` `pickCharacter`; written before, true for the first time now).
+  - **Not seen:** the reference video and a real phone.
 
 - **2026-12-22 — Trial 2 on real character-forge people and 100 clips (Tim: "100-Animation Lifelike Blend Tree, Video-Accurate Bending VFX & Realistic V68 GLB Loader" ... "wire in the exported V68 GLB and animation-manifest.json from character-forge with all game movements"; branch `claude/sharp-hopper-3cft6f`, not merged).** It is built on the branch `claude/stoic-gates-hoy63z` and holds its ten commits (Trial 2's mode, the twelve moves, their looks, the opponent, the buttons). PR #13 (`codex/trial-2-stone-and-tide`) is another try at the same mode and is not in here.
   - **What it is on the phone:** the menu tile **Trial 2**. The hooded stone bender ("V68") against the water bender, or the other way round. Twelve moves with one button each. Press a move's button **again** while its blow goes out and it flows on into a second move (Slab Shot into a Boulder Hurl, Ice Wall into a Frost Nova, Tidal Rush into a Tsunami, eleven in all). A water bender's second jump rides up a column of water.
