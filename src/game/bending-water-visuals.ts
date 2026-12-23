@@ -23,15 +23,18 @@ const spring = (u: number): number => (u <= 0 ? 0 : u >= 1 ? 1 : 1 + 2.2 * (u - 
 const rand = (r: number): number => (Math.random() * 2 - 1) * r
 
 export const WATER_TIER = {
-  low: { share: 0.45, shards: 24, patches: 34, sheath: 2, streams: 5 },
-  medium: { share: 0.75, shards: 44, patches: 56, sheath: 3, streams: 8 },
-  high: { share: 1, shards: 66, patches: 84, sheath: 3, streams: 10 },
+  low: { share: 0.45, shards: 30, patches: 34, sheath: 2, streams: 5 },
+  medium: { share: 0.75, shards: 72, patches: 56, sheath: 3, streams: 8 },
+  high: { share: 1, shards: 120, patches: 84, sheath: 3, streams: 10 },
 } as const
 
 /** a spout under a bender's second jump: seconds it shoots up, carries the feet and falls back; its radius (m) */
-const SPOUT = { shoot: 0.08, carry: 0.42, fall: 0.36, r: 0.17 }
+const SPOUT = { shoot: 0.08, carry: 0.42, fall: 0.42, r: 0.27 }
 
-const MAX = { spouts: 2, strands: 56, sheets: 6, orbs: 8, ice: 460, patches: 84, shades: 10, shards: 66, feeds: 8, throws: 4, slots: 24, pieces: 64, specks: 640 }
+/** the running spikes against the rules' own sizes: keener, and tall enough to read across the field (what they hit is unchanged) */
+const LINE = { high: 1.32, r: 1.06 }
+
+const MAX = { spouts: 2, strands: 64, sheets: 6, orbs: 8, ice: 520, patches: 84, shades: 10, shards: 120, feeds: 8, throws: 4, slots: 24, pieces: 64, specks: 900 }
 
 /** numbers per piece of ice: offset (3), axes (9), radius across, height, radius deep, wait, breaks at, seed */
 const P = 18
@@ -351,7 +354,7 @@ export class BendWaterVisuals implements BendLook {
     for (const o of lineSpikes(t)) {
       const x = t.x + o.across * cs + o.along * sn
       const z = t.z - o.across * sn + o.along * cs
-      this.piece(s, x, surfaceAt(x, z), z, t.yaw, o.high, o.r, o.r, o.leanF, o.leanL, o.turn, o.along / SHAPE.iceline.speed + o.wait, 9, (o.turn % 1) * 8 + 24)
+      this.piece(s, x, surfaceAt(x, z), z, t.yaw, o.high * LINE.high, o.r * LINE.r, o.r * LINE.r * 0.85, o.leanF * 1.15, o.leanL, o.turn, o.along / SHAPE.iceline.speed + o.wait, 9, (o.turn % 1) * 8 + 24)
     }
   }
 
@@ -369,18 +372,18 @@ export class BendWaterVisuals implements BendLook {
     for (let i = 0; i < n; i++) {
       const u = (i / (n - 1)) * 2 - 1
       const end = 1 - 0.3 * Math.abs(u) ** 4
-      put(u * 0.94, (rnd() - 0.5) * 0.16, t.high * end * (0.82 + rnd() * 0.2), 0.42 + rnd() * 0.1, 0.36 + rnd() * 0.08, (rnd() - 0.5) * 0.12, (rnd() - 0.5) * 0.26 + u * 0.06, (rnd() - 0.5) * 0.9, 0.55 + rnd() * 0.4, 0)
+      put(u * 0.94, (rnd() - 0.5) * 0.16, t.high * end * (0.7 + rnd() * 0.36), 0.36 + rnd() * 0.18, 0.32 + rnd() * 0.12, (rnd() - 0.5) * 0.2, (rnd() - 0.5) * 0.3 + u * 0.16, (rnd() - 0.5) * 0.9, 0.55 + rnd() * 0.4, 0)
     }
     // the crest: thin leaning shards between them, the first to go
     for (let i = 0; i < 9; i++) {
       const u = ((i + 0.5) / 9) * 2 - 1 + (rnd() - 0.5) * 0.1
-      put(u * 0.95, (rnd() - 0.5) * 0.3, t.high * (0.98 + rnd() * 0.16) * (1 - 0.2 * Math.abs(u) ** 4), 0.2 + rnd() * 0.08, 0.17 + rnd() * 0.06, (rnd() - 0.5) * 0.3, (rnd() - 0.5) * 0.5, rnd() * TAU, 0.05 + rnd() * 0.5, 2)
+      put(u * 0.95, (rnd() - 0.5) * 0.3, t.high * (0.95 + rnd() * 0.36) * (1 - 0.2 * Math.abs(u) ** 4), 0.17 + rnd() * 0.12, 0.15 + rnd() * 0.08, (rnd() - 0.5) * 0.3, (rnd() - 0.5) * 0.4 + u * 0.22, rnd() * TAU, 0.05 + rnd() * 0.5, 3)
     }
     // the foot: low shards leaning out on both faces
     for (let i = 0; i < 14; i++) {
       const front = i % 5 < 3 ? 1 : -1
       const u = ((i + rnd()) / 14) * 2 - 1
-      put(u, front * (0.24 + rnd() * 0.14), 0.55 + rnd() * 0.85, 0.17 + rnd() * 0.1, 0.15 + rnd() * 0.08, front * (0.3 + rnd() * 0.35), (rnd() - 0.5) * 0.7, rnd() * TAU, 0.2 + rnd() * 0.7, 1)
+      put(u, front * (0.24 + rnd() * 0.14), 0.6 + rnd() ** 2 * 1.25, 0.15 + rnd() * 0.14, 0.15 + rnd() * 0.08, front * (0.3 + rnd() * 0.35), (rnd() - 0.5) * 0.7, rnd() * TAU, 0.2 + rnd() * 0.7, 1)
     }
     for (let i = 0; i < 4; i++) {
       const a = (i / 3) * 2 - 1
@@ -394,7 +397,7 @@ export class BendWaterVisuals implements BendLook {
     for (let i = 0; i < n; i++) {
       const a = ((i + (rnd() - 0.5) * 0.5) / n) * TAU
       const d = 0.4 + rnd() * 0.14
-      const high = t.high * (0.55 + rnd() * 0.28)
+      const high = t.high * (0.66 + rnd() * 0.36)
       this.piece(s, Math.sin(a) * d, 0, Math.cos(a) * d, a, high, 0.24 + rnd() * 0.08, 0.2 + rnd() * 0.06, -0.1 + rnd() * 0.24, (rnd() - 0.5) * 0.4, rnd() * TAU, rnd() * 0.3, 9, rnd() * 8 + 8)
     }
     for (let i = 0; i < 7; i++) {
@@ -741,17 +744,23 @@ export class BendWaterVisuals implements BendLook {
         }
         // sent twice when there was ice to burst: the second is the body's own push of water
         const own = e.size > 1.1
-        const n = own ? 10 : 18
+        const n = own ? 14 : 40
         for (let i = 0; i < n; i++) {
           const a = (i / n) * TAU + rand(0.2)
           const v = 5 + Math.random() * 5
           const s = Math.sin(a), c = Math.cos(a)
-          if (!own || ice) this.shard(e.x + s * 0.45, g + 0.3 + Math.random() * 1.3, e.z + c * 0.45, s * v, 1.5 + Math.random() * 3.5, c * v, 0.06 + Math.random() * 0.07, 0.24 + Math.random() * 0.4, g)
+          if (!own || ice) this.shard(e.x + s * 0.45, g + 0.3 + Math.random() * 1.3, e.z + c * 0.45, s * v * 1.15, 1.8 + Math.random() * 5.2, c * v * 1.15, 0.05 + Math.random() * 0.11, 0.22 + Math.random() ** 2 * 0.7, g)
           if (own) this.gout(e.x + s * 0.4, g + 0.9, e.z + c * 0.4, s * v * 0.9, 1.4 + Math.random() * 2, c * v * 0.9, 0.06, g)
           this.drops(e.x + s * 0.4, g + 0.9, e.z + c * 0.4, s * v * 0.7, 2.4, c * v * 0.7, 1.4, 2, g, 5)
           this.spray(e.x + s * 0.5, g + 0.7, e.z + c * 0.5, s * v * 0.9, 0.7, c * v * 0.9, 0.8, 1, 0.72, 0.4)
         }
-        this.mist(e.x, g + 0.4, e.z, 0.8, 0.8, 6, 1.22, 0.9)
+        // the frost it was wrapped in goes up as glittering dust
+        for (let i = this.some(ice ? 26 : 8); i > 0; i--) {
+          const a = Math.random() * TAU, v = 1 + Math.random() * 3.4
+          this.kit.fx.glint(e.x + Math.sin(a) * 0.5, g + 0.3 + Math.random() * 1.6, e.z + Math.cos(a) * 0.5, Math.sin(a) * v, 0.6 + Math.random() * 1.8, Math.cos(a) * v, 0.4 + Math.random() * 0.8, 8 + Math.random() * 7)
+        }
+        this.mist(e.x, g + 0.4, e.z, 0.8, 0.8, 8, 1.4, 1)
+        this.lay(e.x, e.z, 2.8, 0, 0.9, 2.6)
         this.kit.water.wetAt(e.x, e.z, 2.4)
         return
       }
@@ -820,10 +829,10 @@ export class BendWaterVisuals implements BendLook {
     const from = e * 0.9
     const long = Math.hypot(ex - sx, ey - sy, ez - sz)
     straight(sx, sy, sz, ex, ey, ez)
-    this.strand(t.seed % 17, 0.1, t.r, from, 1, 0.62, 1 - e * 0.4, 34, e * 0.9)
+    this.strand(t.seed % 17, 0.11, t.r * 1.18, from, 1, 0.5, 1 - e * 0.4, 34, 0.04 + e * 0.9)
     for (let i = 0; i < this.tier.sheath; i++) {
       straight(sx, sy, sz, ex, ey, ez)
-      this.strand((t.seed % 17) + i * 3.1, 0.045, t.r * 0.42, from, 1, 0.8, 1 - e, 34, 0.12 + e * 0.75, t.r * 0.62, long * 0.62)
+      this.strand((t.seed % 17) + i * 3.1, 0.05, t.r * 0.46, from, 1, 0.72, 1 - e, 34, 0.14 + e * 0.75, t.r * 0.95, long * (i % 2 ? -0.42 : 0.5))
     }
     this.shade((sx + ex) / 2, (sz + ez) / 2, t.y, t.yaw, 0.55, long * (1 - from), 0.32 * (1 - e))
     const running = t.phase !== 'end'
@@ -850,7 +859,9 @@ export class BendWaterVisuals implements BendLook {
       const u = Math.random() * long
       const x = sx + fx * u, y = sy + (ey - sy) * (u / Math.max(0.1, long)), z = sz + fz * u
       const g = surfaceAt(x, z)
-      this.spray(x, y, z, fx * 13, 0.4, fz * 13, 1.5, 1.4, 0.36, 0.24)
+      this.spray(x, y, z, fx * 13, 0.4, fz * 13, 2, 1.7, 0.46, 0.26)
+      // the fog it leaves hanging along its line
+      if (Math.random() < 0.16) this.mist(x, y - 0.35, z, 0.15, 0.1, 1, 0.75, 0.55)
       this.drops(x, y, z, fx * 9, 0.6, fz * 9, 1.5, 0.8, g, 4)
       if (held) {
         this.crown(ex - fx * 0.12, ey, ez - fz * 0.12, fx, fz, 7, 1.1, 0.8, 0.3)
@@ -902,7 +913,7 @@ export class BendWaterVisuals implements BendLook {
       const p = s.pieces
       const since = s.iceT - p[k + 15] * 0.18
       if (since <= 0) continue
-      const frost = Math.max(young * 0.58, bruise * 0.45) + 0.14
+      const frost = Math.max(young * 0.55, bruise * 0.45) + 0.05
       const crack = clamp01(lost * 1.05 + (t.phase === 'end' ? 0.5 : 0))
       if (t.phase === 'end') {
         const away = i % 2 ? 1 : -1
@@ -919,7 +930,7 @@ export class BendWaterVisuals implements BendLook {
         const g = surfaceAt(x, z)
         for (let q = 0; q < 3; q++) this.shard(x + rand(0.2), y + rand(0.3), z + rand(0.2), rand(2.4), 0.8 + Math.random() * 2, rand(2.4), p[k + 12] * (0.3 + Math.random() * 0.3), p[k + 13] * (0.12 + Math.random() * 0.16), g)
       }
-      this.crystal(p, k, 0, 0, 0, spring(clamp01(0.45 + since / 0.16)) * (gone ? 0.56 : 1), 1, frost, crack, 0.8)
+      this.crystal(p, k, 0, 0, 0, spring(clamp01(0.45 + since / 0.16)) * (gone ? 0.56 : 1), 1, frost, crack, 0.66)
     }
   }
 
@@ -950,7 +961,7 @@ export class BendWaterVisuals implements BendLook {
         this.falling(p, k, 0, 0, 0, Math.max(0, t.pt - (p[k + 17] % 1) * 0.1), p[k + 6] / lean, p[k + 8] / lean, 0.3, 0.85 * (1 - smooth(0.3, 0.9, e)), 0.5, 0.8, 0.8)
         continue
       }
-      this.crystal(p, k, 0, 0, 0, spring(clamp01(since / 0.1)), 0.6 + 0.4 * clamp01(since / 0.08), 0.1 + 0.5 * young, 0, 0.84)
+      this.crystal(p, k, 0, 0, 0, spring(clamp01(since / 0.1)), 0.6 + 0.4 * clamp01(since / 0.08), 0.04 + 0.5 * young, 0, 0.66)
     }
     if (t.phase === 'rise') {
       // the ground whitens and smokes as the front goes over it
@@ -959,7 +970,9 @@ export class BendWaterVisuals implements BendLook {
         const x = t.x + fx * s.mark + rand(0.15), z = t.z + fz * s.mark + rand(0.15)
         const g = surfaceAt(x, z)
         this.lay(x, z, 1.35 + Math.random() * 0.5, 0, 0.9, 2.6)
-        this.mist(x, g + 0.1, z, 0.35, 0.25, 0.9, 0.83, 0.9)
+        this.mist(x, g + 0.1, z, 0.35, 0.25, 1.2, 0.95, 1)
+        // each one that breaks through throws chips of ice ahead of it
+        if (Math.random() < 0.7) this.shard(x, g + 0.3, z, fx * 3.4 + rand(2), 2.4 + Math.random() * 2.6, fz * 3.4 + rand(2), 0.05 + Math.random() * 0.04, 0.18 + Math.random() * 0.26, g)
         this.drops(x, g + 0.15, z, fx * 2.4, 2.4, fz * 2.4, 1.3, 1.6, g, 4)
       }
     }
@@ -991,9 +1004,9 @@ export class BendWaterVisuals implements BendLook {
       _c.set(t.x + Math.sin(a + 1.6) * (r * 0.75 + 0.45), y - r * 1.05, t.z + Math.cos(a + 1.6) * (r * 0.75 + 0.45))
       _d.set(x + Math.sin(a + 2.2) * r * 0.6, y - r * 0.55, z + Math.cos(a + 2.2) * r * 0.6)
       // (short ones: a stream that reaches from the grass to the sphere stands under it like a leg)
-      const len = 0.26 + ((i * 3 + lap) % 5) * 0.05
+      const len = 0.44 + ((i * 3 + lap) % 5) * 0.06
       const to = k * (1 + len)
-      this.strand(i * 2.7 + lap, 0.035, 0.07, Math.max(0, to - len), Math.min(1, to), 0.6, 1, 5, 0.3)
+      this.strand(i * 2.7 + lap, 0.03, 0.085, Math.max(0, to - len), Math.min(1, to), 0.6, 1, 5, 0.3)
     }
     s.owed += dt * 160
     while (s.owed >= 1) {
@@ -1051,12 +1064,17 @@ export class BendWaterVisuals implements BendLook {
           if (q % 3 === 0) this.gout(x, g + h * 0.7, z, fx * 3 * on + rand(2.4), 3 + Math.random() * 3, fz * 3 * on + rand(2.4), 0.08 + Math.random() * 0.05, g)
           if (q % 5 === 0) this.lay(x + rand(0.5) - (held ? fx : 0), z + rand(0.5) - (held ? fz : 0), 1.8 + Math.random() * 0.8, 1, 0.85, 2)
         }
+        for (let q = this.some(34); q > 0; q--) {
+          const u = rand(t.half)
+          const x = t.x + fz * u + fx * front, z = t.z - fx * u + fz * front
+          this.drops(x, surfaceAt(x, z) + h * (0.4 + Math.random() * 0.6), z, fx * 3 * on, 4 + Math.random() * 4, fz * 3 * on, 2.6, 1, surfaceAt(x, z), 7)
+        }
         this.mist(t.x + fx * (held ? 0 : 1), surfaceAt(t.x, t.z) + 0.6, t.z + fz * (held ? 0 : 1), t.half * 0.7, 1, 9, 1.7, 1.2)
       }
       return
     }
     // spray streams back off the lip, the foot churns, foam and wet grass stay behind
-    s.owed += dt * 110
+    s.owed += dt * 170
     while (s.owed >= 1) {
       s.owed--
       const u = rand(t.half * 0.95)
@@ -1095,7 +1113,7 @@ export class BendWaterVisuals implements BendLook {
       }
       const since = t.t - p[k + 15] * 0.14
       if (since <= 0) continue
-      this.crystal(p, k, t.x, g, t.z, spring(clamp01(since / 0.12)), 0.7 + 0.3 * clamp01(since / 0.1), 0.12 + 0.7 * young, s.crack, 0.5)
+      this.crystal(p, k, t.x, g, t.z, spring(clamp01(since / 0.12)), 0.7 + 0.3 * clamp01(since / 0.1), 0.06 + 0.7 * young, s.crack, 0.42)
     }
   }
 
@@ -1168,13 +1186,20 @@ export class BendWaterVisuals implements BendLook {
       _c.set(p.x + dx * 0.55, g + high * 0.95, p.z + dz * 0.55)
       _d.set(p.tx, g + high, p.tz)
       this.strand(p.seed, SPOUT.r * 1.3, SPOUT.r, 0, 1, 0.6, 1 - e * 0.5, 14, 0.08 + e * 0.9)
-      for (let i = 0; i < this.tier.sheath; i++) this.strand(p.seed + 3.1 + i * 2.3, 0.06, 0.085, 0, 1, 0.8, 1 - e, 14, 0.15 + e * 0.8, SPOUT.r * 1.35, i % 2 ? -1.5 : 1.8)
+      // ropes of water winding up round it, all the same way: a twist, not a tangle
+      const ropes = this.tier.sheath + 1
+      for (let i = 0; i < ropes; i++) this.strand(p.seed + (i / ropes), 0.1, 0.07, 0, 1, 0.74, 1 - e, 14, 0.12 + e * 0.8, SPOUT.r * 1.3, 2.4)
+      // thrown off its foot in a ring, and off its sides as it turns
+      const at = Math.random() * TAU, sn = Math.sin(at), cs = Math.cos(at), up = Math.random()
+      this.spray(p.x + sn * 0.4, g + 0.1, p.z + cs * 0.4, sn * 3.2, 2, cs * 3.2, 0.7, 0.8, 0.6, 0.35)
+      this.drops(p.x + dx * up + sn * SPOUT.r, g + high * up, p.z + dz * up + cs * SPOUT.r, cs * 3 + sn, 1.6, -sn * 3 + cs, 0.6, 1.4, g, 5)
+      if (Math.random() < 0.2) this.mist(p.x, g + 0.15, p.z, 0.6, 0.4, 1, 1.1, 0.8)
       if (e > 0) {
         this.drops(p.tx, g + high, p.tz, 0, 0.6, 0, 1.6, 2, g, 5)
         continue
       }
       // it boils up round the feet and rains off the edge
-      this.ball(p.tx, g + high - 0.05, p.tz, 0.25, p.seed, 0.4, 0.9, 1)
+      this.ball(p.tx, g + high - 0.08, p.tz, 0.36, p.seed, 0.4, 0.8, 1)
       const a = Math.random() * TAU
       this.spray(p.tx, g + high, p.tz, Math.sin(a) * 2.2, 0.7, Math.cos(a) * 2.2, 0.8, 1, 0.42, 0.3)
       this.drops(p.tx, g + high, p.tz, Math.sin(a) * 1.8, 0.9, Math.cos(a) * 1.8, 0.7, 2, g, 5)

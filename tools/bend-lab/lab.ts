@@ -224,6 +224,12 @@ function tick(): void {
     }
     if (c.next >= p.marks.length && frame >= p.frames) casting = null
   }
+  // the ride carries its rider along, as the fighting rules do in a match
+  for (const t of world.things) if (t.kind === 'ride' && t.phase === 'live' && t.by === 1) {
+    t.vz = 9.5
+    me.body.z += 9.5 * DT
+    me.body.y = Math.min(0.4, me.body.y + 2 * DT)
+  }
   // `lab.late`: as in a match when several ticks go by for one picture, the looks catch up just before the next step
   // (so they see what was only just made before it has moved)
   if (lab.late) for (const l of Object.values(looks)) l.sync(world.things, bodies, DT, time)
@@ -318,6 +324,14 @@ const lab = {
     const def = BEND_MOVES[id]
     d.state.cast = def.kata.clip
     d.state.castLead = markDelay(defaultPlan(id), def.kata.on)
+  },
+  /** `me` in the air on a water spout (a water bender's second jump). */
+  spout(high = 1.6) {
+    lab.play('dodge')
+    casting = null
+    me.body.y = high
+    lab.run(1 / 60)
+    ;(looks.BendWaterVisuals as unknown as { spout(id: number, b: BendBodies): void }).spout(1, bodies)
   },
   run(seconds: number) {
     for (let t = 0; t < seconds - 1e-6; t += DT) tick()

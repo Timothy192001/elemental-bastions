@@ -40,6 +40,16 @@ export const GRADES: Record<TimeOfDay, Grade> = {
     vignette: 0.12,
     lut: 0,
   },
+  // canyon daylight: warm lights against cool shade, a firmer contrast than midday
+  canyon: {
+    saturation: 1.08,
+    contrast: 1.06,
+    tint: [1.02, 1, 0.97],
+    shadow: [0.94, 0.99, 1.06],
+    high: [1.05, 1, 0.93],
+    vignette: 0.18,
+    lut: 0,
+  },
   dawn: {
     saturation: 1.06,
     contrast: 1.04,
