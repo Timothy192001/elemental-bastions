@@ -13,108 +13,12 @@
 
 import * as THREE from 'three'
 import { mulberry } from './bending-world.ts'
+import { clamp01, elementNoise, picture } from './element-noise.ts'
+import { GRAB, GRAB_PARS, useGrab } from './water-grab.ts'
 import { SEE } from './see-through.ts'
 import { WATER_LIGHT } from './water-visuals.ts'
 
 // ---- the two pictures ---------------------------------------------------------------------------------------------
-
-/** Tileable value noise, `n` cells across the picture. */
-function rolling(size: number, n: number, rnd: () => number): Float32Array {
-  const lat = Float32Array.from({ length: n * n }, rnd)
-  const out = new Float32Array(size * size)
-  for (let y = 0; y < size; y++) {
-    const gy = (y / size) * n, iy = Math.floor(gy), fy = gy - iy, v = fy * fy * (3 - 2 * fy)
-    const r0 = iy * n, r1 = ((iy + 1) % n) * n
-    for (let x = 0; x < size; x++) {
-      const gx = (x / size) * n, ix = Math.floor(gx), fx = gx - ix, u = fx * fx * (3 - 2 * fx), jx = (ix + 1) % n
-      const a = lat[r0 + ix], b = lat[r0 + jx], c = lat[r1 + ix], d = lat[r1 + jx]
-      out[y * size + x] = a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v
-    }
-  }
-  return out
-}
-
-/** Tileable cells: 0 on the borders between them, growing toward their middles; `wx` / `wy` bend the borders. */
-function cells(size: number, n: number, rnd: () => number, wx?: Float32Array, wy?: Float32Array): Float32Array {
-  const px = Float32Array.from({ length: n * n }, () => 0.08 + rnd() * 0.84)
-  const py = Float32Array.from({ length: n * n }, () => 0.08 + rnd() * 0.84)
-  const out = new Float32Array(size * size)
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const q = y * size + x
-      const gx = (x / size + (wx ? wx[q] : 0)) * n, gy = (y / size + (wy ? wy[q] : 0)) * n
-      const ix = Math.floor(gx), iy = Math.floor(gy)
-      let f1 = 9, f2 = 9
-      for (let j = -1; j <= 1; j++) {
-        for (let i = -1; i <= 1; i++) {
-          const k = ((iy + j + n) % n) * n + ((ix + i + n) % n)
-          const d = Math.hypot(ix + i + px[k] - gx, iy + j + py[k] - gy)
-          if (d < f1) { f2 = f1; f1 = d } else if (d < f2) f2 = d
-        }
-      }
-      out[q] = f2 - f1
-    }
-  }
-  return out
-}
-
-const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v)
-
-function picture(size: number, data: Uint8Array<ArrayBuffer>, repeat: boolean): THREE.DataTexture {
-  const t = new THREE.DataTexture(data, size, size, THREE.RGBAFormat)
-  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping
-  t.minFilter = THREE.LinearMipmapLinearFilter
-  t.magFilter = THREE.LinearFilter
-  t.generateMipmaps = true
-  t.anisotropy = 2
-  t.needsUpdate = true
-  return t
-}
-
-/**
- * Tileable: R / G = the slope of a rolling noise (ripples), B = its height, A = sea foam: 1 where it lies thick, torn
- * fringes and holes below that, so a falling threshold goes from a few flecks over drifting lace to a white cover.
- */
-export function waterNoise(size = 128): THREE.DataTexture {
-  const rnd = mulberry(4711)
-  const mix = (parts: readonly (readonly [number, number])[]): Float32Array => {
-    const out = new Float32Array(size * size)
-    let sum = 0
-    for (const [n, amp] of parts) {
-      const r = rolling(size, n, rnd)
-      sum += amp
-      for (let i = 0; i < out.length; i++) out[i] += r[i] * amp
-    }
-    for (let i = 0; i < out.length; i++) out[i] /= sum
-    return out
-  }
-  const h = mix([[4, 1], [8, 0.62], [16, 0.36], [32, 0.2]])
-  const bend = (): Float32Array => mix([[4, 0.65], [9, 0.35]]).map((v) => (v - 0.5) * 0.17)
-  const wx = bend(), wy = bend()
-  const c5 = cells(size, 5, rnd, wx, wy), c10 = cells(size, 10, rnd, wx, wy), c21 = cells(size, 21, rnd, wx, wy)
-  const foam = new Float32Array(size * size)
-  let lo = 9, hi = -9
-  for (let i = 0; i < foam.length; i++) {
-    const f = 0.5 * (1 - clamp01(c5[i] * 1.7)) + 0.3 * (1 - clamp01(c10[i] * 1.7)) + 0.2 * (1 - clamp01(c21[i] * 1.6))
-    foam[i] = f * (0.35 + 1.15 * clamp01((h[i] - 0.3) / 0.4))
-    lo = Math.min(lo, foam[i])
-    hi = Math.max(hi, foam[i])
-  }
-  const data = new Uint8Array(size * size * 4)
-  const byte = (v: number): number => Math.round(clamp01(v) * 255)
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const i = y * size + x
-      const dx = h[y * size + ((x + 1) % size)] - h[y * size + ((x + size - 1) % size)]
-      const dy = h[((y + 1) % size) * size + x] - h[((y + size - 1) % size) * size + x]
-      data[i * 4] = byte(0.5 + dx * 3.4)
-      data[i * 4 + 1] = byte(0.5 + dy * 3.4)
-      data[i * 4 + 2] = byte((h[i] - 0.5) * 1.7 + 0.5)
-      data[i * 4 + 3] = byte((foam[i] - lo) / (hi - lo))
-    }
-  }
-  return picture(size, data, true)
-}
 
 /** Tileable: how far (0 .. 1) each place is from a crack, and the pale planes that stand behind some of them. */
 function fractures(size: number, rnd: () => number): [Float32Array, Float32Array] {
@@ -216,7 +120,7 @@ function marksPicture(size = 128): THREE.DataTexture {
 
 /** Both pictures and the clock, shared by every shape. */
 export function waterShared(): WaterShared {
-  return { uTime: { value: 0 }, uNoise: { value: waterNoise() }, uMarks: { value: marksPicture() } }
+  return { uTime: { value: 0 }, uNoise: { value: elementNoise() }, uMarks: { value: marksPicture() } }
 }
 
 // ---- shared shader parts ----------------------------------------------------------------------------------------
@@ -235,7 +139,7 @@ const LIGHT = /* glsl */ `
   uniform vec3 uSunCol;
   uniform vec3 uSkyCol;
   uniform vec3 uGndCol;
-
+  ${GRAB_PARS}
   // a ripple never turns a skin's face away from the eye (it would mirror the dark ground in hard-edged spots)
   vec3 ebFace(vec3 n, vec3 v) {
     float d = dot(n, v);
@@ -265,7 +169,8 @@ const LIGHT = /* glsl */ `
     float s = max(dot(r, uSunW), 0.0);
     float glint = pow(s, 220.0) * 4.5 + pow(s, 28.0) * 0.26;
     col += uSunCol * glint;
-    float a = mix(0.4, 0.9, thick) + fres * 0.45 + glint;
+    // (where the picture behind it is there to be bent, more of it shows)
+    float a = mix(0.4, 0.9, thick) * (1.0 - 0.34 * uGrabAt.x) + fres * 0.45 + glint;
     col = mix(col, ebWhite(sun * (0.35 + 0.65 * grain)), foam);
     a = mix(a, 0.98, foam);
     return vec4(col, clamp(a, 0.0, 1.0));
@@ -277,9 +182,9 @@ const END = /* glsl */ `
     #include <colorspace_fragment>
 `
 
-function material(key: string, shared: WaterShared, vertexShader: string, fragmentShader: string, o: { depthWrite: boolean; side: THREE.Side; decal?: boolean }): THREE.ShaderMaterial {
+function material(key: string, shared: WaterShared, vertexShader: string, fragmentShader: string, o: { depthWrite: boolean; side: THREE.Side; decal?: boolean; grab?: boolean }): THREE.ShaderMaterial {
   const m = new THREE.ShaderMaterial({
-    uniforms: { ...shared, ...WATER_LIGHT, uSeeA: SEE.a, uSeeB: SEE.b, uSeeOn: SEE.on },
+    uniforms: { ...shared, ...WATER_LIGHT, ...GRAB, uSeeA: SEE.a, uSeeB: SEE.b, uSeeOn: SEE.on },
     vertexShader,
     fragmentShader,
     transparent: true,
@@ -290,6 +195,7 @@ function material(key: string, shared: WaterShared, vertexShader: string, fragme
     polygonOffsetUnits: o.decal ? -6 : 0,
   })
   m.customProgramCacheKey = () => key
+  if (o.grab) useGrab(m)
   return m
 }
 
@@ -448,6 +354,9 @@ export function strandBatch(scene: THREE.Scene, shared: WaterShared, max: number
       float hard = (1.0 - vS.w) * vF.x;
       vec4 c = ebWater(n, v, 0.1 + 0.6 * ndv, foam, q.b * 0.6 + z.b * 0.4, 0.85);
       c.rgb = mix(c.rgb, vec3(0.62, 0.84, 0.86), hard * smoothstep(0.55, 0.98, ndv) * 0.42 * (0.4 + z.b));
+      // light runs along inside it in threads
+      c.rgb += uSunCol * vec3(0.14, 0.29, 0.33) * ebCaustic(vec2(vS.x * 1.6, vS.z * 0.6 + vF.z * 5.0), uTime * 2.0) * ndv * (1.0 - foam);
+      c = ebSee(c, n, 0.34, vec3(0.66, 0.88, 1.0), 0.0);
       // where it breaks up the skin tears into strings and holes
       float torn = smoothstep(vS.w * 0.95 - 0.28, vS.w * 0.95 - 0.1, t.b * 0.5 + q.a * 0.75);
       c.a = min(1.0, c.a + 0.08) * vF.y * smoothstep(0.0, 0.015, vF.w) * torn;
@@ -455,7 +364,7 @@ export function strandBatch(scene: THREE.Scene, shared: WaterShared, max: number
       gl_FragColor = c;
       ${END}
     }`
-  return new Batch(scene, geo, material('eb-bend-strand', shared, vert, frag, { depthWrite: false, side: THREE.FrontSide }), max, ['iP0', 'iP1', 'iP2', 'iP3', 'iF', 'iS'], 2.6)
+  return new Batch(scene, geo, material('eb-bend-strand', shared, vert, frag, { depthWrite: false, side: THREE.FrontSide, grab: true }), max, ['iP0', 'iP1', 'iP2', 'iP3', 'iF', 'iS'], 2.6)
 }
 
 // ---- sheets: the wave and the wall of water -----------------------------------------------------------------------
@@ -653,11 +562,15 @@ export function sheetBatch(scene: THREE.Scene, shared: WaterShared, max: number)
       c.rgb += vec3(0.06, 0.12, 0.13) * smoothstep(0.55, 0.85, a.b) * (1.0 - foam);
       // thin near the crest: the light stands in it, green and bright
       c.rgb += vec3(0.02, 0.09, 0.09) * smoothstep(0.35, 0.9, h) * (1.0 - foam) * (0.5 + 0.5 * fine.b);
+      // sunlight gathered by the ripples: a moving net of it through the clear water
+      c.rgb += uSunCol * vec3(0.12, 0.27, 0.32) * ebCaustic(vec2(vW.x * 0.8 + vW.z * 0.6, vW.y * 1.1 - uTime * 0.5) * 1.5, uTime * 1.6) * (1.0 - foam) * (1.0 - 0.5 * thick);
       // where it is turning to ice: a white line runs outward
       float ice = smoothstep(0.1, 0.0, edge - vC.w) * step(0.001, vC.w);
       c = mix(c, vec4(ebWhite(0.9), 0.98), ice);
       // tons of water: light comes through it, but not the line of the horizon behind it
-      c.a = mix(c.a, 1.0, mix(0.62, 0.22, smoothstep(0.3, 0.95, h))) * smoothstep(0.02, 0.12, vD.z);
+      c.a = mix(c.a, 1.0, mix(0.62, 0.22, smoothstep(0.3, 0.95, h)) * (1.0 - 0.6 * uGrabAt.x));
+      c = ebSee(c, n, 0.5, mix(vec3(0.6, 0.86, 1.0), vec3(0.16, 0.42, 0.66), thick), 0.0);
+      c.a *= smoothstep(0.02, 0.12, vD.z);
       // going: it tears into rags, the clear water first, the thick foam last. The same once it has run past you and
       // stands between you and the eye: foam flies by with gaps to see yourself through, never a pane of glass
       // (1 / gl_FragCoord.w: how far ahead of the lens, so all of it goes at once, not its near end first)
@@ -668,7 +581,7 @@ export function sheetBatch(scene: THREE.Scene, shared: WaterShared, max: number)
       gl_FragColor = c;
       ${END}
     }`
-  return new Batch(scene, geo, material('eb-bend-sheet', shared, vert, frag, { depthWrite: true, side: THREE.FrontSide }), max, ['iA', 'iB', 'iC', 'iD', 'iG'], 2.4)
+  return new Batch(scene, geo, material('eb-bend-sheet', shared, vert, frag, { depthWrite: true, side: THREE.FrontSide, grab: true }), max, ['iA', 'iB', 'iC', 'iD', 'iG'], 2.4)
 }
 
 // ---- orbs: balls of water ---------------------------------------------------------------------------------------
@@ -752,32 +665,45 @@ export function orbBatch(scene: THREE.Scene, shared: WaterShared, max: number): 
       // the sun gathered by the ball: a bright patch low on the side away from it
       float caus = pow(clamp(dot(normalize(N - v * 0.35), -uSunW), 0.0, 1.0), 2.5);
       c.rgb += vec3(0.08, 0.4, 0.36) * caus * (0.4 + 0.9 * t.b) * (1.0 - foam);
+      c.rgb += uSunCol * vec3(0.1, 0.27, 0.31) * ebCaustic(far.xz * 2.2 + far.y, uTime * 1.8) * inside;
+      // a ball of water is a lens: the world stands in it bent far over toward its rim
+      c = ebSee(c, normalize(mix(N, n, 0.45)), 1.1, mix(vec3(0.3, 0.6, 0.78), vec3(0.66, 0.88, 0.98), ndv), 0.03);
       c.a = min(1.0, c.a + 0.12 * (1.0 - ndv)) * vB.w;
       if (c.a < 0.02) discard;
       gl_FragColor = c;
       ${END}
     }`
-  return new Batch(scene, geo, material('eb-bend-orb', shared, vert, frag, { depthWrite: true, side: THREE.FrontSide }), max, ['iA', 'iB', 'iC'], 2.5)
+  return new Batch(scene, geo, material('eb-bend-orb', shared, vert, frag, { depthWrite: true, side: THREE.FrontSide, grab: true }), max, ['iA', 'iB', 'iC'], 2.5)
 }
 
 // ---- ice: cut crystals ------------------------------------------------------------------------------------------
 
 /**
- * A six-sided crystal, 1 high from its foot (y 0) to its tip, radius 1 at the foot, and a blunt end below the ground.
- * `aEdge` counts up from 0 at the edges that run up it, for the pale rims (the edges round it stay plain, or a row of
- * crystals shows a belt).
+ * A six-sided crystal with its edges bevelled (twelve faces round, two more rows of them up to the tip), 1 high from its foot (y 0) to its tip, radius 1 at the foot, and a blunt end below the ground.
+ * `aEdge` counts up from 0 at a pale rim: the middle of each narrow face (where two rims met there would be two lines),
+ * the edges of the point. The edges round it stay plain, or a row of crystals shows a belt.
  */
 function crystalGeometry(): THREE.BufferGeometry {
   const rnd = mulberry(77)
-  const sides = 6
+  const sides = 12
+  // each corner of the hexagon cut off by a narrow face
+  const turn = (i: number): number => ((i >> 1) / 6) * Math.PI * 2 + (i % 2 ? 0.13 : -0.13)
+  const wob = Array.from({ length: 6 }, () => [(rnd() - 0.5) * 0.35, rnd() - 0.5, rnd() - 0.5])
   const ring = (y: number, r: number, jit: number): THREE.Vector3[] => Array.from({ length: sides }, (_, i) => {
-    const a = (i / sides) * Math.PI * 2 + (rnd() - 0.5) * 0.35
-    const k = r * (1 + (rnd() - 0.5) * jit)
-    return new THREE.Vector3(Math.cos(a) * k, y + (rnd() - 0.5) * jit * 0.18, Math.sin(a) * k)
+    const w = wob[i >> 1]
+    const a = turn(i) + w[0]
+    const k = r * (1 + w[1] * jit)
+    return new THREE.Vector3(Math.cos(a) * k, y + w[2] * jit * 0.18, Math.sin(a) * k)
   })
   const foot = ring(-0.02, 1, 0.25)
-  const mid = foot.map((p) => new THREE.Vector3(p.x * (0.86 + rnd() * 0.12), 0.52 + rnd() * 0.16, p.z * (0.86 + rnd() * 0.12)))
-  const top = foot.map((p, i) => new THREE.Vector3(p.x * 0.46 + 0.1, 0.8 + (i % 2) * 0.05 + rnd() * 0.05, p.z * 0.46))
+  const at = Array.from({ length: 6 }, () => [0.86 + rnd() * 0.12, rnd(), rnd()])
+  const mid = foot.map((p, i) => new THREE.Vector3(p.x * at[i >> 1][0], 0.5 + at[i >> 1][1] * 0.18, p.z * at[i >> 1][0]))
+  // the point is cut in long uneven faces: every other corner lets go of the sides lower down
+  const top = foot.map((p, i) => {
+    const o = at[i >> 1]
+    const k = (i >> 1) % 2 ? 0.5 : 0.4
+    return new THREE.Vector3(p.x * k + 0.1, 0.78 + ((i >> 1) % 2) * 0.07 + o[2] * 0.05, p.z * k)
+  })
   const tip = new THREE.Vector3(0.14, 1, 0.05)
   const end = new THREE.Vector3(0, -0.16, 0)
   const pos: number[] = []
@@ -786,16 +712,18 @@ function crystalGeometry(): THREE.BufferGeometry {
     pos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z)
     edge.push(...ea, ...eb, ...ec)
   }
-  const quad = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3): void => {
-    // each number is 0 along one upright edge; the others do not count (their numbers stay 1)
-    tri(a, c, b, [1, 1, 1], [0, 1, 1], [0, 1, 1])
-    tri(a, d, c, [1, 0, 1], [1, 0, 1], [1, 1, 1])
+  const quad = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3, narrow: boolean): void => {
+    const e = narrow ? 0.05 : 1
+    tri(a, c, b, [e, 1, 1], [e, 1, 1], [e, 1, 1])
+    tri(a, d, c, [e, 1, 1], [e, 1, 1], [e, 1, 1])
   }
   for (let i = 0; i < sides; i++) {
     const j = (i + 1) % sides
-    quad(foot[i], foot[j], mid[j], mid[i])
-    quad(mid[i], mid[j], top[j], top[i])
-    tri(top[i], tip, top[j], [1, 1, 0], [0, 1, 0], [0, 1, 1])
+    const narrow = i % 2 === 0
+    quad(foot[i], foot[j], mid[j], mid[i], narrow)
+    quad(mid[i], mid[j], top[j], top[i], narrow)
+    if (narrow) tri(top[i], tip, top[j], [0.05, 1, 1], [0.05, 1, 1], [0.05, 1, 1])
+    else tri(top[i], tip, top[j], [1, 1, 1], [1, 1, 1], [1, 1, 1])
     tri(foot[i], foot[j], end, [1, 1, 1], [1, 1, 1], [1, 1, 1])
   }
   const geo = new THREE.BufferGeometry()
@@ -876,20 +804,29 @@ export function iceMesh(scene: THREE.Scene, shared: WaterShared, max: number): I
       body = mix(body, white * 0.9, clamp(d1.b * (0.6 + 0.3 * hurt) + (1.0 - smoothstep(0.0, 0.12, d1.g)) * 0.35, 0.0, 1.0));
       // frost: on the rims, on the tips, and all over while it is young
       float e = min(min(vE.x, vE.y), vE.z);
-      float rim = 1.0 - smoothstep(0.0, 0.05 + 0.22 * t0.b, e);
+      float rim = 1.0 - smoothstep(0.0, 0.03 + 0.16 * t0.b, e);
       float frost = clamp(rim * (0.55 + 0.45 * vL.x) + smoothstep(0.62, 1.05, vH + (t0.b - 0.5) * 0.35) * 0.5 + vL.x * (0.2 + 0.7 * t0.b), 0.0, 1.0);
       vec3 col = mix(body, white, max(frost * 0.86, outer * 0.95));
       vec3 r = reflect(-v, n);
       float fres = 0.04 + 0.96 * pow(1.0 - ndv, 4.0);
       col = mix(col, ebSky(r), fres * 0.8 * (1.0 - frost * 0.6));
+      // a cold bright line where a face turns away from the eye, faintly coloured like the edge of cut glass
+      float edge = pow(1.0 - ndv, 3.0);
+      col += (vec3(0.18, 0.42, 0.55) + 0.1 * sin(vec3(0.0, 2.1, 4.2) + ndv * 16.0 + vL.w * 5.0)) * edge * (0.35 + 0.65 * sun) * (1.0 - 0.5 * frost);
       // the sun breaks up on the skin into sparks (a face as flat as a mirror would go white all at once)
       float g = max(dot(normalize(r + (a * (t0.x - 0.5) + b * (t0.y - 0.5)) * 0.42), uSunW), 0.0);
       col += uSunCol * (pow(g, 260.0) * 5.0 * smoothstep(0.25, 0.6, t0.a) + pow(g, 26.0) * 0.22);
+      // grains of frost and tiny flaws flash one by one as you move past them
+      vec4 gr = texture2D(uNoise, p * 5.7 + s * 0.05);
+      col += uSunCol * smoothstep(0.8, 0.95, gr.a) * pow(max(dot(normalize(n + a * (gr.x - 0.5) * 2.4 + b * (gr.y - 0.5) * 2.4), normalize(uSunW + v)), 0.0), 60.0) * 2.2;
       // thin at the tip, thick at the foot; the cut edges always stand out
       float cover = clamp(vL.z * mix(1.05, 0.72, vH) + frost * 0.38 + outer * 0.4 + fres * 0.4 + rim * 0.2, 0.0, 1.0);
       // the player behind it shows through clearly (see-through.ts, the same line from the lens to their chest)
       vec3 ab = uSeeB - uSeeA;
       float st = clamp(dot(vW - uSeeA, ab) / max(dot(ab, ab), 1e-4), 0.0, 1.0);
+      vec4 c = ebSee(vec4(col, cover * (1.0 - 0.24 * uGrabAt.x * (1.0 - frost))), normalize(n + (a * (t0.x - 0.5) + b * (t0.y - 0.5)) * 0.5), 0.42, vec3(0.42, 0.72, 0.95), 0.14);
+      col = c.rgb;
+      cover = c.a;
       cover *= 1.0 - 0.75 * uSeeOn * (1.0 - smoothstep(0.7, 1.25, length(vW - uSeeA - ab * st))) * (1.0 - smoothstep(0.78, 0.86, st));
       gl_FragColor = vec4(col, cover);
       ${END}
@@ -898,7 +835,7 @@ export function iceMesh(scene: THREE.Scene, shared: WaterShared, max: number): I
   const look = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4)
   look.setUsage(THREE.DynamicDrawUsage)
   geo.setAttribute('iLook', look)
-  const mesh = new THREE.InstancedMesh(geo, material('eb-bend-ice', shared, vert, frag, { depthWrite: true, side: THREE.FrontSide }), max)
+  const mesh = new THREE.InstancedMesh(geo, material('eb-bend-ice', shared, vert, frag, { depthWrite: true, side: THREE.FrontSide, grab: true }), max)
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
   mesh.frustumCulled = false
   mesh.castShadow = true
@@ -911,7 +848,8 @@ export function iceMesh(scene: THREE.Scene, shared: WaterShared, max: number): I
 
 // ---- specks: drops, spray, mist ---------------------------------------------------------------------------------
 
-export const SPECK = { drop: 0, spray: 1, mist: 2 } as const
+/** `vapour`: the cold breath that ice pours out: it sinks, creeps over the ground and curls. */
+export const SPECK = { drop: 0, spray: 1, mist: 2, vapour: 3 } as const
 
 /**
  * Loose water in the air. Each speck is written once, when it is thrown; the graphics card works out where it is from
@@ -961,14 +899,19 @@ export class Specks {
         float kind = iC.z;
         bool drop = kind < 0.5;
         bool spray = kind > 0.5 && kind < 1.5;
+        bool cold = kind > 2.5;
         // the air slows a drop a little, spray a lot; mist hangs
-        float drag = drop ? 0.5 : spray ? 2.6 : 2.2;
-        float fall = drop ? 13.0 : spray ? 7.0 : 0.25;
+        float drag = drop ? 0.5 : spray ? 2.6 : cold ? 0.9 : 2.2;
+        float fall = drop ? 13.0 : spray ? 7.0 : cold ? 0.9 : 0.25;
         float g = exp(-drag * t);
         float e = (1.0 - g) / drag;
         float sink = fall * (t - e) / drag;
         vec3 p = iA.xyz + iB.xyz * e;
         p.y -= sink;
+        if (cold) {
+          p.y = max(p.y, iC.y + iC.x * 0.2);
+          p.xz += vec2(sin(iC.w * 40.0 + t * 1.3), cos(iC.w * 31.0 + t * 1.1)) * 0.16 * t;
+        }
         vec3 vel = iB.xyz * g;
         vel.y -= fall * e;
         vec4 mv = viewMatrix * vec4(p, 1.0);
@@ -994,7 +937,7 @@ export class Specks {
         } else {
           // a drop is as long as the way it goes while the eye is open; mist lies in low banks
           dir = drop ? go : vec2(0.0, 1.0);
-          float tall = drop ? size + sp * 0.02 : size * 0.8;
+          float tall = drop ? size + sp * 0.02 : cold ? size * 0.55 : size * 0.8;
           mv.xy += dir * position.y * tall;
           high += dir.y * position.y * tall;
         }
@@ -1042,6 +985,12 @@ export class Specks {
           vec4 t = texture2D(uNoise, vQ * vec2(0.34, 0.16) + vS.z * 5.0 + vS.y * 0.08);
           a = smoothstep(0.0, 0.9, 1.0 - d - (t.b - 0.3) * 1.1 - (t.a - 0.3) * 0.4) * 0.36 * smoothstep(0.0, 0.12, vS.y) * (1.0 - smoothstep(0.35, 1.0, vS.y));
           col = ebWhite(0.55 + 0.35 * smoothstep(-0.7, 0.7, vQ.y));
+          if (vS.x > 2.5) {
+            // thinner than mist, bluer, drawn out in wisps that slide over one another
+            float wisp = texture2D(uNoise, vQ * vec2(0.5, 0.3) - vec2(vS.y * 0.35, 0.0) + vS.z * 3.0).b;
+            a *= 1.9 * smoothstep(0.2, 0.7, wisp);
+            col *= vec3(0.9, 1.0, 1.06);
+          }
         }
         a *= vS.w * (vS.x < 0.5 ? 1.0 : clamp(vUp, 0.0, 1.0));
         if (a < 0.01) discard;
@@ -1141,6 +1090,10 @@ export function patchMesh(scene: THREE.Scene, shared: WaterShared, max: number):
         // what a body of water in the air keeps the sun off, a little green light left in it
         a = (1.0 - smoothstep(0.3, 1.0, d + (t.b - 0.5) * 0.25)) * vL.x;
         col = vec3(0.012, 0.04, 0.034);
+        // and the sun it lets through, gathered into a moving net of light on the ground
+        float net = ebCaustic(vW.xz * 1.5, uTime * 2.2) * (1.0 - smoothstep(0.35, 0.95, d));
+        col += uSunCol * vec3(0.5, 0.85, 0.75) * net * 0.7;
+        a = max(a, net * 0.62 * min(1.0, vL.x * 2.2));
       }
       if (a < 0.01) discard;
       gl_FragColor = vec4(col, min(0.92, a));

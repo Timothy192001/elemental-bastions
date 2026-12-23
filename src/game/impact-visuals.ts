@@ -9,6 +9,7 @@
 import * as THREE from 'three'
 import { BLAST_SIZE, blastAt, powerBoost, type BlastLook, type PowerEl } from './move-power.ts'
 import { surfaceAt } from './terrain.ts'
+import { FLOW_GLSL, OVER_AND_GLOW, noiseUniform } from './element-glsl.ts'
 
 const POOL = 10
 
@@ -36,12 +37,23 @@ const NOISE = /* glsl */ `
 const VERT = /* glsl */ `
   varying vec2 vUv;
   varying float vFace;
+  varying vec3 vP;
+  uniform float uPart;
+  uniform float uEl;
+  uniform float uSize;
   void main() {
     vUv = uv;
+    vP = position;
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
     vec3 n = normalize(normalMatrix * normal);
     vFace = abs(dot(n, normalize(-mv.xyz)));
     gl_Position = projectionMatrix * mv;
+    if (uPart < 0.5 && (uEl < 0.5 || uEl > 2.5)) {
+      // the ring is flat and the ground is not: it counts as a little nearer, so a rise does not cut it off
+      mv.xyz *= 1.0 - min(0.5, (0.25 + uSize * 0.12) / length(mv.xyz));
+      vec4 near = projectionMatrix * mv;
+      gl_Position.z = near.z / near.w * gl_Position.w;
+    }
   }`
 
 // uPart: 0 ring, 1 column, 2 flash
@@ -57,8 +69,84 @@ const FRAG = /* glsl */ `
   uniform vec3 uEdge;
   varying vec2 vUv;
   varying float vFace;
+  varying vec3 vP;
   ${NOISE}
+  ${FLOW_GLSL}
+
+  // fire and air are laid over what is behind them and glow on top of that (see OVER_AND_GLOW)
+  void fireBlast() {
+    float t = uTime, seed = uSeed * 0.137, left = clamp(uAlpha / 1.15, 0.0, 1.0);
+    float a, k;
+    if (uPart < 0.5) {
+      // the ground catches: a ragged front that runs out, tongues of it blown outward behind
+      vec2 p = vUv * 2.0 - 1.0;
+      float d = length(p), ang = atan(p.y, p.x) * 0.159155;
+      float n = ebNoise(vec2(ang * 3.0 + seed, d * 0.5 - t * 0.9)).r;
+      float n2 = ebNoise(vec2(ang * 7.0 - seed, d * 0.42 - t * 1.1)).g;
+      float back = 0.94 - (n - 0.5) * 0.3 - d;
+      float body = smoothstep(0.0, 0.05, back) * smoothstep(uWidth * 1.7, 0.0, back + (n2 - 0.5) * 0.4);
+      a = body * smoothstep(0.0, 0.4, left);
+      k = 0.75 - back * 1.6 + (n2 - 0.5) * 0.7 - (1.0 - left) * 0.5;
+    } else if (uPart < 1.5) {
+      // a pillar of flame: it tears upward and is eaten away from the top, never simply fades
+      float y = vUv.y;
+      vec2 warp = ebNoise(vec2(vUv.x + seed, y * 0.4 - t * 0.7)).rg - 0.5;
+      float n = ebNoise(vec2(vUv.x + warp.x * 0.22, y * 0.6 - t * 1.25 + seed)).r;
+      float n2 = ebNoise(vec2(vUv.x * 2.0 + warp.y * 0.3, y * 1.1 - t * 2.0 - seed)).g;
+      float body = 0.72 + (n - 0.5) * 1.5 + (n2 - 0.5) * 0.4 - y * 0.95 - (1.0 - left) * 0.75;
+      a = smoothstep(0.0, 0.3, body) * smoothstep(0.0, 0.06, y) * smoothstep(0.0, 0.55, vFace + (n - 0.5) * 0.5);
+      k = body * 0.72 + (n2 - 0.5) * 0.55 + vFace * 0.12;
+    } else {
+      // the fireball: white where it is thickest, rolling orange, its skin torn to crimson
+      vec2 c = vP.xz * 0.2 + vP.yy * vec2(0.13, 0.21) + seed;
+      vec2 warp = ebNoise(c - t * 0.25).rg - 0.5;
+      float n = ebNoise(c * 1.5 + warp * 0.3 + vec2(0.0, -t * 0.6)).r;
+      float n2 = ebNoise(c * 3.1 - warp * 0.3).g;
+      float body = vFace * 1.05 + (n - 0.5) * 1.3 + (n2 - 0.5) * 0.4 - (1.0 - left) * 1.15;
+      a = smoothstep(0.05, 0.4, body);
+      k = body * 0.75 + 0.02;
+    }
+    a *= clamp(uAlpha * 3.0, 0.0, 1.0);
+    if (a < 0.01) discard;
+    gl_FragColor = vec4(ebFire(clamp(k, 0.0, 1.0)) * a, a * 0.88);
+  }
+
+  void airBlast() {
+    float t = uTime, seed = uSeed * 0.137;
+    float a, k, dust = 0.0;
+    if (uPart < 0.5) {
+      // pressed air: a hard white front, a shade of cool behind it, streaks blown outward
+      vec2 p = vUv * 2.0 - 1.0;
+      float d = length(p), ang = atan(p.y, p.x) * 0.159155;
+      float n = ebNoise(vec2(ang * 3.0 + seed, d * 0.4 - t * 0.6)).r;
+      float back = 0.96 - (n - 0.5) * 0.09 - d;
+      float cut = smoothstep(-0.01, 0.015, back);
+      float line = cut * smoothstep(uWidth * 0.5, 0.0, back);
+      float streak = smoothstep(0.6, 0.97, ebNoise(vec2(ang * 9.0 + seed, d * 0.35 - t * 0.9)).b) * cut * smoothstep(0.6, 0.05, back);
+      k = clamp(line + streak, 0.0, 1.0);
+      a = line * 0.95 + streak * 0.55 + cut * smoothstep(0.5, 0.0, back) * 0.3 * smoothstep(0.3, 0.8, n);
+    } else {
+      // a funnel: bands and lines wound round it, the ground it has picked up at its foot
+      float y = vUv.y;
+      float q = vUv.x - y * 1.1 + t * 1.5;
+      float band = smoothstep(0.4, 0.78, ebNoise(vec2(q, y * 0.2 + seed)).r);
+      float line = smoothstep(0.68, 0.96, ebNoise(vec2(q * 2.0, y * 0.25 - seed)).b);
+      float n = ebNoise(vec2(vUv.x, y * 0.4 - t * 0.5)).g;
+      float ends = smoothstep(0.0, 0.05, y) * (1.0 - smoothstep(0.45 + 0.4 * n, 1.0, y));
+      float rim = 1.0 - vFace;
+      k = clamp(line + band * 0.4, 0.0, 1.0);
+      // (the far side shows through the near one faintly, or the two weave a basket)
+      a = (line * 0.7 + band * 0.5 + rim * rim * 0.2) * ends * (gl_FrontFacing ? 1.0 : 0.3);
+      dust = smoothstep(0.4, 0.0, y) * 0.8;
+    }
+    a = clamp(a * uAlpha * 1.7, 0.0, 1.0);
+    if (a < 0.01) discard;
+    gl_FragColor = vec4(mix(ebWind(k), vec3(0.5, 0.42, 0.3) * (0.7 + 0.5 * k), dust) * a, a * 0.85);
+  }
+
   void main() {
+    if (uEl < 0.5) { fireBlast(); return; }
+    if (uEl > 2.5) { airBlast(); return; }
     float a = 0.0;
     float heat = 0.0;
     if (uPart < 0.5) {
@@ -73,18 +161,22 @@ const FRAG = /* glsl */ `
       a = band + fill;
       heat = band * (1.0 - smoothstep(0.6, 1.0, d - w));
     } else if (uPart < 1.5) {
-      // column: streaks racing up (fire, water), rolling dust (earth), slanted wind lines (air)
+      // column: streaks racing up (water), rolling dust (earth)
       // round the column the noise wraps (no seam): x and y of a circle, slid along by height and time
       float ang = vUv.x * 6.2832;
       float k = 1.1;
       float slide = vUv.y * 2.5 - uTime * 3.0;
-      if (uEl > 2.5) { ang += vUv.y * 2.4 - uTime * 5.0; k = 1.3; slide = vUv.y * 1.5; }
-      else if (uEl > 1.5) { k = 0.7; slide = vUv.y * 1.6 - uTime * 0.8; }
+      if (uEl > 1.5) { k = 0.7; slide = vUv.y * 1.6 - uTime * 0.8; }
       vec2 st = vec2(cos(ang), sin(ang)) * k + vec2(uSeed, slide);
       float n = ebF(st + vec2(slide * 0.7, 0.0));
-      float streak = uEl > 2.5 ? smoothstep(0.42, 0.72, ebF(st * 1.6 + vec2(0.0, slide))) : smoothstep(0.25, 0.85, n);
+      float streak = smoothstep(0.25, 0.85, n);
       float up = smoothstep(0.0, 0.12, vUv.y) * (1.0 - smoothstep(0.45 + n * 0.45, 1.0, vUv.y));
       float rim = uEl > 0.5 && uEl < 1.5 ? 0.55 + 0.45 * (1.0 - vFace) : 0.35 + 0.65 * vFace;
+      if (uEl > 1.5 && uEl < 2.5) {
+        // dust has no edge: it thins out to nothing at its sides, its foot and its torn top
+        rim = smoothstep(0.08, 0.8, vFace) * 0.8;
+        up = smoothstep(0.0, 0.35, vUv.y) * (1.0 - smoothstep(0.2 + n * 0.5, 0.55 + n * 0.45, vUv.y));
+      }
       a = streak * up * rim;
       heat = (1.0 - vUv.y) * streak;
     } else {
@@ -110,6 +202,8 @@ function partMaterial(el: PowerEl, part: number, width: number): THREE.ShaderMat
       uTime: { value: 0 },
       uWidth: { value: width },
       uSeed: { value: Math.random() * 50 },
+      uSize: { value: 1 },
+      uNoise: noiseUniform(),
       uCore: { value: new THREE.Color(core) },
       uBody: { value: new THREE.Color(body) },
       uEdge: { value: new THREE.Color(edge) },
@@ -121,6 +215,7 @@ function partMaterial(el: PowerEl, part: number, width: number): THREE.ShaderMat
     side: THREE.DoubleSide,
     // earth is dust: it hides what is behind it rather than glowing
     blending: el === 'earth' ? THREE.NormalBlending : THREE.AdditiveBlending,
+    ...(el === 'fire' || el === 'air' ? OVER_AND_GLOW : {}),
   })
 }
 
@@ -206,6 +301,7 @@ export class ImpactVisuals {
     const k = STRENGTH[b.el]
     b.ring.scale.setScalar(Math.max(0.01, l.ringR))
     b.ringM.uniforms.uAlpha.value = l.ringA * k
+    b.ringM.uniforms.uSize.value = l.ringR
     b.ring.visible = l.ringA > 0.003
     b.col.scale.set(Math.max(0.01, l.colR), Math.max(0.01, l.colH), Math.max(0.01, l.colR))
     b.col.rotation.y = l.spin

@@ -54,6 +54,8 @@ const MODE_DUST = 18
 const MODE_GRIT = 19
 // Air (MASTER_PLAN 6.4): a leaf that flutters down, swaying (normal-blend bus).
 const MODE_LEAF = 20
+// carried round and round a middle, rising and drifting out: embers over a fire, what a whirlwind picks up
+const MODE_SWIRL = 21
 
 const _flame: [number, number, number] = [0, 0, 0]
 
@@ -66,14 +68,15 @@ export interface FxOptions {
   near?: readonly [number, number]
 }
 
-// The particle atlas (element look pass, 11 Dec): 4 x 2 cells of 64 px drawn once at load. Alpha is the
+// The particle atlas (element look pass, 11 Dec): 4 x 3 cells of 64 px drawn once at load. Alpha is the
 // shape; the colour channels carry detail and shading that the shader multiplies in.
 //   0 soft round   1 / 2 billowing puffs (smoke, dust, mist)   3 flame tongue (tip up)
 //   4 streak (sparks, wind; turned along the particle's screen motion)   5 rock chip   6 leaf   7 droplet
-export const TILE = { soft: 0, puffA: 1, puffB: 2, flame: 3, streak: 4, chip: 5, leaf: 6, drop: 7 } as const
+// and a third row: 8 / 9 flames that fork and tear   10 a curling wisp of smoke   11 an ember, hot in a dull halo
+export const TILE = { soft: 0, puffA: 1, puffB: 2, flame: 3, streak: 4, chip: 5, leaf: 6, drop: 7, flameB: 8, flameC: 9, wisp: 10, ember: 11 } as const
 const CELL = 64
 const COLS = 4
-const ROWS = 2
+const ROWS = 3
 
 function hash2(x: number, y: number, s: number): number {
   const h = Math.sin(x * 127.1 + y * 311.7 + s * 74.7) * 43758.5453
@@ -167,6 +170,38 @@ function atlasCell(tile: number, u: number, v: number, seed: number): [number, n
       const shade = 0.7 + 0.2 * sstep(-0.3, 0.3, ly) + rib * 0.25
       return [Math.min(1, shade), a]
     }
+    case TILE.flameB:
+    case TILE.flameC: {
+      // two or three tongues out of one root, torn through where the air gets in
+      const three = tile === TILE.flameC
+      let a = 0, core = 0
+      for (let i = 0; i < (three ? 3 : 2); i++) {
+        const top = three ? [0.72, 0.97, 0.6][i] : [0.97, 0.7][i]
+        const lean = three ? [-0.2, 0.05, 0.24][i] : [-0.09, 0.2][i]
+        const h = v / top
+        if (h >= 1) continue
+        const mid = 0.5 + lean * h * h + (fbm(v * 4 + i * 5, 0.3, seed + 3, 3) - 0.5) * 0.3 * h
+        const w = 0.2 * Math.pow(1 - h, 0.6) * (0.75 + 0.5 * sstep(0, 0.35, h)) + 0.012
+        const d = Math.abs(u - mid) / w
+        a = Math.max(a, sstep(1.05, 0.35, d))
+        core = Math.max(core, sstep(0.8, 0, d) * sstep(0.95, 0.1, h))
+      }
+      const tear = sstep(0.3, 0.52, fbm(u * 5, v * 3.4, seed + 41, 4) + (0.42 - v) * 0.5)
+      return [0.4 + 0.6 * core, a * tear * sstep(0.0, 0.14, v)]
+    }
+    case TILE.wisp: {
+      // a thread of smoke that curls over on itself: a spiral arm with a frayed tail
+      const ang = Math.atan2(dy, dx) / (Math.PI * 2)
+      const n = fbm(u * 5, v * 5, seed + 9)
+      const turn = r * 1.35 - ang + (n - 0.5) * 0.55
+      const arm = Math.abs(turn - Math.round(turn)) * 2
+      const a = sstep(0.95, 0.15, arm) * sstep(1, 0.6, r) * (0.35 + 0.65 * n)
+      return [0.6 + 0.3 * n + 0.1 * sstep(-0.4, 0.4, dy), Math.min(1, a * 1.15)]
+    }
+    case TILE.ember: {
+      const a = Math.pow(Math.max(0, 1 - r), 3) * 0.55 + sstep(0.34, 0.16, r)
+      return [0.55 + 0.45 * sstep(0.4, 0.1, r), Math.min(1, a)]
+    }
     default: {
       // droplet: a clear bead, a bright rim and a sun glint high on one side
       const a = sstep(0.95, 0.75, r) * (0.55 + 0.45 * sstep(0.3, 0.9, r))
@@ -222,6 +257,7 @@ const SPIN_OF = new Float32Array(32)
   set(MODE_HIT_SPARK, TILE.streak)
   set(MODE_AIR_STREAK, TILE.streak)
   set(MODE_LEAF, TILE.leaf, 5)
+  set(MODE_SWIRL, TILE.ember)
   set(MODE_DROP, TILE.drop)
   set(MODE_WATER_UP, TILE.drop)
   set(MODE_WATER_DOWN, TILE.drop)
@@ -383,7 +419,7 @@ export class FxBus {
           gl_Position = projectionMatrix * mvPosition;
           float ang = aMisc.y;
           bool streak = tile > ${TILE.streak}.5 - 1.0 && tile < ${TILE.streak}.5;
-          bool flame = tile > ${TILE.flame}.5 - 1.0 && tile < ${TILE.flame}.5;
+          bool flame = (tile > ${TILE.flame}.5 - 1.0 && tile < ${TILE.flame}.5) || (tile > ${TILE.flameB}.5 - 1.0 && tile < ${TILE.flameC}.5);
           if (streak || flame) {
             // where the particle moves on screen
             vec4 ahead = projectionMatrix * (modelViewMatrix * vec4(position + aVel * 0.06, 1.0));
@@ -403,8 +439,8 @@ export class FxBus {
             }
           }
           vRot = vec2(cos(ang), sin(ang));
-          // flames overlap thickly in a jet: each gives less light, so the stream stays orange, not white
-          vGain = flame ? 0.7 : 1.0;
+          // a flame also hides what is behind it (see the blending below), so a stream of them stays orange, not white
+          vGain = flame ? 1.0 : 0.0;
           gl_PointSize = clamp(px, 2.0, uMaxPt);
         }
       `,
@@ -436,7 +472,12 @@ export class FxBus {
             vec3 col = vColor * (0.35 + 0.65 * tex.rgb) * mix(0.8, 1.06, clamp(0.5 + c.y * 1.4, 0.0, 1.0));
           #else
             // glows: the bright core runs a little hotter towards white
-            vec3 col = (vColor * tex.rgb + vec3(0.12) * tex.r * tex.r * vColor.r) * vGain;
+            vec3 col = vColor * tex.rgb + vec3(0.12) * tex.r * tex.r * vColor.r;
+            // light is only added; a flame is laid over what is behind it, or on a sunlit meadow it is a pale smear
+            // (hot down its middle, a shade further gone at its edges)
+            vec3 burn = mix(vColor * vec3(1.05, 0.5, 0.16), vColor * vec3(1.35, 1.2, 0.95), smoothstep(0.62, 1.0, tex.r));
+            gl_FragColor = vGain > 0.5 ? vec4(burn * a, a * 0.82) : vec4(col * a * a, 0.0);
+            return;
           #endif
           gl_FragColor = vec4(col * a, a);
         }
@@ -445,7 +486,9 @@ export class FxBus {
       depthWrite: false,
       depthTest: true,
       // the shader writes colour already multiplied by alpha
-      blending: lit ? THREE.NormalBlending : THREE.AdditiveBlending,
+      blending: lit ? THREE.NormalBlending : THREE.CustomBlending,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneMinusSrcAlphaFactor,
       premultipliedAlpha: lit,
     })
 
@@ -529,8 +572,10 @@ export class FxBus {
     this.alphas[idx] = 0.85
     let tile = TILE_OF[pMode]
     if (tile === TILE.puffA && (idx & 1) === 1) tile = TILE.puffB
-    this.misc[idx * 2] = tile
+    if (pMode === MODE_SMOKE && idx % 3 === 0) tile = TILE.wisp
     const flame = tile === TILE.flame
+    if (flame && idx % 3) tile = idx % 3 === 1 ? TILE.flameB : TILE.flameC
+    this.misc[idx * 2] = tile
     // flames stand nearly upright and sway; everything else starts at any angle
     this.rot[idx] = flame ? (Math.random() - 0.5) * 0.5 : Math.random() * Math.PI * 2
     this.spin[idx] = SPIN_OF[pMode] * (Math.random() < 0.5 ? -1 : 1) * (0.6 + Math.random() * 0.8)
@@ -910,12 +955,26 @@ export class FxBus {
     this.spawnOne(MODE_FLAME, x, y, z, vx, vy, vz, life, size * POWER.fire.size, 0xfff0c0, Math.random() * 6.28, start, 1)
   }
 
-  /** A bright spark that falls and bounces on the ground. */
-  spark(x: number, y: number, z: number, vx: number, vy: number, vz: number, floor: number): void {
+  /** A bright spark that falls and bounces on the ground (`hex`: not a warm one). */
+  spark(x: number, y: number, z: number, vx: number, vy: number, vz: number, floor: number, hex?: number): void {
     this.groundY = 0
     this.nextFloor = floor
-    this.spawnOne(MODE_SPARK, x, y, z, vx, vy, vz, 0.35 + Math.random() * 0.35, 4.5 + Math.random() * 3.5, Math.random() < 0.5 ? 0xfff4d0 : 0xffc050)
+    this.spawnOne(MODE_SPARK, x, y, z, vx, vy, vz, 0.35 + Math.random() * 0.35, 4.5 + Math.random() * 3.5, hex ?? (Math.random() < 0.5 ? 0xfff4d0 : 0xffc050))
     this.nextFloor = null
+  }
+
+  /** Something carried round (cx, cz) from where it is, `spin` rad/s, drifting out at `out` m/s and rising at `rise`:
+   *  an ember (glowing bus), or grit, dust or a leaf in a whirlwind (normal bus). */
+  swirl(what: 'ember' | 'grit' | 'dust' | 'leaf', x: number, y: number, z: number, cx: number, cz: number, spin: number, out: number, rise: number, life: number, size: number, hex?: number): void {
+    this.groundY = 0
+    const c = hex ?? (Math.random() < 0.4 ? 0xffb040 : 0xff5a14)
+    this.spawnOne(MODE_SWIRL, x, y, z, spin, rise, out, life, size, c, Math.random() * 6.28, cx, cz)
+    const i = (this.cursor + this.n - 1) % this.n
+    this.misc[i * 2] = what === 'ember' ? TILE.ember : what === 'grit' ? TILE.chip : what === 'leaf' ? TILE.leaf : TILE.puffA
+    this.spin[i] = what === 'ember' ? 0 : what === 'dust' ? 0.8 : 7
+    // dust swells as it goes and is thinner than what is solid
+    this.floor[i] = y - 1
+    this.phase[i] = what === 'dust' ? -1 : Math.random() * 6.28
   }
 
   /** An ember that falls with gravity and drifts, glowing out where it lands. */
@@ -1117,6 +1176,19 @@ export class FxBus {
         this.phase[i] += step * 22
         this.sizes[i] = baseSz * (0.7 + 0.3 * Math.abs(Math.sin(this.phase[i])))
         this.alphas[i] = fade * 0.92
+      } else if (m === MODE_SWIRL) {
+        // (vx: turn, vz: outward speed, dirX / dirZ: the middle it goes round)
+        const ox = px - this.dirX[i], oz = pz - this.dirZ[i]
+        const r0 = Math.hypot(ox, oz) || 0.01
+        const r1 = r0 + this.vz[i] * step
+        const c = Math.cos(this.vx[i] * step), s = Math.sin(this.vx[i] * step)
+        px = this.dirX[i] + ((ox * c + oz * s) * r1) / r0
+        pz = this.dirZ[i] + ((oz * c - ox * s) * r1) / r0
+        py += this.vy[i] * step
+        const dust = this.phase[i] < 0
+        if (!dust) this.phase[i] += step * 15
+        this.sizes[i] = baseSz * (dust ? 0.8 + ageNorm * 1.2 : 1 - ageNorm * 0.4)
+        this.alphas[i] = fade * Math.min(1, ageNorm * 10) * (dust ? 0.4 : 0.8 + 0.2 * Math.sin(this.phase[i]))
       } else if (m === MODE_FLAME) {
         // rises and slows, licking side to side; colour runs down the flame ramp (fire-fx.ts)
         this.phase[i] += step * 11
@@ -1285,7 +1357,7 @@ export class FxBus {
       this.vel[i3] = this.vx[i]
       this.vel[i3 + 1] = this.vy[i]
       this.vel[i3 + 2] = this.vz[i]
-      if (this.misc[i * 2] === TILE.flame) {
+      if (m === MODE_FLAME) {
         // a flame tongue sways about upright, and leans the way it is blown
         this.misc[i * 2 + 1] = this.rot[i] * 0.6 + Math.sin(this.phase[i] * 0.7) * 0.18
       } else if (this.spin[i] !== 0) {

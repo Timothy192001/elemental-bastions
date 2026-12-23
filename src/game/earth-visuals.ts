@@ -2,14 +2,16 @@
 // bounce and sink away; the ring of rock spikes from the combo's ground slam; cracks and craters on the
 // ground that fade; dust that rolls out low and settles. The numbers are in earth-fx.ts; game.ts says when.
 //
-// Particles (dust, grit) go to the normal-blend FxBus `dust`, so they read as solid, not glowing.
+// Dust and pebbles are earth-debris.ts, the broken ground ground-fracture.ts, the stone's fine detail stone-shade.ts.
 import { powerCount } from './move-power.ts'
 import * as THREE from 'three'
 import type { FxBus } from './fx.ts'
-import { GroundDecals } from './ground-decals.ts'
-import { EARTH, bounce, chunkScale, dustFromGround, gritFromGround, rockTint, markAlpha, share, spikeHeight, spikeLife, spikeOpen, spikeSpot, type EarthTier } from './earth-fx.ts'
+import { EARTH, bounce, chunkScale, dustFromGround, gritFromGround, rockTint, share, spikeHeight, spikeLife, spikeOpen, spikeSpot, type EarthTier } from './earth-fx.ts'
 import { constructOn, tall, wide } from './construct-look.ts'
 import { surfaceAt } from './terrain.ts'
+import { STONE_PARS, STONE_SHADE, stoneMineral } from './stone-shade.ts'
+import { EarthDebris } from './earth-debris.ts'
+import { GroundFractures } from './ground-fracture.ts'
 import { ROCK_LOOK, chunkShape, creaseNormals, faceUvs, rockShade, spikeSoil } from './rock-look.ts'
 
 // The scanned rock texture (public/textures/rock_boulder_dry_*, CC0, see public/textures/LICENSE.txt), shared
@@ -46,13 +48,29 @@ export function patchRock(mat: THREE.MeshStandardMaterial): void {
   const L = ROCK_LOOK
   mat.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 aRock;\nvarying vec3 vRock;\nvarying vec3 vRockP;\nvarying vec3 vRockN;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRock = aRock;\nvRockP = position;\nvRockN = normal;')
+      .replace('#include <common>', '#include <common>\nattribute vec3 aRock;\nvarying vec3 vRock;\nvarying vec3 vRockP;\nvarying vec3 vRockN;\nvarying vec3 vRockM;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+vRock = aRock;
+vRockP = position;\nvRockN = normal;
+        // the same place in metres, so beds and fractures keep their size on a pebble and on a wall
+        vec3 ebS = vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz));
+        #ifdef USE_INSTANCING
+        ebS *= vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+        #endif
+        vRockM = position * ebS;`)
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vRock;\nvarying vec3 vRockP;\nvarying vec3 vRockN;')
+      .replace('#include <common>', `#include <common>
+varying vec3 vRock;
+varying vec3 vRockP;
+varying vec3 vRockN;
+varying vec3 vRockM;
+${STONE_PARS}`)
       .replace(
         '#include <map_fragment>',
-        `{
+        `float ebSoil;
+        float ebNear = ebStoneNear(vRockM);
+        vec4 ebSt;
+        {
           vec3 rw = pow(abs(vRockN) + 1e-3, vec3(4.0));
           rw /= rw.x + rw.y + rw.z;
           vec3 rp = vRockP * ${g3(L.triScale)};
@@ -62,15 +80,27 @@ export function patchRock(mat: THREE.MeshStandardMaterial): void {
           diffuseColor.rgb *= 1.0 + ${g3(L.toneSwing)} * tone * vec3(1.0, 0.94, 0.86);
           diffuseColor.rgb *= 1.0 - ${g3(L.hollowDark)} * vRock.x;
           diffuseColor.rgb *= 1.0 + ${g3(L.freshLift)} * vRock.y;
+          // beds, fractures and quartz (stone-shade.ts)
+          ebSt = ebStone(vRockM, vRockN, dot(rc.rgb, vec3(0.333)));
+          diffuseColor.rgb *= 1.0 + ${g3(STONE_SHADE.bedTone)} * ebSt.w;
+          diffuseColor.rgb *= 1.0 - 0.62 * ebSt.z * ebNear;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.4, 0.37), ebSt.y * 0.6 * ebNear);
           // soil: patchy, thickest in the stone's own dark grain
           float soil = clamp(vRock.z * (1.25 - dot(rc.rgb, vec3(0.6))) * 1.2, 0.0, 1.0);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${L.soil.map(g3).join(', ')}), soil);
+          ebSoil = soil;
         }`,
       )
       .replace(
         'vec3 normal = normalize( vNormal );',
         'float ebNl = length( vNormal );\n\tvec3 normal = ebNl > 1e-5 ? vNormal / ebNl : normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) );',
       )
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, ${g3(STONE_SHADE.quartz)}, ebSt.y * ebNear * (1.0 - ebSoil));`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        normal = ebTilt(normal, -vViewPosition, ebSt.x * ebNear * (1.0 - 0.7 * ebSoil));`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        ${stoneMineral('ebSt.y', 'vRockM', 'ebNear * (1.0 - ebSoil)')}`)
   }
   mat.customProgramCacheKey = () => 'eb-rock'
 }
@@ -78,9 +108,10 @@ export function patchRock(mat: THREE.MeshStandardMaterial): void {
 /**
  * A broken rock (element look pass, 11 Dec): an icosahedron pushed out by smooth 3D noise, then cut by
  * three to five planes so it has the flat split faces of real rubble. Fixed seed per shape. Small rocks
- * (under 0.3 m, drawn by the hundred) stay at the coarse mesh; bigger ones get four times the faces.
+ * (under 0.3 m, drawn by the hundred) stay at the coarse mesh; bigger ones get more faces, boulders and
+ * wall blocks most (their ledges and hollows show in the outline). Instanced rocks ask for less.
  */
-export function rockGeometry(radius: number, seed = 1, detail = radius < 0.3 ? 1 : 2): THREE.BufferGeometry {
+export function rockGeometry(radius: number, seed = 1, detail = radius < 0.3 ? 1 : radius < 0.85 ? 2 : 3): THREE.BufferGeometry {
   const geo = new THREE.IcosahedronGeometry(1, detail)
   const pos = geo.attributes.position as THREE.BufferAttribute
   let s = seed * 9301 + 49297
@@ -150,73 +181,6 @@ function finishRock(geo: THREE.BufferGeometry, shade: Float32Array): void {
   geo.computeBoundingSphere()
 }
 
-// Crack (left cell) and crater (right cell), drawn in the alpha channel; GroundDecals darkens by it.
-function markAtlas(): THREE.CanvasTexture {
-  const c = document.createElement('canvas')
-  c.width = 256
-  c.height = 128
-  const g = c.getContext('2d') as CanvasRenderingContext2D
-  let seed = 23
-  const rnd = () => {
-    seed = (seed * 16807) % 2147483647
-    return seed / 2147483647
-  }
-  g.lineCap = 'round'
-  g.strokeStyle = 'rgba(255,255,255,1)'
-  // crack: jagged lines branching out from the middle
-  const branch = (x: number, y: number, a: number, len: number, w: number, depth: number) => {
-    let px = x
-    let py = y
-    g.lineWidth = w
-    g.beginPath()
-    g.moveTo(px, py)
-    const steps = 6
-    for (let i = 0; i < steps; i++) {
-      a += (rnd() - 0.5) * 0.9
-      px += Math.cos(a) * (len / steps)
-      py += Math.sin(a) * (len / steps)
-      g.lineTo(px, py)
-      if (depth > 0 && rnd() < 0.3) branch(px, py, a + (rnd() < 0.5 ? 0.9 : -0.9), len * 0.45, w * 0.6, depth - 1)
-    }
-    g.stroke()
-  }
-  for (let i = 0; i < 6; i++) branch(64, 64, (i / 6) * Math.PI * 2 + rnd() * 0.5, 34 + rnd() * 22, 3.2, 2)
-  const hole = g.createRadialGradient(64, 64, 0, 64, 64, 12)
-  hole.addColorStop(0, 'rgba(255,255,255,0.9)')
-  hole.addColorStop(1, 'rgba(255,255,255,0)')
-  g.fillStyle = hole
-  g.fillRect(40, 40, 48, 48)
-  // crater: a dark middle, a pale gap, a dark broken rim with thrown dirt round it
-  const cx = 192
-  const crater = g.createRadialGradient(cx, 64, 0, cx, 64, 44)
-  crater.addColorStop(0, 'rgba(255,255,255,0.95)')
-  crater.addColorStop(0.55, 'rgba(255,255,255,0.75)')
-  crater.addColorStop(0.75, 'rgba(255,255,255,0.35)')
-  crater.addColorStop(0.88, 'rgba(255,255,255,0.8)')
-  crater.addColorStop(1, 'rgba(255,255,255,0)')
-  g.fillStyle = crater
-  g.beginPath()
-  g.arc(cx, 64, 44, 0, Math.PI * 2)
-  g.fill()
-  for (let i = 0; i < 40; i++) {
-    const a = rnd() * Math.PI * 2
-    const d = 40 + rnd() * 20
-    g.fillStyle = `rgba(255,255,255,${0.3 + rnd() * 0.5})`
-    g.beginPath()
-    g.arc(cx + Math.cos(a) * d, 64 + Math.sin(a) * d, 1.5 + rnd() * 3.5, 0, Math.PI * 2)
-    g.fill()
-  }
-  for (let i = 0; i < 5; i++) {
-    g.save()
-    g.translate(cx, 64)
-    branch(0, 0, rnd() * Math.PI * 2, 50, 2.2, 1)
-    g.restore()
-  }
-  const tex = new THREE.CanvasTexture(c)
-  tex.colorSpace = THREE.SRGBColorSpace
-  return tex
-}
-
 interface Chunk {
   x: number
   y: number
@@ -258,7 +222,9 @@ const MAX_RINGS = EARTH.rings
 export class EarthVisuals {
   private tier: EarthTier = 'medium'
   private time = 0
-  private readonly marks: GroundDecals
+  private readonly marks: GroundFractures
+  /** dust and pebbles, moved on the graphics card (earth-debris.ts) */
+  private readonly debris: EarthDebris
   private readonly chunkMesh: THREE.InstancedMesh
   private readonly tintCol = new THREE.Color()
   private readonly chunks: Chunk[] = []
@@ -276,10 +242,11 @@ export class EarthVisuals {
   /** Counts for the test hook. */
   readonly made = { chunks: 0, spikes: 0, cracks: 0, craters: 0, dust: 0 }
 
-  constructor(scene: THREE.Scene, private readonly dust: FxBus) {
-    this.marks = new GroundDecals(scene, EARTH.mark.max, markAtlas(), { strength: 0.62, key: 'eb-earth-mark' })
+  constructor(scene: THREE.Scene, _bus: FxBus) {
+    this.marks = new GroundFractures(scene, EARTH.mark.max)
+    this.debris = new EarthDebris(scene)
     const most = Math.max(EARTH.chunks.low, EARTH.chunks.medium, EARTH.chunks.high)
-    this.chunkMesh = new THREE.InstancedMesh(rockGeometry(1, 3), rockMaterial(), most)
+    this.chunkMesh = new THREE.InstancedMesh(rockGeometry(1, 3, 2), rockMaterial(), most)
     this.chunkMesh.castShadow = true
     // per-chunk colour from the start (white), so the program never changes when the first tint arrives
     for (let i = 0; i < most; i++) this.chunkMesh.setColorAt(i, this.tintCol.setHex(0xffffff))
@@ -301,6 +268,7 @@ export class EarthVisuals {
   setTier(tier: EarthTier): void {
     this.tier = tier
     this.marks.setTier(tier)
+    this.debris.setTier(tier)
   }
 
   /** How many of a burst to draw on this tier. */
@@ -313,6 +281,7 @@ export class EarthVisuals {
     this.chunks.length = 0
     this.rings.length = 0
     this.marks.clear()
+    this.debris.clear()
     this.m4.makeScale(0, 0, 0)
     for (const mesh of [this.chunkMesh, this.spikeMesh]) {
       for (let i = 0; i < mesh.count; i++) mesh.setMatrixAt(i, this.m4)
@@ -326,13 +295,13 @@ export class EarthVisuals {
 
   /** A crack in the ground `size` m across, its long side along `yaw`. */
   crack(x: number, z: number, size: number, yaw: number): void {
-    this.marks.add(x, z, size, 0, this.time, size * 1.25, yaw)
+    this.marks.add(x, z, size * 1.25, 0, this.time, this.groundTint(x, z), size * 1.6, yaw)
     this.made.cracks++
   }
 
   /** A crater `size` m across. */
   crater(x: number, z: number, size: number): void {
-    this.marks.add(x, z, size, 1, this.time)
+    this.marks.add(x, z, size * 1.3, 1, this.time, this.groundTint(x, z))
     this.made.craters++
   }
 
@@ -350,8 +319,8 @@ export class EarthVisuals {
     for (let i = 0; i < k; i++) {
       const a = Math.random() * Math.PI * 2
       const sp = reach * (1.2 + Math.random() * 1.6)
-      this.dust.dust(x + Math.cos(a) * 0.3, g + 0.2 + Math.random() * 0.4, z + Math.sin(a) * 0.3, Math.cos(a) * sp, 0.4 + Math.random() * 1.2, Math.sin(a) * sp,
-        1.4 + Math.random() * 1.2, (26 + Math.random() * 22) * size, col, g)
+      this.debris.dust(x + Math.cos(a) * 0.3, g + 0.2 + Math.random() * 0.4, z + Math.sin(a) * 0.3, Math.cos(a) * sp, 0.5 + Math.random() * 1.6, Math.sin(a) * sp,
+        1.5 + Math.random() * 1.4, (26 + Math.random() * 22) * size, col, g)
     }
     this.made.dust += k
   }
@@ -359,18 +328,24 @@ export class EarthVisuals {
   /** One dust puff (a trail, a kick off a foot or a blade). */
   puff(x: number, y: number, z: number, vx: number, vy: number, vz: number, size = 1): void {
     const g = surfaceAt(x, z)
-    this.dust.dust(x, y, z, vx, vy, vz, 1 + Math.random() * 0.8, (18 + Math.random() * 14) * size, dustFromGround(this.groundTint(x, z)), g)
+    this.cloud(x, y, z, vx, vy, vz, 1 + Math.random() * 0.8, (18 + Math.random() * 14) * size, dustFromGround(this.groundTint(x, z)), g)
+  }
+
+  /** One billow of dust as asked (Trial 2's stones throw theirs through this): `size` in the particles' own units, 60 a metre. */
+  cloud(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, hex: number, floor: number): void {
+    this.debris.dust(x, y, z, vx, vy, vz, life, size, hex, floor)
     this.made.dust++
   }
 
-  /** Small chips thrown out of the ground (grit particles, not meshes). */
+  /** Pebbles and crumbs of soil thrown out of the ground: they fly, bounce once and lie where they stop. */
   grit(x: number, y: number, z: number, n: number, speed: number, up = 3): void {
     const g = surfaceAt(x, z)
     const ground = this.groundTint(x, z)
     for (let i = 0; i < this.count(n); i++) {
       const a = Math.random() * Math.PI * 2
       const sp = speed * (0.4 + Math.random() * 0.8)
-      this.dust.grit(x, y, z, Math.cos(a) * sp, up * (0.5 + Math.random()), Math.sin(a) * sp, g, gritFromGround(ground, Math.random()))
+      const soil = Math.random() < 0.55
+      this.debris.pebble(x, y, z, Math.cos(a) * sp, up * (0.5 + Math.random()), Math.sin(a) * sp, 0.02 + Math.random() ** 2 * 0.055, soil ? gritFromGround(ground, Math.random()) : rockTint(ground), g, !soil)
     }
   }
 
@@ -406,6 +381,13 @@ export class EarthVisuals {
       }
       if (this.chunks.length >= EARTH.chunks[this.tier]) this.chunks.shift()
       this.chunks.push(c)
+    }
+    // each stone brings a spray of its own splinters
+    const g = surfaceAt(x, z)
+    for (let i = this.count(n * 1.5); i > 0; i--) {
+      const a = Math.random() * Math.PI * 2
+      const sp = speed * (0.5 + Math.random() * 1.1)
+      this.debris.pebble(x, y, z, Math.cos(a) * sp + dirX * speed, up * (0.6 + Math.random()), Math.sin(a) * sp + dirZ * speed, size * (0.07 + Math.random() ** 2 * 0.16), tint, g, true)
     }
     this.made.chunks += k
   }
@@ -443,7 +425,8 @@ export class EarthVisuals {
     this.time = time
     this.updateChunks(dt)
     this.updateSpikes(dt)
-    this.marks.fade(time, markAlpha)
+    this.marks.update(time)
+    this.debris.update(dt)
   }
 
   private updateChunks(dt: number): void {
@@ -546,10 +529,10 @@ export class EarthVisuals {
   }
 
   /** Live counts (test hook). */
-  info(): { chunks: number; spikes: number } {
+  info(): { chunks: number; spikes: number; puffs: number; pebbles: number; fractures: number } {
     let spikes = 0
     for (const r of this.rings) for (let j = 0; j < r.n; j++) if (spikeHeight(r.t, j) > 0) spikes++
-    return { chunks: this.chunks.length, spikes }
+    return { chunks: this.chunks.length, spikes, ...this.debris.live(), fractures: this.marks.live() }
   }
 }
 

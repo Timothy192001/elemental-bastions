@@ -4,6 +4,8 @@
 // Four shapes, each one instanced mesh (a ball, a crescent, a curtain, a tube), all with one shader: 4 draw calls and one
 // program for the lot, made in the constructor and in the scene from the start. Each tick they are laid out again from
 // the list; only short flares (the arc of a kick, a bolt's last flash) and the shared particles live on by themselves.
+// A flame is never one shape but three, one inside the other: white-hot, orange, and a torn crimson skin (`heat` 1, 0, -1).
+// Lightning is `arc-visuals.ts`, the rings that run out from a blow are the air's `shock-rings.ts`.
 
 import * as THREE from 'three'
 import type { BendBodies, BendKit, BendLook } from './bending-look.ts'
@@ -12,31 +14,53 @@ import { SHAPE_N, STREAM_N } from './bending-fireair-world.ts'
 import { endShare, riseShare, type BendFx, type BendThing } from './bending-world.ts'
 import { blast } from './impact-visuals.ts'
 import { surfaceAt } from './terrain.ts'
+import { ArcVisuals } from './arc-visuals.ts'
+import { FLOW_GLSL, OVER_AND_GLOW, noiseUniform } from './element-glsl.ts'
+import { BOLTLIGHT } from './fire-visuals.ts'
+import { SHOCK_AIR, SHOCK_FIRE, SHOCK_SPARK } from './shock-rings.ts'
 
 const TAU = Math.PI * 2
 const rand = (r: number): number => (Math.random() * 2 - 1) * r
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v)
 
 const VERT = /* glsl */ `
-  attribute vec4 aLook; // element (0 fire, 1 air, 2 lightning), strength, seed, shape
-  attribute vec4 aForm; // a tube's radius at either end, its twist, how far a thing is spent (0..1)
+  attribute vec4 aLook; // element (0 fire, 1 air, 2 lightning), strength, seed, shape + a little heat (see add below)
+  attribute vec4 aForm; // two measures of the shape, its twist, how far a thing is spent (0..1)
   varying vec2 vUv;
+  varying vec3 vP;
   varying vec4 vLook;
   varying vec4 vForm;
+  varying vec2 vKind; // shape, heat
   varying float vFace;
   uniform float uTime;
   void main() {
+    float shape = floor(aLook.w + 0.5);
     vUv = uv;
+    vP = position;
     vLook = aLook;
     vForm = aForm;
+    vKind = vec2(shape, (aLook.w - shape) * 2.5);
     vec3 p = position;
-    if (aLook.w > 2.5) p.xy *= mix(aForm.x, aForm.y, uv.y) * (1.0 + 0.1 * sin(uv.y * 9.0 - uTime * 14.0 + aLook.z));
-    else if (aLook.w > 1.5) {
+    vec3 nn = normal;
+    if (shape > 2.5) p.xy *= mix(aForm.x, aForm.y, uv.y) * (1.0 + 0.1 * sin(uv.y * 9.0 - uTime * 14.0 + aLook.z));
+    else if (shape > 1.5) {
       p.z += sin(p.x * 5.0 + uTime * 6.0 + aLook.z) * 0.35 * uv.y;
-      p.x += sin(uv.y * 5.0 - uTime * 7.0 + aLook.z) * 0.04 * uv.y;
-    } else if (aLook.w < 0.5) p *= 1.0 + 0.1 * sin(p.y * 7.0 - uTime * 17.0 + aLook.z) + 0.07 * sin(p.x * 9.0 + uTime * 13.0);
+      p.x += sin(uv.y * 5.0 - uTime * 7.0 + aLook.z) * 0.05 * uv.y;
+    } else if (shape < 0.5) {
+      // a ball of fire is drawn out behind it into a tail (aForm.y long) that narrows and lashes about
+      float back = max(0.0, -p.z);
+      float draw = aForm.y - 1.0;
+      p *= 1.0 + 0.09 * sin(p.y * 6.0 - uTime * 15.0 + aLook.z) + 0.07 * sin(p.x * 7.0 + uTime * 12.0);
+      p.xy *= 1.0 - 0.45 * back * back * min(1.0, draw);
+      p.xy += vec2(sin(back * 4.0 - uTime * 17.0 + aLook.z), cos(back * 3.4 - uTime * 14.0 + aLook.z)) * 0.16 * back * draw;
+      p.z -= back * draw;
+      nn.z /= 1.0 + draw * back;
+    }
     vec4 mv = modelViewMatrix * instanceMatrix * vec4(p, 1.0);
-    vec3 n = normalize(mat3(modelViewMatrix) * mat3(instanceMatrix) * normal);
+    // (the scale of each axis is taken out twice: once for the matrix, once for what it does to a facing)
+    mat3 im = mat3(instanceMatrix);
+    nn /= vec3(dot(im[0], im[0]), dot(im[1], im[1]), dot(im[2], im[2])) + 1e-9;
+    vec3 n = normalize(mat3(modelViewMatrix) * im * nn);
     vFace = abs(dot(n, normalize(-mv.xyz)));
     gl_Position = projectionMatrix * mv;
   }`
@@ -44,90 +68,157 @@ const VERT = /* glsl */ `
 const FRAG = /* glsl */ `
   uniform float uTime;
   varying vec2 vUv;
+  varying vec3 vP;
   varying vec4 vLook;
   varying vec4 vForm;
+  varying vec2 vKind;
   varying float vFace;
-  float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-  float n(vec2 p) {
-    vec2 i = floor(p), f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y);
-  }
-  float fbm(vec2 p) { return n(p) * 0.55 + n(p * 2.1 + 3.7) * 0.3 + n(p * 4.3 + 7.1) * 0.15; }
-  // white-yellow in the heart, orange, dark red where it goes out
-  vec3 fire(float k) {
-    vec3 c = mix(vec3(0.55, 0.05, 0.0), vec3(1.0, 0.33, 0.03), smoothstep(0.0, 0.4, k));
-    c = mix(c, vec3(1.0, 0.72, 0.16), smoothstep(0.35, 0.7, k));
-    return mix(c, vec3(1.0, 0.97, 0.72), smoothstep(0.7, 1.0, k));
-  }
+  ${FLOW_GLSL}
   void main() {
-    float el = vLook.x, shape = vLook.w, seed = vLook.z, t = uTime;
-    float a, k;
+    float el = vLook.x, seed = vLook.z * 0.137, t = uTime;
+    float shape = vKind.x, heat = vKind.y;
     float spent = vForm.w;
+    float a = 0.0, k = 0.0;
+    float dust = 0.0;
+
     if (el > 1.5) {
-      // lightning: a hard white core in a blue-white sheath
-      k = pow(vFace, 1.5);
-      a = (0.35 + 0.65 * k) * vLook.y;
-      gl_FragColor = vec4(mix(vec3(0.35, 0.55, 1.0), vec3(1.0), k) * a * 1.6, a * 0.7);
+      // charged air: nearly clear, brighter where it turns away, with veins of light that jump about in it
+      float beat = floor(t * 17.0) * 0.377;
+      float v1 = ebNoise(vec2(vUv.x * 2.0 + beat, vUv.y * 0.55 + seed)).b;
+      float v2 = ebNoise(vec2(vUv.x * 3.0 - beat, vUv.y * 0.8 - seed)).b;
+      float vein = smoothstep(0.78, 0.99, max(v1, v2 * 0.96));
+      float rim = pow(max(0.0, 1.0 - vFace), 2.5);
+      float ends = shape > 2.5 ? smoothstep(0.0, 0.1, vUv.y) * smoothstep(1.0, 0.7, vUv.y) : 1.0;
+      a = clamp(vein * 0.95 + rim * 0.42 + 0.05, 0.0, 1.0) * ends * vLook.y * (1.0 - spent);
+      if (a < 0.01) discard;
+      gl_FragColor = vec4(ebBolt(clamp(vein + rim * 0.3, 0.0, 1.0)) * a, a * 0.55);
       return;
     }
+
     if (shape < 0.5) {
-      float f = fbm(vec2(vUv.x * 7.0 + seed, vUv.y * 5.0 - t * 4.0));
-      if (el < 0.5) { k = clamp(vFace * vFace * 0.62 + (f - 0.5) * 1.5 + 0.1 - spent * 0.5, 0.0, 1.0); a = smoothstep(0.12, 0.5, vFace + f * 0.5 - spent); }
-      else {
-        // a ball of wind: bright bands racing round it, nearly nothing in the middle
-        float band = smoothstep(0.5, 0.8, fbm(vec2(vUv.x * 5.0 - t * 5.0 + seed, vUv.y * 9.0 + vUv.x * 3.0)));
-        k = band;
-        a = (band * 0.6 + pow(1.0 - vFace, 2.0) * 0.55) * (1.0 - spent);
+      if (el < 0.5) {
+        // read through the ball, not round it (no seam, no pinched poles), and always running back along it
+        vec2 c = vec2(vP.x * 0.24 + vP.y * 0.13 + seed, vP.z * 0.15 + t * 1.05);
+        vec2 warp = ebNoise(c * 0.7 + 0.31).rg - 0.5;
+        float n = ebNoise(c + warp * 0.2).r;
+        float n2 = ebNoise(vec2(vP.y * 0.46 - vP.x * 0.3 - seed, vP.z * 0.3 + t * 1.9) + warp * 0.15).g;
+        float tail = clamp(0.5 - vP.z * 0.5, 0.0, 1.0);
+        float eat = tail * tail * 0.72 * min(1.0, vForm.y - 0.4) + spent * 1.15 + (heat < -0.5 ? 0.12 : 0.0);
+        a = smoothstep(0.0, 0.3, vFace * 0.95 + (n - 0.5) * 1.25 + (n2 - 0.5) * 0.35 - eat);
+        a *= heat < -0.5 ? 0.72 : 1.0;
+        k = 0.46 + heat * 0.36 + (n - 0.5) * 0.75 + (n2 - 0.5) * 0.4 + vFace * 0.2 - tail * 0.34 - spent * 0.55;
+      } else {
+        // a ball of wind: broad bands wound round it, a few hard white lines on them, clear between
+        float q = vUv.y * 0.85 + vUv.x - t * 1.3;
+        float band = ebNoise(vec2(q, vUv.y * 0.12 + seed)).r;
+        float line = smoothstep(0.72, 0.97, ebNoise(vec2(q * 2.0, vUv.y * 0.16 - seed)).b);
+        float rim = pow(max(0.0, 1.0 - vFace), 1.8);
+        band = smoothstep(0.42, 0.78, band);
+        k = clamp(line + band * 0.45 + rim * 0.35, 0.0, 1.0);
+        a = (line * 0.6 + band * 0.5 + rim * 0.5) * (1.0 - spent) * (gl_FrontFacing ? 1.0 : 0.25);
       }
     } else if (shape < 1.5) {
       // a crescent: uv.x along it, uv.y from its inner to its outer (cutting) edge
-      float tip = smoothstep(0.0, 0.3, vUv.x) * smoothstep(1.0, 0.7, vUv.x);
-      float f = fbm(vec2(vUv.x * 7.0 + seed, vUv.y * 2.5 + t * (el < 0.5 ? 6.0 : 9.0)));
-      float edge = smoothstep(0.0, 0.85, vUv.y) * (1.0 - smoothstep(0.94, 1.0, vUv.y));
-      if (el < 0.5) { k = edge * 0.6 + (f - 0.5) * 1.1 + 0.12 - spent * 0.4; a = smoothstep(0.18, 0.62, edge * tip + f * 0.45 * tip - spent * 0.6); }
-      else { k = edge; a = tip * (pow(edge, 3.0) * 0.95 + edge * smoothstep(0.45, 0.75, f) * 0.5) * (1.0 - spent); }
+      float d = 1.0 - vUv.y;
+      float tip = smoothstep(0.0, 0.28, vUv.x) * smoothstep(1.0, 0.72, vUv.x);
+      if (el < 0.5) {
+        // fire torn off the edge: tongues of their own length, licking back
+        float reach = (0.3 + 0.7 * ebNoise(vec2(vUv.x * 0.9 + seed, t * 0.5)).r) * tip;
+        float n = ebNoise(vec2(vUv.x * 0.75 + seed, d * 0.3 - t * 1.5)).r;
+        float n2 = ebNoise(vec2(vUv.x * 1.7 - seed, d * 0.55 - t * 2.2)).g;
+        float body = reach - d + (n - 0.5) * 0.8 * (0.2 + d) - spent * 0.7;
+        a = smoothstep(0.0, 0.22, body) * smoothstep(0.0, 0.05, d + n * 0.03) * smoothstep(0.0, 0.1, tip);
+        k = clamp(1.0 - d * 1.15 + (n2 - 0.5) * 0.5 - spent * 0.5 - (1.0 - tip) * 0.4 + heat * 0.2, 0.0, 1.0);
+      } else {
+        // a blade: one hard bright line, the air it has split streaming off behind
+        float edge = smoothstep(0.13, 0.02, abs(d - 0.07));
+        float line = smoothstep(0.55, 0.92, ebNoise(vec2(vUv.x * 0.28 - t * 0.7 + seed, d * 0.9 + seed)).b);
+        float body = smoothstep(0.0, 0.1, d) * pow(clamp(1.0 - d, 0.0, 1.0), 1.3);
+        k = clamp(edge + line * body, 0.0, 1.0);
+        a = tip * (edge + line * body * 0.75 + body * 0.38) * (1.0 - spent);
+      }
     } else if (shape < 2.5) {
-      // the curtain: tongues that rise and break off
-      float f = fbm(vec2(vUv.x * 5.0 + seed, vUv.y * 2.2 - t * 2.4));
-      float f2 = fbm(vec2(vUv.x * 11.0 - seed, vUv.y * 4.0 - t * 4.2));
-      float up = vUv.y * (1.05 + spent * 1.2);
-      float body = f * 0.75 + f2 * 0.4 + 0.42 - up;
-      float side = smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.88, vUv.x);
-      a = smoothstep(0.02, 0.3, body * side);
-      k = clamp(body * 0.55 + (f2 - 0.5) * 1.1 + 0.12, 0.0, 1.0);
+      // a curtain, aForm.x m to either side and aForm.y m high: measured in metres, so a wide wall has more tongues, not wider ones
+      float X = (vUv.x * 2.0 - 1.0) * vForm.x, y = vUv.y, Y = y * vForm.y;
+      float side = 1.0 - pow(min(1.0, abs(vUv.x * 2.0 - 1.0)), 5.0);
+      float brink = vForm.x - abs(X); // m from its end
+      if (el < 0.5) {
+        vec2 warp = ebNoise(vec2(X * 0.09 + seed, Y * 0.08 - t * 0.42)).rg - 0.5;
+        float col = ebNoise(vec2(X * 0.13 + seed + warp.x * 0.12 * y, t * 0.17)).r * 0.65 + ebNoise(vec2(X * 0.31 - seed, t * 0.4)).g * 0.35;
+        float n = ebNoise(vec2(X * 0.17 + warp.x * 0.34 * y + seed, Y * 0.1 - t * 0.95)).r;
+        float n2 = ebNoise(vec2(X * 0.36 + warp.y * 0.22 - seed, Y * 0.2 - t * 1.6)).g;
+        float top = (0.26 + 0.8 * col) * (0.35 + 0.65 * side) - spent * 0.7;
+        float body = top - y + (n - 0.5) * 0.75 * (0.2 + y) + (n2 - 0.5) * 0.16;
+        a = smoothstep(0.0, 0.15, body);
+        // what tears off the tips and goes up on its own
+        float lick = smoothstep(0.68, 0.84, n) * smoothstep(-0.42, -0.02, body) * smoothstep(1.0, 0.8, y) * side * (1.0 - spent);
+        k = clamp(body * 1.05 + (n2 - 0.5) * 0.65 + 0.04 + heat * 0.24 - spent * 0.4, 0.0, 1.0);
+        k = mix(k, 0.34, lick * (1.0 - a));
+        a = max(a, lick * 0.85) * smoothstep(0.0, 0.06, y + n2 * 0.05) * smoothstep(0.1, 0.65, brink + (n - 0.5) * 0.9 + (n2 - 0.5) * 0.4);
+        if (heat < -0.5) a *= 0.8;
+      } else {
+        // a standing storm: lines of wind tearing along it, a cool haze between, grit at its foot
+        // (they climb a little as they go, and swell and sink)
+        float run = X * 0.022 - t * (0.42 + heat * 0.12);
+        float lift = Y * 0.15 - X * 0.028 + sin(X * 0.8 - t * 5.0 + vLook.z) * 0.012;
+        float band = smoothstep(0.4, 0.76, ebNoise(vec2(run, lift + seed)).r);
+        float line = smoothstep(0.66, 0.96, ebNoise(vec2(run * 1.6 + 0.4, lift * 2.2 - seed)).b);
+        float cloud = ebNoise(vec2(X * 0.09 - t * 0.7, Y * 0.14 + seed - t * 0.12)).r;
+        float in01 = smoothstep(0.0, 1.0, brink + (cloud - 0.5) * 1.6) * smoothstep(1.0, 0.55, y + (cloud - 0.5) * 0.7) * smoothstep(0.0, 0.05, y);
+        k = clamp(line + band * 0.45, 0.0, 1.0);
+        a = (line * 0.6 + band * 0.55 + smoothstep(0.3, 0.8, cloud) * 0.16) * in01 * (1.0 - spent);
+        dust = smoothstep(0.28, 0.0, y) * 0.75;
+      }
     } else {
-      // a tube: streaks along it, wound round by its twist
-      float ang = vUv.x * 6.2832 + vUv.y * vForm.z - t * (vForm.z == 0.0 ? 0.0 : 9.0 * sign(vForm.z));
-      vec2 c = vec2(cos(ang), sin(ang));
-      float run = vUv.y * 3.0 - t * 5.0;
-      float f = fbm(c * 1.6 + vec2(seed, run));
-      float ends = smoothstep(0.0, 0.06, vUv.y) * (1.0 - smoothstep(0.72, 1.0, vUv.y));
-      if (el < 0.5) { k = clamp(f * 1.1 + (1.0 - vUv.y) * 0.35 - spent * 0.4, 0.0, 1.0); a = smoothstep(0.3, 0.62, f + 0.12) * ends * (1.0 - spent); }
-      else {
-        float line = smoothstep(0.5, 0.74, fbm(c * 2.2 + vec2(run * 0.35, seed)));
-        k = line;
-        a = (line * 0.75 + (1.0 - vFace) * 0.16) * ends * (1.0 - spent);
+      // a tube: wound round by its twist (whole turns of the noise, so there is no seam)
+      float turn = vUv.x + vUv.y * vForm.z * 0.16;
+      if (el < 0.5) {
+        vec2 warp = ebNoise(vec2(turn, vUv.y * 0.3 - t * 0.9 + seed)).rg - 0.5;
+        float n = ebNoise(vec2(turn + warp.x * 0.16, vUv.y * 0.5 - t * 1.7 + seed)).r;
+        float n2 = ebNoise(vec2(turn * 2.0 + warp.y * 0.2, vUv.y * 0.95 - t * 2.6 - seed)).g;
+        float eat = pow(max(0.0, vUv.y), 1.7) * 0.95 + spent * 1.1;
+        a = smoothstep(0.0, 0.28, 0.6 + (n - 0.5) * 1.6 + (n2 - 0.5) * 0.35 - eat);
+        // the edge of the stream is torn, never the outline of a tube
+        a *= smoothstep(0.0, 0.05, vUv.y) * smoothstep(0.02, 0.5, vFace + (n2 - 0.5) * 0.3);
+        k = clamp(0.62 - vUv.y * 0.4 + (n2 - 0.5) * 0.7 + (n - 0.5) * 0.5 + heat * 0.32 + vFace * 0.1 - spent * 0.4, 0.0, 1.0);
+        if (heat < -0.5) a *= 0.7;
+      } else {
+        float way = sign(vForm.z + 0.001);
+        float q = vUv.y * 0.9 * way - vUv.x + t * 1.5 * way;
+        // (only q goes round: every band and line is a true helix, broken along its height)
+        float band = smoothstep(0.42, 0.78, ebNoise(vec2(q, vUv.y * 0.16 + seed)).r);
+        float line = smoothstep(0.68, 0.96, ebNoise(vec2(q * 2.0 + 0.3, vUv.y * 0.22 - seed)).b);
+        float cloud = ebNoise(vec2(vUv.x, vUv.y * 0.3 + seed - t * 0.2)).r;
+        float rim = 1.0 - vFace;
+        float ends = smoothstep(0.0, 0.05, vUv.y) * (1.0 - smoothstep(0.62 + 0.3 * cloud, 1.0, vUv.y));
+        k = clamp(line + band * 0.45, 0.0, 1.0);
+        // (the far side shows through the near one faintly, or the two weave a basket)
+        a = (line * 0.65 + band * 0.55 + rim * rim * 0.25) * ends * (1.0 - spent) * (gl_FrontFacing ? 1.0 : 0.35);
+        // (a funnel that stands on the ground carries it: heat -1)
+        dust = heat < -0.5 ? smoothstep(0.42, 0.0, vUv.y) * 0.85 : 0.0;
       }
     }
     a = clamp(a * vLook.y, 0.0, 1.0);
     if (a < 0.01) discard;
     // laid over what is behind it (so it shows on a sunlit meadow), and glowing on top of that
-    if (el < 0.5) gl_FragColor = vec4(fire(k) * a * (0.8 + 0.3 * k), a * 0.88);
-    else gl_FragColor = vec4(mix(vec3(0.72, 0.86, 0.9), vec3(1.0), k) * a, a * 0.85);
+    if (el < 0.5) gl_FragColor = vec4(ebFire(clamp(k, 0.0, 1.0)) * a, a * 0.9);
+    else {
+      a = clamp(a * (1.0 + dust * 0.6), 0.0, 1.0);
+      gl_FragColor = vec4(mix(ebWind(k), vec3(0.5, 0.42, 0.3) * (0.7 + 0.5 * k), dust) * a, a * 0.88);
+    }
   }`
 
-const COUNT = [40, 22, 8, 120] as const
+const COUNT = [56, 30, 14, 40] as const
 const [BALL, CRESCENT, CURTAIN, TUBE] = [0, 1, 2, 3]
 
 /** A flat crescent in the ground plane: its cutting edge ahead (+Z), its tips out to the sides and back. */
 function crescentGeo(): THREE.BufferGeometry {
-  const g = new THREE.PlaneGeometry(1, 1, 24, 3)
+  const g = new THREE.PlaneGeometry(1, 1, 28, 3)
   const p = g.getAttribute('position')
   const uv = g.getAttribute('uv')
   for (let i = 0; i < p.count; i++) {
     const a = (uv.getX(i) - 0.5) * 2.5
-    const r = 1 - (1 - uv.getY(i)) * 0.42 * Math.cos(a * 0.62)
+    const r = 1 - (1 - uv.getY(i)) * 0.52 * Math.cos(a * 0.62)
     p.setXYZ(i, Math.sin(a) * r, 0, Math.cos(a) * r)
   }
   g.computeVertexNormals()
@@ -161,10 +252,11 @@ class Shape {
   begin(): void {
     this.n = 0
   }
-  add(m: THREE.Matrix4, el: number, alpha: number, seed: number, r0 = 1, r1 = 1, twist = 0, spent = 0): void {
+  /** `heat` -1 .. 1: the cool skin, the body, the hot heart of a flame (it rides along in the shape's number). */
+  add(m: THREE.Matrix4, el: number, alpha: number, seed: number, r0 = 1, r1 = 1, twist = 0, spent = 0, heat = 0): void {
     if (this.n >= this.max || alpha <= 0.01) return
     this.mesh.setMatrixAt(this.n, m)
-    this.look.setXYZW(this.n, el, alpha, seed, this.kind)
+    this.look.setXYZW(this.n, el, alpha, seed, this.kind + heat * 0.4)
     this.form.setXYZW(this.n, r0, r1, twist, spent)
     this.n++
   }
@@ -194,31 +286,21 @@ interface Flare {
   sweep: number
 }
 
-/** One flash of lightning between two places, gone again in a moment. */
-interface Zap {
-  ax: number
-  ay: number
-  az: number
-  bx: number
-  by: number
-  bz: number
-  thick: number
-  t: number
-  life: number
-}
 /** The moves made of lightning, not flame. */
 const SPARKS = new Set<string>(BEND_KITS.fire.order.filter((id) => stanceOf(id) === 'spark'))
 
-/** The seams of a bolt of lightning, and how far they stray (m). */
-const BOLT = { parts: 9, stray: 0.42 }
+/** An electric spark's colours. */
+const SPARK_HEX = [0xffffff, 0x9fe4ff, 0x5fb0ff]
 
 export class BendFlowVisuals implements BendLook {
   private readonly mat: THREE.ShaderMaterial
   private readonly shapes: Shape[]
   private readonly flares: Flare[] = []
-  private readonly zaps: Zap[] = []
+  private readonly arcs: ArcVisuals
   private readonly owed = new Map<number, number>()
   private share = 0.75
+  /** Low draws a flame's skin and heart, not its body too */
+  private layers = 3
   private drawn = 0
   /** the looks' own clock (s) */
   private time = 0
@@ -229,33 +311,32 @@ export class BendFlowVisuals implements BendLook {
   private readonly s = new THREE.Vector3()
   private readonly a = new THREE.Vector3()
   private readonly b = new THREE.Vector3()
-  private readonly c = new THREE.Vector3()
 
   constructor(private readonly kit: BendKit) {
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { uTime: { value: 0 } },
+      uniforms: { uTime: { value: 0 }, uNoise: noiseUniform() },
       vertexShader: VERT,
       fragmentShader: FRAG,
-      transparent: true,
-      depthWrite: false,
       side: THREE.DoubleSide,
-      blending: THREE.CustomBlending,
-      blendSrc: THREE.OneFactor,
-      blendDst: THREE.OneMinusSrcAlphaFactor,
+      ...OVER_AND_GLOW,
     })
     const curtain = new THREE.PlaneGeometry(2, 1, 20, 8)
     curtain.translate(0, 0.5, 0)
-    const geos = [new THREE.SphereGeometry(1, 20, 14), crescentGeo(), curtain, tubeGeo()]
+    const geos = [new THREE.SphereGeometry(1, 22, 16), crescentGeo(), curtain, tubeGeo()]
     this.shapes = geos.map((g, i) => new Shape(g, this.mat, COUNT[i], i))
     for (const s of this.shapes) kit.scene.add(s.mesh)
+    this.arcs = new ArcVisuals(kit.scene)
   }
 
   setTier(tier: 'low' | 'medium' | 'high'): void {
     this.share = tier === 'low' ? 0.4 : tier === 'medium' ? 0.75 : 1
+    this.layers = tier === 'low' ? 2 : 3
+    this.arcs.setTier(tier)
   }
 
   clear(): void {
-    this.flares.length = this.zaps.length = 0
+    this.flares.length = 0
+    this.arcs.clear()
     this.owed.clear()
     for (const s of this.shapes) {
       s.begin()
@@ -270,12 +351,13 @@ export class BendFlowVisuals implements BendLook {
       s.add(this.m, 0, 1, 0)
       s.end()
     }
+    this.arcs.warm()
     await renderer.compileAsync(scene, camera)
     this.clear()
   }
 
   info(): Record<string, number> {
-    return { flowShapes: this.drawn, flowFlares: this.flares.length }
+    return { flowShapes: this.drawn, flowFlares: this.flares.length, flowArcs: this.arcs.info().points }
   }
 
   private many(n: number): number {
@@ -300,6 +382,11 @@ export class BendFlowVisuals implements BendLook {
       case 'gather':
         for (const hand of ['handL', 'handR'] as const) {
           if (!bodies.part(e.by, hand, this.a)) continue
+          if (hot && SPARKS.has(e.move)) {
+            this.arcs.strike(this.a.x + rand(0.7), this.a.y + rand(0.6), this.a.z + rand(0.7), this.a.x, this.a.y, this.a.z, { thick: 0.014, branches: 1, life: 0.2, stray: 2, micro: 0 })
+            this.sparks(this.a.x, this.a.y, this.a.z, this.many(3), surfaceAt(this.a.x, this.a.z))
+            continue
+          }
           for (let i = this.many(hot ? 7 : 5); i > 0; i--) {
             const x = this.a.x + rand(0.5), h = this.a.y + rand(0.45), z = this.a.z + rand(0.5)
             const v = 2.6
@@ -338,12 +425,20 @@ export class BendFlowVisuals implements BendLook {
           if (hot) fx.flame(x, y + rand(0.25), z, tx, 0.7, tz, 0.3 + Math.random() * 0.25, 7)
           else smoke.mist(x, y + rand(0.25), z, tx, 0.4, tz, 0.4, 11)
         }
-        if (hot) fire.flash(e.x, y, e.z, 5, 7)
+        if (hot) {
+          fire.flash(e.x, y, e.z, 7, 8)
+          for (let i = this.many(8); i > 0; i--) fx.swirl('ember', bx + sin * reach * 0.8 + rand(0.5), y + rand(0.3), bz + cos * reach * 0.8 + rand(0.5), bx, bz, way * (4 + Math.random() * 3), 0.6, 0.6 + Math.random(), 0.5 + Math.random() * 0.4, 5)
+        } else {
+          // the cut's ghosts: thinner, further out, a moment later
+          this.flare({ shape: CRESCENT, el, x: bx, y: y + 0.04, z: bz, yaw: e.yaw - way * 0.35, roll: arc ? way * 0.1 : way * 0.5, from: reach * 0.8, to: reach * 1.12, life: arc ? 0.42 : 0.32, sweep: way * (arc ? 1.1 : 0.8) })
+          for (let i = this.many(5); i > 0; i--) air.leaf(bx + sin * reach + rand(0.6), y + rand(0.5), bz + cos * reach + rand(0.6), sin * 5 + cos * way * 4, 1.5, cos * 5 - sin * way * 4)
+        }
         return
       }
       case 'slam':
         this.ground(e.x, g, e.z, hot, e.size)
         blast(e.el, e.x, g + 0.05, e.z, Math.min(1.7, 0.3 + e.size * 0.26), 0.3)
+        if (hot && e.size > 1.4) fire.scorchAt(e.x, e.z, Math.min(2, e.size * 0.5))
         return
       case 'launch':
         this.launch(e, g, y, hot, sin, cos)
@@ -358,6 +453,8 @@ export class BendFlowVisuals implements BendLook {
         if (e.kind === 'bolt' && e.n === SHAPE_N.ball && e.size > 0.5) {
           blast('fire', e.x, g + 0.05, e.z, 0.85)
           fire.scorchAt(e.x, e.z, 1.3)
+          air.shocks.ground(SHOCK_FIRE, e.x, e.z, 2.6, 0.9, 0.4)
+          for (let i = this.many(5); i > 0; i--) smoke.smoke(e.x + rand(0.5), y + 0.3, e.z + rand(0.5), rand(0.7), 1.4 + Math.random(), rand(0.7), 1.3 + Math.random() * 0.6, 24, 0.12)
         }
         return
       case 'rise':
@@ -380,13 +477,20 @@ export class BendFlowVisuals implements BendLook {
   }
 
   private launch(e: BendFx, g: number, y: number, hot: boolean, sin: number, cos: number): void {
-    const { fx, fire, air } = this.kit
+    const { fx, smoke, fire, air } = this.kit
     if (e.kind === 'blastwave' || e.kind === 'updraft') {
       blast(e.el, e.x, g + 0.05, e.z, e.size * (e.kind === 'updraft' ? 0.8 : 0.95))
       if (hot) {
         this.pop(e.x, y, e.z, true, 1.8)
         fire.flash(e.x, y, e.z, 14, 14)
         fire.scorchAt(e.x, e.z, 1.8)
+        for (let i = this.many(26); i > 0; i--) {
+          const a = Math.random() * TAU, d = 0.5 + Math.random() * 1.4
+          fx.swirl('ember', e.x + Math.sin(a) * d, y + rand(0.8), e.z + Math.cos(a) * d, e.x, e.z, 1.5 + Math.random() * 3, 1.6 + Math.random() * 2, 0.8 + Math.random() * 2, 0.8 + Math.random() * 0.9, 5 + Math.random() * 3)
+          if (i % 4 === 0) smoke.smoke(e.x + Math.sin(a) * d, y + 0.4, e.z + Math.cos(a) * d, Math.sin(a) * 1.4, 1.5, Math.cos(a) * 1.4, 1.5, 28, 0.1)
+        }
+        air.shocks.ground(SHOCK_FIRE, e.x, e.z, 3.4, 1, 0.5)
+        air.shocks.light(SHOCK_FIRE, e.x, e.z, 5, 1.2, 0.6)
       } else {
         air.spiral(e.x, e.z)
         air.burst(e.x, e.z, 5, 14, 12, 14)
@@ -395,72 +499,95 @@ export class BendFlowVisuals implements BendLook {
     }
     if (e.kind === 'twister') return void blast('air', e.x, g + 0.05, e.z, 1.3)
     if (e.kind === 'stream' && e.n === STREAM_N.lightning) {
-      fire.flash(e.x, y, e.z, 20, 18)
+      fire.flash(e.x, y, e.z, 30, 18, BOLTLIGHT)
+      this.arcs.corona(e.x, y, e.z, 1.1)
+      air.shocks.facing(SHOCK_SPARK, e.x + sin * 0.4, y, e.z + cos * 0.4, e.yaw, 1.3, 1, 0.25)
       return
     }
     if (hot) {
       fire.flash(e.x, y, e.z, 4 + 5 * e.size, 8)
       for (let i = this.many(10 * e.size + 4); i > 0; i--) fx.jet(e.x, y, e.z, sin * (5 + Math.random() * 6) + rand(1.6), rand(1.4), cos * (5 + Math.random() * 6) + rand(1.6), 0.3, 7)
+      air.shocks.facing(SHOCK_FIRE, e.x + sin * 0.3, y, e.z + cos * 0.3, e.yaw, 0.6 + 0.5 * e.size, 0.6, 0.2)
+      air.shocks.light(SHOCK_FIRE, e.x + sin, e.z + cos, 2.6, 0.7, 0.3)
     } else {
       air.ripple(e.x, y, e.z, 'gust', 0.7 + e.size * 0.5)
+      // the air is pressed together in front of the hands: rings that open one after the other along the way it goes
+      for (let i = 0; i < 3; i++) air.shocks.facing(SHOCK_AIR, e.x + sin * (0.5 + i * 0.7), y, e.z + cos * (0.5 + i * 0.7), e.yaw, (0.8 + 0.8 * e.size) * (1 - i * 0.16), 1 - i * 0.2, 0.3, i * 0.05)
       for (let i = this.many(4 + 5 * e.size); i > 0; i--) air.leaf(e.x + rand(0.5), y + rand(0.5), e.z + rand(0.5), sin * 8 + rand(2), 1, cos * 8 + rand(2))
     }
   }
 
   /** What a move of lightning shows instead of flames; false: the same as fire. */
   private spark(e: BendFx, g: number, y: number, sin: number, cos: number): boolean {
-    const { fx, fire } = this.kit
-    const burst = (x: number, h: number, z: number, n: number): void => {
-      for (let i = this.many(n); i > 0; i--) fx.spark(x, h, z, rand(6), 1 + Math.random() * 4, rand(6), g)
-      fire.flash(x, h, z, 14, 14)
+    const { fire, air } = this.kit
+    const burst = (x: number, h: number, z: number, n: number, power = 24): void => {
+      this.sparks(x, h, z, this.many(n), g)
+      fire.flash(x, h, z, power, 15, BOLTLIGHT)
+      air.shocks.light(SHOCK_SPARK, x, z, 2 + power * 0.1, 0.9, 0.3)
     }
     if (e.type === 'launch' && e.kind === 'updraft') {
       // down out of the sky, and out over the ground
-      for (let i = 0; i < 3; i++) this.zap(e.x + rand(1.5), g + 13, e.z + rand(1.5), e.x, g, e.z, i ? 0.05 : 0.15, 0.32)
-      for (let i = 0; i < 5; i++) {
-        const a = (i / 5) * TAU + e.yaw
-        this.zap(e.x, g + 0.1, e.z, e.x + Math.sin(a) * 1.9, g + 0.1, e.z + Math.cos(a) * 1.9, 0.03, 0.3)
-      }
-      blast('fire', e.x, g + 0.05, e.z, 0.8, 0.5)
+      for (let i = 0; i < 3; i++) this.arcs.strike(e.x + rand(i ? 3 : 1), g + 13, e.z + rand(i ? 3 : 1), e.x + (i ? rand(0.8) : 0), g, e.z + (i ? rand(0.8) : 0), { thick: i ? 0.03 : 0.085, branches: i ? 3 : 8, life: i ? 0.3 : 0.44, micro: i ? 0 : 3 })
+      this.arcs.crackle(e.x, e.z, 3.2, 8, 0.7)
+      this.arcs.corona(e.x, g + 0.5, e.z, 2.4, 0.32)
+      air.shocks.ground(SHOCK_SPARK, e.x, e.z, 3.6, 1, 0.45)
       fire.scorchAt(e.x, e.z, 1.5)
-      burst(e.x, g + 0.4, e.z, 34)
+      for (let i = this.many(6); i > 0; i--) this.kit.smoke.smoke(e.x + rand(0.6), g + 0.3, e.z + rand(0.6), rand(0.5), 1 + Math.random(), rand(0.5), 1.2, 20, 0.35)
+      burst(e.x, g + 0.4, e.z, 40, 40)
       return true
     }
     if (e.type === 'swing') {
       const bx = e.x - sin * e.size * 0.5, bz = e.z - cos * e.size * 0.5
       for (let i = -2; i <= 2; i++) {
         const a = e.yaw + i * 0.5
-        this.zap(bx + sin * 0.6, y, bz + cos * 0.6, bx + Math.sin(a) * e.size, y + rand(0.4), bz + Math.cos(a) * e.size, i ? 0.035 : 0.055, 0.26)
+        this.arcs.strike(bx + sin * 0.6, y, bz + cos * 0.6, bx + Math.sin(a) * e.size, y + rand(0.4), bz + Math.cos(a) * e.size, { thick: i ? 0.026 : 0.042, branches: i ? 2 : 4, life: 0.3, stray: 1.3, micro: i ? 0 : 2 })
       }
+      this.arcs.corona(bx + sin * 0.7, y, bz + cos * 0.7, 0.9)
       burst(e.x, y, e.z, 20)
       return true
     }
     if (e.type === 'slam') {
-      for (let i = 0; i < 9; i++) {
-        const a = (i / 9) * TAU + e.yaw
-        this.zap(e.x + Math.sin(a) * 0.4, g + 0.5, e.z + Math.cos(a) * 0.4, e.x + Math.sin(a) * e.size, g + 0.15, e.z + Math.cos(a) * e.size, 0.045, 0.3)
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * TAU + e.yaw
+        this.arcs.strike(e.x + Math.sin(a) * 0.3, g + 0.7, e.z + Math.cos(a) * 0.3, e.x + Math.sin(a) * e.size, g + 0.1, e.z + Math.cos(a) * e.size, { thick: 0.034, branches: 3, life: 0.34, stray: 1.4, micro: 1 })
       }
-      burst(e.x, g + 0.5, e.z, 34)
+      this.arcs.crackle(e.x, e.z, e.size * 1.15, 8, 0.7)
+      this.arcs.corona(e.x, g + 0.5, e.z, 1.5, 0.28)
+      air.shocks.ground(SHOCK_SPARK, e.x, e.z, e.size * 1.15, 1, 0.42)
+      fire.scorchAt(e.x, e.z, 1.1)
+      burst(e.x, g + 0.5, e.z, 34, 32)
       return true
     }
     if (e.type === 'hit') {
-      for (let i = 0; i < 3; i++) this.zap(e.x, y, e.z, e.x + rand(1), y + rand(1), e.z + rand(1), 0.025, 0.2)
+      for (let i = 0; i < 4; i++) this.arcs.strike(e.x + rand(0.3), y + rand(0.5), e.z + rand(0.3), e.x + rand(0.9), y + rand(1), e.z + rand(0.9), { thick: 0.018, branches: 1, life: 0.3, stray: 2, micro: 1 })
+      this.arcs.crackle(e.x, e.z, 1.7, 5, 0.6)
+      this.arcs.corona(e.x, y, e.z, 1.1)
+      burst(e.x, y, e.z, 18)
+      return true
+    }
+    if (e.type === 'block' || e.type === 'break') {
+      this.arcs.corona(e.x, y, e.z, 0.8)
       burst(e.x, y, e.z, 12)
       return true
     }
     return false
   }
 
-  private zap(ax: number, ay: number, az: number, bx: number, by: number, bz: number, thick: number, life: number): void {
-    if (this.zaps.length > 16) this.zaps.shift()
-    this.zaps.push({ ax, ay, az, bx, by, bz, thick, t: 0, life })
+  private sparks(x: number, y: number, z: number, n: number, g: number): void {
+    for (let i = n; i > 0; i--) this.kit.fx.spark(x, y, z, rand(7), 1 + Math.random() * 5, rand(7), g, SPARK_HEX[i % 3])
   }
 
   /** The ground answers a landing or a sweep. */
   private ground(x: number, g: number, z: number, hot: boolean, r: number): void {
-    const { fx, fire, air } = this.kit
+    const { fx, smoke, fire, air } = this.kit
     if (!hot) {
       air.ripple(x, g + 0.25, z, r > 1.5 ? 'slam' : 'gust', Math.min(1.3, 0.35 * r + 0.3))
+      air.shocks.ground(SHOCK_AIR, x, z, 1 + r * 1.35, Math.min(1, 0.55 + r * 0.25), 0.42)
+      if (r > 1.2) air.shocks.ground(SHOCK_AIR, x, z, 1 + r * 1.7, 0.6, 0.55, 0.09)
+      for (let i = this.many(7 * r); i > 0; i--) {
+        const a = Math.random() * TAU, d = r * (0.4 + Math.random() * 0.6)
+        smoke.swirl(i % 3 ? 'grit' : 'dust', x + Math.sin(a) * d, g + 0.1 + Math.random() * 0.4, z + Math.cos(a) * d, x, z, 3 + Math.random() * 4, 1.5 + Math.random() * 2, 0.8 + Math.random() * 1.8, 0.6 + Math.random() * 0.6, i % 3 ? 4 + Math.random() * 4 : 20, i % 3 ? 0x7d6d5a : 0xb8ab94)
+      }
       air.burst(x, z, 2 + r * 1.4, this.many(4 + 5 * r), this.many(2 + 3 * r), this.many(3 + 4 * r))
       return
     }
@@ -470,21 +597,33 @@ export class BendFlowVisuals implements BendLook {
       const v = r * (1.6 + Math.random() * 1.6)
       fx.flame(x + Math.sin(a) * 0.3 * r, g + 0.1, z + Math.cos(a) * 0.3 * r, Math.sin(a) * v, 0.8 + Math.random(), Math.cos(a) * v, 0.45, 8)
     }
-    if (r > 1.2) fire.flash(x, g + 0.8, z, 6 + r * 2, 10)
+    if (r > 1.2) {
+      fire.flash(x, g + 0.8, z, 9 + r * 4, 11)
+      air.shocks.light(SHOCK_FIRE, x, z, 1.5 + r * 1.5, 1, 0.5)
+    }
   }
 
   private pop(x: number, y: number, z: number, hot: boolean, k: number): void {
     const { fx, smoke, fire, air } = this.kit
     const g = surfaceAt(x, z)
-    this.flare({ shape: BALL, el: hot ? 0 : 1, x, y, z, yaw: Math.random() * TAU, roll: 0, from: 0.25 * k, to: 0.8 * k, life: 0.2, sweep: 0 })
+    this.flare({ shape: BALL, el: hot ? 0 : 1, x, y, z, yaw: Math.random() * TAU, roll: 0, from: 0.35 * k, to: 1.05 * k, life: hot ? 0.34 : 0.24, sweep: 0 })
     for (let i = this.many(9 * k + 3); i > 0; i--) {
       if (hot) {
         fx.flame(x, y, z, rand(3.4), 0.6 + rand(2.4), rand(3.4), 0.42, 9 * Math.min(1.4, k))
         if (i % 2) fx.spark(x, y, z, rand(5), 2 + Math.random() * 3, rand(5), g)
       } else smoke.mist(x, y, z, rand(4), rand(2.4), rand(4), 0.4, 12)
     }
-    if (hot) fire.flash(x, y, z, 6 * k, 8)
-    else air.ripple(x, y, z, 'gust', 0.6 * k)
+    if (hot) {
+      fire.flash(x, y, z, 11 * k, 9)
+      if (y - g < 2.5) air.shocks.light(SHOCK_FIRE, x, z, 1.6 + k * 1.6, 0.8, 0.35)
+      for (let i = this.many(4 * k); i > 0; i--) fx.swirl('ember', x + rand(0.4), y + rand(0.4), z + rand(0.4), x, z, rand(5), 1.2 + Math.random() * 1.6, 1 + Math.random() * 1.6, 0.6 + Math.random() * 0.6, 4.5 + Math.random() * 3)
+      for (let i = this.many(1.5 * k); i > 0; i--) smoke.smoke(x + rand(0.3), y + 0.2, z + rand(0.3), rand(0.7), 1.2, rand(0.7), 0.9 + Math.random() * 0.4, 17 * Math.min(1.5, k), 0.16)
+    } else {
+      air.ripple(x, y, z, 'gust', 0.6 * k)
+      const back = Math.random() * TAU
+      air.shocks.facing(SHOCK_AIR, x, y, z, back, 1.3 * k, 0.9, 0.3)
+      air.shocks.facing(SHOCK_AIR, x, y, z, back + 1.57, 1.1 * k, 0.7, 0.34)
+    }
   }
 
   private flare(f: Omit<Flare, 't' | 'seed'>): void {
@@ -520,15 +659,11 @@ export class BendFlowVisuals implements BendLook {
       }
       const size = f.from + (f.to - f.from) * (1 - (1 - u) ** 2)
       const m = this.at(f.x, f.y, f.z, f.yaw + f.sweep * (u - 0.4), 0, f.roll, size, f.shape === CRESCENT ? size : size, size)
-      this.shapes[f.shape].add(m, f.el, 1, f.seed, 1, 1, 0, u * u)
+      const gone = u ** (f.el ? 1.4 : 1.7)
+      if (f.el || f.shape === CRESCENT) this.shapes[f.shape].add(m, f.el, 1, f.seed, 1, 1, 0, gone)
+      else this.fireball(f.x, f.y, f.z, f.yaw, size, 1, f.seed, gone)
     }
-    for (let i = this.zaps.length - 1; i >= 0; i--) {
-      const z = this.zaps[i]
-      z.t += dt
-      const u = z.t / z.life
-      if (u >= 1) this.zaps.splice(i, 1)
-      else this.jag(z.ax, z.ay, z.az, z.bx, z.by, z.bz, z.thick * (1 - u * 0.6), 1 - u * u)
-    }
+    this.arcs.update(dt)
     for (const s of this.shapes) s.end()
     this.drawn = live
     if (this.owed.size > 80) this.owed.clear()
@@ -536,6 +671,23 @@ export class BendFlowVisuals implements BendLook {
 
   private at(x: number, y: number, z: number, yaw: number, pitch: number, roll: number, sx: number, sy: number, sz: number): THREE.Matrix4 {
     return this.m.compose(this.p.set(x, y, z), this.q.setFromEuler(this.e.set(pitch, yaw, roll)), this.s.set(sx, sy, sz))
+  }
+
+  /** Whether something that happens so many times a second happens in this tick. */
+  private due2(t: BendThing, dt: number, rate: number): boolean {
+    const n = Math.floor(t.pt * rate * (0.5 + this.share * 0.5))
+    return n !== Math.floor((t.pt - dt) * rate * (0.5 + this.share * 0.5))
+  }
+
+  /** A ball of flame, skin to heart, drawn out behind it `tail` times its length (1: round). */
+  private fireball(x: number, y: number, z: number, yaw: number, r: number, tail: number, seed: number, spent: number): void {
+    const s = Math.sin(yaw), c = Math.cos(yaw)
+    for (let i = 0; i < 3; i++) {
+      if (i === 1 && this.layers < 3) continue
+      const k = [1.35, 1, 0.62][i] * r
+      const ahead = [0, 0.06, 0.16][i] * r * (tail > 1 ? 1 : 0)
+      this.shapes[BALL].add(this.at(x + s * ahead, y, z + c * ahead, yaw, 0, 0, k, k, k), 0, 1, seed + i * 5.3, 1, 1 + (tail - 1) * [1, 0.72, 0.4][i], 0, Math.min(1, spent * [0.85, 1, 1.25][i]), i - 1)
+    }
   }
 
   /** How many particles a thing gives off in this tick at so many a second. */
@@ -547,31 +699,50 @@ export class BendFlowVisuals implements BendLook {
 
   private bolt(t: BendThing, g: number, gone: number, dt: number): void {
     if (gone > 0) return // (its last flash is a flare)
-    const { fx, smoke, air } = this.kit
+    const { fx, smoke, air, fire } = this.kit
     const y = g + t.y
     const hot = t.el === 'fire'
     const sharp = t.move === 'air-blade' || t.move === 'air-crescent' || t.move === 'fire-whip' || t.move === 'fire-arc' || t.move === 'air-volley' || (t.move === 'fire-ball' && t.y < 0.8)
     const seed = t.id * 1.7
     if (sharp) {
-      const size = t.r * (hot ? 2.1 : 1.9)
-      const back = 0.7 * size
+      const size = t.r * (hot ? 2.1 : 2.1)
       const roll = t.move === 'fire-ball' ? 0 : t.id % 2 ? 0.7 : -0.7
-      this.shapes[CRESCENT].add(this.at(t.x - Math.sin(t.yaw) * back, y, t.z - Math.cos(t.yaw) * back, t.yaw, 0, roll, size, size, size), hot ? 0 : 1, 1, seed)
-      if (hot) this.shapes[CRESCENT].add(this.at(t.x - Math.sin(t.yaw) * back * 1.3, y, t.z - Math.cos(t.yaw) * back * 1.3, t.yaw, 0, roll + 0.12, size * 0.92, size, size), 0, 0.7, seed + 9)
+      const put = (back: number, turn: number, k: number, wide: number, more: number, heat: number): void => {
+        const b = size * back
+        this.shapes[CRESCENT].add(this.at(t.x - Math.sin(t.yaw) * b, y, t.z - Math.cos(t.yaw) * b, t.yaw, 0, roll + turn, size * wide, size, size), hot ? 0 : 1, k, seed + more, 1, 1, 0, 0, heat)
+      }
+      if (hot) {
+        put(0.95, 0.12, 0.75, 0.94, 9, -1)
+        put(0.7, 0, 1, 1, 0, 1)
+        fire.carry(t as unknown as { light?: number }, t.x, y, t.z)
+        air.shocks.hold(SHOCK_FIRE, t.x, t.z, 1.6 + t.r, 0.5)
+      } else {
+        // the blade itself and the two places it has just been
+        put(1.35, 0.16, 0.34, 0.86, 17, 0)
+        put(1.0, 0.08, 0.6, 0.94, 9, 0)
+        put(0.7, 0, 1.25, 1, 0, 1)
+        air.pocket(t.x, y, t.z, t.r * 1.1, 0.7)
+      }
     } else if (hot) {
-      const r = t.r * 1.15
-      this.shapes[BALL].add(this.at(t.x, y, t.z, t.yaw, 0, 0, r, r, r * 1.35), 0, 1, seed)
-      this.shapes[BALL].add(this.at(t.x - Math.sin(t.yaw) * r * 0.9, y, t.z - Math.cos(t.yaw) * r * 0.9, t.yaw, 0, 0, r * 0.75, r * 0.75, r * 1.7), 0, 0.6, seed + 5, 1, 1, 0, 0.25)
-      this.kit.fire.carry(t as unknown as { light?: number }, t.x, y, t.z)
+      this.fireball(t.x, y, t.z, t.yaw, t.r * 1.15, 2.7, seed, 0)
+      fire.carry(t as unknown as { light?: number }, t.x, y, t.z, 1.7)
+      air.shocks.hold(SHOCK_FIRE, t.x, t.z, 2 + t.r * 1.6, 0.75)
+      if (this.due2(t, dt, 26)) {
+        fx.swirl('ember', t.x + rand(t.r), y + rand(t.r), t.z + rand(t.r), t.x, t.z, rand(7), 0.8, 0.5 + Math.random(), 0.6 + Math.random() * 0.5, 4.5 + Math.random() * 3)
+        smoke.smoke(t.x - Math.sin(t.yaw) * t.r * 2.4, y + 0.1, t.z - Math.cos(t.yaw) * t.r * 2.4, t.vx * 0.12, 0.7, t.vz * 0.12, 0.8, 11 + t.r * 9, 0.14)
+      }
     } else {
       const r = t.r
-      for (let i = 0; i < 2; i++) this.shapes[BALL].add(this.at(t.x, y, t.z, t.yaw + i * 1.3, i * 0.6, 0, r * (1 - i * 0.25), r * (1 - i * 0.25), r * 0.7), 1, 0.9, seed + i * 11)
-      this.shapes[TUBE].add(this.at(t.x - Math.sin(t.yaw) * 2.2, y, t.z - Math.cos(t.yaw) * 2.2, t.yaw, 0, 0, 1, 1, 2.2), 1, 0.8, seed, r * 0.35, r, 5)
+      for (let i = 0; i < 2; i++) this.shapes[BALL].add(this.at(t.x, y, t.z, t.yaw + i * 1.3, i * 0.6, 0, r * (1 - i * 0.25), r * (1 - i * 0.25), r * 0.7), 1, 1.1, seed + i * 11)
+      this.shapes[TUBE].add(this.at(t.x - Math.sin(t.yaw) * 2.6, y, t.z - Math.cos(t.yaw) * 2.6, t.yaw, 0, 0, 1, 1, 2.8), 1, 0.9, seed, r * 0.25, r * 1.05, 7)
+      this.shapes[TUBE].add(this.at(t.x - Math.sin(t.yaw) * 1.7, y, t.z - Math.cos(t.yaw) * 1.7, t.yaw, 0, 2, 1, 1, 1.9), 1, 0.7, seed + 6, r * 0.5, r * 1.35, -6)
+      // the front it pushes along, and rings it leaves behind
+      if (this.due2(t, dt, 11)) air.shocks.facing(SHOCK_AIR, t.x, y, t.z, t.yaw, r * 1.7, 0.75, 0.34)
       air.pocket(t.x, y, t.z, r, 0.8)
     }
     for (let i = this.due(t, dt, hot ? 90 : 34); i > 0; i--) {
       const x = t.x + rand(t.r * 0.7), h = y + rand(t.r * 0.6), z = t.z + rand(t.r * 0.7)
-      if (hot) fx.flame(x, h, z, t.vx * 0.18, 0.5 + rand(0.5), t.vz * 0.18, 0.35, 8 + t.r * 8)
+      if (hot) fx.flame(x, h, z, t.vx * 0.18, 0.5 + rand(0.5), t.vz * 0.18, 0.35, 7 + t.r * 7, 0.12)
       else smoke.mist(x, h, z, t.vx * 0.3, rand(0.4), t.vz * 0.3, 0.35, 10)
     }
   }
@@ -584,24 +755,21 @@ export class BendFlowVisuals implements BendLook {
     else if (bodies.part(t.by, 'handR', from) && t.n === STREAM_N.wind && bodies.part(t.by, 'handL', this.b)) from.lerp(this.b, 0.5)
     const to = this.b.set(t.x + Math.sin(t.yaw) * t.len, g + t.y, t.z + Math.cos(t.yaw) * t.len)
     if (t.n === STREAM_N.lightning) {
-      // a new zigzag every couple of frames, and two forks
       if (gone > 0.6) return
-      for (let k = 0; k < 3; k++) {
-        const thick = (k ? 0.03 : 0.075) * (t.r > 0.6 ? 1.6 : 1)
-        this.c.copy(from)
-        const end = k ? 0.55 + 0.3 * k : 1
-        for (let i = 1; i <= BOLT.parts; i++) {
-          const u = (i / BOLT.parts) * Math.min(1, end)
-          const s = BOLT.stray * Math.sin(Math.PI * u) * (k ? 2 : 1)
-          const x = from.x + (to.x - from.x) * u + rand(s), y = from.y + (to.y - from.y) * u + rand(s), z = from.z + (to.z - from.z) * u + rand(s)
-          this.link(this.c.x, this.c.y, this.c.z, x, y, z, thick, alpha)
-          this.c.set(x, y, z)
-        }
+      const big = t.r > 0.6
+      this.arcs.hold(t.id, from.x, from.y, from.z, to.x, to.y, to.z, { thick: big ? 0.09 : 0.055, branches: big ? 9 : 6, micro: big ? 5 : 3 }, alpha)
+      this.arcs.hold(t.id + 0.5, from.x, from.y, from.z, to.x, to.y, to.z, { thick: 0.022, branches: 3, stray: 1.9, micro: 0 }, alpha * 0.8)
+      if (gone > 0) return
+      if (this.due2(t, dt, 13)) {
+        this.arcs.corona(to.x, to.y, to.z, big ? 1.6 : 1.1, 0.14)
+        this.arcs.corona(from.x, from.y, from.z, 0.7, 0.12)
+        this.arcs.crackle(to.x, to.z, big ? 2.6 : 1.7, 3, 0.35)
+        // the light it throws comes and goes with it
+        fire.flash(to.x, to.y, to.z, big ? 34 : 24, 15, BOLTLIGHT)
+        fire.flash((from.x + to.x) / 2, to.y, (from.z + to.z) / 2, 18, 13, BOLTLIGHT)
+        for (const u of [0.25, 0.6, 1]) air.shocks.light(SHOCK_SPARK, from.x + (to.x - from.x) * u, from.z + (to.z - from.z) * u, 2.4, 0.6, 0.16)
       }
-      if (gone === 0) {
-        fire.flash(to.x, to.y, to.z, 12, 12)
-        for (let i = this.due(t, dt, 120); i > 0; i--) fx.spark(to.x, to.y, to.z, rand(6), 1 + Math.random() * 4, rand(6), g)
-      }
+      this.sparks(to.x, to.y, to.z, this.due(t, dt, 130), g)
       return
     }
     const hot = t.n === STREAM_N.breath
@@ -611,8 +779,9 @@ export class BendFlowVisuals implements BendLook {
     const pitch = -Math.asin(dy / len)
     const wide = t.r * (hot ? 1.35 : 1.15)
     for (let i = 0; i < 3; i++) {
-      const k = 1 - i * 0.28
-      this.shapes[TUBE].add(this.at(from.x, from.y, from.z, yaw, pitch, i * 2, 1, 1, len * (1.12 - i * 0.06)), hot ? 0 : 1, alpha, t.id + i * 7, 0.12 + 0.1 * k, wide * k, (hot ? 2.5 : 7) * (i % 2 ? -1 : 1), gone)
+      if (i === 1 && this.layers < 3) continue
+      const k = 1.08 - i * 0.3
+      this.shapes[TUBE].add(this.at(from.x, from.y, from.z, yaw, pitch, i * 2, 1, 1, len * (1.22 - i * (hot ? 0.16 : 0.06))), hot ? 0 : 1, alpha, t.id + i * 7, 0.12 + 0.1 * k, wide * k, (hot ? 2.5 : 7) * (i % 2 ? -1 : 1), gone, hot ? i - 1 : 0)
     }
     if (gone > 0) return
     const v = len / 0.34
@@ -625,31 +794,15 @@ export class BendFlowVisuals implements BendLook {
       else air.leaf(x, y, z, (dx / len) * v * 0.8 + rand(s), rand(1), (dz / len) * v * 0.8 + rand(s))
     }
     if (hot) {
-      fire.flash(from.x + dx * 0.6, to.y, from.z + dz * 0.6, 10, 12)
+      fire.carry(t as unknown as { light?: number }, from.x + dx * 0.6, to.y, from.z + dz * 0.6, 2.4)
+      for (const u of [0.3, 0.62, 0.95]) air.shocks.hold(SHOCK_FIRE, from.x + dx * u, from.z + dz * u, 1.6 + wide * 1.4 * u, 0.7)
+      if (Math.random() < 0.5) fx.swirl('ember', to.x + rand(wide), to.y + rand(wide), to.z + rand(wide), to.x, to.z, rand(6), 1, 1 + Math.random(), 0.8, 5)
       if (Math.random() < 0.3) smoke.smoke(to.x + rand(0.6), to.y + 0.4, to.z + rand(0.6), rand(0.5), 1.6, rand(0.5), 1.2, 18, 0.25)
-    } else for (const u of [0.35, 0.75]) air.pocket(from.x + dx * u, from.y, from.z + dz * u, wide * 0.8, 0.8)
-  }
-
-  /** A crooked line of light, another one each frame. */
-  private jag(ax: number, ay: number, az: number, bx: number, by: number, bz: number, thick: number, alpha: number): void {
-    const parts = 5
-    const stray = Math.min(0.9, Math.hypot(bx - ax, by - ay, bz - az) * 0.12)
-    let x = ax, y = ay, z = az
-    for (let i = 1; i <= parts; i++) {
-      const u = i / parts
-      const s = i === parts ? 0 : stray
-      const nx = ax + (bx - ax) * u + rand(s), ny = ay + (by - ay) * u + rand(s), nz = az + (bz - az) * u + rand(s)
-      this.link(x, y, z, nx, ny, nz, thick, alpha)
-      x = nx
-      y = ny
-      z = nz
+    } else {
+      if (this.due2(t, dt, 9)) air.shocks.facing(SHOCK_AIR, from.x + dx * 0.2, from.y, from.z + dz * 0.2, yaw, wide * 1.3, 0.8, 0.32)
+      if (this.due2(t, dt, 7)) air.shocks.facing(SHOCK_AIR, from.x + dx * 0.75, from.y, from.z + dz * 0.75, yaw, wide * 1.9, 0.7, 0.36)
+      for (const u of [0.35, 0.75]) air.pocket(from.x + dx * u, from.y, from.z + dz * u, wide * 0.8, 0.8)
     }
-  }
-
-  private link(ax: number, ay: number, az: number, bx: number, by: number, bz: number, thick: number, alpha: number): void {
-    const dx = bx - ax, dy = by - ay, dz = bz - az
-    const len = Math.hypot(dx, dy, dz) || 1e-3
-    this.shapes[TUBE].add(this.at(ax, ay, az, Math.atan2(dx, dz), -Math.asin(dy / len), 0, 1, 1, len * 1.05), 2, alpha, 0, thick, thick)
   }
 
   private wall(t: BendThing, gone: number, dt: number): void {
@@ -658,11 +811,17 @@ export class BendFlowVisuals implements BendLook {
     const up = riseShare(t) * (1 - gone * 0.6)
     const sin = Math.sin(t.yaw), cos = Math.cos(t.yaw)
     const moving = t.vx * t.vx + t.vz * t.vz > 0
-    // three sheets, one behind the other, on their own ground
-    for (let i = 0; i < 3; i++) {
-      const off = (i - 1) * 0.28
+    // sheets one behind the other, on their own ground: a tall crimson one at the back, the body, a low white-hot one in front
+    // (which is which turns with the side it is seen from, so the hot one stands in the middle)
+    const sheets = hot ? [-1, 1, 0, -1] : [-1, 1, 0]
+    for (let i = 0; i < sheets.length; i++) {
+      if (i === 2 && this.layers < 3) continue
+      const heat = sheets[i]
+      const off = hot ? [-0.34, 0, 0.12, 0.34][i] : (i - 1) * 0.34
       const x = t.x + sin * off, z = t.z + cos * off
-      this.shapes[CURTAIN].add(this.at(x, surfaceAt(x, z) - 0.08, z, t.yaw, moving ? 0.22 : 0, 0, t.half * (1 + (i === 1 ? 0.06 : -0.04)), t.high * 1.25 * up * (i === 1 ? 1 : 0.8), 1), hot ? 0 : 1, 1 - gone, t.id + i * 13, 1, 1, 0, gone)
+      const wide = t.half * (hot ? [1.12, 0.98, 1.06, 1.12][i] : 1.12)
+      const high = t.high * up * (hot ? [1.75, 0.95, 1.4, 1.6][i] : 1.35 - i * 0.12)
+      this.shapes[CURTAIN].add(this.at(x, surfaceAt(x, z) - 0.1, z, t.yaw, moving ? 0.22 : 0, 0, wide, high, 1), hot ? 0 : 1, 1 - gone * 0.5, t.id + i * 13, wide, high, 0, gone, heat)
     }
     if (gone > 0) return
     if (!hot) {
@@ -674,8 +833,10 @@ export class BendFlowVisuals implements BendLook {
         const y = surfaceAt(x, z) + Math.random() * t.high
         const vx = cos * way * 7 + t.vx * 0.5, vz = -sin * way * 7 + t.vz * 0.5
         if (i % 3) smoke.mist(x, y, z, vx, 1.2, vz, 0.42, 14)
-        else air.leaf(x, y, z, vx, 1.6, vz)
+        else if (i % 2) air.leaf(x, y, z, vx, 1.6, vz)
+        else smoke.grit(x, surfaceAt(x, z) + 0.2, z, vx * 0.7, 2.5, vz * 0.7, surfaceAt(x, z))
       }
+      if (this.due2(t, dt, 5)) air.shocks.ground(SHOCK_AIR, t.x + cos * rand(t.half * 0.7), t.z - sin * rand(t.half * 0.7), 1.7, 0.5, 0.5)
       for (const k of [-0.6, 0, 0.6]) air.pocket(t.x + cos * k * t.half, surfaceAt(t.x, t.z) + 1.3, t.z - sin * k * t.half, 0.8, 0.9)
       return
     }
@@ -683,12 +844,13 @@ export class BendFlowVisuals implements BendLook {
       const o = rand(t.half)
       const x = t.x + cos * o, z = t.z - sin * o
       const g = surfaceAt(x, z)
-      fx.flame(x, g + Math.random() * 0.7, z, rand(0.3) + t.vx * 0.3, 1.8 + Math.random() * 1.6, rand(0.3) + t.vz * 0.3, 0.6, 12)
-      if (i % 4 === 0) fx.emberFall(x, g + 1.6, z, rand(0.8), 1.8, rand(0.8), g)
-      if (i % 6 === 0) smoke.smoke(x, g + t.high, z, rand(0.3), 1.4, rand(0.3), 1.4, 16, 0.28)
+      fx.flame(x, g + Math.random() * 0.7, z, rand(0.3) + t.vx * 0.3, 1.8 + Math.random() * 1.6, rand(0.3) + t.vz * 0.3, 0.55, 9, 0.2)
+      if (i % 3 === 0) fx.swirl('ember', x + rand(0.3), g + 0.4 + Math.random() * 1.4, z + rand(0.3), x, z, 2 + Math.random() * 4, 0.5, 1.6 + Math.random() * 1.6, 0.9 + Math.random() * 0.8, 4.5 + Math.random() * 3.5)
+      if (i % 5 === 0) smoke.smoke(x, g + t.high * 1.25, z, rand(0.3), 1.6, rand(0.3), 1.6, 20, 0.12)
     }
     fire.heat(t.x, surfaceAt(t.x, t.z) + 0.5, t.z, t.half, t.high)
-    fire.carry(t as unknown as { light?: number }, t.x, surfaceAt(t.x, t.z) + 1.1, t.z)
+    fire.carry(t as unknown as { light?: number }, t.x, surfaceAt(t.x, t.z) + 1.3, t.z, 2.6)
+    for (const k of [-0.75, 0, 0.75]) air.shocks.hold(SHOCK_FIRE, t.x + cos * k * t.half, t.z - sin * k * t.half, 3, 0.7)
   }
 
   private whirl(t: BendThing, g: number, gone: number, dt: number): void {
@@ -696,22 +858,36 @@ export class BendFlowVisuals implements BendLook {
     const spark = SPARKS.has(t.move)
     const up = riseShare(t)
     const r = t.r * (0.7 + 0.3 * up) * (1 + gone * 0.7)
-    const a = (spark ? 0.3 : hot ? 0.75 : 0.95) * up
-    for (let i = 0; i < 2; i++)
-      this.shapes[TUBE].add(this.at(t.x, g + t.y - 0.05, t.z, 0, -Math.PI / 2, 0, 1, 1, t.high * up * (1 + i * 0.12)), spark ? 2 : hot ? 0 : 1, a, t.id + i * 9, r * (0.8 + i * 0.12), r * (1.05 + i * 0.12), i ? -6 : 8, gone)
+    const a = (spark ? 0.85 : hot ? 0.8 : 1) * up
+    for (let i = 0; i < (spark ? 1 : 2); i++)
+      this.shapes[TUBE].add(this.at(t.x, g + t.y - 0.05, t.z, 0, -Math.PI / 2, 0, 1, 1, t.high * up * (1 + i * 0.12)), spark ? 2 : hot ? 0 : 1, a, t.id + i * 9, r * (0.8 + i * 0.12), r * (1.05 + i * 0.12), i ? -6 : 8, gone, hot && !spark ? (i ? -1 : 0) : 0)
     if (gone > 0) return
     if (spark) {
-      const w = Math.random() * TAU, v = w + 0.9 + Math.random() * 0.8
-      const y = g + t.y + Math.random() * t.high, o = g + t.y + Math.random() * t.high
-      this.jag(t.x + Math.sin(w) * r, y, t.z + Math.cos(w) * r, t.x + Math.sin(v) * r, o, t.z + Math.cos(v) * r, 0.03, 1)
-      if (this.due(t, dt, 40) > 0) this.kit.fx.spark(t.x + Math.sin(w) * r, y, t.z + Math.cos(w) * r, rand(3), 1 + Math.random() * 2, rand(3), g)
+      // arcs that jump from place to place on it
+      if (this.due2(t, dt, 22)) {
+        const w = Math.random() * TAU, v = w + 0.8 + Math.random() * 1.1
+        const y = g + t.y + Math.random() * t.high, o = g + t.y + Math.random() * t.high
+        this.arcs.strike(t.x + Math.sin(w) * r, y, t.z + Math.cos(w) * r, t.x + Math.sin(v) * r, o, t.z + Math.cos(v) * r, { thick: 0.022, branches: 2, life: 0.16, stray: 1.8, micro: 1 })
+        this.sparks(t.x + Math.sin(w) * r, y, t.z + Math.cos(w) * r, this.many(2), g)
+      }
+      if (this.due2(t, dt, 7)) {
+        this.arcs.crackle(t.x, t.z, r * 1.7, 3, 0.35)
+        this.kit.fire.flash(t.x, g + 1.2, t.z, 13, 9, BOLTLIGHT)
+        this.kit.air.shocks.light(SHOCK_SPARK, t.x, t.z, r * 2, 0.6, 0.2)
+      }
       return
     }
-    for (let i = this.due(t, dt, hot ? 60 : 36); i > 0; i--) {
+    if (hot) {
+      this.kit.fire.carry(t as unknown as { light?: number }, t.x, g + 1.2, t.z, 1.6)
+      this.kit.air.shocks.hold(SHOCK_FIRE, t.x, t.z, r * 2.2, 0.7)
+    } else if (this.due2(t, dt, 5)) this.kit.air.shocks.ground(SHOCK_AIR, t.x, t.z, r * 2, 0.6, 0.45)
+    for (let i = this.due(t, dt, hot ? 60 : 48); i > 0; i--) {
       const w = Math.random() * TAU
       const x = t.x + Math.sin(w) * r, z = t.z + Math.cos(w) * r
       const y = g + t.y + Math.random() * t.high
-      if (hot) this.kit.fx.flame(x, y, z, Math.cos(w) * 5, 0.8, -Math.sin(w) * 5, 0.35, 9)
+      if (hot && i % 3 === 0) this.kit.fx.swirl('ember', x, y, z, t.x, t.z, 5 + Math.random() * 3, 0.5, 0.8 + Math.random(), 0.7, 5)
+      else if (hot) this.kit.fx.flame(x, y, z, Math.cos(w) * 5, 0.8, -Math.sin(w) * 5, 0.35, 8, 0.15)
+      else if (i % 4 === 0) this.kit.smoke.swirl(i % 8 ? 'grit' : 'dust', x, g + 0.1 + Math.random() * 0.5, z, t.x, t.z, 6 + Math.random() * 3, 0.5, 1.5 + Math.random() * 1.5, 0.7, i % 8 ? 4 + Math.random() * 4 : 18, i % 8 ? 0x7d6d5a : 0xb8ab94)
       else if (i % 3) this.kit.smoke.mist(x, y, z, Math.cos(w) * 6, 0.3, -Math.sin(w) * 6, 0.4, 11)
       else this.kit.air.leaf(x, y, z, Math.cos(w) * 6, 0.6, -Math.sin(w) * 6)
     }
@@ -723,18 +899,20 @@ export class BendFlowVisuals implements BendLook {
     for (let i = 0; i < 3; i++) {
       const k = 1 - i * 0.24
       const sway = Math.sin(this.time * 5 + i) * 0.18
-      this.shapes[TUBE].add(this.at(t.x, g - 0.1, t.z, 0, -Math.PI / 2 + sway * 0.4, sway * 0.4, 1, 1, t.high * 1.25 * up), 1, 1, t.id + i * 5, t.r * 0.28 * k, t.r * 1.15 * k, 9 - i, gone)
+      this.shapes[TUBE].add(this.at(t.x, g - 0.1, t.z, 0, -Math.PI / 2 + sway * 0.4, sway * 0.4, 1, 1, t.high * 1.25 * up), 1, 1, t.id + i * 5, t.r * 0.3 * k, t.r * 1.25 * k, 9 - i, gone, i < 2 ? -1 : 0)
     }
     if (gone > 0) return
     air.pocket(t.x, g + 1.4, t.z, t.r * 0.8, 1)
+    if (this.due2(t, dt, 6)) air.shocks.ground(SHOCK_AIR, t.x, t.z, t.r * 2, 0.75, 0.45)
     for (let i = this.due(t, dt, 110); i > 0; i--) {
       const w = Math.random() * TAU
       const h = Math.random() ** 1.5
       const r = t.r * (0.35 + 0.8 * h)
       const x = t.x + Math.sin(w) * r, z = t.z + Math.cos(w) * r
       const vx = Math.cos(w) * 8 + t.vx, vz = -Math.sin(w) * 8 + t.vz
-      if (i % 3 === 0) air.leaf(x, g + h * t.high, z, vx, 2.5, vz)
-      else if (h < 0.2) smoke.dust(x, g + 0.15, z, vx * 0.6, 1.4, vz * 0.6, 0.8, 15)
+      if (i % 5 === 0) smoke.swirl('grit', x, g + 0.1 + h, z, t.x, t.z, 8 + Math.random() * 4, 0.7, 1.5 + Math.random() * 3, 0.9, 4 + Math.random() * 6, i % 2 ? 0x7d6d5a : 0x5d5145)
+      else if (i % 4 === 0) air.leaf(x, g + h * t.high, z, vx, 2.5, vz)
+      else if (h < 0.2) smoke.dust(x, g + 0.15, z, vx * 0.6, 1.4, vz * 0.6, 0.8, 17, 0xb8ab94)
       else smoke.mist(x, g + h * t.high, z, vx, 1.6, vz, 0.5, 14)
     }
   }

@@ -6,6 +6,7 @@
 // grinding rock light, a fast spiral of wind), a turning ring of light on the ground at the feet, the element's
 // particles rising off the body, the trail an awakened dash leaves on the ground. What it does: the shock going in,
 // the Element Echo round every foe struck, the trail hurting foes who cross it.
+import { FLOW_GLSL, OVER_AND_GLOW, noiseUniform } from './element-glsl.ts'
 import * as THREE from 'three'
 import type { ElementId } from './elements.ts'
 import type { KitFx, KitHost, KitUnit } from './kit-run.ts'
@@ -465,11 +466,9 @@ const NOISE = /* glsl */ `
 
 function shellMaterial(u: Record<string, { value: unknown }>): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: u,
-    transparent: true,
-    depthWrite: false,
+    uniforms: { ...u, uNoise: noiseUniform() },
     side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
+    ...OVER_AND_GLOW,
     vertexShader: /* glsl */ `
       varying vec2 vUv;
       varying vec3 vN;
@@ -488,32 +487,47 @@ function shellMaterial(u: Record<string, { value: unknown }>): THREE.ShaderMater
       varying vec3 vN;
       varying vec3 vV;
       ${NOISE}
+      ${FLOW_GLSL}
+      // fire licks up the body in torn tongues; wind winds round it in bands with hard lines on them
+      void flowShell(bool wind) {
+        float y = vUv.y, k, a;
+        float face = abs(dot(normalize(vN), normalize(vV)));
+        float ends = smoothstep(0.0, 0.1, y);
+        if (wind) {
+          float q = vUv.x - y * 0.8 - uTime * 0.8;
+          float band = smoothstep(0.42, 0.78, ebNoise(vec2(q, y * 0.25)).r);
+          float line = smoothstep(0.66, 0.96, ebNoise(vec2(q * 2.0 + 0.3, y * 0.4 - uTime * 0.05)).b);
+          k = clamp(line + band * 0.4, 0.0, 1.0);
+          a = (line * 0.65 + band * 0.38 + (1.0 - face) * (1.0 - face) * 0.3) * ends * (1.0 - smoothstep(0.6, 1.0, y)) * (gl_FrontFacing ? 1.0 : 0.4);
+          a = clamp(a * uLevel, 0.0, 1.0);
+          gl_FragColor = vec4(ebWind(k) * a, a * 0.75);
+          return;
+        }
+        vec2 warp = ebNoise(vec2(vUv.x, y * 0.4 - uTime * 0.6)).rg - 0.5;
+        float n = ebNoise(vec2(vUv.x * 2.0 + warp.x * 0.16, y * 0.5 - uTime * 0.95)).r;
+        float n2 = ebNoise(vec2(vUv.x * 4.0 - warp.y * 0.2, y * 1.1 - uTime * 1.6)).g;
+        // clear in front of the body, burning along its outline
+        float body = 0.42 - y * 0.55 + (n - 0.5) * 1.5 + (n2 - 0.5) * 0.45 - face * 0.3;
+        a = clamp(smoothstep(0.08, 0.4, body) * ends * uLevel, 0.0, 1.0);
+        gl_FragColor = vec4(ebFire(clamp(body * 0.8 + (n2 - 0.5) * 0.4, 0.0, 1.0)) * a, a * 0.65);
+      }
       void main() {
+        if (uEl < 0.5 || uEl > 2.5) { flowShell(uEl > 2.5); return; }
         float x = vUv.x * 6.2832;
         float y = vUv.y;
         vec2 cyl = vec2(cos(x), sin(x));
         float n;
         float flow;
-        if (uEl < 0.5) {
-          // fire: tongues racing up, torn at the top
-          n = fbm(vec2(vUv.x * 9.0, y * 3.0 - uTime * 2.6));
-          n = n * 0.7 + 0.3 * fbm(vec2(vUv.x * 18.0 + 3.0, y * 6.0 - uTime * 4.2));
-          flow = smoothstep(0.25 + y * 0.55, 0.95, n + 0.25);
-        } else if (uEl < 1.5) {
+        if (uEl < 1.5) {
           // water: a skin of slow rolling waves, bright crests
           float w = sin(vUv.x * 18.8 + y * 9.0 - uTime * 2.2) * 0.5 + 0.5;
           n = fbm(vec2(vUv.x * 7.0 + uTime * 0.25, y * 4.0 - uTime * 0.8));
           flow = smoothstep(0.45, 0.9, n * 0.7 + w * 0.45) * (0.75 + 0.25 * sin(uTime * 3.0 + y * 6.0));
-        } else if (uEl < 2.5) {
+        } else {
           // earth: slow grinding veins of light, like cracks in rock
           n = fbm(vec2(vUv.x * 8.0, y * 5.0 - uTime * 0.35));
           float vein = 1.0 - abs(n * 2.0 - 1.0);
           flow = smoothstep(0.82, 0.98, vein) + 0.25 * smoothstep(0.5, 0.9, n);
-        } else {
-          // air: fast spiralling streaks
-          float s = vUv.x * 4.0 + y * 2.6 - uTime * 1.9;
-          n = fbm(vec2(s * 3.0, y * 1.2));
-          flow = smoothstep(0.55, 0.95, n) * (0.6 + 0.4 * sin(s * 12.566));
         }
         float fres = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.2);
         float top = 1.0 - smoothstep(0.55, 1.0, y);
@@ -521,7 +535,7 @@ function shellMaterial(u: Record<string, { value: unknown }>): THREE.ShaderMater
         float a = uLevel * bottom * top * (flow * (0.6 + 1.3 * fres) + fres * 0.45 + 0.05);
         vec3 col = mix(uA, uB, smoothstep(0.1, 0.6, flow));
         col = mix(col, uC, smoothstep(0.7, 1.0, flow) * 0.8);
-        gl_FragColor = vec4(col * a * 1.6, 1.0);
+        gl_FragColor = vec4(col * a * 1.6, 0.0);
       }`,
   })
 }
