@@ -6,8 +6,11 @@ export const COUNT = {
   window: 1.5,
   /** nothing is shown before this many */
   show: 2,
-  /** seconds the last count stays, fading, once it is over */
-  fade: 0.45,
+  /** seconds the last count stays once it is over (`hold` of it clear, then fading): long enough to read what it did */
+  fade: 0.9,
+  hold: 0.45,
+  /** from this many the harm of the whole row is said at its end */
+  tell: 3,
   /** seconds the number jumps for at a hit */
   pop: 0.18,
   /** how it reads as it grows */
@@ -57,11 +60,19 @@ export function stepCount(c: ComboCount, dt: number): void {
 /** How the counter stands on screen: 0 = not at all. */
 export function countAlpha(c: ComboCount): number {
   if (c.hits < COUNT.show) return 0
-  return c.over < 0 ? 1 : Math.max(0, 1 - c.over / COUNT.fade)
+  if (c.over < 0) return 1
+  const u = c.over / COUNT.fade
+  return u <= COUNT.hold ? 1 : Math.max(0, 1 - (u - COUNT.hold) / (1 - COUNT.hold))
 }
 
 /** The time left to go on (0..1). */
 export const countLeft = (c: ComboCount): number => (c.over >= 0 ? 0 : Math.max(0, 1 - c.since / COUNT.window))
+
+/** The word under the number: the finisher as it lands, how it grows, and at the end what the row did. */
+export function countWord(c: ComboCount): string {
+  if (c.over >= 0 && c.hits >= COUNT.tell && c.damage >= 1) return `${Math.round(c.damage)} damage`
+  return c.finisher && c.since < 0.7 ? 'Finisher!' : countRank(c.hits)
+}
 
 export function countRank(hits: number): string {
   let word = ''

@@ -171,6 +171,9 @@ import { TRIAL_RHYTHM, beatElement, beatSwings, beatWant, elementThrown, newBeat
 import { MIGHT, mightK, mightTarget } from './element-might.ts'
 import { DUEL_LOOK, hitBlast, wantsHitBlast } from './duel-look.ts'
 import { ARMY as CROWD_ARMY, armySpot, cellKey, cellsAround, crowdPose, pickFull, gaitCycles, thinkInterval, type CrowdLook } from './army.ts'
+import { HitConfirm, confirmKind } from './hit-confirm.ts'
+import { REACH, feelWalls, nearAim, overHead, frameFoe, keepOut, lookStep, reachRise, stepReach } from './camera.ts'
+import { hitTier, hopFor, isClash, kickOnScreen } from './hit-feel.ts'
 import { DUEL_CAM, liftOver, makeDuelCam, outOfPosts, punchIn, stepDuelCam, turnShare } from './bending-cam.ts'
 import { CAMERA, CORE_CAM, LOCK_CAM, RECENTER, coreCamSpot, wantsCoreCam, cameraFloor, lockSwing, lookAhead, makeCamFeel, recenterYaw, stepCamFeel, type CamAssist } from './camera.ts'
 import { DEFAULT_TIME, SKIES, bounceColor, sunDirection, type TimeOfDay } from './sky.ts'
@@ -346,7 +349,6 @@ import { DROP, canDrop, dropHeight, dropPhase, dropSpin, dropTime } from './drop
 import { initHeavyTouch } from './heavy-input.ts' // combat-depth 11
 import { LAB, PRESS_ACTIONS, dummyPlan, makePress, normalizeBehaviour, pressesAt, prunePresses, type DummyBehaviour, type Press, type PressAction } from './combat-lab.ts'
 import {
-  cameraPull,
   clamp,
   coreDamageTaken,
   desiredVelocity,
@@ -1153,6 +1155,10 @@ export class Game {
   private strikes!: StrikeVisuals
   private count: ComboCount = newCount()
   private comboHud: ComboHud | null = null
+  /** where the player's blows landed, on the page (hit-confirm.ts) */
+  private hitMarks: HitConfirm | null = null
+  /** when the player last struck a foe (and whom), was struck by one, and the two last met (hit-feel.ts `isClash`) */
+  private readonly clash = { mine: -9, on: -1, theirs: -9, by: -1, last: -9 }
   /** Trial 2's foe: its last blow and when it began */
   private foeBlow = { step: -1, t: -9 }
   private comboRun = { on: -1, n: 0, t: -9, best: 0 }
@@ -1260,6 +1266,14 @@ export class Game {
   // Closest the camera may zoom (the camClose test hook lowers it for close-up screenshots).
   private camMin = 5.2
   private camFeel = makeCamFeel()
+  /** the turn a look by hand still has to make, the speed of the lock-on swing, how far back the walls let the camera
+   *  sit, and the foe it keeps in the picture */
+  private readonly cineFrom = new THREE.Vector3()
+  private lookYaw = 0
+  private lookPitch = 0
+  private swingV = 0
+  private camReach = 99
+  private framed = -1
   // Test hook pinCamera: a fixed camera for before / after screenshots (null = normal camera).
   private camPin: { from: THREE.Vector3; to: THREE.Vector3 } | null = null
   private camPos = new THREE.Vector3(40, 50, 40)
@@ -1432,19 +1446,13 @@ export class Game {
       // what a controller drives: menus and dialogs, or the fight
       () => (this.phase !== 'play' || this.paused || this.overlayOpen() ? 'menu' : 'play'),
     )
+    this.feel.phone = window.matchMedia('(pointer: coarse)').matches
     this.feel.rumble = (ms, strong) => this.input.rumble(ms, strong)
     const accents = {} as Record<ElementId, string>
     for (const id of ORDER) accents[id] = hexCss(ELEMENTS[id].accent)
     this.combat = new CombatText(
       el('hud'),
-      (x, y, z) => {
-        const v = this.projVec.set(x, y, z).project(this.camera)
-        const out = this.projOut
-        out.sx = (v.x * 0.5 + 0.5) * window.innerWidth
-        out.sy = (-v.y * 0.5 + 0.5) * window.innerHeight
-        out.visible = v.z >= -1 && v.z <= 1
-        return out
-      },
+      this.onPage,
       { maxNumbers: 24, maxFeed: window.innerHeight <= 500 ? 3 : 4, colors: accents },
     )
   }
@@ -1755,6 +1763,7 @@ export class Game {
     this.perilVis = new PerilVisuals(this.scene) // combat-depth 31
     this.auraRims = new AuraRims(this.scene) // combat-depth 18
     this.words = new ReactionWords(el('hud')) // combat-depth 19
+    this.hitMarks = new HitConfirm(el('hud'))
     this.evadeVis = new EvadeVisuals(this.scene) // combat-depth 7
     this.ultVis = new UltimateVisuals(this.scene) // combat-depth 25
     this.post.setTier(this.perf.tier)
@@ -2011,7 +2020,7 @@ export class Game {
       }
       // test hook freezeSim: pictures render the frame without moving the game on
       if (!this.simFrozen) this.updateSim(dt * this.feel.timeScale(), raw)
-      this.updateCamera(dt, look)
+      this.updateCamera(dt, look, raw)
       this.updateVisuals(time)
       this.updateHud()
     } else {
@@ -2050,6 +2059,7 @@ export class Game {
     this.camera.updateMatrixWorld()
     this.combat.update(raw)
     this.words.update(raw, this.camera, window.innerWidth, window.innerHeight) // combat-depth 19
+    this.hitMarks?.update(raw, this.onPage)
     this.updateRadar()
     this.post.setSun(this.sunDir, this.sun.color)
     this.post.setHeat(this.world.heat, time, this.fire.heatSources())
@@ -2266,6 +2276,9 @@ export class Game {
     document.body.dataset.state = 'play'
     this.fillCircles()
     this.camFeel = makeCamFeel()
+    this.lookYaw = this.lookPitch = this.swingV = 0
+    this.camReach = 99
+    this.framed = -1
     this.camera.fov = CAMERA.fov
     this.camera.updateProjectionMatrix()
     this.snapCamera()
@@ -2399,6 +2412,8 @@ export class Game {
     this.ultLog.length = 0
     this.surgeBtn = makeSurgeButton()
     this.words?.clear()
+    this.hitMarks?.clear()
+    Object.assign(this.clash, { mine: -9, on: -1, theirs: -9, by: -1, last: -9 })
     this.auraRims?.clear()
     this.drop = null
     this.risingAt = -99
@@ -8677,6 +8692,7 @@ export class Game {
       victim.staggerLen = BENDING.guard.broken
       victim.staggersN++
       victim.stunT = Math.max(victim.stunT, BENDING.guard.broken)
+      if (src) this.guardBroke(victim, attacker, victim.x - src.x, victim.z - src.z)
     }
     // classes (MASTER_PLAN 5.4): an officer's aura on the attacker, heavy blows and heavy armour (not tower shots)
     const own = attacker && from === null
@@ -8841,6 +8857,11 @@ export class Game {
         cancelCharge(victim.strike)
         dropGuard(victim.grd)
       }
+      // a hard blow throws them in a low arc, not flat along the grass (hit-feel.ts)
+      if (victim.role !== 'player' && victim.mv.grounded) {
+        const hop = hopFor(floored, victim.staggerLen > 0 && victim.sinceStagger === 0, victim.legion === 'brute' || victim.legion === 'warlord')
+        if (hop > 0) launchUp(victim.mv, hop)
+      }
       if (victim.role === 'player') this.playerHurt(weight, -dx, -dz)
     } else if (attacker && from === null && attacker.alive && attacker.swing >= 0 && Math.hypot(attacker.x - victim.x, attacker.z - victim.z) < attacker.reach + 1.5) {
       // a sword blocked: the attacker's blade bounces back and they stagger for a moment
@@ -8905,14 +8926,78 @@ export class Game {
     if (victim.mv.y < 0.3) this.world.ripple(victim.x, victim.z, RIPPLES.hit)
     if (victim.role === 'player') {
       this.regenWait = STAT.regenDelay * (victim.cls === 'samurai' ? STEADY_REGEN : 1)
-      if (blocked) this.feel.addTrauma(0.12)
-      else this.feel.onPlayerHurt()
+      this.feelStruck(victim, attacker, dx / d, dz / d, blocked, victim.lastWeight, this.blowFinisher)
     } else if (attacker?.role === 'player') {
-      this.feel.onHit(victim.hp <= 0)
+      this.feelLanded(victim, attacker, dx / d, dz / d, blocked, victim.lastWeight, { finisher: this.blowFinisher, hard: !!hc })
       if (victim.hp <= 0) this.audio.duck(0.6)
     }
     this.hitVoices(victim, attacker, damage, blocked, !!hc)
     if (victim.hp <= 0) this.fell(victim, attacker)
+  }
+
+  /** The player's blow landed on `v`, going along (dx, dz): the hold, the knock of the picture and the mark on the page. */
+  private feelLanded(v: Fighter, by: Fighter, dx: number, dz: number, blocked: boolean, weight: number, o: { finisher: boolean; hard: boolean; k?: { shake: number; stop: number } }): void {
+    const [right, up] = kickOnScreen(this.camYaw, dx, dz)
+    const g = heightAt(v.x, v.z) + v.mv.y + 1.2
+    if (blocked) {
+      this.feel.onBlocked(right, up)
+      this.hitMarks?.show('block', v.x, g, v.z)
+      return
+    }
+    const kind = this.balanceKind(v)
+    const fell = v.hp <= 0
+    const tier = hitTier(weight, { finisher: o.finisher, hard: o.hard, fell, kick: by.combo.connected >= 0 && isKick(by.bendEl, by.combo.connected), crowd: kind === 'soldier' || kind === 'vanguard' })
+    this.feel.onHit(tier, right, up, o.k)
+    this.hitMarks?.show(confirmKind(tier, fell), v.x, g, v.z)
+    this.clash.mine = this.matchTime
+    this.clash.on = v.id
+    this.tryClash(by, v, dx, dz)
+  }
+
+  /** A blow came in on the player, going along (dx, dz). */
+  private feelStruck(p: Fighter, by: Fighter | null, dx: number, dz: number, blocked: boolean, weight: number, finisher: boolean): void {
+    const [right, up] = kickOnScreen(this.camYaw, dx, dz)
+    if (blocked) {
+      this.feel.onBlocked(right, up)
+      return
+    }
+    this.feel.onPlayerHurt(hitTier(weight, { finisher }), right, up)
+    if (!by) return
+    this.clash.theirs = this.matchTime
+    this.clash.by = by.id
+    this.tryClash(p, by, -dx, -dz)
+  }
+
+  /** Two blows that land on each other at once are a clash: it is said, and the picture jumps in on it. */
+  private tryClash(p: Fighter, foe: Fighter, dx: number, dz: number): void {
+    const c = this.clash
+    const t = this.matchTime
+    if (c.on !== foe.id || c.by !== foe.id || !isClash(t - c.mine, t - c.theirs, t - c.last)) return
+    c.last = t
+    const [right, up] = kickOnScreen(this.camYaw, dx, dz)
+    this.feel.onClash(right, up)
+    const x = (p.x + foe.x) / 2
+    const z = (p.z + foe.z) / 2
+    const y = heightAt(x, z) + 1.3
+    this.fx.parry(x, y, z, 0xffffff)
+    this.words.show('CLASH', 0xfff2d0, x, y + 1.2, z)
+  }
+
+  /** A blow turned aside at its last moment, with the player in it: you parried, or were parried. */
+  private feelParried(v: Fighter, dx: number, dz: number, perfect: boolean): void {
+    const [right, up] = kickOnScreen(this.camYaw, dx, dz)
+    this.feel.kick(right, up, 0.05)
+    this.feel.pushIn(perfect ? 0.4 : 0.22, perfect ? 2 : 1)
+    this.words.show(perfect ? 'PERFECT PARRY' : 'PARRY', v.role === 'player' ? 0x9fe8ff : 0xffb59a, v.x, heightAt(v.x, v.z) + v.mv.y + 2.4, v.z)
+  }
+
+  /** A guard gives way (its stamina, or its Balance, is gone). */
+  private guardBroke(v: Fighter, by: Fighter | null, dx: number, dz: number): void {
+    if (v.role !== 'player' && by?.role !== 'player') return
+    const [right, up] = kickOnScreen(this.camYaw, dx, dz)
+    this.feel.onClash(right, up)
+    if (v.role === 'player') this.audio.staggered()
+    this.words.show('GUARD BREAK', v.role === 'player' ? 0xff7a5c : 0xffd76a, v.x, heightAt(v.x, v.z) + v.mv.y + 2.4, v.z)
   }
 
   // The player took a clean hit of this weight from (toX, toZ) (MASTER_PLAN 8.4): the red edge flash,
@@ -10402,7 +10487,10 @@ export class Game {
       if (e.guard === 'parry') {
         v.parries++
         this.fx.parry(v.x + Math.sin(v.yaw) * 0.7, heightAt(v.x, v.z) + 1.3, v.z + Math.cos(v.yaw) * 0.7, ELEMENTS[v.faction].accent)
-        if (mineToo) this.feel.hitStop(PARRY_HIT_STOP)
+        if (mineToo) {
+          this.feel.hitStop(PARRY_HIT_STOP)
+          this.feelParried(v, s.dirX, s.dirZ, false)
+        }
         return
       }
       v.guardHits++
@@ -10443,11 +10531,16 @@ export class Game {
     if (!s.el) this.fx.hit(s.x, g + s.y, s.z, ELEMENTS[by.faction].accent)
     if (me) {
       this.playerHurt(weight, -s.dirX, -s.dirZ)
-      if (s.heavy || !s.el) this.feel.onPlayerHurt()
-      else this.feel.addTrauma(0.16)
+      this.feelStruck(v, by, s.dirX, s.dirZ, e.guard === 'block', weight, s.move === 'punch' && s.heavy)
     } else {
-      this.feel.onHit(s.heavy, s.feel)
+      this.feelLanded(v, by, s.dirX, s.dirZ, e.guard === 'block', weight, { finisher: s.move === 'punch' && s.heavy, hard: s.heavy, k: s.feel })
       if (v.hp <= 0) this.audio.duck(0.6)
+    }
+    if (e.guard === 'break') this.guardBroke(v, by, s.dirX, s.dirZ)
+    // a hard blow throws them in a low arc, not flat along the grass
+    if (!me && !iced && s.launch <= 0 && e.push > 0 && v.mv.grounded) {
+      const hop = hopFor(false, e.stagger && v.hp > 0, false)
+      if (hop > 0) launchUp(v.mv, hop)
     }
     // the blow bites for a moment, both ways, longer the harder it is
     if (me || mine) this.feel.hitStop(blowStop(s.damage, s.heavy) * (s.feel?.stop ?? 1))
@@ -10971,6 +11064,7 @@ export class Game {
       this.feel.hitStop(perfect ? HIT_STOP.perfectParry : PARRY_HIT_STOP) // combat-depth 6 / 16
       this.feel.addTrauma(0.28)
     }
+    if (mine) this.feelParried(victim, -Math.sin(victim.yaw), -Math.cos(victim.yaw), perfect)
     // combat-depth 6: a perfect parry (D2): slow motion and a chime when the player is in it, a flash on the
     // defender's fists, a riposte window, and the element's flavour
     if (perfect) {
@@ -12293,7 +12387,10 @@ export class Game {
         f.staggerLen = seconds
         if (this.labOn) this.labLog('broken', null, f, { note: seconds.toFixed(2) })
         if (f.role === 'player') this.feel.addTrauma(0.3)
-        else if (this.player() && this.fight.target === f.id) this.feel.hitStop(0.05)
+        else if (this.player() && this.fight.target === f.id) {
+          const p = this.player()!
+          this.guardBroke(f, p, f.x - p.x, f.z - p.z)
+        }
       },
     }
   }
@@ -14314,11 +14411,28 @@ export class Game {
     this.combat.damage(x, y, z, Math.max(1, Math.round(amount)), faction, { toPlayer })
   }
 
-  private updateCamera(dt: number, look: { dx: number; dy: number; wheel: number }): void {
+  /** A place in the world on the page (one object, used again each time). */
+  private readonly onPage = (x: number, y: number, z: number): { sx: number; sy: number; visible: boolean } => {
+    const v = this.projVec.set(x, y, z).project(this.camera)
+    const out = this.projOut
+    out.sx = (v.x * 0.5 + 0.5) * window.innerWidth
+    out.sy = (-v.y * 0.5 + 0.5) * window.innerHeight
+    out.visible = v.z >= -1 && v.z <= 1
+    return out
+  }
+
+  private updateCamera(dt: number, look: { dx: number; dy: number; wheel: number }, raw = dt): void {
     if (this.phase === 'play' || this.phase === 'ending') {
       // Moving the mouse / finger right turns the view right (yaw decreases toward screen-right).
-      this.camYaw -= look.dx * 0.0026
-      this.camPitch = clamp(this.camPitch - look.dy * 0.0022, 0.22, 1.05)
+      this.lookYaw -= look.dx * 0.0026
+      this.lookPitch -= look.dy * 0.0022
+      // (on real time: a look is as quick in slow motion as ever)
+      const turn = lookStep(this.lookYaw, raw)
+      const tip = lookStep(this.lookPitch, raw)
+      this.lookYaw -= turn
+      this.lookPitch -= tip
+      this.camYaw += turn
+      this.camPitch = clamp(this.camPitch + tip, 0.22, 1.05)
       this.camDist = clamp(this.camDist + look.wheel * 0.006, this.camMin, 12.5)
     }
     // Camera feel (2.8): ease back at a sprint and in flight, frame a nearby foe in a fight.
@@ -14334,8 +14448,8 @@ export class Game {
     if (lock && p && this.phase === 'play' && this.handLookT > LOCK_CAM.handPause && !(pair && this.input.lookTouching)) {
       // (Trial 2: slower when the two are on top of each other, or it would whip round as they pass)
       const k = pair ? turnShare(Math.hypot(lock.x - p.x, lock.z - p.z)) : 1
-      this.camYaw = lockSwing(this.camYaw, Math.atan2(lock.x - p.x, lock.z - p.z) + (pair ? BEND_CAM.turn - LOCK_CAM.offset : 0), dt * k, this.reduceMotion)
-    }
+      ;[this.camYaw, this.swingV] = lockSwing(this.camYaw, this.swingV, Math.atan2(lock.x - p.x, lock.z - p.z) + (pair ? BEND_CAM.turn - LOCK_CAM.offset : 0), dt, this.reduceMotion, k)
+    } else this.swingV = 0
     const over = pair && p && this.bending!.covered(p.x, p.z, pair.x, pair.z) ? BEND_CAM.over : 0
     this.bendLift += (over - this.bendLift) * (1 - Math.exp(-BEND_CAM.ease * dt))
     // Step 50: running and leaving the look area alone, the camera eases behind the run (setting Camera follow)
@@ -14349,7 +14463,13 @@ export class Game {
     this.aheadX += (ax - this.aheadX) * ak
     this.aheadZ += (az - this.aheadZ) * ak
     this.placeLockMark(pair ? null : lock, dt)
-    const foe = lock ?? (p && p.alive ? this.nearestFighterNear(p.faction, p.x, p.z, CAMERA.frameRange) : null)
+    let foe = lock ?? (p && p.alive ? this.nearestFighterNear(p.faction, p.x, p.z, CAMERA.frameRange) : null)
+    if (!lock && p?.alive) {
+      const had = this.framed >= 0 && this.framed !== foe?.id ? this.fighters.find((f) => f.id === this.framed && f.alive && this.foe(f.faction, p.faction)) : undefined
+      const far = (f: Fighter) => Math.hypot(f.x - p.x, f.z - p.z)
+      if (had && frameFoe(had.id, far(had), foe?.id ?? -1, foe ? far(foe) : Infinity) === had.id) foe = had
+    }
+    this.framed = foe?.id ?? -1
     stepCamFeel(this.camFeel, dt, {
       locked: !!lock,
       speed: p && p.alive ? Math.hypot(p.mv.vx, p.mv.vz) : 0,
@@ -14360,17 +14480,19 @@ export class Game {
       fwdZ,
       reduceMotion: this.reduceMotion,
     })
-    if (Math.abs(this.camera.fov - this.camFeel.fov - this.fovAdd) > 0.01) {
-      this.camera.fov = this.camFeel.fov + this.fovAdd
+    // (a hard blow narrows the view a touch as it pushes in: hit-feel.ts)
+    const fov = this.camFeel.fov + this.fovAdd - this.feel.narrow
+    if (Math.abs(this.camera.fov - fov) > 0.01) {
+      this.camera.fov = fov
       this.camera.updateProjectionMatrix()
     }
     const walls = bends ? this.bending!.walls() : null
     if (bends && p?.alive) stepDuelCam(this.duelCam, p.x, heightAt(p.x, p.z) + p.mv.y * DUEL_CAM.leap, p.z, dt)
     else this.duelCam.on = false
-    const dest = this.desiredCamera()
+    const dest = this.desiredCamera(dt)
     if (bends && p && walls && this.duelCam.on) {
       // a foe up in the air draws the aim up; a wall behind the player is looked over
-      if (pair) dest.look.y += Math.max(0, pair.mv.y - p.mv.y) * DUEL_CAM.foeLeap * this.camFeel.frameW
+      if (lock) dest.look.y += Math.max(0, lock.mv.y - p.mv.y) * DUEL_CAM.foeLeap * this.camFeel.frameW
       // looking over a wall from higher up it aims lower, so the player is not pushed out of the picture's foot
       dest.look.y -= this.bendLift * 2.4
       const c = this.duelCam
@@ -14386,19 +14508,29 @@ export class Game {
     this.camPos.lerp(dest.pos, 1 - Math.exp(-(bends ? DUEL_CAM.lag : CAMERA.lag) * Math.max(0.001, dt)))
     // ... but never into a wall, a tree or the ground on the way (no lag on these)
     const blockers = this.circles.length ? this.circles : this.world.colliders
-    const out = resolveCircle(this.camPos.x, this.camPos.z, 0.35, blockers, 1e6)
+    const out = p ? keepOut(p.x, p.z, this.camPos.x, this.camPos.z, blockers) : resolveCircle(this.camPos.x, this.camPos.z, REACH.pad, blockers, 1e6)
     this.camPos.x = out.x
     this.camPos.z = out.z
+    if (p) this.camPos.y = Math.max(this.camPos.y, heightAt(p.x, p.z) + p.mv.y + overHead(Math.hypot(out.x - p.x, out.z - p.z)))
     const aim = dest.look
     this.camPos.y = Math.max(this.camPos.y, cameraFloor(aim.x, aim.y, aim.z, this.camPos.x, this.camPos.z, heightAt))
     if (walls) this.camPos.y = Math.max(this.camPos.y, outOfPosts(this.camPos.x, this.camPos.z, walls))
     this.camera.position.copy(this.camPos)
     this.camera.lookAt(aim)
-    if (bends) this.camera.translateZ(-punchIn(this.feel.shaking, this.reduceMotion)) // a big blow pushes it in
+    // a big blow pushes it in (never so far that the player fills the picture)
+    const push = Math.max(bends ? punchIn(this.feel.shaking, this.reduceMotion) : 0, this.feel.push)
+    if (push > 0) this.camera.translateZ(-Math.min(push, Math.max(0, this.camera.position.distanceTo(aim) - 1.6)))
+    const mid = this.cineFrom.copy(this.camera.position)
     this.artCamera(look)
     this.coreCamera(look, dt)
     this.ultCamera() // combat-depth 25
     this.finishCamera()
+    if (p && mid.distanceToSquared(this.camera.position) > 1e-6) {
+      // a filmed moment (an Art, an Ultimate, a core, the last blow) keeps clear of walls and ground like any other
+      const c = this.camera.position
+      const at = keepOut(p.x, p.z, c.x, c.z, blockers)
+      c.set(at.x, Math.max(c.y, heightAt(at.x, at.z) + 0.5, heightAt(p.x, p.z) + p.mv.y + overHead(Math.hypot(at.x - p.x, at.z - p.z))), at.z)
+    }
     if (this.camPin) {
       this.camera.position.copy(this.camPin.from)
       this.camera.lookAt(this.camPin.to)
@@ -14429,7 +14561,8 @@ export class Game {
     m.rotation.y += dt * 1.6
   }
 
-  private desiredCamera(): { pos: THREE.Vector3; look: THREE.Vector3 } {
+  /** `dt` 0: a cut, wherever the walls let it be at once. */
+  private desiredCamera(dt = 0): { pos: THREE.Vector3; look: THREE.Vector3 } {
     const p = this.player()
     // (Trial 2 follows a point that trails the player on a spring: bending-cam.ts)
     const duel = this.bending?.on && this.duelCam.on ? this.duelCam : null
@@ -14449,22 +14582,27 @@ export class Game {
     let cx = px - Math.sin(yaw) * horiz + Math.cos(yaw) * shoulder
     let cz = pz - Math.cos(yaw) * horiz - Math.sin(yaw) * shoulder
     const blockers = this.circles.length ? this.circles : this.world.colliders
-    const pulled = cameraPull(px, pz, cx, cz, blockers)
+    const pulled = feelWalls(px, pz, cx, cz, blockers)
     const full = Math.hypot(cx - px, cz - pz) || 1
-    const scale = Math.max(2.1, Math.min(full, pulled)) / full
+    // something in between draws it in; it eases out again (camera.ts REACH)
+    this.camReach = dt > 0 ? stepReach(this.camReach, pulled, dt) : pulled
+    if (pulled >= full - 1e-3 && this.camReach >= full - 0.05) this.camReach = 99 // (nothing in the way: the zoom's own pace)
+    const reach = Math.min(full, this.camReach)
+    const scale = reach / full
     cx = px + (cx - px) * scale
     cz = pz + (cz - pz) * scale
     // aim a little ahead of the player, and part of the way toward a foe in a fight
-    const fw = this.camFeel.frameW
+    const close = nearAim(reach, full)
+    const fw = this.camFeel.frameW * close
     this.lookTarget.set(px + Math.sin(yaw) * 0.8 + this.camFeel.shiftX * fw, py + 1.25, pz + Math.cos(yaw) * 0.8 + this.camFeel.shiftZ * fw)
     if (pair) {
       // Trial 2: aimed past the player, so what flies between the two stays in sight
-      this.lookTarget.x -= Math.cos(yaw) * BEND_CAM.side
-      this.lookTarget.z += Math.sin(yaw) * BEND_CAM.side
+      this.lookTarget.x -= Math.cos(yaw) * BEND_CAM.side * close
+      this.lookTarget.z += Math.sin(yaw) * BEND_CAM.side * close
     }
     // Keep the camera above the hills behind the player and the line of sight clear of them.
     const floor = cameraFloor(this.lookTarget.x, this.lookTarget.y, this.lookTarget.z, cx, cz, heightAt)
-    this.desiredPos.set(cx, Math.max(floor, py + Math.max(0.85, 1.45 + Math.sin(pitch) * dist * scale)), cz)
+    this.desiredPos.set(cx, Math.max(floor, py + Math.max(0.85, 1.45 + Math.sin(pitch) * dist * scale + reachRise(reach, full))), cz)
     return { pos: this.desiredPos, look: this.lookTarget }
   }
 
@@ -15506,6 +15644,7 @@ export class Game {
     setCinematic(s.cinematic)
     this.combat.setEnabled(s.damageNumbers)
     this.words?.setEnabled(s.damageNumbers) // combat-depth 19
+    this.hitMarks?.setEnabled(s.damageNumbers)
     this.advantageOn = s.elementAdvantage // combat-depth 20
     this.autoBlockOn = s.autoBlock
     this.syncFpsHud(s.showFps)
@@ -15746,6 +15885,8 @@ export class Game {
             next: p ? p.combo.queued : false,
             count: { ...self.count },
             hud: self.comboHud?.info() ?? null,
+            marks: self.hitMarks?.info() ?? null,
+            feel: self.feel.info(),
             strikes: self.strikes.info(),
             clip: p?.figure.anim?.animator.motion?.shown.clip?.clip.name ?? '',
             foes: self.fighters.filter((f) => f.alive && f.role !== 'player' && f.swing >= 0 && !!p && Math.hypot(f.x - p.x, f.z - p.z) < 25).map((f) => ({ id: f.id, step: f.swingStep, kick: isKick(f.bendEl, f.swingStep) })),
@@ -16591,6 +16732,38 @@ export class Game {
           f.kz = vz
           return { id: f.id, x: f.x, z: f.z }
         },
+        /** tools/shots/feel.cjs: `n` frames of the camera alone (follow, walls, a blow's knock and hold), the game standing
+         *  still: per frame what the blow does to it and where it is, with the colliders it is in. `look`: mouse px a frame. */
+        camStep(n = 1, dt = 1 / 60, look = 0) {
+          const rows: { feel: ReturnType<GameFeel['info']>; x: number; y: number; z: number; yaw: number; dist: number; inside: number; over: number }[] = []
+          const all = self.circles.length ? self.circles : self.world.colliders
+          for (let i = 0; i < n; i++) {
+            self.feel.remove()
+            self.updateCamera(dt, { dx: look, dy: 0, wheel: 0 })
+            self.feel.apply(dt)
+            const c = self.camera.position
+            const p = self.player()
+            rows.push({ feel: self.feel.info(), x: c.x, y: c.y, z: c.z, yaw: self.camYaw, dist: p ? Math.hypot(c.x - p.x, c.z - p.z) : 0, inside: all.filter((o) => Math.hypot(c.x - o.x, c.z - o.z) < o.r + 0.1).length, over: c.y - heightAt(c.x, c.z) })
+          }
+          return rows
+        },
+        /** a clear spot (0.6 m of room) beside each of `n` big colliders spread over the field: a back to the wall */
+        wallSpots(n = 12, from = 0.9) {
+          const all = self.circles.length ? self.circles : self.world.colliders
+          const big = all.filter((c) => c.r >= from && c.r < 9 && Math.hypot(c.x, c.z) < FIELD_LIMIT - 6)
+          const out: { x: number; z: number; r: number }[] = []
+          for (let i = 0; i < big.length && out.length < n; i += Math.max(1, Math.floor(big.length / n / 2))) {
+            const c = big[i]
+            for (let a = 0; a < 8; a++) {
+              const x = c.x + Math.sin(a * 0.785) * (c.r + 0.6)
+              const z = c.z + Math.cos(a * 0.785) * (c.r + 0.6)
+              if (all.some((o) => Math.hypot(x - o.x, z - o.z) < o.r + 0.5)) continue
+              out.push({ x, z, r: c.r })
+              break
+            }
+          }
+          return out
+        },
         /** Step 45 pictures: the stone collider (0.9 m or wider) nearest (x, z) as { x, z, r }. */
         nearestWall(x: number, z: number) {
           let best: Circle | null = null
@@ -17355,6 +17528,10 @@ export class Game {
               dist: player ? +Math.hypot(self.camera.position.x - player.x, self.camera.position.z - player.z).toFixed(2) : 0,
               fov: +self.camera.fov.toFixed(1),
               frame: +self.camFeel.frameW.toFixed(2),
+              /** colliders the camera stands inside now, how far the walls let it back, its yaw and height over the player */
+              inside: (self.circles.length ? self.circles : self.world.colliders).filter((c) => Math.hypot(self.camera.position.x - c.x, self.camera.position.z - c.z) < c.r + 0.1).length,
+              reach: +self.camReach.toFixed(2),
+              yaw: +self.camYaw.toFixed(4),
               aboveGround: +(self.camera.position.y - heightAt(self.camera.position.x, self.camera.position.z)).toFixed(2),
             },
             element: self.element,
