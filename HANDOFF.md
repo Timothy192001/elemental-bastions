@@ -62,6 +62,7 @@ The game today is still “break the three rival cores.” The work from here is
   - **Air:** the drawn white lines are gone from shots, blades, twisters, walls, gusts, strikes and the jump: torn, soft streaks with dust, grit and leaves in them, and thin crisp pressure rings.
   - **Water:** deep teal with green edges, hard sun glints, foam as lace where it breaks, more drops, sunlit mist. **Ice:** darker clear blue, each cut face its own shade, a cold light inside, less chalk. **Stone:** deeper seams and grain, iron stains, uneven gloss; basalt spikes are charcoal and rust, not flat black. Dust over grass is the colour of the earth.
   - **A trap:** with multisampling a thin ribbon's edge pixels read their varyings past the end; an unclamped falloff there gave one huge pixel, which bloomed into a white square. Clamp every fragment's cover.
+  - **Geyser and the water blast** (what computer fighters and the Harmonist throw, in every mode): the glass tube with a dome is the second jump's breaking column, tall (`jump-boost-visuals.ts` `waterColumn`, no new shader), and the blue cone of every water hit is torn spray (`Plumes.burst`). Before above, after below: `docs/master-plan/real-geyser.jpg`.
   - Pictures (before on the left): `docs/master-plan/real-fire.jpg`, `real-air.jpg`, `real-water.jpg`, `real-earth.jpg`.
 ### 23 Dec 2026: tucked flips, a Ground Pound with weight, living arms
 Three things Tim saw while playing. Picture: `docs/master-plan/flip-slam-arms.jpg`.

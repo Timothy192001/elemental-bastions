@@ -309,6 +309,25 @@ export class Plumes {
     this.flame(x, y, z, vx + (Math.random() - 0.5) * 0.5, high * (1.1 + Math.random() * 0.7), vz + (Math.random() - 0.5) * 0.5, 0.5 + Math.random() * 0.35, size * (0.8 + Math.random() * 0.5), floor, (high / size) * (0.75 + Math.random() * 0.4), 1.5)
   }
 
+  /** Water breaking: torn white water flung up and out in jets, spray rolling low, fine mist left over. */
+  burst(x: number, y: number, z: number, floor: number, size: number, small = false): void {
+    const s = Math.sqrt(size) * (small ? 0.6 : 1)
+    // (jets: a few ways it goes, each a string of billows, the fast ones small)
+    const jets = small ? 4 : 7
+    const per = this.count(5 * s)
+    for (let j = 0; j < jets; j++) {
+      const a = ((j + Math.random() * 0.8) / jets) * TAU, out = 1.6 + Math.random() * 2.6, up = 4 + Math.random() * 3.5
+      for (let i = 0; i < per; i++) {
+        const v = (0.35 + (0.75 * (i + Math.random())) / per) * s
+        this.smoke(x + Math.sin(a) * 0.3, y, z + Math.cos(a) * 0.3, Math.sin(a) * out * v, up * v, Math.cos(a) * out * v, 0.45 + Math.random() * 0.35, (1.15 - 0.5 * (i / per)) * s, floor, i % 3 ? 0xeef6f8 : 0xa9cfd6, 0.62, -7)
+      }
+    }
+    for (let i = this.count(small ? 5 : 14 * s); i > 0; i--) {
+      const a = Math.random() * TAU, v = (2.5 + Math.random() * 3.5) * s
+      this.smoke(x + Math.sin(a) * 0.4, floor + 0.25, z + Math.cos(a) * 0.4, Math.sin(a) * v, 0.5 + Math.random() * 0.8, Math.cos(a) * v, 0.8 + Math.random() * 0.6, (0.9 + Math.random() * 0.7) * s, floor, 0xe4f0f3, 0.4, 0.1)
+    }
+  }
+
   /** A blast of wind at (x, z): it is thrown out low all round, and winds up into a short whirl over the place. */
   gust(x: number, z: number, floor: number, size: number): void {
     const s = Math.sqrt(size)

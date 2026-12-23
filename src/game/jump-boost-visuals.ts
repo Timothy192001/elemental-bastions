@@ -93,7 +93,7 @@ const COLUMN_VERT = /* glsl */ `
   }`
 
 const COLUMN_FRAG = /* glsl */ `
-  uniform float uKind; uniform float uT; uniform float uSeed; uniform vec4 uLook; uniform float uLit; uniform float uEl;
+  uniform float uKind; uniform float uT; uniform float uSeed; uniform vec4 uLook; uniform float uLit; uniform float uEl; uniform float uLong;
   varying vec2 vUv; varying vec3 vN; varying vec3 vP; varying float vUp; varying vec3 vRib;
   ${NOISE}
   void main() {
@@ -121,9 +121,9 @@ const COLUMN_FRAG = /* glsl */ `
       // water: clear in the middle, bright at its edges, white where it breaks
       float c = max(0.0, (vUp - 0.8) / 0.2);
       float turn = vUv.x + min(1.0, vUp / 0.8) * 0.24 - uT * 0.6;
-      float run = fbm(vec2(turn * 14.0, vUp * 3.2 - uT * 5.0 + uSeed), 14.0);
-      float fine = fbm(vec2(turn * 26.0 + run * 2.0, vUp * 5.0 - uT * 9.0), 26.0);
-      float lace = fbm(vec2(turn * 52.0 - run * 3.0, vUp * 13.0 - uT * 11.0), 52.0);
+      float run = fbm(vec2(turn * 14.0, vUp * 3.2 * uLong - uT * 5.0 + uSeed), 14.0);
+      float fine = fbm(vec2(turn * 26.0 + run * 2.0, vUp * 5.0 * uLong - uT * 9.0), 26.0);
+      float lace = fbm(vec2(turn * 52.0 - run * 3.0, vUp * 13.0 * uLong - uT * 11.0), 52.0);
       float streak = smoothstep(0.56, 0.68, run * 0.6 + fine * 0.25 + (lace - 0.5) * 0.55 + 0.1);
       float foam = clamp(streak * 0.8 + smoothstep(0.12, 0.8, c + (run - 0.5) * 0.7) + (1.0 - smoothstep(0.0, 0.13, vUp + (run - 0.5) * 0.12)) * (0.25 + 1.1 * lace), 0.0, 1.0);
       float rim = pow(1.0 - face, 2.2);
@@ -131,10 +131,15 @@ const COLUMN_FRAG = /* glsl */ `
       float sheen = max(0.0, dot(wav, normalize(eye + vec3(0.45, 0.85, 0.3))));
       float glint = pow(sheen, 110.0) * 2.2 + pow(sheen, 14.0) * 0.12;
       vec3 body = mix(vec3(0.004, 0.07, 0.1), vec3(0.07, 0.36, 0.38), clamp(run * 0.75 + rim * 0.6, 0.0, 1.0));
+      // (a tall one is tons of water: deeper, more broken, and its foot is lost in its own spray)
+      float tall = step(1.01, uLong);
+      body *= 1.0 - 0.45 * tall;
+      foam = max(foam, tall * smoothstep(0.5, 0.78, lace * 0.6 + run * 0.5) * 0.75);
       vec3 rgb = mix(body, vec3(0.8, 0.85, 0.86) * (0.55 + 0.6 * lace), foam) * uLit + vec3(0.9, 1.0, 1.0) * glint * uLit;
       float a = mix(0.58 + 0.34 * rim, 0.94, foam);
       // the crest tears into drops at its rim
       a *= 1.0 - smoothstep(0.5, 0.72, c * 0.85 + (lace - 0.5) * 0.9 + (run - 0.5) * 0.5);
+      a *= mix(1.0, smoothstep(0.0, 0.1, vUp + (lace - 0.5) * 0.12 + (run - 0.5) * 0.08), tall);
       a *= uLook.w;
       col = vec4(rgb * a, a);
     } else if (uKind > 1.5) {
@@ -200,6 +205,8 @@ interface ColumnU {
   uFeet: { value: number }
   uLit: { value: number }
   uEl: { value: number }
+  /** how many times taller than a jump's a column of water is (its streaks keep their size) */
+  uLong: { value: number }
 }
 
 function material(vertexShader: string, fragmentShader: string, uniforms: Record<string, THREE.IUniform>): THREE.ShaderMaterial {
@@ -256,6 +263,33 @@ function build(uv: number[], rib: number[], at: number[]): THREE.BufferGeometry 
 
 const rnd = (a: number): number => (Math.random() - 0.5) * 2 * a
 
+/** the scene's own light, shared by every column (`JumpBoosts.setLight`) */
+const LIT = { value: 1 }
+
+/**
+ * The same column of breaking water for somebody else (the Geyser, technique-visuals.ts). Same shader, so same program.
+ * `set`: its head `h` m up, `wide` m across at the waist, `alpha` 0..1, at `time`.
+ */
+export function waterColumn(): { mesh: THREE.Mesh; set(h: number, wide: number, alpha: number, time: number): void } {
+  const u: ColumnU = {
+    uKind: { value: KIND.water }, uT: { value: 0 }, uSeed: { value: Math.random() * 20 }, uLook: { value: new THREE.Vector4() },
+    uBend: { value: new THREE.Vector2() }, uFeet: { value: 1 }, uLit: LIT, uEl: { value: EL.water }, uLong: { value: 2.6 },
+  }
+  const mesh = new THREE.Mesh(sheet(40, 26), material(COLUMN_VERT, COLUMN_FRAG, u))
+  mesh.frustumCulled = false
+  mesh.renderOrder = 7
+  return {
+    mesh,
+    set(h, wide, alpha, time) {
+      // (its crest is made for a column a man high: the whole is drawn that size and scaled)
+      const k = Math.max(0.1, wide)
+      mesh.scale.setScalar(k)
+      u.uLook.value.set(Math.max(0.01, h / k), 0, 1, alpha)
+      u.uT.value = time
+    },
+  }
+}
+
 interface Boost {
   root: THREE.Group
   parts: Record<keyof typeof KIND, THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>>
@@ -284,7 +318,7 @@ export interface BoostFeet {
 export class JumpBoosts {
   private readonly pool: Boost[] = []
   private readonly look: BoostLook = { head: 0, foot: 0, wide: 0, alpha: 0 }
-  private readonly lit = { value: 1 }
+  private readonly lit = LIT
   private readonly time = { value: 0 }
   private tier: BoostTier = 'high'
   // the ribbons: for each hand and foot its last places, newest first
@@ -306,7 +340,7 @@ export class JumpBoosts {
       const part = (kind: keyof typeof KIND, geo: THREE.BufferGeometry, order: number): THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> => {
         const u: ColumnU = {
           uKind: { value: KIND[kind] }, uT: { value: 0 }, uSeed: { value: 0 }, uLook: { value: new THREE.Vector4() },
-          uBend: { value: new THREE.Vector2() }, uFeet: { value: 1 }, uLit: this.lit, uEl: { value: 0 },
+          uBend: { value: new THREE.Vector2() }, uFeet: { value: 1 }, uLit: this.lit, uEl: { value: 0 }, uLong: { value: 1 },
         }
         const m = new THREE.Mesh(geo, material(COLUMN_VERT, COLUMN_FRAG, u))
         m.frustumCulled = m.visible = false
