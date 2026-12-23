@@ -12,7 +12,7 @@ const path = require('path')
 const env = process.env
 const root = path.resolve(__dirname, '../..', env.ROOT || 'dist')
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.glb': 'model/gltf-binary', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4', '.webmanifest': 'application/manifest+json' }
-const MAPS = { siege: 'bastions', conquest: 'bastions', depth: 'bastions', stand: 'ruined-plain', assault: 'hollow-citadel', duel: 'ruined-plain', trial: 'drowned-field' }
+const MAPS = { siege: 'bastions', conquest: 'bastions', depth: 'bastions', stand: 'ruined-plain', assault: 'hollow-citadel', duel: 'ruined-plain', trial: 'drowned-field', trial2: 'tide-meadow' }
 const MODES = (env.MODES || Object.keys(MAPS).join(',')).split(',')
 /** open ground to try the moves on, away from the walls the player starts by */
 const SPOT = { siege: [30, 12], conquest: [30, 12], depth: [30, 12], stand: [24, 24] }
@@ -84,7 +84,8 @@ const say = (ok, mode, what, more = '') => {
       const i = window.__bastions.trial2Info()
       return { old, boxes, open: i.open, on: i.on, el: i.el, w: innerWidth, h: innerHeight, moves: i.moves }
     })
-    say(hud.on && hud.open, mode, 'the bending moves are on')
+    // (Trial 2 is two benders against each other; every other mode is the open field of bend-open.ts)
+    say(hud.on && hud.open === (mode !== 'trial2'), mode, 'the bending moves are on', { on: hud.on, open: hud.open })
     say(hud.old.length === 0, mode, 'none of the old buttons', hud.old)
     const names = Object.keys(hud.boxes)
     const off = names.filter((n) => { const b = hud.boxes[n]; return b[0] < -1 || b[1] < -1 || b[2] > hud.w + 1 || b[3] > hud.h + 1 })
@@ -97,7 +98,7 @@ const say = (ok, mode, what, more = '') => {
       if (w > 3 && h > 3 && names[i] !== 'topbar' && !(names[i].startsWith('b:') && names[j].startsWith('b:'))) over.push(`${names[i]}/${names[j]} ${w}x${h}`)
     }
     say(over.length === 0, mode, 'nothing on top of something else', over)
-    const own = { earth: /^(stone|earth|splitstone|slab|rock|mountain|seismic|dodge)/, water: /^(water|tidal|ice|frost|dodge)/, fire: /^(fire|dodge)/, air: /^(air|dodge)/ }[EL]
+    const own = { earth: /^(stone|earth|splitstone|slab|rock|mountain|seismic|dodge|falling-mountain$|magma-rift$)/, water: /^(water|tidal|ice|frost|dodge|serpent-tide$|hail-lances$|maelstrom$)/, fire: /^(fire|dodge|twin-dragons$|ball-lightning$)/, air: /^(air|dodge|downburst$|sky-prison$|thunderclap$)/ }[EL]
     if (!env.BENDER) say(hud.moves.length > 0 && hud.moves.every((m) => own.test(m)), mode, `only ${EL}'s own moves (${hud.moves.length})`, hud.moves.filter((m) => !own.test(m)))
 
     // ---- a clear spot, one foe who holds still ----
@@ -205,6 +206,9 @@ const say = (ok, mode, what, more = '') => {
         for (const id of list) {
           H.hold({})
           H.setHealth(1)
+          // (all the moves together would fell the foe, and outlast a duel's 99 s round; between rounds no press counts)
+          H.healFoes()
+          for (let i = 0, d; i < 40 && (d = H.duelInfo()).active && (d.phase !== 'fight' || d.t > 92); i++) H.advanceSim(0.5)
           H.stillFoes(8)
           H.setHealth(1)
           H.advanceSim(1)
