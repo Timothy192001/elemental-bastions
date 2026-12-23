@@ -10,8 +10,8 @@ import { FIGHT } from './bending-fight.ts'
 import { SIM, newSim, newWish, simCtx, stepSim, type BendSim, type SimFighter, type SimWish } from './bending-sim.ts'
 import type { Difficulty } from './bot-skill.ts'
 
-const WATER: readonly BendMoveId[] = [...BEND_ORDER.filter(isWet), 'dodge', 'break-free']
-const EARTH: readonly BendMoveId[] = [...BEND_ORDER.filter((id) => id === 'dodge' || !WATER.includes(id)), 'break-free']
+const WATER: readonly BendMoveId[] = [...BEND_ORDER.filter(isWet), ...BEND_KITS.water.signatures, 'dodge', 'break-free']
+const EARTH: readonly BendMoveId[] = [...BEND_ORDER.filter((id) => id === 'dodge' || !WATER.includes(id)), ...BEND_KITS.earth.signatures, 'break-free']
 const SKILLS: readonly Difficulty[] = ['recruit', 'samurai', 'shogun', 'master']
 
 // ---- a duel ---------------------------------------------------------------------------------------------------
@@ -372,6 +372,31 @@ for (const skill of SKILLS) {
 for (const skill of SKILLS) {
   const T = BEND_AI[skill]
   assert.ok(T.open[0] >= 0.25 && T.least >= 0.2, `${skill} leaves openings`)
+}
+
+// ---- it keeps coming: against somebody who only stands there it does not circle for ever waiting for a better moment
+// (a slow signature move may wait a little for its opening; before the pacing pass Hard let up 3.8 times a minute)
+for (const skill of SKILLS) {
+  let gaps = 0
+  let time = 0
+  for (const id of ['earth', 'water', 'fire', 'air'] as const) for (let seed = 1; seed <= 6; seed++) {
+    const sim = facing(skill, seed * 31)
+    const still = newWish()
+    let last = 0
+    let n = 0
+    let blow = -9
+    play([() => still, brain(skill, [...BEND_KITS[id].order, 'break-free'], seed * 7)], sim, 40, 1 / 60, (s) => {
+      s.fighters[0].hp = FIGHT.health
+      let at = s.fighters[1].blowAt !== blow
+      blow = s.fighters[1].blowAt
+      for (; n < s.casts.length; n++) if (s.casts[n].by === 1 && BEND_HOME[s.casts[n].id]) at = true
+      if (!at) return
+      if (s.time - last > 4) gaps++
+      last = s.time
+    })
+    time += sim.time
+  }
+  assert.ok((gaps / time) * 60 < 2.8, `${skill} lets up for over 4 s ${((gaps / time) * 60).toFixed(1)} times a minute`)
 }
 
 console.log('bending-ai: all good')

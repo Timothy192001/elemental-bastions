@@ -546,6 +546,10 @@ export const LEGS = {
   drop: { most: 0.17, run: 0.035, down: 0.09, up: 0.24, reach: 0.975 },
   /** at rest the hips follow the feet a little (share, at most m) and lean over the one that stands during a step (m) */
   follow: { share: 0.5, most: 0.06, step: 0.022, time: 0.26 },
+  /** a running foot lower than this lies along the ground it is about to stand on (m) */
+  level: 0.1,
+  /** running over uneven ground the hips may come down this much further for the lower foot (m) */
+  dip: 0.09,
   /** the steepest ground a foot lies flat on (rise per metre) */
   slope: 0.7,
 } as const
@@ -799,7 +803,10 @@ export class Legs {
       const on = w.kind !== AIR
       const under = place.ground(f.x, f.z) - place.y
       f.gy = on ? under : 0
-      const flat = on && (f.held || f.p > 0.4)
+      // (a boot on its way down is laid along the slope before it touches, not after)
+      const soon = w.kind === GAIT && !f.held && sole < LEGS.level
+      if (soon) this.slope(f, f.x, f.z, place)
+      const flat = on && (f.held || f.p > 0.4 || soon)
       springTo(f.rx, flat ? f.riseX : 0, 0.12, dt)
       springTo(f.rz, flat ? f.riseZ : 0, 0.12, dt)
       this.aim(i, f, w, sx, sz, under)
@@ -1040,6 +1047,7 @@ export class Legs {
     const { dt } = this.now
     const P = j.pos
     let need = 0
+    let dip = 0
     let fx = 0
     let fz = 0
     for (let i = 0; i < 2; i++) {
@@ -1048,6 +1056,7 @@ export class Legs {
       const o = b.thigh * 3
       const t = TARGET[i]
       if (f.held) {
+        dip = Math.max(dip, -f.gy)
         const a = b.foot * 3
         const was = Math.hypot(P[a] - P[o], P[a + 1] - P[o + 1], P[a + 2] - P[o + 2])
         const reach = Math.max(rest.leg * LEGS.drop.reach, Math.min(was, rest.leg * 0.999))
@@ -1074,7 +1083,7 @@ export class Legs {
     springTo(this.swayX, fx * k * cut, F.time, dt)
     springTo(this.swayZ, fz * k * cut, F.time, dt)
     const D = LEGS.drop
-    const to = clamp(need, 0, w.kind === GAIT ? D.run : D.most)
+    const to = clamp(need, 0, w.kind === GAIT ? D.run + Math.min(LEGS.dip, dip) : D.most)
     springTo(this.drop, to, to > this.drop.x ? D.down : D.up, dt)
     const d = Math.max(0, this.drop.x)
     if (d < 1e-5) return

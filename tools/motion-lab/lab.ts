@@ -4,6 +4,7 @@
 //   await lab.body('earth')                    a Trial captain ('fire', 'water', 'air' too; 'old:earth' the plain ones)
 //   await lab.body('v68')                      the drop-in character (public/models/V68.glb, or what the script serves)
 //   await lab.body('robe_earth')               a fighter of the export ('robe_stone', 'robe_fire' ... too)
+//   ... in another outfit: 'robe_stone_samurai', 'robe_air_battlegear'
 //   lab.jolts('earth', 'flip.front')           how evenly each part turns in a driven run
 //   lab.sheet([{ body: 'earth', script: 'stop' }])              a contact sheet (JPEG data URL) of a scripted run
 //   lab.sheet([{ body: 'earth', clip: 'earth.wall', times: [0, 0.2, 0.4] }])   a role or a clip straight from the library
@@ -14,6 +15,7 @@
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { loadCaptain, makeCaptainState, useTrialLook, type Captain } from '../../src/game/captain.ts'
+import { runFacing } from '../../src/game/body-physics.ts'
 import { loadBendPack } from '../../src/game/bending-body.ts'
 import type { ElementId } from '../../src/game/elements.ts'
 import { gameShelf, measureBody, missingBones, wearMotion, type LibraryShelf, type MotionBody } from '../../src/game/motion-body.ts'
@@ -24,6 +26,8 @@ import { makePose } from '../../src/game/motion-pose.ts'
 import { BONE } from '../../src/game/motion-rig.ts'
 import { ROLES, isRole, type Bend, type RoleId } from '../../src/game/motion-roles.ts'
 import type { MotionEvent, MotionInput, MotionLibrary, MotionPlace } from '../../src/game/motion-types.ts'
+import { KIT } from '../../src/game/kit.ts'
+import { poundSpeed } from '../../src/game/pound-pose.ts'
 import { MOVE, makeMoveState, stepMove, type MoveIntent } from '../../src/game/move.ts'
 
 const errors: string[] = []
@@ -100,7 +104,7 @@ async function makeDoll(key: string): Promise<Doll> {
   await loadBendPack()
   let cap: Captain | null
   // a character of its own: v68, or one of the exported fighters (`robe_earth`, `robe_stone` ...: models/forge/fighters)
-  const own = key.startsWith('v68') ? 'v68' : key.startsWith('robe_') ? key.slice(5) : null
+  const own = key.startsWith('v68') ? 'v68' : key.startsWith('robe_') ? key.slice(5).replace('_', '-') : null
   if (own) {
     await loadForge()
     await forgeReady(own)
@@ -140,8 +144,8 @@ export interface Beat {
   to?: [number, number]
   /** m/s at a full push */
   pace?: number
-  /** degrees to face (0 = +z, 90 = +x, its left), or 'way': wherever it goes */
-  face?: number | 'way'
+  /** degrees to face (0 = +z, 90 = +x, its left), 'way': wherever it goes, or 'run': as the game turns a runner */
+  face?: number | 'way' | 'run'
   /** how fast it turns, degrees a second */
   rate?: number
   sprint?: boolean
@@ -159,6 +163,8 @@ export interface Beat {
   /** seconds after which the move lets go (its own length) */
   hold?: number
   jump?: boolean
+  /** the Ground Pound begins with the beat (drive runs only) */
+  pound?: boolean
   /** things that happen as the beat starts */
   do?: MotionEvent | MotionEvent[]
   /** anything for the captain's state (drive runs only), e.g. { cast: 'Kata_Punch', castLead: 0.2 } or
@@ -189,6 +195,9 @@ const SCRIPTS: Record<string, Script> = {
   stop: { beats: [{ s: 0.4 }, { s: 1.4, go: [0, 1] }, { s: 1.2, go: [0, 0] }], times: [1.7, 1.85, 1.95, 2.05, 2.15, 2.3, 2.5, 2.9] },
   pivot90: { beats: [{ s: 0.4 }, { s: 1.2, to: [0, 1], face: 'way' }, { s: 1.2, to: [1, 0], face: 'way' }], times: [1.5, 1.6, 1.7, 1.8, 1.9, 2.0, 2.15, 2.4], view: 'three' },
   pivot180: { beats: [{ s: 0.4 }, { s: 1.2, to: [0, 1], face: 'way' }, { s: 1.4, to: [0, -1], face: 'way' }], times: [1.5, 1.6, 1.7, 1.8, 1.95, 2.1, 2.3, 2.6], view: 'left' },
+  // the same as the game does it: a sprint into a right-angle bend, a sprint back the way it came, a drop onto the feet
+  corner: { beats: [{ s: 0.4 }, { s: 1.3, to: [0, 1], face: 'run', pace: 6.9, sprint: true }, { s: 1.2, to: [1, 0], face: 'run' }], times: [1.65, 1.75, 1.8, 1.85, 1.9, 1.95, 2.05, 2.3], view: 'rear' },
+  back: { beats: [{ s: 0.4 }, { s: 1.3, to: [0, 1], face: 'run', pace: 6.9, sprint: true }, { s: 1.4, to: [0.01, -1], face: 'run' }], times: [1.65, 1.75, 1.82, 1.9, 1.98, 2.06, 2.15, 2.35], view: 'left' },
   turn: { beats: [{ s: 0.8, ready: 1 }, { s: 1.4, face: 90, rate: 240 }], times: [0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 2.1], view: 'three' },
   'strafe.cast': { beats: [{ s: 0.6, ready: 1 }, { s: 0.6, go: [1, 0] }, { s: 1.2, move: 'fire.jab.r', legs: 1 }], times: [1.15, 1.25, 1.35, 1.45, 1.55, 1.7, 1.9, 2.1] },
   'back.cast': { beats: [{ s: 0.6, ready: 1 }, { s: 0.6, go: [0, -1] }, { s: 1.4, move: 'water.jet', legs: 1 }], times: [1.15, 1.3, 1.45, 1.6, 1.75, 1.9, 2.1, 2.4], view: 'left' },
@@ -201,11 +210,16 @@ const SCRIPTS: Record<string, Script> = {
     `flip.${w}`,
     { beats: [{ s: 0.6 }, { s: 0.3, go: [l, f] }, { s: 0.3, jump: true }, { s: 0.2, jump: true }, { s: 1.6, jump: true }], times: [1.42, 1.47, 1.52, 1.57, 1.62, 1.68, 1.74, 1.8, 1.88, 1.96, 2.06, 2.12, 2.18, 2.24, 2.3, 2.4], view: f ? 'left' : 'front' },
   ])),
+  // the Ground Pound out of the boost (for `!drive`); pressed at 1.45 s
+  pound: { beats: [{ s: 0.6 }, { s: 0.3, jump: true }, { s: 0.55, jump: true }, { s: 2, pound: true }], times: [1.44, 1.5, 1.56, 1.62, 1.68, 1.72, 1.76, 1.8, 1.84, 1.88, 1.96, 2.1, 2.26, 2.4, 2.55, 2.75], view: 'left' },
   guard: { beats: [{ s: 0.6, ready: 1 }, { s: 0.7, guard: true }, { s: 0.7, do: { kind: 'blocked', side: 'front', strength: 1 } }, { s: 0.6, guard: false }], times: [0.6, 0.7, 0.85, 1.25, 1.35, 1.45, 1.7, 2.2] },
   dodge: { beats: [{ s: 0.6, ready: 1 }, { s: 1.4, do: { kind: 'evade', role: 'dodge.spin' } }], times: [0.62, 0.7, 0.8, 0.95, 1.1, 1.3, 1.6], view: 'three' },
   dash: { beats: [{ s: 0.6, ready: 1 }, { s: 1.2, do: { kind: 'evade', role: 'dash.f', seconds: 0.35 } }], times: [0.62, 0.7, 0.8, 0.95, 1.1, 1.3, 1.6], view: 'left' },
   die: { beats: [{ s: 0.6, ready: 1 }, { s: 2.4, do: { kind: 'die' } }], times: [0.65, 0.85, 1.05, 1.3, 1.6, 2.0, 2.8], view: 'left' },
 }
+
+// the Ground Pound's clock, as game.ts keeps it (-1: none)
+let poundT = -1
 
 interface Run {
   x: number
@@ -227,6 +241,7 @@ const bendOf = (d: Doll): Bend => d.cap.id as Bend
 
 function newRun(d: Doll, first: Beat): Run {
   d.body.event({ kind: 'reset' })
+  poundT = -1
   return { x: 0, z: 0, yaw: 0, mv: makeMoveState(), t: 0, serial: 0, want: [0, 0], move: null, beat: { ...first, s: 0, do: undefined, move: undefined, jump: false } }
 }
 
@@ -254,13 +269,24 @@ function tick(d: Doll, r: Run, b: Beat, first: boolean, driven: boolean): void {
   it.jump = first && !!b.jump
   it.faceX = sin
   it.faceZ = cos
+  if (first && b.pound) poundT = 0
+  if (poundT >= 0) {
+    it.wantX = it.wantZ = r.mv.vx = r.mv.vz = 0
+    poundT += DT
+    r.mv.vy = poundSpeed(poundT, KIT.pound.dive)
+  }
   stepMove(r.mv, it, DT)
+  if (poundT >= 0 && r.mv.grounded) {
+    poundT = -1
+    r.mv.landKind = 'heavy'
+  }
   r.x += r.mv.vx * DT
   r.z += r.mv.vz * DT
-  const aim = k.face === 'way' ? (l > 0.1 ? Math.atan2(wx, wz) : r.yaw) : k.face === undefined ? r.yaw : (k.face * Math.PI) / 180
+  const aim = k.face === 'run' ? (runFacing(r.mv.vx, r.mv.vz, it.wantX, it.wantZ) ?? r.yaw) : k.face === 'way' ? (l > 0.1 ? Math.atan2(wx, wz) : r.yaw) : k.face === undefined ? r.yaw : (k.face * Math.PI) / 180
   const turn = Math.atan2(Math.sin(aim - r.yaw), Math.cos(aim - r.yaw))
+  const eased = k.face === 'run' ? turn * (1 - Math.exp(-11 * DT)) : turn
   const most = (((k.rate ?? 720) * Math.PI) / 180) * DT
-  r.yaw += Math.max(-most, Math.min(most, turn))
+  r.yaw += Math.max(-most, Math.min(most, eased))
   // the move on its own clock
   if (first && b.move !== undefined) {
     const c = b.move ? (isRole(b.move) ? d.lib.get(b.move as RoleId) : d.lib.named(b.move)) : null
@@ -289,8 +315,10 @@ function tick(d: Doll, r: Run, b: Beat, first: boolean, driven: boolean): void {
     state.flipped = r.mv.flipped
     state.flipDir = r.mv.flipDir
     state.landed = r.mv.landed
+    state.pounding = poundT >= 0
     state.landImpact = r.mv.landImpact
     state.landKind = r.mv.landKind
+    state.landFall = r.mv.landFall
     state.crouching = r.mv.crouchT >= 0
     state.blocking = !!k.guard
     state.foeDist = (k.ready ?? 1) > 0.5 ? 6 : Infinity
@@ -461,7 +489,7 @@ const lab = {
           const s = d.body.graph.state
           if (states[states.length - 1] !== s) states.push(s)
           while (i < times.length && r.t >= times[i] - 1e-6) {
-            if (/^flip/.test(title)) {
+            if (/^(flip|pound)/.test(title)) {
               // (in the air the camera goes along; the bend of each knee in degrees)
               const { x, y, z } = d.root.position
               cell(d, w, h, i, n, view, `${i === 0 ? `${title} ` : ''}${times[i].toFixed(2)}  knees ${kneeBend(d, 'l')} ${kneeBend(d, 'r')}`, dist, { x, y: y / 0.6, z })

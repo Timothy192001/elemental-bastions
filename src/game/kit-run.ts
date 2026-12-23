@@ -605,6 +605,11 @@ export class KitRunner {
     return constructOn() ? 2.5 * tall('wall') : WALL_BURY
   }
 
+  /** The walls that stand or fly now, to be heard (src/audio/held-events.ts). */
+  standing(): { key: number; el: ElementId; x: number; z: number }[] {
+    return this.walls.map((w) => ({ key: w.c.id * 2 + (w.go ? 1 : 0), el: w.el, x: w.go?.x ?? w.c.x + w.fx, z: w.go?.z ?? w.c.z + w.fz }))
+  }
+
   private stepWalls(dt: number): void {
     for (let i = this.walls.length - 1; i >= 0; i--) {
       const w = this.walls[i]

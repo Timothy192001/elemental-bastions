@@ -73,19 +73,22 @@ const FRAG = /* glsl */ `
     float line = cut * smoothstep((wind ? 0.13 : 0.09) * left + 0.02, 0.0, back);
     float tail = cut * smoothstep(0.62, 0.0, back) * smoothstep(0.42, 0.8, b.r * 0.6 + a.g * 0.6 - vAge * 0.15);
     if (el < 0.5) {
-      line *= 0.45 + b.r * 0.75;
-      float k = clamp(line * 0.75 + tail * (0.35 + b.g * 0.5) * left, 0.0, 1.0);
-      float al = clamp(line + tail * 0.9, 0.0, 1.0) * smoothstep(0.0, 0.3, left) * vL.y;
-      gl_FragColor = vec4(ebFire(k) * al, al * 0.8);
+      // no drawn line: fire that runs along the ground, breaking up as it spreads (the tongues on it are plume-visuals.ts)
+      float lit = cut * smoothstep(0.34, 0.0, back) * smoothstep(0.3, 0.75, b.r * 0.75 + a.g * 0.45 - vAge * 0.35);
+      float k = clamp(lit * (0.35 + b.g * 0.6) * (0.45 + 0.55 * left), 0.0, 1.0);
+      float al = clamp(lit + tail * 0.35, 0.0, 1.0) * left * vL.y;
+      gl_FragColor = vec4(ebFire(k) * al, al * 0.45);
     } else if (el < 1.5) {
-      // pressed air: a white edge, a cool shade right behind it, streaks blown outward
-      float streak = smoothstep(0.6, 0.97, ebNoise(vec2(ang * 9.0 + vL.z, r * 0.3 - vAge * 0.6)).b);
-      float al = clamp(line * 0.95 + tail * 0.34 + streak * cut * smoothstep(0.7, 0.05, back) * 0.6, 0.0, 1.0) * left * vL.y;
-      gl_FragColor = vec4(ebWind(clamp(line + streak * 0.8, 0.0, 1.0)) * al, al * 0.85);
+      // pressed air: one thin crisp edge that comes and goes along it, and the haze it drags behind it
+      float edge = cut * smoothstep(0.045 * left + 0.012, 0.0, back) * smoothstep(0.25, 0.7, a.r);
+      float haze = cut * smoothstep(0.5, 0.0, back) * smoothstep(0.35, 0.85, b.r * 0.55 + a.g * 0.55);
+      float al = clamp(edge * 0.6 + haze * 0.3, 0.0, 1.0) * left * vL.y;
+      gl_FragColor = vec4(ebWind(clamp(edge + haze * 0.5, 0.0, 1.0)) * al, al * 0.8);
     } else {
       float vein = smoothstep(0.7, 0.97, ebNoise(vec2(ang * 3.0, r * 0.5 + floor(uTime * 24.0) * 0.193)).b) * cut * smoothstep(0.8, 0.0, back);
+      line *= 0.3 * smoothstep(0.35, 0.8, b.r);
       float k = clamp(line + vein, 0.0, 1.0);
-      float al = clamp(line + vein + tail * 0.22, 0.0, 1.0) * left * vL.y;
+      float al = clamp(line + vein * 0.8 + tail * 0.2, 0.0, 1.0) * left * vL.y;
       gl_FragColor = vec4(ebBolt(k) * al, al * 0.6);
     }
   }`

@@ -17,7 +17,7 @@ console.log('peril ok')
 
 // ---- Step 31: perils and tokens ----
 {
-  const { PERIL, perilOutcome, headStomp, takeToken, tokenCap, perilAnswer } = await import('./peril.ts')
+  const { PERIL, perilOutcome, headStomp, takeToken, TURN_MODES, tokenCap, perilAnswer } = await import('./peril.ts')
   const none = { airborne: false, dodging: false, dodgeDot: NaN, blocking: false }
   const block = { ...none, blocking: true }
   const jump = { ...none, airborne: true }
@@ -59,5 +59,7 @@ console.log('peril ok')
   assert.equal(takeToken(h, 1, 0.3, 'samurai'), true) // a holder keeps its token
   assert.equal(takeToken(h, 3, 1.05, 'samurai'), true) // id 2's ran out at 1.0
   assert.equal(takeToken(new Map([[9, 5]]), 4, 0, 'recruit'), false)
+  // the open battles take turns too; Last Stand and the fortress are meant to swarm
+  assert.ok(TURN_MODES.includes('siege') && TURN_MODES.includes('conquest') && !TURN_MODES.includes('stand') && !TURN_MODES.includes('assault'))
   console.log('perils ok')
 }

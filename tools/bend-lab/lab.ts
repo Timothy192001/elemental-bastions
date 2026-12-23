@@ -3,6 +3,7 @@
 // stand in for the fighters. Not in the build. Driven from the console or tools/shots/bend-lab.cjs through window.lab:
 //   await lab.bodies()                      load the two captains (without it two plain posts stand there)
 //   lab.play('stone-wall', { foe: 7 })      a fresh field; "me" (id 1, earth) faces +Z, the foe (id 2) is 7 m away
+//   (12 signature moves: lab.cam("wide") shows both fighters and what is over their heads)
 //   lab.to('rise', 0.2)                     run until 0.2 s after that mark; lab.run(0.5) runs on
 //   lab.cam('back' | 'side' | 'front' | 'foe' | 'top')  or  lab.view([x,y,z], [x,y,z])
 //   lab.draw()                              one picture; lab.info() counts
@@ -216,6 +217,8 @@ const bodies: BendBodies = {
 }
 
 let time = 0
+/** the last move played, and how long ago it began */
+let cast: { id: BendMoveId; t: number } | null = null
 let casting: { d: Doll; id: BendMoveId; t: number; next: number } | null = null
 const DT = 1 / 60
 const log: { t: number; type: string; kind: string | null }[] = []
@@ -227,6 +230,7 @@ function place(d: Doll): void {
 
 function tick(): void {
   time += DT
+  if (cast) cast.t += DT
   if (casting) {
     const c = casting
     c.t += DT
@@ -280,8 +284,11 @@ const cams: Record<string, [[number, number, number], [number, number, number]]>
   back: [[-1.6, 2.7, -5.6], [-0.4, 1.35, 4]],
   side: [[-9.5, 2.1, 3.2], [0, 1.2, 3.2]],
   front: [[2.4, 1.7, 9.2], [0, 1.2, 1]],
+  // a few steps off: what a flame or a wave is made of
+  near: [[-6.2, 1.9, 5], [0, 1.5, 5]],
   close: [[-2.6, 1.7, -1.2], [0.1, 1.2, 1.4]],
   foe: [[1.5, 2.2, 12.5], [0, 1.2, 0]],
+  wide: [[-10.5, 4.2, -3.5], [0, 2.2, 4.6]],
   top: [[0, 15, 3.5], [0, 0, 4]],
 }
 
@@ -343,6 +350,7 @@ const lab = {
     log.length = 0
     const d = o.by === 'foe' ? foe : me
     casting = { d, id, t: 0, next: 0 }
+    cast = { id, t: 0 }
     const def = BEND_MOVES[id]
     d.state.cast = def.kata.clip
     d.state.castLead = markDelay(defaultPlan(id), def.kata.on)
@@ -366,9 +374,9 @@ const lab = {
   },
   /** Run until `after` seconds past a mark of the move under way. */
   to(mark: BendMark, after = 0) {
-    if (!casting) return
-    const p = defaultPlan(casting.id)
-    lab.run(Math.max(0, markDelay(p, mark) + after - casting.t))
+    // (also once the body is done and what it threw goes on)
+    if (!cast) return
+    lab.run(Math.max(0, markDelay(defaultPlan(cast.id), mark) + after - cast.t))
   },
   move(who: 'me' | 'foe', x: number, z: number, y = 0, yaw?: number) {
     const b = (who === 'me' ? me : foe).body

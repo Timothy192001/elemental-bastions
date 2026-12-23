@@ -15,14 +15,13 @@ import { idleRole, isRole, type ExtraId, type RoleId } from './motion-roles.ts'
 import type { MotionClip, MotionEvent, MotionInput, MotionPlace, MoveShow } from './motion-types.ts'
 import { KATA_HIT, LEG_CLIPS } from './move-anim.ts'
 import { MOVE, type FlightKind } from './move.ts'
+import { POUND_CLIP } from './pound-pose.ts'
 import { REACT } from './react.ts'
 
 export const DRIVE = {
-  /** the third jump's flip and the Ground Pound, where an export has their clips: from which second, how fast, and up to
-   *  which (the flips stop short of their own landing; the drop is held at its end until the ground is there, and the blow
-   *  begins as the fists meet it). `walk`: this long after the blow the legs may go */
-  drop: { from: 8 / 30, rate: 1.5, to: 21 / 30 },
-  impact: { from: 7.5 / 30, rate: 1.25, to: 1.5, walk: 0.35 },
+  /** the Ground Pound. In the air captain.ts poses the coil and the drive (pound-pose.ts) over the fall, so no clip
+   *  plays there (the export's drop is a somersault that carries the hips a metre up); the landing is our own clip. `walk`: this long after the blow the legs may go */
+  impact: { to: 33 / 30, walk: 0.5 },
   /** how much a clip may be slowed or hurried on its way to the strike; past that its lead-in is cut or it waits */
   pace: [0.7, 1.7],
   /** a strike swings into the blow and settles out of it: this much faster at the blow than at the ends */
@@ -277,6 +276,8 @@ export class MotionDrive {
   private down = false
   private stunned = false
   private sinceHit = 9
+  /** in the air since a flip: the landing is caught in deep knees */
+  private flew = false
   private flung = false
   private lastStep = -1
   /** seconds power has been gathered, and since it was let go */
@@ -392,6 +393,7 @@ export class MotionDrive {
     o.bend = this.element
     o.ready = this.ready
     o.guard = s.blocking && s.alive && s.comboStep < 0
+    o.crouch = s.crouching && s.alive
     o.lookYaw = this.look
     o.lookPitch = 0
     this.body.update(dt, o, p)
@@ -492,10 +494,12 @@ export class MotionDrive {
     else if (s.doubleJumped) this.tell({ kind: 'jump', again: true })
     else if (s.jumped) this.tell({ kind: 'jump' })
     // the Ground Pound: down with everything, and the blow as the ground is there
-    if (s.pounding && !this.pounding) this.air('pound.drop', DRIVE.drop.from)
-    else if (!s.pounding && this.pounding && s.grounded) this.air('pound.impact', DRIVE.impact.from)
+    if (s.pounding && !this.pounding) this.own = null
+    else if (!s.pounding && this.pounding && s.grounded) this.air(POUND_CLIP)
     this.pounding = s.pounding
-    if (s.landed) this.tell({ kind: 'land', fall: landingFall(s), roll: s.landKind === 'roll' })
+    if (s.landed) this.tell({ kind: 'land', fall: landingFall(s, this.flew), roll: s.landKind === 'roll' })
+    if (s.flipped) this.flew = true
+    else if (s.grounded) this.flew = false
   }
 
   private seenHits(s: CaptainState): void {
@@ -551,12 +555,12 @@ export class MotionDrive {
     this.legs = this.own.legs ? 0 : this.onTheMove()
   }
 
-  /** One of the clips for the way through the air, if an export brought it. */
-  private air(id: ExtraId, from: number): boolean {
-    if (!this.body.lib.extra(id)) return false
-    this.begin('air', id, id, null)
+  /** The clip that ends the way through the air. */
+  private air(name: string): boolean {
+    if (!this.body.lib.named(name)) return false
+    this.begin('air', name, name, null)
     this.own!.legs = true
-    this.own!.t = this.show.t = from
+    this.own!.t = this.show.t = 0
     this.legs = 0
     return true
   }
@@ -564,14 +568,10 @@ export class MotionDrive {
   /** One tick of it; false: over. */
   private airOn(own: Own, s: CaptainState, dt: number): boolean {
     this.show.t = own.t
-    if (own.key === 'pound.drop') {
-      own.t = Math.min(DRIVE.drop.to, own.t + DRIVE.drop.rate * dt)
-      return s.pounding
-    }
-    if (own.key === 'pound.impact') {
+    if (own.key === POUND_CLIP) {
       const I = DRIVE.impact
-      own.t += I.rate * dt
-      return s.grounded && own.t < I.to && !(own.t > I.from + I.walk && this.speed > DRIVE.legs[0])
+      own.t += dt
+      return s.grounded && own.t < I.to && !(own.t > I.walk && this.speed > DRIVE.legs[0])
     }
     return false
   }
@@ -590,7 +590,7 @@ export class MotionDrive {
       this.gathered = this.sinceGather > after ? dt : this.gathered + dt
       this.sinceGather = 0
     } else this.sinceGather += dt
-    if (s.cast && !held && !(this.own?.kind === 'air' && this.own.key === 'pound.drop')) {
+    if (s.cast && !held && !s.pounding) {
       const big = this.element === 'earth' && s.cast === 'Kata_Cannon' && this.sinceGather <= after && this.gathered >= atLeast && this.body.lib.real('earth.slab.charged')
       // (a cast may name a role itself: the finishers, which only an export can bring)
       const role = isRole(s.cast) ? s.cast : big ? 'earth.slab.charged' : kataRole(s.cast, this.element)
@@ -720,7 +720,10 @@ export function evadeRole(angle: number, rolls: boolean): RoleId {
 }
 
 /** How hard a landing reads (m/s of fall): a run-out only dips, a ground pound always comes down with all its weight. */
-export function landingFall(s: { landImpact: number; landKind: string }): number {
-  const fall = s.landImpact * MOVE.hardLandSpeed
+export function landingFall(s: { landImpact: number; landKind: string; landFall?: number }, flip = false): number {
+  // (the impact stops counting at the game's hard landing; a body feels a longer fall for what it was)
+  const fall = Math.max(s.landImpact * MOVE.hardLandSpeed, s.landFall ?? 0)
+  // (a flip is caught in deep knees, on the run a little less)
+  if (flip && s.landKind !== 'heavy') return s.landKind === 'runout' ? fall * 0.75 : Math.max(fall, MOVE.hardLandSpeed * 1.3)
   return s.landKind === 'runout' ? fall * 0.45 : s.landKind === 'heavy' ? Math.max(fall, MOVE.hardLandSpeed * 1.4) : fall
 }

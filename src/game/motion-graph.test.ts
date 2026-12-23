@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { runFacing } from './body-physics.ts'
 import { rootStep, samplePose, sampleRoot, toPoseClip } from './motion-clip.ts'
 import { readMotion } from './motion-glb.ts'
 import { makeGraph, type FullGraph } from './motion-graph.ts'
@@ -10,6 +11,7 @@ import { chestTurn, copyPose, makeJoints, makePose, parentTurn, placeJoints, typ
 import { BONE, BONES, FINGER_START } from './motion-rig.ts'
 import type { RoleId } from './motion-roles.ts'
 import type { MotionEvent, MotionInput, MotionLibrary, MotionPlace } from './motion-types.ts'
+import { makeMoveState, stepMove, type MoveState } from './move.ts'
 
 const DEG = 180 / Math.PI
 interface Fs { readFileSync(p: URL | string): Uint8Array; readdirSync(p: string): string[]; existsSync(p: string): boolean }
@@ -608,6 +610,80 @@ for (const name in scenes)
     assert.ok(d < 18, `${what} at 6 Hz ends ${d} degrees from the same at 60 Hz`)
   }
 }
+
+// ---- the body's weight, moved by the game's own rules (move.ts) and faced the way game.ts faces it
+{
+  const run = (f: Fighter, m: MoveState, s: number, x: number, z: number, see: (f: Fighter) => void): void => {
+    const { input: i, place } = f
+    for (let n = Math.round(s * 60); n > 0; n--) {
+      stepMove(m, { wantX: x, wantZ: z, jump: false, dodge: false, faceX: 0, faceZ: 1 }, 1 / 60)
+      place.x += m.vx / 60
+      place.z += m.vz / 60
+      const to = runFacing(m.vx, m.vz, x, z)
+      if (to !== null) place.yaw += Math.max(-11 / 60, Math.min(11 / 60, wrap(to - place.yaw) * (1 - Math.exp(-11 / 60))))
+      const c = Math.cos(place.yaw)
+      const n1 = Math.sin(place.yaw)
+      const v = Math.hypot(x, z) || 1
+      i.vx = m.vx * c - m.vz * n1
+      i.vz = m.vx * n1 + m.vz * c
+      i.wishX = (x * c - z * n1) / v
+      i.wishZ = (x * n1 + z * c) / v
+      i.sprint = v > 6
+      f.g.update(1 / 60, i, place)
+      see(f)
+    }
+  }
+  const j = makeJoints()
+  /** how far the neck is to the left of the hips, and in front of them (m) */
+  const over = (f: Fighter): [number, number] => {
+    placeJoints(j, f.g.pose, rest, FINGER_START)
+    const a = BONE.pelvis * 3
+    const b = BONE.neck * 3
+    return [j.pos[b] - j.pos[a], j.pos[b + 2] - j.pos[a + 2]]
+  }
+  const mean = (v: number[]): number => v.reduce((a, b) => a + b, 0) / v.length
+
+  // turning back at a sprint: a foot is planted and the body goes round on it
+  const seen = new Set<string>()
+  const back = new Fighter(60)
+  const m = makeMoveState()
+  run(back, m, 1.2, 0, 6.9, () => 0)
+  run(back, m, 0.6, 0.01, -6.9, (f) => void seen.add(f.g.state))
+  if (lib.real('pivot.180')) assert.ok(seen.has('pivot'), `turned back in ${[...seen].join(' ')}`)
+  assert.ok(Math.abs(wrap(back.place.yaw - Math.PI)) < 0.3 && m.vz < -6.8)
+
+  // into a bend to the left (+x) and to the right the body lies to that side while it turns
+  for (const side of [1, -1]) {
+    const f = new Fighter(60)
+    const s = makeMoveState()
+    const before: number[] = []
+    const during: number[] = []
+    run(f, s, 1.2, 0, 6.9, () => 0)
+    run(f, s, 0.4, 0, 6.9, (q) => void before.push(over(q)[0]))
+    run(f, s, 0.3, side * 6.9, 0, (q) => void during.push(over(q)[0]))
+    assert.ok((mean(during) - mean(before)) * side > 0.04, `leans into the bend (${mean(before).toFixed(3)} -> ${mean(during).toFixed(3)})`)
+  }
+
+  // the higher the fall, the deeper the knees and the longer until it stands
+  let last = Infinity
+  for (const fall of [4, 9, 16]) {
+    const f = new Fighter(60)
+    f.go(0.5).do({ kind: 'jump' })
+    f.input.grounded = false
+    f.input.y = 0.5
+    f.input.vy = -fall
+    f.go(0.3)
+    f.input.grounded = true
+    f.input.y = f.input.vy = 0
+    f.do({ kind: 'land', fall })
+    let low = Infinity
+    f.each = (q) => void (low = Math.min(low, q.g.pose.hips[1]))
+    f.go(0.7)
+    assert.ok(low < last - 0.02, `a fall at ${fall} m/s sinks to ${low.toFixed(3)}, the one before to ${last.toFixed(3)}`)
+    last = low
+  }
+}
+
 
 // ---- cheap: a crowd of them every frame, and little left for the garbage man (half a megabyte a second for two fighters)
 {

@@ -22,6 +22,8 @@ import { FIRE_AIR, FIRE_AIR_FOLLOW, isFireAir, type FireAirId } from './bending-
 import { actOf } from './bending-fireair-world.ts'
 import { isRide } from './bending-moves.ts'
 import { SLAM, SLAM_ID } from './seismic-slam-move.ts'
+import { SIGNATURES, SIGNATURE_IDS, isSignature } from './bending-signature-moves.ts'
+import { signThreat } from './bending-signature-world.ts'
 import { BENDING, armoured, denies, followNow, isHeld, released, untouchable, type BendCtx, type BendState } from './bending.ts'
 import { SHAPE, coverBetween, inFrame, isCover, isFlung, meets, mulberry, newBendWorld, type BendThing, type BendWorld } from './bending-world.ts'
 import { STYLE, type FightStyle } from './fight-style.ts'
@@ -171,7 +173,7 @@ export const BEND_HOME: Partial<Record<BendMoveId, AiHome>> = {
   'earth-block': { hold: [1.8, 3.6], reach: [1, 5], like: 0.7 },
   'rock-gauntlets': { hold: [1.4, 2.4], reach: [0.5, 3.2], like: 0.9 },
   [SLAM_ID]: { ...SLAM.use, hold: [...SLAM.use.hold], reach: [...SLAM.use.reach] },
-  'stone-ride': { hold: [6, 8.5], reach: [4.5, 11], like: 0.7, least: 0.42 },
+  'stone-ride': { hold: [6, 8.5], reach: [4.5, 11], like: 0.8, least: 0.42 },
   'stone-kick': { hold: [2.6, 4.4], reach: [1.2, 5.2], like: 1 },
   'water-spout': { hold: [3.5, 8], reach: [1.6, 9.5], like: 0.75, least: 0.45 },
   'water-whip': { hold: [2.4, 4.4], reach: [0.6, 5.4], like: 1 },
@@ -182,6 +184,11 @@ export const BEND_HOME: Partial<Record<BendMoveId, AiHome>> = {
 for (const id of Object.keys(FIRE_AIR) as FireAirId[]) {
   const u = FIRE_AIR[id].use
   if (u) BEND_HOME[id] = { hold: u.hold, reach: u.reach, like: u.like, least: u.least }
+}
+
+for (const id of SIGNATURE_IDS) {
+  const { hold, reach, like, least } = SIGNATURES[id].use
+  BEND_HOME[id] = { hold: [...hold], reach: [...reach], like, least }
 }
 
 /** The walls: what it puts up when it is tired or under fire. */
@@ -462,6 +469,17 @@ export function dangerOf(t: BendThing, me: Mover): Danger | null {
       const s = isFlung(t) ? S.shove[t.move] : undefined
       return s ? runs(t, me, t.x, t.z, t.vx / speed, t.vz / speed, speed, s.range - t.len, t.half + BODY, t.deep + BODY, s.breaks) : null
     }
+    case 'sign': {
+      if (t.move === 'ball-lightning') return runs(t, me, t.x, t.z, fx, fz, Math.max(2, speed), 6, SIGNATURES[t.move].use.r + BODY, 1 + BODY, SIGNATURES[t.move].use.breaks!)
+      if (t.move === 'thunderclap') return null // (there is no time left to do anything about it)
+      const s = signThreat(t)
+      if (!s) return null
+      const rx = me.x - s.x
+      const rz = me.z - s.z
+      if (Math.hypot(rx, rz) > s.r + BODY) return null
+      // the shortest way out of it is across the way it came
+      return { key: t.id, move: t.move, time: Math.max(0, s.time), dx: fx, dz: fz, off: rx * fz - rz * fx, reach: s.r + BODY, jump: s.jump, breaks: s.breaks }
+    }
     default: return null
   }
 }
@@ -485,6 +503,11 @@ export function windupOf(foe: AiSide, me: Pick<AiSide, 'x' | 'z'>): Danger | nul
     const u = FIRE_AIR[id].use
     if (f) return comes(f.main, f.from, f.reach + BODY, f.speed, f.low ? f.reach + BODY : 1.6, f.breaks || Infinity, f.low ? 0.8 : 0)
     return u ? comes(u.main, u.from ?? 0, u.reach[1] + 1, u.speed ?? 99, u.low ? u.reach[1] : 1.5, u.breaks ?? (u.reach[1] < 7 ? Infinity : u.worth), u.low ? 0.8 : 0) : null
+  }
+  if (isSignature(id)) {
+    const u = SIGNATURES[id].use
+    const c = comes(u.main, 0, u.reach[1] + 1, u.speed ?? 99, u.r + BODY, u.breaks ?? Infinity)
+    return c && { ...c, time: c.time + u.after }
   }
   if (b.follow) {
     // its follow-up (bending-follow.ts): another move altogether, with a wind-up of its own
@@ -540,6 +563,10 @@ export function landsIn(s: BendState, id: BendMoveId, d: number): number {
     const u = FIRE_AIR[id].use
     return u ? after(u.main, u.from, u.speed) : Infinity
   }
+  if (isSignature(id)) {
+    const u = SIGNATURES[id].use
+    return after(u.main, 0, u.speed) + u.after
+  }
   switch (id) {
     case 'water-jet': return after('jet', 1, S.jet.speed)
     case 'water-whip': return after('lash') + S.whip.swing / 2
@@ -566,6 +593,10 @@ export function worth(s: BendState, id: BendMoveId, d: number): number {
   if (isFireAir(id)) {
     const u = FIRE_AIR[id].use
     return u && d >= u.reach[0] - 0.6 && d < u.reach[1] + 1 ? u.worth : 0
+  }
+  if (isSignature(id)) {
+    const u = SIGNATURES[id].use
+    return d >= u.reach[0] - 0.6 && d < u.reach[1] + 1 ? u.worth : 0
   }
   switch (id) {
     case 'water-jet': {
@@ -704,6 +735,9 @@ function goOn(ai: BendAi, v: AiView, out: AiOut): void {
   if (Math.hypot(v.foe.x - v.me.x, v.foe.z - v.me.z) > (GO_ON[s.id!] ?? 0)) return
   ai.went = s.serial
   if (ai.rnd() >= FOLLOWS[ai.skill]) return
+  // (not into a wall that they have put up in the meantime)
+  const k = survey(ai, v)
+  if (k.cover && k.cover.by !== v.id && !WALL_MOVES.includes(s.id!) && !open(v, s.id!, k)) return
   out.press = s.id
   ai.why = 'again'
 }
@@ -1021,13 +1055,14 @@ function survey(ai: BendAi, v: AiView): Look {
 /** Whether what a move throws can get to the foe, or is meant for what stands in the way. */
 function open(v: AiView, id: BendMoveId, k: Look): boolean {
   const c = k.cover
-  if (!c || id === 'water-spout') return true // (that one comes up out of the ground)
+  if (!c || id === 'water-spout' || (isSignature(id) && SIGNATURES[id].use.breaks === undefined)) return true // (those come up out of the ground, or down)
   if (c.by === v.id) {
     // its own: the wave and the rock come up beyond it, a slab bursts it
     if (id === 'tidal-rush' || id === 'mountain-spikes' || id === SLAM_ID) return true
     return (id === 'slab-shot' || id === 'rock-gauntlets') && c.kind === 'wall' && k.d < 12 && Math.hypot(c.x - v.me.x, c.z - v.me.z) < 3.2
   }
   if (isFireAir(id)) return c.hp < (FIRE_AIR[id].use?.breaks ?? 0) * 0.95
+  if (isSignature(id)) return c.hp < SIGNATURES[id].use.breaks! * 0.95
   if (id === 'tidal-rush') return c.hp < SHAPE.tide.breaks * 0.95
   if (id === SLAM_ID) return c.hp < SLAM.wave.breaks * 0.95
   if (id === 'water-jet') return c.hp <= SHAPE.jet.breaks * 3
@@ -1055,6 +1090,12 @@ const fresh = (ai: BendAi, id: BendMoveId | 'fists', time: number): number => cl
 
 /** Whether a plan is close work: it goes straight in for it. */
 const isClose = (ai: BendAi, id: BendMoveId | 'fists'): boolean => id === 'fists' || (ai.home[id]?.hold[1] ?? 9) < 4
+
+/** How long past its patience it still holds on to a plan (s). */
+const LATE = 1.1
+
+/** Short of breath: hands and feet cost none, so it fights with those meanwhile; and what must be left over after a wall. */
+const TIRED = { at: 45, fists: 1.35, spare: 14 }
 
 /** Make up its mind what to try next: what suits the distance and the moment, and not the same thing again. */
 function choosePlan(ai: BendAi, v: AiView): void {
@@ -1084,7 +1125,7 @@ function choosePlan(ai: BendAi, v: AiView): void {
   }
   // someone with nothing else to do up close has less business there
   const near = ai.moves.some((id) => isClose(ai, id)) ? 1 : 0.55
-  weigh('fists', T.fists * near * (0.2 + 0.8 * fresh(ai, 'fists', 5)) * (k.cover ? 0.3 : k.d < 4 ? 2 : k.d < 6.5 ? 1.5 : 0.9))
+  weigh('fists', T.fists * near * (0.2 + 0.8 * fresh(ai, 'fists', 5)) * (k.cover ? 0.3 : k.d < 4 ? 2 : k.d < 6.5 ? 1.5 : 0.9) * (s.stamina < TIRED.at ? TIRED.fists : 1))
   ai.plan = best
   ai.planT = 0
   ai.patience = lerp(T.patience, ai.rnd())
@@ -1219,9 +1260,11 @@ function attack(ai: BendAi, v: AiView, danger: Danger | null, out: AiOut): void 
   }
 
   // tired, or under fire: something solid in between
-  if (ai.phase !== 'shelter' && !k.cover && k.d > 3.5 && (s.stamina < 42 || ai.fire > 0.16)) {
+  if (ai.phase !== 'shelter' && !k.cover && k.d > 3.5 && ((s.stamina < 42 && ai.phase !== 'enter') || ai.fire > 0.16)) {
     for (const id of WALLS) {
       if (!can(ai, me, id) || danger || !wallTurn(ai, id)) continue
+      // (the last of its breath spent on a wall only leaves it standing there with none)
+      if (ai.fire <= 0.16 && s.stamina < BEND_MOVES[id].cost + TIRED.spare) continue
       ai.fire = 0
       if (ai.rnd() < T.wall) {
         go(ai, v, id, 'breath', out)
@@ -1262,13 +1305,16 @@ function attack(ai: BendAi, v: AiView, danger: Danger | null, out: AiOut): void 
   if (id === 'fists') return
   const home = ai.home[id]!
   const wait = ai.phase === 'enter' ? 1 : clamp(ai.planT / ai.patience, 0, 1)
-  if (ai.planT > ai.patience + 2.2 || s.cd[id] > 1) {
+  if (ai.planT > ai.patience + LATE || s.cd[id] > 1) {
     drop(ai, id)
     return
   }
   if (s.stamina < BEND_MOVES[id].cost + T.keep && s.stamina < 60) return
   if (k.d < lerp([home.hold[0], home.reach[0]], wait) || k.d > lerp([home.hold[1], home.reach[1]], wait) || !can(ai, me, id) || !open(v, id, k)) return
-  if (odds(v, id, k) < Math.max(home.least ?? 0, 0.78 - wait * 0.4)) return
+  if (odds(v, id, k) < Math.max(home.least ?? 0, 0.78 - wait * 0.4)) {
+    if (wait >= 1 && !isSignature(id)) drop(ai, id) // (the chance it asks for is not coming; a slow signature move is held on to a little, for an opening)
+    return
+  }
   // somebody who does the same thing over and over is about to do it again: let it come, and answer that
   const due = ai.foeAt + ai.beat - ai.t
   if (known(ai) > 1.2 && due < lasts(s, id) * 0.8 && due > -0.7) return
@@ -1383,7 +1429,9 @@ function walk(ai: BendAi, v: AiView, danger: Danger | null, dt: number, out: AiO
     }
     // close work is waited for from further out, a chance in the ice from nearer; and it never holds quite still
     const iced = foe.bend.frozen > 0.3
-    const hold = iced ? 3.6 : (ai.hold < 4 ? 5.5 : ai.hold) + Math.sin(ai.t * 1.1) * 0.6
+    // (and once it has looked for long enough it steps in to where the move reaches: waiting out there it never would)
+    const stepsIn = ai.gapT <= 0 && ai.openT <= 0 && ai.planT > ai.patience * 0.35
+    const hold = iced ? 3.6 : (ai.hold < 4 && !stepsIn ? 5.5 : ai.hold) + Math.sin(ai.t * 1.1) * (stepsIn ? 0.3 : 0.6)
     // someone who will not let it come near is gone after
     const keen = iced || (ai.planT > ai.patience * 0.5 && d > hold + 1.5)
     const pace = ai.openT > 0 ? ai.pace * 0.5 : keen ? 1 : Math.abs(d - hold) > 2.5 ? Math.max(ai.pace, 0.85) : ai.pace

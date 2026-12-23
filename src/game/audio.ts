@@ -1,7 +1,10 @@
 import { CombatAudio, type PlayOptions, type WhipDir } from '../audio/combat-audio.ts'
-import { BED, BLOCK_SOUND, BOOST_SOUND, BREAK_SOUND, CUE_BED, FINISH_SOUND, FLIP_SOUND, PARRY_SOUND, WITH_SOUND } from '../audio/combat-events.ts'
+import { BED, BLOCK_SOUND, BOOST_SOUND, BREAK_SOUND, CUE_BED, FINISH_SOUND, FLIP_SOUND, HIT_BASS, PARRY_SOUND, STEP_SOUND, WITH_SOUND } from '../audio/combat-events.ts'
 import { COMBAT_SOUNDS, isCombatSound, type CombatSound } from '../audio/combat-sounds.ts'
 import { FightSound } from '../audio/fight-sound.ts'
+import { Soundtrack } from '../audio/soundtrack.ts'
+import { HeldAudio } from '../audio/held-audio.ts'
+import { flightVoice, type Held } from '../audio/held-events.ts'
 import { unlockOnGesture, wake } from '../audio/unlock.ts'
 import { SIEGE_SFX, siegeScale, type SiegeCue } from './siege-sfx.ts'
 import { SWORD, impactLayers, whooshFor, type Impact } from './combat-sfx.ts'
@@ -16,6 +19,8 @@ import { BANK, CHARGE_LAYERS, CUE_LAYERS, GUARD_LAYERS, LOAD_ORDER, SOUND_FILES,
 
 const MUTE_KEY = 'eb_muted'
 const MAX_VOICES = 24
+/** One recording's plays at once; more would only blur. */
+const KEY_VOICES = 4
 /** Distant sounds that may start in one 1/30 s (smoothness pass); fewer on a phone. */
 const SPOT_BURST = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 4 : 8
 
@@ -70,16 +75,22 @@ export class AudioBus {
   private group: MixGroup = 'effects'
   // Share of the next voices sent to the mixer's reverb tail (MASTER_PLAN 4.3).
   private wet = 0
-  // The player's flight sound, looping while the flight lasts (MASTER_PLAN 4.4).
-  private loop: { kind: FlightLoop; nodes: AudioNode[]; src: AudioScheduledSourceNode[]; gain: GainNode } | null = null
+  // The player's flight sound, while the flight lasts (MASTER_PLAN 4.4); it is one of the held sounds.
+  private flight: { kind: FlightLoop; held: Held } | null = null
   muted = false
   /** the synthesized combat sound pack (src/audio), played through this mixer's effects bus */
   readonly combat = new CombatAudio()
   /** the fight's drums, motifs and element beds, by how hot the fight is */
   readonly fight = new FightSound()
+  /** the background music, in menus and matches */
+  readonly soundtrack = new Soundtrack()
+  /** what sounds for as long as it lasts: streams, walls, shots in flight, the glide (src/audio/held-*.ts) */
+  readonly held = new HeldAudio()
   // Recorded sounds (sound-bank.ts): loaded after the first tap, by key; the last variation played per key.
   private buffers = new Map<SoundKey, AudioBuffer[]>()
   private lastPick = new Map<SoundKey, number>()
+  // when each recording now playing ends, by key: a fast chain never piles up more than KEY_VOICES of one
+  private keyEnds = new Map<SoundKey, number[]>()
   private loading = false
   /** recordings loaded / asked for, and recordings played (test hook) */
   readonly recorded = { loaded: 0, wanted: 0, played: 0, failed: 0 }
@@ -230,6 +241,8 @@ export class AudioBus {
       this.mixer = new Mixer(this.ctx)
       this.combat.attach(this.ctx, this.mixer.input('effects'), this.mixer.reverbInput())
       this.fight.attach(this.ctx, this.mixer.input('music'), this.mixer.input('ambience'))
+      this.held.attach(this.ctx, this.mixer.input('effects'))
+      this.soundtrack.attach(this.ctx, this.mixer.input('music'))
       this.applyLevels()
     }
     this.loadRecordings()
@@ -246,6 +259,10 @@ export class AudioBus {
       return this.ctx
     }
     unlockOnGesture(window, open, () => this.ctx)
+    // (no frames are drawn behind another tab, so nobody would end them)
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.held.stop()
+    })
   }
 
   toggle(): boolean {
@@ -511,6 +528,8 @@ export class AudioBus {
     const all = this.buffers.get(key)
     const list = all ? all.filter((b) => b) : null
     if (!this.ctx || this.muted || !list || list.length === 0) return false
+    const ends = (this.keyEnds.get(key) ?? []).filter((e) => e > this.ctx!.currentTime)
+    if (ends.length >= KEY_VOICES) return true
     if (!this.acquire()) return true
     let buf = pick >= 0 ? all![pick] : undefined
     if (!buf) {
@@ -536,6 +555,8 @@ export class AudioBus {
     this.route(head, amp, gain, t)
     src.start(t)
     this.lastLen = buf.duration / r
+    ends.push(t + this.lastLen)
+    this.keyEnds.set(key, ends)
     this.release(delay + buf.duration / r)
     this.recorded.played++
     return true
@@ -561,10 +582,13 @@ export class AudioBus {
   // The ground layer of one step on each surface: a filtered noise scuff plus a low body thump.
   private ground(surface: Surface, k: number, wet: boolean): void {
     const rec = stepKey(surface)
+    // the pack's step: under the recording where there is one, else on its own
+    const pack = this.pack(STEP_SOUND[surface], { size: 0.8 + 0.2 * k, gain: k * (rec && this.hasRecording(rec.key) ? 0.6 : 1) })
     if (rec && this.sample(rec.key, rec.gain * k, surface === 'grass' ? 1.08 : surface === 'lavaRock' ? 0.9 : 1)) {
       if (wet && surface !== 'water') this.burst(0.06, 0.02 * k, 1600, { q: 3, delay: 0.01 })
       return
     }
+    if (pack) return
     switch (surface) {
       case 'grass': // a soft, airy rustle of blades over a muffled thump
         this.burst(0.12, 0.05 * k, 2600, { type: 'highpass', q: 0.5, attack: 0.015 })
@@ -726,7 +750,10 @@ export class AudioBus {
   }
 
   jump(at?: SoundSpot): void {
-    this.play(at, 'effects', () => this.burst(0.08, 0.03, 1500))
+    this.count(`jump${at ? '' : '/me'}`)
+    this.play(at, 'effects', () => {
+      if (!this.pack('jump-off')) this.burst(0.08, 0.03, 1500)
+    })
   }
 
   dodge(at?: SoundSpot): void {
@@ -736,11 +763,12 @@ export class AudioBus {
   }
 
 
-
   land(heavy: boolean, at?: SoundSpot): void {
+    this.count(`land:${heavy ? 'heavy' : 'soft'}${at ? '' : '/me'}`)
     this.play(at, 'effects', () => {
       const rec = this.sample('thud', heavy ? BANK.land.heavy : BANK.land.soft, heavy ? 0.8 : 1)
       if (heavy) this.sample('stones', 0.06, 1, 0.03)
+      if (this.pack(heavy ? 'land-heavy' : 'land-soft', { gain: rec ? 0.7 : 1 })) return
       this.tone(heavy ? 70 : 110, heavy ? 0.16 : 0.08, 'sine', (heavy ? 0.07 : 0.035) * (rec ? 0.6 : 1), -40)
     })
   }
@@ -834,7 +862,7 @@ export class AudioBus {
       const more = WITH_SOUND[cue]
       return this.play(at, 'effects', () => {
         this.pack(cue, { size, delay })
-        if (more) this.pack(more.id, { size, delay: delay + more.delay })
+        if (more && size >= (more.minSize ?? 0)) this.pack(more.id, { size, delay: delay + more.delay })
       })
     }
     this.play(at, 'effects', () => {
@@ -935,97 +963,34 @@ export class AudioBus {
     })
   }
 
-  // The player's flight sound: one loop at a time, faded in and out (null stops it).
-  flightLoop(kind: FlightLoop | null): void {
-    if ((this.loop?.kind ?? null) === kind) return
-    const ctx = this.ctx
-    if (this.loop && ctx) {
-      const old = this.loop
-      const now = ctx.currentTime
-      old.gain.gain.cancelScheduledValues(now)
-      old.gain.gain.setValueAtTime(old.gain.gain.value, now)
-      old.gain.gain.linearRampToValueAtTime(0.0001, now + 0.3)
-      window.setTimeout(() => {
-        for (const s of old.src) {
-          try {
-            s.stop()
-          } catch {
-            /* already stopped */
-          }
-        }
-        for (const n of old.nodes) n.disconnect()
-      }, 400)
-    }
-    this.loop = null
-    if (!kind || !ctx || !this.noise || !this.mixer || this.muted) return
-    this.count(`loop:${kind}`)
-    const now = ctx.currentTime
-    const nodes: AudioNode[] = []
-    const src: AudioScheduledSourceNode[] = []
-    const out = ctx.createGain()
-    out.gain.setValueAtTime(0.0001, now)
-    out.gain.linearRampToValueAtTime(1, now + 0.18)
-    out.connect(this.mixer.input('effects'))
-    nodes.push(out)
-    // one looping noise layer through a filter, with an LFO on the filter or the level
-    const layer = (type: BiquadFilterType, freq: number, q: number, gain: number, lfoHz: number, lfoOnFreq: number, lfoOnGain: number): void => {
-      const n = ctx.createBufferSource()
-      n.buffer = this.noise
-      n.loop = true
-      n.playbackRate.value = 0.9 + Math.random() * 0.2
-      const f = ctx.createBiquadFilter()
-      f.type = type
-      f.frequency.value = freq
-      f.Q.value = q
-      const a = ctx.createGain()
-      a.gain.value = gain
-      n.connect(f)
-      f.connect(a)
-      a.connect(out)
-      if (lfoHz > 0) {
-        const lfo = ctx.createOscillator()
-        lfo.frequency.value = lfoHz
-        if (lfoOnFreq > 0) {
-          const depth = ctx.createGain()
-          depth.gain.value = lfoOnFreq
-          lfo.connect(depth)
-          depth.connect(f.frequency)
-          nodes.push(depth)
-        }
-        if (lfoOnGain > 0) {
-          const depth = ctx.createGain()
-          depth.gain.value = gain * lfoOnGain
-          lfo.connect(depth)
-          depth.connect(a.gain)
-          nodes.push(depth)
-        }
-        lfo.start(now)
-        src.push(lfo)
-        nodes.push(lfo)
+  /** The player's flight (null: on the ground), and how fast it goes (m/s). Heard with the next `hold`. */
+  flightLoop(kind: FlightLoop | null, speed = 0): void {
+    if (kind && this.flight?.kind !== kind) this.count(`loop:${kind}`)
+    this.flight = kind ? { kind, held: flightVoice(kind, speed) } : null
+  }
+
+  /** Everything that is sounding at this moment (held-events.ts `heldIn`), many times a second; null: nothing, the
+   *  world stands still. `list` is only asked for when it is time to look again. */
+  hold(list: (() => Held[]) | null): void {
+    if (!list || this.muted) return this.held.stop()
+    if (!this.held.due()) return
+    const all = list()
+    if (this.flight) all.push(this.flight.held)
+    this.held.set(all.map((h) => {
+      let f: Falloff | null = null
+      if (h.at) {
+        const g = this.groundAt?.(h.at.x, h.at.z) ?? 0
+        f = falloff(this.ear, h.at.x, g + h.at.y, h.at.z)
+        if (f.gain >= MIX.falloff.cull && this.groundAt && hillBetween(this.ear, h.at.x, g + h.at.y + 0.8, h.at.z, this.groundAt)) f = muffled(f)
       }
-      n.start(now, Math.random() * 0.3)
-      src.push(n)
-      nodes.push(n, f, a)
-    }
-    switch (kind) {
-      case 'jet': // a roaring flame jet: low roar, flickering, with a hissing top
-        layer('lowpass', 700, 1, 0.06, 11, 0, 0.35)
-        layer('highpass', 3500, 0.7, 0.015, 17, 0, 0.5)
-        break
-      case 'spout': // a column of rushing water
-        layer('bandpass', 750, 0.7, 0.05, 0.8, 220, 0)
-        layer('highpass', 4000, 0.7, 0.012, 3, 0, 0.4)
-        break
-      case 'surf': // riding a stone slab: a grinding rumble
-        layer('lowpass', 240, 1.2, 0.07, 7, 0, 0.45)
-        layer('bandpass', 900, 2, 0.012, 5, 300, 0.5)
-        break
-      case 'glide': // gliding: a wind whistle that wavers, over a soft rush
-        layer('bandpass', 1800, 16, 0.09, 0.45, 280, 0)
-        layer('bandpass', 700, 0.8, 0.02, 0.3, 0, 0.3)
-        break
-    }
-    this.loop = { kind, nodes, src, gain: out }
+      return { key: h.key, id: h.id, rate: h.rate, level: h.level * (f?.gain ?? 1), pan: f?.pan ?? 0, lowpass: f?.lowpass ?? MIX.falloff.lowpassNear }
+    }))
+  }
+
+  /** A hit holds the picture for a moment (hit-feel.ts): the bass under it. */
+  hitStop(tier: keyof typeof HIT_BASS): void {
+    this.count(`bass:${tier}`)
+    this.play(undefined, 'effects', () => void this.pack('hit-bass', { size: HIT_BASS[tier], gain: Math.min(1, 0.45 + 0.4 * HIT_BASS[tier]) }))
   }
 
   // Interface sounds: always centred, on the ui bus (above the fight in the mix).
