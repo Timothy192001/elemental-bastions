@@ -17,6 +17,8 @@ import { CITY } from './base-plan.ts'
 import { BOWL, HAZARDS, LAGOON, RIDGES, TERRAIN, heightAt, slopeAt, surfaceAt, valueNoise } from './terrain.ts'
 import { stepAt } from './caldera.ts'
 import { PLANT_SHARE, STORM, WIND_GLSL } from './wind.ts'
+import { COURT_COLOR, COURT_PARS, COURT_ROUGH, courtGround } from './court-ground.ts'
+import { courtAt, courtDiscs } from './arena-set.ts'
 import { AIR } from './air-fx.ts'
 import { WET } from './weather.ts'
 import type { ConcreteTier } from './perf.ts'
@@ -194,9 +196,11 @@ function groundDetailTextures(): NonNullable<typeof detailTex> {
   return t
 }
 
-export function detailGround(mat: THREE.MeshStandardMaterial): void {
+export function detailGround(mat: THREE.MeshStandardMaterial): { dispose(): void } {
+  const court = courtGround(currentMap(), coarse)
   const u = {
     ...groundDetailTextures(),
+    ...(court?.uniforms ?? {}),
     uBump: { value: PHOTO.bump },
     // a dry grassland map (MASTER_PLAN 8.8): bleached grass, few mud patches; 0 on the first map
     uDry: { value: currentMap().ground?.dry ?? 0 },
@@ -246,7 +250,9 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
         float gDirtW;
         float gRockW;
         float gWetW;
-        float gNear;`,
+        float gNear;
+        float gGrain;
+        ${court ? COURT_PARS : ''}`,
       )
       .replace(
         '#include <map_fragment>',
@@ -276,6 +282,10 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
           // dirt in worn patches and where the ground starts to tilt (soil slips, grass thins)
           gDirtW = max(smoothstep(0.5, 0.66, patchy), smoothstep(0.07, 0.16, slope) * 0.75);
           gRockW = smoothstep(0.12, 0.28, slope);
+          // soil and grass meet along their own grain (whichever stands higher shows), not in a soft smear
+          float gl0 = dot(g, vec3(0.3, 0.59, 0.11));
+          float dl0 = dot(d, vec3(0.3, 0.59, 0.11));
+          gDirtW = smoothstep(0.32, 0.68, gDirtW + (dl0 * 0.8 - gl0) * 3.2 * gDirtW * (1.0 - gDirtW));
           // mud: wet ground in the low dips and on flat soggy patches; water runs off slopes
           float low = smoothstep(-1.4, -3.8, vWorldPos.y);
           gWetW = clamp(low * smoothstep(0.38, 0.62, patch2) * 1.25 + smoothstep(0.78, 0.9, patch2) * 0.5, 0.0, 1.0) * (1.0 - smoothstep(0.04, 0.12, slope));
@@ -301,7 +311,7 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
             r *= mix(0.88, 1.08, texture2D(tPatch, pw * 0.083 + 0.19).r);
           }
           // a lush map (MapDef.ground.lush): the brown-olive grass photo turned a sunlit yellow-green
-          g = mix(g, dot(g, vec3(0.3, 0.59, 0.11)) * vec3(2.15, 2.5, 0.7), uLush * 0.75);
+          g = mix(g, dot(g, vec3(0.3, 0.59, 0.11)) * vec3(1.6, 1.82, 0.72), uLush * 0.72);
           if (uDry > 0.0) {
             // sun-bleached grass (not on a lush map), the soil pale and dusty, mud only in the deepest dips
             float gl = dot(g, vec3(0.3, 0.59, 0.11));
@@ -321,8 +331,12 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
           detail = mix(detail, detail * vec3(0.86, 1.02, 0.9), smoothstep(0.55, 0.15, macro2) * (1.0 - gDirtW) * (1.0 - gRockW));
           // The painted map keeps the big colours (base zones, lava, ice); detail adds the texture.
           float paintLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+          vec3 gPaint = diffuseColor.rgb;
           vec3 tinted = detail * (diffuseColor.rgb / max(paintLum, 0.05)) * 0.55 + detail * 0.45;
           diffuseColor.rgb = mix(diffuseColor.rgb, tinted, 0.88);
+          gGrain = dot(detail, vec3(0.3, 0.59, 0.11));
+          vec3 paintHue = pow(gPaint / max(paintLum, 0.05), vec3(0.8));
+          ${court ? COURT_COLOR : ''}
           // soaked ground is darker; a puddle is darker still (it shows the sky instead)
           diffuseColor.rgb *= mix(1.0, 0.68, uWet * (1.0 - gRockW * 0.3)) * mix(1.0, 0.4, gPuddle);
           // Step 94.3: slow cloud shadows drifting across the land
@@ -337,7 +351,11 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
       )
       .replace(
         '#include <roughnessmap_fragment>',
-        '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.52, gWetW * (1.0 - gRockW));\nroughnessFactor = mix(roughnessFactor, roughnessFactor * 0.62, uWet);\nroughnessFactor = mix(roughnessFactor, 0.12, gPuddle);',
+        `#include <roughnessmap_fragment>
+        // bright grains and trodden soil are a little smoother than the shade between them
+        roughnessFactor = clamp(roughnessFactor + 0.06 - gGrain * 0.55 - gDirtW * (1.0 - gRockW) * 0.05, 0.6, 1.0);
+        ${court ? COURT_ROUGH : ''}` +
+          '\nroughnessFactor = mix(roughnessFactor, 0.52, gWetW * (1.0 - gRockW));\nroughnessFactor = mix(roughnessFactor, roughnessFactor * 0.62, uWet);\nroughnessFactor = mix(roughnessFactor, 0.12, gPuddle);',
       )
       .replace(
         '#include <normal_fragment_maps>',
@@ -355,6 +373,7 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
             nd = normalize(nd + vec3(nf.xy * 0.6 * gNear, 0.0));
           }
           vec3 tn = mix(mix(mix(mix(ng, nd, gDirtW), vec3(0.0, 0.0, 1.0), gWetW * 0.7), nr, gRockW), vec3(0.0, 0.0, 1.0), gPuddle);
+          ${court ? 'tn = mix(tn, gCourtN * vec3(1.25 - 0.8 * gFill, 1.25 - 0.8 * gFill, 1.0), gCourt);\n          tn = mix(tn, vec3(0.0, 0.0, 1.0), gDamp * 0.55);' : ''}
           tn.xy *= uBump;
           vec3 N = normalize(vWorldNormal);
           vec3 T = normalize(vec3(1.0, 0.0, 0.0) - N * N.x);
@@ -364,7 +383,15 @@ export function detailGround(mat: THREE.MeshStandardMaterial): void {
         }`,
       )
   }
+  mat.customProgramCacheKey = () => (court ? 'eb-ground-court' : 'eb-ground')
   mat.needsUpdate = true
+  return { dispose: () => court?.dispose() }
+}
+
+/** The scanned rock and the soft noise, for other weathered stone (arena-set-visuals.ts, skyline.ts); shared, never freed. */
+export function rockDetail(): { tRock: { value: THREE.Texture }; tPatch: { value: THREE.Texture } } {
+  const t = groundDetailTextures()
+  return { tRock: t.tRock, tPatch: t.tPatch }
 }
 
 // ---------------- scanned rocks ----------------
@@ -494,6 +521,9 @@ function fortBlocked(x: number, z: number, pad: number): boolean {
 function blocked(x: number, z: number, pad: number): boolean {
   if (ruinAt(x, z, pad * 0.5 + 1)) return true
   if (fortBlocked(x, z, pad)) return true
+  // no meadow on a court: grass comes back where the paving is gone (arena-set.ts)
+  const court = currentMap().court
+  if (court && !court.cities && courtAt(court, courtDiscs(currentMap()), x, z) > 0.3) return true
   for (const id of ORDER) {
     const p = BASE_POS[id]
     if (Math.hypot(x - p.x, z - p.z) < TERRAIN.plateauRadius + pad) return true
@@ -1332,7 +1362,15 @@ export function buildNature(scene: THREE.Scene): Nature {
     // a gust turns the blades so their pale undersides catch the light: the band shows as a silver wave
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vGust;\nvarying float vEbFlower;')
-      .replace('#include <map_fragment>', '#include <map_fragment>\nfloat ebHead = vEbFlower * smoothstep(0.78, 0.95, diffuseColor.g);')
+      // a tuft springs from one place: its card narrows to the root (a full-width foot read as a zigzag cut-out), and
+      // the blades stand in each other's shade down there
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        {
+          float tx = abs(fract(vMapUv.x * 2.0) - 0.5) * 2.0;
+          if (tx > 0.3 + vMapUv.y * 2.6) discard;
+          diffuseColor.rgb *= mix(0.5, 1.0, smoothstep(0.0, 0.5, vMapUv.y));
+        }
+        float ebHead = vEbFlower * smoothstep(0.78, 0.95, diffuseColor.g);`)
       .replace('#include <color_fragment>', 'diffuseColor.rgb *= mix(mix(vColor, vec3(0.36, 0.48, 0.2), vEbFlower), vColor, ebHead);\ndiffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.25 + vec3(0.05, 0.05, 0.03), vGust * 0.55);')
       // thin blades let light through: lit from behind they glow a little instead of going black
       .replace('#include <common>', '#include <common>\nuniform float uBladeGlow;')
@@ -1679,6 +1717,10 @@ export function buildNature(scene: THREE.Scene): Nature {
     for (const id of ORDER) if (Math.hypot(x - LAYOUTS[id].x, z - LAYOUTS[id].z) < CITY.wallR + 2) return true
     return false
   }
+  // a court has been trodden clean: a pebble or a leaf here and there
+  const court = currentMap().court
+  const discs = courtDiscs(currentMap())
+  const swept = (x: number, z: number, luck: number): boolean => !!court && luck > 0.22 && courtAt(court, discs, x, z) > 0.4
   const stoneCols = [0x5e574e, 0x6a6258, 0x4f4943, 0x746a5c, 0x57504a]
   const lm = new THREE.Matrix4()
   const lq = new THREE.Quaternion()
@@ -1700,20 +1742,20 @@ export function buildNature(scene: THREE.Scene): Nature {
         for (let k = 0; k < stones; k++) {
           const x = (ix + cellHash(ix, iz, 10 + k)) * CELL
           const z = (iz + cellHash(ix, iz, 20 + k)) * CELL
-          if (bare(x, z)) continue
+          if (bare(x, z) || swept(x, z, cellHash(ix, iz, 300 + k))) continue
           const sz = 0.03 + Math.pow(cellHash(ix, iz, 30 + k), 2.5) * 0.1
           le.set(cellHash(ix, iz, 40 + k) * 6.28, cellHash(ix, iz, 50 + k) * 6.28, 0)
           lq.setFromEuler(le)
           lp.set(x, surfaceAt(x, z) + sz * 0.15, z)
           ls.set(sz * 1.2, sz * 0.6, sz)
           stoneMesh.setMatrixAt(ns, lm.compose(lp, lq, ls))
-          stoneMesh.setColorAt(ns, lc.setHex(stoneCols[Math.floor(cellHash(ix, iz, 60 + k) * stoneCols.length)]))
+          stoneMesh.setColorAt(ns, lc.setHex(stoneCols[Math.floor(cellHash(ix, iz, 60 + k) * stoneCols.length)]).multiplyScalar(3.6))
           ns++
         }
         if (cellHash(ix, iz, 2) < 0.45) {
           const x = (ix + cellHash(ix, iz, 70)) * CELL
           const z = (iz + cellHash(ix, iz, 71)) * CELL
-          if (bare(x, z)) continue
+          if (bare(x, z) || swept(x, z, cellHash(ix, iz, 320))) continue
           const len = 0.25 + cellHash(ix, iz, 72) * 0.45
           const th = 0.012 + cellHash(ix, iz, 73) * 0.012
           le.set(0.05 + cellHash(ix, iz, 74) * 0.12, cellHash(ix, iz, 75) * 6.28, 0, 'YXZ')
@@ -1734,7 +1776,7 @@ export function buildNature(scene: THREE.Scene): Nature {
         for (let k = 0; k < want && nl < leafMesh.instanceMatrix.count; k++) {
           const x = (ix + cellHash(ix, iz, 210 + k)) * CELL
           const z = (iz + cellHash(ix, iz, 220 + k)) * CELL
-          if (bare(x, z)) continue
+          if (bare(x, z) || swept(x, z, cellHash(ix, iz, 330 + k))) continue
           const sz = 0.045 + cellHash(ix, iz, 230 + k) * 0.05
           le.set((cellHash(ix, iz, 240 + k) - 0.5) * 0.5, cellHash(ix, iz, 250 + k) * 6.28, (cellHash(ix, iz, 260 + k) - 0.5) * 0.5, 'YXZ')
           lq.setFromEuler(le)

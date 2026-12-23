@@ -2,7 +2,9 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Latest (23 Dec 2026, cloud session): five-hit punch and kick chains with the element behind every blow, for everybody in every mode**, on the same branch and pull request (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-five-hit-chains`.
+> **Latest (23 Dec 2026, cloud session): realistic arenas** (scanned paving, wet ground, columns and temple walls, far hills with relief, midday side light), on the branch `claude/youthful-bell-jdufu1`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-real-arenas`.
+>
+> **Before that (23 Dec 2026, cloud session): five-hit punch and kick chains with the element behind every blow, for everybody in every mode**, on the same branch and pull request (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-five-hit-chains`.
 >
 > **Before that (23 Dec 2026, cloud session): one control scheme, one way of moving, in every mode**, on the branch `claude/elegant-wozniak-m9g6lu`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-one-control-scheme`.
 >
@@ -35,6 +37,13 @@ This repo is a clean baseline of the source that is live on Netlify, plus the ne
 The game today is still “break the three rival cores.” The work from here is to grow it toward a large-battle (2004)-style single-player game **on one map**.
 
 ## Progress log (newest first)
+
+- **2026-12-23 — Realistic arenas (branch `claude/youthful-bell-jdufu1`; arena, ground and light files only: no combat, moves, designer or sound).** Pictures: `docs/look/arenas/`.
+  - **Courts:** scanned stone laid over the ground (`arena-set.ts`, `court-ground.ts`): granite slabs in the Trial's shrine and all the walled cities, broken flagstones in the Ruined Plain, cracked earth in Trial 2's canyon. Slabs break up at the edge, soil and moss lie in the joints, grass comes back where they are gone.
+  - **Water:** the craters are clear at the shore and dark in the middle, with wet ground round them.
+  - **Scenery:** the Drowned Field has a broken colonnade and a ruined temple wall (the brick farmhouses are gone), the Ruined Plain a ring of columns, the canyon sandstone stacks. Everything that stands is solid, and any two props touch or leave 2.2 m (tested). The torii and the meadow's outcrops are solid now too.
+  - **Far land and light:** hills and canyon walls have relief, grain and sun-facing light; the Trial's midday sun comes from the side (46 degrees), for rims and longer shadows.
+  - **Not checked on a real phone:** only in software WebGL. Draw calls and triangles are about what they were.
 
 - **2026-12-23 — Five-hit punch and kick chains, and the element behind every blow (same branch; Tim: "one more core combat upgrade").** Picture: `docs/combat/chains.jpg` (a row per element, the five blows).
   - **Chains:** tap or hold Punch: five blows an element, character-forge's kicks among them, a finisher at the end; damage per second as before (`combo.ts`). A blow that lands stops the moment: a kick longer than a fist, the finisher longest.
