@@ -64,6 +64,13 @@ The game today is still “break the three rival cores.” The work from here is
   - **Scenery:** the Drowned Field has a broken colonnade and a ruined temple wall (the brick farmhouses are gone), the Ruined Plain a ring of columns, the canyon sandstone stacks. Everything that stands is solid, and any two props touch or leave 2.2 m (tested). The torii and the meadow's outcrops are solid now too.
   - **Far land and light:** hills and canyon walls have relief, grain and sun-facing light; the Trial's midday sun comes from the side (46 degrees), for rims and longer shadows.
   - **Not checked on a real phone:** only in software WebGL. Draw calls and triangles are about what they were.
+- **2026-12-23 — The flips move like an athlete's (branch `claude/stoic-davinci-7nk0n3`).** Picture: `docs/master-plan/flip-flow.jpg` (before and after, front, back and both sides).
+  - **Body:** the chest leads into the turn, the back follows vertebra by vertebra, the head spots the landing, the body tips a little off its axis (`flip-arc.ts` keys, `captain.ts` `openBody`).
+  - **Legs:** knees drive deep at take-off, stay 28-45 degrees bent while open (they were 5-20) and give on touchdown; one leg leads, the other trails.
+  - **Flow:** whips out of the take-off, floats while open, slows into the landing; the pose goes on reaching for the ground after the turn. Robes are left behind and catch up (`cloth-swing.ts` `whip`).
+  - **Not changed:** how far and how long a flip carries, and the second jump's boosts.
+  - **Not checked:** a real phone, and played by hand.
+  - **Check:** `CLOSE=1 tools/shots/jump.cjs`.
 - **2026-12-23 — Character designer and custom move sets (branch `claude/pensive-curie-s96z8c`).**
   - **Character designer** (menu, pause menu, Settings): a live fighter to turn and zoom; per element an outfit (robes, battlegear, samurai armor), arm gauntlets and any of five accessories. Built to fit each body and skinned to its skeleton, so it moves with every clip; worn by the player in every mode, saved on the device. An outfit GLB in `public/models/forge/` (`fire_samurai.glb`) replaces the built plates (`docs/forge-drop-in.md`); none is there yet, so that path is covered by node tests only.
   - **Move sets:** the five buttons are the active page's five moves, Switch Set (Tab, right stick click, the gold Set button) goes round them. Settings → Moves edits them per bender. The stance button and the family tabs are gone: every move picks its own stance.

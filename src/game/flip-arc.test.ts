@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
-import { FLIP, FLIP_ENDS, FLIP_LIMBS, flipHold, flipPose, flipPush, flipSpin, flipWay, makeFlipPose, type FlipDir } from './flip-arc.ts'
+import { FLIP, FLIP_END, FLIP_ENDS, FLIP_LIMBS, flipHold, flipLegs, flipPose, flipPush, flipRate, flipSpin, flipWay, makeFlipPose, type FlipDir } from './flip-arc.ts'
 
 const near = (a: number, b: number, by: number, why = ''): void => assert.ok(Math.abs(a - b) <= by, `${why} ${a} against ${b}`)
 const N = 600
 
-// once round exactly, always onward, gathering and settling without a jerk
+// once round exactly, always onward: whipped out of the take-off, floating over the top, slowing into the landing, no jerk
 {
   near(flipSpin(0), 0, 1e-12)
   near(flipSpin(1), 1, 1e-12)
@@ -13,17 +13,23 @@ const N = 600
   let was = 0
   let speed = 0
   let top = 0
+  let quickest = 0
   for (let i = 1; i <= N; i++) {
     const at = flipSpin(i / N)
     const v = (at - was) * N
     assert.ok(v >= -1e-9, 'never back')
-    assert.ok(Math.abs(v - speed) * N < 8, `no jerk at ${i / N}`)
+    assert.ok(Math.abs(v - speed) * N < 14, `no jerk at ${i / N}`)
+    near(v, flipRate((i - 0.5) / N), 1e-3, 'the turn is all of its speed')
+    if (v > top) quickest = i / N
     top = Math.max(top, v)
     was = at
     speed = v
   }
   assert.ok((flipSpin(1 / N) - 0) * N < 0.02 && (1 - flipSpin(1 - 1 / N)) * N < 0.02, 'still at both ends')
-  assert.ok(top < 1.55, `an even turn: never much faster than the whole of it (${top.toFixed(2)})`)
+  assert.ok(quickest > 0.15 && quickest < 0.3, `a whip out of the take-off (${quickest.toFixed(2)})`)
+  assert.ok(top > 1.6 && top < 2, `... but no blur (${top.toFixed(2)})`)
+  assert.ok(flipRate(FLIP.spot) < top * 0.65, 'an open body floats')
+  assert.ok(flipSpin(0.85) > 0.95, 'nearly upright in time to see the ground')
 }
 
 // the push carries exactly as far as it says
@@ -47,42 +53,87 @@ assert.ok(FLIP.reach > FLIP.drift && FLIP.drift > 1, 'wide even from a standing 
   assert.deepEqual([by('front'), by('back'), by('left'), by('right')], [[0, 1], [0, -1], [1, 0], [-1, 0]])
 }
 
-// the open body
+// the body
 {
   assert.equal(flipHold(0), 0)
-  assert.equal(flipHold(1), 0)
   assert.equal(flipHold(0.5), 1)
+  assert.equal(flipHold(1.2), 1, 'once round it goes on reaching for the ground')
+  assert.equal(flipHold(FLIP_END), 0)
+  // the landing has the legs by the time the ground is there
+  assert.deepEqual([flipLegs(2, 3), flipLegs(3, -8), flipLegs(0, -8)], [1, 1, 0])
+  assert.ok(flipLegs(0.5, -8) > 0.3 && flipLegs(0.5, -8) < 0.7)
   assert.equal(FLIP_LIMBS.length, FLIP_ENDS.length)
   const p = makeFlipPose()
   const q = makeFlipPose()
-  const limb = (o: typeof p, name: (typeof FLIP_LIMBS)[number]): number[] => [...o.limbs.slice(FLIP_LIMBS.indexOf(name) * 3, FLIP_LIMBS.indexOf(name) * 3 + 3)]
+  type Part = (typeof FLIP_LIMBS)[number]
+  const limb = (o: typeof p, name: Part): number[] => [...o.limbs.slice(FLIP_LIMBS.indexOf(name) * 3, FLIP_LIMBS.indexOf(name) * 3 + 3)]
   const dot = (a: number[], b: number[]): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+  const between = (a: Part, b: Part): number => (Math.acos(Math.max(-1, Math.min(1, dot(limb(p, a), limb(p, b))))) * 180) / Math.PI
+  const knees = (): [number, number] => [between('thigh_l', 'calf_l'), between('thigh_r', 'calf_r')]
+  const sum = (v: readonly number[]): number => v.reduce((a, b) => a + b, 0)
   for (const dir of ['front', 'back', 'left', 'right'] as const) {
     let was: number[] | null = null
-    for (let i = 0; i <= N; i++) {
-      flipPose(dir, i / N, p)
+    let went: number[] | null = null
+    for (let i = 0; i <= N * 1.5; i++) {
+      const u = i / N
+      flipPose(dir, u, p)
       for (let k = 0; k < FLIP_LIMBS.length; k++) near(Math.hypot(...p.limbs.slice(k * 3, k * 3 + 3)), 1, 1e-9, 'a way')
-      if (was) for (let k = 0; k < was.length; k++) assert.ok(Math.abs(p.limbs[k] - was[k]) * N < 9, `${dir}: no snap at ${i / N}`)
-      was = [...p.limbs]
-      // no knee or elbow bends the wrong way, or folds up: this is no tuck
-      for (const s of ['l', 'r'] as const) {
-        const bend = dot(limb(p, `thigh_${s}`), limb(p, `calf_${s}`))
-        assert.ok(bend > 0.6, `${dir}: the leg stays long (${bend.toFixed(2)})`)
-        assert.ok(dot(limb(p, `upperarm_${s}`), limb(p, `lowerarm_${s}`)) > 0.7, `${dir}: the arm too`)
-      }
+      const now = [...p.limbs]
+      const speed: number[] | null = was && now.map((v, k) => (v - was![k]) * N)
+      if (speed) for (const v of speed) assert.ok(Math.abs(v) < 9, `${dir}: no snap at ${u}`)
+      if (speed && went) speed.forEach((v, k) => assert.ok(Math.abs(v - went![k]) < 1, `${dir}: no corner at ${u.toFixed(3)}, ${FLIP_LIMBS[Math.floor(k / 3)]}`))
+      was = now
+      went = speed
+      // soft knees throughout: never locked, never folded up
+      const [l, r] = knees()
+      for (const k of [l, r]) assert.ok(k >= 26 && k <= 86, `${dir}: a soft knee at ${u.toFixed(2)} (${k.toFixed(0)} deg)`)
+      if (u >= 0.5 && u <= 1.1) for (const k of [l, r]) assert.ok(k <= 46, `${dir}: 20-45 deg while it is open, ${k.toFixed(0)} at ${u.toFixed(2)}`)
+      // no elbow is locked, none folds up
+      for (const e of [between('upperarm_l', 'lowerarm_l'), between('upperarm_r', 'lowerarm_r')]) assert.ok(e > 14 && e < 62, `${dir}: elbow ${e.toFixed(0)} at ${u.toFixed(2)}`)
+      // the foot trails, and never bends back over the shin
+      for (const f of [between('calf_l', 'foot_l'), between('calf_r', 'foot_r')]) assert.ok(f > 20 && f < 62, `${dir}: foot ${f.toFixed(0)}`)
     }
-    // wide over the top: the legs far apart, the hands further apart than the shoulders are
-    flipPose(dir, 0.46, p)
-    const apart = (Math.acos(dot(limb(p, 'calf_l'), limb(p, 'calf_r'))) * 180) / Math.PI
-    assert.ok(apart > 80, `${dir}: the legs open (${apart.toFixed(0)} deg)`)
+    // the knees drive up out of the take-off, deeper than over the top, one after the other
+    flipPose(dir, 0.22, p)
+    const drive = knees()
+    assert.ok(Math.max(...drive) > 75 && Math.abs(drive[0] - drive[1]) > 10, `${dir}: driven ${drive.map(Math.round)}`)
+    // wide over the top: the legs well apart and not alike, the arms open
+    flipPose(dir, 0.5, p)
+    assert.ok(between('thigh_l', 'thigh_r') > 60, `${dir}: the legs open (${between('thigh_l', 'thigh_r').toFixed(0)} deg)`)
+    assert.ok(Math.abs(knees()[0] - knees()[1]) > 5, `${dir}: one leg leads`)
     assert.ok(limb(p, 'upperarm_l')[0] > 0.7 && limb(p, 'upperarm_r')[0] < -0.7, `${dir}: the arms too`)
+    assert.ok(Math.abs(p.tilt) > 0.1, `${dir}: a little off its axis`)
+    // the knees give before the ground is there
+    flipPose(dir, 1, p)
+    const reach = sum(knees())
+    flipPose(dir, 1.4, p)
+    assert.ok(sum(knees()) > reach + 20, `${dir}: they give`)
+    assert.ok(sum(p.bend) > 0.25, `${dir}: the chest over them`)
   }
+  // the chest leans the way it goes first, and counters before the landing
+  const leans = (dir: FlipDir, u: number): [number, number] => {
+    flipPose(dir, u, p)
+    return [sum(p.bend), sum(p.lean)]
+  }
+  assert.ok(leans('front', 0.2)[0] > 0.6 && leans('front', 0.76)[0] < 0.05, 'front: over the knee, then up')
+  assert.ok(leans('back', 0.1)[0] < -0.12 && leans('back', 0.5)[0] < -0.4 && leans('back', 0.9)[0] > 0.05, 'back: led by the chest, a long arch, then closed')
+  assert.ok(leans('left', 0.2)[1] > 0.45 && leans('left', 0.78)[1] < -0.2, 'left: over to the left, then against it')
+  // a bend runs through the back, the chest first
+  flipPose('front', 0.12, p)
+  assert.ok(p.bend[2] > p.bend[1] && p.bend[1] > p.bend[0])
+  // the eyes look for the ground: the head goes back over the top, and not at the end
+  flipPose('front', 0.5, p)
+  assert.ok(p.nod < -0.15)
+  flipPose('front', 1, p)
+  assert.ok(p.nod > 0)
   // one side is the other's mirror
   for (const u of [0, 0.2, 0.46, 0.7, 1]) {
     flipPose('left', u, p)
     flipPose('right', u, q)
-    near(p.lean, -q.lean, 1e-12)
-    for (const part of ['upperarm', 'lowerarm', 'thigh', 'calf'] as const) {
+    for (let i = 0; i < 3; i++) near(p.lean[i], -q.lean[i], 1e-12)
+    near(p.twist, -q.twist, 1e-12)
+    near(p.tip, -q.tip, 1e-12)
+    for (const part of ['upperarm', 'lowerarm', 'thigh', 'calf', 'foot'] as const) {
       const [a, b] = [limb(p, `${part}_l`), limb(q, `${part}_r`)]
       near(a[0], -b[0], 1e-12)
       near(a[1], b[1], 1e-12)

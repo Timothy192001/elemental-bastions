@@ -16737,20 +16737,25 @@ export class Game {
           const m = this.player()?.mv
           return { max: PILLAR.height, active: PILLAR.active, cooldown: PILLAR.cooldown, left: m?.pillarCd ?? 0, used: m?.pillarUsed ?? false, denied: this.pillarNo, y: m?.y ?? 0, ...this.pillar.info() }
         },
-        /** The flip (the third jump): the way it turns over, and how far the body leans now (sines of its tip to the front and to its right). */
         /** the second jump's boosts and the flip's ribbons */
         jumpInfo() {
           return self.jumps.info()
         },
+        /** The flip (the third jump): the way it turns over, how far the body leans now (sines of its tip to the front and to
+         *  its right), and how far each knee is bent (degrees, left and right). */
         flipInfo() {
           const p = self.player()
           const root = p?.figure.anim?.root
-          if (!p || !root) return { ...self.jumpMade, dir: p?.mv.flipDir ?? null, over: false, pitch: 0, roll: 0 }
+          if (!p || !root) return { ...self.jumpMade, dir: p?.mv.flipDir ?? null, over: false, pitch: 0, roll: 0, knees: [0, 0] }
           // (from the hips to the neck, against the way the fighter faces: whether a clip turns the body or the game does)
           root.updateWorldMatrix(true, true)
           const at = (n: string) => root.getObjectByName(n)!.getWorldPosition(new THREE.Vector3())
           const up = at('neck_01').sub(at('pelvis')).normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), -p.yaw)
-          return { ...self.jumpMade, dir: p.mv.flipDir, going: p.figure.anim?.animator.flipping ?? false, over: up.y < 0, pitch: +up.z.toFixed(2), roll: +(-up.x).toFixed(2) }
+          const knees = ['l', 'r'].map((k) => {
+            const knee = at(`calf_${k}`)
+            return Math.round(THREE.MathUtils.radToDeg(at(`foot_${k}`).sub(knee).angleTo(knee.sub(at(`thigh_${k}`)))))
+          })
+          return { ...self.jumpMade, dir: p.mv.flipDir, going: p.figure.anim?.animator.flipping ?? false, over: up.y < 0, pitch: +up.z.toFixed(2), roll: +(-up.x).toFixed(2), knees }
         },
         /** Trial 2: what is known of the character dropped into the game (V68.glb). */
         v68() {

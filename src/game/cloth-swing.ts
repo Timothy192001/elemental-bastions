@@ -19,6 +19,11 @@ export const CLOTH = {
   /** radians it opens to the sides per m/s downwards (rising: it hugs the legs), at most */
   flare: 0.055,
   flareMost: 0.2,
+  /** a body going over in a flip leaves its cloth behind: radians per rad/s of the turn, at most, and how it catches up */
+  whip: 0.022,
+  whipMost: 0.27,
+  whipSpeed: 15,
+  whipDamp: 0.34,
   /** a slow flutter in any wind (radians per m/s of air; waves a second) */
   flutter: 0.006,
   waves: [0.55, 1.35],
@@ -53,6 +58,8 @@ export class ClothSwing {
   /** how late it is in a turn (about the upright), and how far it stands open to the sides */
   readonly late = spring()
   readonly open = spring()
+  /** how far a flip has left it behind (about the flip's own axis; below 0 = behind) */
+  readonly whip = spring()
   private began = false
   private readonly at = { x: 0, y: 0, z: 0, yaw: 0 }
   private readonly vel = { x: 0, y: 0, z: 0 }
@@ -64,12 +71,13 @@ export class ClothSwing {
 
   reset(): void {
     this.began = false
-    for (const s of [this.skirt.x, this.skirt.z, this.sash.x, this.sash.z, this.late, this.open]) s.x = s.v = 0
+    for (const s of [this.skirt.x, this.skirt.z, this.sash.x, this.sash.z, this.late, this.open, this.whip]) s.x = s.v = 0
     this.vel.x = this.vel.y = this.vel.z = 0
   }
 
-  /** `x, y, z`: the hips in the world (m); `yaw`: the way they face; `airX, airZ`: the air past the body (m/s). */
-  update(dt: number, x: number, y: number, z: number, yaw: number, airX: number, airZ: number): void {
+  /** `x, y, z`: the hips in the world (m); `yaw`: the way they face; `airX, airZ`: the air past the body (m/s);
+   *  `flip`: how fast it goes over (rad/s). */
+  update(dt: number, x: number, y: number, z: number, yaw: number, airX: number, airZ: number, flip = 0): void {
     const C = CLOTH
     if (dt <= 0) return
     const { at, vel } = this
@@ -114,6 +122,7 @@ export class ClothSwing {
       step(this.sash.x, tx * 1.7, C.sash.speed, C.sash.damp, C.sash.most, h)
       step(this.sash.z, tz * 1.7, C.sash.speed, C.sash.damp, C.sash.most, h)
       step(this.late, late, C.skirt.speed, 0.5, C.turnMost, h)
+      step(this.whip, -clamp(flip * C.whip, C.whipMost), C.whipSpeed, C.whipDamp, C.whipMost, h)
       step(this.open, open, C.skirt.speed * 1.2, 0.6, C.flareMost, h)
     }
   }
