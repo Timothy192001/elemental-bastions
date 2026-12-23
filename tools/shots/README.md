@@ -98,3 +98,7 @@ Tips:
   `SHOTS=<folder>`): the double-arm slam, the fissure on its way, and PASS / FAIL for the hit, the clip and no errors.
 - `bot-fight.cjs`: what the bots do about the player's bending (against `dist/`), counted at two levels: `MODES=duel,siege EL=earth
   FOE=air LEVELS=recruit,master SECONDS=30`. `setup-skill.cjs`: the four enemy skill levels fit in every mode's setup (`npm start` first).
+- `showcase.cjs [shot,shot...]`: films the loading screen's shots in the built game (`OUT=<dir>`; `EVERY=6 SIZE=640x360`
+  for a quick look), then `showcase-cut.sh <dir>` makes `public/loading/` from them.
+- `title-lift.cjs`: the loading screen opening onto the menu and a match, at fixed moments (`OUT=<dir>`,
+  `VIEW=844x390`), with PASS / FAIL for the bar, the title and input.

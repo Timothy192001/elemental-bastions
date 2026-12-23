@@ -15,7 +15,7 @@ import { HIT_SWAY, headExtra, kickSway, makeSway, stepSway, swayResting } from '
 import { ABSORB, absorbNow, landOn, makeAbsorb, stepAbsorb } from './land-absorb.ts'
 import { BLEND, CARRY, FLOW, carryStep, cutHit, handOver, settleAt, springTo, strikeWarp } from './attack-flow.ts'
 import * as THREE from 'three'
-import { ClothRig } from './cloth-bones.ts'
+import { ClothRig, type ClothFlip } from './cloth-bones.ts'
 import { REACT, downPhase, flinch, type HitSide } from './react.ts'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
@@ -23,7 +23,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import type { MotionDrive } from './motion-drive.ts'
 import type { ElementId } from './elements.ts'
-import { FLIP, FLIP_ENDS, FLIP_LIMBS, flipHold, flipPose, flipSpin, makeFlipPose } from './flip-arc.ts'
+import { FLIP, FLIP_END, FLIP_ENDS, FLIP_LIMBS, flipHold, flipLegs, flipPose, flipRate, flipSpin, makeFlipPose } from './flip-arc.ts'
 import { MOVE, type FlightKind, type FlipDir } from './move.ts'
 import { STORM, WIND, gustAt } from './wind.ts'
 import { DITHER_GLSL, pickLod, simplifyTo, wantsCrowd, type ClusterInput } from './lod.ts'
@@ -145,6 +145,8 @@ const _q = new THREE.Quaternion()
 const _q2 = new THREE.Quaternion()
 const _flipQ = new THREE.Quaternion()
 const _flipP = new THREE.Quaternion()
+const _flipV = new THREE.Vector3()
+const _flipW = new THREE.Vector3()
 const _v = new THREE.Vector3()
 const _a = new THREE.Vector3()
 const _b = new THREE.Vector3()
@@ -506,7 +508,9 @@ export class CaptainAnimator {
   private flipDir: FlipDir = 'front'
   private flipK = 1 // how much of the limbs the flip may have (a blow takes them back)
   private readonly flipShape = makeFlipPose()
-  private flipBones: { from: (THREE.Object3D | null)[]; to: (THREE.Object3D | null)[]; back: (THREE.Object3D | null)[] } | null = null
+  private flipBones: { from: (THREE.Object3D | null)[]; to: (THREE.Object3D | null)[]; back: (THREE.Object3D | null)[]; fold: (THREE.Vector3 | null)[] } | null = null
+  /** what the loose cloth feels of the flip: the axis it goes round (world), how fast (rad/s), how upright the body is */
+  private readonly flipCloth: ClothFlip = { axis: new THREE.Vector3(), rate: 0, up: 1 }
   private flyW = 0 // 0..1: eased in when a flight starts, out when it ends
   private flyTilt = 0 // current forward pitch from flying (radians)
   private slideW = 0 // Step 44: how far into the slide pose (0..1)
@@ -765,7 +769,7 @@ export class CaptainAnimator {
   motion: MotionDrive | null = null
   /** The body is going over in a flip now. */
   get flipping(): boolean {
-    return this.spinT >= 0
+    return this.spinT >= 0 && this.spinT < FLIP.time
   }
 
   /** A flip turned the whole model last frame: put it back first. */
@@ -776,63 +780,106 @@ export class CaptainAnimator {
     this.spun = false
   }
 
-  /** The flip (the third jump), the same on every body: thrown open and wide over whatever plays (flip-arc.ts), the way the
-   *  stick was pushed. Gives how far round it is (radians), or -1 when there is none; `_e2q` is then the turn. */
+  /** The flip (the third jump), the same on every body, over whatever plays (flip-arc.ts), the way the stick was pushed;
+   *  once round, the legs go on reaching for the ground until it is there. Gives how far round it is (radians), or -1 when
+   *  there is none; `_e2q` is then the turn. */
   private stepFlip(dt: number, s: CaptainState): number {
     if (s.flipped) {
       this.spinT = 0
       this.flipDir = s.flipDir
       this.flipK = 1
     }
+    this.flipCloth.rate = 0
     if (this.spinT < 0) return -1
     // a flip that meets the ground (or a dive, a ride, a dash) first finishes its turn quickly instead of snapping upright
     const hurry = s.grounded || s.pounding || !!s.flying || s.dodging || s.dashT >= 0
-    this.spinT += hurry ? dt * FLIP.hurry : dt
+    const round = this.spinT >= FLIP.time
+    this.spinT += hurry && !round ? dt * FLIP.hurry : dt
     const u = this.spinT / FLIP.time
-    if (u >= 1 || !s.alive) {
+    // (a blow, given or taken, or a cast has the arms and legs to itself)
+    const busy = hurry || s.staggered || s.stunned || s.downT >= 0 || s.comboStep >= 0 || !!s.cast || !!s.bend || s.charging
+    this.flipK += ((busy ? 0 : 1) - this.flipK) * (1 - Math.exp(-(round && s.grounded ? FLIP.give : 14) * dt))
+    if (u >= FLIP_END || (u >= 1 && this.flipK < 0.01) || !s.alive) {
       this.spinT = -1
       return -1
     }
-    // (a blow or a cast has the arms and legs to itself)
-    const busy = hurry || s.comboStep >= 0 || !!s.cast || !!s.bend || s.charging
-    this.flipK += ((busy ? 0 : 1) - this.flipK) * (1 - Math.exp(-14 * dt))
-    this.openBody(u, flipHold(u) * this.flipK)
+    const w = flipHold(u) * this.flipK
+    this.root.getWorldPosition(_flipV)
+    const height = s.grounded ? 0 : _flipV.y - (s.groundAt ? s.groundAt(_flipV.x, _flipV.z) : s.baseY)
+    // (only once it is round: a flip cut short by the ground keeps its shape while it turns upright)
+    this.openBody(u, w, round ? w * flipLegs(height, s.vy) : w)
     const ang = Math.PI * 2 * flipSpin(u)
     flipTurn(this.flipDir, ang, _e2q)
+    this.flipCloth.up = Math.cos(ang)
+    this.flipCloth.rate = ((Math.PI * 2 * flipRate(u)) / FLIP.time) * (hurry ? FLIP.hurry : 1)
+    flipTurn(this.flipDir, Math.PI, _flipQ)
+    this.flipCloth.axis.set(_flipQ.x, 0, _flipQ.z).applyQuaternion(this.root.getWorldQuaternion(_flipP))
+    // (off the axis a little over the top: nobody turns like a wheel on an axle)
+    const off = flipTurn(this.flipDir === 'left' || this.flipDir === 'right' ? 'front' : 'left', this.flipShape.tilt * w, _flipQ)
+    _e2q.multiply(off)
     return ang
   }
 
-  /** Turn the limbs toward the flip's open shape, by a share `w`. */
-  private openBody(u: number, w: number): void {
+  /** Turn the body toward the flip's shape, by a share `w`, and the legs by a share `legs`. */
+  private openBody(u: number, w: number, legs: number): void {
     if (w < 0.002) return
     if (!this.flipBones) {
       const bone = (n: string): THREE.Object3D | null => this.root.getObjectByName(n) ?? null
-      this.flipBones = { from: FLIP_LIMBS.map(bone), to: FLIP_ENDS.map(bone), back: ['spine_01', 'spine_02', 'spine_03', 'neck_01'].map(bone) }
+      this.flipBones = { from: FLIP_LIMBS.map(bone), to: FLIP_ENDS.map(bone), back: ['spine_01', 'spine_02', 'spine_03', 'neck_01', 'Head'].map(bone), fold: FLIP_LIMBS.map(() => null) }
     }
-    const { from, to, back } = this.flipBones
+    const { from, to, back, fold } = this.flipBones
     const p = flipPose(this.flipDir, u, this.flipShape)
     this.root.updateMatrixWorld(true)
     const body = this.root.getWorldQuaternion(new THREE.Quaternion())
     const left = new THREE.Vector3(1, 0, 0).applyQuaternion(body)
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(body)
     const ahead = new THREE.Vector3(0, 0, 1).applyQuaternion(body)
-    for (const b of back) {
-      this.turnWorld(b, left, (p.bend / back.length) * w)
-      this.turnWorld(b, ahead, (-p.lean / back.length) * w)
-    }
+    back.forEach((b, i) => {
+      const spine = i < 3
+      this.turnWorld(b, left, (spine ? p.bend[i] : p.nod / 2) * w)
+      this.turnWorld(b, ahead, -(spine ? p.lean[i] : p.tip / 2) * w)
+      if (spine) this.turnWorld(b, up, (p.twist / 3) * w)
+    })
     for (let i = 0; i < from.length; i++) {
       const a = from[i]
       const b = to[i]
-      if (!a?.parent || !b) continue
+      const part = /arm/.test(FLIP_LIMBS[i]) ? w : legs
+      if (!a?.parent || !b || part < 0.002) continue
       b.updateWorldMatrix(true, false)
       a.getWorldPosition(_b)
       const now = b.getWorldPosition(_a).sub(_b).normalize()
       const want = _d.fromArray(p.limbs, i * 3).applyQuaternion(body)
       const turn = _flipQ.setFromUnitVectors(now, want)
+      // a knee only folds one way: the thigh turns about its own length until the shin folds back where it should
+      const shin = FLIP_LIMBS[i].startsWith('thigh') ? to[i + 1] : null
+      if (shin) {
+        const own = a.getWorldQuaternion(_q2)
+        // which way it folds is the skeleton's, seen once where the knee is well bent (in the thigh's own space)
+        if (!fold[i]) {
+          shin.updateWorldMatrix(true, false)
+          const back = shin.getWorldPosition(_flipV).sub(b.getWorldPosition(_flipW)).normalize()
+          back.addScaledVector(now, -back.dot(now))
+          if (back.length() > 0.3) fold[i] = back.normalize().applyQuaternion(_flipP.copy(own).invert()).clone()
+        }
+        const is = fold[i] && _flipV.copy(fold[i]!).applyQuaternion(own).applyQuaternion(turn)
+        if (is) {
+          const wish = _flipW.fromArray(p.limbs, i * 3 + 3).applyQuaternion(body)
+          wish.addScaledVector(want, -wish.dot(want))
+          turn.premultiply(_flipP.setFromAxisAngle(want, Math.atan2(_a.crossVectors(is, wish).dot(want), is.dot(wish))))
+        }
+      }
       const on = a.parent.getWorldQuaternion(_q2)
       // (in the parent's own turn: parent^-1 · turn · parent)
       turn.premultiply(_flipP.copy(on).invert()).multiply(on)
-      a.quaternion.premultiply(_flipP.identity().slerp(turn, w))
+      a.quaternion.premultiply(_flipP.identity().slerp(turn, part))
     }
+  }
+
+  /** The point a flip goes round, in the root's own parent: the middle of the body's weight. */
+  private flipMiddle(out: THREE.Vector3): THREE.Vector3 {
+    out.copy(this.pivot)
+    out.y += FLIP.centre
+    return out.multiply(this.root.scale).applyQuaternion(this.root.quaternion).add(this.root.position)
   }
 
   /** The flip on a body the motion library moves (the others turn in applySpin). */
@@ -841,7 +888,7 @@ export class CaptainAnimator {
     this.rootQ0.copy(this.root.quaternion)
     this.rootP0.copy(this.root.position)
     this.spun = true
-    const pp = _c.copy(this.pivot).multiply(this.root.scale).applyQuaternion(this.rootQ0).add(this.rootP0)
+    const pp = this.flipMiddle(_c)
     this.root.position.copy(pp).add(_d.subVectors(this.rootP0, pp).applyQuaternion(_e2q))
     this.root.quaternion.premultiply(_e2q)
   }
@@ -868,7 +915,7 @@ export class CaptainAnimator {
       this.root.updateMatrixWorld(true)
       this.airflow(s, dt)
       for (const sp of this.hang) sp.update(dt, this.air)
-      this.cloth?.update(dt, this.air)
+      this.cloth?.update(dt, this.air, this.flipCloth)
     }
     this.glowEmblem(dt, s)
     this.face?.update(dt, s, m.look, m.casting, 0, this.exert)
@@ -1926,7 +1973,7 @@ export class CaptainAnimator {
     this.rootP0.copy(this.root.position)
     this.spun = true
     const p0 = _b.copy(this.rootP0)
-    const pp = _c.copy(this.pivot).multiply(this.root.scale).applyQuaternion(this.rootQ0).add(p0)
+    const pp = over >= 0 ? this.flipMiddle(_c) : _c.copy(this.pivot).multiply(this.root.scale).applyQuaternion(this.rootQ0).add(p0)
     this.root.position.copy(pp).add(_d.subVectors(p0, pp).applyQuaternion(_e2q))
     this.root.quaternion.premultiply(_e2q)
     if (this.slideW > 0.01) this.root.position.y -= SLIDE_POSE.drop * this.slideW * this.root.scale.y

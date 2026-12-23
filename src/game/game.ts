@@ -373,7 +373,7 @@ import {
 import { DEFAULT_MAP, arenaHeart, currentMap, fortressHeart, getMap, mapList, normalizeMap, registerMap, useMap, type MapDef } from './maps.ts'
 import { HOLLOW_CITADEL, MAP_DEFS, mapFromQuery } from './map-defs.ts'
 import { bootStage, liftLoad, loadingUp, matchStage, showMatchLoad } from './loading-screen.ts'
-import { LOAD, captainsFor, settleWaited, settled } from './load-plan.ts'
+import { BOOT_ORDER, LOAD, captainsFor, settleWaited, settled, stageShare } from './load-plan.ts'
 import { wearing } from './samurai.ts'
 import { ARENA, arenaGates, arenaSpawn, arenaWay, type ArenaDef } from './arena.ts'
 import { BACKDROP_FAR, FAR_LOOK } from './backdrop.ts'
@@ -14921,7 +14921,8 @@ export class Game {
     // freeze at its first use.
     const look = trialLook()
     try {
-      await wait(800)
+      // (the menu is under the loading screen on the first load: only without it does it need a moment to itself)
+      await wait(loadingUp() ? 0 : 800)
       let k = 0
       for (const id of ORDER) {
         await preloadCaptain(id)
@@ -15038,7 +15039,8 @@ export class Game {
   private warmAt(stage: 'captains' | 'shaders' | 'crowd' | 'moves' | 'done', inner: number): void {
     this.warmStage = stage
     this.warmInner = inner
-    if (this.phase === 'menu' && loadingUp()) bootStage(stage, inner)
+    // (a match started meanwhile has its own stages on the bar, this among them)
+    if (this.phase === 'menu' && !this.launching && loadingUp()) bootStage(stage, inner)
   }
 
   private warmDone(): boolean {
@@ -15078,7 +15080,7 @@ export class Game {
     const s = normalizeSetup(setup, id)
     let capped = false
     try {
-      await showMatchLoad(getMap(normalizeMap(s.map ?? DEFAULT_MAP)).name, getMode(s.mode).name)
+      await showMatchLoad(getMap(normalizeMap(s.map ?? DEFAULT_MAP)).name, getMode(s.mode).name, id)
       // the field (a new map builds in one long step; the screen keeps moving on CSS)
       this.loadMap(s.map ?? DEFAULT_MAP)
       await this.compileQuiet()
@@ -15089,7 +15091,7 @@ export class Game {
       const w0 = performance.now()
       const enough = () => this.warmDone() || (isDuelMode(s.mode) && this.warmMoves)
       while (!enough() && performance.now() - w0 < LOAD.warmCap * 1000) {
-        matchStage('warm', Math.min(0.95, (performance.now() - w0) / (LOAD.warmCap * 1000)))
+        matchStage('warm', stageShare(LOAD.boot, BOOT_ORDER, this.warmStage, this.warmInner))
         await this.sleep(100)
       }
       if (!enough()) capped = true
@@ -15106,6 +15108,7 @@ export class Game {
       let got = 0
       await Promise.all(need.map((e) => preloadCaptain(e).then(() => matchStage('captains', ++got / need.length))))
       mark('captains')
+      matchStage('forms')
       if (s.mode === 'trial2') {
         // the bending clips, and the character dropped into the game
         await Promise.race([this.preloadBending(), this.sleep(LOAD.warmCap * 1000)])
@@ -15113,6 +15116,7 @@ export class Game {
       // the shapes of the bending moves (every mode has them; the menu warm-up has usually done this already)
       await this.makeBending().warm(this.renderer, this.scene, this.camera)
       mark('bending')
+      matchStage('forms', 0.4)
       // the exported characters this match wears, and every clip of the motion library worked out for them
       if (s.mode !== 'trial2') {
         await Promise.race([this.preloadBending(false), this.sleep(LOAD.warmCap * 1000)])
@@ -15433,6 +15437,11 @@ export class Game {
       if (f.alive && f.burnT > 0 && animDt > 0) this.burnWisps(f, animDt)
       this.soakLook(f, animDt)
       if (fig.ring) fig.ring.rotation.z = time * 0.6
+      // (test hook filmLook: the loading screen's showcase is filmed without the game's own markers)
+      if (this.filmHold) {
+        fig.barGroup.visible = false
+        if (fig.ring) fig.ring.visible = false
+      }
       this.contactFor(f)
     }
     this.contact.end()
@@ -16788,20 +16797,25 @@ export class Game {
           const m = this.player()?.mv
           return { max: PILLAR.height, active: PILLAR.active, cooldown: PILLAR.cooldown, left: m?.pillarCd ?? 0, used: m?.pillarUsed ?? false, denied: this.pillarNo, y: m?.y ?? 0, ...this.pillar.info() }
         },
-        /** The flip (the third jump): the way it turns over, and how far the body leans now (sines of its tip to the front and to its right). */
         /** the second jump's boosts and the flip's ribbons */
         jumpInfo() {
           return self.jumps.info()
         },
+        /** The flip (the third jump): the way it turns over, how far the body leans now (sines of its tip to the front and to
+         *  its right), and how far each knee is bent (degrees, left and right). */
         flipInfo() {
           const p = self.player()
           const root = p?.figure.anim?.root
-          if (!p || !root) return { ...self.jumpMade, dir: p?.mv.flipDir ?? null, over: false, pitch: 0, roll: 0 }
+          if (!p || !root) return { ...self.jumpMade, dir: p?.mv.flipDir ?? null, over: false, pitch: 0, roll: 0, knees: [0, 0] }
           // (from the hips to the neck, against the way the fighter faces: whether a clip turns the body or the game does)
           root.updateWorldMatrix(true, true)
           const at = (n: string) => root.getObjectByName(n)!.getWorldPosition(new THREE.Vector3())
           const up = at('neck_01').sub(at('pelvis')).normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), -p.yaw)
-          return { ...self.jumpMade, dir: p.mv.flipDir, going: p.figure.anim?.animator.flipping ?? false, over: up.y < 0, pitch: +up.z.toFixed(2), roll: +(-up.x).toFixed(2) }
+          const knees = ['l', 'r'].map((k) => {
+            const knee = at(`calf_${k}`)
+            return Math.round(THREE.MathUtils.radToDeg(at(`foot_${k}`).sub(knee).angleTo(knee.sub(at(`thigh_${k}`)))))
+          })
+          return { ...self.jumpMade, dir: p.mv.flipDir, going: p.figure.anim?.animator.flipping ?? false, over: up.y < 0, pitch: +up.z.toFixed(2), roll: +(-up.x).toFixed(2), knees }
         },
         /** Trial 2: what is known of the character dropped into the game (V68.glb). */
         v68() {

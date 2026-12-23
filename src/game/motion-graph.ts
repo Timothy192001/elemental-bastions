@@ -414,6 +414,12 @@ class Graph implements FullGraph {
         break
       }
       case 'jump': {
+        if (e.flip && this.air) {
+          // the body turns over by itself (captain.ts, flip-arc.ts): begun again under it, the jump would only tug at the arms
+          this.way.on = false
+          if (this.act.on && this.actKind !== 'die') this.act.on = false
+          break
+        }
         // (a water bender's second jump rides up a column of water, where an export has that clip)
         const col = e.again && !e.flip && (this.bend === 'water' || this.bend === 'ice') ? lib.extra('water.column') : null
         const m = col ?? lib.get('jump')
