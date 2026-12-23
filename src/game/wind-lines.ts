@@ -6,19 +6,19 @@
 
 export const WIND_LINES = {
   /** most lines alive at once per quality tier */
-  max: { low: 8, medium: 18, high: 28 } as Record<'low' | 'medium' | 'high', number>,
+  max: { low: 10, medium: 24, high: 40 } as Record<'low' | 'medium' | 'high', number>,
   /** points kept per trail (the ribbon's length in frames' worth of head positions) */
   points: 14,
   /** seconds between kept points (a steady length whatever the frame rate) */
   step: 1 / 45,
   /** ribbon width in metres at its thickest */
-  width: 0.09,
+  width: 0.13,
   /** brightness at its strongest (additive white) */
   alpha: 0.85,
   /** lines coiling round a shot: how many, radius as a share of the shot's, turns a second */
-  shot: { lines: 3, radius: 1.15, spin: 4, life: 0.45, length: 3.2 },
+  shot: { lines: 4, radius: 1.15, spin: 4, life: 0.45, length: 3.2 },
   /** a gust's lines: how many, start radius, how far they sweep out, curl, rise, seconds */
-  gust: { lines: 7, r0: 0.6, reach: 4.2, curl: 1.6, rise: 0.9, time: 0.55, life: 0.3, length: 2.8 },
+  gust: { lines: 9, r0: 0.6, reach: 4.2, curl: 1.6, rise: 0.9, time: 0.55, life: 0.3, length: 2.8 },
   /** a shot is the same one from frame to frame if it is within this many metres of where it was */
   match: 3.5,
 } as const

@@ -5,7 +5,8 @@
 import * as THREE from 'three'
 import type { ElementId } from './elements.ts'
 import type { FxBus } from './fx.ts'
-import type { FireVisuals } from './fire-visuals.ts'
+import { BOLTLIGHT, type FireVisuals } from './fire-visuals.ts'
+import { SHOCK_SPARK } from './shock-rings.ts'
 import type { WaterVisuals } from './water-visuals.ts'
 import { waterMaterial } from './water-visuals.ts'
 import { stoneWall, rockGeometry, rockMaterial, type EarthVisuals } from './earth-visuals.ts'
@@ -13,7 +14,7 @@ import { airShotLook, type AirVisuals } from './air-visuals.ts'
 import { fireballClock, fireballMaterial } from './technique-visuals.ts'
 import type { AudioBus } from './audio.ts'
 import { ELEMENT_SFX } from './element-sfx.ts'
-import { heightAt } from './terrain.ts'
+import { heightAt, surfaceAt } from './terrain.ts'
 import { sweptHit } from './techniques.ts'
 import { KIT, inCone, jabRadius, pickInCone, poundDamage, wallAhead, wallCoverDist, wallCovers, wallHalf, wallTouches } from './kit.ts'
 import { constructOn, tall, wide } from './construct-look.ts'
@@ -107,7 +108,6 @@ export class KitRunner {
   private walls: Wall[] = []
   private buffs = new Map<number, Buff>()
   private prisons: Prison[] = []
-  private bolt: { t: number; line: THREE.Line[] } | null = null
   // one shape of each kind, made at the start (only the player uses the kit)
   // pools: the player and a few bots can each have one up at once (bots stop at BOT_KIT.live)
   private readonly shapes: {
@@ -116,7 +116,6 @@ export class KitRunner {
     airShield: THREE.Object3D[]
     /** POOL Ice Prisons of PRISON_ICE crystals, one draw call */
     ice: THREE.InstancedMesh
-    bolts: THREE.Line[]
     scooter: THREE.Object3D[]
     /** POOL sets of ARMOUR_PLATES rock plates */
     armour: THREE.InstancedMesh
@@ -170,13 +169,6 @@ export class KitRunner {
       place.updateMatrix()
       this.iceLocal.push(place.matrix.clone())
     }
-    // lightning: three jagged lines, white-blue and added on
-    const boltMat = new THREE.LineBasicMaterial({ color: 0xcfe8ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })
-    const bolts = [0, 1, 2].map(() => {
-      const g = new THREE.BufferGeometry()
-      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(24 * 3), 3))
-      return hide(new THREE.Line(g, boltMat))
-    })
     // stone armour: plates of rock that ride on the body
     const armour = new THREE.InstancedMesh(rockGeometry(0.18, 5), rockMaterial(), ARMOUR_PLATES * POOL)
     armour.castShadow = true
@@ -190,7 +182,6 @@ export class KitRunner {
       }),
       airShield: pool(() => airShotLook(false, KIT.wall.airR)),
       ice: hide(ice),
-      bolts,
       scooter: pool(() => airShotLook(false, 0.55)),
       armour: hide(armour),
     }
@@ -199,7 +190,7 @@ export class KitRunner {
   /** Compile every shape's shaders now (the menu warm-up), so a move's first use does not stall a phone. */
   async warm(renderer: THREE.WebGLRenderer, camera: THREE.Camera): Promise<void> {
     const S = this.shapes
-    const all = [...S.earthWall, ...S.waterWall, ...S.airShield, S.ice, ...S.scooter, S.armour, ...S.bolts]
+    const all = [...S.earthWall, ...S.waterWall, ...S.airShield, S.ice, ...S.scooter, S.armour]
     const gen = this.clears
     for (const o of all) o.visible = true
     S.armour.count = ARMOUR_PLATES
@@ -229,8 +220,6 @@ export class KitRunner {
     this.walls = []
     this.buffs.clear()
     this.prisons = []
-    this.bolt = null
-    for (const b of this.shapes.bolts) b.visible = false
     for (const o of this.shapes.scooter) o.visible = false
     this.shapes.ice.visible = false
     this.shapes.ice.count = 0
@@ -787,24 +776,23 @@ export class KitRunner {
     const ez = v ? v.z : from.z + fz * L.range
     const eh = v ? heightAt(v.x, v.z) + v.mv.y + 1.2 : heightAt(ex, ez) + 1
     if (v) this.hit(v, from, damage, { stun: L.stun, knock: 8, burn: 0.5, from: { x: from.x, z: from.z } })
-    // the bolt: three jagged lines that flicker for a moment
-    for (const line of this.shapes.bolts) {
-      const pos = line.geometry.getAttribute('position') as THREE.BufferAttribute
-      const n = pos.count
-      for (let k = 0; k < n; k++) {
-        const u = k / (n - 1)
-        const j = k === 0 || k === n - 1 ? 0 : 0.45
-        pos.setXYZ(k, sx + (ex - sx) * u + rnd(j), h + (eh - h) * u + rnd(j), sz + (ez - sz) * u + rnd(j))
-      }
-      pos.needsUpdate = true
-      line.geometry.computeBoundingSphere()
-      line.visible = true
-    }
-    this.bolt = { t: 0, line: this.shapes.bolts }
-    this.f.fire.flash(ex, eh, ez, 2.2, 14)
-    blast('fire', ex, eh, ez, 1.3)
-    this.f.fire.flash(sx, h, sz, 1.2)
-    for (let k = 0; k < 14; k++) this.f.fx.spark(ex, eh, ez, rnd(6), Math.random() * 5, rnd(6), heightAt(ex, ez))
+    // the bolt: two strokes with branches and small arcs, light where it leaves and lands, arcs over the ground there
+    const eg = surfaceAt(ex, ez)
+    const { arcs } = this.f.fire
+    const { shocks } = this.f.air
+    arcs.strike(sx, h, sz, ex, eh, ez, { thick: 0.05, branches: 5, micro: 3, life: 0.42 })
+    arcs.strike(sx, h, sz, ex, eh, ez, { thick: 0.024, branches: 2, micro: 0, life: 0.3, stray: 1.7 })
+    arcs.corona(sx, h, sz, 0.8, 0.2)
+    arcs.corona(ex, eh, ez, 1.9, 0.3)
+    arcs.crackle(ex, ez, 2.8, 6)
+    shocks.ground(SHOCK_SPARK, ex, ez, 3.2, 1, 0.4)
+    shocks.light(SHOCK_SPARK, ex, ez, 5, 1.1, 0.4)
+    shocks.light(SHOCK_SPARK, sx, sz, 2.6, 0.7, 0.25)
+    this.f.fire.flash(ex, eh, ez, 2.6, 15, BOLTLIGHT)
+    this.f.fire.flash(sx, h, sz, 1.2, undefined, BOLTLIGHT)
+    this.f.fire.scorchAt(ex, ez, 1.1)
+    for (let k = this.f.fire.count(26); k > 0; k--) this.f.fx.spark(ex, eh, ez, rnd(9), 1 + Math.random() * 6, rnd(9), eg, k % 3 ? 0x9fe4ff : 0xffffff)
+    for (let k = this.f.fire.count(5); k > 0; k--) this.f.smoke.smoke(ex + rnd(0.5), eh - 0.3, ez + rnd(0.5), rnd(0.5), 1.1 + Math.random(), rnd(0.5), 1.1 + Math.random() * 0.6, 20 + Math.random() * 14, 0.2)
     this.host.shake(ex, ez, 0.45)
     this.f.audio.elementCues(ELEMENT_SFX.fire.air.land ?? ELEMENT_SFX.fire.neutral.cast, 1.3)
   }
@@ -1003,11 +991,5 @@ export class KitRunner {
     this.stepWalls(dt)
     this.stepBuffs(dt)
     this.stepPrisons(dt)
-    if (this.bolt) {
-      this.bolt.t += dt
-      const on = this.bolt.t < 0.18 && Math.floor(this.bolt.t * 40) % 3 !== 2
-      for (const l of this.bolt.line) l.visible = on
-      if (this.bolt.t > 0.2) this.bolt = null
-    }
   }
 }
