@@ -56,7 +56,7 @@ for (const id of COMBAT_SOUND_IDS) {
   }
 }
 assert.ok(!isCombatSound('groan') && !isCombatSound('toString'))
-assert.ok((seconds * RATE * 4) / 1e6 < 8, `the pack takes ${((seconds * RATE * 4) / 1e6).toFixed(1)} MB: a phone has room for it`)
+assert.ok((seconds * RATE * 4) / 1e6 < 12, `the pack takes ${((seconds * RATE * 4) / 1e6).toFixed(1)} MB: a phone has room for it`)
 
 // a take is the same every time, and two takes are not the same
 assert.deepEqual(bakeSound('hit-thud', 0), bakeSound('hit-thud', 0))
@@ -65,14 +65,14 @@ assert.ok(one.some((x, i) => Math.abs(x - two[i]) > 0.05))
 
 // each sounds like what it is: rock, thunder and the ground pound are deep, wind and ice and arcs are not
 const of = (id: CombatSound) => takes.get(id)!
-for (const id of ['earth-rumble', 'earth-pillar', 'earth-slab', 'earth-spikes', 'earth-shatter', 'thunderbolt', 'hit-heavy', 'ground-pound'] as const) {
+for (const id of ['earth-rumble', 'earth-pillar', 'earth-slab', 'earth-spikes', 'earth-shatter', 'thunderbolt', 'hit-heavy', 'ground-pound', 'slam-quake', 'finish-earth', 'guard-break'] as const) {
   assert.ok(of(id).low > 0.6, `${id} is deep (${of(id).low.toFixed(2)})`)
 }
-for (const id of ['air-blade', 'water-jet', 'ice-shatter', 'ice-freeze', 'lightning-crack', 'punch-swish'] as const) {
+for (const id of ['air-blade', 'water-jet', 'ice-shatter', 'ice-freeze', 'lightning-crack', 'punch-swish', 'boost-air', 'flip-air', 'parry-earth', 'parry-water', 'parry-fire', 'parry-air'] as const) {
   assert.ok(of(id).low < 0.4, `${id} is bright (${of(id).low.toFixed(2)})`)
 }
 // a blow bites on the frame it lands; a swish swells first
-for (const id of ['earth-slab', 'earth-shatter', 'ice-shatter', 'lightning-crack', 'hit-thud', 'hit-heavy', 'ground-pound', 'deflect-clang', 'block-earth', 'block-water', 'block-fire', 'block-air'] as const) {
+for (const id of ['earth-slab', 'earth-shatter', 'ice-shatter', 'lightning-crack', 'hit-thud', 'hit-heavy', 'ground-pound', 'deflect-clang', 'block-earth', 'block-water', 'block-fire', 'block-air', 'parry-earth', 'parry-water', 'parry-fire', 'parry-air', 'guard-break', 'finish-earth', 'finish-water', 'finish-fire', 'finish-air'] as const) {
   assert.ok(of(id).first < 0.015, `${id} starts at once (${of(id).first.toFixed(3)} s)`)
 }
 for (const id of ['punch-swish', 'kick-swish', 'air-blade', 'water-wave', 'fire-crescent'] as const) {
@@ -81,5 +81,31 @@ for (const id of ['punch-swish', 'kick-swish', 'air-blade', 'water-wave', 'fire-
 // heavier is longer
 assert.ok(of('hit-heavy').end > of('hit-thud').end && of('kick-swish').end > of('punch-swish').end)
 assert.ok(of('thunderbolt').end > of('lightning-crack').end && of('ground-pound').end > of('hit-heavy').end)
+
+// the slam's ground shakes on after the blow itself is over
+assert.ok(of('slam-quake').end > of('ground-pound').end)
+
+/** The middle of the sound's spectrum between two moments (Hz), by how often it crosses zero. */
+const pitch = (d: Float32Array, from: number, to: number): number => {
+  let n = 0
+  for (let i = Math.round(from * RATE) + 1; i < to * RATE; i++) if (d[i - 1] < 0 !== d[i] < 0) n++
+  return n / 2 / (to - from)
+}
+// a boost climbs, whichever element throws you
+for (const el of ['earth', 'water', 'fire', 'air'] as const) {
+  const d = bakeSound(`boost-${el}`, 0)
+  assert.ok(pitch(d, 0.2, 0.34) > pitch(d, 0.02, 0.12) * 1.15, `boost-${el} climbs`)
+}
+// and the four elements cannot be mistaken for each other in any of the families: how bright each is differs
+for (const family of ['boost', 'flip', 'parry', 'block', 'finish'] as const) {
+  const mids = (['earth', 'water', 'fire', 'air'] as const).map((el) => {
+    const d = bakeSound(`${family}-${el}`, 0)
+    return { el, hz: pitch(d, 0.02, d.length / RATE - 0.05), low: of(`${family}-${el}`).low }
+  })
+  for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) {
+    const [p, q] = [mids[i], mids[j]]
+    assert.ok(Math.abs(Math.log2(p.hz / q.hz)) > 0.12 || Math.abs(p.low - q.low) > 0.1, `${family}: ${p.el} is not ${q.el} (${JSON.stringify([p, q])})`)
+  }
+}
 
 console.log('combat sounds ok')

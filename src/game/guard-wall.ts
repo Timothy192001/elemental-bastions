@@ -90,7 +90,7 @@ export class GuardWalls {
     s.hitT = this.clock
     s.parried = parried
     this.made.struck++
-    this.fxs.audio.blockElement(s.el, { x: s.x, y: s.y + 1.2, z: s.z })
+    this.fxs.audio.blockElement(s.el, { x: s.x, y: s.y + 1.2, z: s.z }, parried)
   }
 
   /** Every frame: the fighters with a guard up (or just let go: the wall falls), nearest the camera first. */

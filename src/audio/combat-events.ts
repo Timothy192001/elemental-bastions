@@ -29,6 +29,30 @@ export const BLOCK_SOUND: Record<ElementId, CombatSound> = {
   earth: 'block-earth', water: 'block-water', fire: 'block-fire', air: 'block-air',
 }
 
+/** A parry throws the element back; a guard that breaks goes to pieces as its element does. */
+export const PARRY_SOUND: Record<ElementId, CombatSound> = {
+  earth: 'parry-earth', water: 'parry-water', fire: 'parry-fire', air: 'parry-air',
+}
+export const BREAK_SOUND: Record<ElementId, CombatSound> = {
+  earth: 'earth-shatter', water: 'ice-shatter', fire: 'fire-burst', air: 'air-updraft',
+}
+
+/** The jumps' second and third stage, and the fifth blow of a chain. */
+export const BOOST_SOUND: Record<ElementId, CombatSound> = {
+  earth: 'boost-earth', water: 'boost-water', fire: 'boost-fire', air: 'boost-air',
+}
+export const FLIP_SOUND: Record<ElementId, CombatSound> = {
+  earth: 'flip-earth', water: 'flip-water', fire: 'flip-fire', air: 'flip-air',
+}
+export const FINISH_SOUND: Record<ElementId, CombatSound> = {
+  earth: 'finish-earth', water: 'finish-water', fire: 'finish-fire', air: 'finish-air',
+}
+
+/** What comes with one of the pack's sounds wherever it is played: a Ground Slam also breaks the ground. */
+export const WITH_SOUND: Partial<Record<CombatSound, { id: CombatSound; delay: number }>> = {
+  'ground-pound': { id: 'slam-quake', delay: 0.045 },
+}
+
 /** How much smaller the game's own cues play under the pack's sound. */
 const UNDER = 0.6
 

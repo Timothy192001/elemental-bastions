@@ -3,7 +3,7 @@
 // Instruments are all synthesized: drone (a soft reed-organ pad), koto (plucked zither), shakuhachi (breathy
 // bamboo flute with a scoop into each note and late vibrato), taiko (big drum) and shime (small high drum).
 import { makeTail } from './mixer.ts'
-import { type Mood, type NoteEvent, stepEvents, stepSeconds } from './score.ts'
+import { type MatchMood, type Mood, type NoteEvent, stepEvents, stepSeconds } from './score.ts'
 
 export type ElementKind = 'earth' | 'fire' | 'air' | 'water'
 export type StingerKind = 'win' | 'lose' | 'coreLost' | 'wave' | 'storm' | 'slam'
@@ -48,6 +48,8 @@ export class MusicBus {
   private playing = false
   private nextStepTime = 0
   private step = 0
+  /** Told each step as it is scheduled, so that others play on the same beat (src/audio/fight-music.ts). */
+  onStep: ((step: number, when: number, stepDur: number, state: MatchMood) => void) | null = null
   /** Notes started since the music began, per instrument (for checks). */
   readonly played: Record<NoteEvent['inst'], number> = { drone: 0, koto: 0, flute: 0, taiko: 0, shime: 0 }
 
@@ -102,6 +104,7 @@ export class MusicBus {
     while (this.nextStepTime < until && queued < 64) {
       const dur = stepSeconds(this.mood, this.element)
       for (const e of stepEvents(this.step, this.mood)) this.play(e, this.nextStepTime, dur)
+      this.onStep?.(this.step, this.nextStepTime, dur, this.mood.state)
       this.nextStepTime += dur
       this.step++
       queued++

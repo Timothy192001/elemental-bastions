@@ -1865,6 +1865,7 @@ export class Game {
       strip.append(chip)
     }
     this.audio.bindFirstTapUnlock()
+    this.music.onStep = (n, when, dur, state) => this.audio.fight.step(n, when, dur, state)
     this.audio.setGround(heightAt)
     el('mute').textContent = this.audio.muted ? 'Sound off' : 'Sound'
     el<HTMLButtonElement>('mute').addEventListener('click', () => {
@@ -4718,7 +4719,7 @@ export class Game {
     if (isDodging(mv)) this.dodgeTrail(f)
     if (mv.jumped) this.audio.jump()
     if (mv.doubleJumped) {
-      this.audio.jump()
+      this.audio.boost(f.bendEl)
       this.jumpMade.boosts++
       this.boostPuff(f)
       if (this.bending?.on && f.bendEl === 'water') this.bending.spout(f.id)
@@ -4726,7 +4727,7 @@ export class Game {
     if (mv.pillarDenied) this.denyPillar(mv.pillarDenied)
     if (mv.flipped) {
       this.jumpMade.flips++
-      this.audio.flip(mv.flipDir)
+      this.audio.flip(mv.flipDir, f.bendEl)
       f.flipT = 0
       // a flip to the back or a side is seen from behind: the body faces the way the camera looks while it turns
       if (mv.flipDir !== 'front') f.castFaceT = Math.max(f.castFaceT, 0.55)
@@ -4829,6 +4830,7 @@ export class Game {
         // a finisher: music and ambience dip under it (MASTER_PLAN 4.1)
         this.audio.duck(Math.min(1, 0.5 + h.shake))
         this.audio.finisher(h.shake / 0.3)
+        if (c.connected === COMBO_LAST) this.audio.comboFinish(f.bendEl)
       }
       if (f.bendEl === 'fire') this.fireConnect(f, c.connected)
       else if (f.bendEl === 'water') this.waterConnect(f, c.connected)
@@ -8139,6 +8141,7 @@ export class Game {
     if (was < at && f.swing >= at) {
       this.connectSwing(f, this.pairBend ? COMBOS[f.bendEl][f.swingStep] : null)
       this.punchBurst(f, f.swingStep, isKick(f.bendEl, f.swingStep))
+      if (f.swingStep === COMBO_LAST) this.audio.comboFinish(f.bendEl, this.soundAt(f))
     }
     if (f.swing >= this.swingDur(f)) f.swing = -1
   }
@@ -8673,6 +8676,7 @@ export class Game {
     if (blocked) this.guardWalls.struck(victim.id, false)
     if (blocked && run && victim.role === 'player' && victim.grd.holding && run.tire(strike.damage)) {
       // no stamina left behind the guard: it breaks
+      this.audio.guardBreak(victim.bendEl)
       victim.sinceStagger = 0
       victim.staggerLen = BENDING.guard.broken
       victim.staggersN++
@@ -10421,6 +10425,7 @@ export class Game {
     const weight = hitWeight(s.damage, v.maxHp, s.knock)
     v.lastWeight = weight
     if (weight >= HIT_SQUASH.minWeight) this.hitPuff(v, s.dirX, s.dirZ, s.el)
+    if (e.guard === 'break') this.audio.guardBreak(v.bendEl, mine || v.role === 'player' ? undefined : this.soundAt(v))
     if (e.stagger && v.hp > 0) {
       v.sinceStagger = 0
       v.staggerLen = e.guard ? BENDING.guard.broken : FIGHT.stagger
@@ -12283,6 +12288,7 @@ export class Game {
         if (!f || !f.alive) return
         if (by !== undefined && by !== id) this.addSurge(byId(by) ?? null, 'breakBalance') // combat-depth 23
         f.stunT = Math.max(f.stunT, seconds)
+        this.audio.guardBreak(f.bendEl, f.role === 'player' || this.fight.target === f.id ? undefined : this.soundAt(f))
         f.swing = -1
         cancelCombo(f.combo)
         dropGuard(f.grd)
@@ -15382,6 +15388,7 @@ export class Game {
     this.coreThreatT = 0
     this.music.stop()
     this.ambience.stop()
+    this.audio.fight.stop()
     this.audio.flightLoop(null)
   }
 
@@ -15447,7 +15454,11 @@ export class Game {
       target.tension = 1
       target.state = 'storm'
     }
-    this.musicIntensity = easeTension(this.musicIntensity, target.tension, dt)
+    // the clash itself (src/audio/clash.ts): blows drive the music even against one foe; between rounds all goes quiet
+    const fighting = !this.duel || this.duel.phase === 'fight'
+    const heat = this.audio.fight.update(dt, { mine: player?.bendEl ?? this.element, foe: this.duel ? (this.duelFoe?.bendEl ?? null) : null, fighting })
+    target.tension = fighting ? Math.max(target.tension, heat) : 0
+    this.musicIntensity = easeTension(this.musicIntensity, target.tension, fighting ? dt : dt * 3)
     this.musicPulseT += dt
     if (this.musicPulseT >= 0.25) {
       this.musicPulseT = 0
@@ -16975,6 +16986,7 @@ export class Game {
             played: { ...self.music.played },
             ambience: self.ambience.getLevels(),
             oneShots: { ...self.ambience.played },
+            fight: self.audio.fight.info(),
           }
         },
         /** Test: hits on enemy bastions vs. hits between allied bastions since the match started. */
