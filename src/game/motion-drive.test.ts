@@ -1,5 +1,6 @@
 // From the game to the motion graph: node --experimental-strip-types src/game/motion-drive.test.ts
 import assert from 'node:assert/strict'
+import { POUND_CLIP } from './pound-pose.ts'
 import { CUT_HIT } from './attack-flow.ts'
 import type { CaptainState } from './captain.ts'
 import { COMBOS } from './combo.ts'
@@ -90,7 +91,7 @@ const clipOf = (name: string, seconds: number, strike: number, fingers = false):
 /** A library whose `real` roles strike at 40% of their length, with every kata of the game beside them. */
 function library(real: readonly RoleId[] = []): MotionLibrary & { version: number } {
   const roles = new Map(ROLES.map((r) => [r.id, { ...clipOf(r.id, r.seconds, r.seconds * 0.4), role: r.id }]))
-  const katas = new Map([...names, 'Kata_Horse_Loop', 'Kata_Charge_Air_Loop', 'Kata_Fly_Jet_Loop'].map((n) => [n, clipOf(n, 0.9, KATA_HIT[n] ?? 0.27)]))
+  const katas = new Map([...names, POUND_CLIP, 'Kata_Horse_Loop', 'Kata_Charge_Air_Loop', 'Kata_Fly_Jet_Loop'].map((n) => [n, clipOf(n, 0.9, KATA_HIT[n] ?? 0.27)]))
   return { rest: {} as MotionLibrary['rest'], version: 1, get: (r) => roles.get(r)!, named: (n) => katas.get(n) ?? null, real: (r) => real.includes(r), extra: () => null }
 }
 interface Heard {
@@ -564,7 +565,7 @@ assert.equal(ownLegs(null), false)
 assert.equal(ownLegs({ animator: { motion: null } }), false)
 assert.equal(ownLegs({ animator: { motion: {} } }), true)
 
-// the flips are captain.ts's own (flip-arc.ts), whatever an export has; the Ground Pound plays its clips
+// the flips are captain.ts's own (flip-arc.ts), and so is the Ground Pound's way down (pound-pose.ts), whatever an export has; its landing is our own clip
 for (const has of [false, true]) {
   const lib = library(ROLES.map((r) => r.id))
   if (has) lib.extra = (id) => (/^(flip|pound)\./.test(id) ? clipOf(id, 1.6, 0.2) : null)
@@ -590,22 +591,17 @@ for (const has of [false, true]) {
     assert.equal(d.casting, false, 'no element in it')
     tick(50)
   }
-  // Punch in the air: the drop holds its end for as long as the fall lasts (and the kata of the dive makes way for it)
+  // Punch in the air: no clip turns the body on the way down, not the kata of the dive either
   s.pounding = true
   s.cast = 'Kata_GroundWave'
-  const drop = tick()
-  if (has) assert.equal(drop, 'pound.drop')
-  else assert.notEqual(drop, 'pound.drop')
-  tick(120)
-  if (has) assert.equal(h.input.move?.t, DRIVE.drop.to)
+  assert.equal(tick(), '')
+  tick(40)
   s.pounding = false
   s.grounded = s.landed = true
-  if (has) {
-    assert.equal(tick(), 'pound.impact')
-    tick(10)
-    assert.equal(h.input.move?.clip, 'pound.impact')
-    tick(90)
-  } else tick(100)
+  assert.equal(tick(), POUND_CLIP)
+  tick(10)
+  assert.equal(h.input.move?.clip, POUND_CLIP)
+  tick(90)
   assert.equal(h.input.move, null, 'and up again')
 }
 

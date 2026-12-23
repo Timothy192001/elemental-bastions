@@ -13,6 +13,7 @@ import { BEND_MOVES, FPS, FREE_DASH, choosePlan, cleanClipName, defaultPlan, fra
 import type { PlanBook } from './bending.ts'
 import { BEND_FOLLOW, withFollow } from './bending-follow.ts'
 import { FIRE_AIR, type FireAirId } from './bending-fireair-moves.ts'
+import { SIGNATURE_IDS, type SignatureId } from './bending-signature-moves.ts'
 import type { PoseClip } from './motion-clip.ts'
 import { feelK } from './motion-hooks.ts'
 import { EXTRAS, type ExtraId, type RoleId } from './motion-roles.ts'
@@ -89,6 +90,7 @@ const MADE_OF: Record<Exclude<BendMoveId, FireAirId>, readonly (readonly Part[])
   ],
   // (the game poses this one itself: seismic-slam-clip.ts)
   'seismic-slam': [],
+  ...(Object.fromEntries(SIGNATURE_IDS.map((id) => [id, []])) as unknown as Record<SignatureId, readonly []>),
   dodge: [[{ role: 'dodge.spin', marks: ['immune', 'apex', 'vulnerable'], main: 'immune' }]],
   'stone-kick': [[{ role: 'stone.kick', marks: ['lunge', 'immune', 'vulnerable', 'kick', 'down'], main: 'kick' }]],
   'water-jet': [[{ role: 'water.jet', marks: ['gather', 'plant', 'jet', 'jetoff'], main: 'jet' }]],

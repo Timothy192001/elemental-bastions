@@ -1,4 +1,5 @@
 // Run: node --experimental-strip-types --disable-warning=ExperimentalWarning src/game/motion-plans.test.ts
+import { isSignature } from './bending-signature-moves.ts'
 import assert from 'node:assert/strict'
 import { BEND_MOVES, clipAt, defaultPlan, frameTime, markFrame, pathAt, planTime, type BendMark, type BendMoveId } from './bending-moves.ts'
 import { newBend, planBook, press, stepBend } from './bending.ts'
@@ -115,13 +116,13 @@ const at = (id: BendMoveId, c: PlanClip | PlanClip[], mark: BendMark): number =>
 
 // ---- 4. every plan can be played by the controller: all marks fire, once each and in order, and it lets go in time
 {
-  const all: PlanClip[] = (Object.keys(BEND_MOVES) as BendMoveId[]).filter((id) => id !== 'seismic-slam').flatMap((id): PlanClip[] => {
+  const all: PlanClip[] = (Object.keys(BEND_MOVES) as BendMoveId[]).filter((id) => id !== 'seismic-slam' && !isSignature(id)).flatMap((id): PlanClip[] => {
     const role = { splitstone: 'earth.splitstone', 'stone-wall': 'earth.wall', 'slab-shot': 'earth.slab', 'rock-gauntlets': 'earth.gauntlets', 'earth-block': 'stone.block', 'mountain-spikes': 'stone.spikes', 'stone-ride': 'stone.ride.mount', dodge: 'dodge.spin', 'water-jet': 'water.jet', 'ice-wall': 'ice.wall', 'ice-spikes': 'ice.spikes', 'tidal-rush': 'water.tide.sphere', 'break-free': 'breakfree', 'stone-kick': 'stone.kick', 'water-spout': 'water.spout', 'water-wall': 'water.ring', 'water-whip': 'water.whip.1', 'frost-nova': 'ice.nova', 'ice-prison': 'ice.prison' }[id as 'dodge'] ?? FIRE_AIR[id as FireAirId].role
     const c = clip(role as RoleId, 70, { 30: 'fx' })
     return [role in EXTRAS ? { ...c, role: null, extra: role as ExtraId } : c]
   })
   const { book, made } = bookFrom(all)
-  assert.equal(made.length, Object.keys(BEND_MOVES).length - 3, 'all but the slam the game poses itself, the ride and the glide, whose loops say nothing of when they end')
+  assert.equal(made.length, Object.keys(BEND_MOVES).length - 3 - 12, 'all but the slam and the twelve signatures the game poses itself, the ride and the glide, whose loops say nothing of when they end')
   for (const id of made) {
     if (id === 'break-free') continue
     const s = newBend(book)

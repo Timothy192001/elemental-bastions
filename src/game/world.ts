@@ -1406,8 +1406,8 @@ export function buildWorld(scene: THREE.Scene, tier: ConcreteTier = 'medium'): W
   )
   addInstanced(scene, shardGeo, shardMat, shards)
 
-  const spires: [number, number, number, number][] = [
-    // outside Galehorn's walls, either side of the city (MASTER_PLAN 8.2)
+  const spires: [number, number, number, number][] = forge ? [] : [
+    // outside Galehorn's walls, either side of the city (MASTER_PLAN 8.2); a Map Forge arena has no Galehorn
     [-122, 38, 13, 2.1],
     [-134, 36, 10, 1.5],
     [-36, 122, 8, 1.3],

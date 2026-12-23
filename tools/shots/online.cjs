@@ -6,7 +6,7 @@ const { chromium } = require('playwright')
 const env = process.env
 let bad = 0
 const say = (what, ok, note = '') => { if (!ok) bad++; console.log(`${ok ? 'PASS' : 'FAIL'} ${what} ${note}`) }
-const OWN = { earth: ['Earth', 'Stone'], water: ['Water', 'Ice'] }
+const OWN = { earth: ['Earth', 'Stone', 'Signature'], water: ['Water', 'Ice', 'Signature'] }
 ;(async () => {
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
   const pages = []
