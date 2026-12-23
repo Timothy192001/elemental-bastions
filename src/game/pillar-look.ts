@@ -83,15 +83,15 @@ export function pillarTop(was: number, feet: number, high: number, dt: number): 
 const ease = (u: number): number => u * u * (3 - 2 * u)
 
 /** What share of it still stands, `t` seconds after it was all the way up. */
-export function pillarStands(t: number): number {
-  const u = (t - PILLAR_LOOK.stand) / PILLAR_LOOK.sink
+export function pillarStands(t: number, stand: number = PILLAR_LOOK.stand, sink: number = PILLAR_LOOK.sink): number {
+  const u = (t - stand) / sink
   return u <= 0 ? 1 : u >= 1 ? 0 : 1 - ease(u)
 }
 
 /** The collar: 0 under the ground .. 1 thrown up (a little over at first). `t` since the launch, `left` since the column went. */
-export function collarUp(t: number, left: number): number {
+export function collarUp(t: number, left: number, stay: number = PILLAR_LOOK.collarStay, sink: number = PILLAR_LOOK.collarSink): number {
   const L = PILLAR_LOOK
-  if (left > L.collarStay) return Math.max(0, 1 - ease(Math.min(1, (left - L.collarStay) / L.collarSink)))
+  if (left > stay) return Math.max(0, 1 - ease(Math.min(1, (left - stay) / sink)))
   const u = Math.min(1, t / L.collarUp)
   const v = (t - L.collarUp) / 0.14
   return 1 - (1 - u) ** 3 + (v > 0 && v < 1 ? 0.07 * Math.sin(Math.PI * v) : 0)

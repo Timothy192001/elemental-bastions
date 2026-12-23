@@ -36,6 +36,11 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-23 — The second jump's boosts and wider flips.** Pictures: `docs/master-plan/jump-boosts.jpg`, `docs/master-plan/jump-flips.jpg` (before and after).
+  - **Second jump:** each element throws its bender up its own way, once: Earth's ground kicks up in one short column, Fire a jet of flame, Air a twist of wind, Water a geyser with a breaking crest. It lifts a little higher (`MOVE.doubleJumpSpeed` 9.4).
+  - **Third jump:** open and wide instead of tucked, the turn eased at both ends (`flip-arc.ts`), 0.66 s, 2.5 m further than the run; ribbons behind hands and feet. The export's `flip.*` clips are not played any more.
+  - **Not changed:** the Online 1v1 view's own picture (netcode was left alone; the server's boost and flip follow the new speeds). Nobody has played it by hand yet.
+  - **Check:** `tools/shots/jump.cjs`.
 - **2026-12-23 — Richer Earth, Stone, Water and Ice (branch `claude/elegant-albattani-tfx4e2`; looks only).** Pictures: `docs/elements/` (before / after, close up, phone).
   - **Earth, Stone:** beds, seams, quartz and mica in every bent rock (`stone-shade.ts`); blows open the ground from the middle out (`ground-fracture.ts`); billowing dust and bouncing pebbles moved on the card (`earth-debris.ts`).
   - **Water, Ice:** what is behind water and ice shows through, bent (`water-grab.ts`; High everywhere, Medium on a computer); caustics, finer ripples, foam lace; bevelled crystals with bright edges and frost sparkle, cold vapour, more and sharper shards.
