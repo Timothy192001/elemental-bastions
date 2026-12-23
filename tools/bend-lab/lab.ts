@@ -19,6 +19,8 @@ import { heightAt, surfaceAt } from '../../src/game/terrain.ts'
 import { BEND_MOVES, defaultPlan, markDelay, type BendMark, type BendMoveId } from '../../src/game/bending-moves.ts'
 import { castMark, freezeOn, newBendWorld, stepBendWorld, type BendBody, type BendFx } from '../../src/game/bending-world.ts'
 import type { BendBodies, BendKit, BendLook, BendPart } from '../../src/game/bending-look.ts'
+import { ImpactVisuals, setAftermath, setImpacts } from '../../src/game/impact-visuals.ts'
+import { Aftermath } from '../../src/game/aftermath.ts'
 import { PostFX } from '../../src/game/post.ts'
 import { GRADES } from '../../src/game/grade.ts'
 
@@ -141,6 +143,13 @@ earth.setTier('high')
 water.setTier('high')
 const fire = new FireVisuals(scene, fx, smoke, () => false, () => false)
 const air = new AirVisuals(scene, smoke, () => {})
+fire.setTier(tier ?? 'high')
+air.setTier(tier ?? 'high')
+// the big blasts and what they leave behind, as TechniqueRunner builds them in the game
+const impacts = new ImpactVisuals(scene)
+setImpacts(impacts)
+const after = new Aftermath(scene, { fx, smoke, fire, water, earth, air } as never)
+setAftermath(after)
 const kit: BendKit = { scene, fx, smoke, earth, water, fire, air }
 const looks: Record<string, BendLook> = {}
 // whichever looks exist: a missing or broken one never stops the page
@@ -153,7 +162,7 @@ const loaded = (async () => {
       for (const [name, make] of Object.entries(mod)) {
         if (!/^Bend\w*Visuals$/.test(name)) continue
         const look = new (make as new (k: BendKit) => BendLook)(kit)
-        look.setTier('high')
+        look.setTier(tier ?? 'high')
         looks[name] = look
       }
     } catch (e) {
@@ -259,6 +268,11 @@ function tick(): void {
   smoke.update(DT)
   water.update(DT, time)
   earth.update(DT, time)
+  fire.update(DT, time)
+  air.update(DT, time)
+  impacts.update(DT)
+  after.update(DT)
+  post?.setHeat([], time, fire.heatSources())
 }
 
 const cams: Record<string, [[number, number, number], [number, number, number]]> = {
@@ -303,6 +317,10 @@ const lab = {
     for (const l of Object.values(looks)) l.clear()
     earth.clear()
     water.clear()
+    fire.clear()
+    air.clear()
+    impacts.clear()
+    after.clear()
     Object.assign(me.body, { x: 0, z: 0, y: 0, yaw: 0, frozen: false })
     Object.assign(foe.body, { x: o.side ?? 0, z: o.foe ?? 7, y: 0, yaw: Math.PI, frozen: false })
     casting = null
