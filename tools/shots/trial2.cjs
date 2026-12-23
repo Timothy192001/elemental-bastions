@@ -2,7 +2,7 @@
 //   RUN=moves (default)  every move by its button at a foe who stands still: the foe's health before and after, the
 //                        clip the body plays, what stood on the field, the longest time without control
 //   RUN=fight            the foe fights; the player presses random ready moves and walks; both healths over time
-// env: ROOT (dist; a path from the repo root, or absolute), PORT (47470), SIDE earth | water, SKILL, QUALITY (medium),
+// env: ROOT (dist; a path from the repo root, or absolute), PORT (47470), SIDE earth | water | fire | air, FOE (the same; left out: the rival), SKILL, QUALITY (medium),
 //   VIEW=WxH (1280x800), PHONE=1 (844x390 touch), MOVES=slab-shot,dodge, SECS (fight, 60), PRACTICE=1,
 //   FOLLOW=1 (moves: the same button again as soon as the follow-up can be had; only its pictures are kept),
 //   V68=<file.glb> (served as models/V68.glb), SHOTS=<folder> (a strip of pictures of every move; STEP=0.12 s apart)
@@ -14,9 +14,13 @@ const path = require('path')
 const env = process.env
 const root = path.resolve(__dirname, '../..', env.ROOT || 'dist')
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.glb': 'model/gltf-binary', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4' }
-const MOVES = ['splitstone', 'stone-wall', 'slab-shot', 'rock-gauntlets', 'earth-block', 'mountain-spikes', 'stone-ride', 'dodge', 'stone-kick', 'water-jet', 'water-wall', 'water-whip', 'tidal-rush', 'water-spout', 'ice-spikes', 'ice-wall', 'frost-nova', 'ice-prison']
+const FIRE = ['fire-jabs', 'fire-whip', 'fire-ball', 'fire-wall', 'fire-roundhouse', 'fire-axe', 'fire-dash', 'fire-spin', 'fire-arc', 'fire-static', 'fire-chain', 'fire-thunder', 'fire-lightning', 'fire-combustion', 'fire-hover', 'fire-barrage', 'fire-finisher']
+const AIR = ['air-push', 'air-vacuum', 'air-blade', 'air-shield', 'air-crescent', 'air-butterfly', 'air-scooter', 'air-double', 'air-volley', 'air-wall', 'air-cyclone', 'air-updraft', 'air-deflect', 'air-glide', 'air-leap', 'air-tunnel', 'air-hurricane']
+const MOVES = env.SIDE === 'fire' ? FIRE : env.SIDE === 'air' ? AIR : ['splitstone', 'stone-wall', 'slab-shot', 'rock-gauntlets', 'earth-block', 'mountain-spikes', 'stone-ride', 'dodge', 'stone-kick', 'water-jet', 'water-wall', 'water-whip', 'tidal-rush', 'water-spout', 'ice-spikes', 'ice-wall', 'frost-nova', 'ice-prison']
 /** how far away the foe stands for each move (m) */
-const FAR = { splitstone: 3.2, 'stone-wall': 2.6, 'slab-shot': 10, 'rock-gauntlets': 2.6, 'earth-block': 3.5, 'mountain-spikes': 6, 'stone-ride': 7, dodge: 4, 'water-jet': 8, 'ice-wall': 5, 'ice-spikes': 7, 'tidal-rush': 7, 'stone-kick': 3.6, 'water-spout': 6, 'water-wall': 6, 'water-whip': 4, 'frost-nova': 3, 'ice-prison': 5.5 }
+const FAR = { splitstone: 3.2, 'stone-wall': 2.6, 'slab-shot': 10, 'rock-gauntlets': 2.6, 'earth-block': 3.5, 'mountain-spikes': 6, 'stone-ride': 7, dodge: 4, 'water-jet': 8, 'ice-wall': 5, 'ice-spikes': 7, 'tidal-rush': 7, 'stone-kick': 3.6, 'water-spout': 6, 'water-wall': 6, 'water-whip': 4, 'frost-nova': 3, 'ice-prison': 5.5,
+  'fire-jabs': 4, 'fire-whip': 3.6, 'fire-ball': 7, 'fire-wall': 2.4, 'fire-roundhouse': 2.4, 'fire-axe': 2.6, 'fire-dash': 5, 'fire-spin': 3, 'fire-arc': 6, 'fire-static': 2.4, 'fire-chain': 3.4, 'fire-thunder': 7, 'fire-lightning': 8, 'fire-combustion': 7, 'fire-hover': 5, 'fire-barrage': 3.5, 'fire-finisher': 4,
+  'air-push': 5, 'air-vacuum': 7, 'air-blade': 7, 'air-shield': 2.4, 'air-crescent': 2.6, 'air-butterfly': 3, 'air-scooter': 7, 'air-double': 4, 'air-volley': 6, 'air-wall': 3, 'air-cyclone': 2.6, 'air-updraft': 5, 'air-deflect': 5, 'air-glide': 2.4, 'air-leap': 5.5, 'air-tunnel': 5.5, 'air-hurricane': 6 }
 
 function serve(port) {
   if (!fs.existsSync(path.join(root, 'index.html'))) throw new Error(`no build in ${root}: run npm run build first`)
@@ -59,6 +63,7 @@ async function start() {
   // (clicked from inside the page: while the menu still warms up, a real click can wait longer than Playwright does)
   const pick = (key) => B((k) => document.querySelector(`[data-key="${k}"]`)?.click(), key)
   await pick(`side:${env.SIDE || 'earth'}`)
+  if (env.FOE) await pick(`foe:${env.FOE}`)
   await pick(env.PRACTICE ? 'fight:practice' : 'fight:duel')
   if (env.SKILL) await pick(`skill:${env.SKILL}`)
   if (env.SHOTS) {

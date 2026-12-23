@@ -12,12 +12,15 @@
 // kits strike on different frames, so each plan has its own marks. `choosePlan` takes the first plan whose clip is
 // really there.
 
+import { FIRE_AIR_MOVES, type FireAirId } from './bending-fireair-moves.ts'
+
 export const FPS = 30
 
-export type BendFamily = 'earth' | 'stone' | 'water' | 'ice'
+/** The groups of buttons: four for whoever bends earth, stone, water and ice, four for Fire, four for Air. */
+export type BendFamily = 'earth' | 'stone' | 'water' | 'ice' | 'fist' | 'kick' | 'blaze' | 'spark' | 'gust' | 'wind' | 'storm' | 'sky'
 
-/** Water and Ice share their buttons: the stance says which of the two they bend. */
-export type BendStance = 'water' | 'ice'
+/** The last two groups of every bender share their buttons: the stance says which of the two they bend. */
+export type BendStance = 'water' | 'ice' | 'blaze' | 'spark' | 'storm' | 'sky'
 
 export type BendMoveId =
   | 'splitstone'
@@ -39,6 +42,7 @@ export type BendMoveId =
   | 'frost-nova'
   | 'ice-prison'
   | 'break-free'
+  | FireAirId
 
 /** What happens on a marked frame. */
 export type BendMark =
@@ -75,6 +79,8 @@ export type BendMark =
   | 'surge' // the overhead sphere is thrown forward as a wave
   | 'crack' // the ice round a held fighter cracks
   | 'burst' // ... and bursts (Frost Nova: ice breaks out all round)
+  // Fire and Air: a move's blows in order (what each does: `acts` in bending-fireair-moves.ts)
+  | 'b1' | 'b2' | 'b3' | 'b4' | 'b5' | 'b6'
 
 /** A clip that takes over inside a move: from the move's frame `at` on, the body plays `clip` `back` frames earlier. */
 export interface BendPart {
@@ -634,6 +640,7 @@ export const BEND_MOVES: Record<BendMoveId, BendMoveDef> = {
     ],
     kata: { clip: 'Kata_Charge_Air_Loop', on: 'burst' },
   },
+  ...FIRE_AIR_MOVES,
 }
 
 /** The moves in button order: Earth's four, Stone's five, then Water's five and Ice's four on the same buttons. */
@@ -647,28 +654,83 @@ export const BEND_ORDER: readonly BendMoveId[] = [
 
 export const FAMILY_ORDER: readonly BendFamily[] = ['earth', 'stone', 'water', 'ice']
 
-export const FAMILY_NAME: Record<BendFamily, string> = { earth: 'Earth', stone: 'Stone', water: 'Water', ice: 'Ice' }
+export const FAMILY_NAME: Record<BendFamily, string> = {
+  earth: 'Earth', stone: 'Stone', water: 'Water', ice: 'Ice', fist: 'Fists', kick: 'Kicks', blaze: 'Blaze', spark: 'Lightning', gust: 'Gusts', wind: 'Kicks', storm: 'Storm', sky: 'Sky',
+}
+
+/**
+ * What a bender has under the fingers: groups of four, five and five moves, always on the same keys, and four more on
+ * the last group's keys in their other stance. Earth and Water share the first kit, Fire and Air have their own.
+ */
+export type BendKitId = 'stone' | 'fire' | 'air'
+export interface BendButtons {
+  families: readonly BendFamily[]
+  order: readonly BendMoveId[]
+}
+export const BEND_KITS: Record<BendKitId, BendButtons> = {
+  stone: { families: FAMILY_ORDER, order: BEND_ORDER },
+  fire: {
+    families: ['fist', 'kick', 'blaze', 'spark'],
+    order: [
+      'fire-jabs', 'fire-whip', 'fire-ball', 'fire-wall',
+      'fire-roundhouse', 'fire-axe', 'fire-dash', 'dodge', 'fire-spin',
+      'fire-arc', 'fire-combustion', 'fire-hover', 'fire-barrage', 'fire-finisher',
+      'fire-lightning', 'fire-static', 'fire-chain', 'fire-thunder',
+    ],
+  },
+  air: {
+    families: ['gust', 'wind', 'storm', 'sky'],
+    order: [
+      'air-push', 'air-vacuum', 'air-blade', 'air-shield',
+      'air-crescent', 'air-butterfly', 'air-scooter', 'dodge', 'air-double',
+      'air-deflect', 'air-glide', 'air-leap', 'air-tunnel', 'air-hurricane',
+      'air-volley', 'air-wall', 'air-cyclone', 'air-updraft',
+    ],
+  },
+}
+/** Where each group begins: four moves, five and five, and the other stance's four. */
+const GROUPS = [0, 4, 9, 14, 18]
+
+export const kitFor = (el: string): BendKitId => (el === 'fire' || el === 'air' ? el : 'stone')
+const kitWith = (f: BendFamily): BendButtons => Object.values(BEND_KITS).find((k) => k.families.includes(f))!
+
+/** The moves of a family, in button order (the Dodge is in the middle group of every kit). */
+export function familyMoves(f: BendFamily): BendMoveId[] {
+  const kit = kitWith(f)
+  const i = kit.families.indexOf(f)
+  return kit.order.slice(GROUPS[i], GROUPS[i + 1])
+}
 
 /** The walls: with one standing, the same button sends it off at the foe. */
-export const WALL_MOVES: readonly BendMoveId[] = ['stone-wall', 'water-wall', 'ice-wall']
+export const WALL_MOVES: readonly BendMoveId[] = ['stone-wall', 'water-wall', 'ice-wall', 'fire-wall', 'air-wall']
 
-/** Whether a move is made of water or ice (else of earth or stone). */
+/** Whether a move is made of water or ice. */
 export function isWet(id: BendMoveId): boolean {
   const f = BEND_MOVES[id].family
   return f === 'water' || f === 'ice'
 }
 
-/** The move on the same place of the other stance's buttons as this one is on its own (Water's fifth has none). */
-export function inStance(id: BendMoveId, stance: BendStance): BendMoveId | null {
+/** The two stances of a kit, the one a fight begins in first. */
+export const stancesOf = (kit: BendButtons): [BendStance, BendStance] => [kit.families[2] as BendStance, kit.families[3] as BendStance]
+
+/** The stance a move belongs to, or null: the first two groups have no say in it. */
+export function stanceOf(id: BendMoveId): BendStance | null {
   const f = BEND_MOVES[id].family
-  if (id === 'break-free' || f === stance || (f !== 'water' && f !== 'ice')) return id
-  return familyMoves(stance)[familyMoves(f).indexOf(id)] ?? null
+  return id !== 'break-free' && Object.values(BEND_KITS).some((k) => k.families.indexOf(f) >= 2) ? (f as BendStance) : null
 }
 
-/** The moves of a family, in button order. */
-export function familyMoves(f: BendFamily): BendMoveId[] {
-  return BEND_ORDER.filter((id) => BEND_MOVES[id].family === f)
+/** The move on the same place of the other stance's buttons as this one is on its own (the first stance's fifth has none). */
+export function inStance(id: BendMoveId, stance: BendStance): BendMoveId | null {
+  const own = stanceOf(id)
+  if (!own || own === stance || !kitWith(own).families.includes(stance)) return id
+  return familyMoves(stance)[familyMoves(own).indexOf(id)] ?? null
 }
+
+/** The buttons that also tear free of the ice: the fourth of the last group, in either stance. */
+export const freeOf = (kit: BendButtons): [BendMoveId, BendMoveId] => [kit.order[12], kit.order[17]]
+
+/** The moves that ride something: the slab of rock, the ball of wind. */
+export const isRide = (id: BendMoveId | null): boolean => id === 'stone-ride' || id === 'air-scooter'
 
 /** Break-Free with a way held: out of the ice and off to the side in one leap, untouched until the feet are down. */
 export const FREE_DASH: BendPlan = {

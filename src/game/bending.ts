@@ -12,6 +12,7 @@ import {
   choosePlan,
   defaultPlan,
   markFrame,
+  stanceOf,
   type BendMark,
   type BendMoveId,
   type BendPlan,
@@ -122,7 +123,7 @@ export interface BendState {
   grace: number
   /** untouchable until this runs out (just burst free) */
   safe: number
-  /** what the Water buttons bend now */
+  /** what the last group's buttons bend now: Water or Ice, Blaze or Lightning, Storm or Sky */
   stance: BendStance
   /** seconds Block has been up, or -1; whether it still throws the first blow off; and seconds since it was down last */
   guard: number
@@ -272,8 +273,7 @@ export function press(s: BendState, id: BendMoveId, x = 0, z = 0): void {
   s.wantX = x
   s.wantZ = z
   // (at the press: a move that waits its turn must not turn the stance back once the player has changed it again)
-  const family = BEND_MOVES[id].family
-  if (id !== 'break-free' && (family === 'water' || family === 'ice')) s.stance = family
+  s.stance = stanceOf(id) ?? s.stance
 }
 
 function begin(s: BendState, id: BendMoveId, yaw: number, next: BendPlan | null): void {
@@ -520,7 +520,7 @@ export interface BendHudState {
   guard: boolean
 }
 
-export function hudState(s: BendState, ctx: BendCtx): BendHudState {
+export function hudState(s: BendState, ctx: BendCtx, order: readonly BendMoveId[] = BEND_ORDER): BendHudState {
   const held = s.frozen > 0 ? 'ice' : ctx.stun >= BENDING.held.stun ? 'stun' : null
   const launch = (id: BendMoveId): boolean => !held && s.stamina >= (launchNow(s, id, ctx)?.cost ?? Infinity)
   const follows = !held && s.stamina >= (followNow(s)?.cost ?? Infinity)
@@ -534,7 +534,7 @@ export function hudState(s: BendState, ctx: BendCtx): BendHudState {
     doing: s.id ? (s.follow ? BEND_FOLLOW[s.id]?.name : undefined) ?? BEND_MOVES[s.id].name : null,
     stance: s.stance,
     guard: guarding(s),
-    moves: BEND_ORDER.map((id) => {
+    moves: order.map((id) => {
       const go = launch(id)
       return {
         id,

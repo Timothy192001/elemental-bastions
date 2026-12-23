@@ -1,7 +1,7 @@
 // Trial 2's buttons and bars from tools/bend-hud-lab (dev server).
 //   node tools/shots/bend-hud.cjs            pictures per device and state -> OUT/bend-hud-<screen>-<state>.png
 //   CHECK=1 node tools/shots/bend-hud.cjs    real touches (two fingers at once), keys and a fake controller: PASS / FAIL
-// Env: PORT (47321), OUT (shots), ONLY (a part of a picture's name).
+// Env: KIT (fire | air: with CHECK=1 their own buttons and the layout; left out: earth and water), PORT (47321), OUT (shots), ONLY (a part of a picture's name).
 const { chromium } = require('playwright')
 const port = process.env.PORT || 47321
 const out = process.env.OUT || 'shots'
@@ -87,7 +87,7 @@ async function open(b, s) {
   if (s.settings) await c.addInitScript((set) => localStorage.setItem('eb_settings', JSON.stringify({ ...set, version: 2 })), s.settings)
   const p = await c.newPage()
   p.on('pageerror', (e) => errors.push(`${s.name}: ${e}`))
-  await p.goto(`http://127.0.0.1:${port}/tools/bend-hud-lab/`)
+  await p.goto(`http://127.0.0.1:${port}/tools/bend-hud-lab/${process.env.KIT ? `?kit=${process.env.KIT}` : ''}`)
   await p.waitForFunction(() => window.ready, null, { timeout: 60000 })
   await p.evaluate(({ notch, pad, shoulder }) => {
     lab.auto(false)
@@ -470,9 +470,57 @@ async function layout(b) {
   }
 }
 
+/** Fire's and Air's own buttons (KIT): every one of the eighteen by touch, by key and by controller. */
+async function kitMoves(b) {
+  const P = await open(b, { name: 'touch', w: 844, h: 390, touch: true, notch: NOTCH })
+  const kit = await P.evaluate(async (k) => {
+    const m = await import('/src/game/bending-moves.ts')
+    const { familyMoves, stancesOf, BEND_KITS, FAMILY_NAME } = m
+    const kit = BEND_KITS[k]
+    const fams = [...new Set(kit.order.filter((id) => id !== 'dodge').map((id) => m.BEND_MOVES[id].family))]
+    const two = stancesOf(kit)
+    return { plain: fams.filter((f) => !two.includes(f)).map((f) => ({ name: FAMILY_NAME[f], ids: familyMoves(f) })), two: two.map((f) => ({ name: FAMILY_NAME[f], ids: familyMoves(f) })) }
+  }, process.env.KIT)
+  const cdp = await P.context().newCDPSession(P)
+  const tap = async (i, sel) => {
+    const [x, y] = await P.evaluate(([i, sel]) => {
+      const r = [...document.querySelectorAll('#touch button')].filter((e) => e.offsetParent && e.matches(sel))[i].getBoundingClientRect()
+      return [r.left + r.width / 2, r.top + r.height / 2]
+    }, [i, sel])
+    for (const type of ['touchStart', 'touchEnd']) {
+      await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchStart' ? [{ id: 1, x, y }] : [] })
+      await P.evaluate(() => lab.run(1))
+    }
+  }
+  const moves = (p) => p.evaluate(() => [...lab.log.moves])
+  const tabs = [...kit.plain.map((f, i) => [f, i, 1]), [kit.two[0], 2, 1], [kit.two[1], 2, 2]]
+  for (const [f, tab, times] of tabs) {
+    await P.evaluate(() => (lab.reset(), lab.run(1)))
+    if (tab === 2) await tap(0, '.ebe-tab') // (tapped while it is open, the third turns the stance)
+    for (let i = 0; i < times; i++) await tap(tab, '.ebe-tab')
+    const n = await P.evaluate(() => [...document.querySelectorAll('#touch .ebe-mv:not(.ebe-block)')].filter((e) => e.offsetParent).length)
+    for (let i = 0; i < n; i++) await tap(i, '.ebe-mv:not(.ebe-block)')
+    const got = await moves(P)
+    // (Dodge has its button on every tab)
+    const own = (l) => l.filter((id) => id !== 'dodge').sort()
+    check(`${f.name} by touch`, same(own(got), own(f.ids)) && got.includes('dodge'), got)
+  }
+  await P.context().close()
+  const p = await open(b, { name: 'keys', w: 1280, h: 800 })
+  const rows = [['Digit1', 'Digit2', 'Digit3', 'Digit4'], ['KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyG'], ['KeyQ', 'KeyE', 'KeyR', 'KeyF', 'KeyT']]
+  for (const [i, f] of [...kit.plain, ...kit.two].entries()) {
+    await p.evaluate(() => (lab.reset(), lab.run(1)))
+    if (i === 3) { await p.keyboard.press('Tab'); await p.evaluate(() => lab.run(1)) }
+    for (const k of rows[Math.min(i, 2)].slice(0, f.ids.length)) { await p.keyboard.press(k); await p.evaluate(() => lab.run(1)) }
+    const got = await moves(p)
+    check(`${f.name} by key`, same(got, f.ids), got)
+  }
+  await p.context().close()
+}
+
 ;(async () => {
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
-  if (process.env.CHECK) for (const part of [touches, keys, controller, layout]) await part(b)
+  if (process.env.CHECK) for (const part of process.env.KIT ? [kitMoves, layout] : [touches, keys, controller, layout]) await part(b)
   else await pictures(b)
   await b.close()
   if (errors.length) console.log(JSON.stringify({ errors }))

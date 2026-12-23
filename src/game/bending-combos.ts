@@ -3,6 +3,7 @@
 // works for these as well. Pure: no DOM, no three.js.
 
 import type { BendMark, BendMoveId } from './bending-moves.ts'
+import { castFireAir } from './bending-fireair-world.ts'
 import {
   SHAPE, ahead, castMark, coverBetween, endThing, foeOf, forward, frostNova, fx, hurtCover, isCover, launchWall, make, ring, standing, strike,
   type BendBody, type BendWorld,
@@ -53,6 +54,7 @@ function march(w: BendWorld, id: BendMoveId, b: BendBody, yaw: number, rows: Row
 
 /** A follow-up's marked frame. `n`: how many waves it has already sent. */
 export function castFollow(w: BendWorld, b: BendBody, id: BendMoveId, mark: BendMark, n: number, yaw: number, bodies: readonly BendBody[]): void {
+  if (castFireAir(w, b, id, mark, yaw, bodies, true)) return
   const S = SHAPE
   const wave = mark === 'wave1' || mark === 'wave2' || mark === 'wave3'
   const newest = w.nextId

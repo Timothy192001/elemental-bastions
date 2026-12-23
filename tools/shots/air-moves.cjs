@@ -1,5 +1,5 @@
 // Double-jump flips, the Ground Pound, riding, Block and the walls' second stage, in the real game (run `npm run build` first).
-//   node tools/shots/air-moves.cjs            every element in Bastion Siege, and Trial 2 on both sides; each line says PASS or FAIL
+//   node tools/shots/air-moves.cjs            every element in Bastion Siege, and in Trial 2; each line says PASS or FAIL
 //   ONLY=earth,trial2-water   some of them;  SHOTS=<folder>  a picture of each (PICS=flip,block: only these);  ROOT (dist), PORT (47480)
 const { chromium } = require('playwright')
 const http = require('http')
@@ -8,7 +8,7 @@ const path = require('path')
 const env = process.env
 const root = path.resolve(__dirname, '../..', env.ROOT || 'dist')
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.glb': 'model/gltf-binary', '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png', '.mp3': 'audio/mpeg' }
-const ALL = ['fire', 'water', 'earth', 'air', 'trial2-earth', 'trial2-water']
+const ALL = ['fire', 'water', 'earth', 'air', 'trial2-earth', 'trial2-water', 'trial2-fire', 'trial2-air']
 const list = env.ONLY ? env.ONLY.split(',') : ALL
 const FLIPS = { front: [1, 0], still: [0, 0], back: [-1, 0], left: [0, -1], right: [0, 1] }
 
@@ -62,9 +62,10 @@ async function one(browser, port, who) {
       if (i === 1) await shot(`flip-${name}`)
     }
     const want = name === 'still' ? 'front' : name
-    const most = at[0] // (the first quarter turn says which way it goes over)
-    const axis = want === 'front' ? most.pitch : want === 'back' ? -most.pitch : want === 'left' ? -most.roll : most.roll
-    say(who, `flip ${name}`, at[0].dir === want && at.some((a) => a.over) && axis > 0.5, JSON.stringify(at.map((a) => [a.pitch, a.roll])))
+    // (lying level the first time says which way it goes over; before that a clip may wind up the other way)
+    const lean = at.map((a) => (want === 'front' ? a.pitch : want === 'back' ? -a.pitch : want === 'left' ? -a.roll : a.roll))
+    const axis = lean.find((k) => Math.abs(k) > 0.6) ?? 0
+    say(who, `flip ${name}`, at[0].dir === want && at.some((a) => a.over) && axis > 0.5 && at[0].clip, (at[0].clip ? 'by its clip ' : 'by the game ') + JSON.stringify(at.map((a) => [a.pitch, a.roll])))
   }
   const foe = () => B(([b]) => (b ? window.__bastions.trial2Info().foe : null), [bend])
   // the pound
@@ -89,7 +90,7 @@ async function one(browser, port, who) {
   // riding: Jump held through a second jump (a blow in the battle around ends a ride: then once more)
   let r
   for (let tries = 0; tries < 4; tries++) {
-  await B(() => { const H = window.__bastions; H.hold({}); H.advanceSim(4); H.warp(0, 0) })
+  await B((n) => { const H = window.__bastions; H.hold({}); H.advanceSim(n ? 8 : 4); H.warp(0, 0); H.setHealth(1) }, tries)
   await jump(1, 0)
   r = await B(() => {
     const H = window.__bastions
@@ -100,7 +101,7 @@ async function one(browser, port, who) {
     const y = H.snapshot().player
     return { most, rode, went: Math.hypot(y.x - x.x, y.z - x.z), stamina: H.trial2Info().me?.stamina, hp: [x.hp, y.hp], meter: [x.flightMeter, y.flightMeter], stunned: y.stunned }
   })
-  if (r.hp[1] >= r.hp[0] || r.rode > 0.6) break
+  if ((r.hp[0] > 0 && r.hp[1] >= r.hp[0]) || r.rode > 0.6) break
   }
   await shot('ride')
   say(who, 'rides', r.rode > 0.6 && r.went > 4, JSON.stringify(r))
@@ -108,7 +109,7 @@ async function one(browser, port, who) {
   say(who, 'comes down', down)
   // the wall, then the wall again
   if (bend) {
-    for (const id of el === 'earth' ? ['stone-wall'] : ['water-wall', 'ice-wall']) {
+    for (const id of { earth: ['stone-wall'], water: ['water-wall', 'ice-wall'], fire: ['fire-wall'], air: ['air-wall'] }[el]) {
       await B(() => { const H = window.__bastions; H.hold({}); H.advanceSim(6); H.warp(0, 0); H.warpFoe(7, 0); H.duelHeal(); H.advanceSim(0.2) })
       const a = await foe()
       await B(([id]) => { const H = window.__bastions; H.trial2Press(id); H.advanceSim(1.5, 1 / 60) }, [id])
@@ -123,7 +124,7 @@ async function one(browser, port, who) {
     }
     // Block, by its key; and the stance
     await B(() => { const H = window.__bastions; H.advanceSim(4); H.warp(0, 0); H.warpFoe(7, 0); H.duelHeal(); H.advanceSim(0.2); H.release() })
-    const thrown = el === 'earth' ? 'ice-spikes' : 'slab-shot'
+    const thrown = { earth: 'slab-shot', water: 'ice-spikes', fire: 'fire-ball', air: 'air-volley' }[(await foe()).el]
     const took = []
     for (const held of [false, true]) {
       if (held) await page.keyboard.down('KeyK')

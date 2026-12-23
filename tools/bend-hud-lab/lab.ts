@@ -4,8 +4,8 @@
 // `window.lab` drives it for tools/shots/bend-hud.cjs. Not in the build.
 import '/src/style.css'
 import { BendHud } from '../../src/game/bending-hud.ts'
-import { BendInput, bendHint } from '../../src/game/bending-input.ts'
-import { BEND_ORDER, type BendFamily, type BendMoveId } from '../../src/game/bending-moves.ts'
+import { BendInput, bendHint, bendKit, bendKit, useBendKit } from '../../src/game/bending-input.ts'
+import { stancesOf, type BendFamily, type BendMoveId } from '../../src/game/bending-moves.ts'
 import { askedMove } from '../../src/game/bending-fight.ts'
 import { hudState, newBend, press, stepBend, thaw, type BendCtx } from '../../src/game/bending.ts'
 import { DuelHud } from '../../src/game/duel-hud.ts'
@@ -47,9 +47,15 @@ onSettingsChange(applySettings)
 const radar = new Minimap(hudEl, { playerFaction: 'earth' })
 const duel = new DuelHud(hudEl)
 
+// ?kit=fire | air: their buttons
+useBendKit(new URLSearchParams(location.search).get('kit') as 'fire' | 'air' | null ?? 'stone')
+const BEND_ORDER = bendKit().order
 const bend = new BendInput()
 const hud = new BendHud(hudEl, bend)
+/** this bender's first stance, as bending-run.ts begins with it */
+const first = stancesOf(bendKit())[0]
 const state = newBend()
+state.stance = first
 const ctx: BendCtx = { grounded: true, stun: 0, live: true }
 /** what came through: the moves, and what the usual controls would have done */
 const COUNTS = { punches: 0, jumps: 0, jumpEdges: 0, swaps: 0, dashes: 0, dodges: 0, skills: 0, locks: 0, switches: 0, abilities: 0, storms: 0, look: 0 }
@@ -86,7 +92,7 @@ function step(dt: number): void {
 
 let shown = true
 function draw(dt: number): void {
-  const v = hudState(state, ctx)
+  const v = hudState(state, ctx, BEND_ORDER)
   Object.assign(v, fake)
   hud.update({ ...v, device: device ?? bend.device(), padStyle: padStyle(input.padName) }, dt)
   padHud.update(input.padActive, input.padName, 'Blast', 'Wall')
@@ -141,7 +147,7 @@ const lab = {
     ctx.stun = 0
     ctx.grounded = true
     Object.assign(state, newBend(state.book))
-    bend.stance = state.stance
+    bend.stance = state.stance = first
     log.moves.length = 0
     Object.assign(log, COUNTS)
   },

@@ -190,12 +190,12 @@ export const MODES: Record<ModeId, ModeDef> = {
     bots: { cap: 0, start: 0, pool: 0, firstWave: 9999, playerEvery: 9999, rivalEvery: 9999 },
     teams: ['ffa'],
   },
-  // Trial 2, Stone and Tide (Tim 22 Dec): earth against water with eighteen bending moves of its own, each a real
+  // Trial 2, Stone and Tide (Tim 22 Dec; Fire and Air since 23 Dec): bender against bender, eighteen moves of their own, each a real
   // clip with its shapes, cover and hits tied to the clip's frames (bending-moves.ts, bending-run.ts)
   trial2: {
     id: 'trial2',
     name: 'Trial 2',
-    blurb: 'Stone and Tide: eighteen bending moves on one button each. Raise walls, ride a slab of rock, throw the sea. Earth against water, in rounds.',
+    blurb: 'Eighteen bending moves on one button each, and most flow on into a second. Raise stone, throw the sea, breathe fire, ride the wind. Any element against any other, in rounds.',
     win: 'duel',
     respawn: 'revive',
     respawnDelay: 0,
@@ -226,10 +226,8 @@ export function usesDepth(id: ModeId): boolean {
   return id === 'depth' || (isDuelMode(id) && id !== 'trial2')
 }
 
-/** The side you play in a mode: Trial 2 is earth against water, so any other side fights for the earth. */
-export function sideFor(mode: ModeId, id: ElementId): ElementId {
-  return mode === 'trial2' && id !== 'water' ? 'earth' : id
-}
+/** Who a bender meets in Trial 2 unless another was picked: stone against tide, fire against water, air against fire. */
+export const BEND_RIVAL: Record<ElementId, ElementId> = { earth: 'water', water: 'earth', fire: 'water', air: 'fire' }
 
 export const DEFAULT_MODE: ModeId = 'siege'
 
@@ -379,13 +377,13 @@ function dist(a: ElementId, b: ElementId): number {
 /** A valid setup for `player` from anything (a saved object, partial input); fills in defaults. */
 export function normalizeSetup(raw: unknown, player: ElementId): MatchSetup {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
-  // Trial 2: earth against water on the open meadow, under its own clear sky; `dojo` is practice (they stand still)
+  // Trial 2: two benders on the open meadow, under its own clear sky; `dojo` is practice (they stand still)
   if (r.mode === 'trial2') {
     const d = (r.duel && typeof r.duel === 'object' ? r.duel : {}) as Record<string, unknown>
     const rounds = d.rounds === 1 || d.rounds === 5 ? d.rounds : 3
     const was = (r.before && typeof r.before === 'object' ? r.before : {}) as Partial<MatchSetup>
     const before = was.mode && was.mode !== 'trial2' ? { before: was } : {}
-    return { ...before, mode: 'trial2', teams: 'ffa', ally: neighbours(player)[0], weather: 'clear', difficulty: normalizeDifficulty(r.difficulty), fighterClass: 'samurai', army: 'standard', map: 'tide-meadow', bender: 'element', duel: { foe: sideFor('trial2', player) === 'water' ? 'earth' : 'water', rounds, standoff: false, dojo: d.dojo === 'stand' ? 'stand' : null } }
+    return { ...before, mode: 'trial2', teams: 'ffa', ally: neighbours(player)[0], weather: 'clear', difficulty: normalizeDifficulty(r.difficulty), fighterClass: 'samurai', army: 'standard', map: 'tide-meadow', bender: 'element', duel: { foe: ORDER.find((e) => e === d.foe && e !== player) ?? BEND_RIVAL[player], rounds, standoff: false, dojo: d.dojo === 'stand' ? 'stand' : null } }
   }
   // combat-depth 35: a duel is always in the Ruined Plain's courtyard, you against one
   if (r.mode === 'duel' || r.mode === 'trial') {

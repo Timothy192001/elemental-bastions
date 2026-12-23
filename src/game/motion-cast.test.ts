@@ -5,7 +5,7 @@ import { BEND_MOVES, markFrame, type BendMoveId } from './bending-moves.ts'
 import { planBook } from './bending.ts'
 import { libraryMode, pickCharacter, wornName } from './motion-cast.ts'
 import { timeFollows, type PlanClip } from './motion-plans.ts'
-import type { Bend } from './motion-roles.ts'
+import { EXTRAS, type Bend } from './motion-roles.ts'
 
 // ---- who wears what
 {
@@ -60,7 +60,11 @@ import type { Bend } from './motion-roles.ts'
 // ---- where the library moves the bodies
 {
   assert.ok(libraryMode('trial2', false) && libraryMode('trial2', true) && libraryMode('trial', true))
-  for (const m of ['duel', 'siege', 'conquest', 'stand', 'assault', 'depth']) assert.ok(!libraryMode(m, true), m)
+  for (const m of ['duel', 'siege', 'conquest', 'stand', 'assault', 'depth']) {
+    // character-forge's fighters are worn in every mode; without the export the samurai keep their own moves
+    assert.ok(libraryMode(m, true), m)
+    assert.ok(!libraryMode(m, false), m)
+  }
   assert.ok(!libraryMode('trial', false))
 }
 
@@ -71,7 +75,8 @@ import type { Bend } from './motion-roles.ts'
   const timed = timeFollows(book, (role) => clip(role, 0.5))
   for (const id of Object.keys(BEND_MOVES) as BendMoveId[]) {
     const f = BEND_FOLLOW[id]
-    if (!f) {
+    if (!f || f.role in EXTRAS) {
+      // (a clip beside the 100 has no stand-in: its plan is known by heart)
       assert.equal(timed[id], book[id], id)
       continue
     }

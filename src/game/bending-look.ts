@@ -3,7 +3,9 @@
 
 import type * as THREE from 'three'
 import type { AudioBus } from './audio.ts'
+import type { AirVisuals } from './air-visuals.ts'
 import type { EarthVisuals } from './earth-visuals.ts'
+import type { FireVisuals } from './fire-visuals.ts'
 import type { FxBus } from './fx.ts'
 import type { WaterVisuals } from './water-visuals.ts'
 import type { BendFx, BendThing } from './bending-world.ts'
@@ -26,6 +28,8 @@ export interface BendKit {
   smoke: FxBus
   earth: EarthVisuals
   water: WaterVisuals
+  fire: FireVisuals
+  air: AirVisuals
 }
 
 export interface BendLook {

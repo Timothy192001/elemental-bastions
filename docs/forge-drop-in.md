@@ -106,13 +106,15 @@ manifest has the first word.
 **Who wears what.** `bends` says what a character bends (`element` does as well; without either, the file's name:
 `Fire_Samurai.glb` bends fire).
 
-- **Trial 2:** the player wears a character called V68 when there is one, else the one of their element, else one that
+- **Trial 2:** a fire or an air bender wears the fighter of that element. Earth and water: the player wears a character called V68 when there is one, else the one of their element, else one that
   says nothing about elements; the foe wears the one of its element. For earth the *stone* bender comes first: in the
   bending library that is the hooded V68. Where there is no character the game's samurai play the packs' clips.
 - **Trial:** its four people have outfits made for them, so they only give way to a character with clothes of its own.
   A character whose `parts` (in its manifest) are no more than a body and a `Suit` keeps waiting; the clips play on the
   Trial's people all the same. V68 and the stone bender belong to Trial 2.
-- The other modes keep the game's own captains and movements.
+- **Every other mode** (Duel, Last Stand, Bastion Siege, Conquest, Combat Depth, Fortress Siege): once an export is
+  there, its fighters are the captains and the soldiers, each of its own element, moved by the clips. An element without
+  a fighter keeps the game's own samurai.
 
 **What wins** when something is there twice: files picked on the device, then this folder, then the older place
 `public/models/V68.glb`; a clip with a `role` before one whose name was read; then the newer version (`_v03` before
@@ -128,7 +130,7 @@ manifest has the first word.
 | Water & ice (18) | `water.jet` `water.jet.sweep` · `ice.wall` · `ice.spikes` `ice.spikes.barrage` · `water.tide.sphere` `water.tide.surge` · `water.whip.1` `water.whip.2` `water.whip.3` `water.whip.4` · `ice.nova` `water.surf` `water.ring` `water.heal` `water.mist` `ice.prison` `water.finisher` |
 | Fire & air (18) | `fire.jab.l` `fire.jab.r` `fire.kick` `fire.arc.l` `fire.arc.r` `fire.dash` `fire.ball` `fire.lightning` `fire.finisher` · `air.push` `air.cyclone` `air.scooter` `air.leap` `air.slam` `air.blade` `air.vacuum` `air.deflect` `air.emote` |
 
-**Beside the 100** the game knows five more clips, by their names:
+**Beside the 100** the game knows 35 more clips, by their names:
 
 | Clip | Where it plays | Marks |
 | --- | --- | --- |
@@ -137,6 +139,13 @@ manifest has the first word.
 | `Break_Free_Dash` | Break-Free with the stick held to a side (mirrored for the right) | `crack` · `burst` · `land` |
 | `Stone_Aerial_Kick` | the Stone move Flying Kick | `leap` · `kick` · `land` |
 | `Water_Spout` | the Water move Water Spout | `gather` · `swirl` · `spout` · `off` |
+
+| `Fire_Roundhouse_Kick` → `Fire_Spinning_Heel_Kick`, `Fire_Axe_Kick`, `Fire_Whip_Lash`, `Fire_Wall` → `Fire_Shield_Disperse`, `Fire_Combustion_Blast`, `Fire_Jet_Hover`, `Fire_Combo_Barrage` | Trial 2's Fire moves (after the arrow: pressed again); the kicks also in the combos and kicks of the other modes | the effect on each blow, `takeoff` / `pivot`, `land`, `off` |
+| `Fire_Tornado_Kick`, `Fire_Low_Sweep_Kick`, `Fire_Lightning_Charged` | after the Jet Dash, the Flame Spin Kick and Lightning, pressed again | the same |
+| `Air_Crescent_Kick` → `Air_Back_Snap_Kick`, `Air_Butterfly_Kick` → `Air_Tornado_Sweep_Kick`, `Air_Flying_Double_Kick`, `Air_Cyclone_Shield`, `Air_Glider_Hover`, `Air_Wind_Tunnel`, `Air_Hurricane_Finisher` | Trial 2's Air moves | the same |
+| `Air_Blade_Volley`, `Air_Updraft_Launch`, `Air_Spiral_Counter` | after the Wind Blade, the Vacuum Pull and the Deflect Vortex, pressed again | the same |
+| `DoubleJump_FrontFlip`, `_BackFlip`, `_SideFlip_Left`, `_SideFlip_Right` | known by name; the game does not play them yet | |
+| `GroundPound_Drop`, `GroundPound_Impact` | known by name; the game does not play them yet | `plunge` · `impact` |
 
 Without one of them the bow, the plain Break-Free or a stand-in plays. Any other clip without a role is left alone, and the checker says so.
 

@@ -5,6 +5,7 @@
 import { HEROES, allyHeroes, playerHero } from './heroes.ts'
 import { ELEMENTS, ORDER, type ElementId } from './elements.ts'
 import {
+  BEND_RIVAL,
   modeOnMap,
   type ModeId,
   TEAM_ORDER,
@@ -17,7 +18,6 @@ import {
   neighbours,
   lastChoices,
   normalizeSetup,
-  sideFor,
   sidesLocked,
   type MatchSetup,
   type TeamSetup,
@@ -160,7 +160,7 @@ export class SetupPanel {
   /** Show the panel for bastion `id`, starting from the last choices (their mode too). */
   open(id: ElementId, last: unknown): void {
     this.asked = id
-    this.id = sideFor(normalizeSetup(last, id).mode, id)
+    this.id = id
     this.setup = normalizeSetup(last, this.id)
     this.render()
     if (this.setup.mode === 'trial2') void this.opts.character?.load().then(() => this.redraw())
@@ -183,7 +183,7 @@ export class SetupPanel {
   /** combat-depth menu: change the side you play (keeps the other choices) */
   private setSide(id: ElementId): void {
     const d = this.setup.duel
-    const duel = d && parseFoe(d.foe, 'fire').el === id ? { ...d, foe: ORDER.find((e) => e !== id) ?? 'fire' } : d
+    const duel = d && parseFoe(d.foe, 'fire').el === id ? { ...d, foe: this.setup.mode === 'trial2' ? BEND_RIVAL[id] : ORDER.find((e) => e !== id) ?? 'fire' } : d
     this.id = this.asked = id
     this.setup = normalizeSetup({ ...this.setup, ...(duel ? { duel } : {}) }, id)
     this.render()
@@ -277,7 +277,7 @@ export class SetupPanel {
     )
     // your side (the menu picks the mode first, the side last): the four bastions
     this.sideRow.replaceChildren(
-      ...ORDER.filter((e) => sideFor(mode.id, e) === e).map((e) => {
+      ...ORDER.map((e) => {
         const b = this.option(`side:${e}`, ELEMENTS[e].name, ELEMENTS[e].bastion, e === id, () => this.setSide(e))
         b.style.setProperty('--a', this.opts.colors[e])
         b.classList.add('ebq-swatched')
@@ -333,9 +333,8 @@ export class SetupPanel {
     const bending = this.setup.mode === 'trial2'
     if (bending) this.renderBending()
     else if (isDuelMode(this.setup.mode)) this.renderDuel() // combat-depth 35 (and Trial)
-    // Trial 2 has no classes and one way of bending
-    ;(this.classRow.previousElementSibling as HTMLElement).hidden = bending
-    this.classRow.style.display = bending ? 'none' : ''
+    // Trial 2 has no classes and one way of bending: the row picks who you meet
+    ;(this.classRow.previousElementSibling as HTMLElement).textContent = bending ? 'Opponent' : 'Your class'
     ;(this.benderRow.parentElement as HTMLElement).hidden = bending
     if (duo) {
       this.allyRow.replaceChildren(
@@ -364,7 +363,7 @@ export class SetupPanel {
       ),
     )
     const cls = normalizeClass(this.setup.fighterClass)
-    this.classRow.replaceChildren(
+    if (!bending) this.classRow.replaceChildren(
       ...CLASS_ORDER.map((c) =>
         this.option(`class:${c}`, CLASSES[c].name, CLASSES[c].role, c === cls, () => this.pick({ fighterClass: c })),
       ),
@@ -401,6 +400,14 @@ export class SetupPanel {
     ;(this.armyRow.previousElementSibling as HTMLElement).textContent = 'Rounds'
     this.armyRow.replaceChildren(
       ...([1, 3, 5] as const).map((n) => this.option(`rounds:${n}`, n === 1 ? 'One' : `Best of ${n}`, null, n === d.rounds, () => set({ rounds: n }))),
+    )
+    this.classRow.replaceChildren(
+      ...ORDER.filter((e) => e !== this.id).map((e) => {
+        const b = this.option(`foe:${e}`, `${ELEMENTS[e].name} bender`, null, e === d.foe, () => set({ foe: e }))
+        b.style.setProperty('--a', this.opts.colors[e])
+        b.classList.add('ebq-swatched')
+        return b
+      }),
     )
     const who = this.opts.character
     this.allyWrap.hidden = !who

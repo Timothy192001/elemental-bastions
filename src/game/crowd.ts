@@ -17,7 +17,7 @@ import * as THREE from 'three'
 import type { ElementId } from './elements.ts'
 import { ORDER } from './elements.ts'
 import { ARMY, CROWD_CLIPS, CROWD_LOOPS, bakeFrames, frameAt, type ClipSpan, type CrowdClip } from './army.ts'
-import { CUTS, captainClips, loadCaptain, runLodJob } from './captain.ts'
+import { CUTS, loadCaptain, runLodJob } from './captain.ts'
 import { DITHER_GLSL } from './lod.ts'
 
 /** Most soldiers of one element drawn at once. */
@@ -279,7 +279,9 @@ interface Part {
 }
 
 async function bake(id: ElementId): Promise<Baked | null> {
-  const [cap, clips] = await Promise.all([loadCaptain(id), captainClips()])
+  const cap = await loadCaptain(id)
+  // (its own clips: a forge fighter's are fitted to its legs)
+  const clips = cap?.clips ?? []
   if (!cap || clips.length === 0) return null
   const root = cap.root
   cap.animator.mixer.stopAllAction()

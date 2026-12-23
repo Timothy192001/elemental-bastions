@@ -1,7 +1,8 @@
 // Trial 2: Water <-> Ice, Block, the walls' second stage, and the Ground Pound; and the double jump's flips (move.ts).
 import assert from 'node:assert/strict'
 import { BENDING, guarding, hudState, launchNow, newBend, press, resetBend, stepBend, type BendCtx } from './bending.ts'
-import { BEND_MOVES, WALL_MOVES, defaultPlan, markDelay, type BendMoveId } from './bending-moves.ts'
+import { BEND_KITS, BEND_MOVES, WALL_MOVES, defaultPlan, familyMoves, inStance, kitFor, markDelay, stanceOf, stancesOf, type BendMoveId } from './bending-moves.ts'
+import { FIRE_AIR_FOLLOW, isFireAir } from './bending-fireair-moves.ts'
 import { SHAPE, castMark, groundPound, isCover, newBendWorld, readyWalls, stepBendWorld, type BendBody, type BendHit, type BendWorld } from './bending-world.ts'
 import { FIGHT, askedMove, guardCovers, newBendFighter, stepFighter, takeBlow, type BendFighter } from './bending-fight.ts'
 import { newSim, newWish, stepSim } from './bending-sim.ts'
@@ -56,6 +57,30 @@ function run(s: ReturnType<typeof duel>, sec: number, ctx: Partial<BendCtx> = {}
   assert.equal(askedMove(held, ok, ['ice-prison'], false), 'break-free')
 }
 
+for (const el of ['earth', 'fire', 'air'] as const) {
+  // every bender has two stances on the same buttons, one family of moves in each
+  const kit = BEND_KITS[kitFor(el)]
+  const [one, two] = stancesOf(kit)
+  assert.equal(familyMoves(two).length, 4)
+  for (const [i, id] of familyMoves(one).entries()) {
+    assert.equal(stanceOf(id), one)
+    const other = inStance(id, two)
+    assert.equal(other, familyMoves(two)[i] ?? null)
+    if (other) assert.equal(inStance(other, one), id)
+  }
+  for (const id of kit.order.slice(0, 9)) assert.ok(stanceOf(id) === null && inStance(id, two) === id, id)
+  const s = newBend()
+  s.stance = one
+  press(s, familyMoves(two)[0])
+  assert.equal(s.stance, two)
+  press(s, kit.order[0])
+  assert.equal(s.stance, two)
+  // held, the fourth of either tears free
+  const held = newBend()
+  held.frozen = 1
+  for (const st of [one, two]) assert.equal(askedMove(held, ok, [familyMoves(st)[3]], false), 'break-free')
+}
+
 // ---- 2. what the four new moves do -------------------------------------------------------------------------------
 {
   // the whip: one lash over the whole front, toward its owner, and nothing behind
@@ -92,10 +117,17 @@ function run(s: ReturnType<typeof duel>, sec: number, ctx: Partial<BendCtx> = {}
   assert.ok(t.hp > 30 && t.hp <= t.maxHp)
 }
 
+/** What a wall sent off does to whom it meets. */
+function shoveOf(id: BendMoveId): number {
+  if (!isFireAir(id)) return SHAPE.shove[id]!.damage
+  for (const acts of Object.values(FIRE_AIR_FOLLOW[id]!.acts)) for (const a of acts!) if (a.do === 'drive') return a.damage
+  throw new Error(`${id} is not sent off`)
+}
+
 // ---- 3. two-stage walls: once to raise it, again to send it at them ----------------------------------------------
 for (const id of WALL_MOVES) {
   // at once (the follow-up's window), and long after, with the move itself still cooling down
-  for (const wait of [markDelay(defaultPlan(id), 'rise') + 0.4, 2.2]) {
+  for (const wait of [markDelay(defaultPlan(id), isFireAir(id) ? 'b1' : 'rise') + 0.4, 2.2]) {
     const s = duel(8)
     press(s.a.state, id)
     const before = run(s, wait)
@@ -113,7 +145,7 @@ for (const id of WALL_MOVES) {
     } else press(s.a.state, id)
     const hits = run(s, 2)
     assert.equal(hits.length, 1, `${id}: one blow`)
-    assert.equal(hits[0].damage, SHAPE.shove[id]!.damage)
+    assert.equal(hits[0].damage, shoveOf(id))
     assert.ok(hits[0].dirZ > 0.99, 'and away from the caster')
     assert.equal(readyWalls(s.w, 1).length, 0, `${id} is gone`)
   }
@@ -163,6 +195,7 @@ const slab: BendHit = {
   assert.deepEqual([e.guard, e.stagger, e.take], ['block', false, BENDING.guard.damage])
   assert.ok(st.stamina < had - 10)
   // from behind, or out of the ground, it is no help
+  assert.equal(takeBlow(s.w, s.a, { ...slab, move: 'fire-thunder', el: 'fire', under: true }, 1).guard, null)
   assert.ok(!guardCovers(s.a, 0, -5) && !guardCovers(s.a, 0, 5, 'ice-prison') && guardCovers(s.a, 0, 5))
   assert.equal(takeBlow(s.w, s.a, { ...slab, fromZ: -8 }, 1).guard, null)
   // ice on the guard does not chill
@@ -218,7 +251,7 @@ const slab: BendHit = {
 }
 
 // ---- 5. the Ground Pound -----------------------------------------------------------------------------------------
-for (const [el, ice] of [['earth', false], ['water', false], ['water', true]] as const) {
+for (const [el, ice] of [['earth', false], ['water', false], ['water', true], ['fire', false], ['fire', true], ['air', false], ['air', true]] as const) {
   const at = (d: number, y = 0): BendHit[] => {
     const s = duel(d)
     s.a.body.el = el
@@ -228,7 +261,8 @@ for (const [el, ice] of [['earth', false], ['water', false], ['water', true]] as
   }
   assert.deepEqual([at(1.5), at(4), at(7), at(4, 2)].map((h) => h.length), [1, 1, 0, 0], `${el}: near, in the ring, out of it, in the air`)
   assert.ok(at(1.5)[0].damage > at(4)[0].damage && at(1.5)[0].move === 'ground-pound')
-  assert.deepEqual([at(4)[0].soak, at(4)[0].chill], [el === 'water', ice ? 1 : 0])
+  assert.deepEqual([at(4)[0].soak, at(4)[0].chill], [el === 'water', el === 'water' && ice ? 1 : 0])
+  assert.equal(at(1.5)[0].el, el)
 }
 
 // ---- 6. the flips ------------------------------------------------------------------------------------------------
@@ -236,7 +270,8 @@ assert.deepEqual([[0, 0], [1, 0], [-1, 0], [0, -1], [0, 1], [0.7, 0.7], [0.3, -0
   ['front', 'front', 'back', 'left', 'right', 'front', 'left', 'back', 'front'])
 
 // every wall has its second stage, and nothing else shares its numbers
-assert.deepEqual(Object.keys(SHAPE.shove).sort(), [...WALL_MOVES].sort())
+assert.deepEqual(Object.keys(SHAPE.shove).sort(), WALL_MOVES.filter((id) => !isFireAir(id)).sort())
+for (const id of WALL_MOVES) assert.ok(shoveOf(id) > 10)
 for (const id of WALL_MOVES as BendMoveId[]) assert.ok(BEND_MOVES[id].note.includes('again'), `${id} says so`)
 
 console.log('bending-stances: all good')

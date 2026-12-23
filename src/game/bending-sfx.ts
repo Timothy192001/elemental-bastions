@@ -10,6 +10,7 @@ const c = (cue: Cue, size: number, delay = 0): CueAt => ({ cue, size, delay })
 export function bendCues(e: BendFx): CueAt[] {
   const earth = e.el === 'earth'
   const k = Math.min(1.5, Math.max(0.3, e.size))
+  if (e.el === 'fire' || e.el === 'air') return flowCues(e, k)
   switch (e.type) {
     case 'gather': return e.n ? [] : [earth ? c('crumble', 0.35) : c('pull', 0.7)]
     case 'plant': return [c('quake', 0.35 * k + 0.1)]
@@ -46,5 +47,30 @@ export function bendCues(e: BendFx): CueAt[] {
     case 'spin': return [c('blade', 0.45)]
     case 'crack': return [c('crack', 0.6)]
     case 'burst': return e.kind === 'iceline' ? [c('crack', 1.2), c('quake', 0.5)] : [c('shatter', 1.2), c('splash', 0.7, 0.03)]
+  }
+}
+
+/** Fire and air. (For the numbers a bolt and a stream go by see bending-fireair-world.ts: 1 = a fireball, lightning.) */
+function flowCues(e: BendFx, k: number): CueAt[] {
+  const hot = e.el === 'fire'
+  switch (e.type) {
+    case 'gather': return e.n ? [] : [hot ? c('flame', 0.6) : c('rustle', 0.7)]
+    case 'plant': return [c('thump', 0.3 * k + 0.1)]
+    case 'stomp': return [c('thump', 0.8 * k)]
+    case 'swing': return e.kind === 'arc' ? [hot ? c('ignite', 0.9) : c('blade', 1), c(hot ? 'flame' : 'rustle', 0.6, 0.04)] : [hot ? c('ignite', 0.6) : c('blade', 0.7)]
+    case 'slam': return [c('thump', Math.min(1.3, 0.35 * e.size)), hot ? c('ignite', Math.min(1.3, 0.4 * e.size), 0.03) : c('rustle', 1, 0.05)]
+    case 'rise': return hot ? [c('ignite', 1.2), c('flame', 1.1, 0.06)] : [c('thump', 0.6), c('rustle', 0.8, 0.05)]
+    case 'launch':
+      if (e.kind === 'stream') return e.n === 1 ? [c('boom', 1), c('crack', 1.2)] : hot ? [c('ignite', 1.4), c('flame', 1.5, 0.05)] : [c('thump', 0.9), c('rustle', 1.2, 0.05)]
+      if (e.kind === 'blastwave') return [c('boom', 1.2), c('fireHit', 1, 0.03)]
+      if (hot && e.kind === 'updraft') return [c('boom', 1.3), c('crack', 1.3)] // a thunderbolt
+      if (e.kind === 'firewall') return hot ? [c('ignite', 1.2), c('flame', 1.1, 0.05)] : [c('thump', 1.1), c('rustle', 1.3, 0.04)]
+      if (e.kind === 'twister' || e.kind === 'updraft') return [c('thump', 1.3), c('rustle', 1.2, 0.06)]
+      return hot ? [c('ignite', e.n === 1 ? 0.9 : 0.5)] : [c(e.n === 3 || e.n === 2 ? 'blade' : 'thump', 0.8)]
+    case 'hit': return hot ? [c('fireHit', 0.7 * k)] : [c('thump', 0.7 * k)]
+    case 'block': return [hot ? c('fireHit', 0.45 * k) : c('thump', 0.4 * k)]
+    case 'break': return k > 0.4 ? [hot ? c('fireHit', 0.6 * k) : c('thump', 0.4 * k)] : []
+    case 'crumble': return [c(hot ? 'sizzle' : 'rustle', 0.6 * k)]
+    default: return []
   }
 }

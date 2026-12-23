@@ -1,4 +1,5 @@
 // Run: node --experimental-strip-types --disable-warning=ExperimentalWarning src/game/bending-combos.test.ts
+import { isFireAir } from './bending-fireair-moves.ts'
 import assert from 'node:assert/strict'
 import { BENDING, followNow, hudState, press, type BendCtx } from './bending.ts'
 import { BEND_FOLLOW, FOLLOWS, followWindow } from './bending-follow.ts'
@@ -10,7 +11,7 @@ import { isRole } from './motion-roles.ts'
 
 const DT = 1 / 60
 const ok: BendCtx = { grounded: true, stun: 0, live: true }
-const IDS = Object.keys(BEND_FOLLOW) as BendMoveId[]
+const IDS = (Object.keys(BEND_FOLLOW) as BendMoveId[]).filter((id) => !isFireAir(id)) // (theirs: bending-fireair.test.ts)
 
 interface Run {
   w: BendWorld

@@ -2,7 +2,9 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Latest (23 Dec 2026, cloud session): Track A, combat mechanics**, on the branch `claude/eager-cerf-ci15xy`, in a pull request to `main`, not merged (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-stances-flips`.
+> **Latest (23 Dec 2026, cloud session): Tracks A and B together**: A's stances, Block, two-stage walls, flips, Ground Pound and riding for all four elements on B's fighters, on the branch `claude/gallant-gauss-yfq55m` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-roster-stances`.
+>
+> **Before that (23 Dec 2026, cloud sessions): Track B**, character-forge's fighters in every mode and playable Fire and Air in Trial 2 (same branch), and **Track A**, combat mechanics (`claude/eager-cerf-ci15xy`, merged as PR 18).
 >
 > **Before that (23 Dec 2026, cloud session): PR 16 brought together with PR 15, and character-forge's newest export**, on the branch `claude/peaceful-mccarthy-ytqev5` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-canyon-fourteen`.
 >
@@ -29,6 +31,21 @@ This repo is a clean baseline of the source that is live on Netlify, plus the ne
 The game today is still “break the three rival cores.” The work from here is to grow it toward a large-battle (2004)-style single-player game **on one map**.
 
 ## Progress log (newest first)
+
+- **2026-12-23 — Tracks A and B in one game (Tim: "keeping both tracks' features"; branch `claude/gallant-gauss-yfq55m`).**
+  - **Trial 2, all four elements:** eighteen moves each, the third family in two stances on the same buttons: Water / Ice, Blaze / Lightning, Storm / Sky (Tab, right stick click, or the tab tapped again). New for Fire: Blazing Crescent, Static Shield, Arc Flash, Thunderbolt. New for Air: Wall of Wind and a Sky set.
+  - **Block, the Ground Pound and riding** work for Fire and Air as for Earth and Water; the Fire Wall and the Wall of Wind stand as cover and go off at the foe on the second press.
+  - **The export's flips and Ground Pound play** (`flip.*`, `pound.*`) in every mode; without the export the game turns the body itself, as before.
+  - **Balance (computer against itself, Samurai):** over 160 rounds a pairing Fire wins 41%, Air 47%, against the other three. Every move the opponent may throw, it throws.
+  - **Check:** `node tools/shots/air-moves.cjs` (every element, every mode kind), `node src/game/bending-fireair.test.ts` with `VERBOSE=1` (win rates).
+  - **Not seen:** a real phone or a real controller.
+
+- **2026-12-23 — Full roster, every mode (Tim: "Track B (Full Roster & Every Mode)"; branch `claude/gallant-gauss-yfq55m`, not merged).**
+  - **The export** is character-forge's main at `acfa3c0`: the 100 clips and 43 more (Fire's and Air's kicks and moves, flips, ground pound).
+  - **Trial 2 plays all four elements.** Fire and Air have fourteen moves each on the same keys and buttons as Earth and Water, 15 follow-ups (the same button again), their own looks, sounds, icons and opponent. Pick your side and the opponent in the setup. In simulated duels against the other three at Samurai skill Fire wins about 42%, Air about 45%.
+  - **Every mode wears character-forge's fighters**: Duel, Trial, Last Stand, Bastion Siege, Conquest, Combat Depth, Fortress Siege and Trial 2, captains and crowd. The old samurai stay in the repository only as the way out when the export is missing. Fire's combo ends in the roundhouse and Air's in the flying double kick.
+  - **Loading:** working out the clips draws nothing under the loading screen now; that step went from 15-19 s to under 1 s with the software renderer.
+  - **Not seen:** a real phone.
 
 - **2026-12-23 — Track A, combat mechanics (Tim: stances, a Block button, two-stage walls, directional flips, ground pound, riding; branch `claude/eager-cerf-ci15xy`, not merged).** Rules, controls and effects only: `public/models/forge` and the roster files were left to Track B.
   - **Water and Ice (Trial 2):** two stances on one set of buttons, as deep as Earth and Stone: Water is Jet, Wall, Whip, Tidal Rush, Spout; Ice is Spikes, Wall, Frost Nova, Prison. Tab, a click of the right stick, or the Water tab tapped again turns one into the other. New: Water Wall, Water Whip, Ice Prison, and Frost Nova as a move of its own (it was the Ice Wall's follow-up). Eighteen moves in all.

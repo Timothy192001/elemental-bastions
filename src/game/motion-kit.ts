@@ -69,6 +69,8 @@ export function packOrder(packs: readonly DropFile[], kit: Kit, bends: readonly 
 export interface Said {
   /** the body's name, or null when the captains play on */
   body: string | null
+  /** there are characters, none of them fetched yet */
+  waiting?: boolean
   /** why the character that was dropped in cannot be worn */
   trouble: string | null
   /** other characters that were dropped in beside it */
@@ -92,7 +94,7 @@ export function sayForge(s: Said): string {
   if (s.trouble) out.push(`Not used: ${s.trouble}`)
   if (who) {
     const moves = s.real === all ? `all ${all} moves are real` : s.real ? `${s.real} of the ${all} moves are real, ${all - s.real} use stand-ins` : `all ${all} moves use stand-ins`
-    out.push(`${who}${s.body ? '' : ` on the game's samurai`}: ${moves}${s.trouble || s.left || s.extra ? '.' : ''}`)
+    out.push(`${who}${s.body || s.waiting ? '' : ` on the game's samurai`}: ${moves}${s.trouble || s.left || s.extra ? '.' : ''}`)
   }
   if (s.extra) out.push(s.extra.trim())
   if (s.left) out.push(`${s.left} ${s.left === 1 ? 'file was' : 'files were'} left out.`)

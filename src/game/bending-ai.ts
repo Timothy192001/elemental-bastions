@@ -16,6 +16,9 @@
 import { BEND_MOVES, FPS, WALL_MOVES, markDelay, markFrame, type BendMark, type BendMoveId } from './bending-moves.ts'
 import { COMBO } from './bending-combos.ts'
 import { FOLLOWS } from './bending-follow.ts'
+import { FIRE_AIR, FIRE_AIR_FOLLOW, isFireAir, type FireAirId } from './bending-fireair-moves.ts'
+import { actOf } from './bending-fireair-world.ts'
+import { isRide } from './bending-moves.ts'
 import { BENDING, armoured, denies, followNow, isHeld, released, untouchable, type BendCtx, type BendState } from './bending.ts'
 import { SHAPE, coverBetween, inFrame, isCover, isFlung, meets, mulberry, newBendWorld, type BendThing, type BendWorld } from './bending-world.ts'
 import type { Difficulty } from './bot-skill.ts'
@@ -161,8 +164,13 @@ export const BEND_HOME: Partial<Record<BendMoveId, AiHome>> = {
   'ice-prison': { hold: [3.5, 7.5], reach: [1.6, 8.6], like: 0.6, least: 0.42 },
 }
 
+for (const id of Object.keys(FIRE_AIR) as FireAirId[]) {
+  const u = FIRE_AIR[id].use
+  if (u) BEND_HOME[id] = { hold: u.hold, reach: u.reach, like: u.like, least: u.least }
+}
+
 /** The walls: what it puts up when it is tired or under fire. */
-const WALLS: readonly BendMoveId[] = ['ice-wall', 'stone-wall', 'water-wall']
+const WALLS: readonly BendMoveId[] = ['ice-wall', 'stone-wall', 'water-wall', 'fire-wall', 'air-wall']
 
 export type AiPhase =
   | 'measure' // keeps its distance, circles, waits for its moment
@@ -368,6 +376,14 @@ export function dangerOf(t: BendThing, me: AiSide): Danger | null {
       if (Math.abs(p.across) > t.half + BODY || Math.abs(p.along) > t.deep + BODY + 0.3) return null
       return { key: t.id, move: t.move, time: Math.max(0, -t.pt), dx: fx, dz: fz, off: p.across, reach: t.half + BODY, jump: t.high * 0.5, breaks: S.spikes.breaks }
     }
+    case 'bolt': {
+      const a = actOf(t)
+      if (a?.do !== 'bolt') return null
+      // (flying at the knees it can be jumped)
+      return runs(t, me, t.x, t.z, t.vx / speed, t.vz / speed, speed, a.range - t.len, t.r + BODY, t.r + BODY, (a.breaks ?? a.damage) * 1.05, a.y !== undefined && a.y < 0.8 ? 0.9 : 0)
+    }
+    case 'firewall': return speed > 0 ? runs(t, me, t.x, t.z, fx, fz, speed, 14 - t.len, t.half + BODY, t.deep + BODY, 60) : null
+    case 'twister': return speed > 0 ? runs(t, me, t.x, t.z, t.vx / speed, t.vz / speed, speed, 12, t.r + BODY, t.r + BODY, Infinity) : null
     case 'wall':
     case 'icewall': {
       const s = isFlung(t) ? S.shove[t.move] : undefined
@@ -390,6 +406,12 @@ export function windupOf(foe: AiSide, me: AiSide): Danger | null {
     const wait = until(b, mark)
     if (wait < 0 || d > range) return null
     return { key: -b.serial, move: id, time: wait + Math.max(0, d - from) / speed, dx: x / d, dz: z / d, off: 0, reach, jump, breaks }
+  }
+  if (isFireAir(id)) {
+    const f = b.follow ? FIRE_AIR_FOLLOW[id] : null
+    const u = FIRE_AIR[id].use
+    if (f) return comes(f.main, f.from, f.reach + BODY, f.speed, f.low ? f.reach + BODY : 1.6, f.breaks || Infinity, f.low ? 0.8 : 0)
+    return u ? comes(u.main, u.from ?? 0, u.reach[1] + 1, u.speed ?? 99, u.low ? u.reach[1] : 1.5, u.breaks ?? (u.reach[1] < 7 ? Infinity : u.worth), u.low ? 0.8 : 0) : null
   }
   if (b.follow) {
     // its follow-up (bending-follow.ts): another move altogether, with a wind-up of its own
@@ -440,6 +462,10 @@ export function windupOf(foe: AiSide, me: AiSide): Danger | null {
 export function landsIn(s: BendState, id: BendMoveId, d: number): number {
   const S = SHAPE
   const after = (mark: BendMark, from = 0, speed = 99): number => markDelay(s.book[id], mark) + Math.max(0, d - from) / speed
+  if (isFireAir(id)) {
+    const u = FIRE_AIR[id].use
+    return u ? after(u.main, u.from, u.speed) : Infinity
+  }
   switch (id) {
     case 'water-jet': return after('jet', 1, S.jet.speed)
     case 'water-whip': return after('lash') + S.whip.swing / 2
@@ -462,6 +488,10 @@ export function landsIn(s: BendState, id: BendMoveId, d: number): number {
 /** Damage a move does when all of it lands on someone `d` metres away. */
 export function worth(s: BendState, id: BendMoveId, d: number): number {
   const S = SHAPE
+  if (isFireAir(id)) {
+    const u = FIRE_AIR[id].use
+    return u && d >= u.reach[0] - 0.6 && d < u.reach[1] + 1 ? u.worth : 0
+  }
   switch (id) {
     case 'water-jet': {
       // the nearer, the more of its beats arrive before it is over
@@ -524,7 +554,7 @@ export function stepBendAi(ai: BendAi, v: AiView, dt: number, out: AiOut): AiOut
     return out
   }
   ai.freeAt = -1
-  if (v.me.bend.id === 'stone-ride' && !v.me.bend.follow) {
+  if (isRide(v.me.bend.id) && !v.me.bend.follow) {
     ride(v, out)
     goOn(ai, v, out)
     return out
@@ -548,6 +578,7 @@ export function stepBendAi(ai: BendAi, v: AiView, dt: number, out: AiOut): AiOut
 const GO_ON: Partial<Record<BendMoveId, number>> = {
   splitstone: 8, 'stone-wall': 9, 'water-wall': 8, 'water-whip': 6.2, 'ice-prison': 9, 'slab-shot': 20, 'rock-gauntlets': 3, 'earth-block': 8, 'mountain-spikes': 15, 'stone-ride': 3.6,
   'water-jet': 13, 'ice-wall': 9.5, 'ice-spikes': 11, 'tidal-rush': 13,
+  ...(Object.fromEntries(Object.entries(FIRE_AIR_FOLLOW).map(([id, f]) => [id, f.near])) as Partial<Record<FireAirId, number>>),
 }
 
 /** The blow is going out: now and then it presses the same button again (bending-follow.ts), thought over once a move. */
@@ -695,10 +726,18 @@ function coverTime(s: BendState, id: BendMoveId, breaks: number): Range {
   if (id === 'water-wall') return breaks < SHAPE.waterwall.hp ? [markDelay(p, 'rise') + 0.05, 5] : [Infinity, 0]
   if (id === 'splitstone') return [markDelay(p, 'raise') + 0.03, markDelay(p, 'split') - 0.02]
   if (id === 'earth-block') return [markDelay(p, 'raise') + 0.03, markDelay(p, 'push') - 0.02]
+  if (id === 'fire-wall' || id === 'air-wall') return [markDelay(p, 'b1') + 0.15, 6]
+  if (id === 'air-shield' || id === 'air-deflect' || id === 'fire-static') return [markDelay(p, 'b1') + 0.1, markDelay(p, id === 'air-shield' ? 'jetoff' : 'b2') - 0.02]
   return [Infinity, 0]
 }
 
-const COVERS: readonly BendMoveId[] = ['earth-block', 'splitstone', 'stone-wall', 'ice-wall', 'water-wall']
+/** What cover held in the hands (or whirled round the body) stands before it breaks. */
+function coverHp(id: BendMoveId): number {
+  if (isFireAir(id)) for (const a of FIRE_AIR[id].acts.b1 ?? []) if (a.do === 'shield') return a.hp
+  return SHAPE[id === 'splitstone' ? 'wedge' : 'face'].hp
+}
+
+const COVERS: readonly BendMoveId[] = ['earth-block', 'splitstone', 'stone-wall', 'ice-wall', 'water-wall', 'air-deflect', 'air-shield', 'fire-static', 'fire-wall', 'air-wall']
 
 /** Whether a wall is the one to put up now: who has two kinds of them takes them in turn, and not one right after the other. */
 function wallTurn(ai: BendAi, id: BendMoveId): boolean {
@@ -710,7 +749,7 @@ function wallTurn(ai: BendAi, id: BendMoveId): boolean {
 }
 
 /** What comes up out of the ground under them: no Block helps. */
-const UNDER: readonly BendMoveId[] = ['water-spout', 'ice-prison']
+const UNDER: readonly BendMoveId[] = ['water-spout', 'ice-prison', 'air-updraft', 'fire-thunder']
 
 /** What to do about a danger: cover while there is time for it, a hop over what runs along the ground, else a dodge. */
 function choose(ai: BendAi, v: AiView, g: Danger): NonNullable<Seen['answer']> {
@@ -720,7 +759,7 @@ function choose(ai: BendAi, v: AiView, g: Danger): NonNullable<Seen['answer']> {
       if (!can(ai, me, id) || !wallTurn(ai, id)) continue
       const [from, to] = coverTime(me.bend, id, g.breaks)
       const held = to < 2
-      if (g.time < from + (held ? 0 : 0.03) || (held && (g.time > to + 0.6 || SHAPE[id === 'splitstone' ? 'wedge' : 'face'].hp < g.breaks))) continue
+      if (g.time < from + (held ? 0 : 0.03) || (held && (g.time > to + 0.6 || coverHp(id) < g.breaks))) continue
       if (ai.rnd() < ai.tune.cover) return id
     }
   }
@@ -834,6 +873,7 @@ function open(v: AiView, id: BendMoveId, k: Look): boolean {
     if (id === 'tidal-rush' || id === 'mountain-spikes') return true
     return (id === 'slab-shot' || id === 'rock-gauntlets') && c.kind === 'wall' && k.d < 12 && Math.hypot(c.x - v.me.x, c.z - v.me.z) < 3.2
   }
+  if (isFireAir(id)) return c.hp < (FIRE_AIR[id].use?.breaks ?? 0) * 0.95
   if (id === 'tidal-rush') return c.hp < SHAPE.tide.breaks * 0.95
   if (id === 'water-jet') return c.hp <= SHAPE.jet.breaks * 3
   return false

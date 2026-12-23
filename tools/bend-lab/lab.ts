@@ -9,6 +9,8 @@
 import * as THREE from 'three'
 import { EarthVisuals } from '../../src/game/earth-visuals.ts'
 import { FxBus } from '../../src/game/fx.ts'
+import { AirVisuals } from '../../src/game/air-visuals.ts'
+import { FireVisuals } from '../../src/game/fire-visuals.ts'
 import { WaterVisuals, syncWaterLight } from '../../src/game/water-visuals.ts'
 import { loadCaptain, makeCaptainState, useTrialLook, type Captain } from '../../src/game/captain.ts'
 import { useMap } from '../../src/game/maps.ts'
@@ -137,7 +139,9 @@ const earth = new EarthVisuals(scene, smoke)
 const water = new WaterVisuals(scene, fx, smoke, () => false)
 earth.setTier('high')
 water.setTier('high')
-const kit: BendKit = { scene, fx, smoke, earth, water }
+const fire = new FireVisuals(scene, fx, smoke, () => false, () => false)
+const air = new AirVisuals(scene, smoke, () => {})
+const kit: BendKit = { scene, fx, smoke, earth, water, fire, air }
 const looks: Record<string, BendLook> = {}
 // whichever looks exist: a missing or broken one never stops the page
 const found = import.meta.glob('../../src/game/bending-*-visuals.ts') as Record<string, () => Promise<Record<string, unknown>>>

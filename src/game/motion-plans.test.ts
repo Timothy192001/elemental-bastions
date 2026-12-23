@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { BEND_MOVES, clipAt, defaultPlan, frameTime, markFrame, pathAt, planTime, type BendMark, type BendMoveId } from './bending-moves.ts'
 import { newBend, planBook, press, stepBend } from './bending.ts'
 import { anchorsOf, bookFrom, followFrom, planFrom, PLANS, type PlanClip } from './motion-plans.ts'
-import type { RoleId } from './motion-roles.ts'
+import { FIRE_AIR, type FireAirId } from './bending-fireair-moves.ts'
+import { EXTRAS, type ExtraId, type RoleId } from './motion-roles.ts'
 
 const clip = (role: RoleId, frames: number, fx: Record<number, string>, more: Partial<PlanClip> = {}): PlanClip => ({
   name: `Forge_${role}`, role, seconds: (frames - 1) / 30,
@@ -115,12 +116,12 @@ const at = (id: BendMoveId, c: PlanClip | PlanClip[], mark: BendMark): number =>
 // ---- 4. every plan can be played by the controller: all marks fire, once each and in order, and it lets go in time
 {
   const all: PlanClip[] = (Object.keys(BEND_MOVES) as BendMoveId[]).flatMap((id): PlanClip[] => {
-    const role = { splitstone: 'earth.splitstone', 'stone-wall': 'earth.wall', 'slab-shot': 'earth.slab', 'rock-gauntlets': 'earth.gauntlets', 'earth-block': 'stone.block', 'mountain-spikes': 'stone.spikes', 'stone-ride': 'stone.ride.mount', dodge: 'dodge.spin', 'water-jet': 'water.jet', 'ice-wall': 'ice.wall', 'ice-spikes': 'ice.spikes', 'tidal-rush': 'water.tide.sphere', 'break-free': 'breakfree', 'stone-kick': 'stone.kick', 'water-spout': 'water.spout', 'water-wall': 'water.ring', 'water-whip': 'water.whip.1', 'frost-nova': 'ice.nova', 'ice-prison': 'ice.prison' }[id]
+    const role = { splitstone: 'earth.splitstone', 'stone-wall': 'earth.wall', 'slab-shot': 'earth.slab', 'rock-gauntlets': 'earth.gauntlets', 'earth-block': 'stone.block', 'mountain-spikes': 'stone.spikes', 'stone-ride': 'stone.ride.mount', dodge: 'dodge.spin', 'water-jet': 'water.jet', 'ice-wall': 'ice.wall', 'ice-spikes': 'ice.spikes', 'tidal-rush': 'water.tide.sphere', 'break-free': 'breakfree', 'stone-kick': 'stone.kick', 'water-spout': 'water.spout', 'water-wall': 'water.ring', 'water-whip': 'water.whip.1', 'frost-nova': 'ice.nova', 'ice-prison': 'ice.prison' }[id as 'dodge'] ?? FIRE_AIR[id as FireAirId].role
     const c = clip(role as RoleId, 70, { 30: 'fx' })
-    return [role === 'stone.kick' || role === 'water.spout' ? { ...c, role: null, extra: role } : c]
+    return [role in EXTRAS ? { ...c, role: null, extra: role as ExtraId } : c]
   })
   const { book, made } = bookFrom(all)
-  assert.equal(made.length, 19)
+  assert.equal(made.length, Object.keys(BEND_MOVES).length - 2, 'all but the ride and the glide, whose loops say nothing of when they end')
   for (const id of made) {
     if (id === 'break-free') continue
     const s = newBend(book)
@@ -165,7 +166,7 @@ const at = (id: BendMoveId, c: PlanClip | PlanClip[], mark: BendMark): number =>
 {
   const boulder = clip('earth.boulder', 60, { 9: 'lift', 35: 'throw' })
   const seen: string[] = []
-  const { book } = bookFrom([boulder], [], (role) => (seen.push(role), { ...clip(role, 45, {}), name: role, fx: [{ t: 20 / 30, name: 'strike' }] }))
+  const { book } = bookFrom([boulder], [], (role) => (seen.push(role), { ...clip(role as RoleId, 45, {}), name: role, fx: [{ t: 20 / 30, name: 'strike' }] }))
   const b = book['slab-shot'].next!
   assert.equal(b.clip, 'Forge_earth.boulder')
   assert.deepEqual([markFrame(b, 'rise'), markFrame(b, 'launch')], [9, 35])
