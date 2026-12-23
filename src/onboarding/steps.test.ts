@@ -3,6 +3,7 @@ import { GUIDE, STEPS, TRY, newTries, parts, stepDone, tried } from './steps.ts'
 import { BLOCK_KEY, PAGE_KEYS, SET_KEY, keyCap } from '../game/bending-input.ts'
 import { COMBO_LAST } from '../game/combo.ts'
 import { BEND_KITS, stancesOf } from '../game/bending-moves.ts'
+import { KIT_IDS, defaultPages } from '../game/loadouts.ts'
 
 // three steps, half a minute, nothing named twice
 assert.equal(STEPS.length, 3)
@@ -22,6 +23,8 @@ const line = (id: string): string => tips.find((t) => t.id === id)!.keys
 assert.ok(line('move').includes(`[${keyCap(PAGE_KEYS[0][0])}] to [${keyCap(PAGE_KEYS[0][4])}]`))
 assert.ok(line('block').includes(`[${keyCap(BLOCK_KEY)}]`))
 assert.ok(line('set').startsWith(`[${SET_KEY}]`))
+// "signatures are on the last": so they are on a new player's pages
+for (const id of KIT_IDS) for (const sign of BEND_KITS[id].signatures) assert.ok(defaultPages(id).at(-1)!.includes(sign), sign)
 assert.equal(TRY.punches, COMBO_LAST + 1)
 
 assert.deepEqual(parts('Hold [K] or'), [{ text: 'Hold ', key: false }, { text: 'K', key: true }, { text: ' or', key: false }])

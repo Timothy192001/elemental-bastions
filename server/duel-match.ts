@@ -39,8 +39,8 @@ const MOVES: Record<NetElement, ReadonlySet<BendMoveId>> = {
 }
 /** ... and what a bot of that element fights with (the same lists as `bending-run.ts` FOE_MOVES, which needs a page). */
 const BOT_MOVES: Record<NetElement, readonly BendMoveId[]> = {
-  water: [...BEND_ORDER.filter(isWet), 'dodge', 'break-free'],
-  earth: [...BEND_ORDER.filter((id) => !isWet(id)), 'break-free'],
+  water: [...BEND_ORDER.filter(isWet), ...BEND_KITS.water.signatures, 'dodge', 'break-free'],
+  earth: [...BEND_ORDER.filter((id) => !isWet(id)), ...BEND_KITS.earth.signatures, 'break-free'],
   fire: [...BEND_KITS.fire.order, 'break-free'],
   air: [...BEND_KITS.air.order, 'break-free'],
 }

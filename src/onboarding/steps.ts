@@ -45,9 +45,9 @@ export const STEPS: readonly Step[] = [
   {
     title: 'Signature moves',
     tips: [
-      { id: 'move', label: '5 moves', touch: 'Tap the icons round Punch', keys: '[1] to [5]' },
+      { id: 'move', label: '5 moves', touch: 'Tap one. Pick yours: Settings, Moves', keys: '[1] to [5]. Pick yours: Settings, Moves' },
       { id: 'slam', label: 'Ground slam', touch: 'Jump twice, then Punch', keys: '[Space] ×2, then [Click]' },
-      { id: 'set', label: 'Next 5', touch: 'Tap Set. Edit in Settings, Moves', keys: '[Tab]. Edit in Settings, Moves' },
+      { id: 'set', label: 'Switch set', touch: 'Tap Set. Signatures are on the last', keys: '[Tab]. Signatures are on the last' },
     ],
   },
 ]

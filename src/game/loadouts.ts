@@ -23,22 +23,26 @@ const DEFAULTS: Record<BendKitId, readonly (readonly BendMoveId[])[]> = {
   earth: [
     ['slab-shot', 'stone-wall', 'splitstone', 'mountain-spikes', 'seismic-slam'],
     ['rock-gauntlets', 'earth-block', 'stone-kick', 'stone-ride', 'slab-shot'],
+    ['stone-jaws', 'falling-mountain', 'magma-rift', 'stone-wall', 'seismic-slam'],
   ],
   water: [
     ['water-jet', 'water-wall', 'water-whip', 'ice-spikes', 'tidal-rush'],
     ['ice-prison', 'ice-wall', 'frost-nova', 'water-spout', 'water-jet'],
+    ['serpent-tide', 'hail-lances', 'maelstrom', 'water-wall', 'tidal-rush'],
   ],
   fire: [
     ['fire-ball', 'fire-wall', 'fire-jabs', 'fire-lightning', 'fire-dash'],
     ['fire-whip', 'fire-roundhouse', 'fire-axe', 'fire-spin', 'fire-arc'],
     ['fire-finisher', 'fire-barrage', 'fire-combustion', 'fire-hover', 'fire-ball'],
     ['fire-thunder', 'fire-chain', 'fire-static', 'fire-lightning', 'fire-finisher'],
+    ['twin-dragons', 'ball-lightning', 'fire-whirl', 'fire-wall', 'fire-dash'],
   ],
   air: [
     ['air-blade', 'air-wall', 'air-push', 'air-tunnel', 'air-scooter'],
     ['air-vacuum', 'air-shield', 'air-crescent', 'air-butterfly', 'air-double'],
     ['air-hurricane', 'air-volley', 'air-cyclone', 'air-updraft', 'air-leap'],
     ['air-deflect', 'air-glide', 'air-blade', 'air-wall', 'air-tunnel'],
+    ['downburst', 'sky-prison', 'thunderclap', 'air-wall', 'air-leap'],
   ],
 }
 

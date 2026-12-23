@@ -131,7 +131,7 @@ export interface WaterShared {
   uMarks: { value: THREE.Texture }
 }
 
-const LIGHT = /* glsl */ `
+export const LIGHT = /* glsl */ `
   uniform float uTime;
   uniform sampler2D uNoise;
   uniform sampler2D uMarks;
@@ -177,12 +177,12 @@ const LIGHT = /* glsl */ `
   }
 `
 
-const END = /* glsl */ `
+export const END = /* glsl */ `
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
 `
 
-function material(key: string, shared: WaterShared, vertexShader: string, fragmentShader: string, o: { depthWrite: boolean; side: THREE.Side; decal?: boolean; grab?: boolean }): THREE.ShaderMaterial {
+export function material(key: string, shared: WaterShared, vertexShader: string, fragmentShader: string, o: { depthWrite: boolean; side: THREE.Side; decal?: boolean; grab?: boolean }): THREE.ShaderMaterial {
   const m = new THREE.ShaderMaterial({
     uniforms: { ...shared, ...WATER_LIGHT, ...GRAB, uSeeA: SEE.a, uSeeB: SEE.b, uSeeOn: SEE.on },
     vertexShader,

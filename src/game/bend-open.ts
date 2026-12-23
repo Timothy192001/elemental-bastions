@@ -87,6 +87,7 @@ export function stepClear(clear: number, nearest: number, sprint: boolean, dt: n
 /** Whether something of this kind and half width, `y` m above the ground, stops at an obstacle of radius `r`. */
 export function stopsAt(kind: ThingKind, half: number, r: number): boolean {
   if (kind === 'spikes' || kind === 'spout' || kind === 'prison' || kind === 'orb' || kind === 'gauntlets' || kind === 'pull' || kind === 'ride' || kind === 'whip' || kind === 'jet') return false
+  if (kind === 'sign') return r >= OPEN.thick || half >= 0.4
   return half < OPEN.wide || r >= OPEN.thick
 }
 
