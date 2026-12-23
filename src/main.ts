@@ -29,6 +29,9 @@ requestAnimationFrame(() =>
   }),
 )
 
+// Online 1v1 (src/net): a menu button and invitation links, in a file of its own that never holds the game up.
+void import('./net/entry.ts').then((m) => m.mountOnline()).catch(() => {})
+
 // Production only. The scope is the site base (`./` at a host root, `/elemental-bastions/`
 // on GitHub Pages) so the worker controls this game and not the rest of a github.io host.
 if ('serviceWorker' in navigator && location.protocol !== 'file:' && !import.meta.env.DEV) {
