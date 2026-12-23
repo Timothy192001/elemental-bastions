@@ -56,6 +56,8 @@ import {
 import { SignatureVisuals, type Twister } from './signature-visuals.ts'
 import { pillarHeight } from './pillar-look.ts'
 import { PillarVisuals } from './pillar-visuals.ts'
+import { BOOST, surgeHeight } from './jump-boost.ts'
+import { JumpBoosts, type BoostFeet } from './jump-boost-visuals.ts'
 import { FistVisuals } from './fist-visuals.ts'
 import { DASH_FX, FIST, fistLevel, pushLevel, thrustDir, thrustPoint } from './punch-fx.ts'
 import { ART_FX, cineBlend, cineSpot, inArt, wantsCine, warnLevel, ART_CINE } from './art-fx.ts'
@@ -110,6 +112,7 @@ import {
   type FigureRoll,
 } from './samurai.ts'
 import {
+  endFlip,
   FLIGHT,
   MOVE,
   flipOf,
@@ -734,7 +737,7 @@ const BOT_CHAIN_GAP = 0.5
 const RAID_WAVE = 40
 const RAID_SHARE = 0.35
 // A double jump is a front flip that takes this long.
-const FLIP_TIME = 0.42
+const FLIP_TIME = MOVE.flipTime
 // MASTER_PLAN 2.6: the smallest skid back (m/s of knockback) on a blocked hit, and a parry's hit-stop (s)
 const GUARD_SKID = 2.2
 const PARRY_HIT_STOP = 0.06
@@ -1388,6 +1391,7 @@ export class Game {
     owner: Fighter | null
   } | null = null
   private pillar!: PillarVisuals
+  private jumps!: JumpBoosts
   private trailAcc = 0
   // Flight props ease in at take-off and out at the drop-out (MASTER_PLAN 2.7).
   private flyK = 0
@@ -1597,7 +1601,8 @@ export class Game {
       kit: { fx: this.fx, smoke: this.smokeFx, fire: this.fire, water: this.water, earth: this.earth, air: this.air },
       column: (cap) => {
         const f = this.wearer(cap)
-        return !!f && !!this.bending?.spout(f.id)
+        // (the second jump has its own geyser: not two)
+        return !!f && (this.jumps.carries(f.id) || !!this.bending?.spout(f.id))
       },
       ground: heightAt,
       step: (cap, x, z, size) => {
@@ -1627,6 +1632,9 @@ export class Game {
       fx: this.fx, smoke: this.smokeFx, fire: this.fire, water: this.water, earth: this.earth, air: this.air, audio: this.audio,
     })
     this.strikes = new StrikeVisuals(this.scene, {
+      fx: this.fx, smoke: this.smokeFx, fire: this.fire, water: this.water, earth: this.earth, air: this.air, audio: this.audio,
+    })
+    this.jumps = new JumpBoosts(this.scene, {
       fx: this.fx, smoke: this.smokeFx, fire: this.fire, water: this.water, earth: this.earth, air: this.air, audio: this.audio,
     })
     this.strikes.press = (x, z, k) => this.world.pressGrass(x, z, k)
@@ -1769,6 +1777,7 @@ export class Game {
     this.marks.setTier(this.perf.tier)
     this.awakenRun.setTier(this.perf.tier)
     this.strikes.setTier(this.perf.tier)
+    this.jumps.setTier(this.perf.tier)
     GROUND_DETAIL.bomb.value = this.perf.tier === 'low' ? 0 : lookFor(currentMap().id).bomb
     GROUND_DETAIL.tri.value = lookFor(currentMap().id).triplanar ? 1 : 0
     GROUND_DETAIL.cloud.value = this.perf.tier === 'low' ? 0 : lookFor(currentMap().id).cloudShadow ?? 0
@@ -2716,6 +2725,7 @@ export class Game {
     this.bending?.stop()
     this.duelBlastAt.clear()
     this.strikes.clear()
+    this.jumps.clear()
     this.clearBends()
     this.lockId = -1
     this.lockHeld = false
@@ -3193,6 +3203,7 @@ export class Game {
     this.mightOn--
     this.glances.update(dt)
     this.strikes.update(dt)
+    this.jumps.update(dt, (id) => this.boostFeet(id))
     this.fx.syncScale(this.renderer, this.camera)
     this.fx.update(dt)
     this.smokeFx.syncScale(this.renderer, this.camera)
@@ -4666,6 +4677,7 @@ export class Game {
       mv.vx = 0
       mv.vz = 0
       mv.vy = Math.min(mv.vy, -KIT.pound.dive)
+      endFlip(mv)
     }
     stepMove(mv, this.moveIntent, dt)
     this.classDodge(f)
@@ -4720,8 +4732,7 @@ export class Game {
     if (mv.doubleJumped) {
       this.audio.jump()
       this.jumpMade.boosts++
-      this.boostPuff(f)
-      if (this.bending?.on && f.bendEl === 'water') this.bending.spout(f.id)
+      this.boostUp(f)
     }
     if (mv.pillarDenied) this.denyPillar(mv.pillarDenied)
     if (mv.flipped) {
@@ -4729,7 +4740,8 @@ export class Game {
       this.audio.flip(mv.flipDir)
       f.flipT = 0
       // a flip to the back or a side is seen from behind: the body faces the way the camera looks while it turns
-      if (mv.flipDir !== 'front') f.castFaceT = Math.max(f.castFaceT, 0.55)
+      if (mv.flipDir !== 'front') f.castFaceT = Math.max(f.castFaceT, MOVE.flipTime + 0.1)
+      this.jumps.flip(f.bendEl)
     }
     if (f.flipT >= 0) {
       f.flipT += dt
@@ -4760,17 +4772,27 @@ export class Game {
     }
   }
 
-  /** The second jump: the element pushes them up from under the feet. */
   /** second jumps, flips and Ground Pounds the player has made (the hook flipInfo) */
   private readonly jumpMade = { boosts: 0, flips: 0, pounds: 0 }
-  private boostPuff(f: Fighter): void {
-    const g = heightAt(f.x, f.z) + f.mv.y
-    for (let i = 0; i < 14; i++) {
-      const a = (i / 14) * Math.PI * 2 + Math.random() * 0.4
-      const r = 0.16 + Math.random() * 0.2
-      this.fx.trail(f.bendEl, f.x + Math.cos(a) * r, g + 0.12, f.z + Math.sin(a) * r, Math.cos(a) * 1.6, -2.6 - Math.random() * 1.8, Math.sin(a) * 1.6)
-    }
-    if (f.mv.y < 2.5) this.world.pressGrass(f.x, f.z, 0.5)
+  /** The second jump: the element throws them up from under the feet, once (jump-boost.ts). */
+  private boostUp(f: Fighter): void {
+    this.jumps.boost(f.id, f.bendEl, f.x, f.z, f.mv.y)
+    if (f.bendEl === 'earth') this.pillar.surge(f.id, f.x, f.z, surgeHeight(f.mv.y, PILLAR.height), f.mv.vx, f.mv.vz)
+    if (f.mv.y < BOOST.hang) this.world.pressGrass(f.x, f.z, 0.8)
+  }
+
+  private readonly boostAt: BoostFeet = { x: 0, z: 0, y: 0 }
+  private boostFeet(id: number): BoostFeet | null {
+    const f = this.fighters.find((q) => q.id === id)
+    return f && f.alive && !f.mv.grounded ? Object.assign(this.boostAt, { x: f.x, z: f.z, y: f.mv.y }) : null
+  }
+
+  /** The hands and feet of a flip draw the element after them. */
+  private trailFlip(f: Fighter): void {
+    const anim = f.figure.anim
+    if (!anim?.animator.flipping) return
+    const n = this.jumps.trailed
+    for (let i = 0; i < n; i++) if (anim.animator.limbEnd(i, this.tipNow)) this.jumps.trail(i, this.tipNow)
   }
 
   /** Jump held for a pillar that does not come: a dull knock, and why. */
@@ -14586,6 +14608,7 @@ export class Game {
       this.warmAt('moves', 0.7)
       await this.guardWalls.warm(this.renderer, this.scene, this.camera)
       await this.strikes.warm(this.renderer, this.scene, this.camera)
+      await this.jumps.warm(this.renderer, this.scene, this.camera)
       await this.charge.warm(this.renderer, this.scene, this.camera)
       this.warmAt('moves', 0.8)
       await this.makeBending().warm(this.renderer, this.scene, this.camera)
@@ -15076,6 +15099,10 @@ export class Game {
     this.trailStrikes(player)
     this.strikes.setLight(this.sun.intensity * 0.26 + this.hemi.intensity * 0.3)
     this.strikes.draw()
+    const hero = this.player()
+    if (hero) this.trailFlip(hero)
+    this.jumps.setLight(this.sun.intensity * 0.26 + this.hemi.intensity * 0.3)
+    this.jumps.draw(this.camera)
 
     for (const id of ORDER) {
       const nodes = this.coreNodes(id)
@@ -16373,6 +16400,10 @@ export class Game {
           return { max: PILLAR.height, active: PILLAR.active, cooldown: PILLAR.cooldown, left: m?.pillarCd ?? 0, used: m?.pillarUsed ?? false, denied: this.pillarNo, y: m?.y ?? 0, ...this.pillar.info() }
         },
         /** The flip (the third jump): the way it turns over, and how far the body leans now (sines of its tip to the front and to its right). */
+        /** the second jump's boosts and the flip's ribbons */
+        jumpInfo() {
+          return self.jumps.info()
+        },
         flipInfo() {
           const p = self.player()
           const root = p?.figure.anim?.root
@@ -16381,7 +16412,7 @@ export class Game {
           root.updateWorldMatrix(true, true)
           const at = (n: string) => root.getObjectByName(n)!.getWorldPosition(new THREE.Vector3())
           const up = at('neck_01').sub(at('pelvis')).normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), -p.yaw)
-          return { ...self.jumpMade, dir: p.mv.flipDir, clip: p.figure.anim?.animator.motion?.flipping ?? false, over: up.y < 0, pitch: +up.z.toFixed(2), roll: +(-up.x).toFixed(2) }
+          return { ...self.jumpMade, dir: p.mv.flipDir, going: p.figure.anim?.animator.flipping ?? false, over: up.y < 0, pitch: +up.z.toFixed(2), roll: +(-up.x).toFixed(2) }
         },
         /** Trial 2: what is known of the character dropped into the game (V68.glb). */
         v68() {
