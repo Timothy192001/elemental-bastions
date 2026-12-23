@@ -163,6 +163,24 @@ const say = (ok, mode, what, more = '') => {
     say(['front', 'back', 'left', 'right'].every((k) => three(jump[k]) && jump[k][2].dir === k), mode, 'jump, higher, then the flip the stick asks for', jump.front.concat(jump.left[2]))
     say(jump.poundAfterBoost === 1 && jump.poundAfterFlip === 1, mode, 'Punch in the air: the Ground Pound, after the boost and after the flip', [jump.poundAfterBoost, jump.poundAfterFlip])
 
+    // ---- Earth's pillar on the HUD ----
+    if (EL === 'earth') {
+      const read = async () => {
+        await B(() => new Promise((r) => { let n = 0; const f = () => (++n > 2 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f) }))
+        return B(() => { const e = document.querySelector('.ebe-pillar:not([hidden])'); return e ? `${e.querySelector('span').textContent}|${document.querySelector('.ebe-note.on')?.textContent ?? ''}` : 'none' })
+      }
+      const ride = (s) => B((s) => { const H = window.__bastions; H.hold({}); H.act('jump'); H.advanceSim(0.25, 1 / 60); H.hold({ jump: true }); H.act('jump'); H.advanceSim(s, 1 / 60); H.hold({}) }, s)
+      await B(() => { window.__bastions.hold({}); window.__bastions.advanceSim(6) })
+      const texts = [await read()]
+      await ride(0.5)
+      texts.push(await read())
+      await B(() => window.__bastions.advanceSim(1.6))
+      await ride(0.3)
+      texts.push(await read())
+      await B(() => { window.__bastions.hold({}); window.__bastions.advanceSim(5) })
+      texts.push(await read())
+      say(/ready/.test(texts[0]) && /\d s\|/.test(texts[1]) && /not ready yet/.test(texts[2]) && /ready\|/.test(texts[3]), mode, 'the pillar counts down on the HUD and says why not', texts)
+    }
     // ---- every move by its button ----
     if (env.MOVES !== '0') {
       const res = await B(({ list, at }) => {
@@ -182,6 +200,7 @@ const say = (ok, mode, what, more = '') => {
           const foe = H.nearestFoe()
           const before = H.trial2Info()
           H.trial2Press(id)
+          const dealt = H.awakenInfo().dealt
           let clip = null, things = 0, move = null, hurt = 0
           for (let i = 0; i < 50; i++) {
             H.advanceSim(1 / 20)
@@ -191,13 +210,13 @@ const say = (ok, mode, what, more = '') => {
             const f = H.nearestFoe()
             if (f && foe && f.id === foe.id) hurt = Math.max(hurt, foe.hp - f.hp)
           }
-          out.push({ id, ok: move === id, clip, things, hurt: +hurt.toFixed(0), mark: before.mark, d: foe ? +Math.hypot(foe.x - p.x, foe.z - p.z).toFixed(1) : null })
+          out.push({ id, ok: move === id, clip, things, hurt: +hurt.toFixed(0), dealt: +(H.awakenInfo().dealt - dealt).toFixed(0), mark: before.mark, d: foe ? +Math.hypot(foe.x - p.x, foe.z - p.z).toFixed(1) : null })
         }
         return out
       }, { list: hud.moves, at: SPOT[mode] })
       say(res.every((r) => r.ok && r.clip), mode, 'every button throws its move', res.filter((r) => !r.ok || !r.clip))
-      const quiet = res.filter((r) => r.hurt <= 0).map((r) => r.id)
-      say(quiet.length <= res.length / 2, mode, `moves that hurt a foe 4 m ahead: ${res.length - quiet.length} of ${res.length}`, { hurt: Object.fromEntries(res.map((r) => [r.id, r.hurt])) })
+      const quiet = res.filter((r) => r.hurt <= 0 && r.dealt <= 0).map((r) => r.id)
+      say(quiet.length <= res.length / 2, mode, `moves that hurt someone, a foe 4 m ahead: ${res.length - quiet.length} of ${res.length}`, { hurt: Object.fromEntries(res.map((r) => [r.id, [r.hurt, r.dealt]])) })
       await B((id) => { const H = window.__bastions; H.stillFoes(8); H.setHealth(1); H.trial2Press(id); H.advanceSim(0.75) }, hud.moves[EL === 'earth' ? 0 : 2])
       await shot(`${mode}-move`)
     }
