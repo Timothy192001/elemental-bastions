@@ -223,6 +223,8 @@ export interface CaptainState {
   landImpact: number
   /** Step 48: the landing's kind (landing.ts): a run-out keeps running with a dip, heavy is the three-point landing */
   landKind: LandKind
+  /** ... and how fast the body came down (m/s) */
+  landFall: number
   dodged: boolean
   // Where the player looks relative to the body (radians, + = to the figure's left), and terrain
   // height under a world point for planting the feet (both optional: bots skip them).
@@ -320,6 +322,7 @@ export function makeCaptainState(): CaptainState {
     crouching: false,
     landImpact: 0,
     landKind: 'soft',
+    landFall: 0,
     dodged: false,
     charging: false,
     cast: '',
